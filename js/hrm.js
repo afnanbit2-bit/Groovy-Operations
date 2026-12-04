@@ -2655,6 +2655,32 @@ function _renderWorkerNotifBanner(){
 }
 
 // ───────────────────────────────────────────────────────────
+// SOFT REMOVE (Dec 2026) — "Remove Loan" and "Clear active advances"
+// ───────────────────────────────────────────────────────────
+// Owner rule: no existing production data is lost or rewritten, so NOTHING in
+// this block deletes a document. A removed loan keeps its document with
+// status 'removed' + who / when / why / the status it had. Clearing advances
+// sets each employee's advanceBalance to 0 and KEEPS the amount it held in
+// that employee's own advanceClears history. Only afnan and ammar
+// (_canApproveHRMOps) can do either: Mustafa can create and pause loans
+// (_canManageLoans) but not remove them. The write happens only in the
+// confirm handlers, never in a render.
+const _HRM_REASON_MAX=300;
+const _hrmRmBusy=new Set();   // double-press guard: one key per action in flight
+let _loanRemoveId=null;       // the loan the Remove dialog is open for
+let _advClearSnap=null;       // {n,total} shown in the Clear dialog when it opened
+function _hrmEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function _hrmCleanReason(s){return String(s==null?'':s).replace(/\s+/g,' ').trim();}
+
+// THE definition of an "active advance". The Active Advances tile AND "Clear
+// active advances" both read it, so the figure the owner sees and the figure
+// that gets cleared cannot differ. It is the EMPLOYEE record's advanceBalance:
+// that is the field payroll deducts and the worker pages show. The
+// advance_requests documents are only the request history; nothing sums them.
+function _hrmAdvanceRows(){return(allEmployees||[]).filter(e=>(Number(e.advanceBalance)||0)>0);}
+function _hrmActiveAdvancesTotal(){return _hrmAdvanceRows().reduce((s,e)=>s+(Number(e.advanceBalance)||0),0);}
+
+// ───────────────────────────────────────────────────────────
 // ADVANCES PAGE
 // ───────────────────────────────────────────────────────────
 
@@ -2669,7 +2695,7 @@ function renderAdvancesPage(){
   const pending=all.filter(a=>a.status==='pending');
   const thisMonth=new Date().toISOString().slice(0,7);
   const approvedThisMonth=all.filter(a=>a.status==='approved'&&_advanceMonthBucket(a.approvedAt)===thisMonth).length;
-  const activeAdvancesTotal=allEmployees.reduce((s,e)=>s+(e.advanceBalance||0),0);
+  const activeAdvancesTotal=_hrmActiveAdvancesTotal();
   const clearedYTD=all.filter(a=>a.status==='paid'&&_advanceMonthBucket(a.paidOn?new Date(a.paidOn).getTime():a.approvedAt).startsWith(String(new Date().getFullYear()))).reduce((s,a)=>s+(a.amount||0),0);
   const stats=`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px" class="advances-stats-strip">
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Pending Requests</div><div style="font-size:25px;font-weight:700;color:var(--accent-warning);margin-top:4px">${pending.length}</div></div>
@@ -2688,7 +2714,10 @@ function renderAdvancesPage(){
       <div class="page-title"><span class="page-title-icon">${_icon('list',22)}</span> Advances</div>
       <div class="page-sub">Salary advance requests and approvals</div>
     </div>
-    <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.advNewRequest()">+ New Advance Request</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      ${_canApproveHRMOps()&&activeAdvancesTotal>0?`<button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.advClearOpen()">Clear active advances…</button>`:''}
+      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.advNewRequest()">+ New Advance Request</button>
+    </div>
   </div>
   ${stats}
   <div style="display:flex;border-bottom:1px solid var(--border);margin-bottom:16px;flex-wrap:wrap">${tabBtns}</div>
@@ -2855,6 +2884,105 @@ window.advMarkPaid=async function(id){
   }catch(e){showToast('Mark paid failed: '+e.message,true);}
 };
 
+// ── Clear active advances (owners only) ──
+// Opens the dialog. Writes nothing.
+window.advClearOpen=function(){
+  if(!_canApproveHRMOps())return showToast('Owners only.',true);
+  const rows=_hrmAdvanceRows();
+  if(!rows.length)return showToast('There are no active advances to clear.');
+  const total=_hrmActiveAdvancesTotal();
+  const current=rows.filter(e=>e.status!=='inactive');
+  const inactiveN=rows.length-current.length;
+  const curTotal=current.reduce((s,e)=>s+(Number(e.advanceBalance)||0),0);
+  _advClearSnap={n:rows.length,total};
+  document.getElementById('hrm-modal-back')?.remove();
+  const back=document.createElement('div');back.className='hrm-modal-back';back.id='hrm-modal-back';back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
+  back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:480px">
+    <h3>Clear active advances</h3>
+    <div class="sub">Starts the advance ledger from a clean slate. Nothing is deleted.</div>
+    <div style="padding:12px 14px;background:var(--accent-urgent-soft);border-radius:8px;margin-bottom:12px">
+      <div style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">This will clear</div>
+      <div id="adv-clear-total" style="font-size:25px;font-weight:700;color:var(--accent-urgent);margin-top:2px">${_hrmFmtPKR(total)}</div>
+      <div id="adv-clear-count" style="font-size:14px;margin-top:2px">${rows.length} employee record${rows.length===1?'':'s'}</div>
+      <div style="font-size:13px;color:var(--muted);margin-top:2px">${current.length} current (${_hrmFmtPKR(curTotal)}) · ${inactiveN} deactivated (${_hrmFmtPKR(total-curTotal)})</div>
+    </div>
+    <ul style="margin:0 0 12px 18px;padding:0;font-size:13px;color:var(--muted);line-height:1.5">
+      <li>Each record's advance balance becomes PKR 0, so the next payroll deducts no advance for it. The amount it held is kept on that record.</li>
+      <li>Advance requests (pending, approved, rejected, paid) and payslips already made are not changed.</li>
+    </ul>
+    <div class="field"><label>Reason *</label><textarea id="adv-clear-reason" rows="2" maxlength="${_HRM_REASON_MAX}" oninput="window._advClearCheck()" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px"></textarea></div>
+    <div class="field"><label>Type CLEAR to confirm *</label><input id="adv-clear-word" autocomplete="off" oninput="window._advClearCheck()"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
+      <button id="adv-clear-go" class="btn-primary" disabled style="width:auto;padding:8px 16px;margin-top:0;background:var(--accent-urgent)" onclick="window.advClearConfirm()">Clear advances</button>
+    </div>
+  </div>`;
+  document.body.appendChild(back);
+};
+
+// Enables the confirm button only while a reason AND the word CLEAR are
+// there. The handler checks both again: a disabled attribute is not a gate.
+window._advClearCheck=function(){
+  const go=document.getElementById('adv-clear-go');if(!go)return;
+  const reason=_hrmCleanReason(document.getElementById('adv-clear-reason')?.value);
+  const word=String(document.getElementById('adv-clear-word')?.value||'').trim();
+  go.disabled=!(reason&&word==='CLEAR');
+};
+
+window.advClearConfirm=async function(){
+  if(!_canApproveHRMOps())return showToast('Owners only.',true);
+  if(_hrmRmBusy.has('adv-clear'))return;
+  const reason=_hrmCleanReason(document.getElementById('adv-clear-reason')?.value);
+  const word=String(document.getElementById('adv-clear-word')?.value||'').trim();
+  if(!reason)return showToast('A reason is required to clear advances.',true);
+  if(reason.length>_HRM_REASON_MAX)return showToast(`The reason must be ${_HRM_REASON_MAX} characters or fewer.`,true);
+  if(word!=='CLEAR')return showToast('Type CLEAR in capital letters to confirm.',true);
+  // The SAME predicate the tile uses, evaluated now — and compared with what
+  // the dialog showed, so the figure the owner agreed to is the figure cleared.
+  const rows=_hrmAdvanceRows();
+  const total=_hrmActiveAdvancesTotal();
+  if(!rows.length)return showToast('There are no active advances to clear.');
+  if(!_advClearSnap||_advClearSnap.n!==rows.length||_advClearSnap.total!==total){
+    window.hrmCloseModal();
+    return showToast('The advances changed since that window opened. Open it again to see the current figures.',true);
+  }
+  _hrmRmBusy.add('adv-clear');
+  try{
+    const go=document.getElementById('adv-clear-go');if(go)go.disabled=true;
+    const now=Date.now();
+    let done=0,doneTotal=0,failure=null;
+    for(let i=0;i<rows.length;i+=500){            // Firestore batch limit
+      const chunk=rows.slice(i,i+500);
+      let staged;
+      try{
+        const batch=writeBatch(db);
+        staged=chunk.map(e=>{
+          const amount=Number(e.advanceBalance)||0;
+          const clears=(Array.isArray(e.advanceClears)?e.advanceClears.slice():[]).concat([{at:now,by:session.u,byName:session.name,amount,reason}]);
+          batch.update(doc(db,'employees',e._id),{advanceBalance:0,advanceClears:clears,updatedAt:now});
+          return{e,amount,clears};
+        });
+        await batch.commit();
+      }catch(err){failure=err;break;}   // stop at the first refused batch; later ones are not tried
+      // Local state moves only after its batch has really committed.
+      staged.forEach(x=>{x.e.advanceBalance=0;x.e.advanceClears=x.clears;x.e.updatedAt=now;});
+      done+=chunk.length;doneTotal+=staged.reduce((s,x)=>s+x.amount,0);
+    }
+    if(done>0){
+      await logActivity('Advances cleared',`${done} employee record${done===1?'':'s'} · ${_hrmFmtPKR(doneTotal)}${failure?` · PARTIAL, ${rows.length-done} not cleared`:''} · ${reason}`);
+    }
+    if(failure){
+      showToast(done?`Stopped: cleared ${done} of ${rows.length} records (${_hrmFmtPKR(doneTotal)} of ${_hrmFmtPKR(total)}); a batch was refused (${failure.message}). Open it again to clear the rest.`:`Nothing was cleared: ${failure.message}`,true);
+      if(!done){const go2=document.getElementById('adv-clear-go');if(go2)go2.disabled=false;return;}
+    }else{
+      showToast(`Cleared ${done} employee record${done===1?'':'s'} · ${_hrmFmtPKR(doneTotal)} ✓`);
+    }
+    window.hrmCloseModal();
+    _advClearSnap=null;
+    if(currentPage==='hrm-advances'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderAdvancesPage();}
+  }finally{_hrmRmBusy.delete('adv-clear');}
+};
+
 // ───────────────────────────────────────────────────────────
 // LOANS PAGE
 // ───────────────────────────────────────────────────────────
@@ -2906,6 +3034,15 @@ function _loanCardHTML(l){
   const pct=total?Math.min(100,Math.round(paidAmt/total*100)):0;
   const monthsPaid=Array.isArray(l.paymentHistory)?l.paymentHistory.length:0;
   const totalMonths=l.totalMonths||(l.monthlyDeduction?Math.ceil(total/l.monthlyDeduction):0);
+  // A removed loan (soft remove, Dec 2026) is only ever drawn under All: it
+  // keeps its figures, wears a Removed badge and says who removed it and why.
+  // Every stored string below goes through _hrmEsc.
+  const removed=l.status==='removed';
+  const removedBlock=removed?`<div style="margin-top:12px;padding:10px 12px;background:var(--accent-urgent-soft);border-radius:8px;font-size:13px">
+      <span style="font-weight:700;color:var(--accent-urgent);text-transform:uppercase;letter-spacing:.05em;font-size:12px">Removed</span>
+      <span style="color:var(--muted)"> by ${_hrmEsc(l.removedByName||l.removedBy||'—')}${l.removedAt?' · '+_hrmEsc(new Date(l.removedAt).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})):''} · was ${_hrmEsc(l.removedFromStatus||'—')}</span>
+      <div style="margin-top:4px;color:var(--text)">Reason: ${_hrmEsc(l.removeReason||'—')}</div>
+    </div>`:'';
   return`<div class="card" style="padding:16px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
       <div style="min-width:0">
@@ -2914,7 +3051,7 @@ function _loanCardHTML(l){
       </div>
       <div style="text-align:right">
         <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">REMAINING</div>
-        <div style="font-size:21px;font-weight:700;color:var(--accent-urgent)">${_hrmFmtPKR(remaining)}</div>
+        <div style="font-size:21px;font-weight:700;color:${removed?'var(--muted)':'var(--accent-urgent)'}">${_hrmFmtPKR(remaining)}</div>
       </div>
     </div>
     <div style="margin-top:14px;background:var(--surface-2);height:8px;border-radius:4px;overflow:hidden"><div style="background:var(--accent-success);height:100%;width:${pct}%"></div></div>
@@ -2924,10 +3061,12 @@ function _loanCardHTML(l){
       <span>Total ${_hrmFmtPKR(total)}</span>
     </div>
     <div style="margin-top:10px;font-size:13px;color:var(--muted)">Monthly deduction: ${_hrmFmtPKR(l.monthlyDeduction)} · Started ${l.startMonth||'—'} · Ends ${l.endMonth||'—'}</div>
+    ${removedBlock}
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanShowHistory('${l._id}')">View Payment History</button>
       ${_canManageLoans()&&l.status==='active'?`<button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanPause('${l._id}')">Pause Loan</button>`:''}
       ${_canManageLoans()&&l.status==='paused'?`<button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanResume('${l._id}')">Resume</button>`:''}
+      ${_canApproveHRMOps()&&!removed?`<button class="btn-outline" style="font-size:12px;padding:6px 12px;color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.loanRemove('${l._id}')">Remove Loan</button>`:''}
     </div>
   </div>`;
 }
@@ -3021,6 +3160,7 @@ window.loanShowHistory=function(id){
 window.loanPause=async function(id){
   if(!_canManageLoans())return showToast('Owners and Mustafa only.',true);
   const l=allLoans.find(x=>x._id===id);if(!l)return;
+  if(l.status==='removed')return showToast('This loan was removed.',true);
   if(!confirm(`Pause loan for ${l.employeeName}? No deductions will be taken until resumed.`))return;
   try{
     await updateDoc(doc(db,'loans',id),{status:'paused'});
@@ -3036,6 +3176,7 @@ window.loanPause=async function(id){
 window.loanResume=async function(id){
   if(!_canManageLoans())return showToast('Owners and Mustafa only.',true);
   const l=allLoans.find(x=>x._id===id);if(!l)return;
+  if(l.status==='removed')return showToast('This loan was removed.',true);
   try{
     await updateDoc(doc(db,'loans',id),{status:'active'});
     l.status='active';
@@ -3045,6 +3186,89 @@ window.loanResume=async function(id){
     showToast('Loan resumed.');
     if(currentPage==='hrm-loans'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderLoansPage();}
   }catch(e){showToast('Resume failed: '+e.message,true);}
+};
+
+// ── Remove Loan (owners only: afnan, ammar) ──
+// Only an ACTIVE loan is deducting from payroll, and payroll reads the
+// EMPLOYEE's loanMonthlyDeduction (never the loans documents). So removing an
+// active loan puts that field back the way Pause does (0), or to the latest
+// other active loan's monthly amount if the employee has one. Returns
+// {monthlyBefore,monthlyAfter} to write, or null when there is nothing to
+// change. loanBalance is NOT touched: it is a separately kept employee field
+// (editable on the employee form; payroll reduces it), and nothing records
+// how much of it came from this loan.
+function _loanRemoveEffect(l,emp){
+  if(!emp||l.status!=='active')return null;
+  const before=Number(emp.loanMonthlyDeduction)||0;
+  const others=allLoans.filter(x=>x._id!==l._id&&x.employeeId===l.employeeId&&x.status==='active').sort((a,b)=>(b.approvedAt||0)-(a.approvedAt||0));
+  const after=others.length?(Number(others[0].monthlyDeduction)||0):0;
+  return before===after?null:{monthlyBefore:before,monthlyAfter:after};
+}
+
+// Opens the dialog. Writes nothing.
+window.loanRemove=function(id){
+  if(!_canApproveHRMOps())return showToast('Owners only.',true);
+  const l=allLoans.find(x=>x._id===id);if(!l)return;
+  if(l.status==='removed')return showToast('This loan is already removed.');
+  _loanRemoveId=id;
+  document.getElementById('hrm-modal-back')?.remove();
+  const back=document.createElement('div');back.className='hrm-modal-back';back.id='hrm-modal-back';back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
+  back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:480px">
+    <h3>Remove loan</h3>
+    <div class="sub">${_hrmEsc(l.employeeName||'—')} · ${_hrmFmtPKR(l.remainingBalance)} remaining · ${_hrmEsc(l.status||'—')}</div>
+    <ul style="margin:0 0 12px 18px;padding:0;font-size:13px;color:var(--muted);line-height:1.5">
+      <li>It leaves every list and total on this page${l.status==='active'?' and stops its monthly deduction in payroll':''}.</li>
+      <li>The record is kept, not deleted. It stays visible under All with your reason.</li>
+    </ul>
+    <div class="field"><label>Reason *</label><textarea id="ln-rm-reason" rows="2" maxlength="${_HRM_REASON_MAX}" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px"></textarea></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
+      <button id="ln-rm-go" class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0;background:var(--accent-urgent)" onclick="window.loanRemoveConfirm()">Remove loan</button>
+    </div>
+  </div>`;
+  document.body.appendChild(back);
+};
+
+window.loanRemoveConfirm=async function(){
+  if(!_canApproveHRMOps())return showToast('Owners only.',true);
+  const id=_loanRemoveId;
+  const key='loan-remove:'+id;
+  if(!id||_hrmRmBusy.has(key))return;                 // a second press while one is in flight
+  const l=allLoans.find(x=>x._id===id);
+  if(!l)return showToast('Loan not found.',true);
+  if(l.status==='removed')return showToast('This loan is already removed.');
+  const reason=_hrmCleanReason(document.getElementById('ln-rm-reason')?.value);
+  if(!reason)return showToast('A reason is required to remove a loan.',true);
+  if(reason.length>_HRM_REASON_MAX)return showToast(`The reason must be ${_HRM_REASON_MAX} characters or fewer.`,true);
+  _hrmRmBusy.add(key);
+  try{
+    const btn=document.getElementById('ln-rm-go');if(btn)btn.disabled=true;
+    const now=Date.now();
+    const emp=allEmployees.find(e=>e._id===l.employeeId);
+    const effect=_loanRemoveEffect(l,emp);
+    const patch={status:'removed',removedAt:now,removedBy:session.u,removedByName:session.name,removeReason:reason,removedFromStatus:l.status};
+    if(effect)patch.removedEmployeeEffect=effect;
+    try{
+      // One batch: the loan and (only if payroll was deducting it) the employee
+      // field payroll reads. Both land or neither does.
+      const batch=writeBatch(db);
+      batch.update(doc(db,'loans',id),patch);
+      if(effect)batch.update(doc(db,'employees',emp._id),{loanMonthlyDeduction:effect.monthlyAfter,updatedAt:now});
+      await batch.commit();
+    }catch(e){
+      showToast('Remove failed: '+e.message+' Nothing was changed.',true);
+      const b2=document.getElementById('ln-rm-go');if(b2)b2.disabled=false;
+      return;
+    }
+    // Committed: only now does local state move.
+    Object.assign(l,patch);
+    if(effect){emp.loanMonthlyDeduction=effect.monthlyAfter;emp.updatedAt=now;}
+    await logActivity('Loan removed',`${l.employeeName} · ${_hrmFmtPKR(l.remainingBalance)} remaining · was ${patch.removedFromStatus} · ${reason}`);
+    showToast('Loan removed. It is kept under All.');
+    window.hrmCloseModal();
+    _loanRemoveId=null;
+    if(currentPage==='hrm-loans'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderLoansPage();}
+  }finally{_hrmRmBusy.delete(key);}
 };
 
 // ───────────────────────────────────────────────────────────

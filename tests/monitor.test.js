@@ -92,6 +92,18 @@ module.exports=async function(){
     s.eq('an ignore is an edit',cat('Article ignored'),'edit');
     s.eq('so is a restore of one',cat('Article restored'),'edit');
     s.eq('another module\'s restore is untouched',cat('Mood board restored'),'other');
+    // HRM soft remove (Dec 2026). Both new verbs are removals: "remov" / "cleared" are in the delete matcher, which is
+    // checked before Money's /^Loan |^Advance /, so neither lands among the approvals. Run on these exact strings; no
+    // matcher change was needed.
+    s.eq('a removed loan is a delete (not Money, despite "Loan ")',cat('Loan removed'),'delete');
+    s.eq('cleared advances is a delete (not Money, despite "Advance")',cat('Advances cleared'),'delete');
+    s.eq('creating a loan is still Money',cat('Loan created'),'money');
+    s.eq('pausing a loan is still Money',cat('Loan paused'),'money');
+    // They are NOT in the watch set: that set is the actions tied to a watched person's grants (Mustafa can create and
+    // pause loans, he cannot remove them — afnan and ammar only), and the set is shared by every watched person.
+    s.eq('"Loan removed" is not a watched action',a.run('_MONITOR_WATCH_ACTIONS.has("Loan removed")'),false);
+    s.eq('"Advances cleared" is not a watched action',a.run('_MONITOR_WATCH_ACTIONS.has("Advances cleared")'),false);
+    s.eq('"Loan paused" still is',a.run('_MONITOR_WATCH_ACTIONS.has("Loan paused")'),true);
     s.eq('and a bulk Instagram fetch',cat('Creators fetched from Instagram'),'edit');
     // Genuinely process-shaped actions stay in the fallback — the bucket is
     // not a bug, and widening the verbs must not swallow them.

@@ -3930,6 +3930,39 @@ const FRAGMENTS={
     ].map(x=>app.run('_hrmNotifCardHTML('+JSON.stringify(x)+')')).join('');
     return Promise.resolve('<div style="max-width:360px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px">'+cards+'</div>');
   },
+  // HRM soft remove (Dec 2026): the Loans page with Remove Loan on each card and a removed loan's card (badge, who,
+  // when, reason), the Advances page with its Clear active advances button, and both dialogs. The dialogs are
+  // position:fixed overlays in the app, so their .hrm-modal card is drawn in flow here — as overlays they would cover
+  // the pages and report each other as covering. The Clear dialog is drawn twice: as it opens (button disabled) and as
+  // it is once a reason and CLEAR are typed (button enabled), the only two states it has. FAKE names and amounts only.
+  'hrm — loans, advances and the soft-remove dialogs':()=>{
+    const emps=[
+      {_id:'E1',name:'Fake Alpha Loanee',username:'e1',status:'active',designation:'Stitching Supervisor',paygrade:'P2',advanceBalance:10000,loanBalance:20000,loanMonthlyDeduction:5000},
+      {_id:'E2',name:'Fake Bravo Loanee With A Rather Long Name To Wrap',username:'e2',status:'active',designation:'QC',paygrade:'P1',advanceBalance:5000,loanBalance:0,loanMonthlyDeduction:0},
+      {_id:'E3',name:'Fake Dup Copy',username:'e3',status:'inactive',designation:'QC',paygrade:'P1',advanceBalance:20000,loanBalance:0,loanMonthlyDeduction:0}
+    ];
+    const loan=(id,emp,name,status,total,monthly,extra)=>Object.assign({_id:id,employeeId:emp,employeeName:name,totalAmount:total,monthlyDeduction:monthly,
+      startMonth:'2026-05',endMonth:'2027-03',totalMonths:Math.ceil(total/monthly),status,remainingBalance:total,paymentHistory:[],approvedAt:5000},extra||{});
+    const loans=[
+      loan('L1','E1','Fake Alpha Loanee','active',20000,5000),
+      loan('L2','E2','Fake Bravo Loanee With A Rather Long Name To Wrap','paused',8000,2000),
+      loan('L3','E1','Fake Alpha Loanee','removed',15000,3000,{removedBy:'afnan',removedByName:'Afnan',removedAt:1790000000000,removedFromStatus:'active',
+        removeReason:'Entered by mistake while testing the loans page; the reason is deliberately long enough to wrap onto a second line on a phone.'})
+    ];
+    const app=loadApp({files:['js/hrm.js'],currentPage:'hrm-loans',session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'},
+      globals:{hrmPolicies:null,_advTab:'all',_loanFilter:'all',_icon:()=> '',allEmployees:emps,allLoans:loans,
+        allAdvances:[{_id:'R1',employeeId:'E1',employeeName:'Fake Alpha Loanee',amount:5000,status:'approved',requestedAt:Date.now(),reason:'Test',requestedBy:'Afnan',monthDeductionPlan:1}]}});
+    const loansPage=app.run('renderLoansPage()');
+    const advPage=app.run('renderAdvancesPage()');
+    app.run("window.loanRemove('L1')");
+    const rmDialog=app.bodyHtml('hrm-modal-back');
+    app.run('window.hrmCloseModal()');
+    app.run('window.advClearOpen()');
+    const clearDialog=app.bodyHtml('hrm-modal-back');
+    const clearEnabled=clearDialog.replace(/(id="adv-clear-go"[^>]*?)\sdisabled/,'$1');
+    const wrap=h=>'<div style="max-width:520px;margin:16px 0;background:var(--surface);border-radius:14px">'+h+'</div>';
+    return Promise.resolve(loansPage+advPage+wrap(rmDialog)+wrap(clearDialog)+wrap(clearEnabled));
+  },
   // Notes: the page with its gutter, plus the / menu and the block menu drawn
   // flat (the real popover is position:fixed, so two of them would land on
   // top of each other and report each other as covering). The block bodies
