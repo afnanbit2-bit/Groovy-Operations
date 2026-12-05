@@ -953,7 +953,7 @@ module.exports=async function(){
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   // ═════════════════════════ 9. THE OLD HANDLERS, ADAPTED ═════════════════════════
-  s.section('the payslip pages and mark-paid still work on the new documents (their logic is rewritten in step 2)');
+  s.section('the payslip pages and mark-paid work on the new documents (the mark-paid logic itself is in tests/hrm-payroll-pay.test.js)');
   try{
     const x=mkApp();
     await go(x,'fortnightly','');
@@ -997,6 +997,8 @@ module.exports=async function(){
     await go(y,'fortnightly','');
     const sl=y.F.allPayslips;
     y.F.allEmployees.find(e=>e._id==='e2').advanceBalance=5000;
+    // (step 2: paying now reads the employee from the DATABASE inside the transaction, so the balance has to be there too)
+    y.db.put('employees/e2',Object.assign(y.db.get('employees/e2'),{advanceBalance:5000}));
     const b2=sl.find(q=>q.employeeId==='e2');b2.advanceDeduction=3000;b2.totalDeductions=3000;b2.netPayable=6000;
     y.db.put('payslips/'+b2._id,Object.assign(y.db.get('payslips/'+b2._id),{advanceDeduction:3000,totalDeductions:3000,netPayable:6000}));
     // Employee D was already paid on its own earlier (its balance moved then)
@@ -1010,8 +1012,8 @@ module.exports=async function(){
     s.eq('Employee B\'s balance dropped by the 3000 that was withheld',y.db.get('employees/e2')&&y.F.allEmployees.find(e=>e._id==='e2').advanceBalance,2000);
     s.eq('Employee D\'s balance was NOT reduced again by the slip that was already paid',y.F.allEmployees.find(e=>e._id==='e4').advanceBalance,1000);
     s.eq('...and in the database too',y.db.get('employees/e4').advanceBalance,1000);
-    s.eq('the run is now paid (the old whole-month write, until step 2)',y.db.get('payroll_runs/fortnightly_2026-12-01').status,'paid');
-    s.eq('a month with no run is refused by the same function',await (async()=>{const q=mkApp();sel(q,'weekly','');await q.w('markAllPaid')();return lastToast(q);})(),'Process the month first.');
+    s.eq('the run is now paid (every payslip of it is paid, so the owner path writes it)',y.db.get('payroll_runs/fortnightly_2026-12-01').status,'paid');
+    s.eq('a week with no run is refused by the same function (the word follows the cycle; changed in step 3 from "month")',await (async()=>{const q=mkApp();sel(q,'weekly','');await q.w('markAllPaid')();return lastToast(q);})(),'Process the week first.');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   return s;

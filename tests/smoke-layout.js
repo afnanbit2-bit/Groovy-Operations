@@ -894,6 +894,71 @@ function _porFragment(o){
   if(o.failed){app.run('_posLoadFailed=[];allPOs=[];');html+='<hr>'+app.run('porRegistryHTML()');}
   return Promise.resolve(html);
 }
+// HRM payroll with pay cycles (Dec 2026): the REAL js/hrm.js over a tiny in-memory Firestore and attendance tree
+// (tests/hrm-fake-db.js), the clock fixed at Thursday 2026-12-10 13:00 in Pakistan, and the real handlers driven to get
+// the states a page can be in (a preview, a processed run, a payslip paid with loan and advance records). Every name,
+// id and amount is FAKE (the repo is public). `stage` picks how far to drive it: 'preview' (nothing processed),
+// 'processed' (a 15-day run processed, one payslip paid).
+async function _hrmPayApp(stage,cycle,periodKey){
+  const {makeDb,makeRtdb,fixedDate,hrmAllow}=require('./hrm-fake-db');
+  const NOW=Date.UTC(2026,11,10,8,0,0);
+  const emp=(id,name,x)=>Object.assign({_id:id,id,name,username:id.toLowerCase(),designation:'Packer',department:'Operations',paygrade:'P1',basicSalary:26000,status:'active',
+    k40UserId:'',payCycle:'fortnightly',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0},x||{});
+  const emps=[
+    emp('E1','Fake Alpha Clerk',{k40UserId:'101',advanceBalance:3000,loanBalance:8000,loanMonthlyDeduction:0}),                                  // a variable loan
+    emp('E2','Fake Bravo Packer With A Rather Long Name To Wrap Onto Two Lines',{k40UserId:'102',advanceBalance:1000,loanBalance:4000,loanMonthlyDeduction:600}),
+    emp('E3','Fake Charlie Runner',{k40UserId:'103'}),                                                                                          // already paid for the whole month: skipped
+    emp('E4','Fake Delta Monthly',{k40UserId:'104',payCycle:'monthly'}),
+    emp('E5','Fake Echo Weekly',{k40UserId:'105',payCycle:'weekly'}),
+    emp('E6','Fake Foxtrot Often Absent',{k40UserId:'106'})
+  ];
+  const punch=(t,i,d)=>({['p'+i]:{time:t,type:'in',timestamp:d+'T'+t+':00'}});
+  const day=(d,ids)=>{const o={};ids.forEach((k,i)=>{o[k]=punch('08:50',i,d);});return o;};
+  const days={'2026-12-01':day('2026-12-01',['101','102','103','104','105']),'2026-12-02':day('2026-12-02',['101','102','103','104','105']),
+    '2026-12-04':day('2026-12-04',['101','102','104','105']),'2026-12-08':day('2026-12-08',['101','102','103','104','105']),
+    '2026-11-30':day('2026-11-30',['105']),'2026-12-03':day('2026-12-03',['105'])};
+  const loans=[{_id:'L1',id:'L1',employeeId:'E1',employeeName:emps[0].name,totalAmount:8000,monthlyDeduction:0,startMonth:'',endMonth:'',totalMonths:0,status:'active',remainingBalance:8000,paymentHistory:[],approvedAt:100},
+    {_id:'L2',id:'L2',employeeId:'E2',employeeName:emps[1].name,totalAmount:4000,monthlyDeduction:600,startMonth:'2026-10',endMonth:'2027-05',totalMonths:7,status:'active',remainingBalance:4000,
+      paymentHistory:[{month:'2026-11',period:'November 2026',slipId:'old',amountDeducted:600,remainingAfter:4000}],approvedAt:200}];
+  const advances=[{_id:'R1',id:'R1',employeeId:'E1',employeeName:emps[0].name,amount:3000,reason:'Eid advance',status:'approved',approvedAt:100,remainingBalance:3000,paidOn:''},
+    {_id:'R2',id:'R2',employeeId:'E2',employeeName:emps[1].name,amount:1000,reason:'Medical',status:'approved',approvedAt:100,remainingBalance:1000,paidOn:''}];
+  // Fake Charlie was paid for the whole of December before pay cycles existed (a monthly payslip with a random id)
+  const legacy={id:'LS1',payrollRunId:'LR1',month:'2026-12',employeeId:'E3',employeeName:'Fake Charlie Runner',designation:'Packer',department:'Operations',paygrade:'P1',
+    basicSalary:26000,workingDays:26,presentDays:20,grossSalary:26000,totalDeductions:0,netPayable:26000,status:'paid',paidOn:'2026-12-09',paidBy:'Afnan'};
+  const seed={};
+  emps.forEach(e=>{const c=JSON.parse(JSON.stringify(e));delete c._id;seed['employees/'+e._id]=c;});
+  loans.forEach(l=>{const c=JSON.parse(JSON.stringify(l));delete c._id;seed['loans/'+l._id]=c;});
+  advances.forEach(a=>{const c=JSON.parse(JSON.stringify(a));delete c._id;seed['advance_requests/'+a._id]=c;});
+  seed['payslips/LS1']=legacy;
+  const db=makeDb(seed,{allow:hrmAllow(()=>'afnan')});
+  const rt=makeRtdb(days);
+  const app=loadApp({files:['js/hrm.js'],currentPage:'hrm-payroll',session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'},
+    globals:Object.assign({},db.api,{rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{Date:fixedDate(NOW),console:{log(){},warn(){},error(){},info(){}},
+      hrmPolicies:{workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3},allEmployees:emps,
+      allPayrollRuns:[],allPayslips:[Object.assign({_id:'LS1'},legacy)],allLoans:loans,allAdvances:advances,allIncrementLogs:[],monthlyAttendanceCache:{},
+      payrollDataLoaded:true,hrmDataLoaded:true,hrmS4DataLoaded:true,_payrollComputed:null,_payslipViewingId:null,_payrollMonth:'2026-12',_loanFilter:'all',_advTab:'all',
+      _icon:()=>''})});
+  const W=app.ctx.window;
+  app.run(`_payrollCycle=${JSON.stringify(cycle||'fortnightly')};_payrollPeriodKey=${JSON.stringify(periodKey||'')}`);
+  if(stage==='processed'){
+    await W.processPayroll();                                   // the real owner path: one transaction, drafts for the people on this cycle
+    const slip=app.ctx.allPayslips.find(sl=>sl.employeeId==='E2'&&sl.cycle);
+    if(slip)await W.markPayslipPaid(slip._id);                   // the real single payment: balances, a loan record and an advance request move
+  }
+  return app;
+}
+// the page for a state: the real markup, with what _payrollAfterRender writes into it carried over (the harness's elements are stubs)
+async function _hrmPayPage(app){
+  let page=app.run('renderPayrollPage()');
+  await app.run('_payrollAfterRender()');
+  const inner=id=>app.el(id).innerHTML,txt=id=>String(app.el(id).textContent);
+  page=page.replace('<div id="payroll-warnings"></div>','<div id="payroll-warnings">'+inner('payroll-warnings')+'</div>');
+  ['count','gross','deduct','net'].forEach(k=>{page=page.replace(new RegExp('(id="pr-sum-'+k+'">)—<'),'$1'+txt('pr-sum-'+k).replace(/&/g,'&amp;')+'<');});
+  page=page.replace(/(<tbody id="payroll-tbody">)[\s\S]*?(<\/tbody>)/,'$1'+inner('payroll-tbody')+'$2').replace('<tfoot id="payroll-tfoot"></tfoot>','<tfoot id="payroll-tfoot">'+inner('payroll-tfoot')+'</tfoot>');
+  return page;
+}
+const _hrmPayWrap=h=>'<div style="max-width:520px;margin:16px 0;background:var(--surface);border-radius:14px">'+h+'</div>';
+
 const FRAGMENTS={
   // Master Accounts (MASTER_ACCOUNTS_PLAN.md §16.4): Today, Money and a
   // holder, the Ledger with the review queue, a party page, and the Record
@@ -3986,6 +4051,63 @@ const FRAGMENTS={
     const menu=JSON.parse(app.run('JSON.stringify(_notesPopState.rows.map(r=>({label:r.label,danger:!!r.danger})))'));
     return Promise.resolve(page+pop(slash,2)+pop(menu,0));
   },
+  // HRM payroll pay cycles (Dec 2026), step 3. The payroll PAGE: the cycle and period selectors, the "Check before processing" block (days
+  // nobody punched, a period that is not over, who was skipped because a paid payslip overlaps) and the five summary cards, as a PREVIEW
+  // (nothing processed yet). The table is cut out here — it has a 1,000px minimum width and scrolls inside its card, so at 420px its right-hand
+  // buttons are legitimately off-screen (a documented false hit); the next fragment measures it at the two desktop widths.
+  'hrm payroll — the page: cycle and period selectors, warnings and summary':async()=>{
+    const app=await _hrmPayApp('preview');
+    const page=await _hrmPayPage(app);
+    return '<i data-hrm-fields="1" hidden></i>'+page.replace(/<div class="card" style="padding:0;overflow:auto">[\s\S]*?<\/table>\s*<\/div>/,'');
+  },
+  // ...and the table of a processed 15-day run, one payslip paid (the PAID badge), a variable loan ("variable" under the loan figure), Mark Period as Paid.
+  'hrm payroll — the table of a processed 15-day run':async()=>{
+    const app=await _hrmPayApp('processed');
+    return{widths:[1900,1280],html:await _hrmPayPage(app)};
+  },
+  // The payslip modal of a 15-day payslip with a VARIABLE loan installment (the note), the same payslip as a PAID one carrying the "applied
+  // when paid" block (loan and advance records), a weekly payslip across a month end ("30 Nov – 6 Dec 2026"), and the edit form with its variable note
+  // and balances. .hrm-modal is a position:fixed overlay in the app, so each card is drawn in flow here.
+  'hrm payroll — payslip modals: period, variable installment, applied when paid, edit form':async()=>{
+    const app=await _hrmPayApp('processed');
+    const W=app.ctx.window,slips=app.ctx.allPayslips;
+    const draft=slips.find(sl=>sl.employeeId==='E1'&&sl.cycle==='fortnightly'),paid=slips.find(sl=>sl.employeeId==='E2'&&sl.cycle==='fortnightly');
+    const show=(id,emp)=>{W.openPayslip(id,emp);const h=app.bodyHtml('hrm-modal-back');W.hrmCloseModal();return _hrmPayWrap(h);};
+    const a=show(draft._id,'E1'),b=show(paid._id,'E2');
+    W.editPayslip(draft._id);const edit=_hrmPayWrap(app.bodyHtml('hrm-modal-back'));W.hrmCloseModal();
+    // a weekly payslip across a month end: process 30 Nov – 6 Dec for the weekly employee
+    app.run("_payrollCycle='weekly';_payrollPeriodKey='2026-11-30'");
+    await W.processPayroll();
+    const wk=app.ctx.allPayslips.find(sl=>sl.employeeId==='E5'&&sl.cycle==='weekly');
+    const c=wk?show(wk._id,'E5'):'';
+    return '<i data-hrm-fields="1" hidden></i>'+a+b+c+edit;
+  },
+  // The employee form with the Pay Cycle select (an existing 15-day employee, then a new one: Monthly), and the profile view that names the cycle.
+  'hrm payroll — the employee form: Pay Cycle':async()=>{
+    const app=await _hrmPayApp('preview');
+    const W=app.ctx.window;
+    W.hrmEditEmployee('E2');const edit=_hrmPayWrap(app.bodyHtml('hrm-modal-back'));W.hrmCloseModal();
+    W.hrmAddEmployee();const add=_hrmPayWrap(app.bodyHtml('hrm-modal-back'));W.hrmCloseModal();
+    W.hrmViewEmployee('E5');const view=_hrmPayWrap(app.bodyHtml('hrm-modal-back'));W.hrmCloseModal();
+    return '<i data-hrm-fields="1" hidden></i>'+edit+add+view;
+  },
+  // The Loans page with a VARIABLE loan ("Installment: variable", "N payments · PKR X repaid of PKR Y", no empty dates) beside a fixed one, the New Loan
+  // dialog with its optional monthly deduction, and a loan's payment history with its period column.
+  'hrm payroll — loans: Installment variable beside a fixed one':async()=>{
+    const app=await _hrmPayApp('processed');
+    const W=app.ctx.window;
+    // Fake Alpha's loan gets a payment with a typed installment, so the variable card has a history to show
+    const slip=app.ctx.allPayslips.find(sl=>sl.employeeId==='E1'&&sl.cycle==='fortnightly');
+    app.run("document.getElementById('hrm-modal-back')&&0");
+    W.editPayslip(slip._id);
+    app.el('ps-loan').value='1500';app.el('ps-reason').value='installment typed in';
+    await W.savePayslipEdit(slip._id);
+    await W.markPayslipPaid(slip._id);
+    const page=app.run('renderLoansPage()');
+    W.loanNew();const neu=_hrmPayWrap(app.bodyHtml('hrm-modal-back'));W.hrmCloseModal();
+    W.loanShowHistory('L1');const hist=_hrmPayWrap(app.bodyHtml('hrm-modal-back'));W.hrmCloseModal();
+    return '<i data-hrm-fields="1" hidden></i>'+page+neu+hist;
+  },
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',
       session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});
@@ -4244,6 +4366,16 @@ if(document.querySelector('[data-ph-title-min]')){
     if(t.scrollWidth>t.clientWidth+1&&w<150)bad.push({why:'the top-bar title is cut to a stub',width:w,scroll:t.scrollWidth});
   }
   if(chip&&innerWidth<=480&&getComputedStyle(chip).display!=='none')bad.push({why:'the role chip is still in the bar on a narrow phone',viewport:innerWidth});
+}
+// OPT-IN (data-hrm-fields): the payroll page's cycle and period selectors, the employee form's Pay Cycle select and the payslip edit form's
+// inputs are FORM FIELDS, which the stock checks skip (they hit-test buttons, onclick elements and links only, and a select carries no
+// text of its own). A field the browser lays out at no size, or too narrow to show its value, is a control nobody can use.
+if(document.querySelector('[data-hrm-fields]')){
+  document.querySelectorAll('#main-content select, #main-content input, #main-content textarea').forEach(el=>{
+    if(hiddenEl(el)||el.type==='hidden')return;
+    const r=el.getBoundingClientRect();
+    if(r.width<60||r.height<24)bad.push({why:'a form field is too small to use',id:el.id||clsOf(el,30),width:Math.round(r.width),height:Math.round(r.height)});
+  });
 }
 if(document.querySelector('[data-ma-past-edge]')){
   document.querySelectorAll('#main-content *').forEach(el=>{

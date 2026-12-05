@@ -1091,7 +1091,7 @@ async function _populateWorkerHRMWidget(){
         const badgeFg=last.status==='paid'?'var(--accent-success)':'var(--accent-warning)';
         cue.innerHTML=`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer" onclick="window.openPayslip('${last._id}','${last.employeeId}')">
           <div>
-            <div style="font-size:13px;color:var(--muted)">${_payrollMonthLabel(last.month)} payslip available</div>
+            <div style="font-size:13px;color:var(--muted)">${_paySlipPeriod(last).label} payslip available</div>
             <div style="font-size:15px;font-weight:700;color:var(--text)">${_hrmFmtPKR(last.netPayable)} <span style="font-size:11px;font-weight:600;background:${badgeBg};color:${badgeFg};padding:2px 8px;border-radius:8px;margin-left:6px">${status}</span></div>
           </div>
           <span style="font-size:19px;color:var(--muted)">›</span>
@@ -1123,7 +1123,7 @@ async function _populateWorkerHRMWidget(){
         const last=_myLastPayslip();
         if(last&&last.status==='paid'){
           cards.push(`<div class="card" style="padding:12px;margin-top:8px;cursor:pointer" onclick="window.openPayslip('${last._id}','${last.employeeId}')">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div style="font-size:12px;text-transform:uppercase;color:var(--accent-success);letter-spacing:.06em">Last Payslip</div><div style="font-size:15px;font-weight:600;margin-top:2px">${_payrollMonthLabel(last.month)}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${_hrmFmtPKR(last.netPayable)} · Paid ${last.paidOn||'—'}</div></div><span style="color:var(--muted)">›</span></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div style="font-size:12px;text-transform:uppercase;color:var(--accent-success);letter-spacing:.06em">Last Payslip</div><div style="font-size:15px;font-weight:600;margin-top:2px">${_paySlipPeriod(last).label}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${_hrmFmtPKR(last.netPayable)} · Paid ${_hrmEsc(last.paidOn||'—')}</div></div><span style="color:var(--muted)">›</span></div>
           </div>`);
         }
       }
@@ -1782,6 +1782,20 @@ function _paySamePeriod(a,b){return !!(a&&b&&a.cycle===b.cycle&&a.periodStart===
 function _payRunId(period){return`${period.cycle}_${period.periodStart}`;}
 function _paySlipId(runId,employeeId){return`${runId}_${String(employeeId).replace(/\//g,'_')}`;}
 
+// What every screen and file prints for a payslip, run or export. The period a document belongs to is its own
+// (or, for one written before pay cycles, the month it carries); a bare preview with neither falls back to the
+// period the page is on. For a MONTHLY document the label, the file key and the note are exactly what they always were.
+function _paySlipPeriod(doc){return _payDocPeriod(doc)||_payCurrentPeriod();}
+// The piece of a file name that says which period it is: '2026-12' for a month (as ever), else 'fortnightly-2026-12-16'.
+function _payFileKey(period){return _payCycleOf(period&&period.cycle)==='monthly'?period.month:`${period.cycle}-${period.periodStart}`;}
+// A non-monthly sheet's "Basic" is that period's pay, not the monthly figure: say so in words. '' for a month.
+function _payBasicNote(cycle){
+  const c=_payCycleOf(cycle);
+  if(c==='fortnightly')return'half of the monthly basic';
+  if(c==='weekly')return'12/52 of the monthly basic';
+  return'';
+}
+
 // The run and the payslips of ONE (cycle, period) — found by their fields,
 // never by id alone, so runs written before pay cycles are found too.
 function _payrollRunForPeriod(period){
@@ -1986,7 +2000,7 @@ function renderPayrollPage(){
   const head=`<div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">
     <div>
       <div class="page-title"><span class="page-title-icon">${_icon('money',22)}</span> Payroll · تنخواہ</div>
-      <div class="page-sub">Process and manage ${cyc.adj} salaries</div>
+      <div class="page-sub">Process and manage ${cyc.adj} salaries${_payBasicNote(period.cycle)?` · "Basic" is this period's pay (${_payBasicNote(period.cycle)})`:''}</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <select id="payroll-cycle" aria-label="Pay cycle" onchange="window.payrollSetCycle(this.value)" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:14px">
@@ -2154,12 +2168,17 @@ window.payrollSetMonth=function(key){
 
 // The paid payslips as the server has them now (not as this tab last saw
 // them). An offline cached answer is refused: it could be missing a payment.
-async function _payFetchPaidSlips(){
-  const snap=await getDocs(query(collection(db,'payslips'),where('status','==','paid')));
+// With an employee id, only THAT employee's payslips are read (one single-field
+// query, then filtered to the paid ones), which is all a single mark-paid needs.
+async function _payFetchPaidSlips(employeeId){
+  const snap=employeeId
+    ?await getDocs(query(collection(db,'payslips'),where('employeeId','==',employeeId)))
+    :await getDocs(query(collection(db,'payslips'),where('status','==','paid')));
   if(snap&&snap.metadata&&snap.metadata.fromCache)throw new Error("couldn't read the latest payslips (offline?). Try again once you're connected.");
-  const fresh=snap.docs.map(d=>({...d.data(),_id:d.id}));
-  const ids=new Set(fresh.map(s=>s._id));
-  return fresh.concat(allPayslips.filter(s=>s.status==='paid'&&!ids.has(s._id)));
+  const all=snap.docs.map(d=>({...d.data(),_id:d.id}));
+  const ids=new Set(all.map(s=>s._id));
+  const fresh=all.filter(s=>s.status==='paid');
+  return fresh.concat(allPayslips.filter(s=>s.status==='paid'&&!ids.has(s._id)&&(!employeeId||s.employeeId===employeeId)));
 }
 
 // One payslip document for a computed row.
@@ -2241,8 +2260,6 @@ async function _payWriteRun(period,calc,existing,memSlips){
       deleted.push(s._id);
     });
     const all=written.concat(kept);
-    const sum=(f,list)=>(list||all).reduce((a,x)=>a+(x[f]||0),0);
-    const paidKept=kept.filter(x=>x.status==='paid');
     const runData={
       id:runId,
       month:period.month,
@@ -2255,12 +2272,7 @@ async function _payWriteRun(period,calc,existing,memSlips){
       status:'processed',
       processedBy:session.name,
       processedAt,
-      totalEmployees:all.length,
-      totalGrossSalary:sum('grossSalary'),
-      totalDeductions:sum('totalDeductions'),
-      totalNetPayable:sum('netPayable'),
-      totalAdvanceCleared:sum('advanceDeduction',paidKept),
-      totalLoanCleared:sum('loanDeduction',paidKept),
+      ..._payRunTotals(all),
       notes:''
     };
     tx.set(runRef,runData);
@@ -2320,51 +2332,309 @@ window.processPayroll=async function(){
   finally{_payProcessBusy=false;}
 };
 
+// ── Marking payslips paid (Dec 2026) ────────────────────────────────────
+// Paying a payslip is what MOVES money: the employee's advance and loan
+// balances drop, the loan records get a payment, the advance requests are paid
+// down. All of it happens in ONE transaction per payslip, and the payslip's own
+// status is read INSIDE that transaction, so a payslip can never be applied twice
+// (a second tab, a double press, "Mark all" after a single pay): the second
+// attempt finds it paid and refuses. Nothing here ever writes a payroll run — a
+// single payslip can be paid by Mustafa, whom the rules refuse on payroll_runs;
+// the run's status is DERIVED from its payslips. Document CONTENT always comes
+// from the transaction's own reads; only the ids to read come from memory.
+const _payMarkBusy=new Set();   // payslip ids with a mark-paid in flight on this page
+
+function _payPlain(x){const n=Number(x);return isFinite(n)&&n>0?n:0;}
+function _payR2(n){return Math.round(n*100)/100;}
+// What a paid payslip really took from the balances (it can be less than the
+// payslip says when a balance had moved since processing).
+function _payAppliedOf(s){
+  const a=s&&s.applied;
+  return{advance:a&&typeof a.advance==='number'?a.advance:_payPlain(s&&s.advanceDeduction),
+         loan:a&&typeof a.loan==='number'?a.loan:_payPlain(s&&s.loanDeduction)};
+}
+// The totals a run carries, from ALL of its payslips; "cleared" counts the paid ones only.
+function _payRunTotals(slips){
+  const list=slips||[];
+  const sum=f=>list.reduce((a,x)=>a+(x[f]||0),0);
+  const paid=list.filter(x=>x.status==='paid');
+  return{
+    totalEmployees:list.length,
+    totalGrossSalary:sum('grossSalary'),
+    totalDeductions:sum('totalDeductions'),
+    totalNetPayable:sum('netPayable'),
+    totalAdvanceCleared:paid.reduce((a,x)=>a+_payAppliedOf(x).advance,0),
+    totalLoanCleared:paid.reduce((a,x)=>a+_payAppliedOf(x).loan,0)
+  };
+}
+// Oldest first by approvedAt; a tie is broken by id so every screen agrees.
+function _payOldestFirst(list){
+  return list.slice().sort((a,b)=>((a.approvedAt||0)-(b.approvedAt||0))||String(a._id).localeCompare(String(b._id)));
+}
+// Loans that can take a payment: this employee's, ACTIVE (not paused, completed or removed), money left.
+function _payLoanTargets(docs,employeeId){
+  return _payOldestFirst((docs||[]).filter(l=>l&&l.employeeId===employeeId&&l.status==='active'&&_payPlain(l.remainingBalance)>0));
+}
+// Advance requests that can be paid down: this employee's, approved (or already handed over = 'paid'), money left,
+// and approved AFTER the employee's latest "Clear active advances" (clearedAt, 0 = never cleared) — a request
+// that was cleared by hand must not soak up a later repayment.
+function _payAdvanceTargets(docs,employeeId,clearedAt){
+  return _payOldestFirst((docs||[]).filter(a=>a&&a.employeeId===employeeId&&(a.status==='approved'||a.status==='paid')&&_payPlain(a.remainingBalance)>0&&(!clearedAt||(a.approvedAt||0)>clearedAt)));
+}
+function _payClearedAt(emp){
+  return Math.max(0,...(Array.isArray(emp&&emp.advanceClears)?emp.advanceClears:[]).map(c=>Number(c&&c.at)||0));
+}
+// Give `amount` to the targets in order, each up to what it has left. rest = what no record could take.
+function _payAllocate(targets,amount){
+  let left=Math.max(0,Math.round(Number(amount)||0));
+  const parts=[];
+  for(const t of targets){
+    if(left<=0)break;
+    const rem=_payPlain(t.remainingBalance),take=Math.min(rem,left);
+    if(take<=0)continue;
+    parts.push({doc:t,amount:take,remainingAfter:_payR2(rem-take)});
+    left-=take;
+  }
+  return{parts,rest:left};
+}
+// The ids a payslip of another cycle could have for this employee over these days (the ids are deterministic).
+function _payOverlapSlipIds(employeeId,period){
+  const out=[];
+  Object.keys(HRM_PAY_CYCLES).forEach(c=>{
+    let p=_payPeriodOf(c,period.periodStart),guard=0;
+    while(p&&p.periodStart<=period.periodEnd&&guard++<60){
+      if(_payOverlap(p,period)&&!_paySamePeriod(p,period))out.push(_paySlipId(_payRunId(p),employeeId));
+      p=_payPeriodOf(c,_payAddDays(p.periodEnd,1));
+    }
+  });
+  return out;
+}
+function _payMarkErr(code,msg,short){const e=new Error(msg);e.code=code;if(short)e.short=short;return e;}
+
+// Mark ONE payslip paid. Resolves {slip,advance,loan,asked,loans,advances,...}; rejects with an Error whose
+// .code is: forbidden | missing | already-paid | overlap | variable | unloaded | invalid (no code = the write failed).
+//   opts.paidSlips     the paid payslips as the server has them (a loop passes one fresh read for all its calls)
+//   opts.skipVariable  refuse (code 'variable') a payslip whose loan installment was never entered
+async function _payMarkPaidTx(slipId,opts){
+  opts=opts||{};
+  if(!_canManagePayslips())throw _payMarkErr('forbidden','Owners and Mustafa only.');
+  const mem=allPayslips.find(s=>s._id===slipId);
+  if(!mem)throw _payMarkErr('missing','Payslip not found.');
+  if(mem.status==='paid')throw _payMarkErr('already-paid','Already paid.');
+  const empId=mem.employeeId,period=_payDocPeriod(mem);
+  if(!period||!empId)throw _payMarkErr('invalid','This payslip has no employee or pay period.');
+  // loans and advance requests must be loaded, or the payment would only move the employee's balances
+  if(typeof hrmS4DataLoaded!=='undefined'&&!hrmS4DataLoaded&&typeof loadHRMSession4Data==='function')await loadHRMSession4Data();
+  if(typeof hrmS4DataLoaded!=='undefined'&&!hrmS4DataLoaded)throw _payMarkErr('unloaded',"The loans and advances haven't loaded yet. Reload the page and try again.");
+  // 1. Paid for overlapping days? Read from the server NOW (an offline cached answer is refused).
+  const paid=opts.paidSlips||await _payFetchPaidSlips(empId);
+  const hit=_payPaidOverlaps(empId,period,paid.filter(x=>x._id!==slipId));
+  if(hit.length){const ls=hit.map(h=>_payDocPeriod(h).label).join(', ');throw _payMarkErr('overlap',`${mem.employeeName||'This employee'} already has a paid payslip for ${ls}, which overlaps ${period.label}.`,`already paid for ${ls}, which overlaps this period`);}
+  // ids to re-read INSIDE the transaction: every payslip of this employee that overlaps these days (any status, any
+  // cycle) — one of them could be paid by another tab between the read above and the commit
+  const ovIds=new Set(_payOverlapSlipIds(empId,period));
+  paid.concat(allPayslips).forEach(x=>{
+    const xp=x&&_payDocPeriod(x);
+    if(xp&&x.employeeId===empId&&x._id!==slipId&&_payOverlap(xp,period)&&!_paySamePeriod(xp,period))ovIds.add(x._id);
+  });
+  ovIds.delete(slipId);
+  const loanIds=allLoans.filter(l=>l.employeeId===empId&&l.status!=='removed'&&l.status!=='completed'&&_payPlain(l.remainingBalance)>0).map(l=>l._id);
+  const advIds=allAdvances.filter(a=>a.employeeId===empId&&(a.status==='approved'||a.status==='paid')&&_payPlain(a.remainingBalance)>0).map(a=>a._id);
+  const slipRef=doc(db,'payslips',slipId),empRef=doc(db,'employees',empId);
+  let res;
+  try{res=await runTransaction(db,async tx=>{
+    // ── every read first ──
+    const sSnap=await tx.get(slipRef);
+    if(!sSnap.exists())throw _payMarkErr('missing','This payslip no longer exists. Reload the page.');
+    const live=sSnap.data();
+    if(live.status==='paid')throw _payMarkErr('already-paid','Already paid.');
+    if(live.employeeId!==empId)throw _payMarkErr('invalid','This payslip belongs to another employee now. Reload the page.');
+    if(opts.skipVariable&&live.loanVariable)throw _payMarkErr('variable','loan installment not entered');
+    const eSnap=await tx.get(empRef);
+    const ovSnaps=[];for(const id of ovIds)ovSnaps.push(await tx.get(doc(db,'payslips',id)));
+    const lSnaps=[];for(const id of loanIds)lSnaps.push(await tx.get(doc(db,'loans',id)));
+    const aSnaps=[];for(const id of advIds)aSnaps.push(await tx.get(doc(db,'advance_requests',id)));
+    // ── decide ──
+    for(const sn of ovSnaps){
+      if(!sn.exists())continue;
+      const d={...sn.data(),_id:sn.id},dp=_payDocPeriod(d);
+      if(d.employeeId===empId&&d.status==='paid'&&dp&&!_paySamePeriod(dp,period)&&_payOverlap(dp,period))
+        throw _payMarkErr('overlap',`${mem.employeeName||'This employee'} already has a paid payslip for ${dp.label}, which overlaps ${period.label}.`,`already paid for ${dp.label}, which overlaps this period`);
+    }
+    const emp=eSnap.exists()?eSnap.data():null;
+    const asked={advance:Math.round(_payPlain(live.advanceDeduction)),loan:Math.round(_payPlain(live.loanDeduction))};
+    // never take more than the balance holds NOW (it may have changed since processing)
+    const advBal=emp?Math.max(0,Math.round(Number(emp.advanceBalance)||0)):0,loanBal=emp?Math.max(0,Math.round(Number(emp.loanBalance)||0)):0;
+    const advance=emp?Math.min(asked.advance,advBal):0,loan=emp?Math.min(asked.loan,loanBal):0;
+    const loanDocs=lSnaps.filter(x=>x.exists()).map(x=>({...x.data(),_id:x.id}));
+    const advDocs=aSnaps.filter(x=>x.exists()).map(x=>({...x.data(),_id:x.id}));
+    const la=emp?_payAllocate(_payLoanTargets(loanDocs,empId),loan):{parts:[],rest:0};
+    const aa=emp?_payAllocate(_payAdvanceTargets(advDocs,empId,_payClearedAt(emp)),advance):{parts:[],rest:0};
+    const now=Date.now();
+    const slipPatch={status:'paid',paidOn:_payTodayPkt(),paidBy:session.name,paidAt:now,
+      appliedLoans:la.parts.map(p=>({loanId:p.doc._id,amount:p.amount})),
+      appliedAdvances:aa.parts.map(p=>({requestId:p.doc._id,amount:p.amount})),
+      applied:{at:now,by:session.u,advance,loan}};
+    // ── then write ──
+    tx.update(slipRef,slipPatch);
+    let empPatch=null;
+    if(emp&&(advance>0||loan>0)){
+      empPatch={advanceBalance:Math.max(0,(Number(emp.advanceBalance)||0)-advance),loanBalance:Math.max(0,(Number(emp.loanBalance)||0)-loan),updatedAt:now};
+      tx.update(empRef,empPatch);
+    }
+    const loanPatches=la.parts.map(p=>{
+      const l=p.doc;
+      const patch={remainingBalance:p.remainingAfter,paymentHistory:(Array.isArray(l.paymentHistory)?l.paymentHistory:[]).concat([{month:period.month,period:period.label,slipId,amountDeducted:p.amount,remainingAfter:p.remainingAfter}])};
+      if(p.remainingAfter<=0){patch.remainingBalance=0;patch.status='completed';patch.completedAt=now;}
+      tx.update(doc(db,'loans',l._id),patch);
+      return{id:l._id,patch,amount:p.amount,completed:p.remainingAfter<=0};
+    });
+    const advPatches=aa.parts.map(p=>{
+      const a=p.doc;
+      const patch={remainingBalance:p.remainingAfter};
+      if(p.remainingAfter<=0){patch.remainingBalance=0;patch.status='paid';patch.repaidAt=now;if(!a.paidOn)patch.paidOn=slipPatch.paidOn;}
+      tx.update(doc(db,'advance_requests',a._id),patch);
+      return{id:a._id,patch,amount:p.amount,completed:p.remainingAfter<=0};
+    });
+    return{slipPatch,empPatch,loanPatches,advPatches,advance,loan,asked,empMissing:!emp,loanRest:la.rest,advanceRest:aa.rest};
+  });}catch(e){
+    // the server says it is already paid but this page showed it open: show what the server has
+    if(e&&e.code==='already-paid'){try{const sn=await getDoc(slipRef);if(sn.exists())Object.assign(mem,sn.data());}catch(_){}}
+    throw e;
+  }
+  // The transaction committed: only now does this page's memory move.
+  Object.assign(mem,res.slipPatch);
+  const emp=allEmployees.find(e=>e._id===empId);
+  if(emp&&res.empPatch)Object.assign(emp,res.empPatch);
+  res.loanPatches.forEach(p=>{const l=allLoans.find(x=>x._id===p.id);if(l)Object.assign(l,p.patch);});
+  res.advPatches.forEach(p=>{const a=allAdvances.find(x=>x._id===p.id);if(a)Object.assign(a,p.patch);});
+  return{slip:mem,advance:res.advance,loan:res.loan,asked:res.asked,loans:res.loanPatches,advances:res.advPatches,
+    empMissing:res.empMissing,loanRest:res.loanRest,advanceRest:res.advanceRest,
+    differs:res.advance!==res.asked.advance||res.loan!==res.asked.loan};
+}
+
+// After every payslip of a run is paid: write the run as paid, totals from ALL its payslips as the server has them.
+// Owners only (the rules refuse payroll_runs to anyone else); the page's status is derived either way.
+async function _payRunWritePaid(run){
+  try{
+    const snap=await getDocs(query(collection(db,'payslips'),where('payrollRunId','==',run._id)));
+    if(snap&&snap.metadata&&snap.metadata.fromCache)return{ok:false,why:"couldn't read the latest payslips (offline?)"};
+    const fresh=snap.docs.map(d=>({...d.data(),_id:d.id}));
+    fresh.forEach(sl=>{const i=allPayslips.findIndex(x=>x._id===sl._id);if(i>=0)Object.assign(allPayslips[i],sl);else allPayslips.push(sl);});
+    if(!fresh.length)return{ok:false,why:'no payslips were found for this run'};
+    if(fresh.some(s=>s.status!=='paid'))return{ok:false,open:true,why:'not every payslip of this run is paid yet'};
+    const patch={status:'paid',..._payRunTotals(fresh),paidAt:Date.now(),paidBy:session.name};
+    await updateDoc(doc(db,'payroll_runs',run._id),patch);
+    const mr=allPayrollRuns.find(x=>x._id===run._id);
+    if(mr)Object.assign(mr,patch);
+    return{ok:true};
+  }catch(e){return{ok:false,why:e.message};}
+}
+
+// The sentence for what a payment applied.
+function _payAppliedText(r){
+  const bits=[];
+  if(r.advance>0)bits.push(`advance − ${_hrmFmtPKR(r.advance)}`);
+  if(r.loan>0)bits.push(`loan − ${_hrmFmtPKR(r.loan)}`);
+  if(r.loans.length)bits.push(`${r.loans.length} loan record${r.loans.length===1?'':'s'} updated${r.loans.some(x=>x.completed)?' (completed)':''}`);
+  if(r.advances.length)bits.push(`${r.advances.length} advance request${r.advances.length===1?'':'s'} paid down${r.advances.some(x=>x.completed)?' (settled)':''}`);
+  return bits.join(' · ');
+}
+
+// "What this payment applied", for a PAID payslip's modal: the balances it reduced and the loan / advance records it paid down,
+// in plain words. Everything stored (ids, reasons, names, the payer) goes through _hrmEsc. '' when nothing was recorded
+// (a payslip paid before payments were tracked, or one that is not paid).
+function _payAppliedBlockHTML(slip){
+  if(!slip||slip.status!=='paid')return'';
+  const lo=Array.isArray(slip.appliedLoans)?slip.appliedLoans:[],ad=Array.isArray(slip.appliedAdvances)?slip.appliedAdvances:[];
+  const a=slip.applied&&typeof slip.applied==='object'?slip.applied:null;
+  if(!a&&!lo.length&&!ad.length)return'';
+  const got=_payAppliedOf(slip);
+  const line=t=>`<div style="margin-top:4px">${t}</div>`;
+  const rows=[];
+  rows.push(line(got.advance>0||got.loan>0
+    ?`Balances reduced: ${[got.advance>0?`advance − ${_hrmFmtPKR(got.advance)}`:'',got.loan>0?`loan − ${_hrmFmtPKR(got.loan)}`:''].filter(Boolean).join(' · ')}`
+    :'No advance or loan balance was reduced.'));
+  if(a&&(got.advance!==_payPlain(slip.advanceDeduction)||got.loan!==_payPlain(slip.loanDeduction)))
+    rows.push(line(`The payslip asked for advance ${_hrmFmtPKR(_payPlain(slip.advanceDeduction))} and loan ${_hrmFmtPKR(_payPlain(slip.loanDeduction))}, but their balances had changed, so these amounts were applied.`));
+  lo.forEach(x=>{
+    const l=allLoans.find(y=>y._id===(x&&x.loanId));
+    const h=l&&Array.isArray(l.paymentHistory)?l.paymentHistory.find(p=>p&&p.slipId===slip._id):null;
+    const left=h&&typeof h.remainingAfter==='number'?(h.remainingAfter>0?`, ${_hrmFmtPKR(h.remainingAfter)} left`:', paid off'):'';
+    rows.push(line(`Loan payment ${_hrmFmtPKR(x&&x.amount)} — ${l?`loan of ${_hrmFmtPKR(l.totalAmount)}${left}`:(_canViewHRMOps()?`loan record ${_hrmEsc(x&&x.loanId||'—')}`:'a loan record')}`));
+  });
+  ad.forEach(x=>{
+    const r=allAdvances.find(y=>y._id===(x&&x.requestId));
+    rows.push(line(`Advance payment ${_hrmFmtPKR(x&&x.amount)} — ${r?`request of ${_hrmFmtPKR(r.amount)}${r.reason?` (${_hrmEsc(r.reason)})`:''}`:(_canViewHRMOps()?`request ${_hrmEsc(x&&x.requestId||'—')}`:'an advance request')}`));
+  });
+  const loRest=got.loan-lo.reduce((t,x)=>t+_payPlain(x&&x.amount),0),adRest=got.advance-ad.reduce((t,x)=>t+_payPlain(x&&x.amount),0);
+  if(loRest>0)rows.push(line(`${_hrmFmtPKR(loRest)} of the loan had no active loan record to go on: only the employee's balance was reduced.`));
+  if(adRest>0)rows.push(line(`${_hrmFmtPKR(adRest)} of the advance had no open advance request to go on: only the employee's balance was reduced.`));
+  if(a&&a.at)rows.push(line(`<span style="color:var(--muted)">Recorded ${_hrmEsc(new Date(a.at).toLocaleString('en-GB'))}${a.by?` by ${_hrmEsc(a.by)}`:''}</span>`));
+  return`<div id="ps-applied" style="padding:14px 20px 16px;border-top:1px solid var(--border)">
+      <div style="font-size:12px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em;margin-bottom:6px;font-weight:700">APPLIED WHEN PAID</div>
+      <div style="font-size:13px;color:var(--text)">${rows.join('')}</div>
+    </div>`;
+}
+
 window.markAllPaid=async function(){
   if(!_canProcessPayroll())return showToast('Only Afnan or Ammar can mark payroll paid.',true);
+  if(_payProcessBusy)return;
   const period=_payCurrentPeriod();
   const run=_payrollRunForPeriod(period);
-  if(!run||run.status!=='processed')return showToast('Process the month first.',true);
+  if(!run)return showToast(_payProcessFirst(period),true);
+  const all=_payslipsForRun(run);
+  if(_payRunStatus(run,all)==='paid')return showToast('This period is already paid.',true);
   // a payslip that is already paid has already moved its balances: never apply it again
-  const slips=_payslipsForRun(run).filter(s=>s.status!=='paid');
-  if(!slips.length)return showToast('No payslips to mark paid.',true);
-  const totalNet=slips.reduce((s,x)=>s+(x.netPayable||0),0);
-  const totalAdv=slips.reduce((s,x)=>s+(x.advanceDeduction||0),0);
-  const totalLoan=slips.reduce((s,x)=>s+(x.loanDeduction||0),0);
-  if(!confirm(`Mark all ${slips.length} employees paid for ${period.label}?\n\n• Each payslip status → paid\n• Advance balances cleared (− ${_hrmFmtPKR(totalAdv)})\n• Loan balances reduced (− ${_hrmFmtPKR(totalLoan)})\n• Net disbursed: ${_hrmFmtPKR(totalNet)}\n• Payroll for this month is then locked.`))return;
-  showToast('Marking payroll paid…');
+  const open=all.filter(s=>s.status!=='paid');
+  if(!open.length)return showToast('No payslips to mark paid.',true);
+  // a loan installment nobody typed in (variable loan) is not paid in bulk: it is skipped and named
+  const held=open.filter(s=>s.loanVariable),todo=open.filter(s=>!s.loanVariable);
+  const heldNames=held.map(s=>s.employeeName||'—').join(', ');
+  if(!todo.length)return showToast(`Nothing was marked: ${held.length} payslip${held.length===1?' needs':'s need'} a loan installment typed in first (${heldNames}). Open each one, press Edit, enter it, then mark it paid.`,true);
+  const totalNet=todo.reduce((s,x)=>s+(x.netPayable||0),0);
+  const totalAdv=todo.reduce((s,x)=>s+(x.advanceDeduction||0),0);
+  const totalLoan=todo.reduce((s,x)=>s+(x.loanDeduction||0),0);
+  const lines=[`Mark all ${todo.length} employees paid for ${period.label}?`,'',
+    '• Each payslip status → paid',
+    `• Advance balances reduced (− ${_hrmFmtPKR(totalAdv)}) and advance requests paid down`,
+    `• Loan balances reduced (− ${_hrmFmtPKR(totalLoan)}) and loan records updated`,
+    `• Net disbursed: ${_hrmFmtPKR(totalNet)}`];
+  if(held.length)lines.push(`• NOT included — loan installment not entered: ${heldNames}`);
+  lines.push('• Each employee is paid on their own, so a refusal for one does not stop the others.','• The period is locked once every payslip is paid.');
+  if(!confirm(lines.join('\n')))return;
+  _payProcessBusy=true;
   try{
-    const paidAt=Date.now();
-    const paidOn=new Date().toISOString().split('T')[0];
-    const batch=writeBatch(db);
-    // Update payslips
-    for(const s of slips){
-      batch.update(doc(db,'payslips',s._id),{status:'paid',paidOn,paidBy:session.name,paidAt});
+    let paidNow;
+    try{paidNow=await _payFetchPaidSlips();}
+    catch(e){return showToast('Mark-paid error: '+e.message,true);}
+    showToast('Marking payroll paid…');
+    const out={paid:[],already:[],skipped:held.map(s=>({name:s.employeeName||'—',why:'loan installment not entered'})),failed:[]};
+    for(const s of todo){
+      const name=s.employeeName||s._id;
+      try{out.paid.push({s,r:await _payMarkPaidTx(s._id,{paidSlips:paidNow,skipVariable:true})});}
+      catch(e){
+        if(e.code==='already-paid')out.already.push({name});
+        else if(e.code==='overlap'||e.code==='variable')out.skipped.push({name,why:e.code==='variable'?'loan installment not entered':(e.short||e.message)});
+        else out.failed.push({name,why:e.message});
+      }
     }
-    // Update employee balances
-    for(const s of slips){
-      const emp=allEmployees.find(e=>e._id===s.employeeId);
-      if(!emp)continue;
-      const newAdvance=Math.max(0,(emp.advanceBalance||0)-(s.advanceDeduction||0));
-      const newLoan=Math.max(0,(emp.loanBalance||0)-(s.loanDeduction||0));
-      batch.update(doc(db,'employees',emp._id),{advanceBalance:newAdvance,loanBalance:newLoan,updatedAt:paidAt});
+    const netPaid=out.paid.reduce((a,x)=>a+(x.s.netPayable||0),0);
+    if(out.paid.length)await logActivity('Payroll paid',`${period.label} — ${out.paid.length} employees · ${_hrmFmtPKR(netPaid)} net`);
+    // the run itself is written only when nothing is left open
+    let runNote='';
+    if(!out.skipped.length&&!out.failed.length){
+      const w=await _payRunWritePaid(run);
+      if(!w.ok)runNote=w.open?` (the run stays open: ${w.why})`:` (the run record was not updated: ${w.why}; the period shows as paid from its payslips)`;
     }
-    // Update payroll_runs
-    batch.update(doc(db,'payroll_runs',run._id),{status:'paid',totalAdvanceCleared:totalAdv,totalLoanCleared:totalLoan,paidAt,paidBy:session.name});
-    await batch.commit();
-    // Local state
-    slips.forEach(s=>{ s.status='paid';s.paidOn=paidOn;s.paidBy=session.name;s.paidAt=paidAt; });
-    slips.forEach(s=>{
-      const emp=allEmployees.find(e=>e._id===s.employeeId);
-      if(emp){emp.advanceBalance=Math.max(0,(emp.advanceBalance||0)-(s.advanceDeduction||0));emp.loanBalance=Math.max(0,(emp.loanBalance||0)-(s.loanDeduction||0));}
-    });
-    const i=allPayrollRuns.findIndex(x=>x._id===run._id);
-    if(i>=0){allPayrollRuns[i]={...allPayrollRuns[i],status:'paid',totalAdvanceCleared:totalAdv,totalLoanCleared:totalLoan,paidAt,paidBy:session.name};}
-    await logActivity('Payroll paid',`${period.label} — ${slips.length} employees · ${_hrmFmtPKR(totalNet)} net`);
-    showToast(`${slips.length} employees marked paid · ${_hrmFmtPKR(totalNet)}`);
-    const m=document.getElementById('main-content');
-    if(m){m.innerHTML=renderPayrollPage();_payrollAfterRender();}
+    const parts=[`${out.paid.length} paid · ${_hrmFmtPKR(netPaid)}`];
+    if(out.already.length)parts.push(`${out.already.length} already paid: ${out.already.map(x=>x.name).join(', ')}`);
+    const left=out.skipped.concat(out.failed);
+    if(left.length)parts.push(`${left.length} not paid: ${left.map(x=>`${x.name} (${x.why})`).join('; ')}`);
+    showToast(parts.join(' · ')+runNote,left.length>0);
+    if(currentPage==='hrm-payroll')_payRerender();
   }catch(e){showToast('Mark-paid failed: '+e.message,true);}
+  finally{_payProcessBusy=false;}
 };
 
 window.openPayslip=function(slipId,employeeId){
@@ -2378,11 +2648,13 @@ window.openPayslip=function(slipId,employeeId){
   }
   if(!slip)return showToast('Payslip not found.',true);
   _payslipViewingId=slip._id||employeeId;
-  const monthLabel=(_payDocPeriod(slip)||_payCurrentPeriod()).label;
+  const period=_paySlipPeriod(slip);
+  const monthLabel=period.label;
+  const cyc=HRM_PAY_CYCLES[period.cycle];
   const pgClass=(slip.paygrade||'').toLowerCase();
   const isPreview=slip.status==='preview';
   const isPaid=slip.status==='paid';
-  const canEdit=_canManagePayslips()&&!isPreview;
+  const canEdit=_canManagePayslips()&&!isPreview&&!isPaid; // a paid figure can't change: its balances have already moved
   const canMarkPaid=_canManagePayslips()&&!isPaid&&!isPreview;
   document.getElementById('hrm-modal-back')?.remove();
   const back=document.createElement('div');
@@ -2397,8 +2669,9 @@ window.openPayslip=function(slipId,employeeId){
           <div style="margin:4px 0 0;font-size:21px;font-weight:700">${slip.employeeName||'—'}</div>
           <div style="font-size:14px;opacity:.8">${slip.designation||'—'}</div>
         </div>
-        <div style="text-align:right">
-          <div style="font-size:12px;opacity:.7">${monthLabel}</div>
+        <div style="text-align:right;flex-shrink:0">
+          <div style="font-size:12px;opacity:.7;white-space:nowrap" id="ps-period">${monthLabel}</div>
+          ${period.cycle!=='monthly'?`<div style="font-size:12px;opacity:.7;white-space:nowrap" id="ps-cycle">${cyc.label} cycle</div>`:''}
           <span class="paygrade-badge ${pgClass}" style="margin-top:6px;display:inline-block">${slip.paygrade||'—'}</span>
         </div>
       </div>
@@ -2406,7 +2679,8 @@ window.openPayslip=function(slipId,employeeId){
     <div style="padding:20px">
       <div style="font-size:12px;text-transform:uppercase;color:var(--accent-success);letter-spacing:.06em;margin-bottom:8px;font-weight:700">EARNINGS · آمدنی</div>
       <table style="width:100%;font-size:15px">
-        <tr><td style="padding:4px 0">Basic Salary</td><td style="text-align:right;padding:4px 0">${_hrmFmtPKR(slip.basicSalary)}</td></tr>
+        <tr><td style="padding:4px 0">Basic Salary${period.cycle!=='monthly'?` (${cyc.adj} pay)`:''}</td><td style="text-align:right;padding:4px 0;white-space:nowrap">${_hrmFmtPKR(slip.basicSalary)}</td></tr>
+        ${period.cycle!=='monthly'&&slip.monthlyBasic?`<tr><td colspan="2" id="ps-basic-note" style="padding:0 0 4px;font-size:12px;color:var(--muted)">${_payBasicNote(period.cycle).replace(/^./,c=>c.toUpperCase())} (${_hrmFmtPKR(slip.monthlyBasic)})</td></tr>`:''}
       </table>
     </div>
     <div style="padding:0 20px 20px">
@@ -2421,10 +2695,11 @@ window.openPayslip=function(slipId,employeeId){
     <div style="padding:0 20px 20px">
       <div style="font-size:12px;text-transform:uppercase;color:var(--accent-urgent);letter-spacing:.06em;margin-bottom:8px;font-weight:700">DEDUCTIONS · کٹوتیاں</div>
       <table style="width:100%;font-size:15px;color:var(--accent-urgent)">
-        <tr><td style="padding:4px 0">Absent Deduction (${slip.effectiveAbsentDays||0} days × ${_hrmFmtPKR(slip.dailyRate)})</td><td style="text-align:right;padding:4px 0">- ${_hrmFmtPKR(slip.absentDeduction)}</td></tr>
-        <tr><td style="padding:4px 0">Advance Deduction</td><td style="text-align:right;padding:4px 0">- ${_hrmFmtPKR(slip.advanceDeduction)}</td></tr>
-        <tr><td style="padding:4px 0">Loan Deduction</td><td style="text-align:right;padding:4px 0">- ${_hrmFmtPKR(slip.loanDeduction)}</td></tr>
-        <tr><td style="padding:4px 0">Other / Purchasing</td><td style="text-align:right;padding:4px 0">- ${_hrmFmtPKR((slip.purchasingDeduction||0)+(slip.otherDeductions||0))}</td></tr>
+        <tr><td style="padding:4px 0">Absent Deduction (${slip.effectiveAbsentDays||0} days × ${_hrmFmtPKR(slip.dailyRate)})</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.absentDeduction)}</td></tr>
+        <tr><td style="padding:4px 0">Advance Deduction</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.advanceDeduction)}</td></tr>
+        <tr><td style="padding:4px 0">Loan Deduction</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.loanDeduction)}</td></tr>
+        ${slip.loanVariable&&!(slip.loanDeduction>0)?`<tr><td colspan="2" id="ps-variable-flag" style="padding:0 0 4px;font-size:12px;font-weight:600;color:var(--accent-warning)">Loan installment: variable — enter it${isPaid?' (none was entered)':isPreview?' (after processing, use Edit)':' (use Edit)'}</td></tr>`:''}
+        <tr><td style="padding:4px 0">Other / Purchasing</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR((slip.purchasingDeduction||0)+(slip.otherDeductions||0))}</td></tr>
       </table>
     </div>
     <div style="background:var(--accent-success-soft);padding:18px 20px;border-top:2px solid var(--accent-success)">
@@ -2435,8 +2710,9 @@ window.openPayslip=function(slipId,employeeId){
         </div>
         <div style="font-size:27px;font-weight:700;color:var(--accent-success)">${_hrmFmtPKR(slip.netPayable)}</div>
       </div>
-      ${isPaid?`<div style="margin-top:8px;font-size:12px;color:var(--muted)">Paid on ${slip.paidOn||'—'} by ${slip.paidBy||'—'}</div>`:''}
+      ${isPaid?`<div style="margin-top:8px;font-size:12px;color:var(--muted)">Paid on ${_hrmEsc(slip.paidOn||'—')} by ${_hrmEsc(slip.paidBy||'—')}</div>`:''}
     </div>
+    ${_payAppliedBlockHTML(slip)}
     <div style="padding:14px 20px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn-outline" style="flex:1;font-size:13px" onclick="window.downloadPayslipPDF('${slip._id||''}','${employeeId||slip.employeeId}')">📄 Download</button>
       ${canEdit?`<button class="btn-outline" style="flex:1;font-size:13px" onclick="window.editPayslip('${slip._id}')">✏ Edit</button>`:''}
@@ -2452,32 +2728,40 @@ window.markPayslipPaid=async function(slipId){
   const slip=allPayslips.find(s=>s._id===slipId);
   if(!slip)return;
   if(slip.status==='paid')return showToast('Already paid.');
-  if(!confirm(`Mark ${slip.employeeName} paid for ${(_payDocPeriod(slip)||{label:slip.month}).label}?\nNet: ${_hrmFmtPKR(slip.netPayable)}\nAdvance cleared: ${_hrmFmtPKR(slip.advanceDeduction)}\nLoan cleared: ${_hrmFmtPKR(slip.loanDeduction)}`))return;
+  if(_payMarkBusy.has(slipId))return;                    // a second press while one is in flight
+  const label=(_payDocPeriod(slip)||{label:slip.month}).label;
+  if(!confirm(`Mark ${slip.employeeName} paid for ${label}?\nNet: ${_hrmFmtPKR(slip.netPayable)}\nAdvance cleared: ${_hrmFmtPKR(slip.advanceDeduction)}\nLoan cleared: ${_hrmFmtPKR(slip.loanDeduction)}`))return;
+  // a variable loan whose installment nobody typed in: the owner must say so explicitly
+  if(slip.loanVariable&&!confirm(`Loan installment not entered for ${slip.employeeName} — ${_hrmFmtPKR(slip.loanDeduction)} will be deducted from their loan for ${label}.\n\nMark paid anyway? (Press Cancel, then Edit, to type the installment first.)`))return;
+  _payMarkBusy.add(slipId);
   try{
-    const paidOn=new Date().toISOString().split('T')[0];
-    const paidAt=Date.now();
-    const batch=writeBatch(db);
-    batch.update(doc(db,'payslips',slipId),{status:'paid',paidOn,paidBy:session.name,paidAt});
-    const emp=allEmployees.find(e=>e._id===slip.employeeId);
-    if(emp){
-      const newAdv=Math.max(0,(emp.advanceBalance||0)-(slip.advanceDeduction||0));
-      const newLoan=Math.max(0,(emp.loanBalance||0)-(slip.loanDeduction||0));
-      batch.update(doc(db,'employees',emp._id),{advanceBalance:newAdv,loanBalance:newLoan,updatedAt:paidAt});
-      emp.advanceBalance=newAdv;emp.loanBalance=newLoan;
-    }
-    await batch.commit();
-    Object.assign(slip,{status:'paid',paidOn,paidBy:session.name,paidAt});
+    const r=await _payMarkPaidTx(slipId);
     await logActivity('Payslip paid',`${slip.employeeName} · ${_hrmFmtPKR(slip.netPayable)}`);
-    showToast(`${slip.employeeName} marked paid ✓`);
+    let msg=`${slip.employeeName} marked paid ✓`;
+    const what=_payAppliedText(r);
+    if(what)msg+=` · ${what}`;
+    if(r.differs)msg+=` · NOTE: the payslip asked for advance ${_hrmFmtPKR(r.asked.advance)} and loan ${_hrmFmtPKR(r.asked.loan)}, but their balances had changed, so ${_hrmFmtPKR(r.advance)} and ${_hrmFmtPKR(r.loan)} were applied`;
+    const lost=r.empMissing&&(r.asked.advance>0||r.asked.loan>0);
+    if(lost)msg+=' · NOTE: the employee record was not found, so no balance was changed';
+    if(r.loanRest>0)msg+=` · ${_hrmFmtPKR(r.loanRest)} of the loan had no active loan record to go on (only the employee's balance was reduced)`;
+    if(r.advanceRest>0)msg+=` · ${_hrmFmtPKR(r.advanceRest)} of the advance had no open advance request to go on (only the employee's balance was reduced)`;
+    showToast(msg,r.differs||lost);
     window.hrmCloseModal();
-    if(currentPage==='hrm-payroll'){const m=document.getElementById('main-content');if(m){m.innerHTML=renderPayrollPage();_payrollAfterRender();}}
-  }catch(e){showToast('Mark paid failed: '+e.message,true);}
+    if(currentPage==='hrm-payroll')_payRerender();
+  }catch(e){
+    if(e.code==='already-paid'&&currentPage==='hrm-payroll'){showToast('Already paid.');window.hrmCloseModal();_payRerender();}
+    else showToast('Mark paid failed: '+e.message,true);
+  }
+  finally{_payMarkBusy.delete(slipId);}
 };
 
 window.editPayslip=function(slipId){
   if(!_canManagePayslips())return showToast('Owners and Mustafa only.',true);
   const s=allPayslips.find(x=>x._id===slipId);
   if(!s)return;
+  if(s.status==='paid')return showToast("A paid payslip can't be edited: its balances have already moved.",true);
+  const emp=allEmployees.find(e=>e._id===s.employeeId);
+  const variable=!!s.loanVariable&&!(s.loanDeduction>0);
   document.getElementById('hrm-modal-back')?.remove();
   const back=document.createElement('div');
   back.className='hrm-modal-back';
@@ -2486,15 +2770,17 @@ window.editPayslip=function(slipId){
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:520px">
     <h3>Edit Payslip — ${s.employeeName}</h3>
     <div class="sub">${(_payDocPeriod(s)||{label:'—'}).label} · Manual override (logs original values)</div>
+    ${emp?`<div class="sub" id="ps-balances">Advance balance ${_hrmFmtPKR(emp.advanceBalance)} · Loan balance ${_hrmFmtPKR(emp.loanBalance)} — a deduction can't be more than its balance or than the pay that is left.</div>`:''}
     <div class="hrm-grid-2">
       <div class="field"><label>Present Days</label><input id="ps-present" type="number" value="${s.presentDays||0}"></div>
       <div class="field"><label>Late Days</label><input id="ps-late" type="number" value="${s.lateDays||0}"></div>
       <div class="field"><label>Effective Absent Days</label><input id="ps-absent" type="number" value="${s.effectiveAbsentDays||0}"></div>
       <div class="field"><label>Advance Deduction</label><input id="ps-adv" type="number" value="${s.advanceDeduction||0}"></div>
-      <div class="field"><label>Loan Deduction</label><input id="ps-loan" type="number" value="${s.loanDeduction||0}"></div>
+      <div class="field"><label>Loan Deduction${variable?' (variable — enter it)':''}</label><input id="ps-loan" type="number" value="${s.loanDeduction||0}"></div>
       <div class="field"><label>Other Deductions</label><input id="ps-other" type="number" value="${(s.otherDeductions||0)+(s.purchasingDeduction||0)}"></div>
       <div class="field"><label>Bonus / Add-back</label><input id="ps-bonus" type="number" value="0"></div>
     </div>
+    ${variable?`<div id="ps-variable-note" style="margin-top:8px;font-size:13px;color:var(--accent-warning);font-weight:600">Loan installment: variable — enter it above. It is not deducted until you type an amount.</div>`:''}
     <div class="field" style="margin-top:8px"><label>Reason / Notes *</label><textarea id="ps-reason" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px"></textarea></div>
     <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end">
       <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
@@ -2508,24 +2794,38 @@ window.savePayslipEdit=async function(slipId){
   if(!_canManagePayslips())return showToast('Owners and Mustafa only.',true);
   const s=allPayslips.find(x=>x._id===slipId);
   if(!s)return;
+  if(s.status==='paid')return showToast("A paid payslip can't be edited: its balances have already moved.",true);
   const reason=document.getElementById('ps-reason')?.value?.trim()||'';
   if(!reason)return showToast('Reason is required for manual override.',true);
-  const num=k=>Number(document.getElementById(k)?.value||0);
-  const newPresent=num('ps-present');
-  const newLate=num('ps-late');
-  const newAbsent=num('ps-absent');
-  const newAdv=num('ps-adv');
-  const newLoan=num('ps-loan');
-  const newOther=num('ps-other');
-  const bonus=num('ps-bonus');
+  const read=k=>Number(document.getElementById(k)?.value||0);
+  const vals={present:read('ps-present'),late:read('ps-late'),absent:read('ps-absent'),adv:read('ps-adv'),loan:read('ps-loan'),other:read('ps-other'),bonus:read('ps-bonus')};
+  if(Object.keys(vals).some(k=>!isFinite(vals[k])||vals[k]<0))return showToast('Enter numbers of zero or more.',true);
+  const newPresent=vals.present,newLate=vals.late,newAbsent=vals.absent;
+  // money is whole rupees
+  const newAdv=Math.round(vals.adv),newLoan=Math.round(vals.loan),newOther=Math.round(vals.other),bonus=Math.round(vals.bonus);
   const wd=s.workingDays||30;
-  // a slip's basicSalary is the PERIOD pay; a day costs the monthly figure over the working days
-  const dailyRate=Math.round(((s.monthlyBasic!=null?s.monthlyBasic:s.basicSalary)||0)/wd);
-  const newAbsentDed=Math.round(newAbsent*dailyRate);
-  const newGross=Math.max(0,Math.round((s.basicSalary||0)-newAbsentDed+bonus));
+  // A slip's basicSalary is the PERIOD pay; a day costs the MONTHLY figure over the working days. A payslip written
+  // with pay cycles carries monthlyBasic and is calculated exactly as processing does (rate not rounded, absence never
+  // more than the period pay). One written before pay cycles has no monthlyBasic: it keeps the formula it always had
+  // (rate rounded to the rupee first, no cap), so editing an old payslip moves its figures exactly as before.
+  const legacy=s.monthlyBasic==null;
+  const base=s.basicSalary||0;
+  const rate=legacy?Math.round(base/wd):((Number(s.monthlyBasic)||0)/wd);
+  let newAbsentDed=Math.round(newAbsent*rate);
+  if(!legacy)newAbsentDed=Math.min(newAbsentDed,base);
+  const newGross=Math.max(0,Math.round(base-newAbsentDed+bonus));
+  // caps: what the balances hold, and what the pay can carry (advance first, then the loan)
+  const emp=allEmployees.find(e=>e._id===s.employeeId);
+  const available=Math.max(0,newGross-newOther);
+  if(emp){
+    const advBal=Math.max(0,Math.round(Number(emp.advanceBalance)||0)),loanBal=Math.max(0,Math.round(Number(emp.loanBalance)||0));
+    if(newAdv>advBal)return showToast(`The advance deduction (${_hrmFmtPKR(newAdv)}) is more than ${s.employeeName}'s advance balance (${_hrmFmtPKR(advBal)}).`,true);
+    if(newLoan>loanBal)return showToast(`The loan deduction (${_hrmFmtPKR(newLoan)}) is more than ${s.employeeName}'s loan balance (${_hrmFmtPKR(loanBal)}).`,true);
+  }
+  if(newAdv>available)return showToast(`The advance deduction (${_hrmFmtPKR(newAdv)}) is more than the pay that is left (${_hrmFmtPKR(available)}) after absences and other deductions.`,true);
+  if(newLoan>available-newAdv)return showToast(`The loan deduction (${_hrmFmtPKR(newLoan)}) is more than the pay that is left after the advance (${_hrmFmtPKR(available-newAdv)}).`,true);
   const newTotalDed=newAdv+newLoan+newOther;
   const newNet=Math.max(0,newGross-newTotalDed);
-  const adjustments=Array.isArray(s.manualAdjustments)?s.manualAdjustments.slice():[];
   const diff={};
   ['presentDays','lateDays','effectiveAbsentDays','advanceDeduction','loanDeduction'].forEach((k,i)=>{
     const newVal=[newPresent,newLate,newAbsent,newAdv,newLoan][i];
@@ -2533,7 +2833,6 @@ window.savePayslipEdit=async function(slipId){
   });
   if(((s.otherDeductions||0)+(s.purchasingDeduction||0))!==newOther)diff.other={old:(s.otherDeductions||0)+(s.purchasingDeduction||0),new:newOther};
   if(bonus)diff.bonus={old:0,new:bonus};
-  adjustments.push({by:session.name,at:Date.now(),reason,changes:diff});
   const update={
     presentDays:newPresent,
     lateDays:newLate,
@@ -2547,40 +2846,56 @@ window.savePayslipEdit=async function(slipId){
     otherDeductions:newOther,
     purchasingDeduction:0,
     totalDeductions:newTotalDed,
-    netPayable:newNet,
-    manualAdjustments:adjustments
+    netPayable:newNet
   };
+  // an installment that has now been typed in is no longer "variable"
+  if(newLoan>0&&s.loanVariable)update.loanVariable=false;
+  // Owners also refresh the run's totals (payroll_runs is theirs alone: the rules refuse Mustafa there), so the
+  // payslip is the ONLY thing Mustafa writes. The payslip's status is read inside the transaction: a payslip paid
+  // on another device since this page opened is refused.
+  const run=_canProcessPayroll()?_payrollRunForPeriod(_payDocPeriod(s)):null;
+  const runPatch=run?_payRunTotals(_payslipsForRun(run).map(x=>x._id===s._id?{...x,...update}:x)):null;
   try{
-    await updateDoc(doc(db,'payslips',slipId),update);
-    Object.assign(s,update);
-    // Recompute the run-level totals
-    const run=_payrollRunForPeriod(_payDocPeriod(s));
-    if(run){
-      const slips=_payslipsForRun(run);
-      const newTotals={
-        gross:slips.reduce((a,x)=>a+(x.grossSalary||0),0),
-        deductions:slips.reduce((a,x)=>a+(x.totalDeductions||0),0),
-        net:slips.reduce((a,x)=>a+(x.netPayable||0),0)
-      };
-      await updateDoc(doc(db,'payroll_runs',run._id),{totalGrossSalary:newTotals.gross,totalDeductions:newTotals.deductions,totalNetPayable:newTotals.net});
-      Object.assign(run,{totalGrossSalary:newTotals.gross,totalDeductions:newTotals.deductions,totalNetPayable:newTotals.net});
-    }
+    let adjustments=null;
+    await runTransaction(db,async tx=>{
+      const slipRef=doc(db,'payslips',slipId);
+      const snap=await tx.get(slipRef);
+      if(!snap.exists())throw new Error('This payslip no longer exists. Reload the page.');
+      const live=snap.data();
+      if(live.status==='paid')throw new Error("This payslip was marked paid while you were editing it, so it can't be changed.");
+      const rSnap=run?await tx.get(doc(db,'payroll_runs',run._id)):null;
+      adjustments=(Array.isArray(live.manualAdjustments)?live.manualAdjustments.slice():[]).concat([{by:session.name,at:Date.now(),reason,changes:diff}]);
+      tx.update(slipRef,{...update,manualAdjustments:adjustments});
+      if(rSnap&&rSnap.exists())tx.update(doc(db,'payroll_runs',run._id),runPatch);
+    });
+    Object.assign(s,update,{manualAdjustments:adjustments});
+    if(run)Object.assign(run,runPatch);
     await logActivity('Payslip override',`${s.employeeName} · ${reason}`);
     showToast('Override saved ✓');
     window.hrmCloseModal();
-    if(currentPage==='hrm-payroll'){const m=document.getElementById('main-content');if(m){m.innerHTML=renderPayrollPage();_payrollAfterRender();}}
+    if(currentPage==='hrm-payroll')_payRerender();
   }catch(e){showToast('Save failed: '+e.message,true);}
 };
 
 // ── Exports ──
+// The period an export is of: the one the page computed (a month for a legacy or monthly sheet).
+function _payExportPeriod(){
+  const c=_payrollComputed||{};
+  return c.period||_payPeriodOf('monthly',(c.monthKey||_payCurrentPeriod().month)+'-01');
+}
+// 'Process the month first.' on a monthly sheet; 'the period' / 'the week' on the others.
+function _payProcessFirst(period){return`Process the ${HRM_PAY_CYCLES[_payCycleOf(period&&period.cycle)].noun.toLowerCase()} first.`;}
+
 window.exportPayrollExcel=function(){
-  if(!_payrollComputed||!_payrollComputed.rows.length)return showToast('Process the month first.',true);
+  if(!_payrollComputed||!_payrollComputed.rows.length)return showToast(_payProcessFirst(_payExportPeriod()),true);
   if(typeof XLSX==='undefined')return showToast('Excel library not loaded yet, retry in a moment.',true);
-  const monthLabel=_payrollMonthLabel(_payrollComputed.monthKey);
+  const per=_payExportPeriod(),monthLabel=per.label,nonMonthly=per.cycle!=='monthly';
   const header=['#','Employee','Designation','Department','Grade','Basic','Days','Present','Late','Late→Abs','Effective Absent','Daily Rate','Absent Deduction','Gross','Advance','Loan','Other','Total Deductions','Net Salary'];
+  // a monthly sheet is exactly what it always was; another cycle says so in its title and in a line under it, because there
+  // "Basic" is the pay for that period and "Days"/"Daily Rate" are the monthly working days and the monthly day rate
   const data=[
-    [`Groovy Operations — Salary Sheet ${monthLabel}`],
-    [],
+    [`Groovy Operations — Salary Sheet ${monthLabel}${nonMonthly?` (${HRM_PAY_CYCLES[per.cycle].label})`:''}`],
+    nonMonthly?[`${HRM_PAY_CYCLES[per.cycle].label} cycle, ${monthLabel}. "Basic" is this period's pay (${_payBasicNote(per.cycle)}); "Days" and "Daily Rate" are per month (a day costs the monthly basic over the working days).`]:[],
     header
   ];
   _payrollComputed.rows.forEach((r,i)=>{
@@ -2597,27 +2912,33 @@ window.exportPayrollExcel=function(){
   const ws=XLSX.utils.aoa_to_sheet(data);
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'Salary');
-  XLSX.writeFile(wb,`Groovy-Salary-${_payrollComputed.monthKey}.xlsx`);
+  XLSX.writeFile(wb,`Groovy-Salary-${nonMonthly?_payFileKey(per):_payrollComputed.monthKey}.xlsx`);
 };
 
 window.exportPayrollPDF=function(){
-  if(!_payrollComputed||!_payrollComputed.rows.length)return showToast('Process the month first.',true);
+  if(!_payrollComputed||!_payrollComputed.rows.length)return showToast(_payProcessFirst(_payExportPeriod()),true);
   if(!window.jspdf)return showToast('PDF library not loaded yet, retry in a moment.',true);
+  const per=_payExportPeriod(),nonMonthly=per.cycle!=='monthly';
+  const fileKey=nonMonthly?_payFileKey(per):_payrollComputed.monthKey;
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
     const t=_payrollComputed.totals,mk=_payrollComputed.monthKey;
-    return window.printDocument({type:'generic',data:{
-      documentType:'Salary Sheet',documentNumber:mk,id:mk,
-      title:'Salary Sheet',subtitle:_payrollMonthLabel(mk),
-      bodyHtml:`<p>Employees: ${_payrollComputed.rows.length}</p><p>Gross: ${_hrmFmtPKR(t.gross)}</p><p>Advance: ${_hrmFmtPKR(t.advance)}</p><p>Loan: ${_hrmFmtPKR(t.loan)}</p><p>Other: ${_hrmFmtPKR(t.other)}</p><p>Net Payable: ${_hrmFmtPKR(t.net)}</p><p>Prepared by: ${session.name}</p>`
-    }});
+    const cycleLines=nonMonthly?`<p>Pay cycle: ${HRM_PAY_CYCLES[per.cycle].label}</p><p>Period: ${per.label}</p><p>Basic is this period's pay (${_payBasicNote(per.cycle)})</p>`:'';
+    const spec={type:'generic',data:{
+      documentType:'Salary Sheet',documentNumber:nonMonthly?fileKey:mk,id:nonMonthly?fileKey:mk,
+      title:'Salary Sheet',subtitle:per.label,
+      bodyHtml:`${cycleLines}<p>Employees: ${_payrollComputed.rows.length}</p><p>Gross: ${_hrmFmtPKR(t.gross)}</p><p>Advance: ${_hrmFmtPKR(t.advance)}</p><p>Loan: ${_hrmFmtPKR(t.loan)}</p><p>Other: ${_hrmFmtPKR(t.other)}</p><p>Net Payable: ${_hrmFmtPKR(t.net)}</p><p>Prepared by: ${session.name}</p>`
+    }};
+    // a month keeps the file name the print engine has always given it; another cycle is named for its cycle and start day
+    if(nonMonthly)spec.filename=`Groovy-Salary-${fileKey}.pdf`;
+    return window.printDocument(spec);
   }
   const{jsPDF}=window.jspdf;
   const pdf=new jsPDF({unit:'mm',format:'a4',orientation:'landscape'});
-  const monthLabel=_payrollMonthLabel(_payrollComputed.monthKey);
+  const monthLabel=per.label;
   pdf.setFont('helvetica','bold');pdf.setFontSize(14);
   pdf.text('Groovy Operations — Salary Sheet',14,14);
   pdf.setFont('helvetica','normal');pdf.setFontSize(10);
-  pdf.text(monthLabel,14,20);
+  pdf.text(nonMonthly?`${monthLabel} (${HRM_PAY_CYCLES[per.cycle].label})`:monthLabel,14,20);
   pdf.text(`Prepared by: ${session.name}`,14,25);
   pdf.text(`Generated: ${new Date().toLocaleString('en-GB')}`,14,30);
   // Table
@@ -2647,7 +2968,7 @@ window.exportPayrollPDF=function(){
   y+=14;pdf.setTextColor(0);pdf.setFont('helvetica','normal');pdf.setFontSize(9);
   pdf.text('Approved by: __________________________',14,y);
   pdf.text(`Date: __________________`,200,y);
-  pdf.save(`Groovy-Salary-${_payrollComputed.monthKey}.pdf`);
+  pdf.save(`Groovy-Salary-${fileKey}.pdf`);
 };
 
 window.downloadPayslipPDF=function(slipId,employeeId){
@@ -2659,10 +2980,15 @@ window.downloadPayslipPDF=function(slipId,employeeId){
     if(r)slip={...r,month:r.month||_payCurrentPeriod().month};
   }
   if(!slip)return showToast('Payslip not found.',true);
+  // the period it pays (a month prints and files exactly as before; another cycle prints its period and files under it)
+  const per=_paySlipPeriod(slip);
+  const nonMonthly=per.cycle!=='monthly';
+  const basicLabel=nonMonthly?`Basic Salary (${HRM_PAY_CYCLES[per.cycle].adj} pay)`:'Basic Salary';
+  const fileName='Payslip-'+((slip.employeeName||'employee').replace(/\s+/g,'-'))+'-'+_payFileKey(per)+'.pdf';
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
-    const ml=_payrollMonthLabel(slip.month||_payrollMonth);
+    const ml=per.label;
     const emp=allEmployees.find(e=>e._id===slip.employeeId);
-    const earnings=[['Basic Salary',slip.basicSalary||0]];
+    const earnings=[[basicLabel,slip.basicSalary||0]];
     const deductions=[];
     if(slip.absentDeduction)deductions.push(['Absent Deduction ('+(slip.effectiveAbsentDays||0)+' days × '+_hrmFmtPKR(slip.dailyRate||0)+')',slip.absentDeduction]);
     if(slip.advanceDeduction)deductions.push(['Advance Deduction',slip.advanceDeduction]);
@@ -2690,11 +3016,11 @@ window.downloadPayslipPDF=function(slipId,employeeId){
       paidOn:slip.paidOn,
       paidBy:slip.paidBy,
       id:(slip.employeeName||'payslip').replace(/\s+/g,'-')
-    },filename:'Payslip-'+((slip.employeeName||'employee').replace(/\s+/g,'-'))+'-'+(slip.month||_payrollMonth)+'.pdf'});
+    },filename:fileName});
   }
   const{jsPDF}=window.jspdf;
   const pdf=new jsPDF({unit:'mm',format:'a4'});
-  const monthLabel=_payrollMonthLabel(slip.month||_payrollMonth);
+  const monthLabel=per.label;
   // Header band
   pdf.setFillColor(26,26,46);pdf.rect(0,0,210,30,'F');
   pdf.setTextColor(255);pdf.setFont('helvetica','bold');pdf.setFontSize(10);
@@ -2708,7 +3034,7 @@ window.downloadPayslipPDF=function(slipId,employeeId){
   pdf.setTextColor(0);pdf.setFont('helvetica','bold');pdf.setFontSize(10);
   pdf.text('EARNINGS · آمدنی',14,42);
   pdf.setFont('helvetica','normal');
-  pdf.text('Basic Salary',14,49);
+  pdf.text(basicLabel,14,49);
   pdf.text(_hrmFmtPKR(slip.basicSalary),196,49,{align:'right'});
   pdf.setFont('helvetica','bold');pdf.text('ATTENDANCE · حاضری',14,60);
   pdf.setFont('helvetica','normal');
@@ -2734,7 +3060,7 @@ window.downloadPayslipPDF=function(slipId,employeeId){
   pdf.setTextColor(0);pdf.setFont('helvetica','normal');pdf.setFontSize(9);
   pdf.text('Employee signature: __________________________',14,260);
   pdf.text('Date: __________________',150,260);
-  pdf.save(`Payslip-${(slip.employeeName||'employee').replace(/\s+/g,'-')}-${slip.month||_payrollMonth}.pdf`);
+  pdf.save(fileName);
 };
 
 // ── Worker dashboard cue: last-month payslip availability ──
@@ -2742,15 +3068,36 @@ function _myLastPayslip(){
   if(!session)return null;
   const me=session.employee||(allEmployees.find(e=>e.username===session.u))||null;
   if(!me)return null;
-  const mine=allPayslips.filter(s=>s.employeeId===me._id).sort((a,b)=>(b.month||'').localeCompare(a.month||''));
+  const mine=allPayslips.filter(s=>s.employeeId===me._id).sort(_payNewestFirst);
   return mine[0]||null;
 }
+// Newest payslip first: by the day its period ENDS (a payslip written before pay cycles ends with its month), then the
+// later start (the shorter, newer period), then when it was paid or processed, then its id so every screen agrees.
+// Several payslips can share a month now (two halves, four weeks), so the month alone no longer says which is the latest.
+function _payNewestFirst(a,b){
+  const pa=_payDocPeriod(a),pb=_payDocPeriod(b);
+  const ea=pa?pa.periodEnd:'',eb=pb?pb.periodEnd:'';
+  if(ea!==eb)return eb.localeCompare(ea);
+  const sa=pa?pa.periodStart:'',sb=pb?pb.periodStart:'';
+  if(sa!==sb)return sb.localeCompare(sa);
+  const ta=Number(a.paidAt||a.processedAt)||0,tb=Number(b.paidAt||b.processedAt)||0;
+  if(ta!==tb)return tb-ta;
+  return String(b._id||'').localeCompare(String(a._id||''));
+}
 
+// Only monthly runs count, and only while somebody is on the monthly cycle: a company paid entirely every 15 days or
+// weekly has no month to "process", and must not be nagged for ever. Until the employees have loaded we cannot say
+// nobody is monthly, so the old answer (judge by the runs alone) stands.
+function _payHasMonthlyEmployees(){
+  if(typeof hrmDataLoaded!=='undefined'&&!hrmDataLoaded)return true;
+  return allEmployees.some(e=>e.status!=='inactive'&&_payCycleOf(e)==='monthly');
+}
 // Returns array of YYYY-MM keys for the last N months that have no
 // processed/paid payroll_run.
 function _pendingPayrollMonths(lookbackMonths){
   lookbackMonths=lookbackMonths||3;
   const out=[];
+  if(!_payHasMonthlyEmployees())return out;
   const today=new Date();
   for(let i=1;i<=lookbackMonths;i++){
     const d=new Date(today.getFullYear(),today.getMonth()-i,1);
@@ -2778,7 +3125,7 @@ function _populateOwnerPayrollKPI(){
   const prev=new Date(today.getFullYear(),today.getMonth()-1,1);
   const prevKey=`${prev.getFullYear()}-${String(prev.getMonth()+1).padStart(2,'0')}`;
   const prevRun=_payrollRunFor(prevKey);
-  if(!prevRun||prevRun.status==='draft'){
+  if(_payHasMonthlyEmployees()&&(!prevRun||prevRun.status==='draft')){
     alert.innerHTML=`<div class="card" style="border-left:3px solid var(--accent-warning);background:var(--accent-warning-soft);padding:12px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer" onclick="window.showPage('hrm-payroll')">
       <div style="flex:1;min-width:0">
         <div style="font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--accent-warning);font-weight:700">📌 Payroll ready to process</div>
@@ -3333,8 +3680,9 @@ function renderLoansPage(){
   const all=allLoans.slice();
   const active=all.filter(l=>l.status==='active');
   const totalOutstanding=active.reduce((s,l)=>s+(l.remainingBalance||0),0);
-  const ytd=all.filter(l=>l.status==='completed'&&l.endMonth&&l.endMonth.startsWith(String(new Date().getFullYear()))).reduce((s,l)=>s+(l.totalAmount||0),0);
-  const completingThisMonth=active.filter(l=>l.endMonth===new Date().toISOString().slice(0,7)).length;
+  // a loan with no fixed installment has no end month: the month it was completed (by payroll) stands in for it
+  const ytd=all.filter(l=>l.status==='completed'&&_loanEndMonth(l).startsWith(String(new Date().getFullYear()))).reduce((s,l)=>s+(l.totalAmount||0),0);
+  const completingThisMonth=active.filter(l=>!_loanIsVariable(l)&&l.endMonth===new Date().toISOString().slice(0,7)).length;
   const stats=`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px" class="advances-stats-strip">
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Active Loans</div><div style="font-size:25px;font-weight:700;margin-top:4px">${active.length}</div></div>
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Total Outstanding</div><div style="font-size:19px;font-weight:700;color:var(--accent-urgent);margin-top:4px">${_hrmFmtPKR(totalOutstanding)}</div></div>
@@ -3358,6 +3706,15 @@ function renderLoansPage(){
   <div id="loan-list">${_renderLoanList()}</div>`;
 }
 
+// A loan with no fixed monthly installment (0 or blank) is "variable": the owner types the amount on each payslip.
+function _loanIsVariable(l){return!(Number(l&&l.monthlyDeduction)>0);}
+// 'YYYY-MM' a loan ended: its stored end month, else the month payroll completed it, else ''.
+function _loanEndMonth(l){
+  if(l&&l.endMonth)return String(l.endMonth);
+  if(l&&l.completedAt){const d=new Date(l.completedAt);if(!isNaN(d))return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;}
+  return'';
+}
+
 function _renderLoanList(){
   let list=allLoans.slice();
   if(_loanFilter!=='all')list=list.filter(l=>l.status===_loanFilter);
@@ -3375,6 +3732,11 @@ function _loanCardHTML(l){
   const pct=total?Math.min(100,Math.round(paidAmt/total*100)):0;
   const monthsPaid=Array.isArray(l.paymentHistory)?l.paymentHistory.length:0;
   const totalMonths=l.totalMonths||(l.monthlyDeduction?Math.ceil(total/l.monthlyDeduction):0);
+  const variable=_loanIsVariable(l);
+  // Payments are made per pay period now (a week, 15 days or a month), so "N of M months" only reads right while N <= M
+  const progressText=variable||monthsPaid>totalMonths
+    ?`${monthsPaid} payment${monthsPaid===1?'':'s'}${variable?` · ${_hrmFmtPKR(paidAmt)} repaid of ${_hrmFmtPKR(total)}`:''}`
+    :`${monthsPaid} of ${totalMonths} months`;
   // A removed loan (soft remove, Dec 2026) is only ever drawn under All: it
   // keeps its figures, wears a Removed badge and says who removed it and why.
   // Every stored string below goes through _hrmEsc.
@@ -3397,11 +3759,11 @@ function _loanCardHTML(l){
     </div>
     <div style="margin-top:14px;background:var(--surface-2);height:8px;border-radius:4px;overflow:hidden"><div style="background:var(--accent-success);height:100%;width:${pct}%"></div></div>
     <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:12px;color:var(--muted);flex-wrap:wrap;gap:6px">
-      <span>Paid ${_hrmFmtPKR(paidAmt)}</span>
-      <span>${monthsPaid} of ${totalMonths} months</span>
-      <span>Total ${_hrmFmtPKR(total)}</span>
+      ${variable?`<span class="loan-progress">${progressText}</span>`:`<span>Paid ${_hrmFmtPKR(paidAmt)}</span>
+      <span class="loan-progress">${progressText}</span>
+      <span>Total ${_hrmFmtPKR(total)}</span>`}
     </div>
-    <div style="margin-top:10px;font-size:13px;color:var(--muted)">Monthly deduction: ${_hrmFmtPKR(l.monthlyDeduction)} · Started ${l.startMonth||'—'} · Ends ${l.endMonth||'—'}</div>
+    <div class="loan-installment" style="margin-top:10px;font-size:13px;color:var(--muted)">${variable?'Installment: variable':`Monthly deduction: ${_hrmFmtPKR(l.monthlyDeduction)} · Started ${l.startMonth||'—'} · Ends ${l.endMonth||'—'}`}</div>
     ${removedBlock}
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanShowHistory('${l._id}')">View Payment History</button>
@@ -3425,9 +3787,9 @@ window.loanNew=function(){
     <div class="sub">Long-term loan with monthly payroll deduction</div>
     <div class="field"><label>Employee *</label><select id="ln-emp">${empOptions}</select></div>
     <div class="field"><label>Total Loan Amount (PKR) *</label><input id="ln-total" type="number" min="0" oninput="window._loanCalcMonths()"></div>
-    <div class="field"><label>Monthly Deduction (PKR) *</label><input id="ln-monthly" type="number" min="0" oninput="window._loanCalcMonths()"></div>
-    <div style="font-size:13px;color:var(--muted);margin:6px 0;padding:8px;background:var(--surface-2);border-radius:6px" id="ln-calc">Total months: —</div>
-    <div class="field"><label>Start Month</label><input id="ln-start" type="month" value="${startMonth}"></div>
+    <div class="field"><label>Monthly Deduction (PKR) — optional</label><input id="ln-monthly" type="number" min="0" placeholder="Leave blank if it varies" oninput="window._loanCalcMonths()"></div>
+    <div style="font-size:13px;color:var(--muted);margin:6px 0;padding:8px;background:var(--surface-2);border-radius:6px" id="ln-calc">Installment: variable — you type it on each payslip</div>
+    <div class="field"><label>Start Month (only used with a monthly deduction)</label><input id="ln-start" type="month" value="${startMonth}"></div>
     <div class="field"><label>Reason / Notes</label><textarea id="ln-reason" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px"></textarea></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
       <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
@@ -3441,7 +3803,8 @@ window._loanCalcMonths=function(){
   const t=Number(document.getElementById('ln-total')?.value||0);
   const m=Number(document.getElementById('ln-monthly')?.value||0);
   const calc=document.getElementById('ln-calc');
-  if(!t||!m){calc.textContent='Total months: —';return;}
+  if(!m){calc.textContent='Installment: variable — you type it on each payslip';return;}
+  if(!t){calc.textContent='Total months: —';return;}
   const months=Math.ceil(t/m);
   calc.textContent=`Total months: ${months} (${_hrmFmtPKR(m)}/mo for ${months} months = ${_hrmFmtPKR(months*m)})`;
 };
@@ -3453,28 +3816,38 @@ window.loanSubmit=async function(){
   const monthly=Number(document.getElementById('ln-monthly')?.value||0);
   const startMonth=document.getElementById('ln-start')?.value;
   const reason=document.getElementById('ln-reason')?.value?.trim()||'';
-  if(!empId||!total||!monthly||!startMonth)return showToast('All required fields needed.',true);
+  if(!empId||!total)return showToast('Employee and total amount are needed.',true);
+  if(monthly<0||!isFinite(monthly))return showToast('The monthly deduction can\'t be negative.',true);
+  // a blank or 0 monthly deduction = a VARIABLE loan: no fixed installment, no months, no start or end (the owner types
+  // the amount on each payslip); that is exactly how the loans already in the system are stored
+  const variable=!(monthly>0);
+  if(!variable&&!startMonth)return showToast('A start month is needed when there is a monthly deduction.',true);
   const emp=allEmployees.find(e=>e._id===empId);if(!emp)return;
-  const totalMonths=Math.ceil(total/monthly);
-  const[sy,sm]=startMonth.split('-').map(Number);
-  const endDate=new Date(sy,sm-1+totalMonths-1,1);
-  const endMonth=`${endDate.getFullYear()}-${String(endDate.getMonth()+1).padStart(2,'0')}`;
+  const totalMonths=variable?0:Math.ceil(total/monthly);
+  let endMonth='';
+  if(!variable){
+    const[sy,sm]=startMonth.split('-').map(Number);
+    const endDate=new Date(sy,sm-1+totalMonths-1,1);
+    endMonth=`${endDate.getFullYear()}-${String(endDate.getMonth()+1).padStart(2,'0')}`;
+  }
   try{
     const ref=doc(collection(db,'loans'));
     const data={
       id:ref.id,employeeId:empId,employeeName:emp.name,
-      totalAmount:total,monthlyDeduction:monthly,startMonth,endMonth,totalMonths,
+      totalAmount:total,monthlyDeduction:variable?0:monthly,startMonth:variable?'':startMonth,endMonth,totalMonths,
       reason,approvedBy:session.name,approvedAt:Date.now(),
       status:'active',paidVia:'',paidOn:'',
       remainingBalance:total,paymentHistory:[],notes:''
     };
     await setDoc(ref,data);
     allLoans.unshift({...data,_id:ref.id});
-    await updateDoc(doc(db,'employees',empId),{loanBalance:(emp.loanBalance||0)+total,loanMonthlyDeduction:monthly,updatedAt:Date.now()});
+    // a variable loan leaves the employee's own installment alone (another loan of theirs may have set it)
+    const empPatch=variable?{loanBalance:(emp.loanBalance||0)+total,updatedAt:Date.now()}:{loanBalance:(emp.loanBalance||0)+total,loanMonthlyDeduction:monthly,updatedAt:Date.now()};
+    await updateDoc(doc(db,'employees',empId),empPatch);
     emp.loanBalance=(emp.loanBalance||0)+total;
-    emp.loanMonthlyDeduction=monthly;
-    await _hrmNotify({type:'loan_added',title:'New loan added',message:`A loan of ${_hrmFmtPKR(total)} has been recorded. ${_hrmFmtPKR(monthly)}/month for ${totalMonths} months starting ${startMonth}.`,forUser:emp.username,relatedTo:ref.id,priority:'normal'});
-    await logActivity('Loan created',`${emp.name} · ${_hrmFmtPKR(total)} over ${totalMonths} months`);
+    if(!variable)emp.loanMonthlyDeduction=monthly;
+    await _hrmNotify({type:'loan_added',title:'New loan added',message:variable?`A loan of ${_hrmFmtPKR(total)} has been recorded. The installment is set on each payslip.`:`A loan of ${_hrmFmtPKR(total)} has been recorded. ${_hrmFmtPKR(monthly)}/month for ${totalMonths} months starting ${startMonth}.`,forUser:emp.username,relatedTo:ref.id,priority:'normal'});
+    await logActivity('Loan created',variable?`${emp.name} · ${_hrmFmtPKR(total)} · variable installment`:`${emp.name} · ${_hrmFmtPKR(total)} over ${totalMonths} months`);
     showToast('Loan created ✓');
     window.hrmCloseModal();
     if(currentPage==='hrm-loans'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderLoansPage();}
@@ -3488,10 +3861,10 @@ window.loanShowHistory=function(id){
   const back=document.createElement('div');back.className='hrm-modal-back';back.id='hrm-modal-back';back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:520px">
     <h3>Payment History — ${l.employeeName}</h3>
-    <div class="sub">Total ${_hrmFmtPKR(l.totalAmount)} · Remaining ${_hrmFmtPKR(l.remainingBalance)} · ${l.monthlyDeduction?_hrmFmtPKR(l.monthlyDeduction)+' /month':''}</div>
+    <div class="sub">Total ${_hrmFmtPKR(l.totalAmount)} · Remaining ${_hrmFmtPKR(l.remainingBalance)} · ${_loanIsVariable(l)?'Installment: variable':_hrmFmtPKR(l.monthlyDeduction)+' /month'}</div>
     ${hist.length?`<table style="width:100%;font-size:14px;border-collapse:collapse;margin-top:8px">
-      <thead><tr style="background:#1A1A2E;color:#fff"><th style="padding:8px;text-align:left">Month</th><th style="padding:8px;text-align:right">Deducted</th><th style="padding:8px;text-align:right">Remaining</th></tr></thead>
-      <tbody>${hist.map(h=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px">${h.month}</td><td style="padding:8px;text-align:right">${_hrmFmtPKR(h.amountDeducted)}</td><td style="padding:8px;text-align:right">${_hrmFmtPKR(h.remainingAfter)}</td></tr>`).join('')}</tbody>
+      <thead><tr style="background:#1A1A2E;color:#fff"><th style="padding:8px;text-align:left">Period</th><th style="padding:8px;text-align:right">Deducted</th><th style="padding:8px;text-align:right">Remaining</th></tr></thead>
+      <tbody>${hist.map(h=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px">${_hrmEsc(h.period||h.month)}</td><td style="padding:8px;text-align:right">${_hrmFmtPKR(h.amountDeducted)}</td><td style="padding:8px;text-align:right">${_hrmFmtPKR(h.remainingAfter)}</td></tr>`).join('')}</tbody>
     </table>`:'<div class="empty">No payments deducted yet.</div>'}
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn-outline" onclick="window.hrmCloseModal()">Close</button></div>
   </div>`;
