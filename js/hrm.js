@@ -1091,7 +1091,7 @@ async function _populateWorkerHRMWidget(){
         const badgeFg=last.status==='paid'?'var(--accent-success)':'var(--accent-warning)';
         cue.innerHTML=`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer" onclick="window.openPayslip('${last._id}','${last.employeeId}')">
           <div>
-            <div style="font-size:13px;color:var(--muted)">${_payrollMonthLabel(last.month)} payslip available</div>
+            <div style="font-size:13px;color:var(--muted)">${_paySlipPeriod(last).label} payslip available</div>
             <div style="font-size:15px;font-weight:700;color:var(--text)">${_hrmFmtPKR(last.netPayable)} <span style="font-size:11px;font-weight:600;background:${badgeBg};color:${badgeFg};padding:2px 8px;border-radius:8px;margin-left:6px">${status}</span></div>
           </div>
           <span style="font-size:19px;color:var(--muted)">›</span>
@@ -1123,7 +1123,7 @@ async function _populateWorkerHRMWidget(){
         const last=_myLastPayslip();
         if(last&&last.status==='paid'){
           cards.push(`<div class="card" style="padding:12px;margin-top:8px;cursor:pointer" onclick="window.openPayslip('${last._id}','${last.employeeId}')">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div style="font-size:12px;text-transform:uppercase;color:var(--accent-success);letter-spacing:.06em">Last Payslip</div><div style="font-size:15px;font-weight:600;margin-top:2px">${_payrollMonthLabel(last.month)}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${_hrmFmtPKR(last.netPayable)} · Paid ${last.paidOn||'—'}</div></div><span style="color:var(--muted)">›</span></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div style="font-size:12px;text-transform:uppercase;color:var(--accent-success);letter-spacing:.06em">Last Payslip</div><div style="font-size:15px;font-weight:600;margin-top:2px">${_paySlipPeriod(last).label}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${_hrmFmtPKR(last.netPayable)} · Paid ${_hrmEsc(last.paidOn||'—')}</div></div><span style="color:var(--muted)">›</span></div>
           </div>`);
         }
       }
@@ -1782,6 +1782,20 @@ function _paySamePeriod(a,b){return !!(a&&b&&a.cycle===b.cycle&&a.periodStart===
 function _payRunId(period){return`${period.cycle}_${period.periodStart}`;}
 function _paySlipId(runId,employeeId){return`${runId}_${String(employeeId).replace(/\//g,'_')}`;}
 
+// What every screen and file prints for a payslip, run or export. The period a document belongs to is its own
+// (or, for one written before pay cycles, the month it carries); a bare preview with neither falls back to the
+// period the page is on. For a MONTHLY document the label, the file key and the note are exactly what they always were.
+function _paySlipPeriod(doc){return _payDocPeriod(doc)||_payCurrentPeriod();}
+// The piece of a file name that says which period it is: '2026-12' for a month (as ever), else 'fortnightly-2026-12-16'.
+function _payFileKey(period){return _payCycleOf(period&&period.cycle)==='monthly'?period.month:`${period.cycle}-${period.periodStart}`;}
+// A non-monthly sheet's "Basic" is that period's pay, not the monthly figure: say so in words. '' for a month.
+function _payBasicNote(cycle){
+  const c=_payCycleOf(cycle);
+  if(c==='fortnightly')return'half of the monthly basic';
+  if(c==='weekly')return'12/52 of the monthly basic';
+  return'';
+}
+
 // The run and the payslips of ONE (cycle, period) — found by their fields,
 // never by id alone, so runs written before pay cycles are found too.
 function _payrollRunForPeriod(period){
@@ -1986,7 +2000,7 @@ function renderPayrollPage(){
   const head=`<div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">
     <div>
       <div class="page-title"><span class="page-title-icon">${_icon('money',22)}</span> Payroll · تنخواہ</div>
-      <div class="page-sub">Process and manage ${cyc.adj} salaries</div>
+      <div class="page-sub">Process and manage ${cyc.adj} salaries${_payBasicNote(period.cycle)?` · "Basic" is this period's pay (${_payBasicNote(period.cycle)})`:''}</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <select id="payroll-cycle" aria-label="Pay cycle" onchange="window.payrollSetCycle(this.value)" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:14px">
@@ -2527,12 +2541,48 @@ function _payAppliedText(r){
   return bits.join(' · ');
 }
 
+// "What this payment applied", for a PAID payslip's modal: the balances it reduced and the loan / advance records it paid down,
+// in plain words. Everything stored (ids, reasons, names, the payer) goes through _hrmEsc. '' when nothing was recorded
+// (a payslip paid before payments were tracked, or one that is not paid).
+function _payAppliedBlockHTML(slip){
+  if(!slip||slip.status!=='paid')return'';
+  const lo=Array.isArray(slip.appliedLoans)?slip.appliedLoans:[],ad=Array.isArray(slip.appliedAdvances)?slip.appliedAdvances:[];
+  const a=slip.applied&&typeof slip.applied==='object'?slip.applied:null;
+  if(!a&&!lo.length&&!ad.length)return'';
+  const got=_payAppliedOf(slip);
+  const line=t=>`<div style="margin-top:4px">${t}</div>`;
+  const rows=[];
+  rows.push(line(got.advance>0||got.loan>0
+    ?`Balances reduced: ${[got.advance>0?`advance − ${_hrmFmtPKR(got.advance)}`:'',got.loan>0?`loan − ${_hrmFmtPKR(got.loan)}`:''].filter(Boolean).join(' · ')}`
+    :'No advance or loan balance was reduced.'));
+  if(a&&(got.advance!==_payPlain(slip.advanceDeduction)||got.loan!==_payPlain(slip.loanDeduction)))
+    rows.push(line(`The payslip asked for advance ${_hrmFmtPKR(_payPlain(slip.advanceDeduction))} and loan ${_hrmFmtPKR(_payPlain(slip.loanDeduction))}, but their balances had changed, so these amounts were applied.`));
+  lo.forEach(x=>{
+    const l=allLoans.find(y=>y._id===(x&&x.loanId));
+    const h=l&&Array.isArray(l.paymentHistory)?l.paymentHistory.find(p=>p&&p.slipId===slip._id):null;
+    const left=h&&typeof h.remainingAfter==='number'?(h.remainingAfter>0?`, ${_hrmFmtPKR(h.remainingAfter)} left`:', paid off'):'';
+    rows.push(line(`Loan payment ${_hrmFmtPKR(x&&x.amount)} — ${l?`loan of ${_hrmFmtPKR(l.totalAmount)}${left}`:(_canViewHRMOps()?`loan record ${_hrmEsc(x&&x.loanId||'—')}`:'a loan record')}`));
+  });
+  ad.forEach(x=>{
+    const r=allAdvances.find(y=>y._id===(x&&x.requestId));
+    rows.push(line(`Advance payment ${_hrmFmtPKR(x&&x.amount)} — ${r?`request of ${_hrmFmtPKR(r.amount)}${r.reason?` (${_hrmEsc(r.reason)})`:''}`:(_canViewHRMOps()?`request ${_hrmEsc(x&&x.requestId||'—')}`:'an advance request')}`));
+  });
+  const loRest=got.loan-lo.reduce((t,x)=>t+_payPlain(x&&x.amount),0),adRest=got.advance-ad.reduce((t,x)=>t+_payPlain(x&&x.amount),0);
+  if(loRest>0)rows.push(line(`${_hrmFmtPKR(loRest)} of the loan had no active loan record to go on: only the employee's balance was reduced.`));
+  if(adRest>0)rows.push(line(`${_hrmFmtPKR(adRest)} of the advance had no open advance request to go on: only the employee's balance was reduced.`));
+  if(a&&a.at)rows.push(line(`<span style="color:var(--muted)">Recorded ${_hrmEsc(new Date(a.at).toLocaleString('en-GB'))}${a.by?` by ${_hrmEsc(a.by)}`:''}</span>`));
+  return`<div id="ps-applied" style="padding:14px 20px 16px;border-top:1px solid var(--border)">
+      <div style="font-size:12px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em;margin-bottom:6px;font-weight:700">APPLIED WHEN PAID</div>
+      <div style="font-size:13px;color:var(--text)">${rows.join('')}</div>
+    </div>`;
+}
+
 window.markAllPaid=async function(){
   if(!_canProcessPayroll())return showToast('Only Afnan or Ammar can mark payroll paid.',true);
   if(_payProcessBusy)return;
   const period=_payCurrentPeriod();
   const run=_payrollRunForPeriod(period);
-  if(!run)return showToast('Process the month first.',true);
+  if(!run)return showToast(_payProcessFirst(period),true);
   const all=_payslipsForRun(run);
   if(_payRunStatus(run,all)==='paid')return showToast('This period is already paid.',true);
   // a payslip that is already paid has already moved its balances: never apply it again
@@ -2598,7 +2648,9 @@ window.openPayslip=function(slipId,employeeId){
   }
   if(!slip)return showToast('Payslip not found.',true);
   _payslipViewingId=slip._id||employeeId;
-  const monthLabel=(_payDocPeriod(slip)||_payCurrentPeriod()).label;
+  const period=_paySlipPeriod(slip);
+  const monthLabel=period.label;
+  const cyc=HRM_PAY_CYCLES[period.cycle];
   const pgClass=(slip.paygrade||'').toLowerCase();
   const isPreview=slip.status==='preview';
   const isPaid=slip.status==='paid';
@@ -2617,8 +2669,9 @@ window.openPayslip=function(slipId,employeeId){
           <div style="margin:4px 0 0;font-size:21px;font-weight:700">${slip.employeeName||'—'}</div>
           <div style="font-size:14px;opacity:.8">${slip.designation||'—'}</div>
         </div>
-        <div style="text-align:right">
-          <div style="font-size:12px;opacity:.7">${monthLabel}</div>
+        <div style="text-align:right;flex-shrink:0">
+          <div style="font-size:12px;opacity:.7;white-space:nowrap" id="ps-period">${monthLabel}</div>
+          ${period.cycle!=='monthly'?`<div style="font-size:12px;opacity:.7;white-space:nowrap" id="ps-cycle">${cyc.label} cycle</div>`:''}
           <span class="paygrade-badge ${pgClass}" style="margin-top:6px;display:inline-block">${slip.paygrade||'—'}</span>
         </div>
       </div>
@@ -2626,7 +2679,8 @@ window.openPayslip=function(slipId,employeeId){
     <div style="padding:20px">
       <div style="font-size:12px;text-transform:uppercase;color:var(--accent-success);letter-spacing:.06em;margin-bottom:8px;font-weight:700">EARNINGS · آمدنی</div>
       <table style="width:100%;font-size:15px">
-        <tr><td style="padding:4px 0">Basic Salary</td><td style="text-align:right;padding:4px 0">${_hrmFmtPKR(slip.basicSalary)}</td></tr>
+        <tr><td style="padding:4px 0">Basic Salary${period.cycle!=='monthly'?` (${cyc.adj} pay)`:''}</td><td style="text-align:right;padding:4px 0;white-space:nowrap">${_hrmFmtPKR(slip.basicSalary)}</td></tr>
+        ${period.cycle!=='monthly'&&slip.monthlyBasic?`<tr><td colspan="2" id="ps-basic-note" style="padding:0 0 4px;font-size:12px;color:var(--muted)">${_payBasicNote(period.cycle).replace(/^./,c=>c.toUpperCase())} (${_hrmFmtPKR(slip.monthlyBasic)})</td></tr>`:''}
       </table>
     </div>
     <div style="padding:0 20px 20px">
@@ -2641,11 +2695,11 @@ window.openPayslip=function(slipId,employeeId){
     <div style="padding:0 20px 20px">
       <div style="font-size:12px;text-transform:uppercase;color:var(--accent-urgent);letter-spacing:.06em;margin-bottom:8px;font-weight:700">DEDUCTIONS · کٹوتیاں</div>
       <table style="width:100%;font-size:15px;color:var(--accent-urgent)">
-        <tr><td style="padding:4px 0">Absent Deduction (${slip.effectiveAbsentDays||0} days × ${_hrmFmtPKR(slip.dailyRate)})</td><td style="text-align:right;padding:4px 0">- ${_hrmFmtPKR(slip.absentDeduction)}</td></tr>
-        <tr><td style="padding:4px 0">Advance Deduction</td><td style="text-align:right;padding:4px 0">- ${_hrmFmtPKR(slip.advanceDeduction)}</td></tr>
-        <tr><td style="padding:4px 0">Loan Deduction</td><td style="text-align:right;padding:4px 0">- ${_hrmFmtPKR(slip.loanDeduction)}</td></tr>
+        <tr><td style="padding:4px 0">Absent Deduction (${slip.effectiveAbsentDays||0} days × ${_hrmFmtPKR(slip.dailyRate)})</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.absentDeduction)}</td></tr>
+        <tr><td style="padding:4px 0">Advance Deduction</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.advanceDeduction)}</td></tr>
+        <tr><td style="padding:4px 0">Loan Deduction</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.loanDeduction)}</td></tr>
         ${slip.loanVariable&&!(slip.loanDeduction>0)?`<tr><td colspan="2" id="ps-variable-flag" style="padding:0 0 4px;font-size:12px;font-weight:600;color:var(--accent-warning)">Loan installment: variable — enter it${isPaid?' (none was entered)':isPreview?' (after processing, use Edit)':' (use Edit)'}</td></tr>`:''}
-        <tr><td style="padding:4px 0">Other / Purchasing</td><td style="text-align:right;padding:4px 0">- ${_hrmFmtPKR((slip.purchasingDeduction||0)+(slip.otherDeductions||0))}</td></tr>
+        <tr><td style="padding:4px 0">Other / Purchasing</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR((slip.purchasingDeduction||0)+(slip.otherDeductions||0))}</td></tr>
       </table>
     </div>
     <div style="background:var(--accent-success-soft);padding:18px 20px;border-top:2px solid var(--accent-success)">
@@ -2656,8 +2710,9 @@ window.openPayslip=function(slipId,employeeId){
         </div>
         <div style="font-size:27px;font-weight:700;color:var(--accent-success)">${_hrmFmtPKR(slip.netPayable)}</div>
       </div>
-      ${isPaid?`<div style="margin-top:8px;font-size:12px;color:var(--muted)">Paid on ${slip.paidOn||'—'} by ${slip.paidBy||'—'}</div>`:''}
+      ${isPaid?`<div style="margin-top:8px;font-size:12px;color:var(--muted)">Paid on ${_hrmEsc(slip.paidOn||'—')} by ${_hrmEsc(slip.paidBy||'—')}</div>`:''}
     </div>
+    ${_payAppliedBlockHTML(slip)}
     <div style="padding:14px 20px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn-outline" style="flex:1;font-size:13px" onclick="window.downloadPayslipPDF('${slip._id||''}','${employeeId||slip.employeeId}')">📄 Download</button>
       ${canEdit?`<button class="btn-outline" style="flex:1;font-size:13px" onclick="window.editPayslip('${slip._id}')">✏ Edit</button>`:''}
@@ -2823,14 +2878,24 @@ window.savePayslipEdit=async function(slipId){
 };
 
 // ── Exports ──
+// The period an export is of: the one the page computed (a month for a legacy or monthly sheet).
+function _payExportPeriod(){
+  const c=_payrollComputed||{};
+  return c.period||_payPeriodOf('monthly',(c.monthKey||_payCurrentPeriod().month)+'-01');
+}
+// 'Process the month first.' on a monthly sheet; 'the period' / 'the week' on the others.
+function _payProcessFirst(period){return`Process the ${HRM_PAY_CYCLES[_payCycleOf(period&&period.cycle)].noun.toLowerCase()} first.`;}
+
 window.exportPayrollExcel=function(){
-  if(!_payrollComputed||!_payrollComputed.rows.length)return showToast('Process the month first.',true);
+  if(!_payrollComputed||!_payrollComputed.rows.length)return showToast(_payProcessFirst(_payExportPeriod()),true);
   if(typeof XLSX==='undefined')return showToast('Excel library not loaded yet, retry in a moment.',true);
-  const monthLabel=_payrollMonthLabel(_payrollComputed.monthKey);
+  const per=_payExportPeriod(),monthLabel=per.label,nonMonthly=per.cycle!=='monthly';
   const header=['#','Employee','Designation','Department','Grade','Basic','Days','Present','Late','Late→Abs','Effective Absent','Daily Rate','Absent Deduction','Gross','Advance','Loan','Other','Total Deductions','Net Salary'];
+  // a monthly sheet is exactly what it always was; another cycle says so in its title and in a line under it, because there
+  // "Basic" is the pay for that period and "Days"/"Daily Rate" are the monthly working days and the monthly day rate
   const data=[
-    [`Groovy Operations — Salary Sheet ${monthLabel}`],
-    [],
+    [`Groovy Operations — Salary Sheet ${monthLabel}${nonMonthly?` (${HRM_PAY_CYCLES[per.cycle].label})`:''}`],
+    nonMonthly?[`${HRM_PAY_CYCLES[per.cycle].label} cycle, ${monthLabel}. "Basic" is this period's pay (${_payBasicNote(per.cycle)}); "Days" and "Daily Rate" are per month (a day costs the monthly basic over the working days).`]:[],
     header
   ];
   _payrollComputed.rows.forEach((r,i)=>{
@@ -2847,27 +2912,33 @@ window.exportPayrollExcel=function(){
   const ws=XLSX.utils.aoa_to_sheet(data);
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'Salary');
-  XLSX.writeFile(wb,`Groovy-Salary-${_payrollComputed.monthKey}.xlsx`);
+  XLSX.writeFile(wb,`Groovy-Salary-${nonMonthly?_payFileKey(per):_payrollComputed.monthKey}.xlsx`);
 };
 
 window.exportPayrollPDF=function(){
-  if(!_payrollComputed||!_payrollComputed.rows.length)return showToast('Process the month first.',true);
+  if(!_payrollComputed||!_payrollComputed.rows.length)return showToast(_payProcessFirst(_payExportPeriod()),true);
   if(!window.jspdf)return showToast('PDF library not loaded yet, retry in a moment.',true);
+  const per=_payExportPeriod(),nonMonthly=per.cycle!=='monthly';
+  const fileKey=nonMonthly?_payFileKey(per):_payrollComputed.monthKey;
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
     const t=_payrollComputed.totals,mk=_payrollComputed.monthKey;
-    return window.printDocument({type:'generic',data:{
-      documentType:'Salary Sheet',documentNumber:mk,id:mk,
-      title:'Salary Sheet',subtitle:_payrollMonthLabel(mk),
-      bodyHtml:`<p>Employees: ${_payrollComputed.rows.length}</p><p>Gross: ${_hrmFmtPKR(t.gross)}</p><p>Advance: ${_hrmFmtPKR(t.advance)}</p><p>Loan: ${_hrmFmtPKR(t.loan)}</p><p>Other: ${_hrmFmtPKR(t.other)}</p><p>Net Payable: ${_hrmFmtPKR(t.net)}</p><p>Prepared by: ${session.name}</p>`
-    }});
+    const cycleLines=nonMonthly?`<p>Pay cycle: ${HRM_PAY_CYCLES[per.cycle].label}</p><p>Period: ${per.label}</p><p>Basic is this period's pay (${_payBasicNote(per.cycle)})</p>`:'';
+    const spec={type:'generic',data:{
+      documentType:'Salary Sheet',documentNumber:nonMonthly?fileKey:mk,id:nonMonthly?fileKey:mk,
+      title:'Salary Sheet',subtitle:per.label,
+      bodyHtml:`${cycleLines}<p>Employees: ${_payrollComputed.rows.length}</p><p>Gross: ${_hrmFmtPKR(t.gross)}</p><p>Advance: ${_hrmFmtPKR(t.advance)}</p><p>Loan: ${_hrmFmtPKR(t.loan)}</p><p>Other: ${_hrmFmtPKR(t.other)}</p><p>Net Payable: ${_hrmFmtPKR(t.net)}</p><p>Prepared by: ${session.name}</p>`
+    }};
+    // a month keeps the file name the print engine has always given it; another cycle is named for its cycle and start day
+    if(nonMonthly)spec.filename=`Groovy-Salary-${fileKey}.pdf`;
+    return window.printDocument(spec);
   }
   const{jsPDF}=window.jspdf;
   const pdf=new jsPDF({unit:'mm',format:'a4',orientation:'landscape'});
-  const monthLabel=_payrollMonthLabel(_payrollComputed.monthKey);
+  const monthLabel=per.label;
   pdf.setFont('helvetica','bold');pdf.setFontSize(14);
   pdf.text('Groovy Operations — Salary Sheet',14,14);
   pdf.setFont('helvetica','normal');pdf.setFontSize(10);
-  pdf.text(monthLabel,14,20);
+  pdf.text(nonMonthly?`${monthLabel} (${HRM_PAY_CYCLES[per.cycle].label})`:monthLabel,14,20);
   pdf.text(`Prepared by: ${session.name}`,14,25);
   pdf.text(`Generated: ${new Date().toLocaleString('en-GB')}`,14,30);
   // Table
@@ -2897,7 +2968,7 @@ window.exportPayrollPDF=function(){
   y+=14;pdf.setTextColor(0);pdf.setFont('helvetica','normal');pdf.setFontSize(9);
   pdf.text('Approved by: __________________________',14,y);
   pdf.text(`Date: __________________`,200,y);
-  pdf.save(`Groovy-Salary-${_payrollComputed.monthKey}.pdf`);
+  pdf.save(`Groovy-Salary-${fileKey}.pdf`);
 };
 
 window.downloadPayslipPDF=function(slipId,employeeId){
@@ -2909,10 +2980,15 @@ window.downloadPayslipPDF=function(slipId,employeeId){
     if(r)slip={...r,month:r.month||_payCurrentPeriod().month};
   }
   if(!slip)return showToast('Payslip not found.',true);
+  // the period it pays (a month prints and files exactly as before; another cycle prints its period and files under it)
+  const per=_paySlipPeriod(slip);
+  const nonMonthly=per.cycle!=='monthly';
+  const basicLabel=nonMonthly?`Basic Salary (${HRM_PAY_CYCLES[per.cycle].adj} pay)`:'Basic Salary';
+  const fileName='Payslip-'+((slip.employeeName||'employee').replace(/\s+/g,'-'))+'-'+_payFileKey(per)+'.pdf';
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
-    const ml=_payrollMonthLabel(slip.month||_payrollMonth);
+    const ml=per.label;
     const emp=allEmployees.find(e=>e._id===slip.employeeId);
-    const earnings=[['Basic Salary',slip.basicSalary||0]];
+    const earnings=[[basicLabel,slip.basicSalary||0]];
     const deductions=[];
     if(slip.absentDeduction)deductions.push(['Absent Deduction ('+(slip.effectiveAbsentDays||0)+' days × '+_hrmFmtPKR(slip.dailyRate||0)+')',slip.absentDeduction]);
     if(slip.advanceDeduction)deductions.push(['Advance Deduction',slip.advanceDeduction]);
@@ -2940,11 +3016,11 @@ window.downloadPayslipPDF=function(slipId,employeeId){
       paidOn:slip.paidOn,
       paidBy:slip.paidBy,
       id:(slip.employeeName||'payslip').replace(/\s+/g,'-')
-    },filename:'Payslip-'+((slip.employeeName||'employee').replace(/\s+/g,'-'))+'-'+(slip.month||_payrollMonth)+'.pdf'});
+    },filename:fileName});
   }
   const{jsPDF}=window.jspdf;
   const pdf=new jsPDF({unit:'mm',format:'a4'});
-  const monthLabel=_payrollMonthLabel(slip.month||_payrollMonth);
+  const monthLabel=per.label;
   // Header band
   pdf.setFillColor(26,26,46);pdf.rect(0,0,210,30,'F');
   pdf.setTextColor(255);pdf.setFont('helvetica','bold');pdf.setFontSize(10);
@@ -2958,7 +3034,7 @@ window.downloadPayslipPDF=function(slipId,employeeId){
   pdf.setTextColor(0);pdf.setFont('helvetica','bold');pdf.setFontSize(10);
   pdf.text('EARNINGS · آمدنی',14,42);
   pdf.setFont('helvetica','normal');
-  pdf.text('Basic Salary',14,49);
+  pdf.text(basicLabel,14,49);
   pdf.text(_hrmFmtPKR(slip.basicSalary),196,49,{align:'right'});
   pdf.setFont('helvetica','bold');pdf.text('ATTENDANCE · حاضری',14,60);
   pdf.setFont('helvetica','normal');
@@ -2984,7 +3060,7 @@ window.downloadPayslipPDF=function(slipId,employeeId){
   pdf.setTextColor(0);pdf.setFont('helvetica','normal');pdf.setFontSize(9);
   pdf.text('Employee signature: __________________________',14,260);
   pdf.text('Date: __________________',150,260);
-  pdf.save(`Payslip-${(slip.employeeName||'employee').replace(/\s+/g,'-')}-${slip.month||_payrollMonth}.pdf`);
+  pdf.save(fileName);
 };
 
 // ── Worker dashboard cue: last-month payslip availability ──
@@ -2992,15 +3068,36 @@ function _myLastPayslip(){
   if(!session)return null;
   const me=session.employee||(allEmployees.find(e=>e.username===session.u))||null;
   if(!me)return null;
-  const mine=allPayslips.filter(s=>s.employeeId===me._id).sort((a,b)=>(b.month||'').localeCompare(a.month||''));
+  const mine=allPayslips.filter(s=>s.employeeId===me._id).sort(_payNewestFirst);
   return mine[0]||null;
 }
+// Newest payslip first: by the day its period ENDS (a payslip written before pay cycles ends with its month), then the
+// later start (the shorter, newer period), then when it was paid or processed, then its id so every screen agrees.
+// Several payslips can share a month now (two halves, four weeks), so the month alone no longer says which is the latest.
+function _payNewestFirst(a,b){
+  const pa=_payDocPeriod(a),pb=_payDocPeriod(b);
+  const ea=pa?pa.periodEnd:'',eb=pb?pb.periodEnd:'';
+  if(ea!==eb)return eb.localeCompare(ea);
+  const sa=pa?pa.periodStart:'',sb=pb?pb.periodStart:'';
+  if(sa!==sb)return sb.localeCompare(sa);
+  const ta=Number(a.paidAt||a.processedAt)||0,tb=Number(b.paidAt||b.processedAt)||0;
+  if(ta!==tb)return tb-ta;
+  return String(b._id||'').localeCompare(String(a._id||''));
+}
 
+// Only monthly runs count, and only while somebody is on the monthly cycle: a company paid entirely every 15 days or
+// weekly has no month to "process", and must not be nagged for ever. Until the employees have loaded we cannot say
+// nobody is monthly, so the old answer (judge by the runs alone) stands.
+function _payHasMonthlyEmployees(){
+  if(typeof hrmDataLoaded!=='undefined'&&!hrmDataLoaded)return true;
+  return allEmployees.some(e=>e.status!=='inactive'&&_payCycleOf(e)==='monthly');
+}
 // Returns array of YYYY-MM keys for the last N months that have no
 // processed/paid payroll_run.
 function _pendingPayrollMonths(lookbackMonths){
   lookbackMonths=lookbackMonths||3;
   const out=[];
+  if(!_payHasMonthlyEmployees())return out;
   const today=new Date();
   for(let i=1;i<=lookbackMonths;i++){
     const d=new Date(today.getFullYear(),today.getMonth()-i,1);
@@ -3028,7 +3125,7 @@ function _populateOwnerPayrollKPI(){
   const prev=new Date(today.getFullYear(),today.getMonth()-1,1);
   const prevKey=`${prev.getFullYear()}-${String(prev.getMonth()+1).padStart(2,'0')}`;
   const prevRun=_payrollRunFor(prevKey);
-  if(!prevRun||prevRun.status==='draft'){
+  if(_payHasMonthlyEmployees()&&(!prevRun||prevRun.status==='draft')){
     alert.innerHTML=`<div class="card" style="border-left:3px solid var(--accent-warning);background:var(--accent-warning-soft);padding:12px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer" onclick="window.showPage('hrm-payroll')">
       <div style="flex:1;min-width:0">
         <div style="font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--accent-warning);font-weight:700">📌 Payroll ready to process</div>
