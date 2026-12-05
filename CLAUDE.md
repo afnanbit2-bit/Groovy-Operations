@@ -11999,6 +11999,112 @@ Plain role checks elsewhere:
 - Helpers: `isObserver()`, `isPrintWorker()`, `isStitchWorker()`,
   `isQCWorker()`, `isBundleWorker()`, `canManageRecipes()`, `canSeePrinting()`
 
+## Payroll pay cycles (Dec 2026)
+
+Ammar (5 Dec 2026): payroll ran monthly only; some staff are paid every 15 days, a few weekly, and loan installments are variable. Built in three steps on
+`js/hrm.js` (nothing else in the app changed except the `?v=` tag and `CACHE_VERSION`; **`firestore.rules`, `js/shared.js`, `netlify/` and the activity-log
+verbs are untouched, and no rules republish is needed** — read from the `employees`, `payroll_runs`, `payslips`, `advance_requests` and `loans` blocks of `firestore.rules` (lines 507-550): no field lists on `employees`, `payslips`, `loans`,
+`advance_requests`, `payroll_runs`). Step 1 = PR #102 (merged as `037f7ea`; its commit `bf83bd6`: periods, per-cycle pay, safe processing; served `sw.js` read
+`v348` on 5 Dec 2026). Steps 2 and 3 (`9fd7991` marking paid / editing / variable loans; the period surfaces, layout fragments and this section) and step 5
+(the fixes from an independent review of them — "Independent review of PR #103", below) are PR #103 (draft, branch `claude/serene-ramanujan-ejh4ag`) at `v349`. Tests: `tests/hrm-payroll-cycles.test.js` (step 1), `hrm-payroll-pay.test.js` (step 2),
+`hrm-payroll-surfaces.test.js` (step 3), over `tests/hrm-fake-db.js` (an in-memory Firestore with real batches and optimistic transactions, rules simulated
+by path+user, a fake RTDB) and two verbatim reference copies of the OLD code (`tests/fixtures/hrm-pre-cycles.js` at `e00b0ed`, `hrm-pre-surfaces.js` at `9fd7991`)
+that are run beside the new functions to show MONTHLY results, files and screens are unchanged. Guards were reverted one at a time and a named assertion watched failing,
+but NOT every one: an independent review mutated `js/hrm.js` 118 ways and 13 survived the three suites (see "Independent review of PR #103" below for which were real gaps).
+
+**What it does.** An employee has `payCycle`: `monthly` (default for a missing/unknown value), `fortnightly` (shown "15 days") or `weekly`; `basicSalary` stays the
+MONTHLY figure and a period pays it ×1, ×1/2 or ×12/52, rounded to whole rupees (`_payBase`/`_payProrate`). A period is the calendar month, 1–15 / 16–end, or
+Monday–Sunday. The payroll page has a cycle and a period selector (12 months / 24 halves / 26 weeks, current first, future never); each (cycle, period) is its own
+run; only ACTIVE employees on that cycle are in it; an employee with a PAID payslip for overlapping days is skipped and NAMED; warnings (days nobody punched,
+period not over) show before processing. Marking paid moves the employee balances AND the `loans` and `advance_requests` documents, once. The period label
+(`1–15 Dec 2026`, `30 Nov – 6 Dec 2026`; a month keeps "December 2026") is on the payslip modal, payslip PDF, Excel/PDF salary sheets, the employee's own cue and
+Last Payslip card; the modal of a paid payslip says what the payment applied.
+
+**Decisions made by the implementers, NOT settled by the request (overrule here):**
+- D1 deterministic ids for new runs/slips (`fortnightly_2026-12-16`, slip `<run>_<employeeId>`), plus `cycle, periodStart, periodEnd, periodLabel` and `month` = month of
+  `periodStart` (the loader's `orderBy('month')` drops documents without it). A document with no `cycle` (written before) is a monthly one for its whole `month`; re-processing
+  reuses a legacy slip's own id. D2 label/period maths pure and UTC-based; "today" is the PKT day (`_payTodayPkt`), never the UTC one.
+- D3 daily rate = monthly basic ÷ policy working days, UNROUNDED where the slip carries `monthlyBasic` (an edit of an old slip keeps its old rounded formula); the absent
+  deduction is capped at the period pay. D4 order: advance (capped by balance and pay) then loan (prorated installment, capped by balance and what is left); what is
+  withheld is exactly what the balances drop by (**enforced at payment only since step 5**: before it, a balance that had moved was clamped and the employee short-paid; now that payment is refused); purchasing deduction is prorated for non-monthly cycles (**my decision** — a monthly figure must not be charged four times a month).
+- D5 attendance for a range never reads a future day; today counts as the monthly view counts it; `_computeMonthlyAttendance` is a thin wrapper over `_computeAttendanceRange`
+  and proven identical to the old function. D7 future periods are not selectable. D8 overlap: two periods overlap when each starts on or before the other ends; checked at
+  process time AND at mark-paid time (fresh server read, then again inside the transaction).
+- D9 processing is ONE `runTransaction` (needs a connection) that never deletes or overwrites a paid slip (it stays in the run and in its totals); **450-slip limit** per
+  transaction (`_PAY_TX_MAX`, an error beyond it); a run's status is DERIVED from its slips (`processed` / **`partial`** / `paid`), so a single payment never writes `payroll_runs`.
+- D10 mark paid = ONE transaction per payslip (the slip's own status is read inside it; nothing here writes the run, so Mustafa can pay a single slip): balances, loans
+  oldest-first (`paymentHistory` entry `{month, period, slipId, amountDeducted, remainingAfter}`, `status:'completed'` at zero), advance requests oldest-first (approved, or already
+  handed over with money left, and approved AFTER the employee's latest "Clear active advances"; `paid` at zero). The slip records `appliedLoans`, `appliedAdvances`, `applied`.
+  `paidOn` is the PKT day. D11 Mark all (owners) = one payment per slip, skips and names loan-variable slips and overlaps, writes the run `paid` only when the server says every slip is paid.
+- D12 a loan with no fixed installment (employee `loanMonthlyDeduction` 0 and a balance) marks the slip `loanVariable`: the owner types the installment with the existing Edit; single
+  Mark paid asks an extra confirm. D13 edits recalculate from the period pay, are REFUSED on a paid slip (caps refuse with a message rather than clamp), need a reason, and write only the
+  slip unless the owner edits (then the run totals follow). D15 Loans page: "Installment: variable", "N payments · PKR X repaid of PKR Y", New Loan's monthly deduction optional.
+- **Step 5 changes to the above (mine, from the review):** D10 — a payment is REFUSED (`balance-changed`, nothing written, no override) when the employee's balance, read inside the transaction, is a
+  whole rupee or more under what the payslip withholds (an advance or a loan); the owner edits the payslip and pays. The records are found by a server read of the employee's own loans and
+  advance requests (refused, nothing changed, when it fails or is only an offline cached answer), and a record with no `remainingBalance` is owed in full (`totalAmount` / `amount`) and gets the field
+  when paid. D11 — Mark all skips and names those payslips, and reports `loanRest` / `advanceRest` / a missing employee record for the payments that went through. D12 — ANY saved edit clears
+  `loanVariable` (0 = no installment this period). D9 — the re-process confirm counts the edited drafts it will reset and the drafts it will delete; processing is refused while the employee list has not
+  loaded; a day whose attendance read FAILED is warned about (`failedDays`) and a result containing one is never cached.
+- D14 (step 3) `_myLastPayslip`: newest by the day the period ENDS (an old payslip ends with its month); a tie = later start, then `paidAt`, then id (**payslips carry no `processedAt`**,
+  read from `_paySlipData`). `_pendingPayrollMonths` and the dashboard banner count MONTHLY runs only, and only while an active monthly employee exists (employees not loaded yet = the old
+  answer). File names: monthly unchanged (`Groovy-Salary-2026-12.xlsx`, `Payslip-<name>-2026-12.pdf`); other cycles `Groovy-Salary-fortnightly-2026-12-16.xlsx|pdf`,
+  `Payslip-<name>-fortnightly-2026-12-16.pdf`. A non-monthly payslip says "Basic Salary (15-day pay)" with the monthly figure under it; the Excel keeps its header but says in a line under the
+  title that "Basic" is the period pay. Those wordings are mine.
+
+**Open decisions (not changed, for the owner):**
+- **A PAUSED loan reads as a variable one.** Pause sets the EMPLOYEE's `loanMonthlyDeduction` to 0 and leaves `loanBalance` (`loanPause`), so payroll flags that employee's slip
+  `loanVariable` (Mark all skips it; a single Mark paid asks the extra confirm), and a typed installment would only lower the employee balance (no active loan record to pay down). Held by a
+  test as the current behaviour. (The worker's own loan card shows "Installment: variable" since step 5; its advance card no longer says "Will be deducted next payroll", and a non-monthly employee's
+  Estimated Salary is labelled a monthly estimate — no per-cycle estimate exists.)
+- `hrmSaveEmployee` writes `advanceBalance`, `loanBalance` and `loanMonthlyDeduction` from the form, so an Edit form opened before a payment and saved after restores the old balances.
+- Two 15-day halves of an odd monthly basic can pay one rupee more than the month (25001 → 12501 + 12501); a weekly figure is 12/52 of the month, not a calendar share.
+- `advClearConfirm` and the Remove Loan flow were left as they are.
+
+**Independent review of PR #103 and what was done about it (5 Dec 2026, step 5; the commit after `da2e4db`).** A read-only adversarial review of `e00b0ed..da2e4db` (fake data; its scripts load the real
+`js/hrm.js` over `tests/hrm-fake-db.js` and are session scratch, not in the repo) ran 4,500 random single payments, about 2,000 random multi-step sequences and 118 mutants of `js/hrm.js` against the three payroll
+suites. **It held:** periods for every day 1999–2101, base pay, the caps, the overlap skip, paid payslips never changing, no two overlapping paid payslips, monthly rows equal to the old code (49,722 rows), nothing
+new drawn unescaped, `payroll_runs` written only by owners. **It found, and step 5 fixed (named assertions in the three suites):**
+- **B1 (blocker)** a payslip could withhold money the balances did not give — a catch-up of two past periods that both withhold one advance, a "Clear active advances" after processing, an edited balance — and the
+  employee was short-paid while "Mark all" said nothing. Now refused at payment (see the step-5 bullet above). Single pay toasts "Not marked paid. …withholds PKR 5,000 advance but only PKR 0 remains — edit the payslip's
+  advance deduction, then mark it paid." The review's `walk.js` (5 seeds x 250 random worlds, re-run here): 129 "withheld ≠ applied" hits on `da2e4db` (17, 24, 37, 27, 24), **0** after; the single-slip fuzz
+  (`fuzz-money-int.js`, adapted to accept the new refusal and a missing `remainingBalance`; 6 seeds x 600 payments with junk shapes): 0 invariant failures, about 370 refusals per seed, each one only when a balance
+  really was short and each writing nothing.
+- **H1** loans and requests were found from the page's lists while `loadHRMSession4Data` swallows its own read errors and still sets `hrmS4DataLoaded`, so a failed load made "Mark all" move the employee and leave
+  the Loans and Advances pages untouched, silently. Fixed by the server read; `loadHRMSession4Data` itself was left as it is (nothing reads a failure flag any more, so one would be dead code).
+- **M1** a re-process reset typed installments and overrides without saying so (now counted and named in the confirm; D9 kept — they are still reset). **M2** processing with an empty employee list deleted every draft
+  (now refused). **M3** a failed RTDB day looked like a day nobody punched and a past month's result stayed cached (now a separate warning, never cached). **M4** a variable-loan payslip saved with 0 stayed flagged for
+  ever, so Mark all skipped it (a saved edit now clears the flag; the form says "Saving confirms this installment — 0 means none this period"). **M5** the worker's own cards (see above).
+**H2 — what is live today.** Production runs step 1 (`037f7ea`), which still has the OLD mark-paid (reported by the review's `step1-live.js`, which loads that file; the live site and its deploy list were not
+read): pressing "Mark Paid" twice applies the payslip twice, and it never updates the `loans` / `advance_requests` documents. **Nobody should press Mark Paid (single or all) on the live site until #103 is merged and
+deployed.** If anything was already paid on step 1, review the open advance requests before the first #103 payment: #103 pays records OLDEST FIRST, so a request repaid on step 1 that still shows
+`remainingBalance` above zero would soak up the next repayment while the current one stays open.
+**Left on purpose (the review's lows; none moves money wrongly):** L1 the monthly path decides the current month from the device clock (a UTC device in the first 5 hours PKT of a month); L2 a fractional balance can
+drift by under a rupee; L3 two unpaid payslips of one employee for the SAME period (only a legacy random-id duplicate could exist) are not caught at mark-paid; L4 a cycle change mid-period leaves the overlapped days
+unpayable, by design; L5 a second edit drops an earlier bonus (the form's Bonus starts at 0; pre-existing); L6 a run paid only through single payments is never written `paid` (its status is derived; the stored
+`payroll_runs.status` stays `processed`); L10 processing and marking paid need a connection (they used to queue writes offline). **New limitation, from B1:** two UNPAID payslips of one employee for different periods
+can both withhold the same advance; the second is refused at mark-paid and must be edited first.
+**The review's mutation run, and step 5's own.** 13 of its 118 mutants survived, so the earlier "every guard was reverted once" was an over-claim. Five were real gaps and now have assertions that fail when the guard
+is reverted: `_payMarkPaidTx`'s own `forbidden` check, the in-transaction employee check, the net floor at 0 when purchasing exceeds the pay, an overlap with a paid NON-monthly payslip, and `_payRunWritePaid` refusing an
+offline cached read — **but the review's Q15 mutant was a no-op as written** (it asked `_payCycleOf(slip)`, which reads `payCycle`, a field a payslip does not have); written correctly it was already caught by an
+existing assertion. Eight survivors are equivalent or defensive duplicates and are NOT covered (an owner edit refreshing the run totals in memory, the `Math.max(0,…)` on the employee patch, `_payNewestFirst` ignoring
+the end date, `_payDocPeriod` accepting a bad day, the monthly "current month" by UTC, the gross floor, the advance-balance rounding, the pre-transaction overlap check). Step 5's own guards: 48 reverts in a scratch copy of
+`js/hrm.js`, 45 caught the first time, two more caught after adding an assertion (the red toast for a bulk payment that only needs a look; failed days listed in date order), and one not caught and equivalent (the
+candidate-loan pre-filter that only avoids reading loans the transaction would refuse anyway).
+
+**NOT verified.** Nothing here ran against real Firestore, the real RTDB, the emulator or the real SDK (only the in-memory fakes above). No human and no real signed-in session has seen any
+of it: it was rendered in headless Chromium from the real `index.html` over an in-memory Firestore (fake names, pinned clock) at 390 and 1280px, both themes, and looked at, and
+the layout fragments `hrm payroll — …` measure it (the check `data-hrm-fields` in `tests/smoke-layout.js` is opt-in: the stock probe skips form fields). The live `workingDaysPerMonth`
+(the request says 26; the code default is 30) was not read. The live `advance_requests` were not read, so whether they carry `remainingBalance` / `approvedAt` (what the allocation needs) is unchecked — step 5 treats a record with no `remainingBalance` as owed in full,
+but whether the live salary-sheet imports lack the field is still unknown, nor was the read rule for Mustafa on the new `where('employeeId','==',…)` queries on `loans` / `advance_requests` run against the Console
+(the file allows `isOM()` — owners and managers — to read both),
+and a loan with no `approvedAt` never loads (`orderBy('approvedAt')`). Real printers, WhatsApp and phones were not involved.
+
+**Known red CI, not caused by this work (verified: the same results on a detached checkout of `main` at `037f7ea`, 5 Dec 2026):** three failing assertions in the node suite —
+`master-accounts-couriers-screens` ("credited before the 90 days TCS takes…", clock-dependent), `shopify-ignore` ("escaping: a hostile ignoredBy / name never reaches the Ignored tab as markup")
+and `theboard` ("and the countdown") — the last two were not investigated; and ten layout jobs, all at 420px light and dark ("covered by NAV.ph-tk-rail"): `production ops — monitor`,
+`… monitor: the list drawer`, `… monitor: data health …` (two fragments) and `… todays cutting (the cutting floor, view only)`. The full node run at the end of step 3 read 22,633 passed, 3 failed
+(step 2: 22,513 / 3); the full layout run 1,228 of 1,238 jobs clean, the ten above failing. **Step 5 (5 Dec 2026): 22,754 passed, 3 failed, exit 1 — the same three, nothing else (`tests/run.js` on this tree, `timeout 1500`; the three payroll suites + `hrm-remove` alone: 959 assertions, 0 failed, up from 838); the full layout run 1,228 of 1,238 jobs clean, the same ten Production Ops 420px jobs failing and nothing else (run before the Pay-page preview fragment was given a failing attendance day; the 40 `hrm payroll — …` jobs were re-run after: 40 of 40), the same ten failing.**
+
 ## Monitor page — owner-only oversight dashboard
 
 `js/activity.js` — page id `monitor`, nav item next to Activity Log and
