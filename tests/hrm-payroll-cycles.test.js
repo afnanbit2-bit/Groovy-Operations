@@ -6,7 +6,8 @@
    All people, ids and amounts are FAKE (this repo is public). A figure is chosen so the arithmetic is easy to check by hand:
    monthly basic 26000, policy 26 working days -> a day costs 1000, 15 days pays 13000, a week pays round(26000*12/52) = 6000.
 
-   Held here (each guard was reverted once and a named assertion failed — see the list in the commit message / report):
+   Held here (guards were reverted one at a time and a named assertion watched failing; an independent review (step 5) found 13 of 118 mutants of js/hrm.js still
+   passing and the real gaps are closed in the sections marked "review" — see CLAUDE.md, "Payroll pay cycles"):
      · pay per period by cycle (also an odd basic), proration, period boundaries (30/31/28/29-day months, a week over a month and
        a year end), labels, the 12/24/26-period lists, ids, legacy documents read as monthly, overlap
      · the monthly attendance and the monthly payroll row are UNCHANGED: the pre-cycles functions (tests/fixtures/hrm-pre-cycles.js,
@@ -262,6 +263,23 @@ module.exports=async function(){
     await cur.app.run('_computeMonthlyAttendance("2026-12")');
     s.eq('the current month is never cached (10 days read again)',cur.rt.reads.length,10);
     s.eq('a monthly result also carries the warning data (not enumerable): 2 and 3 Dec had no punches',J(r1.noPunchDays),J(['2026-12-02','2026-12-03']));
+    s.eq('...and the days that could not be read (none here)',J(r1.failedDays),'[]');
+
+    // a past month with a day that failed to read is NOT cached: the outage must not stay for the whole session
+    const fd=['2026-11-02'];
+    const fm=mkApp({days,failDays:fd});
+    const m1=await fm.app.run('_computeMonthlyAttendance("2026-11")');
+    s.eq('a failed day of a past month is on the result (not enumerable)',J(m1.failedDays),J(['2026-11-02']));
+    s.eq('...the enumerable keys of a monthly result are still exactly byEmp and monthKey',Object.keys(m1).join(','),'byEmp,monthKey');
+    fm.rt.reads.splice(0);
+    await fm.app.run('_computeMonthlyAttendance("2026-11")');
+    s.eq('...and it was not cached: the second call reads the whole month again (30 days)',fm.rt.reads.length,30);
+    fd.length=0;                       // the outage is over
+    const m2=await fm.app.run('_computeMonthlyAttendance("2026-11")');
+    s.eq('once every day reads, the result has no failed day',J(m2.failedDays),'[]');
+    fm.rt.reads.splice(0);
+    await fm.app.run('_computeMonthlyAttendance("2026-11")');
+    s.eq('...and THAT one is cached (the next call reads nothing)',fm.rt.reads.length,0);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('attendance for a range: only the period, never a future day');
@@ -298,8 +316,22 @@ module.exports=async function(){
 
     const failed=mkApp({failDays:['2026-12-08']});
     const fr=await failed.app.run('_computeAttendanceRange("2026-12-07","2026-12-09",{today:"2026-12-10"})');
-    s.eq('a day that could not be read counts as no punches (the old behaviour), and is listed',J(fr.noPunchDays),J(['2026-12-08']));
-    s.eq('...so everybody tracked is absent that day',fr.byEmp.e3.absent,1);
+    // CHANGED in the review round (M3): this used to read "...counts as no punches, and is listed as a day nobody punched", which made an
+    // outage indistinguishable from a holiday. A failed read is now its own list.
+    s.eq('a day that could not be read is listed as FAILED',J(fr.failedDays),J(['2026-12-08']));
+    s.eq('...and NOT also as a day nobody punched (an outage is not a holiday)',J(fr.noPunchDays),'[]');
+    s.eq('...everybody tracked is still counted absent that day (the old behaviour)',fr.byEmp.e3.absent,1);
+    s.eq('an ordinary range has no failed day',J((await mkApp().app.run('_computeAttendanceRange("2026-12-01","2026-12-09",{today:"2026-12-10"})')).failedDays),'[]');
+    // today's failed read is listed too (the no-punch list never lists today), and so is a failed Sunday (a late punch on it would have counted)
+    const tf=mkApp({failDays:['2026-12-10','2026-12-06','2026-12-04']});
+    const tr=await tf.app.run('_computeAttendanceRange("2026-12-01","2026-12-15",{today:"2026-12-10"})');
+    s.eq('today, a Sunday and a Friday that failed to read are all listed, in date order',J(tr.failedDays),J(['2026-12-04','2026-12-06','2026-12-10']));
+    s.ok('...and none of them is in the no-punch list',tr.noPunchDays.every(d=>tr.failedDays.indexOf(d)<0)&&tr.noPunchDays.indexOf('2026-12-02')>=0);
+    // the reads settle in whatever order the network answers: the later days fail FIRST here, and the list is still in date order
+    const ord=mkApp({});
+    ord.app.ctx.rtdbGet=async ref=>{const d=/\d{4}-\d{2}-\d{2}$/.exec(ref.path)[0];if(d==='2026-12-02'||d==='2026-12-05'||d==='2026-12-08'){await new Promise(r=>setTimeout(r,60-Number(d.slice(8))*5));throw new Error('rtdb down');}return{exists:()=>false,val:()=>null};};
+    const or=await ord.app.run('_computeAttendanceRange("2026-12-01","2026-12-09",{today:"2026-12-10"})');
+    s.eq('failed days come back in date order even when they failed in another order',J(or.failedDays),J(['2026-12-02','2026-12-05','2026-12-08']));
 
     const nobody=mkApp({employees:EMPS().map(e=>Object.assign(e,{k40UserId:''}))});
     const nr=await nobody.app.run('_computeAttendanceRange("2026-12-01","2026-12-09",{today:"2026-12-10"})');
@@ -406,6 +438,10 @@ module.exports=async function(){
     s.eq('a loan with an installment is not variable',row(E({loanBalance:9000,loanMonthlyDeduction:1000}),{},per('fortnightly')).loanVariable,false);
     s.eq('no balance, no flag',row(E({loanBalance:0,loanMonthlyDeduction:0}),{},per('fortnightly')).loanVariable,false);
     s.eq('a negative installment counts as none: variable',row(E({loanBalance:100,loanMonthlyDeduction:-5}),{},per('weekly')).loanVariable,true);
+    // purchasing is not capped by the pay (as before): the net floors at 0 and the total still says what was charged
+    const poor=row(E({basicSalary:3000,purchasingDeduction:8000,advanceBalance:500}),{absent:0},per('monthly'));
+    s.eq('a purchasing deduction of 8000 against a pay of 3000: gross 3000, total deductions 8000, the net FLOORS at 0 (not -5000)',[poor.grossSalary,poor.purchasingDeduction,poor.totalDeductions,poor.netPayable].join(','),'3000,8000,8000,0');
+    s.eq('...and nothing is left for the advance',poor.advanceDeduction,0);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   // ═════════════════════════ 4. THE PERIOD'S ROWS ═════════════════════════
@@ -470,6 +506,20 @@ module.exports=async function(){
     s.eq('weekly 30 Nov–6 Dec overlaps a paid 1–15 Dec slip',(await x.F._computePayrollForPeriod(P('weekly','2026-12-02'),{paidSlips:[Object.assign({_id:'s5'},slip('R','e3',{status:'paid'}))]})).skipped.length,1);
     const pre=await x.F._computePayrollForPeriod(mp);
     s.eq('with no list given nothing is skipped (the check is explicit)',pre.skipped.length,0);
+    // a paid NON-monthly slip blocks too — any cycle blocks any other cycle (the review found no assertion limited to the monthly case)
+    const paidOf=(emp,cycle,day)=>{const q=P(cycle,day);return[Object.assign({_id:'pz'+emp+cycle},slip('R',emp,{status:'paid',cycle,periodStart:q.periodStart,periodEnd:q.periodEnd,periodLabel:q.label,month:q.month}))];};
+    const mOverW=await x.F._computePayrollForPeriod(mp,{paidSlips:paidOf('e1','weekly','2026-12-08')});
+    s.eq('a paid WEEKLY slip (7–13 Dec) keeps a MONTHLY employee out of the December run, and names the week',J(mOverW.skipped.map(q=>[q.employeeName,q.overlaps.map(o=>o.periodLabel).join()])),J([['Employee A','7–13 Dec 2026']]));
+    const mOverF=await x.F._computePayrollForPeriod(mp,{paidSlips:paidOf('e1','fortnightly','2026-12-20')});
+    s.eq('a paid 15-day slip (16–31 Dec) keeps a MONTHLY employee out of the December run, and names the half',J(mOverF.skipped.map(q=>[q.employeeName,q.overlaps.map(o=>o.periodLabel).join()])),J([['Employee A','16–31 Dec 2026']]));
+    const wOverF=await x.F._computePayrollForPeriod(P('weekly','2026-12-08'),{paidSlips:paidOf('e3','fortnightly','2026-12-05')});
+    s.eq('a paid 15-day slip keeps a WEEKLY employee out of a week inside it',J(wOverF.skipped.map(q=>q.employeeName)),J(['Employee C']));
+    const fOverW=await x.F._computePayrollForPeriod(fp,{paidSlips:paidOf('e2','weekly','2026-12-14')});
+    s.eq('a paid week 14–20 Dec overlaps 1–15 Dec by two days (the 14th and 15th): blocked',J(fOverW.skipped.map(q=>q.employeeName)),J(['Employee B']));
+    const fOverW2=await x.F._computePayrollForPeriod(fp,{paidSlips:paidOf('e2','weekly','2026-12-22')});
+    s.eq('...but the week 21–27 Dec starts after the half ends: not blocked',fOverW2.skipped.length,0);
+    const mm=await x.F._computePayrollForPeriod(mp,{paidSlips:paidOf('e1','monthly','2026-12-10')});
+    s.eq('a paid slip of the SAME month and cycle (in another run document) is the same period, not an overlap',mm.skipped.length,0);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('warning lines');
@@ -481,6 +531,11 @@ module.exports=async function(){
     s.ok('the not-finished note says today counts',/isn't over yet — it ends 15 Dec\. Today counts as a working day/.test(lines[1]));
     s.ok('the skip names the person and the period',lines[2]==='Skipped — already paid for an overlapping period: Employee B (December 2026).');
     s.eq('one day: singular',F._payWarningLines(f,{noPunchDays:['2026-12-02']})[0].slice(0,41),'1 working day in this period has no atten');
+    // days whose read FAILED are their own line, first, and say it is not a holiday
+    const fl=F._payWarningLines(f,{failedDays:['2026-12-03','2026-12-04'],noPunchDays:['2026-12-02'],notFinished:false});
+    s.eq('a failed read is a line of its own, ahead of the no-attendance line',fl.length+':'+/^2 days could not be read: 3 Dec, 4 Dec — attendance for those days is missing, so everyone is charged absent for the working days among them\./.test(fl[0])+':'+/^1 working day/.test(fl[1]),'2:true:true');
+    s.eq('one failed day: singular',F._payWarningLines(f,{failedDays:['2026-12-03']})[0].slice(0,49),'1 day could not be read: 3 Dec — attendance for t');
+    s.eq('no failed day, no such line',F._payWarningLines(f,{failedDays:[],noPunchDays:[]}).length,0);
     s.eq('nothing to warn about: nothing',F._payWarningLines(f,{noPunchDays:[],notFinished:false,skipped:[]}).length,0);
     s.ok('the html escapes a name',F._payWarningsHTML(['Skipped — <b>x</b>']).includes('&lt;b&gt;x&lt;/b&gt;'));
     s.eq('no lines, no block',F._payWarningsHTML([]),'');
@@ -728,6 +783,112 @@ module.exports=async function(){
     const big=mkApp({employees:many});
     await go(big,'weekly','');
     s.ok('460 payslips do not fit one transaction: refused with the limit named, nothing written',big.db.log.commits===0&&/Too many payslips for one run \(460; the limit is 450\)/.test(lastToast(big)));
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  // ═════════════════════════ 6b. REVIEW ROUND: WHAT A RE-PROCESS THROWS AWAY, AN EMPTY EMPLOYEE LIST, A FAILED DAY ═════════════════════════
+  s.section('re-processing says what it throws away: edited drafts are RESET, drafts of people who left the run are DELETED (review M1)');
+  try{
+    const mk=()=>mkApp({employees:EMPS().map(e=>e._id==='e2'?Object.assign(e,{loanBalance:8000}):e)});
+    const x=mk();
+    await go(x,'fortnightly','');
+    s.ok('the FIRST processing has nothing to reset or delete, so says nothing about it',!/RESET|DELETED/.test(x.app.state.confirms[0]));
+    const SID='fortnightly_2026-12-01_e2';
+    s.eq('Employee B\'s payslip starts as a variable-loan draft',[x.db.get('payslips/'+SID).loanVariable,x.db.get('payslips/'+SID).loanDeduction].join(),'true,0');
+    await go(x,'fortnightly','');
+    s.ok('a plain re-process of unedited drafts says nothing about edits either',/^Re-process payroll/.test(x.app.state.confirms[0])&&!/RESET|DELETED/.test(x.app.state.confirms[0]),x.app.state.confirms[0]);
+    // the owner types the installment on the payslip (an edit with a reason)
+    x.w('editPayslip')(SID);
+    x.app.el('ps-loan').value='2000';x.app.el('ps-reason').value='installment typed';
+    await x.w('savePayslipEdit')(SID);
+    s.eq('(setup) the typed installment is on the payslip, with its history',[x.db.get('payslips/'+SID).loanDeduction,x.db.get('payslips/'+SID).loanVariable,x.db.get('payslips/'+SID).manualAdjustments.length].join(),'2000,false,1');
+    await go(x,'fortnightly','');
+    const c=x.app.state.confirms[0];
+    s.ok('the confirm counts the edited payslip and names it, and says what is lost',/1 edited payslip will be RESET to the calculated figures — a typed loan installment, an override and its history are lost: Employee B\./.test(c),c);
+    s.eq('...it really is reset (kept as designed: re-processing recalculates): installment gone, flag back, history gone',[x.db.get('payslips/'+SID).loanDeduction,x.db.get('payslips/'+SID).loanVariable,x.db.get('payslips/'+SID).manualAdjustments.length].join(),'0,true,0');
+    s.ok('after the reset the next re-process is quiet again',(await go(x,'fortnightly',''),!/RESET/.test(x.app.state.confirms[0])));
+
+    // several edited ones: counted, the names listed (long lists are cut)
+    const many=[];for(let i=0;i<10;i++)many.push(EMP('w'+i,'Employee W'+i,{payCycle:'weekly'}));
+    const y=mkApp({employees:many});
+    await go(y,'weekly','');
+    y.F.allPayslips.forEach(sl=>{sl.manualAdjustments=[{by:'Owner One',at:1,reason:'r',changes:{}}];});
+    await go(y,'weekly','');
+    s.ok('ten edited drafts: counted as 10, eight names then "and 2 more"',/10 edited payslips will be RESET/.test(y.app.state.confirms[0])&&/and 2 more\./.test(y.app.state.confirms[0]),y.app.state.confirms[0]);
+    // a note on a draft counts as work too
+    const nt=mkApp();await go(nt,'fortnightly','');
+    nt.F.allPayslips.find(q=>q.employeeId==='e4').notes='check with the manager';
+    await go(nt,'fortnightly','');
+    s.ok('a draft with a note counts as edited',/1 edited payslip will be RESET.*Employee D\./.test(nt.app.state.confirms[0]),nt.app.state.confirms[0]);
+    // a PAID edited slip is kept, so it is not in the reset list
+    const pe=mkApp();await go(pe,'fortnightly','');
+    const pSlip=pe.F.allPayslips.find(q=>q.employeeId==='e4');pSlip.status='paid';pSlip.manualAdjustments=[{by:'Owner One',at:1,reason:'r',changes:{}}];
+    pe.db.put('payslips/'+pSlip._id,Object.assign(pe.db.get('payslips/'+pSlip._id),{status:'paid',manualAdjustments:pSlip.manualAdjustments}));
+    await go(pe,'fortnightly','');
+    s.ok('a PAID payslip is kept as it is and is never in the reset list',!/RESET/.test(pe.app.state.confirms[0])&&/1 payslip already paid will be kept/.test(pe.app.state.confirms[0]),pe.app.state.confirms[0]);
+
+    // somebody who is no longer in the run: their DRAFT is deleted, and the confirm says so
+    const z=mkApp();await go(z,'fortnightly','');
+    z.F.allEmployees.find(e=>e._id==='e4').status='inactive';
+    await go(z,'fortnightly','');
+    s.ok('an employee gone inactive: their draft will be DELETED, named',/1 draft payslip will be DELETED because the employee is no longer in this run \(inactive, on another cycle, or already paid for these days\): Employee D\./.test(z.app.state.confirms[0]),z.app.state.confirms[0]);
+    s.ok('...and it is deleted',!z.db.get('payslips/fortnightly_2026-12-01_e4')&&!!z.db.get('payslips/fortnightly_2026-12-01_e2'));
+    // ...but a PAID payslip of an employee who left is kept, so it is not counted as deleted
+    const q=mkApp();await go(q,'fortnightly','');
+    q.db.put('payslips/fortnightly_2026-12-01_e4',Object.assign(q.db.get('payslips/fortnightly_2026-12-01_e4'),{status:'paid'}));q.F.allPayslips.find(r=>r.employeeId==='e4').status='paid';
+    q.F.allEmployees.find(e=>e._id==='e4').status='inactive';
+    await go(q,'fortnightly','');
+    s.ok('a PAID draft of someone who left is kept and not counted as deleted',!/DELETED/.test(q.app.state.confirms[0])&&!!q.db.get('payslips/fortnightly_2026-12-01_e4'),q.app.state.confirms[0]);
+    // the confirm helper is the plan the write uses: what it counts is what the transaction deleted
+    const w=mkApp();await go(w,'fortnightly','');
+    w.F.allEmployees.find(e=>e._id==='e4').status='inactive';w.F.allEmployees.find(e=>e._id==='e2').payCycle='weekly';
+    await go(w,'fortnightly','');
+    s.ok('two drafts left the run: the count is 2 and the transaction deleted exactly those',/2 draft payslips will be DELETED/.test(w.app.state.confirms[0])&&pathsOf(w).filter(p=>/^payslips\/fortnightly/.test(p)).length===0,pathsOf(w).join());
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('processing refuses while the employee list has not loaded: nothing is deleted (review M2)');
+  try{
+    const mk=()=>mkApp({runs:[run('fortnightly_2026-12-01',{totalEmployees:2})],slips:[slip('fortnightly_2026-12-01','e2',{loanDeduction:2000,manualAdjustments:[{by:'Owner One',at:1,reason:'r',changes:{}}]}),slip('fortnightly_2026-12-01','e4')]});
+    const a=mk();a.F.allEmployees.length=0;       // the employee read failed: an empty list, and the page rendered anyway
+    const before=a.db.dump();
+    await go(a,'fortnightly','');
+    s.ok('an EMPTY employee list: refused, nothing written, nothing asked, the drafts are still there',a.db.dump()===before&&a.db.log.commits===0&&a.app.state.confirms.length===0&&/The employee list did not load — nothing was changed/.test(lastToast(a)),lastToast(a));
+    s.eq('...both payslips and the run are as they were',[!!a.db.get('payslips/fortnightly_2026-12-01_e2'),!!a.db.get('payslips/fortnightly_2026-12-01_e4'),a.db.get('payroll_runs/fortnightly_2026-12-01').totalEmployees].join(),'true,true,2');
+    const b=mk();b.app.run('hrmDataLoaded=false');
+    const bb=b.db.dump();
+    await go(b,'fortnightly','');
+    s.ok('the employee load flag still false: refused too',b.db.dump()===bb&&b.db.log.commits===0&&b.app.state.confirms.length===0&&/did not load/.test(lastToast(b)),lastToast(b));
+    const c=mk();
+    await go(c,'fortnightly','');
+    s.ok('with the list loaded the same re-process goes ahead',c.db.log.txCommits===1&&c.app.state.confirms.length===1);
+    // an owner with a loaded list but nobody eligible still gets the plain "Nothing to process" or the delete warning, not the new refusal
+    const d=mk();d.F.allEmployees.forEach(e=>{e.status='inactive';});
+    await go(d,'fortnightly','');
+    s.ok('everybody really inactive is NOT the unloaded case: the confirm says the 2 drafts will be deleted',/2 draft payslips will be DELETED/.test(d.app.state.confirms[0])&&!/did not load/.test(lastToast(d)),d.app.state.confirms[0]);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('a day whose attendance could not be read is warned about before processing, never hidden or cached (review M3)');
+  try{
+    const x=mkApp({failDays:['2026-12-03','2026-12-04']});
+    await go(x,'fortnightly','');
+    const c=x.app.state.confirms[0];
+    s.ok('the process confirm names the days that could not be read, and says everyone is charged absent',/2 days could not be read: 3 Dec, 4 Dec — attendance for those days is missing, so everyone is charged absent for the working days among them\./.test(c),c);
+    s.ok('...Dec 3 is not ALSO listed as a day nobody punched (it failed), Dec 2 still is',/1 working day in this period has no attendance for anyone: 2 Dec\./.test(c)&&!/for anyone: 2 Dec, 3 Dec/.test(c),c);
+    const calc=await x.F._computePayrollForPeriod(P('fortnightly','2026-12-05'));
+    s.eq('the period result carries them',J(calc.failedDays),J(['2026-12-03','2026-12-04']));
+    const pg=mkApp({failDays:['2026-12-03','2026-12-04']});   // the page's PREVIEW (a run not yet processed) is where the warnings are
+    sel(pg,'fortnightly','');pg.app.ctx.currentPage='hrm-payroll';pg.F.renderPayrollPage();await pg.F._payrollAfterRender();
+    s.ok('the page warnings block says it too',/2 days could not be read: 3 Dec, 4 Dec/.test(pg.app.el('payroll-warnings').innerHTML)&&/Check before processing/.test(pg.app.el('payroll-warnings').innerHTML),pg.app.el('payroll-warnings').innerHTML);
+    // a monthly run reads through the monthly function and shows the same warning
+    const m=mkApp({failDays:['2026-12-03']});
+    await go(m,'monthly','');
+    s.ok('a MONTHLY run is warned about a failed day too',/1 day could not be read: 3 Dec/.test(m.app.state.confirms[0]),m.app.state.confirms[0]);
+    // today's failed read is listed as well
+    const t=mkApp({failDays:['2026-12-10']});
+    await go(t,'fortnightly','');
+    s.ok('a failed read of TODAY is listed',/1 day could not be read: 10 Dec/.test(t.app.state.confirms[0]),t.app.state.confirms[0]);
+    // nothing failed: no such line
+    const ok=mkApp();await go(ok,'fortnightly','');
+    s.ok('no failed day, no such line',!/could not be read/.test(ok.app.state.confirms[0]));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('all or nothing: a failed or refused transaction leaves the store exactly as it was');

@@ -4,7 +4,8 @@
    recording jsPDF and a recording SheetJS. The clock is fixed: Thursday 2026-12-10, 13:00 in Pakistan. All people, ids and
    amounts are FAKE (this repo is public).
 
-   Held here (each guard was reverted once and a named assertion failed — the list is in the report):
+   Held here (guards were reverted one at a time and a named assertion watched failing; an independent review (step 5) found 13 of 118 mutants of js/hrm.js still
+   passing and the real gaps are closed in the sections marked "review" — see CLAUDE.md, "Payroll pay cycles"):
      · the payslip modal: the period label, the cycle, "Basic Salary (15-day pay)" and the monthly figure it comes from, and — for a
        PAID payslip — what the payment applied (balances, loan records, advance requests), every stored string escaped
      · the payslip PDF (print-engine data and the jsPDF fallback): label, earnings label and file name per cycle
@@ -391,6 +392,29 @@ module.exports=async function(){
     s.ok('an old monthly payslip: "November 2026 payslip available" and the card says November 2026, as ever',/November 2026 payslip available/.test(r.cue)&&/Last Payslip<\/div><div[^>]*>November 2026</.test(r.card));
     r=await run([LEGACY('LNOV','2026-11','ew',{status:'paid',paidOn:'<img src=x onerror=1>'})]);
     s.ok('the card escapes the paid-on day',r.card.indexOf('<img src=x')<0&&/&lt;img src=x/.test(r.card));
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('the worker\'s own cards: a variable loan says so, the advance card is accurate, a non-monthly estimate says it is MONTHLY (review M5)');
+  try{
+    const view=async(extra)=>{
+      const me=EMP('ew','Employee W',Object.assign({username:'zed',k40UserId:'201',payCycle:'fortnightly',advanceBalance:3000,loanBalance:8000},extra||{}));
+      const x=mkApp({employees:[me],session:WORKER,page:'my-work'});
+      const head=x.run('renderWorkerHRMWidget()');
+      await x.run('_populateWorkerHRMWidget()');
+      return{head,extra:x.app.el('wrk-extra-cards').innerHTML,x};
+    };
+    const v=await view({loanMonthlyDeduction:0});
+    const inst=(v.extra.match(/id="wrk-loan-inst"[^>]*>([\s\S]*?)<\/div><\/div>/)||[])[1]||'';
+    s.ok('a loan with no fixed installment shows "Installment: variable", not "Monthly PKR 0"',/Installment/.test(inst)&&/variable/.test(inst)&&!/Monthly/.test(inst)&&!/PKR 0/.test(v.extra.replace(/Loan Balance[\s\S]*?PKR 8,000/,'')),text(v.extra));
+    const f=await view({loanMonthlyDeduction:2000});
+    s.ok('a loan WITH an installment reads as before: "Monthly" and the figure, no "variable"',/Monthly<\/div><div[^>]*>PKR 2,000</.test(f.extra)&&!/variable/.test(f.extra),text(f.extra));
+    s.ok('the advance card says what really happens: taken from the next payslip as it is processed, not "will be deducted next payroll"',/Taken from your next payslip as it is processed/.test(v.extra)&&!/Will be deducted next payroll/.test(v.extra),text(v.extra));
+    s.ok('the Estimated Salary card of a 15-day employee says it is a monthly estimate',/Estimated Salary[^<]*<span id="wrk-est-cycle"[^>]*>\(monthly estimate\)<\/span>/.test(v.head),text(v.head).slice(0,400));
+    const w=await view({payCycle:'weekly'});
+    s.ok('...and so does a weekly one',/\(monthly estimate\)/.test(w.head));
+    const mo=await view({payCycle:'monthly'}),un=await view({payCycle:'bogus'}),none=await view({payCycle:undefined});
+    s.ok('a MONTHLY employee\'s card is unchanged: no such label (also for an unknown or missing cycle, which is monthly)',[mo,un,none].every(r=>!/monthly estimate|wrk-est-cycle/.test(r.head)&&/Estimated Salary · تخمینہ تنخواہ<\/div>/.test(r.head)));
+    s.ok('the label is written by the code, not taken from stored text (a hostile cycle value is just "monthly")',!/<img/.test((await view({payCycle:'<img src=x onerror=1>'})).head));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   // ═════════════════════════ 6. THE OWNER'S DASHBOARD ═════════════════════════

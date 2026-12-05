@@ -1004,7 +1004,7 @@ function renderWorkerHRMWidget(){
   <div class="card" style="padding:16px;margin-bottom:16px;border-left:3px solid #1A1A2E">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <div>
-        <div style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Estimated Salary · تخمینہ تنخواہ</div>
+        <div style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Estimated Salary · تخمینہ تنخواہ${emp&&_payCycleOf(emp)!=='monthly'?` <span id="wrk-est-cycle" style="text-transform:none;letter-spacing:0;font-weight:600">(monthly estimate)</span>`:''}</div>
         <div style="font-size:23px;font-weight:700;color:var(--text);margin-top:4px" id="wrk-est-salary">${_hrmFmtPKR(basic)}</div>
         <div style="font-size:12px;color:var(--muted);margin-top:2px" id="wrk-est-breakdown">Basic ${_hrmFmtPKR(basic)}</div>
       </div>
@@ -1108,14 +1108,16 @@ async function _populateWorkerHRMWidget(){
         cards.push(`<div class="card" style="padding:12px;margin-top:8px;border-left:3px solid var(--accent-urgent)">
           <div style="font-size:12px;text-transform:uppercase;color:var(--accent-urgent);letter-spacing:.06em">Advance Balance</div>
           <div style="font-size:19px;font-weight:700;margin-top:2px">${_hrmFmtPKR(emp.advanceBalance)}</div>
-          <div style="font-size:12px;color:var(--muted);margin-top:2px">Will be deducted next payroll</div>
+          <div id="wrk-adv-note" style="font-size:12px;color:var(--muted);margin-top:2px">Taken from your next payslip as it is processed</div>
         </div>`);
       }
       if((emp.loanBalance||0)>0){
         cards.push(`<div class="card" style="padding:12px;margin-top:8px;border-left:3px solid var(--accent-warning)">
           <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
             <div><div style="font-size:12px;text-transform:uppercase;color:var(--accent-warning);letter-spacing:.06em">Loan Balance</div><div style="font-size:19px;font-weight:700;margin-top:2px">${_hrmFmtPKR(emp.loanBalance)}</div></div>
-            <div style="text-align:right"><div style="font-size:12px;color:var(--muted)">Monthly</div><div style="font-size:14px;font-weight:600">${_hrmFmtPKR(emp.loanMonthlyDeduction)}</div></div>
+            <div id="wrk-loan-inst" style="text-align:right">${(emp.loanMonthlyDeduction||0)>0
+              ?`<div style="font-size:12px;color:var(--muted)">Monthly</div><div style="font-size:14px;font-weight:600">${_hrmFmtPKR(emp.loanMonthlyDeduction)}</div>`
+              :`<div style="font-size:12px;color:var(--muted)">Installment</div><div style="font-size:14px;font-weight:600">variable</div>`}</div>
           </div>
         </div>`);
       }
@@ -1514,7 +1516,11 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   if(!isNaN(_payDayNum(startDay))&&!isNaN(_payDayNum(lastDay))){
     for(let d=startDay,n=0;d<=lastDay&&n<400;d=_payAddDays(d,1),n++)days.push(d);
   }
-  const snaps=await Promise.all(days.map(date=>rtdbGet(rtdbRef(rtdb,`attendance/${date}`)).catch(()=>null)));
+  // A day whose read FAILED looks exactly like a day nobody punched (the snapshot is null either way), so the failures are
+  // recorded: the payroll page says "could not be read" instead of blaming a holiday, and the result is never cached.
+  const failedDays=[];
+  const snaps=await Promise.all(days.map(date=>rtdbGet(rtdbRef(rtdb,`attendance/${date}`)).catch(()=>{failedDays.push(date);return null;})));
+  failedDays.sort();
   const tag=opts.tag||'[Att Range]';
   const label=opts.label||`${startDay}..${endDay}`;
 
@@ -1537,6 +1543,7 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   // Days nobody punched are only worth a warning before today (today is still
   // filling up) and only when somebody is tracked by the clock at all.
   const noPunchBefore=opts.today||_payTodayPkt();
+  const failedSet=new Set(failedDays);
   const trackedCount=allEmployees.filter(e=>String(e.k40UserId==null?'':e.k40UserId).trim()).length;
   const noPunchDays=[];
   snaps.forEach((snap,idx)=>{
@@ -1563,9 +1570,10 @@ async function _computeAttendanceRange(startDay,endDay,opts){
         byEmp[e._id].absent++;
       }
     });
-    if(trackedCount&&!anyPunch&&!isSunday&&date<noPunchBefore)noPunchDays.push(date);
+    // a day that could not be read is reported as that (failedDays), not as a day nobody punched
+    if(trackedCount&&!anyPunch&&!isSunday&&date<noPunchBefore&&!failedSet.has(date))noPunchDays.push(date);
   });
-  return{byEmp,startDay,endDay:lastDay,days,noPunchDays,trackedCount};
+  return{byEmp,startDay,endDay:lastDay,days,noPunchDays,failedDays,trackedCount};
 }
 
 async function _computeMonthlyAttendance(monthKey){
@@ -1583,9 +1591,11 @@ async function _computeMonthlyAttendance(monthKey){
   // The warning data rides along without changing what the result looks like
   // (its enumerable keys are exactly what they were).
   Object.defineProperty(result,'noPunchDays',{value:r.noPunchDays,enumerable:false,writable:true});
+  Object.defineProperty(result,'failedDays',{value:r.failedDays,enumerable:false,writable:true});
   Object.defineProperty(result,'days',{value:r.days,enumerable:false,writable:true});
   Object.defineProperty(result,'trackedCount',{value:r.trackedCount,enumerable:false,writable:true});
-  if(!isCurrent)monthlyAttendanceCache[monthKey]=result;
+  // a past month is cached for the session — but never one with a day that could not be read (it would keep the outage)
+  if(!isCurrent&&!r.failedDays.length)monthlyAttendanceCache[monthKey]=result;
   return result;
 }
 
@@ -1931,6 +1941,7 @@ async function _computePayrollForPeriod(period,opts){
   }),{basic:0,gross:0,advance:0,loan:0,other:0,deductions:0,net:0});
   return{rows,totals,monthKey:period.month,period,cycle,today,
     noPunchDays:(summary&&summary.noPunchDays)||[],
+    failedDays:(summary&&summary.failedDays)||[],
     notFinished:period.periodEnd>=today,
     skipped};
 }
@@ -1965,6 +1976,8 @@ function _payDayShort(k){const[,m,d]=String(k).split('-').map(Number);return`${d
 // and people left out because they were already paid for overlapping days.
 function _payWarningLines(period,w){
   const out=[];
+  const nf=(w.failedDays||[]).length;
+  if(nf)out.push(`${nf} day${nf===1?'':'s'} could not be read: ${w.failedDays.map(_payDayShort).join(', ')} — attendance for ${nf===1?'that day':'those days'} is missing, so everyone is charged absent for the working days among them. Try again before processing.`);
   const n=(w.noPunchDays||[]).length;
   if(n)out.push(`${n} working day${n===1?'':'s'} in this period ${n===1?'has':'have'} no attendance for anyone: ${w.noPunchDays.map(_payDayShort).join(', ')}. Every tracked employee is counted absent on ${n===1?'that day':'those days'}.`);
   if(w.notFinished)out.push(`${period.label} isn't over yet — it ends ${_payDayShort(period.periodEnd)}. Today counts as a working day, so anyone who hasn't punched in yet is counted absent.`);
@@ -2223,17 +2236,31 @@ function _paySlipData(r,period,runId,id){
   };
 }
 
+// What a run writes: the payslip of each computed row (a slip written before pay cycles keeps its own id, a new one gets
+// the deterministic id) and the "strays" — this run's existing payslips whose employee is no longer in it (inactive, on
+// another cycle, paid for overlapping days). Shared by the confirm (which counts them) and the write, so they cannot differ.
+function _payRunPlan(period,calc,existing,memSlips){
+  const runId=existing?existing._id:_payRunId(period);
+  const targets=calc.rows.map(r=>{const m=memSlips.find(s=>s.employeeId===r.employeeId);return{row:r,id:m?m._id:_paySlipId(runId,r.employeeId)};});
+  const targetIds=new Set(targets.map(t=>t.id));
+  return{runId,targets,strays:memSlips.filter(s=>!targetIds.has(s._id))};
+}
+// A draft payslip somebody has worked on by hand: an override (every saved edit logs one — the installment of a variable loan
+// is typed this way) or a note. Re-processing rewrites a draft from the calculation, so these are lost.
+function _payIsEdited(s){
+  return !!s&&((Array.isArray(s.manualAdjustments)&&s.manualAdjustments.length>0)||(typeof s.notes==='string'&&s.notes.trim()!==''));
+}
+function _payNameList(slips,max){
+  const names=slips.map(s=>s.employeeName||s._id);
+  return names.length>max?`${names.slice(0,max).join(', ')} and ${names.length-max} more`:names.join(', ');
+}
 // Write one run and its draft payslips in ONE transaction. A payslip already
 // PAID (read live inside the transaction, not trusted from memory) is never
 // overwritten or deleted; it stays in the run and in its totals. Drafts of
 // people who are no longer in the run (inactive, another cycle, skipped for an
 // overlap) are deleted. Needs a connection: a transaction cannot be queued.
 async function _payWriteRun(period,calc,existing,memSlips){
-  const runId=existing?existing._id:_payRunId(period);
-  // A run or slip written before pay cycles keeps its own id; new ones get the deterministic ids.
-  const targets=calc.rows.map(r=>{const m=memSlips.find(s=>s.employeeId===r.employeeId);return{row:r,id:m?m._id:_paySlipId(runId,r.employeeId)};});
-  const targetIds=new Set(targets.map(t=>t.id));
-  const strays=memSlips.filter(s=>!targetIds.has(s._id));
+  const{runId,targets,strays}=_payRunPlan(period,calc,existing,memSlips);
   if(targets.length+strays.length>_PAY_TX_MAX)throw new Error(`Too many payslips for one run (${targets.length+strays.length}; the limit is ${_PAY_TX_MAX}).`);
   const processedAt=Date.now();
   return runTransaction(db,async tx=>{
@@ -2283,6 +2310,8 @@ async function _payWriteRun(period,calc,existing,memSlips){
 window.processPayroll=async function(){
   if(!_canProcessPayroll())return showToast('Only Afnan or Ammar can process payroll.',true);
   if(_payProcessBusy)return;
+  // With no employee list nobody is eligible, so every draft of the run would be deleted as a stray: refuse instead.
+  if((typeof hrmDataLoaded!=='undefined'&&!hrmDataLoaded)||!allEmployees.length)return showToast('The employee list did not load — nothing was changed. Reload the page and try again.',true);
   const period=_payCurrentPeriod();
   const label=period.label;
   if(period.periodStart>_payTodayPkt())return showToast(`${label} hasn't started yet, so it can't be processed.`,true);
@@ -2311,6 +2340,12 @@ window.processPayroll=async function(){
     const msg=[`${verb} payroll for ${label}?`,''];
     if(warn.length){msg.push('Please check:');warn.forEach(l=>msg.push('• '+l));msg.push('');}
     if(keptPaid)msg.push(`${keptPaid} payslip${keptPaid===1?'':'s'} already paid will be kept exactly as they are.`,'');
+    // Re-processing rewrites every DRAFT from the calculation: say what that throws away (typed installments, overrides) and who is dropped.
+    const plan=_payRunPlan(period,calc,existing,memSlips);
+    const reset=plan.targets.map(t=>memSlips.find(m=>m._id===t.id)).filter(m=>m&&m.status!=='paid'&&_payIsEdited(m));
+    const dropped=plan.strays.filter(m=>m.status!=='paid');
+    if(reset.length)msg.push(`${reset.length} edited payslip${reset.length===1?'':'s'} will be RESET to the calculated figures — a typed loan installment, an override and its history are lost: ${_payNameList(reset,8)}.`,'');
+    if(dropped.length)msg.push(`${dropped.length} draft payslip${dropped.length===1?'':'s'} will be DELETED because the employee is no longer in this run (inactive, on another cycle, or already paid for these days): ${_payNameList(dropped,8)}.`,'');
     msg.push("This will calculate salaries from current attendance data and create draft payslips. No money is moved until you mark them paid.");
     if(!confirm(msg.join('\n')))return;
     showToast('Processing payroll…');
@@ -2371,15 +2406,25 @@ function _payRunTotals(slips){
 function _payOldestFirst(list){
   return list.slice().sort((a,b)=>((a.approvedAt||0)-(b.approvedAt||0))||String(a._id).localeCompare(String(b._id)));
 }
-// Loans that can take a payment: this employee's, ACTIVE (not paused, completed or removed), money left.
+// What a record still owes. One written without a remainingBalance at all (a salary-sheet import) is owed in full: its
+// total (a loan) or its amount (an advance request). ONLY an absent field falls back — a 0 is a 0, junk counts as nothing.
+function _payLeft(d,fullField){
+  if(!d)return 0;
+  const r=d.remainingBalance;
+  return _payPlain(r===undefined||r===null?d[fullField]:r);
+}
+// Loans that can take a payment: this employee's, ACTIVE (not paused, completed or removed), money left. Each comes back
+// as a copy whose remainingBalance is what it really owes (see _payLeft); the stored document is never touched here.
 function _payLoanTargets(docs,employeeId){
-  return _payOldestFirst((docs||[]).filter(l=>l&&l.employeeId===employeeId&&l.status==='active'&&_payPlain(l.remainingBalance)>0));
+  return _payOldestFirst((docs||[]).filter(l=>l&&l.employeeId===employeeId&&l.status==='active'&&_payLeft(l,'totalAmount')>0)
+    .map(l=>Object.assign({},l,{remainingBalance:_payLeft(l,'totalAmount')})));
 }
 // Advance requests that can be paid down: this employee's, approved (or already handed over = 'paid'), money left,
 // and approved AFTER the employee's latest "Clear active advances" (clearedAt, 0 = never cleared) — a request
 // that was cleared by hand must not soak up a later repayment.
 function _payAdvanceTargets(docs,employeeId,clearedAt){
-  return _payOldestFirst((docs||[]).filter(a=>a&&a.employeeId===employeeId&&(a.status==='approved'||a.status==='paid')&&_payPlain(a.remainingBalance)>0&&(!clearedAt||(a.approvedAt||0)>clearedAt)));
+  return _payOldestFirst((docs||[]).filter(a=>a&&a.employeeId===employeeId&&(a.status==='approved'||a.status==='paid')&&_payLeft(a,'amount')>0&&(!clearedAt||(a.approvedAt||0)>clearedAt))
+    .map(a=>Object.assign({},a,{remainingBalance:_payLeft(a,'amount')})));
 }
 function _payClearedAt(emp){
   return Math.max(0,...(Array.isArray(emp&&emp.advanceClears)?emp.advanceClears:[]).map(c=>Number(c&&c.at)||0));
@@ -2411,10 +2456,32 @@ function _payOverlapSlipIds(employeeId,period){
 }
 function _payMarkErr(code,msg,short){const e=new Error(msg);e.code=code;if(short)e.short=short;return e;}
 
+// The employee's own loans and advance requests as the SERVER has them now: one single-field query each (the same
+// shape as the payslips read above). Their ids come from here, never from the page's lists — those can be empty or
+// stale (a failed or slow load looks exactly like "no records"). Refused, with nothing changed, when either read fails
+// or is only an offline cached answer: a payment must not skip a record it could not see.
+async function _payFetchRecords(employeeId){
+  let ls,as;
+  try{
+    [ls,as]=await Promise.all([
+      getDocs(query(collection(db,'loans'),where('employeeId','==',employeeId))),
+      getDocs(query(collection(db,'advance_requests'),where('employeeId','==',employeeId)))
+    ]);
+  }catch(e){throw _payMarkErr('unread-records',`Could not read this employee's loans and advance requests (${(e&&e.message)||'read failed'}) — nothing was changed.`);}
+  if((ls&&ls.metadata&&ls.metadata.fromCache)||(as&&as.metadata&&as.metadata.fromCache))
+    throw _payMarkErr('unread-records',"Could not read this employee's loans and advance requests (offline?) — nothing was changed. Try again once you're connected.");
+  return{loans:ls.docs.map(d=>({...d.data(),_id:d.id})),advances:as.docs.map(d=>({...d.data(),_id:d.id}))};
+}
+
 // Mark ONE payslip paid. Resolves {slip,advance,loan,asked,loans,advances,...}; rejects with an Error whose
-// .code is: forbidden | missing | already-paid | overlap | variable | unloaded | invalid (no code = the write failed).
+// .code is: forbidden | missing | already-paid | overlap | variable | balance-changed | unloaded | unread-records | invalid
+// (no code = the write failed).
 //   opts.paidSlips     the paid payslips as the server has them (a loop passes one fresh read for all its calls)
 //   opts.skipVariable  refuse (code 'variable') a payslip whose loan installment was never entered
+// What the payslip withholds is exactly what the balances drop by: when the employee's balance (read inside the
+// transaction) no longer covers the advance or the loan the payslip withholds, the payment is REFUSED
+// (code 'balance-changed', nothing written) and the owner edits the payslip first — there is no override, because
+// paying the reduced net while the balance that justified the deduction stays put short-pays the employee.
 async function _payMarkPaidTx(slipId,opts){
   opts=opts||{};
   if(!_canManagePayslips())throw _payMarkErr('forbidden','Owners and Mustafa only.');
@@ -2438,8 +2505,11 @@ async function _payMarkPaidTx(slipId,opts){
     if(xp&&x.employeeId===empId&&x._id!==slipId&&_payOverlap(xp,period)&&!_paySamePeriod(xp,period))ovIds.add(x._id);
   });
   ovIds.delete(slipId);
-  const loanIds=allLoans.filter(l=>l.employeeId===empId&&l.status!=='removed'&&l.status!=='completed'&&_payPlain(l.remainingBalance)>0).map(l=>l._id);
-  const advIds=allAdvances.filter(a=>a.employeeId===empId&&(a.status==='approved'||a.status==='paid')&&_payPlain(a.remainingBalance)>0).map(a=>a._id);
+  // the loan and advance-request records that could take a payment: found by a SERVER read of this employee's records
+  // (their content is re-read inside the transaction below); a record with no remainingBalance is owed in full
+  const recs=await _payFetchRecords(empId);
+  const loanIds=recs.loans.filter(l=>l.status!=='removed'&&l.status!=='completed'&&_payLeft(l,'totalAmount')>0).map(l=>l._id);
+  const advIds=recs.advances.filter(a=>(a.status==='approved'||a.status==='paid')&&_payLeft(a,'amount')>0).map(a=>a._id);
   const slipRef=doc(db,'payslips',slipId),empRef=doc(db,'employees',empId);
   let res;
   try{res=await runTransaction(db,async tx=>{
@@ -2463,8 +2533,21 @@ async function _payMarkPaidTx(slipId,opts){
     }
     const emp=eSnap.exists()?eSnap.data():null;
     const asked={advance:Math.round(_payPlain(live.advanceDeduction)),loan:Math.round(_payPlain(live.loanDeduction))};
-    // never take more than the balance holds NOW (it may have changed since processing)
-    const advBal=emp?Math.max(0,Math.round(Number(emp.advanceBalance)||0)):0,loanBal=emp?Math.max(0,Math.round(Number(emp.loanBalance)||0)):0;
+    // The balances as they are NOW (they may have changed since processing). If one no longer covers what this payslip
+    // withholds, nothing is paid: the net on the payslip was reduced by that amount, and the balance would not drop by it.
+    // A shortfall of less than one whole rupee (a fractional balance next to a whole-rupee deduction) is rounding, not a
+    // change, and does not block the payment.
+    const advRaw=emp?Math.max(0,Number(emp.advanceBalance)||0):0,loanRaw=emp?Math.max(0,Number(emp.loanBalance)||0):0;
+    if(emp){
+      const short=[],which=[];
+      if(asked.advance-advRaw>=1){short.push(`${_hrmFmtPKR(asked.advance)} advance but only ${_hrmFmtPKR(Math.round(advRaw))} remains`);which.push('advance');}
+      if(asked.loan-loanRaw>=1){short.push(`${_hrmFmtPKR(asked.loan)} loan but only ${_hrmFmtPKR(Math.round(loanRaw))} remains`);which.push('loan');}
+      if(short.length)throw _payMarkErr('balance-changed',
+        `${mem.employeeName||'This employee'}'s payslip withholds ${short.join(' and ')} — edit the payslip's ${which.join(' and ')} deduction${which.length>1?'s':''}, then mark it paid.`,
+        `withholds ${short.join(' and ')} — edit the payslip first`);
+    }
+    // never take more than the balance holds (whole rupees; what is left of a rounding difference is not taken)
+    const advBal=Math.round(advRaw),loanBal=Math.round(loanRaw);
     const advance=emp?Math.min(asked.advance,advBal):0,loan=emp?Math.min(asked.loan,loanBal):0;
     const loanDocs=lSnaps.filter(x=>x.exists()).map(x=>({...x.data(),_id:x.id}));
     const advDocs=aSnaps.filter(x=>x.exists()).map(x=>({...x.data(),_id:x.id}));
@@ -2529,6 +2612,18 @@ async function _payRunWritePaid(run){
     if(mr)Object.assign(mr,patch);
     return{ok:true};
   }catch(e){return{ok:false,why:e.message};}
+}
+
+// What a payment could not do exactly as the payslip said, in plain words (an empty list = nothing to flag). The single
+// payment puts these in its toast and "Mark all" lists them per employee, so no bulk payment is silent about them.
+function _payResultNotes(r){
+  const notes=[];
+  const lost=r.empMissing&&(r.asked.advance>0||r.asked.loan>0);
+  if(r.differs&&!r.empMissing)notes.push(`NOTE: the payslip asked for advance ${_hrmFmtPKR(r.asked.advance)} and loan ${_hrmFmtPKR(r.asked.loan)}, but their balances had changed, so ${_hrmFmtPKR(r.advance)} and ${_hrmFmtPKR(r.loan)} were applied`);
+  if(lost)notes.push('NOTE: the employee record was not found, so no balance was changed');
+  if(r.loanRest>0)notes.push(`${_hrmFmtPKR(r.loanRest)} of the loan had no active loan record to go on (only the employee's balance was reduced)`);
+  if(r.advanceRest>0)notes.push(`${_hrmFmtPKR(r.advanceRest)} of the advance had no open advance request to go on (only the employee's balance was reduced)`);
+  return notes;
 }
 
 // The sentence for what a payment applied.
@@ -2601,7 +2696,8 @@ window.markAllPaid=async function(){
     `• Loan balances reduced (− ${_hrmFmtPKR(totalLoan)}) and loan records updated`,
     `• Net disbursed: ${_hrmFmtPKR(totalNet)}`];
   if(held.length)lines.push(`• NOT included — loan installment not entered: ${heldNames}`);
-  lines.push('• Each employee is paid on their own, so a refusal for one does not stop the others.','• The period is locked once every payslip is paid.');
+  lines.push('• A payslip whose advance or loan balance no longer covers what it withholds is NOT paid: it is named, and you edit it first.',
+    '• Each employee is paid on their own, so a refusal for one does not stop the others.','• The period is locked once every payslip is paid.');
   if(!confirm(lines.join('\n')))return;
   _payProcessBusy=true;
   try{
@@ -2615,10 +2711,12 @@ window.markAllPaid=async function(){
       try{out.paid.push({s,r:await _payMarkPaidTx(s._id,{paidSlips:paidNow,skipVariable:true})});}
       catch(e){
         if(e.code==='already-paid')out.already.push({name});
-        else if(e.code==='overlap'||e.code==='variable')out.skipped.push({name,why:e.code==='variable'?'loan installment not entered':(e.short||e.message)});
+        else if(e.code==='overlap'||e.code==='variable'||e.code==='balance-changed')out.skipped.push({name,why:e.code==='variable'?'loan installment not entered':(e.short||e.message)});
         else out.failed.push({name,why:e.message});
       }
     }
+    // anything a payment could not do exactly as its payslip said (a balance with no record to go on, a missing employee record)
+    const noted=out.paid.map(x=>({name:x.s.employeeName||x.s._id,notes:_payResultNotes(x.r)})).filter(x=>x.notes.length);
     const netPaid=out.paid.reduce((a,x)=>a+(x.s.netPayable||0),0);
     if(out.paid.length)await logActivity('Payroll paid',`${period.label} — ${out.paid.length} employees · ${_hrmFmtPKR(netPaid)} net`);
     // the run itself is written only when nothing is left open
@@ -2631,7 +2729,8 @@ window.markAllPaid=async function(){
     if(out.already.length)parts.push(`${out.already.length} already paid: ${out.already.map(x=>x.name).join(', ')}`);
     const left=out.skipped.concat(out.failed);
     if(left.length)parts.push(`${left.length} not paid: ${left.map(x=>`${x.name} (${x.why})`).join('; ')}`);
-    showToast(parts.join(' · ')+runNote,left.length>0);
+    if(noted.length)parts.push(`paid, but check: ${noted.map(x=>`${x.name} (${x.notes.join('; ')})`).join('; ')}`);
+    showToast(parts.join(' · ')+runNote,left.length>0||noted.length>0);
     if(currentPage==='hrm-payroll')_payRerender();
   }catch(e){showToast('Mark-paid failed: '+e.message,true);}
   finally{_payProcessBusy=false;}
@@ -2740,16 +2839,15 @@ window.markPayslipPaid=async function(slipId){
     let msg=`${slip.employeeName} marked paid ✓`;
     const what=_payAppliedText(r);
     if(what)msg+=` · ${what}`;
-    if(r.differs)msg+=` · NOTE: the payslip asked for advance ${_hrmFmtPKR(r.asked.advance)} and loan ${_hrmFmtPKR(r.asked.loan)}, but their balances had changed, so ${_hrmFmtPKR(r.advance)} and ${_hrmFmtPKR(r.loan)} were applied`;
-    const lost=r.empMissing&&(r.asked.advance>0||r.asked.loan>0);
-    if(lost)msg+=' · NOTE: the employee record was not found, so no balance was changed';
-    if(r.loanRest>0)msg+=` · ${_hrmFmtPKR(r.loanRest)} of the loan had no active loan record to go on (only the employee's balance was reduced)`;
-    if(r.advanceRest>0)msg+=` · ${_hrmFmtPKR(r.advanceRest)} of the advance had no open advance request to go on (only the employee's balance was reduced)`;
-    showToast(msg,r.differs||lost);
+    const notes=_payResultNotes(r);
+    notes.forEach(n=>{msg+=` · ${n}`;});
+    showToast(msg,notes.length>0);
     window.hrmCloseModal();
     if(currentPage==='hrm-payroll')_payRerender();
   }catch(e){
     if(e.code==='already-paid'&&currentPage==='hrm-payroll'){showToast('Already paid.');window.hrmCloseModal();_payRerender();}
+    // a balance that no longer covers the payslip: say exactly what to edit; the payslip stays open on screen
+    else if(e.code==='balance-changed')showToast('Not marked paid. '+e.message,true);
     else showToast('Mark paid failed: '+e.message,true);
   }
   finally{_payMarkBusy.delete(slipId);}
@@ -2780,7 +2878,7 @@ window.editPayslip=function(slipId){
       <div class="field"><label>Other Deductions</label><input id="ps-other" type="number" value="${(s.otherDeductions||0)+(s.purchasingDeduction||0)}"></div>
       <div class="field"><label>Bonus / Add-back</label><input id="ps-bonus" type="number" value="0"></div>
     </div>
-    ${variable?`<div id="ps-variable-note" style="margin-top:8px;font-size:13px;color:var(--accent-warning);font-weight:600">Loan installment: variable — enter it above. It is not deducted until you type an amount.</div>`:''}
+    ${variable?`<div id="ps-variable-note" style="margin-top:8px;font-size:13px;color:var(--accent-warning);font-weight:600">Loan installment: variable — enter it above. Saving confirms this installment — 0 means none this period.</div>`:''}
     <div class="field" style="margin-top:8px"><label>Reason / Notes *</label><textarea id="ps-reason" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px"></textarea></div>
     <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end">
       <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
@@ -2848,8 +2946,9 @@ window.savePayslipEdit=async function(slipId){
     totalDeductions:newTotalDed,
     netPayable:newNet
   };
-  // an installment that has now been typed in is no longer "variable"
-  if(newLoan>0&&s.loanVariable)update.loanVariable=false;
+  // Saving the edit confirms the installment: the owner has seen the payslip and the loan field. Typing 0 means "none this
+  // period" — it must not leave the payslip flagged forever (a flagged payslip is skipped by "Mark all").
+  if(s.loanVariable)update.loanVariable=false;
   // Owners also refresh the run's totals (payroll_runs is theirs alone: the rules refuse Mustafa there), so the
   // payslip is the ONLY thing Mustafa writes. The payslip's status is read inside the transaction: a payslip paid
   // on another device since this page opened is refused.

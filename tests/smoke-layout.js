@@ -931,7 +931,8 @@ async function _hrmPayApp(stage,cycle,periodKey){
   advances.forEach(a=>{const c=JSON.parse(JSON.stringify(a));delete c._id;seed['advance_requests/'+a._id]=c;});
   seed['payslips/LS1']=legacy;
   const db=makeDb(seed,{allow:hrmAllow(()=>'afnan')});
-  const rt=makeRtdb(days);
+  // the PREVIEW has one attendance day that fails to read (5 Dec), so the warnings block carries the "could not be read" line beside the others (review M3)
+  const rt=makeRtdb(days,{failDays:stage==='preview'?['2026-12-05']:[]});
   const app=loadApp({files:['js/hrm.js'],currentPage:'hrm-payroll',session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'},
     globals:Object.assign({},db.api,{rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{Date:fixedDate(NOW),console:{log(){},warn(){},error(){},info(){}},
       hrmPolicies:{workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3},allEmployees:emps,

@@ -6,13 +6,17 @@
    owners (Mustafa writes payslips, employees, loans and advance requests, not runs). The clock is fixed: Thursday 2026-12-10,
    13:00 in Pakistan. All people, ids and amounts are FAKE (this repo is public).
 
-   Held here (each guard was reverted once and a named assertion failed — the list is in the report):
+   Held here (guards were reverted one at a time and a named assertion watched failing; an independent review (step 5) found 13 of 118 mutants of js/hrm.js still
+   passing and the real gaps are closed in the sections marked "review" — see CLAUDE.md, "Payroll pay cycles"):
      · one transaction per payslip: employee balances, loans (oldest first, completed at zero, a paymentHistory entry the Loans page
        reads) and advance requests (eligibility: approved or already handed over, money left, approved after the last "Clear active
        advances", never a removed/rejected/pending one) move together or not at all
      · a payslip is applied ONCE: twice in a row, "Mark all" after a single pay, two calls at the same moment, a payslip paid on
        another device while this page still shows it unpaid
-     · a balance that moved since processing is never taken below zero (the payslip says X, the balance holds Y -> Y, and the toast says so)
+     · a balance that no longer covers what the payslip withholds REFUSES the payment (code balance-changed, nothing written; step 5 — it used to apply what was
+       left and short-pay the employee): single toast, Mark all skips and names it, the owner edits the payslip and pays; a shortfall under one rupee is rounding
+     · the loan and advance-request records are found by a SERVER read of the employee (refused when it fails or is an offline cached answer); a record with no
+       remainingBalance is owed in full; Mark all reports what a payment could not do (no record to go on, employee record gone)
      · an overlapping PAID payslip refuses the payment (read from the server now, and re-read inside the transaction)
      · Mustafa pays one payslip and edits one, and neither writes payroll_runs; he cannot mark all
      · "Mark all": one payment per payslip, the summary names who was skipped and why, the run is written paid only when every
@@ -201,17 +205,58 @@ module.exports=async function(){
     s.ok('...and the toast says no balance was changed',/the employee record was not found, so no balance was changed/.test(lastToast(g)),lastToast(g));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
-  s.section('a balance that moved since processing is never taken below zero');
+  s.section('a balance that no longer covers what the payslip withholds REFUSES the payment (review B1)');
   try{
+    // CHANGED on purpose in the review round. This section used to say "the payslip says X, the balance holds Y -> Y is applied and
+    // the toast says so". That paid the reduced net (the payslip withheld X) while the balance dropped by only Y: the employee was
+    // short-paid and nothing in a bulk payment said so. Now the payment is refused with nothing written, and the owner edits first.
     const x=mkApp(scenario());
     // after processing, a clean slate was recorded: the employee now holds 1000 advance and 500 loan
     x.db.put('employees/e1',Object.assign(x.db.get('employees/e1'),{advanceBalance:1000,loanBalance:500}));
+    const rec=[];x.app.ctx.showToast=(m,e)=>{rec.push([String(m),!!e]);x.app.state.toasts.push(String(m));};
+    const b=x.db.dump();clearState(x);
     await x.w('markPayslipPaid')(SID);
-    const e=x.db.get('employees/e1'),sp=x.db.get('payslips/'+SID);
-    s.eq('the balances went to 0, not below',[e.advanceBalance,e.loanBalance].join(),'0,0');
-    s.eq('the payslip records what was really applied (1000 and 500), not what it asked (3000, 2000)',[sp.applied.advance,sp.applied.loan,sp.advanceDeduction,sp.loanDeduction].join(),'1000,500,3000,2000');
-    s.eq('loans only got the 500 (L1 first, completed)',[x.db.get('loans/L1').remainingBalance,x.db.get('loans/L1').status,x.db.get('loans/L2').remainingBalance].join(),'1000,active,6500');
-    s.ok('the toast says it differs from the payslip',/NOTE: the payslip asked for advance PKR 3,000 and loan PKR 2,000, but their balances had changed, so PKR 1,000 and PKR 500 were applied/.test(lastToast(x)),lastToast(x));
+    s.ok('nothing was written: no transaction, the database is as it was',x.db.dump()===b&&x.db.log.commits===0);
+    s.eq('...the page still shows the payslip unpaid, the employee and the loan record as they were',[x.F.allPayslips[0].status,x.F.allEmployees[0].advanceBalance,x.F.allLoans.find(l=>l._id==='L1').remainingBalance].join(),'draft,5000,1500');
+    s.eq('the toast names BOTH figures and says what to edit',lastToast(x),"Not marked paid. Employee A's payslip withholds PKR 3,000 advance but only PKR 1,000 remains and PKR 2,000 loan but only PKR 500 remains — edit the payslip's advance and loan deductions, then mark it paid.");
+    s.ok('...in the error colour',rec.length>0&&rec[rec.length-1][1]===true);
+    s.eq('no second question could let it through: only the one "Mark paid?" confirm was asked',x.app.state.confirms.length,1);
+    s.eq('the transaction itself refuses, with a code the bulk path reads',await x.F._payMarkPaidTx(SID).then(()=>'paid',e=>e.code),'balance-changed');
+    s.eq('...and the short form for the Mark-all summary',await x.F._payMarkPaidTx(SID).then(()=>'',e=>e.short),'withholds PKR 3,000 advance but only PKR 1,000 remains and PKR 2,000 loan but only PKR 500 remains — edit the payslip first');
+    s.eq('...still nothing written',x.db.dump(),b);
+
+    // only the advance is short / only the loan is short: only that one is named
+    const adv=mkApp(scenario());adv.db.put('employees/e1',Object.assign(adv.db.get('employees/e1'),{advanceBalance:1000}));clearState(adv);
+    await adv.w('markPayslipPaid')(SID);
+    s.eq('only the advance short: only the advance is named',lastToast(adv),"Not marked paid. Employee A's payslip withholds PKR 3,000 advance but only PKR 1,000 remains — edit the payslip's advance deduction, then mark it paid.");
+    const lo=mkApp(scenario());lo.db.put('employees/e1',Object.assign(lo.db.get('employees/e1'),{loanBalance:500}));clearState(lo);
+    await lo.w('markPayslipPaid')(SID);
+    s.eq('only the loan short: only the loan is named',lastToast(lo),"Not marked paid. Employee A's payslip withholds PKR 2,000 loan but only PKR 500 remains — edit the payslip's loan deduction, then mark it paid.");
+    s.ok('...and neither paid anything',adv.db.log.commits===0&&lo.db.log.commits===0);
+
+    // a balance that exactly covers it pays, with no note
+    const eq=mkApp(scenario());eq.db.put('employees/e1',Object.assign(eq.db.get('employees/e1'),{advanceBalance:3000,loanBalance:2000}));clearState(eq);
+    await eq.w('markPayslipPaid')(SID);
+    s.ok('a balance exactly equal to the deduction pays, and the balances go to 0 with no NOTE',eq.db.get('payslips/'+SID).status==='paid'&&eq.db.get('employees/e1').advanceBalance===0&&eq.db.get('employees/e1').loanBalance===0&&!/NOTE/.test(lastToast(eq)),lastToast(eq));
+
+    // the rounding tolerance: a shortfall of LESS than one whole rupee (a fractional balance) is rounding, not a change
+    const fr=mkApp(scenario());fr.db.put('employees/e1',Object.assign(fr.db.get('employees/e1'),{advanceBalance:2999.4,loanBalance:2000}));clearState(fr);
+    await fr.w('markPayslipPaid')(SID);
+    s.ok('a balance 0.6 rupee under the deduction (2999.4 for 3000) does NOT block the payment: paid, 2999 applied, the toast notes the difference',
+      fr.db.get('payslips/'+SID).status==='paid'&&fr.db.get('payslips/'+SID).applied.advance===2999&&/NOTE: the payslip asked for advance PKR 3,000 and loan PKR 2,000, but their balances had changed, so PKR 2,999 and PKR 2,000 were applied/.test(lastToast(fr)),lastToast(fr));
+    const fr2=mkApp(scenario());fr2.db.put('employees/e1',Object.assign(fr2.db.get('employees/e1'),{advanceBalance:2999,loanBalance:2000}));clearState(fr2);
+    await fr2.w('markPayslipPaid')(SID);
+    s.ok('...but a whole rupee short (2999 for 3000) is refused',fr2.db.log.commits===0&&/withholds PKR 3,000 advance but only PKR 2,999 remains/.test(lastToast(fr2)),lastToast(fr2));
+
+    // a manager who holds the payslip grant is refused in the same way (the check is not owner-only)
+    const mu=mkApp(scenario({session:MANAGER}));mu.db.put('employees/e1',Object.assign(mu.db.get('employees/e1'),{advanceBalance:0}));clearState(mu);
+    await mu.w('markPayslipPaid')(SID);
+    s.ok('a manager with the payslip grant gets the same refusal, nothing written',mu.db.log.commits===0&&/Not marked paid\. Employee A's payslip withholds PKR 3,000 advance but only PKR 0 remains/.test(lastToast(mu)),lastToast(mu));
+
+    // a payslip with nothing withheld is never refused, whatever the balance is
+    const nw=mkApp({employees:[EMP('e1','Employee A',{advanceBalance:0,loanBalance:0})],runs:[RUN()],slips:[SL('e1')]});
+    await nw.w('markPayslipPaid')(SID);
+    s.eq('nothing withheld: paid',nw.db.get('payslips/'+SID).status,'paid');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('end to end: the pay does not cover the advance -> the balance drops only by what was withheld');
@@ -409,6 +454,8 @@ module.exports=async function(){
       runs:[RUN({totalEmployees:4})],
       slips:[SL('e1',{advanceDeduction:1000,totalDeductions:1000,netPayable:12000}),SL('e4'),SL('e5',{loanDeduction:400,totalDeductions:400,netPayable:12600}),
         SL('e6',{status:'paid',paidOn:'2026-12-08',paidAt:5,advanceDeduction:700,totalDeductions:700,netPayable:12300,applied:{at:5,by:'afnan',advance:700,loan:0}})],
+      // (review round) Employee A's advance now has the request it is paid against: without one the summary says so, which is the point of this test's "no problem"
+      advances:[ADV('R1','e1',1000)],
       loans:[LOAN('L5','e5',600)]});
     x.db.put('payslips/'+RID+'_e4',Object.assign(x.db.get('payslips/'+RID+'_e4'),{status:'paid',paidOn:'2026-12-09',applied:{at:9,by:'ammar',advance:0,loan:0}}));   // paid elsewhere
     sel(x,'fortnightly','');clearState(x);
@@ -548,9 +595,13 @@ module.exports=async function(){
     const n=mkApp({employees:[EMP('e2','Employee B',{loanBalance:8000})],runs:[RUN()],slips:[SL('e2')]});
     n.w('openPayslip')(RID+'_e2','e2');n.w('editPayslip')(RID+'_e2');
     s.ok('an ordinary payslip shows neither',!/variable/.test(n.app.bodyHtml('hrm-modal-back')));
-    // typing 0 keeps it variable; typing an amount clears it
+    // typing 0 and saving CONFIRMS "no installment this period" (review M4: it used to keep the flag, so Mark all skipped it for ever)
+    s.ok('the edit form says saving confirms the installment and 0 means none',/Saving confirms this installment — 0 means none this period/.test(f),f.replace(/<[^>]+>/g,' ').replace(/\s+/g,' '));
     await edit(x,RID+'_e2',{});
-    s.eq('saving with no installment keeps the flag',x.db.get('payslips/'+RID+'_e2').loanVariable,true);
+    s.eq('saving with no installment CLEARS the flag (it was the owner\'s decision: none this period)',x.db.get('payslips/'+RID+'_e2').loanVariable,false);
+    s.eq('...the loan deduction stays 0 and the net is the whole pay',[x.db.get('payslips/'+RID+'_e2').loanDeduction,x.db.get('payslips/'+RID+'_e2').netPayable].join(),'0,13000');
+    x.w('openPayslip')(RID+'_e2','e2');
+    s.ok('...and the payslip modal no longer says "variable — enter it"',!/ps-variable-flag/.test(x.app.bodyHtml('hrm-modal-back')));
     await edit(x,RID+'_e2',{'ps-loan':2000});
     const p=x.db.get('payslips/'+RID+'_e2');
     s.eq('saving an installment clears "variable" and sets the loan deduction and the net',[p.loanVariable,p.loanDeduction,p.netPayable].join(),'false,2000,11000');
@@ -611,6 +662,183 @@ module.exports=async function(){
     s.eq('...and says it saved, not "Save failed"',lastToast(m),'Override saved ✓');
     s.eq('...the run is as it was (the owners refresh its totals)',m.db.get('payroll_runs/'+RID).totalGrossSalary,13000);
     s.eq('...but this page\'s memory has the new payslip',m.F.allPayslips.find(q=>q._id===RID+'_e2').grossSalary,11000);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  // ═════════════════════════ 7b. REVIEW ROUND: THE WAY OUT OF A REFUSED PAYMENT, THE BULK SUMMARY, THE RECORDS ═════════════════════════
+  s.section('the way out of a refused payment: edit the payslip to what the balances hold, then pay (review B1)');
+  try{
+    const x=mkApp(scenario());
+    x.db.put('employees/e1',Object.assign(x.db.get('employees/e1'),{advanceBalance:1000,loanBalance:500}));
+    x.F.allEmployees[0].advanceBalance=1000;x.F.allEmployees[0].loanBalance=500;     // the page has reloaded the balances
+    clearState(x);await x.w('markPayslipPaid')(SID);
+    s.eq('(setup) the payment is refused',x.db.log.commits,0);
+    // the edit's own caps compare with the balances NOW: the old figures cannot be saved...
+    const b=x.db.dump();
+    await edit(x,SID,{'ps-adv':3000,'ps-loan':2000});
+    s.ok('editing it back to the same too-big figures is refused by the edit itself, nothing written',x.db.dump()===b&&/more than Employee A's advance balance \(PKR 1,000\)/.test(lastToast(x)),lastToast(x));
+    // ...the balances' own figures can
+    await edit(x,SID,{'ps-adv':1000,'ps-loan':500});
+    const p=x.db.get('payslips/'+SID);
+    s.eq('after the edit the payslip withholds exactly what the balances hold, and the net follows',[p.advanceDeduction,p.loanDeduction,p.totalDeductions,p.netPayable].join(),'1000,500,1500,11500');
+    clearState(x);await x.w('markPayslipPaid')(SID);
+    const q=x.db.get('payslips/'+SID);
+    s.eq('...and now the payment goes through: paid, applied == withheld',[q.status,q.applied.advance,q.applied.loan,q.advanceDeduction,q.loanDeduction].join(),'paid,1000,500,1000,500');
+    s.eq('the balances are at 0, the loan record took the 500, the request the 1000',[x.db.get('employees/e1').advanceBalance,x.db.get('employees/e1').loanBalance,x.db.get('loans/L1').remainingBalance,x.db.get('advance_requests/R1').remainingBalance].join(),'0,0,1000,1000');
+    s.ok('no "NOTE: balances had changed" this time',!/NOTE/.test(lastToast(x)),lastToast(x));
+    // the catch-up case the review found: two unpaid payslips of one employee withhold the SAME advance; the second must be edited
+    const two=mkApp({employees:[EMP('e1','Employee A',{advanceBalance:5000})],runs:[RUN({totalEmployees:1})],
+      slips:[SL('e1',{advanceDeduction:5000,totalDeductions:5000,netPayable:8000}),
+             SL('e1',{id:'fortnightly_2026-12-16_e1',payrollRunId:'fortnightly_2026-12-16',periodStart:'2026-12-16',periodEnd:'2026-12-31',advanceDeduction:5000,totalDeductions:5000,netPayable:8000})],
+      advances:[ADV('R1','e1',5000)]});
+    clearState(two);
+    await two.w('markPayslipPaid')(SID);
+    s.eq('the FIRST payslip takes the 5000',[two.db.get('payslips/'+SID).status,two.db.get('employees/e1').advanceBalance].join(),'paid,0');
+    clearState(two);
+    await two.w('markPayslipPaid')('fortnightly_2026-12-16_e1');
+    s.ok('the SECOND, withholding the same 5000, is refused instead of short-paying (this is the new limitation: it must be edited)',two.db.get('payslips/fortnightly_2026-12-16_e1').status==='draft'&&/withholds PKR 5,000 advance but only PKR 0 remains/.test(lastToast(two)),lastToast(two));
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('Mark all: a payslip whose balance no longer covers it is skipped and named; what a payment could not do is reported (review B1)');
+  try{
+    const mk=()=>mkApp({
+      employees:[EMP('e1','Employee A',{advanceBalance:1000}),EMP('e2','Employee B',{advanceBalance:0}),EMP('e3','Employee C',{loanBalance:1000}),EMP('e4','Employee D')],
+      runs:[RUN({totalEmployees:5})],
+      slips:[SL('e1',{advanceDeduction:1000,totalDeductions:1000,netPayable:12000}),
+             SL('e2',{advanceDeduction:500,totalDeductions:500,netPayable:12500}),                 // its advance was cleared since processing
+             SL('e3',{loanDeduction:400,totalDeductions:400,netPayable:12600}),                    // no loan record to go on
+             SL('e4',{advanceDeduction:100,totalDeductions:100,netPayable:12900}),                 // ... and its employee record is gone below
+             SL('e5')],
+      advances:[ADV('R1','e1',1000)]});
+    const x=mk();x.db.docs.delete('employees/e4');x.F.allEmployees.splice(x.F.allEmployees.findIndex(e=>e._id==='e4'),1);
+    const rec=[];x.app.ctx.showToast=(m,e)=>{rec.push([String(m),!!e]);x.app.state.toasts.push(String(m));};
+    sel(x,'fortnightly','');clearState(x);
+    await x.w('markAllPaid')();
+    const t=lastToast(x),c=x.app.state.confirms[0];
+    s.ok('the summary is in the error colour (something was not paid and something needs a look)',rec.length>0&&rec[rec.length-1][1]===true);
+    s.ok('the confirm says up front that such a payslip is not paid and is named',/A payslip whose advance or loan balance no longer covers what it withholds is NOT paid: it is named, and you edit it first\./.test(c),c);
+    s.eq('A, C, D and E are paid; B is NOT',['e1','e2','e3','e4','e5'].map(e=>x.db.get('payslips/'+RID+'_'+e).status).join(),'paid,draft,paid,paid,paid');
+    s.ok('B is named with the reason and the figures',/1 not paid: Employee B \(withholds PKR 500 advance but only PKR 0 remains — edit the payslip first\)/.test(t),t);
+    s.ok('the loan with no record to go on is reported (the review found Mark all silent about this)',/Employee C \(PKR 400 of the loan had no active loan record to go on \(only the employee's balance was reduced\)\)/.test(t),t);
+    s.ok('the payslip whose employee record is gone is reported',/Employee D \(NOTE: the employee record was not found, so no balance was changed\)/.test(t),t);
+    s.ok('...under "paid, but check", and Employee A (nothing to say) is not in that list',/paid, but check: /.test(t)&&!/Employee A \(/.test(t.replace(/not paid:[^·]*/,'')),t);
+    s.eq('the refused payslip changed nothing: the employee, the run (still processed, not paid)',[x.db.get('employees/e2').advanceBalance,x.db.get('payroll_runs/'+RID).status,writes(x,'payroll_runs').length].join(),'0,processed,0');
+    s.eq('the other payments went through as ever: A moved its balance and request once',[x.db.get('employees/e1').advanceBalance,x.db.get('advance_requests/R1').remainingBalance,x.db.get('advance_requests/R1').status].join(),'0,0,paid');
+    // after the owner edits B's payslip (advance 0), Mark all takes it and the run closes
+    await edit(x,RID+'_e2',{'ps-adv':0});
+    clearState(x);await x.w('markAllPaid')();
+    s.eq('after the edit B is paid and, every payslip being paid, the run is written paid',[x.db.get('payslips/'+RID+'_e2').status,x.db.get('payroll_runs/'+RID).status].join(),'paid,paid');
+    s.ok('...and the toast has no "not paid" any more',!/not paid/.test(lastToast(x)),lastToast(x));
+    // a clean bulk payment says nothing extra
+    const clean=mkApp({employees:[EMP('e1','Employee A',{advanceBalance:1000})],runs:[RUN()],slips:[SL('e1',{advanceDeduction:1000,totalDeductions:1000,netPayable:12000})],advances:[ADV('R1','e1',1000)]});
+    sel(clean,'fortnightly','');clearState(clean);await clean.w('markAllPaid')();
+    s.ok('a clean bulk payment has no "check" part',/^1 paid · PKR 12,000$/.test(lastToast(clean)),lastToast(clean));
+    // ...and a bulk payment with ONLY a note to check (nothing left unpaid) is still shown in the error colour
+    const only=mkApp({employees:[EMP('e3','Employee C',{loanBalance:1000})],runs:[RUN()],slips:[SL('e3',{loanDeduction:400,totalDeductions:400,netPayable:12600})]});
+    const rec2=[];only.app.ctx.showToast=(m,e)=>{rec2.push([String(m),!!e]);only.app.state.toasts.push(String(m));};
+    sel(only,'fortnightly','');clearState(only);await only.w('markAllPaid')();
+    s.ok('a note alone (no payslip left unpaid) still turns the toast red, so it is not missed',/paid, but check: Employee C/.test(lastToast(only))&&rec2[rec2.length-1][1]===true,J(rec2[rec2.length-1]));
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('the loans and advance requests are found by a SERVER read of the employee, not from the page\'s lists (review H1)');
+  try{
+    // 1. the page's lists are EMPTY (a failed or slow load) while the database holds the records: the payment still moves them
+    const x=mkApp(scenario());
+    x.F.allLoans.length=0;x.F.allAdvances.length=0;
+    clearState(x);await x.w('markPayslipPaid')(SID);
+    s.eq('with empty lists in memory the loan records still move (oldest first, as with full lists)',[x.db.get('loans/L1').remainingBalance,x.db.get('loans/L1').status,x.db.get('loans/L2').remainingBalance].join(),'0,completed,6000');
+    s.eq('...and the advance requests',[x.db.get('advance_requests/R1').remainingBalance,x.db.get('advance_requests/R1').status,x.db.get('advance_requests/R2').remainingBalance].join(),'0,paid,2000');
+    s.ok('...and the toast says what was applied, with no "no record to go on" complaint',/2 loan records updated/.test(lastToast(x))&&!/had no active loan record|had no open advance request/.test(lastToast(x)),lastToast(x));
+
+    // the same through Mark all (the review's silent case: the toast said "paid" and the Loans page never moved)
+    const m=mkApp({employees:[EMP('e1','Employee A',{advanceBalance:3000,loanBalance:2000})],runs:[RUN()],slips:[SL('e1',{advanceDeduction:3000,loanDeduction:2000,totalDeductions:5000,netPayable:8000})]});
+    m.db.put('loans/L1',LOAN('L1','e1',2000));m.db.put('advance_requests/R1',ADV('R1','e1',3000));
+    sel(m,'fortnightly','');clearState(m);await m.w('markAllPaid')();
+    s.eq('Mark all with the records only in the database: the loan and the request moved with the employee',[m.db.get('loans/L1').remainingBalance,m.db.get('advance_requests/R1').remainingBalance,m.db.get('employees/e1').advanceBalance,m.db.get('employees/e1').loanBalance].join(),'0,0,0,0');
+
+    // 2. the reads are the employee's own, single-field, and nothing reads a whole collection
+    const y=mkApp(scenario());
+    const calls=[];const real=y.app.ctx.getDocs;y.app.ctx.getDocs=async q=>{calls.push(q.path+':'+JSON.stringify(q.wh));return real(q);};
+    await y.w('markPayslipPaid')(SID);
+    s.ok('the payment read this employee\'s payslips, loans and advance requests, each filtered to the employee',calls.indexOf('payslips:[["employeeId","==","e1"]]')>=0&&calls.indexOf('loans:[["employeeId","==","e1"]]')>=0&&calls.indexOf('advance_requests:[["employeeId","==","e1"]]')>=0,calls.join(' | '));
+    s.ok('...and no collection was read whole',calls.every(c=>!/:\[\]$/.test(c)),calls.join(' | '));
+
+    // 3. a read that fails, or that is only an offline cached answer, refuses the payment with nothing written
+    const refuse=async(label,fn,expect)=>{
+      const z=mkApp(scenario());fn(z);const b=z.db.dump();clearState(z);
+      const code=await z.F._payMarkPaidTx(SID).then(()=>'paid',e=>e.code);
+      s.ok(label+': refused (unread-records), nothing written',code==='unread-records'&&z.db.dump()===b&&z.db.log.commits===0&&z.F.allPayslips[0].status==='draft',code);
+      clearState(z);await z.w('markPayslipPaid')(SID);
+      s.ok(label+': the toast says nothing was changed',expect.test(lastToast(z))&&/nothing was changed/.test(lastToast(z)),lastToast(z));
+    };
+    await refuse('the loans read fails',z=>{z.db.fail.getDocs=p=>p==='loans'?new Error('boom'):null;},/Mark paid failed: Could not read this employee's loans and advance requests \(boom\)/);
+    await refuse('the advance requests read fails',z=>{z.db.fail.getDocs=p=>p==='advance_requests'?new Error('denied'):null;},/Mark paid failed: Could not read this employee's loans and advance requests \(denied\)/);
+    await refuse('the loans read is an offline cached answer',z=>{const g=z.app.ctx.getDocs;z.app.ctx.getDocs=async q=>{const r=await g(q);if(q.path==='loans')r.metadata={fromCache:true};return r;};},/Could not read this employee's loans and advance requests \(offline\?\)/);
+    await refuse('the advance requests read is an offline cached answer',z=>{const g=z.app.ctx.getDocs;z.app.ctx.getDocs=async q=>{const r=await g(q);if(q.path==='advance_requests')r.metadata={fromCache:true};return r;};},/\(offline\?\)/);
+    // in Mark all it is that payslip's failure, the others are paid
+    const ma=mkApp({employees:[EMP('e1','Employee A',{advanceBalance:100}),EMP('e2','Employee B',{advanceBalance:100})],runs:[RUN({totalEmployees:2})],
+      slips:[SL('e1',{advanceDeduction:100,totalDeductions:100}),SL('e2',{advanceDeduction:100,totalDeductions:100})],advances:[ADV('R1','e1',100),ADV('R2','e2',100)]});
+    const rg=ma.app.ctx.getDocs;ma.app.ctx.getDocs=async q=>{if(q.path==='advance_requests'&&JSON.stringify(q.wh)==='[["employeeId","==","e2"]]')throw new Error('flaky');return rg(q);};
+    sel(ma,'fortnightly','');clearState(ma);await ma.w('markAllPaid')();
+    s.ok('Mark all: the payslip whose records could not be read is not paid and says why; the other is paid',ma.db.get('payslips/'+RID+'_e1').status==='paid'&&ma.db.get('payslips/'+RID+'_e2').status==='draft'&&/1 not paid: Employee B \(Could not read this employee's loans and advance requests \(flaky\) — nothing was changed\.\)/.test(lastToast(ma)),lastToast(ma));
+
+    // 4. a record written WITHOUT remainingBalance (a salary-sheet import) is owed in full; the field is written when it is touched
+    const noRem=o=>{const c=Object.assign({},o);delete c.remainingBalance;return c;};
+    const mr=mkApp({employees:[EMP('e1','Employee A',{advanceBalance:5000,loanBalance:8000})],runs:[RUN()],
+      slips:[SL('e1',{advanceDeduction:3000,loanDeduction:2000,totalDeductions:5000,netPayable:8000})],
+      loans:[noRem(LOAN('Lm','e1',3000,{approvedAt:100})),
+             noRem(LOAN('Lpaused','e1',900,{approvedAt:50,status:'paused'})),noRem(LOAN('Lcompleted','e1',900,{approvedAt:60,status:'completed'})),noRem(LOAN('Lremoved','e1',900,{approvedAt:70,status:'removed'})),
+             LOAN('Lzero','e1',900,{approvedAt:80,remainingBalance:0}),Object.assign(LOAN('Ljunk','e1',900,{approvedAt:90}),{remainingBalance:'abc'}),
+             Object.assign(LOAN('Lother','e2',900,{approvedAt:10}),{remainingBalance:undefined})],
+      advances:[noRem(ADV('Rm','e1',3000,{approvedAt:100})),noRem(ADV('Rpending','e1',900,{approvedAt:50,status:'pending'})),noRem(ADV('Rrejected','e1',900,{approvedAt:60,status:'rejected'})),noRem(ADV('Rremoved','e1',900,{approvedAt:70,status:'removed'}))]});
+    clearState(mr);await mr.w('markPayslipPaid')(SID);
+    const lm=mr.db.get('loans/Lm'),rm=mr.db.get('advance_requests/Rm');
+    s.eq('a loan with NO remainingBalance is owed its totalAmount (3000): the payment of 2000 leaves 1000, and the field is now written',[lm.remainingBalance,lm.status,lm.paymentHistory.length,lm.paymentHistory[0].amountDeducted,lm.paymentHistory[0].remainingAfter].join(),'1000,active,1,2000,1000');
+    s.eq('an advance request with NO remainingBalance is owed its amount (3000): paid down to 0, settled, the field is written',[rm.remainingBalance,rm.status,typeof rm.repaidAt,rm.paidOn].join(),'0,paid,number,2026-12-10');
+    s.eq('a paused, completed or removed loan with no field is NOT touched (no remainingBalance written, no history)',['Lpaused','Lcompleted','Lremoved'].map(i=>('remainingBalance' in mr.db.get('loans/'+i))+':'+mr.db.get('loans/'+i).status+':'+mr.db.get('loans/'+i).paymentHistory.length).join(),'false:paused:0,false:completed:0,false:removed:0');
+    s.eq('a loan whose remainingBalance is an explicit 0 is a 0 (not owed its total), and junk counts as nothing',['Lzero','Ljunk'].map(i=>String(mr.db.get('loans/'+i).remainingBalance)+':'+mr.db.get('loans/'+i).paymentHistory.length).join(),'0:0,abc:0');
+    s.eq('a pending, rejected or removed request with no field is NOT touched',['Rpending','Rrejected','Rremoved'].map(i=>('remainingBalance' in mr.db.get('advance_requests/'+i))+':'+mr.db.get('advance_requests/'+i).status).join(),'false:pending,false:rejected,false:removed');
+    s.eq('another employee\'s loan is untouched',mr.db.get('loans/Lother').paymentHistory.length,0);
+    s.ok('nothing was reported as having "no record to go on"',!/no active loan record|no open advance request/.test(lastToast(mr)),lastToast(mr));
+    // the pure helper
+    const F2=mkApp().F;
+    s.eq('_payLeft: absent or null falls back to the total; a 0, a number, a numeric string, junk and a negative do not',
+      [F2._payLeft({totalAmount:700},'totalAmount'),F2._payLeft({totalAmount:700,remainingBalance:null},'totalAmount'),F2._payLeft({totalAmount:700,remainingBalance:0},'totalAmount'),
+       F2._payLeft({totalAmount:700,remainingBalance:250},'totalAmount'),F2._payLeft({totalAmount:700,remainingBalance:'250'},'totalAmount'),F2._payLeft({totalAmount:700,remainingBalance:'x'},'totalAmount'),
+       F2._payLeft({totalAmount:700,remainingBalance:-5},'totalAmount'),F2._payLeft({amount:90},'amount'),F2._payLeft({},'amount'),F2._payLeft(null,'amount')].join(),'700,700,0,250,250,0,0,90,0,0');
+    const src=LOAN('L1','e1',500);delete src.remainingBalance;
+    const tg=F2._payLoanTargets([src],'e1');
+    s.ok('_payLoanTargets returns a COPY carrying the effective balance; the stored document is not touched',tg.length===1&&tg[0].remainingBalance===500&&!('remainingBalance' in src)&&tg[0]!==src);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('guards the review found nothing asserting: who may call the transaction, the employee check, the run write on a cached read');
+  try{
+    // N33: _payMarkPaidTx checks the caller itself (the handlers check first, but this is the one that writes)
+    for(const [who,sess] of [['a worker',WORKER],['a manager WITHOUT the payslip grant',{uid:'u5',name:'Manager Two',u:'manager2',role:'manager',email:'manager2@groovy.op'}]]){
+      const x=mkApp(scenario({session:sess}));const b=x.db.dump();
+      const calls=[];const real=x.app.ctx.getDocs;x.app.ctx.getDocs=async q=>{calls.push(q.path);return real(q);};
+      const code=await x.F._payMarkPaidTx(SID).then(()=>'paid',e=>e.code);
+      s.ok(who+' calling _payMarkPaidTx directly: refused with code "forbidden", before anything is read or written',code==='forbidden'&&x.db.dump()===b&&x.db.log.commits===0&&calls.length===0,code+' '+calls.join());
+    }
+    // M15: the payslip changed hands on the server since this page loaded
+    const mv=mkApp(scenario());
+    mv.db.put('payslips/'+SID,Object.assign(mv.db.get('payslips/'+SID),{employeeId:'e2'}));
+    const bm=mv.db.dump();
+    const cm=await mv.F._payMarkPaidTx(SID).then(()=>'paid',e=>e.code);
+    s.ok('a payslip whose employee is another person on the server: refused inside the transaction (invalid), nobody\'s balance moves',cm==='invalid'&&mv.db.dump()===bm&&mv.db.get('employees/e1').advanceBalance===5000&&mv.db.get('employees/e2').advanceBalance===777,cm);
+    // P1: the run is written paid only from a FRESH read of its payslips
+    const allPaid=()=>{const x=mkApp({employees:[EMP('e1','Employee A')],runs:[RUN()],slips:[SL('e1',{status:'paid',paidOn:'2026-12-09',applied:{at:1,by:'owner-a',advance:0,loan:0}})]});return x;};
+    const c1=allPaid();c1.db.fail.fromCache=true;
+    const r1=await c1.F._payRunWritePaid(c1.F.allPayrollRuns[0]);
+    s.ok('_payRunWritePaid on an offline CACHED answer: refused, the run is not written paid',r1.ok===false&&/offline/.test(r1.why)&&writes(c1,'payroll_runs').length===0&&c1.db.get('payroll_runs/'+RID).status==='processed',J(r1));
+    const c2=allPaid();
+    const r2=await c2.F._payRunWritePaid(c2.F.allPayrollRuns[0]);
+    s.ok('...and with a fresh read the same call writes it paid',r2.ok===true&&c2.db.get('payroll_runs/'+RID).status==='paid');
+    // through "Mark all": the paid-slips read is fresh, the run's own read is cached -> the payslips are paid, the run is not, and the toast says why
+    const c3=mkApp({employees:[EMP('e1','Employee A')],runs:[RUN()],slips:[SL('e1')]});
+    const g3=c3.app.ctx.getDocs;c3.app.ctx.getDocs=async q=>{const r=await g3(q);if(q.path==='payslips'&&(q.wh||[]).some(w=>w[0]==='payrollRunId'))r.metadata={fromCache:true};return r;};
+    sel(c3,'fortnightly','');clearState(c3);await c3.w('markAllPaid')();
+    s.ok('Mark all with a cached read of the run\'s payslips: the payslip is paid, the run record is NOT written, and the toast says the run was not updated',
+      c3.db.get('payslips/'+RID+'_e1').status==='paid'&&c3.db.get('payroll_runs/'+RID).status==='processed'&&/the run record was not updated: couldn't read the latest payslips \(offline\?\)/.test(lastToast(c3)),lastToast(c3));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   // ═════════════════════════ 8. WHAT THE EMPLOYEE'S OWN BALANCES SAY ═════════════════════════
