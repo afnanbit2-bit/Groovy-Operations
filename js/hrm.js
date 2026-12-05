@@ -634,6 +634,7 @@ window.hrmViewEmployee=function(id){
     <div class="hrm-section-title">Salary</div>
     <div class="hrm-grid-2">
       <div class="hrm-kv"><span class="k">Basic Salary</span><span class="v">${_hrmFmtPKR(e.basicSalary)}</span></div>
+      <div class="hrm-kv"><span class="k">Pay Cycle</span><span class="v">${HRM_PAY_CYCLES[_payCycleOf(e)].label}</span></div>
       <div class="hrm-kv"><span class="k">Paygrade</span><span class="v">${e.paygrade||'—'}</span></div>
       <div class="hrm-kv"><span class="k">Advance Balance</span><span class="v">${_hrmFmtPKR(e.advanceBalance)}</span></div>
       <div class="hrm-kv"><span class="k">Loan Balance</span><span class="v">${_hrmFmtPKR(e.loanBalance)}</span></div>
@@ -694,7 +695,10 @@ function _hrmShowEmployeeForm(e){
       <div class="field"><label>Paygrade</label>
         <select id="ef-paygrade">${['P1','P2','P3','P4','P5'].map(p=>`<option value="${p}" ${e?.paygrade===p?'selected':''}>${p}</option>`).join('')}</select>
       </div>
-      <div class="field"><label>Basic Salary</label><input id="ef-salary" type="number" value="${e?.basicSalary||0}"></div>
+      <div class="field"><label>Basic Salary <span style="font-weight:400;color:var(--muted)">(monthly)</span></label><input id="ef-salary" type="number" value="${e?.basicSalary||0}"></div>
+      <div class="field"><label>Pay Cycle</label>
+        <select id="ef-paycycle">${Object.keys(HRM_PAY_CYCLES).map(k=>`<option value="${k}" ${_payCycleOf(e)===k?'selected':''}>${HRM_PAY_CYCLES[k].label}</option>`).join('')}</select>
+      </div>
       <div class="field"><label>Join Date</label><input id="ef-join" type="date" value="${e&&e.joinDate&&!_isProvisionalJoinDate(e)?e.joinDate:''}"></div>
       <div class="field"><label>K40 User ID</label><input id="ef-k40" value="${e?.k40UserId||''}"></div>
       <div class="field"><label>Phone</label><input id="ef-phone" value="${e?.phone||''}"></div>
@@ -751,6 +755,9 @@ window.hrmSaveEmployee=async function(id){
     updatedAt:Date.now()
   };
   if(!data.name||!data.username)return showToast('Name and username are required.',true);
+  const payCycleEl=document.getElementById('ef-paycycle');
+  if(payCycleEl)data.payCycle=_payCycleOf(payCycleEl.value);
+  else if(!id)data.payCycle='monthly';
   try{
     if(id){
       await updateDoc(doc(db,'employees',id),data);
@@ -1486,21 +1493,30 @@ async function _renderAttendanceMonthly(){
   if(wrap)wrap.innerHTML=html;
 }
 
-async function _computeMonthlyAttendance(monthKey){
-  // monthKey = YYYY-MM
-  const[yyyy,mm]=monthKey.split('-').map(Number);
-  const today=new Date();
-  const isCurrent=(today.getFullYear()===yyyy&&(today.getMonth()+1)===mm);
-  // Don't cache the current month — it changes throughout the day
-  if(!isCurrent&&monthlyAttendanceCache[monthKey])return monthlyAttendanceCache[monthKey];
-  const lastDay=isCurrent?today.getDate():new Date(yyyy,mm,0).getDate();
+// Attendance for ANY run of days (Dec 2026, pay cycles). startDay/endDay are
+// 'YYYY-MM-DD' keys, inclusive. opts.today (a day key, optional) bounds the
+// end to today so a future day is never read or counted; today itself is
+// counted exactly as the monthly view has always counted it (someone who has
+// not punched yet is absent). opts.tag/opts.label only change the console
+// diagnostic. Besides the per-employee counts it reports which working days
+// (Mon–Sat, before today) nobody tracked punched at all — the payroll page
+// warns about those, because every tracked employee is counted absent on
+// them (an outage, a holiday, or the days before the clock existed).
+async function _computeAttendanceRange(startDay,endDay,opts){
+  opts=opts||{};
+  let lastDay=endDay;
+  if(opts.today&&lastDay>opts.today)lastDay=opts.today;
   const byEmp={};
   allEmployees.forEach(e=>{ byEmp[e._id]={present:0,late:0,absent:0}; });
 
-  // Read each day in parallel via .get (one network call per day; bounded ≤31)
+  // Read each day in parallel via .get (one network call per day)
   const days=[];
-  for(let d=1;d<=lastDay;d++)days.push(`${monthKey}-${String(d).padStart(2,'0')}`);
+  if(!isNaN(_payDayNum(startDay))&&!isNaN(_payDayNum(lastDay))){
+    for(let d=startDay,n=0;d<=lastDay&&n<400;d=_payAddDays(d,1),n++)days.push(d);
+  }
   const snaps=await Promise.all(days.map(date=>rtdbGet(rtdbRef(rtdb,`attendance/${date}`)).catch(()=>null)));
+  const tag=opts.tag||'[Att Range]';
+  const label=opts.label||`${startDay}..${endDay}`;
 
   // ── Diagnostic: surface K40 ID mismatches ──
   const firstWithData=snaps.find(s=>s&&s.exists());
@@ -1511,19 +1527,24 @@ async function _computeMonthlyAttendance(monthKey){
     const matched=sampleKeys.filter(k=>empKeys.includes(k.replace(/^"|"$/g,'')));
     const unmatchedFB=sampleKeys.filter(k=>!empKeys.includes(k.replace(/^"|"$/g,'')));
     const unmatchedEmp=empIds.filter(x=>!sampleKeys.includes(`"${String(x.k40).trim()}"`));
-    console.log('[Monthly Att]',monthKey,'sample day Firebase keys:',sampleKeys.join(', '));
-    console.log('[Monthly Att] Employee K40 IDs:',empIds);
-    console.log('[Monthly Att] Matched:',matched.length,'Unmatched in Firebase:',unmatchedFB,'Employees with no Firebase data:',unmatchedEmp.map(x=>`${x.name}(${x.k40})`));
+    console.log(tag,label,'sample day Firebase keys:',sampleKeys.join(', '));
+    console.log(tag+' Employee K40 IDs:',empIds);
+    console.log(tag+' Matched:',matched.length,'Unmatched in Firebase:',unmatchedFB,'Employees with no Firebase data:',unmatchedEmp.map(x=>`${x.name}(${x.k40})`));
   } else {
-    console.log('[Monthly Att]',monthKey,'no attendance data found for any day in month');
+    console.log(tag,label,opts.tag?'no attendance data found for any day in month':'no attendance data found for any day in range');
   }
 
+  // Days nobody punched are only worth a warning before today (today is still
+  // filling up) and only when somebody is tracked by the clock at all.
+  const noPunchBefore=opts.today||_payTodayPkt();
+  const trackedCount=allEmployees.filter(e=>String(e.k40UserId==null?'':e.k40UserId).trim()).length;
+  const noPunchDays=[];
   snaps.forEach((snap,idx)=>{
     const date=days[idx];
-    const dayOfWeek=new Date(date+'T00:00:00').getDay(); // 0=Sun ... 6=Sat
-    const isSunday=dayOfWeek===0;
+    const isSunday=_payDow(date)===0; // 0=Sun ... 6=Sat
     const data=snap&&snap.exists()?snap.val():null;
     const punchesByUser=_attPunchesByUser(data);
+    let anyPunch=false;
 
     allEmployees.forEach(e=>{
       // Robust K40 lookup: trim + stringify both sides
@@ -1534,6 +1555,7 @@ async function _computeMonthlyAttendance(monthKey){
       // Present if there is at least one punch record (any type) for the day
       const hasAnyPunch=u&&Array.isArray(u.punches)&&u.punches.length>0;
       if(hasAnyPunch){
+        anyPunch=true;
         byEmp[e._id].present++;
         if(u.firstIn&&_isLatePunch(u.firstIn,e))byEmp[e._id].late++;
       } else if(!isSunday){
@@ -1541,9 +1563,28 @@ async function _computeMonthlyAttendance(monthKey){
         byEmp[e._id].absent++;
       }
     });
+    if(trackedCount&&!anyPunch&&!isSunday&&date<noPunchBefore)noPunchDays.push(date);
   });
+  return{byEmp,startDay,endDay:lastDay,days,noPunchDays,trackedCount};
+}
 
-  const result={byEmp,monthKey};
+async function _computeMonthlyAttendance(monthKey){
+  // monthKey = YYYY-MM. Same rules as always (device clock decides "current
+  // month" and how far it runs; past months are cached) — the day loop itself
+  // now lives in _computeAttendanceRange so a pay period can share it.
+  const[yyyy,mm]=monthKey.split('-').map(Number);
+  const today=new Date();
+  const isCurrent=(today.getFullYear()===yyyy&&(today.getMonth()+1)===mm);
+  // Don't cache the current month — it changes throughout the day
+  if(!isCurrent&&monthlyAttendanceCache[monthKey])return monthlyAttendanceCache[monthKey];
+  const lastDay=isCurrent?today.getDate():new Date(yyyy,mm,0).getDate();
+  const r=await _computeAttendanceRange(`${monthKey}-01`,`${monthKey}-${String(lastDay).padStart(2,'0')}`,{tag:'[Monthly Att]',label:monthKey});
+  const result={byEmp:r.byEmp,monthKey};
+  // The warning data rides along without changing what the result looks like
+  // (its enumerable keys are exactly what they were).
+  Object.defineProperty(result,'noPunchDays',{value:r.noPunchDays,enumerable:false,writable:true});
+  Object.defineProperty(result,'days',{value:r.days,enumerable:false,writable:true});
+  Object.defineProperty(result,'trackedCount',{value:r.trackedCount,enumerable:false,writable:true});
   if(!isCurrent)monthlyAttendanceCache[monthKey]=result;
   return result;
 }
@@ -1642,29 +1683,174 @@ function _payrollMonthLabel(monthKey){
   return new Date(y,m-1,1).toLocaleDateString('en-GB',{month:'long',year:'numeric'});
 }
 
-function _payrollRunFor(monthKey){
-  return allPayrollRuns.find(r=>r.month===monthKey)||null;
-}
+// ── Pay cycles (Dec 2026) ───────────────────────────────────────────────
+// An employee is paid MONTHLY (the default), every 15 days or WEEKLY. The
+// stored figure on the employee (basicSalary) is always the MONTHLY one; what
+// a period pays is derived from it (num/den below, rounded to whole rupees).
+// A pay PERIOD is the calendar month, the 1st–15th or 16th–end of a month, or
+// Monday–Sunday. Everything below that decides a period or a figure is pure
+// (no clock, no database) so it can be tested on its own. A day is always a
+// 'YYYY-MM-DD' string and is judged by UTC calendar arithmetic, never by the
+// device's local time zone; "today" is the Pakistan day (UTC+5).
+const HRM_PAY_CYCLES={
+  monthly:{key:'monthly',label:'Monthly',noun:'Month',adj:'monthly',num:1,den:1,listLen:12},
+  fortnightly:{key:'fortnightly',label:'15 days',noun:'Period',adj:'15-day',num:1,den:2,listLen:24},
+  weekly:{key:'weekly',label:'Weekly',noun:'Week',adj:'weekly',num:12,den:52,listLen:26}
+};
+const _PAY_MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const _PAY_DAY_RE=/^\d{4}-\d{2}-\d{2}$/;
 
-function _payslipsFor(monthKey){
-  return allPayslips.filter(s=>s.month===monthKey).sort((a,b)=>(a.employeeName||'').localeCompare(b.employeeName||''));
+// The cycle an employee (or a bare cycle string) is on. Missing/unknown = monthly.
+function _payCycleOf(x){
+  const raw=(x&&typeof x==='object')?x.payCycle:x;
+  const k=String(raw==null?'':raw).trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(HRM_PAY_CYCLES,k)?k:'monthly';
+}
+function _payDayNum(k){ // days since 1970-01-01, NaN for anything that is not a real calendar day
+  if(typeof k!=='string'||!_PAY_DAY_RE.test(k))return NaN;
+  const[y,m,d]=k.split('-').map(Number);
+  const t=Date.UTC(y,m-1,d),c=new Date(t);
+  if(c.getUTCFullYear()!==y||c.getUTCMonth()!==m-1||c.getUTCDate()!==d)return NaN;
+  return Math.round(t/86400000);
+}
+function _payDayKey(n){return new Date(n*86400000).toISOString().slice(0,10);}
+function _payAddDays(k,n){const v=_payDayNum(k);return isNaN(v)?'':_payDayKey(v+n);}
+function _payDow(k){const v=_payDayNum(k);return isNaN(v)?-1:new Date(v*86400000).getUTCDay();} // 0=Sun
+function _payMonthLastDay(y,m){return new Date(Date.UTC(y,m,0)).getUTCDate();} // m is 1-12
+// Today in Pakistan (UTC+5), as a day key. Never the UTC day: between midnight
+// and 5am PKT those differ.
+function _payTodayPkt(){return _payDayKey(Math.floor((Date.now()+5*3600000)/86400000));}
+
+function _payMakePeriod(cycle,start,end){
+  const p={cycle,periodStart:start,periodEnd:end,month:start.slice(0,7)};
+  p.label=_payPeriodLabel(p);
+  return p;
+}
+// The period of `cycle` that contains dayKey: {cycle,periodStart,periodEnd,month,label}. null for a bad day.
+function _payPeriodOf(cycle,dayKey){
+  const c=_payCycleOf(cycle),n=_payDayNum(dayKey);
+  if(isNaN(n))return null;
+  const k=_payDayKey(n),y=k.slice(0,4),m=k.slice(5,7),d=Number(k.slice(8,10));
+  const last=String(_payMonthLastDay(Number(y),Number(m))).padStart(2,'0');
+  if(c==='weekly'){
+    const back=(new Date(n*86400000).getUTCDay()+6)%7; // Monday = 0
+    return _payMakePeriod(c,_payDayKey(n-back),_payDayKey(n-back+6));
+  }
+  if(c==='fortnightly')return d<=15?_payMakePeriod(c,`${y}-${m}-01`,`${y}-${m}-15`):_payMakePeriod(c,`${y}-${m}-16`,`${y}-${m}-${last}`);
+  return _payMakePeriod(c,`${y}-${m}-01`,`${y}-${m}-${last}`);
+}
+// Newest first, starting with the period that contains todayKey: 12 months, 24 halves or 26 weeks.
+function _payPeriodList(cycle,todayKey){
+  const c=_payCycleOf(cycle);
+  let p=_payPeriodOf(c,todayKey||_payTodayPkt());
+  const out=[];
+  for(let i=0;p&&i<HRM_PAY_CYCLES[c].listLen;i++){out.push(p);p=_payPeriodOf(c,_payAddDays(p.periodStart,-1));}
+  return out;
+}
+// "December 2026" for a month (what the app has always printed); otherwise
+// "1–15 Dec 2026", "30 Nov – 6 Dec 2026", "28 Dec 2026 – 3 Jan 2027" (en dash).
+function _payPeriodLabel(p){
+  if(!p||_payBadDay(p.periodStart)||_payBadDay(p.periodEnd))return'—';
+  if(_payCycleOf(p.cycle)==='monthly')return _payrollMonthLabel(p.periodStart.slice(0,7));
+  const[y1,m1,d1]=p.periodStart.split('-').map(Number),[y2,m2,d2]=p.periodEnd.split('-').map(Number);
+  if(y1===y2&&m1===m2)return`${d1}–${d2} ${_PAY_MON[m1-1]} ${y1}`;
+  if(y1===y2)return`${d1} ${_PAY_MON[m1-1]} – ${d2} ${_PAY_MON[m2-1]} ${y1}`;
+  return`${d1} ${_PAY_MON[m1-1]} ${y1} – ${d2} ${_PAY_MON[m2-1]} ${y2}`;
+}
+function _payBadDay(k){return isNaN(_payDayNum(k));}
+// A monthly figure scaled to the cycle and rounded to whole rupees:
+// monthly ×1, 15 days ×1/2, weekly ×12/52 (a year is 12 months and 52 weeks).
+function _payProrate(amount,cycle){
+  const c=HRM_PAY_CYCLES[_payCycleOf(cycle)];
+  return Math.round((Number(amount)||0)*c.num/c.den);
+}
+function _payBase(basic,cycle){return _payProrate(basic,cycle);} // what one period of this cycle pays
+// Two periods overlap when each starts on or before the other ends (ISO days compare as text).
+function _payOverlap(a,b){
+  return !!(a&&b&&a.periodStart<=b.periodEnd&&b.periodStart<=a.periodEnd);
+}
+// The period a run or payslip belongs to. A document written before pay cycles
+// (random id, no `cycle`) is a monthly run for its whole `month`.
+function _payDocPeriod(doc){
+  if(!doc)return null;
+  if(doc.cycle&&!_payBadDay(doc.periodStart)&&!_payBadDay(doc.periodEnd))return _payMakePeriod(_payCycleOf(doc.cycle),doc.periodStart,doc.periodEnd);
+  if(/^\d{4}-\d{2}$/.test(String(doc.month||'')))return _payPeriodOf('monthly',doc.month+'-01');
+  return null;
+}
+function _paySamePeriod(a,b){return !!(a&&b&&a.cycle===b.cycle&&a.periodStart===b.periodStart);}
+// Deterministic ids for what is written from now on: monthly_2026-12-01, fortnightly_2026-12-16, weekly_2026-11-30.
+function _payRunId(period){return`${period.cycle}_${period.periodStart}`;}
+function _paySlipId(runId,employeeId){return`${runId}_${String(employeeId).replace(/\//g,'_')}`;}
+
+// The run and the payslips of ONE (cycle, period) — found by their fields,
+// never by id alone, so runs written before pay cycles are found too.
+function _payrollRunForPeriod(period){
+  if(!period)return null;
+  const hits=allPayrollRuns.filter(r=>_paySamePeriod(_payDocPeriod(r),period));
+  if(!hits.length)return null;
+  const id=_payRunId(period);
+  return hits.find(r=>r._id===id)||hits[0];
+}
+function _payslipsForRun(runOrPeriod){
+  const p=_payDocPeriod(runOrPeriod);
+  if(!p)return[];
+  return allPayslips.filter(s=>_paySamePeriod(_payDocPeriod(s),p)).sort((a,b)=>(a.employeeName||'').localeCompare(b.employeeName||''));
+}
+// Old month-keyed lookups, kept for what still asks by month: monthly runs only.
+function _payrollRunFor(monthKey){return _payrollRunForPeriod(_payPeriodOf('monthly',monthKey+'-01'));}
+function _payslipsFor(monthKey){return _payslipsForRun(_payPeriodOf('monthly',monthKey+'-01'));}
+// A run's status is DERIVED from its payslips (single payslips are marked paid
+// one by one without touching the run): 'draft' (no run), 'processed',
+// 'partial' (some paid) or 'paid' (every slip paid).
+function _payRunStatus(run,slips){
+  if(!run)return'draft';
+  const list=Array.isArray(slips)?slips:_payslipsForRun(run);
+  if(list.length){
+    const paid=list.filter(s=>s.status==='paid').length;
+    return paid===list.length?'paid':(paid>0?'partial':'processed');
+  }
+  return run.status==='paid'?'paid':'processed';
+}
+// An employee's PAID payslips that overlap `period`, other than the run being worked on.
+function _payPaidOverlaps(employeeId,period,slips){
+  return(slips||[]).filter(s=>{
+    if(!s||s.employeeId!==employeeId||s.status!=='paid')return false;
+    const sp=_payDocPeriod(s);
+    return !!sp&&!_paySamePeriod(sp,period)&&_payOverlap(sp,period);
+  });
 }
 
 // Calculate a payroll row for a single employee given attendance summary.
-function _computeOneRow(emp,att,policies){
+// `period` is optional: without one the row is a full MONTH, as before.
+function _computeOneRow(emp,att,policies,period){
+  const cycle=period?_payCycleOf(period.cycle):'monthly';
   const wd=(policies&&policies.workingDaysPerMonth)||30;
   const present=att?(att.present||0):0;
   const late=att?(att.late||0):0;
   const actualAbsent=att?(att.absent||0):0;
   const lateAbsentEquivalent=Math.floor(late/3);
   const effectiveAbsentDays=actualAbsent+lateAbsentEquivalent;
+  // What the period pays. The daily rate is always the MONTHLY figure over the
+  // policy's working days, so a day costs the same on every cycle.
+  const basePay=_payBase(emp.basicSalary||0,cycle);
   const dailyRate=(emp.basicSalary||0)/wd;
-  const absentDeduction=Math.round(effectiveAbsentDays*dailyRate);
-  const grossSalary=Math.max(0,Math.round((emp.basicSalary||0)-absentDeduction));
-  const advanceDeduction=Math.max(0,Math.round(emp.advanceBalance||0));
-  const loanDeduction=Math.max(0,Math.round(emp.loanMonthlyDeduction||0));
-  const purchasingDeduction=Math.max(0,Math.round(emp.purchasingDeduction||0));
+  const absentDeduction=Math.min(Math.round(effectiveAbsentDays*dailyRate),basePay);
+  const grossSalary=Math.max(0,Math.round(basePay-absentDeduction));
+  // Purchasing is a monthly figure: charged in proportion on a shorter cycle.
+  const purchasingDeduction=Math.max(0,_payProrate(emp.purchasingDeduction||0,cycle));
   const otherDeductions=0;
+  // What the pay can still carry once purchasing/other are taken: the advance
+  // goes first, then the loan. Neither is taken beyond its balance or the pay,
+  // and what is taken is exactly what the balances drop by when it is paid.
+  const available=Math.max(0,grossSalary-purchasingDeduction-otherDeductions);
+  const advanceBalance=Math.max(0,Math.round(emp.advanceBalance||0));
+  const advanceDeduction=Math.min(advanceBalance,available);
+  const loanBalance=Math.max(0,Math.round(emp.loanBalance||0));
+  const loanMonthly=Math.max(0,Math.round(emp.loanMonthlyDeduction||0));
+  const installment=loanMonthly>0?_payProrate(loanMonthly,cycle):0;
+  const loanDeduction=Math.max(0,Math.min(installment,loanBalance,available-advanceDeduction));
+  // A loan with no fixed installment is "variable": the owner types the amount on the payslip.
+  const loanVariable=loanBalance>0&&loanMonthly<=0;
   const totalDeductions=advanceDeduction+loanDeduction+purchasingDeduction+otherDeductions;
   const netPayable=Math.max(0,Math.round(grossSalary-totalDeductions));
   return{
@@ -1673,7 +1859,7 @@ function _computeOneRow(emp,att,policies){
     designation:emp.designation||'',
     department:emp.department||'',
     paygrade:emp.paygrade||'',
-    basicSalary:emp.basicSalary||0,
+    basicSalary:cycle==='monthly'?(emp.basicSalary||0):basePay,
     workingDays:wd,
     presentDays:present,
     lateDays:late,
@@ -1689,18 +1875,36 @@ function _computeOneRow(emp,att,policies){
     otherDeductions,
     totalDeductions,
     netPayable,
-    k40UserId:emp.k40UserId||''
+    k40UserId:emp.k40UserId||'',
+    monthlyBasic:emp.basicSalary||0,
+    cycle,
+    loanVariable
   };
 }
 
-// Compute live preview rows for a month (no DB writes). Reuses
-// _computeMonthlyAttendance from the attendance module.
-async function _computePayrollForMonth(monthKey){
+// Live preview rows for one pay period (no DB writes): active employees on
+// that cycle only. Attendance: the monthly view for a month (as ever), the
+// bounded day range for a 15-day or weekly period. opts.paidSlips (optional)
+// = the paid payslips to check for overlaps: an employee already PAID for an
+// overlapping period is left out of the rows and named in `skipped`.
+async function _computePayrollForPeriod(period,opts){
+  opts=opts||{};
+  if(!period||_payBadDay(period.periodStart)||_payBadDay(period.periodEnd))throw new Error('Pick a pay period first.');
+  const cycle=_payCycleOf(period.cycle);
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
-  const summary=await _computeMonthlyAttendance(monthKey);
-  const rows=allEmployees.filter(e=>e.status!=='inactive').map(e=>{
+  const today=_payTodayPkt();
+  const summary=cycle==='monthly'
+    ?await _computeMonthlyAttendance(period.month)
+    :await _computeAttendanceRange(period.periodStart,period.periodEnd,{today});
+  const skipped=[];
+  const rows=allEmployees.filter(e=>e.status!=='inactive'&&_payCycleOf(e)===cycle).filter(e=>{
+    if(!opts.paidSlips)return true;
+    const hits=_payPaidOverlaps(e._id,period,opts.paidSlips);
+    if(hits.length)skipped.push({employeeId:e._id,employeeName:e.name,overlaps:hits.map(h=>({slipId:h._id,periodLabel:_payDocPeriod(h).label}))});
+    return !hits.length;
+  }).map(e=>{
     const att=summary&&summary.byEmp&&summary.byEmp[e._id];
-    return _computeOneRow(e,att,policies);
+    return Object.assign(_computeOneRow(e,att,policies,period),{month:period.month,periodStart:period.periodStart,periodEnd:period.periodEnd,periodLabel:period.label});
   }).sort((a,b)=>(a.employeeName||'').localeCompare(b.employeeName||''));
   const totals=rows.reduce((acc,r)=>({
     basic:acc.basic+r.basicSalary,
@@ -1711,35 +1915,88 @@ async function _computePayrollForMonth(monthKey){
     deductions:acc.deductions+r.totalDeductions,
     net:acc.net+r.netPayable
   }),{basic:0,gross:0,advance:0,loan:0,other:0,deductions:0,net:0});
-  return{rows,totals,monthKey};
+  return{rows,totals,monthKey:period.month,period,cycle,today,
+    noPunchDays:(summary&&summary.noPunchDays)||[],
+    notFinished:period.periodEnd>=today,
+    skipped};
+}
+
+// Compute live preview rows for a month (no DB writes). Monthly, as before.
+async function _computePayrollForMonth(monthKey){
+  return _computePayrollForPeriod(_payPeriodOf('monthly',monthKey+'-01'));
+}
+
+// ── Payroll page (Dec 2026, pay cycles) ─────────────────────────────────
+// Which cycle and which period the page shows. They live here (not in
+// shared.js) and survive every re-render; an empty key = the current period.
+let _payrollCycle='monthly',_payrollPeriodKey='';
+let _payRenderSeq=0,_payProcessBusy=false;
+const _PAY_TX_MAX=450; // one Firestore transaction carries at most 500 writes
+
+// The period the page is on. A future period is never honoured.
+function _payCurrentPeriod(){
+  const today=_payTodayPkt(),cycle=_payCycleOf(_payrollCycle);
+  const p=_payrollPeriodKey?_payPeriodOf(cycle,_payrollPeriodKey):null;
+  return(p&&p.periodStart<=today)?p:_payPeriodOf(cycle,today);
+}
+// The selector's periods, newest first; the selected one is always among them.
+function _payPeriodChoices(selected){
+  const list=_payPeriodList(selected.cycle);
+  if(!list.some(p=>p.periodStart===selected.periodStart)){list.push(selected);list.sort((a,b)=>b.periodStart.localeCompare(a.periodStart));}
+  return list;
+}
+function _payDayShort(k){const[,m,d]=String(k).split('-').map(Number);return`${d} ${_PAY_MON[m-1]}`;}
+// What to check before processing, as plain sentences (callers escape them
+// before drawing): working days nobody punched, a period that is not over,
+// and people left out because they were already paid for overlapping days.
+function _payWarningLines(period,w){
+  const out=[];
+  const n=(w.noPunchDays||[]).length;
+  if(n)out.push(`${n} working day${n===1?'':'s'} in this period ${n===1?'has':'have'} no attendance for anyone: ${w.noPunchDays.map(_payDayShort).join(', ')}. Every tracked employee is counted absent on ${n===1?'that day':'those days'}.`);
+  if(w.notFinished)out.push(`${period.label} isn't over yet — it ends ${_payDayShort(period.periodEnd)}. Today counts as a working day, so anyone who hasn't punched in yet is counted absent.`);
+  const sk=w.skipped||[];
+  if(sk.length)out.push(`Skipped — already paid for an overlapping period: ${sk.map(x=>`${x.employeeName||'—'} (${x.overlaps.map(o=>o.periodLabel).join(', ')})`).join('; ')}.`);
+  return out;
+}
+function _payWarningsHTML(lines){
+  if(!lines.length)return'';
+  return`<div role="status" style="border-left:3px solid var(--accent-warning);background:var(--accent-warning-soft);padding:10px 14px;border-radius:8px;margin-bottom:14px">
+    <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--accent-warning)">Check before processing</div>
+    <ul style="margin:6px 0 0 18px;padding:0;font-size:13px;color:var(--text)">${lines.map(l=>`<li style="margin:2px 0">${_hrmEsc(l)}</li>`).join('')}</ul>
+  </div>`;
+}
+function _payRerender(){
+  const m=document.getElementById('main-content');
+  if(m){m.innerHTML=renderPayrollPage();_payrollAfterRender();}
 }
 
 function renderPayrollPage(){
   if(!_canViewPayroll())return'<div class="empty">Payroll is restricted to Afnan, Ammar and Mustafa.</div>';
-  const months=[];
-  const now=new Date();
-  for(let i=0;i<12;i++){
-    const d=new Date(now.getFullYear(),now.getMonth()-i,1);
-    const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
-    months.push({key,lbl:d.toLocaleDateString('en-GB',{month:'long',year:'numeric'})});
-  }
-  const run=_payrollRunFor(_payrollMonth);
-  const status=run?run.status:'draft';
-  const statusBadgeBg=status==='paid'?'var(--accent-success-soft)':status==='processed'?'var(--accent-warning-soft)':'#F0F0F0';
-  const statusBadgeFg=status==='paid'?'var(--accent-success)':status==='processed'?'var(--accent-warning)':'#555';
-  const statusLabel=status==='paid'?'Paid':status==='processed'?'Processed':'Draft';
+  const period=_payCurrentPeriod();
+  const cyc=HRM_PAY_CYCLES[period.cycle];
+  const periods=_payPeriodChoices(period);
+  const run=_payrollRunForPeriod(period);
+  const slips=run?_payslipsForRun(run):[];
+  const status=_payRunStatus(run,slips);
+  const statusBadgeBg=status==='paid'?'var(--accent-success-soft)':(status==='processed'||status==='partial')?'var(--accent-warning-soft)':'#F0F0F0';
+  const statusBadgeFg=status==='paid'?'var(--accent-success)':(status==='processed'||status==='partial')?'var(--accent-warning)':'#555';
+  const statusLabel=status==='paid'?'Paid':status==='partial'?'Partly paid':status==='processed'?'Processed':'Draft';
   const canProcess=_canProcessPayroll();
+  const paidAt=status==='paid'?((run&&run.paidAt)||slips.reduce((a,s)=>Math.max(a,s.paidAt||0),0)):0;
   const head=`<div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">
     <div>
       <div class="page-title"><span class="page-title-icon">${_icon('money',22)}</span> Payroll · تنخواہ</div>
-      <div class="page-sub">Process and manage monthly salaries</div>
+      <div class="page-sub">Process and manage ${cyc.adj} salaries</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <select id="payroll-month" onchange="window.payrollSetMonth(this.value)" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:14px">
-        ${months.map(m=>`<option value="${m.key}" ${m.key===_payrollMonth?'selected':''}>${m.lbl}</option>`).join('')}
+      <select id="payroll-cycle" aria-label="Pay cycle" onchange="window.payrollSetCycle(this.value)" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:14px">
+        ${Object.keys(HRM_PAY_CYCLES).map(k=>`<option value="${k}" ${k===period.cycle?'selected':''}>${HRM_PAY_CYCLES[k].label}</option>`).join('')}
       </select>
-      ${canProcess&&(!run||run.status!=='paid')?`<button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.processPayroll()">${run?'Re-process Month':'Process Month'}</button>`:''}
-      ${canProcess&&run&&run.status==='paid'?`<span style="font-size:12px;color:var(--muted);background:var(--soft);border:1px solid var(--border);padding:8px 12px;border-radius:8px;display:inline-flex;align-items:center;gap:6px">🔒 Locked &mdash; paid ${run.paidAt?new Date(run.paidAt).toLocaleDateString('en-GB'):''}</span>`:''}
+      <select id="payroll-month" aria-label="Pay period" onchange="window.payrollSetPeriod(this.value)" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:14px">
+        ${periods.map(p=>`<option value="${p.periodStart}" ${p.periodStart===period.periodStart?'selected':''}>${p.label}</option>`).join('')}
+      </select>
+      ${canProcess&&status!=='paid'?`<button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.processPayroll()">${run?'Re-process':'Process'} ${cyc.noun}</button>`:''}
+      ${canProcess&&status==='paid'?`<span style="font-size:12px;color:var(--muted);background:var(--soft);border:1px solid var(--border);padding:8px 12px;border-radius:8px;display:inline-flex;align-items:center;gap:6px">🔒 Locked &mdash; paid ${paidAt?new Date(paidAt).toLocaleDateString('en-GB'):''}</span>`:''}
     </div>
   </div>`;
   const summary=`<div id="payroll-summary" class="payroll-summary-strip" style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:20px">
@@ -1747,8 +2004,9 @@ function renderPayrollPage(){
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Gross Salary</div><div style="font-size:19px;font-weight:700;margin-top:4px" id="pr-sum-gross">—</div></div>
     <div class="card" style="padding:14px;background:var(--accent-urgent-soft)"><div style="font-size:11px;text-transform:uppercase;color:var(--accent-urgent);letter-spacing:.06em">Total Deductions</div><div style="font-size:19px;font-weight:700;margin-top:4px;color:var(--accent-urgent)" id="pr-sum-deduct">—</div></div>
     <div class="card" style="padding:14px;background:var(--accent-success-soft)"><div style="font-size:11px;text-transform:uppercase;color:var(--accent-success);letter-spacing:.06em">Net Payable</div><div style="font-size:19px;font-weight:700;margin-top:4px;color:var(--accent-success)" id="pr-sum-net">—</div></div>
-    <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Status</div><div style="font-size:15px;font-weight:600;margin-top:4px"><span style="background:${statusBadgeBg};color:${statusBadgeFg};padding:3px 10px;border-radius:10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em">${statusLabel}</span></div>${run&&run.processedAt?`<div style="font-size:11px;color:var(--muted);margin-top:6px">Processed by ${run.processedBy||'—'}<br>${new Date(run.processedAt).toLocaleString('en-GB')}</div>`:''}</div>
-  </div>`;
+    <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Status</div><div style="font-size:15px;font-weight:600;margin-top:4px"><span style="background:${statusBadgeBg};color:${statusBadgeFg};padding:3px 10px;border-radius:10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em">${statusLabel}</span></div>${run&&run.processedAt?`<div style="font-size:11px;color:var(--muted);margin-top:6px">Processed by ${_hrmEsc(run.processedBy||'—')}<br>${new Date(run.processedAt).toLocaleString('en-GB')}</div>`:''}</div>
+  </div>
+  <div id="payroll-warnings"></div>`;
   const tableShell=`<div class="card" style="padding:0;overflow:auto">
     <table class="payroll-table" style="width:100%;border-collapse:collapse;font-size:13px;min-width:1000px">
       <thead>
@@ -1776,7 +2034,7 @@ function renderPayrollPage(){
   const actions=canProcess?`<div style="display:flex;gap:10px;margin-top:20px;justify-content:flex-end;flex-wrap:wrap">
     <button class="btn-outline" onclick="window.exportPayrollPDF()" style="font-size:14px">📄 Export PDF</button>
     <button class="btn-outline" onclick="window.exportPayrollExcel()" style="font-size:14px">📊 Export Excel</button>
-    ${run&&run.status==='processed'?`<button class="btn-primary" style="width:auto;padding:8px 18px;margin-top:0" onclick="window.markAllPaid()">Mark Month as Paid</button>`:''}
+    ${run&&(status==='processed'||status==='partial')?`<button class="btn-primary" style="width:auto;padding:8px 18px;margin-top:0" onclick="window.markAllPaid()">Mark ${cyc.noun} as Paid</button>`:''}
   </div>`:'';
   return head+summary+tableShell+actions;
 }
@@ -1785,11 +2043,13 @@ async function _payrollAfterRender(){
   if(currentPage!=='hrm-payroll')return;
   const tbody=document.getElementById('payroll-tbody');
   if(!tbody)return;
-  const run=_payrollRunFor(_payrollMonth);
-  let rows,totals;
+  const seq=++_payRenderSeq; // a newer selection makes this render stale
+  const period=_payCurrentPeriod();
+  const run=_payrollRunForPeriod(period);
+  let rows,totals,warnLines=[];
   if(run){
     // Use saved payslips
-    const slips=_payslipsFor(_payrollMonth);
+    const slips=_payslipsForRun(run);
     rows=slips.map(s=>({
       ...s,
       employeeId:s.employeeId,
@@ -1809,20 +2069,29 @@ async function _payrollAfterRender(){
       deductions:a.deductions+(r.totalDeductions||0),
       net:a.net+(r.netPayable||0)
     }),{basic:0,gross:0,advance:0,loan:0,other:0,deductions:0,net:0});
+    if(_payRunStatus(run,slips)!=='paid')warnLines=_payWarningLines(period,{notFinished:period.periodEnd>=_payTodayPkt()});
   } else {
     // Live preview from current attendance + employee state
-    const calc=await _computePayrollForMonth(_payrollMonth);
+    let calc;
+    try{calc=await _computePayrollForPeriod(period,{paidSlips:allPayslips.filter(s=>s.status==='paid')});}
+    catch(e){
+      if(seq===_payRenderSeq&&currentPage==='hrm-payroll')tbody.innerHTML=`<tr><td colspan="14" style="padding:18px;text-align:center;color:var(--accent-urgent)">Could not calculate payroll: ${_hrmEsc(e.message)}</td></tr>`;
+      return;
+    }
+    if(seq!==_payRenderSeq||currentPage!=='hrm-payroll')return;
     rows=calc.rows;
     totals=calc.totals;
+    warnLines=_payWarningLines(period,calc);
   }
-  _payrollComputed={rows,totals,monthKey:_payrollMonth};
+  _payrollComputed={rows,totals,monthKey:period.month,period,cycle:period.cycle};
+  const eW=document.getElementById('payroll-warnings');if(eW)eW.innerHTML=_payWarningsHTML(warnLines);
   // Summary KPI cards
   const eC=document.getElementById('pr-sum-count');if(eC)eC.textContent=rows.length;
   const eG=document.getElementById('pr-sum-gross');if(eG)eG.textContent=_hrmFmtPKR(totals.gross);
   const eD=document.getElementById('pr-sum-deduct');if(eD)eD.textContent=_hrmFmtPKR(totals.deductions);
   const eN=document.getElementById('pr-sum-net');if(eN)eN.textContent=_hrmFmtPKR(totals.net);
   // Body rows
-  tbody.innerHTML=rows.map((r,idx)=>_payrollRowHTML(r,idx+1,!!run)).join('');
+  tbody.innerHTML=rows.length?rows.map((r,idx)=>_payrollRowHTML(r,idx+1,!!run)).join(''):`<tr><td colspan="14" style="padding:18px;text-align:center;color:var(--muted)">${run?'This run has no payslips.':`No active employees are on the ${HRM_PAY_CYCLES[period.cycle].label.toLowerCase()} cycle.`}</td></tr>`;
   // Footer totals
   const tfoot=document.getElementById('payroll-tfoot');
   if(tfoot){
@@ -1847,6 +2116,7 @@ function _payrollRowHTML(r,idx,saved){
   else if((r.advanceDeduction||0)>0&&(r.loanDeduction||0)>0)rowBg='background:var(--accent-warning-soft)';
   else if(idx%2===0)rowBg='background:var(--surface-2)';
   const statusBadge=saved&&r._status==='paid'?`<span style="background:var(--accent-success-soft);color:var(--accent-success);padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700;letter-spacing:.04em">PAID</span>`:'';
+  const loanVar=r.loanVariable&&!(r.loanDeduction>0)?`<div style="font-size:11px;color:var(--accent-warning);font-weight:600">variable</div>`:'';
   return`<tr style="${rowBg};border-bottom:1px solid var(--border)">
     <td style="padding:10px 8px">${idx}</td>
     <td style="padding:10px 8px"><div style="font-weight:600">${r.employeeName||'—'}</div><div style="font-size:12px;color:var(--muted)">${r.designation||'—'}</div></td>
@@ -1858,140 +2128,210 @@ function _payrollRowHTML(r,idx,saved){
     <td style="padding:10px 8px;text-align:center;color:var(--accent-urgent);font-weight:600">${r.effectiveAbsentDays||0}</td>
     <td style="padding:10px 8px;text-align:right;font-weight:600">${_hrmFmtPKR(r.grossSalary)}</td>
     <td style="padding:10px 8px;text-align:right;color:var(--accent-urgent)">${(r.advanceDeduction||0)>0?'- ':''}${_hrmFmtPKR(r.advanceDeduction)}</td>
-    <td style="padding:10px 8px;text-align:right">${(r.loanDeduction||0)>0?'- ':''}${_hrmFmtPKR(r.loanDeduction)}</td>
+    <td style="padding:10px 8px;text-align:right">${(r.loanDeduction||0)>0?'- ':''}${_hrmFmtPKR(r.loanDeduction)}${loanVar}</td>
     <td style="padding:10px 8px;text-align:right">${((r.otherDeductions||0)+(r.purchasingDeduction||0))>0?'- ':''}${_hrmFmtPKR((r.otherDeductions||0)+(r.purchasingDeduction||0))}</td>
     <td style="padding:10px 8px;text-align:right;font-weight:700;background:var(--accent-success-soft);color:var(--accent-success)">${_hrmFmtPKR(r.netPayable)}</td>
     <td style="padding:10px 8px;text-align:center;white-space:nowrap">${statusBadge} <button class="btn-outline" style="font-size:12px;padding:5px 10px" onclick="window.openPayslip('${r._payslipId||''}','${r.employeeId}')">View</button></td>
   </tr>`;
 }
 
-window.payrollSetMonth=function(key){
-  _payrollMonth=key;
-  const m=document.getElementById('main-content');
-  if(m){m.innerHTML=renderPayrollPage();_payrollAfterRender();}
+window.payrollSetCycle=function(cycle){
+  _payrollCycle=_payCycleOf(cycle);
+  _payrollPeriodKey='';
+  _payRerender();
 };
+window.payrollSetPeriod=function(key){
+  _payrollPeriodKey=key;
+  _payRerender();
+};
+// Older callers picked a month by its YYYY-MM key.
+window.payrollSetMonth=function(key){
+  _payrollCycle='monthly';
+  _payrollPeriodKey=key+'-01';
+  _payrollMonth=key;
+  _payRerender();
+};
+
+// The paid payslips as the server has them now (not as this tab last saw
+// them). An offline cached answer is refused: it could be missing a payment.
+async function _payFetchPaidSlips(){
+  const snap=await getDocs(query(collection(db,'payslips'),where('status','==','paid')));
+  if(snap&&snap.metadata&&snap.metadata.fromCache)throw new Error("couldn't read the latest payslips (offline?). Try again once you're connected.");
+  const fresh=snap.docs.map(d=>({...d.data(),_id:d.id}));
+  const ids=new Set(fresh.map(s=>s._id));
+  return fresh.concat(allPayslips.filter(s=>s.status==='paid'&&!ids.has(s._id)));
+}
+
+// One payslip document for a computed row.
+function _paySlipData(r,period,runId,id){
+  return{
+    id,
+    payrollRunId:runId,
+    month:period.month,
+    cycle:period.cycle,
+    periodStart:period.periodStart,
+    periodEnd:period.periodEnd,
+    periodLabel:period.label,
+    employeeId:r.employeeId,
+    employeeName:r.employeeName||'',
+    designation:r.designation,
+    department:r.department,
+    paygrade:r.paygrade,
+    basicSalary:r.basicSalary,
+    monthlyBasic:r.monthlyBasic,
+    workingDays:r.workingDays,
+    presentDays:r.presentDays,
+    lateDays:r.lateDays,
+    lateAbsentEquivalent:r.lateAbsentEquivalent,
+    effectiveAbsentDays:r.effectiveAbsentDays,
+    actualAbsentDays:r.actualAbsentDays,
+    dailyRate:r.dailyRate,
+    absentDeduction:r.absentDeduction,
+    grossSalary:r.grossSalary,
+    advanceDeduction:r.advanceDeduction,
+    loanDeduction:r.loanDeduction,
+    loanVariable:!!r.loanVariable,
+    purchasingDeduction:r.purchasingDeduction,
+    otherDeductions:r.otherDeductions,
+    totalDeductions:r.totalDeductions,
+    netPayable:r.netPayable,
+    status:'draft',
+    paidVia:'',
+    paidOn:'',
+    paidBy:'',
+    notes:'',
+    manualAdjustments:[]
+  };
+}
+
+// Write one run and its draft payslips in ONE transaction. A payslip already
+// PAID (read live inside the transaction, not trusted from memory) is never
+// overwritten or deleted; it stays in the run and in its totals. Drafts of
+// people who are no longer in the run (inactive, another cycle, skipped for an
+// overlap) are deleted. Needs a connection: a transaction cannot be queued.
+async function _payWriteRun(period,calc,existing,memSlips){
+  const runId=existing?existing._id:_payRunId(period);
+  // A run or slip written before pay cycles keeps its own id; new ones get the deterministic ids.
+  const targets=calc.rows.map(r=>{const m=memSlips.find(s=>s.employeeId===r.employeeId);return{row:r,id:m?m._id:_paySlipId(runId,r.employeeId)};});
+  const targetIds=new Set(targets.map(t=>t.id));
+  const strays=memSlips.filter(s=>!targetIds.has(s._id));
+  if(targets.length+strays.length>_PAY_TX_MAX)throw new Error(`Too many payslips for one run (${targets.length+strays.length}; the limit is ${_PAY_TX_MAX}).`);
+  const processedAt=Date.now();
+  return runTransaction(db,async tx=>{
+    const runRef=doc(db,'payroll_runs',runId);
+    const runSnap=await tx.get(runRef);
+    if(runSnap.exists()&&(runSnap.data()||{}).status==='paid')throw new Error('This period was marked paid while you were looking. Reload the page to see it.');
+    const tSnaps=[],sSnaps=[];
+    for(const t of targets)tSnaps.push(await tx.get(doc(db,'payslips',t.id)));
+    for(const s of strays)sSnaps.push(await tx.get(doc(db,'payslips',s._id)));
+    // every read is done: decide, then write
+    const written=[],kept=[],deleted=[];
+    targets.forEach((t,i)=>{
+      const live=tSnaps[i].exists()?tSnaps[i].data():null;
+      if(live&&live.status==='paid'){kept.push({...live,_id:t.id});return;}
+      const data=_paySlipData(t.row,period,runId,t.id);
+      tx.set(doc(db,'payslips',t.id),data);
+      written.push({...data,_id:t.id});
+    });
+    strays.forEach((s,i)=>{
+      if(!sSnaps[i].exists())return;
+      const live=sSnaps[i].data();
+      if(live.status==='paid'){kept.push({...live,_id:s._id});return;}
+      tx.delete(doc(db,'payslips',s._id));
+      deleted.push(s._id);
+    });
+    const all=written.concat(kept);
+    const sum=(f,list)=>(list||all).reduce((a,x)=>a+(x[f]||0),0);
+    const paidKept=kept.filter(x=>x.status==='paid');
+    const runData={
+      id:runId,
+      month:period.month,
+      year:Number(period.periodStart.slice(0,4)),
+      monthName:new Date(Number(period.periodStart.slice(0,4)),Number(period.periodStart.slice(5,7))-1,1).toLocaleDateString('en-GB',{month:'long'}),
+      cycle:period.cycle,
+      periodStart:period.periodStart,
+      periodEnd:period.periodEnd,
+      periodLabel:period.label,
+      status:'processed',
+      processedBy:session.name,
+      processedAt,
+      totalEmployees:all.length,
+      totalGrossSalary:sum('grossSalary'),
+      totalDeductions:sum('totalDeductions'),
+      totalNetPayable:sum('netPayable'),
+      totalAdvanceCleared:sum('advanceDeduction',paidKept),
+      totalLoanCleared:sum('loanDeduction',paidKept),
+      notes:''
+    };
+    tx.set(runRef,runData);
+    return{run:{...runData,_id:runId},written,kept,deleted};
+  });
+}
 
 window.processPayroll=async function(){
   if(!_canProcessPayroll())return showToast('Only Afnan or Ammar can process payroll.',true);
-  const monthKey=_payrollMonth;
-  const monthLabel=_payrollMonthLabel(monthKey);
-  const existing=_payrollRunFor(monthKey);
-  // #1B — paid lock: refuse to recompute a month that has been marked paid.
-  if(existing&&existing.status==='paid'){
-    showToast('This month is already paid and locked. Re-processing is disabled.',true);
+  if(_payProcessBusy)return;
+  const period=_payCurrentPeriod();
+  const label=period.label;
+  if(period.periodStart>_payTodayPkt())return showToast(`${label} hasn't started yet, so it can't be processed.`,true);
+  const existing=_payrollRunForPeriod(period);
+  const memSlips=_payslipsForRun(period);
+  // paid lock: a period whose payslips are all paid is not recomputed.
+  if(existing&&_payRunStatus(existing,memSlips)==='paid'){
+    showToast('This period is already paid and locked. Re-processing is disabled.',true);
     return;
   }
-  // #3 — mid-month guard: warn before processing the current month early,
-  // since un-elapsed weekdays would all count as absent.
-  const todayKey=new Date().toISOString().slice(0,7);
-  if(monthKey===todayKey){
-    const now=new Date();
-    const lastDayOfMonth=new Date(now.getFullYear(),now.getMonth()+1,0).getDate();
-    const daysRemaining=lastDayOfMonth-now.getDate();
-    if(daysRemaining>0){
-      if(!confirm(`${monthLabel} isn't over yet — ${daysRemaining} day${daysRemaining===1?'':'s'} remaining.\n\nProcessing now will count those un-elapsed days as absent for everyone, leading to over-deductions.\n\nAre you sure you want to process anyway?`))return;
-    }
-  }
-  const verb=existing?'Re-process':'Process';
-  if(!confirm(`${verb} payroll for ${monthLabel}?\n\nThis will calculate salaries from current attendance data and create draft payslips. No money is moved until you 'Mark Month as Paid'.`))return;
-  showToast('Processing payroll…');
+  _payProcessBusy=true;
   try{
-    const calc=await _computePayrollForMonth(monthKey);
-    // Wipe any existing payslips for this month
-    if(existing){
-      const existingSlips=allPayslips.filter(s=>s.month===monthKey);
-      for(const s of existingSlips){
-        try{await deleteDoc(doc(db,'payslips',s._id));}catch(_){}
-      }
-      allPayslips=allPayslips.filter(s=>s.month!==monthKey);
+    showToast('Checking attendance and payslips…');
+    let calc;
+    try{
+      // paid payslips as the server has them now, so nobody is paid twice for the same days
+      const paid=await _payFetchPaidSlips();
+      calc=await _computePayrollForPeriod(period,{paidSlips:paid});
+    }catch(e){return showToast('Payroll error: '+e.message,true);}
+    if(!calc.rows.length&&!memSlips.length){
+      return showToast(`Nothing to process for ${label}: no active employees on the ${HRM_PAY_CYCLES[period.cycle].label.toLowerCase()} cycle${calc.skipped.length?` (${calc.skipped.length} skipped because they are already paid for overlapping days)`:''}.`,true);
     }
-    // Create payroll_runs doc
-    const runRef=existing?doc(db,'payroll_runs',existing._id):doc(collection(db,'payroll_runs'));
-    const[yyyy,mm]=monthKey.split('-').map(Number);
-    const runData={
-      id:runRef.id,
-      month:monthKey,
-      year:yyyy,
-      monthName:new Date(yyyy,mm-1,1).toLocaleDateString('en-GB',{month:'long'}),
-      status:'processed',
-      processedBy:session.name,
-      processedAt:Date.now(),
-      totalEmployees:calc.rows.length,
-      totalGrossSalary:calc.totals.gross,
-      totalDeductions:calc.totals.deductions,
-      totalNetPayable:calc.totals.net,
-      totalAdvanceCleared:0,
-      totalLoanCleared:0,
-      notes:''
-    };
-    await setDoc(runRef,runData);
-    // Create payslips
-    const batch=writeBatch(db);
-    const newSlips=[];
-    for(const r of calc.rows){
-      const slipRef=doc(collection(db,'payslips'));
-      const slipData={
-        id:slipRef.id,
-        payrollRunId:runRef.id,
-        month:monthKey,
-        employeeId:r.employeeId,
-        employeeName:r.employeeName,
-        designation:r.designation,
-        department:r.department,
-        paygrade:r.paygrade,
-        basicSalary:r.basicSalary,
-        workingDays:r.workingDays,
-        presentDays:r.presentDays,
-        lateDays:r.lateDays,
-        lateAbsentEquivalent:r.lateAbsentEquivalent,
-        effectiveAbsentDays:r.effectiveAbsentDays,
-        actualAbsentDays:r.actualAbsentDays,
-        dailyRate:r.dailyRate,
-        absentDeduction:r.absentDeduction,
-        grossSalary:r.grossSalary,
-        advanceDeduction:r.advanceDeduction,
-        loanDeduction:r.loanDeduction,
-        purchasingDeduction:r.purchasingDeduction,
-        otherDeductions:r.otherDeductions,
-        totalDeductions:r.totalDeductions,
-        netPayable:r.netPayable,
-        status:'draft',
-        paidVia:'',
-        paidOn:'',
-        paidBy:'',
-        notes:'',
-        manualAdjustments:[]
-      };
-      batch.set(slipRef,slipData);
-      newSlips.push({...slipData,_id:slipRef.id});
-    }
-    await batch.commit();
-    // Update local state
-    if(existing){
-      const i=allPayrollRuns.findIndex(x=>x._id===existing._id);
-      if(i>=0)allPayrollRuns[i]={...runData,_id:runRef.id};
-    } else {
-      allPayrollRuns.unshift({...runData,_id:runRef.id});
-    }
-    allPayslips=allPayslips.concat(newSlips);
-    await logActivity('Payroll processed',`${monthLabel} — ${calc.rows.length} employees · ${_hrmFmtPKR(calc.totals.net)} net`);
-    showToast(`Payroll processed for ${monthLabel} · ${calc.rows.length} employees · ${_hrmFmtPKR(calc.totals.net)} net`);
-    const m=document.getElementById('main-content');
-    if(m){m.innerHTML=renderPayrollPage();_payrollAfterRender();}
+    const warn=_payWarningLines(period,calc);
+    const keptPaid=memSlips.filter(s=>s.status==='paid').length;
+    const verb=existing?'Re-process':'Process';
+    const msg=[`${verb} payroll for ${label}?`,''];
+    if(warn.length){msg.push('Please check:');warn.forEach(l=>msg.push('• '+l));msg.push('');}
+    if(keptPaid)msg.push(`${keptPaid} payslip${keptPaid===1?'':'s'} already paid will be kept exactly as they are.`,'');
+    msg.push("This will calculate salaries from current attendance data and create draft payslips. No money is moved until you mark them paid.");
+    if(!confirm(msg.join('\n')))return;
+    showToast('Processing payroll…');
+    const res=await _payWriteRun(period,calc,existing,memSlips);
+    // Update local state only now that the transaction committed
+    const gone=new Set(res.deleted);
+    allPayslips=allPayslips.filter(s=>!gone.has(s._id));
+    res.written.concat(res.kept).forEach(sl=>{
+      const i=allPayslips.findIndex(x=>x._id===sl._id);
+      if(i>=0)allPayslips[i]=sl;else allPayslips.push(sl);
+    });
+    const ri=allPayrollRuns.findIndex(x=>x._id===res.run._id);
+    if(ri>=0)allPayrollRuns[ri]=res.run;else allPayrollRuns.unshift(res.run);
+    const net=res.run.totalNetPayable;
+    await logActivity('Payroll processed',`${label} — ${res.run.totalEmployees} employees · ${_hrmFmtPKR(net)} net`);
+    showToast(`Payroll processed for ${label} · ${res.run.totalEmployees} employees · ${_hrmFmtPKR(net)} net${calc.skipped.length?` · ${calc.skipped.length} skipped (already paid)`:''}`);
+    _payRerender();
   }catch(e){showToast('Payroll error: '+e.message,true);}
+  finally{_payProcessBusy=false;}
 };
 
 window.markAllPaid=async function(){
   if(!_canProcessPayroll())return showToast('Only Afnan or Ammar can mark payroll paid.',true);
-  const monthKey=_payrollMonth;
-  const run=_payrollRunFor(monthKey);
+  const period=_payCurrentPeriod();
+  const run=_payrollRunForPeriod(period);
   if(!run||run.status!=='processed')return showToast('Process the month first.',true);
-  const slips=_payslipsFor(monthKey);
+  // a payslip that is already paid has already moved its balances: never apply it again
+  const slips=_payslipsForRun(run).filter(s=>s.status!=='paid');
   if(!slips.length)return showToast('No payslips to mark paid.',true);
   const totalNet=slips.reduce((s,x)=>s+(x.netPayable||0),0);
   const totalAdv=slips.reduce((s,x)=>s+(x.advanceDeduction||0),0);
   const totalLoan=slips.reduce((s,x)=>s+(x.loanDeduction||0),0);
-  if(!confirm(`Mark all ${slips.length} employees paid for ${_payrollMonthLabel(monthKey)}?\n\n• Each payslip status → paid\n• Advance balances cleared (− ${_hrmFmtPKR(totalAdv)})\n• Loan balances reduced (− ${_hrmFmtPKR(totalLoan)})\n• Net disbursed: ${_hrmFmtPKR(totalNet)}\n• Payroll for this month is then locked.`))return;
+  if(!confirm(`Mark all ${slips.length} employees paid for ${period.label}?\n\n• Each payslip status → paid\n• Advance balances cleared (− ${_hrmFmtPKR(totalAdv)})\n• Loan balances reduced (− ${_hrmFmtPKR(totalLoan)})\n• Net disbursed: ${_hrmFmtPKR(totalNet)}\n• Payroll for this month is then locked.`))return;
   showToast('Marking payroll paid…');
   try{
     const paidAt=Date.now();
@@ -2020,7 +2360,7 @@ window.markAllPaid=async function(){
     });
     const i=allPayrollRuns.findIndex(x=>x._id===run._id);
     if(i>=0){allPayrollRuns[i]={...allPayrollRuns[i],status:'paid',totalAdvanceCleared:totalAdv,totalLoanCleared:totalLoan,paidAt,paidBy:session.name};}
-    await logActivity('Payroll paid',`${_payrollMonthLabel(monthKey)} — ${slips.length} employees · ${_hrmFmtPKR(totalNet)} net`);
+    await logActivity('Payroll paid',`${period.label} — ${slips.length} employees · ${_hrmFmtPKR(totalNet)} net`);
     showToast(`${slips.length} employees marked paid · ${_hrmFmtPKR(totalNet)}`);
     const m=document.getElementById('main-content');
     if(m){m.innerHTML=renderPayrollPage();_payrollAfterRender();}
@@ -2034,11 +2374,11 @@ window.openPayslip=function(slipId,employeeId){
     slip=allPayslips.find(s=>s._id===slipId);
   } else if(_payrollComputed){
     const r=_payrollComputed.rows.find(x=>x.employeeId===employeeId);
-    if(r)slip={...r,month:_payrollMonth,status:'preview',_id:''};
+    if(r)slip={...r,status:'preview',_id:''};
   }
   if(!slip)return showToast('Payslip not found.',true);
   _payslipViewingId=slip._id||employeeId;
-  const monthLabel=_payrollMonthLabel(slip.month||_payrollMonth);
+  const monthLabel=(_payDocPeriod(slip)||_payCurrentPeriod()).label;
   const pgClass=(slip.paygrade||'').toLowerCase();
   const isPreview=slip.status==='preview';
   const isPaid=slip.status==='paid';
@@ -2112,7 +2452,7 @@ window.markPayslipPaid=async function(slipId){
   const slip=allPayslips.find(s=>s._id===slipId);
   if(!slip)return;
   if(slip.status==='paid')return showToast('Already paid.');
-  if(!confirm(`Mark ${slip.employeeName} paid for ${_payrollMonthLabel(slip.month)}?\nNet: ${_hrmFmtPKR(slip.netPayable)}\nAdvance cleared: ${_hrmFmtPKR(slip.advanceDeduction)}\nLoan cleared: ${_hrmFmtPKR(slip.loanDeduction)}`))return;
+  if(!confirm(`Mark ${slip.employeeName} paid for ${(_payDocPeriod(slip)||{label:slip.month}).label}?\nNet: ${_hrmFmtPKR(slip.netPayable)}\nAdvance cleared: ${_hrmFmtPKR(slip.advanceDeduction)}\nLoan cleared: ${_hrmFmtPKR(slip.loanDeduction)}`))return;
   try{
     const paidOn=new Date().toISOString().split('T')[0];
     const paidAt=Date.now();
@@ -2145,7 +2485,7 @@ window.editPayslip=function(slipId){
   back.onclick=ev=>{ if(ev.target===back)window.hrmCloseModal(); };
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:520px">
     <h3>Edit Payslip — ${s.employeeName}</h3>
-    <div class="sub">${_payrollMonthLabel(s.month)} · Manual override (logs original values)</div>
+    <div class="sub">${(_payDocPeriod(s)||{label:'—'}).label} · Manual override (logs original values)</div>
     <div class="hrm-grid-2">
       <div class="field"><label>Present Days</label><input id="ps-present" type="number" value="${s.presentDays||0}"></div>
       <div class="field"><label>Late Days</label><input id="ps-late" type="number" value="${s.lateDays||0}"></div>
@@ -2179,7 +2519,8 @@ window.savePayslipEdit=async function(slipId){
   const newOther=num('ps-other');
   const bonus=num('ps-bonus');
   const wd=s.workingDays||30;
-  const dailyRate=Math.round((s.basicSalary||0)/wd);
+  // a slip's basicSalary is the PERIOD pay; a day costs the monthly figure over the working days
+  const dailyRate=Math.round(((s.monthlyBasic!=null?s.monthlyBasic:s.basicSalary)||0)/wd);
   const newAbsentDed=Math.round(newAbsent*dailyRate);
   const newGross=Math.max(0,Math.round((s.basicSalary||0)-newAbsentDed+bonus));
   const newTotalDed=newAdv+newLoan+newOther;
@@ -2213,9 +2554,9 @@ window.savePayslipEdit=async function(slipId){
     await updateDoc(doc(db,'payslips',slipId),update);
     Object.assign(s,update);
     // Recompute the run-level totals
-    const run=_payrollRunFor(s.month);
+    const run=_payrollRunForPeriod(_payDocPeriod(s));
     if(run){
-      const slips=_payslipsFor(s.month);
+      const slips=_payslipsForRun(run);
       const newTotals={
         gross:slips.reduce((a,x)=>a+(x.grossSalary||0),0),
         deductions:slips.reduce((a,x)=>a+(x.totalDeductions||0),0),
@@ -2315,7 +2656,7 @@ window.downloadPayslipPDF=function(slipId,employeeId){
   if(slipId)slip=allPayslips.find(s=>s._id===slipId);
   else if(_payrollComputed){
     const r=_payrollComputed.rows.find(x=>x.employeeId===employeeId);
-    if(r)slip={...r,month:_payrollMonth};
+    if(r)slip={...r,month:r.month||_payCurrentPeriod().month};
   }
   if(!slip)return showToast('Payslip not found.',true);
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
