@@ -1,0 +1,533 @@
+/* Groovy Operations — payroll-core.js (Phase B, B1)
+   The decisions of individual payroll, as PURE functions: who is payable, which periods are due and when they are paid,
+   how far someone is paid through, which days attendance counts for, and what one payslip says. Plain classic script,
+   NO import/export, no DOM, no database, no clock and no session: every input is an argument (the callers pass `today`).
+   Everything here is prefixed `pcore` (top-level names are shared by every classic script).
+
+   Loaded right AFTER js/hrm.js. It calls these hrm.js helpers at CALL time only (never while loading):
+   _payPeriodOf, _payDayNum, _payAddDays, _payDocPeriod, _paySamePeriod, _payOverlap, _payProrate, _payCycleOf,
+   _payRunId, _paySlipId, _computeOneRow.
+
+   Days are 'YYYY-MM-DD' strings (compared as text), money is whole rupees, "today" is the Pakistan day the caller computed.
+   Two periods that TOUCH (one ends on the 15th, the next starts on the 16th) never overlap: hrm.js's _payOverlap needs
+   shared days, and the coverage code here merges touching ranges instead of treating them as a clash.
+
+   Public API (the names and argument orders are fixed; other files code against them):
+     pcorePolicy(policies)                         the six Phase B policy keys (+ workingDaysPerMonth), out-of-range -> default
+     pcoreStartDay(emp,pol)                        first due period start for a person, or null
+     pcorePayDay(period,pol)                       the day a period is paid
+     pcoreAttendanceWindow(period,today,pol)       which days attendance counts for (treatment counted|ignored|partly)
+     pcoreDueState(period,today,pol,paidSlips,empId)   paid|covered|blocked|due|upcoming (+ payDay, overdue)
+     pcorePaidThrough(slips,startDay)              contiguous paid coverage from the start day
+     pcorePersonPlan(emp,slips,today,pol)          every period of one person with its state
+     pcoreStripCounts(emps,slipsByEmp,refDay,pol)  {n,m,refDay,paidIds,unpaidIds}: "N of M paid through <refDay>"
+     pcorePrevMonthEnd(today)                      last day of the previous calendar month
+     pcoreDueCount(emps,slipsByEmp,today,pol)      how many people have a due period
+     pcorePayable(emp)                             {ok,reason}
+     pcoreGradeFor(amount,paygrades)               the grade key whose band holds the amount, or ''
+     pcoreComputeSlip(emp,att,pol,period,input,ctx)  the payslip document fields (see the function)
+     pcoreValidatePaid(input,slip,today)           checks "paid on" and "handed over by"
+     PCORE_LOAN_CALC_FIELDS, pcoreLoanIsLegacy(loan)
+*/
+
+// A loan is LEGACY unless it carries calculated-installment fields. Phase C will write these three; Phase B never does, so
+// every loan that exists today is legacy. One list, so the day Phase C lands it is one edit. (Owner answer 5.)
+const PCORE_LOAN_CALC_FIELDS=['calcInstallment','calcMonths','gradeAtApproval'];
+
+/* Exact reading: a loan is legacy when NONE of PCORE_LOAN_CALC_FIELDS holds a value (null, undefined and '' count as
+   "no value"). A loan with at least one calculated field is NOT legacy, even if the others are missing. The other half of the
+   owner's rule ("created before Phase C went live") cannot be judged here (there is no go-live date in Phase B), and every loan
+   written before Phase C has none of the fields anyway, so the field test alone is the rule. No loan at all: legacy. */
+function pcoreLoanIsLegacy(loan){
+  if(!loan||typeof loan!=='object')return true;
+  return !PCORE_LOAN_CALC_FIELDS.some(f=>loan[f]!==undefined&&loan[f]!==null&&loan[f]!=='');
+}
+
+// ── small day helpers (own, so this file's date maths does not depend on any other helper's rounding) ─────────────────────
+function _pcoreOk(k){return typeof k==='string'&&!isNaN(_payDayNum(k));}
+function _pcorePad(n){return(n<10?'0':'')+n;}
+function _pcoreKey(y,m,d){return y+'-'+_pcorePad(m)+'-'+_pcorePad(d);}
+function _pcoreParts(k){return[Number(k.slice(0,4)),Number(k.slice(5,7)),Number(k.slice(8,10))];}
+function _pcoreMonthLast(y,m){return new Date(Date.UTC(y,m,0)).getUTCDate();} // m is 1-12
+function _pcoreDow(k){return new Date(_payDayNum(k)*86400000).getUTCDay();}   // 0 = Sunday
+function _pcoreMax(a,b){return a>b?a:b;}
+
+// A whole number in [min,max]; a number or a numeric string. Anything else (null, text, a fraction, out of range) = def.
+function _pcoreIntIn(v,min,max,def){
+  let n=v;
+  if(typeof v==='string'&&/^\s*\d+\s*$/.test(v))n=Number(v);
+  if(typeof n!=='number'||!isFinite(n)||Math.floor(n)!==n||n<min||n>max)return def;
+  return n;
+}
+
+// ── policy ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const PCORE_POLICY_DEFAULTS={
+  payrollStartDate:'2026-11-01',
+  attendanceCountsFrom:'',
+  payDayMonthly:5,
+  payDayFortnightlyFirst:15,
+  payDayFortnightlySecond:5,
+  payDayWeeklyWeekday:2,
+  workingDaysPerMonth:30
+};
+/* The Phase B keys of hrm_policies/main, each checked on its own; a missing, wrong-typed or out-of-range value becomes the
+   default (payrollStartDate '2026-11-01'; attendanceCountsFrom '' = never; pay day of the NEXT month 1-28 for monthly and for
+   the 16-end half; day 15-28 of the SAME month for the 1-15 half; weekday 0=Sun..6=Sat for weekly). workingDaysPerMonth rides
+   along (a positive number, else 30 — what _computeOneRow already falls back to). Idempotent: pcorePolicy(pcorePolicy(x)) equals
+   pcorePolicy(x), so a function may normalise whatever it is handed. */
+function pcorePolicy(policies){
+  const p=(policies&&typeof policies==='object')?policies:{};
+  const D=PCORE_POLICY_DEFAULTS;
+  const wd=typeof p.workingDaysPerMonth==='number'&&isFinite(p.workingDaysPerMonth)&&p.workingDaysPerMonth>0?p.workingDaysPerMonth:D.workingDaysPerMonth;
+  return{
+    payrollStartDate:_pcoreOk(p.payrollStartDate)?p.payrollStartDate:D.payrollStartDate,
+    attendanceCountsFrom:_pcoreOk(p.attendanceCountsFrom)?p.attendanceCountsFrom:'',
+    payDayMonthly:_pcoreIntIn(p.payDayMonthly,1,28,D.payDayMonthly),
+    payDayFortnightlyFirst:_pcoreIntIn(p.payDayFortnightlyFirst,15,28,D.payDayFortnightlyFirst),
+    payDayFortnightlySecond:_pcoreIntIn(p.payDayFortnightlySecond,1,28,D.payDayFortnightlySecond),
+    payDayWeeklyWeekday:_pcoreIntIn(p.payDayWeeklyWeekday,0,6,D.payDayWeeklyWeekday),
+    workingDaysPerMonth:wd
+  };
+}
+
+// ── who can be paid ─────────────────────────────────────────────────────────────────────────────────────────────────────
+/* {ok,reason}. Reasons, in the order they are judged: 'inactive' (status 'inactive'), 'off-payroll' (onPayroll false),
+   'piece-later' (payType 'piece': piece pay arrives in a later phase), 'no-basic' (a fixed salary of 0 or less). A stored
+   document with no payType is 'fixed' and with no onPayroll is on payroll (nothing was migrated). */
+function pcorePayable(emp){
+  if(!emp||typeof emp!=='object')return{ok:false,reason:'inactive'};
+  if(emp.status==='inactive')return{ok:false,reason:'inactive'};
+  if(emp.onPayroll===false)return{ok:false,reason:'off-payroll'};
+  if(emp.payType==='piece')return{ok:false,reason:'piece-later'};
+  if(!(Number(emp.basicSalary)>0))return{ok:false,reason:'no-basic'};
+  return{ok:true,reason:''};
+}
+
+/* The grade key whose salaryMin..salaryMax band holds the amount (rounded to a whole rupee first); '' for 0, a negative,
+   a non-number, no paygrades, or an amount that falls between bands. Bands are tried lowest salaryMin first. The bands'
+   own `active` flag is ignored (the shipped defaults carry active:false on all of them; it means "auto-increment on"). */
+function pcoreGradeFor(amount,paygrades){
+  const a=Math.round(Number(amount));
+  if(!isFinite(a)||a<=0||!paygrades||typeof paygrades!=='object')return'';
+  const keys=Object.keys(paygrades).filter(k=>{const g=paygrades[k];return g&&typeof g==='object'&&isFinite(Number(g.salaryMin))&&isFinite(Number(g.salaryMax));});
+  keys.sort((x,y)=>Number(paygrades[x].salaryMin)-Number(paygrades[y].salaryMin));
+  for(let i=0;i<keys.length;i++){
+    const g=paygrades[keys[i]];
+    if(a>=Number(g.salaryMin)&&a<=Number(g.salaryMax))return keys[i];
+  }
+  return'';
+}
+
+// ── start day and pay day ───────────────────────────────────────────────────────────────────────────────────────────────
+/* The start of the first period a person is paid for: the period (of their cycle) that CONTAINS the later of their join
+   date and payrollStartDate. A join date that is not a real day, or that the caller marked provisional (`emp.provisional ===
+   true`: hrm.js's _isProvisionalJoinDate said it is a seeded placeholder), counts for nothing. null for no employee. */
+function pcoreStartDay(emp,pol){
+  if(!emp||typeof emp!=='object')return null;
+  pol=pcorePolicy(pol);
+  const join=(emp.provisional!==true&&_pcoreOk(emp.joinDate))?emp.joinDate:'';
+  const from=_pcoreMax(join,pol.payrollStartDate);
+  const p=_payPeriodOf(_payCycleOf(emp),from);
+  return p?p.periodStart:null;
+}
+
+/* The day a period is paid. Monthly: payDayMonthly of the month after the period. 15 days: the 1-15 half on
+   payDayFortnightlyFirst of the same month (clamped to the month's last day), the 16-end half on payDayFortnightlySecond of
+   the next month. Weekly: the first payDayWeeklyWeekday strictly after the period's last day (a Sunday: Tuesday = +2, Sunday
+   = +7). '' for a period with no real days. */
+function pcorePayDay(period,pol){
+  if(!period||!_pcoreOk(period.periodStart)||!_pcoreOk(period.periodEnd))return'';
+  pol=pcorePolicy(pol);
+  const cycle=_payCycleOf(period.cycle);
+  const[ey,em]=_pcoreParts(period.periodEnd);
+  const nextMonth=(y,m,d)=>m===12?_pcoreKey(y+1,1,d):_pcoreKey(y,m+1,d);
+  if(cycle==='weekly'){
+    const gap=((pol.payDayWeeklyWeekday-_pcoreDow(period.periodEnd)+7)%7)||7;
+    return _payAddDays(period.periodEnd,gap);
+  }
+  if(cycle==='fortnightly'){
+    if(_pcoreParts(period.periodStart)[2]<=15)return _pcoreKey(ey,em,Math.min(pol.payDayFortnightlyFirst,_pcoreMonthLast(ey,em)));
+    return nextMonth(ey,em,pol.payDayFortnightlySecond);
+  }
+  return nextMonth(ey,em,pol.payDayMonthly);
+}
+
+// ── attendance window ───────────────────────────────────────────────────────────────────────────────────────────────────
+/* Which days of a period attendance counts for. `to` is the last day that can be judged: the period's end, or YESTERDAY while
+   `today` is still inside the period (the 15th rule: a 1-15 slip made on the 15th never counts the 15th as an absence;
+   a bad `today` is read as "after the period"). treatment:
+     'ignored' — attendanceCountsFrom blank, later than `to`, or nothing to judge yet: counted range empty, uncounted = the
+                 period up to `to`;
+     'counted' — attendanceCountsFrom on/before the period's start: counted = periodStart..to;
+     'partly'  — attendanceCountsFrom inside the period: counted = from..to, uncounted = periodStart..the day before.
+   Ranges are '' when empty. uncountedWorkdays = the non-Sunday days in the uncounted range (the cap for unpaid days typed
+   by hand). */
+function pcoreAttendanceWindow(period,today,pol){
+  pol=pcorePolicy(pol);
+  const out={treatment:'ignored',countsFrom:pol.attendanceCountsFrom,to:'',countedFrom:'',countedTo:'',uncountedFrom:'',uncountedTo:'',uncountedWorkdays:0};
+  if(!period||!_pcoreOk(period.periodStart)||!_pcoreOk(period.periodEnd))return out;
+  const ps=period.periodStart,pe=period.periodEnd;
+  const to=(_pcoreOk(today)&&today<=pe)?_payAddDays(today,-1):pe;
+  out.to=to;
+  if(to<ps)return out;                                   // nothing of the period can be judged yet
+  const cf=pol.attendanceCountsFrom;
+  if(!cf||cf>to){out.uncountedFrom=ps;out.uncountedTo=to;}
+  else if(cf<=ps){out.treatment='counted';out.countedFrom=ps;out.countedTo=to;}
+  else{out.treatment='partly';out.countedFrom=cf;out.countedTo=to;out.uncountedFrom=ps;out.uncountedTo=_payAddDays(cf,-1);}
+  if(out.uncountedFrom){
+    let n=0;
+    for(let d=out.uncountedFrom,i=0;d<=out.uncountedTo&&i<400;d=_payAddDays(d,1),i++)if(_pcoreDow(d)!==0)n++;
+    out.uncountedWorkdays=n;
+  }
+  return out;
+}
+
+// ── paid coverage ───────────────────────────────────────────────────────────────────────────────────────────────────────
+// The period of a PAID payslip of any shape (a slip from before pay cycles is a whole month), or null.
+function _pcorePaidPeriod(s){
+  if(!s||s.status!=='paid')return null;
+  const p=_payDocPeriod(s);
+  return(p&&_pcoreOk(p.periodStart)&&_pcoreOk(p.periodEnd))?p:null;
+}
+// Sorted, merged day ranges. Ranges that touch (end 15th, next starts 16th) merge: they cover consecutive days.
+function _pcoreMerge(ranges){
+  const r=ranges.slice().sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:(a[1]<b[1]?-1:a[1]>b[1]?1:0));
+  const out=[];
+  r.forEach(x=>{
+    const last=out[out.length-1];
+    if(last&&x[0]<=_payAddDays(last[1],1)){if(x[1]>last[1])last[1]=x[1];}
+    else out.push([x[0],x[1]]);
+  });
+  return out;
+}
+function _pcoreSlipsOf(slips,empId){
+  return(Array.isArray(slips)?slips:[]).filter(s=>s&&typeof s==='object'&&(!empId||s.employeeId===undefined||s.employeeId===null||s.employeeId===empId));
+}
+
+/* How far one person is paid, from their start day, judged by DAYS covered by PAID payslips (status 'paid': outside payments,
+   legacy monthly slips and any cycle included; drafts and approved slips never count). Only coverage that is contiguous from
+   startDay counts, so a missed period shows as a gap instead of being hidden by a later payment. Touching periods are
+   contiguous (1-15 then 16-30). Returns:
+     paidThrough    last day paid for without a gap since startDay, or null when startDay itself is unpaid
+     latestPaidEnd  the latest end among the paid periods that reach startDay or later (null when none)
+     gaps           [{from,to}] unpaid day ranges between startDay and latestPaidEnd
+     count          how many paid slips were used (those ending on/after startDay)
+   A period ending before startDay is ignored; one that straddles it counts. */
+function pcorePaidThrough(slips,startDay){
+  const none={paidThrough:null,latestPaidEnd:null,gaps:[],count:0};
+  if(!_pcoreOk(startDay))return none;
+  const ps=[];
+  (Array.isArray(slips)?slips:[]).forEach(s=>{
+    const p=_pcorePaidPeriod(s);
+    if(p&&p.periodEnd>=startDay)ps.push(p);
+  });
+  if(!ps.length)return none;
+  ps.sort((a,b)=>a.periodStart<b.periodStart?-1:a.periodStart>b.periodStart?1:(a.periodEnd<b.periodEnd?-1:a.periodEnd>b.periodEnd?1:0));
+  let cursor=startDay,latest=ps[0].periodEnd;
+  ps.forEach(p=>{if(p.periodEnd>latest)latest=p.periodEnd;});
+  for(let i=0;i<ps.length;i++){
+    const p=ps[i];
+    if(p.periodEnd<cursor)continue;                       // already inside what is covered
+    if(p.periodStart>cursor)break;                        // a gap: the walk stops here
+    cursor=_payAddDays(p.periodEnd,1);
+  }
+  const merged=_pcoreMerge(ps.map(p=>[p.periodStart<startDay?startDay:p.periodStart,p.periodEnd]));
+  const gaps=[];
+  let at=startDay;
+  merged.forEach(m=>{
+    if(m[0]>at)gaps.push({from:at,to:_payAddDays(m[0],-1)});
+    at=_payAddDays(m[1],1);
+  });
+  return{paidThrough:cursor===startDay?null:_payAddDays(cursor,-1),latestPaidEnd:latest,gaps,count:ps.length};
+}
+
+// ── due state ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+/* The state of one period for one person:
+     paid      a paid slip of exactly this period (outside payments included)
+     covered   no paid slip of this period, but its days lie fully inside other paid slips (a cycle change, or one outside
+               payment that covered two periods)
+     blocked   a paid slip of another period overlaps part of it (it cannot be paid without paying days twice)
+     due       none of the above, and the period has ended or its pay day has arrived
+     upcoming  none of the above, and neither
+   Also {payDay, overdue} (overdue = today after the pay day; false for paid and covered), and `blockedBy` (labels of the
+   overlapping periods) on a blocked one. `paidSlips` may hold the person's slips of any status: only paid ones are read.
+   Periods that merely touch do not overlap. A period with no real days answers state 'invalid'. */
+function pcoreDueState(period,today,pol,paidSlips,empId){
+  if(!period||!_pcoreOk(period.periodStart)||!_pcoreOk(period.periodEnd))return{state:'invalid',payDay:'',overdue:false};
+  pol=pcorePolicy(pol);
+  const payDay=pcorePayDay(period,pol);
+  const mk=(state,extra)=>Object.assign({state,payDay,overdue:state!=='paid'&&state!=='covered'&&_pcoreOk(today)&&_pcoreOk(payDay)&&today>payDay},extra||{});
+  const paid=[];
+  _pcoreSlipsOf(paidSlips,empId).forEach(s=>{const p=_pcorePaidPeriod(s);if(p)paid.push(p);});
+  if(paid.some(p=>_paySamePeriod(p,period)))return mk('paid');
+  const overlapping=paid.filter(p=>_payOverlap(p,period));
+  if(overlapping.length){
+    const merged=_pcoreMerge(overlapping.map(p=>[p.periodStart,p.periodEnd]));
+    if(merged.some(m=>m[0]<=period.periodStart&&m[1]>=period.periodEnd))return mk('covered');
+    return mk('blocked',{blockedBy:overlapping.map(p=>p.label||(p.periodStart+'..'+p.periodEnd))});
+  }
+  const due=_pcoreOk(today)&&(today>period.periodEnd||(_pcoreOk(payDay)&&today>=payDay));
+  return mk(due?'due':'upcoming');
+}
+
+// The draft/approved slip of a period (the most advanced one: approved over draft), or null; the paid one separately.
+function _pcoreSlipOfPeriod(slips,period,paid){
+  let best=null;
+  (Array.isArray(slips)?slips:[]).forEach(s=>{
+    if(!s||(s.status==='paid')!==!!paid)return;
+    const p=_payDocPeriod(s);
+    if(!p||!_paySamePeriod(p,period))return;
+    if(!best||(s.status==='approved'&&best.status!=='approved'))best=s;
+  });
+  return best;
+}
+
+const PCORE_MAX_PERIODS=60;
+/* Everything about one person's pay periods. periods run from their start day to the period containing `today` (at most
+   PCORE_MAX_PERIODS; `truncated` says it hit the cap), each {period,state,payDay,overdue,blockedBy?,slip,paidSlip}: `slip` is
+   the draft/approved payslip of that period (or null), `paidSlip` its paid one. nextUnpaid = the first period whose state is
+   due, upcoming or blocked. dueCount = periods in state 'due'. Someone not payable has no periods. */
+function pcorePersonPlan(emp,slips,today,pol){
+  pol=pcorePolicy(pol);
+  const pay=pcorePayable(emp);
+  const empId=emp&&(emp._id||emp.id);
+  const cycle=_payCycleOf(emp);
+  const mine=_pcoreSlipsOf(slips,empId);
+  const startDay=pay.ok?pcoreStartDay(emp,pol):null;
+  const plan={payable:pay.ok,reason:pay.reason,startDay,cycle,periods:[],nextUnpaid:null,dueCount:0,truncated:false,paidThrough:null,latestPaidEnd:null,gaps:[]};
+  if(!pay.ok||!startDay||!_pcoreOk(today))return plan;
+  const pt=pcorePaidThrough(mine,startDay);
+  plan.paidThrough=pt.paidThrough;plan.latestPaidEnd=pt.latestPaidEnd;plan.gaps=pt.gaps;
+  let p=_payPeriodOf(cycle,startDay);
+  while(p&&p.periodStart<=today){
+    if(plan.periods.length>=PCORE_MAX_PERIODS){plan.truncated=true;break;}
+    const st=pcoreDueState(p,today,pol,mine,empId);
+    const row={period:p,state:st.state,payDay:st.payDay,overdue:st.overdue,slip:null,paidSlip:null};
+    if(st.blockedBy)row.blockedBy=st.blockedBy;
+    if(st.state==='paid')row.paidSlip=_pcoreSlipOfPeriod(mine,p,true);
+    else row.slip=_pcoreSlipOfPeriod(mine,p,false);
+    plan.periods.push(row);
+    p=_payPeriodOf(cycle,_payAddDays(p.periodEnd,1));
+  }
+  plan.dueCount=plan.periods.filter(r=>r.state==='due').length;
+  plan.nextUnpaid=plan.periods.find(r=>r.state==='due'||r.state==='upcoming'||r.state==='blocked')||null;
+  return plan;
+}
+
+/* The strip "N of M paid through <refDay>". M = people who can be paid on refDay: not inactive, payable (pcorePayable: a zero
+   basic, off payroll and piece pay are out) and whose start day is not after refDay. N = those paid through refDay or later
+   (pcorePaidThrough over their paid slips). slipsByEmp maps employee id -> that person's slips. Returns
+   {n,m,refDay,paidIds,unpaidIds}. A refDay that is not a real day gives 0 of 0. */
+function pcoreStripCounts(emps,slipsByEmp,refDay,pol){
+  const out={n:0,m:0,refDay:refDay,paidIds:[],unpaidIds:[]};
+  if(!_pcoreOk(refDay)||!Array.isArray(emps))return out;
+  pol=pcorePolicy(pol);
+  const map=slipsByEmp||{};
+  emps.forEach(e=>{
+    if(!pcorePayable(e).ok)return;
+    const startDay=pcoreStartDay(e,pol);
+    if(!startDay||startDay>refDay)return;
+    const id=e._id||e.id;
+    out.m++;
+    const pt=pcorePaidThrough(_pcoreSlipsOf(map[id],id),startDay).paidThrough;
+    if(pt&&pt>=refDay){out.n++;out.paidIds.push(id);}else out.unpaidIds.push(id);
+  });
+  return out;
+}
+
+// Last day of the previous calendar month for a 'YYYY-MM-DD' today ('' for a bad day). The strip's default reference day.
+function pcorePrevMonthEnd(today){
+  if(!_pcoreOk(today))return'';
+  const[y,m]=_pcoreParts(today);
+  return _payAddDays(_pcoreKey(y,m,1),-1);
+}
+
+// How many people have at least one DUE period (the Due tab, the dashboard banner).
+function pcoreDueCount(emps,slipsByEmp,today,pol){
+  if(!Array.isArray(emps))return 0;
+  const map=slipsByEmp||{};
+  let n=0;
+  emps.forEach(e=>{
+    const id=e&&(e._id||e.id);
+    if(pcorePersonPlan(e,map[id],today,pol).dueCount>=1)n++;
+  });
+  return n;
+}
+
+// ── paying: the two details typed when a slip is marked paid ────────────────────────────────────────────────────────────
+/* input {paidOn,handedOverBy}. Refusals, in this order, as {ok:false,code,message}:
+     bad-paid-on         paidOn is not a real YYYY-MM-DD day
+     paid-in-future      paidOn is after `today`
+     paid-before-period  paidOn is before the slip's period starts (only judged when the slip's period can be read)
+     no-handover         handedOverBy is empty after trimming
+     handover-too-long   handedOverBy is over 60 characters after trimming
+   (bad-today when `today` itself is not a day: a caller mistake, refused rather than guessed.)
+   ok:true carries the cleaned values {paidOn,handedOverBy}. */
+function pcoreValidatePaid(input,slip,today){
+  input=input||{};
+  const bad=(code,message)=>({ok:false,code,message});
+  if(!_pcoreOk(today))return bad('bad-today','Today could not be read.');
+  const paidOn=typeof input.paidOn==='string'?input.paidOn.trim():'';
+  if(!_pcoreOk(paidOn))return bad('bad-paid-on','Paid on must be a real date.');
+  if(paidOn>today)return bad('paid-in-future','Paid on cannot be a day that has not come yet.');
+  const p=slip?_payDocPeriod(slip):null;
+  if(p&&_pcoreOk(p.periodStart)&&paidOn<p.periodStart)return bad('paid-before-period','Paid on cannot be before the period starts ('+p.periodStart+').');
+  const by=typeof input.handedOverBy==='string'?input.handedOverBy.trim():'';
+  if(!by)return bad('no-handover','Say who handed the money over.');
+  if(by.length>60)return bad('handover-too-long','Handed over by is too long (60 characters at most).');
+  return{ok:true,paidOn,handedOverBy:by};
+}
+
+// ── one payslip ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+function _pcoreWhole(v){const n=Math.round(Number(v));return isFinite(n)&&n>0?n:0;}
+// The legacy flag of a slip: null when the employee has no active loan record (or none was given), else true only when
+// every active loan is legacy (pcoreLoanIsLegacy).
+function _pcoreLoansLegacy(loans,empId){
+  const active=(Array.isArray(loans)?loans:[]).filter(l=>l&&l.status==='active'&&(l.employeeId===undefined||l.employeeId===empId));
+  return active.length?active.every(pcoreLoanIsLegacy):null;
+}
+
+/* The payslip document fields for one person and one period. `att` = {present,late,absent[,failedDays]} counted over the
+   COUNTED window only (null = none); it is ignored when the window says 'ignored'. `pol` = hrm_policies (normalised here).
+   `period` = {cycle,periodStart,periodEnd[,month,label]}.
+   input (typed on the screen; ctx holds the same keys as a fallback):
+     manualDays   unpaid days typed for the part attendance does not count (halves; 0 up to uncountedWorkdays of the attendance window)
+     manualNote   required when manualDays > 0
+     other        the one manual "other" deduction, a whole rupee amount >= 0
+     otherNote    required when other > 0
+     loanDeduction  the installment typed for a VARIABLE loan (only read when the loan is variable)
+   ctx: {today (required), loans (this person's loan records), user:{u,name}, now (ms), rev (the rev to write; default 1),
+         existing (the slip being re-saved: its id, createdBy/createdAt and manualAdjustments are carried over),
+         slipId, failedDays}.
+   Money, in order, each line rounded once: base = pay of the period; absent = round(absent days x daily rate), capped at base;
+   manual = round(days x daily rate), capped so absent + manual <= base (manual is reduced first); gross = base - absent -
+   manual; available = gross - purchasing - other; advance = min(balance, available); loan = min(installment, balance,
+   available - advance); net = max(0, gross - advance - loan - purchasing - other). With manual = 0 and other = 0 every money
+   field equals _computeOneRow's for the same inputs (tested). The daily rate (monthly basic / working days) is never rounded.
+   Purchasing (flat, from the profile) and other stay SEPARATE fields.
+   The result is a plain object of document fields. It also carries a NON-ENUMERABLE `problems` array of
+   {code,field,message} (so spreading or saving the result never writes it): manual-days-invalid, manual-days-step,
+   manual-days-over-cap, manual-note-required, other-invalid, other-note-required, loan-typed-invalid. The values are already
+   clamped to something safe; a caller that must refuse bad input checks `problems`. */
+function pcoreComputeSlip(emp,att,pol,period,input,ctx){
+  emp=(emp&&typeof emp==='object')?emp:{};
+  input=input||{};ctx=ctx||{};
+  pol=pcorePolicy(pol);
+  const pick=k=>input[k]!==undefined?input[k]:ctx[k];
+  const P=(period&&period.label&&period.month)?period:(_payPeriodOf(period&&period.cycle,period&&period.periodStart)||period||{});
+  const cycle=_payCycleOf(P.cycle);
+  const win=pcoreAttendanceWindow(P,ctx.today,pol);
+  const row=_computeOneRow(emp,win.treatment==='ignored'?null:(att||null),pol,P);
+  const problems=[];
+  const bad=(code,field,message)=>problems.push({code,field,message});
+  const empId=emp._id||emp.id||'';
+
+  const basic=Number(emp.basicSalary)||0;
+  const wd=row.workingDays;
+  const rate=basic/wd;                                     // never rounded (D3)
+  const basePay=_payProrate(basic,cycle);
+  const absentDeduction=row.absentDeduction;
+
+  // unpaid days typed by hand, for the days attendance does not count
+  let manualDays=0;
+  const rawDays=pick('manualDays');
+  if(rawDays!==undefined&&rawDays!==null&&rawDays!==''){
+    const n=Number(rawDays);
+    if(!isFinite(n)||n<0)bad('manual-days-invalid','manualDays','Unpaid days must be 0 or more.');
+    else{
+      manualDays=Math.round(n*2)/2;
+      if(manualDays!==n)bad('manual-days-step','manualDays','Unpaid days go in halves (0.5).');
+      if(manualDays>win.uncountedWorkdays){manualDays=win.uncountedWorkdays;bad('manual-days-over-cap','manualDays','Unpaid days cannot be more than the '+win.uncountedWorkdays+' working day(s) attendance does not count.');}
+    }
+  }
+  const manualNote=String(pick('manualNote')==null?'':pick('manualNote')).trim();
+  if(manualDays>0&&!manualNote)bad('manual-note-required','manualNote','Say why these days are unpaid.');
+  const manualDeduction=Math.min(Math.round(manualDays*rate),Math.max(0,basePay-absentDeduction));
+
+  const grossSalary=Math.max(0,Math.round(basePay-absentDeduction-manualDeduction));
+  const purchasingDeduction=row.purchasingDeduction;
+
+  // the one manual "other" line
+  let otherDeductions=0;
+  const rawOther=pick('other');
+  if(rawOther!==undefined&&rawOther!==null&&rawOther!==''){
+    const n=Number(rawOther);
+    if(!isFinite(n)||n<0)bad('other-invalid','other','Other deduction must be 0 or more.');
+    else otherDeductions=Math.round(n);
+  }
+  const otherNote=String(pick('otherNote')==null?'':pick('otherNote')).trim();
+  if(otherDeductions>0&&!otherNote)bad('other-note-required','otherNote','Say what the other deduction is for.');
+
+  const available=Math.max(0,grossSalary-purchasingDeduction-otherDeductions);
+  const advanceBefore=Math.max(0,Math.round(emp.advanceBalance||0));
+  const advanceDeduction=Math.min(advanceBefore,available);
+  const loanBefore=Math.max(0,Math.round(emp.loanBalance||0));
+  const loanMonthly=Math.max(0,Math.round(emp.loanMonthlyDeduction||0));
+  const loanVariable=loanBefore>0&&loanMonthly<=0;
+  const installment=loanMonthly>0?_payProrate(loanMonthly,cycle):0;
+  let loanScheduled=installment;
+  if(loanVariable){
+    loanScheduled=0;
+    const typed=pick('loanDeduction');
+    if(typed!==undefined&&typed!==null&&typed!==''){
+      const n=Number(typed);
+      if(!isFinite(n)||n<0)bad('loan-typed-invalid','loanDeduction','The installment must be 0 or more.');
+      else loanScheduled=Math.round(n);
+    }
+  }
+  const loanDeduction=Math.max(0,Math.min(loanScheduled,loanBefore,available-advanceDeduction));
+  const totalDeductions=advanceDeduction+loanDeduction+purchasingDeduction+otherDeductions;
+  const netPayable=Math.max(0,Math.round(grossSalary-totalDeductions));
+
+  // attendance snapshot
+  const failed=[];
+  (Array.isArray(ctx.failedDays)?ctx.failedDays:(att&&Array.isArray(att.failedDays)?att.failedDays:[])).forEach(d=>{
+    if(_pcoreOk(d)&&win.countedFrom&&d>=win.countedFrom&&d<=win.countedTo&&failed.indexOf(d)<0)failed.push(d);
+  });
+  failed.sort();
+  const attendance={
+    treatment:win.treatment,countsFrom:win.countsFrom,
+    countedFrom:win.countedFrom,countedTo:win.countedTo,uncountedFrom:win.uncountedFrom,uncountedTo:win.uncountedTo,
+    tracked:String(emp.k40UserId==null?'':emp.k40UserId).trim()!=='',
+    manualDays,manualNote:manualDays>0?manualNote:'',manualDeduction,failedDays:failed
+  };
+  const loanAfter=loanBefore-loanDeduction;
+  const deductionDetail={
+    advance:{balanceBefore:advanceBefore,deducted:advanceDeduction,balanceAfter:advanceBefore-advanceDeduction,carried:advanceBefore-advanceDeduction},
+    loan:{
+      installment:loanVariable?loanScheduled:installment,balanceBefore:loanBefore,balanceAfter:loanAfter,
+      monthsLeft:(loanVariable||loanMonthly<=0)?null:(loanAfter<=0?0:Math.ceil(loanAfter/loanMonthly)),
+      legacy:_pcoreLoansLegacy(ctx.loans,empId),variable:loanVariable
+    },
+    purchases:{flat:purchasingDeduction,items:[]},
+    other:{amount:otherDeductions,note:otherDeductions>0?otherNote:''}
+  };
+
+  const runId=_payRunId(P);
+  const ex=ctx.existing&&typeof ctx.existing==='object'?ctx.existing:null;
+  const user=ctx.user||{};
+  const doc={
+    id:ctx.slipId||(ex&&(ex._id||ex.id))||_paySlipId(runId,empId),
+    payrollRunId:runId,
+    month:P.month,cycle:P.cycle,periodStart:P.periodStart,periodEnd:P.periodEnd,periodLabel:P.label,
+    employeeId:empId,employeeName:row.employeeName||'',designation:row.designation,department:row.department,paygrade:row.paygrade,
+    basicSalary:row.basicSalary,monthlyBasic:row.monthlyBasic,
+    workingDays:wd,presentDays:row.presentDays,lateDays:row.lateDays,lateAbsentEquivalent:row.lateAbsentEquivalent,
+    effectiveAbsentDays:row.effectiveAbsentDays,actualAbsentDays:row.actualAbsentDays,dailyRate:row.dailyRate,
+    absentDeduction,grossSalary,advanceDeduction,loanDeduction,loanVariable,purchasingDeduction,otherDeductions,
+    totalDeductions,netPayable,
+    status:'draft',paidVia:'',paidOn:'',paidBy:'',notes:'',
+    manualAdjustments:ex&&Array.isArray(ex.manualAdjustments)?ex.manualAdjustments.slice():[],
+    // Phase B additions
+    rev:_pcoreIntIn(ctx.rev,1,1e9,1),
+    createdVia:'individual',
+    createdBy:(ex&&ex.createdBy)||user.u||'',createdAt:(ex&&ex.createdAt)||ctx.now||0,
+    updatedBy:user.u||'',updatedAt:ctx.now||0,
+    payDay:pcorePayDay(P,pol),payType:'fixed',
+    approvedBy:null,approvedByName:null,approvedAt:null,
+    otherNote:otherDeductions>0?otherNote:'',
+    attendance,deductionDetail
+  };
+  Object.defineProperty(doc,'problems',{value:problems,enumerable:false,writable:true,configurable:true});
+  return doc;
+}

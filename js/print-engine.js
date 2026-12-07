@@ -1245,6 +1245,67 @@ function _psClipLine(doc, text, w) {
   return t.replace(/[\s·.,;:-]+$/, '') + '…';
 }
 
+/* Phase B (individual payslips). Latin text only is ever handed to doc.text:
+   a string holding an Arabic-script letter is dropped whole (this engine
+   cannot draw Urdu, see Fonts), control characters and runs of whitespace
+   collapse, and it is cut to `max` characters. Returns '' for nothing usable. */
+var _PS_ARABIC_SCRIPT = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+function _psLatin(v, max) {
+  var t = String(v == null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (_PS_ARABIC_SCRIPT.test(t)) return '';
+  return t.length > max ? t.slice(0, max - 1) + '…' : t;
+}
+
+/* The same words on at most two lines, each no wider than w (the second cut
+   with an ellipsis, a first word wider than w cut as well), so a very long
+   note can never leave its block. The caller has set the font. */
+function _psWrap2(doc, text, w) {
+  var words = String(text).split(' ');
+  var l1 = '', i = 0;
+  while (i < words.length) {
+    var nx = l1 ? l1 + ' ' + words[i] : words[i];
+    if (doc.getTextWidth(nx) <= w) { l1 = nx; i++; } else break;
+  }
+  if (!l1) { l1 = _psClipLine(doc, words[0], w); i = 1; }
+  var rest = words.slice(i).join(' ');
+  return rest ? [l1, _psClipLine(doc, rest, w)] : [l1];
+}
+
+/* TIME block of an INDIVIDUAL payslip whose attendance was not counted in
+   full (data.attendanceTreatment 'ignored' or 'partly'). Used INSTEAD of the
+   four attendance tiles and occupies exactly the same 74pt (heading 20 + box
+   54), like _psPaidOutsideBlock, so nothing below it moves. Says in words what
+   happened to attendance and draws data.attendanceNote (at most two lines,
+   clipped to the box). Text only; returns the new y. */
+function _psTimeBlock(doc, data, y, L, W) {
+  _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
+  doc.text('TIME', L, y + 12);
+  y += 20;
+
+  var bg = _pc('#F8FAFC');
+  var border = _pc('#E2E8F0');
+  doc.setFillColor(bg[0], bg[1], bg[2]);
+  doc.roundedRect(L, y, W, 44, 4, 4, 'F');
+  doc.setDrawColor(border[0], border[1], border[2]);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(L, y, W, 44, 4, 4, 'S');
+
+  var label = _psLatin(data.monthLabel, 60) || 'this period';
+  var msg = data.attendanceTreatment === 'partly'
+    ? 'Attendance counted for part of ' + label
+    : 'Attendance not counted for ' + label;
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.body, PRINT_COLORS.text);
+  doc.text(_psClipLine(doc, msg, W - 20), L + 10, y + 16);
+
+  var note = _psLatin(data.attendanceNote, 400);
+  if (note) {
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.greyAccent);
+    var lines = _psWrap2(doc, note, W - 20);
+    for (var n = 0; n < lines.length; n++) doc.text(lines[n], L + 10, y + 28 + n * 10);
+  }
+  return y + 54;
+}
+
 function _renderPayslip(doc, data) {
   data = data || {};
   var sess = (typeof session !== 'undefined' && session) ? session : null;
@@ -1345,8 +1406,14 @@ function _renderPayslip(doc, data) {
   // moves. Without the flag the else-branch is the code that was here before,
   // untouched apart from its indentation.
   y += 10;
+  // Phase B: an INDIVIDUAL payslip whose attendance was not counted in full
+  // (data.attendanceTreatment 'ignored' / 'partly', a key only individual
+  // payslips carry) gets a same-height TIME block instead of the tiles.
+  // 'counted', absent or anything else draws the tiles exactly as before.
   if (data.paidOutside === true) {
     y = _psPaidOutsideBlock(doc, data, y, L, W);
+  } else if (data.attendanceTreatment === 'ignored' || data.attendanceTreatment === 'partly') {
+    y = _psTimeBlock(doc, data, y, L, W);
   } else {
     _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
     doc.text('ATTENDANCE SUMMARY', L, y + 12);
@@ -1391,6 +1458,14 @@ function _renderPayslip(doc, data) {
 
   _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, '#14532D');
   doc.text('Earnings Summary', L + 10, y + 16);
+  // Phase B: the pay day of an individual payslip (data.payDay, absent on every
+  // other payslip) goes on the right of this title line. The info grid has no
+  // free cell, and adding a row would move everything below it.
+  var payDayTxt = _psLatin(data.payDay, 40);
+  if (payDayTxt) {
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.greyAccent);
+    doc.text(_psClipLine(doc, 'Pay day ' + payDayTxt, W / 2 - 20), L + W - 10, y + 16, { align: 'right' });
+  }
   var sy = y + 28;
 
   var gross = 0;
@@ -1435,9 +1510,16 @@ function _renderPayslip(doc, data) {
     // necessarily who paid it, so the generic "by <name>" is never printed
     // (the PAYMENT RECORD block above already says "Recorded by"). No paidOn
     // means this whole line is skipped, as for any payslip.
+    // Phase B: an individual payslip names who HANDED the money over
+    // (data.handedOverBy, absent on every other payslip) instead of the
+    // recorder. The paid-outside wording above takes precedence.
+    var handedBy = data.paidOutside === true ? '' : _psLatin(data.handedOverBy, 80);
+    var paidOnTxt = handedBy ? _psLatin(data.paidOn, 40) : '';
     doc.text(data.paidOutside === true
       ? 'Paid outside the app on ' + data.paidOn
-      : 'Paid on ' + data.paidOn + (data.paidBy ? ' by ' + data.paidBy : ''), L + (W / 2), y + 6, { align: 'center' });
+      : (handedBy && paidOnTxt)
+        ? _psClipLine(doc, 'Paid on ' + paidOnTxt + ', handed over by ' + handedBy, W - 20)
+        : 'Paid on ' + data.paidOn + (data.paidBy ? ' by ' + data.paidBy : ''), L + (W / 2), y + 6, { align: 'center' });
     y += 14;
   }
 

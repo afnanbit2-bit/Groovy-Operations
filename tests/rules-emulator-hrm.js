@@ -8,6 +8,8 @@
                       payment", paidExternally == true) is owners-only to
                       create, never updatable, owners-only to delete
      staff_directory  new, small, non-sensitive mirror of the employee record
+     payslips (B)     Phase B (Dec 2026): a PAID ordinary slip is never updated
+                      again (part 3d); draft -> approved -> paid is unchanged
 
    Not a *.test.js on purpose: it needs firebase-tools, the emulator and Java,
    and CI installs nothing (the zero-new-deps line), so tests/run.js must not
@@ -90,6 +92,22 @@ const EXT=(id,u,over)=>Object.assign({id,payrollRunId:'monthly_2026-10',month:'2
   advanceDeduction:0,loanDeduction:0,loanVariable:false,purchasingDeduction:0,otherDeductions:2000,totalDeductions:2000,netPayable:28000,
   status:'paid',paidVia:'outside',paidOn:'2026-11-03',paidBy:'Someone',paidAt:1790000000000,notes:'Paid in cash by hand',manualAdjustments:[],
   appliedLoans:[],appliedAdvances:[],applied:{at:1790000000000,by:u,advance:0,loan:0},paidExternally:true,recordedBy:u,recordedAt:1790000000000},over||{});
+// Phase B: an INDIVIDUAL payslip, a plain object that mirrors the plan's section 2g schema field for field (the existing
+// _paySlipData keys plus rev, createdVia, createdBy/At, updatedBy/At, payDay, payType, approvedBy/ByName/At, handedOverBy,
+// otherNote, and the attendance / deductionDetail maps). Hand-built here; the REAL app-built slip (pcoreComputeSlip over js/hrm.js)
+// is written through these rules at integration, once js/payroll-core.js exists.
+const INDIV=(id,over)=>Object.assign({id,payrollRunId:'fortnightly_2026-12-01',month:'2026-12',cycle:'fortnightly',periodStart:'2026-12-01',periodEnd:'2026-12-15',
+  periodLabel:'1\u201315 Dec 2026',employeeId:'e1',employeeName:'Employee A',basicSalary:15000,monthlyBasic:30000,absentDeduction:0,manualDeduction:1000,grossSalary:14000,
+  advanceDeduction:2000,loanDeduction:3000,loanVariable:false,purchasingDeduction:500,otherDeductions:250,totalDeductions:5750,netPayable:8250,
+  status:'draft',rev:1,createdVia:'individual',createdBy:'afnan',createdAt:1790000000000,updatedBy:'afnan',updatedAt:1790000000000,payDay:'2026-12-15',payType:'fixed',
+  approvedBy:null,approvedByName:'',approvedAt:null,handedOverBy:'',otherNote:'Sample note',
+  attendance:{treatment:'ignored',countsFrom:'',countedFrom:'',countedTo:'',uncountedFrom:'2026-12-01',uncountedTo:'2026-12-14',tracked:true,manualDays:1,manualNote:'One day unpaid',manualDeduction:1000,failedDays:[]},
+  deductionDetail:{advance:{balanceBefore:5000,deducted:2000,balanceAfter:3000,carried:3000},loan:{installment:3000,balanceBefore:9000,balanceAfter:6000,monthsLeft:2,legacy:true,variable:false},
+    purchases:{flat:500,items:[]},other:{amount:250,note:'Sample note'}},
+  manualAdjustments:[],appliedLoans:[],appliedAdvances:[]},over||{});
+const APPROVED=(over)=>Object.assign({status:'approved',rev:2,approvedBy:'afnan',approvedByName:'AFNAN',approvedAt:1790000100000,updatedBy:'afnan',updatedAt:1790000100000},over||{});
+const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'2026-12-15',paidBy:'AFNAN',paidAt:1790000200000,handedOverBy:'Employee B',
+  applied:{at:1790000200000,by:'afnan',advance:2000,loan:3000},updatedBy:'afnan',updatedAt:1790000200000},over||{});
 
 (async()=>{
   const RULES=fs.readFileSync(process.env.RULES_FILE||path.join(REPO,'firestore.rules'),'utf8');
@@ -294,6 +312,65 @@ const EXT=(id,u,over)=>Object.assign({id,payrollRunId:'monthly_2026-10',month:'2
     await assertFails(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan',{notes:'again'})));await assertSucceeds(deleteDoc(doc(as(AFNAN),'payslips','x1')));
     await assertSucceeds(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan',{notes:'again'})));});
 
+  /* ═══ 3d · Phase B — a PAID ordinary slip is never updated again ═══ */
+  console.log('3d · payslips — Phase B: individual slips move draft -> approved -> paid, and a paid ordinary slip is frozen');
+  for(const w of [AFNAN,AMMAR,MUSTAFA]){
+    await t(w.u+': an individual draft (rev, createdVia, approvedBy.., attendance and deductionDetail maps, handedOverBy) is CREATED',async()=>{await reset();
+      await assertSucceeds(setDoc(doc(as(w),'payslips','i1'),INDIV('i1',{createdBy:w.u,updatedBy:w.u})));
+      const d=await read('payslips/i1');if(!d||d.createdVia!=='individual'||d.attendance.treatment!=='ignored'||d.deductionDetail.loan.legacy!==true||d.rev!==1)throw new Error('stored wrong');});
+    await t(w.u+': draft -> approved (updateDoc) then approved -> paid (updateDoc) are both allowed',async()=>{await reset();await seed('payslips/i1',INDIV('i1'));
+      await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),APPROVED({approvedBy:w.u})));
+      if((await read('payslips/i1')).status!=='approved')throw new Error('not approved');
+      await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),PAID({paidBy:w.u})));
+      const d=await read('payslips/i1');if(d.status!=='paid'||d.handedOverBy!=='Employee B'||d.paidOn!=='2026-12-15')throw new Error('not paid');});
+    await t(w.u+': a draft is re-saved as a draft (rev + 1) and an approved slip is un-approved back to draft',async()=>{await reset();await seed('payslips/i1',INDIV('i1'));
+      await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),{rev:2,otherDeductions:300,updatedAt:1790000050000}));
+      await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),APPROVED({approvedBy:w.u})));
+      await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),{status:'draft',rev:3,approvedBy:null,approvedByName:'',approvedAt:null}));
+      if((await read('payslips/i1')).status!=='draft')throw new Error('not back to draft');});
+    await t(w.u+': a draft goes to paid in ONE update (the existing "mark paid" path) and in one runTransaction (read then set-merge)',async()=>{await reset();
+      await seed('payslips/i1',INDIV('i1'));await seed('payslips/i2',INDIV('i2'));
+      await assertSucceeds(updateDoc(doc(as(w),'payslips','i1'),PAID({paidBy:w.u})));
+      const db=as(w);await assertSucceeds(runTransaction(db,async tx=>{const ref=doc(db,'payslips','i2');const sn=await tx.get(ref);if(sn.data().status==='paid')throw new Error('already');tx.update(ref,PAID({paidBy:w.u}));}));});
+    await t(w.u+': an UPDATE of a PAID ordinary slip is REFUSED (a note, the net, the status, the handed-over name) and nothing changes',async()=>{await reset();
+      await seed('payslips/i1',INDIV('i1',Object.assign(APPROVED(),PAID())));const before=JSON.stringify(await read('payslips/i1'));
+      for(const upd of [{otherNote:'edited'},{netPayable:1},{status:'draft'},{status:'approved'},{handedOverBy:'Employee C'},{paidOn:'2026-12-16'},{rev:4}])
+        await assertFails(updateDoc(doc(as(w),'payslips','i1'),upd));
+      if(JSON.stringify(await read('payslips/i1'))!==before)throw new Error('a paid slip changed');});
+    await t(w.u+': a set (overwrite) and a set-merge over an existing PAID ordinary slip are REFUSED too (a set on an existing document is an update)',async()=>{await reset();
+      await seed('payslips/i1',INDIV('i1',Object.assign(APPROVED(),PAID())));
+      await assertFails(setDoc(doc(as(w),'payslips','i1'),INDIV('i1',{otherNote:'overwrite'})));
+      await assertFails(setDoc(doc(as(w),'payslips','i1'),{otherNote:'merge'},{merge:true}));
+      if((await read('payslips/i1')).otherNote!=='Sample note')throw new Error('changed');});
+    await t(w.u+': a transaction and a batch that update a PAID ordinary slip are REFUSED',async()=>{await reset();await seed('payslips/i1',INDIV('i1',Object.assign(APPROVED(),PAID())));
+      const db=as(w);await assertFails(runTransaction(db,async tx=>{await tx.get(doc(db,'payslips','i1'));tx.update(doc(db,'payslips','i1'),{otherNote:'tx'});}));
+      const b=writeBatch(db);b.update(doc(db,'payslips','i1'),{otherNote:'batch'});await assertFails(b.commit());
+      if((await read('payslips/i1')).otherNote!=='Sample note')throw new Error('changed');});
+    await t(w.u+': a legacy paid ordinary slip (no createdVia, old shape) is frozen too; create of a NEW slip and delete of a paid ordinary slip are unchanged',async()=>{await reset();
+      await seed('payslips/s1',SLIP('s1',{status:'paid',paidVia:'cash'}));
+      await assertFails(updateDoc(doc(as(w),'payslips','s1'),{notes:'x'}));await assertFails(updateDoc(doc(as(w),'payslips','s1'),{status:'paid',paidVia:'bank'}));
+      await assertSucceeds(setDoc(doc(as(w),'payslips','s2'),SLIP('s2',{status:'paid'})));          // create of a paid ordinary slip: unchanged
+      await assertSucceeds(deleteDoc(doc(as(w),'payslips','s1')));await assertSucceeds(deleteDoc(doc(as(w),'payslips','s2')));});
+  }
+  await t('an ordinary slip with NO status field is treated as a draft (get default): update allowed; once it is paid it is frozen',async()=>{await reset();
+    const d=SLIP('s1');delete d.status;await seed('payslips/s1',d);
+    await assertSucceeds(updateDoc(doc(as(MUSTAFA),'payslips','s1'),{status:'paid'}));await assertFails(updateDoc(doc(as(MUSTAFA),'payslips','s1'),{notes:'x'}));});
+  await t('a status that is not exactly "paid" (e.g. "Paid", "processed", "approved") is NOT frozen — only the literal paid slip is',async()=>{await reset();
+    for(const st of ['Paid','processed','approved','draft']){await seed('payslips/s1',SLIP('s1',{status:st}));await assertSucceeds(updateDoc(doc(as(AFNAN),'payslips','s1'),{notes:'n-'+st}));}});
+  for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,'anon'])
+    await t((w.u||'signed-out')+' cannot create, approve or mark paid an individual slip (refused as before)',async()=>{await reset();await seed('payslips/i1',INDIV('i1'));
+      await assertFails(setDoc(doc(as(w),'payslips','i2'),INDIV('i2')));await assertFails(updateDoc(doc(as(w),'payslips','i1'),APPROVED()));await assertFails(updateDoc(doc(as(w),'payslips','i1'),PAID()));
+      await assertFails(deleteDoc(doc(as(w),'payslips','i1')));if((await read('payslips/i1')).status!=='draft')throw new Error('changed');});
+  await t('QA is refused every write on an individual slip (create, approve, pay, delete) but reads it',async()=>{await reset();await seed('payslips/i1',INDIV('i1'));
+    await assertSucceeds(getDoc(doc(as(QA),'payslips','i1')));await assertFails(setDoc(doc(as(QA),'payslips','i2'),INDIV('i2')));
+    await assertFails(updateDoc(doc(as(QA),'payslips','i1'),APPROVED()));await assertFails(updateDoc(doc(as(QA),'payslips','i1'),PAID()));await assertFails(deleteDoc(doc(as(QA),'payslips','i1')));});
+  await t('external slips are unchanged by Phase B: an owner still creates one, nobody updates it, an owner deletes it, Mustafa cannot create or delete it',async()=>{await reset();
+    await assertSucceeds(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan')));await assertFails(setDoc(doc(as(MUSTAFA),'payslips','x2'),EXT('x2','mustafa')));
+    for(const w of [AFNAN,AMMAR,MUSTAFA])await assertFails(updateDoc(doc(as(w),'payslips','x1'),{notes:'e'}));
+    await assertFails(deleteDoc(doc(as(MUSTAFA),'payslips','x1')));await assertSucceeds(deleteDoc(doc(as(AFNAN),'payslips','x1')));});
+  await t('an owner can still turn nothing into an external slip: an individual draft cannot be marked paidExternally by update (owner or Mustafa)',async()=>{await reset();await seed('payslips/i1',INDIV('i1'));
+    for(const w of [AFNAN,MUSTAFA])await assertFails(updateDoc(doc(as(w),'payslips','i1'),{paidExternally:true,recordedBy:w.u}));});
+
   /* ═══ 3b · app-built entry (only when the file exists) ═══ */
   console.log('3b · an entry built by the app\'s own sdEntryFor');
   const SDFILE=path.join(REPO,'js','staff-directory.js');
@@ -431,10 +508,12 @@ const EXT=(id,u,over)=>Object.assign({id,payrollRunId:'monthly_2026-10',month:'2
     for(const [coll,id,mk,upd] of paths)for(const w of personas){
       const o=await cells(envO,w,coll,id,mk,upd),n=await cells(env,w,coll,id,mk,upd);nCells+=5;
       const intended=coll==='employees'&&(w===MUSTAFA||w===ARFAT);                    // delete narrowed to owners
+      const frozen=coll==='payslips'&&id==='s2'&&(w===AFNAN||w===AMMAR||w===MUSTAFA);  // Phase B: a PAID ordinary slip is no longer updatable
       if(intended){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,ok,no')diffs.push(coll+' '+label(w)+' (intended change): old['+o+'] new['+n+']');}
+      else if(frozen){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,no,ok')diffs.push(coll+'/'+id+' '+label(w)+' (Phase B intended change): old['+o+'] new['+n+']');}
       else if(o!==n)diffs.push(coll+'/'+id+' as '+label(w)+': old['+o+'] new['+n+']');
     }
-    await t('zero unintended differences across '+nCells+' (persona × path × operation) cells for employees and ordinary payslips',async()=>{if(diffs.length)throw new Error(diffs.length+' differ: '+diffs.join(' ;; '));});
+    await t('zero unintended differences across '+nCells+' (persona × path × operation) cells for employees and ordinary payslips (the two intended changes: employees delete, paid ordinary payslip update)',async()=>{if(diffs.length)throw new Error(diffs.length+' differ: '+diffs.join(' ;; '));});
     await t('the old rules had NO staff_directory block (default deny) — and had NO external-slip rule: Mustafa could create one',async()=>{
       await envO.clearFirestore();
       await assertFails(getDoc(doc(asE(envO,AFNAN),'staff_directory','e1')));

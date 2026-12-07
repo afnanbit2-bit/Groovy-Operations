@@ -568,8 +568,13 @@ service cloud.firestore {
       allow read:   if isQaRead() || (signedIn());
       allow create: if (isOwner() || isMustafa())
         && (!psExt(request.resource.data) || (isOwner() && psExtOk(doc)));
+      // Phase B (Dec 2026): a PAID ordinary slip is never updated again (the
+      // stored slip is judged, so a tx.set over it is refused too). Moving a
+      // slip draft -> approved -> paid is unchanged; create and delete are
+      // unchanged (an owner or Mustafa may still delete a paid ordinary slip).
       allow update: if (isOwner() || isMustafa())
-        && !psExt(resource.data) && !psExt(request.resource.data);
+        && !psExt(resource.data) && !psExt(request.resource.data)
+        && resource.data.get('status','draft') != 'paid';
       allow delete: if (isOwner() || isMustafa())
         && (!psExt(resource.data) || isOwner());
     }
