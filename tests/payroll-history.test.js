@@ -798,6 +798,129 @@ module.exports=async function(){
     }
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
+  // ═════════════════════════ 5c. ADJACENT AND OVERLAPPING PERIODS (11 Nov outside payments) ═════════════════════════
+  // One outside payment can cover two consecutive 15-day periods, so the owner enters TWO earlier-payment payslips for the SAME
+  // person. Periods that touch on consecutive days (15 Nov | 16 Nov) are NOT overlapping; a period that shares even one day is.
+  // These drive the REAL check path: payEarlierCheck + phistRecordEarlier over hrm.js's _payOverlap / _payOverlapSlipIds and the
+  // in-memory Firestore (real optimistic transactions). Today is 2026-12-10, so every November period is in the past.
+  s.section('adjacent periods: two 15-day halves of one person both save; a period sharing a day is refused');
+  try{
+    const NOVH1=GOOD({day:'2026-11-05',paidOn:'2026-11-20'});                    // 1-15 Nov (15-day cycle)
+    const NOVH2=GOOD({day:'2026-11-20',paidOn:'2026-11-30'});                    // 16-30 Nov
+    const NOVM=GOOD({cycle:'monthly',day:'2026-11-10',basic:'26000',net:'26000',paidOn:'2026-11-30'});   // 1-30 Nov
+    const WK=(day)=>GOOD({cycle:'weekly',day,basic:'6000',net:'6000',paidOn:day});   // the Mon-Sun week holding `day`, paid that day
+    const ID1='fortnightly_2026-11-01_e1',ID2='fortnightly_2026-11-16_e1';
+    // the pure check builds both halves with the periods the owner expects, and never looks at the other half
+    {
+      const c1=F.payEarlierCheck(NOVH1,{emp:A0.F.allEmployees[0],today:TODAY,now:NOW}),c2=F.payEarlierCheck(NOVH2,{emp:A0.F.allEmployees[0],today:TODAY,now:NOW});
+      s.eq('the pure check: 1-15 Nov and 16-30 Nov are two different canonical periods that touch',[c1.ok,c2.ok,c1.doc.periodStart,c1.doc.periodEnd,c2.doc.periodStart,c2.doc.periodEnd,c1.doc.id,c2.doc.id].join('|'),
+        ['true','true','2026-11-01','2026-11-15','2026-11-16','2026-11-30',ID1,ID2].join('|'));
+    }
+    // 1. H1 then H2, the SAME person, the SAME app (the page's list and the database both hold the first when the second is recorded)
+    {
+      const x=mkApp();
+      const r1=await x.F.phistRecordEarlier(NOVH1);
+      const r2=await x.F.phistRecordEarlier(NOVH2);
+      s.ok('1-15 Nov then 16-30 Nov for the same person: BOTH are recorded (no overlap refusal between touching periods)',r1.ok===true&&r2.ok===true,J([r1.code,r1.message,r2.code,r2.message]));
+      s.eq('...two transaction commits, two payslips, no other write',[x.db.log.txCommits,J(paths(x).sort())].join('|'),'2|'+J([ID1,ID2].map(i=>'payslips/'+i).sort()));
+      const a=x.db.get('payslips/'+ID1),b=x.db.get('payslips/'+ID2);
+      s.ok('...both stored paid, outside the app, each its own period',a.status==='paid'&&b.status==='paid'&&a.paidExternally===true&&b.paidExternally===true&&a.periodEnd==='2026-11-15'&&b.periodStart==='2026-11-16');
+      s.eq('...the page\'s list holds both',x.F.allPayslips.filter(p=>p.employeeId==='e1'&&p.status==='paid').map(p=>p._id).sort().join(),[ID1,ID2].sort().join());
+      s.eq('...the employee, loans and advances were not touched',paths(x).filter(p=>/^(employees|loans|advance_requests|payroll_runs)\//.test(p)).length,0);
+      // a third attempt at the first half is still the same period, not an overlap
+      s.eq('...the same half again is refused as already-paid (a same period, not "overlap")',(await x.F.phistRecordEarlier(NOVH1)).code,'already-paid');
+    }
+    // 2. H2 then H1 (the opposite order)
+    {
+      const x=mkApp();
+      const r2=await x.F.phistRecordEarlier(NOVH2),r1=await x.F.phistRecordEarlier(NOVH1);
+      s.ok('16-30 Nov then 1-15 Nov: both are recorded too',r1.ok===true&&r2.ok===true,J([r2.code,r2.message,r1.code,r1.message]));
+    }
+    // 3. the database holds the first half and the page has never seen it (a second tab / another owner): still no false refusal
+    {
+      const c1=F.payEarlierCheck(NOVH1,{emp:A0.F.allEmployees[0],today:TODAY,now:NOW}).doc;
+      const x=mkApp({dbSlips:[Object.assign({_id:c1.id},c1)]});
+      const r=await x.F.phistRecordEarlier(NOVH2);
+      s.ok('the first half exists only in the database (a stale page): the second half still saves',r.ok===true,J([r.code,r.message]));
+    }
+    // 4. a different person is never affected
+    {
+      const x=mkApp();
+      await x.F.phistRecordEarlier(NOVH1);await x.F.phistRecordEarlier(NOVH2);
+      const r=await x.F.phistRecordEarlier(GOOD({employeeId:'e2',day:'2026-11-05',paidOn:'2026-11-20'}));
+      s.ok('another person\'s 1-15 Nov is not blocked by the first person\'s two halves',r.ok===true,J([r.code,r.message]));
+    }
+    // 5. a period across a month boundary touches, it does not overlap: 16-31 Oct | 1-15 Nov | 16-30 Nov, and 30 Nov weeks
+    {
+      const x=mkApp();
+      const o2=await x.F.phistRecordEarlier(GOOD({day:'2026-10-20',paidOn:'2026-10-31'}));
+      const n1=await x.F.phistRecordEarlier(NOVH1),n2=await x.F.phistRecordEarlier(NOVH2);
+      s.ok('16-31 Oct, 1-15 Nov and 16-30 Nov in a row for one person: all three are recorded',o2.ok&&n1.ok&&n2.ok,J([o2.code,n1.code,n2.code]));
+    }
+    // 6. GENUINE overlaps are still refused, and the message names the period it overlaps
+    {
+      const x=mkApp();await x.F.phistRecordEarlier(NOVH1);
+      const wk=await x.F.phistRecordEarlier(WK('2026-11-12'));             // Mon 9 - Sun 15 Nov, inside 1-15 Nov
+      s.ok('a week inside the recorded half (9-15 Nov after 1-15 Nov) is refused: overlap, naming 1–15 Nov 2026',wk.ok===false&&wk.code==='overlap'&&wk.message.indexOf('1–15 Nov 2026')>=0,J([wk.code,wk.message]));
+      s.eq('...nothing more was written',x.db.log.txCommits,1);
+      const mo=await x.F.phistRecordEarlier(NOVM);
+      s.ok('the whole month after the first half: overlap',mo.ok===false&&mo.code==='overlap'&&mo.message.indexOf('1–15 Nov 2026')>=0,J([mo.code,mo.message]));
+      const wk2=await x.F.phistRecordEarlier(WK('2026-11-17'));              // Mon 16 - Sun 22 Nov: touches 1-15 Nov, so it is allowed
+      s.ok('the week right after the first half (16-22 Nov) touches it and is recorded',wk2.ok===true,J([wk2.code,wk2.message]));
+      const h2=await x.F.phistRecordEarlier(NOVH2);                          // 16-30 Nov overlaps the week 16-22 Nov just recorded
+      s.ok('...and now the second half overlaps that week: overlap, naming 16–22 Nov 2026',h2.ok===false&&h2.code==='overlap'&&h2.message.indexOf('16–22 Nov 2026')>=0,J([h2.code,h2.message]));
+    }
+    // 7. the case "11-10..11-20 after 11-01..11-15": no canonical period is 10-20, so seed a paid slip with exactly those dates
+    //    (legacy / hand-made periods are read as stored) and require BOTH halves to be refused, and a slip 11-15..11-29 too
+    {
+      const mid=Object.assign(SL('e1',{status:'paid',paidOn:'2026-11-22',paidBy:'Owner One',periodStart:'2026-11-10',periodEnd:'2026-11-20',periodLabel:'10–20 Nov 2026',month:'2026-11'}),{id:'odd_2026-11-10_e1'});
+      const x=mkApp({slips:[Object.assign({_id:'odd_2026-11-10_e1'},mid)]});
+      const r1=await x.F.phistRecordEarlier(NOVH1),r2=await x.F.phistRecordEarlier(NOVH2);
+      s.ok('a paid 10-20 Nov slip blocks 1-15 Nov (shares 10-15) AND 16-30 Nov (shares 16-20)',r1.code==='overlap'&&r2.code==='overlap'&&writes(x).length===0,J([r1.code,r2.code,writes(x).length]));
+      const edge=Object.assign(SL('e1',{status:'paid',paidOn:'2026-11-22',paidBy:'Owner One',periodStart:'2026-11-15',periodEnd:'2026-11-29',periodLabel:'15–29 Nov 2026',month:'2026-11'}),{id:'odd_2026-11-15_e1'});
+      const y=mkApp({slips:[Object.assign({_id:'odd_2026-11-15_e1'},edge)]});
+      s.eq('a paid slip that shares exactly ONE day (15 Nov) with 1-15 Nov is an overlap',(await y.F.phistRecordEarlier(NOVH1)).code,'overlap');
+      const z=mkApp({slips:[Object.assign({_id:'odd_2026-11-16_e1'},Object.assign({},edge,{id:'odd_2026-11-16_e1',periodStart:'2026-11-16',periodEnd:'2026-11-29',periodLabel:'16–29 Nov 2026'}))]});
+      s.eq('a paid slip that starts the day AFTER 1-15 Nov ends does not block it',(await z.F.phistRecordEarlier(NOVH1)).ok,true);
+    }
+    // 8. a monthly payment against the two halves, in every order
+    {
+      const x=mkApp();await x.F.phistRecordEarlier(NOVM);
+      const a=await x.F.phistRecordEarlier(NOVH1),b=await x.F.phistRecordEarlier(NOVH2);
+      s.ok('the month first, then either half: both halves are refused (overlap, naming November 2026)',a.code==='overlap'&&b.code==='overlap'&&a.message.indexOf('November 2026')>=0&&x.db.log.txCommits===1,J([a.code,b.code,x.db.log.txCommits]));
+      const y=mkApp();await y.F.phistRecordEarlier(NOVH1);
+      s.eq('the first half, then the month: overlap',(await y.F.phistRecordEarlier(NOVM)).code,'overlap');
+      const z=mkApp();await z.F.phistRecordEarlier(NOVH2);
+      s.eq('the second half, then the month: overlap',(await z.F.phistRecordEarlier(NOVM)).code,'overlap');
+      const w=mkApp();await w.F.phistRecordEarlier(NOVH1);await w.F.phistRecordEarlier(NOVH2);
+      s.eq('both halves, then the month: overlap, and the month is not written',[(await w.F.phistRecordEarlier(NOVM)).code,w.db.log.txCommits].join(),'overlap,2');
+      const v=mkApp();
+      const dec=await v.F.phistRecordEarlier(GOOD({cycle:'monthly',day:'2026-10-10',basic:'26000',net:'26000',paidOn:'2026-10-31'}));
+      s.ok('a monthly payment for October does not block the November halves (it touches 1 Nov)',dec.ok&&(await v.F.phistRecordEarlier(NOVH1)).ok&&(await v.F.phistRecordEarlier(NOVH2)).ok);
+    }
+    // 9. weekly weeks that touch (Mon-Sun): all five November weeks, and the week that spans the month boundary
+    {
+      const x=mkApp();
+      const days=['2026-10-28','2026-11-04','2026-11-11','2026-11-18','2026-11-25','2026-12-02'];   // 26 Oct-1 Nov | 2-8 | 9-15 | 16-22 | 23-29 | 30 Nov-6 Dec
+      const res=[];for(const d of days)res.push(await x.F.phistRecordEarlier(WK(d)));
+      s.ok('six weeks in a row (26 Oct-1 Nov ... 30 Nov-6 Dec, one crossing the month end) are all recorded for one person',res.every(r=>r.ok),J(res.map(r=>r.code||'ok')));
+      s.eq('...six commits, six payslips',[x.db.log.txCommits,x.db.ids('payslips').length].join(),'6,6');
+      const again=await x.F.phistRecordEarlier(WK('2026-11-11'));
+      s.eq('...the same week again is already-paid (same period)',again.code,'already-paid');
+      const half=await x.F.phistRecordEarlier(NOVH1);
+      s.ok('...and a 15-day half over those weeks is an overlap, naming a week',half.code==='overlap'&&/Nov 2026/.test(half.message),J([half.code,half.message]));
+    }
+    // 10. the building block itself: touching periods do not overlap, one shared day does (hrm.js's _payOverlap)
+    {
+      const P=(c,d)=>A0.F._payPeriodOf(c,d);
+      s.eq('_payOverlap: 1-15 Nov and 16-30 Nov (touching) do not overlap, either way round',[A0.F._payOverlap(P('fortnightly','2026-11-05'),P('fortnightly','2026-11-20')),A0.F._payOverlap(P('fortnightly','2026-11-20'),P('fortnightly','2026-11-05'))].join(),'false,false');
+      s.eq('_payOverlap: a month overlaps each of its halves; a week 9-15 Nov overlaps 1-15 Nov but 16-22 Nov does not',
+        [A0.F._payOverlap(P('monthly','2026-11-10'),P('fortnightly','2026-11-05')),A0.F._payOverlap(P('monthly','2026-11-10'),P('fortnightly','2026-11-20')),A0.F._payOverlap(P('weekly','2026-11-12'),P('fortnightly','2026-11-05')),A0.F._payOverlap(P('weekly','2026-11-17'),P('fortnightly','2026-11-05'))].join(),'true,true,true,false');
+      const ids=A0.F._payOverlapSlipIds('e1',P('fortnightly','2026-11-05'));
+      s.ok('_payOverlapSlipIds for 1-15 Nov lists the monthly and the weekly ids, never the next half, never itself',ids.indexOf('monthly_2026-11-01_e1')>=0&&ids.indexOf('weekly_2026-11-09_e1')>=0&&ids.indexOf(ID2)<0&&ids.indexOf(ID1)<0&&ids.indexOf('weekly_2026-11-16_e1')<0,J(ids));
+    }
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
   // ═════════════════════════ 6. INVARIANTS ═════════════════════════
   s.section('invariants: who may, names, the one collection');
   try{

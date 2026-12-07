@@ -398,6 +398,31 @@ const EXT=(id,u,over)=>Object.assign({id,payrollRunId:'monthly_2026-10',month:'2
       await t(w.u+' DELETES the app-built earlier-payment slip',async()=>{const d=await seedApp();await assertSucceeds(deleteDoc(doc(as(w),'payslips',d.id)));if(await read('payslips/'+d.id))throw new Error('still there');});
     for(const w of [MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
       await t((w.u||'signed-out')+' cannot delete the app-built earlier-payment slip',async()=>{const d=await seedApp();await assertFails(deleteDoc(doc(as(w),'payslips',d.id)));if(!await read('payslips/'+d.id))throw new Error('was deleted');});
+    // 11 Nov payments: one outside payment can cover two consecutive 15-day periods, so the owner records TWO slips for one person.
+    // Different ids (<cycle>_<periodStart>_<employeeId>): the rules must accept both. Whether periods overlap is judged by the app's
+    // transaction (tests/payroll-history.test.js), never by the rules; the third case records that, it is not a feature of the rules.
+    await t('two ADJACENT app-built 15-day slips for one person (1-15 Nov and 16-30 Nov) are both accepted for an owner',async()=>{
+      await reset();
+      const E=ECYC('fortnightly');
+      const h1=appSlip('e1',E,{cycle:'fortnightly',day:'2026-11-05',basic:'15000',absent:'0',other:'0',net:'15000',paidOn:'2026-11-20',note:'Paid by hand'},AFNAN);
+      const h2=appSlip('e1',E,{cycle:'fortnightly',day:'2026-11-20',basic:'15000',absent:'0',other:'0',net:'15000',paidOn:'2026-11-30',note:'Paid by hand'},AFNAN);
+      if(h1.id===h2.id||h1.periodEnd!=='2026-11-15'||h2.periodStart!=='2026-11-16')throw new Error('unexpected periods '+h1.id+' '+h2.id);
+      await assertSucceeds(setDoc(doc(as(AFNAN),'payslips',h1.id),h1));
+      await assertSucceeds(setDoc(doc(as(AFNAN),'payslips',h2.id),h2));
+      for(const d of [h1,h2]){const st=await read('payslips/'+d.id);if(!st||st.paidExternally!==true)throw new Error('not stored: '+d.id);}
+      // Mustafa still cannot record either half
+      await reset();
+      await assertFails(setDoc(doc(as(MUSTAFA),'payslips',h1.id),Object.assign({},h1,{recordedBy:'mustafa'})));
+      await assertFails(setDoc(doc(as(MUSTAFA),'payslips',h2.id),Object.assign({},h2,{recordedBy:'mustafa'})));
+    });
+    await t('RECORDED, not a rules feature: the rules do not judge overlap (a week inside 1-15 Nov is accepted by them); the app refuses it',async()=>{
+      await reset();
+      const E=ECYC('fortnightly');
+      const h1=appSlip('e1',E,{cycle:'fortnightly',day:'2026-11-05',basic:'15000',absent:'0',other:'0',net:'15000',paidOn:'2026-11-20',note:'Paid by hand'},AFNAN);
+      const wk=appSlip('e1',E,{cycle:'weekly',day:'2026-11-12',basic:'6923',absent:'0',other:'0',net:'6923',paidOn:'2026-11-20',note:'Paid by hand'},AFNAN);
+      await assertSucceeds(setDoc(doc(as(AFNAN),'payslips',h1.id),h1));
+      await assertSucceeds(setDoc(doc(as(AFNAN),'payslips',wk.id),wk));
+    });
     await t('the app-built slips of all six shapes were produced (the loop above did run)',async()=>{if(appDocs.length!==SHAPES.length)throw new Error('only '+appDocs.length);});
   }
 
