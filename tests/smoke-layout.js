@@ -982,16 +982,38 @@ async function _pdFragment(o){
   app.ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/project-denim.js'),'utf8'),app.ctx,{filename:'project-denim.js'});
   app.run('pdPktDay=function(){return "2026-12-07"}');
+  app.run("_pdView='stock'"); // stage 2 opens on Parcels; this fragment measures the stock view
   app.ctx.pdRenderPage('project-denim');
   for(let i=0;i<10;i++)await new Promise(r=>setTimeout(r,0));
   if(o.imp){app.run('pdToggleImport()');for(let i=0;i<6;i++)await new Promise(r=>setTimeout(r,0));}
   dom.walk(dom.main,n=>{if(n.tagName==='INPUT'){if(n.checked)n.setAttribute('checked','');if(n.disabled)n.setAttribute('disabled','');}});
   return{html:domkit.toHtml(dom.main)};
 }
+// Project Denim stage 2 (Dec 2026): the parcel board. The REAL js/project-denim.js over the parcel test's in-memory Firestore (every status bucket, a mixed parcel,
+// an unmapped PostEx status, a long CN / title, the reconciliation panel), with a row's detail open; and the named alert when a collection cannot be read.
+async function _pdParcelFragment(o){
+  o=o||{};
+  const t=require('./project-denim-parcels.test.js'),domkit=require('./ph-dom');
+  const S=t._fixture(function(S,h){
+    h.prod(8800,'Relaxed Wide Leg | Heritage Blue Extra Long Title That Has To Wrap Inside The Row Cleanly','GD019',[28,30,32]);
+    S['project_denim_products/8800']={productId:'8800',title:'x',supplier:'Babar Enterprise',active:true,addedAt:1,addedBy:'afnan',updatedAt:1,updatedBy:'afnan'};
+    h.line(2001,1,{sku:'GD019-28',product_title:'Relaxed Wide Leg | Heritage Blue',color:'28',quantity:3});h.line(2001,2,{sku:'GD019-30',product_title:'Relaxed Wide Leg | Heritage Blue',color:'30',quantity:2});
+    h.order(2001,5100,{line_item_count:4,created_at:'2026-12-05T10:00:00+05:00'});h.px('PXLONG0123456789ABCDEF','#5100','Delivery Under Review',{cod:123456});
+  });
+  const E=t._mkEnv({store:S,fail:o.fail||{}});
+  await E.page();
+  if(o.open)E.a.run('pdToggleParcel("1001");pdToggleParcel("2001")');
+  if(o.open){E.a.run('_pdOpenParcel="2001"');E.a.run('_pdRepaintList()');}
+  E.dom.walk(E.dom.main,n=>{if(n.tagName==='INPUT'){if(n.checked)n.setAttribute('checked','');if(n.value)n.setAttribute('value',n.value);}});
+  return{html:domkit.toHtml(E.dom.main)};
+}
 const FRAGMENTS={
   'project denim — registry cards, seven sizes, an oversold cell, a missing product':()=>_pdFragment({}),
   'project denim — import panel (matched, possible, in project)':()=>_pdFragment({imp:true}),
   'project denim — registry unreadable (alert)':()=>_pdFragment({fail:{project_denim_products:true,shopify_inventory_snapshots:true}}),
+  'project denim — parcels: tiles, filters, rows, a mixed parcel':()=>_pdParcelFragment({}),
+  'project denim — parcels: a row opened (detail, items, whole-parcel COD)':()=>_pdParcelFragment({open:true}),
+  'project denim — parcels: a collection unreadable (alert)':()=>_pdParcelFragment({fail:{postex_orders:true}}),
   // Master Accounts (MASTER_ACCOUNTS_PLAN.md §16.4): Today, Money and a
   // holder, the Ledger with the review queue, a party page, and the Record
   // picker with a form. The rail is NOT opened here: up to 1440px it is a
