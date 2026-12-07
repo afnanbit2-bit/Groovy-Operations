@@ -26,6 +26,11 @@
      pindApprove(slipId,{expectedRev})   pindUnapprove(slipId,{expectedRev})
      pindMarkPaid(slipId,{paidOn,handedOverBy,skipVariable})        (calls hrm.js _payMarkPaidTx with requireApproved)
      pindPaySelected(rows,{paidOn,handedOverBy})                    rows: [{employeeId}] (or employee id strings)
+   PHASE C. With js/payroll-policy.js loaded, a save makes the payslip with ctx.deductionPolicy + ctx.carryIn (_pindDedCtx: the shortfall the
+   person's last PAID payslip, read from the server in this call, carried on) — the order Other, then the policy's order of advance /
+   loan / purchases, calculated-loan installments, the flat purchasing figure retired. An approval is judged on the carried shortfalls too
+   (_pindSeenKeys), and approving a stored Phase C draft is refused ('changed') when an earlier payslip was paid since. Without the file the
+   payslip is exactly Phase B's.
    VIEWS. pindRenderDue(host), pindRenderStaff(host), pindStripHTML(). CSS classes are all prefixed `pind-`.
    Not proven here: a real Firestore, a real screen. The tests drive these over an in-memory Firestore. */
 
@@ -53,6 +58,20 @@ async function _pindLog(action,detail){try{if(typeof logActivity==='function')aw
 function _pindPol(){
   const src=(typeof hrmPolicies!=='undefined'&&hrmPolicies)?hrmPolicies:(typeof HRM_DEFAULT_POLICIES!=='undefined'?HRM_DEFAULT_POLICIES:{});
   return pcorePolicy(src);
+}
+/* Phase C: the deduction policy and the shortfall carried in from the person's last PAID payslip. Both only exist once
+   js/payroll-policy.js is loaded (typeof-guarded: without it the payslip is made exactly as in Phase B). The carry-in is worked
+   out from the payslips the SERVER returned for this person just now, never from this page's list alone. */
+function _pindDedCtx(slips,period,empId){
+  if(typeof ppolPolicy!=='function'||typeof ppolCarryIn!=='function')return{};
+  const src=(typeof hrmPolicies!=='undefined'&&hrmPolicies)?hrmPolicies:(typeof HRM_DEFAULT_POLICIES!=='undefined'?HRM_DEFAULT_POLICIES:{});
+  const paid=(slips||[]).filter(x=>x&&x.status==='paid'&&x.employeeId===empId);
+  return{deductionPolicy:ppolPolicy(src),carryIn:ppolCarryIn(paid,Object.assign({},period,{employeeId:empId}))};
+}
+// The figures an approval is judged on: the nine money figures and, for a payslip made with the deduction policy, the two
+// shortfalls it carries on (js/payroll-core.js PCORE_SEEN_EXTRA).
+function _pindSeenKeys(){
+  return PCORE_SEEN_KEYS.concat(typeof PCORE_SEEN_EXTRA!=='undefined'?PCORE_SEEN_EXTRA.map(x=>x[0]):[]);
 }
 function _pindDayLabel(k){
   if(typeof k!=='string'||isNaN(_payDayNum(k)))return'—';
@@ -177,6 +196,7 @@ async function _pindSave(empId,periodStart,input,opts){
   const ref=doc(db,'payslips',targetId),empRef=doc(db,'employees',empId);
   const loans=allLoans.filter(l=>l&&l.employeeId===empId);
   const user={u:session.u,name:session.name};
+  const dedCtx=_pindDedCtx(slips,period,empId);                   // {} until js/payroll-policy.js is loaded
 
   const out=await runTransaction(db,async tx=>{
     const tSnap=await tx.get(ref);
@@ -201,14 +221,14 @@ async function _pindSave(empId,periodStart,input,opts){
     // the money comes from the employee record AS IT IS NOW (the balances may have moved since the page loaded)
     const eLive=Object.assign({},emp0,eSnap.data(),{_id:empId});
     const now=Date.now();
-    const r=pcoreComputeSlip(eLive,att,pol,period,input,{today,loans,user,now,rev:liveRev+1,
-      existing:live?Object.assign({},live,{_id:targetId}):null,slipId:targetId,failedDays});
+    const r=pcoreComputeSlip(eLive,att,pol,period,input,Object.assign({today,loans,user,now,rev:liveRev+1,
+      existing:live?Object.assign({},live,{_id:targetId}):null,slipId:targetId,failedDays},dedCtx));
     if(r.problems&&r.problems.length)throw _pindErr(r.problems[0].code,r.problems[0].message);
     // Approve what the approver SAW: the screen sends the money it displayed; if the figures worked out here (from the employee record,
     // attendance and policy as they are now) differ, nothing is approved and the screen shows the new figures (review A2).
     if(approve&&opts.seen&&typeof opts.seen==='object'){
       const now2=pcoreSeenOf(r);
-      const diff=PCORE_SEEN_KEYS.filter(k=>opts.seen[k]!==undefined&&Number(opts.seen[k])!==now2[k]);
+      const diff=_pindSeenKeys().filter(k=>opts.seen[k]!==undefined&&Number(opts.seen[k])!==now2[k]);
       if(diff.length)throw _pindErr('changed',PIND_CHANGED_TEXT);
     }
     const d=Object.assign({},r);
@@ -248,6 +268,7 @@ async function _pindApprove(slipId,opts){
   const hit=_payPaidOverlaps(empId,period,slips.filter(x=>x._id!==slipId));
   if(hit.length)return _pindNo('overlap',(emp0.name||'This person')+' already has a paid payslip for '+hit.map(h=>_payDocPeriod(h).label).join(', ')+', which overlaps '+period.label+'.');
   const ref=doc(db,'payslips',slipId),empRef=doc(db,'employees',empId);
+  const dedCtx=_pindDedCtx(slips,period,empId);                   // {} until js/payroll-policy.js is loaded
   const patch=await runTransaction(db,async tx=>{
     const sn=await tx.get(ref);
     const eSnap=await tx.get(empRef);
@@ -266,6 +287,13 @@ async function _pindApprove(slipId,opts){
     if(dd&&dd.advance&&dd.loan){
       const ab=Math.max(0,Math.round(Number(e.advanceBalance)||0)),lb=Math.max(0,Math.round(Number(e.loanBalance)||0));
       if(ab!==Number(dd.advance.balanceBefore)||lb!==Number(dd.loan.balanceBefore))throw _pindErr('changed','Balances changed since this payslip was made — recalculate it before approving.');
+    }
+    // A payslip made with the deduction policy took in what the last paid payslip left unpaid. If an earlier payslip was paid since
+    // (or is no longer the one it carried from), those carried amounts are not what this draft says: recalculate first.
+    if(dd&&dd.order&&dedCtx.carryIn){
+      const was=dd.carryIn||{},now=dedCtx.carryIn;
+      if((Number(was.loan)||0)!==now.loan||(Number(was.purchases)||0)!==now.purchases)
+        throw _pindErr('changed','An earlier payslip was paid since this one was made — recalculate it before approving.');
     }
     const p={status:'approved',approvedBy:session.u,approvedByName:session.name,approvedAt:Date.now(),rev:rev+1,updatedBy:session.u,updatedAt:Date.now()};
     tx.update(ref,p);

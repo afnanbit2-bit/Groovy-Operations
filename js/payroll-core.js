@@ -440,11 +440,21 @@ function pcoreValidatePaid(input,slip,today){
 /* The figures that decide the money of a payslip, in whole rupees: what an approver looked at. The screen sends pcoreSeenOf(what it
    shows) with an approval; the writer compares it with pcoreSeenOf(what it works out now) and refuses when they differ. */
 const PCORE_SEEN_KEYS=['grossSalary','absentDeduction','manualDeduction','advanceDeduction','loanDeduction','purchasingDeduction','otherDeductions','totalDeductions','netPayable'];
+/* Phase C: the part of a loan installment / purchases the pay could not cover is carried to the NEXT payslip, so it decides the
+   money of that payslip even though it is not deducted from this one. A payslip made with the deduction policy records it
+   (deductionDetail.loan.short / .purchases.short); an approver is judged on it too. A payslip from before Phase C carries
+   neither, so for it pcoreSeenOf returns exactly the nine keys above. */
+const PCORE_SEEN_EXTRA=[['loanShort','loan'],['purchasesShort','purchases']];
 function pcoreSeenOf(doc){
   const o={};
   PCORE_SEEN_KEYS.forEach(k=>{
     const v=k==='manualDeduction'?(doc&&doc.attendance&&doc.attendance.manualDeduction):(doc&&doc[k]);
     o[k]=Math.round(Number(v)||0);
+  });
+  const dd=doc&&doc.deductionDetail&&typeof doc.deductionDetail==='object'?doc.deductionDetail:null;
+  PCORE_SEEN_EXTRA.forEach(pair=>{
+    const part=dd&&dd[pair[1]]&&typeof dd[pair[1]]==='object'?dd[pair[1]]:null;
+    if(part&&part.short!==undefined)o[pair[0]]=Math.round(Number(part.short)||0);
   });
   return o;
 }
@@ -458,6 +468,43 @@ function _pcoreLoansLegacy(loans,empId){
   return active.length?active.every(pcoreLoanIsLegacy):null;
 }
 
+// ── Phase C: the deduction policy branch of pcoreComputeSlip ─────────────────────────────────────────────────────────────
+/* The deduction policy the caller handed in (ctx.deductionPolicy = js/payroll-policy.js's ppolPolicy output), or null when the
+   branch is not taken: no policy given, or js/payroll-policy.js is not loaded (ppolAllocate missing) — then the payslip is made
+   exactly the way Phase B makes it. Every cross-file call is typeof-guarded. */
+function _pcoreDedPolicy(ctx){
+  const dp=ctx&&ctx.deductionPolicy;
+  if(!dp||typeof dp!=='object'||typeof ppolAllocate!=='function')return null;
+  return dp;
+}
+// A whole number >= 0 from anything (negative, text, NaN = 0).
+function _pcoreInt0(v){const n=Math.round(Number(v));return isFinite(n)&&n>0?n:0;}
+/* What the loan side of one person looks like, from their loan records (ctx.loans = this person's records; anything that is
+   not an array = "the loans were not loaded").
+     monthly   the scheduled MONTHLY installment: a person with an active calculated (non-legacy) loan is taken from that loan's
+               calcInstallment (plus the monthlyDeduction of any active legacy loan beside it); everyone else from the employee's
+               own loanMonthlyDeduction, which is exactly where a legacy loan's installment has always come from
+     calc      at least one active calculated loan
+     source    'profile' | 'calc' | 'mixed'
+     pausedOnly  loan records are loaded, none is active and at least one is paused (pausing writes loanMonthlyDeduction 0): such a
+               person is NOT "variable" and nothing is taken from them */
+function _pcoreLoanSide(emp,loans,empId){
+  const profile=Math.max(0,Math.round(Number(emp.loanMonthlyDeduction)||0));
+  const out={monthly:profile,calc:false,source:'profile',pausedOnly:false};
+  if(!Array.isArray(loans))return out;
+  const mine=loans.filter(l=>l&&typeof l==='object'&&(l.employeeId===undefined||l.employeeId===empId));
+  const active=mine.filter(l=>l.status==='active');
+  const calcs=active.filter(l=>!pcoreLoanIsLegacy(l));
+  if(calcs.length){
+    const legacy=active.filter(l=>pcoreLoanIsLegacy(l));
+    out.calc=true;
+    out.source=legacy.length?'mixed':'calc';
+    out.monthly=calcs.reduce((a,l)=>a+_pcoreInt0(l.calcInstallment),0)+legacy.reduce((a,l)=>a+_pcoreInt0(l.monthlyDeduction),0);
+  }
+  out.pausedOnly=active.length===0&&mine.some(l=>l.status==='paused');
+  return out;
+}
+
 /* The payslip document fields for one person and one period. `att` = {present,late,absent[,failedDays]} counted over the
    COUNTED window only (null = none); it is ignored when the window says 'ignored'. `pol` = hrm_policies (normalised here).
    `period` = {cycle,periodStart,periodEnd[,month,label]}.
@@ -469,7 +516,12 @@ function _pcoreLoansLegacy(loans,empId){
      loanDeduction  the installment typed for a VARIABLE loan (only read when the loan is variable)
    ctx: {today (required), loans (this person's loan records), user:{u,name}, now (ms), rev (the rev to write; default 1),
          existing (the slip being re-saved: its id, createdBy/createdAt and manualAdjustments are carried over),
-         slipId, failedDays}.
+         slipId, failedDays,
+         Phase C (all optional; without `deductionPolicy` every figure below is exactly Phase B's):
+         deductionPolicy (js/payroll-policy.js ppolPolicy output: switches on the order "other" first, then the policy's order of
+           advance / loan / purchases, short pay carried to the next payslip, calculated-loan installments, the flat purchasing
+           figure retired), carryIn (ppolCarryIn's {loan,purchases,fromSlipId}), purchasesDue (itemised purchases, whole rupees),
+         flatPurchasing (true keeps the profile's flat purchasing figure as part of the purchases due)}.
    Money, in order, each line rounded once: base = pay of the period; absent = round(absent days x daily rate), capped at base;
    manual = round(days x daily rate), capped so absent + manual <= base (manual is reduced first); gross = base - absent -
    manual; available = gross - purchasing - other; advance = min(balance, available); loan = min(installment, balance,
@@ -516,7 +568,8 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   const manualDeduction=Math.min(Math.round(manualDays*rate),Math.max(0,basePay-absentDeduction));
 
   const grossSalary=Math.max(0,Math.round(basePay-absentDeduction-manualDeduction));
-  const purchasingDeduction=row.purchasingDeduction;
+  const dpol=_pcoreDedPolicy(ctx);                         // Phase C: null = the Phase B arithmetic below, untouched
+  let purchasingDeduction=row.purchasingDeduction;
 
   // the one manual "other" line
   let otherDeductions=0;
@@ -531,31 +584,75 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   // The manual "other" line cannot take more than the pay that is left after absences, unpaid days and the flat purchasing
   // deduction (review B2: purchasing 20,000 + other 20,000 on a 13,000 pay used to record 40,000 of deductions at net 0). It is
   // clamped here so the figures stay sane, and the problem makes a caller refuse to save or approve it.
-  const payAfterPurchasing=Math.max(0,grossSalary-purchasingDeduction);
+  // (With the deduction policy, "other" is taken FIRST, so only the unpaid days come off before it.)
+  const payAfterPurchasing=dpol?grossSalary:Math.max(0,grossSalary-purchasingDeduction);
   if(otherDeductions>payAfterPurchasing){
-    bad('other-over-pay','other','The other deduction ('+otherDeductions+') is more than the pay that is left ('+payAfterPurchasing+') after unpaid days and purchases. Lower it.');
+    bad('other-over-pay','other','The other deduction ('+otherDeductions+') is more than the pay that is left ('+payAfterPurchasing+') after unpaid days'+(dpol?'':' and purchases')+'. Lower it.');
     otherDeductions=payAfterPurchasing;
   }
 
-  const available=Math.max(0,grossSalary-purchasingDeduction-otherDeductions);
-  const advanceBefore=Math.max(0,Math.round(emp.advanceBalance||0));
-  const advanceDeduction=Math.min(advanceBefore,available);
-  const loanBefore=Math.max(0,Math.round(emp.loanBalance||0));
-  const loanMonthly=Math.max(0,Math.round(emp.loanMonthlyDeduction||0));
-  const loanVariable=loanBefore>0&&loanMonthly<=0;
-  const installment=loanMonthly>0?_payProrate(loanMonthly,cycle):0;
-  let loanScheduled=installment;
-  let loanEntered=false;          // a variable loan: the owner typed an installment for THIS payslip (a deliberate 0 counts)
-  if(loanVariable){
-    loanScheduled=0;
+  // the installment typed for a VARIABLE loan: {amount,entered} (entered = typed on this payslip; a deliberate 0 counts)
+  const readTyped=()=>{
     const typed=pick('loanDeduction');
     if(typed!==undefined&&typed!==null&&typed!==''){
       const n=Number(typed);
-      if(!isFinite(n)||n<0)bad('loan-typed-invalid','loanDeduction','The installment must be 0 or more.');
-      else{loanScheduled=Math.round(n);loanEntered=true;}
+      if(!isFinite(n)||n<0){bad('loan-typed-invalid','loanDeduction','The installment must be 0 or more.');return{amount:0,entered:false};}
+      return{amount:Math.round(n),entered:true};
     }
+    return{amount:0,entered:false};
+  };
+
+  let advanceDeduction,loanDeduction,loanVariable,loanEntered=false,loanScheduled,installment,loanMonthly,loanBefore,advanceBefore,ded=null;
+  if(!dpol){
+    const available=Math.max(0,grossSalary-purchasingDeduction-otherDeductions);
+    advanceBefore=Math.max(0,Math.round(emp.advanceBalance||0));
+    advanceDeduction=Math.min(advanceBefore,available);
+    loanBefore=Math.max(0,Math.round(emp.loanBalance||0));
+    loanMonthly=Math.max(0,Math.round(emp.loanMonthlyDeduction||0));
+    loanVariable=loanBefore>0&&loanMonthly<=0;
+    installment=loanMonthly>0?_payProrate(loanMonthly,cycle):0;
+    loanScheduled=installment;
+    if(loanVariable){
+      loanScheduled=0;
+      const t=readTyped();
+      if(t.entered){loanScheduled=t.amount;loanEntered=true;}
+    }
+    loanDeduction=Math.max(0,Math.min(loanScheduled,loanBefore,available-advanceDeduction));
+  }else{
+    /* Phase C. The order: "other" first (the owner typed it for this payslip), then the policy's order of advance, loan and
+       purchases (ppolAllocate), each taking what it is due or what is left. The loan is due its scheduled installment plus the
+       shortfall the last PAID payslip carried (ctx.carryIn = ppolCarryIn's answer), never more than the balance. Purchases are due
+       the carried shortfall plus ctx.purchasesDue (the itemised purchases of Phase D, 0 until then) plus, only when
+       ctx.flatPurchasing is true, the profile's flat figure (retired by default: the box is gone from the form). A short pay is
+       never an error: what could not be taken is `short`, recorded for the next payslip. */
+    const carry=ctx.carryIn&&typeof ctx.carryIn==='object'?ctx.carryIn:{};
+    const carryLoan=_pcoreInt0(carry.loan),carryPur=_pcoreInt0(carry.purchases);
+    const available=Math.max(0,grossSalary-otherDeductions);
+    advanceBefore=Math.max(0,Math.round(emp.advanceBalance||0));
+    loanBefore=Math.max(0,Math.round(emp.loanBalance||0));
+    const side=_pcoreLoanSide(emp,ctx.loans,empId);
+    loanMonthly=side.monthly;
+    loanVariable=loanBefore>0&&loanMonthly<=0&&!side.pausedOnly;   // a PAUSED loan is not "variable": it takes nothing (decision D12)
+    installment=loanMonthly>0?_payProrate(loanMonthly,cycle):0;
+    loanScheduled=installment;
+    if(loanVariable){
+      loanScheduled=0;
+      const t=readTyped();
+      if(t.entered){loanScheduled=t.amount;loanEntered=true;}
+    }
+    const loanDue=side.pausedOnly?0:Math.min(loanBefore,loanScheduled+carryLoan);
+    const flatKept=ctx.flatPurchasing===true;
+    const flatDue=flatKept?row.purchasingDeduction:0;
+    const purDue=_pcoreInt0(ctx.purchasesDue)+carryPur+flatDue;
+    const alloc=ppolAllocate(available,{advance:{due:advanceBefore},loan:{due:loanDue},purchases:{due:purDue}},dpol);
+    advanceDeduction=alloc.advance.taken;
+    loanDeduction=alloc.loan.taken;
+    purchasingDeduction=alloc.purchases.taken;
+    // a paused loan asks for nothing now, but what an earlier payslip left unpaid is not forgiven: it waits for the resume
+    const loanShort=side.pausedOnly?Math.min(carryLoan,loanBefore):alloc.loan.short;
+    ded={order:alloc.order,side,flatKept,flatDue,carryLoan,carryPur,carryFrom:String(carry.fromSlipId||''),loanDue,purDue,
+      advance:alloc.advance,loan:Object.assign({},alloc.loan,{short:loanShort}),purchases:alloc.purchases};
   }
-  const loanDeduction=Math.max(0,Math.min(loanScheduled,loanBefore,available-advanceDeduction));
   const totalDeductions=advanceDeduction+loanDeduction+purchasingDeduction+otherDeductions;
   const netPayable=Math.max(0,Math.round(grossSalary-totalDeductions));
 
@@ -584,6 +681,22 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   };
 
   if(loanVariable)deductionDetail.loan.entered=loanEntered;     // only a variable loan carries it (the shape of every other slip is unchanged)
+  if(ded){
+    // Phase C snapshot: the order used, and per line what was scheduled, carried in, due, taken and left unpaid (`short`, which the
+    // next payslip picks up through ppolCarryIn). `flags` names every line that is short, so a screen can say it in words.
+    deductionDetail.order=ded.order.slice();
+    deductionDetail.advance.due=ded.advance.due;deductionDetail.advance.short=ded.advance.short;
+    Object.assign(deductionDetail.loan,{scheduled:loanScheduled,carriedIn:ded.carryLoan,due:ded.loanDue,short:ded.loan.short,
+      calc:ded.side.calc,source:ded.side.source});
+    if(ded.side.pausedOnly)deductionDetail.loan.paused=true;
+    deductionDetail.purchases={flat:ded.flatDue,flatRetired:!ded.flatKept,items:[],carriedIn:ded.carryPur,due:ded.purDue,short:ded.purchases.short};
+    deductionDetail.carryIn={loan:ded.carryLoan,purchases:ded.carryPur,fromSlipId:ded.carryFrom};
+    const flags=[];
+    if(ded.advance.short>0)flags.push('advance-carried');
+    if(ded.loan.short>0)flags.push('loan-short');
+    if(ded.purchases.short>0)flags.push('purchases-short');
+    deductionDetail.flags=flags;
+  }
   const runId=_payRunId(P);
   const ex=ctx.existing&&typeof ctx.existing==='object'?ctx.existing:null;
   const user=ctx.user||{};

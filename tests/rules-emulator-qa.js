@@ -329,12 +329,22 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     'staff_directory',
     // 7 Dec 2026, Project Denim stage 1 (main, not Phase A): the same expectation (every signed-in persona gets + lists; create is the three owners').
     // It was missing from this list on main too: 17 differing cells, all project_denim_products.
-    'project_denim_products'];
+    'project_denim_products',
+    // 7 Dec 2026, Phase C (HRM policy engine): the discount-ladder mirror. The same expectation as the other new collections: every signed-in
+    // persona gets + lists (its read is `isQaRead() || signedIn()`, no person-level data), create / update / delete are refused to the
+    // probe's junk payload (only an owner writing an exact copy of the policy ladder passes: tests/rules-emulator-hrm.js part 5c).
+    'hrm_discounts'];
   const SD_READERS=['afnan','ammar','umair'];
   // 7 Dec 2026, Phase A (HRM): the ONE intended change to an existing path. employees DELETE
   // is owners only now; managers (mustafa, arfat) used to be allowed. get, list, create and
   // update are unchanged. Any other difference on /employees/{doc} still fails.
   const EMP_DELETE_NARROWED=u=>['mustafa','arfat'].includes(u);
+  // 7 Dec 2026, Phase C (HRM): the intended changes to two EXISTING paths. hrm_policies: update and delete are owners only now (managers
+  // mustafa and arfat used to be allowed; create stays isOM for the default seed). loans: every CREATE must be a calculated policy loan,
+  // so the probe's junk payload is refused to the owners and Mustafa; Mustafa's update and delete are narrowed to pause / resume /
+  // mark-paid (a junk field is refused) and owners-only delete. Arfat never had loan writes. Any other difference on these paths still fails.
+  const POLICY_NARROWED=u=>['mustafa','arfat'].includes(u);
+  const LOAN_OWNER=u=>['afnan','ammar'].includes(u);
   const isNewSinceBase=l=>NEW_SINCE_BASE.some(c=>l.full.startsWith('/'+c+'/'))||/^\/pos\/\{[A-Za-z]+\}\/history\//.test(l.full);
   const cellsDiff=[];let cells=0;
   const reseed=async(env,l)=>raw(env,async db=>{
@@ -362,6 +372,12 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
         let want=u==='__anon'?'no,no,no,no,no':'ok,ok,no,no,no';
         if(l.full.startsWith('/staff_directory/')) want=SD_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(res.old!=='no,no,no,no,no'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (new since baseline): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
+      } else if(l.full==='/hrm_policies/{doc}'&&POLICY_NARROWED(u)){
+        if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,ok,no,no') cellsDiff.push(l.full+' as '+u+' (policy update/delete owners only): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,ok,no,no]');
+      } else if(l.full==='/loans/{doc}'&&LOAN_OWNER(u)){
+        if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,no,ok,ok') cellsDiff.push(l.full+' as '+u+' (loan create must be a policy loan): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,no,ok,ok]');
+      } else if(l.full==='/loans/{doc}'&&u==='mustafa'){
+        if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,no,no,no') cellsDiff.push(l.full+' as '+u+' (loan create / junk update / delete refused): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,no,no,no]');
       } else if(l.full==='/employees/{doc}'&&EMP_DELETE_NARROWED(u)){
         if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,ok,ok,no') cellsDiff.push(l.full+' as '+u+' (employee delete narrowed to owners): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,ok,ok,no]');
       } else if(res.old!==res.new) cellsDiff.push(l.full+' as '+u+': old['+res.old+'] new['+res.new+']');

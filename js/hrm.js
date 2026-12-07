@@ -632,7 +632,7 @@ window.hrmViewEmployee=function(id){
       <div class="hrm-kv"><span class="k">Advance Balance</span><span class="v">${_hrmFmtPKR(e.advanceBalance)}</span></div>
       <div class="hrm-kv"><span class="k">Loan Balance</span><span class="v">${_hrmFmtPKR(e.loanBalance)}</span></div>
       <div class="hrm-kv"><span class="k">Loan Monthly Ded.</span><span class="v">${_hrmFmtPKR(e.loanMonthlyDeduction)}</span></div>
-      <div class="hrm-kv"><span class="k">Purchasing Ded.</span><span class="v">${_hrmFmtPKR(e.purchasingDeduction)}</span></div>
+      ${Number(e.purchasingDeduction)>0?`<div class="hrm-kv"><span class="k">Purchasing Ded. (retired)</span><span class="v">${_hrmFmtPKR(e.purchasingDeduction)}</span></div>`:''}
     </div>
     <div class="hrm-section-title">Pay structure</div>
     <div class="hrm-grid-2" id="emp-view-paystructure">
@@ -685,7 +685,47 @@ window.hrmEditEmployee=function(id){
 function _payTypeOf(e){return e&&e.payType==='piece'?'piece':'fixed';}
 function _onPayrollOf(e){return !(e&&e.onPayroll===false);}
 const _HRM_GRADE_NOTE='Grade updates automatically from Phase C.';
+// Phase C: the note once the policy module (js/payroll-policy.js) is loaded. Without it the Phase B wording stays.
+const _HRM_GRADE_NOTE_C='Set automatically from the salary bands (Policy Engine).';
+function _hrmGradeNoteText(){return typeof ppolTargetGrade==='function'?_HRM_GRADE_NOTE_C:_HRM_GRADE_NOTE;}
+// Phase C: which grade a pay structure maps to, or null when js/payroll-policy.js is not loaded (then nothing here changes).
+// `over` overlays what the form says (basicSalary, payType, status) on the stored record. `change` is true only for an ACTIVE
+// person whose grade is not a stored-only one (basis 'stored': owners with no basic, piece rate without a reference income) and
+// whose target differs from the stored grade. Pure: no write, no read.
+function _hrmGradeTarget(empBase,over){
+  if(typeof ppolTargetGrade!=='function'||typeof ppolPolicy!=='function')return null;
+  try{
+    const emp=Object.assign({},empBase||{},over||{});
+    const t=ppolTargetGrade(emp,ppolPolicy(hrmPolicies||{}));
+    if(!t||typeof t.grade!=='string')return null;
+    const kind=typeof t.basis==='string'?t.basis:((t.basis&&t.basis.kind)||'');
+    const from=(empBase&&empBase.paygrade)||'';
+    return{from,to:t.grade,basis:kind,change:!!t.grade&&kind!=='stored'&&emp.status!=='inactive'&&t.grade!==from};
+  }catch(e){try{console.warn('grade target failed',e);}catch(_e){}return null;}
+}
+function _hrmGradeChangeText(g,why){
+  if(!g||!g.change)return'';
+  return`${g.from?`Grade will change ${g.from} → ${g.to}`:`Grade will be set to ${g.to}`} — this changes the loan limit and the staff discount.${why||''}`;
+}
+let _hrmFormEmpId='';        // the employee the open form edits ('' = a new one, which has no notice)
+let _hrmGradeAck='';         // 'id|from>to' the person already saw on the first Save press; a second press with the same key saves
+function _hrmFormGradeChange(){
+  if(!_hrmFormEmpId)return null;
+  const base=allEmployees.find(x=>x._id===_hrmFormEmpId);if(!base)return null;
+  return _hrmGradeTarget(base,{basicSalary:Number(document.getElementById('ef-salary')?.value||0),payType:document.getElementById('ef-paytype')?.value==='piece'?'piece':'fixed',status:document.getElementById('ef-status')?.value||base.status});
+}
+// Repaints #ef-grade-change from the form as it stands. Any change of what it says drops an earlier "press again to confirm".
+window.hrmGradeNotice=function(){
+  const box=document.getElementById('ef-grade-change');if(!box)return;
+  const g=_hrmFormGradeChange();
+  const key=g&&g.change?_hrmFormEmpId+'|'+g.from+'>'+g.to:'';
+  if(_hrmGradeAck&&_hrmGradeAck!==key){_hrmGradeAck='';const b=document.getElementById('ef-save');if(b)b.textContent='Save Changes';}
+  box.textContent=_hrmGradeChangeText(g);
+  box.style.display=g&&g.change?'':'none';
+};
 const _HRM_REF_INCOME_NOTE='Calculated from piece payslips - coming later';
+// The notice text a form shows when it opens (a stored grade already out of step with the bands). '' = nothing to say.
+function _hrmGradeInitial(e){return e?_hrmGradeChangeText(_hrmGradeTarget(e,{})):'';}
 function _hrmPayStructureFormHTML(e){
   const pt=_payTypeOf(e);
   return`<div class="hrm-section-title" id="ef-paystructure-title">Pay structure</div>
@@ -698,7 +738,8 @@ function _hrmPayStructureFormHTML(e){
       </div>
       <div class="field"><label>Grade</label>
         <div id="ef-grade" style="padding:8px 0;font-weight:600">${e?_hrmEsc(e.paygrade||'—'):'<em style="color:var(--muted);font-weight:500">set from the salary bands when created</em>'}</div>
-        <div id="ef-grade-note" style="font-size:12px;color:var(--muted)">${_HRM_GRADE_NOTE}</div>
+        <div id="ef-grade-note" style="font-size:12px;color:var(--muted)">${_hrmGradeNoteText()}</div>
+        <div id="ef-grade-change" role="status" style="${_hrmGradeInitial(e)?'':'display:none;'}font-size:12px;color:var(--accent-warning);background:var(--accent-warning-soft);padding:6px 8px;border-radius:6px;margin-top:6px">${_hrmEsc(_hrmGradeInitial(e))}</div>
       </div>
       <div class="field"><label>On payroll</label>
         <label style="display:flex;align-items:center;gap:8px;font-weight:500"><input type="checkbox" id="ef-onpayroll" ${_onPayrollOf(e)?'checked':''}> Pay this person through payroll</label>
@@ -707,6 +748,7 @@ function _hrmPayStructureFormHTML(e){
     </div>`;
 }
 window.hrmPayTypeChanged=function(){
+  window.hrmGradeNotice();
   const sel=document.getElementById('ef-paytype'),wrap=document.getElementById('ef-refincome-wrap'),line=document.getElementById('ef-refincome');
   if(!sel||!wrap||!line)return;
   const piece=sel.value==='piece';
@@ -716,6 +758,7 @@ window.hrmPayTypeChanged=function(){
 
 function _hrmShowEmployeeForm(e){
   const isEdit=!!e;
+  _hrmFormEmpId=e&&e._id?e._id:'';_hrmGradeAck='';
   document.getElementById('hrm-modal-back')?.remove();
   const back=document.createElement('div');
   back.className='hrm-modal-back';
@@ -729,7 +772,7 @@ function _hrmShowEmployeeForm(e){
       <div class="field"><label>Username *</label><input id="ef-username" value="${e?.username||''}"></div>
       <div class="field"><label>Designation</label><input id="ef-designation" value="${e?.designation||''}"></div>
       <div class="field"><label>Department</label><input id="ef-department" value="${e?.department||''}"></div>
-      <div class="field"><label>Basic Salary <span style="font-weight:400;color:var(--muted)">(monthly)</span></label><input id="ef-salary" type="number" value="${e?.basicSalary||0}"></div>
+      <div class="field"><label>Basic Salary <span style="font-weight:400;color:var(--muted)">(monthly)</span></label><input id="ef-salary" type="number" value="${e?.basicSalary||0}" oninput="window.hrmGradeNotice()"></div>
       <div class="field"><label>Join Date</label><input id="ef-join" type="date" value="${e&&e.joinDate&&!_isProvisionalJoinDate(e)?e.joinDate:''}"></div>
       <div class="field"><label>K40 User ID</label><input id="ef-k40" value="${e?.k40UserId||''}"></div>
       <div class="field"><label>Phone</label><input id="ef-phone" value="${e?.phone||''}"></div>
@@ -742,8 +785,7 @@ function _hrmShowEmployeeForm(e){
       </div>
       <div class="field"><label>Advance Balance</label><input id="ef-adv" type="number" value="${e?.advanceBalance||0}"></div>
       <div class="field"><label>Loan Balance</label><input id="ef-loan" type="number" value="${e?.loanBalance||0}"></div>
-      <div class="field"><label>Loan Monthly Ded.</label><input id="ef-loanmd" type="number" value="${e?.loanMonthlyDeduction||0}"></div>
-      <div class="field"><label>Purchasing Ded.</label><input id="ef-purch" type="number" value="${e?.purchasingDeduction||0}"></div>
+      <div class="field"><label>Loan Monthly Ded.</label><div id="ef-loanmd-ro" style="padding:8px 0;font-weight:600">${_hrmFmtPKR(e?.loanMonthlyDeduction||0)}</div><div style="font-size:12px;color:var(--muted)">Set by the loan (Loans page), not typed here.</div></div>
     </div>
     ${_hrmPayStructureFormHTML(e)}
     <div class="field" style="margin-top:8px"><label>Address</label><input id="ef-address" value="${e?.address||''}"></div>
@@ -752,7 +794,7 @@ function _hrmShowEmployeeForm(e){
       <div>${isEdit&&session.role==='owner'?`<button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent);font-size:14px;width:auto;padding:8px 14px;margin-top:0" onclick="window.hrmDeleteEmployee('${e._id}')">Delete employee</button>`:''}</div>
       <div style="display:flex;gap:8px">
         <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-        <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.hrmSaveEmployee('${e?._id||''}')">${isEdit?'Save Changes':'Create Employee'}</button>
+        <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" id="ef-save" onclick="window.hrmSaveEmployee('${e?._id||''}')">${isEdit?'Save Changes':'Create Employee'}</button>
       </div>
     </div>
   </div>`;
@@ -779,8 +821,6 @@ window.hrmSaveEmployee=async function(id){
     status:v('ef-status')||'active',
     advanceBalance:num('ef-adv'),
     loanBalance:num('ef-loan'),
-    loanMonthlyDeduction:num('ef-loanmd'),
-    purchasingDeduction:num('ef-purch'),
     address:v('ef-address'),
     notes:v('ef-notes'),
     updatedAt:Date.now()
@@ -796,13 +836,47 @@ window.hrmSaveEmployee=async function(id){
   data.payType=(ptEl&&ptEl.value==='piece')?'piece':'fixed';
   const opEl=document.getElementById('ef-onpayroll');
   data.onPayroll=opEl?opEl.checked!==false:true;
-  if(!id)data.paygrade=(typeof pcoreGradeFor==='function'?(pcoreGradeFor(data.basicSalary,(hrmPolicies&&hrmPolicies.paygrades)||HRM_DEFAULT_POLICIES.paygrades)||''):'');
+  // Phase C (a build without js/payroll-policy.js behaves exactly as above). `loanMonthlyDeduction` and `purchasingDeduction`
+  // are NOT in the payload of an edit: the form no longer has either input, and reading a missing input would write 0 over the
+  // stored figure of every employee on every save. A NEW employee starts at 0 for both, as before.
+  if(!id){data.loanMonthlyDeduction=0;data.purchasingDeduction=0;}
+  let gradeChange=null,gradeWhy='';
+  if(id){
+    // An edit carries the grade fields ONLY when the bands say this person's grade differs from the stored one (never for
+    // an inactive record, nor when the basis is 'stored'). The first Save press names the change in the form; the second,
+    // with the same change on screen, saves it.
+    const base=allEmployees.find(x=>x._id===id);
+    const g=base?_hrmGradeTarget(base,{basicSalary:data.basicSalary,payType:data.payType,status:data.status}):null;
+    if(g&&g.change){
+      const key=id+'|'+g.from+'>'+g.to;
+      if(_hrmGradeAck!==key){
+        _hrmGradeAck=key;
+        const box=document.getElementById('ef-grade-change');
+        if(box){box.textContent=_hrmGradeChangeText(g,' Press "Confirm and save" to apply it.');box.style.display='';}
+        const sb=document.getElementById('ef-save');if(sb)sb.textContent='Confirm and save';
+        showToast(`Grade will change${g.from?` ${g.from} → ${g.to}`:` to ${g.to}`}. Press "Confirm and save" to apply it.`);
+        return;
+      }
+      const now=Date.now();
+      data.paygrade=g.to;data.paygradeBasis=g.basis;data.paygradeFrom=g.from;data.paygradeSetAt=now;data.paygradeSetBy=session.u;
+      gradeChange=g;gradeWhy=(base.basicSalary||0)!==data.basicSalary?'salary edit':'employee edit';
+    }
+  }else{
+    const g=_hrmGradeTarget({},{basicSalary:data.basicSalary,payType:data.payType,status:data.status});
+    if(g){
+      data.paygrade=g.to;
+      if(g.to){data.paygradeBasis=g.basis;data.paygradeFrom='';data.paygradeSetAt=Date.now();data.paygradeSetBy=session.u;}
+    }else if(typeof pcoreGradeFor==='function')data.paygrade=(pcoreGradeFor(data.basicSalary,(hrmPolicies&&hrmPolicies.paygrades)||HRM_DEFAULT_POLICIES.paygrades)||'');
+    else data.paygrade='';
+  }
   try{
     if(id){
       await updateDoc(doc(db,'employees',id),data);
       const i=allEmployees.findIndex(e=>e._id===id);
       if(i>=0)allEmployees[i]={...allEmployees[i],...data};
       showToast('Employee updated ✓');
+      _hrmGradeAck='';
+      if(gradeChange){try{await logActivity('Grade changed',`${data.name}: ${gradeChange.from||'—'} → ${gradeChange.to} (${gradeWhy})`);}catch(_e){}}
       // Phase A: directory mirror (also covers deactivate / reactivate, which are
       // status edits in this form). Fire-and-forget; a failure only toasts.
       if(typeof sdSync==='function'){const _m=i>=0?allEmployees[i]:{...data,_id:id};_hrmASdSync(id,_m).then(r=>_hrmASdFailToast('updated',r));}
@@ -847,6 +921,18 @@ window.hrmDeleteEmployee=async function(id){
   }catch(err){showToast('Delete failed: '+err.message,true);}
 };
 
+// Phase C: the "grade will change" line for an increment to `newSalary` ('' when js/payroll-policy.js is not loaded or nothing changes).
+function _hrmIncGradeText(e,newSalary){
+  const n=Number(newSalary);
+  if(!e||!(n>0))return'';
+  return _hrmGradeChangeText(_hrmGradeTarget(e,{basicSalary:n}));
+}
+window.hrmIncGradeNotice=function(empId){
+  const box=document.getElementById('inc-grade-change');if(!box)return;
+  const e=allEmployees.find(x=>x._id===empId);
+  const t=_hrmIncGradeText(e,document.getElementById('inc-new')?.value);
+  box.textContent=t;box.style.display=t?'':'none';
+};
 window.hrmShowAddIncrement=function(empId){
   if(session.role!=='owner')return showToast('Owners only.',true);
   const e=allEmployees.find(x=>x._id===empId);if(!e)return;
@@ -866,7 +952,8 @@ window.hrmShowAddIncrement=function(empId){
     <div class="field"><label>Increment Type</label>
       <select id="inc-type">${['annual','performance','promotion','probation'].map(t=>`<option value="${t}">${t.charAt(0).toUpperCase()+t.slice(1)}</option>`).join('')}</select>
     </div>
-    <div class="field"><label>New Salary (PKR) *</label><input id="inc-new" type="number" value="${suggestedNew}"></div>
+    <div class="field"><label>New Salary (PKR) *</label><input id="inc-new" type="number" value="${suggestedNew}" oninput="window.hrmIncGradeNotice('${empId}')"></div>
+    <div id="inc-grade-change" role="status" style="${_hrmIncGradeText(e,suggestedNew)?'':'display:none;'}font-size:12px;color:var(--accent-warning);background:var(--accent-warning-soft);padding:6px 8px;border-radius:6px;margin:6px 0">${_hrmEsc(_hrmIncGradeText(e,suggestedNew))}</div>
     <div style="font-size:13px;color:var(--muted);background:var(--surface-2);padding:8px;border-radius:6px;border:1px dashed var(--border);margin:6px 0">
       <strong>${e.paygrade}</strong> recommended: <strong>+${suggestedPct}%</strong> = ${_hrmFmtPKR(suggestedAmt)} → ${_hrmFmtPKR(suggestedNew)} <em>(reference only)</em>
     </div>
@@ -912,10 +999,24 @@ window.hrmSubmitIncrement=async function(empId,suggestedPct){
       type
     };
     await setDoc(logRef,log);
-    await updateDoc(doc(db,'employees',empId),{basicSalary:newSalary,updatedAt:Date.now()});
+    // Phase C: when the new basic puts this person in another band, the grade moves in the SAME update (the modal showed it
+    // before this press). Without js/payroll-policy.js the update is exactly {basicSalary, updatedAt}.
+    const now=Date.now();
+    const empPatch={basicSalary:newSalary,updatedAt:now};
+    const gc=_hrmGradeTarget(e,{basicSalary:newSalary});
+    const gradeMoves=!!(gc&&gc.change);
+    if(gradeMoves){empPatch.paygrade=gc.to;empPatch.paygradeBasis=gc.basis;empPatch.paygradeFrom=gc.from;empPatch.paygradeSetAt=now;empPatch.paygradeSetBy=session.u;}
+    await updateDoc(doc(db,'employees',empId),empPatch);
+    const gradeBefore=e.paygrade||'';
     e.basicSalary=newSalary;
+    if(gradeMoves)Object.assign(e,{paygrade:gc.to,paygradeBasis:gc.basis,paygradeFrom:gc.from,paygradeSetAt:now,paygradeSetBy:session.u});
     allIncrementLogs.push({...log,_id:logRef.id});
     await logActivity('Increment approved',`${e.name}: ${_hrmFmtPKR(oldSalary)} → ${_hrmFmtPKR(newSalary)}`);
+    if(gradeMoves){
+      try{await logActivity('Grade changed',`${e.name}: ${gradeBefore||'—'} → ${gc.to} (increment)`);}catch(_e){}
+      // the directory mirror carries the grade; best effort, never rolls the increment back
+      if(typeof sdSync==='function')_hrmASdSync(empId,e).then(r=>_hrmASdFailToast('updated',r));
+    }
     showToast('Increment recorded ✓');
     window.hrmCloseModal();
     window.hrmViewEmployee(empId);
@@ -4088,7 +4189,8 @@ function renderLoansPage(){
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Cleared YTD</div><div style="font-size:19px;font-weight:700;color:var(--accent-success);margin-top:4px">${_hrmFmtPKR(ytd)}</div></div>
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Completing This Month</div><div style="font-size:25px;font-weight:700;color:var(--accent-warning);margin-top:4px">${completingThisMonth}</div></div>
   </div>`;
-  const filterBtns=['active','completed','paused','all'].map(t=>{
+  // Phase C: a Pending tab once the loan flow (js/loans-policy.js) is loaded. Rejected loans are only ever listed under All.
+  const filterBtns=(typeof plnOpenNew==='function'?['active','pending','completed','paused','all']:['active','completed','paused','all']).map(t=>{
     const lbl=t.charAt(0).toUpperCase()+t.slice(1);
     const a=_loanFilter===t;
     return`<button onclick="window.loanSetFilter('${t}')" style="padding:8px 16px;border:1px solid var(--border);border-bottom:${a?'2px solid #1A1A2E':'1px solid var(--border)'};background:${a?'var(--surface)':'var(--surface-2)'};font-weight:${a?'700':'500'};font-size:14px;cursor:pointer;font-family:inherit;color:${a?'var(--text)':'var(--muted)'};border-radius:8px 8px 0 0;margin-right:4px">${lbl}</button>`;
@@ -4117,11 +4219,18 @@ function _loanEndMonth(l){
 function _renderLoanList(){
   let list=allLoans.slice();
   if(_loanFilter!=='all')list=list.filter(l=>l.status===_loanFilter);
-  list.sort((a,b)=>(b.approvedAt||0)-(a.approvedAt||0));
+  // a pending loan has no approval time yet: its request time sorts it
+  list.sort((a,b)=>(b.approvedAt||b.requestedAt||0)-(a.approvedAt||a.requestedAt||0));
   if(!list.length)return'<div class="empty">No loans in this filter.</div>';
   return list.map(l=>_loanCardHTML(l)).join('');
 }
 
+// Phase C: the extra lines of a loan card (suggested installment, pending request, calculated terms) from js/loans-policy.js.
+// '' when that file is not loaded or it fails, so a card always draws.
+function _hrmPlnExtra(l){
+  if(typeof plnCardExtraHTML!=='function')return'';
+  try{const h=plnCardExtraHTML(l);return typeof h==='string'?h:'';}catch(e){try{console.warn('plnCardExtraHTML failed',e);}catch(_e){}return'';}
+}
 function _loanCardHTML(l){
   const emp=allEmployees.find(e=>e._id===l.employeeId);
   const pgClass=(emp?.paygrade||'').toLowerCase();
@@ -4163,6 +4272,7 @@ function _loanCardHTML(l){
       <span>Total ${_hrmFmtPKR(total)}</span>`}
     </div>
     <div class="loan-installment" style="margin-top:10px;font-size:13px;color:var(--muted)">${variable?'Installment: variable':`Monthly deduction: ${_hrmFmtPKR(l.monthlyDeduction)} · Started ${l.startMonth||'—'} · Ends ${l.endMonth||'—'}`}</div>
+    ${_hrmPlnExtra(l)}
     ${removedBlock}
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanShowHistory('${l._id}')">View Payment History</button>
@@ -4177,6 +4287,8 @@ window.loanSetFilter=function(t){_loanFilter=t;const m=document.getElementById('
 
 window.loanNew=function(){
   if(!_canManageLoans())return showToast('Owners and Mustafa only.',true);
+  // Phase C: the policy loan flow (limit, months, calculated installment, approval) replaces this form when it is loaded.
+  if(typeof plnOpenNew==='function')return plnOpenNew();
   document.getElementById('hrm-modal-back')?.remove();
   const empOptions=allEmployees.filter(e=>e.status!=='inactive').sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(e=>`<option value="${e._id}">${e.name} (${e.paygrade})</option>`).join('');
   const startMonth=new Date().toISOString().slice(0,7);
@@ -4209,6 +4321,8 @@ window._loanCalcMonths=function(){
 };
 
 window.loanSubmit=async function(){
+  // DEPRECATED (Phase C): reachable only when js/loans-policy.js is not loaded (window.loanNew then opens the old form);
+  // with it, no screen calls this and the Phase C rules refuse a loan without the calculated fields.
   if(!_canManageLoans())return showToast('Owners and Mustafa only.',true);
   const empId=document.getElementById('ln-emp')?.value;
   const total=Number(document.getElementById('ln-total')?.value||0);
@@ -4414,10 +4528,21 @@ function _policyValue(key){
   return def?def.def:'';
 }
 
+// Phase C: the policy entries the Policy Engine sections (js/policy-engine-c.js, "Pay & attendance") draw themselves, with the
+// same input ids (pol-<key>) and the same Save (window.policySave). While those sections are on the page the older cards for
+// these keys are not drawn, or every id would exist twice.
+const _HRM_PPE_POLICY_KEYS=['payrollStartDate','attendanceCountsFrom','payDayMonthly','payDayFortnightlyFirst','payDayFortnightlySecond','payDayWeeklyWeekday'];
+
 function renderPolicyEnginePage(){
   if(!_canViewHRMOps())return'<div class="empty">Restricted.</div>';
   const canEdit=_canEditPolicy();
-  const policyCards=POLICY_DEFS.map(d=>{
+  // Phase C: the new sections replace the paygrade table and the Phase B pay-day/attendance cards. A missing file or a throw
+  // leaves exactly the older page.
+  let _polSectionsHtml=null;
+  if(typeof ppeSectionsHTML==='function'){
+    try{const h=ppeSectionsHTML();if(typeof h==='string'&&h.trim())_polSectionsHtml=h;}catch(e){try{console.error('ppeSectionsHTML failed',e);}catch(_e){}}
+  }
+  const policyCards=POLICY_DEFS.filter(d=>_polSectionsHtml===null||_HRM_PPE_POLICY_KEYS.indexOf(d.key)<0).map(d=>{
     const v=_policyValue(d.key);
     let input='';
     if(d.type==='number')input=`<input type="number" id="pol-${d.key}" value="${v}"${d.min!=null?` min="${d.min}"`:''}${d.max!=null?` max="${d.max}"`:''} ${canEdit?'':'disabled'} style="width:80px;padding:6px;text-align:center;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
@@ -4478,13 +4603,18 @@ function renderPolicyEnginePage(){
       <tbody>${log||'<tr><td colspan="5" style="padding:14px;text-align:center;color:var(--muted)">No changes recorded yet.</td></tr>'}</tbody>
     </table>
   </div>`;
+  // Phase C: the sections' own wiring (first-run banner, async reads) runs once the caller has put this HTML on the page. The
+  // callers set innerHTML synchronously (js/shared.js and the Save handlers below), so a microtask lands after them.
+  if(_polSectionsHtml!==null&&typeof ppeAfterRender==='function'){
+    Promise.resolve().then(()=>{try{if(currentPage==='hrm-policy'&&typeof ppeAfterRender==='function')ppeAfterRender();}catch(e){try{console.error('ppeAfterRender failed',e);}catch(_e){}}});
+  }
   return`<div class="page-head">
     <div class="page-title"><span class="page-title-icon">${_icon('gear',22)}</span> Policy Engine · پالیسی</div>
     <div class="page-sub">Configurable HR rules. Changes are logged and notify affected employees.</div>
   </div>
   ${banner}
   ${policyCards}
-  ${paygradeTable}
+  ${_polSectionsHtml!==null?_polSectionsHtml:paygradeTable}
   ${logCard}`;
 }
 

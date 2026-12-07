@@ -18,6 +18,14 @@
    "Balances changed since this payslip was made — Recalculate." and its inputs, Save and Approve are OFF until the owner
    recalculates: nothing changes behind their back.
 
+   PHASE C (js/payroll-policy.js loaded). The money is still pcoreComputeSlip's, now made with ctx.deductionPolicy and ctx.carryIn
+   (_pslipDedCtx): the deductions are shown in the order they are taken (Other first, then the policy's order), with what each loan /
+   purchases line was scheduled, carried in, due, taken and left unpaid ("carried to the next payslip"), the loan installment's
+   source ("calculated loan" / "legacy loan"), the policy's suggested installment beside a legacy loan with no installment, "flat
+   purchasing deduction retired", and a warning while an EARLIER period of the person is still unpaid. Recalculate (and a refused
+   approval) first re-read the person's payslips from the server so the carried amounts are the ones the writer will work out.
+   A payslip made before Phase C (no deductionDetail.order) is shown exactly as it always was; the screen adds no money logic.
+
    Everything from data goes in through textContent (never an HTML string). The one exception is the "applied when paid" block,
    which hrm.js's _payAppliedBlockHTML builds with every stored string already run through _hrmEsc.
 
@@ -190,9 +198,17 @@ async function _pslipLoadAtt(st,force){
 }
 
 // ── the calculation (pcoreComputeSlip, nothing of its own) ──────────────────────────────────────────────────────────────
+// Phase C: the deduction policy and the shortfall carried in from this person's last PAID payslip (as this page knows the payslips;
+// the writer works it out again from the server's list). Nothing is added until js/payroll-policy.js is loaded.
+function _pslipDedCtx(st){
+  if(typeof ppolPolicy!=='function'||typeof ppolCarryIn!=='function')return{};
+  const src=(typeof hrmPolicies!=='undefined'&&hrmPolicies)?hrmPolicies:(typeof HRM_DEFAULT_POLICIES!=='undefined'?HRM_DEFAULT_POLICIES:{});
+  const paid=(Array.isArray(allPayslips)?allPayslips:[]).filter(x=>x&&x.employeeId===st.empId&&x.status==='paid');
+  return{deductionPolicy:ppolPolicy(src),carryIn:ppolCarryIn(paid,Object.assign({},st.period,{employeeId:st.empId}))};
+}
 function _pslipCompute(st){
-  const ctx={today:_pslipToday(),loans:(Array.isArray(allLoans)?allLoans:[]).filter(l=>l&&l.employeeId===st.empId),
-    user:{u:session.u,name:session.name},now:Date.now(),rev:((st.slip&&Number(st.slip.rev))||0)+1,existing:st.slip||null,failedDays:st.failedDays};
+  const ctx=Object.assign({today:_pslipToday(),loans:(Array.isArray(allLoans)?allLoans:[]).filter(l=>l&&l.employeeId===st.empId),
+    user:{u:session.u,name:session.name},now:Date.now(),rev:((st.slip&&Number(st.slip.rev))||0)+1,existing:st.slip||null,failedDays:st.failedDays},_pslipDedCtx(st));
   const emp=Object.assign({},st.emp,{provisional:_isProvisionalJoinDate(st.emp)});
   return pcoreComputeSlip(emp,st.att,_pslipPolicy(),st.period,st.input,ctx);
 }
@@ -224,6 +240,7 @@ function _pslipView(st){
     adv:dd&&dd.advance?dd.advance:{balanceBefore:null,deducted:_pslipNum(d.advanceDeduction),balanceAfter:null,carried:0},
     loan:dd&&dd.loan?dd.loan:{installment:null,balanceBefore:null,balanceAfter:null,monthsLeft:null,legacy:null,variable:!!d.loanVariable},
     pur:dd&&dd.purchases?dd.purchases:{flat:_pslipNum(d.purchasingDeduction),items:[]},
+    phc:!!(dd&&Array.isArray(dd.order)),      // made with the Phase C deduction policy (the order it used is on the document)
     oth:dd&&dd.other?dd.other:{amount:_pslipNum(d.otherDeductions),note:d.otherNote||''},
     uncW:at&&at.uncountedFrom?_pslipWorkdays(at.uncountedFrom,at.uncountedTo):0
   };
@@ -347,8 +364,38 @@ function _pslipSumLine(summary,label,amount){
   summary.appendChild(_pslipEl('span','pslip-sum-label',label));
   summary.appendChild(_pslipEl('span','pslip-sum-amt',amount));
 }
+// Put the four deduction blocks in the order the payslip takes them. Only moves them when the order differs from what is on screen
+// (moving a block would drop the caret from a field inside it).
+function _pslipOrderBlocks(r,v){
+  const want=(v.phc?['other'].concat(v.dd.order):['advance','loan','purchases','other']).filter(k=>r.dedBlocks[k]);
+  Object.keys(r.dedBlocks).forEach(k=>{if(want.indexOf(k)<0)want.push(k);});
+  const key=want.join();
+  if(r.dedKey===key)return;
+  r.dedKey=key;
+  want.forEach(k=>r.dedSec.appendChild(r.dedBlocks[k]));
+}
+const PSLIP_LINE_NAME={advance:'Advance',loan:'Loan',purchases:'Purchases',other:'Other'};
+// Phase C: what the policy would set the installment of a LEGACY loan with no installment to (a hint beside the typed box; the owner
+// still types the figure). The figures are ppolLoanSuggestLegacy's; null when nothing can be suggested.
+function _pslipLegacyHint(st){
+  if(typeof ppolLoanSuggestLegacy!=='function'||typeof ppolPolicy!=='function'||!st.emp)return null;
+  const loan=(Array.isArray(allLoans)?allLoans:[]).find(l=>l&&l.employeeId===st.empId&&l.status==='active'&&(typeof pcoreLoanIsLegacy!=='function'||pcoreLoanIsLegacy(l)));
+  if(!loan)return null;
+  const src=(typeof hrmPolicies!=='undefined'&&hrmPolicies)?hrmPolicies:{};
+  let r=null;
+  try{r=ppolLoanSuggestLegacy(loan,st.emp,ppolPolicy(src));}catch(e){r=null;}
+  return r&&r.installment>0?r:null;
+}
+// The name of the period an earlier payslip carried from (when this page knows that payslip).
+function _pslipCarryFromText(id){
+  if(!id)return'';
+  const sl=(Array.isArray(allPayslips)?allPayslips:[]).find(x=>x&&x._id===id);
+  const p=sl?_payDocPeriod(sl):null;
+  return p&&p.label?' (from '+p.label+')':'';
+}
 function _pslipPaintDeductions(st,v){
   const r=st.refs,d=v.d;
+  if(r.dedBlocks)_pslipOrderBlocks(r,v);
   _pslipSumLine(r.advSum,'Advance','- '+_hrmFmtPKR(d.advanceDeduction));
   r.advRows.textContent='';
   r.advRows.appendChild(_pslipRow('Balance before',_pslipMoney(v.adv.balanceBefore)));
@@ -359,9 +406,25 @@ function _pslipPaintDeductions(st,v){
   r.loanRows.textContent='';
   const L=v.loan;
   const inst=_pslipRow('Installment',_pslipMoney(L.installment));
+  if(L.calc===true){const t=_pslipEl('span','pslip-tag','calculated loan');t.id='ps-calc-loan';inst.firstChild.appendChild(document.createTextNode(' '));inst.firstChild.appendChild(t);}
   if(L.legacy===true){const t=_pslipEl('span','pslip-tag','legacy loan');t.id='ps-legacy-loan';inst.firstChild.appendChild(document.createTextNode(' '));inst.firstChild.appendChild(t);}
   r.loanRows.appendChild(inst);
+  if(v.phc){
+    const src=L.source==='calc'?'The installment was calculated when the loan was approved.'
+      :L.source==='mixed'?'The installment is the calculated loan plus the installment set for the legacy loan.'
+      :(L.legacy===true&&!L.variable&&!L.paused?'The installment is the figure set for this legacy loan.':'');
+    if(src){const n=_pslipNote(src);n.id='ps-loan-source';r.loanRows.appendChild(n);}
+    if(_pslipNum(L.carriedIn)>0){
+      const row=_pslipRow('Carried in from the last payslip'+_pslipCarryFromText(v.dd&&v.dd.carryIn&&v.dd.carryIn.fromSlipId),_hrmFmtPKR(L.carriedIn));row.id='ps-loan-carried-in';r.loanRows.appendChild(row);
+    }
+    r.loanRows.appendChild(_pslipRow('Due on this payslip',_pslipMoney(L.due)));
+  }
   r.loanRows.appendChild(_pslipRow('Deducted from this payslip',_pslipMoney(d.loanDeduction)));
+  if(v.phc&&_pslipNum(L.short)>0){
+    const n=_pslipNote(_hrmFmtPKR(L.short)+(L.paused?' of an earlier shortfall is waiting for the loan to be resumed.':' could not be taken because the pay is not enough — it is carried to the next payslip.'),'pslip-warn');
+    n.id='ps-loan-short';r.loanRows.appendChild(n);
+  }
+  if(v.phc&&L.paused){const n=_pslipNote('This loan is paused: nothing is taken for it until it is resumed.');n.id='ps-loan-paused';r.loanRows.appendChild(n);}
   r.loanRows.appendChild(_pslipRow('Balance before',_pslipMoney(L.balanceBefore)));
   r.loanRows.appendChild(_pslipRow('Balance after',_pslipMoney(L.balanceAfter)));
   r.loanRows.appendChild(_pslipRow('Months left',L.monthsLeft===null||L.monthsLeft===undefined?'—':(L.monthsLeft===0?'paid off':String(L.monthsLeft))));
@@ -369,16 +432,42 @@ function _pslipPaintDeductions(st,v){
     const typed=_pslipNum(d.loanDeduction)>0;
     const fl=_pslipNote('Loan installment: variable — '+(r.loanTyped?'enter it below':(typed?'entered on this payslip':'none was entered')),'pslip-warn');
     fl.id='ps-variable-flag';r.loanRows.appendChild(fl);
+    const hint=v.phc?_pslipLegacyHint(st):null;
+    if(hint){
+      const h=_pslipNote('Policy suggests '+_hrmFmtPKR(hint.installment)+' a month ('+hint.months+' month'+(hint.months===1?'':'s')+')'+(hint.overCap?' — even the longest term does not fit the grade\'s limit, so it takes longer than the policy\'s maximum.':'.'));
+      h.id='ps-loan-suggest';r.loanRows.appendChild(h);
+    }
   }
   _pslipSumLine(r.purSum,'Purchases','- '+_hrmFmtPKR(d.purchasingDeduction));
   r.purRows.textContent='';
-  r.purRows.appendChild(_pslipRow('Flat purchasing deduction (from the profile, prorated)',_hrmFmtPKR(v.pur.flat)));
+  if(v.phc&&v.pur.flatRetired){
+    const n=_pslipNote('Flat purchasing deduction retired — it is no longer taken from the payslip.');n.id='ps-purchases-retired';r.purRows.appendChild(n);
+  }else r.purRows.appendChild(_pslipRow('Flat purchasing deduction (from the profile, prorated)',_hrmFmtPKR(v.pur.flat)));
+  if(v.phc){
+    if(_pslipNum(v.pur.carriedIn)>0){const row=_pslipRow('Carried in from the last payslip',_hrmFmtPKR(v.pur.carriedIn));row.id='ps-purchases-carried-in';r.purRows.appendChild(row);}
+    if(_pslipNum(v.pur.due)>0||_pslipNum(d.purchasingDeduction)>0)r.purRows.appendChild(_pslipRow('Due on this payslip',_pslipMoney(v.pur.due)));
+    if(_pslipNum(v.pur.short)>0){const n=_pslipNote(_hrmFmtPKR(v.pur.short)+' could not be taken because the pay is not enough — it is carried to the next payslip.','pslip-warn');n.id='ps-purchases-short';r.purRows.appendChild(n);}
+  }
   r.purRows.appendChild(_pslipNote('Itemised purchases arrive with the purchases module.'));
   _pslipSumLine(r.othSum,'Other','- '+_hrmFmtPKR(d.otherDeductions));
   r.othRows.textContent='';
   if(!r.otherInput){
     r.othRows.appendChild(_pslipRow('Other deduction',_hrmFmtPKR(v.oth.amount)));
     if(v.oth.note)r.othRows.appendChild(_pslipNote('Note: '+v.oth.note));
+  }
+  // the order, and what the pay could not cover (Phase C payslips only; an earlier payslip is shown as it was made)
+  r.orderNote.textContent='';
+  if(v.phc){
+    const names=['other'].concat(v.dd.order).map(k=>PSLIP_LINE_NAME[k]||k);
+    const o=_pslipNote('Taken in this order when the pay is short: '+names.join(', then ')+'.');o.id='ps-order';r.orderNote.appendChild(o);
+    const flags=Array.isArray(v.dd.flags)?v.dd.flags:[];
+    if(flags.length){
+      const parts=[];
+      if(flags.indexOf('advance-carried')>=0)parts.push('advance '+_hrmFmtPKR(v.adv.carried));
+      if(flags.indexOf('loan-short')>=0)parts.push('loan '+_hrmFmtPKR(L.short));
+      if(flags.indexOf('purchases-short')>=0)parts.push('purchases '+_hrmFmtPKR(v.pur.short));
+      const c=_pslipNote('The pay is not enough for every deduction. Carried to the next payslip: '+parts.join(', ')+'.','pslip-warn');c.id='ps-carry-note';r.orderNote.appendChild(c);
+    }
   }
 }
 
@@ -407,9 +496,42 @@ function _pslipPaintNet(st,v){
   }
 }
 
+// Phase C: an EARLIER period of this person that is not paid yet (a draft or an approved payslip). What an earlier payslip leaves
+// unpaid is carried into this one, so the carried amounts are only final once it is paid.
+function _pslipEarlierUnpaid(st){
+  if(!st.can||!st.period||typeof ppolCarryIn!=='function'||!(st.kind==='preview'||st.kind==='draft'||st.kind==='approved'))return[];
+  const out=[];
+  (Array.isArray(allPayslips)?allPayslips:[]).forEach(x=>{
+    if(!x||x.employeeId!==st.empId||x.status==='paid'||(st.slip&&x._id===st.slip._id))return;
+    const p=_payDocPeriod(x);
+    if(p&&typeof p.periodEnd==='string'&&p.periodEnd<st.period.periodStart)out.push(p.label||p.periodStart);
+  });
+  return out;
+}
+// Read this person's payslips from the server into this page's list (a payslip paid on another device, an earlier period paid since this
+// page loaded): the carry-in is only right when the list holds every paid payslip. Never throws; a failed read leaves the list alone.
+async function _pslipRefreshSlips(st){
+  try{
+    if(typeof ppolCarryIn!=='function'||typeof getDocs!=='function'||typeof query!=='function'||typeof collection!=='function'||typeof where!=='function'||typeof db==='undefined'||!st.empId)return false;
+    const snap=await getDocs(query(collection(db,'payslips'),where('employeeId','==',st.empId)));
+    if(!snap||snap.metadata&&snap.metadata.fromCache||!Array.isArray(snap.docs)||!Array.isArray(allPayslips))return false;
+    snap.docs.forEach(dc=>{
+      const rec=Object.assign({},dc.data(),{_id:dc.id});
+      const i=allPayslips.findIndex(x=>x&&x._id===dc.id);
+      if(i>=0)allPayslips[i]=rec;else allPayslips.push(rec);
+    });
+    return true;
+  }catch(e){return false;}
+}
+
 // warnings, the due note and what is wrong with the typed values
 function _pslipPaintNotes(st,v){
   const n=st.refs.notes;n.textContent='';
+  const early=_pslipEarlierUnpaid(st);
+  if(early.length){
+    const w=_pslipEl('div','pslip-warn','An earlier payslip is not paid yet ('+early.slice(0,3).join(', ')+(early.length>3?', …':'')+') — the carried amounts may change; recalculate after paying it.');
+    w.id='ps-earlier-unpaid';n.appendChild(w);
+  }
   if(_pslipStale(st)){
     const t=st.kind==='approved'?'Balances changed since this payslip was made — Unapprove it, then Recalculate.':'Balances changed since this payslip was made — Recalculate.';
     const w=_pslipEl('div','pslip-warn',t);w.id='ps-stale';w.setAttribute('role','alert');n.appendChild(w);
@@ -496,15 +618,20 @@ function _pslipRender(st){
   body.appendChild(time);
 
   const ded=_pslipSection('DEDUCTIONS · کٹوتیاں','ps-deductions');
-  const adv=_pslipDetails('ps-advance','ps-advance-sum');r.advSum=adv.s;r.advRows=adv.rows;ded.appendChild(adv.d);
-  const loan=_pslipDetails('ps-loan','ps-loan-sum');r.loanSum=loan.s;r.loanRows=loan.rows;ded.appendChild(loan.d);
+  r.orderNote=_pslipEl('div','pslip-rows');ded.appendChild(r.orderNote);
+  const adv=_pslipDetails('ps-advance','ps-advance-sum');r.advSum=adv.s;r.advRows=adv.rows;
+  const loan=_pslipDetails('ps-loan','ps-loan-sum');r.loanSum=loan.s;r.loanRows=loan.rows;
   if(edit&&v.loan.variable){
     const typed=_pslipInput('pslip-loan-typed','number',st.input.loanDeduction,{step:'1',min:'0'});
     r.loanTyped=typed;_pslipWire(st,typed);
     loan.d.appendChild(_pslipField('Installment for this payslip (variable loan)',typed,'This loan has no fixed installment: type what is taken now.'));
   }
-  const pur=_pslipDetails('ps-purchases','ps-purchases-sum');r.purSum=pur.s;r.purRows=pur.rows;ded.appendChild(pur.d);
-  const oth=_pslipDetails('ps-other','ps-other-sum');r.othSum=oth.s;r.othRows=oth.rows;ded.appendChild(oth.d);
+  const pur=_pslipDetails('ps-purchases','ps-purchases-sum');r.purSum=pur.s;r.purRows=pur.rows;
+  const oth=_pslipDetails('ps-other','ps-other-sum');r.othSum=oth.s;r.othRows=oth.rows;
+  // the lines in the order they are taken: a Phase C payslip says its own order ("other" first, then the policy's), an earlier one is
+  // shown the way it always was
+  r.dedSec=ded;r.dedBlocks={advance:adv.d,loan:loan.d,purchases:pur.d,other:oth.d};r.dedKey='';
+  _pslipOrderBlocks(r,v);
   if(edit){
     const amt=_pslipInput('pslip-other-amount','number',st.input.other,{step:'1',min:'0',placeholder:'0'});
     const note=_pslipInput('pslip-other-note','text',st.input.otherNote,{maxlength:'200',placeholder:'What it is for'});
@@ -642,6 +769,8 @@ async function _pslipRefreshAfterChange(st){
       if(st.closed)return;
       if(sn&&sn.exists&&sn.exists())Object.assign(st.emp,sn.data());     // st.emp IS the entry of allEmployees: the page's copy moves too
     }
+    await _pslipRefreshSlips(st);
+    if(st.closed)return;
     await _pslipLoadAtt(st,true);
     if(st.closed)return;
     _pslipRecompute(st);
@@ -679,6 +808,8 @@ async function _pslipRecalc(st){
   _pslipSay(st,'',false);
   _pslipSetBusy(st,true);
   try{
+    await _pslipRefreshSlips(st);
+    if(st.closed)return;
     await _pslipLoadAtt(st,true);
     if(st.closed)return;
     _pslipRecompute(st);

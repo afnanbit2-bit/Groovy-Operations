@@ -304,7 +304,9 @@ module.exports=async function(){
     s.eq('...and wrote nothing to the directory',mp.dirWrites().length,0);
     // call sites by source: the only places js/hrm.js reaches the directory
     const src=fs.readFileSync(path.join(ROOT,'js/hrm.js'),'utf8');
-    s.eq('js/hrm.js calls _hrmASdSync from exactly three places (create, edit, dedupe)',(src.match(/_hrmASdSync\(/g)||[]).length-1,3);
+    // Phase C: a fourth site, the increment that moves a person to another grade band (the directory carries the grade); an
+    // increment that moves no grade still writes nothing (asserted just above, with no policy module loaded).
+    s.eq('js/hrm.js calls _hrmASdSync from exactly four places (create, edit, dedupe, an increment that changes the grade)',(src.match(/_hrmASdSync\(/g)||[]).length-1,4);
     s.eq('...and _hrmASdRemove from exactly one (the delete)',(src.match(/_hrmASdRemove\(/g)||[]).length-1,1);
     const tx=src.slice(src.indexOf('async function _payMarkPaidTx'),src.indexOf('async function _payMarkPaidTx')+9000);
     s.ok('_payMarkPaidTx does not mention the directory',tx.length>1000&&!/sdSync|staff_directory|sdRemove/.test(tx));

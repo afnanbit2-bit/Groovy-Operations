@@ -493,9 +493,55 @@ service cloud.firestore {
 
     // ── HRM core ──
     // Policies + increment logs are owner+manager territory.
+    //
+    // Phase C (Dec 2026): the policy numbers now set loan limits, installment
+    // caps and discounts, so only OWNERS may change them. Managers keep CREATE
+    // (the app seeds a missing hrm_policies/main with the defaults,
+    // seedHRMPoliciesIfEmpty) but can no longer update or delete it, even by a
+    // raw write. The in-app edit gate was already owners only (_canEditPolicy).
     match /hrm_policies/{doc} {
-      allow read:  if isQaRead() || (isOM());
-      allow write: if isOM();
+      allow read:   if isQaRead() || (isOM());
+      allow create: if isOM();
+      allow update: if isOwner();
+      allow delete: if isOwner();
+    }
+    // Phase C (Dec 2026): the discount ladder, mirrored for Phase D's recorder
+    // (Umair cannot read hrm_policies, which holds salary bands and the loan
+    // table). One document, hrm_discounts/current = {ladder:{P1..P5: int 0-100},
+    // updatedAt, updatedBy}; only an owner writes it, and only as an exact copy
+    // of the ladder the policy document will hold AFTER the same write (getAfter,
+    // so the app saves both in ONE batch). A policy with no stored ladder means
+    // the decided defaults, so the first "publish" may write the mirror alone.
+    // Holds no person-level data, so every signed-in user reads it (QA through
+    // isQaRead). Never deleted.
+    function dsLadderShape(l) {
+      return l is map && l.keys().hasOnly(['P1','P2','P3','P4','P5']) && l.keys().hasAll(['P1','P2','P3','P4','P5'])
+        && l.P1 is int && l.P1 >= 0 && l.P1 <= 100
+        && l.P2 is int && l.P2 >= 0 && l.P2 <= 100
+        && l.P3 is int && l.P3 >= 0 && l.P3 <= 100
+        && l.P4 is int && l.P4 >= 0 && l.P4 <= 100
+        && l.P5 is int && l.P5 >= 0 && l.P5 <= 100;
+    }
+    function dsMirrorsPolicy(l) {
+      let pl = getAfter(/databases/$(database)/documents/hrm_policies/main).data.get('discountLadder', {});
+      return l.P1 == pl.get('P1', 10) && l.P2 == pl.get('P2', 15) && l.P3 == pl.get('P3', 20)
+        && l.P4 == pl.get('P4', 25) && l.P5 == pl.get('P5', 25);
+    }
+    function dsOk() {
+      let n = request.resource.data;
+      return isOwner()
+        && n.keys().hasOnly(['ladder','updatedAt','updatedBy'])
+        && n.keys().hasAll(['ladder','updatedAt','updatedBy'])
+        && n.updatedAt is int
+        && n.updatedBy == userEmail().split('@')[0]
+        && dsLadderShape(n.ladder)
+        && dsMirrorsPolicy(n.ladder);
+    }
+    match /hrm_discounts/{doc} {
+      allow read:   if isQaRead() || signedIn();
+      allow create: if doc == 'current' && dsOk();
+      allow update: if doc == 'current' && dsOk();
+      allow delete: if false;
     }
     match /increment_logs/{doc} {
       allow read:  if isQaRead() || (isOM());
@@ -640,9 +686,81 @@ service cloud.firestore {
     // creates one straight into 'active') — so "approve a loan" here means
     // create/pause/resume. Owners + Mustafa (Sept 2026 grant, matches
     // _canManageLoans). Not Arfat, despite also being role='manager'.
+    //
+    // Phase C (Dec 2026): loans are POLICY loans (grade table, calculated
+    // installment) and need an owner's approval.
+    //  create  Mustafa asks (status 'pending'); an owner may ask or record an
+    //          approved loan straight away ('active', approvedByU = the owner).
+    //          EVERY new loan must carry the calculated shape (calcInstallment,
+    //          calcMonths, gradeAtApproval, whole-rupee totals, an empty
+    //          payment history, requestedBy = the caller). The old shape
+    //          (monthlyDeduction + totalAmount only) is refused for everyone:
+    //          an old, cached client calling the old loanSubmit gets a visible
+    //          permission error instead of creating a legacy loan. Loans that
+    //          exist already stay as they are (legacy: no calc fields).
+    //  update  Owners: anything, except a loan can never be set back to
+    //          'pending', and a pending loan leaves 'pending' only by an
+    //          APPROVAL (-> 'active', recorded as the caller) or a REJECTION
+    //          (-> 'rejected', recorded as the caller).
+    //          Mustafa (Sept 2026 grant, not Arfat): exactly what he does today
+    //          and nothing else -- pause (status only), resume (status only),
+    //          and what marking a payslip paid writes (remainingBalance,
+    //          paymentHistory, and on the last installment status 'completed' +
+    //          completedAt). He cannot approve, reject, edit a figure or a
+    //          calc field, or touch a pending loan.
+    //  delete  Owners.
+    // Known limit: rules protect whole documents, not the arithmetic of a
+    // payment, so Mustafa's write of remainingBalance is not tied to a payslip.
+    function lnWho() { return userEmail().split('@')[0]; }
+    // The calculated shape (everything but who is asking / approving).
+    function lnCalcCore(n) {
+      return n.employeeId is string && n.employeeId.size() > 0
+        && n.calcInstallment is int && n.calcInstallment > 0
+        && n.calcMonths is int && n.calcMonths >= 1 && n.calcMonths <= 60
+        && n.gradeAtApproval in ['P1','P2','P3','P4','P5']
+        && n.principal is int && n.principal > 0
+        && n.interestAmount is int && n.interestAmount >= 0
+        && n.totalAmount is int && n.totalAmount > 0
+        && n.totalAmount == n.principal + n.interestAmount
+        && n.monthlyDeduction == n.calcInstallment
+        && n.remainingBalance == n.totalAmount
+        && n.paymentHistory == [];
+    }
+    function lnCreateOk() {
+      let n = request.resource.data;
+      return (isOwner() || isMustafa())
+        && lnCalcCore(n)
+        && n.requestedBy == lnWho()
+        && ((n.status == 'pending' && n.get('approvedAt', null) == null)
+            || (isOwner() && n.status == 'active' && n.approvedAt is int && n.approvedByU == lnWho()));
+    }
+    function lnOwnerUpdateOk() {
+      let d = resource.data;
+      let n = request.resource.data;
+      return isOwner()
+        && (n.get('status', '') != 'pending' || d.get('status', '') == 'pending')
+        && (d.get('status', '') != 'pending' || n.get('status', '') == 'pending'
+            || (n.get('status', '') == 'active' && lnCalcCore(n) && n.approvedAt is int && n.approvedByU == lnWho()
+                && n.get('requestedBy', null) == d.get('requestedBy', null))
+            || (n.get('status', '') == 'rejected' && n.rejectedAt is int && n.rejectedBy == lnWho())
+            || n.get('status', '') == 'removed');
+    }
+    function lnMustafaUpdateOk() {
+      let d = resource.data;
+      let n = request.resource.data;
+      let k = n.diff(d).affectedKeys();
+      return isMustafa()
+        && ((d.status == 'active' && n.status == 'paused' && k.hasOnly(['status']))
+            || (d.status == 'paused' && n.status == 'active' && k.hasOnly(['status']))
+            || (d.status == 'active' && n.status == 'active' && k.hasOnly(['remainingBalance','paymentHistory']))
+            || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
+                && n.remainingBalance == 0 && n.completedAt is int));
+    }
     match /loans/{doc} {
-      allow read:  if isQaRead() || (isOM());
-      allow write: if isOwner() || isMustafa();
+      allow read:   if isQaRead() || (isOM());
+      allow create: if lnCreateOk();
+      allow update: if lnOwnerUpdateOk() || lnMustafaUpdateOk();
+      allow delete: if isOwner();
     }
     match /policy_change_log/{doc} {
       allow read:  if isQaRead() || (isOM());

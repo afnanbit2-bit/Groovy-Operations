@@ -10,6 +10,18 @@
      staff_directory  new, small, non-sensitive mirror of the employee record
      payslips (B)     Phase B (Dec 2026): a PAID ordinary slip is never updated
                       again (part 3d); draft -> approved -> paid is unchanged
+     hrm_policies (C) Phase C (Dec 2026): update and delete are owners' only (managers
+                      keep create, for the default seed)                      (part 5a)
+     loans (C)        every new loan must carry the calculated shape (an old, cached
+                      client's legacy-shaped loan is refused), Mustafa asks (pending),
+                      owners approve / reject, Mustafa keeps pause, resume and what
+                      marking a payslip paid writes                          (part 5b)
+     hrm_discounts    new: the discount ladder mirrored for Phase D; written only by
+                      an owner and only as a copy of the policy ladder       (part 5c)
+                      Part 5e replays what the app's OWN Phase C writers write (js/loans-policy.js,
+                      js/policy-engine-c.js, js/hrm.js pause / resume / mark-paid) through these rules.
+                      Part 5d is the differential against the pre-Phase-C rules
+                      (PHASEC_OLD_RULES_FILE, else git show d9c9435).
 
    Not a *.test.js on purpose: it needs firebase-tools, the emulator and Java,
    and CI installs nothing (the zero-new-deps line), so tests/run.js must not
@@ -23,6 +35,8 @@
 
    Environment:
      RULES_FILE=<path>      test a different ruleset (used for revert checks)
+     T_ONLY=<regex>         run only the tests whose name matches (revert checks; the
+                            differentials run only if the regex matches 'zero unintended')
      PHIST_SRC=<path>       a scratch copy of js/payroll-history.js (revert checks of part 3c)
      OLD_RULES_FILE=<path>  the ruleset the differential compares against;
                             without it, `git show 47d5543:firestore.rules`
@@ -53,7 +67,7 @@ const REPO=path.join(__dirname,'..');
 // EMU_DEPS, else from wherever the command is run.
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,updateDoc,getDoc,deleteDoc,getDocs,collection,writeBatch,runTransaction}=dep('firebase/firestore');
+const {doc,setDoc,updateDoc,getDoc,deleteDoc,getDocs,collection,writeBatch,runTransaction,query,orderBy}=dep('firebase/firestore');
 
 const P=(uid,u)=>({uid:'u-'+uid,email:u+'@groovy.op',u,name:u.toUpperCase()});
 const AFNAN=P('afnan','afnan'),AMMAR=P('ammar','ammar');                  // owners
@@ -67,7 +81,9 @@ const OWNERS=[AFNAN,AMMAR],MANAGERS=[MUSTAFA,ARFAT];
 const OTHERS=[UMAIR,UZAIB,RAEES,WORKER];                                  // signed in, neither owner nor manager
 
 let pass=0,fail=0;
+const T_ONLY=process.env.T_ONLY?new RegExp(process.env.T_ONLY,'i'):null;   // revert checks: run only the tests whose name matches (a full run never sets it)
 async function t(name,fn){
+  if(T_ONLY&&!T_ONLY.test(name))return;
   try{await fn();pass++;console.log('  ok   '+name);}
   catch(e){fail++;console.log('  FAIL '+name+'\n       '+String(e&&e.message||e).split('\n')[0]);}
 }
@@ -503,11 +519,267 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await t('the app-built slips of all six shapes were produced (the loop above did run)',async()=>{if(appDocs.length!==SHAPES.length)throw new Error('only '+appDocs.length);});
   }
 
+  /* ═══ 5 · Phase C (Dec 2026) — policy loans, owner-only policy, the discount-ladder mirror ═══ */
+  console.log('5a · hrm_policies — owners change it; managers may only CREATE (the seed)');
+  const POL=(over)=>Object.assign({paygrades:{P1:{label:'Grade 1',salaryMin:0,salaryMax:35000,incrementPercent:5,active:true}},workingDaysPerMonth:26,lastUpdatedBy:'x',lastUpdatedAt:1790000000000},over||{});
+  for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,QA])
+    await t(w.u+' reads hrm_policies (get + list)',async()=>{await reset();await seed('hrm_policies/main',POL());
+      await assertSucceeds(getDoc(doc(as(w),'hrm_policies','main')));await assertSucceeds(getDocs(collection(as(w),'hrm_policies')));});
+  for(const w of [UMAIR,UZAIB,RAEES,WORKER,'anon'])
+    await t((w.u||'signed-out')+' cannot read hrm_policies',async()=>{await reset();await seed('hrm_policies/main',POL());await assertFails(getDoc(doc(as(w),'hrm_policies','main')));});
+  for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT])
+    await t(w.u+' creates hrm_policies/main when it does not exist (the app seeds the defaults)',async()=>{await reset();await assertSucceeds(setDoc(doc(as(w),'hrm_policies','main'),POL()));});
+  for(const w of [UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t((w.u||'signed-out')+' cannot create hrm_policies/main',async()=>{await reset();await assertFails(setDoc(doc(as(w),'hrm_policies','main'),POL()));});
+  for(const w of OWNERS)
+    await t(w.u+' UPDATES hrm_policies (a band, the loan table, the ladder, a full rewrite) and deletes it',async()=>{await reset();await seed('hrm_policies/main',POL());
+      await assertSucceeds(updateDoc(doc(as(w),'hrm_policies','main'),{'paygrades.P1.salaryMax':40000,lastUpdatedBy:w.name,lastUpdatedAt:1790000001000}));
+      await assertSucceeds(updateDoc(doc(as(w),'hrm_policies','main'),{loanTable:{P1:{maxMultiple:1,maxMonths:6,maxInstallmentPct:20,minServiceMonths:6}},discountLadder:{P1:10,P2:15,P3:20,P4:25,P5:25}}));
+      await assertSucceeds(setDoc(doc(as(w),'hrm_policies','main'),POL({workingDaysPerMonth:30})));
+      await assertSucceeds(deleteDoc(doc(as(w),'hrm_policies','main')));});
+  for(const w of [MUSTAFA,ARFAT])
+    await t(w.u+' (manager) can no longer UPDATE or DELETE hrm_policies — not a band, not the loan table, not a full rewrite',async()=>{await reset();await seed('hrm_policies/main',POL());
+      await assertFails(updateDoc(doc(as(w),'hrm_policies','main'),{'paygrades.P1.salaryMax':99999}));
+      await assertFails(updateDoc(doc(as(w),'hrm_policies','main'),{loanTable:{P1:{maxMultiple:10,maxMonths:60,maxInstallmentPct:100,minServiceMonths:0}}}));
+      await assertFails(updateDoc(doc(as(w),'hrm_policies','main'),{discountLadder:{P1:100,P2:100,P3:100,P4:100,P5:100}}));
+      await assertFails(setDoc(doc(as(w),'hrm_policies','main'),POL({workingDaysPerMonth:1})));
+      await assertFails(deleteDoc(doc(as(w),'hrm_policies','main')));
+      const s=await read('hrm_policies/main');if(!s||s.workingDaysPerMonth!==26||s.paygrades.P1.salaryMax!==35000)throw new Error('changed');});
+  for(const w of [UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t((w.u||'signed-out')+' cannot update or delete hrm_policies',async()=>{await reset();await seed('hrm_policies/main',POL());
+      await assertFails(updateDoc(doc(as(w),'hrm_policies','main'),{workingDaysPerMonth:1}));await assertFails(deleteDoc(doc(as(w),'hrm_policies','main')));});
+
+  console.log('5b · loans — creating: only a CALCULATED loan, pending for Mustafa; an old (legacy-shaped) client is refused');
+  // A policy loan as the plan's section 2.2 describes it (calc fields, whole-rupee totals, empty history, requestedBy = the caller).
+  const LOAN_NEW=(id,u,over)=>Object.assign({id,employeeId:'e1',employeeName:'Employee A',principal:30000,interestAmount:0,totalAmount:30000,
+    calcInstallment:5000,calcMonths:6,gradeAtApproval:'P2',monthlyDeduction:5000,startMonth:'2026-12',endMonth:'2027-05',totalMonths:6,reason:'Sample',
+    approvedBy:'',approvedAt:null,status:'pending',paidVia:'',paidOn:'',remainingBalance:30000,paymentHistory:[],notes:'',basisAmount:30000,basisKind:'salary',
+    requestedBy:u,requestedByName:u.toUpperCase(),requestedAt:1790000000000,createdVia:'policy',override:null,eligibility:{ok:true,reasons:[]}},over||{});
+  const APPROVE=(u,over)=>Object.assign({status:'active',approvedBy:u.toUpperCase(),approvedByU:u,approvedAt:1790000100000},over||{});
+  // What loanSubmit wrote before Phase C (and every existing loan): no calc fields.
+  const LOAN_LEGACY=(id,over)=>Object.assign({id,employeeId:'e1',employeeName:'Employee A',totalAmount:30000,monthlyDeduction:5000,startMonth:'2026-10',endMonth:'2027-03',
+    totalMonths:6,reason:'Old',approvedBy:'AFNAN',approvedAt:1780000000000,status:'active',paidVia:'',paidOn:'',remainingBalance:30000,paymentHistory:[],notes:''},over||{});
+  const PAYMENT={remainingBalance:25000,paymentHistory:[{month:'2026-12',period:'1–15 Dec 2026',slipId:'s1',amountDeducted:5000,remainingAfter:25000}]};
+  const COMPLETE={remainingBalance:0,paymentHistory:[{month:'2026-12',period:'December 2026',slipId:'s1',amountDeducted:30000,remainingAfter:0}],status:'completed',completedAt:1790000300000};
+  const ACTIVE=(id,u,over)=>Object.assign(LOAN_NEW(id,u),APPROVE('afnan'),over||{});
+
+  await t('Mustafa creates a pending policy loan (requestedBy = him, approvedAt null)',async()=>{await reset();await assertSucceeds(setDoc(doc(as(MUSTAFA),'loans','l1'),LOAN_NEW('l1','mustafa')));});
+  for(const w of OWNERS)
+    await t(w.u+' creates a pending policy loan, and also an ALREADY-APPROVED one (active, approvedByU = themselves)',async()=>{await reset();
+      await assertSucceeds(setDoc(doc(as(w),'loans','l1'),LOAN_NEW('l1',w.u)));
+      await assertSucceeds(setDoc(doc(as(w),'loans','l2'),Object.assign(LOAN_NEW('l2',w.u),APPROVE(w.u))));});
+  await t('Mustafa cannot create an ACTIVE loan (approval is an owner\'s)',async()=>{await reset();
+    await assertFails(setDoc(doc(as(MUSTAFA),'loans','l1'),Object.assign(LOAN_NEW('l1','mustafa'),APPROVE('mustafa'))));});
+  await t('an owner cannot record an active loan approved in someone else\'s name or with no approval time',async()=>{await reset();
+    await assertFails(setDoc(doc(as(AFNAN),'loans','l1'),Object.assign(LOAN_NEW('l1','afnan'),APPROVE('ammar'))));
+    await assertFails(setDoc(doc(as(AFNAN),'loans','l2'),Object.assign(LOAN_NEW('l2','afnan'),APPROVE('afnan',{approvedAt:null}))));
+    {const d=Object.assign(LOAN_NEW('l3','afnan'),APPROVE('afnan'));delete d.approvedByU;await assertFails(setDoc(doc(as(AFNAN),'loans','l3'),d));}});
+  for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t((w.u||'signed-out')+' cannot create a loan, even a perfect pending one',async()=>{await reset();await assertFails(setDoc(doc(as(w),'loans','l1'),LOAN_NEW('l1',w.u||'x')));});
+  for(const w of [AFNAN,AMMAR,MUSTAFA])
+    await t(w.u+' cannot create a LEGACY-shaped loan (what an old cached client\'s loanSubmit writes) — a visible permission error',async()=>{await reset();
+      await assertFails(setDoc(doc(as(w),'loans','l1'),LOAN_LEGACY('l1')));
+      await assertFails(setDoc(doc(as(w),'loans','l2'),LOAN_LEGACY('l2',{monthlyDeduction:0,totalMonths:0,startMonth:'',endMonth:''})));});
+  const lnTamper=(name,mut,who,seedAs)=>t('tampered new loan ('+name+') is refused to '+(who||MUSTAFA).u,async()=>{await reset();
+    const d=LOAN_NEW('l1',(seedAs||who||MUSTAFA).u);mut(d);await assertFails(setDoc(doc(as(who||MUSTAFA),'loans','l1'),d));});
+  await lnTamper('calcInstallment removed',d=>{delete d.calcInstallment;});
+  await lnTamper('calcInstallment 0',d=>{d.calcInstallment=0;d.monthlyDeduction=0;});
+  await lnTamper('calcInstallment a string',d=>{d.calcInstallment='5000';});
+  await lnTamper('calcInstallment fractional',d=>{d.calcInstallment=5000.5;d.monthlyDeduction=5000.5;});
+  await lnTamper('calcMonths removed',d=>{delete d.calcMonths;});
+  await lnTamper('calcMonths 0',d=>{d.calcMonths=0;});
+  await lnTamper('calcMonths 61',d=>{d.calcMonths=61;});
+  await lnTamper('calcMonths fractional',d=>{d.calcMonths=6.5;});
+  await lnTamper('gradeAtApproval removed',d=>{delete d.gradeAtApproval;});
+  await lnTamper('gradeAtApproval P6',d=>{d.gradeAtApproval='P6';});
+  await lnTamper('gradeAtApproval empty',d=>{d.gradeAtApproval='';});
+  await lnTamper('gradeAtApproval lower-case',d=>{d.gradeAtApproval='p2';});
+  await lnTamper('totalAmount 0',d=>{d.totalAmount=0;d.principal=0;d.remainingBalance=0;});
+  await lnTamper('totalAmount negative',d=>{d.totalAmount=-30000;d.principal=-30000;d.remainingBalance=-30000;});
+  await lnTamper('totalAmount fractional',d=>{d.totalAmount=30000.5;d.remainingBalance=30000.5;});
+  await lnTamper('totalAmount a string',d=>{d.totalAmount='30000';});
+  await lnTamper('principal removed',d=>{delete d.principal;});
+  await lnTamper('interestAmount removed',d=>{delete d.interestAmount;});
+  await lnTamper('totalAmount != principal + interest',d=>{d.interestAmount=1;});
+  await lnTamper('interest negative',d=>{d.interestAmount=-1;d.principal=30001;});
+  await lnTamper('monthlyDeduction differs from calcInstallment',d=>{d.monthlyDeduction=4000;});
+  await lnTamper('monthlyDeduction removed',d=>{delete d.monthlyDeduction;});
+  await lnTamper('remainingBalance differs from totalAmount',d=>{d.remainingBalance=1000;});
+  await lnTamper('remainingBalance removed',d=>{delete d.remainingBalance;});
+  await lnTamper('paymentHistory not empty',d=>{d.paymentHistory=[{month:'2026-11',amountDeducted:100,remainingAfter:29900}];});
+  await lnTamper('paymentHistory removed',d=>{delete d.paymentHistory;});
+  await lnTamper('requestedBy is someone else',d=>{d.requestedBy='ammar';});
+  await lnTamper('requestedBy removed',d=>{delete d.requestedBy;});
+  await lnTamper('pending but approvedAt already set',d=>{d.approvedAt=1790000100000;});
+  await lnTamper('status completed',d=>{d.status='completed';});
+  await lnTamper('status paused',d=>{d.status='paused';});
+  await lnTamper('status removed',d=>{d.status='removed';});
+  await lnTamper('status rejected',d=>{d.status='rejected';});
+  await lnTamper('status open',d=>{d.status='open';});
+  await lnTamper('employeeId empty',d=>{d.employeeId='';});
+  await lnTamper('employeeId removed',d=>{delete d.employeeId;});
+  await lnTamper('an owner\'s loan with requestedBy = the other owner',d=>{d.requestedBy='ammar';},AFNAN);
+
+  console.log('5b · loans — approving, rejecting, editing a pending loan');
+  const seedPending=async(id)=>{await reset();await seed('loans/'+(id||'l1'),LOAN_NEW(id||'l1','mustafa'));};
+  for(const w of OWNERS)
+    await t(w.u+' APPROVES a pending loan (pending -> active, approvedByU = themselves) and the stored loan is active with the calc fields intact',async()=>{await seedPending();
+      await assertSucceeds(updateDoc(doc(as(w),'loans','l1'),APPROVE(w.u,{eligibility:{ok:true,reasons:[]},policySnapshot:{maxMultiple:1.5,maxMonths:9}})));
+      const s=await read('loans/l1');if(s.status!=='active'||s.approvedByU!==w.u||s.calcInstallment!==5000||s.gradeAtApproval!=='P2'||s.requestedBy!=='mustafa')throw new Error('stored wrong');});
+  for(const w of OWNERS)
+    await t(w.u+' REJECTS a pending loan (rejectedBy = themselves, a reason)',async()=>{await seedPending();
+      await assertSucceeds(updateDoc(doc(as(w),'loans','l1'),{status:'rejected',rejectedBy:w.u,rejectedAt:1790000100000,rejectReason:'Over the limit'}));
+      const s=await read('loans/l1');if(s.status!=='rejected'||s.rejectedBy!==w.u)throw new Error('stored wrong');});
+  await t('an owner cannot approve in another name, with no approval time, or with the calc fields broken',async()=>{await seedPending();
+    await assertFails(updateDoc(doc(as(AFNAN),'loans','l1'),APPROVE('ammar')));
+    await assertFails(updateDoc(doc(as(AFNAN),'loans','l1'),APPROVE('afnan',{approvedAt:null})));
+    await assertFails(updateDoc(doc(as(AFNAN),'loans','l1'),APPROVE('afnan',{calcInstallment:1})));            // monthlyDeduction no longer equals it
+    await assertFails(updateDoc(doc(as(AFNAN),'loans','l1'),APPROVE('afnan',{gradeAtApproval:'P9'})));
+    await assertFails(updateDoc(doc(as(AFNAN),'loans','l1'),APPROVE('afnan',{requestedBy:'arfat'})));          // the requester cannot be rewritten at approval
+    await assertFails(updateDoc(doc(as(AFNAN),'loans','l1'),{status:'active',approvedAt:1790000100000}));      // no approvedByU
+    await assertFails(updateDoc(doc(as(AFNAN),'loans','l1'),{status:'rejected',rejectedBy:'ammar',rejectedAt:1}));
+    await assertFails(updateDoc(doc(as(AFNAN),'loans','l1'),{status:'rejected',rejectedBy:'afnan'}));
+    await assertFails(updateDoc(doc(as(AFNAN),'loans','l1'),{status:'paused'}));                                // a pending loan leaves pending only by approval or rejection
+    await assertFails(updateDoc(doc(as(AFNAN),'loans','l1'),{status:'completed',remainingBalance:0,completedAt:1}));
+    if((await read('loans/l1')).status!=='pending')throw new Error('changed');});
+  await t('an owner can edit a pending loan while it stays pending, remove it, and can never put a loan BACK to pending',async()=>{await seedPending();
+    await assertSucceeds(updateDoc(doc(as(AFNAN),'loans','l1'),{notes:'checked with Ammar'}));
+    await assertSucceeds(updateDoc(doc(as(AFNAN),'loans','l1'),{status:'removed',removedAt:1,removedBy:'afnan',removeReason:'asked in error'}));
+    await reset();await seed('loans/l2',ACTIVE('l2','mustafa'));
+    await assertFails(updateDoc(doc(as(AFNAN),'loans','l2'),{status:'pending',approvedAt:null}));});
+  for(const w of [MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t((w.u||'signed-out')+' cannot approve, reject or edit a pending loan',async()=>{await seedPending();
+      await assertFails(updateDoc(doc(as(w),'loans','l1'),APPROVE(w.u||'x')));
+      await assertFails(updateDoc(doc(as(w),'loans','l1'),{status:'rejected',rejectedBy:w.u||'x',rejectedAt:1}));
+      await assertFails(updateDoc(doc(as(w),'loans','l1'),{notes:'edited'}));
+      await assertFails(updateDoc(doc(as(w),'loans','l1'),{remainingBalance:0}));
+      if((await read('loans/l1')).status!=='pending')throw new Error('changed');});
+
+  console.log('5b · loans — what Mustafa may still do (pause, resume, what marking a payslip paid writes) and what he may not');
+  for(const [label,mk] of [['a calculated loan',id=>ACTIVE(id,'mustafa')],['a legacy loan',id=>LOAN_LEGACY(id)],['a legacy loan with no remainingBalance or history (older import)',id=>{const d=LOAN_LEGACY(id);delete d.remainingBalance;delete d.paymentHistory;return d;}]]){
+    await t('Mustafa pauses and resumes '+label+' (status only)',async()=>{await reset();await seed('loans/l1',mk('l1'));
+      await assertSucceeds(updateDoc(doc(as(MUSTAFA),'loans','l1'),{status:'paused'}));
+      if((await read('loans/l1')).status!=='paused')throw new Error('not paused');
+      await assertSucceeds(updateDoc(doc(as(MUSTAFA),'loans','l1'),{status:'active'}));
+      if((await read('loans/l1')).status!=='active')throw new Error('not resumed');});
+    await t('Mustafa marks a payslip paid against '+label+': a part payment, then the last installment (status completed + completedAt)',async()=>{await reset();await seed('loans/l1',mk('l1'));
+      await assertSucceeds(updateDoc(doc(as(MUSTAFA),'loans','l1'),PAYMENT));
+      await assertSucceeds(updateDoc(doc(as(MUSTAFA),'loans','l1'),COMPLETE));
+      const s=await read('loans/l1');if(s.status!=='completed'||s.remainingBalance!==0||s.completedAt!==1790000300000)throw new Error('stored wrong');});
+    await t('Mustafa CANNOT, on '+label+': change an installment or a total, a calc field, remove it, reopen it, set it pending, or add any other field',async()=>{await reset();await seed('loans/l1',mk('l1'));
+      for(const bad of [{monthlyDeduction:1},{monthlyDeduction:0},{totalAmount:1},{totalMonths:1},{calcInstallment:1},{calcMonths:1},{gradeAtApproval:'P5'},{principal:1},
+        {status:'removed',removedBy:'mustafa'},{status:'pending',approvedAt:null},{status:'rejected',rejectedBy:'mustafa'},{notes:'x'},{approvedBy:'MUSTAFA'},{approvedByU:'mustafa'},
+        {status:'paused',monthlyDeduction:0},{status:'paused',remainingBalance:1},{status:'active',notes:'x'},{status:'completed'},{status:'completed',remainingBalance:5,completedAt:1},Object.assign({},COMPLETE,{monthlyDeduction:1}),Object.assign({},COMPLETE,{totalAmount:1}),Object.assign({},COMPLETE,{notes:'x'}),Object.assign({},COMPLETE,{approvedByU:'mustafa'}),
+        {status:'completed',remainingBalance:0},{remainingBalance:1,paymentHistory:[],notes:'x'},{remainingBalance:1,monthlyDeduction:1},{installmentSetBy:'mustafa'}])
+        await assertFails(updateDoc(doc(as(MUSTAFA),'loans','l1'),bad));
+      const s=await read('loans/l1');if(s.status!=='active'||s.monthlyDeduction!==5000)throw new Error('changed');});
+  }
+  await t('Mustafa cannot mark a PAUSED loan paid or complete it, and cannot resume with a side-write',async()=>{await reset();await seed('loans/l1',ACTIVE('l1','mustafa',{status:'paused'}));
+    await assertFails(updateDoc(doc(as(MUSTAFA),'loans','l1'),PAYMENT));await assertFails(updateDoc(doc(as(MUSTAFA),'loans','l1'),COMPLETE));
+    await assertFails(updateDoc(doc(as(MUSTAFA),'loans','l1'),{status:'active',monthlyDeduction:1}));
+    await assertFails(updateDoc(doc(as(MUSTAFA),'loans','l1'),{status:'completed'}));});
+  await t('Mustafa cannot touch a completed, removed or rejected loan',async()=>{
+    for(const st of ['completed','removed','rejected']){await reset();await seed('loans/l1',ACTIVE('l1','mustafa',{status:st}));
+      await assertFails(updateDoc(doc(as(MUSTAFA),'loans','l1'),{status:'active'}));await assertFails(updateDoc(doc(as(MUSTAFA),'loans','l1'),PAYMENT));}});
+  for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t((w.u||'signed-out')+' cannot pause, resume or mark a loan paid',async()=>{await reset();await seed('loans/l1',ACTIVE('l1','mustafa'));await seed('loans/l2',LOAN_LEGACY('l2'));
+      for(const id of ['l1','l2']){await assertFails(updateDoc(doc(as(w),'loans',id),{status:'paused'}));await assertFails(updateDoc(doc(as(w),'loans',id),PAYMENT));await assertFails(updateDoc(doc(as(w),'loans',id),COMPLETE));}});
+
+  console.log('5b · loans — owners keep everything else; delete is the owners\'');
+  for(const w of OWNERS){
+    await t(w.u+' pauses, resumes, takes a payment, sets a LEGACY installment (and it stays legacy), removes, edits a figure',async()=>{await reset();await seed('loans/l1',LOAN_LEGACY('l1'));
+      await assertSucceeds(updateDoc(doc(as(w),'loans','l1'),{status:'paused'}));await assertSucceeds(updateDoc(doc(as(w),'loans','l1'),{status:'active'}));
+      await assertSucceeds(updateDoc(doc(as(w),'loans','l1'),PAYMENT));await assertSucceeds(updateDoc(doc(as(w),'loans','l1'),COMPLETE));
+      await reset();await seed('loans/l2',LOAN_LEGACY('l2'));
+      await assertSucceeds(updateDoc(doc(as(w),'loans','l2'),{monthlyDeduction:4000,installmentSetBy:w.u,installmentSetByName:w.name,installmentSetAt:1790000100000,installmentSuggested:4500}));
+      const s=await read('loans/l2');if(s.monthlyDeduction!==4000||s.calcInstallment!==undefined)throw new Error('stored wrong');
+      await assertSucceeds(updateDoc(doc(as(w),'loans','l2'),{status:'removed',removedAt:1,removedBy:w.u,removeReason:'x',removedFromStatus:'active'}));
+      await reset();await seed('loans/l3',ACTIVE('l3','mustafa'));await assertSucceeds(updateDoc(doc(as(w),'loans','l3'),{totalAmount:31000,remainingBalance:31000}));});
+    await t(w.u+' deletes a loan',async()=>{await reset();await seed('loans/l1',LOAN_LEGACY('l1'));await assertSucceeds(deleteDoc(doc(as(w),'loans','l1')));if(await read('loans/l1'))throw new Error('still there');});
+  }
+  for(const w of [MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t((w.u||'signed-out')+' cannot delete a loan',async()=>{await reset();await seed('loans/l1',LOAN_LEGACY('l1'));await seed('loans/l2',ACTIVE('l2','mustafa'));
+      await assertFails(deleteDoc(doc(as(w),'loans','l1')));await assertFails(deleteDoc(doc(as(w),'loans','l2')));if(!await read('loans/l1'))throw new Error('deleted');});
+  console.log('5b · loans — reading (unchanged: owners, managers, QA)');
+  for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,QA])
+    await t(w.u+' reads a loan (get + list)',async()=>{await reset();await seed('loans/l1',LOAN_LEGACY('l1'));await assertSucceeds(getDoc(doc(as(w),'loans','l1')));await assertSucceeds(getDocs(collection(as(w),'loans')));});
+  for(const w of [UMAIR,UZAIB,RAEES,WORKER,'anon'])
+    await t((w.u||'signed-out')+' cannot read a loan',async()=>{await reset();await seed('loans/l1',LOAN_LEGACY('l1'));await assertFails(getDoc(doc(as(w),'loans','l1')));await assertFails(getDocs(collection(as(w),'loans')));});
+  // The plan's hypothesis (section 2.2): the loader's orderBy('approvedAt','desc') INCLUDES a pending loan whose approvedAt is null and
+  // excludes only a document that LACKS the field. Proven here, in the emulator, with the loader's own query shape.
+  await t('the loader\'s orderBy(\'approvedAt\',\'desc\') includes a pending loan with approvedAt: null (and omits a document with no approvedAt at all)',async()=>{await reset();
+    await seed('loans/a',LOAN_LEGACY('a'));await seed('loans/b',LOAN_NEW('b','mustafa'));const nf=LOAN_LEGACY('c');delete nf.approvedAt;await seed('loans/c',nf);
+    const ids=(await getDocs(query(collection(as(AFNAN),'loans'),orderBy('approvedAt','desc')))).docs.map(d=>d.id).sort().join(',');
+    if(ids!=='a,b')throw new Error('got '+ids+' (expected a,b)');});
+
+  console.log('5c · hrm_discounts/current — an owner-written EXACT COPY of the policy ladder; everyone signed in reads it');
+  const LAD={P1:10,P2:15,P3:20,P4:25,P5:25};
+  const MIR=(u,lad,over)=>Object.assign({ladder:Object.assign({},lad||LAD),updatedAt:1790000000000,updatedBy:u},over||{});
+  for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA])
+    await t(w.u+' reads the ladder mirror (get + list) — it holds no person-level data',async()=>{await reset();await seed('hrm_discounts/current',MIR('afnan'));
+      await assertSucceeds(getDoc(doc(as(w),'hrm_discounts','current')));await assertSucceeds(getDocs(collection(as(w),'hrm_discounts')));});
+  await t('a signed-out caller cannot read the mirror',async()=>{await reset();await seed('hrm_discounts/current',MIR('afnan'));await assertFails(getDoc(doc(as('anon'),'hrm_discounts','current')));});
+  for(const w of OWNERS){
+    await t(w.u+' publishes the mirror when the policy has no stored ladder (the decided defaults), then updates it',async()=>{await reset();await seed('hrm_policies/main',POL());
+      await assertSucceeds(setDoc(doc(as(w),'hrm_discounts','current'),MIR(w.u)));
+      await seed('hrm_policies/main',POL({discountLadder:{P1:5,P2:5,P3:5,P4:5,P5:5}}));
+      await assertSucceeds(setDoc(doc(as(w),'hrm_discounts','current'),MIR(w.u,{P1:5,P2:5,P3:5,P4:5,P5:5})));});
+    await t(w.u+' saves a new ladder: the policy and the mirror in ONE batch (getAfter sees the policy as it will be)',async()=>{await reset();await seed('hrm_policies/main',POL({discountLadder:LAD}));await seed('hrm_discounts/current',MIR(w.u));
+      const NEW={P1:12,P2:15,P3:22,P4:25,P5:30};
+      const db=as(w);const b=writeBatch(db);b.update(doc(db,'hrm_policies','main'),{discountLadder:NEW,lastUpdatedBy:w.name,lastUpdatedAt:1790000005000});
+      b.set(doc(db,'hrm_discounts','current'),MIR(w.u,NEW,{updatedAt:1790000005000}));await assertSucceeds(b.commit());
+      const s=await read('hrm_discounts/current');if(s.ladder.P1!==12||s.ladder.P5!==30)throw new Error('mirror not updated');});
+  }
+  await t('the mirror alone, with a ladder the policy does not hold, is refused (stale, forged, one grade different)',async()=>{await reset();await seed('hrm_policies/main',POL({discountLadder:LAD}));
+    await assertFails(setDoc(doc(as(AFNAN),'hrm_discounts','current'),MIR('afnan',Object.assign({},LAD,{P5:30}))));
+    await assertFails(setDoc(doc(as(AFNAN),'hrm_discounts','current'),MIR('afnan',{P1:0,P2:0,P3:0,P4:0,P5:0})));
+    await reset();await seed('hrm_policies/main',POL());     // no ladder stored = the defaults
+    await assertFails(setDoc(doc(as(AFNAN),'hrm_discounts','current'),MIR('afnan',Object.assign({},LAD,{P3:21}))));});
+  await t('a batch whose mirror disagrees with the policy ladder IT writes is refused (the stale ladder is not accepted beside a new one)',async()=>{await reset();
+    await seed('hrm_policies/main',POL({discountLadder:LAD}));await seed('hrm_discounts/current',MIR('afnan'));
+    const db=as(AFNAN);const b=writeBatch(db);b.update(doc(db,'hrm_policies','main'),{discountLadder:{P1:12,P2:15,P3:20,P4:25,P5:25}});b.set(doc(db,'hrm_discounts','current'),MIR('afnan',LAD,{updatedAt:1790000009000}));
+    await assertFails(b.commit());
+    if((await read('hrm_policies/main')).discountLadder.P1!==10)throw new Error('the policy half of a refused batch landed');});
+  await t('RECORDED: the rules do not force the mirror to move when the policy ladder changes on its own (the app writes both in one batch); an owner\'s next mirror write must then match',async()=>{await reset();
+    await seed('hrm_policies/main',POL({discountLadder:LAD}));await seed('hrm_discounts/current',MIR('afnan'));
+    await assertSucceeds(updateDoc(doc(as(AFNAN),'hrm_policies','main'),{discountLadder:{P1:12,P2:15,P3:20,P4:25,P5:25}}));
+    await assertFails(setDoc(doc(as(AFNAN),'hrm_discounts','current'),MIR('afnan',LAD,{updatedAt:1790000009000})));
+    await assertSucceeds(setDoc(doc(as(AFNAN),'hrm_discounts','current'),MIR('afnan',{P1:12,P2:15,P3:20,P4:25,P5:25},{updatedAt:1790000009000})));});
+  await t('the mirror is refused when the policy document does not exist',async()=>{await reset();await assertFails(setDoc(doc(as(AFNAN),'hrm_discounts','current'),MIR('afnan')));});
+  const dsT=(name,mut,pol)=>t('tampered mirror ('+name+') is refused to an owner',async()=>{await reset();await seed('hrm_policies/main',pol||POL({discountLadder:LAD}));const d=MIR('afnan');mut(d);
+    await assertFails(setDoc(doc(as(AFNAN),'hrm_discounts','current'),d));});
+  await dsT('a grade missing',d=>{delete d.ladder.P5;});
+  await dsT('an extra grade',d=>{d.ladder.P6=10;});
+  await dsT('an extra top-level key',d=>{d.note='x';});
+  await dsT('ladder removed',d=>{delete d.ladder;});
+  await dsT('ladder not a map',d=>{d.ladder=[10,15,20,25,25];});
+  await dsT('a value 101',d=>{d.ladder.P4=101;},POL({discountLadder:Object.assign({},LAD,{P4:101})}));
+  await dsT('a value -1',d=>{d.ladder.P1=-1;},POL({discountLadder:Object.assign({},LAD,{P1:-1})}));
+  await dsT('a fractional value',d=>{d.ladder.P2=12.5;},POL({discountLadder:Object.assign({},LAD,{P2:12.5})}));
+  await dsT('a string value',d=>{d.ladder.P2='15';});
+  await dsT('updatedBy is the other owner',d=>{d.updatedBy='ammar';});
+  await dsT('updatedBy removed',d=>{delete d.updatedBy;});
+  await dsT('updatedAt removed',d=>{delete d.updatedAt;});
+  await dsT('updatedAt fractional',d=>{d.updatedAt=1790000000000.5;});
+  await dsT('updatedAt a string',d=>{d.updatedAt='now';});
+  await t('only the document id "current" is writable (another id is refused even for an exact copy)',async()=>{await reset();await seed('hrm_policies/main',POL({discountLadder:LAD}));
+    await assertFails(setDoc(doc(as(AFNAN),'hrm_discounts','other'),MIR('afnan')));await assertFails(setDoc(doc(as(AFNAN),'hrm_discounts','current2'),MIR('afnan')));});
+  for(const w of [MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t((w.u||'signed-out')+' cannot write the mirror, even an exact copy of the policy ladder',async()=>{await reset();await seed('hrm_policies/main',POL({discountLadder:LAD}));
+      await assertFails(setDoc(doc(as(w),'hrm_discounts','current'),MIR(w.u||'x')));
+      await seed('hrm_discounts/current',MIR('afnan'));await assertFails(updateDoc(doc(as(w),'hrm_discounts','current'),{updatedAt:1790000009999}));});
+  for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t((w.u||'signed-out')+' cannot delete the mirror',async()=>{await reset();await seed('hrm_discounts/current',MIR('afnan'));await assertFails(deleteDoc(doc(as(w),'hrm_discounts','current')));if(!await read('hrm_discounts/current'))throw new Error('deleted');});
+  await t('a PARTIAL update by an owner (one grade) is allowed only when the result equals the policy ladder',async()=>{await reset();await seed('hrm_policies/main',POL({discountLadder:LAD}));await seed('hrm_discounts/current',MIR('afnan'));
+    await assertSucceeds(updateDoc(doc(as(AFNAN),'hrm_discounts','current'),{updatedAt:1790000009999}));
+    await assertFails(updateDoc(doc(as(AFNAN),'hrm_discounts','current'),{'ladder.P1':99}));});
+
   /* ═══ 4 · differential against the OLD rules ═══ */
   console.log('4 · differential — everything that is not Phase A\'s change is byte-for-byte the same answer');
   let OLD=null;
   try{OLD=process.env.OLD_RULES_FILE?fs.readFileSync(process.env.OLD_RULES_FILE,'utf8'):execSync('git show '+(process.env.BASE_REF||'47d5543')+':firestore.rules',{cwd:REPO,encoding:'utf8',maxBuffer:1<<26,stdio:['ignore','pipe','ignore']});}catch(e){OLD=null;}
-  if(!OLD) console.log('  SKIP the old ruleset is unavailable (set OLD_RULES_FILE) — the differential did not run');
+  if(T_ONLY&&!T_ONLY.test('zero unintended')) console.log('  SKIP (T_ONLY) differential');
+  else if(!OLD) console.log('  SKIP the old ruleset is unavailable (set OLD_RULES_FILE) — the differential did not run');
   else {
     const envO=await initializeTestEnvironment({projectId:'demo-hrm-old',firestore:Object.assign({rules:OLD},hostOpt())});
     const asE=(e,w)=>w==='anon'?e.unauthenticatedContext().firestore():e.authenticatedContext(w.uid,{email:w.email}).firestore();
@@ -544,6 +816,249 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       await assertFails(getDoc(doc(asE(envO,AFNAN),'staff_directory','e1')));
       await assertSucceeds(setDoc(doc(asE(envO,MUSTAFA),'payslips','x1'),EXT('x1','mustafa')));});
     await envO.cleanup();
+  }
+
+  /* ═══ 5e · documents written by the APP'S OWN Phase C writers (js/loans-policy.js, js/policy-engine-c.js, js/hrm.js mark-paid / pause / resume) ═══ */
+  console.log('5e · what the app\'s own Phase C writers write, replayed through these rules as the real people (only when the files exist)');
+  const C_FILES=['js/payroll-policy.js','js/payroll-core.js','js/loans-policy.js','js/policy-engine-c.js'];
+  if(!C_FILES.every(f=>fs.existsSync(path.join(REPO,f)))) console.log('  SKIP a Phase C file does not exist in this checkout — the app-built cross-check did not run');
+  else {
+    // The writer runs over the real js/hrm.js and the in-memory Firestore of tests/hrm-fake-db.js (real transactions and batches); every
+    // document it writes is recorded as a before/after difference and then REPLAYED here, in ONE batch, through the real rules, after
+    // seeding the emulator with the same "before" state (rules off). So the rule and the client that has to satisfy it are tested together.
+    const harness=require('./harness.js');
+    const FK=require('./hrm-fake-db.js');
+    const CNOW=Date.UTC(2026,11,10,8,0,0);     // Thu 2026-12-10 13:00 in Pakistan
+    const SESS=(w,role)=>({uid:w.uid,name:w.name,u:w.u,role,email:w.email});
+    const S_AFNAN=SESS(AFNAN,'owner'),S_AMMAR=SESS(AMMAR,'owner'),S_MUSTAFA=SESS(MUSTAFA,'manager');
+    const CEMP=(id,name,x)=>Object.assign({name,username:'user-'+id,designation:'Tester',department:'Ops',paygrade:'P1',basicSalary:30000,status:'active',k40UserId:'',
+      payCycle:'monthly',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,joinDate:'2024-01-01'},x||{});
+    const CPOL=()=>({workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3});
+    const cclone=x=>JSON.parse(JSON.stringify(x));
+    const colOf=(seedM,c)=>Object.keys(seedM).filter(k=>k.indexOf(c+'/')===0&&k.split('/').length===2).map(k=>Object.assign({_id:k.split('/')[1]},cclone(seedM[k])));
+    function mkC(seedM,session,extraGlobals){
+      const db=FK.makeDb(cclone(seedM),{allow:FK.hrmAllow(()=>app.ctx.session.u)});
+      const globals=Object.assign({},db.api,{Date:FK.fixedDate(CNOW),console:{log(){},warn(){},error(){},info(){}},
+        hrmPolicies:cclone(seedM['hrm_policies/main']||CPOL()),allEmployees:colOf(seedM,'employees'),allPayrollRuns:[],allPayslips:colOf(seedM,'payslips'),
+        allLoans:colOf(seedM,'loans'),allAdvances:[],allIncrementLogs:[],allPolicyChanges:[],allHRMNotifs:[],storeNotifications:[],monthlyAttendanceCache:{},
+        payrollDataLoaded:true,hrmDataLoaded:true,hrmS4DataLoaded:true,_loanFilter:'all',_advTab:'all',_payrollComputed:null,_payslipViewingId:null,_payrollMonth:'2026-12',
+        logActivity:async()=>{},_icon:()=>'',auth:{currentUser:null}},extraGlobals||{});
+      const app=harness.loadApp({files:['js/hrm.js'].concat(C_FILES),session,currentPage:'hrm-loans',globals});
+      return{app,db,F:app.ctx,w:n=>app.ctx.window[n]};
+    }
+    const settleC=async()=>{for(let i=0;i<8;i++)await new Promise(r=>setImmediate(r));};
+    const stateOf=db=>{const m={};for(const k of db.docs.keys())m[k]=db.get(k);return m;};
+    // the difference between two states, as the writes that turn one into the other
+    const diffOf=(a,b)=>{const out=[];
+      Object.keys(b).forEach(k=>{if(!(k in a))out.push({op:'set',path:k,data:b[k]});
+        else if(JSON.stringify(a[k])!==JSON.stringify(b[k])){const ch={};Object.keys(b[k]).forEach(f=>{if(JSON.stringify(a[k][f])!==JSON.stringify(b[k][f]))ch[f]=b[k][f];});out.push({op:'update',path:k,data:ch});}});
+      Object.keys(a).forEach(k=>{if(!(k in b))out.push({op:'delete',path:k});});return out;};
+    // seed the emulator with `pre` (rules off), then send `changes` as ONE batch as `w` (rules on): the commit's promise
+    async function replay(pre,changes,w){
+      await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
+      const d=as(w);const b=writeBatch(d);
+      changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
+      return b.commit();
+    }
+    const okAs=(label,pre,changes,allowed,denied)=>t(label,async()=>{
+      for(const w of allowed)await assertSucceeds(replay(pre,changes,w));
+      for(const w of denied)await assertFails(replay(pre,changes,w));});
+    const lab=(label,pr)=>Promise.resolve(pr).then(v=>v,e=>{throw new Error(label+': '+String(e&&e.message||e).split('\n')[0]);});
+    const NOT_OWNERS=[MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'];
+    const NOT_MUSTAFA_OR_OWNERS=[ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'];
+    const loansIn=ch=>ch.filter(c=>/^loans\//.test(c.path));
+    const seedBase=()=>({'employees/e1':CEMP('e1','Employee A'),'employees/e2':CEMP('e2','Employee B',{paygrade:'P2',basicSalary:45000,payCycle:'fortnightly'}),'hrm_policies/main':CPOL()});
+
+    // 1 · Mustafa REQUESTS (pending) ───────────────────────────────────────────────
+    let post1=null,pendingId=null;
+    await t('plnRequest by Mustafa writes ONE pending loan document with the calculated fields: only the requester may write it (an owner own request is accepted too), nobody else',async()=>{
+      const pre=seedBase();const x=mkC(pre,S_MUSTAFA);
+      const r=await x.F.plnRequest({employeeId:'e1',amount:24000,months:null,reason:'school fees'});
+      if(!r.ok)throw new Error('the app refused its own request: '+r.code+' '+r.message);
+      const ch=diffOf(pre,stateOf(x.db));
+      // the loan, and the bell row that tells the owners (hrm_notifications — any signed-in user may write one, so it never decides the batch)
+      const lw=ch.filter(c=>/^loans\//.test(c.path)),ow=ch.filter(c=>!/^loans\//.test(c.path));
+      if(lw.length!==1||lw[0].op!=='set'||ow.some(c=>!/^hrm_notifications\//.test(c.path)))throw new Error('unexpected writes: '+JSON.stringify(ch.map(c=>c.op+' '+c.path)));
+      const d=lw[0].data;if(d.status!=='pending'||d.approvedAt!==null||d.calcInstallment===undefined||d.requestedBy!=='mustafa')throw new Error('unexpected document '+JSON.stringify(d));
+      await lab('as mustafa',assertSucceeds(replay(pre,ch,MUSTAFA)));
+      // the document names its requester (requestedBy = mustafa), so the SAME document sent by an owner or anyone else is refused: nobody asks in another name
+      for(const w of [AFNAN,AMMAR,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])await lab('denied '+(w.u||'anon'),assertFails(replay(pre,ch,w)));
+      // an owner's own request (built by the app as that owner) is accepted
+      const xo=mkC(pre,S_AMMAR);const ro=await xo.F.plnRequest({employeeId:'e1',amount:24000,months:null,reason:'x'});if(!ro.ok)throw new Error('owner request: '+ro.code);
+      await lab('as ammar (own request)',assertSucceeds(replay(pre,diffOf(pre,stateOf(xo.db)),AMMAR)));
+      post1=stateOf(x.db);pendingId=lw[0].path.split('/')[1];
+    });
+    // 2 · an owner APPROVES it ───────────────────────────────────────────────────────
+    await t('plnApprove (afnan, then ammar) writes the approval + the employee balances: owners may, Mustafa and Arfat may not',async()=>{
+      if(!post1)throw new Error('no pending loan from step 1');
+      for(const S of [S_AFNAN,S_AMMAR]){
+        const x=mkC(post1,S);const r=await x.F.plnApprove(pendingId);
+        if(!r.ok)throw new Error('the app refused its own approval: '+r.code+' '+r.message);
+        const ch=diffOf(post1,stateOf(x.db));
+        const lp=ch.find(c=>c.path==='loans/'+pendingId);if(!lp||lp.op!=='update'||lp.data.status!=='active'||lp.data.approvedByU!==S.u)throw new Error('unexpected loan write '+JSON.stringify(lp));
+        for(const w of [S===S_AFNAN?AFNAN:AMMAR])await assertSucceeds(replay(post1,ch,w));
+        for(const w of [MUSTAFA,ARFAT,UMAIR,RAEES,QA,'anon'])await assertFails(replay(post1,ch,w));
+        // the same approval with the loan write tampered one field at a time: each is refused to an owner
+        for(const bad of [{approvedByU:S===S_AFNAN?'ammar':'afnan'},{calcInstallment:1},{gradeAtApproval:'P7'},{status:'completed'},{requestedBy:'arfat'},{remainingBalance:1}]){
+          const ch2=ch.map(c=>c===lp?Object.assign({},c,{data:Object.assign({},c.data,bad)}):c);
+          await assertFails(replay(post1,ch2,S===S_AFNAN?AFNAN:AMMAR));}
+      }
+    });
+    // 3 · an owner REJECTS it ──────────────────────────────────────────────────────
+    await t('plnReject writes status rejected + rejectedBy/At/Reason: owners may, Mustafa may not',async()=>{
+      if(!post1)throw new Error('no pending loan');
+      for(const [S,W] of [[S_AFNAN,AFNAN],[S_AMMAR,AMMAR]]){
+        const x=mkC(post1,S);const r=await x.F.plnReject(pendingId,'Over the limit');if(!r.ok)throw new Error(r.code+' '+r.message);
+        const ch=diffOf(post1,stateOf(x.db));
+        await lab('reject as '+W.u,assertSucceeds(replay(post1,ch,W)));
+        for(const w of [MUSTAFA,ARFAT,UMAIR,RAEES,QA,'anon'])await lab('reject denied '+(w.u||'anon'),assertFails(replay(post1,ch,w)));
+        // recorded in the other owner's name: refused
+        const lp=ch.find(c=>c.path==='loans/'+pendingId);
+        await lab('reject, other owner name',assertFails(replay(post1,ch.map(c=>c===lp?Object.assign({},c,{data:Object.assign({},c.data,{rejectedBy:W===AFNAN?'ammar':'afnan'})}):c),W)));}});
+    // 4 · an owner records an ALREADY-APPROVED loan ──────────────────────────────────
+    await t('plnCreateApproved (the owner\'s direct path) creates an ACTIVE policy loan: owners may, Mustafa may not',async()=>{
+      const pre=seedBase();const x=mkC(pre,S_AFNAN);
+      const r=await x.F.plnCreateApproved({employeeId:'e1',amount:12000,months:2,reason:'x'});if(!r.ok)throw new Error(r.code+' '+r.message);
+      const ch=diffOf(pre,stateOf(x.db));
+      const lp=ch.find(c=>/^loans\//.test(c.path));if(!lp||lp.op!=='set'||lp.data.status!=='active'||lp.data.approvedByU!=='afnan')throw new Error('unexpected '+JSON.stringify(lp));
+      await assertSucceeds(replay(pre,ch,AFNAN));
+      for(const w of [MUSTAFA,ARFAT,UMAIR,RAEES,QA,'anon'])await assertFails(replay(pre,ch,w));
+      // an owner cannot record it in the other owner's name
+      await assertFails(replay(pre,ch.map(c=>c===lp?Object.assign({},c,{data:Object.assign({},c.data,{approvedByU:'ammar'})}):c),AFNAN));});
+    // 5 · an owner sets a LEGACY loan's installment ──────────────────────────────────
+    await t('plnSetLegacyInstallment writes only monthlyDeduction + installmentSet*: owners may, Mustafa may not; the loan stays legacy',async()=>{
+      const pre=Object.assign(seedBase(),{'loans/L1':{id:'L1',employeeId:'e1',employeeName:'Employee A',totalAmount:6000,monthlyDeduction:0,startMonth:'',endMonth:'',totalMonths:0,status:'active',remainingBalance:6000,paymentHistory:[],approvedAt:100,approvedBy:'Owner',reason:'',notes:''}});
+      pre['employees/e1']=CEMP('e1','Employee A',{loanBalance:6000});
+      const x=mkC(pre,S_AFNAN);const r=await x.F.plnSetLegacyInstallment('L1',2000);if(!r.ok)throw new Error(r.code+' '+r.message);
+      const ch=diffOf(pre,stateOf(x.db));const lp=ch.find(c=>c.path==='loans/L1');
+      if(!lp||Object.keys(lp.data).some(k=>!/^(monthlyDeduction|installmentSet.*|installmentSuggested)$/.test(k)))throw new Error('unexpected loan fields '+JSON.stringify(lp&&Object.keys(lp.data)));
+      await assertSucceeds(replay(pre,ch,AFNAN));await assertSucceeds(replay(pre,ch,AMMAR));
+      for(const w of [MUSTAFA,ARFAT,UMAIR,RAEES,QA,'anon'])await assertFails(replay(pre,ch,w));});
+    // 6 · Mustafa PAUSES and RESUMES (legacy loan, and a policy loan) ─────────────────
+    for(const [label,loan] of [['a legacy loan',{id:'L1',employeeId:'e1',employeeName:'Employee A',totalAmount:6000,monthlyDeduction:2000,startMonth:'2026-10',endMonth:'2026-12',totalMonths:3,status:'active',remainingBalance:6000,paymentHistory:[],approvedAt:100,approvedBy:'Owner',reason:'',notes:''}],
+      ['an approved policy loan',null]])
+      await t('loanPause then loanResume by Mustafa on '+label+': the loan write is status-only; Mustafa and the owners may, Arfat and the rest may not',async()=>{
+        let pre=Object.assign(seedBase(),{});pre['employees/e1']=CEMP('e1','Employee A',{loanBalance:6000,loanMonthlyDeduction:2000});
+        if(loan)pre['loans/L1']=loan;
+        else{const xr=mkC(seedBase(),S_AFNAN);const rr=await xr.F.plnCreateApproved({employeeId:'e1',amount:12000,months:3,reason:'x'});if(!rr.ok)throw new Error(rr.code);pre=stateOf(xr.db);}
+        const lid=loan?'L1':Object.keys(pre).find(k=>/^loans\//.test(k)).split('/')[1];
+        const x=mkC(pre,S_MUSTAFA);
+        await x.w('loanPause')(lid);await settleC();
+        const ch=diffOf(pre,stateOf(x.db));const lp=ch.find(c=>c.path==='loans/'+lid);
+        if(!lp||Object.keys(lp.data).join()!=='status'||lp.data.status!=='paused')throw new Error('the pause is not status-only: '+JSON.stringify(lp));
+        for(const w of [MUSTAFA,AFNAN,AMMAR])await assertSucceeds(replay(pre,ch,w));
+        for(const w of NOT_MUSTAFA_OR_OWNERS)await assertFails(replay(pre,ch,w));
+        const mid=stateOf(x.db);await x.w('loanResume')(lid);await settleC();
+        const ch2=diffOf(mid,stateOf(x.db));const lp2=ch2.find(c=>c.path==='loans/'+lid);
+        if(!lp2||Object.keys(lp2.data).join()!=='status'||lp2.data.status!=='active')throw new Error('the resume is not status-only: '+JSON.stringify(lp2));
+        for(const w of [MUSTAFA,AFNAN,AMMAR])await assertSucceeds(replay(mid,ch2,w));
+        for(const w of NOT_MUSTAFA_OR_OWNERS)await assertFails(replay(mid,ch2,w));});
+    // 7 · marking a payslip paid moves the loan (Mustafa's single mark-paid) ───────────
+    await t('_payMarkPaidTx by Mustafa (a part payment, then the last installment) writes only the loan fields Mustafa is allowed; owners too; Arfat may not',async()=>{
+      const SLP=(id,e,start,end,loan)=>({id,payrollRunId:id.replace(/_e1$/,''),month:start.slice(0,7),cycle:'fortnightly',periodStart:start,periodEnd:end,periodLabel:start+' to '+end,employeeId:e,employeeName:'Employee A',
+        designation:'Tester',department:'Ops',paygrade:'P1',basicSalary:13000,monthlyBasic:26000,workingDays:26,presentDays:10,lateDays:0,lateAbsentEquivalent:0,effectiveAbsentDays:0,actualAbsentDays:0,
+        dailyRate:1000,absentDeduction:0,grossSalary:13000,advanceDeduction:0,loanDeduction:loan,loanVariable:false,purchasingDeduction:0,otherDeductions:0,totalDeductions:loan,netPayable:13000-loan,
+        status:'draft',paidVia:'',paidOn:'',paidBy:'',notes:'',manualAdjustments:[]});
+      const pre=Object.assign(seedBase(),{
+        'employees/e1':CEMP('e1','Employee A',{payCycle:'fortnightly',basicSalary:26000,loanBalance:6000,loanMonthlyDeduction:3000}),
+        'loans/L1':{id:'L1',employeeId:'e1',employeeName:'Employee A',totalAmount:6000,monthlyDeduction:3000,startMonth:'2026-10',endMonth:'2026-11',totalMonths:2,status:'active',remainingBalance:6000,paymentHistory:[],approvedAt:100,approvedBy:'Owner',reason:'',notes:''},
+        'payslips/fortnightly_2026-11-16_e1':SLP('fortnightly_2026-11-16_e1','e1','2026-11-16','2026-11-30',3000),
+        'payslips/fortnightly_2026-12-01_e1':SLP('fortnightly_2026-12-01_e1','e1','2026-12-01','2026-12-15',3000)});
+      for(const who of [S_MUSTAFA,S_AFNAN]){
+        const x=mkC(pre,who);
+        await x.F._payMarkPaidTx('fortnightly_2026-11-16_e1');
+        const ch1=diffOf(pre,stateOf(x.db));const l1=ch1.find(c=>c.path==='loans/L1');
+        if(!l1||l1.data.remainingBalance!==3000||l1.data.status!==undefined)throw new Error('part payment unexpected: '+JSON.stringify(l1));
+        const W1=who===S_MUSTAFA?MUSTAFA:AFNAN;
+        await assertSucceeds(replay(pre,ch1,W1));await assertFails(replay(pre,ch1,ARFAT));await assertFails(replay(pre,ch1,RAEES));
+        const mid=stateOf(x.db);
+        await x.F._payMarkPaidTx('fortnightly_2026-12-01_e1');
+        const ch2=diffOf(mid,stateOf(x.db));const l2=ch2.find(c=>c.path==='loans/L1');
+        if(!l2||l2.data.status!=='completed'||l2.data.remainingBalance!==0||typeof l2.data.completedAt!=='number')throw new Error('completion unexpected: '+JSON.stringify(l2));
+        await assertSucceeds(replay(mid,ch2,W1));await assertFails(replay(mid,ch2,ARFAT));
+      }});
+    // 8 · the policy: owners save keys, the ladder mirror rides in the same transaction ───────────
+    await t('ppeSavePolicy(loanTable, discountLadder) and ppePublishDiscounts by an owner: the policy + log + mirror batch is accepted; Mustafa may not write the policy',async()=>{
+      const pre=Object.assign(seedBase(),{});
+      const LT={P1:{maxMultiple:1,maxMonths:7,maxInstallmentPct:20,minServiceMonths:6},P2:{maxMultiple:1.5,maxMonths:9,maxInstallmentPct:20,minServiceMonths:6},P3:{maxMultiple:2,maxMonths:12,maxInstallmentPct:20,minServiceMonths:6},P4:{maxMultiple:3,maxMonths:12,maxInstallmentPct:25,minServiceMonths:12},P5:{maxMultiple:3,maxMonths:12,maxInstallmentPct:25,minServiceMonths:0}};
+      for(const [S,W] of [[S_AFNAN,AFNAN],[S_AMMAR,AMMAR]]){
+        const x=mkC(pre,S);
+        const r1=await x.F.ppeSavePolicy('loanTable',LT,'try a table');if(!r1.ok)throw new Error('loanTable: '+r1.code+' '+r1.error);
+        const ch1=diffOf(pre,stateOf(x.db));
+        await lab('loanTable as '+W.u,assertSucceeds(replay(pre,ch1,W)));
+        for(const w of [MUSTAFA,ARFAT,UMAIR,RAEES,QA,'anon'])await lab('loanTable denied '+(w.u||'anon'),assertFails(replay(pre,ch1,w)));
+        const mid=stateOf(x.db);
+        const r2=await x.F.ppeSavePolicy('discountLadder',{P1:12,P2:15,P3:20,P4:25,P5:30},'new ladder');if(!r2.ok)throw new Error('discountLadder: '+r2.code+' '+r2.error);
+        const ch2=diffOf(mid,stateOf(x.db));
+        if(!ch2.some(c=>c.path==='hrm_discounts/current'))throw new Error('the mirror was not written in the same save');
+        await lab('ladder as '+W.u,assertSucceeds(replay(mid,ch2,W)));
+        for(const w of [MUSTAFA,ARFAT,UMAIR,RAEES,QA,'anon'])await lab('ladder denied '+(w.u||'anon'),assertFails(replay(mid,ch2,w)));
+        // the same save with the mirror one grade off, or in the other owner's name: refused to the owner who made it
+        await lab('ladder, mirror off',assertFails(replay(mid,ch2.map(c=>c.path==='hrm_discounts/current'?Object.assign({},c,{data:Object.assign({},c.data,{ladder:Object.assign({},c.data.ladder,{P5:31})})}):c),W)));
+        await lab('ladder, other owner\'s name',assertFails(replay(mid,ch2.map(c=>c.path==='hrm_discounts/current'?Object.assign({},c,{data:Object.assign({},c.data,{updatedBy:W===AFNAN?'ammar':'afnan'})}):c),W)));
+        // the first publish: the policy holds no stored ladder (= the decided defaults); the mirror alone is a copy of them
+        const x3=mkC(pre,S);const r3=await x3.F.ppePublishDiscounts();if(!r3.ok)throw new Error('publish: '+r3.code+' '+r3.error);
+        const ch3=diffOf(pre,stateOf(x3.db));
+        if(ch3.length!==1||ch3[0].path!=='hrm_discounts/current')throw new Error('publish wrote '+JSON.stringify(ch3.map(c=>c.path)));
+        await lab('publish as '+W.u,assertSucceeds(replay(pre,ch3,W)));
+        for(const w of [MUSTAFA,ARFAT,UMAIR,RAEES,QA,'anon'])await lab('publish denied '+(w.u||'anon'),assertFails(replay(pre,ch3,w)));
+      }});
+    // 9 · the automatic re-grade (employees + policy check time + log) ───────────────────
+    await t('ppeRegradeApply (first run) by an owner: the employee grade writes, the policy check time and the log row are accepted; Mustafa may not (the policy write)',async()=>{
+      const pre=Object.assign(seedBase(),{'employees/e3':CEMP('e3','Employee C',{paygrade:'P2',basicSalary:60000})});   // 60,000 is P3, stored P2
+      const x=mkC(pre,S_AFNAN);const pv=x.F.ppeRegradePreview(null,'first-run');
+      if(!pv||!pv.plan||!pv.plan.rows.length)throw new Error('the preview moved nobody: '+JSON.stringify(pv&&pv.plan&&pv.plan.rows));
+      const r=await x.F.ppeRegradeApply({plan:pv.plan,polNew:null,reason:'first run',trigger:'first-run'});if(!r.ok)throw new Error('regrade: '+r.code+' '+r.error);
+      const ch=diffOf(pre,stateOf(x.db));
+      if(!ch.some(c=>c.path==='employees/e3'&&c.data.paygrade==='P3')||!ch.some(c=>c.path==='hrm_policies/main'))throw new Error('unexpected writes '+JSON.stringify(ch.map(c=>c.op+' '+c.path)));
+      for(const w of OWNERS)await assertSucceeds(replay(pre,ch,w));
+      for(const w of [MUSTAFA,ARFAT,UMAIR,RAEES,QA,'anon'])await assertFails(replay(pre,ch,w));});
+  }
+
+  /* ═══ 5d · Phase C differential: the rules before Phase C vs these, every persona, the three paths Phase C touches ═══ */
+  console.log('5d · differential — Phase C changes exactly: managers\' hrm_policies update/delete, every loan CREATE (legacy shape), Mustafa\'s loan update/delete; hrm_discounts is new');
+  let OLDC=null;
+  try{OLDC=process.env.PHASEC_OLD_RULES_FILE?fs.readFileSync(process.env.PHASEC_OLD_RULES_FILE,'utf8'):execSync('git show '+(process.env.PHASEC_BASE_REF||'d9c9435')+':firestore.rules',{cwd:REPO,encoding:'utf8',maxBuffer:1<<26,stdio:['ignore','pipe','ignore']});}catch(e){OLDC=null;}
+  if(T_ONLY&&!T_ONLY.test('zero unintended')) console.log('  SKIP (T_ONLY) Phase C differential');
+  else if(!OLDC) console.log('  SKIP the pre-Phase-C ruleset is unavailable (set PHASEC_OLD_RULES_FILE) — the Phase C differential did not run');
+  else {
+    const envC=await initializeTestEnvironment({projectId:'demo-hrm-oldc',firestore:Object.assign({rules:OLDC},hostOpt())});
+    const asC=(e,w)=>w==='anon'?e.unauthenticatedContext().firestore():e.authenticatedContext(w.uid,{email:w.email}).firestore();
+    const okC=async fn=>{try{await fn();return 'ok';}catch(e){return 'no';}};
+    const personasC=[AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'];
+    const labelC=w=>w.u||'signed-out';
+    async function cellsC(e,w,coll,id,mk,upd){
+      await e.clearFirestore();
+      await e.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),coll,id),mk(id));});
+      const db=()=>asC(e,w);const r=[];
+      r.push(await okC(()=>getDoc(doc(db(),coll,id))));
+      r.push(await okC(()=>getDocs(collection(db(),coll))));
+      r.push(await okC(()=>setDoc(doc(db(),coll,id+'_new'),mk(id+'_new'))));
+      r.push(await okC(()=>updateDoc(doc(db(),coll,id),upd)));
+      r.push(await okC(()=>deleteDoc(doc(db(),coll,id))));
+      return r.join(',');
+    }
+    const pathsC=[['hrm_policies','main',()=>POL(),{workingDaysPerMonth:1}],['loans','l1',id=>LOAN_LEGACY(id),{notes:'n'}],['hrm_discounts','current',()=>MIR('afnan'),{updatedAt:1}]];
+    const diffsC=[];let nC=0;
+    for(const [coll,id,mk,upd] of pathsC)for(const w of personasC){
+      const o=await cellsC(envC,w,coll,id,mk,upd),n=await cellsC(env,w,coll,id,mk,upd);nC+=5;
+      const wl=labelC(w);
+      if(coll==='hrm_policies'&&(w===MUSTAFA||w===ARFAT)){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,no,no')diffsC.push('hrm_policies '+wl+' (managers: update/delete now owners only): old['+o+'] new['+n+']');}
+      else if(coll==='loans'&&(w===AFNAN||w===AMMAR)){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,no,ok,ok')diffsC.push('loans '+wl+' (owner: a legacy-shaped CREATE is refused, the rest unchanged): old['+o+'] new['+n+']');}
+      else if(coll==='loans'&&w===MUSTAFA){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,no,no,no')diffsC.push('loans mustafa (create refused, an unlisted-field update and delete refused): old['+o+'] new['+n+']');}
+      else if(coll==='hrm_discounts'){const want=w==='anon'?'no,no,no,no,no':'ok,ok,no,no,no';if(o!=='no,no,no,no,no'||n!==want)diffsC.push('hrm_discounts '+wl+' (new path): old['+o+'] new['+n+'] want old[no,no,no,no,no] new['+want+']');}
+      else if(o!==n)diffsC.push(coll+'/'+id+' as '+wl+': old['+o+'] new['+n+']');
+    }
+    await t('zero unintended differences across '+nC+' (persona × path × operation) cells for hrm_policies, loans and hrm_discounts (the intended changes are listed in the heading above)',async()=>{if(diffsC.length)throw new Error(diffsC.length+' differ: '+diffsC.join(' ;; '));});
+    await t('the pre-Phase-C rules: Mustafa could create a legacy-shaped ACTIVE loan, approve, edit any field, and delete; a manager could rewrite the policy — all now refused above',async()=>{
+      await envC.clearFirestore();
+      await assertSucceeds(setDoc(doc(asC(envC,MUSTAFA),'loans','x1'),LOAN_LEGACY('x1')));
+      await assertSucceeds(updateDoc(doc(asC(envC,MUSTAFA),'loans','x1'),{monthlyDeduction:1,totalAmount:1}));
+      await assertSucceeds(deleteDoc(doc(asC(envC,MUSTAFA),'loans','x1')));
+      await envC.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),'hrm_policies','main'),POL());});
+      await assertSucceeds(updateDoc(doc(asC(envC,ARFAT),'hrm_policies','main'),{workingDaysPerMonth:1}));
+      await assertFails(getDoc(doc(asC(envC,AFNAN),'hrm_discounts','current')));});
+    await envC.cleanup();
   }
 
   await env.cleanup();

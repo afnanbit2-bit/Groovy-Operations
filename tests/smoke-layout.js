@@ -1091,6 +1091,71 @@ async function _pbSlip(x,slipId,empId,periodStart){
   return _hrmPayWrap(h);
 }
 
+// ── Payroll Phase C (Dec 2026): the Policy Engine page, the re-grade dialog, the new-loan panel, policy loan cards and the payslip's deduction lines ──────
+// The REAL js/hrm.js + payroll-core + payroll-individual + payslip-screen + payroll-policy + policy-engine-c + loans-policy over the in-memory Firestore of
+// tests/hrm-fake-db.js and tests/ph-dom.js's DOM, the clock fixed at Thursday 2026-12-10 13:00 in Pakistan. Every name, id and amount is FAKE (the repo is
+// public). The slips are made by the REAL writer (pindSaveSlip) so the deduction lines are what the app draws.
+const _PC_FILES=['js/hrm.js','js/payroll-core.js','js/payroll-individual.js','js/payslip-screen.js','js/payroll-policy.js','js/policy-engine-c.js','js/loans-policy.js'];
+async function _pcApp(o){
+  o=o||{};
+  const domkit=require('./ph-dom');
+  const {makeDb,makeRtdb,fixedDate,hrmAllow}=require('./hrm-fake-db');
+  const NOW=Date.UTC(2026,11,10,8,0,0);
+  const emp=(id,name,x)=>Object.assign({_id:id,id,name,username:'user-'+id.toLowerCase(),designation:'Packer',department:'Operations',paygrade:'P1',basicSalary:26000,status:'active',
+    k40UserId:'',payCycle:'monthly',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,payType:'fixed',joinDate:'2024-01-01'},x||{});
+  const emps=[
+    emp('E1','Employee A',{payCycle:'fortnightly',advanceBalance:3000,loanBalance:20000,loanMonthlyDeduction:4000,purchasingDeduction:1500}),               // flat figure still stored (retired list)
+    emp('E2','Employee B With A Rather Long Name That Has To Wrap Onto Several Lines Of The Re-grade List',{basicSalary:45000,paygrade:'P1',purchasingDeduction:800}), // P1 but 45,000: moves to P2
+    emp('E3','Employee C',{basicSalary:120000,paygrade:'P5'}),
+    emp('E4','Employee D Piece Rate',{payType:'piece',basicSalary:0,paygrade:'P3'}),
+    emp('E5','Employee E',{basicSalary:60000,paygrade:'P2',loanBalance:30000,loanMonthlyDeduction:9000}),                                                       // P2 but 60,000: moves to P3, has an active loan
+    emp('E6','Employee F Short Pay',{payCycle:'fortnightly',basicSalary:4000,advanceBalance:500,loanBalance:12000,loanMonthlyDeduction:6000}),
+    emp('E7','Employee G Former',{status:'inactive',basicSalary:60000,paygrade:'P2'})
+  ];
+  const L=(id,e,x)=>Object.assign({_id:id,id,employeeId:e,employeeName:(emps.find(q=>q._id===e)||{}).name,totalAmount:20000,monthlyDeduction:0,startMonth:'',endMonth:'',totalMonths:0,
+    status:'active',remainingBalance:20000,paymentHistory:[],approvedAt:100,approvedBy:'Owner One'},x||{});
+  const loans=[
+    L('L1','E1',{monthlyDeduction:4000,totalMonths:5,startMonth:'2026-10',endMonth:'2027-02',remainingBalance:20000}),                                           // legacy with an installment: policy suggestion shown
+    L('L2','E5',{monthlyDeduction:0,remainingBalance:30000,totalAmount:30000}),                                                                                   // legacy, no installment
+    L('L3','E6',{totalAmount:12000,remainingBalance:12000,monthlyDeduction:6000,totalMonths:2,calcInstallment:6000,calcMonths:2,gradeAtApproval:'P1',principal:12000,interestAmount:0,
+      override:{by:'afnan',byName:'Owner One',reason:'Repaid a previous loan late but has a medical bill'}}),                                                     // calculated, approved with an override
+    L('L4','E3',{status:'pending',approvedAt:null,approvedBy:'',totalAmount:90000,remainingBalance:90000,monthlyDeduction:30000,totalMonths:3,calcInstallment:30000,calcMonths:3,gradeAtApproval:'P5',
+      principal:90000,interestAmount:0,requestedBy:'mustafa',requestedByName:'Manager One',requestedAt:Date.UTC(2026,11,9,8,0,0),reason:'Family wedding in the village',
+      eligibility:{ok:false,reasons:[{code:'service',text:'Needs 6 months of service; Employee C has 2.'},{code:'existing-loan',text:'Has an active loan of PKR 5,000.'}]},requestNote:'Long-standing employee, rejoined in October.'}),
+    L('L5','E2',{status:'pending',approvedAt:null,approvedBy:'',totalAmount:20000,remainingBalance:20000,monthlyDeduction:5000,totalMonths:4,calcInstallment:5000,calcMonths:4,gradeAtApproval:'P2',
+      principal:20000,interestAmount:0,requestedBy:'mustafa',requestedByName:'Manager One',requestedAt:Date.UTC(2026,11,8,8,0,0),eligibility:{ok:true,reasons:[]}}),
+    L('L6','E5',{status:'rejected',approvedAt:null,approvedBy:'',totalAmount:50000,remainingBalance:50000,rejectedBy:'ammar',rejectedByName:'Owner Two',rejectedAt:Date.UTC(2026,11,7,8,0,0),
+      rejectReason:'Not now — wait for the current loan to finish.',requestedBy:'mustafa',requestedByName:'Manager One',calcInstallment:10000,calcMonths:5,gradeAtApproval:'P2'})
+  ];
+  const seed={};
+  emps.forEach(e=>{const c=JSON.parse(JSON.stringify(e));delete c._id;seed['employees/'+e._id]=c;});
+  loans.forEach(l=>{const c=JSON.parse(JSON.stringify(l));delete c._id;seed['loans/'+l._id]=c;});
+  // Employee F was paid for 1-15 Nov with PKR 500 of the loan not taken (the shortfall carried in to 16-30 Nov)
+  const prior={id:'fortnightly_2026-11-01_E6',payrollRunId:'fortnightly_2026-11-01',month:'2026-11',cycle:'fortnightly',periodStart:'2026-11-01',periodEnd:'2026-11-15',employeeId:'E6',
+    employeeName:emps[5].name,status:'paid',paidOn:'2026-11-20',paidBy:'Owner One',netPayable:0,deductionDetail:{loan:{short:500},purchases:{short:0}}};
+  seed['payslips/'+prior.id]=JSON.parse(JSON.stringify(prior));
+  const db=makeDb(seed,{allow:hrmAllow(()=>'afnan')});
+  const rt=makeRtdb({},{});
+  const polDoc={workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3,payrollStartDate:'2026-11-01',attendanceCountsFrom:'',
+    payDayMonthly:5,payDayFortnightlyFirst:15,payDayFortnightlySecond:5,payDayWeeklyWeekday:2,regradeLastRunAt:o.regraded?Date.UTC(2026,11,9,8,0,0):0,regradeLastRunBy:o.regraded?'Owner One':''};
+  const app=loadApp({files:_PC_FILES,currentPage:o.page||'hrm-policy',
+    session:o.session||{uid:'u1',u:'afnan',name:'Owner One',role:'owner',email:'afnan@groovy.op'},
+    globals:Object.assign({},db.api,{rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{Date:fixedDate(NOW),console:{log(){},warn(){},error(){},info(){}},
+      hrmPolicies:polDoc,allEmployees:emps,allPayrollRuns:[],allPayslips:[Object.assign({_id:prior.id},prior)],allLoans:loans,allAdvances:[],allIncrementLogs:[],allPolicyChanges:[],allHRMNotifs:[],
+      USER_DEFS:[{u:'afnan',name:'Owner One',role:'owner'}],monthlyAttendanceCache:{},payrollDataLoaded:true,hrmDataLoaded:true,hrmS4DataLoaded:true,_payrollComputed:null,
+      _payslipViewingId:null,_payrollMonth:'2026-12',_loanFilter:'all',_advTab:'all',_icon:()=>'',auth:{currentUser:null}})});
+  const dom=domkit.install(app.ctx);
+  const rm=app.ctx.document.createElement;
+  app.ctx.document.createElement=t=>{const n=rm(t);n.remove=function(){if(this.parentNode)this.parentNode.removeChild(this);};return n;};
+  const settle=async n=>{for(let i=0;i<(n||25);i++)await new Promise(r=>setImmediate(r));};
+  return{app,dom,settle,W:app.ctx.window,F:app.ctx,emps,loans};
+}
+// a fragment that measured an EMPTY or wrong page would pass for the wrong reason: throw when what the fragment is about is not in its markup
+function _pcNeed(html,res,what){res.forEach(r=>{if(!r.test(html))throw new Error(what+': the markup does not contain '+r);});return html;}
+// the modal the page just opened (the harness captures its innerHTML), drawn in flow
+const _pcModalHtml=x=>{const b=x.dom.find('hrm-modal-back');return b&&typeof b.innerHTML==='string'?b.innerHTML:'';};
+const _pcModal=x=>{const h=_pcModalHtml(x);return h?_hrmPayWrap(h):'';};
+
 // Project Denim stage 1 (Dec 2026): the REAL js/project-denim.js over tests/ph-dom.js's DOM and an in-memory Firestore: registry cards with seven waist
 // sizes and a negative (oversold) cell, a long title, a product not found in the catalog, the import panel with matched / possible badges, and the alerts.
 async function _pdFragment(o){
@@ -4358,6 +4423,82 @@ const FRAGMENTS={
     const counted=await _pbSlip(x,'','E1','2026-11-01');
     const prev=await _pbSlip(x,'','E2','2026-11-16');
     return{html:'<i data-hrm-fields="1" hidden></i>'+counted+prev};
+  },
+  // Payroll Phase C (Dec 2026), the Policy Engine page as an OWNER sees it: the first-run re-grade banner, the five blocks (grade bands, loan table and rules,
+  // deduction order with the retired flat-purchasing list, discount ladder with its publish line, pay days and attendance). js/policy-engine-c.js over the real hrm.js.
+  'hrm payroll — Phase C: the Policy Engine page (owner)':async()=>{
+    const x=await _pcApp({});
+    return{html:'<i data-hrm-fields="1" hidden></i>'+_pcNeed(x.app.run('renderPolicyEnginePage()'),[/id="ppe-firstrun"/,/id="ppe-sec-grades"/,/id="ppe-sec-loans"/,/id="ppe-sec-deductions"/,/id="ppe-flat"/,/id="ppe-sec-discounts"/,/id="ppe-sec-pay"/,/Employee A/],'policy page (owner)')};
+  },
+  // ...as MUSTAFA sees it: the same sections read-only (every input disabled, no Save buttons), the grades already checked (the "last checked" line instead of the banner).
+  'hrm payroll — Phase C: the Policy Engine page (read-only, grades checked)':async()=>{
+    const x=await _pcApp({regraded:true,session:{uid:'u3',u:'mustafa',name:'Manager One',role:'manager',email:'mustafa@groovy.op'}});
+    return{html:'<i data-hrm-fields="1" hidden></i>'+_pcNeed(x.app.run('renderPolicyEnginePage()'),[/id="ppe-lastrun"/,/id="ppe-sec-grades"/,/disabled/,/id="ppe-sec-pay"/],'policy page (read-only)')};
+  },
+  // The re-grade preview dialog: a first-run check (who moves, loan limit / installment cap / discount before and after, a warning for an active loan over the new
+  // cap), then the same dialog for a band save (the Now / New band lines). The real dialog is position:fixed, so each card is drawn in flow.
+  'hrm payroll — Phase C: the re-grade preview dialog':async()=>{
+    const x=await _pcApp({});
+    x.W.ppeRegradeFirstRun();
+    const a=_pcModal(x);x.W.hrmCloseModal();
+    const pg=JSON.parse(x.app.run('JSON.stringify(_ppeEffPaygrades(hrmPolicies))'));
+    pg.P1.salaryMax=40000;pg.P2.salaryMin=40001;
+    x.F.__pv=x.app.run('ppeRegradePreview('+JSON.stringify({paygrades:pg})+',"bands")');
+    x.app.run('_ppeOpenRegrade(__pv)');
+    const b=_pcModal(x);x.W.hrmCloseModal();
+    _pcNeed(a,[/ppe-mover/,/Loan limit/,/Employee B/],'re-grade first run');_pcNeed(b,[/ppe-bands/,/ppe-mover/],'re-grade band save');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+a+b};
+  },
+  // The New Loan dialog as an OWNER sees it with a person who is NOT eligible (the figures, the eligibility list and the override box), then an eligible request
+  // from MUSTAFA's side ("Send to an owner for approval", "Eligible."). The harness cannot type, so the figures panel is filled with the real plnPanelHTML.
+  'hrm payroll — Phase C: the new-loan panel (not eligible, then eligible)':async()=>{
+    const x=await _pcApp({page:'hrm-loans'});
+    const draw=(empId,amount,months,asOwner)=>{
+      if(!asOwner){x.F.session.u='mustafa';x.F.session.name='Manager One';x.F.session.role='manager';x.F.session.email='mustafa@groovy.op';}
+      x.F.plnOpenNew();
+      let h=_pcModalHtml(x);
+      const v=x.F.plnPreview(empId,String(amount),String(months));
+      const panel=x.F.plnPanelHTML(v.emp,v.plan,v.pol,{hasAmount:true});
+      h=h.replace(/(<div id="pln-panel" class="pln-panel" aria-live="polite">)[\s\S]*?(<\/div>\s*<div id="pln-ovbox")/,(m,a,b)=>a+panel+b);
+      if(v.plan&&v.plan.reasons.length)h=h.replace('<div id="pln-ovbox" class="pln-ovbox" style="display:none">','<div id="pln-ovbox" class="pln-ovbox">').replace('<label id="pln-ovlabel" for="pln-override"></label>','<label id="pln-ovlabel" for="pln-override">'+(asOwner?'Override — why this loan should go ahead anyway (required, kept on the loan) *':'Note for the owner — why this request should go ahead (required) *')+'</label>');
+      if(v.plan&&v.plan.approvable)h=h.replace('<button id="pln-go" class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" disabled','<button id="pln-go" class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0"');
+      x.W.hrmCloseModal();
+      return _hrmPayWrap(h);
+    };
+    const a=_pcNeed(draw('E3',90000,3,true),[/pln-grade/,/Calculated installment/,/pln-reasons/],'new loan, owner, not eligible');
+    const b=_pcNeed(draw('E2',20000,4,false),[/pln-grade/,/Calculated installment/,/Send to an owner for approval/],'new loan, manager');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+a+b};
+  },
+  // The Loans page as an OWNER sees it: a PENDING request that was not eligible (reasons, the requester's note, Approve / Reject), a pending one that was eligible,
+  // a CALCULATED loan approved with an override, a REJECTED one, and two LEGACY loans (one with the policy's suggested installment and "Set installment", one with
+  // no installment yet). Then the approve, reject and set-installment dialogs.
+  'hrm payroll — Phase C: the Loans page with policy loan cards (owner)':async()=>{
+    const x=await _pcApp({page:'hrm-loans'});
+    const page=_pcNeed(x.app.run('renderLoansPage()'),[/pln-tag-pending/,/Not eligible when requested/,/pln-actions/,/Approved with an override/,/pln-tag-rejected/,/Policy-suggested installment/,/pln-tag-legacy/],'loans page (owner)');
+    x.W.plnUiApprove('L4');const appr=_pcModal(x);x.W.hrmCloseModal();
+    x.W.plnUiReject('L5');const rej=_pcModal(x);x.W.hrmCloseModal();
+    x.W.plnUiSetInstallment('L2');const inst=_pcModal(x);x.W.hrmCloseModal();
+    return{html:'<i data-hrm-fields="1" hidden></i>'+page+appr+rej+inst};
+  },
+  // ...and as MUSTAFA sees it: the same cards with "Waiting for an owner to approve." instead of the buttons and no Set installment.
+  'hrm payroll — Phase C: the Loans page with policy loan cards (manager, no approve)':async()=>{
+    const x=await _pcApp({page:'hrm-loans',session:{uid:'u3',u:'mustafa',name:'Manager One',role:'manager',email:'mustafa@groovy.op'}});
+    return{html:'<i data-hrm-fields="1" hidden></i>'+_pcNeed(x.app.run('renderLoansPage()'),[/pln-tag-pending/,/Waiting for an owner to approve/],'loans page (manager)')};
+  },
+  // The payslip screen's Phase C deduction lines for a SHORT pay: Employee F's fortnightly pay is PKR 2,000, but an advance, the loan installment and the PKR 500 the
+  // last paid payslip could not take are all due, so the order note, "Carried in from the last payslip", the loan "could not be taken ... carried" line and the
+  // carry note show. Then a person with a stored flat purchasing figure (the "retired" line). Draft slips made by the REAL writer.
+  'hrm payroll — Phase C: the payslip screen deduction lines (carried in, short, retired purchasing)':async()=>{
+    const x=await _pcApp({page:'hrm-payroll'});
+    const r=await x.F.pindSaveSlip('E6','2026-11-16',{});
+    if(!r||!r.ok)throw new Error('the short-pay slip was not saved: '+JSON.stringify(r&&(r.message||r.code)));
+    await x.F.pindSaveSlip('E1','2026-11-16',{});
+    await x.settle();
+    const a=await _pbSlip(x,'','E6','2026-11-16');
+    const b=await _pbSlip(x,'','E1','2026-11-16');
+    _pcNeed(a,[/Carried in from the last payslip/,/ps-loan-short|could not be taken/,/ps-carry-note|carried to the next payslip/i,/Taken in this order/],'short-pay payslip');
+    _pcNeed(b,[/retired/i],'payslip with the retired flat purchasing figure');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+a+b};
   },
   // Phase A (Dec 2026), the duplicate-record cleanup tool (js/hrm-cleanup.js): the modal's three steps. The real module over ph-dom.js; the plan is the
   // real hclPlan over a fake snapshot. States: the dry run with its counts, the lists and the confirm step (button off); the confirm step with the
