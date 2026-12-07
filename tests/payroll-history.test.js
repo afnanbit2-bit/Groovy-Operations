@@ -293,6 +293,10 @@ module.exports=async function(){
       const y=mkApp();y.db.fail.fromCache=true;
       const r2=await y.F.phistRecordEarlier(GOOD());
       s.ok('an offline-cache answer is not an answer: unread, nothing written',r2.code==='unread'&&writes(y).length===0,J(r2.code));
+      // ...and the PAYSLIP list alone being a cache answer (the employee list is a server answer) is refused too
+      const z=mkApp();const zo=z.F.getDocs;z.F.getDocs=async q=>{const rr=await zo(q);if(q.path==='payslips')rr.metadata={fromCache:true};return rr;};
+      const r3=await z.F.phistRecordEarlier(GOOD());
+      s.ok('a cached payslip list on its own: unread (the payslip guard, not masked by the employee-list one), nothing written',r3.code==='unread'&&/payslips/.test(r3.message)&&writes(z).length===0,J(r3.code)+' '+r3.message);
     }
     // offline
     {
@@ -671,7 +675,7 @@ module.exports=async function(){
       E('g1','Employee G','user-g','inactive'),E('g2','Employee G','user-g','inactive'),E('g3','Employee G','User-G','inactive'),
       E('h1','Employee H','user-h','inactive'),E('h3','Employee H','user-h','inactive'),E('h2','Employee H','user-h','inactive'),   // no active H: real former employee x3
       E('f1','Employee F','user-f','inactive'),
-      E('n1','Employee N','','inactive'),               // no username: no twin by the rule, so offered
+      E('m0','Employee M','','active'),E('n1','Employee N','','inactive'),   // no username: no twin by the rule (even beside an active record with none), so offered
       E('t1','Employee T','user-t','inactive'),E('t2','Employee T','user-t','inactive')   // twins of each other, none active: both offered
     ];
     const x=mkApp({employees:emps});
@@ -680,7 +684,7 @@ module.exports=async function(){
     const sel=x.dom.byClass(back,'phist-in')[0];
     const opts=x.dom.all(sel,n=>n.tagName==='OPTION').map(o=>({v:o.value,t:o._text}));
     const vals=opts.slice(1).map(o=>o.v);
-    s.eq('the list: active records first (by name, then id), then the former employees (by name, then id), nothing else',J(vals),J(['e1','g0','f1','h1','h2','h3','n1','t1','t2']));
+    s.eq('the list: active records first (by name, then id), then the former employees (by name, then id), nothing else',J(vals),J(['e1','g0','m0','f1','h1','h2','h3','n1','t1','t2']));
     s.ok('an inactive copy whose login name matches an active record is not offered, however the case or spaces differ',['c1','c2','zz9','g1','g2','g3'].every(id=>vals.indexOf(id)<0),J(vals));
     s.ok('an inactive record with no active twin is still offered, labelled as a former employee',opts.some(o=>o.v==='f1'&&o.t==='Employee F (user-f) — former employee'),J(opts));
     s.ok('three identical-looking inactive records with no active twin are all offered (nothing says which is real), in id order',J(vals.filter(v=>/^h/.test(v)))===J(['h1','h2','h3']));
@@ -696,8 +700,10 @@ module.exports=async function(){
     const ins=x.dom.byClass(back,'phist-in');
     fire(ins[2],'2026-12-05');fire(ins[3],'13000');fire(ins[6],'13000');fire(ins[7],'2026-12-05');fire(ins[8],'by hand');
     x.F.confirm=()=>true;
+    let crashed='';const onRej=e=>{crashed=String(e&&e.message||e);};process.on('unhandledRejection',onRej);   // a broken handler must fail an assertion, not end the run
     x.dom.click(x.dom.byClass(back,'phist-save')[0]);await settle(40);
-    s.ok('typing the id of a hidden copy into the select does not select it: "Choose an employee", nothing written',/Choose an employee/.test(x.dom.byClass(back,'phist-error')[0].textContent)&&writes(x).length===0,x.dom.byClass(back,'phist-error')[0].textContent);
+    process.removeListener('unhandledRejection',onRej);
+    s.ok('typing the id of a hidden copy into the select does not select it: "Choose an employee", nothing written, nothing thrown',/Choose an employee/.test(x.dom.byClass(back,'phist-error')[0].textContent)&&writes(x).length===0&&crashed==='',x.dom.byClass(back,'phist-error')[0].textContent+' '+crashed);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('R1: the pure check refuses an inactive copy of an active person');
@@ -707,6 +713,7 @@ module.exports=async function(){
     const copyCase=EMP('c2','Employee A',{username:'  USER-E1',status:'inactive'});
     const former=EMP('f1','Employee F',{username:'user-f',status:'inactive'});
     const list=[act,copy,copyCase,former,EMP('e2','Employee B')];
+    const x_twin=(emp,list)=>F._phistActiveTwin(emp,list);
     const run=(emp,employees,input)=>F.payEarlierCheck(input||GOOD({employeeId:emp._id}),{emp,employees,today:TODAY,now:NOW});
     const r=run(copy,list);
     s.ok('an inactive copy with an active twin: refused, code inactive-copy',r.ok===false&&r.code==='inactive-copy'&&r.doc===null,J(r.code));
@@ -715,6 +722,7 @@ module.exports=async function(){
     s.ok('a real former employee (no active twin) is accepted',run(former,list).ok===true);
     s.ok('the active record itself is accepted although copies exist',run(act,list).ok===true);
     s.ok('an inactive record whose only twins are inactive is accepted',run(copy,[copy,copyCase]).ok===true);
+    s.ok('the helper: an active record is never its own twin, and two records with no login name are not twins',x_twin(act,[act])===null&&x_twin(EMP('n1','Employee N',{username:'',status:'inactive'}),[EMP('m0','Employee M',{username:''})])===null,'');
     s.ok('an inactive record with no username is accepted',run(EMP('n1','Employee N',{username:'',status:'inactive'}),[act,EMP('n1','Employee N',{username:'',status:'inactive'})]).ok===true);
     s.ok('without a list to look in the check does not judge copies (the older callers are unchanged)',F.payEarlierCheck(GOOD({employeeId:'c1'}),{emp:copy,today:TODAY,now:NOW}).ok===true);
     // order: the owner and the employee come first; the inactive-copy check comes before the cycle, day and amounts

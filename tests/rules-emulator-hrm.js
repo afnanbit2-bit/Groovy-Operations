@@ -21,6 +21,7 @@
 
    Environment:
      RULES_FILE=<path>      test a different ruleset (used for revert checks)
+     PHIST_SRC=<path>       a scratch copy of js/payroll-history.js (revert checks of part 3c)
      OLD_RULES_FILE=<path>  the ruleset the differential compares against;
                             without it, `git show 47d5543:firestore.rules`
                             (main before Phase A). If neither is readable the
@@ -321,7 +322,8 @@ const EXT=(id,u,over)=>Object.assign({id,payrollRunId:'monthly_2026-10',month:'2
     // Nothing here hand-builds it: the app produces it, JSON round-tripped (the emulator client refuses a foreign-realm object),
     // then ONE field is tampered per refusal case. Money is whole rupees; the clock and the "owner" are passed in explicitly.
     const harness=require('./harness.js');
-    const app=harness.loadApp({files:['js/hrm.js','js/payroll-history.js'],globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
+    const app=harness.loadApp({files:['js/hrm.js',path.relative(REPO,process.env.PHIST_SRC||PHFILE)],   // PHIST_SRC: a scratch copy with one guard reverted
+      globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     const NOWMS=1790000000000;
     const appSlip=(empId,emp,input,user)=>{
       const r=JSON.parse(app.run('JSON.stringify(payEarlierCheck('+JSON.stringify(Object.assign({employeeId:empId},input))+',{emp:'+JSON.stringify(Object.assign({_id:empId},emp))+
