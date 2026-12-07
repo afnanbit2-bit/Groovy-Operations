@@ -13,7 +13,7 @@
        PAID period (own cycle, other cycle, outside payment) is refused; a paid payslip is never rewritten by a later save; a balance
        that moved after approval REFUSES the payment; two ADJACENT 15-day periods both save and pay (no false overlap); a monthly
        payslip after paid halves is refused (and halves after a paid month)
-     · attendance: read over the counted days only (nothing is read while the policy date is blank), cached for closed days, a day that
+     · attendance: read over the counted days only (nothing is read while the policy date is blank), read fresh on every write (no cache), a day that
        could not be read blocks APPROVAL (not a draft) for a clock-tracked person
      · mark paid: requires an approved payslip, "paid on" and "handed over by" rules, what is stored, what _payMarkPaidTx is asked for
      · Pay selected: only approved payslips are paid, every other row is skipped and NAMED, one transaction each, one refusal does not
@@ -97,6 +97,7 @@ function mkApp(o){
   if(o.dom){x.kit=domkit.install(app.ctx);}
   return x;
 }
+const _ppo=(cycle,start)=>{const a=mkApp({});return a.F._payPeriodOf(cycle,start);};
 const lastToast=x=>x.app.state.toasts[x.app.state.toasts.length-1]||'';
 const writes=(x,col)=>x.db.log.writes.concat(x.db.log.plain).filter(w=>w.path.indexOf(col+'/')===0);
 const tick=()=>new Promise(r=>setImmediate(r));
@@ -280,8 +281,25 @@ module.exports=async function(){
     s.eq('offline: approve is refused',await o.F.pindApprove(SID1).then(q=>q.code),'offline');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
+  // ═════════════════════════ second review B1: the newest due period is payable behind an old hole ═════════════════════════
+  s.section('second review B1: with one early unpaid week and over 120 weeks since, the newest due weeks can still be saved');
+  try{
+    const today='2029-03-20';
+    const slips=[];
+    {let q=_ppo('weekly','2026-11-02'),i=0;
+     const addDays=(d,n)=>new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10)+n)).toISOString().slice(0,10);
+     while(q.periodEnd<today){if(i!==2&&addDays(q.periodEnd,14)<today)slips.push(SLP('weekly',q.periodStart,q.periodEnd,'w1',PAID()));q=_ppo('weekly',addDays(q.periodEnd,1));i++;}}
+    const x=mkApp({employees:[EMP('w1','Employee W',{payCycle:'weekly'})],dbSlips:slips,slips,policies:POLICY_NOV,now:Date.UTC(2029,2,20,8)});
+    const plan=await x.run(`JSON.stringify((function(){const pl=pcorePersonPlan(allEmployees[0],allPayslips,'${today}',pcorePolicy(hrmPolicies));return{truncated:pl.truncated,due:pl.periods.filter(r=>r.state==='due').map(r=>r.period.periodStart)};})())`);
+    s.eq('the plan lists the hole and the two newest due weeks, nothing hidden',plan,J({truncated:false,due:['2026-11-16','2029-03-05','2029-03-12']}));
+    const r=await x.F.pindSaveSlip('w1','2029-03-12',{});
+    s.ok('the NEWEST due week (12 Mar 2029) saves (it was refused as not-due when the list began at the hole)',r.ok===true,J(r&&{code:r.code,message:r.message}));
+    const r2=await x.F.pindSaveSlip('w1','2026-11-16',{});
+    s.ok('...and so does the old hole',r2.ok===true,J(r2&&{code:r2.code}));
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
   // ═════════════════════════ 3. ATTENDANCE ═════════════════════════
-  s.section('attendance: only the COUNTED days are read; nothing while the policy date is blank; closed days are cached');
+  s.section('attendance: only the COUNTED days are read; nothing while the policy date is blank; read fresh on every write (no session cache)');
   try{
     const x=mkApp(WORLD());
     await x.F.pindSaveSlip('e1','2026-12-01',{});
@@ -302,10 +320,10 @@ module.exports=async function(){
     s.eq('...it read exactly the 15 days of the period (not a day more) and nothing else',[y.rt.reads.length,y.rt.reads[0],y.rt.reads[14]].join(),'15,attendance/2026-12-01,attendance/2026-12-15');
     s.eq('...2 and 3 Dec (nobody punched, Mon/Tue) are 2 absent days; the two Sundays are not',[e.attendance.treatment,e.presentDays,e.actualAbsentDays,e.absentDeduction].join(),'counted,11,2,2000');
     s.eq('...gross 13000 - 2000',e.grossSalary,11000);
-    // saved again: the closed days come from the cache, no read
+    // saved again: attendance is read from the source again (second review A1: a cache hid a day uploaded late, for ever)
     const before=y.rt.reads.length;
     await y.F.pindSaveSlip('e1','2026-12-01',{},{expectedRev:1});
-    s.eq('a second save of the same closed window reads nothing more (cached for the session)',y.rt.reads.length,before);
+    s.eq('a second save of the same closed window reads the 15 days again (no session cache)',y.rt.reads.length-before,15);
 
     // the 15th rule: today inside the period -> the counted window ends YESTERDAY
     const t=mkApp(WORLD({employees:[EMP('e1','Employee A',{k40UserId:'11'})],policies:Object.assign({},POLICY,{attendanceCountsFrom:'2026-01-01'}),days,now:Date.UTC(2026,11,15,8,0,0)}));
@@ -335,7 +353,7 @@ module.exports=async function(){
     s.ok('...and says which day',/2026-12-04/.test(a.message),a.message);
     const ap=await x.F.pindApprove(SID1,{expectedRev:1});
     s.eq('approving that draft is refused too (it must be saved again)',[ap.ok,ap.code].join(),'false,att-unread');
-    s.eq('...the failed read was NOT cached: a later save reads the days again',await (async()=>{const n=x.rt.reads.length;await x.F.pindSaveSlip('e1','2026-12-01',{},{expectedRev:1});return x.rt.reads.length>n;})(),true);
+    s.eq('...a later save reads the days again',await (async()=>{const n=x.rt.reads.length;await x.F.pindSaveSlip('e1','2026-12-01',{},{expectedRev:1});return x.rt.reads.length>n;})(),true);
     const u=mkApp(WORLD({employees:[EMP('e1','Employee A',{k40UserId:''})],policies:pol,failDays:['2026-12-04']}));
     s.eq('a person with no clock id is not blocked by a failed day (nothing was counted against them)',await u.F.pindSaveSlip('e1','2026-12-01',{},{approve:true}).then(q=>q.ok),true);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}

@@ -650,21 +650,23 @@ module.exports=async function(){
     s.eq('B6: ...on an APPROVED individual payslip the old button still pays',x.db.get('payslips/MP1').status,'paid');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
-  s.section('review B6: the old Edit cannot change an APPROVED individual payslip (and bumps the revision of a draft)');
+  s.section('reviews B6 + second B4: the old Edit cannot change ANY individual payslip (draft or approved); it is edited from the Due tab');
   try{
     const mk=(slipX)=>mkApp({employees:[EMP('e1','Employee A')],slips:[SLIP('monthly','2026-12-01','2026-12-31','e1',Object.assign({_id:'MP1',id:'MP1',createdVia:'individual',rev:3},slipX||{}))]});
     const fillEdit=x=>{const m={'ps-present':10,'ps-late':0,'ps-absent':3,'ps-adv':0,'ps-loan':0,'ps-other':0,'ps-bonus':0,'ps-reason':'because'};Object.keys(m).forEach(k=>{x.app.el(k).value=String(m[k]);});};
     let x=mk({status:'approved'});
     x.w('editPayslip')('MP1');
-    s.ok('B6: the Edit form does not open on an approved individual payslip: a toast says unapprove it first',/Unapprove it first/.test(lastToast(x)),lastToast(x));
+    s.ok('B6: the Edit form does not open on an approved individual payslip: a toast sends the person to the Due tab',/^Open this payslip from the Due tab to edit it\./.test(lastToast(x)),lastToast(x));
     fillEdit(x);await x.w('savePayslipEdit')('MP1');
-    s.ok('B6: Save override on it is refused up front: "This payslip is approved. Unapprove it first", unchanged, still approved, no write',/^This payslip is approved\. Unapprove it first/.test(lastToast(x))&&x.db.get('payslips/MP1').status==='approved'&&x.db.get('payslips/MP1').netPayable===26000&&x.db.log.commits===0,lastToast(x));
+    s.ok('B6: Save override on it is refused up front ("Open this payslip from the Due tab"), unchanged, still approved, no write',/^Open this payslip from the Due tab to edit it\./.test(lastToast(x))&&x.db.get('payslips/MP1').status==='approved'&&x.db.get('payslips/MP1').netPayable===26000&&x.db.log.commits===0,lastToast(x));
     x=mk({status:'draft'});x.db.put('payslips/MP1',Object.assign(x.db.get('payslips/MP1'),{status:'approved'}));   // approved on the server after this page loaded it
     fillEdit(x);await x.w('savePayslipEdit')('MP1');
-    s.ok('B6: approved by another tab since: refused INSIDE the transaction, nothing changed',x.db.get('payslips/MP1').netPayable===26000&&/approved while you were editing/.test(lastToast(x)),lastToast(x));
+    s.ok('B6: approved by another tab since: refused (the in-memory draft is refused up front too), nothing changed',x.db.get('payslips/MP1').netPayable===26000&&/Due tab/.test(lastToast(x)),lastToast(x));
     x=mk({status:'draft'});fillEdit(x);await x.w('savePayslipEdit')('MP1');
     const d=x.db.get('payslips/MP1');
-    s.ok('B6: a DRAFT can still be edited, and its revision moves (3 -> 4) so an open screen notices',d.netPayable===23000&&d.rev===4&&d.status==='draft',J([d.netPayable,d.rev,d.status]));
+    s.ok('second B4: an individual DRAFT is refused too: net, revision and deductionDetail unchanged, no write',d.netPayable===26000&&d.rev===3&&d.status==='draft'&&x.db.log.commits===0&&/^Open this payslip from the Due tab to edit it\./.test(lastToast(x)),J([d.netPayable,d.rev,d.status,lastToast(x)]));
+    x=mk({status:'draft'});x.w('editPayslip')('MP1');
+    s.ok('second B4: the Edit form does not open on an individual draft either',/^Open this payslip from the Due tab to edit it\./.test(lastToast(x)),lastToast(x));
     x=mk({status:'draft',createdVia:undefined});delete x.F.allPayslips[0].createdVia;x.db.put('payslips/MP1',(()=>{const c=Object.assign({},x.db.get('payslips/MP1'));delete c.createdVia;return c;})());
     fillEdit(x);await x.w('savePayslipEdit')('MP1');
     s.ok('B6: a payslip with no createdVia is edited exactly as before (no revision key added)',x.db.get('payslips/MP1').netPayable===23000&&x.db.get('payslips/MP1').rev===3);

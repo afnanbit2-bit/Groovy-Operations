@@ -33,7 +33,6 @@
 const PIND_MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const PIND_NOT_PAYABLE={'inactive':'not an active employee','off-payroll':'not on payroll','no-basic':'basic is 0','piece-later':'piece rate — Phase E'};
 let _pindBusy=new Set();          // slip ids being paid right now (one payment per payslip at a time)
-let _pindAttCache={};             // 'from|to' -> {byEmp,failedDays}: closed days only, never a read with a failed day
 let _pindStripDay='';             // the day the strip is judged at ('' = the end of the previous month)
 let _pindSel=new Set();           // employee ids ticked on the Due tab
 let _pindLast=null;               // {kind:'due'|'staff',host}: what to repaint after a write
@@ -99,21 +98,18 @@ async function _pindFetchSlips(empId){
   return snap.docs.map(d=>({...d.data(),_id:d.id}));
 }
 
-// Attendance over the COUNTED days only. Closed days are cached for the session (the past does not change) — never a result with a
-// day that could not be read, and never a window that reaches today.
+// Attendance over the COUNTED days only, read fresh from the source EVERY time (never a result with a day that could not be read, and
+// never a window that reaches today). It used to be cached for the session for closed windows; a device that uploads a closed day late
+// then left the writer on the old figures for ever, so an approval was refused as 'changed' again and again (second review, A1).
 async function _pindAttendance(emp,win,today){
   if(!win.countedFrom||!win.countedTo||win.countedTo<win.countedFrom)return{att:null,failedDays:[]};
   const key=win.countedFrom+'|'+win.countedTo,id=emp._id;
-  let r=_pindAttCache[key];
-  if(!(r&&r.byEmp&&r.byEmp[id])){
-    r=await _computeAttendanceRange(win.countedFrom,win.countedTo,{today,tag:'[Payslip]',label:key});
-    if(!(r.failedDays&&r.failedDays.length)&&win.countedTo<today)_pindAttCache[key]={byEmp:r.byEmp,failedDays:[]};
-  }
+  const r=await _computeAttendanceRange(win.countedFrom,win.countedTo,{today,tag:'[Payslip]',label:key});
   const a=(r.byEmp&&r.byEmp[id])||{present:0,late:0,absent:0};
   const failed=(r.failedDays||[]).slice();
   return{att:Object.assign({},a,{failedDays:failed}),failedDays:failed};
 }
-function pindAttendanceCacheClear(){_pindAttCache={};}
+function pindAttendanceCacheClear(){}   // kept for callers: there is no writer cache any more
 
 // ── approve what you saw ────────────────────────────────────────────────────────────────────────────────────────────────
 const PIND_CHANGED_TEXT='Figures changed since you opened this payslip — review and approve again.';
@@ -606,7 +602,7 @@ async function pindRenderStaff(host){
       nc.appendChild(_pindEl('span','pind-period',nu.period.label));
       nc.appendChild(_pindEl('span','pind-chip pind-chip-'+(nu.state==='due'?'due':nu.state==='blocked'?'blocked':'upcoming'),nu.state==='due'?(nu.overdue?'Due · overdue':'Due'):nu.state==='blocked'?'Blocked':'Upcoming'));
       if(nu.slip)nc.appendChild(_pindEl('span','pind-chip pind-chip-'+(nu.slip.status==='approved'?'approved':'draft'),nu.slip.status==='approved'?'Approved':'Draft'));
-      if(plan.truncated)nc.appendChild(_pindEl('span','pind-more','long history: only the first '+plan.periods.length+' unpaid periods are listed'));
+      if(plan.truncated)nc.appendChild(_pindEl('span','pind-more','long history: the oldest and the newest unpaid periods are listed ('+plan.periods.length+' shown), not every one'));
     }
     tr.appendChild(nc);
     const oc=_pindEl('div','pind-c pind-c-open');

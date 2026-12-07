@@ -303,6 +303,7 @@ function _pcoreSlipOfPeriod(slips,period,paid){
 }
 
 const PCORE_MAX_PERIODS=120;      // periods listed in one plan
+const PCORE_KEEP_OLDEST=20;        // when a long list is cut: how many of the oldest NOT-paid periods always stay in it
 const PCORE_WALK_LIMIT=2000;      // a hard stop on counting periods between a start day and today (a weekly person: ~38 years)
 /* Everything about one person's pay periods. periods run from their start day to the period containing `today`, each
    {period,state,payDay,overdue,blockedBy?,slip,paidSlip}: `slip` is the draft/approved payslip of that period (or null),
@@ -311,9 +312,11 @@ const PCORE_WALK_LIMIT=2000;      // a hard stop on counting periods between a s
    LONG HISTORIES. While the span from the start day to today holds at most PCORE_MAX_PERIODS periods, all of them are listed. A
    longer span (a weekly person two years in) would otherwise hide the CURRENT periods behind the oldest ones, so the list then
    begins at the first period that is not fully paid (the day after paidThrough) and the paid history before it is left out:
-   `walkFrom` says where the list begins (the start day when nothing was skipped). If even that is more than the cap, the
-   OLDEST unpaid periods are listed (they are what must be paid next) and `truncated` is true, with `periodsTotal` saying how
-   many periods the span holds: dueCount is then "at least". */
+   `walkFrom` says where the list begins (the start day when nothing was skipped). If even that is more than the cap, the list
+   keeps every period that is not paid, oldest PCORE_KEEP_OLDEST first and then the newest, so the current periods are never hidden
+   behind an old hole, and fills the rest with the newest paid periods; `truncated` is true only when a NOT-paid period had to be
+   left out, with `periodsTotal` saying how many periods the span holds: dueCount is then "at least". nextUnpaid is always the true
+   earliest unpaid period. */
 function pcorePersonPlan(emp,slips,today,pol){
   pol=pcorePolicy(pol);
   const pay=pcorePayable(emp);
@@ -335,11 +338,27 @@ function pcorePersonPlan(emp,slips,today,pol){
     const i=all.findIndex(q=>q.periodEnd>pt.paidThrough);
     if(i>0)from=i;
   }
-  let list=all.slice(from);
-  if(list.length>PCORE_MAX_PERIODS){list=list.slice(0,PCORE_MAX_PERIODS);plan.truncated=true;}
+  const tail=all.slice(from);
+  const stateOf={};
+  let list=tail;
+  if(tail.length>PCORE_MAX_PERIODS){
+    // Too many to list. What must stay visible: the OLDEST periods that are not paid (the hole, what is paid next) and the NEWEST
+    // periods (what is due today). Everything not paid is kept while the cap allows (oldest PCORE_KEEP_OLDEST first, then the
+    // newest unpaid ones), then the newest paid periods fill the rest as context (second review, B1: one early unpaid week used to
+    // push the current periods out of the list).
+    tail.forEach(q=>{stateOf[q.periodStart]=pcoreDueState(q,today,pol,mine,empId);});
+    const unpaid=[];
+    tail.forEach((q,i)=>{if(stateOf[q.periodStart].state!=='paid')unpaid.push(i);});
+    const chosen=new Set();
+    unpaid.slice(0,PCORE_KEEP_OLDEST).forEach(i=>chosen.add(i));
+    for(let k=unpaid.length-1;k>=0&&chosen.size<PCORE_MAX_PERIODS;k--)chosen.add(unpaid[k]);
+    for(let i=tail.length-1;i>=0&&chosen.size<PCORE_MAX_PERIODS;i--)chosen.add(i);
+    if(unpaid.some(i=>!chosen.has(i)))plan.truncated=true;        // an unpaid period is NOT listed: dueCount is "at least"
+    list=tail.filter((q,i)=>chosen.has(i));
+  }
   if(list.length)plan.walkFrom=list[0].periodStart;
   list.forEach(q=>{
-    const st=pcoreDueState(q,today,pol,mine,empId);
+    const st=stateOf[q.periodStart]||pcoreDueState(q,today,pol,mine,empId);
     const row={period:q,state:st.state,payDay:st.payDay,overdue:st.overdue,slip:null,paidSlip:null};
     if(st.blockedBy)row.blockedBy=st.blockedBy;
     if(st.state==='paid')row.paidSlip=_pcoreSlipOfPeriod(mine,q,true);

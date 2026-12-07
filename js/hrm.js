@@ -3076,7 +3076,9 @@ window.editPayslip=function(slipId){
   const s=allPayslips.find(x=>x._id===slipId);
   if(!s)return;
   if(s.status==='paid')return showToast("A paid payslip can't be edited: its balances have already moved.",true);
-  if(s.createdVia==='individual'&&s.status==='approved')return showToast('This payslip is approved. Unapprove it first, then edit it.',true);
+  // a payslip made one person at a time is edited from the Due tab only: this form changes money fields without its deductionDetail,
+  // which the payslip screen would then silently overwrite (second review, B4)
+  if(s.createdVia==='individual')return showToast('Open this payslip from the Due tab to edit it.',true);
   const emp=allEmployees.find(e=>e._id===s.employeeId);
   const variable=!!s.loanVariable&&!(s.loanDeduction>0);
   document.getElementById('hrm-modal-back')?.remove();
@@ -3112,8 +3114,8 @@ window.savePayslipEdit=async function(slipId){
   const s=allPayslips.find(x=>x._id===slipId);
   if(!s)return;
   if(s.status==='paid')return showToast("A paid payslip can't be edited: its balances have already moved.",true);
-  // an APPROVED individual payslip is what somebody approved: changing its money without taking approval off would be a side door
-  if(s.createdVia==='individual'&&s.status==='approved')return showToast('This payslip is approved. Unapprove it first, then edit it.',true);
+  // an individual payslip is edited from the Due tab only (see editPayslip): this old path would change its money without its deductionDetail
+  if(s.createdVia==='individual')return showToast('Open this payslip from the Due tab to edit it.',true);
   const reason=document.getElementById('ps-reason')?.value?.trim()||'';
   if(!reason)return showToast('Reason is required for manual override.',true);
   const read=k=>Number(document.getElementById(k)?.value||0);
@@ -3183,11 +3185,10 @@ window.savePayslipEdit=async function(slipId){
       if(!snap.exists())throw new Error('This payslip no longer exists. Reload the page.');
       const live=snap.data();
       if(live.status==='paid')throw new Error("This payslip was marked paid while you were editing it, so it can't be changed.");
-      if(live.createdVia==='individual'&&live.status==='approved')throw new Error('This payslip was approved while you were editing it. Unapprove it first, then edit it.');
+      if(live.createdVia==='individual')throw new Error('Open this payslip from the Due tab to edit it.');
       const rSnap=run?await tx.get(doc(db,'payroll_runs',run._id)):null;
       adjustments=(Array.isArray(live.manualAdjustments)?live.manualAdjustments.slice():[]).concat([{by:session.name,at:Date.now(),reason,changes:diff}]);
-      // an individual payslip's revision moves with every change to it, so a screen that has it open can tell
-      tx.update(slipRef,live.createdVia==='individual'?{...update,manualAdjustments:adjustments,rev:(Number(live.rev)||0)+1}:{...update,manualAdjustments:adjustments});
+      tx.update(slipRef,{...update,manualAdjustments:adjustments});
       if(rSnap&&rSnap.exists())tx.update(doc(db,'payroll_runs',run._id),runPatch);
     });
     Object.assign(s,update,{manualAdjustments:adjustments});

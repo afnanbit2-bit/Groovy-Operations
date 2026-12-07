@@ -603,7 +603,31 @@ module.exports=async function(){
     s.eq('A4: ...and the newest ended week is in the list',pl.periods.some(r=>r.period.periodStart==='2030-06-17'&&r.state==='due'),true);
     s.eq('A4: ...with the paid history before walkFrom left out, paidThrough still exact',[pl.walkFrom,pl.paidThrough].join('|'),'2028-10-02|2028-10-01');
     pl=F.pcorePersonPlan(W,[],'2030-06-26',{});
-    s.eq('A4: with NOTHING paid the oldest 120 weeks are listed, truncated says so',[pl.periods.length,pl.truncated,pl.periods[0].period.periodStart].join('|'),'120|true|2026-11-02');
+    // second review B1: with NOTHING paid the list keeps the oldest unpaid weeks (what is paid next) AND the newest (what is due today)
+    s.eq('A4/B1: with NOTHING paid 120 weeks are listed: the oldest 20 and the newest 100; truncated says so; the first listed is the first week',[pl.periods.length,pl.truncated,pl.periods[0].period.periodStart,pl.nextUnpaid.period.periodStart].join('|'),'120|true|2026-11-02|2026-11-02');
+    s.eq('A4/B1: ...and the newest ended week (17-23 Jun 2030) is in it, due',pl.periods.some(r=>r.period.periodStart==='2030-06-17'&&r.state==='due'),true);
+    s.eq('A4/B1: ...the list is in date order with no repeats',pl.periods.every((r,i)=>i===0||r.period.periodStart>pl.periods[i-1].period.periodStart),true);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('second review B1: one early unpaid period never hides the current periods');
+  try{
+    // weekly from Mon 2 Nov 2026; the week of 16 Nov (index 2) was never paid, every other ended week IS paid; today Tue 2029-03-20
+    const W=EMP({_id:'w1',payCycle:'weekly'});
+    const today='2029-03-20';
+    const slips=[];let q=F._payPeriodOf('weekly','2026-11-02'),i=0;
+    while(q.periodEnd<today){if(i!==2&&F._payAddDays(q.periodEnd,14)<today)slips.push(SL({employeeId:'w1',cycle:'weekly',periodStart:q.periodStart,periodEnd:q.periodEnd,month:q.periodStart.slice(0,7)}));q=F._payPeriodOf('weekly',F._payAddDays(q.periodEnd,1));i++;}
+    const pl=F.pcorePersonPlan(W,slips,today,{});
+    const due=pl.periods.filter(r=>r.state==='due').map(r=>r.period.periodStart);
+    s.eq('B1 (r1.js): the hole is due and the two newest ended weeks (2 and 9 Mar 2029) are due and LISTED',due.join(),'2026-11-16,2029-03-05,2029-03-12');
+    s.eq('B1: more than 120 periods in the span, the list is cut to at most 120',[pl.periodsTotal>120,pl.periods.length<=120].join(),'true,true');
+    s.eq('B1: nothing unpaid was left out, so truncated is false and the due count is exact (3)',[pl.truncated,pl.dueCount].join(),'false,3');
+    s.eq('B1: nextUnpaid is still the true earliest unpaid period (the hole)',pl.nextUnpaid.period.periodStart,'2026-11-16');
+    s.eq('B1: paidThrough still stops at the hole',pl.paidThrough,'2026-11-15');
+    // a payable-looking check: the newest due week can be found by the person plan the writer uses
+    s.eq('B1: the newest ended week is listed as due',pl.periods.some(r=>r.period.periodStart==='2029-03-12'&&r.state==='due'),true);
+    // too many unpaid periods: only three weeks paid, 120+ unpaid weeks after: honest truncation, oldest and newest kept
+    const none=F.pcorePersonPlan(W,slips.slice(0,3),today,{});
+    s.eq('B1: when more unpaid periods exist than fit, truncated is true and BOTH the first unpaid and the newest are listed',[none.truncated,none.periods.length,none.periods.some(r=>r.period.periodStart==='2029-03-12'),none.nextUnpaid.period.periodStart].join(),'true,120,true,2026-11-16');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('review B3: the strip does not count a weekly person who joined after the reference day');

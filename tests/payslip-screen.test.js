@@ -719,6 +719,35 @@ module.exports=async function(){
     s.eq('A3: a deliberate 0 saved as a draft: not flagged, and the box shows the 0 again (so saving once more keeps it entered)',[z.db.get('payslips/'+id).loanVariable,z.db.get('payslips/'+id).deductionDetail.loan.entered,z.byId('pslip-loan-typed').value].join(),'false,true,0');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
+  // ═════════════ second review A1: a late attendance upload must not block approval for ever ═════════════
+  s.section('second review A1: the writer reads attendance fresh, so a day uploaded late does not make Approve refuse again and again');
+  try{
+    const both=skip=>{const d={};for(let n=1;n<=30;n++){const k='2026-11-'+String(n).padStart(2,'0');
+      if(new Date(Date.UTC(2026,10,n)).getUTCDay()===0||skip.indexOf(k)>=0)continue;
+      d[k]={'11':{p1:{time:'09:00',type:'in',timestamp:k+'T09:00:00'}},'12':{p1:{time:'09:00',type:'in',timestamp:k+'T09:00:00'}}};}return d;};
+    const days=both(['2026-11-05']);
+    const x=mkApp({policy:COUNTED,real:true,days,employees:[
+      EMP('e1','Employee A',{advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0}),
+      EMP('e2','Employee B',{k40UserId:'12',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0})]});
+    const idOf=e=>x.F._paySlipId(x.F._payRunId(x.F._payPeriodOf('monthly',NOV)),e);
+    // 1. a draft for B is saved while 5 Nov has no punches (24 present, 1 absent day)
+    const d1=await x.F.pindSaveSlip('e2',NOV,{});
+    s.eq('B draft saved with 5 Nov unpunched: 24 present, 1 absent',[d1.ok,x.db.get('payslips/'+idOf('e2')).presentDays,x.db.get('payslips/'+idOf('e2')).actualAbsentDays].join(),'true,24,1');
+    // 2. the device uploads 5 Nov late
+    days['2026-11-05']=both([])['2026-11-05'];
+    // 3. A's screen reads attendance (fresh) and Approve is pressed: the writer must see the same figures
+    await x.open({employeeId:'e1',periodStart:NOV});
+    s.eq('the screen shows A with no absent deduction (5 Nov counted)',x.text('ps-net'),x.money(26000));
+    await x.click('approve');
+    const a=x.db.get('payslips/'+idOf('e1'));
+    s.eq('Approve works the FIRST time: approved, net 26000, 25 present',[a&&a.status,a&&a.netPayable,a&&a.presentDays].join(),'approved,26000,25');
+    // 4. B saved again stores the fresh attendance, not the old figures
+    await x.F.pindSaveSlip('e2',NOV,{},{expectedRev:1});
+    const b=x.db.get('payslips/'+idOf('e2'));
+    s.eq('a second Save draft stores the new attendance too: 25 present, 0 absent',[b.presentDays,b.actualAbsentDays].join(),'25,0');
+    s.ok('the file keeps no attendance cache of its own any more',!/_pindAttCache/.test(fs.readFileSync(path.join(ROOT,'js','payroll-individual.js'),'utf8')));
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
   // ═════════════════════ 13. THE FILE ITSELF ═════════════════════
   s.section('the file: prefixes, no database write of its own, no dialogs, no raw HTML from data');
   try{
