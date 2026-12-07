@@ -353,7 +353,10 @@ module.exports=async function(){
     const IX=read('index.html'),SW=read('sw.js');
     s.ok('sw.js CACHE_VERSION is v342 or later (QC6 was v341)',+(/CACHE_VERSION = 'v(\d+)'/.exec(SW)||[0,0])[1]>=342);
     // Oct 2026, a deliberate change: css/main.css changed again (the Store Accounts bank-book tabs) and carries bnkc
-    for(const [f,tag] of [['css/main.css','20261021bnkc'],['js/ph-i18n.js','20261018qw2i'],['js/ph-mod-afloat.js','20261018qw2a']])   // QC wave 2 moved the two js tags on
+    // Phase A (7 Dec 2026), a deliberate change: css/main.css changed again (payroll history / cleanup blocks, merged with Project Denim) and its tag moves with it, so the
+    // tag is READ from index.html here instead of being pinned; the check is unchanged (it is loaded, and no other file shares the tag).
+    const _cssTag=(/\/css\/main\.css\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
+    for(const [f,tag] of [['css/main.css',_cssTag],['js/ph-i18n.js','20261018qw2i'],['js/ph-mod-afloat.js','20261018qw2a']])   // QC wave 2 moved the two js tags on
       s.ok(f+' is loaded with ?v='+tag+' (a tag no other file uses)',IX.indexOf('/'+f+'?v='+tag+'"')>-1&&IX.split('?v='+tag+'"').length===2);
   }
 

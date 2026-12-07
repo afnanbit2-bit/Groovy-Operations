@@ -164,6 +164,9 @@ service cloud.firestore {
     // are untouched (pos only gains a history sub-collection, below).
     function isProdOps() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','uzaib@groovy.op']; }
     function isProdOpsManager() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
+    // Project Denim (Dec 2026): afnan, ammar, mustafa by email, never by role (Arfat shares Mustafa's role).
+    // Mirror: js/project-denim.js _PD_USERS; tests/project-denim.test.js fails if they differ.
+    function isProjectDenim() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
     // A stored "who" is the caller: usernames are <u>@groovy.op.
     function phBy(u) { return u is string && (u + '@groovy.op') == userEmail(); }
     function phIsDayStr(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
@@ -869,6 +872,32 @@ service cloud.firestore {
         allow create: if canCommentParent() && request.resource.data.byUid==request.auth.uid;
         allow update, delete: if false;
       }
+    }
+
+    // project_denim_products/{shopifyProductId}: the registry of which Shopify products belong to Project Denim (Babar
+    // Enterprise, consignment denim). id = the numeric Shopify product id. Everybody signed in reads; the three people
+    // named in isProjectDenim() add products and switch them off (active:false). No delete. A later update can never
+    // rewrite addedAt / addedBy / productId / supplier (affectedKeys list). Mirror: PD_PRODUCT_FIELDS in js/project-denim.js.
+    match /project_denim_products/{pid} {
+      allow read: if isQaRead() || signedIn();
+      allow create: if isProjectDenim()
+        && pid.matches('^[0-9]{1,20}$')
+        && request.resource.data.keys().hasOnly(['productId','title','handle','supplier','active','addedAt','addedBy','updatedAt','updatedBy','note'])
+        && request.resource.data.keys().hasAll(['productId','title','supplier','active','addedAt','addedBy','updatedAt','updatedBy'])
+        && request.resource.data.productId == pid
+        && request.resource.data.supplier == 'Babar Enterprise'
+        && request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 200
+        && request.resource.data.get('handle', '') is string && request.resource.data.get('handle', '').size() <= 200
+        && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 500
+        && request.resource.data.active is bool
+        && request.resource.data.addedAt is number && request.resource.data.updatedAt is number
+        && phBy(request.resource.data.addedBy) && phBy(request.resource.data.updatedBy);
+      allow update: if isProjectDenim()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','handle','active','updatedAt','updatedBy','note'])
+        && request.resource.data.active is bool
+        && request.resource.data.updatedAt is number
+        && phBy(request.resource.data.updatedBy);
+      allow delete: if false;
     }
 
     // ── Shopify Inventory Intelligence ──

@@ -1029,7 +1029,38 @@ function _paCleanSnapshot(){
   return{ok:true,cols,failed:[],readAt:base};
 }
 
+// Project Denim stage 1 (Dec 2026): the REAL js/project-denim.js over tests/ph-dom.js's DOM and an in-memory Firestore: registry cards with seven waist
+// sizes and a negative (oversold) cell, a long title, a product not found in the catalog, the import panel with matched / possible badges, and the alerts.
+async function _pdFragment(o){
+  o=o||{};
+  const vm=require('vm'),domkit=require('./ph-dom');
+  const T=['Shibuya Chino Pants | Tobacco Brown','Classic Straight Leg | Vintage Light Blue','Relaxed Wide Leg | Heritage Blue Extra Long Title That Has To Wrap Inside The Card Cleanly'];
+  const S={};let vid=100,inv=500;
+  T.forEach((t,i)=>[26,28,30,32,34,36,38].forEach(sz=>{vid++;inv++;S['shopify_products/'+vid]={product_id:8000+i,product_title:t,product_type:'Denim',status:'active',size:String(sz),sku:i===1?'':'GD0'+(16+i)+'-'+sz,inventory_item_id:inv,price:'6990',image_url:''};}));
+  S['shopify_products/900']={product_id:9002,product_title:'Relaxed Wide Leg | Coffee',product_type:'Denim',status:'active',size:'28',sku:'GD022-28',inventory_item_id:900,price:'6990',image_url:''};
+  const items={};Object.keys(S).forEach((k,i)=>{items[String(S[k].inventory_item_id)]={available:i===3?-2:(i%7===5?0:(i%9)+1),sku:S[k].sku};});
+  S['shopify_inventory_snapshots/2026-12-07']={snapshot_at:{toMillis:()=>Date.now()-7200000},items};
+  [8000,8001,8002,8888].forEach(id=>{S['project_denim_products/'+id]={productId:String(id),title:'x'+id,supplier:'Babar Enterprise',active:true,addedAt:1,addedBy:'afnan',updatedAt:1,updatedBy:'afnan'};});
+  const fail=o.fail||{};
+  const col=r=>r.path.split('/')[0];
+  const app=loadApp({files:[],currentPage:'project-denim',session:{u:'afnan',name:'Afnan',role:'owner'},globals:{
+    db:{},collection:(db,c)=>({path:c}),doc:(db,c,id)=>({path:c+'/'+id}),where:(f,op,v)=>({where:[f,op,v]}),orderBy:()=>({}),limit:()=>({}),query:(c,...q)=>Object.assign({},c,{q}),
+    getDocs:async q=>{const c=col(q);if(fail[c])throw new Error('Missing or insufficient permissions');const ks=Object.keys(S).filter(k=>k.split('/')[0]===c);const docs=ks.map(k=>({id:k.split('/')[1],data:()=>Object.assign({},S[k])}));return{forEach:f=>docs.forEach(f),docs,metadata:{fromCache:false}};},
+    getDoc:async r=>({exists:()=>!!S[r.path],data:()=>Object.assign({},S[r.path])}),navigator:{onLine:true}}});
+  const dom=domkit.install(app.ctx);
+  app.ctx.console={warn(){},log(){},error(){}};
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/project-denim.js'),'utf8'),app.ctx,{filename:'project-denim.js'});
+  app.run('pdPktDay=function(){return "2026-12-07"}');
+  app.ctx.pdRenderPage('project-denim');
+  for(let i=0;i<10;i++)await new Promise(r=>setTimeout(r,0));
+  if(o.imp){app.run('pdToggleImport()');for(let i=0;i<6;i++)await new Promise(r=>setTimeout(r,0));}
+  dom.walk(dom.main,n=>{if(n.tagName==='INPUT'){if(n.checked)n.setAttribute('checked','');if(n.disabled)n.setAttribute('disabled','');}});
+  return{html:domkit.toHtml(dom.main)};
+}
 const FRAGMENTS={
+  'project denim — registry cards, seven sizes, an oversold cell, a missing product':()=>_pdFragment({}),
+  'project denim — import panel (matched, possible, in project)':()=>_pdFragment({imp:true}),
+  'project denim — registry unreadable (alert)':()=>_pdFragment({fail:{project_denim_products:true,shopify_inventory_snapshots:true}}),
   // Master Accounts (MASTER_ACCOUNTS_PLAN.md §16.4): Today, Money and a
   // holder, the Ledger with the review queue, a party page, and the Record
   // picker with a form. The rail is NOT opened here: up to 1440px it is a

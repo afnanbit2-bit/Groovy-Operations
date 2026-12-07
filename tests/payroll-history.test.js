@@ -490,6 +490,7 @@ module.exports=async function(){
     const x=mkApp({slips:[],err:'Missing or insufficient permissions.'});
     const h=host(x);x.F.phistRender(h);
     s.ok('the error is shown, with the reason',/Payslips could not be read: Missing or insufficient permissions\./.test(h.textContent),h.textContent);
+    s.ok('an error that already ends in a full stop is not given a second one',h.textContent.indexOf('..')<0&&/permissions\.(?!\.)/.test(h.textContent),h.textContent);
     s.ok('it does NOT say "No payslips yet"',h.textContent.indexOf('No payslips yet')<0);
     s.ok('there is a Retry button and no table',x.dom.byClass(h,'phist-retry').length===1&&rowsOf(x,h).length===0);
     // Retry reads the server again; success replaces the list and clears the error

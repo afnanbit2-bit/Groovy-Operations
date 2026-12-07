@@ -276,7 +276,7 @@ function phistRender(host){
   };
   if(info.error){
     // a failed read must never look like "no payslips"
-    const box=_phistEl('div',{className:'phist-error',text:`Payslips could not be read: ${info.error}.`},[retryBtn()]);
+    const box=_phistEl('div',{className:'phist-error',text:`Payslips could not be read: ${info.error}${/[.!?]\s*$/.test(String(info.error))?'':'.'}`},[retryBtn()]);
     box.setAttribute('role','alert');
     wrap.appendChild(box);
     return;
