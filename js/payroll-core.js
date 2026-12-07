@@ -499,7 +499,14 @@ function _pcoreLoanSide(emp,loans,empId){
     const legacy=active.filter(l=>pcoreLoanIsLegacy(l));
     out.calc=true;
     out.source=legacy.length?'mixed':'calc';
-    out.monthly=calcs.reduce((a,l)=>a+_pcoreInt0(l.calcInstallment),0)+legacy.reduce((a,l)=>a+_pcoreInt0(l.monthlyDeduction),0);
+    out.calcMonthly=calcs.reduce((a,l)=>a+_pcoreInt0(l.calcInstallment),0);
+    out.monthly=out.calcMonthly+legacy.reduce((a,l)=>a+_pcoreInt0(l.monthlyDeduction),0);
+    // what these loans can still take: a record with no remainingBalance owes its total (the rule mark-paid uses). The payslip never
+    // withholds more than this, so the money always has a loan record to land on (the employee balance can stand above the records:
+    // a removed loan leaves its balance behind).
+    const left=l=>_pcoreInt0(l.remainingBalance===undefined||l.remainingBalance===null?l.totalAmount:l.remainingBalance);
+    out.calcRemaining=calcs.reduce((a,l)=>a+left(l),0);
+    out.legacyRemaining=legacy.reduce((a,l)=>a+left(l),0);
   }
   out.pausedOnly=active.length===0&&mine.some(l=>l.status==='paused');
   return out;
@@ -634,13 +641,21 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     loanMonthly=side.monthly;
     loanVariable=loanBefore>0&&loanMonthly<=0&&!side.pausedOnly;   // a PAUSED loan is not "variable": it takes nothing (decision D12)
     installment=loanMonthly>0?_payProrate(loanMonthly,cycle):0;
+    // Calculated loans: the part of the installment above what those loans still owe is not asked for (the last installment of a loan
+    // is its remainder). It is NOT moved to another loan, and what the employee balance holds above the loan records stays unasked.
+    if(side.calc){
+      const excess=Math.max(0,_payProrate(side.calcMonthly,cycle)-side.calcRemaining);
+      if(excess>0)installment=Math.max(0,installment-excess);
+    }
     loanScheduled=installment;
     if(loanVariable){
       loanScheduled=0;
       const t=readTyped();
       if(t.entered){loanScheduled=t.amount;loanEntered=true;}
     }
-    const loanDue=side.pausedOnly?0:Math.min(loanBefore,loanScheduled+carryLoan);
+    // with active loan records the due amount (the installment plus what an earlier payslip left) can never exceed what they can take
+    const recCap=side.calc?side.calcRemaining+side.legacyRemaining:Infinity;
+    const loanDue=side.pausedOnly?0:Math.min(loanBefore,loanScheduled+carryLoan,recCap);
     const flatKept=ctx.flatPurchasing===true;
     const flatDue=flatKept?row.purchasingDeduction:0;
     const purDue=_pcoreInt0(ctx.purchasesDue)+carryPur+flatDue;

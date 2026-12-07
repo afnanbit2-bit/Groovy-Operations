@@ -375,11 +375,11 @@ function pindCarryCandidateIds(empId,period,slipId,paid){
 function _pindEarlierUnpaid(empId,period,paidList,empData,slipId){
   try{
     const base=allEmployees.find(e=>e&&e._id===empId);
-    if(!base||typeof pcorePersonPlan!=='function')return[];
+    if(!base||typeof pcorePersonPlan!=='function')return null;       // cannot tell: the caller refuses ('unread'), never lets it through
     const emp=Object.assign({},base,empData||{},{_id:empId});
     const plan=pcorePersonPlan(_pindEmpFor(emp),paidList,_payTodayPkt(),_pindPol());
     return plan.periods.filter(r=>r&&r.period&&r.period.periodEnd<period.periodStart&&(r.state==='due'||r.state==='upcoming')).map(r=>({label:r.period.label,periodStart:r.period.periodStart}));
-  }catch(_e){return[];}
+  }catch(_e){return null;}
 }
 /* Is anything in play that an out-of-order payment could take twice or lose? Yes when this payslip carries or is due a loan, advance or
    purchases amount (or is short on one), when the person still has a loan or advance balance, or when an earlier unpaid payslip this page
@@ -415,11 +415,17 @@ function pindCarryProblem(live,slipId,empId,period,paid,carrySnaps,empData){
   // (see _pindInPlay). The earlier periods are the person's due periods as the plan lists them from the paid payslips just read, so a
   // period with no payslip yet counts too. Checked first: it is the cause, a changed carry only the symptom.
   const early=_pindEarlierUnpaid(empId,period,list,empData,slipId);
+  if(early===null)return{
+    code:'unread',
+    message:((live&&live.employeeName)||'This person')+"'s earlier periods could not be checked (the employee record or the pay calendar could not be read on this page). Nothing was paid. Reload the page and try again.",
+    short:'earlier periods could not be checked — reload and try again'
+  };
   if(early.length&&_pindInPlay(dd,empData,early)){
     const first=early[0],more=early.length>1?' (and '+(early.length-1)+' more)':'';
+    const how=(typeof _canProcessPayroll==='function'&&_canProcessPayroll())?'Pay '+first.label+' first (or record it as paid)':'Pay '+first.label+' first, or ask an owner to record it as paid';
     return{
       code:'earlier-unpaid',
-      message:((live&&live.employeeName)||'This person')+"'s "+first.label+' is not paid yet'+more+'. This payslip carries loan or advance money that the earlier period also counts, so paying it first would take the same money twice or lose an earlier shortfall. Nothing was paid. Pay '+first.label+' first (or record it as paid), then come back to this one.',
+      message:((live&&live.employeeName)||'This person')+"'s "+first.label+' is not paid yet'+more+'. This payslip carries loan or advance money that the earlier period also counts, so paying it first would take the same money twice or lose an earlier shortfall. Nothing was paid. '+how+', then come back to this one.',
       short:first.label+' is not paid yet — pay the earlier period first'
     };
   }

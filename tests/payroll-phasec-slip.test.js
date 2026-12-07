@@ -276,6 +276,55 @@ module.exports=async function(){
     s.eq('kept and ordered first: purchases 2000, then the advance takes the 3500 left (due 5000, short 1500)',money(ko),'3500,0,2000,500,6000,0');
   }catch(e){s.ok('flat purchasing section ran: '+e.message,false);}
 
+  // ═════════════════════ 4b. THE CALCULATED PART NEVER EXCEEDS WHAT THE LOANS CAN TAKE (third review, finding 1) ═════════════════════
+  s.section('calculated loans: the loan side is capped at what the active loan records still owe; the leftover on the employee balance stays unasked');
+  try{
+    const CALCL=(x)=>CALC(Object.assign({totalAmount:10000,remainingBalance:3332,monthlyDeduction:3334,calcInstallment:3334,calcMonths:3,gradeAtApproval:'P1'},x||{}));
+    const dd=r=>[r.loanDeduction,r.deductionDetail.loan.due,r.deductionDetail.loan.short,r.deductionDetail.loan.source].join();
+    // the reported case: last installment 3334 asked, the loan owes 3332, the employee balance stands at 5332 (a removed legacy loan left 2000)
+    const e=EMP({basicSalary:30000,loanBalance:5332,loanMonthlyDeduction:3334});
+    const r=slipC(e,{loans:[CALCL(),LEGACY({_id:'L0',status:'removed',remainingBalance:2000,monthlyDeduction:1000})]});
+    s.eq('monthly: asked 3334 but the loan owes 3332: 3332 is withheld (due 3332, short 0), source calc — Phase B would take 3334',dd(r),'3332,3332,0,calc');
+    s.eq('Phase B on the same data took the profile figure 3334 (unchanged, no policy)',slipB(e,{loans:[CALCL()]}).loanDeduction,3334);
+    s.eq('a loan that owes more than the installment: the plain installment (3334)',slipC(e,{loans:[CALCL({remainingBalance:6000})]}).loanDeduction,3334);
+    s.eq('a loan owing exactly the installment: 3334',slipC(EMP({basicSalary:30000,loanBalance:3334,loanMonthlyDeduction:3334}),{loans:[CALCL({remainingBalance:3334})]}).loanDeduction,3334);
+    s.eq('a record with no remainingBalance owes its total (10000): the plain installment',slipC(e,{loans:[CALCL({remainingBalance:undefined})]}).loanDeduction,3334);
+    s.eq('an active calculated loan with nothing left: nothing is withheld for it (and it is not "variable")',[slipC(e,{loans:[CALCL({remainingBalance:0})]}).loanDeduction,slipC(e,{loans:[CALCL({remainingBalance:0})]}).loanVariable].join(),'0,false');
+    // other cycles: the cap applies to the prorated installment
+    const ef=EMP({basicSalary:30000,payCycle:'fortnightly',loanBalance:5332,loanMonthlyDeduction:3334});
+    s.eq('fortnightly: installment 3334/2 = 1667 asked, the loan owes 1000: 1000; owing 5000: 1667',[slipC(ef,{loans:[CALCL({remainingBalance:1000})]},{},P('fortnightly','2026-11-16')).loanDeduction,slipC(ef,{loans:[CALCL({remainingBalance:5000})]},{},P('fortnightly','2026-11-16')).loanDeduction].join(),'1000,1667');
+    const ew=EMP({basicSalary:30000,payCycle:'weekly',loanBalance:5332,loanMonthlyDeduction:3334});
+    s.eq('weekly: the prorated installment capped by 300 owed',slipC(ew,{loans:[CALCL({remainingBalance:300})]},{},P('weekly','2026-11-23')).loanDeduction,300);
+    // carry: what an earlier payslip left is added to the due, but never above what the loans owe
+    s.eq('calculated, installment 3334, 2000 carried in, the loan owes 4000: due 4000 (not 5334), taken 4000',dd(slipC(EMP({basicSalary:30000,loanBalance:9000,loanMonthlyDeduction:3334}),{loans:[CALCL({remainingBalance:4000})],carryIn:{loan:2000,purchases:0,fromSlipId:'x'}})),'4000,4000,0,calc');
+    // mixed: the legacy installment is not touched by the calculated cap; the calculated part loses its 2, the legacy part stays 1000
+    const em=EMP({basicSalary:30000,loanBalance:12000,loanMonthlyDeduction:4334});
+    s.eq('calculated (3334, owes 3332) + an active legacy loan (1000): 4332 = 3332 + 1000, source mixed — nothing is shifted onto the legacy loan',dd(slipC(em,{loans:[CALCL(),LEGACY({_id:'L0',monthlyDeduction:1000,remainingBalance:5000})]})),'4332,4332,0,mixed');
+    s.eq('a legacy-only person is not touched by the cap (profile figure, balance-capped): 1000',slipC(EMP({basicSalary:30000,loanBalance:5000,loanMonthlyDeduction:1000}),{loans:[LEGACY({monthlyDeduction:1000,remainingBalance:2000})]}).loanDeduction,1000);
+    // the invariant over 1,500 generated cases: with active calculated loans the loan deduction never exceeds what the active records owe
+    let seed=12345;const rnd=n=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed%n;};
+    let bad=0,capped=0,n=0;const badEx=[];
+    for(let i=0;i<1500;i++){
+      const cyc=['monthly','fortnightly','weekly'][rnd(3)];
+      const per=P(cyc,{monthly:'2026-11-01',fortnightly:'2026-11-16',weekly:'2026-11-23'}[cyc]);
+      const loans=[],k=1+rnd(2);
+      for(let j=0;j<k;j++)loans.push(CALC({_id:'C'+j,calcInstallment:100+rnd(5000),remainingBalance:rnd(6)===0?undefined:rnd(8000),totalAmount:rnd(9000),status:rnd(7)===0?'paused':'active'}));
+      if(rnd(3)===0)loans.push(LEGACY({_id:'G',monthlyDeduction:rnd(2000),remainingBalance:rnd(5000)}));
+      const emp=EMP({payCycle:cyc,basicSalary:2000+rnd(60000),loanBalance:rnd(12000),loanMonthlyDeduction:rnd(4000),advanceBalance:rnd(3000)});
+      const carry=rnd(3)===0?{loan:rnd(3000),purchases:rnd(500),fromSlipId:'z'}:undefined;
+      const d=slipC(emp,{loans,carryIn:carry},{},per);
+      const act=loans.filter(l=>l.status==='active');
+      const owe=l=>{const r=l.remainingBalance===undefined?l.totalAmount:l.remainingBalance;const v=Math.round(Number(r));return isFinite(v)&&v>0?v:0;};
+      const calcOwed=act.filter(l=>l.calcInstallment!==undefined).reduce((a,l)=>a+owe(l),0),legOwed=act.filter(l=>l.calcInstallment===undefined).reduce((a,l)=>a+owe(l),0);
+      if(!act.some(l=>l.calcInstallment!==undefined))continue;
+      n++;
+      if(d.loanDeduction>calcOwed+legOwed||d.deductionDetail.loan.due>calcOwed+legOwed||d.loanDeduction>emp.loanBalance){bad++;if(badEx.length<2)badEx.push(J([d.loanDeduction,d.deductionDetail.loan.due,calcOwed,legOwed,emp.loanBalance]));}
+      if(!legOwed&&d.loanDeduction>calcOwed){bad++;}
+      if(d.loanDeduction<Math.min(emp.loanBalance,calcOwed+legOwed)&&d.deductionDetail.loan.short>0)capped++;
+    }
+    s.ok('over '+n+' generated cases with an active calculated loan: the loan deduction never exceeds what the active records owe, nor the employee balance ('+capped+' were short on pay)',n>=700&&bad===0,J([n,bad,badEx]));
+  }catch(e){s.ok('calculated cap section ran: '+e.message,false,e&&e.stack);}
+
   // ═════════════════════ 6. THE WRITER ═════════════════════
   s.section('the writer (pindSaveSlip): the carry-in comes from the SERVER\'s list, with the same money as Phase B for a legacy loan');
   try{
@@ -648,6 +697,58 @@ module.exports=async function(){
     const lg=mkC({emp:EMPC({payCycle:'monthly',loanBalance:4000,loanMonthlyDeduction:1000}),loans:[],slips:[]});
     const lga=await lg.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});const lgp=await PAY(lg,lga.id);
     s.ok('a payslip made with NO calculated loan (the balance has no loan record) is paid as before, with the "no active loan record" note',lgp.ok&&lgp.result.loanRest===1000&&lg.db.get('employees/e1').loanBalance===3000,J([lgp.code,lgp.result&&lgp.result.loanRest]));
+
+    // ── third review, finding 1: a loan balance above the loan records no longer blocks the payment for good ──
+    const CALCD=(x)=>CALC(Object.assign({totalAmount:10000,remainingBalance:3332,monthlyDeduction:3334,calcInstallment:3334,calcMonths:3,gradeAtApproval:'P1'},x||{}));
+    const dcase=mkC({emp:EMPC({payCycle:'monthly',basicSalary:30000,loanBalance:5332,loanMonthlyDeduction:3334}),
+      loans:[CALCD(),LEGACY({_id:'L0',status:'removed',totalAmount:4000,remainingBalance:2000,monthlyDeduction:1000})],slips:[]});
+    const da=await dcase.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    s.eq('the payslip withholds 3332 (what the loan owes), not 3334',[da.ok,da.slip.loanDeduction,da.slip.deductionDetail.loan.due].join(),'true,3332,3332');
+    const dp=await PAY(dcase,da.id);
+    s.ok('and it is PAID: nothing lands on no loan record (loanRest 0)',dp.ok&&dp.result.loanRest===0,J([dp.code,dp.message]));
+    s.eq('the loan is completed (3332 -> 0); the 2000 the employee balance holds above the records is left alone (5332 -> 2000)',[dcase.db.get('loans/L2').remainingBalance,dcase.db.get('loans/L2').status,dcase.db.get('employees/e1').loanBalance].join(),'0,completed,2000');
+    s.eq('the removed legacy loan was not touched',[dcase.db.get('loans/L0').status,dcase.db.get('loans/L0').remainingBalance].join(),'removed,2000');
+    // the approve-what-you-saw check agrees with the capped amount (no endless "changed")
+    const dseen=mkC({emp:EMPC({payCycle:'monthly',basicSalary:30000,loanBalance:5332,loanMonthlyDeduction:3334}),loans:[CALCD()],slips:[]});
+    const dsv=await dseen.F.pindSaveSlip('e1','2026-11-01',{});
+    const dsa=await dseen.F.pindSaveSlip('e1','2026-11-01',{},{approve:true,seen:dseen.F.pcoreSeenOf(dsv.slip)});
+    s.ok('approving with the figures seen on the draft (loan 3332) is accepted, not refused as "changed"',dsa.ok&&dsa.status==='approved',J([dsa.code,dsa.message]));
+    // a genuinely paused loan is still refused (the cap does not weaken loan-changed)
+    const dpz=mkC({emp:EMPC({payCycle:'monthly',basicSalary:30000,loanBalance:12000,loanMonthlyDeduction:4000}),loans:[CALCD({remainingBalance:12000,totalAmount:12000,calcInstallment:4000})],slips:[]});
+    const dpa=await dpz.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    dpz.db.put('loans/L2',Object.assign({},dpz.db.get('loans/L2'),{status:'paused'}));
+    s.eq('a loan paused after the payslip was made is still refused loan-changed',(await PAY(dpz,dpa.id)).code,'loan-changed');
+
+    // ── third review, note 4: the message is role-aware ──
+    const oo2=mkC({slips:[Z(1000)]});
+    await oo2.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});const oo2b=await oo2.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    const own=await PAY(oo2,oo2b.id);
+    s.ok('an owner is told "(or record it as paid)"',own.code==='earlier-unpaid'&&/Pay 1–15 Nov 2026 first \(or record it as paid\), then come back/.test(own.message||''),own.message);
+    const mu=mkC({slips:[Z(1000)]});
+    await mu.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});const mub=await mu.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    mu.F.session={uid:'u3',name:'Manager One',u:'mustafa',role:'manager',email:'mustafa@groovy.op'};
+    const mup=await PAY(mu,mub.id);
+    s.ok('Mustafa (cannot record a payment) is told to ask an owner to record it, not to record it himself',mup.code==='earlier-unpaid'&&/Pay 1–15 Nov 2026 first, or ask an owner to record it as paid, then come back/.test(mup.message||'')&&!/\(or record it as paid\)/.test(mup.message||''),mup.message);
+
+    // ── third review, note 3: the earlier-periods check never fails open ──
+    const ur=mkC({slips:[Z(1000)]});
+    await ur.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});const urb=await ur.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    const ursave=ur.F.allEmployees.slice();
+    ur.F.allEmployees.length=0;                                         // the employee is missing from this page's list
+    const w1=wr(ur),urp=await PAY(ur,urb.id);
+    s.ok('the employee missing from the page list: refused "unread", nothing written, a plain message',urp.ok===false&&urp.code==='unread'&&/earlier periods could not be checked/.test(urp.message||'')&&/Nothing was paid/.test(urp.message||'')&&wr(ur)===w1&&ur.db.get('payslips/'+urb.id).status==='approved',J([urp.code,urp.message,wr(ur)-w1]));
+    ursave.forEach(e=>ur.F.allEmployees.push(e));
+    ur.app.run("pcorePersonPlan=function(){throw new Error('plan failed')}");
+    const urp2=await PAY(ur,urb.id);
+    s.ok('the plan throwing: refused "unread" too, nothing written',urp2.ok===false&&urp2.code==='unread'&&ur.db.get('payslips/'+urb.id).status==='approved',J([urp2.code,urp2.message]));
+    // Pay selected lists it as a skip? (code unread is a refusal the screen shows as failed: it is a read problem, not a skip)
+    // a Phase B style payslip (no stored order) is never judged on any of this
+    const ub=mkC({policyFile:false,slips:[]});
+    const uba=await ub.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    vm.runInContext(fs.readFileSync(POLSRC,'utf8'),ub.F,{filename:'payroll-policy.js'});
+    ub.F.allEmployees.length=0;
+    const ubp=await PAY(ub,uba.id);
+    s.ok('a payslip with no stored order is paid as before even with the employee missing from the page list (the record is read from the database)',ubp.ok===true,J([ubp.code,ubp.message]));
 
     // ── Phase B and older payslips behave exactly as before ──
     const o=mkC({policyFile:false,slips:[Z(1000)]});
