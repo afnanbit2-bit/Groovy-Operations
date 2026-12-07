@@ -38,15 +38,16 @@ const _SD_CONTENT=['employeeId','name','department','designation','grade','activ
 const _SD_OWNERS=['afnan','ammar'];
 // The rule's id pattern: a document id outside it can never be written (and never be a path trick).
 const _SD_ID_RE=/^[A-Za-z0-9_-]{1,64}$/;
-// Writes per batch in a rebuild. Decisions Q4 said 400, but Firestore documents 20 rules access calls per batched
-// write and the directory rule reads the employee document for every write, so a batch of 400 would be refused
-// (hypothesis from the documented limit, NOT checked against live). 10 writes stay inside it even if exists()+get()
-// count twice. A rebuild of a few dozen people is a handful of round trips.
+// Writes per batch in a rebuild. Decisions Q4 said 400, but the rules do one get() (of the employee document) per
+// directory write and a batch or transaction may make at most 20 document accesses (measured in the local emulator;
+// the documented production limit is the same), so a batch of 400 would be refused. 10 writes keep headroom in case
+// isOM()/isOwner() ever start reading a document. A rebuild of a few dozen people is a handful of round trips.
 const SD_BATCH_MAX=10;
 // Employee fields the rules compare with ==, so each must be a string (or missing) for a mirror to be accepted.
 const _SD_STRING_SRC=[['name','name'],['department','department'],['designation','designation'],['paygrade','paygrade']];
 
-// Ids whose directory write failed in this page's life. Read by the cleanup modal ("N entries failed this session").
+// Ids whose directory write failed in this page's life. Read by the rebuild modal ("N directory entries could not be
+// updated this session").
 const sdStale=new Set();
 function sdStaleCount(){return sdStale.size;}
 

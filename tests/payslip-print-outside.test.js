@@ -159,6 +159,22 @@ module.exports=async function(){
     o.calls.every(c=>/^(setFont|setFontSize|setTextColor|setDrawColor|setFillColor|setLineWidth|text|rect|roundedRect|line|addPage|setPage|addFileToVFS|addFont|addImage|output|getFontList|setCharSpace|setLineHeightFactor|setProperties|getTextWidth)\|/.test(c)),
     Array.from(new Set(o.calls.map(c=>c.split('|')[0]))).join(','));
 
+  s.section('the generic footer line: no "by <person>" under the flag (R2)');
+  const foot=o.texts.filter(t=>/^Paid (on|outside the app on) /.test(t.t));
+  s.ok('the footer reads "Paid outside the app on 2026-11-20" exactly',foot.some(t=>t.t==='Paid outside the app on 2026-11-20'),J(foot.map(t=>t.t)));
+  s.ok('no drawn text starts "Paid on" or reads "Paid outside the app on <date> by <name>" (the recorder is in the PAYMENT RECORD block, and the header\'s own "Created ... by")',
+    !o.texts.some(t=>/^Paid on /.test(t.t)||/^Paid outside the app on \S+ by /.test(t.t)),J(o.texts.filter(t=>/^Paid/.test(t.t)).map(t=>t.t)));
+  s.ok('the PAYMENT RECORD block still names the recorder, once, as "Recorded by"',o.texts.filter(t=>/Recorded by Admin A/.test(t.t)).length===1);
+  const fy=yOf(o,/^Paid outside the app on 2026-11-20$/),oy=yOf(ordinary,/^Paid on 2026-11-20 by Admin A$/);
+  s.ok('the footer line sits at the same y as the ordinary "Paid on" line',fy!==null&&fy===oy,fy+' vs '+oy);
+  s.ok('the ordinary payslip still reads "Paid on <date> by <name>"',has(ordinary,/^Paid on 2026-11-20 by Admin A$/)&&!has(ordinary,/Paid outside/));
+  const fNoDate=await printSlip(e,Object.assign({},OUT,{paidOn:''}));
+  s.ok('no date: no footer line is drawn, nothing dangling ("on", "undefined", "by")',
+    !fNoDate.texts.some(t=>/^Paid (on|outside the app on)/.test(t.t)||/undefined|null/.test(t.t))&&has(fNoDate,/^Paid outside the app\. Recorded by Admin A\.$/),J(fNoDate.texts.map(t=>t.t).filter(t=>/Paid/.test(t))));
+  const fHostile=await printSlip(e,Object.assign({},OUT,{paidOn:'<b>x</b>"\'',paidBy:'<i>y</i>'}));
+  s.ok('hostile paidOn is drawn only as a string in the footer, and the name is not',
+    fHostile.texts.some(t=>t.t==='Paid outside the app on <b>x</b>"\'')&&!fHostile.texts.some(t=>/^Paid on /.test(t.t)));
+
   s.section('optional pieces and null attendance');
   const noDate=await printSlip(e,Object.assign({},OUT,{paidOn:'',paidBy:''}));
   s.ok('no date and no name: "Paid outside the app." and nothing dangling',

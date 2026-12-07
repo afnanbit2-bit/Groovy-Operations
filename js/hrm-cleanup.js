@@ -1,8 +1,8 @@
 /* ─────────────────────────────────────────────────────────────────────────
    HRM ▸ Employees ▸ "Clean up duplicate records" (Phase A, Dec 2026) — owner-only.
 
-   Why it exists. Until Dec 2026 `seedEmployeesIfEmpty` copied the built-in staff list into Firestore every time
-   the employees read came back empty, with auto-ids, so every repeat ADDED a full set of copies. Those copies
+   Why it exists. Until Dec 2026 an automatic employee seed (removed Dec 2026) copied the built-in staff list into
+   Firestore every time the employees read came back empty, with auto-ids, so every repeat ADDED a full set of copies. Those copies
    are inactive duplicates of people who also have a real record. This tool removes ONLY those copies — and it
    is built so that nothing else can ever be removed by it.
 
@@ -31,8 +31,11 @@
      · an ACTIVE record, a record any payslip/loan/advance/increment points at, and the last record of a
        username are never in the delete set;
      · the export file is saved before the plan can be shown and before any delete;
-     · money is never touched: this file writes nothing but employees deletes (and, through js/staff-directory.js,
-       the directory entry of a deleted record).
+     · money is never touched: this file writes nothing but employees deletes. The transactions touch only
+       `employees` documents; the directory entry of a deleted record is removed afterwards through sdRemove
+       (js/staff-directory.js), once per committed chunk, and that stays so permanently (see hclExecute);
+     · rebuilding the staff directory is NOT part of this tool: it is a separate Employees-page button that opens
+       the window of js/staff-directory.js (`sdRebuildOpen`).
    Strings from data reach the page through textContent only. No literal colour: styles are the hcl-* classes.
    Everything in tests is fake ('Employee A'); the tool has never been run against live data by its author.
    ───────────────────────────────────────────────────────────────────────── */
@@ -451,8 +454,11 @@ async function hclExecute(o){
       res.deleted.forEach(id=>deleted.push(id));
       res.skipped.forEach(s=>skipped.push(s));
       _hclForgetInMemory(res.deleted);
-      // The directory entry goes with its employee. Best effort AFTER the commit: an unpublished or refusing directory
-      // rule must never undo or block an employee delete (the Rebuild in the same modal removes any orphan entry).
+      // The directory entry goes with its employee. Deliberately OUTSIDE the transaction and PERMANENTLY so (also once
+      // the rules are published): sdRemove runs after each committed chunk, best effort, because an unpublished or
+      // refusing directory rule must never roll back or block an employee delete. A failure is only counted
+      // (directoryFailed); any orphan entry is cleared later by the separate Employees-page "Rebuild staff directory"
+      // button (js/staff-directory.js), not by this window.
       if(typeof sdRemove==='function'){
         await Promise.all(res.deleted.map(id=>Promise.resolve().then(()=>sdRemove(id)).then(r=>{if(!r||r.ok===false)directoryFailed++;},()=>{directoryFailed++;})));
       }

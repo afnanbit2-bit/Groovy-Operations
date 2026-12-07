@@ -1431,7 +1431,13 @@ function _renderPayslip(doc, data) {
   if (data.status === 'paid' && data.paidOn) {
     y += 8;
     _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9, PRINT_COLORS.greyAccent);
-    doc.text('Paid on ' + data.paidOn + (data.paidBy ? ' by ' + data.paidBy : ''), L + (W / 2), y + 6, { align: 'center' });
+    // Paid OUTSIDE the app: paidBy is whoever RECORDED the payment, not
+    // necessarily who paid it, so the generic "by <name>" is never printed
+    // (the PAYMENT RECORD block above already says "Recorded by"). No paidOn
+    // means this whole line is skipped, as for any payslip.
+    doc.text(data.paidOutside === true
+      ? 'Paid outside the app on ' + data.paidOn
+      : 'Paid on ' + data.paidOn + (data.paidBy ? ' by ' + data.paidBy : ''), L + (W / 2), y + 6, { align: 'center' });
     y += 14;
   }
 

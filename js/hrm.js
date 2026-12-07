@@ -396,7 +396,7 @@ function _hrmASdFailToast(what,r,count){
   const msg=(r.error||r.code||'unknown error');
   const n=(count&&count>1)?` (${count} records)`:'';
   try{
-    showToast(`Saved. Staff directory not ${what}${n}: ${msg}. Rebuild it from Employees ▸ Clean up.`,true);
+    showToast(`Saved. Staff directory not ${what}${n}: ${msg}. Rebuild it from Employees ▸ Rebuild staff directory.`,true);
   }catch(e){}
 }
 
@@ -782,7 +782,7 @@ window.hrmDeleteEmployee=async function(id){
     allEmployees=allEmployees.filter(x=>x._id!==id);
     // Phase A: remove the directory entry AFTER the employee doc is gone (the
     // rule only allows the delete once the employee no longer exists). Best effort.
-    if(typeof sdRemove==='function')_hrmASdRemove(id).then(r=>{if(r&&r.ok===false){try{showToast(`Deleted. Staff directory entry not removed: ${r.error||r.code||'unknown error'}. Rebuild it from Employees ▸ Clean up.`,true);}catch(_e){}}});
+    if(typeof sdRemove==='function')_hrmASdRemove(id).then(r=>{if(r&&r.ok===false){try{showToast(`Deleted. Staff directory entry not removed: ${r.error||r.code||'unknown error'}. Rebuild it from Employees ▸ Rebuild staff directory.`,true);}catch(_e){}}});
     await logActivity('Employee deleted',`${e.name} (${e.username})`);
     showToast(`${e.name} deleted ✓`);
     window.hrmCloseModal();
@@ -1837,9 +1837,12 @@ function _payRunStatus(run,slips){
 // An employee's PAID payslips that overlap `period`, other than the run being worked on.
 // A payslip recorded as paid OUTSIDE the app (js/payroll-history.js, "Record an
 // earlier payment"): stored paid, with no attendance (those fields are null)
-// and marked paidExternally / paidVia:'outside'. Used only to DISPLAY it
-// honestly (dashes, not zeros) and to label it; no calculation reads it.
-function _payIsOutside(s){return!!s&&(s.paidExternally===true||s.paidVia==='outside');}
+// and marked paidExternally:true (plus paidVia:'outside', which is only a label).
+// Used only to DISPLAY it honestly (dashes, not zeros) and to label it; no
+// calculation reads it. STRICT: only the boolean true counts, the same field the
+// rules and the History view (_phistIsOutside) key on; paidVia alone, 'true' or 1
+// make an ordinary slip.
+function _payIsOutside(s){return!!s&&s.paidExternally===true;}
 // The PAID payslips of one employee for exactly this period (not overlaps).
 function _paySamePeriodPaid(employeeId,period,slips){
   return(slips||[]).filter(s=>{
