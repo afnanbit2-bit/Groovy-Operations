@@ -2770,7 +2770,7 @@ async function _payFetchRecords(employeeId){
 }
 
 // Mark ONE payslip paid. Resolves {slip,advance,loan,asked,loans,advances,...}; rejects with an Error whose
-// .code is: forbidden | missing | already-paid | overlap | variable | balance-changed | carry-changed | unloaded | unread-records | invalid
+// .code is: forbidden | missing | already-paid | overlap | variable | balance-changed | carry-changed | earlier-unpaid | loan-changed | unloaded | unread-records | invalid
 // (no code = the write failed).
 //   opts.paidSlips     the paid payslips as the server has them (a loop passes one fresh read for all its calls)
 //   opts.skipVariable  refuse (code 'variable') a payslip whose loan installment was never entered
@@ -2847,8 +2847,8 @@ async function _payMarkPaidTx(slipId,opts){
     // A payslip made with the deduction policy carried in what the person's last PAID payslip left unpaid. If another payslip was paid
     // since (the usual case: this period was approved while an EARLIER period was still open, and that one was paid first), what it
     // carries is no longer what the payslip says: collecting it would take the same shortfall twice, or miss one. REFUSED, nothing written.
-    const carryProblem=typeof pindCarryProblem==='function'?pindCarryProblem(live,slipId,empId,period,paid,carrySnaps):null;
-    if(carryProblem)throw _payMarkErr('carry-changed',carryProblem.message,carryProblem.short);
+    const carryProblem=typeof pindCarryProblem==='function'?pindCarryProblem(live,slipId,empId,period,paid,carrySnaps,eSnap.exists()?eSnap.data():null):null;
+    if(carryProblem)throw _payMarkErr(carryProblem.code||'carry-changed',carryProblem.message,carryProblem.short);
     const emp=eSnap.exists()?eSnap.data():null;
     const asked={advance:Math.round(_payPlain(live.advanceDeduction)),loan:Math.round(_payPlain(live.loanDeduction))};
     // The balances as they are NOW (they may have changed since processing). If one no longer covers what this payslip
@@ -2871,6 +2871,12 @@ async function _payMarkPaidTx(slipId,opts){
     const advDocs=aSnaps.filter(x=>x.exists()).map(x=>({...x.data(),_id:x.id}));
     const la=emp?_payAllocate(_payLoanTargets(loanDocs,empId),loan):{parts:[],rest:0};
     const aa=emp?_payAllocate(_payAdvanceTargets(advDocs,empId,_payClearedAt(emp)),advance):{parts:[],rest:0};
+    // A payslip made with an active CALCULATED (policy) loan withholds against that loan's record. If the loan was paused, finished or
+    // reduced since (so part of what is withheld has no active loan record to go on), the money would be taken from pay and land on
+    // nothing: REFUSED, nothing written (the payslip is recalculated against the loan as it is now).
+    const ddl=live.deductionDetail&&live.deductionDetail.loan;
+    if(emp&&la.rest>0&&ddl&&ddl.calc===true)
+      throw _payMarkErr('loan-changed',`${mem.employeeName||'This employee'}'s payslip withholds ${_hrmFmtPKR(asked.loan)} for a loan, but ${_hrmFmtPKR(la.rest)} of it has no active loan to go on any more (the loan was paused, finished or reduced since the payslip was made). Nothing was paid. Set the payslip back to a draft, recalculate it and approve it again.`,'the loan changed since the payslip was made — recalculate it');
     const now=Date.now();
     const slipPatch={status:'paid',paidOn:paidOnDay||_payTodayPkt(),paidBy:session.name,paidAt:now,
       appliedLoans:la.parts.map(p=>({loanId:p.doc._id,amount:p.amount})),
@@ -3032,7 +3038,7 @@ window.markAllPaid=async function(){
       try{out.paid.push({s,r:await _payMarkPaidTx(s._id,{paidSlips:paidNow,skipVariable:true})});}
       catch(e){
         if(e.code==='already-paid')out.already.push({name});
-        else if(e.code==='overlap'||e.code==='variable'||e.code==='balance-changed')out.skipped.push({name,why:e.code==='variable'?'loan installment not entered':(e.short||e.message)});
+        else if(e.code==='overlap'||e.code==='variable'||e.code==='balance-changed'||e.code==='carry-changed'||e.code==='earlier-unpaid'||e.code==='loan-changed')out.skipped.push({name,why:e.code==='variable'?'loan installment not entered':(e.short||e.message)});
         else out.failed.push({name,why:e.message});
       }
     }

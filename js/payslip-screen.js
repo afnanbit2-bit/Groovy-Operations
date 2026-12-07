@@ -529,7 +529,7 @@ function _pslipPaintNotes(st,v){
   const n=st.refs.notes;n.textContent='';
   const early=_pslipEarlierUnpaid(st);
   if(early.length){
-    const w=_pslipEl('div','pslip-warn','An earlier payslip is not paid yet ('+early.slice(0,3).join(', ')+(early.length>3?', …':'')+') — the carried amounts may change; recalculate after paying it.');
+    const w=_pslipEl('div','pslip-warn','An earlier payslip is not paid yet ('+early.slice(0,3).join(', ')+(early.length>3?', …':'')+') — pay it first: a payslip that carries loan or advance money cannot be paid before it (mark paid refuses), and the carried amounts may change; recalculate after paying it.');
     w.id='ps-earlier-unpaid';n.appendChild(w);
   }
   if(_pslipStale(st)){

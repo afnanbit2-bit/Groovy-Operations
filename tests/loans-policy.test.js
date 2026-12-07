@@ -400,11 +400,31 @@ module.exports=async function(){
       s.eq('...and the balance moved once, from 0',x.db.get('employees/e1').loanBalance,20000);
     }
     {
-      // a PAUSED or REMOVED legacy loan is not "running": it does not trigger the refusal (only an active one shares the installment figure)
+      // a PAUSED legacy loan with money left blocks too: resuming it writes ITS installment back over the new loan's (second review, finding 2)
       const {x,id}=await mk();
       x.db.put('loans/L9',LOAN('L9','e1',9000,9000,{monthlyDeduction:1000,status:'paused'}));
       const r=await P(x,'plnApprove',id);
-      s.ok('a paused legacy loan: the eligibility reason (an existing loan) still applies, but it is not a legacy-loan refusal',r.ok===false&&r.code==='eligibility',J([r.code,r.message]));
+      s.ok('a paused legacy loan with money left: refused (legacy-loan), the message says it is paused',r.ok===false&&r.code==='legacy-loan'&&/older loan, paused \(PKR 9,000 left\)/.test(r.message)&&/resuming a paused loan would replace/.test(r.message),J([r.code,r.message]));
+      const r2=await P(x,'plnApprove',id,{override:{reason:'the owner decides, written down'}});
+      s.ok('and a written override does not unlock it',r2.ok===false&&r2.code==='legacy-loan');
+      untouched(x,id,'paused legacy loan beside it');
+    }
+    {
+      // an "active" legacy loan with NOTHING LEFT (an old mark-paid emptied the balance without closing it) is not a running loan: it does not block
+      const {x,id}=await mk();
+      x.db.put('loans/L10',LOAN('L10','e1',9000,0,{monthlyDeduction:1000,status:'active'}));
+      const r=await P(x,'plnApprove',id,{override:{reason:'the old loan is paid off, only its record is open'}});
+      s.ok('an active legacy loan with remaining 0: no legacy-loan refusal (the eligibility reason is overridden in writing, as for any open loan)',r.ok===true&&x.db.get('loans/'+id).status==='active',J([r.code,r.message]));
+      const {x:x2,id:id2}=await mk();
+      x2.db.put('loans/L11',LOAN('L11','e1',9000,0,{monthlyDeduction:1000,status:'paused'}));
+      const r2=await P(x2,'plnApprove',id2,{override:{reason:'paused and paid off'}});
+      s.ok('a paused legacy loan with remaining 0 does not block either',r2.ok===true,J([r2.code,r2.message]));
+      // removed / completed / rejected never block
+      const {x:x3,id:id3}=await mk();
+      x3.db.put('loans/L12',LOAN('L12','e1',9000,9000,{monthlyDeduction:1000,status:'removed'}));
+      x3.db.put('loans/L13',LOAN('L13','e1',9000,9000,{monthlyDeduction:1000,status:'rejected'}));
+      const r3=await P(x3,'plnApprove',id3,{override:{reason:'only dead records on file'}});
+      s.ok('removed and rejected legacy records do not block',r3.ok===true,J([r3.code,r3.message]));
     }
     {
       // the wait after a loan: a loan that finished 5 days ago
@@ -756,6 +776,12 @@ module.exports=async function(){
       await xlo.w('plnUiSubmit')();
       s.ok('pressing it anyway (the button forced on): a message, nothing written',/older loan running/.test(xlo.app.el('pln-msg').textContent)&&loanDocs(xlo).length===1&&xlo.db.log.writes.length===0,xlo.app.el('pln-msg').textContent);
       s.ok('no legacy loan, no note',!/pln-legacy-note/.test(xa.app.el('pln-panel').innerHTML));
+      const xlp=mkApp({session:OWNER,loans:[LOAN('L7','e1',9000,9000,{monthlyDeduction:1000,status:'paused'})]});
+      xlp.F.plnOpenNew();setVals(xlp,{'pln-emp':'e1','pln-amount':'10000'});xlp.w('plnUiRecalc')();
+      s.ok('a PAUSED older loan: the note says paused and the owner\'s Approve button is off',/id="pln-legacy-note"/.test(xlp.app.el('pln-panel').innerHTML)&&/older loan, paused/.test(xlp.app.el('pln-panel').innerHTML)&&xlp.app.el('pln-go').disabled===true,xlp.app.el('pln-panel').innerHTML);
+      const xlz=mkApp({session:OWNER,loans:[LOAN('L7','e1',9000,0,{monthlyDeduction:1000})]});
+      xlz.F.plnOpenNew();setVals(xlz,{'pln-emp':'e1','pln-amount':'10000'});xlz.w('plnUiRecalc')();
+      s.ok('an active older loan with nothing left: no note',!/pln-legacy-note/.test(xlz.app.el('pln-panel').innerHTML));
       // Mustafa really can request: a pending loan is written and the legacy loan is untouched
       setVals(xlm,{'pln-override':'the older loan ends next month'});
       await xlm.w('plnUiSubmit')();await settle();

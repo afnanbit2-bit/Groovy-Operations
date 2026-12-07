@@ -10,8 +10,8 @@
    WRITERS. Each resolves {ok:true,...} or {ok:false,code,message}; NONE ever throws and NONE deletes anything (a test scans this
    file for deleteDoc / tx.delete). A write that is refused (the rules), offline, or stale writes nothing: a request, an approval, a
    rejection and a legacy installment are each ONE runTransaction (needs a connection: offline is refused up front, never queued).
-   Codes: forbidden, offline, busy, invalid, missing, inactive, unread, not-allowed (a hard policy limit), legacy-loan (an ACTIVE
-   legacy loan runs beside it: the app has one installment figure per person; approve/create-approved only, no override reaches it,
+   Codes: forbidden, offline, busy, invalid, missing, inactive, unread, not-allowed (a hard policy limit), legacy-loan (an ACTIVE or
+   PAUSED legacy loan with money left runs beside it: the app has one installment figure per person; approve/create-approved only, no override reaches it,
    a request may still be made), eligibility (reasons and no
    written override), note-needed, moved (the figures changed since they were shown or requested), stale, not-pending, not-legacy,
    refused (the database said no), failed.
@@ -120,18 +120,21 @@ function _plnMoved(expect,plan){
   if(expect.grade&&expect.grade!==plan.grade)diffs.push(`grade ${expect.grade} → ${plan.grade||'—'}`);
   return diffs.join('; ');
 }
-/* An ACTIVE legacy loan of this person's (one made before the calculated flow). The app keeps ONE installment figure per person
+/* An ACTIVE or PAUSED legacy loan of this person's (one made before the calculated flow) that still owes money. The app keeps ONE installment figure per person
    (employees.loanMonthlyDeduction); approving a calculated loan writes the calculated installment there, which would replace the
    legacy loan's own figure and leave it charged the wrong amount for as long as it lasts (and lose it while the new loan is paused).
-   So a calculated loan is not APPROVED beside one, whatever an owner writes (a REQUEST may still be made: it waits). `loans` is
+   A PAUSED legacy loan counts too: resuming it writes ITS figure back over the new loan's. One with nothing left to pay (a loan the
+   old mark-paid emptied without closing) does not count, whatever its status says. So a calculated loan is not APPROVED beside one, whatever an owner writes (a REQUEST may still be made: it waits). `loans` is
    this person's records without the loan being judged. */
 function _plnActiveLegacy(loans,selfId){
-  return(Array.isArray(loans)?loans:[]).filter(l=>l&&typeof l==='object'&&l._id!==selfId&&l.status==='active'&&ppolIsLegacy(l));
+  return(Array.isArray(loans)?loans:[]).filter(l=>l&&typeof l==='object'&&l._id!==selfId&&(l.status==='active'||l.status==='paused')&&_plnLeft(l)>0&&ppolIsLegacy(l));
 }
 function _plnLegacyText(list){
   const n=list.length;
   const left=list.map(l=>_plnFmt(_plnLeft(l))).join(' + ');
-  return`This person still has ${n===1?'an older loan':n+' older loans'} running (${left} left). The app keeps only one monthly installment figure per person, so a new loan cannot be approved beside ${n===1?'it':'them'} — it would replace the older loan's installment. Wait until ${n===1?'that loan is':'those loans are'} finished or removed, then approve this one.`;
+  const paused=list.filter(l=>l.status==='paused').length;
+  const what=paused===n?(n===1?'an older loan, paused':n+' older loans, all paused'):(paused?n+' older loans (some paused)':(n===1?'an older loan running':n+' older loans running'));
+  return`This person still has ${what} (${left} left). The app keeps only one monthly installment figure per person, so a new loan cannot be approved beside ${n===1?'it':'them'} — it would replace the older loan's installment (and resuming a paused loan would replace the new one's). Wait until ${n===1?'that loan is':'those loans are'} finished or removed, then approve this one.`;
 }
 /* The decision on the data given: refuses (hard problems, an active legacy loan, figures that moved, eligibility reasons with no written override) or
    approves. override = {reason}; it is kept only when a reason actually needs it. */

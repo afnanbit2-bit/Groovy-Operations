@@ -547,6 +547,108 @@ module.exports=async function(){
     const php=await PAY(ph,pha.id);
     s.ok('a Phase B approved payslip is paid as stored although Z carries 1000 now (no order, no carry check)',php.ok&&ph.db.get('employees/e1').loanBalance===18000,J([php.code,php.message]));
 
+    // ── OUT OF ORDER (second review, finding 1): a later period is not paid while an earlier one is not, when a carried amount is in play ──
+    const oo=mkC({slips:[Z(1000)]});
+    const ooa=await oo.F.pindSaveSlip('e1','2026-11-01',{},{approve:true}),oob=await oo.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    const oow0=wr(oo);
+    const oopb=await PAY(oo,oob.id);
+    s.eq('B paid before A: refused "earlier-unpaid"',[oopb.ok,oopb.code].join(),'false,earlier-unpaid');
+    s.ok('the message names the earlier period and says nothing was paid',/1–15 Nov 2026 is not paid yet/.test(oopb.message||'')&&/Nothing was paid/.test(oopb.message||'')&&/Pay 1–15 Nov 2026 first/.test(oopb.message||''),oopb.message);
+    s.ok('nothing was written: B is still approved, the loan balance is 20000, no document moved',oo.db.get('payslips/'+oob.id).status==='approved'&&oo.db.get('employees/e1').loanBalance===20000&&wr(oo)===oow0,J([wr(oo)-oow0]));
+    const oopa=await PAY(oo,ooa.id);
+    s.ok('A is paid (3000, Z\'s 1000 included)',oopa.ok&&oo.db.get('employees/e1').loanBalance===17000);
+    const oopb2=await PAY(oo,oob.id);
+    s.eq('B is now refused for its stale carry (A left nothing)',[oopb2.ok,oopb2.code].join(),'false,carry-changed');
+    await oo.F.pindUnapprove(oob.id,{expectedRev:oob.rev});
+    const oob2=await oo.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    const oopb3=await PAY(oo,oob2.id);
+    s.eq('recalculated and paid: 5000 in all, Z\'s shortfall once (loan 15000), in whichever order the owner tried',[oopb3.ok,oo.db.get('employees/e1').loanBalance].join(),'true,15000');
+    // the mirror: the later period is paid first while the earlier one is itself short
+    const om=mkC({emp:EMPC({basicSalary:4000}),slips:[]});
+    const oma=await om.F.pindSaveSlip('e1','2026-11-01',{other:1500,otherNote:'bought'},{approve:true}),omb=await om.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    const ompb=await PAY(om,omb.id);
+    s.eq('mirror: B (later) first while A (earlier, short 1500) is open: refused, so A\'s shortfall cannot be skipped',[ompb.ok,ompb.code].join(),'false,earlier-unpaid');
+    // a period with NO payslip yet counts as unpaid (the plan lists it): B is saved and approved, A never was
+    const np=mkC({slips:[Z(1000)]});
+    const npb=await np.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    const nppb=await PAY(np,npb.id);
+    s.ok('B paid while 1–15 Nov has no payslip at all: refused, and it names that period',nppb.ok===false&&nppb.code==='earlier-unpaid'&&/1–15 Nov 2026/.test(nppb.message||''),J([nppb.code,nppb.message]));
+    // a person's first period: nothing earlier, nothing to refuse
+    const fi=mkC({slips:[]});
+    const fia=await fi.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    const fip=await PAY(fi,fia.id);
+    s.ok('the first period of the person (a loan, nothing before it) is paid',fip.ok&&fi.db.get('employees/e1').loanBalance===18000,J([fip.code,fip.message]));
+    // NOTHING IN PLAY: a person with no loan, no advance and no purchases is not blocked from paying a later period first
+    const free=mkC({emp:EMPC({loanBalance:0,loanMonthlyDeduction:0}),loans:[],slips:[]});
+    const fra=await free.F.pindSaveSlip('e1','2026-11-01',{},{approve:true}),frb=await free.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    const frpb=await PAY(free,frb.id);
+    s.ok('nothing to deduct anywhere (no balance, no carried amount): the later period is paid first, no refusal (nothing could be taken twice or lost)',frpb.ok===true&&free.db.get('payslips/'+frb.id).status==='paid',J([frpb.code,frpb.message]));
+    const frpa=await PAY(free,fra.id);
+    s.ok('and the earlier one afterwards',frpa.ok);
+    // an advance balance alone IS in play
+    const adv=mkC({emp:EMPC({loanBalance:0,loanMonthlyDeduction:0,advanceBalance:3000}),loans:[],slips:[]});
+    await adv.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});const advb=await adv.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    const advp=await PAY(adv,advb.id);
+    s.eq('an advance balance on the person: out-of-order is refused',[advp.ok,advp.code].join(),'false,earlier-unpaid');
+    // a person whose only balance is a PAUSED calculated loan (this slip takes nothing, carries nothing) is still in play: the balance can come back
+    const pz=mkC({emp:EMPC({payCycle:'fortnightly',loanBalance:12000,loanMonthlyDeduction:0}),loans:[LEGACY({status:'paused',monthlyDeduction:1000,totalAmount:12000,remainingBalance:12000})],slips:[]});
+    await pz.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});const pzb=await pz.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    s.eq('B slip due nothing (loan paused), but a loan balance stands: out-of-order is refused',[pzb.slip.deductionDetail.loan.due,(await PAY(pz,pzb.id)).code].join(),'0,earlier-unpaid');
+    // _pindInPlay, the rule itself
+    const IP=(dd,emp,early)=>pz.F._pindInPlay(dd,emp,early||[]);
+    s.eq('in play: a carried loan, a carried purchases amount, any due, any short',[IP({carryIn:{loan:5}},null),IP({carryIn:{purchases:5}},null),IP({advance:{due:1}},null),IP({loan:{due:1}},null),IP({purchases:{due:1}},null),IP({loan:{short:1}},null),IP({purchases:{short:1}},null)].join(),'true,true,true,true,true,true,true');
+    s.eq('in play: a loan or advance balance on the person',[IP({},{loanBalance:1}),IP({},{advanceBalance:1})].join(),'true,true');
+    s.eq('not in play: nothing carried, nothing due, no balance (and zero figures, and a null employee)',[IP({carryIn:{loan:0,purchases:0},advance:{due:0},loan:{due:0,short:0},purchases:{due:0,short:0}},{loanBalance:0,advanceBalance:0}),IP({},null),IP(undefined,null)].join(),'false,false,false');
+    // Pay selected: the page believes the earlier period is paid, the server does not: a SKIP, not a failure
+    const ps=mkC({slips:[Z(1000)]});
+    const psa=await ps.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});await ps.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    ps.F.allPayslips.forEach(sl=>{if(sl._id===psa.id)sl.status='paid';});
+    const pss=await ps.F.pindPaySelected(['e1'],{paidOn:'2026-12-17',handedOverBy:'Cashier One'});
+    s.ok('Pay selected reaches B first: skipped with the code earlier-unpaid and the short reason, nothing failed, nothing paid',pss.paid.length===0&&pss.failed.length===0&&pss.skipped.length===1&&pss.skipped[0].code==='earlier-unpaid'&&/is not paid yet/.test(pss.skipped[0].reason||''),J([pss.skipped,pss.failed]));
+    // classic "Mark all" lists it under SKIPPED (the short reason), not failed (the long message)
+    const ma2=mkC({slips:[Z(1000)]});
+    const ma2a=await ma2.F.pindSaveSlip('e1','2026-11-01',{},{approve:true}),ma2b=await ma2.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    ma2.F.allPayrollRuns.push({_id:'fortnightly_2026-11-16',id:'fortnightly_2026-11-16',cycle:'fortnightly',periodStart:'2026-11-16',periodEnd:'2026-11-30',month:'2026-11',status:'processed',totalEmployees:1});
+    ma2.app.run("_payrollCycle='fortnightly';_payrollPeriodKey='2026-11-16'");
+    await ma2.F.window.markAllPaid();
+    const lt=ma2.app.state.toasts[ma2.app.state.toasts.length-1]||'';
+    s.ok('classic Mark all, B alone in its period with A unpaid: "not paid" carries the SHORT reason (a skip), not the long message (a failure)',/not paid: Employee A \(.*is not paid yet — pay the earlier period first\)/.test(lt)&&!/Nothing was paid/.test(lt),lt);
+
+    // ── the loan changed after the payslip was made (second review, note 3) ──
+    const CALCL=(x)=>CALC(Object.assign({totalAmount:12000,remainingBalance:12000,monthlyDeduction:4000,calcInstallment:4000,calcMonths:3,gradeAtApproval:'P1'},x||{}));
+    const lc=mkC({emp:EMPC({payCycle:'monthly',loanBalance:12000,loanMonthlyDeduction:4000}),loans:[CALCL()],slips:[]});
+    const lca=await lc.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    s.eq('the payslip withholds 4000 against the calculated loan',[lca.slip.loanDeduction,lca.slip.deductionDetail.loan.calc].join(),'4000,true');
+    lc.db.put('loans/L2',Object.assign({},lc.db.get('loans/L2'),{status:'paused'}));        // paused AFTER the payslip was approved
+    const lw0=wr(lc);
+    const lcp=await PAY(lc,lca.id);
+    s.eq('mark paid: refused "loan-changed" (the money would land on no loan)',[lcp.ok,lcp.code].join(),'false,loan-changed');
+    s.ok('the message says the loan was paused, finished or reduced and what to do; nothing written',/no active loan to go on any more/.test(lcp.message||'')&&/recalculate it and approve it again/.test(lcp.message||'')&&wr(lc)===lw0&&lc.db.get('payslips/'+lca.id).status==='approved'&&lc.db.get('employees/e1').loanBalance===12000,J([lcp.message,wr(lc)-lw0]));
+    // the loan record owes less than the payslip withholds: refused too
+    const lr=mkC({emp:EMPC({payCycle:'monthly',loanBalance:12000,loanMonthlyDeduction:4000}),loans:[CALCL()],slips:[]});
+    const lra=await lr.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    lr.db.put('loans/L2',Object.assign({},lr.db.get('loans/L2'),{remainingBalance:1000}));
+    const lrp=await PAY(lr,lra.id);
+    s.eq('the active loan has only 1000 left but 4000 is withheld: refused "loan-changed" (3000 would have no record)',[lrp.ok,lrp.code,lr.db.get('employees/e1').loanBalance].join(),'false,loan-changed,12000');
+    // Pay selected reports it as a skip, not a failure
+    const lps=mkC({emp:EMPC({payCycle:'monthly',loanBalance:12000,loanMonthlyDeduction:4000}),loans:[CALCL()],slips:[]});
+    await lps.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    lps.db.put('loans/L2',Object.assign({},lps.db.get('loans/L2'),{status:'paused'}));
+    const lpr=await lps.F.pindPaySelected(['e1'],{paidOn:'2026-12-17',handedOverBy:'Cashier One'});
+    s.ok('Pay selected, loan paused since the payslip was made: skipped with code loan-changed and the short reason, nothing failed',lpr.paid.length===0&&lpr.failed.length===0&&lpr.skipped.length===1&&lpr.skipped[0].code==='loan-changed'&&/loan changed since the payslip was made/.test(lpr.skipped[0].reason||''),J([lpr.skipped,lpr.failed]));
+    // recalculation after the pause: nothing is deducted, and it pays
+    await lc.F.pindUnapprove(lca.id,{expectedRev:lca.rev});
+    const lcb=await lc.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    const lcq=await PAY(lc,lcb.id);
+    s.eq('set back to a draft, recalculated (the paused loan takes 0) and paid',[lcb.slip.loanDeduction,lcq.ok,lc.db.get('employees/e1').loanBalance].join(),'0,true,12000');
+    // a normal calculated-loan payment is unchanged; a LEGACY loan with no active record still pays with the old note
+    const ok1=mkC({emp:EMPC({payCycle:'monthly',loanBalance:12000,loanMonthlyDeduction:4000}),loans:[CALCL()],slips:[]});
+    const ok1a=await ok1.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});const ok1p=await PAY(ok1,ok1a.id);
+    s.ok('an unchanged calculated loan: paid, 4000 off the loan (12000 -> 8000)',ok1p.ok&&ok1.db.get('loans/L2').remainingBalance===8000&&ok1.db.get('employees/e1').loanBalance===8000,J(ok1p.code));
+    const lg=mkC({emp:EMPC({payCycle:'monthly',loanBalance:4000,loanMonthlyDeduction:1000}),loans:[],slips:[]});
+    const lga=await lg.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});const lgp=await PAY(lg,lga.id);
+    s.ok('a payslip made with NO calculated loan (the balance has no loan record) is paid as before, with the "no active loan record" note',lgp.ok&&lgp.result.loanRest===1000&&lg.db.get('employees/e1').loanBalance===3000,J([lgp.code,lgp.result&&lgp.result.loanRest]));
+
     // ── Phase B and older payslips behave exactly as before ──
     const o=mkC({policyFile:false,slips:[Z(1000)]});
     const oa=await o.F.pindSaveSlip('e1','2026-11-01',{},{approve:true}),ob=await o.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
@@ -719,7 +821,7 @@ module.exports=async function(){
     // an earlier payslip of the person is not paid yet
     const eu=mkS({slips:[{_id:'fortnightly_x',id:'fortnightly_x',employeeId:'e1',cycle:'monthly',periodStart:'2026-10-01',periodEnd:'2026-10-31',month:'2026-10',status:'draft',employeeName:'Employee A'}]});
     await eu.open({employeeId:'e1',periodStart:'2026-11-01'});
-    s.ok('an earlier unpaid payslip is warned about, with its period',/An earlier payslip is not paid yet \(October 2026\)/.test(eu.text('ps-earlier-unpaid')||''));
+    s.ok('an earlier unpaid payslip is warned about, with its period, and told to pay it first',/An earlier payslip is not paid yet \(October 2026\) — pay it first: a payslip that carries loan or advance money cannot be paid before it/.test(eu.text('ps-earlier-unpaid')||''));
     const nu=mkS({});
     await nu.open({employeeId:'e1',periodStart:'2026-11-01'});
     s.ok('no earlier unpaid payslip: no warning',nu.byId('ps-earlier-unpaid')===null);

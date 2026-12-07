@@ -370,9 +370,38 @@ function pindCarryCandidateIds(empId,period,slipId,paid){
   ids.delete(slipId);
   return Array.from(ids);
 }
+/* The person's due periods that END BEFORE `period` and are not paid, from the plan over the paid payslips given: [{label,periodStart}], oldest
+   first. A period with no payslip counts; one that is only covered by a paid period of another cycle does not (the plan says so). */
+function _pindEarlierUnpaid(empId,period,paidList,empData,slipId){
+  try{
+    const base=allEmployees.find(e=>e&&e._id===empId);
+    if(!base||typeof pcorePersonPlan!=='function')return[];
+    const emp=Object.assign({},base,empData||{},{_id:empId});
+    const plan=pcorePersonPlan(_pindEmpFor(emp),paidList,_payTodayPkt(),_pindPol());
+    return plan.periods.filter(r=>r&&r.period&&r.period.periodEnd<period.periodStart&&(r.state==='due'||r.state==='upcoming')).map(r=>({label:r.period.label,periodStart:r.period.periodStart}));
+  }catch(_e){return[];}
+}
+/* Is anything in play that an out-of-order payment could take twice or lose? Yes when this payslip carries or is due a loan, advance or
+   purchases amount (or is short on one), when the person still has a loan or advance balance, or when an earlier unpaid payslip this page
+   holds withholds one. A person with none of those (nothing to deduct, no balance) is not blocked: whatever the order, no money is carried. */
+function _pindInPlay(dd,empData,early){
+  const n=v=>Math.round(Number(v)||0);
+  const f=(k,x)=>(dd&&dd[k]&&typeof dd[k]==='object')?n(dd[k][x]):0;
+  const car=(dd&&dd.carryIn&&typeof dd.carryIn==='object')?dd.carryIn:{};
+  if(n(car.loan)>0||n(car.purchases)>0)return true;
+  if(f('advance','due')>0||f('loan','due')>0||f('purchases','due')>0||f('loan','short')>0||f('purchases','short')>0)return true;
+  if(empData&&(n(empData.loanBalance)>0||n(empData.advanceBalance)>0))return true;
+  return(Array.isArray(allPayslips)?allPayslips:[]).some(x=>{
+    if(!x||x.status==='paid')return false;
+    const p=_payDocPeriod(x);
+    if(!p||!early.some(e=>e.periodStart===p.periodStart))return false;
+    const d=x.deductionDetail;
+    return n(x.advanceDeduction)>0||n(x.loanDeduction)>0||n(x.purchasingDeduction)>0||(d&&typeof d==='object'&&(['advance','loan','purchases'].some(k=>d[k]&&typeof d[k]==='object'&&(n(d[k].due)>0||n(d[k].short)>0))));
+  });
+}
 /* The carry-in a Phase C payslip would have if it were made NOW, against the one it holds. null = fine (not a Phase C payslip, or the
-   same two figures); else {message,short}. `paid` is the server list read before the transaction, `carrySnaps` the live copies. */
-function pindCarryProblem(live,slipId,empId,period,paid,carrySnaps){
+   same two figures); else {code,message,short}: 'earlier-unpaid' or 'carry-changed'. `paid` is the server list read before the transaction, `carrySnaps` the live copies. */
+function pindCarryProblem(live,slipId,empId,period,paid,carrySnaps,empData){
   const dd=live&&live.deductionDetail;
   if(!dd||typeof dd!=='object'||!Array.isArray(dd.order)||typeof ppolCarryIn!=='function')return null;   // Phase B and older: as it always was
   const liveById={};
@@ -381,12 +410,26 @@ function pindCarryProblem(live,slipId,empId,period,paid,carrySnaps){
   // the paid list as the server had it, with every re-read payslip replaced by its live state (one that is no longer paid drops out)
   const list=(paid||[]).filter(x=>x&&x.employeeId===empId&&x._id!==slipId&&!seen.has(x._id)).concat(
     Object.keys(liveById).map(k=>liveById[k]).filter(x=>x.employeeId===empId&&x.status==='paid'));
+  // Paying a period while an EARLIER one is still unpaid collects the same carried shortfall twice (both carry it, and the later one
+  // paid first never sees what the earlier one leaves) or loses the earlier one's shortfall. Refused, unless nothing at all is in play
+  // (see _pindInPlay). The earlier periods are the person's due periods as the plan lists them from the paid payslips just read, so a
+  // period with no payslip yet counts too. Checked first: it is the cause, a changed carry only the symptom.
+  const early=_pindEarlierUnpaid(empId,period,list,empData,slipId);
+  if(early.length&&_pindInPlay(dd,empData,early)){
+    const first=early[0],more=early.length>1?' (and '+(early.length-1)+' more)':'';
+    return{
+      code:'earlier-unpaid',
+      message:((live&&live.employeeName)||'This person')+"'s "+first.label+' is not paid yet'+more+'. This payslip carries loan or advance money that the earlier period also counts, so paying it first would take the same money twice or lose an earlier shortfall. Nothing was paid. Pay '+first.label+' first (or record it as paid), then come back to this one.',
+      short:first.label+' is not paid yet — pay the earlier period first'
+    };
+  }
   const now=ppolCarryIn(list,Object.assign({},period,{employeeId:empId}));
   const was=dd.carryIn&&typeof dd.carryIn==='object'?dd.carryIn:{};
   const wl=Math.max(0,Math.round(Number(was.loan)||0)),wp=Math.max(0,Math.round(Number(was.purchases)||0));
   if(wl===now.loan&&wp===now.purchases)return null;
   const f=n=>_hrmFmtPKR(n);
   return{
+    code:'carry-changed',
     message:'What this payslip carries from an earlier payslip is out of date: it says loan '+f(wl)+' and purchases '+f(wp)+', but the last paid payslip before it now leaves loan '+f(now.loan)+' and purchases '+f(now.purchases)+' unpaid. Nothing was paid. Open the payslip, set it back to a draft, recalculate it and approve it again (an earlier period should be paid first).',
     short:'carried amount changed — set it back to a draft, recalculate and approve again'
   };
@@ -452,7 +495,7 @@ async function pindPaySelected(rows,opts){
       if(slip.status!=='approved'){skip('not approved yet for '+found.row.period.label,'not-approved',slip._id);continue;}
       const r=await _pindPayCore(slip._id,{paidOn:pre.paidOn,handedOverBy:pre.handedOverBy,skipVariable:true});
       if(r.ok)out.paid.push({id:slip._id,employeeId:empId,name,net:(r.slip&&r.slip.netPayable)||0,notes:r.notes||[]});
-      else if(r.code==='already-paid'||r.code==='overlap'||r.code==='variable'||r.code==='balance-changed'||r.code==='carry-changed'||r.code==='paid-before-period'||r.code==='busy'||r.code==='not-approved')
+      else if(r.code==='already-paid'||r.code==='overlap'||r.code==='variable'||r.code==='balance-changed'||r.code==='carry-changed'||r.code==='earlier-unpaid'||r.code==='loan-changed'||r.code==='paid-before-period'||r.code==='busy'||r.code==='not-approved')
         skip(r.code==='variable'?'loan installment not entered':r.code==='busy'?'already being paid':(r.short||r.message),r.code,slip._id);
       else out.failed.push({id:slip._id,employeeId:empId,name,code:r.code,message:r.message});
     }
