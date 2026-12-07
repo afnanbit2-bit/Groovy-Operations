@@ -5942,6 +5942,68 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
   .por-field select{max-width:46vw}
 }
 /* po-registry END */
+/* phase-a-hcl START */
+.hcl-modal{max-width:760px}
+.hcl-note{margin:0 0 12px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);font-size:14px}
+.hcl-step{border-top:1px solid var(--border);padding:12px 0;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.hcl-step-h{font-weight:700;font-size:15px;color:var(--text)}
+.hcl-step-t,.hcl-t,.hcl-foot{font-size:13px;color:var(--muted)}
+.hcl-ok{font-size:14px;color:var(--accent-success)}
+.hcl-bad{font-size:14px;color:var(--accent-urgent);font-weight:600}
+.hcl-sum{font-size:15px;font-weight:700;color:var(--text)}
+.hcl-codes{display:flex;flex-direction:column;gap:2px;width:100%}
+.hcl-code{font-size:13px;color:var(--text);overflow-wrap:anywhere}
+.hcl-list{width:100%;font-size:13px;color:var(--text)}
+.hcl-list summary{cursor:pointer;font-weight:600;padding:4px 0}
+.hcl-list ul{margin:4px 0 0;padding-left:18px;max-height:240px;overflow-y:auto}
+.hcl-list li{overflow-wrap:anywhere;margin:2px 0}
+.hcl-phrase{padding:4px 8px;background:var(--soft);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px}
+#hcl-phrase{width:100%;max-width:360px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:14px}
+.hcl-btn{width:auto;padding:8px 16px;margin-top:0}
+.hcl-btn[disabled]{opacity:.5;cursor:not-allowed}
+.hcl-danger{background:var(--accent-urgent);color:var(--on-dark)}
+.hcl-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+@media (max-width:600px){.hcl-btn{min-height:44px}.hcl-actions .btn-outline{min-height:44px}}
+/* phase-a-hcl END */
+
+/* phase-a-payroll-history START */
+.phist{margin-top:4px}
+.phist-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.phist-title{font-size:19px;font-weight:700;color:var(--text)}
+.phist-record{width:auto;margin-top:0;padding:8px 16px}
+.phist-filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.phist-filter{display:flex;flex-direction:column;gap:4px;min-width:150px;flex:1 1 150px;max-width:260px}
+.phist-flabel{font-size:12px;color:var(--muted);font-weight:600}
+.phist-select{padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface);color:var(--text);min-width:0;width:100%}
+.phist-wrap{padding:0;overflow:auto;-webkit-overflow-scrolling:touch}
+.phist-table{width:100%;border-collapse:collapse;font-size:14px;min-width:980px}
+.phist-th{padding:10px 8px;text-align:left;font-size:12px;font-weight:700;color:var(--muted);background:var(--surface-2);border-bottom:1px solid var(--border);white-space:nowrap}
+.phist-td{padding:9px 8px;border-bottom:1px solid var(--border);color:var(--text);vertical-align:top}
+.phist-person{font-weight:600;min-width:130px;overflow-wrap:anywhere}
+.phist-period{white-space:nowrap}
+.phist-num{text-align:right;white-space:nowrap}
+.phist-net{font-weight:700}
+.phist-act{text-align:right;white-space:nowrap}
+.phist-status{display:inline-block;padding:2px 9px;border-radius:10px;font-size:12px;font-weight:700;white-space:nowrap}
+.phist-paid{background:var(--accent-success-soft);color:var(--accent-success)}
+.phist-out{background:var(--accent-warning-soft);color:var(--accent-warning)}
+.phist-draft{background:var(--surface-2);color:var(--muted)}
+.phist-note{margin-top:4px;font-size:12px;color:var(--muted);max-width:220px;overflow-wrap:anywhere}
+.phist-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px}
+.phist-count{font-size:13px;color:var(--muted)}
+.phist-error{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 14px;border-radius:10px;background:var(--accent-urgent-soft);color:var(--accent-urgent);font-size:14px;margin:0 0 12px}
+.phist-warn{padding:8px 12px;border-radius:8px;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:13px;margin:0 0 12px}
+/* integrator: the earlier-payment dialog keeps an (empty) cycle-warning line that fills in only when the cycle chosen differs from the person's own; empty it must not draw an amber bar */
+.phist-warn:empty{display:none}
+.phist-modal{max-width:640px}
+.phist-modal-back{z-index:1600}
+.phist-period-line{font-size:14px;font-weight:600;margin:8px 0}
+.phist-in{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;background:var(--surface);color:var(--text);box-sizing:border-box}
+.phist-hint{font-size:12px;color:var(--muted);margin-top:4px}
+.phist-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+.phist-save{width:auto;margin-top:0;padding:8px 16px}
+@media (max-width:600px){.phist-filter{max-width:none;flex:1 1 100%}.phist-modal-back{padding:12px 8px}}
+/* phase-a-payroll-history END */
 /* project-denim START (Dec 2026): Project Denim stage 1. Tokens only; every selector is .pd-. */
 .pd-wrap{max-width:1180px;margin:0 auto;padding:4px 0 24px}
 .pd-head{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:14px}

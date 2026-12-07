@@ -1203,6 +1203,48 @@ function _psFmt(n) {
   return 'PKR ' + (Number(n) || 0).toLocaleString('en-PK');
 }
 
+/* Payment-record block used INSTEAD of the attendance summary when a payslip
+   was recorded as paid outside the app. Occupies the same 74pt as the heading
+   (20) + the four tiles (54), so the earnings summary and everything below sit
+   exactly where they do on an ordinary payslip. Text only, never markup; no
+   Urdu is drawn (the payslip is a `minimal` document). Returns the new y. */
+function _psPaidOutsideBlock(doc, data, y, L, W) {
+  _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
+  doc.text('PAYMENT RECORD', L, y + 12);
+  y += 20;
+
+  var bg = _pc('#F8FAFC');
+  var border = _pc('#E2E8F0');
+  doc.setFillColor(bg[0], bg[1], bg[2]);
+  doc.roundedRect(L, y, W, 44, 4, 4, 'F');
+  doc.setDrawColor(border[0], border[1], border[2]);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(L, y, W, 44, 4, 4, 'S');
+
+  var paidOn = data.paidOn ? String(data.paidOn) : '';
+  var by = data.paidBy ? String(data.paidBy) : '';
+  var msg = 'Paid outside the app' + (paidOn ? ' on ' + paidOn : '') + '.' +
+            (by ? ' Recorded by ' + by + '.' : '');
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.body, PRINT_COLORS.text);
+  doc.text(_psClipLine(doc, msg, W - 20), L + 10, y + 18);
+
+  var note = data.paidOutsideNote ? String(data.paidOutsideNote).replace(/\s+/g, ' ').trim() : '';
+  if (note) {
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.greyAccent);
+    doc.text(_psClipLine(doc, 'How it was paid: ' + note, W - 20), L + 10, y + 33);
+  }
+  return y + 54;
+}
+
+/* One line of text cut with an ellipsis so it never runs past width w
+   (cut character by character, so a single very long word cannot spill). */
+function _psClipLine(doc, text, w) {
+  var t = String(text == null ? '' : text);
+  if (doc.getTextWidth(t) <= w) return t;
+  while (t.length > 1 && doc.getTextWidth(t + '…') > w) t = t.slice(0, -1);
+  return t.replace(/[\s·.,;:-]+$/, '') + '…';
+}
+
 function _renderPayslip(doc, data) {
   data = data || {};
   var sess = (typeof session !== 'undefined' && session) ? session : null;
@@ -1296,34 +1338,44 @@ function _renderPayslip(doc, data) {
   doc.__groovyY = y;
 
   // ── Attendance summary ────────────────────────────────────────────────
+  // A payslip recorded as paid OUTSIDE the app (data.paidOutside === true,
+  // set only by downloadPayslipPDF for a payslip stored with paidExternally)
+  // has no attendance, so the four tiles (which would read "0") are replaced
+  // by a payment-record block of exactly the same height: nothing below it
+  // moves. Without the flag the else-branch is the code that was here before,
+  // untouched apart from its indentation.
   y += 10;
-  _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
-  doc.text('ATTENDANCE SUMMARY', L, y + 12);
-  y += 20;
+  if (data.paidOutside === true) {
+    y = _psPaidOutsideBlock(doc, data, y, L, W);
+  } else {
+    _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
+    doc.text('ATTENDANCE SUMMARY', L, y + 12);
+    y += 20;
 
-  var attItems = [
-    { label: 'Present',   value: data.presentDays   || 0, color: '#14532D', bg: '#DCFCE7' },
-    { label: 'Late',      value: data.lateDays       || 0, color: '#92400E', bg: '#FEF3C7' },
-    { label: 'Late→Abs', value: data.lateAbsentEquivalent || 0, color: '#92400E', bg: '#FEF3C7' },
-    { label: 'Absent',    value: data.actualAbsentDays || 0, color: '#991B1B', bg: '#FEE2E2' }
-  ];
-  var boxW = (W - 18) / 4; // 6pt gap between boxes
-  for (var a = 0; a < 4; a++) {
-    var bx = L + a * (boxW + 6);
-    var bgC = _pc(attItems[a].bg);
-    doc.setFillColor(bgC[0], bgC[1], bgC[2]);
-    doc.roundedRect(bx, y, boxW, 44, 4, 4, 'F');
+    var attItems = [
+      { label: 'Present',   value: data.presentDays   || 0, color: '#14532D', bg: '#DCFCE7' },
+      { label: 'Late',      value: data.lateDays       || 0, color: '#92400E', bg: '#FEF3C7' },
+      { label: 'Late→Abs', value: data.lateAbsentEquivalent || 0, color: '#92400E', bg: '#FEF3C7' },
+      { label: 'Absent',    value: data.actualAbsentDays || 0, color: '#991B1B', bg: '#FEE2E2' }
+    ];
+    var boxW = (W - 18) / 4; // 6pt gap between boxes
+    for (var a = 0; a < 4; a++) {
+      var bx = L + a * (boxW + 6);
+      var bgC = _pc(attItems[a].bg);
+      doc.setFillColor(bgC[0], bgC[1], bgC[2]);
+      doc.roundedRect(bx, y, boxW, 44, 4, 4, 'F');
 
-    _setFont(doc, PRINT_FONTS.display, 'bold', 18, attItems[a].color);
-    var numStr = String(attItems[a].value);
-    var numW = doc.getTextWidth(numStr);
-    doc.text(numStr, bx + (boxW - numW) / 2, y + 22);
+      _setFont(doc, PRINT_FONTS.display, 'bold', 18, attItems[a].color);
+      var numStr = String(attItems[a].value);
+      var numW = doc.getTextWidth(numStr);
+      doc.text(numStr, bx + (boxW - numW) / 2, y + 22);
 
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.greyAccent);
-    var lblW = doc.getTextWidth(attItems[a].label);
-    doc.text(attItems[a].label, bx + (boxW - lblW) / 2, y + 36);
+      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.greyAccent);
+      var lblW = doc.getTextWidth(attItems[a].label);
+      doc.text(attItems[a].label, bx + (boxW - lblW) / 2, y + 36);
+    }
+    y += 54;
   }
-  y += 54;
   doc.__groovyY = y;
 
   // ── Earnings summary box ──────────────────────────────────────────────
@@ -1379,7 +1431,13 @@ function _renderPayslip(doc, data) {
   if (data.status === 'paid' && data.paidOn) {
     y += 8;
     _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9, PRINT_COLORS.greyAccent);
-    doc.text('Paid on ' + data.paidOn + (data.paidBy ? ' by ' + data.paidBy : ''), L + (W / 2), y + 6, { align: 'center' });
+    // Paid OUTSIDE the app: paidBy is whoever RECORDED the payment, not
+    // necessarily who paid it, so the generic "by <name>" is never printed
+    // (the PAYMENT RECORD block above already says "Recorded by"). No paidOn
+    // means this whole line is skipped, as for any payslip.
+    doc.text(data.paidOutside === true
+      ? 'Paid outside the app on ' + data.paidOn
+      : 'Paid on ' + data.paidOn + (data.paidBy ? ' by ' + data.paidBy : ''), L + (W / 2), y + 6, { align: 'center' });
     y += 14;
   }
 

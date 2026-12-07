@@ -500,7 +500,10 @@ module.exports=async function(){
     // QC fix wave 1 integration (16 Oct 2026), a deliberate change: js/production.js changed again (the void display) and carries qf1p
     // QC wave 2 (18 Oct 2026), a deliberate change: pos.js, ph-i18n.js and ph-mod-afloat.js changed again and carry qw2p / qw2i / qw2a
     // Oct 2026, a deliberate change: css/main.css changed again (the Store Accounts bank-book tabs) and carries bnkc
-    for(const [f,tag] of [['css/main.css','20261021bnkc'],['js/pos.js','20261018por8p'],['js/production.js','20261016qf1p'],['js/ph-i18n.js','20261018qw2i'],['js/ph-mod-afloat.js','20261018qw2a']])
+    // Phase A (7 Dec 2026), a deliberate change: css/main.css changed again (payroll history / cleanup blocks, merged with Project Denim) and its tag moves with it, so the
+    // tag is READ from index.html here instead of being pinned; the check is unchanged (it is loaded, and no other file shares the tag).
+    const _cssTag=(/\/css\/main\.css\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
+    for(const [f,tag] of [['css/main.css',_cssTag],['js/pos.js','20261018por8p'],['js/production.js','20261016qf1p'],['js/ph-i18n.js','20261018qw2i'],['js/ph-mod-afloat.js','20261018qw2a']])
       s.ok(f+' is loaded with ?v='+tag+' (a tag no other file uses)',IX.indexOf('/'+f+'?v='+tag+'"')>-1&&IX.split('?v='+tag+'"').length===2);
   }
 

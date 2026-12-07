@@ -959,6 +959,75 @@ async function _hrmPayPage(app){
   return page;
 }
 const _hrmPayWrap=h=>'<div style="max-width:520px;margin:16px 0;background:var(--surface);border-radius:14px">'+h+'</div>';
+// ── Phase A (Dec 2026): the History tab, the cleanup tool, the staff-directory rebuild and the Employees-page owner buttons ──────────────────────────
+// js/payroll-history.js, js/hrm-cleanup.js and js/staff-directory.js build their DOM with createElement/textContent, so these fragments run the REAL
+// modules over tests/ph-dom.js's small DOM (and the real js/hrm.js over the in-memory Firestore of tests/hrm-fake-db.js) and serialise the result.
+// tests/ph-dom.js's own toHtml drops inline styles and form properties (type, value, disabled, selected), and two of the three modules lay their
+// controls out with inline styles, so _paHtml below keeps them. Every name, id and amount is FAKE (the repo is public).
+function _paEsc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function _paHtml(n,sel){
+  if(n.nodeType===3)return _paEsc(n.nodeValue);
+  const t=n.tagName.toLowerCase();
+  let a='';
+  if(n.id)a+=' id="'+_paEsc(n.id)+'"';
+  if(n.className)a+=' class="'+_paEsc(n.className)+'"';
+  Object.keys(n._attrs||{}).forEach(k=>{if(k!=='id'&&k!=='class'&&k!=='style')a+=' '+k+'="'+_paEsc(n._attrs[k])+'"';});
+  if(typeof n.type==='string'&&n.type&&!(n._attrs&&n._attrs.type))a+=' type="'+_paEsc(n.type)+'"';
+  if(t==='option'){
+    if(n.value!=null)a+=' value="'+_paEsc(n.value)+'"';
+    if(n.selected||(sel!=null&&String(n.value)===String(sel)))a+=' selected';
+  }
+  if(t==='input'&&n.value)a+=' value="'+_paEsc(n.value)+'"';
+  if(typeof n.placeholder==='string'&&n.placeholder)a+=' placeholder="'+_paEsc(n.placeholder)+'"';
+  if(n.rows)a+=' rows="'+_paEsc(n.rows)+'"';
+  if(n.disabled)a+=' disabled';
+  const st=n.style||{};
+  const css=(st.cssText||'')+Object.keys(st).filter(k=>k!=='cssText'&&typeof st[k]==='string'&&st[k]).map(k=>';'+k.replace(/[A-Z]/g,c=>'-'+c.toLowerCase())+':'+st[k]).join('');
+  if(css)a+=' style="'+_paEsc(css)+'"';
+  const own=_paEsc(n._text||'')+(t==='textarea'&&n.value?_paEsc(n.value):'');
+  return'<'+t+a+'>'+own+n.children.map(c=>_paHtml(c,t==='select'?n.value:null)).join('')+'</'+t+'>';
+}
+// the in-flow copy of a position:fixed dialog: only its card (the .hrm-modal), the way the other hrm fragments draw theirs
+const _paCard=(dom,backId)=>{const b=dom.find(backId);return b?_hrmPayWrap(_paHtml(b.children[0])):'';};
+// The History tab's app: the real hrm.js over the processed 15-day fixture of _hrmPayApp, plus an earlier payment paid outside the app (with a long
+// note and a long name), the real js/payroll-history.js, and ph-dom.js installed as the document.
+async function _paHistApp(){
+  const vm=require('vm'),domkit=require('./ph-dom');
+  const app=await _hrmPayApp('processed');
+  app.run('allPayslips.push('+JSON.stringify({_id:'monthly_2026-11-01_E2',id:'monthly_2026-11-01_E2',payrollRunId:'monthly_2026-11-01',employeeId:'E2',
+    employeeName:'Fake Bravo Packer With A Rather Long Name To Wrap Onto Two Lines',designation:'Packer',department:'Operations',paygrade:'P1',cycle:'monthly',
+    periodStart:'2026-11-01',periodEnd:'2026-11-30',periodLabel:'November 2026',month:'2026-11',basicSalary:26000,monthlyBasic:26000,workingDays:null,presentDays:null,
+    lateDays:null,lateAbsentEquivalent:null,effectiveAbsentDays:null,actualAbsentDays:null,dailyRate:null,absentDeduction:0,grossSalary:26000,advanceDeduction:0,
+    loanDeduction:0,loanVariable:false,purchasingDeduction:0,otherDeductions:0,totalDeductions:0,netPayable:26000,status:'paid',paidVia:'outside',paidExternally:true,
+    paidOn:'2026-11-30',paidBy:'',recordedBy:'afnan',paidAt:Date.UTC(2026,10,30),recordedAt:Date.UTC(2026,11,10),
+    notes:'Paid by hand in November and signed for. This note is deliberately long so it has to wrap onto several lines inside the status column of the table.'})+')');
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/payroll-history.js'),'utf8'),app.ctx,{filename:'payroll-history.js'});
+  const dom=domkit.install(app.ctx);
+  // hrm.js's own tab strip (always on the page in the app) carries #payroll-earlier-btn, which stops the History view drawing a second button
+  const strip=dom.mk('button');strip.id='payroll-earlier-btn';dom.body.appendChild(strip);
+  return{app,dom};
+}
+// A snapshot of the eight collections for the cleanup tool: seed copies of two people (one with a payslip pointing at a copy, one holding notes), a
+// person whose copies carry a different name, a lone former employee and the active records. Everything FAKE.
+function _paCleanSnapshot(){
+  const base=Date.UTC(2026,5,3,6,0,0),dayOf=ms=>new Date(ms).toISOString().slice(0,10);
+  const act=(id,u,name)=>({id,name,username:u,designation:'Packer',department:'Operations',paygrade:'P1',basicSalary:25000,joinDate:'2025-01-15',phone:'0000-0000001',
+    cnic:'00000-0000000-0',address:'Fake Street 1',bankAccount:'FAKE0001',status:'active',k40UserId:'',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,
+    purchasingDeduction:0,notes:'',payCycle:'monthly',shiftStart:'09:00',shiftEnd:'17:00',createdBy:'Owner One',createdAt:Date.UTC(2026,4,1),updatedAt:Date.UTC(2026,5,1)});
+  const cp=(id,u,name,b,x)=>Object.assign({id,name,username:u,designation:'Packer',department:'Operations',paygrade:'P1',basicSalary:20000,joinDate:dayOf(b),phone:'',cnic:'',
+    address:'',bankAccount:'',status:'inactive',k40UserId:'',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,notes:'',createdBy:'system',
+    createdAt:b,updatedAt:b},x||{});
+  const emps=[],E=(id,d)=>emps.push({id,data:d});
+  E('ACT000000000000000001',act('ACT000000000000000001','emp-p','Employee P'));
+  for(let n=1;n<=6;n++)E('CPY0000000000000000P'+n,cp('CPY0000000000000000P'+n,'emp-p','Employee P',base+n*60000,n===6?{notes:'kept for the file'}:{}));
+  E('ACT000000000000000002',act('ACT000000000000000002','emp-q','Employee Q With A Rather Long Name That Has To Wrap Onto Several Lines Of The List'));
+  E('CPY0000000000000000Q1',cp('CPY0000000000000000Q1','emp-q','Employee Q',base+700000));
+  E('CPY0000000000000000Q2',cp('CPY0000000000000000Q2','emp-q','Employee Q',base+800000));
+  E('LON0000000000000000L1',cp('LON0000000000000000L1','emp-l','Employee L',base+900000));
+  const cols={employees:emps,payslips:[{id:'PS1',data:{employeeId:'CPY0000000000000000P5',employeeName:'Employee P',status:'paid'}}],loans:[],advance_requests:[],
+    increment_logs:[],payroll_runs:[],hrm_notifications:[],policy_change_log:[]};
+  return{ok:true,cols,failed:[],readAt:base};
+}
 
 // Project Denim stage 1 (Dec 2026): the REAL js/project-denim.js over tests/ph-dom.js's DOM and an in-memory Firestore: registry cards with seven waist
 // sizes and a negative (oversold) cell, a long title, a product not found in the catalog, the import panel with matched / possible badges, and the alerts.
@@ -4161,6 +4230,100 @@ const FRAGMENTS={
     W.loanNew();const neu=_hrmPayWrap(app.bodyHtml('hrm-modal-back'));W.hrmCloseModal();
     W.loanShowHistory('L1');const hist=_hrmPayWrap(app.bodyHtml('hrm-modal-back'));W.hrmCloseModal();
     return '<i data-hrm-fields="1" hidden></i>'+page+neu+hist;
+  },
+  // Phase A (Dec 2026), payroll History: the Payroll page's Pay run / History tab strip (with the owners' "Record earlier payment"), the filters and the
+  // table of js/payroll-history.js — a 15-day payslip, a paid one, a legacy monthly slip with no cycle fields and an EARLIER PAYMENT paid outside the app
+  // (the amber "Paid outside the app" badge, a long note, a long name). The table has a 980px minimum width and scrolls inside its card, so at 420px
+  // its right-hand Reprint buttons are legitimately off-screen (the documented false hit): this one runs at the two desktop widths, the next fragment
+  // measures the rest of the view at all three.
+  'hrm payroll — History tab: tab strip, filters and the table with an outside payment':async()=>{
+    const {app,dom}=await _paHistApp();
+    app.run("_payrollView='history'");
+    const page=app.run('renderPayrollPage()');
+    const host=dom.mk('div');dom.body.appendChild(host);
+    app.ctx.phistRender(host);
+    return{widths:[1900,1280],html:'<i data-hrm-fields="1" hidden></i>'+page.replace('<div id="payroll-history-host"><div class="empty">Loading history…</div></div>','<div id="payroll-history-host">'+_paHtml(host)+'</div>')};
+  },
+  // ...and what the rest of the History view can say, at 420px as well: the tab strip, a failed read with its Retry (never "No payslips yet"), an
+  // offline copy, a filter that matches nothing, and the "record an earlier payment" dialog with an employee chosen and a refusal showing.
+  'hrm payroll — History tab: read error, offline copy, an empty filter and the earlier-payment dialog':async()=>{
+    const {app,dom}=await _paHistApp();
+    const rm=app.ctx.document.createElement;
+    app.ctx.document.createElement=t=>{const n=rm(t);n.remove=function(){if(this.parentNode)this.parentNode.removeChild(this);};return n;};
+    app.run("_payrollView='history'");
+    const page=app.run('renderPayrollPage()');
+    const strip=page.replace(/<div id="payroll-history-host">[\s\S]*$/,'');
+    const part=()=>{const h=dom.mk('div');dom.body.appendChild(h);app.ctx.phistRender(h);return'<div class="ph-canvas">'+_paHtml(h)+'</div>';};
+    app.run("payslipsLoadError='Missing or insufficient permissions'");
+    const err=part();
+    app.run("payslipsLoadError=null;payslipsFromCache=true;_phistState.cycle='weekly';_phistState.status='paid'");
+    const none=part();
+    app.run("payslipsFromCache=false;_phistState.cycle='';_phistState.status=''");
+    app.ctx.payRecordEarlierPayment();
+    const back=dom.find('phist-earlier-back'),ins=dom.byClass(back,'phist-in');
+    ins[0].value='E2';dom.dispatch(ins[0],'change');         // employee: Fake Bravo, so the cycle follows the person and a period line shows
+    ins[2].value='2026-12-05';dom.dispatch(ins[2],'change');
+    const save=dom.byClass(back,'phist-save')[0];
+    dom.click(save);                                          // net left empty: the dialog refuses and says why
+    for(let i=0;i<20;i++)await new Promise(r=>setImmediate(r));
+    return'<i data-hrm-fields="1" hidden></i>'+strip+err+none+_paCard(dom,'phist-earlier-back');
+  },
+  // Phase A (Dec 2026), the duplicate-record cleanup tool (js/hrm-cleanup.js): the modal's three steps. The real module over ph-dom.js; the plan is the
+  // real hclPlan over a fake snapshot. States: the dry run with its counts, the lists and the confirm step (button off); the confirm step with the
+  // phrase typed exactly (button on); a read that failed ("Cannot decide", no confirm step); and a run that stopped, with its skipped list.
+  'hrm — Clean up duplicate records: dry run, confirm step, a failed read and a finished run':async()=>{
+    const domkit=require('./ph-dom');
+    const app=loadApp({files:['js/hrm-cleanup.js'],currentPage:'hrm-employees',session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});
+    const dom=domkit.install(app.ctx);
+    const rm=app.ctx.document.createElement;
+    app.ctx.document.createElement=t=>{const n=rm(t);n.remove=function(){if(this.parentNode)this.parentNode.removeChild(this);};return n;};
+    const snap=_paCleanSnapshot();
+    app.ctx.__snap=snap;
+    app.run("window.hclOpen();_hclS.snapshot=__snap;_hclS.exportInfo={name:'groovy-employees-export-2026-12-10-1300-PKT.json',hash:'1a2b3c4d5e6f7',count:__snap.cols.employees.length,saved:true};"
+      +"_hclS.plan=hclPlan(__snap);_hclS.note='Dry run done. Nothing has been changed.';_hclRender()");
+    const n=app.run('_hclS.plan.deletable.length');
+    if(!(n>0&&app.run('_hclS.plan.refused.length')>0))throw new Error('the cleanup fixture must have deletable and refused records, got '+n);
+    const grab=()=>_paCard(dom,'hcl-back').replace(/<details class="hcl-list">/g,'<details class="hcl-list" open>');   // the lists are drawn open: closed, their rows are not laid out and nothing measures them
+    const a=grab();
+    app.run('_hclS.phrase=hclPhrase(_hclS.plan.deletable.length);_hclRender()');
+    const b=grab();
+    const bad=_paCleanSnapshot();bad.failed=[{col:'payslips',message:'answered from this device\'s offline copy, not the server'}];delete bad.cols.payslips;
+    app.ctx.__bad=bad;
+    app.run("_hclS.snapshot=__bad;_hclS.plan=hclPlan(__bad);_hclS.phrase='';_hclS.note='Exported — but payslips could not be read, so the next step cannot decide anything.';_hclRender()");
+    const c=grab();
+    app.run("_hclS.plan=null;_hclS.snapshot=null;_hclS.exportInfo=null;_hclS.note='';_hclS.result={ok:false,code:'stopped',message:'Stopped after 1 of 2 chunks: the second chunk was refused (permission). 100 deleted.',"
+      +"deleted:[],skipped:[{id:'CPY0000000000000000P3',reason:'changed since the export (a person edited it)'},{id:'CPY0000000000000000Q1',reason:'its keeper is no longer there'}],directoryFailed:2,receipt:{}};_hclRender()");
+    const d=grab();
+    return'<i data-hrm-fields="1" hidden></i>'+a+b+c+d;
+  },
+  // Phase A (Dec 2026), the staff-directory rebuild (js/staff-directory.js): the owners' modal as it opens (with the "could not be updated this session"
+  // line), after a Check (the seven count lines and "Apply 7 changes" on), and when a batch was refused (the red status). The real module over ph-dom.js.
+  'hrm — Rebuild staff directory: the dialog, after a check and after a refused batch':async()=>{
+    const domkit=require('./ph-dom');
+    const app=loadApp({files:['js/staff-directory.js'],currentPage:'hrm-employees',session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});
+    const dom=domkit.install(app.ctx);
+    const rm=app.ctx.document.createElement;
+    app.ctx.document.createElement=t=>{const n=rm(t);n.remove=function(){if(this.parentNode)this.parentNode.removeChild(this);};return n;};
+    app.run("sdStale.add('E1');sdStale.add('E2');window.sdRebuildOpen()");
+    const grab=()=>_paCard(dom,'sd-modal-back');
+    const a=grab();
+    app.run("_sdRbPaint({counts:{missing:3,drift:2,deactivate:1,orphans:1,unchanged:40,inactiveNoEntry:12,skipped:1}});_sdRb.btnApply.disabled=false;_sdRb.btnApply.textContent='Apply 7 changes';"
+      +"_sdRbSay('Checked. Nothing has been written yet.')");
+    const b=grab();
+    app.run("_sdRbSay('Stopped at batch 2 of 3: Missing or insufficient permissions. Nothing after it was written. (10 written, 0 removed so far.)',true)");
+    const c=grab();
+    return'<i data-hrm-fields="1" hidden></i>'+a+b+c;
+  },
+  // Phase A (Dec 2026), the Employees page: the owners' two buttons ("Clean up duplicate records", "Rebuild staff directory") beside + Add Employee, under
+  // the duplicate banner, as afnan — and as Mustafa (a manager), who must see neither. The real hrm.js with the cleanup and directory modules loaded so the
+  // buttons exist. The grid of employees is the app's own.
+  'hrm — Employees page: the owner buttons beside Add Employee':()=>{
+    const emp=(id,name,u,x)=>Object.assign({_id:id,id,name,username:u,designation:'Packer',department:'Operations',paygrade:'P1',basicSalary:25000,joinDate:'2025-01-15',status:'active',
+      k40UserId:'',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,payCycle:'monthly'},x||{});
+    const emps=[emp('E1','Fake Alpha Clerk','e1'),emp('E2','Fake Bravo Packer With A Rather Long Name To Wrap Onto Two Lines','e2'),emp('E3','Fake Bravo Packer With A Rather Long Name To Wrap Onto Two Lines','e2',{status:'inactive'})];
+    const make=(u,role)=>loadApp({files:['js/hrm.js','js/hrm-cleanup.js','js/staff-directory.js'],currentPage:'hrm-employees',session:{uid:'u1',u,name:u,role,email:u+'@groovy.op'},
+      globals:{hrmPolicies:null,_icon:()=> '',allEmployees:emps,allPayslips:[],hrmDataLoaded:true,_empFilterQ:'',_empFilterDept:'',_empFilterPay:'',_empFilterPending:false}}).run('renderHRMEmployeesPage()');
+    return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+make('afnan','owner')+'<hr>'+make('mustafa','manager'));
   },
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',

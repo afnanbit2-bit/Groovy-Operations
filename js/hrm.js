@@ -4,40 +4,6 @@
    window by the bootstrap module in index.html before __bootApp() runs.
    Code is byte-identical to the original single-file index.html. */
 
-const EMPLOYEES_SEED=[
-  { name:"Abbas Akhlaq", username:"abbas", designation:"Washing/Rider", department:"Washing", paygrade:"P1", basicSalary:30000, k40UserId:"9", advanceBalance:10000, loanBalance:0, loanMonthlyDeduction:0 },
-  { name:"Rehan Ahmed", username:"rehan", designation:"Cutting/Printing Ops", department:"Cutting", paygrade:"P3", basicSalary:50000, k40UserId:"27", advanceBalance:0, loanBalance:0 },
-  { name:"Umair", username:"umair", designation:"Fulfillment Manager", department:"Operations", paygrade:"P3", basicSalary:60000, k40UserId:"8", advanceBalance:5000, loanBalance:50000, loanMonthlyDeduction:5000 },
-  { name:"Imran Masi", username:"imran", designation:"Office Boy", department:"Operations", paygrade:"P2", basicSalary:40000, k40UserId:"7", advanceBalance:5000, loanBalance:25000, loanMonthlyDeduction:0 },
-  { name:"Shahid Qureshi", username:"shahid", designation:"Stitching Manager", department:"Stitching", paygrade:"P3", basicSalary:65000, k40UserId:"14", advanceBalance:15000, loanBalance:10000 },
-  { name:"Waqas Ahmed", username:"waqas", designation:"Stitching QC", department:"Stitching", paygrade:"P2", basicSalary:55000, k40UserId:"13", advanceBalance:0, loanBalance:50000, loanMonthlyDeduction:0 },
-  { name:"Ayaz", username:"ayaz", designation:"Loader", department:"Operations", paygrade:"P1", basicSalary:32000, k40UserId:"28", advanceBalance:5000, loanBalance:10000 },
-  { name:"Jawad", username:"jawad", designation:"QC Ops", department:"QC", paygrade:"P1", basicSalary:30000, k40UserId:"20", advanceBalance:0, loanBalance:3000 },
-  { name:"Noman Jameel", username:"noman", designation:"QC Final Manager", department:"QC", paygrade:"P3", basicSalary:50000, k40UserId:"23", advanceBalance:20000, loanBalance:50000 },
-  { name:"Usman", username:"usman", designation:"QC Ops", department:"QC", paygrade:"P2", basicSalary:35000, k40UserId:"21", advanceBalance:0, loanBalance:3000 },
-  { name:"Faizan", username:"faizan", designation:"QC Final Packing", department:"QC", paygrade:"P1", basicSalary:32000, k40UserId:"17", advanceBalance:0, loanBalance:0 },
-  { name:"Haris Basheer", username:"haris", designation:"QC Manager", department:"QC", paygrade:"P2", basicSalary:40000, k40UserId:"19", advanceBalance:22000, loanBalance:14000 },
-  { name:"Hamza", username:"hamza", designation:"CSR", department:"Operations", paygrade:"P3", basicSalary:65000, k40UserId:"4", advanceBalance:0, loanBalance:2000 },
-  { name:"Faisal Mehar", username:"faisal", designation:"Return Management", department:"Operations", paygrade:"P3", basicSalary:50000, k40UserId:"12", advanceBalance:0, loanBalance:0 },
-  { name:"Kashif", username:"kashif", designation:"Loader", department:"Operations", paygrade:"P2", basicSalary:40000, k40UserId:"25", advanceBalance:20000, loanBalance:0 },
-  { name:"Daniyal Tufail", username:"daniyal", designation:"Marketing Ops", department:"Marketing", paygrade:"P3", basicSalary:50000, k40UserId:"3", advanceBalance:0, loanBalance:20000 },
-  { name:"Abdul Basit", username:"abdulbasit", designation:"QC Final Packing", department:"QC", paygrade:"P2", basicSalary:35000, k40UserId:"31", advanceBalance:0, loanBalance:15000 },
-  { name:"Gulam Mustafa", username:"mustafa", designation:"Ecom Manager", department:"Operations", paygrade:"P5", basicSalary:145000, k40UserId:"2", advanceBalance:0, loanBalance:0 },
-  { name:"Fawad", username:"fawad", designation:"Fulfillment Ops", department:"Operations", paygrade:"P2", basicSalary:35000, k40UserId:"10", advanceBalance:2000, loanBalance:5000 },
-  { name:"Raees", username:"raees", designation:"Store Manager", department:"Store", paygrade:"P3", basicSalary:50000, k40UserId:"16", advanceBalance:0, loanBalance:18000 },
-  { name:"Umar", username:"umar", designation:"Rider", department:"Delivery", paygrade:"P1", basicSalary:40000, k40UserId:"8", advanceBalance:0, loanBalance:0 },
-  { name:"Abdul Rafay", username:"rafay", designation:"Fulfillment Ops", department:"Operations", paygrade:"P1", basicSalary:30000, k40UserId:"29", advanceBalance:0, loanBalance:0 },
-  { name:"AbdulSami", username:"abdulsami", designation:"CSR", department:"Operations", paygrade:"P3", basicSalary:50000, k40UserId:"5", advanceBalance:0, loanBalance:0 },
-  { name:"Ayaan", username:"ayaan", designation:"Fulfillment Ops", department:"Operations", paygrade:"P1", basicSalary:25000, k40UserId:"33", advanceBalance:0, loanBalance:0 },
-  { name:"Zohaib", username:"zohaib", designation:"Cutting & Bundling", department:"Cutting", paygrade:"P1", basicSalary:25000, k40UserId:"34", advanceBalance:5000, loanBalance:0 },
-  { name:"Hassan", username:"hassan", designation:"CSR", department:"Operations", paygrade:"P1", basicSalary:26000, k40UserId:"26", advanceBalance:0, loanBalance:0 },
-  { name:"Noreen", username:"noreen", designation:"QC Ops", department:"QC", paygrade:"P2", basicSalary:35000, k40UserId:"18", advanceBalance:0, loanBalance:0 },
-  { name:"Asghar Ali", username:"asghar", designation:"Printing Manager", department:"Printing", paygrade:"P2", basicSalary:40000, k40UserId:"6", advanceBalance:0, loanBalance:0 },
-  { name:"Afnan", username:"afnan", designation:"Co-Founder", department:"Management", paygrade:"P5", basicSalary:0, k40UserId:"", advanceBalance:0, loanBalance:0 },
-  { name:"Ammar", username:"ammar", designation:"Co-Founder", department:"Management", paygrade:"P5", basicSalary:0, k40UserId:"", advanceBalance:0, loanBalance:0 },
-  { name:"Arfat", username:"arfat", designation:"Advisory", department:"Management", paygrade:"P4", basicSalary:0, k40UserId:"", advanceBalance:0, loanBalance:0 }
-];
-
 const HRM_DEFAULT_POLICIES={
   workingDaysPerMonth:30,
   defaultShiftStart:"09:00",
@@ -56,44 +22,6 @@ const HRM_DEFAULT_POLICIES={
   autoIncrementActive:false
 };
 
-async function seedEmployeesIfEmpty(){
-  try{
-    const snap=await getDocs(collection(db,'employees'));
-    if(!snap.empty)return false;
-    const today=new Date().toISOString().split('T')[0];
-    const batch=writeBatch(db);
-    for(const e of EMPLOYEES_SEED){
-      const docRef=doc(collection(db,'employees'));
-      batch.set(docRef,{
-        id:docRef.id,
-        name:e.name,
-        username:e.username,
-        designation:e.designation,
-        department:e.department,
-        paygrade:e.paygrade,
-        basicSalary:e.basicSalary||0,
-        joinDate:e.joinDate||today,
-        phone:e.phone||'',
-        cnic:e.cnic||'',
-        address:e.address||'',
-        bankAccount:e.bankAccount||'',
-        status:'active',
-        k40UserId:e.k40UserId||'',
-        advanceBalance:e.advanceBalance||0,
-        loanBalance:e.loanBalance||0,
-        loanMonthlyDeduction:e.loanMonthlyDeduction||0,
-        purchasingDeduction:e.purchasingDeduction||0,
-        notes:e.notes||'',
-        createdBy:(session&&session.name)||'system',
-        createdAt:Date.now(),
-        updatedAt:Date.now()
-      });
-    }
-    await batch.commit();
-    return true;
-  }catch(e){console.warn('seedEmployees failed:',e.message);return false;}
-}
-
 async function seedHRMPoliciesIfEmpty(){
   try{
     const ref=doc(db,'hrm_policies','main');
@@ -106,7 +34,6 @@ async function seedHRMPoliciesIfEmpty(){
 
 async function loadHRMData(){
   try{
-    await seedEmployeesIfEmpty();
     await seedHRMPoliciesIfEmpty();
     const[empSnap,polSnap,incSnap]=await Promise.all([
       getDocs(collection(db,'employees')),
@@ -427,6 +354,52 @@ function _isProvisionalJoinDate(emp,seedDate){
   return seedDate!=null&&emp.joinDate===seedDate;
 }
 
+// ── Phase A hooks (employee data hygiene) ───────────────────
+// Everything here is OPTIONAL wiring into files that load AFTER hrm.js
+// (js/staff-directory.js, js/hrm-cleanup.js). Every call is typeof-guarded,
+// best effort, and can never fail or delay the employee write it follows.
+const _HRMA_TOOL_USERS=['afnan','ammar'];   // by USERNAME (not role); mirrors HCL_USERS in js/hrm-cleanup.js
+function _hrmAToolUser(){return !!(typeof session!=='undefined'&&session&&_HRMA_TOOL_USERS.indexOf(session.u)>=0);}
+
+// Employees-page buttons: "Clean up duplicate records" (hclOpen) and
+// "Rebuild staff directory" (sdRebuildOpen). Each is drawn only when its
+// function exists and the signed-in user is afnan or ammar. Handlers are
+// static strings (no data is interpolated).
+function _hrmAToolsHTML(){
+  if(!_hrmAToolUser())return'';
+  let h='';
+  if(typeof window.hclOpen==='function'||typeof hclOpen==='function')h+=`<button class="btn-outline" id="hrm-clean-btn" onclick="window.hclOpen()" style="font-size:14px;width:auto;padding:8px 16px;margin-top:0">Clean up duplicate records</button>`;
+  if(typeof window.sdRebuildOpen==='function'||typeof sdRebuildOpen==='function')h+=`<button class="btn-outline" id="hrm-sd-rebuild-btn" onclick="window.sdRebuildOpen()" style="font-size:14px;width:auto;padding:8px 16px;margin-top:0">Rebuild staff directory</button>`;
+  return h;
+}
+
+// Staff-directory sync after an employee write (decisions Q4). The employee
+// write has ALREADY committed when this runs; the directory write is a
+// second, best-effort write. Returns a promise that never rejects and
+// resolves to sdSync's answer ({ok,...}) or null when js/staff-directory.js
+// is not loaded. Callers do NOT await it on the save path.
+function _hrmASdSync(empId,emp){
+  if(typeof sdSync!=='function')return Promise.resolve(null);
+  try{
+    return Promise.resolve(sdSync(empId,emp)).then(r=>r,e=>({ok:false,error:(e&&e.message)||String(e)}));
+  }catch(e){return Promise.resolve({ok:false,error:(e&&e.message)||String(e)});}
+}
+function _hrmASdRemove(empId){
+  if(typeof sdRemove!=='function')return Promise.resolve(null);
+  try{
+    return Promise.resolve(sdRemove(empId)).then(r=>r,e=>({ok:false,error:(e&&e.message)||String(e)}));
+  }catch(e){return Promise.resolve({ok:false,error:(e&&e.message)||String(e)});}
+}
+// One toast for a failed directory write. `what` = 'updated' | 'removed'.
+function _hrmASdFailToast(what,r,count){
+  if(!r||r.ok!==false)return;
+  const msg=(r.error||r.code||'unknown error');
+  const n=(count&&count>1)?` (${count} records)`:'';
+  try{
+    showToast(`Saved. Staff directory not ${what}${n}: ${msg}. Rebuild it from Employees ▸ Rebuild staff directory.`,true);
+  }catch(e){}
+}
+
 function renderHRMEmployeesPage(){
   if(!session||!['owner','manager'].includes(session.role)){
     return'<div class="empty">Owners and managers only.</div>';
@@ -478,6 +451,7 @@ function renderHRMEmployeesPage(){
       ${paygrades.map(p=>`<option value="${p}" ${_empFilterPay===p?'selected':''}>${p}</option>`).join('')}
     </select>
     <button class="btn-primary" onclick="window.hrmAddEmployee()" style="font-size:14px;width:auto;padding:8px 16px;margin-top:0">+ Add Employee</button>
+    ${_hrmAToolsHTML()}
   </div>
   <div id="emp-grid-wrap">${_renderEmpGrid()}</div>`;
 }
@@ -580,6 +554,14 @@ window.hrmDeactivateDuplicates=async function(){
       e.status='inactive';
     }
     await batch.commit();
+    // Phase A: keep the staff directory in step (best effort, after the commit;
+    // never awaited by the dedupe; ONE toast if any directory write failed).
+    if(typeof sdSync==='function'){
+      Promise.all(toDeactivate.map(e=>_hrmASdSync(e._id,e))).then(rs=>{
+        const bad=rs.filter(r=>r&&r.ok===false);
+        if(bad.length)_hrmASdFailToast('updated',bad[0],bad.length);
+      });
+    }
     await logActivity('Employees deduped',`${toDeactivate.length} duplicate record(s) deactivated`);
     showToast(`Deactivated ${toDeactivate.length} duplicate${toDeactivate.length===1?'':'s'} ✓`);
     const m=document.getElementById('main-content');
@@ -764,6 +746,9 @@ window.hrmSaveEmployee=async function(id){
       const i=allEmployees.findIndex(e=>e._id===id);
       if(i>=0)allEmployees[i]={...allEmployees[i],...data};
       showToast('Employee updated ✓');
+      // Phase A: directory mirror (also covers deactivate / reactivate, which are
+      // status edits in this form). Fire-and-forget; a failure only toasts.
+      if(typeof sdSync==='function'){const _m=i>=0?allEmployees[i]:{...data,_id:id};_hrmASdSync(id,_m).then(r=>_hrmASdFailToast('updated',r));}
     } else {
       data.createdBy=session.name;
       data.createdAt=Date.now();
@@ -772,6 +757,7 @@ window.hrmSaveEmployee=async function(id){
       await setDoc(ref,data);
       allEmployees.push({...data,_id:ref.id});
       showToast('Employee created ✓');
+      if(typeof sdSync==='function')_hrmASdSync(ref.id,{...data,_id:ref.id}).then(r=>_hrmASdFailToast('updated',r));
     }
     window.hrmCloseModal();
     if(currentPage==='hrm-employees'){const w=document.getElementById('emp-grid-wrap');if(w)w.innerHTML=_renderEmpGrid();}
@@ -794,6 +780,9 @@ window.hrmDeleteEmployee=async function(id){
   try{
     await deleteDoc(doc(db,'employees',id));
     allEmployees=allEmployees.filter(x=>x._id!==id);
+    // Phase A: remove the directory entry AFTER the employee doc is gone (the
+    // rule only allows the delete once the employee no longer exists). Best effort.
+    if(typeof sdRemove==='function')_hrmASdRemove(id).then(r=>{if(r&&r.ok===false){try{showToast(`Deleted. Staff directory entry not removed: ${r.error||r.code||'unknown error'}. Rebuild it from Employees ▸ Rebuild staff directory.`,true);}catch(_e){}}});
     await logActivity('Employee deleted',`${e.name} (${e.username})`);
     showToast(`${e.name} deleted ✓`);
     window.hrmCloseModal();
@@ -1675,16 +1664,26 @@ window.attendanceSetMonth=function(key){
 // HRM Session 3 — Payroll Engine
 // ───────────────────────────────────────────────────────────
 
+// Phase A (Q6): the payslips read used to swallow its own failure, so a refused
+// or offline read looked like "no payslips". These two globals make that
+// visible to the History tab (js/payroll-history.js) WITHOUT changing what the
+// loader resolves to, what it assigns, or when payrollDataLoaded is set:
+//   payslipsLoadError  - the read's error message, or null when it succeeded
+//   payslipsFromCache  - true when the answer came from the offline cache only
+let payslipsLoadError=null,payslipsFromCache=false;
 async function loadPayrollData(){
   try{
+    let _slipsErr=null;
     const[runsSnap,slipsSnap]=await Promise.all([
       getDocs(query(collection(db,'payroll_runs'),orderBy('month','desc'))).catch(()=>({docs:[]})),
-      getDocs(collection(db,'payslips')).catch(()=>({docs:[]}))
+      getDocs(collection(db,'payslips')).catch(e=>{_slipsErr=(e&&e.message)||String(e||'read failed');return{docs:[]};})
     ]);
     allPayrollRuns=runsSnap.docs.map(d=>({...d.data(),_id:d.id}));
     allPayslips=slipsSnap.docs.map(d=>({...d.data(),_id:d.id}));
+    payslipsLoadError=_slipsErr;
+    payslipsFromCache=!_slipsErr&&!!(slipsSnap&&slipsSnap.metadata&&slipsSnap.metadata.fromCache===true);
     payrollDataLoaded=true;
-  }catch(e){console.warn('loadPayrollData failed:',e.message);}
+  }catch(e){payslipsLoadError=(e&&e.message)||String(e||'read failed');console.warn('loadPayrollData failed:',e.message);}
 }
 
 function _payrollMonthLabel(monthKey){
@@ -1836,6 +1835,23 @@ function _payRunStatus(run,slips){
   return run.status==='paid'?'paid':'processed';
 }
 // An employee's PAID payslips that overlap `period`, other than the run being worked on.
+// A payslip recorded as paid OUTSIDE the app (js/payroll-history.js, "Record an
+// earlier payment"): stored paid, with no attendance (those fields are null)
+// and marked paidExternally:true (plus paidVia:'outside', which is only a label).
+// Used only to DISPLAY it honestly (dashes, not zeros) and to label it; no
+// calculation reads it. STRICT: only the boolean true counts, the same field the
+// rules and the History view (_phistIsOutside) key on; paidVia alone, 'true' or 1
+// make an ordinary slip.
+function _payIsOutside(s){return!!s&&s.paidExternally===true;}
+// The PAID payslips of one employee for exactly this period (not overlaps).
+function _paySamePeriodPaid(employeeId,period,slips){
+  return(slips||[]).filter(s=>{
+    if(!s||s.employeeId!==employeeId||s.status!=='paid')return false;
+    const sp=_payDocPeriod(s);
+    return !!sp&&_paySamePeriod(sp,period);
+  });
+}
+
 function _payPaidOverlaps(employeeId,period,slips){
   return(slips||[]).filter(s=>{
     if(!s||s.employeeId!==employeeId||s.status!=='paid')return false;
@@ -1925,6 +1941,18 @@ async function _computePayrollForPeriod(period,opts){
     if(!opts.paidSlips)return true;
     const hits=_payPaidOverlaps(e._id,period,opts.paidSlips);
     if(hits.length)skipped.push({employeeId:e._id,employeeName:e.name,overlaps:hits.map(h=>({slipId:h._id,periodLabel:_payDocPeriod(h).label}))});
+    // Phase A (owner decision 10): the LIVE PREVIEW (which only runs while no run
+    // exists for the period) also leaves out a person already PAID for exactly
+    // this period, e.g. an earlier payment recorded outside the app. Opt-in
+    // (opts.skipPaidSamePeriod, passed by the preview only): processing keeps its
+    // own handling, where a paid same-period payslip is kept and counted in the run.
+    if(!hits.length&&opts.skipPaidSamePeriod){
+      const same=_paySamePeriodPaid(e._id,period,opts.paidSlips);
+      if(same.length){
+        skipped.push({employeeId:e._id,employeeName:e.name,reason:'paid',overlaps:same.map(h=>({slipId:h._id,periodLabel:_payDocPeriod(h).label}))});
+        return false;
+      }
+    }
     return !hits.length;
   }).map(e=>{
     const att=summary&&summary.byEmp&&summary.byEmp[e._id];
@@ -1955,6 +1983,9 @@ async function _computePayrollForMonth(monthKey){
 // Which cycle and which period the page shows. They live here (not in
 // shared.js) and survive every re-render; an empty key = the current period.
 let _payrollCycle='monthly',_payrollPeriodKey='';
+// Phase A (Q6): which view of the Payroll page is showing - 'run' (today's page,
+// unchanged) or 'history' (js/payroll-history.js). Phase B adds more views here.
+let _payrollView='run';
 let _payRenderSeq=0,_payProcessBusy=false;
 const _PAY_TX_MAX=450; // one Firestore transaction carries at most 500 writes
 
@@ -1981,8 +2012,10 @@ function _payWarningLines(period,w){
   const n=(w.noPunchDays||[]).length;
   if(n)out.push(`${n} working day${n===1?'':'s'} in this period ${n===1?'has':'have'} no attendance for anyone: ${w.noPunchDays.map(_payDayShort).join(', ')}. Every tracked employee is counted absent on ${n===1?'that day':'those days'}.`);
   if(w.notFinished)out.push(`${period.label} isn't over yet — it ends ${_payDayShort(period.periodEnd)}. Today counts as a working day, so anyone who hasn't punched in yet is counted absent.`);
-  const sk=w.skipped||[];
+  const sk=(w.skipped||[]).filter(x=>x.reason!=='paid');
   if(sk.length)out.push(`Skipped — already paid for an overlapping period: ${sk.map(x=>`${x.employeeName||'—'} (${x.overlaps.map(o=>o.periodLabel).join(', ')})`).join('; ')}.`);
+  const sp=(w.skipped||[]).filter(x=>x.reason==='paid');
+  if(sp.length)out.push(`Skipped — already paid for this period: ${sp.map(x=>x.employeeName||'—').join(', ')}.`);
   return out;
 }
 function _payWarningsHTML(lines){
@@ -1997,8 +2030,31 @@ function _payRerender(){
   if(m){m.innerHTML=renderPayrollPage();_payrollAfterRender();}
 }
 
+// The Pay run / History strip at the top of the Payroll page. Static markup
+// only (no data is interpolated). "Record earlier payment" shows in the History
+// view for the people who may process payroll (afnan, ammar) and only when
+// js/payroll-history.js defined payRecordEarlierPayment.
+function _hrmAPayrollTabsHTML(){
+  const on=_payrollView==='history'?'history':'run';
+  const earlier=(on==='history'&&_canProcessPayroll()&&(typeof window.payRecordEarlierPayment==='function'||typeof payRecordEarlierPayment==='function'))
+    ?`<button class="btn-outline" id="payroll-earlier-btn" onclick="window.payRecordEarlierPayment()" style="font-size:13px;width:auto;padding:8px 14px;margin:0 0 14px 8px;white-space:nowrap">Record earlier payment</button>`:'';
+  return`<div id="payroll-view-strip" style="display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap">
+    <div class="gp-tabs" role="tablist" aria-label="Payroll view" style="flex:0 1 320px;min-width:0">
+      <button class="gp-tab${on==='run'?' active':''}" id="payroll-tab-run" role="tab" aria-selected="${on==='run'}" onclick="window.payrollSetView('run')">Pay run</button>
+      <button class="gp-tab${on==='history'?' active':''}" id="payroll-tab-history" role="tab" aria-selected="${on==='history'}" onclick="window.payrollSetView('history')">History</button>
+    </div>${earlier}
+  </div>`;
+}
+window.payrollSetView=function(v){
+  if(!_canViewPayroll())return;
+  _payrollView=(v==='history')?'history':'run';
+  _payRerender();
+};
+
 function renderPayrollPage(){
   if(!_canViewPayroll())return'<div class="empty">Payroll is restricted to Afnan, Ammar and Mustafa.</div>';
+  const tabs=_hrmAPayrollTabsHTML();
+  if(_payrollView==='history')return tabs+'<div id="payroll-history-host"><div class="empty">Loading history…</div></div>';
   const period=_payCurrentPeriod();
   const cyc=HRM_PAY_CYCLES[period.cycle];
   const periods=_payPeriodChoices(period);
@@ -2063,11 +2119,22 @@ function renderPayrollPage(){
     <button class="btn-outline" onclick="window.exportPayrollExcel()" style="font-size:14px">📊 Export Excel</button>
     ${run&&(status==='processed'||status==='partial')?`<button class="btn-primary" style="width:auto;padding:8px 18px;margin-top:0" onclick="window.markAllPaid()">Mark ${cyc.noun} as Paid</button>`:''}
   </div>`:'';
-  return head+summary+tableShell+actions;
+  return tabs+head+summary+tableShell+actions;
 }
 
 async function _payrollAfterRender(){
   if(currentPage!=='hrm-payroll')return;
+  if(_payrollView==='history'){
+    // History view: hand the host element to js/payroll-history.js. A missing
+    // or failing renderer is SAID on the page, never a blank host.
+    const host=document.getElementById('payroll-history-host');
+    if(!host)return;
+    const note=t=>{host.innerHTML='';const d=document.createElement('div');d.className='empty';d.textContent=t;host.appendChild(d);};
+    if(typeof phistRender!=='function'){note('History is not available.');return;}
+    try{await phistRender(host);}
+    catch(e){note('History could not be shown: '+((e&&e.message)||e));}
+    return;
+  }
   const tbody=document.getElementById('payroll-tbody');
   if(!tbody)return;
   const seq=++_payRenderSeq; // a newer selection makes this render stale
@@ -2100,7 +2167,7 @@ async function _payrollAfterRender(){
   } else {
     // Live preview from current attendance + employee state
     let calc;
-    try{calc=await _computePayrollForPeriod(period,{paidSlips:allPayslips.filter(s=>s.status==='paid')});}
+    try{calc=await _computePayrollForPeriod(period,{paidSlips:allPayslips.filter(s=>s.status==='paid'),skipPaidSamePeriod:true});}
     catch(e){
       if(seq===_payRenderSeq&&currentPage==='hrm-payroll')tbody.innerHTML=`<tr><td colspan="14" style="padding:18px;text-align:center;color:var(--accent-urgent)">Could not calculate payroll: ${_hrmEsc(e.message)}</td></tr>`;
       return;
@@ -2142,7 +2209,13 @@ function _payrollRowHTML(r,idx,saved){
   if((r.lateAbsentEquivalent||0)>=1&&(r.actualAbsentDays||0)>=2)rowBg='background:var(--accent-urgent-soft)';
   else if((r.advanceDeduction||0)>0&&(r.loanDeduction||0)>0)rowBg='background:var(--accent-warning-soft)';
   else if(idx%2===0)rowBg='background:var(--surface-2)';
-  const statusBadge=saved&&r._status==='paid'?`<span style="background:var(--accent-success-soft);color:var(--accent-success);padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700;letter-spacing:.04em">PAID</span>`:'';
+  const outside=_payIsOutside(r);
+  const dash='—';
+  const statusBadge=saved&&r._status==='paid'
+    ?(outside
+      ?`<span style="background:var(--accent-success-soft);color:var(--accent-success);padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700;letter-spacing:.04em" title="${_hrmEsc(r.notes||'Paid outside the app')}">Paid outside the app</span>`
+      :`<span style="background:var(--accent-success-soft);color:var(--accent-success);padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700;letter-spacing:.04em">PAID</span>`)
+    :'';
   const loanVar=r.loanVariable&&!(r.loanDeduction>0)?`<div style="font-size:11px;color:var(--accent-warning);font-weight:600">variable</div>`:'';
   return`<tr style="${rowBg};border-bottom:1px solid var(--border)">
     <td style="padding:10px 8px">${idx}</td>
@@ -2150,9 +2223,9 @@ function _payrollRowHTML(r,idx,saved){
     <td style="padding:10px 8px;color:var(--muted)">${r.department||'—'}</td>
     <td style="padding:10px 8px;text-align:center"><span class="paygrade-badge ${pgClass}">${r.paygrade||'—'}</span></td>
     <td style="padding:10px 8px;text-align:right">${_hrmFmtPKR(r.basicSalary)}</td>
-    <td style="padding:10px 8px;text-align:center">${r.workingDays||30}</td>
-    <td style="padding:10px 8px;text-align:center;color:var(--accent-success);font-weight:600">${r.presentDays||0}</td>
-    <td style="padding:10px 8px;text-align:center;color:var(--accent-urgent);font-weight:600">${r.effectiveAbsentDays||0}</td>
+    <td style="padding:10px 8px;text-align:center">${outside?dash:(r.workingDays||30)}</td>
+    <td style="padding:10px 8px;text-align:center;color:var(--accent-success);font-weight:600">${outside?dash:(r.presentDays||0)}</td>
+    <td style="padding:10px 8px;text-align:center;color:var(--accent-urgent);font-weight:600">${outside?dash:(r.effectiveAbsentDays||0)}</td>
     <td style="padding:10px 8px;text-align:right;font-weight:600">${_hrmFmtPKR(r.grossSalary)}</td>
     <td style="padding:10px 8px;text-align:right;color:var(--accent-urgent)">${(r.advanceDeduction||0)>0?'- ':''}${_hrmFmtPKR(r.advanceDeduction)}</td>
     <td style="padding:10px 8px;text-align:right">${(r.loanDeduction||0)>0?'- ':''}${_hrmFmtPKR(r.loanDeduction)}${loanVar}</td>
@@ -2753,6 +2826,8 @@ window.openPayslip=function(slipId,employeeId){
   const pgClass=(slip.paygrade||'').toLowerCase();
   const isPreview=slip.status==='preview';
   const isPaid=slip.status==='paid';
+  const isOutside=_payIsOutside(slip);   // paid outside the app: attendance fields are null, shown as dashes
+  const att=v=>isOutside?'—':v;
   const canEdit=_canManagePayslips()&&!isPreview&&!isPaid; // a paid figure can't change: its balances have already moved
   const canMarkPaid=_canManagePayslips()&&!isPaid&&!isPreview;
   document.getElementById('hrm-modal-back')?.remove();
@@ -2785,16 +2860,16 @@ window.openPayslip=function(slipId,employeeId){
     <div style="padding:0 20px 20px">
       <div style="font-size:12px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em;margin-bottom:8px;font-weight:700">ATTENDANCE · حاضری</div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
-        <div style="background:var(--accent-success-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-success)">${slip.presentDays||0}</div><div style="font-size:11px;color:var(--muted)">Present</div></div>
-        <div style="background:var(--accent-warning-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-warning)">${slip.lateDays||0}</div><div style="font-size:11px;color:var(--muted)">Late</div></div>
-        <div style="background:var(--accent-warning-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-warning)">${slip.lateAbsentEquivalent||0}</div><div style="font-size:11px;color:var(--muted)">Late→Abs</div></div>
-        <div style="background:var(--accent-urgent-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-urgent)">${slip.actualAbsentDays||((slip.effectiveAbsentDays||0)-(slip.lateAbsentEquivalent||0))||0}</div><div style="font-size:11px;color:var(--muted)">Absent</div></div>
+        <div style="background:var(--accent-success-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-success)">${att(slip.presentDays||0)}</div><div style="font-size:11px;color:var(--muted)">Present</div></div>
+        <div style="background:var(--accent-warning-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-warning)">${att(slip.lateDays||0)}</div><div style="font-size:11px;color:var(--muted)">Late</div></div>
+        <div style="background:var(--accent-warning-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-warning)">${att(slip.lateAbsentEquivalent||0)}</div><div style="font-size:11px;color:var(--muted)">Late→Abs</div></div>
+        <div style="background:var(--accent-urgent-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-urgent)">${att(slip.actualAbsentDays||((slip.effectiveAbsentDays||0)-(slip.lateAbsentEquivalent||0))||0)}</div><div style="font-size:11px;color:var(--muted)">Absent</div></div>
       </div>
     </div>
     <div style="padding:0 20px 20px">
       <div style="font-size:12px;text-transform:uppercase;color:var(--accent-urgent);letter-spacing:.06em;margin-bottom:8px;font-weight:700">DEDUCTIONS · کٹوتیاں</div>
       <table style="width:100%;font-size:15px;color:var(--accent-urgent)">
-        <tr><td style="padding:4px 0">Absent Deduction (${slip.effectiveAbsentDays||0} days × ${_hrmFmtPKR(slip.dailyRate)})</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.absentDeduction)}</td></tr>
+        <tr><td style="padding:4px 0">Absent Deduction${isOutside?'':` (${slip.effectiveAbsentDays||0} days × ${_hrmFmtPKR(slip.dailyRate)})`}</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.absentDeduction)}</td></tr>
         <tr><td style="padding:4px 0">Advance Deduction</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.advanceDeduction)}</td></tr>
         <tr><td style="padding:4px 0">Loan Deduction</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.loanDeduction)}</td></tr>
         ${slip.loanVariable&&!(slip.loanDeduction>0)?`<tr><td colspan="2" id="ps-variable-flag" style="padding:0 0 4px;font-size:12px;font-weight:600;color:var(--accent-warning)">Loan installment: variable — enter it${isPaid?' (none was entered)':isPreview?' (after processing, use Edit)':' (use Edit)'}</td></tr>`:''}
@@ -2809,7 +2884,9 @@ window.openPayslip=function(slipId,employeeId){
         </div>
         <div style="font-size:27px;font-weight:700;color:var(--accent-success)">${_hrmFmtPKR(slip.netPayable)}</div>
       </div>
-      ${isPaid?`<div style="margin-top:8px;font-size:12px;color:var(--muted)">Paid on ${_hrmEsc(slip.paidOn||'—')} by ${_hrmEsc(slip.paidBy||'—')}</div>`:''}
+      ${isPaid?(isOutside
+        ?`<div id="ps-outside" style="margin-top:8px;font-size:12px;color:var(--muted)"><strong>Paid outside the app</strong> on ${_hrmEsc(slip.paidOn||'—')} · recorded by ${_hrmEsc(slip.paidBy||'—')}${slip.notes?`<div style="margin-top:2px">${_hrmEsc(slip.notes)}</div>`:''}</div>`
+        :`<div style="margin-top:8px;font-size:12px;color:var(--muted)">Paid on ${_hrmEsc(slip.paidOn||'—')} by ${_hrmEsc(slip.paidBy||'—')}</div>`):''}
     </div>
     ${_payAppliedBlockHTML(slip)}
     <div style="padding:14px 20px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap">
@@ -3089,13 +3166,18 @@ window.downloadPayslipPDF=function(slipId,employeeId){
     const emp=allEmployees.find(e=>e._id===slip.employeeId);
     const earnings=[[basicLabel,slip.basicSalary||0]];
     const deductions=[];
-    if(slip.absentDeduction)deductions.push(['Absent Deduction ('+(slip.effectiveAbsentDays||0)+' days × '+_hrmFmtPKR(slip.dailyRate||0)+')',slip.absentDeduction]);
+    if(slip.absentDeduction)deductions.push([_payIsOutside(slip)?'Absent Deduction':'Absent Deduction ('+(slip.effectiveAbsentDays||0)+' days × '+_hrmFmtPKR(slip.dailyRate||0)+')',slip.absentDeduction]);
     if(slip.advanceDeduction)deductions.push(['Advance Deduction',slip.advanceDeduction]);
     if(slip.loanDeduction)deductions.push(['Loan Deduction',slip.loanDeduction]);
     const otherDed=(slip.purchasingDeduction||0)+(slip.otherDeductions||0);
     if(otherDed)deductions.push(['Other / Purchasing',otherDed]);
     if(!deductions.length)deductions.push(['None',0]);
-    return window.printDocument({type:'payslip',data:{
+    // A payslip recorded as paid outside the app has no attendance: the engine
+    // (js/print-engine.js) swaps the four tiles for "Paid outside the app on
+    // <paidOn>. Recorded by <paidBy>." and the note. Keys are added ONLY then,
+    // so every other payslip's data (and PDF) is exactly what it was.
+    const outsideData=_payIsOutside(slip)?{paidOutside:true,paidOutsideNote:slip.notes||''}:{};
+    return window.printDocument({type:'payslip',data:Object.assign({
       employeeName:slip.employeeName||'—',
       employeeId:slip.employeeId||slip._id||'—',
       department:(emp&&emp.department)||slip.department||'—',
@@ -3115,7 +3197,7 @@ window.downloadPayslipPDF=function(slipId,employeeId){
       paidOn:slip.paidOn,
       paidBy:slip.paidBy,
       id:(slip.employeeName||'payslip').replace(/\s+/g,'-')
-    },filename:fileName});
+    },outsideData),filename:fileName});
   }
   const{jsPDF}=window.jspdf;
   const pdf=new jsPDF({unit:'mm',format:'a4'});
@@ -3137,7 +3219,7 @@ window.downloadPayslipPDF=function(slipId,employeeId){
   pdf.text(_hrmFmtPKR(slip.basicSalary),196,49,{align:'right'});
   pdf.setFont('helvetica','bold');pdf.text('ATTENDANCE · حاضری',14,60);
   pdf.setFont('helvetica','normal');
-  const att=`Present ${slip.presentDays||0}    Late ${slip.lateDays||0}    Late→Abs ${slip.lateAbsentEquivalent||0}    Absent ${slip.actualAbsentDays||0}`;
+  const att=_payIsOutside(slip)?'Paid outside the app':`Present ${slip.presentDays||0}    Late ${slip.lateDays||0}    Late→Abs ${slip.lateAbsentEquivalent||0}    Absent ${slip.actualAbsentDays||0}`;
   pdf.text(att,14,67);
   pdf.setFont('helvetica','bold');pdf.text('DEDUCTIONS · کٹوتیاں',14,78);
   pdf.setFont('helvetica','normal');
