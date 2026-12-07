@@ -504,9 +504,19 @@ service cloud.firestore {
     // owner+manager. Payroll mark-paid mutates advanceBalance /
     // loanBalance / updatedAt; this is allowed because _canProcessPayroll
     // is owner-only at the app level, and the rule allows OM writes.
+    //
+    // Phase A (Dec 2026): the one change here is DELETE. A single rule used to
+    // cover create, update and delete for owners and managers alike, so Mustafa
+    // or Arfat could delete an employee record -- and with it the person a
+    // payslip, loan or advance points at. Delete is owners only now (the
+    // in-app delete button and the cleanup tool were already owner-only; this
+    // makes the rules agree). Read, create and update are exactly as before:
+    // isOM() still saves, edits, deactivates and pays (balances) employees.
     match /employees/{doc} {
-      allow read:  if isQaRead() || (signedIn());
-      allow write: if isOM();
+      allow read:   if isQaRead() || (signedIn());
+      allow create: if isOM();
+      allow update: if isOM();
+      allow delete: if isOwner();
     }
 
     // ── Payroll ──
@@ -523,9 +533,86 @@ service cloud.firestore {
       allow read:  if isQaRead() || (isOM());
       allow write: if isOwner();
     }
+    //
+    // Phase A (Dec 2026): "record an earlier payment". A payslip written for
+    // money that was paid OUTSIDE the app carries paidExternally == true. The
+    // old single write rule is split into create / update / delete so that:
+    //   - an ordinary payslip (no paidExternally, or false) behaves EXACTLY as
+    //     before: owners + Mustafa may create, update and delete it;
+    //   - an externally paid slip can be CREATED by owners only (never Mustafa
+    //     or Arfat), and only in the one shape psExtOk() allows -- paid, no
+    //     advance or loan taken out, whole-rupee arithmetic that adds up, a
+    //     real paidOn day, and recordedBy equal to the caller's own username;
+    //   - an externally paid slip is NEVER updated by anyone (a paid slip is
+    //     never rewritten; the record is corrected by an owner deleting it);
+    //   - an externally paid slip is DELETED by an owner only.
+    // The slip is a fresh create at its normal id, so psExt(resource.data) on
+    // update/delete looks at the stored document, and on update also refuses a
+    // change that would turn an ordinary slip INTO an external one.
+    // Mirror in js/payroll-history.js (payRecordEarlierPayment).
+    function psExt(d) { return d.get('paidExternally', false) == true; }
+    function psExtOk(id) {
+      let d = request.resource.data;
+      return d.id == id && d.status == 'paid'
+        && d.recordedBy == userEmail().split('@')[0]
+        && d.advanceDeduction == 0 && d.loanDeduction == 0
+        && d.grossSalary is int && d.totalDeductions is int && d.netPayable is int
+        && d.netPayable >= 0
+        && d.netPayable == d.grossSalary - d.totalDeductions
+        && d.paidOn is string && d.paidOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
     match /payslips/{doc} {
-      allow read:  if isQaRead() || (signedIn());
-      allow write: if isOwner() || isMustafa();
+      allow read:   if isQaRead() || (signedIn());
+      allow create: if (isOwner() || isMustafa())
+        && (!psExt(request.resource.data) || (isOwner() && psExtOk(doc)));
+      allow update: if (isOwner() || isMustafa())
+        && !psExt(resource.data) && !psExt(request.resource.data);
+      allow delete: if (isOwner() || isMustafa())
+        && (!psExt(resource.data) || isOwner());
+    }
+
+    // Staff directory (Phase A, Dec 2026). A deliberately SMALL, non-sensitive
+    // mirror of the employee record -- name, department, designation, grade
+    // and whether the person is active -- so the warehouse manager (Umair)
+    // can pick a name without being able to read employees (which carries
+    // salary, CNIC and bank). Doc id = the employee doc id.
+    //   read    owners + Umair (by email, the isWhSales() convention) + QA.
+    //           Managers are NOT given read (not asked for).
+    //   write   isOM() only, and the rule makes the entry a TRUE COPY: every
+    //           field must equal the employee record (read with get()), the
+    //           field list is exactly the eight below, and updatedBy is the
+    //           caller's own username. So even a hand-written call by a
+    //           manager can only write what the employee record already says.
+    //           The honest limit: the rules cannot tell the app from such a
+    //           call, only that the content is true and the shape is fixed.
+    //   delete  owners only, once the employee record is gone. existsAfter()
+    //           (not exists()) so an owner may delete the employee and its
+    //           entry in the SAME transaction or batch.
+    // The employee value must be a string for the equality to hold; a legacy
+    // non-string field simply makes that one entry's sync fail (visible).
+    // Mirror in js/staff-directory.js (sdEntryFor / sdSync / sdRemove).
+    function sdMirrors(id) {
+      let d = request.resource.data;
+      let e = get(/databases/$(database)/documents/employees/$(id)).data;
+      return d.keys().hasOnly(['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
+        && d.keys().hasAll(['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
+        && d.employeeId == id
+        && d.name == e.get('name', '')
+        && d.department == e.get('department', '')
+        && d.designation == e.get('designation', '')
+        && d.grade == e.get('paygrade', '')
+        && d.active == (e.get('status', 'active') != 'inactive')
+        && d.updatedAt is int
+        && d.updatedBy == userEmail().split('@')[0];
+    }
+    match /staff_directory/{empId} {
+      allow read: if isQaRead() || isOwner() || (signedIn() && userEmail() == 'umair@groovy.op');
+      allow create, update: if isOM()
+        && empId.matches('^[A-Za-z0-9_-]{1,64}$')
+        && exists(/databases/$(database)/documents/employees/$(empId))
+        && sdMirrors(empId);
+      allow delete: if isOwner()
+        && !existsAfter(/databases/$(database)/documents/employees/$(empId));
     }
 
     // ── Session 4: Advances / Loans / Policy log / Notifications ──
