@@ -493,7 +493,7 @@ async function phistRecordEarlier(input){
       const label=period.label;
       const same=d=>d.status==='paid'
         ?_phistErr('already-paid',`${d.employeeName||'This employee'} already has a paid payslip for ${label}.`)
-        :_phistErr('draft-exists','This period already has a draft payslip — mark it paid from the pay run instead.');
+        :_phistErr('draft-exists','This period already has a draft payslip — open it on the Due tab and approve and pay it there (or ask for the draft to be removed first).');
       if(tSnap.exists())throw same(tSnap.data());
       const live=oSnaps.filter(x=>x.exists()).map(x=>({...x.data(),_id:x.id})).filter(d=>d.employeeId===empId);
       for(const d of live){const dp=_payDocPeriod(d);if(dp&&_paySamePeriod(dp,period))throw same(d);}

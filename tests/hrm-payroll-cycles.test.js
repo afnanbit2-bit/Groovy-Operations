@@ -90,6 +90,7 @@ function mkApp(o){
     _icon:()=>'',auth:{currentUser:null}
   });
   const app=loadApp({files:['js/hrm.js'],session:o.session||OWNER,currentPage:o.page||'hrm-payroll',globals});
+  app.run("_payrollView='sheet'"); // Phase B: these tests drive the old run view, which is the Period sheet now (the page opens on Due)
   return{app,db,rt,logs,F:app.ctx,run:c=>app.run(c),w:n=>app.ctx.window[n]};
 }
 const rowOf=(calc,id)=>calc.rows.find(r=>r.employeeId===id);
@@ -877,7 +878,7 @@ module.exports=async function(){
     s.eq('the period result carries them',J(calc.failedDays),J(['2026-12-03','2026-12-04']));
     const pg=mkApp({failDays:['2026-12-03','2026-12-04']});   // the page's PREVIEW (a run not yet processed) is where the warnings are
     sel(pg,'fortnightly','');pg.app.ctx.currentPage='hrm-payroll';pg.F.renderPayrollPage();await pg.F._payrollAfterRender();
-    s.ok('the page warnings block says it too',/2 days could not be read: 3 Dec, 4 Dec/.test(pg.app.el('payroll-warnings').innerHTML)&&/Check before processing/.test(pg.app.el('payroll-warnings').innerHTML),pg.app.el('payroll-warnings').innerHTML);
+    s.ok('the page warnings block says it too',/2 days could not be read: 3 Dec, 4 Dec/.test(pg.app.el('payroll-warnings').innerHTML)&&/Check before paying/.test(pg.app.el('payroll-warnings').innerHTML),pg.app.el('payroll-warnings').innerHTML);
     // a monthly run reads through the monthly function and shows the same warning
     const m=mkApp({failDays:['2026-12-03']});
     await go(m,'monthly','');
@@ -933,7 +934,7 @@ module.exports=async function(){
     let per_=optsOf(h,'payroll-month');
     s.eq('monthly: 12 months, December 2026 first and selected, as before',[per_.length,optTxt(per_[0]),optSel(per_[0])].join('|'),'12|December 2026|true');
     s.eq('...the option values are period starts',per_.slice(0,2).map(optVal).join(),'2026-12-01,2026-11-01');
-    s.ok('the old text: "Process Month", "Process and manage monthly salaries"',h.includes('>Process Month<')&&h.includes('Process and manage monthly salaries'));
+    s.ok('Phase B: the Period sheet is read-only - no "Process Month" button, the new subtitle "Pay each person for their period"',!h.includes('>Process Month<')&&!h.includes('window.processPayroll')&&h.includes('Pay each person for their period')&&!h.includes('Process and manage'));
     s.ok('both selects are named for assistive tech',h.includes('aria-label="Pay cycle"')&&h.includes('aria-label="Pay period"'));
     s.ok('the warnings block and the table are there',h.includes('id="payroll-warnings"')&&h.includes('id="payroll-tbody"'));
 
@@ -941,7 +942,7 @@ module.exports=async function(){
     h=x.F.renderPayrollPage();
     per_=optsOf(h,'payroll-month');
     s.eq('15 days: 24 periods, 1–15 Dec 2026 selected',[per_.length,optTxt(per_[0]),optSel(per_[0])].join('|'),'24|1–15 Dec 2026|true');
-    s.ok('the buttons talk about a period now',h.includes('>Process Period<')&&h.includes('Process and manage 15-day salaries'));
+    s.ok('no Process button on a 15-day period either; the subtitle says what "Basic" is',!h.includes('>Process Period<')&&h.includes('Pay each person for their period')&&h.includes('half of the monthly basic'));
     x.w('payrollSetPeriod')('2026-11-16');
     s.eq('picking an earlier half keeps it, and the cycle',x.app.run('_payrollCycle+":"+_payrollPeriodKey'),'fortnightly:2026-11-16');
     h=x.F.renderPayrollPage();
@@ -950,7 +951,7 @@ module.exports=async function(){
     x.w('payrollSetCycle')('weekly');
     h=x.F.renderPayrollPage();
     s.eq('switching cycle starts at the current period of the new cycle: 26 weeks, 7–13 Dec 2026',[optsOf(h,'payroll-month').length,optsOf(h,'payroll-month').filter(optSel).map(optTxt).join()].join('|'),'26|7–13 Dec 2026');
-    s.ok('weekly buttons',h.includes('>Process Week<')&&h.includes('Process and manage weekly salaries'));
+    s.ok('weekly: no Process button',!h.includes('>Process Week<')&&h.includes('Pay each person for their period'));
     x.w('payrollSetMonth')('2026-10');
     s.eq('the old month setter still works: monthly, October',x.app.run('_payrollCycle+":"+_payrollPeriodKey'),'monthly:2026-10-01');
     s.eq('an unlisted period (older than the list) is still shown selected',optsOf(x.F.renderPayrollPage(),'payroll-month').filter(optSel).map(optTxt).join(),'October 2026');
@@ -958,7 +959,7 @@ module.exports=async function(){
     const old=optsOf(x.F.renderPayrollPage(),'payroll-month');
     s.eq('a period far outside the list is added to it (25 options) and selected, in order',[old.length,old.filter(optSel).map(optTxt).join(),optTxt(old[old.length-1])].join('|'),'25|16–31 Mar 2024|16–31 Mar 2024');
     const mgr=mkApp({session:MANAGER}).F.renderPayrollPage();
-    s.ok('the owner sees the Process button; a manager (view only) sees neither it nor the Mark/Export row',x.F.renderPayrollPage().includes('window.processPayroll')&&!mgr.includes('window.processPayroll')&&!mgr.includes('window.exportPayrollPDF')&&mgr.includes('id="payroll-cycle"'));
+    s.ok('Phase B: nobody sees a Process button; the owner has the Export row, a manager (view only) does not',!x.F.renderPayrollPage().includes('window.processPayroll')&&x.F.renderPayrollPage().includes('window.exportPayrollPDF')&&!mgr.includes('window.processPayroll')&&!mgr.includes('window.exportPayrollPDF')&&mgr.includes('id="payroll-cycle"'));
     s.ok('a worker gets the restricted page',/restricted/.test(mkApp({session:WORKER}).F.renderPayrollPage()));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
@@ -968,13 +969,13 @@ module.exports=async function(){
     const mk=(slips)=>{const x=mkApp({runs:[run('fortnightly_2026-12-01')],slips});sel(x,'fortnightly','');return x;};
     const none=mkApp();sel(none,'fortnightly','');
     let h=none.F.renderPayrollPage();
-    s.ok('no run: Draft, Process Period, no Mark-as-paid',st(h)==='Draft'&&h.includes('>Process Period<')&&!h.includes('window.markAllPaid'));
+    s.ok('no run: Draft, no Process button, no Mark-as-paid',st(h)==='Draft'&&!h.includes('>Process Period<')&&!h.includes('window.processPayroll')&&!h.includes('window.markAllPaid'));
     const proc=mk([slip('fortnightly_2026-12-01','e2'),slip('fortnightly_2026-12-01','e4')]);
     h=proc.F.renderPayrollPage();
-    s.ok('processed: Re-process and Mark Period as Paid',st(h)==='Processed'&&h.includes('>Re-process Period<')&&h.includes('>Mark Period as Paid<'));
+    s.ok('processed: the status still reads Processed, and there is no Re-process / Mark Period as Paid button any more',st(h)==='Processed'&&!h.includes('>Re-process Period<')&&!h.includes('>Mark Period as Paid<')&&!h.includes('window.markAllPaid'));
     const part=mk([slip('fortnightly_2026-12-01','e2',{status:'paid'}),slip('fortnightly_2026-12-01','e4')]);
     h=part.F.renderPayrollPage();
-    s.ok('one slip paid: "Partly paid", still can Re-process and Mark paid (the stored run status says processed)',st(h)==='Partly paid'&&h.includes('>Re-process Period<')&&h.includes('>Mark Period as Paid<'));
+    s.ok('one slip paid: "Partly paid" (derived; the stored run status says processed), and no Re-process / Mark Period as Paid button',st(h)==='Partly paid'&&!h.includes('>Re-process Period<')&&!h.includes('>Mark Period as Paid<'));
     const all=mk([slip('fortnightly_2026-12-01','e2',{status:'paid',paidAt:1700000000000}),slip('fortnightly_2026-12-01','e4',{status:'paid'})]);
     h=all.F.renderPayrollPage();
     s.ok('every slip paid: Paid, locked, no Process, no Mark-as-paid — although the stored run still says processed',st(h)==='Paid'&&h.includes('Locked')&&!h.includes('window.processPayroll')&&!h.includes('window.markAllPaid'));
@@ -985,10 +986,10 @@ module.exports=async function(){
     const mon=mkApp({runs:[{_id:'LR',id:'LR',month:'2026-12',status:'processed',processedBy:'Owner One',processedAt:1}]});
     sel(mon,'monthly','');
     h=mon.F.renderPayrollPage();
-    s.ok('a legacy monthly run keeps today\'s buttons: Re-process Month, Mark Month as Paid',h.includes('>Re-process Month<')&&h.includes('>Mark Month as Paid<'));
+    s.ok('a legacy monthly run has no Re-process Month / Mark Month as Paid button either',!h.includes('>Re-process Month<')&&!h.includes('>Mark Month as Paid<'));
     const other=mkApp({runs:[{_id:'LR',id:'LR',month:'2026-12',status:'processed',processedBy:'Owner One',processedAt:1}]});
     sel(other,'weekly','');
-    s.ok('...and that month-run is not mistaken for the weekly run',other.F.renderPayrollPage().includes('>Process Week<'));
+    s.ok('...and that month-run is not mistaken for the weekly run (the weekly page is Draft, not Processed)',st(other.F.renderPayrollPage())==='Draft'&&!other.F.renderPayrollPage().includes('>Process Week<'));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('the page: preview rows, saved rows and the warnings block');
@@ -1000,7 +1001,7 @@ module.exports=async function(){
     await x.F._payrollAfterRender();
     const body=x.app.el('payroll-tbody').innerHTML,w=x.app.el('payroll-warnings').innerHTML;
     s.ok('preview: the 15-day employees only',/Employee B/.test(body)&&/Employee D/.test(body)&&!/Employee A|Employee C|Employee E|Employee F/.test(body));
-    s.ok('the warnings block lists the days nobody punched and the unfinished period',/no attendance for anyone: 2 Dec, 3 Dec/.test(w)&&/isn(?:'|&#39;)t over yet/.test(w)&&/Check before processing/.test(w));
+    s.ok('the warnings block lists the days nobody punched and the unfinished period',/no attendance for anyone: 2 Dec, 3 Dec/.test(w)&&/isn(?:'|&#39;)t over yet/.test(w)&&/Check before paying/.test(w));
     s.eq('the summary count',x.app.el('pr-sum-count').textContent,2);
     s.eq('the summary gross is the sum of the period pay after absence',x.app.el('pr-sum-gross').textContent,'PKR 22,000');
     s.eq('_payrollComputed keeps the period for the exports',[x.F._payrollComputed.monthKey,x.F._payrollComputed.period.periodStart,x.F._payrollComputed.cycle,x.F._payrollComputed.rows.length].join(','),'2026-12,2026-12-01,fortnightly,2');
@@ -1174,7 +1175,7 @@ module.exports=async function(){
     s.eq('Employee D\'s balance was NOT reduced again by the slip that was already paid',y.F.allEmployees.find(e=>e._id==='e4').advanceBalance,1000);
     s.eq('...and in the database too',y.db.get('employees/e4').advanceBalance,1000);
     s.eq('the run is now paid (every payslip of it is paid, so the owner path writes it)',y.db.get('payroll_runs/fortnightly_2026-12-01').status,'paid');
-    s.eq('a week with no run is refused by the same function (the word follows the cycle; changed in step 3 from "month")',await (async()=>{const q=mkApp();sel(q,'weekly','');await q.w('markAllPaid')();return lastToast(q);})(),'Process the week first.');
+    s.eq('a week with no run is refused by the same function (the word follows the cycle; changed in step 3 from "month")',await (async()=>{const q=mkApp();sel(q,'weekly','');await q.w('markAllPaid')();return lastToast(q);})(),'Nothing to export for 7–13 Dec 2026.');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   return s;

@@ -227,7 +227,7 @@ module.exports=async function(){
       const x=mkApp({slips:[SL('e1')]});
       const before=J(x.db.get('payslips/fortnightly_2026-12-01_e1'));
       const r=await x.F.phistRecordEarlier(GOOD());
-      s.ok('a draft for the period exists: draft-exists, with the way out in the message',r.ok===false&&r.code==='draft-exists'&&/mark it paid from the pay run/.test(r.message),J(r.code));
+      s.ok('a draft for the period exists: draft-exists, with the way out in the message',r.ok===false&&r.code==='draft-exists'&&/open it on the Due tab/.test(r.message)&&!/pay run/.test(r.message),J(r.code));
       s.eq('...the draft is left exactly as it was and nothing was written',[J(x.db.get('payslips/fortnightly_2026-12-01_e1'))===before,writes(x).length].join(),'true,0');
     }
     // a draft the PAGE has never seen

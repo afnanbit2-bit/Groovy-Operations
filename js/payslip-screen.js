@@ -1,0 +1,776 @@
+/* Groovy Operations — payslip-screen.js (Phase B, B3)
+   THE payslip screen: one modal that shows a payslip and, for the people who may manage payslips, works it from a preview to a paid
+   payslip — Save draft, Approve, Unapprove, Mark paid, Recalculate, Print. Plain classic script, NO import/export. Every top-level
+   name is prefixed pslip / _pslip / PSLIP (all classic scripts share one global scope); every CSS class is prefixed `pslip-`.
+
+   ENTRY.  pslipOpen({slipId, employeeId, periodStart})   (js/hrm.js's openPayslip delegates here behind a typeof guard)
+     · slipId given          -> that stored payslip (any status), shown from the DOCUMENT (a snapshot; nothing is recalculated)
+     · no slipId             -> the person's payslip for `periodStart` (or their next unpaid period): the stored one when it exists,
+                                else a PREVIEW that is calculated now (attendance is read only for the days attendance counts)
+     · a viewer who may not manage payslips (a worker opening their own slip from the dashboard cue) gets the READ-ONLY screen:
+       Print and Close only, no input, and NO network call is made for it.
+
+   WHERE THE MONEY COMES FROM. Every figure on a preview or a recalculation is pcoreComputeSlip's (js/payroll-core.js); the screen
+   computes nothing itself. Every WRITE goes through js/payroll-individual.js: pindSaveSlip (save draft / save + approve in one
+   call), pindUnapprove, pindMarkPaid. Each resolves {ok,code,message,...}; a refusal is SHOWN in the modal, never swallowed, and the
+   modal stays open. The writers recompute from the CURRENT employee record and attendance, so what Save writes is what the screen
+   calculates now. A draft or approved payslip whose employee's advance or loan balance has moved since it was made therefore shows
+   "Balances changed since this payslip was made — Recalculate." and its inputs, Save and Approve are OFF until the owner
+   recalculates: nothing changes behind their back.
+
+   Everything from data goes in through textContent (never an HTML string). The one exception is the "applied when paid" block,
+   which hrm.js's _payAppliedBlockHTML builds with every stored string already run through _hrmEsc.
+
+   CSS classes used (all `pslip-`; tokens only — the integrator writes the block):
+     pslip-modal pslip-head pslip-kicker pslip-name pslip-sub pslip-headr pslip-period pslip-meta pslip-chip pslip-chip-preview|draft|
+     approved|paid|outside pslip-sec pslip-sec-title pslip-row pslip-row-deduct pslip-label pslip-amt pslip-note pslip-time-chip
+     pslip-tiles pslip-tile pslip-tile-n pslip-tile-l pslip-field pslip-flabel pslip-input pslip-hint pslip-details pslip-summary
+     pslip-sum-label pslip-sum-amt pslip-tag pslip-warn pslip-bad pslip-notes pslip-problems pslip-problem pslip-net pslip-net-label
+     pslip-net-amt pslip-paidinfo pslip-applied pslip-actions pslip-btn pslip-btn-primary pslip-paidform pslip-paid-err pslip-msg
+     pslip-msg-bad pslip-loading
+*/
+
+// ── state ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+let _pslipState=null;              // the screen that is open (or null)
+let _pslipSeq=0;                   // each screen gets a number: a late answer for an older screen is dropped
+const _pslipAttCache=new Map();    // 'from|to' -> the attendance range answer, for CLOSED days only and never one with a failed day
+
+const PSLIP_NOT_PAYABLE={'inactive':'is not an active employee','off-payroll':'is not on payroll','piece-later':'is paid by piece (piece pay arrives in a later update)','no-basic':'has no basic salary set'};
+const PSLIP_STATUS_TEXT={preview:'Preview',draft:'Draft',approved:'Approved',paid:'Paid',outside:'Paid outside the app'};
+
+// ── small helpers ───────────────────────────────────────────────────────────────────────────────────────────────────────
+function _pslipEl(tag,cls,text){
+  const n=document.createElement(tag);
+  if(cls)n.className=cls;
+  if(text!==undefined&&text!==null)n.textContent=String(text);
+  return n;
+}
+function _pslipNum(v){const n=Number(v);return isFinite(n)?n:0;}
+function _pslipMoney(v){return(v===null||v===undefined||v===''||!isFinite(Number(v)))?'—':_hrmFmtPKR(v);}
+function _pslipCan(){return typeof _canManagePayslips==='function'&&!!_canManagePayslips();}
+function _pslipToday(){return _payTodayPkt();}
+function _pslipPolicy(){
+  const src=(typeof hrmPolicies!=='undefined'&&hrmPolicies)?hrmPolicies:(typeof HRM_DEFAULT_POLICIES!=='undefined'?HRM_DEFAULT_POLICIES:{});
+  return pcorePolicy(src);
+}
+function _pslipDayText(k){
+  if(typeof k!=='string'||isNaN(_payDayNum(k)))return'—';
+  return Number(k.slice(8,10))+' '+_PAY_MON[Number(k.slice(5,7))-1]+' '+k.slice(0,4);
+}
+function _pslipRangeText(a,b){return a&&b?(a===b?_pslipDayText(a):_pslipDayText(a)+' – '+_pslipDayText(b)):'—';}
+// working days (Mon-Sat) in an inclusive range of days
+function _pslipWorkdays(from,to){
+  if(!from||!to||isNaN(_payDayNum(from))||isNaN(_payDayNum(to)))return 0;
+  let n=0;
+  for(let d=from,i=0;d<=to&&i<400;d=_payAddDays(d,1),i++)if(_payDow(d)!==0)n++;
+  return n;
+}
+function _pslipRow(label,value,cls){
+  const r=_pslipEl('div','pslip-row'+(cls?' '+cls:''));
+  r.appendChild(_pslipEl('span','pslip-label',label));
+  r.appendChild(_pslipEl('span','pslip-amt',value));
+  return r;
+}
+function _pslipNote(text,cls){return _pslipEl('div','pslip-note'+(cls?' '+cls:''),text);}
+function _pslipSection(title,id){
+  const s=_pslipEl('div','pslip-sec');
+  if(id)s.id=id;
+  s.appendChild(_pslipEl('div','pslip-sec-title',title));
+  return s;
+}
+function _pslipInput(id,type,value,attrs){
+  const n=document.createElement('input');
+  n.id=id;n.className='pslip-input';n.setAttribute('type',type);
+  Object.keys(attrs||{}).forEach(k=>n.setAttribute(k,attrs[k]));
+  n.value=value===undefined||value===null?'':String(value);
+  return n;
+}
+function _pslipField(label,input,hint){
+  const w=_pslipEl('div','pslip-field');
+  const l=_pslipEl('label','pslip-flabel',label);
+  if(input.id)l.setAttribute('for',input.id);
+  w.appendChild(l);w.appendChild(input);
+  if(hint)w.appendChild(_pslipEl('div','pslip-hint',hint));
+  return w;
+}
+function _pslipBtn(label,act,primary,fn){
+  const b=_pslipEl('button','pslip-btn'+(primary?' pslip-btn-primary':''),label);
+  b.setAttribute('type','button');b.setAttribute('data-act',act);
+  b.addEventListener('click',fn);
+  return b;
+}
+function _pslipKindOf(slip){
+  if(!slip)return'preview';
+  return slip.status==='paid'?'paid':(slip.status==='approved'?'approved':'draft');
+}
+
+// ── the data: who, which period, what is stored ─────────────────────────────────────────────────────────────────────────
+// A stored payslip of this person for exactly this period (paid first, then approved, then a draft).
+function _pslipStoredFor(empId,period){
+  const rank=s=>s.status==='paid'?3:(s.status==='approved'?2:1);
+  let best=null;
+  (Array.isArray(allPayslips)?allPayslips:[]).forEach(s=>{
+    if(!s||s.employeeId!==empId)return;
+    const p=_payDocPeriod(s);
+    if(p&&_paySamePeriod(p,period)&&(!best||rank(s)>rank(best)))best=s;
+  });
+  return best;
+}
+function _pslipResolve(opts,can){
+  const slips=Array.isArray(allPayslips)?allPayslips:[];
+  const emps=Array.isArray(allEmployees)?allEmployees:[];
+  let slip=null;
+  if(opts.slipId){
+    slip=slips.find(s=>s&&s._id===opts.slipId)||null;
+    if(!slip&&!(can&&opts.employeeId&&opts.periodStart))return{error:'Payslip not found.'};
+  }
+  const empId=opts.employeeId||(slip&&slip.employeeId)||'';
+  const emp=emps.find(e=>e&&e._id===empId)||null;
+  let period=slip?_payDocPeriod(slip):null;
+  if(!slip){
+    if(!can)return{error:'Payslip not found.'};
+    if(!emp)return{error:'Employee not found.'};
+    const pay=pcorePayable(emp);
+    if(!pay.ok)return{error:(emp.name||'This person')+' '+(PSLIP_NOT_PAYABLE[pay.reason]||pay.reason)+', so there is no payslip to make.'};
+    if(opts.periodStart)period=_payPeriodOf(_payCycleOf(emp),opts.periodStart);
+    else{
+      const plan=pcorePersonPlan(Object.assign({},emp,{provisional:_isProvisionalJoinDate(emp)}),slips.filter(s=>s&&s.employeeId===empId),_pslipToday(),_pslipPolicy());
+      period=plan.nextUnpaid?plan.nextUnpaid.period:null;
+    }
+    if(!period)return{error:'There is no pay period to make a payslip for yet.'};
+    slip=_pslipStoredFor(empId,period);
+  }
+  if(!period)period=_paySlipPeriod(slip);
+  return{slip,empId,emp,period};
+}
+
+// What the attendance of a STORED payslip looked like, in the shape pcoreComputeSlip wants (so a typed edit can be recalculated
+// without a network read): {present,late,absent}.
+function _pslipAttFromSlip(s){
+  if(!s)return null;
+  const absent=s.actualAbsentDays!=null?_pslipNum(s.actualAbsentDays):Math.max(0,_pslipNum(s.effectiveAbsentDays)-_pslipNum(s.lateAbsentEquivalent));
+  return{present:_pslipNum(s.presentDays),late:_pslipNum(s.lateDays),absent};
+}
+function _pslipFailedOf(s){
+  const a=s&&s.attendance;
+  return a&&Array.isArray(a.failedDays)?a.failedDays.slice():[];
+}
+// The inputs the screen shows, from a stored payslip.
+function _pslipInputOf(s){
+  const out={manualDays:'',manualNote:'',other:'',otherNote:'',loanDeduction:''};
+  if(!s)return out;
+  const at=s.attendance&&typeof s.attendance==='object'?s.attendance:null;
+  const dd=s.deductionDetail&&typeof s.deductionDetail==='object'?s.deductionDetail:null;
+  if(at&&_pslipNum(at.manualDays)>0){out.manualDays=String(at.manualDays);out.manualNote=at.manualNote||'';}
+  const oa=dd&&dd.other?_pslipNum(dd.other.amount):_pslipNum(s.otherDeductions);
+  if(oa>0){out.other=String(oa);out.otherNote=(dd&&dd.other&&dd.other.note)||s.otherNote||'';}
+  const lv=!!(s.loanVariable||(dd&&dd.loan&&dd.loan.variable));
+  const entered=!!(dd&&dd.loan&&dd.loan.entered===true);          // a deliberate 0 was typed: show the 0, so saving again keeps it entered
+  if(lv&&(_pslipNum(s.loanDeduction)>0||entered))out.loanDeduction=String(s.loanDeduction);
+  return out;
+}
+
+// Attendance over the days attendance COUNTS for (an empty window, or a person the clock does not track, reads nothing).
+async function _pslipLoadAtt(st,force){
+  const today=_pslipToday();
+  const win=pcoreAttendanceWindow(st.period,today,_pslipPolicy());
+  st.failedDays=[];st.attError='';st.att=null;
+  if(win.treatment==='ignored'||!win.countedFrom||win.countedTo<win.countedFrom)return;
+  const emp=st.emp;
+  if(String(emp.k40UserId==null?'':emp.k40UserId).trim()===''){st.att={present:0,late:0,absent:0};return;}   // not tracked: no absences, no read
+  const key=win.countedFrom+'|'+win.countedTo;
+  let r=force?null:_pslipAttCache.get(key);
+  if(!r){
+    try{r=await _computeAttendanceRange(win.countedFrom,win.countedTo,{today,tag:'[Payslip screen]',label:key});}
+    catch(e){st.attError=(e&&e.message)||'read failed';return;}
+    if(!(r.failedDays&&r.failedDays.length)&&win.countedTo<today)_pslipAttCache.set(key,r);
+  }
+  st.att=Object.assign({present:0,late:0,absent:0},(r.byEmp&&r.byEmp[emp._id])||{});
+  st.failedDays=(r.failedDays||[]).slice();
+}
+
+// ── the calculation (pcoreComputeSlip, nothing of its own) ──────────────────────────────────────────────────────────────
+function _pslipCompute(st){
+  const ctx={today:_pslipToday(),loans:(Array.isArray(allLoans)?allLoans:[]).filter(l=>l&&l.employeeId===st.empId),
+    user:{u:session.u,name:session.name},now:Date.now(),rev:((st.slip&&Number(st.slip.rev))||0)+1,existing:st.slip||null,failedDays:st.failedDays};
+  const emp=Object.assign({},st.emp,{provisional:_isProvisionalJoinDate(st.emp)});
+  return pcoreComputeSlip(emp,st.att,_pslipPolicy(),st.period,st.input,ctx);
+}
+function _pslipRecompute(st){
+  st.doc=_pslipCompute(st);
+  st.problems=(st.doc&&st.doc.problems)||[];
+}
+// A typed value for a writer: '' = 0, a number as a number, anything else kept as the text (the core flags it).
+function _pslipVal(raw){
+  const t=String(raw==null?'':raw).trim();
+  if(t==='')return 0;
+  const n=Number(t);
+  return isFinite(n)?n:t;
+}
+function _pslipWriterInput(st){
+  const i=st.input;
+  // loanDeduction: a blank box stays '' (NOT entered: a variable loan keeps its flag), a typed 0 is a deliberate "none this period"
+  const loan=String(i.loanDeduction==null?'':i.loanDeduction).trim();
+  return{manualDays:_pslipVal(i.manualDays),manualNote:String(i.manualNote||'').trim(),other:_pslipVal(i.other),otherNote:String(i.otherNote||'').trim(),loanDeduction:loan===''?'':_pslipVal(loan)};
+}
+
+// ── what the screen says about the document ─────────────────────────────────────────────────────────────────────────────
+function _pslipView(st){
+  const d=st.doc||{};
+  const at=(d.attendance&&typeof d.attendance==='object')?d.attendance:null;
+  const dd=(d.deductionDetail&&typeof d.deductionDetail==='object')?d.deductionDetail:null;
+  return{
+    d,at,dd,cycle:_payCycleOf((st.period&&st.period.cycle)||d.cycle),legacy:!at,outside:st.outside,
+    adv:dd&&dd.advance?dd.advance:{balanceBefore:null,deducted:_pslipNum(d.advanceDeduction),balanceAfter:null,carried:0},
+    loan:dd&&dd.loan?dd.loan:{installment:null,balanceBefore:null,balanceAfter:null,monthsLeft:null,legacy:null,variable:!!d.loanVariable},
+    pur:dd&&dd.purchases?dd.purchases:{flat:_pslipNum(d.purchasingDeduction),items:[]},
+    oth:dd&&dd.other?dd.other:{amount:_pslipNum(d.otherDeductions),note:d.otherNote||''},
+    uncW:at&&at.uncountedFrom?_pslipWorkdays(at.uncountedFrom,at.uncountedTo):0
+  };
+}
+// The employee's balances have moved since this payslip was made (judged only where the document recorded them).
+function _pslipStale(st){
+  if(!st.emp||!st.doc||(st.kind!=='draft'&&st.kind!=='approved'))return false;
+  const dd=st.doc.deductionDetail;
+  if(!dd||!dd.advance||!dd.loan)return false;
+  const a=Math.max(0,Math.round(_pslipNum(st.emp.advanceBalance))),l=Math.max(0,Math.round(_pslipNum(st.emp.loanBalance)));
+  return a!==_pslipNum(dd.advance.balanceBefore)||l!==_pslipNum(dd.loan.balanceBefore);
+}
+function _pslipAttFailed(st){
+  const f=st.doc&&st.doc.attendance&&Array.isArray(st.doc.attendance.failedDays)?st.doc.attendance.failedDays:[];
+  return{days:f,unread:!!st.attError||(f.length>0&&!!(st.doc.attendance&&st.doc.attendance.tracked))};
+}
+// Can this viewer type into the screen right now?
+function _pslipEditableBase(st){
+  return st.can&&!!st.emp&&!st.outside&&(st.kind==='preview'||st.kind==='draft')&&!_pslipStale(st);
+}
+function _pslipEditable(st){return _pslipEditableBase(st)&&!st.busy;}
+// What the period's due state says about the person (a note for the owner, not a block: the writer is the judge).
+function _pslipDueNote(st){
+  if(!st.can||!st.emp||st.kind==='paid')return'';
+  const slips=(Array.isArray(allPayslips)?allPayslips:[]).filter(s=>s&&s.employeeId===st.empId);
+  const r=pcoreDueState(st.period,_pslipToday(),_pslipPolicy(),slips,st.empId);
+  if(r.state==='upcoming')return'This period is not due yet — it is due when it ends or on '+_pslipDayText(r.payDay)+'.';
+  if(r.state==='blocked')return'A paid payslip for '+(r.blockedBy||[]).join(', ')+' overlaps this period.';
+  if(r.state==='covered')return'These days are already covered by paid payslips.';
+  if(r.state==='paid')return'This period is already paid.';
+  return'';
+}
+
+// ── building the screen ─────────────────────────────────────────────────────────────────────────────────────────────────
+function _pslipHeader(st,v){
+  const d=v.d,per=st.period||{};
+  const h=_pslipEl('div','pslip-head');
+  const left=_pslipEl('div','pslip-headl');
+  left.appendChild(_pslipEl('div','pslip-kicker','PAYSLIP · سلپ'));
+  left.appendChild(_pslipEl('div','pslip-name',d.employeeName||'—'));
+  left.appendChild(_pslipEl('div','pslip-sub',d.designation||'—'));
+  h.appendChild(left);
+  const right=_pslipEl('div','pslip-headr');
+  const pl=_pslipEl('div','pslip-period',per.label||d.periodLabel||'—');pl.id='ps-period';right.appendChild(pl);
+  const cyc=HRM_PAY_CYCLES[v.cycle];
+  const meta=_pslipEl('div','pslip-meta','Pay cycle: '+cyc.label);meta.id='ps-cycle';right.appendChild(meta);
+  const payDay=d.payDay||pcorePayDay(per,_pslipPolicy());
+  const late=payDay&&st.kind!=='paid'&&_pslipToday()>payDay;
+  const pd=_pslipEl('div','pslip-meta','Pay day: '+_pslipDayText(payDay)+(late?' (overdue)':''));pd.id='ps-payday';right.appendChild(pd);
+  const g=_pslipEl('span','paygrade-badge '+String(d.paygrade||'').toLowerCase(),'Grade '+(d.paygrade||'—'));g.id='ps-grade';right.appendChild(g);
+  const key=st.outside?'outside':st.kind;
+  const chip=_pslipEl('span','pslip-chip pslip-chip-'+key,PSLIP_STATUS_TEXT[key]);chip.id='ps-status';chip.setAttribute('data-status',key);
+  right.appendChild(chip);
+  h.appendChild(right);
+  return h;
+}
+
+// Earnings: the period's basic.
+function _pslipPaintEarn(st,v){
+  const s=st.refs.earn;s.textContent='';
+  const d=v.d;
+  s.appendChild(_pslipRow('Basic Salary'+(v.cycle!=='monthly'?' ('+HRM_PAY_CYCLES[v.cycle].adj+' pay)':''),_pslipMoney(d.basicSalary)));
+  if(v.cycle!=='monthly'&&d.monthlyBasic){
+    const note=_pslipNote(_payBasicNote(v.cycle).replace(/^./,c=>c.toUpperCase())+' ('+_hrmFmtPKR(d.monthlyBasic)+')');
+    note.id='ps-basic-note';s.appendChild(note);
+  }
+}
+
+function _pslipTile(n,label,cls){
+  const t=_pslipEl('div','pslip-tile'+(cls?' '+cls:''));
+  t.appendChild(_pslipEl('div','pslip-tile-n',n));
+  t.appendChild(_pslipEl('div','pslip-tile-l',label));
+  return t;
+}
+// The four attendance tiles and the absent-deduction line (a payslip paid outside the app shows dashes: nobody counted these days).
+function _pslipTiles(parent,v,dash){
+  const d=v.d,x=n=>dash?'—':String(_pslipNum(n));
+  const g=_pslipEl('div','pslip-tiles');
+  g.appendChild(_pslipTile(x(d.presentDays),'Present'));
+  g.appendChild(_pslipTile(x(d.lateDays),'Late'));
+  g.appendChild(_pslipTile(x(d.lateAbsentEquivalent),'Late→Abs'));
+  g.appendChild(_pslipTile(x(d.actualAbsentDays!=null?d.actualAbsentDays:(_pslipNum(d.effectiveAbsentDays)-_pslipNum(d.lateAbsentEquivalent))),'Absent'));
+  parent.appendChild(g);
+  parent.appendChild(_pslipRow('Absent deduction'+(dash?'':' ('+_pslipNum(d.effectiveAbsentDays)+' days × '+_hrmFmtPKR(d.dailyRate)+')'),'- '+_hrmFmtPKR(d.absentDeduction),'pslip-row-deduct'));
+}
+function _pslipPaintTime(st,v){
+  const a=st.refs.timeA;a.textContent='';
+  const b=st.refs.timeB;b.textContent='';
+  if(v.outside){
+    a.appendChild(_pslipNote('Attendance was not recorded: this payslip was paid outside the app.'));
+    _pslipTiles(a,v,true);
+    return;
+  }
+  const at=v.at;
+  if(!at){                                          // a payslip from before attendance was recorded this way
+    a.appendChild(_pslipEl('div','pslip-time-chip','Attendance (earlier payslip)'));
+    _pslipTiles(a,v,false);
+    return;
+  }
+  const chipText=at.treatment==='counted'?'Attendance counted':(at.treatment==='partly'?'Attendance counted from '+_pslipDayText(at.countedFrom||at.countsFrom):'Attendance not counted');
+  const chip=_pslipEl('div','pslip-time-chip pslip-time-'+at.treatment,chipText);chip.id='ps-time-chip';a.appendChild(chip);
+  if(at.countedFrom)a.appendChild(_pslipNote('Counted days: '+_pslipRangeText(at.countedFrom,at.countedTo)));
+  if(at.uncountedFrom)a.appendChild(_pslipNote('Days not counted: '+_pslipRangeText(at.uncountedFrom,at.uncountedTo)));
+  if(at.countedFrom&&at.tracked===false)a.appendChild(_pslipNote('Not tracked by the clock — no absences are counted for this person.'));
+  const f=_pslipAttFailed(st);
+  if(st.attError)a.appendChild(_pslipNote('Attendance could not be read ('+st.attError+'). Recalculate to try again; Approve is off until it can be read.','pslip-warn'));
+  else if(f.days.length)a.appendChild(_pslipNote('Attendance could not be read for '+f.days.length+' day(s): '+f.days.slice(0,6).join(', ')+(f.days.length>6?', …':'')+'. Recalculate to try again; Approve is off until they can be read.','pslip-warn'));
+  if(at.countedFrom)_pslipTiles(a,v,false);
+  // the days attendance does not count: unpaid days typed by hand
+  if(_pslipNum(at.manualDays)>0){
+    const rate=_pslipNum(v.d.workingDays)>0?Math.round(_pslipNum(v.d.monthlyBasic)/_pslipNum(v.d.workingDays)):0;
+    b.appendChild(_pslipRow('Unpaid days ('+_pslipNum(at.manualDays)+' × '+_hrmFmtPKR(rate)+')','- '+_hrmFmtPKR(at.manualDeduction),'pslip-row-deduct'));
+    if(at.manualNote)b.appendChild(_pslipNote('Note: '+at.manualNote));
+  }else if(v.uncW>0&&!st.refs.unpaid){
+    b.appendChild(_pslipNote('No unpaid days were recorded for the days not counted.'));
+  }
+}
+
+function _pslipSumLine(summary,label,amount){
+  summary.textContent='';
+  summary.appendChild(_pslipEl('span','pslip-sum-label',label));
+  summary.appendChild(_pslipEl('span','pslip-sum-amt',amount));
+}
+function _pslipPaintDeductions(st,v){
+  const r=st.refs,d=v.d;
+  _pslipSumLine(r.advSum,'Advance','- '+_hrmFmtPKR(d.advanceDeduction));
+  r.advRows.textContent='';
+  r.advRows.appendChild(_pslipRow('Balance before',_pslipMoney(v.adv.balanceBefore)));
+  r.advRows.appendChild(_pslipRow('Deducted from this payslip',_pslipMoney(v.adv.deducted)));
+  r.advRows.appendChild(_pslipRow('Balance after',_pslipMoney(v.adv.balanceAfter)));
+  if(_pslipNum(v.adv.carried)>0)r.advRows.appendChild(_pslipRow('Carried to the next payslip',_hrmFmtPKR(v.adv.carried)));
+  _pslipSumLine(r.loanSum,'Loan','- '+_hrmFmtPKR(d.loanDeduction));
+  r.loanRows.textContent='';
+  const L=v.loan;
+  const inst=_pslipRow('Installment',_pslipMoney(L.installment));
+  if(L.legacy===true){const t=_pslipEl('span','pslip-tag','legacy loan');t.id='ps-legacy-loan';inst.firstChild.appendChild(document.createTextNode(' '));inst.firstChild.appendChild(t);}
+  r.loanRows.appendChild(inst);
+  r.loanRows.appendChild(_pslipRow('Deducted from this payslip',_pslipMoney(d.loanDeduction)));
+  r.loanRows.appendChild(_pslipRow('Balance before',_pslipMoney(L.balanceBefore)));
+  r.loanRows.appendChild(_pslipRow('Balance after',_pslipMoney(L.balanceAfter)));
+  r.loanRows.appendChild(_pslipRow('Months left',L.monthsLeft===null||L.monthsLeft===undefined?'—':(L.monthsLeft===0?'paid off':String(L.monthsLeft))));
+  if(L.variable){
+    const typed=_pslipNum(d.loanDeduction)>0;
+    const fl=_pslipNote('Loan installment: variable — '+(r.loanTyped?'enter it below':(typed?'entered on this payslip':'none was entered')),'pslip-warn');
+    fl.id='ps-variable-flag';r.loanRows.appendChild(fl);
+  }
+  _pslipSumLine(r.purSum,'Purchases','- '+_hrmFmtPKR(d.purchasingDeduction));
+  r.purRows.textContent='';
+  r.purRows.appendChild(_pslipRow('Flat purchasing deduction (from the profile, prorated)',_hrmFmtPKR(v.pur.flat)));
+  r.purRows.appendChild(_pslipNote('Itemised purchases arrive with the purchases module.'));
+  _pslipSumLine(r.othSum,'Other','- '+_hrmFmtPKR(d.otherDeductions));
+  r.othRows.textContent='';
+  if(!r.otherInput){
+    r.othRows.appendChild(_pslipRow('Other deduction',_hrmFmtPKR(v.oth.amount)));
+    if(v.oth.note)r.othRows.appendChild(_pslipNote('Note: '+v.oth.note));
+  }
+}
+
+function _pslipPaintNet(st,v){
+  const d=v.d,n=st.refs.net;n.textContent='';
+  n.appendChild(_pslipRow('After attendance',_hrmFmtPKR(d.grossSalary)));
+  n.appendChild(_pslipRow('Deductions','- '+_hrmFmtPKR(d.totalDeductions)));
+  const big=_pslipEl('div','pslip-net');
+  big.appendChild(_pslipEl('span','pslip-net-label','NET PAYABLE · صافی قابل ادائیگی'));
+  const amt=_pslipEl('span','pslip-net-amt',_hrmFmtPKR(d.netPayable));amt.id='ps-net';
+  big.appendChild(amt);
+  n.appendChild(big);
+  const sl=st.slip||{};
+  if(st.kind==='paid'){
+    if(st.outside){
+      const o=_pslipEl('div','pslip-paidinfo');o.id='ps-outside';
+      o.appendChild(_pslipEl('strong','','Paid outside the app'));
+      o.appendChild(document.createTextNode(' on '+(sl.paidOn||'—')+' · recorded by '+(sl.paidBy||'—')));
+      if(sl.notes)o.appendChild(_pslipEl('div','',sl.notes));
+      n.appendChild(o);
+    }else{
+      n.appendChild(_pslipEl('div','pslip-paidinfo','Paid on '+(sl.paidOn||'—')+' by '+(sl.paidBy||'—')+(sl.handedOverBy?' · handed over by '+sl.handedOverBy:'')));
+    }
+  }else if(st.kind==='approved'&&sl.approvedByName){
+    n.appendChild(_pslipEl('div','pslip-paidinfo','Approved by '+sl.approvedByName+(sl.approvedAt?' on '+new Date(sl.approvedAt).toLocaleDateString('en-GB'):'')));
+  }
+}
+
+// warnings, the due note and what is wrong with the typed values
+function _pslipPaintNotes(st,v){
+  const n=st.refs.notes;n.textContent='';
+  if(_pslipStale(st)){
+    const t=st.kind==='approved'?'Balances changed since this payslip was made — Unapprove it, then Recalculate.':'Balances changed since this payslip was made — Recalculate.';
+    const w=_pslipEl('div','pslip-warn',t);w.id='ps-stale';w.setAttribute('role','alert');n.appendChild(w);
+  }
+  const due=_pslipDueNote(st);
+  if(due){const w=_pslipEl('div','pslip-warn',due);w.id='ps-due-note';n.appendChild(w);}
+  if(st.kind==='preview'&&!st.slip){const w=_pslipEl('div','pslip-note','Preview — nothing is saved until you press Save draft or Approve.');w.id='ps-preview-note';n.appendChild(w);}
+  if(_pslipEditableBase(st)&&st.problems&&st.problems.length){
+    const ul=_pslipEl('div','pslip-problems');ul.id='ps-problems';ul.setAttribute('role','alert');
+    st.problems.forEach(p=>ul.appendChild(_pslipEl('div','pslip-problem',p.message)));
+    n.appendChild(ul);
+  }
+}
+
+// enable / disable the inputs and the buttons from the state (called after every change)
+function _pslipApplyEnabled(st){
+  const r=st.refs,edit=_pslipEditable(st);
+  ['unpaid','unpaidNote','otherInput','otherNote','loanTyped'].forEach(k=>{if(r[k])r[k].disabled=!edit;});
+  const stale=_pslipStale(st),f=st.doc?_pslipAttFailed(st):{unread:false};
+  const b=r.btn||{};
+  if(b.save)b.save.disabled=st.busy||stale||!st.emp;
+  if(b.approve)b.approve.disabled=st.busy||stale||!st.emp||f.unread;
+  if(b.recalc)b.recalc.disabled=st.busy||!st.emp;
+  if(b.unapprove)b.unapprove.disabled=st.busy;
+  if(b.markpaid)b.markpaid.disabled=st.busy;
+  if(b.print)b.print.disabled=false;
+  if(r.paidConfirm)r.paidConfirm.disabled=st.busy;
+}
+function _pslipPaint(st){
+  const v=_pslipView(st);
+  _pslipPaintEarn(st,v);
+  _pslipPaintTime(st,v);
+  _pslipPaintDeductions(st,v);
+  _pslipPaintNet(st,v);
+  _pslipPaintNotes(st,v);
+  _pslipApplyEnabled(st);
+}
+
+// the editing inputs (built once per render; the figures around them are repainted)
+function _pslipOnEdit(st){
+  if(st.closed||st.busy)return;
+  const r=st.refs,i=st.input;
+  if(r.unpaid)i.manualDays=String(r.unpaid.value==null?'':r.unpaid.value).trim();
+  if(r.unpaidNote)i.manualNote=String(r.unpaidNote.value==null?'':r.unpaidNote.value);
+  if(r.otherInput)i.other=String(r.otherInput.value==null?'':r.otherInput.value).trim();
+  if(r.otherNote)i.otherNote=String(r.otherNote.value==null?'':r.otherNote.value);
+  if(r.loanTyped)i.loanDeduction=String(r.loanTyped.value==null?'':r.loanTyped.value).trim();
+  if(!st.emp)return;
+  _pslipRecompute(st);
+  _pslipPaint(st);
+}
+function _pslipWire(st,input){input.addEventListener('input',()=>_pslipOnEdit(st));input.addEventListener('change',()=>_pslipOnEdit(st));}
+
+function _pslipDetails(id,summaryId){
+  const d=_pslipEl('details','pslip-details');d.id=id;
+  const s=_pslipEl('summary','pslip-summary');s.id=summaryId;d.appendChild(s);
+  const rows=_pslipEl('div','pslip-rows');d.appendChild(rows);
+  return{d,s,rows};
+}
+
+function _pslipRender(st){
+  const body=st.body;body.textContent='';
+  const r=st.refs={btn:{}};
+  const v=_pslipView(st);
+  const edit=st.can&&!!st.emp&&!st.outside&&(st.kind==='preview'||st.kind==='draft');   // may type here (stale / busy are applied by _pslipApplyEnabled)
+  // unpaid days only exist for a window with days attendance does not count; a value left from an earlier window goes
+  if(!(edit&&v.uncW>0)){st.input.manualDays='';st.input.manualNote='';}
+  body.appendChild(_pslipHeader(st,v));
+  r.notes=_pslipEl('div','pslip-notes');body.appendChild(r.notes);
+
+  const earn=_pslipSection('EARNINGS · آمدنی','ps-earnings');r.earn=_pslipEl('div','pslip-rows');earn.appendChild(r.earn);body.appendChild(earn);
+
+  const time=_pslipSection(v.legacy||v.outside?'ATTENDANCE · حاضری':'TIME · وقت','ps-time');
+  r.timeA=_pslipEl('div','pslip-rows');time.appendChild(r.timeA);
+  if(edit&&v.uncW>0){
+    const at=v.at;
+    const days=_pslipInput('pslip-unpaid-days','number',st.input.manualDays,{step:'0.5',min:'0',max:String(v.uncW)});
+    const note=_pslipInput('pslip-unpaid-note','text',st.input.manualNote,{maxlength:'200',placeholder:'Why these days are unpaid'});
+    r.unpaid=days;r.unpaidNote=note;_pslipWire(st,days);_pslipWire(st,note);
+    time.appendChild(_pslipField('Unpaid days (not counted: '+_pslipRangeText(at.uncountedFrom,at.uncountedTo)+')',days,'0 to '+v.uncW+' working day'+(v.uncW===1?'':'s')+' · halves allowed'));
+    time.appendChild(_pslipField('Note (required when there are unpaid days)',note));
+  }
+  r.timeB=_pslipEl('div','pslip-rows');time.appendChild(r.timeB);
+  body.appendChild(time);
+
+  const ded=_pslipSection('DEDUCTIONS · کٹوتیاں','ps-deductions');
+  const adv=_pslipDetails('ps-advance','ps-advance-sum');r.advSum=adv.s;r.advRows=adv.rows;ded.appendChild(adv.d);
+  const loan=_pslipDetails('ps-loan','ps-loan-sum');r.loanSum=loan.s;r.loanRows=loan.rows;ded.appendChild(loan.d);
+  if(edit&&v.loan.variable){
+    const typed=_pslipInput('pslip-loan-typed','number',st.input.loanDeduction,{step:'1',min:'0'});
+    r.loanTyped=typed;_pslipWire(st,typed);
+    loan.d.appendChild(_pslipField('Installment for this payslip (variable loan)',typed,'This loan has no fixed installment: type what is taken now.'));
+  }
+  const pur=_pslipDetails('ps-purchases','ps-purchases-sum');r.purSum=pur.s;r.purRows=pur.rows;ded.appendChild(pur.d);
+  const oth=_pslipDetails('ps-other','ps-other-sum');r.othSum=oth.s;r.othRows=oth.rows;ded.appendChild(oth.d);
+  if(edit){
+    const amt=_pslipInput('pslip-other-amount','number',st.input.other,{step:'1',min:'0',placeholder:'0'});
+    const note=_pslipInput('pslip-other-note','text',st.input.otherNote,{maxlength:'200',placeholder:'What it is for'});
+    r.otherInput=amt;r.otherNote=note;_pslipWire(st,amt);_pslipWire(st,note);
+    oth.d.appendChild(_pslipField('Other deduction (whole rupees)',amt));
+    oth.d.appendChild(_pslipField('Note (required when there is an amount)',note));
+  }
+  body.appendChild(ded);
+
+  r.net=_pslipEl('div','pslip-netblock');body.appendChild(r.net);
+  if(st.kind==='paid'&&typeof _payAppliedBlockHTML==='function'){
+    const ap=_pslipEl('div','pslip-applied');
+    ap.innerHTML=_payAppliedBlockHTML(st.slip);     // every stored string inside is already run through _hrmEsc
+    body.appendChild(ap);
+  }
+  r.msg=_pslipEl('div','pslip-msg','');r.msg.id='pslip-msg';r.msg.setAttribute('role','status');body.appendChild(r.msg);
+  r.actions=_pslipEl('div','pslip-actions');body.appendChild(r.actions);
+  _pslipBuildActions(st);
+  _pslipPaint(st);
+}
+
+function _pslipSay(st,text,bad){
+  if(!st||!st.refs||!st.refs.msg)return;
+  st.refs.msg.textContent=text||'';
+  st.refs.msg.className='pslip-msg'+(bad?' pslip-msg-bad':'');
+  st.refs.msg.setAttribute('role',bad?'alert':'status');
+}
+
+function _pslipBuildActions(st){
+  const r=st.refs,a=r.actions;a.textContent='';r.btn={};r.paidConfirm=null;
+  const slipStored=!!(st.slip&&st.slip._id);
+  if(st.can&&st.emp&&!st.outside){
+    if(st.kind==='preview'||st.kind==='draft'){
+      r.btn.save=_pslipBtn('Save draft','save',false,()=>_pslipSave(st,false));
+      r.btn.approve=_pslipBtn('Approve','approve',true,()=>_pslipSave(st,true));
+      r.btn.recalc=_pslipBtn('Recalculate','recalc',false,()=>_pslipRecalc(st));
+      a.appendChild(r.btn.save);a.appendChild(r.btn.approve);a.appendChild(r.btn.recalc);
+    }else if(st.kind==='approved'){
+      r.btn.unapprove=_pslipBtn('Unapprove','unapprove',false,()=>_pslipUnapprove(st));
+      r.btn.markpaid=_pslipBtn('Mark paid','markpaid',true,()=>_pslipOpenPaid(st));
+      a.appendChild(r.btn.unapprove);a.appendChild(r.btn.markpaid);
+    }
+  }else if(st.can&&st.kind==='approved'&&!st.outside){
+    // the employee record is gone from this page's list: the payment can still be judged by the writer
+    r.btn.unapprove=_pslipBtn('Unapprove','unapprove',false,()=>_pslipUnapprove(st));
+    r.btn.markpaid=_pslipBtn('Mark paid','markpaid',true,()=>_pslipOpenPaid(st));
+    a.appendChild(r.btn.unapprove);a.appendChild(r.btn.markpaid);
+  }
+  if(slipStored){r.btn.print=_pslipBtn('Print','print',false,()=>_pslipPrint(st));a.appendChild(r.btn.print);}
+  r.btn.close=_pslipBtn('Close','close',false,()=>_pslipClose(st));a.appendChild(r.btn.close);
+  if(st.payOpen)_pslipBuildPaidForm(st);
+}
+
+// ── mark paid: the small inline form ────────────────────────────────────────────────────────────────────────────────────
+function _pslipOpenPaid(st){
+  if(st.busy||st.closed||!st.can||st.kind!=='approved')return;
+  st.payOpen=true;
+  _pslipBuildActions(st);
+  _pslipApplyEnabled(st);
+}
+function _pslipBuildPaidForm(st){
+  const r=st.refs;
+  const f=_pslipEl('div','pslip-paidform');f.id='pslip-paidform';
+  f.appendChild(_pslipEl('div','pslip-sec-title','MARK PAID'));
+  const on=_pslipInput('pslip-paid-on','date',_pslipToday(),{max:_pslipToday()});
+  const by=_pslipInput('pslip-handed-by','text',(typeof session!=='undefined'&&session&&session.name)||'',{maxlength:'60',placeholder:'Who handed the money over'});
+  r.paidOn=on;r.handedBy=by;
+  f.appendChild(_pslipField('Paid on',on));
+  f.appendChild(_pslipField('Handed over by',by));
+  if(st.doc&&st.doc.loanVariable&&!(_pslipNum(st.doc.loanDeduction)>0))
+    f.appendChild(_pslipNote('No loan installment was entered: nothing will be taken from the loan.','pslip-warn'));
+  f.appendChild(_pslipNote('The loan and advance balances are reduced by this payslip when it is marked paid.'));
+  r.paidErr=_pslipEl('div','pslip-paid-err','');r.paidErr.id='pslip-paid-err';r.paidErr.setAttribute('role','alert');f.appendChild(r.paidErr);
+  const row=_pslipEl('div','pslip-actions');
+  r.paidConfirm=_pslipBtn('Confirm — mark paid','paid-confirm',true,()=>_pslipConfirmPaid(st));
+  row.appendChild(r.paidConfirm);
+  row.appendChild(_pslipBtn('Cancel','paid-cancel',false,()=>{st.payOpen=false;_pslipBuildActions(st);_pslipApplyEnabled(st);}));
+  f.appendChild(row);
+  r.actions.appendChild(f);
+}
+
+// ── actions ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+function _pslipMissingWriter(st,name){
+  if(typeof globalThis!=='undefined'&&typeof globalThis[name]==='function')return false;
+  if(typeof window!=='undefined'&&typeof window[name]==='function')return false;
+  _pslipSay(st,'Individual payslips are not available.',true);
+  return true;
+}
+function _pslipWriter(name){
+  if(typeof globalThis!=='undefined'&&typeof globalThis[name]==='function')return globalThis[name];
+  return window[name];
+}
+function _pslipSetBusy(st,on){
+  st.busy=!!on;
+  _pslipApplyEnabled(st);
+}
+// Run one writer call: shows its message when it refuses, re-reads the payslip when it works.
+async function _pslipRun(st,name,call,okText){
+  if(st.busy||st.closed)return;
+  if(_pslipMissingWriter(st,name))return;
+  _pslipSay(st,'',false);
+  _pslipSetBusy(st,true);
+  let r;
+  try{r=await call(_pslipWriter(name));}
+  catch(e){r={ok:false,code:'failed',message:(e&&e.message)||'It could not be saved.'};}
+  if(st.closed)return;
+  _pslipSetBusy(st,false);
+  st.lastRefusal=(r&&!r.ok)?r:null;
+  if(!r||!r.ok){_pslipSay(st,(r&&r.message)||'It could not be done.',true);return false;}
+  await _pslipAfterWrite(st,r,okText);
+  return true;
+}
+async function _pslipSave(st,approve){
+  if(st.busy||st.closed||!_pslipEditable(st))return;
+  if(!st.emp)return;
+  _pslipRecompute(st);_pslipPaint(st);
+  if(st.problems&&st.problems.length){_pslipSay(st,st.problems.map(p=>p.message).join(' '),true);return;}
+  if(approve&&_pslipAttFailed(st).unread){_pslipSay(st,'Attendance could not be read for every counted day, so this cannot be approved yet. Recalculate to try again, or save it as a draft.',true);return;}
+  const expected=st.slip?(Number(st.slip.rev)||0):0;
+  // the payslip's OWN cycle goes with it (B4: never the employee's current cycle's period), and an approval carries the figures that
+  // are on the screen, so the writer can refuse when they are not what it works out now (A2)
+  const wopts={approve:!!approve,expectedRev:expected,cycle:st.period&&st.period.cycle};
+  if(approve)wopts.seen=pcoreSeenOf(st.doc);
+  const ok=await _pslipRun(st,'pindSaveSlip',w=>w(st.empId,st.period.periodStart,_pslipWriterInput(st),wopts),approve?'Payslip approved.':'Draft saved.');
+  if(ok===false&&st.lastRefusal&&st.lastRefusal.code==='changed')await _pslipRefreshAfterChange(st);
+  return ok;
+}
+// "Figures changed since you opened this payslip": the page's copy of the employee is older than the record. Read the record again,
+// recompute and repaint, so the owner sees the figures the next Approve will be judged against (and not the same ones again).
+async function _pslipRefreshAfterChange(st){
+  if(st.closed)return;
+  try{
+    if(typeof getDoc==='function'&&typeof doc==='function'&&typeof db!=='undefined'&&st.emp){
+      const sn=await getDoc(doc(db,'employees',st.empId));
+      if(st.closed)return;
+      if(sn&&sn.exists&&sn.exists())Object.assign(st.emp,sn.data());     // st.emp IS the entry of allEmployees: the page's copy moves too
+    }
+    await _pslipLoadAtt(st,true);
+    if(st.closed)return;
+    _pslipRecompute(st);
+    _pslipRender(st);
+    _pslipSay(st,st.lastRefusal.message,true);
+  }catch(e){
+    if(!st.closed)_pslipSay(st,st.lastRefusal.message+' (Press Recalculate to see the new figures.)',true);
+  }
+}
+async function _pslipUnapprove(st){
+  if(st.busy||st.closed||!st.can||st.kind!=='approved'||!st.slip)return;
+  return _pslipRun(st,'pindUnapprove',w=>w(st.slip._id,{expectedRev:Number(st.slip.rev)||0}),'Back to a draft.');
+}
+async function _pslipConfirmPaid(st){
+  if(st.busy||st.closed||!st.can||st.kind!=='approved'||!st.slip)return;
+  const r=st.refs;
+  const v=pcoreValidatePaid({paidOn:r.paidOn?r.paidOn.value:'',handedOverBy:r.handedBy?r.handedBy.value:''},st.slip,_pslipToday());
+  if(!v.ok){if(r.paidErr)r.paidErr.textContent=v.message;return;}
+  if(r.paidErr)r.paidErr.textContent='';
+  if(_pslipMissingWriter(st,'pindMarkPaid'))return;
+  _pslipSay(st,'',false);
+  _pslipSetBusy(st,true);
+  let res;
+  try{res=await _pslipWriter('pindMarkPaid')(st.slip._id,{paidOn:v.paidOn,handedOverBy:v.handedOverBy});}
+  catch(e){res={ok:false,code:'failed',message:(e&&e.message)||'It could not be marked paid.'};}
+  if(st.closed)return;
+  _pslipSetBusy(st,false);
+  if(!res||!res.ok){if(st.refs.paidErr)st.refs.paidErr.textContent=(res&&res.message)||'It could not be marked paid.';return false;}
+  await _pslipAfterWrite(st,res,(st.doc&&st.doc.employeeName||'Payslip')+' marked paid ✓'+((res.notes&&res.notes.length)?' · '+res.notes.join(' · '):''));
+  return true;
+}
+// Recalculate from the CURRENT employee record and attendance (re-read, never the session's copy). Not saved until Save draft.
+async function _pslipRecalc(st){
+  if(st.busy||st.closed||!st.emp||!(st.kind==='preview'||st.kind==='draft'))return;
+  _pslipSay(st,'',false);
+  _pslipSetBusy(st,true);
+  try{
+    await _pslipLoadAtt(st,true);
+    if(st.closed)return;
+    _pslipRecompute(st);
+    _pslipSetBusy(st,false);
+    _pslipRender(st);
+    _pslipSay(st,'Recalculated from the current employee record and attendance. Press Save draft to keep it.',false);
+  }catch(e){
+    if(st.closed)return;
+    _pslipSetBusy(st,false);
+    _pslipSay(st,'Recalculate failed: '+((e&&e.message)||'unknown error'),true);
+  }
+}
+function _pslipPrint(st){
+  if(!st.slip||!st.slip._id)return;
+  if(typeof window.downloadPayslipPDF==='function')window.downloadPayslipPDF(st.slip._id,st.empId||st.slip.employeeId);
+  else if(typeof showToast==='function')showToast('The PDF is not available.',true);
+}
+function _pslipClose(st){
+  if(st){st.closed=true;if(_pslipState===st)_pslipState=null;}
+  const b=st&&st.back;
+  if(b){
+    if(b.parentNode&&typeof b.parentNode.removeChild==='function')b.parentNode.removeChild(b);
+    else if(typeof b.remove==='function')b.remove();
+  }
+}
+
+// After a writer worked: the payslip as it is stored now, then the whole screen again from it.
+async function _pslipReload(st,r){
+  const id=(r&&(r.id||r.slipId))||(r&&r.slip&&(r.slip._id||r.slip.id))||st.slipId||(st.slip&&st.slip._id)||_paySlipId(_payRunId(st.period),st.empId);
+  const mem=()=>(Array.isArray(allPayslips)?allPayslips:[]).find(x=>x&&x._id===id)||null;
+  let s=null;
+  if(r&&r.slip&&typeof r.slip==='object'){
+    s=Object.assign({},r.slip,{_id:id});
+  }else{
+    const m=mem();
+    // the writer keeps this page's copy in step; when it says what the status is now and memory disagrees, ask the server
+    if(m&&!(r&&r.status&&m.status!==r.status))s=m;
+    else if(typeof getDoc==='function'&&typeof doc==='function'&&typeof db!=='undefined'){
+      try{const sn=await getDoc(doc(db,'payslips',id));if(sn&&sn.exists&&sn.exists())s=Object.assign({},sn.data(),{_id:id});}catch(e){s=null;}
+    }
+    if(!s)s=m;
+  }
+  if(!s)return null;
+  if(Array.isArray(allPayslips)){
+    const i=allPayslips.findIndex(x=>x&&x._id===id);
+    if(i>=0)allPayslips[i]=s;else allPayslips.push(s);
+  }
+  return s;
+}
+async function _pslipAfterWrite(st,r,toast){
+  const fresh=await _pslipReload(st,r);
+  if(st.closed)return;
+  if(typeof showToast==='function')showToast(toast+(fresh?'':' — reopen the payslip to see it.'),!fresh);
+  if(typeof _payRerender==='function'&&typeof currentPage!=='undefined'&&currentPage==='hrm-payroll'){try{_payRerender();}catch(e){}}
+  if(!fresh){_pslipClose(st);return;}
+  st.slip=fresh;st.slipId=fresh._id;st.kind=_pslipKindOf(fresh);st.outside=_payIsOutside(fresh);
+  st.doc=fresh;st.input=_pslipInputOf(fresh);st.att=_pslipAttFromSlip(fresh);st.failedDays=_pslipFailedOf(fresh);st.attError='';st.problems=[];
+  st.payOpen=false;
+  _pslipRender(st);
+}
+
+// ── entry ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+async function pslipOpen(opts){
+  opts=opts||{};
+  const can=_pslipCan();
+  const found=_pslipResolve(opts,can);
+  if(found.error){if(typeof showToast==='function')showToast(found.error,true);return false;}
+  const prev=document.getElementById('hrm-modal-back');
+  if(prev){if(prev.parentNode&&typeof prev.parentNode.removeChild==='function')prev.parentNode.removeChild(prev);else if(typeof prev.remove==='function')prev.remove();}
+  if(_pslipState)_pslipState.closed=true;
+  const slip=found.slip;
+  const st={
+    seq:++_pslipSeq,can,emp:found.emp,empId:found.empId,period:found.period,slip,slipId:slip&&slip._id||'',
+    kind:_pslipKindOf(slip),outside:!!slip&&_payIsOutside(slip),doc:slip,input:_pslipInputOf(slip),att:_pslipAttFromSlip(slip),
+    failedDays:_pslipFailedOf(slip),attError:'',problems:[],busy:false,closed:false,payOpen:false,refs:{btn:{}}
+  };
+  _pslipState=st;
+  const back=_pslipEl('div','hrm-modal-back');back.id='hrm-modal-back';back.setAttribute('role','dialog');back.setAttribute('aria-modal','true');
+  const box=_pslipEl('div','hrm-modal pslip-modal');
+  box.style.maxWidth='560px';box.style.padding='0';
+  back.addEventListener('click',ev=>{if(ev.target===back)_pslipClose(st);});
+  box.addEventListener('click',ev=>{if(ev&&ev.stopPropagation)ev.stopPropagation();});
+  back.appendChild(box);
+  st.back=back;st.body=box;
+  document.body.appendChild(back);
+  if(st.kind==='preview'){
+    box.appendChild(_pslipEl('div','pslip-loading','Calculating the payslip…'));
+    try{await _pslipLoadAtt(st,false);}catch(e){st.attError=(e&&e.message)||'read failed';}
+    if(st.closed||_pslipSeq!==st.seq)return false;
+    _pslipRecompute(st);
+  }
+  _pslipRender(st);
+  return true;
+}
+window.pslipOpen=pslipOpen;

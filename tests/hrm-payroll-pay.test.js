@@ -473,7 +473,7 @@ module.exports=async function(){
     s.ok('Mark all again: "already paid", nothing asked, nothing written',/already paid/.test(lastToast(x))&&x.app.state.confirms.length===0);
     // no run
     const n=mkApp({employees:[EMP('e1','Employee A')]});sel(n,'fortnightly','');await n.w('markAllPaid')();
-    s.eq('no run on a 15-day period: "Process the period first." (the word follows the cycle; changed in step 3 from "month")',lastToast(n),'Process the period first.');
+    s.eq('no run on a 15-day period: the dead Mark-all says "Nothing to export for <period>." (Phase B wording; it was "Process the period first.")',lastToast(n),'Nothing to export for 1–15 Dec 2026.');
     // only variable payslips
     const v=mkApp({employees:[EMP('e2','Employee B',{loanBalance:100})],runs:[RUN()],slips:[SL('e2',{loanVariable:true})]});sel(v,'fortnightly','');clearState(v);
     await v.w('markAllPaid')();

@@ -61,6 +61,8 @@ function mkApp(o){
     _icon:()=>'',auth:{currentUser:null}
   },o.globals||{});
   const app=loadApp({files:['js/hrm.js'],session:o.session||OWNER,currentPage:o.page||'hrm-employees',globals});
+  // Phase B: the page opens on Due; these tests drive the old run view, which is the Period sheet now (o.view:'default' keeps the real default)
+  if(o.view!=='default')app.run("_payrollView='sheet'");
   return{app,db,rt,logs,F:app.ctx,run:c=>app.run(c),w:n=>app.ctx.window[n],toasts:app.state.toasts};
 }
 const tick=()=>new Promise(r=>setImmediate(r));
@@ -167,7 +169,7 @@ module.exports=async function(){
     await x.w('hrmSaveEmployee')('E1');await settle();
     s.eq('edit: sdSync called once',stub.calls.sync.length,1);
     s.eq('edit: with the id',stub.calls.sync[0].id,'E1');
-    s.eq('edit: with the MERGED record (new name, new department, new paygrade)',[stub.calls.sync[0].emp.name,stub.calls.sync[0].emp.department,stub.calls.sync[0].emp.paygrade].join('|'),'Employee A2|Cutting|P2');
+    s.eq('edit: with the MERGED record (new name, new department; Phase B: the grade is the STORED one - an edit never changes it, the form no longer has a grade field)',[stub.calls.sync[0].emp.name,stub.calls.sync[0].emp.department,stub.calls.sync[0].emp.paygrade].join('|'),'Employee A2|Cutting|P1');
     // deactivate and reactivate are status edits through the same form
     stub.calls.sync.length=0;
     setVals(x,form({'ef-name':'Employee A2','ef-username':'e1','ef-status':'inactive'}));
@@ -377,24 +379,28 @@ module.exports=async function(){
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   // ═══════════════ 5. THE PAYROLL TAB STRIP ═══════════════
-  s.section('Payroll page: Pay run / History strip');
+  s.section('Payroll page: Due / All staff / History / Period sheet strip (Phase B; was Pay run / History)');
   try{
-    const mk=(sess,g)=>mkApp({session:sess||OWNER,page:'hrm-payroll',employees:[EMP('E1','Employee A')],globals:g||{}});
+    const mk=(sess,g)=>mkApp({session:sess||OWNER,page:'hrm-payroll',employees:[EMP('E1','Employee A')],globals:g||{},view:'default'});
     const x=mk();
     let h=x.F.renderPayrollPage();
-    s.ok('the strip has both tabs',/id="payroll-tab-run"/.test(h)&&/id="payroll-tab-history"/.test(h));
-    s.ok('Pay run is the default and selected',/id="payroll-tab-run"[^>]*aria-selected="true"/.test(h)&&/class="gp-tab active" id="payroll-tab-run"/.test(h));
-    s.ok('the Pay run view is today\'s page: cycle + period selectors, process button, table',/id="payroll-cycle"/.test(h)&&/id="payroll-month"/.test(h)&&/window\.processPayroll/.test(h)&&/id="payroll-tbody"/.test(h));
-    s.ok('the strip comes first',h.indexOf('payroll-view-strip')<h.indexOf('class="page-head"'));
-    s.ok('no earlier-payment button in the Pay run view',h.indexOf('payroll-earlier-btn')<0);
-    s.eq('the page is exactly the old page with the strip in front (nothing else added)',h.replace(/^<div id="payroll-view-strip"[\s\S]*?<\/div>\s*<\/div>/,'').slice(0,5),'<div ');
+    s.ok('the strip has the four tabs, in the order Due, All staff, History, Period sheet',(h.match(/id="payroll-tab-(\w+)"/g)||[]).map(m=>m.slice(16,-1)).join()==='due,staff,history,sheet'&&/>Due<[\s\S]*>All staff<[\s\S]*>History<[\s\S]*>Period sheet</.test(h));
+    s.ok('Due is the default and selected',/id="payroll-tab-due"[^>]*aria-selected="true"/.test(h)&&/class="gp-tab active" id="payroll-tab-due"/.test(h));
+    s.ok('the Due view has its host and none of the old run page: no cycle/period selectors, no process button, no table',/id="payroll-due-host"/.test(h)&&!/id="payroll-cycle"/.test(h)&&!/window\.processPayroll/.test(h)&&!/id="payroll-tbody"/.test(h));
+    s.ok('the strip comes first',h.indexOf('payroll-view-strip')>=0&&h.indexOf('payroll-view-strip')<h.indexOf('payroll-due-host'));
+    s.ok('no earlier-payment button in the Due view',h.indexOf('payroll-earlier-btn')<0);
+    x.F.window.payrollSetView('sheet');
+    h=x.F.renderPayrollPage();
+    s.ok('the Period sheet is the old run view, read-only: cycle + period selectors and the table, but no process button',/class="gp-tab active" id="payroll-tab-sheet"/.test(h)&&/id="payroll-cycle"/.test(h)&&/id="payroll-month"/.test(h)&&/id="payroll-tbody"/.test(h)&&!/window\.processPayroll/.test(h)&&!/window\.markAllPaid/.test(h));
+    s.ok('the strip comes first on the Period sheet too',h.indexOf('payroll-view-strip')<h.indexOf('class="page-head"'));
+    s.eq('the old name "run" still selects the Period sheet',(x.F.window.payrollSetView('run'),x.run('_payrollView')),'sheet');
     // switch
     x.F.window.payrollSetView('history');
     s.eq('payrollSetView(history) sets the view',x.run('_payrollView'),'history');
     h=x.F.renderPayrollPage();
     s.ok('History: selected tab and a host element',/class="gp-tab active" id="payroll-tab-history"/.test(h)&&/id="payroll-history-host"/.test(h));
-    s.ok('History: no Pay run controls (no process button, no table)',!/window\.processPayroll/.test(h)&&!/id="payroll-tbody"/.test(h)&&!/id="payroll-cycle"/.test(h));
-    s.ok('an unknown view name falls back to the Pay run view',(x.F.window.payrollSetView('nonsense'),x.run('_payrollView')==='run'));
+    s.ok('History: no Period sheet controls (no table, no selectors)',!/window\.processPayroll/.test(h)&&!/id="payroll-tbody"/.test(h)&&!/id="payroll-cycle"/.test(h));
+    s.ok('an unknown view name falls back to Due',(x.F.window.payrollSetView('nonsense'),x.run('_payrollView')==='due'));
     // history without phistRender
     x.F.window.payrollSetView('history');
     await x.F._payrollAfterRender();
@@ -413,11 +419,11 @@ module.exports=async function(){
     z.F.window.payrollSetView('history');await z.F._payrollAfterRender();
     const zh=z.app.el('payroll-history-host');
     s.ok('a failing renderer is said on the page',/render broke/.test(zh.innerHTML)||zh.childNodes.some(n=>/render broke/.test(n.textContent||'')));
-    // in the Pay run view phistRender is never called
+    // in the Due view phistRender is never called
     const pc=[];
     const r=mk(OWNER,{phistRender:async el=>{pc.push(1);}});
     await r.F._payrollAfterRender();
-    s.eq('the Pay run view never calls phistRender',pc.length,0);
+    s.eq('the Due view never calls phistRender',pc.length,0);
     // audience
     const mg=mk(MANAGER);
     s.ok('mustafa sees the strip (same audience as the page)',/id="payroll-tab-history"/.test(mg.F.renderPayrollPage()));
@@ -426,15 +432,15 @@ module.exports=async function(){
     const wk=mk(WORKER);
     s.ok('a worker still gets the restricted page, no strip',/restricted/.test(wk.F.renderPayrollPage())&&wk.F.renderPayrollPage().indexOf('payroll-view-strip')<0);
     wk.F.window.payrollSetView('history');
-    s.eq('...and cannot switch the view',wk.run('_payrollView'),'run');
+    s.eq('...and cannot switch the view',wk.run('_payrollView'),'due');
     // the earlier-payment button
     const o=mk(OWNER);o.F.window.payrollSetView('history');
     s.ok('owner, function missing: no button',o.F.renderPayrollPage().indexOf('payroll-earlier-btn')<0);
     o.F.window.payRecordEarlierPayment=()=>{};
     h=o.F.renderPayrollPage();
     s.ok('owner, History view, function present: "Record earlier payment" calls payRecordEarlierPayment',/id="payroll-earlier-btn" onclick="window\.payRecordEarlierPayment\(\)"/.test(h)&&/Record earlier payment/.test(h));
-    o.F.window.payrollSetView('run');
-    s.ok('...not shown in the Pay run view',o.F.renderPayrollPage().indexOf('payroll-earlier-btn')<0);
+    o.F.window.payrollSetView('sheet');
+    s.ok('...not shown in the Period sheet',o.F.renderPayrollPage().indexOf('payroll-earlier-btn')<0);
     const am=mk(OWNER2);am.F.window.payRecordEarlierPayment=()=>{};am.F.window.payrollSetView('history');
     s.ok('ammar sees it too',am.F.renderPayrollPage().indexOf('payroll-earlier-btn')>=0);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
@@ -563,7 +569,7 @@ module.exports=async function(){
     s.ok('an overlap with another period still uses the old entry (no reason field)',calc.skipped.length===1&&calc.skipped[0].reason===undefined&&calc.skipped[0].overlaps[0].periodLabel==='16–30 Nov 2026',J(calc.skipped));
     // the page: no run for the period -> preview uses the opt-in; the warning says why
     const pg=mk();pg.run("_payrollCycle='monthly';_payrollPeriodKey='2026-11-01'");pg.F.renderPayrollPage();await pg.F._payrollAfterRender();
-    s.ok('the page preview shows only Employee B',/Employee B/.test(pg.app.el('payroll-tbody').innerHTML)&&!/Employee A/.test(pg.app.el('payroll-tbody').innerHTML));
+    s.ok('Phase B: the Period sheet shows Employee B as a "not created" preview row, and Employee A as the STORED paid-outside row (no preview row for A, no duplicate)',(()=>{const t=pg.app.el('payroll-tbody').innerHTML;return/Employee B/.test(t)&&/not created/.test(t)&&/Paid outside the app/.test(t)&&(t.match(/Employee A/g)||[]).length===1&&(t.match(/not created/g)||[]).length===1;})(),pg.app.el('payroll-tbody').innerHTML);
     s.ok('...and the warning names Employee A as already paid for this period',/Skipped — already paid for this period: Employee A\./.test(pg.app.el('payroll-warnings').innerHTML),pg.app.el('payroll-warnings').innerHTML);
     // processing does NOT use the opt-in: a processed period keeps the paid slip and counts it
     const pr=mk();pr.run("_payrollCycle='monthly';_payrollPeriodKey='2026-11-01'");

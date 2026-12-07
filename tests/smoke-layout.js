@@ -940,7 +940,7 @@ async function _hrmPayApp(stage,cycle,periodKey){
       payrollDataLoaded:true,hrmDataLoaded:true,hrmS4DataLoaded:true,_payrollComputed:null,_payslipViewingId:null,_payrollMonth:'2026-12',_loanFilter:'all',_advTab:'all',
       _icon:()=>''})});
   const W=app.ctx.window;
-  app.run(`_payrollCycle=${JSON.stringify(cycle||'fortnightly')};_payrollPeriodKey=${JSON.stringify(periodKey||'')}`);
+  app.run(`_payrollView='sheet';_payrollCycle=${JSON.stringify(cycle||'fortnightly')};_payrollPeriodKey=${JSON.stringify(periodKey||'')}`);
   if(stage==='processed'){
     await W.processPayroll();                                   // the real owner path: one transaction, drafts for the people on this cycle
     const slip=app.ctx.allPayslips.find(sl=>sl.employeeId==='E2'&&sl.cycle);
@@ -1027,6 +1027,68 @@ function _paCleanSnapshot(){
   const cols={employees:emps,payslips:[{id:'PS1',data:{employeeId:'CPY0000000000000000P5',employeeName:'Employee P',status:'paid'}}],loans:[],advance_requests:[],
     increment_logs:[],payroll_runs:[],hrm_notifications:[],policy_change_log:[]};
   return{ok:true,cols,failed:[],readAt:base};
+}
+
+// ── Payroll Phase B (Dec 2026): the Due and All staff tabs, the paid-through strip and the payslip screen ─────────────────────────────────────────────
+// The REAL js/hrm.js + js/payroll-core.js + js/payroll-individual.js + js/payslip-screen.js over the in-memory Firestore of tests/hrm-fake-db.js and
+// tests/ph-dom.js's DOM, the clock fixed at Thursday 2026-12-10 13:00 in Pakistan. The draft / approved / paid payslips are made by the REAL writers
+// (pindSaveSlip, pindApprove, pindMarkPaid), so the markup is what the app draws for them. Every name, id and amount is FAKE (the repo is public).
+async function _pbApp(){
+  const vm=require('vm'),domkit=require('./ph-dom');
+  const {makeDb,makeRtdb,fixedDate,hrmAllow}=require('./hrm-fake-db');
+  const NOW=Date.UTC(2026,11,10,8,0,0);
+  const emp=(id,name,x)=>Object.assign({_id:id,id,name,username:'user-'+id.toLowerCase(),designation:'Packer',department:'Operations',paygrade:'P1',basicSalary:26000,status:'active',
+    k40UserId:'',payCycle:'monthly',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,payType:'fixed'},x||{});
+  const emps=[
+    emp('E1','Employee A',{payCycle:'fortnightly',advanceBalance:3000,loanBalance:8000,loanMonthlyDeduction:2000,k40UserId:'11'}),
+    emp('E2','Employee B With A Rather Long Name That Has To Wrap Onto Several Lines Of The List',{payCycle:'fortnightly',advanceBalance:1000}),
+    emp('E3','Employee C',{payCycle:'monthly'}),
+    emp('E4','Employee D',{payCycle:'weekly'}),
+    emp('E5','Employee E Off Payroll',{payCycle:'monthly',onPayroll:false}),
+    emp('E6','Employee F Zero Basic',{payCycle:'monthly',basicSalary:0}),
+    emp('E7','Employee G Piece Rate',{payCycle:'monthly',payType:'piece'}),
+    emp('E8','Employee H Former',{payCycle:'monthly',status:'inactive'})
+  ];
+  const seed={};
+  emps.forEach(e=>{const c=JSON.parse(JSON.stringify(e));delete c._id;seed['employees/'+e._id]=c;});
+  const db=makeDb(seed,{allow:hrmAllow(()=>'afnan')});
+  const days={};
+  for(let d=1;d<=30;d++){const k='2026-11-'+String(d).padStart(2,'0');if(new Date(Date.UTC(2026,10,d)).getUTCDay()===0||d===12||d===13)continue;days[k]={'11':{p1:{time:'09:00',type:'in',timestamp:k+'T09:00:00'}}};}
+  const rt=makeRtdb(days,{});
+  const app=loadApp({files:['js/hrm.js','js/payroll-core.js','js/payroll-individual.js','js/payslip-screen.js'],currentPage:'hrm-payroll',
+    session:{uid:'u1',u:'afnan',name:'Owner One',role:'owner',email:'afnan@groovy.op'},
+    globals:Object.assign({},db.api,{rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{Date:fixedDate(NOW),console:{log(){},warn(){},error(){},info(){}},
+      hrmPolicies:{workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3},allEmployees:emps,allPayrollRuns:[],
+      allPayslips:[],allLoans:[],allAdvances:[],allIncrementLogs:[],USER_DEFS:[{u:'afnan',name:'Owner One',role:'owner'}],monthlyAttendanceCache:{},payrollDataLoaded:true,
+      hrmDataLoaded:true,hrmS4DataLoaded:true,_payrollComputed:null,_payslipViewingId:null,_payrollMonth:'2026-12',_loanFilter:'all',_advTab:'all',_icon:()=>'',auth:{currentUser:null}})});
+  const dom=domkit.install(app.ctx);
+  const rm=app.ctx.document.createElement;
+  app.ctx.document.createElement=t=>{const n=rm(t);n.remove=function(){if(this.parentNode)this.parentNode.removeChild(this);};return n;};
+  const settle=async n=>{for(let i=0;i<(n||25);i++)await new Promise(r=>setImmediate(r));};
+  return{app,dom,settle,W:app.ctx.window,F:app.ctx};
+}
+// the Payroll page's real markup (strip + tab strip) with the host filled from the real tab renderer
+async function _pbPage(x,view,after){
+  x.app.run("_payrollView='"+view+"'");
+  const page=x.app.run('renderPayrollPage()');
+  const host=x.dom.mk('div');x.dom.body.appendChild(host);
+  if(view==='due')await x.F.pindRenderDue(host);else await x.F.pindRenderStaff(host);
+  await x.settle(5);
+  if(after){await after(host);await x.settle(5);}
+  x.dom.walk(host,n=>{if(n.tagName==='INPUT'&&n.checked)n.setAttribute('checked','');});
+  const id=view==='due'?'payroll-due-host':'payroll-staff-host';
+  return page.replace('<div id="'+id+'"><div class="empty">Loading…</div></div>','<div id="'+id+'">'+_paHtml(host)+'</div>');
+}
+// one payslip screen drawn in flow (the real thing is a position:fixed modal), with every <details> opened
+async function _pbSlip(x,slipId,empId,periodStart){
+  await x.W.pslipOpen({slipId:slipId||'',employeeId:empId,periodStart:periodStart||''});
+  await x.settle();
+  const back=x.dom.find('hrm-modal-back');
+  if(!back)return'';
+  x.dom.walk(back,n=>{if(n.tagName==='DETAILS')n.setAttribute('open','');});
+  const h=_paHtml(back.children[0]);
+  x.W.hrmCloseModal();
+  return _hrmPayWrap(h);
 }
 
 // Project Denim stage 1 (Dec 2026): the REAL js/project-denim.js over tests/ph-dom.js's DOM and an in-memory Firestore: registry cards with seven waist
@@ -4246,6 +4308,57 @@ const FRAGMENTS={
     for(let i=0;i<20;i++)await new Promise(r=>setImmediate(r));
     return'<i data-hrm-fields="1" hidden></i>'+strip+err+none+_paCard(dom,'phist-earlier-back');
   },
+  // Payroll Phase B (Dec 2026), the Due tab: the paid-through strip with its date, the four-tab strip, the summary, a person with no payslip / a draft /
+  // an approved one, a weekly person with "+N more due", an overdue pay day, and the Pay selected form open (two people ticked). js/payroll-individual.js over
+  // the real writers. Its rows are flex rows that wrap on a phone, so this one runs at all three widths.
+  'hrm payroll — Phase B: the Due tab, with the strip and the Pay selected form':async()=>{
+    const x=await _pbApp();
+    await x.F.pindSaveSlip('E1','2026-11-01',{});                                   // a draft
+    await x.F.pindSaveSlip('E2','2026-11-01',{},{approve:true});                    // an approved one
+    await x.settle();
+    // tick two people and open the form (the real handlers)
+    const page=await _pbPage(x,'due',async host=>{
+      const checks=x.dom.all(host,n=>n.className==='pind-check');
+      checks.slice(0,2).forEach(c=>{c.checked=true;x.dom.dispatch(c,'change');});
+      const pay=x.dom.find('pind-pay-selected');
+      if(pay)x.dom.click(pay);
+    });
+    return{html:'<i data-hrm-fields="1" hidden></i>'+page};
+  },
+  // ...the All staff tab: every active person with the cycle, pay type, "Can be paid" chip (Yes / not on payroll / basic is 0 / piece rate), paid-through
+  // date, gaps and the next unpaid period with its Due / Upcoming and Draft / Approved chips.
+  'hrm payroll — Phase B: the All staff tab':async()=>{
+    const x=await _pbApp();
+    await x.F.pindSaveSlip('E1','2026-11-01',{});
+    await x.F.pindSaveSlip('E2','2026-11-01',{},{approve:true});
+    await x.settle();
+    return{html:'<i data-hrm-fields="1" hidden></i>'+await _pbPage(x,'staff')};
+  },
+  // ...the payslip screen of a DRAFT, an APPROVED and a PAID payslip with attendance ignored (the Time block says so, no tiles) and every <details>
+  // (deductions, other amount, unpaid days) opened. The real modal is position:fixed, so each card is drawn in flow.
+  'hrm payroll — Phase B: the payslip screen (draft, approved, paid; attendance ignored)':async()=>{
+    const x=await _pbApp();
+    await x.F.pindSaveSlip('E1','2026-11-01',{});                                         // draft
+    await x.F.pindSaveSlip('E2','2026-11-01',{},{approve:true});                          // approved
+    await x.F.pindSaveSlip('E3','2026-11-01',{},{approve:true});
+    const id3=x.F.allPayslips.find(sl=>sl.employeeId==='E3').id||x.F.allPayslips.find(sl=>sl.employeeId==='E3')._id;
+    await x.F.pindMarkPaid(id3,{paidOn:'2026-12-09',handedOverBy:'Owner One'});           // paid
+    await x.settle();
+    const draft=await _pbSlip(x,'','E1','2026-11-01');
+    const appr=await _pbSlip(x,'','E2','2026-11-01');
+    const paid=await _pbSlip(x,'','E3','2026-11-01');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+draft+appr+paid};
+  },
+  // ...and the same screen with attendance COUNTED from 1 Nov (tiles, an absent deduction, the unpaid-days field), and a preview of a person who has no
+  // payslip yet.
+  'hrm payroll — Phase B: the payslip screen (attendance counted; a preview)':async()=>{
+    const x=await _pbApp();
+    x.app.run("hrmPolicies.attendanceCountsFrom='2026-11-01'");
+    x.F.pindAttendanceCacheClear&&x.F.pindAttendanceCacheClear();
+    const counted=await _pbSlip(x,'','E1','2026-11-01');
+    const prev=await _pbSlip(x,'','E2','2026-11-16');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+counted+prev};
+  },
   // Phase A (Dec 2026), the duplicate-record cleanup tool (js/hrm-cleanup.js): the modal's three steps. The real module over ph-dom.js; the plan is the
   // real hclPlan over a fake snapshot. States: the dry run with its counts, the lists and the confirm step (button off); the confirm step with the
   // phrase typed exactly (button on); a read that failed ("Cannot decide", no confirm step); and a run that stopped, with its skipped list.
@@ -4569,6 +4682,8 @@ if(document.querySelector('[data-hrm-fields]')){
   document.querySelectorAll('#main-content select, #main-content input, #main-content textarea').forEach(el=>{
     if(hiddenEl(el)||el.type==='hidden')return;
     const r=el.getBoundingClientRect();
+    // a checkbox or radio is a small box by nature (its label or cell is the target): it must still be drawn, at 16px or more each way
+    if(el.type==='checkbox'||el.type==='radio'){if(r.width<16||r.height<16)bad.push({why:'a checkbox is too small to use',id:el.id||clsOf(el,30),width:Math.round(r.width),height:Math.round(r.height)});return;}
     if(r.width<60||r.height<24)bad.push({why:'a form field is too small to use',id:el.id||clsOf(el,30),width:Math.round(r.width),height:Math.round(r.height)});
   });
 }

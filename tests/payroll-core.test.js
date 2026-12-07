@@ -147,7 +147,11 @@ module.exports=async function(){
     s.eq('15 days, joined on the 16th -> the second half',sd({joinDate:'2026-12-16',payCycle:'fortnightly'}),'2026-12-16');
     s.eq('15 days, joined before the policy date -> the half that holds it (1-15 Nov)',sd({payCycle:'fortnightly'}),'2026-11-01');
     s.eq('weekly, joined on a Wednesday -> that week\'s Monday',sd({joinDate:'2026-12-09',payCycle:'weekly'}),'2026-12-07');
-    s.eq('weekly, policy date on a Sunday (2026-11-01) -> the Monday before, in the PREVIOUS month',sd({payCycle:'weekly'}),'2026-10-26');
+    s.eq('weekly, policy date on a Sunday (2026-11-01) -> the FIRST week that begins on/after it (Mon 2 Nov), October is not asked for again (review A1)',sd({payCycle:'weekly'}),'2026-11-02');
+    s.eq('weekly, policy date on a Monday starts that very week',sd({payCycle:'weekly'},{payrollStartDate:'2026-11-02'}),'2026-11-02');
+    s.eq('weekly, policy date on a Wednesday -> the next Monday',sd({payCycle:'weekly'},{payrollStartDate:'2026-11-04'}),'2026-11-09');
+    s.eq('weekly, joined AFTER the policy date mid-week -> that week (the full first period, decision 8)',sd({joinDate:'2026-11-04',payCycle:'weekly'}),'2026-11-02');
+    s.eq('monthly and 15 days are unchanged by the weekly rule (policy 2026-11-01 -> November / 1-15 Nov)',sd({})+'|'+sd({payCycle:'fortnightly'}),'2026-11-01|2026-11-01');
     s.eq('a provisional join date counts for nothing',sd({joinDate:'2026-12-10',provisional:true}),'2026-11-01');
     s.eq('provisional false is read as a real date',sd({joinDate:'2026-12-10',provisional:false}),'2026-12-01');
     s.eq('a blank join date -> the policy date',sd({joinDate:''}),'2026-11-01');
@@ -303,7 +307,8 @@ module.exports=async function(){
     pl=plan(EMP({payCycle:'fortnightly'}),[FN('2026-11-01','2026-11-15')],'2026-12-16');
     s.eq('a paid first half only: the second half is due, nothing blocked',states(pl).split(' ').slice(0,2).join(' '),'2026-11-01:paid 2026-11-16:due');
     pl=plan(EMP({payCycle:'weekly'}),[],'2026-11-10');
-    s.eq('weekly: from the Monday before the policy date',pl.periods.map(r=>r.period.periodStart).join(','),'2026-10-26,2026-11-02,2026-11-09');
+    s.eq('weekly: from the first Monday on/after the policy date (the week 26 Oct - 1 Nov is October\'s, review A1)',pl.periods.map(r=>r.period.periodStart).join(','),'2026-11-02,2026-11-09');
+    s.eq('weekly: no period that begins before payrollStartDate is ever due or payable',pl.periods.every(r=>r.period.periodStart>='2026-11-01'),true);
     pl=plan(EMP({payCycle:'fortnightly',joinDate:'2026-12-10'}),[],'2026-12-14');
     s.eq('joined 10 Dec on 15 days: the 1-15 Dec half only, still upcoming on the 14th',states(pl),'2026-12-01:upcoming');
     pl=plan(EMP({joinDate:'2027-03-01'}),[],'2026-12-10');
@@ -314,8 +319,8 @@ module.exports=async function(){
     s.eq('piece: not payable',[pl.payable,pl.reason,pl.periods.length].join('|'),'false|piece-later|0');
     pl=plan(EMP({basicSalary:0}),[],'2026-12-10');
     s.eq('no basic: not payable',[pl.payable,pl.reason].join('|'),'false|no-basic');
-    pl=plan(EMP({payCycle:'weekly'}),[],'2026-12-10',{payrollStartDate:'2024-01-01'});
-    s.eq('a very old start is capped at 60 periods and says so',[pl.periods.length,pl.truncated].join('|'),'60|true');
+    pl=plan(EMP({payCycle:'weekly',joinDate:'2020-01-01'}),[],'2026-12-10',{payrollStartDate:'2020-01-01'});
+    s.eq('a very old start with NOTHING paid is capped at 120 periods (the oldest, which must be paid next) and says so',[pl.periods.length,pl.truncated,pl.periodsTotal>120].join('|'),'120|true|true');
     pl=plan(EMP(),[],'2026-12-10');
     s.eq('a normal plan is not truncated',pl.truncated,false);
     pl=plan(EMP({payCycle:'fortnightly'}),[FN('2026-11-16','2026-11-30')],'2026-12-16');
@@ -567,6 +572,88 @@ module.exports=async function(){
     s.eq('a calculated field that is 0 still counts as present',L({calcInstallment:0}),false);
     s.eq('null / undefined / blank fields are "no value" -> legacy',L({calcInstallment:null,calcMonths:undefined,gradeAtApproval:''}),true);
     s.eq('no loan -> legacy',[L(null),L(undefined),L('x')].join(),'true,true,true');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  // ═════════════════════════ REVIEW FIXES (Phase B review, 7 Dec 2026) ═════════════════════════
+  s.section('review A1: a weekly person is never asked for a week that begins before payrollStartDate');
+  try{
+    const plan=(emp,slips,today,pol)=>F.pcorePersonPlan(emp,slips,today,pol||{});
+    // 2026-11-01 is a Sunday: the week 26 Oct - 1 Nov belongs to October
+    let pl=plan(EMP({payCycle:'weekly',basicSalary:26000}),[],'2026-12-07');
+    s.eq('A1 (s3.js): the first weekly period is Mon 2 Nov, not the week that holds 1 Nov',pl.startDay+'|'+pl.periods[0].period.periodStart,'2026-11-02|2026-11-02');
+    s.eq('A1: nothing that begins before payrollStartDate is due, however many periods are listed',pl.periods.filter(r=>r.period.periodStart<'2026-11-01').length,0);
+    s.eq('A1: the strip reads the same start (a weekly person paid through Sun 8 Nov is paid through that day)',F.pcoreStripCounts([EMP({payCycle:'weekly',_id:'w'})],{w:[SL({employeeId:'w',cycle:'weekly',periodStart:'2026-11-02',periodEnd:'2026-11-08',month:'2026-11'})]},'2026-11-08',{}).n,1);
+    s.eq('A1: fortnightly and monthly are unchanged for 2026-11-01',[plan(EMP({payCycle:'fortnightly'}),[],'2026-12-07').periods[0].period.periodStart,plan(EMP(),[],'2026-12-07').periods[0].period.periodStart].join(),'2026-11-01,2026-11-01');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('review A4: a long history never hides the CURRENT periods');
+  try{
+    const wkSlips=(n,id)=>{const out=[];let p=F._payPeriodOf('weekly','2026-11-02');for(let i=0;i<n;i++){out.push(SL({employeeId:id,cycle:'weekly',periodStart:p.periodStart,periodEnd:p.periodEnd,month:p.periodStart.slice(0,7)}));p=F._payPeriodOf('weekly',F._payAddDays(p.periodEnd,1));}return out;};
+    const W=EMP({_id:'w1',payCycle:'weekly'});
+    // today Thu 2028-12-28: weeks 1..112 (2 Nov 2026 - 24 Dec 2028) have ended; the week of 25 Dec is still running
+    let pl=F.pcorePersonPlan(W,wkSlips(60,'w1'),'2028-12-28',{});
+    s.eq('A4 (s4.js): 60 weeks paid, 52 weeks due, the first one right after the paid ones, nothing truncated',[pl.dueCount,pl.truncated,pl.nextUnpaid&&pl.nextUnpaid.period.periodStart,pl.paidThrough].join('|'),'52|false|2027-12-27|2027-12-26');
+    s.eq('A4: the newest ended week (18-24 Dec 2028) is listed and due',pl.periods.filter(r=>r.period.periodStart==='2028-12-18'&&r.state==='due').length,1);
+    s.eq('A4: pcoreDueCount counts the person',F.pcoreDueCount([W],{w1:wkSlips(60,'w1')},'2028-12-28',{}),1);
+    s.eq('A4: all 112 weeks paid: nobody is due, and the running week is simply upcoming',(()=>{const q=F.pcorePersonPlan(W,wkSlips(112,'w1'),'2028-12-28',{});return[q.dueCount,q.nextUnpaid&&q.nextUnpaid.period.periodStart,q.nextUnpaid&&q.nextUnpaid.state].join('|');})(),'0|2028-12-25|upcoming');
+    // long span: Wed 2030-06-26, 100 weeks paid
+    const weeks=((Date.UTC(2030,5,23)-Date.UTC(2026,10,2))/86400000+1)/7;
+    pl=F.pcorePersonPlan(W,wkSlips(100,'w1'),'2030-06-26',{});
+    s.eq('A4: a span over the cap (weeks '+weeks+') starts the list at the first unpaid week, due count exact, nothing truncated',[pl.periodsTotal>120,pl.dueCount===weeks-100,pl.truncated,pl.periods[0].period.periodStart===pl.walkFrom].join('|'),'true|true|false|true');
+    s.eq('A4: ...and the newest ended week is in the list',pl.periods.some(r=>r.period.periodStart==='2030-06-17'&&r.state==='due'),true);
+    s.eq('A4: ...with the paid history before walkFrom left out, paidThrough still exact',[pl.walkFrom,pl.paidThrough].join('|'),'2028-10-02|2028-10-01');
+    pl=F.pcorePersonPlan(W,[],'2030-06-26',{});
+    s.eq('A4: with NOTHING paid the oldest 120 weeks are listed, truncated says so',[pl.periods.length,pl.truncated,pl.periods[0].period.periodStart].join('|'),'120|true|2026-11-02');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('review B3: the strip does not count a weekly person who joined after the reference day');
+  try{
+    const wk=EMP({_id:'w',payCycle:'weekly',joinDate:'2026-12-02'});     // joined Wed 2 Dec: the first week starts Mon 30 Nov
+    const r=F.pcoreStripCounts([wk],{},'2026-11-30',{});
+    s.eq('B3 (s3.js): not in M at Mon 30 Nov (their start day is that Monday, but they joined on 2 Dec)',r.m+'|'+r.n,'0|0');
+    s.eq('B3: in M from the day they joined',F.pcoreStripCounts([wk],{},'2026-12-02',{}).m,1);
+    s.eq('B3: a weekly person who joined before is still counted',F.pcoreStripCounts([EMP({_id:'v',payCycle:'weekly'})],{},'2026-11-30',{}).m,1);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('review B2: the manual Other deduction cannot be more than the pay that is left');
+  try{
+    const CTX={today:'2026-12-20',now:1700000000000,user:{u:'afnan',name:'Owner One'},rev:1};
+    const H1=P('fortnightly','2026-12-03');
+    const E=EMP({payCycle:'fortnightly',basicSalary:26000,purchasingDeduction:2600});      // pay 13000, purchasing 1300
+    let r=F.pcoreComputeSlip(E,null,POL,H1,{other:11700,otherNote:'x'},CTX);
+    s.eq('B2: exactly the pay that is left (13000 - 1300 = 11700) is allowed, net 0',[r.problems.length,r.otherDeductions,r.netPayable].join('|'),'0|11700|0');
+    r=F.pcoreComputeSlip(E,null,POL,H1,{other:11701,otherNote:'x'},CTX);
+    s.eq('B2: one rupee more is a problem named other-over-pay',r.problems.map(p=>p.code).join(),'other-over-pay');
+    s.eq('B2: ...in plain words, with both figures',/more than the pay that is left/.test(r.problems[0].message)&&/11701/.test(r.problems[0].message)&&/11700/.test(r.problems[0].message),true);
+    r=F.pcoreComputeSlip(EMP({basicSalary:26000,payCycle:'fortnightly',purchasingDeduction:40000}),null,POL,H1,{other:20000,otherNote:'x'},CTX);
+    s.eq('B2 (s6.js): purchasing 20000 + other 20000 on 13000 pay: the problem is raised and the recorded deductions are clamped (other 0)',[r.problems.map(p=>p.code).join(),r.otherDeductions].join('|'),'other-over-pay|0');
+    r=F.pcoreComputeSlip(E,null,POL,H1,{manualDays:5,manualNote:'n',other:9000,otherNote:'x'},Object.assign({},CTX,{today:'2026-12-20'}));
+    s.eq('B2: unpaid days (5 x 1000) come off the pay before the cap is judged: 13000 - 5000 - 1300 = 6700 is what is left',r.problems.map(p=>p.code).join()+'|'+/6700/.test(r.problems[0].message),'other-over-pay|true');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('review A3: loanVariable is set only while NO installment was entered for this payslip');
+  try{
+    const CTX={today:'2026-12-20',now:1700000000000,user:{u:'afnan',name:'Owner One'},rev:1};
+    const H1=P('fortnightly','2026-12-03');
+    const E=EMP({payCycle:'fortnightly',loanBalance:5000,loanMonthlyDeduction:0});
+    let r=F.pcoreComputeSlip(E,null,POL,H1,{},CTX);
+    s.eq('A3: nothing typed: flagged, nothing taken',[r.loanVariable,r.loanDeduction,r.deductionDetail.loan.variable,r.deductionDetail.loan.entered].join(),'true,0,true,false');
+    r=F.pcoreComputeSlip(E,null,POL,H1,{loanDeduction:''},CTX);
+    s.eq('A3: a blank box is "not entered"',[r.loanVariable,r.deductionDetail.loan.entered].join(),'true,false');
+    r=F.pcoreComputeSlip(E,null,POL,H1,{loanDeduction:2000},CTX);
+    s.eq('A3 (s1.js): 2000 typed: NOT flagged, 2000 taken, the loan still reads variable for display',[r.loanVariable,r.loanDeduction,r.deductionDetail.loan.variable,r.deductionDetail.loan.entered].join(),'false,2000,true,true');
+    r=F.pcoreComputeSlip(E,null,POL,H1,{loanDeduction:0},CTX);
+    s.eq('A3: a deliberate 0 (none this period, the Phase A rule) is an installment entered: not flagged, nothing taken',[r.loanVariable,r.loanDeduction,r.deductionDetail.loan.entered].join(),'false,0,true');
+    r=F.pcoreComputeSlip(EMP({payCycle:'fortnightly',loanBalance:5000,loanMonthlyDeduction:1000}),null,POL,H1,{},CTX);
+    s.eq('A3: a fixed-installment loan carries no "entered" key (other payslips keep their shape)',[r.loanVariable,'entered' in r.deductionDetail.loan].join(),'false,false');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('review A2: pcoreSeenOf is the set of figures an approval is judged on');
+  try{
+    const CTX={today:'2026-12-20',now:1700000000000,user:{u:'afnan',name:'Owner One'},rev:1};
+    const r=F.pcoreComputeSlip(EMP({payCycle:'fortnightly',advanceBalance:500}),null,POL,P('fortnightly','2026-12-03'),{},CTX);
+    s.eq('A2: nine whole-rupee figures including net and the unpaid-days deduction',J(F.pcoreSeenOf(r)),'{"grossSalary":13000,"absentDeduction":0,"manualDeduction":0,"advanceDeduction":500,"loanDeduction":0,"purchasingDeduction":0,"otherDeductions":0,"totalDeductions":500,"netPayable":12500}');
+    s.eq('A2: a null document is all zeros, never a throw',J(F.pcoreSeenOf(null)).indexOf('"netPayable":0')>0,true);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('the file is pure: no DOM, clock, session or database');

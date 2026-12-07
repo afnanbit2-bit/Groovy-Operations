@@ -19,7 +19,17 @@ const HRM_DEFAULT_POLICIES={
     P4:{label:"P4",salaryMin:70001, salaryMax:100000, incrementPercent:15,active:false},
     P5:{label:"P5",salaryMin:100001,salaryMax:999999, incrementPercent:20,active:false}
   },
-  autoIncrementActive:false
+  autoIncrementActive:false,
+  // Phase B (individual payroll). payrollStartDate: nobody is asked for pay before it. attendanceCountsFrom: blank =
+  // attendance is never counted (no absence is deducted; unpaid days are typed on the payslip). Pay days: monthly = day of
+  // the NEXT month; fortnightly first half = day of the SAME month; fortnightly second half = day of the NEXT month;
+  // weekly = weekday (0=Sun..6=Sat) after the period's Sunday.
+  payrollStartDate:'2026-11-01',
+  attendanceCountsFrom:'',
+  payDayMonthly:5,
+  payDayFortnightlyFirst:15,
+  payDayFortnightlySecond:5,
+  payDayWeeklyWeekday:2
 };
 
 async function seedHRMPoliciesIfEmpty(){
@@ -348,6 +358,9 @@ function _provisionalJoinDateValue(){
   Object.entries(counts).forEach(([d,c])=>{ if(c>n){best=d;n=c;} });
   return n>=5?best:null;
 }
+// NOTE (Phase B review B5, a hypothesis about live data, NOT changed): a date shared by 5+ people is treated as the seeded
+// placeholder. If five or more REAL hires after payrollStartDate ever share one join date, their dates are ignored and they look
+// due from payrollStartDate. Check the All staff tab for people whose start day looks too early after a hiring day.
 function _isProvisionalJoinDate(emp,seedDate){
   if(!emp.joinDate)return true;
   if(seedDate===undefined)seedDate=_provisionalJoinDateValue();
@@ -616,12 +629,18 @@ window.hrmViewEmployee=function(id){
     <div class="hrm-section-title">Salary</div>
     <div class="hrm-grid-2">
       <div class="hrm-kv"><span class="k">Basic Salary</span><span class="v">${_hrmFmtPKR(e.basicSalary)}</span></div>
-      <div class="hrm-kv"><span class="k">Pay Cycle</span><span class="v">${HRM_PAY_CYCLES[_payCycleOf(e)].label}</span></div>
-      <div class="hrm-kv"><span class="k">Paygrade</span><span class="v">${e.paygrade||'—'}</span></div>
       <div class="hrm-kv"><span class="k">Advance Balance</span><span class="v">${_hrmFmtPKR(e.advanceBalance)}</span></div>
       <div class="hrm-kv"><span class="k">Loan Balance</span><span class="v">${_hrmFmtPKR(e.loanBalance)}</span></div>
       <div class="hrm-kv"><span class="k">Loan Monthly Ded.</span><span class="v">${_hrmFmtPKR(e.loanMonthlyDeduction)}</span></div>
       <div class="hrm-kv"><span class="k">Purchasing Ded.</span><span class="v">${_hrmFmtPKR(e.purchasingDeduction)}</span></div>
+    </div>
+    <div class="hrm-section-title">Pay structure</div>
+    <div class="hrm-grid-2" id="emp-view-paystructure">
+      <div class="hrm-kv"><span class="k">Pay Type</span><span class="v">${_payTypeOf(e)==='piece'?'Piece rate':'Fixed salary'}</span></div>
+      <div class="hrm-kv"><span class="k">Pay Cycle</span><span class="v">${HRM_PAY_CYCLES[_payCycleOf(e)].label}</span></div>
+      <div class="hrm-kv"><span class="k">On payroll</span><span class="v">${_onPayrollOf(e)?'Yes':'No'}</span></div>
+      <div class="hrm-kv"><span class="k">Grade</span><span class="v">${_hrmEsc(e.paygrade||'—')}</span></div>
+      ${_payTypeOf(e)==='piece'?`<div class="hrm-kv"><span class="k">Reference income</span><span class="v">${_HRM_REF_INCOME_NOTE}</span></div>`:''}
     </div>
     <div class="hrm-section-title">Increment History</div>
     <div>${logs.length?logs.map(_hrmIncLogRow).join(''):'<div class="empty" style="padding:14px">No increments recorded yet.</div>'}</div>
@@ -659,6 +678,42 @@ window.hrmEditEmployee=function(id){
   _hrmShowEmployeeForm(e);
 };
 
+// ── Phase B: pay structure on the profile ──────────────────────────────
+// What a stored employee document means when the new fields are absent (nothing is migrated): payType 'fixed',
+// onPayroll true. The grade is READ-ONLY here: it is set from the salary bands when an employee is CREATED and is
+// never part of an edit's payload (an edit must not wipe or silently change it). Nothing in Phase B uses it for money.
+function _payTypeOf(e){return e&&e.payType==='piece'?'piece':'fixed';}
+function _onPayrollOf(e){return !(e&&e.onPayroll===false);}
+const _HRM_GRADE_NOTE='Grade updates automatically from Phase C.';
+const _HRM_REF_INCOME_NOTE='Calculated from piece payslips - coming later';
+function _hrmPayStructureFormHTML(e){
+  const pt=_payTypeOf(e);
+  return`<div class="hrm-section-title" id="ef-paystructure-title">Pay structure</div>
+    <div class="hrm-grid-2" id="ef-paystructure">
+      <div class="field"><label>Pay type</label>
+        <select id="ef-paytype" onchange="window.hrmPayTypeChanged&&window.hrmPayTypeChanged()">${[['fixed','Fixed salary'],['piece','Piece rate']].map(([k,l])=>`<option value="${k}" ${pt===k?'selected':''}>${l}</option>`).join('')}</select>
+      </div>
+      <div class="field"><label>Pay Cycle</label>
+        <select id="ef-paycycle">${Object.keys(HRM_PAY_CYCLES).map(k=>`<option value="${k}" ${_payCycleOf(e)===k?'selected':''}>${HRM_PAY_CYCLES[k].label}</option>`).join('')}</select>
+      </div>
+      <div class="field"><label>Grade</label>
+        <div id="ef-grade" style="padding:8px 0;font-weight:600">${e?_hrmEsc(e.paygrade||'—'):'<em style="color:var(--muted);font-weight:500">set from the salary bands when created</em>'}</div>
+        <div id="ef-grade-note" style="font-size:12px;color:var(--muted)">${_HRM_GRADE_NOTE}</div>
+      </div>
+      <div class="field"><label>On payroll</label>
+        <label style="display:flex;align-items:center;gap:8px;font-weight:500"><input type="checkbox" id="ef-onpayroll" ${_onPayrollOf(e)?'checked':''}> Pay this person through payroll</label>
+      </div>
+      <div class="field" id="ef-refincome-wrap" style="${pt==='piece'?'':'display:none'}"><label>Reference income</label><div id="ef-refincome" style="font-size:13px;color:var(--muted)">${pt==='piece'?_HRM_REF_INCOME_NOTE:''}</div></div>
+    </div>`;
+}
+window.hrmPayTypeChanged=function(){
+  const sel=document.getElementById('ef-paytype'),wrap=document.getElementById('ef-refincome-wrap'),line=document.getElementById('ef-refincome');
+  if(!sel||!wrap||!line)return;
+  const piece=sel.value==='piece';
+  wrap.style.display=piece?'':'none';
+  line.textContent=piece?_HRM_REF_INCOME_NOTE:'';
+};
+
 function _hrmShowEmployeeForm(e){
   const isEdit=!!e;
   document.getElementById('hrm-modal-back')?.remove();
@@ -674,13 +729,7 @@ function _hrmShowEmployeeForm(e){
       <div class="field"><label>Username *</label><input id="ef-username" value="${e?.username||''}"></div>
       <div class="field"><label>Designation</label><input id="ef-designation" value="${e?.designation||''}"></div>
       <div class="field"><label>Department</label><input id="ef-department" value="${e?.department||''}"></div>
-      <div class="field"><label>Paygrade</label>
-        <select id="ef-paygrade">${['P1','P2','P3','P4','P5'].map(p=>`<option value="${p}" ${e?.paygrade===p?'selected':''}>${p}</option>`).join('')}</select>
-      </div>
       <div class="field"><label>Basic Salary <span style="font-weight:400;color:var(--muted)">(monthly)</span></label><input id="ef-salary" type="number" value="${e?.basicSalary||0}"></div>
-      <div class="field"><label>Pay Cycle</label>
-        <select id="ef-paycycle">${Object.keys(HRM_PAY_CYCLES).map(k=>`<option value="${k}" ${_payCycleOf(e)===k?'selected':''}>${HRM_PAY_CYCLES[k].label}</option>`).join('')}</select>
-      </div>
       <div class="field"><label>Join Date</label><input id="ef-join" type="date" value="${e&&e.joinDate&&!_isProvisionalJoinDate(e)?e.joinDate:''}"></div>
       <div class="field"><label>K40 User ID</label><input id="ef-k40" value="${e?.k40UserId||''}"></div>
       <div class="field"><label>Phone</label><input id="ef-phone" value="${e?.phone||''}"></div>
@@ -696,6 +745,7 @@ function _hrmShowEmployeeForm(e){
       <div class="field"><label>Loan Monthly Ded.</label><input id="ef-loanmd" type="number" value="${e?.loanMonthlyDeduction||0}"></div>
       <div class="field"><label>Purchasing Ded.</label><input id="ef-purch" type="number" value="${e?.purchasingDeduction||0}"></div>
     </div>
+    ${_hrmPayStructureFormHTML(e)}
     <div class="field" style="margin-top:8px"><label>Address</label><input id="ef-address" value="${e?.address||''}"></div>
     <div class="field"><label>Notes</label><textarea id="ef-notes" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px">${e?.notes||''}</textarea></div>
     <div style="display:flex;gap:8px;margin-top:16px;justify-content:space-between;align-items:center;flex-wrap:wrap">
@@ -718,7 +768,6 @@ window.hrmSaveEmployee=async function(id){
     username:v('ef-username'),
     designation:v('ef-designation'),
     department:v('ef-department'),
-    paygrade:v('ef-paygrade'),
     basicSalary:num('ef-salary'),
     joinDate:v('ef-join'),
     k40UserId:v('ef-k40'),
@@ -740,6 +789,14 @@ window.hrmSaveEmployee=async function(id){
   const payCycleEl=document.getElementById('ef-paycycle');
   if(payCycleEl)data.payCycle=_payCycleOf(payCycleEl.value);
   else if(!id)data.payCycle='monthly';
+  // Phase B pay structure. payType: 'fixed' unless the select says 'piece'. onPayroll: the checkbox (an element that is
+  // absent, or one that reports nothing, means "on payroll"). `paygrade` is NOT in an edit's payload (it would wipe the
+  // stored grade); only a NEW employee gets one, from the salary bands (pcoreGradeFor, Phase B1), else ''.
+  const ptEl=document.getElementById('ef-paytype');
+  data.payType=(ptEl&&ptEl.value==='piece')?'piece':'fixed';
+  const opEl=document.getElementById('ef-onpayroll');
+  data.onPayroll=opEl?opEl.checked!==false:true;
+  if(!id)data.paygrade=(typeof pcoreGradeFor==='function'?(pcoreGradeFor(data.basicSalary,(hrmPolicies&&hrmPolicies.paygrades)||HRM_DEFAULT_POLICIES.paygrades)||''):'');
   try{
     if(id){
       await updateDoc(doc(db,'employees',id),data);
@@ -1983,9 +2040,10 @@ async function _computePayrollForMonth(monthKey){
 // Which cycle and which period the page shows. They live here (not in
 // shared.js) and survive every re-render; an empty key = the current period.
 let _payrollCycle='monthly',_payrollPeriodKey='';
-// Phase A (Q6): which view of the Payroll page is showing - 'run' (today's page,
-// unchanged) or 'history' (js/payroll-history.js). Phase B adds more views here.
-let _payrollView='run';
+// Which view of the Payroll page is showing (Phase B): 'due' (the default: people with a period to pay, js/payroll-individual.js),
+// 'staff' (everyone, the same file), 'history' (js/payroll-history.js) or 'sheet' (the Period sheet: the old run view, READ-ONLY).
+let _payrollView='due';
+const _PAYROLL_VIEWS=['due','staff','history','sheet'];
 let _payRenderSeq=0,_payProcessBusy=false;
 const _PAY_TX_MAX=450; // one Firestore transaction carries at most 500 writes
 
@@ -2002,13 +2060,13 @@ function _payPeriodChoices(selected){
   return list;
 }
 function _payDayShort(k){const[,m,d]=String(k).split('-').map(Number);return`${d} ${_PAY_MON[m-1]}`;}
-// What to check before processing, as plain sentences (callers escape them
+// What to check before paying, as plain sentences (callers escape them
 // before drawing): working days nobody punched, a period that is not over,
 // and people left out because they were already paid for overlapping days.
 function _payWarningLines(period,w){
   const out=[];
   const nf=(w.failedDays||[]).length;
-  if(nf)out.push(`${nf} day${nf===1?'':'s'} could not be read: ${w.failedDays.map(_payDayShort).join(', ')} — attendance for ${nf===1?'that day':'those days'} is missing, so everyone is charged absent for the working days among them. Try again before processing.`);
+  if(nf)out.push(`${nf} day${nf===1?'':'s'} could not be read: ${w.failedDays.map(_payDayShort).join(', ')} — attendance for ${nf===1?'that day':'those days'} is missing, so everyone is charged absent for the working days among them. Try again before paying.`);
   const n=(w.noPunchDays||[]).length;
   if(n)out.push(`${n} working day${n===1?'':'s'} in this period ${n===1?'has':'have'} no attendance for anyone: ${w.noPunchDays.map(_payDayShort).join(', ')}. Every tracked employee is counted absent on ${n===1?'that day':'those days'}.`);
   if(w.notFinished)out.push(`${period.label} isn't over yet — it ends ${_payDayShort(period.periodEnd)}. Today counts as a working day, so anyone who hasn't punched in yet is counted absent.`);
@@ -2021,7 +2079,7 @@ function _payWarningLines(period,w){
 function _payWarningsHTML(lines){
   if(!lines.length)return'';
   return`<div role="status" style="border-left:3px solid var(--accent-warning);background:var(--accent-warning-soft);padding:10px 14px;border-radius:8px;margin-bottom:14px">
-    <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--accent-warning)">Check before processing</div>
+    <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--accent-warning)">Check before paying</div>
     <ul style="margin:6px 0 0 18px;padding:0;font-size:13px;color:var(--text)">${lines.map(l=>`<li style="margin:2px 0">${_hrmEsc(l)}</li>`).join('')}</ul>
   </div>`;
 }
@@ -2030,24 +2088,33 @@ function _payRerender(){
   if(m){m.innerHTML=renderPayrollPage();_payrollAfterRender();}
 }
 
-// The Pay run / History strip at the top of the Payroll page. Static markup
+// The Due / All staff / History / Period sheet strip at the top of the Payroll page. Static markup
 // only (no data is interpolated). "Record earlier payment" shows in the History
 // view for the people who may process payroll (afnan, ammar) and only when
 // js/payroll-history.js defined payRecordEarlierPayment.
 function _hrmAPayrollTabsHTML(){
-  const on=_payrollView==='history'?'history':'run';
+  const on=_PAYROLL_VIEWS.indexOf(_payrollView)>=0?_payrollView:'due';
   const earlier=(on==='history'&&_canProcessPayroll()&&(typeof window.payRecordEarlierPayment==='function'||typeof payRecordEarlierPayment==='function'))
     ?`<button class="btn-outline" id="payroll-earlier-btn" onclick="window.payRecordEarlierPayment()" style="font-size:13px;width:auto;padding:8px 14px;margin:0 0 14px 8px;white-space:nowrap">Record earlier payment</button>`:'';
+  const tab=(k,label)=>`<button class="gp-tab${on===k?' active':''}" id="payroll-tab-${k}" role="tab" aria-selected="${on===k}" onclick="window.payrollSetView('${k}')">${label}</button>`;
   return`<div id="payroll-view-strip" style="display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap">
-    <div class="gp-tabs" role="tablist" aria-label="Payroll view" style="flex:0 1 320px;min-width:0">
-      <button class="gp-tab${on==='run'?' active':''}" id="payroll-tab-run" role="tab" aria-selected="${on==='run'}" onclick="window.payrollSetView('run')">Pay run</button>
-      <button class="gp-tab${on==='history'?' active':''}" id="payroll-tab-history" role="tab" aria-selected="${on==='history'}" onclick="window.payrollSetView('history')">History</button>
+    <div class="gp-tabs" role="tablist" aria-label="Payroll view" style="flex:0 1 560px;min-width:0">
+      ${tab('due','Due')}${tab('staff','All staff')}${tab('history','History')}${tab('sheet','Period sheet')}
     </div>${earlier}
   </div>`;
 }
+// The read-only "N of M paid through <date>" strip above the Due and All staff tabs: drawn by js/payroll-individual.js
+// (pindStripHTML). Without that file there is no strip (nothing is made up).
+function _payPaidThroughStripHTML(){
+  if(typeof pindStripHTML!=='function')return'';
+  let h='';
+  try{h=pindStripHTML()||'';}catch(e){h='';}
+  return`<div id="payroll-pt-strip">${h}</div>`;
+}
 window.payrollSetView=function(v){
   if(!_canViewPayroll())return;
-  _payrollView=(v==='history')?'history':'run';
+  v=(v==='run')?'sheet':v;   // the old name of the Period sheet
+  _payrollView=_PAYROLL_VIEWS.indexOf(v)>=0?v:'due';
   _payRerender();
 };
 
@@ -2055,12 +2122,18 @@ function renderPayrollPage(){
   if(!_canViewPayroll())return'<div class="empty">Payroll is restricted to Afnan, Ammar and Mustafa.</div>';
   const tabs=_hrmAPayrollTabsHTML();
   if(_payrollView==='history')return tabs+'<div id="payroll-history-host"><div class="empty">Loading history…</div></div>';
+  if(_payrollView==='due')return _payPaidThroughStripHTML()+tabs+'<div id="payroll-due-host"><div class="empty">Loading…</div></div>';
+  if(_payrollView==='staff')return _payPaidThroughStripHTML()+tabs+'<div id="payroll-staff-host"><div class="empty">Loading…</div></div>';
+  // ── the Period sheet: one period at a time, READ-ONLY (nothing here creates or pays a payslip) ──
   const period=_payCurrentPeriod();
   const cyc=HRM_PAY_CYCLES[period.cycle];
   const periods=_payPeriodChoices(period);
   const run=_payrollRunForPeriod(period);
-  const slips=run?_payslipsForRun(run):[];
-  const status=_payRunStatus(run,slips);
+  const slips=run?_payslipsForRun(run):_payslipsForRun(period);
+  let status;
+  if(run)status=_payRunStatus(run,slips);
+  else if(slips.length){const np=slips.filter(x=>x.status==='paid').length;status=np===slips.length?'paid':np>0?'partial':'draft';}
+  else status='draft';
   const statusBadgeBg=status==='paid'?'var(--accent-success-soft)':(status==='processed'||status==='partial')?'var(--accent-warning-soft)':'#F0F0F0';
   const statusBadgeFg=status==='paid'?'var(--accent-success)':(status==='processed'||status==='partial')?'var(--accent-warning)':'#555';
   const statusLabel=status==='paid'?'Paid':status==='partial'?'Partly paid':status==='processed'?'Processed':'Draft';
@@ -2069,7 +2142,7 @@ function renderPayrollPage(){
   const head=`<div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">
     <div>
       <div class="page-title"><span class="page-title-icon">${_icon('money',22)}</span> Payroll · تنخواہ</div>
-      <div class="page-sub">Process and manage ${cyc.adj} salaries${_payBasicNote(period.cycle)?` · "Basic" is this period's pay (${_payBasicNote(period.cycle)})`:''}</div>
+      <div class="page-sub">Pay each person for their period${_payBasicNote(period.cycle)?` · "Basic" is this period's pay (${_payBasicNote(period.cycle)})`:''}</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <select id="payroll-cycle" aria-label="Pay cycle" onchange="window.payrollSetCycle(this.value)" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:14px">
@@ -2078,7 +2151,6 @@ function renderPayrollPage(){
       <select id="payroll-month" aria-label="Pay period" onchange="window.payrollSetPeriod(this.value)" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:14px">
         ${periods.map(p=>`<option value="${p.periodStart}" ${p.periodStart===period.periodStart?'selected':''}>${p.label}</option>`).join('')}
       </select>
-      ${canProcess&&status!=='paid'?`<button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.processPayroll()">${run?'Re-process':'Process'} ${cyc.noun}</button>`:''}
       ${canProcess&&status==='paid'?`<span style="font-size:12px;color:var(--muted);background:var(--soft);border:1px solid var(--border);padding:8px 12px;border-radius:8px;display:inline-flex;align-items:center;gap:6px">🔒 Locked &mdash; paid ${paidAt?new Date(paidAt).toLocaleDateString('en-GB'):''}</span>`:''}
     </div>
   </div>`;
@@ -2117,7 +2189,6 @@ function renderPayrollPage(){
   const actions=canProcess?`<div style="display:flex;gap:10px;margin-top:20px;justify-content:flex-end;flex-wrap:wrap">
     <button class="btn-outline" onclick="window.exportPayrollPDF()" style="font-size:14px">📄 Export PDF</button>
     <button class="btn-outline" onclick="window.exportPayrollExcel()" style="font-size:14px">📊 Export Excel</button>
-    ${run&&(status==='processed'||status==='partial')?`<button class="btn-primary" style="width:auto;padding:8px 18px;margin-top:0" onclick="window.markAllPaid()">Mark ${cyc.noun} as Paid</button>`:''}
   </div>`:'';
   return tabs+head+summary+tableShell+actions;
 }
@@ -2135,12 +2206,33 @@ async function _payrollAfterRender(){
     catch(e){note('History could not be shown: '+((e&&e.message)||e));}
     return;
   }
+  if(_payrollView==='due'||_payrollView==='staff'){
+    // Due / All staff: hand the host element to js/payroll-individual.js. A missing or failing renderer is SAID on the page.
+    const isDue=_payrollView==='due';
+    const host=document.getElementById(isDue?'payroll-due-host':'payroll-staff-host');
+    if(!host)return;
+    const note=t=>{host.innerHTML='';const d=document.createElement('div');d.className='empty';d.textContent=t;host.appendChild(d);};
+    const fn=isDue?(typeof pindRenderDue==='function'?pindRenderDue:null):(typeof pindRenderStaff==='function'?pindRenderStaff:null);
+    if(!fn){note('This view is not available.');return;}
+    try{await fn(host);}
+    catch(e){note((isDue?'Due':'All staff')+' could not be shown: '+((e&&e.message)||e));}
+    return;
+  }
   const tbody=document.getElementById('payroll-tbody');
   if(!tbody)return;
   const seq=++_payRenderSeq; // a newer selection makes this render stale
   const period=_payCurrentPeriod();
   const run=_payrollRunForPeriod(period);
   let rows,totals,warnLines=[];
+  const sumRows=list=>list.reduce((a,r)=>({
+    basic:a.basic+(r.basicSalary||0),
+    gross:a.gross+(r.grossSalary||0),
+    advance:a.advance+(r.advanceDeduction||0),
+    loan:a.loan+(r.loanDeduction||0),
+    other:a.other+((r.otherDeductions||0)+(r.purchasingDeduction||0)),
+    deductions:a.deductions+(r.totalDeductions||0),
+    net:a.net+(r.netPayable||0)
+  }),{basic:0,gross:0,advance:0,loan:0,other:0,deductions:0,net:0});
   if(run){
     // Use saved payslips
     const slips=_payslipsForRun(run);
@@ -2173,8 +2265,26 @@ async function _payrollAfterRender(){
       return;
     }
     if(seq!==_payRenderSeq||currentPage!=='hrm-payroll')return;
-    rows=calc.rows;
-    totals=calc.totals;
+    // Phase B: with no run document the sheet shows the payslips already STORED for this period (any status; made one person
+    // at a time) and, for everyone else who could be paid, a preview row marked "not created". Nothing here writes.
+    const stored=_payslipsForRun(period).map(sl=>({
+      ...sl,
+      employeeId:sl.employeeId,
+      employeeName:sl.employeeName,
+      designation:sl.designation,
+      department:sl.department||'',
+      paygrade:sl.paygrade,
+      _payslipId:sl._id,
+      _status:sl.status||'draft'
+    }));
+    const have=new Set(stored.map(r=>r.employeeId));
+    const canPay=e=>{
+      if(typeof pcorePayable!=='function')return true;
+      try{const em=allEmployees.find(x=>x._id===e.employeeId);return !em||pcorePayable(em).ok!==false;}catch(_e){return true;}
+    };
+    const fresh=calc.rows.filter(r=>!have.has(r.employeeId)&&canPay(r)).map(r=>({...r,_notCreated:true}));
+    rows=stored.concat(fresh).sort((a,b)=>(a.employeeName||'').localeCompare(b.employeeName||''));
+    totals=stored.length?sumRows(rows):calc.totals;
     warnLines=_payWarningLines(period,calc);
   }
   _payrollComputed={rows,totals,monthKey:period.month,period,cycle:period.cycle};
@@ -2185,7 +2295,7 @@ async function _payrollAfterRender(){
   const eD=document.getElementById('pr-sum-deduct');if(eD)eD.textContent=_hrmFmtPKR(totals.deductions);
   const eN=document.getElementById('pr-sum-net');if(eN)eN.textContent=_hrmFmtPKR(totals.net);
   // Body rows
-  tbody.innerHTML=rows.length?rows.map((r,idx)=>_payrollRowHTML(r,idx+1,!!run)).join(''):`<tr><td colspan="14" style="padding:18px;text-align:center;color:var(--muted)">${run?'This run has no payslips.':`No active employees are on the ${HRM_PAY_CYCLES[period.cycle].label.toLowerCase()} cycle.`}</td></tr>`;
+  tbody.innerHTML=rows.length?rows.map((r,idx)=>_payrollRowHTML(r,idx+1,!r._notCreated)).join(''):`<tr><td colspan="14" style="padding:18px;text-align:center;color:var(--muted)">${run?'This run has no payslips.':`No active employees are on the ${HRM_PAY_CYCLES[period.cycle].label.toLowerCase()} cycle.`}</td></tr>`;
   // Footer totals
   const tfoot=document.getElementById('payroll-tfoot');
   if(tfoot){
@@ -2211,7 +2321,11 @@ function _payrollRowHTML(r,idx,saved){
   else if(idx%2===0)rowBg='background:var(--surface-2)';
   const outside=_payIsOutside(r);
   const dash='—';
-  const statusBadge=saved&&r._status==='paid'
+  const statusBadge=r._notCreated
+    ?`<span style="background:var(--surface-2);color:var(--muted);padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700;letter-spacing:.04em" title="No payslip has been made for this period yet">not created</span>`
+    :saved&&r._status==='approved'
+    ?`<span style="background:var(--accent-warning-soft);color:var(--accent-warning);padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700;letter-spacing:.04em">APPROVED</span>`
+    :saved&&r._status==='paid'
     ?(outside
       ?`<span style="background:var(--accent-success-soft);color:var(--accent-success);padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700;letter-spacing:.04em" title="${_hrmEsc(r.notes||'Paid outside the app')}">Paid outside the app</span>`
       :`<span style="background:var(--accent-success-soft);color:var(--accent-success);padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700;letter-spacing:.04em">PAID</span>`)
@@ -2333,6 +2447,7 @@ function _payNameList(slips,max){
 // people who are no longer in the run (inactive, another cycle, skipped for an
 // overlap) are deleted. Needs a connection: a transaction cannot be queued.
 async function _payWriteRun(period,calc,existing,memSlips){
+  // DEPRECATED (Phase B): kept for a later cleanup PR; reachable from no screen.
   const{runId,targets,strays}=_payRunPlan(period,calc,existing,memSlips);
   if(targets.length+strays.length>_PAY_TX_MAX)throw new Error(`Too many payslips for one run (${targets.length+strays.length}; the limit is ${_PAY_TX_MAX}).`);
   const processedAt=Date.now();
@@ -2381,6 +2496,7 @@ async function _payWriteRun(period,calc,existing,memSlips){
 }
 
 window.processPayroll=async function(){
+  // DEPRECATED (Phase B): kept for a later cleanup PR; reachable from no screen.
   if(!_canProcessPayroll())return showToast('Only Afnan or Ammar can process payroll.',true);
   if(_payProcessBusy)return;
   // With no employee list nobody is eligible, so every draft of the run would be deleted as a stray: refuse instead.
@@ -2561,6 +2677,17 @@ async function _payMarkPaidTx(slipId,opts){
   const mem=allPayslips.find(s=>s._id===slipId);
   if(!mem)throw _payMarkErr('missing','Payslip not found.');
   if(mem.status==='paid')throw _payMarkErr('already-paid','Already paid.');
+  // Phase B opts (all optional; without them this function is exactly what it was): requireApproved = only an APPROVED payslip
+  // may be paid (the individual flow); paidOn = the day the money was handed over (a real YYYY-MM-DD, validated by the caller;
+  // default today in Pakistan); handedOverBy = who handed it over (written on the payslip only when given).
+  if(opts.requireApproved&&mem.status!=='approved')throw _payMarkErr('not-approved','This payslip is not approved yet. Approve it first.');
+  // A payslip made one person at a time (createdVia 'individual') is paid only once approved, by whichever path asks (the old
+  // "Mark Paid" button, the console, the deprecated batch): the lifecycle must not have a side door (Phase B review B6). A slip
+  // with no createdVia (older payslips, batch runs, outside payments) behaves exactly as before.
+  if(mem.createdVia==='individual'&&mem.status!=='approved'&&!_payIsOutside(mem))throw _payMarkErr('not-approved','This payslip is not approved yet. Approve it first.');
+  if(opts.paidOn!==undefined&&opts.paidOn!==null&&(typeof opts.paidOn!=='string'||_payBadDay(opts.paidOn)))throw _payMarkErr('invalid','The "paid on" date is not a real day.');
+  const paidOnDay=(typeof opts.paidOn==='string'&&opts.paidOn)?opts.paidOn:null;
+  const handedOverBy=(opts.handedOverBy!==undefined&&opts.handedOverBy!==null&&String(opts.handedOverBy).trim()!=='')?String(opts.handedOverBy).trim():null;
   const empId=mem.employeeId,period=_payDocPeriod(mem);
   if(!period||!empId)throw _payMarkErr('invalid','This payslip has no employee or pay period.');
   // loans and advance requests must be loaded, or the payment would only move the employee's balances
@@ -2591,6 +2718,8 @@ async function _payMarkPaidTx(slipId,opts){
     if(!sSnap.exists())throw _payMarkErr('missing','This payslip no longer exists. Reload the page.');
     const live=sSnap.data();
     if(live.status==='paid')throw _payMarkErr('already-paid','Already paid.');
+    if(opts.requireApproved&&live.status!=='approved')throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
+    if(live.createdVia==='individual'&&live.status!=='approved'&&live.paidExternally!==true)throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
     if(live.employeeId!==empId)throw _payMarkErr('invalid','This payslip belongs to another employee now. Reload the page.');
     if(opts.skipVariable&&live.loanVariable)throw _payMarkErr('variable','loan installment not entered');
     const eSnap=await tx.get(empRef);
@@ -2627,10 +2756,11 @@ async function _payMarkPaidTx(slipId,opts){
     const la=emp?_payAllocate(_payLoanTargets(loanDocs,empId),loan):{parts:[],rest:0};
     const aa=emp?_payAllocate(_payAdvanceTargets(advDocs,empId,_payClearedAt(emp)),advance):{parts:[],rest:0};
     const now=Date.now();
-    const slipPatch={status:'paid',paidOn:_payTodayPkt(),paidBy:session.name,paidAt:now,
+    const slipPatch={status:'paid',paidOn:paidOnDay||_payTodayPkt(),paidBy:session.name,paidAt:now,
       appliedLoans:la.parts.map(p=>({loanId:p.doc._id,amount:p.amount})),
       appliedAdvances:aa.parts.map(p=>({requestId:p.doc._id,amount:p.amount})),
       applied:{at:now,by:session.u,advance,loan}};
+    if(handedOverBy!==null)slipPatch.handedOverBy=handedOverBy;
     // ── then write ──
     tx.update(slipRef,slipPatch);
     let empPatch=null;
@@ -2672,6 +2802,7 @@ async function _payMarkPaidTx(slipId,opts){
 // After every payslip of a run is paid: write the run as paid, totals from ALL its payslips as the server has them.
 // Owners only (the rules refuse payroll_runs to anyone else); the page's status is derived either way.
 async function _payRunWritePaid(run){
+  // DEPRECATED (Phase B): kept for a later cleanup PR; reachable from no screen.
   try{
     const snap=await getDocs(query(collection(db,'payslips'),where('payrollRunId','==',run._id)));
     if(snap&&snap.metadata&&snap.metadata.fromCache)return{ok:false,why:"couldn't read the latest payslips (offline?)"};
@@ -2746,6 +2877,7 @@ function _payAppliedBlockHTML(slip){
 }
 
 window.markAllPaid=async function(){
+  // DEPRECATED (Phase B): kept for a later cleanup PR; reachable from no screen.
   if(!_canProcessPayroll())return showToast('Only Afnan or Ammar can mark payroll paid.',true);
   if(_payProcessBusy)return;
   const period=_payCurrentPeriod();
@@ -2810,6 +2942,14 @@ window.markAllPaid=async function(){
 };
 
 window.openPayslip=function(slipId,employeeId){
+  // Phase B: the payslip screen (js/payslip-screen.js) opens every payslip - an owner's working copy, a worker's own slip
+  // read-only. The modal below is the fallback for a build without that file. A row with no stored payslip (a "not
+  // created" row of the Period sheet) is opened for the period the sheet is on.
+  if(typeof pslipOpen==='function'){
+    const opts={slipId:slipId||'',employeeId:employeeId||''};
+    if(!slipId&&_payrollComputed&&_payrollComputed.period&&_payrollComputed.period.periodStart)opts.periodStart=_payrollComputed.period.periodStart;
+    return pslipOpen(opts);
+  }
   // For unprocessed months, slipId is empty — build a virtual preview from _payrollComputed
   let slip=null;
   if(slipId){
@@ -2905,6 +3045,7 @@ window.markPayslipPaid=async function(slipId){
   if(!slip)return;
   if(slip.status==='paid')return showToast('Already paid.');
   if(_payMarkBusy.has(slipId))return;                    // a second press while one is in flight
+  if(slip.createdVia==='individual'&&slip.status!=='approved'&&!_payIsOutside(slip))return showToast('Approve this payslip first — open it from the Due tab and press Approve.',true);
   const label=(_payDocPeriod(slip)||{label:slip.month}).label;
   if(!confirm(`Mark ${slip.employeeName} paid for ${label}?\nNet: ${_hrmFmtPKR(slip.netPayable)}\nAdvance cleared: ${_hrmFmtPKR(slip.advanceDeduction)}\nLoan cleared: ${_hrmFmtPKR(slip.loanDeduction)}`))return;
   // a variable loan whose installment nobody typed in: the owner must say so explicitly
@@ -2935,6 +3076,7 @@ window.editPayslip=function(slipId){
   const s=allPayslips.find(x=>x._id===slipId);
   if(!s)return;
   if(s.status==='paid')return showToast("A paid payslip can't be edited: its balances have already moved.",true);
+  if(s.createdVia==='individual'&&s.status==='approved')return showToast('This payslip is approved. Unapprove it first, then edit it.',true);
   const emp=allEmployees.find(e=>e._id===s.employeeId);
   const variable=!!s.loanVariable&&!(s.loanDeduction>0);
   document.getElementById('hrm-modal-back')?.remove();
@@ -2970,6 +3112,8 @@ window.savePayslipEdit=async function(slipId){
   const s=allPayslips.find(x=>x._id===slipId);
   if(!s)return;
   if(s.status==='paid')return showToast("A paid payslip can't be edited: its balances have already moved.",true);
+  // an APPROVED individual payslip is what somebody approved: changing its money without taking approval off would be a side door
+  if(s.createdVia==='individual'&&s.status==='approved')return showToast('This payslip is approved. Unapprove it first, then edit it.',true);
   const reason=document.getElementById('ps-reason')?.value?.trim()||'';
   if(!reason)return showToast('Reason is required for manual override.',true);
   const read=k=>Number(document.getElementById(k)?.value||0);
@@ -3039,9 +3183,11 @@ window.savePayslipEdit=async function(slipId){
       if(!snap.exists())throw new Error('This payslip no longer exists. Reload the page.');
       const live=snap.data();
       if(live.status==='paid')throw new Error("This payslip was marked paid while you were editing it, so it can't be changed.");
+      if(live.createdVia==='individual'&&live.status==='approved')throw new Error('This payslip was approved while you were editing it. Unapprove it first, then edit it.');
       const rSnap=run?await tx.get(doc(db,'payroll_runs',run._id)):null;
       adjustments=(Array.isArray(live.manualAdjustments)?live.manualAdjustments.slice():[]).concat([{by:session.name,at:Date.now(),reason,changes:diff}]);
-      tx.update(slipRef,{...update,manualAdjustments:adjustments});
+      // an individual payslip's revision moves with every change to it, so a screen that has it open can tell
+      tx.update(slipRef,live.createdVia==='individual'?{...update,manualAdjustments:adjustments,rev:(Number(live.rev)||0)+1}:{...update,manualAdjustments:adjustments});
       if(rSnap&&rSnap.exists())tx.update(doc(db,'payroll_runs',run._id),runPatch);
     });
     Object.assign(s,update,{manualAdjustments:adjustments});
@@ -3060,7 +3206,7 @@ function _payExportPeriod(){
   return c.period||_payPeriodOf('monthly',(c.monthKey||_payCurrentPeriod().month)+'-01');
 }
 // 'Process the month first.' on a monthly sheet; 'the period' / 'the week' on the others.
-function _payProcessFirst(period){return`Process the ${HRM_PAY_CYCLES[_payCycleOf(period&&period.cycle)].noun.toLowerCase()} first.`;}
+function _payProcessFirst(period){return`Nothing to export for ${(period&&period.label)||'this period'}.`;}
 
 window.exportPayrollExcel=function(){
   if(!_payrollComputed||!_payrollComputed.rows.length)return showToast(_payProcessFirst(_payExportPeriod()),true);
@@ -3147,6 +3293,38 @@ window.exportPayrollPDF=function(){
   pdf.save(`Groovy-Salary-${fileKey}.pdf`);
 };
 
+// Phase B: the extra print-engine keys of a payslip made one person at a time (createdVia 'individual'): the day it is due,
+// how attendance was treated (+ a sentence), who handed the money over, and the deductions as SEPARATE lines (unpaid days,
+// the flat purchasing deduction, the typed "other" with its note). Absent keys are not added.
+function _payIndividualPdfData(slip,per,deductions){
+  const out={};
+  if(slip.payDay)out.payDay=slip.payDay;
+  const at=slip.attendance&&typeof slip.attendance==='object'?slip.attendance:null;
+  if(at&&at.treatment){
+    out.attendanceTreatment=at.treatment;
+    const md=Number(at.manualDays)||0;
+    let note='';
+    if(at.treatment==='counted')note='Attendance counted for '+per.label+'.';
+    else{
+      note='Attendance not counted for '+per.label+(at.treatment==='partly'&&at.countedFrom?' before '+at.countedFrom:'')+'; unpaid days typed: '+md;
+      if(at.manualNote)note+=' ('+at.manualNote+')';
+    }
+    out.attendanceNote=note;
+  }
+  if(slip.handedOverBy)out.handedOverBy=slip.handedOverBy;
+  // separate deduction lines (replace the merged "Other / Purchasing" line)
+  const lines=[];
+  if(slip.absentDeduction)lines.push(deductions.find(d=>/^Absent Deduction/.test(d[0]))||['Absent Deduction',slip.absentDeduction]);
+  const md=at?Number(at.manualDays)||0:0,mded=at?Number(at.manualDeduction)||0:0;
+  if(mded>0)lines.push(['Unpaid days ('+md+')',mded]);
+  if(slip.advanceDeduction)lines.push(['Advance Deduction',slip.advanceDeduction]);
+  if(slip.loanDeduction)lines.push(['Loan Deduction',slip.loanDeduction]);
+  if(slip.purchasingDeduction)lines.push(['Purchasing (flat)',slip.purchasingDeduction]);
+  if(slip.otherDeductions)lines.push(['Other - '+(slip.otherNote||'other'),slip.otherDeductions]);
+  out.deductions=lines.length?lines:[['None',0]];
+  return out;
+}
+
 window.downloadPayslipPDF=function(slipId,employeeId){
   if(!window.jspdf)return showToast('PDF library not loaded yet.',true);
   let slip=null;
@@ -3177,6 +3355,9 @@ window.downloadPayslipPDF=function(slipId,employeeId){
     // <paidOn>. Recorded by <paidBy>." and the note. Keys are added ONLY then,
     // so every other payslip's data (and PDF) is exactly what it was.
     const outsideData=_payIsOutside(slip)?{paidOutside:true,paidOutsideNote:slip.notes||''}:{};
+    // Phase B: a payslip made one person at a time (createdVia 'individual') carries extra keys and splits its deductions
+    // into separate lines. A payslip without that field gets NOTHING added, so its data (and PDF) is exactly what it was.
+    const indivData=slip.createdVia==='individual'?_payIndividualPdfData(slip,per,deductions):{};
     return window.printDocument({type:'payslip',data:Object.assign({
       employeeName:slip.employeeName||'—',
       employeeId:slip.employeeId||slip._id||'—',
@@ -3197,7 +3378,7 @@ window.downloadPayslipPDF=function(slipId,employeeId){
       paidOn:slip.paidOn,
       paidBy:slip.paidBy,
       id:(slip.employeeName||'payslip').replace(/\s+/g,'-')
-    },outsideData),filename:fileName});
+    },outsideData,indivData),filename:fileName});
   }
   const{jsPDF}=window.jspdf;
   const pdf=new jsPDF({unit:'mm',format:'a4'});
@@ -3289,11 +3470,47 @@ function _pendingPayrollMonths(lookbackMonths){
   return out;
 }
 
+// Phase B: how many people have a period due to be paid, from js/payroll-core.js (pcoreDueCount). null = cannot say with
+// the code loaded (no payroll-core.js, or the employees are not loaded): the caller then uses the older answer. The payslips
+// being unreadable (or only an offline copy) is its own answer, {unreadable:true}: never a count and never "none due".
+function _payDueCountNow(){
+  if(typeof pcoreDueCount!=='function'||typeof pcorePolicy!=='function')return null;
+  if(typeof hrmDataLoaded!=='undefined'&&!hrmDataLoaded)return null;
+  if(payslipsLoadError||payslipsFromCache)return{unreadable:true};
+  try{
+    const seed=_provisionalJoinDateValue();
+    const emps=allEmployees.map(e=>Object.assign({},e,{provisional:_isProvisionalJoinDate(e,seed)}));
+    const by={};
+    allPayslips.forEach(sl=>{if(sl&&sl.employeeId)(by[sl.employeeId]=by[sl.employeeId]||[]).push(sl);});
+    const n=pcoreDueCount(emps,by,_payTodayPkt(),pcorePolicy(hrmPolicies||HRM_DEFAULT_POLICIES));
+    return(typeof n==='number'&&isFinite(n))?{count:n}:null;
+  }catch(e){return null;}
+}
+
 function _populateOwnerPayrollKPI(){
   if(!session||session.role!=='owner')return;
   if(!payrollDataLoaded){
     // Background load + rerun once data lands
     if(typeof loadPayrollData==='function'){loadPayrollData().then(()=>_populateOwnerPayrollKPI());}
+    return;
+  }
+  const due=_payDueCountNow();
+  if(due){
+    // Phase B: the tile and the banner count PEOPLE with a period due, not months with no run (there is no run any more).
+    const elD=document.getElementById('owner-kpi-payroll');
+    if(elD)elD.textContent=due.unreadable?'—':due.count;
+    const alertD=document.getElementById('owner-payroll-alert');
+    if(!alertD)return;
+    if(!due.unreadable&&due.count>0){
+      alertD.innerHTML=`<div class="card" style="border-left:3px solid var(--accent-warning);background:var(--accent-warning-soft);padding:12px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer" onclick="window.showPage('hrm-payroll')">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--accent-warning);font-weight:700">📌 Payroll due</div>
+        <div style="font-size:15px;font-weight:600;margin-top:2px">${due.count} ${due.count===1?'person has':'people have'} pay due.</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:2px">Tap to open the Payroll page.</div>
+      </div>
+      <span style="font-size:19px;color:var(--muted)">›</span>
+    </div>`;
+    } else { alertD.innerHTML=''; }
     return;
   }
   const pending=_pendingPayrollMonths(3);
@@ -4179,7 +4396,14 @@ const POLICY_DEFS=[
   {key:'halfDayCountsAs',label:'Half Day Counts As',desc:'When an employee leaves early',type:'select',options:['full','half','none'],def:'full'},
   {key:'absentDeductionFormula',label:'Absent Deduction Method',desc:'Formula for calculating absent-day deduction',type:'select',options:['salary_div_workingdays','fixed_amount'],def:'salary_div_workingdays'},
   {key:'autoIncrementActive',label:'Auto-Increment Active',desc:'When ON, system auto-applies paygrade increments on anniversaries',type:'toggle',def:false},
-  {key:'lateCutoffActive',label:'Late Cutoff Active',desc:'When OFF, no one is ever marked late',type:'toggle',def:true}
+  {key:'lateCutoffActive',label:'Late Cutoff Active',desc:'When OFF, no one is ever marked late',type:'toggle',def:true},
+  // Phase B: individual payroll. Dates are real YYYY-MM-DD days; pay days are whole numbers inside min..max.
+  {key:'payrollStartDate',label:'Payroll Start Date',desc:'Nobody is asked for pay before this date (a person who joins later starts from their own join date)',type:'date',def:'2026-11-01'},
+  {key:'attendanceCountsFrom',label:'Attendance Counts From',desc:'Absences are deducted only from this date. Leave blank to never deduct for absence (unpaid days are typed on the payslip)',type:'date',blank:true,def:''},
+  {key:'payDayMonthly',label:'Pay Day — Monthly',desc:'Day of the NEXT month on which a monthly salary is paid (1–28)',type:'number',min:1,max:28,def:5},
+  {key:'payDayFortnightlyFirst',label:'Pay Day — 15 days, first half',desc:'Day of the SAME month on which the 1st–15th is paid (15–28)',type:'number',min:15,max:28,def:15},
+  {key:'payDayFortnightlySecond',label:'Pay Day — 15 days, second half',desc:'Day of the NEXT month on which the 16th–end is paid (1–28)',type:'number',min:1,max:28,def:5},
+  {key:'payDayWeeklyWeekday',label:'Pay Day — Weekly',desc:'Weekday on which a week is paid, after its Sunday (0 = Sunday … 6 = Saturday; 2 = Tuesday)',type:'number',min:0,max:6,def:2}
 ];
 
 function _policyValue(key){
@@ -4195,8 +4419,9 @@ function renderPolicyEnginePage(){
   const policyCards=POLICY_DEFS.map(d=>{
     const v=_policyValue(d.key);
     let input='';
-    if(d.type==='number')input=`<input type="number" id="pol-${d.key}" value="${v}" ${canEdit?'':'disabled'} style="width:80px;padding:6px;text-align:center;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
+    if(d.type==='number')input=`<input type="number" id="pol-${d.key}" value="${v}"${d.min!=null?` min="${d.min}"`:''}${d.max!=null?` max="${d.max}"`:''} ${canEdit?'':'disabled'} style="width:80px;padding:6px;text-align:center;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
     else if(d.type==='time')input=`<input type="time" id="pol-${d.key}" value="${v}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
+    else if(d.type==='date')input=`<input type="date" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
     else if(d.type==='select')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600">${d.options.map(o=>`<option value="${o}" ${o===v?'selected':''}>${o}</option>`).join('')}</select>`;
     else if(d.type==='toggle')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600;background:${v?'var(--accent-success-soft)':'var(--surface-2)'};color:${v?'var(--accent-success)':'var(--muted)'}"><option value="true" ${v?'selected':''}>ON</option><option value="false" ${!v?'selected':''}>OFF</option></select>`;
     const saveBtn=canEdit?`<button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.policySave('${d.key}')">Save</button>`:'';
@@ -4277,14 +4502,34 @@ async function _persistPolicyChange(key,oldValue,newValue,reason){
   await logActivity('Policy changed',`${key}: ${JSON.stringify(oldValue)} → ${JSON.stringify(newValue)}`);
 }
 
+// Phase B: what a typed policy value must be, checked BEFORE anything is written. Returns {ok:true,value} or
+// {ok:false,error}. Only the Phase B entries carry min/max/blank; every older policy is read exactly as it always was.
+function _policyParse(def,raw){
+  if(def.type==='date'){
+    const t=String(raw==null?'':raw).trim();
+    if(t==='')return def.blank?{ok:true,value:''}:{ok:false,error:`${def.label} needs a date.`};
+    if(isNaN(_payDayNum(t)))return{ok:false,error:`${def.label}: "${t}" is not a real date (use YYYY-MM-DD).`};
+    return{ok:true,value:t};
+  }
+  if(def.type==='number'){
+    const n=Number(raw);
+    if(def.min!=null||def.max!=null){
+      const lo=def.min!=null?def.min:-Infinity,hi=def.max!=null?def.max:Infinity;
+      if(String(raw==null?'':raw).trim()===''||!Number.isInteger(n)||n<lo||n>hi)return{ok:false,error:`${def.label} must be a whole number from ${def.min} to ${def.max}.`};
+    }
+    return{ok:true,value:n};
+  }
+  if(def.type==='toggle')return{ok:true,value:raw==='true'};
+  return{ok:true,value:raw};
+}
+
 window.policySave=async function(key){
   if(!_canEditPolicy())return showToast('Owners only.',true);
   const def=POLICY_DEFS.find(d=>d.key===key);if(!def)return;
   const el=document.getElementById('pol-'+key);if(!el)return;
-  let newVal;
-  if(def.type==='number')newVal=Number(el.value);
-  else if(def.type==='toggle')newVal=el.value==='true';
-  else newVal=el.value;
+  const parsed=_policyParse(def,el.value);
+  if(!parsed.ok)return showToast(parsed.error,true);
+  const newVal=parsed.value;
   const oldVal=_policyValue(key);
   if(JSON.stringify(oldVal)===JSON.stringify(newVal))return showToast('No change.');
   const reason=prompt(`Change ${def.label}?\n${JSON.stringify(oldVal)} → ${JSON.stringify(newVal)}\n\nThis will notify all employees. Reason:`,'');

@@ -78,6 +78,7 @@ function mkApp(o){
     _icon:()=>'',auth:{currentUser:null}
   },o.globals||{});
   const app=loadApp({files:['js/hrm.js'],session:o.session||OWNER,currentPage:o.page||'hrm-payroll',globals});
+  app.run("_payrollView='sheet'"); // Phase B: these tests drive the old run view, which is the Period sheet now (the page opens on Due)
   const W=app.ctx.window;
   W.__usePrintEngine=o.engine===undefined?true:o.engine;
   W.printDocument=spec=>{rec.print.push(clone(spec));};
@@ -143,7 +144,7 @@ module.exports=async function(){
     s.eq('...half for 15 days',F._payBasicNote('fortnightly'),'half of the monthly basic');
     s.eq('...12/52 for a week',F._payBasicNote('weekly'),'12/52 of the monthly basic');
     s.eq('...an unknown cycle reads as a month',F._payBasicNote('bogus'),'');
-    s.eq('"Process … first." follows the cycle',['monthly','fortnightly','weekly'].map(c=>F._payProcessFirst({cycle:c})).join(' | '),'Process the month first. | Process the period first. | Process the week first.');
+    s.eq('Phase B: the "nothing to export" sentence names the period (it used to be "Process the month/period/week first.")',['monthly','fortnightly','weekly'].map(c=>F._payProcessFirst({cycle:c,label:'L-'+c})).join(' | '),'Nothing to export for L-monthly. | Nothing to export for L-fortnightly. | Nothing to export for L-weekly.');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('the payroll page says what "Basic" is on a non-monthly cycle');
@@ -151,9 +152,9 @@ module.exports=async function(){
     const x=mkApp({employees:EMPS()});
     sel(x,'monthly','');
     const m=x.F.renderPayrollPage();
-    s.ok('monthly: the page subtitle is exactly what it was',m.indexOf('<div class="page-sub">Process and manage monthly salaries</div>')>0);
+    s.ok('monthly: the page subtitle is the Phase B one ("Pay each person for their period")',m.indexOf('<div class="page-sub">Pay each person for their period</div>')>0);
     sel(x,'fortnightly','');
-    s.ok('15 days: the subtitle says Basic is the period pay, half of the monthly basic',/Process and manage 15-day salaries · "Basic" is this period's pay \(half of the monthly basic\)/.test(x.F.renderPayrollPage()));
+    s.ok('15 days: the subtitle says Basic is the period pay, half of the monthly basic',/Pay each person for their period · "Basic" is this period's pay \(half of the monthly basic\)/.test(x.F.renderPayrollPage()));
     sel(x,'weekly','');
     s.ok('weekly: ...12/52 of the monthly basic',/"Basic" is this period's pay \(12\/52 of the monthly basic\)/.test(x.F.renderPayrollPage()));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
@@ -304,11 +305,11 @@ module.exports=async function(){
     s.ok('...and it is not an empty comparison',x.rec.xlsx[0].sheets[0].aoa.length>=5&&x.rec.xlsx[0].name==='Groovy-Salary-2026-12.xlsx');
     // nothing to export
     const e0=mkApp({employees:EMPS()});e0.w('exportPayrollExcel')();
-    s.eq('nothing processed: "Process the month first." for a month',lastToast(e0),'Process the month first.');
+    s.eq('nothing to export: "Nothing to export for <month>." for a month',lastToast(e0),'Nothing to export for December 2026.');
     const e1=mkApp({employees:EMPS()});e1.F._payrollComputed={rows:[],totals:{},monthKey:'2026-12',period:e1.F._payPeriodOf('fortnightly','2026-12-02'),cycle:'fortnightly'};e1.w('exportPayrollExcel')();
-    s.eq('...and "the period" for a 15-day one',lastToast(e1),'Process the period first.');
+    s.eq('...and the 15-day period\'s label for a 15-day one',lastToast(e1),'Nothing to export for 1–15 Dec 2026.');
     const e2=mkApp({employees:EMPS()});e2.F._payrollComputed={rows:[],totals:{},monthKey:'2026-12',period:e2.F._payPeriodOf('weekly','2026-12-02'),cycle:'weekly'};e2.w('exportPayrollPDF')();
-    s.eq('...the PDF export says "the week" for a week',lastToast(e2),'Process the week first.');
+    s.eq('...the PDF export names the week for a week',lastToast(e2),'Nothing to export for 30 Nov – 6 Dec 2026.');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('the PDF salary sheet: subtitle, id, file name — monthly exactly as before');
