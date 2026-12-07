@@ -598,7 +598,8 @@ module.exports=async function(){
     const [empSel,cycSel,dayIn,basicIn,absentIn,otherIn,netIn,paidIn,noteIn]=ins;
     s.eq('nine inputs: employee, cycle, day, basic, absent, other, net, paid on, note',ins.length,9);
     const optTexts=x.dom.all(empSel,n=>n.tagName==='OPTION').map(o=>o._text);
-    s.ok('every employee is offered, the inactive one marked',optTexts.indexOf('Employee B (user-e2) — inactive')>=0&&optTexts.indexOf('Employee A (user-e1)')>=0,J(optTexts));
+    // (changed with review finding R1: an inactive record with no active twin is a real former employee, labelled so; it was "— inactive")
+    s.ok('the active ones are offered, the inactive one with no active twin marked as a former employee',optTexts.indexOf('Employee B (user-e2) — former employee')>=0&&optTexts.indexOf('Employee A (user-e1)')>=0,J(optTexts));
     s.ok('a hostile employee name is an option\'s TEXT, not markup',optTexts.some(t=>t.indexOf('<img src=x onerror=alert(1)>')===0)&&x.dom.all(back,n=>n.tagName==='IMG').length===0);
     const fire=(el,v)=>{if(v!==undefined)el.value=v;x.dom.dispatch(el,'change');};
     fire(empSel,'e1');
@@ -654,6 +655,138 @@ module.exports=async function(){
     await hv.F.phistRecordEarlier(GOOD());
     hv.F.phistRender(hh);
     s.ok('the History view shows the recorded payment as "Paid outside the app"',rowsOf(hv,hh).length===1&&/Paid outside the app/.test(hh.textContent));
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+
+  // ═════════════════════════ 5b. INACTIVE COPIES (review finding R1) ═════════════════════════
+  // Payroll's double-pay guards are per employeeId; the employee list holds many inactive copies of people who also have an active
+  // record. A payment recorded on a copy would be drafted and paid again on the active record, so a copy is never offered or accepted
+  // while an active record shares its login name.
+  s.section('R1: the earlier-payment list offers active records first and never an inactive copy of an active person');
+  try{
+    const E=(id,name,username,status)=>EMP(id,name,{username,status:status||'active'});
+    const emps=[
+      E('zz9','Employee G','user-g','inactive'),E('c1','Employee A','user-e1','inactive'),E('g0','Employee G','user-g'),
+      E('c2','Employee A',' USER-E1 ','inactive'),E('e1','Employee A','user-e1'),
+      E('g1','Employee G','user-g','inactive'),E('g2','Employee G','user-g','inactive'),E('g3','Employee G','User-G','inactive'),
+      E('h1','Employee H','user-h','inactive'),E('h3','Employee H','user-h','inactive'),E('h2','Employee H','user-h','inactive'),   // no active H: real former employee x3
+      E('f1','Employee F','user-f','inactive'),
+      E('n1','Employee N','','inactive'),               // no username: no twin by the rule, so offered
+      E('t1','Employee T','user-t','inactive'),E('t2','Employee T','user-t','inactive')   // twins of each other, none active: both offered
+    ];
+    const x=mkApp({employees:emps});
+    x.F.payRecordEarlierPayment();
+    const back=x.dom.find('phist-earlier-back');
+    const sel=x.dom.byClass(back,'phist-in')[0];
+    const opts=x.dom.all(sel,n=>n.tagName==='OPTION').map(o=>({v:o.value,t:o._text}));
+    const vals=opts.slice(1).map(o=>o.v);
+    s.eq('the list: active records first (by name, then id), then the former employees (by name, then id), nothing else',J(vals),J(['e1','g0','f1','h1','h2','h3','n1','t1','t2']));
+    s.ok('an inactive copy whose login name matches an active record is not offered, however the case or spaces differ',['c1','c2','zz9','g1','g2','g3'].every(id=>vals.indexOf(id)<0),J(vals));
+    s.ok('an inactive record with no active twin is still offered, labelled as a former employee',opts.some(o=>o.v==='f1'&&o.t==='Employee F (user-f) — former employee'),J(opts));
+    s.ok('three identical-looking inactive records with no active twin are all offered (nothing says which is real), in id order',J(vals.filter(v=>/^h/.test(v)))===J(['h1','h2','h3']));
+    s.ok('two inactive records that are only each other\'s twins are both offered',vals.indexOf('t1')>=0&&vals.indexOf('t2')>=0);
+    s.ok('an inactive record with no username has no twin by the rule and is offered',vals.indexOf('n1')>=0);
+    s.eq('only ONE "Employee G" entry although six records carry that name (the active one)',opts.filter(o=>/^Employee G /.test(o.t)).map(o=>o.v).join(),'g0');
+    s.ok('no active record is labelled former, and no inactive one is offered unlabelled',opts.slice(1).every(o=>(/ — former employee$/.test(o.t))===(['f1','h1','h2','h3','n1','t1','t2'].indexOf(o.v)>=0)),J(opts));
+    // the pure list helper on its own: junk input is harmless
+    s.eq('the list helper copes with a non-list and with holes',[J(x.F._phistEarlierPeople(null)),x.F._phistEarlierPeople([null,{},{_id:'a',name:'N'}]).length].join('|'),'[]|1');
+    // a value that is not on the list cannot be saved through the dialog
+    const fire=(el,v)=>{el.value=v;x.dom.dispatch(el,'change');};
+    fire(sel,'c1');
+    const ins=x.dom.byClass(back,'phist-in');
+    fire(ins[2],'2026-12-05');fire(ins[3],'13000');fire(ins[6],'13000');fire(ins[7],'2026-12-05');fire(ins[8],'by hand');
+    x.F.confirm=()=>true;
+    x.dom.click(x.dom.byClass(back,'phist-save')[0]);await settle(40);
+    s.ok('typing the id of a hidden copy into the select does not select it: "Choose an employee", nothing written',/Choose an employee/.test(x.dom.byClass(back,'phist-error')[0].textContent)&&writes(x).length===0,x.dom.byClass(back,'phist-error')[0].textContent);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('R1: the pure check refuses an inactive copy of an active person');
+  try{
+    const act=EMP('e1','Employee A',{username:'user-e1',payCycle:'fortnightly'});
+    const copy=EMP('c1','Employee A',{username:'user-e1',status:'inactive'});
+    const copyCase=EMP('c2','Employee A',{username:'  USER-E1',status:'inactive'});
+    const former=EMP('f1','Employee F',{username:'user-f',status:'inactive'});
+    const list=[act,copy,copyCase,former,EMP('e2','Employee B')];
+    const run=(emp,employees,input)=>F.payEarlierCheck(input||GOOD({employeeId:emp._id}),{emp,employees,today:TODAY,now:NOW});
+    const r=run(copy,list);
+    s.ok('an inactive copy with an active twin: refused, code inactive-copy',r.ok===false&&r.code==='inactive-copy'&&r.doc===null,J(r.code));
+    s.ok('...the message tells the owner to pick the person\'s active record',/active record/.test(r.message)&&/Employee A/.test(r.message),r.message);
+    s.eq('the same with different case and spaces in the login name',run(copyCase,list).code,'inactive-copy');
+    s.ok('a real former employee (no active twin) is accepted',run(former,list).ok===true);
+    s.ok('the active record itself is accepted although copies exist',run(act,list).ok===true);
+    s.ok('an inactive record whose only twins are inactive is accepted',run(copy,[copy,copyCase]).ok===true);
+    s.ok('an inactive record with no username is accepted',run(EMP('n1','Employee N',{username:'',status:'inactive'}),[act,EMP('n1','Employee N',{username:'',status:'inactive'})]).ok===true);
+    s.ok('without a list to look in the check does not judge copies (the older callers are unchanged)',F.payEarlierCheck(GOOD({employeeId:'c1'}),{emp:copy,today:TODAY,now:NOW}).ok===true);
+    // order: the owner and the employee come first; the inactive-copy check comes before the cycle, day and amounts
+    s.eq('a non-owner is refused as forbidden before the copy is looked at',F.payEarlierCheck(GOOD(),{emp:copy,employees:list,user:{u:'mustafa',name:'M'},today:TODAY,now:NOW}).code,'forbidden');
+    s.eq('a copy is refused before a bad cycle / bad amount is reported',run(copy,list,GOOD({cycle:'nope',basic:'x'})).code,'inactive-copy');
+    s.eq('no employee is still "missing"',F.payEarlierCheck(GOOD(),{emp:null,employees:list,today:TODAY,now:NOW}).code,'missing');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('R1: the writer refuses an inactive copy even when the dialog is bypassed');
+  try{
+    const E=(id,name,username,status)=>EMP(id,name,{username,status:status||'active'});
+    const base=()=>[E('e1','Employee A','user-e1'),E('c1','Employee A','user-e1','inactive'),E('f1','Employee F','user-f','inactive'),E('e2','Employee B','user-e2')];
+    // 1. called directly with the copy's id: refused by the code, nothing written
+    {
+      const x=mkApp({employees:base()});
+      const r=await x.F.phistRecordEarlier(GOOD({employeeId:'c1'}));
+      s.ok('the copy\'s id sent straight to the writer: refused inactive-copy',r.ok===false&&r.code==='inactive-copy'&&/active record/.test(r.message),J(r.code)+' '+r.message);
+      s.ok('...nothing was written (no transaction, no payslip, no activity row) and the page list was not touched',writes(x).length===0&&x.db.ids('payslips').length===0&&x.app.state.activity.length===0&&x.F.allPayslips.length===0);
+      s.eq('...the same period can then be recorded on the ACTIVE record (the success path is unchanged)',[(await x.F.phistRecordEarlier(GOOD({employeeId:'e1'}))).ok,J(paths(x))].join('|'),'true|'+J(['payslips/fortnightly_2026-12-01_e1']));
+    }
+    // 2. the page's list is stale: it does not hold the active record, the database does
+    {
+      const x=mkApp({employees:base()});
+      const i=x.F.allEmployees.findIndex(e=>e._id==='e1');x.F.allEmployees.splice(i,1);
+      s.eq('(setup) the page list no longer holds the active record',x.F.allEmployees.some(e=>e._id==='e1'),false);
+      const r=await x.F.phistRecordEarlier(GOOD({employeeId:'c1'}));
+      s.ok('the active twin is found in the list the writer re-reads from the SERVER: inactive-copy, nothing written',r.code==='inactive-copy'&&writes(x).length===0,J(r.code));
+    }
+    // 3. the page copy of the record says active but the database says inactive (the page is stale the other way)
+    {
+      const x=mkApp({employees:base()});
+      x.db.put('employees/e1',Object.assign(x.db.get('employees/e1'),{status:'inactive'}));   // the person was deactivated: no active twin any more
+      const r=await x.F.phistRecordEarlier(GOOD({employeeId:'c1'}));
+      s.ok('the page list still shows an active twin, so the quick refusal stands (conservative; reload the page)',r.code==='inactive-copy'&&writes(x).length===0,J(r.code));
+    }
+    // 4. the twin turns active between the list read and the commit: the transaction's own reads catch it
+    {
+      const x=mkApp({employees:base().map(e=>e._id==='e1'?Object.assign(e,{status:'inactive'}):e)});
+      const i=x.F.allEmployees.findIndex(e=>e._id==='e1');x.F.allEmployees.splice(i,1);   // the page does not know it either
+      const orig=x.F.getDocs;
+      x.F.getDocs=async q=>{const rr=await orig(q);if(q.path==='employees')x.db.put('employees/e1',Object.assign(x.db.get('employees/e1'),{status:'active'}));return rr;};
+      const r=await x.F.phistRecordEarlier(GOOD({employeeId:'c1'}));
+      s.ok('a twin that becomes active after the list read is still caught inside the transaction: inactive-copy, nothing written',r.code==='inactive-copy'&&writes(x).length===0&&x.db.ids('payslips').length===0,J(r.code));
+    }
+    // 5. a real former employee is accepted through the writer
+    {
+      const x=mkApp({employees:base()});
+      const r=await x.F.phistRecordEarlier(GOOD({employeeId:'f1'}));
+      s.ok('a real former employee (inactive, no active record with that login) is recorded',r.ok===true&&J(paths(x))===J(['payslips/fortnightly_2026-12-01_f1']),J(r.code));
+    }
+    // 6. an active record with copies is unaffected
+    {
+      const x=mkApp({employees:base()});
+      const r=await x.F.phistRecordEarlier(GOOD({employeeId:'e1'}));
+      s.ok('the active record of a person who also has copies is recorded normally',r.ok===true&&x.db.log.txCommits===1,J(r.code));
+    }
+    // 7. the employee list read: unread when it fails or is an offline cache answer, before anything is written
+    {
+      const x=mkApp({employees:base()});x.db.fail.getDocs=p=>p==='employees'?new Error('boom'):null;
+      const r=await x.F.phistRecordEarlier(GOOD({employeeId:'e1'}));
+      s.ok('a failing employee-list read: unread, nothing written',r.code==='unread'&&/employee list/.test(r.message)&&writes(x).length===0,J(r.code)+' '+r.message);
+      const y=mkApp({employees:base()});
+      const o=y.F.getDocs;y.F.getDocs=async q=>{const rr=await o(q);if(q.path==='employees')rr.metadata={fromCache:true};return rr;};
+      const r2=await y.F.phistRecordEarlier(GOOD({employeeId:'e1'}));
+      s.ok('an offline-cache answer for the employee list is not an answer: unread, nothing written',r2.code==='unread'&&writes(y).length===0,J(r2.code));
+    }
+    // 8. the refusal text is what the dialog shows
+    {
+      const x=mkApp({employees:base()});
+      const r=await x.F.phistRecordEarlier(GOOD({employeeId:'c1'}));
+      s.ok('the writer\'s refusal is the check\'s message (one wording)',r.message===x.F.payEarlierCheck(GOOD({employeeId:'c1'}),{emp:x.F.allEmployees.find(e=>e._id==='c1'),employees:x.F.allEmployees,today:TODAY,now:NOW}).message,r.message);
+    }
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   // ═════════════════════════ 6. INVARIANTS ═════════════════════════

@@ -1842,7 +1842,7 @@ function _payRunStatus(run,slips){
 // calculation reads it. STRICT: only the boolean true counts, the same field the
 // rules and the History view (_phistIsOutside) key on; paidVia alone, 'true' or 1
 // make an ordinary slip.
-function _payIsOutside(s){return!!s&&(s.paidExternally===true||s.paidVia==='outside');}
+function _payIsOutside(s){return!!s&&s.paidExternally===true;}
 // The PAID payslips of one employee for exactly this period (not overlaps).
 function _paySamePeriodPaid(employeeId,period,slips){
   return(slips||[]).filter(s=>{

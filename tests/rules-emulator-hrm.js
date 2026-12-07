@@ -354,8 +354,8 @@ const EXT=(id,u,over)=>Object.assign({id,payrollRunId:'monthly_2026-10',month:'2
     }
     // The same slip from the app, tampered in ONE field, written by an owner: every one must be refused.
     const base=()=>appSlip('e1',ECYC('monthly'),SHAPES[0][2],AFNAN);
-    const tamper=(name,mut,pathOverride)=>t('app-built slip, tampered ('+name+') is refused to an owner',async()=>{await reset();const d=base();mut(d);
-      await assertFails(setDoc(doc(as(AFNAN),'payslips',pathOverride||d.id),d));});
+    const tamper=(name,mut,pathOverride)=>t('app-built slip, tampered ('+name+') is refused to an owner',async()=>{await reset();const d=base();const at=pathOverride||d.id;   // the path is taken BEFORE the tamper, so a changed d.id really differs from it
+      mut(d);await assertFails(setDoc(doc(as(AFNAN),'payslips',at),d));});
     await tamper('recordedBy spoofed to the other owner',d=>{d.recordedBy='ammar';});
     await tamper('recordedBy removed',d=>{delete d.recordedBy;});
     await tamper('id differs from the document path',d=>{d.id='other';});
