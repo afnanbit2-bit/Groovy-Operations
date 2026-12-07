@@ -198,7 +198,7 @@ module.exports=async function(){
     s.eq('not ok: the employee document is updated',x.db.get('employees/E1').name,'Employee A3');
     s.eq('not ok: the success toast came first',x.toasts[0],'Employee updated ✓');
     s.ok('not ok: then a toast saying the directory was not updated, with the reason',/Saved\. Staff directory not updated: Missing or insufficient permissions\./.test(x.toasts[1]||''),x.toasts[1]);
-    s.ok('...and pointing at the rebuild',/Rebuild it from Employees ▸ Clean up/.test(x.toasts[1]||''));
+    s.ok('...and pointing at the rebuild BUTTON (Employees ▸ Rebuild staff directory), not at Clean up',/Rebuild it from Employees ▸ Rebuild staff directory\./.test(x.toasts[1]||'')&&!/Clean up/.test(x.toasts[1]||''),x.toasts[1]);
     s.eq('...exactly two toasts',x.toasts.length,2);
     // throws synchronously
     const th=sdStub({sync:()=>{throw new Error('kaboom');}});
@@ -281,6 +281,7 @@ module.exports=async function(){
     await e3.w('hrmDeleteEmployee')('E9');await settle();
     s.ok('failing remove: the employee is still deleted',e3.db.ids('employees').length===0);
     s.ok('...and a toast says the directory entry was not removed',e3.toasts.some(t=>/Staff directory entry not removed: rule said no/.test(t)));
+    s.ok('...and that toast points at Employees ▸ Rebuild staff directory, not at Clean up',e3.toasts.some(t=>/Staff directory entry not removed: rule said no\. Rebuild it from Employees ▸ Rebuild staff directory\./.test(t)&&!/Clean up/.test(t)),J(e3.toasts));
     const e4=mkApp({session:OWNER,employees:[EMP('E9','Employee Nine')],globals:{prompt:()=> 'DELETE'}});
     let t4=null;try{await e4.w('hrmDeleteEmployee')('E9');}catch(e){t4=e;}await settle();
     s.ok('no sdRemove defined: the delete still works',!t4&&e4.db.ids('employees').length===0);
@@ -573,6 +574,51 @@ module.exports=async function(){
     s.eq('processPayroll keeps the outside slip exactly as it was (paid, outside, note)',J([kept.status,kept.paidVia,kept.notes,kept.netPayable]),J(['paid','outside','Bank transfer, ref 1234',19500]));
     s.eq('...the run holds exactly one payslip per person (the outside slip is the normal id, never duplicated)',J(pr.db.ids('payslips').sort()),J(['monthly_2026-11-01_E1','monthly_2026-11-01_E2']));
     s.ok('...and writes a draft for Employee B only',!!pr.db.get('payslips/monthly_2026-11-01_E2')&&pr.db.get('payslips/monthly_2026-11-01_E2').status!=='paid');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  // ═══════════════ 7. STRICT "PAID OUTSIDE" PREDICATE (R5) + SINGLE ENTRY POINTS (B2, A2) ═══════════════
+  s.section('paid outside the app means paidExternally === true and nothing else (the rules\' and History\'s key)');
+  try{
+    const base=(extra)=>{const o=OUTSLIP({workingDays:26,presentDays:24,lateDays:0,lateAbsentEquivalent:0,effectiveAbsentDays:2,actualAbsentDays:2,dailyRate:1000,absentDeduction:2000},null);return Object.assign(o,extra||{});};
+    const variants=[['paidExternally:"true" (a string)',{paidExternally:'true',paidVia:''}],['paidExternally:1',{paidExternally:1,paidVia:''}],['paidVia:"outside" with NO flag',{paidExternally:undefined,paidVia:'outside'}],['paidExternally:"true" and paidVia:"outside"',{paidExternally:'true',paidVia:'outside'}]];
+    for(const [nm,ex] of variants){
+      const sl=base(ex);if(sl.paidExternally===undefined)delete sl.paidExternally;
+      const x=mkApp({page:'hrm-payroll',employees:[EMP('E1','Employee A')],runs:[RUN()],slips:[sl]});
+      x.run("_payrollCycle='monthly';_payrollPeriodKey='2026-11-01'");x.F.renderPayrollPage();await x.F._payrollAfterRender();
+      const rows=x.app.el('payroll-tbody').innerHTML;
+      s.ok(nm+': the run table shows an ordinary PAID row with real day counts, NOT "Paid outside the app"',/>PAID</.test(rows)&&/>24</.test(rows)&&!/Paid outside the app/.test(rows),rows.slice(0,200));
+      x.F.window.openPayslip('monthly_2026-11-01_E1','E1');
+      const html=x.app.bodyHtml('hrm-modal-back');
+      s.ok(nm+': the modal shows real attendance and "days × rate", not the outside block',/\(2 days × /.test(html)&&!/Paid outside the app/.test(html));
+      const calls=[];x.F.window.jspdf={};x.F.window.__usePrintEngine=true;x.F.window.printDocument=d=>{calls.push(d);return Promise.resolve();};
+      x.F.window.downloadPayslipPDF('monthly_2026-11-01_E1','E1');
+      const pd=calls[0]&&calls[0].data;
+      s.ok(nm+': the PDF data carries no paidOutside key',!!pd&&!('paidOutside' in pd)&&!('paidOutsideNote' in pd),pd&&J(Object.keys(pd)));
+    }
+    // the one true form still works (control)
+    const t=mkApp({page:'hrm-payroll',employees:[EMP('E1','Employee A')],runs:[RUN()],slips:[OUTSLIP()]});
+    t.run("_payrollCycle='monthly';_payrollPeriodKey='2026-11-01'");t.F.renderPayrollPage();await t.F._payrollAfterRender();
+    s.ok('control: paidExternally:true is labelled "Paid outside the app"',/Paid outside the app/.test(t.app.el('payroll-tbody').innerHTML));
+    s.ok('the predicate itself is exactly "=== true" in the source (no paidVia clause)',/function _payIsOutside\(s\)\{return!!s&&s\.paidExternally===true;\}/.test(fs.readFileSync(path.join(ROOT,'js/hrm.js'),'utf8')));
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('one entry point each: rebuild only on the Employees page; "Record earlier payment" only in the strip');
+  try{
+    const src=fs.readFileSync(path.join(ROOT,'js/hrm.js'),'utf8');
+    s.eq('hrm.js draws exactly one rebuild control (the Employees-page button)',(src.match(/sdRebuildOpen\(\)/g)||[]).length,1);
+    s.eq('...and it is the id hrm-sd-rebuild-btn',(src.match(/id="hrm-sd-rebuild-btn"/g)||[]).length,1);
+    s.eq('no other line in hrm.js has an onclick that mentions a rebuild (only the Employees button)',src.split('\n').filter(l=>/onclick=/.test(l)&&/ebuild/.test(l)).length,1);
+    s.eq('hrm.js draws exactly one "Record earlier payment" button (the strip\'s, id payroll-earlier-btn)',(src.match(/Record earlier payment<\/button>/g)||[]).length,1);
+    // History view: owner sees exactly one such button in the page markup (the strip's); D's own stands in only when the strip's is absent
+    const o=mkApp({session:OWNER,page:'hrm-payroll',employees:[EMP('E1','Employee A')]});o.F.window.payRecordEarlierPayment=()=>{};o.F.window.payrollSetView('history');
+    const h=o.F.renderPayrollPage();
+    s.eq('owner, History view: the page markup carries exactly one earlier-payment button',(h.match(/payRecordEarlierPayment\(\)/g)||[]).length,1);
+    s.eq('...and it is in the strip, above the history host',h.indexOf('id="payroll-earlier-btn"')>=0&&h.indexOf('id="payroll-earlier-btn"')<h.indexOf('id="payroll-history-host"'),true);
+    // the History file defers to the strip's button by id: that contract is what makes it one button
+    const hist=fs.readFileSync(path.join(ROOT,'js/payroll-history.js'),'utf8');
+    s.ok('payroll-history.js draws its own only when #payroll-earlier-btn is absent',/!document\.getElementById\('payroll-earlier-btn'\)/.test(hist));
+    // ...and the strip's button still works if History omits its own: it calls the one writer entry directly
+    s.ok('the strip button calls window.payRecordEarlierPayment() directly (needs nothing from the History view)',/id="payroll-earlier-btn" onclick="window\.payRecordEarlierPayment\(\)"/.test(h));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   return s;

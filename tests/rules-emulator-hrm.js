@@ -35,7 +35,9 @@
    js/staff-directory.js exists, part 3b ALSO builds an entry with the app's
    own sdEntryFor and requires the rules to accept it (skipped, and said, when
    the file is absent), so the rule and the client that has to satisfy it are
-   tested together.
+   tested together. Part 3c does the same for the earlier-payment slip: it is
+   built by js/payroll-history.js's own payEarlierCheck (over the real
+   js/hrm.js), so a field change there fails here, not only in production.
 
    This checks the rules FILE. What the Firebase Console has published is a
    separate question only the human can answer.
@@ -308,6 +310,93 @@ const EXT=(id,u,over)=>Object.assign({id,payrollRunId:'monthly_2026-10',month:'2
         }
       }
     });
+  }
+
+  /* ═══ 3c · earlier-payment slip built by the app's own payEarlierCheck (only when the files exist) ═══ */
+  console.log('3c · an earlier-payment slip built by the app\'s own payEarlierCheck (js/payroll-history.js over the real js/hrm.js)');
+  const PHFILE=path.join(REPO,'js','payroll-history.js');
+  if(!fs.existsSync(PHFILE)) console.log('  SKIP js/payroll-history.js does not exist in this checkout — the app-built slip cross-check did not run');
+  else {
+    // The document the app writes is the one payEarlierCheck(...).doc returns (phistRecordEarlier passes exactly that to tx.set).
+    // Nothing here hand-builds it: the app produces it, JSON round-tripped (the emulator client refuses a foreign-realm object),
+    // then ONE field is tampered per refusal case. Money is whole rupees; the clock and the "owner" are passed in explicitly.
+    const harness=require('./harness.js');
+    const app=harness.loadApp({files:['js/hrm.js','js/payroll-history.js'],globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
+    const NOWMS=1790000000000;
+    const appSlip=(empId,emp,input,user)=>{
+      const r=JSON.parse(app.run('JSON.stringify(payEarlierCheck('+JSON.stringify(Object.assign({employeeId:empId},input))+',{emp:'+JSON.stringify(Object.assign({_id:empId},emp))+
+        ',user:'+JSON.stringify({u:user.u,name:user.name})+',today:"2026-12-10",now:'+NOWMS+'}))'));
+      if(!r.ok)throw new Error('the app refused its own input: '+r.code+' '+r.message);
+      return r.doc;
+    };
+    const ECYC=(cycle,over)=>Object.assign({name:'Employee A',designation:'Role Y',department:'Dept X',paygrade:'G1',basicSalary:30000,payCycle:cycle},over||{});
+    // [label, employee, input]: monthly with deductions, fortnightly, weekly, absent deduction, net 0, an employee with no optional fields.
+    const SHAPES=[
+      ['monthly, other deductions',ECYC('monthly'),{cycle:'monthly',day:'2026-10-15',basic:'30000',absent:'0',other:'2000',net:'28000',paidOn:'2026-11-03',note:'Paid by hand'}],
+      ['fortnightly',ECYC('fortnightly'),{cycle:'fortnightly',day:'2026-11-05',basic:'15000',absent:'0',other:'0',net:'15000',paidOn:'2026-11-20',note:'Paid by hand'}],
+      ['weekly',ECYC('weekly'),{cycle:'weekly',day:'2026-11-04',basic:'6923',absent:'0',other:'0',net:'6923',paidOn:'2026-11-12',note:'Paid by hand'}],
+      ['monthly, absent deduction and other deductions',ECYC('monthly'),{cycle:'monthly',day:'2026-09-10',basic:'30000',absent:'1000',other:'500',net:'28500',paidOn:'2026-10-02',note:'n'}],
+      ['monthly, net 0',ECYC('monthly'),{cycle:'monthly',day:'2026-09-10',basic:'30000',absent:'0',other:'30000',net:'0',paidOn:'2026-10-02',note:'n'}],
+      ['employee with no designation, department or grade',ECYC('monthly',{designation:undefined,department:undefined,paygrade:undefined}),{cycle:'monthly',day:'2026-08-10',basic:'30000',absent:'0',other:'0',net:'30000',paidOn:'2026-09-02',note:'n'}]
+    ];
+    let appDocs=[];
+    for(const [label,emp,input] of SHAPES){
+      await t('app-built slip ('+label+'): an owner creates it; Mustafa and Arfat cannot; nobody else can',async()=>{
+        await reset();
+        const d=appSlip('e1',emp,input,AFNAN);appDocs.push(d);
+        if(d.paidExternally!==true||d.id.indexOf('e1')<0)throw new Error('the app produced an unexpected document');
+        for(const w of [MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])await assertFails(setDoc(doc(as(w),'payslips',d.id),Object.assign({},d,{recordedBy:w.u||'x'})));
+        await assertSucceeds(setDoc(doc(as(AFNAN),'payslips',d.id),d));
+        const d2=appSlip('e1',emp,input,AMMAR);await reset();
+        await assertSucceeds(setDoc(doc(as(AMMAR),'payslips',d2.id),d2));
+        const stored=await read('payslips/'+d2.id);if(!stored||stored.paidExternally!==true||stored.recordedBy!=='ammar')throw new Error('stored wrong');
+      });
+    }
+    // The same slip from the app, tampered in ONE field, written by an owner: every one must be refused.
+    const base=()=>appSlip('e1',ECYC('monthly'),SHAPES[0][2],AFNAN);
+    const tamper=(name,mut,pathOverride)=>t('app-built slip, tampered ('+name+') is refused to an owner',async()=>{await reset();const d=base();mut(d);
+      await assertFails(setDoc(doc(as(AFNAN),'payslips',pathOverride||d.id),d));});
+    await tamper('recordedBy spoofed to the other owner',d=>{d.recordedBy='ammar';});
+    await tamper('recordedBy removed',d=>{delete d.recordedBy;});
+    await tamper('id differs from the document path',d=>{d.id='other';});
+    await tamper('written at a path that is not its own id',d=>{},'somewhere_else');
+    await tamper('status draft',d=>{d.status='draft';});
+    await tamper('status removed',d=>{delete d.status;});
+    await tamper('an advance deduction',d=>{d.advanceDeduction=500;d.totalDeductions+=500;d.netPayable-=500;});
+    await tamper('a loan deduction',d=>{d.loanDeduction=500;d.totalDeductions+=500;d.netPayable-=500;});
+    await tamper('net off by one rupee',d=>{d.netPayable+=1;});
+    await tamper('negative net',d=>{d.totalDeductions=d.grossSalary+1000;d.netPayable=-1000;});
+    await tamper('fractional gross',d=>{d.grossSalary+=0.5;d.netPayable+=0.5;});
+    await tamper('fractional net',d=>{d.netPayable+=0.5;});
+    await tamper('string net',d=>{d.netPayable=String(d.netPayable);});
+    await tamper('string gross',d=>{d.grossSalary=String(d.grossSalary);});
+    await tamper('string totalDeductions',d=>{d.totalDeductions=String(d.totalDeductions);});
+    await tamper('netPayable removed',d=>{delete d.netPayable;});
+    await tamper('grossSalary removed',d=>{delete d.grossSalary;});
+    await tamper('totalDeductions removed',d=>{delete d.totalDeductions;});
+    await tamper('advanceDeduction removed',d=>{delete d.advanceDeduction;});
+    await tamper('loanDeduction removed',d=>{delete d.loanDeduction;});
+    await tamper('paidOn in words',d=>{d.paidOn='3 Nov 2026';});
+    await tamper('paidOn with a time',d=>{d.paidOn='2026-11-03T10:00';});
+    await tamper('paidOn a number',d=>{d.paidOn=20261103;});
+    await tamper('paidOn removed',d=>{delete d.paidOn;});
+    // A tamper that makes it an ORDINARY slip is not external any more: the rules treat it as today's ordinary slip. Recorded, not hidden.
+    await t('app-built slip with paidExternally removed is an ordinary slip (the rules key on == true): an owner may write it, Mustafa too',async()=>{
+      await reset();const d=base();delete d.paidExternally;await assertSucceeds(setDoc(doc(as(AFNAN),'payslips',d.id),d));
+      await reset();await assertSucceeds(setDoc(doc(as(MUSTAFA),'payslips',d.id),d));});
+    // Update / delete on the app-built document, stored first with the rules disabled (so the case does not depend on the create rule).
+    const seedApp=async()=>{await reset();const d=base();await seed('payslips/'+d.id,d);return d;};
+    for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT])
+      await t(w.u+' cannot UPDATE the app-built earlier-payment slip (note, net, marker, or a full rewrite)',async()=>{const d=await seedApp();
+        await assertFails(updateDoc(doc(as(w),'payslips',d.id),{notes:'edited'}));await assertFails(updateDoc(doc(as(w),'payslips',d.id),{netPayable:1}));
+        await assertFails(updateDoc(doc(as(w),'payslips',d.id),{paidExternally:false}));
+        await assertFails(setDoc(doc(as(w),'payslips',d.id),Object.assign({},d,{notes:'rewrite',recordedBy:w.u})));
+        if((await read('payslips/'+d.id)).notes!==d.notes)throw new Error('changed');});
+    for(const w of OWNERS)
+      await t(w.u+' DELETES the app-built earlier-payment slip',async()=>{const d=await seedApp();await assertSucceeds(deleteDoc(doc(as(w),'payslips',d.id)));if(await read('payslips/'+d.id))throw new Error('still there');});
+    for(const w of [MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+      await t((w.u||'signed-out')+' cannot delete the app-built earlier-payment slip',async()=>{const d=await seedApp();await assertFails(deleteDoc(doc(as(w),'payslips',d.id)));if(!await read('payslips/'+d.id))throw new Error('was deleted');});
+    await t('the app-built slips of all six shapes were produced (the loop above did run)',async()=>{if(appDocs.length!==SHAPES.length)throw new Error('only '+appDocs.length);});
   }
 
   /* ═══ 4 · differential against the OLD rules ═══ */

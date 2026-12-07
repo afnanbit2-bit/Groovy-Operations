@@ -316,8 +316,33 @@ function _phistMoney(v,blankIs){
   return NaN;
 }
 
-// The pure check. input: {employeeId, cycle?, day, basic, absent?, other?, net, paidOn, note}; ctx: {emp, user?, today?, now?}.
-// Resolves {ok, code, message, doc, period, cycle}. The refusal ORDER is: owner, employee, cycle, period day, the four
+// ── inactive copies of a person ────────────────────────────────────────────────────────────────────────────────
+// The employee list holds many INACTIVE copies of people who also have an ACTIVE record (same login name, a different document id).
+// Payroll's double-pay guards are per employeeId, so a payment recorded on an inactive copy would NOT stop Process from drafting and
+// paying the same period on the person's active record: the pay would be in the books twice. An inactive record is therefore
+// offered, and accepted, ONLY when no active record shares its login name (a real former employee). "Same login name" = trimmed,
+// lower-cased `username`; a record with no username has no twin by this rule. Active = status other than 'inactive' (hrm.js's own test).
+function _phistUname(e){return String(e&&e.username!=null?e.username:'').trim().toLowerCase();}
+function _phistInactive(e){return!!e&&e.status==='inactive';}
+function _phistActiveTwin(emp,list){
+  const u=_phistUname(emp);
+  if(!u||!emp||!Array.isArray(list))return null;
+  for(const e of list){if(e&&e._id!==emp._id&&!_phistInactive(e)&&_phistUname(e)===u)return e;}
+  return null;
+}
+// The dialog's list: ACTIVE records first (name, then id), then the inactive records that have no active twin (real former employees).
+// An inactive copy of someone who has an active record is not offered at all.
+function _phistEarlierPeople(emps){
+  const byName=(a,b)=>String(a.name||'').localeCompare(String(b.name||''))||(a._id<b._id?-1:(a._id>b._id?1:0));
+  const list=Array.isArray(emps)?emps.filter(e=>e&&e._id):[];
+  const active=list.filter(e=>!_phistInactive(e)).sort(byName);
+  const former=list.filter(e=>_phistInactive(e)&&!_phistActiveTwin(e,list)).sort(byName);
+  return active.map(e=>({e,former:false})).concat(former.map(e=>({e,former:true})));
+}
+
+// The pure check. input: {employeeId, cycle?, day, basic, absent?, other?, net, paidOn, note}; ctx: {emp, employees?, user?, today?, now?}.
+// Resolves {ok, code, message, doc, period, cycle}. The refusal ORDER is: owner, employee, an inactive copy (only when ctx.employees,
+// the list to look for an active twin in, is given), cycle, period day, the four
 // amounts, gross, net, a period in the future, the paid-on date (valid / not before the period / not in the future), the note.
 // No money is rounded here: a figure that is not a whole number of rupees is refused, never adjusted.
 function payEarlierCheck(input,ctx){
@@ -327,6 +352,8 @@ function payEarlierCheck(input,ctx){
   if(!user||_PHIST_OWNERS.indexOf(user.u)<0)return bad('forbidden','Only Afnan or Ammar can record an earlier payment.');
   const emp=ctx.emp;
   if(!emp||!emp._id)return bad('missing','Choose an employee.');
+  if(_phistInactive(emp)&&Array.isArray(ctx.employees)&&_phistActiveTwin(emp,ctx.employees))
+    return bad('inactive-copy',`This is an inactive copy of ${emp.name||'this person'}'s record (login ${emp.username}). Choose the person's active record instead.`);
   const today=ctx.today||_payTodayPkt();
   const now=typeof ctx.now==='number'?ctx.now:Date.now();
   // the cycle: the person's own unless one is given (a different one is a warning in the form, never a refusal here)
@@ -404,7 +431,7 @@ function payEarlierCheck(input,ctx){
 }
 
 function _phistErr(code,message){const e=new Error(message);e.code=code;return e;}
-const _PHIST_CODES=['forbidden','missing','already-paid','draft-exists','overlap','unread','offline','bad-cycle','bad-day','bad-amount','bad-gross','bad-net',
+const _PHIST_CODES=['forbidden','missing','inactive-copy','already-paid','draft-exists','overlap','unread','offline','bad-cycle','bad-day','bad-amount','bad-gross','bad-net',
   'future-period','bad-paid-on','paid-before-period','paid-in-future','no-note','note-too-long'];
 let _phistWriting=false;
 
@@ -421,7 +448,7 @@ async function phistRecordEarlier(input){
   const empId=String(input.employeeId||'');
   const emps=(typeof allEmployees!=='undefined'&&Array.isArray(allEmployees))?allEmployees:[];
   const mem=empId?emps.find(e=>e&&e._id===empId):null;
-  const pre=payEarlierCheck(input,{emp:mem});
+  const pre=payEarlierCheck(input,{emp:mem,employees:emps});   // the page's copy of the list: the quick refusal
   if(!pre.ok)return pre;
   const period=pre.period,targetId=pre.doc.id;
   _phistWriting=true;
@@ -439,14 +466,30 @@ async function phistRecordEarlier(input){
       if(dp&&(_paySamePeriod(dp,period)||_payOverlap(dp,period)))ids.add(d.id);
     });
     ids.delete(targetId);
+    // the employee list as the server has it now (the page's list is never trusted for "is there an active record for this
+    // login?"): the chosen record's twins are re-read INSIDE the transaction below. An offline cached answer is refused.
+    let eSnapAll;
+    try{eSnapAll=await getDocs(collection(db,'employees'));}
+    catch(e){return fail('unread',`Could not read the employee list (${(e&&e.message)||'read failed'}) — nothing was saved.`);}
+    if(eSnapAll&&eSnapAll.metadata&&eSnapAll.metadata.fromCache)return fail('unread',"Could not read the employee list (offline?) — nothing was saved. Try again once you're connected.");
+    const freshList=eSnapAll.docs.map(d=>({...d.data(),_id:d.id}));
+    const freshMe=freshList.find(e=>e._id===empId)||mem;
+    const twinIds=freshList.filter(e=>e._id!==empId&&_phistUname(freshMe)&&_phistUname(e)===_phistUname(freshMe)).map(e=>e._id);
     const done=await runTransaction(db,async tx=>{
       // ── every read first ──
       const eSnap=await tx.get(doc(db,'employees',empId));
       if(!eSnap.exists())throw _phistErr('missing','This employee no longer exists. Reload the page.');
+      const twinSnaps=[];   // the other records with this login name, re-read so "is there an ACTIVE one?" is judged on live data
+      for(const id of twinIds)twinSnaps.push(await tx.get(doc(db,'employees',id)));
       const tSnap=await tx.get(doc(db,'payslips',targetId));
       const oSnaps=[];
       for(const id of ids)oSnaps.push(await tx.get(doc(db,'payslips',id)));
       // ── decide ──
+      // the document is built from the employee as the server has it now; an inactive copy of someone who has an active record
+      // is refused here too (the dialog and the page's list are not what stops it)
+      const liveEmp={...eSnap.data(),_id:empId};
+      const chk=payEarlierCheck(input,{emp:liveEmp,employees:twinSnaps.filter(x=>x.exists()).map(x=>({...x.data(),_id:x.id})).concat([liveEmp])});
+      if(!chk.ok)throw _phistErr(chk.code,chk.message);
       const label=period.label;
       const same=d=>d.status==='paid'
         ?_phistErr('already-paid',`${d.employeeName||'This employee'} already has a paid payslip for ${label}.`)
@@ -459,9 +502,6 @@ async function phistRecordEarlier(input){
         if(d.status==='paid'&&dp&&_payOverlap(dp,period))
           throw _phistErr('overlap',`${d.employeeName||'This employee'} already has a paid payslip for ${dp.label}, which overlaps ${label}.`);
       }
-      // the document is built from the employee as the server has it now
-      const chk=payEarlierCheck(input,{emp:{...eSnap.data(),_id:empId}});
-      if(!chk.ok)throw _phistErr(chk.code,chk.message);
       tx.set(doc(db,'payslips',targetId),chk.doc);
       return chk;
     });
@@ -498,11 +538,12 @@ function payRecordEarlierPayment(){
   const emps=(typeof allEmployees!=='undefined'&&Array.isArray(allEmployees))?allEmployees.slice():[];
   if(!emps.length||(typeof hrmDataLoaded!=='undefined'&&!hrmDataLoaded))return _phistToast('The employee list has not loaded. Reload the page and try again.',true);
   _phistCloseEarlier();
-  emps.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))||(a._id<b._id?-1:1));
   const f={};
   const empSel=_phistEl('select',{className:'phist-in'});
   empSel.appendChild(_phistOpt('','Choose an employee…',true));
-  emps.forEach(e=>empSel.appendChild(_phistOpt(e._id,`${e.name||'(no name)'} (${e.username||'—'})${e.status==='inactive'?' — inactive':''}`,false)));
+  // active records first; an inactive record only when nobody active shares its login name (see _phistEarlierPeople)
+  const offered=_phistEarlierPeople(emps);
+  offered.forEach(p=>empSel.appendChild(_phistOpt(p.e._id,`${p.e.name||'(no name)'} (${p.e.username||'—'})${p.former?' — former employee':''}`,false)));
   empSel.value='';
   const cycSel=_phistEl('select',{className:'phist-in'});
   Object.keys(HRM_PAY_CYCLES).forEach(k=>cycSel.appendChild(_phistOpt(k,HRM_PAY_CYCLES[k].label,k==='monthly')));
@@ -522,7 +563,7 @@ function payRecordEarlierPayment(){
   errBox.setAttribute('role','alert');errBox.style.display='none';
   let basicTouched=false,lastEmp='';
   const val=()=>({employeeId:f.emp.value,cycle:f.cycle.value,day:f.day.value,basic:f.basic.value,absent:f.absent.value,other:f.other.value,net:f.net.value,paidOn:f.paidOn.value,note:f.note.value});
-  const empOf=()=>emps.find(e=>e._id===f.emp.value)||null;
+  const empOf=()=>{const p=offered.find(q=>q.e._id===f.emp.value);return p?p.e:null;};
   const refresh=()=>{
     const e=empOf();
     if(e&&e._id!==lastEmp){ // a new person: their own cycle, and their period pay as a starting point
@@ -548,7 +589,7 @@ function payRecordEarlierPayment(){
     showErr('');
     const input=val();
     const e=empOf();
-    const chk=payEarlierCheck(input,{emp:e});
+    const chk=payEarlierCheck(input,{emp:e,employees:emps});
     if(!chk.ok){showErr(chk.message);return;}
     const ask=[`Record ${e.name||'this person'}'s ${chk.period.label} pay as PAID OUTSIDE THE APP?`,'',
       `Net ${_hrmFmtPKR(chk.doc.netPayable)}, paid on ${chk.doc.paidOn}.`,'',
