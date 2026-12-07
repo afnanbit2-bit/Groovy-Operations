@@ -117,6 +117,17 @@ async function _pindFetchSlips(empId){
   return snap.docs.map(d=>({...d.data(),_id:d.id}));
 }
 
+// This employee's loans as the SERVER has them now (a single-field query), the same way their payslips are read: the loan list the page
+// holds can be stale (a loan paused or approved on another device), and the calculated installment comes from an ACTIVE loan, so the
+// payslip must be made from what the server says. A failed read or an offline cached answer is 'unread': never a fallback to the page's list.
+async function _pindFetchLoans(empId){
+  let snap;
+  try{snap=await getDocs(query(collection(db,'loans'),where('employeeId','==',empId)));}
+  catch(e){throw _pindErr('unread',"Could not read this person's loans ("+((e&&e.message)||'read failed')+') — nothing was changed.');}
+  if(snap&&snap.metadata&&snap.metadata.fromCache)throw _pindErr('unread',"Could not read this person's loans (offline?) — nothing was changed. Try again once you're connected.");
+  return snap.docs.map(d=>({...d.data(),_id:d.id}));
+}
+
 // Attendance over the COUNTED days only, read fresh from the source EVERY time (never a result with a day that could not be read, and
 // never a window that reaches today). It used to be cached for the session for closed windows; a device that uploads a closed day late
 // then left the writer on the old figures for ever, so an approval was refused as 'changed' again and again (second review, A1).
@@ -194,7 +205,8 @@ async function _pindSave(empId,periodStart,input,opts){
   slips.forEach(s=>{const sp=s&&_payDocPeriod(s);if(sp&&s.employeeId===empId&&_payOverlap(sp,period))ovIds.add(s._id);});
   ovIds.delete(targetId);
   const ref=doc(db,'payslips',targetId),empRef=doc(db,'employees',empId);
-  const loans=allLoans.filter(l=>l&&l.employeeId===empId);
+  const loanRecs=await _pindFetchLoans(empId);                    // throws 'unread'; never the page's (possibly stale) allLoans
+  const loanIds=loanRecs.map(l=>l._id);
   const user={u:session.u,name:session.name};
   const dedCtx=_pindDedCtx(slips,period,empId);                   // {} until js/payroll-policy.js is loaded
 
@@ -202,6 +214,8 @@ async function _pindSave(empId,periodStart,input,opts){
     const tSnap=await tx.get(ref);
     const eSnap=await tx.get(empRef);
     const ovSnaps=[];for(const id of ovIds)ovSnaps.push(await tx.get(doc(db,'payslips',id)));
+    // the loans again, inside the transaction: a loan paused or finished since the read above must not be deducted
+    const loans=[];for(const id of loanIds){const ls=await tx.get(doc(db,'loans',id));if(ls.exists())loans.push(Object.assign({},ls.data(),{_id:id}));}
     if(!eSnap.exists())throw _pindErr('missing','This employee record no longer exists. Reload the page.');
     const live=tSnap.exists()?tSnap.data():null;
     if(live&&live.status==='paid')throw _pindErr('already-paid',period.label+' is already paid.');
@@ -330,6 +344,53 @@ async function _pindUnapprove(slipId,opts){
   return{ok:true,code:'ok',message:'Back to a draft.',id:slipId,rev:patch.rev,status:'draft'};
 }
 
+/* Phase C (mark paid, called from js/hrm.js _payMarkPaidTx): which payslips of this person decide the carry-in of `period`? Every payslip of theirs (any status) this page knows about,
+   or the server list just read, that ends BEFORE the period starts and is not older than the newest paid one the server list holds,
+   plus (the ids are deterministic) the period right before this one in each pay cycle. They are re-read inside the payment's
+   transaction, so a payslip paid by another tab between the read and the commit still counts. Older paid payslips are never changed
+   (a paid payslip is immutable), so the server read stands for them. */
+function pindCarryCandidateIds(empId,period,slipId,paid){
+  const ids=new Set();
+  const start=period&&period.periodStart;
+  if(typeof ppolCarryIn!=='function'||typeof start!=='string')return[];
+  const src=ppolCarryIn((paid||[]).filter(x=>x&&x.employeeId===empId&&x._id!==slipId),Object.assign({},period,{employeeId:empId}));
+  const srcDoc=src.fromSlipId?(paid||[]).find(x=>x&&x._id===src.fromSlipId):null;
+  const srcP=srcDoc?_payDocPeriod(srcDoc):null,floor=srcP?srcP.periodEnd:'';
+  (paid||[]).concat(allPayslips||[]).forEach(x=>{
+    if(!x||x.employeeId!==empId||x._id===slipId||!x._id)return;
+    const xp=_payDocPeriod(x);
+    if(xp&&xp.periodEnd<start&&xp.periodEnd>=floor)ids.add(x._id);
+  });
+  const dayBefore=_payAddDays(start,-1);
+  Object.keys(HRM_PAY_CYCLES).forEach(c=>{
+    const p=_payPeriodOf(c,dayBefore);
+    if(p&&p.periodEnd<start){const id=_paySlipId(_payRunId(p),empId);if(id!==slipId)ids.add(id);}
+  });
+  if(srcDoc)ids.add(srcDoc._id);
+  ids.delete(slipId);
+  return Array.from(ids);
+}
+/* The carry-in a Phase C payslip would have if it were made NOW, against the one it holds. null = fine (not a Phase C payslip, or the
+   same two figures); else {message,short}. `paid` is the server list read before the transaction, `carrySnaps` the live copies. */
+function pindCarryProblem(live,slipId,empId,period,paid,carrySnaps){
+  const dd=live&&live.deductionDetail;
+  if(!dd||typeof dd!=='object'||!Array.isArray(dd.order)||typeof ppolCarryIn!=='function')return null;   // Phase B and older: as it always was
+  const liveById={};
+  (carrySnaps||[]).forEach(sn=>{if(sn&&sn.exists())liveById[sn.id]={...sn.data(),_id:sn.id};});
+  const seen=new Set(Object.keys(liveById));
+  // the paid list as the server had it, with every re-read payslip replaced by its live state (one that is no longer paid drops out)
+  const list=(paid||[]).filter(x=>x&&x.employeeId===empId&&x._id!==slipId&&!seen.has(x._id)).concat(
+    Object.keys(liveById).map(k=>liveById[k]).filter(x=>x.employeeId===empId&&x.status==='paid'));
+  const now=ppolCarryIn(list,Object.assign({},period,{employeeId:empId}));
+  const was=dd.carryIn&&typeof dd.carryIn==='object'?dd.carryIn:{};
+  const wl=Math.max(0,Math.round(Number(was.loan)||0)),wp=Math.max(0,Math.round(Number(was.purchases)||0));
+  if(wl===now.loan&&wp===now.purchases)return null;
+  const f=n=>_hrmFmtPKR(n);
+  return{
+    message:'What this payslip carries from an earlier payslip is out of date: it says loan '+f(wl)+' and purchases '+f(wp)+', but the last paid payslip before it now leaves loan '+f(now.loan)+' and purchases '+f(now.purchases)+' unpaid. Nothing was paid. Open the payslip, set it back to a draft, recalculate it and approve it again (an earlier period should be paid first).',
+    short:'carried amount changed — set it back to a draft, recalculate and approve again'
+  };
+}
 // ── mark paid ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 // The payment itself (no activity row, no toast): used by pindMarkPaid and by pindPaySelected.
 async function _pindPayCore(slipId,opts){
@@ -391,7 +452,7 @@ async function pindPaySelected(rows,opts){
       if(slip.status!=='approved'){skip('not approved yet for '+found.row.period.label,'not-approved',slip._id);continue;}
       const r=await _pindPayCore(slip._id,{paidOn:pre.paidOn,handedOverBy:pre.handedOverBy,skipVariable:true});
       if(r.ok)out.paid.push({id:slip._id,employeeId:empId,name,net:(r.slip&&r.slip.netPayable)||0,notes:r.notes||[]});
-      else if(r.code==='already-paid'||r.code==='overlap'||r.code==='variable'||r.code==='balance-changed'||r.code==='paid-before-period'||r.code==='busy'||r.code==='not-approved')
+      else if(r.code==='already-paid'||r.code==='overlap'||r.code==='variable'||r.code==='balance-changed'||r.code==='carry-changed'||r.code==='paid-before-period'||r.code==='busy'||r.code==='not-approved')
         skip(r.code==='variable'?'loan installment not entered':r.code==='busy'?'already being paid':(r.short||r.message),r.code,slip._id);
       else out.failed.push({id:slip._id,employeeId:empId,name,code:r.code,message:r.message});
     }

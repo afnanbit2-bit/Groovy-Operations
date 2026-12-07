@@ -10,7 +10,9 @@
    WRITERS. Each resolves {ok:true,...} or {ok:false,code,message}; NONE ever throws and NONE deletes anything (a test scans this
    file for deleteDoc / tx.delete). A write that is refused (the rules), offline, or stale writes nothing: a request, an approval, a
    rejection and a legacy installment are each ONE runTransaction (needs a connection: offline is refused up front, never queued).
-   Codes: forbidden, offline, busy, invalid, missing, inactive, unread, not-allowed (a hard policy limit), eligibility (reasons and no
+   Codes: forbidden, offline, busy, invalid, missing, inactive, unread, not-allowed (a hard policy limit), legacy-loan (an ACTIVE
+   legacy loan runs beside it: the app has one installment figure per person; approve/create-approved only, no override reaches it,
+   a request may still be made), eligibility (reasons and no
    written override), note-needed, moved (the figures changed since they were shown or requested), stale, not-pending, not-legacy,
    refused (the database said no), failed.
      plnRequest({employeeId,amount,months,reason,note})   Mustafa or an owner: a PENDING loan carrying the calculated fields
@@ -118,11 +120,26 @@ function _plnMoved(expect,plan){
   if(expect.grade&&expect.grade!==plan.grade)diffs.push(`grade ${expect.grade} → ${plan.grade||'—'}`);
   return diffs.join('; ');
 }
-/* The decision on the data given: refuses (hard problems, figures that moved, eligibility reasons with no written override) or
+/* An ACTIVE legacy loan of this person's (one made before the calculated flow). The app keeps ONE installment figure per person
+   (employees.loanMonthlyDeduction); approving a calculated loan writes the calculated installment there, which would replace the
+   legacy loan's own figure and leave it charged the wrong amount for as long as it lasts (and lose it while the new loan is paused).
+   So a calculated loan is not APPROVED beside one, whatever an owner writes (a REQUEST may still be made: it waits). `loans` is
+   this person's records without the loan being judged. */
+function _plnActiveLegacy(loans,selfId){
+  return(Array.isArray(loans)?loans:[]).filter(l=>l&&typeof l==='object'&&l._id!==selfId&&l.status==='active'&&ppolIsLegacy(l));
+}
+function _plnLegacyText(list){
+  const n=list.length;
+  const left=list.map(l=>_plnFmt(_plnLeft(l))).join(' + ');
+  return`This person still has ${n===1?'an older loan':n+' older loans'} running (${left} left). The app keeps only one monthly installment figure per person, so a new loan cannot be approved beside ${n===1?'it':'them'} — it would replace the older loan's installment. Wait until ${n===1?'that loan is':'those loans are'} finished or removed, then approve this one.`;
+}
+/* The decision on the data given: refuses (hard problems, an active legacy loan, figures that moved, eligibility reasons with no written override) or
    approves. override = {reason}; it is kept only when a reason actually needs it. */
 function _plnJudge(a){
   const c=_plnCompute(a),plan=c.plan;
   if(plan.problems.length)return _plnFail('not-allowed',plan.problems.map(p=>p.text).join(' '),{plan});
+  const leg=_plnActiveLegacy(a.loans,a.selfId);
+  if(leg.length)return _plnFail('legacy-loan',_plnLegacyText(leg),{plan});          // a hard stop: no override reaches it
   const mv=_plnMoved(a.expect,plan);
   if(mv)return _plnFail('moved',`The figures changed since ${a.direct?'the screen was shown':'this loan was requested'}: ${mv}. ${a.direct?'Reload the page and look at the figures again.':'Reject this request and ask for a new one.'}`,{plan});
   let override=null;
@@ -491,7 +508,7 @@ function plnPreview(empId,amountText,monthsText,selfLoanId){
   const loans=_plnLoans().filter(l=>l&&l.employeeId===empId);
   const a=_plnAmountIn(amountText),hasAmount=!(a===''||a===null);
   const c=_plnCompute({emp,loans,policy:undefined,principal:a,months:monthsText,today:_plnToday(),selfId:selfLoanId||''});
-  return{emp,plan:c.plan,pol:c.pol,hasAmount};
+  return{emp,plan:c.plan,pol:c.pol,hasAmount,legacy:_plnActiveLegacy(loans,selfLoanId||'')};
 }
 /* The figures panel (pure markup). `opts.hasAmount` false = the limits and eligibility only. Every figure comes from the plan. */
 function plnPanelHTML(emp,plan,pol,opts){
@@ -519,6 +536,7 @@ function plnPanelHTML(emp,plan,pol,opts){
   h+='</dl>';
   if(opts.hasAmount&&plan.takeHome&&plan.takeHome.advanceFirst>0)h+=`<div class="pln-note">An advance of ${_plnFmt(plan.takeHome.advanceFirst)} is taken from pay first.</div>`;
   if(problems.length)h+=`<ul class="pln-problems">${problems.map(p=>`<li>${_plnEsc(p.text)}</li>`).join('')}</ul>`;
+  if(opts.legacy&&opts.legacy.length)h+=`<div class="pln-note pln-warn" id="pln-legacy-note">${_plnEsc(_plnLegacyText(opts.legacy))}${opts.forRequest?' You can still send the request: it waits until then.':' It cannot be approved yet — no written reason overrides this.'}</div>`;
   if(plan.reasons.length)h+=`<div class="pln-elig-head">Eligibility</div><ul class="pln-reasons">${plan.reasons.map(r=>`<li>${_plnEsc(r.text)}</li>`).join('')}</ul>`;
   else if(!problems.length&&opts.hasAmount)h+='<div class="pln-note pln-ok">Eligible.</div>';
   return h;
@@ -563,8 +581,9 @@ function plnOpenNew(){
 window.plnUiRecalc=function(){
   const panel=document.getElementById('pln-panel');if(!panel)return;
   const v=plnPreview(_plnVal('pln-emp'),_plnVal('pln-amount'),_plnVal('pln-months'));
-  panel.innerHTML=plnPanelHTML(v.emp,v.plan,v.pol,{hasAmount:v.hasAmount});
   const owner=_plnIsOwner();
+  panel.innerHTML=plnPanelHTML(v.emp,v.plan,v.pol,{hasAmount:v.hasAmount,legacy:v.legacy,forRequest:!owner});
+
   const blocking=v.plan?v.plan.problems.filter(p=>v.hasAmount||(p.code!=='amount-invalid'&&p.code!=='months-invalid')):[];
   const reasons=v.plan?v.plan.reasons:[];
   const ob=document.getElementById('pln-ovbox');
@@ -574,7 +593,7 @@ window.plnUiRecalc=function(){
     if(lb)lb.textContent=owner?'Override — why this loan should go ahead anyway (required, kept on the loan) *':'Note for the owner — why this request should go ahead (required) *';
   }
   const go=document.getElementById('pln-go');
-  if(go)go.disabled=!(v.emp&&v.hasAmount&&v.plan&&v.plan.approvable);
+  if(go)go.disabled=!(v.emp&&v.hasAmount&&v.plan&&v.plan.approvable)||(owner&&v.legacy&&v.legacy.length>0);   // an owner cannot approve beside an active legacy loan (a request can still be sent)
   const msg=document.getElementById('pln-msg');if(msg)msg.textContent='';
 };
 
@@ -588,6 +607,7 @@ window.plnUiSubmit=async function(){
   if(!v.hasAmount)return say('Enter the loan amount.');
   if(!v.plan.approvable)return say(v.plan.problems.map(p=>p.text).join(' '));
   const text=_plnClean(_plnVal('pln-override')),owner=_plnIsOwner();
+  if(owner&&v.legacy&&v.legacy.length)return say(_plnLegacyText(v.legacy));
   if(v.plan.reasons.length&&!text)return say(owner?'This person is not eligible. Write the reason this loan should go ahead anyway.':'This person is not eligible. Write a note for the owner who decides.');
   const base={employeeId:empId,amount:v.plan.principal,months:v.plan.months,reason:_plnVal('pln-reason')};
   _plnUiBusy=true;if(go)go.disabled=true;
@@ -620,11 +640,11 @@ window.plnUiApprove=function(id){
   _plnUiBusy=false;
   _plnModal(`<h3>Approve loan</h3>
     <div class="sub">${_plnEsc(l.employeeName||'—')} · ${_plnFmt(l.totalAmount)} · requested by ${_plnWho(l,'requestedBy')}</div>
-    <div id="pln-panel" class="pln-panel">${plnPanelHTML(v.emp,v.plan,v.pol,{hasAmount:true})}</div>
+    <div id="pln-panel" class="pln-panel">${plnPanelHTML(v.emp,v.plan,v.pol,{hasAmount:true,legacy:v.legacy})}</div>
     ${reasons.length?`<div class="pln-ovbox"><label for="pln-ov">Override — why this loan should go ahead anyway (required, kept on the loan) *</label><textarea id="pln-ov" rows="2" maxlength="${PLN_REASON_MAX}" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px"></textarea></div>`:''}
     <div id="pln-msg" class="pln-msg" role="alert"></div>
     <div class="pln-footer"><button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-      <button id="pln-go" class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" ${v.plan&&v.plan.approvable?'':'disabled'} onclick="window.plnUiApproveGo('${pid}')">Approve loan</button></div>`);
+      <button id="pln-go" class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" ${v.plan&&v.plan.approvable&&!(v.legacy&&v.legacy.length)?'':'disabled'} onclick="window.plnUiApproveGo('${pid}')">Approve loan</button></div>`);
 };
 window.plnUiApproveGo=async function(id){
   if(_plnUiBusy)return;

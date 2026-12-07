@@ -373,7 +373,14 @@ async function _ppeSaveKeys(entries,reason,opts){
 function ppeSavePolicy(key,value,reason,opts){
   return _ppeSaveKeys([{key,value,expectOld:opts&&typeof opts.expectOld==='string'?opts.expectOld:null}],reason,opts);
 }
-// Publish the discount copy (hrm_discounts/current) from the ladder the policy holds; writes nothing else.
+// true when the stored ladder already holds exactly the cleaned figures as numbers (five keys, strict equality)
+function _ppeLadderIsClean(stored,clean){
+  if(!stored||typeof stored!=='object'||Array.isArray(stored))return false;
+  const ks=['P1','P2','P3','P4','P5'];
+  return Object.keys(stored).length===ks.length&&ks.every(k=>stored[k]===clean[k]);
+}
+// Publish the discount copy (hrm_discounts/current) from the ladder the policy holds; writes nothing else (but, when the stored ladder
+// is not in its cleaned form, that same cleaned ladder on the policy document so the rule's equality holds — see below).
 async function ppePublishDiscounts(){
   if(!_ppeCanEdit())return _ppeFail('forbidden','Owners only.');
   if(!_ppeHave())return _ppeFail('failed','The policy module is not loaded.');
@@ -385,7 +392,14 @@ async function ppePublishDiscounts(){
     await runTransaction(db,async tx=>{
       const snap=await tx.get(doc(db,'hrm_policies','main'));
       if(!snap.exists())_ppeThrow('missing','The policy document was not found.');
-      const ladder=ppolPolicy(snap.data()||{}).discountLadder;
+      const live=snap.data()||{};
+      const ladder=ppolPolicy(live).discountLadder;
+      /* The rule (dsMirrorsPolicy) compares the copy with the ladder the policy document will hold AFTER this write, exactly as it is
+         stored. A stored ladder holding digit strings ('10'), a missing or out-of-range P-value reads as the cleaned figure here but
+         not there, so the copy would be refused. When the stored ladder is not already the cleaned one, the SAME cleaned object is
+         written to the policy document in this transaction: nothing changes in what payroll reads (ppolPolicy already gave these
+         figures), only the stored form. A policy with no stored ladder is left alone (the rule reads the decided defaults). */
+      if(live.discountLadder!==undefined&&!_ppeLadderIsClean(live.discountLadder,ladder))tx.update(doc(db,'hrm_policies','main'),{discountLadder:ladder});
       tx.set(doc(db,'hrm_discounts','current'),{ladder,updatedAt:now,updatedBy:_ppeU()});
     });
     try{if(typeof logActivity==='function')await logActivity('Discount ladder published','hrm_discounts/current');}catch(_e){/* the write stands */}

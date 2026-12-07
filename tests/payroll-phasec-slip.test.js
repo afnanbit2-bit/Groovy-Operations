@@ -422,6 +422,230 @@ module.exports=async function(){
       [pz.ok,z.db.get('employees/e1').loanBalance,z.db.get('payslips/'+bs.id).purchasingDeduction,z.db.get('payslips/'+bs.id).netPayable].join(),'true,6000,1000,10000');
   }catch(e){s.ok('mark-paid section ran: '+e.message,false);console.log(e.stack);}
 
+  // ═════════════════════ 6b. THE CARRY AT PAYMENT (review finding 1) ═════════════════════
+  s.section('mark paid re-checks the carried shortfall: two open periods carry the SAME earlier shortfall, the second one is refused once the first is paid');
+  try{
+    const POLC={workingDaysPerMonth:26,payrollStartDate:'2026-11-01'};
+    const strip=x=>{const c=clone(x);delete c._id;return c;};
+    // Employee A, fortnightly, basic 26000 (13000 a fortnight), loan 20000 at 4000 a month = 2000 a fortnight
+    const EMPC=(x)=>EMP(Object.assign({payCycle:'fortnightly',loanBalance:20000,loanMonthlyDeduction:4000},x||{}));
+    const LOANC=(x)=>LEGACY(Object.assign({totalAmount:20000,remainingBalance:20000,monthlyDeduction:4000},x||{}));
+    // Z: 16-31 Oct, PAID, left 1000 of the loan unpaid
+    const Z=(short)=>({id:'fortnightly_2026-10-16_e1',payrollRunId:'fortnightly_2026-10-16',month:'2026-10',cycle:'fortnightly',periodStart:'2026-10-16',periodEnd:'2026-10-31',employeeId:'e1',
+      employeeName:'Employee A',status:'paid',paidOn:'2026-11-02',netPayable:0,deductionDetail:{loan:{short:short},purchases:{short:0},order:['advance','loan','purchases']}});
+    function mkC(o){
+      o=o||{};
+      const seed={};
+      const emps=[o.emp||EMPC()];
+      emps.forEach(e=>{seed['employees/'+e._id]=strip(e);});
+      (o.slips||[]).forEach(x=>{seed['payslips/'+(x._id||x.id)]=strip(x);});
+      (o.loans||[LOANC()]).forEach(l=>{seed['loans/'+l._id]=strip(l);});
+      const db=makeDb(seed,{allow:hrmAllow(()=>OWNER.u)});
+      const rt=makeRtdb({},{});
+      const hit=[];
+      const globals=Object.assign({},db.api,{getDocs:async q=>{
+          hit.push(q.path);
+          if(o.beforeGetDocs)o.beforeGetDocs(q.path,db,hit);
+          const r=await db.api.getDocs(q);
+          if(o.afterGetDocs)o.afterGetDocs(q.path,db,hit);
+          return(o.cacheLoans&&q.path==='loans')?Object.assign({},r,{metadata:{fromCache:true}}):r;}},
+        {rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{Date:fixedDate(NOW),console:{log(){},warn(){},error(){},info(){}},
+        hrmPolicies:clone(POLC),allEmployees:emps,allPayrollRuns:[],allPayslips:clone(o.slips||[]).map(x=>Object.assign({_id:x._id||x.id},x)),
+        allLoans:clone(o.pageLoans||o.loans||[LOANC()]),allAdvances:[],allIncrementLogs:[],USER_DEFS:USERS,
+        monthlyAttendanceCache:{},payrollDataLoaded:true,hrmDataLoaded:true,_payrollComputed:null,_payslipViewingId:null,hrmS4DataLoaded:true,_loanFilter:'all',_advTab:'all',_icon:()=>'',auth:{currentUser:null}});
+      const app=loadApp({files:['js/hrm.js'],session:OWNER,currentPage:'hrm-payroll',globals});
+      vm.runInContext(fs.readFileSync(CORE,'utf8'),app.ctx,{filename:'payroll-core.js'});
+      if(o.policyFile!==false)vm.runInContext(fs.readFileSync(POLSRC,'utf8'),app.ctx,{filename:'payroll-policy.js'});
+      vm.runInContext(fs.readFileSync(IND,'utf8'),app.ctx,{filename:'payroll-individual.js'});
+      return{app,db,F:app.ctx,hit};
+    }
+    const PAY=(x,id)=>x.F.pindMarkPaid(id,{paidOn:'2026-12-17',handedOverBy:'Cashier One'});
+    const wr=x=>x.db.log.writes.length+x.db.log.plain.length;
+
+    // ── the reported case ──
+    const x=mkC({slips:[Z(1000)]});
+    const a=await x.F.pindSaveSlip('e1','2026-11-01',{}),b=await x.F.pindSaveSlip('e1','2026-11-16',{});
+    s.eq('both open periods carry the same 1000 from Z (2000 installment + 1000 = 3000 each)',[a.slip.deductionDetail.loan.carriedIn,b.slip.deductionDetail.loan.carriedIn,a.slip.loanDeduction,b.slip.loanDeduction].join(),'1000,1000,3000,3000');
+    const apA=await x.F.pindApprove(a.id,{expectedRev:a.rev}),apB=await x.F.pindApprove(b.id,{expectedRev:b.rev});
+    s.ok('both are approved (nothing is paid yet, so nothing has changed): the approve layer cannot see this case',apA.ok&&apB.ok,J([apA.code,apB.code]));
+    const pa=await PAY(x,a.id);
+    s.ok('the earlier period is paid: 3000 off the loan (20000 -> 17000)',pa.ok&&x.db.get('employees/e1').loanBalance===17000&&x.db.get('loans/L1').remainingBalance===17000,J([pa.code,x.db.get('employees/e1').loanBalance]));
+    const w0=wr(x),bal0=x.db.get('employees/e1').loanBalance;
+    const pb=await PAY(x,b.id);
+    s.eq('the later period would carry the same 1000 again: refused "carry-changed"',[pb.ok,pb.code].join(),'false,carry-changed');
+    s.ok('the message says what to do (set it back to a draft, recalculate, approve again) and that nothing was paid',/Nothing was paid/.test(pb.message||'')&&/set it back to a draft, recalculate it and approve it again/.test(pb.message||'')&&/loan PKR 1,000/.test(pb.message||'')&&/now leaves loan PKR 0/.test(pb.message||''),pb.message);
+    s.ok('nothing was written: the slip is still approved, the balance and the loan record are as they were, no document at all moved',x.db.get('payslips/'+b.id).status==='approved'&&x.db.get('employees/e1').loanBalance===bal0&&x.db.get('loans/L1').remainingBalance===bal0&&wr(x)===w0,J([x.db.get('payslips/'+b.id).status,wr(x)-w0]));
+    // the way out the message names: back to a draft, recalculate (the carry is now A's 0), approve, pay
+    const un=await x.F.pindUnapprove(b.id,{expectedRev:b.rev+1});
+    s.ok('unapprove gives a draft',un.ok&&un.status==='draft',J([un.code,un.message]));
+    const b2=await x.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    s.eq('recalculated and approved: the carry is now 0 (A took all 3000) and the installment alone is 2000',[b2.ok,b2.slip.deductionDetail.loan.carriedIn,b2.slip.loanDeduction,b2.status].join(),'true,0,2000,approved');
+    const pb2=await PAY(x,b2.id);
+    s.eq('paid: 5000 in all over the two periods (= 2000 + 2000 + Z\'s 1000), the loan is at 15000 — Z\'s shortfall was collected ONCE',[pb2.ok,x.db.get('employees/e1').loanBalance,x.db.get('loans/L1').remainingBalance].join(),'true,15000,15000');
+
+    // ── no false refusal: the same carry on both sides is paid ──
+    const y=mkC({emp:EMPC({basicSalary:4000}),slips:[Z(1000)]});     // pay 2000 a fortnight: every period takes 2000 and leaves 1000 short
+    const ya=await y.F.pindSaveSlip('e1','2026-11-01',{},{approve:true}),yb=await y.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    s.eq('both carry 1000 and leave 1000 short (due 3000, only 2000 of pay)',[ya.slip.deductionDetail.loan.short,yb.slip.deductionDetail.loan.short,ya.slip.loanDeduction,yb.slip.loanDeduction].join(),'1000,1000,2000,2000');
+    const ypa=await PAY(y,ya.id),ypb=await PAY(y,yb.id);
+    s.ok('A leaves exactly the 1000 B carries: B is paid (the figures are equal, so there is nothing to recalculate)',ypa.ok&&ypb.ok,J([ypa.code,ypb.code]));
+    s.eq('4000 taken in all',y.db.get('employees/e1').loanBalance,16000);
+
+    // ── the mirror: the earlier open period is itself short, so the later one would lose that shortfall ──
+    const m=mkC({emp:EMPC({basicSalary:4000}),slips:[]});
+    const ma=await m.F.pindSaveSlip('e1','2026-11-01',{other:1500,otherNote:'bought'},{approve:true}),mb=await m.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    s.eq('A: pay 2000, other 1500 taken first, the loan takes 500 and is short 1500; B carries nothing (A is not paid yet)',[ma.slip.loanDeduction,ma.slip.deductionDetail.loan.short,mb.slip.deductionDetail.loan.carriedIn,mb.slip.loanDeduction].join(),'500,1500,0,2000');
+    const mpa=await PAY(m,ma.id);
+    const mpb=await PAY(m,mb.id);
+    s.ok('A paid; B would have missed A\'s 1500 shortfall: refused',mpa.ok&&mpb.ok===false&&mpb.code==='carry-changed'&&/loan PKR 0 and purchases PKR 0, but .* now leaves loan PKR 1,500/.test(mpb.message||''),J([mpa.code,mpb.code,mpb.message]));
+    const mb2=await (async()=>{await m.F.pindUnapprove(mb.id,{expectedRev:mb.rev});return m.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});})();
+    s.eq('recalculated: it now carries 1500 and is due 3500 (takes 2000, short 1500)',[mb2.slip.deductionDetail.loan.carriedIn,mb2.slip.deductionDetail.loan.due,mb2.slip.loanDeduction].join(),'1500,3500,2000');
+    const mpb2=await PAY(m,mb2.id);
+    s.ok('and then it is paid',mpb2.ok,J(mpb2.code));
+
+    // ── an earlier period paid by ANOTHER tab between the read and the commit is seen inside the transaction ──
+    const t=mkC({slips:[Z(1000)],afterGetDocs:(path,db,hit)=>{
+      // the last read before the transaction is the advance requests; right after it another tab pays period A
+      if(path==='advance_requests'&&t&&t.armed){t.armed=false;
+        const cur=db.get('payslips/'+t.aId);db.put('payslips/'+t.aId,Object.assign({},cur,{status:'paid',paidOn:'2026-12-17',deductionDetail:Object.assign({},cur.deductionDetail,{loan:Object.assign({},cur.deductionDetail.loan,{short:0})})}));}
+    }});
+    const ta=await t.F.pindSaveSlip('e1','2026-11-01',{},{approve:true}),tb=await t.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    t.aId=ta.id;t.armed=true;
+    const tp=await PAY(t,tb.id);
+    s.eq('A was paid elsewhere after the server read but before the commit: B is refused inside the transaction',[tp.ok,tp.code].join(),'false,carry-changed');
+    s.eq('B stays approved, the employee is unchanged',[t.db.get('payslips/'+tb.id).status,t.db.get('employees/e1').loanBalance].join(),'approved,20000');
+
+    // ── only the PURCHASES figure moved: the loan figures are equal, the carried purchases are not ──
+    const pu=mkC({emp:EMPC({loanBalance:0,loanMonthlyDeduction:0}),loans:[],slips:[Object.assign(Z(0),{deductionDetail:{loan:{short:0},purchases:{short:700},order:['advance','loan','purchases']}})]});
+    const pua=await pu.F.pindSaveSlip('e1','2026-11-01',{},{approve:true}),pub=await pu.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    s.eq('both open periods carry purchases 700 (and no loan): each takes 700 from the pay',[pua.slip.deductionDetail.purchases.carriedIn,pub.slip.deductionDetail.purchases.carriedIn,pua.slip.purchasingDeduction,pub.slip.purchasingDeduction].join(),'700,700,700,700');
+    const pupa=await PAY(pu,pua.id),pupb=await PAY(pu,pub.id);
+    s.ok('A is paid; B would take the same 700 again (purchases only, the loan figures are both 0): refused "carry-changed"',pupa.ok&&pupb.ok===false&&pupb.code==='carry-changed'&&/purchases PKR 700, but .* leaves loan PKR 0 and purchases PKR 0/.test(pupb.message||''),J([pupa.code,pupb.code,pupb.message]));
+
+    // ── an earlier period paid elsewhere is seen whichever way the page knows it ──
+    // (a) the page does not hold the earlier payslip at all; its id is the deterministic one
+    const ca=mkC({slips:[Z(1000)],afterGetDocs:(path,db)=>{
+      if(path==='advance_requests'&&ca&&ca.armed){ca.armed=false;const cur=db.get('payslips/'+ca.aId);db.put('payslips/'+ca.aId,Object.assign({},cur,{status:'paid',paidOn:'2026-12-17',deductionDetail:Object.assign({},cur.deductionDetail,{loan:Object.assign({},cur.deductionDetail.loan,{short:0})})}));}}});
+    const caa=await ca.F.pindSaveSlip('e1','2026-11-01',{},{approve:true}),cab=await ca.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    ca.F.allPayslips=ca.F.allPayslips.filter(sl=>sl._id!==caa.id);ca.aId=caa.id;ca.armed=true;
+    const cap=await PAY(ca,cab.id);
+    s.eq('(a) the page has never seen the earlier payslip (only the deterministic id can find it): refused inside the transaction',[cap.ok,cap.code].join(),'false,carry-changed');
+    // (b) the earlier payslip has an old-style random id: only the page's own list names it
+    const LEGA={id:'oldA',payrollRunId:'fortnightly_2026-11-01',month:'2026-11',cycle:'fortnightly',periodStart:'2026-11-01',periodEnd:'2026-11-15',employeeId:'e1',employeeName:'Employee A',status:'draft',
+      grossSalary:13000,netPayable:13000,loanDeduction:0,deductionDetail:{loan:{short:0},purchases:{short:0},order:['advance','loan','purchases']}};
+    const cb=mkC({slips:[Z(1000),LEGA],afterGetDocs:(path,db)=>{
+      if(path==='advance_requests'&&cb&&cb.armed){cb.armed=false;db.put('payslips/oldA',Object.assign({},db.get('payslips/oldA'),{status:'paid',paidOn:'2026-12-17'}));}}});
+    const cbb=await cb.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    cb.armed=true;
+    const cbp=await PAY(cb,cbb.id);
+    s.eq('(b) the earlier payslip has a random old id (only this page\'s list names it): refused inside the transaction',[cbp.ok,cbp.code].join(),'false,carry-changed');
+
+    // ── a payslip made BEFORE the deduction policy (no order stored) is never judged on the carry, even with the policy file loaded ──
+    const ph=mkC({policyFile:false,slips:[Z(1000)]});
+    const pha=await ph.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    vm.runInContext(fs.readFileSync(POLSRC,'utf8'),ph.F,{filename:'payroll-policy.js'});      // the policy file arrives after the payslip was made
+    const php=await PAY(ph,pha.id);
+    s.ok('a Phase B approved payslip is paid as stored although Z carries 1000 now (no order, no carry check)',php.ok&&ph.db.get('employees/e1').loanBalance===18000,J([php.code,php.message]));
+
+    // ── Phase B and older payslips behave exactly as before ──
+    const o=mkC({policyFile:false,slips:[Z(1000)]});
+    const oa=await o.F.pindSaveSlip('e1','2026-11-01',{},{approve:true}),ob=await o.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    s.ok('without the policy file the payslips have no order or carry-in',oa.slip.deductionDetail.order===undefined&&oa.slip.deductionDetail.carryIn===undefined);
+    const opa=await PAY(o,oa.id),opb=await PAY(o,ob.id);
+    s.ok('both are paid in order, no carry check (Phase B arithmetic: 2000 each)',opa.ok&&opb.ok&&o.db.get('employees/e1').loanBalance===16000,J([opa.code,opb.code,o.db.get('employees/e1').loanBalance]));
+    // a Phase C payslip whose carry matches is paid whatever the page list holds; the old Phase C slip with no carryIn stored counts as 0
+    const nc=mkC({slips:[Z(0)]});
+    const nca=await nc.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    const stored=nc.db.get('payslips/'+nca.id);delete stored.deductionDetail.carryIn;nc.db.put('payslips/'+nca.id,stored);
+    const ncp=await PAY(nc,nca.id);
+    s.ok('a Phase C payslip with no stored carryIn is read as carrying 0: paid when nothing is carried now',ncp.ok,J([ncp.code,ncp.message]));
+    const nd=mkC({slips:[Z(700)]});
+    const nda=await nd.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    const st2=nd.db.get('payslips/'+nda.id);delete st2.deductionDetail.carryIn;nd.db.put('payslips/'+nda.id,st2);
+    const ndp=await PAY(nd,nda.id);
+    s.eq('...and refused when 700 is carried now (stored as none)',[ndp.ok,ndp.code].join(),'false,carry-changed');
+
+    // ── the approve layer: a stored draft is not approved after an earlier payslip was paid; save + approve recalculates ──
+    const q=mkC({slips:[Z(1000)]});
+    const qa=await q.F.pindSaveSlip('e1','2026-11-01',{}),qb=await q.F.pindSaveSlip('e1','2026-11-16',{});
+    await q.F.pindApprove(qa.id,{expectedRev:qa.rev});
+    await PAY(q,qa.id);
+    const qba=await q.F.pindApprove(qb.id,{expectedRev:qb.rev});
+    s.eq('A paid, B (a stored draft carrying 1000) is not approved: "changed"',[qba.ok,qba.code].join(),'false,changed');
+    s.ok("the message says what changed (A took money, so the balance moved first; the carry check is the second line, held by the stored-draft test above)",/Balances changed|earlier payslip was paid/.test(qba.message||""),J(qba));
+    const qbs=await q.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    s.eq('saving it again recalculates (carry 0) and approves',[qbs.ok,qbs.status,qbs.slip.deductionDetail.loan.carriedIn].join(),'true,approved,0');
+
+    // ── "Pay selected" reports it as a skip, not a failure ──
+    const g2=mkC({slips:[Z(1000)]});
+    const g2a=await g2.F.pindSaveSlip('e1','2026-11-01',{},{approve:true}),g2b=await g2.F.pindSaveSlip('e1','2026-11-16',{},{approve:true});
+    await PAY(g2,g2a.id);
+    // the page now shows A as paid, so B is the earliest due payslip
+    const gs2=await g2.F.pindPaySelected(['e1'],{paidOn:'2026-12-17',handedOverBy:'Cashier One'});
+    s.ok('B reached first: reported as a skip with the code carry-changed and the short reason, nothing failed, nothing paid',gs2.paid.length===0&&gs2.failed.length===0&&gs2.skipped.length===1&&gs2.skipped[0].code==='carry-changed'&&/carried amount changed/.test(gs2.skipped[0].reason||''),J([gs2.skipped,gs2.failed]));
+  }catch(e){s.ok('carry-at-payment section ran: '+e.message,false);console.log(e.stack);}
+
+  // ═════════════════════ 6c. THE LOANS COME FROM THE SERVER (review finding 2) ═════════════════════
+  s.section('a save reads the person\'s loans from the server: a loan paused on another device is not deducted');
+  try{
+    const POLC={workingDaysPerMonth:26,payrollStartDate:'2026-11-01'};
+    const strip=x=>{const c=clone(x);delete c._id;return c;};
+    const EMPM=(x)=>EMP(Object.assign({payCycle:'monthly',loanBalance:12000,loanMonthlyDeduction:4000},x||{}));
+    const CALCM=(x)=>CALC(Object.assign({totalAmount:12000,remainingBalance:12000,monthlyDeduction:4000,calcInstallment:4000,calcMonths:3,gradeAtApproval:'P1'},x||{}));
+    function mkL(o){
+      o=o||{};
+      const emp=o.emp||EMPM();
+      const seed={'employees/e1':strip(emp)};
+      (o.serverLoans||[]).forEach(l=>{seed['loans/'+l._id]=strip(l);});
+      const db=makeDb(seed,{allow:hrmAllow(()=>OWNER.u)});
+      const rt=makeRtdb({},{});
+      const hit=[];
+      const globals=Object.assign({},db.api,{getDocs:async q=>{
+          hit.push(q.path);
+          if(o.failLoans&&q.path==='loans')throw new Error('network down');
+          const r=await db.api.getDocs(q);
+          if(o.afterLoansRead&&q.path==='loans')o.afterLoansRead(db);
+          return(o.cacheLoans&&q.path==='loans')?Object.assign({},r,{metadata:{fromCache:true}}):r;}},
+        {rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{Date:fixedDate(NOW),console:{log(){},warn(){},error(){},info(){}},
+        hrmPolicies:clone(POLC),allEmployees:[emp],allPayrollRuns:[],allPayslips:[],allLoans:clone(o.pageLoans||[]),allAdvances:[],allIncrementLogs:[],USER_DEFS:USERS,
+        monthlyAttendanceCache:{},payrollDataLoaded:true,hrmDataLoaded:true,_payrollComputed:null,_payslipViewingId:null,hrmS4DataLoaded:true,_loanFilter:'all',_advTab:'all',_icon:()=>'',auth:{currentUser:null}});
+      const app=loadApp({files:['js/hrm.js'],session:OWNER,currentPage:'hrm-payroll',globals});
+      [CORE,POLSRC,IND].forEach(f=>vm.runInContext(fs.readFileSync(f,'utf8'),app.ctx,{filename:path.basename(f)}));
+      return{app,db,F:app.ctx,hit};
+    }
+    // the page still holds the calculated loan as ACTIVE; on the server it is PAUSED and the profile installment is 0 (what loanPause writes)
+    const x=mkL({emp:EMPM({loanMonthlyDeduction:0}),serverLoans:[CALCM({status:'paused'})],pageLoans:[CALCM()]});
+    const r=await x.F.pindSaveSlip('e1','2026-11-01',{});
+    s.ok('saved',r.ok,J([r.code,r.message]));
+    s.eq('the paused loan takes nothing (the page\'s stale "active" copy is not used), it is flagged paused and is not "variable"',[r.slip.loanDeduction,r.slip.deductionDetail.loan.paused,r.slip.loanVariable,r.slip.deductionDetail.loan.source].join(),'0,true,false,profile');
+    s.ok('the loans were read from the server',x.hit.indexOf('loans')>=0);
+    const ap=await x.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    const pd=await x.F.pindMarkPaid(ap.id,{paidOn:'2026-12-17',handedOverBy:'Cashier One'});
+    s.eq('paid: no loan money moved (the balance stays 12000, the loan stays paused with 12000 left)',[pd.ok,x.db.get('employees/e1').loanBalance,x.db.get('loans/L2').status,x.db.get('loans/L2').remainingBalance].join(),'true,12000,paused,12000');
+    // the opposite: the page holds NO loan (list not loaded / empty) but the server has an active calculated one: it is used
+    const y=mkL({serverLoans:[CALCM()],pageLoans:[]});
+    const ry=await y.F.pindSaveSlip('e1','2026-11-01',{});
+    s.eq('a calculated loan the page does not hold is deducted (4000, source calc)',[ry.slip.loanDeduction,ry.slip.deductionDetail.loan.source].join(),'4000,calc');
+    // it is paused AFTER the read, before the commit: the transaction judges the loan it reads itself
+    const z=mkL({emp:EMPM({loanMonthlyDeduction:4000}),serverLoans:[CALCM()],pageLoans:[CALCM()],afterLoansRead:db=>{db.put('loans/L2',Object.assign(strip(CALCM()),{status:'paused'}));}});
+    const rz=await z.F.pindSaveSlip('e1','2026-11-01',{});
+    s.eq('paused between the read and the commit: the transaction re-reads it, nothing is deducted for it',[rz.ok,rz.slip.loanDeduction,rz.slip.deductionDetail.loan.paused].join(),'true,0,true');
+    // an unreadable or offline answer refuses; it never falls back to the page's list
+    const f1=mkL({serverLoans:[CALCM()],pageLoans:[CALCM()],failLoans:true});
+    const rf1=await f1.F.pindSaveSlip('e1','2026-11-01',{});
+    s.ok('a failed loans read: refused "unread", nothing written, the page\'s list is not used',rf1.ok===false&&rf1.code==='unread'&&/loans/.test(rf1.message||'')&&f1.db.log.writes.length===0&&!f1.db.get('payslips/monthly_2026-11-01_e1'),J([rf1.code,rf1.message]));
+    const f2=mkL({serverLoans:[CALCM()],pageLoans:[CALCM()],cacheLoans:true});
+    const rf2=await f2.F.pindSaveSlip('e1','2026-11-01',{});
+    s.ok('an offline copy of the loans: refused "unread", nothing written',rf2.ok===false&&rf2.code==='unread'&&/offline/.test(rf2.message||'')&&f2.db.log.writes.length===0,J([rf2.code,rf2.message]));
+    const f3=mkL({serverLoans:[CALCM()],pageLoans:[CALCM()],failLoans:true});
+    const rf3=await f3.F.pindSaveSlip('e1','2026-11-01',{},{approve:true});
+    s.ok('and approving through a save too',rf3.ok===false&&rf3.code==='unread'&&f3.db.log.writes.length===0);
+    // somebody else's loan in the same collection is never read for this person
+    const w=mkL({serverLoans:[CALCM(),CALCM({_id:'L9',employeeId:'e2'})],pageLoans:[]});
+    const rw=await w.F.pindSaveSlip('e1','2026-11-01',{});
+    s.eq('only this person\'s loans count (4000, not 8000)',rw.slip.loanDeduction,4000);
+  }catch(e){s.ok('loans-from-the-server section ran: '+e.message,false);console.log(e.stack);}
+
   // ═════════════════════ 7. THE SCREEN ═════════════════════
   s.section('the screen: the order, the carried lines, the loan\'s source, retired purchases, the earlier-unpaid warning');
   try{

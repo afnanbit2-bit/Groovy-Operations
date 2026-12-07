@@ -157,6 +157,12 @@ function _canViewHRMOps(){ return session&&['afnan','ammar','mustafa'].includes(
 function _canApproveHRMOps(){ return session&&['afnan','ammar'].includes(session.u); }
 function _canManageLoans(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
 function _canEditPolicy(){ return session&&['afnan','ammar'].includes(session.u); }
+/* The flat "purchasing deduction" is retired once the Phase C deduction policy is in force (payroll-core makes every individual payslip with
+   it, and takes no flat figure then). Same condition as payroll-individual's _pindDedCtx. Without js/payroll-policy.js the old figure is
+   still taken, so an estimate keeps subtracting it. Called at CALL time (payroll-policy.js loads after this file). */
+function _hrmFlatPurchasingRetired(){
+  return typeof ppolPolicy==='function'&&typeof pcoreComputeSlip==='function';
+}
 function _hrmEstSalary(emp,monthSummary){
   if(!emp||!emp.basicSalary)return 0;
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
@@ -165,7 +171,7 @@ function _hrmEstSalary(emp,monthSummary){
   const absent=monthSummary?monthSummary.absent:0;
   const advance=emp.advanceBalance||0;
   const loanDed=emp.loanMonthlyDeduction||0;
-  const purchDed=emp.purchasingDeduction||0;
+  const purchDed=_hrmFlatPurchasingRetired()?0:(emp.purchasingDeduction||0);
   return Math.max(0,Math.round(emp.basicSalary-(absent*dailyRate)-loanDed-purchDed));
 }
 
@@ -1206,7 +1212,7 @@ async function _populateWorkerHRMWidget(){
     const totalDeductionDays=(m.absent||0)+lateAbsentEquiv;
     const advance=emp.advanceBalance||0;
     const loanDed=emp.loanMonthlyDeduction||0;
-    const purchDed=emp.purchasingDeduction||0;
+    const purchDed=_hrmFlatPurchasingRetired()?0:(emp.purchasingDeduction||0);
     const deductionAmt=Math.round(totalDeductionDays*dailyRate);
     const estimated=Math.max(0,Math.round(basic-deductionAmt-advance-loanDed-purchDed));
     const eS=document.getElementById('wrk-est-salary');if(eS)eS.textContent=_hrmFmtPKR(estimated);
@@ -2764,7 +2770,7 @@ async function _payFetchRecords(employeeId){
 }
 
 // Mark ONE payslip paid. Resolves {slip,advance,loan,asked,loans,advances,...}; rejects with an Error whose
-// .code is: forbidden | missing | already-paid | overlap | variable | balance-changed | unloaded | unread-records | invalid
+// .code is: forbidden | missing | already-paid | overlap | variable | balance-changed | carry-changed | unloaded | unread-records | invalid
 // (no code = the write failed).
 //   opts.paidSlips     the paid payslips as the server has them (a loop passes one fresh read for all its calls)
 //   opts.skipVariable  refuse (code 'variable') a payslip whose loan installment was never entered
@@ -2806,6 +2812,9 @@ async function _payMarkPaidTx(slipId,opts){
     if(xp&&x.employeeId===empId&&x._id!==slipId&&_payOverlap(xp,period)&&!_paySamePeriod(xp,period))ovIds.add(x._id);
   });
   ovIds.delete(slipId);
+  // Phase C carry (js/payroll-individual.js, behind typeof: a build without it pays exactly as before): the payslips that decide what THIS one
+  // carries in (the latest paid slip ending before it), re-read inside the transaction.
+  const carryIds=typeof pindCarryCandidateIds==='function'?pindCarryCandidateIds(empId,period,slipId,paid):[];
   // the loan and advance-request records that could take a payment: found by a SERVER read of this employee's records
   // (their content is re-read inside the transaction below); a record with no remainingBalance is owed in full
   const recs=await _payFetchRecords(empId);
@@ -2825,6 +2834,7 @@ async function _payMarkPaidTx(slipId,opts){
     if(opts.skipVariable&&live.loanVariable)throw _payMarkErr('variable','loan installment not entered');
     const eSnap=await tx.get(empRef);
     const ovSnaps=[];for(const id of ovIds)ovSnaps.push(await tx.get(doc(db,'payslips',id)));
+    const carrySnaps=[];for(const id of carryIds)carrySnaps.push(await tx.get(doc(db,'payslips',id)));
     const lSnaps=[];for(const id of loanIds)lSnaps.push(await tx.get(doc(db,'loans',id)));
     const aSnaps=[];for(const id of advIds)aSnaps.push(await tx.get(doc(db,'advance_requests',id)));
     // ── decide ──
@@ -2834,6 +2844,11 @@ async function _payMarkPaidTx(slipId,opts){
       if(d.employeeId===empId&&d.status==='paid'&&dp&&!_paySamePeriod(dp,period)&&_payOverlap(dp,period))
         throw _payMarkErr('overlap',`${mem.employeeName||'This employee'} already has a paid payslip for ${dp.label}, which overlaps ${period.label}.`,`already paid for ${dp.label}, which overlaps this period`);
     }
+    // A payslip made with the deduction policy carried in what the person's last PAID payslip left unpaid. If another payslip was paid
+    // since (the usual case: this period was approved while an EARLIER period was still open, and that one was paid first), what it
+    // carries is no longer what the payslip says: collecting it would take the same shortfall twice, or miss one. REFUSED, nothing written.
+    const carryProblem=typeof pindCarryProblem==='function'?pindCarryProblem(live,slipId,empId,period,paid,carrySnaps):null;
+    if(carryProblem)throw _payMarkErr('carry-changed',carryProblem.message,carryProblem.short);
     const emp=eSnap.exists()?eSnap.data():null;
     const asked={advance:Math.round(_payPlain(live.advanceDeduction)),loan:Math.round(_payPlain(live.loanDeduction))};
     // The balances as they are NOW (they may have changed since processing). If one no longer covers what this payslip

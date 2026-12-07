@@ -369,6 +369,37 @@ module.exports=async function(){
     const q=mkApp({policyDoc:Object.assign(POLICY(),{discountLadder:{P1:5,P2:6,P3:7,P4:8,P5:9}})});
     await q.f('ppePublishDiscounts')();
     s.ok('Publish copies a stored ladder as stored',J(q.db.get('hrm_discounts/current').ladder)===J({P1:5,P2:6,P3:7,P4:8,P5:9}));
+    s.ok('a stored ladder that is already clean: only the copy is written, the policy is not touched',q.db.log.writes.length===1&&q.db.log.writes[0].path==='hrm_discounts/current'&&logRows(q.db).length===0,J(q.db.log.writes.map(w=>w.path)));
+    // Phase C review note 4: a stored ladder in a form the policy cleans (digit strings, out of range, partial, an extra key) — the rule compares the copy
+    // with the policy document AS STORED, so the SAME cleaned ladder is written to the policy in the same transaction
+    const dirty=[
+      ['digit strings',{P1:'5',P2:'6',P3:'7',P4:'8',P5:'9'},{P1:5,P2:6,P3:7,P4:8,P5:9}],
+      ['out of range and junk (cleaned as the policy cleans it)',{P1:150,P2:'x',P3:7,P4:-1,P5:9.5},null],
+      ['a partial ladder',{P1:5,P2:6},null],
+      ['an extra key',{P1:5,P2:6,P3:7,P4:8,P5:9,P6:30},{P1:5,P2:6,P3:7,P4:8,P5:9}]
+    ];
+    for(const [label,stored,want] of dirty){
+      const d=mkApp({policyDoc:Object.assign(POLICY(),{discountLadder:stored})});
+      const eff=d.run('ppolPolicy')(d.db.get('hrm_policies/main')).discountLadder;
+      const before=JSON.stringify(eff);
+      const rd=await d.f('ppePublishDiscounts')();
+      const pol=d.db.get('hrm_policies/main'),mir=d.db.get('hrm_discounts/current');
+      s.ok('publish with a stored ladder of '+label+': ok',rd.ok===true,J(rd));
+      s.ok(label+': the copy is the cleaned ladder'+(want?' ('+J(want)+')':''),mir&&J(mir.ladder)===before&&(!want||J(mir.ladder)===J(want)),J([mir&&mir.ladder,before]));
+      s.ok(label+': the policy document holds EXACTLY the same ladder (what the rule compares), as numbers',J(pol.discountLadder)===J(mir.ladder)&&Object.keys(pol.discountLadder).every(k=>typeof pol.discountLadder[k]==='number'),J(pol.discountLadder));
+      const pc=d.db.log.writes.find(w=>w.path==='hrm_policies/main'),mc=d.db.log.writes.find(w=>w.path==='hrm_discounts/current');
+      s.ok(label+': both writes are ONE transaction commit',pc&&mc&&pc.commit===mc.commit&&d.db.log.txCommits===1,J([pc&&pc.commit,mc&&mc.commit]));
+      s.ok(label+': what payroll reads is unchanged (the effective ladder is the same before and after), no change-log row, no other field of the policy written',J(d.run('ppolPolicy')(pol).discountLadder)===before&&logRows(d.db).length===0&&d.db.log.writes.every(w=>w.path==='hrm_policies/main'||w.path==='hrm_discounts/current'),J(d.db.log.writes.map(w=>w.path)));
+    }
+    // rule check, as the rule reads it: l.P1 == pl.get('P1',10) ... after the write, on the stored values
+    const rd2=mkApp({policyDoc:Object.assign(POLICY(),{discountLadder:{P1:'5',P2:'6',P3:'7',P4:'8',P5:'9'}})});
+    await rd2.f('ppePublishDiscounts')();
+    const L=rd2.db.get('hrm_discounts/current').ladder,PL=rd2.db.get('hrm_policies/main').discountLadder;
+    s.ok('the rule\'s equality (strict, per key, stored values) holds after the write',['P1','P2','P3','P4','P5'].every(k=>L[k]===PL[k]));
+    // a refused write (the copy denied) rolls the policy back too
+    const rf=mkApp({deny:['hrm_discounts/'],policyDoc:Object.assign(POLICY(),{discountLadder:{P1:'5',P2:'6',P3:'7',P4:'8',P5:'9'}})});
+    const rr=await rf.f('ppePublishDiscounts')();
+    s.ok('the copy is refused: nothing is saved, the stored ladder stays as it was',rr.ok===false&&J(rf.db.get('hrm_policies/main').discountLadder)===J({P1:'5',P2:'6',P3:'7',P4:'8',P5:'9'})&&rf.db.get('hrm_discounts/current')===undefined,J(rr));
     const off=mkApp({globals:{navigator:{onLine:false}}});
     s.ok('Publish offline: refused',(await off.f('ppePublishDiscounts')()).code==='offline'&&off.db.log.writes.length===0);
   }catch(e){s.ok('discounts: no throw',false,String(e&&e.stack||e));}

@@ -367,11 +367,29 @@ module.exports=async function(){
       untouched(x,id,'over the limit');
     }
     {
-      // the person got another (active) loan after the request: one loan at a time
+      // the person got another (active) LEGACY loan after the request: the one installment figure cannot carry two loans, so the approval
+      // is refused outright (Phase C review finding 3) — no written reason reaches it, and nothing is written
       const {x,id}=await mk();
       x.db.put('loans/L7',LOAN('L7','e1',9000,9000,{monthlyDeduction:1000}));
       const r=await P(x,'plnApprove',id);
-      s.ok('a second loan appeared since the request: refused (eligibility), the reason named',r.ok===false&&r.code==='eligibility'&&/only one loan at a time/.test(r.message),J([r.code,r.message]));
+      s.ok('an active legacy loan runs beside it: refused (legacy-loan), the reason named',r.ok===false&&r.code==='legacy-loan'&&/older loan running \(PKR 9,000 left\)/.test(r.message)&&/only one monthly installment figure/.test(r.message),J([r.code,r.message]));
+      const r2=await P(x,'plnApprove',id,{override:{reason:'   '}});
+      s.ok('a blank override changes nothing',r2.ok===false&&r2.code==='legacy-loan');
+      const r4=await P(x,'plnApprove',id,{override:{reason:'the first loan is being settled this week'}});
+      s.ok('a WRITTEN override does not unlock it either',r4.ok===false&&r4.code==='legacy-loan',J([r4.code,r4.message]));
+      untouched(x,id,'legacy loan beside it');
+      s.eq('the legacy loan\'s own installment was never touched',x.db.get('loans/L7').monthlyDeduction,1000);
+      // once it is finished the same request goes through (the cool-off still applies, as an eligibility reason an owner may override)
+      x.db.put('loans/L7',LOAN('L7','e1',9000,0,{monthlyDeduction:1000,status:'completed',completedAt:Date.UTC(2026,0,5,6,0,0)}));
+      const r5=await P(x,'plnApprove',id);
+      s.ok('after the legacy loan is completed (long ago) the request is approved',r5.ok===true&&x.db.get('loans/'+id).status==='active',J([r5.code,r5.message]));
+    }
+    {
+      // an active CALCULATED loan is not legacy: the one-loan-at-a-time eligibility reason stays, and an owner may still override it
+      const {x,id}=await mk();
+      x.db.put('loans/L8',LOAN('L8','e1',9000,9000,{monthlyDeduction:1000,calcInstallment:1000,calcMonths:9,gradeAtApproval:'P1'}));
+      const r=await P(x,'plnApprove',id);
+      s.ok('a second loan (calculated) appeared since the request: refused (eligibility), the reason named',r.ok===false&&r.code==='eligibility'&&/only one loan at a time/.test(r.message),J([r.code,r.message]));
       const r2=await P(x,'plnApprove',id,{override:{reason:'   '}});
       s.ok('a blank override is no override',r2.ok===false&&r2.code==='eligibility');
       const r3=await P(x,'plnApprove',id,{override:{reason:'x'.repeat(301)}});
@@ -380,6 +398,13 @@ module.exports=async function(){
       const r4=await P(x,'plnApprove',id,{override:{reason:'the first loan is being settled this week'}});
       s.ok('with a written reason the owner can approve past it',r4.ok===true&&x.db.get('loans/'+id).override.reason==='the first loan is being settled this week',J(r4.message));
       s.eq('...and the balance moved once, from 0',x.db.get('employees/e1').loanBalance,20000);
+    }
+    {
+      // a PAUSED or REMOVED legacy loan is not "running": it does not trigger the refusal (only an active one shares the installment figure)
+      const {x,id}=await mk();
+      x.db.put('loans/L9',LOAN('L9','e1',9000,9000,{monthlyDeduction:1000,status:'paused'}));
+      const r=await P(x,'plnApprove',id);
+      s.ok('a paused legacy loan: the eligibility reason (an existing loan) still applies, but it is not a legacy-loan refusal',r.ok===false&&r.code==='eligibility',J([r.code,r.message]));
     }
     {
       // the wait after a loan: a loan that finished 5 days ago
@@ -468,6 +493,11 @@ module.exports=async function(){
     const xm=mkApp({session:MANAGER});
     const f=await P(xm,'plnCreateApproved',{employeeId:'e1',amount:5000});
     s.ok('Mustafa: forbidden',f.ok===false&&f.code==='forbidden'&&xm.db.log.writes.length===0);
+    // an ACTIVE legacy loan beside it: refused outright, even with a written override (Phase C review finding 3); nothing written
+    const xl=mkApp({session:OWNER,loans:[LOAN('L7','e1',9000,9000,{monthlyDeduction:1000})]});
+    const lg0=await P(xl,'plnCreateApproved',{employeeId:'e1',amount:5000});
+    const lg1=await P(xl,'plnCreateApproved',{employeeId:'e1',amount:5000,override:{reason:'the owner decides'}});
+    s.ok('direct path, an active legacy loan: refused (legacy-loan), also with a written reason; no loan written, the balance and installment untouched',lg0.ok===false&&lg0.code==='legacy-loan'&&lg1.ok===false&&lg1.code==='legacy-loan'&&loanDocs(xl).length===1&&xl.db.log.writes.length===0&&xl.db.get('employees/e1').loanBalance===0,J([lg0.code,lg1.code,xl.db.log.writes.map(w=>w.path)]));
     // a double press
     const x5=mkApp({session:OWNER});
     const [a,b]=await Promise.all([P(x5,'plnCreateApproved',{employeeId:'e1',amount:5000}),P(x5,'plnCreateApproved',{employeeId:'e1',amount:5000})]);
@@ -712,6 +742,31 @@ module.exports=async function(){
     x3.F.plnOpenNew();setVals(x3,{'pln-emp':'e1','pln-amount':'24000'});x3.w('plnUiRecalc')();
     await x3.w('plnUiSubmit')();await settle();
     s.ok('refused by the rules: the message is on the dialog and in a red toast, the button is back, nothing saved',/refused this/.test(x3.app.el('pln-msg').textContent)&&x3.app.el('pln-go').disabled===false&&loanDocs(x3).length===0&&/refused this/.test(lastToast(x3)));
+    // ── an ACTIVE legacy loan runs beside it: the panel says so; Mustafa may still send a request, an owner cannot approve ──
+    {
+      const LEGL=[LOAN('L7','e1',9000,9000,{monthlyDeduction:1000})];
+      const xlm=mkApp({session:MANAGER,loans:LEGL});
+      xlm.F.plnOpenNew();setVals(xlm,{'pln-emp':'e1','pln-amount':'10000'});xlm.w('plnUiRecalc')();
+      const pm=xlm.app.el('pln-panel').innerHTML;
+      s.ok('Mustafa: the panel names the older loan and says the request is still possible, and the button is ON',/id="pln-legacy-note"/.test(pm)&&/older loan running \(PKR 9,000 left\)/.test(pm)&&/You can still send the request/.test(pm)&&xlm.app.el('pln-go').disabled===false,pm);
+      const xlo=mkApp({session:OWNER,loans:LEGL});
+      xlo.F.plnOpenNew();setVals(xlo,{'pln-emp':'e1','pln-amount':'10000'});xlo.w('plnUiRecalc')();
+      const po=xlo.app.el('pln-panel').innerHTML;
+      s.ok('an owner: the same note says it cannot be approved yet (no written reason overrides it), and the Approve button is OFF',/id="pln-legacy-note"/.test(po)&&/cannot be approved yet/.test(po)&&xlo.app.el('pln-go').disabled===true,po);
+      await xlo.w('plnUiSubmit')();
+      s.ok('pressing it anyway (the button forced on): a message, nothing written',/older loan running/.test(xlo.app.el('pln-msg').textContent)&&loanDocs(xlo).length===1&&xlo.db.log.writes.length===0,xlo.app.el('pln-msg').textContent);
+      s.ok('no legacy loan, no note',!/pln-legacy-note/.test(xa.app.el('pln-panel').innerHTML));
+      // Mustafa really can request: a pending loan is written and the legacy loan is untouched
+      setVals(xlm,{'pln-override':'the older loan ends next month'});
+      await xlm.w('plnUiSubmit')();await settle();
+      s.ok('Mustafa\'s request is saved as pending beside the legacy loan',loanDocs(xlm).filter(l=>l.status==='pending').length===1&&xlm.db.get('loans/L7').monthlyDeduction===1000&&xlm.db.get('employees/e1').loanBalance===0,J(loanDocs(xlm).map(l=>l.status)));
+      // the approve dialog of that pending request, for an owner: the Approve button is off and the note is shown
+      const pend=loanDocs(xlm).find(l=>l.status==='pending');
+      const xap=mkApp({session:OWNER,loans:LEGL.concat([Object.assign({_id:pend._id},pend)])});xap.db.put('loans/'+pend._id,pend);
+      xap.w('plnUiApprove')(pend._id);
+      const ha=xap.app.bodyHtml('hrm-modal-back');
+      s.ok('the owner\'s approve dialog for it: the note is shown and Approve loan is disabled',/id="pln-legacy-note"/.test(ha)&&/id="pln-go"[^>]*disabled/.test(ha),ha);
+    }
     // ── submit as an owner ──
     const xa2=mkApp({session:OWNER});
     xa2.F.plnOpenNew();setVals(xa2,{'pln-emp':'e1','pln-amount':'24000','pln-months':'','pln-reason':'','pln-override':''});xa2.w('plnUiRecalc')();

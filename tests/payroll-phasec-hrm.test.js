@@ -346,6 +346,30 @@ module.exports=async function(){
     s.ok('the sections hook is called with no arguments (they read the policy themselves)',(()=>{let n=-1;const y=mk({ppeSectionsHTML:function(){n=arguments.length;return SECTION;}});y.F.renderPolicyEnginePage();return n===0;})());
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
+  // ═════════════ 5b. THE WORKER'S ESTIMATE no longer subtracts the retired flat purchasing figure (review note 5) ═════════════
+  s.section('the estimate on the worker card and the manager cards: the flat purchasing figure is subtracted only while it is still taken');
+  try{
+    const E=(x)=>EMP('e1','Employee A',Object.assign({basicSalary:26000,loanMonthlyDeduction:1000,purchasingDeduction:2000,advanceBalance:500,username:'zed',k40UserId:'7'},x||{}));
+    const CORE={pcoreComputeSlip:function(){}};
+    // _hrmEstSalary (the manager's own estimate): 26000 - 0 absent - 1000 loan - (2000 purchasing unless retired)
+    const noPol=mkApp({employees:[E()],session:OWNER});
+    const withPol=mkApp({employees:[E()],session:OWNER,stubs:Object.assign({},PPOL,CORE)});
+    s.eq('no deduction policy loaded (a build without the file): the old estimate, 26000 - 1000 - 2000 = 23000',noPol.run('_hrmEstSalary')(E(),{absent:0}),23000);
+    s.eq('the deduction policy is loaded: purchasing is retired, 26000 - 1000 = 25000',withPol.run('_hrmEstSalary')(E(),{absent:0}),25000);
+    s.eq('with no purchasing figure the two agree (25000)',noPol.run('_hrmEstSalary')(E({purchasingDeduction:0}),{absent:0})+','+withPol.run('_hrmEstSalary')(E({purchasingDeduction:0}),{absent:0}),'25000,25000');
+    s.eq('the helper itself: false without the policy module, true with it (policy file alone is not enough: the core must be loaded too)',[noPol.run('_hrmFlatPurchasingRetired')(),withPol.run('_hrmFlatPurchasingRetired')(),mkApp({stubs:PPOL}).run('_hrmFlatPurchasingRetired')()].join(),'false,true,false');
+    // the worker card (async): drive the real widget with the attendance reads stubbed
+    for(const [label,x,want] of [['no policy module',null,'PKR 22,500'],['with the policy module',Object.assign({},PPOL,CORE),'PKR 24,500']]){
+      const w=mkApp({employees:[E()],session:WORKER,stubs:x||undefined,globals:{}});
+      w.F.session.employee=E();
+      w.run('getMyAttendanceToday=async()=>null');w.run('getMyMonthSummary=async()=>({present:20,late:0,absent:0})');
+      const el={};['wrk-att-dot','wrk-att-label','wrk-att-hours','wrk-m-present','wrk-m-late','wrk-m-absent','wrk-est-salary','wrk-est-breakdown','wrk-late-badges','wrk-advance-row','wrk-payslip-cue'].forEach(id=>{el[id]=w.app.el(id);});
+      await w.run('_populateWorkerHRMWidget')();
+      const txt=w.app.el('wrk-est-salary')&&w.app.el('wrk-est-salary').textContent;
+      s.eq('worker card, '+label+': 26000 - advance 500 - loan 1000'+(want==='PKR 22,500'?' - purchasing 2000':'')+' = '+want,txt,want);
+    }
+  }catch(e){s.ok('estimate section ran without throwing',false,String(e&&e.stack||e));}
+
   // ═════════════ 6. THE SOURCE: every Phase C name is guarded; no money maths moved ═════════════
   s.section('source scan: Phase C names are typeof-guarded, hrm.js does not compute deductions with them');
   try{

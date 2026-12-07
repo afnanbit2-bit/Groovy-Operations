@@ -1003,6 +1003,22 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
         await lab('publish as '+W.u,assertSucceeds(replay(pre,ch3,W)));
         for(const w of [MUSTAFA,ARFAT,UMAIR,RAEES,QA,'anon'])await lab('publish denied '+(w.u||'anon'),assertFails(replay(pre,ch3,w)));
       }});
+    // 8b · review note 4: the stored ladder is digit strings / out of range — the mirror is compared with the policy AS STORED, so the SAME cleaned ladder rides in the policy write
+    await t('ppePublishDiscounts when the stored ladder is digit strings or out of range: the policy gets the cleaned ladder and the copy equals it, in one batch; the copy ALONE (the old behaviour) is refused',async()=>{
+      for(const [label,stored] of [['digit strings',{P1:'10',P2:'15',P3:'20',P4:'25',P5:'25'}],['out of range and partial',{P1:150,P2:'x',P3:20}]]){
+        const pre=Object.assign(seedBase(),{'hrm_policies/main':Object.assign(CPOL(),{discountLadder:stored})});
+        for(const [S,W] of [[S_AFNAN,AFNAN],[S_AMMAR,AMMAR]]){
+          const x=mkC(pre,S);const r=await x.F.ppePublishDiscounts();if(!r.ok)throw new Error('publish ('+label+'): '+r.code+' '+r.error);
+          const ch=diffOf(pre,stateOf(x.db));
+          const pc=ch.find(c=>c.path==='hrm_policies/main'),mc=ch.find(c=>c.path==='hrm_discounts/current');
+          if(!pc||!mc||ch.length!==2)throw new Error('publish ('+label+') wrote '+JSON.stringify(ch.map(c=>c.op+' '+c.path)));
+          if(JSON.stringify(pc.data.discountLadder)!==JSON.stringify(mc.data.ladder))throw new Error('the two ladders differ: '+JSON.stringify([pc.data.discountLadder,mc.data.ladder]));
+          await lab('publish ('+label+') as '+W.u,assertSucceeds(replay(pre,ch,W)));
+          for(const w of [MUSTAFA,ARFAT,UMAIR,RAEES,QA,'anon'])await lab('publish ('+label+') denied '+(w.u||'anon'),assertFails(replay(pre,ch,w)));
+          // the old behaviour: the copy alone, against a policy still holding the raw stored ladder: the rule's equality fails
+          await lab('copy alone ('+label+') refused for '+W.u,assertFails(replay(pre,ch.filter(c=>c.path==='hrm_discounts/current'),W)));
+        }
+      }});
     // 9 · the automatic re-grade (employees + policy check time + log) ───────────────────
     await t('ppeRegradeApply (first run) by an owner: the employee grade writes, the policy check time and the log row are accepted; Mustafa may not (the policy write)',async()=>{
       const pre=Object.assign(seedBase(),{'employees/e3':CEMP('e3','Employee C',{paygrade:'P2',basicSalary:60000})});   // 60,000 is P3, stored P2
