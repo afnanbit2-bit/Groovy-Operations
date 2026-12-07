@@ -100,7 +100,7 @@ function buildBig(){
     E(y1,cp(y1,'h-ar','Employee HAR',b0),'DELETE');E(y2,cp(y2,'h-ar','Employee HAR',b0+86400000*3),'DELETE');E(y3,cp(y3,'h-ar','Employee HAR',b0+86400000*6),'KEEPER');
     X('payslips','monthly_2026-12-01_'+y3,{id:'monthly_2026-12-01_'+y3,employeeId:y3,netPayable:1});}
   {const z1=ID('HAT',1),z2=ID('HAT',2),b0=Date.UTC(2026,7,20,6,0,0);
-    E(z1,cp(z1,'h-at','Employee HAT',b0),'DELETE');E(z2,cp(z2,'h-at','Employee HAT',b0+86400000,{joinDate:'2025-03-03'}),'KEEPER');}   // the touched record beats the pristine copy
+    E(z1,cp(z1,'h-at','Employee HAT',b0),'DELETE');E(z2,cp(z2,'h-at','Employee HAT',b0-86400000*3,{joinDate:'2025-03-03'}),'KEEPER');}   // the touched record beats the pristine copy
   {const c1=ID('HKA',1),c2=ID('HKA',2),b0=Date.UTC(2026,7,25,6,0,0);
     E(c1,cp(c1,'h-ka','Employee HKA',b0,{k40UserId:'Q9',updatedAt:b0+86400000*5}),'KEEPER');E(c2,cp(c2,'h-ka','Employee HKA',b0+86400000*2,{k40UserId:'Q9'}),'DELETE');}
   twin('KB');{const d1=ID('HKB',1),d2=ID('HKB',2),b0=Date.UTC(2026,7,28,6,0,0);
@@ -343,7 +343,7 @@ module.exports=async function(){
       const x=mkApp({emps:m.emps,getDocs:(q,orig)=>q.path==='payslips'?new Promise(()=>{}):orig(q),globals:{setTimeout:(fn,ms)=>{if(ms===180000)pending.push(fn);return pending.length;}}});
       const p=x.F.hclReadAll();for(let i=0;i<20;i++)await new Promise(r=>setImmediate(r));
       const stillWaiting=pending.length;pending.forEach(f=>f());                    // the 180 s bound runs out
-      const sn=await p;s.ok('a read that never answers is a failure after the timeout, not a hang (the other seven reads are unaffected)',stillWaiting===8&&!sn.ok&&sn.failed.length===1&&sn.failed[0].col==='payslips'&&/no answer after 180 seconds/.test(sn.failed[0].message),J(sn.failed));}
+      const sn=await Promise.race([p,new Promise(r=>setTimeout(()=>r({ok:true,failed:[{col:'HUNG',message:'the read never settled'}]}),2500))]);s.ok('a read that never answers is a failure after the timeout, not a hang (the other seven reads are unaffected)',stillWaiting===8&&!sn.ok&&sn.failed.length===1&&sn.failed[0].col==='payslips'&&/no answer after 180 seconds/.test(sn.failed[0].message),J(sn.failed));}
     {const m=mini();const x=mkApp({emps:m.emps});
       const plan=x.F.hclPlan({cols:{employees:rows(m.emps)},failed:[]});
       s.ok('a snapshot that simply lacks a collection is refused like a failed read',plan.readFailed&&plan.deletable.length===0&&plan.failed.length===7);
@@ -437,6 +437,10 @@ module.exports=async function(){
     y.app.el('hcl-phrase').value='  DELETE 3 RECORDS  ';await y.W.hclStepDelete();
     s.ok('the exact phrase (trimmed at the ends) proceeds: three records gone, the active one kept',y.db.ids('employees').join()===m.a&&y.S().result.ok===true&&y.S().result.deleted.length===3,y.db.ids('employees').length+' left');
     s.ok('after the run the export no longer matches: a new run needs a new export',y.S().exportInfo===null&&y.S().plan===null&&!y.F.hclViewModel().canDelete);
+    {const z=mkApp({emps:m.emps});await z.W.hclOpen();const sn=await z.F.hclReadAll();
+      z.ctx.__st={busy:false,note:'',snapshot:sn,exportInfo:null,plan:z.F.hclPlan(sn),phrase:'DELETE 3 RECORDS',result:null};z.run('_hclS=__st');
+      s.ok('a plan and the right phrase but NO saved export: Delete is not available',z.F.hclViewModel().showConfirm&&!z.F.hclViewModel().canDelete);
+      await z.W.hclStepDelete();s.ok('...and the handler writes nothing',z.txCalls()===0&&z.db.ids('employees').length===4);}
     // nothing to delete: no confirm step
     const n=mkApp({emps:{[m.a]:m.emps[m.a]}});n.W.hclOpen();await n.W.hclStepExport();n.W.hclStepDryRun();
     s.ok('N = 0: the confirm step is hidden and execute refuses',!n.F.hclViewModel().showConfirm&&(await n.F.hclExecute({plan:n.S().plan,exportHash:n.S().exportInfo.hash,phrase:'DELETE 0 RECORDS'})).code==='nothing');
@@ -563,6 +567,20 @@ module.exports=async function(){
       s.ok('no staff-directory script loaded: the delete still works (the call is typeof-guarded)',r2.ok&&r2.directoryFailed===0);}
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
+  s.section('with the real js/staff-directory.js loaded: the directory entry goes with its employee');
+  try{
+    if(!fs.existsSync(path.join(ROOT,'js/staff-directory.js')))s.ok('js/staff-directory.js is not in this tree yet — this section is skipped',true);
+    else{
+      const a=ID('SA',1),c=ID('SC',1),d=ID('SC',2);
+      const emps={[a]:act(a,'emp-s','Employee S'),[c]:cp(c,'emp-s','Employee S',Date.UTC(2026,5,1,6,0,0)),[d]:cp(d,'emp-s','Employee S',Date.UTC(2026,5,1,6,0,1))};
+      const entry=id=>({employeeId:id,name:'Employee S',department:'Ops',designation:'Tester',grade:'P1',active:false,updatedAt:1,updatedBy:'afnan'});
+      const x=mkApp({emps,cols:{staff_directory:{[a]:Object.assign(entry(a),{active:true}),[c]:entry(c),[d]:entry(d)}},files:['js/staff-directory.js','js/hrm-cleanup.js']});
+      const snap=await x.F.hclReadAll();const plan=x.F.hclPlan(snap);
+      const r=await x.F.hclExecute({plan,exportHash:x.F.hclDocsHash(snap.cols.employees),phrase:'DELETE 2 RECORDS'});
+      s.ok('both copies and their directory entries are gone; the kept record and its entry stay',r.ok&&r.deleted.length===2&&r.directoryFailed===0&&J(x.db.ids('employees'))===J([a])&&J(x.db.ids('staff_directory'))===J([a]),J(x.db.ids('staff_directory')));
+    }
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
   // ═════════════════════════ 8. THE GATE AND "NOTHING RUNS ON ITS OWN" ═════════════════════════
   s.section('gate: only afnan and ammar; no session fails closed');
   try{
@@ -580,7 +598,8 @@ module.exports=async function(){
     }
     for(const sess of [OWNER,OWNER2]){const m=mini();const x=mkApp({emps:m.emps,session:sess});x.W.hclOpen();s.ok(sess.u+': the modal opens',x.app.state.body.some(b=>b.id==='hcl-back')&&x.F.hclCanUse()===true);}
     {const m=mini();const x=mkApp({emps:m.emps,session:MANAGER});x.ctx.__st={busy:false,note:'',snapshot:null,exportInfo:{saved:true,hash:'h',name:'n',count:1},plan:x.F.hclPlan(snapOf(m.emps)),phrase:'DELETE 1 RECORDS',result:null};x.run('_hclS=__st');
-      const before=x.db.dump();await x.W.hclStepDelete();s.ok('even with a modal state forced into place, a manager\'s handler writes nothing',x.db.dump()===before&&x.txCalls()===0);}
+      const before=x.db.dump();await x.W.hclStepDelete();s.ok('even with a modal state forced into place, a manager\'s handler writes nothing',x.db.dump()===before&&x.txCalls()===0);
+      s.ok('...and does not even start: no busy flag, no "Deleting" note, no screen drawn',x.S().busy===false&&x.S().note===''&&!x.app.state.body.some(b=>b.id==='hcl-back'));}
     {const m=mini();const x=mkApp({emps:m.emps});
       const owner={u:'afnan'};
       x.run('session={uid:"u1",u:"mustafa",role:"owner"}');   // a role of owner is NOT enough: the gate is by username
