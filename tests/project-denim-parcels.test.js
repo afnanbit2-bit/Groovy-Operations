@@ -58,6 +58,17 @@ function fixture(extra){
   line(1012,1,{sku:'GD025-28',product_title:'Relaxed Wide Leg | Rust',color:'28'});order(1012,5012,{created_at:'2026-12-04T10:00:00+05:00'});px('PX12','#5012','unbooked',{cod:300});
   // 13 a line whose order document does not exist
   line(1099,1,{sku:'GD017-28',product_title:'Classic Straight Leg | Raw Black',color:'28'});
+  // 14 a RE-BOOKED order: an old Cancelled doc (the exact ref) beside a live one ("#n_1"); orderDetail is '<title> (SKU), Qty=n'
+  line(1013,1,{sku:'GD025-28',product_title:'Relaxed Wide Leg | Rust',color:'28'});order(1013,5013,{});
+  px('PX13A','#5013','Cancelled',{orderDetail:'Rust (GD025-28), Qty=1',transactionDate:'2026-11-21T09:00:00.000+0500'});px('PX13B','#5013_1','In Stock',{orderDetail:'Rust (GD025-28), Qty=1',transactionDate:'2026-11-22T09:00:00.000+0500'});
+  // 15 a SPLIT order: "#n" carries the non-Babar item, "#n_2" carries the Babar SKU -> status per parcel = the "#n_2" one
+  line(1014,1,{sku:'GD025-28',product_title:'Relaxed Wide Leg | Rust',color:'28'});order(1014,5014,{line_item_count:2});
+  px('PX14A','#5014','Delivered',{orderDetail:'Effortless Tee (GST073-M), Qty=1',transactionDate:'2026-11-22T09:00:00.000+0500'});px('PX14B','#5014_2','Attempted',{orderDetail:'Rust (GD025-28), Qty=1',transactionDate:'2026-11-22T10:00:00.000+0500'});
+  // 16 a VOIDED order (financial_status voided, no cancelled_at) is left out like a cancelled one
+  line(1015,1,{sku:'GD025-28',product_title:'Relaxed Wide Leg | Rust',color:'28'});order(1015,5015,{financial_status:'voided'});
+  // 17-21 the remaining raw PostEx statuses
+  [[1016,5016,'PX16','Return'],[1017,5017,'PX17','Picked'],[1018,5018,'PX18','Under Verification'],[1019,5019,'PX19','Transferred'],[1020,5020,'PX20','In Stock']].forEach(a=>{
+    line(a[0],1,{sku:'GD017-28',product_title:'Classic Straight Leg | Raw Black',color:'28'});order(a[0],a[1],{});px(a[2],'#'+a[1],a[3],{cod:100});});
   // noise: a blank-SKU non-Babar line (read by the blank-SKU query, ignored), a Groovy line outside the range, exchange / PR refs that must not join
   line(1100,1,{sku:'',product_title:'Effortless Tee',color:'M',product_type:'Basic Tee'});line(1101,1,{sku:'GD001-28',product_title:'CORE Denim | Black',color:'28'});
   px('PXEX','EX5001','Delivered',{cod:1});px('PXPR','PR of Groovy','Delivered',{cod:1});
@@ -119,11 +130,11 @@ async function checks(src){
   const o={};src=src||SRC;
   // ── status mapping (pure)
   {const E=mkEnv({src});const b=s=>E.R('pdPxBucket('+J(s)+')');
-    o['status map: the raw values seen on 7 Dec 2026 land where documented']=[['Delivered','delivered'],['Delivery En-Route','out'],['Attempted','out'],['Picked','dispatched'],['Transferred','dispatched'],['In Stock','dispatched'],
-      ['Return','returned'],['Return In-Transit','returned'],['Unbooked','other'],['Cancelled','other'],['Under Verification','other']].every(p=>b(p[0])===p[1]);
+    o['status map: the raw values seen on 7 Dec 2026 land where documented']=[['Delivered','delivered'],['Delivery En-Route','out'],['Attempted','dispatched'],['Picked','dispatched'],['Transferred','dispatched'],['In Stock','dispatched'],
+      ['Return','returned'],['Return In-Transit','returned'],['Unbooked','other'],['Cancelled','other'],['Under Verification','dispatched']].every(p=>b(p[0])===p[1]);
     o['status map: case and spacing do not matter']=b('  DELIVERED ')==='delivered'&&b('delivery   en-route')==='out'&&b('return in-transit')==='returned';
     o['status map: an unknown status is Unmapped status (never guessed into another bucket)']=b('Teleported')==='unmapped'&&b('')==='unmapped'&&b(null)==='unmapped'&&b('constructor')==='unmapped'&&b('__proto__')==='unmapped';
-    o['status map: statuses named in postex-core but not yet seen are mapped (Out For Delivery, Out For Return, Booked)']=b('Out For Delivery')==='out'&&b('Out For Return')==='returned'&&b('Booked')==='dispatched';
+    o['status map: statuses named in postex-core but not seen live are mapped (Out For Delivery, Out For Return, Booked)']=b('Out For Delivery')==='out'&&b('Out For Return')==='returned'&&b('Booked')==='dispatched';
     const p=n=>E.R('pdParseRef('+J(n)+')');
     o['ref join: "#5001" and "#5001_1" parse, EX / PR / bare numbers do not']=p('#5001').n==='5001'&&p('#5001').suffix===false&&p('#5001_1').suffix===true&&p('#5001_1_2').n==='5001'&&p('EX5001')===null&&p('PR of Groovy')===null&&p('5001')===null&&p('')===null&&p(null)===null;
     o['ref join: three candidate refs per order']=J(E.R('pdRefCandidates("5001")'))===J(['#5001','#5001_1','#5001_2']);
@@ -150,9 +161,9 @@ async function checks(src){
   {const E=mkEnv({src});await E.page();
     const d=E.R('_pdPar.data'),s=d&&d.stats;
     o['board: loads and says it is ok']=E.R('_pdPar.state')==='ok'&&!!d;
-    o['board: 10 parcels (one per order, the second CN is not a parcel)']=!!s&&s.parcels===10&&E.rows().length===10;
-    o['board: per status counts']=!!s&&J(s.counts)===J({dispatched:1,out:1,delivered:1,returned:1,other:2,unmapped:1,norecord:3});
-    o['board: the cancelled order is left out and counted, not a parcel']=!!s&&s.cancelled.orders===1&&s.cancelled.lines===1&&!E.R('_pdPar.data.parcels.some(p=>p.orderNumber==="5005")');
+    o['board: 17 parcels (one per order, a second CN is not a parcel)']=!!s&&s.parcels===17&&E.rows().length===17;
+    o['board: per status counts']=!!s&&J(s.counts)===J({dispatched:7,out:1,delivered:1,returned:2,other:2,unmapped:1,norecord:3});
+    o['board: the cancelled order is left out and counted, not a parcel']=!!s&&s.cancelled.orders===2&&s.cancelled.lines===2&&!E.R('_pdPar.data.parcels.some(p=>p.orderNumber==="5005")');
     o['board: a line whose order record is missing is counted, not dropped']=!!s&&s.orderMissing.lines===1&&s.orderMissing.orders===1;
     o['board: the GD022 line is counted as unmatched with its code named']=!!d&&d.unmatched.lines===1&&d.unmatched.bySku.GD022===1&&/Could not match to a project product: GD022 \(1\)/.test(E.text());
     o['board: "before PostEx history" and "no PostEx record yet" are told apart (Shopify fulfillment_status is never used: it is frozen at first sync)']=!!s&&J(s.noRecord)===J({before:1,none:2});
@@ -167,22 +178,27 @@ async function checks(src){
     o['parcel: an unknown PostEx status is Unmapped and its raw text is listed']=(p=>!!p&&p.bucket==='unmapped'&&p.raw==='Teleported')(P('5010'))&&/Teleported \(1\)/.test(E.text());
     o['parcel: Cancelled / Unbooked at PostEx are "Other" with the raw status listed']=P('5011').bucket==='other'&&P('5012').bucket==='other'&&/Cancelled \(1\)/.test(E.text())&&/unbooked \(1\)/.test(E.text());
     o['parcel: EX / PR refs never join (PXEX / PXPR are in no parcel)']=!E.R('_pdPar.data.parcels.some(p=>p.cn==="PXEX"||p.cn==="PXPR")');
+    o['re-booked: a Cancelled doc beside a live one is a stale booking and is ignored (status = the live doc)']=(p=>!!p&&p.cn==='PX13B'&&p.bucket==='dispatched'&&p.raw==='In Stock')(P('5013'));
+    o['split parcel: status is taken from the parcel whose orderDetail carries the Babar SKU ("#n_2"), not from the other parcel']=(p=>!!p&&p.cn==='PX14B'&&p.raw==='Attempted'&&p.bucket==='dispatched'&&p.otherCns===1)(P('5014'));
+    o['voided order (financial_status voided) is left out like a cancelled one']=!E.R('_pdPar.data.parcels.some(p=>p.orderNumber==="5015")');
+    o['every live raw status lands in its bucket on the board']=['5001:Delivered:delivered','5002:Delivery En-Route:out','5003:Return In-Transit:returned','5016:Return:returned','5017:Picked:dispatched','5018:Under Verification:dispatched','5019:Transferred:dispatched','5020:In Stock:dispatched','5014:Attempted:dispatched','5012:unbooked:other','5011:Cancelled:other'].every(x=>{const[a,r,b]=x.split(':');const p=P(a);return!!p&&p.raw===r&&p.bucket===b;});
+    o['the raw status is on every row (not only the bucket)']=E.rows().every(r=>/PostEx: |delivered \d|no CN/.test(r.textContent));
     // reconciliation
     const parcelsSum=Object.keys(s.counts).reduce((n,k)=>n+s.counts[k],0);
     o['reconcile: parcels = the sum of the status counts']=!!s&&parcelsSum===s.parcels;
-    o['reconcile: lines read = in parcels + cancelled + missing order + unmatched + ignored (non-Babar blank-SKU lines)']=!!d&&d.fetched===14&&d.ignored===1&&d.fetched===d.matchedLines+d.unmatched.lines+d.ignored&&d.matchedLines===s.babarLines+s.cancelled.lines+s.orderMissing.lines;
+    o['reconcile: lines read = in parcels + cancelled + missing order + unmatched + ignored (non-Babar blank-SKU lines)']=!!d&&d.fetched===22&&d.ignored===1&&d.fetched===d.matchedLines+d.unmatched.lines+d.ignored&&d.matchedLines===s.babarLines+s.cancelled.lines+s.orderMissing.lines;
     o['reconcile: lines per status add up to the lines in parcels']=!!s&&Object.keys(s.lines).reduce((n,k)=>n+s.lines[k],0)===s.babarLines;
     o['reconcile: the page prints the arithmetic']=/in the parcels above/.test(E.text())&&/cancelled order/.test(E.text());
     // tiles
     const tile=l=>E.tile(l);
-    o['tiles: every bucket has a tile with a count and the COD sum']=['Dispatched','Out for delivery','Delivered','Returned','Other','Unmapped status','No courier record'].every(l=>!!tile(l));
-    o['tiles: COD is summed per status (Delivered 7200; Other 200 + 300)']=/COD Rs 7,200/.test(tile('Delivered').textContent)&&/COD Rs 500/.test(tile('Other').textContent);
+    o['tiles: every bucket has a tile with a count and the COD sum']=['Dispatched','Out for delivery','Delivered','Returned','Not yet dispatched','Unmapped status','No courier record'].every(l=>!!tile(l));
+    o['tiles: COD is summed per status (Delivered 7200; Other 200 + 300)']=/COD Rs 7,200/.test(tile('Delivered').textContent)&&/COD Rs 500/.test(tile('Not yet dispatched').textContent);
     o['tiles: the no-record tile has no COD (there is none to sum)']=!/COD/.test(tile('No courier record').textContent);
     // read budget
-    o['reads: line queries are the sku range, the blank-SKU lines and the title list of products with no GD SKU (3 getDocs, no scan of the 68k lines)']=E.log.reads.shopify_line_items===3&&E.log.queries.filter(q=>/shopify_line_items/.test(q)).join()==='shopify_line_items:sku >=,shopify_line_items:sku <,shopify_line_items:sku ==,shopify_line_items:product_title in'&&E.log.docs.shopify_line_items===14;
-    o['reads: one getDoc per distinct order (12, one of them missing) plus ONE meta read; nothing re-read']=E.log.reads.shopify_orders===12+1&&E.log.docs.shopify_orders===11+1;
+    o['reads: line queries are the sku range, the blank-SKU lines and the title list of products with no GD SKU (3 getDocs, no scan of the 68k lines)']=E.log.reads.shopify_line_items===3&&E.log.queries.filter(q=>/shopify_line_items/.test(q)).join()==='shopify_line_items:sku >=,shopify_line_items:sku <,shopify_line_items:sku ==,shopify_line_items:product_title in'&&E.log.docs.shopify_line_items===22;
+    o['reads: one getDoc per distinct order (12, one of them missing) plus ONE meta read; nothing re-read']=E.log.reads.shopify_orders===20+1&&E.log.docs.shopify_orders===19+1;
     o['reads: courier lookups are batched (<= 30 values per `in`) and only for live orders']=E.log.inMax<=30&&E.log.inMax>0;
-    o['reads: documents counted (lines, orders, courier, meta) are what the page prints']=!!d&&d.reads.lines===E.log.docs.shopify_line_items&&d.reads.orders===12&&/documents|order-line/.test(E.text())&&d.reads.px===E.log.docs.postex_orders-1;
+    o['reads: documents counted (lines, orders, courier, meta) are what the page prints']=!!d&&d.reads.lines===E.log.docs.shopify_line_items&&d.reads.orders===20&&/documents|order-line/.test(E.text())&&d.reads.px===E.log.docs.postex_orders-1;
     o['reads: nothing was written']=E.log.writes===0;
   }
   // the blank-SKU read also returns non-Babar lines; they are ignored, not counted as unmatched
@@ -203,14 +219,14 @@ async function checks(src){
     o['filter: by order date range, both ends inclusive']=E.rows().length===3||E.rows().length===3;
     E.R('pdClearFilters()');await settle();
     E.R('pdSetFilter("mixed",true)');await settle();
-    o['filter: mixed parcels only']=E.rows().length===1&&/5001/.test(E.rows()[0].textContent);
+    o['filter: mixed parcels only']=E.rows().length===2&&E.rows().every(r=>/5001|5014/.test(r.textContent));
     E.R('pdClearFilters()');E.R('pdSetFilter("sort","old")');await settle();
     o['sort: oldest first puts the April order first']=/5007/.test(E.rows()[0].textContent);
     E.R('pdSetFilter("sort","cod")');await settle();
     o['sort: COD high to low']=/5002/.test(E.rows()[0].textContent);
     E.R('pdClearFilters()');await settle();E.dom.click(E.tile('Returned'));await settle();
-    o['filter: a status tile filters the list, again clears it']=E.rows().length===1&&(E.dom.click(E.tile('Returned')),true);
-    await settle();o['filter: second press of the tile shows all again']=E.rows().length===10;
+    o['filter: a status tile filters the list, again clears it']=E.rows().length===2&&(E.dom.click(E.tile('Returned')),true);
+    await settle();o['filter: second press of the tile shows all again']=E.rows().length===17;
     E.R('pdSetFilter("q","zzzz")');await settle();
     o['filter: no match says so (not an error, not a blank)']=/No parcels match these filters/.test(E.text());
   }
@@ -232,7 +248,7 @@ async function checks(src){
   {const F={shopify_orders:true};const E=mkEnv({src,fail:F});await E.page();
     delete F.shopify_orders; // the outage is over
     E.dom.click(E.dom.all(E.dom.byClass(E.dom.main,'pd-parcels')[0],n=>n.tagName==='BUTTON'&&n.textContent==='Retry')[0]);await E.wait();
-    o['failed read: Retry re-reads and the board appears']=E.R('_pdPar.state')==='ok'&&E.rows().length===10;}
+    o['failed read: Retry re-reads and the board appears']=E.R('_pdPar.state')==='ok'&&E.rows().length===17;}
   // empty registry / revisit
   {const S=fixture();Object.keys(S).filter(k=>/^project_denim/.test(k)).forEach(k=>delete S[k]);const E=mkEnv({src,store:S});await E.page();
     o['no products: says so, reads no order lines']=/no parcels to track/.test(E.text())&&!E.log.reads.shopify_line_items;}
@@ -253,7 +269,7 @@ async function checks(src){
   {const S=fixture(function(S,h){for(let i=0;i<40;i++){const id=3000+i;h.line(id,1,{sku:'GD017-28',product_title:'Classic Straight Leg | Raw Black'});h.order(id,6000+i,{created_at:'2026-12-0'+(1+i%7)+'T10:00:00+05:00'});}});
     const E=mkEnv({src,store:S});await E.page();
     const pq=E.log.queries.filter(q=>/postex_orders:orderRefNumber in/.test(q)).length;
-    o['reads: 50 live orders = 150 refs go to PostEx in 5 `in` queries of exactly 30 (never more than 30 values)']=E.R('_pdPar.state')==='ok'&&E.log.inMax===30&&pq===5;}
+    o['reads: 57 live orders = 171 refs go to PostEx in 6 `in` queries of at most 30 values']=E.R('_pdPar.state')==='ok'&&E.log.inMax===30&&pq===6;}
   // source rules that must survive a revert
   {const seg=(a,b)=>{const x=src.indexOf(a),y=src.indexOf(b,x+1);return x>-1&&y>x?src.slice(x,y):'';};
     const ps=seg('Stage 2: parcel tracking','/* ── state and loaders')+seg('parcel loaders (never reject','/* ── writes')+seg('Stage 2 rendering','function _pdBuild(){');
@@ -286,22 +302,24 @@ module.exports=async function(){
 
   s.section('guard reverts (each must fail a named check)');
   const REV=[
-    ['Attempted no longer out for delivery',"'attempted':'out'","'attempted':'dispatched'",'status map: the raw values seen on 7 Dec 2026 land where documented'],
+    ['Attempted no longer in transit',"'attempted':'dispatched'","'attempted':'out'",'status map: the raw values seen on 7 Dec 2026 land where documented'],
     ['unknown status folded into Other',"return Object.prototype.hasOwnProperty.call(PD_PX_MAP,k)?PD_PX_MAP[k]:'unmapped';","return Object.prototype.hasOwnProperty.call(PD_PX_MAP,k)?PD_PX_MAP[k]:'other';",'status map: an unknown status is Unmapped status (never guessed into another bucket)'],
     ['status lookup walks the prototype',"Object.prototype.hasOwnProperty.call(PD_PX_MAP,k)?PD_PX_MAP[k]:'unmapped'","(PD_PX_MAP[k]||'unmapped')",'status map: an unknown status is Unmapped status (never guessed into another bucket)'],
     ['bare digits and EX refs accepted',"const m=/^#(\\d+)((?:_\\d+)*)$/.exec(","const m=/^#?(?:EX)?(\\d+)((?:_\\d+)*)$/.exec(",'ref join: "#5001" and "#5001_1" parse, EX / PR / bare numbers do not'],
     ['title fallback removed',"const tk=pdNormTitle(l&&l.product_title);","const tk='';",'match: a blank SKU falls back to the title (case, pipe / dash ignored)'],
     ['code fallback removed',"if(code&&Object.prototype.hasOwnProperty.call(ctx.codeTo,code))return{pid:ctx.codeTo[code],how:'code'};","",'match: a size the catalog does not list falls back to the GD code'],
     ['unmatched lines not counted',"if(inRange){unmatched.lines++;","if(false){unmatched.lines++;",'board: the GD022 line is counted as unmatched with its code named'],
-    ['cancelled orders kept as parcels',"if(od.cancelled_at){","if(false){",'board: the cancelled order is left out and counted, not a parcel'],
+    ['cancelled / voided orders kept as parcels',"if(od.cancelled_at||String(od.financial_status||'').toLowerCase()==='voided'){","if(false){",'board: the cancelled order is left out and counted, not a parcel'],
     ['missing order lines dropped silently',"st.orderMissing.orders++;st.orderMissing.lines+=ls.length;","",'board: a line whose order record is missing is counted, not dropped'],
     ['mixed never flagged',"mixed:(Number(od.line_item_count)||0)>ls.length,","mixed:false,",'parcel: a mixed order is flagged and the Babar subtotal is separate from the COD'],
     ['before-PostEx history merged into not-shipped',"p.sub=(o.pxFrom&&day&&day<o.pxFrom)?'before':","p.sub=false?'before':",'board: "before PostEx history" and "no PostEx record yet" are told apart (Shopify fulfillment_status is never used: it is frozen at first sync)'],
     ['COD not summed',"if(p.cod!=null)st.cod[p.bucket]+=p.cod;","",'tiles: COD is summed per status (Delivered 7200; Other 200 + 300)'],
     ['delivery date taken from the booking date',"p.deliveryDay=pdDay(px.orderDeliveryDate);","p.deliveryDay=pdDay(px.transactionDate);",'parcel: delivered carries the delivery date and COD of the WHOLE parcel'],
-    ['suffix CN preferred over the exact one',"const rank=r=>{const p=pdParseRef(r.orderRefNumber);return[p&&!p.suffix?1:0,pdMs(r.transactionDate)];};","const rank=r=>{const p=pdParseRef(r.orderRefNumber);return[p&&!p.suffix?0:1,pdMs(r.transactionDate)];};",'parcel: with two CNs the exact "#n" one is the main CN and the count of others is kept'],
+    ['suffix CN preferred over the exact one',"const rank=r=>{const p=pdParseRef(r.orderRefNumber);return[has(r)?1:0,p&&!p.suffix?1:0,pdMs(r.transactionDate)];};","const rank=r=>{const p=pdParseRef(r.orderRefNumber);return[has(r)?1:0,p&&!p.suffix?0:1,pdMs(r.transactionDate)];};",'parcel: with two CNs the exact "#n" one is the main CN and the count of others is kept'],
+    ['stale Cancelled booking kept as the main doc',"let c=recs.filter(r=>!isCan(r));","let c=recs;",'re-booked: a Cancelled doc beside a live one is a stale booking and is ignored (status = the live doc)'],
+    ['orderDetail SKU ignored when picking the parcel',"const has=r=>{const t=","const has=r=>{return false;const t=",'split parcel: status is taken from the parcel whose orderDetail carries the Babar SKU ("#n_2"), not from the other parcel'],
     ['blank-SKU read dropped',"queries.push(query(L,where('sku','==','')));","",'parcel: a title-matched blank-SKU line shows the project product title, not the raw one'],
-    ['courier refs sent as one huge in',"const chunks=_pdChunk(refs,30)","const chunks=_pdChunk(refs,60)",'reads: 50 live orders = 150 refs go to PostEx in 5 `in` queries of exactly 30 (never more than 30 values)'],
+    ['courier refs chunked at 29 instead of 30',"const chunks=_pdChunk(refs,30)","const chunks=_pdChunk(refs,29)",'reads: 57 live orders = 171 refs go to PostEx in 6 `in` queries of at most 30 values'],
     ['a failed order read shown as an empty ok board',"_pdPar={state:'error',err:pdErrText(col,e),errCol:col,prog:null,data:null,at:0,sig,reads,gen};","_pdPar={state:'ok',err:'',errCol:'',prog:null,data:{parcels:[],stats:{counts:{},cod:{},lines:{},noRecord:{},cancelled:{},orderMissing:{},rawOther:{},rawUnmapped:{},earliestOrder:''},unmatched:{lines:0,bySku:{}},reads:{lines:0,orders:0,px:0,meta:0},pxFrom:'',shopFrom:''},at:Date.now(),sig,reads,gen};",'failed read of shopify_orders: a named alert with Retry and the republish hint'],
     ['order reads cached forever (no 5 minute refresh)',"Date.now()-_pdPar.at>PD_STALE_MS||","false||",'revisit after 5 minutes re-reads'],
     ['page re-reads on every visit',"if(force||_pdPar.state==='idle'||_pdPar.state==='error'||stale)pdLoadParcels();","pdLoadParcels();",'revisit within 5 minutes does not re-read (cached per visit)'],

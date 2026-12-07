@@ -178,18 +178,18 @@ function pdBuildDeactivate(user,now){return{active:false,updatedAt:now,updatedBy
      3 title - the normalised product_title (pdNormTitle: case, pipe / dash differences ignored) equals a registry product's catalog or registry title.
    A line the queries returned that matches none is counted as "unmatched" and shown, never dropped. */
 const PD_PX_MAP={ // lower-case raw PostEx transactionStatus -> bucket. Raw values seen in postex_orders on 7 Dec 2026 are marked (seen).
-  'booked':'dispatched','picked':'dispatched','transferred':'dispatched','in stock':'dispatched','warehouse':'dispatched', // Picked/Transferred/In Stock (seen)
-  'delivery en-route':'out','out for delivery':'out','attempted':'out', // Delivery En-Route, Attempted (seen); Attempted = a delivery try is under way (assumption)
+  'booked':'dispatched','picked':'dispatched','transferred':'dispatched','in stock':'dispatched','warehouse':'dispatched','attempted':'dispatched','under verification':'dispatched','delivery under review':'dispatched', // Picked/Transferred/In Stock/Attempted/Under Verification (seen): in the courier's hands, raw status shown as the sub-label
+  'delivery en-route':'out','out for delivery':'out', // Delivery En-Route (seen; there is no 'Out For Delivery' string in the live data)
   'delivered':'delivered', // (seen)
   'return':'returned','return in-transit':'returned','out for return':'returned','returned':'returned', // Return, Return In-Transit (seen)
-  'unbooked':'other','cancelled':'other','under verification':'other','delivery under review':'other','expired':'other','un-assigned':'other','unassigned':'other' // Unbooked, Cancelled, Under Verification (seen)
+  'unbooked':'other','cancelled':'other','expired':'other','un-assigned':'other','unassigned':'other' // Unbooked, Cancelled (seen): not dispatched
 };
 const PD_BUCKETS=[
-  {id:'dispatched',label:'Dispatched',glyph:'▸',hint:'CN issued, with the courier'},
+  {id:'dispatched',label:'Dispatched',glyph:'▸',hint:'with the courier, not yet out for delivery (includes attempted)'},
   {id:'out',label:'Out for delivery',glyph:'➜',hint:'on its way to the customer (includes attempted)'},
   {id:'delivered',label:'Delivered',glyph:'✓',hint:'delivered'},
   {id:'returned',label:'Returned',glyph:'↩',hint:'coming back or returned to us'},
-  {id:'other',label:'Other',glyph:'•',hint:'known but not a shipping state (Unbooked, Cancelled, Under Verification)'},
+  {id:'other',label:'Not yet dispatched',glyph:'•',hint:'Unbooked or Cancelled at PostEx: not counted as dispatched'},
   {id:'unmapped',label:'Unmapped status',glyph:'?',hint:'a PostEx status this page does not know yet'},
   {id:'norecord',label:'No courier record',glyph:'–',hint:'no PostEx record for this order'}
 ];
@@ -246,10 +246,15 @@ function pdMatchLine(l,ctx){
 }
 function pdItemSize(l){return String(l.size||l.color||'').trim();}
 // px = { 'orderNumber': [postex docs] }. The primary record is an exact "#n" one (latest booked), else the latest "#n_k".
-function pdPickPrimary(recs){
+function pdPickPrimary(recs,skus){
   if(!recs||!recs.length)return null;
-  const rank=r=>{const p=pdParseRef(r.orderRefNumber);return[p&&!p.suffix?1:0,pdMs(r.transactionDate)];};
-  return recs.slice().sort((a,b)=>{const x=rank(a),y=rank(b);return(y[0]-x[0])||(y[1]-x[1]);})[0];
+  const isCan=r=>pdPxBucket(r.status)==='other'&&/cancel/i.test(String(r.status||''));
+  // a Cancelled doc beside a live one is a stale booking (a re-booked order): ignore it
+  let c=recs.filter(r=>!isCan(r));if(!c.length)c=recs;
+  // postex_orders.orderDetail reads '<title> (SKU), Qty=n': prefer the parcel that carries this order's Babar SKU (a split parcel is "#n_2")
+  const has=r=>{const t=String(r.orderDetail||'').toUpperCase();return(skus||[]).some(s=>t.indexOf('('+s+')')>-1);};
+  const rank=r=>{const p=pdParseRef(r.orderRefNumber);return[has(r)?1:0,p&&!p.suffix?1:0,pdMs(r.transactionDate)];};
+  return c.slice().sort((a,b)=>{const x=rank(a),y=rank(b);return(y[0]-x[0])||(y[1]-x[1])||(y[2]-x[2]);})[0];
 }
 // lines: matched lines ({order_id,...,pid,how}); orders: {orderId:data|null}; px: {orderNumber:[docs]}; pxFrom: earliest PostEx day found ('' unknown).
 function pdBuildParcels(o){
@@ -263,10 +268,10 @@ function pdBuildParcels(o){
   ids.forEach(id=>{
     const ls=byOrder[id],od=(o.orders||{})[id];
     if(!od){st.orderMissing.orders++;st.orderMissing.lines+=ls.length;return;}
-    if(od.cancelled_at){st.cancelled.orders++;st.cancelled.lines+=ls.length;return;}
+    if(od.cancelled_at||String(od.financial_status||'').toLowerCase()==='voided'){st.cancelled.orders++;st.cancelled.lines+=ls.length;return;}
     const num=String(od.order_number==null?'':od.order_number),day=pdDay(od.created_at);
     const recs=(o.px||{})[num]||[];
-    const px=pdPickPrimary(recs);
+    const px=pdPickPrimary(recs,ls.map(l=>pdSkuNorm(l.sku)).filter(Boolean));
     const items=ls.map(l=>({title:titleOf[l.pid]||String(l.product_title||''),size:pdItemSize(l),qty:Number(l.quantity)||0,price:Number(l.price)||0,sku:String(l.sku||''),
       how:l.how,refunded:Number(l.refunded_quantity)||0})).sort((a,b)=>(a.title<b.title?-1:a.title>b.title?1:pdSizeCompare(a.size,b.size)));
     const p={orderId:id,orderNumber:num,day,createdMs:pdMs(od.created_at),fulfillment:od.fulfillment_status||'',financial:String(od.financial_status||''),
@@ -750,7 +755,7 @@ function _pdReconNode(d){
   const box=_pdEl('details','pd-recon');box.appendChild(_pdEl('summary','','About this data and check the numbers'));
   const inParcels=s.babarLines,cancelled=s.cancelled.lines,missing=s.orderMissing.lines,unm=u.lines;
   const sum=PD_BUCKETS.reduce((n,b)=>n+s.counts[b.id],0);
-  box.appendChild(_pdEl('p','pd-note','COD is the whole-parcel amount on PostEx\'s record. Under Other (Unbooked, Cancelled) nothing was collected, so that figure is not money due. Orders before PostEx history starts show "No courier record - before PostEx history starts".'));
+  box.appendChild(_pdEl('p','pd-note','COD is the whole-parcel amount on PostEx\'s record. Under Not yet dispatched (Unbooked, Cancelled) nothing was collected, so that figure is not money due. Orders before PostEx history starts show "No courier record - before PostEx history starts".'));
   if(s.multiCn)box.appendChild(_pdEl('p','pd-note',s.multiCn+' order(s) have more than one CN (a re-sent or split parcel); the main one is shown.'));
   box.appendChild(_pdEl('p','pd-note','Parcels: '+sum+' = '+PD_BUCKETS.filter(b=>s.counts[b.id]).map(b=>s.counts[b.id]+' '+b.label.toLowerCase()).join(' + ')+'.'));
   box.appendChild(_pdEl('p','pd-note','Order lines read from Shopify that look like Babar: '+(inParcels+cancelled+missing+unm)+' = '+inParcels+' in the parcels above + '+cancelled+' on '+s.cancelled.orders+' cancelled order(s) (left out) + '+missing+' whose order record was not found + '+unm+' that match no project product.'));
@@ -761,7 +766,7 @@ function _pdReconNode(d){
   const un=Object.keys(s.rawUnmapped);
   if(un.length)box.appendChild(_pdEl('p','pd-note pd-warn','PostEx statuses this page does not know (shown as "Unmapped status"): '+un.map(k=>k+' ('+s.rawUnmapped[k]+')').join(', ')+'.'));
   const ot=Object.keys(s.rawOther);
-  if(ot.length)box.appendChild(_pdEl('p','pd-note','"Other" is made of: '+ot.map(k=>k+' ('+s.rawOther[k]+')').join(', ')+'.'));
+  if(ot.length)box.appendChild(_pdEl('p','pd-note','"Not yet dispatched" is made of: '+ot.map(k=>k+' ('+s.rawOther[k]+')').join(', ')+'.'));
   return box;
 }
 function _pdParcelsSection(){
