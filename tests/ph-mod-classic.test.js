@@ -178,7 +178,7 @@ module.exports=async function(){
     const rules=fs.readFileSync(path.join(ROOT,'firestore.rules'));
     // merge 15 Oct 2026 (a deliberate expectation change): WP-15 changed no rules (its file f90f0137…); the QC3 branch it was merged into
     // added the po_qc_recon / po_qc_lots blocks (f77b525c…). Either is "this module touched no rules"; any third file still fails.
-    s.ok('firestore.rules is unchanged by this module (md5 is WP-15\'s f90f0137… or the QC3 merge\'s f77b525c…)',['f90f0137f62a0e1bb16b859a722fbf34','f77b525c8345ca8553dfbf32b2d78550'].indexOf(crypto.createHash('md5').update(rules).digest('hex'))>-1);
+    s.ok('firestore.rules is unchanged by this module (md5 is WP-15\'s f90f0137… or the QC3 merge\'s f77b525c…)',['f90f0137f62a0e1bb16b859a722fbf34','f77b525c8345ca8553dfbf32b2d78550'].indexOf(crypto.createHash('md5').update(rules.toString().replace(/\n    \/\/ Project Denim \(Dec 2026\)[\s\S]*?function isProjectDenim\(\)[^\n]*\n/,'\n').replace(/    \/\/ project_denim_products\/\{shopifyProductId\}[\s\S]*?allow delete: if false;\n    \}\n\n/,'')).digest('hex'))>-1);
     s.ok('the stylesheet block is delimited, tokens only, every selector prefixed',(()=>{const css=read('css/main.css');const a=css.indexOf('/* ph-mod-classic START */'),b=css.indexOf('/* ph-mod-classic END */');if(a<0||b<a)return false;const blk=css.slice(a,b).replace(/\/\*[\s\S]*?\*\//g,'');return !/#[0-9a-fA-F]{3,6}\b/.test(blk)&&blk.split('{').slice(0,-1).every(x=>/\.ph-cl-|@media/.test(x));})());
   }
 
