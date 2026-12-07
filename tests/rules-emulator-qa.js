@@ -321,7 +321,17 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   const NEW_SINCE_BASE=['shopify_article_daily','shopify_article_summary','shopify_rollup_meta','inventory_article_meta',
     'po_drafts','po_cut_jobs','cutting_masters','ph_standards','ph_settings','ph_article_instructions','po_marks',
     // 15 Oct 2026, QC reconciliation (QC3): same expectation for the two new QC collections.
-    'po_qc_recon','po_qc_lots'];
+    'po_qc_recon','po_qc_lots',
+    // 7 Dec 2026, Phase A (HRM): the staff directory. NOT the usual expectation: its read is
+    // owners + Umair only (QA reads it through isQaRead, which this differential skips), so
+    // the signed-in personas who may get + list are SD_READERS below and everyone else gets
+    // nothing, exactly as under the baseline.
+    'staff_directory'];
+  const SD_READERS=['afnan','ammar','umair'];
+  // 7 Dec 2026, Phase A (HRM): the ONE intended change to an existing path. employees DELETE
+  // is owners only now; managers (mustafa, arfat) used to be allowed. get, list, create and
+  // update are unchanged. Any other difference on /employees/{doc} still fails.
+  const EMP_DELETE_NARROWED=u=>['mustafa','arfat'].includes(u);
   const isNewSinceBase=l=>NEW_SINCE_BASE.some(c=>l.full.startsWith('/'+c+'/'))||/^\/pos\/\{[A-Za-z]+\}\/history\//.test(l.full);
   const cellsDiff=[];let cells=0;
   const reseed=async(env,l)=>raw(env,async db=>{
@@ -346,8 +356,11 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
       }
       cells+=5;
       if(isNewSinceBase(l)){
-        const want=u==='__anon'?'no,no,no,no,no':'ok,ok,no,no,no';
+        let want=u==='__anon'?'no,no,no,no,no':'ok,ok,no,no,no';
+        if(l.full.startsWith('/staff_directory/')) want=SD_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(res.old!=='no,no,no,no,no'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (new since baseline): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
+      } else if(l.full==='/employees/{doc}'&&EMP_DELETE_NARROWED(u)){
+        if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,ok,ok,no') cellsDiff.push(l.full+' as '+u+' (employee delete narrowed to owners): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,ok,ok,no]');
       } else if(res.old!==res.new) cellsDiff.push(l.full+' as '+u+': old['+res.old+'] new['+res.new+']');
     }
   }

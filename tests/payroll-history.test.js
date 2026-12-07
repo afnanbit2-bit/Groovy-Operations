@@ -41,7 +41,7 @@ const EMP=(id,name,x)=>Object.assign({_id:id,id,name,username:'user-'+id,designa
 const SL=(e,x)=>{
   const o=Object.assign({cycle:'fortnightly',periodStart:'2026-12-01',periodEnd:'2026-12-15',periodLabel:'1–15 Dec 2026',month:'2026-12'},x||{});
   const rid=o.cycle+'_'+o.periodStart;
-  return Object.assign({id:rid+'_'+e,payrollRunId:rid,employeeId:e,employeeName:'Employee '+e.toUpperCase(),designation:'Tester',department:'Ops',paygrade:'P1',
+  return Object.assign({id:rid+'_'+e,payrollRunId:rid,employeeId:e,employeeName:({e1:'Employee A',e2:'Employee B',e3:'Employee C'})[e]||('Employee '+e),designation:'Tester',department:'Ops',paygrade:'P1',
     basicSalary:13000,monthlyBasic:26000,workingDays:26,presentDays:10,lateDays:0,lateAbsentEquivalent:0,effectiveAbsentDays:0,actualAbsentDays:0,dailyRate:1000,
     absentDeduction:0,grossSalary:13000,advanceDeduction:0,loanDeduction:0,loanVariable:false,purchasingDeduction:0,otherDeductions:0,totalDeductions:0,netPayable:13000,
     status:'draft',paidVia:'',paidOn:'',paidBy:'',notes:'',manualAdjustments:[]},o);
@@ -71,10 +71,18 @@ function mkApp(o){
     allLoans:[],allAdvances:[],allIncrementLogs:[],USER_DEFS:USERS,
     monthlyAttendanceCache:{},payrollDataLoaded:true,hrmDataLoaded:true,_payrollComputed:null,_payslipViewingId:null,_payrollMonth:'2026-12',
     hrmS4DataLoaded:true,_loanFilter:'all',_advTab:'all',_icon:()=>'',auth:{currentUser:null}
-  },o.flags===false?{}:{payslipsLoadError:null,payslipsFromCache:false},o.globals||{});
-  // the History file under test: the repo's, or a scratch copy with one guard reverted
-  const app=loadApp({files:['js/hrm.js'],session:o.session||OWNER,currentPage:o.page||'dashboard',globals});
+  },o.globals||{});
   const vm=require('vm');
+  let app;
+  if(o.oldHrm){ // an hrm.js from before the load flags existed: the same file with its two flag declarations removed
+    app=loadApp({files:[],session:o.session||OWNER,currentPage:o.page||'dashboard',globals});
+    const src=fs.readFileSync(path.join(__dirname,'..','js','hrm.js'),'utf8').replace(/^let payslipsLoadError=null,payslipsFromCache=false;$/m,'');
+    if(src.indexOf('let payslipsLoadError')>=0)throw new Error('the old-hrm.js scratch copy still declares the flags');
+    vm.runInContext(src,app.ctx,{filename:'hrm-old.js'});
+  }else app=loadApp({files:['js/hrm.js'],session:o.session||OWNER,currentPage:o.page||'dashboard',globals});
+  // the History file under test: the repo's, or a scratch copy with one guard reverted
+  if(o.err)app.run('payslipsLoadError='+JSON.stringify(o.err));
+  if(o.cacheFlag)app.run('payslipsFromCache=true');
   vm.runInContext(fs.readFileSync(SRC,'utf8'),app.ctx,{filename:'payroll-history.js'});
   app.ctx.window.downloadPayslipPDF=(a,b)=>{calls.push([a,b]);};
   const dom=domkit.install(app.ctx);
@@ -330,6 +338,7 @@ module.exports=async function(){
       const x=mkApp();
       const [a,b]=await Promise.all([x.F.phistRecordEarlier(GOOD()),x.F.phistRecordEarlier(GOOD())]);
       s.eq('two presses at once: exactly one wins, one document',[a.ok,b.ok].filter(Boolean).length+':'+x.db.ids('payslips').length,'1:1');
+      s.eq('...and the second press is turned away at the door (busy), not left to race',[a.code||'ok',b.code||'ok'].join(),'ok,busy');
     }
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
@@ -406,16 +415,15 @@ module.exports=async function(){
     const draft=cellsOf(x,rows[2]);
     s.eq('a draft reads Draft, no paid-on date, no paid-by',J([draft[3],draft[4],draft[5]]),J(['Draft','—','—']));
     const leg=cellsOf(x,rows.find(r=>cellsOf(x,r)[1]==='October 2026'));
-    s.eq('a legacy slip (no cycle fields) is Monthly, its month is its period, paid-by falls back to the stored name',J([leg[2],leg[1],leg[5]]),J(['Monthly','October 2026','Owner One']));
-    s.eq('(the legacy slip\'s applied.by is afnan, so the display name wins over the stored paidBy)',leg[5],'Owner One');
+    s.eq('a legacy slip (no cycle fields, no applied) is Monthly, its month is its period, paid-by is the stored name',J([leg[2],leg[1],leg[5]]),J(['Monthly','October 2026','Old Name']));
     s.eq('a slip with no readable period: label Unknown period, last',cellsOf(x,rows[5])[1],'Unknown period');
     s.eq('money is shown as PKR, and a figure that is not a number is a dash, never PKR 0',J([cellsOf(x,rows[5]).slice(6,9),x.run('_phistMoneyText(undefined)'),x.run('_phistMoneyText("12")'),x.run('_phistMoneyText(NaN)')]),J([['PKR 1','PKR 0','PKR 1'],'—','—','—']));
     // filters
     const sel=id=>x.dom.find(id);
     const pick=(id,v)=>{const el=sel(id);el.value=v;x.dom.dispatch(el,'change');return rowsOf(x,h);};
     s.eq('Person: Employee A\'s three slips',pick('phist-f-person','e1').length,3);
-    s.eq('Person + Cycle (Monthly): one',pick('phist-f-cycle','monthly').length,1);
-    s.eq('...and Month 2026-11: still that one; 2026-12: none',[pick('phist-f-month','2026-11').length,pick('phist-f-month','2026-12').length].join(),'1,0');
+    s.eq('Person + Cycle (Monthly): the November slip and the one with no readable period (read as monthly)',pick('phist-f-cycle','monthly').length,2);
+    s.eq('...and Month 2026-11: just the November slip; 2026-12: none',[pick('phist-f-month','2026-11').length,pick('phist-f-month','2026-12').length].join(),'1,0');
     s.ok('an empty result says so (not "No payslips yet")',/No payslips match these filters/.test(h.textContent)&&h.textContent.indexOf('No payslips yet')<0);
     pick('phist-f-person','');pick('phist-f-cycle','');pick('phist-f-month','');
     s.eq('Status Paid: 4 of 6',pick('phist-f-status','paid').length,4);
@@ -431,6 +439,14 @@ module.exports=async function(){
     const opts=id=>x.dom.all(sel(id),n=>n.tagName==='OPTION').map(o=>o._text||o.textContent);
     s.eq('the Month list is built from the data, newest first',J(opts('phist-f-month')),J(['All months','December 2026','November 2026','October 2026']));
     s.ok('the Person list names the latest snapshot plus the current username',opts('phist-f-person').indexOf('Employee A (user-e1)')>=0&&opts('phist-f-person').indexOf('Employee B (user-e2)')>=0,J(opts('phist-f-person')));
+    // the sort's tie-breakers: period, then person NAME, then id
+    {
+      const z=mkApp({slips:[PAID('e5',{employeeName:'Zed Name'}),PAID('e6',{employeeName:'Alpha Name'}),PAID('e7',{employeeName:'Same Name',id:'b-id',_id:'b-id'}),PAID('e8',{employeeName:'Same Name',id:'a-id',_id:'a-id'})]});
+      const hz=host(z);z.F.phistRender(hz);
+      s.eq('the same period sorts by person NAME (not by id), then by id for the same name',J(rowsOf(z,hz).map(r=>cellsOf(z,r)[0]+'#'+z.dom.byClass(r,'phist-reprint').length)),J(['Alpha Name#1','Same Name#1','Same Name#1','Zed Name#1']));
+      z.dom.click(z.dom.byClass(hz,'phist-reprint')[1]);
+      s.eq('...and the two of the same name come in id order (a-id first)',z.calls[0][0],'a-id');
+    }
     // a remembered filter whose value vanished does not hide everything
     pick('phist-f-month','2026-10');
     x.F.allPayslips.splice(0,x.F.allPayslips.length,PAID('e1'));
@@ -467,7 +483,7 @@ module.exports=async function(){
   s.section('History: a failed read is not an empty history');
   try{
     // 1. the loader says it failed
-    const x=mkApp({slips:[],globals:{payslipsLoadError:'Missing or insufficient permissions.'}});
+    const x=mkApp({slips:[],err:'Missing or insufficient permissions.'});
     const h=host(x);x.F.phistRender(h);
     s.ok('the error is shown, with the reason',/Payslips could not be read: Missing or insufficient permissions\./.test(h.textContent),h.textContent);
     s.ok('it does NOT say "No payslips yet"',h.textContent.indexOf('No payslips yet')<0);
@@ -480,17 +496,17 @@ module.exports=async function(){
     s.ok('allPayslips was refreshed (Reprint finds it)',x.F.allPayslips.some(p=>p._id==='fortnightly_2026-12-01_e1'));
     s.eq('the load-error flags were cleared',x.run('payslipsLoadError')+'|'+x.run('payslipsFromCache'),'null|false');
     // 2. Retry that fails again stays an error
-    const y=mkApp({slips:[],globals:{payslipsLoadError:'Missing or insufficient permissions.'}});
+    const y=mkApp({slips:[],err:'Missing or insufficient permissions.'});
     y.db.fail.getDocs=p=>p==='payslips'?new Error('unavailable'):null;
     const h2=host(y);y.F.phistRender(h2);
     y.dom.click(y.dom.byClass(h2,'phist-retry')[0]);await settle();
     s.ok('a Retry that fails says the new reason and keeps the Retry button',/could not be read: unavailable\./.test(h2.textContent)&&y.dom.byClass(h2,'phist-retry').length===1,h2.textContent);
     // 3. Retry answered from the offline cache is NOT success
-    const z=mkApp({slips:[],globals:{payslipsLoadError:'x'}});z.db.fail.fromCache=true;
+    const z=mkApp({slips:[],err:'x'});z.db.fail.fromCache=true;
     const h3=host(z);z.F.phistRender(h3);z.dom.click(z.dom.byClass(h3,'phist-retry')[0]);await settle();
     s.ok('an offline-cache answer to Retry is still an error',/could not be read: only an offline copy/.test(h3.textContent)&&z.F.allPayslips.length===0,h3.textContent);
     // 4. an older hrm.js (no flags at all): Retry still works and the view's own state stands in
-    const w=mkApp({slips:[],flags:false});
+    const w=mkApp({slips:[],oldHrm:true});
     const h4=host(w);w.F.phistRender(h4);
     s.ok('without any load flags and without data, the view says "No payslips yet."',/No payslips yet\./.test(h4.textContent)&&w.dom.byClass(h4,'phist-retry').length===0);
     w.db.fail.getDocs=p=>p==='payslips'?new Error('boom'):null;
@@ -501,7 +517,7 @@ module.exports=async function(){
     const n=mkApp({slips:[],globals:{payrollDataLoaded:false}});const h5=host(n);n.F.phistRender(h5);
     s.ok('payslips not loaded yet is said, with Retry (never "No payslips yet")',/have not loaded yet/.test(h5.textContent)&&h5.textContent.indexOf('No payslips yet')<0&&n.dom.byClass(h5,'phist-retry').length===1);
     // 6. the offline copy line
-    const c=mkApp({slips:[PAID('e1')],globals:{payslipsFromCache:true}});const h6=host(c);c.F.phistRender(h6);
+    const c=mkApp({slips:[PAID('e1')],cacheFlag:true});const h6=host(c);c.F.phistRender(h6);
     s.ok('an offline copy: an amber line, and the rows still show',/Offline copy — may be out of date\./.test(h6.textContent)&&rowsOf(c,h6).length===1);
     const ok=mkApp({slips:[PAID('e1')]});const h7=host(ok);ok.F.phistRender(h7);
     s.ok('a clean read shows neither line',h7.textContent.indexOf('Offline copy')<0&&h7.textContent.indexOf('could not be read')<0);
@@ -543,6 +559,13 @@ module.exports=async function(){
     let opened=0;ow.F.payRecordEarlierPayment=()=>{opened++;};
     ow.dom.click(ow.dom.byClass(ho,'phist-record')[0]);
     s.eq('...and it opens the dialog',opened,1);
+    // hrm.js's own strip shows a "Record earlier payment" button for owners: this view does not draw a second one beside it
+    const dup=mkApp({slips:[PAID('e1')]});
+    const strip=dup.dom.mk('button');strip.setAttribute('id','payroll-earlier-btn');dup.dom.body.appendChild(strip);
+    const hd=host(dup);dup.F.phistRender(hd);
+    s.eq('with hrm.js\'s own button on the page there is no duplicate button in the view',dup.dom.byClass(hd,'phist-record').length,0);
+    dup.run("_payrollView='history'");
+    s.ok('hrm.js\'s History strip points at the global payRecordEarlierPayment (the hook contract)',/payRecordEarlierPayment\(\)/.test(dup.run('_hrmAPayrollTabsHTML()'))&&dup.run('typeof payRecordEarlierPayment')==='function');
     const af=mkApp({session:ADVISOR,slips:[PAID('e1')]});const ha=host(af);af.F.phistRender(ha);
     s.ok('Arfat (a manager outside the payroll audience) sees no history and no data',rowsOf(af,ha).length===0&&/is for Afnan, Ammar and Mustafa/.test(ha.textContent)&&ha.textContent.indexOf('Employee')<0);
     const wk=mkApp({session:WORKER,slips:[PAID('e1')]});const hw=host(wk);wk.F.phistRender(hw);

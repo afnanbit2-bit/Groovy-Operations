@@ -590,6 +590,12 @@ service cloud.firestore {
     //           entry in the SAME transaction or batch.
     // The employee value must be a string for the equality to hold; a legacy
     // non-string field simply makes that one entry's sync fail (visible).
+    // The employee MUST exist: get() on a missing document is an evaluation
+    // error, which refuses the write -- so there is no separate exists() call.
+    // That is deliberate: exists() + get() on the same document counts as TWO
+    // document accesses, and a batched write or transaction may make only 20
+    // in total, so with both a batch could hold 10 directory writes; with get()
+    // alone it holds 20 (measured in the emulator, tests/rules-emulator-hrm.js).
     // Mirror in js/staff-directory.js (sdEntryFor / sdSync / sdRemove).
     function sdMirrors(id) {
       let d = request.resource.data;
@@ -609,7 +615,6 @@ service cloud.firestore {
       allow read: if isQaRead() || isOwner() || (signedIn() && userEmail() == 'umair@groovy.op');
       allow create, update: if isOM()
         && empId.matches('^[A-Za-z0-9_-]{1,64}$')
-        && exists(/databases/$(database)/documents/employees/$(empId))
         && sdMirrors(empId);
       allow delete: if isOwner()
         && !existsAfter(/databases/$(database)/documents/employees/$(empId));

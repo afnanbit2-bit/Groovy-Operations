@@ -631,7 +631,8 @@ window.hclStepDelete=async function(){
   if(!hclCanUse()||!st||st.busy)return;
   const el=document.getElementById('hcl-phrase');
   if(el&&typeof el.value==='string')st.phrase=el.value;
-  if(!hclViewModel(st).canDelete)return;
+  const vm=hclViewModel(st);
+  if(!vm.canDelete){if(vm.showConfirm&&!st.busy&&!st.result){st.note='The confirmation text does not match. Type exactly: '+vm.expectedPhrase;_hclRender();}return;}
   st.busy=true;st.note='Deleting — do not close this window…';_hclRender();
   try{
     const r=await hclExecute({plan:st.plan,exportHash:st.exportInfo&&st.exportInfo.hash,phrase:st.phrase});

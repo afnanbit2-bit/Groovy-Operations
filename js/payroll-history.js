@@ -259,7 +259,8 @@ function phistRender(host){
     return;
   }
   const head=_phistEl('div',{className:'phist-head'},[_phistEl('div',{className:'phist-title',text:'Payslip history'})]);
-  if(_phistIsOwner()&&typeof payRecordEarlierPayment==='function'){
+  // hrm.js's own tab strip shows a "Record earlier payment" button for the owners; this one stands in only when that strip is absent
+  if(_phistIsOwner()&&typeof payRecordEarlierPayment==='function'&&!document.getElementById('payroll-earlier-btn')){
     const rec=_phistEl('button',{className:'btn-primary phist-record',text:'Record an earlier payment',on:{click:()=>payRecordEarlierPayment()}});
     rec.setAttribute('type','button');
     head.appendChild(rec);
@@ -514,7 +515,7 @@ function payRecordEarlierPayment(){
   const paidIn=_phistEl('input',{className:'phist-in',type:'date',value:''});
   const noteIn=_phistEl('textarea',{className:'phist-in',rows:3,value:''});
   [['emp',empSel],['cycle',cycSel],['day',dayIn],['basic',basicIn],['absent',absentIn],['other',otherIn],['net',netIn],['paidOn',paidIn],['note',noteIn]].forEach(p=>{f[p[0]]=p[1];});
-  const periodLine=_phistEl('div',{className:'phist-period',text:'Pick a day to see the period.'});
+  const periodLine=_phistEl('div',{className:'phist-period-line',text:'Pick a day to see the period.'});
   const cycleWarn=_phistEl('div',{className:'phist-warn',text:''});
   const netHint=_phistEl('div',{className:'phist-hint',text:''});
   const errBox=_phistEl('div',{className:'phist-error',text:''});
