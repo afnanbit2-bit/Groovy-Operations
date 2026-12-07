@@ -326,7 +326,10 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     // owners + Umair only (QA reads it through isQaRead, which this differential skips), so
     // the signed-in personas who may get + list are SD_READERS below and everyone else gets
     // nothing, exactly as under the baseline.
-    'staff_directory'];
+    'staff_directory',
+    // 7 Dec 2026, Project Denim stage 1 (main, not Phase A): the same expectation (every signed-in persona gets + lists; create is the three owners').
+    // It was missing from this list on main too: 17 differing cells, all project_denim_products.
+    'project_denim_products'];
   const SD_READERS=['afnan','ammar','umair'];
   // 7 Dec 2026, Phase A (HRM): the ONE intended change to an existing path. employees DELETE
   // is owners only now; managers (mustafa, arfat) used to be allowed. get, list, create and
