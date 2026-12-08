@@ -958,8 +958,13 @@ function buildNav(){
     // the one page this role is scoped to, so the showPage scope below
     // stays exactly as it is. typeof-guarded, fails closed.
     const acc=typeof whsCanView==='function'&&whsCanView();
+    // Phase D: Purchases (employee purchases, js/purchases.js — another SECTION of the same page, typeof-guarded) and Inventory Intel (units
+    // only: js/shopify.js hides every money figure for this role; the showPage scope below lets this one page id through).
+    const pur=typeof pbuyCanSee==='function'&&pbuyCanSee();
     if(sb)sb.innerHTML=`<div class="nav-item on" id="nav-fulfillment" onclick="window.showFulfillTab('analytics')">Courier Performance</div>`
-      +(acc?`<div class="nav-item" id="nav-fulfillment-accounts" onclick="window.showFulfillTab('accounts')">Accounts</div>`:'');
+      +(acc?`<div class="nav-item" id="nav-fulfillment-accounts" onclick="window.showFulfillTab('accounts')">Accounts</div>`:'')
+      +(pur?`<div class="nav-item" id="nav-fulfillment-purchases" onclick="window.showFulfillTab('purchases')">Purchases</div>`:'')
+      +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`;
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -1137,8 +1142,21 @@ function _renderMobNav(ctx){
   let html='',cols=5;
 
   if(session&&session.role==='fulfillment'){
-    // Fulfilment (Umair): Analytics · Record · Log · Accounts.
+    // Fulfilment (Umair): Analytics · Record · Log · Accounts — and, with employee purchases (Phase D), the five-button bar
+    // Analytics · Record · Accounts · Purchases · More (Log, Inventory); #mob-nav's own 5-column default.
     const acc=typeof whsCanView==='function'&&whsCanView();
+    const pur=typeof pbuyCanSee==='function'&&pbuyCanSee();
+    if(pur){
+      mob.className='';
+      mob.style.gridTemplateColumns='';
+      mob.innerHTML=_mobNavBtn('fulfillment','activity','Analytics',"window.showFulfillTab('analytics')")
+                   +_mobNavBtn('fulfillment-entry','plus','Record',"window.showFulfillTab('entry')")
+                   +(acc?_mobNavBtn('fulfillment-accounts','money','Accounts',"window.showFulfillTab('accounts')"):'')
+                   +_mobNavBtn('fulfillment-purchases','box','Purchases',"window.showFulfillTab('purchases')")
+                   +_mobNavBtn('more','more','More','window.openFulfillMoreSheet()');
+      _updateMobNavActive(currentPage);
+      return;
+    }
     mob.className=acc?'cols-4':'cols-3';
     mob.style.gridTemplateColumns='';
     mob.innerHTML=_mobNavBtn('fulfillment','activity','Analytics',"window.showFulfillTab('analytics')")
@@ -1319,6 +1337,13 @@ window.openCsrMoreSheet=function(){
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'});
   window.openMobSheet('More',items);
 };
+// Umair's phone More sheet (Phase D): Log (a tab of the fulfilment page) and Inventory Intel (units only for this role).
+window.openFulfillMoreSheet=function(){
+  window.openMobSheet('More',[
+    {iconName:'list',label:'Log',onClick:"window.showFulfillTab('log');window.closeMobSheet()"},
+    {iconName:'shop',label:'Inventory',pageId:'shopify-intel'}
+  ]);
+};
 window.openMobSheet=function(title,items){
   const sheet=document.getElementById('mob-sheet');
   const back=document.getElementById('mob-sheet-backdrop');
@@ -1478,7 +1503,8 @@ window.showPage=async function(id){
   // Fulfilment account is scoped to Daily Performance — ignore any nav to
   // other pages (e.g. the topbar logo's dashboard link) EXCEPT the chrome
   // pages above, which are for everyone.
-  if(session&&session.role==='fulfillment'&&id!=='fulfillment'&&_CHROME_PAGES.indexOf(id)<0)id='fulfillment';
+  // (Phase D: 'shopify-intel' is the one other page this role reaches — Inventory Intel in its units-only view, js/shopify.js.)
+  if(session&&session.role==='fulfillment'&&id!=='fulfillment'&&id!=='shopify-intel'&&_CHROME_PAGES.indexOf(id)<0)id='fulfillment';
   // Creator & Content Operations Lead: the Sales Team pages and a
   // view-only Inventory Intel, plus the chrome pages. Inventory Intel is
   // allowed ONLY because that page never writes — if it ever gains a write

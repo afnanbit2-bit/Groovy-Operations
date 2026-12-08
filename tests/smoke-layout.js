@@ -1134,11 +1134,12 @@ async function _pcApp(o){
   const prior={id:'fortnightly_2026-11-01_E6',payrollRunId:'fortnightly_2026-11-01',month:'2026-11',cycle:'fortnightly',periodStart:'2026-11-01',periodEnd:'2026-11-15',employeeId:'E6',
     employeeName:emps[5].name,status:'paid',paidOn:'2026-11-20',paidBy:'Owner One',netPayable:0,deductionDetail:{loan:{short:500},purchases:{short:0}}};
   seed['payslips/'+prior.id]=JSON.parse(JSON.stringify(prior));
+  Object.keys(o.seed||{}).forEach(k=>{seed[k]=JSON.parse(JSON.stringify(o.seed[k]));});   // Phase D: extra documents (employee purchases)
   const db=makeDb(seed,{allow:hrmAllow(()=>'afnan')});
   const rt=makeRtdb({},{});
   const polDoc={workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3,payrollStartDate:'2026-11-01',attendanceCountsFrom:'',
     payDayMonthly:5,payDayFortnightlyFirst:15,payDayFortnightlySecond:5,payDayWeeklyWeekday:2,regradeLastRunAt:o.regraded?Date.UTC(2026,11,9,8,0,0):0,regradeLastRunBy:o.regraded?'Owner One':''};
-  const app=loadApp({files:_PC_FILES,currentPage:o.page||'hrm-policy',
+  const app=loadApp({files:o.files||_PC_FILES,currentPage:o.page||'hrm-policy',
     session:o.session||{uid:'u1',u:'afnan',name:'Owner One',role:'owner',email:'afnan@groovy.op'},
     globals:Object.assign({},db.api,{rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{Date:fixedDate(NOW),console:{log(){},warn(){},error(){},info(){}},
       hrmPolicies:polDoc,allEmployees:emps,allPayrollRuns:[],allPayslips:[Object.assign({_id:prior.id},prior)],allLoans:loans,allAdvances:[],allIncrementLogs:[],allPolicyChanges:[],allHRMNotifs:[],
@@ -1155,6 +1156,67 @@ function _pcNeed(html,res,what){res.forEach(r=>{if(!r.test(html))throw new Error
 // the modal the page just opened (the harness captures its innerHTML), drawn in flow
 const _pcModalHtml=x=>{const b=x.dom.find('hrm-modal-back');return b&&typeof b.innerHTML==='string'?b.innerHTML:'';};
 const _pcModal=x=>{const h=_pcModalHtml(x);return h?_hrmPayWrap(h):'';};
+
+// ── Payroll Phase D (Dec 2026): employee purchases ─────────────────────────────────────────────────────────────────────────────────────────────────
+// The REAL js/fulfillment.js + js/purchases-core.js + js/purchases.js: the Purchases section of the fulfilment page (Record · Recent · ERP stock) as
+// Umair (fulfilment), an owner and Mustafa see it. The loaders are never run: each state is put straight into the module's `_pbuy` object and the
+// page is drawn by the app's own renderFulfillmentPage(). Every name, SKU, id and amount is FAKE (the repo is public).
+const _PBUY_SESS={
+  umair:"{uid:'u-umair',u:'umair',name:'Umair',role:'fulfillment',email:'umair@groovy.op'}",
+  afnan:"{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}",
+  mustafa:"{uid:'u3',u:'mustafa',name:'Mustafa',role:'manager',email:'mustafa@groovy.op'}"
+};
+function _pbuyApp(who){
+  const LS={getItem:()=>null,setItem(){},removeItem(){}};
+  const app=loadApp({files:['js/store.js','js/store-accounts.js','js/fulfillment.js','js/purchases-core.js','js/purchases.js'],currentPage:'fulfillment',globals:{localStorage:LS,auth:{currentUser:null}}});
+  app.run('session='+_PBUY_SESS[who||'umair']);
+  return app;
+}
+// state for the Record form: articles (a long title, four stock states), a directory (a long name, a long department) and the staff-discount ladder
+function _pbuySeedForm(app,o){
+  o=o||{};
+  const P=(id,sku,t,c,s,pr,inv)=>({id,_id:id,sku,product_title:t,color:c,size:s,price:pr,inventory_item_id:inv,status:'active'});
+  const prods=[P('101','GST001-M','Effortless Tee','Deep Blue','M',2990,5001),P('102','GST001-L','Effortless Tee','Deep Blue','L',2990,5002),P('103','GST001-XL','Effortless Tee','Deep Blue','XL',2990,5003),
+    P('104','GST001-S','Effortless Tee','Deep Blue','S',2990,5004),
+    P('105','GHZ004-M','COMBAT HOODIE | BLACK — HEAVYWEIGHT FLEECE 420 WITH AN EXTREMELY LONG PRODUCT TITLE THAT MUST WRAP ONTO SEVERAL LINES','Black','M',9990,5005)];
+  const dir=[{employeeId:'e1',name:'Employee A',department:'Operations',designation:'Packer',grade:'P3',active:true},
+    {employeeId:'e2',name:'Employee B With A Rather Long Name That Has To Wrap Onto Several Lines Of The Suggestion List',department:'Stitching And Finishing Department Of The Main Factory',designation:'Senior Quality Controller (Night Shift)',grade:'P2',active:true},
+    {employeeId:'e3',name:'Employee C',department:'Packing',designation:'Packer',grade:'P1',active:true}];
+  const snapAge=o.snapAgeH==null?1:o.snapAgeH;
+  app.run("_pbuy.prod={state:'ok',rows:"+JSON.stringify(prods)+",err:'',at:Date.now()};_pbuy.dir={state:'ok',rows:"+JSON.stringify(dir)+",err:''};"
+    +"_pbuy.ladder={state:'ok',ladder:{P1:5,P2:10,P3:15,P4:20,P5:25},err:''};"
+    +"_pbuy.snap={state:'ok',doc:{snapshot_at:Date.now()-"+(snapAge*3600000)+",items:{'5001':{available:7},'5002':{available:0},'5003':{available:-2},'5005':{available:3}}},day:'2026-12-08',err:''};"
+    +"_pbuy.list={state:'ok',rows:[],err:'',truncated:false,fromCache:false,at:Date.now()};_fulfillSection='purchases';_pbuy.tab='record';_pbuy.msg=null;_pbuy.busy='';_pbuy.hits=[];_pbuy.ehits=[];1");
+  return{prods,dir};
+}
+// ONE stored purchase, in the shape the app stores it (the ids match the app's own EP-YYYYMMDD-xxxxxxxx pattern)
+function _pbuyRow(n,o){
+  const pad=n.toString(36).padStart(8,'0');
+  return Object.assign({_id:'EP-20261208-'+pad,employeeId:'e1',employeeName:'Employee A',grade:'P3',discountPct:15,variantId:'101',sku:'GST001-M',productTitle:'Effortless Tee',color:'Deep Blue',size:'M',
+    articleName:'Effortless Tee · Deep Blue · M',qty:1,unitPrice:2990,listTotal:2990,discount:449,finalPrice:2541,date:'2026-12-08',createdAt:Date.now()-3*3600000,enteredBy:'umair',enteredByName:'Umair',
+    status:'recorded',billedOnPayslip:'',billedAt:null,erpStockDone:false,stockWarn:'',note:''},o||{});
+}
+function _pbuyRows(){
+  const long='Employee B With A Rather Long Name That Has To Wrap Onto Several Lines Of The Recent List';
+  return [
+    _pbuyRow(1,{stockWarn:'zero'}),
+    _pbuyRow(2,{employeeId:'e3',employeeName:'Employee C',articleName:'Effortless Tee · Deep Blue · L',sku:'GST001-L',qty:3,listTotal:8970,discountPct:5,discount:449,finalPrice:8521,erpStockDone:true,date:'2026-12-07'}),
+    _pbuyRow(3,{status:'billed',billedOnPayslip:'fortnightly_2026-12-01_e1',billedAt:Date.now()-86400000,erpStockDone:true,date:'2026-11-20'}),
+    _pbuyRow(4,{employeeId:'e2',employeeName:long,articleName:'COMBAT HOODIE | BLACK — HEAVYWEIGHT FLEECE 420 WITH AN EXTREMELY LONG PRODUCT TITLE THAT MUST WRAP ONTO SEVERAL LINES · Black · M',sku:'GHZ004-M',unitPrice:9990,listTotal:9990,discountPct:10,discount:999,finalPrice:8991,
+      enteredByName:'Umair With A Long Name Too',status:'void',voidedFrom:'recorded',voidReason:'entered for the wrong person — the bill says Employee C, not Employee B',voidedByName:'Afnan',creditOpen:false,creditAmount:0,date:'2026-12-04'}),
+    _pbuyRow(5,{status:'void',voidedFrom:'billed',voidReason:'returned by the employee, unworn',voidedByName:'Ammar',billedOnPayslip:'fortnightly_2026-11-16_e1',creditOpen:true,creditAmount:2541,erpStockDone:true,date:'2026-11-18'}),
+    _pbuyRow(6,{status:'void',voidedFrom:'billed',voidReason:'wrong size, exchanged',voidedByName:'Afnan',billedOnPayslip:'fortnightly_2026-11-01_e1',creditOpen:false,creditAmount:2541,creditSlipId:'fortnightly_2026-12-01_e1',date:'2026-11-09'}),
+    _pbuyRow(7,{employeeId:'e9',employeeName:'Employee Z Former',createdAt:Date.now()-60*3600000,date:'2026-12-02'})   // a leaver; also the ERP overdue one
+  ];
+}
+function _pbuySeedList(app,rows,extra){
+  app.run("_pbuy.list=Object.assign({state:'ok',rows:"+JSON.stringify(rows)+",err:'',truncated:false,fromCache:false,at:Date.now()},"+JSON.stringify(extra||{})+");1");
+}
+// the page as the app draws it for the current state, plus a marker so the probe also measures the form fields
+const _pbuyPage=app=>app.run('renderFulfillmentPage()');
+// the section body alone: used for the ERROR states, because the full page runs the section's loaders (which would replace an error state with "loading")
+const _pbuyInner=app=>'<div id="fulfill-body">'+app.run('_pbuyInnerHTML()')+'</div>';
+const _pbuyNeed=(html,res,what)=>_pcNeed(html,res,what);
 
 // Project Denim stage 1 (Dec 2026): the REAL js/project-denim.js over tests/ph-dom.js's DOM and an in-memory Firestore: registry cards with seven waist
 // sizes and a negative (oversold) cell, a long title, a product not found in the catalog, the import panel with matched / possible badges, and the alerts.
@@ -4499,6 +4561,131 @@ const FRAGMENTS={
     _pcNeed(a,[/Carried in from the last payslip/,/ps-loan-short|could not be taken/,/ps-carry-note|carried to the next payslip/i,/Taken in this order/],'short-pay payslip');
     _pcNeed(b,[/retired/i],'payslip with the retired flat purchasing figure');
     return{html:'<i data-hrm-fields="1" hidden></i>'+a+b};
+  },
+  // Payroll Phase D (Dec 2026): the payslip screen's ITEMISED PURCHASES. Slips made by the REAL writer (pindSaveSlip, then approve and mark paid) over the
+  // real js/purchases-core.js + js/purchases.js: Employee A's fortnightly pay cannot cover everything, so two items (one with a very long article name)
+  // and a credit for a voided purchase are listed and part of the purchases is carried; Employee C has only a credit, so a REFUND is paid on top of the net;
+  // Employee E's slip is PAID and says which purchases it billed. The long article name must wrap inside the row, never push the amount off the card.
+  'payroll — Phase D: the payslip with items bought, a credit and a refund':async()=>{
+    const LINE=(unit,qty,pct)=>{const l=unit*qty,d=Math.floor((l*pct+50)/100);return{unitPrice:unit,qty,listTotal:l,discountPct:pct,discount:d,finalPrice:l-d};};
+    const PUR=(e,name,date,unit,qty,pct,x)=>Object.assign({employeeId:e,employeeName:name,grade:'P1',variantId:'111',sku:'GST001-M',productTitle:'Tee',color:'Black',size:'M',articleName:'Tee · Black · M',date,status:'recorded',
+      billedOnPayslip:'',billedAt:null,erpStockDone:false,createdAt:Date.UTC(2026,11,9,8,0,0),enteredBy:'umair',enteredByName:'Umair'},LINE(unit,qty,pct),x||{});
+    const seed={};
+    seed['employee_purchases/EP-20261118-aaaaaaaa']=PUR('E1','Employee A','2026-11-18',2990,2,15,{articleName:'Effortless Tee · Deep Blue · M'});
+    seed['employee_purchases/EP-20261125-bbbbbbbb']=PUR('E1','Employee A','2026-11-25',9990,1,25,{sku:'GHZ004-M',articleName:'COMBAT HOODIE | BLACK — HEAVYWEIGHT FLEECE 420 WITH AN EXTREMELY LONG PRODUCT TITLE THAT MUST WRAP ONTO SEVERAL LINES · Black · M'});
+    seed['employee_purchases/EP-20261120-cccccccc']=PUR('E1','Employee A','2026-11-20',2990,1,15,{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:2541,billedOnPayslip:'old',articleName:'Effortless Tee · Mint · L'});
+    seed['employee_purchases/EP-20261015-dddddddd']=PUR('E3','Employee C','2026-10-15',2990,1,15,{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:2541,billedOnPayslip:'old',articleName:'Effortless Tee · Deep Blue · L'});
+    seed['employee_purchases/EP-20261112-eeeeeeee']=PUR('E5','Employee E','2026-11-12',4990,1,10,{sku:'GJ002-M',articleName:'Zip Jacket · Slate · M'});
+    const x=await _pcApp({page:'hrm-payroll',files:_PC_FILES.concat(['js/purchases-core.js','js/purchases.js']),seed});
+    const r1=await x.F.pindSaveSlip('E1','2026-11-16',{});
+    if(!r1||!r1.ok)throw new Error('the short-pay purchases slip was not saved: '+JSON.stringify(r1&&(r1.message||r1.code)));
+    const r3=await x.F.pindSaveSlip('E3','2026-11-01',{});
+    if(!r3||!r3.ok)throw new Error('the refund slip was not saved: '+JSON.stringify(r3&&(r3.message||r3.code)));
+    const r5=await x.F.pindSaveSlip('E5','2026-11-01',{},{approve:true});
+    if(!r5||!r5.ok)throw new Error('the paid slip was not saved: '+JSON.stringify(r5&&(r5.message||r5.code)));
+    const s5=x.F.allPayslips.find(sl=>sl.employeeId==='E5');
+    const pr=await x.F.pindMarkPaid(s5.id||s5._id,{paidOn:'2026-12-09',handedOverBy:'Owner One'});
+    if(!pr||!pr.ok)throw new Error('the slip was not marked paid: '+JSON.stringify(pr&&(pr.message||pr.code)));
+    await x.settle();
+    const a=await _pbSlip(x,'','E1','2026-11-16');
+    const b=await _pbSlip(x,'','E3','2026-11-01');
+    const c=await _pbSlip(x,'','E5','2026-11-01');
+    _pcNeed(a,[/ps-pur-item-0/,/ps-pur-item-1/,/ps-pur-credit-0/,/EXTREMELY LONG PRODUCT TITLE/,/carried to the next payslip/i],'short-pay payslip with items');
+    _pcNeed(b,[/ps-pur-credit-0/,/[Rr]efund/],'payslip with a refund');
+    _pcNeed(c,[/ps-pur-item-0/,/Zip Jacket/],'paid payslip with an item');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+a+b+c};
+  },
+  // Payroll Phase D: Employee Purchases, the Record form as UMAIR sees it (the fulfilment page's Purchases section). State A: an article picked, an employee picked,
+  // the quote ("List price / Staff discount / Employee pays", never the grade), hits with every stock warning (7 in stock, out of stock, oversold, unknown) and a long
+  // title. State B: a stale snapshot, no article picked, employee suggestions with a long name and department, and a refusal shown. State C: the read errors
+  // (articles, directory, discount) with their Retry buttons, and "no article matches".
+  'employee purchases — the Record form (Umair)':()=>{
+    const app=_pbuyApp('umair');
+    _pbuySeedForm(app);
+    app.run("_pbuy.form=Object.assign(_pbuyNewForm(),{variantId:'101',q:'tee',qty:'2',empId:'e1',note:'for his brother'});_pbuy.hits=pbuySearch(_pbuy.prod.rows,'tee');1");
+    const a=_pbuyPage(app);
+    _pbuyNeed(a,[/pbuy-hit/,/Out of stock in Shopify/,/Oversold in Shopify/,/Stock unknown/,/Staff discount 15 %/,/Employee pays/,/Record purchase/,/Employee A/],'Record form (picked)');
+    if(/P3/.test(a.replace(/GST001|GHZ004/g,'')))throw new Error('the grade P3 is on the Record form: the recorder must never see a grade');
+    _pbuySeedForm(app,{snapAgeH:40});
+    app.run("_pbuy.form=Object.assign(_pbuyNewForm(),{q:'hood',qty:'1',empQ:'employee'});_pbuy.hits=pbuySearch(_pbuy.prod.rows,'hood');_pbuy.ehits=_pbuy.dir.rows.slice();"
+      +"_pbuy.msg={kind:'err',text:'The price changed while you were recording: the article now costs Rs 3,490. Pick it again to see the new price.'};1");
+    const b=_pbuyPage(app);
+    _pbuyNeed(b,[/Stock \d+ (h|days) old/,/Stitching And Finishing/,/pbuy-err/],'Record form (stale stock, suggestions, refusal)');
+    _pbuySeedForm(app);
+    app.run("_pbuy.prod.state='error';_pbuy.prod.err='shopify_products: could not be read or written — republish firestore.rules from the repo file (the Phase D block), then retry.';"
+      +"_pbuy.dir={state:'error',rows:null,err:'staff_directory: failed (offline).'};_pbuy.ladder={state:'none',ladder:null,err:'The staff discount list has not been published yet.'};"
+      +"_pbuy.form=Object.assign(_pbuyNewForm(),{q:'zzz'});1");
+    const c=_pbuyInner(app);
+    _pbuyNeed(c,[/could not be read/,/Retry/],'Record form (read errors)');
+    _pbuySeedForm(app);
+    app.run("_pbuy.form=Object.assign(_pbuyNewForm(),{q:'zzzz'});_pbuy.hits=[];_pbuy.ehits=[];1");
+    const d=_pbuyPage(app);
+    _pbuyNeed(d,[/No article matches/],'Record form (no hit)');
+    return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+a+'<hr>'+b+'<hr>'+c+'<hr>'+d);
+  },
+  // ...the Recent tab as an OWNER: every status chip, a credit open and one applied, the "Put stock back in ERP" chip, a long name wrapped, the leavers' warning, the
+  // offline-copy and capped warnings, the Void box open on a purchase (with the credit text for a billed one), a refused read, and an empty list.
+  'employee purchases — Recent purchases (owner)':()=>{
+    const app=_pbuyApp('afnan');
+    _pbuySeedForm(app);
+    const rows=_pbuyRows();
+    _pbuySeedList(app,rows,{fromCache:true,truncated:true});
+    app.run("_pbuy.tab='recent';_pbuy.dir.rows=_pbuy.dir.rows.concat([{employeeId:'e9',name:'Employee Z Former',department:'Packing',designation:'Packer',grade:'P1',active:false}]);1");
+    const a=_pbuyPage(app);
+    _pbuyNeed(a,[/Waiting for payslip/,/On payslip/,/Void<\/span>/,/Credit .*open/,/Credit .*applied/,/Put stock back in ERP/,/Staff who left/,/offline copy/,/Only the newest/,/Void…/],'Recent (owner)');
+    _pbuySeedList(app,rows);
+    app.run("_pbuy.voidId="+JSON.stringify(rows[2]._id)+";_pbuy.voidReason='returned by the employee, unworn — a long reason that has to wrap inside the box without pushing anything off the card';1");
+    const b=_pbuyPage(app);
+    _pbuyNeed(b,[/already on a payslip/,/pbuy-void-reason/,/Void this purchase/],'Recent (void box, billed)');
+    app.run("_pbuy.voidId="+JSON.stringify(rows[0]._id)+";1");
+    const b2=_pbuyPage(app);
+    _pbuyNeed(b2,[/has not been billed yet/],'Recent (void box, not billed)');
+    app.run("_pbuy.voidId='';_pbuy.list={state:'error',rows:[],err:'employee_purchases: could not be read or written — republish firestore.rules from the repo file (the Phase D block), then retry.',truncated:false,fromCache:false,at:Date.now()};1");
+    const c=_pbuyInner(app);
+    _pbuyNeed(c,[/could not be read/,/Retry/],'Recent (read error)');
+    _pbuySeedList(app,[]);
+    const d=_pbuyPage(app);
+    _pbuyNeed(d,[/No purchases recorded yet/],'Recent (empty)');
+    return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+a+'<hr>'+b+'<hr>'+b2+'<hr>'+c+'<hr>'+d);
+  },
+  // ...the ERP stock tab: as an OWNER (the red "not confirmed for more than 2 days" banner, the to-do list with an overdue one, the put-back list), as UMAIR (the same lists
+  // with the Done in ERP buttons) and as MUSTAFA (a read-only note: he sees the lists but cannot confirm).
+  'employee purchases — ERP stock lists and the overdue banner':()=>{
+    const rows=_pbuyRows();
+    const out=['afnan','umair','mustafa'].map(who=>{
+      const app=_pbuyApp(who);
+      _pbuySeedForm(app);
+      _pbuySeedList(app,rows);
+      app.run("_pbuy.tab='erp';1");
+      const h=_pbuyPage(app);
+      _pbuyNeed(h,[/Stock to deduct in the ERP/,/Stock to put back in the ERP/,/pbuy-rowc/],'ERP stock ('+who+')');
+      if(who==='afnan')_pbuyNeed(h,[/not been confirmed in the ERP for more than 2 days/,/window\.pbuyErpDone/,/window\.pbuyErpBack/],'ERP stock (owner)');
+      if(who==='umair')_pbuyNeed(h,[/window\.pbuyErpDone/],'ERP stock (Umair)');
+      if(who==='mustafa'){_pbuyNeed(h,[/read-only view/],'ERP stock (Mustafa)');if(/window\.pbuyErp(Done|Back)/.test(h))throw new Error('Mustafa is offered a Done in ERP button: only Umair and the owners confirm');}
+      return h;
+    });
+    return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+out.join('<hr>'));
+  },
+  // Payroll Phase D (D15 / D16): Inventory Intel as the FULFILMENT role (Umair): units only. The tab bar (no Weekly Close / Advanced / Ignored), Today, Needs Attention
+  // (a row opened: its situation view), the Articles explorer and the SKU table. NOT ONE rupee figure or revenue word is drawn; the same seed as an owner draws them.
+  'inventory intel — as the fulfilment role (units only, no money)':()=>{
+    const mkApp=(role,u)=>{const app=loadApp({files:['js/shopify.js'],session:{uid:'u9',u,name:u,role},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});_naSeed(app);return app;};
+    const reset='_siNaSel="";_siNaBand="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={critical:true,act:true,watch:true};_siAxOvSit="";_siAxModeSel="overview";_siAxSel="";_siAxCmp=[];';
+    const MONEY=/PKR|\bRs[ .\d]|[Rr]evenue|[Cc]ash tied|at stake|[Ii]nventory [Vv]alue/;
+    const app=mkApp('fulfillment','umair'),own=mkApp('owner','afnan');
+    const draw=(a,sec,sub)=>{a.run(reset+'_siSection='+JSON.stringify(sec)+';_siSub='+JSON.stringify(sub||'')+';1');return a.run('_siTabBar()+_siRenderSection(_siComputeMetrics(),_siComputeSkuTable())');};
+    let html='';
+    [['today',''],['attention',''],['articles',''],['skutable',''],['today','weekly'],['today','advanced'],['today','ignored']].forEach(([sec,sub])=>{
+      const h=draw(app,sec,sub);
+      if(MONEY.test(h))throw new Error('the fulfilment role is shown money on '+sec+(sub?' / '+sub:'')+': '+(MONEY.exec(h)||[''])[0]);
+      html+='<div id="si-content" class="si-ful-frag">'+h+'</div>';
+    });
+    // a Needs Attention row opened: its situation view
+    app.run(reset+'_siSection="attention"');
+    const code=app.run('(()=>{const i=_siNaState().issues[0];return i?i.code:"";})()');
+    if(code){app.run('_siNaSel='+JSON.stringify(code));const h=app.run('_siNaSectionHtml()');if(MONEY.test(h))throw new Error('the fulfilment role is shown money in a situation view: '+(MONEY.exec(h)||[''])[0]);html+='<div id="si-content">'+h+'</div>';}
+    if(!MONEY.test(draw(own,'today',''))&&!MONEY.test(draw(own,'attention','')))throw new Error('the owner view of the same seed shows no money: this fragment would prove nothing');
+    return Promise.resolve(html);
   },
   // Phase A (Dec 2026), the duplicate-record cleanup tool (js/hrm-cleanup.js): the modal's three steps. The real module over ph-dom.js; the plan is the
   // real hclPlan over a fake snapshot. States: the dry run with its counts, the lists and the confirm step (button off); the confirm step with the

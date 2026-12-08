@@ -25,6 +25,11 @@
    purchasing deduction retired", and a warning while an EARLIER period of the person is still unpaid. Recalculate (and a refused
    approval) first re-read the person's payslips from the server so the carried amounts are the ones the writer will work out.
    A payslip made before Phase C (no deductionDetail.order) is shown exactly as it always was; the screen adds no money logic.
+   PHASE D (js/purchases-core.js loaded). The preview and a recalculation are made with ctx.purchases: the person's employee purchases are
+   read from the SERVER when the screen opens and on Recalculate (_pslipLoadPurchases; a failed read is said on the screen, and the writer
+   refuses anyway), itemised by js/payroll-individual.js pindPurPlan. The Purchases block lists each purchase (date, article, quantity x
+   price, discount, pay), what was carried in, the credits for voided purchases, what could not be taken, and the refund paid with the
+   payslip; a refund is also a line of the net. A payslip made before purchases were itemised is shown as it always was.
 
    Everything from data goes in through textContent (never an HTML string). The one exception is the "applied when paid" block,
    which hrm.js's _payAppliedBlockHTML builds with every stored string already run through _hrmEsc.
@@ -206,9 +211,25 @@ function _pslipDedCtx(st){
   const paid=(Array.isArray(allPayslips)?allPayslips:[]).filter(x=>x&&x.employeeId===st.empId&&x.status==='paid');
   return{deductionPolicy:ppolPolicy(src),carryIn:ppolCarryIn(paid,Object.assign({},st.period,{employeeId:st.empId}))};
 }
+// Phase D: the itemised purchases and credits for the preview (from the server read in st.purRecs; nothing until it was read). A list that
+// cannot be itemised (a purchase with bad figures, too many lines) leaves the preview without purchases and says why on the screen.
+function _pslipPurCtx(st,ded){
+  st.purNote='';
+  if(!ded||!ded.deductionPolicy||typeof pindPurPlan!=='function'||typeof pindPurActive!=='function'||!pindPurActive(ded)||!Array.isArray(st.purRecs)||!st.period)return{};
+  try{return{purchases:pindPurPlan(st.purRecs,st.empId,st.period.periodEnd).ctx};}
+  catch(e){st.purNote=(e&&e.message)||'The purchases could not be itemised.';return{};}
+}
+// Read this person's purchases from the server into the screen (never throws): st.purRecs = the records, or null with st.purError saying why.
+async function _pslipLoadPurchases(st){
+  st.purRecs=null;st.purError='';
+  if(!st.can||typeof _pindFetchPurchases!=='function'||typeof pindPurActive!=='function'||!pindPurActive(_pslipDedCtx(st)))return;
+  try{st.purRecs=await _pindFetchPurchases(st.empId);}
+  catch(e){st.purRecs=null;st.purError=(e&&e.message)||'The purchases could not be read.';}
+}
 function _pslipCompute(st){
+  const ded=_pslipDedCtx(st);
   const ctx=Object.assign({today:_pslipToday(),loans:(Array.isArray(allLoans)?allLoans:[]).filter(l=>l&&l.employeeId===st.empId),
-    user:{u:session.u,name:session.name},now:Date.now(),rev:((st.slip&&Number(st.slip.rev))||0)+1,existing:st.slip||null,failedDays:st.failedDays},_pslipDedCtx(st));
+    user:{u:session.u,name:session.name},now:Date.now(),rev:((st.slip&&Number(st.slip.rev))||0)+1,existing:st.slip||null,failedDays:st.failedDays},ded,_pslipPurCtx(st,ded));
   const emp=Object.assign({},st.emp,{provisional:_isProvisionalJoinDate(st.emp)});
   return pcoreComputeSlip(emp,st.att,_pslipPolicy(),st.period,st.input,ctx);
 }
@@ -393,6 +414,29 @@ function _pslipCarryFromText(id){
   const p=sl?_payDocPeriod(sl):null;
   return p&&p.label?' (from '+p.label+')':'';
 }
+// The itemised purchases of a payslip (Phase D): one row per purchase, the credits, what could not be taken, the refund. Every string goes
+// in through textContent. A payslip not made with them says so; without js/purchases-core.js the old note stays.
+function _pslipPaintPurchases(st,v){
+  const r=st.refs,P=v.pur,d=v.d;
+  if(typeof pbuySlipItems!=='function'){r.purRows.appendChild(_pslipNote('Itemised purchases arrive with the purchases module.'));return;}
+  if(P.itemsTotal===undefined){
+    r.purRows.appendChild(_pslipNote((st.kind==='draft'||st.kind==='preview')&&st.can?'These figures do not include itemised purchases yet — Recalculate to add them.':'This payslip was made before purchases were itemised.'));
+  }else{
+    const items=Array.isArray(P.items)?P.items:[],credits=Array.isArray(P.credits)?P.credits:[];
+    if(!items.length&&!credits.length&&!_pslipNum(d.purchaseRefund)){const n=_pslipNote('No purchases to bill on this payslip.');n.id='ps-purchases-none';r.purRows.appendChild(n);}
+    items.forEach((it,i)=>{
+      const q=_pslipNum(it&&it.qty),pc=_pslipNum(it&&it.discountPct);
+      const label=[it&&it.date,it&&it.articleName].filter(Boolean).join(' · ')+' · '+q+' × '+_hrmFmtPKR(it&&it.unitPrice)+(pc>0?' · '+pc+'% off (− '+_hrmFmtPKR(it&&it.discount)+')':'');
+      const row=_pslipRow(label,_hrmFmtPKR(it&&it.finalPrice));row.id='ps-pur-item-'+i;r.purRows.appendChild(row);
+    });
+    credits.forEach((c,i)=>{
+      const row=_pslipRow('Credit for a voided purchase: '+((c&&c.articleName)||'purchase'),'− '+_hrmFmtPKR(c&&c.amount));row.id='ps-pur-credit-'+i;r.purRows.appendChild(row);
+    });
+    if(_pslipNum(P.refund)>0){const row=_pslipRow('Refund paid with this payslip','+ '+_hrmFmtPKR(P.refund));row.id='ps-pur-refund';r.purRows.appendChild(row);}
+  }
+  if(st.purError&&(st.kind==='preview'||st.kind==='draft')){const n=_pslipNote('Purchases could not be read, so they are not in these figures: '+st.purError,'pslip-warn');n.id='ps-pur-error';n.setAttribute('role','alert');r.purRows.appendChild(n);}
+  if(st.purNote&&(st.kind==='preview'||st.kind==='draft')){const n=_pslipNote(st.purNote,'pslip-warn');n.id='ps-pur-note';n.setAttribute('role','alert');r.purRows.appendChild(n);}
+}
 function _pslipPaintDeductions(st,v){
   const r=st.refs,d=v.d;
   if(r.dedBlocks)_pslipOrderBlocks(r,v);
@@ -448,7 +492,7 @@ function _pslipPaintDeductions(st,v){
     if(_pslipNum(v.pur.due)>0||_pslipNum(d.purchasingDeduction)>0)r.purRows.appendChild(_pslipRow('Due on this payslip',_pslipMoney(v.pur.due)));
     if(_pslipNum(v.pur.short)>0){const n=_pslipNote(_hrmFmtPKR(v.pur.short)+' could not be taken because the pay is not enough — it is carried to the next payslip.','pslip-warn');n.id='ps-purchases-short';r.purRows.appendChild(n);}
   }
-  r.purRows.appendChild(_pslipNote('Itemised purchases arrive with the purchases module.'));
+  _pslipPaintPurchases(st,v);
   _pslipSumLine(r.othSum,'Other','- '+_hrmFmtPKR(d.otherDeductions));
   r.othRows.textContent='';
   if(!r.otherInput){
@@ -475,6 +519,7 @@ function _pslipPaintNet(st,v){
   const d=v.d,n=st.refs.net;n.textContent='';
   n.appendChild(_pslipRow('After attendance',_hrmFmtPKR(d.grossSalary)));
   n.appendChild(_pslipRow('Deductions','- '+_hrmFmtPKR(d.totalDeductions)));
+  if(_pslipNum(d.purchaseRefund)>0){const rr=_pslipRow('Purchase refund (credit for a voided purchase)','+ '+_hrmFmtPKR(d.purchaseRefund));rr.id='ps-net-refund';n.appendChild(rr);}
   const big=_pslipEl('div','pslip-net');
   big.appendChild(_pslipEl('span','pslip-net-label','NET PAYABLE · صافی قابل ادائیگی'));
   const amt=_pslipEl('span','pslip-net-amt',_hrmFmtPKR(d.netPayable));amt.id='ps-net';
@@ -772,6 +817,7 @@ async function _pslipRefreshAfterChange(st){
     await _pslipRefreshSlips(st);
     if(st.closed)return;
     await _pslipLoadAtt(st,true);
+    await _pslipLoadPurchases(st);
     if(st.closed)return;
     _pslipRecompute(st);
     _pslipRender(st);
@@ -811,6 +857,7 @@ async function _pslipRecalc(st){
     await _pslipRefreshSlips(st);
     if(st.closed)return;
     await _pslipLoadAtt(st,true);
+    await _pslipLoadPurchases(st);
     if(st.closed)return;
     _pslipRecompute(st);
     _pslipSetBusy(st,false);
@@ -898,8 +945,13 @@ async function pslipOpen(opts){
   if(st.kind==='preview'){
     box.appendChild(_pslipEl('div','pslip-loading','Calculating the payslip…'));
     try{await _pslipLoadAtt(st,false);}catch(e){st.attError=(e&&e.message)||'read failed';}
+    await _pslipLoadPurchases(st);
     if(st.closed||_pslipSeq!==st.seq)return false;
     _pslipRecompute(st);
+  }else if(st.kind==='draft'&&st.can){
+    // a draft is shown as stored, but it is recalculated on the first edit and on Approve: those need the person's purchases
+    await _pslipLoadPurchases(st);
+    if(st.closed||_pslipSeq!==st.seq)return false;
   }
   _pslipRender(st);
   return true;

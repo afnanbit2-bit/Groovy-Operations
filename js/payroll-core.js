@@ -27,7 +27,9 @@
      pcoreGradeFor(amount,paygrades)               the grade key whose band holds the amount, or ''
      pcoreComputeSlip(emp,att,pol,period,input,ctx)  the payslip document fields (see the function)
      pcoreValidatePaid(input,slip,today)           checks "paid on" and "handed over by"
-     pcoreSeenOf(doc)                              the money figures an approval is judged on (PCORE_SEEN_KEYS)
+     pcoreSeenOf(doc)                              the money figures an approval is judged on (PCORE_SEEN_KEYS; Phase C adds loanShort /
+                                                   purchasesShort, Phase D purchaseItems / purchaseCredits / purchaseRefund, each only when the
+                                                   document holds them: PCORE_SEEN_EXTRA, PCORE_SEEN_PUR)
      PCORE_LOAN_CALC_FIELDS, pcoreLoanIsLegacy(loan)
 */
 
@@ -445,6 +447,10 @@ const PCORE_SEEN_KEYS=['grossSalary','absentDeduction','manualDeduction','advanc
    (deductionDetail.loan.short / .purchases.short); an approver is judged on it too. A payslip from before Phase C carries
    neither, so for it pcoreSeenOf returns exactly the nine keys above. */
 const PCORE_SEEN_EXTRA=[['loanShort','loan'],['purchasesShort','purchases']];
+/* Phase D: a payslip made with the itemised purchases (ctx.purchases) is also judged on what it itemised: the total of the purchases
+   on it, the total of the credits for voided purchases on it, and the refund it pays out. Present on the seen figures ONLY when the
+   document holds them (a payslip made without ctx.purchases has exactly the keys it had before). */
+const PCORE_SEEN_PUR=['purchaseItems','purchaseCredits','purchaseRefund'];
 function pcoreSeenOf(doc){
   const o={};
   PCORE_SEEN_KEYS.forEach(k=>{
@@ -456,6 +462,10 @@ function pcoreSeenOf(doc){
     const part=dd&&dd[pair[1]]&&typeof dd[pair[1]]==='object'?dd[pair[1]]:null;
     if(part&&part.short!==undefined)o[pair[0]]=Math.round(Number(part.short)||0);
   });
+  const pp=dd&&dd.purchases&&typeof dd.purchases==='object'?dd.purchases:null;
+  if(pp&&pp.itemsTotal!==undefined)o.purchaseItems=Math.round(Number(pp.itemsTotal)||0);
+  if(pp&&pp.creditsTotal!==undefined)o.purchaseCredits=Math.round(Number(pp.creditsTotal)||0);
+  if(doc&&doc.purchaseRefund!==undefined)o.purchaseRefund=Math.round(Number(doc.purchaseRefund)||0);
   return o;
 }
 
@@ -479,6 +489,43 @@ function _pcoreDedPolicy(ctx){
 }
 // A whole number >= 0 from anything (negative, text, NaN = 0).
 function _pcoreInt0(v){const n=Math.round(Number(v));return isFinite(n)&&n>0?n:0;}
+/* Phase D: the itemised purchases a caller hands over (ctx.purchases = {items,credits[,itemsTotal,creditsTotal]}), checked and cut down
+   to the fields a payslip stores. Returns null when ctx.purchases is not an object (the branch is then not taken at all) or
+   {items,credits,itemsTotal,creditsTotal,bad:[message]}: `bad` lists everything that was wrong, and the caller makes each one a problem
+   so a writer refuses (nothing is ever guessed or silently dropped):
+     item    {id,date,articleName,sku,qty,unitPrice,listTotal,discountPct,discount,finalPrice}  ints >= 0, qty >= 1, finalPrice =
+             listTotal - discount, id a non-empty string, no id twice (the person's grade is NOT stored on the payslip)
+     credit  {id,articleName,amount}  amount an int > 0, no id twice
+   The totals are worked out here from the lists; a total the caller also passed must equal it. */
+function _pcorePurIn(v){
+  if(!v||typeof v!=='object')return null;
+  const bad=[];
+  const str=(x,n)=>String(x==null?'':x).slice(0,n);
+  const whole=x=>typeof x==='number'&&isFinite(x)&&Math.floor(x)===x;
+  const items=[],credits=[];
+  const seenIds=new Set();
+  const listOf=(x,what)=>{if(x===undefined)return[];if(Array.isArray(x))return x;bad.push('the '+what+' list is not a list');return[];};
+  listOf(v.items,'purchases').forEach(it=>{
+    if(!it||typeof it!=='object'||typeof it.id!=='string'||!it.id){bad.push('a purchase has no id');return;}
+    if(seenIds.has('p:'+it.id)){bad.push('purchase '+it.id+' is listed twice');return;}
+    seenIds.add('p:'+it.id);
+    const n=['qty','unitPrice','listTotal','discountPct','discount','finalPrice'];
+    if(n.some(k=>!whole(it[k])||it[k]<0)||it.qty<1||it.finalPrice<1||it.discountPct>100||it.finalPrice!==it.listTotal-it.discount||it.listTotal!==it.unitPrice*it.qty){bad.push('purchase '+it.id+' has figures that do not add up');return;}
+    items.push({id:it.id,date:str(it.date,10),articleName:str(it.articleName,200),sku:str(it.sku,80),qty:it.qty,unitPrice:it.unitPrice,listTotal:it.listTotal,
+      discountPct:it.discountPct,discount:it.discount,finalPrice:it.finalPrice});
+  });
+  listOf(v.credits,'credits').forEach(c=>{
+    if(!c||typeof c!=='object'||typeof c.id!=='string'||!c.id){bad.push('a credit has no id');return;}
+    if(seenIds.has('c:'+c.id)){bad.push('credit '+c.id+' is listed twice');return;}
+    seenIds.add('c:'+c.id);
+    if(!whole(c.amount)||c.amount<1){bad.push('credit '+c.id+' has no whole-rupee amount');return;}
+    credits.push({id:c.id,articleName:str(c.articleName,200),amount:c.amount});
+  });
+  const itemsTotal=items.reduce((a,x)=>a+x.finalPrice,0),creditsTotal=credits.reduce((a,x)=>a+x.amount,0);
+  if(v.itemsTotal!==undefined&&v.itemsTotal!==itemsTotal)bad.push('the purchases total ('+v.itemsTotal+') is not the sum of the purchases ('+itemsTotal+')');
+  if(v.creditsTotal!==undefined&&v.creditsTotal!==creditsTotal)bad.push('the credits total ('+v.creditsTotal+') is not the sum of the credits ('+creditsTotal+')');
+  return{items,credits,itemsTotal,creditsTotal,bad};
+}
 /* What the loan side of one person looks like, from their loan records (ctx.loans = this person's records; anything that is
    not an array = "the loans were not loaded").
      monthly   the scheduled MONTHLY installment: a person with an active calculated (non-legacy) loan is taken from that loan's
@@ -528,7 +575,14 @@ function _pcoreLoanSide(emp,loans,empId){
          deductionPolicy (js/payroll-policy.js ppolPolicy output: switches on the order "other" first, then the policy's order of
            advance / loan / purchases, short pay carried to the next payslip, calculated-loan installments, the flat purchasing
            figure retired), carryIn (ppolCarryIn's {loan,purchases,fromSlipId}), purchasesDue (itemised purchases, whole rupees),
-         flatPurchasing (true keeps the profile's flat purchasing figure as part of the purchases due)}.
+         flatPurchasing (true keeps the profile's flat purchasing figure as part of the purchases due),
+         Phase D (only read WITH deductionPolicy; without `purchases` every figure is exactly Phase C's):
+         purchases {items,credits}: the person's itemised staff purchases to bill on this payslip (js/purchases-core.js pbuySlipItems) and the
+           credits for purchases voided after they were billed (pbuySlipCredits). They replace purchasesDue: the purchases due is the items
+           plus what the last payslip left unpaid, less the credits (pbuyPurchasesDue); credits beyond what is due are paid out as
+           `purchaseRefund`, which is added to the net and is not available to the advance, the loan or the purchases. The payslip then
+           carries purchaseIds, creditIds and, when above 0, purchaseRefund, and deductionDetail.purchases the itemised lines and totals.
+           Anything wrong in the lists is a problem (purchases-invalid, purchases-core-missing, purchases-core-mismatch), never a guess.}.
    Money, in order, each line rounded once: base = pay of the period; absent = round(absent days x daily rate), capped at base;
    manual = round(days x daily rate), capped so absent + manual <= base (manual is reduced first); gross = base - absent -
    manual; available = gross - purchasing - other; advance = min(balance, available); loan = min(installment, balance,
@@ -658,7 +712,22 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     const loanDue=side.pausedOnly?0:Math.min(loanBefore,loanScheduled+carryLoan,recCap);
     const flatKept=ctx.flatPurchasing===true;
     const flatDue=flatKept?row.purchasingDeduction:0;
-    const purDue=_pcoreInt0(ctx.purchasesDue)+carryPur+flatDue;
+    let purDue=_pcoreInt0(ctx.purchasesDue)+carryPur+flatDue,purOut=null;
+    // Phase D: the itemised purchases and credits (pbuyPurchasesDue is THE definition of what they make due, js/purchases-core.js).
+    const purIn=_pcorePurIn(ctx.purchases);
+    if(purIn){
+      purIn.bad.forEach(m=>bad('purchases-invalid','purchases',m));
+      const r=typeof pbuyPurchasesDue==='function'?pbuyPurchasesDue(purIn.itemsTotal,carryPur,purIn.creditsTotal,flatDue):null;
+      const ok0=x=>typeof x==='number'&&isFinite(x)&&Math.floor(x)===x&&x>=0;
+      const grossDue=purIn.itemsTotal+carryPur+flatDue;
+      if(!r)bad('purchases-core-missing','purchases','The purchases could not be worked out (js/purchases-core.js is not loaded). Reload the page.');
+      else if(!(r.ok!==false&&ok0(r.due)&&ok0(r.creditsOffset)&&ok0(r.refund)&&r.creditsOffset===Math.min(purIn.creditsTotal,grossDue)&&r.due===grossDue-r.creditsOffset&&r.creditsOffset+r.refund===purIn.creditsTotal))
+        bad('purchases-core-mismatch','purchases','The purchases figures do not add up (due '+r.due+', credits offset '+r.creditsOffset+', refund '+r.refund+'). Nothing was saved.');
+      else if(!purIn.bad.length){
+        purDue=r.due;
+        purOut={items:purIn.items,itemsTotal:purIn.itemsTotal,credits:purIn.credits,creditsTotal:purIn.creditsTotal,creditsOffset:r.creditsOffset,refund:r.refund};
+      }
+    }
     const alloc=ppolAllocate(available,{advance:{due:advanceBefore},loan:{due:loanDue},purchases:{due:purDue}},dpol);
     advanceDeduction=alloc.advance.taken;
     loanDeduction=alloc.loan.taken;
@@ -666,10 +735,12 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     // a paused loan asks for nothing now, but what an earlier payslip left unpaid is not forgiven: it waits for the resume
     const loanShort=side.pausedOnly?Math.min(carryLoan,loanBefore):alloc.loan.short;
     ded={order:alloc.order,side,flatKept,flatDue,carryLoan,carryPur,carryFrom:String(carry.fromSlipId||''),loanDue,purDue,
-      advance:alloc.advance,loan:Object.assign({},alloc.loan,{short:loanShort}),purchases:alloc.purchases};
+      advance:alloc.advance,loan:Object.assign({},alloc.loan,{short:loanShort}),purchases:alloc.purchases,pur:purOut};
   }
   const totalDeductions=advanceDeduction+loanDeduction+purchasingDeduction+otherDeductions;
-  const netPayable=Math.max(0,Math.round(grossSalary-totalDeductions));
+  // Phase D: a refund (credits above everything due) is paid out ON TOP of the net: it was never available to the three deductions.
+  const purRefund=ded&&ded.pur?ded.pur.refund:0;
+  const netPayable=Math.max(0,Math.round(grossSalary-totalDeductions))+purRefund;
 
   // attendance snapshot
   const failed=[];
@@ -704,7 +775,9 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     Object.assign(deductionDetail.loan,{scheduled:loanScheduled,carriedIn:ded.carryLoan,due:ded.loanDue,short:ded.loan.short,
       calc:ded.side.calc,source:ded.side.source});
     if(ded.side.pausedOnly)deductionDetail.loan.paused=true;
-    deductionDetail.purchases={flat:ded.flatDue,flatRetired:!ded.flatKept,items:[],carriedIn:ded.carryPur,due:ded.purDue,short:ded.purchases.short};
+    deductionDetail.purchases={flat:ded.flatDue,flatRetired:!ded.flatKept,items:ded.pur?ded.pur.items:[],carriedIn:ded.carryPur,due:ded.purDue,short:ded.purchases.short};
+    if(ded.pur)Object.assign(deductionDetail.purchases,{itemsTotal:ded.pur.itemsTotal,credits:ded.pur.credits,creditsTotal:ded.pur.creditsTotal,
+      creditsOffset:ded.pur.creditsOffset,refund:ded.pur.refund});
     deductionDetail.carryIn={loan:ded.carryLoan,purchases:ded.carryPur,fromSlipId:ded.carryFrom};
     const flags=[];
     if(ded.advance.short>0)flags.push('advance-carried');
@@ -741,6 +814,12 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     otherNote:otherDeductions>0?otherNote:'',
     attendance,deductionDetail
   };
+  // Phase D: which purchases and credits this payslip itemised (mark paid bills exactly these), and the refund it pays out.
+  if(ded&&ded.pur){
+    doc.purchaseIds=ded.pur.items.map(x=>x.id);
+    doc.creditIds=ded.pur.credits.map(x=>x.id);
+    if(ded.pur.refund>0)doc.purchaseRefund=ded.pur.refund;
+  }
   Object.defineProperty(doc,'problems',{value:problems,enumerable:false,writable:true,configurable:true});
   return doc;
 }

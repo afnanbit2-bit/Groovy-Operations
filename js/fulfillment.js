@@ -45,7 +45,7 @@ let _fulfillActiveRows={d:FULFILL_DISPATCH_ROWS,r:FULFILL_RETURN_ROWS};
 // ── Module state ──
 let fulfillReports=[];          // cached docs, newest first
 let fulfillReportsLoaded=false;
-let _fulfillSection='reporting';// 'reporting' (manual daily) | 'postex' (courier API) | 'accounts' (js/warehouse-sales.js)
+let _fulfillSection='reporting';// 'reporting' (manual daily) | 'postex' (courier API) | 'accounts' (js/warehouse-sales.js) | 'purchases' (js/purchases.js)
 let _fulfillTab='analytics';    // reporting sub-tab: 'analytics' | 'entry' | 'log'
 let _fulfillRangeKey='30d';     // active range preset key (or 'custom')
 let _fulfillFrom=null;          // custom-range start (ISO) — used when key==='custom'
@@ -390,6 +390,7 @@ function _canEditFulfillment(){return _canViewFulfillment();}
 window.showFulfillTab=function(tab){
   if(tab==='postex'){_fulfillSection='postex';}
   else if(tab==='accounts'&&_fulfillCanAccounts()){_fulfillSection='accounts';}
+  else if(tab==='purchases'&&_fulfillCanPurchases()){_fulfillSection='purchases';}
   else{_fulfillSection='reporting';_fulfillTab=(['entry','log'].includes(tab)?tab:'analytics');}
   // No .then/.catch here: the render marks the nav itself (see
   // renderFulfillmentPage), and a render that THROWS must stay an unhandled
@@ -401,10 +402,14 @@ window.showFulfillTab=function(tab){
 // and the owners' — managers see Courier Performance but not this. typeof-
 // guarded: a build without that file shows the page exactly as before.
 function _fulfillCanAccounts(){return typeof whsCanView==='function'&&whsCanView();}
+// The Purchases section (employee purchases, js/purchases.js — Phase D): Umair, Mustafa and the owners, by USERNAME (Arfat shares the
+// manager role and gets nothing). typeof-guarded, fails closed: a build without that file shows the page exactly as before.
+function _fulfillCanPurchases(){return typeof pbuyCanSee==='function'&&pbuyCanSee();}
 // Every tab here is one page id ('fulfillment'), so showPage can only ever
 // light the first button. Light the one that matches what is on screen.
 function _fulfillMarkNav(){
   const key=_fulfillSection==='accounts'?'fulfillment-accounts'
+    :_fulfillSection==='purchases'?'fulfillment-purchases'
     :_fulfillSection==='reporting'&&_fulfillTab==='entry'?'fulfillment-entry'
     :_fulfillSection==='reporting'&&_fulfillTab==='log'?'fulfillment-log':'fulfillment';
   const btn=document.querySelector(`#mob-nav [data-mob-id="${key}"]`);
@@ -412,8 +417,11 @@ function _fulfillMarkNav(){
     document.querySelectorAll('#mob-nav .mob-nav-btn').forEach(b=>b.classList.remove('active'));
     btn.classList.add('active');
   }
-  const acc=document.getElementById('nav-fulfillment-accounts'),cp=document.getElementById('nav-fulfillment');
-  if(acc&&cp){acc.classList.toggle('on',key==='fulfillment-accounts');cp.classList.toggle('on',key!=='fulfillment-accounts');}
+  const acc=document.getElementById('nav-fulfillment-accounts'),cp=document.getElementById('nav-fulfillment'),pur=document.getElementById('nav-fulfillment-purchases');
+  const on=(el,v)=>{if(el)el.classList.toggle('on',v);};
+  on(cp,key!=='fulfillment-accounts'&&key!=='fulfillment-purchases');on(acc,key==='fulfillment-accounts');on(pur,key==='fulfillment-purchases');
+  // On a phone the Log tab lives behind More (Phase D's five-button bar), so light More while it is on screen.
+  if(!btn&&key==='fulfillment-log'){const more=document.querySelector('#mob-nav [data-mob-id="more"]');if(more){document.querySelectorAll('#mob-nav .mob-nav-btn').forEach(b=>b.classList.remove('active'));more.classList.add('active');}}
 }
 
 // ── Data loading ──
@@ -1142,7 +1150,7 @@ function _fulfillSectionBar(){
   // flex-wrap: three segments (with Accounts) are wider than a 390px phone,
   // and an unwrapped pill pushed the last one off the screen.
   return `<div style="display:inline-flex;flex-wrap:wrap;max-width:100%;gap:3px;background:var(--soft);border-radius:12px;padding:4px;margin-bottom:16px">
-      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}
+      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}${_fulfillCanPurchases()?seg('purchases','🛍','Purchases'):''}
     </div>`;
 }
 
@@ -1172,6 +1180,15 @@ function _renderFulfillmentPage(){
     _fulfillSection='reporting';
   }
 
+  // ── Purchases section (employee purchases — js/purchases.js) ──
+  if(_fulfillSection==='purchases'){
+    if(_fulfillCanPurchases()&&typeof pbuySectionHTML==='function')
+      return `${head('Employee purchases — what staff buy at the staff price, and the stock to deduct in the ERP','Purchases')}
+        ${_fulfillSectionBar()}
+        <div id="fulfill-body">${pbuySectionHTML()}</div>`;
+    _fulfillSection='reporting';
+  }
+
   // ── PostEx section (API-driven) ──
   if(_fulfillSection==='postex'){
     _postexSchedule();  // load + fill once innerHTML is set
@@ -1193,7 +1210,7 @@ function _renderFulfillmentPage(){
 
 // Switch the primary section and re-render the whole page.
 window.switchFulfillSection=function(sec){
-  _fulfillSection=(sec==='postex'?'postex':sec==='accounts'&&_fulfillCanAccounts()?'accounts':'reporting');
+  _fulfillSection=(sec==='postex'?'postex':sec==='accounts'&&_fulfillCanAccounts()?'accounts':sec==='purchases'&&_fulfillCanPurchases()?'purchases':'reporting');
   const m=document.getElementById('main-content');
   if(m)m.innerHTML=renderFulfillmentPage();
   _fulfillMarkNav();

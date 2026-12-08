@@ -18,7 +18,7 @@
 
    WRITERS (each ONE transaction, never throw, resolve {ok,code,message,...}). Codes: forbidden, offline, missing, not-payable,
    bad-period, cycle-changed, unread, already-paid, overlap, duplicate, not-due, stale, changed, not-draft, not-approved, att-unread, busy, failed, refused,
-   plus pcoreValidatePaid's (bad-paid-on, paid-in-future, paid-before-period, no-handover, handover-too-long, bad-today) and
+   plus 'purchases-invalid' and 'too-many-purchases' (Phase D) and pcoreValidatePaid's (bad-paid-on, paid-in-future, paid-before-period, no-handover, handover-too-long, bad-today) and
    pcoreComputeSlip's problem codes (manual-days-invalid, manual-days-step, manual-days-over-cap, manual-note-required, other-invalid,
    other-note-required, other-over-pay, loan-typed-invalid).
      pindSaveSlip(empId,periodStart,input,{approve,expectedRev,cycle,seen})   cycle: the cycle of the payslip shown (refused 'cycle-changed' when
@@ -31,6 +31,13 @@
    loan / purchases, calculated-loan installments, the flat purchasing figure retired. An approval is judged on the carried shortfalls too
    (_pindSeenKeys), and approving a stored Phase C draft is refused ('changed') when an earlier payslip was paid since. Without the file the
    payslip is exactly Phase B's.
+   PHASE D (js/purchases-core.js loaded as well). A save also reads the person's employee purchases from the SERVER (_pindFetchPurchases: a
+   failed read or an offline cached answer is 'unread', nothing is written, never the page's list), itemises the recorded ones dated on or
+   before the period's last day and the open credits for voided purchases (pindPurPlan) and hands them to pcoreComputeSlip as
+   ctx.purchases; inside the transaction every itemised purchase and credit is read again and any that moved is 'stale'. More than
+   PBUY_MAX_ITEMS_PER_SLIP lines is 'too-many-purchases'. An approval is judged on the purchase totals too, and approving a stored draft is
+   refused ('changed') when the purchases it itemises are no longer exactly the ones due. Billing happens at mark paid (js/hrm.js PAY_TX_EXT).
+   Without js/purchases-core.js nothing here changes.
    VIEWS. pindRenderDue(host), pindRenderStaff(host), pindStripHTML(). CSS classes are all prefixed `pind-`.
    Not proven here: a real Firestore, a real screen. The tests drive these over an in-memory Firestore. */
 
@@ -71,7 +78,7 @@ function _pindDedCtx(slips,period,empId){
 // The figures an approval is judged on: the nine money figures and, for a payslip made with the deduction policy, the two
 // shortfalls it carries on (js/payroll-core.js PCORE_SEEN_EXTRA).
 function _pindSeenKeys(){
-  return PCORE_SEEN_KEYS.concat(typeof PCORE_SEEN_EXTRA!=='undefined'?PCORE_SEEN_EXTRA.map(x=>x[0]):[]);
+  return PCORE_SEEN_KEYS.concat(typeof PCORE_SEEN_EXTRA!=='undefined'?PCORE_SEEN_EXTRA.map(x=>x[0]):[],typeof PCORE_SEEN_PUR!=='undefined'?PCORE_SEEN_PUR:[]);
 }
 function _pindDayLabel(k){
   if(typeof k!=='string'||isNaN(_payDayNum(k)))return'—';
@@ -126,6 +133,55 @@ async function _pindFetchLoans(empId){
   catch(e){throw _pindErr('unread',"Could not read this person's loans ("+((e&&e.message)||'read failed')+') — nothing was changed.');}
   if(snap&&snap.metadata&&snap.metadata.fromCache)throw _pindErr('unread',"Could not read this person's loans (offline?) — nothing was changed. Try again once you're connected.");
   return snap.docs.map(d=>({...d.data(),_id:d.id}));
+}
+
+/* Phase D: this employee's purchases as the SERVER has them now (a single-field query, the same way payslips and loans are read). A payslip
+   itemises these, so it must never be made from a list the page holds (a purchase voided or billed on another device). A failed read or an
+   offline cached answer is 'unread'. Returns the records ({...data,_id}). */
+async function _pindFetchPurchases(empId){
+  let snap;
+  const hint=' If this keeps happening, the Firestore rules for employee purchases may not be published yet.';
+  try{snap=await getDocs(query(collection(db,'employee_purchases'),where('employeeId','==',empId)));}
+  catch(e){throw _pindErr('unread',"Could not read this person's purchases ("+((e&&e.message)||'read failed')+') — nothing was changed.'+hint);}
+  if(snap&&snap.metadata&&snap.metadata.fromCache)throw _pindErr('unread',"Could not read this person's purchases (offline?) — nothing was changed. Try again once you're connected.");
+  return snap.docs.map(d=>({...d.data(),_id:d.id}));
+}
+/* Phase D: is the purchases module in play? Only with js/purchases-core.js AND the deduction policy (the purchases ride on pcoreComputeSlip's
+   Phase C branch). Without either, a payslip is exactly Phase C's / Phase B's and the person's purchases wait. */
+function pindPurActive(dedCtx){
+  return !!(dedCtx&&dedCtx.deductionPolicy)&&typeof pbuySlipItems==='function'&&typeof pbuySlipCredits==='function';
+}
+/* The purchases and credits a payslip of `empId` ending `periodEnd` itemises, from these records (a server read): {ctx,ids,creditIds,items,credits}.
+   `ctx` is ctx.purchases for pcoreComputeSlip. Throws (code 'purchases-invalid' / 'too-many-purchases') when anything cannot be itemised
+   cleanly — a purchase with figures that do not add up is NEVER skipped silently (it would sit unbilled for ever): the owner voids it. */
+function pindPurPlan(recs,empId,periodEnd){
+  const it=pbuySlipItems(recs,empId,periodEnd),cr=pbuySlipCredits(recs,empId);
+  if(it.problem||cr.problem)throw _pindErr('purchases-invalid','The purchases of this payslip could not be worked out ('+(it.problem||cr.problem)+'). Nothing was changed.');
+  const sk=(it.skipped||[]).concat(cr.skipped||[]);
+  if(sk.length)throw _pindErr('purchases-invalid','These purchases cannot be put on a payslip: '+sk.slice(0,4).map(x=>(x.id||'(no id)')+' ('+x.why+')').join(', ')+(sk.length>4?' …':'')+'. An owner must void them first (Employee Purchases). Nothing was changed.');
+  if(it.tooMany||(typeof pbuyTooMany==='function'&&pbuyTooMany(it.items,cr.credits)))
+    throw _pindErr('too-many-purchases','This payslip would carry '+(it.items.length+cr.credits.length)+' purchase lines, more than one payment can bill ('+(typeof PBUY_MAX_ITEMS_PER_SLIP!=='undefined'?PBUY_MAX_ITEMS_PER_SLIP:18)+'). Nothing was changed. Ask for some to be voided or billed first.');
+  return{ctx:{items:it.items,itemsTotal:it.itemsTotal,credits:cr.credits,creditsTotal:cr.total},ids:it.ids,creditIds:cr.ids,items:it.items,credits:cr.credits};
+}
+/* Phase D (called by js/hrm.js _payMarkPaidTx before its transaction, for a payslip made with the deduction policy): how many purchases of this person
+   are still owed — recorded and not billed, dated on or before `periodEnd`, plus credits not applied yet — read from the SERVER. null when the
+   purchases module is not loaded (nothing changes). A failed read throws 'unread' (the payment is refused: it cannot be judged on a guess). */
+async function pindPurPending(empId,periodEnd){
+  if(typeof pbuySlipItems!=='function'||typeof pbuySlipCredits!=='function')return null;
+  const recs=await _pindFetchPurchases(empId);
+  const n=recs.filter(p=>p&&p.employeeId===empId&&(
+    (p.status==='recorded'&&(typeof p.date!=='string'||typeof periodEnd!=='string'||p.date<=periodEnd))||(p.status==='void'&&p.creditOpen===true))).length;
+  return{pending:n};
+}
+// Does a stored payslip itemise something other than `plan` (pindPurPlan's answer for NOW)? A slip with no purchaseIds at all was made without
+// the purchases lists: it differs only when something would be itemised now.
+function pindPurDiffers(slip,plan){
+  const had=Array.isArray(slip&&slip.purchaseIds)&&Array.isArray(slip.creditIds);
+  if(!had)return plan.ids.length>0||plan.creditIds.length>0;
+  const same=(a,b)=>{if(a.length!==b.length)return false;const x=a.slice().sort(),y=b.slice().sort();return x.every((v,i)=>v===y[i]);};
+  if(!same(slip.purchaseIds,plan.ids)||!same(slip.creditIds,plan.creditIds))return true;
+  const pp=slip.deductionDetail&&slip.deductionDetail.purchases?slip.deductionDetail.purchases:{};
+  return Number(pp.itemsTotal)!==plan.ctx.itemsTotal||Number(pp.creditsTotal)!==plan.ctx.creditsTotal;
 }
 
 // Attendance over the COUNTED days only, read fresh from the source EVERY time (never a result with a day that could not be read, and
@@ -209,6 +265,8 @@ async function _pindSave(empId,periodStart,input,opts){
   const loanIds=loanRecs.map(l=>l._id);
   const user={u:session.u,name:session.name};
   const dedCtx=_pindDedCtx(slips,period,empId);                   // {} until js/payroll-policy.js is loaded
+  // Phase D: the person's purchases from the SERVER (never the page's list); throws 'unread' / 'purchases-invalid' / 'too-many-purchases'
+  const purPlan=pindPurActive(dedCtx)?pindPurPlan(await _pindFetchPurchases(empId),empId,period.periodEnd):null;
 
   const out=await runTransaction(db,async tx=>{
     const tSnap=await tx.get(ref);
@@ -216,7 +274,20 @@ async function _pindSave(empId,periodStart,input,opts){
     const ovSnaps=[];for(const id of ovIds)ovSnaps.push(await tx.get(doc(db,'payslips',id)));
     // the loans again, inside the transaction: a loan paused or finished since the read above must not be deducted
     const loans=[];for(const id of loanIds){const ls=await tx.get(doc(db,'loans',id));if(ls.exists())loans.push(Object.assign({},ls.data(),{_id:id}));}
+    // the itemised purchases and credits again, inside the transaction: one voided, billed or changed since the read above must not be itemised
+    const purSnaps=[];
+    if(purPlan){
+      for(const x of purPlan.items)purSnaps.push({kind:'item',x,sn:await tx.get(doc(db,'employee_purchases',x.id))});
+      for(const x of purPlan.credits)purSnaps.push({kind:'credit',x,sn:await tx.get(doc(db,'employee_purchases',x.id))});
+    }
     if(!eSnap.exists())throw _pindErr('missing','This employee record no longer exists. Reload the page.');
+    for(const q of purSnaps){
+      const d=q.sn.exists()?q.sn.data():null;
+      const same=!!d&&d.employeeId===empId&&(q.kind==='item'
+        ?(d.status==='recorded'&&(d.billedOnPayslip===''||d.billedOnPayslip===undefined||d.billedOnPayslip===null)&&d.finalPrice===q.x.finalPrice)
+        :(d.status==='void'&&d.creditOpen===true&&d.creditAmount===q.x.amount));
+      if(!same)throw _pindErr('stale','A purchase on this payslip ('+q.x.id+') was voided, billed or changed while you were saving. Try again.');
+    }
     const live=tSnap.exists()?tSnap.data():null;
     if(live&&live.status==='paid')throw _pindErr('already-paid',period.label+' is already paid.');
     for(const sn of ovSnaps){
@@ -236,13 +307,16 @@ async function _pindSave(empId,periodStart,input,opts){
     const eLive=Object.assign({},emp0,eSnap.data(),{_id:empId});
     const now=Date.now();
     const r=pcoreComputeSlip(eLive,att,pol,period,input,Object.assign({today,loans,user,now,rev:liveRev+1,
-      existing:live?Object.assign({},live,{_id:targetId}):null,slipId:targetId,failedDays},dedCtx));
+      existing:live?Object.assign({},live,{_id:targetId}):null,slipId:targetId,failedDays},dedCtx,purPlan?{purchases:purPlan.ctx}:{}));
     if(r.problems&&r.problems.length)throw _pindErr(r.problems[0].code,r.problems[0].message);
     // Approve what the approver SAW: the screen sends the money it displayed; if the figures worked out here (from the employee record,
     // attendance and policy as they are now) differ, nothing is approved and the screen shows the new figures (review A2).
     if(approve&&opts.seen&&typeof opts.seen==='object'){
       const now2=pcoreSeenOf(r);
-      const diff=_pindSeenKeys().filter(k=>opts.seen[k]!==undefined&&Number(opts.seen[k])!==now2[k]);
+      // the purchase figures are judged even when the screen's copy had none (a missing one is 0): a payslip that now itemises
+      // purchases the screen never showed must not be approved on what it did show
+      const pur=typeof PCORE_SEEN_PUR!=='undefined'?PCORE_SEEN_PUR:[];
+      const diff=_pindSeenKeys().filter(k=>pur.indexOf(k)>=0?Number(opts.seen[k]||0)!==(now2[k]||0):(opts.seen[k]!==undefined&&Number(opts.seen[k])!==now2[k]));
       if(diff.length)throw _pindErr('changed',PIND_CHANGED_TEXT);
     }
     const d=Object.assign({},r);
@@ -283,6 +357,8 @@ async function _pindApprove(slipId,opts){
   if(hit.length)return _pindNo('overlap',(emp0.name||'This person')+' already has a paid payslip for '+hit.map(h=>_payDocPeriod(h).label).join(', ')+', which overlaps '+period.label+'.');
   const ref=doc(db,'payslips',slipId),empRef=doc(db,'employees',empId);
   const dedCtx=_pindDedCtx(slips,period,empId);                   // {} until js/payroll-policy.js is loaded
+  // Phase D: what the person's purchases are NOW, from the server; a stored draft is only approved when it itemises exactly these
+  const purPlan=pindPurActive(dedCtx)?pindPurPlan(await _pindFetchPurchases(empId),empId,period.periodEnd):null;
   const patch=await runTransaction(db,async tx=>{
     const sn=await tx.get(ref);
     const eSnap=await tx.get(empRef);
@@ -309,6 +385,11 @@ async function _pindApprove(slipId,opts){
       if((Number(was.loan)||0)!==now.loan||(Number(was.purchases)||0)!==now.purchases)
         throw _pindErr('changed','An earlier payslip was paid since this one was made — recalculate it before approving.');
     }
+    // A payslip made with the purchases lists exactly the purchases and credits it billed at the time; if those are no longer the ones due
+    // (one voided, billed on another payslip, a new one dated in the period), or a payslip made before purchases were counted would now
+    // have some, it is not approved: recalculate first.
+    if(dd&&dd.order&&purPlan&&pindPurDiffers(live,purPlan))
+      throw _pindErr('changed','The purchases due on this payslip changed since it was made (a purchase was recorded, voided or billed) — recalculate it before approving.');
     const p={status:'approved',approvedBy:session.u,approvedByName:session.name,approvedAt:Date.now(),rev:rev+1,updatedBy:session.u,updatedAt:Date.now()};
     tx.update(ref,p);
     return p;
@@ -384,24 +465,30 @@ function _pindEarlierUnpaid(empId,period,paidList,empData,slipId){
 /* Is anything in play that an out-of-order payment could take twice or lose? Yes when this payslip carries or is due a loan, advance or
    purchases amount (or is short on one), when the person still has a loan or advance balance, or when an earlier unpaid payslip this page
    holds withholds one. A person with none of those (nothing to deduct, no balance) is not blocked: whatever the order, no money is carried. */
-function _pindInPlay(dd,empData,early){
+function _pindInPlay(dd,empData,early,purPend){
   const n=v=>Math.round(Number(v)||0);
   const f=(k,x)=>(dd&&dd[k]&&typeof dd[k]==='object')?n(dd[k][x]):0;
   const car=(dd&&dd.carryIn&&typeof dd.carryIn==='object')?dd.carryIn:{};
   if(n(car.loan)>0||n(car.purchases)>0)return true;
   if(f('advance','due')>0||f('loan','due')>0||f('purchases','due')>0||f('loan','short')>0||f('purchases','short')>0)return true;
+  // Phase D: a payslip that itemises purchases or credits, or pays a refund, is in play whatever it nets to (credits can cancel the due to 0)
+  if(f('purchases','itemsTotal')>0||f('purchases','creditsTotal')>0||f('purchases','refund')>0)return true;
   if(empData&&(n(empData.loanBalance)>0||n(empData.advanceBalance)>0))return true;
+  // Phase D: purchases the person has on record that no payslip has billed (or credits not applied yet) are owed like a balance is: an EARLIER
+  // period not paid yet could still itemise them, and its shortfall could then be carried by nothing (found by the fuzz: the later period was
+  // paid first while it had listed none of them)
+  if(purPend&&n(purPend.pending)>0)return true;
   return(Array.isArray(allPayslips)?allPayslips:[]).some(x=>{
     if(!x||x.status==='paid')return false;
     const p=_payDocPeriod(x);
     if(!p||!early.some(e=>e.periodStart===p.periodStart))return false;
     const d=x.deductionDetail;
-    return n(x.advanceDeduction)>0||n(x.loanDeduction)>0||n(x.purchasingDeduction)>0||(d&&typeof d==='object'&&(['advance','loan','purchases'].some(k=>d[k]&&typeof d[k]==='object'&&(n(d[k].due)>0||n(d[k].short)>0))));
+    return n(x.advanceDeduction)>0||n(x.loanDeduction)>0||n(x.purchasingDeduction)>0||(d&&typeof d==='object'&&(['advance','loan','purchases'].some(k=>d[k]&&typeof d[k]==='object'&&(n(d[k].due)>0||n(d[k].short)>0))||(d.purchases&&typeof d.purchases==='object'&&(n(d.purchases.itemsTotal)>0||n(d.purchases.creditsTotal)>0||n(d.purchases.refund)>0))));
   });
 }
 /* The carry-in a Phase C payslip would have if it were made NOW, against the one it holds. null = fine (not a Phase C payslip, or the
    same two figures); else {code,message,short}: 'earlier-unpaid' or 'carry-changed'. `paid` is the server list read before the transaction, `carrySnaps` the live copies. */
-function pindCarryProblem(live,slipId,empId,period,paid,carrySnaps,empData){
+function pindCarryProblem(live,slipId,empId,period,paid,carrySnaps,empData,purPend){
   const dd=live&&live.deductionDetail;
   if(!dd||typeof dd!=='object'||!Array.isArray(dd.order)||typeof ppolCarryIn!=='function')return null;   // Phase B and older: as it always was
   const liveById={};
@@ -420,7 +507,7 @@ function pindCarryProblem(live,slipId,empId,period,paid,carrySnaps,empData){
     message:((live&&live.employeeName)||'This person')+"'s earlier periods could not be checked (the employee record or the pay calendar could not be read on this page). Nothing was paid. Reload the page and try again.",
     short:'earlier periods could not be checked — reload and try again'
   };
-  if(early.length&&_pindInPlay(dd,empData,early)){
+  if(early.length&&_pindInPlay(dd,empData,early,purPend)){
     const first=early[0],more=early.length>1?' (and '+(early.length-1)+' more)':'';
     const how=(typeof _canProcessPayroll==='function'&&_canProcessPayroll())?'Pay '+first.label+' first (or record it as paid)':'Pay '+first.label+' first, or ask an owner to record it as paid';
     return{

@@ -22,6 +22,18 @@
                       js/policy-engine-c.js, js/hrm.js pause / resume / mark-paid) through these rules.
                       Part 5d is the differential against the pre-Phase-C rules
                       (PHASEC_OLD_RULES_FILE, else git show d9c9435).
+     employee_purchases (D) Phase D (Dec 2026): employees buy at the staff price. Umair, Mustafa and the
+                      owners RECORD (one shape, every price / discount / grade judged against the stored
+                      product, ladder and directory with get()); five update transitions each limited to
+                      its own fields (ERP confirm, void, billing, credit applied, ERP return); billing and
+                      credits only in the same commit that turns the person's payslip paid; no delete ever.
+                      Also: employees and payslips READ narrowed by one person (Umair), staff_directory READ
+                      widened by one (Mustafa).  Part 6 (every test is named "D: ...", so T_ONLY='^D:' runs
+                      only it): 6a create, 6b update, 6c billing + credits, 6d delete, 6e reads, 6f the
+                      payslip fields, 6g the access budget (MEASURED), 6h what the app's OWN Phase D writers
+                      write (js/purchases.js, js/payroll-individual.js over js/hrm.js) replayed through the
+                      rules as the real people, 6i the differential against the Phase C rules
+                      (PHASED_OLD_RULES_FILE, else git show 9bc7e78): only the intended changes differ.
 
    Not a *.test.js on purpose: it needs firebase-tools, the emulator and Java,
    and CI installs nothing (the zero-new-deps line), so tests/run.js must not
@@ -35,6 +47,7 @@
 
    Environment:
      RULES_FILE=<path>      test a different ruleset (used for revert checks)
+     D_FAILFAST=1           stop at the FIRST failing test (revert checks: one named failure is all that is needed)
      T_ONLY=<regex>         run only the tests whose name matches (revert checks; the
                             differentials run only if the regex matches 'zero unintended')
      PHIST_SRC=<path>       a scratch copy of js/payroll-history.js (revert checks of part 3c)
@@ -85,7 +98,7 @@ const T_ONLY=process.env.T_ONLY?new RegExp(process.env.T_ONLY,'i'):null;   // re
 async function t(name,fn){
   if(T_ONLY&&!T_ONLY.test(name))return;
   try{await fn();pass++;console.log('  ok   '+name);}
-  catch(e){fail++;console.log('  FAIL '+name+'\n       '+String(e&&e.message||e).split('\n')[0]);}
+  catch(e){fail++;console.log('  FAIL '+name+'\n       '+String(e&&e.message||e).split('\n')[0]);if(process.env.D_FAILFAST){console.log('FAILFAST: stopped at the first failure');process.exit(1);}}
 }
 const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTORE_EMULATOR_HOST.split(':')[0]:'127.0.0.1',port:process.env.FIRESTORE_EMULATOR_HOST?Number(process.env.FIRESTORE_EMULATOR_HOST.split(':')[1]):8080});
 
@@ -137,12 +150,12 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
 
   /* ═══ 1 · staff_directory ═══ */
   console.log('1 · staff_directory — who may read');
-  for(const w of [AFNAN,AMMAR,UMAIR])
+  for(const w of [AFNAN,AMMAR,UMAIR,MUSTAFA])   // Phase D (Dec 2026): Mustafa reads the directory too (decision D5)
     await t(w.u+' reads an entry (get) and lists the collection',async()=>{await reset();await seedEmp();await seed('staff_directory/'+ID,SDE(ID,EMP(),'afnan'));
       await assertSucceeds(getDoc(doc(as(w),'staff_directory',ID)));await assertSucceeds(getDocs(collection(as(w),'staff_directory')));});
   await t('QA reads (get + list) — the QA read-everything policy; the entry holds no salary',async()=>{await reset();await seedEmp();await seed('staff_directory/'+ID,SDE(ID,EMP(),'afnan'));
     await assertSucceeds(getDoc(doc(as(QA),'staff_directory',ID)));await assertSucceeds(getDocs(collection(as(QA),'staff_directory')));});
-  for(const w of [MUSTAFA,ARFAT,UZAIB,RAEES,WORKER,'anon'])
+  for(const w of [ARFAT,UZAIB,RAEES,WORKER,'anon'])   // Phase D: Mustafa moved to the readers above; Arfat still cannot
     await t((w.u||'signed-out')+' cannot read an entry or list the collection',async()=>{await reset();await seedEmp();await seed('staff_directory/'+ID,SDE(ID,EMP(),'afnan'));
       await assertFails(getDoc(doc(as(w),'staff_directory',ID)));await assertFails(getDocs(collection(as(w),'staff_directory')));});
 
@@ -238,9 +251,10 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       else if(kind==='deleteEntry')x.delete(doc(db,'staff_directory','p'+i));else{x.delete(doc(db,'employees','p'+i));x.delete(doc(db,'staff_directory','p'+i));}}};
     try{if(viaTx)await runTransaction(db,async tx=>{ops(tx);});else{const b=writeBatch(db);ops(b);await b.commit();}return true;}catch(e){return false;}}
   const limits={};
-  for(const [kind,viaTx] of [['write',false],['write',true],['deleteEntry',false],['deletePair',false],['deletePair',true]]){
-    let best=0;for(const n of SIZES){if(await probe(n,kind,viaTx))best=n;else break;}limits[kind+(viaTx?'-tx':'')]=best;}
-  console.log('       measured largest working size (of '+SIZES.join(',')+'): '+JSON.stringify(limits));
+  if(!T_ONLY||T_ONLY.test('CEILING|a batch of 5')){   // a revert run (T_ONLY) of other parts skips these long probes
+    for(const [kind,viaTx] of [['write',false],['write',true],['deleteEntry',false],['deletePair',false],['deletePair',true]]){
+      let best=0;for(const n of SIZES){if(await probe(n,kind,viaTx))best=n;else break;}limits[kind+(viaTx?'-tx':'')]=best;}
+    console.log('       measured largest working size (of '+SIZES.join(',')+'): '+JSON.stringify(limits));}
   await t('a batch of 5 directory writes, 5 entry-only deletes and 5 employee+entry deletes all work',async()=>{
     if(limits.write<5||limits.deleteEntry<5||limits.deletePair<5)throw new Error('limits '+JSON.stringify(limits));});
   await t('CEILING: directory writes work up to 20 per batch and per transaction (one document access each) — the app must chunk at <= 20, NOT 400',async()=>{
@@ -261,7 +275,9 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await t((w.u||'signed-out')+' cannot create, update or delete an employee',async()=>{await reset();await seedEmp();
       await assertFails(setDoc(doc(as(w),'employees','n2'),EMP()));await assertFails(updateDoc(doc(as(w),'employees',ID),{phone:'x'}));await assertFails(deleteDoc(doc(as(w),'employees',ID)));});
   await t('any signed-in user still READS employees (worker widget) and QA reads; signed-out does not; QA cannot write',async()=>{await reset();await seedEmp();
-    for(const w of [WORKER,UMAIR,UZAIB,RAEES,MUSTAFA,AFNAN,QA]){await assertSucceeds(getDoc(doc(as(w),'employees',ID)));await assertSucceeds(getDocs(collection(as(w),'employees')));}
+    // Phase D (Dec 2026): the fulfilment account (Umair) no longer reads employees (salary, CNIC, bank): the one intended narrowing
+    for(const w of [WORKER,UZAIB,RAEES,MUSTAFA,ARFAT,AFNAN,QA]){await assertSucceeds(getDoc(doc(as(w),'employees',ID)));await assertSucceeds(getDocs(collection(as(w),'employees')));}
+    await assertFails(getDoc(doc(as(UMAIR),'employees',ID)));await assertFails(getDocs(collection(as(UMAIR),'employees')));
     await assertFails(getDoc(doc(as('anon'),'employees',ID)));
     await assertFails(setDoc(doc(as(QA),'employees','n3'),EMP()));await assertFails(updateDoc(doc(as(QA),'employees',ID),{phone:'x'}));await assertFails(deleteDoc(doc(as(QA),'employees',ID)));});
 
@@ -273,7 +289,10 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await t((w.u||'signed-out')+' cannot create, update or delete an ordinary payslip',async()=>{await reset();await seed('payslips/s1',SLIP('s1'));
       await assertFails(setDoc(doc(as(w),'payslips','s2'),SLIP('s2')));await assertFails(updateDoc(doc(as(w),'payslips','s1'),{status:'paid'}));await assertFails(deleteDoc(doc(as(w),'payslips','s1')));});
   await t('any signed-in user still reads payslips; QA reads; signed-out does not; QA cannot write',async()=>{await reset();await seed('payslips/s1',SLIP('s1'));
-    for(const w of [WORKER,UMAIR,ARFAT,MUSTAFA,AFNAN,QA])await assertSucceeds(getDoc(doc(as(w),'payslips','s1')));await assertFails(getDoc(doc(as('anon'),'payslips','s1')));
+    // Phase D (Dec 2026): Umair no longer reads payslips (the one intended narrowing); everyone else who could still can
+    for(const w of [WORKER,UZAIB,RAEES,ARFAT,MUSTAFA,AFNAN,QA]){await assertSucceeds(getDoc(doc(as(w),'payslips','s1')));await assertSucceeds(getDocs(collection(as(w),'payslips')));}
+    await assertFails(getDoc(doc(as(UMAIR),'payslips','s1')));await assertFails(getDocs(collection(as(UMAIR),'payslips')));
+    await assertFails(getDoc(doc(as('anon'),'payslips','s1')));
     await assertFails(setDoc(doc(as(QA),'payslips','s9'),SLIP('s9')));await assertFails(updateDoc(doc(as(QA),'payslips','s1'),{status:'paid'}));await assertFails(deleteDoc(doc(as(QA),'payslips','s1')));});
   await t('paidExternally:false and a non-boolean paidExternally are ORDINARY slips (today\'s behaviour), allowed to Mustafa',async()=>{await reset();
     await assertSucceeds(setDoc(doc(as(MUSTAFA),'payslips','s1'),SLIP('s1',{paidExternally:false})));await assertSucceeds(setDoc(doc(as(MUSTAFA),'payslips','s2'),SLIP('s2',{paidExternally:'true'})));
@@ -804,13 +823,15 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     let nCells=0;const diffs=[];
     for(const [coll,id,mk,upd] of paths)for(const w of personas){
       const o=await cells(envO,w,coll,id,mk,upd),n=await cells(env,w,coll,id,mk,upd);nCells+=5;
+      const fulfil=w===UMAIR;                                                          // Phase D: Umair's get and list of employees and payslips narrowed (create / update / delete untouched)
+      if(fulfil){const a=o.split(','),b=n.split(',');if(a[0]!=='ok'||a[1]!=='ok'||b[0]!=='no'||b[1]!=='no'||a.slice(2).join()!==b.slice(2).join())diffs.push(coll+'/'+id+' umair (Phase D intended read narrowing): old['+o+'] new['+n+']');continue;}
       const intended=coll==='employees'&&(w===MUSTAFA||w===ARFAT);                    // delete narrowed to owners
       const frozen=coll==='payslips'&&id==='s2'&&(w===AFNAN||w===AMMAR||w===MUSTAFA);  // Phase B: a PAID ordinary slip is no longer updatable
       if(intended){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,ok,no')diffs.push(coll+' '+label(w)+' (intended change): old['+o+'] new['+n+']');}
       else if(frozen){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,no,ok')diffs.push(coll+'/'+id+' '+label(w)+' (Phase B intended change): old['+o+'] new['+n+']');}
       else if(o!==n)diffs.push(coll+'/'+id+' as '+label(w)+': old['+o+'] new['+n+']');
     }
-    await t('zero unintended differences across '+nCells+' (persona × path × operation) cells for employees and ordinary payslips (the two intended changes: employees delete, paid ordinary payslip update)',async()=>{if(diffs.length)throw new Error(diffs.length+' differ: '+diffs.join(' ;; '));});
+    await t('zero unintended differences across '+nCells+' (persona × path × operation) cells for employees and ordinary payslips (the intended changes: employees delete, paid ordinary payslip update, Umair\'s get / list of both - Phase D)',async()=>{if(diffs.length)throw new Error(diffs.length+' differ: '+diffs.join(' ;; '));});
     await t('the old rules had NO staff_directory block (default deny) — and had NO external-slip rule: Mustafa could create one',async()=>{
       await envO.clearFirestore();
       await assertFails(getDoc(doc(asE(envO,AFNAN),'staff_directory','e1')));
@@ -1075,6 +1096,679 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       await assertSucceeds(updateDoc(doc(asC(envC,ARFAT),'hrm_policies','main'),{workingDaysPerMonth:1}));
       await assertFails(getDoc(doc(asC(envC,AFNAN),'hrm_discounts','current')));});
     await envC.cleanup();
+  }
+
+  /* ═══ 6 · Phase D (Dec 2026): employee purchases, Umair's narrowed reads, Mustafa's directory read ═══ */
+  // Every test in this part is named "D: ..." so that T_ONLY='^D:' runs only these (the revert checks).
+  // The server's clock is the emulator's REAL clock (request.time), so every date and timestamp below is built from the real
+  // Date.now(); nothing is frozen. The only fixed days are the payroll periods of past months (an ended period never goes stale).
+  console.log('6 · Phase D — employee_purchases (create / ERP / void / billing / credit / ERP return / delete), the narrowed employees + payslips reads, Mustafa reads staff_directory');
+  const PBC=require('../js/purchases-core.js');
+  const pktDay=off=>new Date(Date.now()+5*3600000+off*86400000).toISOString().slice(0,10);
+  const D_LAD={P1:10,P2:15,P3:20,P4:25,P5:25};
+  const D_PROD=over=>Object.assign({sku:'GD016-30',product_id:9001,product_title:'Denim | Black',color:'Black',size:'30',price:2990,inventory_item_id:'5001',status:'active'},over||{});
+  const D_EMP=()=>EMP({paygrade:'P2'});
+  const D_ID='EP-20261208-AbCd1234';
+  const dWorld=async()=>{await reset();await seed('employees/e1',D_EMP());await seed('staff_directory/e1',SDE('e1',D_EMP(),'afnan'));
+    await seed('hrm_discounts/current',MIR('afnan',D_LAD));await seed('shopify_products/1001',D_PROD());};
+  // a purchase record exactly as the app's own builder (js/purchases-core.js pbuyBuildRecord) makes it, for the person w (enteredBy = w)
+  const dRec=(w,over)=>{const b=(w&&w.u)?w:UMAIR;
+    const r=PBC.pbuyBuildRecord({employeeId:'e1',employee:{name:'Employee A',grade:'P2',active:true},ladder:D_LAD,variantId:'1001',product:D_PROD(),qty:1,date:pktDay(0),note:'',
+      enteredBy:b.u,enteredByName:b.name,stock:{available:7,warn:'',day:pktDay(0)}},{nowMs:Date.now()});
+    if(!r)throw new Error('the app\'s own builder refused the base record');
+    return Object.assign(r,over||{});};
+  const dMoney=(r,o)=>{const unit=o.unit!==undefined?o.unit:r.unitPrice,qty=o.qty!==undefined?o.qty:r.qty,pct=o.pct!==undefined?o.pct:r.discountPct;
+    r.unitPrice=unit;r.qty=qty;r.discountPct=pct;r.listTotal=unit*qty;r.discount=Math.floor((r.listTotal*pct+50)/100);r.finalPrice=r.listTotal-r.discount;return r;};
+  const dSeedP=(id,w,over)=>seed('employee_purchases/'+id,dRec(w||UMAIR,over));
+  const NOT_RECORDERS=[ARFAT,UZAIB,RAEES,WORKER,QA,'anon'];
+  const nm=w=>w.u||'signed-out';
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+  // warm-up: the very first request after the rules were loaded can race the emulator; its answer is ignored (it only makes the next one reliable)
+  try{await dWorld();await setDoc(doc(as(UMAIR),'employee_purchases','EP-20261208-Warm0001'),dRec(UMAIR));}catch(e){}
+  /* ── 6a · create: who, and the one shape ── */
+  console.log('6a · create — owners, Mustafa and Umair record, each in their own name; nobody else');
+  for(const w of [AFNAN,AMMAR,MUSTAFA,UMAIR])
+    await t('D: '+w.u+' records a purchase (the app\'s own record, enteredBy = '+w.u+')',async()=>{await dWorld();
+      await assertSucceeds(setDoc(doc(as(w),'employee_purchases',D_ID),dRec(w)));
+      const s=await read('employee_purchases/'+D_ID);if(!s||s.enteredBy!==w.u||s.finalPrice!==2541)throw new Error('stored record wrong '+JSON.stringify(s));});
+  for(const w of NOT_RECORDERS)
+    await t('D: '+nm(w)+' cannot record a purchase (even a perfect one in its own name)',async()=>{await dWorld();
+      await assertFails(setDoc(doc(as(w),'employee_purchases',D_ID),dRec(w)));});
+  await t('D: the half case is right: 2,990 x 15 % = 448.5 -> discount 449, final 2,541 (the app and the rule round half up the same way)',async()=>{await dWorld();
+    const r=dRec(UMAIR);if(r.discount!==449||r.finalPrice!==2541)throw new Error('builder drifted '+r.discount);
+    await assertSucceeds(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),r));});
+  await t('D: the half case with the wrong rounding is refused (discount 448, final 2,542)',async()=>{await dWorld();
+    await assertFails(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),dRec(UMAIR,{discount:448,finalPrice:2542})));});
+  await t('D: quantity 50 is accepted, 51 / 0 / 1.5 / a string are refused (the money kept consistent so ONLY the quantity is wrong)',async()=>{await dWorld();
+    await assertSucceeds(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),dMoney(dRec(UMAIR),{qty:50})));
+    for(const q of [51,0,1.5,-1])await assertFails(setDoc(doc(as(UMAIR),'employee_purchases','EP-20261208-Qty'+String(Math.abs(q*10)).padStart(5,'0')),dMoney(dRec(UMAIR),{qty:q})));
+    await assertFails(setDoc(doc(as(UMAIR),'employee_purchases','EP-20261208-QtyStr01'),dRec(UMAIR,{qty:'2',listTotal:5980})));});
+  await t('D: a free purchase (a 100 % ladder entry, final price 0) is accepted',async()=>{await dWorld();
+    await seed('hrm_discounts/current',MIR('afnan',Object.assign({},D_LAD,{P2:100})));
+    const r=dMoney(dRec(UMAIR),{pct:100});if(r.finalPrice!==0)throw new Error('final '+r.finalPrice);
+    await assertSucceeds(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),r));});
+
+  console.log('6a · create — nothing the client says is taken on trust: price, discount, grade, name, article, money, dates');
+  const dLie=(label,mut,opt)=>t('D: create refused: '+label,async()=>{await dWorld();if(opt&&opt.pre)await opt.pre();
+    const w=(opt&&opt.who)||UMAIR;const r=dRec(w);mut(r);await assertFails(setDoc(doc(as(w),'employee_purchases',(opt&&opt.id)||D_ID),r));});
+  await dLie('a unit price one rupee BELOW the product\'s own price (money consistent with it)',r=>dMoney(r,{unit:2989}));
+  await dLie('a unit price one rupee ABOVE the product\'s own price (money consistent with it)',r=>dMoney(r,{unit:2991}));
+  await dLie('a unit price of 1',r=>dMoney(r,{unit:1}));
+  await dLie('a unit price that is a string "2990"',r=>{r.unitPrice='2990';});
+  await dLie('a unit price that is a float 2990.5 (not whole rupees)',r=>dMoney(r,{unit:2990.5}));
+  await dLie('a discount % one point LOWER than the ladder gives the grade (money consistent with it)',r=>dMoney(r,{pct:14}));
+  await dLie('a discount % one point HIGHER than the ladder gives the grade',r=>dMoney(r,{pct:16}));
+  await dLie('a discount % of ANOTHER grade (P3 = 20 %) on a P2 person',r=>dMoney(r,{pct:20}));
+  await dLie('a discount % of 100 for a grade whose ladder entry is 15',r=>dMoney(r,{pct:100}));
+  await dLie('a discount % that is a string',r=>{r.discountPct='15';});
+  await dLie('a grade that is not the directory\'s (P3, with P3\'s 20 % and the money consistent)',r=>{r.grade='P3';dMoney(r,{pct:20});});
+  await dLie('a grade outside P1..P5 (G2)',r=>{r.grade='G2';});
+  await dLie('listTotal one too high',r=>{r.listTotal+=1;});
+  await dLie('discount one too high',r=>{r.discount+=1;});
+  await dLie('discount one too low',r=>{r.discount-=1;});
+  await dLie('finalPrice one too high',r=>{r.finalPrice+=1;});
+  await dLie('finalPrice one too low',r=>{r.finalPrice-=1;});
+  await dLie('finalPrice a float',r=>{r.finalPrice=2541.0000001;});
+  await dLie('an employee name that is not the directory\'s',r=>{r.employeeName='Employee B';});
+  await dLie('a SKU that is not the product\'s',r=>{r.sku='GD999-30';});
+  await dLie('a product title that is not the product\'s',r=>{r.productTitle='Something else';});
+  await dLie('a colour that is not the product\'s',r=>{r.color='Red';});
+  await dLie('a size that is not the product\'s',r=>{r.size='32';});
+  await dLie('a variant id that is not digits',r=>{r.variantId='abc';});
+  await dLie('a variant id with no product document',r=>{r.variantId='999999';});
+  await dLie('an employee with no directory entry',r=>{r.employeeId='ghost';});
+  await dLie('an employee id that is not the id pattern (a space)',r=>{r.employeeId='e 1';});
+  await dLie('an INACTIVE directory entry',r=>{},{pre:()=>seed('staff_directory/e1',SDE('e1',EMP({paygrade:'P2',status:'inactive'}),'afnan'))});
+  await dLie('a directory entry with no grade (grade "" - there is nothing to take a discount from)',r=>{r.grade='';},{pre:()=>seed('staff_directory/e1',SDE('e1',EMP({paygrade:''}),'afnan'))});
+  await dLie('a directory grade that the ladder has no entry for (P2 missing from the ladder)',r=>{},{pre:()=>seed('hrm_discounts/current',MIR('afnan',{P1:10,P3:20,P4:25,P5:25}))});
+  await dLie('no discount ladder document at all',r=>{},{pre:()=>env.withSecurityRulesDisabled(async c=>{await deleteDoc(doc(c.firestore(),'hrm_discounts','current'));})});
+  await dLie('a product that is a DRAFT (not for sale)',r=>{},{pre:()=>seed('shopify_products/1001',D_PROD({status:'draft'}))});
+  await dLie('a product that is ARCHIVED',r=>{},{pre:()=>seed('shopify_products/1001',D_PROD({status:'archived'}))});
+  await dLie('a product with no price',r=>{},{pre:()=>seed('shopify_products/1001',D_PROD({price:0}))});
+  await dLie('a product whose price is a fraction (2990.5): neither 2990 nor 2990.5 is accepted',r=>{},{pre:()=>seed('shopify_products/1001',D_PROD({price:2990.5}))});
+  await dLie('a product whose price is a fraction, with the fraction as the unit price',r=>{dMoney(r,{unit:2990.5});},{pre:()=>seed('shopify_products/1001',D_PROD({price:2990.5}))});
+  await dLie('a STALE price: the product moved to 3,100 after the form was filled in',r=>{},{pre:()=>seed('shopify_products/1001',D_PROD({price:3100}))});
+  await dLie('a STALE name: the person was renamed in the directory after the form was filled in',r=>{},{pre:()=>seed('staff_directory/e1',SDE('e1',EMP({paygrade:'P2',name:'Employee A2'}),'afnan'))});
+  await dLie('a STALE grade: the person was regraded to P3 in the directory (the form still says P2 / 15 %)',r=>{},{pre:()=>seed('staff_directory/e1',SDE('e1',EMP({paygrade:'P3'}),'afnan'))});
+  // — the guards below are each ISOLATED: every other check is satisfied, so only that one rule can refuse
+  await dLie('ISOLATED: a grade outside P1..P5 that the directory AND the ladder both hold (G2 = 15 %, everything else consistent)',r=>{r.grade='G2';},
+    {pre:async()=>{await seed('staff_directory/e1',SDE('e1',EMP({paygrade:'G2'}),'afnan'));await seed('hrm_discounts/current',MIR('afnan',Object.assign({},D_LAD,{G2:15})));}});
+  await dLie('ISOLATED: a product priced 0 with the unit price 0 (every money line consistent with it: 0 x qty, discount 0, final 0)',r=>{dMoney(r,{unit:0});},{pre:()=>seed('shopify_products/1001',D_PROD({price:0}))});
+  await dLie('ISOLATED: a listTotal that is not unit x qty, with the discount and the final price consistent with the false listTotal',r=>{r.listTotal=3090;r.discount=Math.floor((3090*r.discountPct+50)/100);r.finalPrice=r.listTotal-r.discount;});
+  await dLie('ISOLATED: an employee id that is not the id pattern although a directory entry with that id exists (a space)',r=>{r.employeeId='bad id';},
+    {pre:()=>seed('staff_directory/bad id',SDE('bad id',D_EMP(),'afnan'))});
+  await dLie('ISOLATED: a variant id that is not digits although a product with that id exists (abc)',r=>{r.variantId='abc';},{pre:()=>seed('shopify_products/abc',D_PROD())});
+  await dLie('ISOLATED: a date with trailing junk (the first three parts are today)',r=>{r.date=pktDay(0)+'-99';});
+  await dLie('ISOLATED: a createdAt that is a fraction of a millisecond away from now (not a whole number)',r=>{r.createdAt=Date.now()+0.5;});
+  await dLie('the recorder\'s name is somebody else\'s (afnan)',r=>{r.enteredBy='afnan';});
+  await dLie('the recorder is the full email instead of the username',r=>{r.enteredBy='umair@groovy.op';});
+  await dLie('enteredByName longer than 60',r=>{r.enteredByName='x'.repeat(61);});
+  await dLie('a note longer than 200',r=>{r.note='x'.repeat(201);});
+  await dLie('an article name of 201 characters',r=>{r.articleName='x'.repeat(201);});
+  await dLie('an empty article name',r=>{r.articleName='';});
+  await dLie('an extra key (a grade-shaped field the app never writes)',r=>{r.salary=30000;});
+  await dLie('an extra key (voidReason)',r=>{r.voidReason='x';});
+  await dLie('a missing key (no note)',r=>{delete r.note;});
+  await dLie('a missing key (no discountPct)',r=>{delete r.discountPct;});
+  await dLie('a missing key (no enteredBy)',r=>{delete r.enteredBy;});
+  await dLie('born already billed (status billed)',r=>{r.status='billed';});
+  await dLie('born already void',r=>{r.status='void';});
+  await dLie('born with a payslip named (billedOnPayslip)',r=>{r.billedOnPayslip='some_slip';});
+  await dLie('born with billedAt set',r=>{r.billedAt=Date.now();});
+  await dLie('born with the ERP stock already confirmed',r=>{r.erpStockDone=true;});
+  await dLie('createdAt 10 minutes in the past',r=>{r.createdAt=Date.now()-600000;});
+  await dLie('createdAt 10 minutes in the future',r=>{r.createdAt=Date.now()+600000;});
+  await dLie('createdAt a string',r=>{r.createdAt=String(Date.now());});
+  await dLie('a date TOMORROW (Pakistan time)',r=>{r.date=pktDay(1);});
+  await dLie('a date 8 days back',r=>{r.date=pktDay(-8);});
+  await dLie('a date 30 days back',r=>{r.date=pktDay(-30);});
+  await dLie('a date that is not a date (not-a-day)',r=>{r.date='not-a-day';});
+  await dLie('a date with no leading zeros (2026-1-5)',r=>{r.date='2026-1-5';});
+  await dLie('a date that is not a real calendar day (month 13)',r=>{r.date='2026-13-01';});
+  await dLie('an empty date',r=>{r.date='';});
+  await dLie('a date that is a number',r=>{r.date=20261208;});
+  await dLie('a stockWarn outside the list',r=>{r.stockWarn='fine';});
+  await dLie('a stockAtEntry that is a string',r=>{r.stockAtEntry='7';});
+  await dLie('a stockAtEntry that is a fraction',r=>{r.stockAtEntry=7.5;});
+  await dLie('a snapshotDay longer than 10',r=>{r.snapshotDay='2026-12-08T10';});
+  for(const bad of ['EP-1','EP-20261208-abc','EP-20261208-AbCd12345','XX-20261208-AbCd1234','EP-2026120-AbCd1234','ep-20261208-AbCd1234','EP-20261208-AbCd123!'])
+    await t('D: create refused: a purchase id that is not EP-<8 digits>-<8 letters or digits>: '+bad,async()=>{await dWorld();
+      await assertFails(setDoc(doc(as(UMAIR),'employee_purchases',bad),dRec(UMAIR)));});
+  await t('D: dates: today, yesterday and exactly 7 days back (Pakistan days) are accepted',async()=>{await dWorld();
+    let n=0;for(const off of [0,-1,-7])await assertSucceeds(setDoc(doc(as(UMAIR),'employee_purchases','EP-20261208-Day0000'+(n++)),dRec(UMAIR,{date:pktDay(off)})));});
+  // A date string that is NOT a calendar day but that a lenient date function would normalise to TODAY: day 31 + n of the previous month
+  // (e.g. 2026-11-38 for 8 Dec 2026). If the rules accepted it the stored date would be nonsense that sorts and compares wrongly.
+  await t('D: create refused: a date that is not a calendar day but normalises to today (previous month, day = its length + today\'s day)',async()=>{await dWorld();
+    const pk=pktDay(0).split('-').map(Number);const pm=pk[1]===1?12:pk[1]-1,py=pk[1]===1?pk[0]-1:pk[0];
+    const dim=new Date(Date.UTC(py,pm,0)).getUTCDate();const fake=py+'-'+String(pm).padStart(2,'0')+'-'+String(dim+pk[2]).padStart(2,'0');
+    await assertFails(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),dRec(UMAIR,{date:fake})));
+    await assertFails(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),dRec(UMAIR,{date:pk[0]+'-'+String(pk[1]).padStart(2,'0')+'-00'})));});
+  await t('D: the same record cannot be created twice (the second is an UPDATE no clause allows): a double press never double-records',async()=>{await dWorld();
+    await assertSucceeds(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),dRec(UMAIR)));
+    await assertFails(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),dRec(UMAIR)));
+    await assertFails(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),dRec(UMAIR,{qty:2,listTotal:5980,discount:897,finalPrice:5083})));});
+  await t('D: a whole-number price stored as a DOUBLE (2990.0, written through the REST API) is accepted: an int 2990 equals it',async()=>{await dWorld();
+    const hp=hostOpt();
+    const body={fields:{sku:{stringValue:'GD016-30'},product_id:{integerValue:'9001'},product_title:{stringValue:'Denim | Black'},color:{stringValue:'Black'},size:{stringValue:'30'},
+      price:{doubleValue:2990.0},inventory_item_id:{stringValue:'5001'},status:{stringValue:'active'}}};
+    const rr=await fetch('http://'+hp.host+':'+hp.port+'/v1/projects/demo-hrm/databases/(default)/documents/shopify_products/2002',{method:'PATCH',headers:{'content-type':'application/json',authorization:'Bearer owner'},body:JSON.stringify(body)});
+    if(!rr.ok)throw new Error('could not seed the double price: '+rr.status);
+    const stored=await fetch('http://'+hp.host+':'+hp.port+'/v1/projects/demo-hrm/databases/(default)/documents/shopify_products/2002',{headers:{authorization:'Bearer owner'}}).then(x=>x.json());
+    if(stored.fields.price.doubleValue===undefined)throw new Error('the emulator stored it as an integer, the test proves nothing: '+JSON.stringify(stored.fields.price));
+    await assertSucceeds(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),dRec(UMAIR,{variantId:'2002'})));});
+
+  /* ── 6b · the update transitions ── */
+  console.log('6b · update — ERP confirmation, void, ERP return; each limited to its own fields; nothing else changes');
+  const P1='EP-20261201-Upd00001';
+  const upd=(w,id,patch)=>updateDoc(doc(as(w),'employee_purchases',id),patch);
+  const erpP=(w,over)=>Object.assign({erpStockDone:true,erpDoneAt:Date.now(),erpDoneBy:w.u},over||{});
+  for(const w of [UMAIR,AFNAN,AMMAR])
+    await t('D: '+w.u+' confirms the stock in the ERP (erpStockDone, erpDoneAt, erpDoneBy = himself)',async()=>{await dWorld();await dSeedP(P1,UMAIR);
+      await assertSucceeds(upd(w,P1,erpP(w)));const s=await read('employee_purchases/'+P1);if(s.erpStockDone!==true||s.erpDoneBy!==w.u)throw new Error('not stored');});
+  for(const w of [MUSTAFA,ARFAT,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t('D: '+nm(w)+' cannot confirm the ERP stock (Mustafa neither: decision D13)',async()=>{await dWorld();await dSeedP(P1,UMAIR);
+      await assertFails(upd(w,P1,erpP(w.u?w:UMAIR)));});
+  await t('D: ERP confirmation refused: named by someone else, a wrong clock, twice, on a void, to false, with a stray extra key, combined with a quantity change',async()=>{await dWorld();await dSeedP(P1,UMAIR);
+    await assertFails(upd(UMAIR,P1,erpP(UMAIR,{erpDoneBy:'afnan'})));
+    await assertFails(upd(UMAIR,P1,erpP(UMAIR,{erpDoneAt:Date.now()-600000})));
+    await assertFails(upd(UMAIR,P1,erpP(UMAIR,{erpDoneAt:String(Date.now())})));
+    await assertFails(upd(UMAIR,P1,Object.assign(erpP(UMAIR),{note:'sneaked'})));
+    await assertFails(upd(UMAIR,P1,Object.assign(erpP(UMAIR),{qty:1,finalPrice:1})));
+    await assertFails(upd(UMAIR,P1,{erpStockDone:false,erpDoneAt:Date.now(),erpDoneBy:'umair'}));
+    await assertFails(upd(UMAIR,P1,{erpStockDone:true}));
+    await seed('employee_purchases/'+P1,dRec(UMAIR,{erpStockDone:true,erpDoneAt:Date.now(),erpDoneBy:'umair'}));
+    await assertFails(upd(UMAIR,P1,erpP(UMAIR)));
+    await seed('employee_purchases/'+P1,dRec(UMAIR,{status:'void',voidedFrom:'recorded',voidReason:'x',voidedBy:'afnan',voidedByName:'A',voidedAt:Date.now(),creditAmount:0,creditOpen:false,creditSlipId:''}));
+    await assertFails(upd(UMAIR,P1,erpP(UMAIR)));await assertFails(upd(AFNAN,P1,erpP(AFNAN)));});
+  await t('D: append-only: nobody edits qty, price, discount, final price, the employee, the article, the date or the recorder of a recorded purchase (the recorder, Mustafa or an owner)',async()=>{
+    for(const w of [UMAIR,MUSTAFA,AFNAN]){await dWorld();await dSeedP(P1,w);
+      for(const patch of [{qty:2},{qty:2,listTotal:5980,discount:897,finalPrice:5083},{unitPrice:1},{finalPrice:1},{finalPrice:0,discount:2990},{discountPct:100},{discount:2990,finalPrice:0},{employeeId:'e2'},{employeeName:'x'},
+        {sku:'x'},{articleName:'x'},{date:pktDay(-1)},{enteredBy:'mustafa'},{note:'x'},{grade:'P5'},{status:'recorded'},{createdAt:Date.now()},{stockWarn:''},{listTotal:1}])
+        await assertFails(upd(w,P1,patch));}});
+  const voidP=(w,r,over)=>Object.assign({status:'void',voidReason:'entered twice',voidedBy:w.u,voidedByName:w.name,voidedAt:Date.now(),voidedFrom:r,
+    creditAmount:r==='billed'?2541:0,creditOpen:r==='billed',creditSlipId:''},over||{});
+  const BILLED=(over)=>Object.assign({status:'billed',billedOnPayslip:'monthly_2026-10-01_e1',billedAt:Date.now()-1000},over||{});
+  // a purchase that was billed on a payslip and then voided (a credit of its final price is open)
+  const VOIDBILLED=(over)=>Object.assign({},BILLED({billedOnPayslip:'old'}),voidP(AFNAN,'billed'),over||{});
+  for(const w of [AFNAN,AMMAR])
+    await t('D: '+w.u+' voids a RECORDED purchase (credit 0, not open) and a BILLED one (credit = the final price, open)',async()=>{await dWorld();await dSeedP(P1,UMAIR);
+      await assertSucceeds(upd(w,P1,voidP(w,'recorded')));let s=await read('employee_purchases/'+P1);if(s.status!=='void'||s.creditOpen!==false||s.creditAmount!==0)throw new Error('recorded void wrong');
+      await dSeedP(P1,UMAIR,BILLED());await assertSucceeds(upd(w,P1,voidP(w,'billed')));s=await read('employee_purchases/'+P1);
+      if(s.creditOpen!==true||s.creditAmount!==2541||s.billedOnPayslip!=='monthly_2026-10-01_e1')throw new Error('billed void wrong '+JSON.stringify(s));});
+  for(const w of [UMAIR,MUSTAFA,ARFAT,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t('D: '+nm(w)+' cannot void a purchase (owners only)',async()=>{await dWorld();await dSeedP(P1,UMAIR);
+      await assertFails(upd(w,P1,voidP(w.u?w:AFNAN,'recorded')));});
+  await t('D: void refused: no reason, a 301-character reason (300 is accepted), a reason that is not text, the other owner\'s name, a wrong voidedFrom, a wrong clock, a stray key',async()=>{await dWorld();await dSeedP(P1,UMAIR);
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'recorded',{voidReason:''})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'recorded',{voidReason:'x'.repeat(301)})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'recorded',{voidReason:42})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'recorded',{voidedBy:'ammar'})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'recorded',{voidedFrom:'billed'})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'recorded',{voidedAt:Date.now()-600000})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'recorded',{voidedByName:'x'.repeat(61)})));
+    await assertFails(upd(AFNAN,P1,Object.assign(voidP(AFNAN,'recorded'),{qty:0})));
+    await assertFails(upd(AFNAN,P1,Object.assign(voidP(AFNAN,'recorded'),{finalPrice:0})));
+    await assertSucceeds(upd(AFNAN,P1,voidP(AFNAN,'recorded',{voidReason:'x'.repeat(300)})));});
+  await t('D: void credit refused: a credit on a RECORDED void, a wrong amount on a billed void, a billed void with no credit open, a credit slip already named',async()=>{await dWorld();await dSeedP(P1,UMAIR);
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'recorded',{creditOpen:true})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'recorded',{creditAmount:100})));
+    await dSeedP(P1,UMAIR,BILLED());
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'billed',{creditAmount:2540})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'billed',{creditAmount:5000})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'billed',{creditAmount:0})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'billed',{creditOpen:false})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'billed',{creditSlipId:'monthly_2026-10-01_e1'})));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'billed',{creditAmount:'2541'})));
+    await assertSucceeds(upd(AFNAN,P1,voidP(AFNAN,'billed')));});
+  await t('D: a FREE purchase (final price 0) voided after billing: the app\'s patch (credit 0, open true) is accepted, and so is closing it at once (open false); a credit above 0 is refused',async()=>{await dWorld();
+    await dSeedP(P1,UMAIR,BILLED({finalPrice:0,discount:2990,discountPct:100}));
+    await assertFails(upd(AFNAN,P1,voidP(AFNAN,'billed',{creditAmount:2990,creditOpen:true})));
+    await assertSucceeds(upd(AFNAN,P1,voidP(AFNAN,'billed',{creditAmount:0,creditOpen:true})));
+    await dSeedP(P1,UMAIR,BILLED({finalPrice:0,discount:2990,discountPct:100}));
+    await assertSucceeds(upd(AFNAN,P1,voidP(AFNAN,'billed',{creditAmount:0,creditOpen:false})));});
+  await t('D: a zero credit is inert: it can never be applied onto a payslip (creditAmount must be > 0)',async()=>{await dWorld();
+    await seed('payslips/PS-Z',SLIP('PS-Z',{status:'approved',creditIds:[P1],purchaseIds:[],periodEnd:'2026-11-30'}));
+    await dSeedP(P1,UMAIR,Object.assign(voidP(AFNAN,'billed',{creditAmount:0,creditOpen:true}),{finalPrice:0,billedOnPayslip:'x',billedAt:1}));
+    const db=as(AFNAN),b=writeBatch(db);b.update(doc(db,'payslips','PS-Z'),{status:'paid'});b.update(doc(db,'employee_purchases',P1),{creditOpen:false,creditSlipId:'PS-Z',creditAppliedAt:Date.now()});
+    await assertFails(b.commit());});
+  await t('D: a void is final: no un-void (to recorded / billed), no second void, no edit of a void\'s reason or credit, by an owner',async()=>{await dWorld();
+    await dSeedP(P1,UMAIR,VOIDBILLED());
+    for(const patch of [{status:'recorded'},{status:'billed'},{status:'recorded',creditOpen:false,creditAmount:0},voidP(AFNAN,'billed',{voidReason:'changed my mind'}),voidP(AFNAN,'void'),
+      {creditAmount:9999},{creditOpen:true},{voidReason:'rewritten'},{voidedBy:'ammar'},{voidedAt:1},{billedOnPayslip:''},{billedOnPayslip:'other'}])
+      for(const w of [AFNAN,AMMAR])await assertFails(upd(w,P1,patch));
+    await dSeedP(P1,UMAIR,voidP(AFNAN,'recorded'));
+    for(const w of [AFNAN,AMMAR])for(const patch of [{status:'recorded'},{status:'billed'},voidP(w,'recorded')])await assertFails(upd(w,P1,patch));});
+  const retP=(w,over)=>Object.assign({erpReturnDone:true,erpReturnAt:Date.now(),erpReturnBy:w.u},over||{});
+  const ERPVOID=(over)=>Object.assign(voidP(AFNAN,'recorded'),{erpStockDone:true,erpDoneAt:1,erpDoneBy:'umair'},over||{});
+  for(const w of [UMAIR,AFNAN,AMMAR])
+    await t('D: '+w.u+' puts the stock back in the ERP for a VOIDED purchase whose stock had been deducted (erpReturnDone)',async()=>{await dWorld();await dSeedP(P1,UMAIR,ERPVOID());
+      await assertSucceeds(upd(w,P1,retP(w)));const s=await read('employee_purchases/'+P1);if(s.erpReturnDone!==true||s.erpReturnBy!==w.u)throw new Error('not stored');});
+  for(const w of [MUSTAFA,ARFAT,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t('D: '+nm(w)+' cannot record an ERP return',async()=>{await dWorld();await dSeedP(P1,UMAIR,ERPVOID());await assertFails(upd(w,P1,retP(w.u?w:UMAIR)));});
+  await t('D: ERP return refused: on a purchase that is not void, when the stock was never deducted, twice, another person\'s name, a wrong clock, a stray key',async()=>{await dWorld();
+    await dSeedP(P1,UMAIR,{erpStockDone:true,erpDoneAt:1,erpDoneBy:'umair'});await assertFails(upd(UMAIR,P1,retP(UMAIR)));
+    await dSeedP(P1,UMAIR,voidP(AFNAN,'recorded'));await assertFails(upd(UMAIR,P1,retP(UMAIR)));
+    await dSeedP(P1,UMAIR,ERPVOID({erpReturnDone:true,erpReturnAt:1,erpReturnBy:'umair'}));await assertFails(upd(UMAIR,P1,retP(UMAIR)));
+    await dSeedP(P1,UMAIR,ERPVOID());
+    await assertFails(upd(UMAIR,P1,retP(UMAIR,{erpReturnBy:'afnan'})));await assertFails(upd(UMAIR,P1,retP(UMAIR,{erpReturnAt:Date.now()-600000})));
+    await assertFails(upd(UMAIR,P1,Object.assign(retP(UMAIR),{note:'x'})));await assertFails(upd(UMAIR,P1,{erpReturnDone:false,erpReturnAt:Date.now(),erpReturnBy:'umair'}));
+    await assertSucceeds(upd(UMAIR,P1,retP(UMAIR)));});
+
+  /* ── 6c · billing and credits, in the SAME commit as the payslip turning paid ── */
+  console.log('6c · billing and credit application — only by marking a payslip paid, only onto that person\'s paid payslip that lists the purchase');
+  const PA='EP-20261101-Bill0001',PB2='EP-20261101-Bill0002',PC='EP-20261101-Cred0001';
+  const SLIPD=(id,over)=>SLIP(id,Object.assign({periodStart:'2026-11-01',periodEnd:'2026-11-30',purchaseIds:[PA,PB2],creditIds:[],status:'approved',cycle:'monthly'},over||{}));
+  const billP=(id,over)=>Object.assign({status:'billed',billedOnPayslip:id,billedAt:Date.now()},over||{});
+  const credP=(id,over)=>Object.assign({creditOpen:false,creditSlipId:id,creditAppliedAt:Date.now()},over||{});
+  const PAIDP=()=>({status:'paid',paidOn:pktDay(0),paidBy:'x',paidAt:Date.now()});
+  async function billWorld(o){o=o||{};await dWorld();await seed('employees/e2',EMP({paygrade:'P2',username:'emp-b'}));
+    await dSeedP(PA,UMAIR,{date:'2026-11-10'});await dSeedP(PB2,UMAIR,{date:'2026-11-20'});
+    const sl=SLIPD('PS1',o.slip);Object.keys(sl).forEach(k=>{if(sl[k]===undefined)delete sl[k];});
+    await seed('payslips/PS1',sl);
+    await dSeedP(PC,UMAIR,VOIDBILLED());}
+  // one commit, as _payMarkPaidTx makes it: the payslip turns paid, and the listed purchases are billed
+  async function payCommit(w,ops,viaTx){
+    const db=as(w);
+    if(viaTx)return runTransaction(db,async tx=>{for(const o of ops)await tx.get(doc(db,...o.path.split('/')));           // every read before every write, as the app's transaction does
+      ops.forEach(o=>tx.update(doc(db,...o.path.split('/')),o.data));});
+    const b=writeBatch(db);ops.forEach(o=>b.update(doc(db,...o.path.split('/')),o.data));return b.commit();}
+  const op=(p,data)=>({path:p,data});
+  for(const w of [AFNAN,AMMAR,MUSTAFA])
+    await t('D: '+w.u+' marks the payslip paid and the two purchases it lists are billed in the SAME commit (batch and transaction alike)',async()=>{
+      for(const viaTx of [false,true]){await billWorld();
+        await assertSucceeds(payCommit(w,[op('payslips/PS1',PAIDP()),op('employee_purchases/'+PA,billP('PS1')),op('employee_purchases/'+PB2,billP('PS1'))],viaTx));
+        const a=await read('employee_purchases/'+PA);if(a.status!=='billed'||a.billedOnPayslip!=='PS1')throw new Error('not billed ('+(viaTx?'tx':'batch')+')');}});
+  for(const w of [UMAIR,ARFAT,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t('D: '+nm(w)+' cannot bill a purchase, even onto a payslip that is already paid and lists it',async()=>{await billWorld({slip:{status:'paid'}});
+      await assertFails(upd(w,PA,billP('PS1')));});
+  await t('D: billing onto an already-PAID payslip that lists the purchase is allowed to owners and Mustafa (RECORDED: they can write payslips too; the limit is stated in the rules comment)',async()=>{
+    for(const w of [AFNAN,AMMAR,MUSTAFA]){await billWorld({slip:{status:'paid'}});await assertSucceeds(upd(w,PA,billP('PS1')));}});
+  await t('D: billing refused when the payslip is NOT paid after the commit (the purchase alone, onto an approved slip; or a slip written to draft)',async()=>{await billWorld();
+    await assertFails(upd(MUSTAFA,PA,billP('PS1')));await assertFails(upd(AFNAN,PA,billP('PS1')));
+    await assertFails(payCommit(AFNAN,[op('payslips/PS1',{status:'draft'}),op('employee_purchases/'+PA,billP('PS1'))]));
+    await assertFails(payCommit(AFNAN,[op('payslips/PS1',{status:'approved'}),op('employee_purchases/'+PA,billP('PS1'))]));});
+  await t('D: billing refused: onto ANOTHER person\'s payslip (e2), onto a payslip that does not list the purchase, onto a payslip that ends BEFORE the purchase date, onto a payslip that does not exist',async()=>{
+    await billWorld({slip:{employeeId:'e2'}});await assertFails(payCommit(AFNAN,[op('payslips/PS1',PAIDP()),op('employee_purchases/'+PA,billP('PS1'))]));
+    await billWorld({slip:{purchaseIds:[PB2]}});await assertFails(payCommit(AFNAN,[op('payslips/PS1',PAIDP()),op('employee_purchases/'+PA,billP('PS1'))]));
+    await assertSucceeds(payCommit(AFNAN,[op('payslips/PS1',PAIDP()),op('employee_purchases/'+PB2,billP('PS1'))]));
+    await billWorld({slip:{periodEnd:'2026-11-15'}});await assertFails(payCommit(AFNAN,[op('payslips/PS1',PAIDP()),op('employee_purchases/'+PB2,billP('PS1'))]));   // PB2 dated 20 Nov > 15 Nov
+    await assertSucceeds(payCommit(AFNAN,[op('payslips/PS1',PAIDP()),op('employee_purchases/'+PA,billP('PS1'))]));                                               // PA dated 10 Nov <= 15 Nov
+    await billWorld();await assertFails(upd(AFNAN,PA,billP('NO_SUCH_SLIP')));
+    await billWorld({slip:{purchaseIds:'not a list'}});await assertFails(payCommit(AFNAN,[op('payslips/PS1',PAIDP()),op('employee_purchases/'+PA,billP('PS1'))]));
+    await billWorld({slip:{purchaseIds:undefined}});await assertFails(payCommit(AFNAN,[op('payslips/PS1',PAIDP()),op('employee_purchases/'+PA,billP('PS1'))]));});
+  await t('D: billing refused: twice (already billed, onto the same or another paid payslip), a purchase that is void, a stray key, a wrong clock, an empty slip id',async()=>{await billWorld();
+    await seed('payslips/PS2',SLIPD('PS2',{status:'paid',purchaseIds:[PA]}));
+    await dSeedP(PA,UMAIR,Object.assign({date:'2026-11-10'},BILLED({billedOnPayslip:'PS1'})));
+    await assertFails(upd(AFNAN,PA,billP('PS2')));await assertFails(upd(AFNAN,PA,billP('PS1')));
+    await dSeedP(PA,UMAIR,Object.assign({date:'2026-11-10'},voidP(AFNAN,'recorded')));await assertFails(upd(AFNAN,PA,billP('PS2')));
+    await dSeedP(PA,UMAIR,{date:'2026-11-10'});
+    await assertFails(upd(AFNAN,PA,Object.assign(billP('PS2'),{finalPrice:0})));await assertFails(upd(AFNAN,PA,billP('PS2',{billedAt:Date.now()-600000})));
+    await assertFails(upd(AFNAN,PA,billP('PS2',{billedOnPayslip:''})));await assertFails(upd(AFNAN,PA,billP('PS2',{status:'void'})));
+    await assertFails(upd(AFNAN,PA,{status:'billed',billedOnPayslip:'PS2'}));
+    await assertSucceeds(upd(AFNAN,PA,billP('PS2')));});
+  for(const w of [AFNAN,MUSTAFA])
+    await t('D: '+w.u+' applies a CREDIT in the commit that pays the payslip listing it: creditOpen false, creditSlipId, creditAppliedAt',async()=>{
+      await billWorld({slip:{purchaseIds:[],creditIds:[PC]}});
+      await assertSucceeds(payCommit(w,[op('payslips/PS1',PAIDP()),op('employee_purchases/'+PC,credP('PS1'))]));
+      const c=await read('employee_purchases/'+PC);if(c.creditOpen!==false||c.creditSlipId!=='PS1'||c.creditAmount!==2541||c.status!=='void')throw new Error('credit wrong '+JSON.stringify(c));});
+  for(const w of [UMAIR,ARFAT,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t('D: '+nm(w)+' cannot apply a credit (even onto a paid payslip that lists it)',async()=>{await billWorld({slip:{status:'paid',purchaseIds:[],creditIds:[PC]}});
+      await assertFails(upd(w,PC,credP('PS1')));});
+  await t('D: credit application refused: twice, an id not in creditIds, another person\'s slip, an unpaid slip, a purchase that is not a void, a closed credit, a stray key, a wrong clock',async()=>{
+    await billWorld({slip:{purchaseIds:[],creditIds:[PC]}});
+    await assertFails(upd(AFNAN,PC,credP('PS1')));                                           // slip approved, not paid
+    await billWorld({slip:{status:'paid',purchaseIds:[],creditIds:[PC]}});
+    await assertFails(upd(AFNAN,PC,credP('PS1',{creditAppliedAt:Date.now()-600000})));
+    await assertFails(upd(AFNAN,PC,Object.assign(credP('PS1'),{creditAmount:0})));
+    await assertFails(upd(AFNAN,PC,credP('PS1',{creditSlipId:''})));
+    await assertFails(upd(AFNAN,PC,Object.assign(credP('PS1'),{status:'recorded'})));
+    await assertFails(upd(AFNAN,PC,{creditOpen:false,creditSlipId:'PS1'}));
+    await billWorld({slip:{status:'paid',purchaseIds:[],creditIds:[]}});await assertFails(upd(AFNAN,PC,credP('PS1')));                       // not listed
+    await billWorld({slip:{status:'paid',purchaseIds:[],creditIds:[PC],employeeId:'e2'}});await assertFails(upd(AFNAN,PC,credP('PS1')));  // another person's slip
+    await billWorld({slip:{status:'paid',purchaseIds:[],creditIds:[PC]}});
+    await dSeedP(PC,UMAIR,BILLED());await assertFails(upd(AFNAN,PC,credP('PS1')));                                                          // not void
+    await dSeedP(PC,UMAIR,voidP(AFNAN,'recorded'));await assertFails(upd(AFNAN,PC,credP('PS1')));                                           // void, credit never open
+    await dSeedP(PC,UMAIR,VOIDBILLED({creditOpen:false,creditSlipId:'PS0',creditAppliedAt:1}));
+    await assertFails(upd(AFNAN,PC,credP('PS1')));                                                                                           // already applied
+    await dSeedP(PC,UMAIR,VOIDBILLED());
+    await assertSucceeds(upd(AFNAN,PC,credP('PS1')));});
+  await t('D: credit application refused, each guard isolated: applied but left OPEN (creditOpen stays true), and a credit on a purchase that is not a void',async()=>{
+    await billWorld({slip:{status:'paid',purchaseIds:[],creditIds:[PC]}});
+    await assertFails(upd(AFNAN,PC,{creditOpen:true,creditSlipId:'PS1',creditAppliedAt:Date.now()}));
+    await dSeedP(PC,UMAIR,{creditOpen:true,creditAmount:500,status:'recorded'});await assertFails(upd(AFNAN,PC,credP('PS1')));
+    await dSeedP(PC,UMAIR,{creditOpen:true,creditAmount:500,status:'billed',billedOnPayslip:'old',billedAt:1});await assertFails(upd(AFNAN,PC,credP('PS1')));});
+  await t('D: a credit cannot be re-opened and a purchase cannot be un-billed (billed -> recorded, creditOpen false -> true), by anyone',async()=>{await billWorld({slip:{status:'paid'}});
+    await dSeedP(PA,UMAIR,Object.assign({date:'2026-11-10'},BILLED({billedOnPayslip:'PS1'})));
+    for(const w of [AFNAN,AMMAR,MUSTAFA])for(const patch of [{status:'recorded',billedOnPayslip:'',billedAt:null},{status:'recorded'},{billedOnPayslip:''},{billedAt:null}])await assertFails(upd(w,PA,patch));
+    await dSeedP(PC,UMAIR,VOIDBILLED({creditOpen:false,creditSlipId:'PS0',creditAppliedAt:1}));
+    for(const w of [AFNAN,AMMAR,MUSTAFA])for(const patch of [{creditOpen:true},{creditOpen:true,creditSlipId:''},{creditSlipId:''}])await assertFails(upd(w,PC,patch));});
+
+  /* ── 6d · delete ── */
+  console.log('6d · delete — nobody, ever');
+  for(const w of [AFNAN,AMMAR,MUSTAFA,UMAIR,ARFAT,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t('D: '+nm(w)+' cannot delete a purchase (recorded, billed or void)',async()=>{await dWorld();
+      await dSeedP(PA,UMAIR);await dSeedP(PB2,UMAIR,BILLED());await dSeedP(PC,UMAIR,voidP(AFNAN,'recorded'));
+      for(const id of [PA,PB2,PC])await assertFails(deleteDoc(doc(as(w),'employee_purchases',id)));
+      for(const id of [PA,PB2,PC])if(!await read('employee_purchases/'+id))throw new Error(id+' was deleted');});
+
+  /* ── 6e · reads ── */
+  console.log('6e · reads — purchases for owners, Mustafa and Umair; Umair loses employees and payslips; Mustafa gains the directory; nobody else changes');
+  for(const w of [AFNAN,AMMAR,MUSTAFA,UMAIR,QA])
+    await t('D: '+w.u+' reads purchases (get and list)',async()=>{await dWorld();await dSeedP(PA,UMAIR);
+      await assertSucceeds(getDoc(doc(as(w),'employee_purchases',PA)));await assertSucceeds(getDocs(collection(as(w),'employee_purchases')));
+      await assertSucceeds(getDocs(query(collection(as(w),'employee_purchases'),orderBy('createdAt','desc'))));});
+  for(const w of [ARFAT,UZAIB,RAEES,WORKER,'anon'])
+    await t('D: '+nm(w)+' cannot read purchases (get or list)',async()=>{await dWorld();await dSeedP(PA,UMAIR);
+      await assertFails(getDoc(doc(as(w),'employee_purchases',PA)));await assertFails(getDocs(collection(as(w),'employee_purchases')));});
+  await t('D: Mustafa reads one person\'s purchases with the payslip\'s own query (where employeeId == e1)',async()=>{await dWorld();await dSeedP(PA,UMAIR);
+    const {where}=dep('firebase/firestore');
+    await assertSucceeds(getDocs(query(collection(as(MUSTAFA),'employee_purchases'),where('employeeId','==','e1'))));});
+  await t('D: Umair reads what the Record form needs: the directory, products, snapshots, the ladder and purchases (and the active-products query)',async()=>{await dWorld();
+    await seed('shopify_inventory_snapshots/2026-12-08',{items:{'5001':{available:7}},snapshot_at:Date.now()});await dSeedP(PA,UMAIR);
+    const {where}=dep('firebase/firestore');const db=as(UMAIR);
+    await assertSucceeds(getDocs(collection(db,'staff_directory')));await assertSucceeds(getDoc(doc(db,'staff_directory','e1')));
+    await assertSucceeds(getDocs(query(collection(db,'shopify_products'),where('status','==','active'))));await assertSucceeds(getDoc(doc(db,'shopify_products','1001')));
+    await assertSucceeds(getDoc(doc(db,'shopify_inventory_snapshots','2026-12-08')));await assertSucceeds(getDoc(doc(db,'hrm_discounts','current')));
+    await assertSucceeds(getDocs(collection(db,'employee_purchases')));});
+  await t('D: Umair can NOT read employees or payslips any more (get or list), nor loans, advances, policies, payroll runs or increment logs',async()=>{await dWorld();
+    await seed('payslips/PS1',SLIP('PS1'));await seed('loans/l1',{employeeId:'e1'});await seed('advance_requests/a1',{employeeId:'e1'});await seed('hrm_policies/main',{x:1});
+    await seed('payroll_runs/r1',{x:1});await seed('increment_logs/i1',{x:1});const db=as(UMAIR);
+    for(const [c,i] of [['employees','e1'],['payslips','PS1'],['loans','l1'],['advance_requests','a1'],['hrm_policies','main'],['payroll_runs','r1'],['increment_logs','i1']]){
+      await assertFails(getDoc(doc(db,c,i)));await assertFails(getDocs(collection(db,c)));}});
+  await t('D: Umair\'s other reads are unchanged: pos, gate passes, fulfilment reports, warehouse sales, notifications, profiles (all still readable)',async()=>{await dWorld();
+    for(const [c,i] of [['pos','PO-001'],['gatepasses','g1'],['fulfillment_reports','2026-12-01'],['wh_sales','SO0001'],['hrm_notifications','n1'],['user_profiles','u1'],['store_items','s1']]){
+      await seed(c+'/'+i,{x:1,forUser:'umair'});await assertSucceeds(getDoc(doc(as(UMAIR),c,i)));}});
+  await t('D: employees and payslips are still readable by everyone who could read them before: owners, Mustafa, Arfat, Uzaib, Raees, a worker, QA (and not by a signed-out caller)',async()=>{await dWorld();
+    await seed('payslips/PS1',SLIP('PS1'));
+    for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,UZAIB,RAEES,WORKER,QA]){
+      await assertSucceeds(getDoc(doc(as(w),'employees','e1')));await assertSucceeds(getDocs(collection(as(w),'employees')));
+      await assertSucceeds(getDoc(doc(as(w),'payslips','PS1')));await assertSucceeds(getDocs(collection(as(w),'payslips')));}
+    await assertFails(getDoc(doc(as('anon'),'employees','e1')));await assertFails(getDoc(doc(as('anon'),'payslips','PS1')));});
+  await t('D: a sign-in whose token carries NO email claim (a custom-token / passkey sign-in may) still reads employees and payslips: the narrowing is Umair\'s alone (isFulfil() reads the email with get(), because it is used negated)',async()=>{await dWorld();
+    await seed('payslips/PS1',SLIP('PS1'));const noMail=env.authenticatedContext('someone-else-uid',{}).firestore();
+    await assertSucceeds(getDoc(doc(noMail,'employees','e1')));await assertSucceeds(getDocs(collection(noMail,'employees')));
+    await assertSucceeds(getDoc(doc(noMail,'payslips','PS1')));await assertSucceeds(getDocs(collection(noMail,'payslips')));
+    await assertFails(getDoc(doc(noMail,'employee_purchases',PA)));await assertFails(getDoc(doc(noMail,'staff_directory','e1')));});
+  await t('D: employees writes are unchanged for Umair: he still cannot create, update or delete an employee, nor write a payslip',async()=>{await dWorld();
+    await assertFails(setDoc(doc(as(UMAIR),'employees','x1'),EMP()));await assertFails(updateDoc(doc(as(UMAIR),'employees','e1'),{phone:'x'}));await assertFails(deleteDoc(doc(as(UMAIR),'employees','e1')));
+    await assertFails(setDoc(doc(as(UMAIR),'payslips','x1'),SLIP('x1')));});
+  for(const w of [AFNAN,AMMAR,MUSTAFA,UMAIR,QA])
+    await t('D: '+w.u+' reads the staff directory (Mustafa is new; the rest as before)',async()=>{await dWorld();
+      await assertSucceeds(getDoc(doc(as(w),'staff_directory','e1')));await assertSucceeds(getDocs(collection(as(w),'staff_directory')));});
+  for(const w of [ARFAT,UZAIB,RAEES,WORKER,'anon'])
+    await t('D: '+nm(w)+' still cannot read the staff directory (Arfat is NOT given it)',async()=>{await dWorld();
+      await assertFails(getDoc(doc(as(w),'staff_directory','e1')));await assertFails(getDocs(collection(as(w),'staff_directory')));});
+  await t('D: Mustafa reading the directory does not let him write it as anything but a true mirror (unchanged: managers mirror the employee, nothing else)',async()=>{await dWorld();
+    await assertFails(setDoc(doc(as(MUSTAFA),'staff_directory','e1'),SDE('e1',D_EMP(),'mustafa',{name:'Forged'})));
+    await assertSucceeds(setDoc(doc(as(MUSTAFA),'staff_directory','e1'),SDE('e1',D_EMP(),'mustafa')));});
+
+  /* ── 6f · the payslip fields Phase D writes: no rule needed, an ordinary slip behaves exactly as before ── */
+  console.log('6f · payslips — the Phase D fields (purchaseIds, creditIds, purchaseRefund, deductionDetail.purchases) ride the existing owner + Mustafa rules; an ordinary slip is unchanged');
+  const SLIPD2=(id,over)=>SLIP(id,Object.assign({purchaseIds:[PA],creditIds:[PC],purchaseRefund:500,purchasingDeduction:2541,
+    deductionDetail:{purchases:{items:[{id:PA,date:'2026-11-10',articleName:'x',sku:'S',qty:1,unitPrice:2990,listTotal:2990,discountPct:15,discount:449,finalPrice:2541}],itemsTotal:2541,
+      credits:[{id:PC,articleName:'y',amount:500}],creditsTotal:500,creditsOffset:0,refund:500,due:2541,short:0,carriedIn:0,flat:0,flatRetired:true}}},over||{}));
+  for(const w of [AFNAN,AMMAR,MUSTAFA])
+    await t('D: '+w.u+' creates, approves and pays a payslip that carries the Phase D fields; a PAID slip is then frozen (Phase B), exactly as for any slip',async()=>{await dWorld();
+      await assertSucceeds(setDoc(doc(as(w),'payslips','PS9'),SLIPD2('PS9')));
+      await assertSucceeds(updateDoc(doc(as(w),'payslips','PS9'),{status:'approved',purchaseIds:[PA]}));
+      await assertSucceeds(updateDoc(doc(as(w),'payslips','PS9'),{status:'paid',paidOn:pktDay(0)}));
+      await assertFails(updateDoc(doc(as(w),'payslips','PS9'),{purchaseIds:[],purchaseRefund:0}));
+      await assertFails(updateDoc(doc(as(w),'payslips','PS9'),{purchaseRefund:9}));});
+  for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t('D: '+nm(w)+' cannot write a payslip with the Phase D fields (create or update), as for any payslip',async()=>{await dWorld();
+      await assertFails(setDoc(doc(as(w),'payslips','PS9'),SLIPD2('PS9')));await seed('payslips/PS9',SLIPD2('PS9'));
+      await assertFails(updateDoc(doc(as(w),'payslips','PS9'),{purchaseIds:[]}));});
+  await t('D: an externally-paid payslip (Phase A) still cannot carry a deduction and is never updated: the Phase D fields change nothing there',async()=>{await dWorld();
+    await assertSucceeds(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan')));await assertFails(updateDoc(doc(as(AFNAN),'payslips','x1'),{purchaseIds:[PA]}));
+    await assertFails(setDoc(doc(as(MUSTAFA),'payslips','x2'),EXT('x2','mustafa')));});
+
+  /* ── 6g · the access budget: how many purchases can ONE payment bill? ── */
+  console.log('6g · rules document-access budget — one getAfter() on the payslip per billed purchase (MEASURED)');
+  const BUDGET={};
+  async function probeBudget(n,m,viaTx){
+    await reset();await seed('employees/e1',D_EMP());
+    const ids=[],cids=[];for(let i=0;i<n;i++)ids.push('EP-20261101-B'+String(i).padStart(7,'0'));for(let i=0;i<m;i++)cids.push('EP-20261101-C'+String(i).padStart(7,'0'));
+    await env.withSecurityRulesDisabled(async c=>{const d=c.firestore(),b=writeBatch(d);
+      b.set(doc(d,'payslips','PSB'),SLIPD('PSB',{purchaseIds:ids,creditIds:cids}));
+      ids.forEach(id=>b.set(doc(d,'employee_purchases',id),dRec(UMAIR,{date:'2026-11-10'})));
+      cids.forEach(id=>b.set(doc(d,'employee_purchases',id),dRec(UMAIR,VOIDBILLED({date:'2026-11-10'}))));
+      await b.commit();});
+    const ops=[op('payslips/PSB',PAIDP())].concat(ids.map(id=>op('employee_purchases/'+id,billP('PSB')))).concat(cids.map(id=>op('employee_purchases/'+id,credP('PSB'))));
+    try{await payCommit(MUSTAFA,ops,viaTx);return true;}catch(e){return false;}}
+  const SIZES_B=[1,5,9,10,11,15,19,20,21,25,30,40,60,100,150,200,300,450];
+  const ceilOf=async(mk,viaTx)=>{let best=0,fail=null;for(const k of SIZES_B){if(await mk(k,viaTx))best=k;else{fail=k;break;}}return{best,fail};};
+  {
+    const bp=await ceilOf((n,v)=>probeBudget(n,0,v),false),tp=await ceilOf((n,v)=>probeBudget(n,0,v),true);
+    BUDGET['batch purchases']=bp.best;BUDGET['batch first failing']=bp.fail;BUDGET['tx purchases']=tp.best;BUDGET['tx first failing']=tp.fail;
+    const cp=await ceilOf((n,v)=>probeBudget(0,n,v),false);BUDGET['batch credits']=cp.best;BUDGET['batch credits first failing']=cp.fail;
+    const mp=await ceilOf((n,v)=>probeBudget(n,n,v),false);BUDGET['batch purchases+credits (each)']=mp.best;BUDGET['batch mix first failing (each)']=mp.fail;
+  }
+  console.log('       measured: '+JSON.stringify(BUDGET));
+  const MAXSLIP=(/const PBUY_MAX_ITEMS_PER_SLIP=(\d+)/.exec(fs.readFileSync(path.join(REPO,'js','purchases-core.js'),'utf8'))||[])[1];
+  // PBUY_MAX_ITEMS_PER_SLIP is 18 (lowered from 60 by the integrator): a CONSERVATIVE HYPOTHESIS. The documented production limit is 20 access calls per
+  // commit and this emulator does not count getAfter() against it, so the true production ceiling is unmeasured; 18 keeps clear of it.
+  // NOTE what this does and does not show: the emulator counts get() against the 20-access limit (part 1) but, as measured above, not getAfter();
+  // so this proves the rules COMMIT for N items, and that the ceiling is not the emulator's. The production limit for getAfter() is NOT measurable here.
+  await t('D: BUDGET: PBUY_MAX_ITEMS_PER_SLIP ('+MAXSLIP+') is within what one payment can bill (purchases, credits and their sum), in a batch and in a transaction',async()=>{
+    const lim=Math.min(BUDGET['batch purchases'],BUDGET['tx purchases']);
+    if(!(Number(MAXSLIP)<=lim))throw new Error('PBUY_MAX_ITEMS_PER_SLIP '+MAXSLIP+' is above the measured ceiling '+lim+' - '+JSON.stringify(BUDGET));
+    // items + credits share ONE slip: purchases AND credits together must also fit
+    const both=BUDGET['batch purchases+credits (each)']*2;if(!(Number(MAXSLIP)<=both)&&both>0)throw new Error('items+credits ceiling '+both+' is below '+MAXSLIP);});
+  await t('D: BUDGET: a payment that bills 10 purchases (the payslip + 10 purchase updates) commits',async()=>{if(!(await probeBudget(10,0,false)))throw new Error('10 purchases did not commit');});
+  // A second probe: the SAME rule read for N DIFFERENT payslips in one commit (a payment never does this: it pays ONE payslip). It is here to show
+  // whether the emulator's 20-access limit (which part 1 measured for get()) applies to getAfter() as well.
+  async function probeDistinct(n){
+    await reset();await seed('employees/e1',D_EMP());
+    await env.withSecurityRulesDisabled(async c=>{const d=c.firestore(),b=writeBatch(d);
+      for(let i=0;i<n;i++){const pid='EP-20261101-D'+String(i).padStart(7,'0'),sid='PSD'+i;
+        b.set(doc(d,'payslips',sid),SLIPD(sid,{purchaseIds:[pid]}));b.set(doc(d,'employee_purchases',pid),dRec(UMAIR,{date:'2026-11-10'}));}
+      await b.commit();});
+    const ops=[];for(let i=0;i<n;i++){ops.push(op('payslips/PSD'+i,PAIDP()));ops.push(op('employee_purchases/EP-20261101-D'+String(i).padStart(7,'0'),billP('PSD'+i)));}
+    try{await payCommit(AFNAN,ops,false);return true;}catch(e){return false;}}
+  {const dp=await ceilOf((n,v)=>probeDistinct(n),false);BUDGET['batch distinct payslips']=dp.best;BUDGET['batch distinct payslips first failing']=dp.fail;
+    console.log('       RECORDED: '+(dp.fail?'billing onto '+dp.best+' DIFFERENT payslips in one commit works, '+dp.fail+' does not':'the emulator did not refuse billing onto '+dp.best+' DIFFERENT payslips in one commit: it does NOT count getAfter() against the 20-access limit (part 1 showed it does count get()), so the production ceiling cannot be measured here'));}
+
+  /* ── 6h · the app's OWN writers, replayed through the rules ── */
+  console.log('6h · what the app\'s own Phase D writers write (js/purchases.js pbuyRecord / pbuyVoid / pbuyErpConfirm / pbuyErpReturn, js/payroll-individual.js save / approve / pay over js/hrm.js), replayed through these rules as the real people');
+  const D_FILES=['js/payroll-core.js','js/payroll-individual.js','js/payroll-policy.js','js/purchases-core.js','js/purchases.js'];
+  if(!D_FILES.every(f=>fs.existsSync(path.join(REPO,f)))) console.log('  SKIP a Phase D file does not exist in this checkout - the app-built cross-check did not run');
+  else {
+    const harness=require('./harness.js');const FK=require('./hrm-fake-db.js');const vmx=require('vm');
+    const cl=x=>JSON.parse(JSON.stringify(x));
+    const DUSERS=[{u:'afnan',name:'Owner One',role:'owner'},{u:'ammar',name:'Owner Two',role:'owner'},{u:'mustafa',name:'Manager One',role:'manager'},{u:'umair',name:'Umair',role:'fulfillment'}];
+    const DSESS=u=>({uid:'u-'+u,name:{afnan:'Owner One',ammar:'Owner Two',mustafa:'Manager One',umair:'Umair'}[u],u,role:{afnan:'owner',ammar:'owner',mustafa:'manager',umair:'fulfillment'}[u],email:u+'@groovy.op'});
+    // a fresh app over a fake database holding `spec`; its Date is the REAL one (the emulator's request.time is real)
+    function dMk(spec,who){
+      const db=FK.makeDb(cl(spec),{allow:()=>true});const rt=FK.makeRtdb({},{});
+      const colOf=c=>Object.keys(spec).filter(k=>k.indexOf(c+'/')===0&&k.split('/').length===2).map(k=>Object.assign({_id:k.split('/')[1]},cl(spec[k])));
+      const globals=Object.assign({},db.api,{rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{console:{log(){},warn(){},error(){},info(){}},
+        hrmPolicies:{workingDaysPerMonth:26,payrollStartDate:'2026-10-01'},allEmployees:colOf('employees'),allPayrollRuns:[],allPayslips:colOf('payslips'),allLoans:[],allAdvances:[],allIncrementLogs:[],
+        USER_DEFS:DUSERS,monthlyAttendanceCache:{},payrollDataLoaded:true,hrmDataLoaded:true,_payrollComputed:null,_payslipViewingId:null,hrmS4DataLoaded:true,_loanFilter:'all',_advTab:'all',
+        _icon:()=>'',auth:{currentUser:null},confirm:()=>{throw new Error('no native dialog');},prompt:()=>{throw new Error('no native dialog');}});
+      const app=harness.loadApp({files:['js/hrm.js'],session:DSESS(who),currentPage:'fulfillment',globals});
+      D_FILES.forEach(f=>vmx.runInContext(fs.readFileSync(path.join(REPO,f),'utf8'),app.ctx,{filename:path.basename(f)}));
+      return{app,db,F:app.ctx};
+    }
+    const stOf=db=>{const m={};for(const k of db.docs.keys())m[k]=db.get(k);return m;};
+    const dfOf=(a,b)=>{const out=[];
+      Object.keys(b).forEach(k=>{if(!(k in a))out.push({op:'set',path:k,data:b[k]});
+        else if(JSON.stringify(a[k])!==JSON.stringify(b[k])){const ch={};Object.keys(b[k]).forEach(f=>{if(JSON.stringify(a[k][f])!==JSON.stringify(b[k][f]))ch[f]=b[k][f];});out.push({op:'update',path:k,data:ch});}});
+      Object.keys(a).forEach(k=>{if(!(k in b))out.push({op:'delete',path:k});});return out;};
+    async function rp(pre,changes,w){
+      await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
+      const d=as(w);const b=writeBatch(d);
+      changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
+      return b.commit();}
+    const ALL=[AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'];
+    const only=(allowed)=>ALL.filter(w=>!allowed.includes(w));
+    const lbl=(l,pr)=>Promise.resolve(pr).then(v=>v,e=>{throw new Error(l+': '+String(e&&e.message||e).split('\n')[0]);});
+    const sameSet=(pre,ch,allowed,tag)=>(async()=>{for(const w of allowed)await lbl(tag+' as '+nm(w),assertSucceeds(rp(pre,ch,w)));for(const w of only(allowed))await lbl(tag+' denied '+nm(w),assertFails(rp(pre,ch,w)));})();
+    const PRODD=D_PROD();
+    const SPEC0=()=>({'employees/e1':{name:'Employee A',username:'emp-a',designation:'Tester',department:'Ops',paygrade:'P2',basicSalary:26000,status:'active',payCycle:'monthly',joinDate:'2025-01-01',
+        advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,k40UserId:''},
+      'staff_directory/e1':SDE('e1',D_EMP(),'afnan'),'hrm_discounts/current':MIR('afnan',D_LAD),'shopify_products/1001':PRODD});
+    const IDW='EP-20261208-Wrt00001';
+
+    await t('D: app writer pbuyRecord (as Umair, Mustafa and an owner) writes ONE purchase that the rules accept - for the recorder alone, and for nobody else',async()=>{
+      for(const who of ['umair','mustafa','afnan']){
+        const pre=SPEC0();const x=dMk(pre,who);
+        const r=await x.F.pbuyRecord({id:IDW,employeeId:'e1',variantId:'1001',qty:2,date:pktDay(-1),note:'for a gift',expect:{unitPrice:2990,discountPct:15}});
+        if(!r.ok)throw new Error('the app refused its own record as '+who+': '+r.code+' '+r.text);
+        const ch=dfOf(pre,stOf(x.db));if(ch.length!==1||ch[0].op!=='set'||ch[0].path!=='employee_purchases/'+IDW)throw new Error('unexpected writes '+JSON.stringify(ch.map(c=>c.op+' '+c.path)));
+        if(Object.keys(ch[0].data).sort().join()!==PBC.PBUY_CREATE_FIELDS.slice().sort().join())throw new Error('the record has other fields than PBUY_CREATE_FIELDS');
+        const W={umair:UMAIR,mustafa:MUSTAFA,afnan:AFNAN}[who];
+        await sameSet(pre,ch,[W],'record by '+who);
+        // the SAME document sent under another person's login is refused (enteredBy is bound to the caller)
+        await lbl('record by '+who+' replayed by afnan\'s twin',assertFails(rp(pre,ch.map(c=>Object.assign({},c,{data:Object.assign({},c.data,{enteredBy:who==='afnan'?'ammar':'afnan'})})),W)));
+      }});
+    await t('D: app writer pbuyRecord: a record for a FREE grade (100 %) and the fifty-piece cap are accepted by both the app and the rules',async()=>{
+      const pre=Object.assign(SPEC0(),{'hrm_discounts/current':MIR('afnan',Object.assign({},D_LAD,{P2:100}))});const x=dMk(pre,'umair');
+      const r=await x.F.pbuyRecord({id:IDW,employeeId:'e1',variantId:'1001',qty:50,date:pktDay(0),note:'',expect:{unitPrice:2990,discountPct:100}});if(!r.ok)throw new Error(r.code+' '+r.text);
+      const ch=dfOf(pre,stOf(x.db));if(ch[0].data.finalPrice!==0)throw new Error('final '+ch[0].data.finalPrice);await sameSet(pre,ch,[UMAIR],'free record');});
+    let postRec=null;
+    await t('D: app writer pbuyErpConfirm (Umair, then an owner): the ERP patch is accepted for the person who made it only',async()=>{
+      const pre=SPEC0();const x0=dMk(pre,'umair');await x0.F.pbuyRecord({id:IDW,employeeId:'e1',variantId:'1001',qty:1,date:pktDay(0),note:'',expect:{unitPrice:2990,discountPct:15}});
+      postRec=stOf(x0.db);
+      for(const [who,W] of [['umair',UMAIR],['afnan',AFNAN],['ammar',AMMAR]]){
+        const x=dMk(postRec,who);const r=await x.F.pbuyErpConfirm(IDW);if(!r.ok)throw new Error(who+': '+r.code+' '+r.text);
+        const ch=dfOf(postRec,stOf(x.db));if(ch.length!==1||Object.keys(ch[0].data).sort().join()!=='erpDoneAt,erpDoneBy,erpStockDone')throw new Error('unexpected '+JSON.stringify(ch));
+        await sameSet(postRec,ch,[W],'erp by '+who);}});
+    await t('D: app writers pbuyVoid on a recorded purchase and pbuyErpReturn after an ERP deduction: owners void, Umair or an owner puts the stock back',async()=>{
+      for(const [who,W] of [['afnan',AFNAN],['ammar',AMMAR]]){
+        const x=dMk(postRec,who);const r=await x.F.pbuyVoid(IDW,'entered twice');if(!r.ok)throw new Error(who+': '+r.code+' '+r.text);
+        const ch=dfOf(postRec,stOf(x.db));if(ch.length!==1||ch[0].data.creditOpen!==false||ch[0].data.creditAmount!==0)throw new Error('unexpected '+JSON.stringify(ch));
+        await sameSet(postRec,ch,[W],'void by '+who);}
+      // an ERP-deducted then voided purchase: the stock goes back
+      const x1=dMk(postRec,'umair');await x1.F.pbuyErpConfirm(IDW);const done=stOf(x1.db);
+      const x2=dMk(done,'afnan');await x2.F.pbuyVoid(IDW,'customer returned it');const voided=stOf(x2.db);
+      for(const [who,W] of [['umair',UMAIR],['afnan',AFNAN]]){
+        const x=dMk(voided,who);const r=await x.F.pbuyErpReturn(IDW);if(!r.ok)throw new Error(who+': '+r.code+' '+r.text);
+        const ch=dfOf(voided,stOf(x.db));await sameSet(voided,ch,[W],'erp return by '+who);}});
+
+    // the payroll leg: an OCTOBER payslip bills a purchase, the purchase is voided after billing, the NOVEMBER payslip applies the credit
+    await t('D: app writers, the whole chain (monthly, Oct then Nov): save + approve + pay a payslip that itemises a purchase; void it after billing; save + approve + pay the next slip that applies the credit - every step accepted for owners and Mustafa and refused to everyone else',async()=>{
+      const PX='EP-20261020-Chn00001';
+      const mkPur=(w)=>Object.assign(dRec(UMAIR,{date:'2026-10-20'}),{createdAt:Date.now()});
+      const pre=Object.assign(SPEC0(),{['employee_purchases/'+PX]:mkPur()});
+      const PAYERS=[AFNAN,AMMAR,MUSTAFA];
+      // October: save (create), approve (update), pay (update + the purchase billed in the same commit)
+      const x=dMk(pre,'afnan');
+      const s1=await x.F.pindSaveSlip('e1','2026-10-01',{},{cycle:'monthly'});if(!s1.ok)throw new Error('save: '+s1.code+' '+s1.message);
+      const st1=stOf(x.db);const ch1=dfOf(pre,st1);
+      const slipCh=ch1.find(c=>c.path==='payslips/monthly_2026-10-01_e1');if(!slipCh||slipCh.op!=='set')throw new Error('the save did not create the payslip: '+JSON.stringify(ch1.map(c=>c.op+' '+c.path)));
+      const sd=slipCh.data;if(!Array.isArray(sd.purchaseIds)||sd.purchaseIds[0]!==PX||!sd.deductionDetail.purchases||sd.deductionDetail.purchases.itemsTotal!==2541)throw new Error('the payslip lacks the Phase D fields '+JSON.stringify(sd.purchaseIds));
+      await sameSet(pre,ch1,PAYERS,'save');
+      const a1=await x.F.pindApprove('monthly_2026-10-01_e1',{expectedRev:sd.rev});if(!a1.ok)throw new Error('approve: '+a1.code+' '+a1.message);
+      const st2=stOf(x.db);const ch2=dfOf(st1,st2);await sameSet(st1,ch2,PAYERS,'approve');
+      for(const who of ['afnan','mustafa']){
+        const xp=dMk(st2,who);const p1=await xp.F.pindMarkPaid('monthly_2026-10-01_e1',{paidOn:pktDay(0),handedOverBy:'Cashier One'});if(!p1.ok)throw new Error('pay as '+who+': '+p1.code+' '+p1.message);
+        const ch3=dfOf(st2,stOf(xp.db));const bill=ch3.find(c=>c.path==='employee_purchases/'+PX);
+        if(!bill||Object.keys(bill.data).sort().join()!=='billedAt,billedOnPayslip,status'||bill.data.status!=='billed')throw new Error('the payment did not bill the purchase with exactly PBUY_BILL_FIELDS: '+JSON.stringify(bill));
+        if(!ch3.some(c=>c.path==='payslips/monthly_2026-10-01_e1'&&c.data.status==='paid'))throw new Error('the slip is not paid in the same commit');
+        await sameSet(st2,ch3,PAYERS,'pay as '+who);
+        // tampering with what the app wrote, one field at a time: each is refused to an owner
+        const mutate=(f)=>ch3.map(c=>c===bill?Object.assign({},c,{data:f(Object.assign({},c.data))}):c);
+        for(const [label,f] of [['billed onto another slip',d=>{d.billedOnPayslip='monthly_2026-09-01_e1';return d;}],['a stray field',d=>{d.finalPrice=0;return d;}],['billedAt a day old',d=>{d.billedAt=Date.now()-86400000;return d;}],['not billed',d=>{d.status='recorded';return d;}]])
+          await lbl('pay tampered ('+label+')',assertFails(rp(st2,mutate(f),AFNAN)));
+        // the payment WITHOUT the purchase update (or the purchase update without the payment) is not what the app does; the second is refused
+        await lbl('purchase billed without the payslip turning paid',assertFails(rp(st2,ch3.filter(c=>c.path!=='payslips/monthly_2026-10-01_e1'),AFNAN)));
+      }
+      // pay as afnan to carry the state forward
+      const xa=dMk(st2,'afnan');await xa.F.pindMarkPaid('monthly_2026-10-01_e1',{paidOn:pktDay(0),handedOverBy:'Cashier One'});const st3=stOf(xa.db);
+      // the owner voids the BILLED purchase: a credit opens
+      const xv=dMk(st3,'afnan');const v=await xv.F.pbuyVoid(PX,'customer returned it');if(!v.ok)throw new Error('void: '+v.code+' '+v.text);
+      const st4=stOf(xv.db);const chv=dfOf(st3,st4);
+      if(chv.length!==1||chv[0].data.creditOpen!==true||chv[0].data.creditAmount!==2541||chv[0].data.voidedFrom!=='billed')throw new Error('void of a billed purchase wrote '+JSON.stringify(chv));
+      await sameSet(st3,chv,[AFNAN],'void billed');
+      // November: the slip carries the credit (a refund, as nothing is due), approve, pay: the credit is applied in the same commit
+      const xn=dMk(st4,'afnan');const s2=await xn.F.pindSaveSlip('e1','2026-11-01',{},{cycle:'monthly'});if(!s2.ok)throw new Error('save Nov: '+s2.code+' '+s2.message);
+      const st5=stOf(xn.db);const chn=dfOf(st4,st5);const nslip=st5['payslips/monthly_2026-11-01_e1'];
+      if(!nslip||nslip.creditIds[0]!==PX||nslip.purchaseRefund!==2541)throw new Error('the November slip does not carry the credit: '+JSON.stringify([nslip&&nslip.creditIds,nslip&&nslip.purchaseRefund]));
+      await sameSet(st4,chn,PAYERS,'save Nov');
+      const a2=await xn.F.pindApprove('monthly_2026-11-01_e1',{expectedRev:nslip.rev});if(!a2.ok)throw new Error('approve Nov: '+a2.code+' '+a2.message);
+      const st6=stOf(xn.db);
+      for(const who of ['mustafa','afnan']){
+        const xp=dMk(st6,who);const p2=await xp.F.pindMarkPaid('monthly_2026-11-01_e1',{paidOn:pktDay(0),handedOverBy:'Cashier One'});if(!p2.ok)throw new Error('pay Nov as '+who+': '+p2.code+' '+p2.message);
+        const ch6=dfOf(st6,stOf(xp.db));const cr=ch6.find(c=>c.path==='employee_purchases/'+PX);
+        if(!cr||Object.keys(cr.data).sort().join()!=='creditAppliedAt,creditOpen,creditSlipId'||cr.data.creditOpen!==false)throw new Error('the payment did not apply the credit with exactly PBUY_CREDIT_FIELDS: '+JSON.stringify(cr));
+        await sameSet(st6,ch6,PAYERS,'pay Nov as '+who);
+        await lbl('credit applied without the payslip turning paid',assertFails(rp(st6,ch6.filter(c=>c.path!=='payslips/monthly_2026-11-01_e1'),AFNAN)));
+        await lbl('credit applied onto another slip',assertFails(rp(st6,ch6.map(c=>c===cr?Object.assign({},c,{data:Object.assign({},c.data,{creditSlipId:'monthly_2026-10-01_e1'})}):c),AFNAN)));
+      }});
+    await t('D: app writer, two OPEN periods itemising one purchase: the first payment bills it, the second is refused by the app (nothing written) - and a raw second billing is refused by the rules',async()=>{
+      const PX='EP-20261020-Two00001';
+      const pre=Object.assign(SPEC0(),{['employee_purchases/'+PX]:dRec(UMAIR,{date:'2026-10-20'})});
+      const x=dMk(pre,'afnan');const s1=await x.F.pindSaveSlip('e1','2026-10-01',{},{cycle:'monthly'});if(!s1.ok)throw new Error(s1.code);
+      // a second slip (November) is saved BEFORE October is paid: both itemise the purchase (date <= each period end)
+      const s2=await x.F.pindSaveSlip('e1','2026-11-01',{},{cycle:'monthly'});if(!s2.ok)throw new Error('save Nov: '+s2.code+' '+s2.message);
+      const both=stOf(x.db);if(!both['payslips/monthly_2026-11-01_e1'].purchaseIds.includes(PX)||!both['payslips/monthly_2026-10-01_e1'].purchaseIds.includes(PX))throw new Error('the two slips do not both list the purchase');
+      // raw: bill the purchase onto October (paid in the same commit) and then onto November in a SECOND commit
+      const octPaid=Object.assign({},both['payslips/monthly_2026-10-01_e1'],{status:'paid'});
+      const second=[{op:'update',path:'payslips/monthly_2026-11-01_e1',data:{status:'paid'}},{op:'update',path:'employee_purchases/'+PX,data:billP('monthly_2026-11-01_e1')}];
+      const afterFirst=Object.assign({},both,{'payslips/monthly_2026-10-01_e1':octPaid,['employee_purchases/'+PX]:Object.assign({},both['employee_purchases/'+PX],billP('monthly_2026-10-01_e1'))});
+      await lbl('a second billing of an already billed purchase',assertFails(rp(afterFirst,second,AFNAN)));
+      await lbl('control: the same commit when the purchase is still recorded',assertSucceeds(rp(both,second,AFNAN)));
+    });
+  }
+
+  /* ── 6i · the differential against the Phase C rules ── */
+  console.log('6i · differential — Phase C (9bc7e78) vs these rules, every persona, every path: ONLY the intended Phase D changes differ');
+  let OLDD=null;
+  try{OLDD=process.env.PHASED_OLD_RULES_FILE?fs.readFileSync(process.env.PHASED_OLD_RULES_FILE,'utf8'):execSync('git show '+(process.env.PHASED_BASE_REF||'9bc7e78')+':firestore.rules',{cwd:REPO,encoding:'utf8',maxBuffer:1<<26,stdio:['ignore','pipe','ignore']});}catch(e){OLDD=null;}
+  if(T_ONLY&&!T_ONLY.test('zero unintended')) console.log('  SKIP (T_ONLY) Phase D differential');
+  else if(!OLDD) console.log('  SKIP the Phase C ruleset is unavailable (set PHASED_OLD_RULES_FILE) — the Phase D differential did not run');
+  else {
+    const envD=await initializeTestEnvironment({projectId:'demo-hrm-oldd',firestore:Object.assign({rules:OLDD},hostOpt())});
+    const personasD=[AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'];
+    const ctxD=new Map();
+    const dbD=(e,tag,w)=>{const k=tag+'|'+nm(w);if(!ctxD.has(k))ctxD.set(k,w==='anon'?e.unauthenticatedContext().firestore():e.authenticatedContext(w.uid,{email:w.email}).firestore());return ctxD.get(k);};
+    // the path list, parsed from the NEW rules (the same parser as tests/rules-emulator-qa.js)
+    const src=RULES.replace(/\/\/[^\n]*/g,'');const leavesD=[];{const stack=[];let depth=0;const re=/match\s+(\/(?:[^\s{}]|\{[^}]*\})+)\s*\{|\{|\}|allow\s+([a-z, ]+?)\s*:/g;let m;
+      while((m=re.exec(src))){if(m[1]){depth++;stack.push({p:m[1],depth,allow:[]});}else if(m[2]){if(stack.length)m[2].split(',').forEach(k=>stack[stack.length-1].allow.push(k.trim()));}
+        else if(m[0]==='{'){depth++;}else{if(stack.length&&stack[stack.length-1].depth===depth){const b=stack.pop();leavesD.push({segs:stack.map(s=>s.p).concat(b.p),allow:b.allow});}depth--;}}}
+    const leafPaths=leavesD.map(o=>({full:o.segs.join('').replace('/databases/{database}/documents',''),allow:o.allow})).filter(o=>o.full&&o.allow.length);
+    const docP=(l,leaf)=>{const segs=l.full.split('/').filter(Boolean);return segs.map((s,i)=>/^\{/.test(s)?(s.indexOf('=**')>=0?'d1/d2':(i===segs.length-1?leaf:'d1')):s).join('/');};
+    const richD=(uid,u)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,byU:u,createdBy:uid,memberUids:[uid],assigneeUids:[uid],sharedWith:[],visibility:'shared',kind:'shared',status:'open',forUser:u,forRole:'owner',title:'t',name:'n',qa:false,date:'2026-10-01',type:'organic'});
+    const outD=async fn=>{try{await fn();return 'ok';}catch(e){return 'no';}};
+    const seedPath=async(e,l)=>e.withSecurityRulesDisabled(async c=>{const d=c.firestore();const segs=docP(l,'d1').split('/');
+      for(let i=2;i<=segs.length;i+=2){try{await setDoc(doc(d,segs.slice(0,i).join('/')),Object.assign(richD('u-afnan','afnan'),{__seed:1}));}catch(e){}}});
+    const diffsD=[];let nD=0;
+    for(const l of leafPaths){
+      const dp=docP(l,'d1'),np=docP(l,'new1'),cp=dp.split('/').slice(0,-1).join('/');
+      if(dp.split('/').length%2!==0)continue;
+      await seedPath(envD,l);await seedPath(env,l);
+      for(const w of personasD){
+        const res={};
+        for(const [tag,e] of [['old',envD],['new',env]]){
+          const db=()=>dbD(e,tag,w);const u=w==='anon'?'anon':w.u;const pl=richD(w==='anon'?'u-x':w.uid,u);const r=[];
+          r.push(await outD(()=>getDoc(doc(db(),dp))));r.push(await outD(()=>getDocs(collection(db(),cp))));
+          r.push(await outD(()=>setDoc(doc(db(),np),pl)));await e.withSecurityRulesDisabled(async c=>{await deleteDoc(doc(c.firestore(),np));});
+          r.push(await outD(()=>updateDoc(doc(db(),dp),{zzz:1})));r.push(await outD(()=>deleteDoc(doc(db(),dp))));
+          await e.withSecurityRulesDisabled(async c=>{try{await setDoc(doc(c.firestore(),dp),Object.assign(richD('u-afnan','afnan'),{__seed:1}));}catch(x){}});
+          res[tag]=r.join(',');}
+        nD+=5;
+        const lab=l.full+' as '+nm(w);
+        if(l.full==='/employee_purchases/{id}'){
+          const rd=['afnan','ammar','mustafa','umair'].includes(w.u)||w===QA;
+          const want=rd?'ok,ok,no,no,no':'no,no,no,no,no';
+          if(res.old!=='no,no,no,no,no'||res.new!==want)diffsD.push(lab+' (new collection): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
+        } else if((l.full==='/employees/{doc}'||l.full==='/payslips/{doc}')&&w===UMAIR){
+          // the ONE intended narrowing: Umair's get and list; create / update / delete answers are untouched
+          const o=res.old.split(','),n=res.new.split(',');
+          if(o[0]!=='ok'||o[1]!=='ok'||n[0]!=='no'||n[1]!=='no'||o.slice(2).join()!==n.slice(2).join())diffsD.push(lab+' (read narrowed for Umair): old['+res.old+'] new['+res.new+']');
+        } else if(l.full==='/staff_directory/{empId}'&&w===MUSTAFA){
+          if(res.old!=='no,no,no,no,no'||res.new!=='ok,ok,no,no,no')diffsD.push(lab+' (Mustafa gains the directory read): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new[ok,ok,no,no,no]');
+        } else if(res.old!==res.new)diffsD.push(lab+': old['+res.old+'] new['+res.new+']');
+      }}
+    await t('D: zero unintended differences across '+nD+' (persona × path × operation) cells over '+leafPaths.length+' rule paths: only employee_purchases (new), Umair\'s employees + payslips reads (narrowed) and Mustafa\'s staff_directory read (widened) differ',async()=>{
+      if(!leafPaths.some(l=>l.full==='/employee_purchases/{id}'))throw new Error('the parser did not find employee_purchases');
+      if(diffsD.length)throw new Error(diffsD.length+' differ: '+diffsD.slice(0,6).join(' ;; '));});
+    await t('D: the Phase C rules had no employee_purchases block (default deny to everyone, owners included) and let Umair read employees and payslips',async()=>{
+      await envD.clearFirestore();await envD.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),'employees/e1'),EMP());await setDoc(doc(c.firestore(),'payslips/s1'),SLIP('s1'));await setDoc(doc(c.firestore(),'employee_purchases/p1'),{a:1});});
+      await assertFails(getDoc(doc(dbD(envD,'old2',AFNAN),'employee_purchases','p1')));
+      await assertSucceeds(getDoc(doc(dbD(envD,'old2',UMAIR),'employees','e1')));await assertSucceeds(getDoc(doc(dbD(envD,'old2',UMAIR),'payslips','s1')));});
+    await envD.cleanup();
   }
 
   await env.cleanup();

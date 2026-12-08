@@ -1,0 +1,372 @@
+/* Groovy Operations — purchases-core.js (Dec 2026, Phase D, D1)
+   Employee purchases as PURE decisions: the staff-discount money of one purchase line, the stock warning from the Shopify
+   inventory snapshot, the article search, the form's refusals, the record a purchase is stored as, and the payslip side (which
+   recorded purchases a payslip itemises, which credits it applies, what is due, what is refunded) plus the ERP worklists.
+   Plain classic script, NO import/export, no DOM, no database, no session and no clock: every input is an argument (callers
+   pass `nowMs`). Everything is prefixed `pbuy` / `PBUY` (top-level names are shared by every classic script); this file's
+   private helpers are prefixed `_pbuyc` so no other file's `_pbuy…` helper can collide with them. A guarded `module.exports`
+   at the foot lets plain node tests require it; in the browser it does nothing.
+
+   Loaded right AFTER js/payroll-policy.js. At CALL time (never while loading) it cross-checks the money against
+   ppolDiscountPrice / ppolDiscountFor when they exist; a DISAGREEMENT is a refusal (null), never a guess. Without them the file's
+   own integer arithmetic stands (it is the same formula; the tests hold the two equal).
+
+   Money is whole rupees. discount = floor((listTotal x pct + 50) / 100) — the ONE rounding (half up), integer arithmetic only,
+   the same form firestore.rules uses. A check that cannot be made (an input missing or unread) REFUSES; it never allows.
+   Days are 'YYYY-MM-DD' Pakistan days; the clock is the `nowMs` argument (UTC milliseconds; Pakistan = UTC+5, no DST).
+
+   Public API (names and argument orders are fixed; other files code against them):
+     constants PBUY_QTY_MAX PBUY_BACKDATE_DAYS PBUY_SNAP_STALE_H PBUY_ERP_OVERDUE_MS PBUY_MAX_ITEMS_PER_SLIP
+               PBUY_GRADES PBUY_STOCK_WARNS PBUY_CREATE_FIELDS PBUY_NOTE_MAX PBUY_NAME_MAX
+     pbuyLine(unitPrice,qty,pct)                       {listTotal,discount,finalPrice} or null
+     pbuyDiscountPct(grade,ladder)                     whole percent from a COMPLETE valid ladder, else null
+     pbuyPricing(unitPrice,qty,grade,ladder)           {discountPct,listTotal,discount,finalPrice} or null (cross-checked)
+     pbuyArticleName(prod)                             'Title · Color · Size' (<= 200 characters)
+     pbuyDayOk(day) / pbuyAddDays(day,n)               calendar helpers ('' when not a real day)
+     pbuySnapDay(nowMs)                                {today,yesterday} Pakistan days, or null
+     pbuyStock(snapDoc,invItemId,nowMs)                {available,warn,day,ageH}
+     pbuySearch(products,q,opts)                       ranked active variants (opts.limit)
+     pbuySlipItems(purchases,empId,periodEnd)          {items,itemsTotal,ids,skipped,tooMany,problem}
+     pbuySlipCredits(purchases,empId)                  {credits,total,ids,skipped,problem}
+     pbuyTooMany(items,credits)                        true when items + credits exceed PBUY_MAX_ITEMS_PER_SLIP
+     pbuyPurchasesDue(itemsTotal,carryPur,creditsTotal,flatDue)   {due,creditsOffset,refund,ok}
+     pbuyErpLists(purchases,nowMs)                     {todo,overdue,returns,problem}
+     pbuyRecordProblems(input,ctx)                     [{code,text,what?}]
+     pbuyBuildRecord(input,ctx)                        the document to create (exactly PBUY_CREATE_FIELDS) or null
+
+   pbuyRecordProblems input: {employeeId, employee (the staff_directory data: name, active, grade, ...), ladder (hrm_discounts/current
+   .ladder), variantId, product (the shopify_products data: sku, product_title, color, size, price), qty, date, note}; ctx: {nowMs}.
+   For employee, ladder and product: `undefined` = the read did not happen / failed (code 'unread'), `null` = read, not there. */
+
+const PBUY_QTY_MAX=50;
+const PBUY_BACKDATE_DAYS=7;
+const PBUY_SNAP_STALE_H=26;
+const PBUY_ERP_OVERDUE_MS=48*3600*1000;
+/* 18 = a CONSERVATIVE HYPOTHESIS, not a measurement. Marking a payslip paid bills every itemised purchase and applies every credit in ONE commit,
+   and each billed purchase's update rule reads the payslip with getAfter(). The documented production limit is 20 document accesses per commit;
+   the emulator does NOT count getAfter() against it (measured, tests/rules-emulator-hrm.js 6g), so the real production ceiling is unknown
+   (hypothesis: about 19 billed items). 18 keeps clear of it: an over-limit payslip is refused at SAVE with a clear message instead of failing at pay
+   time with an opaque permission error. The owner may raise it after measuring on the live project. */
+const PBUY_MAX_ITEMS_PER_SLIP=18;
+const PBUY_NOTE_MAX=200;
+const PBUY_NAME_MAX=200;
+const PBUY_GRADES=['P1','P2','P3','P4','P5'];
+const PBUY_STOCK_WARNS=['','zero','negative','stale','missing','unread'];
+/* Exactly the fields written at CREATE (the rules' hasOnly + hasAll list; a test holds the two equal). */
+const PBUY_CREATE_FIELDS=['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
+  'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
+  'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'];
+
+// ── small helpers ───────────────────────────────────────────────────────────────────────────────────────────────────────
+function _pbuycIsInt(n){return typeof n==='number'&&Number.isSafeInteger(n);}
+function _pbuycStr(v){return typeof v==='string'?v:'';}
+function _pbuycNowOk(ms){return typeof ms==='number'&&isFinite(ms)&&ms>=0&&ms<=4102444800000;}  // 1970 .. 2100
+function _pbuycDayNum(s){      // whole days since 1970-01-01 of a REAL calendar day 'YYYY-MM-DD', else NaN
+  if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return NaN;
+  const y=+s.slice(0,4),m=+s.slice(5,7),d=+s.slice(8,10),t=Date.UTC(y,m-1,d);
+  if(!isFinite(t))return NaN;
+  const c=new Date(t);
+  if(c.getUTCFullYear()!==y||c.getUTCMonth()!==m-1||c.getUTCDate()!==d)return NaN;
+  return Math.round(t/86400000);
+}
+function _pbuycDayStr(n){return new Date(n*86400000).toISOString().slice(0,10);}
+function pbuyDayOk(day){return !isNaN(_pbuycDayNum(day));}
+function pbuyAddDays(day,n){
+  const d=_pbuycDayNum(day);
+  if(isNaN(d)||!_pbuycIsInt(n))return '';
+  const r=d+n;
+  return(r<0||r>47482)?'':_pbuycDayStr(r);   // 1970 .. 2099
+}
+function _pbuycMs(v){          // a Firestore Timestamp (toMillis / seconds), a Date, an ISO string or a number -> ms, else null
+  try{
+    if(typeof v==='number')return isFinite(v)?v:null;
+    if(v&&typeof v==='object'){
+      if(typeof v.toMillis==='function'){const m=v.toMillis();return typeof m==='number'&&isFinite(m)?m:null;}
+      if(typeof v.getTime==='function'){const m=v.getTime();return typeof m==='number'&&isFinite(m)?m:null;}
+      const s=typeof v.seconds==='number'?v.seconds:(typeof v._seconds==='number'?v._seconds:null);
+      if(s!==null&&isFinite(s)){
+        const ns=typeof v.nanoseconds==='number'?v.nanoseconds:(typeof v._nanoseconds==='number'?v._nanoseconds:0);
+        return s*1000+Math.floor((isFinite(ns)?ns:0)/1e6);
+      }
+      return null;
+    }
+    if(typeof v==='string'&&v){const m=Date.parse(v);return isFinite(m)?m:null;}
+  }catch(e){}
+  return null;
+}
+function _pbuycDocId(p){return p&&typeof p==='object'?String(p._id!==undefined&&p._id!==null&&p._id!==''?p._id:(p.id!==undefined&&p.id!==null?p.id:'')):'';}
+
+// ── money ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/* The money of one purchase line. unitPrice a whole number >= 1 (a string or a fraction is refused, never rounded), qty a whole
+   number 1..PBUY_QTY_MAX, pct a whole percent 0..100. discount = floor((listTotal x pct + 50) / 100) (half up, the one rounding);
+   finalPrice = listTotal - discount. null for anything else (also when the figures would leave the safe-integer range). */
+function pbuyLine(unitPrice,qty,pct){
+  if(!_pbuycIsInt(unitPrice)||unitPrice<1)return null;
+  if(!_pbuycIsInt(qty)||qty<1||qty>PBUY_QTY_MAX)return null;
+  if(!_pbuycIsInt(pct)||pct<0||pct>100)return null;
+  const listTotal=unitPrice*qty;
+  if(!Number.isSafeInteger(listTotal*100+50))return null;
+  const discount=Math.floor((listTotal*pct+50)/100);
+  return{listTotal,discount,finalPrice:listTotal-discount};
+}
+/* The ladder percent for a grade. The ladder (hrm_discounts/current.ladder) must be a COMPLETE valid ladder — a whole percent
+   0..100 for each of P1..P5, as ppolPolicy requires; anything less is refused (no default is ever invented). */
+function pbuyDiscountPct(grade,ladder){
+  if(typeof grade!=='string'||PBUY_GRADES.indexOf(grade)<0)return null;
+  if(!ladder||typeof ladder!=='object'||Array.isArray(ladder))return null;
+  for(let i=0;i<PBUY_GRADES.length;i++){const x=ladder[PBUY_GRADES[i]];if(!_pbuycIsInt(x)||x<0||x>100)return null;}
+  return ladder[grade];
+}
+/* pbuyDiscountPct + pbuyLine in one step, cross-checked against Phase C's ppolDiscountFor / ppolDiscountPrice when they are
+   loaded: any disagreement returns null (the two definitions must never differ). */
+function pbuyPricing(unitPrice,qty,grade,ladder){
+  const pct=pbuyDiscountPct(grade,ladder);
+  if(pct===null)return null;
+  const line=pbuyLine(unitPrice,qty,pct);
+  if(!line)return null;
+  if(typeof ppolDiscountFor==='function'){
+    let p;try{p=ppolDiscountFor(grade,{discountLadder:ladder});}catch(e){return null;}
+    if(p!==pct)return null;
+  }
+  if(typeof ppolDiscountPrice==='function'){
+    let d;try{d=ppolDiscountPrice(line.listTotal,pct);}catch(e){return null;}
+    if(!d||d.discount!==line.discount||d.final!==line.finalPrice)return null;
+  }
+  return{discountPct:pct,listTotal:line.listTotal,discount:line.discount,finalPrice:line.finalPrice};
+}
+/* 'Title · Color · Size', the parts that are empty dropped, at most PBUY_NAME_MAX characters. */
+function pbuyArticleName(prod){
+  const p=(prod&&typeof prod==='object')?prod:{};
+  const parts=[_pbuycStr(p.product_title!==undefined?p.product_title:p.title),_pbuycStr(p.color),_pbuycStr(p.size)]
+    .map(x=>x.trim()).filter(Boolean);
+  return parts.join(' · ').slice(0,PBUY_NAME_MAX);
+}
+
+// ── stock ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/* The Pakistan day of `nowMs` and the day before it; null when nowMs is not a usable time. */
+function pbuySnapDay(nowMs){
+  if(!_pbuycNowOk(nowMs))return null;
+  const t=Math.floor((nowMs+5*3600*1000)/86400000);
+  return{today:_pbuycDayStr(t),yesterday:_pbuycDayStr(t-1)};
+}
+/* The units a snapshot document holds for one inventory item, and the warning to show. The caller passes the document's data:
+   null / undefined / not an object = the read did not work ('unread'). A readable snapshot with no record for the item, or a
+   record whose `available` is not a whole number, is 'missing' (available null — an unknown is NEVER 0). A negative figure is
+   shown as it is ('negative'), 0 is 'zero'; a snapshot older than PBUY_SNAP_STALE_H hours (or whose time cannot be read) is
+   'stale'. When several apply the stronger wins: negative, zero, stale. Warn only: the caller never blocks on it. */
+function pbuyStock(snapDoc,invItemId,nowMs){
+  const bad={available:null,warn:'unread',day:'',ageH:null};
+  if(!snapDoc||typeof snapDoc!=='object'||Array.isArray(snapDoc))return bad;
+  const d0=_pbuycStr(snapDoc.date)||_pbuycStr(snapDoc.day)||_pbuycStr(snapDoc._id)||_pbuycStr(snapDoc.id);
+  const day=pbuyDayOk(d0)?d0:'';
+  const at=_pbuycMs(snapDoc.snapshot_at);
+  let ageH=null,ageRaw=null;
+  if(at!==null&&_pbuycNowOk(nowMs)){ageRaw=(nowMs-at)/3600000;ageH=Math.round(ageRaw*10)/10;}
+  const items=(snapDoc.items&&typeof snapDoc.items==='object'&&!Array.isArray(snapDoc.items))?snapDoc.items:null;
+  const key=(typeof invItemId==='string'||typeof invItemId==='number')&&String(invItemId)!==''?String(invItemId):'';
+  const rec=(items&&key&&Object.prototype.hasOwnProperty.call(items,key))?items[key]:null;
+  const av=(rec&&typeof rec==='object')?rec.available:undefined;
+  if(!_pbuycIsInt(av))return{available:null,warn:'missing',day,ageH};
+  const stale=ageRaw===null||ageRaw>PBUY_SNAP_STALE_H;
+  const warn=av<0?'negative':av===0?'zero':stale?'stale':'';
+  return{available:av,warn,day,ageH};
+}
+
+// ── search ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/* Variants (shopify_products documents) matching `q`, best first: active only with a selling price above 0; an exact SKU first,
+   then a SKU that starts with the text (a single word), then every word found in title / colour / size / SKU. Ties by name,
+   SKU and id (a total order: the same answer whatever order the products arrive in). opts.limit (default 8, 1..50). */
+function pbuySearch(products,q,opts){
+  const raw=String(q===undefined||q===null?'':q).trim().toLowerCase();
+  const words=raw.split(/\s+/).filter(Boolean);
+  if(!words.length||!Array.isArray(products))return[];
+  let limit=opts&&typeof opts==='object'&&_pbuycIsInt(opts.limit)?opts.limit:8;
+  limit=Math.max(1,Math.min(50,limit));
+  const out=[];
+  products.forEach(v=>{
+    if(!v||typeof v!=='object'||v.status!=='active')return;
+    if(typeof v.price!=='number'||!isFinite(v.price)||v.price<=0)return;
+    const sku=_pbuycStr(v.sku).toLowerCase();
+    let rank;
+    if(sku&&sku===raw)rank=0;
+    else if(sku&&words.length===1&&sku.indexOf(raw)===0)rank=1;
+    else{
+      const hay=(pbuyArticleName(v)+' '+sku).toLowerCase();
+      if(!words.every(w=>hay.indexOf(w)>=0))return;
+      rank=2;
+    }
+    out.push({v,rank,name:pbuyArticleName(v).toLowerCase(),sku,id:_pbuycDocId(v)});
+  });
+  const cmp=(a,b)=>a<b?-1:a>b?1:0;
+  out.sort((a,b)=>a.rank-b.rank||cmp(a.name,b.name)||cmp(a.sku,b.sku)||cmp(a.id,b.id));
+  return out.slice(0,limit).map(x=>x.v);
+}
+
+// ── the payslip side ────────────────────────────────────────────────────────────────────────────────────────────────────
+function _pbuycMoneyOk(p){     // a stored purchase's whole money chain is consistent (never trust a stored figure blindly)
+  if(!_pbuycIsInt(p.unitPrice)||p.unitPrice<1||!_pbuycIsInt(p.qty)||p.qty<1||p.qty>PBUY_QTY_MAX)return false;
+  if(!_pbuycIsInt(p.discountPct)||p.discountPct<0||p.discountPct>100)return false;
+  const l=pbuyLine(p.unitPrice,p.qty,p.discountPct);
+  return!!l&&p.listTotal===l.listTotal&&p.discount===l.discount&&p.finalPrice===l.finalPrice;
+}
+/* The purchases a payslip for `empId` ending `periodEnd` itemises: status 'recorded', not on any payslip yet, dated on or before
+   the period's last day; ordered by date then id. A document with bad money (a figure that does not follow from price x qty and
+   the stored percent), no id, or listed twice is SKIPPED and named in `skipped` — never guessed. `problem` is '' or 'bad-period' /
+   'bad-employee' when the question could not be asked (then items is empty; the caller must refuse). `tooMany` is true when more
+   than PBUY_MAX_ITEMS_PER_SLIP were found (the caller refuses 'too-many-purchases'). Item shape (no grade):
+   {id,date,articleName,sku,qty,unitPrice,listTotal,discountPct,discount,finalPrice}. */
+function pbuySlipItems(purchases,empId,periodEnd){
+  const res={items:[],itemsTotal:0,ids:[],skipped:[],tooMany:false,problem:''};
+  if(typeof empId!=='string'||!empId){res.problem='bad-employee';return res;}
+  if(!pbuyDayOk(periodEnd)){res.problem='bad-period';return res;}
+  if(!Array.isArray(purchases))return res;
+  const seen={};
+  const rows=[];
+  purchases.forEach(p=>{
+    if(!p||typeof p!=='object'||p.employeeId!==empId||p.status!=='recorded')return;
+    const id=_pbuycDocId(p);
+    if(!id){res.skipped.push({id:'',why:'no-id'});return;}
+    if(seen[id]){res.skipped.push({id,why:'duplicate'});return;}
+    seen[id]=true;
+    if(!pbuyDayOk(p.date)){res.skipped.push({id,why:'bad-date'});return;}
+    if(p.date>periodEnd)return;
+    if(typeof p.billedOnPayslip==='string'&&p.billedOnPayslip!==''){res.skipped.push({id,why:'already-billed'});return;}
+    if(!_pbuycMoneyOk(p)){res.skipped.push({id,why:'bad-money'});return;}
+    rows.push({id,date:p.date,articleName:_pbuycStr(p.articleName),sku:_pbuycStr(p.sku),qty:p.qty,unitPrice:p.unitPrice,listTotal:p.listTotal,
+      discountPct:p.discountPct,discount:p.discount,finalPrice:p.finalPrice});
+  });
+  rows.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.id<b.id?-1:a.id>b.id?1:0));
+  res.items=rows;
+  res.ids=rows.map(r=>r.id);
+  res.itemsTotal=rows.reduce((s,r)=>s+r.finalPrice,0);
+  res.tooMany=rows.length>PBUY_MAX_ITEMS_PER_SLIP;
+  return res;
+}
+/* The open credits of `empId`: a purchase voided after it was billed (status 'void', creditOpen true, creditAmount > 0). Where
+   the purchase also carries its finalPrice the credit must equal it, else the document is skipped ('bad-money'). Ordered by
+   voidedAt then id. */
+function pbuySlipCredits(purchases,empId){
+  const res={credits:[],total:0,ids:[],skipped:[],problem:''};
+  if(typeof empId!=='string'||!empId){res.problem='bad-employee';return res;}
+  if(!Array.isArray(purchases))return res;
+  const seen={};
+  const rows=[];
+  purchases.forEach(p=>{
+    if(!p||typeof p!=='object'||p.employeeId!==empId||p.status!=='void'||p.creditOpen!==true)return;
+    const id=_pbuycDocId(p);
+    if(!id){res.skipped.push({id:'',why:'no-id'});return;}
+    if(seen[id]){res.skipped.push({id,why:'duplicate'});return;}
+    seen[id]=true;
+    if(!_pbuycIsInt(p.creditAmount)||p.creditAmount<1||(p.finalPrice!==undefined&&p.finalPrice!==p.creditAmount)){res.skipped.push({id,why:'bad-money'});return;}
+    const at=_pbuycMs(p.voidedAt);
+    rows.push({id,amount:p.creditAmount,articleName:_pbuycStr(p.articleName),at:at===null?0:at});
+  });
+  rows.sort((a,b)=>a.at-b.at||(a.id<b.id?-1:a.id>b.id?1:0));
+  res.credits=rows.map(r=>({id:r.id,amount:r.amount,articleName:r.articleName}));
+  res.ids=rows.map(r=>r.id);
+  res.total=rows.reduce((s,r)=>s+r.amount,0);
+  return res;
+}
+/* True when the payslip would carry more lines than the mark-paid transaction may touch (items + credits). */
+function pbuyTooMany(items,credits){
+  return(Array.isArray(items)?items.length:0)+(Array.isArray(credits)?credits.length:0)>PBUY_MAX_ITEMS_PER_SLIP;
+}
+/* What the purchases line of a payslip owes. gross = items + the shortfall carried in + the flat figure (while it is still kept);
+   credits first reduce that (creditsOffset = min(credits, gross)); due = gross - creditsOffset; what is left of the credits is
+   REFUNDED (paid out with the slip, not usable by advance or loan). Every input is a whole number >= 0 (a fraction is cut down,
+   anything else is 0 and `ok` is false so the caller can refuse). */
+function pbuyPurchasesDue(itemsTotal,carryPur,creditsTotal,flatDue){
+  let ok=true;
+  const n=v=>{
+    if(typeof v==='number'&&isFinite(v)&&v>=0){if(Math.floor(v)!==v)ok=false;return Math.floor(v);}
+    ok=false;return 0;
+  };
+  const items=n(itemsTotal),carry=n(carryPur),credits=n(creditsTotal),flat=n(flatDue);
+  const gross=items+carry+flat;
+  const creditsOffset=Math.min(credits,gross);
+  return{due:gross-creditsOffset,creditsOffset,refund:credits-creditsOffset,ok};
+}
+
+// ── the ERP worklists ───────────────────────────────────────────────────────────────────────────────────────────────────
+/* todo: purchases whose stock still has to be deducted in the ERP (not void, erpStockDone not true), oldest first;
+   overdue: those entered more than PBUY_ERP_OVERDUE_MS ago (a purchase with no readable entry time counts as overdue — an alert
+   errs towards being seen); returns: voided purchases whose stock WAS deducted and not yet put back (erpReturnDone not true).
+   `problem` 'bad-now' (overdue left empty) when nowMs is not a usable time. */
+function pbuyErpLists(purchases,nowMs){
+  const out={todo:[],overdue:[],returns:[],problem:''};
+  if(!Array.isArray(purchases))return out;
+  const ts=p=>{const m=_pbuycMs(p.createdAt);return m===null?-Infinity:m;};
+  const order=(a,b)=>{const x=ts(a),y=ts(b);return x<y?-1:x>y?1:(_pbuycDocId(a)<_pbuycDocId(b)?-1:_pbuycDocId(a)>_pbuycDocId(b)?1:0);};
+  const todo=[],returns=[];
+  purchases.forEach(p=>{
+    if(!p||typeof p!=='object')return;
+    if(p.status==='void'){if(p.erpStockDone===true&&p.erpReturnDone!==true)returns.push(p);return;}
+    if(p.erpStockDone!==true)todo.push(p);
+  });
+  todo.sort(order);returns.sort(order);
+  out.todo=todo;out.returns=returns;
+  if(!_pbuycNowOk(nowMs))out.problem='bad-now';
+  else out.overdue=todo.filter(p=>{const t=ts(p);return t===-Infinity||nowMs-t>PBUY_ERP_OVERDUE_MS;});
+  return out;
+}
+
+// ── the record form ─────────────────────────────────────────────────────────────────────────────────────────────────────
+/* The refusals the Record form makes before anything is written — the same checks the rules make. Each is {code,text}
+   (and `what` for 'unread'). Codes: unread, no-employee, inactive, no-grade, no-discount, no-product, price-not-whole, bad-qty,
+   bad-date, bad-note. An empty list means the record may be built (pbuyBuildRecord). */
+function pbuyRecordProblems(input,ctx){
+  const i=(input&&typeof input==='object')?input:{};
+  const nowMs=ctx&&typeof ctx==='object'?ctx.nowMs:undefined;
+  const out=[];
+  const add=(code,text,what)=>{const p={code,text};if(what)p.what=what;out.push(p);};
+  const emp=i.employee,pr=i.product;
+  let gradeOk=false;
+  if(emp===undefined)add('unread','The staff directory could not be read — try again.','employee');
+  else if(emp===null||typeof emp!=='object'||Array.isArray(emp)||typeof i.employeeId!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(i.employeeId))
+    add('no-employee','Pick an employee from the list.');
+  else if(emp.active!==true)add('inactive','This person is no longer active — a purchase cannot be recorded for them.');
+  else if(typeof emp.grade!=='string'||PBUY_GRADES.indexOf(emp.grade)<0)add('no-grade','This person has no grade yet, so no staff discount can be worked out.');
+  else gradeOk=true;
+  if(i.ladder===undefined)add('unread','The staff discount ladder could not be read — try again.','ladder');
+  else if(gradeOk&&pbuyDiscountPct(emp.grade,i.ladder)===null)add('no-discount','No staff discount is set for this grade.');
+  if(pr===undefined)add('unread','The article could not be read — try again.','product');
+  else if(pr===null||typeof pr!=='object'||Array.isArray(pr)||typeof i.variantId!=='string'||!/^[0-9]{1,24}$/.test(i.variantId))
+    add('no-product','Pick an article from the list.');
+  else if(typeof pr.price!=='number'||!isFinite(pr.price)||pr.price<=0)add('no-product','This article has no selling price.');
+  else if(Math.floor(pr.price)!==pr.price)add('price-not-whole','This article\'s price is not a whole number of rupees, so it cannot be recorded.');
+  if(!_pbuycIsInt(i.qty)||i.qty<1||i.qty>PBUY_QTY_MAX)add('bad-qty','Quantity must be a whole number from 1 to '+PBUY_QTY_MAX+'.');
+  const sd=pbuySnapDay(nowMs);
+  if(!sd)add('bad-date','The date could not be checked (no usable time).');
+  else if(!pbuyDayOk(i.date))add('bad-date','Choose a real date.');
+  else if(i.date>sd.today)add('bad-date','A purchase cannot be dated in the future.');
+  else if(i.date<pbuyAddDays(sd.today,-PBUY_BACKDATE_DAYS))add('bad-date','A purchase can be dated at most '+PBUY_BACKDATE_DAYS+' days back.');
+  if(i.note!==undefined&&i.note!==null&&(typeof i.note!=='string'||i.note.length>PBUY_NOTE_MAX))add('bad-note','The note can be at most '+PBUY_NOTE_MAX+' characters.');
+  return out;
+}
+/* The purchase document to create, with exactly the PBUY_CREATE_FIELDS (the grade is stored for the rules, never shown), or null
+   when pbuyRecordProblems is not empty or the money cannot be worked out. Extra input: enteredBy (username), enteredByName,
+   stock (a pbuyStock result; missing = 'unread'). createdAt = ctx.nowMs. */
+function pbuyBuildRecord(input,ctx){
+  if(pbuyRecordProblems(input,ctx).length)return null;
+  const i=input,e=i.employee,pr=i.product;
+  const m=pbuyPricing(pr.price,i.qty,e.grade,i.ladder);
+  if(!m)return null;
+  if(typeof i.enteredBy!=='string'||!/^[A-Za-z0-9._-]{1,60}$/.test(i.enteredBy))return null;
+  const st=(i.stock&&typeof i.stock==='object')?i.stock:{available:null,warn:'unread',day:''};
+  const warn=PBUY_STOCK_WARNS.indexOf(st.warn)>=0?st.warn:'unread';
+  const note=typeof i.note==='string'?i.note:'';
+  return{
+    employeeId:i.employeeId,employeeName:_pbuycStr(e.name),grade:e.grade,discountPct:m.discountPct,
+    variantId:i.variantId,sku:_pbuycStr(pr.sku),productTitle:_pbuycStr(pr.product_title),color:_pbuycStr(pr.color),size:_pbuycStr(pr.size),
+    articleName:pbuyArticleName(pr),qty:i.qty,unitPrice:pr.price,listTotal:m.listTotal,discount:m.discount,finalPrice:m.finalPrice,
+    date:i.date,createdAt:ctx.nowMs,enteredBy:i.enteredBy,enteredByName:_pbuycStr(i.enteredByName).slice(0,60),
+    status:'recorded',billedOnPayslip:'',billedAt:null,erpStockDone:false,
+    stockAtEntry:_pbuycIsInt(st.available)?st.available:null,snapshotDay:pbuyDayOk(st.day)?st.day:'',stockWarn:warn,note
+  };
+}
+
+if(typeof module!=='undefined'&&module.exports){
+  module.exports={PBUY_QTY_MAX,PBUY_BACKDATE_DAYS,PBUY_SNAP_STALE_H,PBUY_ERP_OVERDUE_MS,PBUY_MAX_ITEMS_PER_SLIP,PBUY_NOTE_MAX,PBUY_NAME_MAX,
+    PBUY_GRADES,PBUY_STOCK_WARNS,PBUY_CREATE_FIELDS,pbuyLine,pbuyDiscountPct,pbuyPricing,pbuyArticleName,pbuyDayOk,pbuyAddDays,pbuySnapDay,
+    pbuyStock,pbuySearch,pbuySlipItems,pbuySlipCredits,pbuyTooMany,pbuyPurchasesDue,pbuyErpLists,pbuyRecordProblems,pbuyBuildRecord};
+}

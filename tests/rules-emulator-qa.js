@@ -333,8 +333,16 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     // 7 Dec 2026, Phase C (HRM policy engine): the discount-ladder mirror. The same expectation as the other new collections: every signed-in
     // persona gets + lists (its read is `isQaRead() || signedIn()`, no person-level data), create / update / delete are refused to the
     // probe's junk payload (only an owner writing an exact copy of the policy ladder passes: tests/rules-emulator-hrm.js part 5c).
-    'hrm_discounts'];
-  const SD_READERS=['afnan','ammar','umair'];
+    'hrm_discounts',
+    // 8 Dec 2026, Phase D (employee purchases): a new collection, readable by the owners, Mustafa and Umair (and QA through isQaRead, which
+    // this differential skips); every other persona gets nothing. create / update / delete are refused to this probe's junk payload.
+    'employee_purchases'];
+  // Phase D: Mustafa reads the staff directory too (decision D5); Arfat still does not.
+  const SD_READERS=['afnan','ammar','mustafa','umair'];
+  const PUR_READERS=['afnan','ammar','mustafa','umair'];
+  // Phase D: the ONE intended narrowing of two EXISTING paths. employees and payslips READ is no longer open to the fulfilment account (Umair):
+  // get and list were 'ok' under the baseline and are 'no' now; create / update / delete answers are untouched. Any other difference still fails.
+  const FULFIL_READ_NARROWED=(l,u)=>u==='umair'&&(l.full==='/employees/{doc}'||l.full==='/payslips/{doc}');
   // 7 Dec 2026, Phase A (HRM): the ONE intended change to an existing path. employees DELETE
   // is owners only now; managers (mustafa, arfat) used to be allowed. get, list, create and
   // update are unchanged. Any other difference on /employees/{doc} still fails.
@@ -371,7 +379,11 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
       if(isNewSinceBase(l)){
         let want=u==='__anon'?'no,no,no,no,no':'ok,ok,no,no,no';
         if(l.full.startsWith('/staff_directory/')) want=SD_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
+        if(l.full.startsWith('/employee_purchases/')) want=PUR_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(res.old!=='no,no,no,no,no'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (new since baseline): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
+      } else if(FULFIL_READ_NARROWED(l,u)){
+        const o=res.old.split(','),n=res.new.split(',');
+        if(o[0]!=='ok'||o[1]!=='ok'||n[0]!=='no'||n[1]!=='no'||o.slice(2).join()!==n.slice(2).join()) cellsDiff.push(l.full+' as '+u+' (Phase D: Umair\'s get and list narrowed, the writes untouched): old['+res.old+'] new['+res.new+']');
       } else if(l.full==='/hrm_policies/{doc}'&&POLICY_NARROWED(u)){
         if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,ok,no,no') cellsDiff.push(l.full+' as '+u+' (policy update/delete owners only): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,ok,no,no]');
       } else if(l.full==='/loans/{doc}'&&LOAN_OWNER(u)){
@@ -402,6 +414,11 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     await check('pinned uid, no email: CANNOT notify a role',()=>assertFails(setDoc(doc(noEmail,'hrm_notifications/pinned3'),{forUser:'claude',forRole:'owner'})));
     await check('an ordinary uid with no email claim is NOT caught by the pin: it still writes pos like any signed-in user',()=>assertSucceeds(setDoc(doc(other,'pos/pinned4'),{a:1})));
     await check('… and it still reads employees, as any signed-in user does (unchanged)',()=>assertSucceeds(getDoc(doc(other,'employees/pinned1'))));
+    // Phase D (8 Dec 2026): employees and payslips reads are `signedIn() && !isFulfil()`. A NEGATED helper that errors on a token with no email claim
+    // would deny exactly these callers; isFulfil() reads the email with get() so they are untouched. Held here.
+    await raw(envN,async d=>{ await setDoc(doc(d,'payslips/pinned1'),{a:1}); });
+    await check('Phase D: … and it still reads payslips (the narrowing is Umair\'s alone; a token with no email is not Umair)',()=>assertSucceeds(getDoc(doc(other,'payslips/pinned1'))));
+    await check('Phase D: … and lists employees and payslips',async()=>{ await assertSucceeds(getDocs(collection(other,'employees'))); await assertSucceeds(getDocs(collection(other,'payslips'))); });
   }
 
   await envN.cleanup(); await envO.cleanup();

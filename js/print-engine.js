@@ -1306,6 +1306,53 @@ function _psTimeBlock(doc, data, y, L, W) {
   return y + 54;
 }
 
+/* Phase D: the PURCHASES block of a payslip made with the itemised employee purchases (data.purchases, a key only those payslips carry;
+   without it NOTHING is drawn and the page is exactly what it was). Sits between the deductions table and the attendance block and takes
+   as much height as it has lines (a payslip with one purchase adds about 60pt; the page has room for the full block, and if it ever
+   runs past, the disclaimer at the foot moves to a second page like it always could). Lines: the first 8 purchases (date, article, qty,
+   discount, pay), "+ N more (see the app)", what was carried in, the credits for voided purchases (first 4), what could not be
+   taken and is carried on, and the refund paid with this payslip. Latin text only is ever handed to doc.text (_psLatin); every
+   figure is read as a whole number. Returns the new y. */
+function _psPurchasesBlock(doc, data, y, L, W) {
+  var P = data.purchases;
+  var n = function (v) { v = Math.round(Number(v)); return isFinite(v) && v > 0 ? v : 0; };
+  var rows = [];
+  (Array.isArray(P.items) ? P.items : []).slice(0, 8).forEach(function (it) {
+    it = it && typeof it === 'object' ? it : {};
+    var left = [_psLatin(it.date, 10), _psLatin(it.articleName, 60) || 'Purchase'].filter(Boolean).join(' · ') +
+      (n(it.qty) > 1 ? ' x' + n(it.qty) : '') + (n(it.discountPct) > 0 ? '  (' + n(it.discountPct) + '% off)' : '');
+    rows.push({ l: left, r: _psFmt(n(it.finalPrice)) });
+  });
+  if (n(P.more) > 0) rows.push({ l: '+ ' + n(P.more) + ' more (see the app)', r: '', muted: true });
+  if (n(P.carriedIn) > 0) rows.push({ l: 'Carried in from the last payslip', r: _psFmt(n(P.carriedIn)) });
+  (Array.isArray(P.credits) ? P.credits : []).slice(0, 4).forEach(function (c) {
+    c = c && typeof c === 'object' ? c : {};
+    rows.push({ l: 'Credit for a voided purchase: ' + (_psLatin(c.articleName, 50) || 'purchase'), r: '- ' + _psFmt(n(c.amount)) });
+  });
+  if (n(P.moreCredits) > 0) rows.push({ l: '+ ' + n(P.moreCredits) + ' more credits (see the app)', r: '', muted: true });
+  if (n(P.short) > 0) rows.push({ l: 'Not taken this time, carried to the next payslip', r: _psFmt(n(P.short)), muted: true });
+  if (n(P.refund) > 0) rows.push({ l: 'Refund paid with this payslip', r: '+ ' + _psFmt(n(P.refund)), bold: true });
+  if (!rows.length) return y;
+  y += 10;
+  _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
+  doc.text('PURCHASES', L, y + 12);
+  y += 18;
+  var rowH = 12, boxH = rows.length * rowH + 10;
+  var bg = _pc('#F8FAFC'), border = _pc('#E2E8F0');
+  doc.setFillColor(bg[0], bg[1], bg[2]);
+  doc.roundedRect(L, y, W, boxH, 4, 4, 'F');
+  doc.setDrawColor(border[0], border[1], border[2]);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(L, y, W, boxH, 4, 4, 'S');
+  for (var i = 0; i < rows.length; i++) {
+    var ry = y + 14 + i * rowH;
+    _setFont(doc, PRINT_FONTS.bodyRegular, rows[i].bold ? 'bold' : 'normal', 8, rows[i].muted ? PRINT_COLORS.greyAccent : PRINT_COLORS.text);
+    doc.text(_psClipLine(doc, rows[i].l, W - 130), L + 10, ry);
+    if (rows[i].r) doc.text(rows[i].r, L + W - 10, ry, { align: 'right' });
+  }
+  return y + boxH;
+}
+
 function _renderPayslip(doc, data) {
   data = data || {};
   var sess = (typeof session !== 'undefined' && session) ? session : null;
@@ -1396,6 +1443,10 @@ function _renderPayslip(doc, data) {
     y += rowH;
   }
 
+  // Phase D: the itemised purchases (only a payslip made with them carries data.purchases; any other draws nothing here)
+  if (data.purchases && typeof data.purchases === 'object' && !Array.isArray(data.purchases)) {
+    y = _psPurchasesBlock(doc, data, y, L, W);
+  }
   doc.__groovyY = y;
 
   // ── Attendance summary ────────────────────────────────────────────────

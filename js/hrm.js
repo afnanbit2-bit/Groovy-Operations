@@ -2752,6 +2752,57 @@ function _payOverlapSlipIds(employeeId,period){
 }
 function _payMarkErr(code,msg,short){const e=new Error(msg);e.code=code;if(short)e.short=short;return e;}
 
+/* Phase D: MARK-PAID EXTENSIONS. A later module (js/purchases.js: employee purchases; Phase E: piece work) has records that must change in
+   the SAME transaction as the payslip turning paid. It registers one extension here at load time, and _payMarkPaidTx runs every registered
+   extension whose `wants` says the payslip concerns it. With none registered (or none wanting the payslip) _payMarkPaidTx is exactly what
+   it was. An extension is {id, wants, preIds, check, writes[, after]} (all functions, none may throw: a throw refuses the payment):
+     wants(live)                  -> bool: does this payslip (the document as the transaction reads it) concern the extension?
+     preIds(live)                 -> {collection:[ids]}: the documents the extension must read; read INSIDE the transaction from the LIVE
+                                     payslip (never from this page's copy), before anything is written
+     check(live,snaps,ctx)        -> null | {code,message,short}: the first problem refuses the payment, nothing written. snaps is
+                                     {collection:{id:DocumentSnapshot}} for exactly the ids preIds named (a missing document has .exists() false)
+     writes(tx,live,snaps,ctx)    -> [{coll,id,patch}]: the updates to make in the same commit (tx is for reading only; _payMarkPaidTx applies them)
+     after(writes,ctx)            optional: called after the commit, to keep this page's lists in step (a throw there is ignored)
+   ctx = {slipId,empId,period,now,paidOn,emp (the employee document as read, or null),mem (this page's copy of the payslip)}.
+   FAIL CLOSED: a payslip that lists purchases or credits (PAY_TX_GUARD_FIELDS non-empty) but no registered extension wants it is NOT paid
+   ('extension-missing'): billing them is the extension's job, and paying without it would collect the same purchases again next period. */
+const PAY_TX_EXT=[];
+const PAY_TX_GUARD_FIELDS=['purchaseIds','creditIds'];
+function payTxRegister(ext){
+  if(!ext||typeof ext!=='object'||typeof ext.id!=='string'||!ext.id)return false;
+  if(['wants','preIds','check','writes'].some(k=>typeof ext[k]!=='function'))return false;
+  const i=PAY_TX_EXT.findIndex(x=>x.id===ext.id);
+  if(i>=0)PAY_TX_EXT[i]=ext;else PAY_TX_EXT.push(ext);
+  return true;
+}
+// Inside the transaction, after the existing reads: every extension that wants the live payslip, with its documents read. Throws a refusal.
+async function _payTxExtRead(tx,live){
+  const runs=[];
+  for(const ext of PAY_TX_EXT){
+    let want,pre;
+    try{want=!!ext.wants(live);if(want)pre=ext.preIds(live)||{};}
+    catch(e){throw _payMarkErr('extension-failed',`This payslip could not be checked (${(e&&e.message)||ext.id}). Nothing was paid.`);}
+    if(!want)continue;
+    const snaps={};
+    for(const coll of Object.keys(pre)){
+      if(!/^[A-Za-z0-9_]{1,60}$/.test(coll))throw _payMarkErr('extension-failed','This payslip could not be checked (a bad collection name). Nothing was paid.');
+      snaps[coll]={};
+      const ids=Array.isArray(pre[coll])?pre[coll]:[];
+      if(ids.length>200)throw _payMarkErr('extension-failed','This payslip lists too many records to bill in one payment. Nothing was paid.');
+      for(const id of ids){
+        if(typeof id!=='string'||!id||id.indexOf('/')>=0)throw _payMarkErr('extension-failed','This payslip could not be checked (a bad record id). Nothing was paid.');
+        if(!snaps[coll][id])snaps[coll][id]=await tx.get(doc(db,coll,id));
+      }
+    }
+    runs.push({ext,snaps});
+  }
+  const lists=PAY_TX_GUARD_FIELDS.filter(k=>Array.isArray(live&&live[k])&&live[k].length>0);
+  if(lists.length&&!runs.length)throw _payMarkErr('extension-missing',
+    'This payslip lists employee purchases or credits, but this page cannot bill them (the purchases module did not load). Nothing was paid. Reload the page and try again.',
+    'lists purchases that cannot be billed here — reload and try again');
+  return runs;
+}
+
 // The employee's own loans and advance requests as the SERVER has them now: one single-field query each (the same
 // shape as the payslips read above). Their ids come from here, never from the page's lists — those can be empty or
 // stale (a failed or slow load looks exactly like "no records"). Refused, with nothing changed, when either read fails
@@ -2818,6 +2869,13 @@ async function _payMarkPaidTx(slipId,opts){
   // the loan and advance-request records that could take a payment: found by a SERVER read of this employee's records
   // (their content is re-read inside the transaction below); a record with no remainingBalance is owed in full
   const recs=await _payFetchRecords(empId);
+  // Phase D (js/payroll-individual.js, behind typeof): the person's purchases still owed, read from the server, so an out-of-order payment can be
+  // judged on them (a failed read refuses: nothing is paid on a guess)
+  let purPend=null;
+  if(typeof pindPurPending==='function'&&mem.deductionDetail&&Array.isArray(mem.deductionDetail.order)){
+    try{purPend=await pindPurPending(empId,period.periodEnd);}
+    catch(e){throw _payMarkErr('unread-records',(e&&e.message)||"Could not read this employee's purchases — nothing was changed.");}
+  }
   const loanIds=recs.loans.filter(l=>l.status!=='removed'&&l.status!=='completed'&&_payLeft(l,'totalAmount')>0).map(l=>l._id);
   const advIds=recs.advances.filter(a=>(a.status==='approved'||a.status==='paid')&&_payLeft(a,'amount')>0).map(a=>a._id);
   const slipRef=doc(db,'payslips',slipId),empRef=doc(db,'employees',empId);
@@ -2837,6 +2895,7 @@ async function _payMarkPaidTx(slipId,opts){
     const carrySnaps=[];for(const id of carryIds)carrySnaps.push(await tx.get(doc(db,'payslips',id)));
     const lSnaps=[];for(const id of loanIds)lSnaps.push(await tx.get(doc(db,'loans',id)));
     const aSnaps=[];for(const id of advIds)aSnaps.push(await tx.get(doc(db,'advance_requests',id)));
+    const extRuns=PAY_TX_EXT.length||PAY_TX_GUARD_FIELDS.some(k=>Array.isArray(live[k])&&live[k].length)?await _payTxExtRead(tx,live):[];   // Phase D (none registered: nothing)
     // ── decide ──
     for(const sn of ovSnaps){
       if(!sn.exists())continue;
@@ -2847,7 +2906,7 @@ async function _payMarkPaidTx(slipId,opts){
     // A payslip made with the deduction policy carried in what the person's last PAID payslip left unpaid. If another payslip was paid
     // since (the usual case: this period was approved while an EARLIER period was still open, and that one was paid first), what it
     // carries is no longer what the payslip says: collecting it would take the same shortfall twice, or miss one. REFUSED, nothing written.
-    const carryProblem=typeof pindCarryProblem==='function'?pindCarryProblem(live,slipId,empId,period,paid,carrySnaps,eSnap.exists()?eSnap.data():null):null;
+    const carryProblem=typeof pindCarryProblem==='function'?pindCarryProblem(live,slipId,empId,period,paid,carrySnaps,eSnap.exists()?eSnap.data():null,purPend):null;
     if(carryProblem)throw _payMarkErr(carryProblem.code||'carry-changed',carryProblem.message,carryProblem.short);
     const emp=eSnap.exists()?eSnap.data():null;
     const asked={advance:Math.round(_payPlain(live.advanceDeduction)),loan:Math.round(_payPlain(live.loanDeduction))};
@@ -2878,6 +2937,25 @@ async function _payMarkPaidTx(slipId,opts){
     if(emp&&la.rest>0&&ddl&&ddl.calc===true)
       throw _payMarkErr('loan-changed',`${mem.employeeName||'This employee'}'s payslip withholds ${_hrmFmtPKR(asked.loan)} for a loan, but ${_hrmFmtPKR(la.rest)} of it has no active loan to go on any more (the loan was paused, finished or reduced since the payslip was made). Nothing was paid. Set the payslip back to a draft, recalculate it and approve it again.`,'the loan changed since the payslip was made — recalculate it');
     const now=Date.now();
+    // Phase D: the extensions judge the payslip against the records they just read; the first problem refuses, nothing written
+    let extWrites=[];
+    if(extRuns.length){
+      const ectx={slipId,empId,period,now,paidOn:paidOnDay||_payTodayPkt(),emp,mem};
+      for(const r of extRuns){
+        let pr;
+        try{pr=r.ext.check(live,r.snaps,ectx);}
+        catch(e){throw _payMarkErr('extension-failed',`This payslip could not be checked (${(e&&e.message)||r.ext.id}). Nothing was paid.`);}
+        if(pr)throw _payMarkErr(pr.code||'extension-failed',pr.message||'This payslip cannot be paid.',pr.short);
+      }
+      for(const r of extRuns){
+        let ws;
+        try{ws=r.ext.writes(tx,live,r.snaps,ectx);}
+        catch(e){throw _payMarkErr('extension-failed',`This payslip could not be billed (${(e&&e.message)||r.ext.id}). Nothing was paid.`);}
+        if(!Array.isArray(ws)||ws.some(w=>!w||typeof w.coll!=='string'||typeof w.id!=='string'||!w.coll||!w.id||!w.patch||typeof w.patch!=='object'))
+          throw _payMarkErr('extension-failed','This payslip could not be billed (an extension returned something unusable). Nothing was paid.');
+        ws.forEach(w=>extWrites.push({ext:r.ext.id,coll:w.coll,id:w.id,patch:w.patch}));
+      }
+    }
     const slipPatch={status:'paid',paidOn:paidOnDay||_payTodayPkt(),paidBy:session.name,paidAt:now,
       appliedLoans:la.parts.map(p=>({loanId:p.doc._id,amount:p.amount})),
       appliedAdvances:aa.parts.map(p=>({requestId:p.doc._id,amount:p.amount})),
@@ -2904,7 +2982,9 @@ async function _payMarkPaidTx(slipId,opts){
       tx.update(doc(db,'advance_requests',a._id),patch);
       return{id:a._id,patch,amount:p.amount,completed:p.remainingAfter<=0};
     });
-    return{slipPatch,empPatch,loanPatches,advPatches,advance,loan,asked,empMissing:!emp,loanRest:la.rest,advanceRest:aa.rest};
+    extWrites.forEach(w=>tx.update(doc(db,w.coll,w.id),w.patch));
+    return{slipPatch,empPatch,loanPatches,advPatches,advance,loan,asked,empMissing:!emp,loanRest:la.rest,advanceRest:aa.rest,
+      extWrites,extRuns:extRuns.map(r=>r.ext),extCtx:extRuns.length?{slipId,empId,period,now,paidOn:slipPatch.paidOn,emp,mem}:null};
   });}catch(e){
     // the server says it is already paid but this page showed it open: show what the server has
     if(e&&e.code==='already-paid'){try{const sn=await getDoc(slipRef);if(sn.exists())Object.assign(mem,sn.data());}catch(_){}}
@@ -2916,9 +2996,16 @@ async function _payMarkPaidTx(slipId,opts){
   if(emp&&res.empPatch)Object.assign(emp,res.empPatch);
   res.loanPatches.forEach(p=>{const l=allLoans.find(x=>x._id===p.id);if(l)Object.assign(l,p.patch);});
   res.advPatches.forEach(p=>{const a=allAdvances.find(x=>x._id===p.id);if(a)Object.assign(a,p.patch);});
-  return{slip:mem,advance:res.advance,loan:res.loan,asked:res.asked,loans:res.loanPatches,advances:res.advPatches,
+  // Phase D: let each extension that wrote keep this page's own lists in step (never throws)
+  res.extRuns.forEach(ext=>{
+    if(typeof ext.after!=='function')return;
+    try{ext.after(res.extWrites.filter(w=>w.ext===ext.id),res.extCtx);}catch(_e){}
+  });
+  const out={slip:mem,advance:res.advance,loan:res.loan,asked:res.asked,loans:res.loanPatches,advances:res.advPatches,
     empMissing:res.empMissing,loanRest:res.loanRest,advanceRest:res.advanceRest,
     differs:res.advance!==res.asked.advance||res.loan!==res.asked.loan};
+  if(res.extWrites.length)out.extWrites=res.extWrites;
+  return out;
 }
 
 // After every payslip of a run is paid: write the run as paid, totals from ALL its payslips as the server has them.
@@ -3335,7 +3422,10 @@ window.exportPayrollExcel=function(){
   if(!_payrollComputed||!_payrollComputed.rows.length)return showToast(_payProcessFirst(_payExportPeriod()),true);
   if(typeof XLSX==='undefined')return showToast('Excel library not loaded yet, retry in a moment.',true);
   const per=_payExportPeriod(),monthLabel=per.label,nonMonthly=per.cycle!=='monthly';
-  const header=['#','Employee','Designation','Department','Grade','Basic','Days','Present','Late','Late→Abs','Effective Absent','Daily Rate','Absent Deduction','Gross','Advance','Loan','Other','Total Deductions','Net Salary'];
+  // Phase D: a payslip can pay out a "purchase refund" (credits for voided staff purchases beyond what was due); it is part of the net but not
+  // of the deductions, so the sheet gets its own column — and only when some payslip in it has one (otherwise the sheet is exactly what it was)
+  const refundTotal=_payrollComputed.rows.reduce((a,r)=>a+_payPlain(r.purchaseRefund),0),hasRefund=refundTotal>0;
+  const header=['#','Employee','Designation','Department','Grade','Basic','Days','Present','Late','Late→Abs','Effective Absent','Daily Rate','Absent Deduction','Gross','Advance','Loan','Other','Total Deductions'].concat(hasRefund?['Purchase refund']:[],['Net Salary']);
   // a monthly sheet is exactly what it always was; another cycle says so in its title and in a line under it, because there
   // "Basic" is the pay for that period and "Days"/"Daily Rate" are the monthly working days and the monthly day rate
   const data=[
@@ -3348,12 +3438,12 @@ window.exportPayrollExcel=function(){
       i+1,r.employeeName,r.designation,r.department,r.paygrade,r.basicSalary,r.workingDays,
       r.presentDays,r.lateDays,r.lateAbsentEquivalent,r.effectiveAbsentDays,r.dailyRate,
       r.absentDeduction,r.grossSalary,r.advanceDeduction,r.loanDeduction,
-      (r.otherDeductions||0)+(r.purchasingDeduction||0),r.totalDeductions,r.netPayable
-    ]);
+      (r.otherDeductions||0)+(r.purchasingDeduction||0),r.totalDeductions
+    ].concat(hasRefund?[_payPlain(r.purchaseRefund)]:[],[r.netPayable]));
   });
   const t=_payrollComputed.totals;
   data.push([]);
-  data.push(['','TOTAL','','','','','','','','','','','',t.gross,t.advance,t.loan,t.other,t.deductions,t.net]);
+  data.push(['','TOTAL','','','','','','','','','','','',t.gross,t.advance,t.loan,t.other,t.deductions].concat(hasRefund?[refundTotal]:[],[t.net]));
   const ws=XLSX.utils.aoa_to_sheet(data);
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'Salary');
@@ -3367,11 +3457,14 @@ window.exportPayrollPDF=function(){
   const fileKey=nonMonthly?_payFileKey(per):_payrollComputed.monthKey;
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
     const t=_payrollComputed.totals,mk=_payrollComputed.monthKey;
+    // Phase D: a line for the purchase refund only when some payslip in the sheet pays one (Net Payable includes it)
+    const refundTotal=_payrollComputed.rows.reduce((a,r)=>a+_payPlain(r.purchaseRefund),0);
+    const refundLine=refundTotal>0?`<p>Purchase refund (included in Net Payable): ${_hrmFmtPKR(refundTotal)}</p>`:'';
     const cycleLines=nonMonthly?`<p>Pay cycle: ${HRM_PAY_CYCLES[per.cycle].label}</p><p>Period: ${per.label}</p><p>Basic is this period's pay (${_payBasicNote(per.cycle)})</p>`:'';
     const spec={type:'generic',data:{
       documentType:'Salary Sheet',documentNumber:nonMonthly?fileKey:mk,id:nonMonthly?fileKey:mk,
       title:'Salary Sheet',subtitle:per.label,
-      bodyHtml:`${cycleLines}<p>Employees: ${_payrollComputed.rows.length}</p><p>Gross: ${_hrmFmtPKR(t.gross)}</p><p>Advance: ${_hrmFmtPKR(t.advance)}</p><p>Loan: ${_hrmFmtPKR(t.loan)}</p><p>Other: ${_hrmFmtPKR(t.other)}</p><p>Net Payable: ${_hrmFmtPKR(t.net)}</p><p>Prepared by: ${session.name}</p>`
+      bodyHtml:`${cycleLines}<p>Employees: ${_payrollComputed.rows.length}</p><p>Gross: ${_hrmFmtPKR(t.gross)}</p><p>Advance: ${_hrmFmtPKR(t.advance)}</p><p>Loan: ${_hrmFmtPKR(t.loan)}</p><p>Other: ${_hrmFmtPKR(t.other)}</p>${refundLine}<p>Net Payable: ${_hrmFmtPKR(t.net)}</p><p>Prepared by: ${session.name}</p>`
     }};
     // a month keeps the file name the print engine has always given it; another cycle is named for its cycle and start day
     if(nonMonthly)spec.filename=`Groovy-Salary-${fileKey}.pdf`;
@@ -3387,8 +3480,10 @@ window.exportPayrollPDF=function(){
   pdf.text(`Prepared by: ${session.name}`,14,25);
   pdf.text(`Generated: ${new Date().toLocaleString('en-GB')}`,14,30);
   // Table
-  const cols=['#','Employee','Grade','Basic','Days','P','A','Gross','Advance','Loan','Other','Net'];
-  const colWidths=[8,52,12,20,10,10,10,22,22,18,18,24];
+  // Phase D: a "Refund" column (purchase refund, part of the net) only when some payslip in the sheet pays one; the Employee column gives it its room
+  const refundTotal=_payrollComputed.rows.reduce((a,r)=>a+_payPlain(r.purchaseRefund),0),hasRefund=refundTotal>0;
+  const cols=['#','Employee','Grade','Basic','Days','P','A','Gross','Advance','Loan','Other'].concat(hasRefund?['Refund']:[],['Net']);
+  const colWidths=[8,hasRefund?34:52,12,20,10,10,10,22,22,18,18].concat(hasRefund?[18]:[],[24]);
   let x=14,y=40;
   pdf.setFillColor(26,26,46);pdf.setTextColor(255);pdf.setFont('helvetica','bold');pdf.setFontSize(9);
   pdf.rect(14,y-5,colWidths.reduce((a,b)=>a+b,0),7,'F');
@@ -3397,7 +3492,7 @@ window.exportPayrollPDF=function(){
   _payrollComputed.rows.forEach((r,idx)=>{
     if(y>195){pdf.addPage();y=20;}
     x=14;
-    const cells=[String(idx+1),(r.employeeName||'').slice(0,28),r.paygrade||'',_hrmFmtPKR(r.basicSalary).replace('PKR ',''),String(r.workingDays||30),String(r.presentDays||0),String(r.effectiveAbsentDays||0),_hrmFmtPKR(r.grossSalary).replace('PKR ',''),_hrmFmtPKR(r.advanceDeduction).replace('PKR ',''),_hrmFmtPKR(r.loanDeduction).replace('PKR ',''),_hrmFmtPKR((r.otherDeductions||0)+(r.purchasingDeduction||0)).replace('PKR ',''),_hrmFmtPKR(r.netPayable).replace('PKR ','')];
+    const cells=[String(idx+1),(r.employeeName||'').slice(0,28),r.paygrade||'',_hrmFmtPKR(r.basicSalary).replace('PKR ',''),String(r.workingDays||30),String(r.presentDays||0),String(r.effectiveAbsentDays||0),_hrmFmtPKR(r.grossSalary).replace('PKR ',''),_hrmFmtPKR(r.advanceDeduction).replace('PKR ',''),_hrmFmtPKR(r.loanDeduction).replace('PKR ',''),_hrmFmtPKR((r.otherDeductions||0)+(r.purchasingDeduction||0)).replace('PKR ','')].concat(hasRefund?[_hrmFmtPKR(_payPlain(r.purchaseRefund)).replace('PKR ','')]:[],[_hrmFmtPKR(r.netPayable).replace('PKR ','')]);
     if(idx%2===0){pdf.setFillColor(248,248,248);pdf.rect(14,y-3,colWidths.reduce((a,b)=>a+b,0),5,'F');}
     cells.forEach((c,i)=>{pdf.text(c,x+1,y);x+=colWidths[i];});
     y+=5;
@@ -3408,7 +3503,7 @@ window.exportPayrollPDF=function(){
   x=14;y+=2;
   pdf.setFillColor(26,26,46);pdf.setTextColor(255);pdf.setFont('helvetica','bold');pdf.setFontSize(9);
   pdf.rect(14,y-3,colWidths.reduce((a,b)=>a+b,0),6,'F');
-  const totals=['','TOTAL','','','','','',_hrmFmtPKR(t.gross).replace('PKR ',''),_hrmFmtPKR(t.advance).replace('PKR ',''),_hrmFmtPKR(t.loan).replace('PKR ',''),_hrmFmtPKR(t.other).replace('PKR ',''),_hrmFmtPKR(t.net).replace('PKR ','')];
+  const totals=['','TOTAL','','','','','',_hrmFmtPKR(t.gross).replace('PKR ',''),_hrmFmtPKR(t.advance).replace('PKR ',''),_hrmFmtPKR(t.loan).replace('PKR ',''),_hrmFmtPKR(t.other).replace('PKR ','')].concat(hasRefund?[_hrmFmtPKR(refundTotal).replace('PKR ','')]:[],[_hrmFmtPKR(t.net).replace('PKR ','')]);
   totals.forEach((c,i)=>{pdf.text(c,x+1,y);x+=colWidths[i];});
   y+=14;pdf.setTextColor(0);pdf.setFont('helvetica','normal');pdf.setFontSize(9);
   pdf.text('Approved by: __________________________',14,y);
@@ -3442,9 +3537,21 @@ function _payIndividualPdfData(slip,per,deductions){
   if(mded>0)lines.push(['Unpaid days ('+md+')',mded]);
   if(slip.advanceDeduction)lines.push(['Advance Deduction',slip.advanceDeduction]);
   if(slip.loanDeduction)lines.push(['Loan Deduction',slip.loanDeduction]);
-  if(slip.purchasingDeduction)lines.push(['Purchasing (flat)',slip.purchasingDeduction]);
+  // Phase D: a payslip made with the itemised purchases says "Purchases" (not the retired flat figure) and hands the engine its lines
+  const pp=slip.deductionDetail&&slip.deductionDetail.purchases&&typeof slip.deductionDetail.purchases==='object'?slip.deductionDetail.purchases:null;
+  const itemised=!!(pp&&pp.itemsTotal!==undefined);
+  if(slip.purchasingDeduction)lines.push([itemised?'Purchases':'Purchasing (flat)',slip.purchasingDeduction]);
   if(slip.otherDeductions)lines.push(['Other - '+(slip.otherNote||'other'),slip.otherDeductions]);
   out.deductions=lines.length?lines:[['None',0]];
+  if(itemised){
+    const items=Array.isArray(pp.items)?pp.items:[],credits=Array.isArray(pp.credits)?pp.credits:[],refund=_payPlain(slip.purchaseRefund);
+    if(items.length||credits.length||refund>0)out.purchases={
+      items:items.slice(0,8).map(x=>({date:String(x&&x.date||''),articleName:String(x&&x.articleName||''),qty:_payPlain(x&&x.qty),discountPct:_payPlain(x&&x.discountPct),finalPrice:_payPlain(x&&x.finalPrice)})),
+      more:Math.max(0,items.length-8),itemsTotal:_payPlain(pp.itemsTotal),
+      credits:credits.slice(0,4).map(x=>({articleName:String(x&&x.articleName||''),amount:_payPlain(x&&x.amount)})),moreCredits:Math.max(0,credits.length-4),
+      creditsTotal:_payPlain(pp.creditsTotal),refund,carriedIn:_payPlain(pp.carriedIn),short:_payPlain(pp.short)
+    };
+  }
   return out;
 }
 

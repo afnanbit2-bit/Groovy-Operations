@@ -6324,6 +6324,70 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 }
 /* payroll-phase-c END */
 
+/* payroll-phase-d START */
+/* Payroll Phase D: employee purchases (js/purchases.js), a section of the fulfilment page. Tokens only, no literal colour; every selector is .pbuy-.
+   The status chips and alerts reuse .acct-chip / .acct-alert (Store Accounts). Every chip carries its WORD, so colour is never the only cue. */
+.pbuy{min-width:0}
+.pbuy-h{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 0 7px}
+.pbuy-form>.pbuy-h:first-of-type{margin-top:4px}
+.pbuy-in{width:100%;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:15px;background:var(--surface-2);color:var(--text);font-family:inherit;outline:none}
+.pbuy-in:focus{border-color:var(--text);background:var(--surface)}
+.pbuy-qty{max-width:140px}
+.pbuy-lab{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--muted);min-width:0}
+.pbuy-row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px}
+.pbuy-hits{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.pbuy-hits:empty{display:none}
+.pbuy-hit{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;padding:9px 11px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);font-family:inherit;font-size:14px;cursor:pointer;min-height:44px}
+.pbuy-hit:hover,.pbuy-hit.first{border-color:var(--text)}
+.pbuy-hit-t{min-width:0;overflow-wrap:anywhere}
+.pbuy-hit-t b{display:block;font-weight:600}
+.pbuy-hit-t small,.pbuy-picked-t small{display:block;font-size:13px;color:var(--muted);margin-top:1px;overflow-wrap:anywhere}
+.pbuy-hit-m{display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-variant-numeric:tabular-nums;font-size:14px;color:var(--text);flex-shrink:0}
+.pbuy-sku{font-family:var(--font-mono,monospace)}
+.pbuy-nohit,.pbuy-none{font-size:13px;color:var(--muted);padding:6px 2px}
+.pbuy-muted{font-size:13px;color:var(--muted);margin:6px 2px;line-height:1.45}
+.pbuy-picked{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text)}
+.pbuy-picked-t{min-width:0;flex:1 1 200px;overflow-wrap:anywhere}
+.pbuy-picked-m{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-variant-numeric:tabular-nums;font-weight:700}
+.pbuy-sum{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text)}
+.pbuy-sum.muted{color:var(--muted);font-size:14px}
+.pbuy-sum-r{display:flex;justify-content:space-between;gap:12px;padding:3px 0;font-size:14px;font-variant-numeric:tabular-nums}
+.pbuy-sum-t{border-top:1px solid var(--border);margin-top:4px;padding-top:7px;font-size:16px;font-weight:800}
+.pbuy-ok{margin:12px 0 0;padding:10px 12px;border:1px solid var(--accent-success);border-radius:10px;background:var(--accent-success-soft);color:var(--accent-success);font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.pbuy-ok::before{content:"\2713\00a0"}
+.pbuy-err{margin:12px 0 0;padding:10px 12px;border:1px solid var(--accent-urgent);border-radius:10px;background:var(--accent-urgent-soft);color:var(--accent-urgent);font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.pbuy-err::before{content:"\2715\00a0"}
+.pbuy-go{margin-top:14px;min-height:46px}
+.pbuy-go[disabled]{opacity:.5;cursor:not-allowed}
+.pbuy-small{width:auto;min-height:36px;padding:6px 12px;font-size:13px;margin-top:0}
+.pbuy-foot{font-size:13px;color:var(--muted);margin:12px 2px 0;line-height:1.45}
+.pbuy-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:12px;align-items:end}
+.pbuy-list{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
+.pbuy-rowc{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:11px 14px;border-bottom:1px solid var(--border);align-items:start}
+.pbuy-rowc:last-child{border-bottom:none}
+.pbuy-rowm{min-width:0}
+.pbuy-top{display:flex;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--muted);justify-content:space-between}
+.pbuy-top b{color:var(--text);font-weight:700;overflow-wrap:anywhere}
+.pbuy-art{font-size:15px;font-weight:600;color:var(--text);overflow-wrap:anywhere;margin-top:2px}
+.pbuy-sub{font-size:13px;color:var(--muted);overflow-wrap:anywhere;margin-top:1px;line-height:1.4}
+.pbuy-side{display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+.pbuy-amt{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text)}
+.pbuy-badges{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+.pbuy-rowc.void .pbuy-art,.pbuy-rowc.void .pbuy-amt{text-decoration:line-through;color:var(--muted)}
+.pbuy-void{grid-column:1 / -1;margin-top:8px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text)}
+.pbuy-void textarea{margin-top:8px;min-height:60px}
+.pbuy-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.pbuy-ul{margin:6px 0 6px 18px;padding:0;font-size:13px;color:var(--text)}
+@media (max-width:600px){
+  .pbuy-row2{grid-template-columns:minmax(0,1fr)}
+  .pbuy-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .pbuy-rowc{grid-template-columns:minmax(0,1fr)}
+  .pbuy-side{align-items:flex-start}
+  .pbuy-badges{justify-content:flex-start}
+  .pbuy-small{min-height:44px}
+}
+/* payroll-phase-d END */
+
 /* ph-mod-queue START */
 /* Production Ops ▸ PO Queue (js/ph-mod-queue.js). Tokens only; text >= 12px; every selector is .phq-/phq- prefixed. No motion is used,
    so prefers-reduced-motion has nothing to switch off. A tile's left edge is coloured by delay, and the badge beside it repeats it in words. */
