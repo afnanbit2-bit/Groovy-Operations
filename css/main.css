@@ -6125,6 +6125,38 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
   .pd-f{flex:1 1 140px}
   .pd-k{flex:1 1 100%}
 }
+/* Stage 3 (Dec 2026): returns, received at the warehouse. Tokens only. */
+.pd-chip-rcv{margin-top:4px}
+.pd-rcv-yes{border-color:var(--accent-success);background:var(--accent-success-soft)}
+.pd-rcv-no{border-color:var(--accent-warning);background:var(--accent-warning-soft)}
+.pd-rcv-na{border-style:dashed;border-color:var(--accent-warning)}
+.pd-scan{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px}
+.pd-scan-l{display:block;font-size:14px;color:var(--text);margin-bottom:6px}
+.pd-scan-row{display:flex;gap:8px;align-items:stretch}
+.pd-scan-in{flex:1 1 auto;font-size:17px;min-height:46px}
+.pd-scan-n{margin:8px 0 0}
+.pd-rcv{margin-bottom:12px;min-width:0}
+.pd-rcv-form,.pd-rcv-in{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.pd-rcv-in{border:0;padding:8px 0 0;background:transparent}
+.pd-h3{font-size:17px;margin:0;color:var(--text)}
+.pd-rline{display:grid;grid-template-columns:minmax(0,1fr) 84px 150px;gap:8px;align-items:center;border-top:1px solid var(--border);padding-top:8px}
+.pd-rline-t{display:flex;flex-direction:column;min-width:0}
+.pd-rline-n{font-size:14px;color:var(--text);overflow-wrap:anywhere}
+.pd-rline-m{font-size:13px;color:var(--muted)}
+.pd-rline-q,.pd-rline-c{width:100%}
+.pd-rcv-note{width:100%;min-height:60px;resize:vertical}
+.pd-rcv-b{display:flex;flex-wrap:wrap;gap:8px}
+.pd-voidbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.pd-voidbox .pd-in{flex:1 1 220px}
+.pd-rrow{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) minmax(0,170px) auto;gap:10px;align-items:start;padding:10px 12px}
+.pd-rrow-b{display:flex;gap:6px;align-items:center}
+.pd-rtiles{margin-bottom:12px}
+@media (max-width:640px){
+  .pd-rline{grid-template-columns:minmax(0,1fr) 78px}
+  .pd-rline-c{grid-column:1/-1}
+  .pd-rrow{grid-template-columns:minmax(0,1fr) auto}
+  .pd-rrow .pd-pr-e,.pd-rrow .pd-pr-c{grid-column:1/-1}
+}
 /* project-denim END */
 
 /* payroll-phase-b START */

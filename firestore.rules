@@ -1344,6 +1344,75 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // project_denim_returns/{trackingNumber} (Project Denim stage 3, Dec 2026): the warehouse receipt of a RETURNED parcel. The id IS the courier CN
+    // (upper-case, 6-40 of A-Z 0-9 -), so a parcel is received back at most once. Everybody signed in reads; the people in isProjectDenim() write. No delete.
+    // Create: the exact key list below, rev 1, receivedBy = the caller, receivedAt within two days of the server clock. Update is one of two things only:
+    //   VOID    received -> void, touching only status/rev/voided* (a reason of 3+ characters, rev + 1), or
+    //   AGAIN   over a VOID document: the whole document again (rev + 1), with priorVoids growing by exactly one (the old receipt is kept as a plain-value entry).
+    // The rules judge shape and identity, never that the parcel is returned or holds Babar units (that needs other collections): the app checks those and the
+    // snapshot of what PostEx said is stored. The lines list is capped in size only (rules cannot loop a list); the app cleans every element.
+    // Mirror: PDR_FIELDS / PDR_VOID_KEYS / PDR_EVENT_FIELDS in js/project-denim.js; tests/project-denim-returns.test.js holds the lists equal.
+    function pdrAtOk(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 172800000; }
+    function pdrBaseOk(d, id) {
+      return id.matches('^[A-Z0-9-]{6,40}$')
+        && d.keys().hasAll(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
+        && d.trackingNumber == id
+        && d.orderRef is string && d.orderRef.size() <= 60
+        && d.status == 'received'
+        && pdrAtOk(d.receivedAt) && phIsDayStr(d.receivedDay)
+        && phBy(d.receivedBy) && d.receivedByName is string && d.receivedByName.size() <= 60
+        && d.method in ['scan','manual']
+        && d.lines is list && d.lines.size() <= 40
+        && d.partial is bool
+        && d.productIds is list && d.productIds.size() <= 40
+        && d.snap is map && d.snap.keys().size() <= 8
+        && d.unmatched is bool && d.statusMismatch is bool
+        && (d.unmatched ? d.lines.size() == 0 : d.lines.size() >= 1)
+        && d.note is string && d.note.size() <= 500 && (!d.unmatched || d.note.size() >= 3)
+        && d.rev is int;
+    }
+    match /project_denim_returns/{trackingNumber} {
+      allow read: if isQaRead() || signedIn();
+      allow create: if isProjectDenim()
+        && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
+        && pdrBaseOk(request.resource.data, trackingNumber)
+        && request.resource.data.rev == 1;
+      allow update: if isProjectDenim() && (
+        ( request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
+          && resource.data.status == 'received' && request.resource.data.status == 'void'
+          && request.resource.data.rev == resource.data.rev + 1
+          && phBy(request.resource.data.voidedBy) && pdrAtOk(request.resource.data.voidedAt)
+          && request.resource.data.voidedByName is string && request.resource.data.voidedByName.size() <= 60
+          && phReasonOk(request.resource.data.voidReason) && request.resource.data.voidReason.size() >= 3 )
+        ||
+        ( resource.data.status == 'void'
+          && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev','priorVoids'])
+          && request.resource.data.keys().hasAll(['priorVoids'])
+          && pdrBaseOk(request.resource.data, trackingNumber)
+          && request.resource.data.rev == resource.data.rev + 1
+          && request.resource.data.priorVoids is list
+          && request.resource.data.priorVoids.size() <= 20
+          && request.resource.data.priorVoids.size() == resource.data.get('priorVoids', []).size() + 1 ) );
+      allow delete: if false;
+      // The append-only audit trail, written in the same transaction as the receipt it describes.
+      match /events/{ev} {
+        allow read: if isQaRead() || signedIn();
+        allow create: if isProjectDenim()
+          && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
+          && request.resource.data.keys().hasOnly(['type','at','by','byName','cn','data'])
+          && request.resource.data.keys().hasAll(['type','at','by','byName','cn','data'])
+          && request.resource.data.type in ['received','received_again','void']
+          && pdrAtOk(request.resource.data.at)
+          && phBy(request.resource.data.by)
+          && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
+          && request.resource.data.cn == trackingNumber
+          && request.resource.data.data is map && request.resource.data.data.keys().size() <= 20
+          && existsAfter(/databases/$(database)/documents/project_denim_returns/$(trackingNumber));
+        allow update, delete: if false;
+      }
+    }
+    // END project_denim_returns
+
     // ── Shopify Inventory Intelligence ──
     // Sales + catalog data from Shopify. Server-side functions (service
     // account) write these; app users only read. Require auth so data

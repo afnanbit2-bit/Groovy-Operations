@@ -264,7 +264,7 @@ async function checks(src){
     o['audience: a refused account reads nothing for parcels']=!E.log.reads.shopify_line_items&&!E.log.reads.postex_orders&&!E.log.reads.shopify_orders;}
   // stage strip
   {const E=mkEnv({src});await E.page();
-    o['coming next: Tracking is gone, the later stages are non-clickable text']=!/Tracking/.test(E.dom.byClass(E.dom.main,'pd-stages')[0].textContent)&&/Returns/.test(E.dom.byClass(E.dom.main,'pd-stages')[0].textContent)&&E.dom.all(E.dom.byClass(E.dom.main,'pd-stages')[0],n=>n.tagName==='BUTTON').length===0;}
+    o['coming next: Tracking and Returns are done (Stage 2, Stage 3); the later stages are non-clickable text']=!/Tracking|Returns/.test(E.dom.byClass(E.dom.main,'pd-stages')[0].textContent)&&/Payments/.test(E.dom.byClass(E.dom.main,'pd-stages')[0].textContent)&&E.dom.all(E.dom.byClass(E.dom.main,'pd-stages')[0],n=>n.tagName==='BUTTON').length===0;}
   // chunking: many live orders -> `in` queries of at most 30 refs
   {const S=fixture(function(S,h){for(let i=0;i<40;i++){const id=3000+i;h.line(id,1,{sku:'GD017-28',product_title:'Classic Straight Leg | Raw Black'});h.order(id,6000+i,{created_at:'2026-12-0'+(1+i%7)+'T10:00:00+05:00'});}});
     const E=mkEnv({src,store:S});await E.page();
