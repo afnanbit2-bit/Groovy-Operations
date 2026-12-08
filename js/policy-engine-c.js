@@ -218,16 +218,22 @@ function _ppePayHTML(can){
   if(!cards)return'';
   return`<div class="card ppe-sec" id="ppe-sec-pay"><div class="ppe-head"><div class="ppe-h">Pay days &amp; attendance</div></div>${cards}</div>`;
 }
+// Phase E: the piece-rate card (js/piece-rates.js, loaded after this file). '' when that file is missing or throws, so the page is what it was.
+function _ppePieceRatesHTML(){
+  try{if(typeof ppieceRatesSectionHTML==='function'){const h=ppieceRatesSectionHTML();return typeof h==='string'?h:'';}}catch(e){try{console.error('ppieceRatesSectionHTML failed',e);}catch(_e){}}
+  return'';
+}
 function ppeSectionsHTML(){
   if(!_ppeHave())return'';
   const can=_ppeCanEdit(),doc=_ppeMem(),pol=ppolPolicy(doc);
   const invalid=(pol.invalidKeys||[]).filter(k=>k!=='paygrades');
   const warn=invalid.length?`<div class="ppe-warn" role="alert">These stored policies are not valid, so the decided defaults are being used until they are saved again: ${_ppeEsc(invalid.join(', '))}.</div>`:'';
-  return`<div class="ppe" id="ppe-root">${warn}${_ppeGradesHTML(can,doc,pol)}${_ppeLoansHTML(can,pol)}${_ppeDeductionsHTML(can,pol)}${_ppeDiscountsHTML(can,pol)}${_ppePayHTML(can)}</div>`;
+  return`<div class="ppe" id="ppe-root">${warn}${_ppeGradesHTML(can,doc,pol)}${_ppeLoansHTML(can,pol)}${_ppeDeductionsHTML(can,pol)}${_ppeDiscountsHTML(can,pol)}${_ppePieceRatesHTML()}${_ppePayHTML(can)}</div>`;
 }
 
 // ── after the page is on screen: the published discount copy ────────────────────────────────────────────────────────────
 async function ppeAfterRender(){
+  try{if(typeof ppieceRatesAfterRender==='function')ppieceRatesAfterRender();}catch(e){/* Phase E card: never blocks the discount check below */}
   try{
     if(!_ppeHave()||!_ppeCanEdit()||typeof currentPage==='undefined'||currentPage!=='hrm-policy')return;
     const say=document.getElementById('ppe-disc-mirror'),btn=document.getElementById('ppe-disc-publish');
