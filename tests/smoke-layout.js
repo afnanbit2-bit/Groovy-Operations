@@ -940,7 +940,7 @@ async function _hrmPayApp(stage,cycle,periodKey){
       payrollDataLoaded:true,hrmDataLoaded:true,hrmS4DataLoaded:true,_payrollComputed:null,_payslipViewingId:null,_payrollMonth:'2026-12',_loanFilter:'all',_advTab:'all',
       _icon:()=>''})});
   const W=app.ctx.window;
-  app.run(`_payrollCycle=${JSON.stringify(cycle||'fortnightly')};_payrollPeriodKey=${JSON.stringify(periodKey||'')}`);
+  app.run(`_payrollView='sheet';_payrollCycle=${JSON.stringify(cycle||'fortnightly')};_payrollPeriodKey=${JSON.stringify(periodKey||'')}`);
   if(stage==='processed'){
     await W.processPayroll();                                   // the real owner path: one transaction, drafts for the people on this cycle
     const slip=app.ctx.allPayslips.find(sl=>sl.employeeId==='E2'&&sl.cycle);
@@ -1027,6 +1027,241 @@ function _paCleanSnapshot(){
   const cols={employees:emps,payslips:[{id:'PS1',data:{employeeId:'CPY0000000000000000P5',employeeName:'Employee P',status:'paid'}}],loans:[],advance_requests:[],
     increment_logs:[],payroll_runs:[],hrm_notifications:[],policy_change_log:[]};
   return{ok:true,cols,failed:[],readAt:base};
+}
+
+// ── Payroll Phase B (Dec 2026): the Due and All staff tabs, the paid-through strip and the payslip screen ─────────────────────────────────────────────
+// The REAL js/hrm.js + js/payroll-core.js + js/payroll-individual.js + js/payslip-screen.js over the in-memory Firestore of tests/hrm-fake-db.js and
+// tests/ph-dom.js's DOM, the clock fixed at Thursday 2026-12-10 13:00 in Pakistan. The draft / approved / paid payslips are made by the REAL writers
+// (pindSaveSlip, pindApprove, pindMarkPaid), so the markup is what the app draws for them. Every name, id and amount is FAKE (the repo is public).
+async function _pbApp(){
+  const vm=require('vm'),domkit=require('./ph-dom');
+  const {makeDb,makeRtdb,fixedDate,hrmAllow}=require('./hrm-fake-db');
+  const NOW=Date.UTC(2026,11,10,8,0,0);
+  const emp=(id,name,x)=>Object.assign({_id:id,id,name,username:'user-'+id.toLowerCase(),designation:'Packer',department:'Operations',paygrade:'P1',basicSalary:26000,status:'active',
+    k40UserId:'',payCycle:'monthly',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,payType:'fixed'},x||{});
+  const emps=[
+    emp('E1','Employee A',{payCycle:'fortnightly',advanceBalance:3000,loanBalance:8000,loanMonthlyDeduction:2000,k40UserId:'11'}),
+    emp('E2','Employee B With A Rather Long Name That Has To Wrap Onto Several Lines Of The List',{payCycle:'fortnightly',advanceBalance:1000}),
+    emp('E3','Employee C',{payCycle:'monthly'}),
+    emp('E4','Employee D',{payCycle:'weekly'}),
+    emp('E5','Employee E Off Payroll',{payCycle:'monthly',onPayroll:false}),
+    emp('E6','Employee F Zero Basic',{payCycle:'monthly',basicSalary:0}),
+    emp('E7','Employee G Piece Rate',{payCycle:'monthly',payType:'piece'}),
+    emp('E8','Employee H Former',{payCycle:'monthly',status:'inactive'})
+  ];
+  const seed={};
+  emps.forEach(e=>{const c=JSON.parse(JSON.stringify(e));delete c._id;seed['employees/'+e._id]=c;});
+  const db=makeDb(seed,{allow:hrmAllow(()=>'afnan')});
+  const days={};
+  for(let d=1;d<=30;d++){const k='2026-11-'+String(d).padStart(2,'0');if(new Date(Date.UTC(2026,10,d)).getUTCDay()===0||d===12||d===13)continue;days[k]={'11':{p1:{time:'09:00',type:'in',timestamp:k+'T09:00:00'}}};}
+  const rt=makeRtdb(days,{});
+  const app=loadApp({files:['js/hrm.js','js/payroll-core.js','js/payroll-individual.js','js/payslip-screen.js'],currentPage:'hrm-payroll',
+    session:{uid:'u1',u:'afnan',name:'Owner One',role:'owner',email:'afnan@groovy.op'},
+    globals:Object.assign({},db.api,{rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{Date:fixedDate(NOW),console:{log(){},warn(){},error(){},info(){}},
+      hrmPolicies:{workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3},allEmployees:emps,allPayrollRuns:[],
+      allPayslips:[],allLoans:[],allAdvances:[],allIncrementLogs:[],USER_DEFS:[{u:'afnan',name:'Owner One',role:'owner'}],monthlyAttendanceCache:{},payrollDataLoaded:true,
+      hrmDataLoaded:true,hrmS4DataLoaded:true,_payrollComputed:null,_payslipViewingId:null,_payrollMonth:'2026-12',_loanFilter:'all',_advTab:'all',_icon:()=>'',auth:{currentUser:null}})});
+  const dom=domkit.install(app.ctx);
+  const rm=app.ctx.document.createElement;
+  app.ctx.document.createElement=t=>{const n=rm(t);n.remove=function(){if(this.parentNode)this.parentNode.removeChild(this);};return n;};
+  const settle=async n=>{for(let i=0;i<(n||25);i++)await new Promise(r=>setImmediate(r));};
+  return{app,dom,settle,W:app.ctx.window,F:app.ctx};
+}
+// the Payroll page's real markup (strip + tab strip) with the host filled from the real tab renderer
+async function _pbPage(x,view,after){
+  x.app.run("_payrollView='"+view+"'");
+  const page=x.app.run('renderPayrollPage()');
+  const host=x.dom.mk('div');x.dom.body.appendChild(host);
+  if(view==='due')await x.F.pindRenderDue(host);else await x.F.pindRenderStaff(host);
+  await x.settle(5);
+  if(after){await after(host);await x.settle(5);}
+  x.dom.walk(host,n=>{if(n.tagName==='INPUT'&&n.checked)n.setAttribute('checked','');});
+  const id=view==='due'?'payroll-due-host':'payroll-staff-host';
+  return page.replace('<div id="'+id+'"><div class="empty">Loading…</div></div>','<div id="'+id+'">'+_paHtml(host)+'</div>');
+}
+// one payslip screen drawn in flow (the real thing is a position:fixed modal), with every <details> opened
+async function _pbSlip(x,slipId,empId,periodStart){
+  await x.W.pslipOpen({slipId:slipId||'',employeeId:empId,periodStart:periodStart||''});
+  await x.settle();
+  const back=x.dom.find('hrm-modal-back');
+  if(!back)return'';
+  x.dom.walk(back,n=>{if(n.tagName==='DETAILS')n.setAttribute('open','');});
+  const h=_paHtml(back.children[0]);
+  x.W.hrmCloseModal();
+  return _hrmPayWrap(h);
+}
+
+// ── Payroll Phase C (Dec 2026): the Policy Engine page, the re-grade dialog, the new-loan panel, policy loan cards and the payslip's deduction lines ──────
+// The REAL js/hrm.js + payroll-core + payroll-individual + payslip-screen + payroll-policy + policy-engine-c + loans-policy over the in-memory Firestore of
+// tests/hrm-fake-db.js and tests/ph-dom.js's DOM, the clock fixed at Thursday 2026-12-10 13:00 in Pakistan. Every name, id and amount is FAKE (the repo is
+// public). The slips are made by the REAL writer (pindSaveSlip) so the deduction lines are what the app draws.
+const _PC_FILES=['js/hrm.js','js/payroll-core.js','js/payroll-individual.js','js/payslip-screen.js','js/payroll-policy.js','js/policy-engine-c.js','js/loans-policy.js'];
+async function _pcApp(o){
+  o=o||{};
+  const domkit=require('./ph-dom');
+  const {makeDb,makeRtdb,fixedDate,hrmAllow}=require('./hrm-fake-db');
+  const NOW=Date.UTC(2026,11,10,8,0,0);
+  const emp=(id,name,x)=>Object.assign({_id:id,id,name,username:'user-'+id.toLowerCase(),designation:'Packer',department:'Operations',paygrade:'P1',basicSalary:26000,status:'active',
+    k40UserId:'',payCycle:'monthly',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,payType:'fixed',joinDate:'2024-01-01'},x||{});
+  const emps=[
+    emp('E1','Employee A',{payCycle:'fortnightly',advanceBalance:3000,loanBalance:20000,loanMonthlyDeduction:4000,purchasingDeduction:1500}),               // flat figure still stored (retired list)
+    emp('E2','Employee B With A Rather Long Name That Has To Wrap Onto Several Lines Of The Re-grade List',{basicSalary:45000,paygrade:'P1',purchasingDeduction:800}), // P1 but 45,000: moves to P2
+    emp('E3','Employee C',{basicSalary:120000,paygrade:'P5'}),
+    emp('E4','Employee D Piece Rate',{payType:'piece',basicSalary:0,paygrade:'P3'}),
+    emp('E5','Employee E',{basicSalary:60000,paygrade:'P2',loanBalance:30000,loanMonthlyDeduction:9000}),                                                       // P2 but 60,000: moves to P3, has an active loan
+    emp('E6','Employee F Short Pay',{payCycle:'fortnightly',basicSalary:4000,advanceBalance:500,loanBalance:12000,loanMonthlyDeduction:6000}),
+    emp('E7','Employee G Former',{status:'inactive',basicSalary:60000,paygrade:'P2'})
+  ];
+  const L=(id,e,x)=>Object.assign({_id:id,id,employeeId:e,employeeName:(emps.find(q=>q._id===e)||{}).name,totalAmount:20000,monthlyDeduction:0,startMonth:'',endMonth:'',totalMonths:0,
+    status:'active',remainingBalance:20000,paymentHistory:[],approvedAt:100,approvedBy:'Owner One'},x||{});
+  const loans=[
+    L('L1','E1',{monthlyDeduction:4000,totalMonths:5,startMonth:'2026-10',endMonth:'2027-02',remainingBalance:20000}),                                           // legacy with an installment: policy suggestion shown
+    L('L2','E5',{monthlyDeduction:0,remainingBalance:30000,totalAmount:30000}),                                                                                   // legacy, no installment
+    L('L3','E6',{totalAmount:12000,remainingBalance:12000,monthlyDeduction:6000,totalMonths:2,calcInstallment:6000,calcMonths:2,gradeAtApproval:'P1',principal:12000,interestAmount:0,
+      override:{by:'afnan',byName:'Owner One',reason:'Repaid a previous loan late but has a medical bill'}}),                                                     // calculated, approved with an override
+    L('L4','E3',{status:'pending',approvedAt:null,approvedBy:'',totalAmount:90000,remainingBalance:90000,monthlyDeduction:30000,totalMonths:3,calcInstallment:30000,calcMonths:3,gradeAtApproval:'P5',
+      principal:90000,interestAmount:0,requestedBy:'mustafa',requestedByName:'Manager One',requestedAt:Date.UTC(2026,11,9,8,0,0),reason:'Family wedding in the village',
+      eligibility:{ok:false,reasons:[{code:'service',text:'Needs 6 months of service; Employee C has 2.'},{code:'existing-loan',text:'Has an active loan of PKR 5,000.'}]},requestNote:'Long-standing employee, rejoined in October.'}),
+    L('L5','E2',{status:'pending',approvedAt:null,approvedBy:'',totalAmount:20000,remainingBalance:20000,monthlyDeduction:5000,totalMonths:4,calcInstallment:5000,calcMonths:4,gradeAtApproval:'P2',
+      principal:20000,interestAmount:0,requestedBy:'mustafa',requestedByName:'Manager One',requestedAt:Date.UTC(2026,11,8,8,0,0),eligibility:{ok:true,reasons:[]}}),
+    L('L6','E5',{status:'rejected',approvedAt:null,approvedBy:'',totalAmount:50000,remainingBalance:50000,rejectedBy:'ammar',rejectedByName:'Owner Two',rejectedAt:Date.UTC(2026,11,7,8,0,0),
+      rejectReason:'Not now — wait for the current loan to finish.',requestedBy:'mustafa',requestedByName:'Manager One',calcInstallment:10000,calcMonths:5,gradeAtApproval:'P2'})
+  ];
+  const seed={};
+  emps.forEach(e=>{const c=JSON.parse(JSON.stringify(e));delete c._id;seed['employees/'+e._id]=c;});
+  loans.forEach(l=>{const c=JSON.parse(JSON.stringify(l));delete c._id;seed['loans/'+l._id]=c;});
+  // Employee F was paid for 1-15 Nov with PKR 500 of the loan not taken (the shortfall carried in to 16-30 Nov)
+  const prior={id:'fortnightly_2026-11-01_E6',payrollRunId:'fortnightly_2026-11-01',month:'2026-11',cycle:'fortnightly',periodStart:'2026-11-01',periodEnd:'2026-11-15',employeeId:'E6',
+    employeeName:emps[5].name,status:'paid',paidOn:'2026-11-20',paidBy:'Owner One',netPayable:0,deductionDetail:{loan:{short:500},purchases:{short:0}}};
+  seed['payslips/'+prior.id]=JSON.parse(JSON.stringify(prior));
+  Object.keys(o.seed||{}).forEach(k=>{seed[k]=JSON.parse(JSON.stringify(o.seed[k]));});   // Phase D: extra documents (employee purchases)
+  const db=makeDb(seed,{allow:hrmAllow(()=>'afnan')});
+  const rt=makeRtdb({},{});
+  const polDoc={workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3,payrollStartDate:'2026-11-01',attendanceCountsFrom:'',
+    payDayMonthly:5,payDayFortnightlyFirst:15,payDayFortnightlySecond:5,payDayWeeklyWeekday:2,regradeLastRunAt:o.regraded?Date.UTC(2026,11,9,8,0,0):0,regradeLastRunBy:o.regraded?'Owner One':''};
+  const app=loadApp({files:o.files||_PC_FILES,currentPage:o.page||'hrm-policy',
+    session:o.session||{uid:'u1',u:'afnan',name:'Owner One',role:'owner',email:'afnan@groovy.op'},
+    globals:Object.assign({},db.api,{rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{Date:fixedDate(NOW),console:{log(){},warn(){},error(){},info(){}},
+      hrmPolicies:polDoc,allEmployees:emps,allPayrollRuns:[],allPayslips:[Object.assign({_id:prior.id},prior)],allLoans:loans,allAdvances:[],allIncrementLogs:[],allPolicyChanges:[],allHRMNotifs:[],
+      USER_DEFS:[{u:'afnan',name:'Owner One',role:'owner'}],monthlyAttendanceCache:{},payrollDataLoaded:true,hrmDataLoaded:true,hrmS4DataLoaded:true,_payrollComputed:null,
+      _payslipViewingId:null,_payrollMonth:'2026-12',_loanFilter:'all',_advTab:'all',_icon:()=>'',auth:{currentUser:null}})});
+  const dom=domkit.install(app.ctx);
+  const rm=app.ctx.document.createElement;
+  app.ctx.document.createElement=t=>{const n=rm(t);n.remove=function(){if(this.parentNode)this.parentNode.removeChild(this);};return n;};
+  const settle=async n=>{for(let i=0;i<(n||25);i++)await new Promise(r=>setImmediate(r));};
+  return{app,dom,settle,W:app.ctx.window,F:app.ctx,emps,loans,db};
+}
+// a fragment that measured an EMPTY or wrong page would pass for the wrong reason: throw when what the fragment is about is not in its markup
+function _pcNeed(html,res,what){res.forEach(r=>{if(!r.test(html))throw new Error(what+': the markup does not contain '+r);});return html;}
+// the modal the page just opened (the harness captures its innerHTML), drawn in flow
+const _pcModalHtml=x=>{const b=x.dom.find('hrm-modal-back');return b&&typeof b.innerHTML==='string'?b.innerHTML:'';};
+const _pcModal=x=>{const h=_pcModalHtml(x);return h?_hrmPayWrap(h):'';};
+
+// ── Payroll Phase D (Dec 2026): employee purchases ─────────────────────────────────────────────────────────────────────────────────────────────────
+// The REAL js/fulfillment.js + js/purchases-core.js + js/purchases.js: the Purchases section of the fulfilment page (Record · Recent · ERP stock) as
+// Umair (fulfilment), an owner and Mustafa see it. The loaders are never run: each state is put straight into the module's `_pbuy` object and the
+// page is drawn by the app's own renderFulfillmentPage(). Every name, SKU, id and amount is FAKE (the repo is public).
+const _PBUY_SESS={
+  umair:"{uid:'u-umair',u:'umair',name:'Umair',role:'fulfillment',email:'umair@groovy.op'}",
+  afnan:"{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}",
+  mustafa:"{uid:'u3',u:'mustafa',name:'Mustafa',role:'manager',email:'mustafa@groovy.op'}"
+};
+function _pbuyApp(who){
+  const LS={getItem:()=>null,setItem(){},removeItem(){}};
+  const app=loadApp({files:['js/store.js','js/store-accounts.js','js/fulfillment.js','js/purchases-core.js','js/purchases.js'],currentPage:'fulfillment',globals:{localStorage:LS,auth:{currentUser:null}}});
+  app.run('session='+_PBUY_SESS[who||'umair']);
+  return app;
+}
+// state for the Record form: articles (a long title, four stock states), a directory (a long name, a long department) and the staff-discount ladder
+function _pbuySeedForm(app,o){
+  o=o||{};
+  const P=(id,sku,t,c,s,pr,inv)=>({id,_id:id,sku,product_title:t,color:c,size:s,price:pr,inventory_item_id:inv,status:'active'});
+  const prods=[P('101','GST001-M','Effortless Tee','Deep Blue','M',2990,5001),P('102','GST001-L','Effortless Tee','Deep Blue','L',2990,5002),P('103','GST001-XL','Effortless Tee','Deep Blue','XL',2990,5003),
+    P('104','GST001-S','Effortless Tee','Deep Blue','S',2990,5004),
+    P('105','GHZ004-M','COMBAT HOODIE | BLACK — HEAVYWEIGHT FLEECE 420 WITH AN EXTREMELY LONG PRODUCT TITLE THAT MUST WRAP ONTO SEVERAL LINES','Black','M',9990,5005)];
+  const dir=[{employeeId:'e1',name:'Employee A',department:'Operations',designation:'Packer',grade:'P3',active:true},
+    {employeeId:'e2',name:'Employee B With A Rather Long Name That Has To Wrap Onto Several Lines Of The Suggestion List',department:'Stitching And Finishing Department Of The Main Factory',designation:'Senior Quality Controller (Night Shift)',grade:'P2',active:true},
+    {employeeId:'e3',name:'Employee C',department:'Packing',designation:'Packer',grade:'P1',active:true}];
+  const snapAge=o.snapAgeH==null?1:o.snapAgeH;
+  app.run("_pbuy.prod={state:'ok',rows:"+JSON.stringify(prods)+",err:'',at:Date.now()};_pbuy.dir={state:'ok',rows:"+JSON.stringify(dir)+",err:''};"
+    +"_pbuy.ladder={state:'ok',ladder:{P1:5,P2:10,P3:15,P4:20,P5:25},err:''};"
+    +"_pbuy.snap={state:'ok',doc:{snapshot_at:Date.now()-"+(snapAge*3600000)+",items:{'5001':{available:7},'5002':{available:0},'5003':{available:-2},'5005':{available:3}}},day:'2026-12-08',err:''};"
+    +"_pbuy.list={state:'ok',rows:[],err:'',truncated:false,fromCache:false,at:Date.now()};_fulfillSection='purchases';_pbuy.tab='record';_pbuy.msg=null;_pbuy.busy='';_pbuy.hits=[];_pbuy.ehits=[];1");
+  return{prods,dir};
+}
+// ONE stored purchase, in the shape the app stores it (the ids match the app's own EP-YYYYMMDD-xxxxxxxx pattern)
+function _pbuyRow(n,o){
+  const pad=n.toString(36).padStart(8,'0');
+  return Object.assign({_id:'EP-20261208-'+pad,employeeId:'e1',employeeName:'Employee A',grade:'P3',discountPct:15,variantId:'101',sku:'GST001-M',productTitle:'Effortless Tee',color:'Deep Blue',size:'M',
+    articleName:'Effortless Tee · Deep Blue · M',qty:1,unitPrice:2990,listTotal:2990,discount:449,finalPrice:2541,date:'2026-12-08',createdAt:Date.now()-3*3600000,enteredBy:'umair',enteredByName:'Umair',
+    status:'recorded',billedOnPayslip:'',billedAt:null,erpStockDone:false,stockWarn:'',note:''},o||{});
+}
+function _pbuyRows(){
+  const long='Employee B With A Rather Long Name That Has To Wrap Onto Several Lines Of The Recent List';
+  return [
+    _pbuyRow(1,{stockWarn:'zero'}),
+    _pbuyRow(2,{employeeId:'e3',employeeName:'Employee C',articleName:'Effortless Tee · Deep Blue · L',sku:'GST001-L',qty:3,listTotal:8970,discountPct:5,discount:449,finalPrice:8521,erpStockDone:true,date:'2026-12-07'}),
+    _pbuyRow(3,{status:'billed',billedOnPayslip:'fortnightly_2026-12-01_e1',billedAt:Date.now()-86400000,erpStockDone:true,date:'2026-11-20'}),
+    _pbuyRow(4,{employeeId:'e2',employeeName:long,articleName:'COMBAT HOODIE | BLACK — HEAVYWEIGHT FLEECE 420 WITH AN EXTREMELY LONG PRODUCT TITLE THAT MUST WRAP ONTO SEVERAL LINES · Black · M',sku:'GHZ004-M',unitPrice:9990,listTotal:9990,discountPct:10,discount:999,finalPrice:8991,
+      enteredByName:'Umair With A Long Name Too',status:'void',voidedFrom:'recorded',voidReason:'entered for the wrong person — the bill says Employee C, not Employee B',voidedByName:'Afnan',creditOpen:false,creditAmount:0,date:'2026-12-04'}),
+    _pbuyRow(5,{status:'void',voidedFrom:'billed',voidReason:'returned by the employee, unworn',voidedByName:'Ammar',billedOnPayslip:'fortnightly_2026-11-16_e1',creditOpen:true,creditAmount:2541,erpStockDone:true,date:'2026-11-18'}),
+    _pbuyRow(6,{status:'void',voidedFrom:'billed',voidReason:'wrong size, exchanged',voidedByName:'Afnan',billedOnPayslip:'fortnightly_2026-11-01_e1',creditOpen:false,creditAmount:2541,creditSlipId:'fortnightly_2026-12-01_e1',date:'2026-11-09'}),
+    _pbuyRow(7,{employeeId:'e9',employeeName:'Employee Z Former',createdAt:Date.now()-60*3600000,date:'2026-12-02'})   // a leaver; also the ERP overdue one
+  ];
+}
+function _pbuySeedList(app,rows,extra){
+  app.run("_pbuy.list=Object.assign({state:'ok',rows:"+JSON.stringify(rows)+",err:'',truncated:false,fromCache:false,at:Date.now()},"+JSON.stringify(extra||{})+");1");
+}
+// the page as the app draws it for the current state, plus a marker so the probe also measures the form fields
+const _pbuyPage=app=>app.run('renderFulfillmentPage()');
+// the section body alone: used for the ERROR states, because the full page runs the section's loaders (which would replace an error state with "loading")
+const _pbuyInner=app=>'<div id="fulfill-body">'+app.run('_pbuyInnerHTML()')+'</div>';
+const _pbuyNeed=(html,res,what)=>_pcNeed(html,res,what);
+
+// ── Payroll Phase E (Dec 2026): piece rate for cutting masters ─────────────────────────────────────────────────────────────────────────────────────
+// The REAL js/piece-core.js + js/piece-weekly.js (the weekly view in the Cutting / Issue Registry), js/piece-rates.js (the rate card and its dialogs, the
+// employee form's piece fields) and the piece payslip of js/payroll-individual.js + js/payslip-screen.js, over the in-memory Firestore of tests/hrm-fake-db.js
+// and tests/ph-dom.js's DOM, the clock fixed at Thursday 2026-12-10 13:00 in Pakistan. Every name, id and amount is FAKE (the repo is public).
+const _PE_USER={u:'afnan',name:'Owner One',role:'owner',uid:'u1',email:'afnan@groovy.op'};
+const _PE_LONG='A Cutting Master Whose Name Is Far Too Long For Any One Cell And Has To Wrap Onto Several Lines Without Pushing The Page Sideways';
+const _PE_HOSTILE='<img src=x onerror=alert(1)> Master "Quote"';
+// the weekly view for one world; the panel is opened through the real handlers and read back from the page's own host element
+function _peWeeklyApp(o){
+  o=o||{};
+  const {fixedDate}=require('./hrm-fake-db');
+  const NOW=Date.UTC(2026,11,10,8,0,0);
+  const GP=(id,date,master,po,qty,x)=>Object.assign({id,gpType:'fabric',date,cutMaster:master,poId:po,cutQty:qty,articleCode:'ART-1',articleName:'Tee',ts:0},x||{});
+  const passes=o.passes||[
+    GP('GP-101','2026-12-07','Master B','PO-201',100),
+    GP('GP-102','2026-12-08','master  b','PO-202',50,{articleCode:'ART-2'}),
+    GP('GP-103','2026-12-09','Master C','203',70,{articleCode:'ART-3'}),
+    GP('GP-104','2026-12-09','Master D','PO-204',30),
+    GP('GP-105','2026-12-10',_PE_LONG,'PO-205',40),
+    GP('GP-106','2026-12-08','','PO-206',10),                              // attention: no master
+    GP('GP-107','',_PE_LONG,'PO-206',11),                                  // attention: no date
+    GP('GP-108','2026-12-09','Master B','PO-206','abc'),                   // attention: bad quantity
+    GP('GP-109','2026-12-09','Master B','PO-207',60),                      // attention: cancelled PO
+    GP('GP-110','2026-12-11','Master B','PO-209',12500),                   // a 12.5k day cell
+    GP('GP-111','2026-12-11',_PE_HOSTILE,'PO-<script>x</script>',25,{articleCode:'A"><b>',articleName:'x'}),
+    GP('GP-201','2026-12-01','Master B','PO-210',80),
+    GP('GP-202','2026-12-02','Master C','PO-210',5)
+  ];
+  const pos=o.pos||[
+    {id:'PO-201',cutAt:'2026-12-08T10:00:00',cutQty:{S:50,M:50},poStatus:'in_production',currentStage:'bundling'},
+    {id:'PO-202',cutAt:'2026-12-08T10:00:00',cutQty:{M:48},poStatus:'in_production',currentStage:'stitching'},
+    {id:'PO-207',poStatus:'cancelled',currentStage:'cutting'}
+  ];
+  const emp=(id,name,alias,x)=>Object.assign({_id:id,name,payType:'piece',status:'active',cutMasterAlias:alias},x||{});
+  const emps=o.emps||[emp('e-a','Employee A With A Long Enough Name To Test The Linked Badge Wrapping','Master B'),emp('e-c','Employee C','Master C'),
+    emp('e-d1','Employee D1','Master D'),emp('e-d2','Employee D2','master d')];                        // Master D: two people share the name
+  const failed=o.failed===undefined?[]:o.failed;
+  const app=loadApp({files:['js/ph-core.js','js/piece-core.js','js/piece-weekly.js'],session:o.session||_PE_USER,currentPage:'fabric-issue',
+    globals:Object.assign({Date:fixedDate(NOW),allPasses:o.noPasses?[]:passes,allPOs:pos,_posLoadFailed:failed,hrmDataLoaded:o.noEmps?false:true,allEmployees:emps,
+      _canViewPayroll:()=>true,console:{log(){},warn(){},error(){},info(){}}},o.offline?{navigator:{onLine:false}}:{})});
+  const E={app,R:c=>app.run(c)};
+  E.open=()=>{E.R('pwkEntryHTML()');E.R('window.pwkToggle()');return app.el('pwk-host').innerHTML;};
+  E.html=()=>app.el('pwk-host').innerHTML;
+  return E;
 }
 
 // Project Denim stage 1 (Dec 2026): the REAL js/project-denim.js over tests/ph-dom.js's DOM and an in-memory Firestore: registry cards with seven waist
@@ -4268,6 +4503,429 @@ const FRAGMENTS={
     for(let i=0;i<20;i++)await new Promise(r=>setImmediate(r));
     return'<i data-hrm-fields="1" hidden></i>'+strip+err+none+_paCard(dom,'phist-earlier-back');
   },
+  // Payroll Phase B (Dec 2026), the Due tab: the paid-through strip with its date, the four-tab strip, the summary, a person with no payslip / a draft /
+  // an approved one, a weekly person with "+N more due", an overdue pay day, and the Pay selected form open (two people ticked). js/payroll-individual.js over
+  // the real writers. Its rows are flex rows that wrap on a phone, so this one runs at all three widths.
+  'hrm payroll — Phase B: the Due tab, with the strip and the Pay selected form':async()=>{
+    const x=await _pbApp();
+    await x.F.pindSaveSlip('E1','2026-11-01',{});                                   // a draft
+    await x.F.pindSaveSlip('E2','2026-11-01',{},{approve:true});                    // an approved one
+    await x.settle();
+    // tick two people and open the form (the real handlers)
+    const page=await _pbPage(x,'due',async host=>{
+      const checks=x.dom.all(host,n=>n.className==='pind-check');
+      checks.slice(0,2).forEach(c=>{c.checked=true;x.dom.dispatch(c,'change');});
+      const pay=x.dom.find('pind-pay-selected');
+      if(pay)x.dom.click(pay);
+    });
+    return{html:'<i data-hrm-fields="1" hidden></i>'+page};
+  },
+  // ...the All staff tab: every active person with the cycle, pay type, "Can be paid" chip (Yes / not on payroll / basic is 0 / piece rate), paid-through
+  // date, gaps and the next unpaid period with its Due / Upcoming and Draft / Approved chips.
+  'hrm payroll — Phase B: the All staff tab':async()=>{
+    const x=await _pbApp();
+    await x.F.pindSaveSlip('E1','2026-11-01',{});
+    await x.F.pindSaveSlip('E2','2026-11-01',{},{approve:true});
+    await x.settle();
+    return{html:'<i data-hrm-fields="1" hidden></i>'+await _pbPage(x,'staff')};
+  },
+  // ...the payslip screen of a DRAFT, an APPROVED and a PAID payslip with attendance ignored (the Time block says so, no tiles) and every <details>
+  // (deductions, other amount, unpaid days) opened. The real modal is position:fixed, so each card is drawn in flow.
+  'hrm payroll — Phase B: the payslip screen (draft, approved, paid; attendance ignored)':async()=>{
+    const x=await _pbApp();
+    await x.F.pindSaveSlip('E1','2026-11-01',{});                                         // draft
+    await x.F.pindSaveSlip('E2','2026-11-01',{},{approve:true});                          // approved
+    await x.F.pindSaveSlip('E3','2026-11-01',{},{approve:true});
+    const id3=x.F.allPayslips.find(sl=>sl.employeeId==='E3').id||x.F.allPayslips.find(sl=>sl.employeeId==='E3')._id;
+    await x.F.pindMarkPaid(id3,{paidOn:'2026-12-09',handedOverBy:'Owner One'});           // paid
+    await x.settle();
+    const draft=await _pbSlip(x,'','E1','2026-11-01');
+    const appr=await _pbSlip(x,'','E2','2026-11-01');
+    const paid=await _pbSlip(x,'','E3','2026-11-01');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+draft+appr+paid};
+  },
+  // ...and the same screen with attendance COUNTED from 1 Nov (tiles, an absent deduction, the unpaid-days field), and a preview of a person who has no
+  // payslip yet.
+  'hrm payroll — Phase B: the payslip screen (attendance counted; a preview)':async()=>{
+    const x=await _pbApp();
+    x.app.run("hrmPolicies.attendanceCountsFrom='2026-11-01'");
+    x.F.pindAttendanceCacheClear&&x.F.pindAttendanceCacheClear();
+    const counted=await _pbSlip(x,'','E1','2026-11-01');
+    const prev=await _pbSlip(x,'','E2','2026-11-16');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+counted+prev};
+  },
+  // Payroll Phase C (Dec 2026), the Policy Engine page as an OWNER sees it: the first-run re-grade banner, the five blocks (grade bands, loan table and rules,
+  // deduction order with the retired flat-purchasing list, discount ladder with its publish line, pay days and attendance). js/policy-engine-c.js over the real hrm.js.
+  'hrm payroll — Phase C: the Policy Engine page (owner)':async()=>{
+    const x=await _pcApp({});
+    return{html:'<i data-hrm-fields="1" hidden></i>'+_pcNeed(x.app.run('renderPolicyEnginePage()'),[/id="ppe-firstrun"/,/id="ppe-sec-grades"/,/id="ppe-sec-loans"/,/id="ppe-sec-deductions"/,/id="ppe-flat"/,/id="ppe-sec-discounts"/,/id="ppe-sec-pay"/,/Employee A/],'policy page (owner)')};
+  },
+  // ...as MUSTAFA sees it: the same sections read-only (every input disabled, no Save buttons), the grades already checked (the "last checked" line instead of the banner).
+  'hrm payroll — Phase C: the Policy Engine page (read-only, grades checked)':async()=>{
+    const x=await _pcApp({regraded:true,session:{uid:'u3',u:'mustafa',name:'Manager One',role:'manager',email:'mustafa@groovy.op'}});
+    return{html:'<i data-hrm-fields="1" hidden></i>'+_pcNeed(x.app.run('renderPolicyEnginePage()'),[/id="ppe-lastrun"/,/id="ppe-sec-grades"/,/disabled/,/id="ppe-sec-pay"/],'policy page (read-only)')};
+  },
+  // The re-grade preview dialog: a first-run check (who moves, loan limit / installment cap / discount before and after, a warning for an active loan over the new
+  // cap), then the same dialog for a band save (the Now / New band lines). The real dialog is position:fixed, so each card is drawn in flow.
+  'hrm payroll — Phase C: the re-grade preview dialog':async()=>{
+    const x=await _pcApp({});
+    x.W.ppeRegradeFirstRun();
+    const a=_pcModal(x);x.W.hrmCloseModal();
+    const pg=JSON.parse(x.app.run('JSON.stringify(_ppeEffPaygrades(hrmPolicies))'));
+    pg.P1.salaryMax=40000;pg.P2.salaryMin=40001;
+    x.F.__pv=x.app.run('ppeRegradePreview('+JSON.stringify({paygrades:pg})+',"bands")');
+    x.app.run('_ppeOpenRegrade(__pv)');
+    const b=_pcModal(x);x.W.hrmCloseModal();
+    _pcNeed(a,[/ppe-mover/,/Loan limit/,/Employee B/],'re-grade first run');_pcNeed(b,[/ppe-bands/,/ppe-mover/],'re-grade band save');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+a+b};
+  },
+  // The New Loan dialog as an OWNER sees it with a person who is NOT eligible (the figures, the eligibility list and the override box), then an eligible request
+  // from MUSTAFA's side ("Send to an owner for approval", "Eligible."). The harness cannot type, so the figures panel is filled with the real plnPanelHTML.
+  'hrm payroll — Phase C: the new-loan panel (not eligible, then eligible)':async()=>{
+    const x=await _pcApp({page:'hrm-loans'});
+    const draw=(empId,amount,months,asOwner)=>{
+      if(!asOwner){x.F.session.u='mustafa';x.F.session.name='Manager One';x.F.session.role='manager';x.F.session.email='mustafa@groovy.op';}
+      x.F.plnOpenNew();
+      let h=_pcModalHtml(x);
+      const v=x.F.plnPreview(empId,String(amount),String(months));
+      const panel=x.F.plnPanelHTML(v.emp,v.plan,v.pol,{hasAmount:true});
+      h=h.replace(/(<div id="pln-panel" class="pln-panel" aria-live="polite">)[\s\S]*?(<\/div>\s*<div id="pln-ovbox")/,(m,a,b)=>a+panel+b);
+      if(v.plan&&v.plan.reasons.length)h=h.replace('<div id="pln-ovbox" class="pln-ovbox" style="display:none">','<div id="pln-ovbox" class="pln-ovbox">').replace('<label id="pln-ovlabel" for="pln-override"></label>','<label id="pln-ovlabel" for="pln-override">'+(asOwner?'Override — why this loan should go ahead anyway (required, kept on the loan) *':'Note for the owner — why this request should go ahead (required) *')+'</label>');
+      if(v.plan&&v.plan.approvable)h=h.replace('<button id="pln-go" class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" disabled','<button id="pln-go" class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0"');
+      x.W.hrmCloseModal();
+      return _hrmPayWrap(h);
+    };
+    const a=_pcNeed(draw('E3',90000,3,true),[/pln-grade/,/Calculated installment/,/pln-reasons/],'new loan, owner, not eligible');
+    const b=_pcNeed(draw('E2',20000,4,false),[/pln-grade/,/Calculated installment/,/Send to an owner for approval/],'new loan, manager');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+a+b};
+  },
+  // The Loans page as an OWNER sees it: a PENDING request that was not eligible (reasons, the requester's note, Approve / Reject), a pending one that was eligible,
+  // a CALCULATED loan approved with an override, a REJECTED one, and two LEGACY loans (one with the policy's suggested installment and "Set installment", one with
+  // no installment yet). Then the approve, reject and set-installment dialogs.
+  'hrm payroll — Phase C: the Loans page with policy loan cards (owner)':async()=>{
+    const x=await _pcApp({page:'hrm-loans'});
+    const page=_pcNeed(x.app.run('renderLoansPage()'),[/pln-tag-pending/,/Not eligible when requested/,/pln-actions/,/Approved with an override/,/pln-tag-rejected/,/Policy-suggested installment/,/pln-tag-legacy/],'loans page (owner)');
+    x.W.plnUiApprove('L4');const appr=_pcModal(x);x.W.hrmCloseModal();
+    x.W.plnUiReject('L5');const rej=_pcModal(x);x.W.hrmCloseModal();
+    x.W.plnUiSetInstallment('L2');const inst=_pcModal(x);x.W.hrmCloseModal();
+    return{html:'<i data-hrm-fields="1" hidden></i>'+page+appr+rej+inst};
+  },
+  // ...and as MUSTAFA sees it: the same cards with "Waiting for an owner to approve." instead of the buttons and no Set installment.
+  'hrm payroll — Phase C: the Loans page with policy loan cards (manager, no approve)':async()=>{
+    const x=await _pcApp({page:'hrm-loans',session:{uid:'u3',u:'mustafa',name:'Manager One',role:'manager',email:'mustafa@groovy.op'}});
+    return{html:'<i data-hrm-fields="1" hidden></i>'+_pcNeed(x.app.run('renderLoansPage()'),[/pln-tag-pending/,/Waiting for an owner to approve/],'loans page (manager)')};
+  },
+  // The payslip screen's Phase C deduction lines for a SHORT pay: Employee F's fortnightly pay is PKR 2,000, but an advance, the loan installment and the PKR 500 the
+  // last paid payslip could not take are all due, so the order note, "Carried in from the last payslip", the loan "could not be taken ... carried" line and the
+  // carry note show. Then a person with a stored flat purchasing figure (the "retired" line). Draft slips made by the REAL writer.
+  'hrm payroll — Phase C: the payslip screen deduction lines (carried in, short, retired purchasing)':async()=>{
+    const x=await _pcApp({page:'hrm-payroll'});
+    const r=await x.F.pindSaveSlip('E6','2026-11-16',{});
+    if(!r||!r.ok)throw new Error('the short-pay slip was not saved: '+JSON.stringify(r&&(r.message||r.code)));
+    await x.F.pindSaveSlip('E1','2026-11-16',{});
+    await x.settle();
+    const a=await _pbSlip(x,'','E6','2026-11-16');
+    const b=await _pbSlip(x,'','E1','2026-11-16');
+    _pcNeed(a,[/Carried in from the last payslip/,/ps-loan-short|could not be taken/,/ps-carry-note|carried to the next payslip/i,/Taken in this order/],'short-pay payslip');
+    _pcNeed(b,[/retired/i],'payslip with the retired flat purchasing figure');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+a+b};
+  },
+  // Payroll Phase D (Dec 2026): the payslip screen's ITEMISED PURCHASES. Slips made by the REAL writer (pindSaveSlip, then approve and mark paid) over the
+  // real js/purchases-core.js + js/purchases.js: Employee A's fortnightly pay cannot cover everything, so two items (one with a very long article name)
+  // and a credit for a voided purchase are listed and part of the purchases is carried; Employee C has only a credit, so a REFUND is paid on top of the net;
+  // Employee E's slip is PAID and says which purchases it billed. The long article name must wrap inside the row, never push the amount off the card.
+  'payroll — Phase D: the payslip with items bought, a credit and a refund':async()=>{
+    const LINE=(unit,qty,pct)=>{const l=unit*qty,d=Math.floor((l*pct+50)/100);return{unitPrice:unit,qty,listTotal:l,discountPct:pct,discount:d,finalPrice:l-d};};
+    const PUR=(e,name,date,unit,qty,pct,x)=>Object.assign({employeeId:e,employeeName:name,grade:'P1',variantId:'111',sku:'GST001-M',productTitle:'Tee',color:'Black',size:'M',articleName:'Tee · Black · M',date,status:'recorded',
+      billedOnPayslip:'',billedAt:null,erpStockDone:false,createdAt:Date.UTC(2026,11,9,8,0,0),enteredBy:'umair',enteredByName:'Umair'},LINE(unit,qty,pct),x||{});
+    const seed={};
+    seed['employee_purchases/EP-20261118-aaaaaaaa']=PUR('E1','Employee A','2026-11-18',2990,2,15,{articleName:'Effortless Tee · Deep Blue · M'});
+    seed['employee_purchases/EP-20261125-bbbbbbbb']=PUR('E1','Employee A','2026-11-25',9990,1,25,{sku:'GHZ004-M',articleName:'COMBAT HOODIE | BLACK — HEAVYWEIGHT FLEECE 420 WITH AN EXTREMELY LONG PRODUCT TITLE THAT MUST WRAP ONTO SEVERAL LINES · Black · M'});
+    seed['employee_purchases/EP-20261120-cccccccc']=PUR('E1','Employee A','2026-11-20',2990,1,15,{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:2541,billedOnPayslip:'old',articleName:'Effortless Tee · Mint · L'});
+    seed['employee_purchases/EP-20261015-dddddddd']=PUR('E3','Employee C','2026-10-15',2990,1,15,{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:2541,billedOnPayslip:'old',articleName:'Effortless Tee · Deep Blue · L'});
+    seed['employee_purchases/EP-20261112-eeeeeeee']=PUR('E5','Employee E','2026-11-12',4990,1,10,{sku:'GJ002-M',articleName:'Zip Jacket · Slate · M'});
+    const x=await _pcApp({page:'hrm-payroll',files:_PC_FILES.concat(['js/purchases-core.js','js/purchases.js']),seed});
+    const r1=await x.F.pindSaveSlip('E1','2026-11-16',{});
+    if(!r1||!r1.ok)throw new Error('the short-pay purchases slip was not saved: '+JSON.stringify(r1&&(r1.message||r1.code)));
+    const r3=await x.F.pindSaveSlip('E3','2026-11-01',{});
+    if(!r3||!r3.ok)throw new Error('the refund slip was not saved: '+JSON.stringify(r3&&(r3.message||r3.code)));
+    const r5=await x.F.pindSaveSlip('E5','2026-11-01',{},{approve:true});
+    if(!r5||!r5.ok)throw new Error('the paid slip was not saved: '+JSON.stringify(r5&&(r5.message||r5.code)));
+    const s5=x.F.allPayslips.find(sl=>sl.employeeId==='E5');
+    const pr=await x.F.pindMarkPaid(s5.id||s5._id,{paidOn:'2026-12-09',handedOverBy:'Owner One'});
+    if(!pr||!pr.ok)throw new Error('the slip was not marked paid: '+JSON.stringify(pr&&(pr.message||pr.code)));
+    await x.settle();
+    const a=await _pbSlip(x,'','E1','2026-11-16');
+    const b=await _pbSlip(x,'','E3','2026-11-01');
+    const c=await _pbSlip(x,'','E5','2026-11-01');
+    _pcNeed(a,[/ps-pur-item-0/,/ps-pur-item-1/,/ps-pur-credit-0/,/EXTREMELY LONG PRODUCT TITLE/,/carried to the next payslip/i],'short-pay payslip with items');
+    _pcNeed(b,[/ps-pur-credit-0/,/[Rr]efund/],'payslip with a refund');
+    _pcNeed(c,[/ps-pur-item-0/,/Zip Jacket/],'paid payslip with an item');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+a+b+c};
+  },
+  // Payroll Phase E: the weekly-by-master view in the Cutting / Issue Registry (js/piece-weekly.js), the REAL panel drawn through its own handlers. State A: the full
+  // panel for the current week: the loud basis line, the week bar (a select), a master with a LONG name, the longest badge ("Two people share this name - nobody
+  // is linked"), a 12.5k day cell, three attention kinds with the Edit button, and one master's detail opened (POs, articles, actual cut). State B: a master named
+  // with markup (it must stay text). State C: the honest failures (fabric issues not readable, not loaded) and the notes (offline, POs unreadable, employees not
+  // loaded). State D: an empty week.
+  'piece pay — the weekly view by master (panel, detail, attention, failures, empty week)':()=>{
+    const A=_peWeeklyApp();
+    const entry=A.R('pwkEntryHTML()');
+    _pcNeed(entry,[/id="pwk-open-btn"/,/id="pwk-host"/,/Weekly by master/],'weekly entry');
+    A.R('window.pwkToggle()');
+    const a0=A.html();
+    _pcNeed(a0,[/pwk-basis/,/FABRIC ISSUE/,/pwk-weekbar/,/pwk-select/,/pwk-weeksum/,/class="pwk-master"/,/pwk-day-n">12\.5k</,/Two people share this name - nobody is linked/,/Linked to Employee A/,
+      /Unlinked - no employee has this name/,/pwk-atth/,/pwk-att\b/,/pwk-edit/],'weekly panel');
+    const iB=A.R('_pwk.view.masters.findIndex(m=>m.key==="master b")');
+    A.R('window.pwkMaster('+iB+')');
+    const a1=A.html();
+    _pcNeed(a1,[/class="pwk-po"/,/pwk-gp/,/Actual cut recorded on the PO/,/aria-expanded="true"/],'weekly detail (Master B)');
+    const iL=A.R('_pwk.view.masters.findIndex(m=>m.key===('+JSON.stringify(_PE_LONG.toLowerCase().slice(0,40))+'))');
+    if(iL<0)throw new Error('the long-named master is not in the panel');
+    A.R('window.pwkMaster('+iL+')');
+    const a2=A.html();
+    _pcNeed(a2,[/A Cutting Master Whose Name Is Far Too L/,/class="pwk-po"/,/aria-expanded="true"/],'weekly detail (long name)');
+    // the master named with markup stays text
+    const iH=A.R('_pwk.view.masters.findIndex(m=>m.name.indexOf("<img")>=0)');
+    if(iH<0)throw new Error('the hostile master is not in the panel');
+    A.R('window.pwkMaster('+iH+')');
+    const b=A.html();
+    _pcNeed(b,[/&lt;img src=x onerror=alert\(1\)&gt;/,/class="pwk-po"/],'weekly detail (hostile name)');
+    if(/<img src=x|<script>x/.test(b))throw new Error('a tag from data reached the weekly view as markup');
+    const F=_peWeeklyApp({failed:['gatepasses']});F.R('pwkEntryHTML()');F.R('window.pwkToggle()');
+    const c1=F.html();_pcNeed(c1,[/pwk-msg-bad/,/could not be read/],'weekly view with the fabric issues unreadable');
+    const N=_peWeeklyApp({noPasses:true,failed:null});N.R('pwkEntryHTML()');N.R('window.pwkToggle()');
+    const c2=N.html();_pcNeed(c2,[/pwk-msg-warn/,/not finished loading/],'weekly view with the fabric issues not loaded');
+    const P=_peWeeklyApp({failed:['pos'],noEmps:true,offline:true});P.R('pwkEntryHTML()');P.R('window.pwkToggle()');
+    const c3=P.html();_pcNeed(c3,[/You are offline/,/Purchase orders could not be read/,/employee list has not loaded/,/class="pwk-master"/],'weekly view with offline, pos and employees notes');
+    const old=[{id:'GP-401',gpType:'fabric',date:'2026-11-03',cutMaster:'Master B',poId:'PO-1',cutQty:40,articleCode:'ART-1',ts:0}];
+    const Z=_peWeeklyApp({passes:old,pos:[]});Z.R('pwkEntryHTML()');Z.R('window.pwkToggle()');
+    const d=Z.html();_pcNeed(d,[/pwk-empty/,/No fabric issues counted for this week/,/Nothing in this week needs a fix/],'weekly view of an empty week');
+    const wrap=h=>'<div class="pwk-entry">'+h+'</div>';
+    return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+entry+'<div id="pwk-host" class="pwk-host">'+a0+'</div><hr><div class="pwk-host">'+a1+'</div><hr><div class="pwk-host">'+a2+'</div><hr><div class="pwk-host">'+b+'</div><hr>'
+      +wrap(c1)+'<hr>'+wrap(c2)+'<hr>'+wrap(c3)+'<hr>'+wrap(d));
+  },
+  // Payroll Phase E: the rate card (Payroll > Policy Engine, js/piece-rates.js) as the OWNER sees it with every row state (in force, starts later, replaced, void, a
+  // tie, a very long hostile note, a dozen rate, an article with an unusually long code), as MUSTAFA sees it (read-only), with the read failing, and empty. Then
+  // the three dialogs (new rate, void a rate, reference income for a person with weeks to average and for one without) and the employee form's piece fields as an
+  // owner and as a manager. At 420px every dialog input must be full width and nothing may clip; the rows scroll inside their own wrapper.
+  'piece pay — the rate card, its dialogs and the employee form (owner, manager, errors)':async()=>{
+    const R=(id,art,paisa,unit,eff,x)=>Object.assign({operation:'cutting',articleCode:art,unit:unit||'piece',ratePaisa:paisa,effectiveFrom:eff,status:'active',createdAt:1000+(x&&x.n||0),
+      createdBy:'afnan',createdByName:'Owner One',note:''},x||{});
+    const rates={
+      'pay_rates/r1':R('r1','',200,'piece','2026-11-01',{n:1}),
+      'pay_rates/r2':R('r2','',250,'piece','2026-12-01',{n:2,note:'Raised for winter'}),
+      'pay_rates/r3':R('r3','',275,'piece','2026-12-20',{n:3}),
+      'pay_rates/r4':R('r4','GST001',3000,'dozen','2026-11-15',{n:4,note:'<img src=x onerror=alert(1)> an extremely long note about why this article has a rate of its own that must wrap inside the card and never push the table sideways '+'x'.repeat(60)}),
+      'pay_rates/r5':R('r5','GST001',2800,'dozen','2026-10-01',{n:5,status:'void',voidReason:'typed on the wrong article',voidedBy:'ammar',voidedAt:2000}),
+      'pay_rates/r6':R('r6','GD005',225,'piece','2026-12-01',{n:6}),
+      'pay_rates/r7':R('r7','GD005',230,'piece','2026-12-01',{n:7,createdByName:'Owner Two A Rather Long Display Name That Must Wrap'}),     // a tie
+      'pay_rates/r8':R('r8','GHZ0042-LONG-CODE',1999,'piece','2026-12-09',{n:8})
+    };
+    const files=_PC_FILES.concat(['js/piece-core.js','js/piece-rates.js']);
+    const seedEmp=(id,name,x)=>({name,username:'user-'+id.toLowerCase(),designation:'Cutter',department:'Cutting',paygrade:'P1',basicSalary:0,status:'active',k40UserId:'',payCycle:'weekly',
+      advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,payType:'piece',joinDate:'2025-01-01',cutMasterAlias:'Master B',...(x||{})});
+    const slip=(n,gross)=>{const s=new Date(Date.UTC(2026,10,2+7*n)),e=new Date(Date.UTC(2026,10,8+7*n)),f=d=>d.toISOString().slice(0,10);
+      return{id:'weekly_'+f(s)+'_E4',payrollRunId:'weekly_'+f(s),month:f(s).slice(0,7),cycle:'weekly',payType:'piece',periodStart:f(s),periodEnd:f(e),employeeId:'E4',employeeName:'Employee D Piece Rate',
+        status:'paid',paidOn:f(new Date(e.getTime()+2*86400000)),grossSalary:gross,netPayable:gross};};
+    const GR=(a,b,i)=>({label:'',salaryMin:a,salaryMax:b,incrementPercent:i,active:false});
+    const polDoc={workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3,payrollStartDate:'2026-11-01',attendanceCountsFrom:'',payDayMonthly:5,
+      payDayFortnightlyFirst:15,payDayFortnightlySecond:5,payDayWeeklyWeekday:2,autoIncrementActive:false,lateCutoffActive:true,lastUpdatedBy:'seed',lastUpdatedAt:1,
+      paygrades:{P1:Object.assign(GR(0,35000,8),{label:'P1'}),P2:Object.assign(GR(35001,50000,10),{label:'P2'}),P3:Object.assign(GR(50001,70000,12),{label:'P3'}),P4:Object.assign(GR(70001,100000,15),{label:'P4'}),P5:Object.assign(GR(100001,999999,20),{label:'P5'})}};
+    const seed=Object.assign({},rates,{'hrm_policies/main':polDoc,'employees/E4':seedEmp('E4','Employee D Piece Rate',{referenceIncome:60000,referenceIncomeBasis:'auto8',referenceIncomeWeeks:6}),
+      'employees/E8':seedEmp('E8','Employee H No Weeks Yet',{cutMasterAlias:''})});
+    [0,1,2,3,4].forEach(n=>{const s=slip(n,[14000,15500,16000,14500,15000][n]);seed['payslips/'+s.id]=s;});
+    const mk=async(session)=>{const x=await _pcApp({page:'hrm-policy',files,seed,session});await x.F.ppieceRatesLoad();return x;};
+    const OWNER=_PE_USER,MGR={uid:'u3',u:'mustafa',name:'Manager One',role:'manager',email:'mustafa@groovy.op'};
+    const o=await mk(OWNER);
+    const card=o.F.ppieceRatesSectionHTML();
+    _pcNeed(card,[/id="prate-sec"/,/prate-group-h/,/All articles/,/prate-chip-inforce/,/prate-chip-scheduled/,/prate-chip-earlier/,/prate-chip-void/,/prate-s-void/,/prate-tie/,/Another rate has the same article and day/,
+      /prate-void-btn/,/New rate/,/&lt;img src=x onerror=alert\(1\)&gt;/,/GHZ0042-LONG-CODE/,/Voided: typed on the wrong article/],'owner rate card');
+    if(/<img src=x/.test(card))throw new Error('a note from data reached the rate card as markup');
+    const m=await mk(MGR);
+    const mcard=m.F.ppieceRatesSectionHTML();
+    _pcNeed(mcard,[/id="prate-sec"/,/Only an owner can change rates/,/prate-chip-inforce/],'manager rate card');
+    if(/prate-void-btn|prateAddOpen/.test(mcard))throw new Error('a manager is offered New rate or Void');
+    const e=await _pcApp({page:'hrm-policy',files,seed:{},session:OWNER});await e.F.ppieceRatesLoad();
+    const empty=e.F.ppieceRatesSectionHTML();_pcNeed(empty,[/id="prate-empty"/,/No rates yet/],'empty rate card');
+    const f=await _pcApp({page:'hrm-policy',files,seed,session:OWNER});
+    f.F.getDocs=async()=>{throw new Error('Missing or insufficient permissions');};
+    await f.F.ppieceRatesLoad();
+    const err=f.F.ppieceRatesSectionHTML();_pcNeed(err,[/id="prate-err"/,/role="alert"/,/Retry/],'rate card with the read failing');
+    // the dialogs, as the owner opens them
+    o.W.prateAddOpen();
+    const add=_pcModal(o);_pcNeed(add,[/New piece rate/,/prate-f-article/,/prate-f-unit/,/prate-f-rate/,/prate-f-from/,/prate-f-note/,/prate-go/],'new rate dialog');
+    o.W.prateCancel();
+    o.W.prateVoidOpen('r6');
+    const vd=_pcModal(o);_pcNeed(vd,[/Void this rate/,/prate-v-reason/,/prate-vgo/,/GD005/],'void dialog');
+    o.W.prateCancel();
+    await o.W.prateRefOpen('E4');await o.settle();
+    const rf=_pcModal(o);_pcNeed(rf,[/Reference income/,/prate-r-go/],'reference income dialog (weeks to average)');
+    o.W.prateCancel();
+    await o.W.prateRefOpen('E8');await o.settle();
+    const rf2=_pcModal(o);_pcNeed(rf2,[/Reference income/,/prate-r-amount/,/prate-r-reason/],'reference income dialog (owner types a value)');
+    o.W.prateCancel();
+    // the employee form's piece fields and the profile lines
+    const ownerForm=o.F.ppieceProfileFormHTML({_id:'E4',payType:'piece',cutMasterAlias:_PE_LONG});
+    _pcNeed(ownerForm,[/id="ef-cutalias-wrap"/,/id="ef-cutalias"/,/prate-in/,/ef-cutalias-status/],'owner employee form fields');
+    const mgrForm=m.F.ppieceProfileFormHTML({_id:'E4',payType:'piece',cutMasterAlias:'Master B'});
+    _pcNeed(mgrForm,[/id="ef-cutalias-ro"/,/Only an owner can change this/],'manager employee form fields');
+    const view='<div class="hrm-kv-grid">'+o.F.ppieceAliasViewHTML({cutMasterAlias:_PE_LONG})+'<div class="hrm-kv"><span class="k">Reference income</span><span class="v">'+o.F.ppieceReferenceViewHTML({_id:'E4',payType:'piece',referenceIncome:60000,referenceIncomeBasis:'auto8',referenceIncomeWeeks:6})+'</span></div></div>';
+    _pcNeed(view,[/Cutting master name/,/emp-refincome-text/,/prate-ref-btn/],'profile alias and reference lines');
+    const wrapForm=h=>'<div class="card" style="max-width:520px;padding:14px"><div class="grid2" style="display:grid;grid-template-columns:minmax(0,1fr);gap:10px">'+h+'</div></div>';
+    return'<i data-hrm-fields="1" hidden></i>'+card+'<hr>'+mcard+'<hr>'+empty+'<hr>'+err+'<hr>'+_hrmPayWrap(add)+_hrmPayWrap(vd)+_hrmPayWrap(rf)+_hrmPayWrap(rf2)+'<hr>'+wrapForm(ownerForm)+'<hr>'+wrapForm(mgrForm)+'<hr>'+view;
+  },
+  // Payroll Phase E: the PIECE PAYSLIP (js/payslip-screen.js over js/payroll-individual.js's writers; the slips are made by the REAL writers). One person, one week:
+  // a preview with TWO lines (a piece rate and a dozen rate, one with a long hostile article code), the gate passes expanded under each line, a pass with no rate
+  // ("not paid"), passes not counted (a cancelled PO, a bad quantity), two rates sharing a start day, the "changed since it was paid" suggestion (an earlier week was
+  // paid, then a pass was edited), the owner's adjustment fields; then the same week SAVED with an adjustment, then as MUSTAFA (read-only, no fields), then a person with
+  // no passes at all. A person's name with markup in it must stay text.
+  'piece pay — the piece payslip (preview, passes, unrated, attention, rate tie, since paid, adjustment, read-only)':async()=>{
+    const GP=(id,day,qty,x)=>Object.assign({id,gpType:'fabric',cutMaster:'Master B',date:day,cutQty:qty,articleCode:'GST001',poId:'PO-101',ts:Date.parse(day+'T05:00:00Z')},x||{});
+    const R=(art,paisa,unit,eff,n)=>({operation:'cutting',articleCode:art,unit,ratePaisa:paisa,effectiveFrom:eff,status:'active',createdAt:1000+n,createdBy:'afnan',createdByName:'Owner One',note:''});
+    const LONGART='GHZ0042-LONG-CODE-ARTICLE';
+    const NAME='Employee D <b>Piece</b> Rate With A Very Long Display Name That Has To Wrap Inside The Payslip Header';
+    const seed={
+      'employees/E4':{name:NAME,username:'user-e4',designation:'Cutter',department:'Cutting',paygrade:'P3',basicSalary:0,status:'active',k40UserId:'',payCycle:'weekly',advanceBalance:0,loanBalance:0,
+        loanMonthlyDeduction:0,purchasingDeduction:0,payType:'piece',joinDate:'2025-01-01',cutMasterAlias:'Master B'},
+      'employees/E9':{name:'Employee I No Passes',username:'user-e9',designation:'Cutter',department:'Cutting',paygrade:'P1',basicSalary:0,status:'active',k40UserId:'',payCycle:'weekly',advanceBalance:0,
+        loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,payType:'piece',joinDate:'2025-01-01',cutMasterAlias:'Master Z'},
+      'pay_rates/r1':R('GST001',200,'piece','2026-11-01',1),'pay_rates/r2':R('GD005',3000,'dozen','2026-11-01',2),'pay_rates/r3':R('GD005',3100,'dozen','2026-11-01',3),
+      ['pay_rates/r4']:R(LONGART,1999,'piece','2026-11-01',4),
+      'pos/PO-101':{poStatus:'in_production',currentStage:'cutting',code:'GST001',cutQty:{M:100},cutAt:'2026-12-02T10:00:00'},
+      'pos/PO-103':{poStatus:'cancelled',currentStage:'cutting',code:'GST001'}
+    };
+    const passes=[GP('GP-0','2026-11-24',50),                                                    // the week that is paid first
+      GP('GP-1','2026-12-01',100),GP('GP-2','2026-12-02',36,{articleCode:'GD005',poId:'PO-102'}),GP('GP-3','2026-12-03',40,{articleCode:LONGART,poId:'PO-<script>x</script>'}),
+      GP('GP-4','2026-12-04',12,{articleCode:'GX999',poId:'PO-104'}),                            // no rate in force
+      GP('GP-5','2026-12-04',30,{poId:'PO-103'}),                                                 // a cancelled PO
+      GP('GP-6','2026-12-05','abc',{poId:'PO-105'})];                                             // a bad quantity
+    passes.forEach(g=>{const c=Object.assign({},g);delete c.id;seed['gatepasses/'+g.id]=c;});
+    const files=_PC_FILES.concat(['js/piece-core.js','js/piece-rates.js']);
+    const x=await _pcApp({page:'hrm-payroll',files,seed});
+    x.F.hrmPolicies.payrollStartDate='2026-11-23';
+    const E4=x.F.allEmployees.find(e=>e._id==='E4');Object.assign(E4,seed['employees/E4']);
+    x.F.allEmployees.push(Object.assign({_id:'E9',id:'E9'},seed['employees/E9']));
+    const reload=()=>{x.F.allPayslips.length=0;x.db.ids('payslips').forEach(id=>x.F.allPayslips.push(Object.assign({_id:id},x.db.get('payslips/'+id))));};
+    // the first week is saved, approved and PAID (the real writers), then one of its passes is edited
+    const r0=await x.F.pindSaveSlip('E4','2026-11-23',{},{approve:true});
+    if(!r0||!r0.ok)throw new Error('the paid piece week was not saved: '+JSON.stringify(r0&&(r0.message||r0.code)));
+    reload();
+    const p0=await x.F.pindMarkPaid('weekly_2026-11-23_E4',{paidOn:'2026-12-02',handedOverBy:'Cashier One'});
+    if(!p0||!p0.ok)throw new Error('the piece week was not marked paid: '+JSON.stringify(p0&&(p0.message||p0.code)));
+    x.db.put('gatepasses/GP-0',Object.assign({},x.db.get('gatepasses/GP-0'),{cutQty:65}));
+    reload();
+    const a=await _pbSlip(x,'','E4','2026-11-30');                                              // the PREVIEW, owner, with the adjustment fields
+    _pcNeed(a,[/ps-piece-basis/,/ps-piece-line-0/,/ps-piece-line-1/,/ps-piece-passes-0/,/ps-piece-gross/,/ps-piece-unrated-0/,/ps-piece-attention/,/ps-piece-rate-tie/,/ps-piece-since/,
+      /pslip-piece-adj/,/pslip-piece-adj-reason/,/Paid by piece/,/pslip-time-piece/,/GHZ0042-LONG-CODE-ARTICLE/,/&lt;b&gt;Piece&lt;\/b&gt;/],'piece payslip preview (owner)');
+    if(/<b>Piece<\/b>|<script>x/.test(a))throw new Error('a name from data reached the piece payslip as markup');
+    const sv=await x.F.pindSaveSlip('E4','2026-11-30',{pieceAdjustment:{amount:-150,reason:'two cut panels rejected and re-cut on the supplier\'s account, so the pay is reduced by an equal amount'}});
+    if(!sv||!sv.ok)throw new Error('the piece draft with an adjustment was not saved: '+JSON.stringify(sv&&(sv.message||sv.code)));
+    reload();
+    const b=await _pbSlip(x,'weekly_2026-11-30_E4','E4','2026-11-30');
+    _pcNeed(b,[/ps-piece-adj/,/Adjustment/,/Reason:/,/ps-piece-line-0/],'saved piece payslip with an adjustment');
+    const sess=x.F.session;
+    x.F.session=Object.assign({},sess,{u:'mustafa',name:'Manager One',role:'manager',email:'mustafa@groovy.op'});
+    const c=await _pbSlip(x,'weekly_2026-11-30_E4','E4','2026-11-30');                          // the same slip as MUSTAFA: no adjustment fields
+    _pcNeed(c,[/ps-piece-adj/,/ps-piece-line-0/],'piece payslip (manager)');
+    if(/pslip-piece-adj-reason|pslip-piece-adj"/.test(c))throw new Error('Mustafa is offered the owner-only adjustment fields');
+    x.F.session=sess;
+    const d=await _pbSlip(x,'','E9','2026-11-30');                                              // a week with no passes at all
+    _pcNeed(d,[/ps-piece-empty/,/No gate passes were found for this week/,/Paid by piece/],'piece payslip with no passes');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+a+b+c+d};
+  },
+  // Payroll Phase D: Employee Purchases, the Record form as UMAIR sees it (the fulfilment page's Purchases section). State A: an article picked, an employee picked,
+  // the quote ("List price / Staff discount / Employee pays", never the grade), hits with every stock warning (7 in stock, out of stock, oversold, unknown) and a long
+  // title. State B: a stale snapshot, no article picked, employee suggestions with a long name and department, and a refusal shown. State C: the read errors
+  // (articles, directory, discount) with their Retry buttons, and "no article matches".
+  'employee purchases — the Record form (Umair)':()=>{
+    const app=_pbuyApp('umair');
+    _pbuySeedForm(app);
+    app.run("_pbuy.form=Object.assign(_pbuyNewForm(),{variantId:'101',q:'tee',qty:'2',empId:'e1',note:'for his brother'});_pbuy.hits=pbuySearch(_pbuy.prod.rows,'tee');1");
+    const a=_pbuyPage(app);
+    _pbuyNeed(a,[/pbuy-hit/,/Out of stock in Shopify/,/Oversold in Shopify/,/Stock unknown/,/Staff discount 15 %/,/Employee pays/,/Record purchase/,/Employee A/],'Record form (picked)');
+    if(/P3/.test(a.replace(/GST001|GHZ004/g,'')))throw new Error('the grade P3 is on the Record form: the recorder must never see a grade');
+    _pbuySeedForm(app,{snapAgeH:40});
+    app.run("_pbuy.form=Object.assign(_pbuyNewForm(),{q:'hood',qty:'1',empQ:'employee'});_pbuy.hits=pbuySearch(_pbuy.prod.rows,'hood');_pbuy.ehits=_pbuy.dir.rows.slice();"
+      +"_pbuy.msg={kind:'err',text:'The price changed while you were recording: the article now costs Rs 3,490. Pick it again to see the new price.'};1");
+    const b=_pbuyPage(app);
+    _pbuyNeed(b,[/Stock \d+ (h|days) old/,/Stitching And Finishing/,/pbuy-err/],'Record form (stale stock, suggestions, refusal)');
+    _pbuySeedForm(app);
+    app.run("_pbuy.prod.state='error';_pbuy.prod.err='shopify_products: could not be read or written — republish firestore.rules from the repo file (the Phase D block), then retry.';"
+      +"_pbuy.dir={state:'error',rows:null,err:'staff_directory: failed (offline).'};_pbuy.ladder={state:'none',ladder:null,err:'The staff discount list has not been published yet.'};"
+      +"_pbuy.form=Object.assign(_pbuyNewForm(),{q:'zzz'});1");
+    const c=_pbuyInner(app);
+    _pbuyNeed(c,[/could not be read/,/Retry/],'Record form (read errors)');
+    _pbuySeedForm(app);
+    app.run("_pbuy.form=Object.assign(_pbuyNewForm(),{q:'zzzz'});_pbuy.hits=[];_pbuy.ehits=[];1");
+    const d=_pbuyPage(app);
+    _pbuyNeed(d,[/No article matches/],'Record form (no hit)');
+    return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+a+'<hr>'+b+'<hr>'+c+'<hr>'+d);
+  },
+  // ...the Recent tab as an OWNER: every status chip, a credit open and one applied, the "Put stock back in ERP" chip, a long name wrapped, the leavers' warning, the
+  // offline-copy and capped warnings, the Void box open on a purchase (with the credit text for a billed one), a refused read, and an empty list.
+  'employee purchases — Recent purchases (owner)':()=>{
+    const app=_pbuyApp('afnan');
+    _pbuySeedForm(app);
+    const rows=_pbuyRows();
+    _pbuySeedList(app,rows,{fromCache:true,truncated:true});
+    app.run("_pbuy.tab='recent';_pbuy.dir.rows=_pbuy.dir.rows.concat([{employeeId:'e9',name:'Employee Z Former',department:'Packing',designation:'Packer',grade:'P1',active:false}]);1");
+    const a=_pbuyPage(app);
+    _pbuyNeed(a,[/Waiting for payslip/,/On payslip/,/Void<\/span>/,/Credit .*open/,/Credit .*applied/,/Put stock back in ERP/,/Staff who left/,/offline copy/,/Only the newest/,/Void…/],'Recent (owner)');
+    _pbuySeedList(app,rows);
+    app.run("_pbuy.voidId="+JSON.stringify(rows[2]._id)+";_pbuy.voidReason='returned by the employee, unworn — a long reason that has to wrap inside the box without pushing anything off the card';1");
+    const b=_pbuyPage(app);
+    _pbuyNeed(b,[/already on a payslip/,/pbuy-void-reason/,/Void this purchase/],'Recent (void box, billed)');
+    app.run("_pbuy.voidId="+JSON.stringify(rows[0]._id)+";1");
+    const b2=_pbuyPage(app);
+    _pbuyNeed(b2,[/has not been billed yet/],'Recent (void box, not billed)');
+    app.run("_pbuy.voidId='';_pbuy.list={state:'error',rows:[],err:'employee_purchases: could not be read or written — republish firestore.rules from the repo file (the Phase D block), then retry.',truncated:false,fromCache:false,at:Date.now()};1");
+    const c=_pbuyInner(app);
+    _pbuyNeed(c,[/could not be read/,/Retry/],'Recent (read error)');
+    _pbuySeedList(app,[]);
+    const d=_pbuyPage(app);
+    _pbuyNeed(d,[/No purchases recorded yet/],'Recent (empty)');
+    return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+a+'<hr>'+b+'<hr>'+b2+'<hr>'+c+'<hr>'+d);
+  },
+  // ...the ERP stock tab: as an OWNER (the red "not confirmed for more than 2 days" banner, the to-do list with an overdue one, the put-back list), as UMAIR (the same lists
+  // with the Done in ERP buttons) and as MUSTAFA (a read-only note: he sees the lists but cannot confirm).
+  'employee purchases — ERP stock lists and the overdue banner':()=>{
+    const rows=_pbuyRows();
+    const out=['afnan','umair','mustafa'].map(who=>{
+      const app=_pbuyApp(who);
+      _pbuySeedForm(app);
+      _pbuySeedList(app,rows);
+      app.run("_pbuy.tab='erp';1");
+      const h=_pbuyPage(app);
+      _pbuyNeed(h,[/Stock to deduct in the ERP/,/Stock to put back in the ERP/,/pbuy-rowc/],'ERP stock ('+who+')');
+      if(who==='afnan')_pbuyNeed(h,[/not been confirmed in the ERP for more than 2 days/,/window\.pbuyErpDone/,/window\.pbuyErpBack/],'ERP stock (owner)');
+      if(who==='umair')_pbuyNeed(h,[/window\.pbuyErpDone/],'ERP stock (Umair)');
+      if(who==='mustafa'){_pbuyNeed(h,[/read-only view/],'ERP stock (Mustafa)');if(/window\.pbuyErp(Done|Back)/.test(h))throw new Error('Mustafa is offered a Done in ERP button: only Umair and the owners confirm');}
+      return h;
+    });
+    return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+out.join('<hr>'));
+  },
+  // Payroll Phase D (D15 / D16): Inventory Intel as the FULFILMENT role (Umair): units only. The tab bar (no Weekly Close / Advanced / Ignored), Today, Needs Attention
+  // (a row opened: its situation view), the Articles explorer and the SKU table. NOT ONE rupee figure or revenue word is drawn; the same seed as an owner draws them.
+  'inventory intel — as the fulfilment role (units only, no money)':()=>{
+    const mkApp=(role,u)=>{const app=loadApp({files:['js/shopify.js'],session:{uid:'u9',u,name:u,role},globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});_naSeed(app);return app;};
+    const reset='_siNaSel="";_siNaBand="";_siNaFilter="all";_siNaWatchOpen=true;_siNaShow={critical:true,act:true,watch:true};_siAxOvSit="";_siAxModeSel="overview";_siAxSel="";_siAxCmp=[];';
+    const MONEY=/PKR|\bRs[ .\d]|[Rr]evenue|[Cc]ash tied|at stake|[Ii]nventory [Vv]alue/;
+    const app=mkApp('fulfillment','umair'),own=mkApp('owner','afnan');
+    const draw=(a,sec,sub)=>{a.run(reset+'_siSection='+JSON.stringify(sec)+';_siSub='+JSON.stringify(sub||'')+';1');return a.run('_siTabBar()+_siRenderSection(_siComputeMetrics(),_siComputeSkuTable())');};
+    let html='';
+    [['today',''],['attention',''],['articles',''],['skutable',''],['today','weekly'],['today','advanced'],['today','ignored']].forEach(([sec,sub])=>{
+      const h=draw(app,sec,sub);
+      if(MONEY.test(h))throw new Error('the fulfilment role is shown money on '+sec+(sub?' / '+sub:'')+': '+(MONEY.exec(h)||[''])[0]);
+      html+='<div id="si-content" class="si-ful-frag">'+h+'</div>';
+    });
+    // a Needs Attention row opened: its situation view
+    app.run(reset+'_siSection="attention"');
+    const code=app.run('(()=>{const i=_siNaState().issues[0];return i?i.code:"";})()');
+    if(code){app.run('_siNaSel='+JSON.stringify(code));const h=app.run('_siNaSectionHtml()');if(MONEY.test(h))throw new Error('the fulfilment role is shown money in a situation view: '+(MONEY.exec(h)||[''])[0]);html+='<div id="si-content">'+h+'</div>';}
+    if(!MONEY.test(draw(own,'today',''))&&!MONEY.test(draw(own,'attention','')))throw new Error('the owner view of the same seed shows no money: this fragment would prove nothing');
+    return Promise.resolve(html);
+  },
   // Phase A (Dec 2026), the duplicate-record cleanup tool (js/hrm-cleanup.js): the modal's three steps. The real module over ph-dom.js; the plan is the
   // real hclPlan over a fake snapshot. States: the dry run with its counts, the lists and the confirm step (button off); the confirm step with the
   // phrase typed exactly (button on); a read that failed ("Cannot decide", no confirm step); and a run that stopped, with its skipped list.
@@ -4591,6 +5249,8 @@ if(document.querySelector('[data-hrm-fields]')){
   document.querySelectorAll('#main-content select, #main-content input, #main-content textarea').forEach(el=>{
     if(hiddenEl(el)||el.type==='hidden')return;
     const r=el.getBoundingClientRect();
+    // a checkbox or radio is a small box by nature (its label or cell is the target): it must still be drawn, at 16px or more each way
+    if(el.type==='checkbox'||el.type==='radio'){if(r.width<16||r.height<16)bad.push({why:'a checkbox is too small to use',id:el.id||clsOf(el,30),width:Math.round(r.width),height:Math.round(r.height)});return;}
     if(r.width<60||r.height<24)bad.push({why:'a form field is too small to use',id:el.id||clsOf(el,30),width:Math.round(r.width),height:Math.round(r.height)});
   });
 }

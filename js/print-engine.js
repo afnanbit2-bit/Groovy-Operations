@@ -1245,6 +1245,168 @@ function _psClipLine(doc, text, w) {
   return t.replace(/[\s·.,;:-]+$/, '') + '…';
 }
 
+/* Phase B (individual payslips). Latin text only is ever handed to doc.text:
+   a string holding an Arabic-script letter is dropped whole (this engine
+   cannot draw Urdu, see Fonts), control characters and runs of whitespace
+   collapse, and it is cut to `max` characters. Returns '' for nothing usable. */
+var _PS_ARABIC_SCRIPT = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+function _psLatin(v, max) {
+  var t = String(v == null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (_PS_ARABIC_SCRIPT.test(t)) return '';
+  return t.length > max ? t.slice(0, max - 1) + '…' : t;
+}
+
+/* The same words on at most two lines, each no wider than w (the second cut
+   with an ellipsis, a first word wider than w cut as well), so a very long
+   note can never leave its block. The caller has set the font. */
+function _psWrap2(doc, text, w) {
+  var words = String(text).split(' ');
+  var l1 = '', i = 0;
+  while (i < words.length) {
+    var nx = l1 ? l1 + ' ' + words[i] : words[i];
+    if (doc.getTextWidth(nx) <= w) { l1 = nx; i++; } else break;
+  }
+  if (!l1) { l1 = _psClipLine(doc, words[0], w); i = 1; }
+  var rest = words.slice(i).join(' ');
+  return rest ? [l1, _psClipLine(doc, rest, w)] : [l1];
+}
+
+/* TIME block of an INDIVIDUAL payslip whose attendance was not counted in
+   full (data.attendanceTreatment 'ignored' or 'partly'). Used INSTEAD of the
+   four attendance tiles and occupies exactly the same 74pt (heading 20 + box
+   54), like _psPaidOutsideBlock, so nothing below it moves. Says in words what
+   happened to attendance and draws data.attendanceNote (at most two lines,
+   clipped to the box). Text only; returns the new y. */
+function _psTimeBlock(doc, data, y, L, W) {
+  _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
+  doc.text('TIME', L, y + 12);
+  y += 20;
+
+  var bg = _pc('#F8FAFC');
+  var border = _pc('#E2E8F0');
+  doc.setFillColor(bg[0], bg[1], bg[2]);
+  doc.roundedRect(L, y, W, 44, 4, 4, 'F');
+  doc.setDrawColor(border[0], border[1], border[2]);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(L, y, W, 44, 4, 4, 'S');
+
+  var label = _psLatin(data.monthLabel, 60) || 'this period';
+  var msg = data.attendanceTreatment === 'partly'
+    ? 'Attendance counted for part of ' + label
+    : 'Attendance not counted for ' + label;
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.body, PRINT_COLORS.text);
+  doc.text(_psClipLine(doc, msg, W - 20), L + 10, y + 16);
+
+  var note = _psLatin(data.attendanceNote, 400);
+  if (note) {
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.greyAccent);
+    var lines = _psWrap2(doc, note, W - 20);
+    for (var n = 0; n < lines.length; n++) doc.text(lines[n], L + 10, y + 28 + n * 10);
+  }
+  return y + 54;
+}
+
+/* Phase E (piece pay for the cutting masters): a payslip made by piece carries data.piece = {lines,more,moreAmount,gross,adjustment,unrated,flags,passCount}
+   (js/payroll-individual.js pindPiecePdfData; ONLY a piece payslip has the key, so every other payslip draws exactly what it drew before). The earnings
+   table then lists the first 4 lines (article, pieces x rate) and one row for the rest, then the owner's adjustment; the summary box shows the pieces and
+   the adjustment; a TIME block says "Paid by piece" in place of the attendance tiles (same 74pt, nothing below moves). Latin text only (_psLatin), every
+   figure a whole number; the rows add up to the gross by construction (a line beyond the first 10 is folded into moreAmount). */
+function _psPieceNum(v) { v = Math.round(Number(v)); return isFinite(v) ? v : 0; }
+function _psPieceRows(doc, P, w) {
+  var rows = [];
+  var lines = Array.isArray(P.lines) ? P.lines : [];
+  lines.slice(0, 4).forEach(function (l) {
+    l = l && typeof l === 'object' ? l : {};
+    var p = _psPieceNum(l.ratePaisa);
+    var rate = Math.floor(p / 100) + '.' + ('0' + (p % 100)).slice(-2);
+    var lbl = (_psLatin(l.articleCode, 20) || 'All articles') + '  ' + _psPieceNum(l.qty) + ' x ' + rate + '/' + (l.unit === 'dozen' ? 'doz' : 'pc');
+    rows.push([_psClipLine(doc, lbl, w), _psPieceNum(l.amount)]);
+  });
+  var rest = lines.slice(4), restAmt = _psPieceNum(P.moreAmount);
+  rest.forEach(function (l) { restAmt += _psPieceNum(l && l.amount); });
+  var restN = rest.length + Math.max(0, _psPieceNum(P.more));
+  if (restN > 0) rows.push(['+ ' + restN + ' more line' + (restN === 1 ? '' : 's'), restAmt]);
+  var a = P.adjustment && typeof P.adjustment === 'object' ? P.adjustment : null;
+  if (a && _psPieceNum(a.amount) !== 0) rows.push([_psClipLine(doc, 'Adjustment: ' + (_psLatin(a.reason, 80) || 'owner'), w), _psPieceNum(a.amount)]);
+  return rows.length ? rows : [['No gate passes this week', 0]];
+}
+function _psPieceSummary(P) {
+  var rows = [['Piece earnings', _psPieceNum(P.gross)]];
+  var a = P.adjustment && typeof P.adjustment === 'object' ? P.adjustment : null;
+  if (a && _psPieceNum(a.amount) !== 0) rows.push(['Adjustment', _psPieceNum(a.amount)]);
+  return rows;
+}
+function _psPieceTimeBlock(doc, data, y, L, W) {
+  var P = data.piece;
+  _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
+  doc.text('TIME', L, y + 12);
+  y += 20;
+  var bg = _pc('#F8FAFC');
+  var border = _pc('#E2E8F0');
+  doc.setFillColor(bg[0], bg[1], bg[2]);
+  doc.roundedRect(L, y, W, 44, 4, 4, 'F');
+  doc.setDrawColor(border[0], border[1], border[2]);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(L, y, W, 44, 4, 4, 'S');
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.body, PRINT_COLORS.text);
+  doc.text(_psClipLine(doc, 'Paid by piece - not paid for time', W - 20), L + 10, y + 16);
+  var bits = [_psPieceNum(P.passCount) + ' gate pass' + (_psPieceNum(P.passCount) === 1 ? '' : 'es') + ' paid; pieces are the quantity typed on the fabric issue'];
+  if (_psPieceNum(P.unrated) > 0) bits.push(_psPieceNum(P.unrated) + ' pass' + (_psPieceNum(P.unrated) === 1 ? '' : 'es') + ' not paid (no rate in force)');
+  if (Array.isArray(P.flags) && P.flags.indexOf('piece-empty') >= 0) bits = ['No gate passes were found for this week'];
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.greyAccent);
+  var lines = _psWrap2(doc, _psLatin(bits.join('. '), 300), W - 20);
+  for (var n = 0; n < lines.length; n++) doc.text(lines[n], L + 10, y + 28 + n * 10);
+  return y + 54;
+}
+
+/* Phase D: the PURCHASES block of a payslip made with the itemised employee purchases (data.purchases, a key only those payslips carry;
+   without it NOTHING is drawn and the page is exactly what it was). Sits between the deductions table and the attendance block and takes
+   as much height as it has lines (a payslip with one purchase adds about 60pt; the page has room for the full block, and if it ever
+   runs past, the disclaimer at the foot moves to a second page like it always could). Lines: the first 8 purchases (date, article, qty,
+   discount, pay), "+ N more (see the app)", what was carried in, the credits for voided purchases (first 4), what could not be
+   taken and is carried on, and the refund paid with this payslip. Latin text only is ever handed to doc.text (_psLatin); every
+   figure is read as a whole number. Returns the new y. */
+function _psPurchasesBlock(doc, data, y, L, W) {
+  var P = data.purchases;
+  var n = function (v) { v = Math.round(Number(v)); return isFinite(v) && v > 0 ? v : 0; };
+  var rows = [];
+  (Array.isArray(P.items) ? P.items : []).slice(0, 8).forEach(function (it) {
+    it = it && typeof it === 'object' ? it : {};
+    var left = [_psLatin(it.date, 10), _psLatin(it.articleName, 60) || 'Purchase'].filter(Boolean).join(' · ') +
+      (n(it.qty) > 1 ? ' x' + n(it.qty) : '') + (n(it.discountPct) > 0 ? '  (' + n(it.discountPct) + '% off)' : '');
+    rows.push({ l: left, r: _psFmt(n(it.finalPrice)) });
+  });
+  if (n(P.more) > 0) rows.push({ l: '+ ' + n(P.more) + ' more (see the app)', r: '', muted: true });
+  if (n(P.carriedIn) > 0) rows.push({ l: 'Carried in from the last payslip', r: _psFmt(n(P.carriedIn)) });
+  (Array.isArray(P.credits) ? P.credits : []).slice(0, 4).forEach(function (c) {
+    c = c && typeof c === 'object' ? c : {};
+    rows.push({ l: 'Credit for a voided purchase: ' + (_psLatin(c.articleName, 50) || 'purchase'), r: '- ' + _psFmt(n(c.amount)) });
+  });
+  if (n(P.moreCredits) > 0) rows.push({ l: '+ ' + n(P.moreCredits) + ' more credits (see the app)', r: '', muted: true });
+  if (n(P.short) > 0) rows.push({ l: 'Not taken this time, carried to the next payslip', r: _psFmt(n(P.short)), muted: true });
+  if (n(P.refund) > 0) rows.push({ l: 'Refund paid with this payslip', r: '+ ' + _psFmt(n(P.refund)), bold: true });
+  if (typeof P.waitingText === 'string' && P.waitingText) rows.push({ l: _psLatin(P.waitingText, 140), r: '', muted: true });   // F2: lines left for the next payslip (the cap)
+  if (!rows.length) return y;
+  y += 10;
+  _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
+  doc.text('PURCHASES', L, y + 12);
+  y += 18;
+  var rowH = 12, boxH = rows.length * rowH + 10;
+  var bg = _pc('#F8FAFC'), border = _pc('#E2E8F0');
+  doc.setFillColor(bg[0], bg[1], bg[2]);
+  doc.roundedRect(L, y, W, boxH, 4, 4, 'F');
+  doc.setDrawColor(border[0], border[1], border[2]);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(L, y, W, boxH, 4, 4, 'S');
+  for (var i = 0; i < rows.length; i++) {
+    var ry = y + 14 + i * rowH;
+    _setFont(doc, PRINT_FONTS.bodyRegular, rows[i].bold ? 'bold' : 'normal', 8, rows[i].muted ? PRINT_COLORS.greyAccent : PRINT_COLORS.text);
+    doc.text(_psClipLine(doc, rows[i].l, W - 130), L + 10, ry);
+    if (rows[i].r) doc.text(rows[i].r, L + W - 10, ry, { align: 'right' });
+  }
+  return y + boxH;
+}
+
 function _renderPayslip(doc, data) {
   data = data || {};
   var sess = (typeof session !== 'undefined' && session) ? session : null;
@@ -1286,6 +1448,9 @@ function _renderPayslip(doc, data) {
   var white = _pc(PRINT_COLORS.white);
 
   var earnings = data.earnings || [['Basic Salary', data.basicSalary || 0]];
+  // Phase E: a piece payslip (data.piece, a key only a piece payslip carries) lists its pieces; everyone else is exactly as before
+  var pieceBlock = (data.piece && typeof data.piece === 'object' && !Array.isArray(data.piece)) ? data.piece : null;
+  if (pieceBlock) earnings = _psPieceRows(doc, pieceBlock, colW * 2 - 110);
   var deductions = data.deductions || [];
   var maxRows = Math.max(earnings.length, deductions.length);
 
@@ -1335,6 +1500,10 @@ function _renderPayslip(doc, data) {
     y += rowH;
   }
 
+  // Phase D: the itemised purchases (only a payslip made with them carries data.purchases; any other draws nothing here)
+  if (data.purchases && typeof data.purchases === 'object' && !Array.isArray(data.purchases)) {
+    y = _psPurchasesBlock(doc, data, y, L, W);
+  }
   doc.__groovyY = y;
 
   // ── Attendance summary ────────────────────────────────────────────────
@@ -1345,8 +1514,16 @@ function _renderPayslip(doc, data) {
   // moves. Without the flag the else-branch is the code that was here before,
   // untouched apart from its indentation.
   y += 10;
+  // Phase B: an INDIVIDUAL payslip whose attendance was not counted in full
+  // (data.attendanceTreatment 'ignored' / 'partly', a key only individual
+  // payslips carry) gets a same-height TIME block instead of the tiles.
+  // 'counted', absent or anything else draws the tiles exactly as before.
   if (data.paidOutside === true) {
     y = _psPaidOutsideBlock(doc, data, y, L, W);
+  } else if (pieceBlock) {
+    y = _psPieceTimeBlock(doc, data, y, L, W);
+  } else if (data.attendanceTreatment === 'ignored' || data.attendanceTreatment === 'partly') {
+    y = _psTimeBlock(doc, data, y, L, W);
   } else {
     _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
     doc.text('ATTENDANCE SUMMARY', L, y + 12);
@@ -1382,7 +1559,8 @@ function _renderPayslip(doc, data) {
   y += 6;
   var summBg = _pc('#F8FAFC');
   var summBorder = _pc('#E2E8F0');
-  var summH = 8 + (earnings.length + 1) * 18 + 10;
+  var summRows = pieceBlock ? _psPieceSummary(pieceBlock) : earnings;     // Phase E: the same array for everyone else
+  var summH = 8 + (summRows.length + 1) * 18 + 10;
   doc.setFillColor(summBg[0], summBg[1], summBg[2]);
   doc.roundedRect(L, y, W, summH, 4, 4, 'F');
   doc.setDrawColor(summBorder[0], summBorder[1], summBorder[2]);
@@ -1391,14 +1569,22 @@ function _renderPayslip(doc, data) {
 
   _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, '#14532D');
   doc.text('Earnings Summary', L + 10, y + 16);
+  // Phase B: the pay day of an individual payslip (data.payDay, absent on every
+  // other payslip) goes on the right of this title line. The info grid has no
+  // free cell, and adding a row would move everything below it.
+  var payDayTxt = _psLatin(data.payDay, 40);
+  if (payDayTxt) {
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.greyAccent);
+    doc.text(_psClipLine(doc, 'Pay day ' + payDayTxt, W / 2 - 20), L + W - 10, y + 16, { align: 'right' });
+  }
   var sy = y + 28;
 
   var gross = 0;
-  for (var e = 0; e < earnings.length; e++) {
+  for (var e = 0; e < summRows.length; e++) {
     _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.text);
-    doc.text(String(earnings[e][0] || ''), L + 10, sy);
-    doc.text(_psFmt(earnings[e][1] || 0), L + W - 10, sy, { align: 'right' });
-    gross += (Number(earnings[e][1]) || 0);
+    doc.text(String(summRows[e][0] || ''), L + 10, sy);
+    doc.text(_psFmt(summRows[e][1] || 0), L + W - 10, sy, { align: 'right' });
+    gross += (Number(summRows[e][1]) || 0);
     sy += 18;
   }
   // Gross total line
@@ -1435,9 +1621,16 @@ function _renderPayslip(doc, data) {
     // necessarily who paid it, so the generic "by <name>" is never printed
     // (the PAYMENT RECORD block above already says "Recorded by"). No paidOn
     // means this whole line is skipped, as for any payslip.
+    // Phase B: an individual payslip names who HANDED the money over
+    // (data.handedOverBy, absent on every other payslip) instead of the
+    // recorder. The paid-outside wording above takes precedence.
+    var handedBy = data.paidOutside === true ? '' : _psLatin(data.handedOverBy, 80);
+    var paidOnTxt = handedBy ? _psLatin(data.paidOn, 40) : '';
     doc.text(data.paidOutside === true
       ? 'Paid outside the app on ' + data.paidOn
-      : 'Paid on ' + data.paidOn + (data.paidBy ? ' by ' + data.paidBy : ''), L + (W / 2), y + 6, { align: 'center' });
+      : (handedBy && paidOnTxt)
+        ? _psClipLine(doc, 'Paid on ' + paidOnTxt + ', handed over by ' + handedBy, W - 20)
+        : 'Paid on ' + data.paidOn + (data.paidBy ? ' by ' + data.paidBy : ''), L + (W / 2), y + 6, { align: 'center' });
     y += 14;
   }
 

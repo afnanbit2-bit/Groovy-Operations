@@ -89,6 +89,19 @@ function seed(){
     article:names[i],spec:'Black / 180 GSM',dest:'Rahim Gul Enterprise',qty:100,total:100,ts:now-i*3600000,status:'out'};
   for(let i=0;i<8;i++)cols.activity['a'+i]={user:'Mustafa',u:'mustafa',action:'Fabric roll deleted',
     detail:'Roll BLK-220 (42.5 kg) removed from Single Jersey Black — duplicate entry',ts:now-i*1800000};
+  // Payroll Phase D: Umair's Employee Purchases section reads these (fake people and SKUs; the snapshot is dated by the pinned clock's day)
+  cols.staff_directory={e1:{employeeId:'e1',name:'Employee A',department:'Operations',designation:'Packer',grade:'P3',active:true,updatedAt:now,updatedBy:'afnan'},
+    e2:{employeeId:'e2',name:'Employee B With A Rather Long Name That Has To Wrap On A Phone',department:'Stitching And Finishing Department',designation:'Senior Quality Controller',grade:'P2',active:true,updatedAt:now,updatedBy:'afnan'}};
+  cols.hrm_discounts={current:{ladder:{P1:5,P2:10,P3:15,P4:20,P5:25},updatedAt:now,updatedBy:'afnan'}};
+  cols.shopify_products={'101':{sku:'GST001-M',product_title:'Effortless Tee',color:'Deep Blue',size:'M',price:2990,inventory_item_id:5001,status:'active'},
+    '102':{sku:'GHZ004-M',product_title:'COMBAT HOODIE | BLACK — HEAVYWEIGHT FLEECE 420 WITH AN EXTREMELY LONG PRODUCT TITLE',color:'Black',size:'M',price:9990,inventory_item_id:5002,status:'active'}};
+  cols.shopify_inventory_snapshots={'2026-09-26':{date:'2026-09-26',snapshot_at:now-3600000,items:{'5001':{available:7},'5002':{available:0}}}};
+  cols.employee_purchases={
+    'EP-20260925-aaaaaaaa':{employeeId:'e1',employeeName:'Employee A',grade:'P3',discountPct:15,variantId:'101',sku:'GST001-M',productTitle:'Effortless Tee',color:'Deep Blue',size:'M',articleName:'Effortless Tee · Deep Blue · M',
+      qty:1,unitPrice:2990,listTotal:2990,discount:449,finalPrice:2541,date:'2026-09-25',createdAt:now-3600000,enteredBy:'umair',enteredByName:'Umair',status:'recorded',billedOnPayslip:'',billedAt:null,erpStockDone:false,stockWarn:'',note:''},
+    'EP-20260920-bbbbbbbb':{employeeId:'e2',employeeName:'Employee B With A Rather Long Name That Has To Wrap On A Phone',grade:'P2',discountPct:10,variantId:'102',sku:'GHZ004-M',productTitle:'COMBAT HOODIE | BLACK — HEAVYWEIGHT FLEECE 420 WITH AN EXTREMELY LONG PRODUCT TITLE',
+      color:'Black',size:'M',articleName:'COMBAT HOODIE | BLACK — HEAVYWEIGHT FLEECE 420 WITH AN EXTREMELY LONG PRODUCT TITLE · Black · M',qty:2,unitPrice:9990,listTotal:19980,discount:1998,finalPrice:17982,date:'2026-09-20',
+      createdAt:now-4*86400000,enteredBy:'umair',enteredByName:'Umair',status:'recorded',billedOnPayslip:'',billedAt:null,erpStockDone:false,stockWarn:'zero',note:''}};
   cols.bug_reports.b0={title:'Save does nothing on the gate pass form when the phone is offline',severity:'high',
     status:'open',page:'gatepass',ts:now,createdAt:now};
   cols.notes_pages.n1={title:'Cutting room SOP',visibility:'shared',ownerUid:'u-afnan',ownerName:'Afnan',
@@ -110,7 +123,8 @@ const JOBS=[
   {id:'worker',user:'abbas',theme:'light',pages:['','gatepass','me','creative-hub']},
   {id:'viewer',user:'uzaib',theme:'dark',pages:['','fabric-inventory','prod-ops','me']},
   {id:'store',user:'raees',theme:'light',pages:['','store-inventory','acct-ledger','store-receive','profile']},
-  {id:'fulfilment',user:'umair',theme:'light',pages:['']},
+  // Phase D: Umair also reaches Inventory Intel (units only; the takeover checks run for him too) and the Purchases section (checked below)
+  {id:'fulfilment',user:'umair',theme:'light',pages:['','fulfillment','shopify-intel']},
   {id:'marketing',user:'daniyal',theme:'dark',pages:['','mkt-dispatches','mkt-creators']},
   {id:'csr',user:'sami',theme:'light',pages:['','qc-disposition','bstock']},
   // QC5 (15 Oct 2026): Faizan (role packing, the QC floor): Packing, B-Stock and the Production Ops takeover with ONE tab (Afloat POs)
@@ -327,6 +341,54 @@ function DRIVE(){
         }catch(e){pk.push('the takeover check threw: '+e.message);}
         res.push({page:'(production ops takeover)',issues:pk});
       }
+      // Payroll Phase D, Employee Purchases as UMAIR on a phone: the phone nav is Analytics · Record · Accounts · Purchases · More, the Purchases section opens with its three
+      // tabs, each tab is measured like any page (sideways scroll, text past the edge, unreadable text, small tap targets), the form fields are thumb-sized, and the More
+      // sheet offers Log and Inventory. The last line is a smoke guard only: this stub holds no Shopify order data, so Inventory Intel draws no rupee figure for ANY role here
+      // (checked by breaking _siMoneyHidden: it still passed); the real money check is tests/smoke-layout.js 'inventory intel — as the fulfilment role'.
+      if(window.__SESSION&&window.__SESSION.u==='umair'){
+        var pu=[];
+        try{
+          var nav=[].slice.call(document.querySelectorAll('#mob-nav .mob-nav-btn')).map(function(b){return(b.textContent||'').replace(/\s+/g,' ').trim();});
+          if(nav.join('|')!=='Analytics|Record|Accounts|Purchases|More')pu.push('the phone nav is '+nav.join('|')+', expected Analytics|Record|Accounts|Purchases|More');
+          window.showPage('fulfillment');await wait(500);
+          // F4: the fulfilment account's startApp calls NO loadData (read from js/auth.js), so his HRM data is only loaded by a refresh
+          // (refreshCurrentPage -> loadData -> loadHRMData). His employees read is refused (the stub denies it, like the rules): the rest of the
+          // HRM data - his notification bell - must still load, and the refused read must never look like an empty, loaded list.
+          await window.refreshCurrentPage();await wait(900);
+          if(typeof hrmS4DataLoaded==='undefined'||!hrmS4DataLoaded)pu.push('the notification data (the bell) never loaded after a refresh while the employees read was refused');
+          if(typeof hrmDataLoaded!=='undefined'&&hrmDataLoaded)pu.push('hrmDataLoaded is true although the employees read was refused (a refused read must not look like an empty list)');
+          if(typeof hrmEmployeesLoadError==='undefined'||!hrmEmployeesLoadError)pu.push('the refused employees read was not recorded (hrmEmployeesLoadError is empty)');
+          var e1=window.__errs.length;
+          window.showFulfillTab('purchases');await wait(1100);
+          if(!document.getElementById('pbuy-root'))pu.push('the Purchases section did not open (currentPage '+currentPage+')');
+          else{
+            ['record','recent','erp'].forEach(function(){});
+            for(var ti=0;ti<3;ti++){
+              var tid=['record','recent','erp'][ti];
+              window.pbuyTab(tid);await wait(900);
+              probe().forEach(function(x){pu.push(tid+': '+x);});
+              if(tid==='record'){
+                [].slice.call(document.querySelectorAll('#pbuy-root .pbuy-in,#pbuy-root .pbuy-go')).filter(vis).forEach(function(f){var r=f.getBoundingClientRect();
+                  if(r.height<33.5)pu.push('a form control is '+Math.round(r.height)+'px tall: '+nm(f));if(r.right>innerWidth+0.5||r.left<-0.5)pu.push('a form control runs off the screen: '+nm(f));});
+              }
+              if(tid==='recent'&&!document.querySelector('#pbuy-root .pbuy-rowc,#pbuy-root .empty,#pbuy-root .acct-alert'))pu.push('the Recent tab drew neither purchases nor a message');
+            }
+            var pe=window.__errs.slice(e1).filter(function(e){return!/ERR_|Failed to load resource/.test(e);});
+            pe.forEach(function(e){pu.push('threw: '+e);});
+          }
+          var mb=[].slice.call(document.querySelectorAll('#mob-nav .mob-nav-btn')).filter(function(b){return/More/.test(b.textContent);})[0];
+          if(!mb)pu.push('no More button on the phone nav');
+          else{mb.click();await wait(500);
+            var sheet=(document.querySelector('.mob-sheet.open,.mob-sheet')||{}).textContent||'';
+            if(!/Log/.test(sheet)||!/Inventory/.test(sheet))pu.push('the More sheet does not offer Log and Inventory: '+sheet.replace(/\s+/g,' ').slice(0,80));
+            if(typeof window.closeMobSheet==='function')window.closeMobSheet();await wait(300);}
+          window.showPage('shopify-intel');await wait(900);
+          var mt=document.getElementById('main-content').textContent||'';
+          if(/PKR|\bRs[ .\d]|Revenue/.test(mt))pu.push('Inventory Intel shows money to the fulfilment role: '+(/PKR|\bRs[ .\d]|Revenue/.exec(mt)||[''])[0]);
+          document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(500);
+        }catch(e){pu.push('the purchases check threw: '+e.message);}
+        res.push({page:'(employee purchases)',issues:pu});
+      }
       // The toast must clear the bottom nav.
       var nav=document.getElementById('mob-nav');
       if(typeof showToast==='function')showToast('A toast on a phone');
@@ -348,6 +410,7 @@ function appPage(job){
   const sess=Object.assign({},def,{uid:'u-'+def.u});
   const pre='<script>window.__SEED='+JSON.stringify(seed())+';window.__UID='+JSON.stringify(sess.uid)
     +';window.__EMAIL='+JSON.stringify(def.email)+';window.__SESSION='+JSON.stringify(sess)
+    +(def.u==='umair'?';window.__DENY_READ=["employees","payslips"]':'')   // the fulfilment account cannot read these (firestore.rules): the stub refuses them too
     +';window.__PAGES='+JSON.stringify(job.pages)+';try{localStorage.setItem("groovy-theme","'+job.theme+'")}catch(e){}'
     +'</script><script>('+CLOCK+')();('+STUB+')();'
     // Master Accounts re-locks after idle; the owner was "here a moment ago"

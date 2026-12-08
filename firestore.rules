@@ -153,6 +153,18 @@ service cloud.firestore {
     // customer purchases at the warehouse; owners review. By person, never a
     // role. Mirror in js/warehouse-sales.js _WHS_USERS / whsCanView().
     function isWhSales() { return isOwner() || (signedIn() && userEmail() == 'umair@groovy.op'); }
+    // Payroll Phase D (Dec 2026): the FULFILMENT account (Umair, the warehouse
+    // manager) -- every USER_DEFS entry with role 'fulfillment' (js/auth.js).
+    // Rules cannot read USER_DEFS, so it is mirrored by email, like isWhSales().
+    // It records employee purchases and confirms their stock in the ERP, reads
+    // the staff directory, and -- since Phase D -- can NOT read employees or
+    // payslips (they carry salary, CNIC and bank details). Mirror in
+    // js/purchases.js _PBUY_USERS / _PBUY_ERP_USERS (tests/purchases.test.js).
+    // The email is read with get() on purpose: this helper is also used NEGATED (employees and
+    // payslips reads are `signedIn() && !isFulfil()`), and a sign-in whose token has no email claim
+    // (a custom-token / passkey sign-in may) must stay exactly as it was before Phase D -- able to
+    // read. userEmail() would be an evaluation error there, and an error under `!` denies.
+    function isFulfil() { return signedIn() && request.auth.token.get('email', '') == 'umair@groovy.op'; }
 
     // Production Ops data layer (12 Oct 2026). By username -> email, never by role.
     //   isProdOps()        the whole audience: afnan, ammar, mustafa and uzaib (Kashif,
@@ -493,9 +505,55 @@ service cloud.firestore {
 
     // ── HRM core ──
     // Policies + increment logs are owner+manager territory.
+    //
+    // Phase C (Dec 2026): the policy numbers now set loan limits, installment
+    // caps and discounts, so only OWNERS may change them. Managers keep CREATE
+    // (the app seeds a missing hrm_policies/main with the defaults,
+    // seedHRMPoliciesIfEmpty) but can no longer update or delete it, even by a
+    // raw write. The in-app edit gate was already owners only (_canEditPolicy).
     match /hrm_policies/{doc} {
-      allow read:  if isQaRead() || (isOM());
-      allow write: if isOM();
+      allow read:   if isQaRead() || (isOM());
+      allow create: if isOM();
+      allow update: if isOwner();
+      allow delete: if isOwner();
+    }
+    // Phase C (Dec 2026): the discount ladder, mirrored for Phase D's recorder
+    // (Umair cannot read hrm_policies, which holds salary bands and the loan
+    // table). One document, hrm_discounts/current = {ladder:{P1..P5: int 0-100},
+    // updatedAt, updatedBy}; only an owner writes it, and only as an exact copy
+    // of the ladder the policy document will hold AFTER the same write (getAfter,
+    // so the app saves both in ONE batch). A policy with no stored ladder means
+    // the decided defaults, so the first "publish" may write the mirror alone.
+    // Holds no person-level data, so every signed-in user reads it (QA through
+    // isQaRead). Never deleted.
+    function dsLadderShape(l) {
+      return l is map && l.keys().hasOnly(['P1','P2','P3','P4','P5']) && l.keys().hasAll(['P1','P2','P3','P4','P5'])
+        && l.P1 is int && l.P1 >= 0 && l.P1 <= 100
+        && l.P2 is int && l.P2 >= 0 && l.P2 <= 100
+        && l.P3 is int && l.P3 >= 0 && l.P3 <= 100
+        && l.P4 is int && l.P4 >= 0 && l.P4 <= 100
+        && l.P5 is int && l.P5 >= 0 && l.P5 <= 100;
+    }
+    function dsMirrorsPolicy(l) {
+      let pl = getAfter(/databases/$(database)/documents/hrm_policies/main).data.get('discountLadder', {});
+      return l.P1 == pl.get('P1', 10) && l.P2 == pl.get('P2', 15) && l.P3 == pl.get('P3', 20)
+        && l.P4 == pl.get('P4', 25) && l.P5 == pl.get('P5', 25);
+    }
+    function dsOk() {
+      let n = request.resource.data;
+      return isOwner()
+        && n.keys().hasOnly(['ladder','updatedAt','updatedBy'])
+        && n.keys().hasAll(['ladder','updatedAt','updatedBy'])
+        && n.updatedAt is int
+        && n.updatedBy == userEmail().split('@')[0]
+        && dsLadderShape(n.ladder)
+        && dsMirrorsPolicy(n.ladder);
+    }
+    match /hrm_discounts/{doc} {
+      allow read:   if isQaRead() || signedIn();
+      allow create: if doc == 'current' && dsOk();
+      allow update: if doc == 'current' && dsOk();
+      allow delete: if false;
     }
     match /increment_logs/{doc} {
       allow read:  if isQaRead() || (isOM());
@@ -515,10 +573,41 @@ service cloud.firestore {
     // in-app delete button and the cleanup tool were already owner-only; this
     // makes the rules agree). Read, create and update are exactly as before:
     // isOM() still saves, edits, deactivates and pays (balances) employees.
+    //
+    // Phase D (Dec 2026): READ is narrowed by exactly one person: the
+    // fulfilment account (Umair) can no longer read employee records. He
+    // used to (any signed-in user could) and has no need to -- he picks a
+    // name from staff_directory, which carries no salary, CNIC or bank.
+    // Everyone else who could read before still can (workers keep their own
+    // dashboard widget). Create / update / delete are unchanged.
+    //
+    // Phase E (Dec 2026): the OWNER-ONLY piece-pay fields. Whatever routes money
+    // to a person or sizes their loans and grade is an owner's to set:
+    //   cutMasterAlias  the name on the gate passes this person is paid for
+    //                   (a manager who could set it could route another
+    //                   master's pay to any employee), and
+    //   referenceIncome, referenceIncomeBasis, referenceIncomeWeeks,
+    //   referenceIncomeFromSlips, referenceIncomeSetAt, referenceIncomeSetBy,
+    //   referenceIncomeNote   the monthly figure that sets a piece person's
+    //                   grade, loan limit and discount (Phase C reads it).
+    // Mustafa and Arfat keep everything else on an employee. On UPDATE the rule
+    // judges what the write CHANGES (diff().affectedKeys()), so a manager's save
+    // of a person who already has an alias, with the alias left as it is, still
+    // passes; one that adds, changes or removes any of the keys above does not.
+    // On CREATE a manager's document may not carry any of the keys at all.
+    // The check reads only the two versions of this document: no extra document
+    // access. Mirror in js/piece-rates.js (PRATE_OWNER_KEYS), held equal by
+    // tests/piece-profile.test.js and tests/rules-emulator-hrm.js (Phase E).
+    function pieceOwnerKeys() {
+      return ['cutMasterAlias','referenceIncome','referenceIncomeBasis','referenceIncomeWeeks',
+        'referenceIncomeFromSlips','referenceIncomeSetAt','referenceIncomeSetBy','referenceIncomeNote'];
+    }
     match /employees/{doc} {
-      allow read:   if isQaRead() || (signedIn());
-      allow create: if isOM();
-      allow update: if isOM();
+      allow read:   if isQaRead() || (signedIn() && !isFulfil());
+      allow create: if isOM()
+        && (isOwner() || !request.resource.data.keys().hasAny(pieceOwnerKeys()));
+      allow update: if isOM()
+        && (isOwner() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(pieceOwnerKeys()));
       allow delete: if isOwner();
     }
 
@@ -564,12 +653,40 @@ service cloud.firestore {
         && d.netPayable == d.grossSalary - d.totalDeductions
         && d.paidOn is string && d.paidOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
+    // Phase D (Dec 2026): READ is narrowed by exactly one person: the
+    // fulfilment account (Umair) can no longer read payslips (salary data).
+    // Everyone else who could read before still can. Write rules unchanged:
+    // the Phase D payslip fields (purchaseIds, creditIds, purchaseRefund,
+    // deductionDetail.purchases) need no rule of their own -- payslips carry
+    // no field list, and the purchases collection judges them with getAfter().
+    //
+    // Phase E (Dec 2026): the piece-pay ADJUSTMENT (pieceAdjustment, a signed
+    // amount with a reason: rejects, rework) is an owner's decision. Mustafa may
+    // still save, recalculate and pay a piece payslip, but the adjustment on it
+    // must stay exactly what it was (create: none; update: unchanged), so he can
+    // neither add one nor change or remove the owner's. The check reads only the
+    // slip's own two versions (no document access). HONEST LIMIT: payslips carry
+    // no field list (Phase B), so this protects the adjustment OBJECT only; an
+    // owner or Mustafa can still write grossSalary or the piece lines directly.
+    // What stops that figure being paid wrongly is the app: approve re-reads the
+    // passes and rates and refuses a slip that no longer matches, and mark paid
+    // re-checks every pass inside the transaction (tests/payroll-phasee.test.js).
+    function pieceAdjOk(d, old) {
+      return isOwner() || d.get('pieceAdjustment', null) == old.get('pieceAdjustment', null);
+    }
     match /payslips/{doc} {
-      allow read:   if isQaRead() || (signedIn());
+      allow read:   if isQaRead() || (signedIn() && !isFulfil());
       allow create: if (isOwner() || isMustafa())
-        && (!psExt(request.resource.data) || (isOwner() && psExtOk(doc)));
+        && (!psExt(request.resource.data) || (isOwner() && psExtOk(doc)))
+        && (isOwner() || request.resource.data.get('pieceAdjustment', null) == null);
+      // Phase B (Dec 2026): a PAID ordinary slip is never updated again (the
+      // stored slip is judged, so a tx.set over it is refused too). Moving a
+      // slip draft -> approved -> paid is unchanged; create and delete are
+      // unchanged (an owner or Mustafa may still delete a paid ordinary slip).
       allow update: if (isOwner() || isMustafa())
-        && !psExt(resource.data) && !psExt(request.resource.data);
+        && !psExt(resource.data) && !psExt(request.resource.data)
+        && resource.data.get('status','draft') != 'paid'
+        && pieceAdjOk(request.resource.data, resource.data);
       allow delete: if (isOwner() || isMustafa())
         && (!psExt(resource.data) || isOwner());
     }
@@ -615,12 +732,267 @@ service cloud.firestore {
         && d.updatedBy == userEmail().split('@')[0];
     }
     match /staff_directory/{empId} {
-      allow read: if isQaRead() || isOwner() || (signedIn() && userEmail() == 'umair@groovy.op');
+      // Phase D (Dec 2026): Mustafa reads it too (decision D5) -- he records and
+      // pays employee purchases, and he already reads employees, which holds more.
+      // Arfat (the other manager) still cannot.
+      allow read: if isQaRead() || isOwner() || isMustafa() || isFulfil();
       allow create, update: if isOM()
         && empId.matches('^[A-Za-z0-9_-]{1,64}$')
         && sdMirrors(empId);
       allow delete: if isOwner()
         && !existsAfter(/databases/$(database)/documents/employees/$(empId));
+    }
+
+    // ── Employee purchases (Payroll Phase D, Dec 2026) ──────────────────────
+    // What an employee buys at the staff price: Umair (the warehouse manager),
+    // Mustafa and the owners RECORD it, and the next payslip collects it.
+    //
+    //   read    owners, Mustafa, Umair, QA. Arfat and everyone else: no.
+    //   create  owners, Mustafa, Umair, in ONE shape (pbuyCreateOk): every price
+    //           and discount is judged against the stored truth with get() --
+    //           the product's own price (shopify_products), the discount % of
+    //           the person's grade (hrm_discounts/current, which the rules force
+    //           to equal the policy) and the grade/name/active flag of the person
+    //           (staff_directory) -- so a client can not make up a price, a
+    //           discount, a grade, a quantity of nonsense, a recorder's name or a
+    //           date far from today. The money lines are recomputed in whole
+    //           rupees with the ONE rounding the app uses (half up).
+    //   update  five transitions only, each limited to its own fields
+    //           (diff().affectedKeys().hasOnly): an ERP stock confirmation
+    //           (Umair, owners), a VOID (owners), BILLING (set by marking a
+    //           payslip paid: owners, Mustafa; only onto a PAID payslip of the
+    //           same person that lists the purchase, in the same commit), a
+    //           credit APPLIED (same, on the payslip's creditIds) and an ERP
+    //           RETURN (Umair, owners). Nothing else can change a purchase:
+    //           no edit of qty/price, no un-void, no re-billing, no delete.
+    //   delete  nobody, ever.
+    // Mirror in js/purchases-core.js (PBUY_CREATE_FIELDS) and js/purchases.js
+    // (PBUY_VOID_FIELDS, PBUY_ERP_FIELDS, PBUY_RETURN_FIELDS, PBUY_BILL_FIELDS,
+    // PBUY_CREDIT_FIELDS); tests/purchases.test.js holds the lists equal and
+    // tests/rules-emulator-hrm.js (Phase D) runs the app's own writers through
+    // these rules.
+    // KNOWN LIMITS (stated, not hidden): rules cannot loop over a list, so they
+    // can not sum a payslip's items; an owner or Mustafa (who may write a
+    // payslip) can state any purchaseIds on it. The ERP flag is a confirmation
+    // by a person, not a reading of the ERP. A free purchase (finalPrice 0)
+    // voided after billing opens a credit of 0 that no payslip can ever list
+    // (pbuyCreditOk wants creditAmount > 0): it is inert.
+    // Document accesses: billing N purchases in ONE mark-paid transaction costs
+    // one getAfter() on the payslip per purchase. The production limit for this
+    // is NOT measured: the emulator does not count getAfter() against the
+    // 20-access limit (tests/rules-emulator-hrm.js, part 6g, shows only that the
+    // emulator commits up to 450 such updates), so the true ceiling is unknown --
+    // possibly much higher, since Firestore caches repeated reads of one
+    // document (a hypothesis). js/purchases-core.js PBUY_MAX_ITEMS_PER_SLIP = 18
+    // is a CONSERVATIVE hypothesis, not a measurement; the app bills the oldest
+    // 18 lines per payslip and leaves the rest for the next one.
+    function pbuyUser() { return userEmail().split('@')[0]; }
+    // an int of milliseconds within 5 minutes of the server's clock
+    function pbuyNear(ms) { return ms is int && math.abs(ms - request.time.toMillis()) <= 300000; }
+    // the start (UTC midnight, in ms) of the Pakistan day (UTC+5, no DST) that it is `ahead` ms from now
+    function pbuyPktDay(ahead) {
+      let m = request.time.toMillis() + 18000000 + ahead;
+      return m - m % 86400000;
+    }
+    // the start (UTC midnight, in ms) of the day 'YYYY-MM-DD'; an error (= the write is refused) when it is not a real day
+    function pbuyDayMs(s) {
+      let p = s.split('-');
+      return timestamp.date(int(p[0]), int(p[1]), int(p[2])).toMillis();
+    }
+    function pbuyDateOk(s) {
+      return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && pbuyDayMs(s) <= pbuyPktDay(300000)               // not in the future (5 minutes of clock slack)
+        && pbuyDayMs(s) >= pbuyPktDay(0) - 604800000;       // at most 7 days back
+    }
+    function pbuyCreateOk(id) {
+      let d  = request.resource.data;
+      let sd = get(/databases/$(database)/documents/staff_directory/$(d.employeeId)).data;
+      let pr = get(/databases/$(database)/documents/shopify_products/$(d.variantId)).data;
+      let ld = get(/databases/$(database)/documents/hrm_discounts/current).data.ladder;
+      return id.matches('^EP-[0-9]{8}-[A-Za-z0-9]{8}$')
+        && d.keys().hasOnly(['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
+          'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
+          'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'])
+        && d.keys().hasAll(['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
+          'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
+          'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'])
+        && d.status == 'recorded' && d.billedOnPayslip == '' && d.billedAt == null && d.erpStockDone == false
+        && d.employeeId is string && d.employeeId.matches('^[A-Za-z0-9_-]{1,64}$')
+        && sd.active == true && d.employeeName == sd.name && d.grade == sd.grade
+        && d.grade in ['P1','P2','P3','P4','P5'] && d.discountPct is int && d.discountPct == ld[d.grade]
+        && d.variantId is string && d.variantId.matches('^[0-9]{1,24}$')
+        && pr.get('status', '') == 'active'
+        && d.sku == pr.get('sku', '') && d.productTitle == pr.get('product_title', '')
+        && d.color == pr.get('color', '') && d.size == pr.get('size', '')
+        && pr.price is number && pr.price > 0 && math.floor(pr.price) == pr.price
+        && d.unitPrice is int && d.unitPrice == math.floor(pr.price)
+        && d.qty is int && d.qty >= 1 && d.qty <= 50
+        && d.listTotal is int && d.listTotal == d.unitPrice * d.qty
+        && d.discount is int && d.discount == math.floor((d.listTotal * d.discountPct + 50) / 100)
+        && d.finalPrice is int && d.finalPrice == d.listTotal - d.discount
+        && pbuyDateOk(d.date)
+        && pbuyNear(d.createdAt)
+        && d.enteredBy == pbuyUser() && d.enteredByName is string && d.enteredByName.size() <= 60
+        && d.articleName is string && d.articleName.size() >= 1 && d.articleName.size() <= 200
+        && d.note is string && d.note.size() <= 200
+        && (d.stockAtEntry == null || d.stockAtEntry is int)
+        && d.snapshotDay is string && d.snapshotDay.size() <= 10
+        && d.stockWarn in ['','zero','negative','stale','missing','unread'];
+    }
+    // VOID: owners only, from recorded or billed, with a reason; from billed it opens a credit of exactly the final price
+    function pbuyVoidOk() {
+      let r = resource.data; let n = request.resource.data;
+      return isOwner()
+        && r.status in ['recorded','billed'] && n.status == 'void'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedByName','voidedAt','voidedFrom','creditAmount','creditOpen','creditSlipId'])
+        && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
+        && n.voidedBy == pbuyUser() && n.voidedByName is string && n.voidedByName.size() <= 60
+        && pbuyNear(n.voidedAt) && n.voidedFrom == r.status
+        && n.creditAmount is int && n.creditAmount == (r.status == 'billed' ? r.finalPrice : 0)
+        && (n.creditOpen == (r.status == 'billed') || (r.finalPrice == 0 && n.creditOpen == false))
+        && n.creditSlipId == '';
+    }
+    // BILLING: set by marking a payslip paid, in the same commit. Owners and Mustafa (who may pay a payslip). The payslip is read ONCE with
+    // getAfter() -- the document as it will be AFTER this commit -- and must be paid, be the SAME person's, list this purchase and end on or
+    // after the purchase's date. (One read per purchase: see the document-access note above.)
+    function pbuyBillOk() {
+      let r = resource.data; let n = request.resource.data;
+      let s = getAfter(/databases/$(database)/documents/payslips/$(n.billedOnPayslip)).data;
+      return (isOwner() || isMustafa())
+        && r.status == 'recorded' && n.status == 'billed'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','billedOnPayslip','billedAt'])
+        && n.billedOnPayslip is string && n.billedOnPayslip.size() >= 1 && n.billedOnPayslip.size() <= 120
+        && pbuyNear(n.billedAt)
+        && s.status == 'paid' && s.employeeId == r.employeeId
+        && resource.id in s.purchaseIds
+        && s.periodEnd >= r.date;
+    }
+    // CREDIT APPLIED: a voided-after-billing purchase's credit is used up by a later paid payslip that lists it (creditIds), the same person's
+    function pbuyCreditOk() {
+      let r = resource.data; let n = request.resource.data;
+      let s = getAfter(/databases/$(database)/documents/payslips/$(n.creditSlipId)).data;
+      return (isOwner() || isMustafa())
+        && r.status == 'void' && r.creditOpen == true && r.creditAmount is int && r.creditAmount > 0 && n.creditOpen == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creditOpen','creditSlipId','creditAppliedAt'])
+        && n.creditSlipId is string && n.creditSlipId.size() >= 1 && n.creditSlipId.size() <= 120
+        && pbuyNear(n.creditAppliedAt)
+        && s.status == 'paid' && s.employeeId == r.employeeId
+        && resource.id in s.creditIds;
+    }
+    // ERP RETURN: a voided purchase whose stock had been deducted is put back in the ERP; once
+    function pbuyReturnOk() {
+      let r = resource.data; let n = request.resource.data;
+      return (isFulfil() || isOwner())
+        && r.status == 'void' && r.erpStockDone == true && r.get('erpReturnDone', false) == false
+        && n.erpReturnDone == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['erpReturnDone','erpReturnAt','erpReturnBy'])
+        && n.erpReturnBy == pbuyUser() && pbuyNear(n.erpReturnAt);
+    }
+    // ERP: Umair (or an owner) confirms the stock was deducted in the ERP; once, never on a void
+    function pbuyErpOk() {
+      let r = resource.data; let n = request.resource.data;
+      return (isFulfil() || isOwner())
+        && r.status != 'void' && r.erpStockDone == false && n.erpStockDone == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['erpStockDone','erpDoneAt','erpDoneBy'])
+        && n.erpDoneBy == pbuyUser() && pbuyNear(n.erpDoneAt);
+    }
+    match /employee_purchases/{id} {
+      allow read:   if isQaRead() || isOwner() || isMustafa() || isFulfil();
+      allow create: if (isOwner() || isMustafa() || isFulfil()) && pbuyCreateOk(id);
+      allow update: if pbuyErpOk() || pbuyVoidOk() || pbuyBillOk() || pbuyCreditOk() || pbuyReturnOk();
+      allow delete: if false;
+    }
+
+    // ── Piece pay (Payroll Phase E, Dec 2026) ───────────────────────────────
+    // Cutting masters are paid by the piece: the rate card (pay_rates) and the
+    // "this gate pass has been paid" locks (piece_paid). Neither carries a
+    // person's name or figures beyond a rate; both are payroll data, so reads
+    // are owners, Mustafa (he saves piece payslips and the slip shows the rate)
+    // and QA. Arfat, Umair, the store, workers: no.
+    //
+    // pay_rates/{id} -- the rate card.
+    //   create  owners, one exact shape (prateCreateOk): the ten keys, the only
+    //           operation 'cutting', an optional article code, a unit, a whole
+    //           number of PAISA (so no float money), a real effective day, and a
+    //           createdAt within five minutes of the server's clock by the caller.
+    //   update  the VOID transition only (owners, active -> void, with a reason
+    //           and the caller as voidedBy); a rate is never edited -- a change
+    //           is a NEW document with a later effective day.
+    //   delete  nobody, ever.
+    // Mirror in js/piece-rates.js (PRATE_CREATE_KEYS, PRATE_VOID_KEYS and its
+    // bounds); tests/piece-rates.test.js holds the lists equal and
+    // tests/rules-emulator-hrm.js (Phase E) runs the app's own writers through
+    // these rules. Two active rates for one article and day are refused by the
+    // app (it reads the card first); rules cannot query, so a raw write can still
+    // make a tie -- the app resolves it (latest createdAt wins) and flags it.
+    function prateUser() { return userEmail().split('@')[0]; }
+    function prateCreateOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
+        && d.keys().hasAll(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
+        && d.operation == 'cutting' && d.status == 'active'
+        && d.articleCode is string && (d.articleCode == '' || d.articleCode.matches('^[A-Z0-9-]{2,20}$'))
+        && d.unit in ['piece','dozen']
+        && d.ratePaisa is int && d.ratePaisa >= 1 && d.ratePaisa <= 10000000
+        && d.effectiveFrom is string && d.effectiveFrom.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && pbuyDayMs(d.effectiveFrom) > 0
+        && pbuyNear(d.createdAt)
+        && d.createdBy == prateUser()
+        && d.createdByName is string && d.createdByName.size() <= 60
+        && d.note is string && d.note.size() <= 200;
+    }
+    function prateVoidOk() {
+      let n = request.resource.data;
+      return isOwner()
+        && resource.data.get('status', '') == 'active' && n.status == 'void'
+        && n.diff(resource.data).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedAt'])
+        && n.diff(resource.data).affectedKeys().hasAll(['status','voidReason','voidedBy','voidedAt'])
+        && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
+        && n.voidedBy == prateUser() && pbuyNear(n.voidedAt);
+    }
+    match /pay_rates/{id} {
+      allow read:   if isQaRead() || isOwner() || isMustafa();
+      allow create: if isOwner() && prateCreateOk();
+      allow update: if prateVoidOk();
+      allow delete: if false;
+    }
+    // piece_paid/{gpId} -- one LOCK per gate pass that has been paid, the
+    // document id IS the gate pass id. It is what makes a pass pay at most once
+    // even if its date, master or quantity is edited afterwards (gate passes are
+    // writable by every signed-in user).
+    //   create  owners and Mustafa, one exact shape: the six keys, gpId equal to
+    //           the document id, whole non-negative quantity, paidAt near the
+    //           server's clock, by = the caller. A second lock for the same pass
+    //           is an UPDATE of an existing document, which is refused.
+    //   update, delete  nobody. A lock is never changed or removed by a client.
+    // THE LIMIT, STATED: these rules do NOT tie the lock to the payslip. They
+    // cannot sum a payslip's passes, and a getAfter() per pass (up to ~60 a week
+    // per master) would spend the 20-document-access budget of the very commit
+    // that pays the slip -- a ceiling the emulator cannot measure (it does not
+    // count getAfter()). So the lock's integrity rests on the mark-paid
+    // TRANSACTION (it reads every lock and refuses 'piece-already-paid', and
+    // writes the locks in the same commit as the paid slip; js/payroll-individual.js,
+    // tests/payroll-phasee.test.js). What the rules do guarantee: only owners and
+    // Mustafa can write one, in one shape, in their own name, never twice, never
+    // changed, never deleted. An owner or Mustafa COULD raw-create a lock to stop
+    // a pass being paid; it is visible ("already paid by <slip>") and they are
+    // the payroll roles already. A wrong lock is corrected in the Console.
+    // Document accesses added by this block: none (no get(), no getAfter()).
+    function pieceLockOk(gpId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['gpId','slipId','employeeId','qty','paidAt','by'])
+        && d.keys().hasAll(['gpId','slipId','employeeId','qty','paidAt','by'])
+        && d.gpId == gpId
+        && d.slipId is string && d.slipId.size() >= 1 && d.slipId.size() <= 200
+        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 200
+        && d.qty is int && d.qty >= 0 && d.qty <= 1000000
+        && pbuyNear(d.paidAt)
+        && d.by == prateUser();
+    }
+    match /piece_paid/{gpId} {
+      allow read:   if isQaRead() || isOwner() || isMustafa();
+      allow create: if (isOwner() || isMustafa()) && pieceLockOk(gpId);
+      allow update, delete: if false;
     }
 
     // ── Session 4: Advances / Loans / Policy log / Notifications ──
@@ -635,9 +1007,81 @@ service cloud.firestore {
     // creates one straight into 'active') — so "approve a loan" here means
     // create/pause/resume. Owners + Mustafa (Sept 2026 grant, matches
     // _canManageLoans). Not Arfat, despite also being role='manager'.
+    //
+    // Phase C (Dec 2026): loans are POLICY loans (grade table, calculated
+    // installment) and need an owner's approval.
+    //  create  Mustafa asks (status 'pending'); an owner may ask or record an
+    //          approved loan straight away ('active', approvedByU = the owner).
+    //          EVERY new loan must carry the calculated shape (calcInstallment,
+    //          calcMonths, gradeAtApproval, whole-rupee totals, an empty
+    //          payment history, requestedBy = the caller). The old shape
+    //          (monthlyDeduction + totalAmount only) is refused for everyone:
+    //          an old, cached client calling the old loanSubmit gets a visible
+    //          permission error instead of creating a legacy loan. Loans that
+    //          exist already stay as they are (legacy: no calc fields).
+    //  update  Owners: anything, except a loan can never be set back to
+    //          'pending', and a pending loan leaves 'pending' only by an
+    //          APPROVAL (-> 'active', recorded as the caller) or a REJECTION
+    //          (-> 'rejected', recorded as the caller).
+    //          Mustafa (Sept 2026 grant, not Arfat): exactly what he does today
+    //          and nothing else -- pause (status only), resume (status only),
+    //          and what marking a payslip paid writes (remainingBalance,
+    //          paymentHistory, and on the last installment status 'completed' +
+    //          completedAt). He cannot approve, reject, edit a figure or a
+    //          calc field, or touch a pending loan.
+    //  delete  Owners.
+    // Known limit: rules protect whole documents, not the arithmetic of a
+    // payment, so Mustafa's write of remainingBalance is not tied to a payslip.
+    function lnWho() { return userEmail().split('@')[0]; }
+    // The calculated shape (everything but who is asking / approving).
+    function lnCalcCore(n) {
+      return n.employeeId is string && n.employeeId.size() > 0
+        && n.calcInstallment is int && n.calcInstallment > 0
+        && n.calcMonths is int && n.calcMonths >= 1 && n.calcMonths <= 60
+        && n.gradeAtApproval in ['P1','P2','P3','P4','P5']
+        && n.principal is int && n.principal > 0
+        && n.interestAmount is int && n.interestAmount >= 0
+        && n.totalAmount is int && n.totalAmount > 0
+        && n.totalAmount == n.principal + n.interestAmount
+        && n.monthlyDeduction == n.calcInstallment
+        && n.remainingBalance == n.totalAmount
+        && n.paymentHistory == [];
+    }
+    function lnCreateOk() {
+      let n = request.resource.data;
+      return (isOwner() || isMustafa())
+        && lnCalcCore(n)
+        && n.requestedBy == lnWho()
+        && ((n.status == 'pending' && n.get('approvedAt', null) == null)
+            || (isOwner() && n.status == 'active' && n.approvedAt is int && n.approvedByU == lnWho()));
+    }
+    function lnOwnerUpdateOk() {
+      let d = resource.data;
+      let n = request.resource.data;
+      return isOwner()
+        && (n.get('status', '') != 'pending' || d.get('status', '') == 'pending')
+        && (d.get('status', '') != 'pending' || n.get('status', '') == 'pending'
+            || (n.get('status', '') == 'active' && lnCalcCore(n) && n.approvedAt is int && n.approvedByU == lnWho()
+                && n.get('requestedBy', null) == d.get('requestedBy', null))
+            || (n.get('status', '') == 'rejected' && n.rejectedAt is int && n.rejectedBy == lnWho())
+            || n.get('status', '') == 'removed');
+    }
+    function lnMustafaUpdateOk() {
+      let d = resource.data;
+      let n = request.resource.data;
+      let k = n.diff(d).affectedKeys();
+      return isMustafa()
+        && ((d.status == 'active' && n.status == 'paused' && k.hasOnly(['status']))
+            || (d.status == 'paused' && n.status == 'active' && k.hasOnly(['status']))
+            || (d.status == 'active' && n.status == 'active' && k.hasOnly(['remainingBalance','paymentHistory']))
+            || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
+                && n.remainingBalance == 0 && n.completedAt is int));
+    }
     match /loans/{doc} {
-      allow read:  if isQaRead() || (isOM());
-      allow write: if isOwner() || isMustafa();
+      allow read:   if isQaRead() || (isOM());
+      allow create: if lnCreateOk();
+      allow update: if lnOwnerUpdateOk() || lnMustafaUpdateOk();
+      allow delete: if isOwner();
     }
     match /policy_change_log/{doc} {
       allow read:  if isQaRead() || (isOM());

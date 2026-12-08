@@ -1844,6 +1844,7 @@ function renderFabricIssueRegistry(){
       <button class="btn-outline" id="fab-reg-inc-btn" style="font-size:13px;padding:6px 14px;${_fabRegIncompleteOnly?'background:#dc2626;color:#fff;border-color:#dc2626':''}" onclick="window.fabRegToggleIncomplete()">⚠ Incomplete only</button>
       ${['owner','manager'].includes(session.role)?`<button class="btn-outline" style="font-size:13px;padding:6px 14px;color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.fabRegDeleteAll()">🗑 Delete all</button>`:''}
     </div>`:''}
+    ${typeof pwkEntryHTML==='function'?pwkEntryHTML():''}
     <div id="fab-reg-datebar" style="margin-bottom:10px">${_fabRegDateBarHTML()}</div>
     <div id="fab-reg-stats" style="margin-bottom:10px">${_fabRegStatsHTML()}</div>
     <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center">

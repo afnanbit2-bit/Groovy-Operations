@@ -242,7 +242,7 @@ module.exports=async function(){
     await x.w('hrmSaveEmployee')('e1');await settle();
     s.ok('edit: the employee document is updated',x.db.get('employees/e1').department==='Stores');
     const d=x.db.get('staff_directory/e1');
-    s.ok('...and the directory entry mirrors it (department, grade)',!!d&&d.department==='Stores'&&d.grade==='P3'&&d.active===true,JSON.stringify(d));
+    s.ok('...and the directory entry mirrors it (department; Phase B: grade is the STORED one, P1 - an edit no longer changes the grade, the form has no grade field)',!!d&&d.department==='Stores'&&d.grade==='P1'&&d.active===true&&x.db.get('employees/e1').paygrade==='P1',JSON.stringify(d));
     s.ok('...and it came AFTER the employee write (a second write, not the same batch)',x.db.log.batches===0&&x.db.log.plain.findIndex(w=>w.path==='employees/e1')<x.db.log.plain.findIndex(w=>w.path==='staff_directory/e1'));
     // create
     fill(x,{name:'Employee New',username:'new1',basicSalary:5000},{});
@@ -304,7 +304,9 @@ module.exports=async function(){
     s.eq('...and wrote nothing to the directory',mp.dirWrites().length,0);
     // call sites by source: the only places js/hrm.js reaches the directory
     const src=fs.readFileSync(path.join(ROOT,'js/hrm.js'),'utf8');
-    s.eq('js/hrm.js calls _hrmASdSync from exactly three places (create, edit, dedupe)',(src.match(/_hrmASdSync\(/g)||[]).length-1,3);
+    // Phase C: a fourth site, the increment that moves a person to another grade band (the directory carries the grade); an
+    // increment that moves no grade still writes nothing (asserted just above, with no policy module loaded).
+    s.eq('js/hrm.js calls _hrmASdSync from exactly four places (create, edit, dedupe, an increment that changes the grade)',(src.match(/_hrmASdSync\(/g)||[]).length-1,4);
     s.eq('...and _hrmASdRemove from exactly one (the delete)',(src.match(/_hrmASdRemove\(/g)||[]).length-1,1);
     const tx=src.slice(src.indexOf('async function _payMarkPaidTx'),src.indexOf('async function _payMarkPaidTx')+9000);
     s.ok('_payMarkPaidTx does not mention the directory',tx.length>1000&&!/sdSync|staff_directory|sdRemove/.test(tx));

@@ -280,6 +280,21 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   });
   await check('QA can still write a row for itself alone',()=>assertSucceeds(setDoc(doc(ctx(envN,QA),'hrm_notifications/k7'),{forUser:'claude',title:'x'})));
 
+  // Phase E (8 Dec 2026): the piece-pay collections. QA READS them (part 1 covers get + list, parsed from the rules) and can write NONE of the three
+  // things Phase E guards: a PERFECT rate, a PERFECT lock and a void are refused to it, as is a payslip carrying a piece adjustment and an employee
+  // carrying a cutting master name (signedIn() excludes it from every one of those write rules).
+  await check('QA cannot create a perfect pay_rates document (every field right, createdBy = claude)',()=>assertFails(setDoc(doc(ctx(envN,QA),'pay_rates/qa-rate'),
+    {operation:'cutting',articleCode:'',unit:'piece',ratePaisa:250,effectiveFrom:'2026-12-14',createdAt:Date.now(),createdBy:'claude',createdByName:'Claude',note:'',status:'active'})));
+  await check('QA cannot void a rate',async()=>{
+    await raw(envN,db=>setDoc(doc(db,'pay_rates/qa-void'),{operation:'cutting',articleCode:'',unit:'piece',ratePaisa:250,effectiveFrom:'2026-12-14',createdAt:Date.now(),createdBy:'afnan',createdByName:'x',note:'',status:'active'}));
+    await assertFails(updateDoc(doc(ctx(envN,QA),'pay_rates/qa-void'),{status:'void',voidReason:'x',voidedBy:'claude',voidedAt:Date.now()}));});
+  await check('QA cannot create a perfect piece_paid lock',()=>assertFails(setDoc(doc(ctx(envN,QA),'piece_paid/GP-QA1'),{gpId:'GP-QA1',slipId:'s1',employeeId:'e1',qty:1,paidAt:Date.now(),by:'claude'})));
+  await check('QA cannot put a piece adjustment on a payslip, nor a cutting master name on an employee',async()=>{
+    await raw(envN,async db=>{await setDoc(doc(db,'payslips/qa-ps'),{status:'draft',employeeId:'e1'});await setDoc(doc(db,'employees/qa-emp'),{name:'x',status:'active'});});
+    await assertFails(updateDoc(doc(ctx(envN,QA),'payslips/qa-ps'),{pieceAdjustment:{amount:-1,reason:'x',by:'claude'}}));
+    await assertFails(setDoc(doc(ctx(envN,QA),'payslips/qa-ps2'),{status:'draft',employeeId:'e1',pieceAdjustment:{amount:-1,reason:'x',by:'claude'}}));
+    await assertFails(updateDoc(doc(ctx(envN,QA),'employees/qa-emp'),{cutMasterAlias:'Master B'}));});
+
   // The e2e harness's containment gate (tests/e2e/board.e2e.js) can no longer
   // use a read (QA reads everything). It updates a document that does NOT
   // exist: judged by the rules first, so it tells a fenced QA account from an
@@ -329,12 +344,36 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     'staff_directory',
     // 7 Dec 2026, Project Denim stage 1 (main, not Phase A): the same expectation (every signed-in persona gets + lists; create is the three owners').
     // It was missing from this list on main too: 17 differing cells, all project_denim_products.
-    'project_denim_products'];
-  const SD_READERS=['afnan','ammar','umair'];
+    'project_denim_products',
+    // 7 Dec 2026, Phase C (HRM policy engine): the discount-ladder mirror. The same expectation as the other new collections: every signed-in
+    // persona gets + lists (its read is `isQaRead() || signedIn()`, no person-level data), create / update / delete are refused to the
+    // probe's junk payload (only an owner writing an exact copy of the policy ladder passes: tests/rules-emulator-hrm.js part 5c).
+    'hrm_discounts',
+    // 8 Dec 2026, Phase D (employee purchases): a new collection, readable by the owners, Mustafa and Umair (and QA through isQaRead, which
+    // this differential skips); every other persona gets nothing. create / update / delete are refused to this probe's junk payload.
+    'employee_purchases',
+    // 8 Dec 2026, Phase E (piece pay): the rate card and the pass locks. Readable by the owners and Mustafa (and QA through isQaRead, which this
+    // differential skips); every other persona gets nothing. create / update / delete are refused to this probe's junk payload (a rate is created
+    // by owners in one exact shape, voided by owners only; a lock is created once by owners and Mustafa and never changed).
+    'pay_rates','piece_paid'];
+  // Phase D: Mustafa reads the staff directory too (decision D5); Arfat still does not.
+  const SD_READERS=['afnan','ammar','mustafa','umair'];
+  const PUR_READERS=['afnan','ammar','mustafa','umair'];
+  // Phase E: pay_rates and piece_paid are read by the owners and Mustafa; Umair and Arfat get nothing (the Phase D narrowing of Umair is not touched).
+  const PIECE_READERS=['afnan','ammar','mustafa'];
+  // Phase D: the ONE intended narrowing of two EXISTING paths. employees and payslips READ is no longer open to the fulfilment account (Umair):
+  // get and list were 'ok' under the baseline and are 'no' now; create / update / delete answers are untouched. Any other difference still fails.
+  const FULFIL_READ_NARROWED=(l,u)=>u==='umair'&&(l.full==='/employees/{doc}'||l.full==='/payslips/{doc}');
   // 7 Dec 2026, Phase A (HRM): the ONE intended change to an existing path. employees DELETE
   // is owners only now; managers (mustafa, arfat) used to be allowed. get, list, create and
   // update are unchanged. Any other difference on /employees/{doc} still fails.
   const EMP_DELETE_NARROWED=u=>['mustafa','arfat'].includes(u);
+  // 7 Dec 2026, Phase C (HRM): the intended changes to two EXISTING paths. hrm_policies: update and delete are owners only now (managers
+  // mustafa and arfat used to be allowed; create stays isOM for the default seed). loans: every CREATE must be a calculated policy loan,
+  // so the probe's junk payload is refused to the owners and Mustafa; Mustafa's update and delete are narrowed to pause / resume /
+  // mark-paid (a junk field is refused) and owners-only delete. Arfat never had loan writes. Any other difference on these paths still fails.
+  const POLICY_NARROWED=u=>['mustafa','arfat'].includes(u);
+  const LOAN_OWNER=u=>['afnan','ammar'].includes(u);
   const isNewSinceBase=l=>NEW_SINCE_BASE.some(c=>l.full.startsWith('/'+c+'/'))||/^\/pos\/\{[A-Za-z]+\}\/history\//.test(l.full);
   const cellsDiff=[];let cells=0;
   const reseed=async(env,l)=>raw(env,async db=>{
@@ -361,7 +400,18 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
       if(isNewSinceBase(l)){
         let want=u==='__anon'?'no,no,no,no,no':'ok,ok,no,no,no';
         if(l.full.startsWith('/staff_directory/')) want=SD_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
+        if(l.full.startsWith('/employee_purchases/')) want=PUR_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
+        if(l.full.startsWith('/pay_rates/')||l.full.startsWith('/piece_paid/')) want=PIECE_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(res.old!=='no,no,no,no,no'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (new since baseline): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
+      } else if(FULFIL_READ_NARROWED(l,u)){
+        const o=res.old.split(','),n=res.new.split(',');
+        if(o[0]!=='ok'||o[1]!=='ok'||n[0]!=='no'||n[1]!=='no'||o.slice(2).join()!==n.slice(2).join()) cellsDiff.push(l.full+' as '+u+' (Phase D: Umair\'s get and list narrowed, the writes untouched): old['+res.old+'] new['+res.new+']');
+      } else if(l.full==='/hrm_policies/{doc}'&&POLICY_NARROWED(u)){
+        if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,ok,no,no') cellsDiff.push(l.full+' as '+u+' (policy update/delete owners only): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,ok,no,no]');
+      } else if(l.full==='/loans/{doc}'&&LOAN_OWNER(u)){
+        if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,no,ok,ok') cellsDiff.push(l.full+' as '+u+' (loan create must be a policy loan): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,no,ok,ok]');
+      } else if(l.full==='/loans/{doc}'&&u==='mustafa'){
+        if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,no,no,no') cellsDiff.push(l.full+' as '+u+' (loan create / junk update / delete refused): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,no,no,no]');
       } else if(l.full==='/employees/{doc}'&&EMP_DELETE_NARROWED(u)){
         if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,ok,ok,no') cellsDiff.push(l.full+' as '+u+' (employee delete narrowed to owners): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,ok,ok,no]');
       } else if(res.old!==res.new) cellsDiff.push(l.full+' as '+u+': old['+res.old+'] new['+res.new+']');
@@ -386,6 +436,11 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     await check('pinned uid, no email: CANNOT notify a role',()=>assertFails(setDoc(doc(noEmail,'hrm_notifications/pinned3'),{forUser:'claude',forRole:'owner'})));
     await check('an ordinary uid with no email claim is NOT caught by the pin: it still writes pos like any signed-in user',()=>assertSucceeds(setDoc(doc(other,'pos/pinned4'),{a:1})));
     await check('… and it still reads employees, as any signed-in user does (unchanged)',()=>assertSucceeds(getDoc(doc(other,'employees/pinned1'))));
+    // Phase D (8 Dec 2026): employees and payslips reads are `signedIn() && !isFulfil()`. A NEGATED helper that errors on a token with no email claim
+    // would deny exactly these callers; isFulfil() reads the email with get() so they are untouched. Held here.
+    await raw(envN,async d=>{ await setDoc(doc(d,'payslips/pinned1'),{a:1}); });
+    await check('Phase D: … and it still reads payslips (the narrowing is Umair\'s alone; a token with no email is not Umair)',()=>assertSucceeds(getDoc(doc(other,'payslips/pinned1'))));
+    await check('Phase D: … and lists employees and payslips',async()=>{ await assertSucceeds(getDocs(collection(other,'employees'))); await assertSucceeds(getDocs(collection(other,'payslips'))); });
   }
 
   await envN.cleanup(); await envO.cleanup();

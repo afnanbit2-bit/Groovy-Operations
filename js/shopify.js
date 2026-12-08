@@ -1394,7 +1394,22 @@ function _siFrStart(catchUp){
 // ── Helpers ──────────────────────────────────────────────────────────
 function _siPktDate(off){return new Date(Date.now()+5*3600000+(off||0)*864e5).toISOString().split('T')[0];} // PKT (UTC+5, no DST) calendar day; ms arithmetic so the browser's own timezone never shifts it
 function _siFmt(n){if(n==null)return'—';if(n>=1e6)return(n/1e6).toFixed(1)+'M';if(n>=1e3)return(n/1e3).toFixed(1)+'K';return n.toLocaleString();}
-function _siPKR(n){if(n==null)return'—';return'PKR '+n.toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:0});}
+// ── Money visibility (Phase D, decision D15) ───────────────────────────────────────────────────────
+// ONE predicate. The fulfilment role (Umair) sees Inventory Intel on UNITS only: revenue, stock at selling price, cash tied up, rupees at
+// stake, the average selling price, revenue charts and shares are hidden, and so are the writes to the shared ignore / type / season list.
+// It FAILS CLOSED: money is shown only to a signed-in person who is positively on the money audience (an owner, Mustafa, the CSR lead or
+// the Marketing lead - the same people _siTkAllowed lets in, minus the fulfilment role). No session, an unknown role or a throw hides it.
+// _siPKR below is the one money formatter, so even a call site that forgets to gate its markup can only ever print an em dash.
+// On-screen redaction only: shopify_* collections are readable by every signed-in user (firestore.rules), so this is not a security boundary.
+function _siMoneyHidden(){
+  try{
+    const s=(typeof session!=='undefined')?session:null;
+    if(!s)return true;
+    if(s.u==='umair'||s.role==='fulfillment')return true;
+    return!(s.role==='owner'||s.u==='mustafa'||s.role==='csr_lead'||s.role==='creator_content_ops_lead');
+  }catch(e){return true;}
+}
+function _siPKR(n){if(n==null||_siMoneyHidden())return'—';return'PKR '+n.toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:0});}
 function _siPct(n){if(n==null||isNaN(n))return'—';return(n*100).toFixed(1)+'%';}
 function _siDaysAgo(iso){if(!iso)return null;const d=new Date(iso);const now=new Date();return Math.floor((now-d)/86400000);}
 
@@ -1446,6 +1461,7 @@ function _siIgChipText(code){
 }
 function _siIgChipHtml(code){return _siIgnored(code)?`<span class="si-ig-chip">${_siEsc(_siIgChipText(code))}</span>`:'';}
 function _siIgBtnHtml(code,cls){
+  if(_siMoneyHidden())return'';   // the ignore list is shared and writable: the fulfilment role has no button (view only, decision D16)
   const on=_siIgnored(code);
   return`<button type="button" class="si-ax-btn si-ig-btn${cls?' '+cls:''}" data-code="${_siEsc(code)}" onclick="window.${on?'_siIgRestore':'_siIgOpen'}(this.dataset.code)">${on?'Restore':'Ignore'}</button>`;
 }
@@ -1509,6 +1525,7 @@ function _siIgRepaint(){
 function _siIgUser(){return typeof session!=='undefined'&&session&&session.u?String(session.u):'';}
 // The ONE writer. Optimistic: memory first, then a merge write of the allowed fields only; a refusal puts memory back and says so.
 async function _siIgWrite(code,fields,okMsg,verb,what){
+  if(_siMoneyHidden()){if(typeof showToast==='function')showToast('This view is read only.',true);return false;}   // defence behind the hidden buttons
   if(!_SI_IG_CODE.test(code)){if(typeof showToast==='function')showToast('This article code cannot be saved to the ignore list.',true);return false;}
   const u=_siIgUser();
   if(!u){if(typeof showToast==='function')showToast('Sign in again to change the ignore list.',true);return false;}
@@ -1587,7 +1604,9 @@ window._siIgOpen=function(code){
   return true;
 };
 // The Ignored tab.
+function _siNoViewHtml(){return'<div class="card"><div class="empty">This view is not available for your account.</div></div>';}   // the four sub-views the units-only role never gets (see _siSubviews); a direct call still draws nothing of value
 function _siIgnoredSectionHtml(){
+  if(_siMoneyHidden())return _siNoViewHtml();
   if(!_siFullHist()){_siFullStart(false);return _siFullGateHtml('The Ignored list');}
   const list=_siIgList();
   const note=_siMetaNote();
@@ -1761,6 +1780,7 @@ function _siTsBodyHtml(){
     ${q.length?shown.map(a=>_siTsRowHtml(a,live)).join('')+(q.length>shown.length?`<div style="padding:10px 0"><button type="button" class="si-ax-btn" onclick="window._siTsMore()">Show ${Math.min(_SI_TS_PAGE,q.length-shown.length)} more (${q.length-shown.length} left)</button></div>`:''):`<div class="si-ax-empty">${p.total?'Nothing is missing in this view.':'Nothing to fill yet.'}</div>`}`;
 }
 function _siTsSectionHtml(){
+  if(_siMoneyHidden())return _siNoViewHtml();
   return`<div class="card" id="si-ts-wrap"><div class="card-title">Type &amp; season</div>
     <div class="si-ax-note" style="margin:0 0 8px">Give each article a type and a season. A suggestion is only a button: nothing is saved until you press one. Everyone sees the same list.</div>
     <div id="si-ts-body">${_siTsBodyHtml()}</div></div>`;
@@ -1791,6 +1811,7 @@ function _siScWho(m){ // "saved by Afnan, 6 Oct": only when the stored document 
   return'saved by '+n+(typeof m.updatedAt==='number'?', '+_siAxFmtDay(_siPktDayOf(m.updatedAt),true):'');
 }
 function _siSeasonCtlHtml(code){
+  if(_siMoneyHidden())return'';   // writes to the shared type/season list: not for the fulfilment role
   code=String(code||'').toUpperCase();
   const ok=_siMetaState==='ok',off=ok?'':' disabled';
   const m=ok?(_siMeta.get(code)||{}):{},curT=m.type||null,curS=m.season||null;
@@ -1894,7 +1915,9 @@ function _siComputeMetrics(){
   const sellThrough7=totalOnHand>0?(unitsSold7/(totalOnHand+unitsSold7)):null;
   const avgDailySales=unitsSold30/30;
 
-  return{unitsSold7,unitsSold30,revenue7,totalOnHand,totalValue,sellThrough7,avgDailySales};
+  const out={unitsSold7,unitsSold30,revenue7,totalOnHand,totalValue,sellThrough7,avgDailySales};
+  if(_siMoneyHidden()){delete out.revenue7;delete out.totalValue;}   // the sales-value figures never leave this function for a role that may not see them
+  return out;
 }
 
 // ── SKU-level analytics ─────────────────────────────────────────────
@@ -2116,11 +2139,16 @@ const _SI_SUBVIEWS=[
   {id:'advanced',parent:'today',label:'Advanced',render:(m,rows)=>_siAdvancedSection(rows)},
   {id:'typeseason',parent:'articles',label:'Type &amp; season',render:()=>_siTsSectionHtml()},
 ];
+// Sub-views the fulfilment role never gets (decision D15/D16): Weekly Close and Advanced carry revenue and cash figures; Ignored and Type & season
+// are the shared list's WRITE screens (view only for this role). ONE list: the sub-bar, the id resolver and the section renderer all read _siSubviews().
+const _SI_SUBVIEWS_NOMONEY=Object.freeze(['weekly','ignored','advanced','typeseason']);
+function _siSubviews(){return _siMoneyHidden()?_SI_SUBVIEWS.filter(v=>_SI_SUBVIEWS_NOMONEY.indexOf(v.id)<0):_SI_SUBVIEWS;}
 // Old ids from before the restructure still resolve (stale deep links, saved state): overview->today, explorer->articles, the three extras -> Today's sub-views.
 const _SI_LEGACY_IDS={overview:'today',explorer:'articles'};
 function _siSecResolve(id){
   id=_SI_LEGACY_IDS[id]||id;
   if(_SI_SECTIONS.some(x=>x.id===id))return{sec:id,sub:''};
+  if(_siMoneyHidden()&&_SI_SUBVIEWS_NOMONEY.indexOf(id)>=0)return{sec:'today',sub:''};   // the units-only role never lands on a hidden sub-view
   {const v=_SI_SUBVIEWS.find(x=>x.id===id);if(v)return{sec:v.parent,sub:id};}
   return{sec:'today',sub:''};
 }
@@ -2144,7 +2172,7 @@ function _siSecKey(){return _siSub||_siSection;}
 function _siTabBar(){
   const n=_siNaBadge();
   if(typeof _siTkPaintSoon==='function')_siTkPaintSoon();   // every repaint of the tab bar (switch, badge, history landing) repaints the takeover rail too
-  const svs=_SI_SUBVIEWS.filter(v=>v.parent===_siSection);
+  const svs=_siSubviews().filter(v=>v.parent===_siSection);
   const sub=svs.length?`<div class="si-sub-bar" id="si-sub-bar" style="display:flex;gap:8px;flex-wrap:wrap;margin:-6px 0 12px">${svs.map(v=>{const c=v.count?_siIgList().length:0;return`<button type="button" class="si-ax-btn" style="${_siSub===v.id?'background:var(--dark);color:var(--on-dark)':''}" aria-pressed="${_siSub===v.id}" onclick="window._siSwitchTab('${_siSub===v.id?_siSection:v.id}')">${v.label}${c?` (${c})`:''}</button>`;}).join('')}</div>`:'';
   return`<div id="si-tab-bar"><div class="gp-tabs" style="margin-bottom:14px">${_siNavItems().map(t=>
     `<button class="gp-tab${_siSection===t.id?' active':''}" onclick="window._siSwitchTab('${t.id}')">${t.label}${t.badge&&n?`<span class="si-na-pill" role="img" aria-label="${n} article${n===1?'':'s'} need action">${n>99?'99+':n}</span>`:''}</button>`
@@ -2178,8 +2206,8 @@ window._siSwitchTab=function(id){
 const _SI_TK_HASH=/^#inventory(?:\/([A-Za-z0-9_-]*))?$/;
 const _SI_TK_RAIL_KEY='groovy-si-rail';
 let _siTkOn=false,_siTkPaintT=null,_siTkMin=false;
-function _siTkAllowed(){   // the Inventory Intel audience: owners + mustafa (nav), the CSR lead and the Marketing lead (their role scopes grant the page)
-  try{return typeof session!=='undefined'&&!!session&&(session.role==='owner'||session.u==='mustafa'||session.role==='csr_lead'||session.role==='creator_content_ops_lead');}catch(e){return false;}
+function _siTkAllowed(){   // the Inventory Intel audience: owners + mustafa (nav), the CSR lead and the Marketing lead (their role scopes grant the page), and the fulfilment role (units only: see _siMoneyHidden)
+  try{return typeof session!=='undefined'&&!!session&&(session.role==='owner'||session.u==='mustafa'||session.role==='csr_lead'||session.role==='creator_content_ops_lead'||session.role==='fulfillment');}catch(e){return false;}
 }
 function _siTkRailHtml(){
   const n=_siNaBadge();
@@ -2314,7 +2342,7 @@ if(typeof _siTkOrigStartApp==='function'){
 function _siRenderSection(m,skuRows){
   const r=_siSecResolve(_siSection);
   if(_siFullKey()&&!_siFullHist()){_siFullStart(false);return _siFullGateHtml(_siFullLabel());}
-  const sv=_siSub?_SI_SUBVIEWS.find(x=>x.id===_siSub&&x.parent===r.sec):null;
+  const sv=_siSub?_siSubviews().find(x=>x.id===_siSub&&x.parent===r.sec):null;
   const d=sv||_SI_SECTIONS.find(x=>x.id===r.sec);
   return d.render(m,skuRows);
 }
@@ -2322,10 +2350,10 @@ function _siRenderSection(m,skuRows){
 // ── Overview ────────────────────────────────────────────────────────
 function _siOverview(m){
   return _siFullStripHtml()+`<div class="stats-row">
-    <div class="stat-card">
+    ${_siMoneyHidden()?'':`<div class="stat-card">
       <div class="stat-label">Inventory Value</div>
       <div class="stat-val" style="font-size:19px">${_siPKR(m.totalValue)}</div>
-    </div>
+    </div>`}
     <div class="stat-card">
       <div class="stat-label">Units On Hand</div>
       <div class="stat-val">${_siFmt(m.totalOnHand)}</div>
@@ -2344,10 +2372,10 @@ function _siOverview(m){
   ${_siOverviewAttnTiles()}
   ${_siRestockCardHtml()}
 
-  <div class="card">
+  ${_siMoneyHidden()?'':`<div class="card">
     <div class="card-title">Daily Movement (14 days)</div>
     ${_siDailyMovementTable()}
-  </div>
+  </div>`}
 
   <div class="card">
     <div class="card-title">Sync Status</div>
@@ -2375,7 +2403,7 @@ function _siOverviewAttnTiles(){
   if(n==null)return _siHistStrip()+`<div class="si-na-tiles"><div class="card si-na-tile"><div class="card-title">Needs attention</div><div class="num">…</div><div class="sub">reading the stock history</div></div><div class="card si-na-tile"><div class="card-title">Overstocked / dead stock</div><div class="num">…</div><div class="sub">reading the stock history</div></div></div>`;
   const c=_siNaState().counts;
   const strip=_siHistStrip();
-  const cashSub=c.byGroup.cash?(c.cashValue?_siPKR(Math.round(c.cashValue))+' at selling price'+(c.cashNoValue?' (+'+c.cashNoValue+' with no price)':''):'no price to value it at'):'nothing stuck';
+  const cashSub=_siMoneyHidden()?(c.byGroup.cash?c.byGroup.cash+' article'+(c.byGroup.cash===1?'':'s')+' with stock that is not moving':'nothing stuck'):c.byGroup.cash?(c.cashValue?_siPKR(Math.round(c.cashValue))+' at selling price'+(c.cashNoValue?' (+'+c.cashNoValue+' with no price)':''):'no price to value it at'):'nothing stuck';
   return strip+`<div class="si-na-tiles">
     <button type="button" class="card si-na-tile${c.action?' hot':''}" onclick="window._siNaGo('all')"><div class="card-title">Needs attention</div><div class="num">${c.action}</div><div class="sub">${c.critical} critical · ${c.act} this week · ${c.watch} to watch (articles)</div></button>
     <button type="button" class="card si-na-tile${c.byGroup.cash?' warm':''}" onclick="window._siNaGo('cash')"><div class="card-title">Overstocked / dead stock</div><div class="num">${c.byGroup.cash}</div><div class="sub">${_siEsc(cashSub)}</div></button>
@@ -2383,6 +2411,7 @@ function _siOverviewAttnTiles(){
 }
 
 function _siDailyMovementTable(){
+  if(_siMoneyHidden())return'';   // a revenue-per-day table: not for the fulfilment role
   const days=_siDailyMovement();
   if(!days.length)return'<div class="empty">No movement data</div>';
   return`<div style="overflow-x:auto"><table class="cut-table" style="min-width:400px">
@@ -2816,6 +2845,7 @@ function _siRefreshSkuBody(){
 
 // ── Weekly Close ────────────────────────────────────────────────────
 function _siWeeklySection(){
+  if(_siMoneyHidden())return _siNoViewHtml();
   if(_siOff.on&&_siOff.missing.indexOf('closes')>=0)return'<div class="empty">Weekly closes are not saved on this device. They load when you are back online.</div>';
   if(!_siWeeklyCloses.length)return'<div class="empty">No weekly close data yet. First close runs Saturday 7am PKT.</div>';
   return _siWeeklyCloses.map(wc=>{
@@ -2848,6 +2878,7 @@ function _siWeeklySection(){
 
 // ── Advanced (9 features) ───────────────────────────────────────────
 function _siAdvancedSection(skuRows){
+  if(_siMoneyHidden())return _siNoViewHtml();
   const wos=_siWeeksOfSupply(skuRows);
   const md=_siMarkdownCandidates(skuRows);
   const stockouts=skuRows.filter(r=>r.onHand!=null&&r.onHand<=0&&r.s30>0).sort((a,b)=>b.s30-a.s30).slice(0,15);
@@ -3010,6 +3041,9 @@ const _SI_AX_METRICS={
   roll4:{label:'4-week rolling rate — units per week',bucket:'week',kind:'roll',dec:1},
   st_build:{label:'Sell-through build — cumulative units ÷ (units + on hand now)',bucket:'week',kind:'st',pct:true}
 };
+// Revenue metrics exist for the money audience only. ONE reader: a hidden role asking for one (stale state, a pasted call) gets units per week.
+function _siAxMetricEff(m){const M=_SI_AX_METRICS[m];return M?((M.money&&_siMoneyHidden())?'units_week':m):'units_week';}
+function _siAxMetricKeys(){return Object.keys(_SI_AX_METRICS).filter(k=>!(_SI_AX_METRICS[k].money&&_siMoneyHidden()));}
 let _siAxMonShift=0;const _SI_AX_MONTHS_MAX=12;
 let _siAxModeSel='overview',_siAxOvTile='reorder',_siAxOvCat='',_siAxOvAll=false,_siAxQuery='',_siAxSel='',_siAxCmp=[],_siAxMetric='units_week',_siAxBasis='calendar',_siAxBucket='week',_siAxMsg='';
 // Compare-tab extras: calendar window ('all' | 'winter' | 'months'), the chosen winter (start year, null = latest), the previous-year overlay,
@@ -3203,12 +3237,12 @@ function _siCleanQualityHtml(q){
   const skipped=L.refunded+L.voided+L.cancelledOrder+L.noSku+L.badDate+L.duplicateId+L.nonMerch;
   const row=(n,t)=>n?`<li><strong>${n}</strong> ${t}</li>`:'';
   const items=[
-    (q.returns&&!q.returns.synced)?'<li class="si-ax-quiet">Returns not yet synced: recent units and revenue are before later returns and cancellations, so treat them as an upper limit.</li>':'',
+    (q.returns&&!q.returns.synced)?'<li class="si-ax-quiet">Returns not yet synced: '+(_siMoneyHidden()?'recent units are':'recent units and revenue are')+' before later returns and cancellations, so treat them as an upper limit.</li>':'',
     row(L.refunded,'refunded line items left out'),
     row(L.voided,'voided line items left out'),
     row(L.cancelledOrder,'line items of cancelled orders left out'),
     row(L.noSku,'line items with no SKU skipped'),
-    row(L.nonMerch,'non-merchandise line items left out (every sale priced under Rs 1; '+q.nonMerch.articles+' code'+(q.nonMerch.articles===1?'':'s')+(q.nonMerch.examples.length?', e.g. '+q.nonMerch.examples.map(_siEsc).join(', '):'')+')'),
+    row(L.nonMerch,'non-merchandise line items left out ('+(_siMoneyHidden()?'every sale was for a token price; ':'every sale priced under Rs 1; ')+q.nonMerch.articles+' code'+(q.nonMerch.articles===1?'':'s')+(q.nonMerch.examples.length?', e.g. '+q.nonMerch.examples.map(_siEsc).join(', '):'')+')'),
     row(L.badDate,'line items with no usable date skipped'),
     row(L.duplicateId,'repeated line items (same order + line id) counted once'),
     row(P.noSku,'catalog products with an empty SKU skipped'),
@@ -4037,6 +4071,7 @@ function _siAxPct(v,signed){if(v==null||!isFinite(v))return'—';const r=Math.ro
 // A null value means "not live yet / not in the synced data" — never a zero.
 function _siAxSeries(arts,metric,basis,opts){
   opts=opts||{};
+  if(_SI_AX_METRICS[metric]&&_SI_AX_METRICS[metric].money&&_siMoneyHidden())metric='units_week';   // an unknown metric still echoes (and falls back) as before
   const M=_SI_AX_METRICS[metric]||_SI_AX_METRICS.units_week;
   const bucket=M.bucket,idx=_siAxIndex(),today=_siPktDate(0);
   const cov=idx.cov||today,notes=[];
@@ -4263,7 +4298,7 @@ window._siAxLeave=function(el,ev){if(ev&&ev.pointerType==="touch")return;
 // ── Coverage honesty ────────────────────────────────────────────────
 function _siAxCoverage(arts){
   const cov=_siAxIndex().cov;
-  let h=`<div class="si-ax-note">Data counted from <strong>${_siEsc(cov?_siAxFmtDay(cov):'—')}</strong> — line items only cover orders synced so far (refunded orders excluded; revenue = unit price × quantity before discounts). Nothing is estimated for earlier dates.`;
+  let h=`<div class="si-ax-note">Data counted from <strong>${_siEsc(cov?_siAxFmtDay(cov):'—')}</strong> — line items only cover orders synced so far (refunded orders excluded${_siMoneyHidden()?'':'; revenue = unit price × quantity before discounts'}). Nothing is estimated for earlier dates.`;
   const early=(arts||[]).filter(a=>cov&&a.liveDay&&a.liveDay<cov);
   early.forEach(a=>{h+=`<br>⚠ ${_siEsc(_siAxLabel(a))} went live ${_siEsc(_siAxFmtDay(a.liveDay))}, before that date — its earlier sales are not in this data.`;});
   return h+'</div>';
@@ -4427,7 +4462,7 @@ window._siAxRemove=function(code){
   if(_siAxCmp.length===1)_siAxFlash();else _siAxFlashClear();
 };
 window._siAxClear=function(){_siAxSel='';_siAxQuery='';_siAxRepaintBody();};
-window._siAxSetMetric=function(v){if(_SI_AX_METRICS[v])_siAxMetric=v;_siAxRepaintBody();};
+window._siAxSetMetric=function(v){if(_SI_AX_METRICS[v])_siAxMetric=_siAxMetricEff(v);_siAxRepaintBody();};
 window._siAxCurvePreset=function(){_siAxMetric='cum_week';_siAxBasis='launch';_siAxRepaintBody();_siAxRevealChart();};
 window._siAxSetBasis=function(v){_siAxBasis=v==='launch'?'launch':'calendar';_siAxRepaintBody();_siAxRevealChart();};
 // Calendar is the default time basis, so pressing it can change nothing visible; bring the chart into view and
@@ -4615,7 +4650,7 @@ function _siAxNeedsHistoryNote(){
   return`In-stock figures use the loaded stock snapshots only (see the stock history note above); where fewer than 7 days are measured they show “—”.`;
 }
 function _siAxDefsHtml(){
-  return`<details class="card si-ax-defs"><summary class="card-title" style="cursor:pointer">How these are measured — and what to use them for</summary>${_SI_AX_DEFS.map(d=>`<div class="si-ax-def"><strong>${_siEsc(d.label)}</strong> = ${_siEsc(d.how)}.<div class="si-ax-note" style="margin:0"><b>Use it for:</b> ${_siEsc(d.use)}</div><div class="si-ax-note" style="margin:0"><b>Low / high:</b> ${_siEsc(d.read)}</div><div class="si-ax-note" style="margin:0"><b>Limit:</b> ${_siEsc(d.cav)}</div></div>`).join('')}</details>`;
+  return`<details class="card si-ax-defs"><summary class="card-title" style="cursor:pointer">How these are measured — and what to use them for</summary>${_SI_AX_DEFS.filter(d=>d.k!=='asp'||!_siMoneyHidden()).map(d=>`<div class="si-ax-def"><strong>${_siEsc(d.label)}</strong> = ${_siEsc(d.how)}.<div class="si-ax-note" style="margin:0"><b>Use it for:</b> ${_siEsc(d.use)}</div><div class="si-ax-note" style="margin:0"><b>Low / high:</b> ${_siEsc(d.read)}</div><div class="si-ax-note" style="margin:0"><b>Limit:</b> ${_siEsc(d.cav)}</div></div>`).join('')}</details>`;
 }
 
 // ── Search mode: one article ────────────────────────────────────────
@@ -4752,7 +4787,7 @@ function _siAxTlReadout(sum,hasStock){
   if(sum.out>0){
     if(sum.lost){
       const same=sum.lost.lo===sum.lost.hi;
-      const rs=sum.price!=null&&sum.price>0?', about '+(same?_siPKR(Math.round(sum.lost.mid*sum.price)):_siPKR(Math.round(sum.lost.lo*sum.price))+'–'+_siPKR(Math.round(sum.lost.hi*sum.price)))+' at the average price before discounts':'';
+      const rs=!_siMoneyHidden()&&sum.price!=null&&sum.price>0?', about '+(same?_siPKR(Math.round(sum.lost.mid*sum.price)):_siPKR(Math.round(sum.lost.lo*sum.price))+'–'+_siPKR(Math.round(sum.lost.hi*sum.price)))+' at the average price before discounts':'';
       L.push('Estimate, not a count: about '+(same?'~'+sum.lost.lo:sum.lost.lo+'–'+sum.lost.hi)+' unit'+(sum.lost.hi===1?'':'s')+' of sales were likely lost while out of stock'+rs+'. It uses only the in-stock pace (about '+_siAxNum(sum.lost.pace,1)+' a day) times the days out, and ignores customers who bought another size or colour.');
     }
     if(sum.notEstimated>0){
@@ -5140,9 +5175,8 @@ function _siAxSearchBody(){
   const rows=[...bk.entries()];
   const bucketTable=rows.length?`<div style="max-height:320px;overflow:auto">`+_siSortTable('ax-bucket-'+_siAxBucket,[
     {key:'b',label:_siAxBucket==='month'?'Month':'Week starting',type:'date',first:'desc',get:r=>r[0],cell:r=>`<td>${_siEsc(_siAxFmtBucket(r[0],_siAxBucket,false))}</td>`},
-    {key:'u',label:'Units',type:'num',get:r=>r[1].u,cell:r=>`<td>${r[1].u}</td>`},
-    {key:'r',label:'Revenue',type:'num',get:r=>a.hasPrice?r[1].r:null,cell:r=>`<td>${a.hasPrice?_siEsc(_siPKR(Math.round(r[1].r))):'—'}</td>`}
-  ],rows,{def:{key:'b',dir:-1},defText:'newest first',ties:[{get:r=>r[1].u,type:'num',dir:-1}]})+`</div>`:'';
+    {key:'u',label:'Units',type:'num',get:r=>r[1].u,cell:r=>`<td>${r[1].u}</td>`}
+  ].concat(_siMoneyHidden()?[]:[{key:'r',label:'Revenue',type:'num',get:r=>a.hasPrice?r[1].r:null,cell:r=>`<td>${a.hasPrice?_siEsc(_siPKR(Math.round(r[1].r))):'—'}</td>`}]),rows,{def:{key:'b',dir:-1},defText:'newest first',ties:[{get:r=>r[1].u,type:'num',dir:-1}]})+`</div>`:'';
   const cat=_siEsc(a.category||'no category');
   const vc=_siAxClassify(a),va=_siAxActionOf(a),vconf=_siAxConfidence(a);
   const verdictHtml=`<div class="card si-verdict act-${va.key}"><div class="si-vd-top"><span class="si-vd-act">${_siEsc(va.label)}</span><span class="si-pc-chip cls-${vc.cls}"><i class="si-pc-key cls-${vc.cls}"></i>${_siEsc(vc.label)}</span>${_siAxConfChip(vconf)}</div>
@@ -5179,7 +5213,7 @@ function _siAxSearchBody(){
     ${kpi('Sold 7d / 30d / 90d',s7.u+' / '+s30.u+' / '+s90.u,'')}
     ${kpi('Voided units',m.voided!=null?m.voided:'—',m.voidRate!=null?'void rate '+_siAxPct(m.voidRate)+' of '+(m.units+m.voided+m.refunded)+' ordered':'no counted days','void')}
     ${kpi('Refunded units',m.refunded!=null?m.refunded:'—',m.refundRate!=null?'refund rate '+_siAxPct(m.refundRate)+' · later refunds not synced':'no counted days','refund')}
-    ${kpi('Revenue (counted)',a.hasPrice?_siEsc(_siPKR(Math.round(a.rev))):'—','30d: '+(a.hasPrice?_siEsc(_siPKR(Math.round(s30.r))):'—'))}
+    ${_siMoneyHidden()?'':kpi('Revenue (counted)',a.hasPrice?_siEsc(_siPKR(Math.round(a.rev))):'—','30d: '+(a.hasPrice?_siEsc(_siPKR(Math.round(s30.r))):'—'))}
     ${kpi('On hand',a.hasStock?a.onHand:'—',a.hasStock?'today\'s snapshot':'not in snapshot')}
     ${kpi('Units per week',_siAxNum(m.paceHead),m.paceHead!=null?(m.paceHeadBasis==='in stock'?'while in stock — sold out '+m.outDays+' of '+m.measured+' days, so real demand is higher (plain rate '+_siAxNum(m.rateWeek)+')':_siEsc(win)):'needs 7+ counted days','rate')}
     ${kpi('Sell-through %',m.st?_siAxPct(m.st.value):'—',m.st?'sold '+m.st.sold+' of '+(m.st.sold+m.st.closing)+' (sold + '+m.st.closing+' left) · '+_siEsc(_siAxFmtDay(m.st.from,true))+' to '+_siEsc(_siAxFmtDay(m.st.to,true))+(m.st.src==='two snapshots'?' (two snapshots)':''):_siEsc(why),'st')}
@@ -5196,14 +5230,16 @@ function _siAxSearchBody(){
     ${kpi('Lost-sales risk',m.risk.length?m.risk.length+' size'+(m.risk.length===1?'':'s'):(a.hasStock?'none':'—'),m.risk.length?_siEsc(m.risk.map(r=>r.size+' ('+r.units+' sold 28d)').join(', ')):(a.hasStock?'no out-of-stock size sold in 28 d':'no stock data'),'risk')}
     ${kpi('Selling weeks',m.sellingWeeks!=null?m.sellingWeeks+' of '+m.blocks:'—',m.sellingWeeks!=null?'7-day blocks with a sale':'needs 2+ complete weeks','sell')}
     ${kpi('Peak week',m.peak?m.peak.u+' units':'—',m.peak?'week of '+_siEsc(_siAxFmtDay(m.peak.start)):'','peak')}
-    ${kpi('Average unit price',m.asp!=null?_siEsc(_siPKR(Math.round(m.asp))):'—','before discounts','asp')}
+    ${_siMoneyHidden()?'':kpi('Average unit price',m.asp!=null?_siEsc(_siPKR(Math.round(m.asp))):'—','before discounts','asp')}
   </div>
   <div class="card-title" style="margin-top:8px">Units per ${_siAxBucket}</div>${bucketTable}</details>
   ${_siAxDefsHtml()}
-  <details class="card si-ax-defs"><summary class="card-title" style="cursor:pointer">Weekly close</summary>${closeHtml}</details>`;
+  ${_siMoneyHidden()?'':`<details class="card si-ax-defs"><summary class="card-title" style="cursor:pointer">Weekly close</summary>${closeHtml}</details>`}`;
 }
 
 // ── Compare mode ────────────────────────────────────────────────────
+// Columns flagged money:true (revenue, price) are dropped for a role that may not see sales values: ONE filter for every sortable table.
+function _siMoneyCols(cols){return _siMoneyHidden()?cols.filter(c=>!c.money):cols;}
 function _siAxMetricFmt(M){
   if(M.money)return v=>_siPKR(Math.round(v));
   if(M.pct)return v=>_siAxPct(v);
@@ -5524,7 +5560,8 @@ function _siAxPfReadout(pf){
     if(t20&&t20.share!=null&&c.n>20)word=t20.share>=T.concHigh?' — sales are concentrated in a few articles':(t20.share<T.concLow?' — sales are spread out, no single article carries the range':' — a moderate spread');
     L.push(c.reachU50+' article'+(c.reachU50===1?' makes':'s make')+' half of the units and '+c.reachU80+' make 80% (of '+c.n+' selling)'+word+'.');
   }
-  if(pf.tot.stockVal>0&&pf.stuck.share!=null){
+  if(_siMoneyHidden()){}   // no stock-value sentence for a role that sees units only
+  else if(pf.tot.stockVal>0&&pf.stuck.share!=null){
     const w=pf.stuck.share<T.stuckLight?'a light':(pf.stuck.share>T.stuckHeavy?'a heavy':'a moderate');
     L.push('Stock is worth '+rs(pf.tot.stockVal)+' at selling price (not cost); '+rs(pf.stuck.val)+' ('+_siAxPct(pf.stuck.share)+') is in dead, slow or over-stocked articles — '+w+' share — against '+rs(pf.stuck.winVal)+' ('+_siAxPct(pf.stuck.winShare)+') in winners.'+(t.noPrice?' '+t.noPrice+' article'+(t.noPrice===1?' with stock has':'s with stock have')+' no sale price yet and '+(t.noPrice===1?'is':'are')+' left out of that value.':''));
   }else if(!(pf.tot.stockVal>0))L.push('No stock value can be worked out yet (no stock data, or no selling price).');
@@ -5546,15 +5583,19 @@ function _siAxPf(){
   const idx=_siAxIndex();
   let lt='';try{lt=(localStorage.getItem(_SI_LT_KEY)||'')+'|'+(localStorage.getItem(_SI_LT_ART_KEY)||'');}catch(_){}
   const sig=_siPktDate(0)+'|'+lt+'|'+_siHistState+'|'+_siIgKey()+'|'+_siAxFSig()+'|'+_siMetaState;
+  if(_siAxPfMemo&&_siAxPfMemo.hid!==_siMoneyHidden())_siAxPfMemo=null;
   if(_siAxPfMemo&&_siAxPfMemo.idx===idx&&_siAxPfMemo.sig===sig)return _siAxPfMemo.res;
   const rows=_siAxFLive().filter(a=>a.units>0||a.hasStock).map(a=>({a,m:_siAxStats(a),c:_siAxClassify(a)}));
   const res=_siAxPfCalc(rows,{today:_siPktDate(0),demand:_siAxDemand(),lost:_siHistState==='ok'?_siAxPfLostOf:null,metaOf:_siFeedOk()?_siMetaOf:null});
-  _siAxPfMemo={idx,sig,res};return res;
+  _siAxPfMemo={idx,sig,res,hid:_siMoneyHidden()};return res;
 }
 function _siAxPfFiltered(pf){
   return pf.rows.filter(r=>(!_siAxPfCls||r.cls===_siAxPfCls)&&(!_siAxPfCat||r.cat===_siAxPfCat)&&(!_siAxPfSeason||(_siAxPfSeason==='none'?r.season==null:r.season===_siAxPfSeason)));
 }
+// 'Stock value' is a selling-price figure: the units-only role does not get it (a stale choice falls back to demand).
+function _siPfSorts(){return _siMoneyHidden()?_SI_PF_SORTS.filter(o=>o.k!=='value'):_SI_PF_SORTS;}
 function _siAxPfSorted(list,k){
+  if(k==='value'&&_siMoneyHidden())k='demand';
   const by=k==='cover'?r=>r.cover:(k==='value'?r=>r.val:(k==='units'?r=>r.units:r=>r.demand));
   return list.slice().sort((x,y)=>{
     const a=by(x),b=by(y);
@@ -5567,28 +5608,32 @@ const _siAxPfRs=v=>v==null?'—':_siPKR(Math.round(v));
 function _siAxPfMixHtml(pf){
   const seg=pf.mix.filter(x=>x.n>0);
   const bar=(key,label)=>`<div class="si-pf-bar" role="img" aria-label="${_siEsc(label)}">${seg.filter(x=>x[key]>0).map(x=>`<span class="si-pf-seg" style="flex:${x[key]} 1 0;background:${_SI_PF_COLOR[x.k]}" title="${_siEsc(x.label+': '+(key==='n'?x.n+' articles':(key==='units'?x.units+' units':_siAxPfRs(x.rev))))}"></span>`).join('')}</div>`;
-  const row=x=>`<tr><td>${_siAxPfChip(x.k)}</td><td class="r">${x.n}</td><td class="r">${_siAxPct(x.pN)}</td><td class="r">${_siAxPct(x.pU)}</td><td class="r">${_siAxPct(x.pR)}</td></tr>`;
-  return`<div class="si-pf-lab">Articles</div>${bar('n','Share of articles by class')}<div class="si-pf-lab">Units</div>${bar('units','Share of units by class')}<div class="si-pf-lab">Revenue at list price</div>${bar('rev','Share of revenue by class')}
-  <div class="si-pf-wrap"><table class="si-pf-tbl"><thead><tr><th>Class</th><th class="r">Articles</th><th class="r">% articles</th><th class="r">% units</th><th class="r">% revenue</th></tr></thead><tbody>${pf.mix.map(row).join('')}</tbody></table></div>`;
+  const hid=_siMoneyHidden();
+  const row=x=>`<tr><td>${_siAxPfChip(x.k)}</td><td class="r">${x.n}</td><td class="r">${_siAxPct(x.pN)}</td><td class="r">${_siAxPct(x.pU)}</td>${hid?'':`<td class="r">${_siAxPct(x.pR)}</td>`}</tr>`;
+  return`<div class="si-pf-lab">Articles</div>${bar('n','Share of articles by class')}<div class="si-pf-lab">Units</div>${bar('units','Share of units by class')}${hid?'':`<div class="si-pf-lab">Revenue at list price</div>${bar('rev','Share of revenue by class')}`}
+  <div class="si-pf-wrap"><table class="si-pf-tbl"><thead><tr><th>Class</th><th class="r">Articles</th><th class="r">% articles</th><th class="r">% units</th>${hid?'':'<th class="r">% revenue</th>'}</tr></thead><tbody>${pf.mix.map(row).join('')}</tbody></table></div>`;
 }
 function _siAxPfCatHtml(pf){
-  const row=x=>`<tr><td>${_siEsc(x.label)}</td><td class="r">${x.n}</td><td class="r">${x.units}</td><td class="r">${_siAxPfRs(x.rev)}</td><td class="r">${_siAxPct(x.pU)}</td><td class="r">${_siAxPfRs(x.stockVal)}${x.valMissing?'<sup title="'+x.valMissing+' article(s) with stock and no sale price are not valued">*</sup>':''}</td><td class="r">${x.cover==null?'—':_siEsc(_siAxNum(x.cover))}</td><td class="r">${_siAxPct(x.wShare)}</td></tr>`;
-  return`<div class="si-pf-wrap"><table class="si-pf-tbl"><thead><tr><th>Category</th><th class="r">Articles</th><th class="r">Units</th><th class="r">Revenue (list)</th><th class="r">% of units</th><th class="r">Stock at selling price</th><th class="r">Cover (weeks)</th><th class="r">Winter share of units</th></tr></thead><tbody>${pf.cats.map(row).join('')}</tbody></table></div>`;
+  const hid=_siMoneyHidden();
+  const row=x=>`<tr><td>${_siEsc(x.label)}</td><td class="r">${x.n}</td><td class="r">${x.units}</td>${hid?'':`<td class="r">${_siAxPfRs(x.rev)}</td>`}<td class="r">${_siAxPct(x.pU)}</td>${hid?'':`<td class="r">${_siAxPfRs(x.stockVal)}${x.valMissing?'<sup title="'+x.valMissing+' article(s) with stock and no sale price are not valued">*</sup>':''}</td>`}<td class="r">${x.cover==null?'—':_siEsc(_siAxNum(x.cover))}</td><td class="r">${_siAxPct(x.wShare)}</td></tr>`;
+  return`<div class="si-pf-wrap"><table class="si-pf-tbl"><thead><tr><th>Category</th><th class="r">Articles</th><th class="r">Units</th>${hid?'':'<th class="r">Revenue (list)</th>'}<th class="r">% of units</th>${hid?'':'<th class="r">Stock at selling price</th>'}<th class="r">Cover (weeks)</th><th class="r">Winter share of units</th></tr></thead><tbody>${pf.cats.map(row).join('')}</tbody></table></div>`;
 }
 function _siAxPfSeasonHtml(pf){
-  const row=x=>`<tr><td>${_siEsc(x.label)}</td><td class="r">${x.units==null?'—':x.units}</td><td class="r">${_siAxPfRs(x.rev)}</td><td class="r">${_siAxPct(x.pU)}</td><td class="r">${x.n}</td><td class="r">${_siAxPfRs(x.stockVal)}</td><td class="r">${x.cover==null?'—':_siEsc(_siAxNum(x.cover))}</td></tr>`;
-  return`<div class="si-pf-wrap"><table class="si-pf-tbl"><thead><tr><th>Selling window</th><th class="r">Units sold in these months</th><th class="r">Revenue (list)</th><th class="r">% of units</th><th class="r">Articles that mainly sell then</th><th class="r">Their stock at selling price</th><th class="r">Their cover (weeks)</th></tr></thead><tbody>${pf.seasons.map(row).join('')}</tbody></table></div>
+  const hid=_siMoneyHidden();
+  const row=x=>`<tr><td>${_siEsc(x.label)}</td><td class="r">${x.units==null?'—':x.units}</td>${hid?'':`<td class="r">${_siAxPfRs(x.rev)}</td>`}<td class="r">${_siAxPct(x.pU)}</td><td class="r">${x.n}</td>${hid?'':`<td class="r">${_siAxPfRs(x.stockVal)}</td>`}<td class="r">${x.cover==null?'—':_siEsc(_siAxNum(x.cover))}</td></tr>`;
+  return`<div class="si-pf-wrap"><table class="si-pf-tbl"><thead><tr><th>Selling window</th><th class="r">Units sold in these months</th>${hid?'':'<th class="r">Revenue (list)</th>'}<th class="r">% of units</th><th class="r">Articles that mainly sell then</th>${hid?'':'<th class="r">Their stock at selling price</th>'}<th class="r">Their cover (weeks)</th></tr></thead><tbody>${pf.seasons.map(row).join('')}</tbody></table></div>
   <div class="si-ax-note">This is the selling window: sales are split by the month of each order (October to January is winter), whatever season staff saved for an article. An article counts as a winter seller when more than half of its units sold in winter months; stock follows the article.</div>`;
 }
 // The saved type / saved season rollups: the SAME grouping function as Category (inside _siAxPfCalc), never a second calculator.
 function _siAxPfFeedHtml(pf){
   if(!pf.feed)return'<div class="si-ax-empty">Type/season unavailable — the saved list could not be read. The tables by selling window and by category above are unaffected.</div>';
+  const hid=_siMoneyHidden();
   const tbl=(rows,head)=>{
-    const row=x=>`<tr><td>${_siEsc(x.label)}</td><td class="r">${x.n}</td><td class="r">${x.n?x.units:'—'}</td><td class="r">${x.n?_siAxPfRs(x.rev):'—'}</td><td class="r">${_siAxPct(x.sellThru)}</td><td class="r">${_siAxPct(x.inRate)}</td><td class="r">${x.n?x.dead:'—'}</td><td class="r">${x.n?x.slow:'—'}</td><td class="r">${x.n?_siAxPfRs(x.stockVal):'—'}${x.valMissing?'<sup title="'+x.valMissing+' article(s) with stock and no sale price are not valued">*</sup>':''}</td><td class="r">${x.n?_siAxPfRs(x.tied):'—'}${x.tiedMissing?'<sup title="'+x.tiedMissing+' article(s) with stock and no sale price are not valued">*</sup>':''}</td></tr>`;
-    return`<div class="si-pf-wrap"><table class="si-pf-tbl"><thead><tr><th>${head}</th><th class="r">Articles</th><th class="r">Units</th><th class="r">Revenue (list)</th><th class="r">Sell-through</th><th class="r">In-stock days</th><th class="r">Dead</th><th class="r">Slow</th><th class="r">Stock at selling price</th><th class="r">Cash tied up</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`;
+    const row=x=>`<tr><td>${_siEsc(x.label)}</td><td class="r">${x.n}</td><td class="r">${x.n?x.units:'—'}</td>${hid?'':`<td class="r">${x.n?_siAxPfRs(x.rev):'—'}</td>`}<td class="r">${_siAxPct(x.sellThru)}</td><td class="r">${_siAxPct(x.inRate)}</td><td class="r">${x.n?x.dead:'—'}</td><td class="r">${x.n?x.slow:'—'}</td>${hid?'':`<td class="r">${x.n?_siAxPfRs(x.stockVal):'—'}${x.valMissing?'<sup title="'+x.valMissing+' article(s) with stock and no sale price are not valued">*</sup>':''}</td><td class="r">${x.n?_siAxPfRs(x.tied):'—'}${x.tiedMissing?'<sup title="'+x.tiedMissing+' article(s) with stock and no sale price are not valued">*</sup>':''}</td>`}</tr>`;
+    return`<div class="si-pf-wrap"><table class="si-pf-tbl"><thead><tr><th>${head}</th><th class="r">Articles</th><th class="r">Units</th>${hid?'':'<th class="r">Revenue (list)</th>'}<th class="r">Sell-through</th><th class="r">In-stock days</th><th class="r">Dead</th><th class="r">Slow</th>${hid?'':'<th class="r">Stock at selling price</th><th class="r">Cash tied up</th>'}</tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`;
   };
   return`<div class="si-pf-lab">By saved type</div>${tbl(pf.feed.types,'Type')}<div class="si-pf-lab">By saved season</div>${tbl(pf.feed.seasons,'Saved season')}
-  <div class="si-ax-note">Grouped by what staff saved in Type &amp; season; Unclassified = no saved value yet. Sell-through = units sold ÷ (units sold + units on hand), over articles with stock data. In-stock days = the average of each article’s share of measured days in stock. Cash tied up = stock at selling price in dead, slow and over-stocked articles (the same buckets as the cash table below). Dead and Slow are class counts. An article is in exactly one row per table. Not cost.</div>`;
+  <div class="si-ax-note">Grouped by what staff saved in Type &amp; season; Unclassified = no saved value yet. Sell-through = units sold ÷ (units sold + units on hand), over articles with stock data. In-stock days = the average of each article’s share of measured days in stock.${hid?'':' Cash tied up = stock at selling price in dead, slow and over-stocked articles (the same buckets as the cash table below).'} Dead and Slow are class counts. An article is in exactly one row per table.${hid?'':' Not cost.'}</div>`;
 }
 function _siAxPfConcHtml(pf){
   const c=pf.conc,T=_SI_PF;
@@ -5596,20 +5641,22 @@ function _siAxPfConcHtml(pf){
   const shareTxt=(arr)=>arr.map(x=>`top ${x.n}: ${_siAxPct(x.share)}`).join(' · ');
   const show=_siAxPfConcAll?c.top:c.top.slice(0,T.topCap);
   const row=(x,i)=>`<tr><td class="r">${i+1}</td><td><div class="si-pf-nm">${_siAxThumb(x.r.code,32,x.r.a.name)}<span><button class="si-pf-link" data-code="${_siEsc(x.r.code)}" onclick="window._siAxOpen(this.dataset.code)">${_siEsc(_siAxLabel(x.r.a))}</button><span class="si-ax-note" style="margin:0;display:block">${_siEsc(x.r.code)}</span></span></div></td><td class="r">${x.r.units}</td><td class="r">${_siAxPct(x.cum)}</td></tr>`;
-  return`<div class="si-pf-facts"><div><b>${c.reachU50}</b><span>article${c.reachU50===1?' makes':'s make'} 50% of units</span></div><div><b>${c.reachU80}</b><span>make 80% of units</span></div><div><b>${c.reachR50==null?'—':c.reachR50}</b><span>make 50% of revenue</span></div><div><b>${c.reachR80==null?'—':c.reachR80}</b><span>make 80% of revenue</span></div></div>
-  <div class="si-ax-note">Share of units — ${_siEsc(shareTxt(c.topU))}. Share of revenue — ${_siEsc(shareTxt(c.topR))}. Of ${c.n} articles with counted sales.</div>
+  return`<div class="si-pf-facts"><div><b>${c.reachU50}</b><span>article${c.reachU50===1?' makes':'s make'} 50% of units</span></div><div><b>${c.reachU80}</b><span>make 80% of units</span></div>${_siMoneyHidden()?'':`<div><b>${c.reachR50==null?'—':c.reachR50}</b><span>make 50% of revenue</span></div><div><b>${c.reachR80==null?'—':c.reachR80}</b><span>make 80% of revenue</span></div>`}</div>
+  <div class="si-ax-note">Share of units — ${_siEsc(shareTxt(c.topU))}.${_siMoneyHidden()?'':' Share of revenue — '+_siEsc(shareTxt(c.topR))+'.'} Of ${c.n} articles with counted sales.</div>
   <div class="si-pf-wrap"><table class="si-pf-tbl"><thead><tr><th class="r">#</th><th>Article</th><th class="r">Units</th><th class="r">Cumulative share of units</th></tr></thead><tbody>${show.map(row).join('')}</tbody></table></div>
   ${c.top.length>T.topCap?`<button class="si-ax-btn" onclick="window._siAxPfConc()">${_siAxPfConcAll?'Show the first '+T.topCap:'Show all '+c.top.length}</button>`:''}`;
 }
 function _siAxPfCashHtml(pf){
+  const hid=_siMoneyHidden();
   const row=x=>`<tr><td>${_siEsc(x.label)}</td><td class="r">${x.n}</td><td class="r">${x.stockUnits}</td><td class="r">${_siAxPfRs(x.val)}${x.valMissing?'<sup title="'+x.valMissing+' article(s) with stock and no sale price are not valued">*</sup>':''}</td><td class="r">${_siAxPct(x.pV)}</td></tr>`;
   const l=pf.lost;
   let lostHtml='';
   if(l===null)lostHtml=`<div class="si-ax-note">Stock-out exposure needs the stock history, which is not loaded.</div>`;
   else{
-    lostHtml=`<div class="si-pf-facts"><div><b>${l.outNow}</b><span>selling article${l.outNow===1?'':'s'} out of stock now</span></div><div><b>${l.articles?Math.round(l.lo)+'–'+Math.round(l.hi):'—'}</b><span>units lost to stock-outs, last ${l.days} days (estimate)</span></div><div><b>${l.articles&&l.rs>0?_siEsc(_siAxPfRs(l.rs)):'—'}</b><span>of revenue at list price (estimate)</span></div><div><b>${l.notEstimated}</b><span>stock-out stretch${l.notEstimated===1?'':'es'} with no estimate</span></div></div>
+    lostHtml=`<div class="si-pf-facts"><div><b>${l.outNow}</b><span>selling article${l.outNow===1?'':'s'} out of stock now</span></div><div><b>${l.articles?Math.round(l.lo)+'–'+Math.round(l.hi):'—'}</b><span>units lost to stock-outs, last ${l.days} days (estimate)</span></div>${hid?'':`<div><b>${l.articles&&l.rs>0?_siEsc(_siAxPfRs(l.rs)):'—'}</b><span>of revenue at list price (estimate)</span></div>`}<div><b>${l.notEstimated}</b><span>stock-out stretch${l.notEstimated===1?'':'es'} with no estimate</span></div></div>
     <div class="si-ax-note">An estimate is days out of stock x the article’s own in-stock pace, only where the Stock vs sales rules allow one (enough in-stock days either side; a long stretch that looks discontinued is not estimated). It is a range from ${l.withHistory} article${l.withHistory===1?'':'s'} with stock history, never a count of lost orders.</div>`;
   }
+  if(hid)return lostHtml;   // units only: the stock-value table and its notes are for the money audience
   return`<div class="si-pf-wrap"><table class="si-pf-tbl"><thead><tr><th>Where the stock sits</th><th class="r">Articles</th><th class="r">Units on hand</th><th class="r">Value at selling price</th><th class="r">% of stock value</th></tr></thead><tbody>${pf.cash.map(row).join('')}</tbody></table></div>
   <div class="si-ax-note">Value = units on hand x the article’s average selling price (before discounts). Cost is not stored, so this is not what the stock cost. Each article is in one row: dead, then slow, then winner, then over-stocked (a Solid, Steady or Stock-constrained article with ${_SI_PF.overCoverWeeks}+ weeks of cover), then the rest. An article with no sale price is counted but not valued (*).</div>${lostHtml}`;
 }
@@ -5631,10 +5678,10 @@ function _siAxPfListHtml(pf){
   const filters=`<div class="si-ax-bar"><label class="si-ax-lab" for="si-pf-cls">Class</label>${sel('si-pf-cls',_siAxPfCls,[['','All classes']].concat(_SI_PF_ORDER.map(k=>[k,_SI_AX_CLASSES[k].label])),"window._siAxPfSet('cls',this.value)")}
     <label class="si-ax-lab" for="si-pf-cat">Category</label>${sel('si-pf-cat',_siAxPfCat,[['','All categories']].concat(cats.map(c=>[c,c])),"window._siAxPfSet('cat',this.value)")}
     <label class="si-ax-lab" for="si-pf-season">Selling window</label>${sel('si-pf-season',_siAxPfSeason,[['','Any season'],['winter','Mainly winter'],['summer','Mainly other months'],['none','No counted sales']],"window._siAxPfSet('season',this.value)")}
-    <label class="si-ax-lab" for="si-pf-sort">Order by</label>${sel('si-pf-sort',_siAxPfSort,_SI_PF_SORTS.map(o=>[o.k,o.l]),"window._siAxPfSet('sort',this.value)")}</div>`;
-  const row=r=>`<tr><td><div class="si-pf-nm">${_siAxThumb(r.code,32,r.a.name)}<span><button class="si-pf-link" data-code="${_siEsc(r.code)}" onclick="window._siAxOpen(this.dataset.code)">${_siEsc(_siAxLabel(r.a))}</button><span class="si-ax-note" style="margin:0;display:block">${_siEsc(r.code)} · ${_siEsc(r.cat)}</span></span></div></td><td>${_siAxPfChip(r.cls)}</td><td class="r">${r.demand==null?'—':_siEsc(_siAxNum(r.demand))}</td><td class="r">${r.cover==null?(r.onHand===0?'0':'—'):_siEsc(_siAxNum(r.cover))}</td><td class="r">${r.onHand==null?'—':r.onHand}</td><td class="r">${_siAxPfRs(r.val)}</td><td class="r">${r.units}</td></tr>`;
+    <label class="si-ax-lab" for="si-pf-sort">Order by</label>${sel('si-pf-sort',_siAxPfSort,_siPfSorts().map(o=>[o.k,o.l]),"window._siAxPfSet('sort',this.value)")}</div>`;
+  const row=r=>`<tr><td><div class="si-pf-nm">${_siAxThumb(r.code,32,r.a.name)}<span><button class="si-pf-link" data-code="${_siEsc(r.code)}" onclick="window._siAxOpen(this.dataset.code)">${_siEsc(_siAxLabel(r.a))}</button><span class="si-ax-note" style="margin:0;display:block">${_siEsc(r.code)} · ${_siEsc(r.cat)}</span></span></div></td><td>${_siAxPfChip(r.cls)}</td><td class="r">${r.demand==null?'—':_siEsc(_siAxNum(r.demand))}</td><td class="r">${r.cover==null?(r.onHand===0?'0':'—'):_siEsc(_siAxNum(r.cover))}</td><td class="r">${r.onHand==null?'—':r.onHand}</td>${_siMoneyHidden()?'':`<td class="r">${_siAxPfRs(r.val)}</td>`}<td class="r">${r.units}</td></tr>`;
   return`${filters}<div class="si-ax-lab" style="margin:4px 0">${f.length} of ${pf.rows.length} articles${f.length>show.length?' (showing '+show.length+')':''}</div>${_siAxPfScatterHtml(f)}
-  ${show.length?`<div class="si-pf-wrap"><table class="si-pf-tbl si-pf-ranked"><thead><tr><th>Article</th><th>Class</th><th class="r">Per in-stock day</th><th class="r">Cover (weeks)</th><th class="r">On hand</th><th class="r">Stock at selling price</th><th class="r">Units sold</th></tr></thead><tbody>${show.map(row).join('')}</tbody></table></div>`:'<div class="si-ax-empty">No article matches these filters.</div>'}
+  ${show.length?`<div class="si-pf-wrap"><table class="si-pf-tbl si-pf-ranked"><thead><tr><th>Article</th><th>Class</th><th class="r">Per in-stock day</th><th class="r">Cover (weeks)</th><th class="r">On hand</th>${_siMoneyHidden()?'':'<th class="r">Stock at selling price</th>'}<th class="r">Units sold</th></tr></thead><tbody>${show.map(row).join('')}</tbody></table></div>`:'<div class="si-ax-empty">No article matches these filters.</div>'}
   ${s.length>T.listCap?`<button class="si-ax-btn" onclick="window._siAxPfAll()">${_siAxPfAll?'Show the first '+T.listCap:'Show all '+s.length}</button>`:''}`;
 }
 function _siAxPortfolioBody(){
@@ -5644,16 +5691,17 @@ function _siAxPortfolioBody(){
   if(!t.articles)return`<div class="card"><div class="si-ax-empty">No article has counted sales or stock yet.</div></div>`+_siAxHistBanner();
   const tile=(l,v,s)=>`<div class="si-pf-tile"><span class="l">${_siEsc(l)}</span><span class="n">${v}</span><span class="s">${_siEsc(s)}</span></div>`;
   const c=pf.conc,t5=c.topU.find(x=>x.n===5),t20=c.topU.find(x=>x.n===20);
-  const tiles=`<div class="si-pf-tiles">${tile('Articles',t.articles,'with sales or stock')}${tile('Units sold',t.units,'net, counted window')}${tile('Revenue at list price',_siEsc(_siAxPfRs(t.rev)),'before discounts and later returns')}${tile('Stock at selling price',t.stockVal>0?_siEsc(_siAxPfRs(t.stockVal)):'—','not cost; '+t.stockUnits+' units on hand')}${tile('Top 5 articles',t5?_siAxPct(t5.share):'—','share of units')}${tile('Top 20 articles',t20&&c.n>20?_siAxPct(t20.share):'—','share of units')}</div>`;
+  const hid=_siMoneyHidden();
+  const tiles=`<div class="si-pf-tiles">${tile('Articles',t.articles,'with sales or stock')}${tile('Units sold',t.units,'net, counted window')}${hid?tile('Units on hand',t.stockUnits,'in the latest snapshot'):tile('Revenue at list price',_siEsc(_siAxPfRs(t.rev)),'before discounts and later returns')+tile('Stock at selling price',t.stockVal>0?_siEsc(_siAxPfRs(t.stockVal)):'—','not cost; '+t.stockUnits+' units on hand')}${tile('Top 5 articles',t5?_siAxPct(t5.share):'—','share of units')}${tile('Top 20 articles',t20&&c.n>20?_siAxPct(t20.share):'—','share of units')}</div>`;
   const cov=idx.cov?'Sales counted from '+_siAxFmtDay(idx.cov)+'. ':'';
-  const caveat=`<div class="si-ax-note si-pf-caveat" role="note"><strong>Read with care.</strong> ${_siEsc(cov)}Units and revenue are before returns that came after the order was read (they can read about a fifth high while returns are not synced) and revenue is before discounts. Stock value is at the average selling price, not cost. The same numbers feed Overview, Needs Attention and the article pages; the class rules and thresholds are defaults, not facts.</div>`;
+  const caveat=`<div class="si-ax-note si-pf-caveat" role="note"><strong>Read with care.</strong> ${_siEsc(cov)}${hid?'Units are':'Units and revenue are'} before returns that came after the order was read (they can read about a fifth high while returns are not synced)${hid?'.':' and revenue is before discounts. Stock value is at the average selling price, not cost.'} The same numbers feed Overview, Needs Attention and the article pages; the class rules and thresholds are defaults, not facts.</div>`;
   return`<div class="card si-pf"><div class="card-title">Portfolio</div><p class="si-pf-read" id="si-pf-read">${_siEsc(pf.readout)}</p>${tiles}${caveat}</div>
   <div class="card si-pf"><div class="card-title">Class mix</div>${_siAxPfMixHtml(pf)}</div>
   <div class="card si-pf"><div class="card-title">Category</div>${_siAxPfCatHtml(pf)}</div>
   <div class="card si-pf"><div class="card-title">By selling window (order month)</div>${_siAxPfSeasonHtml(pf)}</div>
   <div class="card si-pf" id="si-pf-feed"><div class="card-title">By saved type and saved season</div>${_siAxPfFeedHtml(pf)}</div>
   <div class="card si-pf"><div class="card-title">Concentration</div>${_siAxPfConcHtml(pf)}</div>
-  <div class="card si-pf"><div class="card-title">Cash tied up and stock-outs</div>${_siAxPfCashHtml(pf)}</div>
+  <div class="card si-pf"><div class="card-title">${hid?'Stock-outs':'Cash tied up and stock-outs'}</div>${_siAxPfCashHtml(pf)}</div>
   <div class="card si-pf" id="si-pf-list"><div class="card-title">Every article: demand against cover</div>${_siAxPfListHtml(pf)}</div>
   ${_siAxHistBanner()}`;
 }
@@ -5662,7 +5710,7 @@ window._siAxPfSet=function(kind,v){
   if(kind==='cls')_siAxPfCls=_SI_PF_ORDER.indexOf(v)>=0?v:'';
   else if(kind==='cat'){let ok=false;try{ok=_siAxPf().cats.some(x=>x.k===v);}catch(_){}_siAxPfCat=ok?v:'';}
   else if(kind==='season')_siAxPfSeason=(v==='winter'||v==='summer'||v==='none')?v:'';
-  else if(kind==='sort')_siAxPfSort=_SI_PF_SORTS.some(o=>o.k===v)?v:'demand';
+  else if(kind==='sort')_siAxPfSort=_siPfSorts().some(o=>o.k===v)?v:'demand';
   else return;
   _siAxPfAll=false;_siAxRepaintBody();
 };
@@ -5692,7 +5740,7 @@ window._siAxGo=function(){
 };
 function _siAxCompareBody(){
   const head=_siAxTrayHtml();
-  const sel=`<div class="si-ax-bar"><span class="si-ax-lab">Metric</span><select class="si-ax-select" onchange="window._siAxSetMetric(this.value)">${Object.keys(_SI_AX_METRICS).map(k=>`<option value="${k}"${_siAxMetric===k?' selected':''}>${_siEsc(_SI_AX_METRICS[k].label)}</option>`).join('')}</select>
+  const sel=`<div class="si-ax-bar"><span class="si-ax-lab">Metric</span><select class="si-ax-select" onchange="window._siAxSetMetric(this.value)">${_siAxMetricKeys().map(k=>`<option value="${k}"${_siAxMetric===k?' selected':''}>${_siEsc(_SI_AX_METRICS[k].label)}</option>`).join('')}</select>
     <span class="si-ax-lab" style="margin-left:8px">Time basis</span>
     <button class="si-ax-btn${_siAxBasis==='calendar'?' on':''}" aria-pressed="${_siAxBasis==='calendar'}" onclick="window._siAxSetBasis('calendar')">Calendar</button>
     <button class="si-ax-btn${_siAxBasis==='launch'?' on':''}" aria-pressed="${_siAxBasis==='launch'}" onclick="window._siAxSetBasis('launch')">Since launch</button>
@@ -5708,14 +5756,14 @@ function _siAxCompareBody(){
     {key:'art',label:'Article',type:'text',get:r=>_siAxLabel(r.art),cell:r=>`<td style="font-weight:600">${_siEsc(_siAxLabel(r.art))}<div class="si-ax-note" style="margin:0">${_siEsc(r.art.code)}</div></td>`}];
   const ties=[{get:r=>r.art.units,type:'num',dir:-1},{get:r=>r.art.code,type:'code',dir:1}];
   const dnote=(v,t)=>v==null?'':`<div class="si-ax-note" style="margin:0">${_siEsc(t)}</div>`;
-  const tbl=_siSortTable('ax-compare',art.concat([
+  const tbl=_siSortTable('ax-compare',_siMoneyCols(art.concat([
     {key:'live',label:'Live',type:'date',first:'desc',get:r=>r.art.liveDay,cell:r=>`<td>${_siEsc(_siAxLiveText(r.art))}<div class="si-ax-note" style="margin:0">${_siEsc(_siAxAgeText(r.art))}</div></td>`},
     {key:'units',label:'Units (counted)',type:'num',get:r=>r.art.units,cell:r=>`<td>${r.art.units}</td>`},
-    {key:'rev',label:'Revenue (counted)',type:'num',get:r=>r.art.hasPrice?r.art.rev:null,cell:r=>`<td>${r.art.hasPrice?_siEsc(_siPKR(Math.round(r.art.rev))):'—'}</td>`},
+    {key:'rev',money:true,label:'Revenue (counted)',type:'num',get:r=>r.art.hasPrice?r.art.rev:null,cell:r=>`<td>${r.art.hasPrice?_siEsc(_siPKR(Math.round(r.art.rev))):'—'}</td>`},
     {key:'u30',label:'7d / 30d',type:'num',get:r=>r.u30,cell:r=>`<td>${r.u7} / ${r.u30}</td>`},
     {key:'total',label:totalHead,type:'num',get:r=>r.total,cell:r=>`<td>${cell(r.total)}</td>`},
     {key:'peak',label:'Peak',type:'num',get:r=>r.peak,cell:r=>`<td>${cell(r.peak)} <span class="si-ax-note">${_siEsc(r.peakLabel)}</span></td>`}
-  ]),d.rows,{def:{key:'n',dir:1},defText:'the order you added them',minWidth:720,ties});
+  ])),d.rows,{def:{key:'n',dir:1},defText:'the order you added them',minWidth:720,ties});
   const dash=v=>v==null?'—':_siEsc(String(v));
   const pace=_siSortTable('ax-pace',art.concat([
     {key:'days',label:'Counted days',title:'Counted days: from the later of the live date and the first synced order, to today',type:'num',get:r=>r.m.days,cell:r=>`<td>${dash(r.m.days)}${r.m.partial?'<div class="si-ax-note" style="margin:0">from first order</div>':''}</td>`},
@@ -5729,7 +5777,7 @@ function _siAxCompareBody(){
     {key:'out',label:'Stock-out days',title:_siAxTip('out'),type:'num',get:r=>r.m.outDays,cell:r=>`<td>${r.m.outDays!=null?r.m.outDays+'<div class="si-ax-note" style="margin:0">of '+r.m.measured+'</div>':'—'}</td>`},
     {key:'avl',label:'Sizes in stock',title:_siAxTip('avl'),type:'num',get:r=>r.m.sizesNow&&r.m.sizesNow.n,cell:r=>`<td>${r.m.sizesNow?r.m.sizesNow.n+' of '+r.m.sizesNow.of:'—'}${r.m.risk.length?'<div class="si-ax-note" style="margin:0"><span class="si-ax-flag">at risk</span> '+_siEsc(r.m.risk.map(x=>x.size).join(', '))+'</div>':''}</td>`}
   ]),d.rows,{def:{key:'n',dir:1},defText:'the order you added them',minWidth:980,ties});
-  const shape=_siSortTable('ax-shape',art.concat([
+  const shape=_siSortTable('ax-shape',_siMoneyCols(art.concat([
     {key:'sell',label:'Selling weeks',title:_siAxTip('sell'),type:'num',get:r=>r.m.sellingWeeks,cell:r=>`<td>${r.m.sellingWeeks!=null?r.m.sellingWeeks+' of '+r.m.blocks:'—'}</td>`},
     {key:'peak',label:'Peak week',title:_siAxTip('peak'),type:'num',get:r=>r.m.peak&&r.m.peak.u,cell:r=>`<td>${r.m.peak?r.m.peak.u+' units<div class="si-ax-note" style="margin:0">'+_siEsc(_siAxFmtDay(r.m.peak.start,true))+'</div>':'—'}</td>`},
     {key:'f4',label:'First 4 weeks',title:_siAxTip('first4'),type:'num',get:r=>r.m.first4,cell:r=>`<td>${dash(r.m.first4)}${r.m.first4==null&&r.art.liveDay&&r.m.partial?'<div class="si-ax-note" style="margin:0">launch before data</div>':''}</td>`},
@@ -5737,9 +5785,9 @@ function _siAxCompareBody(){
     {key:'void',label:'Voided units',title:_siAxTip('void'),type:'num',get:r=>r.m.voided,cell:r=>`<td>${r.m.voided!=null?r.m.voided:'—'}</td>`},
     {key:'vrate',label:'Void rate',title:_siAxTip('void'),type:'num',get:r=>r.m.voidRate,cell:r=>`<td>${_siAxPct(r.m.voidRate)}</td>`},
     {key:'refund',label:'Refunded units',title:_siAxTip('refund'),type:'num',get:r=>r.m.refunded,cell:r=>`<td>${r.m.refunded!=null?r.m.refunded:'—'}</td>`},
-    {key:'asp',label:'Avg unit price',title:_siAxTip('asp'),type:'num',get:r=>r.m.asp,cell:r=>`<td>${r.m.asp!=null?_siEsc(_siPKR(Math.round(r.m.asp))):'—'}</td>`}
-  ]),d.rows,{def:{key:'n',dir:1},defText:'the order you added them',minWidth:900,ties});
-  const winNote=_siAxBasis!=='calendar'?'':(_siAxWin==='winter'?' Winter window: '+_siAxFmtDay(d.ser.win.from)+' to '+_siAxFmtDay(d.ser.win.to)+' (October to the end of January); part of the window that has not happened yet is left empty, not zero.':(monthsView?' Month by month: every month from the first synced orders up to the current one (the latest twelve; use the arrows for earlier ones), winter months frosted; units (or revenue) per month, the current month is marked so far, and an article not yet live in a month reads no data. Months before the synced orders and months still ahead are not shown.':''));
+    {key:'asp',money:true,label:'Avg unit price',title:_siAxTip('asp'),type:'num',get:r=>r.m.asp,cell:r=>`<td>${r.m.asp!=null?_siEsc(_siPKR(Math.round(r.m.asp))):'—'}</td>`}
+  ])),d.rows,{def:{key:'n',dir:1},defText:'the order you added them',minWidth:900,ties});
+  const winNote=_siAxBasis!=='calendar'?'':(_siAxWin==='winter'?' Winter window: '+_siAxFmtDay(d.ser.win.from)+' to '+_siAxFmtDay(d.ser.win.to)+' (October to the end of January); part of the window that has not happened yet is left empty, not zero.':(monthsView?' Month by month: every month from the first synced orders up to the current one (the latest twelve; use the arrows for earlier ones), winter months frosted; units'+(_siMoneyHidden()?'':' (or revenue)')+' per month, the current month is marked so far, and an article not yet live in a month reads no data. Months before the synced orders and months still ahead are not shown.':''));
   const basisNote=d.ser.basis==='launch'?'Since launch: x-axis is weeks (or months) since each article\'s live date, so products from different years line up at the same age.':'Calendar: the same dates on the x-axis; a line starts when the article went live.';
   // The chart comes first, right under the controls: it used to sit below the scorecard and the "Read this" block, so a click on
   // Calendar / Since launch changed nothing anyone could see without scrolling past them.
@@ -6105,7 +6153,7 @@ function _siNaDetect(r,ctx){
 const _SI_NA_BAND_RANK={critical:0,act:1,watch:2};
 function _siNaCmp(x,y){
   const ba=_SI_NA_BAND_RANK[x.band]-_SI_NA_BAND_RANK[y.band];if(ba)return ba;
-  const ax=x.at==null?-1:x.at,ay=y.at==null?-1:y.at;if(ax!==ay)return ay-ax;
+  if(!_siMoneyHidden()){const ax=x.at==null?-1:x.at,ay=y.at==null?-1:y.at;if(ax!==ay)return ay-ax;}   // rupees at stake rank the list for the money audience; the units-only role ranks by units lost
   const lx=x.lost==null?-1:x.lost,ly=y.lost==null?-1:y.lost;if(lx!==ly)return ly-lx;
   return(_siSortClassRank(x.clsLabel)-_siSortClassRank(y.clsLabel))||_siSortNat(x.code,y.code);
 }
@@ -6189,13 +6237,14 @@ function _siNaState(){
   const idx=_siAxIndex();
   let lt='';try{lt=(localStorage.getItem(_SI_LT_KEY)||'')+'|'+(localStorage.getItem(_SI_LT_ART_KEY)||'');}catch(_){}
   const sig=_siPktDate(0)+'|'+lt+'|'+_siHistState+'|'+_siIgKey()+'|'+_siMetaState+'|'+_siPoSig();
+  if(_siNaMemo&&_siNaMemo.hid!==_siMoneyHidden())_siNaMemo=null;   // one role's ranking (by rupees or by units) is never handed to another
   if(_siNaMemo&&_siNaMemo.idx===idx&&_siNaMemo.sig===sig)return _siNaMemo.res;
   const rows=_siAxLive().filter(a=>a.units>0||a.hasStock).map(_siNaRow);
   const res=_siNaBuild(rows,_siNaCtx());
   res.rows=rows.length;
   res.skipped=rows.filter(r=>r.c.cls==='early'||r.c.cls==='unrated').length;
   res.closest=_siNaClosest(rows);
-  _siNaMemo={idx,sig,res};return res;
+  _siNaMemo={idx,sig,res,hid:_siMoneyHidden()};return res;
 }
 // The in-stock seller nearest the line, for the all-clear sentence: smallest (cover days - lead days) among those with evidence.
 function _siNaClosest(rows){
@@ -6438,7 +6487,7 @@ function _siNaTrustOf(ctx){
     for(let k=1;k<=C.gapDays;k++)if(!set.has(_siAxDayStr(Tn-k)))miss++;
     if(miss)amber.push({id:'gap',title:miss+' day'+(miss===1?'':'s')+' missing from the stock history in the last '+C.gapDays,text:'Cover and the in-stock rate count only the days that were measured.'});
   }
-  if(q&&q.returns&&!q.returns.synced)quiet.push('Returns not yet synced: recent units and revenue are before later returns and cancellations, so pace reads high and they are an upper limit (stock is exact).');
+  if(q&&q.returns&&!q.returns.synced)quiet.push('Returns not yet synced: '+(_siMoneyHidden()?'recent units are':'recent units and revenue are')+' before later returns and cancellations, so pace reads high and they are an upper limit (stock is exact).');
   if(q){
     if(q.snapshot&&q.snapshot.negativeClamped)quiet.push(q.snapshot.negativeClamped+' negative stock entr'+(q.snapshot.negativeClamped===1?'y':'ies')+' counted as 0 (fix the count in Shopify).');
     if(q.snapshot&&q.snapshot.duplicateSkus)quiet.push(q.snapshot.duplicateSkus+' SKU'+(q.snapshot.duplicateSkus===1?'':'s')+' appear more than once in the snapshot and are summed.');
@@ -6492,7 +6541,7 @@ window._siRrRun=async function(){
 // Daniyal runs ads and creators, Saim designs. The renderer escapes every string once.
 function _siNaPlaybook(i){
   const n=i.n||{},P=(v,d)=>_siAxNum(v,d),R=v=>v==null||!isFinite(v)?'—':String(Math.round(v)),lab=i.label;
-  const money=v=>v==null?'—':_siPKR(Math.round(v));
+  const hid=_siMoneyHidden(),money=v=>(v==null||hid)?'—':_siPKR(Math.round(v));
   const leadWhy=n.leadSrc==='default'?'the default, unconfirmed':(n.leadSrc==='article'?'your setting for this article':'your setting');
   const leadTxt=n.leadDays+' days ('+leadWhy+')';
   const oo=n.onOrder&&n.onOrder.state==='ok'&&n.onOrder.qty>0?n.onOrder:null;
@@ -6531,12 +6580,12 @@ function _siNaPlaybook(i){
       avoid=['Do not reorder the whole article.','Do not read a size at 0 with low recent sales as "no demand".'];break;
     case'overstock':
       if(i.seasonal){
-        situation=R(n.onHand)+' units on hand ('+money(n.valueTied)+' at selling price): '+n.coverText+' of cover, but '+(sSaved?'it is '+sLabel+' stock and outside its season.':'it is winter stock and the season is starting.');
+        situation=R(n.onHand)+' units on hand'+(hid?'':' ('+money(n.valueTied)+' at selling price)')+': '+n.coverText+' of cover, but '+(sSaved?'it is '+sLabel+' stock and outside its season.':'it is winter stock and the season is starting.');
         why=sSaved?'Judging it now would be unfair: it is outside its saved season, so slow sales now say little.':'Judging it now would be unfair: there is no winter sales history in the data yet (it starts 26 March 2026).';
         actions=[{owner:'Raees',text:'Hold: no reorder and no re-cut.'},{owner:'Daniyal',text:'Plan winter creative and creator seeding for it now.'},{owner:'Mustafa',text:sSaved?'Check it again when its season opens ('+sOpens+'); if it still moves slowly, move to the markdown steps.':'Check it again on 15 November; if it still moves slowly, move to the markdown steps.'}];
         avoid=['Do not mark it down before the season has had a chance.','Do not reorder.'];
       }else{
-        situation=R(n.onHand)+' units on hand'+(n.valueTied!=null?' ('+money(n.valueTied)+' at selling price, cost is not recorded)':'')+': '+n.coverText+' of cover at about '+P(n.perDay)+' a day.';
+        situation=R(n.onHand)+' units on hand'+(n.valueTied!=null&&!hid?' ('+money(n.valueTied)+' at selling price, cost is not recorded)':'')+': '+n.coverText+' of cover at about '+P(n.perDay)+' a day.';
         why='Cash and shelf space are tied up, and the value falls with each season.';
         actions=[{owner:'Raees',text:'Do not reorder or re-cut it.'}];
         if(n.cover==null||n.cover<52)actions.push({owner:'Mustafa',text:'Promote it or bundle it with a winner; Daniyal can push it through creators and stories.'});
@@ -6545,7 +6594,7 @@ function _siNaPlaybook(i){
       }
       break;
     case'dead':
-      situation='Nothing sold in the last '+(n.pace28Days==null?'—':n.pace28Days)+' counted days with '+R(n.onHand)+' on hand'+(n.valueTied!=null?' ('+money(n.valueTied)+' at selling price)':'')+'.';
+      situation='Nothing sold in the last '+(n.pace28Days==null?'—':n.pace28Days)+' counted days with '+R(n.onHand)+' on hand'+(n.valueTied!=null&&!hid?' ('+money(n.valueTied)+' at selling price)':'')+'.';
       why='There is no demand signal at all, and the stock is not getting cheaper to hold.';
       if(i.seasonal){actions=[{owner:'Raees',text:'Hold: no reorder.'},{owner:'Mustafa',text:sSaved?'It is '+sLabel+' stock and outside its season: check the listing is live and priced right, then look again when its season opens ('+sOpens+').':'It is winter stock and winter is starting: check the listing is live and priced right, then look again on 15 November.'}];avoid=['Do not clear it yet.'];}
       else{actions=[{owner:'Mustafa',text:'First check the listing is live, priced right and in its collection.'},{owner:'Mustafa',text:'Then bundle or discount it to clear.'},{owner:'Raees',text:'Do not reorder.'},{owner:'Saim',text:'Note it for design: do not re-run this style.'}];avoid=['Do not reorder.'];}
@@ -6569,7 +6618,7 @@ function _siNaPlaybook(i){
       }
       break;
     case'saleloss':{
-      const S=n.sales||{},same=S.lo===S.hi,rs=S.price!=null&&S.mid!=null?S.mid*S.price:null;
+      const S=n.sales||{},same=S.lo===S.hi,rs=!hid&&S.price!=null&&S.mid!=null?S.mid*S.price:null;
       situation=lab+' was out of stock often enough in the last '+(S.windowDays||90)+' days that sales were likely lost: an estimated '+(same?'about '+R(S.lo):R(S.lo)+'–'+R(S.hi))+' units'+(rs!=null?' (about '+money(rs)+' at its average price, before discounts)':'')+' over '+R(S.days)+' out-of-stock days, from its own in-stock pace of '+P(S.pace)+' a day. This is an estimate from the stock-vs-sales timeline, not a count.'+(S.ongoing?' It is still out of stock now.':'')+(S.notEstimated?' '+S.notEstimated+' out-of-stock stretch'+(S.notEstimated===1?' was':'es were')+' left out because there was no reliable in-stock baseline.':'');
       why='A day without stock sells nothing, and the loss repeats at the next restock if the batch lands late again.';
       actions=[{owner:'Raees',text:(S.ongoing?'Reorder now'+(qtyTxt?': '+qtyTxt:'')+'. ':'')+'Set the reorder point so a batch is started while cover is still longer than the lead time ('+leadTxt+'), not after the shelf is empty.'},
@@ -6578,7 +6627,7 @@ function _siNaPlaybook(i){
       avoid=['Do not read it as weak demand: it could not sell while out.','Do not quote the figure as a count: it is an estimate.'];break;}
     case'returns':{
       const T=n.ret||{},pct=v=>v==null?'—':(Math.round(v*1000)/10)+'%';
-      situation=R(T.ref)+' of '+R(T.gross)+' units sold in the last '+(T.days||_SI_NA.retDays)+' days came back ('+pct(T.rate)+'), against a catalogue median of '+pct(T.median)+'. An alert needs '+Math.round(_SI_NA.retRate*100)+'% or more, at least twice the median, and a gap bigger than chance'+(i.at!=null?'. About '+money(i.at)+' at selling price came back':'')+'.';
+      situation=R(T.ref)+' of '+R(T.gross)+' units sold in the last '+(T.days||_SI_NA.retDays)+' days came back ('+pct(T.rate)+'), against a catalogue median of '+pct(T.median)+'. An alert needs '+Math.round(_SI_NA.retRate*100)+'% or more, at least twice the median, and a gap bigger than chance'+(i.at!=null&&!hid?'. About '+money(i.at)+' at selling price came back':'')+'.';
       why='Every return costs the sale, shipping both ways and handling, and a high rate on one article usually means the size chart, photos, fabric or description set the wrong expectation.';
       actions=[{owner:'Mustafa',text:'Read the return reasons on the Shopify orders for this article; check the size chart, photos and description against the real garment.'},
         {owner:'Saim',text:'Check fit and fabric against the measurements in the Pattern Hub and say if the pattern or the sample needs a fix.'},
@@ -6638,6 +6687,7 @@ function _siNaRowLine(i){
   return s;
 }
 function _siNaAtText(i){
+  if(_siMoneyHidden())return'';   // rupees at stake / at selling price: not drawn for the units-only role
   if(i.group==='cash')return i.n.valueTied==null?'—':_siPKR(Math.round(i.n.valueTied))+' at selling price';
   if(i.at==null)return'';
   return'~'+_siPKR(Math.round(i.at))+' '+(i.atKind||'');
@@ -6685,7 +6735,7 @@ function _siNaFilterHtml(res){
     return`<button type="button" class="si-na-fchip${on?' on':''}${n===0?' zero':''}${n==null?' wait':''}" data-reason="${k}" aria-pressed="${on}" title="${_siEsc(what||'')}" onclick="window._siNaSetFilter('${k}')">${_siEsc(lab)} <b>${n==null?'—':n}</b></button>`;
   };
   const cur=_SI_NA_REASONS.find(x=>x.k===_siNaFilter);
-  const ex=_siNaFilter==='all'?'':`<div class="si-na-why" role="note"><strong>${_siEsc(cur?cur.l:'Cash tied up')}.</strong> ${_siEsc(cur?cur.what:'Overstocked and dead stock together: money sitting on the shelf, valued at selling price.')}</div>`;
+  const ex=_siNaFilter==='all'?'':`<div class="si-na-why" role="note"><strong>${_siEsc(cur?cur.l:(_siMoneyHidden()?'Overstocked and dead stock':'Cash tied up'))}.</strong> ${_siEsc(cur?cur.what:(_siMoneyHidden()?'Overstocked and dead stock together: stock sitting on the shelf that is not moving.':'Overstocked and dead stock together: money sitting on the shelf, valued at selling price.'))}</div>`;
   return`<div class="si-na-filters" role="group" aria-label="Filter by reason">${chip('all','All')}${_SI_NA_REASONS.map(x=>chip(x.k,x.l,x.what)).join('')}</div>${ex}`;
 }
 function _siNaBandHtml(b,list,trustRed){
@@ -6725,7 +6775,7 @@ function _siNaFactsHtml(i){
   F.push(['Per in-stock day',P(n.perInDay)]);
   F.push(['In stock',n.inRate==null?'—':Math.round(n.inRate*100)+'% of '+n.measured+' days']);
   F.push(['Lead time',n.leadDays+' days ('+(n.leadSrc==='default'?'default, unconfirmed':'set')+')']);
-  if(n.valueTied!=null)F.push(['At selling price',_siPKR(Math.round(n.valueTied))]);
+  if(n.valueTied!=null&&!_siMoneyHidden())F.push(['At selling price',_siPKR(Math.round(n.valueTied))]);
   if(n.onOrder&&n.onOrder.state==='ok'&&n.onOrder.qty>0)F.push(['On order',_siPoChipText(n.onOrder).replace('On order: ','')]);
   if(n.qty)F.push(['Reorder guide',n.qty.lo+'–'+n.qty.hi+' units'+(n.onOrderPartial?' (after '+n.onOrder.qty+' on order)':'')]);
   else if(n.onOrderCovers)F.push(['Reorder guide','covered by the PO ('+n.qtyBefore.lo+'–'+n.qtyBefore.hi+' before)']);

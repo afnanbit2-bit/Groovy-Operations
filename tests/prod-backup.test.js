@@ -700,10 +700,11 @@ module.exports=async function(){
     s.ok('window handlers exist',handlers.length>=4);
     s.ok('no window.X= handler shares a name with a top-level function (in a browser those are ONE binding)',handlers.every(h=>tops.indexOf(h)<0),handlers.filter(h=>tops.indexOf(h)>-1).join(','));
     const others=fs.readdirSync(path.join(ROOT,'js')).filter(f=>f.endsWith('.js')&&f!=='prod-backup.js');
+    // 'pb' not followed by a lower-case letter: this file's own names are pb + Upper (pbOpen, _pbBusy) or PB_; another module's pbuy* / _pbuyc* is NOT a clash
     const clash=[];
     others.forEach(f=>{
       const x=fs.readFileSync(path.join(ROOT,'js',f),'utf8');
-      for(const m of x.matchAll(/^(?:async\s+)?function\s+(_?(?:pb|PB_)[\w$]*)|^(?:const|let|var)\s+(_?(?:pb|PB_)[\w$]*)/gm))clash.push(f+':'+(m[1]||m[2]));
+      for(const m of x.matchAll(/^(?:async\s+)?function\s+(_?(?:pb(?![a-z])|PB_)[\w$]*)|^(?:const|let|var)\s+(_?(?:pb(?![a-z])|PB_)[\w$]*)/gm))clash.push(f+':'+(m[1]||m[2]));
     });
     s.eq('no other script declares a pb / PB_ top-level name',clash.join(','),'');
     const exposed=new Set(tops);
