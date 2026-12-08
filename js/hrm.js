@@ -3568,6 +3568,8 @@ function _payIndividualPdfData(slip,per,deductions){
     };
     if(wt&&out.purchases)out.purchases.waitingText=wt;
   }
+  // Phase E: a PIECE payslip hands the engine its lines and adjustment (js/payroll-individual.js pindPiecePdfData; null for every other payslip)
+  if(slip.payType==='piece'&&typeof pindPiecePdfData==='function'){const pc=pindPiecePdfData(slip);if(pc)out.piece=pc;}
   return out;
 }
 
