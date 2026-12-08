@@ -1332,6 +1332,7 @@ function _psPurchasesBlock(doc, data, y, L, W) {
   if (n(P.moreCredits) > 0) rows.push({ l: '+ ' + n(P.moreCredits) + ' more credits (see the app)', r: '', muted: true });
   if (n(P.short) > 0) rows.push({ l: 'Not taken this time, carried to the next payslip', r: _psFmt(n(P.short)), muted: true });
   if (n(P.refund) > 0) rows.push({ l: 'Refund paid with this payslip', r: '+ ' + _psFmt(n(P.refund)), bold: true });
+  if (typeof P.waitingText === 'string' && P.waitingText) rows.push({ l: _psLatin(P.waitingText, 140), r: '', muted: true });   // F2: lines left for the next payslip (the cap)
   if (!rows.length) return y;
   y += 10;
   _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);

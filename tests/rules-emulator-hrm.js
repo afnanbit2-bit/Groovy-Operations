@@ -30,7 +30,7 @@
                       Also: employees and payslips READ narrowed by one person (Umair), staff_directory READ
                       widened by one (Mustafa).  Part 6 (every test is named "D: ...", so T_ONLY='^D:' runs
                       only it): 6a create, 6b update, 6c billing + credits, 6d delete, 6e reads, 6f the
-                      payslip fields, 6g the access budget (MEASURED), 6h what the app's OWN Phase D writers
+                      payslip fields, 6g the access budget (the EMULATOR's only: it does not count getAfter()), 6h what the app's OWN Phase D writers
                       write (js/purchases.js, js/payroll-individual.js over js/hrm.js) replayed through the
                       rules as the real people, 6i the differential against the Phase C rules
                       (PHASED_OLD_RULES_FILE, else git show 9bc7e78): only the intended changes differ.
@@ -1524,7 +1524,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await assertFails(setDoc(doc(as(MUSTAFA),'payslips','x2'),EXT('x2','mustafa')));});
 
   /* ── 6g · the access budget: how many purchases can ONE payment bill? ── */
-  console.log('6g · rules document-access budget — one getAfter() on the payslip per billed purchase (MEASURED)');
+  console.log('6g · rules document-access budget — one getAfter() on the payslip per billed purchase (the emulator does NOT count getAfter(): this is not the production ceiling)');
   const BUDGET={};
   async function probeBudget(n,m,viaTx){
     await reset();await seed('employees/e1',D_EMP());

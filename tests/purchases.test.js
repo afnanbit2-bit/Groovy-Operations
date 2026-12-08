@@ -339,8 +339,56 @@ module.exports=async function(){
     s.eq('a failed read throws code unread',e1,'unread');
     const cache=mk({session:AFNAN,purchases:P});cache.db.fail.fromCache=true;
     s.eq('an offline-cache answer throws code unread',await res(cache,"_pbuyFetchFor('e1').then(()=>'ok',e=>e.code)"),'unread');
+    // M9: an answer with NO metadata cannot be shown to be from the server either
+    const nm=mk({session:AFNAN,purchases:P});const og=nm.F.getDocs;nm.F.getDocs=async q=>{const r=await og(q);return{docs:r.docs};};
+    s.eq('an answer with no metadata throws code unread (not provably from the server)',await res(nm,"_pbuyFetchFor('e1').then(()=>'ok',e=>e.code)"),'unread');
+    const ok2=mk({session:AFNAN,purchases:P});
+    s.eq('(control) an answer from the server (metadata.fromCache false) is accepted',await res(ok2,"_pbuyFetchFor('e1').then(r=>r.length,e=>e.code)"),2);
     s.eq('a bad employee id throws unread (nothing is read)',await res(x,"_pbuyFetchFor('a/b').then(()=>'ok',e=>e.code)"),'unread');
     s.ok('pbuyFetchFor is the same thing',(await res(x,"pbuyFetchFor('e1')")).length===2);
+  }
+  s.section('F1: voiding a FREE purchase opens no credit (creditOpen false: nothing to apply), a normal one still does');
+  {
+    const free=Object.assign(PUR({status:'billed',billedOnPayslip:'slip1',billedAt:5,discountPct:100,discount:2990,finalPrice:0}),{_id:'EP-20261208-Free0001'});
+    const norm=Object.assign(PUR({status:'billed',billedOnPayslip:'slip1',billedAt:5}),{_id:'EP-20261208-Norm0001'});
+    const x=mk({session:AFNAN,purchases:[free,norm]});
+    const r=await res(x,"pbuyVoid('EP-20261208-Free0001','wrong person')");
+    const d=rec(x,'EP-20261208-Free0001');
+    s.ok('a billed FREE purchase is voided: credit 0 and NOT open (the rules allow it: finalPrice 0 and creditOpen false)',r.ok===true&&d.status==='void'&&d.voidedFrom==='billed'&&d.creditAmount===0&&d.creditOpen===false);
+    await res(x,"pbuyVoid('EP-20261208-Norm0001','wrong person')");
+    const n=rec(x,'EP-20261208-Norm0001');
+    s.ok('a billed purchase that cost something still opens its credit',n.creditOpen===true&&n.creditAmount===2541);
+    s.ok('the row of a free purchase voided after billing says "No credit (the purchase was free)"',/No credit \(the purchase was free\)/.test(x.run("_pbuyRowHTML("+J(Object.assign({},d,{_id:'EP-20261208-Free0001'}))+")")));
+  }
+  s.section('F2: the Record form warns (never blocks) when the person already has as many open lines as one payslip bills');
+  {
+    const many=(n,extra)=>{const l=[];for(let i=0;i<n;i++)l.push(Object.assign(PUR(),{_id:'EP-20261201-O'+String(i).padStart(7,'0')}));return l.concat(extra||[]);};
+    const open=async(x)=>{await x.run('pbuyLoadProducts(true)');await x.run('pbuyLoadDirectory(true)');await x.run('pbuyLoadLadder(true)');await x.run('pbuyLoadSnapshot(true)');await settle();
+      x.run("window.pbuySearchInput('gst001-m')");x.run('window.pbuySearchEnter()');x.run("window.pbuyEmpInput('employee e1')");x.run("window.pbuyEmpPick('e1')");await settle(40);};
+    const x=mk({session:UMAIR,purchases:many(18)});
+    await open(x);
+    const w=x.run('_pbuyOpenWarnHTML()');
+    s.ok('18 open lines: the form says so, names the cap and that recording is still allowed',/18 open purchase lines/.test(w)&&/at most 18/.test(w)&&/still record this one/.test(w),w);
+    s.ok('it is in the page',/18 open purchase lines/.test(x.run('_pbuyInnerHTML()')));
+    s.ok('and the Record button is STILL live (a warning, never a block)',!/id="pbuy-go"[^>]*disabled/.test(x.run('_pbuyInnerHTML()')));
+    const r=await res(x,'window.pbuySubmit()');
+    s.ok('and recording works (19 open lines now)',r&&r.ok===true);
+    const y=mk({session:UMAIR,purchases:many(17)});await open(y);
+    s.eq('17 open lines: no warning',y.run('_pbuyOpenWarnHTML()'),'');
+    // billed and applied lines do not count; an open credit does
+    const z=mk({session:UMAIR,purchases:many(17,[Object.assign(PUR({status:'billed',billedOnPayslip:'s',billedAt:5}),{_id:'EP-20261201-B0000001'}),
+      Object.assign(PUR({status:'void',creditOpen:false,creditAmount:2541}),{_id:'EP-20261201-V0000001'}),
+      Object.assign(PUR({status:'void',creditOpen:true,creditAmount:2541,voidedFrom:'billed'}),{_id:'EP-20261201-V0000002'})])});
+    await open(z);
+    s.ok('17 recorded + 1 open credit = 18: the warning; billed and applied ones are not counted',/18 open purchase lines/.test(z.run('_pbuyOpenWarnHTML()')),z.run('_pbuyOpenWarnHTML()'));
+    // another person is not warned; a failed read shows no warning (and no error)
+    const q=mk({session:UMAIR,purchases:many(18)});
+    await q.run('pbuyLoadProducts(true)');await q.run('pbuyLoadDirectory(true)');await q.run('pbuyLoadLadder(true)');await settle();
+    q.run("window.pbuyEmpPick('e4')");await settle(40);
+    s.eq('another person (e4, no purchases): no warning',q.run('_pbuyOpenWarnHTML()'),'');
+    const f=mk({session:UMAIR,purchases:many(18)});f.db.fail.getDocs=p=>p==='employee_purchases'?Object.assign(new Error('boom'),{code:'unavailable'}):null;
+    await f.run('pbuyLoadDirectory(true)');await settle();f.run("window.pbuyEmpPick('e1')");await settle(40);
+    s.eq('a failed read: no warning (it never blocks or breaks the form)',f.run('_pbuyOpenWarnHTML()'),'');
   }
   s.section('the mark-paid extension, on its own');
   {
@@ -365,6 +413,17 @@ module.exports=async function(){
     s.eq('preIds skips an id that is not a purchase id (it never becomes a path)',J(E.preIds({purchaseIds:['../x','EP-20261208-Aaaa1111']})),J({employee_purchases:['EP-20261208-Aaaa1111']}));
     s.eq('preIds of a slip with nothing',J(E.preIds({})),'{}');
     s.eq('a healthy slip passes',E.check(mkLive(),snaps(),ctx),null);
+    {
+      // F5: a slip that LISTS more than the cap is refused by its own code, before anything else is judged
+      const ids=n=>Array.from({length:n},(_,i)=>'EP-20261208-X'+String(i).padStart(7,'0'));
+      const over=mkLive({purchaseIds:ids(19),creditIds:[]});
+      const r19=E.check(over,snaps(),ctx);
+      s.ok('F5: 19 purchase ids on a slip: too-many-purchases naming the cap (18), nothing paid',r19&&r19.code==='too-many-purchases'&&/18/.test(r19.message)&&/Nothing was paid/.test(r19.message)&&!!r19.short,J(r19));
+      const mix=E.check(mkLive({purchaseIds:ids(10),creditIds:ids(9).map(x=>x.replace('-X','-Y'))}),snaps(),ctx);
+      s.eq('F5: 10 purchases + 9 credits = 19 lines: too-many-purchases',mix&&mix.code,'too-many-purchases');
+      const at=E.check(mkLive({purchaseIds:ids(9),creditIds:ids(9).map(x=>x.replace('-X','-Y'))}),snaps(),ctx);
+      s.ok('F5: exactly 18 lines is not refused for its length (it fails later only because these test ids are not in the slip detail)',!at||at.code!=='too-many-purchases');
+    }
     const bad=(name,live,sn,code)=>{const r=E.check(live,sn,ctx);s.ok(name+' -> purchases-changed',r&&r.code===(code||'purchases-changed')&&/Nothing was paid/.test(r.message)&&!!r.short,J(r&&r.code));};
     bad('an itemised purchase was voided since',mkLive(),snaps({'EP-20261208-Aaaa1111':PUR({status:'void',date:'2026-12-08'})}));
     bad('an itemised purchase was already billed (on another slip)',mkLive(),snaps({'EP-20261208-Aaaa1111':PUR({status:'billed',billedOnPayslip:'other',billedAt:1,date:'2026-12-08'})}));

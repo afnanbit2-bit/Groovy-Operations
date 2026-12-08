@@ -28,7 +28,10 @@
      pbuySearch(products,q,opts)                       ranked active variants (opts.limit)
      pbuySlipItems(purchases,empId,periodEnd)          {items,itemsTotal,ids,skipped,tooMany,problem}
      pbuySlipCredits(purchases,empId)                  {credits,total,ids,skipped,problem}
-     pbuyTooMany(items,credits)                        true when items + credits exceed PBUY_MAX_ITEMS_PER_SLIP
+     pbuyTooMany(items,credits)                        true when items + credits exceed PBUY_MAX_ITEMS_PER_SLIP (a SLIP that lists more is refused at approve/pay)
+     pbuyCapLines(items,credits[,max])                 the oldest lines THIS payslip bills (credits first) + how many wait for the next one
+     pbuyOpenLines(purchases,empId)                    recorded purchases + unapplied credits of one person (the Record form's cap warning)
+     pbuyWaitingText(waitingItems,waitingCredits)      the plain "N more purchases wait for the next payslip" sentence ('' when none)
      pbuyPurchasesDue(itemsTotal,carryPur,creditsTotal,flatDue)   {due,creditsOffset,refund,ok}
      pbuyErpLists(purchases,nowMs)                     {todo,overdue,returns,problem}
      pbuyRecordProblems(input,ctx)                     [{code,text,what?}]
@@ -213,7 +216,7 @@ function _pbuycMoneyOk(p){     // a stored purchase's whole money chain is consi
    the period's last day; ordered by date then id. A document with bad money (a figure that does not follow from price x qty and
    the stored percent), no id, or listed twice is SKIPPED and named in `skipped` — never guessed. `problem` is '' or 'bad-period' /
    'bad-employee' when the question could not be asked (then items is empty; the caller must refuse). `tooMany` is true when more
-   than PBUY_MAX_ITEMS_PER_SLIP were found (the caller refuses 'too-many-purchases'). Item shape (no grade):
+   than PBUY_MAX_ITEMS_PER_SLIP were found (pbuyCapLines then picks the oldest ones for this payslip; the rest wait). Item shape (no grade):
    {id,date,articleName,sku,qty,unitPrice,listTotal,discountPct,discount,finalPrice}. */
 function pbuySlipItems(purchases,empId,periodEnd){
   const res={items:[],itemsTotal:0,ids:[],skipped:[],tooMany:false,problem:''};
@@ -257,6 +260,9 @@ function pbuySlipCredits(purchases,empId){
     if(!id){res.skipped.push({id:'',why:'no-id'});return;}
     if(seen[id]){res.skipped.push({id,why:'duplicate'});return;}
     seen[id]=true;
+    // a FREE purchase (finalPrice 0) voided after billing leaves nothing to credit: such a document (older builds wrote creditOpen true with amount 0) is
+    // inert — never listed, and never "skipped", which would block the person's payslip with a purchase an owner cannot void again
+    if(p.creditAmount===0&&p.finalPrice===0)return;
     if(!_pbuycIsInt(p.creditAmount)||p.creditAmount<1||(p.finalPrice!==undefined&&p.finalPrice!==p.creditAmount)){res.skipped.push({id,why:'bad-money'});return;}
     const at=_pbuycMs(p.voidedAt);
     rows.push({id,amount:p.creditAmount,articleName:_pbuycStr(p.articleName),at:at===null?0:at});
@@ -270,6 +276,38 @@ function pbuySlipCredits(purchases,empId){
 /* True when the payslip would carry more lines than the mark-paid transaction may touch (items + credits). */
 function pbuyTooMany(items,credits){
   return(Array.isArray(items)?items.length:0)+(Array.isArray(credits)?credits.length:0)>PBUY_MAX_ITEMS_PER_SLIP;
+}
+/* F2 (Phase D review): one payslip bills at most PBUY_MAX_ITEMS_PER_SLIP lines (credits + purchases). Instead of refusing a person who has more,
+   this picks what THIS payslip itemises and leaves the rest recorded for the next one. `items` / `credits` are pbuySlipItems / pbuySlipCredits'
+   rows (already in date-then-id and voidedAt-then-id order). Credits come first (oldest first): a credit reduces what the person pays and is never
+   lost — an unapplied credit stays creditOpen true and lands on a later payslip. The purchases fill what is left (the OLDEST first), so a line
+   is billed exactly once, in order, and nothing is dropped. Returns {items,credits,itemsTotal,creditsTotal,ids,creditIds,waitingItems,
+   waitingCredits,waiting}: `waiting*` count the lines left for the next payslip. A non-positive or non-numeric `max` is the module's own cap. */
+function pbuyCapLines(items,credits,max){
+  const cap=(typeof max==='number'&&isFinite(max)&&Math.floor(max)===max&&max>=1)?max:PBUY_MAX_ITEMS_PER_SLIP;
+  const it=Array.isArray(items)?items:[],cr=Array.isArray(credits)?credits:[];
+  const takeC=cr.slice(0,cap);
+  const takeI=it.slice(0,Math.max(0,cap-takeC.length));
+  const waitingItems=it.length-takeI.length,waitingCredits=cr.length-takeC.length;
+  return{items:takeI,credits:takeC,
+    itemsTotal:takeI.reduce((s,r)=>s+r.finalPrice,0),creditsTotal:takeC.reduce((s,r)=>s+r.amount,0),
+    ids:takeI.map(r=>r.id),creditIds:takeC.map(r=>r.id),
+    waitingItems,waitingCredits,waiting:waitingItems+waitingCredits};
+}
+/* How many lines of `empId` are open right now: purchases still 'recorded' (not billed) plus credits not applied yet. The Record form warns (never
+   blocks) when this is already at the per-payslip cap. */
+function pbuyOpenLines(purchases,empId){
+  if(!Array.isArray(purchases)||typeof empId!=='string'||!empId)return 0;
+  return purchases.filter(p=>p&&typeof p==='object'&&p.employeeId===empId&&(p.status==='recorded'||(p.status==='void'&&p.creditOpen===true&&!(p.creditAmount===0&&p.finalPrice===0)))).length;
+}
+/* The plain sentence for lines left for the next payslip ('' when none). */
+function pbuyWaitingText(waitingItems,waitingCredits){
+  const wi=Number(waitingItems)||0,wc=Number(waitingCredits)||0;
+  if(wi<=0&&wc<=0)return'';
+  const parts=[];
+  if(wi>0)parts.push(wi+(wi===1?' more purchase waits':' more purchases wait'));
+  if(wc>0)parts.push(wc+(wc===1?' more credit waits':' more credits wait'));
+  return parts.join(' and ')+' for the next payslip (one payslip bills at most '+PBUY_MAX_ITEMS_PER_SLIP+' lines).';
 }
 /* What the purchases line of a payslip owes. gross = items + the shortfall carried in + the flat figure (while it is still kept);
    credits first reduce that (creditsOffset = min(credits, gross)); due = gross - creditsOffset; what is left of the credits is
@@ -368,5 +406,5 @@ function pbuyBuildRecord(input,ctx){
 if(typeof module!=='undefined'&&module.exports){
   module.exports={PBUY_QTY_MAX,PBUY_BACKDATE_DAYS,PBUY_SNAP_STALE_H,PBUY_ERP_OVERDUE_MS,PBUY_MAX_ITEMS_PER_SLIP,PBUY_NOTE_MAX,PBUY_NAME_MAX,
     PBUY_GRADES,PBUY_STOCK_WARNS,PBUY_CREATE_FIELDS,pbuyLine,pbuyDiscountPct,pbuyPricing,pbuyArticleName,pbuyDayOk,pbuyAddDays,pbuySnapDay,
-    pbuyStock,pbuySearch,pbuySlipItems,pbuySlipCredits,pbuyTooMany,pbuyPurchasesDue,pbuyErpLists,pbuyRecordProblems,pbuyBuildRecord};
+    pbuyStock,pbuySearch,pbuySlipItems,pbuySlipCredits,pbuyTooMany,pbuyCapLines,pbuyOpenLines,pbuyWaitingText,pbuyPurchasesDue,pbuyErpLists,pbuyRecordProblems,pbuyBuildRecord};
 }

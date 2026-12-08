@@ -351,6 +351,13 @@ function DRIVE(){
           var nav=[].slice.call(document.querySelectorAll('#mob-nav .mob-nav-btn')).map(function(b){return(b.textContent||'').replace(/\s+/g,' ').trim();});
           if(nav.join('|')!=='Analytics|Record|Accounts|Purchases|More')pu.push('the phone nav is '+nav.join('|')+', expected Analytics|Record|Accounts|Purchases|More');
           window.showPage('fulfillment');await wait(500);
+          // F4: the fulfilment account's startApp calls NO loadData (read from js/auth.js), so his HRM data is only loaded by a refresh
+          // (refreshCurrentPage -> loadData -> loadHRMData). His employees read is refused (the stub denies it, like the rules): the rest of the
+          // HRM data - his notification bell - must still load, and the refused read must never look like an empty, loaded list.
+          await window.refreshCurrentPage();await wait(900);
+          if(typeof hrmS4DataLoaded==='undefined'||!hrmS4DataLoaded)pu.push('the notification data (the bell) never loaded after a refresh while the employees read was refused');
+          if(typeof hrmDataLoaded!=='undefined'&&hrmDataLoaded)pu.push('hrmDataLoaded is true although the employees read was refused (a refused read must not look like an empty list)');
+          if(typeof hrmEmployeesLoadError==='undefined'||!hrmEmployeesLoadError)pu.push('the refused employees read was not recorded (hrmEmployeesLoadError is empty)');
           var e1=window.__errs.length;
           window.showFulfillTab('purchases');await wait(1100);
           if(!document.getElementById('pbuy-root'))pu.push('the Purchases section did not open (currentPage '+currentPage+')');
@@ -403,6 +410,7 @@ function appPage(job){
   const sess=Object.assign({},def,{uid:'u-'+def.u});
   const pre='<script>window.__SEED='+JSON.stringify(seed())+';window.__UID='+JSON.stringify(sess.uid)
     +';window.__EMAIL='+JSON.stringify(def.email)+';window.__SESSION='+JSON.stringify(sess)
+    +(def.u==='umair'?';window.__DENY_READ=["employees","payslips"]':'')   // the fulfilment account cannot read these (firestore.rules): the stub refuses them too
     +';window.__PAGES='+JSON.stringify(job.pages)+';try{localStorage.setItem("groovy-theme","'+job.theme+'")}catch(e){}'
     +'</script><script>('+CLOCK+')();('+STUB+')();'
     // Master Accounts re-locks after idle; the owner was "here a moment ago"

@@ -344,13 +344,14 @@ module.exports=async function(){
     s.eq('id from `id` when there is no `_id`',P.pbuySlipItems([Object.assign({},p1,{_id:undefined,id:'q1'})],'e1','2026-11-30').ids.join(),'q1');
     s.eq('a document with no id is skipped, never itemised',J(P.pbuySlipItems([Object.assign({},p1,{_id:undefined})],'e1','2026-11-30').skipped),'[{"id":"","why":"no-id"}]');
     const dup=P.pbuySlipItems([p1,Object.assign({},p1)],'e1','2026-11-30');
+    const why1=(arr,emp,per)=>{const r=P.pbuySlipItems(arr,emp,per).skipped;return r&&r[0]?r[0].why:'(NOT skipped)';};   // fails by name when a bad row is not skipped (it used to throw)
     s.eq('the same id twice: counted once, the second named',dup.ids.join()+'|'+dup.itemsTotal+'|'+dup.skipped.map(x=>x.why).join(),'p1|2541|duplicate');
-    s.eq('a bad date is skipped (named), not guessed',P.pbuySlipItems([PUR('p1',{date:'2026-02-30'})],'e1','2026-11-30').skipped[0].why,'bad-date');
-    s.eq('a fractional price is bad money',P.pbuySlipItems([PUR('p1',{unitPrice:2990.5})],'e1','2026-11-30').skipped[0].why,'bad-money');
-    s.eq('a string final price is bad money',P.pbuySlipItems([PUR('p1',{finalPrice:'2541'})],'e1','2026-11-30').skipped[0].why,'bad-money');
-    s.eq('a wrong discount percent against the stored figures is bad money',P.pbuySlipItems([PUR('p1',{discountPct:20})],'e1','2026-11-30').skipped[0].why,'bad-money');
-    s.eq('listTotal that is not price x qty is bad money',P.pbuySlipItems([PUR('p1',{listTotal:2991,finalPrice:2542})],'e1','2026-11-30').skipped[0].why,'bad-money');
-    s.eq('qty 51 on a stored document is bad money',P.pbuySlipItems([PUR('p1',{qty:51,listTotal:152490,discount:22874,finalPrice:129616})],'e1','2026-11-30').skipped[0].why,'bad-money');
+    s.eq('a bad date is skipped (named), not guessed',why1([PUR('p1',{date:'2026-02-30'})],'e1','2026-11-30'),'bad-date');
+    s.eq('a fractional price is bad money',why1([PUR('p1',{unitPrice:2990.5})],'e1','2026-11-30'),'bad-money');
+    s.eq('a string final price is bad money',why1([PUR('p1',{finalPrice:'2541'})],'e1','2026-11-30'),'bad-money');
+    s.eq('a wrong discount percent against the stored figures is bad money',why1([PUR('p1',{discountPct:20})],'e1','2026-11-30'),'bad-money');
+    s.eq('listTotal that is not price x qty is bad money',why1([PUR('p1',{listTotal:2991,finalPrice:2542})],'e1','2026-11-30'),'bad-money');
+    s.eq('qty 51 on a stored document is bad money',why1([PUR('p1',{qty:51,listTotal:152490,discount:22874,finalPrice:129616})],'e1','2026-11-30'),'bad-money');
     s.eq('bad period end -> problem, no items',J(P.pbuySlipItems([p1],'e1','2026-13-01')),'{"items":[],"itemsTotal":0,"ids":[],"skipped":[],"tooMany":false,"problem":"bad-period"}');
     s.eq('missing period end -> problem',P.pbuySlipItems([p1],'e1',undefined).problem,'bad-period');
     s.eq('empty employee -> problem',P.pbuySlipItems([p1],'','2026-11-30').problem,'bad-employee');
@@ -375,7 +376,9 @@ module.exports=async function(){
     const R=P.pbuySlipCredits([c1,c2,c3,c4,c5,c6,c7],'e1');
     s.eq('credits: c7 (voided first) then c1',R.ids.join(),'c7,c1');
     s.eq('total 300 + 2,541 = 2,841',R.total,2841);
-    s.eq('skipped: c3 (amount 0), c5 (credit differs from the price) bad-money',R.skipped.map(x=>x.id+':'+x.why).sort().join(),'c3:bad-money,c5:bad-money');
+    s.eq('skipped: only c5 (credit differs from the price) bad-money; c3 is a FREE purchase\'s zero credit (finalPrice 0): inert, neither listed nor skipped',R.skipped.map(x=>x.id+':'+x.why).sort().join(),'c5:bad-money');
+    s.eq('c3 (the free purchase\'s zero credit) is not listed either',R.ids.indexOf('c3'),-1);
+    s.eq('but a credit of 0 on a purchase that DID cost something is still bad-money (never guessed)',P.pbuySlipCredits([PUR('c9',{status:'void',creditOpen:true,creditAmount:0,finalPrice:2541})],'e1').skipped.map(x=>x.why).join(),'bad-money');
     s.eq('shape',J(R.credits[1]),'{"id":"c1","amount":2541,"articleName":"Baggy Denim · Black · 30"}');
     s.eq('a credit already applied (creditOpen false) is not offered',R.ids.indexOf('c2'),-1);
     s.eq('another person\'s credit is not offered',R.ids.indexOf('c4'),-1);
@@ -391,6 +394,56 @@ module.exports=async function(){
     s.eq('tooMany: 9 + 9 is exactly the cap, fine',P.pbuyTooMany(new Array(9),new Array(9)),false);
     s.eq('tooMany: 19 + 0',P.pbuyTooMany(new Array(19),[]),true);
     s.eq('tooMany: bad input is zero',P.pbuyTooMany(null,undefined),false);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('F2: pbuyCapLines picks the OLDEST lines for one payslip (credits first); the rest wait; nothing is lost or billed twice');
+  try{
+    const mk=(n,pre,d0)=>Array.from({length:n},(_,i)=>({id:pre+String(i).padStart(3,'0'),date:d0,finalPrice:100+i}));
+    const cr=n=>Array.from({length:n},(_,i)=>({id:'c'+String(i).padStart(3,'0'),amount:50+i}));
+    const A=P.pbuyCapLines(mk(18,'p','2026-11-01'),[]);
+    s.eq('18 items: all taken, none wait',[A.items.length,A.waitingItems,A.waiting].join(),'18,0,0');
+    const B=P.pbuyCapLines(mk(19,'p','2026-11-01'),[]);
+    s.eq('19 items: the oldest 18 are taken, 1 waits',[B.items.length,B.waitingItems,B.ids[0],B.ids[17]].join(),'18,1,p000,p017');
+    s.eq('the one that waits is the NEWEST (p018), so it is on a later payslip',B.ids.indexOf('p018'),-1);
+    s.eq('its total is the sum of the 18 taken (100..117: 18 x 108.5 = 1,953)',B.itemsTotal,1953);
+    const C40=P.pbuyCapLines(mk(40,'p','2026-11-01'),[]);
+    s.eq('40 items: 18 taken, 22 wait',[C40.items.length,C40.waitingItems].join(),'18,22');
+    const D=P.pbuyCapLines(mk(15,'p','2026-11-01'),cr(10));
+    s.eq('10 credits + 15 items: all 10 credits first, then 8 items, 7 items wait',[D.credits.length,D.items.length,D.waitingItems,D.waitingCredits].join(),'10,8,7,0');
+    s.eq('and the total never exceeds the cap',D.items.length+D.credits.length,18);
+    const E=P.pbuyCapLines(mk(5,'p','2026-11-01'),cr(20));
+    s.eq('20 credits + 5 items: 18 credits, no items; 2 credits and 5 items wait',[E.credits.length,E.items.length,E.waitingCredits,E.waitingItems].join(),'18,0,2,5');
+    s.eq('the credits taken are the oldest (c000..c017), the two that wait are c018 and c019',E.creditIds.join(',')+'|'+cr(20).slice(18).map(x=>x.id).join(','),'c000,c001,c002,c003,c004,c005,c006,c007,c008,c009,c010,c011,c012,c013,c014,c015,c016,c017|c018,c019');
+    s.eq('credit total = 50..67: 18 x 58.5 = 1,053',E.creditsTotal,1053);
+    // nothing lost, nothing twice: taken + waiting = all, and the taken ids are unique
+    const all=mk(40,'p','2026-11-01'),allc=cr(7);
+    const F=P.pbuyCapLines(all,allc);
+    s.eq('taken + waiting = every line (47)',F.items.length+F.credits.length+F.waiting,47);
+    s.eq('no id twice in what is taken',new Set(F.ids.concat(F.creditIds)).size,F.ids.length+F.creditIds.length);
+    s.eq('a max argument is honoured (5)',J(P.pbuyCapLines(mk(8,'p','2026-11-01'),cr(2),5).waiting),'5');
+    s.eq('a bad max falls back to the module cap (18)',P.pbuyCapLines(mk(19,'p','2026-11-01'),[],0).items.length+','+P.pbuyCapLines(mk(19,'p','2026-11-01'),[],'x').items.length,'18,18');
+    s.eq('not arrays: nothing, no throw',J(P.pbuyCapLines(null,undefined)),J({items:[],credits:[],itemsTotal:0,creditsTotal:0,ids:[],creditIds:[],waitingItems:0,waitingCredits:0,waiting:0}));
+    const fz=mk(19,'p','2026-11-01');fz.forEach(Object.freeze);Object.freeze(fz);const fc=cr(2);fc.forEach(Object.freeze);Object.freeze(fc);
+    s.eq('frozen inputs: nothing is modified (a write would throw in strict mode)',P.pbuyCapLines(fz,fc).waiting,3);   // 19 items + 2 credits = 21 lines, cap 18: 3 wait
+    // the sentence
+    s.eq('words: nothing waits -> empty',P.pbuyWaitingText(0,0),'');
+    s.eq('words: 1 purchase',P.pbuyWaitingText(1,0),'1 more purchase waits for the next payslip (one payslip bills at most 18 lines).');
+    s.eq('words: 22 purchases and 1 credit',P.pbuyWaitingText(22,1),'22 more purchases wait and 1 more credit waits for the next payslip (one payslip bills at most 18 lines).');
+    s.eq('words: junk is nothing',P.pbuyWaitingText('x',undefined),'');
+    // open lines (the Record form's warning)
+    const op=[PUR('o1'),PUR('o2',{status:'billed'}),PUR('o3',{status:'void',creditOpen:true,creditAmount:5,finalPrice:5}),PUR('o4',{status:'void',creditOpen:false}),
+      PUR('o5',{employeeId:'e2'}),PUR('o6',{status:'void',creditOpen:true,creditAmount:0,finalPrice:0})];
+    s.eq('open lines of e1: o1 (recorded) + o3 (an open credit); not billed, applied, another person\'s, nor a free purchase\'s zero credit',P.pbuyOpenLines(op,'e1'),2);
+    s.eq('open lines: bad input is 0',P.pbuyOpenLines(null,'e1')+','+P.pbuyOpenLines(op,'')+','+P.pbuyOpenLines(op,5),'0,0,0');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('F1: a FREE purchase (a 100 % grade, finalPrice 0) can be itemised');
+  try{
+    const free=PUR('f1',{unitPrice:1000,qty:2,listTotal:2000,discountPct:100,discount:2000,finalPrice:0});
+    const R=P.pbuySlipItems([free],'e1','2026-11-30');
+    s.eq('itemised, 0 rupees, nothing skipped',[R.items.length,R.itemsTotal,R.skipped.length,R.ids.join()].join(),'1,0,0,f1');
+    s.eq('pbuyLine(1000,2,100) = list 2,000, discount 2,000, pays 0',J(P.pbuyLine(1000,2,100)),J({listTotal:2000,discount:2000,finalPrice:0}));
+    s.eq('due with a free item and nothing else is 0',J(P.pbuyPurchasesDue(0,0,0,0)),'{"due":0,"creditsOffset":0,"refund":0,"ok":true}');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   s.section('pbuyPurchasesDue: credits first reduce the due; the rest is refunded');
@@ -763,7 +816,7 @@ module.exports=async function(){
     const c2={};vm.createContext(c2);vm.runInContext(src,c2);
     s.ok('and then works on its own, with no payroll-policy.js at all',vm.runInContext('pbuyLine(2990,1,15).finalPrice',c2)===2541&&vm.runInContext('pbuyPricing(2990,1,"P2",{P1:10,P2:15,P3:20,P4:25,P5:25}).finalPrice',c2)===2541);
     const API=['PBUY_QTY_MAX','PBUY_BACKDATE_DAYS','PBUY_SNAP_STALE_H','PBUY_ERP_OVERDUE_MS','PBUY_MAX_ITEMS_PER_SLIP','PBUY_NOTE_MAX','PBUY_NAME_MAX','PBUY_GRADES','PBUY_STOCK_WARNS','PBUY_CREATE_FIELDS',
-      'pbuyLine','pbuyDiscountPct','pbuyPricing','pbuyArticleName','pbuyDayOk','pbuyAddDays','pbuySnapDay','pbuyStock','pbuySearch','pbuySlipItems','pbuySlipCredits','pbuyTooMany','pbuyPurchasesDue','pbuyErpLists','pbuyRecordProblems','pbuyBuildRecord'];
+      'pbuyLine','pbuyDiscountPct','pbuyPricing','pbuyArticleName','pbuyDayOk','pbuyAddDays','pbuySnapDay','pbuyStock','pbuySearch','pbuySlipItems','pbuySlipCredits','pbuyTooMany','pbuyCapLines','pbuyOpenLines','pbuyWaitingText','pbuyPurchasesDue','pbuyErpLists','pbuyRecordProblems','pbuyBuildRecord'];
     s.ok('the guarded module.exports exposes every public name ('+API.length+')',API.every(n=>n in P),API.filter(n=>!(n in P)).join());
     s.eq('and nothing else is exported',Object.keys(P).length,API.length);
     s.ok('every documented function is also reachable as a global in the browser shape (function declarations)',['pbuyLine','pbuyStock','pbuySearch','pbuySlipItems','pbuyPurchasesDue'].every(n=>typeof CX[n]==='function'));

@@ -191,6 +191,16 @@ function STUB(){
     api.updateDoc=function(ref,d){return canWrite(ref,d)?w2(ref,d):deny();};
     api.deleteDoc=function(ref){return canWrite(ref,null,true)?w3(ref):deny();};
   }
+  // F4 (Phase D review): window.__DENY_READ = ['employees','payslips',...] makes reads of those top-level collections fail like the rules do
+  // for the fulfilment account (firestore.rules: employees and payslips read is `signedIn() && !isFulfil()`). Unset, nothing changes.
+  if(window.__DENY_READ&&window.__DENY_READ.length){
+    var DR=window.__DENY_READ;
+    var dn=function(){var e=new Error('Missing or insufficient permissions.');e.code='permission-denied';return Promise.reject(e);};
+    var tp=function(p){return String(p||'').split('/')[0];};
+    var g0=api.getDoc,g1=api.getDocs;
+    api.getDoc=function(ref){return DR.indexOf(tp(ref.col))>-1?dn():g0(ref);};
+    api.getDocs=function(q){return DR.indexOf(tp(q.path))>-1?dn():g1(q);};
+  }
   Object.assign(window,api);
   // No service worker in a test: a registered one would serve its own
   // precache over the files under test.
