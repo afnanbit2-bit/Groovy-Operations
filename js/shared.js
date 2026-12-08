@@ -961,9 +961,12 @@ function buildNav(){
     // Phase D: Purchases (employee purchases, js/purchases.js — another SECTION of the same page, typeof-guarded) and Inventory Intel (units
     // only: js/shopify.js hides every money figure for this role; the showPage scope below lets this one page id through).
     const pur=typeof pbuyCanSee==='function'&&pbuyCanSee();
+    // Returns (courier returns received at the warehouse, js/warehouse-returns.js): another SECTION of the same page, typeof-guarded, fails closed.
+    const ret=typeof wrtCanSee==='function'&&wrtCanSee();
     if(sb)sb.innerHTML=`<div class="nav-item on" id="nav-fulfillment" onclick="window.showFulfillTab('analytics')">Courier Performance</div>`
       +(acc?`<div class="nav-item" id="nav-fulfillment-accounts" onclick="window.showFulfillTab('accounts')">Accounts</div>`:'')
       +(pur?`<div class="nav-item" id="nav-fulfillment-purchases" onclick="window.showFulfillTab('purchases')">Purchases</div>`:'')
+      +(ret?`<div class="nav-item" id="nav-fulfillment-returns" onclick="window.showFulfillTab('returns')">Returns</div>`:'')
       +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`;
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1339,10 +1342,12 @@ window.openCsrMoreSheet=function(){
 };
 // Umair's phone More sheet (Phase D): Log (a tab of the fulfilment page) and Inventory Intel (units only for this role).
 window.openFulfillMoreSheet=function(){
-  window.openMobSheet('More',[
-    {iconName:'list',label:'Log',onClick:"window.showFulfillTab('log');window.closeMobSheet()"},
-    {iconName:'shop',label:'Inventory',pageId:'shopify-intel'}
-  ]);
+  const items=[];
+  // Returns (js/warehouse-returns.js) sits first: it is the daily scan job, and the five-button phone bar has no room for a sixth entry.
+  if(typeof wrtCanSee==='function'&&wrtCanSee())items.push({iconName:'box',label:'Returns',onClick:"window.showFulfillTab('returns');window.closeMobSheet()"});
+  items.push({iconName:'list',label:'Log',onClick:"window.showFulfillTab('log');window.closeMobSheet()"});
+  items.push({iconName:'shop',label:'Inventory',pageId:'shopify-intel'});
+  window.openMobSheet('More',items);
 };
 window.openMobSheet=function(title,items){
   const sheet=document.getElementById('mob-sheet');

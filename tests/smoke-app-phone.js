@@ -380,8 +380,20 @@ function DRIVE(){
           if(!mb)pu.push('no More button on the phone nav');
           else{mb.click();await wait(500);
             var sheet=(document.querySelector('.mob-sheet.open,.mob-sheet')||{}).textContent||'';
-            if(!/Log/.test(sheet)||!/Inventory/.test(sheet))pu.push('the More sheet does not offer Log and Inventory: '+sheet.replace(/\s+/g,' ').slice(0,80));
+            if(!/Log/.test(sheet)||!/Inventory/.test(sheet)||!/Returns/.test(sheet))pu.push('the More sheet does not offer Returns, Log and Inventory: '+sheet.replace(/\s+/g,' ').slice(0,80));
             if(typeof window.closeMobSheet==='function')window.closeMobSheet();await wait(300);}
+          // Warehouse returns: the Returns section opens from the sidebar / More sheet route, draws the scan box (thumb-sized), and is measured like any page.
+          var e2=window.__errs.length;
+          window.showFulfillTab('returns');await wait(1100);
+          if(!document.getElementById('wrt-root')||!document.getElementById('wrt-scan'))pu.push('the Returns section did not open (currentPage '+currentPage+')');
+          else{
+            probe().forEach(function(x){pu.push('returns: '+x);});
+            var sc=document.getElementById('wrt-scan').getBoundingClientRect();
+            if(sc.height<44||sc.right>innerWidth+0.5||sc.left<-0.5)pu.push('the scan box is '+Math.round(sc.height)+'px tall or off the screen');
+            var rb=[].slice.call(document.querySelectorAll('#mob-nav .mob-nav-btn.active')).map(function(b){return(b.textContent||'').trim();});
+            if(rb.join('|')!=='More')pu.push('the phone nav lights '+rb.join('|')+' while Returns is open, expected More');
+          }
+          window.__errs.slice(e2).filter(function(e){return!/ERR_|Failed to load resource/.test(e);}).forEach(function(e){pu.push('returns threw: '+e);});
           window.showPage('shopify-intel');await wait(900);
           var mt=document.getElementById('main-content').textContent||'';
           if(/PKR|\bRs[ .\d]|Revenue/.test(mt))pu.push('Inventory Intel shows money to the fulfilment role: '+(/PKR|\bRs[ .\d]|Revenue/.exec(mt)||[''])[0]);

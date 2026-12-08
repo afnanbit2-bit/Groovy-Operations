@@ -6158,6 +6158,83 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
   .pd-rrow .pd-pr-e,.pd-rrow .pd-pr-c{grid-column:1/-1}
 }
 /* project-denim END */
+/* warehouse-returns START (Dec 2026): Returns section of the fulfilment page (js/warehouse-returns.js). Tokens only; every selector is .wrt-. */
+.wrt{max-width:1100px;margin:0 auto;padding:0 0 24px;min-width:0}
+.wrt-head{margin-bottom:12px}
+.wrt-h2{font-size:21px;margin:0 0 4px;color:var(--text)}
+.wrt-h3{font-size:17px;margin:0 0 6px;color:var(--text)}
+.wrt-sub{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.wrt-note{font-size:14px;color:var(--muted);margin:0 0 8px}
+.wrt-btn{min-height:44px;padding:8px 14px;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;font:inherit;font-size:15px;cursor:pointer}
+.wrt-btn:disabled{opacity:.5;cursor:default}
+.wrt-btn-primary{background:var(--dark);color:var(--on-dark);border-color:var(--dark)}
+.wrt-btn-danger{border-color:var(--accent-urgent);color:var(--accent-urgent)}
+.wrt-tog.on{background:var(--dark);color:var(--on-dark);border-color:var(--dark)}
+.wrt-in{min-height:44px;padding:8px 10px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:8px;font:inherit;font-size:15px;min-width:0}
+.wrt-scan{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px}
+.wrt-scan-l{display:block;font-size:14px;color:var(--text);margin-bottom:6px}
+.wrt-scan-row{display:flex;gap:8px;align-items:stretch}
+.wrt-scan-in{flex:1 1 auto;font-size:19px;min-height:52px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:8px;padding:8px 10px;min-width:0}
+.wrt-auto{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:var(--text);min-height:32px}
+.wrt-auto input{width:20px;height:20px;flex:0 0 auto}
+.wrt-banner{border:2px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:12px;min-width:0}
+.wrt-banner-big{font-size:21px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.wrt-banner-small{font-size:14px;color:var(--text);margin-top:4px;overflow-wrap:anywhere}
+.wrt-b-ok{border-color:var(--accent-success);background:var(--accent-success-soft)}
+.wrt-b-warn{border-color:var(--accent-warning);background:var(--accent-warning-soft)}
+.wrt-b-err{border-color:var(--accent-urgent);background:var(--accent-urgent-soft)}
+.wrt-alert{padding:12px;border:1px solid var(--accent-urgent);background:var(--accent-urgent-soft);color:var(--text);border-radius:8px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:14px}
+.wrt-alert-body{overflow-wrap:anywhere}
+.wrt-msg{padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:14px;border:1px solid var(--border);background:var(--surface-2);color:var(--text)}
+.wrt-msg.err{border-color:var(--accent-urgent);background:var(--accent-urgent-soft)}
+.wrt-msg.ok{border-color:var(--accent-success);background:var(--accent-success-soft)}
+.wrt-result{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.wrt-result:has(>.wrt-banner){padding:0;border:0;background:transparent}
+.wrt-kvs{display:grid;gap:2px}
+.wrt-kv{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:14px;min-width:0}
+.wrt-k{color:var(--muted);flex:0 0 120px;max-width:100%}
+.wrt-v{color:var(--text);flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
+.wrt-warn{padding:10px;border:1px solid var(--accent-warning);background:var(--accent-warning-soft);color:var(--text);border-radius:8px;font-size:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wrt-more summary{cursor:pointer;min-height:32px;font-size:14px;color:var(--text)}
+.wrt-more .wrt-in{margin-top:6px;width:100%}
+.wrt-note-in{width:100%;min-height:60px;resize:vertical}
+.wrt-rline{display:grid;grid-template-columns:minmax(0,1fr) 84px 150px;gap:8px;align-items:center;border-top:1px solid var(--border);padding-top:8px}
+.wrt-rline-t{display:flex;flex-direction:column;min-width:0}
+.wrt-rline-n{font-size:14px;color:var(--text);overflow-wrap:anywhere}
+.wrt-rline-m{font-size:13px;color:var(--muted)}
+.wrt-rline-q,.wrt-rline-c{width:100%}
+.wrt-actions{display:flex;flex-wrap:wrap;gap:8px}
+.wrt-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.wrt-tile{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0}
+.wrt-tile-n{font-size:23px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.wrt-tile-l{font-size:13px;color:var(--muted)}
+.wrt-tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.wrt-tab{min-height:44px;padding:8px 16px;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;font:inherit;font-size:15px;cursor:pointer}
+.wrt-tab.on{background:var(--dark);color:var(--on-dark);border-color:var(--dark)}
+.wrt-tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;align-items:center}
+.wrt-q{flex:1 1 200px}
+.wrt-list{display:grid;gap:8px}
+.wrt-row{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) minmax(0,170px) auto;gap:10px;align-items:start;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0}
+.wrt-row-void{border-style:dashed}
+.wrt-c{min-width:0}
+.wrt-cn{font-size:15px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.wrt-c-c{display:flex;flex-wrap:wrap;gap:4px}
+.wrt-chip{display:inline-block;font-size:13px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);background:var(--surface-2);color:var(--text)}
+.wrt-chip-denim{border-color:var(--cat-boards);background:var(--cat-boards-soft)}
+.wrt-chip-warn{border-color:var(--accent-warning);background:var(--accent-warning-soft)}
+.wrt-chip-void{border-style:dashed}
+.wrt-voidbox{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wrt-voidbox .wrt-in{flex:1 1 220px}
+.wrt-empty{padding:16px;text-align:center;color:var(--muted);font-size:14px}
+@media (max-width:640px){
+  .wrt-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wrt-row{grid-template-columns:minmax(0,1fr) auto}
+  .wrt-row .wrt-c-b,.wrt-row .wrt-c-c{grid-column:1/-1}
+  .wrt-rline{grid-template-columns:minmax(0,1fr) 78px}
+  .wrt-rline-c{grid-column:1/-1}
+  .wrt-k{flex:1 1 100%}
+}
+/* warehouse-returns END */
 
 /* payroll-phase-b START */
 /* Payroll Phase B (js/payroll-individual.js, js/payslip-screen.js): the Due and All staff tabs, the paid-through strip, the payslip screen. Tokens only.
