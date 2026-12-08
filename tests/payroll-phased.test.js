@@ -496,6 +496,29 @@ module.exports=async function(){
         s.ok('the refusal names the cap',/18/.test(pd.message||''));
       }
     }
+    // R2-2 (round 2): a purchase recorded AFTER the draft was saved can leave the oldest 18 untouched and still make "N more wait" wrong.
+    // Approving the stale draft is refused as 'changed'; the re-save then says the right count.
+    for(const kind of (HAVE_PBUI?['double','real']:['double'])){
+      for(const [n0,wait0] of [[19,1],[18,0]]){
+        const x=mkW({ext:kind,employees:[e],purchases:mkList(n0),policy:NOVPOL});
+        const r=await x.save('e1','2026-11-01');
+        s.eq(kind+': '+n0+' purchases: the draft says '+wait0+' wait',J(r.slip.deductionDetail.purchases.waiting===undefined?0:r.slip.deductionDetail.purchases.waiting.items),String(wait0));
+        // a NEWER purchase (later date than all of them): the oldest 18 are the same ones
+        x.db.put('employee_purchases/'+EID(1000+n0),strip(PUR(EID(1000+n0),'e1','2026-11-09',100+n0,1,0)));
+        const ap=await x.F.pindApprove(r.id,{expectedRev:r.rev});
+        s.eq(kind+': a newer purchase was recorded after the draft ('+n0+' before): approve is refused as changed, still a draft',[ap.ok,ap.code,x.slip(r.id).status].join(),'false,changed,draft');
+        s.ok(kind+': the refusal is the existing message',/purchases due on this payslip changed/.test(ap.message||''));
+        const r2=await x.save('e1','2026-11-01');
+        s.eq(kind+': the re-save lists the same oldest 18 and now says '+(wait0+1)+' wait',[J(r2.slip.purchaseIds),r2.slip.deductionDetail.purchases.waiting.items].join('|'),J(mkList(18).map(p=>p._id))+'|'+(wait0+1));
+        const ap2=await x.F.pindApprove(r2.id,{expectedRev:r2.rev});
+        s.eq(kind+': and then it approves',[ap2.ok,ap2.status].join(),'true,approved');
+      }
+      // nothing changed in between: approve still works (the waiting count is compared, not just present)
+      const y=mkW({ext:kind,employees:[e],purchases:mkList(21),policy:NOVPOL});
+      const ry=await y.save('e1','2026-11-01');
+      const ay=await y.F.pindApprove(ry.id,{expectedRev:ry.rev});
+      s.eq(kind+': 21 purchases, nothing recorded since: approves (waiting 3 equals waiting 3)',[ay.ok,J(ry.slip.deductionDetail.purchases.waiting)].join('|'),'true|{"items":3,"credits":0}');
+    }
   }catch(e){s.ok('cap section ran: '+e.message,false);console.log(e.stack);}
 
   s.section('a FREE purchase (finalPrice 0, a 100 % grade) can be itemised, saved, approved and paid (F1)');
@@ -523,6 +546,17 @@ module.exports=async function(){
         PUR('EP-20261201-00000002','e1','2026-11-06',2000,1,0)]});
       const sz=await z.save('e1','2026-11-01',{},{approve:true});
       s.eq(kind+': a free purchase voided after billing leaves an inert zero credit: the payslip still saves and approves, itemising only the real purchase',[sz.ok,sz.ok?J(sz.slip.creditIds):sz.code,sz.ok?sz.slip.purchasingDeduction:''].join('|'),'true|[]|2000');
+      // round-2 addendum (e): the pending count behind 'earlier-unpaid' ignores that same inert zero credit (a real open credit and a recorded purchase DO count)
+      {
+        const pz=await z.F.pindPurPending('e1','2026-11-30');
+        s.eq(kind+': pindPurPending: the recorded purchase counts, the zero credit does not (1, not 2)',pz&&pz.pending,1);
+        const zc=mkW({ext:kind,employees:[e],policy:{payrollStartDate:'2026-11-01'},purchases:[Object.assign(FREE('EP-20261201-00000001','2026-11-05'),{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:0,billedOnPayslip:'s0',voidedAt:5})]});
+        const pc=await zc.F.pindPurPending('e1','2026-11-30');
+        s.eq(kind+': pindPurPending: ONLY a zero credit is open: nothing is pending (so no earlier-unpaid)',pc&&pc.pending,0);
+        const zr=mkW({ext:kind,employees:[e],policy:{payrollStartDate:'2026-11-01'},purchases:[Object.assign(PUR('EP-20261201-00000003','e1','2026-11-05',2000,1,0),{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:2000,billedOnPayslip:'s0',voidedAt:5})]});
+        const pr=await zr.F.pindPurPending('e1','2026-11-30');
+        s.eq(kind+': pindPurPending: a real open credit does count',pr&&pr.pending,1);
+      }
     }
     // the core itself accepts a 0-rupee line
     const r=slipC(EMP({payCycle:'fortnightly'}),{purchases:{items:[ITEM(FREE('p1'))],credits:[]}},{},P('fortnightly','2026-12-01'));
@@ -531,6 +565,16 @@ module.exports=async function(){
     s.ok('but a NEGATIVE final price is still a problem (purchases-invalid)',r2.problems.some(q=>q.code==='purchases-invalid'));
     const r3=slipC(EMP({payCycle:'fortnightly'}),{purchases:{items:[Object.assign(ITEM(FREE('p1')),{finalPrice:5})],credits:[]}},{},P('fortnightly','2026-12-01'));
     s.ok('and a final price that is not list - discount is still a problem',r3.problems.some(q=>q.code==='purchases-invalid'));
+    // round-2 addendum (k): the "lines left for the next payslip" counts are whole numbers >= 0 (they are printed on a payslip); anything else is refused
+    {
+      const badOf=x=>JSON.parse(C.run('JSON.stringify(_pcorePurIn('+J(x)+').bad)'));
+      const okIn=C.run('JSON.stringify(_pcorePurIn({items:[],credits:[],waitingItems:3,waitingCredits:0}))');
+      s.ok('_pcorePurIn: waiting counts 3 and 0 are accepted and carried',/"waitingItems":3,"waitingCredits":0,"bad":\[\]/.test(okIn),okIn);
+      [['waitingItems',-1],['waitingItems',1.5],['waitingItems','2'],['waitingCredits',-1],['waitingCredits',0.5],['waitingCredits',null]].forEach(([k,v])=>{
+        const b=badOf(Object.assign({items:[],credits:[]},{[k]:v}));
+        s.ok('_pcorePurIn: '+k+' = '+J(v)+' is refused (a negative, fractional or non-number count)',b.length===1&&/left for the next payslip/.test(b[0]),J(b));
+      });
+    }
   }catch(e){s.ok('free-purchase section ran: '+e.message,false);console.log(e.stack);}
 
   s.section('approve what you saw: the purchase figures are judged, even when the screen had none');

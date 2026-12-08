@@ -189,7 +189,12 @@ function pindPurDiffers(slip,plan){
   const same=(a,b)=>{if(a.length!==b.length)return false;const x=a.slice().sort(),y=b.slice().sort();return x.every((v,i)=>v===y[i]);};
   if(!same(slip.purchaseIds,plan.ids)||!same(slip.creditIds,plan.creditIds))return true;
   const pp=slip.deductionDetail&&slip.deductionDetail.purchases?slip.deductionDetail.purchases:{};
-  return Number(pp.itemsTotal)!==plan.ctx.itemsTotal||Number(pp.creditsTotal)!==plan.ctx.creditsTotal;
+  if(Number(pp.itemsTotal)!==plan.ctx.itemsTotal||Number(pp.creditsTotal)!==plan.ctx.creditsTotal)return true;
+  // R2-2 (round 2): the lines left for the NEXT payslip are part of what this one says ("2 more purchases wait"). A purchase recorded after the
+  // draft was saved can leave the oldest 18 untouched and still make that sentence wrong, so a changed waiting count is a change too. A payslip
+  // that stored no `waiting` has none (it is stored only when above 0).
+  const w=pp.waiting&&typeof pp.waiting==='object'?pp.waiting:{};
+  return (Number(w.items)||0)!==(Number(plan.waitingItems)||0)||(Number(w.credits)||0)!==(Number(plan.waitingCredits)||0);
 }
 
 // Attendance over the COUNTED days only, read fresh from the source EVERY time (never a result with a day that could not be read, and
