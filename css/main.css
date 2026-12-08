@@ -6403,6 +6403,12 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 .pbuy-hits:empty{display:none}
 .pbuy-hit{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;padding:9px 11px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);font-family:inherit;font-size:14px;cursor:pointer;min-height:44px}
 .pbuy-hit:hover,.pbuy-hit.first{border-color:var(--text)}
+.pbuy-hit-off,.pbuy-hit-off:hover{background:var(--surface-2);cursor:not-allowed;border-style:dashed;border-color:var(--border)}
+.pbuy-hit-t small.pbuy-why-row{color:var(--text)}
+.pbuy-count{font-size:13px;font-weight:700;color:var(--muted);margin:2px 2px 0}
+.pbuy-emplist{display:flex;flex-direction:column;gap:4px;max-height:min(280px,42vh);overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+.pbuy-why{font-size:13px;color:var(--muted);margin:6px 2px 0;line-height:1.45;overflow-wrap:anywhere}
+.pbuy-why:empty{display:none}
 .pbuy-hit-t{min-width:0;overflow-wrap:anywhere}
 .pbuy-hit-t b{display:block;font-weight:600}
 .pbuy-hit-t small,.pbuy-picked-t small{display:block;font-size:13px;color:var(--muted);margin-top:1px;overflow-wrap:anywhere}

@@ -4905,6 +4905,35 @@ const FRAGMENTS={
     _pbuyNeed(d,[/No article matches/],'Record form (no hit)');
     return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+a+'<hr>'+b+'<hr>'+c+'<hr>'+d);
   },
+  // Employee purchases fix round (Dec 2026): the EMPLOYEE PICKER as Umair sees it: the whole active directory in a scrolling list with its "N of M staff" count line,
+  // people without a grade shown DISABLED with the reason (one with a very long name), the exclusion lines (no grade, former staff, a small directory), a search
+  // with a match count and a "nobody matches" line, the Price step saying WHY (no grade) and the reason written under the disabled Record button.
+  'employee purchases — the employee picker, disabled rows and reasons':()=>{
+    const app=_pbuyApp('umair');
+    _pbuySeedForm(app);
+    const D=(id,name,dep,des,g,act)=>({employeeId:id,name,department:dep,designation:des,grade:g,active:act!==false});
+    const dir=[D('p1','Alamgir Hussain','Cutting','Master Cutting','P2'),D('p2','Muhammad Kashif','Operations','Cutting Incharge','P3'),D('p3','Abdul Hameed','Stitching','Operator','P1'),
+      D('p4','Ghulam Mustafa Khan','Packing','Packer','P4'),D('p5','Ayan Farhan','Store','Helper',''),
+      D('p6','Zainab With A Very Long Name That Has To Wrap Onto Several Lines Of The Disabled Row Without Pushing Anything Sideways','Stitching And Finishing Department Of The Main Factory','Senior Quality Controller (Night Shift)','Grade 3'),
+      D('p7','Former Person','Ops','Packer','P3',false),D('p8','Daniyal Tufail','Marketing','Lead','P5')];
+    for(let i=0;i<8;i++)dir.push(D('q'+i,'Staff Member '+String.fromCharCode(65+i),'Ops','Packer','P3'));
+    app.run("_pbuy.dir={state:'ok',rows:"+JSON.stringify(dir)+",err:''};_pbuy.form=Object.assign(_pbuyNewForm(),{variantId:'101',qty:'1',empQ:''});1");
+    const a=_pbuyPage(app);
+    _pbuyNeed(a,[/pbuy-count/,/15 of 15 staff/,/pbuy-hit-off/,/disabled/,/No grade set, so no staff price/,/2 staff have no grade, so no staff price/,/1 former employee is not listed/,/Pick an employee/,/Record purchase is off/],'employee picker (everyone)');
+    app.run("_pbuy.form=Object.assign(_pbuyNewForm(),{variantId:'101',qty:'1',empQ:'h'});1");
+    const b=_pbuyPage(app);
+    _pbuyNeed(b,[/of 15 staff match “h”/,/Hameed/],'employee picker (searched)');
+    app.run("_pbuy.form=Object.assign(_pbuyNewForm(),{variantId:'101',qty:'1',empQ:'zzzz'});1");
+    const c=_pbuyPage(app);
+    _pbuyNeed(c,[/Nobody matches “zzzz”/,/0 of 15 staff match/],'employee picker (no match)');
+    app.run("_pbuy.form=Object.assign(_pbuyNewForm(),{variantId:'101',qty:'2',empId:'p6'});1");
+    const d=_pbuyPage(app);
+    _pbuyNeed(d,[/has no grade set, so no staff price: set it in Employees &gt; Pay structure|has no grade set, so no staff price: set it in Employees > Pay structure/,/Record purchase is off/],'price step without a grade');
+    app.run("_pbuy.dir={state:'ok',rows:"+JSON.stringify(dir.slice(0,3))+",err:''};_pbuy.form=Object.assign(_pbuyNewForm(),{variantId:'101',qty:'1',empQ:''});1");
+    const e=_pbuyPage(app);
+    _pbuyNeed(e,[/has only 3 people/,/Rebuild staff directory/],'a small directory');
+    return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+a+'<hr>'+b+'<hr>'+c+'<hr>'+d+'<hr>'+e);
+  },
   // ...the Recent tab as an OWNER: every status chip, a credit open and one applied, the "Put stock back in ERP" chip, a long name wrapped, the leavers' warning, the
   // offline-copy and capped warnings, the Void box open on a purchase (with the credit text for a billed one), a refused read, and an empty list.
   'employee purchases — Recent purchases (owner)':()=>{

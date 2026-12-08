@@ -107,16 +107,16 @@ let _pbuy={
   tab:'record',
   prod:{state:'idle',rows:null,err:'',at:0},       // shopify_products where status == 'active'
   snap:{state:'idle',doc:null,day:'',err:''},        // the latest inventory snapshot (state: idle | loading | ok | none | error)
-  dir:{state:'idle',rows:null,err:''},               // staff_directory
+  dir:{state:'idle',rows:null,err:'',fromCache:false}, // staff_directory (fromCache: only an offline copy answered, so the list may be incomplete)
   ladder:{state:'idle',ladder:null,err:''},          // hrm_discounts/current
   list:{state:'idle',rows:[],err:'',truncated:false,fromCache:false,at:0},
-  form:null,hits:[],ehits:[],
+  form:null,hits:[],ehits:[],   // ehits is no longer read: the employee list is derived at every paint (a list cached while the directory was still loading read 'Nobody matches')
   open:{empId:'',n:null,state:'idle'},                // how many open lines the chosen person already has (the cap warning; never blocks)
   filt:{person:'',status:'all',from:'',to:''},
   voidId:'',voidReason:'',busy:'',msg:null,
   loading:{},bellDay:''
 };
-function _pbuyNewForm(){return{id:_pbuyNewId(Date.now()),variantId:'',q:'',qty:'1',empId:'',empQ:'',date:_pbuyPktDay(Date.now()),note:''};}
+function _pbuyNewForm(){return{id:_pbuyNewId(Date.now()),variantId:'',pickPrice:null,q:'',qty:'1',empId:'',empQ:'',date:_pbuyPktDay(Date.now()),note:''};}
 function _pbuyForm(){if(!_pbuy.form)_pbuy.form=_pbuyNewForm();return _pbuy.form;}
 
 // ── loaders (none can reject) ────────────────────────────────────────────────────────────────────────────────────────────
@@ -144,7 +144,7 @@ function pbuyLoadDirectory(force){
     try{
       const snap=await _pbuyRace(getDocs(collection(db,'staff_directory')),PBUY_READ_MS);
       const rows=[];snap.docs.forEach(d=>{const x=d.data();if(x&&typeof x==='object')rows.push(Object.assign({},x,{employeeId:String(x.employeeId||d.id),_id:d.id}));});
-      _pbuy.dir={state:'ok',rows,err:''};
+      _pbuy.dir={state:'ok',rows,err:'',fromCache:!!(snap&&snap.metadata&&snap.metadata.fromCache)};
     }catch(e){_pbuy.dir={state:'error',rows:null,err:_pbuyErrText('staff_directory',e)};}
   });
 }
@@ -529,7 +529,7 @@ function _pbuyRepaint(){
 }
 function _pbuyPaintRecordBits(){
   _pbuySet('pbuy-notes',_pbuyNotesHTML());_pbuySet('pbuy-hits',_pbuyHitsHTML());_pbuySet('pbuy-picked',_pbuyPickedHTML());
-  _pbuySet('pbuy-ehits',_pbuyEmpHitsHTML());_pbuySet('pbuy-sum',_pbuySumHTML());_pbuySet('pbuy-msg',_pbuyMsgHTML());
+  _pbuySet('pbuy-ehits',_pbuyEmpHitsHTML());_pbuySet('pbuy-sum',_pbuySumHTML());_pbuySet('pbuy-msg',_pbuyMsgHTML());_pbuyGoState();
 }
 function _pbuyStockOf(v){
   if(!_pbuyHaveCore()||!v)return null;
@@ -573,22 +573,71 @@ function _pbuyPickedHTML(){
     +'<div class="pbuy-picked-m">'+_pbuyRs(v.price)+' '+_pbuyStockChip(v)+'</div>'
     +'<button type="button" class="btn-outline pbuy-small" onclick="window.pbuyPick(\'\')">Change</button></div>';
 }
+// ── the employee picker ───────────────────────────────────────────────────────────────────────────────────────────────────
+// Everything is DERIVED from the directory at every paint: nothing is cached, so typing before the directory finished loading, or a reload
+// while the box holds text, can never leave a stale "Nobody matches". Who is listed: every ACTIVE entry of staff_directory (nobody is dropped
+// silently: the count line, and a line for each kind of exclusion, say how many and why). Who can be picked: those with a grade the discount
+// ladder knows (P1..P5); the others are shown disabled with the reason. The grade itself is never printed.
+const PBUY_DIR_FEW=10;        // a directory with fewer active people than this is probably not complete (a hint, not a rule)
+const PBUY_EMP_LIST_CAP=120;  // rows drawn at most (the list scrolls); the count line still says how many matched
+function _pbuyGradeOk(e){
+  if(!e||typeof e.grade!=='string'||!e.grade)return false;
+  return typeof PBUY_GRADES!=='undefined'?PBUY_GRADES.indexOf(e.grade)>=0:true;
+}
+function _pbuyNorm(x){return String(x==null?'':x).toLowerCase().replace(/\s+/g,' ').trim();}
+function _pbuyEmpPool(){
+  const all=Array.isArray(_pbuy.dir.rows)?_pbuy.dir.rows:[];
+  const usable=all.filter(e=>e&&typeof e.employeeId==='string'&&_PBUY_EMP_RE.test(e.employeeId));
+  const active=usable.filter(e=>e.active===true);
+  return{total:all.length,active,former:usable.length-active.length,noGrade:active.filter(e=>!_pbuyGradeOk(e)).length};
+}
+// Every word typed must be found somewhere in name, department or designation, in any case. Names that contain the whole text come first.
+function _pbuyEmpMatches(pool,qRaw){
+  const q=_pbuyNorm(qRaw),words=q?q.split(' '):[];
+  const hit=pool.active.filter(e=>{
+    if(!words.length)return true;
+    const hay=_pbuyNorm([e.name,e.department,e.designation].join(' '));
+    return words.every(w=>hay.indexOf(w)>=0);
+  });
+  const nm=e=>_pbuyNorm(e.name);
+  return hit.sort((a,b)=>{
+    const ra=q&&nm(a).indexOf(q)>=0?0:1,rb=q&&nm(b).indexOf(q)>=0?0:1;
+    return ra-rb||String(a.name||'').localeCompare(String(b.name||''));
+  });
+}
+const _PBUY_NOGRADE_WHY='No grade set, so no staff price. Set a grade in Employees > Pay structure.';
 function _pbuyEmpHitsHTML(){
   const f=_pbuyForm();
-  if(f.empId||!f.empQ.trim())return '';
-  if(_pbuy.dir.state!=='ok')return '';
-  if(!_pbuy.ehits.length)return '<div class="pbuy-nohit">Nobody matches “'+_pbuyEsc(f.empQ)+'”.</div>';
-  return _pbuy.ehits.map(e=>{
-    if(!_PBUY_EMP_RE.test(e.employeeId))return '';
-    return '<button type="button" class="pbuy-hit" onclick="window.pbuyEmpPick(\''+_pbuyEsc(e.employeeId)+'\')"><span class="pbuy-hit-t"><b>'+_pbuyEsc(e.name||'')+'</b><small>'
-      +_pbuyEsc([e.department,e.designation].filter(Boolean).join(' · '))+'</small></span></button>';
-  }).join('');
+  if(f.empId)return '';
+  if(_pbuy.dir.state==='idle'||_pbuy.dir.state==='loading')return '<div class="pbuy-muted">Loading the staff directory…</div>';
+  if(_pbuy.dir.state!=='ok')return '<div class="pbuy-nohit">The staff list could not be read, so nobody can be chosen yet. Press Retry above.</div>';
+  const pool=_pbuyEmpPool(),hits=_pbuyEmpMatches(pool,f.empQ),q=f.empQ.trim();
+  const out=[];
+  out.push('<div class="pbuy-count" role="status">'+hits.length+' of '+pool.active.length+' staff'+(q?' match “'+_pbuyEsc(f.empQ.trim())+'”':'')+'</div>');
+  if(!hits.length)out.push('<div class="pbuy-nohit">'+(q?'Nobody matches “'+_pbuyEsc(f.empQ)+'”.':'Nobody is listed in the staff directory.')+'</div>');
+  else out.push('<div class="pbuy-emplist">'+hits.slice(0,PBUY_EMP_LIST_CAP).map(e=>{
+    const sub=_pbuyEsc([e.department,e.designation].filter(Boolean).join(' · '));
+    if(!_pbuyGradeOk(e))return '<button type="button" class="pbuy-hit pbuy-hit-off" disabled aria-disabled="true" title="'+_pbuyEsc(_PBUY_NOGRADE_WHY)+'"><span class="pbuy-hit-t"><b>'+_pbuyEsc(e.name||'')+'</b><small>'+sub
+      +'</small><small class="pbuy-why-row">'+_pbuyEsc(_PBUY_NOGRADE_WHY)+'</small></span><span class="pbuy-hit-m"><span class="acct-chip warn">⚠ No grade</span></span></button>';
+    return '<button type="button" class="pbuy-hit" onclick="window.pbuyEmpPick(\''+_pbuyEsc(e.employeeId)+'\')"><span class="pbuy-hit-t"><b>'+_pbuyEsc(e.name||'')+'</b><small>'+sub+'</small></span></button>';
+  }).join('')+'</div>');
+  if(hits.length>PBUY_EMP_LIST_CAP)out.push('<div class="pbuy-muted">Only the first '+PBUY_EMP_LIST_CAP+' are drawn: type more of the name.</div>');
+  if(pool.noGrade>0)out.push('<div class="pbuy-muted">'+pool.noGrade+(pool.noGrade===1?' person has':' staff have')+' no grade, so no staff price: set a grade in Employees &gt; Pay structure.</div>');
+  if(pool.former>0)out.push('<div class="pbuy-muted">'+pool.former+(pool.former===1?' former employee is':' former employees are')+' not listed (no longer active).</div>');
+  if(_pbuy.dir.fromCache)out.push('<div class="pbuy-muted">This list came from a saved copy on this device and may be missing people. <button type="button" class="btn-sm" onclick="window.pbuyReload()">Reload</button></div>');
+  if(pool.active.length<PBUY_DIR_FEW){
+    const own=typeof sdCanRebuild==='function'&&sdCanRebuild()&&typeof window!=='undefined'&&typeof window.sdRebuildOpen==='function';
+    out.push('<div class="pbuy-muted">The staff directory has only '+pool.active.length+(pool.active.length===1?' person':' people')+'. If others are missing, owners rebuild it in Employees &gt; Rebuild staff directory.'
+      +(own?' <button type="button" class="btn-sm" onclick="window.sdRebuildOpen()">Rebuild now</button>':'')+' <button type="button" class="btn-sm" onclick="window.pbuyReload()">Reload</button></div>');
+  }
+  return out.join('');
 }
 // The quote the form shows: list price, the staff discount in percent (never the grade) and what the person pays. null = cannot be worked out (and why).
 function _pbuyQuote(){
   const f=_pbuyForm(),v=f.variantId?_pbuyVariantOf(f.variantId):null,e=f.empId?_pbuyEmpOf(f.empId):null;
-  if(!v)return{why:'Choose an article.'};
-  if(!e)return{why:'Choose the employee.'};
+  if(!v&&!e)return{why:'Choose an article (step 1) and an employee (step 3) to see the staff price.'};
+  if(!v)return{why:'Choose an article (step 1) to see the staff price.'};
+  if(!e)return{why:'Pick an employee (step 3) to see the staff price.'};
   if(e.active!==true)return{why:'This person is no longer active — a purchase cannot be recorded for them.'};
   if(_pbuy.ladder.state==='loading'||_pbuy.ladder.state==='idle')return{why:'Reading the staff discount…'};
   if(_pbuy.ladder.state!=='ok')return{why:_pbuy.ladder.err||'The staff discount could not be read.'};
@@ -597,16 +646,24 @@ function _pbuyQuote(){
   const qty=/^[0-9]{1,3}$/.test(String(f.qty).trim())?Number(String(f.qty).trim()):NaN;
   if(!(qty>=1&&qty<=qMax))return{why:'Quantity must be a whole number from 1 to '+qMax+'.'};
   if(typeof v.price==='number'&&Math.floor(v.price)!==v.price)return{why:"This article's price is not a whole number of rupees, so it cannot be recorded."};
-  if(typeof e.grade!=='string'||!e.grade)return{why:'This person has no grade yet, so no staff discount can be worked out.'};
+  if(!_pbuyGradeOk(e))return{why:(e.name||'This person')+' has no grade set, so no staff price: set it in Employees > Pay structure.'};
   const m=pbuyPricing(v.price,qty,e.grade,_pbuy.ladder.ladder);
   if(!m)return{why:'The price could not be worked out (check the quantity and that a staff discount is set for this person).'};
   return{m,qty,unitPrice:v.price};
 }
+// Why the Record button is off, in one line under it (empty while it is live).
+function _pbuyGoWhyHTML(){
+  if(_pbuy.busy)return 'Saving…';
+  const q=_pbuyQuote();
+  return q.m?'':'Record purchase is off: '+_pbuyEsc(q.why);
+}
 function _pbuySumHTML(){
   const q=_pbuyQuote();
   if(!q.m)return '<div class="pbuy-sum muted">'+_pbuyEsc(q.why)+'</div>';
-  const m=q.m;
-  return '<div class="pbuy-sum"><div class="pbuy-sum-r"><span>List price</span><b>'+_pbuyRs(m.listTotal)+'</b></div>'
+  const m=q.m,f=_pbuyForm();
+  const moved=(typeof f.pickPrice==='number'&&typeof q.unitPrice==='number'&&f.pickPrice!==q.unitPrice)
+    ?'<div class="pbuy-err" role="status">The list price changed from '+_pbuyRs(f.pickPrice)+' to '+_pbuyRs(q.unitPrice)+' since you chose this article. The price below is the new one.</div>':'';
+  return moved+'<div class="pbuy-sum"><div class="pbuy-sum-r"><span>List price</span><b>'+_pbuyRs(m.listTotal)+'</b></div>'
     +'<div class="pbuy-sum-r"><span>Staff discount '+_pbuyEsc(m.discountPct)+' %</span><b>− '+_pbuyRs(m.discount)+'</b></div>'
     +'<div class="pbuy-sum-r pbuy-sum-t"><span>Employee pays</span><b>'+_pbuyRs(m.finalPrice)+'</b></div></div>';
 }
@@ -644,7 +701,8 @@ function _pbuyRecordHTML(){
     +'<div class="pbuy-h">3 · Employee</div>'
     +(emp?'<div class="pbuy-picked"><div class="pbuy-picked-t"><b>'+_pbuyEsc(emp.name||'')+'</b><small>'+_pbuyEsc([emp.department,emp.designation].filter(Boolean).join(' · '))+'</small></div>'
         +'<button type="button" class="btn-outline pbuy-small" onclick="window.pbuyEmpPick(\'\')">Change</button></div>'
-      :'<input id="pbuy-e" class="pbuy-in" type="search" autocomplete="off" placeholder="Type the employee\'s name" value="'+_pbuyEsc(f.empQ)+'" oninput="window.pbuyEmpInput(this.value)">')
+      :'<input id="pbuy-e" class="pbuy-in" type="search" autocomplete="off" placeholder="Type part of the employee\'s name" value="'+_pbuyEsc(f.empQ)+'" oninput="window.pbuyEmpInput(this.value)" '
+        +'onkeydown="if(event.key===\'Enter\'){event.preventDefault();window.pbuyEmpEnter();}">')
     +'<div id="pbuy-ehits" class="pbuy-hits">'+_pbuyEmpHitsHTML()+'</div>'
     +'<div id="pbuy-open">'+_pbuyOpenWarnHTML()+'</div>'
     +'<div class="pbuy-h">4 · Price</div>'
@@ -654,6 +712,7 @@ function _pbuyRecordHTML(){
     +'<label class="pbuy-lab">Note (optional)<input id="pbuy-note" class="pbuy-in" type="text" maxlength="200" value="'+_pbuyEsc(f.note)+'" oninput="window.pbuyNote(this.value)"></label></div>'
     +'<div id="pbuy-msg" role="status">'+_pbuyMsgHTML()+'</div>'
     +'<button type="button" id="pbuy-go" class="btn-primary pbuy-go" '+(q.m&&!_pbuy.busy?'':'disabled')+' onclick="window.pbuySubmit()">Record purchase</button>'
+    +'<div id="pbuy-why" class="pbuy-why" role="status">'+_pbuyGoWhyHTML()+'</div>'
     +'<div class="pbuy-foot">Stock is only a warning: nothing here updates Shopify or the ERP. After recording, Umair deducts the stock in the ERP and confirms it under “ERP stock”.</div>'
     +'</div>';
 }
@@ -800,6 +859,8 @@ window.pbuySearchEnter=function(){
 window.pbuyPick=function(id){
   const f=_pbuyForm();
   f.variantId=(typeof id==='string'&&_PBUY_VAR_RE.test(id)&&_pbuyVariantOf(id))?id:'';
+  const pv=f.variantId?_pbuyVariantOf(f.variantId):null;
+  f.pickPrice=pv&&typeof pv.price==='number'?pv.price:null;
   if(f.variantId){f.q='';_pbuy.hits=[];}
   _pbuy.msg=null;
   _pbuyRepaintForm();
@@ -808,18 +869,28 @@ function _pbuyRepaintForm(){const b=document.getElementById('fulfill-body');if(b
 window.pbuyQty=function(v){_pbuyForm().qty=String(v==null?'':v);_pbuy.msg=null;_pbuySet('pbuy-sum',_pbuySumHTML());_pbuyGoState();};
 window.pbuyEmpInput=function(v){
   const f=_pbuyForm();f.empQ=String(v==null?'':v);
-  const q=f.empQ.trim().toLowerCase();
-  _pbuy.ehits=(_pbuy.dir.state==='ok'&&q)?(_pbuy.dir.rows||[]).filter(e=>e.active===true&&_PBUY_EMP_RE.test(e.employeeId)&&
-    [e.name,e.department,e.designation].join(' ').toLowerCase().indexOf(q)>=0).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))).slice(0,8):[];
   _pbuySet('pbuy-ehits',_pbuyEmpHitsHTML());
 };
 window.pbuyEmpPick=function(id){
   const f=_pbuyForm();
   const e=(typeof id==='string'&&_PBUY_EMP_RE.test(id))?_pbuyEmpOf(id):null;
-  f.empId=e&&e.active===true?id:'';f.empQ='';_pbuy.ehits=[];_pbuy.msg=null;
+  _pbuy.msg=null;
+  if(e&&e.active===true&&!_pbuyGradeOk(e)){   // shown in the list but disabled: a call that gets here anyway is refused out loud
+    _pbuy.msg={kind:'err',text:(e.name||'This person')+': '+_PBUY_NOGRADE_WHY};
+    _pbuySet('pbuy-msg',_pbuyMsgHTML());
+    return;
+  }
+  f.empId=e&&e.active===true?id:'';f.empQ='';
   _pbuy.open={empId:'',n:null,state:'idle'};
   _pbuyRepaintForm();
   if(f.empId)_pbuyLoadOpenFor(f.empId);
+};
+// Enter in the employee box picks the person when exactly ONE can be picked; with several it does nothing (it never chooses for you).
+window.pbuyEmpEnter=function(){
+  const f=_pbuyForm();
+  if(f.empId||_pbuy.dir.state!=='ok'||!f.empQ.trim())return;
+  const hits=_pbuyEmpMatches(_pbuyEmpPool(),f.empQ);
+  if(hits.length===1)window.pbuyEmpPick(String(hits[0].employeeId));
 };
 // F2: warn on the Record form when the person already has as many open lines (recorded purchases + unapplied credits) as one payslip can bill.
 // A SERVER read, never blocks and never fails the form: a failed read simply shows no warning.
@@ -839,7 +910,7 @@ function _pbuyOpenWarnHTML(){
 }
 window.pbuyDate=function(v){_pbuyForm().date=String(v==null?'':v);_pbuy.msg=null;_pbuySet('pbuy-msg','');};
 window.pbuyNote=function(v){_pbuyForm().note=String(v==null?'':v);};
-function _pbuyGoState(){const b=document.getElementById('pbuy-go');if(b)b.disabled=!(_pbuyQuote().m&&!_pbuy.busy);}
+function _pbuyGoState(){const b=document.getElementById('pbuy-go');if(b)b.disabled=!(_pbuyQuote().m&&!_pbuy.busy);_pbuySet('pbuy-why',_pbuyGoWhyHTML());}
 window.pbuySubmit=async function(){
   if(!pbuyCanSee()||_pbuy.busy)return null;
   const f=_pbuyForm(),q=_pbuyQuote();
