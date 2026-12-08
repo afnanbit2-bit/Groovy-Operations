@@ -653,7 +653,8 @@ window.hrmViewEmployee=function(id){
       <div class="hrm-kv"><span class="k">Pay Cycle</span><span class="v">${HRM_PAY_CYCLES[_payCycleOf(e)].label}</span></div>
       <div class="hrm-kv"><span class="k">On payroll</span><span class="v">${_onPayrollOf(e)?'Yes':'No'}</span></div>
       <div class="hrm-kv"><span class="k">Grade</span><span class="v">${_hrmEsc(e.paygrade||'—')}</span></div>
-      ${_payTypeOf(e)==='piece'?`<div class="hrm-kv"><span class="k">Reference income</span><span class="v">${_HRM_REF_INCOME_NOTE}</span></div>`:''}
+      ${_payTypeOf(e)==='piece'?`<div class="hrm-kv"><span class="k">Reference income</span><span class="v">${typeof ppieceReferenceViewHTML==='function'?ppieceReferenceViewHTML(e):_HRM_REF_INCOME_NOTE}</span></div>`:''}
+      ${_payTypeOf(e)==='piece'&&typeof ppieceAliasViewHTML==='function'?ppieceAliasViewHTML(e):''}
     </div>
     <div class="hrm-section-title">Increment History</div>
     <div>${logs.length?logs.map(_hrmIncLogRow).join(''):'<div class="empty" style="padding:14px">No increments recorded yet.</div>'}</div>
@@ -757,7 +758,8 @@ function _hrmPayStructureFormHTML(e){
       <div class="field"><label>On payroll</label>
         <label style="display:flex;align-items:center;gap:8px;font-weight:500"><input type="checkbox" id="ef-onpayroll" ${_onPayrollOf(e)?'checked':''}> Pay this person through payroll</label>
       </div>
-      <div class="field" id="ef-refincome-wrap" style="${pt==='piece'?'':'display:none'}"><label>Reference income</label><div id="ef-refincome" style="font-size:13px;color:var(--muted)">${pt==='piece'?_HRM_REF_INCOME_NOTE:''}</div></div>
+      <div class="field" id="ef-refincome-wrap" style="${pt==='piece'?'':'display:none'}"><label>Reference income</label><div id="ef-refincome" style="font-size:13px;color:var(--muted)">${pt==='piece'?(typeof ppieceReferenceLineText==='function'?_hrmEsc(ppieceReferenceLineText(e)):_HRM_REF_INCOME_NOTE):''}</div></div>
+      ${typeof ppieceProfileFormHTML==='function'?ppieceProfileFormHTML(e):''}
     </div>`;
 }
 window.hrmPayTypeChanged=function(){
@@ -767,6 +769,7 @@ window.hrmPayTypeChanged=function(){
   const piece=sel.value==='piece';
   wrap.style.display=piece?'':'none';
   line.textContent=piece?_HRM_REF_INCOME_NOTE:'';
+  if(typeof ppieceProfileSync==='function')ppieceProfileSync(piece,_hrmFormEmpId);
 };
 
 function _hrmShowEmployeeForm(e){
@@ -812,6 +815,7 @@ function _hrmShowEmployeeForm(e){
     </div>
   </div>`;
   document.body.appendChild(back);
+  if(typeof ppieceProfileSync==='function'){const _ps=document.getElementById('ef-paytype');ppieceProfileSync(!!_ps&&_ps.value==='piece',_hrmFormEmpId);}
 }
 
 window.hrmSaveEmployee=async function(id){
@@ -849,6 +853,8 @@ window.hrmSaveEmployee=async function(id){
   data.payType=(ptEl&&ptEl.value==='piece')?'piece':'fixed';
   const opEl=document.getElementById('ef-onpayroll');
   data.onPayroll=opEl?opEl.checked!==false:true;
+  // Phase E: a piece person is paid weekly; only an OWNER's save may carry the cutting master name (js/piece-rates.js, owner-only fields)
+  if(typeof ppieceProfilePayload==='function'){const _pp=ppieceProfilePayload(id);if(_pp&&_pp.error)return showToast(_pp.error,true);if(_pp&&_pp.data)Object.assign(data,_pp.data);}
   // Phase C (a build without js/payroll-policy.js behaves exactly as above). `loanMonthlyDeduction` and `purchasingDeduction`
   // are NOT in the payload of an edit: the form no longer has either input, and reading a missing input would write 0 over the
   // stored figure of every employee on every save. A NEW employee starts at 0 for both, as before.
