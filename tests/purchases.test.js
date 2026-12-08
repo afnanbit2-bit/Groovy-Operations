@@ -390,6 +390,20 @@ module.exports=async function(){
     await f.run('pbuyLoadDirectory(true)');await settle();f.run("window.pbuyEmpPick('e1')");await settle(40);
     s.eq('a failed read: no warning (it never blocks or breaks the form)',f.run('_pbuyOpenWarnHTML()'),'');
   }
+  // round-2 addendum (n): a LATE server answer for a person who is no longer selected must not show (or set) the warning
+  s.section('F2: the Record-form warning belongs to the person still selected (the first answer arrives last)');
+  {
+    const many=(n)=>{const l=[];for(let i=0;i<n;i++)l.push(Object.assign(PUR(),{_id:'EP-20261201-O'+String(i).padStart(7,'0')}));return l;};
+    const x=mk({session:UMAIR,purchases:many(18)});     // e1 has 18 open lines, e4 has none
+    await x.run('pbuyLoadProducts(true)');await x.run('pbuyLoadDirectory(true)');await x.run('pbuyLoadLadder(true)');await settle();
+    const orig=x.F.getDocs;let calls=0,release;const gate=new Promise(r=>{release=r;});
+    x.F.getDocs=async q=>{const first=(++calls)===1;const r=await orig(q);if(first)await gate;return r;};   // the FIRST purchases read (e1's) is held back
+    x.run("window.pbuyEmpPick('e1')");await settle(10);
+    x.run("window.pbuyEmpPick('e4')");await settle(40);
+    s.eq('e4 (no open lines) answered first: no warning, and the state belongs to e4',[x.run('_pbuyOpenWarnHTML()'),x.run('_pbuy.open.empId'),x.run('_pbuy.open.n')].join('|'),'|e4|0');
+    release();await settle(40);
+    s.eq('e1\'s late answer (18 lines) is dropped: still no warning, the state still belongs to e4',[x.run('_pbuyOpenWarnHTML()'),x.run('_pbuy.open.empId'),x.run('_pbuy.open.n'),x.run('_pbuyForm().empId')].join('|'),'|e4|0|e4');
+  }
   s.section('the mark-paid extension, on its own');
   {
     const x=mk({session:AFNAN});

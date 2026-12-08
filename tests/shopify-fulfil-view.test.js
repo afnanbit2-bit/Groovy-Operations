@@ -19,12 +19,19 @@ const SESS={
   csr:{uid:'u3',u:'sami',name:'Sami',role:'csr_lead'},
   mkt:{uid:'u4',u:'daniyal',name:'Daniyal',role:'creator_content_ops_lead'}
 };
+const PIN_MS=Date.parse('2026-08-31T12:00:00+05:00');
+let PIN_CLOCK=true;   // the clock-pin break below switches it off: the digests must then fail
 function load(src,sess,extra){
   const store={},calls={setDoc:0};
   const a=harness.loadApp({files:[],session:sess,
     globals:Object.assign({localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},
       getDocs:()=>Promise.resolve({forEach(){}}),getDoc:()=>Promise.resolve({exists:()=>false}),setDoc:()=>{calls.setDoc++;return Promise.resolve();}},extra||{})});
   vm.runInContext(src,a.ctx,{filename:'shopify.js'});
+  /* Pin the page's own clock. _siDaysAgo (js/shopify.js) reads new Date(), and it draws "live Nd" and "189d", so a fixture that pins only
+     _siPktDate gives a different page every day (found by the round-2 review: 38 scenarios moved at 05:00 UTC). No-argument construction
+     and Date.now() answer 2026-08-31 12:00 PKT; a Date built from an argument is the real thing. */
+  if(PIN_CLOCK){const Real=a.ctx.Date;
+    a.ctx.Date=class extends Real{constructor(...x){if(x.length===0)super(PIN_MS);else super(...x);}static now(){return PIN_MS;}};}
   a.calls=calls;
   return a;
 }
@@ -125,7 +132,7 @@ const dig=h=>crypto.createHash('sha1').update(String(h)).digest('hex').slice(0,1
 const digAll=o=>dig(Object.keys(o).map(k=>k+'\u0001'+o[k]).join('\u0002'));
 
 // Digests captured from the PRE-CHANGE file (git show 9bc7e78:js/shopify.js) over this exact fixture: the audiences that keep money must not move.
-const GOLDEN={owner:'150ac9c1f6af',mustafa:'235267612d9e',csr:'ea103de5e8d0',mkt:'ea103de5e8d0'};
+const GOLDEN={owner:'ddfce409fbad',mustafa:'487cdac7d669',csr:'f2b142db0beb',mkt:'f2b142db0beb'};
 const GOLDEN_COUNT=98;
 
 function check(src){
@@ -224,6 +231,7 @@ function check(src){
     const after=sw.run('JSON.stringify([_siNaMemo.hid,_siAxPfMemo.hid])');
     o['the Needs Attention and Portfolio memos are keyed on the money flag (owner builds, then the role changes: both are rebuilt)']=before==='[false,false]'&&after==='[true,true]';}
   // ── the other audiences are unchanged ──
+  {const c=load(src,SESS.owner);o['the page clock is pinned: Date.now() and new Date() read 2026-08-31 12:00 PKT, an explicit Date is untouched']=c.run('Date.now()')===PIN_MS&&c.run('new Date().getTime()')===PIN_MS&&c.run('new Date("2020-01-02T03:04:05Z").getTime()')===Date.parse('2020-01-02T03:04:05Z');}
   const golden={};
   Object.keys(GOLDEN).forEach(k=>{const a=load(src,SESS[k]);fixture(a);const s=snap(a);golden[k]=digAll(s);
     o['unchanged for '+k+': every one of '+Object.keys(s).length+' scenarios is byte for byte what the pre-change file drew (digest)']=golden[k]===GOLDEN[k]&&Object.keys(s).length===GOLDEN_COUNT;
@@ -297,6 +305,10 @@ module.exports=async function(){
   brk('page audience forgets the role',"||session.role==='fulfillment');}catch(e){return false;}","||false);}catch(e){return false;}",['the page audience: Umair is let in']);
   brk('data-quality note quotes the price floor',"(_siMoneyHidden()?'every sale was for a token price; ':'every sale priced under Rs 1; ')","'every sale priced under Rs 1; '",['Umair: NO scenario carries a money figure']);
   brk('timeline note quotes the lost value',"const rs=!_siMoneyHidden()&&sum.price!=null","const rs=sum.price!=null",['Umair: NO scenario carries a money figure']);
+  // the clock pin: with it off, the page reads the real clock ("live Nd" moves every day) and the held digests must fail
+  {PIN_CLOCK=false;let r;try{r=check(SRC);}catch(e){r={};}finally{PIN_CLOCK=true;}
+    const kk=Object.keys(r).filter(k=>k.indexOf('unchanged for ')===0);
+    o['break "the page clock is not pinned" fails "unchanged for owner"']=kk.length>0&&kk.every(k=>r[k]===false);}
   Object.keys(o).forEach(k=>s.ok(k,o[k]));
   return s;
 };
