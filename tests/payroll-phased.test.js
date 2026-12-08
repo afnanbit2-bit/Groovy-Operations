@@ -94,7 +94,7 @@ function mkW(o){
   const base=hrmAllow(()=>x.F.session.u);
   const db=makeDb({},{allow:(op,p)=>base(op,p)});
   const rt=makeRtdb({},{});
-  const flag={purCache:false,purThrow:false,onPurRead:null,purReads:0};
+  const flag={purCache:false,purNoMeta:false,purThrow:false,onPurRead:null,purReads:0};
   const api=Object.assign({},db.api,{
     getDocs:async q=>{
       if(q.path==='employee_purchases'){
@@ -102,6 +102,7 @@ function mkW(o){
         if(flag.purThrow)throw new Error('permission-denied');
         const r=await db.api.getDocs(q);
         if(flag.purCache)r.metadata={fromCache:true};
+        if(flag.purNoMeta)delete r.metadata;
         if(flag.onPurRead)await flag.onPurRead(db);
         return r;
       }
@@ -347,6 +348,11 @@ module.exports=async function(){
     x.flag.purThrow=false;x.flag.purCache=true;
     const r2=await x.save('e1','2026-12-01');
     s.eq('an offline cached answer: unread',[r2.ok,r2.code].join(),'false,unread');
+    // F7/M10: an answer with NO metadata at all cannot be shown to be from the server: the same refusal
+    x.flag.purCache=false;x.flag.purNoMeta=true;
+    const r3=await x.save('e1','2026-12-01');
+    s.eq('an answer with no metadata (not provably from the server): unread',[r3.ok,r3.code].join(),'false,unread');
+    x.flag.purNoMeta=false;
     s.eq('nothing was written either time',x.db.dump(),before);
     const sv=await (async()=>{x.flag.purCache=false;return x.save('e1','2026-12-01');})();
     x.flag.purThrow=true;
@@ -393,22 +399,139 @@ module.exports=async function(){
     s.eq('the next save picks it up',J(rf2.slip.purchaseIds),'["EP-20261201-00000001","EP-20261201-00000002","EP-20261201-00000008"]');
   }catch(e){s.ok('stale section ran: '+e.message,false);console.log(e.stack);}
 
-  s.section('the cap: more lines than one payment can bill is refused');
+  s.section('the cap (F2): more lines than one payment can bill — the payslip bills the OLDEST 18 and the rest wait for the next payslip');
   try{
     const e=EMP({payCycle:'fortnightly',basicSalary:260000});
     const MAXN=C.run('PBUY_MAX_ITEMS_PER_SLIP');
-    const list=[];for(let i=0;i<MAXN+1;i++)list.push(PUR(EID(1000+i),'e1','2026-12-03',100,1,0));
-    const x=mkW({employees:[e],purchases:list});
-    const r=await x.save('e1','2026-12-01');
-    s.eq('PBUY_MAX_ITEMS_PER_SLIP + 1 purchases: too-many-purchases, nothing written',[r.ok,r.code,x.db.get('payslips/fortnightly_2026-12-01_e1')===undefined].join(),'false,too-many-purchases,true');
-    x.db.docs.delete('employee_purchases/'+EID(1000));
-    const r2=await x.save('e1','2026-12-01');
-    s.eq('exactly PBUY_MAX_ITEMS_PER_SLIP is fine',[r2.ok,r2.ok&&r2.slip.purchaseIds.length].join(),'true,'+MAXN);
-    // credits count too
-    const y=mkW({employees:[e],purchases:list.slice(0,MAXN).map((p,i)=>i<MAXN-1?p:Object.assign(p,{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:p.finalPrice,billedOnPayslip:'s0'})).concat([PUR('EP-20261201-00002000','e1','2026-12-03',100,1,0),Object.assign(PUR('EP-20261201-00002001','e1','2026-11-03',100,1,0),{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:100,billedOnPayslip:'s0'})])});
-    const r3=await y.save('e1','2026-12-01');
-    s.eq('items + credits together over the cap: too-many-purchases',[r3.ok,r3.code].join(),'false,too-many-purchases');
+    s.eq('the cap is 18 (an owner decision; a conservative hypothesis, not a measurement)',MAXN,18);
+    // n purchases of 100+i rupees, dated 1-10 Nov, oldest first by (date, id): i < 4 on 1 Nov, 4-7 on 2 Nov, ...
+    const mkList=n=>{const l=[];for(let i=0;i<n;i++)l.push(PUR(EID(1000+i),'e1','2026-11-'+String(1+Math.floor(i/4)).padStart(2,'0'),100+i,1,0));return l;};
+    const sumTo=(a,b)=>{let t=0;for(let i=a;i<b;i++)t+=100+i;return t;};     // the final prices of purchases a..b-1, worked out here
+    const NOVPOL={payrollStartDate:'2026-11-01'};
+    for(const kind of (HAVE_PBUI?['double','real']:['double'])){
+      // exactly 18: all itemised, nothing waits, no "waiting" note on the payslip
+      const x18=mkW({ext:kind,employees:[e],purchases:mkList(18),policy:NOVPOL});
+      const r18=await x18.save('e1','2026-11-01');
+      s.eq(kind+': 18 purchases: saved, 18 itemised, no waiting note',[r18.ok,r18.slip.purchaseIds.length,r18.slip.deductionDetail.purchases.waiting===undefined].join(),'true,18,true');
+      // 19: saved with the oldest 18, one waits
+      const x=mkW({ext:kind,employees:[e],purchases:mkList(19),policy:NOVPOL});
+      const r=await x.save('e1','2026-11-01');
+      s.eq(kind+': 19 purchases: SAVED (it used to refuse too-many-purchases and deadlock the person)',[r.ok,r.code].join(),'true,ok');
+      s.eq(kind+': the 18 OLDEST are itemised, in order (i = 0..17)',J(r.slip.purchaseIds),J(mkList(18).map(p=>p._id)));
+      s.eq(kind+': the purchases line is exactly their sum (100..117 = '+sumTo(0,18)+')',[r.slip.purchasingDeduction,r.slip.deductionDetail.purchases.itemsTotal].join(),sumTo(0,18)+','+sumTo(0,18));
+      s.eq(kind+': the payslip records that 1 purchase waits',J(r.slip.deductionDetail.purchases.waiting),'{"items":1,"credits":0}');
+      s.eq(kind+': the newest purchase is untouched (still recorded, on no payslip)',[x.pur(EID(1018)).status,x.pur(EID(1018)).billedOnPayslip].join(),'recorded,');
+      const ap=await x.F.pindApprove(r.id,{expectedRev:r.rev});
+      s.eq(kind+': approving it works (a 19th line is not a "changed" or "too many")',[ap.ok,ap.status].join(),'true,approved');
+      const pd=await x.pay(r.id);
+      s.ok(kind+': paying it works: '+(pd&&pd.message),pd&&pd.ok===true);
+      let billed=0,left=0;for(let i=0;i<19;i++){const d=x.pur(EID(1000+i));if(d.status==='billed'&&d.billedOnPayslip===r.id)billed++;else if(d.status==='recorded'&&d.billedOnPayslip==='')left++;}
+      s.eq(kind+': 18 are billed on this payslip, the newest one is still recorded',billed+','+left,'18,1');
+    }
+    // 40 purchases over three payslips: 18 + 18 + 4. Every line is billed once, in order, and the money adds up.
+    for(const kind of (HAVE_PBUI?['double','real']:['double'])){
+      const x=mkW({ext:kind,employees:[e],purchases:mkList(40),policy:NOVPOL});
+      const ids=[];const slips=[];
+      for(const start of ['2026-11-01','2026-11-16','2026-12-01']){
+        const sv=await x.save('e1',start,{},{approve:true});
+        const pd=sv.ok?await x.pay(sv.id):null;
+        s.ok(kind+': '+start+' saved, approved and paid: '+(sv.ok?'':sv.code+' '+sv.message)+(pd&&!pd.ok?pd.message:''),sv.ok&&pd&&pd.ok===true);
+        if(sv.ok){slips.push(sv);ids.push(sv.slip.purchaseIds.slice());}
+      }
+      s.eq(kind+': the three payslips itemise 18, 18 and 4 purchases',ids.map(a=>a.length).join(),'18,18,4');
+      s.eq(kind+': in order: payslip 1 holds i = 0..17, payslip 2 i = 18..35, payslip 3 i = 36..39',J(ids),J([mkList(18).map(p=>p._id),mkList(36).slice(18).map(p=>p._id),mkList(40).slice(36).map(p=>p._id)]));
+      const flat=[].concat(...ids);
+      s.eq(kind+': all 40 appear exactly once',[flat.length,new Set(flat).size].join(),'40,40');
+      let allBilledOnce=true;ids.forEach((a,k)=>a.forEach(id=>{const d=x.pur(id);if(!(d.status==='billed'&&d.billedOnPayslip===slips[k].id))allBilledOnce=false;}));
+      s.ok(kind+': every purchase is billed on the payslip that itemised it, none twice',allBilledOnce);
+      s.eq(kind+': money conserved: the three purchases deductions add up to all 40 final prices ('+sumTo(0,40)+')',slips.map(q=>x.slip(q.id).purchasingDeduction).reduce((a,b)=>a+b,0),sumTo(0,40));
+      s.eq(kind+': the waiting notes read 22, 4 and none',J(slips.map(q=>x.slip(q.id).deductionDetail.purchases.waiting||null)),J([{items:22,credits:0},{items:4,credits:0},null]));
+    }
+    // credits count toward the cap and come FIRST: 20 credits + 5 purchases
+    {
+      const l=[];for(let i=0;i<20;i++)l.push(PUR(EID(2000+i),'e1','2026-10-20',50+i,1,0,{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:50+i,billedOnPayslip:'s0',voidedAt:1000+i}));
+      for(let i=0;i<5;i++)l.push(PUR(EID(3000+i),'e1','2026-11-02',100+i,1,0));
+      const x=mkW({ext:HAVE_PBUI?'real':'double',employees:[e],purchases:l,policy:NOVPOL});
+      const a=await x.save('e1','2026-11-01',{},{approve:true});
+      s.eq('20 credits + 5 purchases: the first payslip takes 18 credits and no purchases',[a.ok,a.slip.creditIds.length,a.slip.purchaseIds.length].join(),'true,18,0');
+      s.eq('its waiting note: 5 purchases and 2 credits',J(a.slip.deductionDetail.purchases.waiting),'{"items":5,"credits":2}');
+      // the 18 credits (50..67 = 1,053) have nothing to offset: all of it is refunded with this payslip
+      s.eq('credits 1,053 with no purchases on it: refund 1,053, nothing deducted',[a.slip.purchasingDeduction,a.slip.purchaseRefund].join(),'0,1053');
+      const pa=await x.pay(a.id);
+      s.ok('paid: '+(pa&&pa.message),pa&&pa.ok===true);
+      s.eq('the two credits that did not fit are still open (never lost)',[x.pur(EID(2018)).creditOpen,x.pur(EID(2019)).creditOpen].join(),'true,true');
+      const b=await x.save('e1','2026-11-16',{},{approve:true});
+      s.eq('the next payslip takes the last 2 credits (68, 69) and all 5 purchases (100..104 = 510)',[b.ok,b.slip.creditIds.length,b.slip.purchaseIds.length,b.slip.deductionDetail.purchases.waiting===undefined].join(),'true,2,5,true');
+      s.eq('due 510 - 137 = 373, no refund',[b.slip.purchasingDeduction,b.slip.purchaseRefund===undefined].join(),'373,true');
+      const pb=await x.pay(b.id);
+      s.ok('paid: '+(pb&&pb.message),pb&&pb.ok===true);
+      s.eq('money conserved over both payslips: deducted 373 - refunded 1,053 = 510 items - 1,190 credits (-680)',(a.slip.purchasingDeduction+b.slip.purchasingDeduction)-(a.slip.purchaseRefund||0)-(b.slip.purchaseRefund||0),-680);
+      let openC=0;for(let i=0;i<20;i++)if(x.pur(EID(2000+i)).creditOpen)openC++;
+      s.eq('every credit was applied exactly once (none open, each on one payslip)',openC+','+[0,17].map(i=>x.pur(EID(2000+i)).creditSlipId===a.id).join()+','+[18,19].map(i=>x.pur(EID(2000+i)).creditSlipId===b.id).join(),'0,true,true,true,true');
+    }
+    // 10 credits + 15 purchases: the credits take 10 places, 8 purchases fit
+    {
+      const l=[];for(let i=0;i<10;i++)l.push(PUR(EID(2000+i),'e1','2026-10-20',50+i,1,0,{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:50+i,billedOnPayslip:'s0',voidedAt:1000+i}));
+      mkList(15).forEach(p=>l.push(p));
+      const x=mkW({ext:'double',employees:[e],purchases:l,policy:NOVPOL});
+      const a=await x.save('e1','2026-11-01');
+      s.eq('10 credits + 15 purchases: 10 + 8 itemised, 7 purchases wait',[a.ok,a.slip.creditIds.length,a.slip.purchaseIds.length,J(a.slip.deductionDetail.purchases.waiting)].join('|'),'true|10|8|{"items":7,"credits":0}');
+    }
+    // a payslip that LISTS more than the cap (hand-built, or from an older build) is still refused, by its own code, at approve and at pay
+    {
+      const tamper=(x,id,status)=>{const st=x.slip(id);st.status=status;st.purchaseIds=st.purchaseIds.concat([EID(1018)]);
+        st.deductionDetail.purchases.items=st.deductionDetail.purchases.items.concat([ITEM(mkList(19)[18])]);st.deductionDetail.purchases.itemsTotal+=118;x.db.put('payslips/'+id,st);};
+      const x=mkW({ext:HAVE_PBUI?'real':'double',employees:[e],purchases:mkList(19),policy:NOVPOL});
+      const r=await x.save('e1','2026-11-01');
+      tamper(x,r.id,'draft');
+      const ap=await x.F.pindApprove(r.id,{expectedRev:r.rev});
+      s.eq('approving a draft that lists 19 lines: too-many-purchases, still a draft',[ap.ok,ap.code,x.slip(r.id).status].join(),'false,too-many-purchases,draft');
+      if(HAVE_PBUI){
+        const y=mkW({ext:'real',employees:[e],purchases:mkList(19),policy:NOVPOL});
+        const ry=await y.save('e1','2026-11-01',{},{approve:true});
+        tamper(y,ry.id,'approved');
+        const dump=y.db.dump();
+        const pd=await y.pay(ry.id);
+        s.eq('paying an approved slip that lists 19 lines: too-many-purchases, nothing written',[pd.ok,pd.code,y.db.dump()===dump].join(),'false,too-many-purchases,true');
+        s.ok('the refusal names the cap',/18/.test(pd.message||''));
+      }
+    }
   }catch(e){s.ok('cap section ran: '+e.message,false);console.log(e.stack);}
+
+  s.section('a FREE purchase (finalPrice 0, a 100 % grade) can be itemised, saved, approved and paid (F1)');
+  try{
+    const e=EMP({payCycle:'fortnightly'});
+    const FREE=(id,date)=>PUR(id,'e1',date||'2026-12-03',1000,2,100);        // list 2,000, discount 2,000, pays 0
+    s.eq('the fixture is free',FREE('x').finalPrice,0);
+    for(const kind of (HAVE_PBUI?['double','real']:['double'])){
+      // only a free purchase
+      const x=mkW({ext:kind,employees:[e],purchases:[FREE('EP-20261201-00000001')]});
+      const sv=await x.save('e1','2026-12-01',{},{approve:true});
+      s.eq(kind+': a payslip with only a free purchase saves and approves (it used to be refused purchases-invalid)',[sv.ok,sv.status].join(),'true,approved');
+      s.eq(kind+': it itemises it, deducts nothing',[J(sv.slip.purchaseIds),sv.slip.purchasingDeduction,sv.slip.deductionDetail.purchases.itemsTotal].join('|'),'["EP-20261201-00000001"]|0|0');
+      const pd=await x.pay(sv.id);
+      s.ok(kind+': paid: '+(pd&&pd.message),pd&&pd.ok===true);
+      s.eq(kind+': the free purchase is billed on this payslip (so it is never itemised again)',[x.pur('EP-20261201-00000001').status,x.pur('EP-20261201-00000001').billedOnPayslip].join(),'billed,'+sv.id);
+      // a free one beside a normal one: the money is the normal one's
+      const y=mkW({ext:kind,employees:[e],purchases:[FREE('EP-20261201-00000001'),PUR('EP-20261201-00000002','e1','2026-12-04',2000,1,10)]});
+      const sy=await y.save('e1','2026-12-01',{},{approve:true});
+      s.eq(kind+': free + a 2,000 article at 10 % (1,800): deduction 1,800',[sy.ok,sy.slip.purchasingDeduction,sy.slip.purchaseIds.length].join(),'true,1800,2');
+      const py=await y.pay(sy.id);
+      s.ok(kind+': paid, both billed',py&&py.ok===true&&y.pur('EP-20261201-00000001').status==='billed'&&y.pur('EP-20261201-00000002').status==='billed');
+      // a free purchase voided AFTER it was billed: the old client left creditOpen true with amount 0; that must not block the next payslip
+      const z=mkW({ext:kind,employees:[e],policy:{payrollStartDate:'2026-11-01'},purchases:[Object.assign(FREE('EP-20261201-00000001','2026-11-05'),{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:0,billedOnPayslip:'s0',voidedAt:5}),
+        PUR('EP-20261201-00000002','e1','2026-11-06',2000,1,0)]});
+      const sz=await z.save('e1','2026-11-01',{},{approve:true});
+      s.eq(kind+': a free purchase voided after billing leaves an inert zero credit: the payslip still saves and approves, itemising only the real purchase',[sz.ok,sz.ok?J(sz.slip.creditIds):sz.code,sz.ok?sz.slip.purchasingDeduction:''].join('|'),'true|[]|2000');
+    }
+    // the core itself accepts a 0-rupee line
+    const r=slipC(EMP({payCycle:'fortnightly'}),{purchases:{items:[ITEM(FREE('p1'))],credits:[]}},{},P('fortnightly','2026-12-01'));
+    s.eq('pcoreComputeSlip: a free item is no problem',[r.problems.length,r.purchasingDeduction,r.deductionDetail.purchases.itemsTotal].join(),'0,0,0');
+    const r2=slipC(EMP({payCycle:'fortnightly'}),{purchases:{items:[Object.assign(ITEM(FREE('p1')),{finalPrice:-1})],credits:[]}},{},P('fortnightly','2026-12-01'));
+    s.ok('but a NEGATIVE final price is still a problem (purchases-invalid)',r2.problems.some(q=>q.code==='purchases-invalid'));
+    const r3=slipC(EMP({payCycle:'fortnightly'}),{purchases:{items:[Object.assign(ITEM(FREE('p1')),{finalPrice:5})],credits:[]}},{},P('fortnightly','2026-12-01'));
+    s.ok('and a final price that is not list - discount is still a problem',r3.problems.some(q=>q.code==='purchases-invalid'));
+  }catch(e){s.ok('free-purchase section ran: '+e.message,false);console.log(e.stack);}
 
   s.section('approve what you saw: the purchase figures are judged, even when the screen had none');
   try{
@@ -899,6 +1022,11 @@ window.open=u=>{if(u)return null;return {closed:false,location:null,document:{op
     // hostile input: Urdu-script, markup, non-strings and junk never reach doc.text as Urdu / never throw
     const hostile=await printSlip(Object.assign({},COMMON,{purchases:{items:[{date:'x',articleName:'گیٹ پاس',qty:'a',discountPct:-5,finalPrice:'12'},null,'str'],credits:[{articleName:{a:1},amount:'5'}],more:'z',refund:'q'}}));
     s.ok('Urdu-script names are dropped to a plain word, junk figures are 0, nothing threw',!hostile.texts.some(t=>/[؀-ۿ]/.test(t.t)));
+    const wtext='3 more purchases wait for the next payslip (one payslip bills at most 18 lines).';
+    const wp=await printSlip(Object.assign({},COMMON,{purchases:Object.assign({},PUR_DATA,{waitingText:wtext})}));
+    s.ok('F2: the "N more purchases wait for the next payslip" line is drawn in the block',wp.texts.some(t=>/3 more purchases wait for the next payslip/.test(t.t)));
+    s.ok('and without waitingText it is not',!withP.texts.some(t=>/wait for the next payslip/.test(t.t)));
+    s.ok('a Urdu-script waitingText is dropped (never handed to doc.text)',!(await printSlip(Object.assign({},COMMON,{purchases:Object.assign({},PUR_DATA,{waitingText:'گیٹ پاس'})}))).texts.some(t=>/[؀-ۿ]/.test(t.t)));
     s.ok('purchases that is not an object (a string, an array) draws nothing',!(await printSlip(Object.assign({},COMMON,{purchases:'x'}))).texts.some(t=>t.t==='PURCHASES')&&!(await printSlip(Object.assign({},COMMON,{purchases:[1]}))).texts.some(t=>t.t==='PURCHASES'));
     s.ok('an empty purchases object (no lines at all) draws nothing',!(await printSlip(Object.assign({},COMMON,{purchases:{items:[],credits:[]}}))).texts.some(t=>t.t==='PURCHASES'));
     s.eq('the golden: data without the key draws the same call sequence as data with an empty purchases object',sha(base.calls),sha((await printSlip(Object.assign({},COMMON,{purchases:{items:[],credits:[]}}))).calls));
@@ -921,6 +1049,13 @@ window.open=u=>{if(u)return null;return {closed:false,location:null,document:{op
     s.ok('the data carries purchases: 2 items, the credit, refund 5450, itemsTotal 3550',d&&d.purchases&&d.purchases.items.length===2&&d.purchases.credits.length===1&&d.purchases.refund===5450&&d.purchases.itemsTotal===3550,J(d&&d.purchases));
     s.eq('no grade key in any item (the grade is never printed)',J(d.purchases.items.map(i=>Object.keys(i).indexOf('grade'))),'[-1,-1]');
     s.eq('the net the engine prints includes the refund',d.netPayable,18450);
+    // F2: a payslip that had lines left over hands the engine the plain sentence
+    const w19=[];for(let i=0;i<20;i++)w19.push(PUR(EID(4000+i),'e1','2026-12-0'+(1+Math.floor(i/5)),100+i,1,0));
+    const xw=mkW({ext:'double',employees:[EMP({payCycle:'fortnightly',basicSalary:260000})],purchases:w19});
+    let gotw=null;xw.F.window.__usePrintEngine=true;xw.F.window.jspdf={jsPDF:function(){}};xw.F.window.printDocument=spec=>{gotw=spec;return Promise.resolve();};
+    const sw=await xw.save('e1','2026-12-01',{},{approve:true});
+    xw.F.window.downloadPayslipPDF(sw.id,'e1');
+    s.eq('F2: 20 purchases: the print data says 2 more purchases wait',gotw&&gotw.data&&gotw.data.purchases&&gotw.data.purchases.waitingText,'2 more purchases wait for the next payslip (one payslip bills at most 18 lines).');
     // a payslip with taken purchases says "Purchases" in the deductions (not the retired flat label)
     const y=mkW({ext:'double',employees:[e],purchases:[PUR('EP-20261201-00000001','e1','2026-12-03',3000,1,15)]});
     let got2=null;y.F.window.__usePrintEngine=true;y.F.window.jspdf={jsPDF:function(){}};y.F.window.printDocument=spec=>{got2=spec;return Promise.resolve();};
@@ -968,6 +1103,15 @@ window.open=u=>{if(u)return null;return {closed:false,location:null,document:{op
     const z=mkW({ext:'double',dom:true,employees:[EMP({payCycle:'fortnightly',basicSalary:6000})],purchases:[PUR('EP-20261201-00000009','e1','2026-11-10',2000,1,0,{status:'void',voidedFrom:'billed',creditOpen:true,creditAmount:2000,billedOnPayslip:'s0'})]});
     await z.F.pslipOpen({employeeId:'e1',periodStart:'2026-12-01'});await settle();
     s.ok('a refund: "Refund paid with this payslip" and a net line "Purchase refund"',/2,000/.test(z.dom.find('ps-pur-refund')?z.dom.find('ps-pur-refund').textContent:'')&&/2,000/.test(z.dom.find('ps-net-refund')?z.dom.find('ps-net-refund').textContent:''));
+    // F2: more lines than one payslip can bill: the preview itemises 18, says plainly that the rest wait, and saves
+    const lots=[];for(let i=0;i<20;i++)lots.push(PUR(EID(5000+i),'e1','2026-12-0'+(1+Math.floor(i/5)),100+i,1,0));
+    const w=mkW({ext:'double',dom:true,employees:[EMP({payCycle:'fortnightly',basicSalary:260000})],purchases:lots});
+    await w.F.pslipOpen({employeeId:'e1',periodStart:'2026-12-01'});await settle();
+    const wn=w.dom.find('ps-pur-waiting');
+    s.ok('F2: the screen says "2 more purchases wait for the next payslip"',!!wn&&/2 more purchases wait for the next payslip/.test(wn.textContent),wn&&wn.textContent);
+    s.ok('F2: 18 purchase rows and no row 19 (index 18)',!!w.dom.find('ps-pur-item-17')&&!w.dom.find('ps-pur-item-18'));
+    s.ok('F2: no refusal alert (the old "too many" message is gone)',!w.dom.find('ps-pur-note'));
+    s.ok('F2: nothing waits on the earlier screens (no waiting note)',!x.dom.find('ps-pur-waiting'));
     // an unreadable collection: said on the screen
     const u=mkW({ext:'double',dom:true,employees:[e],purchases:[PUR('EP-20261201-00000001','e1','2026-12-03',3000,1,15)]});
     u.flag.purThrow=true;

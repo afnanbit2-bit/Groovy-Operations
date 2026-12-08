@@ -119,6 +119,33 @@ module.exports=async function(){
     s.eq('no write touched employees',J(employeeWrites(x)),'[]');
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
+  s.section('F4 (Phase D review): a REFUSED employees read does not stop the rest of the HRM data (Umair\'s notification bell)');
+  try{
+    const UMAIR={uid:'u9',name:'Umair',u:'umair',role:'fulfillment',email:'umair@groovy.op'};
+    const NOTIF={forUser:'umair',title:'Overdue ERP purchases',message:'1 purchase waits',createdAt:5,readBy:[]};
+    const deny=x=>{x.db.fail.getDocs=p=>p==='employees'?Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'}):null;};
+    const x=mkApp({session:UMAIR,page:'fulfillment',hrmLoaded:false,policies:null,seed:{'hrm_notifications/n1':NOTIF,'employees/E1':Object.assign({},EMP('E1','Employee A'),{_id:undefined})},globals:{hrmS4DataLoaded:false,allHRMNotifs:[]}});
+    deny(x);
+    let threw=null;
+    try{await x.F.loadHRMData();}catch(e){threw=e;}
+    await settle();await settle();
+    s.ok('it does not throw',!threw,threw&&threw.message);
+    s.eq('Session 4 data loaded anyway: his notification is in memory (the bell has something to show)',x.run('allHRMNotifs.length'),1);
+    s.eq('hrmS4DataLoaded is true',x.run('hrmS4DataLoaded'),true);
+    s.eq('the employee list was NOT read: still empty, and hrmDataLoaded stays false (a refused read is never "loaded, and empty")',x.run('allEmployees.length')+','+x.run('hrmDataLoaded'),'0,false');
+    s.ok('the failure is recorded, not hidden',/permission/i.test(x.run('hrmEmployeesLoadError')||''));
+    s.eq('...and nothing was written to employees',J(employeeWrites(x)),'[]');
+    // a manager whose read WORKS: unchanged (loaded, no error recorded)
+    const y=mkApp({session:MANAGER,page:'dashboard',hrmLoaded:false,policies:null,employees:[EMP('E1','Employee A')],globals:{hrmS4DataLoaded:false}});
+    await y.F.loadHRMData();await settle();
+    s.eq('a working read: hrmDataLoaded true, the list loaded, no error',[y.run('hrmDataLoaded'),y.run('allEmployees.length'),y.run('hrmEmployeesLoadError')].join(),'true,1,');
+    // a previously loaded list is not wiped by a later refused read
+    const z=mkApp({session:MANAGER,page:'dashboard',hrmLoaded:true,policies:null,employees:[EMP('E1','Employee A')]});
+    deny(z);
+    await z.F.loadHRMData();await settle();
+    s.eq('a later refused read keeps the list already in memory',z.run('allEmployees.length'),1);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
   s.section('the policies seed is unchanged: one fixed id, only when absent');
   try{
     const x=mkApp({page:'hrm-employees',hrmLoaded:false,policies:null});

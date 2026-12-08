@@ -34,8 +34,9 @@
    PHASE D (js/purchases-core.js loaded as well). A save also reads the person's employee purchases from the SERVER (_pindFetchPurchases: a
    failed read or an offline cached answer is 'unread', nothing is written, never the page's list), itemises the recorded ones dated on or
    before the period's last day and the open credits for voided purchases (pindPurPlan) and hands them to pcoreComputeSlip as
-   ctx.purchases; inside the transaction every itemised purchase and credit is read again and any that moved is 'stale'. More than
-   PBUY_MAX_ITEMS_PER_SLIP lines is 'too-many-purchases'. An approval is judged on the purchase totals too, and approving a stored draft is
+   ctx.purchases; inside the transaction every itemised purchase and credit is read again and any that moved is 'stale'. One payslip itemises at
+   most PBUY_MAX_ITEMS_PER_SLIP lines (credits first, then the OLDEST purchases): the rest stay recorded for the next payslip and the payslip says so
+   (deductionDetail.purchases.waiting). 'too-many-purchases' is only for a payslip that LISTS more than the cap when it is approved or paid. An approval is judged on the purchase totals too, and approving a stored draft is
    refused ('changed') when the purchases it itemises are no longer exactly the ones due. Billing happens at mark paid (js/hrm.js PAY_TX_EXT).
    Without js/purchases-core.js nothing here changes.
    VIEWS. pindRenderDue(host), pindRenderStaff(host), pindStripHTML(). CSS classes are all prefixed `pind-`.
@@ -143,7 +144,7 @@ async function _pindFetchPurchases(empId){
   const hint=' If this keeps happening, the Firestore rules for employee purchases may not be published yet.';
   try{snap=await getDocs(query(collection(db,'employee_purchases'),where('employeeId','==',empId)));}
   catch(e){throw _pindErr('unread',"Could not read this person's purchases ("+((e&&e.message)||'read failed')+') — nothing was changed.'+hint);}
-  if(snap&&snap.metadata&&snap.metadata.fromCache)throw _pindErr('unread',"Could not read this person's purchases (offline?) — nothing was changed. Try again once you're connected.");
+  if(!snap||!snap.metadata||snap.metadata.fromCache!==false)throw _pindErr('unread',"Could not read this person's purchases (offline?) — nothing was changed. Try again once you're connected.");
   return snap.docs.map(d=>({...d.data(),_id:d.id}));
 }
 /* Phase D: is the purchases module in play? Only with js/purchases-core.js AND the deduction policy (the purchases ride on pcoreComputeSlip's
@@ -152,16 +153,22 @@ function pindPurActive(dedCtx){
   return !!(dedCtx&&dedCtx.deductionPolicy)&&typeof pbuySlipItems==='function'&&typeof pbuySlipCredits==='function';
 }
 /* The purchases and credits a payslip of `empId` ending `periodEnd` itemises, from these records (a server read): {ctx,ids,creditIds,items,credits}.
-   `ctx` is ctx.purchases for pcoreComputeSlip. Throws (code 'purchases-invalid' / 'too-many-purchases') when anything cannot be itemised
+   `ctx` is ctx.purchases for pcoreComputeSlip. Throws (code 'purchases-invalid') when anything cannot be itemised
    cleanly — a purchase with figures that do not add up is NEVER skipped silently (it would sit unbilled for ever): the owner voids it. */
 function pindPurPlan(recs,empId,periodEnd){
   const it=pbuySlipItems(recs,empId,periodEnd),cr=pbuySlipCredits(recs,empId);
   if(it.problem||cr.problem)throw _pindErr('purchases-invalid','The purchases of this payslip could not be worked out ('+(it.problem||cr.problem)+'). Nothing was changed.');
   const sk=(it.skipped||[]).concat(cr.skipped||[]);
   if(sk.length)throw _pindErr('purchases-invalid','These purchases cannot be put on a payslip: '+sk.slice(0,4).map(x=>(x.id||'(no id)')+' ('+x.why+')').join(', ')+(sk.length>4?' …':'')+'. An owner must void them first (Employee Purchases). Nothing was changed.');
-  if(it.tooMany||(typeof pbuyTooMany==='function'&&pbuyTooMany(it.items,cr.credits)))
-    throw _pindErr('too-many-purchases','This payslip would carry '+(it.items.length+cr.credits.length)+' purchase lines, more than one payment can bill ('+(typeof PBUY_MAX_ITEMS_PER_SLIP!=='undefined'?PBUY_MAX_ITEMS_PER_SLIP:18)+'). Nothing was changed. Ask for some to be voided or billed first.');
-  return{ctx:{items:it.items,itemsTotal:it.itemsTotal,credits:cr.credits,creditsTotal:cr.total},ids:it.ids,creditIds:cr.ids,items:it.items,credits:cr.credits};
+  // F2 (review): more than one payslip can bill is NOT a refusal any more — this payslip itemises the OLDEST lines up to the cap (credits first) and
+  // the rest stay recorded for the next payslip (a refusal here deadlocked the person: billing needs a paid payslip, which needs a save).
+  if(typeof pbuyCapLines!=='function')throw _pindErr('purchases-invalid','The purchases of this payslip could not be worked out (the purchases module is not loaded). Nothing was changed.');
+  const cap=pbuyCapLines(it.items,cr.credits);
+  const wait=typeof pbuyWaitingText==='function'?pbuyWaitingText(cap.waitingItems,cap.waitingCredits):'';
+  const ctx={items:cap.items,itemsTotal:cap.itemsTotal,credits:cap.credits,creditsTotal:cap.creditsTotal};
+  if(cap.waiting>0){ctx.waitingItems=cap.waitingItems;ctx.waitingCredits=cap.waitingCredits;}
+  return{ctx,ids:cap.ids,creditIds:cap.creditIds,items:cap.items,credits:cap.credits,
+    waitingItems:cap.waitingItems,waitingCredits:cap.waitingCredits,waiting:cap.waiting,waitingText:wait};
 }
 /* Phase D (called by js/hrm.js _payMarkPaidTx before its transaction, for a payslip made with the deduction policy): how many purchases of this person
    are still owed — recorded and not billed, dated on or before `periodEnd`, plus credits not applied yet — read from the SERVER. null when the
@@ -170,7 +177,7 @@ async function pindPurPending(empId,periodEnd){
   if(typeof pbuySlipItems!=='function'||typeof pbuySlipCredits!=='function')return null;
   const recs=await _pindFetchPurchases(empId);
   const n=recs.filter(p=>p&&p.employeeId===empId&&(
-    (p.status==='recorded'&&(typeof p.date!=='string'||typeof periodEnd!=='string'||p.date<=periodEnd))||(p.status==='void'&&p.creditOpen===true))).length;
+    (p.status==='recorded'&&(typeof p.date!=='string'||typeof periodEnd!=='string'||p.date<=periodEnd))||(p.status==='void'&&p.creditOpen===true&&!(p.creditAmount===0&&p.finalPrice===0)))).length;   // a free purchase's zero credit is inert
   return{pending:n};
 }
 // Does a stored payslip itemise something other than `plan` (pindPurPlan's answer for NOW)? A slip with no purchaseIds at all was made without
@@ -388,6 +395,10 @@ async function _pindApprove(slipId,opts){
     // A payslip made with the purchases lists exactly the purchases and credits it billed at the time; if those are no longer the ones due
     // (one voided, billed on another payslip, a new one dated in the period), or a payslip made before purchases were counted would now
     // have some, it is not approved: recalculate first.
+    // F2/F5: a stored payslip that LISTS more lines than one payment may bill is refused by its own code (the app never makes one: pindPurPlan
+    // stops at the cap; a hand-built or older-build slip would otherwise be 'changed' with no hint why)
+    if(dd&&dd.order&&purPlan&&typeof pbuyTooMany==='function'&&Array.isArray(live.purchaseIds)&&Array.isArray(live.creditIds)&&pbuyTooMany(live.purchaseIds,live.creditIds))
+      throw _pindErr('too-many-purchases','This payslip lists '+(live.purchaseIds.length+live.creditIds.length)+' purchase lines, more than one payment can bill ('+(typeof PBUY_MAX_ITEMS_PER_SLIP!=='undefined'?PBUY_MAX_ITEMS_PER_SLIP:18)+'). Nothing was changed. Set it back to a draft and recalculate it: the rest will wait for the next payslip.');
     if(dd&&dd.order&&purPlan&&pindPurDiffers(live,purPlan))
       throw _pindErr('changed','The purchases due on this payslip changed since it was made (a purchase was recorded, voided or billed) — recalculate it before approving.');
     const p={status:'approved',approvedBy:session.u,approvedByName:session.name,approvedAt:Date.now(),rev:rev+1,updatedBy:session.u,updatedAt:Date.now()};

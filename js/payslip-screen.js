@@ -212,7 +212,7 @@ function _pslipDedCtx(st){
   return{deductionPolicy:ppolPolicy(src),carryIn:ppolCarryIn(paid,Object.assign({},st.period,{employeeId:st.empId}))};
 }
 // Phase D: the itemised purchases and credits for the preview (from the server read in st.purRecs; nothing until it was read). A list that
-// cannot be itemised (a purchase with bad figures, too many lines) leaves the preview without purchases and says why on the screen.
+// cannot be itemised (a purchase with bad figures) leaves the preview without purchases and says why on the screen.
 function _pslipPurCtx(st,ded){
   st.purNote='';
   if(!ded||!ded.deductionPolicy||typeof pindPurPlan!=='function'||typeof pindPurActive!=='function'||!pindPurActive(ded)||!Array.isArray(st.purRecs)||!st.period)return{};
@@ -432,6 +432,9 @@ function _pslipPaintPurchases(st,v){
     credits.forEach((c,i)=>{
       const row=_pslipRow('Credit for a voided purchase: '+((c&&c.articleName)||'purchase'),'− '+_hrmFmtPKR(c&&c.amount));row.id='ps-pur-credit-'+i;r.purRows.appendChild(row);
     });
+    // F2: lines that did not fit this payslip (the per-payslip cap) wait for the next one — said in plain words (textContent only)
+    const wt=typeof pbuyWaitingText==='function'&&P.waiting&&typeof P.waiting==='object'?pbuyWaitingText(_pslipNum(P.waiting.items),_pslipNum(P.waiting.credits)):'';
+    if(wt){const n=_pslipNote(wt,'pslip-warn');n.id='ps-pur-waiting';r.purRows.appendChild(n);}
     if(_pslipNum(P.refund)>0){const row=_pslipRow('Refund paid with this payslip','+ '+_hrmFmtPKR(P.refund));row.id='ps-pur-refund';r.purRows.appendChild(row);}
   }
   if(st.purError&&(st.kind==='preview'||st.kind==='draft')){const n=_pslipNote('Purchases could not be read, so they are not in these figures: '+st.purError,'pslip-warn');n.id='ps-pur-error';n.setAttribute('role','alert');r.purRows.appendChild(n);}

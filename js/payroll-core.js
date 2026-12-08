@@ -493,9 +493,12 @@ function _pcoreInt0(v){const n=Math.round(Number(v));return isFinite(n)&&n>0?n:0
    to the fields a payslip stores. Returns null when ctx.purchases is not an object (the branch is then not taken at all) or
    {items,credits,itemsTotal,creditsTotal,bad:[message]}: `bad` lists everything that was wrong, and the caller makes each one a problem
    so a writer refuses (nothing is ever guessed or silently dropped):
-     item    {id,date,articleName,sku,qty,unitPrice,listTotal,discountPct,discount,finalPrice}  ints >= 0, qty >= 1, finalPrice =
+     item    {id,date,articleName,sku,qty,unitPrice,listTotal,discountPct,discount,finalPrice}  ints >= 0 (finalPrice 0 = a FREE purchase, a 100 % grade, is
+             valid), qty >= 1, finalPrice =
              listTotal - discount, id a non-empty string, no id twice (the person's grade is NOT stored on the payslip)
      credit  {id,articleName,amount}  amount an int > 0, no id twice
+   Optional waitingItems / waitingCredits (whole counts >= 0): the lines left for the next payslip (the per-payslip cap), stored as
+   deductionDetail.purchases.waiting; never money.
    The totals are worked out here from the lists; a total the caller also passed must equal it. */
 function _pcorePurIn(v){
   if(!v||typeof v!=='object')return null;
@@ -510,7 +513,7 @@ function _pcorePurIn(v){
     if(seenIds.has('p:'+it.id)){bad.push('purchase '+it.id+' is listed twice');return;}
     seenIds.add('p:'+it.id);
     const n=['qty','unitPrice','listTotal','discountPct','discount','finalPrice'];
-    if(n.some(k=>!whole(it[k])||it[k]<0)||it.qty<1||it.finalPrice<1||it.discountPct>100||it.finalPrice!==it.listTotal-it.discount||it.listTotal!==it.unitPrice*it.qty){bad.push('purchase '+it.id+' has figures that do not add up');return;}
+    if(n.some(k=>!whole(it[k])||it[k]<0)||it.qty<1||it.discountPct>100||it.finalPrice!==it.listTotal-it.discount||it.listTotal!==it.unitPrice*it.qty){bad.push('purchase '+it.id+' has figures that do not add up');return;}
     items.push({id:it.id,date:str(it.date,10),articleName:str(it.articleName,200),sku:str(it.sku,80),qty:it.qty,unitPrice:it.unitPrice,listTotal:it.listTotal,
       discountPct:it.discountPct,discount:it.discount,finalPrice:it.finalPrice});
   });
@@ -522,9 +525,12 @@ function _pcorePurIn(v){
     credits.push({id:c.id,articleName:str(c.articleName,200),amount:c.amount});
   });
   const itemsTotal=items.reduce((a,x)=>a+x.finalPrice,0),creditsTotal=credits.reduce((a,x)=>a+x.amount,0);
+  // F2: lines left for the next payslip (the cap): only counts, never money; whole numbers >= 0
+  const waitIn=(k)=>{if(v[k]===undefined)return 0;if(!whole(v[k])||v[k]<0){bad.push('the number of '+(k==='waitingItems'?'purchases':'credits')+' left for the next payslip is not a whole number');return 0;}return v[k];};
+  const waitingItems=waitIn('waitingItems'),waitingCredits=waitIn('waitingCredits');
   if(v.itemsTotal!==undefined&&v.itemsTotal!==itemsTotal)bad.push('the purchases total ('+v.itemsTotal+') is not the sum of the purchases ('+itemsTotal+')');
   if(v.creditsTotal!==undefined&&v.creditsTotal!==creditsTotal)bad.push('the credits total ('+v.creditsTotal+') is not the sum of the credits ('+creditsTotal+')');
-  return{items,credits,itemsTotal,creditsTotal,bad};
+  return{items,credits,itemsTotal,creditsTotal,waitingItems,waitingCredits,bad};
 }
 /* What the loan side of one person looks like, from their loan records (ctx.loans = this person's records; anything that is
    not an array = "the loans were not loaded").
@@ -725,7 +731,8 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
         bad('purchases-core-mismatch','purchases','The purchases figures do not add up (due '+r.due+', credits offset '+r.creditsOffset+', refund '+r.refund+'). Nothing was saved.');
       else if(!purIn.bad.length){
         purDue=r.due;
-        purOut={items:purIn.items,itemsTotal:purIn.itemsTotal,credits:purIn.credits,creditsTotal:purIn.creditsTotal,creditsOffset:r.creditsOffset,refund:r.refund};
+        purOut={items:purIn.items,itemsTotal:purIn.itemsTotal,credits:purIn.credits,creditsTotal:purIn.creditsTotal,creditsOffset:r.creditsOffset,refund:r.refund,
+          waitingItems:purIn.waitingItems,waitingCredits:purIn.waitingCredits};
       }
     }
     const alloc=ppolAllocate(available,{advance:{due:advanceBefore},loan:{due:loanDue},purchases:{due:purDue}},dpol);
@@ -778,6 +785,8 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     deductionDetail.purchases={flat:ded.flatDue,flatRetired:!ded.flatKept,items:ded.pur?ded.pur.items:[],carriedIn:ded.carryPur,due:ded.purDue,short:ded.purchases.short};
     if(ded.pur)Object.assign(deductionDetail.purchases,{itemsTotal:ded.pur.itemsTotal,credits:ded.pur.credits,creditsTotal:ded.pur.creditsTotal,
       creditsOffset:ded.pur.creditsOffset,refund:ded.pur.refund});
+    // F2: purchases/credits that did not fit this payslip's cap and wait for the next one (only present when there are some)
+    if(ded.pur&&(ded.pur.waitingItems>0||ded.pur.waitingCredits>0))deductionDetail.purchases.waiting={items:ded.pur.waitingItems,credits:ded.pur.waitingCredits};
     deductionDetail.carryIn={loan:ded.carryLoan,purchases:ded.carryPur,fromSlipId:ded.carryFrom};
     const flags=[];
     if(ded.advance.short>0)flags.push('advance-carried');

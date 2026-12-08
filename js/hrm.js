@@ -42,18 +42,25 @@ async function seedHRMPoliciesIfEmpty(){
   }catch(e){console.warn('seedHRMPolicies failed:',e.message);return false;}
 }
 
+let hrmEmployeesLoadError=null;   // F4 (Phase D review): why the employees read failed on the last loadHRMData (null = it worked)
 async function loadHRMData(){
   try{
     await seedHRMPoliciesIfEmpty();
+    // F4: the employees read is CAUGHT on its own. Since Phase D the rules refuse it to the fulfilment account (Umair: salary data), and one
+    // refused read used to throw the whole function into its catch, so loadHRMSession4Data (the only loader of his notification bell) never ran.
+    // A refused read leaves allEmployees as it was and hrmDataLoaded FALSE (never "loaded, and empty"): the failure is recorded, not hidden.
+    let empErr=null;
     const[empSnap,polSnap,incSnap]=await Promise.all([
-      getDocs(collection(db,'employees')),
+      getDocs(collection(db,'employees')).catch(e=>{empErr=e||new Error('read failed');return null;}),
       getDoc(doc(db,'hrm_policies','main')),
       getDocs(collection(db,'increment_logs')).catch(()=>({docs:[]}))
     ]);
-    allEmployees=empSnap.docs.map(d=>({...d.data(),_id:d.id}));
+    hrmEmployeesLoadError=empErr?((empErr&&empErr.message)||String(empErr)):null;
+    if(empSnap)allEmployees=empSnap.docs.map(d=>({...d.data(),_id:d.id}));
+    else if(empErr)console.warn('loadHRMData: employees not read ('+hrmEmployeesLoadError+') - the rest of the HRM data still loads');
     hrmPolicies=polSnap.exists()?polSnap.data():{...HRM_DEFAULT_POLICIES};
     allIncrementLogs=incSnap.docs.map(d=>({...d.data(),_id:d.id}));
-    hrmDataLoaded=true;
+    hrmDataLoaded=!!empSnap;
     // Background-load payroll data (used by worker payslip cue + owner Pending Payroll KPI)
     if(typeof loadPayrollData==='function'&&!payrollDataLoaded){loadPayrollData().then(()=>{ if(currentPage==='dashboard'||currentPage==='my-work'||currentPage==='me'){const m=document.getElementById('main-content');if(m&&typeof renderPage==='function')renderPage(currentPage);} });}
     // Background-load Session 4 data (HRM notifications, advances, loans, policy log)
@@ -3545,12 +3552,15 @@ function _payIndividualPdfData(slip,per,deductions){
   out.deductions=lines.length?lines:[['None',0]];
   if(itemised){
     const items=Array.isArray(pp.items)?pp.items:[],credits=Array.isArray(pp.credits)?pp.credits:[],refund=_payPlain(slip.purchaseRefund);
-    if(items.length||credits.length||refund>0)out.purchases={
+    // F2: lines that did not fit this payslip (the per-payslip cap) wait for the next one; the payslip says so in plain words
+    const wt=pp.waiting&&typeof pp.waiting==='object'&&typeof pbuyWaitingText==='function'?pbuyWaitingText(_payPlain(pp.waiting.items),_payPlain(pp.waiting.credits)):'';
+    if(items.length||credits.length||refund>0||wt)out.purchases={
       items:items.slice(0,8).map(x=>({date:String(x&&x.date||''),articleName:String(x&&x.articleName||''),qty:_payPlain(x&&x.qty),discountPct:_payPlain(x&&x.discountPct),finalPrice:_payPlain(x&&x.finalPrice)})),
       more:Math.max(0,items.length-8),itemsTotal:_payPlain(pp.itemsTotal),
       credits:credits.slice(0,4).map(x=>({articleName:String(x&&x.articleName||''),amount:_payPlain(x&&x.amount)})),moreCredits:Math.max(0,credits.length-4),
       creditsTotal:_payPlain(pp.creditsTotal),refund,carriedIn:_payPlain(pp.carriedIn),short:_payPlain(pp.short)
     };
+    if(wt&&out.purchases)out.purchases.waitingText=wt;
   }
   return out;
 }

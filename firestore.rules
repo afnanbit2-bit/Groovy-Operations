@@ -737,9 +737,14 @@ service cloud.firestore {
     // voided after billing opens a credit of 0 that no payslip can ever list
     // (pbuyCreditOk wants creditAmount > 0): it is inert.
     // Document accesses: billing N purchases in ONE mark-paid transaction costs
-    // one getAfter() on the payslip per purchase; the measured ceiling is in
-    // tests/rules-emulator-hrm.js (part 6) and js/purchases-core.js
-    // PBUY_MAX_ITEMS_PER_SLIP is held at or below it by a test.
+    // one getAfter() on the payslip per purchase. The production limit for this
+    // is NOT measured: the emulator does not count getAfter() against the
+    // 20-access limit (tests/rules-emulator-hrm.js, part 6g, shows only that the
+    // emulator commits up to 450 such updates), so the true ceiling is unknown --
+    // possibly much higher, since Firestore caches repeated reads of one
+    // document (a hypothesis). js/purchases-core.js PBUY_MAX_ITEMS_PER_SLIP = 18
+    // is a CONSERVATIVE hypothesis, not a measurement; the app bills the oldest
+    // 18 lines per payslip and leaves the rest for the next one.
     function pbuyUser() { return userEmail().split('@')[0]; }
     // an int of milliseconds within 5 minutes of the server's clock
     function pbuyNear(ms) { return ms is int && math.abs(ms - request.time.toMillis()) <= 300000; }

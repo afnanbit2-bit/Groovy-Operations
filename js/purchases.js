@@ -111,6 +111,7 @@ let _pbuy={
   ladder:{state:'idle',ladder:null,err:''},          // hrm_discounts/current
   list:{state:'idle',rows:[],err:'',truncated:false,fromCache:false,at:0},
   form:null,hits:[],ehits:[],
+  open:{empId:'',n:null,state:'idle'},                // how many open lines the chosen person already has (the cap warning; never blocks)
   filt:{person:'',status:'all',from:'',to:''},
   voidId:'',voidReason:'',busy:'',msg:null,
   loading:{},bellDay:''
@@ -213,7 +214,7 @@ async function pbuyFetchFor(empId){return _pbuyFetchFor(empId);}
 function pbuyVoidPatch(rec,reason,user,userName,now){
   const billed=!!rec&&rec.status==='billed';
   return{status:'void',voidReason:String(reason),voidedBy:String(user),voidedByName:String(userName||'').slice(0,60),voidedAt:now,voidedFrom:rec.status,
-    creditAmount:billed?rec.finalPrice:0,creditOpen:billed,creditSlipId:''};
+    creditAmount:billed?rec.finalPrice:0,creditOpen:billed&&rec.finalPrice>0,creditSlipId:''};   // a FREE purchase (finalPrice 0) opens no credit: nothing to apply (the rules allow it)
 }
 function pbuyErpPatch(user,now){return{erpStockDone:true,erpDoneAt:now,erpDoneBy:String(user)};}
 function pbuyReturnPatch(user,now){return{erpReturnDone:true,erpReturnAt:now,erpReturnBy:String(user)};}
@@ -410,6 +411,13 @@ const PBUY_TX_EXT={
     const slipId=ctx&&typeof ctx.slipId==='string'?ctx.slipId:'';
     if(!slipId)return _pbuyChanged('no slip id');
     const pIds=_pbuyList(live.purchaseIds),cIds=_pbuyList(live.creditIds);
+    // F5: one payment bills at most PBUY_MAX_ITEMS_PER_SLIP lines. The app never builds a longer slip (pindPurPlan stops at the cap); a hand-built or
+    // older-build one is refused by its own code here, before anything is read or written.
+    if(typeof pbuyTooMany==='function'&&pbuyTooMany(pIds,cIds)){
+      return{code:'too-many-purchases',
+        message:'This payslip lists '+(pIds.length+cIds.length)+' purchase lines, more than one payment can bill ('+(typeof PBUY_MAX_ITEMS_PER_SLIP!=='undefined'?PBUY_MAX_ITEMS_PER_SLIP:18)+'). Nothing was paid. Set it back to a draft and recalculate it: the rest will wait for the next payslip.',
+        short:'too many purchase lines on this payslip — set it back to a draft and recalculate'};
+    }
     // the lists must be clean: strings, the id pattern, no repeat, nothing on both lists
     const seen={};
     for(const id of pIds.concat(cIds)){
@@ -472,7 +480,7 @@ function pbuyExtReady(){return _pbuyExtDone||_pbuyRegisterExt();}
 _pbuyRegisterExt();
 
 // ── the ERP overdue bell (owners; once per owner per PKT day) ────────────────────────────────────────────────────────────
-// Raised from an OWNER's device when the list is read (the Purchases section, or the payroll Due tab calling this). The bell prints
+// Raised from an OWNER's device when the list is read (the Purchases section on the fulfilment page only: nothing in the payroll Due tab calls it). The bell prints
 // title and message raw, so both are escaped; ids are deterministic and a row that exists (even a dismissed one) is never raised again.
 async function pbuyRaiseOverdueBell(){
   try{
@@ -638,6 +646,7 @@ function _pbuyRecordHTML(){
         +'<button type="button" class="btn-outline pbuy-small" onclick="window.pbuyEmpPick(\'\')">Change</button></div>'
       :'<input id="pbuy-e" class="pbuy-in" type="search" autocomplete="off" placeholder="Type the employee\'s name" value="'+_pbuyEsc(f.empQ)+'" oninput="window.pbuyEmpInput(this.value)">')
     +'<div id="pbuy-ehits" class="pbuy-hits">'+_pbuyEmpHitsHTML()+'</div>'
+    +'<div id="pbuy-open">'+_pbuyOpenWarnHTML()+'</div>'
     +'<div class="pbuy-h">4 · Price</div>'
     +'<div id="pbuy-sum">'+_pbuySumHTML()+'</div>'
     +'<div class="pbuy-h">5 · Date and note</div>'
@@ -660,7 +669,7 @@ function _pbuyErpChip(p){
 function _pbuyRowHTML(p){
   const id=String(p._id||'');
   const credit=p.status==='void'&&p.voidedFrom==='billed'
-    ?('<div class="pbuy-sub">'+(p.creditOpen===true?(p.creditAmount>0?'Credit '+_pbuyRs(p.creditAmount)+' — open, applied on the next payslip':'No credit (the purchase was free)'):'Credit '+_pbuyRs(p.creditAmount)+' — applied on payslip '+_pbuyEsc(p.creditSlipId||''))+'</div>'):'';
+    ?('<div class="pbuy-sub">'+(p.creditOpen===true?(p.creditAmount>0?'Credit '+_pbuyRs(p.creditAmount)+' — open, applied on the next payslip':'No credit (the purchase was free)'):(p.creditAmount>0?'Credit '+_pbuyRs(p.creditAmount)+' — applied on payslip '+_pbuyEsc(p.creditSlipId||''):'No credit (the purchase was free)'))+'</div>'):'';
   const why=p.status==='void'?'<div class="pbuy-sub">Voided: '+_pbuyEsc(p.voidReason||'')+(p.voidedByName?' — '+_pbuyEsc(p.voidedByName):'')+'</div>':'';
   const warn=p.stockWarn?'<span class="acct-chip warn" title="What the recorder was shown">stock: '+_pbuyEsc(p.stockWarn)+'</span>':'';
   let act='';
@@ -808,8 +817,26 @@ window.pbuyEmpPick=function(id){
   const f=_pbuyForm();
   const e=(typeof id==='string'&&_PBUY_EMP_RE.test(id))?_pbuyEmpOf(id):null;
   f.empId=e&&e.active===true?id:'';f.empQ='';_pbuy.ehits=[];_pbuy.msg=null;
+  _pbuy.open={empId:'',n:null,state:'idle'};
   _pbuyRepaintForm();
+  if(f.empId)_pbuyLoadOpenFor(f.empId);
 };
+// F2: warn on the Record form when the person already has as many open lines (recorded purchases + unapplied credits) as one payslip can bill.
+// A SERVER read, never blocks and never fails the form: a failed read simply shows no warning.
+async function _pbuyLoadOpenFor(empId){
+  if(typeof pbuyOpenLines!=='function')return;
+  _pbuy.open={empId,n:null,state:'loading'};
+  let n=null;
+  try{n=pbuyOpenLines(await _pbuyFetchFor(empId),empId);}catch(_){n=null;}
+  if(_pbuy.open.empId!==empId||_pbuyForm().empId!==empId)return;      // the person changed while it was reading
+  _pbuy.open={empId,n,state:n===null?'error':'ok'};
+  _pbuySet('pbuy-open',_pbuyOpenWarnHTML());
+}
+function _pbuyOpenWarnHTML(){
+  const o=_pbuy.open,cap=typeof PBUY_MAX_ITEMS_PER_SLIP!=='undefined'?PBUY_MAX_ITEMS_PER_SLIP:18;
+  if(!o||o.state!=='ok'||typeof o.n!=='number'||o.n<cap||_pbuyForm().empId!==o.empId)return '';
+  return '<div class="pbuy-err" role="status">This person already has '+_pbuyEsc(o.n)+' open purchase lines. One payslip bills at most '+_pbuyEsc(cap)+', so the newest ones will wait for the next payslip. You can still record this one.</div>';
+}
 window.pbuyDate=function(v){_pbuyForm().date=String(v==null?'':v);_pbuy.msg=null;_pbuySet('pbuy-msg','');};
 window.pbuyNote=function(v){_pbuyForm().note=String(v==null?'':v);};
 function _pbuyGoState(){const b=document.getElementById('pbuy-go');if(b)b.disabled=!(_pbuyQuote().m&&!_pbuy.busy);}
