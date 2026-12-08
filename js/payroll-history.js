@@ -146,6 +146,14 @@ function _phistMonths(rows){
   rows.forEach(r=>{if(r.month)set[r.month]=1;});
   return Object.keys(set).sort().reverse();
 }
+// The name search (js/hrm.js paySearch*, the one match rule of every Payroll tab). A slip matches on the name it was made under or the
+// person's current name and login. Applied AFTER the filters below, so "N of M match" counts against what the filters left.
+function _phistNameMatch(r){
+  if(typeof paySearchMatch!=='function'||typeof paySearchActive!=='function'||!paySearchActive())return true;
+  const emps=(typeof allEmployees!=='undefined'&&Array.isArray(allEmployees))?allEmployees:[];
+  const e=emps.find(x=>x&&x._id===r.personId);
+  return paySearchMatch(r.name,e&&e.username)||(!!e&&paySearchMatch(e.name,''));
+}
 function _phistFiltered(rows){
   const st=_phistState;
   return rows.filter(r=>{
@@ -194,8 +202,12 @@ function _phistPaintBody(){
   _phistClear(_phistBody);
   const all=_phistRows();
   if(!all.length){_phistBody.appendChild(_phistEl('div',{className:'empty phist-empty',text:'No payslips yet.'}));return;}
-  const rows=_phistFiltered(all);
-  if(!rows.length){_phistBody.appendChild(_phistEl('div',{className:'empty phist-empty',text:'No payslips match these filters.'}));return;}
+  const base=_phistFiltered(all);
+  if(!base.length){_phistBody.appendChild(_phistEl('div',{className:'empty phist-empty',text:'No payslips match these filters.'}));return;}
+  const rows=base.filter(_phistNameMatch);
+  const searching=typeof paySearchActive==='function'&&paySearchActive();
+  if(searching)_phistBody.appendChild(_phistEl('div',{className:'pind-search-count phist-searchcount',text:paySearchCount(rows.length,base.length)}));
+  if(!rows.length){_phistBody.appendChild(_phistEl('div',{className:'pind-nomatch phist-nomatch',text:paySearchNoMatchText()}));return;}
   const shown=rows.slice(0,_phistState.limit);
   const heads=['Person','Period','Cycle','Status','Paid on','Marked paid by','Gross','Deductions','Net',''];
   const thead=_phistEl('thead',null,[_phistEl('tr',null,heads.map((h,i)=>_phistEl('th',{className:'phist-th'+(i>=6&&i<=8?' phist-num':''),text:h})))]);
@@ -251,6 +263,7 @@ window.phistRetry=async function(){
 function phistRender(host){
   if(!host)return;
   _phistHost=host;
+  const focusMark=typeof paySearchFocusMark==='function'?paySearchFocusMark():null;
   _phistClear(host);
   const wrap=_phistEl('div',{className:'phist'});
   host.appendChild(wrap);
@@ -293,6 +306,7 @@ function phistRender(host){
   if(_phistState.person!==''&&!people.some(p=>p.id===_phistState.person))_phistState.person='';
   if(_phistState.month!==''&&months.indexOf(_phistState.month)<0)_phistState.month='';
   const repaint=()=>{_phistState.limit=_PHIST_PAGE;_phistPaintBody();};
+  if(typeof paySearchBox==='function')wrap.appendChild(paySearchBox(repaint));
   const bar=_phistEl('div',{className:'phist-filters'},[
     _phistSelect('phist-f-person','Person',[['','All people']].concat(people.map(p=>[p.id,p.label])),_phistState.person,v=>{_phistState.person=v;repaint();}),
     _phistSelect('phist-f-cycle','Cycle',[['','All cycles'],['monthly',HRM_PAY_CYCLES.monthly.label],['fortnightly',HRM_PAY_CYCLES.fortnightly.label],['weekly',HRM_PAY_CYCLES.weekly.label]],_phistState.cycle,v=>{_phistState.cycle=v;repaint();}),
@@ -303,6 +317,7 @@ function phistRender(host){
   _phistBody=_phistEl('div',{className:'phist-body'});
   wrap.appendChild(_phistBody);
   _phistPaintBody();
+  if(typeof paySearchRefocus==='function')paySearchRefocus(focusMark);
 }
 
 // ═════════════════════════ 2. RECORD AN EARLIER PAYMENT ═════════════════════════

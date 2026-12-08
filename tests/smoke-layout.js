@@ -4529,6 +4529,49 @@ const FRAGMENTS={
     await x.settle();
     return{html:'<i data-hrm-fields="1" hidden></i>'+await _pbPage(x,'staff')};
   },
+  // The Payroll name search (Dec 2026): the one box drawn by the Due, All staff and History tabs, with a search active (the count line "N of M match" and the
+  // matching rows, a ticked row and the Pay selected button), and the no-match line with a long search that has to wrap. js/hrm.js paySearchBox over the
+  // real tab renderers. The Period sheet's rows and count line are inline-styled and measured by the next fragment.
+  'hrm payroll — name search: the box, the count line and the no-match line on Due, All staff and History':async()=>{
+    const x=await _pbApp();
+    await x.F.pindSaveSlip('E1','2026-11-01',{});
+    await x.F.pindSaveSlip('E2','2026-11-01',{},{approve:true});
+    await x.settle();
+    x.app.run("_paySearchText='employee b'");
+    const dueFound=await _pbPage(x,'due',async host=>{
+      const cb=x.dom.all(host,n=>n.className==='pind-check')[0];
+      if(cb){cb.checked=true;x.dom.dispatch(cb,'change');}
+    });
+    x.app.run("_paySearchText='"+'zz-a-rather-long-search-text-that-matches-nobody-and-has-to-wrap-onto-a-second-line-'.repeat(1)+"'");
+    const dueNone=await _pbPage(x,'due');
+    x.app.run("_paySearchText='employee a'");
+    const staff=await _pbPage(x,'staff');
+    const h=await _paHistApp();
+    h.app.run("_payrollView='history';_paySearchText='nobody-called-this'");
+    const hostN=h.dom.mk('div');h.dom.body.appendChild(hostN);h.app.ctx.phistRender(hostN);
+    const histNone='<div id="payroll-history-host">'+_paHtml(hostN)+'</div>';
+    return{html:'<i data-hrm-fields="1" hidden></i><i data-pay-search="1" hidden></i>'+dueFound+dueNone+staff+histNone};
+  },
+  // ...the History tab with a search: the box above the filters, "N of M match" over the table of matching payslips. The table has a 980px minimum width and
+  // scrolls inside its card (the documented false hit at 420px), so this one runs at the two desktop widths.
+  'hrm payroll — name search: the History tab with a search':async()=>{
+    const h=await _paHistApp();
+    h.app.run("_payrollView='history';_paySearchText='fake bravo'");
+    const hp=h.app.run('renderPayrollPage()').replace(/<div id="payroll-history-host">[\s\S]*$/,'');
+    const hostH=h.dom.mk('div');h.dom.body.appendChild(hostH);h.app.ctx.phistRender(hostH);
+    return{widths:[1900,1280],html:'<i data-hrm-fields="1" hidden></i><i data-pay-search="1" hidden></i>'+hp+'<div id="payroll-history-host">'+_paHtml(hostH)+'</div>'};
+  },
+  // ...and the Period sheet: the box and the count line above the table, the matching rows, and the no-match row. The table has a 1,000px minimum width and
+  // scrolls inside its card, so this one runs at the two desktop widths.
+  'hrm payroll — name search: the Period sheet with a search and with no match':async()=>{
+    const app=await _hrmPayApp('processed');
+    app.run("_paySearchText='fake bravo'");
+    const found=await _hrmPayPage(app);
+    app.run("_paySearchText='nobody-called-this'");
+    app.run('_paySheetPaint()');
+    const none=app.el('payroll-tbody').innerHTML;
+    return{widths:[1900,1280],html:'<i data-hrm-fields="1" hidden></i>'+found+'<div class="card" style="padding:0;overflow:auto"><table class="payroll-table" style="width:100%;border-collapse:collapse;font-size:13px"><tbody>'+none+'</tbody></table></div>'};
+  },
   // ...the payslip screen of a DRAFT, an APPROVED and a PAID payslip with attendance ignored (the Time block says so, no tiles) and every <details>
   // (deductions, other amount, unpaid days) opened. The real modal is position:fixed, so each card is drawn in flow.
   'hrm payroll — Phase B: the payslip screen (draft, approved, paid; attendance ignored)':async()=>{
@@ -5252,6 +5295,19 @@ if(document.querySelector('[data-hrm-fields]')){
     // a checkbox or radio is a small box by nature (its label or cell is the target): it must still be drawn, at 16px or more each way
     if(el.type==='checkbox'||el.type==='radio'){if(r.width<16||r.height<16)bad.push({why:'a checkbox is too small to use',id:el.id||clsOf(el,30),width:Math.round(r.width),height:Math.round(r.height)});return;}
     if(r.width<60||r.height<24)bad.push({why:'a form field is too small to use',id:el.id||clsOf(el,30),width:Math.round(r.width),height:Math.round(r.height)});
+  });
+}
+// OPT-IN (data-pay-search): the Payroll name search box (js/hrm.js paySearchBox) is a field people type into on a phone: at least 40px tall, wholly on
+// the screen and, at phone width, spanning the width the page leaves it (not a stub in a corner).
+if(document.querySelector('[data-pay-search]')){
+  const boxes=document.querySelectorAll('#payroll-search');
+  if(!boxes.length)bad.push({why:'the payroll search box is missing'});
+  boxes.forEach(el=>{
+    if(hiddenEl(el))return;
+    const r=el.getBoundingClientRect();
+    if(r.height<40)bad.push({why:'the payroll search box is shorter than 40px',height:Math.round(r.height)});
+    if(r.right>innerWidth+1||r.left<-1)bad.push({why:'the payroll search box runs off the screen',left:Math.round(r.left),right:Math.round(r.right),viewport:innerWidth});
+    if(innerWidth<=480&&r.width<innerWidth-80)bad.push({why:'the payroll search box is not full width on a phone',width:Math.round(r.width),viewport:innerWidth});
   });
 }
 if(document.querySelector('[data-ma-past-edge]')){

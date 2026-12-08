@@ -6201,6 +6201,15 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 .pind-chip-blocked::before{content:"!\00a0"}
 .pind-chip-upcoming{background:var(--soft);color:var(--muted)}
 .pind-chip-upcoming::before{content:"\25CB\00a0"}
+.pind-listhost{min-width:0}
+.pind-wrap>.pind-searchbar{margin-bottom:0}
+/* the name search box shared by Due, All staff, History and the Period sheet (js/hrm.js paySearchBox) */
+.pind-searchbar{display:block;width:100%;max-width:520px;margin:0 0 12px;box-sizing:border-box}
+.pind-search{display:block;width:100%;box-sizing:border-box;min-height:44px;padding:8px 12px;font-size:16px;font-family:inherit;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-card)}
+.pind-search:focus-visible{outline:2px solid var(--dark);outline-offset:1px}
+.pind-search-count{font-size:14px;font-weight:600;color:var(--text);margin:0 0 8px;overflow-wrap:anywhere}
+.pind-search-count:empty{display:none}
+.pind-nomatch{padding:14px;border:1px dashed var(--border);border-radius:var(--radius-card);background:var(--surface-2);color:var(--text);font-size:15px;overflow-wrap:anywhere}
 @media (max-width:900px){
   .pind-row{flex-wrap:wrap;gap:6px 12px}
   .pind-head{display:none}

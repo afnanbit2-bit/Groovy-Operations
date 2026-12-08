@@ -722,9 +722,14 @@ function _pindDueRows(){
   rows.sort((a,b)=>(a.row.payDay<b.row.payDay?-1:a.row.payDay>b.row.payDay?1:0)||String(a.emp.name||'').localeCompare(String(b.emp.name||'')));
   return rows;
 }
+// The name search (js/hrm.js paySearch*: ONE box and ONE match rule for every Payroll tab). Without hrm.js' helpers everyone is shown.
+function _pindMatch(emp){return typeof paySearchMatch!=='function'||paySearchMatch(emp&&emp.name,emp&&emp.username);}
+function _pindSearchOn(){return typeof paySearchActive==='function'&&paySearchActive();}
+function _pindNoMatchEl(){return _pindEl('div','pind-nomatch',typeof paySearchNoMatchText==='function'?paySearchNoMatchText():'No one matches',{role:'status'});}
 async function pindRenderDue(host){
   if(!host)return;
   _pindLast={kind:'due',host};
+  const focusMark=typeof paySearchFocusMark==='function'?paySearchFocusMark():null;
   _pindClear(host);
   if(_pindLoadProblem(host))return;
   const wrap=_pindEl('div','pind-wrap');
@@ -733,13 +738,16 @@ async function pindRenderDue(host){
   const rows=_pindDueRows();
   const live=new Set(rows.map(r=>r.emp._id));
   _pindSel.forEach(id=>{if(!live.has(id))_pindSel.delete(id);});
-  wrap.appendChild(_pindEl('div','pind-summary',rows.length?(rows.length+' '+(rows.length===1?'person has':'people have')+' pay due.'):'Nobody has pay due right now.'));
-  if(!rows.length)return;
+  const summary=_pindEl('div','pind-summary',null,{role:'status'});
+  wrap.appendChild(summary);
+  if(!rows.length){summary.textContent='Nobody has pay due right now.';return;}
   const canPay=_pindCanManage();
+  if(typeof paySearchBox==='function'){wrap.appendChild(paySearchBox(()=>paint()));}
   const bar=_pindEl('div','pind-bar');
   const selApproved=_pindEl('button','pind-btn pind-btn-quiet','Select approved',{type:'button',id:'pind-select-approved'});
   const payBtn=_pindEl('button','pind-btn pind-btn-primary','Pay selected',{type:'button',id:'pind-pay-selected'});
   const form=_pindEl('div','pind-form',null,{id:'pind-pay-form'});
+  let vis=rows;                                        // the rows on screen right now: Select approved and Pay selected act on THESE and nothing else
   const sync=()=>{
     const n=_pindSel.size;
     payBtn.textContent='Pay selected'+(n?' ('+n+')':'');
@@ -748,51 +756,66 @@ async function pindRenderDue(host){
   if(canPay){bar.appendChild(selApproved);bar.appendChild(payBtn);}
   wrap.appendChild(bar);
   wrap.appendChild(form);
-  const list=_pindEl('div','pind-list',null,{role:'table','aria-label':'People with pay due'});
-  const head=_pindEl('div','pind-row pind-head',null,{role:'row'});
-  ['','Person','Cycle','Period','Pay day','Payslip',''].forEach((t,i)=>head.appendChild(_pindEl('div','pind-c pind-c-'+['check','person','cycle','period','payday','state','open'][i],t,{role:'columnheader'})));
-  list.appendChild(head);
-  const checks={};
-  rows.forEach(r=>{
-    const id=r.emp._id,slip=r.row.slip;
-    const tr=_pindEl('div','pind-row',null,{role:'row','data-emp':id});
-    const cb=_pindEl('input','pind-check',null,{type:'checkbox','aria-label':'Select '+(r.emp.name||id)});
-    if(!canPay)cb.setAttribute('disabled','disabled');
-    if(_pindSel.has(id))cb.checked=true;
-    cb.addEventListener('change',()=>{if(cb.checked)_pindSel.add(id);else _pindSel.delete(id);sync();});
-    checks[id]=cb;
-    const c0=_pindEl('div','pind-c pind-c-check');c0.appendChild(cb);tr.appendChild(c0);
-    tr.appendChild(_pindEl('div','pind-c pind-c-person pind-person',r.emp.name||id));
-    tr.appendChild(_pindEl('div','pind-c pind-c-cycle',HRM_PAY_CYCLES[r.plan.cycle]?HRM_PAY_CYCLES[r.plan.cycle].label:r.plan.cycle));
-    const pc=_pindEl('div','pind-c pind-c-period');
-    pc.appendChild(_pindEl('span','pind-period',r.row.period.label));
-    const refTxt=pindPieceRefNote(r.emp);                                    // Phase E: "reference income out of date (PKR X now)" for a piece person
-    if(refTxt)pc.appendChild(_pindEl('span','pind-more pind-ref',refTxt));
-    if(r.more>0)pc.appendChild(_pindEl('span','pind-more','+'+r.more+(r.plan.truncated?' or more':'')+' more due'));
-    else if(r.plan.truncated)pc.appendChild(_pindEl('span','pind-more','long history: not every period is listed'));
-    tr.appendChild(pc);
-    const dc=_pindEl('div','pind-c pind-c-payday');
-    dc.appendChild(_pindEl('span','pind-payday',_pindDayLabel(r.row.payDay)));
-    if(r.row.overdue)dc.appendChild(_pindEl('span','pind-overdue','overdue'));
-    tr.appendChild(dc);
-    const st=slip?(slip.status==='approved'?'approved':'draft'):'none';
-    const sc=_pindEl('div','pind-c pind-c-state');
-    sc.appendChild(_pindEl('span','pind-chip pind-chip-'+st,st==='none'?'No payslip yet':st==='draft'?'Draft':'Approved'));
-    tr.appendChild(sc);
-    const oc=_pindEl('div','pind-c pind-c-open');
-    const ob=_pindEl('button','pind-btn','Open',{type:'button'});
-    ob.addEventListener('click',()=>_pindOpenSlip(slip?slip._id:'',id,r.row.period.periodStart));
-    oc.appendChild(ob);tr.appendChild(oc);
-    list.appendChild(tr);
-  });
-  wrap.appendChild(list);
-  selApproved.addEventListener('click',()=>{
-    _pindSel.clear();
-    rows.forEach(r=>{const ok=r.row.slip&&r.row.slip.status==='approved';checks[r.emp._id].checked=!!ok;if(ok)_pindSel.add(r.emp._id);});
+  const listHost=_pindEl('div','pind-listhost');
+  wrap.appendChild(listHost);
+  // Paint the list and the count line for the current search text. MONEY SAFETY: a ticked row that the search hides is UNTICKED here, so the
+  // selection is always a subset of what is on screen; the pay form (which named the old selection) is closed.
+  function paint(){
+    vis=rows.filter(r=>_pindMatch(r.emp));
+    const shown=new Set(vis.map(r=>r.emp._id));
+    let dropped=false;
+    _pindSel.forEach(id=>{if(!shown.has(id)){_pindSel.delete(id);dropped=true;}});
+    if(dropped)_pindClear(form);
+    summary.textContent=_pindSearchOn()?paySearchCount(vis.length,rows.length):(rows.length+' '+(rows.length===1?'person has':'people have')+' pay due.');
+    _pindClear(listHost);
+    if(!vis.length){listHost.appendChild(_pindNoMatchEl());sync();return;}
+    const list=_pindEl('div','pind-list',null,{role:'table','aria-label':'People with pay due'});
+    const head=_pindEl('div','pind-row pind-head',null,{role:'row'});
+    ['','Person','Cycle','Period','Pay day','Payslip',''].forEach((t,i)=>head.appendChild(_pindEl('div','pind-c pind-c-'+['check','person','cycle','period','payday','state','open'][i],t,{role:'columnheader'})));
+    list.appendChild(head);
+    vis.forEach(r=>{
+      const id=r.emp._id,slip=r.row.slip;
+      const tr=_pindEl('div','pind-row',null,{role:'row','data-emp':id});
+      const cb=_pindEl('input','pind-check',null,{type:'checkbox','aria-label':'Select '+(r.emp.name||id)});
+      if(!canPay)cb.setAttribute('disabled','disabled');
+      if(_pindSel.has(id))cb.checked=true;
+      cb.addEventListener('change',()=>{if(cb.checked)_pindSel.add(id);else _pindSel.delete(id);_pindClear(form);sync();});   // a pay form that named the old selection is closed
+      const c0=_pindEl('div','pind-c pind-c-check');c0.appendChild(cb);tr.appendChild(c0);
+      tr.appendChild(_pindEl('div','pind-c pind-c-person pind-person',r.emp.name||id));
+      tr.appendChild(_pindEl('div','pind-c pind-c-cycle',HRM_PAY_CYCLES[r.plan.cycle]?HRM_PAY_CYCLES[r.plan.cycle].label:r.plan.cycle));
+      const pc=_pindEl('div','pind-c pind-c-period');
+      pc.appendChild(_pindEl('span','pind-period',r.row.period.label));
+      const refTxt=pindPieceRefNote(r.emp);                                    // Phase E: "reference income out of date (PKR X now)" for a piece person
+      if(refTxt)pc.appendChild(_pindEl('span','pind-more pind-ref',refTxt));
+      if(r.more>0)pc.appendChild(_pindEl('span','pind-more','+'+r.more+(r.plan.truncated?' or more':'')+' more due'));
+      else if(r.plan.truncated)pc.appendChild(_pindEl('span','pind-more','long history: not every period is listed'));
+      tr.appendChild(pc);
+      const dc=_pindEl('div','pind-c pind-c-payday');
+      dc.appendChild(_pindEl('span','pind-payday',_pindDayLabel(r.row.payDay)));
+      if(r.row.overdue)dc.appendChild(_pindEl('span','pind-overdue','overdue'));
+      tr.appendChild(dc);
+      const st=slip?(slip.status==='approved'?'approved':'draft'):'none';
+      const sc=_pindEl('div','pind-c pind-c-state');
+      sc.appendChild(_pindEl('span','pind-chip pind-chip-'+st,st==='none'?'No payslip yet':st==='draft'?'Draft':'Approved'));
+      tr.appendChild(sc);
+      const oc=_pindEl('div','pind-c pind-c-open');
+      const ob=_pindEl('button','pind-btn','Open',{type:'button'});
+      ob.addEventListener('click',()=>_pindOpenSlip(slip?slip._id:'',id,r.row.period.periodStart));
+      oc.appendChild(ob);tr.appendChild(oc);
+      list.appendChild(tr);
+    });
+    listHost.appendChild(list);
     sync();
+  }
+  selApproved.addEventListener('click',()=>{
+    // only the rows on screen: a row the search hides is never selected
+    _pindSel.clear();_pindClear(form);
+    vis.forEach(r=>{if(r.row.slip&&r.row.slip.status==='approved')_pindSel.add(r.emp._id);});
+    paint();
   });
-  payBtn.addEventListener('click',()=>_pindOpenPayForm(form,rows));
-  sync();
+  payBtn.addEventListener('click',()=>_pindOpenPayForm(form,vis));
+  paint();
+  if(typeof paySearchRefocus==='function')paySearchRefocus(focusMark);
 }
 function _pindOpenPayForm(form,rows){
   _pindClear(form);
@@ -832,6 +855,7 @@ function _pindOpenPayForm(form,rows){
 async function pindRenderStaff(host){
   if(!host)return;
   _pindLast={kind:'staff',host};
+  const focusMark=typeof paySearchFocusMark==='function'?paySearchFocusMark():null;
   _pindClear(host);
   if(_pindLoadProblem(host))return;
   const wrap=_pindEl('div','pind-wrap');
@@ -839,45 +863,58 @@ async function pindRenderStaff(host){
   if(typeof payslipsFromCache!=='undefined'&&payslipsFromCache)wrap.appendChild(_pindBanner('warn','These payslips are an offline copy — a recent payment may be missing.'));
   const today=_payTodayPkt(),pol=_pindPol(),by=_pindSlipsBy();
   const emps=allEmployees.filter(e=>e&&e.status!=='inactive').slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
-  wrap.appendChild(_pindEl('div','pind-summary',emps.length+' active '+(emps.length===1?'person':'people')+'.'));
-  if(!emps.length)return;
-  const list=_pindEl('div','pind-list',null,{role:'table','aria-label':'All staff'});
-  const head=_pindEl('div','pind-row pind-head',null,{role:'row'});
-  ['Person','Cycle','Pay type','Can be paid','Paid through','Gaps','Next unpaid',''].forEach((t,i)=>head.appendChild(_pindEl('div','pind-c pind-c-'+['person','cycle','paytype','payable','through','gaps','next','open'][i],t,{role:'columnheader'})));
-  list.appendChild(head);
-  emps.forEach(e=>{
-    const id=e._id,plan=pcorePersonPlan(_pindEmpFor(e),by[id]||[],today,pol);
-    const tr=_pindEl('div','pind-row',null,{role:'row','data-emp':id});
-    tr.appendChild(_pindEl('div','pind-c pind-c-person pind-person',e.name||id));
-    tr.appendChild(_pindEl('div','pind-c pind-c-cycle',HRM_PAY_CYCLES[plan.cycle]?HRM_PAY_CYCLES[plan.cycle].label:plan.cycle));
-    tr.appendChild(_pindEl('div','pind-c pind-c-paytype',e.payType==='piece'?'Piece rate':'Fixed salary'));
-    const pc=_pindEl('div','pind-c pind-c-payable');
-    pc.appendChild(_pindEl('span','pind-chip '+(plan.payable?'pind-chip-ok':'pind-chip-no'),plan.payable?'Yes':(PIND_NOT_PAYABLE[plan.reason]||plan.reason)));
-    tr.appendChild(pc);
-    const through=plan.payable?(plan.paidThrough?_pindDayLabel(plan.paidThrough):'nothing paid since '+_pindDayLabel(plan.startDay)):'—';
-    tr.appendChild(_pindEl('div','pind-c pind-c-through',through));
-    tr.appendChild(_pindEl('div','pind-c pind-c-gaps',plan.payable?String(plan.gaps.length):'—'));
-    const nc=_pindEl('div','pind-c pind-c-next');
-    const nu=plan.nextUnpaid;
-    if(!plan.payable)nc.textContent='—';
-    else if(!nu)nc.textContent='all paid up';
-    else{
-      nc.appendChild(_pindEl('span','pind-period',nu.period.label));
-      nc.appendChild(_pindEl('span','pind-chip pind-chip-'+(nu.state==='due'?'due':nu.state==='blocked'?'blocked':'upcoming'),nu.state==='due'?(nu.overdue?'Due · overdue':'Due'):nu.state==='blocked'?'Blocked':'Upcoming'));
-      if(nu.slip)nc.appendChild(_pindEl('span','pind-chip pind-chip-'+(nu.slip.status==='approved'?'approved':'draft'),nu.slip.status==='approved'?'Approved':'Draft'));
-      if(plan.truncated)nc.appendChild(_pindEl('span','pind-more','long history: the oldest and the newest unpaid periods are listed ('+plan.periods.length+' shown), not every one'));
-    }
-    tr.appendChild(nc);
-    const oc=_pindEl('div','pind-c pind-c-open');
-    if(plan.payable&&nu){
-      const ob=_pindEl('button','pind-btn','Open',{type:'button'});
-      ob.addEventListener('click',()=>_pindOpenSlip(nu.slip?nu.slip._id:'',id,nu.period.periodStart));
-      oc.appendChild(ob);
-    }
-    tr.appendChild(oc);
-    list.appendChild(tr);
-  });
-  wrap.appendChild(list);
+  const summary=_pindEl('div','pind-summary',null,{role:'status'});
+  wrap.appendChild(summary);
+  if(!emps.length){summary.textContent='0 active people.';return;}
+  if(typeof paySearchBox==='function')wrap.appendChild(paySearchBox(()=>paint()));
+  const listHost=_pindEl('div','pind-listhost');
+  wrap.appendChild(listHost);
+  // the list and the count line for the current search text (the only part that repaints while typing)
+  function paint(){
+    const vis=emps.filter(_pindMatch);
+    summary.textContent=_pindSearchOn()?paySearchCount(vis.length,emps.length):(emps.length+' active '+(emps.length===1?'person':'people')+'.');
+    _pindClear(listHost);
+    if(!vis.length){listHost.appendChild(_pindNoMatchEl());return;}
+    const list=_pindEl('div','pind-list',null,{role:'table','aria-label':'All staff'});
+    const head=_pindEl('div','pind-row pind-head',null,{role:'row'});
+    ['Person','Cycle','Pay type','Can be paid','Paid through','Gaps','Next unpaid',''].forEach((t,i)=>head.appendChild(_pindEl('div','pind-c pind-c-'+['person','cycle','paytype','payable','through','gaps','next','open'][i],t,{role:'columnheader'})));
+    list.appendChild(head);
+    vis.forEach(e=>{
+      const id=e._id,plan=pcorePersonPlan(_pindEmpFor(e),by[id]||[],today,pol);
+      const tr=_pindEl('div','pind-row',null,{role:'row','data-emp':id});
+      tr.appendChild(_pindEl('div','pind-c pind-c-person pind-person',e.name||id));
+      tr.appendChild(_pindEl('div','pind-c pind-c-cycle',HRM_PAY_CYCLES[plan.cycle]?HRM_PAY_CYCLES[plan.cycle].label:plan.cycle));
+      tr.appendChild(_pindEl('div','pind-c pind-c-paytype',e.payType==='piece'?'Piece rate':'Fixed salary'));
+      const pc=_pindEl('div','pind-c pind-c-payable');
+      pc.appendChild(_pindEl('span','pind-chip '+(plan.payable?'pind-chip-ok':'pind-chip-no'),plan.payable?'Yes':(PIND_NOT_PAYABLE[plan.reason]||plan.reason)));
+      tr.appendChild(pc);
+      const through=plan.payable?(plan.paidThrough?_pindDayLabel(plan.paidThrough):'nothing paid since '+_pindDayLabel(plan.startDay)):'—';
+      tr.appendChild(_pindEl('div','pind-c pind-c-through',through));
+      tr.appendChild(_pindEl('div','pind-c pind-c-gaps',plan.payable?String(plan.gaps.length):'—'));
+      const nc=_pindEl('div','pind-c pind-c-next');
+      const nu=plan.nextUnpaid;
+      if(!plan.payable)nc.textContent='—';
+      else if(!nu)nc.textContent='all paid up';
+      else{
+        nc.appendChild(_pindEl('span','pind-period',nu.period.label));
+        nc.appendChild(_pindEl('span','pind-chip pind-chip-'+(nu.state==='due'?'due':nu.state==='blocked'?'blocked':'upcoming'),nu.state==='due'?(nu.overdue?'Due · overdue':'Due'):nu.state==='blocked'?'Blocked':'Upcoming'));
+        if(nu.slip)nc.appendChild(_pindEl('span','pind-chip pind-chip-'+(nu.slip.status==='approved'?'approved':'draft'),nu.slip.status==='approved'?'Approved':'Draft'));
+        if(plan.truncated)nc.appendChild(_pindEl('span','pind-more','long history: the oldest and the newest unpaid periods are listed ('+plan.periods.length+' shown), not every one'));
+      }
+      tr.appendChild(nc);
+      const oc=_pindEl('div','pind-c pind-c-open');
+      if(plan.payable&&nu){
+        const ob=_pindEl('button','pind-btn','Open',{type:'button'});
+        ob.addEventListener('click',()=>_pindOpenSlip(nu.slip?nu.slip._id:'',id,nu.period.periodStart));
+        oc.appendChild(ob);
+      }
+      tr.appendChild(oc);
+      list.appendChild(tr);
+    });
+    listHost.appendChild(list);
+  }
+  paint();
+  if(typeof paySearchRefocus==='function')paySearchRefocus(focusMark);
 }
 
 

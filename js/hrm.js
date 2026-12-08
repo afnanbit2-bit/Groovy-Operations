@@ -2165,6 +2165,73 @@ let _payrollCycle='monthly',_payrollPeriodKey='';
 let _payrollView='due';
 const _PAYROLL_VIEWS=['due','staff','history','sheet'];
 let _payRenderSeq=0,_payProcessBusy=false;
+
+// ── NAME SEARCH, one box and one match rule for every Payroll tab that lists people (Dec 2026) ───────────────────────────────────
+// Due, All staff, History and the Period sheet all draw the SAME box (paySearchBox) and filter with the SAME function (paySearchMatch),
+// so the tabs cannot differ. The text lives here for the session: switching tab keeps it. Case-insensitive substring match on the
+// person's name (or login name); the text is trimmed and its inner whitespace collapsed; empty shows everyone. The text is only ever
+// put into the page with textContent / _hrmEsc, never as markup. The box repaints only what the caller hands it (the list and its
+// count), after a 180 ms pause in typing, so the caret never moves. No Firestore read or write.
+let _paySearchText='';
+let _paySearchTimer=null;
+function _paySearchNorm(s){return String(s==null?'':s).toLowerCase().replace(/\s+/g,' ').trim();}
+function paySearchActive(){return _paySearchNorm(_paySearchText)!=='';}
+function paySearchMatch(name,username){
+  const q=_paySearchNorm(_paySearchText);
+  if(!q)return true;
+  return _paySearchNorm(name).indexOf(q)>=0||_paySearchNorm(username).indexOf(q)>=0;
+}
+// '' when no search is active, else "N of M match"
+function paySearchCount(n,m){return paySearchActive()?(n+' of '+m+' match'):'';}
+function paySearchNoMatchText(){return'No one matches "'+String(_paySearchText).trim()+'"';}
+function paySearchUsernameOf(empId){
+  const list=(typeof allEmployees!=='undefined'&&Array.isArray(allEmployees))?allEmployees:[];
+  for(let i=0;i<list.length;i++){if(list[i]&&list[i]._id===empId)return list[i].username||'';}
+  return'';
+}
+// The box. onChange() runs 180 ms after the last keystroke (and at once on Escape, which clears the box); it must repaint the list and
+// the count only. A new box cancels the pending repaint of an older one.
+function paySearchBox(onChange){
+  const wrap=document.createElement('div');wrap.className='pind-searchbar';
+  const inp=document.createElement('input');
+  inp.className='pind-search';inp.setAttribute('id','payroll-search');inp.setAttribute('type','search');
+  inp.setAttribute('placeholder','Search by name');inp.setAttribute('aria-label','Search by name');
+  inp.setAttribute('autocomplete','off');inp.setAttribute('spellcheck','false');inp.setAttribute('maxlength','80');
+  inp.value=_paySearchText;
+  if(_paySearchTimer){clearTimeout(_paySearchTimer);_paySearchTimer=null;}
+  const fire=()=>{_paySearchTimer=null;try{onChange();}catch(e){}};
+  inp.addEventListener('input',()=>{
+    _paySearchText=String(inp.value||'');
+    if(_paySearchTimer)clearTimeout(_paySearchTimer);
+    _paySearchTimer=setTimeout(fire,180);
+  });
+  inp.addEventListener('keydown',ev=>{
+    if(ev&&ev.key==='Escape'&&String(inp.value||'')!==''){
+      inp.value='';_paySearchText='';
+      if(_paySearchTimer){clearTimeout(_paySearchTimer);_paySearchTimer=null;}
+      fire();
+    }
+  });
+  wrap.appendChild(inp);
+  return wrap;
+}
+// A re-render that rebuilds the box (a payment finishing, say) must not drop the caret: remember it before, restore it after.
+function paySearchFocusMark(){
+  try{
+    const a=document.activeElement;
+    if(a&&a.id==='payroll-search')return{on:true,start:a.selectionStart,end:a.selectionEnd};
+  }catch(e){}
+  return null;
+}
+function paySearchRefocus(mark){
+  if(!mark||!mark.on)return;
+  try{
+    const i=document.getElementById('payroll-search');
+    if(!i)return;
+    i.focus();
+    if(typeof i.setSelectionRange==='function'&&typeof mark.start==='number'&&typeof mark.end==='number')i.setSelectionRange(mark.start,mark.end);
+  }catch(e){}
+}
 const _PAY_TX_MAX=450; // one Firestore transaction carries at most 500 writes
 
 // The period the page is on. A future period is never honoured.
@@ -2310,7 +2377,9 @@ function renderPayrollPage(){
     <button class="btn-outline" onclick="window.exportPayrollPDF()" style="font-size:14px">📄 Export PDF</button>
     <button class="btn-outline" onclick="window.exportPayrollExcel()" style="font-size:14px">📊 Export Excel</button>
   </div>`:'';
-  return tabs+head+summary+tableShell+actions;
+  // the name search (js/hrm.js paySearchBox): filled by _payrollAfterRender; the count line says how many rows match
+  const search='<div id="payroll-sheet-search"></div><div id="payroll-sheet-count" class="pind-search-count" role="status" aria-live="polite"></div>';
+  return tabs+head+summary+search+tableShell+actions;
 }
 
 async function _payrollAfterRender(){
@@ -2340,7 +2409,10 @@ async function _payrollAfterRender(){
   }
   const tbody=document.getElementById('payroll-tbody');
   if(!tbody)return;
+  const sbox=document.getElementById('payroll-sheet-search');
+  if(sbox){const fm=paySearchFocusMark();sbox.innerHTML='';sbox.appendChild(paySearchBox(_paySheetPaint));paySearchRefocus(fm);}
   const seq=++_payRenderSeq; // a newer selection makes this render stale
+  _paySheetReady=false;
   const period=_payCurrentPeriod();
   const run=_payrollRunForPeriod(period);
   let rows,totals,warnLines=[];
@@ -2415,7 +2487,9 @@ async function _payrollAfterRender(){
   const eD=document.getElementById('pr-sum-deduct');if(eD)eD.textContent=_hrmFmtPKR(totals.deductions);
   const eN=document.getElementById('pr-sum-net');if(eN)eN.textContent=_hrmFmtPKR(totals.net);
   // Body rows
-  tbody.innerHTML=rows.length?rows.map((r,idx)=>_payrollRowHTML(r,idx+1,!r._notCreated)).join(''):`<tr><td colspan="14" style="padding:18px;text-align:center;color:var(--muted)">${run?'This run has no payslips.':`No active employees are on the ${HRM_PAY_CYCLES[period.cycle].label.toLowerCase()} cycle.`}</td></tr>`;
+  _paySheetEmptyText=run?'This run has no payslips.':`No active employees are on the ${HRM_PAY_CYCLES[period.cycle].label.toLowerCase()} cycle.`;
+  _paySheetReady=true;
+  _paySheetPaint();
   // Footer totals
   const tfoot=document.getElementById('payroll-tfoot');
   if(tfoot){
@@ -2431,6 +2505,21 @@ async function _payrollAfterRender(){
       <td></td>
     </tr>`;
   }
+}
+
+// The Period sheet's rows, filtered by the name search. Only the rows shown change: the summary cards, the footer TOTAL and the exports always
+// cover everyone in the period (the count line says so). Sheet rows are read-only: there is nothing to tick or pay here.
+let _paySheetEmptyText='',_paySheetReady=false;   // ready = the rows of the period on screen have been computed (typing before that repaints nothing)
+function _paySheetPaint(){
+  const tbody=document.getElementById('payroll-tbody');
+  if(!_paySheetReady||!tbody||!_payrollComputed||!Array.isArray(_payrollComputed.rows))return;
+  const all=_payrollComputed.rows;
+  const vis=all.filter(r=>paySearchMatch(r.employeeName,paySearchUsernameOf(r.employeeId)));
+  const cnt=document.getElementById('payroll-sheet-count');
+  if(cnt)cnt.textContent=paySearchActive()?paySearchCount(vis.length,all.length)+(all.length?' · the totals still cover everyone':''):'';
+  if(!all.length)tbody.innerHTML=`<tr><td colspan="14" style="padding:18px;text-align:center;color:var(--muted)">${_hrmEsc(_paySheetEmptyText)}</td></tr>`;
+  else if(!vis.length)tbody.innerHTML=`<tr><td colspan="14" class="pind-nomatch" role="status" style="padding:18px;text-align:center;color:var(--muted)">${_hrmEsc(paySearchNoMatchText())}</td></tr>`;
+  else tbody.innerHTML=vis.map((r,idx)=>_payrollRowHTML(r,idx+1,!r._notCreated)).join('');
 }
 
 function _payrollRowHTML(r,idx,saved){
