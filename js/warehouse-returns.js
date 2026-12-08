@@ -30,6 +30,7 @@ const WRT_EVENT_TYPES=['received','received_again','void'];
 const WRT_CONDITIONS=['ok','damaged'];
 const WRT_AWAIT_LIMIT=200,WRT_RECV_LIMIT=200,WRT_ALL_LIMIT=4000,WRT_READ_MS=20000,WRT_MAX_PRIOR=20;
 const WRT_AUTO_KEY='groovy-wrt-auto';
+const WRT_STALE_MS=5*60000; // a revisit of the section after this long re-reads the lists (a visit within it does not)
 
 function _wrtU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
 function wrtCanSee(u){return _WRT_USERS.indexOf(u===undefined?_wrtU():(typeof u==='string'?u:''))>-1;}
@@ -209,8 +210,9 @@ async function wrtEnsure(force){
   if(!wrtCanSee())return;
   try{
     if(_wrtHavePd()&&(force||_wrt.den.state==='idle'))await wrtLoadDenim();
-    if(force||_wrt.rl.state==='idle')wrtLoadReceived();
-    if(force||_wrt.aw.state==='idle')await wrtLoadAwaiting(false);
+    const stale=_wrt.aw.state==='ok'&&Date.now()-(_wrt.aw.at||0)>WRT_STALE_MS;
+    if(force||_wrt.rl.state==='idle'||stale)wrtLoadReceived();
+    if(force||_wrt.aw.state==='idle'||stale)await wrtLoadAwaiting(_wrt.aw.all);
   }catch(_){}
 }
 

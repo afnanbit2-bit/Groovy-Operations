@@ -145,6 +145,9 @@ async function checks(src,pdSrc){
     o['awaiting: PostEx order text naming a Babar SKU is a denim hint (and only that)']=E.R('_wrt.aw.rows.filter(r=>r.denim).map(r=>r.cn).sort().join(",")')===[CN_DEN,CN_MIX,CN_SPLIT_DEN].sort().join(',');
     o['awaiting: the page shows a row per parcel with a Receive button and a Denim chip; tiles count them']=E.rows().length===9&&E.btn('Receive')&&E.dom.byClass(E.dom.main,'wrt-chip-denim').length===3&&/Awaiting\s*\(9\)/.test(E.text());
     o['awaiting: PostEx has no return date, and the page says "booked" is the booking day']=E.text().indexOf('PostEx gives no return date')>-1;
+    {const before=E.log.reads.postex_orders;E.R('wrtMount()');await settle();const same=E.log.reads.postex_orders===before;
+      E.R('_wrt.aw.at=Date.now()-6*60000');E.R('wrtMount()');await settle();
+      o['revisit: within 5 minutes the lists are not re-read; after that they are']=same&&E.log.reads.postex_orders===before+1;}
   });
   await sec('awaiting-limit',async()=>{const St=fixture();for(let i=0;i<5;i++)St['postex_orders/2099000000'+String(i).padStart(4,'0')]={trackingNumber:'2099000000'+String(i).padStart(4,'0'),orderRefNumber:'#9'+i,status:'Return',statusCategory:'returned',transactionDate:'2026-12-0'+(i+1)+'T10:00:00.000+0500'};
     const E=await env({store:St,wrtSrc:src.replace('WRT_AWAIT_LIMIT=200','WRT_AWAIT_LIMIT=4')});await E.mount();
@@ -420,6 +423,7 @@ module.exports=async function(){
     ['receive again loses the old receipt',"prior=(Array.isArray(x.priorVoids)?x.priorVoids:[]).concat([wrtPriorEntry(x)]);rev=","prior=[];rev=",'receive again: rev + 1 and the voided receipt is kept in priorVoids (plain values)'],
     ['offline save allowed',"if(_wrtOffline()){rs.msg=","if(false){rs.msg=",'offline: Receive is refused out loud, nothing is written'],
     ['offline scan allowed',"if(_wrtOffline())return _wrtSay(","if(false)return _wrtSay(",'offline: a scan is refused without reading anything'],
+    ['revisit always re-reads',"const stale=_wrt.aw.state==='ok'&&Date.now()-(_wrt.aw.at||0)>WRT_STALE_MS;","const stale=_wrt.aw.state==='ok';",'revisit: within 5 minutes the lists are not re-read; after that they are'],
     ['a refused write shown as saved',"rs.msg='Not saved. '+_wrtErrText(WRT_COLLECTION,e);_wrtPaint();return{ok:false,code:'failed'};","_wrt.cMap[cn]={status:'received'};_wrt.rs={kind:'saved',cn};_wrtPaint();return{ok:false,code:'failed'};",'a refused write is said (names the collection and the republish), nothing is shown as received']
   ];
   for(const [label,from,to,expect] of REV){
