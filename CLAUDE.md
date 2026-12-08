@@ -11899,9 +11899,19 @@ etc.) live in `js/hrm.js`; the printing/role helpers (`isObserver`,
   Deliberately narrower than `_canProcessPayroll` — mirror in
   `firestore.rules` `payslips` write.
 - `_canViewHRMOps()` → afnan, ammar, mustafa (advances/loans/policy)
-- `_canApproveHRMOps()` → afnan, ammar — **advances only** (approve/reject/
-  mark paid). Do not widen this for loans; use `_canManageLoans` instead,
-  or Mustafa also gets advance-approval power that was never asked for.
+- `_canApproveAdvances()` → afnan, ammar, **mustafa by username** (Dec 2026
+  grant by Afnan, explicit) — advance approve / reject / mark paid only
+  (`advApprove`, `advReject`, `advMarkPaid` and the card's buttons). Arfat
+  shares Mustafa's `manager` role and does NOT get it. `firestore.rules`
+  `advance_requests` write is `isOM()`, so no rules change; its comment still
+  says "only owners" (stale, not edited). A pending request also notifies
+  Mustafa by user (`forRole:'owner'` never reaches a manager). Auto-approve on
+  CREATE stays owner-only (`_canApproveHRMOps`).
+- `_canApproveHRMOps()` → afnan, ammar — now the owner-only gate for
+  everything else that used to share it: auto-approve on request creation,
+  Clear active advances, Remove Loan and the loan-policy owner check. Do not
+  widen it for loans (use `_canManageLoans`) or advances (use
+  `_canApproveAdvances`).
 - `_canManageLoans()` → afnan, ammar, mustafa (Sept 2026 grant). Loans have
   no separate pending→approved step (`loanSubmit` creates one straight into
   `'active'`) — so this covers create/pause/resume, i.e. "approve a loan"

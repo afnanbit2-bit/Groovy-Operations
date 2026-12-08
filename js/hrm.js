@@ -154,14 +154,20 @@ function _canViewPayroll(){ return session&&['afnan','ammar','mustafa'].includes
 function _canProcessPayroll(){ return session&&['afnan','ammar'].includes(session.u); }
 function _canManagePayslips(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
 // Session 4 — Advances / Loans / Policy: same view tier as Payroll.
-// Advances stay owner-only for approve/reject/mark-paid (_canApproveHRMOps,
-// unchanged) — not what was asked. Loans got their own explicit grant
+// Advance approve/reject/mark-paid is _canApproveAdvances (afnan, ammar,
+// mustafa — Afnan's explicit grant, Dec 2026; by username, so Arfat, who
+// shares Mustafa's manager role, does NOT get it). _canApproveHRMOps stays
+// owners-only and still gates everything else (Clear active advances,
+// Remove Loan, the loan-policy owner check). Loans got their own explicit grant
 // (_canManageLoans, Sept 2026): loans have no separate pending→approved
 // step in this app (loanSubmit creates them straight into 'active'), so
 // "approve a loan" here means create/pause/resume — mirror in
 // firestore.rules: loans write.
 function _canViewHRMOps(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
 function _canApproveHRMOps(){ return session&&['afnan','ammar'].includes(session.u); }
+// Advances only: approve, reject, mark paid (Dec 2026 grant to Mustafa). firestore.rules advance_requests
+// write is isOM() already, so no rules change is needed for this.
+function _canApproveAdvances(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
 function _canManageLoans(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
 function _canEditPolicy(){ return session&&['afnan','ammar'].includes(session.u); }
 /* The flat "purchasing deduction" is retired once the Phase C deduction policy is in force (payroll-core makes every individual payslip with
@@ -4161,8 +4167,8 @@ function _advCardHTML(a){
   const stColor={pending:'var(--accent-warning)',approved:'var(--accent-success)',rejected:'var(--accent-urgent)',paid:'var(--text)'}[a.status]||'var(--muted)';
   const stBg={pending:'var(--accent-warning-soft)',approved:'var(--accent-success-soft)',rejected:'var(--accent-urgent-soft)',paid:'#F0F0F0'}[a.status]||'#F0F0F0';
   const planLabel=a.monthDeductionPlan>1?`Split over ${a.monthDeductionPlan} months`:'Full deduction next month';
-  const canApprove=_canApproveHRMOps()&&a.status==='pending';
-  const canMarkPaid=_canApproveHRMOps()&&a.status==='approved'&&!a.paidOn;
+  const canApprove=_canApproveAdvances()&&a.status==='pending';
+  const canMarkPaid=_canApproveAdvances()&&a.status==='approved'&&!a.paidOn;
   const actions=canApprove?`<div style="display:flex;gap:6px;flex-direction:column">
       <button class="btn-primary" style="width:auto;padding:8px 14px;margin-top:0;background:var(--accent-success)" onclick="window.advApprove('${a._id}')">✓ Approve</button>
       <button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.advReject('${a._id}')">✗ Reject</button>
@@ -4193,7 +4199,7 @@ window.advNewRequest=function(){
   const back=document.createElement('div');back.className='hrm-modal-back';back.id='hrm-modal-back';back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:480px">
     <h3>New Advance Request</h3>
-    <div class="sub">${_canApproveHRMOps()?'Will be auto-approved (you are an owner).':'Submitted to owners for approval.'}</div>
+    <div class="sub">${_canApproveHRMOps()?'Will be auto-approved (you are an owner).':_canApproveAdvances()?'Submitted for approval — you can approve it from the list.':'Submitted to owners for approval.'}</div>
     <div class="field"><label>Employee *</label><select id="adv-emp">${empOptions}</select></div>
     <div class="field"><label>Amount (PKR) *</label><input id="adv-amt" type="number" min="0"></div>
     <div class="field"><label>Repayment Plan</label>
@@ -4244,7 +4250,10 @@ window.advSubmitRequest=async function(){
     }
     await logActivity(autoApprove?'Advance auto-approved':'Advance requested',`${emp.name} · ${_hrmFmtPKR(amount)}`);
     if(!autoApprove){
-      await _hrmNotify({type:'advance_request',title:`Advance request: ${emp.name}`,message:`${session.name} requested ${_hrmFmtPKR(amount)} for ${reason}.`,forRole:'owner',relatedTo:ref.id,priority:'high',actionRequired:true,actionUrl:'hrm-advances'});
+      const reqNote={type:'advance_request',title:`Advance request: ${emp.name}`,message:`${session.name} requested ${_hrmFmtPKR(amount)} for ${reason}.`,relatedTo:ref.id,priority:'high',actionRequired:true,actionUrl:'hrm-advances'};
+      await _hrmNotify({...reqNote,forRole:'owner'});
+      // Mustafa approves advances too but is role 'manager', so forRole 'owner' never reaches him (Arfat shares the role, so 'owner_manager' is not an option).
+      if(session.u!=='mustafa')await _hrmNotify({...reqNote,forUser:'mustafa'});
     } else {
       await _hrmNotify({type:'advance_approved',title:'Advance approved',message:`${_hrmFmtPKR(amount)} approved. Will be deducted from your next payroll.`,forUser:emp.username,relatedTo:ref.id,priority:'normal'});
     }
@@ -4255,7 +4264,7 @@ window.advSubmitRequest=async function(){
 };
 
 window.advApprove=async function(id){
-  if(!_canApproveHRMOps())return showToast('Owners only.',true);
+  if(!_canApproveAdvances())return showToast('Not allowed — advance approvals are for the owners and Mustafa.',true);
   const a=allAdvances.find(x=>x._id===id);if(!a||a.status!=='pending')return;
   const via=prompt('Payment method (cash / bank / easypaisa):','cash');
   if(!via)return;
@@ -4277,7 +4286,7 @@ window.advApprove=async function(id){
 };
 
 window.advReject=async function(id){
-  if(!_canApproveHRMOps())return showToast('Owners only.',true);
+  if(!_canApproveAdvances())return showToast('Not allowed — advance approvals are for the owners and Mustafa.',true);
   const a=allAdvances.find(x=>x._id===id);if(!a||a.status!=='pending')return;
   const reason=prompt('Rejection reason:','');
   if(!reason||!reason.trim())return;
@@ -4294,7 +4303,7 @@ window.advReject=async function(id){
 };
 
 window.advMarkPaid=async function(id){
-  if(!_canApproveHRMOps())return showToast('Owners only.',true);
+  if(!_canApproveAdvances())return showToast('Not allowed — advance approvals are for the owners and Mustafa.',true);
   const a=allAdvances.find(x=>x._id===id);if(!a||a.status!=='approved')return;
   if(!confirm(`Mark advance for ${a.employeeName} as paid (${_hrmFmtPKR(a.amount)})?`))return;
   try{
