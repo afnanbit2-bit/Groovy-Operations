@@ -82,8 +82,8 @@ module.exports=async function(){
     s.eq('off payroll (onPayroll false)',r(EMP({onPayroll:false})),'false:off-payroll');
     s.eq('onPayroll true is payable',r(EMP({onPayroll:true})),'true:');
     s.eq('a stored document with no onPayroll is on payroll (nothing was migrated)',r(EMP({onPayroll:undefined})),'true:');
-    s.eq('piece pay is not payable in Phase B',r(EMP({payType:'piece'})),'false:piece-later');
-    s.eq('piece pay with a zero basic is still piece-later (the type decides first)',r(EMP({payType:'piece',basicSalary:0})),'false:piece-later');
+    s.eq('piece pay on a monthly person is not payable (Phase E: piece pay is weekly only; was piece-later)',r(EMP({payType:'piece'})),'false:piece-not-weekly');
+    s.eq('piece pay with a zero basic is still judged as a piece person (the type decides first; Phase E: piece-not-weekly, was piece-later)',r(EMP({payType:'piece',basicSalary:0})),'false:piece-not-weekly');
     s.eq('payType fixed is payable',r(EMP({payType:'fixed'})),'true:');
     s.eq('a fixed salary of 0',r(EMP({basicSalary:0})),'false:no-basic');
     s.eq('a negative basic',r(EMP({basicSalary:-5})),'false:no-basic');
@@ -316,7 +316,7 @@ module.exports=async function(){
     pl=plan(EMP({status:'inactive'}),[],'2026-12-10');
     s.eq('inactive: not payable, no periods, the reason is given',[pl.payable,pl.reason,pl.periods.length,pl.dueCount,String(pl.nextUnpaid)].join('|'),'false|inactive|0|0|null');
     pl=plan(EMP({payType:'piece'}),[],'2026-12-10');
-    s.eq('piece: not payable',[pl.payable,pl.reason,pl.periods.length].join('|'),'false|piece-later|0');
+    s.eq('piece on a monthly cycle: not payable (Phase E reason piece-not-weekly; was piece-later)',[pl.payable,pl.reason,pl.periods.length].join('|'),'false|piece-not-weekly|0');
     pl=plan(EMP({basicSalary:0}),[],'2026-12-10');
     s.eq('no basic: not payable',[pl.payable,pl.reason].join('|'),'false|no-basic');
     pl=plan(EMP({payCycle:'weekly',joinDate:'2020-01-01'}),[],'2026-12-10',{payrollStartDate:'2020-01-01'});

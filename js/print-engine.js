@@ -1306,6 +1306,59 @@ function _psTimeBlock(doc, data, y, L, W) {
   return y + 54;
 }
 
+/* Phase E (piece pay for the cutting masters): a payslip made by piece carries data.piece = {lines,more,moreAmount,gross,adjustment,unrated,flags,passCount}
+   (js/payroll-individual.js pindPiecePdfData; ONLY a piece payslip has the key, so every other payslip draws exactly what it drew before). The earnings
+   table then lists the first 4 lines (article, pieces x rate) and one row for the rest, then the owner's adjustment; the summary box shows the pieces and
+   the adjustment; a TIME block says "Paid by piece" in place of the attendance tiles (same 74pt, nothing below moves). Latin text only (_psLatin), every
+   figure a whole number; the rows add up to the gross by construction (a line beyond the first 10 is folded into moreAmount). */
+function _psPieceNum(v) { v = Math.round(Number(v)); return isFinite(v) ? v : 0; }
+function _psPieceRows(doc, P, w) {
+  var rows = [];
+  var lines = Array.isArray(P.lines) ? P.lines : [];
+  lines.slice(0, 4).forEach(function (l) {
+    l = l && typeof l === 'object' ? l : {};
+    var p = _psPieceNum(l.ratePaisa);
+    var rate = Math.floor(p / 100) + '.' + ('0' + (p % 100)).slice(-2);
+    var lbl = (_psLatin(l.articleCode, 20) || 'All articles') + '  ' + _psPieceNum(l.qty) + ' x ' + rate + '/' + (l.unit === 'dozen' ? 'doz' : 'pc');
+    rows.push([_psClipLine(doc, lbl, w), _psPieceNum(l.amount)]);
+  });
+  var rest = lines.slice(4), restAmt = _psPieceNum(P.moreAmount);
+  rest.forEach(function (l) { restAmt += _psPieceNum(l && l.amount); });
+  var restN = rest.length + Math.max(0, _psPieceNum(P.more));
+  if (restN > 0) rows.push(['+ ' + restN + ' more line' + (restN === 1 ? '' : 's'), restAmt]);
+  var a = P.adjustment && typeof P.adjustment === 'object' ? P.adjustment : null;
+  if (a && _psPieceNum(a.amount) !== 0) rows.push([_psClipLine(doc, 'Adjustment: ' + (_psLatin(a.reason, 80) || 'owner'), w), _psPieceNum(a.amount)]);
+  return rows.length ? rows : [['No gate passes this week', 0]];
+}
+function _psPieceSummary(P) {
+  var rows = [['Piece earnings', _psPieceNum(P.gross)]];
+  var a = P.adjustment && typeof P.adjustment === 'object' ? P.adjustment : null;
+  if (a && _psPieceNum(a.amount) !== 0) rows.push(['Adjustment', _psPieceNum(a.amount)]);
+  return rows;
+}
+function _psPieceTimeBlock(doc, data, y, L, W) {
+  var P = data.piece;
+  _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
+  doc.text('TIME', L, y + 12);
+  y += 20;
+  var bg = _pc('#F8FAFC');
+  var border = _pc('#E2E8F0');
+  doc.setFillColor(bg[0], bg[1], bg[2]);
+  doc.roundedRect(L, y, W, 44, 4, 4, 'F');
+  doc.setDrawColor(border[0], border[1], border[2]);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(L, y, W, 44, 4, 4, 'S');
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.body, PRINT_COLORS.text);
+  doc.text(_psClipLine(doc, 'Paid by piece - not paid for time', W - 20), L + 10, y + 16);
+  var bits = [_psPieceNum(P.passCount) + ' gate pass' + (_psPieceNum(P.passCount) === 1 ? '' : 'es') + ' paid; pieces are the quantity typed on the fabric issue'];
+  if (_psPieceNum(P.unrated) > 0) bits.push(_psPieceNum(P.unrated) + ' pass' + (_psPieceNum(P.unrated) === 1 ? '' : 'es') + ' not paid (no rate in force)');
+  if (Array.isArray(P.flags) && P.flags.indexOf('piece-empty') >= 0) bits = ['No gate passes were found for this week'];
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.greyAccent);
+  var lines = _psWrap2(doc, _psLatin(bits.join('. '), 300), W - 20);
+  for (var n = 0; n < lines.length; n++) doc.text(lines[n], L + 10, y + 28 + n * 10);
+  return y + 54;
+}
+
 /* Phase D: the PURCHASES block of a payslip made with the itemised employee purchases (data.purchases, a key only those payslips carry;
    without it NOTHING is drawn and the page is exactly what it was). Sits between the deductions table and the attendance block and takes
    as much height as it has lines (a payslip with one purchase adds about 60pt; the page has room for the full block, and if it ever
@@ -1395,6 +1448,9 @@ function _renderPayslip(doc, data) {
   var white = _pc(PRINT_COLORS.white);
 
   var earnings = data.earnings || [['Basic Salary', data.basicSalary || 0]];
+  // Phase E: a piece payslip (data.piece, a key only a piece payslip carries) lists its pieces; everyone else is exactly as before
+  var pieceBlock = (data.piece && typeof data.piece === 'object' && !Array.isArray(data.piece)) ? data.piece : null;
+  if (pieceBlock) earnings = _psPieceRows(doc, pieceBlock, colW * 2 - 110);
   var deductions = data.deductions || [];
   var maxRows = Math.max(earnings.length, deductions.length);
 
@@ -1464,6 +1520,8 @@ function _renderPayslip(doc, data) {
   // 'counted', absent or anything else draws the tiles exactly as before.
   if (data.paidOutside === true) {
     y = _psPaidOutsideBlock(doc, data, y, L, W);
+  } else if (pieceBlock) {
+    y = _psPieceTimeBlock(doc, data, y, L, W);
   } else if (data.attendanceTreatment === 'ignored' || data.attendanceTreatment === 'partly') {
     y = _psTimeBlock(doc, data, y, L, W);
   } else {
@@ -1501,7 +1559,8 @@ function _renderPayslip(doc, data) {
   y += 6;
   var summBg = _pc('#F8FAFC');
   var summBorder = _pc('#E2E8F0');
-  var summH = 8 + (earnings.length + 1) * 18 + 10;
+  var summRows = pieceBlock ? _psPieceSummary(pieceBlock) : earnings;     // Phase E: the same array for everyone else
+  var summH = 8 + (summRows.length + 1) * 18 + 10;
   doc.setFillColor(summBg[0], summBg[1], summBg[2]);
   doc.roundedRect(L, y, W, summH, 4, 4, 'F');
   doc.setDrawColor(summBorder[0], summBorder[1], summBorder[2]);
@@ -1521,11 +1580,11 @@ function _renderPayslip(doc, data) {
   var sy = y + 28;
 
   var gross = 0;
-  for (var e = 0; e < earnings.length; e++) {
+  for (var e = 0; e < summRows.length; e++) {
     _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.text);
-    doc.text(String(earnings[e][0] || ''), L + 10, sy);
-    doc.text(_psFmt(earnings[e][1] || 0), L + W - 10, sy, { align: 'right' });
-    gross += (Number(earnings[e][1]) || 0);
+    doc.text(String(summRows[e][0] || ''), L + 10, sy);
+    doc.text(_psFmt(summRows[e][1] || 0), L + W - 10, sy, { align: 'right' });
+    gross += (Number(summRows[e][1]) || 0);
     sy += 18;
   }
   // Gross total line

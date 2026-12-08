@@ -724,7 +724,7 @@ module.exports=async function(){
     s.ok('Employee B: paid through 15 Nov 2026, next unpaid 16–30 Nov 2026',/15 Nov 2026/.test(t('e2'))&&/16–30 Nov 2026/.test(t('e2')),t('e2'));
     s.ok('Employee C: "basic is 0"',/basic is 0/.test(t('e3')));
     s.ok('Employee D: "not on payroll"',/not on payroll/.test(t('e4')));
-    s.ok('Employee E: "piece rate — Phase E"',/piece rate — Phase E/.test(t('e5')));
+    s.ok('Employee E (piece, monthly cycle): "piece pay is weekly only" (Phase E; was "piece rate — Phase E")',/piece pay is weekly only/.test(t('e5')));
     s.ok('Employee G (hostile name) is text',domkit.toHtml(host).indexOf('&lt;img src=x onerror=alert(1)&gt;')>=0&&domkit.toHtml(host).indexOf('<img')<0);
     s.ok('someone with nothing paid says "nothing paid since <start day>"',/nothing paid since 1 Nov 2026/.test(t('e7')),t('e7'));
     // a gap: paid Nov 16–30 only

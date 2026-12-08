@@ -580,10 +580,34 @@ service cloud.firestore {
     // name from staff_directory, which carries no salary, CNIC or bank.
     // Everyone else who could read before still can (workers keep their own
     // dashboard widget). Create / update / delete are unchanged.
+    //
+    // Phase E (Dec 2026): the OWNER-ONLY piece-pay fields. Whatever routes money
+    // to a person or sizes their loans and grade is an owner's to set:
+    //   cutMasterAlias  the name on the gate passes this person is paid for
+    //                   (a manager who could set it could route another
+    //                   master's pay to any employee), and
+    //   referenceIncome, referenceIncomeBasis, referenceIncomeWeeks,
+    //   referenceIncomeFromSlips, referenceIncomeSetAt, referenceIncomeSetBy,
+    //   referenceIncomeNote   the monthly figure that sets a piece person's
+    //                   grade, loan limit and discount (Phase C reads it).
+    // Mustafa and Arfat keep everything else on an employee. On UPDATE the rule
+    // judges what the write CHANGES (diff().affectedKeys()), so a manager's save
+    // of a person who already has an alias, with the alias left as it is, still
+    // passes; one that adds, changes or removes any of the keys above does not.
+    // On CREATE a manager's document may not carry any of the keys at all.
+    // The check reads only the two versions of this document: no extra document
+    // access. Mirror in js/piece-rates.js (PRATE_OWNER_KEYS), held equal by
+    // tests/piece-profile.test.js and tests/rules-emulator-hrm.js (Phase E).
+    function pieceOwnerKeys() {
+      return ['cutMasterAlias','referenceIncome','referenceIncomeBasis','referenceIncomeWeeks',
+        'referenceIncomeFromSlips','referenceIncomeSetAt','referenceIncomeSetBy','referenceIncomeNote'];
+    }
     match /employees/{doc} {
       allow read:   if isQaRead() || (signedIn() && !isFulfil());
-      allow create: if isOM();
-      allow update: if isOM();
+      allow create: if isOM()
+        && (isOwner() || !request.resource.data.keys().hasAny(pieceOwnerKeys()));
+      allow update: if isOM()
+        && (isOwner() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(pieceOwnerKeys()));
       allow delete: if isOwner();
     }
 
@@ -635,17 +659,34 @@ service cloud.firestore {
     // the Phase D payslip fields (purchaseIds, creditIds, purchaseRefund,
     // deductionDetail.purchases) need no rule of their own -- payslips carry
     // no field list, and the purchases collection judges them with getAfter().
+    //
+    // Phase E (Dec 2026): the piece-pay ADJUSTMENT (pieceAdjustment, a signed
+    // amount with a reason: rejects, rework) is an owner's decision. Mustafa may
+    // still save, recalculate and pay a piece payslip, but the adjustment on it
+    // must stay exactly what it was (create: none; update: unchanged), so he can
+    // neither add one nor change or remove the owner's. The check reads only the
+    // slip's own two versions (no document access). HONEST LIMIT: payslips carry
+    // no field list (Phase B), so this protects the adjustment OBJECT only; an
+    // owner or Mustafa can still write grossSalary or the piece lines directly.
+    // What stops that figure being paid wrongly is the app: approve re-reads the
+    // passes and rates and refuses a slip that no longer matches, and mark paid
+    // re-checks every pass inside the transaction (tests/payroll-phasee.test.js).
+    function pieceAdjOk(d, old) {
+      return isOwner() || d.get('pieceAdjustment', null) == old.get('pieceAdjustment', null);
+    }
     match /payslips/{doc} {
       allow read:   if isQaRead() || (signedIn() && !isFulfil());
       allow create: if (isOwner() || isMustafa())
-        && (!psExt(request.resource.data) || (isOwner() && psExtOk(doc)));
+        && (!psExt(request.resource.data) || (isOwner() && psExtOk(doc)))
+        && (isOwner() || request.resource.data.get('pieceAdjustment', null) == null);
       // Phase B (Dec 2026): a PAID ordinary slip is never updated again (the
       // stored slip is judged, so a tx.set over it is refused too). Moving a
       // slip draft -> approved -> paid is unchanged; create and delete are
       // unchanged (an owner or Mustafa may still delete a paid ordinary slip).
       allow update: if (isOwner() || isMustafa())
         && !psExt(resource.data) && !psExt(request.resource.data)
-        && resource.data.get('status','draft') != 'paid';
+        && resource.data.get('status','draft') != 'paid'
+        && pieceAdjOk(request.resource.data, resource.data);
       allow delete: if (isOwner() || isMustafa())
         && (!psExt(resource.data) || isOwner());
     }
@@ -860,6 +901,98 @@ service cloud.firestore {
       allow create: if (isOwner() || isMustafa() || isFulfil()) && pbuyCreateOk(id);
       allow update: if pbuyErpOk() || pbuyVoidOk() || pbuyBillOk() || pbuyCreditOk() || pbuyReturnOk();
       allow delete: if false;
+    }
+
+    // ── Piece pay (Payroll Phase E, Dec 2026) ───────────────────────────────
+    // Cutting masters are paid by the piece: the rate card (pay_rates) and the
+    // "this gate pass has been paid" locks (piece_paid). Neither carries a
+    // person's name or figures beyond a rate; both are payroll data, so reads
+    // are owners, Mustafa (he saves piece payslips and the slip shows the rate)
+    // and QA. Arfat, Umair, the store, workers: no.
+    //
+    // pay_rates/{id} -- the rate card.
+    //   create  owners, one exact shape (prateCreateOk): the ten keys, the only
+    //           operation 'cutting', an optional article code, a unit, a whole
+    //           number of PAISA (so no float money), a real effective day, and a
+    //           createdAt within five minutes of the server's clock by the caller.
+    //   update  the VOID transition only (owners, active -> void, with a reason
+    //           and the caller as voidedBy); a rate is never edited -- a change
+    //           is a NEW document with a later effective day.
+    //   delete  nobody, ever.
+    // Mirror in js/piece-rates.js (PRATE_CREATE_KEYS, PRATE_VOID_KEYS and its
+    // bounds); tests/piece-rates.test.js holds the lists equal and
+    // tests/rules-emulator-hrm.js (Phase E) runs the app's own writers through
+    // these rules. Two active rates for one article and day are refused by the
+    // app (it reads the card first); rules cannot query, so a raw write can still
+    // make a tie -- the app resolves it (latest createdAt wins) and flags it.
+    function prateUser() { return userEmail().split('@')[0]; }
+    function prateCreateOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
+        && d.keys().hasAll(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
+        && d.operation == 'cutting' && d.status == 'active'
+        && d.articleCode is string && (d.articleCode == '' || d.articleCode.matches('^[A-Z0-9-]{2,20}$'))
+        && d.unit in ['piece','dozen']
+        && d.ratePaisa is int && d.ratePaisa >= 1 && d.ratePaisa <= 10000000
+        && d.effectiveFrom is string && d.effectiveFrom.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && pbuyDayMs(d.effectiveFrom) > 0
+        && pbuyNear(d.createdAt)
+        && d.createdBy == prateUser()
+        && d.createdByName is string && d.createdByName.size() <= 60
+        && d.note is string && d.note.size() <= 200;
+    }
+    function prateVoidOk() {
+      let n = request.resource.data;
+      return isOwner()
+        && resource.data.get('status', '') == 'active' && n.status == 'void'
+        && n.diff(resource.data).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedAt'])
+        && n.diff(resource.data).affectedKeys().hasAll(['status','voidReason','voidedBy','voidedAt'])
+        && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
+        && n.voidedBy == prateUser() && pbuyNear(n.voidedAt);
+    }
+    match /pay_rates/{id} {
+      allow read:   if isQaRead() || isOwner() || isMustafa();
+      allow create: if isOwner() && prateCreateOk();
+      allow update: if prateVoidOk();
+      allow delete: if false;
+    }
+    // piece_paid/{gpId} -- one LOCK per gate pass that has been paid, the
+    // document id IS the gate pass id. It is what makes a pass pay at most once
+    // even if its date, master or quantity is edited afterwards (gate passes are
+    // writable by every signed-in user).
+    //   create  owners and Mustafa, one exact shape: the six keys, gpId equal to
+    //           the document id, whole non-negative quantity, paidAt near the
+    //           server's clock, by = the caller. A second lock for the same pass
+    //           is an UPDATE of an existing document, which is refused.
+    //   update, delete  nobody. A lock is never changed or removed by a client.
+    // THE LIMIT, STATED: these rules do NOT tie the lock to the payslip. They
+    // cannot sum a payslip's passes, and a getAfter() per pass (up to ~60 a week
+    // per master) would spend the 20-document-access budget of the very commit
+    // that pays the slip -- a ceiling the emulator cannot measure (it does not
+    // count getAfter()). So the lock's integrity rests on the mark-paid
+    // TRANSACTION (it reads every lock and refuses 'piece-already-paid', and
+    // writes the locks in the same commit as the paid slip; js/payroll-individual.js,
+    // tests/payroll-phasee.test.js). What the rules do guarantee: only owners and
+    // Mustafa can write one, in one shape, in their own name, never twice, never
+    // changed, never deleted. An owner or Mustafa COULD raw-create a lock to stop
+    // a pass being paid; it is visible ("already paid by <slip>") and they are
+    // the payroll roles already. A wrong lock is corrected in the Console.
+    // Document accesses added by this block: none (no get(), no getAfter()).
+    function pieceLockOk(gpId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['gpId','slipId','employeeId','qty','paidAt','by'])
+        && d.keys().hasAll(['gpId','slipId','employeeId','qty','paidAt','by'])
+        && d.gpId == gpId
+        && d.slipId is string && d.slipId.size() >= 1 && d.slipId.size() <= 200
+        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 200
+        && d.qty is int && d.qty >= 0 && d.qty <= 1000000
+        && pbuyNear(d.paidAt)
+        && d.by == prateUser();
+    }
+    match /piece_paid/{gpId} {
+      allow read:   if isQaRead() || isOwner() || isMustafa();
+      allow create: if (isOwner() || isMustafa()) && pieceLockOk(gpId);
+      allow update, delete: if false;
     }
 
     // ── Session 4: Advances / Loans / Policy log / Notifications ──

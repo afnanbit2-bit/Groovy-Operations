@@ -23,7 +23,7 @@
      pcoreStripCounts(emps,slipsByEmp,refDay,pol)  {n,m,refDay,paidIds,unpaidIds}: "N of M paid through <refDay>"
      pcorePrevMonthEnd(today)                      last day of the previous calendar month
      pcoreDueCount(emps,slipsByEmp,today,pol)      how many people have a due period
-     pcorePayable(emp)                             {ok,reason}
+     pcorePayable(emp[,ctx])                       {ok,reason}  (Phase E: ctx.aliasConflicts = the cutting master names two people share)
      pcoreGradeFor(amount,paygrades)               the grade key whose band holds the amount, or ''
      pcoreComputeSlip(emp,att,pol,period,input,ctx)  the payslip document fields (see the function)
      pcoreValidatePaid(input,slip,today)           checks "paid on" and "handed over by"
@@ -94,14 +94,34 @@ function pcorePolicy(policies){
 }
 
 // ── who can be paid ─────────────────────────────────────────────────────────────────────────────────────────────────────
-/* {ok,reason}. Reasons, in the order they are judged: 'inactive' (status 'inactive'), 'off-payroll' (onPayroll false),
-   'piece-later' (payType 'piece': piece pay arrives in a later phase), 'no-basic' (a fixed salary of 0 or less). A stored
-   document with no payType is 'fixed' and with no onPayroll is on payroll (nothing was migrated). */
-function pcorePayable(emp){
+/* {ok,reason}. Reasons, in the order they are judged: 'inactive' (status 'inactive'), 'off-payroll' (onPayroll false), then
+   · a FIXED person: 'no-basic' (a fixed salary of 0 or less);
+   · a PIECE person (Phase E, plan 3.1): 'piece-not-weekly' (piece pay is weekly, Monday to Sunday, only), 'no-alias' (no cutting master name on
+     the profile: nothing can be matched to them), 'alias-conflict' (another person has the same cutting master name: nobody is paid for it until it
+     is fixed; only judged when the caller hands over `ctx.aliasConflicts`, the conflict keys of ppieceAliasMap — an array, a Set or an object keyed by
+     the name). A piece person needs no basic salary and no reference income to be paid (loans refuse 'no-basic' on their own).
+   A stored document with no payType is 'fixed' and with no onPayroll is on payroll (nothing was migrated). */
+function _pcorePieceKey(name){
+  if(typeof ppieceKey==='function')return ppieceKey(name);
+  return String(name==null?'':name).replace(/\s+/g,' ').trim().slice(0,40).trim().toLowerCase();
+}
+function _pcoreKeyIn(list,key){
+  if(!list||!key)return false;
+  if(Array.isArray(list))return list.indexOf(key)>=0;
+  if(typeof Set!=='undefined'&&list instanceof Set)return list.has(key);
+  return typeof list==='object'&&Object.prototype.hasOwnProperty.call(list,key);
+}
+function pcorePayable(emp,ctx){
   if(!emp||typeof emp!=='object')return{ok:false,reason:'inactive'};
   if(emp.status==='inactive')return{ok:false,reason:'inactive'};
   if(emp.onPayroll===false)return{ok:false,reason:'off-payroll'};
-  if(emp.payType==='piece')return{ok:false,reason:'piece-later'};
+  if(emp.payType==='piece'){
+    if(_payCycleOf(emp)!=='weekly')return{ok:false,reason:'piece-not-weekly'};
+    const key=_pcorePieceKey(emp.cutMasterAlias);
+    if(!key)return{ok:false,reason:'no-alias'};
+    if(ctx&&_pcoreKeyIn(ctx.aliasConflicts,key))return{ok:false,reason:'alias-conflict'};
+    return{ok:true,reason:''};
+  }
   if(!(Number(emp.basicSalary)>0))return{ok:false,reason:'no-basic'};
   return{ok:true,reason:''};
 }
@@ -451,6 +471,9 @@ const PCORE_SEEN_EXTRA=[['loanShort','loan'],['purchasesShort','purchases']];
    on it, the total of the credits for voided purchases on it, and the refund it pays out. Present on the seen figures ONLY when the
    document holds them (a payslip made without ctx.purchases has exactly the keys it had before). */
 const PCORE_SEEN_PUR=['purchaseItems','purchaseCredits','purchaseRefund'];
+/* Phase E: a PIECE payslip is also judged on what the pieces earned and on the owner's adjustment (the signed amount). Present on the seen
+   figures ONLY when the document holds pieceGross (a payslip made without ctx.piece has exactly the keys it had before). */
+const PCORE_SEEN_PIECE=['pieceGross','pieceAdjustment'];
 function pcoreSeenOf(doc){
   const o={};
   PCORE_SEEN_KEYS.forEach(k=>{
@@ -466,6 +489,10 @@ function pcoreSeenOf(doc){
   if(pp&&pp.itemsTotal!==undefined)o.purchaseItems=Math.round(Number(pp.itemsTotal)||0);
   if(pp&&pp.creditsTotal!==undefined)o.purchaseCredits=Math.round(Number(pp.creditsTotal)||0);
   if(doc&&doc.purchaseRefund!==undefined)o.purchaseRefund=Math.round(Number(doc.purchaseRefund)||0);
+  if(doc&&doc.pieceGross!==undefined){
+    o.pieceGross=Math.round(Number(doc.pieceGross)||0);
+    o.pieceAdjustment=Math.round(Number(doc.pieceAdjustment&&doc.pieceAdjustment.amount)||0);
+  }
   return o;
 }
 
@@ -565,6 +592,54 @@ function _pcoreLoanSide(emp,loans,empId){
   return out;
 }
 
+// ── Phase E: the piece branch of pcoreComputeSlip ───────────────────────────────────────────────────────────────────────
+/* A PIECE payslip (plan 3.1) is made only for a person with payType 'piece' AND a ctx.piece; for everyone else _pcorePieceIn answers null and
+   every figure below is exactly Phase D's (tests/fixtures/payroll-core-phased.js is the merged Phase D function; golden).
+     ctx.piece = {lines, adjustment, passIds, unrated, attention, aliasKey, aliasMap}
+       lines       js/piece-core.js ppieceEarnings' lines ([{articleCode,rateId,ratePaisa,unit,effectiveFrom,rateScope,qty,amount,passes:[...]}])
+       adjustment  null, or {amount (a signed whole rupee number), reason, by, byName, at}: the owner's line (rejects / rework)
+       passIds     the gate passes this payslip pays (also the ones in the lines); unrated: passes with no rate in force (not paid, listed)
+       attention   passes left out (no date, bad quantity, cancelled PO, already paid): listed, never paid
+       aliasKey    the cutting master name key the passes were matched on; aliasMap: ppieceAliasMap's {byKey,conflicts} (without it the alias
+                   cannot be checked and the payslip is refused 'unread')
+   The pay is the pieces' earnings plus the adjustment (never below 0); no working-day maths, no absence, no unpaid days. Everything the pay
+   decides afterwards (other, advance, loan, purchases, the carry) is the SAME Phase C / D code. The refusal codes are ppieceSlipProblems'; a
+   missing js/piece-core.js is the problem 'piece-core-missing', never a guess. */
+const PCORE_PIECE_TEXT={
+  'not-piece':'This person is not paid by piece.',
+  'piece-not-weekly':'Piece pay is weekly (Monday to Sunday) only.',
+  'no-alias':'This person has no cutting master name on their profile, so no work can be matched to them.',
+  'alias-conflict':'Another person has the same cutting master name. Nobody is paid for it until an owner fixes that.',
+  'alias-unlinked':'The cutting master name on this profile is not linked to this person.',
+  'alias-changed':'The cutting master name changed since these pieces were counted. Recalculate the payslip.',
+  'unread':'The cutting master names could not be checked. Nothing was saved.',
+  'period-mismatch':'The payslip does not cover the week it says.',
+  'lines-invalid':'The piece lines do not add up.',
+  'pass-out-of-period':'A gate pass on this payslip is dated outside the week.',
+  'passes-mismatch':'The gate passes listed do not match the piece lines.',
+  'gross-mismatch':'The pay does not match the piece lines and the adjustment.',
+  'adjustment-amount':'The adjustment must be a whole number of rupees.',
+  'adjustment-reason':'Say why the adjustment is made (at least 3 characters).',
+  'adjustment-too-large':'The adjustment would take the pay below 0.'
+};
+function _pcorePieceIn(emp,ctx){
+  if(!emp||typeof emp!=='object'||emp.payType!=='piece'||!ctx||!ctx.piece||typeof ctx.piece!=='object'||Array.isArray(ctx.piece))return null;
+  const p=ctx.piece,cl=x=>JSON.parse(JSON.stringify(x));
+  const lines=Array.isArray(p.lines)?cl(p.lines):p.lines;           // a garbage value is kept so the check below names it
+  let sum=0;
+  if(Array.isArray(lines))lines.forEach(l=>{if(l&&typeof l==='object'&&Number.isSafeInteger(l.amount)&&l.amount>=0)sum+=l.amount;});
+  let adj=null;
+  const a=p.adjustment;
+  if(a&&typeof a==='object'&&!Array.isArray(a))adj={amount:a.amount,reason:String(a.reason==null?'':a.reason).trim().slice(0,200),by:String(a.by==null?'':a.by),byName:String(a.byName==null?'':a.byName),at:Number(a.at)||0};
+  else if(a!==null&&a!==undefined)adj=a;                              // not an object: kept so the check below says 'adjustment-amount'
+  const adjAmt=adj&&typeof adj==='object'&&Number.isSafeInteger(adj.amount)?adj.amount:0;
+  return{lines,sum,adj,gross:Math.max(0,sum+adjAmt),
+    passIds:Array.isArray(p.passIds)?p.passIds.map(String).sort():p.passIds,
+    unrated:Array.isArray(p.unrated)?cl(p.unrated):[],attention:Array.isArray(p.attention)?cl(p.attention).slice(0,50):[],
+    aliasKey:typeof p.aliasKey==='string'?p.aliasKey:'',aliasMap:p.aliasMap&&typeof p.aliasMap==='object'?p.aliasMap:null,
+    ref:Math.max(0,Math.round(Number(emp.referenceIncome))||0)};
+}
+
 /* The payslip document fields for one person and one period. `att` = {present,late,absent[,failedDays]} counted over the
    COUNTED window only (null = none); it is ignored when the window says 'ignored'. `pol` = hrm_policies (normalised here).
    `period` = {cycle,periodStart,periodEnd[,month,label]}.
@@ -607,7 +682,8 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   const P=(period&&period.label&&period.month)?period:(_payPeriodOf(period&&period.cycle,period&&period.periodStart)||period||{});
   const cycle=_payCycleOf(P.cycle);
   const win=pcoreAttendanceWindow(P,ctx.today,pol);
-  const row=_computeOneRow(emp,win.treatment==='ignored'?null:(att||null),pol,P);
+  const pcIn=_pcorePieceIn(emp,ctx);                       // Phase E: null for everyone but a piece person made with ctx.piece (then nothing below differs)
+  const row=_computeOneRow(pcIn?Object.assign({},emp,{basicSalary:0}):emp,pcIn||win.treatment==='ignored'?null:(att||null),pol,P);
   const problems=[];
   const bad=(code,field,message)=>problems.push({code,field,message});
   const empId=emp._id||emp.id||'';
@@ -621,6 +697,10 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   // unpaid days typed by hand, for the days attendance does not count
   let manualDays=0;
   const rawDays=pick('manualDays');
+  if(pcIn){
+    // Phase E: a piece payslip is not paid for time, so there are no unpaid days to type (a typed value is refused, never dropped silently)
+    if(rawDays!==undefined&&rawDays!==null&&rawDays!==''&&Number(rawDays)!==0)bad('piece-no-time','manualDays','Unpaid days do not apply to piece pay.');
+  }else
   if(rawDays!==undefined&&rawDays!==null&&rawDays!==''){
     const n=Number(rawDays);
     if(!isFinite(n)||n<0)bad('manual-days-invalid','manualDays','Unpaid days must be 0 or more.');
@@ -634,7 +714,7 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   if(manualDays>0&&!manualNote)bad('manual-note-required','manualNote','Say why these days are unpaid.');
   const manualDeduction=Math.min(Math.round(manualDays*rate),Math.max(0,basePay-absentDeduction));
 
-  const grossSalary=Math.max(0,Math.round(basePay-absentDeduction-manualDeduction));
+  const grossSalary=pcIn?pcIn.gross:Math.max(0,Math.round(basePay-absentDeduction-manualDeduction));
   const dpol=_pcoreDedPolicy(ctx);                         // Phase C: null = the Phase B arithmetic below, untouched
   let purchasingDeduction=row.purchasingDeduction;
 
@@ -755,7 +835,10 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     if(_pcoreOk(d)&&win.countedFrom&&d>=win.countedFrom&&d<=win.countedTo&&failed.indexOf(d)<0)failed.push(d);
   });
   failed.sort();
-  const attendance={
+  const attendance=pcIn?{      // Phase E: a piece payslip is not paid for time; the same keys, nothing counted
+    treatment:'piece',countsFrom:'',countedFrom:'',countedTo:'',uncountedFrom:'',uncountedTo:'',tracked:false,
+    manualDays:0,manualNote:'',manualDeduction:0,failedDays:[]
+  }:{
     treatment:win.treatment,countsFrom:win.countsFrom,
     countedFrom:win.countedFrom,countedTo:win.countedTo,uncountedFrom:win.uncountedFrom,uncountedTo:win.uncountedTo,
     tracked:String(emp.k40UserId==null?'':emp.k40UserId).trim()!=='',
@@ -802,7 +885,7 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     payrollRunId:runId,
     month:P.month,cycle:P.cycle,periodStart:P.periodStart,periodEnd:P.periodEnd,periodLabel:P.label,
     employeeId:empId,employeeName:row.employeeName||'',designation:row.designation,department:row.department,paygrade:row.paygrade,
-    basicSalary:row.basicSalary,monthlyBasic:row.monthlyBasic,
+    basicSalary:row.basicSalary,monthlyBasic:pcIn?pcIn.ref:row.monthlyBasic,
     workingDays:wd,presentDays:row.presentDays,lateDays:row.lateDays,lateAbsentEquivalent:row.lateAbsentEquivalent,
     effectiveAbsentDays:row.effectiveAbsentDays,actualAbsentDays:row.actualAbsentDays,dailyRate:row.dailyRate,
     absentDeduction,grossSalary,advanceDeduction,loanDeduction,
@@ -818,7 +901,7 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     createdVia:'individual',
     createdBy:(ex&&ex.createdBy)||user.u||'',createdAt:(ex&&ex.createdAt)||ctx.now||0,
     updatedBy:user.u||'',updatedAt:ctx.now||0,
-    payDay:pcorePayDay(P,pol),payType:'fixed',
+    payDay:pcorePayDay(P,pol),payType:pcIn?'piece':'fixed',
     approvedBy:null,approvedByName:null,approvedAt:null,
     otherNote:otherDeductions>0?otherNote:'',
     attendance,deductionDetail
@@ -828,6 +911,18 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     doc.purchaseIds=ded.pur.items.map(x=>x.id);
     doc.creditIds=ded.pur.credits.map(x=>x.id);
     if(ded.pur.refund>0)doc.purchaseRefund=ded.pur.refund;
+  }
+  // Phase E: what a piece payslip adds (only when it was made with ctx.piece), and its refusals (ppieceSlipProblems is THE list)
+  if(pcIn){
+    doc.pieceLines=pcIn.lines;doc.pieceGross=pcIn.sum;doc.pieceAdjustment=pcIn.adj;doc.piecePassIds=pcIn.passIds;
+    doc.pieceUnrated=pcIn.unrated;doc.pieceAttention=pcIn.attention;doc.pieceBasis='issue';doc.pieceAliasKey=pcIn.aliasKey;
+    const pr=typeof ppieceSlipProblems==='function'
+      ?ppieceSlipProblems(doc,Object.assign({},emp,{_id:empId}),{periodStart:P.periodStart,periodEnd:P.periodEnd},{aliasMap:pcIn.aliasMap}):null;
+    if(!pr)bad('piece-core-missing','piece','The piece pay could not be worked out (js/piece-core.js is not loaded). Reload the page.');
+    else{
+      pr.refuse.forEach(c=>bad(c,'piece',PCORE_PIECE_TEXT[c]||('Piece pay: '+c)));
+      doc.pieceFlags=pr.warn.slice();
+    }
   }
   Object.defineProperty(doc,'problems',{value:problems,enumerable:false,writable:true,configurable:true});
   return doc;

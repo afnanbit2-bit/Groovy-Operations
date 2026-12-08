@@ -48,14 +48,28 @@ const HRM_EDITS=[
 "  data.onPayroll=opEl?opEl.checked!==false:true;\n",
 "  data.onPayroll=opEl?opEl.checked!==false:true;\n  // Phase E: a piece person is paid weekly; only an OWNER's save may carry the cutting master name (js/piece-rates.js, owner-only fields)\n  if(typeof ppieceProfilePayload==='function'){const _pp=ppieceProfilePayload(id);if(_pp&&_pp.error)return showToast(_pp.error,true);if(_pp&&_pp.data)Object.assign(data,_pp.data);}\n"]
 ];
+// Two modes (8 Dec 2026, E5). Once the hook is COMMITTED, js/hrm.js already holds every replacement, so the anchors are gone and the old check
+// failed for good. So: when the file under test already holds each replacement exactly once, the markers are asserted
+// present exactly once each and the file is used as it stands ('already-patched'). The original behaviour (apply the five edits in memory to a
+// pre-hook file) stays reachable with PIECE_HRM_PRE=<path-to-the-pre-hook-hrm.js> (for example `git show defe37e:js/hrm.js > /tmp/hrm-pre.js`).
+// A file with SOME of the hook and not all of it, or an anchor that moved, is still `bad` and fails by name.
 function patchedHrm(){
-  let t=fs.readFileSync(path.join(ROOT,'js/hrm.js'),'utf8'),bad=[];
-  HRM_EDITS.forEach(([n,f,r])=>{const c=t.split(f).length-1;if(c!==1)bad.push(n+' x'+c);else t=t.replace(f,()=>r);});
+  const pre=process.env.PIECE_HRM_PRE;
+  let t=fs.readFileSync(pre?path.resolve(pre):path.join(ROOT,'js/hrm.js'),'utf8'),bad=[];
+  const cnt=(h,n)=>h.split(n).length-1;
+  if(!pre){
+    const done=HRM_EDITS.filter(([n,f,r])=>cnt(t,r)===1).length;   // (an anchor may survive inside its own replacement, e.g. the payload edit, so only the replacement is counted)
+    if(done===HRM_EDITS.length){
+      if(process.env.PIECE_HRM_PATCHED_OUT)fs.writeFileSync(process.env.PIECE_HRM_PATCHED_OUT,t);
+      return{file:'js/hrm.js',text:t,mode:'already-patched'};
+    }
+  }
+  HRM_EDITS.forEach(([n,f,r])=>{const c=cnt(t,f);if(c!==1)bad.push(n+' x'+c+(cnt(t,r)?' (its replacement is already present x'+cnt(t,r)+')':''));else t=t.replace(f,()=>r);});
   if(bad.length)return{bad};
   const file=path.join(os.tmpdir(),'piece-profile-hrm-'+process.pid+'.js');
   fs.writeFileSync(file,t);
   if(process.env.PIECE_HRM_PATCHED_OUT)fs.writeFileSync(process.env.PIECE_HRM_PATCHED_OUT,t);
-  return{file:path.relative(ROOT,file),text:t};
+  return{file:path.relative(ROOT,file),text:t,mode:'applied'};
 }
 
 const PAYGRADES=()=>({
@@ -157,8 +171,8 @@ module.exports=async function(){
   const P=patchedHrm();
 
   // ═════════════ 0. THE hrm.js HOOK ═════════════
-  s.section('the held js/hrm.js hook: every anchor is found exactly once in the current file');
-  s.ok('all '+HRM_EDITS.length+' edits apply to js/hrm.js ('+(P.bad?P.bad.join('; '):'ok')+')',!P.bad,P.bad?J(P.bad):undefined);
+  s.section('the js/hrm.js hook: already in the file (each marker exactly once), or every anchor found exactly once in a pre-hook file (PIECE_HRM_PRE)');
+  s.ok('all '+HRM_EDITS.length+' edits are in js/hrm.js ('+(P.bad?P.bad.join('; '):P.mode)+')',!P.bad,P.bad?J(P.bad):undefined);
   if(P.bad)return s;
   s.ok('the patched file parses',(()=>{try{new Function(P.text);return true;}catch(e){return false;}})());
   s.ok('every added line that calls a ppiece function has a typeof guard for it on the same line (a build without js/piece-rates.js is untouched)',(()=>{

@@ -280,6 +280,21 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   });
   await check('QA can still write a row for itself alone',()=>assertSucceeds(setDoc(doc(ctx(envN,QA),'hrm_notifications/k7'),{forUser:'claude',title:'x'})));
 
+  // Phase E (8 Dec 2026): the piece-pay collections. QA READS them (part 1 covers get + list, parsed from the rules) and can write NONE of the three
+  // things Phase E guards: a PERFECT rate, a PERFECT lock and a void are refused to it, as is a payslip carrying a piece adjustment and an employee
+  // carrying a cutting master name (signedIn() excludes it from every one of those write rules).
+  await check('QA cannot create a perfect pay_rates document (every field right, createdBy = claude)',()=>assertFails(setDoc(doc(ctx(envN,QA),'pay_rates/qa-rate'),
+    {operation:'cutting',articleCode:'',unit:'piece',ratePaisa:250,effectiveFrom:'2026-12-14',createdAt:Date.now(),createdBy:'claude',createdByName:'Claude',note:'',status:'active'})));
+  await check('QA cannot void a rate',async()=>{
+    await raw(envN,db=>setDoc(doc(db,'pay_rates/qa-void'),{operation:'cutting',articleCode:'',unit:'piece',ratePaisa:250,effectiveFrom:'2026-12-14',createdAt:Date.now(),createdBy:'afnan',createdByName:'x',note:'',status:'active'}));
+    await assertFails(updateDoc(doc(ctx(envN,QA),'pay_rates/qa-void'),{status:'void',voidReason:'x',voidedBy:'claude',voidedAt:Date.now()}));});
+  await check('QA cannot create a perfect piece_paid lock',()=>assertFails(setDoc(doc(ctx(envN,QA),'piece_paid/GP-QA1'),{gpId:'GP-QA1',slipId:'s1',employeeId:'e1',qty:1,paidAt:Date.now(),by:'claude'})));
+  await check('QA cannot put a piece adjustment on a payslip, nor a cutting master name on an employee',async()=>{
+    await raw(envN,async db=>{await setDoc(doc(db,'payslips/qa-ps'),{status:'draft',employeeId:'e1'});await setDoc(doc(db,'employees/qa-emp'),{name:'x',status:'active'});});
+    await assertFails(updateDoc(doc(ctx(envN,QA),'payslips/qa-ps'),{pieceAdjustment:{amount:-1,reason:'x',by:'claude'}}));
+    await assertFails(setDoc(doc(ctx(envN,QA),'payslips/qa-ps2'),{status:'draft',employeeId:'e1',pieceAdjustment:{amount:-1,reason:'x',by:'claude'}}));
+    await assertFails(updateDoc(doc(ctx(envN,QA),'employees/qa-emp'),{cutMasterAlias:'Master B'}));});
+
   // The e2e harness's containment gate (tests/e2e/board.e2e.js) can no longer
   // use a read (QA reads everything). It updates a document that does NOT
   // exist: judged by the rules first, so it tells a fenced QA account from an
@@ -336,10 +351,16 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     'hrm_discounts',
     // 8 Dec 2026, Phase D (employee purchases): a new collection, readable by the owners, Mustafa and Umair (and QA through isQaRead, which
     // this differential skips); every other persona gets nothing. create / update / delete are refused to this probe's junk payload.
-    'employee_purchases'];
+    'employee_purchases',
+    // 8 Dec 2026, Phase E (piece pay): the rate card and the pass locks. Readable by the owners and Mustafa (and QA through isQaRead, which this
+    // differential skips); every other persona gets nothing. create / update / delete are refused to this probe's junk payload (a rate is created
+    // by owners in one exact shape, voided by owners only; a lock is created once by owners and Mustafa and never changed).
+    'pay_rates','piece_paid'];
   // Phase D: Mustafa reads the staff directory too (decision D5); Arfat still does not.
   const SD_READERS=['afnan','ammar','mustafa','umair'];
   const PUR_READERS=['afnan','ammar','mustafa','umair'];
+  // Phase E: pay_rates and piece_paid are read by the owners and Mustafa; Umair and Arfat get nothing (the Phase D narrowing of Umair is not touched).
+  const PIECE_READERS=['afnan','ammar','mustafa'];
   // Phase D: the ONE intended narrowing of two EXISTING paths. employees and payslips READ is no longer open to the fulfilment account (Umair):
   // get and list were 'ok' under the baseline and are 'no' now; create / update / delete answers are untouched. Any other difference still fails.
   const FULFIL_READ_NARROWED=(l,u)=>u==='umair'&&(l.full==='/employees/{doc}'||l.full==='/payslips/{doc}');
@@ -380,6 +401,7 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
         let want=u==='__anon'?'no,no,no,no,no':'ok,ok,no,no,no';
         if(l.full.startsWith('/staff_directory/')) want=SD_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(l.full.startsWith('/employee_purchases/')) want=PUR_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
+        if(l.full.startsWith('/pay_rates/')||l.full.startsWith('/piece_paid/')) want=PIECE_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(res.old!=='no,no,no,no,no'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (new since baseline): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
       } else if(FULFIL_READ_NARROWED(l,u)){
         const o=res.old.split(','),n=res.new.split(',');

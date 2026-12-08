@@ -48,6 +48,7 @@
    Environment:
      RULES_FILE=<path>      test a different ruleset (used for revert checks)
      D_FAILFAST=1           stop at the FIRST failing test (revert checks: one named failure is all that is needed)
+     EMU_PROJECT=<id>       the project id to use (default demo-hrm); a revert check running several copies against one emulator gives each its own
      T_ONLY=<regex>         run only the tests whose name matches (revert checks; the
                             differentials run only if the regex matches 'zero unintended')
      PHIST_SRC=<path>       a scratch copy of js/payroll-history.js (revert checks of part 3c)
@@ -140,7 +141,8 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
 
 (async()=>{
   const RULES=fs.readFileSync(process.env.RULES_FILE||path.join(REPO,'firestore.rules'),'utf8');
-  const env=await initializeTestEnvironment({projectId:'demo-hrm',firestore:Object.assign({rules:RULES},hostOpt())});
+  const PROJ=process.env.EMU_PROJECT||'demo-hrm';   // a revert check may run several copies against ONE emulator, each in its own project (own data, own rules)
+  const env=await initializeTestEnvironment({projectId:PROJ,firestore:Object.assign({rules:RULES},hostOpt())});
   const as=w=>w==='anon'?env.unauthenticatedContext().firestore():env.authenticatedContext(w.uid,{email:w.email}).firestore();
   const seed=(p,data)=>env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),...p.split('/')),data);});
   const read=async p=>{let out=null;await env.withSecurityRulesDisabled(async c=>{const s=await getDoc(doc(c.firestore(),...p.split('/')));out=s.exists()?s.data():null;});return out;};
@@ -800,7 +802,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   if(T_ONLY&&!T_ONLY.test('zero unintended')) console.log('  SKIP (T_ONLY) differential');
   else if(!OLD) console.log('  SKIP the old ruleset is unavailable (set OLD_RULES_FILE) — the differential did not run');
   else {
-    const envO=await initializeTestEnvironment({projectId:'demo-hrm-old',firestore:Object.assign({rules:OLD},hostOpt())});
+    const envO=await initializeTestEnvironment({projectId:PROJ+'-old',firestore:Object.assign({rules:OLD},hostOpt())});
     const asE=(e,w)=>w==='anon'?e.unauthenticatedContext().firestore():e.authenticatedContext(w.uid,{email:w.email}).firestore();
     const seedE=(e,p,data)=>e.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),...p.split('/')),data);});
     const ok=async fn=>{try{await fn();return 'ok';}catch(e){return 'no';}};
@@ -1059,7 +1061,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   if(T_ONLY&&!T_ONLY.test('zero unintended')) console.log('  SKIP (T_ONLY) Phase C differential');
   else if(!OLDC) console.log('  SKIP the pre-Phase-C ruleset is unavailable (set PHASEC_OLD_RULES_FILE) — the Phase C differential did not run');
   else {
-    const envC=await initializeTestEnvironment({projectId:'demo-hrm-oldc',firestore:Object.assign({rules:OLDC},hostOpt())});
+    const envC=await initializeTestEnvironment({projectId:PROJ+'-oldc',firestore:Object.assign({rules:OLDC},hostOpt())});
     const asC=(e,w)=>w==='anon'?e.unauthenticatedContext().firestore():e.authenticatedContext(w.uid,{email:w.email}).firestore();
     const okC=async fn=>{try{await fn();return 'ok';}catch(e){return 'no';}};
     const personasC=[AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'];
@@ -1538,7 +1540,8 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     try{await payCommit(MUSTAFA,ops,viaTx);return true;}catch(e){return false;}}
   const SIZES_B=[1,5,9,10,11,15,19,20,21,25,30,40,60,100,150,200,300,450];
   const ceilOf=async(mk,viaTx)=>{let best=0,fail=null;for(const k of SIZES_B){if(await mk(k,viaTx))best=k;else{fail=k;break;}}return{best,fail};};
-  {
+  // (the probes below take minutes; a revert check that runs one part only (T_ONLY) leaves them out unless it asks for BUDGET)
+  if(!T_ONLY||T_ONLY.test('D: BUDGET')){
     const bp=await ceilOf((n,v)=>probeBudget(n,0,v),false),tp=await ceilOf((n,v)=>probeBudget(n,0,v),true);
     BUDGET['batch purchases']=bp.best;BUDGET['batch first failing']=bp.fail;BUDGET['tx purchases']=tp.best;BUDGET['tx first failing']=tp.fail;
     const cp=await ceilOf((n,v)=>probeBudget(0,n,v),false);BUDGET['batch credits']=cp.best;BUDGET['batch credits first failing']=cp.fail;
@@ -1566,7 +1569,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       await b.commit();});
     const ops=[];for(let i=0;i<n;i++){ops.push(op('payslips/PSD'+i,PAIDP()));ops.push(op('employee_purchases/EP-20261101-D'+String(i).padStart(7,'0'),billP('PSD'+i)));}
     try{await payCommit(AFNAN,ops,false);return true;}catch(e){return false;}}
-  {const dp=await ceilOf((n,v)=>probeDistinct(n),false);BUDGET['batch distinct payslips']=dp.best;BUDGET['batch distinct payslips first failing']=dp.fail;
+  if(!T_ONLY||T_ONLY.test('D: BUDGET')){const dp=await ceilOf((n,v)=>probeDistinct(n),false);BUDGET['batch distinct payslips']=dp.best;BUDGET['batch distinct payslips first failing']=dp.fail;
     console.log('       RECORDED: '+(dp.fail?'billing onto '+dp.best+' DIFFERENT payslips in one commit works, '+dp.fail+' does not':'the emulator did not refuse billing onto '+dp.best+' DIFFERENT payslips in one commit: it does NOT count getAfter() against the 20-access limit (part 1 showed it does count get()), so the production ceiling cannot be measured here'));}
 
   /* ── 6h · the app's OWN writers, replayed through the rules ── */
@@ -1719,7 +1722,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   if(T_ONLY&&!T_ONLY.test('zero unintended')) console.log('  SKIP (T_ONLY) Phase D differential');
   else if(!OLDD) console.log('  SKIP the Phase C ruleset is unavailable (set PHASED_OLD_RULES_FILE) — the Phase D differential did not run');
   else {
-    const envD=await initializeTestEnvironment({projectId:'demo-hrm-oldd',firestore:Object.assign({rules:OLDD},hostOpt())});
+    const envD=await initializeTestEnvironment({projectId:PROJ+'-oldd',firestore:Object.assign({rules:OLDD},hostOpt())});
     const personasD=[AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'];
     const ctxD=new Map();
     const dbD=(e,tag,w)=>{const k=tag+'|'+nm(w);if(!ctxD.has(k))ctxD.set(k,w==='anon'?e.unauthenticatedContext().firestore():e.authenticatedContext(w.uid,{email:w.email}).firestore());return ctxD.get(k);};
@@ -1735,6 +1738,9 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       for(let i=2;i<=segs.length;i+=2){try{await setDoc(doc(d,segs.slice(0,i).join('/')),Object.assign(richD('u-afnan','afnan'),{__seed:1}));}catch(e){}}});
     const diffsD=[];let nD=0;
     for(const l of leafPaths){
+      // Phase E (Dec 2026) added pay_rates and piece_paid AFTER Phase C's rules; this differential is Phase D's, so those two paths are held by the
+      // Phase E differential (part 7g, 'E: zero unintended differences') and left out here rather than reported as an unintended Phase D change.
+      if(l.full==='/pay_rates/{id}'||l.full==='/piece_paid/{gpId}')continue;
       const dp=docP(l,'d1'),np=docP(l,'new1'),cp=dp.split('/').slice(0,-1).join('/');
       if(dp.split('/').length%2!==0)continue;
       await seedPath(envD,l);await seedPath(env,l);
@@ -1769,6 +1775,479 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       await assertFails(getDoc(doc(dbD(envD,'old2',AFNAN),'employee_purchases','p1')));
       await assertSucceeds(getDoc(doc(dbD(envD,'old2',UMAIR),'employees','e1')));await assertSucceeds(getDoc(doc(dbD(envD,'old2',UMAIR),'payslips','s1')));});
     await envD.cleanup();
+  }
+
+  /* ═══ 7 · Phase E (Dec 2026) — pay_rates, piece_paid, the owner-only employee fields, the owner-only piece adjustment ═══
+     Every test is named "E: ..." so T_ONLY='^E:' runs only this part (the differential, named "E: zero unintended ...", included). */
+  console.log('7 · Phase E — pay_rates (the rate card), piece_paid (the pass locks), employees owner-only piece fields, payslips owner-only pieceAdjustment');
+  const E_ALL=[AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'];
+  const E_OWN=[AFNAN,AMMAR];
+  const E_NONOWN=E_ALL.filter(w=>!E_OWN.includes(w));
+  const E_READ=[AFNAN,AMMAR,MUSTAFA,QA];                              // pay_rates / piece_paid READ: owners, Mustafa, QA
+  const E_NOREAD=E_ALL.filter(w=>!E_READ.includes(w));
+  const enm=w=>w==='anon'?'signed-out':w.u;
+  const eu=w=>w==='anon'?'afnan':w.u;                                  // the username a hand-built document claims for that caller
+  const RATE=(w,over)=>Object.assign({operation:'cutting',articleCode:'',unit:'piece',ratePaisa:250,effectiveFrom:'2026-12-14',createdAt:Date.now(),createdBy:eu(w),
+    createdByName:'Owner One',note:'',status:'active'},over||{});
+  const RATE_DOC=(over)=>Object.assign({operation:'cutting',articleCode:'GD016',unit:'piece',ratePaisa:250,effectiveFrom:'2026-11-01',createdAt:1790000000000,createdBy:'afnan',
+    createdByName:'Owner One',note:'',status:'active'},over||{});
+  const VOIDP=(w,over)=>Object.assign({status:'void',voidReason:'entered twice',voidedBy:eu(w),voidedAt:Date.now()},over||{});
+  const LOCK=(gp,w,over)=>Object.assign({gpId:gp,slipId:'weekly_2026-12-07_e1',employeeId:'e1',qty:120,paidAt:Date.now(),by:eu(w)},over||{});
+  const okOrWhy=(label,pr,ok)=>Promise.resolve(pr).then(v=>{if(!ok)throw new Error(label+': was ACCEPTED');return v;},e=>{if(ok)throw new Error(label+': '+String(e&&e.message||e).split('\n')[0]);});
+  const E_FILES=['js/payroll-policy.js','js/hrm.js','js/policy-engine-c.js','js/piece-core.js','js/piece-rates.js'];
+  const E_HAVE=E_FILES.every(f=>fs.existsSync(path.join(REPO,f)));
+
+  /* ── 7a · pay_rates ── */
+  console.log('7a · pay_rates — create: owners only, one exact shape');
+  for(const w of E_OWN)
+    await t('E: '+w.u+' creates a generic per-piece rate, an article per-dozen rate, the 1 paisa minimum and the 10,000,000 paisa maximum',async()=>{await reset();const db=as(w);
+      await assertSucceeds(setDoc(doc(db,'pay_rates','r1'),RATE(w)));
+      await assertSucceeds(setDoc(doc(db,'pay_rates','r2'),RATE(w,{articleCode:'GD016',unit:'dozen',ratePaisa:3000,effectiveFrom:'2026-12-21',note:'new tariff'})));
+      await assertSucceeds(setDoc(doc(db,'pay_rates','r3'),RATE(w,{ratePaisa:1})));await assertSucceeds(setDoc(doc(db,'pay_rates','r4'),RATE(w,{ratePaisa:10000000,articleCode:'A-1'})));
+      await assertSucceeds(setDoc(doc(db,'pay_rates','r5'),RATE(w,{articleCode:'G'.repeat(20),effectiveFrom:'2026-02-28'})));});
+  for(const w of E_NONOWN)
+    await t('E: '+enm(w)+' cannot create a rate (even a perfect one in their own name)',async()=>{await reset();await assertFails(setDoc(doc(as(w),'pay_rates','r1'),RATE(w)));});
+  const BAD_RATES=[
+    ['a float rate (2.5)',{ratePaisa:2.5}],['a rate of 0',{ratePaisa:0}],['a negative rate',{ratePaisa:-5}],['a rate above 10,000,000 paisa',{ratePaisa:10000001}],
+    ['a rate as a string',{ratePaisa:'250'}],['a rate as a rupee float field instead (ratePaisa 250.0 is an int; 250.5 is not)',{ratePaisa:250.5}],
+    ['an unknown unit',{unit:'kilo'}],['a unit of null',{unit:null}],['an operation other than cutting',{operation:'stitching'}],['an empty operation',{operation:''}],
+    ['a lower-case article code',{articleCode:'gd016'}],['a one-character article code',{articleCode:'A'}],['a 21-character article code',{articleCode:'G'.repeat(21)}],
+    ['an article code with a slash',{articleCode:'GD/016'}],['an article code with a space',{articleCode:'GD 016'}],['an article code that is a number',{articleCode:16016}],['an article code of null',{articleCode:null}],
+    ['a day with a one-digit month',{effectiveFrom:'2026-1-01'}],['a day as text',{effectiveFrom:'next monday'}],['month 13',{effectiveFrom:'2026-13-01'}],['month 00',{effectiveFrom:'2026-00-10'}],
+    ['an effective day of 2026-02-30 (not a real day)',{effectiveFrom:'2026-02-30'}],['an effective day of 2026-04-31',{effectiveFrom:'2026-04-31'}],['a day as a number',{effectiveFrom:20261214}],
+    ['createdAt six minutes in the past',{createdAt:Date.now()-360000}],['createdAt six minutes in the future',{createdAt:Date.now()+360000}],['createdAt as a string',{createdAt:'2026-12-10'}],['createdAt of 0',{createdAt:0}],['createdAt as a float',{createdAt:Date.now()+0.5}],
+    ['createdBy of the other owner',{createdBy:'ammar'}],['createdBy of Mustafa',{createdBy:'mustafa'}],['createdBy empty',{createdBy:''}],
+    ['a created name over 60 characters',{createdByName:'x'.repeat(61)}],['a created name that is a number',{createdByName:7}],['a note over 200 characters',{note:'n'.repeat(201)}],['a note that is null',{note:null}],
+    ['status void on create',{status:'void'}],['status missing value',{status:''}],['an extra key (voidReason)',{voidReason:'x'}],['an extra key (anything)',{zzz:1}],['an extra key (id)',{id:'r1'}]];
+  await t('E: control: the unmutated document is accepted for an owner (so every refusal below is the ONE bad field)',async()=>{await reset();await assertSucceeds(setDoc(doc(as(AFNAN),'pay_rates','r1'),RATE(AFNAN)));});
+  for(const [label,over] of BAD_RATES)
+    await t('E: pay_rates create refused: '+label,async()=>{await reset();await assertFails(setDoc(doc(as(AFNAN),'pay_rates','r1'),RATE(AFNAN,over)));});
+  for(const k of ['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
+    await t('E: pay_rates create refused without the key '+k+' (all ten are required)',async()=>{await reset();const d=RATE(AFNAN);delete d[k];await assertFails(setDoc(doc(as(AFNAN),'pay_rates','r1'),d));});
+  await t('E: a rate can be created inside a batch and a transaction too (the app\'s own add is a plain setDoc; both paths must pass)',async()=>{await reset();
+    const db=as(AFNAN),b=writeBatch(db);b.set(doc(db,'pay_rates','b1'),RATE(AFNAN));await assertSucceeds(b.commit());
+    await assertSucceeds(runTransaction(db,async tx=>{tx.set(doc(db,'pay_rates','t1'),RATE(AFNAN,{articleCode:'GD017'}));}));});
+
+  console.log('7a · pay_rates — update is the VOID transition only; delete never');
+  const seedRate=(over)=>seed('pay_rates/r1',RATE_DOC(over));
+  for(const w of E_OWN)
+    await t('E: '+w.u+' voids an active rate (status, reason, voidedBy = self, voidedAt) with exactly the four fields the app sends',async()=>{await reset();await seedRate();
+      await assertSucceeds(updateDoc(doc(as(w),'pay_rates','r1'),VOIDP(w)));
+      await reset();await seedRate();const db=as(w);await assertSucceeds(runTransaction(db,async tx=>{const s=await tx.get(doc(db,'pay_rates','r1'));if(s.data().status!=='active')throw new Error('no');tx.update(doc(db,'pay_rates','r1'),VOIDP(w));}));});
+  for(const w of E_NONOWN)
+    await t('E: '+enm(w)+' cannot void a rate',async()=>{await reset();await seedRate();await assertFails(updateDoc(doc(as(w),'pay_rates','r1'),VOIDP(w)));});
+  const BAD_VOIDS=[
+    ['no reason',{voidReason:''}],['a reason over 300 characters',{voidReason:'r'.repeat(301)}],['a reason that is a number',{voidReason:5}],['voidedBy another person',{voidedBy:'ammar'}],['voidedBy empty',{voidedBy:''}],
+    ['voidedAt a day old',{voidedAt:Date.now()-86400000}],['voidedAt in the future',{voidedAt:Date.now()+86400000}],['voidedAt a string',{voidedAt:'now'}],
+    ['status something else (paused)',{status:'paused'}],['status back to active',{status:'active'}],
+    ['the rate edited at the same time (ratePaisa)',{ratePaisa:99999}],['the effective day moved',{effectiveFrom:'2026-12-01'}],['createdBy rewritten',{createdBy:'ammar'}],
+    ['the article changed',{articleCode:'GD017'}],['the unit changed',{unit:'dozen'}],['the note rewritten',{note:'edited'}],['an extra field',{zzz:1}]];
+  await t('E: control: the plain void patch is accepted (so every refusal below is the ONE bad field)',async()=>{await reset();await seedRate();await assertSucceeds(updateDoc(doc(as(AFNAN),'pay_rates','r1'),VOIDP(AFNAN)));});
+  for(const [label,over] of BAD_VOIDS)
+    await t('E: pay_rates void refused: '+label,async()=>{await reset();await seedRate();await assertFails(updateDoc(doc(as(AFNAN),'pay_rates','r1'),VOIDP(AFNAN,over)));});
+  for(const k of ['voidReason','voidedBy','voidedAt'])
+    await t('E: pay_rates void refused without '+k+' (all four fields move together)',async()=>{await reset();await seedRate();const p=VOIDP(AFNAN);delete p[k];await assertFails(updateDoc(doc(as(AFNAN),'pay_rates','r1'),p));});
+  await t('E: a rate is never edited in place: ratePaisa, unit, article, effective day, note, status text - each refused to an owner when the rate stays active',async()=>{await reset();await seedRate();const db=as(AFNAN);
+    for(const p of [{ratePaisa:300},{unit:'dozen'},{articleCode:''},{effectiveFrom:'2026-12-30'},{note:'x'},{createdBy:'ammar'},{createdAt:Date.now()},{status:'active'},{voidReason:'x'}])await assertFails(updateDoc(doc(db,'pay_rates','r1'),p));});
+  await t('E: an already void rate cannot be voided again, edited, or un-voided',async()=>{await reset();await seedRate({status:'void',voidReason:'old',voidedBy:'afnan',voidedAt:1790000100000});const db=as(AFNAN);
+    await assertFails(updateDoc(doc(db,'pay_rates','r1'),VOIDP(AFNAN)));await assertFails(updateDoc(doc(db,'pay_rates','r1'),{status:'active'}));await assertFails(updateDoc(doc(db,'pay_rates','r1'),{voidReason:'changed'}));});
+  for(const w of E_ALL)
+    await t('E: '+enm(w)+' cannot delete a rate (nobody can: a wrong rate is voided, never removed)',async()=>{await reset();await seedRate();await assertFails(deleteDoc(doc(as(w),'pay_rates','r1')));});
+
+  console.log('7a · pay_rates — reads');
+  for(const w of E_READ)
+    await t('E: '+enm(w)+' reads a rate (get) and lists the rate card',async()=>{await reset();await seedRate();await assertSucceeds(getDoc(doc(as(w),'pay_rates','r1')));await assertSucceeds(getDocs(collection(as(w),'pay_rates')));});
+  for(const w of E_NOREAD)
+    await t('E: '+enm(w)+' cannot read a rate or list the card (Arfat, Umair and the floor are not payroll people)',async()=>{await reset();await seedRate();await assertFails(getDoc(doc(as(w),'pay_rates','r1')));await assertFails(getDocs(collection(as(w),'pay_rates')));});
+
+  /* ── 7b · piece_paid ── */
+  console.log('7b · piece_paid — the pass locks: owners and Mustafa create once, in one shape; never changed, never deleted');
+  for(const w of [AFNAN,AMMAR,MUSTAFA])
+    await t('E: '+w.u+' creates a lock (the six keys, gpId = the document id, in their own name)',async()=>{await reset();await assertSucceeds(setDoc(doc(as(w),'piece_paid','GP-101'),LOCK('GP-101',w)));
+      await assertSucceeds(setDoc(doc(as(w),'piece_paid','GP-102'),LOCK('GP-102',w,{qty:0})));});
+  for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t('E: '+enm(w)+' cannot create a lock (even a perfect one)',async()=>{await reset();await assertFails(setDoc(doc(as(w),'piece_paid','GP-101'),LOCK('GP-101',w)));});
+  await t('E: control: the unmutated lock is accepted for Mustafa',async()=>{await reset();await assertSucceeds(setDoc(doc(as(MUSTAFA),'piece_paid','GP-101'),LOCK('GP-101',MUSTAFA)));});
+  const BAD_LOCKS=[
+    ['an extra key',{zzz:1}],['gpId different from the document id',{gpId:'GP-999'}],['gpId a number',{gpId:101}],['a float quantity',{qty:120.5}],['a negative quantity',{qty:-1}],['a quantity as a string',{qty:'120'}],
+    ['a quantity of 1,000,001',{qty:1000001}],['paidAt six minutes old',{paidAt:Date.now()-360000}],['paidAt in the future',{paidAt:Date.now()+360000}],['paidAt a string',{paidAt:'today'}],
+    ['by = the other owner',{by:'ammar'}],['by empty',{by:''}],['an empty slipId',{slipId:''}],['a slipId that is a number',{slipId:7}],['a slipId over 200 characters',{slipId:'s'.repeat(201)}],
+    ['an empty employeeId',{employeeId:''}],['an employeeId that is null',{employeeId:null}]];
+  for(const [label,over] of BAD_LOCKS)
+    await t('E: piece_paid create refused: '+label,async()=>{await reset();await assertFails(setDoc(doc(as(MUSTAFA),'piece_paid','GP-101'),LOCK('GP-101',MUSTAFA,over)));});
+  for(const k of ['gpId','slipId','employeeId','qty','paidAt','by'])
+    await t('E: piece_paid create refused without the key '+k+' (all six are required)',async()=>{await reset();const d=LOCK('GP-101',MUSTAFA);delete d[k];await assertFails(setDoc(doc(as(MUSTAFA),'piece_paid','GP-101'),d));});
+  const seedLock=(gp,w)=>seed('piece_paid/'+gp,LOCK(gp,w||AFNAN,{paidAt:1790000300000}));
+  for(const w of [AFNAN,MUSTAFA])
+    await t('E: '+w.u+' cannot create a SECOND lock for the same pass: it is an update of an existing document (plain set, and inside a transaction)',async()=>{await reset();await seedLock('GP-101');const db=as(w);
+      await assertFails(setDoc(doc(db,'piece_paid','GP-101'),LOCK('GP-101',w,{slipId:'weekly_2026-12-14_e1'})));
+      await assertFails(runTransaction(db,async tx=>{const s=await tx.get(doc(db,'piece_paid','GP-101'));if(s.exists())tx.set(doc(db,'piece_paid','GP-101'),LOCK('GP-101',w));else throw new Error('missing');}));
+      const live=await read('piece_paid/GP-101');if(live.slipId!=='weekly_2026-12-07_e1')throw new Error('the lock was changed');});
+  for(const w of E_ALL)
+    await t('E: '+enm(w)+' cannot update or delete a lock (raw update of qty, slipId, by; raw delete)',async()=>{await reset();await seedLock('GP-101');const db=as(w);
+      await assertFails(updateDoc(doc(db,'piece_paid','GP-101'),{qty:1}));await assertFails(updateDoc(doc(db,'piece_paid','GP-101'),{slipId:'x'}));await assertFails(updateDoc(doc(db,'piece_paid','GP-101'),{zzz:1}));
+      await assertFails(deleteDoc(doc(db,'piece_paid','GP-101')));});
+  for(const w of E_READ)
+    await t('E: '+enm(w)+' reads a lock and lists the locks',async()=>{await reset();await seedLock('GP-101');await assertSucceeds(getDoc(doc(as(w),'piece_paid','GP-101')));await assertSucceeds(getDocs(collection(as(w),'piece_paid')));});
+  for(const w of E_NOREAD)
+    await t('E: '+enm(w)+' cannot read or list the locks',async()=>{await reset();await seedLock('GP-101');await assertFails(getDoc(doc(as(w),'piece_paid','GP-101')));await assertFails(getDocs(collection(as(w),'piece_paid')));});
+
+  /* ── 7c · employees: the owner-only piece fields ── */
+  console.log('7c · employees — cutMasterAlias and the reference income fields are an owner\'s; every other employee write is unchanged');
+  const E_OKEYS=['cutMasterAlias','referenceIncome','referenceIncomeBasis','referenceIncomeWeeks','referenceIncomeFromSlips','referenceIncomeSetAt','referenceIncomeSetBy','referenceIncomeNote'];
+  const E_OVAL={cutMasterAlias:'Master B',referenceIncome:52000,referenceIncomeBasis:'auto8',referenceIncomeWeeks:8,referenceIncomeFromSlips:['s1','s2'],referenceIncomeSetAt:1790000000000,referenceIncomeSetBy:'afnan',referenceIncomeNote:'typed'};
+  const PEMP=(over)=>EMP(Object.assign({payType:'piece',payCycle:'weekly'},over||{}));
+  for(const w of E_OWN){
+    await t('E: '+w.u+' sets the cutting master name and the reference income (update), and creates a piece person with them',async()=>{await reset();await seed('employees/e1',PEMP());const db=as(w);
+      await assertSucceeds(updateDoc(doc(db,'employees','e1'),Object.assign({},E_OVAL)));
+      await assertSucceeds(setDoc(doc(db,'employees','e2'),PEMP(Object.assign({},E_OVAL))));});
+    for(const k of E_OKEYS)
+      await t('E: '+w.u+' may change '+k+' alone',async()=>{await reset();await seed('employees/e1',PEMP());await assertSucceeds(updateDoc(doc(as(w),'employees','e1'),{[k]:E_OVAL[k]}));});
+  }
+  for(const w of MANAGERS){
+    for(const k of E_OKEYS)
+      await t('E: '+w.u+' cannot ADD '+k+' to an employee (update)',async()=>{await reset();await seed('employees/e1',PEMP());await assertFails(updateDoc(doc(as(w),'employees','e1'),{[k]:E_OVAL[k]}));});
+    for(const k of E_OKEYS)
+      await t('E: '+w.u+' cannot CHANGE '+k+' on a person who has it',async()=>{await reset();await seed('employees/e1',PEMP(Object.assign({},E_OVAL)));
+        await assertFails(updateDoc(doc(as(w),'employees','e1'),{[k]:typeof E_OVAL[k]==='number'?E_OVAL[k]+1:(Array.isArray(E_OVAL[k])?['zz']:E_OVAL[k]+'x')}));});
+    await t('E: '+w.u+' cannot REMOVE the name or the reference income (a whole-document rewrite without the keys; deleteField)',async()=>{await reset();await seed('employees/e1',PEMP(Object.assign({},E_OVAL)));const db=as(w);
+      await assertFails(setDoc(doc(db,'employees','e1'),PEMP()));
+      const {deleteField}=dep('firebase/firestore');await assertFails(updateDoc(doc(db,'employees','e1'),{cutMasterAlias:deleteField()}));await assertFails(updateDoc(doc(db,'employees','e1'),{referenceIncome:deleteField(),referenceIncomeBasis:deleteField()}));});
+    await t('E: '+w.u+' still edits any OTHER field of a person who has the name and income (the app\'s own save leaves them out; a write that re-sends them UNCHANGED passes too)',async()=>{await reset();await seed('employees/e1',PEMP(Object.assign({},E_OVAL)));const db=as(w);
+      await assertSucceeds(updateDoc(doc(db,'employees','e1'),{designation:'Cutter',basicSalary:0,payCycle:'weekly',advanceBalance:1000,updatedAt:1790000500000}));
+      await assertSucceeds(updateDoc(doc(db,'employees','e1'),{designation:'Cutter 2',cutMasterAlias:'Master B',referenceIncome:52000,referenceIncomeFromSlips:['s1','s2']}));
+      await assertSucceeds(setDoc(doc(db,'employees','e1'),PEMP(Object.assign({},E_OVAL,{designation:'Cutter 3'}))));});
+    await t('E: '+w.u+' still writes the Phase C grade fields (paygrade, paygradeBasis, paygradeFrom/SetAt/SetBy) and deactivates: they are NOT owner-only',async()=>{await reset();await seed('employees/e1',PEMP(Object.assign({},E_OVAL)));
+      await assertSucceeds(updateDoc(doc(as(w),'employees','e1'),{paygrade:'P3',paygradeBasis:'reference',paygradeFrom:'P2',paygradeSetAt:1790000500000,paygradeSetBy:w.u,status:'inactive'}));});
+    await t('E: '+w.u+' creates an employee WITHOUT the owner-only keys (the app\'s manager save) but not with any of the eight',async()=>{await reset();const db=as(w);
+      await assertSucceeds(setDoc(doc(db,'employees','n1'),PEMP({name:'Employee N'})));
+      for(const k of E_OKEYS)await assertFails(setDoc(doc(db,'employees','n2'),PEMP({name:'Employee N',[k]:E_OVAL[k]})));
+      await assertFails(setDoc(doc(db,'employees','n3'),PEMP({name:'Employee N',cutMasterAlias:''})));});
+    await t('E: '+w.u+' cannot clear the name to an empty string either (a changed value is a changed value)',async()=>{await reset();await seed('employees/e1',PEMP({cutMasterAlias:'Master B'}));await assertFails(updateDoc(doc(as(w),'employees','e1'),{cutMasterAlias:''}));});
+  }
+  await t('E: the other writers of an employee are unchanged for owners and managers (Phase A delete, deactivate, balances at mark paid)',async()=>{await reset();await seed('employees/e1',PEMP(Object.assign({},E_OVAL)));
+    await assertSucceeds(updateDoc(doc(as(MUSTAFA),'employees','e1'),{advanceBalance:100,loanBalance:50,updatedAt:1790000600000}));
+    await assertFails(deleteDoc(doc(as(MUSTAFA),'employees','e1')));await assertSucceeds(deleteDoc(doc(as(AFNAN),'employees','e1')));});
+  for(const w of [UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t('E: '+enm(w)+' still cannot write an employee at all (no new way in)',async()=>{await reset();await seed('employees/e1',PEMP());await assertFails(updateDoc(doc(as(w),'employees','e1'),{cutMasterAlias:'Master B'}));await assertFails(updateDoc(doc(as(w),'employees','e1'),{designation:'x'}));await assertFails(setDoc(doc(as(w),'employees','n9'),PEMP()));});
+  await t('E: employees reads are as before: Umair refused (Phase D), everyone else signed in reads, QA reads',async()=>{await reset();await seed('employees/e1',PEMP());
+    await assertFails(getDoc(doc(as(UMAIR),'employees','e1')));for(const w of [AFNAN,MUSTAFA,ARFAT,UZAIB,RAEES,WORKER,QA])await assertSucceeds(getDoc(doc(as(w),'employees','e1')));});
+
+  /* ── 7d · payslips: the owner-only piece adjustment ── */
+  console.log('7d · payslips — pieceAdjustment is an owner\'s; Mustafa saves, recalculates and pays a piece slip with the adjustment left as it is');
+  const ADJ=(over)=>Object.assign({amount:-1500,reason:'two rejected pieces',by:'afnan',byName:'Owner One',at:1790000400000},over||{});
+  const PSLIP=(id,over)=>SLIP(id,Object.assign({cycle:'weekly',periodStart:'2026-12-07',periodEnd:'2026-12-13',payType:'piece',pieceGross:30000,piecePassIds:['GP-101','GP-102'],grossSalary:30000,netPayable:30000},over||{}));
+  for(const w of E_OWN)
+    await t('E: '+w.u+' creates a piece slip WITH an adjustment, then adds, changes and removes it on a draft',async()=>{await reset();const db=as(w);
+      await assertSucceeds(setDoc(doc(db,'payslips','w1'),PSLIP('w1',{pieceAdjustment:ADJ(),grossSalary:28500})));
+      await assertSucceeds(updateDoc(doc(db,'payslips','w1'),{pieceAdjustment:ADJ({amount:-2000})}));
+      await assertSucceeds(updateDoc(doc(db,'payslips','w1'),{pieceAdjustment:null,grossSalary:30000}));
+      await assertSucceeds(updateDoc(doc(db,'payslips','w1'),{pieceAdjustment:ADJ({amount:500,reason:'a bonus'})}));});
+  await t('E: Mustafa creates a piece slip WITHOUT an adjustment (and with an explicit null), not with one',async()=>{await reset();const db=as(MUSTAFA);
+    await assertSucceeds(setDoc(doc(db,'payslips','w1'),PSLIP('w1')));await assertSucceeds(setDoc(doc(db,'payslips','w2'),PSLIP('w2',{pieceAdjustment:null})));
+    await assertFails(setDoc(doc(db,'payslips','w3'),PSLIP('w3',{pieceAdjustment:ADJ()})));await assertFails(setDoc(doc(db,'payslips','w4'),PSLIP('w4',{pieceAdjustment:{amount:0,reason:'',by:'mustafa'}})));});
+  await t('E: Mustafa cannot ADD an adjustment to a piece slip that has none, nor CHANGE or REMOVE the owner\'s (every field of it)',async()=>{await reset();await seed('payslips/w1',PSLIP('w1'));await seed('payslips/w2',PSLIP('w2',{pieceAdjustment:ADJ(),grossSalary:28500}));const db=as(MUSTAFA);
+    await assertFails(updateDoc(doc(db,'payslips','w1'),{pieceAdjustment:ADJ()}));await assertFails(updateDoc(doc(db,'payslips','w1'),{pieceAdjustment:ADJ({by:'mustafa',byName:'Manager One'})}));
+    for(const o of [{amount:-1},{amount:0},{reason:'rewritten'},{by:'mustafa'},{byName:'x'},{at:1}])await assertFails(updateDoc(doc(db,'payslips','w2'),{pieceAdjustment:ADJ(o)}));
+    await assertFails(updateDoc(doc(db,'payslips','w2'),{pieceAdjustment:null}));
+    const {deleteField}=dep('firebase/firestore');await assertFails(updateDoc(doc(db,'payslips','w2'),{pieceAdjustment:deleteField()}));
+    await assertFails(setDoc(doc(db,'payslips','w2'),PSLIP('w2',{grossSalary:28500})));                 // a whole rewrite that drops it
+    await assertFails(updateDoc(doc(db,'payslips','w2'),{'pieceAdjustment.amount':99999}));});          // a dotted-path edit of one field
+  await t('E: Mustafa saves, recalculates, approves and pays a piece slip whose adjustment is left exactly as it was (draft -> approved -> paid; set whole; transaction)',async()=>{await reset();await seed('payslips/w2',PSLIP('w2',{pieceAdjustment:ADJ(),grossSalary:28500}));const db=as(MUSTAFA);
+    await assertSucceeds(updateDoc(doc(db,'payslips','w2'),{pieceGross:31000,grossSalary:29500,piecePassIds:['GP-101','GP-102','GP-103'],rev:2}));
+    await assertSucceeds(setDoc(doc(db,'payslips','w2'),PSLIP('w2',{pieceAdjustment:ADJ(),pieceGross:32000,grossSalary:30500,status:'approved'})));          // re-sent equal
+    await assertSucceeds(setDoc(doc(db,'payslips','w2'),PSLIP('w2',{pieceAdjustment:{at:1790000400000,byName:'Owner One',by:'afnan',reason:'two rejected pieces',amount:-1500},status:'approved',rev:3})));  // key order is not a change
+    await assertSucceeds(runTransaction(db,async tx=>{const s=await tx.get(doc(db,'payslips','w2'));if(s.data().status==='paid')throw new Error('no');tx.update(doc(db,'payslips','w2'),PAID({paidBy:'MUSTAFA'}));}));
+    const live=await read('payslips/w2');if(live.status!=='paid'||live.pieceAdjustment.amount!==-1500)throw new Error('unexpected '+JSON.stringify(live));});
+  await t('E: a non-piece slip is untouched by the rule: Mustafa and owners save, approve and pay exactly as before (no pieceAdjustment key at all)',async()=>{await reset();await seed('payslips/f1',SLIP('f1'));
+    await assertSucceeds(updateDoc(doc(as(MUSTAFA),'payslips','f1'),{status:'approved',rev:2}));await assertSucceeds(updateDoc(doc(as(AFNAN),'payslips','f1'),PAID()));await assertSucceeds(setDoc(doc(as(MUSTAFA),'payslips','f2'),SLIP('f2')));});
+  await t('E: a PAID piece slip is frozen for everyone, the owner\'s adjustment included (Phase B), and an external slip carries no adjustment change',async()=>{await reset();await seed('payslips/w3',PSLIP('w3',{status:'paid',pieceAdjustment:ADJ()}));
+    for(const w of [AFNAN,AMMAR,MUSTAFA])await assertFails(updateDoc(doc(as(w),'payslips','w3'),{pieceAdjustment:ADJ({amount:-1})}));
+    await assertSucceeds(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan')));});
+  for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t('E: '+enm(w)+' still cannot create or update a payslip, adjustment or not',async()=>{await reset();await seed('payslips/w1',PSLIP('w1'));
+      await assertFails(updateDoc(doc(as(w),'payslips','w1'),{pieceAdjustment:ADJ()}));await assertFails(updateDoc(doc(as(w),'payslips','w1'),{note:'x'}));await assertFails(setDoc(doc(as(w),'payslips','w9'),PSLIP('w9')));});
+  await t('E: payslips reads are as before: Umair refused, everyone else signed in and QA read',async()=>{await reset();await seed('payslips/w1',PSLIP('w1',{pieceAdjustment:ADJ()}));
+    await assertFails(getDoc(doc(as(UMAIR),'payslips','w1')));for(const w of [AFNAN,MUSTAFA,ARFAT,UZAIB,RAEES,WORKER,QA])await assertSucceeds(getDoc(doc(as(w),'payslips','w1')));});
+
+  /* ── 7e · the mark-paid commit of a piece slip (the shape plan section 6.2 gives E3; E3's own writer is replayed below when it exists) ── */
+  console.log('7e · the paid commit: the slip turns paid and one lock per pass is created, in ONE commit (assumed E3 shape, plan 6.2)');
+  const passIds=n=>Array.from({length:n},(_,i)=>'GP-'+String(200+i).padStart(3,'0'));
+  async function paidCommit(w,n,viaTx,o){
+    o=o||{};const db=as(w),ids=passIds(n),slip='weekly_2026-12-07_e1';
+    const ops=(b)=>{b(doc(db,'payslips',slip),PAID({paidBy:w.name||'x'}),'update');ids.forEach(g=>b(doc(db,'piece_paid',g),LOCK(g,w,{slipId:slip,paidAt:Date.now()}),'set'));};
+    if(!viaTx){const b=writeBatch(db);ops((r,d,k)=>k==='update'?b.update(r,d):b.set(r,d));return b.commit();}
+    return runTransaction(db,async tx=>{await tx.get(doc(db,'payslips',slip));for(const g of ids)await tx.get(doc(db,'piece_paid',g));ops((r,d,k)=>k==='update'?tx.update(r,d):tx.set(r,d));});
+  }
+  const seedPaidWorld=async(n,extra)=>{await reset();await seed('employees/e1',PEMP());await seed('payslips/weekly_2026-12-07_e1',PSLIP('weekly_2026-12-07_e1',{id:'weekly_2026-12-07_e1',status:'approved',piecePassIds:passIds(n),rev:2}));
+    for(const [p,d] of Object.entries(extra||{}))await seed(p,d);};
+  for(const w of [AFNAN,AMMAR,MUSTAFA])
+    for(const viaTx of [false,true])
+      await t('E: '+w.u+' pays a piece slip with 12 passes and creates the 12 locks in one '+(viaTx?'transaction':'batch'),async()=>{await seedPaidWorld(12);await assertSucceeds(paidCommit(w,12,viaTx));
+        const s=await read('payslips/weekly_2026-12-07_e1');if(s.status!=='paid')throw new Error('the slip is not paid');const l=await read('piece_paid/GP-211');if(!l||l.slipId!=='weekly_2026-12-07_e1')throw new Error('no lock');});
+  for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t('E: '+enm(w)+' cannot make the paid commit',async()=>{await seedPaidWorld(3);await assertFails(paidCommit(w,3,false));});
+  for(const viaTx of [false,true])
+    await t('E: ATOMIC ('+(viaTx?'transaction':'batch')+'): one pass already locked refuses the WHOLE commit - the slip stays approved and no other lock is written',async()=>{
+      await seedPaidWorld(5,{'piece_paid/GP-202':LOCK('GP-202',AFNAN,{slipId:'weekly_2026-11-30_e1',paidAt:1790000300000})});
+      await assertFails(paidCommit(MUSTAFA,5,viaTx));
+      const s=await read('payslips/weekly_2026-12-07_e1');if(s.status!=='approved')throw new Error('the slip moved to '+s.status);
+      for(const g of passIds(5)){const l=await read('piece_paid/'+g);if(g==='GP-202'?l.slipId!=='weekly_2026-11-30_e1':l!==null)throw new Error('lock state changed for '+g);}});
+  await t('E: ATOMIC: a lock with the wrong shape in the commit (a foreign "by") refuses the whole commit, the slip stays approved',async()=>{await seedPaidWorld(3);const db=as(MUSTAFA),b=writeBatch(db);
+    b.update(doc(db,'payslips','weekly_2026-12-07_e1'),PAID({paidBy:'MUSTAFA'}));passIds(3).forEach((g,i)=>b.set(doc(db,'piece_paid',g),LOCK(g,MUSTAFA,i===1?{by:'afnan',slipId:'weekly_2026-12-07_e1'}:{slipId:'weekly_2026-12-07_e1'})));
+    await assertFails(b.commit());const s=await read('payslips/weekly_2026-12-07_e1');if(s.status!=='approved')throw new Error('moved');});
+  await t('E: RECORDED LIMIT (not a feature): the rules do NOT tie a lock to the payslip - a lock can be created on its own, with no slip turning paid. The integrity of "paid at most once" is the mark-paid transaction\'s (it reads every lock and refuses), see the rules comment',async()=>{
+    await reset();await assertSucceeds(setDoc(doc(as(MUSTAFA),'piece_paid','GP-777'),LOCK('GP-777',MUSTAFA,{slipId:'no-such-slip'})));
+    console.log('       recorded: a payroll person can raw-create a lock for a pass that no payslip lists; it is visible ("already paid by <slip>") and only owners and Mustafa can');});
+  console.log('7e · access budget — the new rules read NO document (no get(), no getAfter()), so a piece slip with N passes adds nothing to the 20-access budget');
+  const EBUD={};
+  if(!T_ONLY||T_ONLY.test('E: BUDGET')){
+    const SZ=[1,10,19,20,21,30,60,100,200,300,450];
+    const probe=async(n,viaTx)=>{try{await seedPaidWorld(n);await paidCommit(MUSTAFA,n,viaTx);return true;}catch(e){return false;}};
+    const ceil=async(viaTx)=>{let best=0,fail=null;for(const k of SZ){if(await probe(k,viaTx))best=k;else{fail=k;break;}}return{best,fail};};
+    const b=await ceil(false),x=await ceil(true);EBUD['batch: passes per paid commit']=b.best;EBUD['batch first failing']=b.fail;EBUD['tx: passes per paid commit']=x.best;EBUD['tx first failing']=x.fail;
+    console.log('       measured (the EMULATOR only; it does not count getAfter(), and these rules use none): '+JSON.stringify(EBUD));
+    await t('E: BUDGET: a paid commit of 21 and 60 passes (slip + that many locks) commits in the emulator in a batch and in a transaction - the 20-access limit does not apply because the Phase E rules access no document',async()=>{
+      for(const n of [21,60])for(const v of [false,true])if(!(await probe(n,v)))throw new Error(n+' passes did not commit (viaTx='+v+')');});
+    await t('E: BUDGET: the ceiling is the WRITE limit, not the access limit: the emulator commits more than 20 locks and its first failing size is above 60 ('+JSON.stringify(EBUD)+')',async()=>{
+      if(!(b.best>=60&&x.best>=60))throw new Error('ceiling below 60: '+JSON.stringify(EBUD));});
+  }
+
+  /* ── 7f · the app's OWN Phase E writers replayed through these rules as the real people ── */
+  console.log('7f · what the app\'s own Phase E writers write (js/piece-rates.js ppieceRateAdd / ppieceRateVoid / ppieceReferenceApply, hrmSaveEmployee with the profile hook), replayed through these rules as the real people');
+  if(!E_HAVE) console.log('  SKIP a Phase E file does not exist in this checkout - the app-built cross-check did not run');
+  else {
+    const harnessE=require('./harness.js');const FKE=require('./hrm-fake-db.js');
+    const cle=x=>JSON.parse(JSON.stringify(x));
+    const PGRADES={P1:{label:'P1',salaryMin:0,salaryMax:35000,incrementPercent:8,active:false},P2:{label:'P2',salaryMin:35001,salaryMax:50000,incrementPercent:10,active:false},
+      P3:{label:'P3',salaryMin:50001,salaryMax:70000,incrementPercent:12,active:false},P4:{label:'P4',salaryMin:70001,salaryMax:100000,incrementPercent:15,active:false},P5:{label:'P5',salaryMin:100001,salaryMax:999999,incrementPercent:20,active:false}};
+    const POLE={workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3,payrollStartDate:'2026-11-01',attendanceCountsFrom:'',payDayMonthly:5,
+      payDayFortnightlyFirst:15,payDayFortnightlySecond:5,payDayWeeklyWeekday:2,autoIncrementActive:false,lateCutoffActive:true,paygrades:PGRADES,lastUpdatedBy:'seed',lastUpdatedAt:1};
+    const SESS={afnan:{uid:'u-afnan',name:'Owner One',u:'afnan',role:'owner',email:'afnan@groovy.op'},ammar:{uid:'u-ammar',name:'Owner Two',u:'ammar',role:'owner',email:'ammar@groovy.op'},
+      mustafa:{uid:'u-mustafa',name:'Manager One',u:'mustafa',role:'manager',email:'mustafa@groovy.op'},arfat:{uid:'u-arfat',name:'Manager Two',u:'arfat',role:'manager',email:'arfat@groovy.op'}};
+    const WH={afnan:AFNAN,ammar:AMMAR,mustafa:MUSTAFA,arfat:ARFAT};
+    const mkE=(spec,who)=>{
+      const db=FKE.makeDb(cle(spec),{allow:()=>true});
+      const colOf=c=>Object.keys(spec).filter(k=>k.indexOf(c+'/')===0&&k.split('/').length===2).map(k=>Object.assign({_id:k.split('/')[1]},cle(spec[k])));
+      const globals=Object.assign({},db.api,{console:{log(){},warn(){},error(){},info(){}},hrmPolicies:cle(POLE),allEmployees:colOf('employees'),allPayrollRuns:[],allPayslips:[],allLoans:[],allAdvances:[],allIncrementLogs:[],
+        allPolicyChanges:[],allHRMNotifs:[],monthlyAttendanceCache:{},payrollDataLoaded:true,hrmDataLoaded:true,hrmS4DataLoaded:true,_payrollComputed:null,_payslipViewingId:null,_payrollMonth:'2026-12',_loanFilter:'all',_advTab:'all',
+        logActivity:async()=>{},_icon:()=>'',auth:{currentUser:null},confirm:()=>{throw new Error('no native dialog');},prompt:()=>{throw new Error('no native dialog');}});
+      const app=harnessE.loadApp({files:E_FILES,session:SESS[who],currentPage:'hrm-policy',globals});
+      return{app,db,F:app.ctx,w:n=>app.ctx.window[n]};
+    };
+    const stE=db=>{const m={};for(const k of db.docs.keys())m[k]=db.get(k);return m;};
+    const dfE=(a,b)=>{const out=[];
+      Object.keys(b).forEach(k=>{if(!(k in a))out.push({op:'set',path:k,data:b[k]});
+        else if(JSON.stringify(a[k])!==JSON.stringify(b[k])){const ch={};Object.keys(b[k]).forEach(f=>{if(JSON.stringify(a[k][f])!==JSON.stringify(b[k][f]))ch[f]=b[k][f];});out.push({op:'update',path:k,data:ch});}});
+      Object.keys(a).forEach(k=>{if(!(k in b))out.push({op:'delete',path:k});});return out;};
+    async function rpE(pre,changes,w){
+      await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
+      const d=as(w);const b=writeBatch(d);
+      changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
+      return b.commit();}
+    const lblE=(l,pr)=>Promise.resolve(pr).then(v=>v,e=>{throw new Error(l+': '+String(e&&e.message||e).split('\n')[0]);});
+    const sameE=(pre,ch,allowed,tag)=>(async()=>{for(const w of allowed)await lblE(tag+' as '+enm(w),assertSucceeds(rpE(pre,ch,w)));for(const w of E_ALL.filter(x=>!allowed.includes(x)))await lblE(tag+' denied '+enm(w),assertFails(rpE(pre,ch,w)));})();
+    const eEmp=(over)=>Object.assign({name:'Employee A',username:'emp-a',designation:'Cutter',department:'Cutting',paygrade:'P2',basicSalary:0,status:'active',payCycle:'weekly',payType:'piece',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,joinDate:'2025-01-01',k40UserId:''},over||{});
+    const paidSlips=(emp,n,g)=>{const out={};for(let i=0;i<n;i++){const a=new Date(Date.UTC(2026,9,5)+i*7*86400000),b=new Date(a.getTime()+6*86400000),f=x=>x.toISOString().slice(0,10);
+      out['payslips/s'+emp+'-'+f(a)]={id:'s'+emp+'-'+f(a),employeeId:emp,status:'paid',cycle:'weekly',payType:'piece',periodStart:f(a),periodEnd:f(b),grossSalary:g};}return out;};
+
+    await t('E: app writer ppieceRateAdd (a generic and an article rate; as afnan and as ammar) writes ONE pay_rates document the rules accept - for that owner in their own name alone',async()=>{
+      for(const who of ['afnan','ammar']){
+        for(const inp of [{articleCode:'',unit:'piece',rate:'2.50',effectiveFrom:'2026-12-14',note:''},{articleCode:'gd016',unit:'dozen',rate:'30',effectiveFrom:'2026-12-21',note:'new tariff'},{articleCode:'GD017-A',unit:'piece',rate:'0.01',effectiveFrom:'2026-12-14',note:'x'.repeat(200)}]){
+          const pre={'employees/e1':eEmp()};const x=mkE(pre,who);const r=await x.F.ppieceRateAdd(inp);if(!r.ok)throw new Error('the app refused its own rate as '+who+': '+r.code+' '+r.error);
+          const ch=dfE(pre,stE(x.db));if(ch.length!==1||ch[0].op!=='set'||ch[0].path.indexOf('pay_rates/')!==0)throw new Error('unexpected writes '+JSON.stringify(ch.map(c=>c.op+' '+c.path)));
+          if(Object.keys(ch[0].data).sort().join()!==x.app.run('PRATE_CREATE_KEYS').slice().sort().join())throw new Error('the rate has other fields than PRATE_CREATE_KEYS');
+          await sameE(pre,ch,[WH[who]],'rate by '+who);
+        }}});
+    await t('E: app writer ppieceRateVoid (as afnan and as ammar): the void patch (exactly PRATE_VOID_KEYS) is accepted for the voiding owner alone',async()=>{
+      for(const who of ['afnan','ammar']){
+        const pre={'employees/e1':eEmp(),'pay_rates/r1':RATE_DOC({createdAt:Date.now()-86400000})};const x=mkE(pre,who);const r=await x.F.ppieceRateVoid('r1','entered twice');if(!r.ok)throw new Error(who+': '+r.code+' '+r.error);
+        const ch=dfE(pre,stE(x.db));if(ch.length!==1||ch[0].op!=='update'||Object.keys(ch[0].data).sort().join()!==x.app.run('PRATE_VOID_KEYS').slice().sort().join())throw new Error('unexpected '+JSON.stringify(ch));
+        await sameE(pre,ch,[WH[who]],'void by '+who);}});
+    await t('E: app writer ppieceReferenceApply (an average of 8 paid weeks, and an owner-typed value under 4): the employee update is accepted for owners ONLY - Mustafa and Arfat are refused the very same write',async()=>{
+      for(const who of ['afnan','ammar']){
+        const pre=Object.assign({'employees/e1':eEmp(),'hrm_policies/main':cle(POLE)},paidSlips('e1',8,12000));const x=mkE(pre,who);
+        const pv=await x.F.ppieceReferencePreview('e1');if(!pv.ok)throw new Error('preview: '+pv.code+' '+pv.error);
+        const r=await x.F.ppieceReferenceApply({employeeId:'e1',mode:'auto',expect:pv.signature});if(!r.ok)throw new Error(who+': '+r.code+' '+r.error);
+        const ch=dfE(pre,stE(x.db));if(ch.length!==1||ch[0].op!=='update'||ch[0].path!=='employees/e1')throw new Error('unexpected '+JSON.stringify(ch.map(c=>c.op+' '+c.path)));
+        const keys=Object.keys(ch[0].data);if(!['referenceIncome','referenceIncomeBasis','referenceIncomeWeeks','referenceIncomeFromSlips','referenceIncomeSetAt','referenceIncomeSetBy','referenceIncomeNote'].every(k=>k in ch[0].data))throw new Error('missing reference keys '+keys.join());
+        if(ch[0].data.referenceIncome!==52000)throw new Error('referenceIncome '+ch[0].data.referenceIncome);
+        await sameE(pre,ch,[AFNAN,AMMAR],'reference (auto) by '+who);}
+      const pre2=Object.assign({'employees/e1':eEmp(),'hrm_policies/main':cle(POLE)},paidSlips('e1',2,12000));const x2=mkE(pre2,'afnan');
+      const pv2=await x2.F.ppieceReferencePreview('e1',{mode:'owner',amount:48000});if(!pv2.ok)throw new Error('owner preview '+pv2.code+' '+pv2.error);
+      const r2=await x2.F.ppieceReferenceApply({employeeId:'e1',mode:'owner',amount:48000,reason:'typed from the contract',expect:pv2.signature});if(!r2.ok)throw new Error(r2.code+' '+r2.error);
+      const ch2=dfE(pre2,stE(x2.db));if(ch2.length!==1||ch2[0].data.referenceIncomeBasis!=='owner'||ch2[0].data.referenceIncomeNote!=='typed from the contract')throw new Error('unexpected '+JSON.stringify(ch2));
+      await sameE(pre2,ch2,[AFNAN,AMMAR],'reference (owner) by afnan');});
+    await t('E: app writer hrmSaveEmployee with the profile hook: an owner changing the name is an owner-only write; Mustafa\'s and Arfat\'s own save carries NO owner-only key and is accepted; the same document with a name added is refused them',async()=>{
+      const fill=(x,v)=>{const d=Object.assign({'ef-name':'Employee A','ef-username':'emp-a','ef-salary':'0','ef-status':'active','ef-paytype':'piece','ef-paycycle':'weekly','ef-cutalias':'Master B'},v||{});Object.keys(d).forEach(k=>{x.app.el(k).value=d[k];});};
+      const base={'employees/e1':eEmp({cutMasterAlias:'Master B'}),'hrm_policies/main':cle(POLE)};
+      // an owner changes the name
+      const xo=mkE(base,'afnan');xo.w('hrmEditEmployee')('e1');fill(xo,{'ef-cutalias':'Master C'});await xo.w('hrmSaveEmployee')('e1');
+      const cho=dfE(base,stE(xo.db));if(cho.length!==1||cho[0].data.cutMasterAlias!=='Master C')throw new Error('owner save wrote '+JSON.stringify(cho));
+      await sameE(base,cho,[AFNAN,AMMAR],'owner changes the cutting master name');
+      // the owner leaves the name alone: no owner key in the update; accepted for managers too
+      const xo2=mkE(base,'afnan');xo2.w('hrmEditEmployee')('e1');fill(xo2,{'ef-cutalias':'Master B','ef-salary':'0'});await xo2.w('hrmSaveEmployee')('e1');
+      const cho2=dfE(base,stE(xo2.db));if(cho2.some(c=>E_OKEYS.some(k=>k in c.data)))throw new Error('an unchanged owner save carried an owner key: '+JSON.stringify(cho2));
+      // a manager's own save (the hook strips the alias); then the SAME write with the alias tampered back in
+      for(const who of ['mustafa','arfat']){
+        const xm=mkE(base,who);xm.w('hrmEditEmployee')('e1');fill(xm,{'ef-cutalias':'Master Z','ef-salary':'0'});await xm.w('hrmSaveEmployee')('e1');
+        const chm=dfE(base,stE(xm.db));if(chm.length!==1||chm[0].path!=='employees/e1'||E_OKEYS.some(k=>k in chm[0].data))throw new Error(who+' save carried an owner key: '+JSON.stringify(chm));
+        await lblE(who+' own save accepted',assertSucceeds(rpE(base,chm,WH[who])));
+        const tampered=[Object.assign({},chm[0],{data:Object.assign({},chm[0].data,{cutMasterAlias:'Master Z'})})];
+        await lblE(who+' tampered (alias added) denied',assertFails(rpE(base,tampered,WH[who])));
+        await lblE('owner replays the manager\'s write',assertSucceeds(rpE(base,tampered,AFNAN)));}
+      // new people: a manager's piece person has no alias key; an owner's may
+      const nm1=mkE({'hrm_policies/main':cle(POLE)},'mustafa');nm1.w('hrmAddEmployee')();fill(nm1,{'ef-name':'Employee N','ef-username':'eN','ef-cutalias':'Master N'});await nm1.w('hrmSaveEmployee')('');
+      const chn=dfE({'hrm_policies/main':cle(POLE)},stE(nm1.db)).filter(c=>c.path.indexOf('employees/')===0);if(chn.length!==1||'cutMasterAlias' in chn[0].data)throw new Error('manager create carried the alias: '+JSON.stringify(chn));
+      await sameE({'hrm_policies/main':cle(POLE)},chn,[AFNAN,AMMAR,MUSTAFA,ARFAT],'manager creates a piece person');
+      const no1=mkE({'hrm_policies/main':cle(POLE)},'afnan');no1.w('hrmAddEmployee')();fill(no1,{'ef-name':'Employee N','ef-username':'eN','ef-cutalias':'Master N'});await no1.w('hrmSaveEmployee')('');
+      const chn2=dfE({'hrm_policies/main':cle(POLE)},stE(no1.db)).filter(c=>c.path.indexOf('employees/')===0);if(chn2.length!==1||chn2[0].data.cutMasterAlias!=='Master N')throw new Error('owner create '+JSON.stringify(chn2));
+      await sameE({'hrm_policies/main':cle(POLE)},chn2,[AFNAN,AMMAR],'owner creates a piece person with a name');});
+    // E3's writers (the piece slip save / approve / mark paid): replayed through the rules when they exist in the tree. E3 was being built in the same
+    // worktree while this was written, so these tests run the code AS IT STOOD; they must be re-run after E3's final commit.
+    const E3_FILES=['js/payroll-core.js','js/payroll-individual.js','js/purchases-core.js','js/purchases.js'];
+    const E3_HAS=E3_FILES.every(f=>fs.existsSync(path.join(REPO,f)))&&/piece_paid/.test(fs.readFileSync(path.join(REPO,'js/payroll-individual.js'),'utf8'));
+    if(!E3_HAS) console.log('       E3 (payroll integration): NOT in this checkout - its slip save / approve / mark-paid are not replayed here; 7d and 7e above assert the plan 6.2 shapes (a paid update + one piece_paid create per pass) and must be re-checked against the real writers once E3 lands');
+    else {
+      const mkF=(spec,who)=>{
+        const db=FKE.makeDb(cle(spec),{allow:()=>true});const rt=FKE.makeRtdb({},{});
+        const colOf=c=>Object.keys(spec).filter(k=>k.indexOf(c+'/')===0&&k.split('/').length===2).map(k=>Object.assign({_id:k.split('/')[1]},cle(spec[k])));
+        const USERS=[{u:'afnan',name:'Owner One',role:'owner'},{u:'ammar',name:'Owner Two',role:'owner'},{u:'mustafa',name:'Manager One',role:'manager'},{u:'arfat',name:'Manager Two',role:'manager'}];
+        const globals=Object.assign({},db.api,{rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet,console:{log(){},warn(){},error(){},info(){}},hrmPolicies:cle(POLE),allEmployees:colOf('employees'),allPayrollRuns:[],allPayslips:colOf('payslips'),
+          allLoans:[],allAdvances:[],allIncrementLogs:[],USER_DEFS:USERS,monthlyAttendanceCache:{},payrollDataLoaded:true,hrmDataLoaded:true,_payrollComputed:null,_payslipViewingId:null,hrmS4DataLoaded:true,_loanFilter:'all',_advTab:'all',
+          logActivity:async()=>{},_icon:()=>'',auth:{currentUser:null},confirm:()=>{throw new Error('no native dialog');},prompt:()=>{throw new Error('no native dialog');}});
+        const app=harnessE.loadApp({files:['js/hrm.js'],session:SESS[who],currentPage:'fulfillment',globals});
+        ['js/payroll-core.js','js/payroll-individual.js','js/payroll-policy.js','js/piece-core.js','js/piece-rates.js','js/purchases-core.js','js/purchases.js','js/policy-engine-c.js']
+          .forEach(f=>require('vm').runInContext(fs.readFileSync(path.join(REPO,f),'utf8'),app.ctx,{filename:path.basename(f)}));
+        return{app,db,F:app.ctx};
+      };
+      const gp=(id,over)=>Object.assign({gpType:'fabric',cutMaster:'Master B',cutQty:120,plannedQty:120,date:'2026-12-01',articleCode:'GD016',poId:'PO-101',ts:1796000000000},over||{});
+      const PSPEC=(extra)=>Object.assign({'employees/e1':eEmp({cutMasterAlias:'Master B',onPayroll:true}),'hrm_policies/main':cle(POLE),'pay_rates/r1':RATE_DOC({articleCode:'',unit:'piece',ratePaisa:250,effectiveFrom:'2026-11-01',createdAt:1790000000000}),
+        'gatepasses/GP-301':gp('GP-301'),'gatepasses/GP-302':gp('GP-302',{cutQty:80,plannedQty:80,date:'2026-12-03',poId:'PO-102'}),'gatepasses/GP-303':gp('GP-303',{cutQty:60,plannedQty:60,date:'2026-12-04',cutMaster:'Master Z'})},extra||{});
+      const WID='weekly_2026-11-30_e1';
+      let afterSave=null,afterApprove=null;
+      await t('E: app writer E3 pindSaveSlip (a piece week): the draft the app creates is accepted for owners and Mustafa and nobody else; carrying an adjustment, only for owners',async()=>{
+        const pre=PSPEC();
+        const x=mkF(pre,'afnan');const r=await x.F.pindSaveSlip('e1','2026-11-30',{},{cycle:'weekly'});if(!r.ok)throw new Error('the app refused its own piece save: '+r.code+' '+(r.message||r.error));
+        const st=stE(x.db),ch=dfE(pre,st);const sc=ch.find(c=>c.path==='payslips/'+WID);if(!sc||sc.op!=='set')throw new Error('no payslip create: '+JSON.stringify(ch.map(c=>c.op+' '+c.path)));
+        if(sc.data.payType!=='piece'||!Array.isArray(sc.data.piecePassIds)||sc.data.piecePassIds.length!==2||sc.data.pieceGross!==500)throw new Error('the slip is not the expected piece slip: '+JSON.stringify([sc.data.payType,sc.data.piecePassIds,sc.data.pieceGross]));
+        if(sc.data.pieceAdjustment!=null)throw new Error('an adjustment appeared on a save with none');
+        await sameE(pre,ch,[AFNAN,AMMAR,MUSTAFA],'piece save (no adjustment)');
+        afterSave=st;
+        // the same save as Mustafa
+        const xm=mkF(pre,'mustafa');const rm=await xm.F.pindSaveSlip('e1','2026-11-30',{},{cycle:'weekly'});if(!rm.ok)throw new Error('Mustafa: '+rm.code+' '+(rm.message||rm.error));
+        await sameE(pre,dfE(pre,stE(xm.db)),[AFNAN,AMMAR,MUSTAFA],'piece save as Mustafa');
+        // an owner's save WITH an adjustment
+        const xa=mkF(pre,'afnan');const ra=await xa.F.pindSaveSlip('e1','2026-11-30',{pieceAdjustment:{amount:-100,reason:'two pieces rejected'}},{cycle:'weekly'});if(!ra.ok)throw new Error('adjustment save: '+ra.code+' '+(ra.message||ra.error));
+        const cha=dfE(pre,stE(xa.db));const sca=cha.find(c=>c.path==='payslips/'+WID);if(!sca||!sca.data.pieceAdjustment||sca.data.pieceAdjustment.amount!==-100)throw new Error('no adjustment on the slip: '+JSON.stringify(sca&&sca.data.pieceAdjustment));
+        await sameE(pre,cha,[AFNAN,AMMAR],'piece save WITH an adjustment (owners only)');});
+      await t('E: app writer E3: Mustafa re-saves (recalculates) a piece slip that carries the owner\'s adjustment - the adjustment goes back UNCHANGED and the update is accepted; changing it is refused at the rules',async()=>{
+        const pre=PSPEC();const xa=mkF(pre,'afnan');const ra=await xa.F.pindSaveSlip('e1','2026-11-30',{pieceAdjustment:{amount:-100,reason:'two pieces rejected'}},{cycle:'weekly'});if(!ra.ok)throw new Error(ra.code+' '+(ra.message||ra.error));
+        const seeded=stE(xa.db);
+        const xm=mkF(seeded,'mustafa');const rm=await xm.F.pindSaveSlip('e1','2026-11-30',{},{cycle:'weekly'});if(!rm.ok)throw new Error('Mustafa re-save: '+rm.code+' '+(rm.message||rm.error));
+        const ch=dfE(seeded,stE(xm.db));if(ch.some(c=>c.path==='payslips/'+WID&&c.data&&'pieceAdjustment' in c.data&&JSON.stringify(c.data.pieceAdjustment)!==JSON.stringify(seeded['payslips/'+WID].pieceAdjustment)))throw new Error('Mustafa\'s re-save changed the adjustment');
+        await lblE('Mustafa re-save accepted',assertSucceeds(rpE(seeded,ch.length?ch:[{op:'update',path:'payslips/'+WID,data:{updatedAt:Date.now()}}],MUSTAFA)));
+        // the SAME re-save with the adjustment dropped or altered (what a tampered client would send) is refused
+        const base=seeded['payslips/'+WID];
+        await lblE('adjustment dropped',assertFails(rpE(seeded,[{op:'set',path:'payslips/'+WID,data:Object.assign({},base,{pieceAdjustment:null,grossSalary:base.grossSalary+100})}],MUSTAFA)));
+        await lblE('adjustment altered',assertFails(rpE(seeded,[{op:'update',path:'payslips/'+WID,data:{pieceAdjustment:Object.assign({},base.pieceAdjustment,{amount:0})}}],MUSTAFA)));
+        await lblE('the owner may do both',assertSucceeds(rpE(seeded,[{op:'update',path:'payslips/'+WID,data:{pieceAdjustment:Object.assign({},base.pieceAdjustment,{amount:-200})}}],AFNAN)));
+        // the app itself refuses Mustafa a changed adjustment (forbidden), and writes nothing
+        const xm2=mkF(seeded,'mustafa');const r2=await xm2.F.pindSaveSlip('e1','2026-11-30',{pieceAdjustment:{amount:-5000,reason:'bigger'}},{cycle:'weekly'});
+        if(r2.ok||dfE(seeded,stE(xm2.db)).length)throw new Error('the app let Mustafa change the adjustment: '+JSON.stringify(r2));});
+      await t('E: app writer E3 pindApprove then pindMarkPaid (as an owner and as Mustafa): the approval and the PAID commit - slip paid + one six-key piece_paid lock per pass - are accepted for owners and Mustafa only',async()=>{
+        const pre=PSPEC();const x0=mkF(pre,'afnan');const s0=await x0.F.pindSaveSlip('e1','2026-11-30',{},{cycle:'weekly'});if(!s0.ok)throw new Error('save '+s0.code+' '+(s0.message||s0.error));
+        const st1=stE(x0.db);const rev=st1['payslips/'+WID].rev;
+        const a=await x0.F.pindApprove(WID,{expectedRev:rev});if(!a.ok)throw new Error('approve '+a.code+' '+(a.message||a.error));
+        const st2=stE(x0.db);await sameE(st1,dfE(st1,st2),[AFNAN,AMMAR,MUSTAFA],'approve');
+        for(const who of ['afnan','mustafa']){
+          const xp=mkF(st2,who);const p=await xp.F.pindMarkPaid(WID,{paidOn:pktDay(0),handedOverBy:'Cashier One'});if(!p.ok)throw new Error('pay as '+who+': '+p.code+' '+(p.message||p.error));
+          const ch=dfE(st2,stE(xp.db));const locks=ch.filter(c=>c.path.indexOf('piece_paid/')===0);
+          if(locks.length!==2||!locks.every(c=>c.op==='set'&&Object.keys(c.data).sort().join()==='by,employeeId,gpId,paidAt,qty,slipId'))throw new Error('the paid commit wrote unexpected locks: '+JSON.stringify(locks));
+          if(!ch.some(c=>c.path==='payslips/'+WID&&c.data.status==='paid'))throw new Error('the slip did not turn paid');
+          await sameE(st2,ch,[WH[who]],'paid commit by '+who);                       // `by` on every lock is the caller: the same writes under another login are refused
+          for(const w2 of [AFNAN,AMMAR,MUSTAFA])                                     // ... and the SAME commit with `by` = that person is what each of them writes
+            await lblE('the paid commit written by '+w2.u,assertSucceeds(rpE(st2,ch.map(c=>c.path.indexOf('piece_paid/')===0?Object.assign({},c,{data:Object.assign({},c.data,{by:w2.u})}):c),w2)));
+          // tampering with what the app wrote, one field at a time: each refused to an owner
+          const mut=(f)=>ch.map(c=>c.path.indexOf('piece_paid/')===0&&c===locks[0]?Object.assign({},c,{data:f(Object.assign({},c.data))}):c);
+          for(const [label,f] of [['another person in "by"',d=>{d.by=who==='afnan'?'ammar':'afnan';return d;}],['a stray field',d=>{d.extra=1;return d;}],['a float quantity',d=>{d.qty=d.qty+0.5;return d;}],['an old paidAt',d=>{d.paidAt=Date.now()-86400000;return d;}]])
+            await lblE('paid commit tampered ('+label+')',assertFails(rpE(st2,mut(f),AFNAN)));
+          // a SECOND commit of the same locks (the same passes on another slip) is refused by the rules once the first has landed
+          const afterPaid=Object.assign({},st2);ch.forEach(c=>{if(c.op==='set')afterPaid[c.path]=c.data;else afterPaid[c.path]=Object.assign({},afterPaid[c.path],c.data);});
+          await lblE('the same locks again after payment',assertFails(rpE(afterPaid,locks.map(c=>Object.assign({},c,{data:Object.assign({},c.data,{slipId:'weekly_2026-12-07_e1'})})),AFNAN)));
+        }});
+      await t('E: app writer E3: a paid piece slip carrying the owner\'s adjustment, paid by Mustafa: the paid commit is accepted (the adjustment is not touched by the payment)',async()=>{
+        const pre=PSPEC();const x0=mkF(pre,'afnan');const s0=await x0.F.pindSaveSlip('e1','2026-11-30',{pieceAdjustment:{amount:-100,reason:'two pieces rejected'}},{cycle:'weekly'});if(!s0.ok)throw new Error(s0.code+' '+(s0.message||s0.error));
+        const st1=stE(x0.db);const a=await x0.F.pindApprove(WID,{expectedRev:st1['payslips/'+WID].rev});if(!a.ok)throw new Error(a.code+' '+(a.message||a.error));
+        const st2=stE(x0.db);const xp=mkF(st2,'mustafa');const p=await xp.F.pindMarkPaid(WID,{paidOn:pktDay(0),handedOverBy:'Cashier One'});if(!p.ok)throw new Error(p.code+' '+(p.message||p.error));
+        const ch=dfE(st2,stE(xp.db));await sameE(st2,ch,[MUSTAFA],'paid commit with an owner adjustment on the slip');
+        await lblE('the same commit by an owner (by = that owner)',assertSucceeds(rpE(st2,ch.map(c=>c.path.indexOf('piece_paid/')===0?Object.assign({},c,{data:Object.assign({},c.data,{by:'afnan'})}):c),AFNAN)));});
+    }
+  }
+
+  /* ── 7g · the differential against the pre-E5 rules ── */
+  console.log('7g · differential — the Phase D rules (7957054, before Phase E) vs these rules, every persona, every path: ONLY the intended Phase E changes differ');
+  let OLDE=null;
+  try{OLDE=process.env.PHASEE_OLD_RULES_FILE?fs.readFileSync(process.env.PHASEE_OLD_RULES_FILE,'utf8'):execSync('git show '+(process.env.PHASEE_BASE_REF||'7957054')+':firestore.rules',{cwd:REPO,encoding:'utf8',maxBuffer:1<<26,stdio:['ignore','pipe','ignore']});}catch(e){OLDE=null;}
+  if(T_ONLY&&!T_ONLY.test('E: zero unintended')) console.log('  SKIP (T_ONLY) Phase E differential');
+  else if(!OLDE) console.log('  SKIP the Phase D ruleset is unavailable (set PHASEE_OLD_RULES_FILE) — the Phase E differential did not run');
+  else {
+    const envE=await initializeTestEnvironment({projectId:PROJ+'-olde',firestore:Object.assign({rules:OLDE},hostOpt())});
+    const ctxE=new Map();
+    const dbE=(e,tag,w)=>{const k=tag+'|'+enm(w);if(!ctxE.has(k))ctxE.set(k,w==='anon'?e.unauthenticatedContext().firestore():e.authenticatedContext(w.uid,{email:w.email}).firestore());return ctxE.get(k);};
+    const srcE=RULES.replace(/\/\/[^\n]*/g,'');const leavesE=[];{const stack=[];let depth=0;const re=/match\s+(\/(?:[^\s{}]|\{[^}]*\})+)\s*\{|\{|\}|allow\s+([a-z, ]+?)\s*:/g;let m;
+      while((m=re.exec(srcE))){if(m[1]){depth++;stack.push({p:m[1],depth,allow:[]});}else if(m[2]){if(stack.length)m[2].split(',').forEach(k=>stack[stack.length-1].allow.push(k.trim()));}
+        else if(m[0]==='{'){depth++;}else{if(stack.length&&stack[stack.length-1].depth===depth){const b=stack.pop();leavesE.push({segs:stack.map(s=>s.p).concat(b.p),allow:b.allow});}depth--;}}}
+    const lp=leavesE.map(o=>({full:o.segs.join('').replace('/databases/{database}/documents',''),allow:o.allow})).filter(o=>o.full&&o.allow.length);
+    const docPE=(l,leaf)=>{const segs=l.full.split('/').filter(Boolean);return segs.map((s,i)=>/^\{/.test(s)?(s.indexOf('=**')>=0?'d1/d2':(i===segs.length-1?leaf:'d1')):s).join('/');};
+    const richE=(uid,u)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,byU:u,createdBy:uid,memberUids:[uid],assigneeUids:[uid],sharedWith:[],visibility:'shared',kind:'shared',status:'open',forUser:u,forRole:'owner',title:'t',name:'n',qa:false,date:'2026-10-01',type:'organic'});
+    const outE=async fn=>{try{await fn();return 'ok';}catch(e){return 'no';}};
+    const seedPE=async(e,l)=>e.withSecurityRulesDisabled(async c=>{const d=c.firestore();const segs=docPE(l,'d1').split('/');
+      for(let i=2;i<=segs.length;i+=2){try{await setDoc(doc(d,segs.slice(0,i).join('/')),Object.assign(richE('u-afnan','afnan'),{__seed:1}));}catch(e){}}});
+    const diffsE=[];let nE=0;
+    for(const l of lp){
+      const dp=docPE(l,'d1'),np=docPE(l,'new1'),cp=dp.split('/').slice(0,-1).join('/');
+      if(dp.split('/').length%2!==0)continue;
+      await seedPE(envE,l);await seedPE(env,l);
+      const isEmp=l.full==='/employees/{doc}',isSlip=l.full==='/payslips/{doc}';
+      for(const w of E_ALL){
+        const res={};
+        for(const [tag,e] of [['old',envE],['new',env]]){
+          const db=()=>dbE(e,tag,w);const u=w==='anon'?'anon':w.u;const pl=richE(w==='anon'?'u-x':w.uid,u);const r=[];
+          r.push(await outE(()=>getDoc(doc(db(),dp))));r.push(await outE(()=>getDocs(collection(db(),cp))));
+          r.push(await outE(()=>setDoc(doc(db(),np),pl)));await e.withSecurityRulesDisabled(async c=>{await deleteDoc(doc(c.firestore(),np));});
+          r.push(await outE(()=>updateDoc(doc(db(),dp),{zzz:1})));r.push(await outE(()=>deleteDoc(doc(db(),dp))));
+          await e.withSecurityRulesDisabled(async c=>{try{await setDoc(doc(c.firestore(),dp),Object.assign(richE('u-afnan','afnan'),{__seed:1}));}catch(x){}});
+          if(isEmp||isSlip){          // the two paths Phase E narrows: ALSO a create and an update that carry the owner-only keys
+            const k=isEmp?'cutMasterAlias':'pieceAdjustment',v=isEmp?'Master B':{amount:-1,reason:'x',by:'afnan'};
+            r.push(await outE(()=>setDoc(doc(db(),np),Object.assign({},pl,{[k]:v}))));await e.withSecurityRulesDisabled(async c=>{await deleteDoc(doc(c.firestore(),np));});
+            r.push(await outE(()=>updateDoc(doc(db(),dp),{[k]:v})));
+            await e.withSecurityRulesDisabled(async c=>{try{await setDoc(doc(c.firestore(),dp),Object.assign(richE('u-afnan','afnan'),{__seed:1}));}catch(x){}});
+          }
+          res[tag]=r.join(',');}
+        nE+=isEmp||isSlip?7:5;
+        const lab=l.full+' as '+enm(w);
+        if(l.full==='/pay_rates/{id}'||l.full==='/piece_paid/{gpId}'){
+          const rd=E_READ.includes(w);const want=rd?'ok,ok,no,no,no':'no,no,no,no,no';
+          if(res.old!=='no,no,no,no,no'||res.new!==want)diffsE.push(lab+' (new collection): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
+        } else if(isEmp||isSlip){
+          // the junk-payload cells (first five) must be IDENTICAL; the two owner-key cells narrow ONLY for the managers who could write before
+          const o=res.old.split(','),n=res.new.split(',');
+          const managerWrote=(w===MUSTAFA)||(w===ARFAT&&isEmp);                 // Mustafa writes payslips and employees; Arfat employees only
+          const wantOld=managerWrote?'ok,ok':(E_OWN.includes(w)?'ok,ok':'no,no'),wantNew=managerWrote?'no,no':(E_OWN.includes(w)?'ok,ok':'no,no');
+          if(o.slice(0,5).join()!==n.slice(0,5).join())diffsE.push(lab+' (the ordinary cells changed): old['+o.slice(0,5).join()+'] new['+n.slice(0,5).join()+']');
+          if(o.slice(5).join()!==wantOld||n.slice(5).join()!==wantNew)diffsE.push(lab+' (owner-key create/update): old['+o.slice(5).join()+'] new['+n.slice(5).join()+'] want old['+wantOld+'] new['+wantNew+']');
+        } else if(res.old!==res.new)diffsE.push(lab+': old['+res.old+'] new['+res.new+']');
+      }}
+    await t('E: zero unintended differences across '+nE+' (persona × path × operation) cells over '+lp.length+' rule paths: only pay_rates and piece_paid (new), and the managers\' owner-key writes on employees (Mustafa, Arfat) and payslips (Mustafa) differ',async()=>{
+      if(!lp.some(l=>l.full==='/pay_rates/{id}')||!lp.some(l=>l.full==='/piece_paid/{gpId}'))throw new Error('the parser did not find the new collections');
+      if(diffsE.length)throw new Error(diffsE.length+' differ: '+diffsE.slice(0,6).join(' ;; '));});
+    await t('E: the Phase D rules had no pay_rates / piece_paid block (default deny to everyone, owners included) and let Mustafa write the owner-only employee and payslip keys',async()=>{
+      await envE.clearFirestore();await envE.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),'employees/e1'),EMP());await setDoc(doc(c.firestore(),'payslips/s1'),SLIP('s1'));await setDoc(doc(c.firestore(),'pay_rates/r1'),{a:1});await setDoc(doc(c.firestore(),'piece_paid/g1'),{a:1});});
+      await assertFails(getDoc(doc(dbE(envE,'old2',AFNAN),'pay_rates','r1')));await assertFails(getDoc(doc(dbE(envE,'old2',AFNAN),'piece_paid','g1')));
+      await assertSucceeds(updateDoc(doc(dbE(envE,'old2',MUSTAFA),'employees','e1'),{cutMasterAlias:'Master B',referenceIncome:1}));
+      await assertSucceeds(updateDoc(doc(dbE(envE,'old2',MUSTAFA),'payslips','s1'),{pieceAdjustment:{amount:-1,reason:'x',by:'mustafa'}}));});
+    await envE.cleanup();
   }
 
   await env.cleanup();

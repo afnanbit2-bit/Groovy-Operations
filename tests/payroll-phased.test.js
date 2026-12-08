@@ -711,7 +711,7 @@ module.exports=async function(){
     const mk=ext=>mkW({ext,employees:[e],purchases:[PUR('EP-20261201-00000001','e1','2026-12-03',3000,1,15)]});
     const x=mk('none');
     s.eq('payTxRegister refuses what is not an extension (no id / a missing function / not an object)',[x.F.payTxRegister(null),x.F.payTxRegister({id:'a'}),x.F.payTxRegister({id:'a',wants(){},preIds(){},check(){}}),x.F.payTxRegister({wants(){},preIds(){},check(){},writes(){}})].join(),'false,false,false,false');
-    s.eq('a good one registers; registering the same id replaces it (never two)',[x.F.payTxRegister(doubleExt()),x.F.payTxRegister(doubleExt()),x.run('PAY_TX_EXT.length')].join(),'true,true,1');
+    s.eq('a good one registers; registering the same id replaces it (never two; Phase E: the piece extension is registered beside it, so only the purchases id is counted)',[x.F.payTxRegister(doubleExt()),x.F.payTxRegister(doubleExt()),x.run("PAY_TX_EXT.filter(q=>q.id==='purchases').length")].join(),'true,true,1');
     // a payslip with NO extension field: paid exactly as before, no extension keys on the result
     const y=mkW({ext:'double',employees:[EMP({payCycle:'fortnightly'})],purchases:[]});
     const sv=await y.save('e1','2026-12-01',{},{approve:true});

@@ -44,7 +44,7 @@
 
 // ── small helpers ───────────────────────────────────────────────────────────────────────────────────────────────────────
 const PIND_MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const PIND_NOT_PAYABLE={'inactive':'not an active employee','off-payroll':'not on payroll','no-basic':'basic is 0','piece-later':'piece rate — Phase E'};
+const PIND_NOT_PAYABLE={'inactive':'not an active employee','off-payroll':'not on payroll','no-basic':'basic is 0','piece-not-weekly':'piece pay is weekly only','no-alias':'no cutting master name on the profile','alias-conflict':'another person has the same cutting master name'};
 let _pindBusy=new Set();          // slip ids being paid right now (one payment per payslip at a time)
 let _pindStripDay='';             // the day the strip is judged at ('' = the end of the previous month)
 let _pindSel=new Set();           // employee ids ticked on the Due tab
@@ -79,7 +79,8 @@ function _pindDedCtx(slips,period,empId){
 // The figures an approval is judged on: the nine money figures and, for a payslip made with the deduction policy, the two
 // shortfalls it carries on (js/payroll-core.js PCORE_SEEN_EXTRA).
 function _pindSeenKeys(){
-  return PCORE_SEEN_KEYS.concat(typeof PCORE_SEEN_EXTRA!=='undefined'?PCORE_SEEN_EXTRA.map(x=>x[0]):[],typeof PCORE_SEEN_PUR!=='undefined'?PCORE_SEEN_PUR:[]);
+  return PCORE_SEEN_KEYS.concat(typeof PCORE_SEEN_EXTRA!=='undefined'?PCORE_SEEN_EXTRA.map(x=>x[0]):[],typeof PCORE_SEEN_PUR!=='undefined'?PCORE_SEEN_PUR:[],
+    typeof PCORE_SEEN_PIECE!=='undefined'?PCORE_SEEN_PIECE:[]);          // Phase E: pieceGross, pieceAdjustment (only on a piece payslip)
 }
 function _pindDayLabel(k){
   if(typeof k!=='string'||isNaN(_payDayNum(k)))return'—';
@@ -252,7 +253,8 @@ async function _pindSave(empId,periodStart,input,opts){
   // attendance over the counted days only
   const win=pcoreAttendanceWindow(period,today,pol);
   let att=null,failedDays=[];
-  try{const a=await _pindAttendance(emp0,win,today);att=a.att;failedDays=a.failedDays;}
+  const isPiece=emp0.payType==='piece';                          // Phase E: a piece payslip is not paid for time: no attendance is read for it
+  try{if(!isPiece){const a=await _pindAttendance(emp0,win,today);att=a.att;failedDays=a.failedDays;}}
   catch(e){
     // A read that throws blocks APPROVAL (it cannot be approved on a guess), not a draft (review B8, plan decision 9): the draft is
     // saved with every counted day recorded as unread, which keeps Approve off until it is recalculated.
@@ -274,6 +276,10 @@ async function _pindSave(empId,periodStart,input,opts){
   const dedCtx=_pindDedCtx(slips,period,empId);                   // {} until js/payroll-policy.js is loaded
   // Phase D: the person's purchases from the SERVER (never the page's list); throws 'unread' / 'purchases-invalid' / 'too-many-purchases'
   const purPlan=pindPurActive(dedCtx)?pindPurPlan(await _pindFetchPurchases(empId),empId,period.periodEnd):null;
+  // Phase E: a piece person's gate passes, rates, locks and cutting master names from the SERVER (throws 'unread' / 'no-alias' / 'alias-conflict' /
+  // 'too-many-passes' ...), and the owner's adjustment (owner-only: anyone else changing it is 'forbidden')
+  const piece=isPiece?await pindPiecePrepare(empId,period,slips):null;
+  const adjRes=isPiece?pindPieceAdjustment(input,existing&&existing.pieceAdjustment,Date.now()):null;
 
   const out=await runTransaction(db,async tx=>{
     const tSnap=await tx.get(ref);
@@ -287,6 +293,7 @@ async function _pindSave(empId,periodStart,input,opts){
       for(const x of purPlan.items)purSnaps.push({kind:'item',x,sn:await tx.get(doc(db,'employee_purchases',x.id))});
       for(const x of purPlan.credits)purSnaps.push({kind:'credit',x,sn:await tx.get(doc(db,'employee_purchases',x.id))});
     }
+    const pieceCur=piece?await pindPieceTxRead(tx,piece):null;      // Phase E: the passes, locks, rates and POs again, inside the transaction
     if(!eSnap.exists())throw _pindErr('missing','This employee record no longer exists. Reload the page.');
     for(const q of purSnaps){
       const d=q.sn.exists()?q.sn.data():null;
@@ -312,9 +319,11 @@ async function _pindSave(empId,periodStart,input,opts){
       throw _pindErr('stale','This payslip was changed by someone else while you were saving. Reload it and try again.');
     // the money comes from the employee record AS IT IS NOW (the balances may have moved since the page loaded)
     const eLive=Object.assign({},emp0,eSnap.data(),{_id:empId});
+    if(piece){const why=pindPieceTxCheck(piece,pieceCur,eLive);if(why)throw _pindErr('stale',why);}      // Phase E: anything that moved since the read
     const now=Date.now();
     const r=pcoreComputeSlip(eLive,att,pol,period,input,Object.assign({today,loans,user,now,rev:liveRev+1,
-      existing:live?Object.assign({},live,{_id:targetId}):null,slipId:targetId,failedDays},dedCtx,purPlan?{purchases:purPlan.ctx}:{}));
+      existing:live?Object.assign({},live,{_id:targetId}):null,slipId:targetId,failedDays},dedCtx,purPlan?{purchases:purPlan.ctx}:{},
+      piece?{piece:Object.assign({},piece.ctx,{adjustment:adjRes.adjustment})}:{}));
     if(r.problems&&r.problems.length)throw _pindErr(r.problems[0].code,r.problems[0].message);
     // Approve what the approver SAW: the screen sends the money it displayed; if the figures worked out here (from the employee record,
     // attendance and policy as they are now) differ, nothing is approved and the screen shows the new figures (review A2).
@@ -366,9 +375,12 @@ async function _pindApprove(slipId,opts){
   const dedCtx=_pindDedCtx(slips,period,empId);                   // {} until js/payroll-policy.js is loaded
   // Phase D: what the person's purchases are NOW, from the server; a stored draft is only approved when it itemises exactly these
   const purPlan=pindPurActive(dedCtx)?pindPurPlan(await _pindFetchPurchases(empId),empId,period.periodEnd):null;
+  // Phase E: a stored PIECE draft is approved only when it is exactly what the server's gate passes, rates and locks give now
+  const piece=mem.payType==='piece'?await pindPiecePrepare(empId,period,slips):null;
   const patch=await runTransaction(db,async tx=>{
     const sn=await tx.get(ref);
     const eSnap=await tx.get(empRef);
+    const pieceCur=piece?await pindPieceTxRead(tx,piece):null;
     if(!sn.exists())throw _pindErr('missing','This payslip no longer exists. Reload the page.');
     if(!eSnap.exists())throw _pindErr('missing','This employee record no longer exists. Reload the page.');
     const live=sn.data();
@@ -381,6 +393,14 @@ async function _pindApprove(slipId,opts){
     if(a&&a.tracked&&Array.isArray(a.failedDays)&&a.failedDays.length)
       throw _pindErr('att-unread','Attendance could not be read for some days when this payslip was made. Save it again (Recalculate) before approving.');
     const dd=live.deductionDetail,e=eSnap.data();
+    if((live.payType==='piece')!==!!piece)throw _pindErr('stale','This payslip changed type while you were approving it. Reload the page.');
+    if(piece){
+      const why=pindPieceTxCheck(piece,pieceCur,Object.assign({},emp0,e,{_id:empId}));
+      if(why)throw _pindErr('stale',why);
+      if(pindPieceDiffers(live,piece))throw _pindErr('changed','The gate passes or the rates behind this payslip changed since it was made — recalculate it before approving.');
+      const pr=ppieceSlipProblems(live,Object.assign({},emp0,e,{_id:empId}),{periodStart:period.periodStart,periodEnd:period.periodEnd},{aliasMap:piece.ctx.aliasMap});
+      if(pr.refuse.length)throw _pindErr(pr.refuse[0],(PCORE_PIECE_TEXT[pr.refuse[0]]||pr.refuse[0])+' Recalculate it before approving.');
+    }
     if(dd&&dd.advance&&dd.loan){
       const ab=Math.max(0,Math.round(Number(e.advanceBalance)||0)),lb=Math.max(0,Math.round(Number(e.loanBalance)||0));
       if(ab!==Number(dd.advance.balanceBefore)||lb!==Number(dd.loan.balanceBefore))throw _pindErr('changed','Balances changed since this payslip was made — recalculate it before approving.');
@@ -741,6 +761,8 @@ async function pindRenderDue(host){
     tr.appendChild(_pindEl('div','pind-c pind-c-cycle',HRM_PAY_CYCLES[r.plan.cycle]?HRM_PAY_CYCLES[r.plan.cycle].label:r.plan.cycle));
     const pc=_pindEl('div','pind-c pind-c-period');
     pc.appendChild(_pindEl('span','pind-period',r.row.period.label));
+    const refTxt=pindPieceRefNote(r.emp);                                    // Phase E: "reference income out of date (PKR X now)" for a piece person
+    if(refTxt)pc.appendChild(_pindEl('span','pind-more pind-ref',refTxt));
     if(r.more>0)pc.appendChild(_pindEl('span','pind-more','+'+r.more+(r.plan.truncated?' or more':'')+' more due'));
     else if(r.plan.truncated)pc.appendChild(_pindEl('span','pind-more','long history: not every period is listed'));
     tr.appendChild(pc);
@@ -851,4 +873,348 @@ async function pindRenderStaff(host){
     list.appendChild(tr);
   });
   wrap.appendChild(list);
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   PHASE E (Dec 2026): PIECE PAY for the cutting masters. Everything Phase E adds to this file lives in THIS section (the few call sites
+   in _pindSave / _pindApprove / the Due tab are one-line hooks, each marked "Phase E"). The counting and the money are js/piece-core.js
+   (ppiece*) and js/payroll-core.js (pcoreComputeSlip with ctx.piece); this section READS (always from the SERVER) and CHECKS.
+   Plan references (phaseE-plan.md): 2.4 piece_paid, 3.1 the core branch, 6.1 save and approve, 6.2 the mark-paid extension, 7 decisions E1..E14.
+
+   THE PAY BASIS (E1, said loudly): the pieces of a gate pass are the `cutQty` typed on the FABRIC ISSUE, a plan at the time of issue, NOT the
+   cut recorded on the PO. The PO's recorded cut is shown beside it on the line (passes[].actualCut) and changes no figure.
+
+   WHAT A SAVE READS (all from the server; a failed read, or an answer the device could not prove came from the server, is 'unread' and nothing
+   is written): the fabric gate passes, the rate card, every employee (the cutting master name map), every PO (cancelled ones are not paid;
+   the recorded cut is shown), the piece_paid lock of each candidate pass and of this person. INSIDE THE TRANSACTION it reads the candidate
+   passes, their locks, the rates used and the POs of the paid passes AGAIN (a transaction cannot query, so it re-reads the exact ids it
+   worked from) and compares them with what it saw: anything that moved is 'stale' and nothing is written. A pass ADDED after the read is not
+   on this payslip (it cannot be seen); it is listed on the next payslip as "added after the week was paid" (never paid automatically).
+
+   MARK PAID: PIND_PIECE_EXT is registered on js/hrm.js' PAY_TX_EXT. Inside the SAME transaction as the payslip turning paid it re-reads every
+   pass, every lock, every rate used, the POs and the employees, refuses (nothing written) when anything moved ('passes-changed') or a pass is
+   already locked ('piece-already-paid'), and creates one piece_paid/{gpId} lock per pass. A pass can therefore be paid on ONE payslip, ever, even
+   if its date or master is edited afterwards. The locks are written with tx.set from inside the extension's writes(): js/hrm.js applies an
+   extension's writes as UPDATES, which cannot create a document (REQUEST for hrm.js: support {create:true} in the registry; until then this
+   works because tx is the very transaction _payMarkPaidTx commits, and an extension that throws still aborts everything).
+   ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+const PIND_PIECE_MAX_PASSES=150;          // gate passes one payslip may pay (the mark-paid extension reads each of them again inside one transaction)
+const PIND_PIECE_TEXT={
+  'passes-changed':'A gate pass or a rate on this payslip was changed since it was made — set it back to a draft, recalculate and approve again. Nothing was paid.',
+  'piece-already-paid':'A gate pass on this payslip was already paid on another payslip. Nothing was paid.',
+  'piece-core-missing':'Piece pay could not be checked (js/piece-core.js is not loaded). Reload the page. Nothing was paid.'
+};
+function _pindPieceOwner(){return typeof _canProcessPayroll==='function'&&!!_canProcessPayroll();}
+function _pindPieceReady(){
+  return typeof ppieceEarnings==='function'&&typeof ppieceAliasMap==='function'&&typeof ppieceKey==='function'&&typeof ppieceDayOf==='function'
+    &&typeof ppieceQty==='function'&&typeof ppiecePoKey==='function'&&typeof ppieceArticleKey==='function'&&typeof ppieceAliasEligible==='function'
+    &&typeof ppieceSlipProblems==='function';
+}
+async function _pindSrvRows(ref,what){
+  let snap;
+  try{snap=await getDocs(ref);}
+  catch(e){throw _pindErr('unread','Could not read '+what+' ('+((e&&e.message)||'read failed')+') — nothing was changed.');}
+  if(!snap||!snap.metadata||snap.metadata.fromCache!==false)throw _pindErr('unread','Could not read '+what+" from the server (offline?) — nothing was changed. Try again once you're connected.");
+  return snap.docs.map(d=>({...d.data(),_id:d.id}));
+}
+async function _pindSrvDoc(ref,what){
+  let snap;
+  try{snap=await getDoc(ref);}
+  catch(e){throw _pindErr('unread','Could not read '+what+' ('+((e&&e.message)||'read failed')+') — nothing was changed.');}
+  if(!snap||!snap.metadata||snap.metadata.fromCache!==false)throw _pindErr('unread','Could not read '+what+" from the server (offline?) — nothing was changed. Try again once you're connected.");
+  return snap.exists()?{...snap.data(),_id:snap.id}:null;
+}
+// A gate pass as the counting wants it: its id IS its document id (the lock is keyed by it).
+function _pindPassRow(data,id){return Object.assign({},data,{id:id,_id:id});}
+function _pindPoTag(x){const k=ppiecePoKey(x);return k!==null?k:String(x==null?'':x).trim();}
+// What the money of a pass depends on (its type, the master, the day, the pieces, the article, the PO): one string, '-' for a pass that is gone.
+function _pindPassSig(gp){
+  if(!gp||typeof gp!=='object')return'-';
+  return JSON.stringify([gp.gpType,ppieceKey(gp.cutMaster),ppieceDayOf(gp),ppieceQty(gp).qty,ppieceArticleKey(gp.articleCode),_pindPoTag(gp.poId)]);
+}
+function _pindRateSig(r){return!r||typeof r!=='object'?'-':JSON.stringify([r.status,r.operation,ppieceArticleKey(r.articleCode),r.unit,r.ratePaisa,r.effectiveFrom]);}
+// A recorded actual cut of a PO (shown beside the issue quantity; never money): ph-core's rule when loaded (basis 'cut'), else the sum of cutQty when cutAt is set.
+function _pindPoActual(po){
+  if(!po||typeof po!=='object')return null;
+  if(typeof phPoUnits==='function'){
+    try{const r=phPoUnits(po);return r&&r.basis==='cut'&&Number.isSafeInteger(r.units)&&r.units>=0?r.units:null;}catch(_e){return null;}
+  }
+  if(!po.cutAt||!po.cutQty||typeof po.cutQty!=='object')return null;
+  let t=0,any=false;
+  Object.keys(po.cutQty).forEach(k=>{const v=po.cutQty[k];if(Number.isSafeInteger(v)&&v>=0){t+=v;any=true;}});
+  return any?t:null;
+}
+// Canonical text of plain data (keys sorted at every level): Firestore does not keep the order of a map's keys.
+function _pindCanon(v){
+  if(Array.isArray(v))return'['+v.map(_pindCanon).join(',')+']';
+  if(v&&typeof v==='object')return'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+_pindCanon(v[k])).join(',')+'}';
+  return JSON.stringify(v===undefined?null:v);
+}
+
+/* Everything a piece payslip is made from, read from the SERVER now. Throws 'unread' (nothing else is judged on a guess). */
+async function pindPieceRead(empId){
+  if(!_pindPieceReady())throw _pindErr('piece-core-missing',PIND_PIECE_TEXT['piece-core-missing'].replace(' Nothing was paid.',' Nothing was changed.'));
+  const [passRows,rates,emps,pos,empLocks]=await Promise.all([
+    _pindSrvRows(query(collection(db,'gatepasses'),where('gpType','==','fabric')),'the fabric gate passes'),
+    _pindSrvRows(collection(db,'pay_rates'),'the rate card'),
+    _pindSrvRows(collection(db,'employees'),'the employee list'),
+    _pindSrvRows(collection(db,'pos'),'the purchase orders'),
+    _pindSrvRows(query(collection(db,'piece_paid'),where('employeeId','==',empId)),"this person's paid gate passes")
+  ]);
+  return{passes:passRows.map(r=>_pindPassRow(r,r._id)),rates,emps,pos,empLocks};
+}
+/* The pure model of one person-week from what was read: who the master name belongs to, the candidates (every pass of this master dated in
+   the week), the earnings (ppieceEarnings), and the signature the transaction compares against. `locks` = {gpId: lock document | null}. */
+function pindPieceModel(empS,period,rd,locks){
+  const key=ppieceKey(empS.cutMasterAlias);
+  const aliasMap=ppieceAliasMap(rd.emps.filter(ppieceAliasEligible));
+  const counts={},cancelled=[],cancelledDoc={},poActual={};
+  rd.passes.forEach(g=>{const k=ppiecePoKey(g.poId);if(k)counts[k]=(counts[k]||0)+1;});
+  rd.pos.forEach(po=>{
+    const isC=String(po.poStatus==null?'':po.poStatus).trim()==='cancelled';
+    const dk=ppiecePoKey(po._id);
+    if(dk&&isC)cancelledDoc[dk]=1;
+    const k=ppiecePoKey(po.id!=null?po.id:po._id);
+    if(!k)return;
+    if(isC){if(cancelled.indexOf(k)<0)cancelled.push(k);return;}
+    if(counts[k]===1){const a=_pindPoActual(po);if(a!==null)poActual[k]={qty:a};}
+  });
+  const cand=[];
+  rd.passes.forEach(g=>{
+    if(g.gpType!=='fabric'||ppieceKey(g.cutMaster)!==key)return;
+    const d=ppieceDayOf(g);
+    if(d&&d>=period.periodStart&&d<=period.periodEnd)cand.push(g._id);
+  });
+  cand.sort();
+  const paidIds=cand.filter(id=>!!locks[id]);
+  const earn=ppieceEarnings(key,rd.passes,rd.rates,{periodStart:period.periodStart,periodEnd:period.periodEnd},
+    {paidPassIds:paidIds,cancelledPoKeys:cancelled,poActual,aliasMap,empId:empS._id});
+  const sig={passes:{},locks:{},rates:{},pos:{}};
+  const byId={};rd.passes.forEach(g=>{byId[g._id]=g;});
+  cand.forEach(id=>{sig.passes[id]=_pindPassSig(byId[id]);sig.locks[id]=locks[id]?1:0;});
+  const rateIds=[];earn.lines.forEach(l=>{if(l.rateId&&rateIds.indexOf(l.rateId)<0)rateIds.push(l.rateId);});
+  rateIds.sort();
+  const rateById={};rd.rates.forEach(r=>{rateById[r._id]=r;});
+  rateIds.forEach(id=>{sig.rates[id]=_pindRateSig(rateById[id]);});
+  const poKeys=[];
+  earn.lines.forEach(l=>l.passes.forEach(p=>{const k=ppiecePoKey(p.poId);if(k&&poKeys.indexOf(k)<0)poKeys.push(k);}));
+  poKeys.sort();
+  poKeys.forEach(k=>{sig.pos[k]=cancelledDoc[k]?1:0;});
+  return{key,aliasMap,earn,cand,rateIds,poKeys,sig,poActual,cancelled};
+}
+/* The pure "since it was paid" aid (E6): what the gate passes of this master look like now against what was paid.
+     changed: a locked pass whose pieces, master or day differ from what the lock says was paid (the lock keeps the pieces paid)
+     added:   a pass of this master dated inside a week this person has a PAID piece payslip for, that no payslip paid
+   Only a suggestion for the owner's adjustment: nothing here is ever applied. */
+function pindPieceSincePaid(key,passes,empLocks,paidSlips){
+  const byId={};(passes||[]).forEach(g=>{byId[g._id||g.id]=g;});
+  const lockIds=new Set((empLocks||[]).map(l=>l._id||l.gpId));
+  const changed=[],added=[];
+  (empLocks||[]).forEach(l=>{
+    const id=l._id||l.gpId,g=byId[id];
+    if(!g){changed.push({gpId:id,why:'removed',paid:l.qty,now:0,delta:-(Number(l.qty)||0)});return;}
+    const q=ppieceQty(g).qty,qn=q===null?0:q,qp=Number(l.qty)||0;
+    if(ppieceKey(g.cutMaster)!==key)changed.push({gpId:id,why:'master',paid:qp,now:qn,delta:-qp});
+    else if(qn!==qp)changed.push({gpId:id,why:'pieces',paid:qp,now:qn,delta:qn-qp});
+  });
+  const weeks=(paidSlips||[]).filter(s=>s&&s.status==='paid'&&s.payType==='piece'&&typeof s.periodStart==='string'&&typeof s.periodEnd==='string');
+  const onSlip=new Set();weeks.forEach(s=>(Array.isArray(s.piecePassIds)?s.piecePassIds:[]).forEach(id=>onSlip.add(id)));
+  (passes||[]).forEach(g=>{
+    const id=g._id||g.id;
+    if(g.gpType!=='fabric'||ppieceKey(g.cutMaster)!==key||lockIds.has(id)||onSlip.has(id))return;
+    const d=ppieceDayOf(g);
+    if(!d||!weeks.some(s=>d>=s.periodStart&&d<=s.periodEnd))return;
+    const q=ppieceQty(g).qty;
+    if(q)added.push({gpId:id,day:d,qty:q,poId:_pindPoTag(g.poId)});
+  });
+  changed.sort((a,b)=>a.gpId<b.gpId?-1:a.gpId>b.gpId?1:0);added.sort((a,b)=>a.gpId<b.gpId?-1:a.gpId>b.gpId?1:0);
+  return{changed,added,pieces:changed.reduce((a,x)=>a+x.delta,0)+added.reduce((a,x)=>a+x.qty,0)};
+}
+/* Read everything, judge who this is, and make the piece side of a payslip: {key,ctx,...}. `empS` is the person as the SERVER holds them. Throws
+   'unread' / 'missing' / 'no-alias' / 'alias-conflict' / 'piece-not-weekly' / 'not-payable' / 'too-many-passes' / 'piece-invalid'. */
+async function pindPiecePrepare(empId,period,slips){
+  const rd=await pindPieceRead(empId);
+  const empS=rd.emps.find(e=>e._id===empId);
+  if(!empS)throw _pindErr('missing','This employee record was not found on the server. Reload the page.');
+  const aliasMap0=ppieceAliasMap(rd.emps.filter(ppieceAliasEligible));
+  const pay=pcorePayable(empS,{aliasConflicts:aliasMap0.conflicts});
+  if(!pay.ok){
+    const text={'piece-not-weekly':'piece pay is weekly (Monday to Sunday) only','no-alias':'no cutting master name is set on their profile','alias-conflict':'another person has the same cutting master name',
+      'inactive':'not an active employee','off-payroll':'not on payroll'}[pay.reason]||pay.reason;
+    throw _pindErr(pay.reason==='alias-conflict'||pay.reason==='no-alias'||pay.reason==='piece-not-weekly'?pay.reason:'not-payable',((empS.name)||'This person')+' cannot be paid here: '+text+'.');
+  }
+  if(empS.payType!=='piece')throw _pindErr('not-payable',((empS.name)||'This person')+' is not paid by piece any more. Reload the page.');
+  // the locks of every candidate pass (a pass can be paid on one payslip, ever): one server read each
+  const key=ppieceKey(empS.cutMasterAlias);
+  const cand=[];
+  rd.passes.forEach(g=>{if(g.gpType==='fabric'&&ppieceKey(g.cutMaster)===key){const d=ppieceDayOf(g);if(d&&d>=period.periodStart&&d<=period.periodEnd)cand.push(g._id);}});
+  const locks={};
+  const rows=await Promise.all(cand.map(id=>_pindSrvDoc(doc(db,'piece_paid',id),'a gate pass lock')));
+  cand.forEach((id,i)=>{locks[id]=rows[i];});
+  const m=pindPieceModel(empS,period,rd,locks);
+  if(m.earn.problem){
+    const p=m.earn.problem;
+    if(p==='alias-conflict'||p==='alias-unlinked')throw _pindErr(p,((empS.name)||'This person')+': '+(PCORE_PIECE_TEXT[p]||p));
+    throw _pindErr('piece-invalid',((empS.name)||'This person')+"'s piece pay could not be worked out ("+p+'). Nothing was changed.');
+  }
+  if(m.earn.passIds.length>PIND_PIECE_MAX_PASSES)
+    throw _pindErr('too-many-passes','This week has '+m.earn.passIds.length+' gate passes, more than one payslip can pay ('+PIND_PIECE_MAX_PASSES+'). Nothing was changed. Ask for them to be split first.');
+  const lockOf=id=>locks[id]||null;
+  const attention=m.earn.attention.map(a=>({gpId:a.gpId,why:a.why,day:a.day,poId:a.poId,qty:a.qty}))
+    .concat(m.earn.excluded.map(x=>({gpId:x.gpId,why:'paid',day:x.day,poId:x.poId,qty:x.qty,slipId:(lockOf(x.gpId)&&lockOf(x.gpId).slipId)||''})));
+  const since=pindPieceSincePaid(m.key,rd.passes,rd.empLocks,slips);
+  return{empId,empS,key:m.key,model:m,cand:m.cand,rateIds:m.rateIds,poKeys:m.poKeys,sig:m.sig,since,
+    ctx:{lines:m.earn.lines,passIds:m.earn.passIds,unrated:m.earn.unrated,attention,aliasKey:m.key,aliasMap:m.aliasMap},
+    rateConflicts:m.earn.rateConflicts,rateSkipped:m.earn.rateSkipped};
+}
+/* The owner's adjustment line (E10): a signed whole-rupee amount with a reason, OWNER ONLY. `input.pieceAdjustment` undefined = leave it as stored.
+   Anyone else sending a different one is refused 'forbidden' (a manager saving a slip with the stored adjustment unchanged is fine).
+   Returns {adjustment (the document value or null)}. Throws 'forbidden'. */
+function pindPieceAdjustment(input,stored,now){
+  const st=stored&&typeof stored==='object'&&!Array.isArray(stored)?stored:null;
+  const raw=input?input.pieceAdjustment:undefined;
+  if(raw===undefined)return{adjustment:st,changed:false};
+  let amount=0,reason='';
+  if(raw!==null){
+    if(typeof raw!=='object'||Array.isArray(raw))amount=NaN;
+    else{
+      const a=raw.amount;
+      amount=typeof a==='string'&&/^\s*-?\d+\s*$/.test(a)?Number(a):(a===undefined||a===''||a===null?0:a);
+      reason=String(raw.reason==null?'':raw.reason).trim();
+    }
+  }
+  const nan=typeof amount==='number'&&isNaN(amount);
+  if(!nan&&amount===(st?st.amount:0)&&reason===(st?String(st.reason||''):''))return{adjustment:st,changed:false};
+  if(!_pindPieceOwner())throw _pindErr('forbidden','Only an owner (Afnan or Ammar) can add or change the adjustment on a piece payslip.');
+  if(amount===0&&reason==='')return{adjustment:null,changed:true};
+  return{adjustment:{amount,reason,by:(typeof session!=='undefined'&&session&&session.u)||'',byName:(typeof session!=='undefined'&&session&&session.name)||'',at:now},changed:true};
+}
+// Inside the transaction: re-read the exact ids the plan was made from. All reads (they must come before any write).
+async function pindPieceTxRead(tx,piece){
+  const cur={passes:{},locks:{},rates:{},pos:{}};
+  for(const id of piece.cand){const sn=await tx.get(doc(db,'gatepasses',id));cur.passes[id]=sn.exists()?_pindPassSig(_pindPassRow(sn.data(),sn.id)):'-';}
+  for(const id of piece.cand){const sn=await tx.get(doc(db,'piece_paid',id));cur.locks[id]=sn.exists()?1:0;}
+  for(const id of piece.rateIds){const sn=await tx.get(doc(db,'pay_rates',id));cur.rates[id]=sn.exists()?_pindRateSig(sn.data()):'-';}
+  for(const k of piece.poKeys){const sn=await tx.get(doc(db,'pos',k));cur.pos[k]=sn.exists()&&String((sn.data()||{}).poStatus==null?'':sn.data().poStatus).trim()==='cancelled'?1:0;}
+  return cur;
+}
+// '' when the transaction saw exactly what the plan saw, else the sentence for 'stale'.
+function pindPieceTxCheck(piece,cur,eLive){
+  const e=eLive||{};
+  if(e.payType!=='piece'||_payCycleOf(e)!=='weekly'||ppieceKey(e.cutMasterAlias)!==piece.key)
+    return"This person's piece pay settings (pay type, cycle or cutting master name) changed while you were saving. Reload and try again.";
+  for(const id of piece.cand){
+    if(cur.passes[id]!==piece.sig.passes[id])return'A gate pass ('+id+') was edited, added to another master or removed while you were saving. Try again.';
+    if(cur.locks[id]!==piece.sig.locks[id])return'A gate pass ('+id+') was paid on another payslip while you were saving. Try again.';
+  }
+  for(const id of piece.rateIds)if(cur.rates[id]!==piece.sig.rates[id])return'A rate was changed or voided while you were saving. Try again.';
+  for(const k of piece.poKeys)if(cur.pos[k]!==piece.sig.pos[k])return'A purchase order ('+k+') was cancelled or reinstated while you were saving. Try again.';
+  return'';
+}
+/* Approving a STORED piece draft: it must be exactly what would be made now (the passes, the lines, the rates, what was left unrated).
+   true = it differs (so the approval is refused 'changed'). */
+function pindPieceDiffers(live,piece){
+  if(!live||typeof live!=='object'||live.payType!=='piece')return true;
+  if(live.pieceAliasKey!==piece.key)return true;
+  const ids=Array.isArray(live.piecePassIds)?live.piecePassIds.slice().sort():null;
+  if(!ids||_pindCanon(ids)!==_pindCanon(piece.ctx.passIds))return true;
+  if(_pindCanon(live.pieceLines)!==_pindCanon(piece.ctx.lines))return true;
+  if(_pindCanon(live.pieceUnrated||[])!==_pindCanon(piece.ctx.unrated))return true;
+  return false;
+}
+
+/* Due list / payslip screen (plan 5.3): "reference income out of date (PKR X now)" when the paid weeks give another figure than the stored one.
+   '' for a fixed person, when js/piece-rates.js is not loaded, or when nothing differs. Page lists only: a hint, never money. */
+function pindPieceRefNote(emp,slips){
+  if(!emp||emp.payType!=='piece'||typeof ppieceReferenceStatus!=='function')return'';
+  const list=Array.isArray(slips)?slips:(typeof allPayslips!=='undefined'&&Array.isArray(allPayslips)?allPayslips:[]).filter(x=>x&&x.employeeId===emp._id);
+  let st;
+  try{st=ppieceReferenceStatus(emp,list);}catch(_e){return'';}
+  if(!st||!st.ok||!st.outOfDate||!st.derived||typeof st.derived.amount!=='number')return'';
+  return'reference income out of date (PKR '+String(st.derived.amount).replace(/\B(?=(\d{3})+(?!\d))/g,',')+' now)';
+}
+
+/* The mark-paid extension (plan 6.2). check() is the refusal list; writes() creates the locks. */
+function _pindPieceLines(live){return Array.isArray(live&&live.pieceLines)?live.pieceLines.filter(l=>l&&typeof l==='object'):[];}
+const PIND_PIECE_EXT={
+  id:'piece',
+  wants(live){return!!live&&typeof live==='object'&&live.payType==='piece'&&Array.isArray(live.piecePassIds);},
+  preIds(live){
+    const uniq=a=>a.filter((x,i)=>a.indexOf(x)===i);
+    const lines=_pindPieceLines(live);
+    const ids=uniq(live.piecePassIds.map(String));
+    const poKeys=[];
+    lines.forEach(l=>(Array.isArray(l.passes)?l.passes:[]).forEach(p=>{const k=p&&ppiecePoKey(p.poId);if(k&&poKeys.indexOf(k)<0)poKeys.push(k);}));
+    const emps=[String(live.employeeId||'')].concat((typeof allEmployees!=='undefined'&&Array.isArray(allEmployees)?allEmployees:[])
+      .filter(e=>e&&e._id&&(e.payType==='piece'||e.cutMasterAlias)).map(e=>String(e._id)));
+    return{gatepasses:ids,piece_paid:ids,pay_rates:uniq(lines.map(l=>String(l.rateId||'')).filter(Boolean)),pos:poKeys,employees:uniq(emps).slice(0,190)};
+  },
+  check(live,snaps,ctx){
+    const refuse=(code,message,short)=>({code,message:message||PIND_PIECE_TEXT[code]||code,short:short||message||PIND_PIECE_TEXT[code]||code});
+    if(!_pindPieceReady())return refuse('piece-core-missing');
+    const ex=snaps.employees[live.employeeId];
+    if(!ex||!ex.exists())return refuse('passes-changed','This payslip\'s employee record is gone. Nothing was paid.');
+    const emp=Object.assign({},ex.data(),{_id:live.employeeId});
+    // the cutting master names of everybody the page knows about, as the transaction read them now; this person is in it even if they are inactive now
+    const list=[];
+    Object.keys(snaps.employees).forEach(id=>{const s=snaps.employees[id];if(s&&s.exists()&&id!==live.employeeId){const d=Object.assign({},s.data(),{_id:id});if(ppieceAliasEligible(d))list.push(d);}});
+    list.push(Object.assign({},emp,{status:'active',payType:'piece'}));
+    const aliasMap=ppieceAliasMap(list);
+    const pr=ppieceSlipProblems(live,emp,{periodStart:ctx.period.periodStart,periodEnd:ctx.period.periodEnd},{aliasMap});
+    if(pr.refuse.length)return refuse(pr.refuse[0],(PCORE_PIECE_TEXT[pr.refuse[0]]||pr.refuse[0])+' Nothing was paid. Set it back to a draft, recalculate it and approve it again.');
+    const ids=live.piecePassIds.map(String);
+    for(const id of ids){
+      const lk=snaps.piece_paid[id];
+      if(lk&&lk.exists())return refuse('piece-already-paid','Gate pass '+id+' was already paid on payslip '+String((lk.data()||{}).slipId||'another payslip')+'. Nothing was paid.','a gate pass was already paid on another payslip');
+    }
+    const key=live.pieceAliasKey;
+    for(const l of _pindPieceLines(live)){
+      const rs=snaps.pay_rates[l.rateId];
+      const rd=rs&&rs.exists()?rs.data():null;
+      if(!rd||rd.status!=='active'||rd.ratePaisa!==l.ratePaisa||rd.unit!==l.unit)return refuse('passes-changed',PIND_PIECE_TEXT['passes-changed']+' (the rate was voided or changed)',"a rate on this payslip changed — recalculate");
+      for(const p of l.passes){
+        const gs=snaps.gatepasses[p.gpId];
+        const g=gs&&gs.exists()?_pindPassRow(gs.data(),gs.id):null;
+        const q=g?ppieceQty(g):{qty:null};
+        if(!g||g.gpType!=='fabric'||ppieceKey(g.cutMaster)!==key||ppieceDayOf(g)!==p.day||q.qty!==p.qty||ppieceArticleKey(g.articleCode)!==ppieceArticleKey(l.articleCode)||_pindPoTag(g.poId)!==_pindPoTag(p.poId))
+          return refuse('passes-changed',PIND_PIECE_TEXT['passes-changed'],'a gate pass was edited since the payslip was made — recalculate');
+        const pk=ppiecePoKey(g.poId),ps=pk?snaps.pos[pk]:null;
+        if(ps&&ps.exists()&&String((ps.data()||{}).poStatus==null?'':ps.data().poStatus).trim()==='cancelled')
+          return refuse('passes-changed',PIND_PIECE_TEXT['passes-changed']+' (PO '+pk+' was cancelled)','a purchase order was cancelled — recalculate');
+      }
+    }
+    return null;
+  },
+  writes(tx,live,snaps,ctx){
+    const qty={};
+    _pindPieceLines(live).forEach(l=>l.passes.forEach(p=>{qty[p.gpId]=p.qty;}));
+    live.piecePassIds.map(String).forEach(id=>{
+      tx.set(doc(db,'piece_paid',id),{gpId:id,slipId:ctx.slipId,employeeId:live.employeeId,qty:qty[id]===undefined?0:qty[id],paidAt:ctx.now,by:(typeof session!=='undefined'&&session&&session.u)||''});
+    });
+    return[];                 // the locks are created above (see the header: an extension's returned writes can only update)
+  }
+};
+/* Registered on js/hrm.js' PAY_TX_EXT at load. `piecePassIds` also joins PAY_TX_GUARD_FIELDS: a payslip that lists gate passes but that no
+   registered extension wants is NOT paid ('extension-missing') — it can never be paid without its locks. */
+(function(){
+  try{
+    if(typeof payTxRegister==='function')payTxRegister(PIND_PIECE_EXT);
+    if(typeof PAY_TX_GUARD_FIELDS!=='undefined'&&Array.isArray(PAY_TX_GUARD_FIELDS)&&PAY_TX_GUARD_FIELDS.indexOf('piecePassIds')<0)PAY_TX_GUARD_FIELDS.push('piecePassIds');
+  }catch(e){try{console.error('[payroll-individual] could not register the piece mark-paid extension',e);}catch(_e){}}
+})();
+
+/* The payslip PDF's piece block (js/print-engine.js `payslip` variant, data.piece). null for a payslip that is not a piece payslip. Called by
+   js/hrm.js' _payIndividualPdfData (one typeof-guarded line there). Strings are plain data; the engine draws them as text. */
+function pindPiecePdfData(slip){
+  if(!slip||slip.payType!=='piece'||!Array.isArray(slip.pieceLines))return null;
+  const n=v=>Math.round(Number(v)||0);
+  const lines=slip.pieceLines.filter(l=>l&&typeof l==='object').map(l=>({
+    articleCode:String(l.articleCode||'').slice(0,20),unit:l.unit==='dozen'?'dozen':'piece',ratePaisa:n(l.ratePaisa),effectiveFrom:String(l.effectiveFrom||''),
+    scope:l.rateScope==='article'?'article':'generic',qty:n(l.qty),amount:n(l.amount),passes:Array.isArray(l.passes)?l.passes.length:0}));
+  const a=slip.pieceAdjustment&&typeof slip.pieceAdjustment==='object'?slip.pieceAdjustment:null;
+  return{lines:lines.slice(0,10),more:Math.max(0,lines.length-10),moreAmount:lines.slice(10).reduce((a,l)=>a+l.amount,0),gross:n(slip.pieceGross),
+    adjustment:a?{amount:n(a.amount),reason:String(a.reason||'').slice(0,200)}:null,
+    unrated:Array.isArray(slip.pieceUnrated)?slip.pieceUnrated.length:0,flags:Array.isArray(slip.pieceFlags)?slip.pieceFlags.slice(0,4).map(String):[],
+    passCount:Array.isArray(slip.piecePassIds)?slip.piecePassIds.length:0};
 }
