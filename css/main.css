@@ -6391,7 +6391,7 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 /* payroll-phase-e START */
 /* Payroll Phase E: piece rate for cutting masters. Tokens only, no literal colour; text >= 12px (card text 13px+).
    Section 1 = the weekly-by-master view in the Cutting / Issue Registry (js/piece-weekly.js), every selector .pwk-.
-   Section 2 (rate card, js/piece-rates.js, .prate-) is added by the integrator from builder E4's report.
+   Section 2 = the rate card and its modals (js/piece-rates.js, .prate-). Section 3 = the piece payslip (js/payslip-screen.js, js/payroll-individual.js).
    Every badge and message carries its WORD, so colour is never the only cue. */
 .pwk-entry{margin:0 0 10px}
 .pwk-open{min-height:36px;font-size:13px;padding:6px 14px}
@@ -6444,6 +6444,46 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 .pwk-att-sub{margin-top:3px;overflow-wrap:anywhere}
 .pwk-att .pwk-sub{color:var(--text)}
 .pwk-edit{margin-top:6px;min-height:36px;font-size:13px;padding:6px 12px}
+/* Section 2: piece rates card and profile (js/piece-rates.js, .prate-) */
+.prate-group{margin:10px 0 14px;min-width:0}
+.prate-group-h{font-weight:700;font-size:14px;color:var(--text);margin:8px 0 4px;overflow-wrap:anywhere}
+.prate-table td,.prate-table th{vertical-align:top;font-size:13px}
+.prate-rate{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.prate-from{white-space:nowrap}
+.prate-who{min-width:120px;overflow-wrap:anywhere}
+.prate-note{margin-top:3px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.prate-chip{display:inline-block;font-size:12px;font-weight:700;padding:3px 8px;border-radius:6px;border:1px solid var(--border);line-height:1.3;white-space:nowrap;background:var(--soft);color:var(--text)}
+.prate-chip-inforce{background:var(--accent-success-soft);color:var(--accent-success);border-color:var(--accent-success)}
+.prate-chip-scheduled{background:var(--accent-warning-soft);color:var(--accent-warning);border-color:var(--accent-warning)}
+.prate-chip-earlier{background:var(--surface-2);color:var(--muted)}
+.prate-chip-void{background:var(--surface-2);color:var(--muted);text-decoration:line-through}
+.prate-s-void .prate-rate,.prate-s-void .prate-from{text-decoration:line-through;color:var(--muted)}
+.prate-s-earlier{color:var(--muted)}
+.prate-tie{background:var(--accent-warning-soft)}
+.prate-warn{color:var(--accent-warning);font-weight:600}
+.prate-bad{color:var(--accent-urgent);font-weight:600}
+.prate-void-btn{min-height:34px;min-width:44px}
+.prate-ref-btn{min-height:34px;margin-left:6px}
+.prate-empty{padding:14px;text-align:center;color:var(--muted);font-size:14px;border:1px dashed var(--border);border-radius:8px}
+.prate-modal{max-width:560px}
+.prate-alias{grid-column:1 / -1;min-width:0}
+.prate-in{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface-2);color:var(--text);font-family:inherit}
+.prate-ro{padding:8px 0;font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.prate-sub{font-size:12px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+/* Section 3: the piece payslip (js/payslip-screen.js, js/payroll-individual.js). Same look as the .pslip- rows beside them; every line is a word, not a colour alone. */
+.pslip-time-piece{background:var(--surface-2);color:var(--text);border-color:var(--text)}
+.pslip-piece-basis{padding:8px 10px;border:1px solid var(--border);border-left:4px solid var(--accent-warning);border-radius:8px;background:var(--surface-2);color:var(--text);margin:0 0 8px;line-height:1.45}
+.pslip-piece-line{padding:6px 0;border-bottom:1px solid var(--border);align-items:flex-start;color:var(--text)}
+.pslip-piece-line .pslip-label{font-weight:600}
+.pslip-piece-passes{margin:4px 0 8px;color:var(--text)}
+.pslip-piece-passes .pslip-row{padding:0 12px 6px;font-size:13px;color:var(--muted)}
+.pslip-piece-passes .pslip-row .pslip-label{color:var(--text)}
+.pslip-piece-passes .pslip-row{flex-wrap:wrap}
+.pslip-piece-passes .pslip-row .pslip-label{flex:1 1 150px}
+.pslip-piece-passes .pslip-row .pslip-amt{flex:0 1 auto;font-weight:500;text-align:right;overflow-wrap:anywhere}
+.pslip-piece-total{border-top:1px solid var(--border);margin-top:4px;padding-top:7px;font-weight:800;color:var(--text)}
+.pslip-piece-total .pslip-amt{font-weight:800}
+.pind-ref{color:var(--accent-warning);font-weight:600;overflow-wrap:anywhere}
 /* payroll-phase-e END */
 
 /* ph-mod-queue START */
