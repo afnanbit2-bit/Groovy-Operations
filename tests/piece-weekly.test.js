@@ -462,8 +462,9 @@ module.exports=async function(){
     const code=body.replace(/\/\*[\s\S]*?\*\//g,'');
     s.ok('no literal colour (tokens only)',!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(code));
     const sels=code.split('}').map(x=>x.split('{')[0].trim()).filter(Boolean);
-    const selOk=x=>x.split(',').every(y=>/^\.(pwk|prate)-/.test(y.trim()));
-    s.ok('every selector is .pwk- or .prate- prefixed',sels.length>20&&sels.every(selOk),sels.filter(x=>!selOk(x)).join(' | '));
+    // Section 3 of the block (the integrator's, Phase E): the piece payslip classes named by E3. Only these first classes are allowed besides .pwk- / .prate-; their descendants are existing .pslip- classes.
+    const selOk=x=>x.split(',').every(y=>/^\.(pwk|prate)-/.test(y.trim())||/^\.(pslip-time-piece|pslip-piece-[a-z-]+|pind-ref)(?![a-z-])/.test(y.trim()));
+    s.ok('every selector is .pwk- / .prate- prefixed, or one of the piece payslip classes (.pslip-time-piece, .pslip-piece-*, .pind-ref)',sels.length>20&&sels.every(selOk),sels.filter(x=>!selOk(x)).join(' | '));
     s.ok('no font-size under 12px',(code.match(/font-size:\s*(\d+(?:\.\d+)?)px/g)||[]).every(x=>parseFloat(/(\d+(?:\.\d+)?)/.exec(x)[1])>=12));
     s.ok('buttons are at least 36px tall',/\.pwk-open\{[^}]*min-height:36px/.test(code)&&/\.pwk-step\{[^}]*min-height:36px/.test(code)&&/\.pwk-more\{[^}]*min-height:36px/.test(code)&&/\.pwk-edit\{[^}]*min-height:36px/.test(code));
   }
