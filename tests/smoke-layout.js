@@ -1345,7 +1345,54 @@ async function _pdReturnsFragment(o){
   need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the returns fragment does not contain "'+x+'", so it would measure the wrong page');});
   return{html};
 }
+// Warehouse returns (Dec 2026): the Returns section of Umair's fulfilment page. The REAL js/warehouse-returns.js over the Project Denim in-memory Firestore: the scan box,
+// tiles and the awaiting list (denim chips, a long hostile city), the ordinary fast-path card, the success and "already received" banners, the denim per-line form (a mixed
+// parcel, a partial damaged line, a long note), the PostEx-not-returned warning, the Received list (chips, a void box open) and the named alerts (receipts unreadable, index missing).
+async function _wrtFragment(o){
+  o=o||{};
+  const t=require('./warehouse-returns.test.js'),domkit=require('./ph-dom'),CN=t._CN;
+  const tick=async n=>{for(let i=0;i<(n||12);i++)await new Promise(r=>setTimeout(r,0));};
+  const St=t._fixture();
+  St['postex_orders/'+CN.CN_HOST].cityName='A very long city name that must wrap inside its cell without pushing the Receive button out of the row <b>x</b>';
+  const E=t._mkEnv({store:St,fail:o.fail||{}});
+  if(o.noindex){const real=E.a.ctx.getDocs;E.a.ctx.getDocs=async q=>{if((q.q||[]).some(f=>f.orderBy)&&q.path==='postex_orders'){const e=new Error('The query requires an index.');e.code='failed-precondition';throw e;}return real(q);};}
+  await E.mount();
+  if(o.ready){await E.scan(CN.CN_ORD);}
+  if(o.saved){await E.scan(CN.CN_ORD);await E.R('wrtSave()');await tick();}
+  if(o.already){await E.scan(CN.CN_ORD);await E.R('wrtSave()');await tick();await E.scan(CN.CN_ORD);}
+  if(o.denim){await E.scan(CN.CN_MIX);const q=E.id('wrt-q-1');q.value='1';E.dom.dispatch(q,'change');await tick();const c=E.id('wrt-c-1');c.value='damaged';E.dom.dispatch(c,'change');await tick();
+    const ta=E.id('wrt-note');ta.value='One pair has a torn hem and the box was wet on arrival - photographed and kept aside for Babar to inspect before any decision is taken.';E.dom.dispatch(ta,'input');E.R('_wrt.rs.msg="Rust 30: some came back, so choose good or damaged."');E.R('_wrtPaint()');await tick();}
+  if(o.mismatch){await E.scan(CN.CN_DELIV);}
+  if(o.recv){
+    await E.scan(CN.CN_ORD);await E.R('wrtSave()');await tick();
+    await E.scan(CN.CN_DEN);await E.R('wrtSave()');await tick();
+    await E.scan('99999999999999');E.dom.click(E.btn('Record anyway'));await tick();const ta=E.id('wrt-note');ta.value='A box from a customer with a torn label';E.dom.dispatch(ta,'input');await E.R('wrtSave()');await tick();
+    await E.scan(CN.CN_DELIV);E.dom.click(E.btn('Yes, the box is here'));await tick();await E.R('wrtSave()');await tick();
+    await E.scan(CN.CN_NOSHOP);await E.R('wrtSave()');await tick();await E.R('wrtVoid("'+CN.CN_NOSHOP+'","entered by mistake, the box was another customer\'s")');await tick();
+    E.R('_wrt.tab="recv"');E.R('_wrt.rf="all"');E.R('_wrt.voidFor="'+CN.CN_ORD+'"');E.R('_wrtPaint()');await tick();
+  }
+  if(o.recv||o.fail&&o.fail.courier_returns&&o.tabRecv){E.R('_wrt.tab="recv"');E.R('_wrtPaint()');await tick();}
+  E.dom.walk(E.dom.main,n=>{
+    if(n.tagName==='INPUT'){if(n.value)n.setAttribute('value',n.value);if(n.checked)n.setAttribute('checked','');}
+    if(n.tagName==='TEXTAREA'&&n.value)n.textContent=n.value;
+    if(n.tagName==='SELECT'&&n.value)n.children.forEach(c=>{if(c.getAttribute('value')===n.value)c.setAttribute('selected','');else c.removeAttribute('selected');});
+    if(n.tagName==='BUTTON'&&n.disabled)n.setAttribute('disabled','');
+  });
+  const html=domkit.toHtml(E.dom.main);
+  const need=o.ready?['Return from the courier','Receive (Enter)','Damaged, or a note']:o.saved?['Received '+CN.CN_ORD,'Scan the next box']:o.already?['Already received','Void this receipt']:o.denim?['Return with Project Denim (Babar) units','torn hem','choose good or damaged','Only the Babar lines']:o.mismatch?['does not show this parcel as returned','Yes, the box is here']:o.recv?['wrt-voidbox','Not on PostEx','PostEx not returned','Denim (Babar)','Voided']:o.fail?['courier_returns','Retry']:o.noindex?['not published yet','Load all returned parcels']:['Awaiting','wrt-scan','Receive','Denim (Babar)','Booked'];
+  need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the warehouse returns fragment does not contain "'+x+'", so it would measure the wrong page');});
+  return{html};
+}
 const FRAGMENTS={
+  'warehouse returns — awaiting list, scan box and tiles':()=>_wrtFragment({}),
+  'warehouse returns — an ordinary parcel ready on the fast path':()=>_wrtFragment({ready:true}),
+  'warehouse returns — received banner (scan the next box)':()=>_wrtFragment({saved:true}),
+  'warehouse returns — already received (void offered)':()=>_wrtFragment({already:true}),
+  'warehouse returns — a denim parcel (mixed order, partial damaged line, long note)':()=>_wrtFragment({denim:true}),
+  'warehouse returns — PostEx does not show it as returned (warning and confirm)':()=>_wrtFragment({mismatch:true}),
+  'warehouse returns — the Received list (chips, a void box open)':()=>_wrtFragment({recv:true}),
+  'warehouse returns — receipts unreadable (named alert)':()=>_wrtFragment({fail:{courier_returns:true}}),
+  'warehouse returns — the index is not published (explicit big read)':()=>_wrtFragment({noindex:true}),
   'project denim — registry cards, seven sizes, an oversold cell, a missing product':()=>_pdFragment({}),
   'project denim — import panel (matched, possible, in project)':()=>_pdFragment({imp:true}),
   'project denim — registry unreadable (alert)':()=>_pdFragment({fail:{project_denim_products:true,shopify_inventory_snapshots:true}}),

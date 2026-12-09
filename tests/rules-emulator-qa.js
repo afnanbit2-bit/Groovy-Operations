@@ -355,12 +355,20 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     // 8 Dec 2026, Phase E (piece pay): the rate card and the pass locks. Readable by the owners and Mustafa (and QA through isQaRead, which this
     // differential skips); every other persona gets nothing. create / update / delete are refused to this probe's junk payload (a rate is created
     // by owners in one exact shape, voided by owners only; a lock is created once by owners and Mustafa and never changed).
-    'pay_rates','piece_paid'];
+    'pay_rates','piece_paid',
+    // 8 Dec 2026, Project Denim stage 3 (a branch that is not on the baseline yet): the receipts of returned parcels. The same expectation as the other new collections:
+    // every signed-in persona gets + lists (its read is `isQaRead() || signedIn()`), the probe's junk payload cannot create / update / delete.
+    'project_denim_returns',
+    // 8 Dec 2026, Warehouse returns: courier_returns (+ events). Read by the warehouse people only (WRT_READERS; QA through isQaRead, which this differential skips): every
+    // other persona gets nothing. create / update / delete are refused to this probe's junk payload.
+    'courier_returns'];
   // Phase D: Mustafa reads the staff directory too (decision D5); Arfat still does not.
   const SD_READERS=['afnan','ammar','mustafa','umair'];
   const PUR_READERS=['afnan','ammar','mustafa','umair'];
   // Phase E: pay_rates and piece_paid are read by the owners and Mustafa; Umair and Arfat get nothing (the Phase D narrowing of Umair is not touched).
   const PIECE_READERS=['afnan','ammar','mustafa'];
+  // Warehouse returns: courier_returns is read by the owners, Mustafa and Umair (isWhReturns()); Arfat, Raees and the rest get nothing.
+  const WRT_READERS=['afnan','ammar','mustafa','umair'];
   // Phase D: the ONE intended narrowing of two EXISTING paths. employees and payslips READ is no longer open to the fulfilment account (Umair):
   // get and list were 'ok' under the baseline and are 'no' now; create / update / delete answers are untouched. Any other difference still fails.
   const FULFIL_READ_NARROWED=(l,u)=>u==='umair'&&(l.full==='/employees/{doc}'||l.full==='/payslips/{doc}');
@@ -401,6 +409,7 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
         let want=u==='__anon'?'no,no,no,no,no':'ok,ok,no,no,no';
         if(l.full.startsWith('/staff_directory/')) want=SD_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(l.full.startsWith('/employee_purchases/')) want=PUR_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
+        if(l.full.startsWith('/courier_returns/')) want=WRT_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(l.full.startsWith('/pay_rates/')||l.full.startsWith('/piece_paid/')) want=PIECE_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(res.old!=='no,no,no,no,no'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (new since baseline): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
       } else if(FULFIL_READ_NARROWED(l,u)){

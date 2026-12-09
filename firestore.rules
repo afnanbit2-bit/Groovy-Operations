@@ -1352,6 +1352,13 @@ service cloud.firestore {
     // The rules judge shape and identity, never that the parcel is returned or holds Babar units (that needs other collections): the app checks those and the
     // snapshot of what PostEx said is stored. The lines list is capped in size only (rules cannot loop a list); the app cleans every element.
     // Mirror: PDR_FIELDS / PDR_VOID_KEYS / PDR_EVENT_FIELDS in js/project-denim.js; tests/project-denim-returns.test.js holds the lists equal.
+    // WAREHOUSE RETURNS (Dec 2026): the warehouse manager (Umair, isFulfil()) may ALSO write this receipt, but only beside a courier_returns receipt: the rule requires that one EXIST after the
+    // write (an existing one or one in the same commit) and say denim == true. The Returns section of the fulfilment page writes both in one transaction. He still cannot write the Project Denim products.
+    function wrtDenimViaCourier(id) {
+      return isFulfil()
+        && existsAfter(/databases/$(database)/documents/courier_returns/$(id))
+        && getAfter(/databases/$(database)/documents/courier_returns/$(id)).data.get('denim', false) == true;
+    }
     function pdrAtOk(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 172800000; }
     function pdrBaseOk(d, id) {
       return id.matches('^[A-Z0-9-]{6,40}$')
@@ -1373,11 +1380,11 @@ service cloud.firestore {
     }
     match /project_denim_returns/{trackingNumber} {
       allow read: if isQaRead() || signedIn();
-      allow create: if isProjectDenim()
+      allow create: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber))
         && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
         && pdrBaseOk(request.resource.data, trackingNumber)
         && request.resource.data.rev == 1;
-      allow update: if isProjectDenim() && (
+      allow update: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber)) && (
         ( request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
           && resource.data.status == 'received' && request.resource.data.status == 'void'
           && request.resource.data.rev == resource.data.rev + 1
@@ -1397,7 +1404,7 @@ service cloud.firestore {
       // The append-only audit trail, written in the same transaction as the receipt it describes.
       match /events/{ev} {
         allow read: if isQaRead() || signedIn();
-        allow create: if isProjectDenim()
+        allow create: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber))
           && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
           && request.resource.data.keys().hasOnly(['type','at','by','byName','cn','data'])
           && request.resource.data.keys().hasAll(['type','at','by','byName','cn','data'])
@@ -1412,6 +1419,74 @@ service cloud.firestore {
       }
     }
     // END project_denim_returns
+
+    // courier_returns/{trackingNumber} (Warehouse returns, Dec 2026): the warehouse receipt of ANY returned courier parcel (Project Denim or not). The id IS the courier CN (PostEx
+    // tracking numbers are 14 digits and the document id equals trackingNumber; the pattern below is the looser 6-40 of A-Z 0-9 - kept from project_denim_returns), so a parcel is
+    // received back at most once. Read and write: the warehouse manager (Umair) and the people in isWhReturns() - nobody else (QA reads). No delete.
+    // Create: the exact key list below, rev 1, receivedBy = the caller, receivedAt within two days of the server clock. Update is one of two things only:
+    //   VOID    received -> void, touching only status/rev/voided* (a reason of 3+ characters, rev + 1), or
+    //   AGAIN   over a VOID document: the whole document again (rev + 1), with priorVoids growing by exactly one.
+    // Shape and identity only: the rules cannot know the parcel is returned (that is another collection). A denim parcel's per-line receipt is project_denim_returns, written in the same commit.
+    // Mirror: WRT_FIELDS / WRT_VOID_KEYS / WRT_EVENT_FIELDS / _WRT_USERS in js/warehouse-returns.js; tests/warehouse-returns.test.js holds the lists equal.
+    function isWhReturns() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op']; }
+    function wrtBaseOk(d, id) {
+      return id.matches('^[A-Z0-9-]{6,40}$')
+        && d.keys().hasAll(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
+        && d.trackingNumber == id
+        && d.orderRef is string && d.orderRef.size() <= 60
+        && d.city is string && d.city.size() <= 60
+        && d.status == 'received'
+        && pdrAtOk(d.receivedAt) && phIsDayStr(d.receivedDay)
+        && phBy(d.receivedBy) && d.receivedByName is string && d.receivedByName.size() <= 60
+        && d.method in ['scan','manual']
+        && d.condition in ['ok','damaged']
+        && d.denim is bool && d.unmatched is bool && d.statusMismatch is bool
+        && !(d.denim && d.unmatched)
+        && d.note is string && d.note.size() <= 500 && (!d.unmatched || d.note.size() >= 3)
+        && d.snap is map && d.snap.keys().size() <= 8
+        && d.rev is int;
+    }
+    match /courier_returns/{trackingNumber} {
+      allow read: if isQaRead() || isWhReturns();
+      allow create: if isWhReturns()
+        && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
+        && wrtBaseOk(request.resource.data, trackingNumber)
+        && request.resource.data.rev == 1;
+      allow update: if isWhReturns() && (
+        ( request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
+          && resource.data.status == 'received' && request.resource.data.status == 'void'
+          && request.resource.data.rev == resource.data.rev + 1
+          && phBy(request.resource.data.voidedBy) && pdrAtOk(request.resource.data.voidedAt)
+          && request.resource.data.voidedByName is string && request.resource.data.voidedByName.size() <= 60
+          && phReasonOk(request.resource.data.voidReason) && request.resource.data.voidReason.size() >= 3 )
+        ||
+        ( resource.data.status == 'void'
+          && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev','priorVoids'])
+          && request.resource.data.keys().hasAll(['priorVoids'])
+          && wrtBaseOk(request.resource.data, trackingNumber)
+          && request.resource.data.rev == resource.data.rev + 1
+          && request.resource.data.priorVoids is list
+          && request.resource.data.priorVoids.size() <= 20
+          && request.resource.data.priorVoids.size() == resource.data.get('priorVoids', []).size() + 1 ) );
+      allow delete: if false;
+      // The append-only audit trail, written in the same transaction as the receipt it describes.
+      match /events/{ev} {
+        allow read: if isQaRead() || isWhReturns();
+        allow create: if isWhReturns()
+          && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
+          && request.resource.data.keys().hasOnly(['type','at','by','byName','cn','data'])
+          && request.resource.data.keys().hasAll(['type','at','by','byName','cn','data'])
+          && request.resource.data.type in ['received','received_again','void']
+          && pdrAtOk(request.resource.data.at)
+          && phBy(request.resource.data.by)
+          && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
+          && request.resource.data.cn == trackingNumber
+          && request.resource.data.data is map && request.resource.data.data.keys().size() <= 20
+          && existsAfter(/databases/$(database)/documents/courier_returns/$(trackingNumber));
+        allow update, delete: if false;
+      }
+    }
+    // END courier_returns
 
     // ── Shopify Inventory Intelligence ──
     // Sales + catalog data from Shopify. Server-side functions (service
