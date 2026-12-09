@@ -6,6 +6,9 @@
 
    Stage 2 (Dec 2026) adds a derived, read-only parcel tracking board (orders containing Babar products joined to PostEx); it writes nothing.
 
+   Stage 3 (Dec 2026) adds the warehouse receipt of RETURNED parcels (a Returns tab: scan or type the CN, or press Receive on a row) and a
+   received / not-received marker on the board. It writes project_denim_returns/{CN} (+ an append-only events sub-collection).
+
    Everything is prefixed pd / _pd / PD_ / .pd- : classic scripts share ONE lexical scope. Built with createElement and
    textContent only (a title is somebody else's string). No browser dialogs. Nothing waits on the network before first paint.
    Audience: afnan, ammar, mustafa by USERNAME (never by role: Arfat shares Mustafa's role). Mirror: firestore.rules
@@ -24,7 +27,7 @@ const PD_TITLES=[
   'Relaxed Wide Leg | Garda','Relaxed Wide Leg | Ash Fade','Super Baggy | Nightfall','Super Baggy | Stone Blue','Super Baggy | Black Gold'
 ];
 const PD_SKU_FROM=16,PD_SKU_TO=33; // the term sheet's GD016-GD033
-const PD_STAGES=['Returns','Payments','Share statement'];
+const PD_STAGES=['Payments','Share statement'];
 
 function _pdSessionU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
 function pdCanSee(u){return _PD_USERS.indexOf(u===undefined?_pdSessionU():(typeof u==='string'?u:''))>-1;}
@@ -272,7 +275,7 @@ function pdBuildParcels(o){
     const num=String(od.order_number==null?'':od.order_number),day=pdDay(od.created_at);
     const recs=(o.px||{})[num]||[];
     const px=pdPickPrimary(recs,ls.map(l=>pdSkuNorm(l.sku)).filter(Boolean));
-    const items=ls.map(l=>({title:titleOf[l.pid]||String(l.product_title||''),size:pdItemSize(l),qty:Number(l.quantity)||0,price:Number(l.price)||0,sku:String(l.sku||''),
+    const items=ls.map(l=>({title:titleOf[l.pid]||String(l.product_title||''),size:pdItemSize(l),qty:Number(l.quantity)||0,price:Number(l.price)||0,sku:String(l.sku||''),pid:String(l.pid||''),
       how:l.how,refunded:Number(l.refunded_quantity)||0})).sort((a,b)=>(a.title<b.title?-1:a.title>b.title?1:pdSizeCompare(a.size,b.size)));
     const p={orderId:id,orderNumber:num,day,createdMs:pdMs(od.created_at),fulfillment:od.fulfillment_status||'',financial:String(od.financial_status||''),
       total:Number(od.total_price)||0,items,babarLines:ls.length,babarQty:items.reduce((s,i)=>s+i.qty,0),babarSubtotal:items.reduce((s,i)=>s+i.qty*i.price,0),
@@ -356,7 +359,7 @@ async function pdLoadSnapshot(){
   }catch(e){_pd.snap={state:'error',stock:null,ms:null,day:'',err:pdErrText('shopify_inventory_snapshots',e)};}
   _pdPaint();
 }
-function pdReload(){_pdPar.state='idle';_pdPar.gen++;pdLoadRegistry();pdLoadCatalog();pdLoadSnapshot();}
+function pdReload(){_pdPar.state='idle';_pdPar.gen++;pdLoadRegistry();pdLoadCatalog();pdLoadSnapshot();pdLoadReturns();}
 /* ── parcel loaders (never reject; any failed collection read = a named error, never a partial or empty board) ─── */
 let _pdPar={state:'idle',err:'',errCol:'',prog:null,data:null,at:0,sig:'',reads:null,gen:0};
 let _pdPf={status:'',from:'',to:'',q:'',sort:'new',mixed:false,limit:PD_PX_PAGE};
@@ -448,7 +451,11 @@ function _pdMaybeParcels(force){
   const stale=_pdPar.state==='ok'&&(Date.now()-_pdPar.at>PD_STALE_MS||_pdPar.sig!==_pdParSig());
   if(force||_pdPar.state==='idle'||_pdPar.state==='error'||stale)pdLoadParcels();
 }
-function pdSetView(v){_pdView=v==='stock'?'stock':'parcels';_pdPaint();}
+function pdSetView(v){
+  _pdView=v==='stock'?'stock':v==='returns'?'returns':'parcels';
+  if(_pdView==='returns'){_pdFocusScan=true;if(_pdRet.state==='idle'||_pdRet.state==='error')pdLoadReturns();}
+  _pdPaint();
+}
 function pdSetFilter(k,v){
   if(k==='mixed')_pdPf.mixed=!!v;else _pdPf[k]=String(v==null?'':v);
   _pdPf.limit=PD_PX_PAGE;
@@ -517,6 +524,266 @@ function pdToggleImport(){
     (pdCandidates(_pd.cat.products||[]).candidates).forEach(c=>{if(c.matched>=0&&!have[c.product.productId])_pd.sel[c.product.productId]=true;});
   }
   _pdPaint();
+}
+
+/* ── Stage 3: warehouse receipt of returned parcels ─────────────────────────────────────────────────────────────────
+   PostEx saying "Returned" is a COURIER status; it does not mean the box reached the warehouse. A receipt is the warehouse saying it did.
+   project_denim_returns/{CN}: the document id IS the courier CN (upper-case, ^[A-Z0-9-]{6,40}$), so a parcel is received back at most once.
+     status   received | void (a void keeps the document; "Receive again" writes over it and keeps the old receipt in priorVoids)
+     lines    [{sku,title,size,pid,qtySent,qtyBack,condition}] for the Babar lines only (a list of maps, never nested arrays);
+              condition good | damaged | missing: the units that came back are good or damaged; a line with none back is missing.
+     snap     what PostEx said when it was received {status,bucket,items,cod,order}: a later PostEx change is seen, never absorbed.
+     flags    unmatched (the CN is not on PostEx at all; lines empty, a note is required) and statusMismatch (PostEx did not say returned).
+   The rules judge SHAPE and IDENTITY (who, when, which keys, void-only updates); they cannot know the parcel is returned or holds Babar units, so the page does.
+   Owners only (isProjectDenim): Umair does not record these; he can scan through an owner's login (decision D2, overridable). */
+const PDR_COLLECTION='project_denim_returns';
+// Held equal to the firestore.rules lists by tests/project-denim-returns.test.js.
+const PDR_FIELDS=['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'];
+const PDR_VOID_KEYS=['status','rev','voidedAt','voidedBy','voidedByName','voidReason'];
+const PDR_EVENT_FIELDS=['type','at','by','byName','cn','data'];
+const PDR_EVENT_TYPES=['received','received_again','void'];
+const PDR_CONDITIONS=['good','damaged','missing'];
+const PDR_MAX_LINES=40,PDR_MAX_PRIOR=20;
+
+function pdCnNorm(s){return String(s==null?'':s).trim().toUpperCase().replace(/\s+/g,'');}
+function pdCnValid(cn){return /^[A-Z0-9-]{6,40}$/.test(String(cn||''));}
+// The default form for a returned parcel: every Babar line back, good.
+function pdReceiptForm(parcel){return{lines:(parcel&&parcel.items||[]).map(i=>({qtyBack:i.qty,condition:'good'})),note:''};}
+// A line's quantity or condition changed: the two stay consistent (none back = missing; some back = good or damaged).
+function pdLineNorm(l){
+  const q=l.qtyBack===''||l.qtyBack==null?NaN:Number(l.qtyBack);
+  const c=PDR_CONDITIONS.indexOf(l.condition)>-1?l.condition:'good';
+  if(isFinite(q)&&q===0)return{qtyBack:0,condition:'missing'};
+  return{qtyBack:isFinite(q)?q:l.qtyBack,condition:c==='missing'?'good':c};
+}
+// Why this form cannot be saved ([] = it can). parcel null = an unmatched record.
+function pdReceiptProblems(parcel,form,o){
+  o=o||{};const p=[];const f=form||{lines:[],note:''};
+  const note=String(f.note==null?'':f.note).trim();
+  if(note.length>500)p.push('The note is longer than 500 characters.');
+  if(o.unmatched){
+    if(note.length<3)p.push('Say what this parcel is: the CN is not on PostEx, so a note is required.');
+    return p;
+  }
+  const items=parcel&&parcel.items||[];
+  if(!items.length||items.length>PDR_MAX_LINES)p.push('This parcel has no readable Babar lines to receive.');
+  let back=0;
+  items.forEach((it,i)=>{
+    const l=f.lines&&f.lines[i]||{};const q=l.qtyBack,nm=it.title+(it.size?' '+it.size:'');
+    if(typeof q!=='number'||!isFinite(q)||Math.floor(q)!==q||q<0||q>it.qty)p.push(nm+': the quantity back must be a whole number from 0 to '+it.qty+'.');
+    else{
+      back+=q;
+      if(PDR_CONDITIONS.indexOf(l.condition)<0)p.push(nm+': choose a condition.');
+      else if(q===0&&l.condition!=='missing')p.push(nm+': none came back, so it is missing.');
+      else if(q>0&&l.condition==='missing')p.push(nm+': some came back, so choose good or damaged.');
+    }
+  });
+  if(!p.length&&back===0&&note.length<3)p.push('Nothing of ours came back in this box: write a note saying what was in it.');
+  return p;
+}
+// The document for a receipt. prior = null for a first receipt, else the list that grows by the voided one (Receive again).
+function pdReceiptBuild(o){
+  const parcel=o.parcel||null,unm=!!o.unmatched;
+  const items=parcel?parcel.items:[],form=o.form||pdReceiptForm(parcel);
+  const lines=unm?[]:items.map((it,i)=>{const l=form.lines[i];return{sku:String(it.sku||'').slice(0,60),title:String(it.title||'').slice(0,200),size:String(it.size||'').slice(0,30),pid:String(it.pid||'').slice(0,30),qtySent:it.qty,qtyBack:l.qtyBack,condition:l.condition};});
+  const pids=[];lines.forEach(l=>{if(l.pid&&pids.indexOf(l.pid)<0)pids.push(l.pid);});
+  const d={
+    trackingNumber:o.cn,orderRef:parcel?String(parcel.pxRef||('#'+parcel.orderNumber)).slice(0,60):String(o.orderRef||'').slice(0,60),
+    status:'received',receivedAt:o.now,receivedDay:pdPktDay(0),receivedBy:o.user,receivedByName:String(o.userName||o.user).slice(0,60),
+    method:o.method==='scan'?'scan':'manual',lines,partial:lines.some(l=>l.qtyBack<l.qtySent),productIds:pids,
+    snap:parcel?{status:String(parcel.raw||'').slice(0,60),bucket:parcel.bucket,items:parcel.babarQty,cod:parcel.cod==null?null:parcel.cod,order:String(parcel.orderNumber||'')}
+      :{status:'',bucket:'',items:0,cod:null,order:''},
+    unmatched:unm,statusMismatch:!!o.statusMismatch,note:String(form.note==null?'':form.note).trim().slice(0,500),rev:o.rev||1
+  };
+  if(Array.isArray(o.prior))d.priorVoids=o.prior;
+  return d;
+}
+// Receive again: the voided receipt is kept (plain values only) next to the new one.
+function pdPriorEntry(x){return{receivedAt:Number(x.receivedAt)||0,receivedBy:String(x.receivedBy||''),voidedAt:Number(x.voidedAt)||0,voidedBy:String(x.voidedBy||''),voidReason:String(x.voidReason||'').slice(0,500)};}
+function pdVoidPatch(prev,reason,user,userName,now){return{status:'void',rev:(Number(prev.rev)||1)+1,voidedAt:now,voidedBy:user,voidedByName:String(userName||user).slice(0,60),voidReason:String(reason||'').trim()};}
+function pdEventId(now){return String(now)+'-'+Math.random().toString(36).slice(2,6).padEnd(4,'0');}
+function pdBuildEvent(type,cn,user,userName,now,data){return{type,at:now,by:user,byName:String(userName||user).slice(0,60),cn,data:data||{}};}
+function pdDaysSince(day,now){const t=Date.parse(String(day||'')+'T00:00:00+05:00');if(isNaN(t))return null;return Math.max(0,Math.floor(((now||Date.now())-t)/86400000));}
+// A parcel found on the board by a scanned CN, then by an order number ("#5001" or "5001").
+function pdFindParcel(parcels,cn,rawInput){
+  const ps=parcels||[];
+  const byCn=ps.filter(p=>p.cn&&pdCnNorm(p.cn)===cn)[0];
+  if(byCn)return{parcel:byCn,how:'cn'};
+  const m=/^#?(\d{1,10})$/.exec(String(rawInput==null?'':rawInput).trim());
+  if(m){const byNo=ps.filter(p=>p.orderNumber===m[1]);if(byNo.length===1)return{parcel:byNo[0],how:'order'};if(byNo.length>1)return{parcel:null,how:'ambiguous'};}
+  return null;
+}
+
+let _pdRet={state:'idle',map:{},err:'',at:0};
+let _pdRs=null,_pdScanText='',_pdRcvFilter='open',_pdRcvSession=0,_pdVoidFor='',_pdVoidReason='',_pdFocusScan=false;
+const _pdRetBusy={};
+// The state of one parcel against the receipts: none | received | void | unavailable (the receipts could not be read: never "not received") | pending.
+function pdReceiptOf(cn){
+  if(_pdRet.state==='error')return{kind:'unavailable'};
+  if(_pdRet.state!=='ok')return{kind:'pending'};
+  const r=_pdRet.map[pdCnNorm(cn)];
+  if(!r)return{kind:'none'};
+  return{kind:r.status==='received'?'received':'void',doc:r};
+}
+// All receipts (a small collection: only returned Babar parcels). A failed read is 'error' and every marker says unavailable.
+async function pdLoadReturns(){
+  if(!pdCanSee())return;
+  _pdRet.state='loading';_pdPaint();
+  try{
+    const snap=await _pdRace(_pdRetry(()=>getDocs(collection(db,PDR_COLLECTION))),PD_READ_MS*2);
+    const map={};snap.forEach(d=>{const x=d.data();if(x)map[pdCnNorm(x.trackingNumber||d.id)]=Object.assign({},x,{_id:d.id});});
+    _pdRet={state:'ok',map,err:'',at:Date.now()};
+  }catch(e){_pdRet={state:'error',map:{},err:pdErrText(PDR_COLLECTION,e),at:0};}
+  _pdPaint();
+}
+// A scan (keyboard-wedge scanner: the text then Enter) or a typed CN / order number. An empty input is ignored. Never writes.
+async function pdScan(raw){
+  if(!pdCanSee())return{ok:false,code:'forbidden'};
+  const input=String(raw==null?'':raw).trim();
+  if(!input)return{ok:false,code:'empty'};
+  _pdScanText='';
+  const cn=pdCnNorm(input);
+  const stop=(rs,code)=>{_pdRs=rs;_pdFocusScan=true;_pdPaint();return{ok:false,code};};
+  if(_pdOffline())return stop({kind:'error',input,err:'No connection. Receiving a returned parcel needs one - nothing was saved.'},'offline');
+  if(_pdPar.state!=='ok'||!_pdPar.data||!_pdPar.data.parcels)return stop({kind:'noboard',input},'noboard');
+  const found=pdFindParcel(_pdPar.data.parcels,cn,input);
+  if(found&&found.how==='ambiguous')return stop({kind:'error',input,err:'More than one parcel has that order number. Scan the CN on the box instead.'},'ambiguous');
+  if(found){
+    const useCn=found.how==='cn'?cn:pdCnNorm(found.parcel.cn);
+    if(!useCn)return stop({kind:'nocn',input,parcel:found.parcel},'nocn');
+    if(!pdCnValid(useCn))return stop({kind:'badcn',input,cn:useCn,parcel:found.parcel},'badcn');
+    await _pdPrepare(found.parcel,useCn,'scan');return{ok:true,code:found.how};
+  }
+  if(!pdCnValid(cn))return stop({kind:'invalid',input},'invalid');
+  // not on the board: is it a PostEx record at all? (1 read)
+  const rs={kind:'loading',cn,input,method:'scan'};_pdRs=rs;_pdPaint();
+  try{
+    const s=await _pdRace(getDoc(doc(db,'postex_orders',cn)),PD_READ_MS);
+    if(_pdRs!==rs)return{ok:false,code:'stale'};
+    if(s.exists()){
+      const x=s.data()||{},p=pdParseRef(x.orderRefNumber);
+      const bp=p&&_pdPar.data.parcels.filter(q=>q.orderNumber===p.n)[0];
+      if(bp){await _pdPrepare(bp,cn,'scan',x);return{ok:true,code:'postex'};}
+      rs.kind='notbabar';rs.px=x;
+    }else{
+      // a CN PostEx does not know: it may still have been received before (an unmatched record), so look at the receipt too
+      const r=await _pdRace(getDoc(doc(db,PDR_COLLECTION,cn)),PD_READ_MS);
+      if(_pdRs!==rs)return{ok:false,code:'stale'};
+      if(r.exists()&&(r.data()||{}).status==='received'){rs.kind='already';rs.receipt=r.data();_pdRet.map[cn]=Object.assign({},rs.receipt);}
+      else rs.kind='notfound';
+    }
+  }catch(e){rs.kind='error';rs.err=pdErrText('postex_orders',e);}
+  _pdFocusScan=true;_pdPaint();
+  return{ok:rs.kind==='notfound'||rs.kind==='notbabar'||rs.kind==='already',code:rs.kind};
+}
+// A parcel was chosen (scan result or a row's Receive button): look up its receipt on the SERVER, then show the form or the existing receipt.
+async function _pdPrepare(parcel,cn,method,px){
+  const rs={kind:'loading',cn,method,parcel,px:px||null};_pdRs=rs;_pdPaint();
+  try{
+    const s=await _pdRace(getDoc(doc(db,PDR_COLLECTION,cn)),PD_READ_MS);
+    if(_pdRs!==rs)return;
+    const ex=s.exists()?s.data():null;
+    if(ex&&ex.status==='received'){rs.kind='already';rs.receipt=ex;_pdRet.map[cn]=Object.assign({},ex);}
+    else{rs.kind='ready';rs.priorDoc=ex;rs.form=pdReceiptForm(parcel);rs.mmNeeded=parcel.bucket!=='returned';rs.mmOk=false;rs.unmatched=false;}
+  }catch(e){rs.kind='error';rs.err=pdErrText(PDR_COLLECTION,e);}
+  _pdFocusScan=rs.kind!=='ready';_pdPaint();
+}
+function pdPickParcel(orderId){
+  if(!pdCanSee())return;
+  const p=_pdPar.data&&_pdPar.data.parcels.filter(x=>x.orderId===String(orderId))[0];
+  if(!p)return;
+  const cn=pdCnNorm(p.cn);
+  if(!cn){_pdRs={kind:'nocn',input:'',parcel:p};_pdPaint();return;}
+  if(!pdCnValid(cn)){_pdRs={kind:'badcn',input:'',cn,parcel:p};_pdPaint();return;}
+  return _pdPrepare(p,cn,'manual');
+}
+// "Record anyway": the CN is not on PostEx. Flagged unmatched; a note is required.
+function pdRecordUnmatched(){
+  const rs=_pdRs;if(!rs||rs.kind!=='notfound')return;
+  rs.kind='ready';rs.parcel=null;rs.unmatched=true;rs.form={lines:[],note:''};rs.mmNeeded=false;rs.mmOk=true;_pdPaint();
+}
+function pdConfirmMismatch(){if(_pdRs&&_pdRs.kind==='ready'){_pdRs.mmOk=true;_pdPaint();}}
+function pdFormSet(i,k,v){
+  const rs=_pdRs;if(!rs||rs.kind!=='ready'||!rs.form)return;
+  if(k==='note'){rs.form.note=String(v==null?'':v);return;}
+  const l=rs.form.lines[i];if(!l)return;
+  if(k==='qty')l.qtyBack=v===''?'':Number(v);else if(k==='cond')l.condition=String(v);
+  Object.assign(l,pdLineNorm(l));
+}
+function pdClearScan(){_pdRs=null;_pdFocusScan=true;_pdPaint();}
+async function pdSaveReceipt(){
+  if(!pdCanSee())return{ok:false,code:'forbidden'};
+  const rs=_pdRs;
+  if(!rs||rs.kind!=='ready')return{ok:false,code:'nothing'};
+  const cn=rs.cn;
+  if(_pdRetBusy[cn]||rs.busy)return{ok:false,code:'busy'};
+  if(_pdOffline()){rs.msg='No connection. Receiving a returned parcel needs one - nothing was saved.';_pdPaint();return{ok:false,code:'offline'};}
+  const unm=!!rs.unmatched,mismatch=!unm&&!!rs.parcel&&rs.parcel.bucket!=='returned';
+  if(mismatch&&!rs.mmOk){rs.msg='PostEx does not show this parcel as returned. Confirm below to receive it anyway.';_pdPaint();return{ok:false,code:'confirm'};}
+  const probs=pdReceiptProblems(rs.parcel,rs.form,{unmatched:unm});
+  if(probs.length){rs.msg=probs[0];_pdPaint();return{ok:false,code:'invalid',problems:probs};}
+  const user=_pdSessionU(),userName=(typeof session!=='undefined'&&session&&session.name)||user,now=Date.now();
+  rs.busy=true;_pdRetBusy[cn]=true;rs.msg='';_pdPaint();
+  let written=null,again=false;
+  try{
+    const ref=doc(db,PDR_COLLECTION,cn);
+    await runTransaction(db,async tx=>{
+      const s=await tx.get(ref);let prior=null,rev=1;
+      if(s.exists()){
+        const x=s.data()||{};
+        if(x.status!=='void'){const e=new Error('exists');e.code='pd-exists';e.receipt=x;throw e;}
+        prior=(Array.isArray(x.priorVoids)?x.priorVoids:[]).concat([pdPriorEntry(x)]);rev=(Number(x.rev)||1)+1;again=true;
+        if(prior.length>PDR_MAX_PRIOR){const e=new Error('prior');e.code='pd-prior';throw e;}
+      }
+      const d=pdReceiptBuild({cn,parcel:unm?null:rs.parcel,form:rs.form,method:rs.method,user,userName,now,unmatched:unm,statusMismatch:mismatch,prior,rev,orderRef:rs.input&&/^#?\d+$/.test(rs.input)?rs.input:''});
+      tx.set(ref,d);
+      tx.set(doc(db,PDR_COLLECTION,cn,'events',pdEventId(now)),pdBuildEvent(again?'received_again':'received',cn,user,userName,now,{method:d.method,partial:d.partial,unmatched:unm,statusMismatch:mismatch}));
+      written=d;
+    });
+    _pdRetBusy[cn]=false;rs.busy=false;
+    _pdRet.map[cn]=Object.assign({},written);
+    _pdRcvSession++;
+    try{if(typeof logActivity==='function')logActivity('Denim return recorded',cn+(written.partial?' (partial)':''));}catch(_){}
+    _pdRs={kind:'saved',cn,partial:written.partial,unmatched:unm,again};_pdFocusScan=true;_pdPaint();
+    return{ok:true,doc:written};
+  }catch(e){
+    _pdRetBusy[cn]=false;rs.busy=false;
+    if(e&&e.code==='pd-exists'){_pdRet.map[cn]=Object.assign({},e.receipt);_pdRs={kind:'already',cn,parcel:rs.parcel,receipt:e.receipt};_pdFocusScan=true;_pdPaint();return{ok:false,code:'exists'};}
+    if(e&&e.code==='pd-prior'){rs.msg='This parcel has been voided and received again too many times; ask an owner to check it.';_pdPaint();return{ok:false,code:'prior'};}
+    rs.msg='Not saved. '+pdErrText(PDR_COLLECTION,e);_pdPaint();return{ok:false,code:'failed'};
+  }
+}
+function pdAskVoid(cn){cn=pdCnNorm(cn);_pdVoidFor=_pdVoidFor===cn?'':cn;_pdVoidReason='';_pdPaint();}
+async function pdVoidReceipt(cn,reason){
+  if(!pdCanSee())return{ok:false,code:'forbidden'};
+  cn=pdCnNorm(cn);
+  if(_pdRetBusy[cn])return{ok:false,code:'busy'};
+  reason=String(reason==null?'':reason).trim();
+  if(reason.length<3){_pdSay('err','Say why the receipt is being voided (at least 3 characters).');return{ok:false,code:'reason'};}
+  if(reason.length>500){_pdSay('err','The reason is longer than 500 characters.');return{ok:false,code:'reason'};}
+  if(_pdOffline()){_pdSay('err','No connection. Voiding a receipt needs one - nothing was changed.');return{ok:false,code:'offline'};}
+  const user=_pdSessionU(),userName=(typeof session!=='undefined'&&session&&session.name)||user,now=Date.now();
+  _pdRetBusy[cn]=true;let patch=null;
+  try{
+    const ref=doc(db,PDR_COLLECTION,cn);
+    await runTransaction(db,async tx=>{
+      const s=await tx.get(ref);
+      if(!s.exists()||(s.data()||{}).status!=='received'){const e=new Error('notreceived');e.code='pd-notreceived';throw e;}
+      patch=pdVoidPatch(s.data(),reason,user,userName,now);
+      tx.update(ref,patch);
+      tx.set(doc(db,PDR_COLLECTION,cn,'events',pdEventId(now)),pdBuildEvent('void',cn,user,userName,now,{reason}));
+    });
+    _pdRetBusy[cn]=false;_pdVoidFor='';_pdVoidReason='';
+    if(_pdRet.map[cn])Object.assign(_pdRet.map[cn],patch);
+    if(_pdRs&&_pdRs.cn===cn)_pdRs=null;
+    try{if(typeof logActivity==='function')logActivity('Denim return removed (voided)',cn);}catch(_){}
+    _pdFocusScan=true;_pdSay('ok','Receipt voided. The parcel counts as not received again.');
+    return{ok:true,patch};
+  }catch(e){
+    _pdRetBusy[cn]=false;
+    if(e&&e.code==='pd-notreceived'){_pdSay('err','That receipt is not active (already voided or not found) - nothing was changed.');return{ok:false,code:'notreceived'};}
+    _pdSay('err','Not voided. '+pdErrText(PDR_COLLECTION,e));return{ok:false,code:'failed'};
+  }
 }
 
 /* ── rendering ────────────────────────────────────────────────────────── */
@@ -651,7 +918,7 @@ function _pdTileBtn(b,n,cod,on,onClick,sub){
   const top=_pdEl('div','pd-tile-top');top.appendChild(_pdEl('span','pd-chip-g',b.glyph));top.appendChild(_pdEl('span','pd-tile-l',b.label));t.appendChild(top);
   t.appendChild(_pdEl('div','pd-tile-n',n));
   if(b.id!=='norecord')t.appendChild(_pdEl('div','pd-tile-s','COD '+pdMoney(cod)));
-  else if(sub)t.appendChild(_pdEl('div','pd-tile-s',sub));
+  if(sub)t.appendChild(_pdEl('div','pd-tile-s',sub));
   t.addEventListener('click',onClick);
   return t;
 }
@@ -662,6 +929,9 @@ function _pdDetailNode(p){
   kv('Shopify order','#'+p.orderNumber+(p.day?' · '+pdDayText(p.day):''));
   kv('Shopify status at first sync (not updated later)',(p.fulfillment?'fulfilled: '+p.fulfillment:'not fulfilled')+(p.financial?' · payment: '+p.financial:''));
   kv('Courier CN',p.cn||'none');
+  { const r=pdReceiptOf(p.cn);
+    if(r.kind==='received')kv('Warehouse receipt','Received back '+pdDayText(r.doc.receivedDay)+' by '+(r.doc.receivedByName||r.doc.receivedBy)+(r.doc.partial?' (partial)':''));
+    else if(p.bucket==='returned')kv('Warehouse receipt',r.kind==='unavailable'?'unavailable (the receipt records could not be read)':r.kind==='pending'?'reading…':(r.kind==='void'?'voided - not received':'not received yet')); }
   kv('Status on this page',_pdBucketOf(p.bucket).label);
   kv('Raw PostEx status',p.raw||(p.bucket==='norecord'?'no PostEx record':'blank'));
   kv('PostEx booked',p.pxDay?pdDayText(p.pxDay):'');
@@ -687,7 +957,7 @@ function _pdParcelRow(p){
   const a=_pdEl('div','pd-pr-a');a.appendChild(_pdEl('span','pd-pr-no','#'+p.orderNumber));a.appendChild(_pdEl('span','pd-pr-sub',pdDayText(p.day)));b.appendChild(a);
   const c=_pdEl('div','pd-pr-b');c.appendChild(_pdEl('span','pd-pr-cn',p.cn?'CN '+p.cn:'no CN'));
   c.appendChild(_pdEl('span','pd-pr-sub',p.bucket==='delivered'&&p.deliveryDay?'delivered '+pdDayText(p.deliveryDay):(p.raw?'PostEx: '+p.raw:'')));b.appendChild(c);
-  const s=_pdEl('div','pd-pr-c');s.appendChild(_pdChip(p));b.appendChild(s);
+  const s=_pdEl('div','pd-pr-c');s.appendChild(_pdChip(p));const rc=_pdRcvChip(p);if(rc)s.appendChild(rc);b.appendChild(s);
   const m=_pdEl('div','pd-pr-d');m.appendChild(_pdEl('span','pd-pr-cod',p.cod==null?'COD -':'COD '+pdMoney(p.cod)));
   m.appendChild(_pdEl('span','pd-pr-sub',p.mixed?'whole parcel (mixed)':'whole parcel'));b.appendChild(m);
   const it=_pdEl('div','pd-pr-e');it.appendChild(_pdEl('span','pd-pr-items',_pdItemsText(p)));
@@ -720,12 +990,17 @@ function _pdRepaintList(){
   const T=document.getElementById('pd-ptiles');
   if(T){while(T.firstChild)T.removeChild(T.firstChild);_pdTilesInto(T);}
 }
+function _pdRcvTileSub(){
+  if(_pdRet.state==='error')return'receipts unavailable';
+  if(_pdRet.state!=='ok')return'';
+  const n=_pdReceiptLists().open.length;return n+' not received at the warehouse';
+}
 function _pdTilesInto(T){
   const d=_pdPar.data;if(!d||!d.stats)return;
   const s=d.stats;
   PD_BUCKETS.forEach(b=>{
     if(b.id==='unmapped'&&!s.counts.unmapped)return;
-    T.appendChild(_pdTileBtn(b,s.counts[b.id],s.cod[b.id],_pdPf.status===b.id,()=>{pdSetFilter('status',_pdPf.status===b.id?'':b.id);const sel=document.getElementById('pd-f-status');if(sel)sel.value=_pdPf.status;},b.id==='norecord'?s.noRecord.none+' not on PostEx yet · '+s.noRecord.before+' before PostEx history':''));
+    T.appendChild(_pdTileBtn(b,s.counts[b.id],s.cod[b.id],_pdPf.status===b.id,()=>{pdSetFilter('status',_pdPf.status===b.id?'':b.id);const sel=document.getElementById('pd-f-status');if(sel)sel.value=_pdPf.status;},b.id==='norecord'?s.noRecord.none+' not on PostEx yet · '+s.noRecord.before+' before PostEx history':(b.id==='returned'?_pdRcvTileSub():'')));
   });
 }
 function _pdFilterBar(){
@@ -769,24 +1044,30 @@ function _pdReconNode(d){
   if(ot.length)box.appendChild(_pdEl('p','pd-note','"Not yet dispatched" is made of: '+ot.map(k=>k+' ('+s.rawOther[k]+')').join(', ')+'.'));
   return box;
 }
-function _pdParcelsSection(){
-  const sec=_pdEl('section','pd-panel pd-parcels');
-  sec.appendChild(_pdEl('h2','pd-h2','Parcels'));
+// The shared first half of the Parcels and Returns sections: waiting / failed states. Returns true when the board data is ready.
+function _pdGate(sec){
   if(_pd.reg.state==='loading'||_pd.reg.state==='idle'||_pd.cat.state==='loading'||_pd.cat.state==='idle'){
-    sec.appendChild(_pdEl('div','pd-note','Waiting for the product list…'));sec.appendChild(_pdEl('div','gv-skel pd-skel'));return sec;
+    sec.appendChild(_pdEl('div','pd-note','Waiting for the product list…'));sec.appendChild(_pdEl('div','gv-skel pd-skel'));return false;
   }
-  if(_pd.reg.state==='error'||_pd.cat.state==='error'){sec.appendChild(_pdEl('div','pd-note','Parcels need the product list and the Shopify catalog; one of them could not be read (see the alert above).'));return sec;}
+  if(_pd.reg.state==='error'||_pd.cat.state==='error'){sec.appendChild(_pdEl('div','pd-note','Parcels need the product list and the Shopify catalog; one of them could not be read (see the alert above).'));return false;}
   const P=_pdPar;
   if(P.state==='idle'||P.state==='loading'){
     const l=_pdEl('div','pd-loading');l.setAttribute('role','status');
     l.appendChild(_pdEl('strong','',"Loading Babar's parcels"));
     const pr=_pdEl('div','pd-prog',_pdProgText());pr.id='pd-prog';l.appendChild(pr);
     l.appendChild(_pdEl('div','pd-note','Order lines, then orders, then courier records. The product list and stock are on the Stock tab and are already loaded.'));
-    sec.appendChild(l);sec.appendChild(_pdEl('div','gv-skel pd-skel'));return sec;
+    sec.appendChild(l);sec.appendChild(_pdEl('div','gv-skel pd-skel'));return false;
   }
-  if(P.state==='error'){sec.appendChild(_pdAlert('Parcels could not be read',P.err+' Nothing is shown rather than a partial list.',()=>_pdMaybeParcels(true)));return sec;}
+  if(P.state==='error'){sec.appendChild(_pdAlert('Parcels could not be read',P.err+' Nothing is shown rather than a partial list.',()=>_pdMaybeParcels(true)));return false;}
+  if(P.data.empty){sec.appendChild(_pdEl('div','empty','No products are in Project Denim yet, so there are no parcels to track.'));return false;}
+  return true;
+}
+function _pdParcelsSection(){
+  const sec=_pdEl('section','pd-panel pd-parcels');
+  sec.appendChild(_pdEl('h2','pd-h2','Parcels'));
+  if(!_pdGate(sec))return sec;
+  const P=_pdPar;
   const d=P.data;
-  if(d.empty){sec.appendChild(_pdEl('div','empty','No products are in Project Denim yet, so there are no parcels to track.'));return sec;}
   sec.appendChild(_pdEl('p','pd-note','Shopify orders with Babar products, joined to PostEx by order number. Orders synced from '+(d.shopFrom?pdDayText(d.shopFrom):'(unknown)')+' · PostEx records start '+(d.pxFrom?pdDayText(d.pxFrom):'(unknown)')+
     ' · earliest Babar parcel '+(d.stats.earliestOrder?pdDayText(d.stats.earliestOrder):'-')+' · read '+pdAgeWords(P.at)+'.'));
   if(d.unmatched.lines)sec.appendChild(_pdEl('div','pd-msg err',d.unmatched.lines+' order line(s) could not be matched to a project product (see "Check the numbers").'));
@@ -794,6 +1075,213 @@ function _pdParcelsSection(){
   sec.appendChild(_pdFilterBar());
   const L=_pdEl('div','pd-plist');L.id='pd-plist';L.appendChild(_pdListContent());sec.appendChild(L);
   sec.appendChild(_pdReconNode(d));
+  return sec;
+}
+
+/* ── Stage 3 rendering ────────────────────────────────────────────────────────────────────────────────────────────── */
+// The received / not-received marker on a returned parcel (and on any parcel that has a receipt). Never says "not received" when the receipts could not be read.
+function _pdRcvChip(p){
+  const r=pdReceiptOf(p.cn);
+  const mk=(cls,glyph,text)=>{const c=_pdEl('span','pd-chip pd-chip-rcv '+cls);c.appendChild(_pdEl('span','pd-chip-g',glyph));c.appendChild(_pdEl('span','pd-chip-t',text));return c;};
+  if(r.kind==='received'){
+    const d=r.doc,full=!d.partial;
+    return mk('pd-rcv-yes','✓','Received back '+pdDayText(d.receivedDay)+(full?'':' (partial)')+(p.bucket!=='returned'?' - PostEx: '+(p.raw||'not returned'):''));
+  }
+  if(p.bucket!=='returned')return null;
+  if(r.kind==='unavailable')return mk('pd-rcv-na','?','Receipt status unavailable');
+  if(r.kind==='pending')return null;
+  const days=pdDaysSince(p.pxDay);
+  return mk('pd-rcv-no','○',(r.kind==='void'?'Receipt voided - not received':'Not received yet')+(days==null?'':' · booked '+days+' d ago'));
+}
+function _pdVoidBox(cn){
+  const box=_pdEl('div','pd-voidbox');
+  const i=document.createElement('input');i.setAttribute('type','text');i.className='pd-in';i.id='pd-void-reason';i.setAttribute('placeholder','Why is this receipt being voided?');i.setAttribute('autocomplete','off');i.setAttribute('maxlength','500');i.value=_pdVoidReason;
+  i.addEventListener('input',()=>{_pdVoidReason=i.value;});
+  box.appendChild(i);
+  box.appendChild(_pdBtn('Void receipt','pd-btn-danger',()=>pdVoidReceipt(cn,_pdVoidReason),!!_pdRetBusy[cn]));
+  box.appendChild(_pdBtn('Cancel','',()=>pdAskVoid(cn)));
+  return box;
+}
+function _pdRcvLinesText(d){
+  return (d.lines||[]).map(l=>l.title+(l.size?' · '+l.size:'')+': '+l.qtyBack+' of '+l.qtySent+(l.qtyBack>0&&l.condition!=='good'?' ('+l.condition+')':'')).join('; ');
+}
+function _pdReceiptNode(d){
+  const n=_pdEl('div','pd-rcv-in');
+  const kv=(k,v)=>{const r=_pdEl('div','pd-kv');r.appendChild(_pdEl('span','pd-k',k));r.appendChild(_pdEl('span','pd-v',v===''||v==null?'-':v));n.appendChild(r);};
+  kv('Received',pdDayText(d.receivedDay)+' by '+(d.receivedByName||d.receivedBy)+' ('+(d.method==='scan'?'scan':'picked from the list')+')');
+  if(d.unmatched)kv('Flag','The CN was not on PostEx when this was recorded');
+  else kv('Lines',_pdRcvLinesText(d));
+  if(d.statusMismatch)kv('Flag','PostEx did not say returned at the time (it said: '+((d.snap&&d.snap.status)||'unknown')+')');
+  if(d.note)kv('Note',d.note);
+  if(Array.isArray(d.priorVoids)&&d.priorVoids.length)kv('Earlier receipts voided',String(d.priorVoids.length));
+  return n;
+}
+function _pdScanBox(){
+  const box=_pdEl('div','pd-scan');
+  const lab=_pdEl('label','pd-scan-l','Scan or type the CN on the returned box (or the order number)');lab.setAttribute('for','pd-scan');box.appendChild(lab);
+  const row=_pdEl('div','pd-scan-row');
+  const i=document.createElement('input');i.setAttribute('type','text');i.className='pd-in pd-scan-in';i.id='pd-scan';
+  i.setAttribute('autocomplete','off');i.setAttribute('autocapitalize','characters');i.setAttribute('spellcheck','false');i.setAttribute('inputmode','text');
+  i.setAttribute('placeholder','Click here, then scan');i.value=_pdScanText;
+  i.addEventListener('input',()=>{_pdScanText=i.value;});
+  i.addEventListener('keydown',e=>{if(e&&e.key==='Enter'){if(e.preventDefault)e.preventDefault();pdScan(i.value);}});
+  row.appendChild(i);
+  row.appendChild(_pdBtn('Find','pd-btn-primary',()=>pdScan(i.value)));
+  box.appendChild(row);
+  if(_pdRcvSession)box.appendChild(_pdEl('div','pd-note pd-scan-n',_pdRcvSession+' received in this session'));
+  return box;
+}
+function _pdFormNode(rs){
+  const f=_pdEl('div','pd-rcv-form');const p=rs.parcel;
+  const kv=(k,v)=>{const r=_pdEl('div','pd-kv');r.appendChild(_pdEl('span','pd-k',k));r.appendChild(_pdEl('span','pd-v',v===''||v==null?'-':v));f.appendChild(r);};
+  f.appendChild(_pdEl('h3','pd-h3',rs.unmatched?'Record a parcel PostEx does not know':'Receive back'));
+  kv('Courier CN',rs.cn);
+  if(p){
+    kv('Order','#'+p.orderNumber+(p.day?' · '+pdDayText(p.day):''));
+    kv('PostEx says',p.raw||'(blank)');
+    kv('COD (whole parcel)',p.cod==null?'not recorded':pdMoney(p.cod));
+  }
+  if(rs.priorDoc&&rs.priorDoc.status==='void')f.appendChild(_pdEl('div','pd-note','An earlier receipt for this CN was voided; this will be a second receipt and the first stays on record.'));
+  if(rs.unmatched)f.appendChild(_pdEl('div','pd-note pd-warn','This CN is not in the PostEx data (the parcel may be newer than the last sync). It is saved flagged "unmatched" with no lines; the note says what it is.'));
+  if(rs.mmNeeded){
+    const w=_pdEl('div','pd-msg err','PostEx does not show this parcel as returned (it says: '+(p.raw||'blank')+'). Receive it only if the box really is here.');w.setAttribute('role','alert');f.appendChild(w);
+    if(!rs.mmOk)f.appendChild(_pdBtn('Yes, the box is here: receive anyway','',pdConfirmMismatch));
+    else f.appendChild(_pdEl('div','pd-note','Confirmed: it will be saved flagged "PostEx did not say returned".'));
+  }
+  if(p){
+    p.items.forEach((it,i)=>{
+      const l=rs.form.lines[i]||{};
+      const row=_pdEl('div','pd-rline');
+      const lab=_pdEl('div','pd-rline-t');lab.appendChild(_pdEl('span','pd-rline-n',it.title));lab.appendChild(_pdEl('span','pd-rline-m',(it.size?'size '+it.size:'size ?')+' · sent '+it.qty));row.appendChild(lab);
+      const q=document.createElement('input');q.setAttribute('type','number');q.setAttribute('min','0');q.setAttribute('max',String(it.qty));q.setAttribute('step','1');q.className='pd-in pd-rline-q';q.id='pd-q-'+i;q.setAttribute('aria-label','Quantity back: '+it.title+' '+(it.size||''));
+      q.value=String(l.qtyBack==null?'':l.qtyBack);q.addEventListener('change',()=>{pdFormSet(i,'qty',q.value);_pdPaint();});row.appendChild(q);
+      const c=document.createElement('select');c.className='pd-in pd-rline-c';c.id='pd-c-'+i;c.setAttribute('aria-label','Condition: '+it.title+' '+(it.size||''));
+      PDR_CONDITIONS.forEach(k=>{const op=document.createElement('option');op.setAttribute('value',k);op.textContent=k==='good'?'Good':k==='damaged'?'Damaged':'Missing (none back)';if(l.condition===k)op.setAttribute('selected','');c.appendChild(op);});
+      c.value=l.condition;c.addEventListener('change',()=>{pdFormSet(i,'cond',c.value);_pdPaint();});row.appendChild(c);
+      f.appendChild(row);
+    });
+    if(p.mixed)f.appendChild(_pdEl('div','pd-note','This is a mixed parcel: '+(p.orderLines-p.babarLines)+' other line(s) in the box are not Project Denim and are not recorded here.'));
+  }
+  const nl=_pdEl('label','pd-f');nl.appendChild(_pdEl('span','pd-f-l',rs.unmatched?'Note (required)':'Note (optional)'));
+  const ta=document.createElement('textarea');ta.className='pd-in pd-rcv-note';ta.id='pd-rcv-note';ta.setAttribute('rows','2');ta.setAttribute('maxlength','500');ta.value=rs.form.note;
+  ta.addEventListener('input',()=>pdFormSet(0,'note',ta.value));nl.appendChild(ta);f.appendChild(nl);
+  if(rs.msg){const m=_pdEl('div','pd-msg err',rs.msg);m.setAttribute('role','alert');f.appendChild(m);}
+  const b=_pdEl('div','pd-rcv-b');
+  b.appendChild(_pdBtn(rs.busy?'Saving…':'Receive back','pd-btn-primary',pdSaveReceipt,!!rs.busy||(!!rs.mmNeeded&&!rs.mmOk)));
+  b.appendChild(_pdBtn('Cancel','',pdClearScan,!!rs.busy));
+  f.appendChild(b);
+  return f;
+}
+function _pdScanResult(){
+  const rs=_pdRs;if(!rs)return null;
+  const box=_pdEl('div','pd-rcv pd-rcv-'+rs.kind);box.id='pd-rcv';
+  const msg=(cls,t)=>{const m=_pdEl('div','pd-msg '+cls,t);m.setAttribute('role',cls==='err'?'alert':'status');box.appendChild(m);};
+  if(rs.kind==='loading'){msg('','Looking up '+(rs.cn||rs.input||'')+'…');return box;}
+  if(rs.kind==='invalid'){msg('err','"'+rs.input+'" is not a CN this page can store (6 to 40 letters, digits or dashes). Nothing was written.');box.appendChild(_pdBtn('Clear','',pdClearScan));return box;}
+  if(rs.kind==='noboard'){msg('err','The parcel list is not loaded yet, so "'+rs.input+'" cannot be checked. Wait for the Parcels to finish loading, or press Refresh, then scan again. Nothing was written.');return box;}
+  if(rs.kind==='error'){msg('err',rs.err);box.appendChild(_pdBtn('Clear','',pdClearScan));return box;}
+  if(rs.kind==='nocn'){msg('err','Order #'+rs.parcel.orderNumber+' has no courier record (no CN), so it cannot be received here.');box.appendChild(_pdBtn('Clear','',pdClearScan));return box;}
+  if(rs.kind==='badcn'){msg('err','The CN "'+rs.cn+'" on order #'+rs.parcel.orderNumber+' has characters or a length this page cannot store, so it cannot be received here. Tell an owner.');box.appendChild(_pdBtn('Clear','',pdClearScan));return box;}
+  if(rs.kind==='notbabar'){msg('err','Not a Project Denim parcel. '+rs.cn+' is on PostEx (order ref '+String(rs.px&&rs.px.orderRefNumber||'?')+'), but the order has no Babar line. Nothing was written.');box.appendChild(_pdBtn('Clear','',pdClearScan));return box;}
+  if(rs.kind==='notfound'){
+    msg('err','CN '+rs.cn+' was not found in the PostEx data. The parcel may be newer than the last PostEx sync, or the scan may be wrong. Nothing was written.');
+    const b=_pdEl('div','pd-rcv-b');b.appendChild(_pdBtn('Record anyway (flagged unmatched)','',pdRecordUnmatched));b.appendChild(_pdBtn('Clear','',pdClearScan));box.appendChild(b);return box;
+  }
+  if(rs.kind==='saved'){
+    msg('ok',(rs.again?'Received again: ':'Received back: ')+rs.cn+(rs.unmatched?' (flagged unmatched)':rs.partial?' (partial: not every unit came back)':'')+'. Ready for the next scan.');
+    return box;
+  }
+  if(rs.kind==='already'){
+    const r=rs.receipt;
+    msg('err','Already received '+pdDayText(r.receivedDay)+' by '+(r.receivedByName||r.receivedBy)+' ('+(r.method==='scan'?'scan':'list')+'). Nothing was written.');
+    box.appendChild(_pdReceiptNode(r));
+    const b=_pdEl('div','pd-rcv-b');
+    b.appendChild(_pdBtn(_pdVoidFor===pdCnNorm(rs.cn||r.trackingNumber)?'Close':'Void this receipt…','',()=>pdAskVoid(rs.cn||r.trackingNumber)));
+    b.appendChild(_pdBtn('Clear','',pdClearScan));box.appendChild(b);
+    if(_pdVoidFor===pdCnNorm(rs.cn||r.trackingNumber))box.appendChild(_pdVoidBox(pdCnNorm(rs.cn||r.trackingNumber)));
+    return box;
+  }
+  if(rs.kind==='ready'){box.appendChild(_pdFormNode(rs));return box;}
+  return box;
+}
+function _pdReturnedParcels(){return(_pdPar.data&&_pdPar.data.parcels||[]).filter(p=>p.bucket==='returned');}
+function _pdReceiptLists(){
+  const map=_pdRet.map,all=Object.keys(map).map(k=>map[k]).sort((a,b)=>(Number(b.receivedAt)||0)-(Number(a.receivedAt)||0));
+  const active=all.filter(r=>r.status==='received');
+  const flagged=active.filter(r=>r.unmatched||r.statusMismatch||r.partial||(r.lines||[]).some(l=>l.condition==='damaged'));
+  const voided=all.filter(r=>r.status!=='received');
+  const open=_pdReturnedParcels().filter(p=>{const x=map[pdCnNorm(p.cn)];return !(x&&x.status==='received');});
+  open.sort((a,b)=>(a.pxDay||'')<(b.pxDay||'')?-1:(a.pxDay||'')>(b.pxDay||'')?1:0);
+  return{open,received:active,flagged,voided};
+}
+function _pdOpenRow(p){
+  const li=_pdEl('li','pd-prow');
+  const row=_pdEl('div','pd-rrow');
+  const a=_pdEl('div','pd-pr-a');a.appendChild(_pdEl('span','pd-pr-no','#'+p.orderNumber));a.appendChild(_pdEl('span','pd-pr-sub',p.cn?'CN '+p.cn:'no CN'));row.appendChild(a);
+  const m=_pdEl('div','pd-pr-e');m.appendChild(_pdEl('span','pd-pr-items',_pdItemsText(p)));m.appendChild(_pdEl('span','pd-pr-sub','PostEx: '+(p.raw||'blank')));row.appendChild(m);
+  const c=_pdRcvChip(p);const s=_pdEl('div','pd-pr-c');if(c)s.appendChild(c);row.appendChild(s);
+  const b=_pdEl('div','pd-rrow-b');b.appendChild(_pdBtn('Receive','pd-btn-primary',()=>pdPickParcel(p.orderId)));row.appendChild(b);
+  li.appendChild(row);return li;
+}
+function _pdReceiptRow(d){
+  const cn=pdCnNorm(d.trackingNumber||d._id),active=d.status==='received';
+  const li=_pdEl('li','pd-prow');
+  const row=_pdEl('div','pd-rrow');
+  const a=_pdEl('div','pd-pr-a');a.appendChild(_pdEl('span','pd-pr-no',d.orderRef||'no order'));a.appendChild(_pdEl('span','pd-pr-sub','CN '+cn));row.appendChild(a);
+  const m=_pdEl('div','pd-pr-e');m.appendChild(_pdEl('span','pd-pr-items',d.unmatched?(d.note||'Unmatched parcel'):_pdRcvLinesText(d)));
+  m.appendChild(_pdEl('span','pd-pr-sub',(active?'Received ':'Voided ')+pdDayText(active?d.receivedDay:pdPktDayOf(d.voidedAt))+' by '+(active?(d.receivedByName||d.receivedBy):(d.voidedByName||d.voidedBy))+(active?'':' - '+d.voidReason)));row.appendChild(m);
+  const s=_pdEl('div','pd-pr-c');
+  if(!active)s.appendChild(_pdEl('span','pd-badge','Voided'));
+  else{
+    if(d.partial)s.appendChild(_pdEl('span','pd-badge warn','Partial'));
+    if(d.unmatched)s.appendChild(_pdEl('span','pd-badge warn','Not on PostEx'));
+    if(d.statusMismatch)s.appendChild(_pdEl('span','pd-badge warn','PostEx not returned'));
+    if((d.lines||[]).some(l=>l.condition==='damaged'))s.appendChild(_pdEl('span','pd-badge warn','Damaged'));
+    if(!s.firstChild)s.appendChild(_pdEl('span','pd-badge ok','✓ Received'));
+  }
+  row.appendChild(s);
+  const b=_pdEl('div','pd-rrow-b');
+  if(active)b.appendChild(_pdBtn(_pdVoidFor===cn?'Close':'Void…','',()=>pdAskVoid(cn),!!_pdRetBusy[cn]));
+  row.appendChild(b);li.appendChild(row);
+  if(active&&_pdVoidFor===cn)li.appendChild(_pdVoidBox(cn));
+  return li;
+}
+function pdPktDayOf(ms){const n=Number(ms);return isFinite(n)&&n>0?new Date(n+5*3600000).toISOString().slice(0,10):'';}
+function pdSetRcvFilter(k){_pdRcvFilter=['open','received','flagged','voided'].indexOf(k)>-1?k:'open';_pdVoidFor='';_pdPaint();}
+function _pdRcvList(L){
+  const box=_pdEl('div','pd-rcv-list');box.id='pd-rcv-list';
+  const tabs=_pdEl('div','pd-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Returned parcels');
+  [['open','Not received yet',L.open.length],['received','Received',L.received.length],['flagged','Flagged',L.flagged.length],['voided','Voided',L.voided.length]].forEach(t=>{
+    const b=_pdEl('button','pd-tab'+(_pdRcvFilter===t[0]?' on':''),t[1]+' ('+t[2]+')');b.setAttribute('type','button');b.setAttribute('aria-pressed',_pdRcvFilter===t[0]?'true':'false');b.addEventListener('click',()=>pdSetRcvFilter(t[0]));tabs.appendChild(b);});
+  box.appendChild(tabs);
+  const ul=_pdEl('ul','pd-plist-ul');
+  if(_pdRcvFilter==='open'){
+    if(!L.open.length)box.appendChild(_pdEl('div','empty','Every returned parcel on the board has been received.'));
+    else{L.open.forEach(p=>ul.appendChild(_pdOpenRow(p)));box.appendChild(ul);}
+  }else{
+    const rows=L[_pdRcvFilter]||[];
+    if(!rows.length)box.appendChild(_pdEl('div','empty',_pdRcvFilter==='received'?'No parcel has been received back yet.':_pdRcvFilter==='flagged'?'Nothing flagged.':'No voided receipts.'));
+    else{rows.forEach(d=>ul.appendChild(_pdReceiptRow(d)));box.appendChild(ul);}
+  }
+  return box;
+}
+function _pdReturnsSection(){
+  const sec=_pdEl('section','pd-panel pd-returns');
+  sec.appendChild(_pdEl('h2','pd-h2','Returns: received at the warehouse'));
+  if(!_pdGate(sec))return sec;
+  sec.appendChild(_pdEl('p','pd-note','PostEx saying "Returned" does not mean the box is here. Scan the CN on the returned box (or pick a parcel from the list) to record that the warehouse has it. Saving needs a connection.'));
+  if(_pdRet.state==='error')sec.appendChild(_pdAlert('Receipt records could not be read',_pdRet.err+' Receipt status is unavailable, so no parcel is shown as received or not received.',pdLoadReturns));
+  const L=_pdReceiptLists(),ok=_pdRet.state==='ok';
+  const tiles=_pdEl('div','pd-tiles pd-rtiles');
+  tiles.appendChild(_pdTile(_pdReturnedParcels().length,'Returned at PostEx'));
+  tiles.appendChild(_pdTile(ok?L.open.length:null,'Not received yet',ok?'':'unavailable'));
+  tiles.appendChild(_pdTile(ok?L.received.length:null,'Received back',ok?'':'unavailable'));
+  tiles.appendChild(_pdTile(ok?L.flagged.length:null,'Flagged',ok?'':'unavailable'));
+  sec.appendChild(tiles);
+  sec.appendChild(_pdScanBox());
+  const r=_pdScanResult();if(r)sec.appendChild(r);
+  if(_pdRet.state==='loading'||_pdRet.state==='idle'){sec.appendChild(_pdEl('div','pd-note','Reading the receipt records…'));sec.appendChild(_pdEl('div','gv-skel pd-skel'));return sec;}
+  if(ok)sec.appendChild(_pdRcvList(L));
   return sec;
 }
 
@@ -822,9 +1310,10 @@ function _pdBuild(){
   if(loading){const s=_pdEl('div','pd-skels');for(let i=0;i<3;i++)s.appendChild(_pdEl('div','gv-skel pd-skel'));root.appendChild(s);}
   const active=_pd.reg.rows.filter(r=>r.active!==false);
   const tabs=_pdEl('div','pd-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Project Denim view');
-  [['parcels','Parcels'],['stock','Stock and products']].forEach(t=>{const b=_pdEl('button','pd-tab'+(_pdView===t[0]?' on':''),t[1]);b.setAttribute('type','button');b.setAttribute('aria-pressed',_pdView===t[0]?'true':'false');b.addEventListener('click',()=>pdSetView(t[0]));tabs.appendChild(b);});
+  [['parcels','Parcels'],['returns','Returns'],['stock','Stock and products']].forEach(t=>{const b=_pdEl('button','pd-tab'+(_pdView===t[0]?' on':''),t[1]);b.setAttribute('type','button');b.setAttribute('aria-pressed',_pdView===t[0]?'true':'false');b.addEventListener('click',()=>pdSetView(t[0]));tabs.appendChild(b);});
   root.appendChild(tabs);
   if(_pdView==='parcels')root.appendChild(_pdParcelsSection());
+  if(_pdView==='returns')root.appendChild(_pdReturnsSection());
   if(_pd.reg.state==='ok'&&_pdView==='stock'){
     if(_pd.reg.fromCache)root.appendChild(_pdEl('div','pd-note','Showing this device\'s saved copy of the registry (no server answer).'));
     const byId={};(_pd.cat.products||[]).forEach(p=>{byId[p.productId]=p;});
@@ -855,8 +1344,13 @@ function _pdPaint(){
   if(typeof currentPage!=='undefined'&&currentPage!=='project-denim')return;
   const m=document.getElementById('main-content');if(!m)return;
   if(!pdCanSee())return;
+  const was=document.activeElement&&document.activeElement.id;
   while(m.firstChild)m.removeChild(m.firstChild);
   m.appendChild(_pdBuild());
+  // The page is rebuilt whole, so put the caret back: after a scan the box is ready for the next one; an open form keeps its own field.
+  const want=_pdFocusScan?'pd-scan':(was==='pd-scan'||was==='pd-rcv-note'||was==='pd-void-reason'?was:'');
+  _pdFocusScan=false;
+  if(want){const el=document.getElementById(want);if(el&&typeof el.focus==='function')el.focus();}
 }
 function pdRenderPage(id){
   const m=document.getElementById('main-content');if(!m)return;
@@ -869,5 +1363,6 @@ function pdRenderPage(id){
   if(_pd.reg.state==='idle'||_pd.reg.state==='error')pdLoadRegistry();
   if(_pd.cat.state==='idle'||_pd.cat.state==='error')pdLoadCatalog();
   if(_pd.snap.state==='idle'||_pd.snap.state==='error')pdLoadSnapshot();
+  if(_pdRet.state==='idle'||_pdRet.state==='error')pdLoadReturns();
   _pdMaybeParcels(); // a revisit re-reads parcels older than 5 minutes (or when the product list changed)
 }

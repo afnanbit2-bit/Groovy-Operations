@@ -1311,6 +1311,40 @@ async function _pdParcelFragment(o){
   E.dom.walk(E.dom.main,n=>{if(n.tagName==='INPUT'){if(n.checked)n.setAttribute('checked','');if(n.value)n.setAttribute('value',n.value);}});
   return{html:domkit.toHtml(E.dom.main)};
 }
+// Project Denim stage 3 (Dec 2026): returns received at the warehouse. The REAL js/project-denim.js over the returns test's in-memory Firestore: the scan box and the
+// receive form (a mixed parcel, a partial line, a long note), an "already received" card with the void box open, the Received list with a flagged / unmatched row and
+// a long CN, and the named alert when the receipts cannot be read.
+async function _pdReturnsFragment(o){
+  o=o||{};
+  const t=require('./project-denim-returns.test.js'),domkit=require('./ph-dom');
+  const tick=async n=>{for(let i=0;i<(n||10);i++)await new Promise(r=>setTimeout(r,0));};
+  const S=t._fixture();
+  S['shopify_line_items/6100_1']={order_id:6100,line_item_id:1,sku:'GD017-30',product_title:'Classic Straight Leg | Raw Black',color:'30',size:'',product_type:'Denim',quantity:1,price:4200,order_created_at:'2026-11-27T10:00:00+05:00',financial_status:'pending',cancelled_at:null,refunded_quantity:0};
+  S['shopify_orders/6100']={order_number:6100,created_at:'2026-11-27T10:00:00+05:00',total_price:4200,financial_status:'pending',cancelled_at:null,fulfillment_status:'fulfilled',line_item_count:1};
+  S['postex_orders/PXLONGCN0123456789ABCDEFGHIJ']={trackingNumber:'PXLONGCN0123456789ABCDEFGHIJ',orderRefNumber:'#6100',status:'Return',transactionDate:'2026-12-02T10:00:00.000+0500',orderDeliveryDate:null,cod:4200};
+  const E=t._mkEnv({store:S,fail:o.fail||{}});
+  await E.page();E.R('pdSetView("returns")');await tick();
+  if(o.form){await E.scan('PXRET00002');await E.setQty(1,1);await E.setCond(1,'damaged');const ta=E.byId('pd-rcv-note');ta.value='One pair has a torn hem and the box was wet on arrival - photographed and kept aside for Babar to inspect before any decision.';E.dom.dispatch(ta,'input');E.R('_pdRs.msg="Rust 30: some came back, so choose good or damaged."');E.R('_pdPaint()');await tick();}
+  if(o.mismatch){await E.scan('PXDEL00003');}
+  if(o.already){await E.scan('PXRET00001');await E.R('pdSaveReceipt()');await tick();await E.scan('PXRET00001');E.R('pdAskVoid("PXRET00001")');await tick();}
+  if(o.lists){
+    await E.scan('PXRET00001');await E.R('pdSaveReceipt()');await tick();
+    await E.scan('PXLONGCN0123456789ABCDEFGHIJ');await E.R('pdSaveReceipt()');await tick();
+    await E.scan('NOSUCHCN123');E.dom.click(E.rcvBtn('Record anyway'));const ta=E.byId('pd-rcv-note');ta.value='A box from a customer with a torn label';E.dom.dispatch(ta,'input');await E.R('pdSaveReceipt()');await tick();
+    await E.scan('PXDEL00003');E.dom.click(E.rcvBtn('Yes, the box is here'));await E.R('pdSaveReceipt()');await tick();
+    E.R('pdSetRcvFilter("received")');E.R('pdAskVoid("PXRET00001")');await tick();
+  }
+  E.dom.walk(E.dom.main,n=>{
+    if(n.tagName==='INPUT'){if(n.value)n.setAttribute('value',n.value);}
+    if(n.tagName==='TEXTAREA'&&n.value)n.textContent=n.value;
+    if(n.tagName==='SELECT'&&n.value)n.children.forEach(c=>{if(c.getAttribute('value')===n.value)c.setAttribute('selected','');else c.removeAttribute('selected');});
+    if(n.tagName==='BUTTON'&&n.disabled)n.setAttribute('disabled','');
+  });
+  const html=domkit.toHtml(E.dom.main);
+  const need=o.form?['Receive back','torn hem','choose good or damaged','Rust']:o.mismatch?['does not show this parcel as returned','Yes, the box is here']:o.already?['Already received','Void receipt','pd-voidbox']:o.lists?['Not on PostEx','PostEx not returned','PXLONGCN0123456789ABCDEFGHIJ','pd-voidbox','Void…']:o.fail?['Receipt records could not be read','project_denim_returns','Retry']:['Not received yet','pd-scan','Find','Receive'];
+  need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the returns fragment does not contain "'+x+'", so it would measure the wrong page');});
+  return{html};
+}
 const FRAGMENTS={
   'project denim — registry cards, seven sizes, an oversold cell, a missing product':()=>_pdFragment({}),
   'project denim — import panel (matched, possible, in project)':()=>_pdFragment({imp:true}),
@@ -1318,6 +1352,12 @@ const FRAGMENTS={
   'project denim — parcels: tiles, filters, rows, a mixed parcel':()=>_pdParcelFragment({}),
   'project denim — parcels: a row opened (detail, items, whole-parcel COD)':()=>_pdParcelFragment({open:true}),
   'project denim — parcels: a collection unreadable (alert)':()=>_pdParcelFragment({fail:{postex_orders:true}}),
+  'project denim — returns: scan box, tiles and the Not received yet list':()=>_pdReturnsFragment({}),
+  'project denim — returns: the receive form (mixed parcel, partial line, long note)':()=>_pdReturnsFragment({form:true}),
+  'project denim — returns: a PostEx-not-returned parcel (warning and confirm)':()=>_pdReturnsFragment({mismatch:true}),
+  'project denim — returns: already received (void box open)':()=>_pdReturnsFragment({already:true}),
+  'project denim — returns: the Received list (flagged, unmatched, long CN, void box)':()=>_pdReturnsFragment({lists:true}),
+  'project denim — returns: receipts unreadable (alert)':()=>_pdReturnsFragment({fail:{project_denim_returns:true}}),
   // Master Accounts (MASTER_ACCOUNTS_PLAN.md §16.4): Today, Money and a
   // holder, the Ledger with the review queue, a party page, and the Record
   // picker with a form. The rail is NOT opened here: up to 1440px it is a
