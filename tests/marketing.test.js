@@ -591,11 +591,18 @@ module.exports=async function(){
   const prq=(form,existing,now)=>a.run('mktBuildPaidPRRequest('+J(form)+','+J(existing||null)+','+J(prc)+','+(now||1000)+',"uid-daniyal")');
 
   s.section('requesting a Paid PR');
-  s.ok('a creator is required',/creator/.test(prq({deliverable:'1 Reel',proposed_amount_pkr:'45000'}).error||''));
+  s.ok('no creator is accepted (no mandatory fields)',!prq({deliverable:'1 Reel',proposed_amount_pkr:'45000'}).error);
   s.ok('a blacklisted creator is refused',/Blacklisted/.test(prq({creator_id:'cr_b',deliverable:'1 Reel',proposed_amount_pkr:'45000'}).error||''));
-  s.ok('a deliverable is required',/deliverable/.test(prq({creator_id:'cr_a',proposed_amount_pkr:'45000'}).error||''));
-  s.ok('an amount is required',/amount/.test(prq({creator_id:'cr_a',deliverable:'1 Reel'}).error||''));
-  s.ok('zero is not an amount',/amount/.test(prq({creator_id:'cr_a',deliverable:'1 Reel',proposed_amount_pkr:'0'}).error||''));
+  s.ok('an empty deliverable is accepted',!prq({creator_id:'cr_a',proposed_amount_pkr:'45000'}).error);
+  s.eq('an empty amount is stored as 0',prq({creator_id:'cr_a',deliverable:'1 Reel'}).data.proposed_amount_pkr,0);
+  s.eq('zero is stored as 0',prq({creator_id:'cr_a',deliverable:'1 Reel',proposed_amount_pkr:'0'}).data.proposed_amount_pkr,0);
+  {
+    const e=prq({});
+    s.ok('a completely empty form saves',!e.error&&e.isNew);
+    s.eq('empty deliverable is an empty string',e.data.deliverable,'');
+    s.eq('empty amount is 0, never NaN',e.data.proposed_amount_pkr,0);
+    s.eq('empty creator is an empty id',e.data.creator_id,'');
+  }
   s.ok('a runaway amount is questioned',/zeros/.test(prq({creator_id:'cr_a',deliverable:'1 Reel',proposed_amount_pkr:'450000000'}).error||''));
   const nr=prq({creator_id:'cr_a',deliverable:' 1 Reel + 3 story frames ',proposed_amount_pkr:'45k',timeline:'10 days',rationale:'Strong Lowkey Heat fit'});
   s.eq('45k is PKR 45,000',nr.data.proposed_amount_pkr,45000);
