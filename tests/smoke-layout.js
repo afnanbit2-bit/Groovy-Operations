@@ -1404,6 +1404,19 @@ async function _wrtFragment(o){
   return{html};
 }
 const FRAGMENTS={
+  // Courier Performance > Settings (js/fulfillment.js): both lists with an active, an archived, a brand-new and a long-named row, and the
+  // inline "Delete this row?" strip armed on one. The REAL _renderFulfillSettings over the real working-copy handlers.
+  'courier performance — the Settings tab (rows, archived, delete confirm, preview)':()=>{
+    const app=loadApp({files:['js/fulfillment.js'],currentPage:'fulfillment',session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'},globals:{db:{},localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
+    app.run("session={uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}");
+    app.run(`_fulfillSettings={loaded:true,doc:{v:1,rev:2,aliases:{brand:{},courier:{}},
+      dispatched:[{id:'d1',brand:'GROOVY',courier:'POST-EX',active:true},{id:'d2',brand:'Groovy/Against/Culture Pakistan',courier:'LEOPARDS COURI',active:true},{id:'d3',brand:'Cultured Legacy',courier:'BLUE-EX',active:false}],
+      returns:[{id:'r1',brand:'AGAINST',courier:'TCS',active:true},{id:'r2',brand:'GROOVY',courier:'TRAX',active:true}]}};_fulfillTab='settings';1`);
+    app.run("_fulfillSetStart();window.fulfillSetAdd('dispatched','d1');window.fulfillSetDelete('returns','r2');1");
+    const html=app.run('_renderFulfillSettings()');
+    ['Delete this row? Saved days keep it.','Archived','New','Record Day preview','Unsaved changes','+ Add row','Restore'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the settings fragment does not contain "'+x+'", so it would measure the wrong page');});
+    return Promise.resolve('<div id="fulfill-body">'+html+'</div>');
+  },
   'warehouse returns — awaiting list, scan box and tiles':()=>_wrtFragment({}),
   'warehouse returns — an ordinary parcel ready on the fast path':()=>_wrtFragment({ready:true}),
   'warehouse returns — received banner (scan the next box)':()=>_wrtFragment({saved:true}),
