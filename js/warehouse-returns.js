@@ -38,6 +38,18 @@ function _wrtHavePd(){return typeof pdReceiptBuild==='function'&&typeof pdMatchC
 
 /* ── pure helpers ─────────────────────────────────────────────────────── */
 function wrtCnNorm(s){return String(s==null?'':s).trim().toUpperCase().replace(/\s+/g,'');}
+// What a scanner may type from the PostEx label: the CN, or the order number with or without '#', with stray control / prefix / suffix characters. Anything that is
+// not a letter, digit, dash or underscore is dropped ('#' included), so "#218139", "218139\r" and " 2185 5087 0051 7x " all resolve.
+function wrtScanClean(raw){return String(raw==null?'':raw).replace(/[^A-Za-z0-9_-]+/g,'').toUpperCase();}
+// PostEx's order text ("Classic Hoodie | Mocha Brown / XL (GH052-XL), Qty=1", several items one after another) as items: shown the moment the parcel is known.
+function wrtItemsFromDetail(detail){
+  const t=String(detail==null?'':detail),out=[],re=/([^()]+?)\s*\(([^()]{1,40})\)\s*,?\s*Qty\s*=\s*(\d{1,4})/gi;let m;
+  while((m=re.exec(t))){
+    const title=m[1].replace(/^[\s,;|]+/,'').trim();
+    out.push({title:(title||'(no title)').slice(0,120),variant:'',sku:m[2].trim().slice(0,40),qty:Math.max(1,Number(m[3])||1)});
+  }
+  return out;
+}
 function wrtCnValid(cn){return /^[A-Z0-9-]{6,40}$/.test(String(cn||''));}
 function _wrtDayStr(s){const m=/^(\d{4}-\d{2}-\d{2})/.exec(String(s==null?'':s));return m?m[1]:'';}
 function _wrtPkt(ms){const n=Number(ms);return isFinite(n)&&n>0?new Date(n+5*3600000).toISOString().slice(0,10):'';}
@@ -54,9 +66,38 @@ function wrtRowOf(id,x,ctx){
   x=x||{};
   const cn=wrtCnNorm(x.trackingNumber||id);
   const row={cn,order:String(x.orderRefNumber||'').slice(0,40),city:String(x.cityName||'').slice(0,60),status:String(x.status||'').slice(0,40),
-    booked:_wrtDayStr(x.transactionDate),denim:false};
+    booked:_wrtDayStr(x.transactionDate),denim:false,detail:String(x.orderDetail||'').slice(0,600),
+    px:{trackingNumber:cn,orderRefNumber:String(x.orderRefNumber||'').slice(0,60),cityName:String(x.cityName||'').slice(0,60),status:String(x.status||'').slice(0,60),
+      statusCategory:String(x.statusCategory||'').slice(0,30),transactionDate:String(x.transactionDate||'').slice(0,40),cod:typeof x.cod==='number'&&isFinite(x.cod)?x.cod:null,orderDetail:String(x.orderDetail||'').slice(0,600)}};
   if(ctx&&x.orderDetail){const re=/\(([A-Za-z0-9-]{3,40})\)/g;let m;while((m=re.exec(String(x.orderDetail)))){if(_wrtSkuIsDenim(m[1],ctx)){row.denim=true;break;}}}
   return row;
+}
+// What was in the parcel: the order's Shopify lines as {title,variant,sku,qty}. A split order has one CN per part: when PostEx's own order text for this CN
+// names SKUs, only the lines it names are this CN's; when it names none of them (or nothing) every line is shown and the card says it cannot tell.
+function _wrtSkuKey(s){return typeof pdSkuNorm==='function'?pdSkuNorm(s):String(s==null?'':s).trim().toUpperCase();}
+function wrtItemsOf(lines,px){
+  lines=Array.isArray(lines)?lines:[];px=px||{};
+  const all=lines.map(l=>{
+    const v=[];[l.color,l.size].forEach(x=>{const t=String(x==null?'':x).trim();if(t&&v.indexOf(t)<0)v.push(t);});
+    const q=Number(l.quantity);
+    return{title:String(l.product_title||l.title||'(no title)').slice(0,120),variant:v.join(' / ').slice(0,60),sku:String(l.sku||'').slice(0,40),qty:isFinite(q)&&q>0?q:1,_k:_wrtSkuKey(l.sku)};
+  });
+  const strip=a=>a.map(i=>({title:i.title,variant:i.variant,sku:i.sku,qty:i.qty}));
+  const detail=String(px.orderDetail||'');const set={};let named=0,m;const re=/\(([^()]{1,40})\)/g;
+  while((m=re.exec(detail))){const k=_wrtSkuKey(m[1]);if(k){set[k]=true;named++;}}
+  if(named){
+    const mine=all.filter(i=>i._k&&set[i._k]);
+    if(mine.length)return{items:strip(mine),note:mine.length<all.length?'Only the items PostEx lists for this CN: '+mine.length+' of the '+all.length+' lines in the order.':''};
+    return{items:strip(all),note:'Could not tell which of the order\'s lines are in this box (PostEx lists none of them), so every line is shown.'};
+  }
+  const split=/_\d+$/.test(String(px.orderRefNumber||''));
+  return{items:strip(all),note:split?'This box is one part of a split order and PostEx gave no item list, so every line of the order is shown.':''};
+}
+function wrtItemsSummary(items){
+  if(!Array.isArray(items))return'items unavailable';
+  if(!items.length)return'no item lines found';
+  const t=items.map(i=>i.qty+' x '+i.title+(i.variant?' ('+i.variant+')':'')).join(', ');
+  return t.length>150?t.slice(0,147)+'...':t;
 }
 function _wrtSkuIsDenim(sku,ctx){
   if(!ctx||typeof pdSkuNorm!=='function')return false;
@@ -128,8 +169,11 @@ function _wrtIsIndexErr(e){const s=String(e&&(e.code||'')+' '+(e&&e.message||e))
 
 /* ── state ────────────────────────────────────────────────────────────── */
 let _wrt={aw:{state:'idle',rows:[],err:'',at:0,limited:false,all:false},rl:{state:'idle',rows:[],err:''},den:{state:'idle',ctx:null,err:''},
-  cMap:{},dMap:{},rcState:'idle',rcErr:'',tab:'await',aq:'',denimOnly:false,rf:'today',rq:'',scanText:'',rs:null,voidFor:'',voidReason:'',msg:null,focus:false,busy:{},session:0};
-function _wrtAuto(){try{return typeof localStorage!=='undefined'&&localStorage.getItem(WRT_AUTO_KEY)==='1';}catch(_){return false;}}
+  cMap:{},dMap:{},rcState:'idle',rcErr:'',tab:'await',aq:'',denimOnly:false,rf:'today',rq:'',scanText:'',rs:null,voidFor:'',voidReason:'',msg:null,focus:false,busy:{},session:0,
+  denP:null,waiting:[],inflight:{},log:[],ocache:{},zones:null};
+// Auto-receive of an ordinary returned parcel is ON unless this device was switched off ('0'). Denim, a PostEx-not-returned parcel, an unmatched one,
+// an already-received one and one with a voided earlier receipt are never auto-received.
+function _wrtAuto(){try{return!(typeof localStorage!=='undefined'&&localStorage.getItem(WRT_AUTO_KEY)==='0');}catch(_){return true;}}
 function _wrtSetAuto(v){try{if(typeof localStorage!=='undefined')localStorage.setItem(WRT_AUTO_KEY,v?'1':'0');}catch(_){}_wrt.auto=!!v;}
 function _wrtRace(p,ms){let t;return Promise.race([p,new Promise((_,rj)=>{t=setTimeout(()=>rj({code:'timeout',message:'timeout'}),ms);})]).then(v=>{clearTimeout(t);return v;},e=>{clearTimeout(t);throw e;});}
 async function _wrtRetry(fn){try{return await fn();}catch(e){if(e&&(e.code==='permission-denied'||_wrtIsIndexErr(e)))throw e;return await fn();}}
@@ -138,9 +182,14 @@ function _wrtChunk(a,n){const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,
 
 /* ── loaders (none can reject) ────────────────────────────────────────── */
 // The Project Denim matcher context: the registry (17 small documents) + the variants of those products (one `in` query, product_id is a number).
-async function wrtLoadDenim(){
-  if(!wrtCanSee()||!_wrtHavePd())return;
+function wrtLoadDenim(){
+  if(!wrtCanSee()||!_wrtHavePd())return Promise.resolve();
+  if(_wrt.den.state==='loading'&&_wrt.denP)return _wrt.denP; // one read in flight, shared by everything that needs it
   _wrt.den={state:'loading',ctx:null,err:''};
+  const p=_wrtLoadDenimRun().then(()=>{if(_wrt.denP===p)_wrt.denP=null;});
+  _wrt.denP=p;return p;
+}
+async function _wrtLoadDenimRun(){
   try{
     const reg=await _wrtRace(_wrtRetry(()=>getDocs(collection(db,'project_denim_products'))),WRT_READ_MS);
     const active=[];reg.forEach(d=>{const x=d.data();if(x&&x.active!==false)active.push(Object.assign({},x,{productId:String(x.productId||d.id)}));});
@@ -151,8 +200,22 @@ async function wrtLoadDenim(){
     }
     const byId={};pdGroupCatalog(rows).forEach(p=>{byId[p.productId]=p;});
     _wrt.den={state:'ok',ctx:pdMatchCtx(active,byId),err:''};
+    _wrtRehint();
   }catch(e){_wrt.den={state:'error',ctx:null,err:_wrtErrText('project_denim_products / shopify_products',e)};}
   _wrtPaint();
+}
+// The awaiting list may have loaded before the Denim registry did: give every row its denim hint once the registry is there (no read).
+function _wrtRehint(){
+  const ctx=_wrt.den.state==='ok'?_wrt.den.ctx:null;if(!ctx)return;
+  let changed=false;
+  (_wrt.aw.rows||[]).forEach(r=>{if(r.denim||!r.detail)return;const re=/\(([A-Za-z0-9-]{3,40})\)/g;let m;while((m=re.exec(r.detail))){if(_wrtSkuIsDenim(m[1],ctx)){r.denim=true;changed=true;break;}}});
+  return changed;
+}
+// Ready when the registry has been read: waits for a read already in flight, or starts one when it failed or never ran. Never rejects.
+async function _wrtDenReady(){
+  if(_wrt.den.state==='ok')return true;
+  await wrtLoadDenim();
+  return _wrt.den.state==='ok';
 }
 // Receipts for a set of CNs (a few `in` queries): the courier ones and, for the Project Denim page's own, the denim ones. One failure = rcState error.
 async function _wrtLoadReceiptsFor(cns){
@@ -209,78 +272,163 @@ function wrtReload(){_wrt.den.state='idle';_wrt.cMap={};_wrt.dMap={};wrtEnsure(t
 async function wrtEnsure(force){
   if(!wrtCanSee())return;
   try{
-    if(_wrtHavePd()&&(force||_wrt.den.state==='idle'))await wrtLoadDenim();
+    // everything starts at once: the registry (needed by the first scan, not by the lists), the received list and the awaiting list
+    const denP=_wrtHavePd()&&(force||_wrt.den.state==='idle')?wrtLoadDenim():null;
     const stale=_wrt.aw.state==='ok'&&Date.now()-(_wrt.aw.at||0)>WRT_STALE_MS;
     if(force||_wrt.rl.state==='idle'||stale)wrtLoadReceived();
-    if(force||_wrt.aw.state==='idle'||stale)await wrtLoadAwaiting(_wrt.aw.all);
+    const awP=(force||_wrt.aw.state==='idle'||stale)?wrtLoadAwaiting(_wrt.aw.all):null;
+    await Promise.all([denP,awP]);
+    if(_wrtRehint())_wrtPaint(); // the list was drawn before the registry arrived: add the Denim chips
   }catch(_){}
 }
 
-/* ── scan and prepare (never write) ───────────────────────────────────── */
-function _wrtSay(rs){_wrt.rs=rs;_wrt.focus=true;_wrtPaint();return rs;}
-// A scan (keyboard-wedge scanner: the text then Enter) or a typed CN / order number. An empty Enter does nothing, except that it confirms a ready
-// ordinary parcel that is on screen (the card says so). Never writes unless that confirm / auto-receive happens.
+/* ── scan and prepare (never write, except the auto-receive of an ordinary parcel) ──────────────────────────────
+   _wrt.rs is the card on screen (the foreground). A card that needs a person (ready, not found) is STICKY: scans made meanwhile are processed in the background and any result
+   that needs a person waits in _wrt.waiting, so nothing is lost and nothing replaces the card Umair is working on. Scans never wait for each other: each one runs its own reads,
+   and a save in flight never blocks the next scan. */
+const WRT_LOG_MAX=10,WRT_ORDER_TTL=10*60000;
+function _wrtSticky(rs){return!!rs&&(rs.kind==='ready'||rs.kind==='notfound'||rs.kind==='choose');}
+function _wrtLogAdd(e){_wrt.log.unshift(e);if(_wrt.log.length>WRT_LOG_MAX)_wrt.log.length=WRT_LOG_MAX;}
+function _wrtTouch(rs){if(_wrt.rs===rs)_wrtPaintCard();else _wrtPaintLog();}
+function _wrtAdvance(){ // show the next result that is waiting for a person, if there is one
+  if(_wrt.waiting.length)_wrt.rs=_wrt.waiting.shift();
+  _wrt.focus=true;_wrtPaintCard();_wrtPaintLog();
+}
+// A scan reached a state that needs showing. Foreground: paint it. Background: informational results go to the "Just received" list, the rest wait for a person.
+function _wrtSettle(rs){
+  if(_wrt.rs===rs){_wrt.focus=true;_wrtPaintCard();_wrtPaintLog();return;}
+  if(rs.kind==='already'||rs.kind==='invalid'||rs.kind==='badcn'){
+    _wrtLogAdd({state:rs.kind,cn:rs.cn||rs.input||'',at:Date.now(),text:rs.kind==='already'?'Already received':'Not a valid CN'});
+    _wrtPaintLog();return;
+  }
+  if(_wrt.waiting.indexOf(rs)<0)_wrt.waiting.push(rs);
+  if(!_wrtSticky(_wrt.rs))_wrtAdvance();else _wrtPaintLog();
+}
 async function wrtScan(raw){
   if(!wrtCanSee())return{ok:false,code:'forbidden'};
-  const input=String(raw==null?'':raw).trim();
+  const input=wrtScanClean(raw);
   if(!input){
+    // an empty Enter confirms what is on screen: the "box is here" warning first, then the receive (never a denim parcel or an unmatched one: those have a form)
     const rs=_wrt.rs;
-    if(rs&&rs.kind==='ready'&&!rs.denim&&!rs.mmNeeded&&!rs.unmatched)return wrtSave();
+    if(rs&&rs.kind==='ready'&&!rs.denim&&!rs.unmatched){
+      if(rs.mmNeeded&&!rs.mmOk){wrtConfirmMismatch();return{ok:false,code:'confirmed'};}
+      return wrtSave();
+    }
     return{ok:false,code:'empty'};
   }
   _wrt.scanText='';
-  if(_wrtOffline())return _wrtSay({kind:'error',input,err:'No connection. Receiving a returned parcel needs one - nothing was saved.'})&&{ok:false,code:'offline'};
-  if(!_wrtHavePd())return _wrtSay({kind:'error',input,err:'The Project Denim code is not loaded, so denim parcels cannot be told apart - reload the page.'})&&{ok:false,code:'nopd'};
   const cn=wrtCnNorm(input);
-  const rs={kind:'loading',input};_wrt.rs=rs;_wrt.focus=false;_wrtPaint();
-  const done=(x,code)=>{if(_wrt.rs!==rs)return{ok:false,code:'stale'};_wrt.rs=Object.assign(rs,x);_wrt.focus=true;_wrtPaint();return{ok:false,code};};
+  // the same box scanned twice (a double read, a second press) is one scan, never two writes
+  const onScreen=[_wrt.rs].concat(_wrt.waiting).filter(r=>r&&r.cn===cn&&_wrtSticky(r))[0];
+  if(_wrt.inflight[cn]||onScreen){_wrt.msg={kind:'ok',text:cn+(onScreen?' is already on screen.':' is already being processed.')};_wrt.focus=true;_wrtPaintTop();_wrtFocusScan();return{ok:false,code:'inflight'};}
+  const rs={kind:'loading',input,cn:wrtCnValid(cn)?cn:''};
+  _wrt.inflight[cn]=rs;
+  if(!_wrtSticky(_wrt.rs))_wrt.rs=rs;
+  _wrt.focus=true;_wrtPaintCard();_wrtPaintLog();
+  try{return await _wrtRun(rs,input,cn);}finally{if(_wrt.inflight[cn]===rs)delete _wrt.inflight[cn];_wrtPaintLog();}
+}
+async function _wrtRun(rs,input,cn){
+  const fail=(x,code)=>{Object.assign(rs,x);_wrtSettle(rs);return{ok:false,code};};
+  // a failure that is the same for every scan is said at the top when a card is waiting for a decision (it must not hide in the queue)
+  const hard=(text,code)=>{if(_wrt.rs===rs)return fail({kind:'error',err:text},code);_wrt.msg={kind:'err',text};_wrtPaintTop();return{ok:false,code};};
+  if(_wrtOffline())return hard('No connection. Receiving a returned parcel needs one - nothing was saved.','offline');
+  if(!_wrtHavePd())return hard('The Project Denim code is not loaded, so denim parcels cannot be told apart - reload the page.','nopd');
   try{
+    const valid=wrtCnValid(cn);
     let px=null,pid='';
-    if(wrtCnValid(cn)){const s=await _wrtRace(getDoc(doc(db,'postex_orders',cn)),WRT_READ_MS);if(s.exists()){px=s.data()||{};pid=cn;}}
+    // a short number that names an order in the loaded awaiting list is that order (real CNs are 14 digits): no PostEx read to find out
+    const orefs=/^\d{1,10}$/.test(input)?wrtOrderRefs(input):null;
+    const listHit=orefs?(_wrt.aw.rows||[]).filter(r=>r.px&&orefs.indexOf(r.order)>-1):[];
+    const byOrder=listHit.length>0;
+    // a parcel from the loaded awaiting list already carries its PostEx fields: no PostEx read. Otherwise PostEx and both receipts are read side by side.
+    const row=valid&&!byOrder?(_wrt.aw.rows||[]).filter(r=>r.cn===cn)[0]:null;
+    if(row&&row.px){px=row.px;pid=cn;wrtOrderLines(px);} // listed: the order's lines start reading NOW, side by side with the receipts (the read is shared with the prepare step)
+    const [snap,h0]=await Promise.all([valid&&!px&&!byOrder?_wrtRace(getDoc(doc(db,'postex_orders',cn)),WRT_READ_MS):null,valid&&!byOrder?_wrtReceiptsNow(cn):null]);
+    if(snap&&snap.exists()){px=snap.data()||{};pid=cn;}
     if(!px){
       const refs=wrtOrderRefs(input);
       if(refs){
-        const s=await _wrtRace(getDocs(query(collection(db,'postex_orders'),where('orderRefNumber','in',refs))),WRT_READ_MS);
-        const hit=[];s.forEach(d=>{const x=d.data();if(x)hit.push({id:d.id,x});});
-        const live=hit.filter(h=>String(h.x.statusCategory||'')!=='cancelled');
-        const ret=live.filter(h=>pdPxBucket(h.x.status)==='returned');
-        const pick=ret.length?ret:live;
-        if(pick.length>1&&new Set(pick.map(h=>wrtCnNorm(h.x.trackingNumber||h.id))).size>1)return done({kind:'error',err:'More than one parcel has that order number. Scan the CN on the box instead.'},'ambiguous');
+        // an order number: the loaded awaiting list answers it with no read; otherwise one PostEx query for the three refs an order can carry
+        let pick=(_wrt.aw.rows||[]).filter(r=>r.px&&refs.indexOf(r.order)>-1).map(r=>({id:r.cn,x:r.px}));
+        if(!pick.length){
+          const s=await _wrtRace(getDocs(query(collection(db,'postex_orders'),where('orderRefNumber','in',refs))),WRT_READ_MS);
+          const hit=[];s.forEach(d=>{const x=d.data();if(x)hit.push({id:d.id,x});});
+          const live=hit.filter(h=>String(h.x.statusCategory||'')!=='cancelled');
+          const ret=live.filter(h=>pdPxBucket(h.x.status)==='returned');
+          pick=ret.length?ret:live;
+        }
+        const cns=new Set(pick.map(h=>wrtCnNorm(h.x.trackingNumber||h.id)));
+        if(cns.size>1){ // several parcels carry this order number (a split order): show them and let the person pick, never guess
+          const cands=pick.map(h=>({cn:wrtCnNorm(h.x.trackingNumber||h.id),order:String(h.x.orderRefNumber||'').slice(0,40),city:String(h.x.cityName||'').slice(0,60),status:String(h.x.status||'').slice(0,40),
+            items:wrtItemsFromDetail(h.x.orderDetail)}));
+          return fail({kind:'choose',cands},'choose');
+        }
         if(pick.length){px=pick[0].x;pid=pick[0].id;}
       }
     }
     if(px){
       const useCn=wrtCnNorm(px.trackingNumber||pid);
-      if(!wrtCnValid(useCn))return done({kind:'badcn',cn:useCn},'badcn');
-      return await _wrtPrepare(rs,px,useCn,'scan');
+      if(!wrtCnValid(useCn))return fail({kind:'badcn',cn:useCn},'badcn');
+      if(useCn!==cn){ // found by its order number: the box it names may be on screen or in flight already
+        if(_wrt.inflight[useCn]&&_wrt.inflight[useCn]!==rs){_wrt.msg={kind:'ok',text:useCn+' is already being processed.'};if(_wrt.rs===rs)_wrt.rs=null;_wrtPaintTop();_wrtPaintCard();return{ok:false,code:'inflight'};}
+        _wrt.inflight[useCn]=rs;
+      }
+      try{return await _wrtPrepare(rs,px,useCn,'scan',useCn===cn?h0:null);}finally{if(useCn!==cn&&_wrt.inflight[useCn]===rs)delete _wrt.inflight[useCn];}
     }
-    if(!wrtCnValid(cn))return done({kind:'invalid'},'invalid');
+    if(!valid)return fail({kind:'invalid'},'invalid');
     // not on PostEx at all: it may still have been received before (an unmatched record)
-    const have=await _wrtReceiptsNow(cn);
+    const have=h0||await _wrtReceiptsNow(cn);
     const k=wrtReceivedKind(cn,have.c?{[cn]:have.c}:{},have.d?{[cn]:have.d}:{});
-    if(k)return done({kind:'already',cn,receipt:k.doc,src:k.kind},'already');
-    return done({kind:'notfound',cn,priorC:have.c&&have.c.status==='void'?have.c:null},'notfound');
-  }catch(e){return done({kind:'error',err:_wrtErrText('postex_orders',e)},'error');}
+    if(k)return fail({kind:'already',cn,receipt:k.doc,src:k.kind},'already');
+    return fail({kind:'notfound',cn,priorC:have.c&&have.c.status==='void'?have.c:null},'notfound');
+  }catch(e){return fail({kind:'error',err:_wrtErrText('postex_orders',e)},'error');}
 }
+// Both receipts of one CN, read side by side (courier_returns and the Project Denim page's own).
 async function _wrtReceiptsNow(cn){
-  const c=await _wrtRace(getDoc(doc(db,WRT_COLLECTION,cn)),WRT_READ_MS);
-  const d=await _wrtRace(getDoc(doc(db,'project_denim_returns',cn)),WRT_READ_MS);
+  const [c,d]=await Promise.all([_wrtRace(getDoc(doc(db,WRT_COLLECTION,cn)),WRT_READ_MS),_wrtRace(getDoc(doc(db,'project_denim_returns',cn)),WRT_READ_MS)]);
   const out={c:c.exists()?c.data():null,d:d.exists()?d.data():null};
   if(out.c)_wrt.cMap[cn]=Object.assign({},out.c);if(out.d)_wrt.dMap[cn]=Object.assign({},out.d);
   return out;
 }
-// Do this parcel's Shopify lines hold Project Denim units? Returns {denim:false} or {denim:true,parcel} (a Stage 2 parcel for exactly this CN).
-async function wrtResolveDenim(px,cn){
+// The Shopify order of a parcel and ALL its lines: ONE read chain (order, then its lines), shared by concurrent scans and kept for a few minutes. Never rejects:
+// {ok:true,order:{id,data},lines} | {ok:true,order:null,why} | {ok:false,e}. Only a found order is kept (a missing one may sync a minute later).
+function wrtOrderLines(px){
+  const ref=typeof pdParseRef==='function'?pdParseRef((px||{}).orderRefNumber):null;
+  if(!ref)return Promise.resolve({ok:true,order:null,lines:[],why:'no order number',none:true});
+  const key=String(ref.n),h=_wrt.ocache[key];
+  if(h&&Date.now()-h.at<WRT_ORDER_TTL)return h.p;
+  const p=(async()=>{
+    try{
+      const os=await _wrtRace(_wrtRetry(()=>getDocs(query(collection(db,'shopify_orders'),where('order_number','==',Number(ref.n)),limit(3)))),WRT_READ_MS);
+      const orders=[];os.forEach(d=>orders.push({id:d.id,data:d.data()}));
+      if(orders.length!==1)return{ok:true,order:null,lines:[],why:orders.length?'ambiguous order':'order not synced'};
+      const o=orders[0];
+      const ls=await _wrtRace(_wrtRetry(()=>getDocs(query(collection(db,'shopify_line_items'),where('order_id','==',Number(o.id))))),WRT_READ_MS*2);
+      const lines=[];ls.forEach(d=>lines.push(Object.assign({},d.data(),{_id:d.id})));
+      return{ok:true,order:o,lines};
+    }catch(e){return{ok:false,e};}
+  })().then(v=>{if(!(v.ok&&v.order)&&_wrt.ocache[key]&&_wrt.ocache[key].p===p)delete _wrt.ocache[key];return v;});
+  _wrt.ocache[key]={at:Date.now(),p};
+  return p;
+}
+function _wrtApplyItems(rs,px,ol){
+  if(rs.itemsFromPx&&!(ol.ok&&ol.order)){rs.itemsNote='From the PostEx order text (the Shopify order could not be read here).';return;}
+  rs.itemsFromPx=false;
+  if(!ol.ok){rs.items=null;rs.itemsNote='The items could not be read ('+String(ol.e&&(ol.e.code||ol.e.message)||'error').slice(0,60)+').';return;}
+  if(!ol.order){rs.items=null;rs.itemsNote=ol.none?'':(ol.why==='ambiguous order'?'More than one Shopify order has this number, so the items are unavailable.':'The Shopify order is not synced here yet, so the items are unavailable.');return;}
+  const it=wrtItemsOf(ol.lines,px);rs.items=it.items;rs.itemsNote=it.note;
+}
+// Do this parcel's Shopify lines hold Project Denim units? Returns {denim:false} or {denim:true,parcel} (a Stage 2 parcel for exactly this CN). ol: the lines already read.
+async function wrtResolveDenim(px,cn,ol){
   const ctx=_wrt.den.ctx;
   if(!ctx||!ctx.products.length)return{denim:false};
   const ref=typeof pdParseRef==='function'?pdParseRef(px.orderRefNumber):null;
   if(!ref)return{denim:false};
-  const os=await _wrtRace(_wrtRetry(()=>getDocs(query(collection(db,'shopify_orders'),where('order_number','==',Number(ref.n)),limit(3)))),WRT_READ_MS);
-  const orders=[];os.forEach(d=>orders.push({id:d.id,data:d.data()}));
-  if(orders.length!==1)return{denim:false,why:orders.length?'ambiguous order':'order not synced'};
-  const o=orders[0];
-  const ls=await _wrtRace(_wrtRetry(()=>getDocs(query(collection(db,'shopify_line_items'),where('order_id','==',Number(o.id))))),WRT_READ_MS*2);
-  const matched=[];ls.forEach(d=>{const l=Object.assign({},d.data(),{_id:d.id}),m=pdMatchLine(l,ctx);if(m)matched.push(Object.assign(l,m));});
+  ol=ol||await wrtOrderLines(px);
+  if(!ol.ok)throw ol.e;
+  if(!ol.order)return{denim:false,why:ol.why};
+  const o=ol.order;
+  const matched=[];ol.lines.forEach(l=>{const m=pdMatchLine(l,ctx);if(m)matched.push(Object.assign({},l,m));});
   if(!matched.length)return{denim:false};
   // a split order has one CN per part: this CN is the denim one only when PostEx's own order text names a Babar SKU (when it has any text)
   const detail=String(px.orderDetail||'').toUpperCase();
@@ -291,27 +439,27 @@ async function wrtResolveDenim(px,cn){
   if(!parcel)return{denim:false,why:'cancelled or voided order'};
   return{denim:true,parcel};
 }
-async function _wrtPrepare(rs,px,cn,method){
-  const live=()=>_wrt.rs===rs;
-  rs.kind='loading';rs.cn=cn;rs.method=method;rs.px=px;_wrtPaint();
+// PostEx is known: the card shows what is known AT ONCE, then the receipts, the registry and the order's lines are read side by side (the registry is normally preloaded).
+async function _wrtPrepare(rs,px,cn,method,have){
+  rs.kind='loading';rs.cn=cn;rs.method=method;rs.px=px;rs.items=undefined;rs.itemsNote='';
+  const pxItems=wrtItemsFromDetail(px.orderDetail); // shown at once from PostEx's own order text; replaced by the Shopify lines when they arrive
+  if(pxItems.length){rs.items=pxItems;rs.itemsNote='From the PostEx order text; the Shopify lines are still loading.';rs.itemsFromPx=true;}
+  _wrtTouch(rs);
   try{
-    const have=await _wrtReceiptsNow(cn);
-    if(!live())return{ok:false,code:'stale'};
-    const k=wrtReceivedKind(cn,have.c?{[cn]:have.c}:{},have.d?{[cn]:have.d}:{});
-    if(k){rs.kind='already';rs.receipt=k.doc;rs.src=k.kind;_wrt.focus=true;_wrtPaint();return{ok:false,code:'already'};}
-    if(_wrt.den.state!=='ok'){await wrtLoadDenim();if(!live())return{ok:false,code:'stale'};}
-    if(_wrt.den.state!=='ok'){rs.kind='error';rs.err='Could not check whether this holds Project Denim units, so it was not received. '+_wrt.den.err;_wrt.focus=true;_wrtPaint();return{ok:false,code:'denimcheck'};}
-    const r=await wrtResolveDenim(px,cn);
-    if(!live())return{ok:false,code:'stale'};
-    rs.kind='ready';rs.denim=!!r.denim;rs.parcel=r.parcel||null;rs.why=r.why||'';rs.priorC=have.c&&have.c.status==='void'?have.c:null;rs.priorD=have.d&&have.d.status==='void'?have.d:null;
+    const olP=wrtOrderLines(px).then(ol=>{_wrtApplyItems(rs,px,ol);if(rs.kind==='loading'||rs.kind==='ready'||rs.kind==='saved')_wrtTouch(rs);return ol;});
+    const [h,denOk,ol]=await Promise.all([have?Promise.resolve(have):_wrtReceiptsNow(cn),_wrtDenReady(),olP]);
+    const k=wrtReceivedKind(cn,h.c?{[cn]:h.c}:{},h.d?{[cn]:h.d}:{});
+    if(k){Object.assign(rs,{kind:'already',receipt:k.doc,src:k.kind});_wrtSettle(rs);return{ok:false,code:'already'};}
+    if(!denOk){Object.assign(rs,{kind:'error',err:'Could not check whether this holds Project Denim units, so it was not received. '+_wrt.den.err});_wrtSettle(rs);return{ok:false,code:'denimcheck'};}
+    const r=await wrtResolveDenim(px,cn,ol);
+    rs.kind='ready';rs.denim=!!r.denim;rs.parcel=r.parcel||null;rs.why=r.why||'';rs.priorC=h.c&&h.c.status==='void'?h.c:null;rs.priorD=h.d&&h.d.status==='void'?h.d:null;
     rs.form=rs.denim?pdReceiptForm(rs.parcel):{lines:[],note:''};rs.cond='ok';rs.note='';
     rs.mmNeeded=pdPxBucket(px.status)!=='returned';rs.mmOk=false;rs.unmatched=false;
-    _wrt.focus=true;_wrtPaint();
-    if(_wrtAuto()&&!rs.denim&&!rs.mmNeeded)return await wrtSave();
+    if(_wrtAuto()&&!rs.denim&&!rs.mmNeeded&&!rs.priorC&&!rs.priorD){rs.busy=true;_wrtTouch(rs);return await _wrtSaveRs(rs);}
+    _wrtSettle(rs);
     return{ok:true,code:rs.denim?'denim':'ready'};
   }catch(e){
-    if(!live())return{ok:false,code:'stale'};
-    rs.kind='error';rs.err=_wrtErrText('courier_returns / shopify_orders / shopify_line_items',e);_wrt.focus=true;_wrtPaint();return{ok:false,code:'error'};
+    rs.busy=false;Object.assign(rs,{kind:'error',err:_wrtErrText('courier_returns / shopify_orders / shopify_line_items',e)});_wrtSettle(rs);return{ok:false,code:'error'};
   }
 }
 function wrtPickRow(cn){
@@ -322,9 +470,9 @@ function wrtPickRow(cn){
 }
 function wrtRecordUnmatched(){
   const rs=_wrt.rs;if(!rs||rs.kind!=='notfound')return;
-  rs.kind='ready';rs.px=null;rs.parcel=null;rs.denim=false;rs.unmatched=true;rs.mmNeeded=false;rs.mmOk=true;rs.cond='ok';rs.note='';rs.form={lines:[],note:''};_wrtPaint();
+  rs.kind='ready';rs.px=null;rs.parcel=null;rs.denim=false;rs.unmatched=true;rs.mmNeeded=false;rs.mmOk=true;rs.cond='ok';rs.note='';rs.form={lines:[],note:''};rs.items=null;rs.itemsNote='';_wrtPaintCard();
 }
-function wrtConfirmMismatch(){if(_wrt.rs&&_wrt.rs.kind==='ready'){_wrt.rs.mmOk=true;_wrtPaint();}}
+function wrtConfirmMismatch(){if(_wrt.rs&&_wrt.rs.kind==='ready'){_wrt.rs.mmOk=true;_wrt.focus=true;_wrtPaintCard();}}
 function wrtFormSet(i,k,v){
   const rs=_wrt.rs;if(!rs||rs.kind!=='ready')return;
   if(k==='note'){rs.note=String(v==null?'':v);if(rs.form)rs.form.note=rs.note;return;}
@@ -333,31 +481,38 @@ function wrtFormSet(i,k,v){
   if(k==='qty')l.qtyBack=v===''?'':Number(v);else if(k==='lcond')l.condition=String(v);
   Object.assign(l,pdLineNorm(l));
 }
-function wrtClear(){_wrt.rs=null;_wrt.focus=true;_wrtPaint();}
+function wrtClear(){_wrt.rs=null;_wrtAdvance();}
 
 /* ── writes: ONE transaction per receive and per void ─────────────────── */
-async function wrtSave(){
-  if(!wrtCanSee())return{ok:false,code:'forbidden'};
+function wrtSave(){
+  if(!wrtCanSee())return Promise.resolve({ok:false,code:'forbidden'});
   const rs=_wrt.rs;
-  if(!rs||rs.kind!=='ready')return{ok:false,code:'nothing'};
+  if(!rs||rs.kind!=='ready')return Promise.resolve({ok:false,code:'nothing'});
+  return _wrtSaveRs(rs);
+}
+async function _wrtSaveRs(rs){
+  if(!wrtCanSee())return{ok:false,code:'forbidden'};
   const cn=rs.cn||wrtCnNorm(rs.input||'');
-  if(_wrt.busy[cn]||rs.busy)return{ok:false,code:'busy'};
-  if(_wrtOffline()){rs.msg='No connection. Receiving a returned parcel needs one - nothing was saved.';_wrtPaint();return{ok:false,code:'offline'};}
-  if(!_wrtHavePd()){rs.msg='The Project Denim code is not loaded - reload the page.';_wrtPaint();return{ok:false,code:'nopd'};}
+  if(_wrt.busy[cn])return{ok:false,code:'busy'};
+  if(rs.busy&&rs.saving)return{ok:false,code:'busy'};
+  const stop=(msg,code,extra)=>{rs.busy=false;rs.msg=msg;_wrtSettle(rs);return Object.assign({ok:false,code},extra||{});};
+  if(_wrtOffline())return stop('No connection. Receiving a returned parcel needs one - nothing was saved.','offline');
+  if(!_wrtHavePd())return stop('The Project Denim code is not loaded - reload the page.','nopd');
   const unm=!!rs.unmatched,mismatch=!unm&&!!rs.px&&rs.mmNeeded;
-  if(mismatch&&!rs.mmOk){rs.msg='PostEx does not show this parcel as returned. Confirm below to receive it anyway.';_wrtPaint();return{ok:false,code:'confirm'};}
+  if(mismatch&&!rs.mmOk)return stop('PostEx does not show this parcel as returned. Confirm below to receive it anyway.','confirm');
   const probs=wrtProblems({note:rs.note,unmatched:unm,denim:rs.denim,parcel:rs.parcel,form:rs.form});
-  if(probs.length){rs.msg=probs[0];_wrtPaint();return{ok:false,code:'invalid',problems:probs};}
+  if(probs.length)return stop(probs[0],'invalid',{problems:probs});
   const user=_wrtU(),userName=(typeof session!=='undefined'&&session&&session.name)||user,now=Date.now();
   const denim=!!rs.denim&&!unm;
   let cond=rs.cond;
   if(denim)cond=(rs.form.lines||[]).some(l=>l.condition!=='good')?'damaged':'ok';
-  rs.busy=true;_wrt.busy[cn]=true;rs.msg='';_wrtPaint();
+  rs.busy=true;rs.saving=true;_wrt.busy[cn]=true;rs.msg='';_wrtTouch(rs);
   let written=null,dwritten=null,again=false;
   try{
     const cref=doc(db,WRT_COLLECTION,cn),dref=doc(db,'project_denim_returns',cn);
     await runTransaction(db,async tx=>{
-      const cs=await tx.get(cref);const ds=denim?await tx.get(dref):null;
+      again=false;
+      const [cs,ds]=await Promise.all([tx.get(cref),denim?tx.get(dref):null]);
       let prior=null,rev=1;
       if(cs.exists()){
         const x=cs.data()||{};
@@ -383,21 +538,30 @@ async function wrtSave(){
         dwritten=dd;
       }
     });
-    _wrt.busy[cn]=false;rs.busy=false;
+    _wrt.busy[cn]=false;rs.busy=false;rs.saving=false;
     _wrt.cMap[cn]=Object.assign({},written);if(dwritten)_wrt.dMap[cn]=Object.assign({},dwritten);
     _wrt.rl.rows=[Object.assign({},written)].concat((_wrt.rl.rows||[]).filter(r=>wrtCnNorm(r.trackingNumber)!==cn));if(_wrt.rl.state!=='ok')_wrt.rl.state='ok';
     _wrt.session++;
     try{if(typeof logActivity==='function')logActivity('Courier return recorded',cn+(denim?' (denim)':'')+(unm?' (unmatched)':''));}catch(_){}
-    _wrt.rs={kind:'saved',cn,denim,partial:!!(dwritten&&dwritten.partial),unmatched:unm,again,condition:written.condition};_wrt.focus=true;_wrtPaint();
+    const px=rs.px||{};
+    const saved={kind:'saved',cn,denim,partial:!!(dwritten&&dwritten.partial),unmatched:unm,again,condition:written.condition,order:String(px.orderRefNumber||written.orderRef||''),city:String(px.cityName||''),status:String(px.status||''),items:rs.items,itemsNote:rs.itemsNote||'',at:now};
+    _wrtLogAdd({state:'received',cn,order:saved.order,city:saved.city,status:saved.status,at:now,items:rs.items,itemsNote:saved.itemsNote,summary:rs.items===undefined?'items not read yet':wrtItemsSummary(rs.items),denim,condition:written.condition,unmatched:unm,again});
+    const wi=_wrt.waiting.indexOf(rs);if(wi>-1)_wrt.waiting.splice(wi,1);
+    if(_wrt.rs===rs){_wrt.rs=saved;if(_wrt.waiting.length)_wrt.rs=_wrt.waiting.shift();}
+    _wrt.focus=true;
+    _wrtAfterReceive(cn);
     return{ok:true,doc:written,denimDoc:dwritten};
   }catch(e){
-    _wrt.busy[cn]=false;rs.busy=false;
+    _wrt.busy[cn]=false;rs.busy=false;rs.saving=false;
     if(e&&(e.code==='wrt-exists'||e.code==='wrt-exists-denim')){
       _wrt.cMap[cn]=e.code==='wrt-exists'?Object.assign({},e.receipt):_wrt.cMap[cn];if(e.code==='wrt-exists-denim')_wrt.dMap[cn]=Object.assign({},e.receipt);
-      _wrt.rs={kind:'already',cn,receipt:e.receipt,src:e.code==='wrt-exists'?'courier':'denim-page'};_wrt.focus=true;_wrtPaint();return{ok:false,code:'exists'};
+      const al={kind:'already',cn,receipt:e.receipt,src:e.code==='wrt-exists'?'courier':'denim-page'};
+      if(_wrt.rs===rs){_wrt.rs=al;_wrt.focus=true;_wrtPaintCard();_wrtPaintLog();}
+      else{const wi=_wrt.waiting.indexOf(rs);if(wi>-1)_wrt.waiting.splice(wi,1);_wrtLogAdd({state:'already',cn,at:Date.now(),text:'Already received'});_wrtPaintLog();}
+      return{ok:false,code:'exists'};
     }
-    if(e&&e.code==='wrt-prior'){rs.msg='This parcel has been voided and received again too many times; ask an owner to check it.';_wrtPaint();return{ok:false,code:'prior'};}
-    rs.msg='Not saved. '+_wrtErrText(WRT_COLLECTION,e);_wrtPaint();return{ok:false,code:'failed'};
+    if(e&&e.code==='wrt-prior')return stop('This parcel has been voided and received again too many times; ask an owner to check it.','prior');
+    return stop('Not saved. '+_wrtErrText(WRT_COLLECTION,e),'failed');
   }
 }
 function wrtAskVoid(cn){cn=wrtCnNorm(cn);_wrt.voidFor=_wrt.voidFor===cn?'':cn;_wrt.voidReason='';_wrtPaint();}
@@ -432,6 +596,7 @@ async function wrtVoid(cn,reason){
     if(_wrt.cMap[cn])Object.assign(_wrt.cMap[cn],patch);if(dpatch&&_wrt.dMap[cn])Object.assign(_wrt.dMap[cn],dpatch);
     (_wrt.rl.rows||[]).forEach(r=>{if(wrtCnNorm(r.trackingNumber)===cn)Object.assign(r,patch);});
     if(_wrt.rs&&_wrt.rs.cn===cn)_wrt.rs=null;
+    _wrt.log=_wrt.log.filter(e=>!(e.cn===cn&&e.state==='received'));
     try{if(typeof logActivity==='function')logActivity('Courier return removed (voided)',cn);}catch(_){}
     say('ok','Receipt voided. The parcel counts as not received again.');
     return{ok:true,patch,denimPatch:dpatch};
@@ -459,24 +624,27 @@ function wrtSectionHTML(){
 }
 function wrtMount(){
   if(!wrtCanSee())return;
-  _wrt.auto=_wrtAuto();_wrt.focus=true;
+  _wrt.auto=_wrtAuto();_wrt.focus=true;_wrt.zones=null;
   _wrtPaint();
-  wrtEnsure(false);
+  wrtEnsure(false); // the Denim registry and both lists start reading now, before the first scan, side by side
 }
 function _wrtRoot(){return typeof document!=='undefined'?document.getElementById('wrt-root'):null;}
+function _wrtFocusScan(){const i=typeof document!=='undefined'?document.getElementById('wrt-scan'):null;if(i){try{i.focus();}catch(_){}}}
+// The scan box is built ONCE and never rebuilt by a repaint, so a code being typed or scanned is never cut off by something finishing in the background.
+// Enter takes the text, empties the box at once and lets the next code be typed while this one is still being looked up or saved.
 function _wrtScanBox(){
   const box=_wrtEl('div','wrt-scan');
   const l=_wrtEl('label','wrt-scan-l','Scan the CN on the box, or type the CN or the order number, then press Enter');l.setAttribute('for','wrt-scan');box.appendChild(l);
   const row=_wrtEl('div','wrt-scan-row');
   const i=_wrtEl('input','wrt-scan-in');i.id='wrt-scan';i.setAttribute('type','text');i.setAttribute('autocomplete','off');i.setAttribute('autocapitalize','characters');i.setAttribute('spellcheck','false');
   i.setAttribute('placeholder','Click here, then scan');i.value=_wrt.scanText;
+  const go=()=>{const v=i.value;i.value='';_wrt.scanText='';wrtScan(v);_wrtFocusScan();};
   i.addEventListener('input',()=>{_wrt.scanText=i.value;});
-  i.addEventListener('keydown',e=>{if(e&&e.key==='Enter'){if(e.preventDefault)e.preventDefault();wrtScan(i.value);}});
-  row.appendChild(i);row.appendChild(_wrtBtn('Find','wrt-btn-primary',()=>wrtScan(i.value)));box.appendChild(row);
+  i.addEventListener('keydown',e=>{if(e&&e.key==='Enter'){if(e.preventDefault)e.preventDefault();go();}});
+  row.appendChild(i);row.appendChild(_wrtBtn('Find','wrt-btn-primary',go));box.appendChild(row);
   const lab=_wrtEl('label','wrt-auto');const cb=_wrtEl('input');cb.setAttribute('type','checkbox');cb.id='wrt-auto';cb.checked=!!_wrt.auto;
-  cb.addEventListener('change',()=>{_wrtSetAuto(cb.checked);_wrtPaintResult();});
+  cb.addEventListener('change',()=>{_wrtSetAuto(cb.checked);_wrtPaintCard();});
   lab.appendChild(cb);lab.appendChild(_wrtEl('span','',' Receive straight away when I scan an ordinary returned parcel (this device)'));box.appendChild(lab);
-  if(_wrt.focus){setTimeout(()=>{try{i.focus();}catch(_){}},0);_wrt.focus=false;}
   return box;
 }
 function _wrtBanner(kind,big,small){
@@ -485,12 +653,41 @@ function _wrtBanner(kind,big,small){
 }
 function _wrtKv(label,value){const r=_wrtEl('div','wrt-kv');r.appendChild(_wrtEl('span','wrt-k',label));r.appendChild(_wrtEl('span','wrt-v',value));return r;}
 function _wrtReceiptLine(r){return'Received '+_wrtWhen(r.receivedAt)+' by '+(r.receivedByName||r.receivedBy||'?');}
+// order number, CN, city, PostEx status of a card (a loading, ready or saved result)
+function _wrtKvs(rs){
+  const px=rs.px||{};
+  const kv=_wrtEl('div','wrt-kvs');
+  kv.appendChild(_wrtKv('Order',String(px.orderRefNumber||rs.order||'')||'-'));kv.appendChild(_wrtKv('CN',rs.cn||''));
+  const city=String(px.cityName||rs.city||'');if(city)kv.appendChild(_wrtKv('City',city));
+  kv.appendChild(_wrtKv('PostEx status',String(px.status||rs.status||'')||'-'));
+  return kv;
+}
+// what was in the parcel: filled in as the order's lines arrive (never blocks the receive)
+function _wrtItemsNode(rs){
+  const box=_wrtEl('div','wrt-items');
+  box.appendChild(_wrtEl('div','wrt-items-h','In the parcel'));
+  if(rs.items===undefined){box.appendChild(_wrtEl('div','wrt-note','Reading the items ...'));return box;}
+  if(rs.items===null||!rs.items.length){box.appendChild(_wrtEl('div','wrt-note',rs.itemsNote||(rs.items===null?'The items are not available for this parcel.':'No item lines found for this order.')));return box;}
+  rs.items.forEach(it=>{
+    const row=_wrtEl('div','wrt-item');
+    const t=_wrtEl('div','wrt-item-t');t.appendChild(_wrtEl('span','wrt-item-n',it.title));
+    t.appendChild(_wrtEl('span','wrt-item-m',[it.variant,it.sku].filter(Boolean).join(' - ')||'no SKU'));row.appendChild(t);
+    row.appendChild(_wrtEl('span','wrt-item-q','x '+it.qty));box.appendChild(row);
+  });
+  if(rs.itemsNote)box.appendChild(_wrtEl('div','wrt-note',rs.itemsNote));
+  return box;
+}
 function _wrtResult(){
   const rs=_wrt.rs;if(!rs)return null;
   const box=_wrtEl('div','wrt-result');box.id='wrt-result';
-  if(rs.kind==='loading'){box.appendChild(_wrtEl('div','wrt-note','Looking up '+(rs.cn||rs.input)+' ...'));return box;}
+  if(rs.kind==='loading'){
+    box.appendChild(_wrtEl('div','wrt-note',(rs.px?(rs.busy?'Saving ':'Checking '):'Looking up ')+(rs.cn||rs.input)+' ...'));
+    if(rs.px){box.appendChild(_wrtKvs(rs));box.appendChild(_wrtItemsNode(rs));}
+    return box;
+  }
   if(rs.kind==='saved'){
     box.appendChild(_wrtBanner('ok','Received '+rs.cn,(rs.unmatched?'Recorded as unmatched (not on PostEx). ':'')+(rs.denim?(rs.partial?'Project Denim parcel recorded, partly back. ':'Project Denim parcel recorded with its lines. '):'')+(rs.condition==='damaged'?'Marked damaged. ':'')+'Scan the next box.'));
+    const info=_wrtEl('div','wrt-doneinfo');info.appendChild(_wrtKvs(rs));info.appendChild(_wrtItemsNode(rs));box.appendChild(info);
     return box;
   }
   if(rs.kind==='error'){box.appendChild(_wrtAlert('Not received',rs.err));return box;}
@@ -503,6 +700,17 @@ function _wrtResult(){
     if(rs.src==='courier')act.appendChild(_wrtBtn('Void this receipt...','',()=>{wrtAskVoid(rs.cn);_wrt.tab='recv';_wrtPaint();}));
     box.appendChild(act);return box;
   }
+  if(rs.kind==='choose'){
+    box.appendChild(_wrtBanner('warn','More than one parcel has this order number','Pick the box in your hands (the CN is on the label). Nothing is guessed.'));
+    (rs.cands||[]).forEach(c=>{
+      const row=_wrtEl('div','wrt-cand');
+      const t=_wrtEl('div','wrt-cand-t');t.appendChild(_wrtEl('div','wrt-cn',c.cn));t.appendChild(_wrtEl('div','wrt-sub',[c.order,c.city,c.status].filter(Boolean).join(' - ')));
+      t.appendChild(_wrtEl('div','wrt-sub',c.items.length?wrtItemsSummary(c.items):'no item text'));row.appendChild(t);
+      row.appendChild(_wrtBtn('This one','wrt-btn-primary',()=>{if(_wrt.rs===rs)_wrt.rs=null;const w=_wrt.waiting.indexOf(rs);if(w>-1)_wrt.waiting.splice(w,1);wrtScan(c.cn);}));
+      box.appendChild(row);
+    });
+    const act=_wrtEl('div','wrt-actions');act.appendChild(_wrtBtn('Cancel','',()=>{const w=_wrt.waiting.indexOf(rs);if(w>-1)_wrt.waiting.splice(w,1);if(_wrt.rs===rs)wrtClear();else _wrtPaintLog();}));box.appendChild(act);return box;
+  }
   if(rs.kind==='notfound'){
     box.appendChild(_wrtBanner('warn','Not found on PostEx',rs.cn+' is not a PostEx parcel this system knows. If the box is really here, record it (it is flagged "unmatched" and needs a note).'));
     const act=_wrtEl('div','wrt-actions');act.appendChild(_wrtBtn('Record anyway (flagged)','',wrtRecordUnmatched));act.appendChild(_wrtBtn('Cancel','',wrtClear));box.appendChild(act);return box;
@@ -514,15 +722,13 @@ function _wrtReadyCard(rs){
   const box=_wrtEl('div','wrt-result wrt-ready');box.id='wrt-result';
   const px=rs.px||{};
   box.appendChild(_wrtEl('h3','wrt-h3',rs.unmatched?'Record an unmatched box':(rs.denim?'Return with Project Denim (Babar) units':'Return from the courier')));
-  const kv=_wrtEl('div','wrt-kvs');
-  kv.appendChild(_wrtKv('CN',rs.cn||''));
-  if(!rs.unmatched){kv.appendChild(_wrtKv('Order',String(px.orderRefNumber||'')));if(px.cityName)kv.appendChild(_wrtKv('City',String(px.cityName)));kv.appendChild(_wrtKv('PostEx status',String(px.status||'')));}
-  box.appendChild(kv);
+  if(rs.unmatched){const kv=_wrtEl('div','wrt-kvs');kv.appendChild(_wrtKv('CN',rs.cn||''));box.appendChild(kv);}
+  else{box.appendChild(_wrtKvs(rs));box.appendChild(_wrtItemsNode(rs));}
   if(rs.why&&!rs.denim)box.appendChild(_wrtEl('p','wrt-note','Not treated as Project Denim: '+rs.why+'.'));
   if(rs.mmNeeded&&!rs.unmatched){
-    const w=_wrtEl('div','wrt-warn');w.appendChild(_wrtEl('strong','','PostEx does not show this parcel as returned. '));
-    w.appendChild(_wrtEl('span','','It says "'+(px.status||'?')+'". Receive it only if the box is really here.'));
-    if(!rs.mmOk)w.appendChild(_wrtBtn('Yes, the box is here','',wrtConfirmMismatch));else w.appendChild(_wrtEl('strong','',' Confirmed.'));
+    const w=_wrtEl('div','wrt-warn');const wt=_wrtEl('div','wrt-warn-t');wt.appendChild(_wrtEl('strong','','PostEx does not show this parcel as returned. '));
+    wt.appendChild(_wrtEl('span','','It says "'+(px.status||'?')+'". Receive it only if the box is really here.'+(rs.mmOk?'':' Press Enter to confirm that it is.')));w.appendChild(wt);
+    if(!rs.mmOk)w.appendChild(_wrtBtn('Yes, the box is here (Enter)','',wrtConfirmMismatch));else w.appendChild(_wrtEl('strong','',' Confirmed - press Enter to receive.'));
     box.appendChild(w);
   }
   if(rs.denim&&rs.parcel){
@@ -552,12 +758,30 @@ function _wrtReadyCard(rs){
   if(rs.msg){const m=_wrtEl('div','wrt-msg err',rs.msg);m.setAttribute('role','alert');box.appendChild(m);}
   if(rs.priorC)box.appendChild(_wrtEl('p','wrt-note','An earlier receipt of this parcel was voided; receiving it again keeps that record.'));
   const act=_wrtEl('div','wrt-actions');
-  const fast=!rs.denim&&!rs.mmNeeded&&!rs.unmatched;
+  const fast=!rs.denim&&!rs.unmatched&&(!rs.mmNeeded||rs.mmOk);
   act.appendChild(_wrtBtn(rs.busy?'Saving...':(fast?'Receive (Enter)':'Receive'),'wrt-btn-primary',wrtSave,!!rs.busy));
   act.appendChild(_wrtBtn('Cancel','',wrtClear));box.appendChild(act);
   return box;
 }
-function _wrtPaintResult(){_wrtPaint();}
+function _wrtPaintResult(){_wrtPaintCard();_wrtPaintLog();}
+// "Just received": what this session has processed, newest first, with the items. Also how many scans are still being checked or wait for a decision.
+function _wrtLogNode(){
+  const wrap=_wrtEl('div','wrt-logwrap');
+  const nIn=Object.keys(_wrt.inflight).length,nWait=_wrt.waiting.length;
+  if(nIn||nWait){const q=_wrtEl('div','wrt-queue',(nIn?nIn+' scan'+(nIn===1?'':'s')+' being checked. ':'')+(nWait?nWait+' parcel'+(nWait===1?'':'s')+' waiting for your decision after this one.':''));q.setAttribute('role','status');wrap.appendChild(q);}
+  if(!_wrt.log.length)return wrap;
+  wrap.appendChild(_wrtEl('h3','wrt-h3','Just received'));
+  const list=_wrtEl('div','wrt-log');list.id='wrt-log';
+  _wrt.log.forEach(e=>{
+    const row=_wrtEl('div','wrt-log-row'+(e.state==='received'?'':' wrt-log-info'));
+    row.appendChild(_wrtEl('div','wrt-log-t',_wrtWhen(e.at).slice(11)||''));
+    const a=_wrtEl('div','wrt-log-a');a.appendChild(_wrtEl('div','wrt-cn',e.cn));if(e.order)a.appendChild(_wrtEl('div','wrt-sub',e.order+(e.city?' - '+e.city:'')));row.appendChild(a);
+    const b=_wrtEl('div','wrt-log-b');b.appendChild(_wrtEl('div','wrt-sub',e.state==='received'?(e.summary||''):(e.text||'')));
+    if(e.state==='received'){const c=_wrtEl('div','wrt-c-c');if(e.denim)c.appendChild(_wrtChip('Denim (Babar)','wrt-chip-denim'));if(e.condition==='damaged')c.appendChild(_wrtChip('Damaged','wrt-chip-warn'));if(e.unmatched)c.appendChild(_wrtChip('Not on PostEx','wrt-chip-warn'));if(e.again)c.appendChild(_wrtChip('Received again','wrt-chip'));b.appendChild(c);}
+    row.appendChild(b);list.appendChild(row);
+  });
+  wrap.appendChild(list);return wrap;
+}
 function _wrtTiles(){
   const t=_wrtEl('div','wrt-tiles');
   const tile=(n,l)=>{const d=_wrtEl('div','wrt-tile');d.appendChild(_wrtEl('div','wrt-tile-n',n));d.appendChild(_wrtEl('div','wrt-tile-l',l));return d;};
@@ -570,7 +794,7 @@ function _wrtTiles(){
   return t;
 }
 function _wrtAwaitRow(r,now){
-  const row=_wrtEl('div','wrt-row');
+  const row=_wrtEl('div','wrt-row');row.setAttribute('data-cn',r.cn);
   const a=_wrtEl('div','wrt-c wrt-c-a');a.appendChild(_wrtEl('div','wrt-cn',r.cn));a.appendChild(_wrtEl('div','wrt-sub',r.order||'no order ref'));row.appendChild(a);
   const b=_wrtEl('div','wrt-c wrt-c-b');b.appendChild(_wrtEl('div','wrt-sub',[r.city,r.status].filter(Boolean).join(' - ')));
   const days=_wrtDaysBetween(r.booked,now);b.appendChild(_wrtEl('div','wrt-sub',r.booked?('Booked '+r.booked+(days!=null?' ('+days+' d ago)':'')):'booking date unknown'));row.appendChild(b);
@@ -647,22 +871,63 @@ function _wrtRecvPane(){
   if(rows.length>150)list.appendChild(_wrtEl('div','wrt-note','Showing 150 of '+rows.length+'. Search to narrow it.'));
   pane.appendChild(list);return pane;
 }
-function _wrtPaintList(which){_wrt.keepFocus=which||(_wrt.tab==='recv'?'wrt-rq':'wrt-aq');_wrtPaint();}
-function _wrtPaint(){
-  const host=_wrtRoot();if(!host)return;
+function _wrtPaintList(which){_wrt.keepFocus=which||(_wrt.tab==='recv'?'wrt-rq':'wrt-aq');_wrtPaintPane();_wrtAfterPaint();}
+// The page is a set of zones. The scan zone is built once and never touched again; every other zone is repainted on its own, so a receive patches the card, the
+// tiles, the tab count and ONE row of the list instead of rebuilding the page and the awaiting list.
+function _wrtZones(){
+  const host=_wrtRoot();if(!host)return null;
+  const z=_wrt.zones;
+  if(z&&z.host===host&&z.scan.parentNode===host)return z;
   while(host.firstChild)host.removeChild(host.firstChild);
+  const mk=n=>{const d=_wrtEl('div','wrt-zone');host.appendChild(d);return d;};
+  const z2={host,top:mk('top'),scan:mk('scan'),card:mk('card'),log:mk('log'),tiles:mk('tiles'),alert:mk('alert'),tabs:mk('tabs'),pane:mk('pane')};
+  z2.scan.appendChild(_wrtScanBox());
+  _wrt.zones=z2;return z2;
+}
+function _wrtClearZone(d){while(d.firstChild)d.removeChild(d.firstChild);}
+function _wrtAfterPaint(){
+  if(_wrt.keepFocus){const k=typeof document!=='undefined'?document.getElementById(_wrt.keepFocus):null;_wrt.keepFocus='';if(k){try{k.focus();if(k.setSelectionRange&&k.value)k.setSelectionRange(k.value.length,k.value.length);}catch(_){}}return;}
+  if(_wrt.focus){_wrt.focus=false;_wrtFocusScan();}
+}
+function _wrtPaintTop(){
+  const z=_wrtZones();if(!z)return;_wrtClearZone(z.top);
   const head=_wrtEl('div','wrt-head');head.appendChild(_wrtEl('h2','wrt-h2','Returns from the courier'));
   head.appendChild(_wrtEl('div','wrt-sub','Boxes PostEx sent back. Scan each one to record that it reached the warehouse. Project Denim (Babar) boxes are counted per line; every other box is just received.'));
-  host.appendChild(head);
-  if(_wrt.msg){const m=_wrtEl('div','wrt-msg '+_wrt.msg.kind,_wrt.msg.text);m.setAttribute('role',_wrt.msg.kind==='err'?'alert':'status');host.appendChild(m);_wrt.msg=null;}
-  host.appendChild(_wrtScanBox());
-  const r=_wrtResult();if(r)host.appendChild(r);
-  host.appendChild(_wrtTiles());
-  if(_wrt.den.state==='error')host.appendChild(_wrtAlert('Project Denim could not be checked',_wrt.den.err,()=>wrtLoadDenim()));
+  z.top.appendChild(head);
+  if(_wrt.msg){const m=_wrtEl('div','wrt-msg '+_wrt.msg.kind,_wrt.msg.text);m.setAttribute('role',_wrt.msg.kind==='err'?'alert':'status');z.top.appendChild(m);_wrt.msg=null;}
+}
+function _wrtPaintCard(){
+  const z=_wrtZones();if(!z)return;
+  // never rebuild the card under a hand that is typing in it (a note, a quantity): a background result must not wipe what is being entered
+  const ae=typeof document!=='undefined'?document.__active||document.activeElement:null;
+  if(ae&&ae.closest&&ae.closest('#wrt-result')&&/^(TEXTAREA|INPUT|SELECT)$/.test(ae.tagName||'')&&_wrt.rs&&_wrt.rs.kind==='ready'&&z.card.__rs===_wrt.rs&&!_wrt.focus){return;}
+  _wrtClearZone(z.card);z.card.__rs=_wrt.rs;
+  const r=_wrtResult();if(r)z.card.appendChild(r);
+  _wrtAfterPaint();
+}
+function _wrtPaintLog(){const z=_wrtZones();if(!z)return;_wrtClearZone(z.log);z.log.appendChild(_wrtLogNode());}
+function _wrtPaintTiles(){const z=_wrtZones();if(!z)return;_wrtClearZone(z.tiles);z.tiles.appendChild(_wrtTiles());}
+function _wrtPaintAlert(){const z=_wrtZones();if(!z)return;_wrtClearZone(z.alert);if(_wrt.den.state==='error')z.alert.appendChild(_wrtAlert('Project Denim could not be checked',_wrt.den.err,()=>wrtLoadDenim()));}
+function _wrtPaintTabs(){
+  const z=_wrtZones();if(!z)return;_wrtClearZone(z.tabs);
   const tabs=_wrtEl('div','wrt-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Returned parcels');
   const aw=_wrt.aw.state==='ok'?wrtAwaiting(_wrt.aw.rows,_wrt.cMap,_wrt.dMap).length:null;
   [['await','Awaiting'+(aw==null?'':' ('+aw+')')],['recv','Received']].forEach(t=>{const b=_wrtEl('button','wrt-tab'+(_wrt.tab===t[0]?' on':''),t[1]);b.setAttribute('type','button');b.setAttribute('aria-pressed',_wrt.tab===t[0]?'true':'false');b.addEventListener('click',()=>{_wrt.tab=t[0];_wrt.voidFor='';_wrtPaint();});tabs.appendChild(b);});
-  host.appendChild(tabs);
-  host.appendChild(_wrt.tab==='recv'?_wrtRecvPane():_wrtAwaitPane());
-  if(_wrt.keepFocus){const k=document.getElementById(_wrt.keepFocus);_wrt.keepFocus='';if(k){try{k.focus();if(k.setSelectionRange&&k.value)k.setSelectionRange(k.value.length,k.value.length);}catch(_){}}}
+  z.tabs.appendChild(tabs);
+}
+function _wrtPaintPane(){const z=_wrtZones();if(!z)return;_wrtClearZone(z.pane);z.pane.appendChild(_wrt.tab==='recv'?_wrtRecvPane():_wrtAwaitPane());}
+// After a receive: the received parcel leaves the awaiting rows in memory (cMap) and on screen by removing ITS row only; nothing is re-read.
+function _wrtAfterReceive(cn){
+  _wrtPaintCard();_wrtPaintLog();_wrtPaintTiles();_wrtPaintTabs();
+  if(_wrt.tab==='recv'){_wrtPaintPane();return;}
+  const list=typeof document!=='undefined'?document.getElementById('wrt-list'):null;
+  if(!list){_wrtPaintPane();return;}
+  const gone=list.children.filter(c=>c.getAttribute&&c.getAttribute('data-cn')===cn);
+  gone.forEach(c=>list.removeChild(c));
+  if(!list.children.length)_wrtPaintPane();
+}
+function _wrtPaint(){
+  const z=_wrtZones();if(!z)return;
+  _wrtPaintTop();_wrtPaintCard();_wrtPaintLog();_wrtPaintTiles();_wrtPaintAlert();_wrtPaintTabs();_wrtPaintPane();
+  _wrtAfterPaint();
 }
