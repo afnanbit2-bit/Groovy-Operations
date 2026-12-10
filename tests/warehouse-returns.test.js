@@ -107,9 +107,10 @@ function mkEnv(o){
 }
 const has=(E,p)=>!!E.store[p];
 
-async function checks(src,pdSrc){
+// skipSlow: the revert runs skip the three sections that sleep to model latency, unless the revert is about them (they would make 40 reverts take minutes)
+async function checks(src,pdSrc,skipSlow){
   const o={};src=src||SRC;
-  const sec=async(n,fn)=>{try{await fn();}catch(e){o['(section '+n+' threw) '+String(e&&e.message||e).slice(0,140)]=false;}};
+  const sec=async(n,fn)=>{if(skipSlow&&/^fast-(trips|queue|items)$/.test(n))return;try{await fn();}catch(e){o['(section '+n+' threw) '+String(e&&e.message||e).slice(0,140)]=false;}};
   const env=async(x)=>{const E=mkEnv(Object.assign({wrtSrc:src,pdSrc},x||{}));return E;};
 
   // ── pure helpers and audience
@@ -565,7 +566,7 @@ module.exports=async function(){
   ];
   for(const [label,from,to,expect] of REV){
     if(SRC.indexOf(from)<0){s.ok('revert target exists: '+label,false);continue;}
-    let r;try{r=await checks(SRC.replace(from,to));}catch(e){r={'(suite threw)':false};}
+    let r;try{r=await checks(SRC.replace(from,to),undefined,!/round trips|preload|two scans|a card waiting|items at once|mixed order shows|split order part/.test(expect));}catch(e){r={'(suite threw)':false};}
     const failed=Object.keys(r).filter(k=>r[k]!==true);
     s.ok('revert "'+label+'" fails "'+expect+'"',failed.indexOf(expect)>-1,'failed: '+failed.slice(0,3).join(' | '));
   }
