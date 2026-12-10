@@ -728,6 +728,7 @@ module.exports=async function(){
     s.eq('isPaidPRApprover() lists exactly the flagged accounts',J(approver.map(x=>x.replace(/'/g,'')).sort()),J(defs));
     const blk=(rules.match(/match \/paid_pr_requests\/\{id\} \{[\s\S]*?\n    \}/)||[''])[0];
     s.ok('a request is created pending, by its requester',/status == 'pending'[\s\S]*requested_by_user_id == request\.auth\.uid/.test(blk));
+    s.ok('create: amount may be 0, creator may be empty',/creator_id == ''\s*\|\|\s*exists\(/.test(blk)&&!/proposed_amount_pkr > 0/.test(blk)&&(blk.match(/proposed_amount_pkr >= 0/g)||[]).length===2);
     s.ok('only the approver decides',/\|\| \(isPaidPRApprover\(\)[\s\S]*status in \['approved','rejected'\]/.test(blk));
     s.ok('only from pending',/isPaidPRApprover\(\)\s*&& resource\.data\.status == 'pending'/.test(blk));
     s.ok('a decided request is never deleted',/allow delete: if resource\.data\.status == 'pending'/.test(blk));
