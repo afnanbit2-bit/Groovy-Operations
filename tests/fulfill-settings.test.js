@@ -59,7 +59,7 @@ async function body(s){
     const b=mk({readThrows:true});
     await b.run('_fulfillLoadSettings()');
     s.ok('a read that throws is caught and the defaults are used',b.run('_fulfillSettings.error')==='read failed'&&b.run('_fulfillCfg().dispatched.length')===5);
-    for(const [n,raw] of [['a string',"'junk'"],['an array',"[]"],['no id',JSON.stringify({dispatched:[{brand:'A',courier:'B'}]})],['an id with a quote',JSON.stringify({dispatched:[{id:"x'y",brand:'A',courier:'B',active:true}]})],['an empty brand',JSON.stringify({dispatched:[{id:'a',brand:' ',courier:'B',active:true}]})],['a duplicate id',JSON.stringify({dispatched:[{id:'a',brand:'A',courier:'B'},{id:'a',brand:'C',courier:'D'}]})]]){
+    for(const [n,raw] of [['a string',"'junk'"],['an array',"[]"],['no id',JSON.stringify({dispatched:[{brand:'A',courier:'B'}]})],['an id with a quote',JSON.stringify({dispatched:[{id:"x'y",brand:'A',courier:'B',active:true}]})],['an empty brand',JSON.stringify({dispatched:[{id:'a',brand:' ',courier:'B',active:true}]})],['two duplicate-id rows only',JSON.stringify({dispatched:[{id:'a',brand:' ',courier:'B'},{id:'a',brand:'C',courier:' '}]})]]){
       const c=mk();c.run('_fulfillSettings={doc:'+(raw[0]==="'"||raw[0]==='['?raw:raw)+',loaded:true};1');
       s.ok('malformed ('+n+') dispatch list falls back to the built-in rows',c.run('_fulfillCfg().dispatched.length')===5);
     }
@@ -137,7 +137,7 @@ async function body(s){
     a.run("window.fulfillSetRestore('dispatched','d2');1");
     s.ok('restore sets it active again',a.run("_fulfillSetWork.dispatched.find(r=>r.id==='d2').active")===true);
     s.ok('the dirty flag is on after edits',a.run('_fulfillSetDirty()')===true);
-    a.run("window.fulfillSetReset();1");
+    a.run("window.fulfillSetReset(true);1");
     s.ok('Reset drops the edits (working copy equals the saved rows again)',a.run('_fulfillSetDirty()')===false&&a.run('_fulfillSetWork.dispatched.length')===3&&a.run('_fulfillSetConfirm')===null);
   }
 
@@ -228,7 +228,7 @@ async function body(s){
     const sum=a.run("_sumFulfill([{dispatched:[{brand:'GROOVY',courier:'POST-EX',shipments:10,amount:100}],returns:[{brand:'GROOVY',courier:'POST-EX',shipments:1,amount:5}]},{dispatched:[{brand:'GROOVY STORE',courier:'PX',shipments:5,amount:50}],returns:[]}])");
     s.ok('old and new names merge into one brand and one courier bucket',Object.keys(sum.brand).join()==='GROOVY STORE'&&sum.brand['GROOVY STORE'].dShip===15&&sum.brand['GROOVY STORE'].rShip===1&&Object.keys(sum.courier).join()==='PX'&&sum.dShip===15);
     const tr=a.run("_fulfillCourierTrend([{date:'2026-12-01',dispatched:[{courier:'POST-EX',shipments:10}],returns:[]},{date:'2026-12-09',dispatched:[{courier:'PX',shipments:10}],returns:[{courier:'PX',shipments:1}]}])");
-    s.ok('the courier trend merges too (one series)',tr.series.length===1&&tr.series[0].key==='PX');
+    s.ok('the courier trend merges too (one series)',tr.series.length===1&&tr.series[0].key==='c:PX');
     const saved={brand:'GROOVY',courier:'POST-EX'};
     s.ok('stored day rows are left exactly as recorded (no rewrite)',a.run("fulfillReports=[{date:'2026-12-01',dispatched:[{brand:'GROOVY',courier:'POST-EX'}]}];fulfillReports[0].dispatched[0].courier")===saved.courier&&!a.store.fdocs);
   }
@@ -286,7 +286,7 @@ async function body(s){
     s.ok('_sumFulfill keeps couriers named constructor / __proto__ / label as ordinary keys',odd.every(n=>sum.courier[n]&&sum.courier[n].dShip===2&&sum.brand[n].dShip===2)&&sum.dShip===10);
     const reps=[{date:'2026-12-01',dispatched:rows,returns:[]},{date:'2026-12-08',dispatched:rows,returns:[]}];
     const tr=a.run('_fulfillCourierTrend('+JSON.stringify(reps)+')');
-    s.ok('_fulfillCourierTrend keeps them too (one series each, nothing crashes)',tr.series.length===5&&odd.every(n=>tr.series.some(x=>x.key===n)));
+    s.ok('_fulfillCourierTrend keeps them too (one series each, nothing crashes)',tr.series.length===5&&odd.every(n=>tr.series.some(x=>x.key==='c:'+n&&x.label===n))&&tr.points.every(p=>typeof p.label==='string'&&odd.every(n=>p['c:'+n]===0)));
     const ab=mk();ab.run('_fulfillSettings={loaded:true,doc:JSON.parse(\'{"dispatched":[],"aliases":{"courier":{"__proto__":"X","constructor":"Y"},"brand":{}}}\')};1');
     s.ok('a stored alias key __proto__ does not poison anything',ab.run("({}).X===undefined&&({}).Y===undefined")&&ab.run("fulfillResolve(_fulfillCfg().aliases,'courier','__proto__')")==='X');
 
@@ -337,7 +337,7 @@ async function body(s){
     // trend: an un-merged old name would show a false dip; with the alias it is one series, no zero week
     const t2=mk();t2.setDoc(DOC({aliases:{brand:{},courier:{'POST-EX':'PX'}}}));
     const T=t2.run("_fulfillCourierTrend([{date:'2026-12-01',dispatched:[{courier:'POST-EX',shipments:10}],returns:[{courier:'POST-EX',shipments:2}]},{date:'2026-12-08',dispatched:[{courier:'PX',shipments:10}],returns:[{courier:'PX',shipments:2}]}])");
-    s.ok('the renamed courier is ONE series with both weeks at 20% (no 0% dip)',T.series.length===1&&T.points.length===2&&T.points.every(p=>p.PX===20));
+    s.ok('the renamed courier is ONE series with both weeks at 20% (no 0% dip)',T.series.length===1&&T.points.length===2&&T.points.every(p=>p['c:PX']===20));
 
     // colours: deterministic, never one of the four fixed colours, spread apart
     const fixed=['#7B1F2A','#185FA5','#B47512','#0E7C7B'];
@@ -352,6 +352,78 @@ async function body(s){
     const w=mk();w.setDoc(DOC());w.run("_fulfillTab='settings';_fulfillSetStart();_fulfillSetWork.dispatched[0].courier='RENAMED';window.fulfillSetArchive('dispatched','d2');window.fulfillSetDelete('dispatched','d2',true);1");
     await w.run('window.fulfillSetSave()');
     s.ok('rename / archive / delete write only fulfillment_settings (no setDoc of a day)',w.store.writes.length===1&&!w.store.fdocs);
+  }
+
+  s.section('follow-ups: skipped renames, tap targets, salvage, reset confirm, palette contrast, export');
+  {
+    // 1. a rename that cannot be aliased is SAID (notice + toast) and can be applied to the other rows
+    const a=mk();a.setDoc(DOC({dispatched:[row('d1','GROOVY','TCS'),row('d2','AGAINST','TCS')],returns:[row('r1','GROOVY','TCS')]}));
+    a.run("_fulfillTab='settings';_fulfillSetStart();_fulfillSetWork.dispatched[0].courier='TCS2';1");
+    await a.run('window.fulfillSetSave()');
+    const nt=a.run('_fulfillSetNotice');
+    s.ok('the save records a skipped-rename notice for TCS -> TCS2',nt&&nt.length===1&&nt[0].from==='TCS'&&nt[0].to==='TCS2'&&nt[0].why==='used');
+    s.ok('the toast carries the plain-language message',a.toasts().some(t=>/'TCS' was renamed to 'TCS2' here, but another row still uses 'TCS', so Analytics will show them as separate lines\. Rename the other row too to merge them\./.test(t)));
+    s.ok('no alias was recorded for it',!a.store.writes[0].aliases.courier.TCS);
+    const h=a.run('_renderFulfillSettings()');
+    s.ok('the Settings tab shows it with the rows that still use the old name and an explicit button',/id="fs-notice"/.test(h)&&/Dispatched row 2, Returns row 1/.test(h)&&/Rename those rows to TCS2/.test(h));
+    a.run('window.fulfillSetApplyRename(0);1');
+    s.ok('the button renames EVERY other row in the working copy (not saved yet)',a.run("_fulfillSetWork.dispatched[1].courier")==='TCS2'&&a.run("_fulfillSetWork.returns[0].courier")==='TCS2'&&a.run('_fulfillSetNotice')===null&&a.store.writes.length===1);
+    await a.run('window.fulfillSetSave()');
+    s.ok('saving then records the alias, so history merges',a.store.writes[1]&&a.store.writes[1].aliases.courier.TCS==='TCS2'&&a.run('_fulfillSetNotice')===null);
+    const b=mk();b.setDoc(DOC({dispatched:[row('d1','GROOVY','TCS'),row('d2','AGAINST','TCS')]}));
+    b.run("_fulfillTab='settings';_fulfillSetStart();_fulfillSetWork.dispatched[0].courier='A1';_fulfillSetWork.dispatched[1].courier='B1';1");
+    await b.run('window.fulfillSetSave()');
+    s.ok('a rename to two different names says so (conflict)',(b.run('_fulfillSetNotice')||[]).some(n=>n.why==='conflict')&&b.toasts().some(t=>/different names in different rows/.test(t)));
+    const c=mk();c.setDoc(DOC({dispatched:[row('d1','GROOVY','TCS'),row('d2','AGAINST','TCS')]}));
+    c.run("_fulfillTab='settings';_fulfillSetStart();_fulfillSetWork.dispatched[0].courier='TCS2';1");await c.run('window.fulfillSetSave()');
+    c.run("window.fulfillSetInput('dispatched','d1','brand',{value:'GROOVY X'});1");
+    s.ok('the next edit clears the notice',c.run('_fulfillSetNotice')===null);
+    const d=mk();d.setDoc(DOC({dispatched:[row('d1','GROOVY','TCS'),row('d2','AGAINST','TCS')]}));
+    d.run("_fulfillTab='settings';_fulfillSetStart();_fulfillSetWork.dispatched[0].courier='TCS2';1");await d.run('window.fulfillSetSave()');
+    d.run('window.fulfillSetDismissNotice();1');
+    s.ok('Dismiss clears it',d.run('_fulfillSetNotice')===null&&d.run('_renderFulfillSettings()').indexOf('fs-notice')<0);
+
+    // 2. every Settings button is at least 44px tall
+    const e=mk();e.setDoc(DOC());e.run("_fulfillTab='settings';_fulfillSetStart();window.fulfillSetDelete('dispatched','d1');1");
+    const html=e.run('_renderFulfillSettings()');
+    const btns=html.match(/<button[^>]*>/g)||[];
+    const small=btns.filter(x=>/class="btn-sm"/.test(x)&&!/min-height:44px/.test(x));
+    s.ok('every btn-sm in Settings (arrows, Archive, Delete, strip, notice, discard) has min-height:44px ('+small.length+' small)',btns.length>10&&small.length===0);
+
+    // 4. salvage
+    const f=mk();
+    f.run('_fulfillSettings={loaded:true,doc:'+JSON.stringify({dispatched:[row('d1','GROOVY','TCS'),{id:'bad id',brand:'X',courier:'Y'},row('d2','A','B'),{id:'d3',brand:'',courier:'Z'}],returns:[row('r1','R','S')]})+'};1');
+    const cf=f.run('_fulfillCfg()');
+    s.ok('bad rows are dropped, the valid ones kept in order (not the built-in rows)',cf.dispatched.map(r=>r.id).join()==='d1,d2'&&cf.repaired.dispatched===false&&cf.dropped.dispatched===2&&cf.dropped.returns===0);
+    s.ok('Record Day warns the permitted user in one line',/Row settings: 2 damaged saved row\(s\) were ignored/.test((f.run("fulfillReports=[];_fulfillEntryDate='2026-12-02';1"),f.run('_renderFulfillEntry()'))));
+    const g=mk({user:U('umair','fulfillment')});
+    g.run('_fulfillSettings={loaded:true,doc:'+JSON.stringify({dispatched:[row('d1','GROOVY','TCS'),{id:'x y',brand:'X',courier:'Y'}]})+'};fulfillReports=[];_fulfillEntryDate="2026-12-02";1');
+    s.ok('nobody else sees that line (Umair)',g.run('_renderFulfillEntry()').indexOf('Row settings:')<0);
+    const hh=mk();hh.run('_fulfillSettings={loaded:true,doc:'+JSON.stringify({dispatched:[{id:'a b',brand:'X',courier:'Y'}]})+'};fulfillReports=[];_fulfillEntryDate="2026-12-02";1');
+    s.ok('a list with no valid active row uses defaults and the line says so',/built-in rows are used/.test(hh.run('_renderFulfillEntry()')));
+
+    // 5. reset confirm
+    const r=mk();r.setDoc(DOC());r.run("_fulfillTab='settings';_fulfillSetStart();_fulfillSetWork.dispatched[0].courier='ZZ';1");
+    r.run('window.fulfillSetReset();1');
+    s.ok('Reset with unsaved edits asks first and discards nothing',r.run('_fulfillSetResetAsk')===true&&r.run('_fulfillSetWork.dispatched[0].courier')==='ZZ'&&/Discard unsaved changes\?/.test(r.run('_renderFulfillSettings()')));
+    r.run('window.fulfillSetResetCancel();1');
+    s.ok('Keep editing keeps them',r.run('_fulfillSetResetAsk')===false&&r.run('_fulfillSetWork.dispatched[0].courier')==='ZZ');
+    r.run('window.fulfillSetReset();window.fulfillSetReset(true);1');
+    s.ok('Discard drops them',r.run('_fulfillSetDirty()')===false&&r.run('_fulfillSetWork.dispatched[0].courier')==='TCS');
+    r.run('window.fulfillSetReset();1');
+    s.ok('Reset with nothing to lose does not ask',r.run('_fulfillSetResetAsk')===false);
+
+    // 6. palette contrast against both chart backgrounds (card surface #FFF light, #17171A dark)
+    const lum=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4));return .2126*c[0]+.7152*c[1]+.0722*c[2];};
+    const cr=(x,y)=>{const A=lum(x),B=lum(y);return (Math.max(A,B)+.05)/(Math.min(A,B)+.05);};
+    const pal=a.run('_FULFILL_COURIER_PALETTE');
+    s.ok('every palette colour is >= 3:1 on the light surface and on the dark surface',pal.every(p=>cr(p,'#FFFFFF')>=3&&cr(p,'#17171A')>=3));
+
+    // 7. the Excel export keeps the names exactly as recorded
+    const x=mk();x.setDoc(DOC({aliases:{brand:{},courier:{'POST-EX':'PX'}}}));
+    x.run("XLSX={utils:{book_new:()=>({}),book_append_sheet:(w,sh,n)=>{(XLSX.sheets=XLSX.sheets||{})[n]=sh;},json_to_sheet:r=>r},writeFile(){}};fulfillReports=[{date:'2026-12-01',dispatched:[{brand:'GROOVY',courier:'POST-EX',shipments:1,amount:1}],returns:[]}];window.fulfillExport();1");
+    s.ok('export Detail has the stored courier (POST-EX), not the alias (PX)',x.run("XLSX.sheets.Detail[0].Courier")==='POST-EX');
+    s.ok('the Settings note says so',/Excel export of the Log keeps the names exactly as they were recorded/.test(x.run('_renderFulfillSettings()')));
   }
 
   s.section('PDF: names are clamped for the paper copy only (the real engine, a recording fake jsPDF)');
@@ -398,6 +470,17 @@ async function body(s){
 }
 
 const REVERTS=[
+  ['skipped notice recorded',{mutFul:x=>mut(x,"if(stillUsed){if(skipped)skipped.push({kind,from:p.from,to:p.to,why:'used'});continue;}","if(stillUsed){continue;}")}],
+  ['apply rename button',{mutFul:x=>mut(x,"if(fulfillKey(r[n.kind])===fulfillKey(n.from)){r[n.kind]=n.to;c++;}","if(false){c++;}")}],
+  ['notice cleared on next edit',{mutFul:x=>mut(x,"(field!=='brand'&&field!=='courier'))return;\n  _fulfillTouch();","(field!=='brand'&&field!=='courier'))return;")}],
+  ['tap target 44',{mutFul:x=>mut(x,"const btn=(label,fn,dis,extra)=>`<button class=\"btn-sm\" style=\"min-height:44px;","const btn=(label,fn,dis,extra)=>`<button class=\"btn-sm\" style=\"min-height:36px;")}],
+  ['salvage valid rows',{mutFul:x=>mut(x,"||!r.brand.trim()||!r.courier.trim()){bad++;continue;}","||!r.brand.trim()||!r.courier.trim()){return def;}")}],
+  ['record day warning',{mutFul:x=>mut(x,"  return bits.length?`<div role=\"status\"","  return false?`<div role=\"status\"")}],
+  ['reset confirm',{mutFul:x=>mut(x,"if(confirm!==true&&_fulfillSetDirty()){","if(false){")}],
+  ['trend key prefix',{mutFul:x=>mut(x,"p['c:'+c]=cc.d","p[c]=cc.d")}],
+  ['palette contrast',{mutFul:x=>mut(x,"'#9569D3'","'#5B3FA0'")}],
+  ['export raw names',{mutFul:x=>mut(x,"Type:'Dispatched',Brand:row.brand,Courier:row.courier","Type:'Dispatched',Brand:row.brand,Courier:_resolveCourier(row.courier)")}],
+
   ['null-proto maps in _sumFulfill',{mutFul:x=>mut(x,"const brand=_fulfillNM(),courier=_fulfillNM();","const brand={},courier={};")}],
   ['null-proto maps in trend',{mutFul:x=>mut(x,"const totals=_fulfillNM();","const totals={};")}],
   ['gate trim / case fold',{mutFul:x=>mut(x,"FULFILL_SETTINGS_USERS.indexOf(session.u.trim().toLowerCase())>=0","FULFILL_SETTINGS_USERS.indexOf(session.u)>=0")}],

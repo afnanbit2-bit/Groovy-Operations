@@ -1413,8 +1413,9 @@ const FRAGMENTS={
       dispatched:[{id:'d1',brand:'GROOVY',courier:'POST-EX',active:true},{id:'d2',brand:'Groovy/Against/Culture Pakistan',courier:'LEOPARDS COURI',active:true},{id:'d3',brand:'Cultured Legacy',courier:'BLUE-EX',active:false}],
       returns:[{id:'r1',brand:'AGAINST',courier:'TCS',active:true},{id:'r2',brand:'GROOVY',courier:'TRAX',active:true}]}};_fulfillTab='settings';1`);
     app.run("_fulfillSetStart();window.fulfillSetAdd('dispatched','d1');window.fulfillSetDelete('returns','r2');1");
+    app.run("_fulfillSetNotice=[{kind:'courier',from:'POST-EX',to:'PX',why:'used'}];_fulfillSetResetAsk=true;1");
     const html=app.run('_renderFulfillSettings()');
-    ['Delete this row? Saved days keep it.','Archived','New','Record Day preview','Unsaved changes','+ Add row','Restore'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the settings fragment does not contain "'+x+'", so it would measure the wrong page');});
+    ['Some renames were not merged','Discard unsaved changes?','Delete this row? Saved days keep it.','Archived','New','Record Day preview','Unsaved changes','+ Add row','Restore'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the settings fragment does not contain "'+x+'", so it would measure the wrong page');});
     return Promise.resolve('<div id="fulfill-body">'+html+'</div>');
   },
   'warehouse returns — awaiting list, scan box and tiles':()=>_wrtFragment({}),

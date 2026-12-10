@@ -339,8 +339,9 @@ function _fulfillCourierTrend(reps){
   const wkKeys=Object.keys(weeks).sort();
   const totals=_fulfillNM();for(const wk of wkKeys)for(const c in weeks[wk])totals[c]=(totals[c]||0)+weeks[wk][c].d;
   const couriers=Object.entries(totals).filter(([,d])=>d>0).sort((a,b)=>b[1]-a[1]).map(([c])=>c);
-  const points=wkKeys.map(wk=>{const p={label:_fulfillFmtDateShort(wk)};couriers.forEach(c=>{const cc=weeks[wk][c]||{d:0,r:0};p[c]=cc.d?Math.round(100*cc.r/cc.d):0;});return p;});
-  const series=couriers.map(c=>({key:c,color:fulfillCourierColor(c),label:_fulfillEsc(c)}));
+  // point / series keys carry a prefix so a courier called 'label' or '__proto__' can never clash with the point's own fields
+  const points=wkKeys.map(wk=>{const p={label:_fulfillFmtDateShort(wk)};couriers.forEach(c=>{const cc=weeks[wk][c]||{d:0,r:0};p['c:'+c]=cc.d?Math.round(100*cc.r/cc.d):0;});return p;});
+  const series=couriers.map(c=>({key:'c:'+c,color:fulfillCourierColor(c),label:_fulfillEsc(c)}));
   return {points,series,weeks:wkKeys.length};
 }
 
@@ -460,6 +461,8 @@ const FULFILL_SETTINGS_USERS=['afnan','ammar','mustafa'];
 const FULFILL_BRAND_MAX=28, FULFILL_COURIER_MAX=14;
 let _fulfillSettings={doc:null,loaded:false,error:null};
 let _fulfillSetWork=null;      // working copy {dispatched:[],returns:[]} while editing on the Settings tab
+let _fulfillSetNotice=null;    // renames the last save could NOT record as aliases [{kind,from,to,why}] — shown until dismissed or the next edit
+let _fulfillSetResetAsk=false; // the inline "Discard unsaved changes?" strip
 let _fulfillSetConfirm=null;   // {list,id} — the inline "remove permanently?" strip
 let _fulfillEntryRev=null;     // settings rev captured when a NEW day's Record Day form was drawn
 
@@ -484,22 +487,24 @@ function _fulfillCleanAliases(a){
 // Normalise a stored settings doc → {dispatched,returns,aliases,rev,fromDefaults}. Never throws.
 function fulfillNormSettings(raw){
   const defD=_fulfillDefaultList(FULFILL_DISPATCH_ROWS,'d'),defR=_fulfillDefaultList(FULFILL_RETURN_ROWS,'r');
-  const cleanList=(l,def)=>{
+  const dropped={dispatched:0,returns:0};
+  // One bad row no longer sinks the list: the valid rows are kept (in order) as long as one of them is active.
+  const cleanList=(l,def,which)=>{
     if(!Array.isArray(l))return def;
-    const out=[],ids=new Set();
+    const out=[],ids=new Set();let bad=0;
     for(const r of l){
-      if(!r||typeof r!=='object'||typeof r.id!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(r.id)||ids.has(r.id))return def;
-      if(typeof r.brand!=='string'||typeof r.courier!=='string'||!r.brand.trim()||!r.courier.trim())return def;
+      if(!r||typeof r!=='object'||typeof r.id!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(r.id)||ids.has(r.id)||typeof r.brand!=='string'||typeof r.courier!=='string'||!r.brand.trim()||!r.courier.trim()){bad++;continue;}
       ids.add(r.id);out.push({id:r.id,brand:r.brand.trim(),courier:r.courier.trim(),active:r.active!==false});
     }
-    return out.some(r=>r.active)?out:def;
+    if(!out.some(r=>r.active))return def;
+    dropped[which]=bad;return out;
   };
   const ok=raw&&typeof raw==='object'&&!Array.isArray(raw);
-  const d=ok?cleanList(raw.dispatched,defD):defD,r=ok?cleanList(raw.returns,defR):defR;
+  const d=ok?cleanList(raw.dispatched,defD,'dispatched'):defD,r=ok?cleanList(raw.returns,defR,'returns'):defR;
   // `repaired` says which list was NOT taken from the stored doc (so the Settings tab can say so instead of repairing silently).
   const repaired={dispatched:ok&&d===defD,returns:ok&&r===defR};
   const rev=ok&&Number.isInteger(raw.rev)&&raw.rev>=0?raw.rev:0;
-  return {dispatched:d,returns:r,aliases:ok?_fulfillCleanAliases(raw.aliases):_fulfillCleanAliases(null),rev,fromDefaults:!ok||(d===defD&&r===defR),repaired};
+  return {dispatched:d,returns:r,aliases:ok?_fulfillCleanAliases(raw.aliases):_fulfillCleanAliases(null),rev,fromDefaults:!ok||(d===defD&&r===defR),repaired,dropped};
 }
 function _fulfillCfg(){return fulfillNormSettings(_fulfillSettings.doc);}
 // Follow aliases (a chain OLD→NEW→NEWER resolves to the latest). Loop-safe.
@@ -530,7 +535,7 @@ function fulfillMergeRows(saved,template,aliases){
   return saved.concat(template.filter(r=>!seen.has(k(r))));
 }
 // Courier colours: known couriers keep theirs; any other gets a stable colour from its name.
-const _FULFILL_COURIER_PALETTE=['#5B3FA0','#2F7D32','#A21CAF','#475569','#D14D72','#4D7C0F'];
+const _FULFILL_COURIER_PALETTE=['#9569D3','#389440','#CF59CF','#697C96','#D65C85','#6E9325'];
 function fulfillCourierColor(name){
   const n=String(name==null?'':name).trim();
   const known=Object.prototype.hasOwnProperty.call(_FULFILL_COURIER_COLORS,n.toUpperCase())?_FULFILL_COURIER_COLORS[n.toUpperCase()]:null;
@@ -582,7 +587,7 @@ function fulfillRecordRename(aliases,kind,oldName,newName){
 }
 // New aliases after saving `work` over `base` (both validated lists). A brand / courier text is only aliased when no
 // other row still uses the old text and the old text did not go to two different places.
-function fulfillComputeAliases(base,work,aliases){
+function fulfillComputeAliases(base,work,aliases,skipped){
   const out={brand:_fulfillNM(aliases.brand),courier:_fulfillNM(aliases.courier)};
   for(const kind of ['brand','courier']){
     const pairs=_fulfillNM();
@@ -596,9 +601,10 @@ function fulfillComputeAliases(base,work,aliases){
       }
     }
     for(const k of Object.keys(pairs)){
-      const p=pairs[k];if(p.conflict)continue;
+      const p=pairs[k];
+      if(p.conflict){if(skipped)skipped.push({kind,from:p.from,to:p.to,why:'conflict'});continue;}
       const stillUsed=['dispatched','returns'].some(list=>work[list].some(w=>fulfillKey(w[kind])===k&&!(fulfillKey(p.to)===k)));
-      if(stillUsed)continue;
+      if(stillUsed){if(skipped)skipped.push({kind,from:p.from,to:p.to,why:'used'});continue;}
       fulfillRecordRename(out,kind,p.from,p.to);
     }
   }
@@ -618,6 +624,15 @@ async function _fulfillLoadSettings(){
 
 
 // ── Settings tab UI ──────────────────────────────────────────────────
+// One line above Record Day for the three people who can fix it; nobody else is told.
+function _fulfillCfgWarn(){
+  if(!_fulfillCanSettings())return '';
+  const c=_fulfillCfg(),bits=[];
+  if(_fulfillSettings.error)bits.push('the saved rows could not be read');
+  if(c.repaired.dispatched||c.repaired.returns)bits.push('a saved list was damaged or empty, so built-in rows are used');
+  if(c.dropped.dispatched||c.dropped.returns)bits.push((c.dropped.dispatched+c.dropped.returns)+' damaged saved row(s) were ignored');
+  return bits.length?`<div role="status" style="margin-bottom:10px;font-size:14px;color:var(--accent-warning)">Row settings: ${_fulfillEsc(bits.join('; '))}. Open Settings to check.</div>`:'';
+}
 function _fulfillSetStart(){
   if(_fulfillSetWork)return _fulfillSetWork;
   const cfg=_fulfillCfg();
@@ -641,11 +656,11 @@ function _fulfillSetRowHTML(list,r,i,n){
   const inp=(field,max,label,val)=>`<label style="display:block;flex:1;min-width:120px"><span style="font-size:12px;color:var(--muted)">${label} <span id="fs-cnt-${L}-${id}-${field}">${String(val).length}/${max}</span></span>
     <input type="text" value="${_fulfillEsc(val)}" maxlength="${max}" ${arch?'disabled':''} aria-label="${label}" oninput="window.fulfillSetInput('${L}','${id}','${field}',this)"
       style="width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--border);border-radius:7px;font-size:16px;background:var(--surface-2);color:var(--text);font-family:inherit;box-sizing:border-box"></label>`;
-  const btn=(label,fn,dis,extra)=>`<button class="btn-sm" style="min-height:36px;${extra||''}" ${dis?'disabled':''} onclick="${fn}">${label}</button>`;
+  const btn=(label,fn,dis,extra)=>`<button class="btn-sm" style="min-height:44px;${extra||''}" ${dis?'disabled':''} onclick="${fn}">${label}</button>`;
   const strip=confirming?`<div role="alert" style="margin-top:8px;padding:8px 10px;border:1px solid var(--accent-urgent);border-radius:7px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px">
       <span style="flex:1;min-width:160px">Delete this row? Saved days keep it.</span>
-      <button class="btn-sm" style="background:var(--accent-urgent);color:var(--on-dark)" onclick="window.fulfillSetDelete('${L}','${id}',true)">Yes, delete</button>
-      <button class="btn-sm" onclick="window.fulfillSetDelete('${L}','${id}',false)">Keep it</button></div>`:'';
+      <button class="btn-sm" style="min-height:44px;background:var(--accent-urgent);color:var(--on-dark)" onclick="window.fulfillSetDelete('${L}','${id}',true)">Yes, delete</button>
+      <button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetDelete('${L}','${id}',false)">Keep it</button></div>`:'';
   return `<div class="fs-row" data-row="${id}" style="padding:10px 0;border-top:1px solid var(--border);${arch?'opacity:.6':''}">
     <div style="display:flex;gap:8px;flex-wrap:wrap">${inp('brand',FULFILL_BRAND_MAX,'Brand',r.brand)}${inp('courier',FULFILL_COURIER_MAX,'Courier',r.courier)}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center">
@@ -656,27 +671,44 @@ function _fulfillSetRowHTML(list,r,i,n){
       ${arch?'<span style="font-size:13px;color:var(--muted)">Archived</span>':''}${isNew?'<span style="font-size:13px;color:var(--muted)">New</span>':''}
     </div>${strip}</div>`;
 }
+function fulfillSkippedMessage(n){
+  const lbl=n.kind==='brand'?'brand':'courier';
+  return n.why==='conflict'
+    ?`The ${lbl} '${n.from}' was renamed to different names in different rows, so no history merge was recorded. Give those rows the same new name to merge.`
+    :`The ${lbl} '${n.from}' was renamed to '${n.to}' here, but another row still uses '${n.from}', so Analytics will show them as separate lines. Rename the other row too to merge them.`;
+}
+// rows (working copy) still using a skipped rename's old text, as "Dispatched row 2" labels
+function _fulfillSkippedRows(n,src){
+  const out=[];
+  [['dispatched','Dispatched'],['returns','Returns']].forEach(([l,lab])=>src[l].forEach((r,i)=>{if(fulfillKey(r[n.kind])===fulfillKey(n.from)&&fulfillKey(n.from)!==fulfillKey(n.to))out.push(`${lab} row ${i+1}`);}));
+  return out;
+}
+function _fulfillTouch(){
+  if(_fulfillSetNotice){_fulfillSetNotice=null;const e=document.getElementById('fs-notice');if(e)e.style.display='none';}
+}
 function _renderFulfillSettings(){
   if(!_fulfillCanSettings())return '<div class="empty">Settings are restricted to owners and the operations manager.</div>';
   const w=_fulfillSetStart();
   const cfgNow=_fulfillCfg();
   const notice=[];
+  const sk=(_fulfillSetNotice||[]).map((n,i)=>{const rows=_fulfillSkippedRows(n,w);return `<div style="margin-top:6px">${_fulfillEsc(fulfillSkippedMessage(n))}${rows.length?` <span style="color:var(--muted)">(${_fulfillEsc(rows.join(', '))})</span> <button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetApplyRename(${i})">Rename ${rows.length>1?'those rows':'that row'} to ${_fulfillEsc(n.to)}</button>`:''}</div>`;}).join('');
   if(_fulfillSettings.error)notice.push('The saved rows could not be read ('+_fulfillEsc(_fulfillSettings.error)+'), so the built-in rows are shown. Saving will replace them.');
-  ['dispatched','returns'].forEach(l=>{if(cfgNow.repaired[l])notice.push((l==='returns'?'Returns':'Dispatched')+' rows: the stored list was missing, damaged or had no active row, so the built-in rows are used until you save.');});
+  ['dispatched','returns'].forEach(l=>{const nm=l==='returns'?'Returns':'Dispatched';if(cfgNow.repaired[l])notice.push(nm+' rows: the stored list was missing, damaged or had no active row, so the built-in rows are used until you save.');else if(cfgNow.dropped[l])notice.push(nm+' rows: '+cfgNow.dropped[l]+' damaged stored row(s) were ignored; the rest are shown. Saving writes the cleaned list.');});
   const card=(list,title,accent)=>`<div class="card" style="margin-bottom:12px">
     <div class="card-title" style="border-bottom:none;margin-bottom:4px;color:${accent};font-size:14px">${title}</div>
     <div id="fs-rows-${list}">${w[list].map((r,i)=>_fulfillSetRowHTML(list,r,i,w[list].length)).join('')}</div>
     <div style="margin-top:10px"><button class="btn-outline" onclick="window.fulfillSetAdd('${list}')">+ Add row</button></div>
     <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:8px"><div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">Record Day preview</div>
       <ol id="fs-prev-${list}" style="margin:6px 0 0 18px;padding:0;font-size:14px">${_fulfillSetPreview(list)}</ol></div></div>`;
-  return `${notice.length?`<div class="card" role="alert" style="margin-bottom:12px;border-left:3px solid var(--accent-warning);font-size:14px">${notice.map(n=>'<div>'+n+'</div>').join('')}</div>`:''}<div style="font-size:15px;margin-bottom:12px;color:var(--muted)">Choose the brand and courier rows Record Day offers. Reorder them, add, rename, archive or delete. Only owners and the operations manager can change this.</div>
+  return `${sk?`<div class="card" id="fs-notice" role="alert" style="margin-bottom:12px;border-left:3px solid var(--accent-warning);font-size:14px"><div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1;font-weight:600">Some renames were not merged in Analytics</div><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetDismissNotice()">Dismiss</button></div>${sk}</div>`:''}${notice.length?`<div class="card" role="alert" style="margin-bottom:12px;border-left:3px solid var(--accent-warning);font-size:14px">${notice.map(n=>'<div>'+n+'</div>').join('')}</div>`:''}<div style="font-size:15px;margin-bottom:12px;color:var(--muted)">Choose the brand and courier rows Record Day offers. Reorder them, add, rename, archive or delete. Only owners and the operations manager can change this.</div>
     <div id="fs-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start">
       ${card('dispatched','DISPATCHED ROWS','var(--accent-success)')}${card('returns','RETURNS ROWS','var(--accent-urgent)')}</div>
     <div class="card" style="margin-bottom:12px;font-size:14px;color:var(--muted);line-height:1.5">
-      Renaming a brand or courier keeps history merged: Analytics shows the old and the new name as one. Saved days, the Log, the PDF and WhatsApp show exactly what was recorded, and no saved day is rewritten. Archiving or deleting a row only changes new and edited days; an old day opened for editing still shows the rows it recorded.</div>
+      Renaming a brand or courier keeps history merged: Analytics shows the old and the new name as one. Saved days, the Log, the PDF and WhatsApp show exactly what was recorded, and no saved day is rewritten. The Excel export of the Log keeps the names exactly as they were recorded (it is a record of what was entered, so it is not renamed). Archiving or deleting a row only changes new and edited days; an old day opened for editing still shows the rows it recorded.</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
       <button class="btn-primary" id="fs-save" style="min-width:160px" onclick="window.fulfillSetSave()">Save changes</button>
       <button class="btn-outline" onclick="window.fulfillSetReset()">Reset</button>
+      ${_fulfillSetResetAsk?`<span role="alert" style="display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px;padding:6px 8px;border:1px solid var(--accent-warning);border-radius:7px"><span>Discard unsaved changes?</span><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetReset(true)">Discard</button><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetResetCancel()">Keep editing</button></span>`:''}
       <span id="fs-dirty" style="font-size:13px;font-weight:700;color:var(--accent-warning);${_fulfillSetDirty()?'':'display:none'}">Unsaved changes</span></div>`;
 }
 function _fulfillSetRerender(){
@@ -687,6 +719,7 @@ function _fulfillSetFind(list,id){const w=_fulfillSetStart();const l=w[list==='r
 window.fulfillSetInput=function(list,id,field,el){
   if(!_fulfillCanSettings())return;
   const {l,i}=_fulfillSetFind(list,id);if(i<0||(field!=='brand'&&field!=='courier'))return;
+  _fulfillTouch();
   l[i][field]=el.value;
   const max=field==='brand'?FULFILL_BRAND_MAX:FULFILL_COURIER_MAX;
   const c=document.getElementById(`fs-cnt-${list}-${id}-${field}`);if(c)c.textContent=String(el.value.length)+'/'+max;
@@ -697,20 +730,21 @@ window.fulfillSetMove=function(list,id,dir){
   if(!_fulfillCanSettings())return;
   const {l,i}=_fulfillSetFind(list,id),j=i+(dir<0?-1:1);
   if(i<0||j<0||j>=l.length)return;
+  _fulfillTouch();
   const t=l[i];l[i]=l[j];l[j]=t;_fulfillSetRerender();
 };
 window.fulfillSetArchive=function(list,id){
   if(!_fulfillCanSettings())return;
   const {l,i}=_fulfillSetFind(list,id);if(i<0)return;
   if(l.filter(r=>r.active!==false).length<=1)return showToast('Keep at least one active row in this list.',true);
-  l[i].active=false;_fulfillSetRerender();
+  _fulfillTouch();l[i].active=false;_fulfillSetRerender();
 };
 window.fulfillSetRestore=function(list,id){
   if(!_fulfillCanSettings())return;
   const {l,i}=_fulfillSetFind(list,id);if(i<0)return;
   const k=fulfillKey(l[i].brand)+'|'+fulfillKey(l[i].courier);
   if(l.some(r=>r.active!==false&&r.id!==id&&fulfillKey(r.brand)+'|'+fulfillKey(r.courier)===k))return showToast('An active row already has this brand and courier.',true);
-  l[i].active=true;_fulfillSetRerender();
+  _fulfillTouch();l[i].active=true;_fulfillSetRerender();
 };
 // Delete = first-class on every row. confirm===undefined asks; true deletes; false cancels.
 window.fulfillSetDelete=function(list,id,confirm){
@@ -720,7 +754,7 @@ window.fulfillSetDelete=function(list,id,confirm){
   if(confirm===false){_fulfillSetConfirm=null;return _fulfillSetRerender();}
   if(l[i].active!==false&&l.filter(r=>r.active!==false).length<=1)return showToast('Keep at least one active row in this list.',true);
   if(confirm!==true){_fulfillSetConfirm={list:L,id};return _fulfillSetRerender();}
-  l.splice(i,1);delete _fulfillSetWork.isNew[id];_fulfillSetConfirm=null;_fulfillSetRerender();
+  _fulfillTouch();l.splice(i,1);delete _fulfillSetWork.isNew[id];_fulfillSetConfirm=null;_fulfillSetRerender();
 };
 window.fulfillSetAdd=function(list,afterId){
   if(!_fulfillCanSettings())return;
@@ -728,9 +762,24 @@ window.fulfillSetAdd=function(list,afterId){
   const {l,i}=_fulfillSetFind(L,afterId||'');
   const id='r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   l.splice(afterId&&i>=0?i+1:l.length,0,{id,brand:afterId&&i>=0?l[i].brand:'',courier:'',active:true});
-  _fulfillSetWork.isNew[id]=true;_fulfillSetRerender();
+  _fulfillTouch();_fulfillSetWork.isNew[id]=true;_fulfillSetRerender();
 };
-window.fulfillSetReset=function(){_fulfillSetWork=null;_fulfillSetConfirm=null;_fulfillSetRerender();};
+window.fulfillSetReset=function(confirm){
+  if(!_fulfillCanSettings())return;
+  if(confirm!==true&&_fulfillSetDirty()){_fulfillSetResetAsk=true;return _fulfillSetRerender();}
+  _fulfillSetWork=null;_fulfillSetConfirm=null;_fulfillSetResetAsk=false;_fulfillSetRerender();
+};
+window.fulfillSetResetCancel=function(){_fulfillSetResetAsk=false;_fulfillSetRerender();};
+window.fulfillSetDismissNotice=function(){_fulfillSetNotice=null;_fulfillSetRerender();};
+// Apply a skipped rename to EVERY row (working copy, both lists, archived too) still using the old text; saving then records the alias.
+window.fulfillSetApplyRename=function(i){
+  if(!_fulfillCanSettings())return;
+  const n=(_fulfillSetNotice||[])[i];if(!n)return;
+  const w=_fulfillSetStart();let c=0;
+  ['dispatched','returns'].forEach(l=>w[l].forEach(r=>{if(fulfillKey(r[n.kind])===fulfillKey(n.from)){r[n.kind]=n.to;c++;}}));
+  _fulfillSetNotice=null;_fulfillSetRerender();
+  showToast(c?`${c} row(s) renamed to '${n.to}' in the working copy. Save to merge the history.`:'No other rows use that name.',!c);
+};
 window.fulfillSetSave=async function(){
   if(!_fulfillCanSettings())return showToast('Not allowed.',true);
   const w=_fulfillSetStart();
@@ -738,7 +787,8 @@ window.fulfillSetSave=async function(){
   if(!v.ok)return showToast(v.errors[0],true);
   if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return showToast('Saving the rows needs a connection. Nothing was saved; your changes are kept here.',true);
   const cfg=_fulfillCfg();
-  const aliases=fulfillComputeAliases(cfg,v.value,cfg.aliases);
+  const skipped=[];
+  const aliases=fulfillComputeAliases(cfg,v.value,cfg.aliases,skipped);
   const payload={v:1,dispatched:v.value.dispatched,returns:v.value.returns,aliases,rev:cfg.rev+1,updatedAt:Date.now(),updatedBy:session.name,updatedByU:session.u};
   const ref=doc(db,'fulfillment_settings','rows');
   const btn=document.getElementById('fs-save');if(btn)btn.disabled=true;
@@ -754,7 +804,9 @@ window.fulfillSetSave=async function(){
     const c2=_fulfillCfg();
     _fulfillActiveRows={d:fulfillTemplate(c2,'d'),r:fulfillTemplate(c2,'r')};
     try{logActivity('Fulfilment settings updated',`Courier rows saved (rev ${payload.rev})`);}catch(_){}
-    showToast('Settings saved ✓');
+    _fulfillSetNotice=skipped.length?skipped:null;_fulfillSetResetAsk=false;
+    if(skipped.length)showToast('Settings saved. '+fulfillSkippedMessage(skipped[0])+(skipped.length>1?' (+'+(skipped.length-1)+' more, see the Settings tab)':''),true);
+    else showToast('Settings saved ✓');
     _fulfillSetRerender();
     if(_fulfillTab==='entry'){const b=document.getElementById('fulfill-body');if(b)b.innerHTML=_renderFulfillEntry();}
   }catch(e){
@@ -1613,6 +1665,7 @@ function _renderFulfillEntry(){
   // up any brand/courier the current template has and the saved day doesn't —
   // e.g. a courier added after that day was recorded — as blank trailing rows,
   // so the entry form always offers every current courier going forward.
+  const cw=_fulfillCfgWarn();
   // The template is the ACTIVE rows of Settings (built-in rows until someone saves any); a saved day keeps its own rows first.
   const cfg=_fulfillCfg();
   _fulfillEntryRev=existing?null:cfg.rev;
@@ -1656,7 +1709,7 @@ function _renderFulfillEntry(){
     </table></div>
   </div>`;
 
-  return `<div class="card" style="margin-bottom:12px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+  return `${cw}<div class="card" style="margin-bottom:12px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
       <div class="field" style="flex:1;min-width:180px">
         <label>Report date</label>
         <input type="date" id="fd-date" value="${date}" max="${_fulfillToday()}" onchange="window.loadFulfillDate()">
