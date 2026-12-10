@@ -9529,7 +9529,7 @@ name. Each fix was undone once and a named assertion failed — B 31 undos, A 22
 - [ ] **The Cloudinary keys** (M1's checklist), so a receipt can be attached.
 - [ ] **A first look on a real screen** — nobody has.
 
-## PostEx status freshness (10 Dec 2026, branch `postex-reconcile`; Phases 1 and 2, server side only)
+## PostEx status freshness (10 Dec 2026, branch `postex-reconcile`, MERGED into main 10 Dec 2026 (merge commit b62736e); Phases 1 and 2, server side only)
 
 Problem (verified by earlier read-only investigations, 10 Dec 2026): `postex-sync-background` only re-fetches the last 14 days, so a parcel still not final after that kept an outdated status (about 1,160 of 2,371 non-final parcels in `postex_orders`), and `syncRange` never checked the HTTP status, so a 401/429/5xx or a non-JSON body read as "0 rows" and `last_run` still looked like a success. **Built and tested against fakes only: nothing has run against live PostEx or live Firestore.**
 
