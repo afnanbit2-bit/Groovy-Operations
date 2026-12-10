@@ -67,7 +67,7 @@ exports.handler = async function (event) {
       try { const agg = await db.collection("postex_orders").count().get(); allCount = agg.data().count; } catch (e) {}
       return { statusCode: 200, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...c, collectionTotal: allCount }, null, 2) };
     }
-    const docId = q.payments ? "payments_run" : "last_run";
+    const docId = q.reconcile ? "reconcile_report" : q.health ? "health" : q.payments ? "payments_run" : "last_run";
     const snap = await getDb().collection("postex_sync_meta").doc(docId).get();
     const data = snap.exists ? snap.data() : { note: `No ${docId} yet.` };
     return { statusCode: 200, headers: { "Content-Type": "application/json" }, body: JSON.stringify(data, null, 2) };
