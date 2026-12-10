@@ -84,7 +84,8 @@ function mkEnv(o){
     }
     throw new Error('transaction kept conflicting');
   };
-  const ls={};
+  // Auto-receive is ON by default now (Dec 2026); the older assertions describe the two-step flow, so they run with this device switched OFF unless a test says otherwise.
+  const ls=o.autoDefault?{}:{'groovy-wrt-auto':'0'};
   const E=parcels._mkEnv({store,session:o.session||UMAIR,fail:o.fail,src:o.pdSrc,globals:Object.assign({
     runTransaction,doc:(db,...p)=>({path:p.join('/'),kind:'doc'}),logActivity:(a,d)=>{(E.acts=E.acts||[]).push([a,d]);},
     localStorage:{getItem:k=>ls[k]===undefined?null:ls[k],setItem:(k,v)=>{ls[k]=String(v);}}},o.globals||{})});
@@ -210,7 +211,7 @@ async function checks(src,pdSrc){
     await E.scan('221596');o['scan by order number that LOOKS like a CN (6 digits): tries the CN first, then the order refs']=E.rs()==='ready'&&E.R('_wrt.rs.cn')===CN_6DIG;
     E.R('wrtClear()');
     // a split order: the order number matches two returned parcels
-    await E.scan('6020');o['scan by order number held by two returned parcels: refused, scan the CN']=E.rs()==='error'&&E.text().indexOf('More than one parcel')>-1;
+    await E.scan('6020');o['scan by order number held by two returned parcels: CHANGED ON PURPOSE (label scan) - both parcels are shown to pick from, nothing is guessed or written']=E.rs()==='choose'&&E.R('_wrt.rs.cands.length')===2&&E.text().indexOf('More than one parcel has this order number')>-1&&E.hook.commits===0;
   });
   await sec('auto',async()=>{const E=await env();await E.mount();
     E.id('wrt-auto').checked=true;E.dom.dispatch(E.id('wrt-auto'),'change');
@@ -219,6 +220,7 @@ async function checks(src,pdSrc){
     o['auto-receive: an ordinary returned parcel is received by the scan alone']=E.hook.commits===1&&!!E.store['courier_returns/'+CN_ORD]&&E.rs()==='saved';
     await E.scan(CN_DEN);
     o['auto-receive: a denim parcel is NEVER auto-received (it needs its per-line form)']=E.rs()==='ready'&&E.R('_wrt.rs.denim')===true&&E.hook.commits===1;
+    E.R('wrtClear()'); // CHANGED ON PURPOSE (fast scan): a card that needs a decision (the denim form) is no longer replaced by the next scan, so it is dismissed first
     await E.scan(CN_DELIV);
     o['auto-receive: a parcel PostEx does not show as returned is NEVER auto-received']=E.rs()==='ready'&&E.R('_wrt.rs.mmNeeded')===true&&E.hook.commits===1;
   });
@@ -287,7 +289,8 @@ async function checks(src,pdSrc){
   await sec('offline',async()=>{const E=await env();await E.mount();await E.scan(CN_ORD);
     E.a.ctx.navigator.onLine=false;const r=await E.R('wrtSave()');
     o['offline: Receive is refused out loud, nothing is written']=r.code==='offline'&&E.hook.commits===0&&E.text().indexOf('No connection')>-1;
-    const reads=JSON.stringify(E.log.reads);await E.scan(CN_DEN);
+    const reads=JSON.stringify(E.log.reads);E.R('wrtClear()'); // CHANGED ON PURPOSE: the ready card above is dismissed first (a card waiting for a decision is not replaced by a scan)
+    await E.scan(CN_DEN);
     o['offline: a scan is refused without reading anything']=E.rs()==='error'&&JSON.stringify(E.log.reads)===reads;
     E.a.ctx.navigator.onLine=true;E.R('wrtClear()');await E.scan(CN_ORD);await E.R('wrtSave()');await settle();
     E.a.ctx.navigator.onLine=false;const c0=E.hook.commits;const rv=await E.R('wrtVoid("'+CN_ORD+'","a reason")');
@@ -301,7 +304,7 @@ async function checks(src,pdSrc){
     await E.scan(CN_DEN);await E.R('wrtSave()');await settle();
     await E.scan(CN_ORD);await E.R('wrtSave()');await settle();
     E.R('_wrt.tab="recv"');E.R('_wrtPaint()');
-    o['received list: both rows are there with who and when, a Denim chip on the denim one']=E.rows().length===2&&E.text().indexOf('by Umair')>-1&&E.dom.byClass(E.dom.main,'wrt-chip-denim').length===1;
+    o['received list: both rows are there with who and when, a Denim chip on the denim one']=E.rows().length===2&&E.text().indexOf('by Umair')>-1&&E.dom.byClass(E.id('wrt-list'),'wrt-chip-denim').length===1; // CHANGED ON PURPOSE: counted inside the list (the Just received list also carries a chip)
     let r=await E.R('wrtVoid("'+CN_ORD+'","ab")');o['void: a reason of 3+ characters is required']=r.code==='reason'&&E.store['courier_returns/'+CN_ORD].status==='received';
     r=await E.R('wrtVoid("'+CN_ORD+'","scanned by mistake")');await settle();
     const v=E.store['courier_returns/'+CN_ORD];
@@ -343,6 +346,123 @@ async function checks(src,pdSrc){
     const E3=await env({store:St});await E3.mount();E3.R('_wrt.tab="recv"');E3.R('_wrt.rf="all"');E3.R('_wrtPaint()');
     o['hostile: a stored name and note in the Received list are text']=E3.text().indexOf(HOSTILE)>-1&&E3.dom.all(E3.dom.main,n=>n.tagName==='IMG').length===0;
   });
+
+  // ── fast scanning (Dec 2026): preloaded registry, parallel reads, queued scans, items card, running list
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  const lat=(E,L)=>{const c=E.a.ctx,n={reads:0,tx:0};const g=c.getDoc,gs=c.getDocs,rt=c.runTransaction;
+    c.getDoc=async(...a)=>{n.reads++;await sleep(L);return g(...a);};c.getDocs=async(...a)=>{n.reads++;await sleep(L);return gs(...a);};
+    c.runTransaction=async(db,fn)=>{n.tx++;const r=await rt(db,async tx=>fn({get:async x=>{await sleep(L);return tx.get(x);},set:(...a)=>tx.set(...a),update:(...a)=>tx.update(...a)}));await sleep(L);return r;};return n;};
+  const until=async(f,max)=>{for(let i=0;i<(max||300);i++){if(f())return true;await sleep(4);}return false;};
+  await sec('fast-pure',async()=>{const E=await env();const r=c=>E.R(c);
+    o['clean: a label scan "#218139", "218139" + a carriage return, spaces and stray control characters all give the same code']=r('wrtScanClean("#218139")')==='218139'&&r('wrtScanClean("218139\\r\\n")')==='218139'&&r('wrtScanClean("\\u0002 2055 0870 009100 \\u0003")')==='20550870009100'&&r('wrtScanClean(null)')==='';
+    const it=r('wrtItemsFromDetail("Classic Hoodie | Mocha Brown / XL (GH052-XL), Qty=1")');
+    o['items from the PostEx order text: title, SKU and quantity, several items one after another']=it.length===1&&it[0].title==='Classic Hoodie | Mocha Brown / XL'&&it[0].sku==='GH052-XL'&&it[0].qty===1&&r('wrtItemsFromDetail("A (X-1), Qty=2, B | red (Y-2), Qty=1")').length===2&&r('wrtItemsFromDetail("no sku here")').length===0;
+    o['log: the running list keeps the newest 10']=(()=>{for(let i=0;i<12;i++)E.R('_wrtLogAdd({state:"received",cn:"C'+i+'",at:1})');return E.R('_wrt.log.length')===10&&E.R('_wrt.log[0].cn')==='C11';})();
+  });
+  await sec('fast-label',async()=>{const E=await env();await E.mount();
+    await E.scan('\u0002#6010\r');o['label scan: "#6010" with scanner characters resolves the parcel (from the loaded list, no PostEx read for the order)']=E.rs()==='ready'&&E.R('_wrt.rs.cn')===CN_ORD;
+    E.R('wrtClear()');
+    await E.scan(' 2055 0870 009100 ');o['label scan: the CN with spaces resolves too']=E.rs()==='ready'&&E.R('_wrt.rs.cn')===CN_ORD;
+    E.R('wrtClear()');
+    await E.scan('6020');
+    o['order with two parcels: both are listed with their CN and items, and nothing is written']=E.rs()==='choose'&&E.text().indexOf(CN_SPLIT_TEE)>-1&&E.text().indexOf(CN_SPLIT_DEN)>-1&&E.text().indexOf('Effortless Tee')>-1&&E.hook.commits===0;
+    E.dom.click(E.btn('This one'));await settle();
+    o['order with two parcels: picking one carries on with that CN only']=E.rs()==='ready'&&['20550870009144','20550870009155'].indexOf(E.R('_wrt.rs.cn'))>-1;
+  });
+  await sec('fast-auto',async()=>{const E=await env({autoDefault:true});await E.mount();
+    o['auto-receive is ON by default on a device that never chose']=E.R('_wrtAuto()')===true&&E.id('wrt-auto').checked===true;
+    await E.scan(CN_ORD);
+    o['auto default: an ordinary returned parcel is received by the scan alone (one transaction, then the big banner and the next scan box)']=E.hook.commits===1&&E.rs()==='saved'&&E.text().indexOf('Scan the next box')>-1;
+    await E.scan(CN_DEN);o['auto default: denim is never auto-received']=E.rs()==='ready'&&E.R('_wrt.rs.denim')===true&&E.hook.commits===1;
+    E.R('wrtClear()');await E.scan(CN_DELIV);o['auto default: a parcel PostEx does not show as returned is never auto-received']=E.rs()==='ready'&&E.R('_wrt.rs.mmNeeded')===true&&E.hook.commits===1;
+    // Enter confirms the warning, a second Enter receives
+    E.dom.dispatch(E.input(),'keydown',{key:'Enter'});await settle();
+    o['mismatch by keyboard: the first Enter confirms "the box is here" (nothing written), the second receives it flagged']=E.R('_wrt.rs.mmOk')===true&&E.hook.commits===1&&E.text().indexOf('Receive (Enter)')>-1;
+    E.dom.dispatch(E.input(),'keydown',{key:'Enter'});await settle();
+    o['mismatch by keyboard: after the confirm Enter receives it, flagged statusMismatch']=E.hook.commits===2&&E.store['courier_returns/'+CN_DELIV]&&E.store['courier_returns/'+CN_DELIV].statusMismatch===true;
+    await E.scan('99999999999999');o['auto default: an unknown CN is never auto-received (it needs a note)']=E.rs()==='notfound'&&E.hook.commits===2;
+    E.R('wrtClear()');
+    await E.scan(CN_ORD);o['auto default: an already received parcel writes nothing']=E.rs()==='already'&&E.hook.commits===2;
+    // a voided earlier receipt: the person decides, no silent receive again
+    await E.R('wrtVoid("'+CN_ORD+'","scanned by mistake")');await settle();const c=E.hook.commits;
+    await E.scan(CN_ORD);o['auto default: a parcel whose earlier receipt was voided is NOT auto-received again']=E.rs()==='ready'&&E.hook.commits===c;
+    const E2=await env({autoDefault:true});E2.ls['groovy-wrt-auto']='0';await E2.mount();await E2.scan(CN_ORD);
+    o['auto default: a device switched OFF stays two-step']=E2.R('_wrtAuto()')===false&&E2.rs()==='ready'&&E2.hook.commits===0;
+  });
+  await sec('fast-trips',async()=>{
+    const L=35,trips=async(E,fn)=>{const t0=Date.now();await fn();return(Date.now()-t0)/L;};
+    const E=await env({autoDefault:true});await E.mount();const n=lat(E,L);
+    const i=E.input();i.value=CN_ORD;
+    const t=await trips(E,async()=>{E.dom.dispatch(i,'keydown',{key:'Enter'});await until(()=>E.rs()==='saved');});
+    o['round trips: a listed ordinary parcel is received in 4 sequential round trips or fewer (was 7: PostEx, 2 receipts, order, lines, transaction read, commit)']=E.rs()==='saved'&&t<4.9;
+    o['round trips: it read ONLY the 2 receipts, the order and its lines (4 reads, PostEx not read: the list had it) and ran one transaction']=n.reads===4&&n.tx===1;
+    const E2=await env({autoDefault:true});await E2.mount();lat(E2,L);E2.R('_wrt.aw.rows=[]');
+    const i2=E2.input();i2.value=CN_ORD;
+    const t2=await trips(E2,async()=>{E2.dom.dispatch(i2,'keydown',{key:'Enter'});await until(()=>E2.rs()==='saved');});
+    o['round trips: a parcel NOT on the list needs 5 (PostEx and both receipts together, order, lines, transaction)']=E2.rs()==='saved'&&t2<5.9;
+    const E3=await env({autoDefault:true});await E3.mount();lat(E3,L);const i3=E3.input();i3.value=CN_DEN;
+    const t3=await trips(E3,async()=>{E3.dom.dispatch(i3,'keydown',{key:'Enter'});await until(()=>E3.rs()==='ready');});
+    o['round trips: a denim parcel is ready for its per-line form in 2 (was 5)']=E3.rs()==='ready'&&t3<2.9;
+    // the registry is preloaded when the tab opens: a scan never starts a registry read
+    const E4=await env({autoDefault:true});await E4.mount();const before=E4.log.reads.project_denim_products;await E4.scan(CN_ORD);
+    o['preload: the Denim registry was read when the tab opened and a scan does not read it again']=before===1&&E4.log.reads.project_denim_products===1&&E4.R('_wrt.den.state')==='ok';
+    // the same order scanned again (a sibling CN, a second look) comes from the session cache
+    const r0=E4.log.reads.shopify_line_items;await E4.R('wrtOrderLines({orderRefNumber:"#6010"})');
+    o['preload: the order lines of a parcel already looked up are kept for the session (no second read)']=E4.log.reads.shopify_line_items===r0;
+  });
+  await sec('fast-nopatch',async()=>{const E=await env({autoDefault:true});await E.mount();
+    const rows0=E.rows(),keep=rows0.filter(r=>r.getAttribute('data-cn')!==CN_ORD)[0];const pe=E.log.reads.postex_orders,cr=E.log.reads.courier_returns,sc=E.id('wrt-scan');
+    await E.scan(CN_ORD);
+    o['after a receive nothing is re-read: the awaiting list and the received list are not queried again']=E.log.reads.postex_orders===pe&&E.hook.commits===1;
+    o['after a receive only ITS row leaves the list (the other rows are the same elements, not rebuilt) and the tiles and tab count move']=E.rows().length===rows0.length-1&&E.rows().indexOf(keep)>-1&&/Awaiting\s*\(8\)/.test(E.text())&&E.rows().every(r=>r.getAttribute('data-cn')!==CN_ORD);
+    o['the scan box is the same element after a receive: never rebuilt, so typing is never cut off']=E.input()===sc;
+  });
+  await sec('fast-focus',async()=>{const E=await env({autoDefault:true});await E.mount();const i=E.input();
+    i.value=CN_ORD;E.dom.dispatch(i,'keydown',{key:'Enter'});
+    o['scan box: emptied the moment Enter is pressed (the next code can be typed while this one is still being checked)']=i.value===''&&E.R('_wrt.scanText')==='';
+    await settle();
+    o['scan box: has focus after the scan and after the receive']=E.a.ctx.document.__active===i;
+    E.dom.click(E.btn('Find'));o['scan box: an empty Find press does nothing and keeps focus']=E.a.ctx.document.__active===i;
+  });
+  await sec('fast-queue',async()=>{
+    const E=await env({autoDefault:true});await E.mount();const n=lat(E,25);const i=E.input();
+    const go=v=>{i.value=v;E.dom.dispatch(i,'keydown',{key:'Enter'});};
+    const b0=E.log.reads.courier_returns;
+    go(CN_ORD);go(CN_ORD);               // the same box twice at once
+    go('#6001');                          // a denim parcel while the first is still being saved
+    await until(()=>E.rs()==='ready'&&!!E.store['courier_returns/'+CN_ORD]);await sleep(60);
+    o['two scans of one box at once write once']=E.hook.commits===1&&E.store['courier_returns/'+CN_ORD].status==='received'&&E.R('_wrt.log.length')===1&&E.log.reads.courier_returns-b0===2; // the second press of the same box starts no second lookup
+    o['a scan made while the previous one is still in flight is not lost: the denim parcel is on screen for its decision, the first is saved']=E.rs()==='ready'&&E.R('_wrt.rs.denim')===true&&E.R('_wrt.log[0].cn')===CN_ORD;
+    go(CN_6DIG);await until(()=>!!E.store['courier_returns/'+CN_6DIG]);await sleep(30);
+    o['a card waiting for a decision stays on screen while the next ordinary box is received in the background']=E.rs()==='ready'&&E.R('_wrt.rs.cn')===CN_DEN&&E.hook.commits===2&&E.R('_wrt.log[0].cn')===CN_6DIG;
+    go(CN_DELIV);await until(()=>E.R('_wrt.waiting.length')===1);
+    o['a scan that needs a decision while another card is open waits its turn and is counted on screen']=E.R('_wrt.rs.cn')===CN_DEN&&E.text().indexOf('waiting for your decision')>-1&&E.hook.commits===2;
+    E.R('wrtClear()');await settle();
+    o['dismissing the open card brings the waiting one up']=E.rs()==='ready'&&E.R('_wrt.rs.cn')===CN_DELIV;
+    o['the log says what was received, newest first, with its items']=E.R('_wrt.log.length')===2&&E.R('_wrt.log[0].summary').indexOf('Effortless Tee')>-1;
+  });
+  await sec('fast-items',async()=>{
+    const St=fixture();St['shopify_line_items/6010-1']=Object.assign({},St['shopify_line_items/6010-1']||{},{});
+    const E=await env({autoDefault:true,store:St});await E.mount();const n=lat(E,40);
+    const i=E.input();i.value=CN_ORD;E.dom.dispatch(i,'keydown',{key:'Enter'});
+    await until(()=>E.rs()==='loading'&&E.R('_wrt.rs.items&&_wrt.rs.items.length')>0,60);
+    o['items at once: the card shows the PostEx order text items before the Shopify lines arrive']=E.R('_wrt.rs.itemsFromPx')===true&&E.text().indexOf('Effortless Tee')>-1&&E.text().indexOf('Shopify lines are still loading')>-1&&E.hook.commits===0;
+    await until(()=>E.rs()==='saved');
+    const t=E.text();
+    o['saved card: order number, CN, city, PostEx status and the items (title, variant, SKU, quantity)']=t.indexOf('#6010')>-1&&t.indexOf(CN_ORD)>-1&&t.indexOf('LAHORE')>-1&&t.indexOf('Return')>-1&&t.indexOf('Effortless Tee')>-1&&t.indexOf('GST073-M')>-1&&t.indexOf('x 1')>-1&&E.R('_wrt.itemsFromPx')===undefined;
+    o['the running list shows order, CN and the items summary']=E.dom.byClass(E.dom.main,'wrt-log-row').length===1&&E.dom.byClass(E.dom.main,'wrt-log-row')[0].textContent.indexOf('1 x Effortless Tee')>-1;
+    const E2=await env();await E2.mount();await E2.scan(CN_MIX);
+    o['a mixed order shows only the items PostEx lists for this CN and says so']=E2.text().indexOf('Only the items PostEx lists for this CN: 1 of the 3 lines')>-1&&E2.text().indexOf('GD017-28')>-1&&E2.text().indexOf('GST073-M')<0;
+    const E3=await env();await E3.mount();await E3.scan(CN_SPLIT_TEE);
+    o['a split order part shows only its own line']=E3.text().indexOf('GST073-M')>-1&&E3.text().indexOf('GD017-30')<0;
+    const St4=fixture();St4['postex_orders/'+CN_ORD].orderDetail='';const E4=await env({store:St4});await E4.mount();await E4.scan(CN_ORD);
+    o['no item text from PostEx: every line of the order is shown (items come from the Shopify lines)']=E4.text().indexOf('Effortless Tee')>-1&&E4.text().indexOf('GST073-M')>-1;
+    const St5=fixture();Object.keys(St5).filter(k=>/^shopify_line_items\//.test(k)&&St5[k].order_id===6010).forEach(k=>{St5[k].product_title=HOSTILE;});
+    St5['postex_orders/'+CN_ORD].orderDetail='';const E5=await env({store:St5});await E5.mount();await E5.scan(CN_ORD);
+    o['hostile: an item title with markup is text, never an element']=E5.text().indexOf(HOSTILE)>-1&&E5.dom.all(E5.dom.main,n2=>n2.tagName==='IMG').length===0;
+    const St6=fixture();delete St6['shopify_orders/6010'];const E6=await env({store:St6});await E6.mount();await E6.scan(CN_ORD);
+    o['order not synced: the PostEx text items stay and the card says the Shopify order is missing']=E6.text().indexOf('Effortless Tee')>-1&&E6.rs()==='ready';
+  });
   return o;
 }
 
@@ -351,7 +471,7 @@ function sourceChecks(src,o){
   const code=body.replace(/\/\*[\s\S]*?\*\//g,'').replace(/^\s*\/\/.*$/gm,'');
   o['source: no dialogs and no innerHTML / insertAdjacentHTML / outerHTML (text only)']=!/\b(?:alert|confirm|prompt)\s*\(|innerHTML|insertAdjacentHTML|outerHTML/.test(code);
   o['source: exactly two transactions (receive, void) and no other write API']=(code.match(/runTransaction\(/g)||[]).length===2&&!/\b(setDoc|updateDoc|addDoc|deleteDoc|writeBatch)\(/.test(code);
-  o['source: every write path checks the audience first and refuses offline']=['wrtSave','wrtVoid','wrtScan'].every(f=>{const i=code.indexOf('async function '+f);const seg=code.slice(i,i+1100);return /wrtCanSee\(\)/.test(seg)&&/_wrtOffline\(\)/.test(seg);});
+  o['source: every write path checks the audience first and refuses offline']=(['wrtSave','_wrtSaveRs','wrtVoid','wrtScan'].every(f=>{const i=code.search(new RegExp('(async )?function '+f+'\\('));return /wrtCanSee\(\)/.test(code.slice(i,i+300));})&&['_wrtRun','_wrtSaveRs','wrtVoid'].every(f=>{const i=code.search(new RegExp('(async )?function '+f+'\\('));return /_wrtOffline\(\)/.test(code.slice(i,i+1100));}));
   o['source: only one literal colour-free stylesheet scope and no literal colours in the JS']=!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(code);
 }
 
@@ -406,25 +526,42 @@ module.exports=async function(){
     ['a Denim-page receipt does not count as received',"if(d&&d.status==='received')return{kind:'denim-page',doc:d};","",'awaiting: a parcel received here, or on the Project Denim page, leaves the list; a VOIDED receipt stays on it'],
     ['a failed receipts read shown as an empty ok list',"if(_wrt.rcState==='error')_wrt.aw={state:'error',rows:[],err:_wrt.rcErr,at:0,limited:false,all:!!all};\n    else _wrt.aw=","_wrt.aw=",'unreadable receipts: a NAMED alert with Retry, no rows, tiles say unavailable, never an empty or "not received" list'],
     ['a missing index treated as a plain error',"_wrtIsIndexErr(e)&&!all?","false&&!all?",'a missing index says so, offers ONE explicit big read, and scanning still works'],
-    ['already received overwritten (no existing-receipt check in the scan)',"if(k){rs.kind='already';rs.receipt=k.doc;rs.src=k.kind;_wrt.focus=true;_wrtPaint();return{ok:false,code:'already'};}","",'already: a second scan says who and when, and WRITES NOTHING'],
+    ['already received overwritten (no existing-receipt check in the scan)',"if(k){Object.assign(rs,{kind:'already',receipt:k.doc,src:k.kind});_wrtSettle(rs);return{ok:false,code:'already'};}","",'already: a second scan says who and when, and WRITES NOTHING'],
     ['the transaction overwrites an active receipt',"if(x.status!=='void'){const e=new Error('exists');e.code='wrt-exists';e.receipt=x;throw e;}","",'race: another device received it between the scan and the Save: refused on the retry, the other receipt is untouched'],
     ['the transaction ignores a denim-page receipt',"if(y.status!=='void'){const e=new Error('exists-denim');e.code='wrt-exists-denim';e.receipt=y;throw e;}","",'race: a denim receipt that appears inside the transaction is seen on the retry and nothing is overwritten'],
-    ['the busy guard removed',"if(_wrt.busy[cn]||rs.busy)return{ok:false,code:'busy'};","",'double press: two presses of Receive write once, and the second never even starts a transaction'],
+    ['the busy guard removed',"if(_wrt.busy[cn])return{ok:false,code:'busy'};\n  if(rs.busy&&rs.saving)return{ok:false,code:'busy'};","",'double press: two presses of Receive write once, and the second never even starts a transaction'],
     ['a denim parcel is written without its Stage 3 receipt',"if(denim){\n        const dd=","if(false){\n        const dd=",'denim: BOTH receipts are written in ONE transaction (courier receipt, its event, the Stage 3 receipt, its event)'],
-    ['denim parcels auto-received',"if(_wrtAuto()&&!rs.denim&&!rs.mmNeeded)","if(_wrtAuto()&&!rs.mmNeeded)",'auto-receive: a denim parcel is NEVER auto-received (it needs its per-line form)'],
-    ['mismatch needs no confirm',"if(mismatch&&!rs.mmOk){","if(false){",'mismatch: saving without the confirm writes nothing'],
+    ['denim parcels auto-received',"if(_wrtAuto()&&!rs.denim&&!rs.mmNeeded&&!rs.priorC&&!rs.priorD)","if(_wrtAuto()&&!rs.mmNeeded&&!rs.priorC&&!rs.priorD)",'auto-receive: a denim parcel is NEVER auto-received (it needs its per-line form)'],
+    ['mismatch needs no confirm',"if(mismatch&&!rs.mmOk)return stop(","if(false)return stop(",'mismatch: saving without the confirm writes nothing'],
     ['an unmatched receipt needs no note',"if(o.unmatched&&note.length<3)","if(false)",'unmatched: a note is required (3+ characters)'],
-    ['a failed Project Denim check records anyway',"if(_wrt.den.state!=='ok'){rs.kind='error';","if(false){rs.kind='error';",'fail closed: if Project Denim cannot be checked (registry unreadable) the scan refuses, naming it, and writes nothing'],
+    ['a failed Project Denim check records anyway',"if(!denOk){Object.assign(rs,{kind:'error',err:'Could not check","if(false){Object.assign(rs,{kind:'error',err:'Could not check",'fail closed: if Project Denim cannot be checked (registry unreadable) the scan refuses, naming it, and writes nothing'],
     ['a split order\'s other part treated as denim',"if(detail&&!matched.some(","if(false&&!matched.some(",'split order: the part carrying only the tee is NOT denim'],
-    ['the denim lines of a mixed order not limited to Babar',"if(m)matched.push(Object.assign(l,m));","matched.push(Object.assign(l,m||{pid:'x',how:'x'}));",'mixed order: only the Babar lines (2 of 3) are in the form; the tee is not recorded as denim'],
+    ['the denim lines of a mixed order not limited to Babar',"if(m)matched.push(Object.assign({},l,m));","matched.push(Object.assign({},l,m||{pid:'x',how:'x'}));",'mixed order: only the Babar lines (2 of 3) are in the form; the tee is not recorded as denim'],
     ['void without a reason',"if(reason.length<3){say('err'","if(false){say('err'",'void: a reason of 3+ characters is required'],
     ['void leaves the denim receipt active',"if(ds&&ds.exists()&&(ds.data()||{}).status==='received'){","if(false){",'void (denim): ONE transaction voids the courier receipt AND the Stage 3 receipt, with both events'],
     ['void of a voided receipt allowed',"if(!cs.exists()||(cs.data()||{}).status!=='received'){","if(!cs.exists()){",'void: voiding a voided receipt is refused, nothing changed'],
     ['receive again loses the old receipt',"prior=(Array.isArray(x.priorVoids)?x.priorVoids:[]).concat([wrtPriorEntry(x)]);rev=","prior=[];rev=",'receive again: rev + 1 and the voided receipt is kept in priorVoids (plain values)'],
-    ['offline save allowed',"if(_wrtOffline()){rs.msg=","if(false){rs.msg=",'offline: Receive is refused out loud, nothing is written'],
-    ['offline scan allowed',"if(_wrtOffline())return _wrtSay(","if(false)return _wrtSay(",'offline: a scan is refused without reading anything'],
+    ['offline save allowed',"if(_wrtOffline())return stop('No connection. Receiving","if(false)return stop('No connection. Receiving",'offline: Receive is refused out loud, nothing is written'],
+    ['offline scan allowed',"if(_wrtOffline())return hard(","if(false)return hard(",'offline: a scan is refused without reading anything'],
     ['revisit always re-reads',"const stale=_wrt.aw.state==='ok'&&Date.now()-(_wrt.aw.at||0)>WRT_STALE_MS;","const stale=_wrt.aw.state==='ok';",'revisit: within 5 minutes the lists are not re-read; after that they are'],
-    ['a refused write shown as saved',"rs.msg='Not saved. '+_wrtErrText(WRT_COLLECTION,e);_wrtPaint();return{ok:false,code:'failed'};","_wrt.cMap[cn]={status:'received'};_wrt.rs={kind:'saved',cn};_wrtPaint();return{ok:false,code:'failed'};",'a refused write is said (names the collection and the republish), nothing is shown as received']
+    ['a refused write shown as saved',"return stop('Not saved. '+_wrtErrText(WRT_COLLECTION,e),'failed');","_wrt.cMap[cn]={status:'received'};_wrt.rs={kind:'saved',cn};_wrtPaint();return{ok:false,code:'failed'};",'a refused write is said (names the collection and the republish), nothing is shown as received'],
+    ["scan box rebuilt by every repaint","if(z&&z.host===host&&z.scan.parentNode===host)return z;","if(false)return z;","the scan box is the same element after a receive: never rebuilt, so typing is never cut off"],
+    ["the awaiting list is re-read after a receive","function _wrtAfterReceive(cn){\n  _wrtPaintCard();","function _wrtAfterReceive(cn){\n  wrtLoadAwaiting(_wrt.aw.all);_wrtPaintCard();","after a receive nothing is re-read: the awaiting list and the received list are not queried again"],
+    ["the order lines start only after PostEx and the receipts","wrtOrderLines(px);} // listed","} // listed","round trips: a listed ordinary parcel is received in 4 sequential round trips or fewer (was 7: PostEx, 2 receipts, order, lines, transaction read, commit)"],
+    ["the Denim registry is not preloaded","const denP=_wrtHavePd()&&(force||_wrt.den.state==='idle')?wrtLoadDenim():null;","const denP=null;","preload: the Denim registry was read when the tab opened and a scan does not read it again"],
+    ["the order lines are not kept","if(h&&Date.now()-h.at<WRT_ORDER_TTL)return h.p;","","preload: the order lines of a parcel already looked up are kept for the session (no second read)"],
+    ["a waiting card is replaced by the next scan","function _wrtSticky(rs){return!!rs&&(rs.kind==='ready'||","function _wrtSticky(rs){return!!rs&&(false&&rs.kind==='ready'||","a card waiting for a decision stays on screen while the next ordinary box is received in the background"],
+    ["the same box twice is not caught","if(_wrt.inflight[cn]||onScreen){","if(false){","two scans of one box at once write once"],
+    ["auto-receive off by default","return!(typeof localStorage!=='undefined'&&localStorage.getItem(WRT_AUTO_KEY)==='0');","return typeof localStorage!=='undefined'&&localStorage.getItem(WRT_AUTO_KEY)==='1';","auto-receive is ON by default on a device that never chose"],
+    ["a voided earlier receipt is auto-received again","if(_wrtAuto()&&!rs.denim&&!rs.mmNeeded&&!rs.priorC&&!rs.priorD)","if(_wrtAuto()&&!rs.denim&&!rs.mmNeeded)","auto default: a parcel whose earlier receipt was voided is NOT auto-received again"],
+    ["Enter does not confirm the mismatch","if(rs.mmNeeded&&!rs.mmOk){wrtConfirmMismatch();return{ok:false,code:'confirmed'};}","","mismatch by keyboard: the first Enter confirms \"the box is here\" (nothing written), the second receives it flagged"],
+    ["items not shown from the PostEx text","if(pxItems.length){rs.items=pxItems;","if(false){rs.items=pxItems;","items at once: the card shows the PostEx order text items before the Shopify lines arrive"],
+    ["an order with two parcels is guessed","if(cns.size>1){","if(false){","order with two parcels: both are listed with their CN and items, and nothing is written"],
+    ["label characters not stripped","const input=wrtScanClean(raw);","const input=String(raw==null?'':raw).trim();","label scan: \"#6010\" with scanner characters resolves the parcel (from the loaded list, no PostEx read for the order)"],
+    ["a mixed order shows every line","if(mine.length)return{items:strip(mine)","if(false)return{items:strip(mine)","a mixed order shows only the items PostEx lists for this CN and says so"],
+    ["the scan box is not emptied on Enter","const go=()=>{const v=i.value;i.value='';","const go=()=>{const v=i.value;","scan box: emptied the moment Enter is pressed (the next code can be typed while this one is still being checked)"],
+    ["the running list is not capped","if(_wrt.log.length>WRT_LOG_MAX)_wrt.log.length=WRT_LOG_MAX;","","log: the running list keeps the newest 10"],
+    ["the whole list is rebuilt after a receive","if(!list){_wrtPaintPane();return;}","_wrtPaintPane();return;","after a receive only ITS row leaves the list (the other rows are the same elements, not rebuilt) and the tiles and tab count move"]
   ];
   for(const [label,from,to,expect] of REV){
     if(SRC.indexOf(from)<0){s.ok('revert target exists: '+label,false);continue;}
