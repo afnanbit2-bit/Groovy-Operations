@@ -1643,9 +1643,10 @@ service cloud.firestore {
         && request.resource.data.status == 'pending'
         && request.resource.data.requested_by_user_id == request.auth.uid
         && request.resource.data.creator_id is string
-        && exists(/databases/$(database)/documents/creators/$(request.resource.data.creator_id))
+        && (request.resource.data.creator_id == ''
+            || exists(/databases/$(database)/documents/creators/$(request.resource.data.creator_id)))
         && request.resource.data.proposed_amount_pkr is number
-        && request.resource.data.proposed_amount_pkr > 0
+        && request.resource.data.proposed_amount_pkr >= 0
         && request.resource.data.decided_by_user_id == null
         && request.resource.data.dispatch_id == null;
       allow update: if
@@ -1653,7 +1654,7 @@ service cloud.firestore {
           && resource.data.status == 'pending'
           && request.resource.data.status == 'pending'
           && request.resource.data.proposed_amount_pkr is number
-          && request.resource.data.proposed_amount_pkr > 0
+          && request.resource.data.proposed_amount_pkr >= 0
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['deliverable','proposed_amount_pkr','timeline','rationale','updated_at','updated_by_user_id']))
         || (isPaidPRApprover()
