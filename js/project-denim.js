@@ -9,6 +9,8 @@
    Stage 3 (Dec 2026) adds the warehouse receipt of RETURNED parcels (a Returns tab: scan or type the CN, or press Receive on a row) and a
    received / not-received marker on the board. It writes project_denim_returns/{CN} (+ an append-only events sub-collection).
 
+   Stage 4 (Dec 2026) adds a Payments tab: per-parcel CPR numbers and a payment state, derived read-only from the PostEx documents the board already holds (no new collection, no extra read).
+
    Everything is prefixed pd / _pd / PD_ / .pd- : classic scripts share ONE lexical scope. Built with createElement and
    textContent only (a title is somebody else's string). No browser dialogs. Nothing waits on the network before first paint.
    Audience: afnan, ammar, mustafa by USERNAME (never by role: Arfat shares Mustafa's role). Mirror: firestore.rules
@@ -27,7 +29,7 @@ const PD_TITLES=[
   'Relaxed Wide Leg | Garda','Relaxed Wide Leg | Ash Fade','Super Baggy | Nightfall','Super Baggy | Stone Blue','Super Baggy | Black Gold'
 ];
 const PD_SKU_FROM=16,PD_SKU_TO=33; // the term sheet's GD016-GD033
-const PD_STAGES=['Payments','Share statement'];
+const PD_STAGES=['Share statement'];
 
 function _pdSessionU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
 function pdCanSee(u){return _PD_USERS.indexOf(u===undefined?_pdSessionU():(typeof u==='string'?u:''))>-1;}
@@ -280,10 +282,11 @@ function pdBuildParcels(o){
     const p={orderId:id,orderNumber:num,day,createdMs:pdMs(od.created_at),fulfillment:od.fulfillment_status||'',financial:String(od.financial_status||''),
       total:Number(od.total_price)||0,items,babarLines:ls.length,babarQty:items.reduce((s,i)=>s+i.qty,0),babarSubtotal:items.reduce((s,i)=>s+i.qty*i.price,0),
       orderLines:Number(od.line_item_count)||ls.length,mixed:(Number(od.line_item_count)||0)>ls.length,
-      cn:'',raw:'',bucket:'norecord',sub:'',deliveryDay:'',cod:null,otherCns:Math.max(0,recs.length-1),pxDay:'',pxRef:''};
+      cn:'',raw:'',bucket:'norecord',sub:'',deliveryDay:'',cod:null,otherCns:Math.max(0,recs.length-1),pxDay:'',pxRef:'',pay:null};
     if(px){
       p.cn=String(px.trackingNumber||'');p.raw=String(px.status||'');p.bucket=pdPxBucket(px.status);p.deliveryDay=pdDay(px.orderDeliveryDate);
       p.cod=typeof px.cod==='number'&&isFinite(px.cod)?px.cod:null;p.pxDay=pdDay(px.transactionDate);p.pxRef=String(px.orderRefNumber||'');
+      p.pay=pdPayFromPx(px);
       if(p.bucket==='other')st.rawOther[p.raw||'(blank)']=(st.rawOther[p.raw||'(blank)']||0)+1;
       if(p.bucket==='unmapped')st.rawUnmapped[p.raw||'(blank)']=(st.rawUnmapped[p.raw||'(blank)']||0)+1;
     }else{
@@ -319,6 +322,139 @@ function pdFilterParcels(parcels,f){
 }
 
 /* ── state and loaders (none can reject) ──────────────────────────────── */
+/* ── Stage 4: payments and CPR numbers (Dec 2026). READ-ONLY and DERIVED from the postex_orders document the parcel board already holds; nothing is stored and no extra read is made.
+   What PostEx stores per parcel (netlify/lib/postex-core.js, read 9 Dec 2026): cod (= invoicePayment), transactionFee / transactionTax (forward charge), reversalFee / reversalTax (a return's charge),
+   upfrontPayment / reservePayment / balancePayment (PostEx's own part figures), cprNumber_1 / cpr1Date and cprNumber_2 / cpr2Date (the two receipts), settle (true only) and settlementDate.
+   A CPR (courier payment receipt) is PostEx's remittance advice: the parcel counts as REMITTED when it carries a CPR number. (Afnan: the remitted money, not the delivery and not "CRP upfront", is the sale trigger.)
+   WHAT THE LIVE DATA SHOWS (QA read of 3,000 delivered and 1,500 returned documents, 9 Dec 2026, counts only): 2,357 of 3,000 delivered parcels carry ONE receipt number (cprNumber_1), upfrontPayment 0, reservePayment = the full COD,
+   settle true; 136 carry cprNumber_2 only with upfront and reserve each half of the COD; none carries both numbers; 65 delivered, COD > 0 parcels are open with no receipt. PostEx's part figures therefore do NOT
+   split a parcel between receipts in a way this page can trust, so the status is decided by the receipt NUMBER and the settle flag only, and the money shown is the EXPECTED NET (cod - fee - tax, whole rupees, the same
+   figure js/ma-core.js maCprSplit calls the share - held equal by tests/project-denim-payments.test.js). It is not PostEx's confirmed remitted amount and has not been held against a real CPR PDF.
+   Everything is per WHOLE PARCEL: a mixed order's COD and CPR cover the other products too. Babar's share of it is Stage 5 and is NOT computed here. */
+const PD_PAY_OVERDUE_DAYS=10; // default, overridable: a delivered parcel with no CPR this many days after delivery is flagged "overdue" (PostEx pays on a cycle; the real cycle is not verified)
+const PD_PAY=[
+  {id:'notremitted',label:'Not remitted',glyph:'!',hint:'delivered, cash on delivery, no CPR number yet'},
+  {id:'partial',label:'On a CPR, not settled',glyph:'◐',hint:'has a CPR number but PostEx has not marked it settled'},
+  {id:'remitted',label:'Remitted',glyph:'✓',hint:'has a CPR number and PostEx marks it settled'},
+  {id:'returned',label:'Returned',glyph:'↩',hint:'returned; PostEx charges a return fee, which may sit on a CPR'},
+  {id:'nocod',label:'No COD',glyph:'○',hint:'delivered with no cash on delivery (prepaid): nothing to remit'},
+  {id:'notdue',label:'Not delivered yet',glyph:'▸',hint:'not delivered, so nothing can be remitted yet'},
+  {id:'noamount',label:'Amount not on record',glyph:'?',hint:'delivered but PostEx has no COD figure on file'},
+  {id:'unknown',label:'No courier record',glyph:'–',hint:'no PostEx record for this order'}
+];
+function pdPayNum(v){
+  if(typeof v==='number')return isFinite(v)?v:null;
+  return typeof v==='string'&&/^\s*-?\d+(\.\d+)?\s*$/.test(v)?Number(v):null;
+}
+// A figure in whole rupees, rounded ONCE per figure exactly as js/ma-core.js does (paisa, then rupees); never -0; null when PostEx sent none.
+function pdWhole(v){const n=pdPayNum(v);if(n===null)return null;return(Math.round(Math.round(n*100)/100))||0;}
+function pdCprNo(v){const s=typeof v==='string'?v.trim():(typeof v==='number'&&isFinite(v)?String(v):'');return s.length&&s.length<=100?s:'';}
+// The payment facts of one parcel from its main PostEx document (px). Called by pdBuildParcels; stored on the parcel as p.pay.
+function pdPayFromPx(px){
+  const x=px||{};
+  const cod=pdWhole(x.cod),fee=pdWhole(x.transactionFee),tax=pdWhole(x.transactionTax),rfee=pdWhole(x.reversalFee),rtax=pdWhole(x.reversalTax);
+  const c1=pdCprNo(x.cprNumber_1),c2=pdCprNo(x.cprNumber_2);
+  const d1=pdDay(x.cpr1Date)||pdDay(x.upfrontPaymentDate),d2=pdDay(x.cpr2Date)||pdDay(x.reservePaymentDate);
+  return{
+    cod,fee:fee||0,tax:tax||0,net:cod===null?null:(cod-(fee||0)-(tax||0))||0,
+    rfee:rfee||0,rtax:rtax||0,charge:((rfee||0)+(rtax||0))||0,
+    c1,c2,d1,d2,settle:x.settle===true,settleDay:pdDay(x.settlementDate),
+    up:pdPayNum(x.upfrontPayment),res:pdPayNum(x.reservePayment),
+    conflict:!!(x.cprConflict&&typeof x.cprConflict==='object')
+  };
+}
+function pdDaysBetween(a,b){const x=Date.parse(a+'T00:00:00+05:00'),y=Date.parse(b+'T00:00:00+05:00');if(isNaN(x)||isNaN(y))return null;return Math.round((y-x)/86400000);}
+// The payment state of a parcel: {id (PD_PAY id), sub (short words), flags:[{id,text}], overdue:bool, days:number|null}.
+function pdPayState(p,today){
+  const out={id:'unknown',sub:'',flags:[],overdue:false,days:null};
+  const y=p&&p.pay;
+  if(!p||!y||p.bucket==='norecord'){out.sub='no PostEx record for this order';return out;}
+  const cprs=[y.c1,y.c2].filter(Boolean),has=cprs.length>0;
+  const flag=(id,text)=>out.flags.push({id,text});
+  if(y.conflict)flag('conflict','PostEx gave a different receipt number than the one stored (first one kept)');
+  if(y.c1&&!y.d1)flag('nodate','receipt '+y.c1+': no date on record');
+  if(y.c2&&!y.d2)flag('nodate','receipt '+y.c2+': no date on record');
+  if(p.bucket==='returned'){
+    out.id='returned';
+    out.sub=has?(y.charge?'return charge Rs '+y.charge.toLocaleString('en-US')+' on '+cprs.join(' + '):'on '+cprs.join(' + ')+' (no return charge on record)'):(y.charge?'return charge Rs '+y.charge.toLocaleString('en-US')+' not on a CPR yet':'no CPR; no return charge on record');
+    return out;
+  }
+  if(p.bucket!=='delivered'){out.id='notdue';out.sub=p.bucket==='other'?'not dispatched':'';return out;}
+  if(y.cod===null){out.id='noamount';out.sub='COD not on record at PostEx'+(has?' (CPR '+cprs.join(' + ')+')':'');return out;}
+  if(y.cod===0){out.id='nocod';out.sub=has?'CPR '+cprs.join(' + ')+' (charges only)':'nothing to collect';return out;}
+  if(has){
+    out.id=(y.settle||(y.c1&&y.c2))?'remitted':'partial';
+    out.sub='CPR '+cprs.join(' + ');
+    if(y.c1&&y.c2)flag('two','two receipts: the amount per receipt is not split on this page');
+    else if(y.up>0&&y.res>0)flag('parts','PostEx lists two parts (upfront '+y.up+', reserve '+y.res+') but one receipt number');
+    return out;
+  }
+  out.id='notremitted';out.sub='no CPR number';
+  if(y.settle)flag('settlenocpr','PostEx marks it settled but there is no CPR number');
+  if(p.deliveryDay&&today){out.days=pdDaysBetween(p.deliveryDay,today);if(out.days!==null&&out.days>=PD_PAY_OVERDUE_DAYS){out.overdue=true;}}
+  else flag('nodeliv','no delivery date on record, so its age is unknown');
+  return out;
+}
+function pdPayStats(parcels,today){
+  const s={total:0,by:{},overdue:0,flagged:0,noCpr:0,cprs:0};
+  PD_PAY.forEach(b=>{s.by[b.id]={n:0,cod:0,net:0,noNet:0};});
+  const seen={};
+  (parcels||[]).forEach(p=>{
+    const st=pdPayState(p,today),b=s.by[st.id];s.total++;b.n++;
+    const y=p.pay;
+    if(y&&y.cod!==null)b.cod+=y.cod;
+    if(st.id==='returned'&&y)b.net-=y.charge;
+    else if(y&&y.net!==null)b.net+=y.net;else b.noNet++;
+    if(st.overdue)s.overdue++;
+    if(st.flags.length)s.flagged++;
+    if(y){[y.c1,y.c2].forEach(c=>{if(c)seen[c]=1;});}
+  });
+  s.cprs=Object.keys(seen).length;
+  return s;
+}
+// One group per CPR number among the parcels this page holds. NOTE: a CPR also pays other merchants' / non-Babar parcels, so a group is only the Babar part of it.
+// amount: delivered parcel on ONE receipt = its expected net; returned = -(return charge); a parcel on TWO receipts is listed under both with amount null and counted in `shared` (not split).
+function pdCprGroups(parcels,today){
+  const by={};
+  (parcels||[]).forEach(p=>{
+    const y=p.pay;if(!y)return;
+    const nums=[];[['upfront',y.c1,y.d1],['reserve',y.c2,y.d2]].forEach(a=>{if(a[1]&&!nums.some(n=>n[0]===a[1]))nums.push([a[1],a[0],a[2]]);});
+    nums.forEach(n=>{
+      const g=by[n[0]]||(by[n[0]]={number:n[0],rows:[],days:{},nodate:0,codSum:0,netSum:0,chargeSum:0,shared:0,notSettled:0,conflicts:0,mixed:0,noAmount:0,returned:0,delivered:0});
+      let amount=null;
+      if(nums.length===1){amount=p.bucket==='returned'?-y.charge:(y.net);}
+      g.rows.push({p,part:n[1],day:n[2],amount,shared:nums.length>1});
+      if(n[2])g.days[n[2]]=1;else g.nodate++;
+      if(nums.length>1)g.shared++;
+      else if(amount===null)g.noAmount++;
+      else if(p.bucket==='returned'){g.chargeSum+=y.charge;g.returned++;}
+      else{g.netSum+=amount;g.codSum+=(y.cod||0);g.delivered++;}
+      if(!y.settle&&p.bucket==='delivered')g.notSettled++;
+      if(y.conflict)g.conflicts++;
+      if(p.mixed)g.mixed++;
+    });
+  });
+  const list=Object.keys(by).map(k=>{const g=by[k],ds=Object.keys(g.days).sort();g.day=ds[0]||'';g.dayList=ds;g.dateDisagree=ds.length>1;g.net=g.netSum-g.chargeSum;
+    g.rows.sort((a,b)=>(a.p.orderNumber<b.p.orderNumber?1:-1));return g;});
+  list.sort((a,b)=>(a.day<b.day?1:a.day>b.day?-1:(a.number<b.number?-1:1)));
+  return list;
+}
+// status = PD_PAY id; q = text over order #, CN, CPR number, product; flagged = only parcels with a gap (not remitted, on a CPR but not settled, no amount, or any flag)
+function pdPayFilter(parcels,f,today){
+  const q=String(f.q||'').trim().toLowerCase();
+  return(parcels||[]).filter(p=>{
+    const st=pdPayState(p,today);
+    if(f.status&&st.id!==f.status)return false;
+    if(f.flagged&&!(st.id==='notremitted'||st.id==='partial'||st.id==='noamount'||st.flags.length))return false;
+    if(q){
+      const y=p.pay||{};
+      const hay=[p.orderNumber,'#'+p.orderNumber,p.cn,y.c1,y.c2].concat(p.items.map(i=>i.title+' '+i.sku)).join(' ').toLowerCase();
+      if(hay.indexOf(q)<0)return false;
+    }
+    return true;
+  });
+}
+
 const PD_READ_MS=20000;
 let _pd={reg:{state:'idle',rows:[],err:'',fromCache:false},cat:{state:'idle',rows:null,err:''},snap:{state:'idle',stock:null,ms:null,day:'',err:''},
   importOpen:false,sel:{},confirmId:'',busy:'',msg:null};
@@ -452,7 +588,7 @@ function _pdMaybeParcels(force){
   if(force||_pdPar.state==='idle'||_pdPar.state==='error'||stale)pdLoadParcels();
 }
 function pdSetView(v){
-  _pdView=v==='stock'?'stock':v==='returns'?'returns':'parcels';
+  _pdView=v==='stock'?'stock':v==='returns'?'returns':v==='payments'?'payments':'parcels';
   if(_pdView==='returns'){_pdFocusScan=true;if(_pdRet.state==='idle'||_pdRet.state==='error')pdLoadReturns();}
   _pdPaint();
 }
@@ -937,6 +1073,7 @@ function _pdDetailNode(p){
   kv('PostEx booked',p.pxDay?pdDayText(p.pxDay):'');
   kv('Delivered on',p.bucket==='delivered'?(p.deliveryDay?pdDayText(p.deliveryDay):'delivery date not recorded'):(p.deliveryDay?pdDayText(p.deliveryDay)+' (PostEx date field; the parcel is not marked delivered)':'not delivered'));
   kv('COD (whole parcel)',p.cod==null?(p.bucket==='norecord'?'unknown - no courier record':'not recorded'):pdMoney(p.cod));
+  if(p.pay&&(p.bucket==='delivered'||p.bucket==='returned'))_pdPayKv(p,kv);
   if(p.otherCns)kv('Other CNs for this order',String(p.otherCns)+' (this page shows the main one)');
   const t=_pdEl('div','pd-pitems');
   p.items.forEach(i=>{
@@ -957,7 +1094,7 @@ function _pdParcelRow(p){
   const a=_pdEl('div','pd-pr-a');a.appendChild(_pdEl('span','pd-pr-no','#'+p.orderNumber));a.appendChild(_pdEl('span','pd-pr-sub',pdDayText(p.day)));b.appendChild(a);
   const c=_pdEl('div','pd-pr-b');c.appendChild(_pdEl('span','pd-pr-cn',p.cn?'CN '+p.cn:'no CN'));
   c.appendChild(_pdEl('span','pd-pr-sub',p.bucket==='delivered'&&p.deliveryDay?'delivered '+pdDayText(p.deliveryDay):(p.raw?'PostEx: '+p.raw:'')));b.appendChild(c);
-  const s=_pdEl('div','pd-pr-c');s.appendChild(_pdChip(p));const rc=_pdRcvChip(p);if(rc)s.appendChild(rc);b.appendChild(s);
+  const s=_pdEl('div','pd-pr-c');s.appendChild(_pdChip(p));if(p.pay&&(p.bucket==='delivered'||p.bucket==='returned'))s.appendChild(_pdPayChip(p));const rc=_pdRcvChip(p);if(rc)s.appendChild(rc);b.appendChild(s);
   const m=_pdEl('div','pd-pr-d');m.appendChild(_pdEl('span','pd-pr-cod',p.cod==null?'COD -':'COD '+pdMoney(p.cod)));
   m.appendChild(_pdEl('span','pd-pr-sub',p.mixed?'whole parcel (mixed)':'whole parcel'));b.appendChild(m);
   const it=_pdEl('div','pd-pr-e');it.appendChild(_pdEl('span','pd-pr-items',_pdItemsText(p)));
@@ -1285,6 +1422,152 @@ function _pdReturnsSection(){
   return sec;
 }
 
+/* ── Stage 4 rendering (createElement + textContent only) ─────────────────────────────────────────────────────── */
+let _pdPay={status:'',q:'',flagged:false,mode:'cpr',limit:PD_PX_PAGE,open:''};
+function _pdPayOf(id){return PD_PAY.filter(b=>b.id===id)[0]||PD_PAY[PD_PAY.length-1];}
+function _pdPayChip(p){
+  const st=pdPayState(p,pdPktDay()),b=_pdPayOf(st.id);
+  const c=_pdEl('span','pd-chip pd-chip-pay pd-pay-'+b.id);
+  c.appendChild(_pdEl('span','pd-chip-g',b.glyph));
+  c.appendChild(_pdEl('span','pd-chip-t',b.label+(st.overdue?' · overdue':'')));
+  return c;
+}
+function _pdMon(n){return n==null?'-':(n<0?'-':'')+pdMoney(Math.abs(n));}
+// The payment lines of the Stage 2 parcel detail.
+function _pdPayKv(p,add){
+  const st=pdPayState(p,pdPktDay()),y=p.pay;
+  add('Payment',_pdPayOf(st.id).label+(st.overdue?' · overdue ('+st.days+' days since delivery)':'')+(st.sub?' · '+st.sub:''));
+  if(!y)return;
+  if(y.c1)add('CPR (receipt 1)',y.c1+(y.d1?' · '+pdDayText(y.d1):' · date not on record'));
+  if(y.c2)add('CPR (receipt 2)',y.c2+(y.d2?' · '+pdDayText(y.d2):' · date not on record'));
+  if(p.bucket==='delivered'&&y.cod!==null)add('Expected net (whole parcel)',pdMoney(y.net)+' = COD '+pdMoney(y.cod)+' - fee '+pdMoney(y.fee)+' - tax '+pdMoney(y.tax)+' (expected, not PostEx\'s confirmed amount)');
+  if(p.bucket==='returned')add('Return charge',pdMoney(y.charge)+' (fee '+pdMoney(y.rfee)+' + tax '+pdMoney(y.rtax)+')');
+  if(y.settle)add('PostEx settled',y.settleDay?'yes · '+pdDayText(y.settleDay):'yes · date not on record');
+  st.flags.forEach(f=>add('Check',f.text));
+}
+function _pdPayTilesInto(T){
+  const d=_pdPar.data;if(!d||!d.parcels)return;
+  const s=pdPayStats(d.parcels,pdPktDay());
+  PD_PAY.forEach(b=>{
+    const g=s.by[b.id];
+    if((b.id==='noamount'||b.id==='unknown'||b.id==='nocod')&&!g.n)return;
+    const t=_pdEl('button','pd-tile pd-tile-btn pd-pay-'+b.id+(_pdPay.status===b.id?' on':''));t.setAttribute('type','button');t.setAttribute('aria-pressed',_pdPay.status===b.id?'true':'false');
+    const top=_pdEl('div','pd-tile-top');top.appendChild(_pdEl('span','pd-chip-g',b.glyph));top.appendChild(_pdEl('span','pd-tile-l',b.label));t.appendChild(top);
+    t.appendChild(_pdEl('div','pd-tile-n',g.n));
+    if(b.id==='remitted'||b.id==='partial'||b.id==='notremitted')t.appendChild(_pdEl('div','pd-tile-s','expected net '+pdMoney(g.net)+(g.noNet?' + '+g.noNet+' with no amount':'')));
+    else if(b.id==='returned')t.appendChild(_pdEl('div','pd-tile-s','return charges '+pdMoney(-g.net)));
+    if(b.id==='notremitted'&&s.overdue)t.appendChild(_pdEl('div','pd-tile-s',s.overdue+' overdue (over '+PD_PAY_OVERDUE_DAYS+' days)'));
+    t.addEventListener('click',()=>pdPaySet('status',_pdPay.status===b.id?'':b.id));
+    T.appendChild(t);
+  });
+}
+function pdPaySet(k,v){
+  if(k==='flagged')_pdPay.flagged=!!v;else if(k==='mode')_pdPay.mode=v==='parcel'?'parcel':'cpr';else _pdPay[k]=String(v==null?'':v);
+  _pdPay.limit=PD_PX_PAGE;_pdPay.open='';
+  if(k==='status'||k==='mode'||k==='flagged'){_pdPaint();return;}
+  _pdPayRepaint();
+}
+function pdPayToggle(id){_pdPay.open=_pdPay.open===String(id)?'':String(id);_pdPayRepaint();}
+function pdPayMore(){_pdPay.limit+=PD_PX_PAGE;_pdPayRepaint();}
+function _pdPayRowNode(p){
+  const li=_pdEl('li','pd-prow');
+  const b=_pdEl('div','pd-prow-btn pd-payrow');
+  const a=_pdEl('div','pd-pr-a');a.appendChild(_pdEl('span','pd-pr-no','#'+p.orderNumber));a.appendChild(_pdEl('span','pd-pr-sub',p.bucket==='delivered'&&p.deliveryDay?'delivered '+pdDayText(p.deliveryDay):pdDayText(p.day)));b.appendChild(a);
+  const st=pdPayState(p,pdPktDay()),y=p.pay||{};
+  const c=_pdEl('div','pd-pr-b');c.appendChild(_pdEl('span','pd-pr-cn',p.cn?'CN '+p.cn:'no CN'));
+  c.appendChild(_pdEl('span','pd-pr-sub',[y.c1?'CPR '+y.c1+(y.d1?' · '+pdDayText(y.d1):''):'',y.c2?'CPR '+y.c2+(y.d2?' · '+pdDayText(y.d2):''):''].filter(Boolean).join(' · ')||st.sub));b.appendChild(c);
+  const s=_pdEl('div','pd-pr-c');s.appendChild(_pdPayChip(p));st.flags.forEach(f=>{s.appendChild(_pdEl('span','pd-badge warn',f.id==='nodate'?'date missing':f.id==='conflict'?'receipt conflict':f.id==='two'?'two receipts':f.id==='parts'?'two parts, one receipt':f.id==='settlenocpr'?'settled, no CPR':'check'));});b.appendChild(s);
+  const m=_pdEl('div','pd-pr-d');
+  m.appendChild(_pdEl('span','pd-pr-cod',p.bucket==='returned'?'charge '+_pdMon(y.charge?-y.charge:0):(y.net==null?'net -':'net '+pdMoney(y.net))));
+  m.appendChild(_pdEl('span','pd-pr-sub',p.bucket==='delivered'&&y.cod!=null?'COD '+pdMoney(y.cod)+(p.mixed?' · mixed parcel':''):(p.mixed?'mixed parcel':'')));b.appendChild(m);
+  li.appendChild(b);return li;
+}
+function _pdGroupNode(g){
+  const open=_pdPay.open===g.number;
+  const li=_pdEl('li','pd-prow pd-cprg'+(open?' open':''));
+  const b=_pdEl('button','pd-prow-btn pd-cprg-btn');b.setAttribute('type','button');b.setAttribute('aria-expanded',open?'true':'false');
+  const a=_pdEl('div','pd-pr-a');a.appendChild(_pdEl('span','pd-pr-no','CPR '+g.number));a.appendChild(_pdEl('span','pd-pr-sub',g.day?pdDayText(g.day)+(g.dateDisagree?' (+ other dates)':''):'date not on record'));b.appendChild(a);
+  const c=_pdEl('div','pd-pr-b');c.appendChild(_pdEl('span','pd-pr-cn',g.rows.length+' Babar parcel'+(g.rows.length===1?'':'s')));
+  c.appendChild(_pdEl('span','pd-pr-sub',g.delivered+' delivered'+(g.returned?' · '+g.returned+' returned':'')+(g.shared?' · '+g.shared+' on two receipts':'')));b.appendChild(c);
+  const s=_pdEl('div','pd-pr-c');
+  if(g.dateDisagree)s.appendChild(_pdEl('span','pd-badge warn','dates differ'));
+  if(g.nodate)s.appendChild(_pdEl('span','pd-badge warn','date missing'));
+  if(g.notSettled)s.appendChild(_pdEl('span','pd-badge warn',g.notSettled+' not settled'));
+  if(g.conflicts)s.appendChild(_pdEl('span','pd-badge warn','receipt conflict'));
+  if(g.mixed)s.appendChild(_pdEl('span','pd-badge',g.mixed+' mixed'));
+  if(g.shared||g.noAmount)s.appendChild(_pdEl('span','pd-badge warn','total excludes '+(g.shared+g.noAmount)+' parcel(s) with no single amount'));
+  b.appendChild(s);
+  const m=_pdEl('div','pd-pr-d');m.appendChild(_pdEl('span','pd-pr-cod','net '+_pdMon(g.net)));
+  m.appendChild(_pdEl('span','pd-pr-sub','COD '+pdMoney(g.codSum)+(g.chargeSum?' · return charges '+pdMoney(g.chargeSum):'')));b.appendChild(m);
+  b.addEventListener('click',()=>pdPayToggle(g.number));li.appendChild(b);
+  if(open){
+    const d=_pdEl('div','pd-pdetail');
+    d.appendChild(_pdEl('div','pd-note','Whole parcels. This CPR also pays parcels that are not Babar\'s, which are not loaded here, so this is the Babar part of the CPR, not its total. Rows add up to the net shown: '+g.rows.filter(r=>r.amount!==null).map(r=>r.amount).join(' + ').replace(/\+ -/g,'- ')+' = '+_pdMon(g.net)+'.'));
+    const ul=_pdEl('ul','pd-plist-ul');
+    g.rows.forEach(r=>{const n=_pdPayRowNode(r.p);ul.appendChild(n);});
+    d.appendChild(ul);li.appendChild(d);
+  }
+  return li;
+}
+function _pdPayListContent(){
+  const box=_pdEl('div','pd-plist-in');
+  const d=_pdPar.data;if(!d||!d.parcels)return box;
+  const today=pdPktDay();
+  if(_pdPay.mode==='cpr'){
+    const f=pdPayFilter(d.parcels,_pdPay,today);
+    const gs=pdCprGroups(f,today),all=pdCprGroups(d.parcels,today);
+    let net=0;gs.forEach(g=>{net+=g.net;});
+    box.appendChild(_pdEl('div','pd-count',gs.length+' CPR number'+(gs.length===1?'':'s')+(gs.length!==all.length?' (filtered from '+all.length+')':'')+' · net in view '+_pdMon(net)+' (Babar parcels only, whole parcels)'));
+    if(!gs.length){box.appendChild(_pdEl('div','empty',all.length?'No CPR matches these filters.':'No Babar parcel carries a CPR number yet.'));return box;}
+    const ul=_pdEl('ul','pd-plist-ul');
+    gs.slice(0,_pdPay.limit).forEach(g=>ul.appendChild(_pdGroupNode(g)));box.appendChild(ul);
+    if(gs.length>_pdPay.limit)box.appendChild(_pdBtn('Show more ('+(gs.length-_pdPay.limit)+' left)','',pdPayMore));
+    return box;
+  }
+  const f=pdPayFilter(d.parcels,_pdPay,today);
+  let net=0;f.forEach(p=>{const y=p.pay;if(!y)return;if(p.bucket==='returned')net-=y.charge;else if(y.net!=null)net+=y.net;});
+  box.appendChild(_pdEl('div','pd-count','Showing '+Math.min(f.length,_pdPay.limit)+' of '+f.length+' parcels'+(f.length!==d.parcels.length?' (filtered from '+d.parcels.length+')':'')+' · expected net in view '+_pdMon(net)+' (whole parcels)'));
+  if(!f.length){box.appendChild(_pdEl('div','empty',d.parcels.length?'No parcels match these filters.':'No Babar parcels were found in the orders read.'));return box;}
+  const ul=_pdEl('ul','pd-plist-ul');
+  f.slice(0,_pdPay.limit).forEach(p=>ul.appendChild(_pdPayRowNode(p)));box.appendChild(ul);
+  if(f.length>_pdPay.limit)box.appendChild(_pdBtn('Show more ('+(f.length-_pdPay.limit)+' left)','',pdPayMore));
+  return box;
+}
+function _pdPayRepaint(){
+  const h=typeof document!=='undefined'&&document.getElementById?document.getElementById('pd-paylist'):null;
+  if(!h){_pdPaint();return;}
+  while(h.firstChild)h.removeChild(h.firstChild);
+  h.appendChild(_pdPayListContent());
+}
+function _pdPayFilterBar(){
+  const bar=_pdEl('div','pd-filters');
+  const fld=(label,node)=>{const w=_pdEl('label','pd-f');w.appendChild(_pdEl('span','pd-f-l',label));w.appendChild(node);return w;};
+  const sel=document.createElement('select');sel.id='pd-pay-status';sel.className='pd-in';
+  [['','All payment states']].concat(PD_PAY.map(b=>[b.id,b.label])).forEach(o=>{const op=document.createElement('option');op.setAttribute('value',o[0]);op.textContent=o[1];if(_pdPay.status===o[0])op.setAttribute('selected','');sel.appendChild(op);});
+  sel.value=_pdPay.status;sel.addEventListener('change',()=>pdPaySet('status',sel.value));bar.appendChild(fld('Payment state',sel));
+  const q=document.createElement('input');q.setAttribute('type','search');q.className='pd-in';q.id='pd-pay-q';q.setAttribute('placeholder','CPR number, CN, order #, product');q.setAttribute('autocomplete','off');q.value=_pdPay.q;
+  let t=null;q.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(()=>pdPaySet('q',q.value),180);});bar.appendChild(fld('Search',q));
+  const mx=_pdEl('label','pd-f pd-f-chk');const cb=document.createElement('input');cb.setAttribute('type','checkbox');cb.id='pd-pay-flagged';cb.checked=!!_pdPay.flagged;
+  cb.addEventListener('change',()=>pdPaySet('flagged',cb.checked));mx.appendChild(cb);mx.appendChild(_pdEl('span','','Gaps and checks only'));bar.appendChild(mx);
+  return bar;
+}
+function _pdPaymentsSection(){
+  const sec=_pdEl('section','pd-panel pd-payments');
+  sec.appendChild(_pdEl('h2','pd-h2','Payments: CPR numbers'));
+  if(!_pdGate(sec))return sec;
+  const d=_pdPar.data;
+  sec.appendChild(_pdEl('p','pd-note','A parcel counts as remitted when PostEx has given it a CPR (courier payment receipt) number and marks it settled. Amounts are the EXPECTED net per whole parcel (COD - fee - tax), taken from PostEx\'s record; they have not been held against a real CPR PDF, and a mixed parcel\'s money includes the other products. Babar\'s share is not worked out here. Read '+pdAgeWords(_pdPar.at)+'; no extra reads.'));
+  const s=pdPayStats(d.parcels,pdPktDay());
+  sec.appendChild(_pdEl('p','pd-note','Parcels: '+s.total+' = '+PD_PAY.filter(b=>s.by[b.id].n).map(b=>s.by[b.id].n+' '+b.label.toLowerCase()).join(' + ')+'. '+s.cprs+' distinct CPR number(s) among them.'));
+  const T=_pdEl('div','pd-tiles pd-paytiles');T.id='pd-paytiles';_pdPayTilesInto(T);sec.appendChild(T);
+  const tg=_pdEl('div','pd-tabs');tg.setAttribute('role','group');tg.setAttribute('aria-label','Payments grouping');
+  [['cpr','By CPR number'],['parcel','By parcel']].forEach(t=>{const b=_pdEl('button','pd-tab'+(_pdPay.mode===t[0]?' on':''),t[1]);b.setAttribute('type','button');b.setAttribute('aria-pressed',_pdPay.mode===t[0]?'true':'false');b.addEventListener('click',()=>pdPaySet('mode',t[0]));tg.appendChild(b);});
+  sec.appendChild(tg);
+  sec.appendChild(_pdPayFilterBar());
+  const L=_pdEl('div','pd-plist');L.id='pd-paylist';L.appendChild(_pdPayListContent());sec.appendChild(L);
+  return sec;
+}
+
 function _pdBuild(){
   const root=_pdEl('div','pd-wrap');
   const head=_pdEl('div','pd-head');
@@ -1310,9 +1593,10 @@ function _pdBuild(){
   if(loading){const s=_pdEl('div','pd-skels');for(let i=0;i<3;i++)s.appendChild(_pdEl('div','gv-skel pd-skel'));root.appendChild(s);}
   const active=_pd.reg.rows.filter(r=>r.active!==false);
   const tabs=_pdEl('div','pd-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Project Denim view');
-  [['parcels','Parcels'],['returns','Returns'],['stock','Stock and products']].forEach(t=>{const b=_pdEl('button','pd-tab'+(_pdView===t[0]?' on':''),t[1]);b.setAttribute('type','button');b.setAttribute('aria-pressed',_pdView===t[0]?'true':'false');b.addEventListener('click',()=>pdSetView(t[0]));tabs.appendChild(b);});
+  [['parcels','Parcels'],['payments','Payments'],['returns','Returns'],['stock','Stock and products']].forEach(t=>{const b=_pdEl('button','pd-tab'+(_pdView===t[0]?' on':''),t[1]);b.setAttribute('type','button');b.setAttribute('aria-pressed',_pdView===t[0]?'true':'false');b.addEventListener('click',()=>pdSetView(t[0]));tabs.appendChild(b);});
   root.appendChild(tabs);
   if(_pdView==='parcels')root.appendChild(_pdParcelsSection());
+  if(_pdView==='payments')root.appendChild(_pdPaymentsSection());
   if(_pdView==='returns')root.appendChild(_pdReturnsSection());
   if(_pd.reg.state==='ok'&&_pdView==='stock'){
     if(_pd.reg.fromCache)root.appendChild(_pdEl('div','pd-note','Showing this device\'s saved copy of the registry (no server answer).'));

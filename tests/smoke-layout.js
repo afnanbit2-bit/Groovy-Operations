@@ -1311,6 +1311,26 @@ async function _pdParcelFragment(o){
   E.dom.walk(E.dom.main,n=>{if(n.tagName==='INPUT'){if(n.checked)n.setAttribute('checked','');if(n.value)n.setAttribute('value',n.value);}});
   return{html:domkit.toHtml(E.dom.main)};
 }
+// Project Denim stage 4 (Dec 2026): payments and CPR numbers. The REAL js/project-denim.js over the payments test's in-memory Firestore: the state tiles, the By CPR list with one group
+// open (a group that mixes dates, a returned parcel, a parcel on two receipts, a very long CPR number), the By parcel list, and the named alert when the courier records cannot be read.
+async function _pdPaymentsFragment(o){
+  o=o||{};
+  const t=require('./project-denim-payments.test.js'),P=require('./project-denim-parcels.test.js'),domkit=require('./ph-dom');
+  const tick=async n=>{for(let i=0;i<(n||10);i++)await new Promise(r=>setTimeout(r,0));};
+  const S=t._fixture();
+  S['shopify_line_items/6200_1']={order_id:6200,line_item_id:1,sku:'GD017-30',product_title:'Classic Straight Leg | Raw Black',color:'30',size:'',product_type:'Denim',quantity:2,price:4200,order_created_at:'2026-11-27T10:00:00+05:00',financial_status:'pending'};
+  S['shopify_orders/6200']={order_number:6200,created_at:'2026-11-27T10:00:00+05:00',total_price:8400,financial_status:'pending',cancelled_at:null,fulfillment_status:'fulfilled',line_item_count:1};
+  S['postex_orders/PXLONGCN0123456789ABCDEFGHIJ']={trackingNumber:'PXLONGCN0123456789ABCDEFGHIJ',orderRefNumber:'#6200',status:'Delivered',transactionDate:'2026-11-28T10:00:00.000+0500',orderDeliveryDate:'2026-12-01T10:00:00.000+0500',cod:8400,transactionFee:219.2,transactionTax:32.88,cprNumber_1:'CPR-WITH-A-VERY-LONG-RECEIPT-NUMBER-0123456789-0123456789',cpr1Date:'2026-12-03T10:00:00.000+0500',settle:true};
+  const E=P._mkEnv({store:S,fail:o.fail||{}});
+  await E.page();E.R('pdSetView("payments")');await tick();
+  if(o.parcel){E.R('pdPaySet("mode","parcel")');await tick();}
+  else if(o.open){E.R('_pdPay.open="CPR-A1"');E.R('_pdPayRepaint()');await tick();}
+  E.dom.walk(E.dom.main,n=>{if(n.tagName==='INPUT'){if(n.checked)n.setAttribute('checked','');if(n.value)n.setAttribute('value',n.value);}});
+  const html=domkit.toHtml(E.dom.main);
+  const need=o.fail?['could not be read']:o.parcel?['pd-payrow','pd-pay-remitted','two parts']:o.open?['not its total','pd-cprg open','CPR-WITH-A-VERY-LONG']:['pd-cprg','pd-pay-notremitted','pd-paytiles'];
+  need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('payments fragment lacks "'+x+'": it would measure nothing');});
+  return{html};
+}
 // Project Denim stage 3 (Dec 2026): returns received at the warehouse. The REAL js/project-denim.js over the returns test's in-memory Firestore: the scan box and the
 // receive form (a mixed parcel, a partial line, a long note), an "already received" card with the void box open, the Received list with a flagged / unmatched row and
 // a long CN, and the named alert when the receipts cannot be read.
@@ -1405,6 +1425,10 @@ const FRAGMENTS={
   'project denim — returns: already received (void box open)':()=>_pdReturnsFragment({already:true}),
   'project denim — returns: the Received list (flagged, unmatched, long CN, void box)':()=>_pdReturnsFragment({lists:true}),
   'project denim — returns: receipts unreadable (alert)':()=>_pdReturnsFragment({fail:{project_denim_returns:true}}),
+  'project denim — payments: state tiles and the By CPR list':()=>_pdPaymentsFragment({}),
+  'project denim — payments: a CPR group open (dates differ, a return, a long number)':()=>_pdPaymentsFragment({open:true}),
+  'project denim — payments: By parcel rows (chips, flags, whole-parcel net)':()=>_pdPaymentsFragment({parcel:true}),
+  'project denim — payments: courier records unreadable (alert)':()=>_pdPaymentsFragment({fail:{postex_orders:true}}),
   // Master Accounts (MASTER_ACCOUNTS_PLAN.md §16.4): Today, Money and a
   // holder, the Ledger with the review queue, a party page, and the Record
   // picker with a form. The rail is NOT opened here: up to 1440px it is a

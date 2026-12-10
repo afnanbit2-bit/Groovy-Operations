@@ -6157,6 +6157,17 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
   .pd-rrow{grid-template-columns:minmax(0,1fr) auto}
   .pd-rrow .pd-pr-e,.pd-rrow .pd-pr-c{grid-column:1/-1}
 }
+/* Stage 4 (Dec 2026): payments. Tokens only. */
+.pd-chip-pay{align-self:flex-start}
+.pd-pay-remitted{border-color:var(--accent-success);background:var(--accent-success-soft)}
+.pd-pay-notremitted{border-color:var(--accent-urgent);background:var(--accent-urgent-soft)}
+.pd-pay-partial{border-color:var(--accent-warning);background:var(--accent-warning-soft)}
+.pd-pay-returned{border-color:var(--accent-urgent);background:var(--accent-urgent-soft)}
+.pd-pay-noamount,.pd-pay-unknown,.pd-pay-notdue,.pd-pay-nocod{border-style:dashed}
+.pd-tile.pd-pay-remitted,.pd-tile.pd-pay-notremitted,.pd-tile.pd-pay-partial,.pd-tile.pd-pay-returned{background:var(--surface)}
+.pd-payrow{cursor:default}
+.pd-cprg .pd-plist-ul{margin-top:8px}
+.pd-cprg-btn{cursor:pointer}
 /* project-denim END */
 /* warehouse-returns START (Dec 2026): Returns section of the fulfilment page (js/warehouse-returns.js). Tokens only; every selector is .wrt-. */
 .wrt{max-width:1100px;margin:0 auto;padding:0 0 24px;min-width:0}
