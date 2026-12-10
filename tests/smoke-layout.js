@@ -1331,6 +1331,27 @@ async function _pdPaymentsFragment(o){
   need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('payments fragment lacks "'+x+'": it would measure nothing');});
   return{html};
 }
+// Project Denim stage 5 (Dec 2026): the Babar statement. The REAL js/project-denim.js over the statement test's in-memory Firestore: the settings card, the tiles, the reconciliation,
+// needs-attention and per-article lists, unit rows with every deduction and flag chip (a long CPR number, a quantity-3 order of Rs 10,000 or more), the excluded list open, a month with
+// no sales, and the named alert when the saved settings cannot be read.
+async function _pdStatementFragment(o){
+  o=o||{};
+  const t=require('./project-denim-statement.test.js'),P=require('./project-denim-parcels.test.js'),domkit=require('./ph-dom');
+  const tick=async n=>{for(let i=0;i<(n||10);i++)await new Promise(r=>setTimeout(r,0));};
+  const S=t._fixture();
+  S['shopify_line_items/6300_1']={order_id:6300,line_item_id:1,sku:'GD017-30',product_title:'Classic Straight Leg | Raw Black',color:'30',size:'',product_type:'Denim',quantity:3,price:4200,order_created_at:'2026-11-27T10:00:00+05:00',financial_status:'pending'};
+  S['shopify_orders/6300']={order_number:6300,created_at:'2026-11-27T10:00:00+05:00',total_price:12600,financial_status:'pending',cancelled_at:null,fulfillment_status:'fulfilled',line_item_count:1};
+  S['postex_orders/PXLONGSTMT0123456789ABCDEFGH']={trackingNumber:'PXLONGSTMT0123456789ABCDEFGH',orderRefNumber:'#6300',status:'Delivered',transactionDate:'2026-11-28T10:00:00.000+0500',orderDeliveryDate:'2026-12-01T10:00:00.000+0500',cod:12600,cprNumber_1:'CPR-WITH-A-VERY-LONG-RECEIPT-NUMBER-0123456789',cpr1Date:'2026-12-14T10:00:00.000+0500',settle:true};
+  const E=P._mkEnv({store:S,fail:o.fail||{}});
+  await E.page();E.R('pdSetView("statement")');await tick();
+  if(o.nov){E.R('pdStSet("month","2026-10")');await tick();}
+  if(o.excl){E.R('pdStToggleExcl()');await tick();}
+  E.dom.walk(E.dom.main,n=>{if(n.tagName==='INPUT'){if(n.checked)n.setAttribute('checked','');if(n.value)n.setAttribute('value',n.value);}});
+  const html=domkit.toHtml(E.dom.main);
+  const need=o.fail?['could not be read','built-in defaults']:o.nov?['No Babar unit has a settled courier receipt']:o.excl?['payment method unknown','pd-attn-l']:['pd-srow','pd-sttiles','pd-scard','Reconciliation','Needs attention','pd-sinfo','CPR-WITH-A-VERY-LONG','What the flags mean'];
+  need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('statement fragment lacks "'+x+'": it would measure nothing');});
+  return{html};
+}
 // Project Denim stage 3 (Dec 2026): returns received at the warehouse. The REAL js/project-denim.js over the returns test's in-memory Firestore: the scan box and the
 // receive form (a mixed parcel, a partial line, a long note), an "already received" card with the void box open, the Received list with a flagged / unmatched row and
 // a long CN, and the named alert when the receipts cannot be read.
@@ -1429,6 +1450,10 @@ const FRAGMENTS={
   'project denim — payments: a CPR group open (dates differ, a return, a long number)':()=>_pdPaymentsFragment({open:true}),
   'project denim — payments: By parcel rows (chips, flags, whole-parcel net)':()=>_pdPaymentsFragment({parcel:true}),
   'project denim — payments: courier records unreadable (alert)':()=>_pdPaymentsFragment({fail:{postex_orders:true}}),
+  'project denim — statement: settings card, tiles, reconciliation, per-article and unit rows':()=>_pdStatementFragment({}),
+  'project denim — statement: excluded lines and needs attention open':()=>_pdStatementFragment({excl:true}),
+  'project denim — statement: a month with no sales':()=>_pdStatementFragment({nov:true}),
+  'project denim — statement: saved settings unreadable (alert, defaults in use)':()=>_pdStatementFragment({fail:{project_denim_settings:true}}),
   // Master Accounts (MASTER_ACCOUNTS_PLAN.md §16.4): Today, Money and a
   // holder, the Ledger with the review queue, a party page, and the Record
   // picker with a form. The rail is NOT opened here: up to 1440px it is a

@@ -12,7 +12,7 @@ const {doc,setDoc,updateDoc,getDoc,getDocs,deleteDoc,collection,writeBatch,runTr
 const P={afnan:{uid:'u1',email:'afnan@groovy.op'},ammar:{uid:'u2',email:'ammar@groovy.op'},mustafa:{uid:'u3',email:'mustafa@groovy.op'},arfat:{uid:'u4',email:'arfat@groovy.op'},
   raees:{uid:'u5',email:'raees@groovy.op'},uzaib:{uid:'u6',email:'uzaib@groovy.op'},qa:{uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op'}};
 const ctx=vm.createContext({console,Date,Math,JSON,Object,Array,String,Number,RegExp,Set,Map,Promise,isFinite,navigator:{onLine:true}});
-vm.runInContext(fs.readFileSync(path.join(REPO,'js/project-denim.js'),'utf8')+';this.B={c:pdBuildCreate,d:pdBuildDeactivate,r:pdBuildReactivate,F:PD_PRODUCT_FIELDS,rb:pdReceiptBuild,vp:pdVoidPatch,pe:pdPriorEntry,be:pdBuildEvent,ei:pdEventId};',ctx);
+vm.runInContext(fs.readFileSync(path.join(REPO,'js/project-denim.js'),'utf8')+';this.B={c:pdBuildCreate,d:pdBuildDeactivate,r:pdBuildReactivate,F:PD_PRODUCT_FIELDS,rb:pdReceiptBuild,vp:pdVoidPatch,pe:pdPriorEntry,be:pdBuildEvent,ei:pdEventId,sb:pdStmtBuildSettings,SF:PD_STMT_FIELDS,SB:PD_STMT_BOUNDS,SD:PD_STMT_DEFAULTS};',ctx);
 const B=ctx.B;const clone=x=>JSON.parse(JSON.stringify(x));
 let pass=0,fail=0;
 async function t(n,fn){try{await fn();pass++;console.log('  ok   '+n);}catch(e){fail++;console.log('  FAIL '+n+'\n       '+String(e&&e.message||e).split('\n')[0]);}}
@@ -93,6 +93,26 @@ async function t(n,fn){try{await fn();pass++;console.log('  ok   '+n);}catch(e){
   await t('RET event: never updated or deleted',async()=>{await env.clearFirestore();await seedR();const id=B.ei(Date.now());await env.withSecurityRulesDisabled(async c=>{await setDoc(eref(c.firestore(),id),evt('afnan'));});await assertFails(updateDoc(eref(as(P.afnan),id),{type:'void'}));await assertFails(deleteDoc(eref(as(P.afnan),id)));});
   await t('RET event: a non-owner cannot write one',async()=>{await env.clearFirestore();await seedR();await assertFails(setDoc(eref(as(P.raees),B.ei(Date.now())),evt('raees')));});
   await t('RET the products block is unaffected (an owner still creates a product)',async()=>{await env.clearFirestore();await assertSucceeds(setDoc(ref(as(P.afnan),'8001'),mk('8001','afnan')));});
+  // ── Stage 5: project_denim_settings/main (the statement constants). Payloads are built with the app's own pdStmtBuildSettings.
+  const SP='project_denim_settings';
+  const sset=(u,vals,now)=>clone(B.sb(vals||B.SD,u,now||Date.now()).doc);
+  const sref=(db,id)=>doc(db,SP,id||'main');
+  for(const u of ['afnan','ammar','mustafa'])await t('SET '+u+' saves the settings with the app\'s own builder',async()=>{await env.clearFirestore();await assertSucceeds(setDoc(sref(as(P[u])),sset(u)));});
+  for(const u of ['arfat','raees','uzaib','qa'])await t('SET '+u+' cannot write the settings',async()=>{await env.clearFirestore();await assertFails(setDoc(sref(as(P[u])),sset(u)));});
+  await t('SET signed-out cannot write',async()=>{await env.clearFirestore();await assertFails(setDoc(sref(as('anon')),sset('afnan')));});
+  await t('SET an owner can UPDATE (overwrite) the document with new values',async()=>{await env.clearFirestore();await env.withSecurityRulesDisabled(async c=>{await setDoc(sref(c.firestore()),sset('afnan'));});await assertSucceeds(setDoc(sref(as(P.ammar)),sset('ammar',Object.assign({},B.SD,{manufacturing:1400,trims:57.25}))));});
+  await t('SET a document id other than main is refused',async()=>{await env.clearFirestore();await assertFails(setDoc(sref(as(P.afnan),'other'),sset('afnan')));});
+  await t('SET an extra field is refused',async()=>{await env.clearFirestore();await assertFails(setDoc(sref(as(P.afnan)),Object.assign(sset('afnan'),{note:'x'})));});
+  for(const f of B.SF)await t('SET a missing '+f+' is refused',async()=>{await env.clearFirestore();const d=sset('afnan');delete d[f];await assertFails(setDoc(sref(as(P.afnan)),d));});
+  for(const k of Object.keys(B.SB)){
+    await t('SET '+k+' below its lower bound is refused',async()=>{await env.clearFirestore();await assertFails(setDoc(sref(as(P.afnan)),Object.assign(sset('afnan'),{[k]:B.SB[k][0]-1})));});
+    await t('SET '+k+' above its upper bound is refused; the bounds themselves are accepted',async()=>{await env.clearFirestore();await assertFails(setDoc(sref(as(P.afnan)),Object.assign(sset('afnan'),{[k]:B.SB[k][1]+1})));await assertSucceeds(setDoc(sref(as(P.afnan)),Object.assign(sset('afnan'),{[k]:B.SB[k][1]})));await assertSucceeds(setDoc(sref(as(P.afnan)),Object.assign(sset('afnan'),{[k]:B.SB[k][0]})));});
+    await t('SET '+k+' as text is refused',async()=>{await env.clearFirestore();await assertFails(setDoc(sref(as(P.afnan)),Object.assign(sset('afnan'),{[k]:String(B.SD[k])})));});
+  }
+  await t('SET updatedBy must be the caller; updatedAt must be a number',async()=>{await env.clearFirestore();await assertFails(setDoc(sref(as(P.mustafa)),Object.assign(sset('mustafa'),{updatedBy:'afnan'})));await assertFails(setDoc(sref(as(P.mustafa)),Object.assign(sset('mustafa'),{updatedAt:'now'})));});
+  await t('SET delete is refused for everyone, owners included',async()=>{await env.clearFirestore();await env.withSecurityRulesDisabled(async c=>{await setDoc(sref(c.firestore()),sset('afnan'));});await assertFails(deleteDoc(sref(as(P.afnan))));});
+  await t('SET any signed-in user and the QA account can read; signed-out cannot',async()=>{await env.clearFirestore();await env.withSecurityRulesDisabled(async c=>{await setDoc(sref(c.firestore()),sset('afnan'));});await assertSucceeds(getDoc(sref(as(P.raees))));await assertSucceeds(getDoc(sref(as(P.qa))));await assertFails(getDoc(sref(as('anon'))));});
+  await t('SET the other Project Denim blocks are unaffected (an owner still creates a product)',async()=>{await env.clearFirestore();await assertSucceeds(setDoc(ref(as(P.afnan),'8001'),mk('8001','afnan')));});
   await env.cleanup();
   console.log('\n'+pass+' passed, '+fail+' failed');process.exit(fail?1:0);
 })();

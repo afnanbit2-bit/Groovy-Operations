@@ -73,7 +73,7 @@ function mkEnv(o){
 const doc0=(E,cn)=>E.store['project_denim_returns/'+cn];
 
 function sourceChecks(src,o){
-  const body=src.slice(src.indexOf('/* ── Stage 3: warehouse receipt'));
+  const body=src.slice(src.indexOf('/* ── Stage 3: warehouse receipt'),src.indexOf('/* ── Stage 5 (Dec 2026)')); // Stage 5 (statement) writes its own settings document and is held by project-denim-statement.test.js
   o['source: no dialogs and no innerHTML / insertAdjacentHTML in the Stage 3 code']=!/\b(?:alert|confirm|prompt)\s*\(|innerHTML|insertAdjacentHTML|outerHTML/.test(body.replace(/\/\*[\s\S]*?\*\//g,'').replace(/^\s*\/\/.*$/gm,''));
   o['source: the only writes are the two transactions (receive, void); the scan and the loaders never write']=(body.match(/runTransaction\(/g)||[]).length===2&&!/\b(setDoc|updateDoc|addDoc|deleteDoc|writeBatch)\(/.test(body);
   o['source: every write path checks the audience first and refuses offline']=['pdSaveReceipt','pdVoidReceipt','pdScan'].every(f=>{const i=body.indexOf('async function '+f);const seg=body.slice(i,i+900);return /pdCanSee\(\)/.test(seg)&&/_pdOffline\(\)/.test(seg);});
@@ -120,7 +120,7 @@ async function checks(src){
     const L=E.R('_pdReceiptLists().open.map(p=>p.orderNumber).sort().join()');
     o['returns tab: the returned parcels (courier status only) are listed as not received']=L==='5003,5016,6001,6002'&&E.R('_pdRet.state')==='ok';
     o['returns tab: it has a scan box, the three tiles and four list tabs']=!!E.input()&&/Not received yet \(4\)/.test(E.text())&&/Received \(0\)/.test(E.text())&&/Flagged \(0\)/.test(E.text())&&/Voided \(0\)/.test(E.text());
-    o['returns tab: the Coming next strip no longer lists Returns, still lists Payments and Share statement']=(t=>!/Returns/.test(t)&&/Share statement/.test(t))(E.dom.byClass(E.dom.main,'pd-stages')[0].textContent);
+    o['returns tab: no Coming next strip any more (Stage 5 built the last stage)']=E.dom.byClass(E.dom.main,'pd-stages').length===0;
     o['returns tab: the parcels read happens once (no extra line/order reads for the Returns view)']=E.log.reads.shopify_line_items===3;
     await E.go('parcels');
     const row=E.rows().filter(r=>/#6001/.test(r.textContent))[0];
@@ -323,7 +323,7 @@ module.exports=async function(){
   const css=read('css/main.css'),cssBlk=css.slice(css.indexOf('/* project-denim START'),css.indexOf('/* project-denim END */'));
   s.ok('css: the Stage 3 rules are inside the project-denim block, tokens only, .pd- selectors only',/\.pd-scan-in/.test(cssBlk)&&/\.pd-rcv-yes/.test(cssBlk)&&!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(cssBlk)&&cssBlk.split('\n').filter(l=>/\{/.test(l)&&!/^\s*@media|^\/\*/.test(l)).every(l=>/^\s*\.pd-/.test(l)));
   s.ok('no new script: the code lives in js/project-denim.js (already tagged and precached)',/\/js\/project-denim\.js\?v=/.test(read('index.html'))&&/'\/js\/project-denim\.js'/.test(read('sw.js')));
-  s.ok('the Returns tab is the third tab (Stage 4 put Payments second)',/\[\['parcels','Parcels'\],\['payments','Payments'\],\['returns','Returns'\],\['stock','Stock and products'\]\]/.test(SRC));
+  s.ok('the Returns tab follows Payments and Statement (Stage 5 put Statement third)',/\[\['parcels','Parcels'\],\['payments','Payments'\],\['statement','Statement'\],\['returns','Returns'\],\['stock','Stock and products'\]\]/.test(SRC));
 
   // ── guard reverts: each undone once, a named assertion must fail
   const REV=[

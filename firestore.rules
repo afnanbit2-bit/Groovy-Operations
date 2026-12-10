@@ -1488,6 +1488,31 @@ service cloud.firestore {
     }
     // END courier_returns
 
+    // project_denim_settings/main (Project Denim stage 5, Dec 2026): the constants of the Babar revenue-share STATEMENT (manufacturing, trims, RTO freight, marketing, courier polybag, the two
+    // tax rates, Babar's share). ONE document, id 'main'. Everybody signed in reads (the statement shows the figures it used); only the three people in isProjectDenim() write it, as the whole
+    // document (create = update): exactly the eight numbers plus updatedAt / updatedBy, each number inside its bounds, updatedBy = the caller. No delete. The app falls back to its built-in
+    // defaults when this document is missing. Mirror: PD_STMT_FIELDS / PD_STMT_BOUNDS in js/project-denim.js (tests/project-denim-statement.test.js holds them equal).
+    function pdsNum(v, lo, hi) { return v is number && v >= lo && v <= hi; }
+    match /project_denim_settings/{sid} {
+      allow read: if isQaRead() || signedIn();
+      allow create, update: if isProjectDenim()
+        && sid == 'main'
+        && request.resource.data.keys().hasOnly(['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
+        && request.resource.data.keys().hasAll(['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
+        && pdsNum(request.resource.data.manufacturing, 0, 100000)
+        && pdsNum(request.resource.data.trims, 0, 10000)
+        && pdsNum(request.resource.data.rto, 0, 10000)
+        && pdsNum(request.resource.data.marketing, 0, 10000)
+        && pdsNum(request.resource.data.polybag, 0, 10000)
+        && pdsNum(request.resource.data.taxCod, 0, 100)
+        && pdsNum(request.resource.data.taxOnline, 0, 100)
+        && pdsNum(request.resource.data.babarPct, 0, 100)
+        && request.resource.data.updatedAt is number
+        && phBy(request.resource.data.updatedBy);
+      allow delete: if false;
+    }
+    // END project_denim_settings
+
     // ── Shopify Inventory Intelligence ──
     // Sales + catalog data from Shopify. Server-side functions (service
     // account) write these; app users only read. Require auth so data

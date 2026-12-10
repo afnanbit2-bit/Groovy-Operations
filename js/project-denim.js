@@ -11,6 +11,9 @@
 
    Stage 4 (Dec 2026) adds a Payments tab: per-parcel CPR numbers and a payment state, derived read-only from the PostEx documents the board already holds (no new collection, no extra read).
 
+   Stage 5 (Dec 2026) adds a Statement tab: the monthly Babar revenue-share statement, derived read-only from the parcels above (nothing is paid or posted). Its constants live in
+   project_denim_settings/main (owners write; the code defaults apply when the document is missing or unreadable).
+
    Everything is prefixed pd / _pd / PD_ / .pd- : classic scripts share ONE lexical scope. Built with createElement and
    textContent only (a title is somebody else's string). No browser dialogs. Nothing waits on the network before first paint.
    Audience: afnan, ammar, mustafa by USERNAME (never by role: Arfat shares Mustafa's role). Mirror: firestore.rules
@@ -29,7 +32,7 @@ const PD_TITLES=[
   'Relaxed Wide Leg | Garda','Relaxed Wide Leg | Ash Fade','Super Baggy | Nightfall','Super Baggy | Stone Blue','Super Baggy | Black Gold'
 ];
 const PD_SKU_FROM=16,PD_SKU_TO=33; // the term sheet's GD016-GD033
-const PD_STAGES=['Share statement'];
+const PD_STAGES=[]; // nothing is planned after Stage 5 (the statement)
 
 function _pdSessionU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
 function pdCanSee(u){return _PD_USERS.indexOf(u===undefined?_pdSessionU():(typeof u==='string'?u:''))>-1;}
@@ -281,7 +284,7 @@ function pdBuildParcels(o){
       how:l.how,refunded:Number(l.refunded_quantity)||0})).sort((a,b)=>(a.title<b.title?-1:a.title>b.title?1:pdSizeCompare(a.size,b.size)));
     const p={orderId:id,orderNumber:num,day,createdMs:pdMs(od.created_at),fulfillment:od.fulfillment_status||'',financial:String(od.financial_status||''),
       total:Number(od.total_price)||0,items,babarLines:ls.length,babarQty:items.reduce((s,i)=>s+i.qty,0),babarSubtotal:items.reduce((s,i)=>s+i.qty*i.price,0),
-      orderLines:Number(od.line_item_count)||ls.length,mixed:(Number(od.line_item_count)||0)>ls.length,
+      codes:Array.isArray(od.discount_codes)?od.discount_codes.map(c=>String(c)).filter(Boolean).slice(0,10):[],orderLines:Number(od.line_item_count)||ls.length,mixed:(Number(od.line_item_count)||0)>ls.length,
       cn:'',raw:'',bucket:'norecord',sub:'',deliveryDay:'',cod:null,otherCns:Math.max(0,recs.length-1),pxDay:'',pxRef:'',pay:null};
     if(px){
       p.cn=String(px.trackingNumber||'');p.raw=String(px.status||'');p.bucket=pdPxBucket(px.status);p.deliveryDay=pdDay(px.orderDeliveryDate);
@@ -588,7 +591,8 @@ function _pdMaybeParcels(force){
   if(force||_pdPar.state==='idle'||_pdPar.state==='error'||stale)pdLoadParcels();
 }
 function pdSetView(v){
-  _pdView=v==='stock'?'stock':v==='returns'?'returns':v==='payments'?'payments':'parcels';
+  _pdView=v==='stock'?'stock':v==='returns'?'returns':v==='payments'?'payments':v==='statement'?'statement':'parcels';
+  if(_pdView==='statement'&&(_pdSt.set.state==='idle'||_pdSt.set.state==='error'))pdLoadStmtSettings();
   if(_pdView==='returns'){_pdFocusScan=true;if(_pdRet.state==='idle'||_pdRet.state==='error')pdLoadReturns();}
   _pdPaint();
 }
@@ -1593,10 +1597,11 @@ function _pdBuild(){
   if(loading){const s=_pdEl('div','pd-skels');for(let i=0;i<3;i++)s.appendChild(_pdEl('div','gv-skel pd-skel'));root.appendChild(s);}
   const active=_pd.reg.rows.filter(r=>r.active!==false);
   const tabs=_pdEl('div','pd-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Project Denim view');
-  [['parcels','Parcels'],['payments','Payments'],['returns','Returns'],['stock','Stock and products']].forEach(t=>{const b=_pdEl('button','pd-tab'+(_pdView===t[0]?' on':''),t[1]);b.setAttribute('type','button');b.setAttribute('aria-pressed',_pdView===t[0]?'true':'false');b.addEventListener('click',()=>pdSetView(t[0]));tabs.appendChild(b);});
+  [['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']].forEach(t=>{const b=_pdEl('button','pd-tab'+(_pdView===t[0]?' on':''),t[1]);b.setAttribute('type','button');b.setAttribute('aria-pressed',_pdView===t[0]?'true':'false');b.addEventListener('click',()=>pdSetView(t[0]));tabs.appendChild(b);});
   root.appendChild(tabs);
   if(_pdView==='parcels')root.appendChild(_pdParcelsSection());
   if(_pdView==='payments')root.appendChild(_pdPaymentsSection());
+  if(_pdView==='statement')root.appendChild(_pdStatementSection());
   if(_pdView==='returns')root.appendChild(_pdReturnsSection());
   if(_pd.reg.state==='ok'&&_pdView==='stock'){
     if(_pd.reg.fromCache)root.appendChild(_pdEl('div','pd-note','Showing this device\'s saved copy of the registry (no server answer).'));
@@ -1618,11 +1623,379 @@ function _pdBuild(){
     root.appendChild(grid);
   }
   if(_pd.importOpen)root.appendChild(_pdImportPanel());
-  const strip=_pdEl('div','pd-stages');
-  strip.appendChild(_pdEl('span','pd-stages-l','Coming next:'));
-  PD_STAGES.forEach(s=>strip.appendChild(_pdEl('span','pd-stage',s)));
-  root.appendChild(strip);
+  if(PD_STAGES.length){
+    const strip=_pdEl('div','pd-stages');
+    strip.appendChild(_pdEl('span','pd-stages-l','Coming next:'));
+    PD_STAGES.forEach(s=>strip.appendChild(_pdEl('span','pd-stage',s)));
+    root.appendChild(strip);
+  }
   return root;
+}
+/* ── Stage 5 (Dec 2026): the Babar revenue-share STATEMENT. Derived and read-only: it computes from the parcels Stages 2-4 already loaded and NEVER pays, posts or writes
+   to Master Accounts. The only write is the settings document project_denim_settings/main (the constants below). Source: Groovy x Babar Enterprises Term Sheet (23 Sep 2026,
+   10 pages; "not a binding contract", p2 and p10). Page numbers below are that PDF's.
+   Net Pool per unit sold = Realised Selling Price - (manufacturing 1,500 + trims & packing 56.50 (NOT FINAL) + RTO freight 39 + government tax + marketing 300 + delivery subsidy where it applies) (p2).
+   Babar receives per unit = 1,500 + 40% of Net Pool; Groovy 60% (p2, p6). The sheet's worked examples (p5) are reproduced by pdStmtLine (see the tests); they omit the 22 courier polybag
+   (p3 table: 22 per ORDER, Groovy, deducted), which this page does deduct - so a statement here is 22 per order lower in the pool than the p5 tables.
+   Integer paisa inside, whole rupees out, rounded ONCE per line (the total cost of the line, half up, as the sheet does: 2,063.5 -> 2,064). */
+const PD_STMT_COLLECTION='project_denim_settings';
+const PD_STMT_DEFAULTS={manufacturing:1500,trims:56.5,rto:39,marketing:300,polybag:22,taxCod:4,taxOnline:6,babarPct:40};
+const PD_STMT_KEYS=['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct'];
+const PD_STMT_FIELDS=PD_STMT_KEYS.concat(['updatedAt','updatedBy']);
+const PD_STMT_BOUNDS={manufacturing:[0,100000],trims:[0,10000],rto:[0,10000],marketing:[0,10000],polybag:[0,10000],taxCod:[0,100],taxOnline:[0,100],babarPct:[0,100]};
+const PD_STMT_FLOOR=2800,PD_STMT_SUBSIDY_FROM=10000; // price ladder floor (p2) and the order value from which delivery is free (p3)
+const PD_STMT_META={
+  manufacturing:{label:'Manufacturing, per unit (Babar cost recovery)',unit:'Rs',note:'Term sheet p2, p3: 1,500 average; fixed for 6 months (p8 8.5).'},
+  trims:{label:'Trims and packing, per unit',unit:'Rs',note:'p2: 56.50 = buttons 45.00 + polybag 11.50 (p3). NOT FINAL.'},
+  rto:{label:'RTO freight, per unit sold (blended)',unit:'Rs',note:'p3: a flat 39 on every unit sold, nothing extra per returned parcel. The sheet quotes both 16% (p3, p7) and 18% (p3 table, p6, p8) return rates.'},
+  marketing:{label:'Marketing, per unit',unit:'Rs',note:'p2: 300 may vary. p8 (8.4): actual verified spend, not a fixed allowance - actual vs 300 is not computed here.'},
+  polybag:{label:'Courier polybag, per ORDER',unit:'Rs',note:'p3: 22 per order, split across the Babar units in that order (the p5 examples leave it out).'},
+  taxCod:{label:'Government tax, cash on delivery',unit:'%',note:'p2: 4% of the realised price.'},
+  taxOnline:{label:'Government tax, online prepaid',unit:'%',note:'p3: 6% (3% bank, 2% SST, 1% WHT).'},
+  babarPct:{label:'Babar share of the Net Pool',unit:'%',note:'p2: 40% (Groovy 60%).'}
+};
+// Every flag: sev 'warn' (an ambiguity the owner should look at) or 'note' (always true of a row, said once).
+const PD_STMT_FLAGS={
+  listprice:{sev:'note',text:'Price is the Shopify line price before any order discount: order discounts are not loaded, so the discount is unavailable and the realised price equals it.'},
+  codes:{sev:'warn',text:'A discount code was used on this order: the realised price may be lower than shown.'},
+  subsidy:{sev:'warn',text:'Order of Rs 10,000 or more: free delivery borne by Groovy (a subsidy) - the amount is not defined, so nothing is deducted.'},
+  mixed:{sev:'warn',text:'Mixed order: only the Babar lines are computed; the courier receipt covers the whole parcel.'},
+  floor:{sev:'warn',text:'Price below the 2,800 list floor (p2): still computed.'},
+  negpool:{sev:'warn',text:'Negative Net Pool: Babar keeps its recovery, nothing is clawed back; the shortfall is information (p8 8.3 would share it 60/40).'},
+  refunded:{sev:'warn',text:'Part of this line was refunded in Shopify: counted as sold because it was remitted.'},
+  tworcpt:{sev:'warn',text:'Two courier receipts: the earliest CPR date places it in a month.'},
+  partialdate:{sev:'warn',text:'One of the two receipts has no date: the other one places it.'},
+  conflict:{sev:'warn',text:'PostEx sent a different receipt number than the one stored (the first was kept).'}
+};
+const PD_STMT_WHY={nomethod:'payment method unknown (PostEx has no COD figure)',badqty:'quantity is not a whole number above 0',badprice:'price is missing or not above 0',nodate:'no CPR date on record, so it cannot be placed in a month'};
+const _pdPaise=x=>Math.round(x*100);
+const _pdHalfUp=(num,den)=>Math.floor((2*num+den)/(2*den)); // num >= 0
+function pdStmtParseAmount(s){const t=String(s==null?'':s).trim();return/^\d{1,7}(\.\d{1,2})?$/.test(t)?Number(t):null;}
+// The settings in force: every value checked on its own against its bounds, a bad or missing one falls back to the default; `fell` names the fallbacks of a document that existed.
+function pdStmtSettings(raw){
+  const v={},fell=[],has=!!(raw&&typeof raw==='object');
+  PD_STMT_KEYS.forEach(k=>{const n=has?raw[k]:undefined,b=PD_STMT_BOUNDS[k];
+    if(typeof n==='number'&&isFinite(n)&&n>=b[0]&&n<=b[1])v[k]=Math.round(n*100)/100;else{v[k]=PD_STMT_DEFAULTS[k];if(has)fell.push(k);}});
+  return{v,fell};
+}
+// The one builder of the settings document (the emulator test writes with it). vals: {key: number|string}.
+function pdStmtBuildSettings(vals,user,now){
+  const doc={},problems=[];
+  PD_STMT_KEYS.forEach(k=>{
+    const raw=vals&&vals[k],n=typeof raw==='number'?(isFinite(raw)&&Math.round(raw*100)===raw*100?raw:null):pdStmtParseAmount(raw),b=PD_STMT_BOUNDS[k];
+    if(n===null||n<b[0]||n>b[1]){problems.push(PD_STMT_META[k].label+': a number from '+b[0]+' to '+b[1]+' with at most two decimals.');return;}
+    doc[k]=n;
+  });
+  doc.updatedAt=now;doc.updatedBy=String(user||'');
+  return{ok:!problems.length,doc,problems};
+}
+// Share a total (paisa) over n slots so the parts sum exactly: the first (total mod n) slots get one paisa more.
+function pdStmtSplit(totalPaise,n){
+  const out=[];if(!(n>0))return out;
+  const base=Math.floor(totalPaise/n),rem=totalPaise-base*n;
+  for(let i=0;i<n;i++)out.push(base+(i<rem?1:0));
+  return out;
+}
+// One line: qty units of one product at one price. method 'cod' | 'online'. polyPaise = this line's share of the order's courier polybag.
+function pdStmtLine(o){
+  const set=o.set||PD_STMT_DEFAULTS,qty=o.qty,price=o.price;
+  if(!(Number.isInteger(qty)&&qty>0&&qty<=1000))return{ok:false,why:'badqty'};
+  if(!(typeof price==='number'&&isFinite(price)&&price>0))return{ok:false,why:'badprice'};
+  if(o.method!=='cod'&&o.method!=='online')return{ok:false,why:'nomethod'};
+  const realised=_pdHalfUp(_pdPaise(price)*qty,100);
+  const rate=o.method==='cod'?set.taxCod:set.taxOnline;
+  const taxP=_pdHalfUp(realised*100*Math.round(rate*100),10000);
+  const manuP=_pdPaise(set.manufacturing)*qty,trimsP=_pdPaise(set.trims)*qty,rtoP=_pdPaise(set.rto)*qty,mktP=_pdPaise(set.marketing)*qty,polyP=o.polyPaise||0;
+  const costs=_pdHalfUp(manuP+trimsP+rtoP+mktP+taxP+polyP,100);
+  const pool=realised-costs;
+  let babar=0,groovy=pool;
+  if(pool>0){babar=_pdHalfUp(pool*Math.round(set.babarPct*100),10000);groovy=pool-babar;}
+  const recovery=_pdHalfUp(manuP,100);
+  return{ok:true,qty,unit:price,realised,method:o.method,taxRate:rate,
+    ded:{manufacturing:manuP/100,trims:trimsP/100,rto:rtoP/100,marketing:mktP/100,tax:taxP/100,polybag:polyP/100},
+    costs,pool,shortfall:pool<0?-pool:0,groovy,babar,recovery,receives:recovery+babar};
+}
+function pdStmtMethod(p){const c=p&&p.pay?p.pay.cod:null;return c===null||c===undefined?'unknown':(c>0?'cod':'online');}
+// Is this parcel's Babar money sold, and in which month? Sold = delivered AND a CPR number AND settled (Stage 4's rule), dated by the CPR date (d1 / d2).
+function pdStmtSold(p){
+  const y=p&&p.pay;
+  if(!y||!p)return{sold:false,kind:'norecord'};
+  if(p.bucket==='returned')return{sold:false,kind:'returned'};
+  if(p.bucket!=='delivered')return{sold:false,kind:'notdelivered'};
+  const cprs=[];if(y.c1)cprs.push({no:y.c1,day:y.d1||''});if(y.c2&&y.c2!==y.c1)cprs.push({no:y.c2,day:y.d2||''});
+  if(!cprs.length)return{sold:false,kind:'nocpr'};
+  if(!(y.settle||(y.c1&&y.c2)))return{sold:false,kind:'notsettled'};
+  const days=cprs.map(c=>c.day).filter(Boolean).sort(),flags=[];
+  if(cprs.length>1)flags.push('tworcpt');
+  if(y.conflict)flags.push('conflict');
+  if(!days.length)return{sold:false,kind:'nodate',cprs:cprs.map(c=>c.no)};
+  if(days.length<cprs.length)flags.push('partialdate');
+  return{sold:true,day:days[0],month:days[0].slice(0,7),cprs:cprs.map(c=>c.no),flags};
+}
+function pdStmtMonths(parcels){
+  const m={};(parcels||[]).forEach(p=>{const s=pdStmtSold(p);if(s.sold)m[s.month]=1;});
+  return Object.keys(m).sort().reverse();
+}
+function pdStmtMonthOk(m){return/^\d{4}-(0[1-9]|1[0-2])$/.test(String(m||''));}
+function pdStmtMonthText(m){
+  if(!pdStmtMonthOk(m))return'';
+  const n=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  return n[Number(m.slice(5,7))-1]+' '+m.slice(0,4);
+}
+const _pdSEmpty=()=>({lines:0,qty:0,realised:0,costs:0,pool:0,groovy:0,babar:0,recovery:0,receives:0,shortfall:0});
+function _pdSAdd(t,l){t.lines++;t.qty+=l.qty;t.realised+=l.realised;t.costs+=l.costs;t.pool+=l.pool;t.groovy+=l.groovy;t.babar+=l.babar;t.recovery+=l.recovery;t.receives+=l.receives;t.shortfall+=l.shortfall;}
+// The statement of one calendar month (PKT) over the Stage 2-4 parcels. Never writes; never throws on odd data.
+function pdStmtBuild(o){
+  const set=pdStmtSettings(o&&o.raw).v,month=o&&o.month;
+  const out={month,set,rows:[],excluded:[],attention:[],perArticle:[],totals:_pdSEmpty(),
+    info:{returnedParcels:0,returnedUnits:0,notRemitted:0,notRemittedUnits:0,notSettled:0,notDelivered:0,otherMonthParcels:0,otherMonthUnits:0,postexFees:0,flaggedRows:0},
+    recon:{parcelsInMonth:0,linesInMonth:0,rowsListed:0,excludedLines:0,unitsListed:0,ok:true,checks:[]}};
+  if(!pdStmtMonthOk(month))return out;
+  const att=(kind,p,text)=>out.attention.push({kind,orderNumber:p.orderNumber,text});
+  (o.parcels||[]).forEach(p=>{
+    const s=pdStmtSold(p);
+    if(!s.sold){
+      if(s.kind==='returned'){out.info.returnedParcels++;out.info.returnedUnits+=p.babarQty;}
+      else if(s.kind==='notdelivered'||s.kind==='norecord')out.info.notDelivered++;
+      else if(s.kind==='nocpr'){
+        const cod=p.pay&&p.pay.cod;
+        if(cod===null||cod===undefined)att('nomethod',p,'#'+p.orderNumber+': delivered but PostEx has no COD figure: it cannot be counted or placed in a month.');
+        else if(cod>0){out.info.notRemitted++;out.info.notRemittedUnits+=p.babarQty;if(p.pay.settle)att('settlenocpr',p,'#'+p.orderNumber+': PostEx marks it settled but there is no CPR number: not counted.');}
+        else att('prepaid',p,'#'+p.orderNumber+': delivered prepaid with no courier receipt: nothing places it in a month, so it is not counted.');
+      }
+      else if(s.kind==='notsettled')out.info.notSettled++;
+      else if(s.kind==='nodate')att('nodate',p,'#'+p.orderNumber+': sold (CPR '+s.cprs.join(' + ')+' settled) but no CPR date is on record, so it is in no month: excluded.');
+      return;
+    }
+    if(s.month!==month){out.info.otherMonthParcels++;out.info.otherMonthUnits+=p.babarQty;return;}
+    out.recon.parcelsInMonth++;out.recon.linesInMonth+=p.items.length;
+    out.info.postexFees+=(p.pay.fee||0)+(p.pay.tax||0);
+    const method=pdStmtMethod(p);
+    const valid=p.items.filter(i=>Number.isInteger(i.qty)&&i.qty>0&&i.qty<=1000&&typeof i.price==='number'&&isFinite(i.price)&&i.price>0);
+    const units=valid.reduce((n,i)=>n+i.qty,0);
+    const shares=pdStmtSplit(_pdPaise(set.polybag),units);let at=0;
+    const orderFlags=s.flags.slice();
+    if(p.mixed)orderFlags.push('mixed');
+    if(p.codes&&p.codes.length)orderFlags.push('codes');
+    if(Math.max(Number(p.total)||0,Number(p.pay.cod)||0)>=PD_STMT_SUBSIDY_FROM)orderFlags.push('subsidy');
+    p.items.forEach(i=>{
+      const base={orderId:p.orderId,orderNumber:p.orderNumber,cn:p.cn,cprs:s.cprs,cprDay:s.day,product:i.title,size:i.size,sku:i.sku,qty:i.qty};
+      const isValid=valid.indexOf(i)>-1;
+      let poly=0;if(isValid){for(let k=0;k<i.qty;k++)poly+=shares[at+k]||0;at+=i.qty;}
+      const L=method==='unknown'&&isValid?{ok:false,why:'nomethod'}:pdStmtLine({price:i.price,qty:i.qty,method,set,polyPaise:poly});
+      if(!L.ok){out.excluded.push(Object.assign(base,{why:L.why,text:PD_STMT_WHY[L.why]||L.why}));out.recon.excludedLines++;att(L.why,p,'#'+p.orderNumber+' '+i.title+' '+(i.size||'?')+': excluded - '+(PD_STMT_WHY[L.why]||L.why)+'.');return;}
+      const flags=['listprice'].concat(orderFlags);
+      if(i.price<PD_STMT_FLOOR)flags.push('floor');
+      if(i.refunded>0)flags.push('refunded');
+      if(L.pool<0)flags.push('negpool');
+      const row=Object.assign(base,L,{flags,warn:flags.some(f=>PD_STMT_FLAGS[f]&&PD_STMT_FLAGS[f].sev==='warn'),pxFee:(p.pay.fee||0)+(p.pay.tax||0)});
+      out.rows.push(row);_pdSAdd(out.totals,L);
+      if(row.warn)out.info.flaggedRows++;
+    });
+  });
+  out.rows.sort((a,b)=>(a.cprDay<b.cprDay?-1:a.cprDay>b.cprDay?1:0)||(a.orderNumber<b.orderNumber?-1:a.orderNumber>b.orderNumber?1:0)||(a.product<b.product?-1:a.product>b.product?1:0)||pdSizeCompare(a.size,b.size));
+  const by={};
+  out.rows.forEach(r=>{const k=r.product;if(!by[k])by[k]={product:k,t:_pdSEmpty()};_pdSAdd(by[k].t,r);});
+  out.perArticle=Object.keys(by).sort().map(k=>by[k]);
+  out.recon.rowsListed=out.rows.length;out.recon.unitsListed=out.rows.reduce((n,r)=>n+r.qty,0);
+  const chk=(t,ok)=>{out.recon.checks.push({text:t,ok:!!ok});if(!ok)out.recon.ok=false;};
+  chk('units in the totals = units listed ('+out.totals.qty+' = '+out.recon.unitsListed+')',out.totals.qty===out.recon.unitsListed);
+  chk('units per article add up to the total ('+out.perArticle.reduce((n,a)=>n+a.t.qty,0)+' = '+out.totals.qty+')',out.perArticle.reduce((n,a)=>n+a.t.qty,0)===out.totals.qty);
+  chk('lines in the month = listed + excluded ('+out.recon.linesInMonth+' = '+out.recon.rowsListed+' + '+out.recon.excludedLines+')',out.recon.linesInMonth===out.recon.rowsListed+out.recon.excludedLines);
+  chk('Net Pool = Groovy + Babar share (+ any shortfall) ('+out.totals.pool+')',out.totals.pool===out.totals.groovy+out.totals.babar);
+  chk('Babar receives = recovery + Babar share ('+out.totals.receives+')',out.totals.receives===out.totals.recovery+out.totals.babar);
+  return out;
+}
+/* ── Stage 5: statement state, settings loader/writer, rendering, export ─── */
+let _pdSt={month:'',limit:PD_PX_PAGE,set:{state:'idle',raw:null,err:''},form:null,busy:false,msg:null,showExcl:false};
+function _pdStRaw(){return _pdSt.set.state==='ok'?_pdSt.set.raw:null;}
+function _pdStMonth(parcels){
+  if(pdStmtMonthOk(_pdSt.month))return _pdSt.month;
+  const ms=pdStmtMonths(parcels);return ms.length?ms[0]:pdPktDay().slice(0,7);
+}
+async function pdLoadStmtSettings(){
+  if(!pdCanSee())return;
+  _pdSt.set={state:'loading',raw:null,err:''};
+  try{
+    const s=await _pdRace(getDoc(doc(db,PD_STMT_COLLECTION,'main')),PD_READ_MS);
+    _pdSt.set=s.exists()?{state:'ok',raw:s.data(),err:''}:{state:'none',raw:null,err:''};
+  }catch(e){_pdSt.set={state:'error',raw:null,err:pdErrText(PD_STMT_COLLECTION,e)};}
+  _pdSt.form=null;
+  if(_pdView==='statement')_pdPaint();
+}
+function pdStSet(k,v){
+  if(k==='month'){_pdSt.month=pdStmtMonthOk(v)?String(v):'';_pdSt.limit=PD_PX_PAGE;_pdPaint();}
+}
+function pdStMore(){_pdSt.limit+=PD_PX_PAGE;_pdPaint();}
+function pdStToggleExcl(){_pdSt.showExcl=!_pdSt.showExcl;_pdPaint();}
+function _pdStForm(){
+  if(!_pdSt.form){const cur=pdStmtSettings(_pdStRaw()).v;_pdSt.form={};PD_STMT_KEYS.forEach(k=>{_pdSt.form[k]=String(cur[k]);});}
+  return _pdSt.form;
+}
+function pdStFormSet(k,v){if(PD_STMT_KEYS.indexOf(k)>-1)_pdStForm()[k]=String(v==null?'':v);}
+function pdStFormReset(){_pdSt.form=null;_pdSt.msg=null;const f=_pdStForm();PD_STMT_KEYS.forEach(k=>{f[k]=String(PD_STMT_DEFAULTS[k]);});_pdPaint();}
+async function pdSaveStmtSettings(){
+  if(!pdCanSee()||_pdSt.busy)return{ok:false,code:'forbidden'};
+  const b=pdStmtBuildSettings(_pdStForm(),_pdSessionU(),Date.now());
+  if(!b.ok){_pdSt.msg={kind:'err',text:'Not saved. '+b.problems.join(' ')};_pdPaint();return{ok:false,code:'invalid'};}
+  if(_pdOffline()){_pdSt.msg={kind:'err',text:'Not saved: no connection. Settings need one (nothing was written).'};_pdPaint();return{ok:false,code:'offline'};}
+  _pdSt.busy=true;_pdPaint();
+  try{
+    await setDoc(doc(db,PD_STMT_COLLECTION,'main'),b.doc);
+    _pdSt.set={state:'ok',raw:b.doc,err:''};_pdSt.form=null;_pdSt.msg={kind:'ok',text:'Statement settings saved. They apply to every month shown from now on.'};
+    try{if(typeof logActivity==='function')logActivity('Denim statement settings updated',PD_STMT_KEYS.map(k=>k+' '+b.doc[k]).join(', '));}catch(_){}
+    _pdSt.busy=false;_pdPaint();return{ok:true};
+  }catch(e){
+    _pdSt.busy=false;_pdSt.msg={kind:'err',text:'Not saved. '+pdErrText(PD_STMT_COLLECTION,e)};_pdPaint();return{ok:false,code:'failed'};
+  }
+}
+function _pdSMoney(n){return n==null?'unavailable':(n<0?'-':'')+'Rs '+Math.abs(Math.round(n)).toLocaleString('en-US');}
+function _pdSMoney2(n){return n==null||!isFinite(n)?'unavailable':'Rs '+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function _pdStFlagNode(id){
+  const f=PD_STMT_FLAGS[id];if(!f)return null;
+  const b=_pdEl('span','pd-badge'+(f.sev==='warn'?' warn':''),f.sev==='warn'?'⚠ '+_pdStFlagShort(id):'price: before discounts');
+  b.setAttribute('title',f.text);return b;
+}
+function _pdStFlagShort(id){return({codes:'discount code',subsidy:'subsidy undefined',mixed:'mixed order',floor:'below 2,800',negpool:'negative pool',refunded:'refunded',tworcpt:'two receipts',partialdate:'receipt date missing',conflict:'receipt conflict'})[id]||id;}
+function _pdStKv(dl,label,value,cls){const w=_pdEl('div','pd-skv'+(cls?' '+cls:''));w.appendChild(_pdEl('span','pd-skv-l',label));w.appendChild(_pdEl('span','pd-skv-v',value));dl.appendChild(w);}
+function _pdStRowNode(r){
+  const li=_pdEl('li','pd-srow'+(r.warn?' warn':''));
+  const h=_pdEl('div','pd-srow-h');
+  h.appendChild(_pdEl('span','pd-srow-t',r.product+' · '+(r.size||'size ?')+' × '+r.qty));
+  h.appendChild(_pdEl('span','pd-srow-s','#'+r.orderNumber+' · CPR '+r.cprs.join(' + ')+' · '+pdDayText(r.cprDay)));
+  li.appendChild(h);
+  const g=_pdEl('div','pd-skvs');
+  _pdStKv(g,'Price (list)',_pdSMoney(r.unit));
+  _pdStKv(g,'Discount','unavailable');
+  _pdStKv(g,'Realised',_pdSMoney(r.realised/r.qty)+(r.qty>1?' × '+r.qty:''));
+  _pdStKv(g,'Method (guess)',r.method==='cod'?'COD':'Online prepaid');
+  _pdStKv(g,'Tax '+r.taxRate+'%',_pdSMoney2(r.ded.tax));
+  _pdStKv(g,'Manufacturing',_pdSMoney2(r.ded.manufacturing));
+  _pdStKv(g,'Trims (not final)',_pdSMoney2(r.ded.trims));
+  _pdStKv(g,'RTO freight',_pdSMoney2(r.ded.rto));
+  _pdStKv(g,'Marketing',_pdSMoney2(r.ded.marketing));
+  _pdStKv(g,'Polybag share',_pdSMoney2(r.ded.polybag));
+  _pdStKv(g,'Costs (rounded)',_pdSMoney(r.costs));
+  _pdStKv(g,'Net Pool',_pdSMoney(r.pool),r.pool<0?'neg':'');
+  _pdStKv(g,'Groovy 60%',_pdSMoney(r.groovy));
+  _pdStKv(g,'Babar 40%',_pdSMoney(r.babar));
+  _pdStKv(g,'Babar receives',_pdSMoney(r.receives),'strong');
+  _pdStKv(g,'PostEx fee (info)',_pdSMoney(r.pxFee));
+  li.appendChild(g);
+  const fl=_pdEl('div','pd-srow-f');r.flags.forEach(id=>{const n=_pdStFlagNode(id);if(n)fl.appendChild(n);});li.appendChild(fl);
+  return li;
+}
+function _pdStArticleNode(a){
+  const li=_pdEl('li','pd-srow pd-sart');
+  const h=_pdEl('div','pd-srow-h');h.appendChild(_pdEl('span','pd-srow-t',a.product));h.appendChild(_pdEl('span','pd-srow-s',a.t.qty+' unit(s) in '+a.t.lines+' line(s)'));li.appendChild(h);
+  const g=_pdEl('div','pd-skvs');
+  _pdStKv(g,'Realised',_pdSMoney(a.t.realised));_pdStKv(g,'Costs',_pdSMoney(a.t.costs));_pdStKv(g,'Net Pool',_pdSMoney(a.t.pool),a.t.pool<0?'neg':'');
+  _pdStKv(g,'Groovy 60%',_pdSMoney(a.t.groovy));_pdStKv(g,'Babar 40%',_pdSMoney(a.t.babar));_pdStKv(g,'Babar receives',_pdSMoney(a.t.receives),'strong');
+  li.appendChild(g);return li;
+}
+function _pdStSettingsCard(){
+  const c=_pdEl('div','pd-scard');
+  c.appendChild(_pdEl('h3','pd-h3','Statement settings'));
+  const S=_pdSt.set;
+  if(S.state==='error')c.appendChild(_pdAlert('The statement settings could not be read',S.err+' The built-in defaults below are in use.',pdLoadStmtSettings));
+  else if(S.state==='loading'||S.state==='idle')c.appendChild(_pdEl('div','pd-note','Reading the saved settings… the defaults apply meanwhile.'));
+  else c.appendChild(_pdEl('div','pd-note',S.state==='ok'?'Saved settings are in use'+(S.raw&&S.raw.updatedBy?' (last saved by '+S.raw.updatedBy+')':'')+'.':'No saved settings yet: every value is the provisional DEFAULT proposed on the term sheet. Save to make a value your own.'));
+  const fell=S.state==='ok'?pdStmtSettings(S.raw).fell:[];
+  if(fell.length)c.appendChild(_pdEl('div','pd-note warn','A saved value was missing or out of range and the default is used for: '+fell.map(k=>PD_STMT_META[k].label).join('; ')+'.'));
+  const g=_pdEl('div','pd-sset');const f=_pdStForm();
+  PD_STMT_KEYS.forEach(k=>{
+    const m=PD_STMT_META[k],w=_pdEl('label','pd-sf');
+    w.appendChild(_pdEl('span','pd-sf-l',m.label+' ('+m.unit+')'));
+    const i=document.createElement('input');i.setAttribute('type','text');i.setAttribute('inputmode','decimal');i.className='pd-in';i.id='pd-st-'+k;i.setAttribute('autocomplete','off');i.value=f[k];
+    i.addEventListener('input',()=>pdStFormSet(k,i.value));w.appendChild(i);
+    w.appendChild(_pdEl('span','pd-sf-n','Default '+PD_STMT_DEFAULTS[k]+' · provisional · '+m.note));
+    g.appendChild(w);
+  });
+  c.appendChild(g);
+  const bar=_pdEl('div','pd-sbar');
+  bar.appendChild(_pdBtn(_pdSt.busy?'Saving…':'Save settings','pd-btn-primary',pdSaveStmtSettings,_pdSt.busy));
+  bar.appendChild(_pdBtn('Reset the form to the defaults','',pdStFormReset));
+  c.appendChild(bar);
+  c.appendChild(_pdEl('p','pd-note','Not deducted: PostEx fees (shown for information only), the delivery subsidy for orders of Rs 10,000 or more (the amount is not defined), and the shoot and content cost (borne by Groovy outside the pool, p4). The term sheet is not a binding contract (p2, p10).'));
+  return c;
+}
+function _pdStatementSection(){
+  const sec=_pdEl('section','pd-panel pd-statement');
+  sec.appendChild(_pdEl('h2','pd-h2','Statement: what Babar receives'));
+  sec.appendChild(_pdEl('p','pd-note','A unit is SOLD when its parcel is delivered and PostEx has given it a settled courier receipt (CPR); it belongs to the month of the CPR date (the earliest, if there are two). Nothing here pays or posts anything. Figures follow the term sheet\'s Net Pool: Babar receives 1,500 + 40% of the Net Pool per unit. Payment method is a guess from PostEx\'s COD amount (above 0 = COD, otherwise prepaid).'));
+  sec.appendChild(_pdStSettingsCard());
+  if(!_pdGate(sec))return sec;
+  const parcels=_pdPar.data.parcels,month=_pdStMonth(parcels),st=pdStmtBuild({parcels,month,raw:_pdStRaw()});
+  const bar=_pdEl('div','pd-filters');
+  const w=_pdEl('label','pd-f');w.appendChild(_pdEl('span','pd-f-l','Month (by CPR date, Pakistan time)'));
+  const sel=document.createElement('select');sel.className='pd-in';sel.id='pd-st-month';
+  const ms=pdStmtMonths(parcels);if(ms.indexOf(month)<0)ms.unshift(month);
+  ms.sort().reverse().forEach(m=>{const op=document.createElement('option');op.setAttribute('value',m);op.textContent=pdStmtMonthText(m);if(m===month)op.setAttribute('selected','');sel.appendChild(op);});
+  sel.value=month;sel.addEventListener('change',()=>pdStSet('month',sel.value));w.appendChild(sel);bar.appendChild(w);
+  bar.appendChild(_pdBtn('Export to Excel','',()=>pdStExport()));
+  sec.appendChild(bar);
+  if(_pdSt.msg){const m=_pdEl('div','pd-msg '+_pdSt.msg.kind,_pdSt.msg.text);m.setAttribute('role',_pdSt.msg.kind==='err'?'alert':'status');sec.appendChild(m);}
+  const T=_pdEl('div','pd-tiles pd-sttiles');T.id='pd-sttiles';
+  const t=st.totals;
+  T.appendChild(_pdTile(t.qty,'Units sold in '+pdStmtMonthText(month),st.rows.length+' line(s) · '+st.recon.parcelsInMonth+' parcel(s)'));
+  T.appendChild(_pdTile(_pdSMoney(t.realised),'Realised price','before any order discount'));
+  T.appendChild(_pdTile(_pdSMoney(t.pool),'Net Pool','Groovy 60%: '+_pdSMoney(t.groovy)));
+  T.appendChild(_pdTile(_pdSMoney(t.receives),'Babar receives','recovery '+_pdSMoney(t.recovery)+' + 40% share '+_pdSMoney(t.babar)));
+  sec.appendChild(T);
+  sec.appendChild(_pdEl('p','pd-note','Discount: order discounts are not loaded, so every row shows the discount as unavailable and the realised price equals the Shopify line price (before any discount). Orders that used a discount code are flagged.'));
+  const ri=_pdEl('div','pd-sinfo');
+  [['Returned parcels (information, not sold)',st.info.returnedParcels+' parcel(s), '+st.info.returnedUnits+' unit(s)'],
+   ['Delivered, not remitted yet (information)',st.info.notRemitted+' parcel(s), '+st.info.notRemittedUnits+' unit(s)'],
+   ['On a CPR, not settled (information)',st.info.notSettled+' parcel(s)'],
+   ['Sold in other months',st.info.otherMonthParcels+' parcel(s), '+st.info.otherMonthUnits+' unit(s)'],
+   ['PostEx fees on these parcels (information, NOT deducted; whole parcel)',_pdSMoney(st.info.postexFees)],
+   ['Net Pool shortfall on negative lines (information)',_pdSMoney(t.shortfall)]].forEach(a=>_pdStKv(ri,a[0],a[1]));
+  sec.appendChild(ri);
+  const rc=_pdEl('div','pd-recon');
+  rc.appendChild(_pdEl('strong','',st.recon.ok?'Reconciliation: all checks hold':'Reconciliation: a check FAILED'));
+  const ul=_pdEl('ul','pd-recon-l');st.recon.checks.forEach(c=>ul.appendChild(_pdEl('li',c.ok?'':'bad',(c.ok?'✓ ':'✗ ')+c.text)));rc.appendChild(ul);
+  rc.appendChild(_pdEl('div','pd-note','Excluded from the totals: '+st.excluded.length+' line(s) with unknown inputs (listed below).'));
+  sec.appendChild(rc);
+  if(st.attention.length){
+    const a=_pdEl('div','pd-attn');a.appendChild(_pdEl('h3','pd-h3','Needs attention ('+st.attention.length+')'));
+    const u=_pdEl('ul','pd-attn-l');st.attention.slice(0,200).forEach(x=>u.appendChild(_pdEl('li','',x.text)));a.appendChild(u);
+    if(st.attention.length>200)a.appendChild(_pdEl('div','pd-note','…and '+(st.attention.length-200)+' more.'));
+    sec.appendChild(a);
+  }
+  if(st.perArticle.length){sec.appendChild(_pdEl('h3','pd-h3','Per article'));const u=_pdEl('ul','pd-plist-ul pd-sart-l');st.perArticle.forEach(a=>u.appendChild(_pdStArticleNode(a)));sec.appendChild(u);}
+  sec.appendChild(_pdEl('h3','pd-h3','Units sold ('+st.rows.length+' line(s))'));
+  if(!st.rows.length)sec.appendChild(_pdEl('div','empty','No Babar unit has a settled courier receipt dated in '+pdStmtMonthText(month)+'.'));
+  const rl=_pdEl('ul','pd-plist-ul pd-srows');st.rows.slice(0,_pdSt.limit).forEach(r=>rl.appendChild(_pdStRowNode(r)));sec.appendChild(rl);
+  if(st.rows.length>_pdSt.limit)sec.appendChild(_pdBtn('Show more ('+(st.rows.length-_pdSt.limit)+' more)','',pdStMore));
+  const legend={};st.rows.forEach(r=>r.flags.forEach(f=>{legend[f]=1;}));
+  const lk=Object.keys(legend).filter(f=>PD_STMT_FLAGS[f]);
+  if(lk.length){sec.appendChild(_pdEl('h3','pd-h3','What the flags mean'));const lu=_pdEl('ul','pd-attn-l');lk.forEach(f=>lu.appendChild(_pdEl('li','',(PD_STMT_FLAGS[f].sev==='warn'?'⚠ '+_pdStFlagShort(f):'price: before discounts')+' - '+PD_STMT_FLAGS[f].text)));sec.appendChild(lu);}
+  if(st.excluded.length){
+    sec.appendChild(_pdBtn((_pdSt.showExcl?'Hide':'Show')+' excluded lines ('+st.excluded.length+')','',pdStToggleExcl));
+    if(_pdSt.showExcl){const u=_pdEl('ul','pd-attn-l');st.excluded.forEach(x=>u.appendChild(_pdEl('li','','#'+x.orderNumber+' · '+x.product+' · '+(x.size||'size ?')+' × '+x.qty+' - '+x.text)));sec.appendChild(u);}
+  }
+  return sec;
+}
+// Excel: one workbook of the month (summary, per article, every unit, needs attention). Vendored SheetJS; nothing is sent anywhere.
+function pdStmtSheets(st){
+  const t=st.totals,sum=[['Babar Enterprise revenue share statement'],['Month',pdStmtMonthText(st.month)],['Source','Groovy Operations; derived, read-only. Term sheet 23 Sep 2026 (not a binding contract).'],[],
+    ['Units sold',t.qty],['Realised price',t.realised],['Costs deducted',t.costs],['Net Pool',t.pool],['Groovy 60%',t.groovy],['Babar 40% share',t.babar],['Babar cost recovery',t.recovery],['Babar receives',t.receives],[],['Settings in force']];
+  PD_STMT_KEYS.forEach(k=>sum.push([PD_STMT_META[k].label+' ('+PD_STMT_META[k].unit+')',st.set[k]]));
+  sum.push([],['Excluded lines',st.excluded.length],['Needs attention',st.attention.length]);
+  const art=[['Article','Units','Realised','Costs','Net Pool','Groovy 60%','Babar 40%','Babar receives']].concat(st.perArticle.map(a=>[a.product,a.t.qty,a.t.realised,a.t.costs,a.t.pool,a.t.groovy,a.t.babar,a.t.receives]));
+  const rows=[['Order','CN','CPR','CPR date','Article','Size','Qty','Price (list)','Discount','Realised (line)','Method (guess)','Tax %','Tax','Manufacturing','Trims (not final)','RTO freight','Marketing','Polybag share','Costs (rounded)','Net Pool','Groovy 60%','Babar 40%','Babar receives','Flags']]
+    .concat(st.rows.map(r=>['#'+r.orderNumber,r.cn,r.cprs.join(' + '),r.cprDay,r.product,r.size,r.qty,r.unit,'unavailable',r.realised,r.method==='cod'?'COD':'Online prepaid',r.taxRate,r.ded.tax,r.ded.manufacturing,r.ded.trims,r.ded.rto,r.ded.marketing,r.ded.polybag,r.costs,r.pool,r.groovy,r.babar,r.receives,r.flags.map(f=>PD_STMT_FLAGS[f]?PD_STMT_FLAGS[f].text:f).join(' | ')]));
+  const att=[['Order','Note']].concat(st.attention.map(a=>['#'+a.orderNumber,a.text]));
+  return[['Summary',sum],['Per article',art],['Units sold',rows],['Needs attention',att]];
+}
+function pdStExport(){
+  if(!pdCanSee()||!_pdPar.data||!_pdPar.data.parcels)return false;
+  if(typeof XLSX==='undefined'||!XLSX.utils||!XLSX.writeFile){_pdSt.msg={kind:'err',text:'The Excel library is not loaded on this page: nothing was exported.'};_pdPaint();return false;}
+  const month=_pdStMonth(_pdPar.data.parcels),st=pdStmtBuild({parcels:_pdPar.data.parcels,month,raw:_pdStRaw()});
+  const wb=XLSX.utils.book_new();
+  pdStmtSheets(st).forEach(s=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s[1]),s[0]));
+  XLSX.writeFile(wb,'Babar-statement-'+month+'.xlsx');
+  return true;
 }
 function _pdPaint(){
   if(typeof currentPage!=='undefined'&&currentPage!=='project-denim')return;
@@ -1648,5 +2021,6 @@ function pdRenderPage(id){
   if(_pd.cat.state==='idle'||_pd.cat.state==='error')pdLoadCatalog();
   if(_pd.snap.state==='idle'||_pd.snap.state==='error')pdLoadSnapshot();
   if(_pdRet.state==='idle'||_pdRet.state==='error')pdLoadReturns();
+  if(_pdView==='statement'&&(_pdSt.set.state==='idle'||_pdSt.set.state==='error'))pdLoadStmtSettings();
   _pdMaybeParcels(); // a revisit re-reads parcels older than 5 minutes (or when the product list changed)
 }

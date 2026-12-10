@@ -61,7 +61,7 @@ async function checks(src){
   const o={};src=src||SRC;
   {const E=await env({src});
     const d=E.R('_pdPar.data');
-    o['the Payments tab is second and the strip no longer lists Payments']=/\['parcels','Parcels'\],\['payments','Payments'\]/.test(src)&&/const PD_STAGES=\['Share statement'\]/.test(src);
+    o['the Payments tab is second and the strip no longer lists Payments']=/\['parcels','Parcels'\],\['payments','Payments'\]/.test(src)&&/const PD_STAGES=\[\]/.test(src);
     o['board still loads with the new fields']=E.R('_pdPar.state')==='ok'&&!!d&&d.parcels.length===33;
     // facts
     const y=n=>PAR(E,n).pay;
@@ -169,7 +169,7 @@ module.exports=async function(){
   s.ok('Stage 4 code never writes: no Firestore write API',!/\b(setDoc|updateDoc|addDoc|deleteDoc|writeBatch|runTransaction)\b/.test(code));
   s.ok('Stage 4 code reads nothing of its own: no getDoc / getDocs / collection / query',!/\b(getDocs?|collection|query|onSnapshot)\s*\(/.test(code));
   s.ok('no dialogs and no innerHTML in the Stage 4 code',!/\b(confirm|alert|prompt)\s*\(|innerHTML|outerHTML|insertAdjacentHTML/.test(code));
-  s.ok('no new Firestore collection: only the Stage 1 and Stage 3 Project Denim names are used',(SRC.match(/'project_denim_[a-z_]+'/g)||[]).every(x=>/products|returns/.test(x)));
+  s.ok('no new Firestore collection: only the Stage 1, 3 and 5 Project Denim names are used (Stage 4 itself adds none)',(SRC.match(/'project_denim_[a-z_]+'/g)||[]).every(x=>/products|returns|settings/.test(x)));
   s.ok('every Stage 4 name is pd / _pd / PD_ prefixed (one lexical scope)',(code.match(/^(?:const|let|function)\s+([A-Za-z_$][\w$]*)/gm)||[]).every(l=>/\s(_?pd|_?PD_)/i.test(l)));
   s.ok('the payment state does not use PostEx upfront / reserve amounts to decide (real data: reserve = the whole COD)',!/y\.up\s*[<>=]|y\.res\s*[<>=]/.test(code.replace(/y\.up>0&&y\.res>0/,'')));
   const CSS=read('css/main.css').replace(/\r/g,'');
