@@ -275,6 +275,7 @@ function _gplReason(e){
 // background answer cannot cost anyone the thing they are typing.
 function gplRepaintBodies(){
   try{
+    if(typeof gpnRepaintAll==='function')gpnRepaintAll();   // Stage 7: Out now, the tab counts and an open pass detail
     if(!document.getElementById('gp-tab-content'))return;
     const t=typeof gpActiveTab!=='undefined'?gpActiveTab:'';
     if(t==='outward'&&typeof renderGPPage==='function')renderGPPage();

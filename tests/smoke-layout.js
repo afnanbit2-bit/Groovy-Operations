@@ -1462,6 +1462,59 @@ function _gppFragment(kind){
   return '<div id="gp-tab-content">'+html+'</div>';
 }
 
+
+// Gate Pass Stage 7 (js/gp-nav.js): the REAL renderers over the real modules, fake names (one hostile, one very long).
+function _gpnFragment(kind){
+  const day=n=>new Date(Date.now()+5*3600000-n*86400000).toISOString().slice(0,10);
+  const HOSTILE='<img src=x onerror=alert(1)>';
+  const LONG='Al-Mukarram Brothers Embroidery and Finishing Works (Private) Limited, Industrial Estate Phase Two';
+  const P=(id,dest,ago,o)=>Object.assign({id,dest,date:day(ago),gpType:'garments',gpReason:'process',expectReturn:true,totalUnits:120,ts:Date.now()-ago*86400000,article:'Straight Leg Raw Black 2K27',spec:'32 inch, wash 4',name:'Abbas',issuer:'Abbas',items:[{size:'M',bundles:[40,40,40],bundleCount:3,units:120}]},o||{});
+  const passes=[P('GP-101','Mill A',40,{expectedBack:day(33)}),P('GP-102','Mill A',12,{totalUnits:75,items:[{size:'M',bundles:[40,35],bundleCount:2,units:75}]}),P('GP-103','Kilo Works',5,{expectReturn:false}),
+    P('GP-104','Kilo Works',9,{gpType:'fabric',gpReason:'return_vendor',fabricQty:40.5,fabricUnit:'kg',rollsCount:2,rollCodes:['R-77','R-78'],ribRollCodes:['RR-1'],fabricType:'Jersey',fabricGsm:180,fabricColor:'Black',items:[],totalUnits:0,notes:'Handle with care',vehicleNo:'LEA 1234'}),
+    P('GP-105','Mill A',20,{voided:{at:Date.now(),by:'afnan',byName:'Afnan',reason:'entered twice'}}),P('GP-106',LONG,3,{qtyUnit:'m',totalUnits:60,poId:'PO-118'}),
+    P('GP-107',HOSTILE,2,{article:HOSTILE+' with a very long article name that has to wrap inside its card on a phone'}),
+    P('GP-108','Lima',15,{gpType:'item',assetItems:[{name:'Sewing machine (a long description of the item that wraps)',qty:1,returnable:true}],items:[],totalUnits:1}),
+    P('GP-109','Lima',6,{totalUnits:100}),P('GP-110','Factory',1,{gpType:'fabric',poId:'PO-120',fabrics:[{fabType:'Jersey',qty:20}],gpReason:'',expectReturn:false,cutMaster:'Hassan',items:[]})];
+  const returns=[{id:'RET-1',gpNum:'GP-109',returnedQty:40,unit:'pcs',date:day(2),ts:Date.now()-2*86400000,receivedBy:'Abbas',status:'Partial',notes:'first lot'},{id:'RET-2',gpNum:'GP-109',returnedQty:10,unit:'pcs',date:day(1),ts:Date.now()-86400000,receivedBy:'Abbas',status:'Partial',voided:{at:1}}];
+  passes.find(p=>p.id==='GP-109').log=[{at:Date.now()-3*86400000,by:'abbas',byName:'Abbas',act:'edit',note:'fixed the spec',changes:[{f:'spec',from:'wash 3',to:'wash 4'}]}];
+  passes.find(p=>p.id==='GP-109').weirdStoredField={a:1,b:'x'};
+  const who=kind==='detail-uzaib'?{uid:'u2',u:'uzaib',name:'Uzaib',role:'worker'}:{uid:'u0',u:'abbas',name:'Abbas',role:'worker'};
+  const app=loadApp({files:['js/gp-core.js','js/gatepass.js','js/gp-parties.js','js/gp-edit.js','js/gp-load.js','js/gp-nav.js'],currentPage:'gatepass',session:who,globals:{db:{},allPasses:passes,allReturns:returns,allGPEditRequests:[],allFabricIn:[],allFabricInventory:[],allFabricMovements:[],gpActiveTab:'out',gpPage:1,gpRowIdx:0,_posLoadFailed:[]}});
+  const flat=h=>h.replace(/<div class="gpn-drawer"/,'<div class="gpn-drawer" style="position:static;width:auto;max-height:none;box-shadow:none;border:1px solid var(--border);border-radius:12px"');
+  let html='';
+  if(kind==='page'){
+    html='<div id="main-content-frag">'+app.run('gpnPage()')+'</div>';
+    app.run("document.getElementById('gp-tab-content')");
+  }
+  if(kind==='out'||kind==='page'){
+    app.run("window.switchGPTab('out')");
+    const host=app.el('gp-pane-other').innerHTML||app.el('gp-tab-content').innerHTML;
+    html=(kind==='page'?html:'')+'<div id="gp-tab-content">'+host+'</div>';
+    ['Overdue 33 d','Record return','still to come back','Mill A'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("'+kind+'") lacks "'+x+'"');});
+  }else if(kind==='find'){
+    html='<div class="gpn-find"><div class="gpn-find-box"><input value="mill"></div><div class="gpn-find-res" style="position:static;display:block">'+app.run('gpnFindHtml("mill")')+app.run('gpnFindHtml("GP-103")')+app.run('gpnFindHtml("zzzzz")')+'</div></div>';
+    ['Party','One way','Open it to turn tracking on','Nothing found'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("find") lacks "'+x+'"');});
+  }else if(kind==='detail'||kind==='detail-uzaib'){
+    const one=id=>{const p=passes.find(x=>x.id===id);return '<div class="gpn-drawer" style="position:static"><div class="gpn-d-head"><div class="gpn-d-headtxt"><div class="gpn-d-title">'+p.id+'</div><div class="gpn-d-sub">'+(p.article||'').replace(/</g,'&lt;')+'</div></div><button type="button" class="gpn-iconbtn" aria-label="Close details" title="Close details">'+app.run('gpnIcon("close",20)')+'</button></div><div class="gpn-d-body">'+app.run('gpnDetailBodyHtml(allPasses.find(p=>p.id==='+JSON.stringify(id)+'))')+'</div><div class="gpn-d-foot">'+app.run('gpnDetailFootHtml(allPasses.find(p=>p.id==='+JSON.stringify(id)+'))')+'</div></div>';};
+    html=flat(['GP-109','GP-104','GP-108','GP-105','GP-106','GP-107'].map(one).join('<div style="height:14px"></div>')).replace(/<div class="gpn-drawer" style="position:static"/g,'<div class="gpn-drawer" style="position:static;width:auto;max-height:none;box-shadow:none;border:1px solid var(--border);border-radius:12px"');
+    ['Other recorded fields','weirdStoredField','Returns','History','Print PDF','Removed (void)','R-77, R-78','Sewing machine','first lot'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("'+kind+'") lacks "'+x+'"');});
+  }else if(kind==='form'){
+    app.run("window.switchGPTab('outward')");
+    const f=app.run('renderOutward()');
+    html='<div id="gp-tab-content"><div class="gpn-done"><div class="gpn-done-head">'+app.run('gpnIcon("check",20)')+'<span>GP-111 issued</span></div><div class="gpn-done-btns">'+app.run("_gpnBtn('copy','Add another article for FebKnit','',{cls:'gpn-primary'})")+app.run("_gpnBtn('list','View GP-111','')")+app.run("_gpnBtn('printer','Print','')")+app.run("_gpnBtn('check','Done','')")+'</div></div>'+f+'</div>';
+    html=html.replace('<div id="gpn-party-hint" class="gpn-party-hint" aria-live="polite"></div>','<div id="gpn-party-hint" class="gpn-party-hint">'+app.run('gpnPartyHint("Mill A").html')+'</div><div id="gpn-party-hint2" class="gpn-party-hint">'+app.run('gpnPartyHint("gb023").html')+'</div>');
+    ['Add another article','Transport and notes','id="gp-qty-unit"','gpn-submitbar','Recent parties'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("form") lacks "'+x+'"');});
+    html=html.replace('<details class="gpn-more-details" id="gpn-transport">','<details class="gpn-more-details" id="gpn-transport" open>');
+  }else if(kind==='registry'){
+    app.run("_gpRegType='fabric';_gpRegIssuer='Abbas';_gpRegFrom='"+day(60)+"';_gpRegQ='mill'");
+    app.run("_gpRegType='all'");
+    const rows=app.run('_gpRegFiltered().slice(0,5).map(_gpPassRowHtml).join("")');
+    app.run("_gpRegType='fabric'");
+    html='<div id="gp-tab-content">'+app.run('renderGPRegistry()').replace('<div id="gp-reg-chips"></div>','<div id="gp-reg-chips">'+app.run('gpnRegChipsHtml()')+'</div>').replace('<div id="gp-reg-body"></div>','<div id="gp-reg-body">'+rows+'</div>')+'</div>';
+    ['gpn-removable','Remove filter'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("registry") lacks "'+x+'"');});
+  }
+  return html;
+}
 const FRAGMENTS={
   'gate pass parties — the directory (derived, saved, inactive, customer, overdue, a hostile and a very long name)':()=>_gppFragment('list'),
   'gate pass parties — a failed read is named (and the derived list stays)':()=>_gppFragment('error'),
@@ -1471,6 +1524,13 @@ const FRAGMENTS={
   'gate pass parties — the edit form with errors':()=>_gppFragment('form'),
   'gate pass settings — the page with a log and a changed value':()=>_gppFragment('settings'),
   'gate pass settings — a refused save (errors shown)':()=>_gppFragment('settings-bad'),
+  // Gate Pass Stage 7 (js/gp-nav.js): the page shell, Out now, the find results, the pass detail per type, the New pass form, the filter chips.
+  'gate pass nav — the page head, find box, tabs with counts and Out now (overdue, partial, hostile and very long names)':()=>_gpnFragment('page'),
+  'gate pass nav — find results (party, not tracked, nothing found)':()=>_gpnFragment('find'),
+  'gate pass nav — the pass detail (garments with returns and log, fabric, item, void, long party, hostile) as Abbas':()=>_gpnFragment('detail'),
+  'gate pass nav — the pass detail as Uzaib (request buttons only)':()=>_gpnFragment('detail-uzaib'),
+  'gate pass nav — the New pass form (done panel, party hints, unit, transport open, sticky submit)':()=>_gpnFragment('form'),
+  'gate pass nav — All passes with removable filter chips':()=>_gpnFragment('registry'),
   // Courier Performance > Settings (js/fulfillment.js): both lists with an active, an archived, a brand-new and a long-named row, and the
   // inline "Delete this row?" strip armed on one. The REAL _renderFulfillSettings over the real working-copy handlers.
   'courier performance — the Settings tab (rows, archived, delete confirm, preview)':()=>{
