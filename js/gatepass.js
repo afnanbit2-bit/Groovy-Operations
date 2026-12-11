@@ -443,6 +443,7 @@ function renderGatePass(){
     <button class="gp-tab" id="gptab-returns" onclick="window.switchGPTab('returns')">Returns</button>
     <button class="gp-tab" id="gptab-registry" onclick="window.switchGPTab('registry')">Registry</button>
     ${typeof gppRenderTab==='function'?'<button class="gp-tab" id="gptab-parties" onclick="window.switchGPTab(\'parties\')">Parties</button>':''}
+    ${typeof gprTabButton==='function'?gprTabButton():''}
   </div>
   <div id="gp-tab-content"><div id="gp-pane-outward" class="gp-pane"></div><div id="gp-pane-returns" class="gp-pane" style="display:none"></div><div id="gp-pane-registry" class="gp-pane" style="display:none"></div><div id="gp-pane-other" class="gp-pane" style="display:none"></div></div>`;
 }
@@ -1175,6 +1176,8 @@ window.switchGPTab=function(tab){
     }
   }else if(tab==='parties'&&typeof gppRenderTab==='function'){
     gppRenderTab(el);
+  }else if(tab==='reports'&&typeof gprRenderTab==='function'){
+    gprRenderTab(el);   // Stage 8 (js/gp-reports.js): the Reports tab, managers only
   }
   if(pe)pe.commit();
   if(typeof gplTabShown==='function')gplTabShown(tab);
