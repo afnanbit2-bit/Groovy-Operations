@@ -356,6 +356,7 @@ function _gppSettingsHtml() {
     + row('units', 'Units (comma separated)', val('units', set.units.join(', ')), 'Quantity units offered on a pass.')
     + row('purposes', 'Process kinds (comma separated)', val('purposes', set.purposes.join(', ')), 'The kinds of work a pass can be for.')
     + row('reasonLabels', 'Reason labels (process, return_vendor, sale, other)', val('reasonLabels', GPC_REASON_KEYS.map(k => k + '=' + rl[k]).join(', ')), 'Write them as key=label, in this form.')
+    + (typeof gpxSettingsHtml === 'function' ? gpxSettingsHtml(set, f, _gpp.errors) : '')
     + '<div class="gpp-field"><label for="gpp-s-reason">Reason for this change (required)</label><textarea id="gpp-s-reason" class="gpp-input" rows="2" maxlength="500" aria-label="Reason for this change">' + _gppEsc(f.reason || '') + '</textarea>' + (_gpp.errors && _gpp.errors.reason ? '<div class="gpp-err" role="alert">' + _gppEsc(_gpp.errors.reason) + '</div>' : '') + '</div>'
     + '<div class="gpp-actions"><button type="button" class="gpp-btn primary" ' + (_gpp.busy ? 'disabled' : '') + ' onclick="window.gppSaveSettingsForm()">' + (_gpp.busy ? 'Saving…' : 'Save settings') + '</button></div>'
     + '<div class="gpp-h">Recent changes' + (doc0 ? ' (revision ' + (doc0.rev || 0) + ')' : '') + '</div>'
@@ -373,6 +374,7 @@ function _gppParseSettingsInput() {
   raw.reasonLabels = g('reasonLabels');
   const m = {}; list(raw.reasonLabels).forEach(p => { const i = p.indexOf('='); if (i > 0) m[p.slice(0, i).trim()] = p.slice(i + 1).trim(); });
   out.reasonLabels = m;
+  if (typeof gpxReadSettings === 'function') gpxReadSettings(out, raw);   // Stage 10: the four optional-extra tick boxes
   return { out, raw };
 }
 

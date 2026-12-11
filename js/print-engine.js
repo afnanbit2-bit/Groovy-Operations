@@ -1408,7 +1408,7 @@ function _gpDrawPage(doc, M, plan, pageOps, pageNo) {
       const gap = 8, bw = (W - gap * 2) / 3, bh = T.sigH;
       const sig = [
         ['Issued by', _gpStr(M.data.issuedBy || M.data.issuer || M.data.name), 'Date: ________________'],
-        ['Gate Guard', '', 'Time out: ________  Vehicle: ________'],
+        ['Gate Guard', _gpStr(M.data.gateOutBy), M.data.gateOutText ? _gpStr(M.data.gateOutText) : 'Time out: ________  Vehicle: ________'],
         ['Received by', '', 'Date: ________________']
       ];
       sig.forEach((s, i) => {
@@ -1439,16 +1439,54 @@ function _gpFit(doc, text, w) {
  * @param {object} data  the gate-pass record (+ documentType/documentNumber/
  *                       id/issuedBy meta added by the caller).
  */
+/* Stage 10 optional extras, drawn ONLY when the caller (js/gp-extras.js) handed over data.qr (a boolean matrix) and / or
+   data.barcode (an array of 1 / 0 modules of a Code 128 symbol): in the free middle of the first page's header, between the
+   wordmark block and the "Created" text, so no block moves and the page count cannot change. The engine never learns a library.
+   The barcode keeps a quiet zone of 10 modules each side and a bar width of at least 0.8 pt; it is kept before the QR code,
+   which is dropped (never the barcode) when the free width is too small. Nothing is drawn on a page after the first. */
+const GP_BARCODE_X = 1.0, GP_BARCODE_X_MIN = 0.8, GP_BARCODE_QUIET = 10, GP_BARCODE_H = 26, GP_QR_SIZE = 42, GP_HDR_LEFT_FREE = 156;
+function _gpHeaderCodes(doc, data, createdText) {
+  const hasQr = Array.isArray(data.qr) && data.qr.length > 0;
+  const bars = Array.isArray(data.barcode) && data.barcode.length > 0 ? data.barcode : null;
+  if (!hasQr && !bars) return;
+  const P = _pageBox(doc), R = P.pageWidth - P.marginRight, top = P.marginTop;
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9, PRINT_COLORS.greyAccent);
+  const rightW = doc.getTextWidth(String(createdText));
+  const rightMax = R - rightW - 10, avail = rightMax - GP_HDR_LEFT_FREE;
+  const n = bars ? bars.length : 0;
+  let X = GP_BARCODE_X, useQr = hasQr;
+  const need = (x, qr) => (n ? n * x + GP_BARCODE_QUIET * 2 : 0) + (qr ? GP_QR_SIZE + (n ? 8 : 0) : 0);
+  if (need(X, useQr) > avail) X = GP_BARCODE_X_MIN;
+  if (need(X, useQr) > avail && n) useQr = false;
+  if (need(X, useQr) > avail) return;
+  const start = rightMax - need(X, useQr);
+  if (n) {
+    const bx = start + GP_BARCODE_QUIET, by = top + 3;
+    doc.setFillColor(0, 0, 0);
+    let i = 0;
+    while (i < n) {
+      if (!bars[i]) { i++; continue; }
+      let j = i; while (j < n && bars[j]) j++;
+      doc.rect(bx + i * X, by, (j - i) * X, GP_BARCODE_H, 'F');
+      i = j;
+    }
+    if (data.barcodeText) { _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 7.5, PRINT_COLORS.text); doc.text(String(data.barcodeText), bx + (n * X) / 2, by + GP_BARCODE_H + 9, { align: 'center' }); }
+  }
+  if (useQr) _drawQrMatrix(doc, data.qr, rightMax - GP_QR_SIZE, top - 1, GP_QR_SIZE);
+}
 function _renderGatePass(doc, data) {
   data = data || {};
   const sess = (typeof session !== 'undefined' && session) ? session : null;
   const issuedBy = _gpDash(data.issuedBy || data.issuer || data.name);
+  const hdrDate = data.date ? _gpFmtDate(data.date) : new Date().toLocaleDateString('en-GB');
+  const hdrBy = (issuedBy === '—' && sess) ? sess.name : issuedBy;
   _renderHeader(doc, {
     documentType: 'Gate Pass',
     documentNumber: data.documentNumber || data.id || '',
-    issuedDate: data.date ? _gpFmtDate(data.date) : new Date().toLocaleDateString('en-GB'),
-    issuedBy: (issuedBy === '—' && sess) ? sess.name : issuedBy
+    issuedDate: hdrDate,
+    issuedBy: hdrBy
   });
+  if (data.qr || data.barcode) _gpHeaderCodes(doc, data, 'Created: ' + (hdrDate || '—') + ' by ' + (hdrBy || '—'));
   const M = _gpModel(data);
   let plan = null;
   for (let i = 0; i < _GP_TIERS.length; i++) {

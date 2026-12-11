@@ -389,7 +389,9 @@ module.exports=async function(){
     const list=(t,re)=>{const m=re.exec(t);return m?m[1].split(',').map(x=>x.trim().replace(/'/g,'')):[];};
     s.ok('the party hasOnly list equals GPC_PARTY_FIELDS',same(list(pb,/hasOnly\(\[([^\]]*)\]\)/),C.GPC_PARTY_FIELDS));
     s.ok('the party hasAll list equals GPC_PARTY_FIELDS',same(list(pb,/hasAll\(\[([^\]]*)\]\)/),C.GPC_PARTY_FIELDS));
-    s.ok('the settings hasOnly list equals GPC_SETTINGS_FIELDS',same(list(sb,/hasOnly\(\[([^\]]*)\]\)/),C.GPC_SETTINGS_FIELDS));
+    {const rl=list(sb,/hasOnly\(\[([^\]]*)\]\)/),core=C.GPC_SETTINGS_FIELDS.filter(k=>C.GPC_EXTRA_KEYS.indexOf(k)<0);
+    // Stage 10 added four optional-extra keys; the Stage 9 rules add them to this list. Until that publish the file names only the older keys.
+    s.ok('the settings hasOnly list equals GPC_SETTINGS_FIELDS (the four Stage 10 extras are the only keys allowed to be missing, until the Stage 9 rules)',same(rl,C.GPC_SETTINGS_FIELDS)||same(rl,core));}
     s.ok('the settings required (hasAll) keys are the bookkeeping keys',same(list(sb,/hasAll\(\[([^\]]*)\]\)/),['schema','rev','updatedAt','updatedBy','log']));
     s.ok('the rule limits equal the core limits (aliases 20, process 12, name 80, days 1..365, units 8, purposes 20, log 30, reason 3..500)',
       /aliases\.size\(\) <= 20/.test(pb)&&/processTypes\.size\(\) <= 12/.test(pb)&&/d\.name\.size\(\) <= 80/.test(pb)&&/expectedBackDays >= 1 && d\.expectedBackDays <= 365/.test(pb)

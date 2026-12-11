@@ -5372,6 +5372,23 @@ const FRAGMENTS={
     const modal=x=>'<div class="hrm-modal" style="position:static;margin:0 auto">'+x+'</div>';
     return Promise.resolve(sheets.slice(0,4).map(([n,h])=>wrap(n,modal(h))).join('')+wrap('remove — owner, force box open',modal(force))+wrap('remove — a request',modal(sheets[5][1]))+card+wrap('registry rows (owner)',rows)+wrap('registry rows (not a manager)',rows2));
   },
+  'gate pass extras — the pass detail sections (gate out, photos), the Out-now chip and the settings tick boxes':()=>{
+    const long='A rather long note typed by the guard that has to wrap inside its own row on a phone without pushing anything out of the screen';
+    const url=n=>'https://res.cloudinary.com/demo/image/upload/v1/probe-'+n+'.jpg';
+    const photos=[1,2,3,4,5,6].map(n=>({url:url(n),at:1790000000000,by:'abbas'}));
+    const base={id:'GP-410',ts:410,gpType:'garments',gpReason:'process',expectReturn:true,dest:'FebKnit Dyers and Finishers',article:'GST077',date:'2026-12-10',rev:3};
+    const gone=Object.assign({},base,{gateOut:{at:1790000000000,by:'abbas',byName:'Abbas Muhammad Khan Durrani Sahib',note:long},photos:photos});
+    const fresh=Object.assign({},base,{id:'GP-411',photos:photos.slice(0,2)});
+    const mk=(u,role)=>loadApp({files:['assets/vendor/qrcode-generator-2.0.4.js','js/gp-core.js','js/gatepass.js','js/gp-parties.js','js/gp-edit.js','js/gp-extras.js'],currentPage:'gatepass',session:{uid:'u-'+u,u,name:u,role,email:u+'@groovy.op'},globals:{db:{},allPasses:[JSON.parse(JSON.stringify(gone)),JSON.parse(JSON.stringify(fresh))],allReturns:[]}});
+    const prep=a=>{a.run("_gpp.settingsLoaded=true;_gpp.settingsDoc={extraQr:true,extraGateOut:true,extraPhotos:true,extraBarcode:true};_gpx.open['gc:GP-410']=true;_gpx.open['pr:GP-410']=1;_gpx.msg['ph:GP-410']={text:'1 photo added.',err:false};_gpx.msg['go:GP-411']={text:'GP-411 was already marked as gone by Abbas at 2026-12-10 10:00. Nothing was changed.',err:true};1");return a;};
+    const owner=prep(mk('afnan','owner')),store=prep(mk('raees','store'));
+    const secOwner=owner.run('allPasses.map(p=>gpxDetailHtml(p)).join("")'),secStore=store.run('allPasses.map(p=>gpxDetailHtml(p)).join("")');
+    const chip=owner.run('gpxOutChipHtml(allPasses[0])');
+    const sett=owner.run('gpxSettingsHtml({extraQr:true,extraBarcode:true},{},{extraPhotos:"Either on or off."})');
+    [['Left the gate',secOwner],['Clear the mark',secOwner],['Photos (6 of 6)',secOwner],['Remove photo 2',secOwner],['The limit of 6 photos',secOwner],['Mark as gone',secOwner],['Take a photo',secOwner],['Choose pictures',secStore],['Reason for removing photo 2',secOwner],['gpx-chip',chip],['Optional extras',sett],['id="gpp-s-extraBarcode"',sett]].forEach(([w,h])=>{if(!h||h.indexOf(w)<0)throw new Error('gate pass extras fragment: markup lacks "'+w+'"');});
+    const wrap=(t,x)=>'<div class="card" style="position:relative;max-width:520px"><div class="card-title">'+t+'</div>'+x+'</div>';
+    return Promise.resolve(wrap('owner - the drawer sections',secOwner)+wrap('store - the drawer sections',secStore)+wrap('Out now chip',chip)+wrap('settings tick boxes (with an error)','<div class="gpp-field">'+sett+'</div>'));
+  },
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',
       session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});
