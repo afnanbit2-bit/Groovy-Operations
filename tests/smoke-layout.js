@@ -5231,6 +5231,36 @@ const FRAGMENTS={
     [['Will come back',chips],['Will not come back',chips],['Not outstanding',notout],['Reason is Other, not tracked',notout],['Track return',notout],['gp-nt-row',nt],['Embroidery',nt],['gp-act-panel',notout+nt+host2],['Confirm: close short',host2],['at least 3 characters',notout+nt]].forEach(([w,h])=>{if(h.indexOf(w)<0)throw new Error('gate pass returnability fragment: markup lacks "'+w+'"');});
     return Promise.resolve(chips+'<div class="card"><div class="card-title">Outstanding</div>'+host2+'<div>'+notout+'</div></div><div class="card"><div class="card-title">Not tracked</div>'+nt+'</div>');
   },
+  // Gate Pass Stage 5 (Dec 2026): the freshness line under the title in every state it can be in (young, ten minutes old, a failed refresh
+  // that kept its copy, never loaded and failed, offline, refreshing, an error text full of markup) and the "Show more" row under a paged list.
+  // The real js/gatepass.js + js/gp-load.js render it; each state is stacked in its own page head, as the page draws it.
+  'gate pass — freshness line: every state, and the Show more row':()=>{
+    const t0=2e12;
+    const mk=(o)=>loadApp({files:['js/gatepass.js','js/gp-load.js'],currentPage:'gatepass',session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'},
+      globals:Object.assign({allPasses:[],allReturns:[],allGPEditRequests:[],allFabricInventory:[],gpActiveTab:'returns',gpPage:1,loadData:async()=>{},_posLoadAt:t0,_posLoadFailed:[]},o||{})});
+    const head=(h)=>'<div class="page-head"><div class="page-title">Gate Pass</div><div id="gp-fresh" class="gpl-fresh">'+h+'</div></div>';
+    const a=mk();
+    const states=[
+      a.run('gplStripHtml('+(t0+4*60000)+')'),
+      a.run('gplStripHtml('+(t0+14*60000)+')'),
+      (a.run("_gpl.returns.err='returns did not answer in 20 s'"),a.run('gplStripHtml('+(t0+3*60000)+')')),
+      (a.run("_gpl.returns.err='<img src=x onerror=alert(1)> and a very long reason that has to wrap on a narrow phone screen without pushing the Retry button out'"),a.run('gplStripHtml('+(t0+3*60000)+')')),
+      (a.run("_gpl.returns.err='';_gpl.offline=true"),a.run('gplStripHtml('+(t0+60000)+')')),
+      (a.run("_gpl.offline=false;_gpl.busy=Promise.resolve()"),a.run('gplStripHtml('+(t0+60000)+')'))
+    ];
+    a.run('_gpl.busy=null');
+    const b=mk({_posLoadAt:null,_posLoadFailed:['gatepasses','returns']});
+    states.push(b.run('gplStripHtml(5)'));
+    ['Updated','Data is 14 min old','Could not refresh returns','Showing the copy from','Offline. Showing the copy','Refreshing','Could not read gatepasses and returns','&lt;img'].forEach((w,i)=>{if(states.join('').indexOf(w)<0)throw new Error('gate pass freshness fragment: markup lacks "'+w+'"');});
+    const c=loadApp({files:['js/gatepass.js','js/gp-load.js'],currentPage:'gatepass',session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'},
+      globals:{allPasses:[],allReturns:[],allGPEditRequests:[],allFabricInventory:[],gpActiveTab:'returns',gpPage:1,loadData:async()=>{}}});
+    for(let i=0;i<60;i++)c.ctx.allPasses.push({id:'GP-'+(200+i),ts:2e12-i,gpType:'garments',gpReason:'process',expectReturn:true,totalUnits:100,items:[],article:'Art '+i,dest:'FebKnit',date:'2026-11-12'});
+    c.run("window.switchGPTab('returns')");
+    const more=c.el('gp-outstanding').innerHTML;
+    if(more.indexOf('Show more (10 more of 60)')<0)throw new Error('gate pass freshness fragment: the Show more row is missing');
+    const tail=more.slice(more.lastIndexOf('<div style="text-align:center'));
+    return Promise.resolve(states.map(head).join('<hr>')+'<div class="card"><div class="card-title">Outstanding</div>'+tail+'</div>');
+  },
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',
       session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});

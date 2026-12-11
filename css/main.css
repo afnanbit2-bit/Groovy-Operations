@@ -6727,6 +6727,19 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 .pind-ref{color:var(--accent-warning);font-weight:600;overflow-wrap:anywhere}
 /* payroll-phase-e END */
 
+/* gate-pass-stage5 START */
+/* The freshness line under the Gate Pass title (js/gp-load.js). Tokens only; text + a button, never colour alone. */
+.page-head:has(>.gpl-fresh){display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}
+.gpl-fresh{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0;font-size:13px;line-height:1.4;color:var(--muted)}
+.gpl-fresh:empty{display:none}
+.gpl-age{color:var(--muted)}
+.gpl-note{padding:6px 10px;border-radius:8px;min-width:0;overflow-wrap:anywhere}
+.gpl-warn{background:var(--accent-warning-soft);color:var(--accent-warning)}
+.gpl-err{background:var(--accent-urgent-soft);color:var(--accent-urgent);font-weight:600}
+.gpl-btn{min-height:40px;padding:6px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.gpl-btn:disabled{opacity:.6;cursor:default}
+.gp-pane{min-width:0}
+/* gate-pass-stage5 END */
 /* ph-mod-queue START */
 /* Production Ops ▸ PO Queue (js/ph-mod-queue.js). Tokens only; text >= 12px; every selector is .phq-/phq- prefixed. No motion is used,
    so prefers-reduced-motion has nothing to switch off. A tile's left edge is coloured by delay, and the badge beside it repeats it in words. */
