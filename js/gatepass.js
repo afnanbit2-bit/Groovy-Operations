@@ -1832,7 +1832,25 @@ window.gpRejectRequest=async function(reqId){
   }catch(e){showToast('Reject failed: '+e.message,true);}
 };
 
-// ── PDF: PO ──
+// ── PDF: gate pass ──
+// The TRUE type travels to the print engine ('fabric' | 'item' | 'garments'):
+// the engine picks its banner and items table from it. (Until Dec 2026 this
+// overwrote gpType with 'fabric-in' / 'outward', so fabric passes lost their
+// fabric rows and item passes their list.) English only: no Urdu level is asked.
+function _gpPdfType(gp){
+  const t=gp&&gp.gpType;
+  if(t==='fabric'||t==='item'||t==='garments')return t;
+  if(gp&&Array.isArray(gp.assetItems)&&gp.assetItems.length)return'item';
+  if(gp&&((Array.isArray(gp.fabrics)&&gp.fabrics.length)||gp.fabricQty!=null||gp.fabricType))return'fabric';
+  return'garments';
+}
+// Where a sale's money was posted, in words (read only; a stored key is never rewritten).
+function _gpSaleAccountLabel(key){
+  const k=String(key==null?'':key).trim();if(!k)return'';
+  if(typeof ACCT_ACCOUNTS!=='undefined'&&Array.isArray(ACCT_ACCOUNTS)){const a=ACCT_ACCOUNTS.find(x=>x&&x.key===k);if(a&&(a.short||a.label||a.name))return a.short||a.label||a.name;}
+  const m={cash:'Cash',mcb:'MCB',groovymcb:'GROOVY MCB',ubl:'UBL'};
+  return m[k]||k;
+}
 window.generateGPPdf=function(gpId){
   const gp=allPasses.find(p=>p.id===gpId);if(!gp){showToast('Gate pass not found.',true);return;}
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
@@ -1840,8 +1858,9 @@ window.generateGPPdf=function(gpId){
       documentType:'Gate Pass',documentNumber:gp.id,id:gp.id,
       issuedBy:gp.issuer||gp.name||'',
       person:gp.name,destination:gp.dest,
-      gpType:(gp.gpType==='fabric'?'fabric-in':'outward'),
-      urduLevel:'full'
+      gpType:_gpPdfType(gp),
+      saleAccountLabel:gp.sale?_gpSaleAccountLabel(gp.sale.account):'',
+      urduLevel:'none'
     })});
   }
   const{jsPDF}=window.jspdf;const pdf=new jsPDF({unit:'mm',format:'a4'});

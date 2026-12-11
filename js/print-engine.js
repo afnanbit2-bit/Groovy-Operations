@@ -132,7 +132,7 @@ const _PRINT_DOC_LABELS = {
    Only 'full' incurs the ~14 MB base64 font payload per PDF. */
 const _PRINT_URDU_DEFAULTS = {
   'generic': 'minimal',
-  'gate-pass': 'full',
+  'gate-pass': 'none',   // English only since Dec 2026: no Urdu font fetch for a gate pass
   'payroll-sheet': 'minimal',
   'payslip': 'minimal',
   'daily-performance': 'minimal',
@@ -187,7 +187,6 @@ const _PRINT_LANDSCAPE_READY = {
 const _PRINT_FOOTER_UR = 'پروڈکشن آرڈر — صرف اندرونی استعمال'; // Production Order (default/legacy)
 const _PRINT_FOOTER_UR_BY_TYPE = {
   'Production Order': 'پروڈکشن آرڈر — صرف اندرونی استعمال',
-  'Gate Pass': 'گیٹ پاس — صرف اندرونی استعمال',
   'Payslip': 'پے سلپ — صرف اندرونی استعمال',
   'Handover Receipt': 'رسید — صرف اندرونی استعمال',
   'Payment Voucher': 'واؤچر — صرف اندرونی استعمال',
@@ -930,11 +929,10 @@ function _renderStockTransfer(doc, data) {
 }
 
 /* ── Gate Pass variant ─────────────────────────────────────────────────────
-   Single-page bilingual transit document. Composes the shared components
-   (_renderHeader / _renderInfoTable / _renderSectionHeader /
-   _renderBilingualLabel / _renderFooter via _stampFooters) plus a few
-   bespoke blocks (type banner, items table, signature boxes). Requires
-   urduLevel 'full' (forced in printDocument for this type). */
+   English-only transit document (Phase 2, Dec 2026). Uses _renderHeader and
+   the per-page footer (_stampFooters) and its own measured blocks below.
+   printDocument forces urduLevel 'none' for this type: the Urdu font is
+   never fetched or embedded. */
 
 function _gpTo12(h, mi) {
   const ap = h >= 12 ? 'PM' : 'AM';
@@ -967,232 +965,497 @@ function _gpFmtTime(v) {
   if (!isNaN(t)) { const d = new Date(t); return _gpTo12(d.getHours(), d.getMinutes()); }
   return String(v);
 }
-/* Transit-type → bilingual labels. Unknown/garments → outward (per spec). */
-function _gpTypeLabels(t) {
-  switch (String(t || '').toLowerCase()) {
-    case 'returns':
-      return { en: 'GATE PASS — RETURNS', ur: 'گیٹ پاس — واپسی', word: 'Returns' };
-    case 'fabric-in': case 'fabric_in': case 'fabric':
-      return { en: 'GATE PASS — FABRIC-IN', ur: 'گیٹ پاس — کپڑے کی آمد', word: 'Fabric-in' };
-    case 'outward': case 'garments': default:
-      return { en: 'GATE PASS — OUTWARD', ur: 'گیٹ پاس — باہر', word: 'Outward' };
-  }
-}
 function _gpDash(v) {
   return (v == null || String(v).trim() === '') ? '—' : String(v);
 }
 
+/* ── Gate Pass layout (Phase 2, Dec 2026) ──────────────────────────────────
+   ENGLISH ONLY: no Urdu string is drawn and printDocument never fetches the
+   Urdu font for a gate pass. Page rule (owner): a pass with up to
+   GP_PDF_ONE_PAGE_LINES lines prints on exactly ONE page; a longer pass flows
+   onto more pages, the table head repeats, every page names the GP number
+   (header / "continued" head) and "Page n of N" (footer), and the totals and
+   the signature blocks sit on the LAST page only.
+   A "line" = one LOGICAL row of the items table: a fabric row (one per fabric,
+   plus the rib row), an item line, a size row (garments), or the row of the
+   underlying table of a sale pass. A long cell wraps inside its row (capped,
+   then an ellipsis); roll codes, the cut by size and remarks are text blocks,
+   not lines. The blocks are MEASURED before anything is drawn; if a short pass
+   does not fit one page at the comfortable density a tighter tier is used. */
+const GP_PDF_ROLL_CODES_ONE_PAGE = 30; // above this many roll codes the roll list flows onto further pages
+const GP_PDF_ONE_PAGE_LINES = 10;   // a later phase reads this from Gate Pass settings
+const _GP_REASON_TXT = { process: 'For process', sale: 'Sale', return_vendor: 'Return to vendor', other: 'Other' };
+const _GP_TIERS = [
+  { id: 'comfortable', fs: 10, rowH: 18, wrap: 3, det: 2, banner: 28, sigH: 72, gap: 10, caps: { all: 1e6, part: 2, size: 2, rem: 4 } },
+  { id: 'compact', fs: 9.5, rowH: 15, wrap: 2, det: 1, banner: 24, sigH: 60, gap: 6, caps: { all: 1e6, part: 1, size: 2, rem: 2 } },
+  { id: 'minimal', fs: 9, rowH: 14, wrap: 1, det: 1, banner: 22, sigH: 54, gap: 4, caps: { all: 1e6, part: 1, size: 1, rem: 1 } }
+];
+const _GP_HDR_END = 86;      // y below _renderHeader on page 1
+const _GP_CONT_END = 78;     // y below the "continued" head on later pages
+const _GP_BODY_BOTTOM = 790; // the footer baseline is 806
+
+function _gpStr(v) { return v == null ? '' : String(v).trim(); }
+function _gpIsMetres(u) { return /^(m|meter|meters|metre|metres)$/i.test(_gpStr(u)); }
+function _gpMoney(n) {
+  const r = Math.round(Number(n) || 0);
+  return 'Rs ' + String(r).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+/* The unit of a goods (non-stock) pass: the stored qtyUnit (pcs / m / kg), else pcs.
+   Read only; the stored value is never rewritten. */
+function _gpGoodsUnit(d) {
+  const u = _gpStr(d && d.qtyUnit).toLowerCase();
+  if (_gpIsMetres(u)) return 'm';
+  if (u === 'kg' || u === 'kgs') return 'kg';
+  return 'pcs';
+}
+
+/* What kind of pass is this? Reads only stored fields. */
+function _gpDocKind(d) {
+  d = d || {};
+  const t = _gpStr(d.gpType).toLowerCase();
+  const reason = _gpStr(d.gpReason);
+  const items = Array.isArray(d.items) ? d.items : [];
+  let type = (t === 'fabric' || t === 'item' || t === 'garments') ? t : null;
+  if (!type) {
+    if (Array.isArray(d.assetItems) && d.assetItems.length) type = 'item';
+    else if (items.some((it) => it && it.size != null)) type = 'garments';
+    else if ((Array.isArray(d.fabrics) && d.fabrics.length) || d.fabricQty != null || d.fabricType) type = 'fabric';
+    else type = 'other';
+  }
+  const sale = reason === 'sale' || (!!d.sale && typeof d.sale === 'object');
+  // A fabric issue (Fabric page) is a fabric pass with no reason that names a
+  // PO / cutting master / fabrics list; an outward fabric pass always has a reason.
+  const issue = type === 'fabric' && !reason && !sale &&
+    !!(_gpStr(d.poId) || _gpStr(d.cutMaster) || (Array.isArray(d.fabrics) && d.fabrics.length));
+  return { type: type, reason: reason, sale: sale, issue: issue };
+}
+function _gpBanner(k) {
+  if (k.issue) return 'FABRIC ISSUE · TO CUTTING';
+  const noun = { fabric: 'FABRIC', item: 'ITEMS', garments: 'GARMENTS' }[k.type];
+  if (k.sale) return 'GATE PASS · SALE' + (noun ? ' · ' + noun : '');
+  const base = { fabric: 'FABRIC OUT', item: 'ITEMS OUT', garments: 'GARMENTS OUT' }[k.type] || 'OUTWARD';
+  const suf = k.reason === 'process' ? ' · FOR PROCESS' : (k.reason === 'return_vendor' ? ' · RETURN TO VENDOR' : '');
+  return 'GATE PASS · ' + base + suf;
+}
+
+/* The items table: columns + logical rows (arrays of strings) + totals. */
+function _gpTable(d, k) {
+  const items = Array.isArray(d.items) ? d.items : [];
+  let cols, rows = [];
+  if (k.type === 'item' && Array.isArray(d.assetItems)) {
+    const gu = _gpGoodsUnit(d);
+    cols = [{ en: '#', w: 28 }, { en: 'Item', w: 315 }, { en: gu === 'pcs' ? 'Qty' : 'Qty (' + gu + ')', w: 90 }, { en: 'Returnable', w: 90 }];
+    rows = d.assetItems.map((it, i) => [i + 1, _gpDash(it && it.name), _gpDash(it && it.qty), it && it.returnable ? 'Yes' : 'No']);
+  } else if (k.type === 'fabric') {
+    const fabs = (Array.isArray(d.fabrics) && d.fabrics.length) ? d.fabrics
+      : [{ fabType: d.fabricType, gsm: d.fabricGsm, color: d.fabricColor, rollsCount: d.rollsCount != null ? d.rollsCount : (Array.isArray(d.rollCodes) ? d.rollCodes.length : undefined), weight: d.fabricQty, unit: d.fabricUnit }];
+    const nM = fabs.filter((f) => _gpIsMetres(f && f.unit)).length;
+    const head = nM === 0 ? 'Weight' : (nM === fabs.length ? 'Length' : 'Weight / Length');
+    cols = [{ en: '#', w: 28 }, { en: 'Fabric', w: 275 }, { en: 'Rolls', w: 100 }, { en: head, w: 120 }];
+    rows = fabs.map((f, i) => {
+      f = f || {};
+      const label = [f.fabType, f.gsm ? f.gsm + 'gsm' : '', f.color].filter(Boolean).join(' ');
+      const rc = f.rollsCount != null ? f.rollsCount : (Array.isArray(f.rollCodes) ? f.rollCodes.length : undefined);
+      return [i + 1, _gpDash(label || d.article), _gpDash(rc) + (Number(rc) === 1 ? ' roll' : ' rolls'), _gpDash(f.weight) + ' ' + (f.unit || 'kg')];
+    });
+    const rw = Number(d.ribWeight) || 0, rr = Number(d.ribRolls) || 0;
+    if (d.ribType || rw > 0 || rr > 0) {
+      const fu = _gpStr(fabs[0] && fabs[0].unit);
+      const rl = ['Rib', [d.ribType, d.ribGsm ? d.ribGsm + 'gsm' : '', d.ribColor].filter(Boolean).join(' ')].filter(Boolean).join(' — ');
+      const rn = rr || (Array.isArray(d.ribRollCodes) ? d.ribRollCodes.length : '');
+      rows.push([rows.length + 1, rl, _gpDash(rn) + (Number(rn) === 1 ? ' roll' : ' rolls'), rw ? rw + (!fu || !_gpIsMetres(fu) ? ' kg' : '') : '—']);
+    }
+  } else if (k.type === 'garments' || items.some((it) => it && it.size != null)) {
+    const nz = items.filter((it) => it && ((Number(it.units) || 0) > 0 || (Array.isArray(it.bundles) && it.bundles.length)));
+    const use = nz.length ? nz : items;
+    const hasW = use.some((it) => it && Number(it.weight) > 0);
+    const gu = _gpGoodsUnit(d), uh = gu === 'pcs' ? 'Units' : 'Qty (' + gu + ')';
+    cols = hasW ? [{ en: '#', w: 28 }, { en: 'Size', w: 110 }, { en: 'Bundles', w: 200 }, { en: uh, w: 90 }, { en: 'Weight', w: 95 }]
+      : [{ en: '#', w: 28 }, { en: 'Size', w: 150 }, { en: 'Bundles', w: 215 }, { en: uh, w: 130 }];
+    rows = use.map((it, i) => {
+      it = it || {};
+      const r = [i + 1, _gpDash(it.size), _gpDash(Array.isArray(it.bundles) ? it.bundles.join('-') : ''), _gpDash(it.units)];
+      if (hasW) r.push(_gpDash(it.weight));
+      return r;
+    });
+  } else {
+    const gu = _gpGoodsUnit(d);
+    cols = [{ en: '#', w: 28 }, { en: 'Article', w: 207 }, { en: 'Spec', w: 120 }, { en: gu === 'pcs' ? 'Units' : 'Qty (' + gu + ')', w: 84 }, { en: 'Weight', w: 84 }];
+    rows = items.map((it, i) => [i + 1, _gpDash((it && (it.article || it.name)) || d.article), _gpDash((it && (it.spec || it.size)) || d.spec), _gpDash(it && (it.units != null ? it.units : it.qty)), _gpDash(it && it.weight)]);
+  }
+  return { cols: cols, rows: rows };
+}
+
+/* Totals strip boxes: [{label, value, strong}] */
+function _gpTotals(d, k, tbl) {
+  const boxes = [];
+  const items = Array.isArray(d.items) ? d.items : [];
+  let qty = null, unitTxt = 'pcs';
+  if (k.type === 'fabric') {
+    const fabs = (Array.isArray(d.fabrics) && d.fabrics.length) ? d.fabrics : [{ weight: d.fabricQty, unit: d.fabricUnit, rollsCount: d.rollsCount }];
+    const nM = fabs.filter((f) => f && _gpIsMetres(f.unit)).length;
+    const label = nM === 0 ? 'TOTAL WEIGHT' : (nM === fabs.length ? 'TOTAL LENGTH' : 'TOTAL WEIGHT / LENGTH');
+    let val;
+    const stored = d.fabricQty != null && d.fabricQty !== '' && isFinite(Number(d.fabricQty));
+    if ((nM === 0 || nM === fabs.length) && stored) {
+      unitTxt = _gpStr(d.fabricUnit) || _gpStr(fabs[0] && fabs[0].unit) || 'kg';
+      qty = Number(d.fabricQty); val = qty + ' ' + unitTxt;
+    } else {
+      let kg = 0, m = 0;
+      fabs.forEach((f) => { const w = Number(f && f.weight) || 0; if (f && _gpIsMetres(f.unit)) m += w; else kg += w; });
+      val = [kg ? (+kg.toFixed(2)) + ' kg' : '', m ? (+m.toFixed(2)) + ' m' : ''].filter(Boolean).join(' + ') || '—';
+    }
+    boxes.push({ label: label, value: val, strong: true });
+    const rolls = d.rollsCount != null ? d.rollsCount : (Array.isArray(d.rollCodes) ? d.rollCodes.length : fabs.reduce((s, f) => s + (Number(f && f.rollsCount) || 0), 0));
+    boxes.push({ label: 'ROLLS', value: String(rolls) });
+    if (k.issue) {
+      if (Number(d.cutQty) > 0) boxes.push({ label: 'CUT QTY', value: d.cutQty + ' pcs' });
+      if (Number(d.totalBundles) > 0) boxes.push({ label: 'BUNDLES', value: String(d.totalBundles) });
+    }
+  } else if (k.type === 'item') {
+    const list = Array.isArray(d.assetItems) ? d.assetItems : [];
+    qty = list.length ? list.reduce((s, it) => s + (Number(it && it.qty) || 0), 0) : (Number(d.totalUnits) || 0);
+    const giu = _gpGoodsUnit(d); unitTxt = giu;
+    boxes.push({ label: 'TOTAL QTY', value: String(qty) + (giu === 'pcs' ? '' : ' ' + giu), strong: true });
+    if (list.length) boxes.push({ label: 'RETURNABLE LINES', value: list.filter((it) => it && it.returnable).length + ' of ' + list.length });
+  } else if (k.type === 'garments') {
+    qty = d.totalUnits != null && isFinite(Number(d.totalUnits)) ? Number(d.totalUnits) : items.reduce((s, it) => s + (Number(it && it.units) || 0), 0);
+    const tb = d.totalBundles != null && isFinite(Number(d.totalBundles)) ? Number(d.totalBundles)
+      : items.reduce((s, it) => s + (Number(it && it.bundleCount) || (Array.isArray(it && it.bundles) ? it.bundles.length : 0)), 0);
+    const ggu = _gpGoodsUnit(d); unitTxt = ggu;
+    boxes.push({ label: ggu === 'm' ? 'TOTAL LENGTH' : (ggu === 'kg' ? 'TOTAL WEIGHT' : 'TOTAL UNITS'), value: String(qty) + (ggu === 'pcs' ? '' : ' ' + ggu), strong: true });
+    if (tb) boxes.push({ label: 'TOTAL BUNDLES', value: String(tb) });
+    if (Number(d.boras) > 0) boxes.push({ label: 'BORAS', value: String(d.boras) });
+  } else {
+    qty = items.reduce((s, it) => s + (Number(it && (it.units != null ? it.units : it.qty)) || 0), 0);
+    const wt = items.reduce((s, it) => s + (Number(it && it.weight) || 0), 0);
+    boxes.push({ label: 'TOTAL UNITS', value: String(qty), strong: true });
+    if (wt) boxes.push({ label: 'TOTAL WEIGHT', value: wt + ' kg' });
+  }
+  if (k.sale && d.sale && typeof d.sale === 'object') {
+    const su = _gpStr(d.sale.unit) || unitTxt;
+    if (Number(d.sale.rate) > 0) boxes.push({ label: 'RATE', value: 'Rs ' + d.sale.rate + ' / ' + su });
+    if (d.sale.amount != null && isFinite(Number(d.sale.amount))) boxes.push({ label: 'AMOUNT (Rs)', value: _gpMoney(d.sale.amount), amount: true });
+  }
+  return boxes;
+}
+
+/* Detail cells: [{label, value}] — only stored values; no invented fields. */
+function _gpDetails(d, k) {
+  const c = [];
+  const add = (l, v, always) => { const s = _gpStr(v); if (s || always) c.push({ label: l, value: s || '—' }); };
+  const sess = (typeof session !== 'undefined' && session) ? session : null;
+  const issuer = _gpStr(d.issuedBy || d.issuer || d.name) || (sess ? _gpStr(sess.name) : '');
+  add('Date', d.date ? _gpFmtDate(d.date) : '', true);
+  if (_gpStr(d.time)) add('Time', _gpFmtTime(d.time));
+  add('Type', k.issue ? 'Fabric issue' : ({ fabric: 'Fabric', item: 'Items / assets', garments: 'Garments' }[k.type] || 'Outward'));
+  if (k.issue) add('Reason', 'To cutting');
+  else if (k.reason) add('Reason', _GP_REASON_TXT[k.reason] || k.reason);
+  add(k.sale ? 'Customer' : 'Destination', d.destination || d.dest, true);
+  if (k.sale && d.sale) { add('Customer phone', d.sale.phone); add('Paid into', d.saleAccountLabel || d.sale.account); }
+  if (k.reason === 'return_vendor') add('Return to vendor', d.sourceVendor);
+  add('Issued by', issuer, true);
+  const person = _gpStr(d.person || d.recipientName);
+  if (person && person !== issuer) add('Person', person);
+  const po = _gpStr(d.poId);
+  add('PO', /^\d+$/.test(po) ? 'PO-' + po.padStart(3, '0') : po);
+  if (k.issue) { add('Article', d.articleName || d.article, true); add('Article code', d.articleCode); }
+  else add('Article', d.article || d.articleName, true);
+  if (!(k.issue && _gpStr(d.poId))) add('Specification', d.spec);
+  add('Cutting master', d.cutMaster);
+  add('Purpose', d.purpose);
+  if (k.issue && Number(d.avgConsumption) > 0) add('Avg consumption', d.avgConsumption + ' ' + (_gpStr(d.consumptionUnit) || _gpStr(d.fabricUnit) || 'kg') + ' / pc');
+  if (!k.issue && !k.sale && typeof d.expectReturn === 'boolean') {
+    add('Expected back', d.expectReturn ? ('Yes' + (_gpStr(d.expectedBack) ? ' — by ' + _gpFmtDate(d.expectedBack) : '')) : 'No (one way)');
+  }
+  return c;
+}
+
+/* Wrap text to a width: breaks over-long tokens, caps the lines with an ellipsis. */
+function _gpWrap(doc, text, w, maxLines) {
+  const s = _gpStr(text).replace(/\s+/g, ' ');
+  if (!s) return [''];
+  const lines = [];
+  let cur = '';
+  s.split(' ').forEach((word) => {
+    while (word && doc.getTextWidth(word) > w) {
+      let cut = word.length;
+      while (cut > 1 && doc.getTextWidth(word.slice(0, cut)) > w) cut--;
+      if (cur) { lines.push(cur); cur = ''; }
+      lines.push(word.slice(0, cut));
+      word = word.slice(cut);
+    }
+    if (!word) return;
+    const cand = cur ? cur + ' ' + word : word;
+    if (doc.getTextWidth(cand) <= w) cur = cand;
+    else { lines.push(cur); cur = word; }
+  });
+  if (cur) lines.push(cur);
+  if (lines.length > maxLines) {
+    lines.length = maxLines;
+    let l = lines[maxLines - 1];
+    while (l && doc.getTextWidth(l + '…') > w) l = l.slice(0, -1);
+    lines[maxLines - 1] = l + '…';
+  }
+  return lines;
+}
+/* A comma list wrapped to maxLines; a cut list ends "+K more". */
+function _gpWrapList(doc, items, w, maxLines) {
+  const all = items.map(_gpStr).filter(Boolean);
+  let lines = _gpWrap(doc, all.join(', '), w, 1000);
+  if (lines.length <= maxLines) return lines;
+  lines = lines.slice(0, maxLines);
+  const shown = lines.join(' ').split(',').filter((x) => x.trim()).length;
+  const more = ' … +' + Math.max(1, all.length - shown + 1) + ' more';
+  let l = lines[maxLines - 1].replace(/,?\s*$/, '');
+  while (l && doc.getTextWidth(l + more) > w) l = l.slice(0, -1).replace(/,?\s*$/, '');
+  lines[maxLines - 1] = l + more;
+  return lines;
+}
+
+/* Measure everything for one density tier and flow it onto pages. */
+function _gpPlan(doc, M, T) {
+  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth;
+  const fs = T.fs;
+  const sf = (size, bold) => _setFont(doc, PRINT_FONTS.bodyRegular, bold ? 'bold' : 'normal', size, PRINT_COLORS.text);
+  // details grid
+  sf(fs, false);
+  const half = W / 2;
+  const dcells = M.details.map((c) => ({ label: c.label, lines: _gpWrap(doc, c.value, half - 14, T.det) }));
+  const drows = [];
+  for (let i = 0; i < dcells.length; i += 2) {
+    const a = dcells[i], b = dcells[i + 1] || null;
+    const n = Math.max(a.lines.length, b ? b.lines.length : 1);
+    drows.push({ a: a, b: b, h: 14 + n * (fs + 2.5) + 6 });
+  }
+  const detailsH = drows.reduce((s, r) => s + r.h, 0);
+  // table
+  const lh = fs + 2.5;
+  const rows = M.table.rows.map((cells) => {
+    sf(fs, false);
+    const wr = cells.map((v, i) => _gpWrap(doc, v, M.table.cols[i].w - 10, T.wrap));
+    const n = Math.max.apply(null, wr.map((x) => x.length));
+    return { wr: wr, h: Math.max(T.rowH, 6 + n * lh) };
+  });
+  const headH = 20;
+  // tail: totals, text blocks, signatures
+  const totalsH = M.totals.length ? 38 : 0;
+  const blocks = [];
+  const bw = W;
+  M.blocks.forEach((b) => {
+    sf(8.5, false);
+    const lines = b.list ? _gpWrapList(doc, b.list, bw - 4, T.caps[b.cap]) : _gpWrap(doc, b.text, bw - 4, T.caps[b.cap]);
+    blocks.push({ title: b.title, lines: lines, roll: !!b.roll, h: 12 + lines.length * 10.5 + 4 });
+  });
+  // A roll list longer than the one-page cap flows after the table, line by line.
+  const flowBlocks = M.longRolls ? blocks.filter((b) => b.roll) : [];
+  const tailBlocks = M.longRolls ? blocks.filter((b) => !b.roll) : blocks;
+  const blocksH = tailBlocks.reduce((s, b) => s + b.h, 0);
+  const tailH = (totalsH ? totalsH + T.gap : 0) + blocksH + (tailBlocks.length ? T.gap : 0) + T.sigH;
+  // flow
+  const ops = [[]];
+  let page = 0, y = _GP_HDR_END;
+  const put = (op, h) => { op.y = y; op.h = h; ops[page].push(op); y += h; };
+  const next = () => { page++; ops.push([]); y = _GP_CONT_END; };
+  put({ t: 'banner' }, T.banner + T.gap);
+  put({ t: 'details', rows: drows }, detailsH + T.gap);
+  const firstH = rows.length ? rows[0].h : T.rowH;
+  if (y + headH + firstH > _GP_BODY_BOTTOM) next();
+  put({ t: 'thead' }, headH);
+  rows.forEach((r, i) => {
+    if (y + r.h > _GP_BODY_BOTTOM) { next(); put({ t: 'thead' }, headH); }
+    put({ t: 'row', r: r, i: i }, r.h);
+  });
+  y += T.gap;
+  flowBlocks.forEach((b) => {
+    if (y + 12 + 10.5 > _GP_BODY_BOTTOM) next();
+    put({ t: 'rolltitle', title: b.title }, 12);
+    b.lines.forEach((ln) => {
+      if (y + 10.5 > _GP_BODY_BOTTOM) { next(); put({ t: 'rolltitle', title: b.title + ' — continued' }, 12); }
+      put({ t: 'rollline', ln: ln }, 10.5);
+    });
+    y += 4;
+  });
+  if (y + tailH > _GP_BODY_BOTTOM) {
+    const pg = ops[page];
+    const rowOps = pg.filter((o) => o.t === 'row');
+    const pull = Math.min(3, rowOps.length - 1);
+    const moved = pull > 0 ? pg.splice(pg.length - pull, pull) : [];
+    next();
+    if (moved.length) {
+      put({ t: 'thead' }, headH);
+      moved.forEach((o) => put({ t: 'row', r: o.r, i: o.i }, o.r.h));
+      y += T.gap;
+    }
+  }
+  put({ t: 'tail', totalsH: totalsH, blocks: tailBlocks, blocksH: blocksH }, tailH);
+  return { ops: ops, pages: ops.length, tier: T, rows: rows, fits: ops.every((p) => p.every((o) => o.y + o.h <= _GP_BODY_BOTTOM + 0.5)) };
+}
+
+function _gpModel(data) {
+  const k = _gpDocKind(data);
+  const table = _gpTable(data, k);
+  const blocks = [];
+  if (k.type === 'fabric') {
+    const rc = Array.isArray(data.rollCodes) ? data.rollCodes : [];
+    if (rc.length) blocks.push({ title: 'Roll codes (' + rc.length + ')', list: rc, cap: 'all', roll: true });
+    const rr = Array.isArray(data.ribRollCodes) ? data.ribRollCodes : [];
+    if (rr.length) blocks.push({ title: 'Rib roll codes (' + rr.length + ')', list: rr, cap: 'all', roll: true });
+    const pr = Array.isArray(data.partialRolls) ? data.partialRolls : [];
+    if (pr.length) blocks.push({ title: 'Part rolls (used / before)', list: pr.map((p) => (p && p.rollCode) + ': ' + (p && p.usedWeight) + ' of ' + (p && p.weightBefore) + ' ' + _gpStr((p && p.unit) || 'kg')), cap: 'part' });
+    const sb = Array.isArray(data.sizeBreakdown) ? data.sizeBreakdown : [];
+    if (k.issue && sb.length) blocks.push({ title: 'Cut by size', list: sb.map((s) => _gpStr(s && s.size) + ' ' + (s && (s.qty != null ? s.qty : s.units)) + (s && s.bundleCount ? ' (' + s.bundleCount + (Number(s.bundleCount) === 1 ? ' bundle)' : ' bundles)') : '')), cap: 'size' });
+  }
+  const rem = _gpStr(data.remarks || data.notes);
+  if (rem) blocks.push({ title: 'Remarks', text: rem, cap: 'rem' });
+  const nRolls = blocks.filter((b) => b.roll).reduce((n, b) => n + b.list.length, 0);
+  return { kind: k, banner: _gpBanner(k), details: _gpDetails(data, k), table: table, totals: _gpTotals(data, k, table), blocks: blocks, lineCount: table.rows.length, longRolls: nRolls > GP_PDF_ROLL_CODES_ONE_PAGE, data: data };
+}
+
+function _gpDrawPage(doc, M, plan, pageOps, pageNo) {
+  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, R = L + W;
+  const T = plan.tier, fs = T.fs;
+  const line = _pc(PRINT_COLORS.greyLine), shade = _pc(PRINT_COLORS.greyShade);
+  const sf = (size, bold, col) => _setFont(doc, PRINT_FONTS.bodyRegular, bold ? 'bold' : 'normal', size, col || PRINT_COLORS.text);
+  const num = M.data.documentNumber || M.data.id || '';
+  if (pageNo > 0) {
+    _setFont(doc, PRINT_FONTS.display, 'bold', 14, PRINT_COLORS.black);
+    doc.text('GROOVY', L, 52);
+    doc.text(String(num), R, 52, { align: 'right' });
+    sf(9, false, PRINT_COLORS.greyAccent);
+    doc.text('Gate Pass — continued', L, 66);
+    doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(0.5);
+    doc.line(L, 72, R, 72);
+  }
+  pageOps.forEach((o) => {
+    if (o.t === 'banner') {
+      doc.setFillColor(shade[0], shade[1], shade[2]);
+      doc.rect(L, o.y, W, T.banner, 'F');
+      _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.sectionTitle, PRINT_COLORS.text);
+      doc.text(M.banner, L + W / 2, o.y + T.banner / 2 + 5, { align: 'center' });
+    } else if (o.t === 'details') {
+      let y = o.y;
+      o.rows.forEach((r) => {
+        [r.a, r.b].forEach((c, i) => {
+          if (!c) return;
+          const x = L + i * (W / 2);
+          sf(8, false, PRINT_COLORS.greyAccent);
+          doc.text(c.label.toUpperCase(), x + 2, y + 9);
+          sf(fs, false);
+          c.lines.forEach((ln, j) => doc.text(ln, x + 2, y + 9 + (fs + 3) + j * (fs + 2.5)));
+        });
+        doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(0.25);
+        doc.line(L, y + r.h - 2, R, y + r.h - 2);
+        y += r.h;
+      });
+    } else if (o.t === 'thead') {
+      doc.setFillColor(shade[0], shade[1], shade[2]);
+      doc.rect(L, o.y, W, o.h, 'F');
+      let cx = L;
+      M.table.cols.forEach((c) => {
+        doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(0.25);
+        doc.rect(cx, o.y, c.w, o.h, 'S');
+        sf(9.5, true);
+        doc.text(c.en, cx + 5, o.y + 13);
+        cx += c.w;
+      });
+    } else if (o.t === 'row') {
+      let cx = L;
+      M.table.cols.forEach((c, i) => {
+        doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(0.25);
+        doc.rect(cx, o.y, c.w, o.h, 'S');
+        sf(fs, false);
+        o.r.wr[i].forEach((ln, j) => { if (ln !== '' ) doc.text(ln, cx + 5, o.y + 12 + j * (fs + 2.5)); });
+        cx += c.w;
+      });
+    } else if (o.t === 'rolltitle') {
+      sf(8.5, true, PRINT_COLORS.greyAccent);
+      doc.text(o.title.toUpperCase(), L, o.y + 9);
+    } else if (o.t === 'rollline') {
+      sf(8.5, false);
+      doc.text(o.ln, L + 2, o.y + 8);
+    } else if (o.t === 'tail') {
+      let y = o.y;
+      if (M.totals.length) {
+        const n = M.totals.length, bw = W / n;
+        M.totals.forEach((b, i) => {
+          const x = L + i * bw;
+          doc.setDrawColor(line[0], line[1], line[2]);
+          doc.setLineWidth(b.amount ? 1.2 : 0.5);
+          doc.rect(x, y, bw, o.totalsH, 'S');
+          sf(8, true, PRINT_COLORS.greyAccent);
+          doc.text(b.label, x + 6, y + 12);
+          sf(b.strong || b.amount ? 13 : 11.5, true);
+          doc.text(_gpFit(doc, b.value, bw - 12), x + 6, y + 30);
+        });
+        y += o.totalsH + T.gap;
+      }
+      o.blocks.forEach((b) => {
+        sf(8.5, true, PRINT_COLORS.greyAccent);
+        doc.text(b.title.toUpperCase(), L, y + 9);
+        sf(8.5, false);
+        b.lines.forEach((ln, j) => doc.text(ln, L + 2, y + 20 + j * 10.5));
+        y += b.h;
+      });
+      if (o.blocks.length) y += T.gap;
+      // signatures: three boxes
+      const gap = 8, bw = (W - gap * 2) / 3, bh = T.sigH;
+      const sig = [
+        ['Issued by', _gpStr(M.data.issuedBy || M.data.issuer || M.data.name), 'Date: ________________'],
+        ['Gate Guard', '', 'Time out: ________  Vehicle: ________'],
+        ['Received by', '', 'Date: ________________']
+      ];
+      sig.forEach((s, i) => {
+        const x = L + i * (bw + gap);
+        doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(0.5);
+        doc.rect(x, y, bw, bh, 'S');
+        sf(10, true);
+        doc.text(s[0], x + 8, y + 15);
+        sf(8.5, false, PRINT_COLORS.greyAccent);
+        const step = (bh - 24) / 3;
+        doc.text(_gpFit(doc, 'Name: ' + (s[1] || '____________________'), bw - 14), x + 8, y + 18 + step);
+        doc.text('Signature: ____________________', x + 8, y + 18 + step * 2);
+        doc.text(_gpFit(doc, s[2], bw - 14), x + 8, y + 18 + step * 3);
+      });
+    }
+  });
+}
+function _gpFit(doc, text, w) {
+  let s = _gpStr(text);
+  if (doc.getTextWidth(s) <= w) return s;
+  while (s && doc.getTextWidth(s + '…') > w) s = s.slice(0, -1);
+  return s + '…';
+}
+
 /**
- * Render the Gate Pass variant.
+ * Render the Gate Pass variant (English only; see the note above).
  * @param {jsPDF} doc
  * @param {object} data  the gate-pass record (+ documentType/documentNumber/
- *                       id/issuedBy meta added by the caller's guard).
+ *                       id/issuedBy meta added by the caller).
  */
 function _renderGatePass(doc, data) {
   data = data || {};
-  const L = PRINT_LAYOUT.marginLeft;
-  const W = PRINT_LAYOUT.contentWidth;
-  const R = L + W;
   const sess = (typeof session !== 'undefined' && session) ? session : null;
-  const line = _pc(PRINT_COLORS.greyLine);
-  const shade = _pc(PRINT_COLORS.greyShade);
-
   const issuedBy = _gpDash(data.issuedBy || data.issuer || data.name);
-  // 1) HEADER
   _renderHeader(doc, {
     documentType: 'Gate Pass',
     documentNumber: data.documentNumber || data.id || '',
     issuedDate: data.date ? _gpFmtDate(data.date) : new Date().toLocaleDateString('en-GB'),
     issuedBy: (issuedBy === '—' && sess) ? sess.name : issuedBy
   });
-
-  // 2) TYPE BANNER — full-width grey, centred bilingual
-  const tl = _gpTypeLabels(data.gpType);
-  let y = (doc.__groovyY || PRINT_LAYOUT.marginTop) + 12;
-  const bPad = 10, bandH = bPad + 16 + bPad;
-  doc.setFillColor(shade[0], shade[1], shade[2]);
-  doc.rect(L, y, W, bandH, 'F');
-  const baseY = y + bPad + 13;
-  _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.sectionTitle, PRINT_COLORS.text);
-  const enW = doc.getTextWidth(tl.en);
-  const sep = '  —  ';
-  const sepW = doc.getTextWidth(sep);
-  _setFont(doc, PRINT_FONTS.urdu, 'normal', 12, PRINT_COLORS.text);
-  const urW = _urduOn(doc) ? doc.getTextWidth(tl.ur) : 0;
-  const totalW = enW + (_urduOn(doc) ? sepW + urW : 0);
-  let bx = L + (W - totalW) / 2;
-  _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.sectionTitle, PRINT_COLORS.text);
-  doc.text(tl.en, bx, baseY);
-  bx += enW;
-  if (_urduOn(doc)) {
-    _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.sectionTitle, PRINT_COLORS.text);
-    doc.text(sep, bx, baseY);
-    bx += sepW;
-    _setFont(doc, PRINT_FONTS.urdu, 'normal', 12, PRINT_COLORS.text);
-    doc.text(tl.ur, bx, baseY);
+  const M = _gpModel(data);
+  let plan = null;
+  for (let i = 0; i < _GP_TIERS.length; i++) {
+    plan = _gpPlan(doc, M, _GP_TIERS[i]);
+    if (M.lineCount > GP_PDF_ONE_PAGE_LINES || M.longRolls) { plan = _gpPlan(doc, M, _GP_TIERS[0]); break; }
+    if (plan.pages === 1 && plan.fits) break;
   }
-  doc.__groovyY = y + bandH;
-
-  // 3) SECTION 1 — IDENTITY TABLE
-  // A fabric issue carries the cutting master who cut it (js/fabric.js — any
-  // name, not only Hassan/Alam). It TAKES THE PURPOSE ROW'S PLACE when there
-  // is no purpose, which is always true of a fabric issue (the issue payload
-  // has no purpose field, so that row would only ever print "—"). Adding a
-  // ninth row instead was MEASURED to push a single-fabric issue's signature
-  // blocks onto a second page (gate-guard box at y=765 of 806 → over), so
-  // the row count stays eight. With both fields, both print. A pass with no
-  // cutting master prints exactly as it did.
-  const cutMaster = String(data.cutMaster == null ? '' : data.cutMaster).trim();
-  const purpose = String(data.purpose == null ? '' : data.purpose).trim();
-  const cutRow = { labelEn: 'Cutting master', labelUr: 'کٹنگ ماسٹر', value: cutMaster };
-  const purposeRow = { labelEn: 'Purpose', labelUr: 'مقصد', value: _gpDash(data.purpose) };
-  _renderInfoTable(doc, {
-    startY: doc.__groovyY + 12,
-    rows: [
-      { labelEn: 'Date', labelUr: 'تاریخ', value: _gpFmtDate(data.date) },
-      { labelEn: 'Time', labelUr: 'وقت', value: _gpFmtTime(data.time) },
-      { labelEn: 'Type', labelUr: 'قسم', value: tl.word },
-      { labelEn: 'Person', labelUr: 'شخص', value: _gpDash(data.person || data.recipientName || data.name) },
-      { labelEn: 'Article', labelUr: 'آرٹیکل', value: _gpDash(data.article || data.articleName) },
-      { labelEn: 'Spec', labelUr: '', value: _gpDash(data.spec) },
-      { labelEn: 'Destination', labelUr: 'منزل', value: _gpDash(data.destination || data.dest) }
-    ].concat(!cutMaster ? [purposeRow] : (purpose ? [cutRow, purposeRow] : [cutRow]))
+  plan.ops.forEach((ops, p) => {
+    if (p > 0) doc.addPage();
+    _gpDrawPage(doc, M, plan, ops, p);
   });
-
-  // 4) SECTION 2 — ITEMS
-  _renderSectionHeader(doc, { titleEn: 'ITEMS', titleUr: 'اشیاء' });
-  // Type-aware table: garments → Size/Units/Weight, item/asset → Item/Qty/
-  // Returnable, fabric → the fabric split, everything else → Article/Spec.
-  let cols, rowsData, totalRow = null;
-  const _items = Array.isArray(data.items) ? data.items : [];
-  if (data.gpType === 'item' && Array.isArray(data.assetItems)) {
-    cols = [{ en: '#', ur: '', w: 28 }, { en: 'Item', ur: 'اشیاء', w: 315 }, { en: 'Qty', ur: 'مقدار', w: 90 }, { en: 'Returnable', ur: '', w: 90 }];
-    rowsData = data.assetItems.map((it, i) => [i + 1, _gpDash(it.name), _gpDash(it.qty), it.returnable ? 'Yes' : 'No']);
-  } else if (data.gpType === 'fabric') {
-    const fabs = (Array.isArray(data.fabrics) && data.fabrics.length) ? data.fabrics
-      : [{ fabType: data.fabricType, gsm: data.fabricGsm, color: data.fabricColor, rollsCount: data.rollsCount, weight: data.fabricQty, unit: data.fabricUnit }];
-    // The last column's head follows the unit the rows print: a pass in metres
-    // is a LENGTH, not a weight (Oct 2026). Every spelling of metres counts
-    // ('m', 'meter(s)', 'metre(s)'); kg or no unit stays 'Weight' exactly as
-    // before; a pass that mixes both says 'Weight / Length'. Reading only — the
-    // stored unit is printed beside each number untouched.
-    const _isMetres = (u) => /^(m|meter|meters|metre|metres)$/i.test(String(u == null ? '' : u).trim());
-    const _nMetres = fabs.filter((f) => _isMetres(f && f.unit)).length;
-    const qtyHead = _nMetres === 0 ? { en: 'Weight', ur: 'وزن' }
-      : (_nMetres === fabs.length ? { en: 'Length', ur: '' } : { en: 'Weight / Length', ur: '' });
-    cols = [{ en: '#', ur: '', w: 28 }, { en: 'Fabric', ur: 'کپڑا', w: 275 }, { en: 'Rolls', ur: '', w: 100 }, { en: qtyHead.en, ur: qtyHead.ur, w: 120 }];
-    rowsData = fabs.map((f, i) => [i + 1, _gpDash([f.fabType, f.gsm ? f.gsm + 'gsm' : '', f.color].filter(Boolean).join(' ')), _gpDash(f.rollsCount) + ' rolls', _gpDash(f.weight) + ' ' + (f.unit || 'kg')]);
-  } else if (data.gpType === 'garments' || _items.some(it => it && it.size != null)) {
-    cols = [{ en: '#', ur: '', w: 28 }, { en: 'Size', ur: 'سائز', w: 150 }, { en: 'Bundles', ur: '', w: 215 }, { en: 'Units', ur: 'مقدار', w: 130 }];
-    const nz = _items.filter(it => (Number(it.units) || 0) > 0 || (Array.isArray(it.bundles) && it.bundles.length));
-    rowsData = (nz.length ? nz : _items).map((it, i) => [i + 1, _gpDash(it.size), _gpDash(Array.isArray(it.bundles) ? it.bundles.join('-') : ''), _gpDash(it.units)]);
-    const tU = _items.reduce((s, it) => s + (Number(it.units) || 0), 0);
-    const tB = _items.reduce((s, it) => s + (Number(it.bundleCount) || (Array.isArray(it.bundles) ? it.bundles.length : 0)), 0);
-    totalRow = ['', 'TOTAL', tB ? tB + ' bundles' : '', tU || ''];
-  } else {
-    cols = [{ en: '#', ur: '', w: 28 }, { en: 'Article', ur: 'مضمون', w: 207 }, { en: 'Spec', ur: '', w: 120 }, { en: 'Units', ur: 'مقدار', w: 84 }, { en: 'Weight', ur: 'وزن', w: 84 }];
-    rowsData = _items.map((it, i) => [i + 1, _gpDash(it.article || data.article), _gpDash(it.spec || it.size || data.spec), _gpDash(it.units), _gpDash(it.weight)]);
-  }
-  const hdrH = 30, rowH = 22;
-  const maxY = PRINT_LAYOUT.pageHeight - PRINT_LAYOUT.marginBottom - 28;
-
-  const drawItemsHeader = (yy) => {
-    doc.setFillColor(shade[0], shade[1], shade[2]);
-    doc.rect(L, yy, W, hdrH, 'F');
-    let cx = L;
-    cols.forEach((c) => {
-      doc.setDrawColor(line[0], line[1], line[2]);
-      doc.setLineWidth(0.25);
-      doc.rect(cx, yy, c.w, hdrH, 'S');
-      _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
-      doc.text(c.en, cx + 5, yy + 12, { maxWidth: c.w - 8 });
-      if (c.ur && _urduOn(doc)) {
-        _setFont(doc, PRINT_FONTS.urdu, 'normal', 9, PRINT_COLORS.greyAccent);
-        doc.text(c.ur, cx + 5, yy + 24, { maxWidth: c.w - 8 });
-      }
-      cx += c.w;
-    });
-    return yy + hdrH;
-  };
-
-  let ty = drawItemsHeader(doc.__groovyY + 4);
-  const drawRow = (cells) => {
-    if (ty + rowH > maxY) { doc.addPage(); ty = drawItemsHeader(PRINT_LAYOUT.marginTop); }
-    let cx = L;
-    cols.forEach((c, i) => {
-      doc.setDrawColor(line[0], line[1], line[2]);
-      doc.setLineWidth(0.25);
-      doc.rect(cx, ty, c.w, rowH, 'S');
-      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
-      const v = cells[i];
-      if (v != null && v !== '') doc.text(String(v), cx + 5, ty + 14, { maxWidth: c.w - 8 });
-      cx += c.w;
-    });
-    ty += rowH;
-  };
-
-  if (rowsData && rowsData.length) {
-    rowsData.forEach((cells) => drawRow(cells));
-    if (totalRow) drawRow(totalRow);
-  } else {
-    for (let i = 0; i < 4; i++) drawRow([i + 1, ...cols.slice(1).map(() => '')]);
-  }
-  doc.__groovyY = ty;
-
-  // 5) SECTION 3 — REMARKS
-  _renderSectionHeader(doc, { titleEn: 'REMARKS', titleUr: 'تبصرہ' });
-  let ry = doc.__groovyY + 8;
-  const remarks = data.remarks || data.notes;
-  if (remarks && String(remarks).trim()) {
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.text);
-    const lines = doc.splitTextToSize(String(remarks).trim(), W);
-    lines.forEach((ln) => {
-      if (ry > maxY) { doc.addPage(); ry = PRINT_LAYOUT.marginTop; }
-      doc.text(ln, L, ry); ry += 15;
-    });
-  } else {
-    doc.setDrawColor(line[0], line[1], line[2]);
-    doc.setLineWidth(0.5);
-    for (let i = 0; i < 3; i++) { ry += 16; doc.line(L, ry, R, ry); }
-    ry += 6;
-  }
-  doc.__groovyY = ry;
-
-  // 6) SECTION 4 — SIGNATURE BLOCKS
-  const blockGap = 6;
-  const blockW = (W - blockGap) / 2;
-  const blockH = 96;
-  let sy = doc.__groovyY + 12;
-  if (sy + blockH + 70 > PRINT_LAYOUT.pageHeight - PRINT_LAYOUT.marginBottom) {
-    doc.addPage(); sy = PRINT_LAYOUT.marginTop;
-  }
-
-  const drawSigBlock = (bxx, byy, headEn, headUr, nameVal) => {
-    doc.setDrawColor(line[0], line[1], line[2]);
-    doc.setLineWidth(0.5);
-    doc.rect(bxx, byy, blockW, blockH, 'S');
-    const pad = 12;
-    _renderBilingualLabel(doc, { en: headEn, ur: headUr, x: bxx + pad, y: byy + pad + 9, fontSize: 11 });
-    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
-    doc.text('Name: ' + (nameVal && nameVal !== '—' ? nameVal : '________________'), bxx + pad, byy + pad + 33);
-    doc.text('Signature: ________________', bxx + pad, byy + pad + 53);
-    doc.text('Date: ________________', bxx + pad, byy + pad + 73);
-  };
-  drawSigBlock(L, sy, 'Issued by', 'جاری کردہ', issuedBy);
-  drawSigBlock(L + blockW + blockGap, sy, 'Received by', 'وصول کنندہ', null);
-
-  // Gate guard — centred 60% box
-  const gW = W * 0.6;
-  const gx = L + (W - gW) / 2;
-  const gy = sy + blockH + 12;
-  const gH = 58;
-  doc.setDrawColor(line[0], line[1], line[2]);
-  doc.setLineWidth(0.5);
-  doc.rect(gx, gy, gW, gH, 'S');
-  _renderBilingualLabel(doc, { en: 'Gate Guard Sign', ur: 'گیٹ گارڈ کے دستخط', x: gx + 12, y: gy + 21, fontSize: 11 });
-  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.greyAccent);
-  doc.text('Signature: ________________     Time: ________', gx + 12, gy + 43);
-  doc.__groovyY = gy + gH;
+  doc.__groovyY = _GP_BODY_BOTTOM;
 }
 
 /* ── Payslip variant ──────────────────────────────────────────────────────
@@ -3799,7 +4062,7 @@ window.printDocument = async function (opts) {
   if (_levels.indexOf(urduLevel) === -1) {
     urduLevel = _PRINT_URDU_DEFAULTS[type] || 'minimal';
   }
-  if (type === 'gate-pass') urduLevel = 'full'; // variant requires bilingual
+  if (type === 'gate-pass') urduLevel = 'none'; // English only: never fetch/embed the Urdu font
   const embedUrdu = (urduLevel === 'full');
 
   const { jsPDF } = window.jspdf;

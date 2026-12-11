@@ -310,15 +310,16 @@ module.exports=function(){
       const render=d=>eng.run(`(function(){const d=fakeDoc();_renderGatePass(d,${J(d)});return d.calls;})()`);
       const plain=render(one),withM=render(Object.assign({},one,{cutMaster:'Nadeem Khan'})),both=render(Object.assign({},one,{cutMaster:'Imran',purpose:'Sample run'}));
       const has=(c,t)=>c.text.some(x=>x.t===t);
-      s.ok('a new master\'s name is printed, labelled',has(withM,'Cutting master')&&has(withM,'Nadeem Khan'));
-      s.ok('in the Purpose slot a fabric issue never fills',!has(withM,'Purpose'));
-      s.ok('a pass with no master prints exactly as before',has(plain,'Purpose')&&!has(plain,'Cutting master'));
-      s.ok('a pass carrying a purpose keeps it beside the master',has(both,'Purpose')&&has(both,'Sample run')&&has(both,'Imran'));
-      // MEASURED: a ninth row pushed a single-fabric issue's signatures onto
-      // page 2 (gate-guard box at y=765 of 806). Taking Purpose's place keeps it on one.
+      // Gate pass Phase 2 (Dec 2026) redrew the sheet as measured blocks: labels are drawn in capitals, a row
+      // appears only when the pass STORES a value for it, and the page count is held by tests/gatepass-pdf.test.js.
+      // The old "Purpose slot" workaround (a ninth row pushed the signatures to page 2) no longer exists.
+      s.ok('a new master\'s name is printed, labelled',has(withM,'CUTTING MASTER')&&has(withM,'Nadeem Khan'));
+      s.ok('a fabric issue prints no empty Purpose row',!has(withM,'PURPOSE'));
+      s.ok('a pass with no master prints no Cutting master row',!has(plain,'CUTTING MASTER'));
+      s.ok('a pass carrying a purpose keeps it beside the master',has(both,'PURPOSE')&&has(both,'Sample run')&&has(both,'Imran'));
       const guard=c=>c.text.find(x=>/Gate Guard/.test(x.t));
-      s.eq('a single-fabric issue still prints on ONE page',withM.pages,plain.pages);
-      s.eq('with the gate-guard box exactly where it was',guard(withM)&&[guard(withM).page,Math.round(guard(withM).y)].join(':'),guard(plain)&&[guard(plain).page,Math.round(guard(plain).y)].join(':'));
+      s.eq('a single-fabric issue still prints on ONE page',withM.pages,1);
+      s.eq('with the gate-guard box on that page, with or without a master',guard(withM)&&guard(withM).page+':'+guard(plain).page,'1:1');
     }
     const gp=require('fs').readFileSync(require('path').join(__dirname,'..','js','gatepass.js'),'utf8');
     s.ok('the legacy (engine-off) PDF follows the same rule',/Cutting master: \$\{_cm\}/.test(gp)&&/rows\[2\]\[1\]=`Cutting master/.test(gp));
