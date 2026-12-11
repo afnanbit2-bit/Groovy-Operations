@@ -89,7 +89,7 @@ const roll=(code,w,extra)=>Object.assign({rollCode:code,weight:w,gsm:220,unit:'k
 function app(opts){
   opts=opts||{};
   const fs=makeFs();
-  const a=loadApp({files:['js/gatepass.js','js/fabric.js'],session:opts.session,globals:Object.assign({},fs.api,{
+  const a=loadApp({files:['js/gatepass.js','js/gp-edit.js','js/fabric.js'],session:opts.session,globals:Object.assign({},fs.api,{
     _gpEsc:_esc,
     allPasses:[],allFabricInventory:[],allFabricMovements:[],allReturns:[],allGPEditRequests:[],allFabricIn:[],allPOs:[],
     currentPage:'',_fabInvDrillKey:null,_fabInvFilter:'all',_fabInvCatFilter:'',_fabInvSearchQ:'',loadData:async()=>{},
@@ -559,25 +559,16 @@ module.exports=async function(){
   }
 
   // ═══ 7 — 'm' is metres in js/gatepass.js too (wave 2b) ═════════════════
-  s.section("7 — the gate-pass EDIT label and totals read 'm', 'meters' and 'kg' correctly");
+  s.section("7 — (Stage 3) the gate-pass EDIT sheet shows a fabric quantity read-only in the unit it was stored in, and can never rewrite it");
   {
     const a=app();
-    let cap=null;a.ctx.document.body.appendChild=e=>{cap=e;};
-    const label=unit=>{a.ctx.allPasses.length=0;a.ctx.allPasses.push({id:'G1',gpType:'fabric',fabricUnit:unit,fabricQty:30,rollsCount:2,date:'2026-10-10'});cap=null;a.run("window.editGP('G1')");return String(cap&&cap.innerHTML).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');};
-    s.ok("'m' (an issue taken from an 'm' bucket) reads as LENGTH",/Total length \(meters\)/i.test(label('m')),label('m'));
-    s.ok("'meters' still reads as length",/Total length \(meters\)/i.test(label('meters')));
-    s.ok("'Metres' (by hand) reads as length",/Total length \(meters\)/i.test(label('Metres')));
-    s.ok("'kg' reads as weight",/Total weight \(kg\)/i.test(label('kg')));
-    s.ok("no unit reads as weight",/Total weight \(kg\)/i.test(label('')));
-    const payload=(unit)=>{
-      a.el('gpe-type').value='fabric';a.el('gpe-fab-unit').value=unit;a.el('gpe-fab-qty').value='30';a.el('gpe-fab-rolls').value='2';
-      return a.run('_collectGPEditPayload()');
-    };
-    const pm=payload('m'),pM=payload('meters'),pk=payload('kg');
-    s.eq("edit totals: 'm' → totalLength 30, totalWeight 0",pm.totalLength+'|'+pm.totalWeight,'30|0');
-    s.eq("edit totals: 'meters' → totalLength 30, totalWeight 0",pM.totalLength+'|'+pM.totalWeight,'30|0');
-    s.eq("edit totals: 'kg' → totalWeight 30, totalLength 0",pk.totalWeight+'|'+pk.totalLength,'30|0');
-    s.eq("the edit keeps the unit EXACTLY as stored (read-only normalisation)",pm.fabricUnit+'|'+pM.fabricUnit,'m|meters');
+    const sheet=unit=>{const p={id:'G1',gpType:'fabric',fabricUnit:unit,fabricQty:30,rollsCount:2,date:'2026-10-10',gpReason:'process',dest:'Dyer',article:'Jersey',spec:'x'};return String(a.run('gpeEditHtml('+JSON.stringify(p)+',"direct")')).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');};
+    s.ok("'m' reads as 30 m, read-only, with the reason",/30 m/.test(sheet('m'))&&/cannot be changed here/.test(sheet('m')),sheet('m'));
+    s.ok("'meters' and 'Metres' are shown exactly as stored",/30 meters/.test(sheet('meters'))&&/30 Metres/.test(sheet('Metres')));
+    s.ok("'kg' reads as 30 kg",/30 kg/.test(sheet('kg')));
+    s.ok("the old editor's unit label and totals are gone: no input for weight or length exists",!/gpe-fab-qty|Total length|Total weight/.test(String(a.run('gpeEditHtml('+JSON.stringify({id:'G1',gpType:'fabric',fabricUnit:'m',fabricQty:30,gpReason:'process',dest:'D',article:'A',spec:'s'})+',"direct")'))));
+    const plan=unit=>a.run('gpePlanEdit('+JSON.stringify({id:'G1',gpType:'fabric',fabricUnit:unit,fabricQty:30,totalWeight:30,totalLength:0,gpReason:'process',dest:'D',article:'A',spec:'s',date:'2026-10-10'})+',{reason:"abc",fields:{notes:"n"}},{now:1,who:{u:"afnan",name:"Afnan"},today:"2026-10-11"})');
+    for(const u of ['m','meters','kg']){const p=plan(u).patch;s.ok("an edit of a "+u+" pass never writes fabricUnit, fabricQty, totalWeight or totalLength",!('fabricUnit' in p)&&!('fabricQty' in p)&&!('totalWeight' in p)&&!('totalLength' in p)&&!('rollsCount' in p));}
   }
   s.section("7 — the PDF: legacy path labels 'm' as Total Length; the engine path passes the stored unit through untouched");
   {

@@ -5336,6 +5336,42 @@ const FRAGMENTS={
     const wrap=x=>'<div class="card" style="position:relative">'+x+'</div>';
     return Promise.resolve(wrap('<div class="card-title">Returns history (owner)</div>'+hist)+wrap('<div class="card-title">Returns history (not an owner)</div>'+hist2)+wrap(card)+wrap(em.innerHTML)+wrap(vm.innerHTML)+wrap(err));
   },
+  // Gate Pass Stage 3 (Dec 2026): the edit sheet per kind of pass (garments with bundles, a fabric pass with its quantity locked and why, a fabric issue, the request
+  // version), the Remove dialog with the owner's force box open, the pending-requests card (an edit, a stale edit, a removal, an old-shaped edit) and the registry rows
+  // (a live one for a manager, one for a non-manager, and a VOID one struck through with who / when / why). The real module; each part throws if its markup lacks what it measures.
+  'gate pass — edit sheet, remove dialog, requests card and a void row':()=>{
+    const long='GST077 — tinted blue trousers with a rather long article name that has to wrap inside the row on a phone';
+    const garm=(o)=>Object.assign({id:'GP-410',ts:410,gpType:'garments',gpReason:'process',expectReturn:true,expectedBack:'2026-10-30',dest:'FebKnit Dyers and Finishers',article:long,spec:'Navy / rib collar',date:'2026-10-01',time:'10:30',name:'Abbas',purpose:'Dyeing',
+      items:[{size:'S',bundles:[10,10,10],bundleCount:3,units:30},{size:'M',bundles:[20,20],bundleCount:2,units:40},{size:'L',units:12,weight:2}],totalUnits:82,totalBundles:5,rev:3},o||{});
+    const fab=(o)=>Object.assign({id:'GP-411',ts:411,gpType:'fabric',gpReason:'process',expectReturn:true,fabricType:'Jersey',fabricGsm:220,fabricColor:'Black',fabricUnit:'kg',fabricQty:50,rollsCount:2,rollCodes:['R1','R2'],dest:'Dyer',article:'Jersey 220 Black',spec:'lot 4',date:'2026-10-02',rev:1},o||{});
+    const issue=(o)=>Object.assign({id:'GP-412',ts:412,gpType:'fabric',poId:'PO-7',fabricUnit:'kg',fabricQty:20,rollsCount:1,fabricType:'Jersey',fabricGsm:220,fabricColor:'Black',rollCodes:['R3'],fabrics:[{fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R3']}],article:'Jersey',dest:'Cutting',date:'2026-10-03',cutMaster:'Alam',rev:0},o||{});
+    const voidp=garm({id:'GP-413',ts:413,article:long,voided:{at:1790000000000,by:'afnan',byName:'Afnan',reason:'issued twice by mistake, the same goods went out on both days'}});
+    const reqs=[{id:'R1',type:'gp',action:'edit',kind:'edit',v:3,targetId:'GP-410',status:'pending',requestedBy:'uzaib',requestedByName:'Uzaib',targetRev:3,reason:'the colour on the pass is wrong, it is navy not blue',proposedData:{article:'GST077 navy',spec:'Navy'},currentData:{article:long,spec:'Navy / rib collar'},ts:1790000000000},
+      {id:'R2',type:'gp',action:'edit',kind:'edit',v:3,targetId:'GP-414',status:'pending',requestedBy:'uzaib',requestedByName:'Uzaib',targetRev:1,reason:'dest typo',proposedData:{dest:'FebKnit'},currentData:{dest:'FebKnitt'},ts:1790000000001},
+      {id:'R3',type:'gp',action:'delete',kind:'void',v:3,targetId:'GP-411',status:'pending',requestedBy:'uzaib',requestedByName:'Uzaib',targetRev:1,reason:'issued to the wrong dyer, a replacement pass was made',currentData:{id:'GP-411'},ts:1790000000002},
+      {id:'R4',type:'gp',action:'edit',targetId:'GP-410',status:'pending',requestedBy:'uzaib',requestedByName:'Uzaib',reason:'old form',currentData:{article:long},proposedData:{article:'x',items:[{size:'S',units:1}]},ts:1790000000003}];
+    const passes=[garm(),fab(),issue(),voidp,garm({id:'GP-414',dest:'FebKnitt',rev:5})];
+    const mk=(u,role)=>loadApp({files:['js/gatepass.js','js/gp-edit.js'],currentPage:'gate-pass',session:{uid:'u-'+u,u,name:u,role,email:u+'@groovy.op'},
+      globals:{allPasses:passes.map(x=>JSON.parse(JSON.stringify(x))),allReturns:[],allGPEditRequests:reqs.map(x=>JSON.parse(JSON.stringify(x))),allFabricInventory:[],gpActiveTab:'registry',gpPage:1,loadData:async()=>{}}});
+    const owner=mk('afnan','owner'),worker=mk('uzaib','viewer');
+    const sheets=[
+      ['edit — garments (bundles and a unit-only row)',owner.run('gpeEditHtml('+JSON.stringify(passes[0])+',"direct")'),['Save changes','gpe-qbody','Bundles of size S','gpe-f-expectedBack','for="gpe-reason"']],
+      ['edit — fabric pass (quantity locked)',owner.run('gpeEditHtml('+JSON.stringify(passes[1])+',"direct")'),['gpe-lockedrow','remove this pass and issue a new one']],
+      ['edit — fabric issue (only purpose and notes)',owner.run('gpeEditHtml('+JSON.stringify(passes[2])+',"direct")'),['gpe-lockedall','Fabric page','id="gpe-f-notes"']],
+      ['request an edit',worker.run('gpeEditHtml('+JSON.stringify(passes[0])+',"request")'),['Send request','Nothing changes until one of them approves']],
+      ['remove — owner',owner.run('gpeRemoveHtml('+JSON.stringify(passes[1])+',"owner",{returns:0})'),['Remove this pass','struck through','gpe-force']],
+      ['remove — a request',worker.run('gpeRemoveHtml('+JSON.stringify(passes[0])+',"request",{returns:2})'),['Send request','Void those first']]
+    ];
+    const force=sheets[4][1].replace(' hidden>','>').replace('<div id="gpe-force" class="gpe-forcebox">','<div id="gpe-force" class="gpe-forcebox"><div class="gpe-forcetext">Remove it anyway? The rolls R2 will NOT be put back into stock, and any weight drawn from them will not be restored. This is logged with the roll names.</div><button type="button" class="btn-outline gpe-danger gpe-force-btn">Remove anyway, rolls not restored</button>');
+    sheets.forEach(([n,h,need])=>need.forEach(w=>{if(!h||h.indexOf(w)<0)throw new Error('gate pass stage 3 fragment ("'+n+'") lacks "'+w+'"');}));
+    const card=mk('afnan','owner').run('gpeRequestsHtml()');
+    ['Waiting for a decision','gpe-stale','Reject','Quantity changes in it are ignored','Remove','Sale: refused'].slice(0,5).forEach(w=>{if(card.indexOf(w)<0)throw new Error('gate pass stage 3 fragment: the requests card lacks "'+w+'"');});
+    const rows=owner.run('allPasses.map(_gpPassRowHtml).join("")'),rows2=worker.run('allPasses.map(_gpPassRowHtml).join("")');
+    [['gpe-void',rows],['gpe-chip-void',rows],['gpe-voidline',rows],['Delete for good',rows],['Remove',rows],['Request removal',rows2],['Request edit',rows2]].forEach(([w,h])=>{if(h.indexOf(w)<0)throw new Error('gate pass stage 3 fragment: the registry rows lack "'+w+'"');});
+    const wrap=(t,x)=>'<div class="card" style="position:relative"><div class="card-title">'+t+'</div>'+x+'</div>';
+    const modal=x=>'<div class="hrm-modal" style="position:static;margin:0 auto">'+x+'</div>';
+    return Promise.resolve(sheets.slice(0,4).map(([n,h])=>wrap(n,modal(h))).join('')+wrap('remove — owner, force box open',modal(force))+wrap('remove — a request',modal(sheets[5][1]))+card+wrap('registry rows (owner)',rows)+wrap('registry rows (not a manager)',rows2));
+  },
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',
       session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});
