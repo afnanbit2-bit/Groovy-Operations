@@ -19,15 +19,8 @@
        afnan, ammar, mustafa), by USERNAME, failing closed;
      - the backdating rule as a pure helper (the form uses it in a later stage).
 
-   Counting returns: the app's own counting lives in js/gatepass.js
-   (_gpSentQtyForPass, _gpTolFor, _gpReturnedSoFar, _gpIsOutstanding,
-   _gpRetUnitKey). The page (js/gp-parties.js) passes those very functions in as
-   `opts.adapter`, so a party's figures are the app's figures. The pure
-   defaults below are a DUPLICATE of them for node tests and for a build with no
-   js/gatepass.js; tests/gp-parties.test.js holds the two equal over a fixture
-   set. Stage 4 (returns correctness) will unify the single counting function:
-   when it does, point the adapter at it and delete the duplicate marked
-   "DUPLICATE" below.
+   Counting returns: js/gatepass.js owns the single verdict (_gpBackState over GP_RET_TOL; voided and old-shape returns never count).
+   The page (js/gp-parties.js) passes it in as `opts.adapter.state`; there is no second copy of the counting here.
 
    Every global is `gpc`/`GPC_`-prefixed: these are classic scripts in ONE
    lexical scope (the `tb` lesson in CLAUDE.md).
@@ -226,21 +219,17 @@ function gpcBackdateCheck(date, today, user, settings) {
   return gpcCanEditParty(user) ? { ok: true, code: 'manager', days: back, limit } : { ok: false, code: 'too-old', days: back, limit };
 }
 
-// ── counting (DUPLICATE of js/gatepass.js's _gpSentQtyForPass / _gpTolFor / _gpReturnedSoFar / _gpRetUnitKey /
-// _gpIsOutstanding; Stage 4 unifies the single function; tests/gp-parties.test.js holds them equal) ─────────────
-const GPC_RET_TOL = { kg: 0.02, pcs: 0.01, qty: 0 };
-function _gpcUnitKey(p) { return p.gpType === 'fabric' ? 'kg' : (p.gpType === 'item' ? 'qty' : 'pcs'); }
-function _gpcSent(p) {
-  if (p.gpType === 'fabric') return parseFloat(p.fabricQty) || 0;
-  if (p.gpType === 'item') return (p.assetItems || []).filter(i => i.returnable).reduce((s, i) => s + (parseFloat(i.qty) || 0), 0);
-  return parseFloat(p.totalUnits) || 0;
-}
-function _gpcTol(p) { return +(_gpcSent(p) * (GPC_RET_TOL[_gpcUnitKey(p)] || 0)).toFixed(2); }
+// ── counting: NOT done here. js/gatepass.js owns the ONE verdict (_gpBackState over GP_RET_TOL, _gpBackSum which skips voided
+// and old-shape returns). The adapter hands it in: {state(p) -> {sent,back,tol,full}}. The default adapter below reads those
+// globals (so a node test that loads js/gatepass.js into the same scope gets the app's own counting); with none it refuses
+// loudly rather than counting a second way. (Stage 6's DUPLICATE of this logic was removed when Stage 4 merged.)
 function _gpcDefaultAdapter(returns) {
   const rs = Array.isArray(returns) ? returns : [];
   return {
-    unit: _gpcUnitKey, sent: _gpcSent, tol: _gpcTol,
-    back: p => rs.filter(r => r && r.gpNum === p.id).reduce((s, r) => s + (parseFloat(r.returnedQty) || 0), 0)
+    state: p => {
+      if (typeof _gpBackState !== 'function' || typeof _gpBackSum !== 'function') throw new Error('gp-core: js/gatepass.js (_gpBackState / _gpBackSum) is not loaded, so returns cannot be counted');
+      return _gpBackState(p, _gpBackSum(rs.filter(r => r && r.gpNum === p.id)));
+    }
   };
 }
 const _gpcRound = n => +(+n || 0).toFixed(2);
@@ -259,9 +248,9 @@ function gpcDueDay(p, days) {
 
 // One pass's counted facts (the same counting as the app).
 function gpcPassFacts(p, ad, opts) {
-  const sent = ad.sent(p), back = ad.back(p), tol = ad.tol(p), unit = gpcUnitLabel(p);
+  const st = ad.state(p), sent = st.sent, back = st.back, unit = gpcUnitLabel(p);
   const live = !p.cancelled && !p.voided;
-  const outstanding = live && !!p.expectReturn && sent > 0 && back < sent - tol;
+  const outstanding = live && !!p.expectReturn && sent > 0 && !st.full;
   const days = opts.days;
   const due = outstanding ? gpcDueDay(p, days) : '';
   const overdue = !!(outstanding && due && opts.today && due < opts.today);
@@ -393,8 +382,8 @@ if (typeof module !== 'undefined' && module.exports) {
     GPC_SETTINGS_SCHEMA, GPC_SETTINGS_DEFAULTS, GPC_SETTINGS_KEYS, GPC_SETTINGS_FIELDS, GPC_LOG_KEEP, GPC_LIMITS, GPC_REASON_KEYS, GPC_PROCESS_DEFAULT,
     gpcSettings, gpcSettingsClean, gpcSettingsBuild, gpcReasonOk,
     gpcAddDays, gpcDaysBetween, gpcBackdateCheck,
-    GPC_RET_TOL, gpcUnitLabel, gpcDueDay, gpcPassFacts, gpcDirectory, gpcUnitText,
+    gpcUnitLabel, gpcDueDay, gpcPassFacts, gpcDirectory, gpcUnitText,
     GPC_PARTY_FIELDS, GPC_PARTY_EDIT, GPC_PARTY_LIMITS, gpcPartyClean, gpcPartyBuild,
-    _gpcSent, _gpcTol, _gpcUnitKey, _gpcDefaultAdapter
+    _gpcDefaultAdapter
   };
 }

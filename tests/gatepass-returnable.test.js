@@ -162,7 +162,7 @@ module.exports=async function(){
 
   s.section('why a pass is not outstanding (one sentence from the same fields)');
   {
-    const a=app(U('afnan','owner'),[],[{gpNum:'GP-301',returnedQty:120},{gpNum:'GP-305',returnedQty:40}]);
+    const a=app(U('afnan','owner'),[],[{gpNum:'GP-301',returnedQty:120,unit:'pcs'},{gpNum:'GP-305',returnedQty:40,unit:'pcs'}]);
     const w=(p)=>a.run('gpWhyNotOutstanding('+J(p)+')');
     const g=gp300();
     s.eq('GP-300: reason Other, not tracked',w(g).text,'Reason is Other, not tracked for return.');
@@ -181,7 +181,7 @@ module.exports=async function(){
 
   s.section('Find by GP number shows a "Not outstanding" section with the reason');
   {
-    const a=app(U('mustafa','manager'),[gp300(),{id:'GP-301',ts:4000,gpType:'garments',expectReturn:false,returnStatus:'Complete',totalUnits:10,article:'Done',dest:'X'},{id:'GP-310',ts:6000,gpType:'garments',expectReturn:true,totalUnits:50,article:'Open',dest:'Y'}],[{gpNum:'GP-301',returnedQty:10}]);
+    const a=app(U('mustafa','manager'),[gp300(),{id:'GP-301',ts:4000,gpType:'garments',expectReturn:false,returnStatus:'Complete',totalUnits:10,article:'Done',dest:'X'},{id:'GP-310',ts:6000,gpType:'garments',expectReturn:true,totalUnits:50,article:'Open',dest:'Y'}],[{gpNum:'GP-301',returnedQty:10,unit:'pcs'}]);
     const notout=()=>a.el('gp-notout').innerHTML;
     a.run("window.gpFindReturn('GP-300')");
     s.ok('typing GP-300 shows the explanation',/Not outstanding \(1\)/.test(notout())&&/Reason is Other, not tracked for return\./.test(notout()),notout());
@@ -272,7 +272,7 @@ module.exports=async function(){
   s.section('Close short and Reopen');
   {
     const open=()=>({id:'GP-500',ts:1,gpType:'garments',gpReason:'process',expectReturn:true,totalUnits:100,article:'A',dest:'D',purpose:'wash',rev:2,log:[{action:'x'}]});
-    const a=app(U('mustafa','manager'),[open()],[{gpNum:'GP-500',returnedQty:30}]);
+    const a=app(U('mustafa','manager'),[open()],[{gpNum:'GP-500',returnedQty:30,unit:'pcs'}]);
     const r0=await a.run("window.gpCloseShort('GP-500','  ')");
     s.ok('a reason is required',r0.ok===false&&r0.code==='reason'&&a.fs.stats.tx===0,J(r0));
     const r=await a.run("window.gpCloseShort('GP-500','vendor lost 70 pcs')");

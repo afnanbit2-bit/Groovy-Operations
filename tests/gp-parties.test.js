@@ -100,7 +100,7 @@ module.exports=async function(){
     s.ok('no emoji',!/[\u{1F300}-\u{1FAFF}☀-➿]/u.test(core+ui));
     s.ok('the script tags follow js/gatepass.js, core first',/gatepass\.js[^\n]*\n<script src="\/js\/gp-core\.js[^\n]*\n<script src="\/js\/gp-parties\.js/.test(idx));
     s.ok('both files are precached',/'\/js\/gp-core\.js'/.test(sw)&&/'\/js\/gp-parties\.js'/.test(sw));
-    s.ok('CACHE_VERSION is v379',/CACHE_VERSION = 'v379'/.test(sw));
+    s.ok('CACHE_VERSION is v380 or later',(()=>{const m=/CACHE_VERSION = 'v(\d+)'/.exec(sw);return !!m&&+m[1]>=380;})());
     const tags=[...idx.matchAll(/(gatepass|gp-core|gp-parties|print-engine)\.js\?v=([A-Za-z0-9]+)/g)].map(m=>m[2]);
     s.ok('every changed served file has its own ?v= tag',new Set(tags).size===tags.length&&tags.length===4,J(tags));
     s.ok('the stylesheet block is one tagged block of .gpp- classes only',(b=>!!b&&(b.match(/^[^@\/\n][^{]*\{/gm)||[]).every(r=>/\.gpp-/.test(r)))((read('css/main.css').match(/\/\* gatepass-parties START[\s\S]*?gatepass-parties END \*\//)||[''])[0]));
@@ -321,17 +321,16 @@ module.exports=async function(){
     const C2=a.ctx.require?null:null;
     const cases=[P('GP-1','A',1,{totalUnits:100}),P('GP-2','A',1,{gpType:'fabric',fabricQty:100.5,fabricUnit:'kg'}),P('GP-3','A',1,{gpType:'item',assetItems:[{name:'x',qty:4,returnable:true},{name:'y',qty:9,returnable:false}]}),P('GP-4','A',1,{totalUnits:0}),P('GP-5','A',1,{gpType:'fabric',fabricQty:'x'})];
     const rets=[{gpNum:'GP-1',returnedQty:99},{gpNum:'GP-1',returnedQty:'0.5'},{gpNum:'GP-2',returnedQty:98},{gpNum:'GP-3',returnedQty:3}];
-    const ad=C._gpcDefaultAdapter(rets);
     a.ctx.allReturns.push(...clone(rets));
     let all=true,detail='';
     cases.forEach(p=>{
       a.ctx.allPasses.length=0;a.ctx.allPasses.push(clone(p));
-      const app_={sent:a.run(`_gpSentQtyForPass(allPasses[0])`),tol:a.run(`_gpTolFor(allPasses[0])`),back:a.run(`_gpReturnedSoFar(allPasses[0].id)`),out:a.run(`_gpIsOutstanding(allPasses[0])`)};
-      const f=C.gpcPassFacts(p,ad,{today:pkt(0),days:21});
-      const same=app_.sent===ad.sent(p)&&app_.tol===ad.tol(p)&&app_.back===ad.back(p)&&app_.out===(f.outstanding&&true);
-      if(!same){all=false;detail+=p.id+':'+J(app_)+' vs '+J([ad.sent(p),ad.tol(p),ad.back(p),f.outstanding])+' ';}
+      const st=a.run(`_gpBackState(allPasses[0],_gpReturnedSoFar(allPasses[0].id))`),out=a.run(`_gpIsOutstanding(allPasses[0])`);
+      const f=C.gpcPassFacts(p,{state:q=>a.run(`_gpBackState(allPasses[0],_gpReturnedSoFar(allPasses[0].id))`)},{today:pkt(0),days:21});
+      const same=f.sent===st.sent&&f.back===st.back&&f.outstanding===(out&&true);
+      if(!same){all=false;detail+=p.id+':'+J(st)+' vs '+J([f.sent,f.back,f.outstanding])+' ';}
     });
-    s.ok('sent, tolerance, returned so far and "outstanding" agree with _gpSentQtyForPass / _gpTolFor / _gpReturnedSoFar / _gpIsOutstanding on every fixture',all,detail);
+    s.ok('sent, returned so far and "outstanding" agree with _gpBackState / _gpIsOutstanding on every fixture',all,detail);
     // the page passes the app's functions: a party's outstanding equals the Returns tab's list for it
     const b=app(U('afnan'),[P('GP-1','Mill A',30),P('GP-2','Mill A',30,{totalUnits:200}),P('GP-3','Mill A',9,{expectReturn:false})],[{id:'R',gpNum:'GP-2',returnedQty:200}]);
     const dirOut=b.run("gppDirectory().byKey.mill_a.outstandingCount");

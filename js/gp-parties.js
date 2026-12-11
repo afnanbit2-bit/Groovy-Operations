@@ -15,9 +15,8 @@
        firestore.rules"), never an empty list. Until the rules are published (Publish A) reads of
        the two collections are refused: the derived directory and the code defaults still work.
      - Writers never throw: {ok,code,error}. One transaction each, rev-checked, never a delete.
-     - Counting is the app's own: figures come from js/gatepass.js's _gpSentQtyForPass /
-       _gpTolFor / _gpReturnedSoFar / _gpRetUnitKey when they exist (passed to js/gp-core.js as an
-       adapter); the pure copy in the core is the fallback (see the DUPLICATE note there).
+     - Counting is the app's own, ONE verdict: js/gatepass.js's _gpBackState over _gpReturnedSoFar
+       is passed to js/gp-core.js as the adapter (`state`); the core keeps no second copy of it.
      - Every user string is escaped; there is no Urdu anywhere in this file (owner decision).
 
    Cross-file touchpoints (all typeof-guarded one-liners): js/gatepass.js renders the tab button,
@@ -93,9 +92,7 @@ function gppBoot() { try { if (!_gpp.settingsLoaded && !_gpp.loading) gppLoad(fa
 // ── the directory (the app's own counting through the adapter) ─────────────
 function _gppAdapter() {
   const o = {};
-  if (typeof _gpSentQtyForPass === 'function') o.sent = _gpSentQtyForPass;
-  if (typeof _gpTolFor === 'function') o.tol = _gpTolFor;
-  if (typeof _gpReturnedSoFar === 'function') o.back = p => _gpReturnedSoFar(p.id);
+  if (typeof _gpBackState === 'function' && typeof _gpReturnedSoFar === 'function') o.state = p => _gpBackState(p, _gpReturnedSoFar(p.id));
   return o;
 }
 function _gppPassState() {

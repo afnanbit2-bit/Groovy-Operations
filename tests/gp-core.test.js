@@ -7,6 +7,9 @@
 'use strict';
 const {suite}=require('./harness');
 const C=require('../js/gp-core.js');
+// The core keeps no counting of its own (Stage 4's _gpBackState is the one verdict): expose the app's own functions to it.
+{const {loadApp}=require('./harness');const g=loadApp({files:['js/gatepass.js'],globals:{allReturns:[],allPasses:[]}});
+ global._gpBackState=g.ctx._gpBackState;global._gpBackSum=g.ctx._gpBackSum;}
 const J=JSON.stringify;
 const deep=o=>{if(o&&typeof o==='object'){Object.keys(o).forEach(k=>deep(o[k]));Object.freeze(o);}return o;};
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -79,7 +82,7 @@ module.exports=function(){
       {id:'GP-7',gpType:'fabric',poId:'PO-1',dest:'Factory',date:'2026-12-02',fabricQty:90,fabricUnit:'kg',ts:1},  // an issue: no party
       P('GP-8','','2026-12-02')                                                          // no destination
     ];
-    const returns=[{id:'RET-1',gpNum:'GP-1',returnedQty:60},{id:'RET-2',gpNum:'GP-5',returnedQty:200}];
+    const returns=[{id:'RET-1',gpNum:'GP-1',returnedQty:60,unit:'pcs'},{id:'RET-2',gpNum:'GP-5',returnedQty:200,unit:'pcs'}];
     deep(passes);deep(returns);
     const d=C.gpcDirectory(passes,returns,[],{today:TODAY});
     const m=d.byKey.mill_a;
@@ -138,12 +141,14 @@ module.exports=function(){
   s.section('the counting adapter (the app\'s own functions are passed in)');
   {
     const passes=[P('GP-1','Mill A','2026-12-01')];
-    const own=C.gpcDirectory(passes,[],[],{today:TODAY,adapter:{back:()=>100}}).byKey.mill_a;
+    const own=C.gpcDirectory(passes,[],[],{today:TODAY,adapter:{state:p=>({sent:100,back:100,tol:0,full:true})}}).byKey.mill_a;
     s.eq('an adapter that says "all back" makes the pass not outstanding',own.outstandingCount,0);
-    s.eq('with the pure default the same pass is out',C.gpcDirectory(passes,[],[],{today:TODAY}).byKey.mill_a.outstandingCount,1);
-    s.eq('tolerance: 1% of pcs is allowed short',C.gpcDirectory([P('GP-2','K','2026-12-01',{totalUnits:100})],[{gpNum:'GP-2',returnedQty:99}],[],{today:TODAY}).byKey.k.outstandingCount,0);
-    s.eq('...but 2% short is still out',C.gpcDirectory([P('GP-2','K','2026-12-01',{totalUnits:100})],[{gpNum:'GP-2',returnedQty:98}],[],{today:TODAY}).byKey.k.outstandingCount,1);
-    s.eq('fabric tolerance is 2%',C.gpcDirectory([P('GP-3','K','2026-12-01',{gpType:'fabric',fabricQty:100,fabricUnit:'kg'})],[{gpNum:'GP-3',returnedQty:98}],[],{today:TODAY}).byKey.k.outstandingCount,0);
+    s.eq('with the apps own counting (Stage 4) the same pass is out',C.gpcDirectory(passes,[],[],{today:TODAY}).byKey.mill_a.outstandingCount,1);
+    s.eq('tolerance: 1% of pcs is allowed short',C.gpcDirectory([P('GP-2','K','2026-12-01',{totalUnits:100})],[{gpNum:'GP-2',returnedQty:99,unit:'pcs'}],[],{today:TODAY}).byKey.k.outstandingCount,0);
+    s.eq('...but 2% short is still out',C.gpcDirectory([P('GP-2','K','2026-12-01',{totalUnits:100})],[{gpNum:'GP-2',returnedQty:98,unit:'pcs'}],[],{today:TODAY}).byKey.k.outstandingCount,1);
+    s.eq('fabric tolerance is 2%',C.gpcDirectory([P('GP-3','K','2026-12-01',{gpType:'fabric',fabricQty:100,fabricUnit:'kg'})],[{gpNum:'GP-3',returnedQty:98,unit:'kg'}],[],{today:TODAY}).byKey.k.outstandingCount,0);
+    s.eq('a voided return never counts (Stage 4 verdict)',C.gpcDirectory([P('GP-2','K','2026-12-01',{totalUnits:100})],[{gpNum:'GP-2',returnedQty:100,unit:'pcs',voided:true}],[],{today:TODAY}).byKey.k.outstandingCount,1);
+    s.eq('an old-shape return (no unit) never counts',C.gpcDirectory([P('GP-2','K','2026-12-01',{totalUnits:100})],[{gpNum:'GP-2',returnedQty:100}],[],{today:TODAY}).byKey.k.outstandingCount,1);
     s.eq('meters are labelled m',C.gpcUnitLabel({gpType:'fabric',fabricUnit:'meters'}),'m');
     s.eq('goods use qtyUnit, pcs by default',C.gpcUnitLabel({gpType:'garments',qtyUnit:'m'})+C.gpcUnitLabel({gpType:'garments'}),'mpcs');
   }
