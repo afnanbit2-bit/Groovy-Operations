@@ -712,8 +712,8 @@ do not call jsPDF directly for new print features.**
   `ma-voucher` ask the font first (`_prMaUrduOk`: every Urdu string they
   may draw, after `processArabic`, must map to a real glyph) and print
   clean English when it cannot; a font that carries the forms turns them
-  bilingual with no code change. **The gate pass, the PO and every other
-  `full` variant do not ask, and print the gaps.** A task to fix their Urdu
+  bilingual with no code change. **The PO and every other
+  `full` variant do not ask, and print the gaps (the gate pass no longer draws Urdu at all, 11 Dec 2026 — see "Gate pass PDF, Phase 2").** A task to fix their Urdu
   was queued in that session (reported; its state is not in the repo).
   Screen text (`@font-face`, the browser's own shaping) is unaffected.
 - **Public API (only global):**
@@ -724,7 +724,7 @@ do not call jsPDF directly for new print features.**
   (verified from the `_VARIANTS` registry in `printDocument`,
   `js/print-engine.js` — this list was stale here before, said only
   `gate-pass` shipped): ✅ `po` (`_renderPO`), ✅ `gate-pass`
-  (`_renderGatePass`, single-page transit document laid out in English and
+  (`_renderGatePass`, rebuilt 11 Dec 2026 as ENGLISH-ONLY measured blocks — see "Gate pass PDF, Phase 2"; formerly a single-page transit document laid out in English and
   Urdu — its Urdu half prints as blank space today, see **Fonts**), ✅
   `payslip` (`_renderPayslip`), ✅ `daily-performance`
   (`_renderDailyPerformance`), ✅ `stock-transfer`
@@ -871,11 +871,10 @@ do not call jsPDF directly for new print features.**
   `_renderInfoTable`, `_renderSignatureRow`) silently drops its Urdu side
   (no tofu). Explicit `data.urduLevel` wins; otherwise the per-type default
   in `_PRINT_URDU_DEFAULTS` applies; an unknown type/level → `'minimal'`.
-  `gate-pass` is **forced to `'full'`** regardless of caller input (the
-  variant is inherently bilingual for gate guards/vendors). The footer Urdu
+  `gate-pass` is **forced to `'none'`** regardless of caller input (since 11 Dec 2026
+  it is English only; it used to be forced `'full'` and paid the ~10 MB font fetch for blank gaps). The footer Urdu
   tail is type-aware via `_footerUr(documentType)` /
-  `_PRINT_FOOTER_UR_BY_TYPE` (Gate Pass → `گیٹ پاس — صرف اندرونی استعمال`,
-  Production Order → `پروڈکشن آرڈر …`, else generic `صرف اندرونی استعمال`).
+  `_PRINT_FOOTER_UR_BY_TYPE` (Production Order → `پروڈکشن آرڈر …`, else generic `صرف اندرونی استعمال`).
   Resolution sets `doc.__groovyUrdu` (the `_urduOn(doc)` flag components
   read) — a `'full'` request with JNN unavailable degrades to clean
   English-only, never tofu; WITH JNN available the Urdu side prints as blank
@@ -886,9 +885,9 @@ do not call jsPDF directly for new print features.**
 
   | Default `urduLevel` | Types |
   |---|---|
-  | `none` | `pattern-label`, `ma-ledger`, `ma-statement-holder` |
+  | `none` | `gate-pass` (forced, Dec 2026), `pattern-label`, `ma-ledger`, `ma-statement-holder` |
   | `minimal` | `po` (2 Oct 2026), `generic`, `payroll-sheet`, `payslip`, `daily-performance`, `stock-transfer`, `mood-board`, `consumable-log`, `ma-statement-party` |
-  | `full` | `gate-pass` (forced), `embroidery-vendor`, `sublimation-vendor`, `qc-report`, `placement-sheet`, `ma-receipt`, `ma-voucher` |
+  | `full` | `embroidery-vendor`, `sublimation-vendor`, `qc-report`, `placement-sheet`, `ma-receipt`, `ma-voucher` |
 
   Measured (same PO, real JNN): `minimal` ≈ 116 KB / 0 JNN fetch · `full`
   ≈ 552 KB / JNN fetched. jsPDF 2.5.1 subsets embedded TTFs so `full` is far
@@ -14531,3 +14530,13 @@ Branch `claude/payroll-phase-e` (from the Phase D branch; Phase D fix rounds 1 a
 **Owner actions.** (1) Republish `firestore.rules` from the repo file (md5 above), ONCE for D and E together (Phase D's rules, md5 `a722...`, may or may not have been published already: only the Console's rules history says; this file contains both). (2) Read the live `payrollStartDate` before the first payment. (3) Confirm the pay-basis default (E1, the plan quantity) and the open decision in limit 1. (4) Enter the rates (Payroll > Policy Engine > Piece rates) and each master's name on the employee form before saving a piece payslip.
 
 **MERGED to main (11 Dec 2026, with Afnan's approval):** denim-stage5 was merged into main after main had moved (a gatepass change at v374); `CACHE_VERSION` v375, past both sides. Whether Netlify built it and whether the Console holds the new `project_denim_settings` rules are not verified.
+
+## Gate pass PDF, Phase 2 (11 Dec 2026, branch `gp-phase2`, cache v376)
+
+Owner decisions (Afnan, as relayed): a pass with up to 10 lines prints on exactly ONE page for every type; more lines may continue; NO Urdu on the gate pass; the sale bill prints the stored sale facts; a fabric issue is not "FABRIC-IN". Plan: `gatepass-plan-v2.md` (session scratch, not in the repo). Verified by node suites and real-engine renders only: **nothing was printed or seen on a printer or phone.**
+- **Root causes (verified, read from the code):** `generateGPPdf` overwrote `gpType` with `'fabric-in'`/`'outward'`, so the engine's fabric / item tables never ran (fabric passes and all fabric issues printed "FABRIC-IN" with an empty generic table; item passes lost their list); three `addPage` calls and 22 pt rows made every real pass two pages (rendered old vs new for 8 real passes: old 2 pages each, new 1 page each); no sale fact was drawn; Urdu was forced `full` (10 MB font fetched for blank gaps).
+- **`js/gatepass.js`:** `_gpPdfType(gp)` (true type: fabric | item | garments, read from fields for a legacy pass), `_gpSaleAccountLabel`, `generateGPPdf` now passes `gpType:_gpPdfType(gp)`, `saleAccountLabel` and `urduLevel:'none'`. The `type:'gate-pass',data:Object.assign({},gp,` shape is kept (tests/fabric.test.js reads it). The legacy `__usePrintEngine=false` fallback is unchanged (no Urdu in it; it still prints two pages when long and has no sale facts).
+- **`js/print-engine.js`:** `_renderGatePass` rebuilt as MEASURED blocks (`_gpModel`, `_gpPlan`, `_gpDrawPage`): banner, two-column details grid, items table, totals strip, text blocks (roll codes, rib roll codes, part rolls, cut by size, remarks), three signature boxes (Issued by / Gate Guard / Received by; blank handwriting lines for vehicle and time out, nothing invented). Two more density tiers (`_GP_TIERS`: comfortable, compact, minimal) are tried in order for a short pass. `GP_PDF_ONE_PAGE_LINES = 10` is the one named constant (a later phase reads it from Gate Pass settings). **A "line" = one logical row of the items table**: a fabric row (one per fabric, plus the rib row), an item line, a size row (garments), or the row of the underlying table of a sale pass; a long cell wraps inside its row (3 / 2 / 1 sub-lines by tier, then an ellipsis; a size with a very long bundle list can be cut: the TOTAL BUNDLES box still shows the count). More than 10 lines: table head repeated, "Gate Pass — continued" head with the GP number, footer "Page n of N", TOTAL strip and signatures on the LAST page only (up to 3 rows are carried over so the last page is never only signatures). **Roll codes are never truncated**: up to `GP_PDF_ROLL_CODES_ONE_PAGE = 30` they print as a block inside the one-page budget; above 30 the roll list flows onto further pages. Banners: `FABRIC ISSUE · TO CUTTING` (a fabric pass with no `gpReason` and a `poId` / `cutMaster` / `fabrics`), `GATE PASS · FABRIC OUT` / `ITEMS OUT` / `GARMENTS OUT` (+ `· FOR PROCESS` / `· RETURN TO VENDOR`), `GATE PASS · SALE · <FABRIC|ITEMS|GARMENTS>`. Units: the stored fabric unit as before, goods use `qtyUnit` (pcs default, m, kg) for the column head and total (GP-272, 15 "Meter" rows stored as pcs, prints as stored). The PO of a fabric issue is shown as `PO-nnn` when stored as bare digits (display only).
+- **No Urdu:** `printDocument` forces `urduLevel 'none'` for `gate-pass`, `_PRINT_URDU_DEFAULTS['gate-pass']` is `none`, the Urdu footer line for "Gate Pass" is gone, and `_renderGatePass` uses no bilingual component (the shared components and every other variant are untouched). The Urdu font is never requested (held with a fetch recorder and the real PDF bytes).
+- **Tests:** `tests/gatepass-pdf.test.js` (through `generateGPPdf`, a recording fake and the REAL vendored jsPDF on the Helvetica path; worst-case text; 1, 5, 10 lines = 1 page; 11, 25, 40, 60 lines multi-page rules; roll codes; units; English-only; source invariants; golden digests). `tests/gp-pdf-digest.js` + `tests/fixtures/print-variants-golden.json` hold call-for-call digests of 12 other variants taken from `origin/main` BEFORE the change (regenerate only with `GP_WRITE_GOLDEN=1`). `tests/fabric.test.js` cutting-master assertions were rewritten on purpose (they encoded the old "Purpose slot" layout). Not covered by the golden digests: the `ma-*` variants (no shared code they use was edited).
+- **NOT verified:** a printer or a real phone; the real Aptos font metrics inside the tests (node uses Helvetica; the visual renders used the real Aptos files and looked fine); no void flag is stored, so no VOID line; the legacy fallback PDF; the 30-code roll cap is a measured-by-test default, not a printer test; live passes were rendered read-only through the QA account dump (real PDFs and PNGs are in the session scratchpad, not in the repo).

@@ -1,0 +1,17 @@
+{
+ "capturedFrom": "origin/main d864341 (before gate-pass phase 2)",
+ "digests": {
+  "generic": "4df673825beec902:42",
+  "qc-report": "91a31217a701cbdf:36",
+  "stock-transfer": "9629f7572e76383e:205",
+  "consumable-log": "6b75349f27b4a530:1149",
+  "daily-performance": "ef7a59a8f97eeca7:177",
+  "payslip": "3c15d1876e6597d2:287",
+  "po": "9c69f5ef0b2f7735:1064",
+  "mood-board": "edc8ffd2adfeb664:52",
+  "pattern-label": "6f5e7bc3e0ae90ed:75",
+  "embroidery-job": "58afbcb156332175:193",
+  "printing-job": "4943da8a9f386b08:186",
+  "washing-job": "6ccb2a25115e86c0:220"
+ }
+}
