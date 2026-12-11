@@ -19,7 +19,7 @@ const GP_REASON_OPTS={
 };
 const GP_REASON_LABEL={process:'For process',return_vendor:'Return to vendor',sale:'Sale',other:'Other'};
 const GP_RET_TOL={kg:0.02,pcs:0.01,qty:0};   // ±2% wash/dye · ±1% garments · exact items
-let _gpType='garments',_gpReason='other',_gpItemIdx=0,_gpRetSelGp=null;
+let _gpType='garments',_gpReason='other',_gpItemIdx=0,_gpRetSelGp=null,_gpRetFind='';
 // The LOCAL calendar day (YYYY-MM-DD) — the same convention as _fabRegDayStr
 // (js/fabric.js) and _tbDay (js/theboard.js). NEVER use
 // toISOString().split('T')[0] for a day this file writes: it is UTC, and in
@@ -244,8 +244,10 @@ function renderReturnsTab(){
 }
 function _gpRenderOutstanding(){
   const host=document.getElementById('gp-outstanding');if(!host)return;
-  const open=allPasses.filter(_gpIsOutstanding).sort((a,b)=>(a.ts||0)-(b.ts||0));
-  if(!open.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">Nothing outstanding — every process pass is back. ✅</div>';return;}
+  const all=allPasses.filter(_gpIsOutstanding).sort((a,b)=>(a.ts||0)-(b.ts||0));
+  if(!all.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">Nothing outstanding — every process pass is back. ✅</div>';return;}
+  const open=all.filter(p=>_gpRetMatches(p,_gpRetFind));
+  if(!open.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">No pass matches “'+_gpEsc(String(_gpRetFind||'').trim())+'”.</div>';return;}
   host.innerHTML=open.map(p=>{
     const unit=_gpRetUnitKey(p),sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(p.id),bal=+(sent-back).toFixed(2);
     const st=_gpReturnStatus(p);
@@ -266,7 +268,18 @@ function _gpRenderOutstanding(){
     </div>`;
   }).join('');
 }
-window.gpFindReturn=function(v){const gp=(v||'').trim().toUpperCase();const p=allPasses.find(x=>x.id===gp);if(p&&_gpIsOutstanding(p))window.gpPickReturn(p.id);};
+// Search on the Returns tab. "GP-132", "gp132", "GP 132", "132" and "13" all find GP-132;
+// the party / article text on the card is matched too. Case, spaces and dashes are ignored.
+function _gpRetNorm(s){return String(s==null?'':s).toLowerCase().replace(/[\s\-_]+/g,'');}
+function _gpRetMatches(p,q){
+  const n=_gpRetNorm(q);if(!n)return true;
+  const id=_gpRetNorm(p.id);
+  if(id.indexOf(n)>=0)return true;
+  const bare=n.replace(/^gp/,'');                       // "gp13" -> "13": digits of the number
+  if(bare&&id.replace(/^gp/,'').indexOf(bare)>=0)return true;
+  return _gpRetNorm((p.article||'')+' '+(p.dest||'')).indexOf(n)>=0;
+}
+window.gpFindReturn=function(v){_gpRetFind=String(v==null?'':v);_gpRenderOutstanding();};
 window.gpPickReturn=function(gpId){
   const p=allPasses.find(x=>x.id===gpId);if(!p){showToast('Pass not found.',true);return;}
   if(!p.expectReturn){showToast('This pass does not expect a return.',true);return;}
@@ -757,7 +770,7 @@ window.switchGPTab=function(tab){
     window.onGPTypeChange();
     renderGPPage();
   }else if(tab==='returns'){
-    _gpRetSelGp=null;
+    _gpRetSelGp=null;_gpRetFind='';
     el.innerHTML=renderReturnsTab();
     _gpRenderOutstanding();
     renderReturnsList();
