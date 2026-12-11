@@ -128,48 +128,241 @@ function defaultRange(lookbackDays) {
   return { fromDate: isoDate(d), toDate: isoDate(today) };
 }
 
-// Fetch [fromDate,toDate] chunk-by-chunk, normalise, BulkWrite to Firestore,
-// and persist a run summary. Returns the summary object.
-async function syncRange({ token, fromDate, toDate }) {
-  const start = Date.now();
+// ── Window answers: success, or a NAMED failure ─────────────────────
+// fetchWindow returns whatever came back. The first version of syncRange
+// never looked at the HTTP status, so a 401/429/5xx or an HTML error page
+// read as "zero rows" and the run was recorded as a success. Returns null for
+// a usable answer, else a short reason.
+function classifyWindow(w) {
+  if (!w || typeof w !== "object") return "malformed";
+  const st = Number(w.httpStatus);
+  if (!(st >= 200 && st < 300)) return "http_" + (isFinite(st) ? st : "unknown");
+  const d = w.data;
+  if (d && d._nonJson) return "non_json";
+  if (!d || typeof d !== "object" || Array.isArray(d)) return "malformed";
+  if (Array.isArray(d.dist)) return null;
+  // No `dist` at all: an explicit success code with nothing to list is an
+  // empty window; anything else is a malformed body. (HYPOTHESIS: whether
+  // PostEx sends dist:[] or omits it for an empty window is not verified.)
+  if (d.dist == null && /^2/.test(String(d.statusCode || ""))) return null;
+  return "malformed";
+}
+
+// ── Status finality, and the ONE guard every writer uses ────────────
+// pxFinality says whether a parcel's status can still change as far as we are
+// concerned. Pure; `ctx.receipts` is a Set of tracking numbers that have a
+// RECEIVED warehouse receipt (courier_returns / project_denim_returns).
+//   final = cancelled; delivered with a CPR receipt number AND settle true;
+//           delivered with COD 0 and a CPR receipt number (prepaid);
+//           returned AND received at the warehouse.
+//   open  = everything else.
+function pxHasCpr(d) { return cprHas(d.cprNumber_1) || cprHas(d.cprNumber_2); }
+function pxFinality(doc, ctx) {
+  const d = doc || {};
+  const cat = d.statusCategory;
+  if (cat === "cancelled") return "final";
+  if (cat === "delivered") {
+    if (pxHasCpr(d) && d.settle === true) return "final";
+    if (pxHasCpr(d) && Number(d.cod) === 0) return "final";
+  }
+  if (cat === "returned") {
+    const tn = String(d.trackingNumber || (ctx && ctx.id) || "");
+    if (tn && ctx && ctx.receipts && typeof ctx.receipts.has === "function" && ctx.receipts.has(tn)) return "final";
+  }
+  return "open";
+}
+
+// pending 0 < in transit 1 < terminal (delivered / returned / cancelled) 2.
+function pxRank(cat) {
+  if (cat === "delivered" || cat === "returned" || cat === "cancelled") return 2;
+  if (cat === "in_transit") return 1;
+  return 0;
+}
+
+const PX_STATUS_FIELDS = ["status", "statusCategory", "dispatched"];
+const PX_DATE_FIELDS = ["orderPickupDate", "orderDeliveryDate"];
+// normalize() field -> the raw PostEx field it came from, for amounts: an
+// amount PostEx did not send must not blank one we already hold.
+const PX_MONEY_RAW = { cod: "invoicePayment", transactionFee: "transactionFee", transactionTax: "transactionTax",
+  reversalFee: "reversalFee", reversalTax: "reversalTax", upfrontPayment: "upfrontPayment",
+  reservePayment: "reservePayment", balancePayment: "balancePayment", invoiceDivision: "invoiceDivision", items: "items" };
+const PX_HISTORY_MAX = 10;
+
+// The ONE place a status may change. Used by the sync and the reconciler.
+//   existing  the stored document (undefined for a new parcel)
+//   incoming  normalize(order)
+//   ctx       { now, receipts:Set, raw:order, statusOnly:bool }
+// Returns { fields, changed, refused, reason, from, to } where `fields` is the
+// merge-write (never null over a stored value; a refused status change leaves
+// the status fields out entirely).
+function applyStatusUpdate(existing, incoming, ctx) {
+  ctx = ctx || {};
+  const now = ctx.now || Date.now();
+  const inc = incoming || {};
+  const raw = ctx.raw || {};
+  const out = { fields: {}, changed: false, refused: false, reason: null, from: null, to: null };
+  const keep = (k) => !ctx.statusOnly || PX_STATUS_FIELDS.indexOf(k) >= 0 || PX_DATE_FIELDS.indexOf(k) >= 0;
+  const gaveStatus = !!inc.status;
+
+  if (!existing) {
+    Object.keys(inc).forEach((k) => { if (keep(k) && (gaveStatus || PX_STATUS_FIELDS.indexOf(k) < 0)) out.fields[k] = inc[k]; });
+    out.to = gaveStatus ? inc.status : null;
+    out.fields.statusCheckedAt = now;
+    out.fields.finality = pxFinality(Object.assign({}, inc, ctx.id ? { trackingNumber: inc.trackingNumber || ctx.id } : {}), ctx);
+    return out;
+  }
+
+  Object.keys(inc).forEach((k) => {
+    if (!keep(k)) return;
+    const v = inc[k];
+    if (PX_STATUS_FIELDS.indexOf(k) >= 0) return;               // decided below
+    if (k === "syncedAt") { out.fields[k] = v; return; }
+    if (v === null || v === undefined) { if (existing[k] != null) return; out.fields[k] = null; return; }
+    const rawName = PX_MONEY_RAW[k];
+    if (rawName && (raw[rawName] === undefined || raw[rawName] === null) && existing[k]) return;   // not sent: keep ours
+    out.fields[k] = v;
+  });
+
+  out.from = existing.status || null;
+  const differs = gaveStatus && (inc.status !== existing.status || inc.statusCategory !== existing.statusCategory);
+  if (differs) {
+    const exFinal = pxFinality(existing, ctx) === "final";
+    const downgrade = pxRank(existing.statusCategory) === 2 && pxRank(inc.statusCategory) < 2;
+    if (exFinal || downgrade) {
+      out.refused = true;
+      out.reason = exFinal ? "final" : "terminal_downgrade";
+      out.to = inc.status;
+    } else {
+      out.changed = true;
+      out.to = inc.status;
+      PX_STATUS_FIELDS.forEach((k) => { if (inc[k] !== undefined) out.fields[k] = inc[k]; });
+      const hist = Array.isArray(existing.statusHistory) && existing.statusHistory.length
+        ? existing.statusHistory.slice()
+        : [{ status: existing.status || null, category: existing.statusCategory || null, at: typeof existing.statusCheckedAt === "number" ? existing.statusCheckedAt : (typeof existing.syncedAt === "number" ? existing.syncedAt : null) }];
+      hist.push({ status: inc.status, category: inc.statusCategory, at: now });
+      out.fields.statusHistory = hist.slice(-PX_HISTORY_MAX);
+    }
+  } else if (gaveStatus) {
+    out.to = inc.status;
+    if (inc.dispatched !== undefined && inc.dispatched !== existing.dispatched) out.fields.dispatched = inc.dispatched;
+  }
+  out.fields.statusCheckedAt = now;
+  out.fields.finality = pxFinality(Object.assign({}, existing, out.fields), Object.assign({}, ctx, { id: ctx.id }));
+  return out;
+}
+
+// Tracking numbers (of `ids`) that hold a RECEIVED warehouse receipt, read in
+// `in` batches of 30 from both receipt collections. A collection that cannot
+// be read (not published, offline) leaves its receipts unknown and sets
+// `ok:false`; unknown = no receipt = the parcel stays open (the safe way).
+async function loadReceipts(db, ids) {
+  const set = new Set();
+  let ok = true;
+  const uniq = Array.from(new Set(ids.map(String)));
+  for (const col of ["courier_returns", "project_denim_returns"]) {
+    for (let i = 0; i < uniq.length; i += 30) {
+      try {
+        const snap = await db.collection(col).where("trackingNumber", "in", uniq.slice(i, i + 30)).get();
+        snap.forEach((d) => { const x = d.data(); if (x && x.status === "received") set.add(String(x.trackingNumber || d.id)); });
+      } catch (e) { ok = false; }
+    }
+  }
+  return { set, ok };
+}
+
+// Read many parcels by id (db.getAll, 300 refs a call).
+async function readParcels(db, ids) {
+  const map = new Map();
+  const col = db.collection("postex_orders");
+  for (let i = 0; i < ids.length; i += 300) {
+    const refs = ids.slice(i, i + 300).map((id) => col.doc(String(id)));
+    const snaps = await db.getAll(...refs);
+    snaps.forEach((s) => { if (s.exists) map.set(s.id, s.data()); });
+  }
+  return map;
+}
+
+const PX_ZERO_PLAUSIBLE_DAYS = 3;   // a window this long with no parcels at all is not plausible
+
+function rangeDays(fromDate, toDate) {
+  const a = Date.parse(fromDate + "T12:00:00Z"), b = Date.parse(toDate + "T12:00:00Z");
+  return isFinite(a) && isFinite(b) ? Math.round((b - a) / 86400000) + 1 : 0;
+}
+
+// Fetch [fromDate,toDate] chunk-by-chunk, normalise, guarded BulkWrite to
+// Firestore, and persist a run summary + health. Returns the summary object.
+// `fetchWin` and `now` are seams for the tests.
+async function syncRange({ token, fromDate, toDate, fetchWin = fetchWindow, now = Date.now }) {
+  const start = now();
   const chunks = dateChunks(fromDate, toDate);
+  const health = require("./postex-health");
+  const db = getDb();
+  // A sync that has been failing for hours says so before it tries again.
+  try { await health.raiseAlerts(db, await health.readHealth(db), start, {}); } catch (e) {}
 
   const byTracking = new Map();
   const fetchErrors = [];
-  let postexStatus = null, postexMessage = null;
+  const chunkSummary = [];
+  let postexStatus = null, postexMessage = null, chunksOk = 0;
   for (const [s, e] of chunks) {
     let w;
     try {
-      w = await fetchWindow(token, s, e);
+      w = await fetchWin(token, s, e);
     } catch (err) {
-      fetchErrors.push({ chunk: [s, e], error: String((err && err.message) || err) });
+      const reason = err && err.name === "AbortError" ? "timeout" : "network";
+      fetchErrors.push({ chunk: [s, e], error: String((err && err.message) || err), reason });
+      chunkSummary.push({ chunk: [s, e], httpStatus: null, ok: false, reason });
       continue;
     }
+    const bad = classifyWindow(w);
+    if (bad) {
+      fetchErrors.push({ chunk: [s, e], httpStatus: w && w.httpStatus != null ? w.httpStatus : null, reason: bad, error: bad });
+      chunkSummary.push({ chunk: [s, e], httpStatus: w && w.httpStatus != null ? w.httpStatus : null, ok: false, reason: bad });
+      continue;
+    }
+    chunksOk++;
     const data = w.data || {};
     postexStatus = data.statusCode || postexStatus;
     postexMessage = data.statusMessage || postexMessage;
     const rows = Array.isArray(data.dist) ? data.dist : [];
+    chunkSummary.push({ chunk: [s, e], httpStatus: w.httpStatus, ok: true, rows: rows.length });
     for (const r of rows) {
       const o = r && r.trackingResponse ? r.trackingResponse : r;   // rows may be wrapped
       if (o && o.trackingNumber) byTracking.set(String(o.trackingNumber), o);
     }
   }
   const orders = [...byTracking.values()];
+  const zeroSuspicious = orders.length === 0 && chunksOk > 0 && rangeDays(fromDate, toDate) >= PX_ZERO_PLAUSIBLE_DAYS;
 
-  // BulkWriter streams writes with high concurrency + auto-retry.
-  const db = getDb();
+  // Guarded merge-writes: the stored parcel is read first so a final status is
+  // never overwritten and a value PostEx did not send never blanks one we hold.
   const byStatus = {};
-  const col = db.collection("postex_orders");
-  const writer = db.bulkWriter();
-  for (const o of orders) {
-    const doc = normalize(o);
-    byStatus[doc.statusCategory] = (byStatus[doc.statusCategory] || 0) + 1;
-    writer.set(col.doc(String(doc.trackingNumber)), doc, { merge: true });
+  let changedCount = 0, refusedCount = 0;
+  const refusedSample = [];
+  if (orders.length) {
+    const ids = orders.map((o) => String(o.trackingNumber));
+    const existing = await readParcels(db, ids);
+    const retIds = orders.filter((o) => statusCategory(o.transactionStatus) === "returned" || (existing.get(String(o.trackingNumber)) || {}).statusCategory === "returned")
+      .map((o) => String(o.trackingNumber));
+    const rc = retIds.length ? await loadReceipts(db, retIds) : { set: new Set() };
+    const col = db.collection("postex_orders");
+    const writer = db.bulkWriter();
+    for (const o of orders) {
+      const id = String(o.trackingNumber);
+      const doc = normalize(o);
+      doc.syncedAt = start;
+      byStatus[doc.statusCategory] = (byStatus[doc.statusCategory] || 0) + 1;
+      const r = applyStatusUpdate(existing.get(id), doc, { now: start, receipts: rc.set, raw: o, id });
+      if (r.changed) changedCount++;
+      if (r.refused) { refusedCount++; if (refusedSample.length < 10) refusedSample.push({ cn: id, from: r.from, to: r.to, reason: r.reason }); }
+      writer.set(col.doc(id), r.fields, { merge: true });
+    }
+    await writer.close();
   }
-  await writer.close();
 
+  const ok = fetchErrors.length === 0 && !zeroSuspicious;
   const summary = {
-    lastRun: Date.now(),
+    lastRun: now(),
     fromDate, toDate,
     chunks: chunks.length,
     postexStatus,
@@ -178,9 +371,31 @@ async function syncRange({ token, fromDate, toDate }) {
     written: orders.length,
     byStatus,
     fetchErrors,
-    durationMs: Date.now() - start,
+    durationMs: now() - start,
+    // additive (Phase 1): a run is only a success when every chunk answered
+    ok,
+    outcome: ok ? "ok" : "failed",
+    chunksOk, chunksFailed: chunks.length - chunksOk,
+    chunkSummary,
+    zeroSuspicious,
+    statusChanged: changedCount,
+    refusedDowngrades: refusedCount,
+    refusedSample,
   };
+  if (ok) summary.lastSuccessAt = summary.lastRun;
   await db.collection("postex_sync_meta").doc("last_run").set(summary, { merge: true });
+
+  // Health + alerts (never throw into the sync).
+  const hf = {
+    lastRunAt: summary.lastRun, lastRunOk: ok, lastFetched: orders.length,
+    lastErrors: fetchErrors.slice(0, 5).map((x) => ({ chunk: x.chunk, httpStatus: x.httpStatus == null ? null : x.httpStatus, reason: x.reason })),
+    lastChunks: chunkSummary.map((c) => ({ chunk: c.chunk, httpStatus: c.httpStatus, ok: c.ok })),
+    lastZeroSuspicious: zeroSuspicious,
+  };
+  if (ok) hf.lastSuccessAt = summary.lastRun;
+  await health.writeHealth(db, hf);
+  const hAll = await health.readHealth(db);
+  await health.raiseAlerts(db, hAll, summary.lastRun, {});
   return summary;
 }
 
@@ -477,4 +692,4 @@ async function enrichPayments({ token, limit = 1000, concurrency = 5, fetchStatu
   return summary;
 }
 
-module.exports = { getDb, syncRange, debugFirstChunk, defaultRange, isoDate, statusCategory, normalize, enrichPayments, fetchPaymentStatus };
+module.exports = { getDb, syncRange, classifyWindow, pxFinality, pxRank, applyStatusUpdate, loadReceipts, readParcels, fetchWindow, dateChunks, PX_HISTORY_MAX, debugFirstChunk, defaultRange, isoDate, statusCategory, normalize, enrichPayments, fetchPaymentStatus };

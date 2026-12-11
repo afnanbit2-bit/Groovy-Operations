@@ -2464,14 +2464,14 @@ function mktBuildPaidPRRequest(form,existing,creators,now,uid){
   if(old&&old.status!=='pending')return{error:'A request that has been decided can no longer be edited.'};
   const creatorId=old?old.creator_id:String(f.creator_id||'');
   const creator=(creators||[]).find(c=>c.id===creatorId);
-  if(!creatorId)return{error:'Pick the creator this request is for.'};
-  if(!old&&!creator)return{error:'That creator is not in the database.'};
-  if(!old&&(creator.status||'active')!=='active')
+  // No mandatory fields: creator, deliverable and amount may all be empty.
+  // (firestore.rules still wants a real creator and an amount > 0 on create.)
+  if(!old&&creatorId&&!creator)return{error:'That creator is not in the database.'};
+  if(!old&&creator&&(creator.status||'active')!=='active')
     return{error:'@'+creator.ig_handle+' is marked "'+_mktStatusLabel(creator.status)+'" — a Paid PR cannot be requested for them.'};
   const deliverable=_mktTrim(f.deliverable,200);
-  if(!deliverable)return{error:'Describe the deliverable — e.g. "1 Reel + 3 story frames".'};
-  const amount=mktNum(f.proposed_amount_pkr);
-  if(amount==null||amount<=0)return{error:'Enter the proposed amount in PKR.'};
+  let amount=mktNum(f.proposed_amount_pkr);
+  if(amount==null)amount=0;
   if(amount>10000000)return{error:'That amount looks wrong — check the number of zeros.'};
   const data={
     deliverable,
@@ -2700,8 +2700,8 @@ window.mktOpenPaidPR=function(id,creatorId){
     <div class="mkt-section">
       <div class="mkt-section-title">Request</div>
       <div class="form-grid">
-        <div class="field" style="grid-column:1/-1"><label for="mkt-pr-deliv">Deliverable *</label><input id="mkt-pr-deliv" value="${v('deliverable')}" placeholder="1 Reel + 3 story frames" autocomplete="off" ${editable?'':'disabled'}></div>
-        <div class="field"><label for="mkt-pr-amount">Proposed amount (PKR) *</label><input id="mkt-pr-amount" value="${v('proposed_amount_pkr')}" inputmode="numeric" placeholder="e.g. 45000 or 45k" autocomplete="off" ${editable?'':'disabled'}></div>
+        <div class="field" style="grid-column:1/-1"><label for="mkt-pr-deliv">Deliverable</label><input id="mkt-pr-deliv" value="${v('deliverable')}" placeholder="1 Reel + 3 story frames" autocomplete="off" ${editable?'':'disabled'}></div>
+        <div class="field"><label for="mkt-pr-amount">Proposed amount (PKR)</label><input id="mkt-pr-amount" value="${v('proposed_amount_pkr')}" inputmode="numeric" placeholder="e.g. 45000 or 45k" autocomplete="off" ${editable?'':'disabled'}></div>
         <div class="field"><label for="mkt-pr-timeline">Timeline</label><input id="mkt-pr-timeline" value="${v('timeline')}" placeholder="Posts within 10 days of receipt" autocomplete="off" ${editable?'':'disabled'}></div>
         <div class="field" style="grid-column:1/-1"><label for="mkt-pr-why">Rationale</label><textarea id="mkt-pr-why" rows="3" ${editable?'':'disabled'}>${v('rationale')}</textarea></div>
       </div>

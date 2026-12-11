@@ -121,18 +121,20 @@ function _niceCeil(v){
 }
 // Aggregate a list of daily reports into totals + per-brand / per-courier maps.
 function _sumFulfill(list){
-  let dShip=0,dAmt=0,rShip=0,rAmt=0;const brand={},courier={};
+  let dShip=0,dAmt=0,rShip=0,rAmt=0;const brand=_fulfillNM(),courier=_fulfillNM();
   const bump=(map,key,f)=>{const o=map[key]||(map[key]={dShip:0,dAmt:0,rShip:0,rAmt:0});f(o);};
+  const al=_fulfillCfg().aliases; // renamed brands / couriers merge into their latest name (read time only)
+  const rb=n=>fulfillResolve(al,'brand',n),rc=n=>fulfillResolve(al,'courier',n);
   for(const rep of list){
     for(const row of (rep.dispatched||[])){
       dShip+=row.shipments||0;dAmt+=row.amount||0;
-      bump(brand,row.brand,o=>{o.dShip+=row.shipments||0;o.dAmt+=row.amount||0;});
-      bump(courier,row.courier,o=>{o.dShip+=row.shipments||0;o.dAmt+=row.amount||0;});
+      bump(brand,rb(row.brand),o=>{o.dShip+=row.shipments||0;o.dAmt+=row.amount||0;});
+      bump(courier,rc(row.courier),o=>{o.dShip+=row.shipments||0;o.dAmt+=row.amount||0;});
     }
     for(const row of (rep.returns||[])){
       rShip+=row.shipments||0;rAmt+=row.amount||0;
-      bump(brand,row.brand,o=>{o.rShip+=row.shipments||0;o.rAmt+=row.amount||0;});
-      bump(courier,row.courier,o=>{o.rShip+=row.shipments||0;o.rAmt+=row.amount||0;});
+      bump(brand,rb(row.brand),o=>{o.rShip+=row.shipments||0;o.rAmt+=row.amount||0;});
+      bump(courier,rc(row.courier),o=>{o.rShip+=row.shipments||0;o.rAmt+=row.amount||0;});
     }
   }
   return {dShip,dAmt,rShip,rAmt,brand,courier};
@@ -328,17 +330,18 @@ function _fulfillWaterfall(dAmt,rAmt){
 // Weekly return-rate % per courier — "is a courier getting worse?" One line per
 // courier (colour = entity). Returns {points, series, weeks}.
 function _fulfillCourierTrend(reps){
-  const weeks={};
+  const weeks=_fulfillNM();
   for(const r of reps){
-    const wk=_fulfillMonday(r.date);const w=weeks[wk]||(weeks[wk]={});
-    for(const row of (r.dispatched||[]))(w[row.courier]=w[row.courier]||{d:0,r:0}).d+=row.shipments||0;
-    for(const row of (r.returns||[]))(w[row.courier]=w[row.courier]||{d:0,r:0}).r+=row.shipments||0;
+    const wk=_fulfillMonday(r.date);const w=weeks[wk]||(weeks[wk]=_fulfillNM());
+    for(const row of (r.dispatched||[])){const c=_resolveCourier(row.courier);(w[c]=w[c]||{d:0,r:0}).d+=row.shipments||0;}
+    for(const row of (r.returns||[])){const c=_resolveCourier(row.courier);(w[c]=w[c]||{d:0,r:0}).r+=row.shipments||0;}
   }
   const wkKeys=Object.keys(weeks).sort();
-  const totals={};for(const wk of wkKeys)for(const c in weeks[wk])totals[c]=(totals[c]||0)+weeks[wk][c].d;
+  const totals=_fulfillNM();for(const wk of wkKeys)for(const c in weeks[wk])totals[c]=(totals[c]||0)+weeks[wk][c].d;
   const couriers=Object.entries(totals).filter(([,d])=>d>0).sort((a,b)=>b[1]-a[1]).map(([c])=>c);
-  const points=wkKeys.map(wk=>{const p={label:_fulfillFmtDateShort(wk)};couriers.forEach(c=>{const cc=weeks[wk][c]||{d:0,r:0};p[c]=cc.d?Math.round(100*cc.r/cc.d):0;});return p;});
-  const series=couriers.map(c=>({key:c,color:_FULFILL_COURIER_COLORS[c]||'#6B6B6B',label:c}));
+  // point / series keys carry a prefix so a courier called 'label' or '__proto__' can never clash with the point's own fields
+  const points=wkKeys.map(wk=>{const p={label:_fulfillFmtDateShort(wk)};couriers.forEach(c=>{const cc=weeks[wk][c]||{d:0,r:0};p['c:'+c]=cc.d?Math.round(100*cc.r/cc.d):0;});return p;});
+  const series=couriers.map(c=>({key:'c:'+c,color:fulfillCourierColor(c),label:_fulfillEsc(c)}));
   return {points,series,weeks:wkKeys.length};
 }
 
@@ -392,7 +395,7 @@ window.showFulfillTab=function(tab){
   else if(tab==='accounts'&&_fulfillCanAccounts()){_fulfillSection='accounts';}
   else if(tab==='purchases'&&_fulfillCanPurchases()){_fulfillSection='purchases';}
   else if(tab==='returns'&&_fulfillCanReturns()){_fulfillSection='returns';}
-  else{_fulfillSection='reporting';_fulfillTab=(['entry','log'].includes(tab)?tab:'analytics');}
+  else{_fulfillSection='reporting';_fulfillTab=(['entry','log'].includes(tab)||(tab==='settings'&&_fulfillCanSettings())?tab:'analytics');}
   // No .then/.catch here: the render marks the nav itself (see
   // renderFulfillmentPage), and a render that THROWS must stay an unhandled
   // rejection — that is what js/diagnostics.js records. Catching it here made
@@ -430,6 +433,7 @@ function _fulfillMarkNav(){
 
 // ── Data loading ──
 async function loadFulfillmentData(){
+  const settingsP=_fulfillLoadSettings(); // never rejects
   try{
     const q=query(collection(db,'fulfillment_reports'),orderBy('date','desc'),limit(400));
     const snap=await getDocs(q);
@@ -439,7 +443,381 @@ async function loadFulfillmentData(){
     console.warn('[fulfillment] load failed',e);
     fulfillReports=[];fulfillReportsLoaded=true;
   }
+  await settingsP;
 }
+
+// ══════════════════════════════════════════════════════════════════════
+//  SETTINGS — the brand + courier rows Record Day offers (Dec 2026)
+//  fulfillment_settings/rows = {v:1, dispatched:[{id,brand,courier,active}],
+//    returns:[…], aliases:{brand:{OLD:NEW},courier:{OLD:NEW}}, rev, updatedAt,
+//    updatedBy, updatedByU}. Two lists (dispatch and returns differ); array
+//  order = display order. Missing / unreadable / malformed doc, or a list with
+//  no active row, falls back to the built-in rows above, so the form is never
+//  empty. A rename records old→new in `aliases`; saved days are NEVER
+//  rewritten — Analytics merges old and new names when it reads them.
+//  Only afnan, ammar and mustafa may open or write it (rules mirror this).
+// ══════════════════════════════════════════════════════════════════════
+const FULFILL_SETTINGS_USERS=['afnan','ammar','mustafa'];
+const FULFILL_BRAND_MAX=28, FULFILL_COURIER_MAX=14;
+let _fulfillSettings={doc:null,loaded:false,error:null};
+let _fulfillSetWork=null;      // working copy {dispatched:[],returns:[]} while editing on the Settings tab
+let _fulfillSetNotice=null;    // renames the last save could NOT record as aliases [{kind,from,to,why}] — shown until dismissed or the next edit
+let _fulfillSetResetAsk=false; // the inline "Discard unsaved changes?" strip
+let _fulfillSetConfirm=null;   // {list,id} — the inline "remove permanently?" strip
+let _fulfillEntryRev=null;     // settings rev captured when a NEW day's Record Day form was drawn
+
+function _fulfillCanSettings(){
+  return typeof session!=='undefined'&&!!session&&typeof session.u==='string'&&FULFILL_SETTINGS_USERS.indexOf(session.u.trim().toLowerCase())>=0;
+}
+// Name-keyed maps are null-prototype objects: a courier called 'constructor' or '__proto__' must be an ordinary key.
+function _fulfillNM(src){const o=Object.create(null);if(src)for(const k of Object.keys(src))Object.defineProperty(o,k,{value:src[k],enumerable:true,writable:true,configurable:true});return o;}
+function _fulfillEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+// Case / whitespace-insensitive key for a brand or courier string.
+function fulfillKey(s){return String(s==null?'':s).trim().replace(/\s+/g,' ').toLowerCase();}
+function _fulfillDefaultList(src,prefix){return src.map((r,i)=>({id:prefix+(i+1),brand:r.brand,courier:r.courier,active:true}));}
+function _fulfillCleanAliases(a){
+  const out={brand:_fulfillNM(),courier:_fulfillNM()};
+  if(!a||typeof a!=='object')return out;
+  for(const kind of ['brand','courier']){
+    const m=a[kind];if(!m||typeof m!=='object'||Array.isArray(m))continue;
+    for(const k of Object.keys(m)){if(typeof m[k]==='string'&&k.trim()&&m[k].trim())Object.defineProperty(out[kind],k,{value:m[k],enumerable:true,writable:true,configurable:true});}
+  }
+  return out;
+}
+// Normalise a stored settings doc → {dispatched,returns,aliases,rev,fromDefaults}. Never throws.
+function fulfillNormSettings(raw){
+  const defD=_fulfillDefaultList(FULFILL_DISPATCH_ROWS,'d'),defR=_fulfillDefaultList(FULFILL_RETURN_ROWS,'r');
+  const dropped={dispatched:0,returns:0};
+  // One bad row no longer sinks the list: the valid rows are kept (in order) as long as one of them is active.
+  const cleanList=(l,def,which)=>{
+    if(!Array.isArray(l))return def;
+    const out=[],ids=new Set();let bad=0;
+    for(const r of l){
+      if(!r||typeof r!=='object'||typeof r.id!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(r.id)||ids.has(r.id)||typeof r.brand!=='string'||typeof r.courier!=='string'||!r.brand.trim()||!r.courier.trim()){bad++;continue;}
+      ids.add(r.id);out.push({id:r.id,brand:r.brand.trim(),courier:r.courier.trim(),active:r.active!==false});
+    }
+    if(!out.some(r=>r.active))return def;
+    dropped[which]=bad;return out;
+  };
+  const ok=raw&&typeof raw==='object'&&!Array.isArray(raw);
+  const d=ok?cleanList(raw.dispatched,defD,'dispatched'):defD,r=ok?cleanList(raw.returns,defR,'returns'):defR;
+  // `repaired` says which list was NOT taken from the stored doc (so the Settings tab can say so instead of repairing silently).
+  const repaired={dispatched:ok&&d===defD,returns:ok&&r===defR};
+  const rev=ok&&Number.isInteger(raw.rev)&&raw.rev>=0?raw.rev:0;
+  return {dispatched:d,returns:r,aliases:ok?_fulfillCleanAliases(raw.aliases):_fulfillCleanAliases(null),rev,fromDefaults:!ok||(d===defD&&r===defR),repaired,dropped};
+}
+function _fulfillCfg(){return fulfillNormSettings(_fulfillSettings.doc);}
+// Follow aliases (a chain OLD→NEW→NEWER resolves to the latest). Loop-safe.
+function fulfillResolve(aliases,kind,name){
+  const raw=String(name==null?'':name).trim();
+  const m=(aliases&&aliases[kind])||{};
+  const byKey=_fulfillNM();for(const k of Object.keys(m))Object.defineProperty(byKey,fulfillKey(k),{value:m[k],enumerable:true,writable:true,configurable:true});
+  let cur=raw;
+  for(let i=0;i<20;i++){
+    const k=fulfillKey(cur);
+    if(!Object.prototype.hasOwnProperty.call(byKey,k))break;
+    const next=String(byKey[k]).trim();
+    if(fulfillKey(next)===k){cur=next;break;}
+    cur=next;
+  }
+  return cur;
+}
+const _resolveBrand=n=>fulfillResolve(_fulfillCfg().aliases,'brand',n);
+const _resolveCourier=n=>fulfillResolve(_fulfillCfg().aliases,'courier',n);
+
+// Record Day template rows = the ACTIVE rows, in order.
+function fulfillTemplate(cfg,list){return cfg[list==='r'?'returns':'dispatched'].filter(r=>r.active).map(r=>({brand:r.brand,courier:r.courier}));}
+// A saved day keeps its OWN rows first, exactly as recorded; template rows it lacks are appended (dedupe after alias resolution).
+function fulfillMergeRows(saved,template,aliases){
+  if(!saved||!saved.length)return template;
+  const k=r=>fulfillKey(fulfillResolve(aliases,'brand',r.brand))+'|'+fulfillKey(fulfillResolve(aliases,'courier',r.courier));
+  const seen=new Set(saved.map(k));
+  return saved.concat(template.filter(r=>!seen.has(k(r))));
+}
+// Courier colours: known couriers keep theirs; any other gets a stable colour from its name.
+const _FULFILL_COURIER_PALETTE=['#9569D3','#389440','#CF59CF','#697C96','#D65C85','#6E9325'];
+function fulfillCourierColor(name){
+  const n=String(name==null?'':name).trim();
+  const known=Object.prototype.hasOwnProperty.call(_FULFILL_COURIER_COLORS,n.toUpperCase())?_FULFILL_COURIER_COLORS[n.toUpperCase()]:null;
+  if(known)return known;
+  let h=5381;const k=fulfillKey(n);
+  for(let i=0;i<k.length;i++)h=((h*33)^k.charCodeAt(i))>>>0;
+  return _FULFILL_COURIER_PALETTE[h%_FULFILL_COURIER_PALETTE.length];
+}
+// Excel import: accepted brand spellings come from the ACTIVE rows (+ the old five + aliases); case-insensitive.
+function fulfillCanonBrand(raw,cfg){
+  const s=String(raw==null?'':raw).trim();
+  const fromAlias=fulfillResolve(cfg.aliases,'brand',s);
+  if(fulfillKey(fromAlias)!==fulfillKey(s)||Object.keys(cfg.aliases.brand).some(k=>fulfillKey(k)===fulfillKey(s)))return fromAlias;
+  const map=_fulfillNM();
+  ['GROOVY','AGAINST','Cultured Legacy','Groovy/Against/Culture','Groovy/Culture'].forEach(b=>{map[fulfillKey(b)]=b;});
+  cfg.dispatched.concat(cfg.returns).forEach(r=>{if(r.active)map[fulfillKey(r.brand)]=r.brand;});
+  return map[fulfillKey(s)]||s;
+}
+function fulfillCanonCourier(raw,cfg){return fulfillResolve(cfg.aliases,'courier',raw);}
+
+// Validation of a working copy (pure). Archived rows are not checked for duplicates; every list needs one active row.
+function fulfillSettingsValidate(work){
+  const errors=[],out={};
+  for(const [list,label] of [['dispatched','Dispatched'],['returns','Returns']]){
+    const rows=((work&&work[list])||[]).map(r=>({id:String(r.id),brand:String(r.brand==null?'':r.brand).trim(),courier:String(r.courier==null?'':r.courier).trim(),active:r.active!==false}));
+    const seen=new Set();
+    rows.forEach((r,i)=>{
+      const at=`${label} row ${i+1}`;
+      if(!r.brand)errors.push(`${at}: brand is empty.`);
+      else if(r.brand.length>FULFILL_BRAND_MAX)errors.push(`${at}: brand is longer than ${FULFILL_BRAND_MAX} characters.`);
+      if(!r.courier)errors.push(`${at}: courier is empty.`);
+      else if(r.courier.length>FULFILL_COURIER_MAX)errors.push(`${at}: courier is longer than ${FULFILL_COURIER_MAX} characters.`);
+      if(r.active&&r.brand&&r.courier){const k=fulfillKey(r.brand)+'|'+fulfillKey(r.courier);if(seen.has(k))errors.push(`${at}: ${r.brand} · ${r.courier} appears twice in ${label}.`);seen.add(k);}
+    });
+    if(!rows.some(r=>r.active))errors.push(`${label} needs at least one active row.`);
+    out[list]=rows;
+  }
+  return {ok:!errors.length,errors,value:out};
+}
+// Alias bookkeeping for a rename old→new: renaming back clears the alias, chains stay resolvable.
+function fulfillRecordRename(aliases,kind,oldName,newName){
+  const m=_fulfillNM(aliases[kind]);
+  const nk=fulfillKey(newName);
+  for(const k of Object.keys(m))if(fulfillKey(k)===nk)delete m[k];
+  if(oldName===newName){aliases[kind]=m;return aliases;}
+  for(const k of Object.keys(m))if(fulfillKey(m[k])===fulfillKey(oldName))m[k]=newName;
+  Object.defineProperty(m,oldName,{value:newName,enumerable:true,writable:true,configurable:true});
+  aliases[kind]=m;return aliases;
+}
+// New aliases after saving `work` over `base` (both validated lists). A brand / courier text is only aliased when no
+// other row still uses the old text and the old text did not go to two different places.
+function fulfillComputeAliases(base,work,aliases,skipped){
+  const out={brand:_fulfillNM(aliases.brand),courier:_fulfillNM(aliases.courier)};
+  for(const kind of ['brand','courier']){
+    const pairs=_fulfillNM();
+    for(const list of ['dispatched','returns']){
+      const byId={};base[list].forEach(r=>{byId[r.id]=r;});
+      for(const w of work[list]){
+        const b=byId[w.id];if(!b||b[kind]===w[kind])continue;
+        const k=fulfillKey(b[kind]);
+        if(pairs[k]&&fulfillKey(pairs[k].to)!==fulfillKey(w[kind]))pairs[k].conflict=true;
+        else if(!pairs[k])pairs[k]={from:b[kind],to:w[kind],conflict:false};
+      }
+    }
+    for(const k of Object.keys(pairs)){
+      const p=pairs[k];
+      if(p.conflict){if(skipped)skipped.push({kind,from:p.from,to:p.to,why:'conflict'});continue;}
+      const stillUsed=['dispatched','returns'].some(list=>work[list].some(w=>fulfillKey(w[kind])===k&&!(fulfillKey(p.to)===k)));
+      if(stillUsed){if(skipped)skipped.push({kind,from:p.from,to:p.to,why:'used'});continue;}
+      fulfillRecordRename(out,kind,p.from,p.to);
+    }
+  }
+  return out;
+}
+
+// Load once per page load; runs beside the reports read and NEVER rejects or blocks long.
+async function _fulfillLoadSettings(){
+  try{
+    const snap=await Promise.race([getDoc(doc(db,'fulfillment_settings','rows')),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),6000))]);
+    _fulfillSettings={doc:snap&&snap.exists&&snap.exists()?snap.data():null,loaded:true,error:null};
+  }catch(e){
+    console.warn('[fulfillment] settings load failed',e);
+    _fulfillSettings={doc:null,loaded:true,error:(e&&e.message)||'could not read'};
+  }
+}
+
+
+// ── Settings tab UI ──────────────────────────────────────────────────
+// One line above Record Day for the three people who can fix it; nobody else is told.
+function _fulfillCfgWarn(){
+  if(!_fulfillCanSettings())return '';
+  const c=_fulfillCfg(),bits=[];
+  if(_fulfillSettings.error)bits.push('the saved rows could not be read');
+  if(c.repaired.dispatched||c.repaired.returns)bits.push('a saved list was damaged or empty, so built-in rows are used');
+  if(c.dropped.dispatched||c.dropped.returns)bits.push((c.dropped.dispatched+c.dropped.returns)+' damaged saved row(s) were ignored');
+  return bits.length?`<div role="status" style="margin-bottom:10px;font-size:14px;color:var(--accent-warning)">Row settings: ${_fulfillEsc(bits.join('; '))}. Open Settings to check.</div>`:'';
+}
+function _fulfillSetStart(){
+  if(_fulfillSetWork)return _fulfillSetWork;
+  const cfg=_fulfillCfg();
+  _fulfillSetWork={dispatched:cfg.dispatched.map(r=>Object.assign({},r)),returns:cfg.returns.map(r=>Object.assign({},r)),isNew:{}};
+  return _fulfillSetWork;
+}
+function _fulfillSetDirty(){
+  if(!_fulfillSetWork)return false;
+  const cfg=_fulfillCfg();
+  const sig=l=>JSON.stringify(l.map(r=>[r.id,r.brand,r.courier,r.active!==false]));
+  return sig(_fulfillSetWork.dispatched)!==sig(cfg.dispatched)||sig(_fulfillSetWork.returns)!==sig(cfg.returns);
+}
+function _fulfillSetPreview(list){
+  const rows=(_fulfillSetWork||_fulfillSetStart())[list].filter(r=>r.active!==false&&String(r.brand).trim()&&String(r.courier).trim());
+  return rows.length?rows.map(r=>`<li>${_fulfillEsc(String(r.brand).trim())} · ${_fulfillEsc(String(r.courier).trim())}</li>`).join(''):'<li style="color:var(--muted)">No active rows</li>';
+}
+function _fulfillSetRowHTML(list,r,i,n){
+  const id=_fulfillEsc(r.id),L=list==='returns'?'returns':'dispatched';
+  const arch=r.active===false,isNew=!!_fulfillSetWork.isNew[r.id];
+  const confirming=_fulfillSetConfirm&&_fulfillSetConfirm.list===L&&_fulfillSetConfirm.id===r.id;
+  const inp=(field,max,label,val)=>`<label style="display:block;flex:1;min-width:120px"><span style="font-size:12px;color:var(--muted)">${label} <span id="fs-cnt-${L}-${id}-${field}">${String(val).length}/${max}</span></span>
+    <input type="text" value="${_fulfillEsc(val)}" maxlength="${max}" ${arch?'disabled':''} aria-label="${label}" oninput="window.fulfillSetInput('${L}','${id}','${field}',this)"
+      style="width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--border);border-radius:7px;font-size:16px;background:var(--surface-2);color:var(--text);font-family:inherit;box-sizing:border-box"></label>`;
+  const btn=(label,fn,dis,extra)=>`<button class="btn-sm" style="min-height:44px;${extra||''}" ${dis?'disabled':''} onclick="${fn}">${label}</button>`;
+  const strip=confirming?`<div role="alert" style="margin-top:8px;padding:8px 10px;border:1px solid var(--accent-urgent);border-radius:7px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px">
+      <span style="flex:1;min-width:160px">Delete this row? Saved days keep it.</span>
+      <button class="btn-sm" style="min-height:44px;background:var(--accent-urgent);color:var(--on-dark)" onclick="window.fulfillSetDelete('${L}','${id}',true)">Yes, delete</button>
+      <button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetDelete('${L}','${id}',false)">Keep it</button></div>`:'';
+  return `<div class="fs-row" data-row="${id}" style="padding:10px 0;border-top:1px solid var(--border);${arch?'opacity:.6':''}">
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${inp('brand',FULFILL_BRAND_MAX,'Brand',r.brand)}${inp('courier',FULFILL_COURIER_MAX,'Courier',r.courier)}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center">
+      ${btn('↑',`window.fulfillSetMove('${L}','${id}',-1)`,i===0,'min-width:44px')}${btn('↓',`window.fulfillSetMove('${L}','${id}',1)`,i===n-1,'min-width:44px')}
+      ${arch?btn('Restore',`window.fulfillSetRestore('${L}','${id}')`,false):btn('Archive',`window.fulfillSetArchive('${L}','${id}')`,false)}
+      ${arch?'':btn('+ Courier for this brand',`window.fulfillSetAdd('${L}','${id}')`,false)}
+      ${btn('Delete',`window.fulfillSetDelete('${L}','${id}')`,false)}
+      ${arch?'<span style="font-size:13px;color:var(--muted)">Archived</span>':''}${isNew?'<span style="font-size:13px;color:var(--muted)">New</span>':''}
+    </div>${strip}</div>`;
+}
+function fulfillSkippedMessage(n){
+  const lbl=n.kind==='brand'?'brand':'courier';
+  return n.why==='conflict'
+    ?`The ${lbl} '${n.from}' was renamed to different names in different rows, so no history merge was recorded. Give those rows the same new name to merge.`
+    :`The ${lbl} '${n.from}' was renamed to '${n.to}' here, but another row still uses '${n.from}', so Analytics will show them as separate lines. Rename the other row too to merge them.`;
+}
+// rows (working copy) still using a skipped rename's old text, as "Dispatched row 2" labels
+function _fulfillSkippedRows(n,src){
+  const out=[];
+  [['dispatched','Dispatched'],['returns','Returns']].forEach(([l,lab])=>src[l].forEach((r,i)=>{if(fulfillKey(r[n.kind])===fulfillKey(n.from)&&fulfillKey(n.from)!==fulfillKey(n.to))out.push(`${lab} row ${i+1}`);}));
+  return out;
+}
+function _fulfillTouch(){
+  if(_fulfillSetNotice){_fulfillSetNotice=null;const e=document.getElementById('fs-notice');if(e)e.style.display='none';}
+}
+function _renderFulfillSettings(){
+  if(!_fulfillCanSettings())return '<div class="empty">Settings are restricted to owners and the operations manager.</div>';
+  const w=_fulfillSetStart();
+  const cfgNow=_fulfillCfg();
+  const notice=[];
+  const sk=(_fulfillSetNotice||[]).map((n,i)=>{const rows=_fulfillSkippedRows(n,w);return `<div style="margin-top:6px">${_fulfillEsc(fulfillSkippedMessage(n))}${rows.length?` <span style="color:var(--muted)">(${_fulfillEsc(rows.join(', '))})</span> <button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetApplyRename(${i})">Rename ${rows.length>1?'those rows':'that row'} to ${_fulfillEsc(n.to)}</button>`:''}</div>`;}).join('');
+  if(_fulfillSettings.error)notice.push('The saved rows could not be read ('+_fulfillEsc(_fulfillSettings.error)+'), so the built-in rows are shown. Saving will replace them.');
+  ['dispatched','returns'].forEach(l=>{const nm=l==='returns'?'Returns':'Dispatched';if(cfgNow.repaired[l])notice.push(nm+' rows: the stored list was missing, damaged or had no active row, so the built-in rows are used until you save.');else if(cfgNow.dropped[l])notice.push(nm+' rows: '+cfgNow.dropped[l]+' damaged stored row(s) were ignored; the rest are shown. Saving writes the cleaned list.');});
+  const card=(list,title,accent)=>`<div class="card" style="margin-bottom:12px">
+    <div class="card-title" style="border-bottom:none;margin-bottom:4px;color:${accent};font-size:14px">${title}</div>
+    <div id="fs-rows-${list}">${w[list].map((r,i)=>_fulfillSetRowHTML(list,r,i,w[list].length)).join('')}</div>
+    <div style="margin-top:10px"><button class="btn-outline" onclick="window.fulfillSetAdd('${list}')">+ Add row</button></div>
+    <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:8px"><div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">Record Day preview</div>
+      <ol id="fs-prev-${list}" style="margin:6px 0 0 18px;padding:0;font-size:14px">${_fulfillSetPreview(list)}</ol></div></div>`;
+  return `${sk?`<div class="card" id="fs-notice" role="alert" style="margin-bottom:12px;border-left:3px solid var(--accent-warning);font-size:14px"><div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1;font-weight:600">Some renames were not merged in Analytics</div><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetDismissNotice()">Dismiss</button></div>${sk}</div>`:''}${notice.length?`<div class="card" role="alert" style="margin-bottom:12px;border-left:3px solid var(--accent-warning);font-size:14px">${notice.map(n=>'<div>'+n+'</div>').join('')}</div>`:''}<div style="font-size:15px;margin-bottom:12px;color:var(--muted)">Choose the brand and courier rows Record Day offers. Reorder them, add, rename, archive or delete. Only owners and the operations manager can change this.</div>
+    <div id="fs-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start">
+      ${card('dispatched','DISPATCHED ROWS','var(--accent-success)')}${card('returns','RETURNS ROWS','var(--accent-urgent)')}</div>
+    <div class="card" style="margin-bottom:12px;font-size:14px;color:var(--muted);line-height:1.5">
+      Renaming a brand or courier keeps history merged: Analytics shows the old and the new name as one. Saved days, the Log, the PDF and WhatsApp show exactly what was recorded, and no saved day is rewritten. The Excel export of the Log keeps the names exactly as they were recorded (it is a record of what was entered, so it is not renamed). Archiving or deleting a row only changes new and edited days; an old day opened for editing still shows the rows it recorded.</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <button class="btn-primary" id="fs-save" style="min-width:160px" onclick="window.fulfillSetSave()">Save changes</button>
+      <button class="btn-outline" onclick="window.fulfillSetReset()">Reset</button>
+      ${_fulfillSetResetAsk?`<span role="alert" style="display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px;padding:6px 8px;border:1px solid var(--accent-warning);border-radius:7px"><span>Discard unsaved changes?</span><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetReset(true)">Discard</button><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetResetCancel()">Keep editing</button></span>`:''}
+      <span id="fs-dirty" style="font-size:13px;font-weight:700;color:var(--accent-warning);${_fulfillSetDirty()?'':'display:none'}">Unsaved changes</span></div>`;
+}
+function _fulfillSetRerender(){
+  const b=document.getElementById('fulfill-body');
+  if(b&&_fulfillTab==='settings')b.innerHTML=_renderFulfillSettings();
+}
+function _fulfillSetFind(list,id){const w=_fulfillSetStart();const l=w[list==='returns'?'returns':'dispatched'];return {l,i:l.findIndex(r=>r.id===id)};}
+window.fulfillSetInput=function(list,id,field,el){
+  if(!_fulfillCanSettings())return;
+  const {l,i}=_fulfillSetFind(list,id);if(i<0||(field!=='brand'&&field!=='courier'))return;
+  _fulfillTouch();
+  l[i][field]=el.value;
+  const max=field==='brand'?FULFILL_BRAND_MAX:FULFILL_COURIER_MAX;
+  const c=document.getElementById(`fs-cnt-${list}-${id}-${field}`);if(c)c.textContent=String(el.value.length)+'/'+max;
+  const p=document.getElementById('fs-prev-'+list);if(p)p.innerHTML=_fulfillSetPreview(list);
+  const d=document.getElementById('fs-dirty');if(d)d.style.display=_fulfillSetDirty()?'':'none';
+};
+window.fulfillSetMove=function(list,id,dir){
+  if(!_fulfillCanSettings())return;
+  const {l,i}=_fulfillSetFind(list,id),j=i+(dir<0?-1:1);
+  if(i<0||j<0||j>=l.length)return;
+  _fulfillTouch();
+  const t=l[i];l[i]=l[j];l[j]=t;_fulfillSetRerender();
+};
+window.fulfillSetArchive=function(list,id){
+  if(!_fulfillCanSettings())return;
+  const {l,i}=_fulfillSetFind(list,id);if(i<0)return;
+  if(l.filter(r=>r.active!==false).length<=1)return showToast('Keep at least one active row in this list.',true);
+  _fulfillTouch();l[i].active=false;_fulfillSetRerender();
+};
+window.fulfillSetRestore=function(list,id){
+  if(!_fulfillCanSettings())return;
+  const {l,i}=_fulfillSetFind(list,id);if(i<0)return;
+  const k=fulfillKey(l[i].brand)+'|'+fulfillKey(l[i].courier);
+  if(l.some(r=>r.active!==false&&r.id!==id&&fulfillKey(r.brand)+'|'+fulfillKey(r.courier)===k))return showToast('An active row already has this brand and courier.',true);
+  _fulfillTouch();l[i].active=true;_fulfillSetRerender();
+};
+// Delete = first-class on every row. confirm===undefined asks; true deletes; false cancels.
+window.fulfillSetDelete=function(list,id,confirm){
+  if(!_fulfillCanSettings())return;
+  const L=list==='returns'?'returns':'dispatched';
+  const {l,i}=_fulfillSetFind(L,id);if(i<0)return;
+  if(confirm===false){_fulfillSetConfirm=null;return _fulfillSetRerender();}
+  if(l[i].active!==false&&l.filter(r=>r.active!==false).length<=1)return showToast('Keep at least one active row in this list.',true);
+  if(confirm!==true){_fulfillSetConfirm={list:L,id};return _fulfillSetRerender();}
+  _fulfillTouch();l.splice(i,1);delete _fulfillSetWork.isNew[id];_fulfillSetConfirm=null;_fulfillSetRerender();
+};
+window.fulfillSetAdd=function(list,afterId){
+  if(!_fulfillCanSettings())return;
+  const L=list==='returns'?'returns':'dispatched';
+  const {l,i}=_fulfillSetFind(L,afterId||'');
+  const id='r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  l.splice(afterId&&i>=0?i+1:l.length,0,{id,brand:afterId&&i>=0?l[i].brand:'',courier:'',active:true});
+  _fulfillTouch();_fulfillSetWork.isNew[id]=true;_fulfillSetRerender();
+};
+window.fulfillSetReset=function(confirm){
+  if(!_fulfillCanSettings())return;
+  if(confirm!==true&&_fulfillSetDirty()){_fulfillSetResetAsk=true;return _fulfillSetRerender();}
+  _fulfillSetWork=null;_fulfillSetConfirm=null;_fulfillSetResetAsk=false;_fulfillSetRerender();
+};
+window.fulfillSetResetCancel=function(){_fulfillSetResetAsk=false;_fulfillSetRerender();};
+window.fulfillSetDismissNotice=function(){_fulfillSetNotice=null;_fulfillSetRerender();};
+// Apply a skipped rename to EVERY row (working copy, both lists, archived too) still using the old text; saving then records the alias.
+window.fulfillSetApplyRename=function(i){
+  if(!_fulfillCanSettings())return;
+  const n=(_fulfillSetNotice||[])[i];if(!n)return;
+  const w=_fulfillSetStart();let c=0;
+  ['dispatched','returns'].forEach(l=>w[l].forEach(r=>{if(fulfillKey(r[n.kind])===fulfillKey(n.from)){r[n.kind]=n.to;c++;}}));
+  _fulfillSetNotice=null;_fulfillSetRerender();
+  showToast(c?`${c} row(s) renamed to '${n.to}' in the working copy. Save to merge the history.`:'No other rows use that name.',!c);
+};
+window.fulfillSetSave=async function(){
+  if(!_fulfillCanSettings())return showToast('Not allowed.',true);
+  const w=_fulfillSetStart();
+  const v=fulfillSettingsValidate(w);
+  if(!v.ok)return showToast(v.errors[0],true);
+  if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return showToast('Saving the rows needs a connection. Nothing was saved; your changes are kept here.',true);
+  const cfg=_fulfillCfg();
+  const skipped=[];
+  const aliases=fulfillComputeAliases(cfg,v.value,cfg.aliases,skipped);
+  const payload={v:1,dispatched:v.value.dispatched,returns:v.value.returns,aliases,rev:cfg.rev+1,updatedAt:Date.now(),updatedBy:session.name,updatedByU:session.u};
+  const ref=doc(db,'fulfillment_settings','rows');
+  const btn=document.getElementById('fs-save');if(btn)btn.disabled=true;
+  try{
+    await runTransaction(db,async tx=>{
+      const s=await tx.get(ref);
+      const remote=s.exists()&&Number.isInteger(s.data().rev)?s.data().rev:0;
+      if(remote!==cfg.rev){const e=new Error('stale');e.stale=true;throw e;}
+      tx.set(ref,payload);
+    });
+    _fulfillSettings={doc:payload,loaded:true,error:null};
+    _fulfillSetWork=null;_fulfillSetConfirm=null;
+    const c2=_fulfillCfg();
+    _fulfillActiveRows={d:fulfillTemplate(c2,'d'),r:fulfillTemplate(c2,'r')};
+    try{logActivity('Fulfilment settings updated',`Courier rows saved (rev ${payload.rev})`);}catch(_){}
+    _fulfillSetNotice=skipped.length?skipped:null;_fulfillSetResetAsk=false;
+    if(skipped.length)showToast('Settings saved. '+fulfillSkippedMessage(skipped[0])+(skipped.length>1?' (+'+(skipped.length-1)+' more, see the Settings tab)':''),true);
+    else showToast('Settings saved ✓');
+    _fulfillSetRerender();
+    if(_fulfillTab==='entry'){const b=document.getElementById('fulfill-body');if(b)b.innerHTML=_renderFulfillEntry();}
+  }catch(e){
+    console.warn('[fulfillment] settings save failed',e);
+    if(btn)btn.disabled=false;
+    if(e&&e.stale)showToast('Someone else changed these rows. Reload the page, then redo your change.',true);
+    else if(e&&(e.code==='unavailable'||/offline|network/i.test(e.message||'')))showToast('Saving the rows needs a connection. Nothing was saved; your changes are kept here.',true);
+    else if(e&&(e.code==='permission-denied'||/permission/i.test(e.message||'')))showToast('Settings are not published yet — ask an owner to republish firestore.rules.',true);
+    else showToast('Save failed: '+((e&&e.message)||'unknown'),true);
+  }
+};
 
 // ══════════════════════════════════════════════════════════════════════
 //  PART 2 — PostEx courier link (READ-ONLY): dispatch auto-fill + reconcile
@@ -1124,7 +1502,9 @@ window.fulfillSyncPostex=async function(){
 
 // ── Page shell + tab switch ──
 function _fulfillBody(){
-  return _fulfillTab==='entry'?_renderFulfillEntry()
+  if(_fulfillTab==='settings'&&!_fulfillCanSettings())_fulfillTab='analytics'; // fails closed
+  return _fulfillTab==='settings'?_renderFulfillSettings()
+        :_fulfillTab==='entry'?_renderFulfillEntry()
         :_fulfillTab==='log'?_renderFulfillLog()
         :_renderFulfillAnalytics();
 }
@@ -1210,12 +1590,13 @@ function _renderFulfillmentPage(){
   }
 
   // ── Daily Reporting section (manual) ──
+  if(_fulfillTab==='settings'&&!_fulfillCanSettings())_fulfillTab='analytics'; // a stale tab never exposes the editor
   const tab=(id,label)=>`<button class="tab-btn${_fulfillTab===id?' active':''}" onclick="window.switchFulfillTab('${id}')">${label}</button>`;
   return `${head('Daily reporting — dispatch &amp; returns recorded per day, analysed over time')}
     ${_fulfillSectionBar()}
     ${_fulfillMissedBanner()}
     <div class="tab-bar">
-      ${tab('analytics','Analytics')}${tab('entry','Record Day')}${tab('log','Log')}
+      ${tab('analytics','Analytics')}${tab('entry','Record Day')}${tab('log','Log')}${_fulfillCanSettings()?tab('settings','Settings'):''}
     </div>
     <div id="fulfill-body">${_fulfillBody()}</div>`;
 }
@@ -1258,6 +1639,7 @@ async function _fulfillDashboardInject(){
 }
 
 window.switchFulfillTab=function(tab){
+  if(tab==='settings'&&!_fulfillCanSettings())tab='analytics';
   _fulfillTab=tab;
   const body=document.getElementById('fulfill-body');
   document.querySelectorAll('#main-content .tab-bar .tab-btn').forEach(b=>b.classList.remove('active'));
@@ -1283,14 +1665,13 @@ function _renderFulfillEntry(){
   // up any brand/courier the current template has and the saved day doesn't —
   // e.g. a courier added after that day was recorded — as blank trailing rows,
   // so the entry form always offers every current courier going forward.
-  const _fulfillMergeRows=(saved,template)=>{
-    if(!saved||!saved.length)return template;
-    const seen=new Set(saved.map(r=>r.brand+'|'+r.courier));
-    return saved.concat(template.filter(r=>!seen.has(r.brand+'|'+r.courier)));
-  };
+  const cw=_fulfillCfgWarn();
+  // The template is the ACTIVE rows of Settings (built-in rows until someone saves any); a saved day keeps its own rows first.
+  const cfg=_fulfillCfg();
+  _fulfillEntryRev=existing?null:cfg.rev;
   _fulfillActiveRows={
-    d:_fulfillMergeRows(existing&&existing.dispatched,FULFILL_DISPATCH_ROWS),
-    r:_fulfillMergeRows(existing&&existing.returns,FULFILL_RETURN_ROWS)
+    d:fulfillMergeRows(existing&&existing.dispatched,fulfillTemplate(cfg,'d'),cfg.aliases),
+    r:fulfillMergeRows(existing&&existing.returns,fulfillTemplate(cfg,'r'),cfg.aliases)
   };
 
   // Clear a lone "0" on focus and select the contents so the first keystroke
@@ -1299,8 +1680,8 @@ function _renderFulfillEntry(){
   const rowInputs=(rows,section,saved)=>rows.map((r,i)=>{
     const s=(saved&&saved[i])||{};
     return `<tr>
-      <td style="padding:9px 6px;font-size:14px;font-weight:600;line-height:1.25;word-break:break-word">${r.brand}</td>
-      <td style="padding:9px 4px;font-size:13px;color:var(--muted);word-break:break-word">${r.courier}</td>
+      <td style="padding:9px 6px;font-size:14px;font-weight:600;line-height:1.25;word-break:break-word">${_fulfillEsc(r.brand)}</td>
+      <td style="padding:9px 4px;font-size:13px;color:var(--muted);word-break:break-word">${_fulfillEsc(r.courier)}</td>
       <td style="padding:5px 4px"><input type="number" min="0" inputmode="numeric" id="fd-${section}-${i}-ship"
         value="${s.shipments!=null?s.shipments:''}" placeholder="0" oninput="window._fulfillRecalc()" onfocus="${_focusJS}"
         style="width:100%;min-width:0;padding:10px 8px;border:1px solid var(--border);border-radius:7px;font-size:16px;text-align:right;background:var(--surface-2);font-family:inherit;outline:none"></td>
@@ -1328,7 +1709,7 @@ function _renderFulfillEntry(){
     </table></div>
   </div>`;
 
-  return `<div class="card" style="margin-bottom:12px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+  return `${cw}<div class="card" style="margin-bottom:12px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
       <div class="field" style="flex:1;min-width:180px">
         <label>Report date</label>
         <input type="date" id="fd-date" value="${date}" max="${_fulfillToday()}" onchange="window.loadFulfillDate()">
@@ -1396,9 +1777,14 @@ window.saveFulfillReport=async function(alsoPdf){
     return showToast('Enter at least one shipment or amount.',true);
 
   const retNA=!!(document.getElementById('fd-ret-na')||{}).checked;
+  const existing=fulfillReports.find(x=>x.date===date);
+  if(!existing&&_fulfillEntryRev!=null){
+    // A new day is written with the rows the form showed; if Settings changed since (here or on another device), reopen it.
+    await _fulfillLoadSettings();
+    if(_fulfillCfg().rev!==_fulfillEntryRev)return showToast('Rows changed, reopen Record Day.',true);
+  }
   const btn=document.getElementById('fd-save-btn');
   if(btn){btn.disabled=true;btn.textContent='Saving…';}
-  const existing=fulfillReports.find(x=>x.date===date);
   const payload={
     date,
     dispatched:d.rows, returns:r.rows,
@@ -1564,7 +1950,7 @@ function _renderFulfillAnalytics(){
   const rankRows=map=>Object.entries(map).sort((a,b)=>b[1].dShip-a[1].dShip).map(([name,v])=>{
     const rr=v.dShip?Math.round(100*v.rShip/v.dShip):0;
     return `<tr style="border-bottom:1px solid var(--border);font-size:15px">
-      ${td(name,'left','font-weight:600')}${td(_fnum(v.dShip),'right')}${td(_fRs(v.dAmt),'right','color:var(--muted)')}${td(_fnum(v.rShip),'right')}${td(_fulfillRateBar(rr,rrColor),'right')}
+      ${td(_fulfillEsc(name),'left','font-weight:600')}${td(_fnum(v.dShip),'right')}${td(_fRs(v.dAmt),'right','color:var(--muted)')}${td(_fnum(v.rShip),'right')}${td(_fulfillRateBar(rr,rrColor),'right')}
     </tr>`;
   }).join('');
   const brandRows=rankRows(cur.brand);
@@ -1738,10 +2124,11 @@ function _fulfillParseWorkbook(wb){
   const MON={jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'};
   const isDate=s=>/^\d{1,2}-[A-Za-z]{3}-\d{2}$/.test(String(s).trim());
   const pdate=s=>{const p=String(s).trim().split('-');return `20${p[2]}-${MON[p[1].toLowerCase()]}-${String(p[0]).padStart(2,'0')}`;};
-  const canon=b=>{const s=String(b).trim().toLowerCase();return ({'groovy':'GROOVY','against':'AGAINST','cultured legacy':'Cultured Legacy','groovy/against/culture':'Groovy/Against/Culture','groovy/culture':'Groovy/Culture'})[s]||String(b).trim();};
+  const cfg=_fulfillCfg();
+  const canon=b=>fulfillCanonBrand(b,cfg);
   const findSheet=name=>wb.SheetNames.find(n=>n.toLowerCase().indexOf(name)>-1);
   const grid=n=>n?XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''}):[];
-  const parseLines=nm=>{const rows=grid(findSheet(nm)).slice(1);const by={};for(const r of rows){if(!isDate(r[0]))continue;const date=pdate(r[0]);const brand=String(r[1]).trim();if(brand.toUpperCase()==='GRAND TOTAL'||!brand)continue;(by[date]=by[date]||{rows:[]}).rows.push({brand:canon(r[1]),courier:String(r[2]).trim(),shipments:parseInt(r[3])||0,amount:parseFloat(r[4])||0});}return by;};
+  const parseLines=nm=>{const rows=grid(findSheet(nm)).slice(1);const by={};for(const r of rows){if(!isDate(r[0]))continue;const date=pdate(r[0]);const brand=String(r[1]).trim();if(brand.toUpperCase()==='GRAND TOTAL'||!brand)continue;(by[date]=by[date]||{rows:[]}).rows.push({brand:canon(r[1]),courier:fulfillCanonCourier(r[2],cfg),shipments:parseInt(r[3])||0,amount:parseFloat(r[4])||0});}return by;};
   const disp=parseLines('dispatch'),ret=parseLines('return');
   return {dates:[...new Set(Object.keys(disp))].sort(),disp,ret};
 }
@@ -1837,6 +2224,11 @@ window.fulfillExport=function(){
 
 // The ONE definition of what the day's PDF carries (fulfillPdf and the
 // WhatsApp share both build from it, so the numbers cannot differ).
+// _dpTable (js/print-engine.js, not edited) never truncates, and a long courier overprints the Shipments digits, so names are
+// clamped here, only for the paper copy (the stored day is untouched).
+const FULFILL_PDF_BRAND_MAX=30, FULFILL_PDF_COURIER_MAX=14;
+function fulfillPdfClamp(t,max){const x=String(t==null?'':t);return x.length>max?x.slice(0,max-3)+'...':x;}
+function _fulfillPdfRows(rows){return (rows||[]).map(r=>Object.assign({},r,{brand:fulfillPdfClamp(r.brand,FULFILL_PDF_BRAND_MAX),courier:fulfillPdfClamp(r.courier,FULFILL_PDF_COURIER_MAX)}));}
 function _fulfillPdfData(r,date){
   return {
     documentType:'Daily Performance',
@@ -1845,8 +2237,8 @@ function _fulfillPdfData(r,date){
     dateLabel:_fulfillFmtDate(date),
     issuedDate:_fulfillFmtDate(date),
     issuedBy:r.enteredBy||r.updatedBy||'—',
-    dispatched:r.dispatched||[],
-    returns:r.returns||[],
+    dispatched:_fulfillPdfRows(r.dispatched),
+    returns:_fulfillPdfRows(r.returns),
     dispatchedTotal:r.dispatchedTotal||{shipments:0,amount:0},
     returnsTotal:r.returnsTotal||{shipments:0,amount:0},
     urduLevel:'minimal'

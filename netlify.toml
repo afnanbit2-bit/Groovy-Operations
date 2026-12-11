@@ -50,6 +50,12 @@
 [functions."postex-payments-background"]
   schedule = "0 3 * * *"
 
+# Daily 4am UTC = 9am PKT (after the 3am payments job) — re-checks the PostEx
+# status of our still-open parcels. DRY unless POSTEX_RECONCILE_WRITE=1; see
+# netlify/lib/postex-reconcile.js. Report: postex_sync_meta/reconcile_report.
+[functions."postex-reconcile-background"]
+  schedule = "0 4 * * *"
+
 # 1:30am UTC = 6:30am PKT — Marketing discount-code redemption rollup
 # (counts orders per code; see netlify/functions/marketing-code-rollup.js)
 [functions."marketing-code-rollup"]
