@@ -984,6 +984,11 @@ function _gpDash(v) {
    does not fit one page at the comfortable density a tighter tier is used. */
 const GP_PDF_ROLL_CODES_ONE_PAGE = 30; // above this many roll codes the roll list flows onto further pages
 const GP_PDF_ONE_PAGE_LINES = 10;   // a later phase reads this from Gate Pass settings
+// Gate Pass settings (js/gp-parties.js) may carry a different limit. Absent, unread or out of range: the constant above, exactly as before.
+function _gpOnePageLines() {
+  try { if (typeof gppPdfOnePageLines === 'function') { const n = gppPdfOnePageLines(); if (Number.isInteger(n) && n >= 1 && n <= 50) return n; } } catch (e) { /* use the constant */ }
+  return GP_PDF_ONE_PAGE_LINES;
+}
 const _GP_REASON_TXT = { process: 'For process', sale: 'Sale', return_vendor: 'Return to vendor', other: 'Other' };
 const _GP_TIERS = [
   { id: 'comfortable', fs: 10, rowH: 18, wrap: 3, det: 2, banner: 28, sigH: 72, gap: 10, caps: { all: 1e6, part: 2, size: 2, rem: 4 } },
@@ -1448,7 +1453,7 @@ function _renderGatePass(doc, data) {
   let plan = null;
   for (let i = 0; i < _GP_TIERS.length; i++) {
     plan = _gpPlan(doc, M, _GP_TIERS[i]);
-    if (M.lineCount > GP_PDF_ONE_PAGE_LINES || M.longRolls) { plan = _gpPlan(doc, M, _GP_TIERS[0]); break; }
+    if (M.lineCount > _gpOnePageLines() || M.longRolls) { plan = _gpPlan(doc, M, _GP_TIERS[0]); break; }
     if (plan.pages === 1 && plan.fits) break;
   }
   plan.ops.forEach((ops, p) => {

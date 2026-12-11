@@ -1432,7 +1432,45 @@ async function _wrtFragment(o){
   need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the warehouse returns fragment does not contain "'+x+'", so it would measure the wrong page');});
   return o.widths?{html,widths:o.widths}:{html};
 }
+
+// Gate Pass Phase 6: Parties and Settings (js/gp-parties.js). The REAL renderers over the real gp-core, fake party names (one hostile, one very long).
+function _gppFragment(kind){
+  const day=n=>new Date(Date.now()+5*3600000-n*86400000).toISOString().slice(0,10);
+  const P=(id,dest,ago,o)=>Object.assign({id,dest,date:day(ago),gpType:'garments',gpReason:'process',expectReturn:true,totalUnits:120,ts:Date.now()-ago*86400000,article:'Straight Leg Raw Black 2K27',name:'Abbas',issuer:'Abbas'},o||{});
+  const LONG='Al-Mukarram Brothers Embroidery and Finishing Works (Private) Limited, Industrial Estate Phase Two';
+  const passes=[P('GP-101','Mill A',40,{expectedBack:day(33)}),P('GP-102','Mill A',12,{totalUnits:75}),P('GP-103','MILL A',60,{expectReturn:false}),P('GP-104','Mill A',20,{gpType:'fabric',fabricQty:48.5,fabricUnit:'kg',expectedBack:day(5)}),
+    P('GP-105','Kilo Works',3),P('GP-106',LONG,9),P('GP-107','<img src=x onerror=alert(1)>',2),P('GP-108','Shopper',4,{gpReason:'sale',sale:true,expectReturn:false}),P('GP-109','Lima Traders',15,{totalUnits:60}),P('GP-110','Quiet Mills',90,{expectReturn:false})];
+  const parties=[{key:'kilo_works',name:'Kilo Works',aliases:['Kilo'],contact:'A contact person with a long name that must wrap',phone:'0300 0000000',address:'Plot 12, Industrial Area, a very long address line that has to wrap inside its cell on a phone',processTypes:['dyeing','wash'],notes:'Pays on time. Call before sending.',expectedBackDays:14,active:true,createdBy:'abbas',createdAt:1,updatedBy:'abbas',updatedAt:1,rev:1},
+    {key:'quiet_mills',name:'Quiet Mills',aliases:[],contact:'',phone:'',address:'',processTypes:[],notes:'',expectedBackDays:null,active:false,createdBy:'abbas',createdAt:1,updatedBy:'abbas',updatedAt:1,rev:1}];
+  const who=kind==='settings'||kind==='settings-bad'?{uid:'u1',u:'afnan',name:'Afnan',role:'owner'}:{uid:'u0',u:'abbas',name:'Abbas',role:'worker'};
+  const app=loadApp({files:['js/gp-core.js','js/gatepass.js','js/gp-parties.js'],currentPage:'gatepass',session:who,globals:{db:{},allPasses:passes,allReturns:[{id:'RET-1',gpNum:'GP-101',returnedQty:40,date:day(10),unit:'pcs',status:'Incomplete Lot',ts:Date.now()-10*86400000}],allGPEditRequests:[],allFabricIn:[],allFabricInventory:[],allFabricMovements:[],gpActiveTab:'parties',gpPage:1,gpRowIdx:0,_posLoadFailed:[]}});
+  app.run('_gpp.parties='+JSON.stringify(parties)+';_gpp.settingsLoaded=true;_gpp.settingsDoc=null;1');
+  if(kind==='list')app.run("_gpp.customers=true;_gpp.filter='all';gppPaint();1");
+  else if(kind==='error')app.run("_gpp.parties=null;_gpp.partiesErr=_gppReadErr('gp_parties',{code:'permission-denied'});_gpp.settingsLoaded=false;_gpp.settingsErr=_gppReadErr('gp_settings',{code:'permission-denied'});gppPaint();1");
+  else if(kind==='party-derived')app.run("_gpp.view='party';_gpp.key='mill_a';gppPaint();1");
+  else if(kind==='party-saved')app.run("_gpp.view='party';_gpp.key='kilo_works';gppPaint();1");
+  else if(kind==='party-long')app.run("_gpp.view='party';_gpp.key=gpcPartyKey("+JSON.stringify(LONG)+");gppPaint();1");
+  else if(kind==='form')app.run("_gpp.view='party';_gpp.key='mill_a';window.gppEdit();_gpp.form.name='';_gpp.form.phone='call me';_gpp.errors={name:'A name is needed.',phone:'Digits, spaces, + ( ) and - only.'};_gpp.msg='Check the highlighted fields.';_gpp.msgErr=true;gppPaint();1");
+  else if(kind==='settings'||kind==='settings-bad'){
+    app.run("_gpp.settingsDoc={schema:1,rev:3,expectedBackDays:30,units:['pcs','m'],updatedBy:'mustafa',updatedAt:1,log:[{at:Date.now(),by:'mustafa',byName:'Mustafa',reason:'Washing jobs now take longer than a month, so a longer default.',fields:['expectedBackDays','units'],rev:3},{at:Date.now()-86400000*3,by:'afnan',byName:'Afnan',reason:'first change',fields:['pdfOnePageLines'],rev:2}]};_gpp.view='settings';gppPaint();1");
+    if(kind==='settings-bad')app.run("_gpp.sform={reason:''};_gpp.errors={units:'Between 1 and 8 short units (up to 10 letters or digits each), no repeats.',reason:'Give a reason of 3 or more characters.'};_gpp.msg='Check the highlighted fields.';_gpp.msgErr=true;gppPaint();1");
+  }
+  const html=app.el('gp-tab-content').innerHTML;
+  const need={list:['Not set up yet','Customer','Inactive','overdue','Mill A'],error:['Could not read gp_parties','Retry','Mill A'],'party-derived':['Set up this party','Still out','All passes','Overdue'],'party-saved':['Edit details','tel:','Expected back','Returns (0)'],
+    'party-long':['Still out','Set up this party'],form:['Set up party','A name is needed.','Save party','Active'],settings:['Back to default','Reason for this change','Recent changes','Changed'],'settings-bad':['Back to default','Give a reason of 3 or more characters.']}[kind];
+  need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass parties fragment ("'+kind+'") does not contain "'+x+'", so it would measure the wrong page');});
+  return '<div id="gp-tab-content">'+html+'</div>';
+}
+
 const FRAGMENTS={
+  'gate pass parties — the directory (derived, saved, inactive, customer, overdue, a hostile and a very long name)':()=>_gppFragment('list'),
+  'gate pass parties — a failed read is named (and the derived list stays)':()=>_gppFragment('error'),
+  'gate pass parties — a party with no saved record (set up offered)':()=>_gppFragment('party-derived'),
+  'gate pass parties — a saved party (details, tel link, returns)':()=>_gppFragment('party-saved'),
+  'gate pass parties — a very long party name':()=>_gppFragment('party-long'),
+  'gate pass parties — the edit form with errors':()=>_gppFragment('form'),
+  'gate pass settings — the page with a log and a changed value':()=>_gppFragment('settings'),
+  'gate pass settings — a refused save (errors shown)':()=>_gppFragment('settings-bad'),
   // Courier Performance > Settings (js/fulfillment.js): both lists with an active, an archived, a brand-new and a long-named row, and the
   // inline "Delete this row?" strip armed on one. The REAL _renderFulfillSettings over the real working-copy handlers.
   'courier performance — the Settings tab (rows, archived, delete confirm, preview)':()=>{
