@@ -13,7 +13,7 @@ module.exports=async function(){
     allPasses:[mk('GP-132','ASDASD','Wash House',1),mk('GP-134','GSO006 — Aim Shorts | Black','Dye <b>Co</b>',2),
                mk('GP-113','Tee','Stitch',3),mk('GP-140','Done','X',4)]
   }});
-  a.run('allReturns.push({gpNum:"GP-140",returnedQty:10})');   // GP-140 is fully back: not outstanding
+  a.run('allReturns.push({gpNum:"GP-140",returnedQty:10,unit:"pcs"})');   // GP-140 is fully back: not outstanding
   a.el('gp-ret-form-card').scrollIntoView=()=>{};
   const host=()=>a.el('gp-outstanding').innerHTML;
   const ids=()=>(host().match(/GP-\d+(?=<\/span>)/g)||[]);

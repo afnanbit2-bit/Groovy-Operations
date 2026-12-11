@@ -1,0 +1,131 @@
+{
+ "fabric": {
+  "counters/main": {
+   "pos": 3,
+   "gatepasses": 5,
+   "bundles": 2,
+   "fabricin": 5,
+   "returns": 12
+  },
+  "fabric_inventory/jersey__220gsm__black": {
+   "key": "jersey__220gsm__black",
+   "fabType": "Jersey",
+   "gsm": 220,
+   "color": "Black",
+   "unit": "kg",
+   "rolls": [
+    {
+     "rollCode": "RET-GP-010-R1",
+     "weight": 20,
+     "gsm": 220,
+     "unit": "kg",
+     "status": "in_stock",
+     "sourceFabId": "GP-010",
+     "addedAt": 1791709200000,
+     "addedBy": "Afnan"
+    }
+   ],
+   "totalWeight": 20,
+   "reservedWeight": 0,
+   "rollsCount": 1,
+   "reservedCount": 0,
+   "lastMovementAt": 1791709200000
+  },
+  "fabric_movements/auto1": {
+   "id": "auto1",
+   "ts": 1791709200000,
+   "type": "in",
+   "subtype": "receipt",
+   "fabType": "Jersey",
+   "gsm": 220,
+   "color": "Black",
+   "unit": "kg",
+   "qty": 20,
+   "rollCodes": [
+    "RET-GP-010-R1"
+   ],
+   "sourceCollection": "gatepasses",
+   "sourceId": "GP-010",
+   "by": "Afnan",
+   "note": "Returned from Dyer · GP-010"
+  },
+  "gatepasses/GP-010": {
+   "id": "GP-010",
+   "ts": 1,
+   "gpType": "fabric",
+   "fabricType": "Jersey",
+   "fabricGsm": 220,
+   "fabricColor": "Black",
+   "fabricUnit": "kg",
+   "fabricQty": 50,
+   "dest": "Dyer",
+   "article": "Jersey",
+   "gpReason": "process",
+   "expectReturn": true,
+   "date": "2026-10-01",
+   "returnedQty": 20,
+   "returnStatus": "Partial",
+   "closedAt": null
+  },
+  "returns/RET-012": {
+   "id": "RET-012",
+   "ts": 1791709200000,
+   "gpNum": "GP-010",
+   "vendor": "Dyer",
+   "article": "Jersey",
+   "unit": "kg",
+   "sentQty": 50,
+   "returnedQty": 20,
+   "cumulative": 20,
+   "shortage": 30,
+   "status": "Partial",
+   "date": "2026-10-11",
+   "receivedBy": "Afnan",
+   "notes": "first"
+  }
+ },
+ "fabric_toasts": [
+  "RET-012 saved ✓ · Partial"
+ ],
+ "garments": {
+  "counters/main": {
+   "pos": 3,
+   "gatepasses": 5,
+   "bundles": 2,
+   "fabricin": 5,
+   "returns": 12
+  },
+  "gatepasses/GP-004": {
+   "id": "GP-004",
+   "ts": 1,
+   "gpType": "garments",
+   "dest": "Vendor X",
+   "article": "Tee",
+   "totalUnits": 100,
+   "expectReturn": true,
+   "date": "2026-10-01",
+   "returnedQty": 40,
+   "returnStatus": "Partial",
+   "closedAt": null
+  },
+  "returns/RET-012": {
+   "id": "RET-012",
+   "ts": 1791709200000,
+   "gpNum": "GP-004",
+   "vendor": "Vendor X",
+   "article": "Tee",
+   "unit": "pcs",
+   "sentQty": 100,
+   "returnedQty": 40,
+   "cumulative": 40,
+   "shortage": 60,
+   "status": "Partial",
+   "date": "2026-10-11",
+   "receivedBy": "Afnan",
+   "notes": "first"
+  }
+ },
+ "garments_toasts": [
+  "RET-012 saved ✓ · Partial"
+ ]
+}
