@@ -486,6 +486,8 @@ module.exports=async function(){
     const idx=fsx.readFileSync(path.join(ROOT,'index.html'),'utf8');
     const sw=fsx.readFileSync(path.join(ROOT,'sw.js'),'utf8');
     s.ok('no UTC day slice anywhere in the gate pass files',!/toISOString\(\)\s*\.\s*(slice|split)/.test(gp.split('\n').filter(l=>!/^\s*\/\//.test(l)).join('\n'))&&(gl.match(/toISOString\(\)\.slice\(0,10\)/g)||[]).length===2,String((gl.match(/toISOString\(\)\.slice\(0,10\)/g)||[]).length));
+    const gpp=fsx.readFileSync(path.join(ROOT,'js/gp-parties.js'),'utf8');
+    s.ok('the settings change log (Stage 6) shows the PKT day of a change, not the UTC day',/gplDayOfMs\(x\.at \|\| 0\)/.test(gpp));
     s.ok('the form no longer reads the device clock for its default time',!/new Date\(\)\.toTimeString\(\)/.test(gp.replace(/typeof gplTimePkt==='function'\?gplTimePkt\(\):new Date\(\)\.toTimeString\(\)\.slice\(0,5\)/,'')));
     const loads=(gp.match(/await loadData\(\)/g)||[]);
     const guarded=(gp.match(/if\(!\(typeof gplAfterIssue==='function'[^\n]*\)\)await loadData\(\)/g)||[]);
