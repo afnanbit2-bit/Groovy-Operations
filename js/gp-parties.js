@@ -359,7 +359,7 @@ function _gppSettingsHtml() {
     + '<div class="gpp-field"><label for="gpp-s-reason">Reason for this change (required)</label><textarea id="gpp-s-reason" class="gpp-input" rows="2" maxlength="500" aria-label="Reason for this change">' + _gppEsc(f.reason || '') + '</textarea>' + (_gpp.errors && _gpp.errors.reason ? '<div class="gpp-err" role="alert">' + _gppEsc(_gpp.errors.reason) + '</div>' : '') + '</div>'
     + '<div class="gpp-actions"><button type="button" class="gpp-btn primary" ' + (_gpp.busy ? 'disabled' : '') + ' onclick="window.gppSaveSettingsForm()">' + (_gpp.busy ? 'Saving…' : 'Save settings') + '</button></div>'
     + '<div class="gpp-h">Recent changes' + (doc0 ? ' (revision ' + (doc0.rev || 0) + ')' : '') + '</div>'
-    + (log.length ? '<div class="gpp-list">' + log.map(x => '<div class="gpp-line"><span>' + _gppEsc(new Date(x.at || 0).toISOString().slice(0, 10)) + ' · ' + _gppEsc(x.byName || x.by || '') + ' · ' + _gppEsc((x.fields || []).join(', ')) + '</span><span class="gpp-sub">' + _gppEsc(x.reason || '') + '</span></div>').join('') + '</div>' : '<div class="gpp-empty">No change has been saved. The built-in defaults are in use.</div>')
+    + (log.length ? '<div class="gpp-list">' + log.map(x => '<div class="gpp-line"><span>' + _gppEsc(typeof gplDayOfMs === 'function' ? gplDayOfMs(x.at || 0) : new Date(x.at || 0).toISOString().slice(0, 10)) + ' · ' + _gppEsc(x.byName || x.by || '') + ' · ' + _gppEsc((x.fields || []).join(', ')) + '</span><span class="gpp-sub">' + _gppEsc(x.reason || '') + '</span></div>').join('') + '</div>' : '<div class="gpp-empty">No change has been saved. The built-in defaults are in use.</div>')
     + '</div>';
 }
 // "key=label" pairs and comma lists back into values for gpcSettingsClean.

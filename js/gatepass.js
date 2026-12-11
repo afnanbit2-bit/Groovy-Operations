@@ -38,6 +38,7 @@ function _gpCanManage(){
 }
 const GP_RET_TOL={kg:0.02,pcs:0.01,qty:0};   // ±2% wash/dye · ±1% garments · exact items
 let _gpType='garments',_gpReason='',_gpWillBack='',_gpItemIdx=0,_gpRetSelGp=null,_gpRetFind='';
+let _gpOutMax=50,_gpRetMax=50;   // Stage 5: the Returns tab draws 50 cards / history rows, then "Show more"
 // The LOCAL calendar day (YYYY-MM-DD) — the same convention as _fabRegDayStr
 // (js/fabric.js) and _tbDay (js/theboard.js). NEVER use
 // toISOString().split('T')[0] for a day this file writes: it is UTC, and in
@@ -46,6 +47,9 @@ let _gpType='garments',_gpReason='',_gpWillBack='',_gpItemIdx=0,_gpRetSelGp=null
 function _gpDayStr(d){
   const t=(d instanceof Date)?d:(d==null||d===''?new Date():new Date(d));
   if(isNaN(t.getTime()))return'';
+  // Stage 5: the PKT day (js/gp-load.js), not the device's. The fallback below is the old
+  // local-day code, kept only for a build without that file.
+  if(typeof gplDayOfMs==='function')return gplDayOfMs(t.getTime());
   const p=n=>String(n).padStart(2,'0');
   return t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate());
 }
@@ -143,7 +147,11 @@ function _gpBackState(p,back){
   return{sent,tol,back:b,lo,hi,over,full,status:over?'Overage':(full?'Complete':(b>0?'Partial':'Open')),outstanding:_gpRound2(sent-b)};
 }
 function _gpDaysOut(p){const t=p.ts||0;if(!t)return 0;return Math.floor((Date.now()-t)/86400000);}
-function _gpIsOverdue(p){if(!p.expectedBack)return false;const d=new Date(p.expectedBack+'T23:59:59');return Date.now()>d.getTime();}
+function _gpIsOverdue(p){
+  if(!p.expectedBack)return false;
+  if(typeof gplIsOverdue==='function')return gplIsOverdue(p.expectedBack);   // Stage 5: expected-back day is before today in PKT
+  const d=new Date(p.expectedBack+'T23:59:59');return Date.now()>d.getTime();
+}
 // A pass is "outstanding" when it expects a return and isn't fully back yet.
 function _gpIsOutstanding(p){
   if(!p.expectReturn)return false;
@@ -425,7 +433,7 @@ window.filterGPArticle=function(q){
 
 function renderGatePass(){
   if(typeof gppBoot==='function')gppBoot();   // Phase 6: reads gp_settings in the background (PDF one-page limit)
-  return`<div class="page-head"><div class="page-title">Gate Pass</div></div>
+  return`<div class="page-head"><div class="page-title">Gate Pass</div><div id="gp-fresh" class="gpl-fresh">${typeof gplStripHtml==='function'?gplStripHtml():''}</div></div>
   <div id="gp-pending-approvals">${_renderGPPendingApprovals()}</div>
   <div class="gp-tabs">
     <button class="gp-tab" id="gptab-outward" onclick="window.switchGPTab('outward')">Outward</button>
@@ -433,7 +441,7 @@ function renderGatePass(){
     <button class="gp-tab" id="gptab-registry" onclick="window.switchGPTab('registry')">Registry</button>
     ${typeof gppRenderTab==='function'?'<button class="gp-tab" id="gptab-parties" onclick="window.switchGPTab(\'parties\')">Parties</button>':''}
   </div>
-  <div id="gp-tab-content"></div>`;
+  <div id="gp-tab-content"><div id="gp-pane-outward" class="gp-pane"></div><div id="gp-pane-returns" class="gp-pane" style="display:none"></div><div id="gp-pane-registry" class="gp-pane" style="display:none"></div><div id="gp-pane-other" class="gp-pane" style="display:none"></div></div>`;
 }
 
 function renderOutward(){
@@ -472,7 +480,7 @@ function renderOutward(){
         <input id="gp-dest" placeholder="Or type destination…">
       </div>
       <div class="field"><label>Purpose</label><input id="gp-purpose" placeholder="Reason for dispatch"></div>
-      <div class="field"><label>Time</label><input id="gp-time" type="time" value="${new Date().toTimeString().slice(0,5)}"></div>
+      <div class="field"><label>Time</label><input id="gp-time" type="time" value="${typeof gplTimePkt==='function'?gplTimePkt():new Date().toTimeString().slice(0,5)}"></div>
       <div class="field" id="gp-vendor-field" style="display:none;grid-column:1/-1"><label>Purchased from — vendor to return to *</label><input id="gp-src-vendor" placeholder="Auto-suggested from the fabric's receipt — e.g. Gul Enterprises"></div>
       <div class="field" id="gp-expback-field" style="display:none"><label>Expected back by</label><input id="gp-exp-back" type="date">
         <div style="font-size:11px;color:var(--muted);margin-top:3px">Flags the pass overdue if it hasn't fully returned by this date.</div></div>
@@ -562,7 +570,7 @@ function _gpRenderOutstandingList(){
   if(!all.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">Nothing outstanding: every pass that expects a return is back.</div>';return;}
   const open=all.filter(p=>_gpRetMatches(p,_gpRetFind));
   if(!open.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">No pass matches “'+_gpEsc(String(_gpRetFind||'').trim())+'”.</div>';return;}
-  host.innerHTML=open.map(p=>{
+  host.innerHTML=open.slice(0,_gpOutMax).map(p=>{
     const unit=_gpRetUnitKey(p),sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(p.id),bal=+(sent-back).toFixed(2);
     const st=_gpReturnStatus(p);
     const stColor=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');
@@ -581,8 +589,9 @@ function _gpRenderOutstandingList(){
       <div style="height:7px;border-radius:5px;background:var(--soft);overflow:hidden;margin-top:8px"><div style="height:100%;width:${pct}%;background:var(--accent-success)"></div></div>
       ${_gpActionsHtml(p)}
     </div>`;
-  }).join('');
+  }).join('')+(open.length>_gpOutMax?`<div style="text-align:center;padding:6px 0 2px"><button type="button" class="btn-outline" style="min-height:40px;padding:8px 16px" onclick="window.gpOutMore()">Show more (${open.length-_gpOutMax} more of ${open.length})</button></div>`:'');
 }
+window.gpOutMore=function(){_gpOutMax+=50;_gpRenderOutstandingList();};
 // Search on the Returns tab. "GP-132", "gp132", "GP 132", "132" and "13" all find GP-132;
 // the party / article text on the card is matched too. Case, spaces and dashes are ignored.
 function _gpRetNorm(s){return String(s==null?'':s).toLowerCase().replace(/[\s\-_]+/g,'');}
@@ -746,7 +755,7 @@ let _gpRegTo2=null;
 window.gpRegSearch=function(v){_gpRegQ=v||'';_gpRegPage=1;clearTimeout(_gpRegTo2);_gpRegTo2=setTimeout(()=>{_gpRegRender();const i=document.getElementById('gp-reg-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},160);};
 window.gpRegSet=function(k,v){if(k==='type')_gpRegType=v;else if(k==='reason')_gpRegReason=v;else if(k==='issuer')_gpRegIssuer=v;else if(k==='from')_gpRegFrom=v;else if(k==='to')_gpRegTo=v;else if(k==='per')_gpRegPer=parseInt(v)||25;_gpRegPage=1;_gpRegRender();};
 window.gpRegGoto=function(n){_gpRegPage=Math.max(1,n);_gpRegRender();};
-window.gpRegClear=function(){_gpRegQ='';_gpRegType='all';_gpRegReason='all';_gpRegIssuer='all';_gpRegFrom='';_gpRegTo='';_gpRegPage=1;const el=document.getElementById('gp-tab-content');if(el){el.innerHTML=renderGPRegistry();_gpRegRender();}};
+window.gpRegClear=function(){_gpRegQ='';_gpRegType='all';_gpRegReason='all';_gpRegIssuer='all';_gpRegFrom='';_gpRegTo='';_gpRegPage=1;const el=document.getElementById('gp-pane-registry')||document.getElementById('gp-tab-content');if(el){el.innerHTML=renderGPRegistry();_gpRegRender();}};
 window.gpRegExport=function(){
   const rows=_gpRegFiltered();
   if(!rows.length){showToast('Nothing to export.',true);return;}
@@ -874,7 +883,7 @@ function _gpApplyReasonFields(){
   if(exp){
     exp.style.display=(_gpWillBack==='yes')?'block':'none';
     const inp=document.getElementById('gp-exp-back');
-    if(inp&&_gpWillBack==='yes'&&!inp.value){const d=new Date();d.setDate(d.getDate()+7);inp.value=_gpDayStr(d);}
+    if(inp&&_gpWillBack==='yes'&&!inp.value){if(typeof gplAddDays==='function')inp.value=gplAddDays(_gpDayStr(),7);else{const d=new Date();d.setDate(d.getDate()+7);inp.value=_gpDayStr(d);}}
   }
   const showSale=(_gpReason==='sale');
   if(sale){sale.style.display=showSale?'block':'none';if(showSale)_gpPopulateSaleAccounts();}
@@ -1109,13 +1118,16 @@ async function _gpSubmitRun(){
       try{
         if(typeof acctPostSale==='function'){
           const row=await acctPostSale({account:saleObj.account,amount:saleObj.amount,customer:saleObj.customer,ref:gpId,note:`${article} · ${_gpUnitNorm(saleObj.unit)==='kg'?(payload.fabricQty||0)+' kg':(payload.totalUnits||0)+' pcs'} @ ₨${saleObj.rate}`,date:baseFields.date||''});
-          if(row&&row._id)await updateDoc(doc(db,'gatepasses',gpId),{cashLedgerId:row._id});
+          if(row&&row._id){await updateDoc(doc(db,'gatepasses',gpId),{cashLedgerId:row._id});payload.cashLedgerId=row._id;}
           else showToast('Pass saved — record the sale in Store Accounts (it was not posted).',true);
         }else showToast('Pass saved — Store Accounts is not loaded, record the sale there.',true);
       }catch(e){showToast('Pass saved, but the sale was not posted to Accounts: '+e.message,true);}
     }
     await logActivity('Gate pass issued',`${gpId} — ${article} · ${GP_REASON_LABEL[reason]||reason} → ${destFinal}${kind==='fabric'?' (fabric · '+_gpOutwardFabRolls.length+' rolls)':''}${isSale?' · sale Rs '+(saleObj?saleObj.amount:0):''}`);
-    await loadData();
+    // Stage 5: no loadData() here. The pass is already in hand (the transaction returned the record it
+    // wrote) and the fabric engine has patched the stock it changed, so re-reading seven collections
+    // (2,251 documents) bought nothing. Fallback to the old reload only if the helper is missing.
+    if(!(typeof gplAfterIssue==='function'&&gplAfterIssue(payload)))await loadData();
     if(isSale&&typeof window.generateGPPdf==='function'){showToast(gpId+' issued ✓ · printing bill');window.generateGPPdf(gpId);}
     else showToast(gpId+' issued ✓');
     window.showPage('gatepass');
@@ -1127,26 +1139,41 @@ window.switchGPTab=function(tab){
   gpActiveTab=tab;
   document.querySelectorAll('.gp-tab').forEach(t=>t.classList.remove('active'));
   document.getElementById('gptab-'+tab)?.classList.add('active');
-  const el=document.getElementById('gp-tab-content');
-  if(!el)return;
+  const host=document.getElementById('gp-tab-content');
+  if(!host)return;
+  // Stage 5 (js/gp-load.js): each tab keeps its own pane. A tab already built is only shown again
+  // (mode 'show'); when the data changed since it was built it is refreshed ('refresh'); a tab
+  // that has never been opened is built ('build'). Without that file every call builds, as before.
+  const pe=typeof gplPaneEnter==='function'?gplPaneEnter(tab):null;
+  const el=pe?pe.el:host,mode=pe?pe.mode:'build';
   if(tab==='outward'){
-    gpRowIdx=0;
-    _gpWillBack='';_gpReason='';   // every new pass starts with no choice made
-    el.innerHTML=renderOutward();
-    _gpSizes=['XS','S','M','L','XL','2XL'].map(s=>({size:s,bundles:''}));_gpRenderSizes();
-    window.onGPTypeChange();
-    renderGPPage();
+    if(mode==='build'){
+      gpRowIdx=0;
+      _gpWillBack='';_gpReason='';   // every new pass starts with no choice made
+      el.innerHTML=renderOutward();
+      _gpSizes=['XS','S','M','L','XL','2XL'].map(s=>({size:s,bundles:''}));_gpRenderSizes();
+      window.onGPTypeChange();
+      renderGPPage();
+    }else if(mode==='refresh'){
+      renderGPPage();   // the form (and what is typed in it) is left alone; only the list moved
+    }
   }else if(tab==='returns'){
-    _gpRetSelGp=null;_gpRetFind='';_gpAct=null;_gpNtOpen=false;_gpNtMax=25;
-    el.innerHTML=renderReturnsTab();
-    _gpRenderOutstanding();
-    renderReturnsList();
+    if(mode!=='show'){
+      _gpRetSelGp=null;_gpRetFind='';_gpAct=null;_gpNtOpen=false;_gpNtMax=25;_gpOutMax=50;_gpRetMax=50;
+      el.innerHTML=renderReturnsTab();
+      _gpRenderOutstanding();
+      renderReturnsList();
+    }
   }else if(tab==='registry'){
-    el.innerHTML=renderGPRegistry();
-    _gpRegRender();
+    if(mode!=='show'){
+      el.innerHTML=renderGPRegistry();
+      _gpRegRender();
+    }
   }else if(tab==='parties'&&typeof gppRenderTab==='function'){
     gppRenderTab(el);
   }
+  if(pe)pe.commit();
+  if(typeof gplTabShown==='function')gplTabShown(tab);
 };
 
 // ── Returns: record, edit, void (Stage 4, Dec 2026) ─────────────────────────
@@ -1440,7 +1467,8 @@ function renderReturnsList(){
   const failed=_gpLoadFailedNames(['returns']);
   if(failed.length){body.innerHTML=_gpLoadErrorHtml(failed);return;}
   if(!allReturns.length){body.innerHTML='<div class="empty">No returns yet.</div>';return;}
-  const sorted=[...allReturns].sort((a,b)=>(b.ts||0)-(a.ts||0));
+  const sortedAll=[...allReturns].sort((a,b)=>(b.ts||0)-(a.ts||0));
+  const sorted=sortedAll.slice(0,_gpRetMax);   // Stage 5: 50 rows, then "Show more"
   const owner=_gpIsOwnerUser();
   const chip=(t,tone)=>`<span class="gp-ret-chip" style="display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;background:${tone==='bad'?'var(--accent-urgent-soft)':'var(--surface-2)'};color:${tone==='bad'?'var(--accent-urgent)':'var(--muted)'}">${t}</span>`;
   const note=`<div class="gp-ret-note" style="font-size:12.5px;color:var(--muted);line-height:1.45;margin-bottom:8px">${owner?'You can edit or void a return. A voided return stays on file, struck through, and stops counting.':'Anyone can record a return. Only Afnan and Ammar can edit or void one: ask an owner if a return is wrong.'}</div>`;
@@ -1482,7 +1510,8 @@ function renderReturnsList(){
         ${btns}
       </div>
     </div>`;
-  }).join('');}
+  }).join('')+(sortedAll.length>_gpRetMax?`<div style="text-align:center;padding:10px 0 2px"><button type="button" class="btn-outline" style="min-height:40px;padding:8px 16px" onclick="window.gpRetMore()">Show more (${sortedAll.length-_gpRetMax} more of ${sortedAll.length})</button></div>`:'');}
+window.gpRetMore=function(){_gpRetMax+=50;renderReturnsList();};
 
 // Fabric inventory engine — one operation per call. Recomputes totals from the
 // roll array (self-correcting). Operations: addRolls (receipt) · removeRollCodes

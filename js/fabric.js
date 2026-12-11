@@ -1570,8 +1570,10 @@ let _fabTagWork={id:null,incomplete:false,labels:[],colorIdx:null,_pendingText:'
 // Local YYYY-MM-DD. Not toISOString(), which is UTC — in PKT (UTC+5) that
 // names the previous day for anything before 5am.
 function _fabRegDayStr(d){const p=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;}
-// Today as the LOCAL (PKT) day — what every date this file WRITES defaults to.
-function _fabToday(){return _fabRegDayStr(new Date());}
+// Today as the PKT day — what every date this file WRITES defaults to. Gate Pass Stage 5: the PKT
+// day itself (js/gp-load.js), not the device's local day, so a phone set to another zone cannot write
+// the wrong day onto a fabric issue (which is a gate pass). Fallback = the old local day.
+function _fabToday(){return typeof gplTodayPkt==='function'?gplTodayPkt():_fabRegDayStr(new Date());}
 // Units. Metres were saved as 'm' (receipts, stock buckets) and 'meters' (gate
 // passes, and any issue taken from an 'm' bucket) — and 'meter/metre/metres'
 // can turn up by hand. This is the ONE reader: every spelling of metres → 'm',
