@@ -18,8 +18,26 @@ const GP_REASON_OPTS={
   item:[['process','Sent out (repair) — expect return'],['other','Permanent out']]
 };
 const GP_REASON_LABEL={process:'For process',return_vendor:'Return to vendor',sale:'Sale',other:'Other'};
+// "Will this come back?" is the FIRST, required choice on the Outward form (Phase 1,
+// Dec 2026). The reason chips depend on it: a sale never comes back, a process always
+// does, the rest are the person's choice. expectReturn is SET from this choice, never
+// inferred from the reason (GP-300: reason "Other", purpose DYING, never returnable).
+const GP_WILL_OPTS=[['yes','Will come back'],['no','Will not come back']];
+const GP_REASON_BY_WILL={
+  garments:{yes:[['process','For process (wash / dye / stitch / print)'],['other','Other, will come back']],no:[['sale','Sale'],['other','Other, will not come back']]},
+  fabric:{yes:[['process','For process (wash / dye)'],['other','Other, will come back']],no:[['return_vendor','Return to vendor'],['sale','Sale, walk-in'],['other','Other, will not come back']]},
+  item:{yes:[['process','Sent out (repair)'],['other','Other, will come back']],no:[['other','Permanent out']]}
+};
+// The people who may CLOSE SHORT, REOPEN, EDIT and turn return tracking ON for a
+// pass (owner decision, Dec 2026): by USERNAME, never role-wide (Arfat shares
+// Mustafa's manager role and gets none of it). Creating a pass needs no list.
+// App-side only: firestore.rules does not enforce it yet.
+const GP_MANAGE_USERS=['afnan','ammar','mustafa','abbas'];
+function _gpCanManage(){
+  try{const u=(typeof session!=='undefined'&&session&&session.u)?String(session.u).trim().toLowerCase():'';return !!u&&GP_MANAGE_USERS.indexOf(u)>=0;}catch(e){return false;}
+}
 const GP_RET_TOL={kg:0.02,pcs:0.01,qty:0};   // ±2% wash/dye · ±1% garments · exact items
-let _gpType='garments',_gpReason='other',_gpItemIdx=0,_gpRetSelGp=null,_gpRetFind='';
+let _gpType='garments',_gpReason='',_gpWillBack='',_gpItemIdx=0,_gpRetSelGp=null,_gpRetFind='';
 // The LOCAL calendar day (YYYY-MM-DD) — the same convention as _fabRegDayStr
 // (js/fabric.js) and _tbDay (js/theboard.js). NEVER use
 // toISOString().split('T')[0] for a day this file writes: it is UTC, and in
@@ -108,6 +126,236 @@ function _gpReturnStatus(p){
   return'Open';
 }
 
+// ════════════════════════════════════════════════════════════════════════
+//  Returnability (Phase 1, Dec 2026) — why a pass is or is not waiting for a
+//  return, the "Not tracked" list, and the manager-only actions on a pass:
+//  Track return · Close short · Reopen. Everything here is ADDITIVE (new
+//  optional fields willComeBack, trackedAt/By, closedShort, closedBy,
+//  closeReason, reopenedAt/By, reopenReason, rev, log[]); nothing is rewritten
+//  on load and no pass changes unless a person presses a button.
+//  The gate is app-side only (_gpCanManage): firestore.rules is NOT changed.
+// ════════════════════════════════════════════════════════════════════════
+const GP_PROCESS_RE=/\b(?:dy(?:e|ing|eing)\w*|emb\w*|wash\w*|stitch\w*|print\w*|stone\w*|grind\w*|sublim\w*)/i;
+function _gpSafeId(id){return String(id==null?'':id).replace(/[^A-Za-z0-9_-]/g,'');}
+// A pass issued to a PO from the Fabric page (cutting issue): never tracked for return.
+function _gpIsFabricIssue(p){return !!p&&p.gpType==='fabric'&&(!!p.poId||Array.isArray(p.fabrics));}
+// Does the typed purpose read like process work (dyeing, embroidery, wash, stitch ...)?
+function gpLooksLikeProcess(p){return !!p&&GP_PROCESS_RE.test(String(p.purpose||'')+' '+String(p.processKind||''));}
+function _gpFmtQ(n){return String(+(+n||0).toFixed(2));}
+// ONE explanation of the pass's return state, from the same fields the Returns tab
+// reads. back = what _gpReturnedSoFar says (the caller may pass the live figure).
+// {code,text,canTrack,canReopen}. 'outstanding' means it IS waiting for a return.
+function gpWhyNotOutstanding(p,backIn){
+  const out=(code,text,x)=>Object.assign({code,text,canTrack:false,canReopen:false},x||{});
+  if(!p)return out('missing','Pass not found.');
+  const sent=_gpSentQtyForPass(p),tol=_gpTolFor(p);
+  const back=(typeof backIn==='number')?backIn:_gpReturnedSoFar(p.id);
+  const uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);
+  const of=_gpFmtQ(back)+' of '+_gpFmtQ(sent)+' '+uL;
+  if(p.cancelled)return out('cancelled','Cancelled.');
+  if(p.sale)return out('sale','Sale: the goods are not expected back.');
+  if(_gpIsFabricIssue(p))return out('fabric-issue','Fabric issued to a PO: not tracked for return.');
+  if(sent<=0){
+    if(p.gpType==='item')return out('no-returnable','No returnable items on this pass.');
+    return out('zero-qty','Sent quantity is 0.');
+  }
+  if(p.expectReturn){
+    if(back>=sent-tol)return out('returned','Fully returned: back '+of+'.');
+    return out('outstanding','Waiting for a return: back '+of+'.');
+  }
+  if(p.closedShort){
+    const when=p.closedAt?_gpDayStr(p.closedAt):'';
+    const who=p.closedByName||p.closedBy||'';
+    return out('closed-short','Closed short'+(when?' on '+when:'')+(who?' by '+who:'')+(p.closeReason?': '+p.closeReason:'')+'. Back '+of+'.',{canReopen:back<sent-tol});
+  }
+  if(back>0&&back>=sent-tol)return out('returned','Fully returned: back '+of+'.');
+  if(back>0)return out('stopped-partial','Return tracking is off after a partial return: back '+of+'.',{canTrack:true});
+  const lbl=GP_REASON_LABEL[p.gpReason];
+  const base=lbl?('Reason is '+lbl+', not tracked for return.'):'Not tracked for return (no reason was recorded).';
+  return out('not-tracked',base+(p.willComeBack===false?' It was issued as "Will not come back".':''),{canTrack:true});
+}
+// Old passes that look like process work but are not tracked: purpose text names a
+// process, no return is expected, nothing came back, nothing was closed. Newest first.
+// A pure read: nothing is changed.
+function gpNotTrackedList(passes){
+  return (passes||[]).filter(p=>{
+    if(!p||p.expectReturn||p.closedAt||p.closedShort||p.returnStatus)return false;
+    if(!gpLooksLikeProcess(p))return false;
+    const w=gpWhyNotOutstanding(p);
+    return w.code==='not-tracked';
+  }).sort((a,b)=>(b.ts||0)-(a.ts||0));
+}
+
+// ── The three manager actions: ONE transaction each, live re-read, nothing deleted,
+// no stock or roll touched (a closed pass does not move stock: returns already
+// re-add fabric per load, so closing or reopening needs no stock step).
+const GP_LOG_KEEP=50;
+function _gpManageErr(code,msg){const e=new Error(msg);e.gpCode=code;return e;}
+// Judges one action against the LIVE pass. Returns {patch} or throws a gpCode error.
+function _gpJudgeManage(kind,live,back,now,who,reason){
+  if(live.cancelled)throw _gpManageErr('cancelled',(live.id||'The pass')+' is cancelled.');
+  if(live.sale)throw _gpManageErr('sale','A sale is not expected back.');
+  if(_gpIsFabricIssue(live))throw _gpManageErr('fabric-issue','A fabric issue to a PO is not tracked for return.');
+  const sent=_gpSentQtyForPass(live),tol=_gpTolFor(live);
+  const full=sent>0&&back>=sent-tol;
+  let patch;
+  if(kind==='track'){
+    if(live.expectReturn)throw _gpManageErr('already','Return tracking is already on for this pass.');
+    if(live.closedShort)throw _gpManageErr('closed-short','This pass was closed short. Use Reopen instead.');
+    if(sent<=0)throw _gpManageErr('nothing-to-return',live.gpType==='item'?'No returnable items on this pass, so there is nothing to track.':'The sent quantity is 0, so there is nothing to track.');
+    if(full)throw _gpManageErr('full','Already fully returned ('+_gpFmtQ(back)+' of '+_gpFmtQ(sent)+').');
+    patch={expectReturn:true,trackedAt:now,trackedBy:who.u,trackedByName:who.name};
+  }else if(kind==='close'){
+    if(!live.expectReturn)throw _gpManageErr('not-outstanding','This pass is not waiting for a return, so there is nothing to close.');
+    if(full)throw _gpManageErr('full','Fully returned ('+_gpFmtQ(back)+' of '+_gpFmtQ(sent)+'): nothing to close short.');
+    patch={expectReturn:false,closedAt:now,closedBy:who.u,closedByName:who.name,closeReason:reason,closedShort:true,returnStatus:'Closed short'};
+  }else if(kind==='reopen'){
+    if(live.expectReturn)throw _gpManageErr('already','This pass is already open for return.');
+    if(!live.closedShort&&!live.closedAt)throw _gpManageErr('not-closed','This pass was not closed. If it should come back, use Track return.');
+    if(sent<=0)throw _gpManageErr('nothing-to-return','There is nothing to expect back on this pass.');
+    if(full)throw _gpManageErr('full','Fully returned ('+_gpFmtQ(back)+' of '+_gpFmtQ(sent)+'): reopening would change nothing.');
+    patch={expectReturn:true,closedAt:null,closedShort:false,reopenedAt:now,reopenedBy:who.u,reopenedByName:who.name,reopenReason:reason,returnStatus:back>0?'Partial':'Open'};
+  }else throw _gpManageErr('kind','Unknown action.');
+  const entry={at:now,by:who.u,byName:who.name,action:kind==='track'?'track-return':(kind==='close'?'close-short':'reopen'),back:+(+back).toFixed(2),sent:+(+sent).toFixed(2)};
+  if(reason)entry.reason=reason;
+  const log=(Array.isArray(live.log)?live.log:[]).concat([entry]).slice(-GP_LOG_KEEP);
+  patch.log=log;patch.rev=(parseInt(live.rev,10)||0)+1;
+  return{patch};
+}
+const _gpManageBusy={};
+const GP_MANAGE_VERB={track:'Gate pass return tracked',close:'Gate pass closed short',reopen:'Gate pass reopened'};
+async function _gpManage(kind,gpId,reasonIn){
+  const res=(ok,o)=>Object.assign({ok},o||{});
+  if(!_gpCanManage())return res(false,{code:'forbidden',error:'Only Abbas, Mustafa and the owners can do this.'});
+  const page=allPasses.find(x=>x&&x.id===gpId);
+  if(!page)return res(false,{code:'missing',error:'Pass not found. Reload the page.'});
+  const reason=String(reasonIn==null?'':reasonIn).trim().slice(0,300);
+  if(kind!=='track'&&reason.length<3)return res(false,{code:'reason',error:'Write the reason (at least 3 characters).'});
+  if(_gpManageBusy[gpId])return res(false,{code:'busy',error:'Already working on '+gpId+'. Wait a moment.'});
+  _gpManageBusy[gpId]=true;
+  try{
+    const ref=doc(db,'gatepasses',gpId),pageRev=parseInt(page.rev,10)||0;
+    const who={u:String(session.u||''),name:session.name||session.u||''};
+    const now=Date.now();
+    let patch=null;
+    await runTransaction(db,async tx=>{
+      const snap=await tx.get(ref);
+      if(!snap||typeof snap.exists!=='function'||!snap.exists())throw _gpManageErr('missing',gpId+' no longer exists. Nothing was saved.');
+      const live=snap.data()||{};
+      if((parseInt(live.rev,10)||0)!==pageRev)throw _gpManageErr('stale',gpId+' was changed by someone else since this page loaded. Reload and look again. Nothing was saved.');
+      const back=(typeof live.returnedQty==='number')?live.returnedQty:_gpReturnedSoFar(gpId);
+      patch=_gpJudgeManage(kind,Object.assign({id:gpId},live),back,now,who,reason).patch;
+      tx.update(ref,patch);
+    });
+    Object.assign(page,patch);   // the page's copy follows what was written
+    try{await logActivity(GP_MANAGE_VERB[kind],gpId+(reason?' - '+reason:''));}catch(e){}
+    return res(true,{patch});
+  }catch(e){
+    return res(false,{code:e&&e.gpCode?e.gpCode:'failed',error:(e&&e.gpCode)?e.message:'Could not save: '+(e&&e.message||e)+'. Nothing was saved.'});
+  }finally{delete _gpManageBusy[gpId];}
+}
+window.gpTrackReturn=function(id){return _gpManage('track',id,'');};
+window.gpCloseShort=function(id,reason){return _gpManage('close',id,reason);};
+window.gpReopen=function(id,reason){return _gpManage('reopen',id,reason);};
+
+// ── Buttons and the inline confirm panel (one open at a time, no native dialogs) ──
+let _gpAct=null;     // {id,kind,err}
+let _gpNtOpen=false,_gpNtMax=25;
+const GP_ACT_LABEL={track:'Track return',close:'Close short',reopen:'Reopen'};
+function _gpBtnStyle(danger){return `padding:6px 12px;min-height:34px;border:1px solid ${danger?'var(--accent-urgent)':'var(--border)'};border-radius:6px;background:var(--surface);color:${danger?'var(--accent-urgent)':'var(--text)'};font-size:13px;cursor:pointer;font-family:inherit`;}
+function _gpActionsHtml(p){
+  if(!_gpCanManage()||!p)return'';
+  const w=gpWhyNotOutstanding(p),sid=_gpSafeId(p.id);
+  const kinds=[];
+  if(w.code==='outstanding')kinds.push('close');
+  if(w.canReopen)kinds.push('reopen');
+  if(w.canTrack)kinds.push('track');
+  if(!kinds.length)return'';
+  const open=_gpAct&&_gpAct.id===p.id?_gpAct:null;
+  let h='<div class="gp-acts" onclick="event.stopPropagation()" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px">'+
+    kinds.map(k=>`<button type="button" class="gp-act-btn" onclick="window.gpActStart('${sid}','${k}')" style="${_gpBtnStyle(false)}">${GP_ACT_LABEL[k]}</button>`).join('')+'</div>';
+  if(open){
+    const k=open.kind;
+    const intro=k==='track'?`Turn return tracking on for <b>${_gpEsc(p.id)}</b>? It will appear in Outstanding until it is back. Nothing else changes.`
+      :k==='close'?`Close <b>${_gpEsc(p.id)}</b> short: it stops waiting for a return. The reason is kept. Stock is not changed.`
+      :`Reopen <b>${_gpEsc(p.id)}</b>: it goes back to waiting for a return. Stock is not changed.`;
+    h+=`<div class="gp-act-panel" onclick="event.stopPropagation()" style="margin-top:8px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--soft)">
+      <div style="font-size:13px;line-height:1.45;color:var(--text)">${intro}</div>
+      ${k==='track'?'':`<div class="field" style="margin:8px 0 0"><label for="gp-act-reason">Reason *</label><input id="gp-act-reason" maxlength="300" placeholder="Why?" style="width:100%"></div>`}
+      ${open.err?`<div class="gp-act-err" style="margin-top:8px;font-size:13px;color:var(--accent-urgent)">${_gpEsc(open.err)}</div>`:''}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+        <button type="button" class="gp-act-go" onclick="window.gpActConfirm()" style="${_gpBtnStyle(k==='close')}">Confirm: ${GP_ACT_LABEL[k].toLowerCase()}</button>
+        <button type="button" class="gp-act-cancel" onclick="window.gpActCancel()" style="${_gpBtnStyle(false)}">Cancel</button>
+      </div></div>`;
+  }
+  return h;
+}
+function _gpRepaintManage(){
+  if(typeof gpActiveTab!=='undefined'&&gpActiveTab==='returns'){_gpRenderOutstanding();renderReturnsList();}
+  else if(typeof gpActiveTab!=='undefined'&&gpActiveTab==='registry')_gpRegRender();
+  else renderGPPage();
+}
+window.gpActStart=function(id,kind){
+  if(!_gpCanManage())return;
+  if(!GP_ACT_LABEL[kind])return;
+  _gpAct={id,kind,err:''};_gpRepaintManage();
+  const i=document.getElementById('gp-act-reason');if(i&&typeof i.focus==='function')i.focus();
+};
+window.gpActCancel=function(){_gpAct=null;_gpRepaintManage();};
+window.gpActConfirm=async function(){
+  const a=_gpAct;if(!a)return;
+  const reason=(document.getElementById('gp-act-reason')?.value||'');
+  const r=await _gpManage(a.kind,a.id,reason);
+  if(r.ok){
+    _gpAct=null;
+    showToast(a.id+': '+(a.kind==='track'?'return tracking is on':(a.kind==='close'?'closed short':'reopened')));
+  }else{
+    _gpAct={id:a.id,kind:a.kind,err:r.error||'Not saved.'};
+    showToast(r.error||'Not saved.',true);
+  }
+  _gpRepaintManage();
+  if(!r.ok){const i=document.getElementById('gp-act-reason');if(i&&typeof i.focus==='function')i.focus();}
+};
+
+// ── Returns tab: "Not outstanding" under the find box, and the "Not tracked" list ──
+function _gpWhyLineHtml(p,w){
+  return `<div class="gp-why" style="font-size:13px;margin-top:6px;color:var(--text)">${_gpEsc(w.text)}</div>`;
+}
+function _gpRenderNotOut(){
+  const host=document.getElementById('gp-notout');if(!host)return;
+  const q=String(_gpRetFind||'').trim();
+  if(!q){host.innerHTML='';return;}
+  const hits=allPasses.filter(p=>p&&!_gpIsOutstanding(p)&&_gpRetMatches(p,q)).sort((a,b)=>(b.ts||0)-(a.ts||0));
+  if(!hits.length){host.innerHTML='';return;}
+  const shown=hits.slice(0,8);
+  host.innerHTML=`<div style="margin-top:14px"><div style="font-size:12px;font-weight:700;text-transform:uppercase;color:var(--muted);margin-bottom:6px">Not outstanding (${hits.length}) <span style="font-weight:400;text-transform:none">· these match but are not waiting for a return</span></div>`+
+    shown.map(p=>{const w=gpWhyNotOutstanding(p);
+      return `<div class="gp-notout-card" style="border:1px solid var(--border);border-radius:11px;padding:11px 13px;margin-bottom:9px">
+        <div><span style="font-weight:700;color:var(--red);font-size:13px">${_gpEsc(p.id)}</span> <span style="font-size:14px;font-weight:500">${_gpEsc(p.article||'')}</span><div style="font-size:12px;color:var(--muted);margin-top:1px">${_gpEsc(p.dest||'')}${p.date?' · '+_gpEsc(p.date):''}${p.purpose?' · '+_gpEsc(p.purpose):''}</div></div>
+        ${_gpWhyLineHtml(p,w)}${_gpActionsHtml(p)}</div>`;}).join('')+
+    (hits.length>shown.length?`<div style="font-size:12px;color:var(--muted)">${hits.length-shown.length} more match: type more of the number to narrow it.</div>`:'')+'</div>';
+}
+window.gpNtToggle=function(){_gpNtOpen=!_gpNtOpen;_gpRenderNotTracked();};
+window.gpNtMore=function(){_gpNtMax+=25;_gpRenderNotTracked();};
+function _gpRenderNotTracked(){
+  const host=document.getElementById('gp-nottracked');if(!host)return;
+  const list=gpNotTrackedList(allPasses);
+  const cnt=document.getElementById('gp-nt-count');if(cnt)cnt.textContent='('+list.length+')';
+  const btn=document.getElementById('gp-nt-toggle');if(btn)btn.textContent=_gpNtOpen?'Hide list':'Show list';
+  if(!_gpNtOpen){host.innerHTML='';return;}
+  if(!list.length){host.innerHTML='<div class="empty" style="padding:12px;text-align:center">No old passes look like untracked process work.</div>';return;}
+  const can=_gpCanManage();
+  host.innerHTML=list.slice(0,_gpNtMax).map(p=>{
+    const sent=_gpSentQtyForPass(p),uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);
+    return `<div class="gp-nt-row" style="border:1px solid var(--border);border-radius:11px;padding:11px 13px;margin-bottom:9px">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><span style="font-weight:700;color:var(--red);font-size:13px">${_gpEsc(p.id)}</span> <span style="font-size:14px;font-weight:500">${_gpEsc(p.article||'')}</span>
+      <div style="font-size:12px;color:var(--muted);margin-top:1px">${_gpEsc(p.dest||'')}${p.date?' · '+_gpEsc(p.date):''} · purpose: ${_gpEsc(p.purpose||'')}</div></div>
+      <div style="text-align:right"><span style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:7px;background:var(--surface-2);color:var(--muted)">Not tracked</span><div style="font-size:12px;margin-top:3px;color:var(--muted)">${_gpFmtQ(sent)} ${uL}</div></div></div>
+      ${_gpWhyLineHtml(p,gpWhyNotOutstanding(p))}
+      ${can?_gpActionsHtml(p):'<div style="font-size:12px;color:var(--muted);margin-top:6px">Only Abbas, Mustafa and the owners can turn tracking on.</div>'}</div>`;
+  }).join('')+(list.length>_gpNtMax?`<button type="button" class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.gpNtMore()">Show more (${list.length-_gpNtMax} left)</button>`:'');
+}
+
 window.filterGPArticle=function(q){
   const dd=document.getElementById('gp-article-dd');if(!dd)return;
   q=(q||'').toLowerCase().trim();
@@ -144,7 +392,10 @@ function renderOutward(){
           ${GP_TYPE_OPTS.map(([v,l])=>`<option value="${v}"${v===_gpType?' selected':''}>${l}</option>`).join('')}
         </select>
       </div>
-      <div class="field" style="grid-column:1/-1"><label>Reason *</label>
+      <div class="field" id="gp-willback-field" style="grid-column:1/-1"><label>Will this come back? *</label>
+        <div id="gp-willback-chips" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+      </div>
+      <div class="field" id="gp-reason-field" style="grid-column:1/-1"><label>Reason *</label>
         <div id="gp-reason-chips" style="display:flex;gap:6px;flex-wrap:wrap"></div>
       </div>
       <div class="field" style="position:relative"><label>Article name *</label>
@@ -237,15 +488,22 @@ function renderReturnsTab(){
     <div style="font-size:13px;color:var(--muted);line-height:1.5;margin-bottom:12px">A pass sent <b>For process</b> (wash / dye / stitch) or a returnable item stays open until it's fully back — it can return in <b>several partial loads across days</b>. Tap one to record a load.</div>
     <div class="field" style="margin-bottom:12px"><label>Find by GP number</label><input id="ret-gp-find" placeholder="e.g. GP-124" oninput="window.gpFindReturn(this.value)"></div>
     <div id="gp-outstanding"></div>
+    <div id="gp-notout"></div>
+  </div>
+  <div class="card" id="gp-nt-card"><div class="card-title">Not tracked <span id="gp-nt-count" style="font-weight:400;color:var(--muted);font-size:13px"></span></div>
+    <div style="font-size:13px;color:var(--muted);line-height:1.5;margin-bottom:10px">Old passes whose purpose reads like process work (dyeing, embroidery, wash, stitch, print) but that were saved as <b>not coming back</b>, so they never show in Outstanding. Nothing changes by itself: Abbas, Mustafa or an owner can turn tracking on for one pass at a time.</div>
+    <button type="button" id="gp-nt-toggle" class="btn-outline" style="font-size:13px;padding:6px 12px;margin-bottom:10px" onclick="window.gpNtToggle()">Show list</button>
+    <div id="gp-nottracked"></div>
   </div>
   <div class="card" id="gp-ret-form-card" style="display:none"></div>
   <div class="card"><div class="card-title">Returns history</div><div id="ret-list-body"></div></div>
   <div style="height:80px"></div>`;
 }
-function _gpRenderOutstanding(){
+function _gpRenderOutstanding(){_gpRenderOutstandingList();_gpRenderNotOut();_gpRenderNotTracked();}
+function _gpRenderOutstandingList(){
   const host=document.getElementById('gp-outstanding');if(!host)return;
   const all=allPasses.filter(_gpIsOutstanding).sort((a,b)=>(a.ts||0)-(b.ts||0));
-  if(!all.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">Nothing outstanding — every process pass is back. ✅</div>';return;}
+  if(!all.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">Nothing outstanding: every pass that expects a return is back.</div>';return;}
   const open=all.filter(p=>_gpRetMatches(p,_gpRetFind));
   if(!open.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">No pass matches “'+_gpEsc(String(_gpRetFind||'').trim())+'”.</div>';return;}
   host.innerHTML=open.map(p=>{
@@ -265,6 +523,7 @@ function _gpRenderOutstanding(){
         <span>sent <b style="color:var(--text)">${sent}${uL}</b></span><span>back <b style="color:var(--text)">${back}${uL}</b></span><span>still out <b style="color:var(--accent-urgent)">${bal}${uL}</b></span>
       </div>
       <div style="height:7px;border-radius:5px;background:var(--soft);overflow:hidden;margin-top:8px"><div style="height:100%;width:${pct}%;background:var(--accent-success)"></div></div>
+      ${_gpActionsHtml(p)}
     </div>`;
   }).join('');
 }
@@ -343,15 +602,16 @@ function _gpPassRowHtml(p){
   const isFab=p.gpType==='fabric',isItem=p.gpType==='item';
   const typeBadge=isFab?`<span style="display:inline-block;background:var(--soft);color:var(--cat-notes);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">Fabric</span>`:(isItem?`<span style="display:inline-block;background:var(--soft);color:var(--cat-boards);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">Item</span>`:'');
   const reasonBadge=p.gpReason&&p.gpReason!=='other'?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">${GP_REASON_LABEL[p.gpReason]||p.gpReason}</span>`:'';
-  const retBadge=p.expectReturn?(()=>{const st=_gpReturnStatus(p);const c=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');const b=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');return `<span style="display:inline-block;background:${b};color:${c};font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">${st}</span>`;})():(p.returnStatus==='Complete'?`<span style="display:inline-block;background:var(--accent-success-soft);color:var(--accent-success);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Returned</span>`:'');
+  const retBadge=p.expectReturn?(()=>{const st=_gpReturnStatus(p);const c=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');const b=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');return `<span style="display:inline-block;background:${b};color:${c};font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">${st}</span>`;})():(p.returnStatus==='Complete'?`<span style="display:inline-block;background:var(--accent-success-soft);color:var(--accent-success);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Returned</span>`:(p.closedShort?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Closed short</span>`:''));
   const qtyLabel=isFab?`${p.fabricQty||0} ${p.fabricUnit||'kg'}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} pcs`);
   return`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
     <div><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${typeBadge}${reasonBadge}${retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${p.article||'—'}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${p.name||'—'} · ${p.date||''}${p.time?' '+p.time:''} · ${p.dest||'—'}</div></div>
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><div style="text-align:right;font-size:13px;color:var(--muted);font-weight:500">${qtyLabel}</div>
     <button class="btn-pdf" onclick="window.generateGPPdf('${p.id}')">⬇ PDF</button>
-    <button onclick="window.editGP('${p.id}')" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit">Edit</button>
+    ${_gpCanManage()?`<button onclick="window.editGP('${p.id}')" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit">Edit</button>`:''}
     <button onclick="window.requestDeleteGP('${p.id}')" style="padding:4px 10px;border:1px solid var(--accent-urgent);border-radius:6px;background:var(--surface);color:var(--accent-urgent);font-size:12px;cursor:pointer;font-family:inherit">Delete</button>
     </div>
+    ${(()=>{const a=_gpActionsHtml(p);return a?`<div style="flex-basis:100%">${a}</div>`:'';})()}
   </div>`;
 }
 
@@ -501,17 +761,50 @@ window.onGPTypeChange=function(){
     window.gpFabRecalc();
   }
   if(kind==='item'){const b=document.getElementById('gp-item-body');if(b&&!b.children.length){window.addGPItemRow();window.addGPItemRow();}}
-  const opts=GP_REASON_OPTS[t]||GP_REASON_OPTS.garments;
-  if(!opts.some(o=>o[0]===_gpReason))_gpReason=opts[0][0];
+  // Never fall back to a first reason: a reason that is not offered for this type
+  // is cleared and the person chooses again (the old default "Other" is what made
+  // returnable passes unreturnable).
+  if(!_gpReasonOpts(t,_gpWillBack).some(o=>o[0]===_gpReason))_gpReason=_gpAutoReason(t,_gpWillBack);
   _gpRenderReasonChips();_gpApplyReasonFields();
 };
 
-function _gpRenderReasonChips(){
-  const host=document.getElementById('gp-reason-chips');if(!host)return;
-  const opts=GP_REASON_OPTS[_gpType]||GP_REASON_OPTS.garments;
-  host.innerHTML=opts.map(([v,l])=>`<button type="button" onclick="window.gpSetReason('${v}')" style="border:1px solid ${_gpReason===v?'#111':'var(--border)'};background:${_gpReason===v?'var(--dark)':'var(--surface)'};color:${_gpReason===v?'var(--on-dark)':'var(--text)'};border-radius:999px;padding:6px 13px;font-size:13px;cursor:pointer;font-family:inherit">${l}</button>`).join('');
+// The reasons on offer for a pass type once "will it come back" is chosen ([] before).
+function _gpReasonOpts(type,will){
+  const kind=_gpTypeKind(type||_gpType);
+  const by=GP_REASON_BY_WILL[kind]||GP_REASON_BY_WILL.garments;
+  return (will==='yes'||will==='no')?by[will]:[];
 }
-window.gpSetReason=function(r){_gpReason=r;_gpRenderReasonChips();_gpApplyReasonFields();};
+// A choice with exactly one possible reason takes it; "Will come back" starts on
+// "For process" (the common case, and the one that re-adds returned fabric to
+// stock). "Will not come back" with several reasons makes the person pick.
+function _gpAutoReason(type,will){
+  const o=_gpReasonOpts(type,will);
+  if(o.length===1)return o[0][0];
+  if(will==='yes'&&o.some(x=>x[0]==='process'))return'process';
+  return'';
+}
+function _gpChipHtml(on,onclick,label){
+  return`<button type="button" onclick="${onclick}" aria-pressed="${on?'true':'false'}" style="border:1px solid ${on?'#111':'var(--border)'};background:${on?'var(--dark)':'var(--surface)'};color:${on?'var(--on-dark)':'var(--text)'};border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer;font-family:inherit;min-height:34px">${label}</button>`;
+}
+function _gpRenderReasonChips(){
+  const wb=document.getElementById('gp-willback-chips');
+  if(wb)wb.innerHTML=GP_WILL_OPTS.map(([v,l])=>_gpChipHtml(_gpWillBack===v,"window.gpSetWillBack('"+v+"')",l)).join('');
+  const host=document.getElementById('gp-reason-chips');if(!host)return;
+  const opts=_gpReasonOpts(_gpType,_gpWillBack);
+  if(!opts.length){host.innerHTML='<span style="font-size:13px;color:var(--muted)">Choose whether it will come back first.</span>';return;}
+  host.innerHTML=opts.map(([v,l])=>_gpChipHtml(_gpReason===v,"window.gpSetReason('"+v+"')",l)).join('');
+}
+window.gpSetWillBack=function(w){
+  if(w!=='yes'&&w!=='no')return;
+  _gpWillBack=w;
+  if(!_gpReasonOpts(_gpType,w).some(o=>o[0]===_gpReason))_gpReason=_gpAutoReason(_gpType,w);
+  const f=document.getElementById('gp-willback-field');if(f&&f.style)f.style.outline='';
+  _gpRenderReasonChips();_gpApplyReasonFields();
+};
+window.gpSetReason=function(r){
+  if(!_gpReasonOpts(_gpType,_gpWillBack).some(o=>o[0]===r))return;
+  _gpReason=r;_gpRenderReasonChips();_gpApplyReasonFields();
+};
 
 function _gpApplyReasonFields(){
   const kind=_gpTypeKind(_gpType);
@@ -520,9 +813,9 @@ function _gpApplyReasonFields(){
   const sale=document.getElementById('gp-sale-card');
   if(vend)vend.style.display=(_gpReason==='return_vendor'&&kind==='fabric')?'block':'none';
   if(exp){
-    exp.style.display=(_gpReason==='process')?'block':'none';
+    exp.style.display=(_gpWillBack==='yes')?'block':'none';
     const inp=document.getElementById('gp-exp-back');
-    if(inp&&_gpReason==='process'&&!inp.value){const d=new Date();d.setDate(d.getDate()+7);inp.value=_gpDayStr(d);}
+    if(inp&&_gpWillBack==='yes'&&!inp.value){const d=new Date();d.setDate(d.getDate()+7);inp.value=_gpDayStr(d);}
   }
   const showSale=(_gpReason==='sale');
   if(sale){sale.style.display=showSale?'block':'none';if(showSale)_gpPopulateSaleAccounts();}
@@ -642,6 +935,10 @@ window.gpFabRecalc=function(){
 //     refused, a roll that is gone, or a write that fails spends no number and
 //     leaves counters/main unchanged (the audit's B12 shape, Oct 2026).
 let _gpSubmitBusy=false,_gpSubmitTimer=null,_gpSubmitTok=0;
+// Point at the field a refused submit is about (outline + scroll). Never throws.
+function _gpFlagField(id){
+  try{const f=document.getElementById(id);if(!f)return;if(f.style)f.style.outline='2px solid var(--accent-urgent)';if(typeof f.scrollIntoView==='function')f.scrollIntoView({behavior:'smooth',block:'center'});}catch(x){}
+}
 // Start a submit: returns a token, or 0 when one is already in flight. The
 // token is what releases the guard, so a late finish of an OLD submit (after the
 // failsafe freed it) can never free the guard of a newer one.
@@ -670,7 +967,13 @@ async function _gpSubmitRun(){
   const spec=document.getElementById('gp-spec')?.value.trim()||'';
   const type=document.getElementById('gp-type')?.value||'garments';
   const kind=_gpTypeKind(type);
+  // "Will this come back?" comes FIRST and is required: nothing is read, checked or
+  // written until the person has answered it (expectReturn is set from it, below).
+  const will=_gpWillBack;
+  if(will!=='yes'&&will!=='no'){_gpFlagField('gp-willback-field');showToast('Choose whether this will come back: "Will come back" or "Will not come back".',true);return;}
   const reason=_gpReason;
+  if(!_gpReasonOpts(type,will).some(o=>o[0]===reason)){_gpFlagField('gp-reason-field');showToast('Choose the reason for this pass.',true);return;}
+  const comeBack=(will==='yes');
   const isSale=reason==='sale';
   const cust=document.getElementById('gp-sale-cust')?.value.trim()||'';
   if(!article){showToast('Article / description required.',true);return;}
@@ -680,9 +983,9 @@ async function _gpSubmitRun(){
   if(reason==='return_vendor'&&kind==='fabric'&&!(document.getElementById('gp-src-vendor')?.value.trim())){showToast('Enter the vendor to return to.',true);return;}
   try{
     // ── 1. read + validate the form. Nothing is written and no number is minted yet. ──
-    const expectedBack=(reason==='process')?(document.getElementById('gp-exp-back')?.value||''):'';
+    const expectedBack=comeBack?(document.getElementById('gp-exp-back')?.value||''):'';
     const destFinal=isSale?(cust||dest):dest;
-    const baseFields={ts:Date.now(),name:session.name,issuer:session.name,article,spec,dest:destFinal,date:document.getElementById('gp-date')?.value,time:document.getElementById('gp-time')?.value,purpose:document.getElementById('gp-purpose')?.value?.trim()||'',gpReason:reason,expectedBack};
+    const baseFields={ts:Date.now(),name:session.name,issuer:session.name,article,spec,dest:destFinal,date:document.getElementById('gp-date')?.value,time:document.getElementById('gp-time')?.value,purpose:document.getElementById('gp-purpose')?.value?.trim()||'',gpReason:reason,willComeBack:comeBack,expectedBack};
     let kindFields,fab=null;
     if(kind==='fabric'){
       const fabUnit=type==='fabric_m'?'meters':'kg';
@@ -693,14 +996,18 @@ async function _gpSubmitRun(){
       if(!stock){showToast('Fabric stock not found.',true);return;}
       const fabQty=parseFloat(document.getElementById('gp-fab-qty')?.value)||0;
       const rollCodes=_gpOutwardFabRolls.map(r=>r.rollCode);
-      kindFields={gpType:'fabric',fabricUnit:fabUnit,fabricQty:fabQty,rollsCount:rollCodes.length,rollCodes,fabricType:stock.fabType,fabricGsm:stock.gsm,fabricColor:stock.color,inventoryKey:stockKey,boras:'0',items:[],totalUnits:0,totalWeight:_gpUnitNorm(fabUnit)==='kg'?fabQty:0,totalLength:_gpUnitNorm(fabUnit)==='m'?fabQty:0,expectReturn:reason==='process'};
+      kindFields={gpType:'fabric',fabricUnit:fabUnit,fabricQty:fabQty,rollsCount:rollCodes.length,rollCodes,fabricType:stock.fabType,fabricGsm:stock.gsm,fabricColor:stock.color,inventoryKey:stockKey,boras:'0',items:[],totalUnits:0,totalWeight:_gpUnitNorm(fabUnit)==='kg'?fabQty:0,totalLength:_gpUnitNorm(fabUnit)==='m'?fabQty:0,expectReturn:comeBack};
       if(reason==='return_vendor')kindFields.sourceVendor=document.getElementById('gp-src-vendor')?.value.trim()||'';
       fab={stock,fabUnit,rollCodes};
     }else if(kind==='item'){
       const assetItems=[];document.querySelectorAll('#gp-item-body tr').forEach(r=>{const i=r.querySelectorAll('input');const nm=i[0]?.value.trim();if(nm)assetItems.push({name:nm,qty:parseFloat(i[1]?.value)||0,returnable:!!r.querySelector('.gp-item-ret')?.checked});});
       if(!assetItems.length){showToast('Add at least one item.',true);return;}
       const anyRet=assetItems.some(i=>i.returnable);
-      kindFields={gpType:'item',assetItems,boras:'0',items:[],totalUnits:assetItems.reduce((s,i)=>s+(i.qty||0),0),totalWeight:0,expectReturn:reason==='process'&&anyRet};
+      // The explicit choice and the per-line "Returnable" ticks must agree: a pass that
+      // "will come back" with nothing ticked would have nothing to expect (sent = 0).
+      if(comeBack&&!anyRet){showToast('You chose "Will come back": tick Returnable on the item(s) that must come back.',true);return;}
+      if(!comeBack&&anyRet){showToast('An item is ticked Returnable but you chose "Will not come back". Untick it, or choose "Will come back".',true);return;}
+      kindFields={gpType:'item',assetItems,boras:'0',items:[],totalUnits:assetItems.reduce((s,i)=>s+(i.qty||0),0),totalWeight:0,expectReturn:comeBack};
     }else{
       _gpSyncSizesFromDOM();
       const items=_gpSizes.map(s=>({size:(s.size||'').trim(),bundles:_gpParseBundles(s.bundles)}))
@@ -708,7 +1015,7 @@ async function _gpSubmitRun(){
         .map(s=>({...s,bundleCount:s.bundles.length,units:s.bundles.reduce((a,b)=>a+b,0)}));
       if(!items.length){showToast('Add at least one size with bundles.',true);return;}
       const totalBundles=items.reduce((s,r)=>s+r.bundleCount,0);
-      kindFields={gpType:'garments',boras:document.getElementById('gp-boras')?.value||'0',totalUnits:items.reduce((s,r)=>s+r.units,0),totalBundles,totalWeight:0,items,expectReturn:reason==='process'};
+      kindFields={gpType:'garments',boras:document.getElementById('gp-boras')?.value||'0',totalUnits:items.reduce((s,r)=>s+r.units,0),totalBundles,totalWeight:0,items,expectReturn:comeBack};
     }
     let saleObj=null;
     if(isSale){
@@ -765,12 +1072,13 @@ window.switchGPTab=function(tab){
   if(!el)return;
   if(tab==='outward'){
     gpRowIdx=0;
+    _gpWillBack='';_gpReason='';   // every new pass starts with no choice made
     el.innerHTML=renderOutward();
     _gpSizes=['XS','S','M','L','XL','2XL'].map(s=>({size:s,bundles:''}));_gpRenderSizes();
     window.onGPTypeChange();
     renderGPPage();
   }else if(tab==='returns'){
-    _gpRetSelGp=null;_gpRetFind='';
+    _gpRetSelGp=null;_gpRetFind='';_gpAct=null;_gpNtOpen=false;_gpNtMax=25;
     el.innerHTML=renderReturnsTab();
     _gpRenderOutstanding();
     renderReturnsList();
@@ -816,7 +1124,7 @@ window.submitReturn=async function(){
     });
     const retId=made.id;
     // Fabric sent for a process → re-add this load's weight to inventory.
-    if(p.gpType==='fabric'&&p.fabricType&&p.gpReason==='process'){
+    if(p.gpType==='fabric'&&p.fabricType&&(p.gpReason==='process'||p.expectReturn)){
       try{
         const rc=`RET-${p.id}-R${allReturns.filter(r=>r.gpNum===p.id).length+1}`;
         await _fabInvUpsert({fabType:p.fabricType,gsm:p.fabricGsm,color:p.fabricColor,unit:p.fabricUnit||'kg',addRolls:[{rollCode:rc,weight:qty,gsm:p.fabricGsm}],note:`Returned from ${p.dest||'process'} · ${p.id}`,sourceCol:'gatepasses',sourceId:p.id});
@@ -1436,6 +1744,7 @@ async function _gpSubmitEditRequest({type,targetId,action,proposedData,currentDa
 
 // ── Edit: Gate Pass (Outward) ──
 window.editGP=function(gpId){
+  if(!_gpCanManage())return showToast('Only Abbas, Mustafa and the owners can edit a gate pass.',true);
   const gp=allPasses.find(p=>p.id===gpId);
   if(!gp)return showToast('Gate pass not found.',true);
   if(_gpPendingFor('gp',gpId))return showToast('An edit/delete is already pending approval for '+gpId,true);

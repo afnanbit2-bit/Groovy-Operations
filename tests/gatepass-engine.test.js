@@ -137,6 +137,8 @@ function fillOutward(a,o){
   a.el('gp-fab-qty').value=String(o.qty==null?10:o.qty);
   a.el('gp-sale-cust').value=o.cust||'';a.el('gp-sale-rate').value=String(o.rate==null?'':o.rate);a.el('gp-sale-acc').value='cash';
   a.run("_gpReason="+J(o.reason||'other'));
+  // The explicit "Will this come back?" answer (required since Phase 1): process = yes, the rest = no.
+  a.run("_gpWillBack="+J(o.will||((o.reason||'other')==='process'?'yes':'no')));
   a.ctx.__rolls=(o.rolls||['R1']).map(c=>({rollCode:c,weight:10}));
   a.run('_gpOutwardFabRolls=__rolls');
 }
@@ -397,7 +399,7 @@ module.exports=async function(){
       a.el('gp-ret-form-card').scrollIntoView=()=>{};
       a.run("window.gpPickReturn('GP-700')");
       s.ok('the return date defaults to the local day',a.el('gp-ret-form-card').innerHTML.includes('id="ret2-date" type="date" value="2026-10-10"'));
-      a.run("_gpType='fabric_kg';_gpReason='process';_gpApplyReasonFields()");
+      a.run("_gpType='fabric_kg';_gpReason='process';_gpWillBack='yes';_gpApplyReasonFields()");
       s.eq('"expected back by" is local today + 7 days',a.el('gp-exp-back').value,'2026-10-17');
     }finally{
       if(prevTZ===undefined)delete process.env.TZ;else process.env.TZ=prevTZ;
