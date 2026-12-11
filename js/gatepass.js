@@ -2419,7 +2419,7 @@ window.generateGPPdf=function(gpId){
       gpType:_gpPdfType(gp),
       saleAccountLabel:gp.sale?_gpSaleAccountLabel(gp.sale.account):'',
       urduLevel:'none'
-    })});
+    },typeof gpxPdfExtras==='function'?gpxPdfExtras(gp):{})});   // Stage 10: {} unless a settings owner switched an extra on
   }
   const{jsPDF}=window.jspdf;const pdf=new jsPDF({unit:'mm',format:'a4'});
   const W=210,M=14;let y=18;

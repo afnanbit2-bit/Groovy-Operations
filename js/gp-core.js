@@ -102,8 +102,14 @@ const GPC_SETTINGS_DEFAULTS = {
   pdfOnePageLines: 10,     // a pass with up to this many lines prints on ONE page (js/print-engine.js GP_PDF_ONE_PAGE_LINES)
   units: ['pcs', 'm', 'kg'],
   purposes: GPC_PROCESS_DEFAULT.slice(),
-  reasonLabels: Object.assign({}, GPC_REASON_DEFAULT)
+  reasonLabels: Object.assign({}, GPC_REASON_DEFAULT),
+  // Stage 10: optional extras, each OFF unless a settings owner switches it on (js/gp-extras.js). Only `true` is ever stored.
+  extraQr: false,          // a QR code (opens #gp=<GP number>) on the gate pass PDF
+  extraGateOut: false,     // a "Mark as gone" tick: who let the pass leave the gate, once
+  extraPhotos: false,      // up to 6 photos on a pass
+  extraBarcode: false      // a Code 128 barcode of the GP number on the PDF
 };
+const GPC_EXTRA_KEYS = ['extraQr', 'extraGateOut', 'extraPhotos', 'extraBarcode'];
 const GPC_SETTINGS_KEYS = Object.keys(GPC_SETTINGS_DEFAULTS);   // the value keys; the document adds schema, rev, updatedAt/By, log
 const GPC_SETTINGS_FIELDS = GPC_SETTINGS_KEYS.concat(['schema', 'rev', 'updatedAt', 'updatedBy', 'log']);
 const GPC_LOG_KEEP = 30;
@@ -147,7 +153,11 @@ const _GPC_CHECK = {
   pdfOnePageLines: v => { const n = _gpcInt(v, GPC_LIMITS.pdfOnePageLines[0], GPC_LIMITS.pdfOnePageLines[1]); return n == null ? undefined : n; },
   units: v => { const l = _gpcWordList(v, GPC_LIMITS.unitsMax, GPC_LIMITS.unitLen, true); return l == null ? undefined : l; },
   purposes: v => { const l = _gpcWordList(v, GPC_LIMITS.purposesMax, GPC_LIMITS.purposeLen, true); return l == null ? undefined : l; },
-  reasonLabels: v => { const m = _gpcReasonMap(v); return m == null ? undefined : m; }
+  reasonLabels: v => { const m = _gpcReasonMap(v); return m == null ? undefined : m; },
+  extraQr: v => (v === true || v === false) ? v : undefined,
+  extraGateOut: v => (v === true || v === false) ? v : undefined,
+  extraPhotos: v => (v === true || v === false) ? v : undefined,
+  extraBarcode: v => (v === true || v === false) ? v : undefined
 };
 // READ: each key is checked on its own; a missing or bad value falls back to the default (and a bad one is named
 // in `bad`), so a half-damaged document never takes the whole page down.
@@ -183,6 +193,7 @@ function _gpcSettingsHint(k) {
   if (k === 'pdfOnePageLines') return 'A whole number of lines from ' + L.pdfOnePageLines[0] + ' to ' + L.pdfOnePageLines[1] + '.';
   if (k === 'units') return 'Between 1 and ' + L.unitsMax + ' short units (up to ' + L.unitLen + ' letters or digits each), no repeats.';
   if (k === 'purposes') return 'Between 1 and ' + L.purposesMax + ' process names (up to ' + L.purposeLen + ' characters each), no repeats.';
+  if (GPC_EXTRA_KEYS.indexOf(k) >= 0) return 'Either on or off.';
   return 'Give all four reasons a label of up to ' + L.labelLen + ' characters.';
 }
 function gpcReasonOk(r) { return typeof r === 'string' && r.trim().length >= GPC_LIMITS.reasonMin && r.length <= GPC_LIMITS.reasonMax; }
@@ -379,7 +390,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     GPC_PARTY_USERS, GPC_SETTINGS_USERS, gpcCanEditParty, gpcCanEditSettings,
     GPC_KEY_MAX, GPC_KEY_RE, gpcPartyKey, gpcKeyOk, gpcAliasMap, gpcResolveKey, gpcIsIssue, gpcRawName, gpcPartyOf,
-    GPC_SETTINGS_SCHEMA, GPC_SETTINGS_DEFAULTS, GPC_SETTINGS_KEYS, GPC_SETTINGS_FIELDS, GPC_LOG_KEEP, GPC_LIMITS, GPC_REASON_KEYS, GPC_PROCESS_DEFAULT,
+    GPC_SETTINGS_SCHEMA, GPC_SETTINGS_DEFAULTS, GPC_EXTRA_KEYS, GPC_SETTINGS_KEYS, GPC_SETTINGS_FIELDS, GPC_LOG_KEEP, GPC_LIMITS, GPC_REASON_KEYS, GPC_PROCESS_DEFAULT,
     gpcSettings, gpcSettingsClean, gpcSettingsBuild, gpcReasonOk,
     gpcAddDays, gpcDaysBetween, gpcBackdateCheck,
     gpcUnitLabel, gpcDueDay, gpcPassFacts, gpcDirectory, gpcUnitText,
