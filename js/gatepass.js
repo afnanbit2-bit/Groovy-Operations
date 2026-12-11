@@ -372,12 +372,14 @@ window.filterGPArticle=function(q){
 };
 
 function renderGatePass(){
+  if(typeof gppBoot==='function')gppBoot();   // Phase 6: reads gp_settings in the background (PDF one-page limit)
   return`<div class="page-head"><div class="page-title">Gate Pass</div></div>
   <div id="gp-pending-approvals">${_renderGPPendingApprovals()}</div>
   <div class="gp-tabs">
     <button class="gp-tab" id="gptab-outward" onclick="window.switchGPTab('outward')">Outward</button>
     <button class="gp-tab" id="gptab-returns" onclick="window.switchGPTab('returns')">Returns</button>
     <button class="gp-tab" id="gptab-registry" onclick="window.switchGPTab('registry')">Registry</button>
+    ${typeof gppRenderTab==='function'?'<button class="gp-tab" id="gptab-parties" onclick="window.switchGPTab(\'parties\')">Parties</button>':''}
   </div>
   <div id="gp-tab-content"></div>`;
 }
@@ -516,7 +518,7 @@ function _gpRenderOutstandingList(){
     const uL=unit==='qty'?'':(' '+unit);
     return`<div onclick="window.gpPickReturn('${p.id}')" style="border:1px solid ${_gpRetSelGp===p.id?'#111':'var(--border)'};border-radius:11px;padding:11px 13px;margin-bottom:9px;cursor:pointer">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-        <div><span style="font-weight:700;color:var(--red);font-size:13px">${p.id}</span> <span style="font-size:14px;font-weight:500">${_gpEsc(p.article||'')}</span><div style="font-size:12px;color:var(--muted);margin-top:1px">${_gpEsc(p.dest||'')} · ${GP_REASON_LABEL[p.gpReason]||''}</div></div>
+        <div><span style="font-weight:700;color:var(--red);font-size:13px">${p.id}</span> <span style="font-size:14px;font-weight:500">${_gpEsc(p.article||'')}</span><div style="font-size:12px;color:var(--muted);margin-top:1px">${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'')} · ${GP_REASON_LABEL[p.gpReason]||''}</div></div>
         <div style="text-align:right"><span style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:7px;background:${stBg};color:${stColor}">${st}</span><div style="font-size:12px;margin-top:3px">${age}</div></div>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:9px;color:var(--muted)">
@@ -605,7 +607,7 @@ function _gpPassRowHtml(p){
   const retBadge=p.expectReturn?(()=>{const st=_gpReturnStatus(p);const c=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');const b=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');return `<span style="display:inline-block;background:${b};color:${c};font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">${st}</span>`;})():(p.returnStatus==='Complete'?`<span style="display:inline-block;background:var(--accent-success-soft);color:var(--accent-success);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Returned</span>`:(p.closedShort?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Closed short</span>`:''));
   const qtyLabel=isFab?`${p.fabricQty||0} ${p.fabricUnit||'kg'}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} pcs`);
   return`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
-    <div><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${typeBadge}${reasonBadge}${retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${p.article||'—'}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${p.name||'—'} · ${p.date||''}${p.time?' '+p.time:''} · ${p.dest||'—'}</div></div>
+    <div><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${typeBadge}${reasonBadge}${retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${p.article||'—'}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${p.name||'—'} · ${p.date||''}${p.time?' '+p.time:''} · ${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'—')}</div></div>
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><div style="text-align:right;font-size:13px;color:var(--muted);font-weight:500">${qtyLabel}</div>
     <button class="btn-pdf" onclick="window.generateGPPdf('${p.id}')">⬇ PDF</button>
     ${_gpCanManage()?`<button onclick="window.editGP('${p.id}')" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit">Edit</button>`:''}
@@ -1085,6 +1087,8 @@ window.switchGPTab=function(tab){
   }else if(tab==='registry'){
     el.innerHTML=renderGPRegistry();
     _gpRegRender();
+  }else if(tab==='parties'&&typeof gppRenderTab==='function'){
+    gppRenderTab(el);
   }
 };
 

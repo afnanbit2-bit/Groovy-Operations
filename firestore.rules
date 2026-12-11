@@ -3200,5 +3200,75 @@ service cloud.firestore {
       allow read: if isMasterAccounts();
       allow create, update, delete: if false;
     }
+    // ════════════════════════════════════════════════════════════════════════
+    // Gate Pass Phase 6 (Dec 2026): PARTIES and SETTINGS. Two NEW collections; nothing existing changed.
+    //   gp_parties/{key}   the vendor / party record. The id IS the party key (lower-case letters, digits, "_", at most 60: gpcPartyKey in
+    //                      js/gp-core.js). Read: every signed-in user (QA too). Create / update: the four people who may also edit a pass
+    //                      (abbas, mustafa, afnan, ammar - by EMAIL, never by role; Arfat gets none). No delete (retire with active:false).
+    //   gp_settings/main   the Gate Pass settings. Read: every signed-in user. Create / update: Mustafa and the owners only. One document;
+    //                      only the values that are NOT the default are stored; each save carries a reason in log[0]. No delete.
+    // Shape and identity only: the rules cannot recompute a key from a name, loop a list or judge what an alias means. The app builds every
+    // write with gpcPartyBuild / gpcSettingsBuild (js/gp-core.js). Mirror: GPC_PARTY_USERS / GPC_SETTINGS_USERS / GPC_PARTY_FIELDS /
+    // GPC_SETTINGS_FIELDS in js/gp-core.js; tests/gp-parties.test.js holds each list equal to the one here.
+    function isGpManager() { return signedIn() && userEmail() in ['abbas@groovy.op','mustafa@groovy.op','afnan@groovy.op','ammar@groovy.op']; }
+    function isGpSettings() { return isOwner() || isMustafa(); }
+    function gpNear(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 300000; }
+    function gpPartyShapeOk(d, id) {
+      return d.keys().hasOnly(['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
+        && d.keys().hasAll(['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
+        && d.key == id
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+        && d.aliases is list && d.aliases.size() <= 20
+        && d.contact is string && d.contact.size() <= 80
+        && d.phone is string && d.phone.size() <= 30
+        && d.address is string && d.address.size() <= 200
+        && d.processTypes is list && d.processTypes.size() <= 12
+        && d.notes is string && d.notes.size() <= 500
+        && (d.expectedBackDays == null || (d.expectedBackDays is int && d.expectedBackDays >= 1 && d.expectedBackDays <= 365))
+        && d.active is bool
+        && phBy(d.updatedBy) && gpNear(d.updatedAt)
+        && d.rev is int;
+    }
+    match /gp_parties/{key} {
+      allow read: if isQaRead() || signedIn();
+      allow create: if isGpManager()
+        && key.matches('^[a-z0-9_]{1,60}$')
+        && gpPartyShapeOk(request.resource.data, key)
+        && request.resource.data.rev == 1
+        && phBy(request.resource.data.createdBy) && gpNear(request.resource.data.createdAt);
+      allow update: if isGpManager()
+        && gpPartyShapeOk(request.resource.data, key)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.rev == resource.data.rev + 1;
+      allow delete: if false;
+    }
+    // END gp_parties
+    function gpSettingsShapeOk(d) {
+      return d.keys().hasOnly(['expectedBackDays','backdateDays','pdfOnePageLines','units','purposes','reasonLabels','schema','rev','updatedAt','updatedBy','log'])
+        && d.keys().hasAll(['schema','rev','updatedAt','updatedBy','log'])
+        && d.schema == 1
+        && d.rev is int && d.rev >= 1
+        && gpNear(d.updatedAt) && phBy(d.updatedBy)
+        && (!('expectedBackDays' in d) || (d.expectedBackDays is int && d.expectedBackDays >= 1 && d.expectedBackDays <= 365))
+        && (!('backdateDays' in d) || (d.backdateDays is int && d.backdateDays >= 0 && d.backdateDays <= 365))
+        && (!('pdfOnePageLines' in d) || (d.pdfOnePageLines is int && d.pdfOnePageLines >= 1 && d.pdfOnePageLines <= 50))
+        && (!('units' in d) || (d.units is list && d.units.size() >= 1 && d.units.size() <= 8))
+        && (!('purposes' in d) || (d.purposes is list && d.purposes.size() >= 1 && d.purposes.size() <= 20))
+        && (!('reasonLabels' in d) || (d.reasonLabels is map && d.reasonLabels.keys().size() == 4))
+        && d.log is list && d.log.size() >= 1 && d.log.size() <= 30
+        && d.log[0] is map
+        && d.log[0].by == d.updatedBy && d.log[0].rev == d.rev
+        && d.log[0].reason is string && d.log[0].reason.size() >= 3 && d.log[0].reason.size() <= 500 && !d.log[0].reason.matches(' +')
+        && d.log[0].fields is list;
+    }
+    match /gp_settings/{doc} {
+      allow read: if isQaRead() || signedIn();
+      allow create: if isGpSettings() && doc == 'main' && gpSettingsShapeOk(request.resource.data) && request.resource.data.rev == 1;
+      allow update: if isGpSettings() && doc == 'main' && gpSettingsShapeOk(request.resource.data)
+        && request.resource.data.rev == resource.data.rev + 1;
+      allow delete: if false;
+    }
+    // END gp_settings
   }
 }

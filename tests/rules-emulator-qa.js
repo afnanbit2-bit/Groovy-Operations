@@ -363,7 +363,10 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     // other persona gets nothing. create / update / delete are refused to this probe's junk payload.
     'courier_returns',
     // 10 Dec 2026, Project Denim stage 5: project_denim_settings/main (the statement constants). Every signed-in persona gets + lists (read is `isQaRead() || signedIn()`); the probe's junk payload cannot create / update / delete.
-    'project_denim_settings'];
+    'project_denim_settings',
+    // 11 Dec 2026, Gate Pass Phase 6: gp_parties and gp_settings. The same expectation as the other new collections: every signed-in persona gets + lists (read is `isQaRead() || signedIn()`);
+    // the probe's junk payload cannot create / update / delete (only the gp lists, in one exact shape, write: tests/rules-emulator-gatepass.js).
+    'gp_parties','gp_settings'];
   // Phase D: Mustafa reads the staff directory too (decision D5); Arfat still does not.
   const SD_READERS=['afnan','ammar','mustafa','umair'];
   const PUR_READERS=['afnan','ammar','mustafa','umair'];

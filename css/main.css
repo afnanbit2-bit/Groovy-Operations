@@ -6727,6 +6727,57 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 .pind-ref{color:var(--accent-warning);font-weight:600;overflow-wrap:anywhere}
 /* payroll-phase-e END */
 
+/* gatepass-parties START — Gate Pass Phase 6 (Parties and Settings); classes .gpp-, tokens only */
+.gpp-wrap{max-width:100%;min-width:0}
+.gpp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.gpp-title{font-size:20px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.gpp-sub{font-size:13px;color:var(--muted);line-height:1.5;margin-top:3px}
+.gpp-pagehead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 8px}
+.gpp-btn{min-height:44px;padding:8px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+.gpp-btn.primary{background:var(--dark);color:var(--on-dark);border-color:var(--dark)}
+.gpp-btn:disabled{opacity:.6;cursor:default}
+.gpp-input{width:100%;min-height:44px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:15px;background:var(--surface-2);color:var(--text);font-family:inherit;box-sizing:border-box}
+textarea.gpp-input{min-height:72px;resize:vertical}
+.gpp-tools{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.gpp-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.gpp-chip{min-height:44px;padding:8px 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--muted);font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+.gpp-chip.on{background:var(--dark);color:var(--on-dark);border-color:var(--dark)}
+.gpp-check{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;color:var(--text);cursor:pointer}
+.gpp-check input{width:20px;height:20px}
+.gpp-list{display:flex;flex-direction:column;gap:8px}
+.gpp-row{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;min-height:56px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);text-align:left;cursor:pointer;font-family:inherit}
+.gpp-row-main{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;max-width:100%}
+.gpp-name{font-size:15px;font-weight:700;color:var(--text);overflow-wrap:anywhere;min-width:0}
+.gpp-row-meta{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.gpp-chips-inline{display:flex;flex-wrap:wrap;gap:6px}
+.gpp-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;background:var(--soft);color:var(--muted);border:1px solid var(--border)}
+.gpp-pill.warn{background:var(--accent-warning-soft);color:var(--accent-warning);border-color:var(--accent-warning)}
+.gpp-pill.bad{background:var(--accent-urgent-soft);color:var(--accent-urgent);border-color:var(--accent-urgent)}
+.gpp-alert{padding:10px 12px;border:1px solid var(--accent-urgent);border-radius:8px;background:var(--accent-urgent-soft);color:var(--accent-urgent);font-size:14px;line-height:1.5;margin:8px 0;overflow-wrap:anywhere}
+.gpp-note{padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--soft);color:var(--text);font-size:13px;line-height:1.5;margin:8px 0}
+.gpp-empty{padding:16px;text-align:center;color:var(--muted);font-size:14px}
+.gpp-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:8px 0 12px}
+.gpp-dt{min-width:0}
+.gpp-dl{font-size:12px;font-weight:700;color:var(--muted)}
+.gpp-dv{font-size:14px;color:var(--text);overflow-wrap:anywhere}
+.gpp-destlink{color:var(--link-accent,var(--text));text-decoration:underline;font-weight:600;display:inline-block;padding:13px 4px;margin:-13px -4px;overflow-wrap:anywhere}   /* a 44px tap area without moving the line it sits in */
+.gpp-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:12px 0}
+.gpp-tile{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);min-width:0}
+.gpp-tile-v{font-size:16px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.gpp-tile-l{font-size:12px;color:var(--muted);margin-top:2px}
+.gpp-tile.warn .gpp-tile-v{color:var(--accent-warning)}
+.gpp-tile.bad .gpp-tile-v{color:var(--accent-urgent)}
+.gpp-h{font-size:14px;font-weight:700;color:var(--text);margin:16px 0 8px}
+.gpp-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:13px;color:var(--text);min-width:0}
+.gpp-line>span{min-width:0;overflow-wrap:anywhere}
+.gpp-id{font-weight:700;color:var(--text)}
+.gpp-field{margin:10px 0}
+.gpp-field label{display:block;font-size:13px;font-weight:700;color:var(--text);margin-bottom:4px}
+.gpp-hint{font-size:12px;color:var(--muted);margin:4px 0}
+.gpp-err{font-size:13px;font-weight:600;color:var(--accent-urgent);margin:4px 0}
+.gpp-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+@media (max-width:600px){.gpp-head .gpp-btn,.gpp-actions .gpp-btn{flex:1 1 auto}}
+/* gatepass-parties END */
 /* ph-mod-queue START */
 /* Production Ops ▸ PO Queue (js/ph-mod-queue.js). Tokens only; text >= 12px; every selector is .phq-/phq- prefixed. No motion is used,
    so prefers-reduced-motion has nothing to switch off. A tile's left edge is coloured by delay, and the badge beside it repeats it in words. */
