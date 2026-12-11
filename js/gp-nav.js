@@ -250,7 +250,9 @@ function _gpnTabsHtml() {
     + tab('outward', 'plus', 'New pass')
     + tab('returns', 'return', 'Returns')
     + tab('registry', 'list', 'All passes', '<span class="gpn-count gpn-count-quiet" id="gpn-count-all"></span>')
-    + (typeof gppRenderTab === 'function' ? tab('parties', 'factory', 'Parties') : '') + '</div>';
+    + (typeof gppRenderTab === 'function' ? tab('parties', 'factory', 'Parties') : '')
+    // Stage 8 (js/gp-reports.js): the Reports tab, shown only to Abbas, Mustafa, Afnan and Ammar (gprTabButton decides).
+    + (typeof gprTabButton === 'function' ? gprTabButton().replace('class="gp-tab"', 'class="gp-tab gpn-tab"') : '') + '</div>';
 }
 function gpnPage() {
   if (typeof gppBoot === 'function') gppBoot();
