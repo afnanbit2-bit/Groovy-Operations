@@ -678,10 +678,11 @@ module.exports=async function(){
     s.ok('the pos document keeps its exact read and write rules (read isQaRead||signedIn, write signedIn)',/allow read:\s+if isQaRead\(\) \|\| signedIn\(\);\s*allow write: if signedIn\(\);/.test(pos));
     for(const line of [
       "match /bundles/{doc}              { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }",
-      "match /gatepasses/{doc}           { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }",
       "match /counters/{doc}             { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }",
       "match /activity/{doc}             { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }"])
       s.ok('unchanged line: '+line.slice(0,60).replace(/\s+/g,' ')+'…',RULES.indexOf(line)>-1);
+    // Gate Pass Phase 9 (11 Dec 2026) deliberately replaced the one-line open gatepasses rule: its READ rule is unchanged, its writes are the gpPass* rules (tests/gp-rules-lists.test.js, tests/rules-emulator-gatepass.js).
+    s.ok('gatepasses keeps its read rule (Phase 9 replaced only its writes)',/match \/gatepasses\/\{doc\} \{\s*allow read: if isQaRead\(\) \|\| signedIn\(\);/.test(RULES));
     s.ok('settings/{doc} is untouched (owner write): the Production Ops switches live in the NEW ph_settings',/match \/settings\/\{doc\} \{\s*allow read: if isQaRead\(\) \|\| \(signedIn\(\)\);\s*allow write: if isOwner\(\);\s*\}/.test(RULES));
     s.ok('pcOnlyHard needs an owner (create and update)',/get\('pcOnlyHard', false\) == false \|\| isOwner\(\)/.test(matchBlock('ph_settings'))&&/get\('pcOnlyHard', false\) == resource\.data\.get\('pcOnlyHard', false\) \|\| isOwner\(\)/.test(matchBlock('ph_settings')));
     s.ok('masters, standards and settings need a manager; drafts, jobs and history need the audience',
