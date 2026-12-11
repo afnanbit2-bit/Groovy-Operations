@@ -70,7 +70,11 @@ function makeFs(){
     },
     deleteDoc:async r=>{stats.plainDeletes.push(r.path);store.delete(r.path);},
     // The server list, for _gpFloorNow when the page has not loaded the passes.
-    getDocs:async c=>({metadata:{fromCache:false},docs:[...store.keys()].filter(k=>k.startsWith(c.__coll+'/')).map(k=>({id:k.split('/').pop(),data:()=>clone(store.get(k))}))})
+    getDocs:async c=>({metadata:{fromCache:false},docs:[...store.keys()].filter(k=>k.startsWith(c.__coll+'/')&&(c.wheres||[]).every(([f,op,v])=>op==='=='&&(store.get(k)||{})[f]===v)).map(k=>({id:k.split('/').pop(),data:()=>clone(store.get(k))}))}),
+    // Stage 3 (js/gp-edit.js) reads the pass and its returns from the server before it changes anything
+    getDoc:async r=>({metadata:{fromCache:false},exists:()=>store.has(r.path),data:()=>clone(store.get(r.path)),id:r.id}),
+    query:(c,...cons)=>({__coll:c.__coll,wheres:cons.filter(x=>x&&x.__w).map(x=>x.__w)}),
+    where:(f,op,v)=>({__w:[f,op,v]})
   };
   return{store,counters,stats,api,
     failNext(prefix,message,times){failures.push({prefix,message:message||'injected commit failure',times:times||1});},
@@ -86,7 +90,7 @@ function app(opts){
   // By default the "delete it ANYWAY" override is declined (every other confirm is accepted),
   // so a test of a refusal sees the refusal; override `confirm` in opts.globals to accept it.
   let a;
-  a=loadApp({files:['js/gatepass.js'],globals:Object.assign({},fs.api,{
+  a=loadApp({files:['js/gatepass.js','js/gp-edit.js'],globals:Object.assign({},fs.api,{
     confirm:m=>{a.state.confirms.push(String(m));return !/anyway/.test(String(m));},
     allPasses:[],allFabricInventory:[],allFabricMovements:[],allReturns:[],allGPEditRequests:[],allFabricIn:[],
     gpActiveTab:'registry',
@@ -124,6 +128,8 @@ function issueGp(id,o){
   return Object.assign({id,ts:5000,gpType:'fabric',poId:'PO-7',fabricUnit:'kg',fabricType:'Jersey',fabricGsm:220,fabricColor:'Black',inventoryKey:KEY,
     rollCodes:['R1'],fabrics:[{inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R1']}],partialRolls:[]},o||{});
 }
+// Stage 3: the Remove dialog's action (an owner removes a pass: a fabric ISSUE is deleted as before, any other pass is voided and kept)
+const rm=(a,id,o)=>a.run('window.gpeRemoveGo('+J(id)+','+J(Object.assign({reason:'test removal'},o||{}))+',false)');
 function addPass(a,gp){a.fs.store.set('gatepasses/'+gp.id,clone(gp));a.ctx.allPasses.push(clone(gp));}
 
 // Fill the outward gate-pass form the way a person would.
@@ -415,14 +421,14 @@ module.exports=async function(){
     const gp=issueGp('GP-200',{rollCodes:['R1','R2'],fabrics:[{inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R1','R2']}]});
     addPass(a,gp);
     s.eq('(setup) both rolls are out',J([rollOf(a,'R1').status,rollOf(a,'R2').status]),'["issued","issued"]');
-    await a.run('window.requestDeleteGP("GP-200")');
+    await rm(a,"GP-200");
     s.eq('both rolls are back in stock',J([rollOf(a,'R1').status,rollOf(a,'R2').status]),'["in_stock","in_stock"]');
     s.eq('the bucket total is whole again',invOf(a).totalWeight,60);
     s.ok('the pass is deleted',!a.fs.store.has('gatepasses/GP-200'));
     s.ok('and gone from the page\'s list',!a.ctx.allPasses.some(p=>p.id==='GP-200'));
     const m=movs(a).filter(x=>x.subtype==='return_in');
     s.eq('one return_in movement names both rolls',J(m.map(x=>x.rollCodes)),'[["R1","R2"]]');
-    s.ok('the confirm said the rolls would go back to stock',/2 fabric roll\(s\) will be RETURNED/.test(a.state.confirms[a.state.confirms.length-1]||''));
+    s.ok('the Remove dialog says the rolls go back to stock (no native confirm any more)',/2 roll\(s\) go back into stock/.test(a.run('gpeRemoveInfo(allPasses[0]||'+J(gp)+',{}).join(" ")'))&&a.state.confirms.length===0);
     s.ok('the toast says how many',/2 roll\(s\) returned to stock/.test(lastToast(a)),lastToast(a));
     s.ok('the activity log says so too',a.state.activity.some(x=>x.action==='Gate pass deleted'&&/2 roll\(s\) returned/.test(x.detail)));
   }
@@ -435,7 +441,7 @@ module.exports=async function(){
     addPass(a,issueGp('GP-201',{rollCodes:['R1','R3'],fabrics:[{inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R1','R3']}],
       partialRolls:[{rollCode:'R3',weightBefore:100,usedWeight:40,weightAfter:60}]}));
     s.eq('(setup) the roll was drawn down to 60',rollOf(a,'R3').weight,60);
-    await a.run('window.requestDeleteGP("GP-201")');
+    await rm(a,"GP-201");
     s.eq('the partial roll is back to 100 kg',rollOf(a,'R3').weight,100);
     s.eq('its draw is gone from the consumption log',(rollOf(a,'R3').consumptionLog||[]).length,0);
     s.eq('it is no longer flagged as partly consumed',rollOf(a,'R3').partiallyConsumed,false);
@@ -458,7 +464,7 @@ module.exports=async function(){
     s.eq('(setup) 100 − 40 − 20',rollOf(a,'R3').weight,40);
     const gpA=issueGp('GP-A',{rollCodes:['R3'],poId:'PO-1',fabrics:[{inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R3']}],partialRolls:[{rollCode:'R3',usedWeight:40}]});
     addPass(a,gpA);
-    await a.run('window.requestDeleteGP("GP-A")');
+    await rm(a,"GP-A");
     s.eq('only the 40 kg draw came back',rollOf(a,'R3').weight,80);
     s.eq('the other pass\'s draw is still logged',J((rollOf(a,'R3').consumptionLog||[]).map(e=>[e.gp,e.weight])),'[["GP-B",20]]');
     s.eq('the roll is still partly consumed',rollOf(a,'R3').partiallyConsumed,true);
@@ -470,7 +476,7 @@ module.exports=async function(){
     const a=app();
     seed(a,[roll('R3',60,{originalWeight:100,partiallyConsumed:true,labelStale:true,consumptionLog:[{po:'PO-1',weight:40,ts:1000,by:'X'}]})]);
     addPass(a,issueGp('GP-OLD',{ts:1005,poId:'PO-1',rollCodes:['R3'],fabrics:[{inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R3']}],partialRolls:[{rollCode:'R3',usedWeight:40}]}));
-    await a.run('window.requestDeleteGP("GP-OLD")');
+    await rm(a,"GP-OLD");
     s.eq('the weight came back',rollOf(a,'R3').weight,100);
     s.ok('and the pass is deleted',!a.fs.store.has('gatepasses/GP-OLD'));
   }
@@ -478,8 +484,8 @@ module.exports=async function(){
     const a=app();
     seed(a,[roll('R3',60,{originalWeight:100,partiallyConsumed:true,consumptionLog:[{po:'PO-OTHER',weight:40,ts:1000,by:'X'}]})]);
     addPass(a,issueGp('GP-X',{ts:1005,poId:'PO-1',rollCodes:['R3'],fabrics:[{inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R3']}],partialRolls:[{rollCode:'R3',usedWeight:40}]}));
-    await a.run('window.requestDeleteGP("GP-X")');
-    s.ok('a draw that cannot be located refuses the delete — weight is never silently dropped',a.fs.store.has('gatepasses/GP-X')&&/NOT deleted/.test(lastToast(a))&&/R3/.test(lastToast(a)),lastToast(a));
+    await rm(a,"GP-X");
+    s.ok('a draw that cannot be located refuses the delete — weight is never silently dropped',a.fs.store.has('gatepasses/GP-X')&&/NOT removed/.test(lastToast(a))&&/R3/.test(lastToast(a)),lastToast(a));
     s.eq('and the roll is untouched',rollOf(a,'R3').weight,60);
   }
 
@@ -513,20 +519,20 @@ module.exports=async function(){
     s.eq('and the roll is back',rollOf(a,'R1').status,'in_stock');
   }
 
-  s.section('B5/B6 — if the restock fails the gate pass is NOT deleted, and the person is told');
+  s.section('B5/B6 — if the restock fails the gate pass is NOT removed, and the person is told');
   {
     const a=app();
     seed(a,[roll('R1',10),roll('R2',20)]);
     await up(a,`{removeRollCodes:['R1','R2'],sourceCol:'gatepasses',sourceId:'GP-203'}`);
     addPass(a,issueGp('GP-203',{rollCodes:['R1','R2'],fabrics:[{inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R1','R2']}]}));
     a.fs.failNext('fabric_inventory/','Firestore unavailable',1);
-    await a.run('window.requestDeleteGP("GP-203")');
+    await rm(a,"GP-203");
     s.ok('the pass still exists',a.fs.store.has('gatepasses/GP-203'));
     s.ok('and is still in the page list',a.ctx.allPasses.some(p=>p.id==='GP-203'));
-    s.ok('the toast says it was NOT deleted and why',/GP-203 was NOT deleted/.test(lastToast(a))&&/Firestore unavailable/.test(lastToast(a)),lastToast(a));
+    s.ok('the toast says it was NOT removed and why',/GP-203 was NOT removed/.test(lastToast(a))&&/Firestore unavailable/.test(lastToast(a)),lastToast(a));
     s.eq('no roll moved',J([rollOf(a,'R1').status,rollOf(a,'R2').status]),'["issued","issued"]');
     s.ok('no "deleted" activity was logged',!a.state.activity.some(x=>x.action==='Gate pass deleted'));
-    await a.run('window.requestDeleteGP("GP-203")');
+    await rm(a,"GP-203");
     s.ok('retrying once the fault clears completes it',!a.fs.store.has('gatepasses/GP-203')&&rollOf(a,'R1').status==='in_stock');
   }
   {
@@ -534,8 +540,8 @@ module.exports=async function(){
     seed(a,[roll('R1',10)]);
     await up(a,`{removeRollCodes:['R1'],sourceCol:'gatepasses',sourceId:'GP-204'}`);
     addPass(a,issueGp('GP-204',{rollCodes:['R1','R9'],fabrics:[{inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R1','R9']}]}));
-    await a.run('window.requestDeleteGP("GP-204")');
-    s.ok('a roll missing from inventory refuses the delete and names it',a.fs.store.has('gatepasses/GP-204')&&/NOT deleted/.test(lastToast(a))&&/R9/.test(lastToast(a)),lastToast(a));
+    await rm(a,"GP-204");
+    s.ok('a roll missing from inventory refuses the delete and names it',a.fs.store.has('gatepasses/GP-204')&&/NOT removed/.test(lastToast(a))&&/R9/.test(lastToast(a)),lastToast(a));
     s.eq('the other roll in the same bucket was not half-restocked',rollOf(a,'R1').status,'issued');
     const tol=await attempt(a.run(`_gpRestockIssue(${J(a.ctx.allPasses[0])},{tolerateMissing:true})`));
     s.ok('with tolerateMissing the engine path skips it and reports it',!tol.err&&J(tol.res.skipped)==='["R9"]'&&tol.res.returned[0]==='R1',tol.err&&tol.err.message);
@@ -552,12 +558,12 @@ module.exports=async function(){
       {inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R1']},
       {inventoryKey:KEY2,fabType:'Rib',gsm:250,color:'Black',unit:'kg',rollCodes:['B1']}]}));
     a.fs.failNext('fabric_inventory/'+KEY2,'rib bucket unavailable',1);
-    await a.run('window.requestDeleteGP("GP-205")');
+    await rm(a,"GP-205");
     s.eq('the first fabric is already back',rollOf(a,'R1').status,'in_stock');
     s.eq('the second is still out',rollOf(a,'B1',KEY2).status,'issued');
     s.ok('the pass is kept',a.fs.store.has('gatepasses/GP-205'));
-    s.ok('the message says part of it already happened and that a retry is safe',/NOT deleted/.test(lastToast(a))&&/already returned/.test(lastToast(a))&&/safe/.test(lastToast(a)),lastToast(a));
-    await a.run('window.requestDeleteGP("GP-205")');
+    s.ok('the message says part of it already happened and that a retry is safe',/NOT removed/.test(lastToast(a))&&/already returned/.test(lastToast(a))&&/safe/.test(lastToast(a)),lastToast(a));
+    await rm(a,"GP-205");
     s.eq('the retry finishes the second fabric',rollOf(a,'B1',KEY2).status,'in_stock');
     s.eq('without touching the first again',invOf(a).totalWeight,10);
     s.ok('and deletes the pass',!a.fs.store.has('gatepasses/GP-205'));
@@ -568,10 +574,10 @@ module.exports=async function(){
     const a=app();
     seed(a,[roll('R5',50,{status:'issued',issuedTo:'GP-301'}),roll('R3',30,{status:'issued',issuedTo:'GP-303',partiallyConsumed:true,consumptionLog:[{po:'PO-1',weight:20,ts:10,gp:'GP-302'}]})]);
     addPass(a,issueGp('GP-300',{rollCodes:['R5'],fabrics:[{inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R5']}]}));
-    await a.run('window.requestDeleteGP("GP-300")');
+    await rm(a,"GP-300");
     s.ok('a roll that was re-issued under another pass is not stolen back, and the delete still goes ahead',rollOf(a,'R5').issuedTo==='GP-301'&&!a.fs.store.has('gatepasses/GP-300'),lastToast(a));
     addPass(a,issueGp('GP-302',{poId:'PO-1',rollCodes:['R3'],fabrics:[{inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R3']}],partialRolls:[{rollCode:'R3',usedWeight:20}]}));
-    await a.run('window.requestDeleteGP("GP-302")');
+    await rm(a,"GP-302");
     s.ok('a part-draw whose roll was issued onward cannot be put back: refused, named',a.fs.store.has('gatepasses/GP-302')&&/R3/.test(lastToast(a))&&/GP-303/.test(lastToast(a)),lastToast(a));
   }
   {
@@ -580,7 +586,7 @@ module.exports=async function(){
     addPass(a,issueGp('GP-400',{gpReason:'process',rollCodes:['R1'],fabrics:undefined}));
     a.ctx.allReturns.push({id:'RET-001',gpNum:'GP-400',returnedQty:10});
     const txBefore=a.fs.stats.tx;
-    await a.run('window.requestDeleteGP("GP-400")');
+    await rm(a,"GP-400");
     s.ok('a process pass that already has returns is refused (they added new rolls; restocking too would count it twice)',a.fs.store.has('gatepasses/GP-400')&&/returns recorded/.test(lastToast(a)),lastToast(a));
     s.eq('and no inventory transaction ran',a.fs.stats.tx,txBefore);
   }
@@ -591,21 +597,21 @@ module.exports=async function(){
     seed(a,[roll('R1',10)]);
     await up(a,`{removeRollCodes:['R1'],sourceCol:'gatepasses',sourceId:'GP-900'}`);
     addPass(a,issueGp('GP-900',{rollCodes:['R1']}));
-    const p1=a.run('window.requestDeleteGP("GP-900")'),p2=a.run('window.requestDeleteGP("GP-900")');
+    const p1=rm(a,"GP-900"),p2=rm(a,"GP-900");
     await Promise.all([p1,p2]);
-    s.eq('one confirm dialog',a.state.confirms.length,1);
+    s.eq('no native dialog',a.state.confirms.length,0);
     s.eq('one restock movement',movs(a).filter(m=>m.subtype==='return_in').length,1);
-    s.ok('the pass is deleted and nobody was shown a failure',!a.fs.store.has('gatepasses/GP-900')&&!a.state.toasts.some(t=>/NOT deleted/.test(t)),a.state.toasts.join(' | '));
+    s.ok('the pass is deleted; the second press was told to wait, nobody was shown a real failure',!a.fs.store.has('gatepasses/GP-900')&&!a.state.toasts.some(t=>/NOT removed/.test(t)&&!/already being changed/.test(t)),a.state.toasts.join(' | '));
   }
 
-  s.section('B5 — a non-fabric pass is deleted exactly as before');
+  s.section('B5 (Stage 3) — a non-fabric pass is no longer erased: an owner removes it as VOID and it stays on file');
   {
     const a=app();
     addPass(a,{id:'GP-500',gpType:'garments',items:[]});
-    await a.run('window.requestDeleteGP("GP-500")');
-    s.ok('deleted',!a.fs.store.has('gatepasses/GP-500'));
-    s.eq('with no inventory transaction',a.fs.stats.tx,0);
-    s.ok('and the plain confirm',/^Delete GP-500\? This cannot be undone\.$/.test(a.state.confirms[a.state.confirms.length-1]||''),a.state.confirms[a.state.confirms.length-1]);
+    await rm(a,"GP-500");
+    s.ok('still on file, marked void with who and why',a.fs.store.has('gatepasses/GP-500')&&a.fs.store.get('gatepasses/GP-500').voided&&a.fs.store.get('gatepasses/GP-500').voided.reason==='test removal');
+    s.eq('no fabric inventory was touched',a.fs.keys('fabric_inventory/').length+a.fs.keys('fabric_movements/').length,0);
+    s.ok('and no native confirm',a.state.confirms.length===0);
   }
 
   s.section('B5 — approving a delete REQUEST takes the same restock path');
@@ -674,35 +680,36 @@ module.exports=async function(){
   };
   const as=(a,u,role)=>{a.ctx.session={uid:'u-'+u,name:u[0].toUpperCase()+u.slice(1),u,role,email:u+'@groovy.op'};};
 
-  s.section('no dead end — an owner / Mustafa may delete a pass whose roll is gone, after a confirm that names what is lost');
+  s.section('no dead end (Stage 3) — an OWNER may remove a pass whose roll is gone, by pressing the force button; the dialog names what is lost');
   {
-    const a=app({globals:{confirm:m=>{a.state.confirms.push(String(m));return true;}}});orphan(a,'GP-950');
-    await a.run('window.requestDeleteGP("GP-950")');
-    const c=a.state.confirms;
-    s.eq('two confirms: the plain one, then the "anyway" one',c.length,2);
-    s.ok('the second names the missing roll and says it will NOT be restored',/R9/.test(c[1]||'')&&/NOT be restored/.test(c[1]||'')&&/anyway/.test(c[1]||''),c[1]);
-    s.ok('the pass is deleted',!a.fs.store.has('gatepasses/GP-950'));
+    const a=app();orphan(a,'GP-950');
+    const r1=await rm(a,"GP-950");
+    s.ok('the first try is refused, names the missing roll, and offers the owner the force route (code rolls-unavailable)',!r1.ok&&r1.code==='rolls-unavailable'&&/R9/.test(r1.error)&&a.fs.store.has('gatepasses/GP-950')&&a.state.confirms.length===0,J(r1));
+    s.eq('nothing moved on the refusal',rollOf(a,'R1').status,'issued');
+    const r2=await rm(a,"GP-950",{force:true,forceCodes:['R9']});
+    s.ok('forced by an owner: the pass is deleted',r2.ok&&r2.forced&&!a.fs.store.has('gatepasses/GP-950'));
     s.eq('the roll that could be restocked was',rollOf(a,'R1').status,'in_stock');
     s.ok('the toast says what was not restored',/NOT restored: R9/.test(lastToast(a)),lastToast(a));
     s.ok('the activity log records the skipped roll',a.state.activity.some(x=>/NOT restored/.test(x.action)&&/R9/.test(x.detail)),J(a.state.activity));
+    s.ok('no native dialog was used',a.state.confirms.length===0);
   }
   {
-    const a=app({globals:{confirm:m=>{a.state.confirms.push(String(m));return !/anyway/.test(m);}}});orphan(a,'GP-951');
-    await a.run('window.requestDeleteGP("GP-951")');
-    s.ok('declining the "anyway" confirm keeps the pass',a.fs.store.has('gatepasses/GP-951')&&/NOT deleted/.test(lastToast(a)),lastToast(a));
+    const a=app();orphan(a,'GP-951');
+    await rm(a,"GP-951");
+    s.ok('not pressing the force button keeps the pass',a.fs.store.has('gatepasses/GP-951')&&/NOT removed/.test(lastToast(a)),lastToast(a));
     s.eq('and restocks nothing',rollOf(a,'R1').status,'issued');
     s.ok('and logs nothing',!a.state.activity.some(x=>/NOT restored/.test(x.action)));
   }
   {
     const a=app();orphan(a,'GP-952');as(a,'arfat','manager');
-    await a.run('window.requestDeleteGP("GP-952")');
-    s.ok('a manager (not owner / Mustafa) is refused, told who can, and never offered the override',a.fs.store.has('gatepasses/GP-952')&&/Only an owner/.test(lastToast(a))&&a.state.confirms.length===1,lastToast(a));
-    const b=app({globals:{confirm:m=>{b.state.confirms.push(String(m));return true;}}});orphan(b,'GP-953');as(b,'mustafa','manager');
-    await b.run('window.requestDeleteGP("GP-953")');
-    s.ok('Mustafa (by username) can',!b.fs.store.has('gatepasses/GP-953'));
+    const r=await rm(a,"GP-952");
+    s.ok('a manager (not an owner) is refused and told who can',a.fs.store.has('gatepasses/GP-952')&&r.code==='forbidden'&&/Only Afnan and Ammar/.test(lastToast(a))&&a.state.confirms.length===0,lastToast(a));
+    const b=app();orphan(b,'GP-953');as(b,'mustafa','manager');
+    const r2=await rm(b,"GP-953",{force:true});
+    s.ok('Mustafa can no longer remove or force (owner decision: delete is owners only)',b.fs.store.has('gatepasses/GP-953')&&r2.code==='forbidden');
   }
   {
-    const a=app({globals:{confirm:m=>{a.state.confirms.push(String(m));return true;}}});orphan(a,'GP-954');
+    const a=app();orphan(a,'GP-954');
     const req=(id)=>({id,status:'pending',type:'gp',action:'delete',targetId:'GP-954',currentData:clone(a.ctx.allPasses[0]),requestedBy:'uzaib'});
     a.ctx.allGPEditRequests.push(req('RQ9'));a.fs.store.set('gatepass_edit_requests/RQ9',clone(req('RQ9')));
     as(a,'arfat','manager');
@@ -710,14 +717,17 @@ module.exports=async function(){
     s.ok('approving as a manager: refused, pass kept, request still pending',/Approve failed/.test(lastToast(a))&&a.fs.store.has('gatepasses/GP-954')&&a.fs.store.get('gatepass_edit_requests/RQ9').status==='pending',lastToast(a));
     as(a,'afnan','owner');
     await a.run('window.gpApproveRequest("RQ9")');
-    s.ok('approving as an owner, after the confirm: deleted and approved',!a.fs.store.has('gatepasses/GP-954')&&a.fs.store.get('gatepass_edit_requests/RQ9').status==='approved');
-    s.ok('the skipped roll is in the activity log',a.state.activity.some(x=>/NOT restored/.test(x.action)&&/R9/.test(x.detail)));
+    s.ok('approving as an owner when a roll is gone is refused too (the force button is in the Remove dialog), request still pending',/Approve failed/.test(lastToast(a))&&a.fs.store.has('gatepasses/GP-954')&&a.fs.store.get('gatepass_edit_requests/RQ9').status==='pending',lastToast(a));
+    await rm(a,"GP-954",{force:true,forceCodes:['R9']});
+    s.ok('the owner forces it from the Remove dialog: deleted, skipped roll logged',!a.fs.store.has('gatepasses/GP-954')&&a.state.activity.some(x=>/NOT restored/.test(x.action)&&/R9/.test(x.detail)));
   }
   {
-    const a=app({globals:{confirm:m=>{a.state.confirms.push(String(m));return true;}}});   // a missing BUCKET (not just a roll)
+    const a=app();   // a missing BUCKET (not just a roll)
     addPass(a,issueGp('GP-955',{rollCodes:['R1'],fabrics:[{inventoryKey:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rollCodes:['R1']}]}));
-    await a.run('window.requestDeleteGP("GP-955")');
-    s.ok('a missing inventory bucket takes the same override route',!a.fs.store.has('gatepasses/GP-955')&&a.fs.keys('fabric_inventory/').length===0,lastToast(a));
+    const r=await rm(a,"GP-955");
+    s.ok('a missing inventory bucket is refused the same way',!r.ok&&r.code==='rolls-unavailable'&&a.fs.store.has('gatepasses/GP-955'),lastToast(a));
+    await rm(a,"GP-955",{force:true,forceCodes:['R1']});
+    s.ok('and the force route removes it',!a.fs.store.has('gatepasses/GP-955')&&a.fs.keys('fabric_inventory/').length===0,lastToast(a));
   }
 
   s.section('the role gate is in the functions that delete, not only in the UI wrapper');
@@ -749,13 +759,13 @@ module.exports=async function(){
     seed(a,[roll('R1',10,{status:'issued',issuedTo:'GP-970'})]);
     addPass(a,issueGp('GP-970',{gpReason:'process',rollCodes:['R1'],fabrics:undefined}));
     a.ctx.allReturns.push({id:'RET-9',gpNum:'GP-970',returnedQty:10});
-    await a.run('window.requestDeleteGP("GP-970")');
+    await rm(a,"GP-970");
     s.ok('an owner refused for "has returns recorded" is told so',a.fs.store.has('gatepasses/GP-970')&&/returns recorded/.test(lastToast(a)),lastToast(a));
-    s.ok('and is never shown the "anyway" confirm',a.state.confirms.length===1&&!a.state.confirms.some(c=>/anyway/.test(c)),J(a.state.confirms));
+    s.ok('and is never offered the force route (the code is not rolls-unavailable)',a.state.confirms.length===0&&!/rolls-unavailable/.test(J(lastToast(a))),J(a.state.confirms));
     s.ok('nothing was logged as forced',!a.state.activity.some(x=>/NOT restored/.test(x.action)));
   }
 
-  s.section('a refused or declined delete on a MULTI-bucket pass says plainly that some rolls are already back');
+  s.section('a refused delete on a MULTI-bucket pass says plainly that some rolls are already back');
   {
     const mk=(extra)=>{
       const a=app(extra);
@@ -765,14 +775,14 @@ module.exports=async function(){
         {inventoryKey:KEY2,fabType:'Rib',gsm:250,color:'Black',unit:'kg',rollCodes:['B9']}]}));
       return a;
     };
-    const a=mk();                                  // second bucket missing; default confirm declines the override
-    await a.run('window.requestDeleteGP("GP-980")');
+    const a=mk();                                  // second bucket missing; the force button is not pressed
+    await rm(a,"GP-980");
     s.ok('declined override: the pass stays',a.fs.store.has('gatepasses/GP-980'));
     s.eq('the first fabric really was restocked',rollOf(a,'R1').status,'in_stock');
     s.ok('and the message says so, and that retrying is safe',/already returned to stock; retrying is safe/.test(lastToast(a))&&!/Nothing was saved/.test(lastToast(a)),lastToast(a));
-    const b=mk();as(b,'arfat','manager');
-    await b.run('window.requestDeleteGP("GP-980")');
-    s.ok('refused (not an owner): same plain wording',/already returned to stock; retrying is safe/.test(lastToast(b)),lastToast(b));
+    const b=mk();as(b,'ammar','owner');
+    await rm(b,"GP-980");
+    s.ok('the other owner (Ammar) sees the same plain wording',/already returned to stock; retrying is safe/.test(lastToast(b)),lastToast(b));
   }
 
   return s;
