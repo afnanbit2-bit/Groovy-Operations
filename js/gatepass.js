@@ -154,6 +154,7 @@ function _gpIsOverdue(p){
 }
 // A pass is "outstanding" when it expects a return and isn't fully back yet.
 function _gpIsOutstanding(p){
+  if(p.voided)return false;   // a removed (void) pass is never waiting for anything (Stage 3)
   if(!p.expectReturn)return false;
   const sent=_gpSentQtyForPass(p);if(sent<=0)return false;
   return !_gpBackState(p,_gpReturnedSoFar(p.id)).full;
@@ -205,6 +206,7 @@ function gpWhyNotOutstanding(p,backIn){
   const uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);
   const of=_gpFmtQ(back)+' of '+_gpFmtQ(sent)+' '+uL;
   if(p.cancelled)return out('cancelled','Cancelled.');
+  if(p.voided)return out('void','Removed (void)'+(p.voided.byName?' by '+p.voided.byName:'')+(p.voided.reason?': '+p.voided.reason:'')+'. It is not counted anywhere.');
   if(p.sale)return out('sale','Sale: the goods are not expected back.');
   if(_gpIsFabricIssue(p))return out('fabric-issue','Fabric issued to a PO: not tracked for return.');
   if(sent<=0){
@@ -254,6 +256,7 @@ function _gpManageErr(code,msg){const e=new Error(msg);e.gpCode=code;return e;}
 // Judges one action against the LIVE pass. Returns {patch} or throws a gpCode error.
 function _gpJudgeManage(kind,live,back,now,who,reason){
   if(live.cancelled)throw _gpManageErr('cancelled',(live.id||'The pass')+' is cancelled.');
+  if(live.voided)throw _gpManageErr('void',(live.id||'The pass')+' was removed (void).');
   if(live.sale)throw _gpManageErr('sale','A sale is not expected back.');
   if(_gpIsFabricIssue(live))throw _gpManageErr('fabric-issue','A fabric issue to a PO is not tracked for return.');
   const sent=_gpSentQtyForPass(live);
@@ -670,13 +673,14 @@ function _gpPassRowHtml(p){
   const reasonBadge=p.gpReason&&p.gpReason!=='other'?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">${GP_REASON_LABEL[p.gpReason]||p.gpReason}</span>`:'';
   const retBadge=p.expectReturn?(()=>{const st=_gpReturnStatus(p);const c=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');const b=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');return `<span style="display:inline-block;background:${b};color:${c};font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">${st}</span>`;})():(p.returnStatus==='Complete'?`<span style="display:inline-block;background:var(--accent-success-soft);color:var(--accent-success);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Returned</span>`:(p.closedShort?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Closed short</span>`:''));
   const qtyLabel=isFab?`${p.fabricQty||0} ${p.fabricUnit||'kg'}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} pcs`);
-  return`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
-    <div><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${typeBadge}${reasonBadge}${retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${p.article||'—'}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${p.name||'—'} · ${p.date||''}${p.time?' '+p.time:''} · ${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'—')}</div></div>
+  const voidBadge=p.voided?`<span class="gpe-chip-void">Void</span>`:'';
+  return`<div class="gpe-row${p.voided?' gpe-void':''}" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
+    <div class="gpe-main"><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${voidBadge}${typeBadge}${reasonBadge}${p.voided?'':retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${p.article||'—'}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${p.name||'—'} · ${p.date||''}${p.time?' '+p.time:''} · ${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'—')}</div></div>
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><div style="text-align:right;font-size:13px;color:var(--muted);font-weight:500">${qtyLabel}</div>
-    <button class="btn-pdf" onclick="window.generateGPPdf('${p.id}')">⬇ PDF</button>
-    ${_gpCanManage()?`<button onclick="window.editGP('${p.id}')" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit">Edit</button>`:''}
-    <button onclick="window.requestDeleteGP('${p.id}')" style="padding:4px 10px;border:1px solid var(--accent-urgent);border-radius:6px;background:var(--surface);color:var(--accent-urgent);font-size:12px;cursor:pointer;font-family:inherit">Delete</button>
+    ${p.voided?'':`<button class="btn-pdf" onclick="window.generateGPPdf('${p.id}')">⬇ PDF</button>`}
+    ${typeof gpeRowButtonsHtml==='function'?gpeRowButtonsHtml(p):(_gpCanManage()?`<button onclick="window.editGP('${p.id}')" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit">Edit</button>`:'')}
     </div>
+    ${typeof gpeVoidLineHtml==='function'&&p.voided?`<div style="flex-basis:100%">${gpeVoidLineHtml(p)}</div>`:''}
     ${(()=>{const a=_gpActionsHtml(p);return a?`<div style="flex-basis:100%">${a}</div>`:'';})()}
   </div>`;
 }
@@ -759,13 +763,13 @@ window.gpRegClear=function(){_gpRegQ='';_gpRegType='all';_gpRegReason='all';_gpR
 window.gpRegExport=function(){
   const rows=_gpRegFiltered();
   if(!rows.length){showToast('Nothing to export.',true);return;}
-  const header=['Date','Time','GP','Type','Reason','Article','Spec','PO','Destination','Qty','Unit','Rolls','Boras','Expected back','Return status','Issued by'];
+  const header=['Date','Time','GP','Type','Reason','Article','Spec','PO','Destination','Qty','Unit','Rolls','Boras','Expected back','Return status','Issued by','Status'];
   const aoa=[header,...rows.map(p=>{
     const isFab=p.gpType==='fabric',isItem=p.gpType==='item';
     const qty=isFab?(p.fabricQty||0):(isItem?(p.totalUnits||0):(p.totalUnits||0));
     const unit=isFab?(p.fabricUnit||'kg'):(isItem?'qty':'pcs');
     const retSt=p.expectReturn?_gpReturnStatus(p):(p.returnStatus||'');
-    return [p.date||'',p.time||'',p.id||'',p.gpType||'garments',GP_REASON_LABEL[p.gpReason]||p.gpReason||'',p.article||'',p.spec||'',p.poId||'',p.dest||'',qty,unit,p.rollsCount||'',p.boras||'',p.expectedBack||'',retSt,p.issuer||p.name||''];
+    return [p.date||'',p.time||'',p.id||'',p.gpType||'garments',GP_REASON_LABEL[p.gpReason]||p.gpReason||'',p.article||'',p.spec||'',p.poId||'',p.dest||'',qty,unit,p.rollsCount||'',p.boras||'',p.expectedBack||'',retSt,p.issuer||p.name||'',p.voided?'Void: '+(p.voided.reason||''):''];
   })];
   if(typeof _fabXlsx==='function')_fabXlsx(aoa,'Gate Passes','gate-pass-registry');
   else{const ws=XLSX.utils.aoa_to_sheet(aoa);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Gate Passes');XLSX.writeFile(wb,'gate-pass-registry.xlsx');}
@@ -1247,7 +1251,7 @@ function _gpPlanReturn(kind,fresh,input,now,who){
   const counted=fresh.returns.filter(_gpRetCounts);
   if(kind==='record'){
     if(!pass)throw E('missing',gpId+' no longer exists, so the return was not recorded. Nothing was saved. Reload the page and check the gate pass.');
-    if(pass.cancelled||pass.sale||_gpIsFabricIssue(pass)||!pass.expectReturn)
+    if(pass.cancelled||pass.voided||pass.sale||_gpIsFabricIssue(pass)||!pass.expectReturn)
       throw E('not-outstanding',gpId+' is no longer waiting for a return (it was closed, or return tracking is off). Nothing was saved. Reload the page.');
     const qty=Number(input.qty);
     if(!(qty>0)||!isFinite(qty))throw E('qty','Enter the returned quantity.');
@@ -1489,7 +1493,7 @@ function renderReturnsList(){
     const sid=_gpSafeId(r.id);
     const btns=(owner&&!isVoid)
       ?`<div style="display:flex;gap:6px">${legacy?'':`<button type="button" class="gp-ret-edit" onclick="window.gpRetEdit('${sid}')" style="padding:6px 12px;min-height:34px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12.5px;cursor:pointer;font-family:inherit">Edit</button>`}<button type="button" class="gp-ret-void" onclick="window.gpRetVoid('${sid}')" style="padding:6px 12px;min-height:34px;border:1px solid var(--accent-urgent);border-radius:6px;background:var(--surface);color:var(--accent-urgent);font-size:12.5px;cursor:pointer;font-family:inherit">Void</button></div>`
-      :'';
+      :(!isVoid&&typeof gpeReturnReqBtn==='function'?gpeReturnReqBtn(r):'');
     return`<div class="gp-ret-row" style="display:flex;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border);gap:10px;flex-wrap:wrap">
       <div style="flex:1;min-width:0">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -2129,174 +2133,10 @@ async function _gpSubmitEditRequest({type,targetId,action,proposedData,currentDa
   return payload;
 }
 
-// ── Edit: Gate Pass (Outward) ──
-window.editGP=function(gpId){
-  if(!_gpCanManage())return showToast('Only Abbas, Mustafa and the owners can edit a gate pass.',true);
-  const gp=allPasses.find(p=>p.id===gpId);
-  if(!gp)return showToast('Gate pass not found.',true);
-  if(_gpPendingFor('gp',gpId))return showToast('An edit/delete is already pending approval for '+gpId,true);
-  document.getElementById('hrm-modal-back')?.remove();
-  const back=document.createElement('div');
-  back.className='hrm-modal-back';back.id='hrm-modal-back';
-  back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
-  const items=Array.isArray(gp.items)?gp.items:[];
-  _gpEditRowIdx=0;
-  const rowsHTML=items.map(it=>{
-    _gpEditRowIdx++;
-    const id='gpe-row-'+_gpEditRowIdx;
-    return`<tr id="${id}" style="border-bottom:1px solid var(--border)">
-      <td style="padding:4px 6px"><input value="${_gpEsc(it.size||'')}" style="width:70px;border:1px solid var(--border);border-radius:6px;padding:5px 6px;font-size:14px"></td>
-      <td style="padding:4px 6px"><input type="number" min="0" value="${it.units||0}" style="width:80px;border:1px solid var(--border);border-radius:6px;padding:5px 6px;font-size:14px"></td>
-      <td style="padding:4px 6px"><input type="number" min="0" step="0.1" value="${it.weight||0}" style="width:80px;border:1px solid var(--border);border-radius:6px;padding:5px 6px;font-size:14px"></td>
-      <td><button onclick="document.getElementById('${id}').remove()" style="background:none;border:none;color:var(--muted);font-size:17px;cursor:pointer;padding:2px 6px">×</button></td>
-    </tr>`;
-  }).join('');
-  const banner=_gpCanApprove()
-    ?`<div style="background:var(--accent-success-soft);color:var(--accent-success);border:1px solid var(--accent-success);padding:8px 12px;border-radius:8px;font-size:13px;margin-bottom:10px">Owner/Manager: changes apply immediately.</div>`
-    :`<div style="background:var(--accent-warning-soft);color:var(--accent-warning);border:1px solid var(--accent-warning);padding:8px 12px;border-radius:8px;font-size:13px;margin-bottom:10px">Your changes will be sent to owners/managers for approval.</div>`;
-  const isFab=gp.gpType==='fabric';
-  const fabUnit=gp.fabricUnit||'kg';
-  const sectionHTML=isFab
-    ?`<div style="margin-top:12px;font-weight:600;font-size:14px">Fabric details (${fabUnit})</div>
-      <div class="hrm-grid-2" style="margin-top:6px">
-        <div class="field"><label>Total ${_gpUnitNorm(fabUnit)==='m'?'length (meters)':'weight (kg)'} *</label><input id="gpe-fab-qty" type="number" min="0" step="0.01" value="${gp.fabricQty||0}"></div>
-        <div class="field"><label>Roll count</label><input id="gpe-fab-rolls" type="number" min="0" value="${gp.rollsCount||0}"></div>
-      </div>
-      <input type="hidden" id="gpe-fab-unit" value="${fabUnit}">`
-    :`<div style="margin-top:12px;font-weight:600;font-size:14px">Units by size</div>
-      <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:6px">
-        <thead><tr style="background:var(--surface-2)"><th style="padding:6px;text-align:left;font-weight:600">Size</th><th style="padding:6px;text-align:left;font-weight:600">Units</th><th style="padding:6px;text-align:left;font-weight:600">Weight (kg)</th><th></th></tr></thead>
-        <tbody id="gpe-rows-body">${rowsHTML}</tbody>
-      </table>
-      <button onclick="window.gpEditAddRow()" style="margin-top:6px;padding:6px 12px;background:none;border:1px dashed var(--border);border-radius:6px;font-size:13px;cursor:pointer;font-family:inherit;color:var(--muted)">+ Add size</button>`;
-  const borasField=isFab?'':`<div class="field"><label>Boras</label><input id="gpe-boras" type="number" min="0" value="${gp.boras||0}"></div>`;
-  back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start">
-      <div><h3>Edit Gate Pass${isFab?' (Fabric)':''}</h3><div class="sub">${gp.id} · ${_gpEsc(gp.article||'')}</div></div>
-      <button onclick="window.hrmCloseModal()" style="background:none;border:none;font-size:25px;cursor:pointer;color:var(--muted);line-height:1">×</button>
-    </div>
-    ${banner}
-    <div class="hrm-grid-2">
-      <div class="field"><label>Article *</label><input id="gpe-article" value="${_gpEsc(gp.article||'')}"></div>
-      <div class="field"><label>Specification *</label><input id="gpe-spec" value="${_gpEsc(gp.spec||'')}"></div>
-      <div class="field"><label>Destination *</label><input id="gpe-dest" value="${_gpEsc(gp.dest||'')}"></div>
-      <div class="field"><label>Date</label><input id="gpe-date" type="date" value="${_gpEsc(gp.date||'')}"></div>
-      <div class="field"><label>Time</label><input id="gpe-time" type="time" value="${_gpEsc(gp.time||'')}"></div>
-      <div class="field"><label>Person</label><input id="gpe-name" value="${_gpEsc(gp.name||'')}"></div>
-      ${borasField}
-    </div>
-    <div class="field" style="margin-top:8px"><label>Purpose</label><input id="gpe-purpose" value="${_gpEsc(gp.purpose||'')}"></div>
-    <input type="hidden" id="gpe-type" value="${isFab?'fabric':'garments'}">
-    ${sectionHTML}
-    ${!_gpCanApprove()?`<div class="field" style="margin-top:12px"><label>Reason for change *</label><textarea id="gpe-reason" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px" placeholder="Required so the approver understands why."></textarea></div>`:''}
-    <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
-      <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.submitGPEdit('${gpId}')">${_gpCanApprove()?'Save Changes':'Send for Approval'}</button>
-    </div>
-  </div>`;
-  document.body.appendChild(back);
-};
-
-window.gpEditAddRow=function(){
-  _gpEditRowIdx++;
-  const id='gpe-row-'+_gpEditRowIdx;
-  const tbody=document.getElementById('gpe-rows-body');
-  if(!tbody)return;
-  const tr=document.createElement('tr');
-  tr.id=id;tr.style.borderBottom='1px solid #f5f5f5';
-  tr.innerHTML=`<td style="padding:4px 6px"><input placeholder="e.g. M" style="width:70px;border:1px solid var(--border);border-radius:6px;padding:5px 6px;font-size:14px"></td>
-    <td style="padding:4px 6px"><input type="number" min="0" placeholder="0" style="width:80px;border:1px solid var(--border);border-radius:6px;padding:5px 6px;font-size:14px"></td>
-    <td style="padding:4px 6px"><input type="number" min="0" step="0.1" placeholder="0" style="width:80px;border:1px solid var(--border);border-radius:6px;padding:5px 6px;font-size:14px"></td>
-    <td><button onclick="document.getElementById('${id}').remove()" style="background:none;border:none;color:var(--muted);font-size:17px;cursor:pointer;padding:2px 6px">×</button></td>`;
-  tbody.appendChild(tr);
-};
-
-function _collectGPEditPayload(){
-  const v=k=>document.getElementById(k)?.value?.trim()||'';
-  const isFab=v('gpe-type')==='fabric';
-  const base={
-    article:v('gpe-article'),
-    spec:v('gpe-spec'),
-    dest:v('gpe-dest'),
-    date:v('gpe-date'),
-    time:v('gpe-time'),
-    name:v('gpe-name'),
-    purpose:v('gpe-purpose')
-  };
-  if(isFab){
-    const fabUnit=v('gpe-fab-unit')||'kg';
-    const fabQty=parseFloat(document.getElementById('gpe-fab-qty')?.value)||0;
-    const rollsCount=parseInt(document.getElementById('gpe-fab-rolls')?.value)||0;
-    return{...base,gpType:'fabric',fabricUnit:fabUnit,fabricQty:fabQty,rollsCount,boras:'0',items:[],totalUnits:0,totalWeight:_gpUnitNorm(fabUnit)==='kg'?fabQty:0,totalLength:_gpUnitNorm(fabUnit)==='m'?fabQty:0};
-  }
-  const items=[];
-  document.querySelectorAll('#gpe-rows-body tr').forEach(tr=>{
-    const ins=tr.querySelectorAll('input');
-    const sz=ins[0]?.value.trim();
-    if(!sz)return;
-    items.push({size:sz,units:parseFloat(ins[1]?.value)||0,weight:parseFloat(ins[2]?.value)||0});
-  });
-  return{...base,gpType:'garments',boras:v('gpe-boras')||'0',items,totalUnits:items.reduce((s,r)=>s+r.units,0),totalWeight:items.reduce((s,r)=>s+r.weight,0).toFixed(1)};
-}
-
-window.submitGPEdit=async function(gpId){
-  const gp=allPasses.find(p=>p.id===gpId);
-  if(!gp)return showToast('Gate pass not found.',true);
-  const proposed=_collectGPEditPayload();
-  if(!proposed.article||!proposed.dest)return showToast('Article and destination required.',true);
-  if(!proposed.spec)return showToast('Specification is required.',true);
-  if(proposed.gpType==='fabric'&&!proposed.fabricQty)return showToast('Enter total fabric qty.',true);
-  if(proposed.gpType==='garments'&&!proposed.items.length)return showToast('Add at least one size row.',true);
-  try{
-    if(_gpCanApprove()){
-      await updateDoc(doc(db,'gatepasses',gpId),{...proposed,updatedAt:Date.now(),updatedBy:session.name});
-      Object.assign(gp,proposed);
-      await logActivity('Gate pass edited',`${gpId} by ${session.name}`);
-      showToast(gpId+' updated ✓');
-    }else{
-      const reason=(document.getElementById('gpe-reason')?.value||'').trim();
-      if(!reason)return showToast('Reason for change is required.',true);
-      const currentData={article:gp.article,dest:gp.dest,date:gp.date,time:gp.time,name:gp.name,boras:gp.boras,purpose:gp.purpose,items:gp.items||[],totalUnits:gp.totalUnits,totalWeight:gp.totalWeight,gpType:gp.gpType||'garments',fabricUnit:gp.fabricUnit,fabricQty:gp.fabricQty,rollsCount:gp.rollsCount};
-      await _gpSubmitEditRequest({type:'gp',targetId:gpId,action:'edit',proposedData:proposed,currentData,reason});
-      showToast('Edit request sent for approval ✓');
-    }
-    window.hrmCloseModal();
-    _gpRefreshActiveTab();
-  }catch(e){showToast('Save failed: '+e.message,true);}
-};
-
-window.requestDeleteGP=async function(gpId){
-  const gp=allPasses.find(p=>p.id===gpId);
-  if(!gp)return showToast('Gate pass not found.',true);
-  if(_gpPendingFor('gp',gpId))return showToast('A request is already pending for '+gpId,true);
-  if(_gpCanApprove()){
-    // A FABRIC pass (an issue to production or an outward fabric pass) puts its
-    // rolls back into stock first — whole rolls and partial draws — through
-    // _gpDeleteGatePass, the same path the approval of a delete request takes.
-    // If the restock fails the pass is NOT deleted and the person is told.
-    if(_gpDeleteBusy.has(gpId))return;                       // a delete of this pass is already running
-    const rollN=(gp.gpType==='fabric')?_gpIssueCombos(gp).reduce((n,c)=>n+c.codes.length,0):0;
-    const msg=rollN
-      ?`Delete ${gpId}?\n\nIts ${rollN} fabric roll(s) will be RETURNED to fabric inventory (stock restored, partial draws included) and then the pass is removed. This cannot be undone.`+(gp.cashLedgerId?'\n\nThe sale entry already posted to Store Accounts is NOT removed.':'')
-      :`Delete ${gpId}? This cannot be undone.`;
-    if(!confirm(msg))return;
-    try{
-      const res=await _gpDeleteGatePassOverride(gpId);
-      const back=(res&&res.rolls?` · ${res.rolls} roll(s) returned to stock`:'')+(res&&res.forced?` · NOT restored: ${(res.skipped||[]).join(', ')}`:'');
-      await logActivity('Gate pass deleted',`${gpId} deleted by ${session.name}${back}`);
-      showToast(`${gpId} deleted${back}`);
-      _gpRefreshActiveTab();
-    }catch(e){showToast(`${gpId} was NOT deleted — ${e.message}`,true);}
-    return;
-  }
-  const reason=prompt(`Request to delete ${gpId}. Reason for deletion:`,'');
-  if(!reason||!reason.trim())return;
-  try{
-    await _gpSubmitEditRequest({type:'gp',targetId:gpId,action:'delete',currentData:gp,reason:reason.trim()});
-    showToast('Delete request sent for approval');
-    _gpRefreshActiveTab();
-  }catch(e){showToast('Request failed: '+e.message,true);}
-};
+// ── Edit / remove a gate pass: moved to js/gp-edit.js (Stage 3) ──
+// window.editGP, window.requestDeleteGP, the edit sheet, the request flow, void and the audit log live there (by username, one
+// transaction each, module dialogs). The old edit form rewrote bundles and fabric quantities blind and the old delete had two native
+// dialogs; both are gone. _gpSubmitEditRequest above is still used by the Fabric page for fabric-in requests.
 
 // ── Edit / Void a return (Stage 4): OWNERS ONLY (Afnan, Ammar by username) ──
 // Anyone can RECORD a return; changing or removing a wrong one is an owner's act, and the
@@ -2387,6 +2227,7 @@ window.gpRetModalGo=async function(kind,retId){
 
 // ── Pending Approvals UI (owners/managers only) ──
 function _renderGPPendingApprovals(){
+  if(typeof gpeRequestsHtml==='function')return gpeRequestsHtml();   // Stage 3: who may decide which request (js/gp-edit.js)
   if(!_gpCanApprove())return'';
   const pending=allGPEditRequests.filter(r=>r&&r.status==='pending');
   if(!pending.length)return'';
@@ -2450,6 +2291,8 @@ window.gpApproveRequest=async function(reqId){
   if(!_gpCanApprove())return showToast('Owners/managers only.',true);
   const r=allGPEditRequests.find(x=>x.id===reqId);
   if(!r||r.status!=='pending')return;
+  // Stage 3 (js/gp-edit.js): gate-pass requests and the new return-void requests are decided there, by username, in one transaction each.
+  if(typeof gpeApproveGo==='function'&&(r.type==='gp'||r.kind==='return-void'))return gpeApproveGo(reqId);
   // Fabric deletions are owners-only — managers can approve gate-pass/return
   // requests but not delete fabric (matches firestore.rules delete: isOwner()).
   if(r.type==='fabric'&&r.action==='delete'&&!(session&&session.role==='owner'))
@@ -2502,10 +2345,12 @@ window.gpApproveRequest=async function(reqId){
 };
 
 window.gpRejectRequest=async function(reqId){
+  const r0=allGPEditRequests.find(x=>x.id===reqId);
+  if(typeof gpeOpenReject==='function'&&r0&&(r0.type==='gp'||r0.kind==='return-void'))return gpeOpenReject(reqId);   // Stage 3: a module dialog, by username
   if(!_gpCanApprove())return showToast('Owners/managers only.',true);
   const r=allGPEditRequests.find(x=>x.id===reqId);
   if(!r||r.status!=='pending')return;
-  const note=prompt('Reason for rejection (optional):','');
+  const note=typeof prompt==='function'?prompt('Reason for rejection (optional):',''):'';   // fabric-in requests only: the Fabric page owns that flow
   try{
     const update={status:'rejected',reviewedBy:session.u,reviewedByName:session.name,reviewedAt:Date.now(),reviewNote:(note||'').trim()};
     await updateDoc(doc(db,'gatepass_edit_requests',reqId),update);
@@ -2547,6 +2392,7 @@ function _gpSaleAccountLabel(key){
 }
 window.generateGPPdf=function(gpId){
   const gp=allPasses.find(p=>p.id===gpId);if(!gp){showToast('Gate pass not found.',true);return;}
+  if(gp.voided){showToast(gpId+' was removed (void) and is not printed, so a removed pass cannot be mistaken for a valid one.',true);return;}   // Stage 3
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
     return window.printDocument({type:'gate-pass',data:Object.assign({},gp,{
       documentType:'Gate Pass',documentNumber:gp.id,id:gp.id,

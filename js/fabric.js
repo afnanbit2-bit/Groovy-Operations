@@ -1640,7 +1640,7 @@ function _fabRegUnitTotals(issues){
 }
 function _fabIssueRecords(){
   return (typeof allPasses!=='undefined'&&allPasses||[])
-    .filter(g=>g.gpType==='fabric')
+    .filter(g=>g.gpType==='fabric'&&!g.voided)   // a pass removed (void) on the Gate Pass page is not an issue any more (Stage 3)
     .sort((a,b)=>(b.ts||0)-(a.ts||0));
 }
 

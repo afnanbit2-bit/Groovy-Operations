@@ -39,7 +39,7 @@ function makeFs(){
 }
 function app(user,passes,returns){
   const fs=makeFs();
-  const a=loadApp({files:['js/gatepass.js'],session:user,globals:Object.assign({},fs.api,{
+  const a=loadApp({files:['js/gatepass.js','js/gp-edit.js'],session:user,globals:Object.assign({},fs.api,{
     allPasses:[],allFabricInventory:[],allFabricMovements:[],allReturns:[],allGPEditRequests:[],allFabricIn:[],
     gpActiveTab:'returns',gpPage:1,gpRowIdx:0,loadData:async()=>{}})});
   a.fs=fs;installMint(a);
