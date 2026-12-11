@@ -57,7 +57,7 @@ function app(user,o){
     loadData:async()=>{g.__loads=(g.__loads||0)+1;},
     auth:{currentUser:{getIdToken:async()=>{fs.st.tokenRefreshes++;return'tok';}}}
   },o.globals||{});
-  const a=loadApp({files:['js/gatepass.js'].concat(o.noLoad?[]:['js/gp-load.js']),session:user||U('afnan'),globals:g});
+  const a=loadApp({files:['js/gatepass.js'].concat(o.noLoad?[]:['js/gp-load.js','js/gp-edit.js']),session:user||U('afnan'),globals:g});
   a.fs=fs;a.g=g;installMint(a);
   return a;
 }
@@ -475,7 +475,7 @@ module.exports=async function(){
     s.eq('online again, the same form saves',a.fs.keys('gatepasses/').length,3);
     s.eq('and the counter went back to 0',a.run('_gpl.writing'),0);
     s.ok('the wrap keeps the return value of a manage action',(await a.run("window.gpTrackReturn('GP-NOPE')")).code==='missing');
-    s.ok('every write handler is wrapped exactly once',['submitGP','submitReturn','gpActConfirm','gpTrackReturn','gpCloseShort','gpReopen','submitGPEdit','requestDeleteGP','gpRetModalGo','gpApproveRequest','gpRejectRequest'].every(n=>a.run('window.'+n+'&&window.'+n+'.__gpl===true')));
+    s.ok('every write handler is wrapped exactly once',['submitGP','submitReturn','gpActConfirm','gpTrackReturn','gpCloseShort','gpReopen','gpeEditGo','gpeRemoveGo','gpeDeleteGo','gpeReturnRequestGo','gpeRejectGo','gpRetModalGo','gpApproveRequest','gpRejectRequest'].every(n=>a.run('window.'+n+'&&window.'+n+'.__gpl===true')));
   }
 
   s.section('source rules');

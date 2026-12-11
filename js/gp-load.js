@@ -367,10 +367,13 @@ const _GPL_WRITERS={
   gpActConfirm:{what:'This change'},
   gpTrackReturn:{what:'Tracking a return',obj:true},gpCloseShort:{what:'Closing a pass',obj:true},gpReopen:{what:'Reopening a pass',obj:true},
   submitGPEdit:{what:'Saving this edit'},requestDeleteGP:{what:'This request'},gpRetModalGo:{what:'This change to a return'},
-  gpApproveRequest:{what:'Approving this request'},gpRejectRequest:{what:'Rejecting this request'}
+  gpApproveRequest:{what:'Approving this request'},gpRejectRequest:{what:'Rejecting this request'},
+  // Stage 3 (js/gp-edit.js loads after this file and calls gplWrapWrites() again at its end).
+  gpeEditGo:{what:'Saving this edit'},gpeRemoveGo:{what:'Removing this pass',obj:true},gpeDeleteGo:{what:'Deleting this pass',obj:true},
+  gpeReturnRequestGo:{what:'This request',obj:true},gpeRejectGo:{what:'Rejecting this request',obj:true}
 };
 // Only the transactions refuse offline (they cannot queue); the plain edits are still counted as writes.
-const _GPL_NEEDS_NET=['submitGP','submitReturn','gpActConfirm','gpTrackReturn','gpCloseShort','gpReopen','gpRetModalGo'];
+const _GPL_NEEDS_NET=['submitGP','submitReturn','gpActConfirm','gpTrackReturn','gpCloseShort','gpReopen','gpRetModalGo','gpeEditGo','gpeRemoveGo','gpeDeleteGo','gpeReturnRequestGo','gpeRejectGo'];
 function gplWrapWrites(){
   if(typeof window==='undefined')return;   // required from node for the pure day helpers
   Object.keys(_GPL_WRITERS).forEach(name=>{

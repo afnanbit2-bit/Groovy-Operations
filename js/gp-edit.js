@@ -936,3 +936,6 @@ window.gpeRejectGo = async function (reqId) {
   _gpeRepaint();
   return res;
 };
+
+// Stage 5 wraps write handlers (offline pre-check, write counter) when js/gp-load.js loads; this file loads after it.
+try { if (typeof gplWrapWrites === "function") gplWrapWrites(); } catch (e) { console.warn("[gp-edit] wrap", e); }
