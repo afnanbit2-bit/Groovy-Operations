@@ -121,6 +121,9 @@ module.exports=async function(){
     // unknown / missing gpType: read from the fields, never "outward" by default
     const leg=await gen(a,Object.assign({},BASE,{id:'GP-408',items:[{size:'M',units:10}]}));
     s.ok('a legacy pass with no gpType but size rows prints the garments table',T(leg).includes('Size')&&T(leg).includes('M'));
+    const gNoSize=T(await gen(a,Object.assign({},BASE,{id:'GP-411',gpType:'garments',gpReason:'other',items:[{units:12,bundles:[12],bundleCount:1}]})));
+    s.ok('a garments pass whose rows carry no size still prints the garments table and banner (the stored type wins)',gNoSize.includes('GATE PASS · GARMENTS OUT')&&gNoSize.includes('Bundles'));
+    s.ok('one roll is singular in the fabric row',T(await gen(a,fabOut({rollsCount:1,rollCodes:['R1']}))).includes('1 roll'));
     const bare=await gen(a,Object.assign({},BASE,{id:'GP-409'}));
     s.eq('a pass with nothing but the basics still prints (one page)',bare.log.pages,1);
     s.ok('no sale object: no rate / amount / customer phone drawn',!T(await gen(a,garments(2))).some(t=>/AMOUNT|RATE|CUSTOMER/.test(t)));
