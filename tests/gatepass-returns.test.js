@@ -429,6 +429,31 @@ module.exports=async function(){
     s.ok('and logs the activity with the Monitor "Delete" bucket verb',a.acts.some(x=>x.act==='Return removed (voided)'));
   }
 
+  {
+    // two owners void the SAME old-shape return at once: the second sees it voided (the return itself is stamped, not only the pass)
+    const old=[{id:'RET-001',gpNum:'GP-004',returnedQty:5,sentQty:100,status:'Partial',date:'2026-04-20',receivedBy:'Abbas',ts:1,vendor:'V',article:'A'}];
+    const a=app(OWNER(),{passes:[GARM()],returns:old});
+    a.fs.st.beforeCommit=attempt=>{
+      if(attempt!==0)return;
+      const r=clone(store(a,'returns/RET-001'));r.voided={at:5,by:'ammar',byName:'Ammar',reason:'first owner'};r.rev=1;r.log=[{at:5,by:'ammar',action:'void',reason:'first owner'}];
+      a.fs.put('returns/RET-001',r);
+    };
+    const r=await op(a,'void','GP-004',{retId:'RET-001',reason:'second owner'});
+    s.ok('the second void of the same return is refused, the first one stands (one log entry, its reason kept)',r.ok===false&&r.code==='void'&&store(a,'returns/RET-001').log.length===1&&store(a,'returns/RET-001').voided.reason==='first owner',J(r));
+  }
+  {
+    // deleting a pass: a LIVE return blocks it (its stock would be counted twice); a voided one does not (its stock was reversed)
+    const mkPass=()=>Object.assign(FAB(),{rollCodes:['R1']});   // an outward process pass (a pass with fabrics[] / poId is an ISSUE and is never returned)
+    const inv=()=>[{key:KEY,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',rolls:[{rollCode:'R1',weight:50,gsm:220,unit:'kg',status:'issued',issuedTo:'GP-010'}],totalWeight:0,rollsCount:0}];
+    const a=app(OWNER(),{passes:[mkPass()],inventory:inv()});
+    await rec(a,'GP-010',20);
+    let err=null;try{await a.run("_gpDeleteGatePass('GP-010')");}catch(e){err=e;}
+    s.ok('a pass with a live return cannot be deleted (the returned fabric is already in stock as new rolls)',err&&/returns recorded/.test(err.message)&&a.fs.store.has('gatepasses/GP-010'),err&&err.message);
+    const v=await op(a,'void','GP-010',{retId:'RET-012',reason:'entered on the wrong pass'});
+    err=null;try{await a.run("_gpDeleteGatePass('GP-010')");}catch(e){err=e;}
+    s.ok('once the return is voided (stock reversed) the pass can be deleted and its original rolls restocked',v.ok&&!err&&!a.fs.store.has('gatepasses/GP-010')&&rollsOf(a).find(x=>x.rollCode==='R1').status==='in_stock',err&&err.message);
+  }
+
   /* ═══ 7 — OLD-SHAPE RETURNS ════════════════════════════════════════════════ */
   s.section('7 — the 25 old-shape returns are tolerated, never rewritten, never counted');
   {
