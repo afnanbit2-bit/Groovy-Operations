@@ -387,6 +387,11 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   // mark-paid (a junk field is refused) and owners-only delete. Arfat never had loan writes. Any other difference on these paths still fails.
   const POLICY_NARROWED=u=>['mustafa','arfat'].includes(u);
   const LOAN_OWNER=u=>['afnan','ammar'].includes(u);
+  // 11 Dec 2026, Gate Pass Phase 9 (Publish B): gatepasses, returns and gatepass_edit_requests were `write: if signedIn()` (every cell 'ok'). Now: the probe's junk create is
+  // refused to everyone, a junk update (an unknown key) is refused to everyone (even the four managers: the key is not on the allowed list), delete is owners only for a pass and
+  // a request (afnan, ammar; the seeded probe pass is not a fabric issue so Mustafa's fabric-issue delete does not apply) and nobody's for a return. Reads are unchanged.
+  const GP9={'/gatepasses/{doc}':true,'/returns/{doc}':false,'/gatepass_edit_requests/{doc}':true};
+  const GP9_OWN=u=>['afnan','ammar'].includes(u);
   const isNewSinceBase=l=>NEW_SINCE_BASE.some(c=>l.full.startsWith('/'+c+'/'))||/^\/pos\/\{[A-Za-z]+\}\/history\//.test(l.full);
   const cellsDiff=[];let cells=0;
   const reseed=async(env,l)=>raw(env,async db=>{
@@ -420,6 +425,9 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
       } else if(FULFIL_READ_NARROWED(l,u)){
         const o=res.old.split(','),n=res.new.split(',');
         if(o[0]!=='ok'||o[1]!=='ok'||n[0]!=='no'||n[1]!=='no'||o.slice(2).join()!==n.slice(2).join()) cellsDiff.push(l.full+' as '+u+' (Phase D: Umair\'s get and list narrowed, the writes untouched): old['+res.old+'] new['+res.new+']');
+      } else if(l.full in GP9&&u!=='__anon'){
+        const want='ok,ok,no,no,'+(GP9[l.full]&&GP9_OWN(u)?'ok':'no');
+        if(res.old!=='ok,ok,ok,ok,ok'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (Gate Pass Publish B): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new['+want+']');
       } else if(l.full==='/hrm_policies/{doc}'&&POLICY_NARROWED(u)){
         if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,ok,no,no') cellsDiff.push(l.full+' as '+u+' (policy update/delete owners only): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,ok,no,no]');
       } else if(l.full==='/loans/{doc}'&&LOAN_OWNER(u)){

@@ -389,7 +389,9 @@ module.exports=async function(){
     const list=(t,re)=>{const m=re.exec(t);return m?m[1].split(',').map(x=>x.trim().replace(/'/g,'')):[];};
     s.ok('the party hasOnly list equals GPC_PARTY_FIELDS',same(list(pb,/hasOnly\(\[([^\]]*)\]\)/),C.GPC_PARTY_FIELDS));
     s.ok('the party hasAll list equals GPC_PARTY_FIELDS',same(list(pb,/hasAll\(\[([^\]]*)\]\)/),C.GPC_PARTY_FIELDS));
-    s.ok('the settings hasOnly list equals GPC_SETTINGS_FIELDS',same(list(sb,/hasOnly\(\[([^\]]*)\]\)/),C.GPC_SETTINGS_FIELDS));
+    // Phase 9 added four optional booleans for Stage 10's extras to the RULES (the JS builder adds them in Stage 10); the rest must equal GPC_SETTINGS_FIELDS
+    const EXTRAS=['extraQr','extraGateOut','extraPhotos','extraBarcode'];
+    s.ok('the settings hasOnly list equals GPC_SETTINGS_FIELDS plus the four optional extras (Phase 9)',same(list(sb,/hasOnly\(\[([^\]]*)\]\)/).filter(k=>EXTRAS.indexOf(k)<0),C.GPC_SETTINGS_FIELDS.filter(k=>EXTRAS.indexOf(k)<0))&&EXTRAS.every(k=>list(sb,/hasOnly\(\[([^\]]*)\]\)/).indexOf(k)>=0));
     s.ok('the settings required (hasAll) keys are the bookkeeping keys',same(list(sb,/hasAll\(\[([^\]]*)\]\)/),['schema','rev','updatedAt','updatedBy','log']));
     s.ok('the rule limits equal the core limits (aliases 20, process 12, name 80, days 1..365, units 8, purposes 20, log 30, reason 3..500)',
       /aliases\.size\(\) <= 20/.test(pb)&&/processTypes\.size\(\) <= 12/.test(pb)&&/d\.name\.size\(\) <= 80/.test(pb)&&/expectedBackDays >= 1 && d\.expectedBackDays <= 365/.test(pb)

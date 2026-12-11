@@ -1,4 +1,5 @@
-/* tests/rules-emulator-gatepass.js - the gp_parties and gp_settings rules (Gate Pass Phase 6, "Publish A") in the REAL Firestore emulator.
+/* tests/rules-emulator-gatepass.js - the gp_parties and gp_settings rules (Gate Pass Phase 6, "Publish A") AND, from Phase 9, the gatepasses / returns /
+   gatepass_edit_requests rules ("Publish B", tests/rules-emulator-gatepass-b.js) in the REAL Firestore emulator.
    Not a *.test.js (needs firebase-tools, the emulator and Java; CI installs nothing). Run by hand:
      mkdir -p /tmp/emu && cd /tmp/emu && npm init -y >/dev/null && npm install firebase-tools@13 @firebase/rules-unit-testing firebase
      cd /tmp/emu && echo '{"emulators":{"firestore":{"port":8091},"ui":{"enabled":false}}}' > firebase.json
@@ -87,6 +88,9 @@ async function t(n,fn){try{await fn();pass++;console.log('  ok   '+n);}catch(e){
     await assertSucceeds(setDoc(SR(db),sdoc('mustafa',{rev:2,log:[{at:1,by:'mustafa',byName:'x',reason:'abc',fields:['x'],rev:2}]})));});
   await t('settings are never deleted',async()=>{await env.clearFirestore();await seedS();for(const u of ['afnan','ammar','mustafa'])await assertFails(deleteDoc(SR(as(P[u]))));});
   await t('no other collection was opened: gp_other is denied',async()=>{await env.clearFirestore();await assertFails(setDoc(doc(as(P.afnan),'gp_other','x'),{a:1}));});
+
+  // Phase 9 (Publish B): gatepasses / returns / gatepass_edit_requests, with the app's own writers replayed (tests/rules-emulator-gatepass-b.js)
+  await require('./rules-emulator-gatepass-b.js')({env,as,P,t,assertSucceeds,assertFails,FS});
 
   console.log('\n'+pass+' passed, '+fail+' failed');
   await env.cleanup();process.exit(fail?1:0);

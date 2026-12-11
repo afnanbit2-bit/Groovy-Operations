@@ -227,8 +227,20 @@ service cloud.firestore {
       }
     }
     match /bundles/{doc}              { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /gatepasses/{doc}           { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /returns/{doc}              { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    // Gate Pass Phase 9 ("Publish B", Dec 2026): gatepasses, returns and gatepass_edit_requests are no longer "any signed-in user may write".
+    // Bodies: see the "Gate Pass Phase 9" block at the end of this file (gpPass*, gpRet*, gpReq*).
+    match /gatepasses/{doc} {
+      allow read: if isQaRead() || signedIn();
+      allow create: if signedIn() && gpPassCreateOk(request.resource.data, doc);
+      allow update: if gpPassUpdateOk(doc);
+      allow delete: if gpPassDeleteOk();
+    }
+    match /returns/{doc} {
+      allow read: if isQaRead() || signedIn();
+      allow create: if signedIn() && gpRetCreateOk(request.resource.data, doc);
+      allow update: if gpRetUpdateOk();
+      allow delete: if false;
+    }
     // Fabric: any signed-in user may read, add (receipts) and update (QC,
     // issue/return adjust inventory + movements). DELETE is OWNERS + Mustafa
     // by name (Sept 2026 grant) — no other manager, no worker, so no other
@@ -259,7 +271,12 @@ service cloud.firestore {
     // Edit/delete approval requests for gatepasses/returns/fabricin.
     // Any signed-in user can read (so they can see their own pending state)
     // and create requests; approval/rejection is gated to OM at the app layer.
-    match /gatepass_edit_requests/{doc} { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    match /gatepass_edit_requests/{doc} {
+      allow read: if isQaRead() || signedIn();
+      allow create: if signedIn() && gpReqCreateOk(request.resource.data, doc);
+      allow update: if gpReqDecideOk();
+      allow delete: if isOwner();
+    }
     match /activity/{doc}             { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     match /counters/{doc}             { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     // Custom products added from the New PO form (name + assigned code),
@@ -3245,7 +3262,7 @@ service cloud.firestore {
     }
     // END gp_parties
     function gpSettingsShapeOk(d) {
-      return d.keys().hasOnly(['expectedBackDays','backdateDays','pdfOnePageLines','units','purposes','reasonLabels','schema','rev','updatedAt','updatedBy','log'])
+      return d.keys().hasOnly(['expectedBackDays','backdateDays','pdfOnePageLines','units','purposes','reasonLabels','extraQr','extraGateOut','extraPhotos','extraBarcode','schema','rev','updatedAt','updatedBy','log'])
         && d.keys().hasAll(['schema','rev','updatedAt','updatedBy','log'])
         && d.schema == 1
         && d.rev is int && d.rev >= 1
@@ -3256,6 +3273,10 @@ service cloud.firestore {
         && (!('units' in d) || (d.units is list && d.units.size() >= 1 && d.units.size() <= 8))
         && (!('purposes' in d) || (d.purposes is list && d.purposes.size() >= 1 && d.purposes.size() <= 20))
         && (!('reasonLabels' in d) || (d.reasonLabels is map && d.reasonLabels.keys().size() == 4))
+        && (!('extraQr' in d) || d.extraQr is bool)
+        && (!('extraGateOut' in d) || d.extraGateOut is bool)
+        && (!('extraPhotos' in d) || d.extraPhotos is bool)
+        && (!('extraBarcode' in d) || d.extraBarcode is bool)
         && d.log is list && d.log.size() >= 1 && d.log.size() <= 30
         && d.log[0] is map
         && d.log[0].by == d.updatedBy && d.log[0].rev == d.rev
@@ -3270,5 +3291,162 @@ service cloud.firestore {
       allow delete: if false;
     }
     // END gp_settings
+    // ════════════════════════════════════════════════════════════════════════
+    // Gate Pass Phase 9 (Dec 2026): PUBLISH B. The permission gates the app already applies, made real at the database.
+    //   gatepasses   create: any signed-in user, in the one well-formed shape (gpPassCreateOk). update: abbas / mustafa / afnan / ammar only
+    //                (isGpManager, by EMAIL, never by role; Arfat gets none), with rev +1 and a log that grows by one entry written by the caller;
+    //                `voided` only by an owner; the identity and stock keys never change. A non-manager may write ONLY: the return bookkeeping of
+    //                a return recorded in the SAME commit (keys returnedQty / returnStatus / expectReturn / closedAt, bound to the new returns
+    //                document through the counter), `cashLedgerId` once on a sale pass, `gateOut` once and `photos` additions when the matching
+    //                extra is switched on in gp_settings. delete: owners; Mustafa only for a fabric ISSUE (the Fabric page's own delete).
+    //   returns      create: any signed-in user, in the app's shape, naming a pass that exists and moving that pass's returnedQty in the SAME
+    //                commit. update (edit / void of a return): owners only. delete: nobody.
+    //   gatepass_edit_requests  create: any signed-in user (requestedBy is the caller, status pending). update: review fields only, by the
+    //                managers for an EDIT request and by the owners for every other kind. delete: owners.
+    // Shape and identity only: the rules cannot check a quantity against the pass, loop a list or recompute a stock figure. A hand-written
+    // write by a manager can still say anything the allowed keys allow; what is closed is the floor (everyone else). counters stays open (every
+    // module mints numbers through it). Mirror lists: GPE_MANAGE / GPE_OWNERS in js/gp-edit.js and GPC_* in js/gp-core.js;
+    // tests/gp-rules-lists.test.js holds the email lists here equal to them.
+    function gpPassCreateKeys() {
+      return ['id','ts','name','issuer','issuerU','article','articleName','articleCode','spec','dest','date','time','purpose','gpReason','willComeBack','expectedBack','expectReturn',
+        'gpType','boras','items','assetItems','totalUnits','totalBundles','totalWeight','totalLength','fabricUnit','fabricQty','fabricUsed','rollsCount','rollCodes','fabricType',
+        'fabricGsm','fabricColor','inventoryKey','sourceVendor','sale','poId','fabrics','fabricCount','sizeBreakdown','cutQty','plannedQty','avgConsumption','consumptionUnit',
+        'cutMaster','partialRolls','partialCount','ribType','ribGsm','ribColor','ribRollCodes','ribRolls','ribWeight','ribPct','qtyUnit','tripId','partyId','vehicleNo',
+        'carrierName','receiverName','notes','regIncomplete','regLabels'];
+    }
+    function gpPassUpdateKeys() {
+      return gpPassCreateKeys().concat(['rev','log','voided','returnedQty','returnStatus','closedAt','closedShort','closedBy','closedByName','closeReason','trackedAt','trackedBy',
+        'trackedByName','reopenedAt','reopenedBy','reopenedByName','reopenReason','updatedAt','updatedBy','editedAt','editedBy','cancelled','cashLedgerId','gateOut','photos']);
+    }
+    function gpStrOk(d, k, m) { return !(k in d) || (d[k] is string && d[k].size() <= m); }
+    function gpListOk(d, k, m) { return !(k in d) || (d[k] is list && d[k].size() <= m); }
+    function gpNumOk(d, k) { return !(k in d) || d[k] is number; }
+    function gpBoolOk(d, k) { return !(k in d) || d[k] is bool; }
+    function gpClockOk(v) { return v is number && math.abs(v - request.time.toMillis()) <= 172800000; }
+    function gpPassCreateOk(d, id) {
+      return d.keys().hasOnly(gpPassCreateKeys())
+        && d.keys().hasAll(['id','ts','name','issuer','article','dest','date'])
+        && id.matches('^GP-[0-9]{3,}$') && d.id == id
+        && gpClockOk(d.ts)
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+        && d.issuer is string && d.issuer.size() >= 1 && d.issuer.size() <= 80
+        && (!('issuerU' in d) || phBy(d.issuerU))
+        && d.article is string && d.article.size() >= 1 && d.article.size() <= 400
+        && d.dest is string && d.dest.size() >= 1 && d.dest.size() <= 300
+        && phIsDayStr(d.date)
+        && gpStrOk(d,'spec',400) && gpStrOk(d,'purpose',400) && gpStrOk(d,'poId',80) && gpStrOk(d,'qtyUnit',12)
+        && gpStrOk(d,'tripId',80) && gpStrOk(d,'partyId',80) && gpStrOk(d,'vehicleNo',30) && gpStrOk(d,'carrierName',80) && gpStrOk(d,'receiverName',80) && gpStrOk(d,'notes',500)
+        && (!('gpType' in d) || d.gpType in ['fabric','item','garments'])
+        && gpBoolOk(d,'willComeBack') && gpBoolOk(d,'expectReturn')
+        && gpNumOk(d,'totalUnits') && gpNumOk(d,'fabricQty') && gpNumOk(d,'totalWeight') && gpNumOk(d,'rollsCount')
+        && gpListOk(d,'items',200) && gpListOk(d,'assetItems',200) && gpListOk(d,'rollCodes',800) && gpListOk(d,'fabrics',40)
+        && (!('sale' in d) || d.sale is map);
+    }
+    function gpAppendOk(n, o, k) {
+      return n[k] is list && n[k].size() >= 1 && n[k].size() >= o.get(k, []).size() && n[k].size() <= o.get(k, []).size() + 1 && phBy(n[k][n[k].size() - 1].by);
+    }
+    function gpExtraOn(k) {
+      let p = /databases/$(database)/documents/gp_settings/main;
+      return exists(p) && get(p).data.get(k, false) == true;
+    }
+    // The id the NEXT return gets: counters/main.returns AFTER this commit, formatted like _gpRetIdFor in js/gatepass.js (RET-001 ... RET-1000).
+    function gpRetIdAfter() {
+      let n = getAfter(/databases/$(database)/documents/counters/main).data.returns;
+      return 'RET-' + (n < 10 ? '00' : (n < 100 ? '0' : '')) + string(n);
+    }
+    function gpReturnBound(passId, n) {
+      let rp = /databases/$(database)/documents/returns/$(gpRetIdAfter());
+      return !exists(rp) && existsAfter(rp)
+        && getAfter(rp).data.gpNum == passId
+        && getAfter(rp).data.cumulative == n.returnedQty
+        && getAfter(rp).data.status == n.get('returnStatus', null);
+    }
+    function gpPassUpdateOk(id) {
+      let n = request.resource.data;
+      let o = resource.data;
+      let aff = n.diff(o).affectedKeys();
+      return n.id == o.id && (
+        // the four people who manage passes (never Arfat, never a role)
+        (isGpManager()
+          && aff.hasOnly(gpPassUpdateKeys())
+          && !aff.hasAny(['id','ts','gpType','sale','rollCodes','fabrics','inventoryKey'])
+          && (!aff.hasAny(['voided']) || isOwner())
+          && (!aff.hasAny(['gateOut']) || isOwner() || !('gateOut' in o))
+          && (!aff.hasAny(['rev']) || n.rev == o.get('rev', 0) + 1)
+          && (!aff.hasAny(['log']) || gpAppendOk(n, o, 'log')))
+        // anybody signed in: the bookkeeping of a return recorded in this same commit
+        || (signedIn() && aff.hasAll(['returnedQty']) && aff.hasOnly(['returnedQty','returnStatus','expectReturn','closedAt'])
+            && n.returnedQty is number && gpReturnBound(id, n))
+        // anybody signed in: the Store Accounts entry id of a sale pass, once
+        || (signedIn() && aff.hasOnly(['cashLedgerId']) && !('cashLedgerId' in o) && 'sale' in o && n.cashLedgerId is string && n.cashLedgerId.size() <= 80)
+        // anybody signed in, when the extra is on: the gate-out tick (once) and photo additions
+        || (signedIn() && aff.hasOnly(['gateOut']) && !('gateOut' in o) && gpExtraOn('extraGateOut')
+            && n.gateOut is map && n.gateOut.keys().hasOnly(['at','by','byName','note']) && n.gateOut.keys().hasAll(['at','by'])
+            && gpClockOk(n.gateOut.at) && phBy(n.gateOut.by)
+            && (!('byName' in n.gateOut) || (n.gateOut.byName is string && n.gateOut.byName.size() <= 80))
+            && (!('note' in n.gateOut) || (n.gateOut.note is string && n.gateOut.note.size() <= 300)))
+        || (signedIn() && aff.hasOnly(['photos']) && gpExtraOn('extraPhotos')
+            && n.photos is list && n.photos.size() >= 1 && n.photos.size() <= 6 && n.photos.size() == o.get('photos', []).size() + 1
+            && n.photos[n.photos.size() - 1] is map
+            && n.photos[n.photos.size() - 1].keys().hasOnly(['url','at','by']) && n.photos[n.photos.size() - 1].keys().hasAll(['url','at','by'])
+            && n.photos[n.photos.size() - 1].url is string && n.photos[n.photos.size() - 1].url.size() <= 600
+            && n.photos[n.photos.size() - 1].url.matches('^https://res[.]cloudinary[.]com/.+')
+            && gpClockOk(n.photos[n.photos.size() - 1].at) && phBy(n.photos[n.photos.size() - 1].by))
+      );
+    }
+    function gpPassDeleteOk() {
+      return isOwner() || (isMustafa() && resource.data.get('gpType', '') == 'fabric' && !('gpReason' in resource.data));
+    }
+    function gpRetCreateOk(d, id) {
+      let pp = /databases/$(database)/documents/gatepasses/$(d.gpNum);
+      return d.keys().hasOnly(['id','ts','gpNum','vendor','article','unit','sentQty','returnedQty','cumulative','shortage','status','date','receivedBy','receivedByU','notes','reason','rev','log'])
+        && d.keys().hasAll(['id','ts','gpNum','returnedQty','cumulative','status','receivedBy','date'])
+        && id.matches('^RET-[0-9]{3,}$') && d.id == id
+        && gpClockOk(d.ts)
+        && d.gpNum is string && d.gpNum.matches('^GP-[0-9]{3,}$')
+        && d.returnedQty is number && d.returnedQty > 0 && d.cumulative is number
+        && d.status is string && d.status.size() <= 40
+        && d.receivedBy is string && d.receivedBy.size() >= 1 && d.receivedBy.size() <= 80
+        && (!('receivedByU' in d) || phBy(d.receivedByU))
+        && gpStrOk(d,'vendor',300) && gpStrOk(d,'article',400) && gpStrOk(d,'unit',12) && gpStrOk(d,'notes',500) && gpStrOk(d,'reason',300) && gpStrOk(d,'date',20)
+        && gpNumOk(d,'sentQty') && gpNumOk(d,'shortage')
+        && exists(pp) && existsAfter(pp) && getAfter(pp).data.returnedQty == d.cumulative;
+    }
+    function gpRetUpdateOk() {
+      let n = request.resource.data;
+      let o = resource.data;
+      let aff = n.diff(o).affectedKeys();
+      return isOwner() && n.id == o.id && n.gpNum == o.gpNum
+        && aff.hasOnly(['voided','rev','log','returnedQty','cumulative','shortage','status','date','notes','updatedAt','updatedBy'])
+        && (!aff.hasAny(['rev']) || n.rev == o.get('rev', 0) + 1)
+        && (!aff.hasAny(['log']) || gpAppendOk(n, o, 'log'));
+    }
+    function gpReqIsEdit(o) {
+      return o.get('kind', '') == 'edit' || (o.get('kind', '') == '' && o.get('type', '') == 'gp' && o.get('action', '') == 'edit');
+    }
+    function gpReqCreateOk(d, id) {
+      return d.keys().hasOnly(['id','v','ts','type','action','kind','targetId','targetRev','proposedData','currentData','summary','requestedBy','requestedByName','requestedByRole',
+          'status','reason','reviewedBy','reviewedByName','reviewedAt','reviewNote'])
+        && d.keys().hasAll(['id','ts','type','action','targetId','requestedBy','status','reason'])
+        && d.id == id && d.status == 'pending'
+        && phBy(d.requestedBy)
+        && gpClockOk(d.ts)
+        && d.type in ['gp','return','fabric'] && d.action in ['edit','delete']
+        && d.targetId is string && d.targetId.size() >= 1 && d.targetId.size() <= 80
+        && d.reason is string && d.reason.size() <= 500
+        && (!('proposedData' in d) || d.proposedData == null || d.proposedData is map)
+        && (!('currentData' in d) || d.currentData == null || d.currentData is map)
+        && gpStrOk(d,'summary',600) && gpStrOk(d,'requestedByName',80) && gpStrOk(d,'requestedByRole',30) && gpStrOk(d,'kind',30)
+        && (d.get('reviewedBy', '') == '') && (d.get('reviewedAt', 0) == 0);
+    }
+    function gpReqDecideOk() {
+      let n = request.resource.data;
+      let o = resource.data;
+      return o.get('status', '') == 'pending' && n.status in ['approved','rejected']
+        && n.diff(o).affectedKeys().hasOnly(['status','reviewedBy','reviewedByName','reviewedAt','reviewNote','outcome'])
+        && phBy(n.reviewedBy)
+        && ((gpReqIsEdit(o) && isGpManager()) || isOwner());
+    }
+    // END Gate Pass Phase 9
   }
 }
