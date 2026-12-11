@@ -5217,6 +5217,20 @@ const FRAGMENTS={
       globals:{hrmPolicies:null,_icon:()=> '',allEmployees:emps,allPayslips:[],hrmDataLoaded:true,_empFilterQ:'',_empFilterDept:'',_empFilterPay:'',_empFilterPending:false}}).run('renderHRMEmployeesPage()');
     return Promise.resolve('<i data-hrm-fields="1" hidden></i>'+make('afnan','owner')+'<hr>'+make('mustafa','manager'));
   },
+  'gate pass — returnability: come-back choice, not outstanding, Not tracked and the manager panel':()=>{
+    const mk=(id,o)=>Object.assign({id,ts:Number(id.slice(3)),gpType:'garments',gpReason:'other',expectReturn:false,purpose:'DYING',dest:'FebKnit',article:'GST077 — tinted blue trousers with a rather long article name to wrap',totalUnits:120,date:'2026-08-31',items:[]},o||{});
+    const passes=[mk('GP-300'),mk('GP-301',{purpose:'Embroidery'}),mk('GP-310',{expectReturn:true,gpReason:'process',purpose:'wash'}),mk('GP-311',{expectReturn:false,returnStatus:'Complete'})];
+    const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',session:{uid:'u1',u:'abbas',name:'Abbas',role:'worker',email:'abbas@groovy.op'},
+      globals:{allPasses:passes,allReturns:[{gpNum:'GP-311',returnedQty:120}],allGPEditRequests:[],allFabricInventory:[],gpActiveTab:'returns',gpPage:1,loadData:async()=>{}}});
+    app.run("_gpType='garments';_gpWillBack='yes';_gpReason='process';_gpRenderReasonChips()");
+    const chips='<div class="card"><div class="field"><label>Will this come back? *</label><div style="display:flex;gap:6px;flex-wrap:wrap">'+app.el('gp-willback-chips').innerHTML+'</div></div><div class="field"><label>Reason *</label><div style="display:flex;gap:6px;flex-wrap:wrap">'+app.el('gp-reason-chips').innerHTML+'</div></div></div>';
+    app.run("_gpRetFind='GP-300';_gpNtOpen=true;_gpAct={id:'GP-300',kind:'close',err:'Write the reason (at least 3 characters).'};_gpRenderOutstanding()");
+    const host=app.el('gp-outstanding').innerHTML,notout=app.el('gp-notout').innerHTML,nt=app.el('gp-nottracked').innerHTML;
+    app.run("_gpRetFind='';_gpAct={id:'GP-310',kind:'close',err:''};_gpRenderOutstanding()");
+    const host2=app.el('gp-outstanding').innerHTML;
+    [['Will come back',chips],['Will not come back',chips],['Not outstanding',notout],['Reason is Other, not tracked',notout],['Track return',notout],['gp-nt-row',nt],['Embroidery',nt],['gp-act-panel',notout+nt+host2],['Confirm: close short',host2],['at least 3 characters',notout+nt]].forEach(([w,h])=>{if(h.indexOf(w)<0)throw new Error('gate pass returnability fragment: markup lacks "'+w+'"');});
+    return Promise.resolve(chips+'<div class="card"><div class="card-title">Outstanding</div>'+host2+'<div>'+notout+'</div></div><div class="card"><div class="card-title">Not tracked</div>'+nt+'</div>');
+  },
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',
       session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});
