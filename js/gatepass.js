@@ -112,7 +112,40 @@ function _gpSentQtyForPass(p){
   return parseFloat(p.totalUnits)||0;
 }
 function _gpTolFor(p){const s=_gpSentQtyForPass(p);return +(s*(GP_RET_TOL[_gpRetUnitKey(p)]||0)).toFixed(2);}
-function _gpReturnedSoFar(gpId){return allReturns.filter(r=>r.gpNum===gpId).reduce((s,r)=>s+(parseFloat(r.returnedQty)||0),0);}
+// ── Returns correctness (Stage 4, Dec 2026) ────────────────────────────────
+// ONE place decides what counts as "back" and what "fully back" means; the Returns
+// tab, the Outstanding list, the Registry badge, the why-not card, the manager
+// actions, the preview and every return write read these.
+//   · A VOIDED return (r.voided) never counts. It stays on file, struck through.
+//   · An OLD-SHAPE return (no `unit`: all 25 on file in Dec 2026, saved before the
+//     cumulative / unit design) is shown as recorded and NEVER counted: some name
+//     no pass, GP-026 returned more than it sent, GP-081 sent 0 and "got back" 207.
+//     It cannot close or reopen anything; it only carries an "unverified old entry"
+//     marker where its numbers contradict the pass.
+//   · The tolerance is one rule: back >= sent - tol is "fully back", back > sent + tol
+//     is over. Both edges are rounded to 2 places so a float sum cannot sit a hair
+//     either side of the line.
+const GP_OWNER_USERS=['afnan','ammar'];   // edit / void a return: USERNAMES, never a role (Arfat shares Mustafa's role); app-side only until Stage 9
+function _gpIsOwnerUser(){
+  try{const u=(typeof session!=='undefined'&&session&&session.u)?String(session.u).trim().toLowerCase():'';return !!u&&GP_OWNER_USERS.indexOf(u)>=0;}catch(e){return false;}
+}
+function _gpRound2(n){return +(+n||0).toFixed(2);}
+function _gpRetIsVoid(r){return !!(r&&r.voided);}
+function _gpRetIsLegacy(r){return !r||typeof r.unit!=='string'||r.unit.trim()==='';}
+function _gpRetCounts(r){return !!r&&!_gpRetIsVoid(r)&&!_gpRetIsLegacy(r);}
+function _gpBackSum(list){return _gpRound2((list||[]).filter(_gpRetCounts).reduce((s,r)=>s+(parseFloat(r.returnedQty)||0),0));}
+function _gpReturnedSoFar(gpId){return _gpBackSum((typeof allReturns!=='undefined'&&Array.isArray(allReturns)?allReturns:[]).filter(r=>r&&r.gpNum===gpId));}
+// What the old-shape returns on file say came back (history only, never counted).
+function _gpLegacyBack(gpId){
+  return _gpRound2((typeof allReturns!=='undefined'&&Array.isArray(allReturns)?allReturns:[]).filter(r=>r&&r.gpNum===gpId&&!_gpRetIsVoid(r)&&_gpRetIsLegacy(r)).reduce((s,r)=>s+(parseFloat(r.returnedQty)||0),0));
+}
+// The one verdict for (pass, back): {sent,tol,back,lo,hi,over,full,status,outstanding}.
+function _gpBackState(p,back){
+  const sent=_gpSentQtyForPass(p),tol=_gpTolFor(p),b=_gpRound2(back);
+  const lo=_gpRound2(sent-tol),hi=_gpRound2(sent+tol);
+  const over=b>hi,full=b>=lo;
+  return{sent,tol,back:b,lo,hi,over,full,status:over?'Overage':(full?'Complete':(b>0?'Partial':'Open')),outstanding:_gpRound2(sent-b)};
+}
 function _gpDaysOut(p){const t=p.ts||0;if(!t)return 0;return Math.floor((Date.now()-t)/86400000);}
 function _gpIsOverdue(p){
   if(!p.expectedBack)return false;
@@ -123,15 +156,25 @@ function _gpIsOverdue(p){
 function _gpIsOutstanding(p){
   if(!p.expectReturn)return false;
   const sent=_gpSentQtyForPass(p);if(sent<=0)return false;
-  return _gpReturnedSoFar(p.id) < sent - _gpTolFor(p);
+  return !_gpBackState(p,_gpReturnedSoFar(p.id)).full;
 }
 function _gpReturnStatus(p){
-  const sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(p.id),tol=_gpTolFor(p);
-  if(back>sent+tol)return'Overage';
-  if(back>=sent-tol)return'Complete';
+  const st=_gpBackState(p,_gpReturnedSoFar(p.id));
+  if(st.over)return'Overage';
+  if(st.full)return'Complete';
   if(_gpIsOverdue(p))return'Overdue';
-  if(back>0)return'Partial';
-  return'Open';
+  return st.back>0?'Partial':'Open';
+}
+// Why an OLD-SHAPE return cannot be trusted, in words ('' when its numbers fit its pass).
+function _gpLegacyProblem(r){
+  if(!_gpRetIsLegacy(r)||_gpRetIsVoid(r))return'';
+  const p=(typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]).find(x=>x&&x.id===r.gpNum);
+  const ret=parseFloat(r.returnedQty)||0;
+  if(!r.gpNum||!p)return'it names a pass that is not on file';
+  const sent=_gpSentQtyForPass(p);
+  if(sent<=0&&ret>0)return'the pass shows nothing sent';
+  if(_gpLegacyBack(p.id)>_gpRound2(sent+_gpTolFor(p)))return'more came back than was sent';
+  return'';
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -156,8 +199,9 @@ function _gpFmtQ(n){return String(+(+n||0).toFixed(2));}
 function gpWhyNotOutstanding(p,backIn){
   const out=(code,text,x)=>Object.assign({code,text,canTrack:false,canReopen:false},x||{});
   if(!p)return out('missing','Pass not found.');
-  const sent=_gpSentQtyForPass(p),tol=_gpTolFor(p);
+  const sent=_gpSentQtyForPass(p);
   const back=(typeof backIn==='number')?backIn:_gpReturnedSoFar(p.id);
+  const bs=_gpBackState(p,back);
   const uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);
   const of=_gpFmtQ(back)+' of '+_gpFmtQ(sent)+' '+uL;
   if(p.cancelled)return out('cancelled','Cancelled.');
@@ -168,16 +212,24 @@ function gpWhyNotOutstanding(p,backIn){
     return out('zero-qty','Sent quantity is 0.');
   }
   if(p.expectReturn){
-    if(back>=sent-tol)return out('returned','Fully returned: back '+of+'.');
+    if(bs.full)return out('returned','Fully returned: back '+of+'.');
     return out('outstanding','Waiting for a return: back '+of+'.');
   }
   if(p.closedShort){
     const when=p.closedAt?_gpDayStr(p.closedAt):'';
     const who=p.closedByName||p.closedBy||'';
-    return out('closed-short','Closed short'+(when?' on '+when:'')+(who?' by '+who:'')+(p.closeReason?': '+p.closeReason:'')+'. Back '+of+'.',{canReopen:back<sent-tol});
+    return out('closed-short','Closed short'+(when?' on '+when:'')+(who?' by '+who:'')+(p.closeReason?': '+p.closeReason:'')+'. Back '+of+'.',{canReopen:!bs.full});
   }
-  if(back>0&&back>=sent-tol)return out('returned','Fully returned: back '+of+'.');
+  if(back>0&&bs.full)return out('returned','Fully returned: back '+of+'.');
   if(back>0)return out('stopped-partial','Return tracking is off after a partial return: back '+of+'.',{canTrack:true});
+  // Old-shape returns (history only, never counted): a pass they say is back stays out of the
+  // Not tracked list exactly as before, and is told apart as an unverified old record.
+  const old=(typeof backIn==='number')?0:_gpLegacyBack(p.id);
+  if(old>0){
+    const ol=_gpFmtQ(old)+' of '+_gpFmtQ(sent)+' '+uL;
+    if(_gpBackState(p,old).full)return out('returned-old','Old record says back '+ol+' (unverified old entry).');
+    return out('stopped-partial','Return tracking is off; an old record says back '+ol+' (unverified old entry).',{canTrack:true});
+  }
   const lbl=GP_REASON_LABEL[p.gpReason];
   const base=lbl?('Reason is '+lbl+', not tracked for return.'):'Not tracked for return (no reason was recorded).';
   return out('not-tracked',base+(p.willComeBack===false?' It was issued as "Will not come back".':''),{canTrack:true});
@@ -204,8 +256,8 @@ function _gpJudgeManage(kind,live,back,now,who,reason){
   if(live.cancelled)throw _gpManageErr('cancelled',(live.id||'The pass')+' is cancelled.');
   if(live.sale)throw _gpManageErr('sale','A sale is not expected back.');
   if(_gpIsFabricIssue(live))throw _gpManageErr('fabric-issue','A fabric issue to a PO is not tracked for return.');
-  const sent=_gpSentQtyForPass(live),tol=_gpTolFor(live);
-  const full=sent>0&&back>=sent-tol;
+  const sent=_gpSentQtyForPass(live);
+  const full=sent>0&&_gpBackState(live,back).full;
   let patch;
   if(kind==='track'){
     if(live.expectReturn)throw _gpManageErr('already','Return tracking is already on for this pass.');
@@ -380,12 +432,14 @@ window.filterGPArticle=function(q){
 };
 
 function renderGatePass(){
+  if(typeof gppBoot==='function')gppBoot();   // Phase 6: reads gp_settings in the background (PDF one-page limit)
   return`<div class="page-head"><div class="page-title">Gate Pass</div><div id="gp-fresh" class="gpl-fresh">${typeof gplStripHtml==='function'?gplStripHtml():''}</div></div>
   <div id="gp-pending-approvals">${_renderGPPendingApprovals()}</div>
   <div class="gp-tabs">
     <button class="gp-tab" id="gptab-outward" onclick="window.switchGPTab('outward')">Outward</button>
     <button class="gp-tab" id="gptab-returns" onclick="window.switchGPTab('returns')">Returns</button>
     <button class="gp-tab" id="gptab-registry" onclick="window.switchGPTab('registry')">Registry</button>
+    ${typeof gppRenderTab==='function'?'<button class="gp-tab" id="gptab-parties" onclick="window.switchGPTab(\'parties\')">Parties</button>':''}
   </div>
   <div id="gp-tab-content"><div id="gp-pane-outward" class="gp-pane"></div><div id="gp-pane-returns" class="gp-pane" style="display:none"></div><div id="gp-pane-registry" class="gp-pane" style="display:none"></div><div id="gp-pane-other" class="gp-pane" style="display:none"></div></div>`;
 }
@@ -510,6 +564,8 @@ function renderReturnsTab(){
 function _gpRenderOutstanding(){_gpRenderOutstandingList();_gpRenderNotOut();_gpRenderNotTracked();}
 function _gpRenderOutstandingList(){
   const host=document.getElementById('gp-outstanding');if(!host)return;
+  const failed=_gpLoadFailedNames(['gatepasses','returns']);
+  if(failed.length){host.innerHTML=_gpLoadErrorHtml(failed);return;}
   const all=allPasses.filter(_gpIsOutstanding).sort((a,b)=>(a.ts||0)-(b.ts||0));
   if(!all.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">Nothing outstanding: every pass that expects a return is back.</div>';return;}
   const open=all.filter(p=>_gpRetMatches(p,_gpRetFind));
@@ -524,7 +580,7 @@ function _gpRenderOutstandingList(){
     const uL=unit==='qty'?'':(' '+unit);
     return`<div onclick="window.gpPickReturn('${p.id}')" style="border:1px solid ${_gpRetSelGp===p.id?'#111':'var(--border)'};border-radius:11px;padding:11px 13px;margin-bottom:9px;cursor:pointer">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-        <div><span style="font-weight:700;color:var(--red);font-size:13px">${p.id}</span> <span style="font-size:14px;font-weight:500">${_gpEsc(p.article||'')}</span><div style="font-size:12px;color:var(--muted);margin-top:1px">${_gpEsc(p.dest||'')} · ${GP_REASON_LABEL[p.gpReason]||''}</div></div>
+        <div><span style="font-weight:700;color:var(--red);font-size:13px">${p.id}</span> <span style="font-size:14px;font-weight:500">${_gpEsc(p.article||'')}</span><div style="font-size:12px;color:var(--muted);margin-top:1px">${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'')} · ${GP_REASON_LABEL[p.gpReason]||''}</div></div>
         <div style="text-align:right"><span style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:7px;background:${stBg};color:${stColor}">${st}</span><div style="font-size:12px;margin-top:3px">${age}</div></div>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:9px;color:var(--muted)">
@@ -554,8 +610,8 @@ window.gpPickReturn=function(gpId){
   _gpRetSelGp=gpId;_gpRenderOutstanding();
   const unit=_gpRetUnitKey(p),sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(gpId),bal=+(sent-back).toFixed(2),tol=_gpTolFor(p);
   const uL=unit==='qty'?'units':unit;
-  const hist=allReturns.filter(r=>r.gpNum===gpId).sort((a,b)=>(b.ts||0)-(a.ts||0));
-  const histHtml=hist.length?`<div style="margin-top:12px"><div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--muted);margin-bottom:5px">Return loads</div>${hist.map(h=>`<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;border-bottom:1px solid var(--border)"><span style="color:var(--muted)">${h.date||''} · ${_gpEsc(h.receivedBy||'')}</span><span style="font-weight:700;color:var(--accent-success)">+${h.returnedQty} ${uL}</span></div>`).join('')}</div>`:'';
+  const hist=allReturns.filter(r=>r&&r.gpNum===gpId).sort((a,b)=>(b.ts||0)-(a.ts||0));
+  const histHtml=hist.length?`<div style="margin-top:12px"><div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--muted);margin-bottom:5px">Return loads</div>${hist.map(h=>{const v=_gpRetIsVoid(h),lg=_gpRetIsLegacy(h);const st=v?'text-decoration:line-through;opacity:.7;':'';return`<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:5px 0;border-bottom:1px solid var(--border)"><span style="color:var(--muted);${st}">${_gpEsc(h.date||'')} · ${_gpEsc(h.receivedBy||'')}${v?' · voided':''}${lg&&!v?' · old entry, not counted':''}</span><span style="font-weight:700;color:var(--accent-success);${st}">+${_gpEsc(h.returnedQty)} ${uL}</span></div>`;}).join('')}</div>`:'';
   const card=document.getElementById('gp-ret-form-card');if(!card)return;
   card.style.display='block';
   card.innerHTML=`<div class="card-title">Record return · ${p.id}</div>
@@ -573,13 +629,12 @@ window.gpPickReturn=function(gpId){
 window.gpRetPreview=function(){
   const p=allPasses.find(x=>x.id===_gpRetSelGp);if(!p)return;
   const q=parseFloat(document.getElementById('ret2-qty')?.value)||0;
-  const sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(p.id),tol=_gpTolFor(p),unit=_gpRetUnitKey(p);
-  const uL=unit==='qty'?'units':unit;const el=document.getElementById('ret2-preview');if(!el)return;
+  const unit=_gpRetUnitKey(p),uL=unit==='qty'?'units':unit;const el=document.getElementById('ret2-preview');if(!el)return;
   if(!q){el.innerHTML='';return;}
-  const nb=back+q;
-  if(nb>sent+tol)el.innerHTML=`<div style="background:var(--accent-urgent-soft);border-radius:8px;padding:9px 11px;font-size:13px;color:var(--accent-urgent)"><b>Overage</b> — ${(nb-sent).toFixed(2)} ${uL} more than sent. Verify.</div>`;
-  else if(nb>=sent-tol)el.innerHTML=`<div style="background:var(--accent-success-soft);border-radius:8px;padding:9px 11px;font-size:13px;color:var(--accent-success)"><b>Will complete</b> — ${nb.toFixed(2)}/${sent} ${uL} back, pass closes.</div>`;
-  else el.innerHTML=`<div style="background:var(--accent-warning-soft);border-radius:8px;padding:9px 11px;font-size:13px;color:var(--accent-warning)"><b>Stays open</b> — ${(sent-nb).toFixed(2)} ${uL} still out after this load.</div>`;
+  const now=_gpBackState(p,_gpReturnedSoFar(p.id)),ns=_gpBackState(p,now.back+q);
+  if(ns.over)el.innerHTML=`<div style="background:var(--accent-urgent-soft);border-radius:8px;padding:9px 11px;font-size:13px;color:var(--accent-urgent)"><b>Too much</b> — only ${Math.max(0,now.outstanding)} ${uL} is outstanding (tolerance ±${ns.tol} ${uL}). This load is ${_gpFmtQ(ns.back-ns.sent)} ${uL} more than was sent, so it will be refused.</div>`;
+  else if(ns.full)el.innerHTML=`<div style="background:var(--accent-success-soft);border-radius:8px;padding:9px 11px;font-size:13px;color:var(--accent-success)"><b>Will complete</b> — ${ns.back.toFixed(2)}/${ns.sent} ${uL} back, pass closes.</div>`;
+  else el.innerHTML=`<div style="background:var(--accent-warning-soft);border-radius:8px;padding:9px 11px;font-size:13px;color:var(--accent-warning)"><b>Stays open</b> — ${_gpRound2(ns.sent-ns.back).toFixed(2)} ${uL} still out after this load.</div>`;
 };
 
 function renderGPPage(){
@@ -593,6 +648,8 @@ function renderGPPage(){
   const lbl=document.getElementById('gp-count-lbl');
   if(!body)return;
   if(lbl)lbl.textContent=total?`(${total} total)`:'';
+  const failedPasses=_gpLoadFailedNames(['gatepasses']);
+  if(failedPasses.length){body.innerHTML=_gpLoadErrorHtml(failedPasses);if(pg)pg.innerHTML='';return;}
   body.innerHTML=slice.map(_gpPassRowHtml).join('')||'<div class="empty" style="padding:1rem">No gate passes yet.</div>';
   if(pg){
     if(pages<=1){pg.innerHTML='';return;}
@@ -614,7 +671,7 @@ function _gpPassRowHtml(p){
   const retBadge=p.expectReturn?(()=>{const st=_gpReturnStatus(p);const c=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');const b=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');return `<span style="display:inline-block;background:${b};color:${c};font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">${st}</span>`;})():(p.returnStatus==='Complete'?`<span style="display:inline-block;background:var(--accent-success-soft);color:var(--accent-success);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Returned</span>`:(p.closedShort?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Closed short</span>`:''));
   const qtyLabel=isFab?`${p.fabricQty||0} ${p.fabricUnit||'kg'}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} pcs`);
   return`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
-    <div><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${typeBadge}${reasonBadge}${retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${p.article||'—'}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${p.name||'—'} · ${p.date||''}${p.time?' '+p.time:''} · ${p.dest||'—'}</div></div>
+    <div><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${typeBadge}${reasonBadge}${retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${p.article||'—'}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${p.name||'—'} · ${p.date||''}${p.time?' '+p.time:''} · ${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'—')}</div></div>
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><div style="text-align:right;font-size:13px;color:var(--muted);font-weight:500">${qtyLabel}</div>
     <button class="btn-pdf" onclick="window.generateGPPdf('${p.id}')">⬇ PDF</button>
     ${_gpCanManage()?`<button onclick="window.editGP('${p.id}')" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit">Edit</button>`:''}
@@ -675,6 +732,8 @@ function _gpRegFiltered(){
 }
 function _gpRegRender(){
   const body=document.getElementById('gp-reg-body');if(!body)return;
+  const failedPasses=_gpLoadFailedNames(['gatepasses']);
+  if(failedPasses.length){body.innerHTML=_gpLoadErrorHtml(failedPasses);const pg0=document.getElementById('gp-reg-pager');if(pg0)pg0.innerHTML='';return;}
   const all=_gpRegFiltered();
   const total=all.length;
   const pages=Math.max(1,Math.ceil(total/_gpRegPer));
@@ -1110,12 +1169,262 @@ window.switchGPTab=function(tab){
       el.innerHTML=renderGPRegistry();
       _gpRegRender();
     }
+  }else if(tab==='parties'&&typeof gppRenderTab==='function'){
+    gppRenderTab(el);
   }
   if(pe)pe.commit();
   if(typeof gplTabShown==='function')gplTabShown(tab);
 };
 
-// ── Returns — cumulative, multi-day, unit-aware ──
+// ── Returns: record, edit, void (Stage 4, Dec 2026) ─────────────────────────
+// ONE path for all three, and it never trusts the page. Every figure that decides
+// the outcome is read from the SERVER just before the write, and the write is
+// ONE transaction that also proves nothing moved in between:
+//   1. read the pass and ITS returns from the server (a cache answer is refused);
+//   2. judge on those (what is outstanding, what the new total would be);
+//   3. in the transaction re-read the pass (and the return being edited / voided):
+//      if the fields every return write touches (returnedQty, returnStatus,
+//      expectReturn, closedAt, closedShort, rev, cancelled) differ from step 1,
+//      someone saved in between, so nothing is written and steps 1-3 run again
+//      (three tries), then the person is shown the live figures.
+// A transaction cannot query, so the return DOCUMENTS are read in step 1 and the pass
+// document is the version stamp for them: every return write changes the pass in the
+// same commit. For a fabric pass the stock roll joins the same commit (the engine's
+// txReads / txWrites hooks), so a refused write leaves counters, stock and pass alone.
+const GP_OWNER_ONLY_MSG='Only Afnan and Ammar can edit or void a return. Ask an owner.';
+function _gpRetRollCode(retId,gpId){return String(retId)+'-'+String(gpId);}   // unique because a RET id is
+function _gpReturnHadStock(p){return !!p&&p.gpType==='fabric'&&!!p.fabricType;}
+function _gpPassStamp(p){
+  if(!p)return'missing';
+  return JSON.stringify([p.returnedQty==null?null:p.returnedQty,p.returnStatus==null?null:p.returnStatus,!!p.expectReturn,p.closedAt==null?null:p.closedAt,!!p.closedShort,parseInt(p.rev,10)||0,!!p.cancelled]);
+}
+function _gpRetStamp(r){
+  if(!r)return'missing';
+  return JSON.stringify([r.voided?1:0,parseInt(r.rev,10)||0,r.returnedQty==null?null:r.returnedQty,r.date||'',r.notes||'']);
+}
+async function _gpReadLiveReturns(gpId){
+  let ps,rs;
+  try{
+    ps=await getDoc(doc(db,'gatepasses',gpId));
+    rs=await getDocs(query(collection(db,'returns'),where('gpNum','==',gpId)));
+  }catch(e){
+    throw _gpManageErr('unread','Could not read '+gpId+' and its returns from the server ('+((e&&e.message)||e)+'). Check the connection and try again. Nothing was saved.');
+  }
+  if(!ps||!rs||(ps.metadata&&ps.metadata.fromCache===true)||(rs.metadata&&rs.metadata.fromCache===true))
+    throw _gpManageErr('unread','Cannot confirm '+gpId+' against the server (you are offline, or the answer came from this device\'s copy). Reload the page first and try again when you are online. Nothing was saved.');
+  const pass=(typeof ps.exists==='function'&&ps.exists())?ps.data():null;
+  const returns=(rs.docs||[]).map(d=>d.data()).filter(r=>r&&r.gpNum===gpId);
+  return{pass,returns};
+}
+// After a return changes the pass: its total, its status, and whether it is open or closed.
+// Closed short stays closed short. Closed by completion and no longer full: REOPENED.
+function _gpRecountPatch(live,back,now,who,entry){
+  const st=_gpBackState(live,back);
+  const patch={returnedQty:st.back};
+  let reopened=false;
+  if(st.sent>0&&st.full){
+    patch.returnStatus='Complete';patch.expectReturn=false;
+    patch.closedAt=(live.closedAt&&!live.closedShort)?live.closedAt:now;
+    if(live.closedShort)patch.closedShort=false;
+  }else if(live.closedShort){
+    // still closed short: only the total moves
+  }else if(live.closedAt){
+    patch.expectReturn=true;patch.closedAt=null;patch.returnStatus=st.back>0?'Partial':'Open';reopened=true;
+  }else{
+    patch.returnStatus=st.back>0?'Partial':'Open';
+  }
+  const e=Object.assign({at:now,by:who.u,byName:who.name},entry,{back:st.back,sent:_gpRound2(st.sent)});
+  if(reopened)e.reopened=true;
+  patch.log=(Array.isArray(live.log)?live.log:[]).concat([e]).slice(-GP_LOG_KEEP);
+  patch.rev=(parseInt(live.rev,10)||0)+1;
+  return{patch,reopened,state:st};
+}
+const _gpRetFigures=(p,st)=>{const uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);return'sent '+_gpFmtQ(st.sent)+' '+uL+', back '+_gpFmtQ(st.back)+' '+uL+', outstanding '+_gpFmtQ(Math.max(0,st.outstanding))+' '+uL+', tolerance ±'+_gpFmtQ(st.tol)+' '+uL;};
+// Judges one operation against the LIVE data. Pure: throws gpCode errors, or returns the plan.
+function _gpPlanReturn(kind,fresh,input,now,who){
+  const E=_gpManageErr;
+  const pass=fresh.pass,gpId=input.gpId;
+  const counted=fresh.returns.filter(_gpRetCounts);
+  if(kind==='record'){
+    if(!pass)throw E('missing',gpId+' no longer exists, so the return was not recorded. Nothing was saved. Reload the page and check the gate pass.');
+    if(pass.cancelled||pass.sale||_gpIsFabricIssue(pass)||!pass.expectReturn)
+      throw E('not-outstanding',gpId+' is no longer waiting for a return (it was closed, or return tracking is off). Nothing was saved. Reload the page.');
+    const qty=Number(input.qty);
+    if(!(qty>0)||!isFinite(qty))throw E('qty','Enter the returned quantity.');
+    const back0=_gpBackSum(fresh.returns),st=_gpBackState(pass,back0);
+    const newBack=_gpRound2(back0+qty),ns=_gpBackState(pass,newBack);
+    const uL=_gpRetUnitKey(pass)==='qty'?'units':_gpRetUnitKey(pass);
+    if(ns.over)throw E('over','Not saved: this load of '+_gpFmtQ(qty)+' '+uL+' would make '+_gpFmtQ(newBack)+' back on '+gpId+', more than was sent. Live figures: '+_gpRetFigures(pass,st)+'. Nothing was saved.',{live:st});
+    const status=ns.status,closed=ns.full;
+    const unit=_gpRetUnitKey(pass),sent=ns.sent,date=input.date||'',notes=input.notes||'';
+    return{kind,gpId,pass,newBack,status,closed,state:ns,stock:_gpReturnHadStock(pass)&&(pass.gpReason==='process'||pass.expectReturn)?{op:'add',weight:qty}:null,
+      buildRet:(id)=>({id,ts:now,gpNum:pass.id,vendor:pass.dest||'',article:pass.article||'',unit,sentQty:sent,returnedQty:qty,cumulative:newBack,shortage:Math.max(0,+(sent-newBack).toFixed(2)),status,date,receivedBy:who.name,notes}),
+      passPatch:{returnedQty:newBack,returnStatus:status,expectReturn:closed?false:true,closedAt:closed?now:null}};
+  }
+  // edit / void: owners only, a reason, an existing live return
+  if(!_gpIsOwnerUser())throw E('forbidden',GP_OWNER_ONLY_MSG);
+  const reason=String(input.reason==null?'':input.reason).trim().slice(0,300);
+  if(reason.length<3)throw E('reason','Write the reason (at least 3 characters).');
+  const r=fresh.returns.find(x=>x&&x.id===input.retId);
+  if(!r)throw E('missing',String(input.retId)+' is not on file for '+gpId+'. Nothing was saved. Reload the page.');
+  if(_gpRetIsVoid(r))throw E('void',r.id+' was already voided by '+(r.voided.byName||r.voided.by||'someone')+'. Nothing was saved.');
+  const legacy=_gpRetIsLegacy(r);
+  if(kind==='edit'&&legacy)throw E('legacy',r.id+' is an old entry. Old entries are kept as they were recorded and are not edited. If it is wrong, void it.');
+  if(kind==='void'&&legacy){
+    // An old entry was never counted and never touched stock: voiding it only marks it.
+    const entry={at:now,by:who.u,byName:who.name,action:'void',reason};
+    return{kind,gpId,pass:null,legacy:true,retId:r.id,newBack:null,stock:null,passPatch:null,
+      retPatch:{voided:{at:now,by:who.u,byName:who.name,reason},rev:(parseInt(r.rev,10)||0)+1,log:(Array.isArray(r.log)?r.log:[]).concat([entry]).slice(-GP_LOG_KEEP)}};
+  }
+  if(!pass)throw E('missing',gpId+' no longer exists, so '+r.id+' cannot be changed here. Nothing was saved.');
+  const others=counted.filter(x=>x.id!==r.id),backOthers=_gpBackSum(others);
+  const hadStock=_gpReturnHadStock(pass);
+  const rollCode=_gpRetRollCode(r.id,pass.id);
+  if(kind==='void'){
+    const newBack=backOthers;
+    const entry={action:'return-void',ret:r.id,reason,qty:_gpRound2(r.returnedQty)};
+    const rc=_gpRecountPatch(pass,newBack,now,who,entry);
+    const rentry={at:now,by:who.u,byName:who.name,action:'void',reason};
+    return{kind,gpId,pass,retId:r.id,newBack,state:rc.state,reopened:rc.reopened,passPatch:rc.patch,
+      stock:hadStock?{op:'delete',rollCode,weight:_gpRound2(r.returnedQty)}:null,
+      retPatch:{voided:{at:now,by:who.u,byName:who.name,reason},rev:(parseInt(r.rev,10)||0)+1,log:(Array.isArray(r.log)?r.log:[]).concat([rentry]).slice(-GP_LOG_KEEP)}};
+  }
+  // edit
+  const qty=Number(input.qty);
+  if(!(qty>0)||!isFinite(qty))throw E('qty','Enter the returned quantity.');
+  const date=String(input.date==null?'':input.date).trim(),notes=String(input.notes==null?'':input.notes).trim();
+  const oldQty=parseFloat(r.returnedQty)||0;
+  const changes=[];
+  if(_gpRound2(qty)!==_gpRound2(oldQty))changes.push({f:'returnedQty',from:oldQty,to:qty});
+  if(date!==String(r.date||''))changes.push({f:'date',from:r.date||'',to:date});
+  if(notes!==String(r.notes||''))changes.push({f:'notes',from:r.notes||'',to:notes});
+  if(!changes.length)throw E('nochange','Nothing was changed on '+r.id+'.');
+  const newBack=_gpRound2(backOthers+qty),ns=_gpBackState(pass,newBack),st0=_gpBackState(pass,backOthers);
+  if(ns.over)throw E('over','Not saved: '+_gpFmtQ(qty)+' on '+r.id+' would make '+_gpFmtQ(newBack)+' back on '+gpId+', more than was sent. Live figures without this return: '+_gpRetFigures(pass,st0)+'. Nothing was saved.',{live:st0});
+  // this return's own running total, in time order, and the status it had at that point
+  const before=others.filter(x=>(x.ts||0)<(r.ts||0)||((x.ts||0)===(r.ts||0)&&String(x.id)<String(r.id)));
+  const cum=_gpRound2(_gpBackSum(before)+qty),cs=_gpBackState(pass,cum);
+  const entry={action:'return-edit',ret:r.id,reason,changes};
+  const rc=_gpRecountPatch(pass,newBack,now,who,entry);
+  const rentry={at:now,by:who.u,byName:who.name,action:'edit',reason,changes};
+  const retPatch={returnedQty:qty,cumulative:cum,shortage:Math.max(0,_gpRound2(cs.sent-cum)),status:cs.over?'Overage':cs.status,date,notes,rev:(parseInt(r.rev,10)||0)+1,log:(Array.isArray(r.log)?r.log:[]).concat([rentry]).slice(-GP_LOG_KEEP)};
+  return{kind,gpId,pass,retId:r.id,newBack,state:rc.state,reopened:rc.reopened,passPatch:rc.patch,retPatch,
+    stock:hadStock&&_gpRound2(qty)!==_gpRound2(oldQty)?{op:'edit',rollCode,weight:qty}:null};
+}
+async function _gpCommitReturnOp(plan,fresh,floor){
+  const gpId=plan.gpId,kind=plan.kind;
+  const gpRef=doc(db,'gatepasses',gpId);
+  const retRef=plan.retId?doc(db,'returns',plan.retId):null;
+  const passStamp=_gpPassStamp(fresh.pass);
+  const retStamp=plan.retId?_gpRetStamp(fresh.returns.find(x=>x&&x.id===plan.retId)):'';
+  // Runs inside the transaction, before any write: nothing may have moved since the read.
+  const reads=async tx=>{
+    const ps=await tx.get(gpRef);
+    const live=(ps&&typeof ps.exists==='function'&&ps.exists())?ps.data():null;
+    if(_gpPassStamp(live)!==passStamp)throw _gpManageErr('moved',gpId+' was changed by someone else while this was being saved.');
+    if(retRef){
+      const rs=await tx.get(retRef);
+      const rl=(rs&&typeof rs.exists==='function'&&rs.exists())?rs.data():null;
+      if(_gpRetStamp(rl)!==retStamp)throw _gpManageErr('moved',plan.retId+' was changed by someone else while this was being saved.');
+    }
+    return live;
+  };
+  const writes=(tx)=>{
+    if(retRef)tx.update(retRef,plan.retPatch);
+    if(plan.passPatch)tx.update(gpRef,plan.passPatch);
+  };
+  const pass=fresh.pass;
+  const bucket=pass?{fabType:pass.fabricType,gsm:pass.fabricGsm,color:pass.fabricColor,unit:pass.fabricUnit||'kg'}:null;
+  if(kind==='record'){
+    const mintDoc={field:'returns',collection:'returns',floor,idFor:_gpRetIdFor,build:(n,id)=>plan.buildRet(id)};
+    if(plan.stock){
+      const res=await _fabInvUpsert(Object.assign({},bucket,{
+        addRollsFn:m=>[{rollCode:_gpRetRollCode(m.id,gpId),weight:plan.stock.weight,gsm:pass.fabricGsm}],
+        note:`Returned from ${pass.dest||'process'} · ${gpId}`,sourceCol:'gatepasses',sourceId:gpId,keepSourceId:true,
+        mintDoc,txReads:reads,txWrites:tx=>{tx.update(gpRef,plan.passPatch);}}));
+      return{record:res.minted.record,id:res.minted.id,rollCode:res.movCodes[0]||''};
+    }
+    const made=await createWithNextId(Object.assign({},mintDoc,{
+      reads,writes:tx=>{tx.update(gpRef,plan.passPatch);}}));
+    return{record:made.record,id:made.id};
+  }
+  if(plan.stock){
+    const base=Object.assign({},bucket,{sourceCol:'gatepasses',sourceId:gpId,txReads:reads,txWrites:writes});
+    if(plan.stock.op==='edit'){
+      await _fabInvUpsert(Object.assign(base,{editRolls:[{rollCode:plan.stock.rollCode,weight:plan.stock.weight}],requireRolls:true,
+        note:`Return ${plan.retId} corrected to ${plan.stock.weight} ${bucket.unit} · ${gpId}`}));
+    }else{
+      await _fabInvUpsert(Object.assign(base,{deleteRollCodes:[plan.stock.rollCode],refusePartlyUsed:true,requirePresent:true,
+        note:`Return ${plan.retId} voided · ${gpId}`}));
+    }
+    return{id:plan.retId};
+  }
+  await runTransaction(db,async tx=>{await reads(tx);writes(tx);});
+  return{id:plan.retId};
+}
+const _gpRetBusy={};
+// kind: 'record' | 'edit' | 'void'. Resolves {ok,...} and never throws.
+async function _gpReturnOp(kind,gpId,input){
+  const res=(ok,o)=>Object.assign({ok},o||{});
+  input=Object.assign({},input||{},{gpId});
+  if(typeof session==='undefined'||!session||!session.u)return res(false,{code:'forbidden',error:'Sign in first.'});
+  if(kind!=='record'&&!_gpIsOwnerUser())return res(false,{code:'forbidden',error:GP_OWNER_ONLY_MSG});
+  if(_gpRetBusy[gpId])return res(false,{code:'busy',error:'Already saving a return on '+gpId+'. Wait a moment.'});
+  _gpRetBusy[gpId]=true;
+  const who={u:String(session.u||''),name:session.name||session.u||''};
+  try{
+    for(let attempt=0;attempt<3;attempt++){
+      const fresh=await _gpReadLiveReturns(gpId);
+      const plan=_gpPlanReturn(kind,fresh,input,Date.now(),who);
+      let floor=0;
+      if(kind==='record')floor=await _gpRetFloorNow();
+      try{
+        const out=await _gpCommitReturnOp(plan,fresh,floor);
+        return res(true,{plan,record:out.record||null,id:out.id,reopened:!!plan.reopened});
+      }catch(e){
+        if(e&&e.gpCode==='moved'&&attempt<2)continue;
+        if(e&&e.gpCode==='moved'){
+          const f2=await _gpReadLiveReturns(gpId).catch(()=>null);
+          const live=f2&&f2.pass?_gpRetFigures(f2.pass,_gpBackState(f2.pass,_gpBackSum(f2.returns))):'';
+          throw _gpManageErr('moved',gpId+' keeps changing: someone else is saving returns on it right now. '+(live?'Live figures: '+live+'. ':'')+'Nothing was saved. Look at the figures and try again.');
+        }
+        throw e;
+      }
+    }
+    throw _gpManageErr('moved','Could not settle '+gpId+'. Nothing was saved.');
+  }catch(e){
+    let msg;
+    if(e&&e.gpCode)msg=e.message;
+    else if(e&&e.code==='fabric/rolls-unavailable')msg=_gpRollRefusal(kind,e);
+    else msg='Not saved: '+((e&&e.message)||e)+'. Nothing was saved.';
+    return res(false,{code:(e&&(e.gpCode||e.code))||'failed',error:msg,rollCodes:e&&e.rollCodes});
+  }finally{delete _gpRetBusy[gpId];}
+}
+function _gpRollRefusal(kind,e){
+  const codes=(e.rollCodes||[]).join(', ');
+  if(kind==='void')return'Cannot void this return: the fabric it put back into stock ('+codes+') has already moved on, so taking it out again would be wrong. Put the stock right first (issue or receipt screens), then void. Nothing was saved.';
+  if(kind==='edit')return'Cannot change this return: the fabric it put back into stock ('+codes+') is no longer a whole roll in stock. Nothing was saved.';
+  return'Not saved: '+e.message;
+}
+window._gpReturnOp=_gpReturnOp;
+
+// Applies a committed operation to the page's lists, so no reload is needed to see it.
+function _gpApplyReturnOp(plan,out){
+  const arr=Array.isArray(allReturns)?allReturns:(allReturns=[]);
+  if(plan.kind==='record'){
+    if(out.record&&!arr.some(r=>r&&r.id===out.record.id))arr.unshift(out.record);
+  }else{
+    const r=arr.find(x=>x&&x.id===plan.retId);
+    if(r)Object.assign(r,plan.retPatch);
+  }
+  if(plan.passPatch){const p=allPasses.find(x=>x&&x.id===plan.gpId);if(p)Object.assign(p,plan.passPatch);}
+}
+function _gpRetDoneText(kind,plan,id,verb){
+  if(kind==='record')return id+' saved ✓ · '+plan.status;
+  const tail=plan.legacy?'':(plan.reopened?' '+plan.gpId+' is open again: '+_gpFmtQ(plan.state.back)+' of '+_gpFmtQ(plan.state.sent)+' back.':' '+plan.gpId+': '+_gpFmtQ(plan.state.back)+' of '+_gpFmtQ(plan.state.sent)+' back.');
+  return id+(kind==='void'?' voided.':' updated.')+tail;
+}
+
 window.submitReturn=async function(){
   const p=allPasses.find(x=>x.id===_gpRetSelGp);
   if(!p){showToast('Pick an outstanding pass first.',true);return;}
@@ -1123,87 +1432,82 @@ window.submitReturn=async function(){
   if(qty<=0){showToast('Enter the returned quantity.',true);return;}
   const date=document.getElementById('ret2-date')?.value||'';
   const notes=(document.getElementById('ret2-notes')?.value||'').trim();
-  const unit=_gpRetUnitKey(p),sent=_gpSentQtyForPass(p),tol=_gpTolFor(p);
-  const prevBack=_gpReturnedSoFar(p.id),newBack=+(prevBack+qty).toFixed(2);
-  const status=newBack>sent+tol?'Overage':(newBack>=sent-tol?'Complete':'Partial');
-  const closed=(status==='Complete'||status==='Overage');
-  try{
-    // The RET number is minted INSIDE the transaction that writes the return AND
-    // updates the gate pass (createWithNextId, js/shared.js). It used to be
-    // getNextId('returns') — its own committed transaction — then a setDoc, then
-    // an updateDoc: a refused or offline write spent a number, and a failed
-    // update left a return on file against a pass that never recorded it. Now
-    // all three land together or not at all. The floor is the highest RET
-    // number on file, so a reset counter can never aim at a return that exists.
-    const floor=await _gpRetFloorNow();
-    const gpRef=doc(db,'gatepasses',p.id);
-    const ts=Date.now();
-    const made=await createWithNextId({field:'returns',collection:'returns',floor,idFor:_gpRetIdFor,
-      build:(n,retId)=>({id:retId,ts,gpNum:p.id,vendor:p.dest||'',article:p.article||'',unit,sentQty:sent,returnedQty:qty,cumulative:newBack,shortage:Math.max(0,+(sent-newBack).toFixed(2)),status,date,receivedBy:session.name,notes}),
-      // The pass is read in the same transaction: a pass that is gone refuses
-      // the whole return instead of leaving it behind.
-      reads:async tx=>{
-        const snap=await tx.get(gpRef);
-        if(!snap||typeof snap.exists!=='function'||!snap.exists())throw new Error(p.id+' no longer exists, so the return was not recorded. Nothing was saved. Reload the page and check the gate pass.');
-        return snap;
-      },
-      writes:tx=>{tx.update(gpRef,{returnedQty:newBack,returnStatus:status,expectReturn:closed?false:true,closedAt:closed?Date.now():null});}
-    });
-    const retId=made.id;
-    // Fabric sent for a process → re-add this load's weight to inventory.
-    if(p.gpType==='fabric'&&p.fabricType&&(p.gpReason==='process'||p.expectReturn)){
-      try{
-        const rc=`RET-${p.id}-R${allReturns.filter(r=>r.gpNum===p.id).length+1}`;
-        await _fabInvUpsert({fabType:p.fabricType,gsm:p.fabricGsm,color:p.fabricColor,unit:p.fabricUnit||'kg',addRolls:[{rollCode:rc,weight:qty,gsm:p.fabricGsm}],note:`Returned from ${p.dest||'process'} · ${p.id}`,sourceCol:'gatepasses',sourceId:p.id});
-      }catch(e){showToast('Return saved, but stock re-add failed: '+e.message,true);}
-    }
-    await logActivity('Return recorded',`${retId} — ${p.id} +${qty} ${unit} (${newBack}/${sent}) ${status} by ${session.name}`);
-    showToast(`${retId} saved ✓ · ${status}`);
-    // Stage 5: patch the page's copy from what the transaction wrote instead of re-reading everything.
-    if(!(typeof gplApplyReturn==='function'&&gplApplyReturn(made.record,p.id,{returnedQty:newBack,returnStatus:status,expectReturn:closed?false:true,closedAt:closed?Date.now():null}))){
-      await loadData();
-      try{const snap=await getDocs(query(collection(db,'returns'),orderBy('ts','desc')));allReturns=snap.docs.map(d=>d.data());}catch(e){}
-    }
-    _gpRenderOutstanding();renderReturnsList();
-    if(closed){_gpRetSelGp=null;const c=document.getElementById('gp-ret-form-card');if(c)c.style.display='none';}
-    else window.gpPickReturn(p.id);
-  }catch(e){showToast('Error: '+e.message,true);}
+  const r=await _gpReturnOp('record',p.id,{qty,date,notes});
+  if(!r.ok){showToast(r.error||'Not saved.',true);return;}
+  _gpApplyReturnOp(r.plan,r);
+  try{await logActivity('Return recorded',`${r.id} — ${p.id} +${qty} ${_gpRetUnitKey(p)} (${r.plan.newBack}/${r.plan.state.sent}) ${r.plan.status} by ${session.name}`);}catch(e){}
+  showToast(_gpRetDoneText('record',r.plan,r.id));
+  _gpRenderOutstanding();renderReturnsList();
+  if(r.plan.closed){_gpRetSelGp=null;const c=document.getElementById('gp-ret-form-card');if(c)c.style.display='none';}
+  else window.gpPickReturn(p.id);
 };
 
+// A failed read of passes or returns must never read as an empty list (Stage 4): the
+// last loadData() recorded which hard reads failed (_posLoadFailed, js/pos.js).
+function _gpLoadFailedNames(which){
+  try{
+    const f=(typeof _posLoadFailed!=='undefined'&&Array.isArray(_posLoadFailed))?_posLoadFailed:[];
+    return f.filter(n=>which.indexOf(n)>=0);
+  }catch(e){return[];}
+}
+function _gpLoadErrorHtml(names){
+  return`<div class="gp-load-err" role="alert" style="padding:14px;border:1px solid var(--accent-urgent);background:var(--accent-urgent-soft);border-radius:10px;font-size:13.5px;line-height:1.5;color:var(--text)">
+    <b style="color:var(--accent-urgent)">Could not load ${_gpEsc(names.join(' and '))}.</b> What is below may be missing or out of date, so it is not shown. Check the connection and try again.
+    <div style="margin-top:10px"><button type="button" class="gp-retry-btn" onclick="window.gpRetryLoad()" style="padding:8px 14px;min-height:36px;border:1px solid var(--accent-urgent);border-radius:7px;background:var(--surface);color:var(--accent-urgent);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">Retry</button></div></div>`;
+}
+window.gpRetryLoad=async function(){
+  try{if(typeof loadData==='function')await loadData();}catch(e){}
+  if(typeof gpActiveTab!=='undefined'&&gpActiveTab==='returns'){_gpRenderOutstanding();renderReturnsList();}
+  else if(typeof gpActiveTab!=='undefined'&&gpActiveTab==='registry'&&typeof _gpRegRender==='function')_gpRegRender();
+  else renderGPPage();
+};
 function renderReturnsList(){
   const body=document.getElementById('ret-list-body');
   if(!body)return;
+  const failed=_gpLoadFailedNames(['returns']);
+  if(failed.length){body.innerHTML=_gpLoadErrorHtml(failed);return;}
   if(!allReturns.length){body.innerHTML='<div class="empty">No returns yet.</div>';return;}
   const sortedAll=[...allReturns].sort((a,b)=>(b.ts||0)-(a.ts||0));
   const sorted=sortedAll.slice(0,_gpRetMax);   // Stage 5: 50 rows, then "Show more"
-  body.innerHTML=sorted.map(r=>{
+  const owner=_gpIsOwnerUser();
+  const chip=(t,tone)=>`<span class="gp-ret-chip" style="display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;background:${tone==='bad'?'var(--accent-urgent-soft)':'var(--surface-2)'};color:${tone==='bad'?'var(--accent-urgent)':'var(--muted)'}">${t}</span>`;
+  const note=`<div class="gp-ret-note" style="font-size:12.5px;color:var(--muted);line-height:1.45;margin-bottom:8px">${owner?'You can edit or void a return. A voided return stays on file, struck through, and stops counting.':'Anyone can record a return. Only Afnan and Ammar can edit or void one: ask an owner if a return is wrong.'}</div>`;
+  body.innerHTML=note+sorted.map(r=>{
     const st=r.status||'';
+    const isVoid=_gpRetIsVoid(r),legacy=_gpRetIsLegacy(r);
     const color=st==='Complete'?'#166534':(st==='Overage'?'#991b1b':(st==='Partial'?'#92400e':(st==='Incomplete Lot'?'#991b1b':'#6b7280')));
     const bg=st==='Complete'?'#dcfce7':(st==='Overage'?'#fee2e2':(st==='Partial'?'#fef3c7':(st==='Incomplete Lot'?'#fee2e2':'#f3f4f6')));
     const uL=r.unit==='qty'?'':(' '+(r.unit||'pcs'));
     const pend=_gpPendingFor('return',r.id);
     const pendBadge=pend?`<span title="${pend.action==='delete'?'Delete':'Edit'} pending approval" style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px">${pend.action==='delete'?'Delete':'Edit'} pending</span>`:'';
     const cum=r.cumulative!=null?`${r.cumulative}/${r.sentQty||0}${uL}`:`${r.returnedQty||0}/${r.sentQty||0}${uL}`;
-    return`<div style="display:flex;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border);gap:10px;flex-wrap:wrap">
+    const prob=legacy&&!isVoid?_gpLegacyProblem(r):'';
+    const chips=(isVoid?chip('Voided','bad'):'')+(legacy&&!isVoid?chip('Old entry, not counted'):'')+(prob?chip('Unverified old entry','bad'):'')+(r.log&&r.log.some&&r.log.some(x=>x&&x.action==='edit')&&!isVoid?chip('Edited'):'');
+    const strike=isVoid?'text-decoration:line-through;opacity:.7':'';
+    const voidLine=isVoid&&r.voided?`<div class="gp-ret-voidline" style="font-size:12px;color:var(--accent-urgent);margin-top:2px">Voided${r.voided.byName?' by '+_gpEsc(r.voided.byName):''}${r.voided.at?' on '+_gpEsc(_gpDayStr(r.voided.at)):''}${r.voided.reason?': '+_gpEsc(r.voided.reason):''}</div>`:'';
+    const probLine=prob?`<div class="gp-ret-probline" style="font-size:12px;color:var(--accent-urgent);margin-top:2px">Unverified: ${_gpEsc(prob)}. Shown as recorded; it is not used in any total.</div>`:'';
+    const sid=_gpSafeId(r.id);
+    const btns=(owner&&!isVoid)
+      ?`<div style="display:flex;gap:6px">${legacy?'':`<button type="button" class="gp-ret-edit" onclick="window.gpRetEdit('${sid}')" style="padding:6px 12px;min-height:34px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12.5px;cursor:pointer;font-family:inherit">Edit</button>`}<button type="button" class="gp-ret-void" onclick="window.gpRetVoid('${sid}')" style="padding:6px 12px;min-height:34px;border:1px solid var(--accent-urgent);border-radius:6px;background:var(--surface);color:var(--accent-urgent);font-size:12.5px;cursor:pointer;font-family:inherit">Void</button></div>`
+      :'';
+    return`<div class="gp-ret-row" style="display:flex;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border);gap:10px;flex-wrap:wrap">
       <div style="flex:1;min-width:0">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <span style="font-weight:700;color:var(--red);font-size:12px">${r.id}</span>
-          <span style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:6px;background:${bg};color:${color}">${st}</span>
-          ${pendBadge}
+          <span style="font-weight:700;color:var(--red);font-size:12px;${strike}">${_gpEsc(r.id)}</span>
+          <span style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:6px;background:${bg};color:${color};${strike}">${_gpEsc(st)}</span>
+          ${chips}${pendBadge}
         </div>
-        <div style="font-size:14px;font-weight:500;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_gpEsc(r.vendor||'')} · ${_gpEsc(r.article||'—')}</div>
-        <div style="font-size:12px;color:var(--muted)">${r.gpNum||'—'} · ${r.date||''} · ${_gpEsc(r.receivedBy||'—')}</div>
+        <div style="font-size:14px;font-weight:500;margin-top:2px;overflow-wrap:anywhere;${strike}">${_gpEsc(r.vendor||'')} · ${_gpEsc(r.article||'—')}</div>
+        <div style="font-size:12px;color:var(--muted);${strike}">${_gpEsc(r.gpNum||'—')} · ${_gpEsc(r.date||'')} · ${_gpEsc(r.receivedBy||'—')}</div>
         ${r.reason?`<div style="font-size:12px;color:var(--accent-urgent);margin-top:2px">Reason: ${_gpEsc(r.reason)}</div>`:''}
+        ${voidLine}${probLine}
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0">
-        <div style="text-align:right;font-size:13px;color:var(--muted)">
-          <div style="font-weight:700;color:var(--accent-success)">+${r.returnedQty||0}${uL}</div>
-          <div style="font-size:11px">${cum}</div>
+        <div style="text-align:right;font-size:13px;color:var(--muted);${strike}">
+          <div style="font-weight:700;color:${isVoid?'var(--muted)':'var(--accent-success)'}">+${_gpEsc(r.returnedQty||0)}${uL}</div>
+          <div style="font-size:11px">${_gpEsc(cum)}</div>
         </div>
-        <div style="display:flex;gap:6px">
-          <button onclick="window.editReturn('${r.id}')" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit">Edit</button>
-          <button onclick="window.requestDeleteReturn('${r.id}')" style="padding:4px 10px;border:1px solid var(--accent-urgent);border-radius:6px;background:var(--surface);color:var(--accent-urgent);font-size:12px;cursor:pointer;font-family:inherit">Delete</button>
-        </div>
+        ${btns}
       </div>
     </div>`;
   }).join('')+(sortedAll.length>_gpRetMax?`<div style="text-align:center;padding:10px 0 2px"><button type="button" class="btn-outline" style="min-height:40px;padding:8px 16px" onclick="window.gpRetMore()">Show more (${sortedAll.length-_gpRetMax} more of ${sortedAll.length})</button></div>`:'');}
@@ -1284,6 +1588,21 @@ window.gpRetMore=function(){_gpRetMax+=50;renderReturnsList();};
 // reset or lags behind; a taken id aborts the call. `sourceId` is taken from the
 // minted id, and `note` may be a function of it. RESULT gains `minted:{n,id,record}`.
 //
+// ── Stage 4 additions (Dec 2026; all optional, a call without them is unchanged) ────
+//   addRollsFn(mint)         the rolls to add, built once the number is minted (a return's
+//                            roll is coded from its own RET id)
+//   allowDuplicateRolls      addRolls now REFUSES a roll code the bucket already holds (or
+//                            the same code twice in one call) with fabric/rolls-unavailable;
+//                            this opts out (nobody uses it)
+//   requirePresent           deleteRollCodes: a code that is ABSENT is refused too (a return void)
+//   requireRolls             editRolls: every roll must exist, be in stock and whole, else the
+//                            call is refused by name (a return edit)
+//   keepSourceId             with mintDoc: movements keep the caller's sourceId instead of the
+//                            minted id (a return's stock move is stamped with the GATE PASS)
+//   txReads(tx,mint)         extra reads the caller must make LIVE in this transaction (after
+//                            the mint, before any write); the answer is the third argument of
+//                            mintDoc.build and reaches txWrites
+//   txWrites(tx,{mint,pre,sourceId})  the caller's other writes (the gate pass), same commit
 // RESULT  {movCodes,movQty,skipped,restock}  (the first two as before; `restock`
 // is null except for restockRollCodes: {returned,restoredPartial,alreadyInStock,
 // elsewhere} — arrays of roll codes / {rollCode,weightBefore,restoredWeight,weightAfter}).
@@ -1313,7 +1632,7 @@ function _fabFindDraw(r,gpId,d){
 function _fabDrawRestored(r,gpId,d){
   return (Array.isArray(r&&r.drawsRestored)?r.drawsRestored:[]).some(x=>x&&x.gp===gpId&&(d.weight==null||Math.abs((parseFloat(x.weight)||0)-d.weight)<=0.005));
 }
-async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,removeRollCodes,partialUse,relabelRollCodes,deleteRollCodes,refusePartlyUsed,editRolls,reserveRollCodes,reservePO,releaseRollCodes,returnRollCodes,returnPartial,supplierReturnRollCodes,restockRollCodes,restockDraws,moreBuckets,mintDoc,tolerateMissing,reason,note:_noteIn,sourceCol,sourceId:_srcIn,extraWrites,extraDeletes}){
+async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,addRollsFn,allowDuplicateRolls,requirePresent,requireRolls,keepSourceId,txReads,txWrites,removeRollCodes,partialUse,relabelRollCodes,deleteRollCodes,refusePartlyUsed,editRolls,reserveRollCodes,reservePO,releaseRollCodes,returnRollCodes,returnPartial,supplierReturnRollCodes,restockRollCodes,restockDraws,moreBuckets,mintDoc,tolerateMissing,reason,note:_noteIn,sourceCol,sourceId:_srcIn,extraWrites,extraDeletes}){
   const key=_fabInvKey(fabType,gsm,color);
   const invRef=doc(db,'fabric_inventory',key);
   const movRef=doc(collection(db,'fabric_movements'));  // stable id across tx retries
@@ -1344,15 +1663,30 @@ async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,removeRollCodes,pa
       if(typeof mintNextIdInTx!=='function')throw new Error('The numbering service is not loaded — reload the page. Nothing was saved.');
       mint=await mintNextIdInTx(tx,mintDoc);
     }
-    const sourceId=mint?mint.id:_srcIn;
+    const sourceId=(mint&&!keepSourceId)?mint.id:_srcIn;
     const note=typeof _noteIn==='function'?_noteIn(sourceId):_noteIn;
+    // Stage 4 hooks (additive; nothing that does not pass them changes). addRollsFn(mint)
+    // builds the roll list once the number is known (a return's roll is coded from its
+    // own RET id); txReads(tx,mint) reads whatever else the caller must judge LIVE (a
+    // return reads its gate pass) after the mint and before the first write, and its
+    // answer reaches mintDoc.build(n,id,pre) and txWrites(tx,{mint,pre,sourceId}),
+    // which buffers the caller's other writes in this same commit.
+    const addList=Array.isArray(addRolls)?addRolls:(typeof addRollsFn==='function'?addRollsFn(mint):null);
+    const pre=typeof txReads==='function'?await txReads(tx,mint):undefined;
     const rolls=Array.isArray(snap.data()?.rolls)?snap.data().rolls.map(r=>({...r})):[];
     let movType='out',movSub='',movQty=0;const movCodes=[];let partialLog=null;
     let skipped=[],restock=null;
     const exWork=[];
     const findRoll=(rc,statuses)=>rolls.find(r=>r.rollCode===rc&&statuses.includes(r.status||'in_stock'));
-    if(Array.isArray(addRolls)){
-      for(const r of addRolls){rolls.push({rollCode:r.rollCode,weight:r.weight,gsm:r.gsm||gsm||0,unit:r.unit||unit,status:'in_stock',sourceFabId:r.sourceFabId||sourceId,addedAt:Date.now(),addedBy:session.name});movQty+=r.weight||0;movCodes.push(r.rollCode);}
+    if(Array.isArray(addList)){
+      // A roll code names ONE roll. Adding a code the bucket already holds used to create a
+      // second roll with the same code (and a second label); it is refused now, by name.
+      if(!allowDuplicateRolls){
+        const seenCodes=new Set(),dup=[];
+        for(const r of addList){const c=r&&r.rollCode;if(rolls.some(x=>x.rollCode===c)||seenCodes.has(c))dup.push({code:c,why:'already in this fabric'});seenCodes.add(c);}
+        if(dup.length)throw _fabInvError('add',dup,dup.length>1?'those codes are already used by other rolls.':'that code is already used by another roll.');
+      }
+      for(const r of addList){rolls.push({rollCode:r.rollCode,weight:r.weight,gsm:r.gsm||gsm||0,unit:r.unit||unit,status:'in_stock',sourceFabId:r.sourceFabId||sourceId,addedAt:Date.now(),addedBy:session.name});movQty+=r.weight||0;movCodes.push(r.rollCode);}
       movType='in';movSub='receipt';
     }else if(Array.isArray(removeRollCodes)){
       // Every named roll — in EVERY bucket of the issue — must be issuable BEFORE
@@ -1387,15 +1721,35 @@ async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,removeRollCodes,pa
       // deleting the receipt would erase the record of where it went.
       const partlyUsed=r=>!!refusePartlyUsed&&(r.status||'in_stock')==='in_stock'&&(r.partiallyConsumed||(Array.isArray(r.consumptionLog)&&r.consumptionLog.length>0));
       const inUse=deleteRollCodes.map(rc=>rolls.find(r=>r.rollCode===rc)).filter(r=>r&&((r.status||'in_stock')!=='in_stock'||partlyUsed(r)));
-      if(inUse.length&&!tolerateMissing){
-        throw _fabInvError('delete',inUse.map(r=>({code:r.rollCode,why:(r.status||'in_stock')==='in_stock'?'partly used':String(r.status).replace('_',' ')})),
-          inUse.length>1?'they are in use, not in stock.':'it is in use, not in stock.');
+      // requirePresent (Stage 4, a return void): a roll that is ABSENT is refused too. Taking
+      // a returned roll back out of stock must find the roll it put there; if it is gone,
+      // someone has already taken that stock out another way, and removing "nothing" would
+      // leave the books a quantity short of what the void claims.
+      const absent=requirePresent?deleteRollCodes.filter(rc=>!rolls.some(r=>r.rollCode===rc)).map(rc=>({code:rc,why:'not in inventory'})):[];
+      if((inUse.length||absent.length)&&!tolerateMissing){
+        const bad=inUse.map(r=>({code:r.rollCode,why:(r.status||'in_stock')==='in_stock'?'partly used':String(r.status).replace('_',' ')})).concat(absent);
+        throw _fabInvError('delete',bad,
+          bad.length>1?'they are in use, not in stock.':(absent.length?'it is not in inventory.':'it is in use, not in stock.'));
       }
       skipped=inUse.map(r=>r.rollCode);
       for(const rc of deleteRollCodes){const i=rolls.findIndex(r=>r.rollCode===rc&&(r.status||'in_stock')==='in_stock'&&!partlyUsed(r));if(i>=0){movQty+=rolls[i].weight||0;movCodes.push(rc);rolls.splice(i,1);}}
       movType='out';movSub='delete';
     }else if(Array.isArray(editRolls)){
       // Correct an in-stock roll's weight/gsm/QC in place (owner roll edit).
+      // requireRolls (Stage 4, a return edit): every named roll must be there, in stock and
+      // whole, or the whole call is refused by name (the default stays tolerant: a roll that
+      // is not in stock is skipped, as before).
+      if(requireRolls){
+        const bad=[];
+        for(const e of editRolls){
+          const r=rolls.find(x=>x.rollCode===e.rollCode);
+          if(!r){bad.push({code:e.rollCode,why:'not in inventory'});continue;}
+          const stt=r.status||'in_stock';
+          if(stt!=='in_stock')bad.push({code:e.rollCode,why:String(stt).replace('_',' ')});
+          else if(r.partiallyConsumed||(Array.isArray(r.consumptionLog)&&r.consumptionLog.length>0))bad.push({code:e.rollCode,why:'partly used'});
+        }
+        if(bad.length)throw _fabInvError('edit',bad,bad.length>1?'they are not whole rolls in stock.':'it is not a whole roll in stock.');
+      }
       for(const e of editRolls){const r=findRoll(e.rollCode,['in_stock']);if(r){if(e.weight!=null)r.weight=Number(e.weight)||0;if(e.gsm!=null)r.gsm=Number(e.gsm)||r.gsm;if(e.qcPassed!=null){r.qcPassed=!!e.qcPassed;r.qcBy=e.qcPassed?session.name:'';r.qcAt=e.qcPassed?Date.now():null;}movQty+=r.weight||0;movCodes.push(e.rollCode);}}
       movType='adjust';movSub='edit';
     }else if(Array.isArray(reserveRollCodes)){
@@ -1506,10 +1860,11 @@ async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,removeRollCodes,pa
     if(mint){
       // The new document (and the counter move) join the same commit as the
       // roll takes above. build() is pure; it sees the number just minted.
-      const record=typeof mintDoc.build==='function'?mintDoc.build(mint.n,mint.id):{id:mint.id};
+      const record=typeof mintDoc.build==='function'?mintDoc.build(mint.n,mint.id,pre):{id:mint.id};
       mint.write(record);
       outMinted={n:mint.n,id:mint.id,record};
     }
+    if(typeof txWrites==='function')txWrites(tx,{mint,pre,sourceId});
     if(Array.isArray(extraWrites))for(const w of extraWrites){if(w&&w.ref&&w.data){if(w.merge)tx.set(w.ref,w.data,{merge:true});else tx.set(w.ref,w.data);}}
     if(Array.isArray(extraDeletes))for(const dref of extraDeletes){if(dref)tx.delete(dref);}
     outPayload=touched?payload:null;outMov=touched?movDoc:null;outSkipped=skipped;outRestock=restock;outExtras=exOut;
@@ -1683,7 +2038,7 @@ async function _gpDeleteGatePass(gpId,opts){
       // A process pass that already has returns recorded: each return added NEW
       // rolls to stock, so putting the original rolls back as well would count
       // the same fabric twice.
-      if((Array.isArray(allReturns)&&allReturns.some(r=>r.gpNum===gpId))||(parseFloat(gp.returnedQty)||0)>0)
+      if((Array.isArray(allReturns)&&allReturns.some(r=>r&&r.gpNum===gpId&&!_gpRetIsVoid(r)))||(parseFloat(gp.returnedQty)||0)>0)
         throw new Error(`${gpId} has returns recorded — the returned fabric was already added to stock as new rolls, so putting its original rolls back would count it twice.`);
       out=await _gpRestockIssue(gp,{tolerateMissing:!!opts.tolerateMissing});
     }
@@ -1943,114 +2298,92 @@ window.requestDeleteGP=async function(gpId){
   }catch(e){showToast('Request failed: '+e.message,true);}
 };
 
-// ── Edit: Returns ──
-window.editReturn=function(retId){
-  const r=allReturns.find(x=>x.id===retId);
-  if(!r)return showToast('Return not found.',true);
-  if(_gpPendingFor('return',retId))return showToast('An edit/delete is already pending for '+retId,true);
-  document.getElementById('hrm-modal-back')?.remove();
+// ── Edit / Void a return (Stage 4): OWNERS ONLY (Afnan, Ammar by username) ──
+// Anyone can RECORD a return; changing or removing a wrong one is an owner's act, and the
+// team's request flow comes in Stage 3. A voided return is never deleted: it stays on file,
+// struck through, with who / when / why, and no longer counts.
+function _gpCloseRetModal(){const m=document.getElementById('hrm-modal-back');if(m&&typeof m.remove==='function')m.remove();}
+window._gpCloseRetModal=_gpCloseRetModal;
+function _gpRetModalShell(title,sub,body){
+  _gpCloseRetModal();
   const back=document.createElement('div');
   back.className='hrm-modal-back';back.id='hrm-modal-back';
-  back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
-  const banner=_gpCanApprove()
-    ?`<div style="background:var(--accent-success-soft);color:var(--accent-success);border:1px solid var(--accent-success);padding:8px 12px;border-radius:8px;font-size:13px;margin-bottom:10px">Owner/Manager: changes apply immediately.</div>`
-    :`<div style="background:var(--accent-warning-soft);color:var(--accent-warning);border:1px solid var(--accent-warning);padding:8px 12px;border-radius:8px;font-size:13px;margin-bottom:10px">Your changes will be sent to owners/managers for approval.</div>`;
-  back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start">
-      <div><h3>Edit Return</h3><div class="sub">${r.id} · ${_gpEsc(r.vendor||'')} · ${_gpEsc(r.article||'')}</div></div>
-      <button onclick="window.hrmCloseModal()" style="background:none;border:none;font-size:25px;cursor:pointer;color:var(--muted);line-height:1">×</button>
+  back.onclick=ev=>{if(ev.target===back)_gpCloseRetModal();};
+  back.innerHTML=`<div class="hrm-modal gp-ret-modal" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+      <div style="min-width:0"><h3>${title}</h3><div class="sub" style="overflow-wrap:anywhere">${sub}</div></div>
+      <button type="button" aria-label="Close" onclick="window._gpCloseRetModal()" style="background:none;border:none;font-size:25px;cursor:pointer;color:var(--muted);line-height:1;min-width:34px;min-height:34px">×</button>
     </div>
-    ${banner}
-    <div class="hrm-grid-2">
-      <div class="field"><label>Original GP *</label><input id="rete-gp" value="${_gpEsc(r.gpNum||'')}"></div>
-      <div class="field"><label>Vendor *</label><input id="rete-vendor" value="${_gpEsc(r.vendor||'')}"></div>
-      <div class="field"><label>Article</label><input id="rete-article" value="${_gpEsc(r.article||'')}"></div>
-      <div class="field"><label>Date</label><input id="rete-date" type="date" value="${_gpEsc(r.date||'')}"></div>
-      <div class="field"><label>Sent Qty (pcs)</label><input id="rete-sent" type="number" min="0" value="${r.sentQty||0}"></div>
-      <div class="field"><label>Returned Qty (pcs) *</label><input id="rete-ret" type="number" min="0" value="${r.returnedQty||0}"></div>
-    </div>
-    <div class="field" style="margin-top:8px"><label>Reason (if incomplete)</label><input id="rete-shortreason" value="${_gpEsc(r.reason||'')}"></div>
-    <div class="field"><label>Notes</label><textarea id="rete-notes" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px">${_gpEsc(r.notes||'')}</textarea></div>
-    ${!_gpCanApprove()?`<div class="field" style="margin-top:12px"><label>Reason for change *</label><textarea id="rete-reason" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px" placeholder="Required so the approver understands why."></textarea></div>`:''}
-    <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
-      <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.submitReturnEdit('${retId}')">${_gpCanApprove()?'Save Changes':'Send for Approval'}</button>
-    </div>
+    ${body}
   </div>`;
   document.body.appendChild(back);
-};
-
-function _collectReturnEditPayload(){
-  const v=k=>document.getElementById(k)?.value?.trim()||'';
-  const sent=parseFloat(document.getElementById('rete-sent')?.value)||0;
-  const ret=parseFloat(document.getElementById('rete-ret')?.value)||0;
-  const tolerance=Math.ceil(sent*0.01);
-  let status,shortage=0;
-  if(ret>sent){status='Overage';}
-  else if(ret>=sent-tolerance){status='Complete';}
-  else{status='Incomplete Lot';shortage=sent-ret;}
-  return{
-    gpNum:v('rete-gp').toUpperCase(),
-    vendor:v('rete-vendor'),
-    article:v('rete-article'),
-    date:v('rete-date'),
-    sentQty:sent,
-    returnedQty:ret,
-    shortage,
-    status,
-    reason:status==='Incomplete Lot'?v('rete-shortreason'):'',
-    notes:v('rete-notes')
-  };
+  return back;
 }
-
-window.submitReturnEdit=async function(retId){
-  const r=allReturns.find(x=>x.id===retId);
+function _gpRetModalState(r){
+  const p=allPasses.find(x=>x&&x.id===r.gpNum);
+  if(!p)return{p:null,text:'The pass '+_gpEsc(r.gpNum||'')+' is not loaded on this page. The save checks it on the server.'};
+  const others=_gpBackSum(allReturns.filter(x=>x&&x.gpNum===p.id&&x.id!==r.id));
+  const st=_gpBackState(p,others),uL=_gpRetUnitKey(p)==='qty'?'units':_gpRetUnitKey(p);
+  return{p,st,uL,text:`Sent <b>${_gpFmtQ(st.sent)} ${uL}</b> · back without this return <b>${_gpFmtQ(st.back)} ${uL}</b> · tolerance ±${_gpFmtQ(st.tol)} ${uL}. The save re-checks these on the server.`};
+}
+window.gpRetEdit=function(retId){
+  if(!_gpIsOwnerUser())return showToast(GP_OWNER_ONLY_MSG,true);
+  const r=allReturns.find(x=>x&&x.id===retId);
   if(!r)return showToast('Return not found.',true);
-  const proposed=_collectReturnEditPayload();
-  if(!proposed.gpNum||!proposed.vendor||!proposed.returnedQty)return showToast('GP, vendor and returned qty are required.',true);
-  if(proposed.status==='Incomplete Lot'&&!proposed.reason)return showToast('Shortage reason is required for incomplete lots.',true);
-  try{
-    if(_gpCanApprove()){
-      await updateDoc(doc(db,'returns',retId),{...proposed,updatedAt:Date.now(),updatedBy:session.name});
-      Object.assign(r,proposed);
-      await logActivity('Return edited',`${retId} by ${session.name}`);
-      showToast(retId+' updated ✓');
-    }else{
-      const reason=(document.getElementById('rete-reason')?.value||'').trim();
-      if(!reason)return showToast('Reason for change is required.',true);
-      const currentData={gpNum:r.gpNum,vendor:r.vendor,article:r.article,date:r.date,sentQty:r.sentQty,returnedQty:r.returnedQty,shortage:r.shortage,status:r.status,reason:r.reason,notes:r.notes};
-      await _gpSubmitEditRequest({type:'return',targetId:retId,action:'edit',proposedData:proposed,currentData,reason});
-      showToast('Edit request sent for approval ✓');
-    }
-    window.hrmCloseModal();
-    _gpRefreshActiveTab();
-  }catch(e){showToast('Save failed: '+e.message,true);}
+  if(_gpRetIsVoid(r))return showToast(retId+' is already voided.',true);
+  if(_gpRetIsLegacy(r))return showToast(retId+' is an old entry. Old entries are kept as recorded and are not edited. If it is wrong, void it.',true);
+  const ms=_gpRetModalState(r);
+  _gpRetModalShell('Edit return',`${_gpEsc(r.id)} · ${_gpEsc(r.gpNum||'')} · ${_gpEsc(r.vendor||'')} · ${_gpEsc(r.article||'')}`,`
+    <div style="background:var(--soft);border-radius:9px;padding:10px 12px;font-size:13px;margin:10px 0">${ms.text}</div>
+    <div class="form-grid">
+      <div class="field"><label for="rete-qty">This load${ms.uL?' ('+ms.uL+')':''} *</label><input id="rete-qty" type="number" min="0" step="0.01" value="${_gpEsc(r.returnedQty==null?'':r.returnedQty)}"></div>
+      <div class="field"><label for="rete-date">Return date</label><input id="rete-date" type="date" value="${_gpEsc(r.date||'')}"></div>
+    </div>
+    <div class="field"><label for="rete-notes">Notes</label><input id="rete-notes" value="${_gpEsc(r.notes||'')}"></div>
+    <div class="field"><label for="rete-reason">Reason for the change *</label><input id="rete-reason" maxlength="300" placeholder="Why is this being changed?"></div>
+    <div id="rete-err" class="gp-ret-err" role="alert" style="margin-top:8px;font-size:13px;color:var(--accent-urgent)"></div>
+    <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end;flex-wrap:wrap">
+      <button type="button" class="btn-outline" onclick="window._gpCloseRetModal()">Cancel</button>
+      <button type="button" class="btn-primary gp-ret-go" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.gpRetModalGo('edit','${_gpSafeId(retId)}')">Save changes</button>
+    </div>`);
 };
-
-window.requestDeleteReturn=async function(retId){
-  const r=allReturns.find(x=>x.id===retId);
+window.gpRetVoid=function(retId){
+  if(!_gpIsOwnerUser())return showToast(GP_OWNER_ONLY_MSG,true);
+  const r=allReturns.find(x=>x&&x.id===retId);
   if(!r)return showToast('Return not found.',true);
-  if(_gpPendingFor('return',retId))return showToast('A request is already pending for '+retId,true);
-  if(_gpCanApprove()){
-    if(!confirm(`Delete ${retId}? This cannot be undone.`))return;
-    try{
-      await deleteDoc(doc(db,'returns',retId));
-      await logActivity('Return deleted',`${retId} deleted by ${session.name}`);
-      allReturns=allReturns.filter(x=>x.id!==retId);
-      showToast(`${retId} deleted`);
-      _gpRefreshActiveTab();
-    }catch(e){showToast('Error: '+e.message,true);}
-    return;
-  }
-  const reason=prompt(`Request to delete ${retId}. Reason:`,'');
-  if(!reason||!reason.trim())return;
-  try{
-    await _gpSubmitEditRequest({type:'return',targetId:retId,action:'delete',currentData:r,reason:reason.trim()});
-    showToast('Delete request sent for approval');
-    _gpRefreshActiveTab();
-  }catch(e){showToast('Request failed: '+e.message,true);}
+  if(_gpRetIsVoid(r))return showToast(retId+' is already voided.',true);
+  const legacy=_gpRetIsLegacy(r),ms=_gpRetModalState(r);
+  const hadStock=!legacy&&_gpReturnHadStock(ms.p);
+  const what=legacy
+    ?'This is an old entry. It was never counted, so voiding it only marks it as voided; no pass and no stock change.'
+    :`It stays on file, struck through, and stops counting. ${_gpEsc(r.gpNum||'The pass')} is recounted${hadStock?'; the '+_gpEsc(_gpFmtQ(r.returnedQty))+' '+_gpEsc((ms.p&&ms.p.fabricUnit)||'kg')+' of fabric this return put back into stock is taken out again':''}, and it opens again for return if it is no longer fully back. If that fabric has already been issued or used, the void is refused.`;
+  _gpRetModalShell('Void return',`${_gpEsc(r.id)} · ${_gpEsc(r.gpNum||'')} · +${_gpEsc(_gpFmtQ(r.returnedQty))} · ${_gpEsc(r.vendor||'')}`,`
+    <div style="background:var(--soft);border-radius:9px;padding:10px 12px;font-size:13px;line-height:1.45;margin:10px 0">${what}</div>
+    <div class="field"><label for="retv-reason">Reason *</label><input id="retv-reason" maxlength="300" placeholder="Why is this return wrong?"></div>
+    <div id="rete-err" class="gp-ret-err" role="alert" style="margin-top:8px;font-size:13px;color:var(--accent-urgent)"></div>
+    <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end;flex-wrap:wrap">
+      <button type="button" class="btn-outline" onclick="window._gpCloseRetModal()">Cancel</button>
+      <button type="button" class="btn-primary gp-ret-go" style="width:auto;padding:8px 16px;margin-top:0;background:var(--accent-urgent)" onclick="window.gpRetModalGo('void','${_gpSafeId(retId)}')">Void this return</button>
+    </div>`);
 };
-
+window.gpRetModalGo=async function(kind,retId){
+  const r=allReturns.find(x=>x&&x.id===retId);
+  const err=document.getElementById('rete-err');
+  const say=m=>{if(err)err.textContent=m||'';};
+  if(!r){say('Return not found. Reload the page.');return;}
+  const v=id=>document.getElementById(id)?document.getElementById(id).value:'';
+  const input=kind==='void'
+    ?{retId,reason:v('retv-reason')}
+    :{retId,reason:v('rete-reason'),qty:parseFloat(v('rete-qty')),date:v('rete-date'),notes:v('rete-notes')};
+  say('');
+  const res=await _gpReturnOp(kind,r.gpNum,input);
+  if(!res.ok){say(res.error||'Not saved.');showToast(res.error||'Not saved.',true);return;}
+  _gpApplyReturnOp(res.plan,res);
+  try{await logActivity(kind==='void'?'Return removed (voided)':'Return edited',`${retId} — ${r.gpNum}${input.reason?' — '+input.reason:''} by ${session.name}`);}catch(e){}
+  _gpCloseRetModal();
+  showToast(_gpRetDoneText(kind,res.plan,retId));
+  _gpRepaintManage();
+};
 
 // ── Pending Approvals UI (owners/managers only) ──
 function _renderGPPendingApprovals(){
@@ -2095,6 +2428,24 @@ function _renderGPEditDiff(req){
   return`<div style="margin-top:6px;background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--surface-2)"><th style="padding:4px 6px;text-align:left;font-weight:600">Field</th><th style="padding:4px 6px;text-align:left;font-weight:600;color:var(--accent-urgent)">Current</th><th style="padding:4px 6px;text-align:left;font-weight:600;color:var(--accent-success)">Proposed</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+// An OLD pending request to edit or delete a return (the request flow for returns is
+// retired until Stage 3): approving it runs the SAME transaction as the owner buttons
+// (recount, reopen, stock), never the blind updateDoc / deleteDoc it used to do.
+async function _gpApproveReturnRequest(r){
+  if(!_gpIsOwnerUser())throw new Error(GP_OWNER_ONLY_MSG);
+  const known=allReturns.find(x=>x&&x.id===r.targetId)||{};
+  const gpId=known.gpNum||(r.currentData&&r.currentData.gpNum)||'';
+  if(!gpId)throw new Error('The pass of '+r.targetId+' is not known, so it cannot be changed here.');
+  const reason=(r.reason||'Approved request '+r.id);
+  let res;
+  if(r.action==='delete')res=await _gpReturnOp('void',gpId,{retId:r.targetId,reason});
+  else{
+    const pd=r.proposedData||{};
+    res=await _gpReturnOp('edit',gpId,{retId:r.targetId,reason,qty:pd.returnedQty,date:pd.date,notes:pd.notes});
+  }
+  if(!res.ok)throw new Error(res.error);
+  _gpApplyReturnOp(res.plan,res);
+}
 window.gpApproveRequest=async function(reqId){
   if(!_gpCanApprove())return showToast('Owners/managers only.',true);
   const r=allGPEditRequests.find(x=>x.id===reqId);
@@ -2109,7 +2460,9 @@ window.gpApproveRequest=async function(reqId){
   const arr=arrMap[r.type];
   if(!collName||!arr)return showToast('Unknown request type.',true);
   try{
-    if(r.action==='delete'){
+    if(r.type==='return'){
+      await _gpApproveReturnRequest(r);
+    }else if(r.action==='delete'){
       if(r.type==='fabric'){
         // Use the shared receipt-delete so inventory rolls are removed too
         // (and it blocks if any roll has left stock). It also splices allFabricIn.

@@ -358,28 +358,17 @@ function gplAfterIssue(rec){
     return true;
   }catch(e){return false;}
 }
-// The return the transaction just wrote plus the fields it changed on the pass.
-function gplApplyReturn(rec,gpId,passPatch){
-  if(!rec||!rec.id)return false;
-  try{
-    gplMarkWrite();
-    allReturns=[rec].concat((Array.isArray(allReturns)?allReturns:[]).filter(r=>r&&r.id!==rec.id));
-    const p=(Array.isArray(allPasses)?allPasses:[]).find(x=>x&&x.id===gpId);
-    if(p&&passPatch)Object.assign(p,passPatch);
-    return true;
-  }catch(e){return false;}
-}
 
 // ── write handlers: offline pre-check + write bookkeeping ───────────────────
 const _GPL_WRITERS={
   submitGP:{what:'Issuing a pass'},submitReturn:{what:'Recording a return'},
   gpActConfirm:{what:'This change'},
   gpTrackReturn:{what:'Tracking a return',obj:true},gpCloseShort:{what:'Closing a pass',obj:true},gpReopen:{what:'Reopening a pass',obj:true},
-  submitGPEdit:{what:'Saving this edit'},requestDeleteGP:{what:'This request'},submitReturnEdit:{what:'Saving this edit'},
-  requestDeleteReturn:{what:'This request'},gpApproveRequest:{what:'Approving this request'},gpRejectRequest:{what:'Rejecting this request'}
+  submitGPEdit:{what:'Saving this edit'},requestDeleteGP:{what:'This request'},gpRetModalGo:{what:'This change to a return'},
+  gpApproveRequest:{what:'Approving this request'},gpRejectRequest:{what:'Rejecting this request'}
 };
 // Only the transactions refuse offline (they cannot queue); the plain edits are still counted as writes.
-const _GPL_NEEDS_NET=['submitGP','submitReturn','gpActConfirm','gpTrackReturn','gpCloseShort','gpReopen'];
+const _GPL_NEEDS_NET=['submitGP','submitReturn','gpActConfirm','gpTrackReturn','gpCloseShort','gpReopen','gpRetModalGo'];
 function gplWrapWrites(){
   if(typeof window==='undefined')return;   // required from node for the pure day helpers
   Object.keys(_GPL_WRITERS).forEach(name=>{

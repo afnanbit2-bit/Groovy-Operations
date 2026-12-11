@@ -1432,7 +1432,45 @@ async function _wrtFragment(o){
   need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the warehouse returns fragment does not contain "'+x+'", so it would measure the wrong page');});
   return o.widths?{html,widths:o.widths}:{html};
 }
+
+// Gate Pass Phase 6: Parties and Settings (js/gp-parties.js). The REAL renderers over the real gp-core, fake party names (one hostile, one very long).
+function _gppFragment(kind){
+  const day=n=>new Date(Date.now()+5*3600000-n*86400000).toISOString().slice(0,10);
+  const P=(id,dest,ago,o)=>Object.assign({id,dest,date:day(ago),gpType:'garments',gpReason:'process',expectReturn:true,totalUnits:120,ts:Date.now()-ago*86400000,article:'Straight Leg Raw Black 2K27',name:'Abbas',issuer:'Abbas'},o||{});
+  const LONG='Al-Mukarram Brothers Embroidery and Finishing Works (Private) Limited, Industrial Estate Phase Two';
+  const passes=[P('GP-101','Mill A',40,{expectedBack:day(33)}),P('GP-102','Mill A',12,{totalUnits:75}),P('GP-103','MILL A',60,{expectReturn:false}),P('GP-104','Mill A',20,{gpType:'fabric',fabricQty:48.5,fabricUnit:'kg',expectedBack:day(5)}),
+    P('GP-105','Kilo Works',3),P('GP-106',LONG,9),P('GP-107','<img src=x onerror=alert(1)>',2),P('GP-108','Shopper',4,{gpReason:'sale',sale:true,expectReturn:false}),P('GP-109','Lima Traders',15,{totalUnits:60}),P('GP-110','Quiet Mills',90,{expectReturn:false})];
+  const parties=[{key:'kilo_works',name:'Kilo Works',aliases:['Kilo'],contact:'A contact person with a long name that must wrap',phone:'0300 0000000',address:'Plot 12, Industrial Area, a very long address line that has to wrap inside its cell on a phone',processTypes:['dyeing','wash'],notes:'Pays on time. Call before sending.',expectedBackDays:14,active:true,createdBy:'abbas',createdAt:1,updatedBy:'abbas',updatedAt:1,rev:1},
+    {key:'quiet_mills',name:'Quiet Mills',aliases:[],contact:'',phone:'',address:'',processTypes:[],notes:'',expectedBackDays:null,active:false,createdBy:'abbas',createdAt:1,updatedBy:'abbas',updatedAt:1,rev:1}];
+  const who=kind==='settings'||kind==='settings-bad'?{uid:'u1',u:'afnan',name:'Afnan',role:'owner'}:{uid:'u0',u:'abbas',name:'Abbas',role:'worker'};
+  const app=loadApp({files:['js/gp-core.js','js/gatepass.js','js/gp-parties.js'],currentPage:'gatepass',session:who,globals:{db:{},allPasses:passes,allReturns:[{id:'RET-1',gpNum:'GP-101',returnedQty:40,date:day(10),unit:'pcs',status:'Incomplete Lot',ts:Date.now()-10*86400000}],allGPEditRequests:[],allFabricIn:[],allFabricInventory:[],allFabricMovements:[],gpActiveTab:'parties',gpPage:1,gpRowIdx:0,_posLoadFailed:[]}});
+  app.run('_gpp.parties='+JSON.stringify(parties)+';_gpp.settingsLoaded=true;_gpp.settingsDoc=null;1');
+  if(kind==='list')app.run("_gpp.customers=true;_gpp.filter='all';gppPaint();1");
+  else if(kind==='error')app.run("_gpp.parties=null;_gpp.partiesErr=_gppReadErr('gp_parties',{code:'permission-denied'});_gpp.settingsLoaded=false;_gpp.settingsErr=_gppReadErr('gp_settings',{code:'permission-denied'});gppPaint();1");
+  else if(kind==='party-derived')app.run("_gpp.view='party';_gpp.key='mill_a';gppPaint();1");
+  else if(kind==='party-saved')app.run("_gpp.view='party';_gpp.key='kilo_works';gppPaint();1");
+  else if(kind==='party-long')app.run("_gpp.view='party';_gpp.key=gpcPartyKey("+JSON.stringify(LONG)+");gppPaint();1");
+  else if(kind==='form')app.run("_gpp.view='party';_gpp.key='mill_a';window.gppEdit();_gpp.form.name='';_gpp.form.phone='call me';_gpp.errors={name:'A name is needed.',phone:'Digits, spaces, + ( ) and - only.'};_gpp.msg='Check the highlighted fields.';_gpp.msgErr=true;gppPaint();1");
+  else if(kind==='settings'||kind==='settings-bad'){
+    app.run("_gpp.settingsDoc={schema:1,rev:3,expectedBackDays:30,units:['pcs','m'],updatedBy:'mustafa',updatedAt:1,log:[{at:Date.now(),by:'mustafa',byName:'Mustafa',reason:'Washing jobs now take longer than a month, so a longer default.',fields:['expectedBackDays','units'],rev:3},{at:Date.now()-86400000*3,by:'afnan',byName:'Afnan',reason:'first change',fields:['pdfOnePageLines'],rev:2}]};_gpp.view='settings';gppPaint();1");
+    if(kind==='settings-bad')app.run("_gpp.sform={reason:''};_gpp.errors={units:'Between 1 and 8 short units (up to 10 letters or digits each), no repeats.',reason:'Give a reason of 3 or more characters.'};_gpp.msg='Check the highlighted fields.';_gpp.msgErr=true;gppPaint();1");
+  }
+  const html=app.el('gp-tab-content').innerHTML;
+  const need={list:['Not set up yet','Customer','Inactive','overdue','Mill A'],error:['Could not read gp_parties','Retry','Mill A'],'party-derived':['Set up this party','Still out','All passes','Overdue'],'party-saved':['Edit details','tel:','Expected back','Returns (0)'],
+    'party-long':['Still out','Set up this party'],form:['Set up party','A name is needed.','Save party','Active'],settings:['Back to default','Reason for this change','Recent changes','Changed'],'settings-bad':['Back to default','Give a reason of 3 or more characters.']}[kind];
+  need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass parties fragment ("'+kind+'") does not contain "'+x+'", so it would measure the wrong page');});
+  return '<div id="gp-tab-content">'+html+'</div>';
+}
+
 const FRAGMENTS={
+  'gate pass parties — the directory (derived, saved, inactive, customer, overdue, a hostile and a very long name)':()=>_gppFragment('list'),
+  'gate pass parties — a failed read is named (and the derived list stays)':()=>_gppFragment('error'),
+  'gate pass parties — a party with no saved record (set up offered)':()=>_gppFragment('party-derived'),
+  'gate pass parties — a saved party (details, tel link, returns)':()=>_gppFragment('party-saved'),
+  'gate pass parties — a very long party name':()=>_gppFragment('party-long'),
+  'gate pass parties — the edit form with errors':()=>_gppFragment('form'),
+  'gate pass settings — the page with a log and a changed value':()=>_gppFragment('settings'),
+  'gate pass settings — a refused save (errors shown)':()=>_gppFragment('settings-bad'),
   // Courier Performance > Settings (js/fulfillment.js): both lists with an active, an archived, a brand-new and a long-named row, and the
   // inline "Delete this row?" strip armed on one. The REAL _renderFulfillSettings over the real working-copy handlers.
   'courier performance — the Settings tab (rows, archived, delete confirm, preview)':()=>{
@@ -5221,7 +5259,7 @@ const FRAGMENTS={
     const mk=(id,o)=>Object.assign({id,ts:Number(id.slice(3)),gpType:'garments',gpReason:'other',expectReturn:false,purpose:'DYING',dest:'FebKnit',article:'GST077 — tinted blue trousers with a rather long article name to wrap',totalUnits:120,date:'2026-08-31',items:[]},o||{});
     const passes=[mk('GP-300'),mk('GP-301',{purpose:'Embroidery'}),mk('GP-310',{expectReturn:true,gpReason:'process',purpose:'wash'}),mk('GP-311',{expectReturn:false,returnStatus:'Complete'})];
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',session:{uid:'u1',u:'abbas',name:'Abbas',role:'worker',email:'abbas@groovy.op'},
-      globals:{allPasses:passes,allReturns:[{gpNum:'GP-311',returnedQty:120}],allGPEditRequests:[],allFabricInventory:[],gpActiveTab:'returns',gpPage:1,loadData:async()=>{}}});
+      globals:{allPasses:passes,allReturns:[{gpNum:'GP-311',returnedQty:120,unit:'pcs'}],allGPEditRequests:[],allFabricInventory:[],gpActiveTab:'returns',gpPage:1,loadData:async()=>{}}});
     app.run("_gpType='garments';_gpWillBack='yes';_gpReason='process';_gpRenderReasonChips()");
     const chips='<div class="card"><div class="field"><label>Will this come back? *</label><div style="display:flex;gap:6px;flex-wrap:wrap">'+app.el('gp-willback-chips').innerHTML+'</div></div><div class="field"><label>Reason *</label><div style="display:flex;gap:6px;flex-wrap:wrap">'+app.el('gp-reason-chips').innerHTML+'</div></div></div>';
     app.run("_gpRetFind='GP-300';_gpNtOpen=true;_gpAct={id:'GP-300',kind:'close',err:'Write the reason (at least 3 characters).'};_gpRenderOutstanding()");
@@ -5260,6 +5298,43 @@ const FRAGMENTS={
     if(more.indexOf('Show more (10 more of 60)')<0)throw new Error('gate pass freshness fragment: the Show more row is missing');
     const tail=more.slice(more.lastIndexOf('<div style="text-align:center'));
     return Promise.resolve(states.map(head).join('<hr>')+'<div class="card"><div class="card-title">Outstanding</div>'+tail+'</div>');
+  },
+  // Gate Pass Stage 4 (Dec 2026): the Returns tab as an owner sees it: a live return, a voided one (struck through, who/when/why), an edited one, an OLD-shape entry
+  // that contradicts its pass (the "Unverified old entry" marker) and one that fits; the record-return card with its "Too much" preview; the Edit and Void dialogs;
+  // and the load-error card with Retry. The real module. Each part throws if its markup lacks what it measures, so none can pass on an empty page.
+  'gate pass — returns: history with void and old entries, record sheet, edit and void dialogs, load error':()=>{
+    const long='GST077 — tinted blue trousers with a rather long article name that has to wrap inside the row on a phone';
+    const gp=(id,o)=>Object.assign({id,ts:Number(id.slice(3)),gpType:'garments',gpReason:'process',expectReturn:true,dest:'FebKnit Dyers and Finishers',article:long,totalUnits:100,date:'2026-10-01',items:[]},o||{});
+    const passes=[gp('GP-410'),gp('GP-411',{totalUnits:50,expectReturn:false}),gp('GP-412',{totalUnits:0,expectReturn:false})];
+    const r=(id,gpn,q,o)=>Object.assign({id,ts:Number(id.slice(4))*10,gpNum:gpn,vendor:'FebKnit Dyers and Finishers',article:long,unit:'pcs',sentQty:100,returnedQty:q,cumulative:q,shortage:100-q,status:'Partial',date:'2026-10-05',receivedBy:'Abbas'},o||{});
+    const returns=[r('RET-030','GP-410',40),
+      r('RET-031','GP-410',20,{voided:{at:1790000000000,by:'afnan',byName:'Afnan',reason:'entered twice by mistake, the same load was counted on both days'}}),
+      r('RET-032','GP-410',10,{log:[{action:'edit',at:1,by:'afnan'}],rev:1}),
+      {id:'RET-001',gpNum:'GP-411',returnedQty:80,sentQty:50,status:'Complete',date:'2026-04-20',receivedBy:'Abbas',ts:5,vendor:'Old Dyer',article:'Tee'},
+      {id:'RET-002',gpNum:'GP-412',returnedQty:207,sentQty:0,status:'Overage',date:'2026-05-20',receivedBy:'Abbas',ts:6,vendor:'Old Dyer',article:'Hoodie'},
+      {id:'RET-003',gpNum:'GP-999',returnedQty:5,sentQty:5,status:'Complete',date:'2026-05-21',receivedBy:'Abbas',ts:7,vendor:'Ghost',article:'?'}];
+    const mk=(u,role,o)=>{
+      const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',session:{uid:'u1',u,name:u,role,email:u+'@groovy.op'},
+        globals:Object.assign({allPasses:passes.map(x=>JSON.parse(JSON.stringify(x))),allReturns:returns.map(x=>JSON.parse(JSON.stringify(x))),allGPEditRequests:[],allFabricInventory:[],allFabricMovements:[],gpActiveTab:'returns',gpPage:1,loadData:async()=>{}},o||{})});
+      return app;
+    };
+    const owner=mk('afnan','owner'),mustafa=mk('mustafa','manager');
+    const made=[];const ce=owner.ctx.document.createElement.bind(owner.ctx.document);owner.ctx.document.createElement=t=>{const n=ce(t);made.push(n);return n;};
+    owner.ctx.document.getElementById('gp-ret-form-card').scrollIntoView=()=>{};
+    owner.run('renderReturnsList()');const hist=owner.el('ret-list-body').innerHTML;
+    mustafa.run('renderReturnsList()');const hist2=mustafa.el('ret-list-body').innerHTML;
+    owner.run('_gpRetSelGp="GP-410";window.gpPickReturn("GP-410");');
+    owner.el('ret2-qty').value='80';owner.run('window.gpRetPreview()');
+    const card=owner.el('gp-ret-form-card').innerHTML,prev=owner.el('ret2-preview').innerHTML;
+    owner.run('window.gpRetEdit("RET-030")');const em=made.filter(n=>n.id==='hrm-modal-back').pop();
+    owner.run('window.gpRetVoid("RET-030")');const vm=made.filter(n=>n.id==='hrm-modal-back').pop();
+    const failed=mk('afnan','owner',{_posLoadFailed:['returns']});failed.run('renderReturnsList()');const err=failed.el('ret-list-body').innerHTML;
+    [['gp-ret-void',hist],['gp-ret-edit',hist],['Voided by',hist],['line-through',hist],['Unverified old entry',hist],['more came back than was sent',hist],['the pass shows nothing sent',hist],
+     ['names a pass that is not on file',hist],['Old entry, not counted',hist],['Edited',hist],['Only Afnan and Ammar can edit or void one',hist2],['Too much',prev],['Record return',card],
+     ['Save changes',em&&em.innerHTML],['rete-reason',em&&em.innerHTML],['Void this return',vm&&vm.innerHTML],['retv-reason',vm&&vm.innerHTML],['gp-retry-btn',err],['Could not load returns',err]]
+      .forEach(([w,h])=>{if(!h||h.indexOf(w)<0)throw new Error('gate pass returns fragment: markup lacks "'+w+'"');});
+    const wrap=x=>'<div class="card" style="position:relative">'+x+'</div>';
+    return Promise.resolve(wrap('<div class="card-title">Returns history (owner)</div>'+hist)+wrap('<div class="card-title">Returns history (not an owner)</div>'+hist2)+wrap(card)+wrap(em.innerHTML)+wrap(vm.innerHTML)+wrap(err));
   },
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',

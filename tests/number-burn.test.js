@@ -86,6 +86,7 @@ function makeFs(){
     setDoc:async(r,data)=>{refuse([{ref:r}]);st.plain.push('set '+r.path);store.set(r.path,clone(data));},
     updateDoc:async(r,data)=>{refuse([{ref:r}]);st.plain.push('update '+r.path);if(!store.has(r.path))throw new Error('No document to update: '+r.path);store.set(r.path,Object.assign({},store.get(r.path),clone(data)));},
     deleteDoc:async r=>{store.delete(r.path);},
+    getDoc:async r=>({metadata:{fromCache:!!(st.cacheOnly||st.offline)},exists:()=>store.has(r.path),data:()=>clone(store.get(r.path))}),   // Stage 4: a return reads its pass from the server first
     getDocs:async c=>({metadata:{fromCache:st.cacheOnly||st.offline},docs:[...store.keys()].filter(k=>k.startsWith(c.__coll+'/')).map(k=>({id:k.split('/').pop(),data:()=>clone(store.get(k))}))})
   };
   const dump=()=>{const o={};[...store.keys()].sort().forEach(k=>{o[k]=clone(store.get(k));});return o;};

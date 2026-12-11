@@ -354,22 +354,27 @@ module.exports=async function(){
     s.eq('without the module the old reload still runs (fallback)',b.g.__loads||0,1);
   }
 
-  s.section('recording a return: no reload, the lists follow what was written');
+  s.section('recording a return (Stage 4 path): no reload, only the pass\'s own documents are read');
   {
-    const a=app(U('afnan'),{currentPage:'gatepass',posAt:Date.now(),posFailed:[]});
-    const p=fixPass(0,{id:'GP-300',gpReason:'process',expectReturn:true,totalUnits:100,items:[],date:'2026-12-01'});
-    a.fs.seed('gatepasses','GP-300',p);a.ctx.allPasses.push(clone(p));
-    // a return already on file, as on the live site (the number floor reads the server only when none is loaded)
-    a.ctx.allReturns.push({id:'RET-050',ts:1e12,gpNum:'GP-299',returnedQty:1,unit:'pcs',sentQty:1,status:'Complete'});
+    const {makeFs:makeFs4}=require('./gp-fs');
+    const f=makeFs4();
+    const p={id:'GP-300',ts:1,gpType:'garments',gpReason:'process',expectReturn:true,totalUnits:100,items:[],dest:'FebKnit',article:'Tee',date:'2026-12-01'};
+    f.put('counters/main',{pos:1,gatepasses:300,bundles:1,returns:50});
+    f.put('gatepasses/GP-300',p);f.put('returns/RET-050',{id:'RET-050',ts:1e12,gpNum:'GP-299',returnedQty:1,unit:'pcs',sentQty:1,status:'Complete'});
+    const a=loadApp({files:['js/gatepass.js','js/gp-load.js'],session:U('afnan'),globals:Object.assign({},f.api,{
+      allPasses:[clone(p)],allReturns:[{id:'RET-050',ts:1e12,gpNum:'GP-299',returnedQty:1,unit:'pcs',sentQty:1,status:'Complete'}],allGPEditRequests:[],allFabricInventory:[],allFabricMovements:[],allFabricIn:[],
+      gpActiveTab:'returns',gpPage:1,gpRowIdx:0,currentPage:'gatepass',_posLoadAt:Date.now(),_posLoadFailed:[],loadData:async()=>{a.g=(a.g||0)+1;}})});
+    installMint(a);
+    const gebi=a.ctx.document.getElementById.bind(a.ctx.document);
+    a.ctx.document.getElementById=id=>{const n=gebi(id);if(n&&!n.scrollIntoView)n.scrollIntoView=()=>{};return n;};
     a.run("window.switchGPTab('returns')");
-    a.el('gp-ret-form-card').scrollIntoView=()=>{};
     a.run("window.gpPickReturn('GP-300')");
     a.el('ret2-qty').value='40';a.el('ret2-date').value='2026-12-11';a.el('ret2-notes').value='';
-    a.fs.st.getDocsCalls=0;
+    f.st.reads.length=0;
     await a.run('window.submitReturn()');
-    s.eq('one return exists in the store',a.fs.keys('returns/').length,1);
-    s.eq('no re-read of anything',a.fs.st.getDocsCalls,0);
-    s.eq('no loadData',a.g.__loads||0,0);
+    s.eq('one new return exists in the store',f.keys('returns/').length,2);
+    s.eq('loadData() did not run',a.g||0,0);
+    s.ok('no broad collection read: only the pass and a filtered read of its own returns ('+f.st.reads.join(' | ')+')',f.st.reads.every(r=>/^getDoc |where$/.test(r)),f.st.reads.join(' | '));
     s.eq('allReturns has it first',a.run('allReturns.length+":"+allReturns[0].gpNum'),'2:GP-300');
     s.eq('the pass copy follows (40 back, Partial, still expecting)',J(a.run('(({returnedQty,returnStatus,expectReturn})=>({returnedQty,returnStatus,expectReturn}))(allPasses[0])')),J({returnedQty:40,returnStatus:'Partial',expectReturn:true}));
     a.run("window.gpPickReturn('GP-300')");
@@ -377,7 +382,13 @@ module.exports=async function(){
     await a.run('window.submitReturn()');
     s.eq('the second load completes it in memory',J(a.run('(({returnedQty,returnStatus,expectReturn})=>({returnedQty,returnStatus,expectReturn}))(allPasses[0])')),J({returnedQty:100,returnStatus:'Complete',expectReturn:false}));
     s.ok('and it leaves Outstanding on screen',/Nothing outstanding/.test(a.el('gp-outstanding').innerHTML),a.el('gp-outstanding').innerHTML.slice(0,80));
-    s.eq('the stored pass agrees',a.fs.store.get('gatepasses/GP-300').returnStatus,'Complete');
+    s.eq('the stored pass agrees',f.store.get('gatepasses/GP-300').returnStatus,'Complete');
+    s.eq('no reload at all',a.g||0,0);
+    // the write guard counted it and let go
+    s.eq('write counter back to 0',a.run('_gpl.writing'),0);
+    a.run('navigator.onLine=false');
+    await a.run('window.submitReturn()');
+    s.ok('offline: the same handler refuses before anything is attempted',/You are offline\. Recording a return needs a connection/.test(lastToast(a)),lastToast(a));
   }
 
   s.section('tabs: the Outward form is kept, the other tabs rebuild as before');
@@ -427,7 +438,7 @@ module.exports=async function(){
     const a=app(U('afnan'),{noLoad:true});
     for(let i=0;i<120;i++){const r={id:'RET-'+String(100+i),ts:2e12-i*1e6,gpNum:'GP-X',returnedQty:1,unit:'pcs',sentQty:9,status:'Partial',date:'2026-11-12',receivedBy:'X'};a.ctx.allReturns.push(r);}
     a.run("window.switchGPTab('returns')");
-    const rows=()=>(a.el('ret-list-body').innerHTML.match(/window\.editReturn\(/g)||[]).length;
+    const rows=()=>(a.el('ret-list-body').innerHTML.match(/class="gp-ret-row"/g)||[]).length;
     s.eq('120 returns draw 50',rows(),50);
     s.ok('with a button saying how many more',/Show more \(70 more of 120\)/.test(a.el('ret-list-body').innerHTML));
     a.run('window.gpRetMore()');
@@ -464,7 +475,7 @@ module.exports=async function(){
     s.eq('online again, the same form saves',a.fs.keys('gatepasses/').length,3);
     s.eq('and the counter went back to 0',a.run('_gpl.writing'),0);
     s.ok('the wrap keeps the return value of a manage action',(await a.run("window.gpTrackReturn('GP-NOPE')")).code==='missing');
-    s.ok('every write handler is wrapped exactly once',['submitGP','submitReturn','gpActConfirm','gpTrackReturn','gpCloseShort','gpReopen','submitGPEdit','requestDeleteGP','submitReturnEdit','requestDeleteReturn','gpApproveRequest','gpRejectRequest'].every(n=>a.run('window.'+n+'&&window.'+n+'.__gpl===true')));
+    s.ok('every write handler is wrapped exactly once',['submitGP','submitReturn','gpActConfirm','gpTrackReturn','gpCloseShort','gpReopen','submitGPEdit','requestDeleteGP','gpRetModalGo','gpApproveRequest','gpRejectRequest'].every(n=>a.run('window.'+n+'&&window.'+n+'.__gpl===true')));
   }
 
   s.section('source rules');
@@ -477,9 +488,9 @@ module.exports=async function(){
     s.ok('no UTC day slice anywhere in the gate pass files',!/toISOString\(\)\s*\.\s*(slice|split)/.test(gp.split('\n').filter(l=>!/^\s*\/\//.test(l)).join('\n'))&&(gl.match(/toISOString\(\)\.slice\(0,10\)/g)||[]).length===2,String((gl.match(/toISOString\(\)\.slice\(0,10\)/g)||[]).length));
     s.ok('the form no longer reads the device clock for its default time',!/new Date\(\)\.toTimeString\(\)/.test(gp.replace(/typeof gplTimePkt==='function'\?gplTimePkt\(\):new Date\(\)\.toTimeString\(\)\.slice\(0,5\)/,'')));
     const loads=(gp.match(/await loadData\(\)/g)||[]);
-    const guarded=(gp.match(/if\(!\(typeof gpl(AfterIssue|ApplyReturn)==='function'[^\n]*\)\)\s*(await loadData\(\)|\{)/g)||[]);
-    s.eq('the only loadData() calls left in the module are the two fallbacks',loads.length+':'+guarded.length,'2:2');
-    s.ok('index.html loads gp-load.js right after gatepass.js, once',/gatepass\.js\?v=[^"]+"><\/script>\s*<script src="\/js\/gp-load\.js\?v=[^"]+"><\/script>/.test(idx)&&(idx.match(/gp-load\.js/g)||[]).length===1);
+    const guarded=(gp.match(/if\(!\(typeof gplAfterIssue==='function'[^\n]*\)\)await loadData\(\)/g)||[]);
+    s.eq('the only loadData() calls left in the module are the issue fallback and the Retry of a list error card',loads.length+':'+guarded.length,'2:1');
+    s.ok('index.html loads gp-load.js after gatepass.js, gp-core.js and gp-parties.js, once',idx.indexOf('/js/gp-load.js')>idx.indexOf('/js/gp-parties.js')&&idx.indexOf('/js/gp-parties.js')>idx.indexOf('/js/gp-core.js')&&idx.indexOf('/js/gp-core.js')>idx.indexOf('/js/gatepass.js')&&(idx.match(/gp-load\.js/g)||[]).length===1);
     s.ok('and the service worker precaches it',/'\/js\/gp-load\.js'/.test(sw));
     const blk=(css.match(/\/\* gate-pass-stage5 START \*\/([\s\S]*?)\/\* gate-pass-stage5 END \*\//)||[])[1]||'';
     s.ok('the CSS block exists, is tokens only (no literal colour)',blk.length>200&&!/#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(blk));

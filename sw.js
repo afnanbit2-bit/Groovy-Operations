@@ -59,6 +59,8 @@ const PRECACHE_URLS = [
   '/js/store.js',
   '/js/store-accounts.js',
   '/js/gatepass.js',
+  '/js/gp-core.js',
+  '/js/gp-parties.js',
   '/js/gp-load.js',
   '/js/fabric.js',
   '/js/piece-weekly.js',
