@@ -6791,6 +6791,38 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .gpp-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 @media (max-width:600px){.gpp-head .gpp-btn,.gpp-actions .gpp-btn{flex:1 1 auto}}
 /* gatepass-parties END */
+/* gate-pass-reports START — Gate Pass Stage 8 (Reports tab, js/gp-reports.js); classes .gpr-, tokens only */
+.gpr-wrap{max-width:100%;min-width:0}
+.gpr-head{margin-bottom:10px}
+.gpr-title{font-size:20px;font-weight:700;color:var(--text)}
+.gpr-sub{font-size:13px;color:var(--muted);line-height:1.5;margin-top:3px}
+.gpr-h{font-size:15px;font-weight:700;color:var(--text);margin:18px 0 6px}
+.gpr-h2{font-size:13px;font-weight:700;color:var(--muted);margin:12px 0 6px}
+.gpr-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:12px 0}
+.gpr-tile{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);min-width:0}
+.gpr-tile-v{font-size:18px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.gpr-tile-l{font-size:12px;color:var(--muted);margin-top:2px}
+.gpr-tile.warn .gpr-tile-v{color:var(--accent-warning)}
+.gpr-tile.bad .gpr-tile-v{color:var(--accent-urgent)}
+.gpr-list{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.gpr-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);min-width:0}
+.gpr-rn{font-size:14px;font-weight:700;color:var(--text);overflow-wrap:anywhere;min-width:0;flex:1 1 160px}
+.gpr-rv{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;color:var(--text);min-width:0}
+.gpr-rvp{overflow-wrap:anywhere}
+.gpr-rm{flex:1 0 100%;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.gpr-btn{min-height:44px;padding:8px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+.gpr-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.gpr-chip{min-height:44px;padding:8px 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--muted);font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+.gpr-chip.on{background:var(--dark);color:var(--on-dark);border-color:var(--dark)}
+.gpr-dates{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0}
+.gpr-dates label{font-size:13px;font-weight:700;color:var(--text);display:flex;flex-direction:column;gap:4px}
+.gpr-input{min-height:44px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:15px;background:var(--surface-2);color:var(--text);font-family:inherit;box-sizing:border-box;max-width:100%}
+.gpr-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.gpr-alert{padding:10px 12px;border:1px solid var(--accent-urgent);border-radius:8px;background:var(--accent-urgent-soft);color:var(--accent-urgent);font-size:14px;line-height:1.5;margin:8px 0;overflow-wrap:anywhere}
+.gpr-note{padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--soft);color:var(--text);font-size:13px;line-height:1.5;margin:8px 0}
+.gpr-empty{padding:14px;text-align:center;color:var(--muted);font-size:14px;border:1px dashed var(--border);border-radius:8px}
+@media (max-width:600px){.gpr-actions .gpr-btn{flex:1 1 auto}}
+/* gate-pass-reports END */
 /* gatepass-edit START — Gate Pass Stage 3 (edit sheet, removal, requests, void row); classes .gpe-, tokens only */
 .gpe-row.gpe-void .gpe-main{text-decoration:line-through;opacity:.72}
 .gpe-chip-void{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:5px;font-size:11px;font-weight:700;background:var(--accent-urgent-soft);color:var(--accent-urgent)}

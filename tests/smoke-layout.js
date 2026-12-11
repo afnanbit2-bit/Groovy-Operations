@@ -5433,6 +5433,34 @@ const FRAGMENTS={
     const modal=x=>'<div class="hrm-modal" style="position:static;margin:0 auto">'+x+'</div>';
     return Promise.resolve(sheets.slice(0,4).map(([n,h])=>wrap(n,modal(h))).join('')+wrap('remove — owner, force box open',modal(force))+wrap('remove — a request',modal(sheets[5][1]))+card+wrap('registry rows (owner)',rows)+wrap('registry rows (not a manager)',rows2));
   },
+  // Gate Pass Stage 8 (Dec 2026): the Reports tab as a manager sees it (every section, a long hostile party name, more than 15 parties so "Show all" is drawn, the
+  // custom period inputs, the Excel buttons and the party picker) and its two honest states (a failed read, a book with nothing in it). The real module.
+  'gate pass — reports tab: every section, the failed-read alert and the empty book':()=>{
+    const mkApp=(passes,returns,o)=>{
+      const a=loadApp({files:['js/ph-core.js','js/gp-core.js','js/gatepass.js','js/gp-reports.js'],currentPage:'gatepass',session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'},
+        globals:Object.assign({allPasses:[],allReturns:[],allGPEditRequests:[],allFabricInventory:[],allHRMNotifs:[],gpActiveTab:'reports',gpPage:1,loadData:async()=>{},_posLoadFailed:[]},o||{})});
+      passes.forEach(p=>a.ctx.allPasses.push(p));returns.forEach(r=>a.ctx.allReturns.push(r));return a;
+    };
+    const ms=d=>Date.parse(d+'T12:00:00+05:00');
+    const P=(id,dest,date,o)=>Object.assign({id,dest,date,gpType:'garments',gpReason:'process',expectReturn:true,totalUnits:100,ts:ms(date),article:'Art '+id,expectedBack:'2026-11-20'},o||{});
+    const long='<img src=x onerror=alert(1)> Al-Nisa Stitching and Finishing Works (Private) Limited, Industrial Estate Phase Two Block C';
+    const passes=[P('GP-1',long,'2026-11-01'),P('GP-2','Mill A','2026-12-05',{totalUnits:50,expectedBack:'2026-12-20'}),P('GP-3','Dye B','2026-09-01',{gpType:'fabric',fabricQty:40,fabricUnit:'kg',totalUnits:0}),
+      P('GP-4','Mill A','2026-12-01',{totalUnits:10}),P('GP-5','Mill A','2026-12-02',{voided:{at:ms('2026-12-03'),reason:'wrong'}}),
+      P('GP-8','','2026-12-02',{gpType:'fabric',gpReason:undefined,poId:'125',cutMaster:'Master X and a very long master name that has to wrap on a phone',fabricQty:25,fabricUnit:'kg',totalUnits:0,expectReturn:false}),
+      P('GP-10','Mill A','2026-12-06',{totalUnits:7,expectReturn:false,purpose:'dyeing'})];
+    for(let i=0;i<20;i++)passes.push(P('GP-'+(30+i),'Party number '+i,'2026-12-0'+(1+i%8)));
+    const returns=[{id:'RET-2',gpNum:'GP-2',date:'2026-12-08',ts:ms('2026-12-08'),returnedQty:20,unit:'pcs',status:'Partial'},{id:'RET-4',gpNum:'GP-4',date:'2026-12-04',ts:ms('2026-12-04'),returnedQty:10,unit:'pcs',status:'Complete'}];
+    const a=mkApp(passes,returns);
+    a.run("_gpr.preset='custom';_gpr.from='2026-11-11';_gpr.to='2026-12-10'");
+    a.run("gprRenderTab(document.getElementById('gp-tab-content'))");
+    const full=a.el('gp-tab-content').innerHTML;
+    ['Passes out now','Out now, by party','Age of what is out','What went out','Returns in this period','Short and over','Fabric issues to cutting','Data checks','Show all','From <input','Download statement','&lt;img src=x'].forEach(w=>{if(full.indexOf(w)<0)throw new Error('gate pass reports fragment: the markup lacks "'+w+'"');});
+    const bad=mkApp([],[],{_posLoadFailed:['gatepasses','returns']});bad.run("gprRenderTab(document.getElementById('gp-tab-content'))");
+    const bh=bad.el('gp-tab-content').innerHTML;if(bh.indexOf('Could not read gatepasses and returns')<0)throw new Error('gate pass reports fragment: the failed-read alert is missing');
+    const empty=mkApp([],[]);empty.run("gprRenderTab(document.getElementById('gp-tab-content'))");
+    const eh=empty.el('gp-tab-content').innerHTML;if(eh.indexOf('Nothing is out.')<0)throw new Error('gate pass reports fragment: the empty book is not said in words');
+    return Promise.resolve('<div id="gp-tab-content">'+full+'</div><hr><div>'+bh+'</div><hr><div>'+eh+'</div>');
+  },
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',
       session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});

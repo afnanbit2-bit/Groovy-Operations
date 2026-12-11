@@ -281,6 +281,7 @@ function gplRepaintBodies(){
     if(t==='outward'&&typeof renderGPPage==='function')renderGPPage();
     else if(t==='returns'&&typeof _gpRenderOutstanding==='function'){_gpRenderOutstanding();if(typeof renderReturnsList==='function')renderReturnsList();}
     else if(t==='registry'&&typeof _gpRegRender==='function')_gpRegRender();
+    else if(t==='reports'&&typeof gprPaint==='function')gprPaint();   // Stage 8
     const pa=document.getElementById('gp-pending-approvals');
     if(pa&&typeof _renderGPPendingApprovals==='function')pa.innerHTML=_renderGPPendingApprovals();
     const pane=document.getElementById('gp-pane-'+t);
