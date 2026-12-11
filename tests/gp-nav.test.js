@@ -379,7 +379,7 @@ module.exports=async function(){
       return missing.length<=4;   // the sale / fabric / garments totals keep their visible captions (see the CLAUDE.md note)
     })());
     s.ok('the find box input is labelled by a real label',/<label class="gpn-find-label" for="gpn-find">/.test(nav));
-    s.ok('the script tag follows js/gp-load.js and is precached',/gp-load\.js[^\n]*\n<script src="\/js\/gp-nav\.js/.test(idx)&&/'\/js\/gp-nav\.js'/.test(sw));
+    s.ok('the script tag follows js/gp-edit.js and is precached',/gp-edit\.js[^\n]*\n<script src="\/js\/gp-nav\.js/.test(idx)&&/'\/js\/gp-nav\.js'/.test(sw));
     s.ok('CACHE_VERSION is v385 or later',(()=>{const m=/CACHE_VERSION = 'v(\d+)'/.exec(sw);return !!m&&+m[1]>=385;})());
     s.ok('the hooks in js/gatepass.js are typeof-guarded',/typeof gpnPage==='function'/.test(gpjs)&&/typeof gpnRepaintAll==='function'/.test(gpjs)&&/typeof gpnAfterIssue==='function'/.test(gpjs)&&/typeof gpnDateCheck==='function'/.test(gpjs)&&/typeof gpnRepaintAll==='function'/.test(load));
     s.ok('the date rule runs before any write in the submit',gpjs.indexOf('gpnDateCheck')<gpjs.indexOf('const floor=await _gpFloorNow()'));

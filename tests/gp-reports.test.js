@@ -307,7 +307,7 @@ module.exports = async function () {
     const src = read('js/gp-reports.js'), idx = read('index.html'), sw = read('sw.js'), css = read('css/main.css');
     s.ok('no Urdu / Arabic-script character', !/[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/.test(src + (css.split('gate-pass-reports START')[1] || '').split('gate-pass-reports END')[0]));
     s.ok('no browser dialog and no emoji', !/\b(alert|confirm|prompt)\s*\(/.test(src) && !/[\u{1F300}-\u{1FAFF}☀-➿]/u.test(src));
-    s.ok('the script tag follows js/gp-edit.js and precedes js/fabric.js', /gp-edit\.js[^\n]*\n<script src="\/js\/gp-reports\.js[^\n]*\n<script src="\/js\/fabric\.js/.test(idx));
+    s.ok('the script tag follows js/gp-nav.js (Stage 7 integration) and precedes js/fabric.js', /gp-nav\.js[^\n]*\n<script src="\/js\/gp-reports\.js[^\n]*\n<script src="\/js\/fabric\.js/.test(idx));
     s.ok('it is precached', /'\/js\/gp-reports\.js'/.test(sw));
     s.ok('CACHE_VERSION is v384 or later', (m2 => !!m2 && +m2[1] >= 384)(/CACHE_VERSION = 'v(\d+)'/.exec(sw)));
     const tags = [...idx.matchAll(/(gatepass|gp-reports|gp-load|main)\.(?:js|css)\?v=([A-Za-z0-9]+)/g)].map(q => q[2]);
