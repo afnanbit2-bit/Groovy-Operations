@@ -1504,6 +1504,7 @@ function _gpnFragment(kind){
     html='<div id="gp-tab-content"><div class="gpn-done"><div class="gpn-done-head">'+app.run('gpnIcon("check",20)')+'<span>GP-111 issued</span></div><div class="gpn-done-btns">'+app.run("_gpnBtn('copy','Add another article for FebKnit','',{cls:'gpn-primary'})")+app.run("_gpnBtn('list','View GP-111','')")+app.run("_gpnBtn('printer','Print','')")+app.run("_gpnBtn('check','Done','')")+'</div></div>'+f+'</div>';
     html=html.replace('<div id="gpn-party-hint" class="gpn-party-hint" aria-live="polite"></div>','<div id="gpn-party-hint" class="gpn-party-hint">'+app.run('gpnPartyHint("Mill A").html')+'</div><div id="gpn-party-hint2" class="gpn-party-hint">'+app.run('gpnPartyHint("gb023").html')+'</div>');
     ['Add another article','Transport and notes','id="gp-qty-unit"','gpn-submitbar','Recent parties'].forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass nav fragment ("form") lacks "'+x+'"');});
+    html=html.replace('<div class="gpn-submitbar">','<div class="gpn-submitbar" style="position:static">');   // sticky is measured by smoke-app-phone; here it would cover the chips scrolled under it (the documented false hit)
     html=html.replace('<details class="gpn-more-details" id="gpn-transport">','<details class="gpn-more-details" id="gpn-transport" open>');
   }else if(kind==='registry'){
     app.run("_gpRegType='fabric';_gpRegIssuer='Abbas';_gpRegFrom='"+day(60)+"';_gpRegQ='mill'");

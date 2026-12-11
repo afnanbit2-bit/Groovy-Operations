@@ -6856,7 +6856,7 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .gpn-tab{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;flex:1 0 auto}
 .gpn-count{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--dark);color:var(--on-dark);font-size:12px;font-weight:700}
 .gpn-count:empty{display:none}
-.gpn-count.gpn-count-bad{background:var(--count-accent);color:#fff}
+.gpn-count.gpn-count-bad{background:var(--accent-urgent);color:var(--surface)}
 .gpn-count.gpn-count-quiet{background:var(--surface-2);color:var(--muted)}
 .gpn-find{position:relative;margin-bottom:12px}
 .gpn-find-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
