@@ -367,7 +367,7 @@ module.exports=async function(){
     s.ok('no Urdu / Arabic-script character in the new file or its CSS',!/[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/.test(nav+blk));
     s.ok('no emoji or pictograph in the new file, its CSS or the form',!/[\u{1F300}-\u{1FAFF}☀-➿⬀-⯿]/u.test(nav+blk+gpjs.slice(gpjs.indexOf('function renderOutward'),gpjs.indexOf('function renderReturnsTab'))));
     s.ok('no browser dialog',!/\b(alert|confirm|prompt)\s*\(/.test(nav));
-    s.ok('the CSS block uses tokens: the only hex colour is white on --count-accent',(blk.match(/#[0-9a-fA-F]{3,8}\b/g)||[]).every(x=>x.toLowerCase()==='#fff')&&(blk.match(/#fff/gi)||[]).length===1);
+    s.ok('the CSS block uses tokens: no hex colour at all',!/#[0-9a-fA-F]{3,8}\b/.test(blk.replace(/#main-content|#[a-z][\w-]*\b/g,m=>/^#[0-9a-fA-F]{3,8}$/.test(m)?m:'')));
     s.ok('every rule in the block is .gpn- scoped (or the one .gp-tabs.gpn-tabs / .page-head:has hook)',(blk.match(/(^|\})\s*([^{}@\/]+)\{/g)||[]).every(m=>/gpn-/.test(m)));
     s.ok('every icon-only button carries aria-label and title',(nav.match(/<button[^>]*gpn-iconbtn[^>]*>/g)||[]).every(b=>/aria-label=/.test(b)&&/title=/.test(b)));
     s.ok('_gpnBtn without a word must pass a label',!/_gpnBtn\('[a-z]+',\s*''/.test(nav));
