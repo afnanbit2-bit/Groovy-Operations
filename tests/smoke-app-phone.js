@@ -401,6 +401,75 @@ function DRIVE(){
         }catch(e){pu.push('the purchases check threw: '+e.message);}
         res.push({page:'(employee purchases)',issues:pu});
       }
+      // Gate Pass Stage 7 as ABBAS on a phone: the page lands on Out now, the find box answers a GP number, the pass detail opens as a bottom sheet that fits the
+      // screen with a thumb-sized Close and closes on Escape, the New pass form has a sticky Submit that sits ABOVE the bottom nav and is not covered by the bug button.
+      if(window.__SESSION&&window.__SESSION.u==='abbas'){
+        var gn=[];
+        try{
+          var g_g1=window.__errs.length;
+          window.showPage('gatepass');await wait(1100);
+          var g_ids=['gptab-out','gptab-outward','gptab-returns','gptab-registry'];
+          g_ids.forEach(function(i){var b=document.getElementById(i);if(!b)gn.push('no tab button '+i);else if(b.getBoundingClientRect().height<43.5)gn.push(i+' is '+Math.round(b.getBoundingClientRect().height)+'px tall');});
+          var g_on=document.querySelector('.gp-tab.active');
+          if(!g_on||g_on.id!=='gptab-out')gn.push('the page did not land on Out now (active: '+(g_on&&g_on.id)+')');
+          if(!document.getElementById('gpn-out-body'))gn.push('Out now did not draw its body');
+          probe().forEach(function(x){gn.push('out now: '+x);});
+          var g_fb=document.getElementById('gpn-find');
+          if(!g_fb)gn.push('no find box');
+          else{
+            var g_fr=g_fb.getBoundingClientRect();if(g_fr.height<43.5||g_fr.right>innerWidth+0.5||g_fr.left<-0.5)gn.push('the find box is '+Math.round(g_fr.width)+'x'+Math.round(g_fr.height)+' or off the screen');
+            var g_pid=(typeof allPasses!=='undefined'&&allPasses[0]&&allPasses[0].id)||'GP-001';
+            g_fb.value=g_pid;window.gpnFindInput(g_pid);await wait(450);
+            var g_res=document.getElementById('gpn-find-res');
+            if(!g_res||g_res.style.display==='none'||!/gpn-find-row|gpn-find-none/.test(g_res.innerHTML))gn.push('the find box drew no answer for '+g_pid);
+            else{
+              var g_rr=g_res.getBoundingClientRect();if(g_rr.right>innerWidth+0.5||g_rr.left<-0.5)gn.push('the find results run off the screen');
+              var g_row=g_res.querySelector('.gpn-find-row');
+              if(g_row){var g_rw=g_row.getBoundingClientRect();if(g_rw.height<43.5)gn.push('a find result is '+Math.round(g_rw.height)+'px tall');
+                g_row.click();await wait(400);
+                var g_dr=document.getElementById('gpn-drawer');
+                if(!g_dr)gn.push('tapping a find result did not open the detail');
+                else{
+                  var g_d=g_dr.getBoundingClientRect();
+                  if(g_d.left<-0.5||g_d.right>innerWidth+0.5)gn.push('the detail sheet is off the screen sideways ('+Math.round(g_d.left)+'..'+Math.round(g_d.right)+')');
+                  if(g_d.bottom>innerHeight+0.5||g_d.top<-0.5)gn.push('the detail sheet is off the screen vertically ('+Math.round(g_d.top)+'..'+Math.round(g_d.bottom)+')');
+                  if(g_d.height>innerHeight*0.93)gn.push('the detail sheet is taller than 92% of the screen');
+                  if(g_d.bottom<innerHeight-1)gn.push('the detail is not docked to the bottom ('+Math.round(g_d.bottom)+' of '+innerHeight+')');
+                  var g_cb=document.getElementById('gpn-d-close');var g_cr=g_cb&&g_cb.getBoundingClientRect();
+                  if(!g_cb||g_cr.width<43.5||g_cr.height<43.5)gn.push('the detail Close button is smaller than 44px');
+                  if(!/#gp=/.test(location.hash))gn.push('the deep link hash was not written');
+                  if(document.getElementById('gpn-d-body').scrollWidth>innerWidth+1)gn.push('the detail body scrolls sideways');
+                  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(300);
+                  if(document.getElementById('gpn-drawer'))gn.push('Escape did not close the detail');
+                  if(/#gp=/.test(location.hash))gn.push('the hash was left behind after closing');
+                }
+              }
+            }
+            window.gpnFindClear();
+          }
+          document.getElementById('gptab-outward').click();await wait(700);
+          if(!document.getElementById('gp-article'))gn.push('the New pass form did not draw');
+          else{
+            probe().forEach(function(x){gn.push('new pass: '+x);});
+            ['gp-article','gp-spec','gp-dest','gp-date'].forEach(function(i){var e=document.getElementById(i);if(e){var r=e.getBoundingClientRect();if(r.height<33.5)gn.push(i+' is '+Math.round(r.height)+'px tall');if(r.right>innerWidth+0.5||r.left<-0.5)gn.push(i+' runs off the screen');}});
+            var g_dt=document.getElementById('gp-date');if(!g_dt||!g_dt.getAttribute('max'))gn.push('the date field has no max (never in the future)');
+            var g_sb=document.querySelector('.gpn-submitbar'),g_sbtn=document.getElementById('gp-submit-btn'),mn=document.getElementById('mob-nav');
+            if(!g_sb||!g_sbtn)gn.push('no sticky Submit bar');
+            else{
+              window.scrollTo(0,0);await wait(150);
+              var g_br=g_sbtn.getBoundingClientRect(),g_mr=mn.getBoundingClientRect();
+              if(g_br.bottom>g_mr.top+0.5)gn.push('Submit is under the bottom nav ('+Math.round(g_br.bottom)+' vs '+Math.round(g_mr.top)+')');
+              if(g_br.height<47.5)gn.push('Submit is '+Math.round(g_br.height)+'px tall');
+              var g_hit=document.elementFromPoint(g_br.left+g_br.width/2,g_br.top+g_br.height/2);
+              if(!g_hit||(g_hit!==g_sbtn&&!g_sbtn.contains(g_hit)))gn.push('Submit cannot be tapped (covered by '+(g_hit&&(g_hit.id||g_hit.className))+')');
+              var g_fab=document.getElementById('bug-report-fab');
+              if(g_fab&&g_fab.offsetParent!==null){var g_fr2=g_fab.getBoundingClientRect();if(g_fr2.left<g_br.right&&g_fr2.right>g_br.left&&g_fr2.top<g_br.bottom&&g_fr2.bottom>g_br.top)gn.push('the bug button overlaps Submit');}
+            }
+          }
+          window.__errs.slice(g_g1).filter(function(e){return!/ERR_|Failed to load resource/.test(e);}).forEach(function(e){gn.push('threw: '+e);});
+        }catch(e){gn.push('the gate pass navigation check threw: '+e.message);}
+        res.push({page:'(gate pass navigation)',issues:gn});
+      }
       // The toast must clear the bottom nav.
       var nav=document.getElementById('mob-nav');
       if(typeof showToast==='function')showToast('A toast on a phone');

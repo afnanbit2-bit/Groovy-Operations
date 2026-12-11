@@ -11,7 +11,7 @@
 //  fields: gpReason, expectReturn, expectedBack, sourceVendor, assetItems[],
 //  sale{}, returnedQty, returnStatus, closedAt.
 // ════════════════════════════════════════════════════════════════════════
-const GP_TYPE_OPTS=[['garments','Garments — by units (pcs)'],['fabric_kg','Fabric — by weight (kg)'],['item','Item / asset']];
+const GP_TYPE_OPTS=[['garments','Garments — by units (pcs)'],['fabric_kg','Fabric — by weight (kg)'],['fabric_m','Fabric — by length (meters)'],['item','Item / asset']];
 const GP_REASON_OPTS={
   garments:[['process','For process — expect return'],['sale','Sale'],['other','Other / permanent out']],
   fabric_kg:[['process','For process (wash / dye) — expect return'],['return_vendor','Return to vendor'],['sale','Sale — walk-in'],['other','Other']],
@@ -354,6 +354,7 @@ function _gpActionsHtml(p){
   return h;
 }
 function _gpRepaintManage(){
+  if(typeof gpnRepaintAll==='function')gpnRepaintAll();   // Stage 7: Out now, the tab counts and an open pass detail
   if(typeof gpActiveTab!=='undefined'&&gpActiveTab==='returns'){_gpRenderOutstanding();renderReturnsList();}
   else if(typeof gpActiveTab!=='undefined'&&gpActiveTab==='registry')_gpRegRender();
   else renderGPPage();
@@ -435,6 +436,7 @@ window.filterGPArticle=function(q){
 };
 
 function renderGatePass(){
+  if(typeof gpnPage==='function'){const h=gpnPage();if(typeof gpnAfterRender==='function')gpnAfterRender();return h;}   // Stage 7 (js/gp-nav.js): tabs with counts, Out now, find box
   if(typeof gppBoot==='function')gppBoot();   // Phase 6: reads gp_settings in the background (PDF one-page limit)
   return`<div class="page-head"><div class="page-title">Gate Pass</div><div id="gp-fresh" class="gpl-fresh">${typeof gplStripHtml==='function'?gplStripHtml():''}</div></div>
   <div id="gp-pending-approvals">${_renderGPPendingApprovals()}</div>
@@ -443,6 +445,7 @@ function renderGatePass(){
     <button class="gp-tab" id="gptab-returns" onclick="window.switchGPTab('returns')">Returns</button>
     <button class="gp-tab" id="gptab-registry" onclick="window.switchGPTab('registry')">Registry</button>
     ${typeof gppRenderTab==='function'?'<button class="gp-tab" id="gptab-parties" onclick="window.switchGPTab(\'parties\')">Parties</button>':''}
+    ${typeof gprTabButton==='function'?gprTabButton():''}
   </div>
   <div id="gp-tab-content"><div id="gp-pane-outward" class="gp-pane"></div><div id="gp-pane-returns" class="gp-pane" style="display:none"></div><div id="gp-pane-registry" class="gp-pane" style="display:none"></div><div id="gp-pane-other" class="gp-pane" style="display:none"></div></div>`;
 }
@@ -450,9 +453,9 @@ function renderGatePass(){
 function renderOutward(){
   return`<div class="card"><div class="card-title">Issue new pass</div>
     <div class="form-grid">
-      <div class="field"><label>Person name</label><input id="gp-name" value="${session.name}" readonly style="background:var(--soft);cursor:default"></div>
-      <div class="field"><label>Date</label><input id="gp-date" type="date" value="${_gpDayStr()}"></div>
-      <div class="field"><label>Pass type *</label>
+      <div class="field"><label for="gp-name">Person name</label><input id="gp-name" value="${session.name}" readonly style="background:var(--soft);cursor:default"></div>
+      <div class="field"><label for="gp-date">Date</label><input id="gp-date" type="date" value="${_gpDayStr()}"${typeof gpnDateAttrs==='function'?gpnDateAttrs():''}>${typeof gpnDateHint==='function'?gpnDateHint():''}</div>
+      <div class="field"><label for="gp-type">Pass type *</label>
         <select id="gp-type" onchange="window.onGPTypeChange()" style="padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface-2);color:var(--text);font-family:inherit;outline:none;width:100%">
           ${GP_TYPE_OPTS.map(([v,l])=>`<option value="${v}"${v===_gpType?' selected':''}>${l}</option>`).join('')}
         </select>
@@ -463,33 +466,36 @@ function renderOutward(){
       <div class="field" id="gp-reason-field" style="grid-column:1/-1"><label>Reason *</label>
         <div id="gp-reason-chips" style="display:flex;gap:6px;flex-wrap:wrap"></div>
       </div>
-      <div class="field" style="position:relative"><label>Article name *</label>
+      <div class="field" style="position:relative"><label for="gp-article">Article name *</label>
         <input id="gp-article" placeholder="Type to search e.g. GH001 or Black Hoodie…" autocomplete="off" oninput="window.filterGPArticle(this.value)" onfocus="window.filterGPArticle(this.value)">
         <div id="gp-article-dd" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:300;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.13);max-height:220px;overflow-y:auto;margin-top:3px"></div>
       </div>
-      <div class="field"><label>Specification *</label>
+      <div class="field"><label for="gp-spec">Specification *</label>
         <input id="gp-spec" placeholder="e.g. color / GSM / lot / variant — required">
       </div>
-      <div class="field"><label>Destination *</label>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
-          <button type="button" class="dest-chip" onclick="window.setDest('FebKnit')">FebKnit</button>
-          <button type="button" class="dest-chip" onclick="window.setDest('Al-Hamd')">Al-Hamd</button>
-          <button type="button" class="dest-chip" onclick="window.setDest('Al-Nisa')">Al-Nisa</button>
-          <button type="button" class="dest-chip" onclick="window.setDest('Aqib Sublimation')">Aqib Sublimation</button>
-          <button type="button" class="dest-chip" onclick="window.setDest('JR Traders')">JR Traders</button>
-          <button type="button" class="dest-chip" onclick="window.setDest('Rahim Gul Enterprise')">Rahim Gul Enterprise</button>
-          <button type="button" class="dest-chip" onclick="window.setDest('Khursheed Enterprise')">Khursheed Enterprise</button>
-        </div>
-        <input id="gp-dest" placeholder="Or type destination…">
+      <div class="field gpn-party-field" style="position:relative"><label for="gp-dest">Party / destination *</label>
+        ${typeof gpnPartyChipsHtml==='function'?gpnPartyChipsHtml():''}
+        <input id="gp-dest" placeholder="Type the party name…" autocomplete="off" oninput="window.gpnPartyInput&&window.gpnPartyInput(this.value)" onfocus="window.gpnPartyInput&&window.gpnPartyInput(this.value)" onblur="setTimeout(function(){var d=document.getElementById('gpn-party-dd');if(d)d.style.display='none'},150)">
+        <div id="gpn-party-dd" class="gpn-dd" style="display:none" role="listbox" aria-label="Matching parties"></div>
+        <div id="gpn-party-hint" class="gpn-party-hint" aria-live="polite"></div>
       </div>
-      <div class="field"><label>Purpose</label><input id="gp-purpose" placeholder="Reason for dispatch"></div>
-      <div class="field"><label>Time</label><input id="gp-time" type="time" value="${typeof gplTimePkt==='function'?gplTimePkt():new Date().toTimeString().slice(0,5)}"></div>
-      <div class="field" id="gp-vendor-field" style="display:none;grid-column:1/-1"><label>Purchased from — vendor to return to *</label><input id="gp-src-vendor" placeholder="Auto-suggested from the fabric's receipt — e.g. Gul Enterprises"></div>
-      <div class="field" id="gp-expback-field" style="display:none"><label>Expected back by</label><input id="gp-exp-back" type="date">
+      <div class="field"><label for="gp-purpose">Purpose</label><input id="gp-purpose" placeholder="Reason for dispatch"></div>
+      <div class="field"><label for="gp-time">Time</label><input id="gp-time" type="time" value="${typeof gplTimePkt==='function'?gplTimePkt():new Date().toTimeString().slice(0,5)}"></div>
+      <div class="field" id="gp-vendor-field" style="display:none;grid-column:1/-1"><label for="gp-src-vendor">Purchased from — vendor to return to *</label><input id="gp-src-vendor" placeholder="Auto-suggested from the fabric's receipt — e.g. Gul Enterprises"></div>
+      <div class="field" id="gp-expback-field" style="display:none"><label for="gp-exp-back">Expected back by</label><input id="gp-exp-back" type="date" oninput="window.gpnExpTouched&&window.gpnExpTouched(this)">
         <div style="font-size:11px;color:var(--muted);margin-top:3px">Flags the pass overdue if it hasn't fully returned by this date.</div></div>
     </div>
+    <details class="gpn-more-details" id="gpn-transport"><summary>Transport and notes (optional)</summary>
+      <div class="form-grid" style="margin-top:10px">
+        <div class="field"><label for="gp-vehicle">Vehicle number</label><input id="gp-vehicle" maxlength="30" placeholder="e.g. LEA 1234"></div>
+        <div class="field"><label for="gp-carrier">Carrier / driver</label><input id="gp-carrier" maxlength="80" placeholder="Optional"></div>
+        <div class="field"><label for="gp-receiver">Receiver</label><input id="gp-receiver" maxlength="80" placeholder="Who receives it"></div>
+        <div class="field" style="grid-column:1/-1"><label for="gp-notes">Notes (printed as Remarks)</label><input id="gp-notes" maxlength="500" placeholder="Optional"></div>
+      </div>
+    </details>
   </div>
   <div class="card" id="gp-garments-card"><div class="card-title">Units by size <span style="font-weight:400;color:var(--muted);font-size:12px">by bundle · one number per bundle (e.g. 9-8-6-7) · multiple bundles per size</span></div>
+    <div class="field gpn-unit-field"><label for="gp-qty-unit">Counted in</label><select id="gp-qty-unit" onchange="window.gpRecalc()">${typeof gpnUnitOptionsHtml==='function'?gpnUnitOptionsHtml('pcs'):'<option value="pcs">pcs</option>'}</select></div>
     <div id="gp-sizes"></div>
     <button type="button" class="btn-outline" style="font-size:13px;padding:6px 12px;margin-top:8px" onclick="window.gpAddSize()">+ Add size</button>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:14px">
@@ -541,11 +547,8 @@ function renderOutward(){
     </div>
     <div style="font-size:12px;color:var(--muted);margin-top:8px">On submit: prints the bill, deducts the picked rolls, and posts the amount as income to the Store Cash Ledger under “Fabric sale”.</div>
   </div>
-  <button class="btn-primary" onclick="window.submitGP()" id="gp-submit-btn">Submit gate pass</button>
-  <div class="card" style="margin-top:12px"><div class="card-title">Gate passes <span id="gp-count-lbl" style="font-weight:400;color:var(--muted);font-size:13px"></span></div>
-    <div id="gp-list-body"></div>
-    <div id="gp-pagination" style="display:flex;align-items:center;justify-content:center;gap:10px;padding-top:10px;border-top:1px solid var(--border);margin-top:4px"></div>
-  </div><div style="height:80px"></div>`;
+  <div class="gpn-submitbar"><button class="btn-primary" onclick="window.submitGP()" id="gp-submit-btn">Submit gate pass</button></div>
+  <div style="height:90px"></div>`;
 }
 
 function renderReturnsTab(){
@@ -620,11 +623,11 @@ window.gpPickReturn=function(gpId){
   card.innerHTML=`<div class="card-title">Record return · ${p.id}</div>
     <div style="background:var(--soft);border-radius:9px;padding:11px 13px;font-size:13.5px;margin-bottom:12px">Sent <b>${sent} ${uL}</b> · already back <b>${back} ${uL}</b> · <b style="color:var(--accent-urgent)">${bal} ${uL}</b> still out. Tolerance ±${tol} ${uL}.</div>
     <div class="form-grid">
-      <div class="field"><label>Return date</label><input id="ret2-date" type="date" value="${_gpDayStr()}"></div>
-      <div class="field"><label>This load (${uL}) *</label><input id="ret2-qty" type="number" min="0" step="0.01" placeholder="0" oninput="window.gpRetPreview()"></div>
+      <div class="field"><label for="ret2-date">Return date</label><input id="ret2-date" type="date" value="${_gpDayStr()}"></div>
+      <div class="field"><label for="ret2-qty">This load (${uL}) *</label><input id="ret2-qty" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" oninput="window.gpRetPreview()">${bal>0?`<button type="button" class="gpn-btn gpn-allback" onclick="var q=document.getElementById('ret2-qty');q.value=${bal};window.gpRetPreview()">All back (${bal} ${uL})</button>`:''}</div>
     </div>
     <div id="ret2-preview" style="margin:8px 0"></div>
-    <div class="field"><label>Notes</label><input id="ret2-notes" placeholder="Optional — e.g. first wash lot"></div>
+    <div class="field"><label for="ret2-notes">Notes</label><input id="ret2-notes" placeholder="Optional — e.g. first wash lot"></div>
     <button class="btn-primary" style="margin-top:10px" onclick="window.submitReturn()">Add return</button>
     ${histHtml}`;
   card.scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -675,9 +678,9 @@ function _gpPassRowHtml(p){
   const qtyLabel=isFab?`${p.fabricQty||0} ${p.fabricUnit||'kg'}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} pcs`);
   const voidBadge=p.voided?`<span class="gpe-chip-void">Void</span>`:'';
   return`<div class="gpe-row${p.voided?' gpe-void':''}" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
-    <div class="gpe-main"><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${voidBadge}${typeBadge}${reasonBadge}${p.voided?'':retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${p.article||'—'}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${p.name||'—'} · ${p.date||''}${p.time?' '+p.time:''} · ${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'—')}</div></div>
+    <div class="gpe-main"${typeof gpnOpenAttr==='function'?gpnOpenAttr(p.id):''}><div style="font-weight:700;color:var(--red);font-size:12px">${p.id}${voidBadge}${typeBadge}${reasonBadge}${p.voided?'':retBadge}${pendBadge}</div><div style="font-size:14px;font-weight:500">${p.article||'—'}${p.spec?` <span style="font-weight:400;color:var(--muted)">· ${_gpEsc(p.spec)}</span>`:''}</div><div style="font-size:12px;color:var(--muted)">${p.name||'—'} · ${p.date||''}${p.time?' '+p.time:''} · ${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'—')}</div></div>
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><div style="text-align:right;font-size:13px;color:var(--muted);font-weight:500">${qtyLabel}</div>
-    ${p.voided?'':`<button class="btn-pdf" onclick="window.generateGPPdf('${p.id}')">⬇ PDF</button>`}
+    ${p.voided?'':`<button class="btn-pdf" onclick="window.generateGPPdf('${p.id}')">${typeof gpnIcon==='function'?gpnIcon('printer',15):''}PDF</button>`}
     ${typeof gpeRowButtonsHtml==='function'?gpeRowButtonsHtml(p):(_gpCanManage()?`<button onclick="window.editGP('${p.id}')" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit">Edit</button>`:'')}
     </div>
     ${typeof gpeVoidLineHtml==='function'&&p.voided?`<div style="flex-basis:100%">${gpeVoidLineHtml(p)}</div>`:''}
@@ -718,6 +721,7 @@ function renderGPRegistry(){
       </div>
       <button class="btn-outline" style="font-size:13px;padding:6px 14px" onclick="window.gpRegExport()">⬇ Export Excel</button>
     </div>
+    <div id="gp-reg-chips"></div>
     <div id="gp-reg-body"></div>
     <div id="gp-reg-pager" style="display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--border);margin-top:4px"></div>
   </div><div style="height:80px"></div>`;
@@ -736,6 +740,7 @@ function _gpRegFiltered(){
 }
 function _gpRegRender(){
   const body=document.getElementById('gp-reg-body');if(!body)return;
+  const chipHost=document.getElementById('gp-reg-chips');if(chipHost)chipHost.innerHTML=typeof gpnRegChipsHtml==='function'?gpnRegChipsHtml():'';
   const failedPasses=_gpLoadFailedNames(['gatepasses']);
   if(failedPasses.length){body.innerHTML=_gpLoadErrorHtml(failedPasses);const pg0=document.getElementById('gp-reg-pager');if(pg0)pg0.innerHTML='';return;}
   const all=_gpRegFiltered();
@@ -809,7 +814,7 @@ window.gpRecalc=function(){
     const nc=r.querySelector('.gps-nb');if(nc)nc.textContent=arr.length||'—';
     const qc=r.querySelector('.gps-qty');if(qc)qc.textContent=q?q.toLocaleString():'—';
   });
-  const tu=document.getElementById('gp-t-units');if(tu)tu.textContent=tot.toLocaleString()+' pcs';
+  const tu=document.getElementById('gp-t-units');if(tu)tu.textContent=tot.toLocaleString()+' '+((document.getElementById('gp-qty-unit')||{}).value||'pcs');
   const tbd=document.getElementById('gp-t-bundles');if(tbd)tbd.textContent=tb.toLocaleString();
   if(window.gpSaleRecalc)window.gpSaleRecalc();
 };
@@ -1053,11 +1058,18 @@ async function _gpSubmitRun(){
   else if(!dest){showToast('Destination required.',true);return;}
   if(kind!=='item'&&!spec){showToast('Specification is required.',true);return;}
   if(reason==='return_vendor'&&kind==='fabric'&&!(document.getElementById('gp-src-vendor')?.value.trim())){showToast('Enter the vendor to return to.',true);return;}
+  // Stage 7: the date rule again at submit (the form's min / max only guide): anyone back to backdateDays, older only the party list, never future.
+  const dateMsg=typeof gpnDateCheck==='function'?gpnDateCheck(document.getElementById('gp-date')?.value):'';
+  if(dateMsg){_gpFlagField('gp-date');showToast(dateMsg,true);return;}
   try{
     // ── 1. read + validate the form. Nothing is written and no number is minted yet. ──
     const expectedBack=comeBack?(document.getElementById('gp-exp-back')?.value||''):'';
     const destFinal=isSale?(cust||dest):dest;
     const baseFields={ts:Date.now(),name:session.name,issuer:session.name,article,spec,dest:destFinal,date:document.getElementById('gp-date')?.value,time:document.getElementById('gp-time')?.value,purpose:document.getElementById('gp-purpose')?.value?.trim()||'',gpReason:reason,willComeBack:comeBack,expectedBack};
+    // Stage 7 optional fields: written only when filled, so a pass without them is exactly the old shape.
+    [['vehicleNo','gp-vehicle',30],['carrierName','gp-carrier',80],['receiverName','gp-receiver',80],['notes','gp-notes',500]].forEach(([k,id,max])=>{const v=(document.getElementById(id)?.value||'').trim().slice(0,max);if(v)baseFields[k]=v;});
+    if(typeof gpnTripId==='function')baseFields.tripId=gpnTripId();
+    if(typeof gpnPartyIdFor==='function'&&!(reason==='sale')){const pid=gpnPartyIdFor(destFinal);if(pid)baseFields.partyId=pid;}
     let kindFields,fab=null;
     if(kind==='fabric'){
       const fabUnit=type==='fabric_m'?'meters':'kg';
@@ -1087,14 +1099,14 @@ async function _gpSubmitRun(){
         .map(s=>({...s,bundleCount:s.bundles.length,units:s.bundles.reduce((a,b)=>a+b,0)}));
       if(!items.length){showToast('Add at least one size with bundles.',true);return;}
       const totalBundles=items.reduce((s,r)=>s+r.bundleCount,0);
-      kindFields={gpType:'garments',boras:document.getElementById('gp-boras')?.value||'0',totalUnits:items.reduce((s,r)=>s+r.units,0),totalBundles,totalWeight:0,items,expectReturn:comeBack};
+      kindFields={gpType:'garments',boras:document.getElementById('gp-boras')?.value||'0',totalUnits:items.reduce((s,r)=>s+r.units,0),totalBundles,totalWeight:0,items,expectReturn:comeBack,qtyUnit:(document.getElementById('gp-qty-unit')?.value||'pcs')};
     }
     let saleObj=null;
     if(isSale){
       const rate=parseFloat(document.getElementById('gp-sale-rate')?.value)||0;
       if(rate<=0){showToast('Enter a sale rate.',true);return;}
       const qtyForSale=(kind==='fabric')?(kindFields.fabricQty||0):(kindFields.totalUnits||0);
-      saleObj={customer:cust,phone:document.getElementById('gp-sale-phone')?.value.trim()||'',rate,amount:Math.round(qtyForSale*rate),account:document.getElementById('gp-sale-acc')?.value||'',unit:(kind==='fabric')?(kindFields.fabricUnit||'kg'):'pcs'};
+      saleObj={customer:cust,phone:document.getElementById('gp-sale-phone')?.value.trim()||'',rate,amount:Math.round(qtyForSale*rate),account:document.getElementById('gp-sale-acc')?.value||'',unit:(kind==='fabric')?(kindFields.fabricUnit||'kg'):(kindFields.qtyUnit||'pcs')};
     }
     // ── 2. everything is valid. The number is minted INSIDE the write that creates the pass ──
     // (mintNextIdInTx, js/shared.js) — never beforehand — so a refused or failed pass
@@ -1134,7 +1146,8 @@ async function _gpSubmitRun(){
     if(!(typeof gplAfterIssue==='function'&&gplAfterIssue(payload)))await loadData();
     if(isSale&&typeof window.generateGPPdf==='function'){showToast(gpId+' issued ✓ · printing bill');window.generateGPPdf(gpId);}
     else showToast(gpId+' issued ✓');
-    window.showPage('gatepass');
+    // Stage 7: stay on the form and offer "Add another article for <party>" (the pass is already in memory); else the old reload.
+    if(!(typeof gpnAfterIssue==='function'&&gpnAfterIssue(payload)))window.showPage('gatepass');
   }catch(e){showToast('Error: '+e.message,true);}
 }
 
@@ -1150,7 +1163,9 @@ window.switchGPTab=function(tab){
   // that has never been opened is built ('build'). Without that file every call builds, as before.
   const pe=typeof gplPaneEnter==='function'?gplPaneEnter(tab):null;
   const el=pe?pe.el:host,mode=pe?pe.mode:'build';
-  if(tab==='outward'){
+  if(tab==='out'&&typeof gpnRenderOut==='function'){
+    gpnRenderOut(el);
+  }else if(tab==='outward'){
     if(mode==='build'){
       gpRowIdx=0;
       _gpWillBack='';_gpReason='';   // every new pass starts with no choice made
@@ -1175,9 +1190,12 @@ window.switchGPTab=function(tab){
     }
   }else if(tab==='parties'&&typeof gppRenderTab==='function'){
     gppRenderTab(el);
+  }else if(tab==='reports'&&typeof gprRenderTab==='function'){
+    gprRenderTab(el);   // Stage 8 (js/gp-reports.js): the Reports tab, managers only
   }
   if(pe)pe.commit();
   if(typeof gplTabShown==='function')gplTabShown(tab);
+  if(typeof gpnTabShown==='function')gpnTabShown(tab);
 };
 
 // ── Returns: record, edit, void (Stage 4, Dec 2026) ─────────────────────────

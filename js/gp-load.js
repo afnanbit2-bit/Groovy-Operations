@@ -275,11 +275,13 @@ function _gplReason(e){
 // background answer cannot cost anyone the thing they are typing.
 function gplRepaintBodies(){
   try{
+    if(typeof gpnRepaintAll==='function')gpnRepaintAll();   // Stage 7: Out now, the tab counts and an open pass detail
     if(!document.getElementById('gp-tab-content'))return;
     const t=typeof gpActiveTab!=='undefined'?gpActiveTab:'';
     if(t==='outward'&&typeof renderGPPage==='function')renderGPPage();
     else if(t==='returns'&&typeof _gpRenderOutstanding==='function'){_gpRenderOutstanding();if(typeof renderReturnsList==='function')renderReturnsList();}
     else if(t==='registry'&&typeof _gpRegRender==='function')_gpRegRender();
+    else if(t==='reports'&&typeof gprPaint==='function')gprPaint();   // Stage 8
     const pa=document.getElementById('gp-pending-approvals');
     if(pa&&typeof _renderGPPendingApprovals==='function')pa.innerHTML=_renderGPPendingApprovals();
     const pane=document.getElementById('gp-pane-'+t);
