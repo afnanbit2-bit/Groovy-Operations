@@ -496,6 +496,7 @@ module.exports=async function(){
     s.ok('and the service worker precaches it',/'\/js\/gp-load\.js'/.test(sw));
     const blk=(css.match(/\/\* gate-pass-stage5 START \*\/([\s\S]*?)\/\* gate-pass-stage5 END \*\//)||[])[1]||'';
     s.ok('the CSS block exists, is tokens only (no literal colour)',blk.length>200&&!/#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(blk));
+    s.ok('background timers cannot keep a node process alive (the layout probe once hung on the 30 s age timer)',/function _gplT\(fn,ms\)\{const t=setTimeout\(fn,ms\);if\(t&&typeof t==='object'&&typeof t\.unref==='function'\)t\.unref\(\)/.test(gl)&&/_gpl\.tick=_gplT\(/.test(gl));
     s.ok('no emoji in the new module',!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(gl));
     s.ok('no native dialog in the new module',!/\b(confirm|alert|prompt)\(/.test(gl.replace(/alert\(1\)/g,'')));
     s.ok('every name is gpl/_gpl/GPL_ prefixed (one lexical scope with every other file)',(gl.match(/^(?:const|let|var|function|async function)\s+([A-Za-z_$][\w$]*)/gm)||[]).every(m=>/\s_?(gpl|GPL_)/i.test(m)||/\s_gplEsc|\s_GPL|\s_gpl/.test(m)),(gl.match(/^(?:const|let|var|function|async function)\s+([A-Za-z_$][\w$]*)/gm)||[]).filter(m=>!/\s_?(gpl|GPL_)/i.test(m)).join());

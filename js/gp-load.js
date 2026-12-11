@@ -89,6 +89,8 @@ function gplAgeText(ms){
   const d=Math.floor(h/24);
   return d+' day'+(d===1?'':'s')+' ago';
 }
+// A timer must never keep a node process (tests, the layout probe) alive; in a browser setTimeout returns a number.
+function _gplT(fn,ms){const t=setTimeout(fn,ms);if(t&&typeof t==='object'&&typeof t.unref==='function')t.unref();return t;}
 function _gplEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 // ── state ─────────────────────────────────────────────────────────────────
@@ -171,7 +173,7 @@ function gplPaintStrip(){
 // One self-cancelling timer: it re-arms only while the strip is on screen.
 function _gplTickArm(){
   if(_gpl.tick)return;
-  _gpl.tick=setTimeout(()=>{
+  _gpl.tick=_gplT(()=>{
     _gpl.tick=null;
     let on=false;try{on=!!document.getElementById('gp-fresh');}catch(e){}
     if(on){gplPaintStrip();}
@@ -343,7 +345,7 @@ function gplPaneEnter(tab){
 // End of every switchGPTab: paint the line, and start the background read when the copy is old.
 function gplTabShown(){
   gplPaintStrip();
-  setTimeout(()=>{gplEnsureFresh();},0);
+  _gplT(()=>{gplEnsureFresh();},0);
 }
 
 // ── after a write: patch memory instead of re-reading seven collections ──────
@@ -388,7 +390,7 @@ function gplWrapWrites(){
       try{return await orig.apply(this,arguments);}
       finally{
         _gpl.writing--;_gpl.writeSeq++;_gpl.writeAt=Date.now();
-        if(_gpl.writing===0&&_gpl.rerun){_gpl.rerun=false;setTimeout(()=>{gplReload({});},GPL_WRITE_GRACE_MS);}
+        if(_gpl.writing===0&&_gpl.rerun){_gpl.rerun=false;_gplT(()=>{gplReload({});},GPL_WRITE_GRACE_MS);}
       }
     };
     w.__gpl=true;
