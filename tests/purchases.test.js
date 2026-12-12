@@ -703,9 +703,9 @@ module.exports=async function(){
     s.eq('… in #mob-nav\'s own five-column default',u.cls,'');
     u.b.run('window.openFulfillMoreSheet()');
     const sheet=u.b.el('mob-sheet-items').innerHTML||'';
-    s.ok('More holds Log and Inventory',/showFulfillTab\('log'\)/.test(sheet)&&/shopify-intel/.test(sheet)&&/>Log</.test(sheet)&&/>Inventory</.test(sheet));
+    s.ok('More holds Log, Inventory and Gate Pass',/showFulfillTab\('log'\)/.test(sheet)&&/shopify-intel/.test(sheet)&&/>Log</.test(sheet)&&/>Inventory</.test(sheet)&&/showPage\('gatepass'\)/.test(sheet));
     const other=nav(ZORA);
-    s.ok('a fulfilment account that is not umair keeps three buttons, no Purchases, no Accounts',(other.mob.match(/class="mob-nav-btn"/g)||[]).length===3&&other.cls==='cols-3'&&!/Purchases/.test(other.mob)&&!/purchases/.test(other.side));
+    s.ok('a fulfilment account that is not umair keeps three buttons plus Gate Pass (12 Dec 2026: every profile has it), no Purchases, no Accounts',(other.mob.match(/class="mob-nav-btn"/g)||[]).length===4&&other.cls==='cols-4'&&/data-mob-id="gatepass"/.test(other.mob)&&!/Purchases/.test(other.mob)&&!/purchases/.test(other.side));
     // scope
     const sc=app(UMAIR);sc.run('renderPage=function(id){globalThis.__got=id;}');
     await sc.run("window.showPage('users')");

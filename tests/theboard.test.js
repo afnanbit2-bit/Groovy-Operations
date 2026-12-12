@@ -109,8 +109,9 @@ module.exports=async function(){
     const saim=app(SAIM);
     ['tb-dash','tb-calendar','tb-lists','tb-inbox','profile','bug-tracker']
       .forEach(id=>s.eq('saim reaches '+id,go(saim,id),id));
-    ['dashboard','po-registry','gatepass','mkt-creators','boards','users','store-dashboard','pattern-hub','fabric-inventory']
+    ['dashboard','po-registry','mkt-creators','boards','users','store-dashboard','pattern-hub','fabric-inventory']
       .forEach(id=>s.eq('saim is sent to the board from '+id,go(saim,id),'tb-dash'));
+    s.eq('saim reaches gatepass (12 Dec 2026: every profile has Gate Pass, navigation only)',go(saim,'gatepass'),'gatepass');
 
     const dani=app(DANIYAL);
     ['tb-dash','tb-calendar','tb-lists','tb-inbox']
@@ -321,12 +322,12 @@ module.exports=async function(){
 
     const saim=nav(SAIM);
     const ssb=saim.el('sidebar').innerHTML;
-    s.eq('the designer sees exactly one page',
-      J((ssb.match(/showPage\('([a-z-]+)'\)/g)||[]).map(x=>x.slice(10,-2))),J(['tb-dash']));
+    s.eq('the designer sees the board and Gate Pass (12 Dec 2026)',
+      J((ssb.match(/showPage\('([a-z-]+)'\)/g)||[]).map(x=>x.slice(10,-2))),J(['tb-dash','gatepass']));
     const smob=saim.el('mob-nav').innerHTML;
     s.ok('and gets the four-tab bar the spec asks for on a phone',
       /tb-dash[\s\S]*tb-calendar[\s\S]*tb-lists[\s\S]*tb-inbox/.test(smob));
-    s.eq('in four columns',saim.el('mob-nav').className,'cols-4');
+    s.eq('in five columns (the four tabs plus Gate Pass)',saim.el('mob-nav').className,'');
 
     const haris=nav(HARIS);
     s.ok('a non-board user sees no tab at all',haris.el('sidebar').innerHTML.indexOf('tb-dash')===-1);

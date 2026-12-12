@@ -538,7 +538,7 @@ module.exports=async function(){
     s.ok('and a forced section renders the reporting page, not the ledger',!/whs-root/.test(m.run('renderFulfillmentPage()')));
     s.eq('which also resets the section',m.run('_fulfillSection'),'reporting');
   }
-  s.section('Umair’s nav: an Accounts item on the sidebar and a fourth phone button');
+  s.section('Umair’s nav: an Accounts item on the sidebar and a fourth phone button (plus Gate Pass, 12 Dec 2026)');
   {
     const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js'];
     const nav=sess=>{
@@ -548,10 +548,10 @@ module.exports=async function(){
     };
     const u=nav(UMAIR);
     s.ok('the sidebar has Accounts',/id="nav-fulfillment-accounts"/.test(u.side)&&/showFulfillTab\('accounts'\)/.test(u.side));
-    s.ok('the phone bar has four buttons',(u.mob.match(/class="mob-nav-btn"/g)||[]).length===4&&/fulfillment-accounts/.test(u.mob));
-    s.eq('in a four-column grid',u.cls,'cols-4');
+    s.ok('the phone bar has the four buttons and Gate Pass',(u.mob.match(/class="mob-nav-btn"/g)||[]).length===5&&/fulfillment-accounts/.test(u.mob));
+    s.eq('in the default five-column grid',u.cls,'');
     const other=nav({uid:'z',u:'zed',name:'Zed',role:'fulfillment',email:'zed@groovy.op'});
-    s.ok('a fulfilment account that is not umair keeps three buttons and no Accounts',(other.mob.match(/class="mob-nav-btn"/g)||[]).length===3&&other.cls==='cols-3'&&!/accounts/.test(other.side));
+    s.ok('a fulfilment account that is not umair keeps three buttons plus Gate Pass and no Accounts',(other.mob.match(/class="mob-nav-btn"/g)||[]).length===4&&other.cls==='cols-4'&&!/accounts/.test(other.side));
     // the showPage scope is untouched: Umair still reaches one page
     const a=harness.loadApp({files:NAV,currentPage:'fulfillment',globals:{localStorage:LS}});
     a.run('session='+J(UMAIR));
