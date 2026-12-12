@@ -472,13 +472,13 @@ module.exports = async function () {
     s.ok('no native dialog', !/\b(?:alert|confirm|prompt)\s*\(/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')));
     s.ok('no emoji and no Urdu', !/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(src) && !/[؀-ۿ]/.test(src));
     s.ok('no innerHTML of user text outside the escaped builders (the viewer is createElement + the validated address)', !/\.innerHTML\s*=/.test(src));
-    s.ok('gp-extras.js is loaded after gp-edit.js in index.html and precached once', /gp-edit\.js[^\n]*\n<script src="\/js\/gp-extras\.js/.test(read('index.html')) && (read('sw.js').match(/'\/js\/gp-extras\.js'/g) || []).length === 1);
+    s.ok('gp-extras.js is loaded after gp-reports.js (and gp-nav.js, which it wraps) and before fabric.js in index.html, and precached once', /gp-reports\.js[^\n]*\n<script src="\/js\/gp-extras\.js[^\n]*\n<script src="\/js\/fabric\.js/.test(read('index.html')) && (read('sw.js').match(/'\/js\/gp-extras\.js'/g) || []).length === 1);
     s.ok('the PDF hook is typeof-guarded and adds {} when off', /typeof gpxPdfExtras==='function'\?gpxPdfExtras\(gp\):\{\}/.test(read('js/gatepass.js')));
     const css = read('css/main.css'), blk = (css.match(/\/\* gatepass-extras START[\s\S]*?gatepass-extras END \*\//) || [''])[0];
     s.ok('the stylesheet block exists and every selector is .gpx- prefixed', blk.length > 500 && blk.split('\n').filter(l => /\{/.test(l) && !/^\/\*/.test(l)).every(l => /^\.gpx-/.test(l)));
     s.ok('tokens only: no hex colour in the block (other tests slice the stylesheet from their own block to its end, so a literal here would break them)', !/#[0-9a-fA-F]{3,6}\b/.test(blk));
     s.ok('CACHE_VERSION is v388 or later', +/CACHE_VERSION = 'v(\d+)'/.exec(read('sw.js'))[1] >= 388);
-    s.ok('firestore.rules is not edited by this stage', !/gp-extras|extraQr|extraBarcode/.test(read('firestore.rules')));
+    s.ok('integration 5: the Stage 9 rules carry the four extras (this stage itself did not edit them)', ['extraQr', 'extraGateOut', 'extraPhotos', 'extraBarcode'].every(k => read('firestore.rules').indexOf(k) >= 0));
   }
   return s;
 };

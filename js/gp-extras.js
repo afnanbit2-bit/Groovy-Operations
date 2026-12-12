@@ -426,19 +426,19 @@ function gpxInstall() {
   let did = false;
   if (typeof window !== 'undefined' && typeof window.gpnDetailBodyHtml === 'function' && !window.gpnDetailBodyHtml.__gpx) {
     const o = window.gpnDetailBodyHtml;
-    const w = function (p) { let h = o(p), x = ''; try { x = gpxDetailHtml(p); } catch (e) { x = ''; } return h + x; };
-    w.__gpx = true; window.gpnDetailBodyHtml = w; did = true;
+    window.gpnDetailBodyHtml = function (p) { let h = o(p), x = ''; try { x = gpxDetailHtml(p); } catch (e) { x = ''; } return h + x; };
+    window.gpnDetailBodyHtml.__gpx = true; did = true;
   }
   if (typeof window !== 'undefined' && typeof window.gpnOutRowHtml === 'function' && !window.gpnOutRowHtml.__gpx) {
     const o = window.gpnOutRowHtml;
-    const w = function (r) {
+    window.gpnOutRowHtml = function (r) {
       let h = o(r), c = '';
       try { c = gpxOutChipHtml(r && r.p); } catch (e) { c = ''; }
       if (!c) return h;
       const k = h.lastIndexOf('<div class="gpn-card-foot">');
       return k >= 0 ? h.slice(0, k) + c + h.slice(k) : h;
     };
-    w.__gpx = true; window.gpnOutRowHtml = w; did = true;
+    window.gpnOutRowHtml.__gpx = true; did = true;
   }
   _gpx.installed = typeof window.gpnDetailBodyHtml === 'function' && !!window.gpnDetailBodyHtml.__gpx;
   return did;
