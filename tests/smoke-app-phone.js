@@ -122,13 +122,15 @@ const JOBS=[
   {id:'owner-dark',user:'afnan',theme:'dark',pages:OWNER_PAGES},
   {id:'worker',user:'abbas',theme:'light',pages:['','gatepass','me','creative-hub']},
   {id:'viewer',user:'uzaib',theme:'dark',pages:['','fabric-inventory','prod-ops','me']},
-  {id:'store',user:'raees',theme:'light',pages:['','store-inventory','acct-ledger','store-receive','profile']},
+  {id:'store',user:'raees',theme:'light',pages:['','store-inventory','acct-ledger','store-receive','gatepass','profile']},
   // Phase D: Umair also reaches Inventory Intel (units only; the takeover checks run for him too) and the Purchases section (checked below)
-  {id:'fulfilment',user:'umair',theme:'light',pages:['','fulfillment','shopify-intel']},
-  {id:'marketing',user:'daniyal',theme:'dark',pages:['','mkt-dispatches','mkt-creators']},
-  {id:'csr',user:'sami',theme:'light',pages:['','qc-disposition','bstock']},
+  {id:'fulfilment',user:'umair',theme:'light',pages:['','fulfillment','shopify-intel','gatepass']},
+  {id:'marketing',user:'daniyal',theme:'dark',pages:['','mkt-dispatches','mkt-creators','gatepass']},
+  {id:'csr',user:'sami',theme:'light',pages:['','qc-disposition','bstock','gatepass']},
   // QC5 (15 Oct 2026): Faizan (role packing, the QC floor): Packing, B-Stock and the Production Ops takeover with ONE tab (Afloat POs)
-  {id:'packing',user:'faizan',theme:'light',pages:['','packing','bstock','prod-ops']}
+  {id:'packing',user:'faizan',theme:'light',pages:['','packing','bstock','prod-ops','gatepass']},
+  // Gate Pass in every profile's navigation (12 Dec 2026): the designer's phone bar gained a fifth button
+  {id:'designer',user:'saim',theme:'light',pages:['','gatepass','tb-dash']}
 ];
 
 // ── In the phone frame: sign in, open every page, measure ───────────────
@@ -240,7 +242,7 @@ function DRIVE(){
         var q7done=false,pk=[],who=window.__SESSION&&window.__SESSION.u,want=who==='uzaib'?6:who==='faizan'?1:11;
         if(who==='faizan'){
           var mb=[].slice.call(document.querySelectorAll('#mob-nav .mob-nav-btn')).map(function(b){return b.getAttribute('data-mob-id');});
-          if(mb.join()!=='packing,bstock,prod-ops')pk.push('Faizan\'s phone nav is '+mb.join()+', expected packing,bstock,prod-ops');
+          if(mb.join()!=='packing,bstock,gatepass,prod-ops')pk.push('Faizan\'s phone nav is '+mb.join()+', expected packing,bstock,gatepass,prod-ops');
         }
         try{
           window.showPage('prod-ops');await wait(900);

@@ -358,7 +358,7 @@ module.exports=async function(){
     s.ok('the lead sidebar has The Sales Team',/The Sales Team/.test(side));
     s.ok('with Marketing ▸ Creator Database',/Marketing[\s\S]*Creator Database/.test(side));
     s.ok('and Inventory Intel',/Inventory Intel/.test(side));
-    s.ok('and nothing else',!/Dashboard|PO Registry|Gate Pass|Payroll/.test(side));
+    s.ok('and nothing else (Gate Pass joined every profile on 12 Dec 2026)',!/Dashboard|PO Registry|Payroll/.test(side)&&/Gate Pass/.test(side));   // Gate Pass is in every profile's nav since 12 Dec 2026
     s.ok('and Creative Hub, last',/showPage\('creative-hub'\)[^]*$/.test(side)&&side.lastIndexOf('creative-hub')>side.lastIndexOf('shopify-intel'));
     const mob=full.el('mob-nav').innerHTML;
     s.ok('the phone nav has Creators',/mkt-creators/.test(mob));

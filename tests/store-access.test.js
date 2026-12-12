@@ -75,9 +75,9 @@ module.exports=async function(){
     // His sidebar through the real buildNav(): Packing + B-Stock, plus the QC Ops entry (QC5) when the Production Ops data layer is loaded.
     const nav=(files)=>{const b=loadApp({files:files,currentPage:'dashboard'});b.run('session='+J(Object.assign({uid:'u-faizan'},f)));b.run('buildNav()');
       const h=b.el('sidebar').innerHTML||'';return [...h.matchAll(/showPage\('([^']+)'\)/g)].map(m=>m[1]);};
-    s.eq('faizan sidebar (no Production Ops loaded): Packing + B-Stock only',J(nav(NAV_FILES)),J(['packing','bstock']));
-    s.eq('faizan sidebar with Production Ops loaded: Packing, B-Stock, and the QC Ops entry (QC5) -- still nothing else',
-      J(nav(NAV_FILES.concat(['js/ph-core.js','js/ph-data.js']))),J(['packing','bstock','prod-ops']));
+    s.eq('faizan sidebar (no Production Ops loaded): Packing + B-Stock + Gate Pass only',J(nav(NAV_FILES)),J(['packing','bstock','gatepass']));
+    s.eq('faizan sidebar with Production Ops loaded: Packing, B-Stock, Gate Pass, and the QC Ops entry (QC5) -- still nothing else',
+      J(nav(NAV_FILES.concat(['js/ph-core.js','js/ph-data.js']))),J(['packing','bstock','gatepass','prod-ops']));
   }
 
   return s;

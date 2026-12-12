@@ -12716,6 +12716,13 @@ Observer Tower opens on twelve zero tiles; the bug FAB passes over content
 while scrolling. **Still only a phone can say:** the keyboard, the
 fingerprint dialog and real data volumes.
 
+## Gate Pass in the navigation, desktop and phone (12 Dec 2026, branch `gp-nav-fix`, cache v390)
+
+Afnan's phone screenshots: the owner's More sheet had no Gate Pass. Cause (read from `js/shared.js`): Gate Pass was a hand-placed item on each surface, and the desktop rule was `!isStore`, so the surfaces had drifted. **Now ONE predicate, `_canSeeGatePass()` (every account except the QA harness `claude`/role `qa`), read by every sidebar and phone surface**; `tests/gatepass-nav.test.js` drives every USER_DEFS account through the real `buildNav`, phone bar, More sheets, Me page and `showPage` and fails if an account lacks the desktop item, a phone route, or lands elsewhere. NAVIGATION ONLY: no `firestore.rules` change, no page gate changed (the page's own rules still decide who can create or manage a pass).
+- **Widened (navigation and showPage scope), loudly:** Raees (store) desktop sidebar + phone More; Umair (fulfillment) sidebar, More sheet, and the showPage scope lets `gatepass` through; Daniyal (marketing lead) sidebar, More sheet, scope; Sami (CSR lead, "view only by design") sidebar, More sheet and `CSR_LEAD_PAGES` - he can open the page, whose write actions are limited by the rules only; Saim (designer) sidebar, a fifth phone button, scope; Faizan (packing) sidebar and phone button; owners and managers gained the entry in the phone More sheet (the bottom-bar button already existed). Workers and Uzaib already had the bar button; Haris (QC button in its place) uses the Me page button. The QA harness is the one deliberate exception (not a person; the rules refuse it every write).
+- The Gate Pass page loads its own passes (`gplEnsureFresh`), so roles that never run `loadData` still get a list; forms that need other data (fabric inventory for a fabric pass) were not checked for these roles.
+- NOT verified: a real phone or screen; whether Sami should keep it read-only.
+
 ## QA debug access (29 Sept 2026; was branch `qa-access-v2`, now on `main`) — read `QA_ACCESS.md`
 
 Claude Code's login `claude@groovy.op` (role `qa`) is defined once, in `main`'s

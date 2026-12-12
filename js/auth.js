@@ -57,7 +57,7 @@ const USER_DEFS=[
 // collection these pages touch is already `signedIn()`, so this — like the
 // other role scopes in this app — is an app-layer limit, not a rules one.
 const CSR_LEAD_ROLE='csr_lead';
-const CSR_LEAD_PAGES=['dashboard','qc-disposition','bstock','fabric-inventory','shopify-intel',
+const CSR_LEAD_PAGES=['dashboard','qc-disposition','bstock','fabric-inventory','shopify-intel','gatepass',
   'creative-hub','notes','note-detail','boards','boards-all','board-canvas'];
 function isCsrLead(){ return !!(session && session.role===CSR_LEAD_ROLE); }
 

@@ -36,9 +36,9 @@ module.exports=async function(){
     a.run('session='+J(SAMI));
     a.run('renderPage=function(id){globalThis.__got=id;}');
     const go=id=>{a.run('globalThis.__got=null');a.run('window.showPage('+J(id)+')');return a.run('__got');};
-    ['dashboard','qc-disposition','bstock','fabric-inventory','shopify-intel','creative-hub','notes','note-detail','boards','boards-all','board-canvas','profile','bug-tracker']
+    ['dashboard','qc-disposition','bstock','fabric-inventory','shopify-intel','gatepass','creative-hub','notes','note-detail','boards','boards-all','board-canvas','profile','bug-tracker']
       .forEach(id=>s.eq('reaches '+id,go(id),id==='creative-hub'?'boards':id));
-    ['users','po-registry','po-create','po-detail','gatepass','hrm-payroll','attendance','store-dashboard','mkt-creators','monitor','activity','packing','fulfillment','pattern-hub']
+    ['users','po-registry','po-create','po-detail','hrm-payroll','attendance','store-dashboard','mkt-creators','monitor','activity','packing','fulfillment','pattern-hub']
       .forEach(id=>s.eq('is sent home from '+id,go(id),'dashboard'));
     s.eq('the Creative Hub gate includes sami',a.run('_canSeeCreativeHub()'),true);
   }
@@ -48,7 +48,7 @@ module.exports=async function(){
     a.run('buildNav()');
     const html=a.el('sidebar').innerHTML;
     const ids=(html.match(/showPage\('([a-z-]+)'\)/g)||[]).map(x=>x.slice(10,-2));
-    s.eq('the sidebar lists exactly the six pages',J(ids),J(['dashboard','qc-disposition','bstock','fabric-inventory','shopify-intel','creative-hub']));
+    s.eq('the sidebar lists exactly the six pages plus Gate Pass (12 Dec 2026: every profile reaches it, navigation only)',J(ids),J(['dashboard','qc-disposition','bstock','fabric-inventory','shopify-intel','gatepass','creative-hub']));
     const mob=a.el('mob-nav').innerHTML;
     s.ok('the phone nav has Home, QC, B-Stock, Fabric and More',/Home[\s\S]*QC[\s\S]*B-Stock[\s\S]*Fabric[\s\S]*More/.test(mob));
   }

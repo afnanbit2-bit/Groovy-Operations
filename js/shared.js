@@ -877,6 +877,17 @@ function _maNavSectionHTML(){
    To roll out to everyone: return true. This is a NAV-ONLY gate —
    firestore.rules already lets any signed-in user create and read pages. */
 const _CREATIVE_HUB_USERS=['afnan','ammar','sami','mustafa','abbas','daniyal','claude'];
+/* Gate Pass in the navigation (12 Dec 2026): EVERY account reaches it on desktop AND on the phone, except the QA harness (not a person; the rules
+   refuse it every write, and its showPage scope is the Board and Mood Boards). ONE predicate, read by every sidebar and every phone surface
+   below, so desktop and phone cannot drift apart again. NAVIGATION ONLY: no permission is widened (firestore.rules decides who may create or
+   manage a pass; the page's own gates, _gpCanForceDelete and friends, are unchanged). tests/gatepass-nav.test.js drives every USER_DEFS account. */
+const _GATEPASS_NAV_EXCLUDED_ROLES=['qa'];
+function _canSeeGatePass(){
+  return !!(typeof session!=='undefined'&&session&&_GATEPASS_NAV_EXCLUDED_ROLES.indexOf(session.role)<0);
+}
+function _gpNavItemHTML(on,pad){
+  return'<div class="nav-item'+(on?' on':'')+'" id="nav-gatepass" onclick="window.showPage(\'gatepass\')">Gate Pass</div>';
+}
 function _canSeeCreativeHub(){
   return !!(typeof session!=='undefined'&&session&&_CREATIVE_HUB_USERS.indexOf(session.u)>-1);
 }
@@ -916,6 +927,7 @@ function buildNav(){
     const tbTop=_canSeeTheBoard()?_tbNavItemHTML(String(currentPage||'').startsWith('tb-'))+'<div class="nav-divider"></div>':'';
     if(sb)sb.innerHTML=tbTop+_salesTeamNavHTML(_salesTeamGroups()).replace(/^\s*<div class="nav-divider"><\/div>/,'')
       +`<div class="nav-divider"></div><div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory Intel</div>`
+      +(_canSeeGatePass()?_gpNavItemHTML():'')
       +(_canSeeCreativeHub()?`<div class="nav-item" id="nav-creative-hub" onclick="window.showPage('creative-hub')">Milanote</div>`:'');
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -926,6 +938,7 @@ function buildNav(){
     const item=(id,label)=>`<div class="nav-item${id==='dashboard'?' on':''}" id="nav-${id}" onclick="window.showPage('${id}')">${label}</div>`;
     if(sb)sb.innerHTML=item('dashboard','Dashboard')+item('qc-disposition','QC Disposition')+item('bstock','B-Stock')
       +item('fabric-inventory','Fabric Inventory')+item('shopify-intel','Inventory Intel')
+      +(_canSeeGatePass()?item('gatepass','Gate Pass'):'')
       +(_canSeeCreativeHub()?item('creative-hub','Milanote'):'');
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -935,8 +948,8 @@ function buildNav(){
   // _CREATIVE_HUB_USERS and a second item here.
   if(session.role==='designer'){
     const sb=document.getElementById('sidebar');
-    if(sb)sb.innerHTML=_canSeeTheBoard()?_tbNavItemHTML(true)
-      :'<div class="nav-item on">no pages</div>';
+    if(sb)sb.innerHTML=(_canSeeTheBoard()?_tbNavItemHTML(true)
+      :'<div class="nav-item on">no pages</div>')+(_canSeeGatePass()?_gpNavItemHTML():'');
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -967,7 +980,8 @@ function buildNav(){
       +(acc?`<div class="nav-item" id="nav-fulfillment-accounts" onclick="window.showFulfillTab('accounts')">Accounts</div>`:'')
       +(pur?`<div class="nav-item" id="nav-fulfillment-purchases" onclick="window.showFulfillTab('purchases')">Purchases</div>`:'')
       +(ret?`<div class="nav-item" id="nav-fulfillment-returns" onclick="window.showFulfillTab('returns')">Returns</div>`:'')
-      +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`;
+      +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`
+      +(_canSeeGatePass()?_gpNavItemHTML():'');
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -979,6 +993,7 @@ function buildNav(){
     let qcOps=false;try{qcOps=typeof phCanQc==='function'&&phCanQc()===true;}catch(e){qcOps=false;}
     if(sb)sb.innerHTML=`<div class="nav-item on" id="nav-packing" onclick="window.showPage('packing')">Packing</div>
       <div class="nav-item" id="nav-bstock" onclick="window.showPage('bstock')">B-Stock</div>`
+      +(_canSeeGatePass()?_gpNavItemHTML():'')
       +(qcOps?`<div class="nav-item" id="nav-prod-ops" onclick="window.showPage('prod-ops')">QC Ops</div>`:'');
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1003,7 +1018,7 @@ function buildNav(){
   if(session.u==='haris'||om)mainItems.push({id:'qc-disposition',label:'QC Disposition'});
   // B-stock carton inventory — owners/managers view/manage.
   if(om)mainItems.push({id:'bstock',label:'B-Stock'});
-  if(!isStore)mainItems.push({id:'gatepass',label:'Gate Pass'});
+  if(_canSeeGatePass())mainItems.push({id:'gatepass',label:'Gate Pass'});   // every account but the QA harness (store role included, 12 Dec 2026)
   // No icon — deliberate, per Afnan's ask. Audience: _CREATIVE_HUB_USERS.
   if(_canSeeCreativeHub())mainItems.push({id:'creative-hub',label:'Milanote'});
   // Pattern Hub (Sept 2026, test phase: afnan/ammar/mustafa by username). The
@@ -1156,16 +1171,18 @@ function _renderMobNav(ctx){
                    +_mobNavBtn('fulfillment-entry','plus','Record',"window.showFulfillTab('entry')")
                    +(acc?_mobNavBtn('fulfillment-accounts','money','Accounts',"window.showFulfillTab('accounts')"):'')
                    +_mobNavBtn('fulfillment-purchases','box','Purchases',"window.showFulfillTab('purchases')")
-                   +_mobNavBtn('more','more','More','window.openFulfillMoreSheet()');
+                   +_mobNavBtn('more','more','More','window.openFulfillMoreSheet()');   // Gate Pass is inside More (the bar is full)
       _updateMobNavActive(currentPage);
       return;
     }
-    mob.className=acc?'cols-4':'cols-3';
+    const gpb=_canSeeGatePass();
+    mob.className=(acc&&gpb)?'':(acc||gpb)?'cols-4':'cols-3';
     mob.style.gridTemplateColumns='';
     mob.innerHTML=_mobNavBtn('fulfillment','activity','Analytics',"window.showFulfillTab('analytics')")
                  +_mobNavBtn('fulfillment-entry','plus','Record',"window.showFulfillTab('entry')")
                  +_mobNavBtn('fulfillment-log','list','Log',"window.showFulfillTab('log')")
-                 +(acc?_mobNavBtn('fulfillment-accounts','money','Accounts',"window.showFulfillTab('accounts')"):'');
+                 +(acc?_mobNavBtn('fulfillment-accounts','money','Accounts',"window.showFulfillTab('accounts')"):'')
+                 +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
     _updateMobNavActive(currentPage);
     return;
   }
@@ -1203,22 +1220,26 @@ function _renderMobNav(ctx){
     // For everyone else those four live in the in-page .tb-rail, which docks
     // as a horizontal scroller at phone width -- the app's own #mob-nav
     // already carries their other modules and cannot give up a slot.
-    mob.className='cols-4';
+    const gpb=_canSeeGatePass();   // the designer gets a fifth button; the QA harness stays at four
+    mob.className=gpb?'':'cols-4';
     mob.style.gridTemplateColumns='';
     mob.innerHTML=_mobNavBtn('tb-dash','home','The Board',"window.showPage('tb-dash')")
                  +_mobNavBtn('tb-calendar','clock','Calendar',"window.showPage('tb-calendar')")
                  +_mobNavBtn('tb-lists','list','Lists',"window.showPage('tb-lists')")
-                 +_mobNavBtn('tb-inbox','tray','Inbox',"window.showPage('tb-inbox')");
+                 +_mobNavBtn('tb-inbox','tray','Inbox',"window.showPage('tb-inbox')")
+                 +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
     _updateMobNavActive(currentPage);
     return;
   }
   if(session&&session.role==='packing'){
     // Packing (Faizan): Packing + B-stock (Ready-to-Barcode arrives later).
-    mob.className='cols-3';
-    mob.style.gridTemplateColumns='';
     let qcOps=false;try{qcOps=typeof phCanQc==='function'&&phCanQc()===true;}catch(e){qcOps=false;}   // QC5: QC Ops (the takeover, one tab)
+    const gpb=_canSeeGatePass();
+    mob.className=(qcOps&&gpb)?'cols-4':(qcOps||gpb)?'cols-3':'cols-2';
+    mob.style.gridTemplateColumns='';
     mob.innerHTML=_mobNavBtn('packing','box','Packing',"window.showPage('packing')")
                  +_mobNavBtn('bstock','tray','B-Stock',"window.showPage('bstock')")
+                 +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'')
                  +(qcOps?_mobNavBtn('prod-ops','list','QC Ops',"window.showPage('prod-ops')"):'');
     _updateMobNavActive(currentPage);
     return;
@@ -1273,6 +1294,7 @@ function _updateMobNavActive(pageId){
     // The Board: on the owner/manager phone nav it lives behind More; the
     // designer has direct buttons, which _updateMobNavActive matches first.
     'tb-dash':'more','tb-calendar':'more','tb-lists':'more','tb-inbox':'more',
+    'gatepass':'more',   // direct button first (owner/manager, worker, viewer, designer, packing); else the More sheet
     'my-work':'my-work'
   };
   const grp=groups[pageId];
@@ -1337,6 +1359,7 @@ window.toggleHRMNav=function(){
 // ── Mobile bottom-sheet menu ──
 window.openCsrMoreSheet=function(){
   const items=[{iconName:'shop',label:'Inventory Intel',pageId:'shopify-intel'}];
+  if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'});
   window.openMobSheet('More',items);
 };
@@ -1347,6 +1370,7 @@ window.openFulfillMoreSheet=function(){
   if(typeof wrtCanSee==='function'&&wrtCanSee())items.push({iconName:'box',label:'Returns',onClick:"window.showFulfillTab('returns');window.closeMobSheet()"});
   items.push({iconName:'list',label:'Log',onClick:"window.showFulfillTab('log');window.closeMobSheet()"});
   items.push({iconName:'shop',label:'Inventory',pageId:'shopify-intel'});
+  if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   window.openMobSheet('More',items);
 };
 window.openMobSheet=function(title,items){
@@ -1398,6 +1422,7 @@ window.openHRMSheet=function(){
 
 window.openMktMoreSheet=function(){
   const items=[{iconName:'shop',label:'Inventory Intel',pageId:'shopify-intel'}];
+  if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(_canSeeTheBoard())items.unshift({label:_tbNavLabel(),pageId:_tbNavHome()});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // no icon — see buildNav()
   window.openMobSheet('More',items);
@@ -1412,6 +1437,7 @@ window.openMoreSheet=function(){
   if(_canSeeTheBoard())items.push({label:_tbNavLabel(),pageId:_tbNavHome()});
   if(session.canPO)items.push({iconName:'plus',label:'New PO',pageId:'po-create'});
   items.push({iconName:'po',label:'PO Registry',pageId:'po-registry'});
+  if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});   // also a bottom-bar button; listed here too so the sheet is complete (12 Dec 2026)
   if(om||session.canFabric)items.push({iconName:'box',label:'Fabric Inventory',pageId:'fabric-inventory'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // staged rollout, no icon — see buildNav()
   if(typeof _canSeePatternHub==='function'&&_canSeePatternHub())items.push({label:'Pattern Hub',pageId:'pattern-hub'}); // test phase — see buildNav()
@@ -1459,6 +1485,7 @@ window.openStoreSubSheet=function(){
 
 window.openStoreMoreSheet=function(){
   const items=[];
+  if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(typeof _canViewCash==='function'&&_canViewCash())items.push({iconName:'activity',label:'Accounts',pageId:'acct-ledger'});
   items.push(
     {iconName:'activity',label:'Stock Log',pageId:'store-log'},
@@ -1509,18 +1536,18 @@ window.showPage=async function(id){
   // other pages (e.g. the topbar logo's dashboard link) EXCEPT the chrome
   // pages above, which are for everyone.
   // (Phase D: 'shopify-intel' is the one other page this role reaches — Inventory Intel in its units-only view, js/shopify.js.)
-  if(session&&session.role==='fulfillment'&&id!=='fulfillment'&&id!=='shopify-intel'&&_CHROME_PAGES.indexOf(id)<0)id='fulfillment';
+  if(session&&session.role==='fulfillment'&&id!=='fulfillment'&&id!=='shopify-intel'&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0)id='fulfillment';
   // Creator & Content Operations Lead: the Sales Team pages and a
   // view-only Inventory Intel, plus the chrome pages. Inventory Intel is
   // allowed ONLY because that page never writes — if it ever gains a write
   // action this grant must be revisited (logged in the Inventory
   // Intelligence change request). Creative Hub's pages get through only
   // for someone ON the hub list (_canSeeCreativeHub), never for the role.
-  if(session&&session.role==='creator_content_ops_lead'&&!String(id).startsWith('mkt-')&&!String(id).startsWith('tb-')&&id!=='shopify-intel'&&_CHROME_PAGES.indexOf(id)<0
+  if(session&&session.role==='creator_content_ops_lead'&&!String(id).startsWith('mkt-')&&!String(id).startsWith('tb-')&&id!=='shopify-intel'&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0
      &&!(_CREATIVE_HUB_PAGES.indexOf(id)>-1&&_canSeeCreativeHub()))id='mkt-creators';
   // Designer (Saim): the board and the chrome pages, nothing else. Same
   // rewrite-the-id shape as the scopes above.
-  if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&_CHROME_PAGES.indexOf(id)<0)id='tb-dash';
+  if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0)id='tb-dash';
   // QA harness: the Board, Mood Boards (QA_PAGES, js/auth.js -- typeof, so
   // an unparsed auth.js fails CLOSED to the Board) and its own Profile. NOT
   // the bug tracker, although it is a chrome page: the rules refuse this
