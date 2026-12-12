@@ -319,6 +319,56 @@ module.exports=async function(H){
     await lbl('the floor removes one',assertFails(up(mk(2,true),{photos:ph(1)},'uzaib')));
     for(const w of MGR)await lbl('a manager removes one ('+w+')',assertSucceeds(up(mk(2,true),{photos:ph(1)},w)));});
 
+  // ===================================================================== G2. Stage 10's REAL writers (js/gp-extras.js, js/gp-parties.js) replayed through the Stage 9 rules (integration 5)
+  const X_FILES=['js/gp-core.js','js/gatepass.js','js/gp-parties.js','js/gp-edit.js','js/gp-extras.js'];
+  const mkX=(user,o)=>{o=o||{};
+    const f=makeFs();const passes=(o.passes||[GARM()]).map(clone);passes.forEach(p=>f.put('gatepasses/'+p.id,p));
+    const sd=o.settings?setWith(o.settings):null;if(sd)f.put('gp_settings/main',sd);
+    const a=loadApp({files:X_FILES,session:SESS(user),globals:Object.assign({},f.api,{Date:FixedDate,allPasses:passes.map(clone),allReturns:[],allGPEditRequests:[],gpActiveTab:'registry',
+      logActivity:async()=>{},uploadToCloudinary:async file=>'https://res.cloudinary.com/demo/image/upload/v1/'+file.name+'.jpg'})});
+    a.run('_gpp.settingsLoaded=true;_gpp.settingsDoc='+J(sd||{})+';');
+    a.fs=f;return a;};
+  const IMG={name:'p1',type:'image/jpeg',size:200000};
+  await t('G2: the REAL gpxMarkGone (flag on) - written exactly as the app produces it (only gateOut, no rev, no log): accepted for every signed-in person, refused for QA and signed-out',async()=>{
+    const a=mkX('uzaib',{settings:{extraGateOut:true}});
+    const d=await drive(a,"gpxMarkGone('GP-004',{note:'left at 5pm'})");must(d.r,'mark gone');
+    if(J(Object.keys(d.ch[0].data))!==J(['gateOut']))throw new Error('the writer wrote more than gateOut: '+J(Object.keys(d.ch[0].data)));
+    await same(d.pre,d.ch,ALL,'gpxMarkGone');});
+  await t('G2: the REAL gpxMarkGone with the flag OFF is refused by the app itself, and a raw write of the same patch is refused by the rules',async()=>{
+    const on=mkX('uzaib',{settings:{extraGateOut:true}});const d=await drive(on,"gpxMarkGone('GP-004',{})");must(d.r,'mark gone');
+    const off=mkX('uzaib',{settings:{extraGateOut:false}});const r=await off.run("gpxMarkGone('GP-004',{})");if(r.ok!==false||r.code!=='off')throw new Error('the app did not refuse: '+J(r));
+    await lbl('rules, flag false',assertFails(replay(Object.assign({},d.pre,{'gp_settings/main':setWith({extraGateOut:false})}),d.ch,'uzaib')));});
+  await t('G2: the REAL gpxClearGateOut - owners only (the rules agree with the app)',async()=>{
+    const a=mkX('afnan',{settings:{extraGateOut:true},passes:[GARM({gateOut:{at:NOW,by:'uzaib',byName:'Uzaib'}})]});
+    const d=await drive(a,"gpxClearGateOut('GP-004',{reason:'marked by mistake'})");must(d.r,'clear gate out');
+    await lbl('afnan',assertSucceeds(replay(d.pre,d.ch,'afnan')));
+    for(const w of others(OWN).concat(['qa','anon']))await lbl('denied '+w,assertFails(replay(d.pre,retarget(d.ch,'afnan',w),w)));});
+  await t('G2: the REAL gpxAddPhoto (flag on) - the app writes only the photos list: accepted for every signed-in person, one at a time, refused for QA and signed-out',async()=>{
+    const a=mkX('uzaib',{settings:{extraPhotos:true}});
+    const d=await drive(a,"gpxAddPhoto('GP-004',"+J(IMG)+")");must(d.r,'add photo');
+    if(J(Object.keys(d.ch[0].data))!==J(['photos']))throw new Error('the writer wrote more than photos: '+J(Object.keys(d.ch[0].data)));
+    await same(d.pre,d.ch,ALL,'gpxAddPhoto');
+    const six=mkX('abbas',{settings:{extraPhotos:true},passes:[GARM({photos:Array.from({length:5},(_,i)=>({url:'https://res.cloudinary.com/demo/image/upload/p'+i+'.jpg',at:NOW,by:'uzaib'}))})]});
+    const d6=await drive(six,"gpxAddPhoto('GP-004',"+J(IMG)+")");must(d6.r,'sixth photo');await same(d6.pre,d6.ch,ALL,'sixth photo');});
+  await t('G2: the REAL gpxRemovePhoto - as the app writes it (photos, updatedAt, updatedBy, rev+1, log): accepted for Abbas, Mustafa, Afnan, Ammar; refused for everyone else',async()=>{
+    const U1='https://res.cloudinary.com/demo/image/upload/v1/a.jpg',U2='https://res.cloudinary.com/demo/image/upload/v1/b.jpg';
+    for(const w of MGR){
+      const a=mkX(w,{settings:{extraPhotos:true},passes:[GARM({photos:[{url:U1,at:NOW,by:'uzaib'},{url:U2,at:NOW,by:'uzaib'}]})]});
+      const d=await drive(a,"gpxRemovePhoto('GP-004',"+J(U1)+",{reason:'wrong pass'})");must(d.r,'remove photo as '+w);
+      await lbl('remove as '+w,assertSucceeds(replay(d.pre,d.ch,w)));
+      if(w==='abbas')for(const o of others(MGR).concat(['qa','anon']))await lbl('denied '+o,assertFails(replay(d.pre,JSON.parse(J(d.ch).split('Abbas').join(o==='qa'||o==='anon'?'Claude':o[0].toUpperCase()+o.slice(1))),o)));}});
+  await t('G2: the REAL gppSaveSettings with the four extras - mustafa / afnan / ammar accepted (create and a later change), everyone else refused',async()=>{
+    const a=mkX('mustafa');a.run("_gpp.settingsDoc=null;_gpp.settingsLoaded=true;");
+    const d=await drive(a,"gppSaveSettings(Object.assign({},gpcSettings({}).values,{extraQr:true,extraGateOut:true,extraPhotos:true,extraBarcode:true}),'turn the extras on')");must(d.r,'save settings');
+    const dd=d.ch.find(c=>c.path==='gp_settings/main');if(!dd||!dd.data.extraQr||!dd.data.extraBarcode)throw new Error('the four flags are not in the document the writer built: '+J(dd&&Object.keys(dd.data)));
+    await same(d.pre,d.ch,['afnan','ammar','mustafa'],'gppSaveSettings (create)');
+    const b=mkX('ammar',{settings:{extraQr:true}});b.run("_gpp.settingsDoc="+J(setWith({extraQr:true}))+";_gpp.settingsLoaded=true;");
+    const d2=await drive(b,"gppSaveSettings(Object.assign({},gpcSettings(_gpp.settingsDoc).values,{extraPhotos:true,extraQr:false}),'photos yes, qr no')");must(d2.r,'save settings 2');
+    await same(d2.pre,d2.ch,['afnan','ammar','mustafa'],'gppSaveSettings (change)');});
+  await t('G2: the REAL gpxFlags only read `true`: the document written by the real settings writer switches the real flags',async()=>{
+    const a=mkX('mustafa');a.run("_gpp.settingsDoc=null;_gpp.settingsLoaded=true;");
+    const r=await a.run("gppSaveSettings(Object.assign({},gpcSettings({}).values,{extraGateOut:true}),'gate out on')");must(r,'save');
+    if(J(a.run('gpxFlags()'))!==J({qr:false,gateOut:true,photos:false,barcode:false}))throw new Error('flags: '+J(a.run('gpxFlags()')));});
   // ===================================================================== Z. source invariants: every key a real writer sets is in the rules' create list
   await t('Z: every key the app\'s pass builders write is in the rules\' create list (gatepass.js form, fabric.js issue, the Stage 7 fields)',async()=>{
     const rules=fs.readFileSync(path.join(REPO,'firestore.rules'),'utf8');

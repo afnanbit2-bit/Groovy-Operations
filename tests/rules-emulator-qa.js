@@ -337,6 +337,8 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     'po_drafts','po_cut_jobs','cutting_masters','ph_standards','ph_settings','ph_article_instructions','po_marks',
     // 15 Oct 2026, QC reconciliation (QC3): same expectation for the two new QC collections.
     'po_qc_recon','po_qc_lots',
+    // 10 Dec 2026, Courier Performance settings (fulfillment_settings, added to main after this baseline): read by any signed-in user; the probe's junk write (doc id is not 'rows') is refused to everyone.
+    'fulfillment_settings',
     // 7 Dec 2026, Phase A (HRM): the staff directory. NOT the usual expectation: its read is
     // owners + Umair only (QA reads it through isQaRead, which this differential skips), so
     // the signed-in personas who may get + list are SD_READERS below and everyone else gets
