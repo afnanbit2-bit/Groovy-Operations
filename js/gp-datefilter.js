@@ -1,5 +1,5 @@
 /* Groovy Operations — gp-datefilter.js — Gate Pass: ONE shared date filter for Out now and Returns.
-   Plain global JS (no modules), loaded after js/gp-nav.js. Names `gpd` / `_gpd` / `GPD_`, CSS `.gpd-` (css/main.css block
+   Plain global JS (no modules), loaded after js/fabric.js (every call across files is at runtime behind typeof). Names `gpd` / `_gpd` / `GPD_`, CSS `.gpd-` (css/main.css block
    "gatepass-datefilter"), tokens only. No Urdu, no emoji, no native dialog, nothing stored: the choice lives in this file's
    memory for the session (it survives tab switches, not a reload). It only READS passes and returns and never writes.
 

@@ -230,7 +230,7 @@ module.exports=async function(){
     const src=read('js/gp-datefilter.js'),css=read('css/main.css'),idx=read('index.html'),sw=read('sw.js');
     s.ok('script tag in index.html (once)',(idx.match(/\/js\/gp-datefilter\.js\?v=/g)||[]).length===1);
     s.ok('precached in sw.js (once)',(sw.match(/'\/js\/gp-datefilter\.js'/g)||[]).length===1);
-    s.ok('the filter file loads after gp-nav.js and before fabric.js',idx.indexOf('gp-nav.js')<idx.indexOf('gp-datefilter.js')&&idx.indexOf('gp-datefilter.js')<idx.indexOf('fabric.js'));
+    s.ok('the filter file loads after fabric.js (the Stage 7 and 8 tag-order tests want gp-edit, gp-nav, gp-reports, fabric adjacent); every call across files is at runtime behind typeof',idx.indexOf('fabric.js')<idx.indexOf('gp-datefilter.js')&&idx.indexOf('gp-datefilter.js')<idx.indexOf('production.js'));
     s.ok('no toISOString().slice on a local date (PKT helpers only, one guarded fallback allowed)',(src.match(/toISOString\(\)\.slice/g)||[]).length<=1);
     s.ok('no emoji, no Urdu, no native dialog',!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(src)&&!/[؀-ۿ]/.test(src)&&!/\b(alert|confirm|prompt)\(/.test(src));
     const blk=css.slice(css.indexOf('gatepass-datefilter START'),css.indexOf('gatepass-datefilter END'));
