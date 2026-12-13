@@ -1516,6 +1516,39 @@ function _gpnFragment(kind){
   }
   return html;
 }
+
+// Gate Pass date filter (js/gp-datefilter.js): the REAL bar, caption, chip, error and empty state on Out now and Returns, over the real modules.
+function _gpdFragment(kind){
+  const day=n=>new Date(Date.now()+5*3600000-n*86400000).toISOString().slice(0,10);
+  const HOSTILE='<img src=x onerror=alert(1)>';
+  const LONG='Al-Mukarram Brothers Embroidery and Finishing Works (Private) Limited, Industrial Estate Phase Two';
+  const P=(id,dest,ago,o)=>Object.assign({id,dest,date:day(ago),gpType:'garments',gpReason:'process',expectReturn:true,totalUnits:120,ts:Date.now()-ago*86400000,article:'Straight Leg Raw Black 2K27',spec:'32 inch, wash 4',name:'Abbas',issuer:'Abbas',items:[{size:'M',bundles:[60,60],bundleCount:2,units:120}]},o||{});
+  const passes=[P('GP-101','Mill A',40,{expectedBack:day(33)}),P('GP-102','Mill A',12,{totalUnits:75}),P('GP-106',LONG,3,{qtyUnit:'m',totalUnits:60}),P('GP-107',HOSTILE,2,{article:HOSTILE+' with a very long article name that has to wrap inside its card on a phone'}),P('GP-108','Lima',0,{expectedBack:day(1)})];
+  const returns=[{id:'RET-1',gpNum:'GP-102',returnedQty:40,unit:'pcs',date:day(2),ts:Date.now()-2*86400000,receivedBy:'Abbas',status:'Partial',vendor:'Mill A',article:'Straight Leg',sentQty:75,cumulative:40},{id:'RET-2',gpNum:'GP-101',returnedQty:10,unit:'pcs',date:day(30),ts:Date.now()-30*86400000,receivedBy:'Abbas',status:'Partial',vendor:'Mill A',article:'Straight Leg',sentQty:120,cumulative:10}];
+  const app=loadApp({files:['js/gp-core.js','js/gatepass.js','js/gp-parties.js','js/gp-edit.js','js/gp-load.js','js/gp-nav.js','js/gp-datefilter.js'],currentPage:'gatepass',session:{uid:'u0',u:'abbas',name:'Abbas',role:'worker'},globals:{db:{},allPasses:passes,allReturns:returns,allGPEditRequests:[],allFabricIn:[],allFabricInventory:[],allFabricMovements:[],gpActiveTab:'out',gpPage:1,gpRowIdx:0,_posLoadFailed:[]}});
+  const need=(html,list)=>list.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the gate pass date filter fragment ("'+kind+'") lacks "'+x+'", so it would measure the wrong page');});
+  let html='';
+  if(kind==='out'||kind==='out-custom'||kind==='out-empty'){
+    if(kind==='out')app.run('window.gpdSet("out","7")');
+    else{
+      app.run('window.gpdSet("out","custom")');app.el('gpd-out-from');app.el('gpd-out-to');
+      if(kind==='out-custom'){app.el('gpd-out-from').value=day(15);app.el('gpd-out-to').value=day(1);app.run('window.gpdCustom("out")');app.el('gpd-out-from').value=day(1);app.el('gpd-out-to').value=day(5);app.run('window.gpdCustom("out")');}
+      else{app.el('gpd-out-from').value=day(25);app.el('gpd-out-to').value=day(20);app.run('window.gpdCustom("out")');}
+    }
+    html='<div id="gp-tab-content"><div class="gpn-wrap"><div class="gpn-sect-head"><h2 class="gpn-h2">Out now</h2></div><div id="gpn-out-body">'+app.run('gpnOutBodyHtml()')+'</div></div></div>';
+    need(html,kind==='out'?['gpd-chip','Showing','badge always counts','Record return']:kind==='out-custom'?['gpd-err','is after To','gpd-out-from','gpd-chip']:['No passes in this range','Clear the date filter','gpd-out-from']);
+  }else{
+    app.run('window.gpdSet("ret","custom")');app.el('gpd-ret-from');app.el('gpd-ret-to');
+    if(kind==='ret'){app.el('gpd-ret-from').value=day(15);app.el('gpd-ret-to').value=day(0);}
+    else{app.el('gpd-ret-from').value=day(25);app.el('gpd-ret-to').value=day(20);}
+    app.run('window.gpdCustom("ret")');
+    app.el('gp-outstanding');app.el('ret-list-body');
+    app.run('_gpRenderOutstandingList();renderReturnsList()');
+    html='<div id="gp-tab-content"><div class="card gpd-card">'+app.run('gpdBarHtml("ret",gpdRetCaption())')+'</div><div class="card"><div class="card-title">Outstanding · awaiting return</div><div id="gp-outstanding">'+app.el('gp-outstanding').innerHTML+'</div></div><div class="card"><div class="card-title">Returns history</div><div id="ret-list-body">'+app.el('ret-list-body').innerHTML+'</div></div></div>';
+    need(html,kind==='ret'?['gpd-chip','Outstanding:','Returns history:','gpd-ret-from','Record return'.slice(0,0)+'RET-1']:['No passes in this range','No returns in this range','Clear the date filter']);
+  }
+  return html;
+}
 const FRAGMENTS={
   'gate pass parties — the directory (derived, saved, inactive, customer, overdue, a hostile and a very long name)':()=>_gppFragment('list'),
   'gate pass parties — a failed read is named (and the derived list stays)':()=>_gppFragment('error'),
@@ -1532,6 +1565,12 @@ const FRAGMENTS={
   'gate pass nav — the pass detail as Uzaib (request buttons only)':()=>_gpnFragment('detail-uzaib'),
   'gate pass nav — the New pass form (done panel, party hints, unit, transport open, sticky submit)':()=>_gpnFragment('form'),
   'gate pass nav — All passes with removable filter chips':()=>_gpnFragment('registry'),
+  // Gate Pass date filter (js/gp-datefilter.js) on Out now and Returns.
+  'gate pass date filter — Out now, Last 7 days (caption, removable chip, hostile and very long names)':()=>_gpdFragment('out'),
+  'gate pass date filter — Out now, Custom with an error message':()=>_gpdFragment('out-custom'),
+  'gate pass date filter — Out now, an empty range with Clear':()=>_gpdFragment('out-empty'),
+  'gate pass date filter — Returns, Custom range (caption over both lists)':()=>_gpdFragment('ret'),
+  'gate pass date filter — Returns, an empty range in both lists':()=>_gpdFragment('ret-empty'),
   // Courier Performance > Settings (js/fulfillment.js): both lists with an active, an archived, a brand-new and a long-named row, and the
   // inline "Delete this row?" strip armed on one. The REAL _renderFulfillSettings over the real working-copy handlers.
   'courier performance — the Settings tab (rows, archived, delete confirm, preview)':()=>{

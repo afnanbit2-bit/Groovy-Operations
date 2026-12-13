@@ -449,6 +449,36 @@ function DRIVE(){
             }
             window.gpnFindClear();
           }
+          // Gate Pass date filter (js/gp-datefilter.js) at 390px: on Returns always (the bar is always drawn), on Out now when something is out.
+          var gdCheck=async function(tag,key){
+            var bar=document.getElementById('gpd-bar-'+key);
+            if(!bar){gn.push(tag+': the date filter bar is not drawn');return;}
+            var chk=function(where){
+              var br=document.getElementById('gpd-bar-'+key).getBoundingClientRect();
+              if(br.left<-0.5||br.right>innerWidth+0.5)gn.push(tag+' ('+where+'): the date filter runs off the screen ('+Math.round(br.left)+'..'+Math.round(br.right)+')');
+              [].slice.call(document.querySelectorAll('#gpd-bar-'+key+' .gpd-btn, #gpd-bar-'+key+' .gpd-chip, #gpd-bar-'+key+' .gpd-input')).forEach(function(b){
+                var r=b.getBoundingClientRect();
+                if(r.height<39.5)gn.push(tag+' ('+where+'): '+(b.textContent||b.id||b.className).trim().slice(0,24)+' is '+Math.round(r.height)+'px tall (needs 40)');
+                if(r.left<-0.5||r.right>innerWidth+0.5)gn.push(tag+' ('+where+'): '+(b.textContent||b.id).trim().slice(0,24)+' is off the screen');
+                var h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+                if(r.width>0&&(!h||(h!==b&&!b.contains(h)&&!(h.closest&&h.closest('label')&&b.tagName==='INPUT'))))gn.push(tag+' ('+where+'): '+(b.textContent||b.id).trim().slice(0,24)+' is covered by '+(h&&(h.id||h.className)));
+              });
+              if(document.documentElement.scrollWidth>innerWidth+1)gn.push(tag+' ('+where+'): the page scrolls sideways');
+            };
+            chk('idle');
+            window.gpdSet(key,'custom');await wait(250);
+            if(!document.getElementById('gpd-'+key+'-from')||!document.getElementById('gpd-'+key+'-to'))gn.push(tag+': Custom drew no From / To inputs');
+            chk('custom');
+            window.gpdSet(key,'7');await wait(250);
+            if(!document.querySelector('#gpd-bar-'+key+' .gpd-chip'))gn.push(tag+': Last 7 days drew no removable chip');
+            chk('last 7 days');
+            probe().forEach(function(x){gn.push(tag+': '+x);});
+            var ch=document.querySelector('#gpd-bar-'+key+' .gpd-chip');if(ch){ch.click();await wait(250);if(document.querySelector('#gpd-bar-'+key+' .gpd-chip'))gn.push(tag+': the chip did not remove the filter');}
+          };
+          if(document.getElementById('gpd-bar-out'))await gdCheck('out now date filter','out');
+          document.getElementById('gptab-returns').click();await wait(700);
+          await gdCheck('returns date filter','ret');
+          if(typeof window.gpdClear==='function'){window.gpdClear('out');window.gpdClear('ret');}
           document.getElementById('gptab-outward').click();await wait(700);
           if(!document.getElementById('gp-article'))gn.push('the New pass form did not draw');
           else{

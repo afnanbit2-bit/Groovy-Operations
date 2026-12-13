@@ -552,7 +552,7 @@ function renderOutward(){
 }
 
 function renderReturnsTab(){
-  return`<div class="card"><div class="card-title">Outstanding · awaiting return</div>
+  return`${typeof gpdRetHost==='function'?gpdRetHost():''}<div class="card"><div class="card-title">Outstanding · awaiting return</div>
     <div style="font-size:13px;color:var(--muted);line-height:1.5;margin-bottom:12px">A pass sent <b>For process</b> (wash / dye / stitch) or a returnable item stays open until it's fully back — it can return in <b>several partial loads across days</b>. Tap one to record a load.</div>
     <div class="field" style="margin-bottom:12px"><label>Find by GP number</label><input id="ret-gp-find" placeholder="e.g. GP-124" oninput="window.gpFindReturn(this.value)"></div>
     <div id="gp-outstanding"></div>
@@ -567,13 +567,15 @@ function renderReturnsTab(){
   <div class="card"><div class="card-title">Returns history</div><div id="ret-list-body"></div></div>
   <div style="height:80px"></div>`;
 }
-function _gpRenderOutstanding(){_gpRenderOutstandingList();_gpRenderNotOut();_gpRenderNotTracked();}
+function _gpRenderOutstanding(){_gpRenderOutstandingList();_gpRenderNotOut();_gpRenderNotTracked();if(typeof gpdRetCaptionPaint==='function')gpdRetCaptionPaint();}
 function _gpRenderOutstandingList(){
   const host=document.getElementById('gp-outstanding');if(!host)return;
   const failed=_gpLoadFailedNames(['gatepasses','returns']);
   if(failed.length){host.innerHTML=_gpLoadErrorHtml(failed);return;}
-  const all=allPasses.filter(_gpIsOutstanding).sort((a,b)=>(a.ts||0)-(b.ts||0));
-  if(!all.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">Nothing outstanding: every pass that expects a return is back.</div>';return;}
+  const every=allPasses.filter(_gpIsOutstanding).sort((a,b)=>(a.ts||0)-(b.ts||0));
+  const all=typeof gpdFilter==='function'?gpdFilter('ret',every,p=>p.date):every;   // date filter (js/gp-datefilter.js): the day the pass went out
+  if(!every.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">Nothing outstanding: every pass that expects a return is back.</div>';return;}
+  if(!all.length){host.innerHTML=typeof gpdEmptyHtml==='function'?gpdEmptyHtml('ret','No passes in this range'):'<div class="empty" style="padding:16px;text-align:center">No passes in this range.</div>';return;}
   const open=all.filter(p=>_gpRetMatches(p,_gpRetFind));
   if(!open.length){host.innerHTML='<div class="empty" style="padding:16px;text-align:center">No pass matches “'+_gpEsc(String(_gpRetFind||'').trim())+'”.</div>';return;}
   host.innerHTML=open.slice(0,_gpOutMax).map(p=>{
@@ -1489,7 +1491,9 @@ function renderReturnsList(){
   const failed=_gpLoadFailedNames(['returns']);
   if(failed.length){body.innerHTML=_gpLoadErrorHtml(failed);return;}
   if(!allReturns.length){body.innerHTML='<div class="empty">No returns yet.</div>';return;}
-  const sortedAll=[...allReturns].sort((a,b)=>(b.ts||0)-(a.ts||0));
+  const sortedEvery=[...allReturns].sort((a,b)=>(b.ts||0)-(a.ts||0));
+  const sortedAll=typeof gpdFilter==='function'?gpdFilter('ret',sortedEvery,gpdRetDay):sortedEvery;   // date filter: the day the return was recorded
+  if(!sortedAll.length){body.innerHTML=typeof gpdEmptyHtml==='function'?gpdEmptyHtml('ret','No returns in this range'):'<div class="empty">No returns in this range.</div>';return;}
   const sorted=sortedAll.slice(0,_gpRetMax);   // Stage 5: 50 rows, then "Show more"
   const owner=_gpIsOwnerUser();
   const chip=(t,tone)=>`<span class="gp-ret-chip" style="display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;background:${tone==='bad'?'var(--accent-urgent-soft)':'var(--surface-2)'};color:${tone==='bad'?'var(--accent-urgent)':'var(--muted)'}">${t}</span>`;

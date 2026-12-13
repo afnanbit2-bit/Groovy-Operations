@@ -6993,6 +6993,27 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 }
 @media (prefers-reduced-motion:no-preference){.gpn-tab,.gpn-fchip{transition:background .15s,border-color .15s}}
 /* gatepass-nav END */
+/* gatepass-datefilter START — Gate Pass date filter (js/gp-datefilter.js) on Out now and Returns; classes .gpd-, tokens only */
+.gpd-card{padding:12px 14px}
+.gpd-bar{min-width:0;margin:0 0 10px}
+.gpd-card .gpd-bar{margin:0}
+.gpd-lab{font-size:13px;font-weight:700;color:var(--text);margin-bottom:6px;line-height:1.4}
+.gpd-presets{display:flex;gap:6px;flex-wrap:wrap}
+.gpd-btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:6px 13px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer;max-width:100%}
+.gpd-btn.on{background:var(--dark);color:var(--on-dark);border-color:var(--dark)}
+.gpd-dates{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.gpd-field{display:flex;flex-direction:column;gap:3px;font-size:13px;font-weight:600;color:var(--text);flex:1 1 140px;min-width:0}
+.gpd-input{min-height:40px;width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit;font-size:14px;box-sizing:border-box}
+.gpd-err{margin-top:8px;padding:9px 12px;border-radius:9px;background:var(--accent-urgent-soft);color:var(--accent-urgent);font-weight:600;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.gpd-chiprow{margin-top:8px}
+.gpd-chip{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:6px 8px 6px 13px;border:1px solid var(--dark);border-radius:999px;background:var(--soft);color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer;max-width:100%;text-align:left}
+.gpd-chip span:first-child{min-width:0;overflow-wrap:anywhere}
+.gpd-x{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--dark);color:var(--on-dark);font-size:16px;line-height:1;flex:0 0 auto}
+.gpd-cap{margin-top:8px;font-size:13px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}
+.gpd-cap:empty{display:none}
+.gpd-empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:18px 12px;text-align:center;color:var(--muted);font-size:14px}
+@media (max-width:600px){.gpd-presets .gpd-btn{flex:1 1 auto}.gpd-field{flex:1 1 100%}}
+/* gatepass-datefilter END */
 /* gatepass-extras START — Gate Pass Stage 10 (gate-out, photos, settings tick boxes); classes .gpx-, tokens only */
 .gpx-sec{margin:14px 0}
 .gpx-h3{font-size:13px;font-weight:700;margin:0 0 8px;color:var(--text)}

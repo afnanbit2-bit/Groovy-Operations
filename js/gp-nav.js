@@ -198,7 +198,9 @@ function gpnOutBodyHtml() {
   const ls = _gpnLoadState();
   if (ls.state === 'error') return typeof _gpLoadErrorHtml === 'function' ? _gpLoadErrorHtml(ls.names) : '<div class="gpn-alert" role="alert">Could not read ' + _gpnEsc(ls.names.join(' and ')) + '.</div>';
   if (ls.state === 'loading') return '<div class="gpn-note" role="status">Loading gate passes…</div>';
-  const all = gpnOutList();
+  const every = gpnOutList();      // the true overall list: the tab badge always counts this
+  // Date filter (js/gp-datefilter.js): by the day the pass went out. Totals, chips and the overdue count follow the filtered rows.
+  const all = typeof gpdFilter === 'function' ? gpdFilter('out', every, r => r.p.date) : every;
   const rows = gpnOutFilter(all, { party: _gpn.outParty, process: _gpn.outProcess, overdueOnly: _gpn.outOverdue });
   const overdue = all.filter(r => r.st.key === 'overdue').length;
   // chips: most-out parties and the processes present
@@ -208,7 +210,9 @@ function gpnOutBodyHtml() {
   const pk = Object.keys(byParty).sort((a, b) => byParty[b] - byParty[a]).slice(0, 8);
   const procs = {}; all.forEach(r => { if (r.process) procs[r.process] = (procs[r.process] || 0) + 1; });
   const chip = (on, label, fn) => '<button type="button" class="gpn-fchip' + (on ? ' on' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" onclick="' + fn + '">' + _gpnEsc(label) + '</button>';
-  let h = '<div class="gpn-summary"><div class="gpn-sum-main"><span class="gpn-sum-n">' + all.length + '</span> pass' + (all.length === 1 ? '' : 'es') + ' out · '
+  const dbar = (typeof gpdBarHtml === 'function' && every.length) ? gpdBarHtml('out', typeof gpdOutCaption === 'function' ? gpdOutCaption(rows.length, every.length) : '') : '';
+  if (every.length && !all.length && typeof gpdEmptyHtml === 'function') return dbar + gpdEmptyHtml('out', 'No passes in this range');
+  let h = dbar + '<div class="gpn-summary"><div class="gpn-sum-main"><span class="gpn-sum-n">' + all.length + '</span> pass' + (all.length === 1 ? '' : 'es') + ' out · '
     + _gpnEsc(_gpnUnitText(gpnOutTotals(all))) + ' still to come back</div>'
     + (overdue ? '<div class="gpn-sum-bad">' + gpnIcon('alert', 16) + '<span>' + overdue + ' overdue</span></div>' : '') + '</div>';
   if (all.length) {
@@ -218,7 +222,7 @@ function gpnOutBodyHtml() {
       + pk.map(k => chip(_gpn.outParty === k, partyLabel(k) + ' (' + byParty[k] + ')', 'window.gpnOutSet(\'party\',\'' + _gpnSid(k) + '\')')).join('')
       + Object.keys(procs).map(k => chip(_gpn.outProcess === k, k + ' (' + procs[k] + ')', 'window.gpnOutSet(\'process\',\'' + _gpnSid(k) + '\')')).join('') + '</div>';
   }
-  if (!all.length) return h + '<div class="gpn-empty">Nothing is out. Every pass that expects a return is back.</div>';
+  if (!every.length) return h + '<div class="gpn-empty">Nothing is out. Every pass that expects a return is back.</div>';
   if (!rows.length) return h + '<div class="gpn-empty">No pass matches these filters.</div>';
   h += '<div class="gpn-list">' + rows.slice(0, _gpn.outMax).map(gpnOutRowHtml).join('') + '</div>';
   if (rows.length > _gpn.outMax) h += '<div class="gpn-more"><button type="button" class="gpn-btn" onclick="window.gpnOutMore()"><span>Show more (' + (rows.length - _gpn.outMax) + ' more of ' + rows.length + ')</span></button></div>';
