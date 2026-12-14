@@ -2764,6 +2764,47 @@ window.fabIssueUseFull=function(code){
   window.fabIssueSetUse(code);
 };
 
+// ── The issue commit (extracted from submitFabricIssue, behaviour unchanged) ──
+// Builds the gate-pass record and takes every fabric's rolls (and the rib) plus the minted GP number in ONE
+// _fabInvUpsert transaction. input = everything submitFabricIssue worked out from the screen:
+//   {po, articleName, articleCode, dest, date, groups:[{key,stock,rolls,weight,..}], primary (groups[0].stock),
+//    rollCodes, fabUnit, fabQty, partialUse, partialRolls, fabrics, ribStock, ribCodes, ribData, sizeBreakdown,
+//    cutQty, totalBundles, avgConsumption, consumptionUnit, cutMaster,
+//    txReads, txWrites}   // optional passthrough to _fabInvUpsert: extra LIVE reads / writes in the same commit
+// Returns {gpId, payload, article}. Errors propagate unchanged (the engine's fabric/rolls-unavailable etc.).
+async function fabIssueCommit(input){
+  const{po,articleName,articleCode,dest,date,groups,primary,rollCodes,fabUnit,fabQty,partialUse,partialRolls,fabrics,ribStock,ribCodes,ribData,sizeBreakdown,cutQty,totalBundles,avgConsumption,consumptionUnit,cutMaster,txReads,txWrites}=input;
+  const article=fabrics.length>1?fabrics.map(f=>`${f.fabType} ${f.gsm||0}gsm ${f.color}`).join(' + '):`${primary.fabType} ${primary.gsm||0}gsm ${primary.color}`;
+  // The gate pass IS the fabric-issue registry record. Top-level fabric* keep
+  // the PRIMARY (first) fabric for back-compat; fabricQty/fabricUsed are the
+  // TOTAL across all fabrics; the full per-fabric split lives in `fabrics`.
+  const buildPass=(n,gpId)=>({id:gpId,ts:Date.now(),name:session.name,issuer:session.name,article,articleName,articleCode,spec:`PO ${po} · ${articleCode||articleName} · ${rollCodes.length} rolls${fabrics.length>1?` · ${fabrics.length} fabrics`:''}`,dest,date,gpType:'fabric',poId:po,fabricUnit:fabUnit,fabricQty:fabQty,fabricUsed:fabQty,rollsCount:rollCodes.length,rollCodes,fabricType:primary.fabType,fabricGsm:primary.gsm,fabricColor:primary.color,inventoryKey:primary._id,fabrics,fabricCount:fabrics.length,sizeBreakdown,cutQty,plannedQty:cutQty,totalBundles,avgConsumption,consumptionUnit,cutMaster,partialRolls,partialCount:partialRolls.length,...ribData,boras:'0',items:[],totalUnits:cutQty,totalWeight:_fabUnitNorm(fabUnit)==='kg'?fabQty:0,totalLength:_fabUnitNorm(fabUnit)==='m'?fabQty:0});
+  // ONE transaction for the whole issue (and for its GP NUMBER — see mintDoc below): every fabric combo's roll take, the
+  // matching rib and the gate-pass doc commit together or not at all. The first
+  // combo is the engine's own bucket and carries the gate pass (mintDoc);
+  // the others ride in moreBuckets. A roll that is gone from ANY of them aborts
+  // everything — nothing is consumed, no pass is written — and the error names
+  // every roll that was unavailable. (tolerateMissing is never used on an issue.)
+  const buckets=groups.map(g=>({fabType:g.stock.fabType,gsm:g.stock.gsm,color:g.stock.color,unit:g.stock.unit||fabUnit,removeRollCodes:g.rolls.map(r=>r.rollCode),partialUse,reservePO:po,note:`Issued to factory for ${po} by ${session.name}`}));
+  // The rib is one more bucket — unless it is the SAME inventory doc as a fabric
+  // above (then its rolls simply join that bucket: one doc can only be read once).
+  if(ribStock&&ribCodes.length){
+    const ribHit=buckets.find(b=>_fabInvKey(b.fabType,b.gsm,b.color)===_fabInvKey(ribStock.fabType,ribStock.gsm,ribStock.color));
+    if(ribHit)ribHit.removeRollCodes=[...new Set([...ribHit.removeRollCodes,...ribCodes])];
+    else buckets.push({fabType:ribStock.fabType,gsm:ribStock.gsm,color:ribStock.color,unit:ribStock.unit||'kg',removeRollCodes:ribCodes,reservePO:po,note:`Rib issued with ${article} for ${po}`});
+  }
+  const [mainBucket,...moreBuckets]=buckets;
+  // The GP number is minted INSIDE that transaction (mintDoc → mintNextIdInTx,
+  // js/shared.js), floored at the highest GP on file: a roll that is gone, a
+  // refused write or no connection leaves counters/main exactly as it was. It
+  // used to come from getNextId('gatepasses') first, which burned a number on
+  // every refused issue.
+  const floor=await _gpFloorNow();
+  const done=await _fabInvUpsert({...mainBucket,moreBuckets,sourceCol:'gatepasses',mintDoc:{field:'gatepasses',collection:'gatepasses',floor,idFor:_gpIdFor,build:buildPass},txReads,txWrites});
+  const gpId=done.minted.id,payload=done.minted.record;
+  return{gpId,payload,article};
+}
+
 window.submitFabricIssue=async function(){
   const po=(document.getElementById('fab-iss-po')?.value||'').trim();
   const articleName=(document.getElementById('fab-iss-article')?.value||'').trim();
@@ -2814,34 +2855,7 @@ window.submitFabricIssue=async function(){
   const ribData=ribStock?{ribType:ribStock.fabType,ribGsm:ribStock.gsm||0,ribColor:ribStock.color,ribRollCodes:ribCodes,ribRolls:ribCodes.length,ribWeight,ribPct}:{};
   if(!_fabBusyStart('Issuing fabric…'))return;
   try{
-    const article=fabrics.length>1?fabrics.map(f=>`${f.fabType} ${f.gsm||0}gsm ${f.color}`).join(' + '):`${primary.fabType} ${primary.gsm||0}gsm ${primary.color}`;
-    // The gate pass IS the fabric-issue registry record. Top-level fabric* keep
-    // the PRIMARY (first) fabric for back-compat; fabricQty/fabricUsed are the
-    // TOTAL across all fabrics; the full per-fabric split lives in `fabrics`.
-    const buildPass=(n,gpId)=>({id:gpId,ts:Date.now(),name:session.name,issuer:session.name,article,articleName,articleCode,spec:`PO ${po} · ${articleCode||articleName} · ${rollCodes.length} rolls${fabrics.length>1?` · ${fabrics.length} fabrics`:''}`,dest,date,gpType:'fabric',poId:po,fabricUnit:fabUnit,fabricQty:fabQty,fabricUsed:fabQty,rollsCount:rollCodes.length,rollCodes,fabricType:primary.fabType,fabricGsm:primary.gsm,fabricColor:primary.color,inventoryKey:primary._id,fabrics,fabricCount:fabrics.length,sizeBreakdown,cutQty,plannedQty:cutQty,totalBundles,avgConsumption,consumptionUnit,cutMaster,partialRolls,partialCount:partialRolls.length,...ribData,boras:'0',items:[],totalUnits:cutQty,totalWeight:_fabUnitNorm(fabUnit)==='kg'?fabQty:0,totalLength:_fabUnitNorm(fabUnit)==='m'?fabQty:0});
-    // ONE transaction for the whole issue (and for its GP NUMBER — see mintDoc below): every fabric combo's roll take, the
-    // matching rib and the gate-pass doc commit together or not at all. The first
-    // combo is the engine's own bucket and carries the gate pass (mintDoc);
-    // the others ride in moreBuckets. A roll that is gone from ANY of them aborts
-    // everything — nothing is consumed, no pass is written — and the error names
-    // every roll that was unavailable. (tolerateMissing is never used on an issue.)
-    const buckets=groups.map(g=>({fabType:g.stock.fabType,gsm:g.stock.gsm,color:g.stock.color,unit:g.stock.unit||fabUnit,removeRollCodes:g.rolls.map(r=>r.rollCode),partialUse,reservePO:po,note:`Issued to factory for ${po} by ${session.name}`}));
-    // The rib is one more bucket — unless it is the SAME inventory doc as a fabric
-    // above (then its rolls simply join that bucket: one doc can only be read once).
-    if(ribStock&&ribCodes.length){
-      const ribHit=buckets.find(b=>_fabInvKey(b.fabType,b.gsm,b.color)===_fabInvKey(ribStock.fabType,ribStock.gsm,ribStock.color));
-      if(ribHit)ribHit.removeRollCodes=[...new Set([...ribHit.removeRollCodes,...ribCodes])];
-      else buckets.push({fabType:ribStock.fabType,gsm:ribStock.gsm,color:ribStock.color,unit:ribStock.unit||'kg',removeRollCodes:ribCodes,reservePO:po,note:`Rib issued with ${article} for ${po}`});
-    }
-    const [mainBucket,...moreBuckets]=buckets;
-    // The GP number is minted INSIDE that transaction (mintDoc → mintNextIdInTx,
-    // js/shared.js), floored at the highest GP on file: a roll that is gone, a
-    // refused write or no connection leaves counters/main exactly as it was. It
-    // used to come from getNextId('gatepasses') first, which burned a number on
-    // every refused issue.
-    const floor=await _gpFloorNow();
-    const done=await _fabInvUpsert({...mainBucket,moreBuckets,sourceCol:'gatepasses',mintDoc:{field:'gatepasses',collection:'gatepasses',floor,idFor:_gpIdFor,build:buildPass}});
-    const gpId=done.minted.id,payload=done.minted.record;
+    const{gpId,payload,article}=await fabIssueCommit({po,articleName,articleCode,dest,date,groups,primary,rollCodes,fabUnit,fabQty,partialUse,partialRolls,fabrics,ribStock,ribCodes,ribData,sizeBreakdown,cutQty,totalBundles,avgConsumption,consumptionUnit,cutMaster});
     await logActivity('Fabric issued',`${gpId} — ${rollCodes.length} rolls of ${article} to factory for ${po}${cutQty?` · cut ${cutQty} pcs / ${totalBundles} bundles`:''}${partialRolls.length?` · ${partialRolls.length} partial (roll kept in stock)`:''}${ribCodes.length?` · rib ${ribWeight}kg`:''} by ${session.name}`);
     // The issue is what tells the Embellishment Department a job is coming:
     // which PO, which fabric, which article and the planned cut per size. It

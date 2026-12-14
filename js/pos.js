@@ -1744,6 +1744,119 @@ function _poCutBlocked(po,c,live){
   if(c.state==='range')return{error:true,msg:`${c.total} pcs is outside the ${c.rng.min}–${c.rng.max} allowed for ${c.qty} ordered (${poCutPct(c.gate)}). An owner or Mustafa can approve a variance from the PO page. Nothing was saved.`};
   return{error:true,msg:`${po.id} could not be found — nothing was saved.`};
 }
+// ── The cut commit (extracted from markCuttingDone, behaviour unchanged) ──
+// Step 3 (the optional fabric deduction, OUTSIDE the transaction) then step 4 (ONE transaction: the bundles, the
+// bundle counter and the PO). input: {fbKey, po, actual, pend, cutWt, cutRolls, reuse, consume, extraPo, history}
+//   actual/pend/cutWt/cutRolls: copies taken by the caller; reuse: bundle ids already on file for this PO (or null);
+//   consume: {mode:'inventory', stockKey, rolls} (today's path: deduct the picked rolls with tolerateMissing) or
+//            {mode:'recorded', consumed} (no engine call; stamps `fabricConsumed` from `consumed`);
+//   extraPo: extra keys merged into the PO update (legacy passes none); history: {id,data} -> one extra tx.set to
+//            pos/{fbKey}/history/{id} in the same transaction (legacy passes none).
+// Returns {ok:true, ids, usedOverride, total, fabricFail, consumedFromInv} or {blocked, live} (nothing written).
+// A thrown error propagates exactly as it did out of markCuttingDone (the caller's catch words it).
+async function poCutCommit(input){
+  const{fbKey,po,actual,pend,cutWt,cutRolls,reuse,consume,extraPo,history}=input;
+  const SZ=['XS','S','M','L','XL','2XL'];
+  const poRef=doc(db,'pos',fbKey);
+  const stockKey=consume&&consume.mode==='inventory'?(consume.stockKey||''):'';
+  const _cutFabRolls=consume&&consume.mode==='inventory'?(consume.rolls||[]):[];
+    // 3. Fabric inventory consumption (optional) — once per PO and roll set.
+    let consumedFromInv=null,fabricFail=null;
+    if(consume&&consume.mode==='recorded'){
+      // flow:2 — the rolls were taken at fabric issue; this commit only records what was consumed. No engine call.
+      consumedFromInv=consume.consumed||null;
+    }else if(stockKey&&_cutFabRolls.length){
+      const stock=allFabricInventory.find(s=>s._id===stockKey);
+      if(stock){
+        const rollCodes=_cutFabRolls.map(r=>r.rollCode);
+        const sig=stockKey+'|'+rollCodes.slice().sort().join(',');
+        const prior=_poCutFabDone[fbKey];
+        if(prior&&prior.sig===sig){consumedFromInv=prior.consumed;fabricFail=prior.fail;}   // a retry — already deducted
+        else{
+          // OPTIONAL, and never allowed to block or corrupt cutting-done: a roll
+          // that is no longer issuable is reported and recorded on the PO, and the
+          // cut is saved regardless. tolerateMissing keeps the engine's old
+          // skip-a-missing-roll behaviour (the engine may abort by default);
+          // the catch covers an engine that throws anyway. Nothing has been
+          // written to the bundles or the PO at this point, so a failure here
+          // can neither leave bundles behind nor make a retry duplicate them.
+          try{
+            const res=await _fabInvUpsert({fabType:stock.fabType,gsm:stock.gsm,color:stock.color,unit:stock.unit||'kg',removeRollCodes:rollCodes,note:`Consumed for PO ${po.id} cutting`,sourceCol:'pos',sourceId:po.id,tolerateMissing:true});
+            // With tolerateMissing the engine reports the rolls it did NOT take in
+            // res.skipped. Only the rolls really deducted are recorded as consumed;
+            // the skipped ones are reported and recorded as a failure.
+            const skipped=((res&&res.skipped)||[]).map(x=>typeof x==='string'?x:String((x&&(x.rollCode||x.code))||x));
+            const taken=_cutFabRolls.filter(r=>skipped.indexOf(r.rollCode)<0);
+            if(taken.length)consumedFromInv={fabType:stock.fabType,gsm:stock.gsm,color:stock.color,rollCodes:taken.map(r=>r.rollCode),qty:taken.reduce((s,r)=>s+r.weight,0)};
+            if(skipped.length)fabricFail={rollCodes:skipped,partial:taken.length>0,error:`${skipped.length} roll${skipped.length!==1?'s':''} not deducted (${skipped.join(', ')}) — no longer issuable`,code:'fabric/rolls-skipped'};
+            _poCutFabDone[fbKey]={sig,consumed:consumedFromInv,fail:fabricFail};
+          }catch(fe){
+            fabricFail={rollCodes,error:String((fe&&fe.message)||fe).slice(0,200),code:String((fe&&fe.code)||'')};
+          }
+        }
+      }
+    }
+    // 4. ONE transaction: the bundles, the counter and the PO.
+    const nowMs=Date.now(),nowISO=new Date(nowMs).toISOString(),day=_poCutPktDay(nowMs);
+    const cutUnits=SZ.reduce((a,s)=>a+(parseInt(actual[s])||0),0);
+    const cutAvg=cutWt>0&&cutUnits>0?Math.round(cutWt*1000/cutUnits)+'g':'';
+    const ctrRef=doc(db,'counters','main');
+    const bidOf=n=>'B-'+String(n).padStart(4,'0');
+    const out=await runTransaction(db,async tx=>{
+      // Every read first (a transaction refuses a read after a write).
+      const ps=await tx.get(poRef);
+      const lv=ps.exists()?ps.data():null;
+      // WP1: the Settings cut gate, read live here (reads before writes). A failed read = null = the fixed default.
+      let sraw=null;
+      try{const ss=await tx.get(doc(db,'ph_settings','main'));sraw=ss.exists()?(ss.data()||{}):{};}catch(e){sraw=null;}
+      const c=poCutLiveCheck(lv);
+      if(c.state!=='ok')return{blocked:c,live:lv};
+      // The typed numbers, again, here: this is the authority (an override opens
+      // the 70–130% window, never this).
+      const bad=poCutInputProblem(actual,pend);
+      if(bad)return{blocked:{state:'input',msg:bad},live:lv};
+      // The gate is judged on the LIVE order quantity and the LIVE override.
+      const total=SZ.reduce((a,s)=>a+(parseInt(actual[s])||0),0);
+      const gate=poCutGateFor(lv,sraw),rng=poCutRange(lv.qty||0,gate),std=poCutRange(lv.qty||0,poCutGateFrom(sraw));
+      if(total<rng.min||total>rng.max)return{blocked:{state:'range',rng,gate,total,qty:lv.qty||0},live:lv};
+      const usedOverride=total<std.min||total>std.max;
+      let ids,nums=[],cs=null,cur=0;
+      if(reuse){ids=reuse.slice();}
+      else{
+        cs=await tx.get(ctrRef);
+        cur=cs.exists()?(Number(cs.data().bundles)||0):0;
+        let n=cur,probes=0;
+        while(nums.length<pend.length){
+          n++;
+          if(++probes>pend.length+_PO_CUT_PROBE_MAX)throw new Error('No free bundle numbers after B-'+String(cur).padStart(4,'0')+' — the bundle counter needs an owner\'s attention. Nothing was saved.');
+          const bs=await tx.get(doc(db,'bundles',bidOf(n)));
+          if(!bs.exists())nums.push(n);
+        }
+        ids=nums.map(bidOf);
+      }
+      // Then every write.
+      if(!reuse){
+        pend.forEach((b,i)=>tx.set(doc(db,'bundles',ids[i]),{bundleId:ids[i],bundleNumber:nums[i],poId:po.id,size:b.size,units:b.units,stage:'cutting',bundlingDone:false,stitchingDone:false,qcStatus:null,qcReason:'',createdBy:session.name,createdAt:day,ts:nowMs}));
+        const last=nums[nums.length-1];
+        if(cs.exists())tx.update(ctrRef,{bundles:Math.max(cur,last)});else tx.set(ctrRef,{bundles:last},{merge:true});
+      }
+      const poUpdate={currentStage:poRealNextStage('cutting'),cutQty:{...actual},cutBySize:{...actual},cutBy:session.name,cutAt:nowISO,cutDate:day,bundleIds:ids,totalWeight:cutWt||'',avgPerUnit:cutAvg,[`stages.cutting.done`]:true,[`stages.cutting.doneAt`]:nowISO,[`stages.cutting.doneBy`]:session.name};
+      // The rolls the cutter counted replace the PO's rolls figure — but a BLANK
+      // box must not erase the figure the PO was created with (it prints on the
+      // traveler and shows on the PO page).
+      if(cutRolls!=='')poUpdate.totalRoll=cutRolls;
+      if(consumedFromInv)poUpdate.fabricConsumed=consumedFromInv;
+      if(fabricFail)poUpdate.fabricConsumeFailed={...fabricFail,at:nowISO,by:session.name};
+      // A cut that only fits the widened window says so on the override record.
+      if(usedOverride){poUpdate['cutOverride.usedAt']=nowISO;poUpdate['cutOverride.actualTotal']=total;poUpdate['cutOverride.pct']=lv.qty?Math.round(total/lv.qty*1000)/10:null;}
+      if(extraPo)Object.assign(poUpdate,extraPo);   // flow:2 callers only; legacy passes none
+      tx.update(poRef,poUpdate);
+      if(history&&history.id&&history.data)tx.set(doc(db,'pos',fbKey,'history',history.id),history.data);   // flow:2 callers only
+      return{ids,usedOverride,total};
+    });
+    if(out.blocked)return{blocked:out.blocked,live:out.live};
+    return{ok:true,ids:out.ids,usedOverride:out.usedOverride,total:out.total,fabricFail,consumedFromInv};
+}
 window.markCuttingDone=async function(fbKey){
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po)return;
   if(_poCutBusy[fbKey])return;   // second tap / second call while the first is still saving
@@ -1800,102 +1913,15 @@ window.markCuttingDone=async function(fbKey){
     }
     const cutWt=parseFloat(document.getElementById('cut-weight')?.value)||0;
     const cutRolls=document.getElementById('cut-rolls')?.value.trim()||'';
-    const cutUnits=SZ.reduce((a,s)=>a+(parseInt(actual[s])||0),0);
-    const cutAvg=cutWt>0&&cutUnits>0?Math.round(cutWt*1000/cutUnits)+'g':'';
-    // 3. Fabric inventory consumption (optional) — once per PO and roll set.
     const stockKey=document.getElementById('cut-fab-stock')?.value||'';
-    let consumedFromInv=null,fabricFail=null;
-    if(stockKey&&_cutFabRolls.length){
-      const stock=allFabricInventory.find(s=>s._id===stockKey);
-      if(stock){
-        const rollCodes=_cutFabRolls.map(r=>r.rollCode);
-        const sig=stockKey+'|'+rollCodes.slice().sort().join(',');
-        const prior=_poCutFabDone[fbKey];
-        if(prior&&prior.sig===sig){consumedFromInv=prior.consumed;fabricFail=prior.fail;}   // a retry — already deducted
-        else{
-          // OPTIONAL, and never allowed to block or corrupt cutting-done: a roll
-          // that is no longer issuable is reported and recorded on the PO, and the
-          // cut is saved regardless. tolerateMissing keeps the engine's old
-          // skip-a-missing-roll behaviour (the engine may abort by default);
-          // the catch covers an engine that throws anyway. Nothing has been
-          // written to the bundles or the PO at this point, so a failure here
-          // can neither leave bundles behind nor make a retry duplicate them.
-          try{
-            const res=await _fabInvUpsert({fabType:stock.fabType,gsm:stock.gsm,color:stock.color,unit:stock.unit||'kg',removeRollCodes:rollCodes,note:`Consumed for PO ${po.id} cutting`,sourceCol:'pos',sourceId:po.id,tolerateMissing:true});
-            // With tolerateMissing the engine reports the rolls it did NOT take in
-            // res.skipped. Only the rolls really deducted are recorded as consumed;
-            // the skipped ones are reported and recorded as a failure.
-            const skipped=((res&&res.skipped)||[]).map(x=>typeof x==='string'?x:String((x&&(x.rollCode||x.code))||x));
-            const taken=_cutFabRolls.filter(r=>skipped.indexOf(r.rollCode)<0);
-            if(taken.length)consumedFromInv={fabType:stock.fabType,gsm:stock.gsm,color:stock.color,rollCodes:taken.map(r=>r.rollCode),qty:taken.reduce((s,r)=>s+r.weight,0)};
-            if(skipped.length)fabricFail={rollCodes:skipped,partial:taken.length>0,error:`${skipped.length} roll${skipped.length!==1?'s':''} not deducted (${skipped.join(', ')}) — no longer issuable`,code:'fabric/rolls-skipped'};
-            _poCutFabDone[fbKey]={sig,consumed:consumedFromInv,fail:fabricFail};
-          }catch(fe){
-            fabricFail={rollCodes,error:String((fe&&fe.message)||fe).slice(0,200),code:String((fe&&fe.code)||'')};
-          }
-        }
-      }
-    }
-    // 4. ONE transaction: the bundles, the counter and the PO.
-    const nowMs=Date.now(),nowISO=new Date(nowMs).toISOString(),day=_poCutPktDay(nowMs);
-    const ctrRef=doc(db,'counters','main');
-    const bidOf=n=>'B-'+String(n).padStart(4,'0');
-    const out=await runTransaction(db,async tx=>{
-      // Every read first (a transaction refuses a read after a write).
-      const ps=await tx.get(poRef);
-      const lv=ps.exists()?ps.data():null;
-      // WP1: the Settings cut gate, read live here (reads before writes). A failed read = null = the fixed default.
-      let sraw=null;
-      try{const ss=await tx.get(doc(db,'ph_settings','main'));sraw=ss.exists()?(ss.data()||{}):{};}catch(e){sraw=null;}
-      const c=poCutLiveCheck(lv);
-      if(c.state!=='ok')return{blocked:c,live:lv};
-      // The typed numbers, again, here: this is the authority (an override opens
-      // the 70–130% window, never this).
-      const bad=poCutInputProblem(actual,pend);
-      if(bad)return{blocked:{state:'input',msg:bad},live:lv};
-      // The gate is judged on the LIVE order quantity and the LIVE override.
-      const total=SZ.reduce((a,s)=>a+(parseInt(actual[s])||0),0);
-      const gate=poCutGateFor(lv,sraw),rng=poCutRange(lv.qty||0,gate),std=poCutRange(lv.qty||0,poCutGateFrom(sraw));
-      if(total<rng.min||total>rng.max)return{blocked:{state:'range',rng,gate,total,qty:lv.qty||0},live:lv};
-      const usedOverride=total<std.min||total>std.max;
-      let ids,nums=[],cs=null,cur=0;
-      if(reuse){ids=reuse.slice();}
-      else{
-        cs=await tx.get(ctrRef);
-        cur=cs.exists()?(Number(cs.data().bundles)||0):0;
-        let n=cur,probes=0;
-        while(nums.length<pend.length){
-          n++;
-          if(++probes>pend.length+_PO_CUT_PROBE_MAX)throw new Error('No free bundle numbers after B-'+String(cur).padStart(4,'0')+' — the bundle counter needs an owner\'s attention. Nothing was saved.');
-          const bs=await tx.get(doc(db,'bundles',bidOf(n)));
-          if(!bs.exists())nums.push(n);
-        }
-        ids=nums.map(bidOf);
-      }
-      // Then every write.
-      if(!reuse){
-        pend.forEach((b,i)=>tx.set(doc(db,'bundles',ids[i]),{bundleId:ids[i],bundleNumber:nums[i],poId:po.id,size:b.size,units:b.units,stage:'cutting',bundlingDone:false,stitchingDone:false,qcStatus:null,qcReason:'',createdBy:session.name,createdAt:day,ts:nowMs}));
-        const last=nums[nums.length-1];
-        if(cs.exists())tx.update(ctrRef,{bundles:Math.max(cur,last)});else tx.set(ctrRef,{bundles:last},{merge:true});
-      }
-      const poUpdate={currentStage:poRealNextStage('cutting'),cutQty:{...actual},cutBySize:{...actual},cutBy:session.name,cutAt:nowISO,cutDate:day,bundleIds:ids,totalWeight:cutWt||'',avgPerUnit:cutAvg,[`stages.cutting.done`]:true,[`stages.cutting.doneAt`]:nowISO,[`stages.cutting.doneBy`]:session.name};
-      // The rolls the cutter counted replace the PO's rolls figure — but a BLANK
-      // box must not erase the figure the PO was created with (it prints on the
-      // traveler and shows on the PO page).
-      if(cutRolls!=='')poUpdate.totalRoll=cutRolls;
-      if(consumedFromInv)poUpdate.fabricConsumed=consumedFromInv;
-      if(fabricFail)poUpdate.fabricConsumeFailed={...fabricFail,at:nowISO,by:session.name};
-      // A cut that only fits the widened window says so on the override record.
-      if(usedOverride){poUpdate['cutOverride.usedAt']=nowISO;poUpdate['cutOverride.actualTotal']=total;poUpdate['cutOverride.pct']=lv.qty?Math.round(total/lv.qty*1000)/10:null;}
-      tx.update(poRef,poUpdate);
-      return{ids,usedOverride,total};
-    });
-    if(out.blocked){
-      const b=_poCutBlocked(po,out.blocked,out.live);
+    const res=await poCutCommit({fbKey,po,actual,pend,cutWt,cutRolls,reuse,consume:{mode:'inventory',stockKey,rolls:_cutFabRolls}});
+    if(res.blocked){
+      const b=_poCutBlocked(po,res.blocked,res.live);
       showToast(b.msg,b.error);
       await loadData();if(!b.error)window.showPage('my-work');
       return;
     }
+    const out=res,consumedFromInv=res.consumedFromInv,fabricFail=res.fabricFail;
     committed=true;
     delete _poCutFabDone[fbKey];
     await logActivity('Stage done',`PO ${po.id} · Cutting done — ${pend.length} bundles${consumedFromInv?` · consumed ${consumedFromInv.rollCodes.length} rolls`:''}${out.usedOverride?` · ${out.total} pcs inside an owner-approved variance`:''}`);

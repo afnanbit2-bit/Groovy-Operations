@@ -2286,6 +2286,24 @@ const _PO_STATIONS = {
   stitching: { title: 'Stitching',                 owner: 'Waqas' },
   washing:   { title: 'Washing Department',        owner: 'Abbas' }
 };
+// The words and column titles of the traveler, in ONE place (hoisted, no value changed) so the on-screen
+// paper of the PO flow reads the very same text the printout draws.
+const _PO_INFO_LABELS = {
+  poNumber: 'PO Number', issuedBy: 'Issued By', pattern: 'Pattern # / Name', articleName: 'Article Name',
+  articleCode: 'Article Code', fabricCode: 'Fabric Code', fabricName: 'Fabric Name',
+  sizes: 'Sizes', sizesCut: 'Sizes (actual cut)', totalQty: 'Total Quantity', totalQtyCut: 'Total Quantity (actual cut)',
+  ratio: 'Ratio', totalWeight: 'Total Weight / Mtr', avgPerUnit: 'Average Per Unit'
+};
+const _PO_STATION_COLUMNS = {
+  bundling:  [{ title: 'Size', w: 100 }, { title: 'Bundles', w: 270 }, { title: 'Total', w: 153 }],
+  qc:        [{ title: 'Size', w: 100 }, { title: 'Total Passed', w: 130 }, { title: 'QA Not Passed But Forwarded', w: 173 }, { title: 'Rejected', w: 120 }],
+  stitching: [{ title: 'Date', w: 73 }, { title: 'Size + Bundle', w: 209 }, { title: 'OFFLINE', w: 146 }, { title: 'Total', w: 95 }],   // ~14 / 40 / 28 / 18 %
+  washing:   [{ title: 'Date Out', w: 131 }, { title: 'PCs / Kgs', w: 130 }, { title: 'Date Received', w: 132 }, { title: 'PCs / Kgs', w: 130 }]
+};
+const _PO_STATION_WORDS = {
+  startDate: 'START DATE', endDate: 'END DATE', total: 'TOTAL', signature: 'Signature', withName: 'With Name: ________________',
+  remarksQc: 'Remarks', remarksDefault: 'Defects / Remarks'
+};
 const _PO_DENSITIES = [
   { rowH: 22, hdrH: 26, gap: 10, kvMin: 26, imgH: 240, remH: 18, signH: 28 },
   { rowH: 20, hdrH: 24, gap: 8,  kvMin: 24, imgH: 215, remH: 16, signH: 26 },
@@ -2395,14 +2413,14 @@ function _renderPO(doc, data) {
     const ratio = cut ? '' : (data.ratio || '');
     const cell = function (label, value, o) { return Object.assign({ label: label, value: value == null ? '' : String(value) }, o || {}); };
     const rows = [
-      [cell('PO Number', data.poNumber || data.id), cell('Issued By', data.issuedBy)],
-      [cell('Pattern # / Name', data.pattern)],
-      [cell('Article Name', data.articleName)],
-      [cell('Article Code', data.articleCode), cell('Fabric Code', data.fabricCode)],
-      [cell('Fabric Name', data.fabricName)],
-      cut ? [cell('Sizes (actual cut)', cut.sizeText)] : [cell('Sizes', data.sizes, { sizesRatio: ratio })],
-      [cell(cut ? 'Total Quantity (actual cut)' : 'Total Quantity', cut ? String(cut.total) : data.totalQty, { red: true, box: true }), cell('Ratio', ratio, { red: true, box: true })],
-      [cell('Total Weight / Mtr', data.totalWeight, { red: true, box: true }), cell('Average Per Unit', data.avgPerUnit, { red: true, box: true })]
+      [cell(_PO_INFO_LABELS.poNumber, data.poNumber || data.id), cell(_PO_INFO_LABELS.issuedBy, data.issuedBy)],
+      [cell(_PO_INFO_LABELS.pattern, data.pattern)],
+      [cell(_PO_INFO_LABELS.articleName, data.articleName)],
+      [cell(_PO_INFO_LABELS.articleCode, data.articleCode), cell(_PO_INFO_LABELS.fabricCode, data.fabricCode)],
+      [cell(_PO_INFO_LABELS.fabricName, data.fabricName)],
+      cut ? [cell(_PO_INFO_LABELS.sizesCut, cut.sizeText)] : [cell(_PO_INFO_LABELS.sizes, data.sizes, { sizesRatio: ratio })],
+      [cell(cut ? _PO_INFO_LABELS.totalQtyCut : _PO_INFO_LABELS.totalQty, cut ? String(cut.total) : data.totalQty, { red: true, box: true }), cell(_PO_INFO_LABELS.ratio, ratio, { red: true, box: true })],
+      [cell(_PO_INFO_LABELS.totalWeight, data.totalWeight, { red: true, box: true }), cell(_PO_INFO_LABELS.avgPerUnit, data.avgPerUnit, { red: true, box: true })]
     ];
     // lay out every cell: wrapped label + value lines at the largest font that fits
     rows.forEach(function (row) {
@@ -2562,11 +2580,11 @@ function _renderPO(doc, data) {
         // START DATE / END DATE — red, written by pen (SLA measurement)
         _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 9, PRINT_COLORS.red);
         const lineLen = 74, g = 14;
-        const endW = doc.getTextWidth('END DATE'), startW = doc.getTextWidth('START DATE');
+        const endW = doc.getTextWidth(_PO_STATION_WORDS.endDate), startW = doc.getTextWidth(_PO_STATION_WORDS.startDate);
         const endLx1 = R - 8, endLx0 = endLx1 - lineLen;
         const startLx1 = endLx0 - 4 - endW - g, startLx0 = startLx1 - lineLen;
-        doc.text('END DATE', endLx0 - 4 - endW, yy + 25);
-        doc.text('START DATE', startLx0 - 4 - startW, yy + 25);
+        doc.text(_PO_STATION_WORDS.endDate, endLx0 - 4 - endW, yy + 25);
+        doc.text(_PO_STATION_WORDS.startDate, startLx0 - 4 - startW, yy + 25);
         redLine(LW);
         doc.line(endLx0, yy + 26.5, endLx1, yy + 26.5);
         doc.line(startLx0, yy + 26.5, startLx1, yy + 26.5);
@@ -2609,7 +2627,7 @@ function _renderPO(doc, data) {
           cx += c.w;
         });
         _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.body, PRINT_COLORS.text);
-        doc.text('TOTAL', L + 5, yy + th / 2 + 4);
+        doc.text(_PO_STATION_WORDS.total, L + 5, yy + th / 2 + 4);
         redLine(LW_BOX);
         doc.rect(L, yy, totalW, th, 'S');
         yy += th;
@@ -2618,12 +2636,12 @@ function _renderPO(doc, data) {
           if (x.kind === 'sign') {
             _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.text);
             let x0 = L;
-            doc.text('Signature', x0, yy + 18); x0 += doc.getTextWidth('Signature');
+            doc.text(_PO_STATION_WORDS.signature, x0, yy + 18); x0 += doc.getTextWidth(_PO_STATION_WORDS.signature);
             const s = ': ________________';
             doc.text(s, x0, yy + 18); x0 += doc.getTextWidth(s) + 20;
-            doc.text('With Name: ________________', x0, yy + 18);
+            doc.text(_PO_STATION_WORDS.withName, x0, yy + 18);
           } else if (x.kind === 'remarks') {
-            const lab = (key === 'qc') ? 'Remarks' : 'Defects / Remarks';
+            const lab = (key === 'qc') ? _PO_STATION_WORDS.remarksQc : _PO_STATION_WORDS.remarksDefault;
             _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.text);
             doc.text(lab, L, yy + 14);
             greyLine(0.6);
@@ -2637,25 +2655,22 @@ function _renderPO(doc, data) {
   };
 
   const cols3 = function () {
-    const c = [{ title: 'Size', w: 100 }, { title: 'Bundles', w: 270 }, { title: 'Total', w: 153 }];
+    const c = _PO_STATION_COLUMNS.bundling.map(function (x) { return { title: x.title, w: x.w }; });
     c.shadeFirst = true; c.rowLabels = SIZE_ROWS;
     return c;
   };
   const colsQc = function () {
-    const c = [{ title: 'Size', w: 100 }, { title: 'Total Passed', w: 130 },
-               { title: 'QA Not Passed But Forwarded', w: 173 }, { title: 'Rejected', w: 120 }];
+    const c = _PO_STATION_COLUMNS.qc.map(function (x) { return { title: x.title, w: x.w }; });
     c.shadeFirst = true; c.rowLabels = SIZE_ROWS;
     return c;
   };
   const colsStitch = function () {
-    const c = [{ title: 'Date', w: 73 }, { title: 'Size + Bundle', w: 209 },
-               { title: 'OFFLINE', w: 146 }, { title: 'Total', w: 95 }];   // ~14 / 40 / 28 / 18 %
+    const c = _PO_STATION_COLUMNS.stitching.map(function (x) { return { title: x.title, w: x.w }; });
     c.rows = 4;
     return c;
   };
   const colsWash = function () {
-    const c = [{ title: 'Date Out', w: 131 }, { title: 'PCs / Kgs', w: 130 },
-               { title: 'Date Received', w: 132 }, { title: 'PCs / Kgs', w: 130 }];
+    const c = _PO_STATION_COLUMNS.washing.map(function (x) { return { title: x.title, w: x.w }; });
     c.rows = 3;
     return c;
   };
