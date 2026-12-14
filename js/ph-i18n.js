@@ -1558,3 +1558,15 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('afloat.ov_row_cause','Cause: {cause}','وجہ کی قسم: {cause}');
   A('afloat.ov_row_cut','Cut {from} → {to}','کٹنگ {from} ← {to}');
 })();
+
+/* ── PO flow redesign, Phase 2: flow:2 words (the PO data-entry model). The Urdu below was written by Claude and has NOT been read
+   by an Urdu speaker: every row is review:true. ── */
+(function(){
+  const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
+  A('cut.open_entry','Open data entry (PC)','ڈیٹا انٹری کھولیں (پی سی)');
+  A('cut.entry_unavailable','Data entry screen not available yet','ڈیٹا انٹری اسکرین ابھی دستیاب نہیں');
+  A('cut.err_flow2_complete','The cut of this PO is recorded through data entry, not here. Nothing was saved.','اس پی او کی کٹنگ ڈیٹا انٹری سے درج ہوتی ہے، یہاں سے نہیں۔ کچھ محفوظ نہیں ہوا۔');
+  A('queue.lane_not_started','Not started (drafts / reserved)','شروع نہیں ہوئے (ڈرافٹ / ریزرو)');
+  A('ov.t_not_started','Not started (drafts / reserved)','شروع نہیں ہوئے (ڈرافٹ / ریزرو)');
+  A('ov.t_not_started_sub','drafts waiting for data entry, and reserve orders not released','ڈیٹا انٹری کے منتظر ڈرافٹ اور ریلیز نہ ہوئے ریزرو پی او');
+})();

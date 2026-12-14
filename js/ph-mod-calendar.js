@@ -106,7 +106,10 @@ function phcPlanMove(inp){
   if(!job){
     if(!po)return{ok:false,why:i.poId+' is not loaded on this device, so it cannot be planned from here. Reload the POs and try again.'};
     const st=phStageOf(po);
+    // PO flow redesign, Phase 2: a flow:2 DRAFT (stored as reserved) may be planned too, so Today's Cutting can show it. Legacy reserved stays refused.
+    if(!(po.flow===2&&st==='reserved')){
     if(st!=='cutting')return{ok:false,why:i.poId+' is '+(st==='reserved'?'reserved (not released)':'at stage '+st)+': only a released PO that is waiting to be cut can be planned.'};
+    }
   }
   if(!phIsDay(i.to))return{ok:false,why:'Pick a real date (YYYY-MM-DD).'};
   if(job&&job.plannedCutDate===i.to)return{ok:false,same:true,why:i.poId+' is already planned for '+phcDayLabel(i.to,true)+'.'};

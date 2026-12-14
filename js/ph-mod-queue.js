@@ -158,6 +158,7 @@ function phqTileOf(po,job,x){
     plan:{day:planDay,masterId:job&&job.masterId?_phqStr(job.masterId):null,masterName:job?_phqStr(job.masterName).trim():'',status:job?_phqStr(job.status):'',rev:job&&typeof job.rev==='number'?job.rev:null,exists:!!job},
     age:null,delay:{level:'none',text:'',delayed:false}
   };
+  if(po.flow===2)tile.flow=true;   // PO flow redesign, Phase 2: a flow:2 PO (a draft sits in the 'reserved' lane); legacy tiles carry no such key
   if(stage==='cutting'){
     // the age at cutting starts at the FIRST fabric-issue gate pass when there is one (matched through phPoKey), else the release date
     const fk=typeof phPoKey==='function'?phPoKey(id):null,fi=fk!==null&&x.firstIssue&&Object.prototype.hasOwnProperty.call(x.firstIssue,fk)?x.firstIssue[fk]:null;
@@ -507,7 +508,9 @@ function _phqLane(l,all,list,ctx,manage,jobsOk,m,side){
   const open=side?_phqCollapsed[l.id]===false:_phqCollapsed[l.id]!==true;
   const count=list.length===all.length?String(all.length):list.length+' of '+all.length;
   const hb=_phqBtn('phq-lane-head',null,function(){_phqCollapsed[l.id]=open;_phqPaintBoard(m,ctx,manage,jobsOk);},{'aria-expanded':open?'true':'false'});
-  hb.appendChild(phEl('span','phq-lane-name',l.label));
+  // a lane that holds a flow:2 draft reads "Not started (drafts / reserved)"; a lane of legacy reserved POs only keeps today's words
+  const laneLabel=l.id==='reserved'&&all.some(function(t){return t&&t.flow===true;})?phI18nD('queue.lane_not_started'):l.label;
+  hb.appendChild(phEl('span','phq-lane-name',laneLabel));
   hb.appendChild(phEl('span','phq-lane-count',count));
   lane.appendChild(hb);
   if(!open)return lane;

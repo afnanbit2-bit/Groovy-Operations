@@ -894,6 +894,51 @@ function _porFragment(o){
   if(o.failed){app.run('_posLoadFailed=[];allPOs=[];');html+='<hr>'+app.run('porRegistryHTML()');}
   return Promise.resolve(html);
 }
+// PO flow redesign, Phase 2 (flow:2 readers): the REAL js/shared.js + pos.js + po-print.js + por-core + po-registry + ph-core + po-flow over a hand fixture of
+// flow:2 POs (draft, over-a-week draft, in progress, in progress overdue + on hold, live, cancelled before it went live) and a legacy PO beside them.
+// Times are relative to the real clock (the page asks Date.now()): "5 days ago" is overdue on every day of the week (Sundays are skipped, 2 working days remain at most).
+function _poflApp(){
+  const DAY=86400000,NOW=Date.now();
+  const mk=(n,over)=>Object.assign({fbKey:'PO-'+n,id:'PO-'+n,name:'Tee '+n,code:'GST'+n,fabric:'Single Jersey 180',createdBy:'Afnan',ts:NOW-2*DAY,
+    createdAt:new Date(NOW-2*DAY+5*3600000).toISOString().slice(0,10),poStatus:'reserved',qty:120,sizes:{S:20,M:40,L:40,XL:20},imgFront:'https://res.cloudinary.com/x/f.jpg',
+    jobCopies:{embroidery:true,printing:true,washing:true}},over||{});
+  const cutDone={done:true,doneAt:new Date(NOW-DAY).toISOString(),doneBy:'Kashif'};
+  const pos=[
+    mk(201,{flow:2,name:'Draft Tee With A Rather Long Article Name That Has To Wrap'}),
+    mk(202,{flow:2,ts:NOW-9*DAY,createdAt:new Date(NOW-9*DAY+5*3600000).toISOString().slice(0,10)}),
+    mk(203,{flow:2,poStatus:'in_production',currentStage:'cutting',entryStartedAt:NOW-3600000,releasedAt:new Date(NOW-3600000).toISOString()}),
+    mk(204,{flow:2,poStatus:'in_production',currentStage:'cutting',entryStartedAt:NOW-5*DAY,releasedAt:new Date(NOW-5*DAY).toISOString()}),
+    mk(205,{flow:2,poStatus:'in_production',currentStage:'bundling',releasedAt:new Date(NOW-2*DAY).toISOString(),cutAt:new Date(NOW-DAY).toISOString(),cutBy:'Kashif',cutQty:{S:20,M:40,L:40,XL:20},stages:{cutting:cutDone},bundleIds:['B-1']}),
+    mk(206,{flow:2,poStatus:'cancelled',cancelledReason:'wrong article'}),
+    mk(301,{poStatus:'reserved'})
+  ];
+  const app=loadApp({files:['js/shared.js','js/pos.js','js/po-print.js','js/por-core.js','js/po-registry.js','js/ph-core.js','js/po-flow.js'],currentPage:'po-registry',
+    session:{u:'afnan',name:'Afnan',role:'owner',canPO:true}});
+  app.run('session='+JSON.stringify({u:'afnan',name:'Afnan',role:'owner',canPO:true}));
+  app.run('loadData=async function(){};');
+  app.run(fs.readFileSync(path.join(ROOT,'js/gatepass.js'),'utf8').match(/function _gpEsc\(s\)\{[^\n]*\}/)[0]);
+  app.run('allPOs='+JSON.stringify(pos)+';allPasses=[];_posLoadAt='+NOW+';_posLoadFailed=[];');
+  app.run('phCanSee=function(){return true;};phLoadStage=function(){return Promise.resolve({ok:true});};phGet=function(s){return s==="marks"?{ok:true,rows:[{fbKey:"PO-204",marks:{hold:{reason:"waiting for the trims to arrive"}}}]}:{ok:true,rows:[]};};phPoOnHold=function(id){return id==="PO-204";};');
+  app.run('window.generatePOPdf=function(){};');
+  return app;
+}
+function _poflFragment(kind){
+  const need=(html,list,what)=>{list.forEach(function(re){if(!re.test(html))throw new Error('po flow fragment ('+what+'): the markup lacks '+re+' so it would measure nothing');});return html;};
+  const app=_poflApp();
+  if(kind==='rows'){
+    app.run('_porState.view="all";_porState.group="stage";');
+    let html=app.run('renderRegistry()');
+    // the opened actions of a draft (entry item switched off WITH its reason) and of an in-progress PO, drawn under their own rows
+    const acts=['PO-201','PO-204'].map(function(id){return app.run('porActionsHTML(Object.assign(porFacts(allPOs.filter(function(p){return p.id==="'+id+'";})[0],porIndexCached({passes:[],marks:[],jobs:[]}),{now:Date.now()}),{}))');}).join('<hr>');
+    html+='<hr>'+acts+'<hr>'+app.run('(function(){_porState.view="stale_drafts";return renderRegistry();})()');
+    return Promise.resolve(need(html,[/>Draft</,/>In progress</,/data-flow-chip="Overdue"/,/data-flow-chip="On hold"/,/Live · Bundling/,/Cancelled/,/pofl-gated/,/Data entry screen not available yet/,/Drafts waiting over a week/,/data entry not started/,/por-st-draft/,/por-st-inprog/],'rows'));
+  }
+  if(kind==='print'){
+    const out=['PO-201','PO-203','PO-205','PO-301'].map(function(id){app.run('viewingPO='+JSON.stringify(id)+';renderDetailPage();');return app.el('main-content').innerHTML;});
+    return Promise.resolve(need(out.join('<hr>'),[/pofl-banner/,/Draft — data entry not started/,/Data entry in progress/,/Printing opens when the data is complete and the PO is live\./,/pofl-jobcopies/,/<button[^>]*id="po-print-btn"[^>]*disabled/,/Print PO - after cut/,/Print PO \(before cut\)/,/Print all selected/],'print'));
+  }
+  throw new Error('unknown po flow fragment');
+}
 // HRM payroll with pay cycles (Dec 2026): the REAL js/hrm.js over a tiny in-memory Firestore and attendance tree
 // (tests/hrm-fake-db.js), the clock fixed at Thursday 2026-12-10 13:00 in Pakistan, and the real handlers driven to get
 // the states a page can be in (a preview, a processed run, a payslip paid with loan and advance records). Every name,
@@ -2805,6 +2850,8 @@ const FRAGMENTS={
   'po registry — a row with its quick actions open (owner)':()=>_porFragment({acts:'PO-161'}),
   'po registry — the detail timeline (stitching, damage, on hold, photos)':()=>_porFragment({detail:'PO-125'}),
   'po registry — the detail on a reserved and a cancelled PO':()=>_porFragment({detail:['PO-161','PO-160']}),
+  'po flow - registry rows: draft, in progress with Overdue and On hold chips, live':()=>_poflFragment('rows'),
+  'po flow - gated print header and job-copy buttons':()=>_poflFragment('print'),
   'embellishments — embroidery codes (form rows and worker card)':()=>{
     const long='ThreadBook-LONG-CODE-123456789012345678';
     const rec={_id:'r1',articleCode:'GP020',articleName:'Bird patch',status:'locked',

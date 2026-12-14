@@ -73,6 +73,11 @@ function _porSettings(){
   try{if(typeof phSettingsNow==='function'){const st=phSettingsNow();if(st&&typeof st.stuckDays==='number')stuck=st.stuckDays;}}catch(e){}
   return{stuckDays:stuck,noFabricDays:POR_DEFAULTS.noFabricDays};
 }
+// flow:2 only: the Production Ops calendar (off weekdays, skip days) the 48 hour entry clock runs on. null = not read (Sunday only).
+function _porFlowSettings(){
+  try{if(typeof phSettingsInfo==='function'){const i=phSettingsInfo();return i&&i.known?i.settings:null;}}catch(e){}
+  return null;
+}
 // The model for the current data (pure core). now: ms (default the clock).
 function porBuild(now){
   const S=_porSettings();
@@ -80,7 +85,7 @@ function porBuild(now){
   const failed=typeof _posLoadFailed!=='undefined'&&Array.isArray(_posLoadFailed)?_posLoadFailed:[];
   const idx=porIndexCached({passes:failed.indexOf('gatepasses')>=0?null:passes,marks:_porSideRows('marks'),jobs:_porSideRows('jobs')});
   const pos=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[];
-  return porModel(pos,idx,{now:typeof now==='number'?now:Date.now(),stuckDays:S.stuckDays,noFabricDays:S.noFabricDays});
+  return porModel(pos,idx,{now:typeof now==='number'?now:Date.now(),stuckDays:S.stuckDays,noFabricDays:S.noFabricDays,flowSettings:_porFlowSettings()});
 }
 
 /* ── the picture (the Afloat module's chain, never a copy) ───────────── */
@@ -121,12 +126,37 @@ function _porStageChipClass(st){
   if(st==='unknown')return'por-st-warn';
   return'por-st-live';
 }
+// flow:2: Draft / In progress get their own chips; everything else keeps the stage chip.
+function _porChipClassFor(f){
+  if(f&&f.flow){
+    if(f.flow.state==='draft')return'por-st-draft';
+    if(f.flow.state==='in_progress')return'por-st-inprog';
+  }
+  return _porStageChipClass(f&&f.stage);
+}
+function _porFlowChips(f){
+  if(!f||!f.flow||!f.flow.chips||!f.flow.chips.length)return'';
+  return f.flow.chips.map(function(c){return'<span class="por-badge '+(c==='Overdue'?'por-b-urgent':'por-b-hold')+' pofl-chip" data-flow-chip="'+_porEsc(c)+'">'+(c==='Overdue'?'⏱ ':'⏸ ')+_porEsc(c)+'</span>';}).join('');
+}
+function _porFlowDue(f){
+  const ms=f&&f.flow?f.flow.due:null;if(typeof ms!=='number')return'';
+  const d=new Date(ms+5*3600000),p=function(n){return(n<10?'0':'')+n;};
+  return d.getUTCDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]+' '+p(d.getUTCHours())+':'+p(d.getUTCMinutes())+' PKT';
+}
 function _porDayShort(day){
   if(!day||!/^\d{4}-\d{2}-\d{2}$/.test(day))return'';
   const M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   return(+day.slice(8,10))+' '+M[+day.slice(5,7)-1];
 }
 function _porStageFacts(f){
+  if(f.flow&&f.flow.state==='draft'){
+    if(f.flow.repair==='unread')return{text:'data entry not started? fabric issues could not be read, so this cannot be told',cls:'por-muted'};
+    return{text:'data entry not started'+(f.flow.stale?' · waiting over a week':''),cls:f.flow.stale?'por-warn':'por-muted'};
+  }
+  if(f.flow&&f.flow.state==='in_progress'){
+    const due=_porFlowDue(f);
+    return{text:'data entry in progress'+(due?' · due '+due:'')+(f.flow.overdue?' · overdue':''),cls:f.flow.overdue?'por-warn':''};
+  }
   if(f.stage==='cutting'){
     if(f.fabric.state==='unread')return{text:'fabric: not read',cls:'por-muted'};
     if(f.fabric.state==='none')return{text:'fabric not issued',cls:'por-warn'};
@@ -149,7 +179,7 @@ function _porBadges(f){
 }
 function porRowHTML(f){
   const st=_porStageFacts(f);
-  const words=[f.id,f.name||f.code||'',f.stageLabel].concat(f.mark&&f.mark.hold?['on hold']:[]).filter(Boolean).join(', ');
+  const words=[f.id,f.name||f.code||'',f.stageLabel].concat(f.mark&&f.mark.hold?['on hold']:[]).concat(f.flow&&f.flow.overdue?['data entry overdue']:[]).filter(Boolean).join(', ');
   const prog=f.progress||porProgress(f);
   const bar='<span class="por-bar" aria-hidden="true">'+prog.steps.map(function(s){return'<i class="'+(s.done?'on':'')+'"></i>';}).join('')+'</span>';
   const meta=[f.age&&f.age.words,f.delay&&f.delay.words,f.season&&f.season.key?(f.season.guess?'~':'')+f.season.label:'',f.creator,f.createdDay?'created '+_porDayShort(f.createdDay):''].filter(Boolean);
@@ -157,7 +187,7 @@ function porRowHTML(f){
     +porImageHTML(f.po,'tile')
     +'<span class="por-main">'
       +'<span class="por-l1"><span class="por-num">'+_porEsc(f.id)+'</span>'+(f.code?'<span class="por-code">'+_porEsc(f.code)+'</span>':'')+'<span class="por-name">'+_porEsc(f.name||'—')+'</span>'+_porBadges(f)+'</span>'
-      +'<span class="por-l2"><span class="por-st '+_porStageChipClass(f.stage)+'">'+_porEsc(f.stageLabel)+'</span>'+(st.text?'<span class="por-sf '+st.cls+'">'+_porEsc(st.text)+'</span>':'')+'</span>'
+      +'<span class="por-l2"><span class="por-st '+_porChipClassFor(f)+'">'+_porEsc(f.stageLabel)+'</span>'+_porFlowChips(f)+(st.text?'<span class="por-sf '+st.cls+'">'+_porEsc(st.text)+'</span>':'')+'</span>'
       +'<span class="por-l3"><span class="por-qty">'+_porNum(f.ordered)+' ordered · '+_porNum(f.cut)+' cut · '+_porNum(f.received)+' received</span>'+bar+'<span class="por-steps">'+prog.done+' of '+prog.of+'</span></span>'
       +'<span class="por-l4">'+_porEsc(meta.join(' · '))+'</span>'
     +'</span><span class="por-arrow" aria-hidden="true">›</span></button>'
@@ -170,15 +200,24 @@ let _porActOpen=null;
 function porActionsFor(f){
   const role=_porRole(),out=[];
   if(typeof window!=='undefined'&&typeof window.generatePOPdf==='function')out.push('print');
-  if(f.stage==='reserved'&&(role==='owner'||role==='manager'))out.push('release');
+  if(f.flow&&(f.flow.state==='draft'||f.flow.state==='in_progress'))out.push('entry');    // flow:2: data entry replaces Release (Phase 3 builds the screen)
+  else if(f.stage==='reserved'&&(role==='owner'||role==='manager'))out.push('release');
   if(typeof _poCanCancel==='function'&&_poCanCancel()&&f.stage!=='cancelled'&&f.stage!=='completed')out.push('cancel');
   let mgr=false;try{mgr=typeof phCanManage==='function'&&phCanManage()===true;}catch(e){}
   if(mgr&&/^PO-\d{3,}$/.test(f.id||''))out.push('marks');
   return out;
 }
-const POR_ACT_LABELS=Object.freeze({print:'Print PO',release:'Release to production',cancel:'Cancel PO…',marks:'Marks and hold…'});
+const POR_ACT_LABELS=Object.freeze({print:'Print PO',release:'Release to production',entry:'Open data entry (PC)',cancel:'Cancel PO…',marks:'Marks and hold…'});
+// An action that cannot run yet is drawn disabled WITH its reason as text (never a tooltip only).
+function _porActGate(f,a){
+  if(a==='print'&&f&&f.po&&f.po.flow===2&&typeof window!=='undefined'&&typeof window.poPrintGate==='function'){const g=window.poPrintGate(f.po);if(g&&g.ok===false)return g.reason;}
+  if(a==='entry'&&(typeof window==='undefined'||typeof window.poeOpen!=='function'))return'Data entry screen not available yet';
+  return'';
+}
 function porActionsHTML(f){
   return'<div class="por-acts" role="group" aria-label="'+_porEsc('Actions for '+f.id)+'">'+porActionsFor(f).map(function(a){
+    const why=_porActGate(f,a);
+    if(why)return'<span class="pofl-gated"><button type="button" class="btn-outline por-act" disabled aria-disabled="true" data-act="'+a+'">'+POR_ACT_LABELS[a]+'</button><span class="pofl-why">'+_porEsc(why)+'</span></span>';
     return'<button type="button" class="btn-outline por-act'+(a==='cancel'?' por-act-danger':'')+'" data-por="'+_porEsc(f.fb)+'" data-act="'+a+'" onclick="window.porDo(this.getAttribute(\'data-act\'),this.getAttribute(\'data-por\'))">'+POR_ACT_LABELS[a]+'</button>';
   }).join('')+'</div>';
 }
@@ -192,7 +231,7 @@ function _porIdxNow(){
 }
 function porRowForPO(po){
   const S=_porSettings(),now=Date.now();
-  const f=porFacts(po,_porIdxNow(),{now:now});
+  const f=porFacts(po,_porIdxNow(),{now:now,flowSettings:_porFlowSettings()});
   f.progress=porProgress(f);f.age=porAge(f,now);f.delay=porDelay(f,{now:now});f.needs=porNeeds(f,{now:now,stuckDays:S.stuckDays,noFabricDays:S.noFabricDays});
   return'<div class="por-list por-solo">'+porRowHTML(f)+'</div>';
 }
@@ -260,9 +299,9 @@ function _porToolsHTML(){
     +'</div>';
 }
 function _porViewsHTML(model){
-  return'<div class="por-views" role="tablist" aria-label="Saved views">'+POR_VIEWS.map(function(v){
+  return'<div class="por-views" role="tablist" aria-label="Saved views">'+POR_VIEWS.filter(function(v){return!v.info||model.counts[v.id]>0||_porState.view===v.id;}).map(function(v){
     const on=_porState.view===v.id;
-    return'<button type="button" role="tab" class="por-view'+(on?' on':'')+'" aria-selected="'+(on?'true':'false')+'" data-view="'+v.id+'" onclick="window.porSetView(this.getAttribute(\'data-view\'))">'+_porEsc(v.label)+' <b>'+model.counts[v.id]+'</b></button>';
+    return'<button type="button" role="tab" class="por-view'+(on?' on':'')+'" aria-selected="'+(on?'true':'false')+'" data-view="'+v.id+'" onclick="window.porSetView(this.getAttribute(\'data-view\'))">'+_porEsc(v.label)+' <b>'+(model.counts[v.id]||0)+'</b></button>';
   }).join('')+'</div>';
 }
 function _porErrorHTML(){
@@ -328,10 +367,17 @@ if(typeof window!=='undefined'){
     if(!_porKeyOk(fb))return false;
     const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).filter(function(p){return p&&(p.fbKey===fb||p.id===fb);})[0];
     if(!po)return false;
-    const f=porFacts(po,_porIdxNow(),{now:Date.now()});
+    const f=porFacts(po,_porIdxNow(),{now:Date.now(),flowSettings:_porFlowSettings()});
     if(porActionsFor(f).indexOf(act)<0)return false;          // the gate again: an action the row did not offer is refused
     _porActOpen=null;
-    if(act==='print')return window.generatePOPdf(po.fbKey);
+    if(act==='print'){
+      if(po.flow===2&&typeof window.poPrintGate==='function'){const g=window.poPrintGate(po);if(g&&g.ok===false){if(typeof showToast==='function')showToast(g.reason,true);return false;}}   // the gate again, before the print function
+      return window.generatePOPdf(po.fbKey);
+    }
+    if(act==='entry'){
+      if(typeof window.poeOpen!=='function'){if(typeof showToast==='function')showToast('Data entry screen not available yet.',true);return false;}
+      return window.poeOpen(po.id);
+    }
     if(act==='release')return window.releaseToProduction(po.fbKey);
     if(act==='cancel')return window.cancelPO(po.fbKey,po.id);
     if(act==='marks'){_porMarksWant=po.id;if(typeof window.openPODetail==='function')window.openPODetail(po.fbKey);return true;}
@@ -380,7 +426,7 @@ function _porTimelineHTML(po,f){
   const past=function(k){const i=order.indexOf(k);return done||(si>i&&i>=0);};
   const stateOf=function(k){return past(k)||_porStageDone(po,k)?'done':f.stage===k?'cur':'todo';};
   items.push(_porTlItem('done','Created',[[f.createdDay?_porDayOf(f.createdDay):'',f.creator?'by '+f.creator:''].filter(Boolean).join(' ')]));
-  if(f.stage==='reserved')items.push(_porTlItem('cur','Released',['not released — a legacy reserve order']));
+  if(f.stage==='reserved')items.push(_porTlItem('cur',f.flow?'Data entry':'Released',[f.flow?'not started — the data is entered on a PC, then the PO goes live':'not released — a legacy reserve order']));
   else items.push(_porTlItem(f.releaseMs!==null||si>=0||done?'done':'todo','Released',[f.releaseMs!==null?_porDayOf(f.releaseMs)+(po.releasedBy?' by '+po.releasedBy:''):(si>=0||done?'date not recorded':'')]));
   if(f.fabric.state==='unread')items.push(_porTlItem('todo','Fabric issued',['gatepasses: not read']));
   else if(f.fabric.state==='none')items.push(_porTlItem(f.stage==='cutting'||past('cutting')?'bad':'todo','Fabric issued',[past('cutting')?'no fabric issue matched to this PO':'not issued yet']));
@@ -458,11 +504,11 @@ function _porPhotosHTML(po){
 function _porDetailInner(po){
   const idx=_porIdxNow();
   const S=_porSettings();
-  const f=porFacts(po,idx,{now:Date.now()});
+  const f=porFacts(po,idx,{now:Date.now(),flowSettings:_porFlowSettings()});
   f.age=porAge(f,Date.now());f.progress=porProgress(f);f.needs=porNeeds(f,{now:Date.now(),stuckDays:S.stuckDays,noFabricDays:S.noFabricDays});f.delay=porDelay(f,{now:Date.now()});
   const fab=[po.fabric,po.fabricCode,po.totalRoll?po.totalRoll+(String(po.totalRoll)==='1'?' roll':' rolls'):'',f.fabric.weight!==null?f.fabric.weight+' kg issued':''].filter(Boolean).join(' · ');
   const head='<div class="por-sum">'+porImageHTML(po,'head')+'<div class="por-sum-b">'
-    +'<div class="por-sum-l1"><span class="por-st '+_porStageChipClass(f.stage)+'">'+_porEsc(f.stageLabel)+'</span>'+(f.code?'<span class="por-code">'+_porEsc(f.code)+'</span>':'')+_porBadges(f)+'</div>'
+    +'<div class="por-sum-l1"><span class="por-st '+_porChipClassFor(f)+'">'+_porEsc(f.stageLabel)+'</span>'+_porFlowChips(f)+(f.code?'<span class="por-code">'+_porEsc(f.code)+'</span>':'')+_porBadges(f)+'</div>'
     +'<div class="por-sum-name">'+_porEsc(f.name||'—')+'</div>'
     +'<div class="por-qty">'+_porNum(f.ordered)+' ordered · '+_porNum(f.cut)+' cut · '+_porNum(f.received)+' received</div>'
     +(fab?'<div class="por-l4">'+_porEsc(fab)+'</div>':'')

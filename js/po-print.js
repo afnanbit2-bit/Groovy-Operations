@@ -34,8 +34,27 @@ function poPrintLogOf(po) {
   return l.filter(function (e) { return e && typeof e === 'object' && Number(e.at) > 0; });
 }
 
+/* PO flow redesign, Phase 2: the PRINT GATE. A legacy PO (no `flow: 2`) is ALWAYS open. A flow:2 PO prints only once it is LIVE (its
+   cut is committed: stages.cutting.done or cutAt, the same test js/po-flow.js poFlowState uses for 'live'); a draft, an in-progress PO
+   and a cancelled PO that never went live are gated. Pure; the same answer decides the buttons, poPrintRun, generatePOPdf, the three
+   job copies and the registry action, so no route can disagree with another. */
+var PO_PRINT_GATE_REASON = 'Printing opens when the data is complete and the PO is live.';
+function poPrintWentLive(po) {
+  if (!po || typeof po !== 'object') return false;
+  const c = po.stages && typeof po.stages === 'object' && po.stages.cutting && typeof po.stages.cutting === 'object' ? po.stages.cutting : null;
+  if (c && c.done === true) return true;
+  return po.cutAt !== undefined && po.cutAt !== null && po.cutAt !== '';
+}
+window.poPrintGate = function (po) {
+  if (!po || po.flow !== 2) return { ok: true };
+  if (poPrintWentLive(po)) return { ok: true };
+  return { ok: false, reason: PO_PRINT_GATE_REASON };
+};
+
 window.poPrintButtonHTML = function (po, cancelled) {
   const k = _poPrintEsc(po.fbKey);
+  const gate = window.poPrintGate(po);
+  if (!gate.ok) return '<span class="pofl-gated" data-print-gate="1"><button class="btn-pdf" id="po-print-btn" disabled aria-disabled="true">⬇ Print PO</button><span class="pofl-why">' + _poPrintEsc(gate.reason) + '</span></span>';
   if (cancelled) return '<button class="btn-pdf" onclick="window.generatePOPdf(\'' + k + '\')">⬇ PDF</button>';
   if (poPrintCutRecorded(po)) {
     return '<button class="mark-done-btn" id="po-print-btn" style="width:auto;padding:9px 18px" onclick="window.generatePOPdf(\'' + k + '\')">Print PO - after cut</button>';
@@ -101,6 +120,9 @@ async function poPrintRecord(po, stage) {
 }
 
 window.poPrintRun = async function (po, data) {
+  const gate = window.poPrintGate(po);   // the gate FIRST: before any read, any print, any print-log write
+  if (!gate.ok) { if (typeof showToast === 'function') showToast(gate.reason, true); return; }
+  if (po && po.flow === 2 && !poPrintCutRecorded(po)) { if (typeof showToast === 'function') showToast('This PO has no recorded cut, so it cannot be printed.', true); return; }   // a flow:2 PO is never printed "before cut"
   const st = _poPrintState[po.fbKey] = { unread: '', logFail: '' };
   const d = Object.assign({}, data);
   let stage = 'before-cut';

@@ -264,7 +264,15 @@ module.exports=async function(){
     const fsAll=fs.readdirSync(path.join(ROOT,'js')).filter(f=>f.endsWith('.js')&&f!=='po-flow.js');
     const hits=[];
     fsAll.forEach(f=>{const t=fs.readFileSync(path.join(ROOT,'js',f),'utf8');NAMES.forEach(n=>{if(new RegExp('\\b'+n+'\\b').test(t))hits.push(f+':'+n);});});
-    s.eq('no other file in js/ references any of its functions (Phase 1 changes no behaviour)',J(hits),'[]');
+    // PO flow redesign Phase 2 (14 Dec 2026), a deliberate change: Phase 1 was inert (no caller at all); Phase 2 wires the READERS. The assertion now holds the
+    // wiring to what Phase 2 means: outside comments only js/por-core.js and js/pos.js name these functions, and every use is behind a `typeof NAME` ('function') guard
+    // (por-core and pos.js load before po-flow.js, and a build without it must still work). Anything else referencing them fails here.
+    const strip=t=>t.replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[^:'"\\])\/\/.*$/gm,'$1');
+    const code=[];
+    fsAll.forEach(f=>{const t=strip(fs.readFileSync(path.join(ROOT,'js',f),'utf8'));NAMES.forEach(n=>{if(new RegExp('\\b'+n+'\\b').test(t))code.push(f+':'+n);});});
+    const ALLOWED=['por-core.js','pos.js'];
+    s.ok('outside comments only the Phase 2 readers (js/por-core.js, js/pos.js) name its functions',code.every(h=>ALLOWED.indexOf(h.split(':')[0])>=0),J(code));
+    s.ok('and every such use is behind a typeof guard in the same file',code.every(h=>{const [f,n]=h.split(':');const t=strip(fs.readFileSync(path.join(ROOT,'js',f),'utf8'));return new RegExp("typeof\\s+"+n+"\\s*[!=]==\\s*'function'").test(t);}),J(code));
     s.ok('index.html loads it once, after ph-core',(()=>{const h=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');const a=h.indexOf('/js/ph-core.js'),b=h.indexOf('/js/po-flow.js');return a>0&&b>a&&h.indexOf('/js/po-flow.js',b+1)<0;})());
     s.ok('sw.js precaches it',/'\/js\/po-flow\.js'/.test(fs.readFileSync(path.join(ROOT,'sw.js'),'utf8')));
     const fr=Object.freeze({flow:2,id:'PO-9',poStatus:'in_production',currentStage:'cutting',stages:Object.freeze({cutting:Object.freeze({done:false})}),entryStartedAt:NOW});

@@ -230,7 +230,9 @@ module.exports=async function(){
     s.ok('sw.js CACHE_VERSION is v344 or later (wave 1 was v343)',+(/CACHE_VERSION = 'v(\d+)'/.exec(SW)||[0,0])[1]>=344);
     // PO flow redesign Phase 1 (14 Dec 2026), a deliberate change: js/pos.js changed again (poCutCommit extraction) and its tag moves with it, so it is READ from index.html here; the check is unchanged (loaded, and no other file shares the tag).
     const _posTag=(/\/js\/pos\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
-    for(const [f,tag] of [['js/pos.js',_posTag],['js/ph-i18n.js','20261018qw2i'],['js/ph-mod-health.js','20261018por2'],['js/ph-mod-afloat.js','20261018qw2a']])
+    // PO flow redesign Phase 2 (14 Dec 2026), a deliberate change: js/ph-i18n.js and js/ph-mod-health.js changed again (flow:2 words) and its tag moves with it, so it is READ from index.html here; the check (loaded, and no other file shares the tag) is unchanged.
+    const _i18nTag=(/\/js\/ph-i18n\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1],_healthTag=(/\/js\/ph-mod-health\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
+    for(const [f,tag] of [['js/pos.js',_posTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-health.js',_healthTag],['js/ph-mod-afloat.js','20261018qw2a']])
       s.ok(f+' is loaded with ?v='+tag+' (a tag no other file uses)',IX.indexOf('/'+f+'?v='+tag+'"')>-1&&IX.split('?v='+tag+'"').length===2);
   }
 

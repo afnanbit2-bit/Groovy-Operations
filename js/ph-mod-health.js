@@ -203,7 +203,7 @@ function phhBuildModel(inp){
         else if(!allKeys.has(k))r.items.push(passRow(g,k+' does not exist'));
       });
     }else if(c.id==='reserved_issued'){
-      live.forEach(function(e){if(e.stage==='reserved'&&e.key&&pidx.byPo.has(e.key)){const l=pidx.byPo.get(e.key);r.items.push(poRow(e,l.length+(l.length===1?' issue':' issues')+' on file'));}});
+      live.forEach(function(e){if(e.stage==='reserved'&&e.key&&pidx.byPo.has(e.key)){const l=pidx.byPo.get(e.key);r.items.push(poRow(e,e.po&&e.po.flow===2?'entry started, not recorded: open data entry ('+l.length+(l.length===1?' issue':' issues')+' on file)':l.length+(l.length===1?' issue':' issues')+' on file'));}});
     }else if(c.id==='qty_mismatch'){
       live.forEach(function(e){
         const q=phWhole(e.po.qty),s=_phhSizeSum(e.po.sizes);

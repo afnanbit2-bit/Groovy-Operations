@@ -5937,6 +5937,8 @@ let _siPoState='idle',_siPoPromise=null,_siPoByCode=new Map(),_siPoRead=0,_siPoV
 function _siPoSig(){return _siPoState+'|'+_siPoVer;}
 function _siPoClean(id,d){
   if(!d)return null;
+  // PO flow redesign, Phase 2: a flow:2 DRAFT (stored as reserved, no stage) is not stock on order; it counts from when data entry starts. Legacy POs are never skipped here.
+  if(d.flow===2&&d.poStatus==='reserved'&&!d.currentStage)return null;
   const code=_siCleanCode(_siCleanSku(d.code)),qty=Number(d.qty),day=_siAxDayOf(d.createdAt)||(typeof d.ts==='number'?_siAxDayOf(new Date(d.ts+5*3600000).toISOString()):'');
   if(!code||!(qty>0)||!isFinite(qty)||!day)return null;
   return{id:String(d.id||id),code,qty:Math.round(qty),day};

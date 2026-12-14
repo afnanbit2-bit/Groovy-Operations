@@ -923,6 +923,9 @@ function phNextAction(po,ctx){
   if(st===null)return res;
   const i=PH_REAL_STAGE_ORDER.indexOf(st);
   if(i>=0)res.next=i+1<PH_REAL_STAGE_ORDER.length?PH_REAL_STAGE_ORDER[i+1]:'completed';
+  // PO flow redesign, Phase 2: a flow:2 PO is started and made live by DATA ENTRY (a draft is stored as reserved, in progress as cutting), so
+  // neither 'release' nor 'issue_fabric' / 'record_cut' applies: both would bypass the one gate pass that data entry makes. A legacy PO is untouched.
+  if(po.flow===2&&(st==='reserved'||st==='cutting')){res.action='enter_data';res.label=st==='reserved'?'Enter data (PC)':'Continue data entry (PC)';if(st==='reserved')res.next='cutting';return res;}
   if(st==='reserved'){res.action='release';res.label='Release to production';res.next='cutting';return res;}
   if(st==='cutting'){
     if(c.hasFabricIssue===false){res.action='issue_fabric';res.label='Issue the fabric';return res;}

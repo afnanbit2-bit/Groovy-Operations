@@ -173,7 +173,8 @@ module.exports=async function(){
     const html=f.run('renderFabricIssueTab()');
     s.ok('the picker lists the new in_production/cutting PO',/value="PO-011"/.test(html));
     s.ok('and the legacy reserved PO (unchanged), but not a cancelled one',/value="PO-010"/.test(html)&&!/value="PO-012"/.test(html));
-    s.ok('the PO picker has no poStatus/currentStage filter other than cancelled',/filter\(p=>p\.poStatus!=='cancelled'\)/.test(read('js/fabric.js')));
+    // PO flow redesign Phase 2 (14 Dec 2026), a deliberate change: the picker also leaves out flow:2 POs (their fabric is entered on the PO). Still no stage or status filter.
+    s.ok('the PO picker has no poStatus/currentStage filter other than cancelled (and flow:2, Phase 2)',/filter\(p=>p\.poStatus!=='cancelled'&&p\.flow!==2\)/.test(read('js/fabric.js')));
     const src=read('js/fabric.js');
     s.ok('the roll-reserved confirm is still there for legacy reserved rolls',/is reserved for \$\{roll\.reservedPO\}, not \$\{po\}/.test(src));
     s.ok('the New-PO picker no longer promises a reservation',!/reserve rolls/.test(src.slice(src.indexOf('window.fabPoFabricCard'),src.indexOf('window.fabPoAddRow')))&&/Nothing is reserved/.test(src));

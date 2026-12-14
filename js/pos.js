@@ -299,7 +299,8 @@ function poRowHTML(p){
   const isCancelled=st===_PO_CANCELLED; // a cancelled PO has no stage; without this it would read "Completed"
   const isCompleted=st===PO_STATUS.COMPLETE||p.currentStage==='completed';
   const stage=STAGES.find(s=>s.key===p.currentStage)||{label:isReserved?'Reserved':'Completed',color:'#111111'};
-  const badgeLabel=isCancelled?'Cancelled':isReserved?'Reserved':isCompleted?'Completed':stage.label;
+  const _flMain=poIsV2(p)?_poFlowMainLabel(p):null;
+  const badgeLabel=_flMain||(isCancelled?'Cancelled':isReserved?'Reserved':isCompleted?'Completed':stage.label);
   const badgeBg=isCancelled?'var(--accent-urgent-soft)':isReserved?'#fef3c7':isCompleted?'#EFEFEF':'#f0f0f0';
   const badgeColor=isCancelled?'var(--accent-urgent)':isReserved?'#b45309':'#111';
   return`<div class="po-row" onclick="window.openPODetail('${p.fbKey}')">
@@ -329,6 +330,75 @@ function poStatusOf(po){
   if(po.poStatus)return po.poStatus;
   if(po.currentStage==='completed')return PO_STATUS.COMPLETE;
   return po.currentStage?PO_STATUS.IN_PRODUCTION:PO_STATUS.RESERVED;
+}
+
+// ═══ PO flow redesign, Phase 2: flow-aware readers. EVERYTHING here is behind `po.flow === 2` (a PO without it is legacy and takes
+// its old path unchanged). js/po-flow.js and js/po-print.js load AFTER this file, so they are reached at call time behind typeof.
+function poIsV2(po){return !!po&&po.flow===2;}
+const _PO_PRINT_GATE_REASON='Printing opens when the data is complete and the PO is live.';
+// The print gate for a PO. Legacy: always open. flow:2: open only once live (js/po-print.js poPrintGate); with that file absent it fails CLOSED.
+function _poPrintGateOf(po){
+  if(!poIsV2(po))return{ok:true};
+  if(typeof window!=='undefined'&&typeof window.poPrintGate==='function'){try{return window.poPrintGate(po);}catch(e){/* fall through: closed */}}
+  return{ok:false,reason:_PO_PRINT_GATE_REASON};
+}
+// What the entry clock and the state chips need, read from what the page already holds (no read, no write).
+function _poFlowCtx(po){
+  let passes=null,settings=null,hold=false;
+  try{const failed=typeof _posLoadFailed!=='undefined'&&Array.isArray(_posLoadFailed)?_posLoadFailed:[];if(typeof allPasses!=='undefined'&&Array.isArray(allPasses)&&failed.indexOf('gatepasses')<0)passes=allPasses;}catch(e){}
+  try{if(typeof phSettingsInfo==='function'){const i=phSettingsInfo();settings=i&&i.known?i.settings:null;}}catch(e){}
+  try{hold=typeof phPoOnHold==='function'&&phPoOnHold(po&&po.id)===true;}catch(e){}
+  return{passes:passes,settings:settings,hold:hold};
+}
+function _poFlowStateOf(po){
+  if(!poIsV2(po)||typeof poFlowState!=='function')return null;
+  const c=_poFlowCtx(po);
+  try{const st=poFlowState(po,{passes:c.passes,now:Date.now(),settings:c.settings,onHold:c.hold});return st&&st.model==='flow2'?st:null;}catch(e){return null;}
+}
+function _poFlowDueText(ms){
+  if(typeof ms!=='number'||!isFinite(ms))return'';
+  const d=new Date(ms+5*3600000),p=n=>(n<10?'0':'')+n;
+  return d.getUTCDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]+' '+p(d.getUTCHours())+':'+p(d.getUTCMinutes())+' PKT';
+}
+// The words for a flow:2 PO ('Draft' | 'In progress' | 'Live · <stage>'), or null for a legacy PO / a state that keeps the stage words.
+function _poFlowMainLabel(po){
+  const st=_poFlowStateOf(po);if(!st)return null;
+  if(st.state==='draft')return'Draft';
+  if(st.state==='in_progress')return'In progress';
+  if(st.state==='live')return'Live · '+_poStageLabel(po.currentStage);
+  return null;
+}
+// The banner that replaces "Reserve order - not yet in production" for a flow:2 draft / in-progress PO. The hold text goes in afterwards
+// with textContent (_poFlowBannerFill).
+function _poFlowBannerHTML(po){
+  const st=_poFlowStateOf(po);
+  if(!st||(st.state!=='draft'&&st.state!=='in_progress'))return'';
+  const chips=[];
+  if(st.overdue)chips.push('<span class="por-badge por-b-urgent pofl-chip">⏱ Overdue</span>');
+  if(st.onHold)chips.push('<span class="por-badge por-b-hold pofl-chip">⏸ On hold</span>');
+  let title,sub;
+  if(st.state==='draft'){
+    title='Draft — data entry not started';
+    sub=st.repair==='unread'?'The fabric issues could not be read, so it cannot be told whether data entry has started.':'The data is entered on a PC. When it is complete and confirmed, this PO goes live and can be printed.';
+  }else{
+    const due=_poFlowDueText(st.due);
+    title='Data entry in progress'+(st.overdue?' — overdue':'');
+    sub=(due?'Due by <b>'+due+'</b> (48 working hours, Sundays skipped). ':'The entry clock could not be worked out. ')+'Printing opens when the PO is live.';
+  }
+  return`<div class="card pofl-banner" id="pofl-banner" data-flow-state="${st.state}">
+    <div class="pofl-banner-t">${title}</div>
+    <div class="pofl-banner-s">${sub}</div>
+    ${chips.length?`<div class="pofl-banner-chips">${chips.join('')}</div>`:''}
+    <div id="pofl-hold-slot"></div></div>`;
+}
+function _poFlowBannerFill(po){
+  try{
+    if(!poIsV2(po)||typeof document==='undefined'||!document.getElementById)return;
+    const slot=document.getElementById('pofl-hold-slot');
+    if(!slot||typeof phmkSummaryNode!=='function')return;
+    const n=phmkSummaryNode(po.id);
+    if(n)slot.appendChild(n);
+  }catch(e){}
 }
 
 // Sum an append-only per-size ledger (packingReceipts / stockTransfers) into a
@@ -462,6 +532,7 @@ function _poReserveSummary(po){
 window.releaseToProduction=async function(fbKey){
   if(!['owner','manager'].includes(session.role)){showToast('Only managers can release a PO to production.',true);return;}
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return;}
+  if(poIsV2(po)){showToast(`${po.id} is started by data entry on its own screen, not released. Use data entry.`,true);return;}
   if(poStatusOf(po)!==PO_STATUS.RESERVED){showToast('This PO is already in production.',true);return;}
   const f=_poReservedFabric(po.id);
   if(!f.rolls&&!confirm(`No fabric is reserved for ${po.id}. Release to production anyway?\n\nFabric can still be issued at the cutting stage.`))return;
@@ -491,6 +562,12 @@ function _poJobCopiesHTML(po){
   const kinds=_poJobCopyKinds(po);
   if(!kinds.length)return'';
   const fb=String(po.fbKey||'').replace(/[^A-Za-z0-9_-]/g,'');
+  const _g=_poPrintGateOf(po);
+  if(!_g.ok){
+    // flow:2 and not live yet: the buttons are drawn OFF, with the reason as visible text (not only a tooltip)
+    const off=kinds.map(k=>{const d=_PO_JOB_KINDS.find(x=>x.key===k);return`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" disabled aria-disabled="true">⬇ ${d.label}</button>`;}).join('');
+    return`<div class="pofl-jobcopies"><span class="info-label" style="font-size:13px">Job copies</span>${off}<span class="pofl-why" data-print-gate="1">${_poCutEsc(_g.reason)}</span></div>`;
+  }
   const btns=kinds.map(k=>{
     const d=_PO_JOB_KINDS.find(x=>x.key===k);
     return`<button class="btn-pdf" style="min-height:34px" data-jobcopy="${k}" onclick="window.poJobCopyPrint('${fb}','${k}')">⬇ ${d.label}</button>`;
@@ -499,6 +576,8 @@ function _poJobCopiesHTML(po){
   return`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px"><span class="info-label" style="font-size:13px">Job copies</span>${btns}${all}</div>`;
 }
 async function _poJobCopyRun(po,kind){
+  const _g=_poPrintGateOf(po);   // PO flow redesign: a flow:2 PO is printed only once live (checked FIRST, before anything else)
+  if(!_g.ok){showToast(_g.reason,true);return false;}
   const d=_PO_JOB_KINDS.find(x=>x.key===kind);
   try{
     if(!d||typeof window[d.fn]!=='function'){showToast('Job copy not available.',true);return false;}
@@ -514,6 +593,7 @@ window.poJobCopyPrint=function(fbKey,kind){
 window.poJobCopyPrintAll=async function(fbKey){
   const po=allPOs.find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
+  const _g=_poPrintGateOf(po);if(!_g.ok){showToast(_g.reason,true);return;}
   for(const k of _poJobCopyKinds(po)){await _poJobCopyRun(po,k);}
 };
 
@@ -522,7 +602,8 @@ function renderDetailPage(){
   if(!po){window.showPage('po-registry');return;}
   const m=document.getElementById('main-content');
   const isOwner=['owner','manager'].includes(session.role);
-  const _isReserved=poStatusOf(po)===PO_STATUS.RESERVED;
+  const _isReserved=poStatusOf(po)===PO_STATUS.RESERVED&&!poIsV2(po);   // flow:2: its own Draft / In progress banner below, never "Reserve order"
+  const _flowBanner=_poFlowBannerHTML(po);
   const _reservedBanner=_isReserved?`<div class="card" style="border:2px solid var(--accent-warning);background:var(--accent-warning-soft);margin-bottom:12px">
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <span style="font-size:19px">🟡</span>
@@ -580,6 +661,7 @@ function renderDetailPage(){
   ${typeof window.poPrintInfoHTML==='function'?window.poPrintInfoHTML(po):''}
   ${_poJobCopiesHTML(po)}
   ${_reservedBanner}
+  ${_flowBanner}
   ${_cancelledBanner}
   ${typeof window.ptnPoBannerSlot==='function'?window.ptnPoBannerSlot(po):''}
   ${typeof window.phPoInstructionsSlot==='function'?window.phPoInstructionsSlot(po):''}
@@ -627,6 +709,7 @@ function renderDetailPage(){
     ${stagesHTML}
     ${po.currentStage==='completed'?`<div class="stage-item"><div class="stage-dot dot-done"></div><div class="stage-content"><div class="stage-label" style="color:var(--green)">Completed ✓</div><div class="stage-meta">All stages done</div></div></div>`:''}
   </div><div style="height:80px"></div>`}`;
+  _poFlowBannerFill(po);
   if(typeof window.phPoDetailCardFill==='function')window.phPoDetailCardFill(po);
   if(typeof window.phPoQcCardFill==='function')window.phPoQcCardFill(po);   // QC9: read-only QC reconciliation card (js/ph-mod-afloat.js)
   if(_porBody!==null&&typeof porDetailAfter==='function')porDetailAfter(po);  // RG4: reads this PO's bundles once, then repaints the timeline
@@ -673,6 +756,7 @@ function _poStageLabel(key){
 function poForceAdvancePlan(po,stageKey){
   if(!po)return{ok:false,msg:'PO not found.'};
   if(PO_REAL_STAGE_ORDER.indexOf(stageKey)<0)return{ok:false,msg:`"${stageKey}" is not a production stage.`};
+  if(poIsV2(po)&&poStatusOf(po)===PO_STATUS.RESERVED)return{ok:false,msg:`${po.id} is still a draft — its data is entered on its own data-entry screen, not advanced here.`};
   if(poStatusOf(po)===PO_STATUS.RESERVED)return{ok:false,msg:`${po.id} is still a reserve order — release it to production first.`};
   if(po.currentStage!==stageKey){
     const at=po.currentStage==='completed'?'already complete':po.currentStage?`at ${_poStageLabel(po.currentStage)}`:'not in production';
@@ -1738,6 +1822,7 @@ function _poCutBlocked(po,c,live){
     const by=live&&live.stages&&live.stages.cutting&&live.stages.cutting.doneBy;
     return{error:false,msg:`Cutting for ${po.id} was already recorded${by?' by '+by:''} — nothing was changed.`};
   }
+  if(c.state==='reserved'&&poIsV2(po))return{error:true,msg:`${po.id} is still a draft — its cut is recorded through data entry, not here. Nothing was saved.`};
   if(c.state==='reserved')return{error:true,msg:`${po.id} is still a reserve order — release it to production before it is cut. Nothing was saved.`};
   if(c.state==='wrongStage')return{error:true,msg:`${po.id} is no longer at cutting (${c.at?'it is at '+_poStageLabel(c.at):'it is not in production'}) — nothing was saved.`};
   if(c.state==='input')return{error:true,msg:c.msg+' Nothing was saved.'};
@@ -2256,6 +2341,7 @@ function _jobInstrData(po){
 window.generateEmbroideryJobPdf=function(poOrKey){
   const po=(typeof poOrKey==='string')?allPOs.find(p=>p.fbKey===poOrKey):poOrKey;
   if(!po){showToast('PO not found.',true);return;}
+  {const _g=_poPrintGateOf(po);if(!_g.ok){showToast(_g.reason,true);return;}}
   if(typeof window.printDocument!=='function'){showToast('Print engine not loaded.',true);return;}
   return window.printDocument({type:'embroidery-job',filename:`${po.id}-embroidery-job.pdf`,data:{
     documentType:'Embroidery Job',documentNumber:po.id,id:po.id,poNumber:po.id,
@@ -2267,6 +2353,7 @@ window.generateEmbroideryJobPdf=function(poOrKey){
 window.generatePrintingJobPdf=function(poOrKey){
   const po=(typeof poOrKey==='string')?allPOs.find(p=>p.fbKey===poOrKey):poOrKey;
   if(!po){showToast('PO not found.',true);return;}
+  {const _g=_poPrintGateOf(po);if(!_g.ok){showToast(_g.reason,true);return;}}
   if(typeof window.printDocument!=='function'){showToast('Print engine not loaded.',true);return;}
   return window.printDocument({type:'printing-job',filename:`${po.id}-printing-job.pdf`,data:{
     documentType:'Printing Job',documentNumber:po.id,id:po.id,poNumber:po.id,
@@ -2311,6 +2398,7 @@ async function _washRasterUrdu(text,px){
 window.generateWashingJobPdf=async function(poOrKey){
   const po=(typeof poOrKey==='string')?allPOs.find(p=>p.fbKey===poOrKey):poOrKey;
   if(!po){showToast('PO not found.',true);return;}
+  {const _g=_poPrintGateOf(po);if(!_g.ok){showToast(_g.reason,true);return;}}
   if(typeof window.printDocument!=='function'){showToast('Print engine not loaded.',true);return;}
   const urduImages={};
   for(const k of Object.keys(_WASH_URDU)){const im=await _washRasterUrdu(_WASH_URDU[k]);if(im)urduImages[k]=im;}
@@ -2339,6 +2427,7 @@ function _poPdfData(po){
 // ── Gate Pass ──
 window.generatePOPdf=function(fbKey){
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return;}
+  {const _g=_poPrintGateOf(po);if(!_g.ok){showToast(_g.reason,true);return;}}   // PO flow redesign: flow:2 prints only once live; covers the engine path AND the legacy jsPDF path below
   if(window.__usePrintEngine&&typeof window.printDocument==='function'){
     // WP6: js/po-print.js decides ordered vs actual cut, reads the bundles and records the print.
     if(typeof window.poPrintRun==='function')return window.poPrintRun(po,_poPdfData(po));

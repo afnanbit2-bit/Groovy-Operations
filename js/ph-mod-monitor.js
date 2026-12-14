@@ -216,7 +216,8 @@ function phmBuildModel(inp){
   }
   {
     const list=at('reserved');
-    M.tiles.reserved=_phmFinish(_phmT('reserved',phI18nD('ov.t_reserved'),'now','ok',{value:_phmN(list.length),sub:phI18nD('ov.t_reserved_sub'),
+    const hasFlow2=list.some(function(e){return e&&e.flow===2;});   // PO flow redesign, Phase 2: drafts are "not started"; legacy reserved POs keep today's words
+    M.tiles.reserved=_phmFinish(_phmT('reserved',phI18nD(hasFlow2?'ov.t_not_started':'ov.t_reserved'),'now','ok',{value:_phmN(list.length),sub:phI18nD(hasFlow2?'ov.t_not_started_sub':'ov.t_reserved_sub'),
       cap:phI18nD('ov.t_reserved_cap'),count:pl.state==='ok'?pl.counts.reserved:0,rows:_phmByIdRows(list,function(e){const u=phPoUnits(e);return u.units===null?phI18nD('ov.no_qty'):phI18nD('ov.pcs_reserved',{n:_phmN(u.units)});})}));
   }
 

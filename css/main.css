@@ -5879,6 +5879,8 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 .por-st-reserved,.por-st-warn{background:var(--accent-warning-soft);color:var(--accent-warning)}
 .por-st-done{background:var(--accent-success-soft);color:var(--accent-success)}
 .por-st-cancel{background:var(--accent-urgent-soft);color:var(--accent-urgent)}
+.por-st-draft{background:var(--soft);color:var(--text);border:1px dashed var(--border)}
+.por-st-inprog{background:var(--accent-warning-soft);color:var(--accent-warning)}
 .por-sf{font-size:13px;color:var(--text);overflow-wrap:anywhere;min-width:0}
 .por-warn{color:var(--accent-warning);font-weight:600}
 .por-muted{color:var(--muted)}
@@ -5942,6 +5944,19 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
   .por-field select{max-width:46vw}
 }
 /* po-registry END */
+/* po-flow-readers START */
+/* PO flow redesign, Phase 2: the words and chips for a flow:2 PO, and a button that is switched off WITH its reason as text. Tokens only. */
+.pofl-gated{display:inline-flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:100%}
+.pofl-why{display:block;font-size:13px;line-height:1.35;color:var(--text);max-width:34ch}
+.pofl-gated button[disabled]{opacity:.55;cursor:not-allowed}
+.pofl-chip{white-space:nowrap}
+.pofl-banner{border:2px solid var(--accent-warning);background:var(--accent-warning-soft);margin-bottom:12px}
+.pofl-banner-t{font-weight:800;color:var(--accent-warning);font-size:15px}
+.pofl-banner-s{font-size:13px;color:var(--accent-warning);margin-top:2px}
+.pofl-banner-s b{font-weight:700}
+.pofl-banner-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.pofl-jobcopies{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+/* po-flow-readers END */
 /* phase-a-hcl START */
 .hcl-modal{max-width:760px}
 .hcl-note{margin:0 0 12px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);font-size:14px}
@@ -7356,6 +7371,7 @@ body.phc-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .phk-confirm{font-size:14px;font-weight:700;color:var(--text)}
 .phk-actions [aria-disabled="true"]{opacity:.55;cursor:default}
 .phk-rec{width:100%;margin:14px 0 0}
+.phk-entry{width:100%;margin:14px 0 0}
 .phk-preview{margin:14px 0 0}
 .phk-tog{width:100%}
 .phk-cutgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:4px 10px}

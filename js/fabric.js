@@ -2375,9 +2375,17 @@ function fabTrimAlertsCard(){
   </div>`;
 }
 
+// PO flow redesign, Phase 2: a flow:2 PO's fabric is entered on the PO document itself (one gate pass per PO, made when the PO goes live),
+// so this tab never issues to one. A legacy PO (no `flow`) is never matched here. Matches by the PO key ('125' and 'PO-125' agree).
+const _FAB_FLOW2_MSG='This PO is entered on the PO document, not here.';
+function _fabPoIsFlow2(po){
+  const t=String(po==null?'':po).trim();if(!t)return false;
+  const k=typeof phPoKey==='function'?phPoKey(t):null;
+  return((typeof allPOs!=='undefined'&&allPOs)||[]).some(p=>p&&p.flow===2&&(String(p.id)===t||(k!==null&&phPoKey(p.id)===k)));
+}
 function renderFabricIssueTab(){
   const stocks=allFabricInventory.filter(s=>(s.rolls||[]).some(r=>['in_stock','reserved'].includes(r.status||'in_stock')));
-  const pos=((typeof allPOs!=='undefined'&&allPOs)||[]).filter(p=>p.poStatus!=='cancelled');
+  const pos=((typeof allPOs!=='undefined'&&allPOs)||[]).filter(p=>p.poStatus!=='cancelled'&&p.flow!==2);   // flow:2 POs are not offered (their fabric is entered on the PO)
   return`<div class="card"><div class="card-title">Issue fabric to production</div>
     <div class="form-grid">
       <div class="field" style="grid-column:1/-1"><label>Production Order (PO) *</label>
@@ -2556,6 +2564,7 @@ window.fabIssueProdHide=function(){const dd=document.getElementById('fab-iss-pro
 // Prefill article name/code from the chosen PO (only when there is a match).
 window.fabIssuePoChange=function(){
   const po=(document.getElementById('fab-iss-po')?.value||'').trim();
+  if(_fabPoIsFlow2(po)){showToast(_FAB_FLOW2_MSG,true);return;}
   const p=(typeof allPOs!=='undefined'&&allPOs||[]).find(x=>String(x.id)===po);
   if(!p)return;
   const nm=document.getElementById('fab-iss-article'); if(nm)nm.value=p.name||nm.value;
@@ -2812,6 +2821,7 @@ window.submitFabricIssue=async function(){
   const dest='Factory';                                  // issued to production, not a vendor
   const date=_fabToday();                                // auto date — the PKT day, never the UTC one
   if(!po){showToast('Enter or pick a PO (required).',true);return;}
+  if(_fabPoIsFlow2(po)){showToast(_FAB_FLOW2_MSG,true);return;}   // flow:2: refused before any read or write; fabIssueCommit never runs from here
   if(!articleName){showToast('Enter the article name.',true);return;}
   if(!articleCode){showToast('Enter the article code.',true);return;}
   if(!_fabIssueRolls.length){showToast('Select at least one roll.',true);return;}

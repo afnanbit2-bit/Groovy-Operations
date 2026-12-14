@@ -26,7 +26,8 @@ const POR_VIEWS=Object.freeze([
   {id:'finishing',label:'Finishing'},
   {id:'done',label:'Done'},
   {id:'cancelled',label:'Cancelled'},
-  {id:'all',label:'All'}
+  {id:'all',label:'All'},
+  {id:'stale_drafts',label:'Drafts waiting over a week',info:true}
 ]);
 const POR_SORTS=Object.freeze([
   {id:'age',label:'Oldest at this stage'},
@@ -48,6 +49,7 @@ const POR_DEFAULTS=Object.freeze({noFabricDays:7,stuckDays:7,gateMin:0.7,gateMax
 // "Needs attention" reasons in order of severity, with their words.
 const POR_NEEDS=Object.freeze([
   {id:'no_fabric',label:'fabric not issued'},
+  {id:'entry_overdue',label:'data entry overdue'},
   {id:'stuck',label:'stuck'},
   {id:'hold',label:'on hold'},
   {id:'urgent',label:'urgent'},
@@ -158,6 +160,36 @@ function porIndexCached(inp){
   return idx;
 }
 
+
+/* ── flow:2 (PO flow redesign, Phase 2): everything below runs ONLY for a PO that carries `flow: 2`. A PO without it is a
+   legacy PO and none of this is reached, so its facts are the facts it always had (held by tests/po-legacy-golden.test.js).
+   js/po-flow.js loads AFTER this file, so poFlowState / poFlowLabel are called at call time behind `typeof`; with it absent
+   a small own derivation gives the state (no overdue, no stale: they need the clock rules that live in po-flow.js). ── */
+function porIsV2(po){return _porObj(po)&&po.flow===2;}
+function _porFlowFallback(P,passes,hold){
+  const out={model:'flow2',state:'unknown',startMs:null,repair:null,overdue:false,due:null,calKnown:false,stale:false,onHold:!!hold};
+  const st=_porStr(P.poStatus),cs=_porStr(P.currentStage);
+  const cut=_porObj(P.stages)&&_porObj(P.stages.cutting)?P.stages.cutting:null;
+  if(st==='cancelled')out.state='cancelled';
+  else if((cut&&cut.done===true)||(P.cutAt!==undefined&&P.cutAt!==null&&P.cutAt!==''))out.state='live';
+  else if(st==='in_production'&&cs==='cutting')out.state='in_progress';
+  else if(st==='reserved'&&cs===''){out.state='draft';if(!Array.isArray(passes))out.repair='unread';}
+  return out;
+}
+const _POR_FLOW_MAIN=Object.freeze({draft:'Draft',in_progress:'In progress',live:'Live',cancelled:'Cancelled'});
+// -> null (legacy) | {state,main,label,chips,startMs,repair,overdue,due,stale,onHold}
+function porFlowFacts(P,side,X,O,hold){
+  if(!porIsV2(P))return null;
+  const passes=X.passesOk?side.passes.map(function(x){return x.gp;}):null;
+  let st=null;
+  if(typeof poFlowState==='function'){try{st=poFlowState(P,{passes:passes,now:typeof O.now==='number'?O.now:null,settings:_porObj(O.flowSettings)?O.flowSettings:null,onHold:!!hold});}catch(e){st=null;}}
+  if(!st||st.model!=='flow2')st=_porFlowFallback(P,passes,hold);
+  let lab=null;
+  if(typeof poFlowLabel==='function'){try{lab=poFlowLabel(st);}catch(e){lab=null;}}
+  if(!lab){lab={main:_POR_FLOW_MAIN[st.state]||'Unknown',chips:[]};if(st.overdue&&st.state==='in_progress')lab.chips.push('Overdue');if(st.onHold&&st.state!=='cancelled')lab.chips.push('On hold');}
+  return{state:st.state,main:lab.main,chips:lab.chips,startMs:st.startMs,repair:st.repair,overdue:!!st.overdue&&st.state==='in_progress',due:st.due,calKnown:!!st.calKnown,stale:!!st.stale,onHold:!!st.onHold};
+}
+
 /* ── the facts of one PO ─────────────────────────────────────────────── */
 // po: the pos document (fbKey). idx: porIndex(). o: {now}. -> plain facts, every "not recorded" is null, every "not read" is 'unread'.
 function porFacts(po,idx,o){
@@ -214,7 +246,7 @@ function porFacts(po,idx,o){
     }catch(e){}
   }
   const b=X.bundlesOk?{n:side.bundles.length,stitched:side.bundles.filter(function(x){return x&&x.stitchingDone===true;}).length}:null;
-  return{
+  const R={
     fb:_porStr(P.fbKey).trim()||id,id:id,key:key,stage:stage,stageLabel:porStageLabel(stage),
     code:_porStr(P.code).trim(),name:_porStr(P.name).trim(),fabricName:_porStr(P.fabric).trim(),creator:_porStr(P.createdBy).trim(),
     ordered:ordered,sizesSum:sizesSum,qtyMismatch:ordered!==null&&sizesSum!==null&&ordered!==sizesSum,
@@ -231,6 +263,13 @@ function porFacts(po,idx,o){
     ts:porMs(P.ts),num:(function(){const m=/(\d+)$/.exec(key||'');return m?parseInt(m[1],10):null;})(),
     po:P
   };
+  if(porIsV2(P)){
+    // flow:2 only: the state, and the words that replace the stage words ("Draft", "In progress", "Live · Bundling")
+    const fl=porFlowFacts(P,side,X,O,!!(mark&&mark.hold));
+    R.flow=fl;
+    R.stageLabel=fl.state==='draft'?'Draft':fl.state==='in_progress'?'In progress':fl.state==='live'?'Live · '+porStageLabel(stage):R.stageLabel;
+  }
+  return R;
 }
 
 /* ── progress: 7 steps ───────────────────────────────────────────────── */
@@ -259,7 +298,8 @@ function porAge(f,now){
   const since=function(ms){if(ms===null||ms===undefined||N===null)return null;const d=porDaysBetween(ms,N);return d===null||d<0?null:d;};
   if(F.stage==='cancelled'){const d=F.cancelled&&F.cancelled.at!=null?porDay(F.cancelled.at):null;return{days:null,since:'cancelled',words:d?'cancelled '+d:'cancelled'};}
   if(F.stage==='completed'){const d=F.completedMs!=null?porDay(F.completedMs):null;return{days:since(F.completedMs),since:'completed',words:d?'completed '+d:'completed'};}
-  if(F.stage==='reserved'){const n=since(F.createdMs);return{days:n,since:'created',words:n===null?'not released':'created '+_porDaysWord(n)+' ago · not released'};}
+  if(F.stage==='reserved'){const n=since(F.createdMs);return{days:n,since:'created',words:F.flow?(n===null?'not started':'created '+_porDaysWord(n)+' ago · not started'):(n===null?'not released':'created '+_porDaysWord(n)+' ago · not released')};}
+  if(F.flow&&F.flow.state==='in_progress'){const n=since(F.flow.startMs!=null?F.flow.startMs:F.releaseMs);return{days:n,since:'entry',words:n===null?'':_porDaysWord(n)+' since data entry started'};}
   if(F.stage==='cutting'){
     if(F.fabric&&F.fabric.firstMs!=null){const n=since(F.fabric.firstMs);return{days:n,since:'fabric',words:n===null?'':_porDaysWord(n)+' since fabric issue'};}
     if(F.releaseMs!=null){const n=since(F.releaseMs);return{days:n,since:'release',words:n===null?'':_porDaysWord(n)+' since release'};}
@@ -292,7 +332,11 @@ function porNeeds(f,o){
   if(!live&&F.stage!=='reserved')return[];
   const out=new Set();
   const held=F.mark&&F.mark.hold;
-  if(F.stage==='cutting'&&F.fabric&&F.fabric.state==='none'){
+  // flow:2 (draft / in progress): the fabric is entered on the PO itself and the gate pass is made only when it goes live,
+  // so "fabric not issued" is not judged before then (and "stuck" cannot fire: its age is dated 'entry', which stuck ignores); the entry clock (entry_overdue) is.
+  const flowPre=!!(F.flow&&(F.flow.state==='draft'||F.flow.state==='in_progress'));
+  if(F.flow&&F.flow.state==='in_progress'&&F.flow.overdue)out.add('entry_overdue');   // NOT excluded by a hold: a hold does not pause the clock
+  if(F.stage==='cutting'&&!flowPre&&F.fabric&&F.fabric.state==='none'){
     const start=F.releaseMs!=null?F.releaseMs:F.createdMs;
     const n=start==null||O.now==null?null:porDaysBetween(start,O.now);
     if(n!==null&&n>=nf)out.add('no_fabric');
@@ -324,6 +368,7 @@ function porViewOf(view,f){
   if(view==='done')return st==='completed';
   if(view==='cancelled')return st==='cancelled';
   if(view==='all')return true;
+  if(view==='stale_drafts')return!!(f&&f.flow&&f.flow.state==='draft'&&f.flow.stale);   // information only: never a "need"
   return false;
 }
 
@@ -364,7 +409,11 @@ function porSort(list,by){
 }
 const _POR_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function porGroupKey(f,by){
-  if(by==='stage')return{key:f.stage||'unknown',label:f.stage==='reserved'?'Reserved (legacy)':porStageLabel(f.stage)};
+  if(by==='stage'){
+    if(f.flow&&f.flow.state==='draft')return{key:'draft',label:'Draft'};
+    if(f.flow&&f.flow.state==='in_progress')return{key:'in_progress',label:'In progress'};
+    return{key:f.stage||'unknown',label:f.stage==='reserved'?'Reserved (legacy)':porStageLabel(f.stage)};
+  }
   if(by==='article')return f.code?{key:'a:'+f.code,label:f.code}:{key:'a:',label:'No article code'};
   if(by==='season')return f.season&&f.season.key?{key:'s:'+f.season.key,label:f.season.label||f.season.key}:{key:'s:',label:'No season'};
   if(by==='month'){const d=f.createdDay;return d?{key:'m:'+d.slice(0,7),label:_POR_MONTHS[+d.slice(5,7)-1]+' '+d.slice(0,4)}:{key:'m:',label:'No date'};}
@@ -376,7 +425,7 @@ function porGroup(rows,by){
   const m=new Map();
   rows.forEach(function(f){const g=porGroupKey(f,by);if(!m.has(g.key))m.set(g.key,{key:g.key,label:g.label,rows:[]});m.get(g.key).rows.push(f);});
   let groups=Array.from(m.values());
-  const order=['cutting','bundling','stitching','printing','washing','qc','unknown','completed','reserved','cancelled'];
+  const order=['in_progress','draft','cutting','bundling','stitching','printing','washing','qc','unknown','completed','reserved','cancelled'];
   groups.sort(function(a,b){
     if(by==='stage')return order.indexOf(a.key)-order.indexOf(b.key);
     const ae=/:$/.test(a.key),be=/:$/.test(b.key);
@@ -401,7 +450,11 @@ function porModel(pos,idx,o){
     return f;
   });
   const counts={};
-  POR_VIEWS.forEach(function(v){counts[v.id]=rows.filter(function(f){return porViewOf(v.id,f);}).length;});
+  POR_VIEWS.forEach(function(v){
+    const n=rows.filter(function(f){return porViewOf(v.id,f);}).length;
+    if(v.info&&n===0)return;               // an informational view (flow:2 only) is counted only when something is in it: a legacy book keeps the counts it always had
+    counts[v.id]=n;
+  });
   return{rows:rows,counts:counts,total:rows.length,junkPasses:_porObj(idx)&&Array.isArray(idx.junkPasses)?idx.junkPasses.length:0};
 }
 // One list: view, then search, then sort. -> rows (cancelled last in 'all').
@@ -434,6 +487,6 @@ function porSizeTable(po,bundles){
   };
 }
 
-if(typeof module!=='undefined'&&module.exports)module.exports={POR_REAL_STAGES,POR_VIEWS,POR_SORTS,POR_GROUPS,POR_DEFAULTS,POR_NEEDS,POR_STEPS,POR_SIZES,
+if(typeof module!=='undefined'&&module.exports)module.exports={porIsV2,porFlowFacts,POR_REAL_STAGES,POR_VIEWS,POR_SORTS,POR_GROUPS,POR_DEFAULTS,POR_NEEDS,POR_STEPS,POR_SIZES,
   porKey,porStageOf,porStageLabel,porMs,porDay,porDaysBetween,porIndex,porIndexCached,porFacts,porProgress,porAge,porDelay,porNeeds,porNeedLabel,
   porViewOf,porMatches,porSort,porGroup,porGroupKey,porModel,porSelect,porSizeTable,_porKeyOwn,_porStageOwn,_porMsOwn,_porDayOwn};

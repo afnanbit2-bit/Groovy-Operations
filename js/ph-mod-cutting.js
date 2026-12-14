@@ -331,6 +331,60 @@ async function _phkReadIssue(poId){
     return{state:'ok',passes:passes,issue:phkIssueFromPasses(passes),text:'',picked:picked};
   }catch(e){return{state:'error',passes:null,issue:null,text:_phkErrText('gatepasses for '+poId,e)};}
 }
+/* ═══ PO flow redesign, Phase 2: a flow:2 PO before it is live ═════════════════════════════════════════════════════════
+   Its fabric is NOT on a gate pass yet (the one gate pass is made when the PO goes live), so the roll checklist reads the rolls typed on
+   the PO itself (po.cutEntry.rolls: [{rollCode,invKey,weight,useWeight,unit}]). The cut is recorded through data entry, so "Mark complete"
+   and the manager's "Record the cut" are not offered; "Open data entry (PC)" is (it needs window.poeOpen, built in a later phase). A legacy
+   PO, and a flow:2 PO that is live, take the old paths unchanged. */
+function phkIsFlow2Pre(po){
+  if(!po||typeof po!=='object'||po.flow!==2)return false;
+  const c=po.stages&&typeof po.stages==='object'&&po.stages.cutting&&typeof po.stages.cutting==='object'?po.stages.cutting:null;
+  if(c&&c.done===true)return false;
+  return po.cutAt===undefined||po.cutAt===null||po.cutAt==='';
+}
+// po.cutEntry.rolls -> the same shape phkIssueFromPasses gives {rolls,groups,weight,unit,mixedUnits,passIds,byCode}. Groups are by inventory key.
+function phkIssueFromCutEntry(po){
+  const out={rolls:[],groups:[],weight:null,unit:null,mixedUnits:false,passIds:[],fromEntry:true};
+  const ce=po&&typeof po.cutEntry==='object'&&po.cutEntry?po.cutEntry:null;
+  const list=ce&&Array.isArray(ce.rolls)?ce.rolls:[];
+  const seen={},gi={};
+  list.forEach(function(r){
+    if(!r||typeof r!=='object')return;
+    const code=phkNormCode(r.rollCode);
+    if(!code||seen[code])return;
+    seen[code]=true;
+    const key=String(r.invKey==null?'':r.invKey).trim()||'Fabric';
+    if(gi[key]===undefined){gi[key]=out.groups.length;out.groups.push({label:key,unit:phUnit(r.unit)||'kg',weight:0,rolls:0,rib:false,_unknown:false});}
+    const g=out.groups[gi[key]];
+    const w=phNum(r.useWeight!=null?r.useWeight:r.weight);
+    if(w!==null&&w>=0)g.weight+=w;else g._unknown=true;
+    g.rolls++;
+    out.rolls.push({code:code,group:gi[key]});
+  });
+  out.groups.forEach(function(g){g.weight=g._unknown?null:phRound(g.weight,2);delete g._unknown;});
+  if(out.groups.length){
+    const units=[];out.groups.forEach(function(g){if(units.indexOf(g.unit)<0)units.push(g.unit);});
+    out.mixedUnits=units.length>1;out.unit=out.mixedUnits?null:units[0];
+    if(!out.mixedUnits&&out.groups.every(function(g){return g.weight!==null;}))out.weight=phRound(out.groups.reduce(function(a,g){return a+g.weight;},0),2);
+  }
+  out.byCode={};out.rolls.forEach(function(r){out.byCode[r.code]=r;});
+  return out;
+}
+function _phkFlow2PreOf(poId){
+  const e=_phkPO[poId];
+  const po=e&&e.po&&e.po.state==='ok'?e.po.data:null;
+  return phkIsFlow2Pre(po)?po:null;
+}
+// The one entry point to data entry from this tab. Needs the data-entry screen (window.poeOpen, a later phase); until then it says so.
+function phkOpenEntry(poId){
+  const id=String(poId);
+  if(typeof window==='undefined'||typeof window.poeOpen!=='function'){
+    const m=phI18nD('cut.entry_unavailable');
+    try{if(typeof showToast==='function')showToast(phI18nStr(m),true);}catch(e){}
+    return{ok:false,code:'unavailable',error:m};
+  }
+  try{const r=window.poeOpen(id);return{ok:true,result:r};}catch(e){return{ok:false,code:'failed',error:String(e&&e.message||e)};}
+}
 // Loads (or re-loads) one PO's details. Resolves when settled; NEVER rejects; repaints that card.
 function phkLoadPO(poId,force){
   const id=String(poId);
@@ -341,6 +395,7 @@ function phkLoadPO(poId,force){
     return[{state:'error',data:null,text:String(e&&e.message||e)},{state:'error',passes:null,issue:null,text:String(e&&e.message||e)}];
   }).then(function(r){
     delete _phkInflight[id];
+    if(r[0]&&r[0].state==='ok'&&phkIsFlow2Pre(r[0].data))r[1]={state:'ok',passes:[],issue:phkIssueFromCutEntry(r[0].data),text:'',picked:0};   // flow:2 before live: the rolls typed on the PO, not a gate pass
     _phkPO[id]={po:r[0],issue:r[1]};
     try{_phkRepaintCard(id);}catch(e){}
     return _phkPO[id];
@@ -466,6 +521,7 @@ function phkMarkComplete(poId){
   if(typeof phCanRecordFloor==='function'&&!phCanRecordFloor())return Promise.resolve({ok:false,code:'forbidden',error:phI18nD('cut.err_no_complete')});
   const job=_phkJob(id);
   if(!job||job.status!=='open')return Promise.resolve({ok:false,code:'refused',error:phI18nD('cut.err_only_open_complete')});
+  if(_phkFlow2PreOf(id))return Promise.resolve({ok:false,code:'refused',error:phI18nD('cut.err_flow2_complete')});   // flow:2: the cut is recorded through data entry
   const input={status:'complete'};
   let reason='Marked complete';
   const res=phkEval(id);
@@ -483,6 +539,7 @@ function phkRecordCut(poId){
   const id=String(poId);
   const say=function(m){try{if(typeof showToast==='function')showToast(m,true);}catch(e){}};
   if(typeof phCanManage!=='function'||!phCanManage()){return{ok:false,code:'forbidden',error:phI18nD('cut.record_managers')};}
+  if(_phkFlow2PreOf(id)){const m=phI18nD('cut.err_flow2_complete');say(phI18nStr(m));return{ok:false,code:'refused',error:m};}
   const known=typeof allPOs!=='undefined'&&Array.isArray(allPOs)&&allPOs.some(function(p){return p&&p.fbKey===id;});
   if(typeof window==='undefined'||typeof window.openStageWork!=='function'||!known){
     const m=phI18nD('cut.po_not_loaded_open',{po:id});
@@ -833,7 +890,11 @@ function _phkPaintDyn(poId){
     const save=_phkBtn('ph-btn ph-btn-primary phk-btn phk-act',phI18nD('cut.save_check'),function(){if(!dis&&canSave)phkSaveChecklist(poId);},{'aria-disabled':canSave?'false':'true'});
     act.appendChild(save);
   }
-  if(w.confirming){
+  const flow2=!!_phkFlow2PreOf(poId);
+  if(flow2){
+    act.appendChild(_phkBtn('ph-btn phk-btn phk-act phk-entry',phI18nD('cut.open_entry'),function(){phkOpenEntry(poId);}));
+    if(typeof window==='undefined'||typeof window.poeOpen!=='function')act.appendChild(_phkE('p','phk-muted pofl-why',phI18nD('cut.entry_unavailable')));
+  }else if(w.confirming){
     const will=res.ok&&res.active&&w.dirty?(res.mismatch?phI18nD('cut.also_saves_flagged'):phI18nD('cut.also_saves')):'';
     act.appendChild(_phkE('p','phk-confirm',will?phI18nD('cut.confirm_complete_will',{will:will}):phI18nD('cut.confirm_complete')));
     act.appendChild(_phkBtn('ph-btn ph-btn-primary phk-btn phk-act',phI18nD('cut.yes_complete'),function(){if(!dis)phkMarkComplete(poId);},{'aria-disabled':dis?'true':'false'}));
@@ -902,7 +963,9 @@ function _phkBuildCard(poId,host,kind){
   if(_phkCtx&&_phkCtx.canManage&&entry&&entry.po.state==='ok'){
     const po=entry.po.data;
     const cs=po&&po.currentStage;
-    if(po&&po.poStatus!=='cancelled'&&cs==='cutting'&&job.status!=='done'){
+    if(phkIsFlow2Pre(po)){
+      // flow:2 before live: no "Record the cut" (the cut is recorded by data entry); the open-entry button is in the actions below
+    }else if(po&&po.poStatus!=='cancelled'&&cs==='cutting'&&job.status!=='done'){
       right.appendChild(_phkBtn('ph-btn phk-btn phk-rec',phI18nD('cut.record_cut'),function(){phkRecordCut(poId);}));
       right.appendChild(_phkE('p','phk-muted',phI18nD('cut.record_cut_tip')));
     }else if(po&&cs&&cs!=='cutting')right.appendChild(_phkE('p','phk-muted',phI18nD('cut.record_already_x',{stage:cs})));
