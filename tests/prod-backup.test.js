@@ -338,8 +338,9 @@ module.exports=async function(){
     const r=await watchdog(t.app.run('pbRunBackup()'));
     s.ok('it finished (did not hang)',r!=='HUNG');
     s.eq('the run is ok and complete',r.ok&&r.complete,true);
-    s.eq('every collection in the owner\'s list was read exactly once',t.calls.cols.slice().sort().join(','),t.app.run('PB_COLLECTIONS.slice().sort().join(",")'));
-    s.eq('…one read per collection in the list',t.calls.getDocs,N);
+    s.eq('every collection in the owner\'s list was read exactly once',t.calls.cols.filter(c=>c.indexOf('/')<0).sort().join(','),t.app.run('PB_COLLECTIONS.slice().sort().join(",")'));
+    // Dec 2026 (PO history): the run also reads pos/{id}/history once per PO (2 in this fixture); those are path reads, counted apart
+    s.eq('…one read per collection in the list (plus one history read per PO, counted in tests/prod-backup-history.test.js)',t.calls.getDocs,N+2);
     s.eq('no limit() was applied — a whole read, no cap',t.calls.limit,0);
     s.eq('no query/where/orderBy either',t.calls.query+t.calls.where+t.calls.orderBy,0);
     s.eq('exactly one file was saved',t.saved.length,1);
@@ -488,7 +489,7 @@ module.exports=async function(){
     const rules=fs.readFileSync(path.join(ROOT,'firestore.rules'),'utf8');
     s.ok('every listed collection has a firestore.rules block (else its read is default-denied)',list.every(c=>new RegExp('match /'+c+'/').test(rules)),list.filter(c=>!new RegExp('match /'+c+'/').test(rules)).join(','));
     const r=await watchdog(t.app.run('pbRunBackup()'));
-    s.ok('every one is read with collection(db,name) — one access shape, whatever shape the app itself uses for that collection',r!=='HUNG'&&t.calls.cols.slice().sort().join(',')===list.slice().sort().join(','));
+    s.ok('every one is read with collection(db,name) — one access shape, whatever shape the app itself uses for that collection',r!=='HUNG'&&t.calls.cols.filter(c=>c.indexOf('/')<0).sort().join(',')===list.slice().sort().join(','));
     s.ok('…and each lands in the file with its documents',more.every(c=>Object.keys(JSON.parse(t.saved[0].text).collections[c]).length>=1));
   }
 
@@ -526,7 +527,7 @@ module.exports=async function(){
     s.eq('each row carries the file count and the live count',v.rows.find(r=>r.col==='pos').inFile+'/'+v.rows.find(r=>r.col==='pos').live,'2/2');
     t.app.ctx.__vv=v;
     s.ok('pbVerifyText: intact + identical',/The file is intact/.test(t.app.run('pbVerifyText(__vv)'))&&/Live data is identical/.test(t.app.run('pbVerifyText(__vv)')));
-    s.eq('verification reads exactly the listed collections once',t.calls.getDocs,N);
+    s.eq('verification reads exactly the listed collections once (plus one history read per PO, 2 here)',t.calls.getDocs,N+2);
     s.eq('…and writes nothing at all',noWrites(t.app),true);
     s.eq('…not even an activity row',t.app.state.activity.length,0);
 

@@ -46,7 +46,18 @@
    2^53 are already rounded by the time the SDK hands them over; nothing here
    can undo that.
 
-   WHAT THE FILE DOES NOT HOLD (say so, rather than imply): subcollections,
+   PO HISTORY (Dec 2026). pos/{id}/history is an append-only log (firestore.rules:
+   created, never updated or deleted). The file holds `posHistory`, per PO,
+   {count, hash, rowHashes} (a fingerprint of each row, not the rows) or
+   {unread:true, reason}. A history read that failed, timed out or came from the
+   device's offline copy is `unread` and is NEVER written as 0 rows. Compare rule
+   (pbCompareHistory): a log may only GROW — extra live rows are fine, a row that is
+   gone is "shrunk", a row whose content differs is "changed", both are problems; an
+   unread side is "cannot compare", never "ok". A file without posHistory (made
+   before this) still verifies exactly as before.
+
+   WHAT THE FILE DOES NOT HOLD (say so, rather than imply): the CONTENT of
+   subcollections (PO history is fingerprinted only; po_marks/notes is not touched),
    collections outside PB_COLLECTIONS, Realtime Database attendance, Firebase
    Auth accounts, and files stored in Cloudinary (documents keep their URLs).
 
@@ -83,6 +94,11 @@ const PB_READ_TIMEOUT_MS=180000;
 const PB_LAST_KEY='groovy-pb-last';
 const PB_ID_LIST_CAP=200;
 const PB_MAX_DEPTH=100;
+// PO history (Dec 2026): one getDocs per PO on pos/{id}/history. 170+ POs, so a
+// small pool, not a burst: six at a time keeps the browser's connection use
+// modest and a slow PO cannot hold the rest back. Each read has its own bound.
+const PB_HISTORY_CONCURRENCY=6;
+const PB_HISTORY_TIMEOUT_MS=60000;
 
 // session is a top-level `let` in js/shared.js — a lexical global reachable
 // by bare name, never a window property. Fails CLOSED with no session.
@@ -269,6 +285,57 @@ async function pbReadAll(opts){
   return Promise.all(names.map(c=>_pbReadOne(c,timeoutMs)));
 }
 
+// PO history. One PO's rows. NEVER rejects: {po,ok:true,rows:[{id,data}]} or {po,ok:false,message}.
+async function _pbReadHistoryOne(po,timeoutMs){
+  let timer=null;
+  try{
+    const snap=await Promise.race([
+      Promise.resolve().then(()=>getDocs(collection(db,'pos/'+po+'/history'))),
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(new Error('no answer after '+Math.round(timeoutMs/1000)+' seconds'),{code:'timeout'})),timeoutMs);})
+    ]);
+    if(!snap||!Array.isArray(snap.docs))return{po,ok:false,message:'the read returned something unexpected'};
+    if(snap.metadata&&snap.metadata.fromCache)return{po,ok:false,message:"answered from this device's offline copy, not the server — the history may be incomplete"};
+    if(typeof snap.size==='number'&&snap.size!==snap.docs.length)return{po,ok:false,message:'the read reported '+snap.size+' rows but delivered '+snap.docs.length};
+    return{po,ok:true,rows:snap.docs.map(d=>({id:d.id,data:typeof d.data==='function'?d.data():(d.data||{})}))};
+  }catch(e){
+    return{po,ok:false,message:_pbErr(e)};
+  }finally{
+    if(timer!==null)clearTimeout(timer);
+  }
+}
+// The history of every PO in `poIds`, at most opts.concurrency reads in flight.
+// Never rejects; answers one result per id, in the order given.
+async function pbReadPoHistory(poIds,opts){
+  opts=opts||{};
+  const ids=Array.from(new Set((poIds||[]).map(String)));
+  const limit=Math.max(1,opts.concurrency||PB_HISTORY_CONCURRENCY);
+  const timeoutMs=opts.timeoutMs||PB_HISTORY_TIMEOUT_MS;
+  const out=new Array(ids.length);
+  let next=0;
+  async function worker(){
+    while(next<ids.length){
+      const i=next++;
+      out[i]=await _pbReadHistoryOne(ids[i],timeoutMs);
+    }
+  }
+  const workers=[];
+  for(let i=0;i<Math.min(limit,ids.length);i++)workers.push(worker());
+  await Promise.all(workers);
+  return out;
+}
+// One PO's read -> the entry stored in the file. Pure.
+function pbHistoryEntry(r){
+  if(!r||!r.ok)return{unread:true,reason:String((r&&r.message)||'could not be read')};
+  const rowHashes={};
+  for(let i=0;i<r.rows.length;i++){
+    const row=r.rows[i];
+    if(_pbHas(rowHashes,row.id))return{unread:true,reason:'the read held duplicate row ids'};
+    const e=pbEncodeDoc(row.data);
+    _pbSet(rowHashes,row.id,pbHash(pbCanon({d:e.data,t:e.tags})));
+  }
+  return{count:r.rows.length,hash:pbHash(pbCanon(rowHashes)),rowHashes};
+}
+
 /* ── building the file ───────────────────────────────────────────────── */
 // results: pbReadAll's answers. Pure. A collection that failed is ABSENT
 // from `collections` (never {}), so nobody can mistake it for an empty one.
@@ -309,17 +376,30 @@ function pbBuildBackup(results,meta){
     if(pend){pendingWrites[col]=pend;pendingIds[col]=pids;}
   });
   PB_COLLECTIONS.forEach(c=>{if(!seen.has(c))failed.push({col:c,message:'was not read'});});
+  // PO history (only when the caller read it): posHistory + a summary of it.
+  let posHistory=null,histSummary=null;
+  if(Array.isArray(meta.history)){
+    posHistory={};let rows=0;const unread=[];
+    meta.history.forEach(r=>{
+      const e=pbHistoryEntry(r);
+      _pbSet(posHistory,String(r&&r.po),e);
+      if(e.unread)unread.push({po:String(r&&r.po),reason:e.reason});else rows+=e.count;
+    });
+    histSummary={pos:meta.history.length,rows,unread:unread.length,unreadList:unread.slice(0,PB_ID_LIST_CAP)};
+  }
   const summary={
     total,counts,hashes,failed,empty,pendingWrites,pendingIds,unusualTypes:unusual,
     expected:PB_COLLECTIONS.slice(),
-    complete:failed.length===0
+    complete:failed.length===0&&!(histSummary&&histSummary.unread)
   };
+  if(histSummary)summary.history=histSummary;
   const backup={
     format:PB_FORMAT,version:PB_VERSION,
     createdAt:new Date(meta.at||Date.now()).toISOString(),
     createdBy:meta.by||null,project:meta.project||null,
     summary,collections,tags
   };
+  if(posHistory)backup.posHistory=posHistory;
   return{backup,summary};
 }
 
@@ -334,6 +414,10 @@ function pbSummaryText(s,x){
   else parts.push('INCOMPLETE backup saved'+(x.filename?' as '+x.filename:'')+size+' — '+_pbGroup(s.total)+' documents from '+read+' of '+want+' collections. Fix the problem and back up again before changing anything.');
   if(s.failed.length)parts.push('Could not read: '+s.failed.map(f=>f.col+' ('+f.message+')').join('; ')+'.');
   if(s.empty.length)parts.push('Read fine but empty: '+s.empty.join(', ')+'.');
+  if(s.history){
+    parts.push('PO history: '+_pbGroup(s.history.rows)+' rows in '+(s.history.pos-s.history.unread)+' of '+s.history.pos+' POs (fingerprints; the rows themselves are not in the file).');
+    if(s.history.unread)parts.push('History could NOT be read for '+s.history.unread+' POs: '+s.history.unreadList.slice(0,5).map(u=>u.po+' ('+u.reason+')').join('; ')+(s.history.unread>5?'; …':'')+'. They are marked unread in the file, never as empty.');
+  }
   const pw=Object.keys(s.pendingWrites||{});
   if(pw.length)parts.push('Holds changes this device has not yet sent to the server in: '+pw.map(c=>c+' ('+s.pendingWrites[c]+(s.pendingIds&&s.pendingIds[c]?': '+s.pendingIds[c].slice(0,5).join(', ')+(s.pendingWrites[c]>5?', …':''):'')+')').join(', ')+'.');
   const un=Object.keys(s.unusualTypes||{});
@@ -392,8 +476,16 @@ async function pbRunBackup(opts){
     const btn=document.getElementById('pb-backup-btn');if(btn)btn.disabled=true;
     _pbSay('pb-status','Reading every collection…');
     const results=await pbReadAll(opts);
+    let history;
+    if(opts.history!==false){
+      const posRes=results.find(r=>r&&r.col==='pos');
+      if(posRes&&posRes.ok){
+        _pbSay('pb-status','Reading the history of '+posRes.docs.length+' POs…');
+        history=await pbReadPoHistory(posRes.docs.map(d=>d.id),opts);
+      }
+    }
     const at=Date.now();
-    const built=pbBuildBackup(results,{at,by:who.u,project:_pbProject()});
+    const built=pbBuildBackup(results,{at,by:who.u,project:_pbProject(),history});
     const s=built.summary;
     const read=Object.keys(s.counts).length;
     let saved=false,filename=null,chars=0;
@@ -455,11 +547,69 @@ function pbCheckFile(b){
     Object.keys(counts).forEach(c=>{if(cols.indexOf(c)<0)problems.push(c+': the summary lists it but the file holds none of its documents.');});
     if(sum.total!==total)problems.push('The file holds '+_pbGroup(total)+' documents in all but its summary says '+(sum.total===undefined?'nothing':_pbGroup(sum.total))+'.');
   }
-  return{ok:problems.length===0,problems,cols,failedAtBackup};
+  // PO history inside the file: each entry must agree with itself.
+  const ph=b.posHistory;
+  let historyUnreadAtBackup=[];
+  if(ph!==undefined){
+    if(!ph||typeof ph!=='object'||Array.isArray(ph))problems.push('posHistory: the section is not an object.');
+    else Object.keys(ph).forEach(po=>{
+      const e=ph[po];
+      if(!e||typeof e!=='object'){problems.push('posHistory '+po+': the entry is not an object.');return;}
+      if(e.unread){historyUnreadAtBackup.push(po);return;}
+      if(e.rowHashes&&typeof e.rowHashes==='object'){
+        if(Object.keys(e.rowHashes).length!==e.count)problems.push('posHistory '+po+': the file lists '+Object.keys(e.rowHashes).length+' row fingerprints but says '+e.count+' rows.');
+        else if(pbHash(pbCanon(e.rowHashes))!==e.hash)problems.push('posHistory '+po+': the fingerprint does not match its rows — the file was changed or damaged.');
+      }
+    });
+  }
+  return{ok:problems.length===0,problems,cols,failedAtBackup,historyUnreadAtBackup};
+}
+// PO history, file against live. An append-only log may only GROW:
+//   identical  same rows           grew     file rows all there unchanged, more live (fine)
+//   shrunk     a file row is gone (PROBLEM)   changed  a file row's content differs (PROBLEM)
+//   unread     live read failed — cannot compare     unreadAtBackup  file has none — cannot compare
+//   newPo      live PO the file knows nothing about (fine)
+// Pure. `liveHistory` is pbReadPoHistory's answer (or null when it was not read).
+function pbCompareHistory(backup,liveHistory){
+  const ph=backup&&backup.posHistory;
+  if(!ph||typeof ph!=='object'||Array.isArray(ph))return null;
+  const rows=[];const liveIds=new Set();
+  (liveHistory||[]).forEach(r=>{
+    const po=String(r.po);liveIds.add(po);
+    const fe=_pbHas(ph,po)?ph[po]:null;
+    const row={po,status:'',message:'',fileRows:fe&&!fe.unread?fe.count:null,liveRows:null,missing:0,changed:0};
+    rows.push(row);
+    if(!r.ok){row.status='unread';row.message=r.message||'could not be read';return;}
+    row.liveRows=r.rows.length;
+    if(!fe){row.status='newPo';return;}
+    if(fe.unread){row.status='unreadAtBackup';row.message='the backup could not read this PO\'s history ('+(fe.reason||'unknown')+')';return;}
+    const live=pbHistoryEntry(r);
+    if(live.unread){row.status='unread';row.message=live.reason;return;}
+    if(fe.rowHashes&&typeof fe.rowHashes==='object'){
+      Object.keys(fe.rowHashes).forEach(id=>{
+        if(!_pbHas(live.rowHashes,id))row.missing++;
+        else if(live.rowHashes[id]!==fe.rowHashes[id])row.changed++;
+      });
+    }else{
+      if(live.count<fe.count)row.missing=fe.count-live.count;
+      else if(live.count===fe.count&&live.hash!==fe.hash)row.changed=1;
+    }
+    if(row.missing)row.status='shrunk';
+    else if(row.changed)row.status='changed';
+    else row.status=live.count>fe.count?'grew':'identical';
+  });
+  Object.keys(ph).forEach(po=>{
+    if(liveIds.has(po))return;
+    rows.push({po,status:'unread',message:'was not read live',fileRows:ph[po]&&!ph[po].unread?ph[po].count:null,liveRows:null,missing:0,changed:0});
+  });
+  const by=st=>rows.filter(r=>st.indexOf(r.status)>-1).map(r=>r.po);
+  const problems=by(['shrunk','changed']);
+  const cannot=by(['unread','unreadAtBackup']);
+  return{rows,problems,cannot,grew:by(['grew']).length,clean:!problems.length&&!cannot.length};
 }
 function _pbCap(arr){return arr.length>PB_ID_LIST_CAP?arr.slice(0,PB_ID_LIST_CAP):arr;}
 // The file against the live read. Pure: `live` is pbReadAll's answer.
-function pbCompare(backup,live){
+function pbCompare(backup,live,liveHistory){
   const file=pbCheckFile(backup);
   const rows=[];
   const liveCols=new Set();
@@ -493,11 +643,14 @@ function pbCompare(backup,live){
   file.cols.forEach(c=>{
     if(!liveCols.has(c))rows.push({col:c,inFile:Object.keys(backup.collections[c]||{}).length,live:null,status:'notChecked',message:'not one of the collections this build checks',n:{onlyLive:0,onlyFile:0,changed:0},onlyLive:[],onlyFile:[],changed:[]});
   });
+  // A file made before PO history existed has no posHistory: history is null and nothing changes.
+  const hasHist=!!(backup&&backup.posHistory&&typeof backup.posHistory==='object'&&!Array.isArray(backup.posHistory));
+  const history=hasHist?(liveHistory?pbCompareHistory(backup,liveHistory):{rows:[],problems:[],cannot:['(history was not read)'],grew:0,clean:false}):null;
   return{
-    file,rows,
+    file,rows,history,
     intact:file.ok,
-    allRead:rows.every(r=>r.status!=='unread'),
-    identical:file.ok&&file.failedAtBackup.length===0&&rows.length>0&&rows.every(r=>r.status==='identical')
+    allRead:rows.every(r=>r.status!=='unread')&&(!history||!history.cannot.length),
+    identical:file.ok&&file.failedAtBackup.length===0&&rows.length>0&&rows.every(r=>r.status==='identical')&&(!history||(history.clean&&!file.historyUnreadAtBackup.length))
   };
 }
 function pbVerifyText(res){
@@ -512,6 +665,12 @@ function pbVerifyText(res){
   if(un.length)parts.push('Could not read live: '+un.map(r=>r.col+' ('+r.message+')').join('; ')+' — those were NOT compared.');
   const diff=res.rows.filter(r=>r.status==='differs');
   if(diff.length)parts.push('Differences since the backup: '+diff.map(r=>r.col+' ('+r.n.onlyLive+' new, '+r.n.onlyFile+' gone, '+r.n.changed+' changed)').join('; ')+'. Work done after the backup shows up here — that is expected; documents that are GONE or CHANGED are the ones to look at.');
+  const h=res.history;
+  if(h){
+    if(h.problems.length)parts.push('PO HISTORY PROBLEM — an append-only log must only grow, but these POs lost or changed rows: '+h.problems.slice(0,10).join(', ')+(h.problems.length>10?', … ('+h.problems.length+' in all)':'')+'.');
+    if(h.cannot.length)parts.push('PO history could NOT be compared for '+h.cannot.length+' POs (unread live or at backup time): '+h.cannot.slice(0,10).join(', ')+(h.cannot.length>10?', …':'')+'.');
+    if(!h.problems.length&&!h.cannot.length)parts.push('PO history: no row lost or changed'+(h.grew?' ('+h.grew+' POs have new rows since the backup — expected)':'')+'.');
+  }else if(f&&f.cols.length&&res.history===null&&res.rows&&res.rows.length)parts.push('This backup holds no PO history, so history was not compared.');
   if(res.identical)parts.push('Live data is identical to this backup.');
   return parts.join(' ');
 }
@@ -526,7 +685,13 @@ async function pbVerifyLive(backup,opts){
     const chk=pbCheckFile(backup);
     if(!chk.cols.length)return{ok:false,reason:'notabackup',message:chk.problems.join(' ')||'The file holds no collections.',file:chk,rows:[],intact:false,allRead:true,identical:false};
     const live=await pbReadAll(opts);
-    const cmp=pbCompare(backup,live);
+    let liveHistory;
+    if(backup&&backup.posHistory&&typeof backup.posHistory==='object'&&!Array.isArray(backup.posHistory)){
+      const posRes=live.find(r=>r&&r.col==='pos');
+      const ids=Object.keys(backup.posHistory).concat(posRes&&posRes.ok?posRes.docs.map(d=>d.id):[]);
+      liveHistory=await pbReadPoHistory(ids,opts);
+    }
+    const cmp=pbCompare(backup,live,liveHistory);
     return Object.assign({ok:true},cmp);
   }catch(e){
     return{ok:false,reason:'error',message:'The check failed: '+_pbErr(e)};
