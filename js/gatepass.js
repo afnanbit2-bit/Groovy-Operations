@@ -1676,6 +1676,25 @@ async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,addRollsFn,allowDu
   // (entries holding reserveRollCodes / releaseRollCodes). With removeRollCodes this is exactly as before.
   const _exKind=Array.isArray(removeRollCodes)?'removeRollCodes':(Array.isArray(reserveRollCodes)?'reserveRollCodes':(Array.isArray(releaseRollCodes)?'releaseRollCodes':null));
   const extras=(Array.isArray(moreBuckets)&&_exKind)?moreBuckets.filter(b=>b&&Array.isArray(b[_exKind])):[];
+  // PO flow Phase 4 hardening (opt-in; a call that sets none of the strict options is untouched):
+  //  * a strict / flow call must not silently drop a bucket: every moreBuckets entry has to be an object carrying the code list of
+  //    the operation being done (removeRollCodes / reserveRollCodes / releaseRollCodes), or the call is refused before any read;
+  //  * requireReservedFor, when PROVIDED as a key (even undefined, null or ''), must be a PO id: an empty one would turn the
+  //    "held for exactly this PO" check off without saying so, so it fails closed. Absent key = old behaviour;
+  //  * tolerateMissing would let a roll that is not held for the PO be skipped instead of refused, so the two cannot be combined.
+  const _o0=arguments[0]||{};
+  const _hasRRF=Object.prototype.hasOwnProperty.call(_o0,'requireReservedFor');
+  const _flowCall=!!(strictReserve||strictRelease||_hasRRF);
+  if(_hasRRF&&!(typeof requireReservedFor==='string'&&requireReservedFor.trim()!==''))throw new Error('requireReservedFor needs a PO id. Nothing was saved.');
+  if(_hasRRF&&tolerateMissing)throw new Error('tolerateMissing cannot be combined with requireReservedFor: a roll not held for the PO must be refused, not skipped. Nothing was saved.');
+  if(_flowCall&&moreBuckets!==undefined&&moreBuckets!==null){
+    if(!Array.isArray(moreBuckets))throw new Error('moreBuckets must be a list of buckets. Nothing was saved.');
+    if(!_exKind&&moreBuckets.length)throw new Error('moreBuckets was given but this call does not take or reserve or release rolls, so it would be ignored. Nothing was saved.');
+    moreBuckets.forEach((b,i)=>{
+      if(!b||typeof b!=='object'||!Array.isArray(b[_exKind]))throw new Error('moreBuckets entry '+(i+1)+' has no '+_exKind+' list, so it would be ignored. Nothing was saved.');
+      if(Object.prototype.hasOwnProperty.call(b,'requireReservedFor')&&!(typeof b.requireReservedFor==='string'&&b.requireReservedFor.trim()!==''))throw new Error('requireReservedFor needs a PO id (moreBuckets entry '+(i+1)+'). Nothing was saved.');
+    });
+  }
   const exKeys=extras.map(b=>_fabInvKey(b.fabType,b.gsm,b.color));
   if(new Set([key,...exKeys]).size!==exKeys.length+1)throw new Error('An issue names the same fabric twice — merge its rolls into one entry.');
   const exRefs=exKeys.map(k=>doc(db,'fabric_inventory',k));

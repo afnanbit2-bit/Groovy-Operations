@@ -160,11 +160,29 @@ module.exports=async function(){
     d=boot();r=await call(d,Object.assign({},B1,{removeRollCodes:['A5'],requireReservedFor:'PO-7',sourceCol:'gatepasses',sourceId:'GP-9'}));
     s.ok('a roll held for ANOTHER PO is refused: "held for another PO"',r.err&&/A5 \(held for another PO\)/.test(r.err.msg));
     d=boot();r=await call(d,Object.assign({},B1,{removeRollCodes:['A1'],requireReservedFor:'PO-7',tolerateMissing:true,sourceCol:'gatepasses',sourceId:'GP-9'}));
-    s.ok('with tolerateMissing the refused roll is skipped and listed (never taken)',!r.err&&r.res.skipped.indexOf('A1')>-1&&d.f.store.get('fabric_inventory/'+K1).rolls.find(x=>x.rollCode==='A1').status==='in_stock');
+    s.ok('tolerateMissing together with requireReservedFor is refused before any read (Phase 4 hardening: a roll not held for the PO must be refused, never skipped)',r.err&&/tolerateMissing cannot be combined/.test(r.err.msg||String(r.err))&&d.f.store.get('fabric_inventory/'+K1).rolls.find(x=>x.rollCode==='A1').status==='in_stock',JSON.stringify(r.err));
     d=boot();r=await call(d,Object.assign({},B1,{removeRollCodes:['A3'],requireReservedFor:'PO-7',reservePO:'PO-7',mintDoc:MINT,sourceCol:'gatepasses',moreBuckets:[Object.assign({},B2,{removeRollCodes:['B1']})]}));
     s.ok('the PO is also required in the other buckets: B1 is in stock, so the issue is refused and no number is spent',r.err&&/B1/.test(r.err.msg)&&!d.f.store.has('counters/main')&&!d.f.store.has('gatepasses/GP-001'),JSON.stringify(r.err));
     d=boot();r=await call(d,Object.assign({},B1,{removeRollCodes:['A3'],requireReservedFor:'PO-7',reservePO:'PO-7',mintDoc:MINT,sourceCol:'gatepasses',moreBuckets:[Object.assign({},B2,{removeRollCodes:['B2']})]}));
     s.ok('both held rolls issued, number minted in the same commit',!r.err&&d.f.store.has('gatepasses/GP-001')&&d.f.store.get('fabric_inventory/'+K2).rolls.find(x=>x.rollCode==='B2').status==='issued');
+  }
+
+  s.section('5b. Phase 4 hardening: nothing is silently dropped or switched off in a strict / flow call');
+  {
+    const bad=async(label,args,re)=>{const d=boot();const before=JSON.stringify([...d.f.store.entries()]);const r=await call(d,args);
+      s.ok(label,r.err&&re.test(r.err.msg||String(r.err))&&JSON.stringify([...d.f.store.entries()])===before,JSON.stringify(r.err));};
+    await bad('strict reserve: a moreBuckets entry without reserveRollCodes is refused (it would be ignored)',Object.assign({},B1,{reserveRollCodes:['A1'],strictReserve:true,reservePO:'PO-7',moreBuckets:[Object.assign({},B2,{removeRollCodes:['B1']})]}),/no reserveRollCodes list/);
+    await bad('strict release: an entry that is not an object is refused',Object.assign({},B1,{releaseRollCodes:['A3'],strictRelease:true,requireReservedFor:'PO-7',moreBuckets:[null]}),/no releaseRollCodes list/);
+    await bad('strict reserve: a non-array codes list on an entry is refused',Object.assign({},B1,{reserveRollCodes:['A1'],strictReserve:true,reservePO:'PO-7',moreBuckets:[Object.assign({},B2,{reserveRollCodes:'B1'})]}),/no reserveRollCodes list/);
+    await bad('moreBuckets that is not a list is refused in a strict call',Object.assign({},B1,{reserveRollCodes:['A1'],strictReserve:true,reservePO:'PO-7',moreBuckets:{}}),/must be a list/);
+    for(const v of ['',null,undefined,'   ',7]){
+      await bad('requireReservedFor provided as '+JSON.stringify(v)+' (the key is present) is refused: needs a PO id',Object.assign({},B1,{removeRollCodes:['A3'],requireReservedFor:v,reservePO:'PO-7',sourceCol:'gatepasses',sourceId:'GP-9'}),/requireReservedFor needs a PO id/);
+    }
+    await bad('an empty requireReservedFor on an entry of moreBuckets is refused too',Object.assign({},B1,{removeRollCodes:['A3'],requireReservedFor:'PO-7',reservePO:'PO-7',sourceCol:'gatepasses',sourceId:'GP-9',moreBuckets:[Object.assign({},B2,{removeRollCodes:['B2'],requireReservedFor:''})]}),/requireReservedFor needs a PO id \(moreBuckets entry 1\)/);
+    let d=boot();let r=await call(d,Object.assign({},B1,{removeRollCodes:['A3'],reservePO:'PO-7',sourceCol:'gatepasses',sourceId:'GP-9'}));
+    s.ok('the key ABSENT keeps the old behaviour (a held roll is issued, no PO check)',!r.err&&d.f.store.get('fabric_inventory/'+K1).rolls.find(x=>x.rollCode==='A3').status==='issued',JSON.stringify(r.err));
+    d=boot();r=await call(d,Object.assign({},B1,{removeRollCodes:['A3'],reservePO:'PO-7',sourceCol:'gatepasses',sourceId:'GP-9',moreBuckets:[Object.assign({},B2,{removeRollCodes:['B2']}),{notABucket:1}]}));
+    s.ok('a NON-strict legacy call still ignores an unusable entry exactly as before (no new refusal)',!r.err,JSON.stringify(r.err));
   }
 
   s.section('6. source');

@@ -301,6 +301,16 @@ module.exports=async function(){
     s.ok('and the loser says stale',[x,y].some(r=>!r.ok&&r.code==='stale'));
   }
 
+  s.section('Phase 4: an empty or malformed PO id is refused before any write (the engine would otherwise get no PO to check the hold against)');
+  {
+    for(const bad of ['','  ',null,undefined,'125','po-120','PO-12']){
+      const d=boot();const before=snapshot(d);
+      const r1=await call(d,'poeSaveEntry',bad,{input:GOOD,expectedRev:0});
+      const r2=await call(d,'poeMakeLive',bad,{expectedRev:1});
+      s.ok('poeSaveEntry / poeMakeLive with id '+JSON.stringify(bad)+': refused invalid, nothing written',!r1.ok&&r1.code==='invalid'&&!r2.ok&&r2.code==='invalid'&&snapshot(d)===before,JSON.stringify([r1.code,r2.code]));
+    }
+  }
+
   s.section('source: guards in the right places');
   {
     const src=fs.readFileSync(path.join(ROOT,'js/po-entry.js'),'utf8').replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[^:'"\\])\/\/.*$/gm,'$1');
