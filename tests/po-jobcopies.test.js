@@ -56,7 +56,7 @@ module.exports=async function(){
     await a.run('window.submitPO()');
     const w=a.state.writes.find(x=>x.op==='set'&&x.data&&x.data.id==='PO-007');
     s.ok('stored all three keys as false',!!w&&shapeOk(w.data.jobCopies)&&KEYS.every(k=>w.data.jobCopies[k]===false),JSON.stringify(w&&w.data.jobCopies));
-    const html=app().run('renderPOCreate()');
+    const html=app({poCanCreateNow:()=>true,poFlowIsPc:()=>true}).run('renderPOCreate()');   // Phase 4: the form is for the creators on a PC
     s.ok('the create form offers all three checkboxes',KEYS.every(k=>html.indexOf('id="po-jc-'+k+'"')>=0));
     s.ok('none is pre-ticked on a new PO',KEYS.every(k=>!ticked(html,k)));
   }

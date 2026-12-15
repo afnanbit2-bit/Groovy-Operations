@@ -1693,3 +1693,9 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.why_unsaved','Save your changes first.','پہلے تبدیلیاں محفوظ کریں۔');
   A('poe.yes_live','Yes, make it live','جی ہاں، لائیو کریں');
 })();
+
+// PO flow Phase 4: the old Issue-as-PO route is off; a PO is created from New PO (PC). Urdu written by Claude, not read by an Urdu speaker.
+(function(){
+  const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
+  A('drafts.issue_moved','PO creation moved to New PO (PC)','پی او بنانا اب نیا پی او (پی سی) میں ہے');
+})();

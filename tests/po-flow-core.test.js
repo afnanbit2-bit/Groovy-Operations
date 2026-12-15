@@ -270,8 +270,8 @@ module.exports=async function(){
     const strip=t=>t.replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[^:'"\\])\/\/.*$/gm,'$1');
     const code=[];
     fsAll.forEach(f=>{const t=strip(fs.readFileSync(path.join(ROOT,'js',f),'utf8'));NAMES.forEach(n=>{if(new RegExp('\\b'+n+'\\b').test(t))code.push(f+':'+n);});});
-    const ALLOWED=['por-core.js','pos.js','po-entry.js'];   // Phase 3 (15 Dec 2026): the data-entry screen is the one new consumer
-    s.ok('outside comments only the Phase 2 readers and the Phase 3 data-entry screen (js/por-core.js, js/pos.js, js/po-entry.js) name its functions',code.every(h=>ALLOWED.indexOf(h.split(':')[0])>=0),J(code));
+    const ALLOWED=['por-core.js','pos.js','po-entry.js','po-flow-create.js'];   // Phase 3 (15 Dec 2026): the data-entry screen; Phase 4: the creation writer (poCanCreate)
+    s.ok('outside comments only the Phase 2 readers, the Phase 3 data-entry screen and the Phase 4 creation writer (js/por-core.js, js/pos.js, js/po-entry.js, js/po-flow-create.js) name its functions',code.every(h=>ALLOWED.indexOf(h.split(':')[0])>=0),J(code));
     s.ok('and every such use is behind a typeof guard in the same file',code.every(h=>{const [f,n]=h.split(':');const t=strip(fs.readFileSync(path.join(ROOT,'js',f),'utf8'));return new RegExp("typeof\\s+"+n+"\\s*[!=]==\\s*'function'").test(t);}),J(code));
     s.ok('index.html loads it once, after ph-core',(()=>{const h=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');const a=h.indexOf('/js/ph-core.js'),b=h.indexOf('/js/po-flow.js');return a>0&&b>a&&h.indexOf('/js/po-flow.js',b+1)<0;})());
     s.ok('sw.js precaches it',/'\/js\/po-flow\.js'/.test(fs.readFileSync(path.join(ROOT,'sw.js'),'utf8')));

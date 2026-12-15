@@ -701,13 +701,12 @@ function _phdAddActions(aside){
   }else if(st==='ready'||(st==='draft'&&f.id)||!f.id){
     const label=st==='ready'?(mgr?phI18nD('drafts.issue'):phI18nD('drafts.ready_wait')):phI18nD('drafts.issue');
     const issue=_phdBtn('phd-issue'+(st==='ready'&&mgr?' ph-btn-primary':''),label,function(){_phdAsk={kind:'issue'};_phdPaint();},{'data-act':'issue'});
-    if(st!=='ready'||!mgr||busy||!f.id){
-      _phdOff(issue);issue.setAttribute('aria-disabled','true');
-      issue.setAttribute('title',phI18nAttr(st!=='ready'?phI18nD('drafts.issue_tip_notready'):!mgr?phI18nD('drafts.issue_tip_mgr'):phI18nD('drafts.issue_tip_working')));
-    }
+    // PO flow Phase 4: a PO is now created from New PO (PC) as a flow:2 draft. This old route (phIssueDraft) builds the legacy shape,
+    // so the button is OFF for everyone, with the reason as visible text. Existing drafts stay readable; nothing here is deleted.
+    _phdOff(issue);issue.setAttribute('aria-disabled','true');
+    issue.setAttribute('title',phI18nAttr(phI18nD('drafts.issue_moved')));
     card.appendChild(issue);_phdRefs.actionBtns.push(issue);
-    if(st==='ready'&&!mgr)card.appendChild(_phdEl('p','phd-fine phd-wait',phI18nD('drafts.wait_note')));
-    if(st==='ready'&&mgr)card.appendChild(_phdEl('p','phd-fine',phI18nD('drafts.issue_note')));
+    card.appendChild(_phdEl('p','phd-fine phd-moved',phI18nD('drafts.issue_moved')));
   }
   if(_phdAsk)card.appendChild(_phdAskNode());
   aside.appendChild(card);

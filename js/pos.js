@@ -1085,8 +1085,13 @@ function _poJobCopiesCardHTML(po){
     </div></div>`;
 }
 function renderPOCreate(){
-  if(!session.canPO)return'<div class="empty">Not authorized to create POs.</div>';
-  return`<div class="page-head"><div class="page-title">New Production Order</div><div class="page-sub">Fields marked * required</div></div>
+  // PO flow Phase 4: only afnan, ammar and mustafa create a PO (poCanCreateNow, by username), on a PC, and the result is a flow:2
+  // DRAFT (js/po-flow-create.js poCreateDraft). The old form's submitPO is not reachable from here any more.
+  if(!session.canPO||typeof poCanCreateNow!=='function'||!poCanCreateNow())return'<div class="empty">Not authorized to create POs.</div>';
+  if(typeof poFlowIsPc!=='function'||!poFlowIsPc())return`<div class="page-head"><div class="page-title">New Production Order</div><div class="page-sub">Read only on this device</div></div>
+  <div class="card" id="po-create-pc-note"><div class="card-title">Creating a PO needs a computer</div>
+    <div style="font-size:14px;line-height:1.5">A new PO is created on a PC, where the product, sizes, pictures and job copies can be filled in properly. Open Groovy Ops on a computer to create one. Nothing can be saved from this screen on a phone or tablet.</div></div>`;
+  return`<div class="page-head"><div class="page-title">New Production Order</div><div class="page-sub">Fields marked * required. The PO starts as a draft: Kashif enters the fabric, rolls, sizes cut and bundles on the PO, then makes it live.</div></div>
   <div class="card"><div class="card-title">Product details</div>
     <div class="form-grid">
       <div class="field" style="grid-column:1/-1;position:relative">
@@ -1115,7 +1120,14 @@ function renderPOCreate(){
     </div>
     <div style="margin-top:8px;font-size:13px;color:var(--muted)">Ratio: <span id="ratio-disp" style="font-weight:600;color:var(--text)">—</span></div>
   </div>
-  ${typeof fabPoFabricCard==='function'?fabPoFabricCard():'<div class="card"><div class="card-title">Fabric & supply *</div><div class="form-grid"><div class="field"><label>Fabric type *</label><input id="po-fabric" placeholder="e.g. Terry, Fleece"></div><div class="field"><label>Fabric code</label><input id="po-fabriccode" placeholder="e.g. BLKTRY220"></div><div class="field"><label>Supply store</label><input id="po-store" placeholder="Store/supplier"></div><div class="field"><label>Total rolls</label><input id="po-rolls" placeholder="e.g. 12"></div></div></div>'}
+  <div class="card" id="po-create-fabric-card"><div class="card-title">Fabric &amp; supply *</div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:10px">Reference only. The rolls, weights and the pieces cut are entered on the PO itself by Kashif; nothing is reserved or taken from stock when a PO is created.</div>
+    <div class="form-grid">
+      <div class="field"><label for="po-fabric">Fabric type *</label><input id="po-fabric" placeholder="e.g. Terry, Fleece"></div>
+      <div class="field"><label for="po-fabriccode">Fabric code</label><input id="po-fabriccode" placeholder="e.g. BLKTRY220"></div>
+      <div class="field"><label for="po-store">Supply store</label><input id="po-store" placeholder="Store/supplier"></div>
+    </div>
+  </div>
   <div class="card"><div class="card-title">Product images</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
       <div>
@@ -1144,7 +1156,7 @@ function renderPOCreate(){
       <textarea id="po-notes" rows="3" placeholder="e.g. special instructions, buyer remarks…" style="width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface-2);color:var(--accent-urgent);font-family:inherit;outline:none;resize:vertical"></textarea>
     </div>
   </div>
-  <button class="btn-primary" id="po-submit-btn" onclick="window.submitPO()">Create Production Order</button>
+  <button class="btn-primary" id="po-submit-btn" onclick="window.poCreateSubmit()">Create PO draft</button>
   <div style="height:80px"></div>`;
 }
 

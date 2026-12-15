@@ -958,6 +958,17 @@ function _poflFragment(kind){
   }
   throw new Error('unknown po flow fragment');
 }
+// PO flow Phase 4: the New PO form for a creator on a PC, and the read-only message on a phone. The REAL renderPOCreate (js/pos.js) over the real
+// poCanCreateNow / poFlowIsPc (js/po-flow.js); the device is stood in for by reassigning poFlowIsPc (the heuristic reads navigator).
+function _pocrFragment(kind){
+  const need=(html,list,what)=>{list.forEach(function(re){if(!re.test(html))throw new Error('po create fragment ('+what+'): the markup lacks '+re+' so it would measure nothing');});return html;};
+  const app=loadApp({files:['js/shared.js','js/pos.js','js/ph-core.js','js/po-flow.js','js/po-flow-create.js'],currentPage:'po-create',session:{u:'mustafa',name:'Mustafa',role:'manager',canPO:true}});
+  app.run('session='+JSON.stringify({u:'mustafa',name:'Mustafa',role:'manager',canPO:true}));
+  app.run('poFlowIsPc=function(){return '+(kind==='pc'?'true':'false')+';};');
+  const html=app.run('renderPOCreate()');
+  if(kind==='pc')return Promise.resolve(need(html,[/New Production Order/,/Create PO draft/,/id="po-search"/,/Size breakdown/,/Fabric &amp; supply/,/nothing is reserved or taken from stock/,/Kashif enters the fabric, rolls, sizes cut and bundles/],'pc'));
+  return Promise.resolve(need(html,[/Creating a PO needs a computer/,/Nothing can be saved from this screen on a phone or tablet/,/po-create-pc-note/],'phone'));
+}
 // HRM payroll with pay cycles (Dec 2026): the REAL js/hrm.js over a tiny in-memory Firestore and attendance tree
 // (tests/hrm-fake-db.js), the clock fixed at Thursday 2026-12-10 13:00 in Pakistan, and the real handlers driven to get
 // the states a page can be in (a preview, a processed run, a payslip paid with loan and advance records). Every name,
@@ -2871,6 +2882,8 @@ const FRAGMENTS={
   'po registry — the detail on a reserved and a cancelled PO':()=>_porFragment({detail:['PO-161','PO-160']}),
   'po flow - registry rows: draft, in progress with Overdue and On hold chips, live':()=>_poflFragment('rows'),
   'po flow - gated print header and job-copy buttons':()=>_poflFragment('print'),
+  'po create - the New PO form on a PC (draft wording, reference fabric card)':()=>_pocrFragment('pc'),
+  'po create - the New PO form on a phone is read-only with a clear message':()=>_pocrFragment('phone'),
   'embellishments — embroidery codes (form rows and worker card)':()=>{
     const long='ThreadBook-LONG-CODE-123456789012345678';
     const rec={_id:'r1',articleCode:'GP020',articleName:'Bird patch',status:'locked',

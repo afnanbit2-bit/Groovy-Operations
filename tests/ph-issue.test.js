@@ -33,7 +33,7 @@ const clone=x=>x===undefined?x:JSON.parse(JSON.stringify(x));
 const tick=()=>new Promise(r=>setImmediate(r));
 const T0=1790000000000;
 // the md5 of the `match /pos/{doc} {...}` block as it was at the base commit 1ede640 (before this change): the pos rule is not ours to touch
-const POS_BLOCK_MD5='9d49d63f1e2ab07f63150146d2a3e3ae';
+const POS_BLOCK_MD5='1422c595dc5db503ee7993bcd4e13940';   // PO flow Phase 4 (15 Dec 2026) deliberately changed the pos block (create / update / delete split); it was 9d49d63f1e2ab07f63150146d2a3e3ae at the base commit
 
 /* ── an in-memory Firestore with OPTIMISTIC transactions, recording everything ── */
 function makeDb(seed,o){
@@ -391,7 +391,7 @@ module.exports=async function(){
     s.ok('drafts are still never deletable',/match \/po_drafts\/\{id\}[\s\S]*?allow delete: if false;/.test(RULES));
     const pos=brace(RULES,/match\s+\/pos\/\{doc\}\s*\{/)||'';
     s.eq('the pos rule block is byte-for-byte what it was at the base commit (we only CREATE through it)',crypto.createHash('md5').update(pos).digest('hex'),POS_BLOCK_MD5);
-    s.ok('and it is still a plain signedIn() write, with the history sub-rule inside',/allow write: if signedIn\(\);/.test(pos)&&/match \/history\/\{row\}/.test(pos));
+    s.ok('and it still lets a signed-in user create a legacy-shaped PO (phIssueDraft writes one), with the history sub-rule inside (Phase 4 split the old plain write)',/allow create: if signedIn\(\)/.test(pos)&&!/^\s*allow write:/m.test(pos)&&/match \/history\/\{row\}/.test(pos));
   }
 
   /* ═══ source scope ═══ */

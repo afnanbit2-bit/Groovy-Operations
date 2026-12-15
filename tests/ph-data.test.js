@@ -675,7 +675,8 @@ module.exports=async function(){
     s.ok('… create is the Production Ops team only, for a PO that exists after the write, in their own name',/isProdOps\(\)/.test(hist)&&/existsAfter\(\/databases\/\$\(database\)\/documents\/pos\/\$\(doc\)\)/.test(hist)&&/phBy\(/.test(hist));
     s.ok('… read starts isQaRead()',/allow read:\s*if isQaRead\(\) \|\| signedIn\(\);/.test(hist));
     const pos=matchBlock('pos');
-    s.ok('the pos document keeps its exact read and write rules (read isQaRead||signedIn, write signedIn)',/allow read:\s+if isQaRead\(\) \|\| signedIn\(\);\s*allow write: if signedIn\(\);/.test(pos));
+    // PO flow Phase 4 (15 Dec 2026), a deliberate change: the single `allow write: if signedIn()` was split into create / update / delete (flow:2 drafts, Kashif's entry keys). The read rule is unchanged.
+    s.ok('the pos document keeps its exact read rule (isQaRead||signedIn); its write is now split into create / update / delete (Phase 4)',/allow read:\s+if isQaRead\(\) \|\| signedIn\(\);/.test(pos)&&/allow create: if signedIn\(\)/.test(pos)&&/allow update:/.test(pos)&&/allow delete:/.test(pos)&&!/^\s*allow write:/m.test(pos));
     for(const line of [
       "match /bundles/{doc}              { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }",
       "match /counters/{doc}             { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }",

@@ -139,6 +139,8 @@ function load(src,o){
     tick(id,v){const n=T.byId(id);n.checked=v;dom.dispatch(n,'change');return n;},
     press(n){if(!n||n.disabled)return false;dom.click(n);return true;},
     async act(act,ms){const b=T.byAct(act);const ok=T.press(b);await settle(ms||30);return ok;},
+    // Phase 4: the Issue as PO button is disabled for everyone, so a press has to bypass `disabled` to reach the old confirm machinery (kept until Phase 5 removes it).
+    async actForce(act,ms){const b=T.byAct(act);if(b)dom.click(b);await settle(ms||30);return !!b;},
     paths:()=>T.log.writes.map(w=>w.path),
     roots:()=>T.log.writes.map(w=>w.path.split('/')[0])
   };
@@ -224,7 +226,7 @@ async function checks(src){
     K('new: the New draft button is enabled on a PC and opens a blank form',T.press(T.byAct('new'))&&!!T.byId('phd-f-code'));
     K('new: nothing is written by opening the form',T.log.writes.length===0);
     K('new: the live panel says Not complete and names the missing fields',/Not complete yet/.test(T.text())&&['Article code','Article name','Quantity','Fabric','Season','Planned cut date','Requested date','Cutting master'].every(x=>T.text().indexOf(x)>-1));
-    K('new: Issue as PO is a disabled control on an unsaved draft, saying a draft must be ready first',(()=>{const b=T.byAct('issue');return !!b&&b.disabled===true&&b.getAttribute('disabled')!==null&&b.textContent==='Issue as PO'&&/READY draft/.test(b.getAttribute('title')||'');})());
+    K('new: Issue as PO is a disabled control on an unsaved draft, saying a draft must be ready first',(()=>{const b=T.byAct('issue');return !!b&&b.disabled===true&&b.getAttribute('disabled')!==null&&b.textContent==='Issue as PO'&&/PO creation moved to New PO \(PC\)/.test(b.getAttribute('title')||'');})());
     T.type('phd-f-code','gd007');
     K('sizes: a waist-size article code switches the grid to the waist axis (26..40), by itself',T.byId('phd-sz-26')&&T.byId('phd-sz-40')&&!T.byId('phd-sz-XS'));
     T.choose('phd-f-sizeModel','alpha');
@@ -395,14 +397,15 @@ async function checks(src){
     const T=load(src,{session:USERS.mustafa,globals:{phIssueDraft:stub(OKRES),phqOpenPO:id=>{opens.push(id);return true;}}});T.ctx.window.openPODetail=()=>{};
     await T.open();T.press(T.byAttr('data-open','DRAFT-K1-CCCC'));
     const b=T.byAct('issue');
-    K('issue (manager): a ready draft has a live Issue as PO button',!!b&&b.disabled!==true&&b.textContent==='Issue as PO'&&(b._ls.click||[]).length>0);
-    await T.act('issue',30);
+    K('issue (manager): Phase 4: even a ready draft has a DISABLED Issue as PO button, with the reason as visible text (PO creation moved to New PO (PC))',!!b&&b.disabled===true&&b.textContent==='Issue as PO'&&/PO creation moved to New PO \(PC\)/.test(b.getAttribute('title')||'')&&/PO creation moved to New PO \(PC\)/.test(T.text()));
+    K('issue (manager): a normal press does nothing and asks nothing',(T.press(b),!T.byAct('ask-ok')&&calls.length===0));
+    await T.actForce('issue',30);
     K('issue (manager): the first press only ASKS (a confirm with the article, the quantity and "number not known yet"); nothing called, nothing written',
       !!T.byAct('ask-ok')&&/GST073/.test(T.text())&&/100 pcs/.test(T.text())&&/Not known yet/.test(T.text())&&calls.length===0&&T.log.writes.length===0);
     K('issue (manager): the confirm says it cannot be undone and that the PO is created reserved without photos or rolls',/cannot be undone/.test(T.text())&&/Reserved/.test(T.text())&&/no photos/.test(T.text()));
     await T.act('ask-cancel');
-    K('issue (manager): Cancel asks nothing more and calls nothing',calls.length===0&&!T.byAct('ask-ok')&&T.byAct('issue').disabled!==true);
-    await T.act('issue');await T.act('ask-ok',60);
+    K('issue (manager): Cancel asks nothing more and calls nothing',calls.length===0&&!T.byAct('ask-ok')&&!!T.byAct('issue'));
+    await T.actForce('issue');await T.act('ask-ok',60);
     K('issue (manager): confirming calls phIssueDraft once with the draft id and the revision on screen',calls.length===1&&calls[0][0]==='DRAFT-K1-CCCC'&&calls[0][1].expectedRev===1&&Object.keys(calls[0][1]).join()==='expectedRev');
     K('issue (manager): the screen says "Issued as PO-007" and mentions the trim request',/Issued as PO-007/.test(T.text())&&/trim issue request was created/.test(T.text()));
     K('issue (manager): after issuing the Issue button is gone and the form is final (inputs disabled)',!T.byAct('issue')&&T.byId('phd-f-code').disabled===true);
@@ -415,16 +418,16 @@ async function checks(src){
   {   // refusals are shown, the draft stays ready, a stale one offers Reload
     const mkT=async(res,over)=>{const calls=[];const T=load(src,{session:USERS.mustafa,globals:Object.assign({phIssueDraft:async(id,o)=>{calls.push(o);return res;}},over||{})});await T.open();T.press(T.byAttr('data-open','DRAFT-K1-CCCC'));T.calls=calls;return T;};
     let T=await mkT({ok:false,code:'stale',error:'Draft DRAFT-K1-CCCC was changed by someone else (revision 2, yours was 1). Reload it.',rev:2});
-    await T.act('issue');await T.act('ask-ok',40);
-    K('issue refused (stale): the message is shown, a Reload button is offered, the draft is still ready and issuable again',/changed by someone else/.test(T.text())&&!!T.byText('button','Reload the latest copy')&&T.byAct('issue')&&T.byAct('issue').disabled!==true&&!T.byAct('openpo'));
+    await T.actForce('issue');await T.act('ask-ok',40);
+    K('issue refused (stale): the message is shown, a Reload button is offered, the draft is still ready and issuable again',/changed by someone else/.test(T.text())&&!!T.byText('button','Reload the latest copy')&&!!T.byAct('issue')&&!T.byAct('openpo'));
     T=await mkT({ok:false,code:'offline',error:'No connection. Issuing a PO is one transaction and cannot be queued - nothing was created.'});
-    await T.act('issue');await T.act('ask-ok',40);
+    await T.actForce('issue');await T.act('ask-ok',40);
     K('issue refused (offline): the writer\'s plain message is shown and nothing is marked issued',/nothing was created/.test(T.text())&&!/Issued as/.test(T.text())&&!!T.byAct('issue'));
     T=await mkT({ok:true,poId:'PO-009',rev:2,draft:{},followUps:{trim:'failed: store down',activity:'logged',recipe:'skipped'}});
-    await T.act('issue');await T.act('ask-ok',40);
+    await T.actForce('issue');await T.act('ask-ok',40);
     K('issue ok but a follow-up failed: the PO is still reported as issued, with the failed step named',/Issued as PO-009/.test(T.text())&&/Follow-up step failed \(trim\)/.test(T.text()));
     T=await mkT({ok:true,poId:'PO-010',rev:2,draft:{}});T.nav.onLine=false;
-    await T.act('issue');await T.act('ask-ok',40);
+    await T.actForce('issue');await T.act('ask-ok',40);
     K('issue (browser says offline): refused on the screen with a clear message, phIssueDraft not called',T.calls.length===0&&/No connection/.test(T.text())&&/Nothing was created/.test(T.text())&&!/Issued as/.test(T.text()));
     T=await mkT({ok:true,poId:'PO-011',rev:2,draft:{}});T.R('phIssueDraft=undefined');
     await T.R('_phdIssue()');T.R('_phdPaint()');
@@ -436,8 +439,8 @@ async function checks(src){
     K('issue (Kashif): the ready row says "Ready - waiting for Mustafa"',(()=>{const r=rowOf(T,'DRAFT-K1-CCCC');return !!r&&/Ready - waiting for Mustafa/.test(r.textContent);})());
     T.press(T.byAttr('data-open','DRAFT-K1-CCCC'));
     const b=T.byAct('issue');
-    K('issue (Kashif): the control reads "Ready - waiting for Mustafa" and is disabled with the reason',!!b&&b.disabled===true&&b.textContent==='Ready - waiting for Mustafa'&&/manager/.test(b.getAttribute('title')||''));
-    K('issue (Kashif): the explanation is on screen',/waiting for Mustafa\. He issues it as a PO/.test(T.text()));
+    K('issue (Kashif): the control reads "Ready - waiting for Mustafa" and is disabled; the title says PO creation moved',!!b&&b.disabled===true&&b.textContent==='Ready - waiting for Mustafa'&&/PO creation moved to New PO \(PC\)/.test(b.getAttribute('title')||''));
+    K('issue (Kashif): the moved note is on screen',/PO creation moved to New PO \(PC\)/.test(T.text()));
     await T.R('_phdIssue()');T.R('_phdPaint()');
     K('issue (Kashif): calling the handler directly is refused by the screen and calls nothing',calls.length===0&&/Only a manager/.test(T.text())&&T.log.writes.length===0);
   }
@@ -445,7 +448,7 @@ async function checks(src){
     const store=SEED();store['po_drafts/DRAFT-K1-EEEE']=draftDoc('DRAFT-K1-EEEE','issued',GOOD,{rev:5,updatedAt:T0+9000,readyAt:T0+2000,readyBy:'afnan',poId:'PO-009',issuedAt:T0+9000,issuedBy:'mustafa'});
     const T=load(src,{session:USERS.mustafa,store,globals:{phIssueDraft:async()=>({ok:false})}});await T.open();
     T.press(T.byAttr('data-open','DRAFT-K1-AAAA'));
-    K('issue: a draft in draft status shows a disabled Issue control (mark it ready first)',(()=>{const b=T.byAct('issue');return !!b&&b.disabled===true&&/READY draft/.test(b.getAttribute('title')||'');})());
+    K('issue: a draft in draft status shows a disabled Issue control with the moved reason',(()=>{const b=T.byAct('issue');return !!b&&b.disabled===true&&/PO creation moved to New PO \(PC\)/.test(b.getAttribute('title')||'');})());
     const T2=load(src,{session:USERS.mustafa,store,globals:{phIssueDraft:async()=>({ok:false})}});await T2.open();
     K('issued: the filter row has an Issued filter with its count',!!T2.byAttr('data-filter','issued')&&/Issued 1/.test(T2.byAttr('data-filter','issued').textContent));
     T2.press(T2.byAttr('data-filter','issued'));
@@ -696,7 +699,7 @@ module.exports=async function(){
   await brk('the audience gate is removed',"function _phdCanSee(){return typeof phCanSee==='function'&&phCanSee(_phdUser())===true;}","function _phdCanSee(){return true;}",['audience: raees gets \"No access\" and no list','audience: the QA account is out','audience: signed out is out (fail closed)']);
   await brk('role check on writes dropped',"function _phdCanRecord(){return typeof phCanRecordFloor==='function'&&phCanRecordFloor(_phdUser())===true;}","function _phdCanRecord(){return true;}",['audience: raees cannot reach a form even by calling the handlers, and nothing is written']);
   await brk('the manager gate on the issue handler dropped',"  if(!_phdCanManage()){_phdAsk=null;_phdSetNote('err',phI18nD('drafts.err_issue_mgr'));return;}\n","",['issue (Kashif): calling the handler directly is refused by the screen and calls nothing']);
-  await brk('the Issue button is live for the floor',"if(st!=='ready'||!mgr||busy||!f.id){","if(st!=='ready'||busy||!f.id){",['issue (Kashif): the control reads "Ready - waiting for Mustafa" and is disabled with the reason']);
+  await brk('the Issue button is live again (Phase 4 keeps it disabled)',"  _phdOff(issue);issue.setAttribute('aria-disabled','true');","  if(st!=='ready'||!mgr||busy||!f.id)_phdOff(issue);issue.setAttribute('aria-disabled','true');",['issue (manager): Phase 4: even a ready draft has a DISABLED Issue as PO button, with the reason as visible text (PO creation moved to New PO (PC))']);
   await brk('the confirm step is skipped (one press issues)',"function(){_phdAsk={kind:'issue'};_phdPaint();}","function(){_phdRun(_phdIssue);}",['issue (manager): the first press only ASKS (a confirm with the article, the quantity and "number not known yet"); nothing called, nothing written']);
   await brk('the revision on screen is not sent',"const r=await phIssueDraft(f.id,{expectedRev:f.rev});","const r=await phIssueDraft(f.id,{});",['issue (manager): confirming calls phIssueDraft once with the draft id and the revision on screen']);
   await brk('the offline pre-check dropped',"  if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false){_phdAsk=null;_phdSetNote('err',phI18nD('drafts.err_issue_offline'));return;}","  if(false){_phdAsk=null;_phdSetNote('err',phI18nD('drafts.err_issue_offline'));return;}",['issue (browser says offline): refused on the screen with a clear message, phIssueDraft not called']);
