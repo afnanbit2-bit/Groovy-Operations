@@ -389,7 +389,13 @@ function _poFlowBannerHTML(po){
     <div class="pofl-banner-t">${title}</div>
     <div class="pofl-banner-s">${sub}</div>
     ${chips.length?`<div class="pofl-banner-chips">${chips.join('')}</div>`:''}
-    <div id="pofl-hold-slot"></div></div>`;
+    <div id="pofl-hold-slot"></div>${_poFlowEntryButton(po)}</div>`;
+}
+// The way into the data-entry screen from the PO page (PO flow Phase 3). window.poeOpen exists once js/po-entry.js loaded; before that the
+// button is drawn disabled WITH its reason as text. Everyone can open it (read-only for anyone but Kashif).
+function _poFlowEntryButton(po){
+  if(typeof window!=='undefined'&&typeof window.poeOpen==='function')return`<div class="pofl-entry"><button type="button" class="btn-outline por-act" onclick="window.poeOpen('${po.id}')">Open data entry</button></div>`;
+  return`<div class="pofl-entry"><span class="pofl-gated"><button type="button" class="btn-outline por-act" disabled aria-disabled="true">Open data entry</button><span class="pofl-why">Data entry screen not available yet</span></span></div>`;
 }
 function _poFlowBannerFill(po){
   try{
@@ -600,6 +606,8 @@ window.poJobCopyPrintAll=async function(fbKey){
 function renderDetailPage(){
   const po=allPOs.find(p=>p.fbKey===viewingPO);
   if(!po){window.showPage('po-registry');return;}
+  // PO flow Phase 3: while the data-entry screen (js/po-entry.js) owns this flow:2 PO, a background refresh must not replace it.
+  if(po.flow===2&&typeof window.poeDetailOverride==='function'&&window.poeDetailOverride(po))return;
   const m=document.getElementById('main-content');
   const isOwner=['owner','manager'].includes(session.role);
   const _isReserved=poStatusOf(po)===PO_STATUS.RESERVED&&!poIsV2(po);   // flow:2: its own Draft / In progress banner below, never "Reserve order"
@@ -1882,12 +1890,29 @@ async function poCutCommit(input){
       }
     }
     // 4. ONE transaction: the bundles, the counter and the PO.
-    const nowMs=Date.now(),nowISO=new Date(nowMs).toISOString(),day=_poCutPktDay(nowMs);
-    const cutUnits=SZ.reduce((a,s)=>a+(parseInt(actual[s])||0),0);
-    const cutAvg=cutWt>0&&cutUnits>0?Math.round(cutWt*1000/cutUnits)+'g':'';
-    const ctrRef=doc(db,'counters','main');
-    const bidOf=n=>'B-'+String(n).padStart(4,'0');
+    const nowMs=Date.now();
     const out=await runTransaction(db,async tx=>{
+      const pl=await poCutTxPlan(tx,{fbKey,po,actual,pend,cutWt,cutRolls,reuse,extraPo,history,consumedFromInv,fabricFail,nowMs});
+      if(pl.blocked)return{blocked:pl.blocked,live:pl.live};
+      pl.write(tx);
+      return{ids:pl.ids,usedOverride:pl.usedOverride,total:pl.total};
+    });
+    if(out.blocked)return{blocked:out.blocked,live:out.live};
+    return{ok:true,ids:out.ids,usedOverride:out.usedOverride,total:out.total,fabricFail,consumedFromInv};
+}
+// The transaction body of poCutCommit, split into the two halves a transaction needs (PO flow Phase 3: make-live does the cut in
+// the SAME commit as the gate pass). poCutTxPlan(tx,c) does every READ and every check and returns {blocked,live} (nothing to
+// write) or {ids,usedOverride,total,write(tx,over)}; write() buffers the writes in the order poCutCommit always made them.
+// over.extraPo / over.history replace c.extraPo / c.history (make-live learns the gate pass number only once it is minted).
+async function poCutTxPlan(tx,c0){
+  const{fbKey,po,actual,pend,cutWt,cutRolls,reuse,extraPo,history,consumedFromInv,fabricFail,nowMs}=c0;
+  const SZ=['XS','S','M','L','XL','2XL'];
+  const poRef=doc(db,'pos',fbKey);
+  const nowISO=new Date(nowMs).toISOString(),day=_poCutPktDay(nowMs);
+  const cutUnits=SZ.reduce((a,s)=>a+(parseInt(actual[s])||0),0);
+  const cutAvg=cutWt>0&&cutUnits>0?Math.round(cutWt*1000/cutUnits)+'g':'';
+  const ctrRef=doc(db,'counters','main');
+  const bidOf=n=>'B-'+String(n).padStart(4,'0');
       // Every read first (a transaction refuses a read after a write).
       const ps=await tx.get(poRef);
       const lv=ps.exists()?ps.data():null;
@@ -1919,7 +1944,7 @@ async function poCutCommit(input){
         }
         ids=nums.map(bidOf);
       }
-      // Then every write.
+      return{ids,usedOverride,total,live:lv,write:function(tx,over){
       if(!reuse){
         pend.forEach((b,i)=>tx.set(doc(db,'bundles',ids[i]),{bundleId:ids[i],bundleNumber:nums[i],poId:po.id,size:b.size,units:b.units,stage:'cutting',bundlingDone:false,stitchingDone:false,qcStatus:null,qcReason:'',createdBy:session.name,createdAt:day,ts:nowMs}));
         const last=nums[nums.length-1];
@@ -1934,13 +1959,12 @@ async function poCutCommit(input){
       if(fabricFail)poUpdate.fabricConsumeFailed={...fabricFail,at:nowISO,by:session.name};
       // A cut that only fits the widened window says so on the override record.
       if(usedOverride){poUpdate['cutOverride.usedAt']=nowISO;poUpdate['cutOverride.actualTotal']=total;poUpdate['cutOverride.pct']=lv.qty?Math.round(total/lv.qty*1000)/10:null;}
-      if(extraPo)Object.assign(poUpdate,extraPo);   // flow:2 callers only; legacy passes none
+      const ex=over&&over.extraPo!==undefined?over.extraPo:extraPo;
+      if(ex)Object.assign(poUpdate,ex);   // flow:2 callers only; legacy passes none
       tx.update(poRef,poUpdate);
-      if(history&&history.id&&history.data)tx.set(doc(db,'pos',fbKey,'history',history.id),history.data);   // flow:2 callers only
-      return{ids,usedOverride,total};
-    });
-    if(out.blocked)return{blocked:out.blocked,live:out.live};
-    return{ok:true,ids:out.ids,usedOverride:out.usedOverride,total:out.total,fabricFail,consumedFromInv};
+      const hx=over&&over.history!==undefined?over.history:history;
+      if(hx&&hx.id&&hx.data)tx.set(doc(db,'pos',fbKey,'history',hx.id),hx.data);   // flow:2 callers only
+      }};
 }
 window.markCuttingDone=async function(fbKey){
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po)return;

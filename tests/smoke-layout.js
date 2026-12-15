@@ -809,6 +809,25 @@ async function _phMarksFragment(o){
   });
   return{html:domkit.toHtml(wrap)};
 }
+
+// PO flow Phase 3: the data-entry screen (js/po-entry.js) in its states, over the REAL module, an in-memory Firestore and tests/ph-dom.js.
+async function _poEntryFragment(o){
+  const K=require('./po-entry-ui-kit'),domkit=require('./ph-dom');
+  const d=await K.boot({who:o.who,ua:o.phone?K.PHONE:undefined,width:o.phone?390:1400,entry:o.entry,live:o.live,marks:o.marks});
+  if(o.overdue){d.f.store.get('pos/PO-120').entryStartedAt=K.NOW-5*86400000;d.pushPo();}
+  if(o.marks)await d.a.run("phLoadStage('marks')");
+  d.open();
+  const type=(id,v)=>{const n=d.dom.find(id);if(n){n.value=v;n.oninput&&n.oninput();}};
+  if(o.type)Object.keys(o.type).forEach(k=>type(k,o.type[k]));
+  if(o.summary){const b=d.dom.all(d.host(),n=>n.tagName==='BUTTON'&&/Data complete: make PO live/.test(n.textContent))[0];if(b&&!b.disabled)b.onclick();const c=d.dom.all(d.host(),n=>n.tagName==='BUTTON'&&/^Make it live$/.test(n.textContent))[0];if(o.summary===2&&c)c.onclick();}
+  d.dom.walk(d.host(),n=>{
+    if(n.tagName==='INPUT'){if(n.value!==undefined&&n.value!=='')n.setAttribute('value',n.value);if(n.checked)n.setAttribute('checked','');}
+    if(n.tagName==='OPTION'&&n.selected)n.setAttribute('selected','');
+  });
+  const html=domkit.toHtml(d.host());
+  (o.need||[]).forEach(function(rx){if(!rx.test(html))throw new Error('po entry fragment: the markup lacks '+rx+' (so a measurement of it would prove nothing)');});
+  return{html:'<div class="poe-fragment-wrap">'+html+'</div>',widths:o.widths};
+}
 function _naSeed(app,opts){
   opts=opts||{};
   const prods=[],lis=[],defs=[];
@@ -4273,6 +4292,12 @@ const FRAGMENTS={
   'production ops — shell content clear of the bar and rail':()=>_phFragment({fail:true,inBody:true,tab:'masters'}),
   // Production Ops ▸ PO Queue (12 Oct 2026): see _phqFragment.
   'production ops — marks and comments (manager: badges, summary, panel open)':()=>_phMarksFragment({}),
+  'po entry — in progress on a PC: rolls, sizes, a mismatch, outside the gate':()=>_poEntryFragment({entry:{master:'Alam',sizes:{S:'20',M:'20'},rolls:[{rollCode:'A1',invKey:'jersey__220gsm__black',weight:20,useWeight:20,unit:'kg'},{rollCode:'A2',invKey:'jersey__220gsm__black',weight:30,useWeight:25.5,unit:'kg'}]},type:{'poe-split-S':'10-9'},widths:[1900,1280],need:[/poe-cutq/,/poe-guide/,/poe-pill-bad/,/poe-gate-bad/]}),
+  'po entry — complete but outside the gate: the ask-a-manager button':()=>_poEntryFragment({entry:{master:'Alam',sizes:{S:'20',M:'20'},split:{S:[20],M:[20]},rolls:[{rollCode:'A1',invKey:'jersey__220gsm__black',weight:20,useWeight:20,unit:'kg'}]},widths:[1900,1280],need:[/poe-gate-bad/,/Ask a manager to approve this cut/,/poe-done/]}),
+  'po entry — ready: summary open, and the second confirm':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,summary:2,widths:[1900,1280],need:[/Summary: check before going live/,/cannot be undone/,/poe-done/,/poe-gate-ok/]}),
+  'po entry — overdue and on hold (a manager\'s hold, read in words)':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,overdue:true,marks:{marks:{hold:{reason:'Waiting for the rib to arrive'}}},widths:[1900,1280],need:[/poe-chip-over/,/poe-chip-hold/,/A manager has put this PO on hold/]}),
+  'po entry — live: read-only for everyone':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,live:true,need:[/poe-chip-live/,/This PO is live/,/25-25/]}),
+  'po entry — a phone: read-only, not hidden':()=>_poEntryFragment({phone:true,entry:require('./po-entry-ui-kit').GOOD,widths:[420],need:[/On a phone this PO is read-only/,/poe-guide/,/GROOVY/]}),
   'production ops — marks and comments (the cutting floor, read-only)':()=>_phMarksFragment({floor:true}),
   'production ops — hosted PO Registry (the cutting floor)':()=>_phclFragment({tab:'registry'}),
   'production ops — hosted Pattern updates (the cutting floor)':()=>_phclFragment({tab:'patterns'}),

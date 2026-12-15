@@ -171,7 +171,8 @@ module.exports=async function(){
   {
     const src=fs.readFileSync(path.join(ROOT,'js/gatepass.js'),'utf8');
     const callers=fs.readdirSync(path.join(ROOT,'js')).filter(f=>f!=='gatepass.js'&&/\.js$/.test(f)).filter(f=>/strictReserve|strictRelease|requireReservedFor/.test(fs.readFileSync(path.join(ROOT,'js',f),'utf8')));
-    s.eq('no file other than the engine uses the new options yet (no legacy caller was switched)',callers.length,0);
+    s.ok('only fabric.js (the passthrough) and the Phase 3 data-entry screen (js/po-entry.js) name the new options: no legacy caller was switched',callers.slice().sort().join(',')==='fabric.js,po-entry.js',callers.join(','));
+    s.ok('fabric.js only passes requireReservedFor through fabIssueCommit',callers.every(f=>f==='po-entry.js'||f==='fabric.js')&&(fs.readFileSync(path.join(ROOT,'js/fabric.js'),'utf8').match(/requireReservedFor/g)||[]).length===4);
     s.ok('the engine header documents all four',/strictReserve\s+reserveRollCodes/.test(src)&&/strictRelease\s+releaseRollCodes/.test(src)&&/requireReservedFor\s+a PO id/.test(src)&&/moreBuckets\s+also honoured with reserveRollCodes/.test(src));
   }
   return s;

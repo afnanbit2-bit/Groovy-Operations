@@ -2782,7 +2782,7 @@ window.fabIssueUseFull=function(code){
 //    txReads, txWrites}   // optional passthrough to _fabInvUpsert: extra LIVE reads / writes in the same commit
 // Returns {gpId, payload, article}. Errors propagate unchanged (the engine's fabric/rolls-unavailable etc.).
 async function fabIssueCommit(input){
-  const{po,articleName,articleCode,dest,date,groups,primary,rollCodes,fabUnit,fabQty,partialUse,partialRolls,fabrics,ribStock,ribCodes,ribData,sizeBreakdown,cutQty,totalBundles,avgConsumption,consumptionUnit,cutMaster,txReads,txWrites}=input;
+  const{po,articleName,articleCode,dest,date,groups,primary,rollCodes,fabUnit,fabQty,partialUse,partialRolls,fabrics,ribStock,ribCodes,ribData,sizeBreakdown,cutQty,totalBundles,avgConsumption,consumptionUnit,cutMaster,txReads,txWrites,requireReservedFor}=input;
   const article=fabrics.length>1?fabrics.map(f=>`${f.fabType} ${f.gsm||0}gsm ${f.color}`).join(' + '):`${primary.fabType} ${primary.gsm||0}gsm ${primary.color}`;
   // The gate pass IS the fabric-issue registry record. Top-level fabric* keep
   // the PRIMARY (first) fabric for back-compat; fabricQty/fabricUsed are the
@@ -2802,6 +2802,9 @@ async function fabIssueCommit(input){
     if(ribHit)ribHit.removeRollCodes=[...new Set([...ribHit.removeRollCodes,...ribCodes])];
     else buckets.push({fabType:ribStock.fabType,gsm:ribStock.gsm,color:ribStock.color,unit:ribStock.unit||'kg',removeRollCodes:ribCodes,reservePO:po,note:`Rib issued with ${article} for ${po}`});
   }
+  // PO flow Phase 3: a flow:2 make-live passes the PO id, and every roll must then be HELD for exactly that PO (the engine refuses
+  // an in-stock roll or one held for another PO). Absent (every legacy caller), the buckets are unchanged.
+  if(requireReservedFor)buckets.forEach(b=>{b.requireReservedFor=requireReservedFor;});
   const [mainBucket,...moreBuckets]=buckets;
   // The GP number is minted INSIDE that transaction (mintDoc → mintNextIdInTx,
   // js/shared.js), floored at the highest GP on file: a roll that is gone, a
