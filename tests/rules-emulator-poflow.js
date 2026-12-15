@@ -23,7 +23,8 @@ const path=require('path');
 const REPO=path.join(__dirname,'..');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,updateDoc,getDoc,getDocs,deleteDoc,collection,query,limit}=dep('firebase/firestore');
+const {doc,setDoc,updateDoc,getDoc,getDocs,deleteDoc,collection,query,limit,writeBatch}=dep('firebase/firestore');
+const clone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
 
 const P=(u)=>({uid:'u-'+u,email:u+'@groovy.op'});
 const AFNAN=P('afnan'),AMMAR=P('ammar'),MUSTAFA=P('mustafa'),UZAIB=P('uzaib'),ARFAT=P('arfat'),RAEES=P('raees'),UMAIR=P('umair');
@@ -194,6 +195,165 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   console.log('history sub-collection is untouched by this change');
   await t('Kashif still writes a history row for a PO that exists (his entry_started row)',async()=>{await reset();await sDraft();
     await assertSucceeds(setDoc(doc(as(UZAIB),'pos',ID,'history',NOW+'-abcd'),{at:NOW,by:'uzaib',byName:'Uzaib',type:'entry_started',data:{rev:1}}));});
+
+  // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  // (A) Kashif cuts a LEGACY PO with the classic "Mark Cutting Done" (js/pos.js markCuttingDone -> poCutCommit -> poCutTxPlan).
+  //     The real writer is run by tests/po-cut-commit.test.js's snapshot() over an in-memory Firestore; every commit it makes (bundles,
+  //     counter, the PO update with its DOTTED keys) is replayed through the REAL rules as uzaib.
+  // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  console.log('Kashif: the classic cut of a legacy PO (the real writer, replayed)');
+  const ST6=['cutting','bundling','stitching','printing','washing','qc'];
+  const legacyCutPo=(o)=>{const stages={};ST6.forEach(k=>stages[k]={done:false,doneAt:null,doneBy:null,dueDate:'',notes:''});
+    return Object.assign({id:'PO-001',name:'Live In Pants',code:'GD007',qty:100,sizes:{S:50,M:50},poStatus:'in_production',currentStage:'cutting',stages,totalRoll:'12',createdAt:'2026-10-01',ts:NOW},o||{});};
+  const SCEN_PRE={override_used:{cutOverride:{by:'afnan',at:'2026-10-09T10:00:00.000Z',reason:'extra'}}};
+  const putRaw=(p,d)=>env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),...p.split('/')),d);});
+  const batchRaw=(who,writes)=>{const d=as(who);const b=writeBatch(d);
+    writes.forEach(w=>{const r=doc(d,...w.path.split('/'));if(w.op==='set')(w.merge?b.set(r,w.data,{merge:true}):b.set(r,w.data));else if(w.op==='update')b.update(r,w.data);else b.delete(r);});return b.commit();};
+  const cutSnap=await require('./po-cut-commit.test.js').snapshot('js/pos.js');
+  for(const name of ['plain','fabric_deducted','fabric_one_skipped','fabric_engine_throws','override_used','weight_without_rolls','counter_missing']){
+    await t('legacy cut, writer scenario "'+name+'": every commit the app makes is accepted for Kashif',async()=>{
+      const sc=cutSnap[name];if(!sc||!sc.commits.length)throw new Error('the writer made no commit');
+      await reset();await putRaw('pos/PO-001',legacyCutPo(SCEN_PRE[name]));if(name!=='counter_missing')await putRaw('counters/main',{bundles:40});
+      for(const c of sc.commits)await assertSucceeds(batchRaw(UZAIB,clone(c)));
+      const s=await read('PO-001');if(s.currentStage!=='bundling'||s.stages.cutting.done!==true||s.stages.bundling.done!==false)throw new Error('merged doc wrong '+JSON.stringify(s.stages));});
+  }
+  await t('legacy cut: the plain writer\'s PO update has exactly the keys the rule names (nothing else is sent)',async()=>{
+    const upd=cutSnap.plain.commits[0].find(w=>w.path==='pos/PO-001').data;
+    const allowed=new Set(['currentStage','cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','totalWeight','avgPerUnit','stages.cutting.done','stages.cutting.doneAt','stages.cutting.doneBy','totalRoll','fabricConsumed','fabricConsumeFailed','cutOverride.usedAt','cutOverride.actualTotal','cutOverride.pct']);
+    for(const sc of Object.keys(cutSnap))for(const c of cutSnap[sc].commits)for(const w of c)if(w.path==='pos/PO-001'&&w.op==='update')Object.keys(w.data).forEach(k=>{if(!allowed.has(k))throw new Error(sc+': an unlisted key '+k);});
+    if(!upd||!upd.currentStage)throw new Error('no update captured');});
+  const CUT=()=>({currentStage:'bundling',cutQty:{S:50,M:50},cutBySize:{S:50,M:50},cutBy:'Kashif',cutAt:new Date().toISOString(),cutDate:'2026-12-15',bundleIds:['B-0041'],totalWeight:30,avgPerUnit:'300g','stages.cutting.done':true,'stages.cutting.doneAt':new Date().toISOString(),'stages.cutting.doneBy':'Kashif'});
+  await t('legacy cut: a PO with NO poStatus (older documents) at cutting is cut by Kashif',async()=>{await reset();const p=legacyCutPo();delete p.poStatus;await putRaw('pos/PO-001',p);await assertSucceeds(updateDoc(ref(UZAIB,'PO-001'),CUT()));});
+  await t('legacy cut: with the optional keys (totalRoll, fabricConsumed, fabricConsumeFailed, cutOverride.*) accepted',async()=>{await reset();await putRaw('pos/PO-001',legacyCutPo({cutOverride:{by:'afnan'}}));
+    await assertSucceeds(updateDoc(ref(UZAIB,'PO-001'),Object.assign(CUT(),{totalRoll:'3',fabricConsumed:{kg:30},fabricConsumeFailed:{at:'x',by:'Kashif'},'cutOverride.usedAt':'x','cutOverride.actualTotal':100,'cutOverride.pct':100})));});
+  const badCut=(label,seedMut,mut)=>t('legacy cut refused for Kashif: '+label,async()=>{await reset();await putRaw('pos/PO-001',legacyCutPo(seedMut));await assertFails(updateDoc(ref(UZAIB,'PO-001'),mut?mut(CUT()):CUT()));});
+  await badCut('the PO already has a cut (cutAt)',{cutAt:'2026-10-01T00:00:00.000Z'});
+  await badCut('cutting is already done',{stages:Object.assign(legacyCutPo().stages,{cutting:{done:true}})});
+  await badCut('the PO is at bundling, not cutting',{currentStage:'bundling'});
+  await badCut('the PO is at stitching (a stage that must never be moved BACK to bundling by the cut write)',{currentStage:'stitching'});
+  await badCut('the PO is a legacy RESERVED PO (no stage)',{poStatus:'reserved',currentStage:null});
+  await badCut('the PO is cancelled',{poStatus:'cancelled'});
+  await badCut('the PO is complete',{poStatus:'complete'});
+  await badCut('with an extra field (qty) mixed in',null,m=>Object.assign(m,{qty:5}));
+  await badCut('with an extra field (notes) mixed in',null,m=>Object.assign(m,{notes:'x'}));
+  await badCut('with another stage touched',null,m=>Object.assign(m,{'stages.bundling.done':true}));
+  await badCut('with a stages.cutting field outside done/doneAt/doneBy (notes)',null,m=>Object.assign(m,{'stages.cutting.notes':'x'}));
+  await badCut('moving the PO to stitching instead of bundling',null,m=>Object.assign(m,{currentStage:'stitching'}));
+  await badCut('without stages.cutting.done = true',null,m=>{delete m['stages.cutting.done'];delete m['stages.cutting.doneAt'];delete m['stages.cutting.doneBy'];return m;});
+  await badCut('with done set to false',null,m=>Object.assign(m,{'stages.cutting.done':false}));
+  await badCut('without bundleIds',null,m=>{delete m.bundleIds;return m;});
+  await badCut('without cutQty',null,m=>{delete m.cutQty;return m;});
+  await badCut('with a cutOverride field outside usedAt/actualTotal/pct (by)',{cutOverride:{by:'afnan'}},m=>Object.assign(m,{'cutOverride.by':'uzaib'}));
+  await badCut('with releasedAt (a flow:2 key) mixed in',null,m=>Object.assign(m,{releasedAt:1}));
+  await badCut('with flow added',null,m=>Object.assign(m,{flow:2}));
+  await t('legacy cut: a flow:2 draft or in-progress PO is NOT opened by this clause (the classic cut write is refused)',async()=>{
+    for(const seeder of [sDraft,sProg]){await reset();await seeder();await assertFails(updateDoc(ref(UZAIB,ID),CUT()));}});
+  await t('legacy cut: nobody else gains anything - Arfat/Raees/Umair/QA/signed-out: the existing general rule still decides (QA and signed-out refused)',async()=>{
+    await reset();await putRaw('pos/PO-001',legacyCutPo());
+    for(const w of [QA,'anon'])await assertFails(updateDoc(ref(w,'PO-001'),CUT()));
+    for(const w of [ARFAT,RAEES,UMAIR,AFNAN,MUSTAFA]){await reset();await putRaw('pos/PO-001',legacyCutPo());await assertSucceeds(updateDoc(ref(w,'PO-001'),CUT()));}});
+  await t('legacy cut: after the cut, Kashif cannot write the PO again (printLog append aside)',async()=>{await reset();await putRaw('pos/PO-001',legacyCutPo());await assertSucceeds(updateDoc(ref(UZAIB,'PO-001'),CUT()));
+    await assertFails(updateDoc(ref(UZAIB,'PO-001'),CUT()));await assertFails(updateDoc(ref(UZAIB,'PO-001'),{qty:3}));await assertSucceeds(updateDoc(ref(UZAIB,'PO-001'),{printLog:[{at:NOW,by:'uzaib',stage:'after-cut'}]}));});
+
+  // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  // (B) the REAL flow:2 writers (js/po-entry.js poeSaveEntry / poeMakeLive, js/po-flow-create.js poCreateDraft) replayed through the rules.
+  //     The writer runs over tests/po-entry-fs.js (optimistic transactions, raw writes recorded in st.commitsFull); every commit, in order,
+  //     is sent as ONE batch to the emulator as the right person. This replaces the hand-copied WRITES table for the real keys.
+  // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  console.log('flow:2: the real writers (poeSaveEntry, poeMakeLive, poCreateDraft) replayed');
+  const harness=require('./harness'),{loadApp}=harness,{installMint}=require('./mint-helper'),{makeFs}=require('./po-entry-fs');
+  const NOWR=Date.now();
+  class FixedDate extends Date{constructor(...a){if(a.length===0)super(NOWR);else super(...a);}static now(){return NOWR;}}
+  const SESSION=u=>({uid:'u-'+u,u:u,name:u[0].toUpperCase()+u.slice(1),role:u==='afnan'||u==='ammar'?'owner':(u==='uzaib'?'viewer':'manager'),email:u+'@groovy.op',stages:null,canPO:['afnan','ammar','mustafa'].indexOf(u)>-1});
+  const K1='jersey__220gsm__black',K2='twill__300gsm__navy';
+  const rollOf=(c,w)=>({rollCode:c,weight:w,gsm:220,unit:'kg',status:'in_stock',sourceFabId:'FAB-001'});
+  const GOODE={sizes:{S:'50',M:'50'},split:{S:[25,25],M:[30,20]},master:'Alam',rolls:[{rollCode:'A1',invKey:K1,weight:20,useWeight:20,unit:'kg'},{rollCode:'A2',invKey:K1,weight:30,useWeight:25.5,unit:'kg'},{rollCode:'B1',invKey:K2,weight:40,useWeight:40,unit:'kg'}]};
+  const ST6B=ST6;
+  const po2=(o)=>{const stages={};ST6B.forEach(k=>stages[k]={done:false,doneAt:null,doneBy:null,dueDate:'',notes:''});
+    return Object.assign({id:'PO-120',name:'Black Hoodie',code:'GHD012',qty:100,sizes:{S:50,M:50},fabric:'Fleece',poStatus:'reserved',stages,flow:2,createdBy:'Afnan',ts:NOWR-86400000},o||{});};
+  const bootE=(user)=>{
+    const f=makeFs();
+    const a=loadApp({files:['js/ph-core.js','js/po-flow.js','js/ph-write.js','js/gatepass.js','js/gp-edit.js','js/fabric.js','js/pos.js','js/po-entry.js'],session:SESSION(user||'uzaib'),globals:Object.assign({},f.api,{Date:FixedDate,
+      _gpEsc:s=>String(s==null?'':s),allPasses:[],allFabricInventory:[],allFabricMovements:[],allReturns:[],allGPEditRequests:[],allFabricIn:[],allPOs:[],currentPage:'',viewingPO:null,_fabInvDrillKey:null,_fabInvFilter:'all',_fabInvCatFilter:'',_fabInvSearchQ:'',loadData:async()=>{},
+      console:{log(){},error(){},warn(){},info(){}},logActivity:async()=>{},embOnFabricIssued:async()=>{},embOnCuttingDone:async()=>{},confirm:()=>true})});
+    installMint(a);
+    const sh=fs.readFileSync(path.join(REPO,'js/shared.js'),'utf8');
+    a.run(/const STAGES=\[[\s\S]*?\n\];/.exec(sh)[0]+';const STAGE_KEYS=STAGES.map(s=>s.key);');
+    const seedInv=(rolls,key,b)=>{const d=Object.assign({key:key,rolls:JSON.parse(JSON.stringify(rolls)),totalWeight:0,lastMovementAt:1},b);f.put('fabric_inventory/'+key,d);a.ctx.allFabricInventory.push(Object.assign(JSON.parse(JSON.stringify(d)),{_id:key}));};
+    seedInv([rollOf('A1',20),rollOf('A2',30),rollOf('A3',10)],K1,{fabType:'Jersey',gsm:220,color:'Black',unit:'kg'});
+    seedInv([rollOf('B1',40),rollOf('B2',12)],K2,{fabType:'Twill',gsm:300,color:'Navy',unit:'kg'});
+    const p=po2();f.put('pos/'+p.id,p);a.ctx.allPOs.push(Object.assign(JSON.parse(JSON.stringify(p)),{fbKey:p.id}));
+    f.put('counters/main',{pos:120,gatepasses:300,bundles:40});
+    return{a:a,f:f};
+  };
+  const callE=(d,fn,id,arg)=>{d.a.ctx.__id=id;d.a.ctx.__arg=arg;return d.a.run(fn+'(__id,__arg)');};
+  const dumpPre=d=>{const o={};for(const [k,v] of d.f.store)o[k]=clone(v);return o;};
+  const seedAll=async pre=>{await reset();await env.withSecurityRulesDisabled(async c=>{const d=c.firestore();for(const k of Object.keys(pre))await setDoc(doc(d,...k.split('/')),clone(pre[k]));});};
+  // replay the commits [from, to) of a writer, in order, as `who`; each as ONE batch (the writer's own all-or-nothing commit)
+  const replayCommits=async(pre,commits,who)=>{await seedAll(pre);for(const c of commits)await batchRaw(who,clone(c));};
+  // refused: the seeding is NOT inside the assertion (a seeding error must not read as a refusal); the FIRST commit must be a permission refusal
+  const refusedFor=async(pre,commits,who,tag)=>{await seedAll(pre);await assertFails(batchRaw(who,clone(commits[0]))).catch(e=>{throw new Error(tag+': '+String(e&&e.message||e).split('\n')[0]);});};
+  const need=(r,tag)=>{if(!r||r.ok===false)throw new Error(tag+': the app refused its own write: '+JSON.stringify(r&&(r.code||r.error)));};
+  const retarget=(commits,from,to)=>JSON.parse(JSON.stringify(commits,(k,v)=>(v===from&&['by','updatedBy','committedBy','liveBy','entryStartedBy','createdBy'].indexOf(k)>-1)?to:v));
+
+  await t('poeSaveEntry, FIRST save (rolls held, the pos update and the entry_started row): every commit is accepted for Kashif',async()=>{
+    const d=bootE();const pre=dumpPre(d);const r=await callE(d,'poeSaveEntry','PO-120',{input:GOODE,expectedRev:0});need(r,'save');
+    if(!d.f.st.commitsFull.length)throw new Error('no commit');
+    const posW=[].concat(...d.f.st.commitsFull).filter(w=>w.path==='pos/PO-120');
+    if(!posW.length||!posW[0].data.cutEntry||posW[0].data.poStatus!=='in_production')throw new Error('the pos write is not the first-save shape: '+JSON.stringify(posW[0]));
+    await assertSucceeds(replayCommits(pre,d.f.st.commitsFull,UZAIB));
+    const s=await read('PO-120');if(s.cutEntry.rev!==1||s.poStatus!=='in_production'||s.currentStage!=='cutting')throw new Error('stored wrong');});
+  await t('poeSaveEntry, a LATER save (rev 2) and the roll SWAP (two commits: release, then hold + pos write): all accepted for Kashif',async()=>{
+    const d=bootE();need(await callE(d,'poeSaveEntry','PO-120',{input:GOODE,expectedRev:0}),'save1');
+    const pre=dumpPre(d);const n0=d.f.st.commitsFull.length;
+    const next=clone(GOODE);next.rolls=[GOODE.rolls[0],{rollCode:'A3',invKey:K1,weight:10,useWeight:10,unit:'kg'},GOODE.rolls[2]];
+    need(await callE(d,'poeSaveEntry','PO-120',{input:next,expectedRev:1}),'swap');
+    const cs=d.f.st.commitsFull.slice(n0);if(cs.length<2)throw new Error('expected a two-commit swap, got '+cs.length);
+    await assertSucceeds(replayCommits(pre,cs,UZAIB));
+    const s=await read('PO-120');if(s.cutEntry.rev!==2||s.cutEntry.rolls.map(x=>x.rollCode).join()!=='A1,A3,B1')throw new Error('stored wrong '+JSON.stringify(s.cutEntry.rolls));
+    // a plain later save with no roll change (sizes only) is a one-commit save
+    const pre2=dumpPre(d);const m0=d.f.st.commitsFull.length;need(await callE(d,'poeSaveEntry','PO-120',{input:Object.assign(clone(next),{sizes:{S:'50',M:'50'},master:'Bilal'}),expectedRev:2}),'save3');
+    await assertSucceeds(replayCommits(pre2,d.f.st.commitsFull.slice(m0),UZAIB));});
+  await t('poeSaveEntry (first save): the same commits are refused for a manager, Arfat, Raees, Umair, QA and signed-out',async()=>{
+    const d=bootE();const pre=dumpPre(d);need(await callE(d,'poeSaveEntry','PO-120',{input:GOODE,expectedRev:0}),'save');
+    for(const [n,w] of [['Afnan',AFNAN],['Mustafa',MUSTAFA],['Arfat',ARFAT],['Raees',RAEES],['Umair',UMAIR],['QA',QA],['signed-out','anon']]){
+      const to=n==='QA'||n==='signed-out'?'uzaib':n.toLowerCase();
+      await refusedFor(pre,retarget(d.f.st.commitsFull,'uzaib',to),w,n+' replaying Kashif\'s save');}});
+  const liveReady=async()=>{const d=bootE();need(await callE(d,'poeSaveEntry','PO-120',{input:GOODE,expectedRev:0}),'save');const pre=dumpPre(d);const n0=d.f.st.commitsFull.length;
+    need(await callE(d,'poeMakeLive','PO-120',{expectedRev:1}),'live');return{d:d,pre:pre,commits:d.f.st.commitsFull.slice(n0)};};
+  await t('poeMakeLive: the ONE commit (gate pass, counters, both inventory buckets, movements, bundles, the PO, the history row) is accepted for Kashif',async()=>{
+    const {pre,commits}=await liveReady();if(commits.length!==1)throw new Error('make-live is not one commit: '+commits.length);
+    const paths=commits[0].map(w=>w.op+':'+w.path).join(' ');
+    for(const need1 of ['set:gatepasses/GP-301','counters/main','fabric_inventory/'+K1,'fabric_inventory/'+K2,'fabric_movements/','bundles/B-0041','pos/PO-120','pos/PO-120/history/'])if(paths.indexOf(need1)<0)throw new Error('commit lacks '+need1+': '+paths);
+    // per document, so a refusal names the document
+    await seedAll(pre);const ok=await batchRaw(UZAIB,clone(commits[0])).then(()=>null,e=>String(e&&e.message||e).split('\n')[0]);
+    if(ok)throw new Error('the make-live batch was refused as Kashif: '+ok+' | docs: '+paths);
+    const s=await read('PO-120');if(s.currentStage!=='bundling'||s.cutEntry.committedAt==null||s.stages.cutting.done!==true||s.flow!==2)throw new Error('stored wrong');});
+  await t('poeMakeLive: the same batch is refused for every other person (managers included)',async()=>{
+    const {pre,commits}=await liveReady();
+    for(const [n,w] of [['afnan',AFNAN],['mustafa',MUSTAFA],['arfat',ARFAT],['raees',RAEES],['umair',UMAIR],['qa',QA],['anon','anon']]){
+      await refusedFor(pre,retarget(commits,'uzaib',n==='qa'||n==='anon'?'uzaib':n),w,n+' making the PO live');}});
+  await t('poeMakeLive: each document of the batch is judged by the EXISTING rules (the other writes would be accepted on their own for Kashif)',async()=>{
+    const {pre,commits}=await liveReady();const refused=[];
+    for(const w of commits[0]){
+      if(w.path==='pos/PO-120')continue;
+      await seedAll(pre);let err=null;await batchRaw(UZAIB,[clone(w)]).catch(e=>{err=String(e&&e.message||e).split('\n')[0];});
+      if(err)refused.push(w.op+' '+w.path+' -> '+err);}
+    if(refused.length)throw new Error('refused as uzaib: '+refused.join(' | '));});
+  for(const mgr of ['afnan','ammar','mustafa'])await t('poCreateDraft as '+mgr+': counter + pos/PO-nnn (flow:2 draft) + po_created history row are accepted',async()=>{
+    const f=makeFs();const calls={};
+    const a=loadApp({files:['js/ph-core.js','js/po-flow.js','js/ph-write.js','js/pos.js','js/po-flow-create.js'],session:SESSION(mgr),globals:Object.assign({},f.api,{Date:FixedDate,allPOs:[],allPasses:[],currentPage:'po-create',loadData:async()=>{},console:{log(){},error(){},warn(){},info(){}},logActivity:async()=>{},uploadToCloudinary:async()=>'https://res.cloudinary.com/x/u.jpg'})});
+    installMint(a);const sh=fs.readFileSync(path.join(REPO,'js/shared.js'),'utf8');a.run(/const STAGES=\[[\s\S]*?\n\];/.exec(sh)[0]+';const STAGE_KEYS=STAGES.map(s=>s.key);');
+    f.put('counters/main',{pos:120});const pre={};for(const [k,v] of f.store)pre[k]=clone(v);
+    a.ctx.__in={name:'Black Hoodie',code:'GHD012',qty:120,sizes:{XS:0,S:20,M:40,L:40,XL:20,'2XL':0},fabric:'Fleece',pattern:'P-7',ratio:'1:2:2:1',fabricCode:'FL-300',store:'Main store',notes:'rush',imgFront:'https://res.cloudinary.com/x/front.jpg',imgBack:'',jobCopies:{embroidery:true,printing:false,washing:false},embellishment:{required:false},bundlingParts:null};
+    const r=await a.run('poCreateDraft(__in,{})');need(r,'create');
+    const cs=f.st.commitsFull;if(cs.length!==1)throw new Error('expected one commit, got '+cs.length);
+    const paths=cs[0].map(w=>w.op+':'+w.path).join(' ');if(!/pos\/PO-121 /.test(paths+' ')||!/history\//.test(paths)||!/counters\/main/.test(paths))throw new Error('unexpected writes: '+paths);
+    await assertSucceeds(replayCommits(pre,cs,mgr==='afnan'?AFNAN:mgr==='ammar'?AMMAR:MUSTAFA));
+    const s=await read('PO-121');if(s.flow!==2||s.poStatus!=='reserved'||('currentStage' in s))throw new Error('stored wrong');
+    if(mgr==='mustafa'){ // the same commit as everyone else
+      for(const [n,w] of [['arfat',ARFAT],['uzaib',UZAIB],['raees',RAEES],['umair',UMAIR],['qa',QA],['anon','anon']]){
+        await refusedFor(pre,retarget(cs,'mustafa',n==='qa'||n==='anon'?'mustafa':n),w,n+' creating a flow:2 draft');}}});
 
   console.log('\n'+pass+' passed, '+fail+' failed');
   await env.cleanup();

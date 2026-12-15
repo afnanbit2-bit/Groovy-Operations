@@ -241,6 +241,29 @@ service cloud.firestore {
         && request.resource.data.cutEntry.diff(resource.data.cutEntry).affectedKeys().hasOnly(['committedAt','committedBy','passId','committedRev'])
         && request.resource.data.get('stages', {}).diff(resource.data.get('stages', {})).affectedKeys().hasOnly(['cutting']);
     }
+    // Kashif cutting a LEGACY PO (no `flow` key) with the classic "Mark Cutting Done" button. uzaib is the only account with
+    // stages:['cutting'] (js/auth.js), and js/pos.js markCuttingDone -> poCutCommit -> poCutTxPlan writes the PO with exactly this
+    // key set (read from the code and captured with a recorder; tests/rules-emulator-poflow.js replays the real writer):
+    //   always   currentStage (cutting -> bundling), cutQty, cutBySize, cutBy, cutAt, cutDate, bundleIds, totalWeight, avgPerUnit,
+    //            stages.cutting.done / doneAt / doneBy
+    //   when set totalRoll, fabricConsumed, fabricConsumeFailed, cutOverride.usedAt / actualTotal / pct
+    // Only for a PO that is waiting to be cut: the same gate js/pos.js poCutLiveCheck applies (in production or no status, at cutting,
+    // cutting not done), and not yet cut (no cutAt). A legacy PO that already has a cut, or one at any other stage, is not his.
+    function pofLegacyCutOk() {
+      return resource.data.get('flow', null) == null
+        && resource.data.get('currentStage', '') == 'cutting'
+        && resource.data.get('poStatus', '') in ['', 'in_production']
+        && resource.data.get('cutAt', null) == null
+        && resource.data.get('stages', {}).get('cutting', {}).get('done', false) != true
+        && request.resource.data.get('currentStage', '') == 'bundling'
+        && pofAff().hasOnly(['currentStage','cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','totalWeight','avgPerUnit','stages','totalRoll','fabricConsumed','fabricConsumeFailed','cutOverride'])
+        && pofAff().hasAll(['currentStage','cutQty','cutBySize','cutAt','bundleIds','stages'])
+        && request.resource.data.get('stages', {}).diff(resource.data.get('stages', {})).affectedKeys().hasOnly(['cutting'])
+        && request.resource.data.get('stages', {}).get('cutting', {}).get('done', false) == true
+        && request.resource.data.get('stages', {}).get('cutting', {}).diff(resource.data.get('stages', {}).get('cutting', {})).affectedKeys().hasOnly(['done','doneAt','doneBy'])
+        && (!pofAff().hasAny(['cutOverride'])
+            || request.resource.data.get('cutOverride', {}).diff(resource.data.get('cutOverride', {})).affectedKeys().hasOnly(['usedAt','actualTotal','pct']));
+    }
     // Everybody else (the old rule was "any signed-in user"; Kashif is the one person taken out of it).
     function pofGeneralOk() {
       return signedIn() && !pofKashif()
@@ -290,7 +313,7 @@ service cloud.firestore {
                         || (isProdOpsManager() && pofDraftOk(request.resource.data, doc)));
       allow update: if pofFlowSame()
                     && (pofGeneralOk()
-                        || (pofKashif() && (pofEntryOk() || pofLiveOk() || (pofAff().hasOnly(['printLog']) && pofAff().hasAll(['printLog'])))));
+                        || (pofKashif() && (pofEntryOk() || pofLiveOk() || pofLegacyCutOk() || (pofAff().hasOnly(['printLog']) && pofAff().hasAll(['printLog'])))));
       allow delete: if isOwner() || isMustafa();
       // Production Ops (12 Oct 2026): the append-only history of one PO. A NEW
       // sub-collection -- the pos document above is not changed by it. A row is

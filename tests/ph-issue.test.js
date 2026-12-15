@@ -33,7 +33,7 @@ const clone=x=>x===undefined?x:JSON.parse(JSON.stringify(x));
 const tick=()=>new Promise(r=>setImmediate(r));
 const T0=1790000000000;
 // the md5 of the `match /pos/{doc} {...}` block as it was at the base commit 1ede640 (before this change): the pos rule is not ours to touch
-const POS_BLOCK_MD5='1422c595dc5db503ee7993bcd4e13940';   // PO flow Phase 4 (15 Dec 2026) deliberately changed the pos block (create / update / delete split); it was 9d49d63f1e2ab07f63150146d2a3e3ae at the base commit
+const POS_BLOCK_MD5='bbceb9a1f7bbc5623ebf84bcc18fb46f';   // PO flow Phase 4 (15 Dec 2026) deliberately changed the pos block (create / update / delete split); it was 9d49d63f1e2ab07f63150146d2a3e3ae at the base commit, 1422c595... after the draft, and bbceb9a1... once Kashif's classic legacy cut (pofLegacyCutOk) was allowed
 
 /* ── an in-memory Firestore with OPTIMISTIC transactions, recording everything ── */
 function makeDb(seed,o){

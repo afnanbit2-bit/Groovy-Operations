@@ -91,6 +91,33 @@ const UZAIB=P('uzaib','uzaib');                                           // a v
 const RAEES=P('raees','raees');                                           // the store role
 const WORKER=P('worker','emp-a');                                         // an ordinary worker account
 const QA={uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op',u:'claude',name:'Claude'};
+
+// Changes that landed in firestore.rules AFTER the old rulesets the Phase D and Phase E differentials compare against (9bc7e78 / 7957054). Each cell was
+// read and is intended (15 Dec 2026): the answers below are EXACT per persona, so any other change in these paths still fails. Cell order: get, list, create
+// (a junk payload), update ({zzz:1}), delete.
+//   PO flow Phase 4 (pos): create / update / delete were any signed-in user. Now delete is owners + Mustafa; Kashif (uzaib) can no longer create or update with a
+//     junk payload (he writes only the entry save, make-live, the classic cut of a legacy PO and a printLog append - tests/rules-emulator-poflow.js).
+//   Gate Pass Publish B (gatepasses, returns, gatepass_edit_requests): the open `write: signedIn()` is gone - a junk create or update is refused for everyone, a
+//     return can never be deleted, a pass / request only by an owner (afnan, ammar).
+//   New collections (nothing there before = default deny): fulfillment_settings, project_denim_returns (+ events), project_denim_settings, gp_parties, gp_settings
+//     read by every signed-in account (QA included); courier_returns (+ events) read by afnan, ammar, mustafa, umair and QA. Writes refused for a junk probe.
+const _LT_ALLOK='ok,ok,ok,ok,ok',_LT_NONE='no,no,no,no,no',_LT_RD='ok,ok,no,no,no';
+function laterExpected(full,w){
+  const u=w==='anon'?'anon':w.u;
+  const open=['/fulfillment_settings/{doc}','/project_denim_returns/{trackingNumber}','/project_denim_returns/{trackingNumber}/events/{ev}','/project_denim_settings/{sid}','/gp_parties/{key}','/gp_settings/{doc}'];
+  if(open.indexOf(full)>-1&&u!=='anon')return{old:_LT_NONE,new:_LT_RD};
+  if((full==='/courier_returns/{trackingNumber}'||full==='/courier_returns/{trackingNumber}/events/{ev}')&&['afnan','ammar','mustafa','umair','claude'].indexOf(u)>-1)return{old:_LT_NONE,new:_LT_RD};
+  if(full==='/pos/{doc}'){
+    if(['arfat','umair','raees','emp-a'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,ok,ok,no'};
+    if(u==='uzaib')return{old:_LT_ALLOK,new:'ok,ok,no,no,no'};
+  }
+  if(full==='/gatepasses/{doc}'||full==='/gatepass_edit_requests/{doc}'){
+    if(['afnan','ammar'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,no,no,ok'};
+    if(['mustafa','arfat','umair','uzaib','raees','emp-a'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,no,no,no'};
+  }
+  if(full==='/returns/{doc}'&&['afnan','ammar','mustafa','arfat','umair','uzaib','raees','emp-a'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,no,no,no'};
+  return null;
+}
 const OWNERS=[AFNAN,AMMAR],MANAGERS=[MUSTAFA,ARFAT];
 const OTHERS=[UMAIR,UZAIB,RAEES,WORKER];                                  // signed in, neither owner nor manager
 
@@ -1765,9 +1792,12 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
           if(o[0]!=='ok'||o[1]!=='ok'||n[0]!=='no'||n[1]!=='no'||o.slice(2).join()!==n.slice(2).join())diffsD.push(lab+' (read narrowed for Umair): old['+res.old+'] new['+res.new+']');
         } else if(l.full==='/staff_directory/{empId}'&&w===MUSTAFA){
           if(res.old!=='no,no,no,no,no'||res.new!=='ok,ok,no,no,no')diffsD.push(lab+' (Mustafa gains the directory read): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new[ok,ok,no,no,no]');
+        } else if(laterExpected(l.full,w)){
+          const x=laterExpected(l.full,w);
+          if(res.old!==x.old||res.new!==x.new)diffsD.push(lab+' (a later intended change, see laterExpected): old['+res.old+'] new['+res.new+'] want old['+x.old+'] new['+x.new+']');
         } else if(res.old!==res.new)diffsD.push(lab+': old['+res.old+'] new['+res.new+']');
       }}
-    await t('D: zero unintended differences across '+nD+' (persona × path × operation) cells over '+leafPaths.length+' rule paths: only employee_purchases (new), Umair\'s employees + payslips reads (narrowed) and Mustafa\'s staff_directory read (widened) differ',async()=>{
+    await t('D: zero unintended differences across '+nD+' (persona × path × operation) cells over '+leafPaths.length+' rule paths: only employee_purchases (new), Umair\'s employees + payslips reads (narrowed), Mustafa\'s staff_directory read (widened) and the LATER intended changes listed in laterExpected (pos, Gate Pass Publish B, new collections) differ',async()=>{
       if(!leafPaths.some(l=>l.full==='/employee_purchases/{id}'))throw new Error('the parser did not find employee_purchases');
       if(diffsD.length)throw new Error(diffsD.length+' differ: '+diffsD.slice(0,6).join(' ;; '));});
     await t('D: the Phase C rules had no employee_purchases block (default deny to everyone, owners included) and let Umair read employees and payslips',async()=>{
@@ -2237,9 +2267,12 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
           const wantOld=managerWrote?'ok,ok':(E_OWN.includes(w)?'ok,ok':'no,no'),wantNew=managerWrote?'no,no':(E_OWN.includes(w)?'ok,ok':'no,no');
           if(o.slice(0,5).join()!==n.slice(0,5).join())diffsE.push(lab+' (the ordinary cells changed): old['+o.slice(0,5).join()+'] new['+n.slice(0,5).join()+']');
           if(o.slice(5).join()!==wantOld||n.slice(5).join()!==wantNew)diffsE.push(lab+' (owner-key create/update): old['+o.slice(5).join()+'] new['+n.slice(5).join()+'] want old['+wantOld+'] new['+wantNew+']');
+        } else if(laterExpected(l.full,w)){
+          const x=laterExpected(l.full,w);
+          if(res.old!==x.old||res.new!==x.new)diffsE.push(lab+' (a later intended change, see laterExpected): old['+res.old+'] new['+res.new+'] want old['+x.old+'] new['+x.new+']');
         } else if(res.old!==res.new)diffsE.push(lab+': old['+res.old+'] new['+res.new+']');
       }}
-    await t('E: zero unintended differences across '+nE+' (persona × path × operation) cells over '+lp.length+' rule paths: only pay_rates and piece_paid (new), and the managers\' owner-key writes on employees (Mustafa, Arfat) and payslips (Mustafa) differ',async()=>{
+    await t('E: zero unintended differences across '+nE+' (persona × path × operation) cells over '+lp.length+' rule paths: only pay_rates and piece_paid (new), the managers\' owner-key writes on employees (Mustafa, Arfat) and payslips (Mustafa) and the LATER intended changes listed in laterExpected differ',async()=>{
       if(!lp.some(l=>l.full==='/pay_rates/{id}')||!lp.some(l=>l.full==='/piece_paid/{gpId}'))throw new Error('the parser did not find the new collections');
       if(diffsE.length)throw new Error(diffsE.length+' differ: '+diffsE.slice(0,6).join(' ;; '));});
     await t('E: the Phase D rules had no pay_rates / piece_paid block (default deny to everyone, owners included) and let Mustafa write the owner-only employee and payslip keys',async()=>{

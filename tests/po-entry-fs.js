@@ -20,7 +20,7 @@ const clone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
 
 function makeFs(){
   const store=new Map(),ver=new Map();
-  const st={tx:0,runs:0,commits:[],plain:[],offline:false,cacheOnly:false,rejectPaths:[],failCommit:null,beforeCommit:null,reads:[]};
+  const st={tx:0,runs:0,commits:[],commitsFull:[],plain:[],offline:false,cacheOnly:false,rejectPaths:[],failCommit:null,beforeCommit:null,reads:[]};
   let auto=0;
   const ref=p=>({path:p,id:p.split('/').pop()});
   const bump=p=>ver.set(p,(ver.get(p)||0)+1);
@@ -71,6 +71,7 @@ function makeFs(){
         const missing=buf.find(w=>w.needs&&!store.has(w.ref.path));
         if(missing)throw new Error('No document to update: '+missing.ref.path);
         st.commits.push(buf.map(w=>w.op+':'+w.ref.path));
+        st.commitsFull.push(buf.map(w=>({op:w.op,path:w.ref.path,data:clone(w.data),merge:!!w.merge})));   // the raw writes (dotted keys kept), for the emulator replay (tests/rules-emulator-poflow.js)
         buf.forEach(apply);
         return;
       }
