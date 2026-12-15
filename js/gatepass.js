@@ -1628,6 +1628,18 @@ window.gpRetMore=function(){_gpRetMax+=50;renderReturnsList();};
 // RESULT  {movCodes,movQty,skipped,restock}  (the first two as before; `restock`
 // is null except for restockRollCodes: {returned,restoredPartial,alreadyInStock,
 // elsewhere} — arrays of roll codes / {rollCode,weightBefore,restoredWeight,weightAfter}).
+// ── PO flow Phase 3.0 additions (all opt-in; a call without them is byte-identical) ──
+//   strictReserve        reserveRollCodes: every roll must be in stock (or already held for the same
+//                        reservePO) or the whole call is refused by name; a roll in the wrong state is no
+//                        longer skipped without a word
+//   strictRelease        releaseRollCodes: every roll must be held (for requireReservedFor when given)
+//   requireReservedFor   a PO id. removeRollCodes: every roll must be reserved for exactly this PO (an
+//                        in-stock roll, or one held for another PO, is refused); releaseRollCodes with
+//                        strictRelease: the same check
+//   moreBuckets          also honoured with reserveRollCodes / releaseRollCodes: entries carrying
+//                        reserveRollCodes / releaseRollCodes are the other fabrics of ONE hold, taken in the
+//                        same transaction (before this the second bucket was silently ignored)
+// Refusals are thrown as the usual fabric/rolls-unavailable error naming every roll, nothing is written.
 const FAB_ROLLS_UNAVAILABLE='fabric/rolls-unavailable';
 function _fabInvError(verb,items,why){
   const codes=items.map(i=>i.code);
@@ -1654,13 +1666,16 @@ function _fabFindDraw(r,gpId,d){
 function _fabDrawRestored(r,gpId,d){
   return (Array.isArray(r&&r.drawsRestored)?r.drawsRestored:[]).some(x=>x&&x.gp===gpId&&(d.weight==null||Math.abs((parseFloat(x.weight)||0)-d.weight)<=0.005));
 }
-async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,addRollsFn,allowDuplicateRolls,requirePresent,requireRolls,keepSourceId,txReads,txWrites,removeRollCodes,partialUse,relabelRollCodes,deleteRollCodes,refusePartlyUsed,editRolls,reserveRollCodes,reservePO,releaseRollCodes,returnRollCodes,returnPartial,supplierReturnRollCodes,restockRollCodes,restockDraws,moreBuckets,mintDoc,tolerateMissing,reason,note:_noteIn,sourceCol,sourceId:_srcIn,extraWrites,extraDeletes}){
+async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,addRollsFn,allowDuplicateRolls,requirePresent,requireRolls,keepSourceId,txReads,txWrites,strictReserve,strictRelease,requireReservedFor,removeRollCodes,partialUse,relabelRollCodes,deleteRollCodes,refusePartlyUsed,editRolls,reserveRollCodes,reservePO,releaseRollCodes,returnRollCodes,returnPartial,supplierReturnRollCodes,restockRollCodes,restockDraws,moreBuckets,mintDoc,tolerateMissing,reason,note:_noteIn,sourceCol,sourceId:_srcIn,extraWrites,extraDeletes}){
   const key=_fabInvKey(fabType,gsm,color);
   const invRef=doc(db,'fabric_inventory',key);
   const movRef=doc(collection(db,'fabric_movements'));  // stable id across tx retries
   // moreBuckets (issue only) — see the header: the other fabrics of ONE issue,
   // taken in this same transaction. Every bucket must be a different inventory doc.
-  const extras=(Array.isArray(moreBuckets)&&Array.isArray(removeRollCodes))?moreBuckets.filter(b=>b&&Array.isArray(b.removeRollCodes)):[];
+  // PO flow Phase 3.0: the same list also carries the other buckets of a reserve or a release
+  // (entries holding reserveRollCodes / releaseRollCodes). With removeRollCodes this is exactly as before.
+  const _exKind=Array.isArray(removeRollCodes)?'removeRollCodes':(Array.isArray(reserveRollCodes)?'reserveRollCodes':(Array.isArray(releaseRollCodes)?'releaseRollCodes':null));
+  const extras=(Array.isArray(moreBuckets)&&_exKind)?moreBuckets.filter(b=>b&&Array.isArray(b[_exKind])):[];
   const exKeys=extras.map(b=>_fabInvKey(b.fabType,b.gsm,b.color));
   if(new Set([key,...exKeys]).size!==exKeys.length+1)throw new Error('An issue names the same fabric twice — merge its rolls into one entry.');
   const exRefs=exKeys.map(k=>doc(db,'fabric_inventory',k));
@@ -1714,11 +1729,11 @@ async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,addRollsFn,allowDu
       // Every named roll — in EVERY bucket of the issue — must be issuable BEFORE
       // the transaction may commit. All the work is on copies, so a refusal in the
       // second fabric leaves the first one untouched and writes nothing.
-      const first=_fabApplyIssue(rolls,{removeRollCodes,partialUse,reservePO,tolerateMissing,sourceCol,sourceId});
+      const first=_fabApplyIssue(rolls,{removeRollCodes,partialUse,reservePO,tolerateMissing,sourceCol,sourceId,requireReservedFor});
       const gone=first.gone.slice();
       extras.forEach((b,i)=>{
         const xr=Array.isArray(exSnaps[i].data()?.rolls)?exSnaps[i].data().rolls.map(r=>({...r})):[];
-        const res=_fabApplyIssue(xr,{removeRollCodes:b.removeRollCodes,partialUse:b.partialUse,reservePO:b.reservePO!=null?b.reservePO:reservePO,tolerateMissing,sourceCol,sourceId});
+        const res=_fabApplyIssue(xr,{removeRollCodes:b.removeRollCodes,partialUse:b.partialUse,reservePO:b.reservePO!=null?b.reservePO:reservePO,tolerateMissing,sourceCol,sourceId,requireReservedFor:b.requireReservedFor!=null?b.requireReservedFor:requireReservedFor});
         gone.push(...res.gone);exWork.push({b,i,rolls:xr,res});
       });
       if(gone.length&&!tolerateMissing){
@@ -1775,10 +1790,29 @@ async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,addRollsFn,allowDu
       for(const e of editRolls){const r=findRoll(e.rollCode,['in_stock']);if(r){if(e.weight!=null)r.weight=Number(e.weight)||0;if(e.gsm!=null)r.gsm=Number(e.gsm)||r.gsm;if(e.qcPassed!=null){r.qcPassed=!!e.qcPassed;r.qcBy=e.qcPassed?session.name:'';r.qcAt=e.qcPassed?Date.now():null;}movQty+=r.weight||0;movCodes.push(e.rollCode);}}
       movType='adjust';movSub='edit';
     }else if(Array.isArray(reserveRollCodes)){
-      for(const rc of reserveRollCodes){const r=findRoll(rc,['in_stock']);if(r){r.status='reserved';r.reservedPO=reservePO||'';r.reservedAt=Date.now();r.reservedBy=session.name;movQty+=r.weight||0;movCodes.push(rc);}}
+      // strictReserve (PO flow Phase 3.0, opt-in): every named roll, in EVERY bucket, must be reserve-able
+      // (in stock, or already held for this same PO) or the whole call is refused by name. Without it: as before.
+      const first=_fabApplyReserve(rolls,{codes:reserveRollCodes,reservePO,strict:strictReserve});
+      const gone=first.gone.slice();
+      extras.forEach((b,i)=>{
+        const xr=Array.isArray(exSnaps[i].data()?.rolls)?exSnaps[i].data().rolls.map(r=>({...r})):[];
+        const res=_fabApplyReserve(xr,{codes:b.reserveRollCodes,reservePO:b.reservePO!=null?b.reservePO:reservePO,strict:strictReserve});
+        gone.push(...res.gone);exWork.push({b,i,rolls:xr,res,type:'reserve',sub:'reserve'});
+      });
+      if(gone.length&&strictReserve)throw _fabInvError('reserve',gone,gone.length>1?'they cannot be held (not in stock, or held for another PO).':'it cannot be held (not in stock, or held for another PO).');
+      movQty=first.movQty;movCodes.push(...first.movCodes);
       movType='reserve';movSub='reserve';
     }else if(Array.isArray(releaseRollCodes)){
-      for(const rc of releaseRollCodes){const r=findRoll(rc,['reserved']);if(r){r.status='in_stock';delete r.reservedPO;r.releasedAt=Date.now();movQty+=r.weight||0;movCodes.push(rc);}}
+      // strictRelease (opt-in): every named roll must be held (for requireReservedFor, when given) or the call is refused by name.
+      const first=_fabApplyRelease(rolls,{codes:releaseRollCodes,strict:strictRelease,requireReservedFor});
+      const gone=first.gone.slice();
+      extras.forEach((b,i)=>{
+        const xr=Array.isArray(exSnaps[i].data()?.rolls)?exSnaps[i].data().rolls.map(r=>({...r})):[];
+        const res=_fabApplyRelease(xr,{codes:b.releaseRollCodes,strict:strictRelease,requireReservedFor:b.requireReservedFor!=null?b.requireReservedFor:requireReservedFor});
+        gone.push(...res.gone);exWork.push({b,i,rolls:xr,res,type:'release',sub:'release'});
+      });
+      if(gone.length&&strictRelease)throw _fabInvError('release',gone,gone.length>1?'they are not held for this PO.':'it is not held for this PO.');
+      movQty=first.movQty;movCodes.push(...first.movCodes);
       movType='release';movSub='release';
     }else if(Array.isArray(returnRollCodes)){
       for(const rc of returnRollCodes){const r=findRoll(rc,['issued']);if(r){r.status='in_stock';r.returnedAt=Date.now();r.returnedBy=session.name;delete r.issuedTo;movQty+=r.weight||0;movCodes.push(rc);}}
@@ -1873,11 +1907,11 @@ async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,addRollsFn,allowDu
     exWork.forEach(w=>{
       const bk=exKeys[w.i],bu=w.b.unit||unit||'kg';
       const p=_fabInvBucketPayload(bk,w.b.fabType,w.b.gsm,w.b.color,bu,w.rolls);
-      const m={id:exMovRefs[w.i].id,ts:Date.now(),type:'out',subtype:'issue',fabType:w.b.fabType,gsm:Number(w.b.gsm)||0,color:w.b.color,unit:bu,qty:parseFloat(w.res.movQty.toFixed(2)),rollCodes:w.res.movCodes,sourceCollection:sourceCol||'',sourceId:sourceId||'',by:session.name,note:w.b.note||note||''};
+      const m={id:exMovRefs[w.i].id,ts:Date.now(),type:w.type||'out',subtype:w.sub||'issue',fabType:w.b.fabType,gsm:Number(w.b.gsm)||0,color:w.b.color,unit:bu,qty:parseFloat(w.res.movQty.toFixed(2)),rollCodes:w.res.movCodes,sourceCollection:sourceCol||'',sourceId:sourceId||'',by:session.name,note:w.b.note||note||''};
       if(w.res.partialLog)m.partialRolls=w.res.partialLog;
       tx.set(exRefs[w.i],p,{merge:true});tx.set(exMovRefs[w.i],m);
       exOut.push({key:bk,payload:p,mov:m,ref:exMovRefs[w.i]});
-      skipped=skipped.concat(w.res.skipped);
+      skipped=skipped.concat(w.res.skipped||[]);
     });
     if(mint){
       // The new document (and the counter move) join the same commit as the
@@ -1922,16 +1956,23 @@ function _fabInvBucketPayload(key,fabType,gsm,color,unit,rolls){
 // issue. Returns {gone,skipped,movQty,movCodes,partialLog}. A roll that cannot be
 // issued is listed in `gone` ({code,why}) and — unless tolerateMissing — NOTHING
 // is touched; the caller decides whether to throw. Never reads or writes Firestore.
-function _fabApplyIssue(rolls,{removeRollCodes,partialUse,reservePO,tolerateMissing,sourceCol,sourceId}){
+function _fabApplyIssue(rolls,{removeRollCodes,partialUse,reservePO,tolerateMissing,sourceCol,sourceId,requireReservedFor}){
   const findRoll=(rc,statuses)=>rolls.find(r=>r.rollCode===rc&&statuses.includes(r.status||'in_stock'));
   const want=[...new Set(removeRollCodes)];                // a code named twice is one roll, never drawn twice
   const goneCodes=want.filter(rc=>!findRoll(rc,['in_stock','reserved']));
   const gone=goneCodes.map(rc=>{const x=rolls.find(r=>r.rollCode===rc);return{code:rc,why:x?String(x.status||'in_stock').replace('_',' '):'not in inventory'};});
+  // requireReservedFor (PO flow Phase 3.0, opt-in): a roll that IS issuable but is not held for exactly this PO is refused too.
+  if(requireReservedFor!=null&&requireReservedFor!==''){
+    for(const rc of want){
+      const r=findRoll(rc,['in_stock','reserved']);
+      if(r&&!(r.status==='reserved'&&r.reservedPO===requireReservedFor)){goneCodes.push(rc);gone.push({code:rc,why:r.status==='reserved'?'held for another PO':'not held for this PO'});}
+    }
+  }
   const out={gone,skipped:goneCodes,movQty:0,movCodes:[],partialLog:null};
   if(gone.length&&!tolerateMissing)return out;
   for(const rc of want){
     const r=findRoll(rc,['in_stock','reserved']);
-    if(!r)continue;                                        // only reachable with tolerateMissing:true
+    if(!r||goneCodes.indexOf(rc)>=0)continue;              // only reachable with tolerateMissing:true (a roll refused by requireReservedFor is never taken)
     const po=reservePO||r.reservedPO||'';
     const before=r.weight||0;
     let use=before;
@@ -1961,6 +2002,44 @@ function _fabApplyIssue(rolls,{removeRollCodes,partialUse,reservePO,tolerateMiss
     }
     out.movQty+=use;out.movCodes.push(rc);
   }
+  return out;
+}
+
+// PO flow Phase 3.0 — reserve / release on ONE bucket's working copy. Non-strict is the old loop, call for call
+// (a roll in the wrong state is skipped without a word). strict:true lists every roll that cannot be acted on in
+// `gone` ({code,why}) and touches nothing; the caller throws. Never reads or writes Firestore.
+function _fabApplyReserve(rolls,{codes,reservePO,strict}){
+  const findRoll=(rc,statuses)=>rolls.find(r=>r.rollCode===rc&&statuses.includes(r.status||'in_stock'));
+  const out={gone:[],movQty:0,movCodes:[]};
+  if(strict){
+    for(const rc of [...new Set(codes)]){
+      const x=rolls.find(r=>r.rollCode===rc);
+      if(!x){out.gone.push({code:rc,why:'not in inventory'});continue;}
+      const st=x.status||'in_stock';
+      if(st==='in_stock')continue;
+      if(st==='reserved'&&x.reservedPO===(reservePO||''))continue;   // already held for this PO: nothing to do
+      out.gone.push({code:rc,why:st==='reserved'?'held for another PO':String(st).replace('_',' ')});
+    }
+    if(out.gone.length)return out;
+  }
+  for(const rc of codes){const r=findRoll(rc,['in_stock']);if(r){r.status='reserved';r.reservedPO=reservePO||'';r.reservedAt=Date.now();r.reservedBy=session.name;out.movQty+=r.weight||0;out.movCodes.push(rc);}}
+  return out;
+}
+function _fabApplyRelease(rolls,{codes,strict,requireReservedFor}){
+  const findRoll=(rc,statuses)=>rolls.find(r=>r.rollCode===rc&&statuses.includes(r.status||'in_stock'));
+  const out={gone:[],movQty:0,movCodes:[]};
+  const needPO=requireReservedFor!=null&&requireReservedFor!=='';
+  if(strict){
+    for(const rc of [...new Set(codes)]){
+      const x=rolls.find(r=>r.rollCode===rc);
+      if(!x){out.gone.push({code:rc,why:'not in inventory'});continue;}
+      const st=x.status||'in_stock';
+      if(st!=='reserved'){out.gone.push({code:rc,why:String(st).replace('_',' ')});continue;}
+      if(needPO&&x.reservedPO!==requireReservedFor)out.gone.push({code:rc,why:'held for another PO'});
+    }
+    if(out.gone.length)return out;
+  }
+  for(const rc of codes){const r=findRoll(rc,['reserved']);if(r){r.status='in_stock';delete r.reservedPO;r.releasedAt=Date.now();out.movQty+=r.weight||0;out.movCodes.push(rc);}}
   return out;
 }
 
