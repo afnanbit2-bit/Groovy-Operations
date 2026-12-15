@@ -430,6 +430,12 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
       } else if(l.full in GP9&&u!=='__anon'){
         const want='ok,ok,no,no,'+(GP9[l.full]&&GP9_OWN(u)?'ok':'no');
         if(res.old!=='ok,ok,ok,ok,ok'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (Gate Pass Publish B): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new['+want+']');
+      } else if(l.full==='/pos/{doc}'&&u!=='__anon'){
+        // 15 Dec 2026, PO flow Phase 4 (draft): pos was `write: if signedIn()`. Now delete is owners + Mustafa only, and Kashif (uzaib) can
+        // neither create a legacy-shaped PO nor make the probe's junk update (his only writes are the entry save, make-live and a printLog append).
+        const del=['afnan','ammar','mustafa'].includes(u)?'ok':'no';
+        const want=u==='uzaib'?'ok,ok,no,no,no':'ok,ok,ok,ok,'+del;
+        if(res.old!=='ok,ok,ok,ok,ok'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (pos: delete owners+Mustafa, Kashif confined): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new['+want+']');
       } else if(l.full==='/hrm_policies/{doc}'&&POLICY_NARROWED(u)){
         if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,ok,no,no') cellsDiff.push(l.full+' as '+u+' (policy update/delete owners only): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,ok,no,no]');
       } else if(l.full==='/loans/{doc}'&&LOAN_OWNER(u)){

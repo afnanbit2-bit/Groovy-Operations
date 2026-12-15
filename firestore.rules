@@ -176,6 +176,81 @@ service cloud.firestore {
     // are untouched (pos only gains a history sub-collection, below).
     function isProdOps() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','uzaib@groovy.op']; }
     function isProdOpsManager() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
+
+    // ── PO flow redesign, Phase 4 (flow:2 purchase orders; DRAFT, needs a Console republish) ──────────────────────────
+    // A flow:2 PO is created as a DRAFT by a manager, filled in by Kashif (uzaib) on the PO itself (cutEntry), and made live by
+    // Kashif in ONE commit (js/po-entry.js poeMakeLive: the gate pass, the stock, the bundles and this document).
+    // THE ONE PLACE TO ADJUST when js/po-entry.js changes what it writes: the three pof*Keys() lists just below.
+    // tests/rules-emulator-poflow.js reads them back out of this file and replays the app's own writer against them.
+    // What these rules CANNOT say (no loops or sums in the rules language): that the entry is COMPLETE, that the gate pass
+    // minted in the same commit matches it, that cutQty adds up to the bundles, that the rolls were held for this PO. Those
+    // stay in the app's transaction (poeMakeLive). Kashif is trusted to write his own entry keys and the make-live set; a
+    // modified client of his could write odd values there, but nothing outside that set.
+    function pofKashif() { return signedIn() && request.auth.token.get('email', '') == 'uzaib@groovy.op'; }
+    // Written only by Kashif, only on a flow:2 PO that is not live yet (and never by anyone else, live or not).
+    function pofEntryKeys() { return ['cutEntry','entryStartedAt','entryStartedBy']; }
+    // What the make-live commit writes besides cutEntry.committed* (poCutTxPlan + poeMakeLive's extraPo). Nobody else may
+    // write these on a flow:2 PO before it is live.
+    // (cutOverride is NOT in this list: a manager approves a cut variance on an in-progress PO, and the make-live commit may
+    // add cutOverride.usedAt; it is added to the make-live set in pofLiveOk.)
+    function pofCutKeys() { return ['currentStage','stages','cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','totalWeight','avgPerUnit','totalRoll','fabricConsumed','fabricConsumeFailed','cutMaster','liveAt','liveBy']; }
+    // Keys a brand-new draft may not carry.
+    function pofNotOnDraft() { return ['currentStage','cutEntry','entryStartedAt','entryStartedBy','releasedAt','cutAt','cutQty','cutBySize','cutBy','cutDate','bundleIds','cutMaster','liveAt','liveBy']; }
+    function pofAff() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function pofIsLive(d) { return d.get('cutEntry', {}).get('committedAt', null) != null || d.get('cutAt', null) != null; }
+    function pofFlowSame() { return request.resource.data.get('flow', null) == resource.data.get('flow', null); }
+    function pofDraftOk(d, id) {
+      return d.get('flow', null) == 2
+        && d.get('poStatus', '') == 'reserved'
+        && d.get('id', '') == id
+        && id.matches('^PO-[0-9]{3,}$')
+        && d.get('currentStage', null) == null
+        && !d.keys().hasAny(pofNotOnDraft());
+    }
+    // Kashif saving what he typed: only the entry keys, and (the first save of a draft) the move to in progress.
+    function pofEntryOk() {
+      return resource.data.get('flow', null) == 2
+        && !pofIsLive(resource.data) && !pofIsLive(request.resource.data)
+        && pofAff().hasOnly(['cutEntry','entryStartedAt','entryStartedBy','poStatus','currentStage','releasedAt'])
+        && request.resource.data.get('cutEntry', null) is map
+        && request.resource.data.cutEntry.get('rev', null) == resource.data.get('cutEntry', {}).get('rev', 0) + 1
+        && request.resource.data.cutEntry.get('updatedBy', '') == 'uzaib'
+        && !request.resource.data.cutEntry.keys().hasAny(['committedAt','committedBy','passId','committedRev'])
+        && (!pofAff().hasAny(['entryStartedAt','entryStartedBy'])
+            || (resource.data.get('entryStartedAt', null) == null
+                && request.resource.data.get('entryStartedAt', null) is number
+                && request.resource.data.get('entryStartedBy', '') == 'uzaib'))
+        && (!pofAff().hasAny(['poStatus','currentStage'])
+            || (resource.data.get('poStatus', '') == 'reserved' && resource.data.get('currentStage', null) == null
+                && request.resource.data.get('poStatus', '') == 'in_production'
+                && request.resource.data.get('currentStage', '') == 'cutting'));
+    }
+    // Kashif making the PO live: from in progress, in the one commit that also mints the gate pass.
+    function pofLiveOk() {
+      return resource.data.get('flow', null) == 2
+        && !pofIsLive(resource.data)
+        && resource.data.get('poStatus', '') == 'in_production'
+        && resource.data.get('currentStage', '') == 'cutting'
+        && resource.data.get('entryStartedAt', null) != null
+        && request.resource.data.get('cutEntry', {}).get('committedAt', null) is number
+        && request.resource.data.get('cutEntry', {}).get('committedBy', '') == 'uzaib'
+        && request.resource.data.get('liveBy', '') == 'uzaib'
+        && request.resource.data.get('liveAt', null) is number
+        && request.resource.data.get('currentStage', '') == 'bundling'
+        && pofAff().hasOnly(pofCutKeys().concat(['cutEntry','cutOverride']))
+        && request.resource.data.cutEntry.diff(resource.data.cutEntry).affectedKeys().hasOnly(['committedAt','committedBy','passId','committedRev'])
+        && request.resource.data.get('stages', {}).diff(resource.data.get('stages', {})).affectedKeys().hasOnly(['cutting']);
+    }
+    // Everybody else (the old rule was "any signed-in user"; Kashif is the one person taken out of it).
+    function pofGeneralOk() {
+      return signedIn() && !pofKashif()
+        && !pofAff().hasAny(pofEntryKeys())
+        && (resource.data.get('flow', null) != 2
+            || pofIsLive(resource.data)
+            || (!pofAff().hasAny(pofCutKeys()) && !pofAff().hasAny(['poStatus','releasedAt']))
+            || (isProdOpsManager() && request.resource.data.get('poStatus', '') == 'cancelled'
+                && !pofAff().hasAny(['cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','cutMaster','liveAt','liveBy'])));
+    }
     // Project Denim (Dec 2026): afnan, ammar, mustafa by email, never by role (Arfat shares Mustafa's role).
     // Mirror: js/project-denim.js _PD_USERS; tests/project-denim.test.js fails if they differ.
     function isProjectDenim() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
@@ -204,7 +279,19 @@ service cloud.firestore {
     // ── Operational data (POs, gate passes, returns, fabric in) ──
     match /pos/{doc} {
       allow read:  if isQaRead() || signedIn();
-      allow write: if signedIn();
+      // PO flow redesign Phase 4 (draft). The old rule was `allow write: if signedIn()`; it is split so that:
+      //  create  legacy shape (no `flow` key): unchanged, any signed-in user EXCEPT Kashif; flow:2: a manager, as a draft.
+      //  update  `flow` can never be added, removed or changed. Kashif: only the entry save and make-live (functions above)
+      //          and a printLog append. Everyone else signed in: as before, but never the entry keys, and a flow:2 PO that
+      //          is not live yet cannot have its cut / stage fields written (only a manager may cancel it).
+      //  delete  was any signed-in user; now owners and Mustafa (what _poCanDelete already says).
+      allow create: if signedIn() && !pofKashif()
+                    && ((!request.resource.data.keys().hasAny(['flow','cutEntry','entryStartedAt','entryStartedBy','liveAt','liveBy']))
+                        || (isProdOpsManager() && pofDraftOk(request.resource.data, doc)));
+      allow update: if pofFlowSame()
+                    && (pofGeneralOk()
+                        || (pofKashif() && (pofEntryOk() || pofLiveOk() || (pofAff().hasOnly(['printLog']) && pofAff().hasAll(['printLog'])))));
+      allow delete: if isOwner() || isMustafa();
       // Production Ops (12 Oct 2026): the append-only history of one PO. A NEW
       // sub-collection -- the pos document above is not changed by it. A row is
       // created by the Production Ops team in their own name, only for a PO that

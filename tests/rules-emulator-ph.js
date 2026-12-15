@@ -317,7 +317,7 @@ async function t(name,fn){
     await t((w.u||'signed-out')+' cannot append a history row',async()=>{await reset();await seedPo();await assertFails(setDoc(doc(as(w),'pos',PO,'history',ROW),rowDoc(w.u?w:AFNAN)));});
   await t('a row for a PO that does not exist is refused (existsAfter)',async()=>{await reset();await assertFails(setDoc(doc(as(AFNAN),'pos','PO-404','history',ROW),rowDoc(AFNAN)));});
   await t('a PO and its first history row can be written in ONE batch (existsAfter sees the PO)',async()=>{await reset();
-    const f=as(UZAIB);const b=writeBatch(f);b.set(doc(f,'pos','PO-010'),{id:'PO-010',qty:10});b.set(doc(f,'pos','PO-010','history',ROW),rowDoc(UZAIB,{type:'issued'}));await assertSucceeds(b.commit());});
+    const f=as(AFNAN);const b=writeBatch(f);b.set(doc(f,'pos','PO-010'),{id:'PO-010',qty:10});b.set(doc(f,'pos','PO-010','history',ROW),rowDoc(AFNAN,{type:'issued'}));await assertSucceeds(b.commit());});
   await t('a row in someone else\'s name, with a bad id / type / extra key / a non-map data is refused',async()=>{await reset();await seedPo();
     for(const over of [{by:'ammar'},{type:'Scheduled'},{type:'x'},{type:5},{surprise:1},{data:[1,2]},{data:'x'},{at:'now'}])
       await assertFails(setDoc(doc(as(UZAIB),'pos',PO,'history',ROW),rowDoc(UZAIB,over)));
@@ -345,15 +345,17 @@ async function t(name,fn){
 
   /* ═══ pos itself is exactly what it was ═══ */
   console.log('pos (unchanged)');
-  await t('any signed-in user still creates, updates and deletes a pos document (Raees, Umair, Arfat)',async()=>{await reset();
+  await t('any signed-in user still creates and updates a pos document (Raees, Umair, Arfat); delete is owners + Mustafa only (PO flow Phase 4)',async()=>{await reset();
     for(const [w,id] of [[RAEES,'PO-021'],[UMAIR,'PO-022'],[ARFAT,'PO-023']]){
-      await assertSucceeds(setDoc(doc(as(w),'pos',id),{id,qty:1}));await assertSucceeds(updateDoc(doc(as(w),'pos',id),{qty:2}));await assertSucceeds(deleteDoc(doc(as(w),'pos',id)));}});
+      await assertSucceeds(setDoc(doc(as(w),'pos',id),{id,qty:1}));await assertSucceeds(updateDoc(doc(as(w),'pos',id),{qty:2}));
+      // PO flow Phase 4 (draft rules, 15 Dec 2026): delete is owners + Mustafa only (it was any signed-in user)
+      await assertFails(deleteDoc(doc(as(w),'pos',id)));await assertSucceeds(deleteDoc(doc(as(MUSTAFA),'pos',id)));}});
   await t('QA still cannot write pos; signed-out still cannot read or write it; QA still reads it',async()=>{await reset();await seedPo();
     await assertFails(setDoc(doc(as(QA),'pos','PO-031'),{id:'PO-031'}));await assertFails(updateDoc(doc(as(QA),'pos',PO),{qty:5}));
     await assertFails(getDoc(doc(as('anon'),'pos',PO)));await assertFails(setDoc(doc(as('anon'),'pos','PO-032'),{id:'PO-032'}));
     await assertSucceeds(getDoc(doc(as(QA),'pos',PO)));});
   await t('a PO with history rows can still be updated and deleted by a signed-in user (the rows are a sub-collection)',async()=>{await reset();await seedPo();await seed('pos/'+PO+'/history/'+ROW,rowDoc(AFNAN));
-    await assertSucceeds(updateDoc(doc(as(RAEES),'pos',PO),{qty:200}));await assertSucceeds(deleteDoc(doc(as(RAEES),'pos',PO)));});
+    await assertSucceeds(updateDoc(doc(as(RAEES),'pos',PO),{qty:200}));await assertSucceeds(deleteDoc(doc(as(AFNAN),'pos',PO)));});
 
   /* ═══ cutting_masters ═══ */
   console.log('cutting_masters and ph_settings/counters');
