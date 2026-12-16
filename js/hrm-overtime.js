@@ -12,6 +12,8 @@
 
 function hovtCanApprove(){return typeof session!=='undefined'&&!!session&&HSHIFT_OT_USERS.indexOf(session.u)>=0;}
 function _hovtEsc(s){return typeof _hrmEsc==='function'?_hrmEsc(s):String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+// A value as a JS string argument in an inline handler: JS-escaped, then HTML-escaped (the attribute is decoded before the script is read).
+function _hovtJs(v){return typeof _hrmJsArg==='function'?_hrmJsArg(v):"'"+_hovtEsc(String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,'\\n'))+"'";}
 const HOVT_KIND_TEXT={weekday:'',sunday:'Sunday work',holiday:'Holiday work'};
 const _hovtBusy={};
 let _hovtOnlyPending=false;
@@ -81,8 +83,8 @@ function hovtListHTML(summary,employees,approvals,unread,onlyPending){
     const startVal=r.ap&&r.ap.status==='approved'?Math.min(r.ap.approvedMinutes,r.x.m):r.x.m;
     const right=can?`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><label style="font-size:12px;color:var(--muted)" for="${inputId}">Minutes</label>
       <input type="number" id="${inputId}" value="${startVal}" min="0" max="${r.x.m}" step="1" style="width:76px;padding:5px;text-align:center;border:1px solid var(--border);border-radius:6px;font-weight:600">
-      <button class="btn-outline" style="font-size:12px;padding:4px 10px" onclick="window.hovtDecide('${id}','${r.x.d}','approved')">Approve</button>
-      <button class="btn-outline" style="font-size:12px;padding:4px 10px" onclick="window.hovtDecide('${id}','${r.x.d}','rejected')">Reject</button></div>`:'';
+      <button class="btn-outline" style="font-size:12px;padding:4px 10px" onclick="window.hovtDecide(${_hovtJs(r.e._id)},'${_hovtEsc(r.x.d)}','approved')">Approve</button>
+      <button class="btn-outline" style="font-size:12px;padding:4px 10px" onclick="window.hovtDecide(${_hovtJs(r.e._id)},'${_hovtEsc(r.x.d)}','rejected')">Reject</button></div>`:'';
     return`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border)">${left}${right}</div>`;
   }).join('')+(rows.length>shown.length?`<div style="padding-top:6px;color:var(--muted);font-size:13px">and ${rows.length-shown.length} more</div>`:'');
 }

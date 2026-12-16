@@ -224,12 +224,12 @@ function renderHRMDashboardWidget(){
   const nowStr=new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
   const designation=(emp&&emp.designation)||session.title||'';
   const pgClass=paygrade?paygrade.toLowerCase():'';
-  const pgBadge=paygrade?`<span class="paygrade-badge ${pgClass}">${paygrade}</span>`:'';
+  const pgBadge=paygrade?`<span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(paygrade)}</span>`:'';
 
   const greetingHTML=`<div class="hrm-greeting">
     <div class="greeting-left">
-      <div class="greeting-name">Good ${greeting}, ${session.name} 👋</div>
-      <div class="greeting-sub">${designation}${pgBadge?' · '+pgBadge:''}</div>
+      <div class="greeting-name">Good ${greeting}, ${_hrmEsc(session.name)} 👋</div>
+      <div class="greeting-sub">${_hrmEsc(designation)}${pgBadge?' · '+pgBadge:''}</div>
     </div>
     <div class="greeting-time" id="hrm-clock">${nowStr}</div>
   </div>`;
@@ -516,15 +516,15 @@ function _empCardHTML(e,seedDate){
   const shiftStart=String(e.shiftStart||'').trim();
   const shiftEnd=String(e.shiftEnd||'').trim();
   const shiftLine=k40&&(shiftStart||shiftEnd)
-    ?`<br>Shift: ${shiftStart||'default'}–${shiftEnd||'default'}`
+    ?`<br>Shift: ${_hrmEsc(shiftStart||'default')}–${_hrmEsc(shiftEnd||'default')}`
     :'';
   return`<div class="emp-card">
     <div class="emp-row">
       <div>
-        <div class="emp-name">${e.name||'—'}</div>
-        <div class="emp-desg">${e.designation||'—'} · ${e.department||'—'}</div>
+        <div class="emp-name">${_hrmEsc(e.name||'—')}</div>
+        <div class="emp-desg">${_hrmEsc(e.designation||'—')} · ${_hrmEsc(e.department||'—')}</div>
       </div>
-      <span class="paygrade-badge ${pgClass}">${e.paygrade||'—'}</span>
+      <span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(e.paygrade||'—')}</span>
     </div>
     <div class="emp-meta">
       Basic: <strong>${_hrmFmtPKR(e.basicSalary)}</strong><br>
@@ -532,8 +532,8 @@ function _empCardHTML(e,seedDate){
       ${k40Line}${shiftLine}
     </div>
     <div class="emp-actions">
-      <button class="btn-outline" onclick="window.hrmViewEmployee('${e._id}')">View Profile</button>
-      <button class="btn-outline" onclick="window.hrmEditEmployee('${e._id}')">Edit</button>
+      <button class="btn-outline" onclick="window.hrmViewEmployee(${_hrmJsArg(e._id)})">View Profile</button>
+      <button class="btn-outline" onclick="window.hrmEditEmployee(${_hrmJsArg(e._id)})">Edit</button>
     </div>
   </div>`;
 }
@@ -630,20 +630,20 @@ window.hrmViewEmployee=function(id){
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
       <div>
-        <h3>${e.name}</h3>
-        <div class="sub">${e.designation||'—'} · ${e.department||'—'} · <span class="paygrade-badge ${pgClass}">${e.paygrade||'—'}</span></div>
+        <h3>${_hrmEsc(e.name)}</h3>
+        <div class="sub">${_hrmEsc(e.designation||'—')} · ${_hrmEsc(e.department||'—')} · <span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(e.paygrade||'—')}</span></div>
       </div>
       <button onclick="window.hrmCloseModal()" style="background:none;border:none;font-size:25px;cursor:pointer;color:var(--muted);line-height:1">×</button>
     </div>
     <div class="hrm-section-title">Personal</div>
     <div class="hrm-grid-2">
-      <div class="hrm-kv"><span class="k">Username</span><span class="v">${e.username||'—'}</span></div>
-      <div class="hrm-kv"><span class="k">Status</span><span class="v">${e.status||'active'}</span></div>
-      <div class="hrm-kv"><span class="k">Phone</span><span class="v">${e.phone||'—'}</span></div>
-      <div class="hrm-kv"><span class="k">CNIC</span><span class="v">${e.cnic||'—'}</span></div>
-      <div class="hrm-kv"><span class="k">Address</span><span class="v">${e.address||'—'}</span></div>
-      <div class="hrm-kv"><span class="k">Bank Account</span><span class="v">${e.bankAccount||'—'}</span></div>
-      <div class="hrm-kv"><span class="k">K40 ID</span><span class="v">${e.k40UserId||'—'}</span></div>
+      <div class="hrm-kv"><span class="k">Username</span><span class="v">${_hrmEsc(e.username||'—')}</span></div>
+      <div class="hrm-kv"><span class="k">Status</span><span class="v">${_hrmEsc(e.status||'active')}</span></div>
+      <div class="hrm-kv"><span class="k">Phone</span><span class="v">${_hrmEsc(e.phone||'—')}</span></div>
+      <div class="hrm-kv"><span class="k">CNIC</span><span class="v">${_hrmEsc(e.cnic||'—')}</span></div>
+      <div class="hrm-kv"><span class="k">Address</span><span class="v">${_hrmEsc(e.address||'—')}</span></div>
+      <div class="hrm-kv"><span class="k">Bank Account</span><span class="v">${_hrmEsc(e.bankAccount||'—')}</span></div>
+      <div class="hrm-kv"><span class="k">K40 ID</span><span class="v">${_hrmEsc(e.k40UserId||'—')}</span></div>
       <div class="hrm-kv"><span class="k">Join Date</span><span class="v">${(e.joinDate&&!_isProvisionalJoinDate(e))?e.joinDate:'<em style="color:var(--muted);font-weight:500">— not set</em>'}</span></div>
     </div>
     <div class="hrm-section-title">Salary</div>
@@ -665,10 +665,10 @@ window.hrmViewEmployee=function(id){
     </div>
     <div class="hrm-section-title">Increment History</div>
     <div>${logs.length?logs.map(_hrmIncLogRow).join(''):'<div class="empty" style="padding:14px">No increments recorded yet.</div>'}</div>
-    ${e.notes?`<div class="hrm-section-title">Notes</div><div style="font-size:14px;color:var(--text);background:var(--surface-2);padding:10px;border-radius:8px;border:1px solid var(--border)">${e.notes}</div>`:''}
+    ${e.notes?`<div class="hrm-section-title">Notes</div><div style="font-size:14px;color:var(--text);background:var(--surface-2);padding:10px;border-radius:8px;border:1px solid var(--border)">${_hrmEsc(e.notes)}</div>`:''}
     <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end;flex-wrap:wrap">
-      ${isOwner?`<button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.hrmShowAddIncrement('${e._id}')">+ Add Increment</button>`:''}
-      <button class="btn-outline" onclick="window.hrmEditEmployee('${e._id}')">Edit</button>
+      ${isOwner?`<button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.hrmShowAddIncrement(${_hrmJsArg(e._id)})">+ Add Increment</button>`:''}
+      <button class="btn-outline" onclick="window.hrmEditEmployee(${_hrmJsArg(e._id)})">Edit</button>
       <button class="btn-outline" onclick="window.hrmCloseModal()">Close</button>
     </div>
   </div>`;
@@ -678,8 +678,8 @@ window.hrmViewEmployee=function(id){
 function _hrmIncLogRow(l){
   const dir=l.incrementAmount>=0?'+':'';
   return`<div class="inc-log-row">
-    <strong>${l.effectiveFrom||'—'}</strong> · ${l.type||'annual'} · ${_hrmFmtPKR(l.oldSalary)} → ${_hrmFmtPKR(l.newSalary)} (${dir}${_hrmFmtPKR(l.incrementAmount)} · ${dir}${(l.incrementPercent||0).toFixed(1)}%)
-    <div style="margin-top:3px;color:var(--muted);font-size:12px">Approved by ${l.approvedBy||'—'}${l.reason?' · '+l.reason:''}${l.wasOverridden?' · <em>overridden</em>':''}</div>
+    <strong>${l.effectiveFrom||'—'}</strong> · ${_hrmEsc(l.type||'annual')} · ${_hrmFmtPKR(l.oldSalary)} → ${_hrmFmtPKR(l.newSalary)} (${dir}${_hrmFmtPKR(l.incrementAmount)} · ${dir}${(l.incrementPercent||0).toFixed(1)}%)
+    <div style="margin-top:3px;color:var(--muted);font-size:12px">Approved by ${_hrmEsc(l.approvedBy||'—')}${l.reason?' · '+_hrmEsc(l.reason):''}${l.wasOverridden?' · <em>overridden</em>':''}</div>
   </div>`;
 }
 
@@ -789,20 +789,20 @@ function _hrmShowEmployeeForm(e){
   back.onclick=ev=>{ if(ev.target===back)window.hrmCloseModal(); };
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()">
     <h3>${isEdit?'Edit Employee':'Add Employee'}</h3>
-    <div class="sub">${isEdit?e.name:'New staff member'}</div>
+    <div class="sub">${isEdit?_hrmEsc(e.name):'New staff member'}</div>
     <div class="hrm-grid-2">
-      <div class="field"><label>Full name *</label><input id="ef-name" value="${e?.name||''}"></div>
-      <div class="field"><label>Username *</label><input id="ef-username" value="${e?.username||''}"></div>
-      <div class="field"><label>Designation</label><input id="ef-designation" value="${e?.designation||''}"></div>
-      <div class="field"><label>Department</label>${typeof hshiftDeptSelectHTML==='function'?hshiftDeptSelectHTML(e?.department||'','ef-department',_hrmEsc):`<input id="ef-department" value="${e?.department||''}">`}</div>
+      <div class="field"><label>Full name *</label><input id="ef-name" value="${_hrmEsc(e?.name||'')}"></div>
+      <div class="field"><label>Username *</label><input id="ef-username" value="${_hrmEsc(e?.username||'')}"></div>
+      <div class="field"><label>Designation</label><input id="ef-designation" value="${_hrmEsc(e?.designation||'')}"></div>
+      <div class="field"><label>Department</label>${typeof hshiftDeptSelectHTML==='function'?hshiftDeptSelectHTML(e?.department||'','ef-department',_hrmEsc):`<input id="ef-department" value="${_hrmEsc(e?.department||'')}">`}</div>
       <div class="field"><label>Basic Salary <span style="font-weight:400;color:var(--muted)">(monthly)</span></label><input id="ef-salary" type="number" value="${e?.basicSalary||0}" oninput="window.hrmGradeNotice()"></div>
       <div class="field"><label>Join Date</label><input id="ef-join" type="date" value="${e&&e.joinDate&&!_isProvisionalJoinDate(e)?e.joinDate:''}"></div>
-      <div class="field"><label>K40 User ID</label><input id="ef-k40" value="${e?.k40UserId||''}"></div>
-      <div class="field"><label>Phone</label><input id="ef-phone" value="${e?.phone||''}"></div>
+      <div class="field"><label>K40 User ID</label><input id="ef-k40" value="${_hrmEsc(e?.k40UserId||'')}"></div>
+      <div class="field"><label>Phone</label><input id="ef-phone" value="${_hrmEsc(e?.phone||'')}"></div>
       <div class="field"><label>Shift Start <span style="font-weight:400;color:var(--muted)">(blank → ${(hrmPolicies&&hrmPolicies.defaultShiftStart)||HRM_DEFAULT_POLICIES.defaultShiftStart})</span></label><input id="ef-shift-start" type="time" value="${e?.shiftStart||''}"></div>
       <div class="field"><label>Shift End <span style="font-weight:400;color:var(--muted)">(blank → ${(hrmPolicies&&hrmPolicies.defaultShiftEnd)||HRM_DEFAULT_POLICIES.defaultShiftEnd})</span></label><input id="ef-shift-end" type="time" value="${e?.shiftEnd||''}"></div>
-      <div class="field"><label>CNIC</label><input id="ef-cnic" value="${e?.cnic||''}"></div>
-      <div class="field"><label>Bank Account</label><input id="ef-bank" value="${e?.bankAccount||''}"></div>
+      <div class="field"><label>CNIC</label><input id="ef-cnic" value="${_hrmEsc(e?.cnic||'')}"></div>
+      <div class="field"><label>Bank Account</label><input id="ef-bank" value="${_hrmEsc(e?.bankAccount||'')}"></div>
       <div class="field"><label>Status</label>
         <select id="ef-status">${['active','inactive'].map(s=>`<option value="${s}" ${e?.status===s?'selected':''}>${s}</option>`).join('')}</select>
       </div>
@@ -811,13 +811,13 @@ function _hrmShowEmployeeForm(e){
       <div class="field"><label>Loan Monthly Ded.</label><div id="ef-loanmd-ro" style="padding:8px 0;font-weight:600">${_hrmFmtPKR(e?.loanMonthlyDeduction||0)}</div><div style="font-size:12px;color:var(--muted)">Set by the loan (Loans page), not typed here.</div></div>
     </div>
     ${_hrmPayStructureFormHTML(e)}
-    <div class="field" style="margin-top:8px"><label>Address</label><input id="ef-address" value="${e?.address||''}"></div>
-    <div class="field"><label>Notes</label><textarea id="ef-notes" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px">${e?.notes||''}</textarea></div>
+    <div class="field" style="margin-top:8px"><label>Address</label><input id="ef-address" value="${_hrmEsc(e?.address||'')}"></div>
+    <div class="field"><label>Notes</label><textarea id="ef-notes" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px">${_hrmEsc(e?.notes||'')}</textarea></div>
     <div style="display:flex;gap:8px;margin-top:16px;justify-content:space-between;align-items:center;flex-wrap:wrap">
-      <div>${isEdit&&session.role==='owner'?`<button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent);font-size:14px;width:auto;padding:8px 14px;margin-top:0" onclick="window.hrmDeleteEmployee('${e._id}')">Delete employee</button>`:''}</div>
+      <div>${isEdit&&session.role==='owner'?`<button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent);font-size:14px;width:auto;padding:8px 14px;margin-top:0" onclick="window.hrmDeleteEmployee(${_hrmJsArg(e._id)})">Delete employee</button>`:''}</div>
       <div style="display:flex;gap:8px">
         <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-        <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" id="ef-save" onclick="window.hrmSaveEmployee('${e?._id||''}')">${isEdit?'Save Changes':'Create Employee'}</button>
+        <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" id="ef-save" onclick="window.hrmSaveEmployee(${_hrmJsArg(e?._id||'')})">${isEdit?'Save Changes':'Create Employee'}</button>
       </div>
     </div>
   </div>`;
@@ -972,21 +972,21 @@ window.hrmShowAddIncrement=function(empId){
   back.id='hrm-modal-back';
   back.onclick=ev=>{ if(ev.target===back)window.hrmCloseModal(); };
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:520px">
-    <h3>Add Increment — ${e.name}</h3>
-    <div class="sub">Current basic: <strong>${_hrmFmtPKR(e.basicSalary)}</strong> · Paygrade: <span class="paygrade-badge ${(e.paygrade||'').toLowerCase()}">${e.paygrade||'—'}</span></div>
+    <h3>Add Increment — ${_hrmEsc(e.name)}</h3>
+    <div class="sub">Current basic: <strong>${_hrmFmtPKR(e.basicSalary)}</strong> · Paygrade: <span class="paygrade-badge ${_hrmEsc((e.paygrade||'').toLowerCase())}">${_hrmEsc(e.paygrade||'—')}</span></div>
     <div class="field"><label>Increment Type</label>
       <select id="inc-type">${['annual','performance','promotion','probation'].map(t=>`<option value="${t}">${t.charAt(0).toUpperCase()+t.slice(1)}</option>`).join('')}</select>
     </div>
-    <div class="field"><label>New Salary (PKR) *</label><input id="inc-new" type="number" value="${suggestedNew}" oninput="window.hrmIncGradeNotice('${empId}')"></div>
+    <div class="field"><label>New Salary (PKR) *</label><input id="inc-new" type="number" value="${suggestedNew}" oninput="window.hrmIncGradeNotice(${_hrmJsArg(empId)})"></div>
     <div id="inc-grade-change" role="status" style="${_hrmIncGradeText(e,suggestedNew)?'':'display:none;'}font-size:12px;color:var(--accent-warning);background:var(--accent-warning-soft);padding:6px 8px;border-radius:6px;margin:6px 0">${_hrmEsc(_hrmIncGradeText(e,suggestedNew))}</div>
     <div style="font-size:13px;color:var(--muted);background:var(--surface-2);padding:8px;border-radius:6px;border:1px dashed var(--border);margin:6px 0">
-      <strong>${e.paygrade}</strong> recommended: <strong>+${suggestedPct}%</strong> = ${_hrmFmtPKR(suggestedAmt)} → ${_hrmFmtPKR(suggestedNew)} <em>(reference only)</em>
+      <strong>${_hrmEsc(e.paygrade)}</strong> recommended: <strong>+${suggestedPct}%</strong> = ${_hrmFmtPKR(suggestedAmt)} → ${_hrmFmtPKR(suggestedNew)} <em>(reference only)</em>
     </div>
     <div class="field"><label>Effective From</label><input id="inc-eff" type="date" value="${_payTodayPkt()}"></div>
     <div class="field"><label>Reason / Notes</label><textarea id="inc-reason" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px"></textarea></div>
     <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
       <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.hrmSubmitIncrement('${empId}',${suggestedPct})">Submit Increment</button>
+      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.hrmSubmitIncrement(${_hrmJsArg(empId)},${suggestedPct})">Submit Increment</button>
     </div>
   </div>`;
   document.body.appendChild(back);
@@ -1163,14 +1163,14 @@ function renderWorkerHRMWidget(){
   const designation=(emp&&emp.designation)||session.title||'';
   const paygrade=(emp&&emp.paygrade)||session.paygrade||'';
   const pgClass=paygrade?paygrade.toLowerCase():'';
-  const pgBadge=paygrade?`<span class="paygrade-badge ${pgClass}">${paygrade}</span>`:'';
+  const pgBadge=paygrade?`<span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(paygrade)}</span>`:'';
   const advance=(emp&&emp.advanceBalance)||0;
   const basic=(emp&&emp.basicSalary)||0;
   const advanceRow=advance>0?`<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:13px;color:var(--accent-urgent)">Advance balance: ${_hrmFmtPKR(advance)}</div>`:'';
   return`<div class="hrm-greeting" style="margin-bottom:16px">
     <div class="greeting-left" style="min-width:0">
-      <div class="greeting-name">Good ${greeting}, ${session.name} 👋</div>
-      <div class="greeting-sub">${designation}${pgBadge?' · '+pgBadge:''}</div>
+      <div class="greeting-name">Good ${greeting}, ${_hrmEsc(session.name)} 👋</div>
+      <div class="greeting-sub">${_hrmEsc(designation)}${pgBadge?' · '+pgBadge:''}</div>
     </div>
     <div style="text-align:right;color:rgba(255,255,255,.6);font-size:13px" id="wrk-clock">${nowStr}<br>${dateStr}</div>
   </div>
@@ -1281,7 +1281,7 @@ async function _populateWorkerHRMWidget(){
         const status=(last.status||'draft').toUpperCase();
         const badgeBg=last.status==='paid'?'var(--accent-success-soft)':'var(--accent-warning-soft)';
         const badgeFg=last.status==='paid'?'var(--accent-success)':'var(--accent-warning)';
-        cue.innerHTML=`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer" onclick="window.openPayslip('${last._id}','${last.employeeId}')">
+        cue.innerHTML=`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer" onclick="window.openPayslip(${_hrmJsArg(last._id)},${_hrmJsArg(last.employeeId)})">
           <div>
             <div style="font-size:13px;color:var(--muted)">${_paySlipPeriod(last).label} payslip available</div>
             <div style="font-size:15px;font-weight:700;color:var(--text)">${_hrmFmtPKR(last.netPayable)} <span style="font-size:11px;font-weight:600;background:${badgeBg};color:${badgeFg};padding:2px 8px;border-radius:8px;margin-left:6px">${status}</span></div>
@@ -1316,7 +1316,7 @@ async function _populateWorkerHRMWidget(){
       if(typeof _myLastPayslip==='function'){
         const last=_myLastPayslip();
         if(last&&last.status==='paid'){
-          cards.push(`<div class="card" style="padding:12px;margin-top:8px;cursor:pointer" onclick="window.openPayslip('${last._id}','${last.employeeId}')">
+          cards.push(`<div class="card" style="padding:12px;margin-top:8px;cursor:pointer" onclick="window.openPayslip(${_hrmJsArg(last._id)},${_hrmJsArg(last.employeeId)})">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div style="font-size:12px;text-transform:uppercase;color:var(--accent-success);letter-spacing:.06em">Last Payslip</div><div style="font-size:15px;font-weight:600;margin-top:2px">${_paySlipPeriod(last).label}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${_hrmFmtPKR(last.netPayable)} · Paid ${_hrmEsc(last.paidOn||'—')}</div></div><span style="color:var(--muted)">›</span></div>
           </div>`);
         }
@@ -1333,7 +1333,7 @@ function renderAttendancePage(){
   if(!session||!['owner','manager'].includes(session.role)){
     return'<div class="empty">Owners and managers only.</div>';
   }
-  const tabBtn=(id,label)=>`<button class="att-tab ${attendanceTab===id?'active':''}" onclick="window.attendanceSetTab('${id}')" style="padding:8px 18px;border:1px solid var(--border);border-bottom:${attendanceTab===id?'2px solid #1A1A2E':'1px solid var(--border)'};background:${attendanceTab===id?'var(--surface)':'var(--surface-2)'};font-weight:${attendanceTab===id?'700':'500'};font-size:14px;cursor:pointer;font-family:inherit;color:${attendanceTab===id?'var(--text)':'var(--muted)'};border-radius:8px 8px 0 0;margin-right:4px">${label}</button>`;
+  const tabBtn=(id,label)=>`<button class="att-tab ${attendanceTab===id?'active':''}" onclick="window.attendanceSetTab(${_hrmJsArg(id)})" style="padding:8px 18px;border:1px solid var(--border);border-bottom:${attendanceTab===id?'2px solid #1A1A2E':'1px solid var(--border)'};background:${attendanceTab===id?'var(--surface)':'var(--surface-2)'};font-weight:${attendanceTab===id?'700':'500'};font-size:14px;cursor:pointer;font-family:inherit;color:${attendanceTab===id?'var(--text)':'var(--muted)'};border-radius:8px 8px 0 0;margin-right:4px">${label}</button>`;
   const tabs=`<div style="display:flex;border-bottom:1px solid var(--border);margin-bottom:16px;flex-wrap:wrap">${tabBtn('daily','Daily')}${tabBtn('monthly','Monthly')}</div>`;
   const activeStaff=allEmployees.filter(e=>e.status!=='inactive');
   const activeCount=activeStaff.length;
@@ -1555,16 +1555,16 @@ function _renderAttendanceDailyContent(){
 function _attEmpCardHTML(row){
   const{emp,data,status}=row;
   const pgClass=(emp.paygrade||'').toLowerCase();
-  const pgBadge=`<span class="paygrade-badge ${pgClass}">${emp.paygrade||'—'}</span>`;
+  const pgBadge=`<span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(emp.paygrade||'—')}</span>`;
   if(status==='holiday'){
     return`<div class="card" style="padding:14px;border-left:3px solid var(--border);opacity:0.75">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${emp.name}</div><div style="font-size:12px;color:var(--muted)">${emp.designation||'—'}</div></div>${pgBadge}</div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${_hrmEsc(emp.name)}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(emp.designation||'—')}</div></div>${pgBadge}</div>
       <div style="margin-top:10px;font-size:14px;color:var(--muted)">${typeof hshiftHolidayChip==='function'?hshiftHolidayChip(row.holiday):'Public holiday'}</div>
     </div>`;
   }
   if(status==='absent'){
     return`<div class="card" style="padding:14px;border-left:3px solid var(--border);opacity:0.75">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${emp.name}</div><div style="font-size:12px;color:var(--muted)">${emp.designation||'—'}</div></div>${pgBadge}</div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${_hrmEsc(emp.name)}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(emp.designation||'—')}</div></div>${pgBadge}</div>
       <div style="margin-top:10px;font-size:14px;color:var(--muted)">Not punched</div>
     </div>`;
   }
@@ -1582,7 +1582,7 @@ function _attEmpCardHTML(row){
   const lateBadge=isLate?`<span style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:6px">LATE</span>`:'';
   return`<div class="card" style="padding:14px;border-left:3px solid ${borderColor}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-      <div style="min-width:0"><div style="font-weight:600;font-size:15px">${emp.name}</div><div style="font-size:12px;color:var(--muted)">${emp.designation||'—'}</div>${lateBadge}</div>
+      <div style="min-width:0"><div style="font-weight:600;font-size:15px">${_hrmEsc(emp.name)}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(emp.designation||'—')}</div>${lateBadge}</div>
       ${pgBadge}
     </div>
     <div style="margin-top:10px;display:flex;align-items:center;gap:6px">${dot}<span style="font-size:14px;font-weight:500;color:${statusColor}">${statusLabel}</span><span style="font-size:13px;color:var(--muted)">${isOut?`out at ${formatTime12hr(end)}`:`since ${formatTime12hr(start)}`}</span></div>
@@ -1601,7 +1601,7 @@ function _attPunchRow(p,dateStr){
   const lateLabel=(isIn&&_isLatePunch(p,emp,dateStr))?`<span style="background:var(--accent-warning-soft);color:var(--accent-warning);font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px">LATE +${_attLateMinutes(p.time,emp,dateStr)}m</span>`:'<span style="color:var(--muted);font-size:13px">—</span>';
   return`<tr style="background:${tint};border-bottom:1px solid var(--border)">
     <td style="padding:10px;font-weight:600">${formatTime12hr(p.time)}</td>
-    <td style="padding:10px">${p.empName||p.name||'—'}</td>
+    <td style="padding:10px">${_hrmEsc(p.empName||p.name||'—')}</td>
     <td style="padding:10px"><span style="background:${typeBg};color:${typeFg};padding:2px 10px;border-radius:10px;font-size:12px;font-weight:600">${isIn?'IN':'OUT'}</span></td>
     <td style="padding:10px">${lateLabel}</td>
   </tr>`;
@@ -1621,7 +1621,7 @@ function _attLateBlockHTML(lates){
     const badgeFg=monthlyNum>=latesPerDay?'var(--accent-urgent)':(monthlyNum>=warnAt?'var(--accent-warning)':'#555');
     const triggered=monthlyNum>=latesPerDay?' 🔴 Absent triggered':'';
     return`<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);gap:10px;flex-wrap:wrap">
-      <div style="min-width:0"><div style="font-weight:600">${emp.name}</div><div style="font-size:13px;color:var(--muted)">${emp.designation||'—'}</div></div>
+      <div style="min-width:0"><div style="font-weight:600">${_hrmEsc(emp.name)}</div><div style="font-size:13px;color:var(--muted)">${_hrmEsc(emp.designation||'—')}</div></div>
       <div style="text-align:right"><div style="color:var(--accent-warning);font-weight:600">Arrived ${formatTime12hr(time)}</div><div style="font-size:13px;color:var(--muted)">Late by ${lateMins} mins</div></div>
       <span style="background:${badgeBg};color:${badgeFg};padding:3px 10px;border-radius:10px;font-size:12px;font-weight:600">${monthly} lates this month${triggered}</span>
     </div>`;
@@ -1699,8 +1699,8 @@ async function _renderAttendanceMonthly(){
       <tbody>${rows.map(r=>{
         const pgClass=(r.e.paygrade||'').toLowerCase();
         return`<tr style="${r.rowBg};border-bottom:1px solid var(--border)">
-          <td style="padding:10px"><div style="font-weight:600">${r.e.name}</div><div style="font-size:12px;color:var(--muted)">${r.e.designation||'—'}</div></td>
-          <td style="padding:10px;text-align:center"><span class="paygrade-badge ${pgClass}">${r.e.paygrade||'—'}</span></td>
+          <td style="padding:10px"><div style="font-weight:600">${_hrmEsc(r.e.name)}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(r.e.designation||'—')}</div></td>
+          <td style="padding:10px;text-align:center"><span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(r.e.paygrade||'—')}</span></td>
           <td style="padding:10px;text-align:center;font-weight:600;color:var(--accent-success)">${r.s.present}</td>
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.late}</td>
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.lateAbsentEquiv}</td>
@@ -2636,9 +2636,9 @@ function _payrollRowHTML(r,idx,saved){
   const loanVar=r.loanVariable&&!(r.loanDeduction>0)?`<div style="font-size:11px;color:var(--accent-warning);font-weight:600">variable</div>`:'';
   return`<tr style="${rowBg};border-bottom:1px solid var(--border)">
     <td style="padding:10px 8px">${idx}</td>
-    <td style="padding:10px 8px"><div style="font-weight:600">${r.employeeName||'—'}</div><div style="font-size:12px;color:var(--muted)">${r.designation||'—'}</div></td>
-    <td style="padding:10px 8px;color:var(--muted)">${r.department||'—'}</td>
-    <td style="padding:10px 8px;text-align:center"><span class="paygrade-badge ${pgClass}">${r.paygrade||'—'}</span></td>
+    <td style="padding:10px 8px"><div style="font-weight:600">${_hrmEsc(r.employeeName||'—')}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(r.designation||'—')}</div></td>
+    <td style="padding:10px 8px;color:var(--muted)">${_hrmEsc(r.department||'—')}</td>
+    <td style="padding:10px 8px;text-align:center"><span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(r.paygrade||'—')}</span></td>
     <td style="padding:10px 8px;text-align:right">${_hrmFmtPKR(r.basicSalary)}</td>
     <td style="padding:10px 8px;text-align:center">${outside?dash:(r.workingDays||30)}</td>
     <td style="padding:10px 8px;text-align:center;color:var(--accent-success);font-weight:600">${outside?dash:(r.presentDays||0)}</td>
@@ -2648,7 +2648,7 @@ function _payrollRowHTML(r,idx,saved){
     <td style="padding:10px 8px;text-align:right">${(r.loanDeduction||0)>0?'- ':''}${_hrmFmtPKR(r.loanDeduction)}${loanVar}</td>
     <td style="padding:10px 8px;text-align:right">${((r.otherDeductions||0)+(r.purchasingDeduction||0))>0?'- ':''}${_hrmFmtPKR((r.otherDeductions||0)+(r.purchasingDeduction||0))}</td>
     <td style="padding:10px 8px;text-align:right;font-weight:700;background:var(--accent-success-soft);color:var(--accent-success)">${_hrmFmtPKR(r.netPayable)}</td>
-    <td style="padding:10px 8px;text-align:center;white-space:nowrap">${statusBadge} <button class="btn-outline" style="font-size:12px;padding:5px 10px" onclick="window.openPayslip('${r._payslipId||''}','${r.employeeId}')">View</button></td>
+    <td style="padding:10px 8px;text-align:center;white-space:nowrap">${statusBadge} <button class="btn-outline" style="font-size:12px;padding:5px 10px" onclick="window.openPayslip(${_hrmJsArg(r._payslipId||'')},${_hrmJsArg(r.employeeId)})">View</button></td>
   </tr>`;
 }
 
@@ -3427,13 +3427,13 @@ window.openPayslip=function(slipId,employeeId){
       <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
         <div style="min-width:0">
           <div style="font-size:12px;letter-spacing:.06em;opacity:.6">PAYSLIP · سلپ${isPreview?' · PREVIEW':''}</div>
-          <div style="margin:4px 0 0;font-size:21px;font-weight:700">${slip.employeeName||'—'}</div>
-          <div style="font-size:14px;opacity:.8">${slip.designation||'—'}</div>
+          <div style="margin:4px 0 0;font-size:21px;font-weight:700">${_hrmEsc(slip.employeeName||'—')}</div>
+          <div style="font-size:14px;opacity:.8">${_hrmEsc(slip.designation||'—')}</div>
         </div>
         <div style="text-align:right;flex-shrink:0">
           <div style="font-size:12px;opacity:.7;white-space:nowrap" id="ps-period">${monthLabel}</div>
           ${period.cycle!=='monthly'?`<div style="font-size:12px;opacity:.7;white-space:nowrap" id="ps-cycle">${cyc.label} cycle</div>`:''}
-          <span class="paygrade-badge ${pgClass}" style="margin-top:6px;display:inline-block">${slip.paygrade||'—'}</span>
+          <span class="paygrade-badge ${_hrmEsc(pgClass)}" style="margin-top:6px;display:inline-block">${_hrmEsc(slip.paygrade||'—')}</span>
         </div>
       </div>
     </div>
@@ -3478,9 +3478,9 @@ window.openPayslip=function(slipId,employeeId){
     </div>
     ${_payAppliedBlockHTML(slip)}
     <div style="padding:14px 20px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn-outline" style="flex:1;font-size:13px" onclick="window.downloadPayslipPDF('${slip._id||''}','${employeeId||slip.employeeId}')">📄 Download</button>
-      ${canEdit?`<button class="btn-outline" style="flex:1;font-size:13px" onclick="window.editPayslip('${slip._id}')">✏ Edit</button>`:''}
-      ${canMarkPaid?`<button class="btn-primary" style="flex:1;width:auto;padding:8px 16px;margin-top:0;font-size:13px" onclick="window.markPayslipPaid('${slip._id}')">Mark Paid</button>`:''}
+      <button class="btn-outline" style="flex:1;font-size:13px" onclick="window.downloadPayslipPDF(${_hrmJsArg(slip._id||'')},${_hrmJsArg(employeeId||slip.employeeId)})">📄 Download</button>
+      ${canEdit?`<button class="btn-outline" style="flex:1;font-size:13px" onclick="window.editPayslip(${_hrmJsArg(slip._id)})">✏ Edit</button>`:''}
+      ${canMarkPaid?`<button class="btn-primary" style="flex:1;width:auto;padding:8px 16px;margin-top:0;font-size:13px" onclick="window.markPayslipPaid(${_hrmJsArg(slip._id)})">Mark Paid</button>`:''}
       <button class="btn-outline" style="flex:1;font-size:13px" onclick="window.hrmCloseModal()">Close</button>
     </div>
   </div>`;
@@ -3535,7 +3535,7 @@ window.editPayslip=function(slipId){
   back.id='hrm-modal-back';
   back.onclick=ev=>{ if(ev.target===back)window.hrmCloseModal(); };
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:520px">
-    <h3>Edit Payslip — ${s.employeeName}</h3>
+    <h3>Edit Payslip — ${_hrmEsc(s.employeeName)}</h3>
     <div class="sub">${(_payDocPeriod(s)||{label:'—'}).label} · Manual override (logs original values)</div>
     ${emp?`<div class="sub" id="ps-balances">Advance balance ${_hrmFmtPKR(emp.advanceBalance)} · Loan balance ${_hrmFmtPKR(emp.loanBalance)} — a deduction can't be more than its balance or than the pay that is left.</div>`:''}
     <div class="hrm-grid-2">
@@ -3551,7 +3551,7 @@ window.editPayslip=function(slipId){
     <div class="field" style="margin-top:8px"><label>Reason / Notes *</label><textarea id="ps-reason" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px"></textarea></div>
     <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end">
       <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.savePayslipEdit('${slipId}')">Save Override</button>
+      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.savePayslipEdit(${_hrmJsArg(slipId)})">Save Override</button>
     </div>
   </div>`;
   document.body.appendChild(back);
@@ -4139,7 +4139,7 @@ function _renderHRMNotifPanel(){
     storeUnread.forEach(n=>{
       const div=document.createElement('div');
       div.style.cssText='padding:14px 16px;border-bottom:1px solid var(--border)';
-      div.innerHTML=`<div style="font-weight:600;font-size:14px">${n.action==='edit'?'✏️ Edited':'🗑️ Deleted'}: ${n.itemCode||''} ${n.itemName||''}</div><div style="font-size:12px;color:var(--muted);margin-top:5px">by ${n.changedBy||'—'}</div><button onclick="window.dismissNotif('${n._id}')" style="margin-top:10px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px;color:var(--muted)">Dismiss</button>`;
+      div.innerHTML=`<div style="font-weight:600;font-size:14px">${n.action==='edit'?'✏️ Edited':'🗑️ Deleted'}: ${_hrmEsc(n.itemCode||'')} ${_hrmEsc(n.itemName||'')}</div><div style="font-size:12px;color:var(--muted);margin-top:5px">by ${_hrmEsc(n.changedBy||'—')}</div><button onclick="window.dismissNotif(${_hrmJsArg(n._id)})" style="margin-top:10px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px;color:var(--muted)">Dismiss</button>`;
       wrap.appendChild(div);
     });
     list.appendChild(wrap);
@@ -4151,14 +4151,14 @@ function _hrmNotifCardHTML(n){
   // card here was light-on-light in dark mode.
   const priColor=n.priority==='high'?'var(--accent-urgent)':n.priority==='low'?'var(--muted)':'var(--text)';
   const priBg=n.priority==='high'?'var(--accent-urgent-soft)':n.priority==='low'?'var(--surface-2)':'var(--surface)';
-  const actionBtn=n.actionUrl?`<button onclick="(window._hrmNotifAction||window.showPage)('${n.actionUrl}');window.toggleNotifPanel()" style="margin-top:8px;margin-right:6px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px">View</button>`:'';
+  const actionBtn=n.actionUrl?`<button onclick="(window._hrmNotifAction||window.showPage)(${_hrmJsArg(n.actionUrl)});window.toggleNotifPanel()" style="margin-top:8px;margin-right:6px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px">View</button>`:'';
   return`<div style="padding:14px 16px;border-bottom:1px solid var(--border);border-left:3px solid ${priColor};background:${priBg}">
     <div style="display:flex;align-items:flex-start;gap:8px">
       <div style="flex:1;min-width:0">
-        <div style="font-weight:700;font-size:14px;color:${priColor}">${n.title||''}</div>
-        <div style="font-size:13px;color:var(--text);margin-top:3px;line-height:1.45">${n.message||''}</div>
+        <div style="font-weight:700;font-size:14px;color:${priColor}">${_hrmEsc(n.title||'')}</div>
+        <div style="font-size:13px;color:var(--text);margin-top:3px;line-height:1.45">${_hrmEsc(n.message||'')}</div>
         <div style="font-size:12px;color:var(--muted);margin-top:6px">${_hrmTimeAgo(n.createdAt)}</div>
-        ${actionBtn}<button onclick="window.hrmDismissNotif('${n._id}')" style="margin-top:8px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px;color:var(--muted)">Dismiss</button>
+        ${actionBtn}<button onclick="window.hrmDismissNotif(${_hrmJsArg(n._id)})" style="margin-top:8px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px;color:var(--muted)">Dismiss</button>
       </div>
     </div>
   </div>`;
@@ -4224,10 +4224,10 @@ function _renderWorkerNotifBanner(){
   wrap.innerHTML=my.map(n=>`<div style="background:var(--accent-warning-soft);border-radius:8px;padding:12px;margin-bottom:8px;display:flex;align-items:center;gap:10px">
     <span style="font-size:19px">📢</span>
     <div style="flex:1;min-width:0">
-      <div style="font-size:14px;font-weight:600">${n.title||''}</div>
-      <div style="font-size:12px;color:var(--accent-warning);margin-top:2px">${n.message||''}</div>
+      <div style="font-size:14px;font-weight:600">${_hrmEsc(n.title||'')}</div>
+      <div style="font-size:12px;color:var(--accent-warning);margin-top:2px">${_hrmEsc(n.message||'')}</div>
     </div>
-    <button onclick="window.hrmDismissNotif('${n._id}')" style="background:none;border:none;color:var(--accent-warning);font-size:17px;cursor:pointer">✕</button>
+    <button onclick="window.hrmDismissNotif(${_hrmJsArg(n._id)})" style="background:none;border:none;color:var(--accent-warning);font-size:17px;cursor:pointer">✕</button>
   </div>`).join('');
 }
 
@@ -4246,6 +4246,8 @@ const _HRM_REASON_MAX=300;
 const _hrmRmBusy=new Set();   // double-press guard: one key per action in flight
 let _loanRemoveId=null;       // the loan the Remove dialog is open for
 let _advClearSnap=null;       // {n,total} shown in the Clear dialog when it opened
+// A value for an inline handler's JS argument: JS-escaped, then HTML-escaped (the attribute is decoded BEFORE the script is read, so HTML escaping alone does not close a JS string).
+function _hrmJsArg(v){return"'"+_hrmEsc(String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,'\\n'))+"'";}
 function _hrmEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function _hrmCleanReason(s){return String(s==null?'':s).replace(/\s+/g,' ').trim();}
 
@@ -4318,20 +4320,20 @@ function _advCardHTML(a){
   const canApprove=_canApproveAdvances()&&a.status==='pending';
   const canMarkPaid=_canApproveAdvances()&&a.status==='approved'&&!a.paidOn;
   const actions=canApprove?`<div style="display:flex;gap:6px;flex-direction:column">
-      <button class="btn-primary" style="width:auto;padding:8px 14px;margin-top:0;background:var(--accent-success)" onclick="window.advApprove('${a._id}')">✓ Approve</button>
-      <button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.advReject('${a._id}')">✗ Reject</button>
-    </div>`:canMarkPaid?`<button class="btn-primary" style="width:auto;padding:8px 14px;margin-top:0" onclick="window.advMarkPaid('${a._id}')">Mark Paid</button>`:`<span style="background:${stBg};color:${stColor};padding:4px 10px;border-radius:10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;align-self:flex-start">${a.status}</span>`;
+      <button class="btn-primary" style="width:auto;padding:8px 14px;margin-top:0;background:var(--accent-success)" onclick="window.advApprove(${_hrmJsArg(a._id)})">✓ Approve</button>
+      <button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.advReject(${_hrmJsArg(a._id)})">✗ Reject</button>
+    </div>`:canMarkPaid?`<button class="btn-primary" style="width:auto;padding:8px 14px;margin-top:0" onclick="window.advMarkPaid(${_hrmJsArg(a._id)})">Mark Paid</button>`:`<span style="background:${stBg};color:${stColor};padding:4px 10px;border-radius:10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;align-self:flex-start">${_hrmEsc(a.status)}</span>`;
   return`<div class="card" style="padding:16px;margin-bottom:10px;border-left:3px solid ${stColor}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
       <div style="flex:1;min-width:200px">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="font-weight:700;font-size:16px">${a.employeeName||'—'}</div>${pgClass?`<span class="paygrade-badge ${pgClass}">${emp.paygrade}</span>`:''}</div>
-        <div style="font-size:13px;color:var(--muted);margin-top:2px">${emp?.designation||'—'}</div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="font-weight:700;font-size:16px">${_hrmEsc(a.employeeName||'—')}</div>${pgClass?`<span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(emp.paygrade)}</span>`:''}</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:2px">${_hrmEsc(emp?.designation||'—')}</div>
         <div style="margin-top:10px;font-size:15px">Requesting: <strong style="color:var(--text);font-size:19px">${_hrmFmtPKR(a.amount)}</strong></div>
-        <div style="font-size:14px;color:var(--muted);margin-top:6px">Reason: ${a.reason||'—'}</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:8px">Requested by ${a.requestedBy||'—'} · ${_hrmTimeAgo(a.requestedAt)}</div>
+        <div style="font-size:14px;color:var(--muted);margin-top:6px">Reason: ${_hrmEsc(a.reason||'—')}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:8px">Requested by ${_hrmEsc(a.requestedBy||'—')} · ${_hrmTimeAgo(a.requestedAt)}</div>
         <div style="font-size:12px;color:var(--muted);margin-top:2px">Repayment: ${planLabel}</div>
-        ${a.rejectionReason?`<div style="font-size:13px;color:var(--accent-urgent);margin-top:6px">Rejection: ${a.rejectionReason}</div>`:''}
-        ${a.paidVia?`<div style="font-size:12px;color:var(--muted);margin-top:6px">Paid via ${a.paidVia} on ${a.paidOn||'—'} by ${a.paidBy||'—'}</div>`:''}
+        ${a.rejectionReason?`<div style="font-size:13px;color:var(--accent-urgent);margin-top:6px">Rejection: ${_hrmEsc(a.rejectionReason)}</div>`:''}
+        ${a.paidVia?`<div style="font-size:12px;color:var(--muted);margin-top:6px">Paid via ${_hrmEsc(a.paidVia)} on ${_hrmEsc(a.paidOn||'—')} by ${_hrmEsc(a.paidBy||'—')}</div>`:''}
       </div>
       <div>${actions}</div>
     </div>
@@ -4343,7 +4345,7 @@ window.advSetTab=function(t){_advTab=t;const w=document.getElementById('adv-list
 window.advNewRequest=function(){
   if(!_canViewHRMOps())return;
   document.getElementById('hrm-modal-back')?.remove();
-  const empOptions=allEmployees.filter(e=>e.status!=='inactive').sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(e=>`<option value="${e._id}">${e.name} (${e.paygrade})</option>`).join('');
+  const empOptions=allEmployees.filter(e=>e.status!=='inactive').sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(e=>`<option value="${_hrmEsc(e._id)}">${_hrmEsc(e.name)} (${_hrmEsc(e.paygrade)})</option>`).join('');
   const back=document.createElement('div');back.className='hrm-modal-back';back.id='hrm-modal-back';back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:480px">
     <h3>New Advance Request</h3>
@@ -4663,8 +4665,8 @@ function _loanCardHTML(l){
   return`<div class="card" style="padding:16px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
       <div style="min-width:0">
-        <div style="font-weight:700">${l.employeeName||'—'}</div>
-        <div style="font-size:13px;color:var(--muted)">${emp?.designation||'—'}${pgClass?` · <span class="paygrade-badge ${pgClass}">${emp.paygrade}</span>`:''}</div>
+        <div style="font-weight:700">${_hrmEsc(l.employeeName||'—')}</div>
+        <div style="font-size:13px;color:var(--muted)">${_hrmEsc(emp?.designation||'—')}${pgClass?` · <span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(emp.paygrade)}</span>`:''}</div>
       </div>
       <div style="text-align:right">
         <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">REMAINING</div>
@@ -4677,14 +4679,14 @@ function _loanCardHTML(l){
       <span class="loan-progress">${progressText}</span>
       <span>Total ${_hrmFmtPKR(total)}</span>`}
     </div>
-    <div class="loan-installment" style="margin-top:10px;font-size:13px;color:var(--muted)">${variable?'Installment: variable':`Monthly deduction: ${_hrmFmtPKR(l.monthlyDeduction)} · Started ${l.startMonth||'—'} · Ends ${l.endMonth||'—'}`}</div>
+    <div class="loan-installment" style="margin-top:10px;font-size:13px;color:var(--muted)">${variable?'Installment: variable':`Monthly deduction: ${_hrmFmtPKR(l.monthlyDeduction)} · Started ${_hrmEsc(l.startMonth||'—')} · Ends ${_hrmEsc(l.endMonth||'—')}`}</div>
     ${_hrmPlnExtra(l)}
     ${removedBlock}
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanShowHistory('${l._id}')">View Payment History</button>
-      ${_canManageLoans()&&l.status==='active'?`<button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanPause('${l._id}')">Pause Loan</button>`:''}
-      ${_canManageLoans()&&l.status==='paused'?`<button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanResume('${l._id}')">Resume</button>`:''}
-      ${_canApproveHRMOps()&&!removed?`<button class="btn-outline" style="font-size:12px;padding:6px 12px;color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.loanRemove('${l._id}')">Remove Loan</button>`:''}
+      <button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanShowHistory(${_hrmJsArg(l._id)})">View Payment History</button>
+      ${_canManageLoans()&&l.status==='active'?`<button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanPause(${_hrmJsArg(l._id)})">Pause Loan</button>`:''}
+      ${_canManageLoans()&&l.status==='paused'?`<button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanResume(${_hrmJsArg(l._id)})">Resume</button>`:''}
+      ${_canApproveHRMOps()&&!removed?`<button class="btn-outline" style="font-size:12px;padding:6px 12px;color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.loanRemove(${_hrmJsArg(l._id)})">Remove Loan</button>`:''}
     </div>
   </div>`;
 }
@@ -4696,7 +4698,7 @@ window.loanNew=function(){
   // Phase C: the policy loan flow (limit, months, calculated installment, approval) replaces this form when it is loaded.
   if(typeof plnOpenNew==='function')return plnOpenNew();
   document.getElementById('hrm-modal-back')?.remove();
-  const empOptions=allEmployees.filter(e=>e.status!=='inactive').sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(e=>`<option value="${e._id}">${e.name} (${e.paygrade})</option>`).join('');
+  const empOptions=allEmployees.filter(e=>e.status!=='inactive').sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(e=>`<option value="${_hrmEsc(e._id)}">${_hrmEsc(e.name)} (${_hrmEsc(e.paygrade)})</option>`).join('');
   const startMonth=_payTodayPkt().slice(0,7);
   const back=document.createElement('div');back.className='hrm-modal-back';back.id='hrm-modal-back';back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:480px">
@@ -4779,7 +4781,7 @@ window.loanShowHistory=function(id){
   const hist=Array.isArray(l.paymentHistory)?l.paymentHistory.slice().reverse():[];
   const back=document.createElement('div');back.className='hrm-modal-back';back.id='hrm-modal-back';back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:520px">
-    <h3>Payment History — ${l.employeeName}</h3>
+    <h3>Payment History — ${_hrmEsc(l.employeeName)}</h3>
     <div class="sub">Total ${_hrmFmtPKR(l.totalAmount)} · Remaining ${_hrmFmtPKR(l.remainingBalance)} · ${_loanIsVariable(l)?'Installment: variable':_hrmFmtPKR(l.monthlyDeduction)+' /month'}</div>
     ${hist.length?`<table style="width:100%;font-size:14px;border-collapse:collapse;margin-top:8px">
       <thead><tr style="background:#1A1A2E;color:#fff"><th style="padding:8px;text-align:left">Period</th><th style="padding:8px;text-align:right">Deducted</th><th style="padding:8px;text-align:right">Remaining</th></tr></thead>
@@ -5023,9 +5025,9 @@ function renderPolicyEnginePage(){
   // Change log
   const log=allPolicyChanges.slice(0,50).map(c=>`<tr style="border-bottom:1px solid var(--border)">
     <td style="padding:8px;color:var(--muted);font-size:12px">${_hrmTimeAgo(c.changedAt)}</td>
-    <td style="padding:8px">${c.policyKey||'—'}</td>
-    <td style="padding:8px;font-size:13px"><span style="color:var(--muted)">${JSON.stringify(c.oldValue)}</span> → <strong>${JSON.stringify(c.newValue)}</strong></td>
-    <td style="padding:8px">${c.changedBy||'—'}</td>
+    <td style="padding:8px">${_hrmEsc(c.policyKey||'—')}</td>
+    <td style="padding:8px;font-size:13px"><span style="color:var(--muted)">${_hrmEsc(JSON.stringify(c.oldValue))}</span> → <strong>${_hrmEsc(JSON.stringify(c.newValue))}</strong></td>
+    <td style="padding:8px">${_hrmEsc(c.changedBy||'—')}</td>
     <td style="padding:8px;text-align:center">${c.affectedEmployees||0}</td>
   </tr>`).join('');
   const logCard=`<div class="card" style="padding:0;overflow:hidden;margin-top:16px">

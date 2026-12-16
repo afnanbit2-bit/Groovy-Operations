@@ -169,10 +169,104 @@ async function item4(s){
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 }
 
+// ── item 3 ──────────────────────────────────────────────────
+const XSS='<img src=x onerror=alert(1)>';
+const XSS_ESC='&lt;img src=x onerror=alert(1)&gt;';
+const QUOTE='O\'Brien "Q" <b>';
+const QUOTE_ESC='O&#39;Brien &quot;Q&quot; &lt;b&gt;';
+const BAD_ID="e1');alert(1);('";
+async function item3(s){
+  const evil=(n)=>({_id:n,name:XSS,username:QUOTE,designation:XSS,department:QUOTE,paygrade:XSS,phone:XSS,cnic:QUOTE,address:XSS,bankAccount:QUOTE,notes:XSS,
+    status:'active',basicSalary:30000,k40UserId:'9',joinDate:'2025-01-01',advanceBalance:0,loanBalance:0});
+  const mkApp=(emps,extra)=>{
+    const db=makeDb({});
+    return loadApp({files:['js/hrm.js'],session:OWNER,currentPage:'hrm-employees',globals:Object.assign({},db.api,{console:QUIET,hrmPolicies:null,_icon:()=>'',
+      allEmployees:emps,allAdvances:[],allLoans:[],allIncrementLogs:[],allHRMNotifs:[],storeNotifications:[],_empFilterQ:'',_empFilterDept:'',_empFilterPay:'',_empFilterPending:false},extra||{})});
+  };
+  // nothing a browser would treat as markup may survive: no raw tag from the payload, no raw quote pair inside an attribute value
+  const clean=(h)=>!/<img\s/i.test(h)&&!/<b>/.test(h)&&h.indexOf('onerror=alert(1)>')<0;
+
+  s.section('3. employee list card: a hostile name is text');
+  try{
+    const app=mkApp([evil('E1')]);
+    const h=app.run('_renderEmpGrid()');
+    s.ok('no raw <img> from the name, designation or department',clean(h),h.slice(0,300));
+    s.ok('the name appears escaped',h.indexOf(XSS_ESC)>=0);
+    s.ok('the quote-containing department appears escaped',h.indexOf(QUOTE_ESC)>=0);
+    const badApp=mkApp([evil(BAD_ID)]);
+    const hb=badApp.run('_renderEmpGrid()');
+    s.ok('a hostile id cannot close the JS string in the onclick',hb.indexOf("hrmViewEmployee('e1');alert(1)")<0&&hb.indexOf("hrmViewEmployee('e1\\&#39;);alert(1);(\\&#39;')")>=0,hb.match(/hrmViewEmployee\([^)]*\)[^"]*/)+'');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('3. view modal and edit form');
+  try{
+    const app=mkApp([evil('E1')]);
+    app.run("window.hrmViewEmployee('E1')");
+    const v=app.bodyHtml('hrm-modal-back');
+    s.ok('view modal: no raw markup from any staff field',clean(v),v.slice(0,300));
+    s.ok('view modal: name, address and notes are shown as text',v.split(XSS_ESC).length>=5);
+    s.ok('view modal: the quote-containing username and CNIC are escaped',v.indexOf(QUOTE_ESC)>=0);
+    app.run("window.hrmEditEmployee('E1')");
+    const f=app.bodyHtml('hrm-modal-back');
+    s.ok('edit form: no raw markup',clean(f),f.slice(0,300));
+    s.ok('edit form: a quote in the username stays INSIDE the value attribute',f.indexOf('id="ef-username" value="'+QUOTE_ESC+'"')>=0);
+    s.ok('edit form: a hostile name stays inside its value attribute',f.indexOf('id="ef-name" value="'+XSS_ESC+'"')>=0);
+    s.ok('edit form: the notes textarea holds text, not a tag',f.indexOf('>'+XSS_ESC+'</textarea>')>=0);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('3. advance select, advance card, payslip edit');
+  try{
+    const app=mkApp([evil('E1')]);
+    app.run('window.advNewRequest&&window.advNewRequest()');
+    const sel=app.bodyHtml('hrm-modal-back');
+    s.ok('advance form: the select options carry no raw markup',sel.indexOf('adv-emp')>=0&&clean(sel),sel.slice(0,300));
+    s.ok('advance form: the name is an escaped option label',sel.indexOf(XSS_ESC)>=0);
+    app.ctx.allAdvances=[{_id:'A1',employeeId:'E1',employeeName:XSS,amount:100,reason:QUOTE,requestedBy:XSS,requestedAt:1,status:'rejected',rejectionReason:XSS,paidVia:XSS,paidBy:XSS,paidOn:XSS}];
+    const card=app.run('_advCardHTML(allAdvances[0])');
+    s.ok('advance card: employee, reason, requester and rejection reason are text',clean(card)&&card.indexOf(XSS_ESC)>=0&&card.indexOf(QUOTE_ESC)>=0,card.slice(0,300));
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('3. notifications: the bell panel and the worker banner');
+  try{
+    const note=(id,over)=>Object.assign({_id:id,type:'policy_change',title:XSS,message:QUOTE+XSS,forUser:'afnan',priority:'high',createdAt:1,actionUrl:"x');alert(1);('"},over||{});
+    const app=mkApp([evil('E1')],{allHRMNotifs:[note('N1'),note("n'2")]});
+    const card=app.run('_hrmNotifCardHTML(allHRMNotifs[0])');
+    s.ok('bell card: title and message are text',clean(card)&&card.indexOf(XSS_ESC)>=0&&card.indexOf(QUOTE_ESC)>=0,card.slice(0,300));
+    s.ok('bell card: a hostile action url cannot close the JS string',card.indexOf("showPage)('x');alert(1)")<0);
+    app.el('wrk-notif-banner').innerHTML='';
+    app.run('_renderWorkerNotifBanner()');
+    const b=app.el('wrk-notif-banner').innerHTML;
+    s.ok('worker banner: title and message are text',b.length>0&&clean(b)&&b.indexOf(XSS_ESC)>=0&&b.indexOf(QUOTE_ESC)>=0,b.slice(0,300));
+    s.ok("worker banner: a notification id with a quote cannot close the JS string",b.indexOf("hrmDismissNotif('n'2')")<0&&b.indexOf("hrmDismissNotif('n\\&#39;2')")>=0,b.match(/hrmDismissNotif\([^)]*\)/g)+'');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('3. overtime rows: the employee id in the Approve / Reject handlers');
+  try{
+    const db=makeDb({});
+    const app=loadApp({files:['js/hrm.js','js/hrm-overtime.js'],session:OWNER,currentPage:'hrm-attendance',globals:Object.assign({},db.api,{console:QUIET,hrmPolicies:null,_icon:()=>'',allEmployees:[],allAdvances:[],allHRMNotifs:[]})});
+    s.eq('a plain id reads as before',app.run("_hovtJs('E1')"),"'E1'");
+    const x=app.run('_hovtJs('+JSON.stringify(BAD_ID)+')');
+    s.ok('a hostile id cannot close the string',x.indexOf("');alert(1)")<0&&/^'e1\\&#39;\);alert\(1\);\(\\&#39;'$/.test(x),x);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('3. already-safe values are not escaped twice, and plain text is unchanged');
+  try{
+    const e1={_id:'E2',name:'Fake Two',username:'f2',designation:'Cutting & Sewing',department:'Ops',paygrade:'P1',status:'active',basicSalary:1000,k40UserId:'3',joinDate:'2025-01-01'};
+    const app=mkApp([e1]);
+    const h=app.run('_renderEmpGrid()');
+    s.ok('an ampersand is escaped once (&amp;), never &amp;amp;',h.indexOf('Cutting &amp; Sewing')>=0&&h.indexOf('&amp;amp;')<0);
+    s.ok('a plain name renders as before',h.indexOf('<div class="emp-name">Fake Two</div>')>=0);
+    s.ok('the plain id still reads window.hrmEditEmployee(\'E2\')',h.indexOf("window.hrmEditEmployee('E2')")>=0);
+    app.run("window.hrmEditEmployee('E2')");
+    s.ok('the edit form shows the ampersand once-escaped in its value',app.bodyHtml('hrm-modal-back').indexOf('id="ef-designation" value="Cutting &amp; Sewing"')>=0);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+}
+
 module.exports=async function(){
   const s=suite('hrm-audit-fixes');
   await item1(s);
   await item2(s);
+  await item3(s);
   await item4(s);
   return s.done?s.done():s;
 };
