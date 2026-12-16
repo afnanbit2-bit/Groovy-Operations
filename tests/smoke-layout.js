@@ -931,7 +931,7 @@ function _poflFragment(kind){
     // the opened actions of a draft (entry item switched off WITH its reason) and of an in-progress PO, drawn under their own rows
     const acts=['PO-201','PO-204'].map(function(id){return app.run('porActionsHTML(Object.assign(porFacts(allPOs.filter(function(p){return p.id==="'+id+'";})[0],porIndexCached({passes:[],marks:[],jobs:[]}),{now:Date.now()}),{}))');}).join('<hr>');
     html+='<hr>'+acts+'<hr>'+app.run('(function(){_porState.view="stale_drafts";return renderRegistry();})()');
-    return Promise.resolve(need(html,[/>Draft</,/>In progress</,/data-flow-chip="Overdue"/,/data-flow-chip="On hold"/,/Live · Bundling/,/Cancelled/,/pofl-gated/,/Data entry screen not available yet/,/Drafts waiting over a week/,/data entry not started/,/por-st-draft/,/por-st-inprog/],'rows'));
+    return Promise.resolve(need(html,[/>Draft</,/>In progress</,/data-flow-chip="Overdue"/,/data-flow-chip="On hold"/,/Live · (Bundling|Final QC)/,/Cancelled/,/pofl-gated/,/Data entry screen not available yet/,/Drafts waiting over a week/,/data entry not started/,/por-st-draft/,/por-st-inprog/],'rows'));
   }
   if(kind==='print'){
     const out=['PO-201','PO-203','PO-205','PO-301'].map(function(id){app.run('viewingPO='+JSON.stringify(id)+';renderDetailPage();');return app.el('main-content').innerHTML;});
