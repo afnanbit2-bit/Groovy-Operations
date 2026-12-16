@@ -1299,6 +1299,75 @@ service cloud.firestore {
       allow update: if isHrmExcuser() && hrmOtUpdateOk(request.resource.data, resource.data, id);
       allow delete: if isOwner();
     }
+    // ── attendance_corrections/{employeeId}_{YYYY-MM-DD} (Manual attendance correction, Dec 2026) ──
+    // One document per person per day: an OVERLAY on the K40 punches, which stay untouched in the Realtime Database (attendance/* has no app write).
+    // Written by afnan, ammar, mustafa (isHrmExcuser(), by EMAIL, never by role). The reason is mandatory (10 to 300 characters). A correction is never edited
+    // in place: an UPDATE may touch only type, ops, dayStatus, reason, status, by, byName, at and edits, and must append the OLD state (type, ops, dayStatus,
+    // reason, status, by, byName, at) to `edits` (at most 19 kept), so no earlier state is ever lost. A correction is VOIDED (status 'void' + a new reason), not deleted; only an
+    // owner deletes one. The person, the day and the id never change. ops: at most 2 punches ({action, from, time, punchType}); 'add' for add_punch and
+    // day_present, 'replace' (from = the wrong recorded time) for fix_time, none for day_unpaid. Reads follow the HRM pages (owners, managers; QA reads).
+    // The app builds every write (hcorrBuild / hcorrVoidBuild in js/hrm-corrections.js); tests/hrm-corrections.test.js holds the lists here equal to the JS.
+    function hcorrTimeOk(t) { return t is string && t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
+    function hcorrOpOk(o, act) {
+      return o is map
+        && o.keys().hasOnly(['action','from','time','punchType'])
+        && o.keys().hasAll(['action','from','time','punchType'])
+        && o.action == act
+        && hcorrTimeOk(o.time)
+        && o.punchType in ['in','out']
+        && ((act == 'add' && o.from == '') || (act == 'replace' && hcorrTimeOk(o.from)));
+    }
+    function hcorrOpsOk(d) {
+      let act = d.type == 'fix_time' ? 'replace' : 'add';
+      return d.ops is list && d.ops.size() <= 2
+        && (d.ops.size() < 1 || hcorrOpOk(d.ops[0], act))
+        && (d.ops.size() < 2 || hcorrOpOk(d.ops[1], act))
+        && (d.ops.size() < 2 || d.ops[0].punchType != d.ops[1].punchType)
+        && ((d.type in ['add_punch','fix_time'] && d.ops.size() >= 1)
+            || d.type == 'day_present'
+            || (d.type == 'day_unpaid' && d.ops.size() == 0));
+    }
+    function hcorrCommonOk(d, id) {
+      return d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+        && d.employeeName is string && d.employeeName.size() <= 80
+        && phIsDayStr(d.date)
+        && id == d.employeeId + '_' + d.date
+        && d.type in ['add_punch','fix_time','day_present','day_unpaid']
+        && d.dayStatus == (d.type == 'day_present' ? 'present' : (d.type == 'day_unpaid' ? 'unpaid' : 'none'))
+        && hcorrOpsOk(d)
+        && d.reason is string && d.reason.size() >= 10 && d.reason.size() <= 300 && !d.reason.matches(' +')
+        && d.status in ['active','void']
+        && phBy(d.by)
+        && d.byName is string && d.byName.size() <= 60
+        && d.at is number && math.abs(d.at - request.time.toMillis()) <= 300000;
+    }
+    function hcorrCreateOk(d, id) {
+      return d.keys().hasOnly(['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
+        && d.keys().hasAll(['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
+        && hcorrCommonOk(d, id)
+        && d.status == 'active'
+        && d.edits is list && d.edits.size() == 0;
+    }
+    function hcorrUpdateOk(d, r, id) {
+      let n = r.edits.size();
+      return d.keys().hasOnly(['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
+        && d.keys().hasAll(['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
+        && d.diff(r).affectedKeys().hasOnly(['type','ops','dayStatus','reason','status','by','byName','at','edits'])
+        && hcorrCommonOk(d, id)
+        && n <= 18
+        && d.edits is list && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
+        && d.edits[n].keys().hasOnly(['type','ops','dayStatus','reason','status','by','byName','at'])
+        && d.edits[n].type == r.type && d.edits[n].ops == r.ops && d.edits[n].dayStatus == r.dayStatus
+        && d.edits[n].reason == r.reason && d.edits[n].status == r.status
+        && d.edits[n].by == r.by && d.edits[n].byName == r.byName && d.edits[n].at == r.at;
+    }
+    match /attendance_corrections/{id} {
+      allow read:   if isQaRead() || isOM();
+      allow create: if isHrmExcuser() && hcorrCreateOk(request.resource.data, id);
+      allow update: if isHrmExcuser() && hcorrUpdateOk(request.resource.data, resource.data, id);
+      allow delete: if isOwner();
+    }
+
     // Notifications: any signed-in user reads (so workers see their
     // own and dismiss them). Writes any signed-in (notifications are
     // produced by many flows; integrity is enforced by the app).
