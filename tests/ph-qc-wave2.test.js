@@ -82,6 +82,7 @@ module.exports=async function(){
     const c={upd:[],toast:[],confirm:[],act:[]};
     T.R('globalThis.allPOs=[{fbKey:"PO-301",id:"PO-301",currentStage:"qc"}];globalThis.currentBundles=[];globalThis.loadData=async()=>{};');
     T.ctx.confirm=m=>{c.confirm.push(String(m));return true;};
+    T.ctx.poAsk=m=>Promise.resolve(T.ctx.confirm(m)?{ok:true,value:''}:null);   // completeQC asks through js/pos.js's poAsk now (16 Dec 2026)
     T.ctx.updateDoc=async(r,d)=>{c.upd.push(r.path);};
     T.ctx.showToast=(m,bad)=>{c.toast.push({m:String(m),bad:!!bad});};
     T.ctx.logActivity=async(a,d)=>{c.act.push(a+' | '+d);};

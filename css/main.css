@@ -7158,6 +7158,16 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 
 
 
+/* po-dialog START */
+.po-dlg{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.po-dlg-card{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-card,12px);max-width:460px;width:100%;padding:20px;display:flex;flex-direction:column;gap:12px}
+.po-dlg-msg{font-size:15px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.po-dlg-label{font-size:13px;font-weight:600;color:var(--muted)}
+.po-dlg-input{width:100%;min-height:44px;padding:8px 10px;font-size:15px;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:8px}
+.po-dlg-row{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.po-dlg-row .btn{min-height:44px}
+.po-dlg-row .btn[disabled]{opacity:.5;cursor:not-allowed}
+/* po-dialog END */
 /* ph-mod-queue START */
 /* Production Ops ▸ PO Queue (js/ph-mod-queue.js). Tokens only; text >= 12px; every selector is .phq-/phq- prefixed. No motion is used,
    so prefers-reduced-motion has nothing to switch off. A tile's left edge is coloured by delay, and the badge beside it repeats it in words. */
