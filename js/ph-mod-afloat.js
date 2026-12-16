@@ -2019,12 +2019,12 @@ async function phqcCloseBlock(po){
 }
 function _phqcEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 // js/production.js (Packing ▸ Receiving) asks this first: for QC Ops (Faizan) the list is a pointer to the new screen; '' for everyone else
-// (the managers keep the old page). Static strings only, escaped.
+// (the managers keep the old page). Static strings only, escaped. QC Department phase 4: the button goes to the department's Live POs tab (qcdSetTab), Production Ops only when the department is absent.
 function phqcPackPointerHTML(){
   if(!phqcIsQc())return'';
   const t=function(k){return _phqcEsc(phI18nT(k,null,'en'));};
   return'<div class="phaf-pack-ptr" role="note"><div class="phaf-pack-ptr-t">'+t('afloat.pack_title')+'</div><p class="phaf-pack-ptr-p">'+t('afloat.pack_body')+'</p>'+
-    '<button type="button" class="ph-btn ph-btn-primary phaf-pack-ptr-b" onclick="window.showPage(\'prod-ops\')">'+t('afloat.pack_btn')+'</button></div>';
+    '<button type="button" class="ph-btn ph-btn-primary phaf-pack-ptr-b" onclick="if(typeof qcdSetTab===\'function\'&amp;&amp;qcdSetTab(\'live\'))return;window.showPage(\'prod-ops\')">'+t('afloat.pack_btn')+'</button></div>';
 }
 
 /* ── QC9 (wave 2): a READ-ONLY reconciliation card on the classic PO detail page ───────────────────────────────────────────────

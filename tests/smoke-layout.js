@@ -361,22 +361,23 @@ async function _phqFragment(o){
   class FixedDate extends Date{constructor(...a){if(a.length===0)super(NOW);else super(...a);}static now(){return NOW;}}
   const bad=()=>Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
   const st={};['cutting','bundling','stitching','printing','washing','qc'].forEach(k=>{st[k]={done:false,doneAt:null,doneBy:null};});
-  const mk=(id,x)=>[ 'pos/'+id,Object.assign({id:id,name:'Effortless Tee',code:'GST073',qty:300,sizes:{S:100,M:200},poStatus:'in_production',currentStage:'cutting',stages:JSON.parse(JSON.stringify(st)),ts:NOW-30*DAYMS,createdAt:'2026-09-12'},x||{})];
+  const mk=(id,x)=>[ 'pos/'+id,Object.assign({id:id,flow:2,name:'Effortless Tee',code:'GST073',qty:300,sizes:{S:100,M:200},poStatus:'in_production',currentStage:'cutting',stages:JSON.parse(JSON.stringify(st)),ts:NOW-30*DAYMS,createdAt:'2026-09-12',entryStartedAt:NOW-DAYMS,releasedAt:NOW-DAYMS},x||{})];
   const bundled=JSON.parse(JSON.stringify(st));bundled.cutting={done:true,doneAt:new Date(NOW-4*DAYMS).toISOString(),doneBy:'Uzaib'};
+  const closed=JSON.parse(JSON.stringify(bundled));closed.qc={done:true,doneAt:new Date(NOW-3*DAYMS).toISOString(),doneBy:'Faizan'};   // QC Department phase 4: the board is the five-step lifecycle
   const LONG='A Very Long Article Name That Must Wrap Onto Several Lines Instead Of Clipping Or Pushing The Tile Sideways';
   const DATA=Object.fromEntries([
     mk('PO-101'),mk('PO-102',{code:'GD007',name:'Live In Pants',qty:200,ts:NOW-20*DAYMS}),
     mk('PO-103',{code:'GHW001',name:LONG,qty:6000,season:'winter',seasonYear:2026,ts:NOW-10*DAYMS}),
-    mk('PO-104',{currentStage:'bundling',stages:bundled,cutAt:new Date(NOW-4*DAYMS).toISOString(),cutQty:{S:100,M:195},ts:NOW-25*DAYMS}),
-    mk('PO-105',{code:'GD009',name:'Baggy Denim',currentStage:'stitching',ts:NOW-40*DAYMS}),
-    mk('PO-106',{code:'GST100',name:'Reserve Tee',poStatus:'reserved',currentStage:undefined,ts:NOW-2*DAYMS}),
+    mk('PO-104',{currentStage:'qc',stages:bundled,cutAt:new Date(NOW-4*DAYMS).toISOString(),cutQty:{S:100,M:195},ts:NOW-25*DAYMS}),
+    mk('PO-105',{code:'GD009',name:'Baggy Denim',currentStage:'qc',stages:bundled,cutAt:new Date(NOW-4*DAYMS).toISOString(),cutQty:{S:100,M:200},qcStartedAt:NOW-2*DAYMS,ts:NOW-40*DAYMS}),
+    mk('PO-106',{code:'GST100',name:'Draft Tee',poStatus:'reserved',currentStage:undefined,entryStartedAt:undefined,releasedAt:undefined,ts:NOW-2*DAYMS}),
     mk('PO-107',{code:'GST101',name:'Cancelled Tee',poStatus:'cancelled',currentStage:null}),
-    mk('PO-108',{code:'GST102',name:'Done Tee',poStatus:'complete',currentStage:'completed',ts:NOW-90*DAYMS}),
+    mk('PO-108',{code:'GST102',name:'Done Tee',poStatus:'complete',currentStage:'completed',stages:closed,cutAt:new Date(NOW-6*DAYMS).toISOString(),cutQty:{S:100,M:200},qcStartedAt:NOW-5*DAYMS,ts:NOW-90*DAYMS}),
     mk('PO-109',{code:'GX<b>1-VERYLONGCODEWITHOUTANYBREAKSATALLTOPROVEWRAPPING',name:'<img src=x onerror=alert(1)> '+LONG,qty:50,ts:NOW-1*DAYMS}),
     mk('PO-110',{code:'GZZ',name:'Odd Stage',currentStage:'zzz'}),
-    mk('PO-111',{code:'GST200',name:'Printing Tee',currentStage:'printing',ts:NOW-33*DAYMS}),
-    mk('PO-112',{code:'GST201',name:'Washing Tee',currentStage:'washing',ts:NOW-35*DAYMS}),
-    mk('PO-113',{code:'GST202',name:'Final Tee',currentStage:'qc',ts:NOW-36*DAYMS}),
+    mk('PO-111',{code:'GST200',name:'Live Tee',currentStage:'qc',stages:bundled,cutAt:new Date(NOW-2*DAYMS).toISOString(),cutQty:{S:100,M:200},ts:NOW-33*DAYMS}),
+    mk('PO-112',{code:'GST201',name:'Overdue Entry Tee',entryStartedAt:NOW-10*DAYMS,ts:NOW-35*DAYMS}),
+    mk('PO-113',{code:'GST202',name:'Draft Two',poStatus:'reserved',currentStage:undefined,entryStartedAt:undefined,releasedAt:undefined,ts:NOW-9*DAYMS}),
     mk('PO-114',{code:'GST203',name:'Planned Tee',ts:NOW-5*DAYMS}),
     ['po_cut_jobs/PO-102',{poId:'PO-102',status:'open',rev:1,plannedCutDate:'2026-10-09',masterId:'CM-001',masterName:'Hassan'}],
     ['po_cut_jobs/PO-103',{poId:'PO-103',status:o.locked?'overridden':'open',rev:3,plannedCutDate:'2026-10-20',masterId:'CM-002',masterName:'Alam With A Very Long Name That Must Wrap Onto Several Lines Instead Of Clipping'}],
@@ -387,7 +388,7 @@ async function _phqFragment(o){
   ]);
   const colOf=p=>p.split('/').slice(0,-1).join('/');
   const snap=p=>({id:p.split('/').pop(),exists:()=>p in DATA,data:()=>JSON.parse(JSON.stringify(DATA[p])),metadata:{fromCache:false}});
-  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/pos.js'],currentPage:'prod-ops',
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/po-flow.js','js/pos.js'],currentPage:'prod-ops',
     session:o.floor?{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer',email:'uzaib@groovy.op'}:(o.locked?{uid:'u-mustafa',u:'mustafa',name:'Mustafa',role:'manager',email:'mustafa@groovy.op'}:{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}),
     globals:{Date:FixedDate,allPOs:[],allPasses:[],allReturns:[],allFabricIn:[],allGPEditRequests:[],allFabricMovements:[],allFabricInventory:[],currentBundles:[],viewingPO:null,
       localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
@@ -405,11 +406,12 @@ async function _phqFragment(o){
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-queue.js'),'utf8'),app.ctx,{filename:'ph-mod-queue.js'});
   app.ctx.window.openPODetail=function(){};   // the Open button is drawn for managers only when the app has this function
   app.ctx.currentPage='prod-ops';
-  app.run('_phUiTab="queue"'+(o.floor?'':';_phqCollapsed.reserved=false;_phqCollapsed.completed=false'));
+  app.run('_phUiTab="queue"');
   app.ctx.phRenderPage('prod-ops');
   await app.run('phUiLoad()');
   await new Promise(r=>setTimeout(r,80));
   const canvas=dom.byClass(dom.main,'ph-canvas')[0];
+  if(!o.failPos){const lanes=dom.all(canvas,n=>n.getAttribute&&String(n.className).split(/\s+/).indexOf('phq-lane')>=0).map(n=>n.getAttribute('data-lane')).join();if(!/^draft,inprogress,live,qc,done/.test(lanes)||!dom.all(canvas,n=>/\bphq-lane-sub\b/.test(n.className)).length)throw new Error('the five-step lifecycle board is not on the page ('+lanes+'), so this fragment would measure nothing');}   // QC Department phase 4
   let extra='';
   if(o.dialog){
     const btn=dom.all(dom.main,n=>n.tagName==='BUTTON'&&/Plan cut|Change plan/.test(n.textContent))[0];
@@ -634,7 +636,7 @@ async function _phEntryFragment(o){
     app.run("_phmPos={state:'ok',rows:__pos,at:Date.now(),err:null,errText:'',truncated:false,p:null,refreshing:false}");
     app.run('_phmRenderOverview(__h,__c)');
   }
-  if(!dom.all(host,n=>n.getAttribute&&(n.getAttribute('data-entry-section')==='1'||n.getAttribute('data-entry-compact')==='1'||n.getAttribute('data-lane')==='entry')).length)throw new Error('the data-entry markup is not on the page, so this fragment would measure nothing');
+  if(!dom.all(host,n=>n.getAttribute&&(n.getAttribute('data-entry-section')==='1'||n.getAttribute('data-entry-compact')==='1'||n.getAttribute('data-lane')==='inprogress'||n.getAttribute('data-lane')==='draft')).length)throw new Error('the data-entry markup is not on the page, so this fragment would measure nothing');
   return'<div class="ph-canvas" style="max-width:1100px">'+domkit.toHtml(host)+'</div>';
 }
 // Production Ops ▸ Monitor and Overview (12 Oct 2026): the REAL js/ph-ui.js + js/ph-mod-monitor.js over tests/ph-dom.js's small DOM, with the

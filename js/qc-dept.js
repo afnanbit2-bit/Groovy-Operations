@@ -59,6 +59,27 @@ function qcdHostsPage(page){
 }
 
 /* ── the model of the Live POs tab: pure ─────────────────────────────── */
+/* Phase 4: the old standalone pages are ALIASES of department tabs for the people who have the department. showPage (js/shared.js) asks
+   qcdAliasTab(id) first: a tab id when this user has the department AND that tab, else null (Sami, Arfat and everyone without the
+   department keep the standalone page exactly as before). qcdAliasPrepare(tab) points the department at that tab before it is drawn. */
+const QCD_ALIASES=Object.freeze({'qc-disposition':'disposition',bstock:'bstock',packing:'barcode'});
+function qcdAliasTab(id){
+  if(typeof id!=='string'||!Object.prototype.hasOwnProperty.call(QCD_ALIASES,id))return null;
+  const t=QCD_ALIASES[id];
+  return qcdCan('tab:'+t)?t:null;
+}
+function qcdAliasPrepare(tab){
+  if(!qcdCan('tab:'+tab))return false;
+  _qcd.tab=tab;_qcd.detail='';_qcdSetHash('');
+  return true;
+}
+// the PO page and the registry send people to a PO's receiving screen
+async function qcdGoPO(id){
+  if(!qcdCan('tab:live'))return false;
+  await showPage('qc-dept');
+  return qcdOpenPO(id);
+}
+
 function _qcdNum(v){return typeof v==='number'&&isFinite(v)?v:0;}
 function _qcdBundleIds(lots){
   const out=[];

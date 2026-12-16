@@ -147,10 +147,10 @@ function checks(S){
   {
     const T=load(S,'afnan');holdPO204(T);T.ctx.__pos=FX;
     const m=T.R("phqModel(__pos,[],{now:Date.now(),settings:{},jobsLoaded:true})");
-    o['6 queue: draft and in-progress flow:2 POs are in the "entry" lane (4), nowhere else']=m.lanes.entry.map(t=>t.id).sort().join()==='PO-201,PO-202,PO-203,PO-204'&&!m.lanes.reserved.some(t=>t.flow)&&!m.lanes.cutting.some(t=>t.flow);
-    o['6 queue: legacy POs are NOT monitored (16 Dec 2026, new-style only): Reserved and Cutting lanes hold none of them, and they are counted for the "older POs" line']=m.lanes.reserved.length===0&&m.lanes.cutting.length===0&&m.legacy===FX.filter(p=>p.flow!==2&&p.poStatus!=='cancelled').length&&m.legacy>=2;
-    o['6 queue: a live flow:2 PO still stored at bundling reads as QC (QC Department Phase 1 self-heal): it is in the qc lane, not bundling']=m.lanes.qc.map(t=>t.id).join()==='PO-205'&&m.lanes.bundling.length===0;
-    o['6 queue: the entry lane sorts overdue first']=m.lanes.entry[0].id==='PO-202'&&m.lanes.entry[0].entry.overdue===true;
+    o['6 queue: the two drafts are in the Draft column, the two in-progress POs in In progress (4 waiting for data entry), nowhere else']=m.lanes.draft.map(t=>t.id).sort().join()==='PO-201,PO-204'&&m.lanes.inprogress.map(t=>t.id).sort().join()==='PO-202,PO-203'&&m.lanes.qc.length===0&&m.lanes.done.length===0;
+    o['6 queue: legacy POs are NOT monitored (16 Dec 2026, new-style only): no column holds one of them (and the old Reserved / Cutting lanes no longer exist), and they are counted for the "older POs" line']=m.tiles.every(t=>t.flow===true)&&m.lanes.reserved===undefined&&m.lanes.cutting===undefined&&m.legacy===FX.filter(p=>p.flow!==2&&p.poStatus!=='cancelled').length&&m.legacy>=2;
+    o['6 queue: a live flow:2 PO still stored at bundling reads as QC stage (QC Department Phase 1 self-heal): with QC receiving not started it is in the Live column, never in a legacy stage lane']=m.lanes.live.map(t=>t.id).join()==='PO-205'&&m.lanes.bundling===undefined;
+    o['6 queue: the In progress column sorts overdue data entry first']=m.lanes.inprogress[0].id==='PO-202'&&m.lanes.inprogress[0].entry.overdue===true;
     const strip=T.R("_phqPipelineStrip(phqModel(__pos,[],{now:Date.now(),settings:{},jobsLoaded:true}),false)");
     const chips=T.dom.all(strip,n=>/ph-chip/.test(n.className)).map(txt);
     o['6 queue: the header chip says "Data entry 4"']=chips.indexOf('Data entry 4')>-1;
@@ -160,13 +160,14 @@ function checks(S){
     setPos(T,FX);T.ctx.__c=ctxOf(T,'afnan',true);T.R("poFlowIsPc=function(){return true;}");
     T.R("phqCanPlan=function(){return true;}");
     const host=T.dom.mk('div');T.ctx.__bh=host;T.R("_phqBoardEl=__bh;_phqCountEl=null;_phqPaintBoard(phqModel(__pos,[],{now:Date.now(),settings:{},jobsLoaded:true}),__c,true,true)");
-    const lane=T.dom.all(host,n=>n.getAttribute&&n.getAttribute('data-lane')==='entry'&&/phq-lane/.test(n.className))[0];
-    o['6 queue: the board draws a "Data entry" lane first, headed with its count']=!!lane&&/Data entry \(draft \/ in progress\)/.test(txt(lane))&&host.children[0].children[0]===lane;
+    const lane=T.dom.all(host,n=>n.getAttribute&&n.getAttribute('data-lane')==='inprogress'&&/phq-lane/.test(n.className))[0];
+    const dlane=T.dom.all(host,n=>n.getAttribute&&n.getAttribute('data-lane')==='draft'&&/phq-lane/.test(n.className))[0];
+    o['6 queue: the board draws Draft first and In progress second, each headed with its count']=!!lane&&!!dlane&&/Data entry under way/.test(txt(lane))&&host.children[0].children[0]===dlane&&host.children[0].children[1]===lane;
     const tile=T.dom.all(lane,n=>n.getAttribute&&n.getAttribute('data-po')==='PO-202'&&/phq-tile/.test(n.className))[0];
     o['6 queue: an overdue tile says Overdue and In progress in words']=!!tile&&/Overdue/.test(txt(tile))&&/In progress/.test(txt(tile));
-    const dt=T.dom.all(lane,n=>n.getAttribute&&n.getAttribute('data-po')==='PO-201'&&/phq-tile/.test(n.className))[0];
+    const dt=T.dom.all(dlane,n=>n.getAttribute&&n.getAttribute('data-po')==='PO-201'&&/phq-tile/.test(n.className))[0];
     o['6 queue: a draft tile says Draft and, over a week old, "Waiting over a week"']=!!dt&&/Draft/.test(txt(dt))&&/Waiting over a week/.test(txt(dt));
-    o['6 queue: an entry tile has a data-entry button (and no Plan button)']=T.dom.all(tile,n=>/phq-entry-open/.test(n.className)).length===1&&T.dom.all(tile,n=>/phq-plan-btn/.test(n.className)).length===0;
+    o['6 queue: an entry tile has a data-entry button; a Draft tile has no Plan button (Plan is for In progress)']=T.dom.all(tile,n=>/phq-entry-open/.test(n.className)).length===1&&T.dom.all(dt,n=>/phq-plan-btn/.test(n.className)).length===0;
   }
   /* ── 7. states ── */
   {
@@ -241,10 +242,10 @@ module.exports=async function(){
   brk('old badge wording back','i18n',"A('cut.blurb_floor','Data entry (PC), roll check and Mark complete'","A('cut.blurb_floor','Roll check and Mark complete only'",['4 cutting: the old badge wording']);
   brk('manager gets a second read','monitor',"const ec=phkEntryCompact(ctx,_phmPos.rows);","const ec=phkEntryCompact(ctx);",['5 manager overview: it used the Overview','5 manager overview: one compact line']);
   brk('manager line has Open buttons','cutting',"  box.appendChild(_phkBtn('ph-btn phk-btn',phI18nD('entry.open_queue')","  box.appendChild(_phkBtn('ph-btn phk-btn phk-entry-open',phI18nD('entry.open_queue')",['5 manager overview: it is read-only']);
-  brk('entry lane dropped','queue',"tile.lane='entry';","",['6 queue: draft and in-progress','6 queue: the board draws','6 queue: an overdue tile']);
+  brk('lifecycle columns dropped','queue',"lane:step,step:step","lane:'unknown',step:step",['6 queue: draft and in-progress','6 queue: the board draws','6 queue: an overdue tile']);
   brk('reserved chip still counts drafts','queue',"Math.max(0,p.counts.reserved-entryDrafts)","p.counts.reserved",['6 queue: the Reserved chip no longer']);
   brk('data entry chip missing','queue',"strip.appendChild(chip('ph-chip-wait',phI18nD('queue.entry_n',{n:entryN})));","",['6 queue: the header chip']);
-  brk('lane not first','queue',"if(m.lanes.entry.length)board.appendChild(_phqLane(PHQ_ENTRY_LANE,m.lanes.entry,filtered.entry,ctx,manage,jobsOk,m,false));\n  PHQ_LANES.forEach(function(l){if(phqIsVisibleLane(l.id))board.appendChild(_phqLane(l,m.lanes[l.id],filtered[l.id],ctx,manage,jobsOk,m,false));});","PHQ_LANES.forEach(function(l){if(phqIsVisibleLane(l.id))board.appendChild(_phqLane(l,m.lanes[l.id],filtered[l.id],ctx,manage,jobsOk,m,false));});\n  if(m.lanes.entry.length)board.appendChild(_phqLane(PHQ_ENTRY_LANE,m.lanes.entry,filtered.entry,ctx,manage,jobsOk,m,false));",['6 queue: the board draws']);
+  brk('columns drawn in the wrong order','queue',"PHQ_STEPS.forEach(function(l){board.appendChild(_phqLane(","PHQ_STEPS.slice().reverse().forEach(function(l){board.appendChild(_phqLane(",['6 queue: the board draws Draft first']);
   brk('entry tiles sort by plan only','queue',"if(a.entry&&b.entry&&a.entry.overdue!==b.entry.overdue)return a.entry.overdue?-1:1;","",['6 queue: the entry lane sorts overdue first']);
   brk('loading shown as none','cutting',"if(st.state==='loading'){const p=E('p','phk-muted',phI18nD('entry.loading'));p.setAttribute('role','status');sec.appendChild(p);return sec;}","",['7 states: while the POs load']);
   brk('error shown as empty','cutting',"if(st.state==='error'&&!st.model){\n    sec.classList.add","if(false){\n    sec.classList.add",['7 states: a failed read is an alert']);
