@@ -7227,6 +7227,53 @@ textarea.gpp-input{min-height:72px;resize:vertical}
   .qcd-act{grid-column:1 / -1;justify-content:stretch}
   .qcd-act .qcd-btn{width:100%}
 }
+/* QC Department phase 3: the receiving screen, the Receive sheet and the close dialogs */
+.qcd-rcv{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:16px;align-items:start;margin-top:12px}
+.qcd-rcv-l,.qcd-rcv-r{display:flex;flex-direction:column;gap:14px;min-width:0}
+.qcd-d-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.qcd-facts{display:flex;gap:24px;flex-wrap:wrap;margin:14px 0}
+.qcd-fact{display:flex;flex-direction:column;min-width:0}
+.qcd-fact b{font-size:16px;color:var(--text);overflow-wrap:anywhere}
+.qcd-d-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.qcd-stamp{border:1px dashed var(--border);border-radius:8px;padding:10px 14px;color:var(--muted);font-size:14px}
+.qcd-btable,.qcd-tot,.qcd-lots{padding:14px}
+.qcd-tscroll{overflow-x:auto}
+.qcd-tbl{width:100%;border-collapse:collapse;font-size:14px;color:var(--text)}
+.qcd-tbl th{text-align:left;font-weight:600;color:var(--muted);font-size:13px;padding:8px 8px;border-bottom:1px solid var(--border)}
+.qcd-tbl td{padding:8px;border-bottom:1px solid var(--border);vertical-align:middle}
+.qcd-bid{font-weight:700}
+.qcd-tdact{text-align:right;white-space:normal}
+.qcd-sm{min-height:44px;padding:0 14px}
+.qcd-danger{color:var(--accent-urgent);border-color:var(--accent-urgent)}
+.qcd-void td{color:var(--muted)}
+.qcd-void td:not(.qcd-tdact){text-decoration:line-through}
+.qcd-lh{margin-bottom:6px}
+.qcd-big{font-size:26px;font-weight:700;color:var(--text);margin:4px 0 8px}
+.qcd-mathbox{border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:10px 12px;margin:12px 0}
+.qcd-mrow{display:flex;justify-content:space-between;gap:12px;padding:3px 0;color:var(--text);font-size:14px}
+.qcd-chips{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin:10px 0}
+.qcd-closebtn{width:100%;margin-top:6px}
+.qcd-ghost{border-style:dashed;color:var(--muted)}
+.qcd-sheetwrap{margin:0}
+.qcd-sheet{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.qcd-sh-title{font-size:18px;font-weight:700;color:var(--text)}
+.qcd-fld{display:flex;flex-direction:column;gap:4px;min-width:0}
+.qcd-in{min-height:44px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit;width:100%;box-sizing:border-box}
+textarea.qcd-in{min-height:84px;resize:vertical}
+.qcd-sh-act{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px}
+.qcd-msg{font-size:14px;min-height:0;color:var(--muted)}
+.qcd-msg-err{color:var(--accent-urgent);background:var(--accent-urgent-soft);border-radius:8px;padding:8px 10px}
+.qcd-dlg-back{position:fixed;inset:0;z-index:300;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.qcd-dlg{background:var(--surface);color:var(--text);border-radius:12px;padding:20px;width:100%;max-width:460px;max-height:90vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+@media (max-width:900px){.qcd-rcv{grid-template-columns:1fr}}
+@media (max-width:760px){
+  .qcd-sheetwrap{position:fixed;inset:0;z-index:290;background:rgba(0,0,0,.45);display:flex;align-items:flex-end}
+  .qcd-sheet{width:100%;border-radius:16px 16px 0 0;border:0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));max-height:92vh;overflow-y:auto}
+  .qcd-sh-act .qcd-btn{flex:1 1 0}
+  .qcd-dlg-back{align-items:flex-end;padding:0}
+  .qcd-dlg{max-width:none;border-radius:16px 16px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+  .qcd-closebtn{min-height:48px}
+}
 /* qc-dept END */
 /* ph-mod-queue START */
 /* Production Ops ▸ PO Queue (js/ph-mod-queue.js). Tokens only; text >= 12px; every selector is .phq-/phq- prefixed. No motion is used,

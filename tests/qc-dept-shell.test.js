@@ -236,7 +236,7 @@ module.exports=async function(){
     await settle(()=>p.calls.start.length>0);
     await new Promise(r=>setTimeout(r,60));
     s.eq('Start receiving calls the Phase 1 writer once for that PO (a second press while it runs does nothing)',J(p.calls.start),J(['PO-368']));
-    s.ok('then it opens the detail placeholder',p.R('_qcd.detail')==='PO-368'&&/Receiving screen arrives in the next phase/.test(p.text(p.ctx.document.getElementById('qcd-host'))));
+    s.ok('then it opens the PO\'s receiving screen (phase 3; tests/qc-dept-receiving.test.js drives it)',p.R('_qcd.detail')==='PO-368'&&/Back to Live POs/.test(p.text(p.ctx.document.getElementById('qcd-host'))));
     p.R('qcdBack()');
     s.ok('Back returns to the list',p.R('_qcd.detail')===''&&p.ctx.document.getElementById('qcd-list'));
     s.eq('no Firestore write came from the page itself',J(p.st.log.writes),'[]');
