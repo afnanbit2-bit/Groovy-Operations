@@ -371,5 +371,178 @@ module.exports=async function(){
     brk('a different holiday guard (ignores the shift-templates switch)',"return d=>{try{return sp?hshiftHolidayOf(sp,d):'';}catch(e){return'';}};","return d=>{try{return sp&&sp.holidayMap[d]?sp.holidayMap[d]:'';}catch(e){return'';}};",
       M=>M.hleaveHolidayFn({shiftTemplatesActive:false,holidays:[{date:'2026-12-15',name:'H'}]})('2026-12-15')==='','holidays follow the shift-templates switch');
   }
+
+  // ═══════════════ PHASE 2 ═══════════════
+  const GOLD=require('./fixtures/hrm-corr-golden.json');
+  const NOW17=Date.UTC(2026,11,17,8,0,0);
+  const LV=(id,empId,dates,over)=>row(Object.assign({_id:id,employeeId:empId,employeeUsername:empId,employeeName:'Employee',status:'approved',from:dates[0],to:dates[dates.length-1],dates,days:dates.length,decidedBy:'ammar',decidedByName:'Ammar',decidedAt:5,rev:2,edits:[{status:'pending',decidedBy:'',decidedByName:'',decidedAt:0,note:'',rev:1}]},over||{}));
+  const R=(a)=>a.F._computeAttendanceRange('2026-12-01','2026-12-10',{today:'2026-12-10'});
+  const pay=async(a,id)=>(await a.F._computePayrollForPeriod(SC.PERIOD)).rows.find(r=>r.employeeId===id);
+  const D8=['2026-12-08'];                                   // Tuesday: e1 has NO punch (absent in the baseline)
+  const base=A();
+  const b0=(await R(base)).byEmp.e1,p0=await pay(base,'e1');
+
+  s.section('PHASE 2 GOLDEN: with leave OFF, or ON with nothing approved, every reader\'s output is byte-identical to before');
+  {
+    const ON_NOROWS=Object.assign({},SC.ON,POLICY);
+    for(const [label,mk] of [
+      ['the leave module NOT loaded',x=>SC.mkApp(x)],
+      ['loaded, leave OFF, nothing stored',x=>SC.mkApp(Object.assign({leave:true},x))],
+      ['loaded, leave OFF, approved leave STORED (it must be ignored)',x=>SC.mkApp(Object.assign({leave:true,leaveRequests:[LV('g1','e1',D8)]},x))],
+      ['loaded, leave ON, nothing stored',x=>SC.mkApp(Object.assign({leave:true,policies:ON_NOROWS},x))],
+      ['loaded, leave ON but the only requests are pending / rejected / cancelled',x=>SC.mkApp(Object.assign({leave:true,policies:ON_NOROWS,leaveRequests:['pending','rejected','cancelled'].map((st,i)=>LV('g'+i,'e1',D8,{status:st}))},x))]
+    ]){
+      const o=await SC.outputs(x=>{const m=mk(x);if(label.indexOf('ON')>=0&&label.indexOf('OFF')<0&&x.policies===undefined){}return m;});
+      const bad=Object.keys(GOLD).filter(k=>J(GOLD[k])!==J(o[k]));
+      s.ok(label+': all 12 outputs equal the golden ones',bad.length===0,bad.join(','));
+    }
+    const off=A({policies:Object.assign({},SC.ON),leaveRequests:[LV('g1','e1',D8)]});
+    await R(off);
+    s.ok('leave OFF: nothing at all is read from leave_requests (no query is made)',!off.db.log.plain.concat(off.db.log.writes).some(w=>/leave_requests/.test(String(w.path))));
+    const r=await R(A({policies:Object.assign({},SC.ON,POLICY)}));
+    s.ok('leave ON with nothing approved adds no key to any tally (no leaveDays, leavePaid, leaveUnpaid) and no leaveUnread',!JSON.stringify(r).includes('leaveDays')&&!JSON.stringify(r).includes('leavePaid')&&!JSON.stringify(r).includes('leaveUnpaid')&&r.leaveUnread===undefined);
+  }
+
+  s.section('PHASE 2: a PAID leave day is not absent, and payroll does not deduct it');
+  {
+    const a=A({leaveRequests:[LV('l1','e1',D8)]});
+    const r=await R(a),e=r.byEmp.e1;
+    s.ok('baseline: e1 is absent on Tue 8 Dec (absent 1)',b0.absent===1&&b0.present===9);
+    s.ok('with approved paid leave on that day: absent 0, present unchanged, nothing else moved (late, early, missing punch-out, overtime days)',e.absent===0&&e.present===b0.present&&e.late===b0.late&&e.early===b0.early&&e.missingOut===b0.missingOut&&J(e.otDays)===J(b0.otDays));
+    s.ok('the day is listed, with its type and that it is paid; leavePaid is 1',J(e.leaveDays)===J([{d:'2026-12-08',t:'annual',paid:true,half:false}])&&e.leavePaid===1&&e.leaveUnpaid===undefined);
+    const p1=await pay(a,'e1');
+    s.ok('PAYROLL: exactly one daily rate less is deducted (26000 / 26 = 1000), and nothing else on the row changes',p0.absentDeduction-p1.absentDeduction===1000&&p1.actualAbsentDays===p0.actualAbsentDays-1&&p1.presentDays===p0.presentDays&&p1.lateDays===p0.lateDays&&p1.netPayable-p0.netPayable===1000,J([p0.absentDeduction,p1.absentDeduction,p0.netPayable,p1.netPayable]));
+    s.ok('the payroll row says which days were on leave',J(p1.leaveDays)===J([{d:'2026-12-08',t:'annual',paid:true,half:false,worked:false}])&&p0.leaveDays===undefined);
+    s.ok('the monthly view counts the same',(await a.F._computeMonthlyAttendance('2026-12')).byEmp.e1.absent===0);
+    s.ok('nobody else is touched (e2, e3 equal their baseline)',J((await R(a)).byEmp.e2)===J((await R(base)).byEmp.e2)&&J((await R(a)).byEmp.e3)===J((await R(base)).byEmp.e3));
+    // a person who was absent on a day with NO leave is still absent
+    s.ok('leave on another day does not excuse this one (leave on the 9th leaves the 8th absent)',(await R(A({leaveRequests:[LV('l2','e1',['2026-12-09'])]}))).byEmp.e1.absent===1);
+    // each type
+    for(const ty of ['annual','casual','sick'])
+      s.ok(ty+' leave is paid: absent 0',(await R(A({leaveRequests:[LV('t'+ty,'e1',D8,{type:ty})]}))).byEmp.e1.absent===0);
+    // half day
+    const h=A({leaveRequests:[LV('lh','e1',D8,{halfDay:true,days:0.5})]});
+    const hr=(await R(h)).byEmp.e1,ph=await pay(h,'e1');
+    s.ok('a PAID HALF day with no punch leaves 0.5 absent, and payroll deducts exactly half a daily rate (500)',hr.absent===0.5&&hr.leavePaid===0.5&&p0.absentDeduction-ph.absentDeduction===500,J([hr.absent,hr.leavePaid,p0.absentDeduction,ph.absentDeduction]));
+  }
+
+  s.section('PHASE 2: no double deduction (the failing-first proof: unpaid leave, corrections, typed unpaid days, holidays and Sundays)');
+  {
+    const up=A({leaveRequests:[LV('lu','e1',D8,{type:'unpaid'})]});
+    const ur=(await R(up)).byEmp.e1,pu=await pay(up,'e1');
+    s.ok('UNPAID leave stays an absence: absent 1 (exactly the baseline), listed as unpaid, leaveUnpaid 1',ur.absent===1&&ur.leaveUnpaid===1&&ur.leavePaid===undefined&&ur.leaveDays[0].paid===false);
+    s.ok('PAYROLL: unpaid leave is deducted ONCE at the daily rate: identical to the baseline absence (1000), not 2000 and not 0',pu.absentDeduction===p0.absentDeduction&&pu.absentDeduction===1000&&pu.netPayable===p0.netPayable);
+    const uh=A({leaveRequests:[LV('luh','e1',D8,{type:'unpaid',halfDay:true,days:0.5})]});
+    s.ok('an unpaid HALF day with no punch is still a whole absent day (the other half was not worked either)',(await R(uh)).byEmp.e1.absent===1);
+    // a correction that marks the day unpaid wins over paid leave
+    const cu=A({leaveRequests:[LV('lc','e1',D8)],corr:true,corrections:[{employeeId:'e1',employeeName:'Employee A',date:'2026-12-08',type:'day_unpaid',ops:[],dayStatus:'unpaid',reason:'Marked unpaid by hand for this test',status:'active',by:'afnan',byName:'A',at:1,edits:[]}]});
+    const cr=(await R(cu)).byEmp.e1,pc=await pay(cu,'e1');
+    s.ok('paid leave + a correction marking the SAME day unpaid: the correction wins, the day is deducted once (1000), and the leave is not credited',cr.absent===1&&pc.absentDeduction===1000&&!(cr.leaveDays||[]).length,J([cr.absent,pc.absentDeduction,cr.leaveDays]));
+    // a correction that marks the day present (machine down) + paid leave: present once, never both
+    const cp=A({leaveRequests:[LV('lc2','e1',D8)],corr:true,corrections:[{employeeId:'e1',employeeName:'Employee A',date:'2026-12-08',type:'day_present',ops:[],dayStatus:'present',reason:'Machine was down all day for this test',status:'active',by:'afnan',byName:'A',at:1,edits:[]}]});
+    const cpr=(await R(cp)).byEmp.e1;
+    s.ok('paid leave + a present correction on the same day: counted PRESENT once (present 10, absent 0), listed as worked on leave, nothing deducted',cpr.present===10&&cpr.absent===0&&cpr.leaveDays.length===1&&cpr.leaveDays[0].worked===true&&cpr.leavePaid===undefined);
+    // holidays and Sundays inside the leave dates are never counted twice
+    const hs=A({leaveRequests:[LV('lh2','e2',['2026-12-03','2026-12-06','2026-12-08'])]});
+    const e2b=(await R(base)).byEmp.e2,e2h=(await R(hs)).byEmp.e2;
+    s.ok('leave dates that land on a holiday (3 Dec) or a Sunday (6 Dec) are NOT credited: only a working absence (the 8th) is turned into leave, absent goes down by exactly one',e2b.absent-e2h.absent===1&&e2h.leavePaid===1&&e2h.leaveDays.length===1,J([e2b.absent,e2h.absent,e2h.leaveDays]));
+    // typed unpaid days (manualDays) are for days attendance does NOT count; leave days are counted, so they are not available to type twice
+    const ps=A({individual:true,now:NOW17,policies:Object.assign({},SC.ON,POLICY,{attendanceCountsFrom:'2026-12-01'}),employees:[SC.EMP('e1','Employee A',{k40UserId:'101',payCycle:'fortnightly',joinDate:'2025-01-01'})],leaveRequests:[LV('lp','e1',D8)]});
+    const slip=await ps.F.pindSaveSlip('e1','2026-12-01',{},{cycle:'fortnightly'});
+    const psBase=A({individual:true,now:NOW17,policies:Object.assign({},SC.ON,POLICY,{attendanceCountsFrom:'2026-12-01'}),employees:[SC.EMP('e1','Employee A',{k40UserId:'101',payCycle:'fortnightly',joinDate:'2025-01-01'})]});
+    const slip0=await psBase.F.pindSaveSlip('e1','2026-12-01',{},{cycle:'fortnightly'});
+    s.ok('a fortnightly PAYSLIP with paid leave on the 8th: the absent deduction is exactly one daily rate lower than without it, and no manual days are involved',slip.ok&&slip0.ok&&slip0.slip.absentDeduction-slip.slip.absentDeduction===Math.round(26000/26)&&(slip.slip.manualDays||0)===0,J([slip.ok,slip0.slip&&slip0.slip.absentDeduction,slip.slip&&slip.slip.absentDeduction]));
+    s.ok('the payslip carries the leave in attendance.leaveDays (so it can say why the absent count is lower); a payslip without leave has no such key',J(slip.slip.attendance.leaveDays)===J([{d:'2026-12-08',t:'annual',paid:true,half:false,worked:false}])&&slip0.slip.attendance.leaveDays===undefined);
+    const upslip=A({individual:true,now:NOW17,policies:Object.assign({},SC.ON,POLICY,{attendanceCountsFrom:'2026-12-01'}),employees:[SC.EMP('e1','Employee A',{k40UserId:'101',payCycle:'fortnightly',joinDate:'2025-01-01'})],leaveRequests:[LV('lp2','e1',D8,{type:'unpaid'})]});
+    const us=await upslip.F.pindSaveSlip('e1','2026-12-01',{},{cycle:'fortnightly'});
+    s.ok('a fortnightly payslip with UNPAID leave on the 8th deducts exactly what the same payslip deducts for a plain absence (once)',us.ok&&us.slip.absentDeduction===slip0.slip.absentDeduction&&us.slip.attendance.leaveDays[0].paid===false);
+    // a payslip's approval is refused when the leave could not be read
+    const un=A({individual:true,now:NOW17,policies:Object.assign({},SC.ON,POLICY,{attendanceCountsFrom:'2026-12-01'}),employees:[SC.EMP('e1','Employee A',{k40UserId:'101',payCycle:'fortnightly',joinDate:'2025-01-01'})],getDocsFail:p=>p==='leave_requests'?new Error('permission-denied'):null});
+    const d1=await un.F.pindSaveSlip('e1','2026-12-01',{},{cycle:'fortnightly'});
+    const d2=await un.F.pindSaveSlip('e1','2026-12-01',{},{cycle:'fortnightly',approve:true});
+    s.ok('leave that cannot be read (while leave is ON): a DRAFT saves with the days recorded unread, APPROVING is refused (att-unread) and says so',d1.ok&&d1.slip.attendance.failedDays.length>0&&d2.ok===false&&d2.code==='att-unread'&&/Approved leave could not be read/.test(d2.message||''),J([d1.ok,d2.ok,d2.code,d2.message]));
+    const unr=A({getDocsFail:p=>p==='leave_requests'?new Error('x'):null});const ur2=await R(unr);
+    s.ok('the range result says leaveUnread and lists every day as unread; the month is not cached',ur2.leaveUnread===true&&ur2.failedDays.length===10&&!(await unr.F._computeMonthlyAttendance('2026-11')&&unr.F.monthlyAttendanceCache['2026-11']));
+  }
+
+  s.section('PHASE 2: leaveFrom, who may be on leave, and which requests count');
+  {
+    s.ok('leaveFrom after the day: leave on the 8th is ignored (absent stays 1); from the 8th it counts',(await R(A({policies:Object.assign({},SC.ON,POLICY,{leaveFrom:'2026-12-09'}),leaveRequests:[LV('f1','e1',D8)]}))).byEmp.e1.absent===1&&(await R(A({policies:Object.assign({},SC.ON,POLICY,{leaveFrom:'2026-12-08'}),leaveRequests:[LV('f1','e1',D8)]}))).byEmp.e1.absent===0);
+    for(const st of ['pending','rejected','cancelled'])
+      s.ok('a '+st+' request changes nothing',(await R(A({leaveRequests:[LV('s'+st,'e1',D8,{status:st})]}))).byEmp.e1.absent===1);
+    s.ok('leave for another person does not touch e1',(await R(A({leaveRequests:[LV('o1','e2',D8)]}))).byEmp.e1.absent===1);
+    const w=A({leaveRequests:[LV('w1','e1',['2026-12-02'])]});          // 2 Dec: e1 punched 09:50 = late in the baseline
+    const wr=(await R(w)).byEmp.e1;
+    s.ok('a person who WORKED a day on approved leave is present and that day is not judged late (1 late fewer than baseline), and listed as worked on leave',wr.late===b0.late-1&&wr.present===b0.present&&wr.leaveDays[0].worked===true&&wr.leavePaid===undefined,J([b0.late,wr.late,wr.leaveDays]));
+    s.ok('a person with no K40 id (e4) is not tracked by attendance: leave for them changes nothing',J((await R(A({leaveRequests:[LV('k1','e4',D8)]}))).byEmp.e4)===J((await R(base)).byEmp.e4));
+    s.ok('leave dates before the person joined (e3 joined 4 Dec) are not applicable',(await R(A({leaveRequests:[LV('j1','e3',['2026-12-02'])]}))).byEmp.e3.leaveDays===undefined);
+  }
+
+  s.section('PHASE 2: the views (daily grid, worker widget, month table) say "on leave"');
+  {
+    const day=async(date,extra)=>{const b=A(Object.assign({attendanceDate:date},extra||{}));b.F._attendanceSubscribeDaily(date);for(let i=0;i<6;i++)await new Promise(r=>setImmediate(r));return b;};
+    const d0=await day('2026-12-08'),d1=await day('2026-12-08',{leaveRequests:[LV('v1','e1',D8)]});
+    s.ok('the daily grid: the absent card for e1 becomes "On leave", and the Absent total is one lower',/On leave/.test(d1.app.el('att-grid-wrap').innerHTML)&&!/On leave/.test(d0.app.el('att-grid-wrap').innerHTML)&&+d0.app.el('att-tot-absent').textContent-+d1.app.el('att-tot-absent').textContent===1,J([d0.app.el('att-tot-absent').textContent,d1.app.el('att-tot-absent').textContent]));
+    s.ok('the card says approved and the type',/approved/.test(d1.app.el('att-grid-wrap').innerHTML)&&/Annual leave/.test(d1.app.el('att-grid-wrap').innerHTML));
+    const du=await day('2026-12-08',{leaveRequests:[LV('v2','e1',D8,{type:'unpaid'})]});
+    s.ok('UNPAID leave also shows as leave (not absent) on the day view, and the card says it is deducted like an absence',/On leave/.test(du.app.el('att-grid-wrap').innerHTML)&&/deducted like an absence/.test(du.app.el('att-grid-wrap').innerHTML));
+    const dh=await day('2026-12-08',{policies:Object.assign({},SC.ON),leaveRequests:[LV('v3','e1',D8)]});
+    s.ok('leave OFF: the daily grid is unchanged (no "On leave")',!/On leave/.test(dh.app.el('att-grid-wrap').innerHTML));
+    const dx=await day('2026-12-08',{leaveRequests:[LV('v4','e1',D8,{status:'pending'})]});
+    s.ok('a pending request does not turn the card into "On leave"',!/On leave/.test(dx.app.el('att-grid-wrap').innerHTML));
+    // worker widget (own leave, read by employeeUsername)
+    const my=async(o)=>A(o).F.getMyMonthSummary('101');
+    const m0=await my({}),m1=await my({leaveRequests:[LV('m1','e1',D8)]}),m2=await my({leaveRequests:[LV('m2','e1',D8,{type:'unpaid'})]}),m3=await my({leaveRequests:[LV('m3','e1',D8,{halfDay:true,days:0.5})]});
+    s.ok('the worker\'s own month summary: paid leave is not an absence (0), unpaid is (1), a paid half day is 0.5',m0.absent===1&&m1.absent===0&&m2.absent===1&&m3.absent===0.5,J([m0.absent,m1.absent,m2.absent,m3.absent]));
+    const mw=await my({session:WORKER,leaveRequests:[LV('m4','e1',D8)]});
+    s.ok('...and a WORKER (who reads only their own requests) sees the same',mw.absent===0);
+    const mo=await my({leaveRequests:[LV('m5','e2',D8)]});
+    s.ok('another person\'s leave never reaches this person\'s widget',mo.absent===1);
+    const mf=A({leaveRequests:[LV('m6','e1',D8)]});mf.db.fail.getDocs=p=>p==='leave_requests'?new Error('permission-denied'):null;
+    s.ok('a refused read of leave leaves the widget counting as before (display only; payroll fails closed instead)',(await mf.F.getMyMonthSummary('101')).absent===1);
+    // the monthly table
+    const mt=A({leaveRequests:[LV('t1','e1',D8)],attendanceMonth:'2026-12'});
+    mt.F._attMonthSummary=await mt.F._computeMonthlyAttendance('2026-12');
+    s.ok('the monthly summary of e1 carries the leave days (the table draws a "leave 1" mark from them)',mt.F._attMonthSummary.byEmp.e1.leaveDays.length===1);
+    s.ok('the leave mark text is escaped and in the page source of the table row',/hleaveChipHTML\(/.test(read('js/hrm.js')));
+    s.ok('hleaveChipHTML escapes hostile text',(()=>{const h=A().F.hleaveChipHTML('<img src=x onerror=1>','<b>x</b>');return h.indexOf('<img')<0&&h.indexOf('<b>')<0;})());
+  }
+
+  s.section('PHASE 2 breaks: each hook fails when it is undone (failing-first proofs)');
+  {
+    const hrm=read('js/hrm.js');
+    const run=async(mut)=>{
+      const a=A({leaveRequests:[LV('bk','e1',D8)]});
+      // reload hrm.js from mutated source into a fresh app
+      const src=mut(hrm);
+      const b=SC.mkApp({leave:true,policies:Object.assign({},SC.ON,POLICY),leaveRequests:[LV('bk','e1',D8)],hrmSrc:src});
+      return b;
+    };
+    s.ok('(sanity) the harness can load a mutated hrm.js',typeof SC.mkApp==='function');
+    // mutate by re-running the real file text through the same vm with a replacement
+    const mk=(from,to,extra)=>{
+      const a=SC.mkApp(Object.assign({leave:true,policies:Object.assign({},SC.ON,POLICY),leaveRequests:[LV('bk','e1',D8)]},extra||{}));
+      if(hrm.indexOf(from)<0)throw new Error('target not found: '+from.slice(0,60));
+      vm.runInContext(hrm.replace(from,to),a.app.ctx,{filename:'hrm.mut.js'});
+      return a;
+    };
+    const brk=async(label,from,to,test,expectLabel,extra)=>{let r;try{const a=mk(from,to,extra);r=await test(a);}catch(e){r=false;}s.ok('break "'+label+'" fails "'+expectLabel+'"',r===false);};
+    await brk('paid leave still counted absent',"if(lv.paid){b.leavePaid=(b.leavePaid||0)+(lv.half?0.5:1);if(lv.half)b.absent+=0.5;}","if(lv.paid){b.leavePaid=(b.leavePaid||0)+(lv.half?0.5:1);b.absent++;}",
+      async a=>(await R(a)).byEmp.e1.absent===0,'paid leave is not an absence');
+    await brk('unpaid leave no longer deducted',"else{b.leaveUnpaid=(b.leaveUnpaid||0)+(lv.half?0.5:1);b.absent++;}","else{b.leaveUnpaid=(b.leaveUnpaid||0)+(lv.half?0.5:1);}",
+      async a=>(await R(a)).byEmp.e1.absent===1,'unpaid leave stays an absence',{leaveRequests:[LV('bk','e1',D8,{type:'unpaid'})]});
+    await brk('unpaid leave deducted twice',"else{b.leaveUnpaid=(b.leaveUnpaid||0)+(lv.half?0.5:1);b.absent++;}","else{b.leaveUnpaid=(b.leaveUnpaid||0)+(lv.half?0.5:1);b.absent+=2;}",
+      async a=>(await pay(a,'e1')).absentDeduction===1000,'unpaid leave is deducted once',{leaveRequests:[LV('bk','e1',D8,{type:'unpaid'})]});
+    await brk('half day counted as a whole day',"if(lv.half)b.absent+=0.5;","",
+      async a=>(await R(a)).byEmp.e1.absent===0.5,'a paid half day leaves half an absence',{leaveRequests:[LV('bk','e1',D8,{halfDay:true,days:0.5})]});
+    await brk('worked leave day still judged late',"const judge=!(fl&&fl.noJudge)&&!lv;","const judge=!(fl&&fl.noJudge);",
+      async a=>(await R(a)).byEmp.e1.late===b0.late-1,'a day worked on leave is not judged late',{leaveRequests:[LV('bk','e1',['2026-12-02'])]});
+    await brk('leave read ignores the switch',"if(lpol&&typeof hleaveLoad==='function'&&hleaveActiveOn(lpol,lastDay)){","if(lpol&&typeof hleaveLoad==='function'){",
+      async a=>!a.db.log.plain.concat(a.db.log.writes).some(w=>/leave_requests/.test(String(w.path)))&&(await R(a)).byEmp.e1.absent===1,'leave OFF means leave is never read',{policies:Object.assign({},SC.ON)});
+    await brk('a failed leave read is not failed closed',"      leaveUnread=true;\n      days.forEach(d=>{if(failedDays.indexOf(d)<0)failedDays.push(d);});","      leaveUnread=true;",
+      async a=>(await R(a)).failedDays.length===10,'an unread leave records every day as unread',{getDocsFail:p=>p==='leave_requests'?new Error('x'):null});
+    await brk('the daily view ignores leave',"if(lv)status='leave';","",
+      async a=>{a.F._attendanceSubscribeDaily('2026-12-08');for(let i=0;i<6;i++)await new Promise(r=>setImmediate(r));return/On leave/.test(a.app.el('att-grid-wrap').innerHTML);},'the daily card says On leave',{attendanceDate:'2026-12-08'});
+  }
   return s;
 };

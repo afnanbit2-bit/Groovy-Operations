@@ -394,6 +394,90 @@ async function hleaveDecide(id,action,note,opts){
   }
 }
 
+/* ───────────── phase 2: what attendance and payroll read ─────────────
+   js/hrm.js calls these behind `typeof`. Only APPROVED requests count; a pending, rejected or cancelled one changes nothing anywhere.
+   The meaning on a day, for a person with approved leave on it:
+     no punch, PAID leave     not absent (nothing is deducted); a half day leaves 0.5 absent
+     no punch, UNPAID leave   absent, exactly as before (the existing absence path deducts it); listed as unpaid leave
+     punched                  present as before; nothing is judged late / early / overtime on that day (the person was on leave); listed as "worked on leave"
+     a correction marked the day unpaid   the correction wins (it is the more specific, hand-made decision) and the leave is not credited
+   Sundays and holidays never reach here (the counted dates exclude them, and attendance already excuses them). Leave is only read while leaveActive is ON and
+   from leaveFrom; with it OFF no query is made and every result is byte-identical to before. */
+
+// rows -> {empId: {day: {id,type,paid,half}}}, approved only, optionally limited to a range
+function hleaveMap(rows,startDay,endDay){
+  const m={};
+  (Array.isArray(rows)?rows:[]).forEach(r=>{
+    if(!r||r.status!=='approved'||!r.employeeId||!Array.isArray(r.dates))return;
+    r.dates.forEach(d=>{
+      if(typeof d!=='string'||(startDay&&d<startDay)||(endDay&&d>endDay))return;
+      const prev=m[r.employeeId]&&m[r.employeeId][d];
+      if(prev&&!prev.half)return;                                  // two approved requests cannot overlap (checked), but a whole day beats a half
+      (m[r.employeeId]=m[r.employeeId]||{})[d]={id:r._id||'',type:r.type,paid:hleaveIsPaid(r.type),half:r.halfDay===true};
+    });
+  });
+  return m;
+}
+
+/* The approved leave of a range, with ONE range query on `from` (92 days of look-back, which the 60-day cap on a request makes enough). Never throws:
+   {map, rows, unread}. A failed read, or an answer from the device copy, is `unread`: the caller must then fail closed. */
+async function hleaveLoad(startDay,endDay){
+  try{
+    if(typeof getDocs!=='function'||typeof collection!=='function'||typeof query!=='function'||typeof where!=='function')return{map:{},rows:[],unread:true};
+    const snap=await getDocs(query(collection(db,'leave_requests'),where('from','>=',_hleaveAdd(startDay,-92)),where('from','<=',endDay)));
+    if(snap.metadata&&snap.metadata.fromCache)return{map:{},rows:[],unread:true};
+    const rows=snap.docs.map(d=>Object.assign({_id:d.id},d.data()));
+    rows.forEach(r=>{_hleaveStore[r._id]=r;});
+    return{map:hleaveMap(rows,startDay,endDay),rows,unread:false};
+  }catch(e){return{map:{},rows:[],unread:true};}
+}
+// Should the readers ask at all for a range ending on `endDay`? (on, and the start day not after it)
+function hleaveReadable(policies,endDay){return hleaveActiveOn(hleavePolicy(policies),endDay);}
+
+/* One person's approved leave for the worker's own widget (getMyMonthSummary): their OWN requests only (a worker may read nothing else), by employeeUsername.
+   Returns {day: entry} or null when there is nothing to apply (leave off, no username, a failed read): the caller then counts exactly as before. */
+async function hleaveEmpRange(emp,startDay,endDay){
+  try{
+    if(!emp||!emp.username||!hleaveActiveOn(_hleavePolicyNow(),endDay))return null;
+    if(typeof getDocs!=='function'||typeof collection!=='function'||typeof query!=='function'||typeof where!=='function')return null;
+    const snap=await getDocs(query(collection(db,'leave_requests'),where('employeeUsername','==',emp.username)));
+    if(snap.metadata&&snap.metadata.fromCache)return null;
+    const rows=snap.docs.map(d=>Object.assign({_id:d.id},d.data())).filter(r=>r.employeeId===(emp._id||emp.id));
+    const mine=(hleaveMap(rows,startDay,endDay)[emp._id||emp.id])||null;
+    return mine&&Object.keys(mine).length?mine:null;
+  }catch(e){return null;}
+}
+
+// The daily view: one day read once per session (a failed read is tried again), then asked for per person.
+const _hleaveDayStore={};                                    // 'YYYY-MM-DD' -> {map, unread, busy}
+function hleaveDayEntry(empId,date){
+  const st=_hleaveDayStore[date];
+  if(!st||st.unread||!st.map)return null;
+  return(st.map[empId]&&st.map[empId][date])||null;
+}
+function hleaveEnsureDay(date,done){
+  if(!(typeof session!=='undefined'&&session&&(session.role==='owner'||session.role==='manager'))||!_hleaveIsDay(date))return;
+  if(!hleaveActiveOn(_hleavePolicyNow(),date))return;
+  const st=_hleaveDayStore[date];
+  if(st&&!st.unread)return;
+  if(st&&st.busy)return;
+  _hleaveDayStore[date]={map:{},unread:true,busy:true};
+  hleaveLoad(date,date).then(r=>{
+    _hleaveDayStore[date]={map:r.map,unread:!!r.unread,busy:false};
+    if(!r.unread&&Object.keys(r.map).length&&typeof done==='function')done();
+  });
+}
+function hleaveDayForget(date){if(date)delete _hleaveDayStore[date];else Object.keys(_hleaveDayStore).forEach(k=>{delete _hleaveDayStore[k];});}
+
+// The visible mark. Text, not colour alone. `why` is staff-controlled text and is escaped.
+function hleaveChipHTML(why,label){
+  return'<span class="hleave-chip" title="'+_hleaveEsc(why||'On leave')+'" style="display:inline-block;margin-left:6px;padding:1px 7px;border:1px solid var(--accent-info,var(--border));border-radius:10px;font-size:11px;font-weight:600;color:var(--accent-info,var(--muted));vertical-align:middle">'+_hleaveEsc(label||'leave')+'</span>';
+}
+function hleaveEntryWords(en){
+  if(!en)return'';
+  return hleaveTypeLabel(en.type)+(en.half?' (half day)':'')+(en.paid?'':', not paid: deducted like an absence');
+}
+
 /* ───────────── the screen: HRM > Leave ─────────────
    Built with createElement + textContent only: no staff-controlled text is ever put in a page as markup. */
 const _hleaveUi={tab:'pending',year:'',status:'all',rows:null,unread:false,loading:false,busy:false,msg:'',msgErr:false,
@@ -430,7 +514,12 @@ async function hleaveReload(){
   u.loading=false;u.unread=r.unread;u.rows=r.unread?null:r.rows;
   _hleavePaint();
 }
-async function hleaveRefreshViews(){if(typeof document!=='undefined'&&document.getElementById('hleave-root'))await hleaveReload();}
+async function hleaveRefreshViews(){
+  // a decision changes what attendance shows: the day and month caches are dropped and the open views repainted
+  try{hleaveDayForget();}catch(e){}
+  try{if(typeof monthlyAttendanceCache!=='undefined')Object.keys(monthlyAttendanceCache).forEach(k=>{delete monthlyAttendanceCache[k];});}catch(e){}
+  try{if(typeof document!=='undefined'&&document.getElementById('hleave-root'))await hleaveReload();}catch(e){}
+}
 
 function _hleaveEmpList(){
   return(typeof allEmployees!=='undefined'?allEmployees:[]).filter(e=>e&&e.status!=='inactive').slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
@@ -674,5 +763,6 @@ if(typeof window!=='undefined'){window.hleaveReload=hleaveReload;}
 if(typeof module!=='undefined'&&module.exports){
   module.exports={HLEAVE_USERS,HLEAVE_TYPES,HLEAVE_TYPE_INFO,HLEAVE_STATUSES,HLEAVE_POLICY_KEYS,HLEAVE_REASON_MIN,HLEAVE_REASON_MAX,HLEAVE_NOTE_MIN,HLEAVE_NOTE_MAX,HLEAVE_SPAN_MAX,HLEAVE_EDITS_MAX,
     hleaveCan,hleaveCanManage,hleaveTypeLabel,hleaveIsPaid,hleavePolicy,hleaveActiveOn,hleaveHolidayFn,hleaveCountDays,hleaveDaysInYear,hleaveUsed,hleaveBalance,
+    hleaveMap,hleaveLoad,hleaveReadable,hleaveEmpRange,hleaveDayEntry,hleaveEnsureDay,hleaveDayForget,hleaveChipHTML,hleaveEntryWords,
     hleaveValidate,hleaveBuild,hleaveDecideBuild,hleaveLoadYear,hleaveLoadEmp,hleaveSubmit,hleaveDecide,hleaveRows,renderLeavePage,hleaveAfterRender,hleaveReload};
 }

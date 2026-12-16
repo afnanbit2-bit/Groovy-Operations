@@ -101,6 +101,8 @@ async function getMyMonthSummary(k40UserId){
     let present=0,late=0,absent=0;
     // Manual attendance correction: this person's corrections for the month (null = none to apply: the machine's punches count exactly as before)
     const corrByDay=typeof hcorrEmpRange==='function'?await hcorrEmpRange(emp,`${yyyy}-${mm}-01`,`${yyyy}-${mm}-${String(dayOfMonth).padStart(2,'0')}`):null;
+    // Leave management: this person's own approved leave for the month (null = none to apply: counted exactly as before)
+    const leaveByDay=typeof hleaveEmpRange==='function'&&emp?await hleaveEmpRange(emp,`${yyyy}-${mm}-01`,`${yyyy}-${mm}-${String(dayOfMonth).padStart(2,'0')}`):null;
     for(let d=1;d<=dayOfMonth;d++){
       const dd=String(d).padStart(2,'0');
       const date=`${yyyy}-${mm}-${dd}`;
@@ -129,7 +131,9 @@ async function getMyMonthSummary(k40UserId){
         }
       } else if(!isSunday&&!isHoliday){
         // Absent only counts on working days (Mon–Sat); Sundays and public holidays are off
-        absent++;
+        const lv=leaveByDay&&leaveByDay[date];
+        if(lv){if(!lv.paid)absent++;else if(lv.half)absent+=0.5;}    // approved leave: paid is not an absence (half = 0.5), unpaid stays one
+        else absent++;
       }
     }
     return{present,late,absent,lateCount:late};
@@ -1485,6 +1489,11 @@ function _attendanceSubscribeDaily(date){
   });
   _attDayUnsub=date;
   if(typeof hcorrEnsureDay==='function')hcorrEnsureDay(date,()=>_attDayCorrectionsArrived(date));
+  if(typeof hleaveEnsureDay==='function')hleaveEnsureDay(date,()=>_attDayLeaveArrived(date));
+}
+// The day's approved leave was read (and there is some): repaint whichever view is up so the absent cards become "on leave".
+function _attDayLeaveArrived(date){
+  if(currentPage==='attendance'&&attendanceTab==='daily'&&attendanceDate===date&&document.getElementById('att-grid-wrap'))_renderAttendanceDailyContent();
 }
 
 function _attendanceSubscribeLive(){
@@ -1535,17 +1544,21 @@ function _renderAttendanceDailyContent(){
     if(cf&&cf.unpaid)status='unpaid';
     else if(cf&&cf.present){if(status==='absent')status='present';else if(cf.noJudge&&status==='late')status='in';}
     if(status==='absent'&&holName)status='holiday';      // nobody is absent on a public holiday
+    // Leave management: a day with no punch on approved leave is "on leave", not absent (unpaid leave is still deducted by payroll like an absence)
+    const lv=status==='absent'&&typeof hleaveDayEntry==='function'?hleaveDayEntry(emp._id,attendanceDate):null;
+    if(lv)status='leave';
     if(status==='absent'||(status==='unpaid'&&!holName))totalAbsent++;
     else if(status!=='holiday'&&status!=='unpaid'){totalIn++; if(status==='late')totalLate++;}
     // Shift timings Phase 2: this day's early leave / missing punch-out (null unless department shift templates are in force)
     const facts=cf&&(cf.unpaid||cf.noJudge)?null:(typeof hshiftDayFactsFor==='function'?hshiftDayFactsFor(emp,attendanceDate,data&&data.punches):null);
     const row={emp,data,status,facts,holiday:holName};
+    if(lv)row.leave=lv;
     if(cf||(data&&data.punches&&data.punches.some(p=>p&&p.corrected)))row.corrected=cf?'a day-level correction':'a punch was added or fixed by hand';
     return row;
   });
   if(typeof hshiftEnsureDayExcuses==='function')hshiftEnsureDayExcuses(attendanceDate);
 
-  const order={in:0,present:0,late:1,out:2,holiday:3,unpaid:4,absent:4};
+  const order={in:0,present:0,late:1,out:2,holiday:3,leave:3,unpaid:4,absent:4};
   rows.sort((a,b)=>(order[a.status]-order[b.status])||(a.emp.name||'').localeCompare(b.emp.name||''));
 
   // Update summary cards
@@ -1600,6 +1613,12 @@ function _attEmpCardHTML(row){
     return`<div class="card" style="padding:14px;border-left:3px solid ${status==='present'?'var(--accent-success)':'var(--border)'}">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${_hrmEsc(emp.name)}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(emp.designation||'—')}</div></div>${pgBadge}</div>
       <div style="margin-top:10px;font-size:14px;font-weight:500">${status==='present'?'Present (machine down)':'Unpaid day'}${corrChip}</div>
+    </div>`;
+  }
+  if(status==='leave'){      // approved leave (Leave management)
+    return`<div class="card" style="padding:14px;border-left:3px solid var(--border);opacity:0.85">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${_hrmEsc(emp.name)}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(emp.designation||'—')}</div></div>${pgBadge}</div>
+      <div style="margin-top:10px;font-size:14px;color:var(--muted)">On leave${typeof hleaveChipHTML==='function'?hleaveChipHTML(typeof hleaveEntryWords==='function'?hleaveEntryWords(row.leave):'On leave','approved'):''}</div>
     </div>`;
   }
   if(status==='holiday'){
@@ -1751,7 +1770,7 @@ async function _renderAttendanceMonthly(){
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.late}</td>
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.lateAbsentEquiv}</td>
           ${showEm?`<td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.early||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.missingOut||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.emq.earlyEq+r.emq.missingOutEq}</td>`:''}
-          <td style="padding:10px;text-align:center;color:var(--accent-urgent)">${r.s.absent}</td>
+          <td style="padding:10px;text-align:center;color:var(--accent-urgent)">${r.s.absent}${Array.isArray(r.s.leaveDays)&&r.s.leaveDays.length&&typeof hleaveChipHTML==='function'?hleaveChipHTML(r.s.leaveDays.map(x=>x.d+' '+x.t+(x.paid?'':' (unpaid)')+(x.worked?' (worked)':'')).join(', '),'leave '+r.s.leaveDays.length):''}</td>
           <td style="padding:10px;text-align:center">${_hrmFmtPKR(r.deduction)}</td>
           <td style="padding:10px;text-align:center;font-weight:700">${_hrmFmtPKR(r.netEst)}</td>
         </tr>`;
@@ -1807,6 +1826,19 @@ async function _computeAttendanceRange(startDay,endDay,opts){
     }else corrMap=cr.map;
   }
   const hasCorr=Object.keys(corrMap).length>0;
+  // Leave management: the range's APPROVED leave, read once, and only while leave is switched on (leaveActive, from leaveFrom). A read that failed FAILS CLOSED like the
+  // corrections above: every day is recorded as unread (so no payslip is approved on it) and leaveUnread says why. With leave off nothing is read and nothing changes.
+  let leaveMap={},leaveUnread=false;
+  const lpol=typeof hleavePolicy==='function'&&typeof hleaveActiveOn==='function'?hleavePolicy(hrmPolicies||HRM_DEFAULT_POLICIES):null;
+  if(lpol&&typeof hleaveLoad==='function'&&hleaveActiveOn(lpol,lastDay)){
+    const lr=await hleaveLoad(startDay,lastDay);
+    if(lr.unread){
+      leaveUnread=true;
+      days.forEach(d=>{if(failedDays.indexOf(d)<0)failedDays.push(d);});
+      failedDays.sort();
+    }else leaveMap=lr.map;
+  }
+  const hasLeave=Object.keys(leaveMap).length>0;
   if(tallyOn){
     const ex=await hshiftLoadExcuses(startDay,lastDay);
     excuseMap=ex.map;excusesUnread=ex.unread;
@@ -1865,6 +1897,8 @@ async function _computeAttendanceRange(startDay,endDay,opts){
       // Present if there is at least one punch record (any type) for the day
       const hasAnyPunch=u&&Array.isArray(u.punches)&&u.punches.length>0;
       const fl=dayFlags[k40]||null;
+      // Leave management: this person's APPROVED leave on this day (null when leave is off, or there is none)
+      const lv=hasLeave&&leaveMap[e._id]&&leaveMap[e._id][date]&&hleaveActiveOn(lpol,date)?leaveMap[e._id][date]:null;
       if(fl||(hasCorr&&hasAnyPunch&&u.punches.some(p=>p&&p.corrected))){
         // Manual attendance correction (only a day with a correction gets here): the day is tallied once, exactly as a real day would be, and listed in corrDays.
         (byEmp[e._id].corrDays=byEmp[e._id].corrDays||[]).push({d:date,t:fl?fl.type:'punch'});
@@ -1877,20 +1911,30 @@ async function _computeAttendanceRange(startDay,endDay,opts){
         anyPunch=true;
         byEmp[e._id].present++;
         // machine down (a present day with no times given): the day counts present and nothing is judged late, early or overtime
-        const judge=!(fl&&fl.noJudge);
+        // on approved leave the day is not judged either (a half-day leave person arriving at noon is not late); it is listed as worked on leave
+        const judge=!(fl&&fl.noJudge)&&!lv;
+        if(lv&&!(fl&&fl.unpaid))(byEmp[e._id].leaveDays=byEmp[e._id].leaveDays||[]).push({d:date,t:lv.type,paid:lv.paid,half:lv.half,worked:true});
         if(judge&&u&&u.firstIn&&_isLatePunch(u.firstIn,e,date))byEmp[e._id].late++;
         // a day still going on (today) cannot be a missing punch-out or an early leave
         if(tallyOn&&judge)hshiftTallyDay(byEmp[e._id],hshiftDayFacts(e,date,u?u.punches:[],spol,hshiftExcusedOf(excuseMap,e._id,date),date<noPunchBefore),date,spol);
         if(otOn&&judge)hshiftOtTallyDay(byEmp[e._id],hshiftComputeOt(e,date,u?u.punches:[],spol,date<noPunchBefore),date);
       } else if(!isSunday&&!isHoliday){
         // Absent only on working days (Mon–Sat). Sundays and public holidays are off and not counted.
-        byEmp[e._id].absent++;
+        if(lv){
+          // Leave management: approved leave on a day with no punch. PAID leave is not an absence (a half day leaves 0.5 absent); UNPAID leave stays an absence,
+          // so the existing absence path deducts it once, at the same daily rate as any absent day.
+          const b=byEmp[e._id];
+          (b.leaveDays=b.leaveDays||[]).push({d:date,t:lv.type,paid:lv.paid,half:lv.half});
+          if(lv.paid){b.leavePaid=(b.leavePaid||0)+(lv.half?0.5:1);if(lv.half)b.absent+=0.5;}
+          else{b.leaveUnpaid=(b.leaveUnpaid||0)+(lv.half?0.5:1);b.absent++;}
+        }else byEmp[e._id].absent++;
       }
     });
     // a day that could not be read is reported as that (failedDays), not as a day nobody punched
     if(trackedCount&&!anyPunch&&!isSunday&&!isHoliday&&date<noPunchBefore&&!failedSet.has(date))noPunchDays.push(date);
   });
   const res={byEmp,startDay,endDay:lastDay,days,noPunchDays,failedDays,trackedCount,excusesUnread};
+  if(leaveUnread)res.leaveUnread=true;                   // only present when true (and only while leave is switched on)
   if(correctionsUnread)res.correctionsUnread=true;      // only present when true: with no corrections the result is exactly what it always was
   return res;
 }
@@ -1915,6 +1959,7 @@ async function _computeMonthlyAttendance(monthKey){
   Object.defineProperty(result,'trackedCount',{value:r.trackedCount,enumerable:false,writable:true});
   Object.defineProperty(result,'excusesUnread',{value:!!r.excusesUnread,enumerable:false,writable:true});
   Object.defineProperty(result,'correctionsUnread',{value:!!r.correctionsUnread,enumerable:false,writable:true});
+  Object.defineProperty(result,'leaveUnread',{value:!!r.leaveUnread,enumerable:false,writable:true});
   // a past month is cached for the session — but never one with a day that could not be read (it would keep the outage)
   if(!isCurrent&&!r.failedDays.length&&!r.excusesUnread)monthlyAttendanceCache[monthKey]=result;
   return result;
@@ -2270,6 +2315,8 @@ function _computeOneRow(emp,att,policies,period){
   }
   // Manual attendance correction: the days of this period that were corrected by hand (the key exists only when there are some)
   if(att&&Array.isArray(att.corrDays)&&att.corrDays.length)row.correctedDays=att.corrDays.map(x=>x.d);
+  // Leave management: the days of this period on approved leave (the key exists only when there are some; paid leave is already out of `actualAbsentDays`)
+  if(att&&Array.isArray(att.leaveDays)&&att.leaveDays.length)row.leaveDays=att.leaveDays.map(x=>({d:x.d,t:x.t,paid:!!x.paid,half:!!x.half,worked:!!x.worked}));
   return row;
 }
 
@@ -2838,7 +2885,7 @@ function _paySlipData(r,period,runId,id){
     paidBy:'',
     notes:'',
     manualAdjustments:[]
-  },_payEarlyFields(r),Array.isArray(r.correctedDays)&&r.correctedDays.length?{correctedDays:r.correctedDays.slice()}:{});
+  },_payEarlyFields(r),Array.isArray(r.correctedDays)&&r.correctedDays.length?{correctedDays:r.correctedDays.slice()}:{},Array.isArray(r.leaveDays)&&r.leaveDays.length?{leaveDays:r.leaveDays.map(x=>Object.assign({},x))}:{});
 }
 // The early-leave / missing-punch-out keys of a computed row, only when it carries them (templates in force); {} otherwise.
 function _payEarlyFields(r){
