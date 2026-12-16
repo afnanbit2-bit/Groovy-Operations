@@ -352,7 +352,7 @@ module.exports=async function(){
       const ids=JSON.parse(vm.runInContext('JSON.stringify(qcdBuild({state:"ok",rows:'+J(fx.pos)+'},'+J(fx.recon)+','+J(fx.lots)+','+NOW+').rows.map(r=>r.id))',ctx));
       return ids.indexOf('PO-381')<0;
     });
-    brk('bundle search dropped','return row.bundles.some(function(b){return b.toLowerCase().indexOf(s)>-1;});','return false;',bad=>{
+    brk('bundle search dropped','const lot=(Array.isArray(row.bundles)?row.bundles:[]).filter(function(b){return b.toLowerCase().indexOf(s)>-1;})[0];','const lot=\'\';',bad=>{
       const ctx=harness.loadApp({files:[],globals:{currentPage:'x'}}).ctx;vm.runInContext(bad,ctx);
       return vm.runInContext('qcdMatches({id:"PO-1",code:"",name:"",bundles:["329"]},"329")',ctx)===true;
     });
