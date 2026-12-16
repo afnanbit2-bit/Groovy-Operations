@@ -120,9 +120,59 @@ async function item2(s){
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 }
 
+// ── item 4 ──────────────────────────────────────────────────
+const NOW=Date.UTC(2026,11,16,7,0,0);   // 16 Dec 2026 12:00 PKT
+async function item4(s){
+  const {fixedDate}=require('./hrm-fake-db');
+  // November 2026: the 1st is a Sunday. Everybody tracked punches in at 08:50 on Mon 10th .. Fri 14th and on no other day.
+  const days={};
+  ['10','11','12','13','14'].forEach(d=>{const o={};['1','2','3','4','5'].forEach((k,i)=>{o[k]={p:{time:'08:50',type:'in',timestamp:'2026-11-'+d+'T08:50:00'}};});days['2026-11-'+d]=o;});
+  const E=(id,k40,join)=>({_id:id,name:'Employee '+id,username:id,status:'active',paygrade:'P1',basicSalary:26000,k40UserId:k40,joinDate:join});
+  const mk=()=>{
+    const emps=[E('A','1','2026-11-10'),E('B','2','2025-01-01'),E('C','3','2026-11-20'),E('D','4',''),E('E','5','not-a-date'),
+      E('S1','','2026-11-20'),E('S2','','2026-11-20'),E('S3','','2026-11-20'),E('S4','','2026-11-20'),E('S5','','2026-11-20')];   // C + S1..S5 share 2026-11-20: six people = the placeholder
+    const rt=makeRtdb(days,{});
+    const globals=Object.assign({},makeDb({}).api,{rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet,Date:fixedDate(NOW),console:QUIET,hrmPolicies:null,
+      allEmployees:emps,allAdvances:[],allLoans:[],allIncrementLogs:[],allHRMNotifs:[],storeNotifications:[],monthlyAttendanceCache:{},_icon:()=>''});
+    return loadApp({files:['js/hrm.js'],session:OWNER,currentPage:'hrm-attendance',globals});
+  };
+  s.section('4. attendance range: days before a real join date are not absences');
+  try{
+    const app=mk();
+    const r=await app.run("_computeAttendanceRange('2026-11-01','2026-11-30',{tag:'[t]',today:'2026-12-16'})");
+    const b=r.byEmp;
+    s.eq('joined on the 10th: present on the five punched days',b.A.present,5);
+    s.eq('joined on the 10th: absent only 16-21, 23-28 and 30 (13), none of the 1st-9th',b.A.absent,13);
+    s.eq('joined on the 10th: not late',b.A.late,0);
+    s.eq('a normal old join date: unchanged, absent on every unpunched Mon-Sat (20)',b.B.absent,20);
+    s.eq('a normal old join date: present 5',b.B.present,5);
+    s.eq('a placeholder date shared by 6 people is not trusted: absent from the 2nd (20)',b.C.absent,20);
+    s.eq('no join date at all: unchanged (20)',b.D.absent,20);
+    s.eq('a malformed join date is not trusted: unchanged (20)',b.E.absent,20);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('4. the monthly view uses the same rule');
+  try{
+    const app=mk();
+    const m=await app.run("_computeMonthlyAttendance('2026-11')");
+    s.eq('monthly: joined on the 10th, 13 absences',m.byEmp.A.absent,13);
+    s.eq('monthly: the others are as before',[m.byEmp.B.absent,m.byEmp.C.absent,m.byEmp.D.absent].join(','),'20,20,20');
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('4. a punch on a day before the join date is not counted for that person');
+  try{
+    const app=mk();
+    app.run("allEmployees.find(e=>e._id==='A').joinDate='2026-11-12'");
+    const r=await app.run("_computeAttendanceRange('2026-11-01','2026-11-30',{tag:'[t]',today:'2026-12-16'})");
+    s.eq('joined on the 12th: only the 12th, 13th, 14th are counted present',r.byEmp.A.present,3);
+    s.eq('joined on the 12th: absent 16-21, 23-28, 30 (13)',r.byEmp.A.absent,13);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+}
+
 module.exports=async function(){
   const s=suite('hrm-audit-fixes');
   await item1(s);
   await item2(s);
+  await item4(s);
   return s.done?s.done():s;
 };

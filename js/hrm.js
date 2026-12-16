@@ -1779,6 +1779,12 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   const failedSet=new Set(failedDays);
   const trackedCount=allEmployees.filter(e=>String(e.k40UserId==null?'':e.k40UserId).trim()).length;
   const noPunchDays=[];
+  // The first day each person counts from (audit fix, 16 Dec 2026): a REAL join date. A missing, malformed or provisional one (the placeholder
+  // shared by 5+ people, _isProvisionalJoinDate) is not trusted and excludes nothing, the same rule js/payroll-core.js applies (pcoreStartDay).
+  // Days before it are not applicable for that person: not present, not late, not absent.
+  const _seed=_provisionalJoinDateValue();
+  const joinFrom={};
+  allEmployees.forEach(e=>{joinFrom[e._id]=(typeof e.joinDate==='string'&&!_payBadDay(e.joinDate)&&!_isProvisionalJoinDate(e,_seed))?e.joinDate:'';});
   snaps.forEach((snap,idx)=>{
     const date=days[idx];
     const isSunday=_payDow(date)===0; // 0=Sun ... 6=Sat
@@ -1793,6 +1799,7 @@ async function _computeAttendanceRange(startDay,endDay,opts){
       const k40=String(e.k40UserId==null?'':e.k40UserId).trim();
       // Skip employees with no K40 device ID (typically management — not tracked by clock)
       if(!k40)return;
+      if(joinFrom[e._id]&&date<joinFrom[e._id])return;   // before they joined: not applicable
       const u=punchesByUser[k40];
       // Present if there is at least one punch record (any type) for the day
       const hasAnyPunch=u&&Array.isArray(u.punches)&&u.punches.length>0;
