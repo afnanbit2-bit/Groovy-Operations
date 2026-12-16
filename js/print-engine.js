@@ -109,6 +109,7 @@ const _PRINT_DOC_LABELS = {
   'payslip': 'Payslip',
   'daily-performance': 'Daily Performance',
   'stock-transfer': 'Stock Transfer',
+  'employee-purchase-bill': 'Employee Purchase Bill',
   'mood-board': 'Mood Board',
   'pattern-label': 'Pattern Label',
   'consumable-log': 'Consumable Log',
@@ -137,6 +138,7 @@ const _PRINT_URDU_DEFAULTS = {
   'payslip': 'minimal',
   'daily-performance': 'minimal',
   'stock-transfer': 'minimal',
+  'employee-purchase-bill': 'none',   // English only: the Urdu font draws blanks (see Fonts)
   'mood-board': 'minimal',
   'po': 'minimal',   // the Urdu font draws blank space (see Fonts); the PO draws no Urdu
   'embroidery-vendor': 'full',
@@ -926,6 +928,180 @@ function _renderStockTransfer(doc, data) {
 
   _renderSignatureRow(doc, { roleEn: 'Issued by', roleUr: '', name: by, startY: doc.__groovyY });
   _renderSignatureRow(doc, { roleEn: 'Received by', roleUr: '', name: '', startY: doc.__groovyY });
+}
+
+/* ── Employee purchase bill (Dec 2026) ─────────────────────────────────────
+   One A4 portrait bill for a staff-discount purchase (Fulfilment ▸ Purchases).
+   English only (printDocument forces urduLevel 'none'); no figure is computed
+   here: every amount is a STORED one handed in by js/purchases-core.js
+   pbuyBillData. data: {billNumber,billDate 'YYYY-MM-DD',employeeName,
+   employeeCode,grade,recordedBy,void:null|{by,at,reason},items:[{articleName,
+   sku,qty,unitPrice,discountPct,listTotal,discount,finalPrice}],totals:
+   {listTotal,discount,finalPrice},note,purchaseIds}. Rows paginate; the totals
+   and the two signature blocks are measured and kept together on one page. */
+const _EPB_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function _epbDay(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v == null ? '' : v));
+  if (!m || +m[2] < 1 || +m[2] > 12) return String(v == null ? '' : v);
+  return +m[3] + ' ' + _EPB_MONTHS[+m[2] - 1] + ' ' + m[1];
+}
+function _epbRs(n) {
+  const v = Math.round(Number(n) || 0);
+  return (v < 0 ? '-' : '') + 'Rs ' + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+function _renderEmployeePurchaseBill(doc, data) {
+  data = data || {};
+  const P = _pageBox(doc);
+  const L = P.marginLeft, W = P.contentWidth, R = L + W;
+  const items = Array.isArray(data.items) ? data.items : [];
+  const tot = data.totals || {};
+  const isVoid = !!data.void;
+  const line = _pc(PRINT_COLORS.greyLine), shade = _pc(PRINT_COLORS.greyShade), shadeL = _pc(PRINT_COLORS.greyShadeLight);
+  const red = _pc(PRINT_COLORS.red), ink = _pc(PRINT_COLORS.text);
+  const bottom = P.pageHeight - P.marginBottom - 24;
+  const day = _epbDay(data.billDate);
+
+  _renderHeader(doc, {
+    documentType: doc.__groovyDocType || 'Employee Purchase Bill',
+    documentNumber: data.billNumber || '',
+    issuedDate: day || 'not stated',
+    issuedBy: data.recordedBy || 'not stated'
+  });
+  _renderTitleBlock(doc, {
+    title: 'EMPLOYEE PURCHASE BILL',
+    subtitle: 'Staff discount purchase' + (data.grade ? ' at grade ' + data.grade : ''),
+    startY: doc.__groovyY
+  });
+  let y = doc.__groovyY + 6;
+
+  // VOID stamp: a red box that says who, when and why; the figures below stay readable.
+  if (isVoid) {
+    const v = data.void || {};
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.red);
+    const why = [];
+    why.push('Voided' + (v.at ? ' on ' + _epbDay(new Date(v.at + 5 * 3600000).toISOString().slice(0, 10)) : '') + (v.by ? ' by ' + v.by : '') + '.');
+    if (v.reason) doc.splitTextToSize('Reason: ' + v.reason, W - 110).forEach(function (t) { why.push(t); });
+    why.push('This bill is cancelled and the amount below is not payable.');
+    const h = Math.max(40, 14 + why.length * 12);
+    doc.setDrawColor(red[0], red[1], red[2]); doc.setLineWidth(2); doc.rect(L, y, W, h, 'S');
+    _setFont(doc, PRINT_FONTS.display, 'bold', 26, PRINT_COLORS.red);
+    doc.text('VOID', L + 14, y + 28);
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.red);
+    why.forEach(function (t, i) { doc.text(t, L + 100, y + 18 + i * 12); });
+    y += h + 10;
+  }
+
+  // Employee block: label / value cells (compact; the shared info table reserves an Urdu line this sheet never draws).
+  const cells = [
+    ['Employee name', data.employeeName || ''], ['Employee code', data.employeeCode || ''],
+    ['Discount grade', data.grade || ''], ['Bill date', day],
+    ['Bill number', data.billNumber || ''], ['Recorded by', data.recordedBy || '']
+  ];
+  const cw = [W * 0.17, W * 0.33, W * 0.17, W * 0.33], rowH = 24;
+  doc.setLineWidth(0.25);
+  for (let r = 0; r < cells.length; r += 2) {
+    for (let c = 0; c < 2; c++) {
+      const cell = cells[r + c]; if (!cell) continue;
+      const x0 = L + (c ? cw[0] + cw[1] : 0);
+      doc.setFillColor(shadeL[0], shadeL[1], shadeL[2]); doc.rect(x0, y, cw[0], rowH, 'F');
+      doc.setDrawColor(line[0], line[1], line[2]);
+      doc.rect(x0, y, cw[0], rowH, 'S'); doc.rect(x0 + cw[0], y, cw[1], rowH, 'S');
+      _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+      doc.text(cell[0], x0 + 6, y + 15, { maxWidth: cw[0] - 10 });
+      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', cell[0] === 'Bill number' ? 9 : PRINT_SIZES.body, PRINT_COLORS.text);
+      doc.text(String(cell[1]), x0 + cw[0] + 6, y + 15, { maxWidth: cw[1] - 10 });
+    }
+    y += rowH;
+  }
+  if ((data.purchaseIds || []).length > 1) {
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.greyAccent);
+    doc.splitTextToSize('Purchase ids: ' + data.purchaseIds.join(', '), W).forEach(function (t) { doc.text(t, L, y + 11); y += 10; });
+    y += 2;
+  }
+  y += 6;
+
+  // Items table: # | Article | Qty | Unit price | List total | Disc % | Discount | Net
+  const cols = [22, 168, 30, 62, 68, 40, 60, 73];
+  const colX = [L]; cols.forEach(function (w, i) { colX.push(colX[i] + w); });
+  const heads = ['#', 'ARTICLE', 'QTY', 'UNIT PRICE', 'LIST TOTAL', 'DISC %', 'DISCOUNT', 'NET'];
+  const head = function () {
+    doc.setFillColor(shade[0], shade[1], shade[2]); doc.rect(L, y, W, 22, 'F');
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 8.5, PRINT_COLORS.text);
+    heads.forEach(function (t, i) {
+      if (i < 2) doc.text(t, colX[i] + 5, y + 14);
+      else doc.text(t, colX[i + 1] - 5, y + 14, { align: 'right' });
+    });
+    y += 22;
+  };
+  head();
+  items.forEach(function (it, idx) {
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+    const nameLines = doc.splitTextToSize(String(it.articleName || ''), cols[1] - 10).slice(0, 3);
+    const h = Math.max(24, 8 + nameLines.length * 11 + (it.sku ? 11 : 0));
+    if (y + h > bottom) { doc.addPage(); y = P.marginTop; head(); }
+    doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(0.25); doc.rect(L, y, W, h, 'S');
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+    doc.text(String(idx + 1), colX[0] + 5, y + 15);
+    nameLines.forEach(function (t, i) { doc.text(t, colX[1] + 5, y + 14 + i * 11); });
+    if (it.sku) {
+      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.greyAccent);
+      doc.text('SKU ' + it.sku, colX[1] + 5, y + 14 + nameLines.length * 11);
+      _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+    }
+    const vals = [String(it.qty), _epbRs(it.unitPrice), _epbRs(it.listTotal), String(it.discountPct) + '%', _epbRs(it.discount), _epbRs(it.finalPrice)];
+    vals.forEach(function (t, i) {
+      if (i === 5) _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+      doc.text(t, colX[i + 3] - 5, y + 15, { align: 'right' });
+    });
+    y += h;
+  });
+  y += 10;
+
+  // Totals + the two signature blocks are kept together on one page.
+  const totH = 3 * 20 + 6, sigH = 170;
+  if (y + totH + sigH > bottom) { doc.addPage(); y = P.marginTop; }
+  const bx = L + W - 270;
+  const tRow = function (label, val, strong) {
+    if (strong) { doc.setFillColor(shade[0], shade[1], shade[2]); doc.rect(bx, y, 270, 24, 'F'); }
+    doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(strong ? 0.9 : 0.25);
+    doc.rect(bx, y, 270, strong ? 24 : 20, 'S');
+    _setFont(doc, PRINT_FONTS.bodyRegular, strong ? 'bold' : 'normal', strong ? PRINT_SIZES.sectionTitle : PRINT_SIZES.body, PRINT_COLORS.text);
+    doc.text(label, bx + 8, y + (strong ? 16 : 14));
+    doc.text(val, bx + 262, y + (strong ? 16 : 14), { align: 'right' });
+    y += strong ? 24 : 20;
+  };
+  tRow('Total at list price', _epbRs(tot.listTotal));
+  tRow('Discount received', _epbRs(tot.discount));
+  tRow(isVoid ? 'Net (void, not payable)' : 'NET PAYABLE BY EMPLOYEE', _epbRs(tot.finalPrice), true);
+  y += 14;
+
+  if (data.note) {
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.greyAccent);
+    doc.splitTextToSize('Note: ' + data.note, W).slice(0, 3).forEach(function (t) { doc.text(t, L, y + 8); y += 12; });
+    y += 4;
+  }
+
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+  doc.text('The employee confirms the items above were received and the net amount is correct.', L, y + 8);
+  y += 26;
+
+  // Two signature blocks, side by side: signature, name and date lines for each.
+  const bw = (W - 24) / 2;
+  [['FULFILMENT TEAM MEMBER', L], ['EMPLOYEE / CUSTOMER', L + bw + 24]].forEach(function (b) {
+    const x = b[1];
+    _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+    doc.text(b[0], x, y);
+    doc.setDrawColor(ink[0], ink[1], ink[2]); doc.setLineWidth(0.6);
+    ['Signature', 'Name', 'Date'].forEach(function (f, i) {
+      const ly = y + 14 + (i + 1) * 36;
+      doc.line(x, ly, x + bw, ly);
+    });
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8.5, PRINT_COLORS.greyAccent);
+    ['Signature', 'Name', 'Date'].forEach(function (f, i) {
+      doc.text(f, x, y + 14 + (i + 1) * 36 + 10);
+    });
+  });
+  doc.__groovyY = y + 130;
 }
 
 /* ── Gate Pass variant ─────────────────────────────────────────────────────
@@ -4245,7 +4421,7 @@ window.printDocument = async function (opts) {
 
   const known = ['po', 'embroidery-job', 'printing-job', 'washing-job', 'embroidery-vendor', 'sublimation-vendor',
     'gate-pass', 'placement-sheet', 'qc-report', 'payslip',
-    'daily-performance', 'stock-transfer', 'mood-board',
+    'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection',
     'pattern-label', 'consumable-log', 'generic'];
   const _VARIANTS = {
@@ -4257,6 +4433,7 @@ window.printDocument = async function (opts) {
     'payslip': _renderPayslip,
     'daily-performance': _renderDailyPerformance,
     'stock-transfer': _renderStockTransfer,
+    'employee-purchase-bill': _renderEmployeePurchaseBill,
     'mood-board': _renderMoodBoard,
     'pattern-label': _renderPatternLabel,
     'consumable-log': _renderConsumableLog,
@@ -4293,6 +4470,7 @@ window.printDocument = async function (opts) {
     urduLevel = _PRINT_URDU_DEFAULTS[type] || 'minimal';
   }
   if (type === 'gate-pass') urduLevel = 'none'; // English only: never fetch/embed the Urdu font
+  if (type === 'employee-purchase-bill') urduLevel = 'none'; // English only, same as the gate pass
   const embedUrdu = (urduLevel === 'full');
 
   const { jsPDF } = window.jspdf;

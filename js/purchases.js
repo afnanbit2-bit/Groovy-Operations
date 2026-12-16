@@ -306,6 +306,26 @@ async function pbuyRecord(input){
     return _pbuyRes('failed',_PBUY_MSG.failed+' ('+String((e&&e.message)||'error').slice(0,120)+')');
   }finally{_pbuy.busy='';}
 }
+/* The printed bill (print type 'employee-purchase-bill', js/print-engine.js). Everything on it is STORED: js/purchases-core.js pbuyBillData
+   reads the purchase document and refuses (null) a record whose money does not follow from its own price, quantity and percent. Called
+   automatically once pbuyRecord succeeds and by each row's Bill button. `src` is a purchase id (found in the loaded list) or a record.
+   Resolves {ok,id?,text?}; never throws, and a print failure never touches the saved purchase. */
+async function _pbuyBillPrint(src){
+  if(!pbuyCanSee())return{ok:false,text:'Not allowed.'};
+  let rec=null;
+  if(typeof src==='string')rec=(_pbuy.list.rows||[]).find(r=>String(r._id)===src)||null;
+  else if(src&&typeof src==='object')rec=src;
+  const say=t=>{try{if(typeof showToast==='function')showToast(t);}catch(_){}};
+  if(!rec){say('That purchase is not loaded, so no bill was made.');return{ok:false,text:'not-loaded'};}
+  if(typeof pbuyBillData!=='function'||typeof window.printDocument!=='function'){say('The bill printer is not ready, retry in a moment.');return{ok:false,text:'not-ready'};}
+  const data=pbuyBillData(rec);
+  if(!data){say('This purchase has figures that do not add up, so no bill was made.');return{ok:false,text:'bad-record'};}
+  try{
+    await window.printDocument({type:'employee-purchase-bill',filename:'Purchase-Bill-'+data.billNumber+'.pdf',data:data});
+    return{ok:true,id:data.billNumber};
+  }catch(e){say('The bill could not be made.');return{ok:false,text:'print-failed'};}
+}
+window.pbuyPrintBill=_pbuyBillPrint;
 function _pbuyRemember(row){
   const rows=_pbuy.list.rows||[];
   const k=rows.findIndex(r=>r._id===row._id);
@@ -735,6 +755,7 @@ function _pbuyRowHTML(p){
   if(_PBUY_ID_RE.test(id)){
     if(pbuyCanVoid()&&(p.status==='recorded'||p.status==='billed'))act='<button type="button" class="btn-outline pbuy-small" onclick="window.pbuyVoidOpen(\''+_pbuyEsc(id)+'\')">Void…</button>';
   }
+  if(_PBUY_ID_RE.test(id))act+=' <button type="button" class="btn-outline pbuy-small" onclick="window.pbuyPrintBill(\''+_pbuyEsc(id)+'\')">Bill</button>';
   let box='';
   if(_pbuy.voidId===id&&_PBUY_ID_RE.test(id)){
     box='<div class="pbuy-void"><div class="pbuy-sub">'+(p.status==='billed'
@@ -921,6 +942,7 @@ window.pbuySubmit=async function(){
     const rec=r.record||{};
     _pbuy.msg={kind:'ok',text:(r.already?'Already saved. ':'Recorded. ')+(rec.employeeName||'')+' — '+(rec.articleName||'')+' × '+(rec.qty||'')+': employee pays '+_pbuyRs(rec.finalPrice)+'. The stock still has to be deducted in the ERP.'};
     _pbuy.form=_pbuyNewForm();_pbuy.hits=[];_pbuy.ehits=[];
+    if(!r.already)window.pbuyPrintBill(Object.assign({},rec,{_id:r.id}));   // the bill opens by itself; Recent has a Bill button to reprint
   }else{
     _pbuy.msg={kind:'err',text:r.text||_PBUY_MSG[r.code]||'Not saved.'};
     if(r.code==='price-changed'){_pbuy.msg.text=_PBUY_MSG['price-changed']+' Now: '+_pbuyRs(r.current&&r.current.finalPrice)+' ('+(r.current?r.current.discountPct:'')+' % off).';}

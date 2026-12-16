@@ -816,7 +816,7 @@ module.exports=async function(){
     const c2={};vm.createContext(c2);vm.runInContext(src,c2);
     s.ok('and then works on its own, with no payroll-policy.js at all',vm.runInContext('pbuyLine(2990,1,15).finalPrice',c2)===2541&&vm.runInContext('pbuyPricing(2990,1,"P2",{P1:10,P2:15,P3:20,P4:25,P5:25}).finalPrice',c2)===2541);
     const API=['PBUY_QTY_MAX','PBUY_BACKDATE_DAYS','PBUY_SNAP_STALE_H','PBUY_ERP_OVERDUE_MS','PBUY_MAX_ITEMS_PER_SLIP','PBUY_NOTE_MAX','PBUY_NAME_MAX','PBUY_GRADES','PBUY_STOCK_WARNS','PBUY_CREATE_FIELDS',
-      'pbuyLine','pbuyDiscountPct','pbuyPricing','pbuyArticleName','pbuyDayOk','pbuyAddDays','pbuySnapDay','pbuyStock','pbuySearch','pbuySlipItems','pbuySlipCredits','pbuyTooMany','pbuyCapLines','pbuyOpenLines','pbuyWaitingText','pbuyPurchasesDue','pbuyErpLists','pbuyRecordProblems','pbuyBuildRecord'];
+      'pbuyLine','pbuyDiscountPct','pbuyPricing','pbuyArticleName','pbuyDayOk','pbuyAddDays','pbuySnapDay','pbuyStock','pbuySearch','pbuySlipItems','pbuySlipCredits','pbuyTooMany','pbuyCapLines','pbuyOpenLines','pbuyWaitingText','pbuyPurchasesDue','pbuyErpLists','pbuyRecordProblems','pbuyBuildRecord','pbuyBillData'];
     s.ok('the guarded module.exports exposes every public name ('+API.length+')',API.every(n=>n in P),API.filter(n=>!(n in P)).join());
     s.eq('and nothing else is exported',Object.keys(P).length,API.length);
     s.ok('every documented function is also reachable as a global in the browser shape (function declarations)',['pbuyLine','pbuyStock','pbuySearch','pbuySlipItems','pbuyPurchasesDue'].every(n=>typeof CX[n]==='function'));
