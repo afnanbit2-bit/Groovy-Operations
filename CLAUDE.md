@@ -12195,6 +12195,10 @@ Plan: Ammar's shift-timings build plan, Phase 4 only (public holidays). **`fires
 - **Tests:** `tests/hrm-holidays.test.js` (167 assertions). `tests/fixtures/hrm-pre-holidays.js` is `_attLatesPerDay`, `_computeAttendanceRange`, `_computeOneRow` and `getMyMonthSummary` copied verbatim from `js/hrm.js` at `81f9621`; it is run beside the new code over generated punches and six off policies (templates off with a list stored, overtime on with templates off, from date after every day, no list, empty list, a non-list), and the whole range answer, every payroll row and the worker summary are equal. 37 guards reverted once each in a scratch copy and a named assertion failed for all 37 (three survived the first run and each got an assertion).
 - **NOT verified:** the card and the daily banner on a real screen or phone (markup asserted only), real Firestore, a real K40, the live policy document.
 
+## Shift timings: Cleaning department (16 Dec 2026, branch `claude/inspiring-bardeen-9urrto`, cache v406)
+
+A seventh template `cleaning` (label "Cleaning") was added in `js/hrm-shifts.js` (`HSHIFT_DEPARTMENTS`, `HSHIFT_TEMPLATE_ORDER`, `HSHIFT_TEMPLATE_LABELS`, `HSHIFT_DEFAULT_TEMPLATES`); the employee-form dropdown, Policy Engine editor, validator, summaries and the "No shift assigned" list all read those lists, so nothing else needed an edit. Default hours 9:00 am to 6:00 pm come from the owner's statement; lunch (1:00 pm, 60 min), chai (11:00 am and 3:00 pm, 20 min), Monday to Saturday, grace 30 late / 0 early were COPIED from Cutting and are unconfirmed. A stored policy with no `cleaning` key falls back to this default; `firestore.rules` is unchanged (`hrm_policies` update is already owner-only with no field list, read from the rules). Switch off or any other department: unchanged. `tests/hrm-shifts.test.js` now asserts eight departments and nine dropdown options; not seen on a real screen.
+
 ## Monitor page — owner-only oversight dashboard
 
 `js/activity.js` — page id `monitor`, nav item next to Activity Log and

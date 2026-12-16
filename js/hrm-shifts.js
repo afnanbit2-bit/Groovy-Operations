@@ -36,11 +36,12 @@ const HSHIFT_DEPARTMENTS=[
   {key:'quality_check',label:'Quality Check',template:'quality_check'},
   {key:'fulfilment',label:'Fulfilment',template:'fulfilment'},
   {key:'store_room',label:'Store Room',template:'store_room'},
+  {key:'cleaning',label:'Cleaning',template:'cleaning'},
   {key:'customer_support',label:'Customer Support',template:'office'},
   {key:'e_commerce',label:'E-Commerce',template:'office'}
 ];
-const HSHIFT_TEMPLATE_ORDER=['cutting','stitching','quality_check','fulfilment','store_room','office'];
-const HSHIFT_TEMPLATE_LABELS={cutting:'Cutting',stitching:'Stitching',quality_check:'Quality Check',fulfilment:'Fulfilment',store_room:'Store Room',office:'Office'};
+const HSHIFT_TEMPLATE_ORDER=['cutting','stitching','quality_check','fulfilment','store_room','cleaning','office'];
+const HSHIFT_TEMPLATE_LABELS={cutting:'Cutting',stitching:'Stitching',quality_check:'Quality Check',fulfilment:'Fulfilment',store_room:'Store Room',cleaning:'Cleaning',office:'Office'};
 
 function _hshiftTpl(label,start,end){
   return{label,start,end,lunchStart:'13:00',lunchMinutes:60,
@@ -55,6 +56,7 @@ const HSHIFT_DEFAULT_TEMPLATES={
   quality_check:_hshiftTpl('Quality Check','10:00','19:00'),
   fulfilment:_hshiftTpl('Fulfilment','10:00','19:00'),
   store_room:_hshiftTpl('Store Room','10:00','19:00'),
+  cleaning:_hshiftTpl('Cleaning','09:00','18:00'),
   office:_hshiftTpl('Office','09:00','17:00')
 };
 

@@ -66,7 +66,7 @@ function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math
 const pick=(r,a)=>a[Math.floor(r()*a.length)];
 const hhmm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 
-const DEPT_TXT=['Cutting','cutting ','  STITCHING','Quality Check','quality  check','Fulfilment','Store Room','Customer Support','E-Commerce','e-commerce','Ops','Office','',undefined,'Cutting Dept'];
+const DEPT_TXT=['Cleaning','cleaning ','CLEANING','Cutting','cutting ','  STITCHING','Quality Check','quality  check','Fulfilment','Store Room','Customer Support','E-Commerce','e-commerce','Ops','Office','',undefined,'Cutting Dept'];
 
 function days(){ // a Thursday-ish spread incl. Sundays and the from-date neighbours
   const out=[];for(let d=1;d<=31;d++)out.push('2026-12-'+String(d).padStart(2,'0'));
@@ -87,10 +87,11 @@ module.exports=async function(){
   s.eq('Fulfilment 10:00 am to 7:00 pm',row('fulfilment'),'10:00 am to 7:00 pm');
   s.eq('Store Room 10:00 am to 7:00 pm',row('store_room'),'10:00 am to 7:00 pm');
   s.eq('Office 9:00 am to 5:00 pm',row('office'),'9:00 am to 5:00 pm');
+  s.eq('Cleaning 9:00 am to 6:00 pm',row('cleaning'),'9:00 am to 6:00 pm');
   s.ok('every template: lunch 1:00 pm for an hour, chai 11:00 am and 3:00 pm for 20 minutes, Monday to Saturday, 30 late / 0 early grace',
     SH.HSHIFT_TEMPLATE_ORDER.every(k=>{const t=D.templates[k];return t.lunchStart==='13:00'&&t.lunchMinutes===60&&J(t.chai)===J([{at:'11:00',minutes:20},{at:'15:00',minutes:20}])&&J(t.workDays)===J([1,2,3,4,5,6])&&t.graceLate===30&&t.graceEarly===0;}));
   s.ok('the switch is OFF by default and the late count is 3',D.active===false&&D.from===''&&D.lateCountBeforeAbsent===3);
-  s.eq('seven departments, Customer Support and E-Commerce both Office',SH.HSHIFT_DEPARTMENTS.filter(d=>d.template==='office').map(d=>d.label).join('|')+'/'+SH.HSHIFT_DEPARTMENTS.length,'Customer Support|E-Commerce/7');
+  s.eq('eight departments (Cleaning added 16 Dec 2026, was seven), Customer Support and E-Commerce both Office',SH.HSHIFT_DEPARTMENTS.filter(d=>d.template==='office').map(d=>d.label).join('|')+'/'+SH.HSHIFT_DEPARTMENTS.length,'Customer Support|E-Commerce/8');
   s.eq('12-hour display: 13:05',SH.hshiftTime12('13:05'),'1:05 pm');
   s.eq('12-hour display: 00:30',SH.hshiftTime12('00:30'),'12:30 am');
   s.eq('12-hour display: 12:00',SH.hshiftTime12('12:00'),'12:00 pm');
@@ -152,6 +153,11 @@ module.exports=async function(){
   s.ok('Stitching: 9:30 on time, 9:31 late',late('Stitching','09:30')===false&&late('Stitching','09:31')===true);
   s.ok('Quality Check: 10:30 am on time, 10:31 am late',late('Quality Check','10:30')===false&&late('Quality Check','10:31')===true);
   s.ok('Fulfilment: 10:30 on time, 10:31 late',late('Fulfilment','10:30')===false&&late('Fulfilment','10:31')===true);
+  s.ok('Cleaning: 9:30 am on time, 9:31 am late, for "cleaning", "Cleaning " and "CLEANING"',['cleaning','Cleaning ','CLEANING'].every(d=>late(d,'09:30')===false&&late(d,'09:31')===true));
+  s.ok('Cleaning resolves 9:00 am to 6:00 pm from the real resolver, own start/end still wins',['cleaning','Cleaning ','CLEANING'].every(d=>{const r=rs(EMP('a','A',{department:d}),MON);return r.start==='09:00'&&r.end==='18:00'&&r.template==='cleaning'&&r.source==='department';})&&(()=>{const r=rs(EMP('a','A',{department:'Cleaning',shiftStart:'11:00',shiftEnd:'20:00'}),MON);return r.start==='11:00'&&r.end==='20:00'&&r.source==='employee';})());
+  s.eq('the cutoff text for Cleaning is 9:30',x.F._attLateCutoffFor(EMP('a','A',{department:'cleaning '}),MON),'09:30');
+  s.ok('Cleaning leaves at 6:00 pm: 17:59 is early, 18:00 is not',(()=>{const f=(t)=>SH.hshiftDayFacts(EMP('a','A',{department:'Cleaning'}),MON,[{time:'09:00',type:'in'},{time:t,type:'out'}],POLON,'2026-12-20');return f('17:59').early===true&&f('18:00').early===false;})());
+  s.ok('Cleaning template validates',SH.hshiftValidateTemplates(JSON.parse(JSON.stringify(D.templates))).ok&&!!D.templates.cleaning);
   s.ok('Store Room: 10:30 on time, 10:31 late',late('Store Room','10:30')===false&&late('Store Room','10:31')===true);
   s.ok('Office (Customer Support): 9:30 on time, 9:31 late',late('Customer Support','09:30')===false&&late('Customer Support','09:31')===true);
   s.ok('Office (E-Commerce): 9:30 on time, 9:31 late',late('E-Commerce','09:30')===false&&late('E-Commerce','09:31')===true);
@@ -381,8 +387,8 @@ module.exports=async function(){
   // ═══════════════ 11. THE EMPLOYEE FORM DROPDOWN ═══════════════
   s.section('employee form: a department dropdown that never blanks what is stored');
   const sel=(v)=>SH.hshiftDeptSelectHTML(v,'ef-department');
-  s.ok('it offers Not set and the seven departments',(sel('').match(/<option/g)||[]).length===8&&/id="ef-department"/.test(sel('')));
-  s.ok('a stored "cutting " selects Cutting and adds no extra option',/<option value="Cutting" selected>/.test(sel('cutting '))&&(sel('cutting ').match(/<option/g)||[]).length===8);
+  s.ok('it offers Not set and the eight departments (Cleaning added)',(sel('').match(/<option/g)||[]).length===9&&/id="ef-department"/.test(sel('')));
+  s.ok('a stored "cutting " selects Cutting and adds no extra option',/<option value="Cutting" selected>/.test(sel('cutting '))&&(sel('cutting ').match(/<option/g)||[]).length===9);
   s.ok('a stored "Ops" is kept as "(as typed)" and selected',/<option value="Ops" selected>Ops \(as typed\)<\/option>/.test(sel('Ops')));
   s.ok('a hostile stored value is escaped',!/<img/.test(sel('<img src=x onerror=1>'))&&/&lt;img/.test(sel('<img src=x onerror=1>')));
   s.ok('no stored value selects Not set',!/selected/.test(sel('')));
