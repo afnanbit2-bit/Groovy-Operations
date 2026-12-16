@@ -425,5 +425,185 @@ module.exports=async function(){
   }
 
   // ═══════════════ PHASE 3 ═══════════════
+  const domkit=require('./ph-dom');
+  const MUSTAFA={uid:'u3',name:'Manager One',u:'mustafa',role:'manager',email:'mustafa@groovy.op'};
+  const ARFAT={uid:'u4',name:'Manager Two',u:'arfat',role:'manager',email:'arfat@groovy.op'};
+  const WORKER={uid:'u9',name:'Worker',u:'emp-a',role:'worker'};
+  const SLIP=(status,a,b,extra)=>Object.assign({employeeId:'e1',status,periodStart:a,periodEnd:b,month:a.slice(0,7)},extra||{});
+  const ONLY_CORR=a=>a.db.log.writes.concat(a.db.log.plain).filter(w=>w.op!=='read');
+  const REASON='Machine was down all morning';
+  const IN_OUT=[{action:'add',from:'',time:'09:00',punchType:'in'},{action:'add',from:'',time:'17:00',punchType:'out'}];
+  const OUT19=()=>({type:'add_punch',ops:[ADD_('19:00','out')],reason:REASON});
+
+  s.section('PHASE 3: the payslip guard (a paid payslip blocks, an approved one warns and needs a confirm)');
+  {
+    const sl=[SLIP('paid','2026-12-01','2026-12-15'),SLIP('approved','2026-12-16','2026-12-31'),SLIP('draft','2026-11-01','2026-11-30'),Object.assign(SLIP('paid','2026-10-01','2026-10-31'),{employeeId:'e2'}),{employeeId:'e1',status:'approved',month:'2026-09'}];
+    s.ok('a day inside a PAID payslip is "paid"',HC.hcorrSlipState('e1','2026-12-07',sl).state==='paid');
+    s.ok('a day inside an APPROVED one is "approved"',HC.hcorrSlipState('e1','2026-12-20',sl).state==='approved');
+    s.ok('a DRAFT does not count; another person\'s payslip does not count; the edge days are inside',HC.hcorrSlipState('e1','2026-11-10',sl).state==='none'&&HC.hcorrSlipState('e1','2026-10-10',sl).state==='none'&&HC.hcorrSlipState('e1','2026-12-15',sl).state==='paid'&&HC.hcorrSlipState('e1','2026-12-16',sl).state==='approved'&&HC.hcorrSlipState('e1','2027-01-01',sl).state==='none');
+    s.ok('a payslip with only a month covers that whole month',HC.hcorrSlipState('e1','2026-09-30',sl).state==='approved'&&HC.hcorrSlipState('e1','2026-09-31',sl).state==='none');
+    s.ok('paid wins over approved when both cover the day',HC.hcorrSlipState('e1','2026-12-07',sl.concat([SLIP('approved','2026-12-01','2026-12-31')])).state==='paid');
+    s.ok('junk in the list is ignored',HC.hcorrSlipState('e1','2026-12-07',[null,{},undefined,'x']).state==='none'&&HC.hcorrSlipState('e1','2026-12-07',null).state==='none');
+    s.ok('the paid sentence says final and cannot; the approved one says it keeps its old figures',/PAID/.test(HC.hcorrSlipText({state:'paid',span:{start:'a',end:'b'}}))&&/cannot be corrected/.test(HC.hcorrSlipText({state:'paid',span:{start:'a',end:'b'}}))&&/old figures/.test(HC.hcorrSlipText({state:'approved',span:{start:'a',end:'b'}}))&&HC.hcorrSlipText({state:'none'})==='');
+
+    const paid=A({payslips:[SLIP('paid','2026-12-01','2026-12-15')]});
+    const r=await paid.F.hcorrSave('e1','2026-12-04',OUT19());
+    s.ok('SAVE on a day inside a paid payslip: refused (paid-slip) and NOTHING is written',r.ok===false&&r.code==='paid-slip'&&ONLY_CORR(paid).length===0&&!paid.db.docs.has('attendance_corrections/e1_2026-12-04'),J([r.ok,r.code,ONLY_CORR(paid).length]));
+    const rc=await paid.F.hcorrSave('e1','2026-12-04',OUT19(),{confirmApproved:true});
+    s.ok('...and a confirm does not open a PAID day',rc.ok===false&&rc.code==='paid-slip');
+    const rv=await paid.F.hcorrSave('e1','2026-12-04',null,{mode:'void',voidReason:'void it please now'});
+    s.ok('...nor does a VOID of a day inside a paid payslip',rv.ok===false&&rv.code==='paid-slip');
+    const ap=A({payslips:[SLIP('approved','2026-12-01','2026-12-15')]});
+    const r1=await ap.F.hcorrSave('e1','2026-12-04',OUT19());
+    s.ok('an APPROVED payslip: the first save is refused with needsConfirm, nothing written',r1.ok===false&&r1.code==='approved-slip'&&r1.needsConfirm===true&&ONLY_CORR(ap).length===0&&/old figures/.test(r1.message));
+    const r2=await ap.F.hcorrSave('e1','2026-12-04',OUT19(),{confirmApproved:true});
+    s.ok('...with the explicit confirm it saves (and says the slip was approved)',r2.ok===true&&r2.slipState==='approved'&&ap.db.docs.has('attendance_corrections/e1_2026-12-04'));
+    const un=A({payslips:[SLIP('paid','2026-12-01','2026-12-15')]});un.db.fail.getDocs=p=>p==='payslips'?new Error('offline'):null;
+    const r3=await un.F.hcorrSave('e1','2026-12-04',OUT19());
+    s.ok('payslips that cannot be read: refused (unread-slips), nothing written (never guess that a day is unpaid)',r3.ok===false&&r3.code==='unread-slips'&&ONLY_CORR(un).length===0);
+    const dv=A({payslips:[SLIP('paid','2026-12-01','2026-12-15')]});dv.db.fail.fromCache=true;
+    const r4=await dv.F.hcorrSave('e1','2026-12-04',OUT19());
+    s.ok('payslips answered from the device copy are unread too',r4.ok===false&&r4.code==='unread-slips'&&ONLY_CORR(dv).length===0);
+    const other=A({payslips:[SLIP('paid','2026-12-01','2026-12-05')]});
+    const r5=await other.F.hcorrSave('e1','2026-12-16',OUT19()).then(r=>r.code==='invalid'?other.F.hcorrSave('e1','2026-12-10',OUT19()):r);
+    s.ok('a day OUTSIDE every payslip saves',r5.ok===true&&r5.slipState==='none');
+  }
+
+  s.section('PHASE 3: save, change, void, stale (the transaction), who may, what is written');
+  {
+    const a=A();
+    const before=await R(a);
+    const r=await a.F.hcorrSave('e1','2026-12-04',OUT19());
+    const doc=a.db.docs.get('attendance_corrections/e1_2026-12-04');
+    s.ok('a new correction is created at attendance_corrections/e1_2026-12-04 (one document per person per day)',r.ok===true&&r.mode==='create'&&!!doc&&doc.data.status==='active'&&doc.data.type==='add_punch'&&doc.data.reason===REASON&&doc.data.by==='afnan'&&Array.isArray(doc.data.edits)&&doc.data.edits.length===0,J(doc&&doc.data));
+    s.ok('the ONLY write is that document (no RTDB write, no payslip, no overtime approval, no excuse)',ONLY_CORR(a).every(w=>w.path==='attendance_corrections/e1_2026-12-04'||/^(activity|hrm_notifications)/.test(String(w.path)))&&ONLY_CORR(a).some(w=>w.path==='attendance_corrections/e1_2026-12-04'),J(ONLY_CORR(a).map(w=>w.path)));
+    s.ok('no write at all to RTDB (the fake RTDB has no write call, and the code never asked for one)',typeof a.rt.rtdb.set==='undefined'&&!/\b(rtdbSet|rtdbUpdate|rtdbRemove|rtdbPush)\b/.test(fs.readFileSync(path.join(ROOT,'js/hrm-corrections.js'),'utf8').replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/.*$/gm,'')));
+    const after=await R(a);
+    s.ok('the range now counts the corrected OUT: one fewer missing punch-out',after.byEmp.e1.missingOut===before.byEmp.e1.missingOut-1,J([before.byEmp.e1.missingOut,after.byEmp.e1.missingOut]));
+    // change it
+    const r2=await a.F.hcorrSave('e1','2026-12-04',{type:'add_punch',ops:[ADD_('18:30','out')],reason:'Fixed the time again'},{expectedEdits:0});
+    const d2=a.db.docs.get('attendance_corrections/e1_2026-12-04').data;
+    s.ok('a change keeps ONE document, appends the old state to edits and takes the new reason',r2.ok&&r2.mode==='update'&&d2.edits.length===1&&d2.edits[0].reason===REASON&&J(d2.edits[0].ops)===J([ADD_('19:00','out')])&&d2.reason==='Fixed the time again'&&d2.ops[0].time==='18:30');
+    const st=await a.F.hcorrSave('e1','2026-12-04',{type:'add_punch',ops:[ADD_('18:00','out')],reason:'Another change here'},{expectedEdits:0});
+    s.ok('a screen that saw 0 edits while the document has 1 is STALE: refused, nothing changed',st.ok===false&&st.code==='stale'&&a.db.docs.get('attendance_corrections/e1_2026-12-04').data.ops[0].time==='18:30');
+    const cr=await a.F.hcorrSave('e1','2026-12-05',OUT19(),{expectedEdits:3});
+    s.ok('a screen that saw an existing document that is gone (expectedEdits >= 0, no document) is stale too',cr.ok===false&&cr.code==='stale');
+    const fresh=await a.F.hcorrSave('e1','2026-12-08',{type:'day_present',ops:[],reason:REASON},{expectedEdits:-1});
+    s.ok('expectedEdits -1 means "I saw no document", and it creates',fresh.ok===true&&fresh.mode==='create');
+    // void
+    const vs=await a.F.hcorrSave('e1','2026-12-04',null,{mode:'void',voidReason:'short'});
+    s.ok('a void needs a reason of 10+ characters',vs.ok===false&&vs.code==='invalid'&&a.db.docs.get('attendance_corrections/e1_2026-12-04').data.status==='active');
+    const vo=await a.F.hcorrSave('e1','2026-12-04',null,{mode:'void',voidReason:'Entered on the wrong day'});
+    const d3=a.db.docs.get('attendance_corrections/e1_2026-12-04').data;
+    s.ok('a void keeps the document, marks it void and keeps the history (2 entries now)',vo.ok&&d3.status==='void'&&d3.edits.length===2&&d3.reason==='Entered on the wrong day');
+    const back=await R(a);
+    s.ok('after the void the day reads as the machine recorded it (the missing OUT is back)',back.byEmp.e1.missingOut===before.byEmp.e1.missingOut);
+    const nv=await A().F.hcorrSave('e1','2026-12-04',null,{mode:'void',voidReason:'Nothing to void here'});
+    s.ok('voiding a day with no correction is refused',nv.ok===false);
+    // validation
+    const bad=A();
+    const rs=await bad.F.hcorrSave('e1','2026-12-04',{type:'add_punch',ops:[ADD_('19:00','out')],reason:'short'});
+    s.ok('a reason under 10 characters is refused before anything is read',rs.ok===false&&rs.code==='invalid'&&bad.db.log.plain.length===0&&bad.db.log.writes.length===0);
+    const fu=await bad.F.hcorrSave('e1','2026-12-11',OUT19());
+    s.ok('a FUTURE day is refused (today is 10 Dec)',fu.ok===false&&fu.code==='invalid'&&ONLY_CORR(bad).length===0);
+    const td=await bad.F.hcorrSave('e1','2026-12-10',{type:'add_punch',ops:[ADD_('17:00','out')],reason:REASON});
+    s.ok('TODAY is allowed',td.ok===true);
+    const un=await bad.F.hcorrSave('e4','2026-12-04',OUT19());
+    s.ok('a person with no K40 id is refused (there is no attendance to correct)',un.ok===false&&un.code==='invalid'&&!bad.db.docs.has('attendance_corrections/e4_2026-12-04'),J([un.code,un.message]));
+    const nope=await bad.F.hcorrSave('zzz','2026-12-04',OUT19());
+    s.ok('an unknown person is refused',nope.ok===false&&nope.code==='missing');
+    // who may
+    for(const [label,sess,expect] of [['afnan',SC.OWNER,true],['mustafa',MUSTAFA,true],['ammar',{uid:'u2',name:'Owner Two',u:'ammar',role:'owner'},true],['arfat (a manager, not a corrector)',ARFAT,false],['a worker',WORKER,false]]){
+      const x=A({session:sess});
+      const rr=await x.F.hcorrSave('e1','2026-12-04',OUT19());
+      s.ok(label+(expect?' may':' may NOT')+' save',rr.ok===expect&&(expect||(rr.code==='forbidden'&&ONLY_CORR(x).length===0)),J([rr.ok,rr.code]));
+    }
+    // the rules refuse (not published): the message says what to do
+    const nr=A({allow:(op,pth)=>String(pth).indexOf('attendance_corrections')<0});
+    const rr=await nr.F.hcorrSave('e1','2026-12-04',OUT19());
+    s.ok('rules not published (a permission refusal): ok:false, code refused, the message says to publish firestore.rules, nothing stored',rr.ok===false&&rr.code==='refused'&&/firestore\.rules/.test(rr.message)&&!nr.db.docs.has('attendance_corrections/e1_2026-12-04'),J([rr.code,rr.message]));
+    // a second save while one is running
+    const bz=A();
+    const p1=bz.F.hcorrSave('e1','2026-12-04',OUT19());
+    const p2=bz.F.hcorrSave('e1','2026-12-04',OUT19());
+    const [q1,q2]=[await p1,await p2];
+    s.ok('two saves of one day at once: one runs, the other is "busy" (no double write)',[q1,q2].filter(x=>x.ok).length===1&&[q1,q2].some(x=>x.code==='busy')&&bz.db.log.txCommits===1);
+  }
+
+  s.section('PHASE 3: the OT note, the logging and the owner notice');
+  {
+    const logs=[];
+    const a=A({globals:{logActivity:async(t,d)=>{logs.push([t,d]);}}});
+    const r=await a.F.hcorrSave('e1','2026-12-04',{type:'add_punch',ops:[ADD_('20:30','out')],reason:REASON});
+    s.ok('the save is logged with who/what and the owners are told',r.ok&&logs.length===1&&/e1|Employee A/.test(logs[0][1])&&/2026-12-04/.test(logs[0][1])&&a.db.log.plain.some(w=>/^hrm_notifications\//.test(w.path))&&/Employee A/.test(J([...a.db.docs.entries()].filter(e=>/^hrm_notifications\//.test(e[0])).map(e=>e[1].data)))&&[...a.db.docs.entries()].filter(e=>/^hrm_notifications\//.test(e[0])).every(e=>e[1].data.forRole==='owner'),J([logs,a.db.log.plain]));
+    const emp=a.F.allEmployees.find(e=>e._id==='e1');
+    const raw=SC.buildDays(SC.SPEC)['2026-12-04']['101'];
+    const imp=a.F.hcorrOtImpact(emp,'2026-12-04',raw,{type:'add_punch',ops:[ADD_('20:30','out')],dayStatus:'none'});
+    s.ok('the impact preview says the day would compute overtime (display only): after > before',!!imp&&imp.after>imp.before,J(imp));
+    const u=A({globals:{logActivity:async()=>{throw new Error('log down');}}});
+    const r2=await u.F.hcorrSave('e1','2026-12-04',OUT19());
+    s.ok('a failing log or notice never undoes or fails the save',r2.ok===true&&u.db.docs.has('attendance_corrections/e1_2026-12-04'));
+  }
+
+  s.section('PHASE 3: the button and the screen');
+  {
+    const btn=sess=>A({session:sess}).F.hcorrHeadButtonHTML();
+    s.ok('the Corrections button is drawn for afnan, ammar and mustafa and for nobody else',/id="hcorr-open-btn"/.test(btn(SC.OWNER))&&/id="hcorr-open-btn"/.test(btn({uid:'u2',name:'x',u:'ammar',role:'owner'}))&&/id="hcorr-open-btn"/.test(btn(MUSTAFA))&&btn(ARFAT)===''&&btn(WORKER)==='');
+    const page=sess=>{try{return A({session:sess}).F.renderAttendancePage();}catch(e){return'ERR '+e.message;}};
+    const pg=page(SC.OWNER);
+    s.ok('the Attendance page head carries the button for an owner and not for a manager who is not a corrector',/hcorr-open-btn/.test(pg)&&!/hcorr-open-btn/.test(page(ARFAT))&&!/^ERR/.test(pg),pg.slice(0,80));
+    s.ok('with the correction module NOT loaded the page has no button and renders (the golden path)',!/hcorr-open-btn/.test(SC.mkApp().F.renderAttendancePage()));
+
+    // the screen, driven through its handlers
+    const evil='<img src=x onerror=alert(1)>';
+    const emps=SC.people();emps[0].name=evil;
+    const b=A({employees:emps,corrections:[CD('e1','2026-12-04','add_punch',[ADD_('19:00','out')],{reason:evil,byName:evil,edits:[{type:'add_punch',ops:[ADD_('18:00','out')],dayStatus:'none',reason:evil,status:'active',by:'afnan',byName:evil,at:5}]})],payslips:[SLIP('approved','2026-12-01','2026-12-15')]});
+    const kit=domkit.install(b.app.ctx);
+    b.F.hcorrOpen('e1','2026-12-04');
+    for(let i=0;i<8;i++)await new Promise(r=>setImmediate(r));
+    const back=kit.find('hcorr-modal-back');
+    const html=back?domkit.toHtml(back):'';
+    s.ok('the screen opens a dialog with the person and day picked',!!back&&!!kit.find('hcorr-emp')&&!!kit.find('hcorr-date')&&kit.find('hcorr-date').value==='2026-12-04',html.slice(0,200));
+    s.ok('it shows the machine\'s punches read-only, the existing correction and its history',!!kit.find('hcorr-orig')&&/09:00/.test(kit.find('hcorr-orig').textContent)&&!!kit.find('hcorr-current')&&/Before:/.test(kit.find('hcorr-current').textContent));
+    s.ok('hostile text (name, reason, by) is drawn as TEXT: no raw tag anywhere in the tree',html.indexOf('<img')<0&&html.indexOf('&lt;img')>=0,String(html.indexOf('<img')));
+    s.ok('the approved-payslip warning is shown and the save asks for the tick',!!kit.find('hcorr-slip-note')&&/APPROVED/.test(kit.find('hcorr-slip-note').textContent)&&!!kit.find('hcorr-confirm'));
+    s.ok('the overtime note is only about what the day computes and says nothing is paid',(()=>{const h=kit.find('hcorr-ot');return !h||!h.textContent||/Nothing is paid/.test(h.textContent);})());
+    // a paid day shows the block and offers no save
+    const c=A({payslips:[SLIP('paid','2026-12-01','2026-12-15')]});
+    const kit2=domkit.install(c.app.ctx);
+    c.F.hcorrOpen('e1','2026-12-04');
+    for(let i=0;i<8;i++)await new Promise(r=>setImmediate(r));
+    s.ok('a day inside a PAID payslip: the block is shown, there is no save button and no form',/PAID/.test((kit2.find('hcorr-slip-note')||{textContent:''}).textContent)&&!kit2.find('hcorr-save-btn')&&!kit2.find('hcorr-form'));
+    c.F.hcorrClose();
+    s.ok('Close removes the dialog',!kit2.find('hcorr-modal-back'));
+    // driven through the screen: type, reason, Save, then Void
+    const e=A();const k=domkit.install(e.app.ctx);
+    e.F.hcorrOpen('e1','2026-12-04');
+    for(let i=0;i<8;i++)await new Promise(r=>setImmediate(r));
+    const out=k.find('hcorr-out'),rea=k.find('hcorr-reason');
+    out.value='19:00';k.dispatch(out,'change');rea.value=REASON;k.dispatch(rea,'input');
+    k.click(k.find('hcorr-save-btn'));
+    for(let i=0;i<12;i++)await new Promise(r=>setImmediate(r));
+    s.ok('Save on the screen writes the correction and says so',e.db.docs.has('attendance_corrections/e1_2026-12-04')&&/corrected/i.test((k.find('hcorr-msg')||{textContent:''}).textContent),(k.find('hcorr-msg')||{textContent:'?'}).textContent);
+    s.ok('and the dialog now shows the stored correction with its history empty',!!k.find('hcorr-current')&&!!k.find('hcorr-void-btn'));
+    const vr=k.find('hcorr-void-reason');vr.value='Entered on the wrong day';k.dispatch(vr,'input');
+    k.click(k.find('hcorr-void-btn'));
+    for(let i=0;i<12;i++)await new Promise(r=>setImmediate(r));
+    s.ok('Void on the screen voids it (status void, kept)',e.db.docs.get('attendance_corrections/e1_2026-12-04').data.status==='void');
+    // a second saver changed it under an open screen: stale
+    const f=A({corrections:[CD('e1','2026-12-04','add_punch',[ADD_('19:00','out')])]});const k2=domkit.install(f.app.ctx);
+    f.F.hcorrOpen('e1','2026-12-04');
+    for(let i=0;i<8;i++)await new Promise(r=>setImmediate(r));
+    const cur=f.db.docs.get('attendance_corrections/e1_2026-12-04');cur.data.edits=[{type:'add_punch',ops:[],dayStatus:'none',reason:'earlier state here',status:'active',by:'afnan',byName:'A',at:1}];cur.v++;
+    const o2=k2.find('hcorr-out'),r2=k2.find('hcorr-reason');o2.value='18:00';k2.dispatch(o2,'change');r2.value=REASON;k2.dispatch(r2,'input');
+    k2.click(k2.find('hcorr-save-btn'));
+    for(let i=0;i<12;i++)await new Promise(r=>setImmediate(r));
+    s.ok('a document changed by someone else while the screen was open is refused as stale, the message is shown, the stored one is untouched',/changed by someone else/.test((k2.find('hcorr-msg')||{textContent:''}).textContent)&&f.db.docs.get('attendance_corrections/e1_2026-12-04').data.edits.length===1&&f.db.docs.get('attendance_corrections/e1_2026-12-04').data.ops[0].time==='19:00');
+    // a non-corrector cannot open it
+    const d=A({session:ARFAT});const kit3=domkit.install(d.app.ctx);
+    d.F.hcorrOpen('e1','2026-12-04');
+    s.ok('a non-corrector who calls hcorrOpen gets a toast and no dialog',!kit3.find('hcorr-modal-back')&&d.toasts.length>0);
+  }
+
   return s;
 };
