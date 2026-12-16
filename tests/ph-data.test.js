@@ -674,7 +674,7 @@ module.exports=async function(){
     for(const u of ['afnan','ammar','mustafa'])s.eq(u+': QC ops (a manager), not the floor list',J(who(u)),J([false,true,true,true]));
     for(const u of ['uzaib','raees','umair','arfat','claude','','FAIZAN','faizan ',null])s.eq('not QC ops: '+J(u),J(who(u).slice(0,2)),J([false,false]));
     const recon=funcBody('phqcReconShapeOk'),lock=funcBody('phqcLockOk'),ov=funcBody('phqcOverrideOk'),lotc=funcBody('phqcLotCreateOk'),lotv=funcBody('phqcLotVoidOk');
-    s.eq('po_qc_recon keys (hasOnly) = PHQC_RECON_FIELDS',J(nth(recon,0).slice().sort()),J(L('PHQC_RECON_FIELDS').sort()));
+    s.eq('po_qc_recon keys (hasOnly) = PHQC_RECON_FIELDS + PHQC_RECON_OPTIONAL (QC Department Phase 0: tolPct, tolBasis)',J(nth(recon,0).slice().sort()),J(L('PHQC_RECON_FIELDS').concat(L('PHQC_RECON_OPTIONAL')).sort()));
     s.eq('… and every one is required (hasAll)',J((/hasAll\(\[([^\]]*)\]\)/.exec(recon)||[0,''])[1].split(',').map(x=>x.trim().replace(/'/g,'')).filter(Boolean).sort()),J(L('PHQC_RECON_FIELDS').sort()));
     s.eq('cutLock keys = PHQC_LOCK_FIELDS',J(nth(lock,0).slice().sort()),J(L('PHQC_LOCK_FIELDS').sort()));
     s.eq('cutLock sources = PHQC_LOCK_SOURCES',J(inList(lock,/source in \[([^\]]*)\]/).sort()),J(L('PHQC_LOCK_SOURCES').sort()));
@@ -682,7 +682,8 @@ module.exports=async function(){
     s.eq('override row keys = PHQC_OVERRIDE_FIELDS',J(nth(ov,0).slice().sort()),J(L('PHQC_OVERRIDE_FIELDS').sort()));
     s.eq('close causes = PHQC_CLOSE_CAUSES',J(inList(ov,/get\('cause', ''\) in \[([^\]]*)\]/).sort()),J(L('PHQC_CLOSE_CAUSES').sort()));
     s.eq('the override kinds the rules accept (phqcOneMore calls) = PHQC_OVERRIDE_KINDS',J([...new Set([...RULES.matchAll(/phqcOneMore\(d, r, '([a-z_]+)'\)/g)].map(m=>m[1]))].sort()),J(L('PHQC_OVERRIDE_KINDS').sort()));
-    s.eq('po_qc_lots create keys = PHQC_LOT_FIELDS',J(nth(lotc,0).slice().sort()),J(L('PHQC_LOT_FIELDS').sort()));
+    s.eq('po_qc_lots create keys (hasOnly) = PHQC_LOT_FIELDS + PHQC_LOT_OPTIONAL (QC Department Phase 0: bundles)',J(nth(lotc,0).slice().sort()),J(L('PHQC_LOT_FIELDS').concat(L('PHQC_LOT_OPTIONAL')).sort()));
+    s.eq('… and every required one is hasAll (the optional ones are not)',J((/hasAll\(\[([^\]]*)\]\)/.exec(lotc)||[0,''])[1].split(',').map(x=>x.trim().replace(/'/g,'')).filter(Boolean).sort()),J(L('PHQC_LOT_FIELDS').sort()));
     s.eq('lot sources = PHQC_LOT_SOURCES',J(inList(lotc,/d\.src in \[([^\]]*)\]/).sort()),J(L('PHQC_LOT_SOURCES').sort()));
     s.eq('lot void keys = PHQC_LOT_VOID_FIELDS',J(nth(lotv,0).slice().sort()),J(L('PHQC_LOT_VOID_FIELDS').sort()));
     s.ok('the lot id pattern is written the same in JS and in the rules ('+a.run('PHQC_LOT_ID_RE.source')+')',RULES.indexOf("'"+a.run('PHQC_LOT_ID_RE.source')+"'")>-1);

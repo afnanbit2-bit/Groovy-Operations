@@ -1005,6 +1005,98 @@ async function t(name,fn){
     await assertSucceeds(updateDoc(doc(as(RAEES),'pos',QPO),{note:'classic'}));
     await assertFails(setDoc(doc(as(RAEES),'pos',QPO,'history',String(NOW)+'-rr11'),{at:NOW,by:'raees',byName:'Raees',type:'qc_closed',from:'',to:'',reason:'',data:{}}));});
 
+  /* ═══ QC Department phases 0 and 1 (16 Dec 2026): flow:2 make-live lands at qc, the total-basis recon, bundles on a lot, the QC stamps on pos ═══ */
+  console.log('qc department (flow:2): tolPct / tolBasis on the recon, lot bundles, qcStartedAt etc. on pos, the receiving-started history row');
+  const F2LIVE=()=>({flow:2,cutEntry:{rev:2,committedAt:NOW,committedBy:'uzaib',passId:'GP-500'},liveAt:NOW,liveBy:'uzaib'});
+  const qSeedF2=over=>qSeedPo(Object.assign(F2LIVE(),over||{}));
+  const TOT={tolPct:2,tolBasis:'total'};
+  for(const w of [FAIZAN,AFNAN,MUSTAFA])
+    await t('QC dept: '+w.u+' runs a flow:2 PO end to end with the app\'s writers: start receiving, lot (recon with tolPct 2 / total), close within the total tolerance completes the PO',async()=>{await reset();await qSeedF2({currentStage:'bundling',qty:120});
+      const sr=await call(w,'phQcStartReceiving("'+QPO+'",{now:'+nx()+',rand:"sr11"})');if(!sr.ok||sr.already)throw new Error('start '+qq(sr));
+      const p0=await read('pos/'+QPO);if(p0.currentStage!=='qc'||p0.qcStartedBy!==w.u||!(p0.qcStartedAt>0))throw new Error('pos '+qq(p0));
+      const again=await call(w,'phQcStartReceiving("'+QPO+'",{now:'+nx()+',rand:"sr12"})');if(!again.ok||!again.already)throw new Error('again '+qq(again));
+      const a1=await call(w,'phQcAddLot("'+QPO+'",{sizes:{S:20,M:39,L:40,XL:20},bundles:[{id:"B-0001",size:"M",qty:39}]},{expectedRev:0,now:'+nx()+',rand:"aa11"})');if(!a1.ok)throw new Error('lot '+qq(a1));
+      const rc=await read('po_qc_recon/'+QPO);if(rc.tolPct!==2||rc.tolBasis!=='total')throw new Error('recon '+qq(rc));
+      const lot=await read('po_qc_lots/'+a1.lotId);if(qq(lot.bundles)!==qq([{id:'B-0001',size:'M',qty:39}]))throw new Error('lot '+qq(lot));
+      const c=await call(w,'phQcClose("'+QPO+'",{expectedRev:1,now:'+nx()+'})');if(!c.ok||c.action!=='close'||!c.classic||c.classic.written!==true)throw new Error('close '+qq(c));
+      const p2=await read('pos/'+QPO);if(p2.currentStage!=='completed'||p2.stages.qc.done!==true||p2.qcReconClosedBy!==w.u||p2.poStatus!=='in_production')throw new Error('pos '+qq(p2));
+      const d=await read('po_qc_recon/'+QPO);if(d.status!=='closed'||d.closeVerdict.tolBasis!=='total'||d.closeVerdict.state!=='within')throw new Error('recon '+qq(d));
+      const h=await qHist();if(!h.some(x=>x.type==='qc_receiving_started'))throw new Error('no history row '+qq(h.map(x=>x.type)));});
+  await t('QC dept: an OWNER reopens a completed flow:2 PO with the app\'s writer: the PO returns to qc (stage, stages.qc.done false, qcReopenedAt/By)',async()=>{await reset();await qSeedF2({qty:120});
+    const a1=await call(FAIZAN,'phQcAddLot("'+QPO+'",{sizes:{S:20,M:40,L:40,XL:20}},{expectedRev:0,now:'+nx()+',rand:"ab11"})');if(!a1.ok)throw new Error(qq(a1));
+    const c=await call(FAIZAN,'phQcClose("'+QPO+'",{expectedRev:1,now:'+nx()+'})');if(!c.ok)throw new Error('close '+qq(c));
+    const rf=await call(MUSTAFA,'phQcReopen("'+QPO+'",{expectedRev:2,reason:"recount the rack",now:'+nx()+'})');if(rf.ok||rf.code!=='forbidden')throw new Error('manager '+qq(rf));
+    const ro=await call(AFNAN,'phQcReopen("'+QPO+'",{expectedRev:2,reason:"recount the rack",now:'+nx()+'})');if(!ro.ok)throw new Error('owner '+qq(ro));
+    const p=await read('pos/'+QPO);if(p.currentStage!=='qc'||p.stages.qc.done!==false||p.qcReopenedBy!=='afnan')throw new Error('pos '+qq(p));});
+  await t('QC dept: a short flow:2 PO is closed by a MANAGER only with a reason (the writer), and completes the PO',async()=>{await reset();await qSeedF2({qty:30,cutQty:{S:15,M:15}});
+    await seed('pos/'+QPO,Object.assign(await read('pos/'+QPO),{}));
+    const a1=await call(FAIZAN,'phQcAddLot("'+QPO+'",{sizes:{S:14,M:15}},{expectedRev:0,now:'+nx()+',rand:"ac11"})');if(!a1.ok)throw new Error(qq(a1));
+    const f=await call(FAIZAN,'phQcClose("'+QPO+'",{expectedRev:1,now:'+nx()+',reason:"lost one piece in the line",cause:"lost_in_line"})');if(f.ok||f.code!=='forbidden')throw new Error('floor '+qq(f));
+    const m=await call(MUSTAFA,'phQcClose("'+QPO+'",{expectedRev:1,now:'+nx()+',reason:"lost one piece in the line",cause:"lost_in_line"})');if(!m.ok||m.action!=='close_short')throw new Error('manager '+qq(m));
+    const p=await read('pos/'+QPO);if(p.currentStage!=='completed')throw new Error(qq(p));});
+  // raw recon create: the optional fields
+  const qCreate=(w,over,poOver)=>setDoc(doc(as(w),'po_qc_recon',QPO),qRec(w,over));
+  await t('QC dept: a recon with tolPct 2 / tolBasis total is created by Faizan and the managers on a flow:2 PO',async()=>{
+    for(const w of [FAIZAN,AFNAN,MUSTAFA]){await reset();await qSeedF2();await assertSucceeds(qCreate(w,TOT));}});
+  await t('QC dept: tolBasis total on a LEGACY PO (no flow key) is refused; the same recon without the fields is accepted (unchanged)',async()=>{await reset();await qSeedPo();
+    await assertFails(qCreate(FAIZAN,TOT));await assertSucceeds(qCreate(FAIZAN,{}));});
+  await t('QC dept: tolBasis \'size\' (any PO), both-or-neither, tolPct bounds and unknown values',async()=>{
+    await reset();await qSeedPo();await assertSucceeds(qCreate(FAIZAN,{tolPct:2,tolBasis:'size'}));
+    for(const over of [{tolBasis:'total'},{tolPct:2},{tolPct:11,tolBasis:'total'},{tolPct:-1,tolBasis:'total'},{tolPct:'2',tolBasis:'total'},{tolPct:2,tolBasis:'half'},{tolPct:2,tolBasis:'total',extra:1}]){
+      await reset();await qSeedF2();await assertFails(qCreate(FAIZAN,over));}
+    await reset();await qSeedF2();await assertSucceeds(qCreate(FAIZAN,{tolPct:0,tolBasis:'total'}));});
+  await t('QC dept: Arfat, Kashif, Raees, Umair, QA and signed-out cannot create a recon (with or without the new fields)',async()=>{await reset();await qSeedF2();
+    for(const w of [ARFAT,UZAIB,RAEES,UMAIR,QA])for(const o of [TOT,{}])await assertFails(qCreate(w,o));
+    await assertFails(setDoc(doc(as('anon'),'po_qc_recon',QPO),qRec(FAIZAN,TOT)));});
+  await t('QC dept: tolPct / tolBasis can never be changed after create (a lot step, a close, a relock)',async()=>{await reset();await qSeedF2();await seed('po_qc_recon/'+QPO,qRec(FAIZAN,TOT));
+    await assertFails(qUpd(FAIZAN,{lotCount:1,lastLotAt:NOW+5,tolPct:5}));
+    await assertFails(qUpd(FAIZAN,{lotCount:1,lastLotAt:NOW+5,tolBasis:'size'}));
+    await assertFails(qUpd(FAIZAN,{status:'closed',closedAt:NOW+5,closedBy:'faizan',closedByName:'Faizan',closeVerdict:Object.assign(qVerdict('ready','within'),{tolBasis:'total'}),tolPct:9}));});
+  await t('QC dept: closing a total-basis recon needs the basis on the verdict snapshot; an older recon does not',async()=>{
+    const cl=(v)=>({status:'closed',closedAt:NOW+5,closedBy:'faizan',closedByName:'Faizan',closeVerdict:v});
+    await reset();await qSeedF2();await seed('po_qc_recon/'+QPO,qRec(FAIZAN,TOT));
+    await assertFails(qUpd(FAIZAN,cl(qVerdict('ready','within'))));
+    await assertSucceeds(qUpd(FAIZAN,cl(Object.assign(qVerdict('ready','within'),{tolBasis:'total',tolPct:2}))));
+    await reset();await qSeedPo();await seed('po_qc_recon/'+QPO,qRec(FAIZAN,{}));await assertSucceeds(qUpd(FAIZAN,cl(qVerdict('ready','within'))));});
+  // lots: the optional bundles list
+  await t('QC dept: a lot may carry up to 60 bundles (a list); 61, a string and a map are refused; the lot without them is unchanged',async()=>{
+    const mkB=n=>new Array(n).fill(0).map((_,i)=>({id:'B-'+i,size:'S',qty:1}));
+    const ops=(lot)=>[['set','po_qc_lots/'+qLotId(1),lot],['set','po_qc_recon/'+QPO,qRec(FAIZAN,Object.assign({lotCount:1,lastLotAt:NOW},TOT))]];
+    await reset();await qSeedF2();await assertSucceeds(qBatch(FAIZAN,ops(qLot(FAIZAN,{seq:1,bundles:mkB(60)}))));
+    await reset();await qSeedF2();await assertSucceeds(qBatch(FAIZAN,ops(qLot(FAIZAN,{seq:1}))));
+    for(const b of [mkB(61),'B-1',{id:'B-1'}]){await reset();await qSeedF2();await assertFails(qBatch(FAIZAN,ops(qLot(FAIZAN,{seq:1,bundles:b}))));}
+    await reset();await qSeedF2();await assertFails(qBatch(FAIZAN,ops(qLot(FAIZAN,{seq:1,notbundles:[]}))));});
+  // the receiving-started history row
+  const hrow=(w,type,id)=>setDoc(doc(as(w),'pos',QPO,'history',id||String(NOW+7)+'-hr01'),{at:NOW+7,by:w.u,byName:w.name,type:type,from:'live',to:'qc',reason:'',data:{}});
+  await t('QC dept: Faizan may write a qc_receiving_started history row; not any other type; Arfat, Raees, Umair and QA may not write it (Kashif is in isProdOps() and already writes any history type: unchanged)',async()=>{await reset();await qSeedF2();
+    await assertSucceeds(hrow(FAIZAN,'qc_receiving_started'));
+    for(const ty of ['po_live','qc_reopened','po_created','qc_receiving_stopped'])await assertFails(hrow(FAIZAN,ty,String(NOW+8)+'-hr02'));
+    for(const w of [ARFAT,RAEES,UMAIR,QA])await assertFails(hrow(w,'qc_receiving_started',String(NOW+9)+'-hr03'));
+    await assertFails(setDoc(doc(as('anon'),'pos',QPO,'history',String(NOW+9)+'-hr04'),{at:NOW+7,by:'faizan',byName:'F',type:'qc_receiving_started',from:'',to:'',reason:'',data:{}}));});
+  // the QC stamps on pos
+  await t('QC dept: the QC stamps (qcStartedAt/By, qcReopenedAt/By, qcReconClosedAt/By) are written on a LIVE flow:2 PO by the QC roles and managers',async()=>{
+    for(const w of [FAIZAN,AFNAN,MUSTAFA]){await reset();await qSeedF2();
+      await assertSucceeds(updateDoc(doc(as(w),'pos',QPO),{qcStartedAt:NOW,qcStartedBy:w.u}));
+      await assertSucceeds(updateDoc(doc(as(w),'pos',QPO),{qcReconClosedAt:NOW,qcReconClosedBy:w.u,currentStage:'completed'}));
+      await assertSucceeds(updateDoc(doc(as(w),'pos',QPO),{qcReopenedAt:NOW,qcReopenedBy:w.u,currentStage:'qc'}));}});
+  await t('QC dept: nobody (QC roles, managers, Arfat) writes a QC stamp on a flow:2 PO that is NOT live (draft or in progress), nor creates a draft carrying one',async()=>{
+    const draft={id:QPO,flow:2,poStatus:'reserved',qty:100};
+    const prog={id:QPO,flow:2,poStatus:'in_production',currentStage:'cutting',qty:100,releasedAt:NOW,entryStartedAt:NOW,entryStartedBy:'uzaib',cutEntry:{rev:1,updatedBy:'uzaib'},stages:{cutting:{done:false}}};
+    for(const base of [draft,prog])for(const w of [FAIZAN,AFNAN,MUSTAFA,ARFAT])for(const k of ['qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']){
+      await reset();await seed('pos/'+QPO,base);await assertFails(updateDoc(doc(as(w),'pos',QPO),{[k]:k.endsWith('At')?NOW:'faizan'}));}
+    await reset();await assertFails(setDoc(doc(as(AFNAN),'pos',QPO),Object.assign({id:QPO,flow:2,poStatus:'reserved',qty:100},{qcStartedAt:NOW})));});
+  await t('QC dept: the classic QC stamps on a LEGACY PO are unchanged (any signed-in classic writer, as before)',async()=>{await reset();await qSeedPo();
+    await assertSucceeds(updateDoc(doc(as(FAIZAN),'pos',QPO),{qcReconClosedAt:NOW,qcReconClosedBy:'faizan'}));});
+  // make-live may land at qc (and, transitionally, at bundling)
+  const MLIVE=(stage)=>({currentStage:stage,cutQty:{S:50,M:50},cutBySize:{S:50,M:50},cutBy:'Kashif',cutAt:new Date().toISOString(),cutDate:'2026-12-15',bundleIds:['B-0001'],totalWeight:30,avgPerUnit:'300g',
+    'stages.cutting.done':true,'stages.cutting.doneAt':new Date().toISOString(),'stages.cutting.doneBy':'Kashif',totalRoll:'3',fabricConsumed:{kg:30},
+    'cutEntry.committedAt':NOW,'cutEntry.committedBy':'uzaib','cutEntry.passId':'GP-500','cutEntry.committedRev':2,cutMaster:'Alam',liveAt:NOW,liveBy:'uzaib'});
+  const inProg=()=>seed('pos/'+QPO,{id:QPO,flow:2,poStatus:'in_production',currentStage:'cutting',qty:100,releasedAt:NOW,entryStartedAt:NOW,entryStartedBy:'uzaib',cutEntry:{rev:2,sizes:{S:50,M:50},master:'Alam',rolls:[],updatedAt:NOW,updatedBy:'uzaib'},stages:{cutting:{done:false},bundling:{done:false}}});
+  await t('QC dept (Phase 0a): Kashif makes a PO live landing at qc, and (transitional, an older cached client) at bundling; any other stage is refused; nobody else may',async()=>{
+    for(const st of ['qc','bundling']){await reset();await inProg();await assertSucceeds(updateDoc(doc(as(UZAIB),'pos',QPO),MLIVE(st)));}
+    for(const st of ['stitching','printing','washing','completed','cutting']){await reset();await inProg();await assertFails(updateDoc(doc(as(UZAIB),'pos',QPO),MLIVE(st)));}
+    for(const w of [FAIZAN,AFNAN,MUSTAFA,ARFAT,RAEES,QA]){await reset();await inProg();await assertFails(updateDoc(doc(as(w),'pos',QPO),MLIVE('qc')));}});
+
   await env.cleanup();
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail?1:0);

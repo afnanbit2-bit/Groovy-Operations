@@ -814,6 +814,10 @@ async function phMarkNotesOf(poId,opts){
    firestore.rules mirrors every list and the transition table; tests/ph-data.test.js holds them equal. */
 const PHQC_RECON_STATUSES=Object.freeze(['locked','closed','reopened']);
 const PHQC_RECON_FIELDS=Object.freeze(['poId','status','rev','cutLock','lotCount','voidCount','lastLotAt','overrides','legacyIds','closedAt','closedBy','closedByName','closeVerdict','createdAt','createdBy','updatedAt','updatedBy','updatedByName']);
+// OPTIONAL recon keys (QC Department Phase 0): tolPct / tolBasis, written together at create for a flow:2 PO only (rules: hasOnly = FIELDS + OPTIONAL, hasAll = FIELDS).
+const PHQC_RECON_OPTIONAL=Object.freeze(['tolPct','tolBasis']);
+const PHQC_LOT_OPTIONAL=Object.freeze(['bundles']);   // optional per-lot [{id,size,qty}], at most PHQC_LOT_BUNDLES_MAX
+const PHQC_LOT_BUNDLES_MAX=60;
 const PHQC_LOCK_FIELDS=Object.freeze(['sizes','total','cutAt','cutBy','lockedAt','lockedBy','source']);
 const PHQC_LOCK_SOURCES=Object.freeze(['first_lot','manual','relock']);
 const PHQC_OVERRIDE_FIELDS=Object.freeze(['kind','at','by','byName','reason','cause','before','after']);
@@ -823,7 +827,7 @@ const PHQC_LOT_FIELDS=Object.freeze(['poId','seq','sizes','total','day','note','
 const PHQC_LOT_SOURCES=Object.freeze(['qc','legacy']);
 const PHQC_LOT_VOID_FIELDS=Object.freeze(['status','voidedAt','voidedBy','voidReason']);
 // The history row types the QC floor (Faizan) may write; managers already write any type (isProdOps()).
-const PHQC_FLOOR_HIST_TYPES=Object.freeze(['qc_lot_added','qc_lot_voided','qc_cut_locked','qc_closed']);
+const PHQC_FLOOR_HIST_TYPES=Object.freeze(['qc_lot_added','qc_lot_voided','qc_cut_locked','qc_closed','qc_receiving_started']);
 const PHQC_OVERRIDES_MAX=20,PHQC_LEGACY_IDS_MAX=2000,PHQC_NOTE_MAX=200,PHQC_REASON_MIN=5,PHQC_VOID_REASON_MIN=3;
 const PHQC_VOID_WINDOW_MS=86400000;              // Faizan voids his OWN lot within 24 h; a manager any time
 const PHQC_LOT_ID_RE=/^PO-[0-9]{3,}-[0-9]{13}-[A-Za-z0-9]{4}$/;
@@ -889,9 +893,29 @@ function phQcBuildLock(po,ctx,source){
 // A NEW reconciliation document (status locked). extra: {lotCount, lastLotAt, legacyIds}.
 function phQcBuildRecon(poId,lock,ctx,extra){
   const now=_phNowOf(ctx),x=extra||{};
-  return{poId:poId,status:'locked',rev:1,cutLock:lock,lotCount:x.lotCount||0,voidCount:0,lastLotAt:x.lastLotAt||0,overrides:[],
+  return Object.assign({poId:poId,status:'locked',rev:1,cutLock:lock,lotCount:x.lotCount||0,voidCount:0,lastLotAt:x.lastLotAt||0,overrides:[],
     legacyIds:Array.isArray(x.legacyIds)?x.legacyIds.slice():[],closedAt:0,closedBy:'',closedByName:'',closeVerdict:null,
-    createdAt:now,createdBy:ctx.u,updatedAt:now,updatedBy:ctx.u,updatedByName:_phStr(ctx.name||ctx.u,60)};
+    createdAt:now,createdBy:ctx.u,updatedAt:now,updatedBy:ctx.u,updatedByName:_phStr(ctx.name||ctx.u,60)}
+    // QC Department Phase 1: a flow:2 PO's recon carries its basis (2 % of the PO total, none under 40 units); other recons carry neither key.
+    ,x.tolBasis==='total'?{tolPct:typeof x.tolPct==='number'?x.tolPct:PHQC_TOL_PCT,tolBasis:'total'}:null);
+}
+// The tolerance fields a NEW recon gets for this PO: flow:2 -> total basis, anything else -> {} (the old per-size rule).
+function phQcTolFor(po){return _phIsObj(po)&&po.flow===2?{tolPct:PHQC_TOL_PCT,tolBasis:'total'}:{};}
+// An optional lot `bundles` list -> {bundles} (cleaned: id up to 40 chars, size, whole qty >= 1; at most 60) | {error} | {} when absent.
+function phQcCleanBundles(list){
+  if(list===undefined||list===null)return{};
+  if(!Array.isArray(list))return{error:'The bundles of a lot must be a list.'};
+  if(list.length>PHQC_LOT_BUNDLES_MAX)return{error:'A lot lists at most '+PHQC_LOT_BUNDLES_MAX+' bundles.'};
+  const out=[];
+  for(let i=0;i<list.length;i++){
+    const b=list[i];
+    if(!_phIsObj(b))return{error:'Bundle '+(i+1)+' is not a bundle.'};
+    const id=_phStr(b.id,40),size=_phStr(b.size,20),q=b.qty;
+    if(!id||!size)return{error:'Bundle '+(i+1)+' needs an id and a size.'};
+    if(typeof q!=='number'||!isFinite(q)||Math.floor(q)!==q||q<1||q>100000)return{error:'Bundle '+id+': the quantity must be a whole number of at least 1.'};
+    out.push({id:id,size:size,qty:q});
+  }
+  return out.length?{bundles:out}:{};
 }
 // A lot id: the PO id, 13-digit ms and 4 characters. null when the clock is not 13 digits.
 function phQcLotId(poId,now,rand){const h=phHistoryRowId(now,rand);return h&&PH_PO_ID_RE.test(String(poId))?poId+'-'+h:null;}
@@ -911,8 +935,8 @@ function phQcBuildLot(poId,seq,sizes,total,ctx,o){
   const x=o||{};
   const id=phQcLotId(poId,_phNowOf(ctx),ctx.rand);
   if(!id)return{error:'The clock does not give a 13-digit time, so a lot id cannot be made.'};
-  return{id:id,data:{poId:poId,seq:seq,sizes:sizes,total:total,day:x.day,note:_phStr(x.note,PHQC_NOTE_MAX),at:_phNowOf(ctx),by:ctx.u,
-    byName:_phStr(ctx.name||ctx.u,60),status:'live',src:PHQC_LOT_SOURCES.indexOf(x.src)>-1?x.src:'qc'}};
+  return{id:id,data:Object.assign({poId:poId,seq:seq,sizes:sizes,total:total,day:x.day,note:_phStr(x.note,PHQC_NOTE_MAX),at:_phNowOf(ctx),by:ctx.u,
+    byName:_phStr(ctx.name||ctx.u,60),status:'live',src:PHQC_LOT_SOURCES.indexOf(x.src)>-1?x.src:'qc'},x.bundles&&x.bundles.length?{bundles:x.bundles}:{})};
 }
 // An overrides row (relock / close_short / reopen). before/after are size maps (relock only); cause: close_short only.
 function phQcBuildOverride(kind,reason,ctx,extra){
@@ -983,7 +1007,7 @@ async function phQcLockCut(poId,opts){
         const lk=phQcBuildLock(po,ctx,'manual');
         if(lk.error)throw _phRefuse('refused',lk.error);
         const m=phQcMoveProblem('','locked','lock',a.u);if(m)throw _phRefuse('forbidden',m);
-        saved=phQcBuildRecon(poId,lk.lock,ctx,{lotCount:0});
+        saved=phQcBuildRecon(poId,lk.lock,ctx,Object.assign({lotCount:0},phQcTolFor(po)));
         tx.set(rref,saved);
         tx.set(doc(db,'pos',poId,'history',h.id),Object.assign({},h.data,{data:{total:lk.lock.total,sizes:lk.lock.sizes}}));
       });

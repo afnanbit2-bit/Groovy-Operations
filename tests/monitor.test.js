@@ -124,7 +124,8 @@ module.exports=async function(){
       'QC PO closed with shortfall':'edit',
       'QC cut relocked':'edit',
       'QC PO reopened':'edit',
-      'QC legacy receipts adopted':'create'
+      'QC legacy receipts adopted':'create',
+      'QC receiving started':'create'   // QC Department Phase 1
     };
     Object.keys(want).forEach(v=>s.eq('"'+v+'" -> '+want[v],cat(v),want[v]));
     // The patterns are anchored to the QC verbs. Generic words would have
@@ -143,7 +144,7 @@ module.exports=async function(){
     // The QC person: removals and overrides only.
     ['QC lot voided','QC PO closed with shortfall','QC cut relocked','QC PO reopened']
       .forEach(act=>s.eq('faizan "'+act+'" is flagged',w({u:'faizan',user:'Faizan',action:act}),true));
-    ['QC lot received','QC cut locked','QC PO closed','QC legacy receipts adopted']
+    ['QC lot received','QC cut locked','QC PO closed','QC legacy receipts adopted','QC receiving started']
       .forEach(act=>s.eq('faizan "'+act+'" is NOT flagged',w({u:'faizan',user:'Faizan',action:act}),false));
     s.eq('faizan\'s other work is not flagged',w({u:'faizan',user:'Faizan',action:'Packing receipt'}),false);
     // One shared action set (the existing design): a watched person is flagged on ANY listed action. Faizan cannot
@@ -265,9 +266,10 @@ module.exports=async function(){
       'QC PO closed with shortfall':['edit',true],
       'QC cut relocked':['edit',true],
       'QC PO reopened':['edit',true],
-      'QC legacy receipts adopted':['create',false]
+      'QC legacy receipts adopted':['create',false],
+      'QC receiving started':['create',false]   // QC Department Phase 1
     };
-    s.eq('the writers log exactly the eight QC verbs',J(Array.from(logged).sort()),J(Object.keys(want).sort()));
+    s.eq('the writers log exactly the nine QC verbs (eight, plus QC receiving started)',J(Array.from(logged).sort()),J(Object.keys(want).sort()));
     const cat=x=>a.run('_monitorCategorize('+J(x)+').key');
     const w=x=>a.run('_monitorIsWatched('+J({u:'faizan',user:'Faizan',action:x})+')');
     Array.from(logged).forEach(v=>{

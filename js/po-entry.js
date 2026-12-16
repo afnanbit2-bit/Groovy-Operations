@@ -10,7 +10,7 @@
    clock (phEntryDue). While a PO is in progress its rolls are HELD for it (engine reserve, strict). Nothing else is written to
    stock until the PO goes live: 'Data complete: make PO live' is ONE transaction that mints the gate pass (fabIssueCommit,
    rolls must be held for exactly this PO), records the cut (poCutTxPlan, the same code the legacy cutting screen uses, so the
-   70-130 % gate and the manager's override apply unchanged), makes the bundles, moves the PO to bundling and appends the
+   70-130 % gate and the manager's override apply unchanged), makes the bundles, moves the PO to QC (currentStage 'qc', QC Department Phase 1; it was 'bundling') and appends the
    `po_live` history row. A manager's hold (po_marks) blocks make-live; it never stops typing and never pauses the clock.
 
    Names: poe* / _poe* / POE_* / .poe-. Classic script; the pure half (poeEntryClean, poeCheck, ...) has a guarded
@@ -378,7 +378,7 @@ function _poeBlockedText(b,po){
 }
 /**
  * 'Data complete: make PO live'. Kashif only. ONE transaction: the gate pass (number minted inside it, every roll must be held for
- * exactly this PO), the roll takes, the cut, the bundles and their counter, the PO's move to bundling and the po_live history row.
+ * exactly this PO), the roll takes, the cut, the bundles and their counter, the PO's move to QC and the po_live history row.
  * Refused, with nothing written and no number spent, when: the data is incomplete, a manager's hold is on, the cut is outside the
  * gate and no variance is approved, a roll is gone or no longer held for this PO, a roll's weight changed, or anyone saved the entry
  * since expectedRev.
@@ -429,7 +429,7 @@ async function poeMakeLive(poId,o){
           if(Math.abs((x.weight||0)-r.weight)>POE_WEIGHT_EPS)throw _poeErr('weight','Roll '+r.rollCode+' now weighs '+x.weight+', not '+r.weight+' (it changed after the entry was typed). Open the entry, pick the roll again and save. Nothing was changed.',{rollCodes:[r.rollCode]});
         }
       }
-      const cp=await poCutTxPlan(tx,{fbKey:poId,po:{id:l2.id||poId},actual:plan.actual,pend:plan.pend,cutWt:plan.fabQty,cutRolls:String(plan.rollCodes.length),reuse:null,entry:true,
+      const cp=await poCutTxPlan(tx,{fbKey:poId,po:{id:l2.id||poId},actual:plan.actual,pend:plan.pend,cutWt:plan.fabQty,cutRolls:String(plan.rollCodes.length),reuse:null,entry:true,nextStage:'qc',
         extraPo:null,history:null,consumedFromInv:plan.consumed,fabricFail:null,nowMs:nowMs});
       if(cp.blocked)throw _poeErr(cp.blocked.state==='range'?'gate':(cp.blocked.state==='done'?'live':'blocked'),_poeBlockedText(cp.blocked,l2));
       return{plan:cp,live:l2};
@@ -454,7 +454,7 @@ async function _poeAfterLive(poId,live,done,plan,who){
   const notes=[];
   try{
     const mem=typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs.find(function(p){return p&&(p.id===poId||p.fbKey===poId);}):null;
-    if(mem){mem.currentStage='bundling';mem.cutAt=new Date().toISOString();mem.cutQty=Object.assign({},plan.actual);mem.stages=Object.assign({},mem.stages||{},{cutting:Object.assign({},(mem.stages||{}).cutting,{done:true})});}
+    if(mem){mem.currentStage='qc';mem.cutAt=new Date().toISOString();mem.cutQty=Object.assign({},plan.actual);mem.stages=Object.assign({},mem.stages||{},{cutting:Object.assign({},(mem.stages||{}).cutting,{done:true})});}
   }catch(e){}
   try{if(typeof logActivity==='function')await logActivity('PO made live',poId+' · '+done.gpId+' · '+plan.cutQty+' pcs in '+plan.totalBundles+' bundles by '+who.name);}catch(e){notes.push('activity');}
   try{

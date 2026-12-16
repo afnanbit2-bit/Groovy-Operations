@@ -40,7 +40,7 @@ const FX={
   stale:base('PO-202',{flow:2,poStatus:'reserved',ts:NOW-8*DAY}),
   prog:base('PO-203',{flow:2,poStatus:'in_production',currentStage:'cutting',entryStartedAt:NOW-H,releasedAt:iso(NOW-H)}),
   late:base('PO-204',{flow:2,poStatus:'in_production',currentStage:'cutting',entryStartedAt:Date.UTC(2026,11,9,5,0,0),releasedAt:iso(Date.UTC(2026,11,9,5,0,0))}),
-  live:base('PO-205',{flow:2,poStatus:'in_production',currentStage:'bundling',releasedAt:iso(NOW-3*DAY),cutAt:iso(NOW-DAY),cutQty:{M:100},stages:{cutting:CUT_DONE}}),
+  live:base('PO-205',{flow:2,poStatus:'in_production',currentStage:'qc',releasedAt:iso(NOW-3*DAY),cutAt:iso(NOW-DAY),cutQty:{M:100},stages:{cutting:CUT_DONE}}),
   ancient:base('PO-207',{flow:2,poStatus:'in_production',currentStage:'cutting',entryStartedAt:NOW-10*DAY,releasedAt:iso(NOW-10*DAY)}),
   cancelled:base('PO-206',{flow:2,poStatus:'cancelled'}),
   legacyRes:base('PO-301',{poStatus:'reserved'}),
@@ -81,7 +81,7 @@ function regChecks(src,tag){
   o['in progress: reads In progress with no chips while inside the 48 hours']=pg.flow.state==='in_progress'&&pg.stageLabel==='In progress'&&pg.flow.chips.length===0&&pg.flow.overdue===false;
   o['in progress, 5 days old: Overdue chip and the entry_overdue need']=lt.flow.overdue===true&&lt.flow.chips.indexOf('Overdue')>-1&&lt.needs.indexOf('entry_overdue')>-1;
   o['in progress inside 48 hours: no entry_overdue']=pg.needs.indexOf('entry_overdue')<0;
-  o['live: reads "Live · Bundling" and carries state live']=lv.flow.state==='live'&&lv.stageLabel==='Live · Bundling';
+  o['live: reads "Live · Final QC" and carries state live (QC Department Phase 1: make-live sends the PO to qc)']=lv.flow.state==='live'&&lv.stageLabel==='Live · Final QC';
   o['cancelled flow:2 PO: state cancelled, label unchanged ("Cancelled")']=cn.flow.state==='cancelled'&&cn.stageLabel==='Cancelled';
   const an=f('PO-207');
   o['no "fabric not issued" or "stuck" is judged on a flow:2 draft or in-progress PO (the fabric is typed on the PO)']=an.needs.indexOf('no_fabric')<0&&an.needs.indexOf('stuck')<0&&an.needs.indexOf('entry_overdue')>-1;
@@ -100,7 +100,7 @@ function regChecks(src,tag){
   /* groups */
   const gk=id=>a.run('porGroupKey('+J(facts(a,id))+',"stage")');
   o['group by stage: a draft and an in-progress PO have their own groups, labelled Draft / In progress (never "Reserved (legacy)")']=gk('PO-201').key==='draft'&&gk('PO-201').label==='Draft'&&gk('PO-203').key==='in_progress'&&gk('PO-203').label==='In progress';
-  o['group by stage: a LEGACY reserved PO is still "Reserved (legacy)", a live flow:2 PO sits in its real stage']=gk('PO-301').label==='Reserved (legacy)'&&gk('PO-205').key==='bundling';
+  o['group by stage: a LEGACY reserved PO is still "Reserved (legacy)", a live flow:2 PO sits in its real stage']=gk('PO-301').label==='Reserved (legacy)'&&gk('PO-205').key==='qc';
   /* row html */
   const row=id=>a.run('porRowHTML(Object.assign('+J(facts(a,id))+',{po:allPOs.filter(function(p){return p.id==="'+id+'";})[0]}))');
   const rd=row('PO-201'),rl=row('PO-204');
@@ -140,7 +140,7 @@ function regChecks(src,tag){
   const na=(id)=>JSON.parse(a.run('JSON.stringify((function(){const r=phNextAction(allPOs.filter(function(p){return p.id==="'+id+'";})[0],{hasFabricIssue:false});return{a:r.action,l:r.label,n:r.next};})())'));
   o['phNextAction: a flow:2 draft -> enter_data (not release)']=na('PO-201').a==='enter_data'&&/Enter data/.test(na('PO-201').l)&&na('PO-201').n==='cutting';
   o['phNextAction: a flow:2 in-progress PO -> enter_data (never issue_fabric / record_cut), next stays bundling']=na('PO-203').a==='enter_data'&&/Continue data entry/.test(na('PO-203').l)&&na('PO-203').n==='bundling';
-  o['phNextAction: a LIVE flow:2 PO -> its normal stage action (complete_bundling)']=na('PO-205').a==='complete_bundling';
+  o['phNextAction: a LIVE flow:2 PO at qc -> receive_qc (QC Department Phase 1), never the classic complete_qc']=na('PO-205').a==='receive_qc';
   o['phNextAction: legacy reserved -> release, legacy cutting with no issue -> issue_fabric']=na('PO-301').a==='release'&&na('PO-302').a==='issue_fabric';
   return o;
 }

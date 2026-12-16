@@ -149,7 +149,7 @@ function checks(S){
     const m=T.R("phqModel(__pos,[],{now:Date.now(),settings:{},jobsLoaded:true})");
     o['6 queue: draft and in-progress flow:2 POs are in the "entry" lane (4), nowhere else']=m.lanes.entry.map(t=>t.id).sort().join()==='PO-201,PO-202,PO-203,PO-204'&&!m.lanes.reserved.some(t=>t.flow)&&!m.lanes.cutting.some(t=>t.flow);
     o['6 queue: legacy POs are NOT monitored (16 Dec 2026, new-style only): Reserved and Cutting lanes hold none of them, and they are counted for the "older POs" line']=m.lanes.reserved.length===0&&m.lanes.cutting.length===0&&m.legacy===FX.filter(p=>p.flow!==2&&p.poStatus!=='cancelled').length&&m.legacy>=2;
-    o['6 queue: a live flow:2 PO is in its real stage lane (bundling)']=m.lanes.bundling.map(t=>t.id).join()==='PO-205';
+    o['6 queue: a live flow:2 PO still stored at bundling reads as QC (QC Department Phase 1 self-heal): it is in the qc lane, not bundling']=m.lanes.qc.map(t=>t.id).join()==='PO-205'&&m.lanes.bundling.length===0;
     o['6 queue: the entry lane sorts overdue first']=m.lanes.entry[0].id==='PO-202'&&m.lanes.entry[0].entry.overdue===true;
     const strip=T.R("_phqPipelineStrip(phqModel(__pos,[],{now:Date.now(),settings:{},jobsLoaded:true}),false)");
     const chips=T.dom.all(strip,n=>/ph-chip/.test(n.className)).map(txt);

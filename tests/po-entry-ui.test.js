@@ -80,7 +80,7 @@ module.exports=async function(){
     btnWith(d,/Data complete: make PO live/).onclick();btnWith(d,/^Make it live$/).onclick();
     btnWith(d,/^Yes, make it live$/).onclick();
     await new Promise(r=>setTimeout(r,40));
-    s.ok('the PO went live: gate pass, bundles, PO at bundling',d.f.store.has('gatepasses/GP-301')&&d.f.store.get('pos/PO-120').currentStage==='bundling');
+    s.ok('the PO went live: gate pass, bundles, PO at qc (QC Department Phase 1)',d.f.store.has('gatepasses/GP-301')&&d.f.store.get('pos/PO-120').currentStage==='qc');
     s.ok('the screen is now read-only and says which gate pass',d.dom.all(d.host(),n=>n.tagName==='INPUT').length===0&&/This PO is live\. Gate pass GP-301/.test(textOf(d.host()))&&/LIVE - ENTERED IN THE SYSTEM/.test(textOf(d.host())));
   }
 

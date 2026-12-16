@@ -143,8 +143,10 @@ module.exports=async function(){
     r[3].forEach(n=>s.ok('revert "'+r[0]+'" fails: '+n,res===null||res[n]!==true));
   }
   { const pr="    && !(typeof poFlow2NotLive==='function'&&poFlow2NotLive(p))   // Phase 6: a flow:2 PO that is not live has no cut to pack\n";
-    if(PROD_SRC.indexOf(pr)<0)s.ok('revert target exists: packing',false);
-    else{let res;try{res=await checks(POS_SRC,FAB_SRC,PROD_SRC.split(pr).join(''));}catch(e){res=null;}
+    // QC Department Phase 1 added a second guard on the next line (every flow:2 PO is left to QC); the Phase 6 revert removes both so it still tests the Phase 6 line
+    const pr2="    && p.flow!==2   // QC Department Phase 1: a new-style PO is received by QC (po_qc_lots), never by classic packing\n";
+    if(PROD_SRC.indexOf(pr)<0||PROD_SRC.indexOf(pr2)<0)s.ok('revert target exists: packing',false);
+    else{let res;try{res=await checks(POS_SRC,FAB_SRC,PROD_SRC.split(pr).join('').split(pr2).join(''));}catch(e){res=null;}
       s.ok('revert "packing list guard removed" fails: packing list leaves out a non-live flow:2 PO',res===null||res['packing list leaves out a non-live flow:2 PO (even one that carries a cutQty) and keeps a legacy cut PO']!==true);}}
   return s;
 };

@@ -16,7 +16,8 @@
                     writes (currentStage 'completed', stages.qc.done/doneAt/doneBy/notes) ONLY when the PO is at stage qc and
                     every bundle is dispositioned (R1, 16 Oct 2026 - see phQcClassicDecision; the result's `classic` says which
                     and why); a PO the classic flow had already completed gets only the two additive keys
-     phQcRelock     an OWNER replaces the cut snapshot from the PO's (hand-corrected) cut - only when the two differ
+     phQcStartReceiving  (QC Department Phase 1) stamps pos.qcStartedAt/By once on a new-style (flow:2) PO; the first lot does the same
+   phQcRelock     an OWNER replaces the cut snapshot from the PO's (hand-corrected) cut - only when the two differ
      phQcReopen     an OWNER reopens a closed reconciliation (the pos document is not touched)
    CHANGE FROM THE PLAN (owner decision, 15 Oct 2026): a MANAGER (afnan, ammar, mustafa) may close a PO in ANY phase that is not
    'ready' - still receiving, short, or over beyond the allowance - with a reason of at least 5 characters and a cause, an
@@ -56,7 +57,9 @@ function phQcVerdictSnap(rc){
   const sizes={};
   if(v&&Array.isArray(v.order))v.order.forEach(function(k){const s=v.sizes[k];sizes[k]={cut:s.cut,recv:s.recv,diff:s.diff,allow:s.allow,state:s.state};});
   const t=v&&v.total?{cut:v.total.cut,recv:v.total.recv,diff:v.total.diff,allow:v.total.allow,state:v.total.state}:null;
-  return{state:v?v.state:null,phase:rc?rc.phase:null,total:t,sizes:sizes};
+  const snap={state:v?v.state:null,phase:rc?rc.phase:null,total:t,sizes:sizes};
+  if(v&&v.tolBasis==='total'){snap.tolBasis='total';snap.tolPct=typeof v.tolPct==='number'?v.tolPct:PHQC_TOL_PCT;}   // QC Department Phase 1: the rules want it on a total-basis close
+  return snap;
 }
 // R1 (16 Oct 2026, owner decision): the reconciliation ALWAYS closes when the close is allowed, but the classic Final QC fields are
 // written ONLY when the PO is AT stage qc and EVERY bundle has been dispositioned at Final QC (Haris) - exactly the classic rule:
@@ -80,6 +83,8 @@ function phQcClassicDecision(po,br){
   const st=phStageOf(po);
   if(st==='completed')return{write:false,why:'PO had already completed Final QC in the classic flow',failed:0};
   if(st!=='qc')return{write:false,why:'PO is still at '+st,failed:0};
+  // QC Department Phase 1: a NEW-STYLE PO is completed by this close and nothing else: no bundle pass/fail is asked of it.
+  if(po&&po.flow===2)return{write:true,flow2:true,why:'new-style PO: completed by the QC close (no bundle pass/fail needed)',failed:0};
   if(!br||!br.ok)return{write:false,why:'bundles could not be read',failed:0};
   const t=phQcBundleTally(br.rows);
   if(t.count===0)return{write:false,why:'no bundles on record for this PO',failed:0};
@@ -101,7 +106,7 @@ function phQcClosePosPatch(po,rc,ctx,cls){
   const add={qcReconClosedAt:now,qcReconClosedBy:ctx.u};
   if(phStageOf(po)==='completed'||!cls||cls.write!==true)return add;
   const t=rc.verdict.total;
-  const note='QC received '+t.recv+' of '+t.cut+' ('+(rc.phase==='ready'?(rc.verdict.state==='exact'?'exact':rc.verdict.state==='over'?'over inside the allowance':'within '+PHQC_TOL_PCT+' %'):'closed by a manager: '+rc.phase)+')'
+  const note='QC received '+t.recv+' of '+t.cut+' ('+(rc.phase==='ready'?(rc.verdict.state==='exact'?'exact':rc.verdict.state==='over'?'over inside the allowance':(rc.tolBasis==='total'?'within the total tolerance of '+(rc.verdict.total.allow)+' pcs':'within '+PHQC_TOL_PCT+' %')):'closed by a manager: '+rc.phase)+')'
     +(cls.failed>0?'; '+cls.failed+' bundle'+(cls.failed===1?'':'s')+' failed QC':'');
   const p={currentStage:'completed'};
   p['stages.qc.done']=true;p['stages.qc.doneAt']=new Date(now).toISOString();p['stages.qc.doneBy']=ctx.name||ctx.u;p['stages.qc.notes']=note;
@@ -140,6 +145,7 @@ async function phQcAddLot(poId,input,opts){
   if(!_phIsObj(inp.sizes))return _phFail('invalid','Enter the units received for each size.');
   if(Object.keys(inp.sizes).length>PHQC_MAX_LOT_SIZES)return _phFail('invalid','A lot names at most '+PHQC_MAX_LOT_SIZES+' sizes.');
   if(inp.note!==undefined&&inp.note!==null&&typeof inp.note!=='string')return _phFail('invalid','The note must be text.');
+  const bc=phQcCleanBundles(inp.bundles);if(bc.error)return _phFail('invalid',bc.error);
   const now=_phNowOf(o),today=phDay(now);
   const day=inp.day===undefined||inp.day===null||inp.day===''?today:inp.day;
   if(!phIsDay(day))return _phFail('invalid','The day the lot was counted must be a day, YYYY-MM-DD.');
@@ -153,7 +159,8 @@ async function phQcAddLot(poId,input,opts){
     else if(!mR){const lk=phQcBuildLock(mPo,{u:a.u,now:now},'first_lot');if(lk.error)return _phFail('refused',lk.error);cut=lk.lock.sizes;}
     if(cut&&Array.isArray(mL)){
       const rv=phQcReceived(mL,{model:model});
-      if(rv&&rv.ok){const pr=phQcLotProblem(cut,rv.sizes,inp.sizes,{model:model});if(pr)return _phFail('refused',pr);}
+      const tb=mR?(mR.tolBasis==='total'?'total':'size'):(mPo.flow===2?'total':'size');
+      if(rv&&rv.ok){const pr=phQcLotProblem(cut,rv.sizes,inp.sizes,tb==='total'?{model:model,tolBasis:'total',tolPct:mR&&typeof mR.tolPct==='number'?mR.tolPct:undefined}:{model:model});if(pr)return _phFail('refused',pr);}
     }
   }
   if(_phOffline())return _phFail('offline','No connection. A QC lot is saved with a transaction, which cannot be queued - nothing was saved.');
@@ -185,11 +192,12 @@ async function phQcAddLot(poId,input,opts){
         const model=_phQcwModel(po);
         const recv=phQcReceived(lr.rows,{model:model});
         if(!recv||!recv.ok)throw _phRefuse('refused','The QC lots already on '+poId+' cannot be read: '+((recv&&recv.issues[0])||'unknown')+'.');
-        const pr=phQcLotProblem(lock.sizes,recv.sizes,inp.sizes,{model:model});
+        const tb=r?(r.tolBasis==='total'?'total':'size'):(po.flow===2?'total':'size');   // QC Department Phase 1: a flow:2 PO is judged on its total
+        const pr=phQcLotProblem(lock.sizes,recv.sizes,inp.sizes,tb==='total'?{model:model,tolBasis:'total',tolPct:r&&typeof r.tolPct==='number'?r.tolPct:undefined}:{model:model});
         if(pr)throw _phRefuse('refused',pr);
         const ls=phQcLotSizes(inp.sizes,model);if(ls.error)throw _phRefuse('refused',ls.error);
         const seq=(r?r.lotCount:0)+1;
-        const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc'});
+        const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc',bundles:bc.bundles});
         if(lot.error)throw _phRefuse('invalid',lot.error);
         const h=phBuildHistoryRow({type:'qc_lot_added',from:r?r.status:'',to:'locked',reason:_phStr(inp.note,500),data:{lotId:lot.id,seq:seq,total:ls.total,sizes:ls.sizes,lockedNow:!r}},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
@@ -198,19 +206,25 @@ async function phQcAddLot(poId,input,opts){
           const patch={lotCount:seq,lastLotAt:now,rev:r.rev+1,updatedAt:now,updatedBy:a.u,updatedByName:_phStr(a.name||a.u,60)};
           tx.update(rref,patch);rec=Object.assign({},r,patch);
         }else{
-          rec=phQcBuildRecon(poId,lock,ctx,{lotCount:1,lastLotAt:now});
+          rec=phQcBuildRecon(poId,lock,ctx,Object.assign({lotCount:1,lastLotAt:now},phQcTolFor(po)));
           tx.set(rref,rec);
         }
         const mirror=_phQcwMirror(lot.id,ls.sizes,1,ctx);
         const receipts=(Array.isArray(po.packingReceipts)?po.packingReceipts:[]).concat(mirror);
         tx.set(doc(db,'po_qc_lots',lot.id),lot.data);
-        tx.update(pref,{packingReceipts:receipts});
+        // QC Department Phase 1: the first lot of a flow:2 PO is "receiving started" too (and a PO still at 'bundling' is healed to 'qc').
+        const ppatch={packingReceipts:receipts};
+        if(po.flow===2){
+          if(typeof po.qcStartedAt!=='number'){ppatch.qcStartedAt=now;ppatch.qcStartedBy=a.u;}
+          if(po.currentStage==='bundling')ppatch.currentStage='qc';
+        }
+        tx.update(pref,ppatch);
         tx.set(doc(db,'pos',poId,'history',h.id),h.data);
-        out={recon:rec,lot:lot,receipts:receipts,historyId:h.id,locked:!r};
+        out={recon:rec,lot:lot,receipts:receipts,ppatch:ppatch,historyId:h.id,locked:!r};
       });
       _phPatchLocal('recon',poId,out.recon);
       _phQcwPatchLots([out.lot]);
-      _phQcwPatchPo(poId,{packingReceipts:out.receipts});
+      _phQcwPatchPo(poId,out.ppatch);
       if(typeof phHistoryForget==='function')phHistoryForget(poId);
       _phLog('QC lot received',poId+' - lot #'+out.lot.data.seq+', '+out.lot.data.total+' pcs');
       return{ok:true,id:poId,lotId:out.lot.id,seq:out.lot.data.seq,total:out.lot.data.total,rev:out.recon.rev,locked:out.locked,recon:out.recon,lot:out.lot.data,historyId:out.historyId};
@@ -296,7 +310,8 @@ async function phQcClose(poId,opts){
       if(!lr.ok)return _phFail('unread',lr.error);
       // R1: the PO's bundles, read BEFORE the transaction (a transaction cannot query). A failed read does NOT stop the close; it
       // only means the classic Final QC fields are not written.
-      const br=await _phQcwBundlesFresh(poId);
+      const mp0=_phQcwMemPo(poId);
+      const br=mp0&&mp0.flow===2?{ok:true,rows:[]}:await _phQcwBundlesFresh(poId);   // a new-style PO's close asks nothing of its bundles
       const pref=doc(db,'pos',poId),rref=doc(db,'po_qc_recon',poId);
       let out=null;
       await runTransaction(db,async function(tx){
@@ -317,7 +332,7 @@ async function phQcClose(poId,opts){
         if(rc.phase==='ready'){action='close';}
         else if(rc.phase==='receiving'||rc.phase==='short'){
           action='close_short';
-          if(!phCanManage(a.u))throw _phRefuse('forbidden',rc.phase==='short'?'PO '+poId+' is outside the 2 % tolerance. Only a manager (Afnan, Ammar or Mustafa) can close it, with a reason.':'PO '+poId+' has not received its cut yet. Only a manager (Afnan, Ammar or Mustafa) can close it now, with a reason.');
+          if(!phCanManage(a.u))throw _phRefuse('forbidden',rc.phase==='short'?'PO '+poId+' is outside the tolerance (2 % of the total, none under 40 units on a new-style PO; 2 % per size on an older one). Only a manager (Afnan, Ammar or Mustafa) can close it, with a reason.':'PO '+poId+' has not received its cut yet. Only a manager (Afnan, Ammar or Mustafa) can close it now, with a reason.');
         }else if(rc.phase==='awaiting_qc')throw _phRefuse('refused','Nothing has been received at QC on '+poId+' yet, so it cannot be closed.');
         else throw _phRefuse('refused','PO '+poId+' cannot be closed now ('+rc.phase+').');
         const reason=_phStr(o.reason,500);
@@ -330,7 +345,7 @@ async function phQcClose(poId,opts){
         // R1: may the classic Final QC fields be written? Judged on the PO as read in THIS transaction; when the answer is yes, every
         // bundle is read again here (reads before writes) and judged again, so a bundle changed since the read is seen.
         let cls=phQcClassicDecision(po,br);
-        if(cls.write){
+        if(cls.write&&!cls.flow2){
           const fresh=[];let gone=false;
           for(const row of br.rows){const bs=await tx.get(doc(db,'bundles',row._id));if(!bs||!bs.exists()){gone=true;break;}const bd=bs.data()||{};if(bd.poId!==poId){gone=true;break;}fresh.push(bd);}
           cls=gone?{write:false,why:'bundles changed while saving',failed:0}:phQcClassicDecision(po,{ok:true,rows:fresh});
@@ -434,6 +449,7 @@ async function phQcReopen(poId,opts){
         out=null;
         const ps=await tx.get(pref);
         if(!ps||!ps.exists())throw _phRefuse('missing','PO '+poId+' does not exist.');
+        const po=ps.data()||{};
         const r=_phQcwRecon(await tx.get(rref));
         if(!r)throw _phRefuse('missing','PO '+poId+' has no QC reconciliation.');
         if(r.status!=='closed')throw _phRefuse('refused','The QC reconciliation of '+poId+' is '+r.status+', not closed.');
@@ -445,13 +461,59 @@ async function phQcReopen(poId,opts){
         const h=phBuildHistoryRow({type:'qc_reopened',from:'closed',to:'reopened',reason:reason},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
         tx.update(rref,patch);
+        // QC Department Phase 1: reopening a NEW-STYLE PO that the close completed returns it to QC (a legacy PO's pos document is not touched).
+        let pp=null;
+        if(po.flow===2&&po.currentStage==='completed'){pp={currentStage:'qc','stages.qc.done':false,qcReopenedAt:now,qcReopenedBy:a.u};tx.update(pref,pp);}
         tx.set(doc(db,'pos',poId,'history',h.id),h.data);
-        out={recon:Object.assign({},r,patch),historyId:h.id};
+        out={recon:Object.assign({},r,patch),historyId:h.id,posPatch:pp};
       });
       _phPatchLocal('recon',poId,out.recon);
+      if(out.posPatch)_phQcwPatchPo(poId,{currentStage:'qc',qcReopenedAt:now,qcReopenedBy:a.u});
       if(typeof phHistoryForget==='function')phHistoryForget(poId);
       _phLog('QC PO reopened',poId+' - reconciliation revision '+out.recon.rev);
-      return{ok:true,id:poId,rev:out.recon.rev,recon:out.recon,historyId:out.historyId};
+      return{ok:true,id:poId,rev:out.recon.rev,recon:out.recon,historyId:out.historyId,posPatch:out.posPatch};
+    });
+  }catch(e){return _phFromError(e);}
+}
+
+/* QC Department Phase 1 (16 Dec 2026): "Start receiving" on a NEW-STYLE (flow:2) PO. Stamps pos.qcStartedAt / qcStartedBy ONCE: a second
+   call (or a double press, or the first lot having stamped it already) writes nothing and answers {ok:true, already:true}. A PO that is
+   still at currentStage 'bundling' (made live before make-live sent it straight to QC) is moved to 'qc' by the same write. QC Ops
+   (Faizan) and the managers; never Arfat or Kashif. One transaction: pos + a pos/{id}/history row qc_receiving_started (a row type the
+   rules let the QC floor write). opts {now, actor, rand}. Refused: a legacy PO (no flow key), a PO that is not live, a completed one. */
+async function phQcStartReceiving(poId,opts){
+  const o=opts||{},a=_phActor(o);
+  const no=_phQcwNeedOps(a.u);if(no)return no;
+  if(!PH_PO_ID_RE.test(String(poId)))return _phFail('invalid','Not a PO id: '+poId);
+  if(_phOffline())return _phFail('offline','No connection. Starting QC receiving is a transaction, which cannot be queued - nothing was saved.');
+  try{
+    return await _phSilent(false,async function(){
+      const now=_phNowOf(o),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
+      const pref=doc(db,'pos',poId);
+      let out=null;
+      await runTransaction(db,async function(tx){
+        out=null;
+        const ps=await tx.get(pref);
+        if(!ps||!ps.exists())throw _phRefuse('missing','PO '+poId+' does not exist.');
+        const po=ps.data()||{};
+        if(po.flow!==2)throw _phRefuse('refused','PO '+poId+' is not a new-style PO; its QC is not started here.');
+        const st=phStageOf(po);
+        if(st==='completed')throw _phRefuse('refused','PO '+poId+' has completed QC already. An owner can reopen it.');
+        if(st!=='qc')throw _phRefuse('refused','PO '+poId+' is '+st+', not live yet, so QC cannot start receiving it.');
+        if(typeof po.qcStartedAt==='number'){out={already:true,qcStartedAt:po.qcStartedAt,qcStartedBy:po.qcStartedBy||''};return;}
+        const patch={qcStartedAt:now,qcStartedBy:a.u};
+        if(po.currentStage==='bundling')patch.currentStage='qc';
+        const h=phBuildHistoryRow({type:'qc_receiving_started',from:'live',to:'qc',reason:'',data:{healedStage:po.currentStage==='bundling'}},ctx);
+        if(h.error)throw _phRefuse('invalid',h.error);
+        tx.update(pref,patch);
+        tx.set(doc(db,'pos',poId,'history',h.id),h.data);
+        out={already:false,patch:patch,historyId:h.id};
+      });
+      if(out.already)return{ok:true,id:poId,already:true,qcStartedAt:out.qcStartedAt,qcStartedBy:out.qcStartedBy};
+      _phQcwPatchPo(poId,out.patch);
+      if(typeof phHistoryForget==='function')phHistoryForget(poId);
+      _phLog('QC receiving started',poId);
+      return{ok:true,id:poId,already:false,posPatch:out.patch,historyId:out.historyId};
     });
   }catch(e){return _phFromError(e);}
 }

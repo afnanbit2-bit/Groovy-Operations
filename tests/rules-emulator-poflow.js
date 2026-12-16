@@ -33,7 +33,8 @@ const QA={uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op'};
 // ── the one table: what the app writes ─────────────────────────────────────────────────────────────────────────
 const ENTRY_KEYS=['cutEntry','entryStartedAt','entryStartedBy'];                 // = pofEntryKeys()
 const CUT_KEYS=['currentStage','stages','cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','totalWeight','avgPerUnit','totalRoll','fabricConsumed','fabricConsumeFailed','cutMaster','liveAt','liveBy']; // = pofCutKeys()
-const NOT_ON_DRAFT=['currentStage','cutEntry','entryStartedAt','entryStartedBy','releasedAt','cutAt','cutQty','cutBySize','cutBy','cutDate','bundleIds','cutMaster','liveAt','liveBy']; // = pofNotOnDraft()
+const NOT_ON_DRAFT=['currentStage','cutEntry','entryStartedAt','entryStartedBy','releasedAt','cutAt','cutQty','cutBySize','cutBy','cutDate','bundleIds','cutMaster','liveAt','liveBy','qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; // = pofNotOnDraft()
+const QC_STAMPS=['qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; // = pofQcStamps()
 const NOW=Date.now();
 const draft=(id)=>({id:id,flow:2,poStatus:'reserved',name:'Effortless Tee',code:'GST073',qty:100,sizes:{S:50,M:50},stages:{cutting:{done:false},bundling:{done:false}},createdBy:'Afnan',createdAt:'2026-12-14',ts:NOW});
 const legacy=(id)=>({id:id,poStatus:'in_production',currentStage:'cutting',name:'Old Tee',code:'GST001',qty:100,sizes:{S:100},stages:{cutting:{done:false}},ts:NOW});
@@ -42,7 +43,8 @@ const entry=(rev)=>({rev:rev,sizes:{S:50,M:50},master:'Alam',rolls:[],updatedAt:
 const FIRST_SAVE=()=>({cutEntry:entry(1),entryStartedAt:NOW,entryStartedBy:'uzaib',poStatus:'in_production',currentStage:'cutting',releasedAt:NOW});
 const LATER_SAVE=(rev)=>({cutEntry:entry(rev)});
 // poeMakeLive: poCutTxPlan's poUpdate + extraPo (dotted keys, as tx.update takes them).
-const MAKE_LIVE=()=>({currentStage:'bundling',cutQty:{S:50,M:50},cutBySize:{S:50,M:50},cutBy:'Kashif',cutAt:new Date().toISOString(),cutDate:'2026-12-15',bundleIds:['B-0001'],totalWeight:30,avgPerUnit:'300g',
+const MAKE_LIVE=()=>({currentStage:'qc',   // QC Department Phase 1: the app now sends a made-live PO straight to qc (poeMakeLive nextStage)
+  cutQty:{S:50,M:50},cutBySize:{S:50,M:50},cutBy:'Kashif',cutAt:new Date().toISOString(),cutDate:'2026-12-15',bundleIds:['B-0001'],totalWeight:30,avgPerUnit:'300g',
   'stages.cutting.done':true,'stages.cutting.doneAt':new Date().toISOString(),'stages.cutting.doneBy':'Kashif',totalRoll:'3',fabricConsumed:{kg:30},
   'cutEntry.committedAt':NOW,'cutEntry.committedBy':'uzaib','cutEntry.passId':'GP-500','cutEntry.committedRev':2,cutMaster:'Alam',liveAt:NOW,liveBy:'uzaib'});
 
@@ -62,7 +64,7 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   // seeded states
   const sDraft=()=>seed(ID,draft(ID));
   const sProg=()=>seed(ID,Object.assign(draft(ID),FIRST_SAVE(),{cutEntry:entry(2)}));
-  const sLive=()=>seed(ID,Object.assign(draft(ID),FIRST_SAVE(),{currentStage:'bundling',cutAt:new Date().toISOString(),cutQty:{S:50,M:50},cutEntry:Object.assign(entry(2),{committedAt:NOW,committedBy:'uzaib',passId:'GP-500',committedRev:2}),liveAt:NOW,liveBy:'uzaib'}));
+  const sLive=()=>seed(ID,Object.assign(draft(ID),FIRST_SAVE(),{currentStage:'qc',cutAt:new Date().toISOString(),cutQty:{S:50,M:50},cutEntry:Object.assign(entry(2),{committedAt:NOW,committedBy:'uzaib',passId:'GP-500',committedRev:2}),liveAt:NOW,liveBy:'uzaib'}));
   const sLegacy=()=>seed('PO-020',legacy('PO-020'));
   const MGR=[AFNAN,AMMAR,MUSTAFA];
 
@@ -149,7 +151,9 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   await badLive('liveBy somebody else',m=>Object.assign(m,{liveBy:'afnan'}));
   await badLive('committedBy somebody else',m=>Object.assign(m,{'cutEntry.committedBy':'afnan'}));
   await badLive('without committedAt',m=>{delete m['cutEntry.committedAt'];return m;});
-  await badLive('currentStage not bundling',m=>Object.assign(m,{currentStage:'qc'}));
+  await badLive('currentStage neither bundling nor qc',m=>Object.assign(m,{currentStage:'stitching'}));
+  await badLive('currentStage completed',m=>Object.assign(m,{currentStage:'completed'}));
+  await t('Kashif: make live landing at bundling is STILL accepted (transitional, older cached client)',async()=>{await reset();await sProg();await assertSucceeds(updateDoc(ref(UZAIB,ID),Object.assign(MAKE_LIVE(),{currentStage:'bundling'})));});
   await badLive('with another key (qty)',m=>Object.assign(m,{qty:1}));
   await badLive('with poStatus changed',m=>Object.assign(m,{poStatus:'completed'}));
   await badLive('with another stage touched',m=>Object.assign(m,{'stages.qc.done':true}));
@@ -328,7 +332,7 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
     // per document, so a refusal names the document
     await seedAll(pre);const ok=await batchRaw(UZAIB,clone(commits[0])).then(()=>null,e=>String(e&&e.message||e).split('\n')[0]);
     if(ok)throw new Error('the make-live batch was refused as Kashif: '+ok+' | docs: '+paths);
-    const s=await read('PO-120');if(s.currentStage!=='bundling'||s.cutEntry.committedAt==null||s.stages.cutting.done!==true||s.flow!==2)throw new Error('stored wrong');});
+    const s=await read('PO-120');if(s.currentStage!=='qc'||s.cutEntry.committedAt==null||s.stages.cutting.done!==true||s.flow!==2)throw new Error('stored wrong');});
   await t('poeMakeLive: the same batch is refused for every other person (managers included)',async()=>{
     const {pre,commits}=await liveReady();
     for(const [n,w] of [['afnan',AFNAN],['mustafa',MUSTAFA],['arfat',ARFAT],['raees',RAEES],['umair',UMAIR],['qa',QA],['anon','anon']]){

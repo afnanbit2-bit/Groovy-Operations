@@ -36,6 +36,7 @@ function _packOpenPOs(){
   return (typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).filter(p=>
     poStatusOf(p)===PO_STATUS.IN_PRODUCTION && poCutTotal(p)>0 && !poFullyReceived(p)
     && !(typeof poFlow2NotLive==='function'&&poFlow2NotLive(p))   // Phase 6: a flow:2 PO that is not live has no cut to pack
+    && p.flow!==2   // QC Department Phase 1: a new-style PO is received by QC (po_qc_lots), never by classic packing
   );
 }
 
@@ -167,6 +168,7 @@ window.packBack=function(){_packSel=null;const m=document.getElementById('main-c
 window.packRecord=async function(fbKey){
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
+  if(po.flow===2){showToast(po.id+' is a new-style PO: QC receives it in the QC Department, not here. Nothing was saved.',true);return;}   // QC Department Phase 1
   const cut=poCutBySize(po),rec=poReceivedBySize(po);
   const entries=[];let over=false;
   PO_FLOW_SIZES.forEach(sz=>{

@@ -52,7 +52,7 @@ const _MONITOR_CATEGORIES=[
   {key:'delete', label:'Delete',         color:'#dc2626', icon:'🗑️', match:a=>/delet|remov|cleared|cleanup|withdraw|^QC lot voided$/i.test(a)},
   {key:'money',  label:'Approve / Money',color:'#059669', icon:'💰', match:a=>/approv|rejected|paid|processed|^Loan |^Advance |withhold|billing/i.test(a)},
   {key:'edit',   label:'Edit',           color:'#d97706', icon:'✎',  match:a=>/edit|correct|override|renamed|updated|fetched|tidied|dedup|overwritten|reconstructed|policy chang|^Article (ignored|restored)|^QC (PO closed with shortfall|cut relocked|PO reopened)$/i.test(a)},
-  {key:'create', label:'Create',         color:'#2563eb', icon:'➕', match:a=>/^Fabric In$|created|issued|added|submitted|reserved|restocked|reported|import|recorded|logged|captured|^QC (lot received|legacy receipts adopted)$/i.test(a)},
+  {key:'create', label:'Create',         color:'#2563eb', icon:'➕', match:a=>/^Fabric In$|created|issued|added|submitted|reserved|restocked|reported|import|recorded|logged|captured|^QC (lot received|legacy receipts adopted|receiving started)$/i.test(a)},
   {key:'other',  label:'Process',        color:'#7c3aed', icon:'⚙️', match:()=>true}
 ];
 // QC reconciliation verbs (Oct 2026, written by js/ph-qc-write.js). They are

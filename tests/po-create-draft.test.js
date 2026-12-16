@@ -24,7 +24,7 @@ const GOOD={name:'Black Hoodie',code:'GHD012',qty:120,sizes:{XS:0,S:20,M:40,L:40
   notes:'rush',imgFront:'https://res.cloudinary.com/x/front.jpg',imgBack:'',jobCopies:{embroidery:true,printing:false,washing:false},embellishment:{required:false},
   bundlingParts:null};
 // What the Phase 4 rules draft says a draft may not carry (firestore.rules pofNotOnDraft). Held equal below when the rules file has the function.
-const NOT_ON_DRAFT=['currentStage','cutEntry','entryStartedAt','entryStartedBy','releasedAt','cutAt','cutQty','cutBySize','cutBy','cutDate','bundleIds','cutMaster','liveAt','liveBy'];
+const NOT_ON_DRAFT=['currentStage','cutEntry','entryStartedAt','entryStartedBy','releasedAt','cutAt','cutQty','cutBySize','cutBy','cutDate','bundleIds','cutMaster','liveAt','liveBy','qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy'];   // QC Department Phase 0 added the six QC stamps
 
 function boot(o){
   o=o||{};

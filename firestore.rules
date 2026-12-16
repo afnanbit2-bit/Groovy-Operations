@@ -195,7 +195,10 @@ service cloud.firestore {
     // add cutOverride.usedAt; it is added to the make-live set in pofLiveOk.)
     function pofCutKeys() { return ['currentStage','stages','cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','totalWeight','avgPerUnit','totalRoll','fabricConsumed','fabricConsumeFailed','cutMaster','liveAt','liveBy']; }
     // Keys a brand-new draft may not carry.
-    function pofNotOnDraft() { return ['currentStage','cutEntry','entryStartedAt','entryStartedBy','releasedAt','cutAt','cutQty','cutBySize','cutBy','cutDate','bundleIds','cutMaster','liveAt','liveBy']; }
+    function pofNotOnDraft() { return ['currentStage','cutEntry','entryStartedAt','entryStartedBy','releasedAt','cutAt','cutQty','cutBySize','cutBy','cutDate','bundleIds','cutMaster','liveAt','liveBy','qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; }
+    // QC Department Phase 0: the QC stamps a flow:2 PO gets AFTER it is live (receiving started, reconciliation closed, reopened).
+    // Nobody may write them before the PO is live. Once live they are written through the existing QC path (pofGeneralOk).
+    function pofQcStamps() { return ['qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; }
     function pofAff() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function pofIsLive(d) { return d.get('cutEntry', {}).get('committedAt', null) != null || d.get('cutAt', null) != null; }
     function pofFlowSame() { return request.resource.data.get('flow', null) == resource.data.get('flow', null); }
@@ -236,7 +239,9 @@ service cloud.firestore {
         && request.resource.data.get('cutEntry', {}).get('committedBy', '') == 'uzaib'
         && request.resource.data.get('liveBy', '') == 'uzaib'
         && request.resource.data.get('liveAt', null) is number
-        && request.resource.data.get('currentStage', '') == 'bundling'
+        // QC Department Phase 0: make-live now sends the PO straight to 'qc'; 'bundling' stays allowed TRANSITIONALLY for an
+        // older cached client. A later phase tightens this to 'qc' only.
+        && request.resource.data.get('currentStage', '') in ['bundling', 'qc']
         && pofAff().hasOnly(pofCutKeys().concat(['cutEntry','cutOverride']))
         && request.resource.data.cutEntry.diff(resource.data.cutEntry).affectedKeys().hasOnly(['committedAt','committedBy','passId','committedRev'])
         && request.resource.data.get('stages', {}).diff(resource.data.get('stages', {})).affectedKeys().hasOnly(['cutting']);
@@ -270,7 +275,7 @@ service cloud.firestore {
         && !pofAff().hasAny(pofEntryKeys())
         && (resource.data.get('flow', null) != 2
             || pofIsLive(resource.data)
-            || (!pofAff().hasAny(pofCutKeys()) && !pofAff().hasAny(['poStatus','releasedAt']))
+            || (!pofAff().hasAny(pofCutKeys()) && !pofAff().hasAny(['poStatus','releasedAt']) && !pofAff().hasAny(pofQcStamps()))
             || (isProdOpsManager() && request.resource.data.get('poStatus', '') == 'cancelled'
                 && !pofAff().hasAny(['cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','cutMaster','liveAt','liveBy'])));
     }
@@ -2474,8 +2479,15 @@ service cloud.firestore {
         && phqcOverrideOk(d.overrides[r.overrides.size()], kind);
     }
     function phqcReconShapeOk(d, id) {
-      return d.keys().hasOnly(['poId','status','rev','cutLock','lotCount','voidCount','lastLotAt','overrides','legacyIds','closedAt','closedBy','closedByName','closeVerdict','createdAt','createdBy','updatedAt','updatedBy','updatedByName'])
+      // QC Department Phase 0: tolPct / tolBasis are OPTIONAL (a flow:2 recon created from now on carries both: 2 / 'total' = 2 % of
+      // the PO total, none under 40 units; every older recon has neither and keeps its 2 %-per-size rule). Both or neither; 'total'
+      // only on a flow:2 PO; never changed after create (no update step lists them).
+      return d.keys().hasOnly(['poId','status','rev','cutLock','lotCount','voidCount','lastLotAt','overrides','legacyIds','closedAt','closedBy','closedByName','closeVerdict','createdAt','createdBy','updatedAt','updatedBy','updatedByName','tolPct','tolBasis'])
         && d.keys().hasAll(['poId','status','rev','cutLock','lotCount','voidCount','lastLotAt','overrides','legacyIds','closedAt','closedBy','closedByName','closeVerdict','createdAt','createdBy','updatedAt','updatedBy','updatedByName'])
+        && (('tolPct' in d) == ('tolBasis' in d))
+        && (!('tolPct' in d) || (d.tolPct is number && d.tolPct >= 0 && d.tolPct <= 10))
+        && (!('tolBasis' in d) || d.tolBasis in ['total','size'])
+        && (!('tolBasis' in d) || d.tolBasis != 'total' || get(/databases/$(database)/documents/pos/$(id)).data.get('flow', null) == 2)
         && d.poId == id
         && d.rev is int
         && d.lotCount is int && d.lotCount >= 0 && d.lotCount <= 100000
@@ -2528,6 +2540,7 @@ service cloud.firestore {
       return k.hasOnly(['status','closedAt','closedBy','closedByName','closeVerdict','overrides','rev','updatedAt','updatedBy','updatedByName'])
         && phBy(d.closedBy) && phqcAtOk(d.closedAt) && d.closedByName is string && d.closedByName.size() <= 60
         && d.closeVerdict is map
+        && (r.get('tolBasis', 'size') != 'total' || d.closeVerdict.get('tolBasis', '') == 'total')
         && (!k.hasAny(['overrides'])
             ? (d.closeVerdict.get('phase', '') == 'ready' && d.closeVerdict.get('state', '') in ['exact','within','over'])
             : (isProdOpsManager() && phqcOneMore(d, r, 'close_short')
@@ -2566,8 +2579,10 @@ service cloud.firestore {
     }
     function phqcLotCreateOk(d, row) {
       return row.matches('^PO-[0-9]{3,}-[0-9]{13}-[A-Za-z0-9]{4}$')
-        && d.keys().hasOnly(['poId','seq','sizes','total','day','note','at','by','byName','status','src'])
+        // QC Department Phase 0: optional `bundles` [{id,size,qty}], at most 60 (the rules cannot loop the elements; the app cleans them).
+        && d.keys().hasOnly(['poId','seq','sizes','total','day','note','at','by','byName','status','src','bundles'])
         && d.keys().hasAll(['poId','seq','sizes','total','day','note','at','by','byName','status','src'])
+        && (!('bundles' in d) || (d.bundles is list && d.bundles.size() <= 60))
         && phqcLotIdOk(row, d.poId)
         && d.status == 'live' && d.src in ['qc','legacy'] && (d.src == 'qc' || isProdOpsManager())
         && phqcSizesOk(d.sizes) && d.total is int && d.total >= 1
@@ -2603,7 +2618,7 @@ service cloud.firestore {
     // the Production Ops team keeps writing every type through that block. Mirror: js/ph-write.js PHQC_FLOOR_HIST_TYPES.
     match /pos/{doc}/history/{row} {
       allow create: if isQcFloor()
-                    && request.resource.data.get('type', '') in ['qc_lot_added','qc_lot_voided','qc_cut_locked','qc_closed']
+                    && request.resource.data.get('type', '') in ['qc_lot_added','qc_lot_voided','qc_cut_locked','qc_closed','qc_receiving_started']
                     && row.matches('^[0-9]{13}-[A-Za-z0-9]{4}$')
                     && request.resource.data.keys().hasOnly(['at','by','byName','type','from','to','reason','data'])
                     && request.resource.data.get('at', null) is number

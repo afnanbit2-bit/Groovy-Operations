@@ -517,7 +517,7 @@ module.exports=async function(){
   await brk2('R1: a PO with no bundles counted as all dispositioned',{[Q]:[["  if(t.count===0)return{write:false,why:'no bundles on record for this PO',failed:0};\n",""]]},N('R1: a PO at QC with NO bundles'));
   await brk2('R1: an unreadable bundles read not said',{[Q]:[["  if(!br||!br.ok)return{write:false,why:'bundles could not be read',failed:0};\n",""]]},N('R1: bundles unreadable'));
   await brk2('R1: an offline-copy answer trusted',{[Q]:[["    if(_phFromCache(snap))throw _phCacheError();\n",""]]},N('R1: bundles unreadable'));
-  await brk2('R1: the bundles not re-read inside the transaction',{[Q]:[["        if(cls.write){","        if(false){"]]},N('R1: re-checked INSIDE the transaction'));
+  await brk2('R1: the bundles not re-read inside the transaction',{[Q]:[["        if(cls.write&&!cls.flow2){","        if(false){"]]},N('R1: re-checked INSIDE the transaction'));
   await brk2('R1: the bundles read by the wrong field (not the classic poId query)',{[Q]:[["collection(db,'bundles'),where('poId','==',poId)","collection(db,'bundles'),where('po','==',poId)"]]},N('R1: a PO at QC with every bundle dispositioned'));
   await brk2('R1: the tally drifts from the classic rule (an empty qcStatus counted as done)',{[Q]:[["return!(x&&x.qcStatus);","return!x||x.qcStatus==null;"]]},N('R1: the bundle tally is the classic rule'));
   await brk2('R1: the pos patch ignores the decision',{[Q]:[["  if(phStageOf(po)==='completed'||!cls||cls.write!==true)return add;","  if(phStageOf(po)==='completed')return add;"]]},N('R1: a PO at STITCHING'));

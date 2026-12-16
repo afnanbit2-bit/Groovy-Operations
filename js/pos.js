@@ -1887,6 +1887,8 @@ async function poCutCommit(input){
 // over.extraPo / over.history replace c.extraPo / c.history (make-live learns the gate pass number only once it is minted).
 async function poCutTxPlan(tx,c0){
   const{fbKey,po,actual,pend,cutWt,cutRolls,reuse,extraPo,history,consumedFromInv,fabricFail,nowMs}=c0;
+  // QC Department Phase 1: a flow:2 make-live sends the PO straight to 'qc' (nextStage); every legacy caller leaves it unset = the old 'bundling'.
+  const nextStage=typeof c0.nextStage==='string'&&c0.nextStage?c0.nextStage:poRealNextStage('cutting');
   const SZ=['XS','S','M','L','XL','2XL'];
   const poRef=doc(db,'pos',fbKey);
   const nowISO=new Date(nowMs).toISOString(),day=_poCutPktDay(nowMs);
@@ -1931,7 +1933,7 @@ async function poCutTxPlan(tx,c0){
         const last=nums[nums.length-1];
         if(cs.exists())tx.update(ctrRef,{bundles:Math.max(cur,last)});else tx.set(ctrRef,{bundles:last},{merge:true});
       }
-      const poUpdate={currentStage:poRealNextStage('cutting'),cutQty:{...actual},cutBySize:{...actual},cutBy:session.name,cutAt:nowISO,cutDate:day,bundleIds:ids,totalWeight:cutWt||'',avgPerUnit:cutAvg,[`stages.cutting.done`]:true,[`stages.cutting.doneAt`]:nowISO,[`stages.cutting.doneBy`]:session.name};
+      const poUpdate={currentStage:nextStage,cutQty:{...actual},cutBySize:{...actual},cutBy:session.name,cutAt:nowISO,cutDate:day,bundleIds:ids,totalWeight:cutWt||'',avgPerUnit:cutAvg,[`stages.cutting.done`]:true,[`stages.cutting.doneAt`]:nowISO,[`stages.cutting.doneBy`]:session.name};
       // The rolls the cutter counted replace the PO's rolls figure — but a BLANK
       // box must not erase the figure the PO was created with (it prints on the
       // traveler and shows on the PO page).
@@ -2166,6 +2168,7 @@ window.saveBundleDamage=function(bundleId,val,dest,poFbKey){
 window.bundlingOverride=async function(fbKey){
   if(!['owner','manager'].includes(session.role)){showToast('Not authorized.',true);return;}
   {const p0=allPOs.find(p=>p.fbKey===fbKey);if(poFlow2NotLive(p0)){showToast(`${p0.id} is not live yet: use data entry, not this screen. Nothing was saved.`,true);return;}}   // Phase 6
+  {const p0=allPOs.find(p=>p.fbKey===fbKey);if(p0&&p0.flow===2){showToast(`${p0.id} is a new-style PO: it goes from data entry straight to QC, so there is no stage to complete here. Nothing was saved.`,true);return;}}   // QC Department Phase 1
   if(!await poAsk('Skip bundling stage and advance to stitching?',{ok:'Skip bundling'}))return;
   try{
     await updateDoc(doc(db,'pos',fbKey),{currentStage:'stitching',[`stages.bundling.done`]:true,[`stages.bundling.doneAt`]:new Date().toISOString(),[`stages.bundling.doneBy`]:session.name+' (override)',[`stages.bundling.notes`]:'Skipped — no bundles'});
@@ -2177,6 +2180,7 @@ window.bundlingOverride=async function(fbKey){
 window.completeBundling=async function(fbKey){
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po)return;
   {const p0=allPOs.find(p=>p.fbKey===fbKey);if(poFlow2NotLive(p0)){showToast(`${p0.id} is not live yet: use data entry, not this screen. Nothing was saved.`,true);return;}}   // Phase 6
+  {const p0=allPOs.find(p=>p.fbKey===fbKey);if(p0&&p0.flow===2){showToast(`${p0.id} is a new-style PO: it goes from data entry straight to QC, so there is no stage to complete here. Nothing was saved.`,true);return;}}   // QC Department Phase 1
   const bundles=currentBundles;
   const allBundled=bundles.every(b=>b.bundlingDone);
   if(!allBundled){showToast('Mark all bundles as bundled first.',true);return;}
@@ -2250,6 +2254,7 @@ window.markBundleStage=async function(bundleId,stage,doneField,doneAtField,doneL
 window.completeStage=async function(fbKey,stage,nextStage){
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po)return;
   {const p0=allPOs.find(p=>p.fbKey===fbKey);if(poFlow2NotLive(p0)){showToast(`${p0.id} is not live yet: use data entry, not this screen. Nothing was saved.`,true);return;}}   // Phase 6
+  {const p0=allPOs.find(p=>p.fbKey===fbKey);if(p0&&p0.flow===2){showToast(`${p0.id} is a new-style PO: it goes from data entry straight to QC, so there is no stage to complete here. Nothing was saved.`,true);return;}}   // QC Department Phase 1
   const stageMeta=STAGES.find(s=>s.key===stage);
   const ansN=await poAsk(`Complete "${stageMeta?.label}" for PO ${po.id}?`,{field:'text',label:'Notes (optional)',ok:'Complete stage'});
   if(ansN===null)return;
@@ -2326,6 +2331,7 @@ window.completeQC=async function(fbKey){
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po)return;
   // Only the stage the PO is AT can be completed: a stale screen or a second
   // tap must not overwrite who finished QC and when.
+  if(po.flow===2){showToast(`${po.id} is a new-style PO: QC receives and closes it in the QC Department, not with this button. Nothing was saved.`,true);return;}   // QC Department Phase 1: no classic Final QC for flow:2
   if(po.currentStage!=='qc'){showToast(po.currentStage==='completed'?`${po.id} has already completed Final QC.`:`${po.id} is not at Final QC — nothing to complete.`,true);return;}
   if(typeof phqcCloseBlock==='function'){const qb=await phqcCloseBlock(po);if(qb){showToast(qb,true);return;}}   // QC6: refused while a QC reconciliation is open (js/ph-mod-afloat.js)
   const qw=typeof phqcCloseSkippedWarn==='function'?phqcCloseSkippedWarn(po):'';if(qw)showToast(qw,true);   // wave 2: a skipped QC check is said out loud

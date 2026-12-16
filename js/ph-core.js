@@ -855,11 +855,17 @@ function phAllocate(jobs,opts){
 // The stage of a PO, over PH_REAL_STAGE_ORDER: 'reserved' (not released), a real stage,
 // 'completed', 'cancelled', or 'unknown' (a stage this core does not recognise — surfaced,
 // never silently counted as cutting). Mirrors js/pos.js poStatusOf + currentStage.
+function _phFlow2Live(po){
+  return !!po&&typeof po==='object'&&(_phObj(po.cutEntry)&&typeof po.cutEntry.committedAt==='number'||phMs(po.cutAt)!==null);
+}
 function phStageOf(po){
   if(!_phObj(po))return null;
   const st=phStr(po.poStatus).trim(),cs=phStr(po.currentStage).trim();
   if(st==='cancelled')return'cancelled';
   if(st==='complete'||cs==='completed')return'completed';
+  // QC Department Phase 1 (self-heal): a LIVE flow:2 PO is received by QC, never bundled. One made live before make-live sent the PO
+  // straight to 'qc' (e.g. PO-366) still carries currentStage 'bundling'; it reads as 'qc' here, and the first QC write moves it.
+  if(cs==='bundling'&&po.flow===2&&_phFlow2Live(po))return'qc';
   if(PH_REAL_STAGE_ORDER.indexOf(cs)>=0)return cs;
   if(cs)return'unknown';
   if(st===''||st==='reserved')return'reserved';
@@ -938,6 +944,8 @@ function phNextAction(po,ctx){
   // PO flow redesign, Phase 2: a flow:2 PO is started and made live by DATA ENTRY (a draft is stored as reserved, in progress as cutting), so
   // neither 'release' nor 'issue_fabric' / 'record_cut' applies: both would bypass the one gate pass that data entry makes. A legacy PO is untouched.
   if(po.flow===2&&(st==='reserved'||st==='cutting')){res.action='enter_data';res.label=st==='reserved'?'Enter data (PC)':'Continue data entry (PC)';if(st==='reserved')res.next='cutting';return res;}
+  // QC Department Phase 1: a LIVE flow:2 PO sits at 'qc' and is received there (po_qc_lots), never completed with the classic Final QC button.
+  if(po.flow===2&&st==='qc'){res.action='receive_qc';res.label='Receive at QC';res.next='completed';return res;}
   if(st==='reserved'){res.action='release';res.label='Release to production';res.next='cutting';return res;}
   if(st==='cutting'){
     if(c.hasFabricIssue===false){res.action='issue_fabric';res.label='Issue the fabric';return res;}
@@ -1462,6 +1470,16 @@ function phQcAllowance(n,pct){
   if(v===null||v<=0||p===null||p<0||p>100)return 0;
   return Math.floor((v*p+50)/100);
 }
+// QC Department Phase 1 (owner decision, 16 Dec 2026): a NEW-STYLE (flow:2) PO is judged on its TOTAL only: 2 % of the PO total
+// quantity, rounded to the nearest piece with a half going UP, and NO tolerance under 40 units (the quantities must match exactly).
+// Per-size differences are flagged, never blocking. Pure and total: junk gives {pieces:0, exact:true}.
+const PHQC_TOTAL_EXACT_BELOW=40;
+function phQcTolerance(total,pct){
+  const n=phNum(total),p=pct===undefined||pct===null?PHQC_TOL_PCT:phNum(pct);
+  if(n===null||n<=0||Math.floor(n)!==n||p===null||p<0||p>100)return{pieces:0,exact:true,pct:PHQC_TOL_PCT,total:n===null?0:n};
+  if(n<PHQC_TOTAL_EXACT_BELOW)return{pieces:0,exact:true,pct:p,total:n};
+  return{pieces:Math.floor((n*p+50)/100),exact:false,pct:p,total:n};
+}
 function _phQcSet(o,k,v){Object.defineProperty(o,k,{value:v,enumerable:true,writable:true,configurable:true});} // a key like '__proto__' stays an own key
 function _phQcCanon(model,raw){
   const m=typeof model==='string'&&_phHas(PH_SIZE_MODELS,model)?[model]:['alpha','waist','free'];
@@ -1559,6 +1577,7 @@ function phQcVerdict(cut,recv,opts){
   const o=_phObj(opts)?opts:{};
   const overAllowed=o.overAllowed===undefined?PHQC_OVER_ALLOWED:o.overAllowed===true;
   const pct=o.tolPct===undefined?PHQC_TOL_PCT:o.tolPct;
+  const totalBasis=o.tolBasis==='total';
   const bad=function(why,issues){return{ok:false,why:why,issues:issues||[why],state:null,sizes:{},order:[],total:null,stray:[],flagged:[]};};
   const c=_phQcMap(cut,{model:o.model}),r=_phQcMap(recv,{model:o.model});
   if(!c.ok)return bad('the cut could not be read: '+c.issues.join('; '),c.issues);
@@ -1568,14 +1587,16 @@ function phQcVerdict(cut,recv,opts){
   keys.forEach(function(k){
     const cu=_phHas(c.sizes,k)?c.sizes[k]:0,re=_phHas(r.sizes,k)?r.sizes[k]:0;
     if(cu===0&&re===0)return;
-    const allow=phQcAllowance(cu,pct);
+    const allow=totalBasis?0:phQcAllowance(cu,pct);   // total basis: a size is exact or flagged, never 'within'
     const row={cut:cu,recv:re,diff:re-cu,allow:allow,state:_phQcState(cu,re,allow,overAllowed)};
     _phQcSet(out.sizes,k,row);out.order.push(k);
     if(row.state!=='exact'&&row.state!=='within')out.flagged.push({size:k,state:row.state});
   });
-  const tAllow=phQcAllowance(c.total,pct);
+  const tAllow=totalBasis?phQcTolerance(c.total,pct).pieces:phQcAllowance(c.total,pct);
   out.total={cut:c.total,recv:r.total,diff:r.total-c.total,allow:tAllow,state:_phQcState(c.total,r.total,tAllow,overAllowed)};
-  out.state=_phQcWorst(out.order.map(function(k){return out.sizes[k].state;}).concat([out.total.state]));
+  // total basis: the PO is judged on its total alone; the sizes above stay in `sizes` and `flagged` (information, never the verdict)
+  out.state=totalBasis?out.total.state:_phQcWorst(out.order.map(function(k){return out.sizes[k].state;}).concat([out.total.state]));
+  if(totalBasis){out.tolBasis='total';out.tolPct=pct;}
   return out;
 }
 // Why a lot may not be saved (null = it may). cut = the final cut map, recvSoFar = the live lots' sizes (phQcReceived().sizes),
@@ -1586,6 +1607,7 @@ function phQcLotProblem(cut,recvSoFar,lotSizes,opts){
   const o=_phObj(opts)?opts:{};
   const overAllowed=o.overAllowed===undefined?PHQC_OVER_ALLOWED:o.overAllowed===true;
   const pct=o.tolPct===undefined?PHQC_TOL_PCT:o.tolPct;
+  const totalBasis=o.tolBasis==='total';
   const c=_phQcMap(cut,{model:o.model});
   if(!c.ok||c.total<=0)return'The cut is not recorded, so nothing can be received yet.';
   const r=_phQcMap(recvSoFar===null||recvSoFar===undefined?{}:recvSoFar,{model:o.model});
@@ -1599,13 +1621,14 @@ function phQcLotProblem(cut,recvSoFar,lotSizes,opts){
     const k=l.order[i],add=l.sizes[k];
     if(add===0)continue;                                   // nothing is received on this size
     lotTotal+=add;
+    if(totalBasis)continue;                                // total basis: a size is flagged on the screen, never refused
     const cu=_phHas(c.sizes,k)?c.sizes[k]:0;
     if(cu===0)return k+' was not cut on this PO, so QC cannot receive it.';
     const have=_phHas(r.sizes,k)?r.sizes[k]:0,allow=overAllowed?phQcAllowance(cu,pct):0;
     if(have+add>cu+allow)return'QC cannot receive more than was cut: '+k+' has '+cu+' cut, '+have+' received, this lot adds '+add+' - the allowance is '+allow+'.';
   }
   if(lotTotal===0)return'Nothing was entered - enter the units received for at least one size.';
-  const tAllow=overAllowed?phQcAllowance(c.total,pct):0;
+  const tAllow=overAllowed?(totalBasis?phQcTolerance(c.total,pct).pieces:phQcAllowance(c.total,pct)):0;
   if(r.total+lotTotal>c.total+tAllow)return'QC cannot receive more than was cut in total: '+c.total+' cut, '+r.total+' received, this lot adds '+lotTotal+' - the allowance is '+tAllow+'.';
   return null;
 }
@@ -1700,7 +1723,11 @@ function phQcReconcile(po,recon,lots,opts){
     lotsLive:recv.lotsLive,lotsVoid:recv.lotsVoid};
   if(issues.length)return fail('what was received could not be read: '+issues[0],Object.assign(base,{issues:issues,recv:recv,cut:exp.source==='none'?null:exp}));
   if(exp.source==='none')return Object.assign({ok:true,why:'',cut:null,recv:recv,verdict:null,canClose:{floor:false,manager:false},phase:status==='closed'?'closed':'awaiting_cut',progressPct:null,issues:[]},base);
-  const verdict=phQcVerdict(exp.sizes,recv.sizes,{model:model,overAllowed:o.overAllowed,tolPct:o.tolPct});
+  // the basis: a recon created for a flow:2 PO carries tolBasis 'total' (tolPct 2); an older recon has neither and keeps 2 % per size.
+  // A flow:2 PO with NO recon yet is previewed on the total (that is what its first lot will create).
+  const basis=o.tolBasis==='total'||o.tolBasis==='size'?o.tolBasis:(rc?(rc.tolBasis==='total'?'total':'size'):(po.flow===2?'total':'size'));
+  const bpct=o.tolPct!==undefined?o.tolPct:(rc&&typeof rc.tolPct==='number'?rc.tolPct:undefined);
+  const verdict=phQcVerdict(exp.sizes,recv.sizes,{model:model,overAllowed:o.overAllowed,tolPct:bpct,tolBasis:basis});
   if(!verdict.ok)return fail(verdict.why,Object.assign(base,{issues:verdict.issues,recv:recv,cut:exp}));
   let phase;
   if(status==='closed')phase='closed';
@@ -1709,7 +1736,7 @@ function phQcReconcile(po,recon,lots,opts){
   else if(verdict.state==='exact'||verdict.state==='within'||verdict.state==='over')phase='ready';
   else phase='short';
   const pct=exp.total>0?Math.min(100,Math.floor(recv.total*100/exp.total)):null;
-  return Object.assign({ok:true,why:'',cut:exp,recv:recv,verdict:verdict,
+  return Object.assign({ok:true,why:'',cut:exp,recv:recv,verdict:verdict,tolBasis:basis,
     canClose:{floor:phase==='ready',manager:phase==='ready'||phase==='short'||phase==='receiving'},phase:phase,progressPct:pct,issues:[]},base);
 }
 // Which group of the Afloat list a PO sits in. rec = {stage, phase} (a phQcReconcile result carries both).
@@ -1748,5 +1775,5 @@ if(typeof module!=='undefined'&&module.exports){
     PH_MARK_PRIORITIES,PH_MARK_COLOURS,PH_MARK_KEYS,PH_MARK_LABEL_MAX,PH_MARK_HOLD_MAX,PH_MARK_NOTE_MAX,PH_MARK_LAST_MAX,
     phMarksClean,phMarksEmpty,phMarksDiff,phMarkNoteClean,phMarkBadges,
     PHQC_TOL_PCT,PHQC_OVER_ALLOWED,PHQC_MAX_LOT_SIZES,PHQC_STATE_RANK,PHQC_PHASES,PHQC_GROUPS,
-    phQcAllowance,phQcSizeOrder,phQcReceived,phQcVerdict,phQcLotProblem,phQcExpected,phQcReconcile,phQcGroup};
+    phQcAllowance,phQcTolerance,PHQC_TOTAL_EXACT_BELOW,phQcSizeOrder,phQcReceived,phQcVerdict,phQcLotProblem,phQcExpected,phQcReconcile,phQcGroup};
 }
