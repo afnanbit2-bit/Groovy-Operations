@@ -102,6 +102,8 @@ async function getMyMonthSummary(k40UserId){
       const date=`${yyyy}-${mm}-${dd}`;
       const dayOfWeek=new Date(date+'T00:00:00').getDay(); // 0=Sun ... 6=Sat
       const isSunday=dayOfWeek===0;
+      // Shift timings Phase 4: a public holiday is never an absence (only while department shift templates are in force that day)
+      const isHoliday=typeof hshiftHolidayName==='function'&&!!hshiftHolidayName(date);
       const snap=await rtdbGet(rtdbRef(rtdb,`attendance/${date}/${k40}`));
       if(snap.exists()){
         // Any punch on the day = present (regardless of IN or OUT type)
@@ -110,11 +112,11 @@ async function getMyMonthSummary(k40UserId){
           present++;
           const firstIn=punches.find(p=>p.type==='in')||punches[0];
           if(_isLatePunch(firstIn,emp,date))late++;
-        } else if(!isSunday){
+        } else if(!isSunday&&!isHoliday){
           absent++;
         }
-      } else if(!isSunday){
-        // Absent only counts on working days (Mon–Sat); Sundays are off
+      } else if(!isSunday&&!isHoliday){
+        // Absent only counts on working days (Mon–Sat); Sundays and public holidays are off
         absent++;
       }
     }
@@ -1482,6 +1484,8 @@ function _renderAttendanceDailyContent(){
   const isToday=attendanceDate===today;
 
   let totalIn=0,totalLate=0,totalAbsent=0;
+  // Shift timings Phase 4: the name of the public holiday on this day ('' when it is not one)
+  const holName=typeof hshiftHolidayName==='function'?hshiftHolidayName(attendanceDate):'';
   // Only show K40-tracked active employees. Co-founders/advisors without a
   // device ID don't punch in and shouldn't be flagged absent.
   const emps=allEmployees.slice().filter(e=>e.status!=='inactive'&&String(e.k40UserId||'').trim());
@@ -1495,15 +1499,16 @@ function _renderAttendanceDailyContent(){
       // If today and live data says they punched out, show 'out'
       if(isToday&&liveAttendanceData[k40]&&liveAttendanceData[k40].status==='out')status='out';
     }
+    if(status==='absent'&&holName)status='holiday';      // nobody is absent on a public holiday
     if(status==='absent')totalAbsent++;
-    else{totalIn++; if(status==='late')totalLate++;}
+    else if(status!=='holiday'){totalIn++; if(status==='late')totalLate++;}
     // Shift timings Phase 2: this day's early leave / missing punch-out (null unless department shift templates are in force)
     const facts=typeof hshiftDayFactsFor==='function'?hshiftDayFactsFor(emp,attendanceDate,data&&data.punches):null;
-    return{emp,data,status,facts};
+    return{emp,data,status,facts,holiday:holName};
   });
   if(typeof hshiftEnsureDayExcuses==='function')hshiftEnsureDayExcuses(attendanceDate);
 
-  const order={in:0,late:1,out:2,absent:3};
+  const order={in:0,late:1,out:2,holiday:3,absent:4};
   rows.sort((a,b)=>(order[a.status]-order[b.status])||(a.emp.name||'').localeCompare(b.emp.name||''));
 
   // Update summary cards
@@ -1514,7 +1519,8 @@ function _renderAttendanceDailyContent(){
   // Render staff grid
   const wrap=document.getElementById('att-grid-wrap');
   if(wrap){
-    wrap.innerHTML=rows.length?`<div class="attendance-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">${rows.map(r=>_attEmpCardHTML(r)).join('')}</div>`:'<div class="empty">No employees configured.</div>';
+    const holBanner=holName?(typeof hshiftHolidayBannerHTML==='function'?hshiftHolidayBannerHTML(holName):''):'';
+    wrap.innerHTML=holBanner+(rows.length?`<div class="attendance-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">${rows.map(r=>_attEmpCardHTML(r)).join('')}</div>`:'<div class="empty">No employees configured.</div>');
   }
 
   if(session.role==='owner'){
@@ -1552,6 +1558,12 @@ function _attEmpCardHTML(row){
   const{emp,data,status}=row;
   const pgClass=(emp.paygrade||'').toLowerCase();
   const pgBadge=`<span class="paygrade-badge ${pgClass}">${emp.paygrade||'—'}</span>`;
+  if(status==='holiday'){
+    return`<div class="card" style="padding:14px;border-left:3px solid var(--border);opacity:0.75">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${emp.name}</div><div style="font-size:12px;color:var(--muted)">${emp.designation||'—'}</div></div>${pgBadge}</div>
+      <div style="margin-top:10px;font-size:14px;color:var(--muted)">${typeof hshiftHolidayChip==='function'?hshiftHolidayChip(row.holiday):'Public holiday'}</div>
+    </div>`;
+  }
   if(status==='absent'){
     return`<div class="card" style="padding:14px;border-left:3px solid var(--border);opacity:0.75">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${emp.name}</div><div style="font-size:12px;color:var(--muted)">${emp.designation||'—'}</div></div>${pgBadge}</div>
@@ -1577,6 +1589,7 @@ function _attEmpCardHTML(row){
     </div>
     <div style="margin-top:10px;display:flex;align-items:center;gap:6px">${dot}<span style="font-size:14px;font-weight:500;color:${statusColor}">${statusLabel}</span><span style="font-size:13px;color:var(--muted)">${isOut?`out at ${formatTime12hr(end)}`:`since ${formatTime12hr(start)}`}</span></div>
     <div style="font-size:13px;color:var(--muted);margin-top:4px">Hours: ${hours}</div>
+    ${row.holiday&&typeof hshiftHolidayChip==='function'?'<div style="margin-top:6px">'+hshiftHolidayChip(row.holiday)+'</div>':''}
     ${row.facts&&typeof hshiftFactChips==='function'?hshiftFactChips(row.facts):''}
   </div>`;
 }
@@ -1670,7 +1683,9 @@ async function _renderAttendanceMonthly(){
   }).sort((a,b)=>(a.e.name||'').localeCompare(b.e.name||''));
 
   const showEm=rows.some(r=>r.emq&&r.emq.has);
-  const html=`<div class="card" style="padding:0;overflow:auto">
+  // Shift timings Phase 4: the public holidays of this month (only while templates are in force on them)
+  const holNote=typeof hshiftHolidayMonthNote==='function'?hshiftHolidayMonthNote(attendanceMonth):'';
+  const html=holNote+`<div class="card" style="padding:0;overflow:auto">
     <table class="att-month-table" style="width:100%;border-collapse:collapse;font-size:14px;min-width:${showEm?'960':'720'}px">
       <thead><tr style="background:#1A1A2E;color:white">
         <th style="padding:10px;text-align:left">Employee</th>
@@ -1769,6 +1784,8 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   snaps.forEach((snap,idx)=>{
     const date=days[idx];
     const isSunday=_payDow(date)===0; // 0=Sun ... 6=Sat
+    // Shift timings Phase 4: a public holiday (only while templates are in force that day) is treated like Sunday: nobody is absent
+    const isHoliday=!!(tallyOn&&typeof hshiftHolidayOf==='function'&&hshiftHolidayOf(spol,date));
     const data=snap&&snap.exists()?snap.val():null;
     const punchesByUser=_attPunchesByUser(data);
     let anyPunch=false;
@@ -1788,13 +1805,13 @@ async function _computeAttendanceRange(startDay,endDay,opts){
         // a day still going on (today) cannot be a missing punch-out or an early leave
         if(tallyOn)hshiftTallyDay(byEmp[e._id],hshiftDayFacts(e,date,u.punches,spol,hshiftExcusedOf(excuseMap,e._id,date),date<noPunchBefore),date,spol);
         if(otOn)hshiftOtTallyDay(byEmp[e._id],hshiftComputeOt(e,date,u.punches,spol,date<noPunchBefore),date);
-      } else if(!isSunday){
-        // Absent only on working days (Mon–Sat). Sundays are off and not counted.
+      } else if(!isSunday&&!isHoliday){
+        // Absent only on working days (Mon–Sat). Sundays and public holidays are off and not counted.
         byEmp[e._id].absent++;
       }
     });
     // a day that could not be read is reported as that (failedDays), not as a day nobody punched
-    if(trackedCount&&!anyPunch&&!isSunday&&date<noPunchBefore&&!failedSet.has(date))noPunchDays.push(date);
+    if(trackedCount&&!anyPunch&&!isSunday&&!isHoliday&&date<noPunchBefore&&!failedSet.has(date))noPunchDays.push(date);
   });
   return{byEmp,startDay,endDay:lastDay,days,noPunchDays,failedDays,trackedCount,excusesUnread};
 }

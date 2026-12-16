@@ -22,7 +22,7 @@ function hovtStatusText(pol){
   if(!o.active)return'Overtime is OFF. Nobody earns it and payslips are exactly as before.';
   if(!o.from)return'Overtime is switched on but has no start date, so none is paid. Set "Overtime Starts On".';
   if(!pol.active)return'Overtime is switched on, but department shift templates are off, so none is paid. Switch "Shift Templates Active" on.';
-  return'Overtime is ON for days from '+o.from+'. Up to '+hshiftOtHM(o.dailyCapMinutes)+' a working day counts by itself; more than that, and any Sunday, waits for approval.';
+  return'Overtime is ON for days from '+o.from+'. Up to '+hshiftOtHM(o.dailyCapMinutes)+' a working day counts by itself; more than that, and any Sunday or public holiday, waits for approval.';
 }
 
 /* The Policy Engine cards. Returns an HTML string (every stored value is escaped). */

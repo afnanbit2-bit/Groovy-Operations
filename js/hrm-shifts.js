@@ -142,9 +142,38 @@ function _hshiftOtPolicy(p,invalid){
   };
 }
 
+/* ───────────── Phase 4: public holidays ─────────────
+   hrm_policies/main.holidays = an array of maps {date:'YYYY-MM-DD', name}. Read with a per-key fallback like everything else here: a stored value that is
+   not a list is ignored (named in `invalid`), and a bad ENTRY (not a map, not a real day, no name or a name over 60 characters, a repeated day, past the
+   60th entry) is dropped and named, so one bad row never hides the good ones. The default is an EMPTY list: no real date is seeded, because Pakistan's
+   calendar includes moon-sighted dates that change every year. A holiday only counts while department shift templates are in force on that day
+   (the same switch as everything else in this file); off, or a day before shiftTemplatesFrom, the list is never read. */
+const HSHIFT_HOLIDAY_MAX=60;
+const HSHIFT_HOLIDAY_NAME_MAX=60;
+function _hshiftHolName(n){return typeof n==='string'?n.trim().replace(/\s+/g,' '):'';}
+// -> {list:[{date,name}] sorted by day, bad:[text]} from whatever is stored
+function _hshiftHolidayList(raw,bad){
+  const out=[];
+  if(raw===undefined||raw===null)return out;
+  if(!Array.isArray(raw)){bad.push('holidays');return out;}
+  const seen={};
+  raw.forEach((x,i)=>{
+    const ok=x&&typeof x==='object'&&!Array.isArray(x)&&_hshiftIsDay(x.date);
+    const name=ok?_hshiftHolName(x.name):'';
+    if(!ok||!name||name.length>HSHIFT_HOLIDAY_NAME_MAX||Object.prototype.hasOwnProperty.call(seen,x.date)||out.length>=HSHIFT_HOLIDAY_MAX){bad.push('holidays['+i+']');return;}
+    seen[x.date]=true;
+    out.push({date:x.date,name});
+  });
+  out.sort((a,b)=>a.date<b.date?-1:(a.date>b.date?1:0));
+  return out;
+}
+
 function hshiftPolicy(policies){
   const p=policies&&typeof policies==='object'?policies:{};
   const invalid=[];
+  const holidays=_hshiftHolidayList(p.holidays,invalid);
+  const holidayMap=Object.create(null);
+  holidays.forEach(h=>{holidayMap[h.date]=h.name;});
   const rawT=p.shiftTemplates&&typeof p.shiftTemplates==='object'&&!Array.isArray(p.shiftTemplates)?p.shiftTemplates:{};
   const templates={};
   HSHIFT_TEMPLATE_ORDER.forEach(k=>{templates[k]=_hshiftNormTpl(rawT[k],HSHIFT_DEFAULT_TEMPLATES[k],invalid,k);});
@@ -163,6 +192,7 @@ function hshiftPolicy(policies){
   const earlyCount=cnt(p.earlyLeaveCountBeforeAbsent,'earlyLeaveCountBeforeAbsent');
   const missingOutCount=cnt(p.missingOutCountBeforeAbsent,'missingOutCountBeforeAbsent');
   return{
+    holidays,holidayMap,
     ot:_hshiftOtPolicy(p,invalid),
     workingDays:(typeof p.workingDaysPerMonth==='number'&&isFinite(p.workingDaysPerMonth)&&p.workingDaysPerMonth>0)?p.workingDaysPerMonth:30,
     active:p.shiftTemplatesActive===true,
@@ -186,6 +216,12 @@ function hshiftActiveOn(pol,dateStr){
   if(!pol||!pol.active)return false;
   if(!pol.from)return true;
   return _hshiftIsDay(dateStr)&&dateStr>=pol.from;
+}
+
+/* The holiday name on `dateStr`, or '' when it is not one (or templates are not in force that day). `pol` is a NORMALISED policy. */
+function hshiftHolidayOf(pol,dateStr){
+  if(!pol||!pol.holidayMap||!hshiftActiveOn(pol,dateStr)||!_hshiftIsDay(dateStr))return'';
+  return Object.prototype.hasOwnProperty.call(pol.holidayMap,dateStr)?pol.holidayMap[dateStr]:'';
 }
 
 function _hshiftNormText(s){return String(s==null?'':s).trim().replace(/\s+/g,' ').toLowerCase();}
@@ -229,12 +265,13 @@ function hshiftResolve(emp,dateStr,policies){
   else end=String(pol.rawDefaultEnd).trim();
   const source=(from==='employee'||endFrom==='employee')?'employee':((from==='department'||endFrom==='department')?'department':'default');
   const workDays=tpl?tpl.workDays:[1,2,3,4,5,6];
+  const holName=hshiftHolidayOf(pol,dateStr);
   return{
     start,end,
     graceLate:tpl?tpl.graceLate:pol.graceLate,
     graceEarly:tpl?tpl.graceEarly:0,
     workDay:dow>=0?workDays.indexOf(dow)>=0:true,
-    isHoliday:false,                       // Phase 4 adds the holiday list
+    isHoliday:!!holName,                   // Phase 4: a day on the holiday list (workDay still says what the weekday says; the name is hshiftHolidayOf)
     source,
     template:dept?dept.template:null
   };
@@ -251,6 +288,7 @@ function hshiftLateCutoff(emp,dateStr,policies){
   const pol=policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(policies);
   if(!pol.lateCutoffActive)return null;
   const sh=hshiftResolve(emp,dateStr,pol);
+  if(sh.isHoliday)return null;                // a public holiday: nobody is late
   const start=sh.start;
   if(!/^\d{2}:\d{2}$/.test(start))return null;
   const grace=sh.graceLate;
@@ -264,6 +302,19 @@ function hshiftLateCutoff(emp,dateStr,policies){
 function hshiftLateCount(policies,dateStr){
   const pol=policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(policies);
   return hshiftActiveOn(pol,dateStr)?pol.lateCountBeforeAbsent:HSHIFT_LEGACY_LATES_PER_DAY;
+}
+
+/* Phase 4 helpers. `policies` may be raw or normalised (the payroll policy is filled from the loaded one, like the other shift keys). */
+function hshiftHolidayOn(policies,dateStr){
+  const pol=policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(hshiftPoliciesFor(policies));
+  return hshiftHolidayOf(pol,dateStr);
+}
+// The holiday name on a day by the LOADED policies ('' when none, or templates are not in force that day).
+function hshiftHolidayName(dateStr){return hshiftHolidayOn(_hshiftLoadedPolicies(),dateStr);}
+// Holidays in force between two days, inclusive: [{date,name}] in day order.
+function hshiftHolidaysIn(policies,fromDay,toDay){
+  const pol=policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(hshiftPoliciesFor(policies));
+  return pol.holidays.filter(h=>h.date>=fromDay&&h.date<=toDay&&hshiftActiveOn(pol,h.date));
 }
 
 /* Active people who fall back to the company default: no shift of their own and a department that is empty or not on the list.
@@ -378,7 +429,7 @@ function hshiftTallyDay(t,facts,dateStr,policies){
 // keys). Any shift key missing from it is taken from the policies the page has loaded, so a payslip is judged by the same switch the
 // attendance views are. A policy that carries the key itself wins.
 const HSHIFT_POLICY_KEYS=['shiftTemplatesActive','shiftTemplatesFrom','shiftTemplates','lateCountBeforeAbsent','earlyLeaveCountBeforeAbsent','missingOutCountBeforeAbsent','earlyLeaveDeductFrom','defaultShiftStart','defaultShiftEnd','lateGraceMinutes','lateCutoffActive',
-  'overtimeActive','overtimeFrom','otThresholdMinutes','otRoundMinutes','otDailyCapMinutes','otMultiplier','otMinGrade','otCountFrom','lunchMinutes','managerialExemptFromDeductions','workingDaysPerMonth'];
+  'holidays','overtimeActive','overtimeFrom','otThresholdMinutes','otRoundMinutes','otDailyCapMinutes','otMultiplier','otMinGrade','otCountFrom','lunchMinutes','managerialExemptFromDeductions','workingDaysPerMonth'];
 function hshiftPoliciesFor(policies){
   const p=policies&&typeof policies==='object'?policies:{};
   if(p.templates&&p.rawDefaultStart!==undefined)return p;
@@ -683,6 +734,56 @@ function hshiftValidateTemplates(input){
   return errors.length?{ok:false,errors}:{ok:true,value:out,errors:[]};
 }
 
+/* A holiday save is strict where the read is forgiving: every row must be valid or the whole save is refused with the reason.
+   `input` is [{date,name}] (blank rows already left out). Returns {ok,value:[{date,name}] sorted by day,errors}. */
+function hshiftValidateHolidays(input){
+  const errors=[];
+  if(!Array.isArray(input))return{ok:false,errors:['Holidays must be a list.']};
+  if(input.length>HSHIFT_HOLIDAY_MAX)errors.push('At most '+HSHIFT_HOLIDAY_MAX+' holidays can be saved.');
+  const seen={},out=[];
+  input.forEach((x,i)=>{
+    const row='Holiday '+(i+1)+': ';
+    if(!x||typeof x!=='object'||Array.isArray(x)){errors.push(row+'not valid.');return;}
+    const date=typeof x.date==='string'?x.date.trim():'';
+    const name=_hshiftHolName(x.name);
+    let bad=false;
+    if(!_hshiftIsDay(date)){errors.push(row+(date?'"'+date+'" is not a real date.':'pick a date.'));bad=true;}
+    if(!name){errors.push(row+'give it a name.');bad=true;}
+    else if(name.length>HSHIFT_HOLIDAY_NAME_MAX){errors.push(row+'the name can be at most '+HSHIFT_HOLIDAY_NAME_MAX+' characters.');bad=true;}
+    if(bad)return;
+    if(Object.prototype.hasOwnProperty.call(seen,date)){errors.push(row+hshiftDayWords(date)+' is already on the list.');return;}
+    seen[date]=true;
+    out.push({date,name});
+  });
+  if(errors.length)return{ok:false,errors};
+  out.sort((a,b)=>a.date<b.date?-1:(a.date>b.date?1:0));
+  return{ok:true,value:out,errors:[]};
+}
+
+// '2026-08-14' -> '14 Aug 2026' (plain words for staff; anything else comes back unchanged)
+function hshiftDayWords(d){
+  if(!_hshiftIsDay(d))return String(d==null?'':d);
+  const t=new Date(d+'T00:00:00Z');
+  return t.getUTCDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][t.getUTCMonth()]+' '+t.getUTCFullYear();
+}
+
+/* One short sentence for the notification and the activity row: what was added, removed and renamed, in plain words (no JSON). */
+function hshiftHolidaySummary(oldList,newList){
+  const o={},n={};
+  (oldList||[]).forEach(h=>{o[h.date]=h.name;});
+  (newList||[]).forEach(h=>{n[h.date]=h.name;});
+  const part=(label,items)=>{
+    if(!items.length)return'';
+    const shown=items.slice(0,3).join(', ');
+    return label+' '+shown+(items.length>3?' and '+(items.length-3)+' more':'');
+  };
+  const added=Object.keys(n).sort().filter(d=>!Object.prototype.hasOwnProperty.call(o,d)).map(d=>hshiftDayWords(d)+' '+n[d]);
+  const removed=Object.keys(o).sort().filter(d=>!Object.prototype.hasOwnProperty.call(n,d)).map(d=>hshiftDayWords(d)+' '+o[d]);
+  const renamed=Object.keys(n).sort().filter(d=>Object.prototype.hasOwnProperty.call(o,d)&&o[d]!==n[d]).map(d=>hshiftDayWords(d)+' to '+n[d]);
+  const bits=[part('added',added),part('removed',removed),part('renamed',renamed)].filter(Boolean);
+  return'Public holidays changed: '+(bits.length?bits.join('; '):'no change');
+}
+
 /* ───────────── Policy Engine section (browser only) ───────────── */
 function _hshiftEsc(s){return typeof _hrmEsc==='function'?_hrmEsc(s):String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const HSHIFT_DAY_LABELS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -733,7 +834,49 @@ function hshiftSectionHTML(){
   ${cards}
   ${canEdit?`<div style="margin-bottom:10px"><button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.hshiftSaveTemplates()">Save shift timings</button></div>`:''}
   ${unCard}
+  ${hshiftHolidayCardHTML()}
   ${typeof hshiftOutCardHTML==='function'?hshiftOutCardHTML():''}`;
+}
+
+/* Phase 4: the public holiday list on the Policy Engine page. Rows are numbered (hs-hol-d-N, hs-hol-n-N); Remove empties and hides a row, Add appends
+   one, Save reads every numbered row and ignores a row with nothing in it. */
+let _hshiftHolRows=0;
+function _hshiftHolRowHTML(i,date,name,dis){
+  const inp='style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600"';
+  return`<div id="hs-hol-row-${i}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">
+    <input type="date" id="hs-hol-d-${i}" value="${_hshiftEsc(date)}" aria-label="Holiday date" ${dis} ${inp}>
+    <input type="text" id="hs-hol-n-${i}" value="${_hshiftEsc(name)}" maxlength="${HSHIFT_HOLIDAY_NAME_MAX}" placeholder="Name of the holiday" aria-label="Holiday name" ${dis} style="flex:1;min-width:180px;padding:6px;border:1px solid var(--border);border-radius:6px">
+    ${dis?'':`<button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.hshiftHolidayRemove(${i})">Remove</button>`}
+  </div>`;
+}
+function hshiftHolidayCardHTML(){
+  const pol=hshiftPolicy(_hshiftLoadedPolicies());
+  const canEdit=typeof _canEditPolicy==='function'?_canEditPolicy():false;
+  const dis=canEdit?'':'disabled';
+  const rows=pol.holidays.map(h=>({date:h.date,name:h.name}));
+  if(canEdit){rows.push({date:'',name:''});rows.push({date:'',name:''});}
+  _hshiftHolRows=rows.length;
+  const bad=pol.invalid.filter(x=>/^holidays/.test(x));
+  const status=!pol.active
+    ?'Shift templates are off, so this list is not used yet. When they are switched on, a listed day is a public holiday.'
+    :(pol.from?'Used for days from '+_hshiftEsc(hshiftDayWords(pol.from))+'.':'Used for every day.');
+  return`<div class="card" id="hs-holidays" style="padding:14px;margin-bottom:10px">
+    <div style="font-weight:600;font-size:15px">Public holidays (${pol.holidays.length})</div>
+    <div style="font-size:13px;color:var(--muted);margin-top:2px">${status} On a holiday nobody is marked absent or late, nothing is deducted, and anyone who works gets overtime that needs approval. No dates are filled in for you: some holidays depend on the moon and change every year, so add each one when it is confirmed.</div>
+    ${bad.length?`<div style="margin-top:6px;font-size:13px;color:var(--accent-warning)">${bad.length} saved ${bad.length===1?'row was':'rows were'} not readable and ${bad.length===1?'is':'are'} ignored: ${_hshiftEsc(bad.join(', '))}.</div>`:''}
+    <div id="hs-hol-list">${rows.map((r,i)=>_hshiftHolRowHTML(i,r.date,r.name,dis)).join('')}</div>
+    ${canEdit?`<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.hshiftHolidayAdd()">Add a holiday</button><button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.hshiftSaveHolidays()">Save holidays</button></div>`:''}
+  </div>`;
+}
+function _hshiftReadHolidayForm(){
+  const g=id=>{const el=typeof document!=='undefined'?document.getElementById(id):null;const v=el&&el.value;return v==null?'':String(v);};
+  const out=[];
+  for(let i=0;i<_hshiftHolRows;i++){
+    const date=g('hs-hol-d-'+i).trim(),name=g('hs-hol-n-'+i).trim();
+    if(!date&&!name)continue;
+    out.push({date,name});
+  }
+  return out;
 }
 
 function _hshiftReadForm(){
@@ -769,6 +912,35 @@ if(typeof window!=='undefined'){
       const summary='Shift timings changed: '+changed.map(k=>`${HSHIFT_TEMPLATE_LABELS[k]} ${hshiftTime12(newStore[k].start)} to ${hshiftTime12(newStore[k].end)}`).join('; ');
       await _persistPolicyChange('shiftTemplates',oldStore,newStore,reason.trim(),{summary});
       showToast('Shift timings saved');
+      if(typeof currentPage!=='undefined'&&currentPage==='hrm-policy'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderPolicyEnginePage();}
+    }catch(e){showToast('Save failed: '+e.message,true);}
+  };
+  window.hshiftHolidayRemove=function(i){
+    if(typeof _canEditPolicy!=='function'||!_canEditPolicy())return;
+    ['hs-hol-d-','hs-hol-n-'].forEach(p=>{const el=document.getElementById(p+i);if(el)el.value='';});
+    const row=document.getElementById('hs-hol-row-'+i);
+    if(row&&row.style)row.style.display='none';
+  };
+  window.hshiftHolidayAdd=function(){
+    if(typeof _canEditPolicy!=='function'||!_canEditPolicy())return;
+    if(_hshiftHolRows>=HSHIFT_HOLIDAY_MAX+10)return showToast('That is enough rows. Save first.',true);
+    const host=document.getElementById('hs-hol-list');
+    const i=_hshiftHolRows++;
+    if(host&&typeof host.insertAdjacentHTML==='function')host.insertAdjacentHTML('beforeend',_hshiftHolRowHTML(i,'','',''));
+  };
+  window.hshiftSaveHolidays=async function(){
+    if(typeof _canEditPolicy!=='function'||!_canEditPolicy())return showToast('Owners only.',true);
+    const parsed=hshiftValidateHolidays(_hshiftReadHolidayForm());
+    if(!parsed.ok)return showToast(parsed.errors[0],true);
+    const oldList=hshiftPolicy(_hshiftLoadedPolicies()).holidays.map(h=>({date:h.date,name:h.name}));
+    const newList=parsed.value;
+    if(JSON.stringify(oldList)===JSON.stringify(newList))return showToast('No change.');
+    const summary=hshiftHolidaySummary(oldList,newList);
+    const reason=prompt(`${summary}?\n\nThis will notify all employees. Reason:`,'');
+    if(!reason||!reason.trim())return;
+    try{
+      await _persistPolicyChange('holidays',oldList,newList,reason.trim(),{summary});
+      showToast('Holidays saved');
       if(typeof currentPage!=='undefined'&&currentPage==='hrm-policy'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderPolicyEnginePage();}
     }catch(e){showToast('Save failed: '+e.message,true);}
   };
@@ -906,6 +1078,22 @@ function hshiftEnsureDayExcuses(dateStr){
     if(typeof attendanceDate!=='undefined'&&attendanceDate===dateStr&&typeof document!=='undefined'&&document.getElementById('att-grid-wrap')&&typeof _renderAttendanceDailyContent==='function')_renderAttendanceDailyContent();
   });
 }
+// Phase 4: a public holiday is said in words with a glyph (a diamond), never by colour alone. Every name is escaped.
+function hshiftHolidayChip(name){
+  return`<span style="display:inline-block;background:var(--surface-2);color:var(--text);border:1px solid var(--border);font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px">&#9670; Public holiday: ${_hshiftEsc(name)}</span>`;
+}
+function hshiftHolidayBannerHTML(name){
+  return`<div style="margin-bottom:12px;padding:10px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);font-size:14px"><span style="font-weight:700">&#9670; Public holiday: ${_hshiftEsc(name)}</span><span style="color:var(--muted)"> &middot; nobody is marked absent or late today, and nothing is deducted. Anyone who worked has overtime to approve.</span></div>`;
+}
+// A line above the monthly table naming the month's holidays ('' when there are none in force).
+function hshiftHolidayMonthNote(monthKey){
+  const m=/^(\d{4})-(\d{2})$/.exec(String(monthKey||''));
+  if(!m)return'';
+  const last=new Date(Date.UTC(Number(m[1]),Number(m[2]),0)).getUTCDate();
+  const list=hshiftHolidaysIn(hshiftPolicy(_hshiftLoadedPolicies()),monthKey+'-01',monthKey+'-'+String(last).padStart(2,'0'));
+  if(!list.length)return'';
+  return`<div style="font-size:13px;color:var(--muted);margin-bottom:8px">&#9670; Public holidays this month: ${list.map(h=>_hshiftEsc(hshiftDayWords(h.date)+' '+h.name)).join('; ')}. They are not counted as absences, lates or early leaves.</div>`;
+}
 function hshiftFactChips(f){
   if(!f||!f.judged)return'';
   const chip=(txt,col)=>`<span style="display:inline-block;background:var(--accent-warning-soft);color:${col};font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin:6px 4px 0 0">${_hshiftEsc(txt)}</span>`;
@@ -946,7 +1134,7 @@ function hshiftDeptSelectHTML(stored,id,esc){
 if(typeof module!=='undefined'&&module.exports){
   module.exports={HSHIFT_DEPARTMENTS,HSHIFT_TEMPLATE_ORDER,HSHIFT_DEFAULT_TEMPLATES,HSHIFT_COMPANY_START,HSHIFT_COMPANY_END,HSHIFT_COMPANY_GRACE,
     hshiftPolicy,hshiftActiveOn,hshiftMatchDept,hshiftResolve,resolveShift,hshiftLateCutoff,hshiftLateCount,hshiftUnassigned,
-    hshiftValidateTemplates,hshiftTime12,hshiftSectionHTML,hshiftDeptSelectHTML,
+    hshiftValidateTemplates,hshiftTime12,hshiftSectionHTML,hshiftDeptSelectHTML,HSHIFT_HOLIDAY_MAX,HSHIFT_HOLIDAY_NAME_MAX,hshiftHolidayOf,hshiftHolidayOn,hshiftHolidaysIn,hshiftValidateHolidays,hshiftHolidaySummary,hshiftDayWords,
     HSHIFT_MIN_STAY_MIN,HSHIFT_EXCUSE_KINDS,HSHIFT_EXCUSE_REASONS,HSHIFT_EXCUSE_USERS,HSHIFT_EXCUSE_UNDO_USERS,HSHIFT_POLICY_KEYS,
     hshiftPunchShape,hshiftDayFacts,hshiftDeductsOn,hshiftTallyNew,hshiftTallyDay,hshiftPoliciesFor,hshiftEarlyMissingEq,
     HSHIFT_OT_DEFAULTS,HSHIFT_OT_USERS,HSHIFT_OT_KINDS,hshiftGradeRank,hshiftOtActiveOn,hshiftOtEligible,hshiftExemptFromDeductions,hshiftOtNoGrade,hshiftPaidMinutes,hshiftComputeOt,hshiftOtFor,hshiftOtTallyDay,hshiftOtApprovalMap,hshiftOtSummary,hshiftOtSig,hshiftOtHM,hshiftOtApprovalId,hshiftOtApprovalBuild,hshiftOtApprovalRow,hshiftLoadOtApprovals,
