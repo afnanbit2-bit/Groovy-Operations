@@ -1522,6 +1522,50 @@ async function _qcdFragment(o){
   return{html:html};
 }
 
+// QC Department phase 3: the receiving screen (#qc/PO-nnn), the Receive sheet and the three close dialogs. The REAL screen and the real
+// phQc* core over the QC fixture; the bundles are served by a wrapper on getDocs. Each dialog is its own fragment (a dialog is a
+// fixed overlay: two at once would cover each other and the probe would report the lower one as covered).
+async function _qcdRcvFragment(o){
+  o=o||{};
+  const vm=require('vm'),domkit=require('./ph-dom'),fx=require('./qc-dept-fixture');
+  const F=fx.fixture();
+  const poId=o.po||'PO-366';
+  if(o.hostile)F.pos.find(p=>p.id===poId).name='<img src=x onerror=alert(1)> A very long article name that must wrap instead of clipping or pushing the page sideways';
+  if(o.under40){F.lots.push(fx.lot('PO-372',{S:10,M:10,L:9}));}
+  const st=fx.makeStore(F);
+  const bundles={'PO-366':[[329,'S',20],[330,'M',30],[331,'L',20]],'PO-367':[[401,'S',30],[402,'M',50],[403,'L',40]],'PO-372':[[501,'S',10],[502,'M',10],[503,'L',10]]}[poId];
+  const rows=bundles.map(b=>({fbKey:'B'+b[0],bundleNumber:b[0],poId:poId,size:b[1],units:b[2]}));
+  const U={faizan:{uid:'u-f',u:'faizan',name:'Faizan',role:'packing'},haris:{uid:'u-h',u:'haris',name:'Haris',role:'worker'},afnan:{uid:'u-a',u:'afnan',name:'Afnan',role:'owner'},mustafa:{uid:'u-m',u:'mustafa',name:'Mustafa',role:'manager'}}[o.user||'faizan'];
+  const api=Object.assign({},st.api);
+  const g0=api.getDocs;
+  api.getDocs=async q=>q.path==='bundles'?{docs:rows.map(r=>({id:r.fbKey,data:()=>JSON.parse(JSON.stringify(r))})),metadata:{fromCache:false}}:g0(q);
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js'],currentPage:'qc-dept',session:U,globals:Object.assign({},api,{
+    localStorage:{getItem:()=>null,setItem(){},removeItem(){}},history:{replaceState(){}},location:{hash:'#qc/'+poId,pathname:'/',search:''},auth:{currentUser:{getIdToken:async()=>{}}},
+    USER_DEFS:[{u:'faizan',name:'Faizan'},{u:'afnan',name:'Afnan'}],showToast(){}})});
+  const dom=domkit.install(app.ctx);
+  const RealDate=Date;
+  app.ctx.Date=class extends RealDate{constructor(...x){if(x.length===0)super(fx.NOW);else super(...x);}static now(){return fx.NOW;}};
+  app.ctx.console={warn(){},log(){},error(){}};
+  if(typeof app.ctx.phI18nSetLang==='function')app.ctx.phI18nSetLang('en');
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-afloat.js'),'utf8'),app.ctx,{filename:'ph-mod-afloat.js'});
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-dept.js'),'utf8'),app.ctx,{filename:'qc-dept.js'});
+  app.run('session='+JSON.stringify(U));
+  app.ctx.qcdRenderPage(app.ctx.document.getElementById('main-content'));
+  const t0=Date.now();
+  while(Date.now()-t0<2500){if(dom.byClass(dom.main,'qcd-rcv').length)break;await new Promise(r=>setTimeout(r,10));}
+  await new Promise(r=>setTimeout(r,60));
+  if(o.sheet){app.run('qcdSheetOpen('+JSON.stringify(o.sheet)+')');}
+  if(o.dlg)app.run('qcdDlgOpen({kind:"close",reason:'+JSON.stringify(o.reason||'')+',cause:"",msg:'+JSON.stringify(o.msg||'')+'})');
+  await new Promise(r=>setTimeout(r,40));
+  const html=domkit.toHtml(dom.main);
+  const need=o.need||['Printed cut data','Running total','Receipts (lots)'];
+  need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the QC receiving fragment does not contain "'+x+'", so it would measure the wrong page');});
+  // a dialog and a phone sheet are fixed overlays whose backdrop would cover the page's own controls (a false hit of the probe); the
+  // probe measures them in normal flow (same widths and paddings, no backdrop)
+  const flat=o.dlg||o.sheet?'<style>.qcd-dlg-back,.qcd-sheetwrap{position:static!important;background:none!important;display:block!important;padding:0!important;inset:auto!important}</style>':'';
+  return{html:flat+html};
+}
+
 // Gate Pass Phase 6: Parties and Settings (js/gp-parties.js). The REAL renderers over the real gp-core, fake party names (one hostile, one very long).
 function _gppFragment(kind){
   const day=n=>new Date(Date.now()+5*3600000-n*86400000).toISOString().slice(0,10);
@@ -1609,6 +1653,13 @@ const FRAGMENTS={
   'qc department — Live POs as Faizan: every group, tabs, a long and a hostile name':()=>_qcdFragment({user:'faizan'}),
   'qc department — Live POs as Haris (view only, two tabs)':()=>_qcdFragment({user:'haris',tab:'live'}),
   'qc department — a failed read is named, received is never shown as 0':()=>_qcdFragment({user:'afnan',failLots:true}),
+  'qc department — receiving screen as Faizan: cut data, bundle table, running total, lots (a long hostile name)':()=>_qcdRcvFragment({user:'faizan',hostile:true,need:['Printed cut data','#329','Within tolerance: can close as Ready','Close PO as Ready','Void']}),
+  'qc department — receiving screen as Haris (read only)':()=>_qcdRcvFragment({user:'haris',need:['View only','Running total']}),
+  'qc department — the Receive sheet (desktop inline, phone bottom sheet)':()=>_qcdRcvFragment({user:'faizan',sheet:'330',need:['Receive pieces','Save receipt','Pieces received']}),
+  'qc department — close dialog A: ready within tolerance':()=>_qcdRcvFragment({user:'faizan',dlg:true,need:['Close PO-366 as Ready','Tolerance (rounded to nearest, half up)','Close as Ready']}),
+  'qc department — close dialog B: short, owner or Mustafa with a reason':()=>_qcdRcvFragment({user:'mustafa',po:'PO-367',dlg:true,msg:'Enter a reason of at least 5 characters.',need:['Reason (required)','Close short','Only owners (Afnan, Ammar) and Mustafa can close short']}),
+  'qc department — close dialog B as Faizan: disabled, ask an owner or Mustafa':()=>_qcdRcvFragment({user:'faizan',po:'PO-367',dlg:true,need:['Close short: ask an owner or Mustafa']}),
+  'qc department — close dialog C: under 40 units, exact match needed':()=>_qcdRcvFragment({user:'faizan',po:'PO-372',under40:true,dlg:true,need:['under 40 units: exact match','Close as Ready (not allowed)']}),
   'gate pass parties — the directory (derived, saved, inactive, customer, overdue, a hostile and a very long name)':()=>_gppFragment('list'),
   'gate pass parties — a failed read is named (and the derived list stays)':()=>_gppFragment('error'),
   'gate pass parties — a party with no saved record (set up offered)':()=>_gppFragment('party-derived'),
