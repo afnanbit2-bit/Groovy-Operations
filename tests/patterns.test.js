@@ -1246,7 +1246,8 @@ module.exports=async function(){
     const pos=read('js/pos.js');
     const uses=(pos.match(/window\.ptnPo[A-Za-z]+/g)||[]).length;
     const guards=(pos.match(/typeof window\.ptnPo[A-Za-z]+==='function'/g)||[]).length;
-    s.eq('six touch points, and each is a guard plus its call — nothing else',J([guards,uses]),J([6,12]));
+    // Phase 5 (Dec 2026), a deliberate change: submitPO was deleted and carried one of the six touch points (ptnPoFieldsFor); five remain.
+    s.eq('five touch points, and each is a guard plus its call — nothing else',J([guards,uses]),J([5,10]));
     s.ok('so a pos.js with no Pattern Hub loaded behaves exactly as before',guards*2===uses);
     s.ok('the free-text pattern box is still written verbatim',/pattern:document\.getElementById\('po-pattern'\)\?\.value\.trim\(\)\|\|''/.test(pos));
     s.ok('the traveler falls back to it',/ptnPoTravelerPattern\(po\):''\)\|\|po\.pattern\|\|''/.test(pos));
