@@ -225,7 +225,8 @@ function renderMePage(){
     ${(typeof phCanSee==='function'&&phCanSee())?`<button class="btn-outline" onclick="window.showPage('prod-ops')" style="font-size:13px">Production Ops</button>`:''}
     ${(typeof _canSeePatternHub==='function'&&_canSeePatternHub())?`<button class="btn-outline" onclick="${(typeof phCanSee==='function'&&typeof phCanManage==='function'&&phCanSee()===true&&phCanManage()!==true)?"location.hash='#prodops/patterns'":"window.showPage('pattern-notices')"}" style="font-size:13px">Pattern updates${typeof _ptnNoticeBadge==='function'?_ptnNoticeBadge():''}</button>`:''}
   </div>`;
-  return widget+sublink;
+  // Leave management: a read-only "My leave" card, filled in after the page is drawn (js/shared.js); nothing is drawn unless leave is switched on
+  return widget+(typeof hleaveMeAfterRender==='function'?'<div id="hleave-me"></div>':'')+sublink;
 }
 
 function renderHRMDashboardWidget(){

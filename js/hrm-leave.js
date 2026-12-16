@@ -478,9 +478,75 @@ function hleaveEntryWords(en){
   return hleaveTypeLabel(en.type)+(en.half?' (half day)':'')+(en.paid?'':', not paid: deducted like an absence');
 }
 
+/* ───────────── phase 3: the calendar and the worker's own view ─────────────
+   hleaveCalendarMonth(rows, 'YYYY-MM') -> {ym, firstDow, days:[{d, dow, off:'Sunday'|'', entries:[{id,name,type,status,half}]}]}. Pending and approved requests only (a rejected or
+   cancelled one is not on the calendar); every counted day of a request is one entry on that day; names are sorted. Pure: the screen draws it with textContent. */
+function hleaveCalendarMonth(rows,ym){
+  const out={ym,firstDow:0,days:[]};
+  if(typeof ym!=='string'||!/^\d{4}-\d{2}$/.test(ym)||!_hleaveIsDay(ym+'-01'))return out;
+  const first=ym+'-01';
+  out.firstDow=_hleaveDow(first);
+  const byDay={};
+  (Array.isArray(rows)?rows:[]).forEach(r=>{
+    if(!r||(r.status!=='pending'&&r.status!=='approved')||!Array.isArray(r.dates))return;
+    r.dates.forEach(d=>{
+      if(typeof d!=='string'||d.slice(0,7)!==ym)return;
+      (byDay[d]=byDay[d]||[]).push({id:r._id||'',name:String(r.employeeName||''),type:r.type,status:r.status,half:r.halfDay===true});
+    });
+  });
+  for(let d=first;d.slice(0,7)===ym;d=_hleaveAdd(d,1)){
+    const e=(byDay[d]||[]).slice().sort((a,b)=>a.name.localeCompare(b.name)||a.status.localeCompare(b.status));
+    out.days.push({d,dow:_hleaveDow(d),off:_hleaveDow(d)===0?'Sunday':'',entries:e});
+  }
+  return out;
+}
+
+/* The worker's own leave, read-only: {rows (their own requests, newest first), balance, year, active}. Reads only requests whose employeeUsername is the signed-in
+   person's (the only thing the rules let a worker read). Never throws: {unread:true} on a failed read. Self-service REQUESTS are a follow-up: today a request is
+   entered on a person's behalf by Afnan, Ammar or Mustafa. */
+async function hleaveMine(emp){
+  try{
+    const pol=_hleavePolicyNow();
+    if(!emp||!emp.username||!pol.active)return{active:false,rows:[],balance:null,year:'',unread:false};
+    if(typeof getDocs!=='function'||typeof collection!=='function'||typeof query!=='function'||typeof where!=='function')return{active:true,rows:[],balance:null,year:'',unread:true};
+    const snap=await getDocs(query(collection(db,'leave_requests'),where('employeeUsername','==',emp.username)));
+    if(snap.metadata&&snap.metadata.fromCache)return{active:true,rows:[],balance:null,year:'',unread:true};
+    const id=emp._id||emp.id;
+    const rows=snap.docs.map(d=>Object.assign({_id:d.id},d.data())).filter(r=>r.employeeId===id).sort((a,b)=>String(b.from).localeCompare(String(a.from)));
+    const year=_hleaveToday().slice(0,4);
+    return{active:true,rows,balance:hleaveBalance(pol,rows,id,year),year,unread:false};
+  }catch(e){return{active:true,rows:[],balance:null,year:'',unread:true};}
+}
+// The "My leave" card on the worker's Me page (js/shared.js calls it after the page is drawn). Text only; nothing here writes.
+async function hleaveMeAfterRender(){
+  const host=typeof document!=='undefined'?document.getElementById('hleave-me'):null;
+  if(!host||typeof session==='undefined'||!session)return;
+  const emp=session.employee||(typeof allEmployees!=='undefined'?allEmployees:[]).find(e=>e&&e.username===session.u)||null;
+  const m=await hleaveMine(emp);
+  if(!m.active)return;
+  while(host.firstChild)host.removeChild(host.firstChild);
+  const card=_hleaveN('div','card');card.style.cssText='padding:14px;margin-top:12px';
+  card.appendChild(_hleaveN('div','card-title','My leave'));
+  if(m.unread){card.appendChild(_hleaveN('div',null,'Your leave could not be read right now. Try again later.'));host.appendChild(card);return;}
+  const pol=_hleavePolicyNow();
+  HLEAVE_TYPES.forEach(t=>{
+    const b=m.balance[t];
+    if(hleaveIsPaid(t)&&b.allowance==null&&!b.used&&!b.pending)return;
+    const line=hleaveTypeLabel(t)+': '+(t==='unpaid'||b.allowance==null?(b.used+' used'):(b.remaining+' left of '+b.allowance))+(b.pending?' ('+b.pending+' waiting for approval)':'')+' in '+m.year;
+    card.appendChild(_hleaveN('div',null,line)).style.cssText='font-size:14px;margin-top:4px';
+  });
+  const recent=m.rows.filter(r=>r.status==='approved'||r.status==='pending').slice(0,5);
+  if(recent.length){
+    card.appendChild(_hleaveN('div',null,'Your requests')).style.cssText='font-weight:600;margin-top:10px;font-size:13px';
+    recent.forEach(r=>card.appendChild(_hleaveN('div',null,_hleaveRangeWords(r)+' · '+hleaveTypeLabel(r.type)+' · '+_hleaveDaysWords(r)+' · '+r.status)).style.cssText='font-size:13px;margin-top:2px');
+  }
+  card.appendChild(_hleaveN('div',null,'To ask for leave, tell Mustafa, Afnan or Ammar: they enter it for you.')).style.cssText='font-size:12px;color:var(--muted);margin-top:8px';
+  host.appendChild(card);
+}
+
 /* ───────────── the screen: HRM > Leave ─────────────
    Built with createElement + textContent only: no staff-controlled text is ever put in a page as markup. */
-const _hleaveUi={tab:'pending',year:'',status:'all',rows:null,unread:false,loading:false,busy:false,msg:'',msgErr:false,
+const _hleaveUi={tab:'pending',year:'',month:'',status:'all',rows:null,unread:false,loading:false,busy:false,msg:'',msgErr:false,
   decide:{id:'',action:'',note:'',confirm:false,needsConfirm:false,text:''},
   form:{empId:'',type:'annual',from:'',to:'',half:false,reason:''},seq:0};
 
@@ -502,6 +568,7 @@ async function hleaveAfterRender(){
   if(!hleaveCanManage())return;
   const u=_hleaveUi;
   if(!u.year)u.year=_hleaveToday().slice(0,4);
+  if(!u.month)u.month=_hleaveToday().slice(0,7);
   if(!u.form.from){u.form.from=_hleaveToday();u.form.to=u.form.from;}
   _hleavePaint();
   await hleaveReload();
@@ -563,7 +630,7 @@ function _hleavePaint(){
   // tabs
   const tabs=_hleaveN('div');tabs.style.cssText='display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap';
   const pend=(u.rows||[]).filter(r=>r.status==='pending').length;
-  [['pending','Approvals'+(pend?' ('+pend+')':'')],['all','All requests'],['balances','Balances'],['new','New request']].forEach(t=>{
+  [['pending','Approvals'+(pend?' ('+pend+')':'')],['all','All requests'],['calendar','Calendar'],['balances','Balances'],['new','New request']].forEach(t=>{
     const b=_hleaveN('button',u.tab===t[0]?'btn-primary':'btn-outline',t[1]);
     b.addEventListener('click',()=>{u.tab=t[0];u.msg='';u.decide.id='';_hleavePaint();});
     tabs.appendChild(b);
@@ -574,6 +641,7 @@ function _hleavePaint(){
   if(u.tab==='new'){_hleavePaintForm(root,pol);return;}
   if(!u.rows){return;}
   if(u.tab==='balances'){_hleavePaintBalances(root,pol);return;}
+  if(u.tab==='calendar'){_hleavePaintCalendar(root);return;}
   _hleavePaintList(root,pol);
 }
 
@@ -695,6 +763,33 @@ function _hleavePaintBalances(root,pol){
   root.appendChild(_hleaveN('div',null,'Left = yearly allowance minus approved days minus pending days. Sundays and public holidays inside a request do not use any leave. No carry-forward.')).style.cssText='font-size:12px;color:var(--muted);margin-top:8px';
 }
 
+function _hleavePaintCalendar(root){
+  const u=_hleaveUi;
+  const cal=hleaveCalendarMonth(u.rows,u.month);
+  const bar=_hleaveN('div');bar.style.cssText='display:flex;gap:8px;align-items:center;margin-bottom:10px';
+  const shift=n=>{const y=+u.month.slice(0,4),m=+u.month.slice(5,7)-1+n;const d=new Date(Date.UTC(y,m,1));u.month=d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0');if(u.month.slice(0,4)!==u.year){u.year=u.month.slice(0,4);hleaveReload();}else _hleavePaint();};
+  const pb=_hleaveN('button','btn-outline','◀');pb.addEventListener('click',()=>shift(-1));
+  const nb=_hleaveN('button','btn-outline','▶');nb.addEventListener('click',()=>shift(1));
+  bar.appendChild(pb);bar.appendChild(_hleaveN('b',null,u.month));bar.appendChild(nb);
+  root.appendChild(bar);
+  const grid=_hleaveN('div');grid.style.cssText='display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px';
+  ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach(n=>{const h=_hleaveN('div',null,n);h.style.cssText='font-size:12px;font-weight:700;color:var(--muted);text-align:center';grid.appendChild(h);});
+  for(let i=0;i<cal.firstDow;i++)grid.appendChild(_hleaveN('div'));
+  cal.days.forEach(day=>{
+    const c=_hleaveN('div','card');c.style.cssText='padding:6px;min-height:64px;font-size:12px;'+(day.off?'opacity:0.6':'');
+    c.appendChild(_hleaveN('div',null,String(+day.d.slice(8))+(day.off?' · Sunday':''))).style.cssText='font-weight:700';
+    day.entries.forEach(e=>{
+      const t=_hleaveN('div',null,e.name+(e.half?' (half)':'')+(e.status==='pending'?' (pending)':''));
+      t.title=hleaveTypeLabel(e.type)+' · '+e.status;
+      t.style.cssText='margin-top:2px;overflow-wrap:anywhere;'+(e.status==='pending'?'font-style:italic;color:var(--muted)':'');
+      c.appendChild(t);
+    });
+    grid.appendChild(c);
+  });
+  root.appendChild(grid);
+  root.appendChild(_hleaveN('div',null,'Approved leave in plain text, pending requests in italics with "(pending)". Hover a name for the type. Rejected and cancelled requests are not shown.')).style.cssText='font-size:12px;color:var(--muted);margin-top:8px';
+}
+
 function _hleaveField(label,input){
   const w=_hleaveN('label');w.style.cssText='display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;min-width:150px';
   w.appendChild(_hleaveN('span',null,label));w.appendChild(input);
@@ -764,5 +859,6 @@ if(typeof module!=='undefined'&&module.exports){
   module.exports={HLEAVE_USERS,HLEAVE_TYPES,HLEAVE_TYPE_INFO,HLEAVE_STATUSES,HLEAVE_POLICY_KEYS,HLEAVE_REASON_MIN,HLEAVE_REASON_MAX,HLEAVE_NOTE_MIN,HLEAVE_NOTE_MAX,HLEAVE_SPAN_MAX,HLEAVE_EDITS_MAX,
     hleaveCan,hleaveCanManage,hleaveTypeLabel,hleaveIsPaid,hleavePolicy,hleaveActiveOn,hleaveHolidayFn,hleaveCountDays,hleaveDaysInYear,hleaveUsed,hleaveBalance,
     hleaveMap,hleaveLoad,hleaveReadable,hleaveEmpRange,hleaveDayEntry,hleaveEnsureDay,hleaveDayForget,hleaveChipHTML,hleaveEntryWords,
+    hleaveCalendarMonth,hleaveMine,hleaveMeAfterRender,
     hleaveValidate,hleaveBuild,hleaveDecideBuild,hleaveLoadYear,hleaveLoadEmp,hleaveSubmit,hleaveDecide,hleaveRows,renderLeavePage,hleaveAfterRender,hleaveReload};
 }

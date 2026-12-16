@@ -544,5 +544,86 @@ module.exports=async function(){
     await brk('the daily view ignores leave',"if(lv)status='leave';","",
       async a=>{a.F._attendanceSubscribeDaily('2026-12-08');for(let i=0;i<6;i++)await new Promise(r=>setImmediate(r));return/On leave/.test(a.app.el('att-grid-wrap').innerHTML);},'the daily card says On leave',{attendanceDate:'2026-12-08'});
   }
+
+  // ═══════════════ PHASE 3 ═══════════════
+  s.section('PHASE 3: the calendar (pure)');
+  {
+    const rows=[LV('c1','e1',['2026-12-14','2026-12-15']),LV('c2','e2',['2026-12-15'],{employeeName:'Employee B',status:'pending'}),LV('c3','e3',['2026-12-15'],{status:'rejected'}),LV('c4','e3',['2026-12-16'],{status:'cancelled'}),
+      LV('c5','e1',['2026-12-30','2027-01-04'],{employeeName:'Employee A'}),LV('c6','e2',['2026-12-17'],{employeeName:'Employee B',halfDay:true,days:0.5})];
+    rows[0].employeeName='Employee A';
+    const c=HL.hleaveCalendarMonth(rows,'2026-12');
+    const day=d=>c.days.find(x=>x.d===d);
+    s.ok('December 2026 has 31 days, starts on a Tuesday (dow 2) and marks the Sundays (6, 13, 20, 27)',c.days.length===31&&c.firstDow===2&&c.days.filter(x=>x.off==='Sunday').map(x=>+x.d.slice(8)).join()==='6,13,20,27');
+    s.ok('the 15th shows the approved person AND the pending one (sorted by name); the rejected one is not shown',J(day('2026-12-15').entries.map(e=>e.name+':'+e.status))===J(['Employee A:approved','Employee B:pending']));
+    s.ok('a cancelled request is not on the calendar; a half day is marked half',day('2026-12-16').entries.length===0&&day('2026-12-17').entries[0].half===true);
+    s.ok('a date in another month is not drawn in this one (4 Jan 2027 is not in December; 30 Dec is)',c.days.every(x=>x.d.slice(0,7)==='2026-12')&&day('2026-12-30').entries.length===1&&HL.hleaveCalendarMonth(rows,'2027-01').days.find(x=>x.d==='2027-01-04').entries.length===1);
+    s.ok('a bad month key gives an empty calendar, never a throw; no rows = days with no entries',HL.hleaveCalendarMonth(rows,'2026-13').days.length===0&&HL.hleaveCalendarMonth(null,'2026-12').days.every(x=>x.entries.length===0));
+  }
+
+  s.section('PHASE 3: the screen: calendar tab, entering leave for a person, the worker\'s own card');
+  {
+    const HOSTILE='<img src=x onerror=alert(1)>';
+    const open=async(o)=>{const a=A(o);const kit=domkit.install(a.app.ctx);const host=kit.mk('div');host.id='hleave-root';kit.main.appendChild(host);a.F.renderLeavePage();await a.F.hleaveAfterRender();for(let i=0;i<4;i++)await new Promise(r=>setImmediate(r));return{a,kit,host};};
+    const btn=(x,t)=>x.kit.all(x.host,n=>n.tagName==='BUTTON'&&n.textContent.indexOf(t)===0)[0];
+    const tick=async()=>{for(let i=0;i<10;i++)await new Promise(r=>setImmediate(r));};
+    const x=await open({leaveRequests:[LV('s1','e1',['2026-12-14'],{employeeName:HOSTILE}),LV('s2','e2',['2026-12-15'],{employeeName:'Employee B',status:'pending'})]});
+    x.kit.click(btn(x,'Calendar'));
+    s.ok('the Calendar tab draws the month with the names as text (approved plain, pending marked "(pending)")',/2026-12/.test(x.host.textContent)&&/Employee B \(pending\)/.test(x.host.textContent)&&x.host.textContent.indexOf(HOSTILE)>=0);
+    s.ok('hostile text in a name is text: no element or attribute carries it as markup',x.kit.all(x.host,n=>n.tagName==='IMG'||Object.keys(n._attrs).some(k=>/^on/.test(k))).length===0&&domkit.toHtml(x.host).indexOf('<img')<0);
+    {const ar=x.kit.all(x.host,n=>n.tagName==='BUTTON'&&n.textContent.indexOf('▶')===0);x.kit.click(ar[ar.length-1]);}await tick();
+    s.ok('the next-month arrow moves to 2027-01 (and the year, which reloads)',/2027-01/.test(x.host.textContent));
+    // entering leave on behalf
+    const f=await open({});
+    f.kit.click(btn(f,'New request'));
+    const sel=f.kit.all(f.host,n=>n.tagName==='SELECT');
+    const personSel=sel[0];personSel.value='e1';f.kit.dispatch(personSel,'change');
+    const inputs=f.kit.all(f.host,n=>n.tagName==='INPUT'&&n.type==='date');
+    const from=inputs[0];from.value='2026-12-14';f.kit.dispatch(from,'change');
+    const to=f.kit.all(f.host,n=>n.tagName==='INPUT'&&n.type==='date')[1];to.value='2026-12-18';f.kit.dispatch(to,'change');
+    s.ok('the form previews the days it will use and the balance (5 days, 14 of 14 left)',/Uses 5 days/.test(f.host.textContent)&&/14 of 14 left in 2026/.test(f.host.textContent),f.host.textContent.slice(0,400));
+    f.kit.click(btn(f,'Save request'));await tick();
+    s.ok('saving with no reason writes nothing and says why',LEAVE_W(f.a).length===0&&/reason/.test(f.host.textContent));
+    const ta=f.kit.all(f.host,n=>n.tagName==='TEXTAREA')[0];ta.value='Family wedding out of town';f.kit.dispatch(ta,'input');
+    f.kit.click(btn(f,'Save request'));await tick();
+    const stored=[...f.a.db.docs.entries()].filter(([k])=>/^leave_requests\//.test(k)).map(([,v])=>v.data);
+    s.ok('with a reason ONE pending request is saved through the screen: person e1, annual, 14 to 18 Dec, 5 days, on behalf',stored.length===1&&stored[0].employeeId==='e1'&&stored[0].type==='annual'&&stored[0].from==='2026-12-14'&&stored[0].to==='2026-12-18'&&stored[0].days===5&&stored[0].onBehalf===true&&stored[0].status==='pending',J(stored));
+    s.ok('afterwards the screen is on the Approvals tab and lists it',/Employee A/.test(f.host.textContent)&&/PENDING/.test(f.host.textContent));
+    // a Sunday-only request and a half day
+    const g=await open({});
+    g.kit.click(btn(g,'New request'));
+    const ps=g.kit.all(g.host,n=>n.tagName==='SELECT')[0];ps.value='e1';g.kit.dispatch(ps,'change');
+    const fr=g.kit.all(g.host,n=>n.tagName==='INPUT'&&n.type==='date')[0];fr.value='2026-12-13';g.kit.dispatch(fr,'change');
+    s.ok('a Sunday-only range says no leave is needed',/Sunday or a public holiday/.test(g.host.textContent));
+    fr.value='2026-12-14';g.kit.dispatch(fr,'change');
+    const hc=g.kit.all(g.host,n=>n.tagName==='INPUT'&&n.type==='checkbox')[0];hc.checked=true;g.kit.dispatch(hc,'change');
+    s.ok('Half day uses 0.5 day, with To locked to From',/Uses 0\.5 day/.test(g.host.textContent)&&g.kit.all(g.host,n=>n.tagName==='INPUT'&&n.type==='date')[1].disabled===true);
+    const off=await open({policies:Object.assign({},SC.ON)});off.kit.click(btn(off,'New request'));
+    s.ok('with leave OFF the Save button is disabled',btn(off,'Save request').disabled===true);
+  }
+
+  s.section('PHASE 3: the worker\'s "My leave" card (read only) on the Me page');
+  {
+    const me=async(o)=>{const a=A(Object.assign({session:WORKER,page:'me'},o||{}));const kit=domkit.install(a.app.ctx);const host=kit.mk('div');host.id='hleave-me';kit.main.appendChild(host);await a.F.hleaveMeAfterRender();for(let i=0;i<4;i++)await new Promise(r=>setImmediate(r));return{a,kit,host};};
+    const x=await me({leaveRequests:[LV('w1','e1',['2026-12-14','2026-12-15']),LV('w2','e1',['2026-12-22'],{status:'pending',type:'casual'}),LV('w3','e2',['2026-12-16'],{employeeName:'Other Person'})]});
+    s.ok('the card shows the worker\'s own balance (annual 12 left of 14, casual 10 left with 1 waiting) and their requests',/Annual leave: 12 left of 14/.test(x.host.textContent)&&/Casual leave: 9 left of 10 \(1 waiting/.test(x.host.textContent)&&/2026-12-22/.test(x.host.textContent),x.host.textContent);
+    s.ok('another person\'s request never appears',!/Other Person|2026-12-16/.test(x.host.textContent));
+    s.ok('it says how to ask (leave is entered by Mustafa, Afnan or Ammar) and offers no form or button',/tell Mustafa, Afnan or Ammar/.test(x.host.textContent)&&x.kit.all(x.host,n=>n.tagName==='BUTTON'||n.tagName==='INPUT'||n.tagName==='TEXTAREA').length===0);
+    const off=await me({policies:Object.assign({},SC.ON),leaveRequests:[LV('w1','e1',['2026-12-14'])]});
+    s.ok('leave OFF: nothing is drawn',off.host.textContent==='');
+    const un=A({session:WORKER,page:'me'});un.db.fail.getDocs=()=>new Error('x');const k2=domkit.install(un.app.ctx);const h2=k2.mk('div');h2.id='hleave-me';k2.main.appendChild(h2);await un.F.hleaveMeAfterRender();for(let i=0;i<4;i++)await new Promise(r=>setImmediate(r));
+    s.ok('a failed read says it could not be read (never an empty balance that looks like "all leave left")',/could not be read/.test(h2.textContent)&&!/left of/.test(h2.textContent));
+    const page=A({session:WORKER,page:'me'}).F.renderMePage();
+    s.ok('the Me page carries the card\'s mount point only when the module is loaded',/id="hleave-me"/.test(page)&&!/id="hleave-me"/.test(SC.mkApp({session:WORKER,page:'me'}).F.renderMePage()));
+    const sh=read('js/shared.js');
+    s.ok('js/shared.js draws the card after the Me page (behind typeof)',/if\(typeof hleaveMeAfterRender==='function'\)setTimeout\(hleaveMeAfterRender,0\)/.test(sh));
+  }
+
+  s.section('PHASE 3 breaks (failing-first proofs)');
+  {
+    const brk=(label,from,to,test,expectLabel)=>{let r;try{r=test(loadMut(from,to));}catch(e){r=false;}s.ok('break "'+label+'" fails "'+expectLabel+'"',r===false);};
+    const rows=[LV('c1','e1',['2026-12-14']),LV('c3','e3',['2026-12-14'],{status:'rejected'})];
+    brk('rejected requests on the calendar',"if(!r||(r.status!=='pending'&&r.status!=='approved')||!Array.isArray(r.dates))return;","if(!r||!Array.isArray(r.dates))return;",
+      M=>M.hleaveCalendarMonth(rows,'2026-12').days.find(x=>x.d==='2026-12-14').entries.length===1,'only pending and approved requests are on the calendar');
+  }
   return s;
 };
