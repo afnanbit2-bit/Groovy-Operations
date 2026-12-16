@@ -1362,6 +1362,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.m_saved_dropped','Saved. Bundles for {sizes} were left out: they do not add up.','محفوظ ہوا۔ {sizes} کے بنڈل چھوڑ دیے گئے: وہ برابر نہیں۔');
   A('poe.m_saving','Saving...','محفوظ ہو رہا ہے...');
   A('poe.m_scan_dup','Roll {code} is already on the list.','رول {code} پہلے سے فہرست میں ہے۔');
+  A('poe.m_scan_ambig','{code} matches {n} rolls once spaces and dashes are ignored. Type the full roll code.','{code} خالی جگہ اور ڈیش نظر انداز کرنے پر {n} رولز سے ملتا ہے۔ پورا رول کوڈ لکھیں۔');
   A('poe.m_scan_none','No roll {code} in stock.','اسٹاک میں رول {code} نہیں۔');
   A('poe.m_scan_ok','Roll {code} added.','رول {code} شامل ہوا۔');
   A('poe.m_scan_unavail','Roll {code} is not available (issued or held for another PO).','رول {code} دستیاب نہیں (جاری ہو چکا یا دوسرے پی او کے لیے روکا ہوا)۔');
