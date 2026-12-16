@@ -1216,16 +1216,18 @@ function _phqcSheetLot(S){
   });
   return out;
 }
+// A recon judged on the PO total (a new-style PO) is previewed on the total too, so this sheet and the writer agree.
+function _phqcTolOpts(r,model){return r&&r.tolBasis==='total'?{model:model,tolBasis:'total'}:{model:model};}
 // The live preview: the refusal (null = may be saved), the totals and the verdict after this lot. Pure over the tile.
 function phqcSheetPreview(t,vals){
   const r=t.rec,cut=r.cut.sizes,recv=r.recv?r.recv.sizes:{},model=_phqcModelOf(t.po);
   const lot=_phqcSheetLot({vals:vals||{}});
-  const problem=typeof phQcLotProblem==='function'?phQcLotProblem(cut,recv,lot,{model:model}):'the QC core is not loaded';
+  const problem=typeof phQcLotProblem==='function'?phQcLotProblem(cut,recv,lot,_phqcTolOpts(r,model)):'the QC core is not loaded';
   let lotTotal=0;Object.keys(lot).forEach(function(k){if(typeof lot[k]==='number')lotTotal+=lot[k];});
   const after={};
   r.cut.order.forEach(function(k){after[k]=(_phqcHas(recv,k)?recv[k]:0)+(typeof lot[k]==='number'?lot[k]:0);});
   Object.keys(recv).forEach(function(k){if(!_phqcHas(after,k))after[k]=recv[k];});
-  const v=typeof phQcVerdict==='function'?phQcVerdict(cut,after,{model:model}):null;
+  const v=typeof phQcVerdict==='function'?phQcVerdict(cut,after,_phqcTolOpts(r,model)):null;
   let phase=null;
   if(v&&v.ok)phase=v.total.state==='short'?'receiving':(v.state==='exact'||v.state==='within'||v.state==='over')?'ready':'short';
   return{lot:lot,lotTotal:lotTotal,problem:problem,empty:lotTotal===0&&!Object.keys(lot).some(function(k){return typeof lot[k]!=='number';}),after:after,verdict:v,phase:phase,

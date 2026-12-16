@@ -1532,6 +1532,7 @@ async function _qcdRcvFragment(o){
   const poId=o.po||'PO-366';
   if(o.hostile)F.pos.find(p=>p.id===poId).name='<img src=x onerror=alert(1)> A very long article name that must wrap instead of clipping or pushing the page sideways';
   if(o.under40){F.lots.push(fx.lot('PO-372',{S:10,M:10,L:9}));}
+  if(o.over){F.lots.push(fx.lot('PO-367',{S:40},{bundles:[{id:'401',size:'S',qty:40}]}));}   // 124 of 120: over by 4 (limit 2); bundle #401 over by 10, size S over by 30
   const st=fx.makeStore(F);
   const bundles={'PO-366':[[329,'S',20],[330,'M',30],[331,'L',20]],'PO-367':[[401,'S',30],[402,'M',50],[403,'L',40]],'PO-372':[[501,'S',10],[502,'M',10],[503,'L',10]]}[poId];
   const rows=bundles.map(b=>({fbKey:'B'+b[0],bundleNumber:b[0],poId:poId,size:b[1],units:b[2]}));
@@ -1554,7 +1555,7 @@ async function _qcdRcvFragment(o){
   const t0=Date.now();
   while(Date.now()-t0<2500){if(dom.byClass(dom.main,'qcd-rcv').length)break;await new Promise(r=>setTimeout(r,10));}
   await new Promise(r=>setTimeout(r,60));
-  if(o.sheet){app.run('qcdSheetOpen('+JSON.stringify(o.sheet)+')');}
+  if(o.sheet){app.run('qcdSheetOpen('+JSON.stringify(o.sheet)+')');if(o.pcs)app.run('_qcdUi.sheet.pcs='+JSON.stringify(o.pcs)+';_qcdRepaintDetail();1');}
   if(o.dlg)app.run('qcdDlgOpen({kind:"close",reason:'+JSON.stringify(o.reason||'')+',cause:"",msg:'+JSON.stringify(o.msg||'')+'})');
   await new Promise(r=>setTimeout(r,40));
   const html=domkit.toHtml(dom.main);
@@ -1659,6 +1660,10 @@ const FRAGMENTS={
   'qc department — close dialog A: ready within tolerance':()=>_qcdRcvFragment({user:'faizan',dlg:true,need:['Close PO-366 as Ready','Tolerance (rounded to nearest, half up)','Close as Ready']}),
   'qc department — close dialog B: short, owner or Mustafa with a reason':()=>_qcdRcvFragment({user:'mustafa',po:'PO-367',dlg:true,msg:'Enter a reason of at least 5 characters.',need:['Reason (required)','Close short','Only owners (Afnan, Ammar) and Mustafa can close short']}),
   'qc department — close dialog B as Faizan: disabled, ask an owner or Mustafa':()=>_qcdRcvFragment({user:'faizan',po:'PO-367',dlg:true,need:['Close short: ask an owner or Mustafa']}),
+  'qc department — over-received PO (124 of 120): Over by chips on the total, the size and the bundle row, owner closes':()=>_qcdRcvFragment({user:'mustafa',po:'PO-367',over:true,need:['Over by 4 pcs, beyond the tolerance (limit 2)','Over by 10 pcs','Close PO over','Size S: over by 30 pcs']}),
+  'qc department — Receive sheet warning: Over by on the bundle, the size and the PO total':()=>_qcdRcvFragment({user:'faizan',po:'PO-367',over:true,sheet:'401',pcs:'5',need:['Over by 15 pcs on bundle #401','on the PO total','This is a warning: the receipt can still be saved.']}),
+  'qc department — close dialog: over beyond the tolerance, owner or Mustafa with a reason':()=>_qcdRcvFragment({user:'mustafa',po:'PO-367',over:true,dlg:true,need:['Close PO-367 over','Over by','Only owners (Afnan, Ammar) and Mustafa can close a PO that is over beyond the tolerance.','Close over']}),
+  'qc department — close dialog: over as Faizan is disabled, ask an owner or Mustafa':()=>_qcdRcvFragment({user:'faizan',po:'PO-367',over:true,dlg:true,need:['Close over: ask an owner or Mustafa']}),
   'qc department — close dialog C: under 40 units, exact match needed':()=>_qcdRcvFragment({user:'faizan',po:'PO-372',under40:true,dlg:true,need:['under 40 units: exact match','Close as Ready (not allowed)']}),
   'gate pass parties — the directory (derived, saved, inactive, customer, overdue, a hostile and a very long name)':()=>_gppFragment('list'),
   'gate pass parties — a failed read is named (and the derived list stays)':()=>_gppFragment('error'),

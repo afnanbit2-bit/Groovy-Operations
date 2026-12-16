@@ -140,8 +140,10 @@ async function checks(mut){
   const lp=(cut,recv,lotS,o)=>base.run('phQcLotProblem('+J(cut)+','+J(recv)+','+J(lotS)+','+J(o||{})+')');
   K('phQcLotProblem total basis: a lot of 60 on size S (cut 50) is NOT refused while the total stays inside (flagged only)',lp({S:50,M:50},{},{S:60},{tolBasis:'total'})===null);
   K('phQcLotProblem total basis: a size that was not cut is accepted; per-size basis refuses it',lp({S:50,M:50},{},{L:2},{tolBasis:'total'})===null&&/not cut/.test(lp({S:50,M:50},{},{L:2})||''));
-  K('phQcLotProblem total basis: the TOTAL is still refused beyond cut + tolerance (103 of 100)',/more than was cut in total.*allowance is 2/.test(lp({S:50,M:50},{S:50,M:50},{S:3},{tolBasis:'total'})||''));
-  K('phQcLotProblem total basis, under 40 units: one over is refused (no tolerance)',/allowance is 0/.test(lp({S:15,M:15},{S:15,M:15},{S:1},{tolBasis:'total'})||''));
+  // CHANGED 16 Dec 2026 (owner: "if you receive more it should not be hard"): a total-basis lot over cut + tolerance is ACCEPTED; the close decides.
+  K('phQcLotProblem total basis: the total beyond cut + tolerance (103 of 100) is NOT refused any more (the close decides)',lp({S:50,M:50},{S:50,M:50},{S:3},{tolBasis:'total'})===null);
+  K('phQcLotProblem size basis (older recon / legacy) still refuses the total beyond cut + allowance',/more than was cut in total.*allowance is 2/.test(lp({S:50,M:50},{S:50,M:50},{S:3},{})||'')||/more than was cut/.test(lp({S:50,M:50},{S:50,M:50},{S:3},{})||''));
+  K('phQcLotProblem total basis, under 40 units: one over is accepted too (the close then needs a manager: exact match)',lp({S:15,M:15},{S:15,M:15},{S:1},{tolBasis:'total'})===null);
 
   // ── writers ──
   { const m=mk({mut});seed(m);
@@ -157,7 +159,7 @@ async function checks(mut){
     const r=await add(m,'faizan',{S:60,M:40},0);
     K('a lot with S over its size cut but the total exact is ACCEPTED (flagged only)',r.ok===true);
     const r2=await add(m,'faizan',{S:3},1);
-    K('a second lot taking the total over cut + tolerance is refused by name',r2.ok===false&&r2.code==='refused'&&/in total/.test(r2.error)); }
+    K('a second lot taking the total over cut + tolerance is ACCEPTED (16 Dec 2026: over-receiving is not a hard block)',r2.ok===true&&r2.recon&&r2.recon.lotCount===2); }
   { const m=mk({mut});seed(m);
     const r=await add(m,'faizan',{S:20,M:20},0,{bundles:[{id:'B-0001',size:'S',qty:20},{id:'B-0002',size:'M',qty:20}]});
     const lots=Object.keys(m.store).filter(k=>k.indexOf('po_qc_lots/')===0).map(k=>m.store[k]);
