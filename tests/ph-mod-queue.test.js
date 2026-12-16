@@ -155,12 +155,6 @@ function load(src,opts){
   ctx.window.startApp=async function(){};
   ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(read('js/ph-ui.js'),ctx,{filename:'ph-ui.js'});
-  if(opts.drafts!==false){
-    ctx.__drafts=[];
-    if(opts.drafts==='throw')vm.runInContext('function phDraftsPanel(host,ctx){throw new Error("drafts boom");}',ctx);
-    else if(opts.drafts==='blank')vm.runInContext('function phDraftsPanel(host,ctx){}',ctx);
-    else vm.runInContext('function phDraftsPanel(host,ctx){__drafts.push({user:ctx.user,canManage:ctx.canManage});host.appendChild(ctx.el("p","drafts-stub","DRAFTS PANEL for "+ctx.user));}',ctx);
-  }
   vm.runInContext(src,ctx,{filename:'ph-mod-queue.js'});
   const T={a,ctx,dom,st,log:st.log,shown,detail,
     R:c=>a.run(c),
@@ -353,18 +347,10 @@ async function checks(src){
     o['an empty collection is said to be empty (it was read)']=/there are none/.test(E.text(E.panel()))&&E.tiles().length===0;
   }
 
-  /* ═══ the Drafts sub-panel ═══ */
+  /* ═══ Phase 5: the Drafts sub-panel is gone ═══ */
   {
     const T=await open('afnan',{src});
-    o['sub-tabs: Board and Drafts, Board selected for a manager']=T.q(T.panel(),n=>/\bphq-subtab\b/.test(n.className)).map(n=>n.getAttribute('data-sub')+':'+n.getAttribute('aria-selected')).join()==='board:true,drafts:false';
-    T.dom.click(T.q(T.panel(),n=>n.getAttribute('data-sub')==='drafts')[0]);await settle(30);
-    o['drafts: phDraftsPanel(host, ctx) is called with the shell ctx']=/DRAFTS PANEL for afnan/.test(T.text(T.panel()))&&T.ctx.__drafts.length>=1&&T.ctx.__drafts[T.ctx.__drafts.length-1].canManage===true;
-    const N=await open('afnan',{src,drafts:false},'drafts');
-    o['drafts: without the other file, the sub-tab says it is not part of this build (no crash)']=/not part of this build/.test(N.text(N.panel()));
-    const X=await open('afnan',{src,drafts:'throw'},'drafts');
-    o['drafts: a panel that throws draws an error card, not a blank']=/The drafts panel could not be drawn/.test(X.text(X.panel()))&&/PO Queue/.test(X.text(X.panel()))&&/drafts boom/.test(X.text(X.panel()));
-    const Y=await open('afnan',{src,drafts:'blank'},'drafts');
-    o['drafts: a panel that draws nothing says so']=/drew nothing/.test(Y.text(Y.panel()));
+    o['Phase 5: no sub-tabs: the PO Queue is the board for everyone']=T.q(T.panel(),n=>/\bphq-subtab\b/.test(n.className)).length===0&&T.tiles().length>=7&&!/phDraftsPanel|_phqDrafts|_phqSub/.test(src);
   }
 
   /* ═══ PLAN: the one write ═══ */
@@ -497,9 +483,8 @@ async function checks(src){
     const T=await open('uzaib',{src});
     o['uzaib: the shell lists the PO Queue tab for him (registered roles = the whole audience)']=T.R('phTabsFor("uzaib").map(t=>t.id).indexOf("queue")')>=0;
     o['uzaib: he still has no other manager tab (Calendar, Monitor, Masters, Settings stay hidden)']=T.R('phTabsFor("uzaib").map(t=>t.id).join()')==='overview,queue,cutting';
-    o['uzaib: the tab opens on DRAFTS, and phDraftsPanel receives his ctx (canManage false)']=/DRAFTS PANEL for uzaib/.test(T.text(T.panel()))&&T.ctx.__drafts.length>=1&&T.ctx.__drafts[0].canManage===false&&T.tiles().length===0;
+    o['uzaib: the tab opens straight on the read-only board']=T.tiles().length>=7;
     o['uzaib: the tab says he cannot plan (the blurb); WP10 drew no per-page View only chip for him']=!/View only/.test(T.text(T.panel()))&&/cannot plan or move a PO/.test(T.text(T.panel()));
-    T.dom.click(T.q(T.panel(),n=>n.getAttribute('data-sub')==='board')[0]);await settle(80);
     o['uzaib: the read-only board shows the tiles']=T.tiles().length>=7&&!!T.tile('PO-102')&&/Cut 9 Oct · Hassan/.test(T.text(T.tile('PO-102')));
     o['uzaib: NO Plan cut / Change plan button and NO Force-advance button anywhere on the board']=!T.btn(T.panel(),/Plan cut|Change plan|Force-advance/);
     o['uzaib: NO Open button on any tile (openPODetail bypasses page scoping), and phqOpenPO refuses him']=!T.btn(T.panel(),/^Open$/)&&(()=>{T.R('window.openPODetail=function(k){window.__opened2=k;};');return T.R('phqOpenPO("PO-101")')===false&&T.R('typeof window.__opened2')==='undefined';})();
@@ -510,14 +495,12 @@ async function checks(src){
     const tl=T.tile('PO-101');
     T.R('_phqOpenPlan(phqModel(_phqPos.rows,phGet("jobs").rows,{now:'+NOW+'}).tiles[0],{user:"uzaib",canManage:false,get:phGet,repaint(){}},null)');
     o['uzaib: even calling the dialog directly opens nothing']=T.dom.all(T.dom.body,n=>n.getAttribute('role')==='dialog').length===0;
-    o['uzaib: he can reach the drafts panel again from the sub-tab']=(()=>{T.dom.click(T.q(T.panel(),n=>n.getAttribute('data-sub')==='drafts')[0]);return /DRAFTS PANEL for uzaib/.test(T.text(T.panel()));})();
     // managers' default is the board
     const M=await open('mustafa',{src});
-    o['managers: the tab opens on the Board (not Drafts) and the panel is not View only']=T.q(M.panel(),n=>n.getAttribute('data-sub')==='board')[0].getAttribute('aria-selected')==='true'&&!/View only/.test(M.text(M.panel()))&&M.tiles().length>=7;
+    o['managers: the tab opens on the Board and the panel is not View only']=!/View only/.test(M.text(M.panel()))&&M.tiles().length>=7;
     const SW=await open('afnan',{src});
-    SW.dom.click(SW.q(SW.panel(),n=>n.getAttribute('data-sub')==='board')[0]);await settle(30);   // the manager picks the Board explicitly
     SW.as(USERS.uzaib);SW.R('_phUiPaintPanel()');await settle(40);
-    o['switching person on one page load resets the sub-tab: the next person gets their own default (Drafts for uzaib), not the manager\'s board']=/DRAFTS PANEL for uzaib/.test(SW.text(SW.panel()))&&SW.tiles().length===0;
+    o['switching person on one page load: the next person (uzaib) gets the read-only board, with no manager buttons']=SW.tiles().length>=7&&!SW.btn(SW.panel(),/Plan cut|Change plan|Force-advance/);
     // audience: the shell still refuses everyone else
     const RA=load(src,{session:USERS.raees});
     o['audience: raees gets no tabs at all (the queue\'s widened roles cannot reach someone off the audience)']=RA.R('phTabsFor("raees").length')===0&&RA.R('phTabsFor("arfat").length')===0;
@@ -582,7 +565,7 @@ async function checks(src){
     o['css: tokens only (no literal colour)']=!/#[0-9a-fA-F]{3,8}\b/.test(blk)&&!/\b(?:rgb|rgba|hsl|hsla)\(/.test(blk);
     o['css: every selector is .phq-prefixed']=(blk.match(/[^{}]+(?=\{)/g)||[]).filter(s=>!/^\s*@media/.test(s)).every(s=>s.split(',').every(p=>/phq-/.test(p)));
     o['css: nothing under 12px']=!/font-size:(?:[0-9]|10|11)(?:\.\d+)?px/.test(blk);
-    o['css: touch targets are 44px (buttons, selects, lane heads, sub-tabs, checkbox rows)']=/\.phq-btn\{min-height:44px/.test(blk)&&/\.phq-sel,\.phq-in\{min-height:44px/.test(blk)&&/\.phq-lane-head\{[^}]*min-height:44px/.test(blk)&&/\.phq-subtab\{min-height:44px/.test(blk)&&/\.phq-check\{[^}]*min-height:44px/.test(blk);
+    o['css: touch targets are 44px (buttons, selects, lane heads, checkbox rows)']=/\.phq-btn\{min-height:44px/.test(blk)&&/\.phq-sel,\.phq-in\{min-height:44px/.test(blk)&&/\.phq-lane-head\{[^}]*min-height:44px/.test(blk)&&/\.phq-check\{[^}]*min-height:44px/.test(blk);
     o['css: the board is a wrapping grid (no hidden columns, no sideways scroll); on a phone one stacked column; the dialog a bottom sheet']=/\.phq-board\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(240px,1fr\)\)/.test(blk)&&!/\.phq-board\{[^}]*overflow-x:auto/.test(blk)&&/@media \(max-width:700px\)\{[\s\S]*\.phq-board\{grid-template-columns:1fr\}[\s\S]*\.phq-lane\{width:100%\}[\s\S]*\.phq-ov\{align-items:flex-end/.test(blk);
     o['css: the dialog sits above the rail (130 > 121) and under the bug FAB (500)']=/\.phq-ov\{[^}]*z-index:130/.test(blk);
     o['css: ink on --dark is --on-dark (the lane count chip)']=/\.phq-lane-count\{[^}]*background:var\(--dark\)[^}]*color:var\(--on-dark\)/.test(blk);
@@ -615,7 +598,6 @@ module.exports=async function(){
   };
   await brk('plan gate widened to the whole floor',"function phqCanPlan(u){return typeof phCanManage==='function'&&phCanManage(_phqUser(u))===true;}","function phqCanPlan(u){return typeof phCanSee==='function'&&phCanSee(_phqUser(u))===true;}",['uzaib: phqSavePlan is refused (forbidden) and writes nothing, even though phSaveCutJob would let the floor save','uzaib: phqAdvance is refused and writes nothing']);
   await brk('board draws manager buttons for everyone',"const manage=phqCanPlan(ctx.user)&&ctx.canManage!==false;","const manage=true;",['uzaib: NO Plan cut / Change plan button and NO Force-advance button anywhere on the board','uzaib: the tab opens on DRAFTS, and phDraftsPanel receives his ctx (canManage false)']);
-  await brk('uzaib lands on the board',"function _phqSubDefault(manage){return manage?'board':'drafts';}","function _phqSubDefault(manage){return'board';}",['uzaib: the tab opens on DRAFTS, and phDraftsPanel receives his ctx (canManage false)']);
   await brk('tab hidden from uzaib (manager-only roles)',"roles:function(u){return typeof phCanSee==='function'&&phCanSee(u)===true;}","roles:function(u){return typeof phCanManage==='function'&&phCanManage(u)===true;}",["uzaib: the shell lists the PO Queue tab for him (registered roles = the whole audience)"]);
   await brk('the dialog opens for anyone who calls it',"function _phqOpenPlan(t,ctx,opener){\n  if(!phqCanPlan(ctx.user))return;","function _phqOpenPlan(t,ctx,opener){",['uzaib: even calling the dialog directly opens nothing']);
   await brk('the advance gate ignores pos.js\'s own helper',"try{if(_poCanEdit()!==true)return false;}catch(e){return false;}","",['advance: if pos.js\'s own gate says no, the board says no (even for a module manager)']);
@@ -655,8 +637,6 @@ module.exports=async function(){
   await brk('a failed read drawn as an empty board',"if(_phqPos.state==='error'&&!loading){\n      body.appendChild(_phqErrCard(phI18nD('queue.could_not_read')","if(false){\n      body.appendChild(_phqErrCard(phI18nD('queue.could_not_read')",['failed pos read: an alert names pos, prints no tile and no PO count']);
   await brk('a failed read retried in a loop',"const due=_phqPos.state==='idle'||(_phqPos.state==='ok'&&","const due=_phqPos.state==='idle'||_phqPos.state==='error'||(_phqPos.state==='ok'&&",['failed pos read: not retried in a loop (one read plus one token-refresh retry, then it waits for the button)']);
   await brk('a failed refresh drops the old tiles',"_phqPos={state:'error',rows:_phqPos.rows,at:_phqPos.at,err:err,truncated:_phqPos.truncated,stale:true};\n      if(typeof console","_phqPos={state:'error',rows:null,at:_phqPos.at,err:err,truncated:_phqPos.truncated,stale:true};\n      if(typeof console",['failed refresh: the old tiles stay, an alert says the refresh failed and when the tiles are from']);
-  await brk('the Drafts panel called unguarded',"if(typeof phDraftsPanel!=='function'){","if(false){",['drafts: without the other file, the sub-tab says it is not part of this build (no crash)']);
-  await brk('a throwing Drafts panel not caught',"try{phDraftsPanel(body,ctx);}\n  catch(e){","try{phDraftsPanel(body,ctx);}\n  catch(e){throw e;",['drafts: a panel that throws draws an error card, not a blank']);
   await brk('article name parsed as HTML',"if(t.name)art.appendChild(phEl('span','phq-name',t.name));","if(t.name){const sp=phEl('span','phq-name');sp.innerHTML=t.name;art.appendChild(sp);}",['XSS: the source never assigns innerHTML / outerHTML / insertAdjacentHTML or parses a string as HTML']);
   await brk('Open leaves the takeover up',"try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}","",['open: the takeover comes down FIRST, then the existing PO page is opened']);
   await brk('lane cap removed',"const cap=_phqShowAll[l.id]?list.length:PHQ_LANE_CAP;","const cap=list.length;",['lane cap: 40 tiles are drawn, the rest sit behind a "Show N more" button that reveals them']);

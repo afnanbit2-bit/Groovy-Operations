@@ -12,9 +12,9 @@ const domkit=require('./ph-dom');
 const {suite}=harness;
 const ROOT=path.join(__dirname,'..');
 const rd=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
-const SRC={i18n:rd('js/ph-i18n.js'),ui:rd('js/ph-ui.js'),queue:rd('js/ph-mod-queue.js'),drafts:rd('js/ph-mod-drafts.js'),cutting:rd('js/ph-mod-cutting.js'),monitor:rd('js/ph-mod-monitor.js')};
-const WIRED=['ui','queue','drafts','cutting','monitor'];
-const FILE={ui:'js/ph-ui.js',queue:'js/ph-mod-queue.js',drafts:'js/ph-mod-drafts.js',cutting:'js/ph-mod-cutting.js',monitor:'js/ph-mod-monitor.js'};
+const SRC={i18n:rd('js/ph-i18n.js'),ui:rd('js/ph-ui.js'),queue:rd('js/ph-mod-queue.js'),cutting:rd('js/ph-mod-cutting.js'),monitor:rd('js/ph-mod-monitor.js')};
+const WIRED=['ui','queue','cutting','monitor'];
+const FILE={ui:'js/ph-ui.js',queue:'js/ph-mod-queue.js',cutting:'js/ph-mod-cutting.js',monitor:'js/ph-mod-monitor.js'};
 const stripC=t=>t.replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[^:\\'"`])\/\/[^\n]*/g,'$1');
 
 function boot(src,o){
@@ -37,7 +37,7 @@ function checks(S){
   const used=new Set(),missing=[];
   WIRED.forEach(w=>{
     const code=stripC(S[w]);
-    for(const m of code.matchAll(/'((?:shell|queue|drafts|cut|ov|err)\.[a-z0-9_]+)'(?!\s*\+)/g))used.add(m[1]);
+    for(const m of code.matchAll(/'((?:shell|queue|cut|ov|err)\.[a-z0-9_]+)'(?!\s*\+)/g))used.add(m[1]);
   });
   used.forEach(k=>{if(!T[k])missing.push(k);});
   o['keys: at least 300 distinct keys are named by the wired screens']=used.size>=300;
@@ -114,7 +114,7 @@ module.exports=async function(){
   brk('uzaib no longer Urdu-first','i18n',"['uzaib']","[]",['switch: uzaib is Urdu-first by default, everyone else English']);
   brk('a descriptor reaches a history reason','cutting',"_phkSay(w,'err',(r&&r.error)||phI18nD('cut.could_not_save'),{reload:!!(r&&(r.code==='stale')),code:r&&r.code});","phSaveCutJob(w.poId,{reason:phI18nD('cut.could_not_save')});",['writes: no descriptor is ever on a line that writes (history reasons and saves stay plain English)']);
   brk('jsPDF in a wired screen','queue',"function _phqBtn(","var _x=typeof jsPDF;\nfunction _phqBtn(",['pdf: ph-i18n.js and the wired screens never call jsPDF or printDocument']);
-  brk('Urdu typed into a screen','drafts',"function _phdEl(","var _u='ڈرافٹ';\nfunction _phdEl(",['source: all Urdu text lives in ph-i18n.js (no Arabic-script letter in a wired screen)']);
+  brk('Urdu typed into a screen','queue',"function _phqCard(","var _u='ڈرافٹ';\nfunction _phqCard(",['source: all Urdu text lives in ph-i18n.js (no Arabic-script letter in a wired screen)']);
   brk('innerHTML in a wired screen','monitor',"function _phmBtn(","var _y=document.body.innerHTML;\nfunction _phmBtn(",['source: no innerHTML / outerHTML / insertAdjacentHTML / DOMParser in the wired screens']);
   s.ok('breaks run: '+n,n>=15);
   return s;

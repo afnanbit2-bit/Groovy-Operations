@@ -19,9 +19,9 @@
             cut is recorded on the cutting screen), and ownerAdvance's trailing renderDetailPage() is
             held off while it runs, because that function would otherwise paint a PO page over this tab
             or navigate to the registry.
-   The cutting floor's Kashif (login `uzaib`, a viewer) sees this tab too, but only to ENTER DRAFTS (the
-   Drafts sub-panel, js/ph-mod-drafts.js phDraftsPanel) and to look at the board READ-ONLY: no Plan, no
-   Force-advance button is ever drawn for him and both entry points refuse him.
+   The cutting floor's Kashif (login `uzaib`, a viewer) sees this tab too, but only to look at the board
+   READ-ONLY: no Plan, no Force-advance button is ever drawn for him and both entry points refuse him.
+   (Phase 5: the Drafts sub-panel and js/ph-mod-drafts.js are gone; a new PO is a flow:2 draft made on the PO page.)
 
    Honesty rules (CLAUDE.md "Loading must never hang"): the pos read is this file's own, bounded and
    timed out; it NEVER rejects; a read that failed is named and prints no number and no tiles, and a
@@ -214,7 +214,6 @@ function phqFilterTiles(tiles,f){
 /* ── state ─────────────────────────────────────────────────────────────── */
 let _phqPos={state:'idle',rows:null,at:0,err:null,truncated:false,stale:false};
 let _phqPosP=null;
-let _phqSub='';                 // '' = the person's default sub-tab
 let _phqF={season:'',master:'',q:'',delayed:false};
 let _phqCollapsed={reserved:true,completed:true,unknown:false};
 let _phqShowAll={};
@@ -285,15 +284,13 @@ function _phqIsHere(){
 }
 
 /* ── the tab ───────────────────────────────────────────────────────────── */
-function _phqSubDefault(manage){return manage?'board':'drafts';}
 let _phqSeenUser='';
 function phqRender(host,ctx){
   _phqCloseDlg();
   // another person on the same page load (sign out / in without a reload) starts from their own defaults
-  if(_phqSeenUser&&_phqSeenUser!==ctx.user){_phqSub='';_phqF={season:'',master:'',q:'',delayed:false};_phqPos={state:'idle',rows:null,at:0,err:null,truncated:false,stale:false};}
+  if(_phqSeenUser&&_phqSeenUser!==ctx.user){_phqF={season:'',master:'',q:'',delayed:false};_phqPos={state:'idle',rows:null,at:0,err:null,truncated:false,stale:false};}
   _phqSeenUser=ctx.user;
   const manage=phqCanPlan(ctx.user)&&ctx.canManage!==false;
-  const sub=_phqSub||_phqSubDefault(manage);
   const el=ctx.el;
   const head=el('header','ph-head');
   const row=el('div','ph-head-row',null,[el('h2','ph-title',phI18nD('shell.tab_queue'))]);
@@ -303,33 +300,8 @@ function phqRender(host,ctx){
     ?phI18nD('queue.blurb_mgr')
     :phI18nD('queue.blurb_floor')));
   host.appendChild(head);
-  // sub-tabs: the board and the drafts panel
-  const tabs=el('div','phq-subtabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label',phI18nAttr(phI18nD('queue.sections')));
-  [['board',phI18nD('queue.sub_board')],['drafts',phI18nD('queue.sub_drafts')]].forEach(function(s){
-    const b=el('button','phq-subtab'+(sub===s[0]?' on':''),s[1]);
-    b.setAttribute('type','button');b.setAttribute('role','tab');b.setAttribute('aria-selected',sub===s[0]?'true':'false');b.setAttribute('data-sub',s[0]);
-    b.addEventListener('click',function(){_phqSub=s[0];ctx.repaint();});
-    tabs.appendChild(b);
-  });
-  host.appendChild(tabs);
   const body=el('div','phq-body');host.appendChild(body);
-  if(sub==='drafts')_phqDrafts(body,ctx);
-  else _phqBoard(body,ctx,manage);
-}
-// The Drafts sub-panel is another file's (js/ph-mod-drafts.js, phDraftsPanel). Looked up at render time,
-// so a build without it says so; a panel that throws draws an error card, never a blank.
-function _phqDrafts(body,ctx){
-  if(typeof phDraftsPanel!=='function'){
-    body.appendChild(_phqCard(phI18nD('queue.sub_drafts'),[ctx.el('p','ph-note',phI18nD('queue.drafts_missing'))]));
-    return;
-  }
-  try{phDraftsPanel(body,ctx);}
-  catch(e){
-    ctx.clear(body);
-    body.appendChild(_phqErrCard(phI18nD('queue.drafts_failed'),String(e&&e.message||e)));
-    if(typeof console!=='undefined')console.warn('[ph-mod-queue] drafts panel failed:',e);
-  }
-  if(!body.firstChild)body.appendChild(_phqErrCard(phI18nD('queue.sub_drafts'),phI18nD('queue.drafts_empty')));
+  _phqBoard(body,ctx,manage);
 }
 function _phqCard(title,kids){
   const c=phEl('section','ph-card');

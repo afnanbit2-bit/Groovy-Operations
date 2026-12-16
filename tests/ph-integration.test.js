@@ -21,7 +21,7 @@ const J=JSON.stringify;
 // QC4 (15 Oct 2026): ph-qc-write.js (the QC reconciliation writers that touch pos) sits right after ph-issue.js, the other writer
 // merge 15 Oct 2026: main's WP-15 ph-mod-classic.js joins the end
 // QC5 (15 Oct 2026): ph-mod-afloat.js (the Afloat POs tab, read-only) is the last module
-const ORDER=['ph-core','ph-data','ph-write','ph-issue','ph-qc-write','ph-ui','ph-mod-health','ph-mod-queue','ph-mod-drafts','ph-mod-calendar','ph-mod-cutting','ph-mod-monitor','ph-mod-reports','ph-mod-admin','ph-mod-instructions','ph-mod-marks','ph-mod-classic','ph-mod-afloat'];
+const ORDER=['ph-core','ph-data','ph-write','ph-issue','ph-qc-write','ph-ui','ph-mod-health','ph-mod-queue','ph-mod-calendar','ph-mod-cutting','ph-mod-monitor','ph-mod-reports','ph-mod-admin','ph-mod-instructions','ph-mod-marks','ph-mod-classic','ph-mod-afloat'];
 const MODS=ORDER.slice(6);
 // QC5, a deliberate change: Afloat POs sits right after PO Queue in the shell's registry (managers + Faizan)
 const TABS=['overview','queue','afloat','calendar','cutting','monitor','reports','masters','standards','settings','instructions'];
@@ -74,7 +74,7 @@ module.exports=async function(){
 
   s.section('stylesheet: one balanced block per module, at the end');
   const trail=css.slice(css.indexOf('/* ph-mod-queue START */'));
-  s.ok('the trailing run is only ph-mod-* blocks, one per module',MODS.length===12&&MODS.map(n=>n.replace('ph-mod-','')).every(m=>trail.split('/* ph-mod-'+m+' START */').length===2&&trail.split('/* ph-mod-'+m+' END */').length===2)&&trail.replace(/\/\* ph-mod-[a-z]+ START \*\/[\s\S]*?\/\* ph-mod-[a-z]+ END \*\//g,'').trim()==='');
+  s.ok('the trailing run is only ph-mod-* blocks, one per module',MODS.length===11&&MODS.map(n=>n.replace('ph-mod-','')).every(m=>trail.split('/* ph-mod-'+m+' START */').length===2&&trail.split('/* ph-mod-'+m+' END */').length===2)&&trail.replace(/\/\* ph-mod-[a-z]+ START \*\/[\s\S]*?\/\* ph-mod-[a-z]+ END \*\//g,'').trim()==='');
   s.ok('and every block\'s braces balance',MODS.every(n=>{const m=n.replace('ph-mod-','');const a=css.indexOf('/* ph-mod-'+m+' START */'),b=css.indexOf('/* ph-mod-'+m+' END */');const blk=css.slice(a,b).replace(/\/\*[\s\S]*?\*\//g,'');return a>0&&b>a&&(blk.match(/\{/g)||[]).length===(blk.match(/\}/g)||[]).length;}));
   s.ok('the START/END pairs are not interleaved (each END precedes the next START)',(()=>{const re=/\/\* ph-mod-([a-z]+) (START|END) \*\//g;let m,open=null,ok=true;while((m=re.exec(css))){if(m[2]==='START'){if(open)ok=false;open=m[1];}else{if(open!==m[1])ok=false;open=null;}}return ok&&open===null;})());
 
@@ -109,9 +109,9 @@ module.exports=async function(){
   const strip=t=>t.replace(/\/\*[\s\S]*?\*\//g,'').replace(/^\s*\/\/.*$/gm,'');
   const WRITE=/\b(setDoc|updateDoc|addDoc|deleteDoc|writeBatch|runTransaction)\s*\(|\btx\.(set|update|delete)\s*\(|\bbatch\.(set|update|delete|commit)\s*\(/;
   s.ok('no ph-mod-* file calls a Firestore write API',MODS.every(n=>!WRITE.test(strip(read('js/'+n+'.js')))));
-  s.ok('ph-issue.js is the ONE other file that writes (Issue as PO, 14 Oct 2026): one transaction, and its collections are pos (a NEW document through mintNextIdInTx), counters (through it), po_drafts and pos/{id}/history',(()=>{const t=strip(read('js/ph-issue.js')).split('async function phPoInstructionsRefresh')[0];
+  s.ok('ph-issue.js is the ONE other file that writes (Phase 5: only the instruction snapshot refresh): one transaction, and its collections are pos (the snapshot fields + a history row) and ph_article_instructions (read only)',(()=>{const t=strip(read('js/ph-issue.js'));
     const docs=Array.from(new Set((t.match(/doc\(db,\s*'[a-z_]+'/g)||[]).map(x=>/'([a-z_]+)'/.exec(x)[1]))).sort();
-    return J(docs)===J(['ph_article_instructions','po_drafts','pos'])&&(t.match(/runTransaction\(/g)||[]).length===1&&!/\b(setDoc|updateDoc|addDoc|deleteDoc|writeBatch)\s*\(/.test(t);})());
+    return J(docs)===J(['ph_article_instructions','pos'])&&(t.match(/runTransaction\(/g)||[]).length===1&&!/\b(setDoc|updateDoc|addDoc|deleteDoc|writeBatch)\s*\(/.test(t);})());
   s.ok('ph-ui.js and ph-data.js call none either',!WRITE.test(strip(read('js/ph-ui.js')))&&!WRITE.test(strip(read('js/ph-data.js'))));
   const wsrc=strip(read('js/ph-write.js'));
   const colls=Array.from(new Set((wsrc.match(/doc\(db,\s*'[a-z_]+'/g)||[]).map(x=>/'([a-z_]+)'/.exec(x)[1]))).sort();

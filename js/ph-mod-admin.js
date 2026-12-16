@@ -9,7 +9,7 @@
      Standards  the gross standard per article code (unit, gross per piece, tolerance, size model,
                 per-size values), a required reason on every save, and coverage.
      Settings   ph_settings/main: capacity, skip days, off weekdays, delay limits, gross
-                tolerances, the cut gate, and the PC-only switch (an OWNER's only).
+                tolerances and the cut gate.
 
    Rules held here:
      - managers only (afnan, ammar, mustafa). The shell's tab list already hides these tabs from
@@ -768,10 +768,9 @@ function _phaSetForm(info){
   f.gateLo=String(S.cutGate[0]);f.gateHi=String(S.cutGate[1]);
   f.off=[0,1,2,3,4,5,6].map(function(d){return S.offWeekdays.indexOf(d)>-1;});
   f.skip=S.skipDays.slice();
-  f.pcOnlyHard=!!info.pcOnlyHard;
   return f;
 }
-// Form -> the changed fields only, or {error}. Pure. current: {settings (resolved), pcOnlyHard}.
+// Form -> the changed fields only, or {error}. Pure. current: {settings (resolved)}.
 function phaSettingsPatch(form,current){
   const f=form||{},S=current.settings,patch={};
   const whole=function(k,label,lo,hi){
@@ -804,7 +803,6 @@ function phaSettingsPatch(form,current){
   if(lo!==S.cutGate[0]||hi!==S.cutGate[1])patch.cutGate=[lo,hi];
   if(JSON.stringify(off)!==JSON.stringify(S.offWeekdays))patch.offWeekdays=off;
   if(JSON.stringify(skip)!==JSON.stringify(S.skipDays))patch.skipDays=skip;
-  if(!!f.pcOnlyHard!==!!current.pcOnlyHard)patch.pcOnlyHard=!!f.pcOnlyHard;
   // the delay target and the stuck limit are judged as a PAIR by the core (stuck must be above the target), so the writer refuses
   // one of them alone while the other is not stored yet. Changing either sends both.
   if('delayTargetDays' in patch||'stuckDays' in patch){patch.delayTargetDays=dt.n;patch.stuckDays=sd.n;}
@@ -813,7 +811,7 @@ function phaSettingsPatch(form,current){
 }
 function _phaRenderSettings(host,ctx){
   if(!_phaGuard(host,ctx,'Settings'))return;
-  host.appendChild(_phaHead('Settings','Capacity, calendar, limits and the PC-only rule for Production Ops. Saved as one document; a stale save is refused.',ctx));
+  host.appendChild(_phaHead('Settings','Capacity, calendar and limits for Production Ops. Saved as one document; a stale save is refused.',ctx));
   const fl=_phaFlashNode('settings',ctx);if(fl)host.appendChild(fl);
   const gs=ctx.get('settings');
   if(!gs.ok){host.appendChild(_phaFailCard(ctx,'settings','Production Ops settings could not be read'));return;}
@@ -822,12 +820,10 @@ function _phaRenderSettings(host,ctx){
   if(!_phaT.form||_phaT.sig!==_phaSettingsSig(info)){_phaT.form=_phaSetForm(info);_phaT.sig=_phaSettingsSig(info);}
   _phaT.rev=typeof raw.rev==='number'?raw.rev:0;
   const f=_phaT.form,D=PH_DEFAULT_SETTINGS;
-  const isOwner=typeof phIsOwner==='function'&&phIsOwner(ctx.user);
   const saved=function(k){return Object.prototype.hasOwnProperty.call(raw,k);};
   // A saved value can be put back to its default (14 Oct 2026): the key is removed from the document. The delay target and the stuck
-  // limit go together (the core judges them as a pair); the hard PC-only rule only an owner can touch.
+  // limit go together (the core judges them as a pair).
   const clearBtn=function(keys,label,actKey){
-    if(!keys.every(function(k){return k!=='pcOnlyHard'||isOwner;}))return null;
     const b=_phaBtn('pha-clear','Back to default',function(e,btn){
       const patch={};keys.forEach(function(k){patch[k]=null;});
       _phaAct(ctx,'settings',function(){return phSettingsSave(patch,{expectedRev:_phaT.rev});},
@@ -909,14 +905,6 @@ function _phaRenderSettings(host,ctx){
   cal.appendChild(add);
   cal.appendChild(phEl('p','ph-note','Skip days and weekdays off are saved with the other settings (press Save below).'));
   host.appendChild(cal);
-  // PC-only
-  const pc=_phaCard('PC-only rule',[]);
-  pc.appendChild(phEl('p','ph-note','The PO Drafts form (PO Queue, Drafts) reads this. Off: on a phone the form shows a warning and an "Edit anyway" button. On: on a phone the form is read-only with no way round it. It is a check on the device\'s width and type, so it guards against mistakes, not against someone determined.'));
-  pc.appendChild(_phaCheck(f.pcOnlyHard,'pcOnlyHard','Hard PC-only rule',!isOwner));
-  const pcCb=pc.lastChild.firstChild;pcCb.addEventListener('change',function(){f.pcOnlyHard=!!pcCb.checked;});
-  if(!isOwner)pc.appendChild(phEl('p','ph-note pha-reason','Only an owner (Afnan or Ammar) can change this. The database rules enforce it, so it cannot be changed from here.'));
-  pc.appendChild(status('pcOnlyHard','off'));
-  host.appendChild(pc);
   // save
   const bar=phEl('div','pha-acts pha-savebar');
   bar.appendChild(_phaBtn('ph-btn-primary','Save settings',function(e,b){

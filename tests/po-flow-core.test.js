@@ -30,7 +30,7 @@ const PH=require('../js/ph-core.js');
 const J=v=>JSON.stringify(v);
 const pkt=(y,m,d,h,mi)=>Date.UTC(y,m-1,d,(h||0)-5,mi||0);
 const fmt=ms=>{const d=new Date(ms+5*3600000);return d.toISOString().slice(0,16).replace('T',' ');};
-const NAMES=['poFlowState','phEntryDue','poFlowLabel','poCanCreate','poCanCreateNow','poFlowIsPc','poEntrySplitParse','poEntrySplitEven'];
+const NAMES=['poFlowState','phEntryDue','poFlowLabel','poCanCreate','poCanCreateNow','poFlowIsPc','poEntrySplitParse'];
 
 module.exports=async function(){
   const s=suite('po-flow-core');
@@ -232,18 +232,6 @@ module.exports=async function(){
   s.ok('an absurdly large number is an error',!!P('9'+'9'.repeat(25)).error);
   s.eq('a number in text is still read: "9 bundles"',J(P('9 bundles')),'[9]');
   s.eq('a number input (not a string) works',J(P(12)),'[12]');
-  const E=F.poEntrySplitEven;
-  s.eq('100 into 3: remainder in the last',J(E(100,3)),'[33,33,34]');
-  s.eq('90 into 3',J(E(90,3)),'[30,30,30]');
-  s.eq('7 into 1',J(E(7,1)),'[7]');
-  s.eq('5 into 5',J(E(5,5)),'[1,1,1,1,1]');
-  s.eq('sums to the total (fuzz)',J([37,101,999].map(t=>[2,3,7,10].map(n=>E(t,n).reduce((a,b)=>a+b,0)).join())),J([37,101,999].map(t=>[2,3,7,10].map(()=>t).join())));
-  s.ok('fewer pieces than bundles is an error',!!E(2,5).error);
-  s.ok('zero total is an error',!!E(0,3).error);
-  s.ok('fractional total is an error',!!E(10.5,3).error);
-  s.ok('zero bundles is an error',!!E(10,0).error);
-  s.ok('non-number is an error',!!E('10',2).error);
-
   s.section('without ph-core (no globals, no require): a tested fallback');
   {
     const ctx={console};vm.createContext(ctx);
@@ -278,7 +266,7 @@ module.exports=async function(){
     const fr=Object.freeze({flow:2,id:'PO-9',poStatus:'in_production',currentStage:'cutting',stages:Object.freeze({cutting:Object.freeze({done:false})}),entryStartedAt:NOW});
     let threw=false;try{F.poFlowState(fr,{passes:Object.freeze([]),now:NOW,settings:Object.freeze({offWeekdays:Object.freeze([6]),skipDays:Object.freeze([])})});}catch(e){threw=true;}
     s.ok('frozen input is never mutated (and never throws)',!threw);
-    ['poFlowState','phEntryDue','poFlowLabel','poCanCreate','poEntrySplitParse','poEntrySplitEven'].forEach(n=>{let t=false;[undefined,null,{},[],'x',NaN,-1].forEach(a=>{try{F[n](a,a);}catch(e){t=true;}});s.ok(n+' is total (junk in, never a throw)',!t);});
+    ['poFlowState','phEntryDue','poFlowLabel','poCanCreate','poEntrySplitParse'].forEach(n=>{let t=false;[undefined,null,{},[],'x',NaN,-1].forEach(a=>{try{F[n](a,a);}catch(e){t=true;}});s.ok(n+' is total (junk in, never a throw)',!t);});
   }
   return s;
 };

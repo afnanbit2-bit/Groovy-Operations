@@ -3,10 +3,7 @@
    34 existing reserved POs keep working.
 
    Held here, by driving the real entry points:
-     · a NEW PO from the classic form (window.submitPO) is born poStatus 'in_production' / currentStage 'cutting'
-       with fabrics [] and fabPoReserveCommit is never called (the picker's state is only cleared)
-     · a NEW PO from Issue as PO (phBuildIssuedPo, the pure builder phIssueDraft passes in_production/cutting to) has the same status
-       and stage; the full phIssueDraft transaction vs submitPO is held key by key in tests/ph-issue.test.js
+     · (Phase 5) the classic submitPO, the fabric reserve picker and phIssueDraft are gone; a new PO is a flow:2 draft
      · a LEGACY reserved PO is still read as its own lane (phStageOf 'reserved'), still offered "Release to production" (phNextAction),
        still refuses a cut until released (poCutLiveCheck), and releaseToProduction still moves it to in_production/cutting
      · the Release button/banner is drawn ONLY for a legacy reserved PO, never for a new one
@@ -84,9 +81,6 @@ function mkApp(seed,extraGlobals){
   const calls={commit:[],reset:0};
   const a=loadApp({files:['js/shared.js','js/pos.js','js/ph-core.js'],currentPage:'dashboard',globals:Object.assign({},db.globals,{
     _poEmbellishment:null,
-    fabPoReserveCommit:async id=>{calls.commit.push(id);},
-    fabPoReserveReset:()=>{calls.reset++;},
-    fabPoSelected:()=>[{fabType:'Terry',gsm:220,color:'Black',rolls:2,rollCodes:['r1','r2']}],
     confirm:()=>true,prompt:()=>''
   },extraGlobals||{})});
   a.run('session='+J(OWNER));
@@ -98,44 +92,20 @@ function mkApp(seed,extraGlobals){
   a.run('allPOs=[];allPasses=[];allFabricInventory=[];');
   return Object.assign(a,{db,calls});
 }
-async function createPO(a){
-  const v={'po-name':'Tee','po-code':'GST001','po-qty':'100','po-fabric':'Terry'};
-  Object.keys(v).forEach(k=>{a.el(k).value=v[k];});
-  a.run("poImages.front='x';");
-  await a.run('window.submitPO()');
-}
 const LEGACY=(n,extra)=>Object.assign({id:'PO-'+String(n).padStart(3,'0'),fbKey:'PO-'+String(n).padStart(3,'0'),name:'Legacy '+n,code:'GST001',qty:100,fabric:'Terry',createdAt:'2026-09-01',poStatus:'reserved',stages:{cutting:{done:false}}},extra||{});
 const NEWPO=(n,extra)=>Object.assign(LEGACY(n),{name:'New '+n,poStatus:'in_production',currentStage:'cutting'},extra||{});
 
 module.exports=async function(){
   const s=suite('po-reserve-removal');
 
-  s.section('classic form: a new PO is born in production at cutting');
+  s.section('Phase 5: the classic birth path and the fabric reserve picker are gone');
   {
-    const a=mkApp({'counters/main':{pos:6}});
-    await createPO(a);
-    const p=at(a,'pos/PO-007');
-    s.eq('status and stage',J([p.poStatus,p.currentStage]),J(['in_production','cutting']));
-    s.eq('no fabric is claimed as reserved: fabrics is empty',J(p.fabrics),'[]');
-    s.eq('fabPoReserveCommit is NOT called for a new PO',a.calls.commit.length,0);
-    s.ok('the picker state is still cleared after the save',a.calls.reset===1,String(a.calls.reset));
-    s.ok('the PO is a plain pos document, born released (releasedAt is a ms number; see po-releasedat.test.js)',typeof p.releasedAt==='number'&&p.id==='PO-007');
-    s.eq('the success toast is clean',a.run('__toasts').some(t=>/^PO-007 created/.test(t)),true);
-    const src=read('js/pos.js').replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/.*$/gm,'');
-    s.ok('pos.js never names fabPoReserveCommit as a call any more',!/fabPoReserveCommit\s*\(/.test(src)&&!/typeof fabPoReserveCommit/.test(src));
-  }
-
-  s.section('Issue as PO: the builder gives the same status and stage');
-  {
-    const a=loadApp({files:['js/shared.js','js/pos.js','js/ph-core.js','js/ph-i18n.js','js/ph-data.js','js/ph-write.js','js/ph-issue.js'],currentPage:'dashboard'});
-    const rec=a.run('phBuildIssuedPo({code:"GST073",name:"Tee",qty:100,sizes:{S:50,M:50}},{id:"PO-007",now:1,draftId:"D",enteredBy:"uzaib",issuedBy:"mustafa",issuedByName:"Mustafa",stageKeys:STAGE_KEYS,poStatus:PO_STATUS.IN_PRODUCTION,currentStage:"cutting",pktDay:"2026-10-15"})');
-    s.eq('born in_production at cutting',J([rec.poStatus,rec.currentStage]),J(['in_production','cutting']));
-    const legacyCtx=a.run('phBuildIssuedPo({code:"X",qty:1},{id:"PO-008",now:1,stageKeys:STAGE_KEYS,poStatus:PO_STATUS.RESERVED,pktDay:"2026-10-15"})');
-    s.eq('a ctx with no currentStage still yields null (the builder invents nothing)',legacyCtx.currentStage,null);
-    const isrc=read('js/ph-issue.js');
-    s.ok('phIssueDraft passes IN_PRODUCTION and cutting, not RESERVED',/poStatus:PO_STATUS\.IN_PRODUCTION,currentStage:'cutting'/.test(isrc)&&!/poStatus:PO_STATUS\.RESERVED/.test(isrc));
-    s.ok('phIssueDraft never calls fabPoReserveCommit',!/fabPoReserveCommit\s*\(/.test(isrc.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/.*$/gm,'')));
-    s.eq('phStageOf reads a new PO as cutting',a.run('phStageOf('+J(NEWPO(1))+')'),'cutting');
+    const strip=t=>t.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/.*$/gm,'');
+    const pos=strip(read('js/pos.js')),fab=strip(read('js/fabric.js')),iss=strip(read('js/ph-issue.js'));
+    s.ok('no window.submitPO and no fabPo* picker or reserve code anywhere in js/',!/submitPO\s*=|fabPoReserveCommit|fabPoReserveReset|fabPoFabricCard|_fabPoRowHTML|fabPoRowPick|_poFabrics/.test(pos+fab+iss+strip(read('js/po-flow-create.js'))));
+    s.ok('phIssueDraft / phBuildIssuedPo are gone (a new PO is a flow:2 draft)',!/phIssueDraft|phBuildIssuedPo/.test(iss));
+    const a=loadApp({files:['js/shared.js','js/pos.js','js/ph-core.js'],currentPage:'dashboard'});
+    s.eq('phStageOf still reads an in-production PO as cutting',a.run('phStageOf('+J(NEWPO(1))+')'),'cutting');
   }
 
   s.section('legacy reserved POs keep working');
@@ -177,7 +147,6 @@ module.exports=async function(){
     s.ok('the PO picker has no poStatus/currentStage filter other than cancelled (and flow:2, Phase 2)',/filter\(p=>p\.poStatus!=='cancelled'&&p\.flow!==2\)/.test(read('js/fabric.js')));
     const src=read('js/fabric.js');
     s.ok('the roll-reserved confirm is still there for legacy reserved rolls',/is reserved for \$\{roll\.reservedPO\}, not \$\{po\}/.test(src));
-    s.ok('the New-PO picker no longer promises a reservation',!/reserve rolls/.test(src.slice(src.indexOf('window.fabPoFabricCard'),src.indexOf('window.fabPoAddRow')))&&/Nothing is reserved/.test(src));
   }
 
   s.section('embellishment job still starts at the fabric issue (Ammar\'s file is untouched)');
@@ -187,4 +156,4 @@ module.exports=async function(){
   }
   return s;
 };
-module.exports.helpers={mkApp,createPO,at,fakeFirestore};   // shared with tests/po-releasedat.test.js
+module.exports.helpers={mkApp,at,fakeFirestore};

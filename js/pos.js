@@ -1278,69 +1278,6 @@ async function _poFloorNow(){
   (snap.docs||[]).forEach(d=>{[d.id,(d.data()||{}).id].forEach(v=>{const n=_poNumberOf(v);if(n&&n>max)max=n;});});
   return max;
 }
-window.submitPO=async function(){
-  if(!session.canPO){showToast('Not authorized.',true);return;}
-  const name=document.getElementById('po-name')?.value.trim(),code=document.getElementById('po-code')?.value.trim(),qty=parseInt(document.getElementById('po-qty')?.value)||0,fabric=document.getElementById('po-fabric')?.value.trim();
-  if(!name||!code){showToast('Select a product from the search dropdown.',true);document.getElementById('po-search')?.focus();return;}
-  if(!qty){showToast('Quantity required.',true);return;}
-  if(!fabric){showToast('Fabric type required.',true);return;}
-  if(!poImages.front){showToast('Front image required.',true);return;}
-  const btn=document.getElementById('po-submit-btn');if(btn){btn.disabled=true;btn.textContent='Uploading image…';}
-  let _createdId='';
-  try{
-    const imgFrontUrl=await uploadToCloudinary(poImages.front);
-    const imgBackUrl=poImages.back?await uploadToCloudinary(poImages.back):'';
-    if(btn)btn.textContent='Creating…';
-    const sizes={};['XS','S','M','L','XL','2XL'].forEach(sz=>sizes[sz]=parseInt(document.getElementById('sz-'+sz)?.value)||0);
-    const stages={};STAGE_KEYS.forEach(k=>stages[k]={done:false,doneAt:null,doneBy:null,dueDate:document.getElementById('due-'+k)?.value||'',notes:''});
-    const bundlingParts=window.getBundleParts();
-    const embellishment=_poEmbellishment||{required:false};
-    // Pattern Hub (M6): stamp the block this article is cut from, and where
-    // it hangs, onto the PO. Guarded — no Pattern Hub, no change; the
-    // free-text `pattern` box below is never touched. See js/patterns.js.
-    const _ptnFields=(typeof window.ptnPoFieldsFor==='function'?await window.ptnPoFieldsFor(code).catch(()=>({})):{});
-    const payload={ts:Date.now(),name,code,pattern:document.getElementById('po-pattern')?.value.trim()||'',qty,sizes,ratio:document.getElementById('ratio-disp')?.textContent||'',fabric,fabricCode:document.getElementById('po-fabriccode')?.value.trim()||'',store:document.getElementById('po-store')?.value.trim()||'',totalRoll:document.getElementById('po-rolls')?.value.trim()||'',fabrics:[],imgFront:imgFrontUrl,imgBack:imgBackUrl,poStatus:PO_STATUS.IN_PRODUCTION,currentStage:'cutting',stages,bundlingParts,embellishment,jobCopies:_poJobCopiesRead(),notes:document.getElementById('po-notes')?.value.trim()||'',createdBy:session.name,createdAt:_poPktDay(Date.now()),releasedAt:Date.now()};   // releasedAt (ms): a new PO is born released, so lead time counts from now (existing POs are never rewritten)
-    Object.assign(payload,_ptnFields);
-    // B12/B13: the number is minted INSIDE the transaction that writes the PO.
-    // It used to come from getNextId('pos') — its own transaction, committed
-    // before the PO was written — so a refused or offline write spent a number
-    // (PO-007, then PO-009), and a counter that had been reset restarted at 1
-    // and setDoc silently OVERWROTE PO-001. Now the counter read, the
-    // "does this id already exist?" check and both writes are one transaction:
-    // a write that does not land never moves the counter, an existing PO is
-    // never replaced, and the number is floored at the highest PO already
-    // loaded. See createWithNextId in js/shared.js.
-    const made=await createWithNextId({field:'pos',collection:'pos',floor:await _poFloorNow(),idFor:_poIdFor,build:(n,id)=>Object.assign({},payload,{id})});
-    const poId=made.id;_createdId=poId;
-    await logActivity('PO created',`${poId} — ${name} (${qty} pcs)`);
-    // Reserve removal (Oct 2026): a new PO starts at cutting, so no fabric roll is reserved for it (fabPoReserveCommit is no longer called);
-    // the rolls stay in stock until the fabric issue takes them. Only the picker's selection state is cleared.
-    if(typeof fabPoReserveReset==='function'){try{fabPoReserveReset();}catch(_re){}}
-    if(embellishment.required&&embellishment.recipeStatus==='missing')await logActivity('Recipe Missing',`${poId} — ${embellishment.articleCode||code}: Recipe required before PP approval. Ammar notified.`).catch(()=>{});
-    if(embellishment.required&&embellishment.recipeStatus==='draft')await logActivity('Recipe Needs Lock',`${poId} — ${embellishment.articleCode||code}: Recipe exists but not locked by Ammar.`).catch(()=>{});
-    _poEmbellishment=null;
-    let _trimNote='';
-    try{
-      const _tplSnap=await getDocs(query(collection(db,'trim_templates'),where('productCode','==',code)));
-      if(!_tplSnap.empty){
-        const _tplData={..._tplSnap.docs[0].data(),_id:_tplSnap.docs[0].id};
-        if(typeof _createPoIssueRequest==='function'){
-          await _createPoIssueRequest({id:poId,name,code,qty},_tplData);
-          _trimNote=' — Trim issue request created ✓';
-        }
-      }
-    }catch(_te){_trimNote=' (trim request failed: '+_te.message+')';}
-    showToast(`${poId} created ✓${_trimNote}`);poImages={front:null,back:null};await loadData();window.showPage('po-registry');
-  }catch(e){
-    // A transaction cannot use the offline cache, so with no signal it fails
-    // outright. Say so plainly; the form (and the uploaded images) stay as they
-    // are and nothing was created.
-    const offline=!_createdId&&((typeof navigator!=='undefined'&&navigator.onLine===false)||/unavailable|offline|network/i.test(String(e&&e.code||'')+' '+String(e&&e.message||'')));
-    showToast(offline?'Needs a connection; nothing was created. Check your signal and press Create again — your form is kept.':'Error: '+e.message,true);
-    if(btn){btn.disabled=false;btn.textContent='Create Production Order';}
-  }
-};
-
 // ── PO Edit (Sept 2026) — a correction tool for clerical fields on an
 // already-created PO. Deliberately scoped: product name/code (tied to
 // embellishment recipe lookups), images and the stage timeline are NOT

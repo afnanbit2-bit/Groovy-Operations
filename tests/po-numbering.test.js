@@ -11,7 +11,7 @@
    embellishment job, gate pass, transfer and trim request that named it. It
    now REFUSES when anything is linked and offers a non-destructive Cancel.
 
-   These DRIVE the real entry points (window.submitPO, window.deletePO,
+   These DRIVE the real entry points (window.poCreateSubmit (Phase 5: the classic submitPO is gone), window.deletePO,
    window.cancelPO) against the real js/shared.js createWithNextId and an
    in-memory Firestore whose transactions are all-or-nothing and enforce
    "every read before every write" — the two rules a transaction mock that
@@ -23,7 +23,7 @@ const fs=require('fs');
 const path=require('path');
 const {loadApp,suite,ROOT}=require('./harness');
 
-const FILES=['js/shared.js','js/pos.js'];
+const FILES=['js/shared.js','js/pos.js','js/ph-core.js','js/po-flow.js','js/ph-write.js','js/po-flow-create.js'];
 const J=v=>JSON.stringify(v);
 // Null-safe read of a document: an assertion should NAME a missing document,
 // not crash the whole suite on `undefined.pos` (a revert would then show as
@@ -56,7 +56,7 @@ function fakeFirestore(seed){
   };
   const globals={
     db:{},
-    doc:(db,col,id)=>({path:col+'/'+id,col,id}),
+    doc:(db,...seg)=>({path:seg.join('/'),col:seg[0],id:seg[1]}),
     collection:(db,col)=>({col}),
     where:(f,op,v)=>({f,op,v}),
     orderBy:()=>({}),limit:()=>({}),
@@ -65,7 +65,7 @@ function fakeFirestore(seed){
       if(fail.read&&fail.read(q.col))throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
       const docs=[];
       store.forEach((v,k)=>{
-        const i=k.indexOf('/');if(k.slice(0,i)!==q.col)return;
+        const i=k.indexOf('/');if(k.slice(0,i)!==q.col||k.indexOf('/',i+1)>=0)return;
         if((q.cs||[]).every(w=>w.op!=='=='||v[w.f]===w.v))docs.push({id:k.slice(i+1),data:()=>JSON.parse(J(v))});
       });
       return{docs,empty:docs.length===0,size:docs.length,metadata:{fromCache:!!(fail.cached&&fail.cached(q.col))}};
@@ -116,7 +116,7 @@ function mkApp(seed,opts){
   a.run('globalThis.__toasts=[];showToast=function(m){__toasts.push(String(m));};');
   a.run('globalThis.__acts=[];logActivity=async function(x,d){__acts.push(x+" | "+d);};');
   a.run("uploadToCloudinary=async function(){return 'https://res.cloudinary.com/x/up.jpg';};");
-  a.run('loadData=async function(){};');
+  a.run('loadData=async function(){};poFlowIsPc=function(){return true;};');
   a.run('allPOs=[];allPasses=[];allFabricInventory=[];');
   return Object.assign(a,{db,calls,toasts:()=>a.run('__toasts'),acts:()=>a.run('__acts')});
 }
@@ -126,7 +126,7 @@ async function createPO(a,over){
   const v=Object.assign({'po-name':'Tee','po-code':'GST001','po-qty':'100','po-fabric':'Terry'},over||{});
   Object.keys(v).forEach(k=>{a.el(k).value=v[k];});
   a.run("poImages.front='x';");
-  await a.run('window.submitPO()');
+  await a.run('window.poCreateSubmit()');
 }
 const po=(n,extra)=>Object.assign({id:'PO-'+String(n).padStart(3,'0'),fbKey:'PO-'+String(n).padStart(3,'0'),name:'PO '+n,qty:100,fabric:'Terry',createdAt:'2026-09-01',poStatus:'reserved',currentStage:null,stages:{cutting:{done:false}}},extra||{});
 const seedPOs=(...ns)=>ns.reduce((m,n)=>{m['pos/'+po(n).id]=po(n);return m;},{});
@@ -153,9 +153,9 @@ module.exports=async function(){
     const made=a.db.get('pos/PO-007')||null;
     s.ok('the retry is PO-007, not PO-008',!!made&&made.id==='PO-007',J(made&&made.id));
     s.eq('and the counter is now 7',at(a,'counters/main').pos,7);
-    s.ok('the success toast is clean (no trim-request noise)',a.toasts().some(t=>/^PO-007 created ✓$/.test(t)),a.toasts().join('|'));
+    s.ok('the success toast is clean (no trim-request noise)',a.toasts().some(t=>/^PO-007 created as a draft ✓$/.test(t)),a.toasts().join('|'));
     s.eq('the PO carries what was typed',J([made&&made.name,made&&made.code,made&&made.qty,made&&made.fabric]),J(['Tee','GST001',100,'Terry']));
-    s.eq('stored status is in_production at cutting (reserve removal, Oct 2026: was reserved with no stage)',J([made&&made.poStatus,made&&made.currentStage]),J(['in_production','cutting']));
+    s.eq('stored as a flow:2 draft: reserved, flow 2, no stage (Phase 4/5: the classic in_production birth is gone)',J([made&&made.poStatus,made&&made.flow,made&&made.currentStage]),J(['reserved',2,null]));
   }
 
   s.section('the counter and the PO are ONE transaction');
@@ -165,7 +165,7 @@ module.exports=async function(){
     let kinds=null;
     a.db.fail.commit=pending=>{kinds=pending.map(w=>w.op+':'+w.ref.path);return false;};
     await createPO(a);
-    s.eq('exactly one commit carried both writes',J(kinds),J(['update:counters/main','set:pos/PO-003']));
+    s.eq('exactly one commit carried the counter, the PO and its one history row',J([(kinds||[]).slice(0,2),(kinds||[]).length,/^set:pos\/PO-003\/history\//.test((kinds||[])[2]||'')]),J([['update:counters/main','set:pos/PO-003'],3,true]));
     s.eq('one transaction in total',a.db.log.commits,1);
   }
 

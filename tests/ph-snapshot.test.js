@@ -1,4 +1,4 @@
-/* WP3b: the standing product instructions are SNAPSHOTTED onto a PO at issue (js/ph-issue.js phIssueDraft), and a manager can
+/* WP3b: the standing product instructions are SNAPSHOTTED onto a PO at issue (removed in Phase 5; this suite now covers the refresh only), and a manager can
    deliberately refresh the snapshot (phPoInstructionsRefresh). Same in-memory optimistic-transaction Firestore as ph-issue.test.js.
    Held: with instructions the PO carries instructions / instructionsRev / instructionsAt AFTER the classic keys; without them it carries
    none of the three; a later edit of the product instructions does not change an issued PO; a read that fails refuses the issue
@@ -119,49 +119,18 @@ function mkApp(seed,o){
   a.ctx.console={log(){},warn(){},error(){}};
   vm.runInContext(o.src||SRC,a.ctx,{filename:'ph-issue.js'});
   return Object.assign(a,{db,acts:()=>a.run('__acts.slice()'),
-    async loadMasters(){await a.run('phLoadStage("masters")');},
-    issue(id,opts){a.ctx.__o=a.ctx.__o||[];const i=a.ctx.__o.push(opts||{})-1;return a.run('(async()=>{return await phIssueDraft('+J(id)+',__o['+i+']);})()');}});
+    async loadMasters(){await a.run('phLoadStage("masters")');}});
 }
 const loaded=async(seed,o)=>{const a=mkApp(seed,o);await a.loadMasters();return a;};
 const OPT=(who,rev,extra)=>Object.assign({actor:who,expectedRev:rev===undefined?3:rev,now:NOW,rand:'abcd'},extra||{});
 const INSTR={code:'GST073',rev:2,placements:[{en:'Left chest',ur:'',side:'front',templateId:''}],pantones:[{code:'485',system:'C',hex:'#DA291C'}],embroidery:[],notes:{en:'Mind the shade',ur:''},reason:'x',createdAt:T0,createdBy:'afnan',updatedAt:T0,updatedBy:'afnan'};
+const a0snap=()=>harness.loadApp({files:['js/ph-core.js'],currentPage:'dashboard'}).run('phInstructionsClean('+J(INSTR)+').value');
 const withI=(extra)=>seedFor(Object.assign({'ph_article_instructions/GST073':INSTR},extra||{}));
 async function checks(src){
   const R={};const K=(n,ok)=>{R[n]=!!ok;};
   const KEYS=['instructions','instructionsRev','instructionsAt'];
-  {
-    const a=await loaded(withI(),{src,allPOs:[po(1),po(6)]});
-    const r=await a.issue(DID,OPT(MU));const p=a.db.get('pos/PO-007')||{};
-    const ks=Object.keys(p);
-    K('issue with instructions: ok',r.ok===true);
-    K('issue with instructions: the three keys are the LAST three, after issuedBy',J(ks.slice(-4))===J(['issuedBy'].concat(KEYS)));
-    K('issue with instructions: cleaned content, rev 2, at = now',J(p.instructions)===J(a.run('phInstructionsClean('+J(INSTR)+').value'))&&p.instructionsRev===2&&p.instructionsAt===NOW);
-    K('issue with instructions: the instruction doc itself was not written',a.db.log.writes.every(w=>!/^ph_article_instructions/.test(w.path)));
-    const h=[...a.db.docs.keys()].filter(k=>/^pos\/PO-007\/history\//.test(k)).map(k=>a.db.get(k))[0]||{};
-    K('issue with instructions: the issued history row names the snapshot revision',h.data&&h.data.instructionsRev===2);
-    // later edit does not change the PO
-    a.db.docs.set('ph_article_instructions/GST073',{v:9,data:Object.assign({},INSTR,{rev:3,notes:{en:'CHANGED',ur:''}})});
-    K('later edit of the product instructions leaves the issued PO unchanged',(a.db.get('pos/PO-007').instructions.notes.en==='Mind the shade')&&a.db.get('pos/PO-007').instructionsRev===2);
-  }
-  {
-    const a=await loaded(seedFor(),{src,allPOs:[po(1),po(6)]});
-    const r=await a.issue(DID,OPT(MU));const p=a.db.get('pos/PO-007')||{};
-    K('issue without instructions: proceeds',r.ok===true);
-    K('issue without instructions: none of the three keys exist',KEYS.every(k=>!(k in p)));
-  }
-  {
-    const a=await loaded(withI({'ph_article_instructions/GST073':{code:'GST073',rev:1,placements:[],pantones:[],embroidery:[],notes:{en:'',ur:''}}}),{src,allPOs:[po(1),po(6)]});
-    const r=await a.issue(DID,OPT(MU));
-    K('empty instruction doc is no snapshot',r.ok===true&&!('instructions' in a.db.get('pos/PO-007')));
-  }
-  {
-    const a=await loaded(withI(),{src});a.db.fail.txGet=p=>/^ph_article_instructions\//.test(p)?new Error('permission-denied: nope'):null;
-    const before=a.db.dump();const r=await a.issue(DID,OPT(MU));
-    K('unreadable instructions: issue refused as unread, naming the collection',r.ok===false&&r.code==='unread'&&/ph_article_instructions/.test(r.error));
-    K('unreadable instructions: nothing written, counter untouched',a.db.dump()===before&&a.db.log.commits===0);
-  }
   // refresh
-  const issued=async()=>{const a=await loaded(withI(),{src,allPOs:[po(1),po(6)]});await a.issue(DID,OPT(MU));
+  const issued=async()=>{const a=await loaded(withI({'pos/PO-007':Object.assign(po(7),{code:'GST073',instructions:a0snap(),instructionsRev:2,instructionsAt:T0})}),{src,allPOs:[po(1),po(6)]});
     a.db.docs.set('ph_article_instructions/GST073',{v:9,data:Object.assign({},INSTR,{rev:3,notes:{en:'CHANGED',ur:''}})});
     a.refresh=(who,rev,extra)=>{a.ctx.__r=a.ctx.__r||[];const i=a.ctx.__r.push(Object.assign({actor:who,expectedRev:rev,now:NOW+5000,rand:'zzzz'},extra||{}))-1;return a.run('(async()=>await phPoInstructionsRefresh("PO-007",__r['+i+']))()');};
     return a;};
@@ -208,15 +177,11 @@ module.exports=async function(){
     let r;try{r=await checks(mut);}catch(e){r=null;}broken++;
     expectFail.forEach(n=>s.ok('break "'+label+'" fails: '+n,r===null||r[n]===false||r[n]===undefined));
   };
-  await brk('snapshot keys not copied onto the PO',"if(snap)PH_ISSUE_INSTR_KEYS.forEach(function(k){rec[k]=snap[k];});","",['issue with instructions: the three keys are the LAST three, after issuedBy']);
-  await brk('snapshot written even with none (empty keys)',"if(snap)PH_ISSUE_INSTR_KEYS.forEach(function(k){rec[k]=snap[k];});","PH_ISSUE_INSTR_KEYS.forEach(function(k){rec[k]=snap?snap[k]:null;});",['issue without instructions: none of the three keys exist']);
-  await brk('instructions not cleaned',"const v=phInstructionsClean(d).value;","const v=d;",['issue with instructions: cleaned content, rev 2, at = now']);
-  await brk('unreadable instructions are ignored',"throw _phRefuse('unread','The product instructions of '+icode+' (ph_article_instructions) could not be read","isn=null;if(0)throw _phRefuse('unread','The product instructions of '+icode+' (ph_article_instructions) could not be read",['unreadable instructions: issue refused as unread, naming the collection']);
   await brk('refresh not manager-gated',"if(!phCanManage(a.u))return _phFail('forbidden','Only a manager (Afnan, Ammar, Mustafa) can refresh","if(0)return _phFail('forbidden','Only a manager (Afnan, Ammar, Mustafa) can refresh",['refresh: uzaib is refused forbidden, nothing written','refresh: raees is refused forbidden, nothing written']);
   await brk('refresh ignores the revision',"if(have!==o.expectedRev)throw","if(0)throw",['refresh with a stale revision is refused (stale), nothing written']);
   await brk('refresh writes the whole snapshot plus extra field',"tx.update(pref,snap);","tx.update(pref,Object.assign({},snap,{qty:0}));",['refresh changes ONLY the three fields','refresh writes exactly instructions, instructionsRev, instructionsAt']);
   await brk('refresh writes no history row',"        tx.set(doc(db,'pos',poId,'history',hist.id),","        if(0)tx.set(doc(db,'pos',poId,'history',hist.id),",['refresh appends one history row of type instructions_refreshed (rev 2 -> 3)']);
   await brk('refresh without a newer revision is allowed',"if(snap.instructionsRev===have&&po.instructions)throw","if(0)throw",['refresh again with nothing newer is refused']);
-  s.ok('breaks run: '+broken,broken>=9);
+  s.ok('breaks run: '+broken,broken>=5);
   return s;
 };

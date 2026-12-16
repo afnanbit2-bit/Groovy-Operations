@@ -1,7 +1,7 @@
 /* Production Ops: the PO key, Find-the-issue, Data health, the stuck basis and the verifier's UI fixes (14 Oct 2026).
 
    What this drives -- the REAL js/ph-core.js, ph-data.js, ph-write.js, ph-ui.js, ph-mod-health.js, ph-mod-cutting.js, ph-mod-monitor.js,
-   ph-mod-admin.js, ph-mod-calendar.js and ph-mod-drafts.js loaded together in one vm (as the page loads them), over tests/ph-dom.js's small
+   ph-mod-admin.js, ph-mod-calendar.js loaded together in one vm (as the page loads them), over tests/ph-dom.js's small
    DOM and a fake Firestore, with REAL documents trimmed from the 10 Oct 2026 production backup (tests/ph-health-fixture.js):
      1  PO ID MATCH      phPoKey: 'PO-125', '125', '090', 'po-0125', ' PO 125 ' are one key; 'Sample' and blank are none; Today's Cutting asks
                          Firestore for every spelling (an `in` query); Reports and the master log match through the same key
@@ -23,7 +23,7 @@ const {suite}=harness;
 const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const FILES={core:'js/ph-core.js',data:'js/ph-data.js',write:'js/ph-write.js',ui:'js/ph-ui.js',health:'js/ph-mod-health.js',cutting:'js/ph-mod-cutting.js',
-  monitor:'js/ph-mod-monitor.js',admin:'js/ph-mod-admin.js',calendar:'js/ph-mod-calendar.js',drafts:'js/ph-mod-drafts.js',queue:'js/ph-mod-queue.js'};
+  monitor:'js/ph-mod-monitor.js',admin:'js/ph-mod-admin.js',calendar:'js/ph-mod-calendar.js',queue:'js/ph-mod-queue.js'};
 const SRC={};Object.keys(FILES).forEach(k=>{SRC[k]=read(FILES[k]);});
 const CSS=read('css/main.css');
 const USERS={
@@ -100,7 +100,7 @@ function load(src,opts){
   ctx.console={warn(){},log(){},error(){}};
   if(opts.pre)opts.pre(ctx);
   ['core','data','write'].forEach(k=>{vm.runInContext(src[k],ctx,{filename:FILES[k]});});
-  ['ui','health','queue','drafts','calendar','cutting','monitor','admin'].forEach(k=>{vm.runInContext(src[k],ctx,{filename:FILES[k]});});
+  ['ui','health','queue','calendar','cutting','monitor','admin'].forEach(k=>{vm.runInContext(src[k],ctx,{filename:FILES[k]});});
   const T={a,ctx,dom,fk,R:c=>a.run(c),panel:()=>dom.find('ph-panel'),text:n=>n?n.textContent:'',
     card:id=>dom.all(dom.body,n=>n.getAttribute('data-po')===id)[0]||null,
     btns:(root,t)=>dom.all(root||dom.body,n=>n.tagName==='BUTTON'&&n.textContent===t),
@@ -422,7 +422,7 @@ async function checks(src,only){
     T.ctx.__rail=rail;T.R('_phTkRevealActive(__rail)');
     set('shell: the active tab is scrolled into view (centred) in the phone dock',scrolled===1);
     set('shell: ...and _phTkPaintRail does it on every paint (every route into a tab)',/_phTkRevealActive\(rail\);\s*\}/.test(src.ui));
-    set('shell: the report-bug button leaves room (bottom padding in the takeover canvas, sticky bars clear of it)',/#main-content\.ph-takeover \.ph-canvas\{padding-bottom:88px\}/.test(CSS)&&/\.phd-actions \.phd-btnrow\{padding-right:72px\}/.test(CSS));
+    set('shell: the report-bug button leaves room (bottom padding in the takeover canvas)',/#main-content\.ph-takeover \.ph-canvas\{padding-bottom:88px\}/.test(CSS));
   }
   if(want('admin')){
     const T=load(src,{session:USERS.afnan});
@@ -437,7 +437,6 @@ async function checks(src,only){
       return jobs[0].master==='Alam';})());
     await T.open('settings');
     const t=T.text(T.panel());
-    set('admin: the hard PC-only text says the Drafts form reads it',/The PO Drafts form \(PO Queue, Drafts\) reads this/.test(t)&&!/nothing reads it yet/.test(t));
     set('admin: no developer path "(js/pos.js)" on the settings screen',!/js\/pos\.js/.test(t));
     set('admin: nothing saved yet -> no green "Saved" pill beside an untouched field (defaults still say so)',T.byClass(T.panel(),'ph-chip-ok').filter(n=>n.textContent==='Saved').length===0&&/Default/.test(t));
     const S=load(src,{session:USERS.afnan,data:baseData({'ph_settings/main':{rev:3,dailyCapacity:500,updatedBy:'afnan',updatedAt:1}})});
@@ -473,24 +472,6 @@ async function checks(src,only){
     set('calendar: on a touch screen the copy never says "Drag" (it says Move to...)',!/Drag/.test(touch.R('_phcMoveHow(true)')+touch.R('_phcMoveHow(false)'))&&/Move to/.test(touch.R('_phcMoveHow(false)')));
     const mouse=load(src,{globals:{matchMedia:()=>({matches:false})}});
     set('calendar: with a mouse it still says Drag',/Drag/.test(mouse.R('_phcMoveHow(false)')));
-  }
-  if(want('drafts')){
-    const T=load(src);
-    const txt=st=>T.R('(function(){_phdForm={status:"'+st+'"};return _phdCompleteness({problems:[]},{ok:true,missing:[],warnings:[]}).textContent;})()');
-    set('drafts: a READY draft never says it "can be marked ready"; a draft still does',!/can be marked ready/.test(txt('ready'))&&/already marked ready/.test(txt('ready'))&&/can be marked ready/.test(txt('draft')));
-    const q=[];
-    T.ctx.setTimeout=function(fn){q.push(fn);return 0;};
-    let focusOn=0;
-    T.R('(function(){_phdForm={status:"ready",f:{}};_phdAsk={kind:"sendback"};})()');
-    const node=T.R('_phdAskNode()');
-    const ta=T.dom.all(node,n=>n.tagName==='TEXTAREA')[0];
-    ta.focus=function(){focusOn++;};
-    q.splice(0).forEach(f=>f());
-    set('drafts: opening the Send-back reason box puts the caret in it (once)',focusOn===1);
-    const node2=T.R('_phdAskNode()');q.splice(0).forEach(f=>f());
-    const ta2=T.dom.all(node2,n=>n.tagName==='TEXTAREA')[0];
-    set('drafts: ... and a repaint of the same ask does not steal focus again',!!ta2&&T.ctx.document.activeElement!==ta2);
-    set('drafts: the action bar is sticky (bottom of the screen when stacked, top of the column beside the form) and clear of the bug button',/\.phd-actions\{position:sticky;bottom:0;/.test(CSS)&&/\.phd-aside\{display:contents\}/.test(CSS)&&/\.phd-actions\{bottom:auto;top:12px\}/.test(CSS));
   }
   if(want('css')){
     set('phone: the roll check comes ABOVE the reference facts on a phone',/@media \(max-width:899px\)\{\s*\/\*[^*]*\*\/\s*\.phk-card-body>\.phk-check\{order:-1\}/.test(CSS));
@@ -556,16 +537,12 @@ module.exports=async function(){
   await brk('the reveal not called on paint','ui',"  _phTkRevealActive(rail);\n}","}",['shell: ...and _phTkPaintRail does it on every paint (every route into a tab)'],['shell']);
   await brk('master log with passes missing treated as none','admin',"if(env.passesLoaded===false){out.state='nopasses';return out;}","",['admin: the master log with the gate passes NOT loaded says so (state nopasses) instead of treating every cut as unassigned'],['admin']);
   await brk('the admin master log matches raw poId text','admin',"const id=_phaPoKey(g.poId),n=phNorm(g.cutMaster)","const id=String(g.poId||'').trim().toUpperCase(),n=phNorm(g.cutMaster)",['admin: a pass that stores "125" names the master of PO-125 (matched through phPoKey)'],['admin']);
-  await brk('the PC-only text unchanged','admin',"The PO Drafts form (PO Queue, Drafts) reads this.","Today this is only stored: nothing reads it yet.",['admin: the hard PC-only text says the Drafts form reads it'],['admin']);
   await brk('the developer path back','admin',"The classic PO cutting screen reads","The classic PO cutting screen (js/pos.js) reads",['admin: no developer path "(js/pos.js)" on the settings screen'],['admin']);
   await brk('Saved pill drawn on every field','admin',"if(!saved(k))return _phaChip('Default '+defTxt+' - defaults, unconfirmed');","if(!saved(k))return _phaChip('Saved','ph-chip-ok');",['admin: with one saved setting, exactly that field carries a "Saved" pill (it has the Back to default button); untouched fields carry none'],['admin']);
   await brk('no focus into the Rename editor','admin',"ctx.repaint();_phaFocusSoon('.pha-edit input');}","ctx.repaint();}",['admin: opening Rename moves focus into the editor\'s input'],['admin']);
   await brk('a rejected name kept after a refused add','admin',"if(r&&r.ok===false){_phaM.newName='';","if(r&&r.ok===false){",['admin: a REFUSED add shows the refusal (no old success banner) and does not keep the rejected name in the box'],['admin']);
   await brk('finished jobs take capacity','calendar',"chip.finished=phcIsFinished(j,po);","chip.finished=false;",['calendar: a COMPLETE job takes no capacity and nothing spills (planned 80, not over)','calendar: a DONE job is ignored the same way','calendar: a job whose PO is already past cutting is finished work too'],['calendar']);
   await brk('touch copy says Drag','calendar',"return _phcTouch()?(","return false?(",['calendar: on a touch screen the copy never says "Drag" (it says Move to...)'],['calendar']);
-  await brk('a ready draft says it can be marked ready','drafts',"_phdForm&&_phdForm.status==='ready'?phI18nD('drafts.complete_ready')","false?'x'",['drafts: a READY draft never says it "can be marked ready"; a draft still does'],['drafts']);
-  await brk('the send-back reason box not focused','drafts',"if(!a._focused){","if(false){",['drafts: opening the Send-back reason box puts the caret in it (once)'],['drafts']);
-  await brk('focus stolen on every repaint','drafts',"if(!a._focused){a._focused=true;","if(true){a._focused=true;",["drafts: ... and a repaint of the same ask does not steal focus again"],['drafts']);
   /* ── QC checks (16 Oct 2026): each rule reverted once; a named check must FAIL ── */
   const nm=p=>{const k=Object.keys(base).filter(x=>x.indexOf(p)===0);return k.length===1?k[0]:'(no unique check starts with: '+p+')';};
   const Q=['qc'],QU=['qc','qcui'];

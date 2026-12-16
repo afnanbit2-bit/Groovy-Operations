@@ -203,22 +203,7 @@ function poEntrySplitParse(text) {
   }
   return out;
 }
-/**
- * Split `total` pieces into `n` bundles: equal, with the remainder in the last one (100 into 3 = 33, 33, 34).
- * @returns {number[]|{error:string}}
- */
-function poEntrySplitEven(total, n) {
-  const T = typeof total === 'number' ? total : NaN, N = typeof n === 'number' ? n : NaN;
-  if (!isFinite(T) || Math.floor(T) !== T || T < 1) return { error: 'The total must be a whole number above 0.' };
-  if (!isFinite(N) || Math.floor(N) !== N || N < 1) return { error: 'The number of bundles must be a whole number above 0.' };
-  if (N > T) return { error: 'There are fewer pieces than bundles.' };
-  const base = Math.floor(T / N), out = [];
-  for (let i = 0; i < N - 1; i++) out.push(base);
-  out.push(T - base * (N - 1));
-  return out;
-}
-
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { PO_FLOW2_ENTRY_HOURS, PO_FLOW2_STALE_DRAFT_MS, PO_FLOW2_CREATORS,
-    phEntryDue, poFlowState, poFlowLabel, poCanCreate, poCanCreateNow, poFlowIsPc, poEntrySplitParse, poEntrySplitEven };
+    phEntryDue, poFlowState, poFlowLabel, poCanCreate, poCanCreateNow, poFlowIsPc, poEntrySplitParse };
 }

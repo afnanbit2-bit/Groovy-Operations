@@ -104,7 +104,6 @@ const PRECACHE_URLS = [
   '/js/ph-ui.js',
   '/js/ph-mod-health.js',
   '/js/ph-mod-queue.js',
-  '/js/ph-mod-drafts.js',
   '/js/ph-mod-calendar.js',
   '/js/ph-mod-cutting.js',
   '/js/ph-mod-monitor.js',

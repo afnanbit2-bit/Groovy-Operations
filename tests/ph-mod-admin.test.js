@@ -510,7 +510,7 @@ async function checks(src){
     const T=mk('mustafa',{store:Object.assign({},MASTERS_BOTH,JSON.parse(JSON.stringify(SAVED))),globals:FULLG()});
     await T.open('settings');
     o['clear: every saved value has a Back to default button; an unsaved one has none']=['dailyCapacity','delayTargetDays','stuckDays','grossOverTolPct','cutGate','offWeekdays','skipDays'].every(k=>!!T.act('clear-'+k))&&!T.act('clear-grossUnderTolPct');
-    o['clear: the hard PC-only rule has NO clear button for a manager (an owner\'s switch)']=!T.act('clear-pcOnlyHard');
+    o['Phase 5: the hard PC-only control is gone (nothing reads it any more): no checkbox, no clear button, for a manager']=!T.act('clear-pcOnlyHard')&&!T.byF(null,'pcOnlyHard')&&!/Hard PC-only rule/.test(T.text(T.panel()));
     o['clear: showing the buttons wrote nothing']=T.log.writes.length===0;
     await T.click(T.act('clear-dailyCapacity'));
     const d1=T.store['ph_settings/main'];
@@ -526,12 +526,6 @@ async function checks(src){
     const d3=T.store['ph_settings/main'];
     o['clear: the cut gate, the weekdays off and the skip days clear one by one']=!('cutGate' in d3)&&!('offWeekdays' in d3)&&!('skipDays' in d3)&&d3.rev===9&&d3.pcOnlyHard===true&&d3.grossOverTolPct===4.5;
     o['clear: the saved document still has only legal keys (rev, updatedAt, updatedBy, the values left)']=Object.keys(d3).every(k=>['dailyCapacity','skipDays','offWeekdays','delayTargetDays','stuckDays','grossOverTolPct','grossUnderTolPct','cutGate','pcOnlyHard','rev','updatedAt','updatedBy'].indexOf(k)>-1);
-    // an owner can clear the hard PC-only rule
-    const Ow=mk('afnan',{store:Object.assign({},MASTERS_BOTH,JSON.parse(JSON.stringify(SAVED))),globals:FULLG()});
-    await Ow.open('settings');
-    o['clear: an owner sees the PC-only clear button']=!!Ow.act('clear-pcOnlyHard');
-    await Ow.click(Ow.act('clear-pcOnlyHard'));
-    o['clear: the owner clears pcOnlyHard; it is gone from the document']=!('pcOnlyHard' in Ow.store['ph_settings/main'])&&Ow.store['ph_settings/main'].dailyCapacity===450;
     // a stale revision is refused and nothing is cleared
     const St=mk('mustafa',{store:Object.assign({},MASTERS_BOTH,JSON.parse(JSON.stringify(SAVED))),globals:FULLG()});
     await St.open('settings');
@@ -660,30 +654,18 @@ async function checks(src){
     const t=T.text(T.panel());
     o['settings failed read: names ph_settings, no form, no Save, no defaults shown as if they were saved']=/ph_settings/.test(t)&&!T.act('save')&&!T.byF(null,'dailyCapacity')&&/not an empty list/.test(t);
   }
-  // pcOnlyHard: an owner's switch
+  // pcOnlyHard: no control any more (Phase 5), but a value an owner stored earlier is never rewritten by a save
   {
     const M=mk('mustafa',{store:Object.assign({},MASTERS_BOTH),globals:FULLG()});
     await M.open('settings');
-    const cb=M.byF(null,'pcOnlyHard');
-    o['pcOnlyHard: Mustafa sees the switch DISABLED with the reason']=!!cb&&cb.getAttribute('disabled')!==null&&/Only an owner \(Afnan or Ammar\) can change this/.test(M.text(M.panel()));
+    o['pcOnlyHard: no switch for anyone (Mustafa)']=!M.byF(null,'pcOnlyHard')&&!/PC-only rule/.test(M.text(M.panel()));
     for(const u of ['afnan','ammar']){
       const O=mk(u,{store:Object.assign({},MASTERS_BOTH),globals:FULLG()});await O.open('settings');
-      const c=O.byF(null,'pcOnlyHard');
-      o['pcOnlyHard: '+u+' (an owner) sees it enabled, no restriction note']=c.getAttribute('disabled')===null&&!/Only an owner \(Afnan or Ammar\) can change this/.test(O.text(O.panel()));
+      o['pcOnlyHard: no switch for '+u+' either']=!O.byF(null,'pcOnlyHard')&&!/PC-only rule/.test(O.text(O.panel()));
     }
-    const O=mk('afnan',{store:Object.assign({},MASTERS_BOTH),globals:FULLG()});await O.open('settings');
-    O.check('pcOnlyHard',true);
-    await O.click(O.act('save'));
-    o['pcOnlyHard: an owner can switch it on; only that field (+meta) is written']=O.store['ph_settings/main'].pcOnlyHard===true&&J(Object.keys(O.store['ph_settings/main']).sort())===J(['pcOnlyHard','rev','updatedAt','updatedBy']);
-    // forced by a manager: the writer refuses
-    M.check('pcOnlyHard',true);
-    const txBefore=M.log.txBegun;
-    await M.click(M.act('save'));
-    o['pcOnlyHard: if Mustafa forces the box the WRITER refuses (forbidden), no transaction starts, nothing is stored']=M.log.txBegun===txBefore&&!M.store['ph_settings/main']&&/Only an owner can switch the hard PC-only rule/.test(M.flash());
     // mustafa saving something else must not change an owner's pcOnlyHard
     const M2=mk('mustafa',{store:Object.assign({},MASTERS_BOTH,{'ph_settings/main':{dailyCapacity:400,pcOnlyHard:true,rev:1,updatedAt:1,updatedBy:'afnan'}}),globals:FULLG()});
     await M2.open('settings');
-    o['pcOnlyHard: an owner\'s ON shows ticked (and disabled) for Mustafa']=M2.byF(null,'pcOnlyHard').checked===true&&M2.byF(null,'pcOnlyHard').getAttribute('disabled')!==null;
     M2.set('stuckDays','9');
     await M2.click(M2.act('save'));
     o['pcOnlyHard: Mustafa saving another setting keeps the owner\'s pcOnlyHard=true']=M2.store['ph_settings/main'].pcOnlyHard===true&&M2.store['ph_settings/main'].stuckDays===9&&M2.store['ph_settings/main'].rev===2;
@@ -764,9 +746,6 @@ module.exports=async function(){
   brk('standards: revision not sent','phStandardSave(f.code,built.input,{expectedRev:f.rev})','phStandardSave(f.code,built.input,{})',["standards stale: a save over someone else's newer revision is refused and NOTHING is written"]);
   brk('settings: revision not sent','phSettingsSave(built.patch,{expectedRev:_phaT.rev})','phSettingsSave(built.patch,{})',['settings stale: a save over a newer revision is refused and NOTHING is written','settings stale: a document created by someone else while this screen showed "nothing saved" is also refused (expected revision 0)']);
   brk('settings: a missing document is treated as "no revision to check"',"_phaT.rev=typeof raw.rev==='number'?raw.rev:0;","_phaT.rev=typeof raw.rev==='number'?raw.rev:undefined;",['settings stale: a document created by someone else while this screen showed "nothing saved" is also refused (expected revision 0)']);
-  brk('pcOnlyHard enabled for everyone',"const isOwner=typeof phIsOwner==='function'&&phIsOwner(ctx.user);","const isOwner=true;",['pcOnlyHard: Mustafa sees the switch DISABLED with the reason']);
-  brk('the owner-only note dropped',"if(!isOwner)pc.appendChild(phEl('p','ph-note pha-reason','Only an owner (Afnan or Ammar) can change this. The database rules enforce it, so it cannot be changed from here.'));",'',['pcOnlyHard: Mustafa sees the switch DISABLED with the reason']);
-  brk('pcOnlyHard dropped from a manager\'s patch before the writer sees it',"if(!!f.pcOnlyHard!==!!current.pcOnlyHard)patch.pcOnlyHard=!!f.pcOnlyHard;","if(!!f.pcOnlyHard!==!!current.pcOnlyHard&&current.owner)patch.pcOnlyHard=!!f.pcOnlyHard;",['pcOnlyHard: an owner can switch it on; only that field (+meta) is written']);
   brk('every field sent, not only the changed ones',"if(cap.n!==S.dailyCapacity)patch.dailyCapacity=cap.n;","patch.dailyCapacity=cap.n;",['settings save: a first save creates revision 1 holding ONLY the changed field plus rev/updatedAt/updatedBy','settings: pressing Save with nothing changed says so and writes nothing']);
   brk('rendering the seed writes it automatically',"const box=phEl('div','pha-seed');","if(!window.__seeded){window.__seeded=1;phMasterAdd(missing[0],{kind:'unset'});}const box=phEl('div','pha-seed');",['seed: an empty register offers "Add Hassan / Alam" and writes nothing until it is pressed']);
   brk('failed register read falls through as an empty list',"if(!g.ok)return _phaFailCard(ctx,'masters','Cutting masters could not be read');","if(!g.ok)g.rows=[];",['failed read: the card names cutting_masters and says it is not an empty list','failed read: no list, no count, no add form, no seed button']);
@@ -791,7 +770,6 @@ module.exports=async function(){
   brk('coverage counts retired and other-brand articles',"function _phaIsActiveGroovy(a){return a&&a.active!==false&&(a.brand===undefined||a.brand===null||a.brand==='groovy');}","function _phaIsActiveGroovy(a){return !!a;}",['standards: coverage reads "1 of 3 active articles have a standard" (retired and other-brand articles are not counted)']);
   brk('Back to default sends 0, not null',"const patch={};keys.forEach(function(k){patch[k]=null;});","const patch={};keys.forEach(function(k){patch[k]=0;});",['clear: the capacity key is REMOVED from the document, the other values stay, the revision moves']);
   brk('the pair is cleared one at a time',"const cb=clearBtn(pair?CLEAR_PAIR.slice():[k],pair","const cb=clearBtn([k],pair",['clear: the delay target and the stuck limit go back TOGETHER (pressing the stuck limit clears both)']);
-  brk('a manager gets the PC-only clear button',"if(!keys.every(function(k){return k!=='pcOnlyHard'||isOwner;}))return null;","",['clear: the hard PC-only rule has NO clear button for a manager (an owner\'s switch)']);
   brk('the clear ignores the revision',"return phSettingsSave(patch,{expectedRev:_phaT.rev});},\n        function(r){_phaT.form=null;_phaT.sig=null;return label","return phSettingsSave(patch,{});},\n        function(r){_phaT.form=null;_phaT.sig=null;return label",['clear: a stale revision is refused, the value is NOT cleared']);
   brk('Save kind always saves the old kind',"return phMasterSetKind(r.fbKey,k);","return phMasterSetKind(r.fbKey,r.kind||'unset');",['kind: saving writes kind only (name, key and aliases untouched) with who and when']);
   brk('the kind select does not follow the pick',"_phaBind(ksel,ed,'text');","",['kind: saving writes kind only (name, key and aliases untouched) with who and when']);

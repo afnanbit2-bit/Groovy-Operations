@@ -46,6 +46,7 @@ function boot(o){
 const create=(d,input,opts)=>{d.a.ctx.__in=input;d.a.ctx.__op=opts||{};return d.a.run('poCreateDraft(__in,__op)');};
 const snap=d=>J(d.f.dump());
 
+function jsFiles2(){return fs.readdirSync(path.join(ROOT,'js')).filter(f=>f.endsWith('.js'));}
 module.exports=async function(){
   const s=suite('po-create-draft');
 
@@ -219,7 +220,7 @@ module.exports=async function(){
     const jsFiles=fs.readdirSync(path.join(ROOT,'js')).filter(f=>f.endsWith('.js'));
     const refs=[];
     jsFiles.forEach(f=>{const t=strip(fs.readFileSync(path.join(ROOT,'js',f),'utf8'));let m;const re=/submitPO/g;while((m=re.exec(t)))refs.push(f+':'+t.slice(Math.max(0,m.index-12),m.index+14).replace(/\s+/g,' '));});
-    s.ok('submitPO appears in code only as its own definition (no onclick, no caller) until Phase 5 deletes it',refs.length===1&&/pos\.js:.*window\.submitPO=async/.test(refs[0]),J(refs));
+    s.ok('Phase 5: submitPO appears nowhere in code (the dead classic creator was deleted)',refs.length===0,J(refs));
     const html=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');
     s.ok('index.html never calls it',!/submitPO/.test(html));
     const pos=strip(fs.readFileSync(path.join(ROOT,'js/pos.js'),'utf8'));
@@ -231,15 +232,12 @@ module.exports=async function(){
     s.ok('the New PO page is routed to renderPOCreate (the page id is unchanged)',/id===.po-create.\)\{m\.innerHTML=renderPOCreate\(\)/.test(fs.readFileSync(path.join(ROOT,'js/shared.js'),'utf8').replace(/\s+/g,' ').replace(/else if\s*\(/g,'if(')));
   }
 
-  s.section('the legacy Issue-as-PO route and the restock draft button are switched off, with the reason as text');
+  s.section('Phase 5: the legacy Issue-as-PO route and the restock draft button are deleted, not just switched off');
   {
-    const dr=fs.readFileSync(path.join(ROOT,'js/ph-mod-drafts.js'),'utf8');
-    s.ok('Issue as PO is disabled unconditionally and prints the moved note',/_phdOff\(issue\);issue\.setAttribute\('aria-disabled','true'\);\s*issue\.setAttribute\('title',phI18nAttr\(phI18nD\('drafts\.issue_moved'\)\)\)/.test(dr)&&/phd-moved',phI18nD\('drafts\.issue_moved'\)/.test(dr));
-    const sh=fs.readFileSync(path.join(ROOT,'js/shopify.js'),'utf8');
-    const i=sh.indexOf('class="si-ax-btn si-rs-draft"');const seg=sh.slice(i,i+330);
-    s.ok('the restock "Start a PO draft" button is disabled, and says why in text beside it',/ disabled aria-disabled="true"/.test(seg)&&!/onclick/.test(seg.slice(0,seg.indexOf('</button>')))&&/si-rs-moved">PO creation moved to New PO \(PC\)</.test(sh.slice(i,i+520)));
-    const i18n=loadApp({files:['js/ph-i18n.js']});
-    s.ok('the i18n key exists (review flagged: Urdu written by Claude)',i18n.run('phI18nHas("drafts.issue_moved")')===true);
+    const strip2=t=>t.replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[^:'"\\])\/\/.*$/gm,'$1');
+    s.ok('js/ph-mod-drafts.js no longer exists',!fs.existsSync(path.join(ROOT,'js/ph-mod-drafts.js')));
+    const code=jsFiles2().map(f=>strip2(fs.readFileSync(path.join(ROOT,'js',f),'utf8'))).join('\n');
+    s.ok('no code names phIssueDraft, phDraftsPanel, _siRestockDraft or the Start a PO draft button',!/phIssueDraft|phDraftsPanel|_siRestockDraft|Start a PO draft|si-rs-draft/.test(code));
   }
 
   return s;
