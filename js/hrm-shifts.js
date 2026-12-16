@@ -106,7 +106,7 @@ function _hshiftNormTpl(raw,def,invalid,key){
 /* ───────────── Phase 3: overtime policy (normalised with a per-key fallback, like everything else here) ─────────────
    overtimeActive (default false) with overtimeFrom (a day; BLANK = overtime is not in force: nothing is switched on without a date),
    otThresholdMinutes 30 (the last punch-out must be MORE than this after the shift end), otRoundMinutes 15 (counted minutes are rounded
-   DOWN to this block), otDailyCapMinutes 180 (more than this on a working day waits for approval), otMultiplier 1 (a setting, never a
+   DOWN to this block), otDailyCapMinutes 180 (kept as a setting; since 16 Dec 2026 NO overtime counts without approval, so it no longer pays anything by itself), otMultiplier 1 (a setting, never a
    constant: the legal rate is not verified), otMinGrade 'P3' (no overtime at or above this grade), otCountFrom 'shiftEnd' | 'afterThreshold',
    lunchMinutes 60 (unpaid-for-the-rate lunch used when the person has no department template), managerialExemptFromDeductions false. */
 const HSHIFT_OT_DEFAULTS={active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P3',countFrom:'shiftEnd',lunchMinutes:60,managerialExempt:false};
@@ -470,8 +470,8 @@ function hshiftEarlyMissingEq(att,policies,dayForCount){
    The day. A weekday has overtime only when the person's LAST punch-out is MORE than otThresholdMinutes after the shift end (7:30 pm is nothing,
    7:31 pm is overtime, Cutting). The minutes are counted from the shift end (otCountFrom 'shiftEnd': a 7:45 pm exit is 45 minutes) or only the time
    after the threshold ('afterThreshold': 15 minutes), never from before the person's first punch (someone who arrives after the shift ended is paid
-   from their arrival), then rounded DOWN to otRoundMinutes. Up to otDailyCapMinutes counts without approval; the rest waits ("pending") until an
-   approver says how much to pay. A day that is not a work day of the shift (Sunday; a holiday from Phase 4) counts the whole time between the first
+   from their arrival), then rounded DOWN to otRoundMinutes. 16 Dec 2026 (Ammar): NO overtime is paid without approval. Every counted minute, on any day, waits ("pending") until an
+   approver says how much to pay (nothing counts by itself; otDailyCapMinutes no longer pays anything). A day that is not a work day of the shift (Sunday; a holiday from Phase 4) counts the whole time between the first
    and the last punch and always waits for approval. The punch-out is read with hshiftPunchShape, the SAME interpretation early leave uses: a day with
    no punch-out (even an excused one) is never paid, and a day that is not over yet (today) is never judged.
 
@@ -527,7 +527,7 @@ function hshiftPaidMinutes(sh,pol){
 }
 /* One person's day. `punches` = the sorted list _attPunchesByUser builds; `ended` (default true) = the day is over. Returns
    {on,eligible,reason,kind,minutes,autoMinutes,pendingMinutes,needsApproval,first,last,end,paidMin}.
-   minutes = the rounded minutes before the cap; autoMinutes = what counts without approval; pendingMinutes = minutes - autoMinutes.
+   minutes = the rounded minutes before the cap; autoMinutes = what counts without approval (always 0 since 16 Dec 2026); pendingMinutes = minutes - autoMinutes.
    reason says why nothing is counted: off | piece | no_grade | grade | no_punch | not_over | no_punch_out | no_shift_end | within_threshold | none. */
 function hshiftComputeOt(emp,dateStr,punches,policies,ended){
   const pol=_hshiftNormPol(policies);
@@ -556,7 +556,7 @@ function hshiftComputeOt(emp,dateStr,punches,policies,ended){
   if(!minutes){r.reason='none';return r;}
   r.reason='';
   r.minutes=minutes;
-  r.autoMinutes=r.kind==='weekday'?Math.min(minutes,o.dailyCapMinutes):0;
+  r.autoMinutes=0;                      // 16 Dec 2026 (Ammar): no overtime counts without approval, on any kind of day
   r.pendingMinutes=minutes-r.autoMinutes;
   r.needsApproval=r.pendingMinutes>0;
   return r;
@@ -583,8 +583,7 @@ function hshiftOtApprovalMap(rows){
    Fail closed: when the approvals could not be read (`opts.unread`) NOTHING is paid and the result says so. Per day:
      rejected approval       pays 0
      approved approval       pays the approved minutes (never more than the day computes now)
-     no approval, weekday    pays the minutes up to the daily cap; the rest is pending
-     no approval, Sunday     pays 0 (pending)
+     no approval, any day    pays 0 (pending) until an approver decides (16 Dec 2026: nothing counts by itself)
    Returns {eligible,reason,unread,minutes,pay,hourlyRate,multiplier,countFrom,pendingMinutes,pendingDays,days:[{d,computed,paid,status,kind,rate}]}. `pay` is a whole
    rupee figure, rounded once from the sum of the days. */
 function hshiftOtSummary(emp,otDays,approvals,policies,opts){
@@ -605,8 +604,7 @@ function hshiftOtSummary(emp,otDays,approvals,policies,opts){
     let paid=0,status;
     if(ap&&ap.status==='rejected'){status='rejected';}
     else if(ap&&ap.status==='approved'){paid=Math.max(0,Math.min(Math.floor(Number(ap.approvedMinutes)||0),x.m));status='approved';}
-    else if(x.m>x.a){paid=x.a;status='pending';}
-    else{paid=x.a;status='auto';}
+    else{status='pending';}
     if(status==='pending'){out.pendingMinutes+=x.m-paid;out.pendingDays++;}
     if(opts.unread)paid=0;
     if(paid>0){out.minutes+=paid;total+=paid/60*rate*o.multiplier;if(rate0===null)rate0=rate;}
