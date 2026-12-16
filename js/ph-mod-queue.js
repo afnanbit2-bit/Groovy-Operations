@@ -1,26 +1,16 @@
 /* ─────────────────────────────────────────────────────────────────────────
    Production Ops ▸ PO Queue (12 Oct 2026) -- the tile board.  Tab id `queue` in js/ph-ui.js's PH_TABS.
 
-   What it is: every RELEASED PO as a tile, in a column per real stage (cutting, bundling, stitching,
-   printing, washing, final QC -- the order of js/pos.js PO_REAL_STAGE_ORDER). Reserved POs (not
-   released) and completed ones sit in collapsed lanes below the board; cancelled POs are hidden (and
-   counted). Each tile: PO number, article code and name, quantity, season (ph-core: stored, else
-   guessed from the planned date and FLAGGED as a guess), the planned cut day and master from
-   po_cut_jobs, an age / delay badge (ph-core phLeadTime, phDelayGap, phAllocate) and an "Afloat" mark
-   (units afloat = ISSUED pieces of POs still at cutting, ph-core owner decision 5).
+   What it is (QC Department phase 4): every NEW-STYLE (flow:2) PO as a tile in the five-step lifecycle: Draft, In progress,
+   Live (made live, QC not started), QC (receiving started), Done (closed in the last 7 days). Cancelled POs are hidden and
+   counted. Each tile: PO number, article code and name, quantity, season, the step's facts (draft age, rolls held, waiting for
+   QC, in QC since, closed), the manager's marks, and the data-entry clock chips. Older POs are not monitored (one honest line).
 
    What it writes -- and ONLY this:
      PLAN   js/ph-write.js phSaveCutJob(): po_cut_jobs/{PO-nnn} plus the pos/{id}/history row, in one
-            transaction. Managers only (afnan, ammar, mustafa). Nothing else here ever writes.
-     ADVANCE  NOT a write path of this file. "Force-advance" calls the EXISTING guarded
-            window.ownerAdvance(fbKey, stage) in js/pos.js (its own confirm, its own role check, its own
-            transaction that re-judges poForceAdvancePlan on the live document). It is offered to
-            owners + Mustafa (_poCanEdit) only, never for cutting (poForceAdvancePlan refuses it: the
-            cut is recorded on the cutting screen), and ownerAdvance's trailing renderDetailPage() is
-            held off while it runs, because that function would otherwise paint a PO page over this tab
-            or navigate to the registry.
-   The cutting floor's Kashif (login `uzaib`, a viewer) sees this tab too, but only to look at the board
-   READ-ONLY: no Plan, no Force-advance button is ever drawn for him and both entry points refuse him.
+            transaction. Managers only (afnan, ammar, mustafa), offered on In progress tiles. Nothing else here ever writes.
+   (The owner's force-advance was removed: a new-style PO moves by data entry, make-live and the QC close, never by a stage override.)
+   The cutting floor's Kashif (login `uzaib`, a viewer) sees this tab too, READ-ONLY: no Plan button is ever drawn for him.
    (Phase 5: the Drafts sub-panel and js/ph-mod-drafts.js are gone; a new PO is a flow:2 draft made on the PO page.)
 
    Honesty rules (CLAUDE.md "Loading must never hang"): the pos read is this file's own, bounded and
@@ -32,28 +22,19 @@
    ph-ui, which this file reuses and does not copy or edit).
    ───────────────────────────────────────────────────────────────────────── */
 
-const PHQ_LANES=Object.freeze([
-  Object.freeze({id:'cutting',  label:phI18nD('queue.lane_cutting')}),
-  Object.freeze({id:'bundling', label:phI18nD('queue.lane_bundling')}),
-  Object.freeze({id:'stitching',label:phI18nD('queue.lane_stitching')}),
-  Object.freeze({id:'printing', label:phI18nD('queue.lane_printing')}),
-  Object.freeze({id:'washing',  label:phI18nD('queue.lane_washing')}),
-  Object.freeze({id:'qc',       label:phI18nD('queue.lane_qc')})
+/* QC Department phase 4 (16 Dec 2026): the board is the FIVE-STEP lifecycle of a new-style PO (js/po-flow.js poFlowLifecycle):
+   Draft, In progress, Live (made live, QC not started), QC (receiving started), Done (closed in the last PHQ_DONE_DAYS days).
+   Production Ops monitors flow:2 POs only, so the six legacy stage lanes, the reserved / completed side lanes, the "later stages" line and
+   the owner's force-advance are gone from here (they only ever held older POs; the PO Registry still shows those). */
+const PHQ_STEPS=Object.freeze([
+  Object.freeze({id:'draft',     n:1,label:phI18nD('queue.step_draft'),     sub:phI18nD('queue.step_draft_sub')}),
+  Object.freeze({id:'inprogress',n:2,label:phI18nD('queue.step_inprogress'),sub:phI18nD('queue.step_inprogress_sub')}),
+  Object.freeze({id:'live',      n:3,label:phI18nD('queue.step_live'),      sub:phI18nD('queue.step_live_sub')}),
+  Object.freeze({id:'qc',        n:4,label:phI18nD('queue.step_qc'),        sub:phI18nD('queue.step_qc_sub')}),
+  Object.freeze({id:'done',      n:5,label:phI18nD('queue.step_done'),      sub:phI18nD('queue.step_done_sub')})
 ]);
-/* WHICH STAGES THE BOARD DRAWS (owner, 15 Oct 2026: "i just want cutting and QC ... i will add more journey time to time").
-   ONE line to edit: add a stage id back here (any of the ids in PHQ_LANES) and its lane returns, in PHQ_LANES order.
-   A stage left out is NOT dropped: its POs are still modelled (same stage rule), still counted in the header chips
-   (they are in production), and shown as one "N POs in later stages" line under the board. Nothing is written or hidden
-   silently, and an unrecognised stage keeps its own lane whatever this says. */
-const PHQ_VISIBLE_STAGES=Object.freeze(['cutting','qc']);
-const PHQ_SIDE_LANES=Object.freeze([
-  Object.freeze({id:'reserved', label:phI18nD('queue.lane_reserved')}),
-  Object.freeze({id:'completed',label:phI18nD('queue.lane_completed')}),
-  Object.freeze({id:'unknown',  label:phI18nD('queue.lane_unknown')})
-]);
-// WP11: flow:2 POs waiting for data entry (a draft, or in progress with the 48-hour clock running) get their own lane, ahead of the stages.
-// It is NOT in PHQ_LANES (the stage list that force-advance walks); a flow:2 PO leaves it when it goes live and then sits in its real stage.
-const PHQ_ENTRY_LANE=Object.freeze({id:'entry',label:phI18nD('queue.lane_entry')});
+const PHQ_UNKNOWN_STEP=Object.freeze({id:'unknown',n:0,label:phI18nD('queue.lane_unknown'),sub:''});
+const PHQ_DONE_DAYS=7;            // a closed PO stays in Done this long
 const PHQ_LANE_CAP=40;            // tiles drawn per lane before "Show more"
 const PHQ_POS_LIMIT=1000;         // newest POs read
 const PHQ_STALE_MS=60000;         // a visit to the tab after this long re-reads the POs
@@ -67,15 +48,6 @@ function _phqUser(u){
 }
 // Plan = write a cut plan: managers only. Fails closed when the data layer did not load.
 function phqCanPlan(u){return typeof phCanManage==='function'&&phCanManage(_phqUser(u))===true;}
-// Force-advance = delegate to js/pos.js: owners + Mustafa (its own helper) AND a manager of this module.
-// Any piece missing (an older cached pos.js, a failed parse) = no button and a refusal.
-function phqCanAdvance(u){
-  if(!phqCanPlan(u))return false;
-  if(typeof _poCanEdit!=='function')return false;
-  try{if(_poCanEdit()!==true)return false;}catch(e){return false;}
-  return typeof window!=='undefined'&&!!window&&typeof window.ownerAdvance==='function'&&typeof poForceAdvancePlan==='function';
-}
-
 /* ── small helpers (pure) ──────────────────────────────────────────────── */
 function _phqStr(x){return typeof phStr==='function'?phStr(x):(x==null?'':String(x));}
 function _phqDayLabel(day,today){
@@ -89,14 +61,6 @@ function _phqClock(ms){
   const d=new Date(ms+5*3600000);
   const p=function(n){return(n<10?'0':'')+n;};
   return p(d.getUTCHours())+':'+p(d.getUTCMinutes());
-}
-function phqIsVisibleLane(id){return PHQ_VISIBLE_STAGES.indexOf(id)>=0;}
-// the real stages the board does not draw (PHQ_LANES order)
-function phqHiddenLanes(){return PHQ_LANES.filter(function(l){return !phqIsVisibleLane(l.id);});}
-function _phqLaneLabel(id){
-  const all=PHQ_LANES.concat(PHQ_SIDE_LANES);
-  for(let i=0;i<all.length;i++)if(all[i].id===id)return all[i].label;
-  return id;
 }
 // The id a PO is stored under (= its document id). Plan / advance need the PO-nnn shape.
 function _phqIdOf(po){return _phqStr(po&&(po.fbKey||po.id)).trim();}
@@ -116,33 +80,26 @@ function phqModel(pos,jobs,o){
   const jobBy=Object.create(null);
   (Array.isArray(jobs)?jobs:[]).forEach(function(j){if(j&&j.fbKey)jobBy[j.fbKey]=j;});
   const pipeline=phPipeline(list);
-  // 1. the released POs still at cutting are placed against capacity, in plan-day order (phAllocate)
-  const cut=[];
-  list.forEach(function(p){
-    if(phStageOf(p)!=='cutting')return;
-    const id=_phqIdOf(p),j=jobBy[id]||null;
-    const units=phPoUnits(p).units;
-    if(units===null||units<=0)return;
-    cut.push({id:id,qty:units,requestedDay:j&&phIsDay(j.plannedCutDate)?j.plannedCutDate:null});
-  });
-  const alloc=today!==null&&cut.length?phAllocate(cut,Object.assign({},S,{startDay:today})):null;
   const tiles=[];
-  let cancelled=0;
+  let cancelled=0,doneOlder=0;
   list.forEach(function(p){
     const st=phStageOf(p);
     if(st===null)return;
     if(st==='cancelled'){cancelled++;return;}
-    tiles.push(phqTileOf(p,jobBy[_phqIdOf(p)]||null,{today:today,now:now,S:S,alloc:alloc,jobsLoaded:x.jobsLoaded!==false&&Array.isArray(jobs),firstIssue:x.firstIssueById}));
+    const t=phqTileOf(p,jobBy[_phqIdOf(p)]||null,{today:today,now:now,S:S,jobsLoaded:x.jobsLoaded!==false&&Array.isArray(jobs)});
+    // Done is the last PHQ_DONE_DAYS days: a PO closed longer ago (or with no recorded close time, which cannot be shown to be recent) is counted apart
+    if(t.lane==='done'&&(t.doneMs===null||now-t.doneMs>PHQ_DONE_DAYS*86400000)){doneOlder++;return;}
+    tiles.push(t);
   });
-  const lanes={};
-  PHQ_LANES.concat(PHQ_SIDE_LANES).forEach(function(l){lanes[l.id]=[];});
-  lanes.entry=[];
+  const lanes={unknown:[]};
+  PHQ_STEPS.forEach(function(l){lanes[l.id]=[];});
   tiles.forEach(function(t){(lanes[t.lane]||lanes.unknown).push(t);});
   Object.keys(lanes).forEach(function(k){lanes[k].sort(_phqTileCmp);});
-  return{legacy:legacyN,tiles:tiles,pipeline:pipeline,cancelled:cancelled,lanes:lanes,today:today,settings:S,alloc:alloc};
+  return{legacy:legacyN,tiles:tiles,pipeline:pipeline,cancelled:cancelled,doneOlder:doneOlder,lanes:lanes,today:today,settings:S};
 }
 function _phqTileCmp(a,b){
-  if(a.entry&&b.entry&&a.entry.overdue!==b.entry.overdue)return a.entry.overdue?-1:1;   // data-entry lane: overdue first, then the oldest
+  if(a.entry&&b.entry&&a.entry.overdue!==b.entry.overdue)return a.entry.overdue?-1:1;   // data entry: overdue first, then the oldest
+  if(a.lane==='done'&&b.lane==='done'&&a.doneMs!==b.doneMs)return(b.doneMs||0)-(a.doneMs||0);   // Done: newest close first
   const pa=a.plan.day||'9999-99-99',pb=b.plan.day||'9999-99-99';
   if(pa!==pb)return pa<pb?-1:1;
   if(a.ts!==b.ts)return a.ts<b.ts?-1:1;
@@ -152,58 +109,42 @@ function phqTileOf(po,job,x){
   const stage=phStageOf(po);
   const id=_phqIdOf(po);
   const planDay=job&&phIsDay(job.plannedCutDate)?job.plannedCutDate:null;
-  const lane=PHQ_LANES.some(function(l){return l.id===stage;})?stage:(stage==='reserved'||stage==='completed'?stage:'unknown');
+  const onHold=typeof phPoOnHold==='function'&&phPoOnHold(id);
+  const lc=typeof poFlowLifecycle==='function'?poFlowLifecycle(po,{passes:null,now:x.now,settings:x.S,onHold:onHold}):null;
+  const step=lc&&lc.step!=='cancelled'?lc.step:'unknown';
   const u=phPoUnits(po);
   const season=phSeasonOf(Object.assign({},po,{plannedCutDate:planDay||po.plannedCutDate}));
+  const qcDone=po.stages&&po.stages.qc?phMs(po.stages.qc.doneAt):null;
   const tile={
     id:id,po:_phqStr(po.id||id),fbKey:id,code:_phqStr(po.code!=null?po.code:po.articleCode).trim(),name:_phqStr(po.name).trim(),
-    stage:stage,lane:lane,units:u.units,unitsBasis:u.basis,
+    stage:stage,lane:step,step:step,flow:true,units:u.units,unitsBasis:u.basis,
     ts:phMs(po.ts)||0,
     season:{key:season.key,label:season.key?phSeasonLabel(season.key):'No season',lkey:season.key?null:'queue.no_season',guess:!!season.guess&&season.key!==null},
-    afloat:stage==='cutting',
+    afloat:step==='inprogress',
     plan:{day:planDay,masterId:job&&job.masterId?_phqStr(job.masterId):null,masterName:job?_phqStr(job.masterName).trim():'',status:job?_phqStr(job.status):'',rev:job&&typeof job.rev==='number'?job.rev:null,exists:!!job},
-    age:null,delay:{level:'none',text:'',delayed:false}
+    age:null,delay:{level:'none',text:'',delayed:false},doneMs:qcDone,facts:[]
   };
-  if(po.flow===2){
-    tile.flow=true;   // PO flow redesign, Phase 2: a flow:2 PO; legacy tiles carry no such key
-    // WP11: a draft or an in-progress flow:2 PO is in the data-entry lane (it was inside 'Reserved' / 'Cutting'); passes are not read here (unread = draft)
-    if(typeof poFlowState==='function'){
-      const fs=poFlowState(po,{passes:null,now:x.now,settings:x.S,onHold:typeof phPoOnHold==='function'&&phPoOnHold(id)});
-      if(fs.state==='draft'||fs.state==='in_progress'){tile.lane='entry';tile.entry={state:fs.state,due:fs.due,overdue:fs.overdue,stale:fs.stale};}
+  const f=lc?lc.flow:null,facts=tile.facts;
+  const dur=function(ms){const h=Math.max(0,Math.floor((x.now-ms)/3600000));return h<24?{key:'queue.dur_h',n:h}:{key:'queue.dur_d',n:Math.floor(h/24)};};
+  if(step==='draft'||step==='inprogress'){
+    tile.entry={state:f.state,due:f.due,overdue:f.overdue,stale:f.stale};
+    if(f.overdue)tile.delay={level:'overdue',text:'',delayed:true};   // data entry past its 48 hours is the one delay left on the board (its badge is drawn from tile.entry)
+    if(step==='draft'&&tile.ts)facts.push({key:'queue.f_draft_age',dur:dur(tile.ts)});
+    if(step==='inprogress'){
+      const ce=po.cutEntry&&typeof po.cutEntry==='object'?po.cutEntry:{};
+      if(Array.isArray(ce.rolls)&&ce.rolls.length)facts.push({key:'queue.f_rolls_held'});
+      const sz=ce.sizes&&typeof ce.sizes==='object'?Object.keys(ce.sizes).some(function(k){return Number(ce.sizes[k])>0;}):false;
+      if(sz)facts.push({key:'queue.f_sizes_entered'});
     }
+  }else if(step==='live'){
+    const since=phMs(po.cutAt)||phMs(po.liveAt);
+    if(since)facts.push({key:'queue.f_waiting_qc',dur:dur(since)});
+  }else if(step==='qc'){
+    if(typeof po.qcStartedAt==='number')facts.push({key:'queue.f_qc_since',day:_phqDayLabel(phDay(po.qcStartedAt),x.today)});
+  }else if(step==='done'){
+    if(qcDone!==null)facts.push({key:'queue.f_closed',day:_phqDayLabel(phDay(qcDone),x.today)});
   }
-  if(stage==='cutting'&&tile.lane!=='entry'){
-    // the age at cutting starts at the FIRST fabric-issue gate pass when there is one (matched through phPoKey), else the release date
-    const fk=typeof phPoKey==='function'?phPoKey(id):null,fi=fk!==null&&x.firstIssue&&Object.prototype.hasOwnProperty.call(x.firstIssue,fk)?x.firstIssue[fk]:null;
-    const lt=phLeadTime(po,fi!==null?{now:x.now,settings:x.S,issueAt:fi}:{now:x.now,settings:x.S});
-    if(lt.state==='open'){
-      const basis=lt.quality.indexOf('start_from_ts')>-1?'created':lt.quality.indexOf('start_from_release')>-1?'released':'issued';
-      tile.age={days:lt.ageDays,basis:basis,status:lt.status,text:lt.ageDays+'d since '+basis,key:'queue.age_since',params:{n:lt.ageDays,basis:phI18nD('queue.basis_'+basis)}};
-    }
-    // 1. the plan day passed and the PO is not cut: a fact, not an estimate
-    const gap=phDelayGap(po,planDay,{today:x.today});
-    if(planDay!==null&&gap.state==='overdue'){
-      tile.delay={level:'overdue',text:'Plan passed '+gap.days+'d ago',delayed:true,key:'queue.delay_plan_passed',params:{n:gap.days}};
-    }else{
-      // 2. capacity: if cut in plan-day order at the daily capacity, does this one finish after its plan?
-      const rec=x.alloc&&x.alloc.byId?x.alloc.byId[id]:null;
-      if(planDay!==null&&rec&&rec.delayDays!==null&&rec.delayDays>0){
-        tile.delay={level:'late',text:'Capacity: finishes '+_phqDayLabel(rec.finishDay,x.today)+', +'+rec.delayDays+'d after plan',delayed:true,key:'queue.delay_capacity',params:{day:_phqDayLabel(rec.finishDay,x.today),n:rec.delayDays}};
-      }else if(tile.age&&tile.age.basis!=='created'&&(tile.age.status==='stuck'||tile.age.status==='delayed')){
-        // 3. age since the fabric was issued / the PO released. Age since CREATED is not an issue-to-cut time
-        //    (ph-core refuses to average it) so it is shown but never counted as a delay.
-        tile.delay={level:tile.age.status,text:(tile.age.status==='stuck'?'Stuck ':'Slow ')+tile.age.days+'d',delayed:true,key:tile.age.status==='stuck'?'queue.delay_stuck':'queue.delay_slow',params:{n:tile.age.days}};
-      }
-    }
-  }else if(PHQ_LANES.some(function(l){return l.id===stage;})){
-    // later lanes: how long here, from the previous stage's recorded finish (neutral, never a delay verdict)
-    const i=PHQ_LANES.findIndex(function(l){return l.id===stage;});
-    const prev=i>0&&po.stages&&po.stages[PHQ_LANES[i-1].id]?po.stages[PHQ_LANES[i-1].id]:null;
-    const d=prev?phDay(prev.doneAt):null;
-    const n=d!==null&&x.today?phDaysBetween(d,x.today):null;
-    if(n!==null&&n>=0)tile.age={days:n,basis:'stage',status:'ok',text:n+'d here',key:'queue.age_here',params:{n:n}};
-  }
-  if(typeof phPoOnHold==='function'&&phPoOnHold(id)){tile.onHold=true;tile.delay={level:'none',text:'',delayed:false};}   // shown as "On hold" by the marks badge, never as a delay
+  if(onHold){tile.onHold=true;tile.delay={level:'none',text:'',delayed:false};}   // shown as "On hold" by the marks badge, never as a delay
   return tile;
 }
 
@@ -228,10 +169,8 @@ function phqFilterTiles(tiles,f){
 let _phqPos={state:'idle',rows:null,at:0,err:null,truncated:false,stale:false};
 let _phqPosP=null;
 let _phqF={season:'',master:'',q:'',delayed:false};
-let _phqCollapsed={reserved:true,completed:true,unknown:false};
 let _phqShowAll={};
 let _phqDlg=null;               // the open body-level dialog {node, opener}
-let _phqAdvBusy=false;
 let _phqBoardEl=null;
 let _phqCountEl=null;
 
@@ -392,7 +331,7 @@ function _phqPipelineStrip(m,loading){
   if(p.state!=='ok'){strip.appendChild(chip('ph-chip-wait',phI18nD(typeof m.legacy==='number'&&m.legacy>0?'queue.no_new_pos':'queue.no_pos_read')));return strip;}
   strip.appendChild(chip('ph-chip-wait',phI18nD('queue.chip_afloat',{pos:p.afloat.pos,w:phI18nD(p.afloat.pos===1?'queue.w_po_one':'queue.w_po_many'),units:p.afloat.units.toLocaleString('en-US')}),phI18nD('queue.afloat_tip')));
   strip.appendChild(chip('ph-chip-wait',phI18nD('queue.chip_inprod',{pos:p.inProduction.pos,units:p.inProduction.units.toLocaleString('en-US')}),phI18nD('queue.in_production_tip')));
-  const entryN=m.tiles.filter(function(t){return t.lane==='entry';}).length,entryDrafts=m.tiles.filter(function(t){return t.lane==='entry'&&t.entry&&t.entry.state==='draft';}).length;
+  const entryN=m.tiles.filter(function(t){return !!t.entry;}).length,entryDrafts=m.tiles.filter(function(t){return t.entry&&t.entry.state==='draft';}).length;
   strip.appendChild(chip('ph-chip-wait',phI18nD('queue.entry_n',{n:entryN})));
   strip.appendChild(chip('ph-chip-wait',phI18nD('queue.reserved_n',{n:Math.max(0,p.counts.reserved-entryDrafts)})));   // a flow:2 draft is counted in Data entry, not here
   strip.appendChild(chip('ph-chip-wait',phI18nD('queue.completed_n',{n:p.counts.completed})));
@@ -460,51 +399,29 @@ function _phqPaintBoard(m,ctx,manage,jobsOk){
   phClear(host);
   let shown=0,total=m.tiles.length;
   const filtered={};
-  PHQ_LANES.concat(PHQ_SIDE_LANES,[PHQ_ENTRY_LANE]).forEach(function(l){filtered[l.id]=phqFilterTiles(m.lanes[l.id],_phqF);shown+=filtered[l.id].length;});
+  PHQ_STEPS.concat([PHQ_UNKNOWN_STEP]).forEach(function(l){filtered[l.id]=phqFilterTiles(m.lanes[l.id],_phqF);shown+=filtered[l.id].length;});
   const cnt=_phqCountEl;
   if(cnt)phI18nSet(cnt,shown===total?phI18nD('queue.count_all',{n:total,w:phI18nD(total===1?'queue.w_po_one':'queue.w_po_many')}):phI18nD('queue.count_of',{shown:shown,total:total}));
   if(!total){host.appendChild(_phqCard(phI18nD('queue.no_pos'),[phEl('p','ph-note',phI18nD(typeof m.legacy==='number'&&m.legacy>0?'queue.no_pos_msg_new':'queue.no_pos_msg'))]));return;}
-  const board=phEl('div','phq-board');board.setAttribute('role','list');board.setAttribute('aria-label',phI18nAttr(phI18nD('queue.released_by_stage')));
-  if(m.lanes.entry.length)board.appendChild(_phqLane(PHQ_ENTRY_LANE,m.lanes.entry,filtered.entry,ctx,manage,jobsOk,m,false));
-  PHQ_LANES.forEach(function(l){if(phqIsVisibleLane(l.id))board.appendChild(_phqLane(l,m.lanes[l.id],filtered[l.id],ctx,manage,jobsOk,m,false));});
+  const board=phEl('div','phq-board');board.setAttribute('role','list');board.setAttribute('aria-label',phI18nAttr(phI18nD('queue.lifecycle_aria')));
+  PHQ_STEPS.forEach(function(l){board.appendChild(_phqLane(l,m.lanes[l.id],filtered[l.id],ctx,manage,jobsOk,m));});
+  if(m.lanes.unknown.length)board.appendChild(_phqLane(PHQ_UNKNOWN_STEP,m.lanes.unknown,filtered.unknown,ctx,manage,jobsOk,m));
   host.appendChild(board);
-  const later=_phqLater(m,filtered);
-  if(later)host.appendChild(later);
-  const side=phEl('div','phq-side');
-  PHQ_SIDE_LANES.forEach(function(l){
-    if(l.id==='unknown'&&!m.lanes.unknown.length)return;
-    side.appendChild(_phqLane(l,m.lanes[l.id],filtered[l.id],ctx,manage,jobsOk,m,true));
-  });
-  host.appendChild(side);
+  if(m.doneOlder)host.appendChild(phEl('p','phq-later',phI18nD('queue.done_older',{n:m.doneOlder,d:PHQ_DONE_DAYS})));
 }
-// ONE compact line for the POs in stages the board does not draw: the same stage rule as the lanes (t.lane), the
-// same filters. Counts per stage are in the tooltip. Still counted in the header chips (they are in production).
-function _phqLater(m,filtered){
-  const hid=phqHiddenLanes();if(!hid.length)return null;
-  let n=0,allN=0;const parts=[],names=[];
-  hid.forEach(function(l){
-    const a=m.lanes[l.id].length,f=filtered[l.id].length;
-    n+=f;allN+=a;names.push(l.label);
-    if(f)parts.push(l.label+' '+f);
-  });
-  const el=phEl('p','phq-later');el.setAttribute('role','status');
-  el.appendChild(phEl('span','phq-later-n',phI18nD('queue.later_line',{n:n,w:phI18nD(n===1?'queue.w_po_one':'queue.w_po_many'),stages:names.join(', ')})));
-  el.setAttribute('title',phI18nAttr(phI18nD('queue.later_tip',{detail:parts.length?parts.join(' · '):'0'})));
-  el.setAttribute('data-later',String(n));
-  if(n!==allN)el.appendChild(phEl('span','phq-later-f',phI18nD('queue.later_filtered',{total:allN})));
-  return el;
-}
-function _phqLane(l,all,list,ctx,manage,jobsOk,m,side){
-  const lane=phEl('section','phq-lane'+(side?' phq-lane-side':''));lane.setAttribute('data-lane',l.id);lane.setAttribute('role','listitem');
-  const open=side?_phqCollapsed[l.id]===false:_phqCollapsed[l.id]!==true;
+function _phqLane(l,all,list,ctx,manage,jobsOk,m){
+  const lane=phEl('section','phq-lane');lane.setAttribute('data-lane',l.id);lane.setAttribute('role','listitem');
   const count=list.length===all.length?String(all.length):list.length+' of '+all.length;
-  const hb=_phqBtn('phq-lane-head',null,function(){_phqCollapsed[l.id]=open;_phqPaintBoard(m,ctx,manage,jobsOk);},{'aria-expanded':open?'true':'false'});
-  // a lane that holds a flow:2 draft reads "Not started (drafts / reserved)"; a lane of legacy reserved POs only keeps today's words
-  const laneLabel=l.id==='reserved'&&all.some(function(t){return t&&t.flow===true;})?phI18nD('queue.lane_not_started'):l.label;
-  hb.appendChild(phEl('span','phq-lane-name',laneLabel));
+  const hb=phEl('div','phq-lane-head');
+  const nm=phEl('div','phq-lane-ttl');
+  const nmRow=phEl('span','phq-lane-nrow');
+  if(l.n)nmRow.appendChild(phEl('span','phq-lane-n',String(l.n)));
+  nmRow.appendChild(phEl('span','phq-lane-name',l.label));
+  nm.appendChild(nmRow);
+  if(l.sub)nm.appendChild(phEl('span','phq-lane-sub',l.sub));
+  hb.appendChild(nm);
   hb.appendChild(phEl('span','phq-lane-count',count));
   lane.appendChild(hb);
-  if(!open)return lane;
   const ul=phEl('ul','phq-tiles');
   if(!list.length){ul.appendChild(phEl('li','phq-empty',all.length?phI18nD('queue.no_match'):phI18nD('queue.nothing_here')));}
   const cap=_phqShowAll[l.id]?list.length:PHQ_LANE_CAP;
@@ -533,8 +450,8 @@ function _phqTile(t,ctx,manage,jobsOk,m){
   li.appendChild(art);
   const meta=phEl('div','phq-t-meta');
   meta.appendChild(phEl('span','phq-qty',t.units===null?phI18nD('queue.qty_unknown'):phI18nD(t.unitsBasis==='cut'?'queue.pcs_cut':'queue.pcs',{n:t.units.toLocaleString('en-US')})));
-  let plan;
-  if(t.lane==='cutting'||t.plan.exists){
+  if(t.step==='inprogress'||t.plan.exists){
+    let plan;
     if(!jobsOk)plan=phI18nD('queue.plan_not_loaded');
     else if(t.plan.day||t.plan.masterName)plan=phI18nD('queue.plan_line',{day:t.plan.day?phI18nD('queue.cut_on',{day:_phqDayLabel(t.plan.day,m.today)}):phI18nD('queue.no_cut_day'),master:t.plan.masterName||phI18nD('queue.no_master')});
     else plan=phI18nD('queue.not_planned');
@@ -542,8 +459,10 @@ function _phqTile(t,ctx,manage,jobsOk,m){
   }
   li.appendChild(meta);
   const badges=phEl('div','phq-t-badges');
-  if(t.delay.text){const b=phEl('span','phq-badge phq-b-'+t.delay.level,t.delay.key?phI18nD(t.delay.key,t.delay.params):t.delay.text);badges.appendChild(b);}
-  if(t.age){const b=phEl('span','phq-badge phq-b-age',t.age.key?phI18nD(t.age.key,t.age.params):t.age.text);b.setAttribute('title',phI18nAttr(t.age.basis==='created'?phI18nD('queue.age_created'):(t.age.basis==='released'?phI18nD('queue.age_released'):(t.age.basis==='issued'?phI18nD('queue.age_issued'):phI18nD('queue.age_stage')))));badges.appendChild(b);}
+  t.facts.forEach(function(fa){
+    const text=fa.dur?phI18nD(fa.key,{d:phI18nD(fa.dur.key,{n:fa.dur.n})}):fa.day?phI18nD(fa.key,{day:fa.day}):phI18nD(fa.key);
+    badges.appendChild(phEl('span','phq-badge phq-b-age',text));
+  });
   if(t.entry){   // WP11: data-entry state, in words (glyph + word), then the clock
     badges.appendChild(phEl('span','phq-badge phq-b-age',phI18nD(t.entry.state==='draft'?'entry.s_draft':'entry.s_progress')));
     if(t.entry.overdue)badges.appendChild(phEl('span','phq-badge phq-b-overdue','\u25B2 '+phI18nStr(phI18nD('entry.overdue'))));
@@ -564,20 +483,13 @@ function _phqTile(t,ctx,manage,jobsOk,m){
     act.appendChild(eb);
     if(!pc)act.appendChild(phEl('span','phq-plan-locked',phI18nD('entry.pc_only')));
   }
-  const planWhy=manage&&t.lane==='cutting'&&jobsOk&&_phqPlannable(t.id)&&t.plan.exists?phqPlanProblem({status:t.plan.status},ctx.user):null;
+  const planWhy=manage&&t.step==='inprogress'&&jobsOk&&_phqPlannable(t.id)&&t.plan.exists?phqPlanProblem({status:t.plan.status},ctx.user):null;
   if(planWhy&&t.plan.status!=='done'){
     // locked for this person (an overridden plan, non-owner): say so instead of offering a button that would be refused
     const lk=phEl('span','phq-plan-locked',phI18nD('queue.plan_locked'));lk.setAttribute('title',phI18nAttr(planWhy));
     act.appendChild(lk);
-  }else if(manage&&t.lane==='cutting'&&jobsOk&&_phqPlannable(t.id)&&t.plan.status!=='done'){
+  }else if(manage&&t.step==='inprogress'&&jobsOk&&_phqPlannable(t.id)&&t.plan.status!=='done'){
     act.appendChild(_phqBtn('ph-btn phq-btn phq-plan-btn',t.plan.exists?phI18nD('queue.change_plan'):phI18nD('queue.plan_cut'),function(ev){_phqOpenPlan(t,ctx,ev&&ev.currentTarget);},{'aria-label':phI18nAttr(phI18nD('queue.plan_cut_of',{po:t.po}))}));
-  }
-  if(manage&&phqCanAdvance()&&PHQ_LANES.some(function(l){return l.id===t.lane;})&&t.lane!=='cutting'){
-    const i=PHQ_LANES.findIndex(function(l){return l.id===t.lane;});
-    const nxt=i+1<PHQ_LANES.length?PHQ_LANES[i+1].label:phI18nD('queue.lane_completed');
-    const lfrom=_phqLaneLabel(t.lane);
-    act.appendChild(_phqBtn('ph-btn phq-btn phq-adv',phI18nD('queue.force_advance',{stage:nxt}),function(){phqAdvance(t.fbKey,ctx);},
-      {'aria-label':phI18nAttr(phI18nD('queue.force_adv_aria',{po:t.po,from:lfrom,stage:nxt})),'title':phI18nAttr(phI18nD('queue.force_advance_tip2',{from:lfrom,stage:nxt}))}));
   }
   // manager marks (WP2): everyone SEES them; only managers get the Marks button and panel (js/ph-mod-marks.js)
   if(typeof phmkApply==='function')phmkApply(li,t.id);
@@ -749,51 +661,6 @@ async function phqSavePlan(poId,input,job){
   if(job&&typeof job.rev==='number')opts.expectedRev=job.rev;
   try{return await phSaveCutJob(poId,input,opts);}
   catch(e){return{ok:false,code:'failed',error:phI18nD('queue.could_not_save_why',{why:(e&&e.message||e)})};}
-}
-
-/* ── ADVANCE: delegated, never written here ────────────────────────────── */
-// Calls the EXISTING guarded window.ownerAdvance(fbKey, stage) (js/pos.js): it asks its own confirm, checks its own
-// role, and runs a transaction that judges poForceAdvancePlan again on the live document. This function only
-// (1) refuses early for anyone who may not, and for cutting; (2) holds off ownerAdvance's trailing renderDetailPage(),
-// which would paint a PO page over this tab or navigate to the registry; (3) re-reads the POs afterwards.
-function _phqAppHas(fbKey){return typeof allPOs!=='undefined'&&Array.isArray(allPOs)&&allPOs.some(function(p){return p&&p.fbKey===fbKey;});}
-async function phqAdvance(fbKey,ctx){
-  if(!phqCanAdvance())return{ok:false,code:'forbidden',error:phI18nD('queue.force_owners_only')};
-  if(_phqAdvBusy)return{ok:false,code:'busy',error:phI18nD('queue.move_running')};
-  const rows=_phqPos.rows||[];
-  const po=rows.filter(function(p){return _phqIdOf(p)===fbKey;})[0];
-  if(!po)return{ok:false,code:'missing',error:phI18nD('queue.po_not_on_board')};
-  const stage=_phqStr(po.currentStage);
-  const plan=poForceAdvancePlan(po,stage);
-  if(!plan.ok){if(typeof showToast==='function')showToast(plan.msg,true);return{ok:false,code:'refused',error:plan.msg};}
-  _phqAdvBusy=true;
-  // ownerAdvance looks the PO up in the app's own list (allPOs) and returns silently when it is not there: make sure it is.
-  if(!_phqAppHas(fbKey)){
-    if(typeof loadData==='function'){try{await loadData();}catch(e){}}
-    if(!_phqAppHas(fbKey)){
-      _phqAdvBusy=false;
-      const msg=phI18nD('queue.po_not_loaded_yet',{po:fbKey});
-      if(typeof showToast==='function')showToast(msg,true);
-      return{ok:false,code:'missing',error:msg};
-    }
-  }
-  // globalThis, not window: ownerAdvance calls renderDetailPage by its bare (global) name, and in a browser the two are one object
-  const prev=globalThis.renderDetailPage;
-  globalThis.renderDetailPage=function(){};
-  try{
-    await window.ownerAdvance(fbKey,stage);
-  }catch(e){
-    if(typeof showToast==='function')showToast(phI18nD('queue.could_not_advance',{why:(e&&e.message||e)}),true);
-  }finally{
-    if(prev===undefined)delete globalThis.renderDetailPage;else globalThis.renderDetailPage=prev;
-    _phqAdvBusy=false;
-  }
-  _phqPos.stale=true;
-  await phqLoadPos(true);
-  if(ctx&&typeof ctx.repaint==='function'&&_phqIsHere())ctx.repaint();
-  // whether it moved is the live document's answer (ownerAdvance may have been declined at its confirm or refused on the live stage)
-  const now=(_phqPos.rows||[]).filter(function(p){return _phqIdOf(p)===fbKey;})[0];
-  return{ok:true,code:'delegated',moved:!!now&&_phqStr(now.currentStage)!==stage};
 }
 
 /* ── registration ──────────────────────────────────────────────────────── */

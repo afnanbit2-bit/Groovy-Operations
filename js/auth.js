@@ -432,7 +432,7 @@ async function startApp(){
   }else if(session.role==='packing'){
     // Packing account (Faizan) — receives finished pieces against POs.
     loadData();
-    showPage('packing');
+    showPage(typeof qcdCanSee==='function'&&qcdCanSee()===true?'qc-dept':'packing');   // QC Department phase 4 (packing stays an alias)
   }else{
     loadData();
     showPage(boardHome||(session.role==='worker'?'my-work':'dashboard'));

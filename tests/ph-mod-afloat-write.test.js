@@ -485,7 +485,7 @@ module.exports=async function(){
   {
     s.ok('js/production.js: _receivingListHTML asks phqcPackPointerHTML first, behind typeof (one branch)',/function _receivingListHTML\(\)\{\n  if\(typeof phqcPackPointerHTML==='function'\)\{const qp=phqcPackPointerHTML\(\);if\(qp\)return qp;\}/.test(PROD));
     const f=runRecv('faizan');
-    s.ok('Faizan: the Receiving tab is a pointer ("Receiving moved to QC Ops") with a button to Production Ops',/Receiving moved to QC Ops/.test(f)&&/onclick="window\.showPage\('prod-ops'\)"/.test(f)&&!/pack-search/.test(f));
+    s.ok('Faizan: the Receiving tab is a pointer ("Receiving moved to the QC Department", phase 4) with a button to the department Live POs tab (Production Ops only when the department is absent)',/Receiving moved to the QC Department/.test(f)&&/qcdSetTab\('live'\)/.test(f)&&/showPage\('prod-ops'\)/.test(f)&&!/pack-search/.test(f));
     const a=runRecv('afnan');
     s.ok('a manager keeps the old Receiving list',/pack-search/.test(a)&&!/Receiving moved/.test(a));
     const nm=runRecv('faizan',{src:'/* no module */'});
@@ -509,7 +509,7 @@ module.exports=async function(){
     const _i18nTag=(/\/js\/ph-i18n\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
     // Phase 6 (Dec 2026), a deliberate change: js/production.js changed (packing list) and its tag is READ from index.html, like the others.
     const _prodTag=(/\/js\/production\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
-    for(const [f,tag] of [['css/main.css',_cssTag],['js/pos.js',_posTag],['js/production.js',_prodTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-afloat.js','20261216qco1a']])
+    for(const [f,tag] of [['css/main.css',_cssTag],['js/pos.js',_posTag],['js/production.js',_prodTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-afloat.js','20261216qcm4a']])
       s.ok(f+' is loaded with ?v='+tag+' (a tag no other file uses)',IX.indexOf('/'+f+'?v='+tag+'"')>-1&&IX.split('?v='+tag+'"').length===2);
   }
 

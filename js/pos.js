@@ -337,6 +337,30 @@ function poStatusOf(po){
 function poIsV2(po){return !!po&&po.flow===2;}
 // PURE. A flow:2 PO that is not live yet (no recorded cut, no committed entry): its cut is recorded ONLY through data entry
 // (js/po-entry.js poeMakeLive). Every classic cutting entry point refuses such a PO. A legacy PO (no flow key) is never one.
+// The lifecycle list on the PO page of a flow:2 PO (QC Department phase 4). Buttons: data entry while it is a draft / in progress, the
+// manager's cut-variance approval while in progress, and the QC Department once it is live. No legacy "Go to stage" / "Force advance".
+function _poLifecycleHTML(po,lc,isOwner){
+  const fb=String(po.fbKey||'').replace(/[^A-Za-z0-9_-]/g,'');
+  const cutStaff=!!(session&&Array.isArray(session.stages)&&session.stages.includes('cutting'));
+  const hasQcd=typeof qcdCanSee==='function'&&qcdCanSee()===true;
+  const btn=(label,call)=>`<button class="mark-done-btn" style="width:auto;padding:8px 14px;font-size:13px" onclick="${call}">${label}</button>`;
+  const note={draft:'Created, waiting for data entry',inprogress:'Data entry under way',live:'Made live, QC not started',qc:'QC receiving started',done:'All units received and closed'};
+  if(lc.step==='cancelled')return'<div class="stage-item"><div class="stage-dot dot-pending"></div><div class="stage-content"><div class="stage-label" style="color:var(--text)">Cancelled</div></div></div>';
+  return lc.steps.map(function(x,i){
+    const cur=x.state==='cur',done=x.state==='done';
+    let act='';
+    if(cur&&(x.id==='draft'||x.id==='inprogress')&&cutStaff&&typeof window.poeOpen==='function')act+=btn('Open data entry (PC)',`window.poeOpen('${fb}')`);
+    if(cur&&x.id==='inprogress'&&typeof _poCutCanOverride==='function'&&_poCutCanOverride())act+=`<button class="btn-sm" onclick="window.poCutOverride('${fb}')">${po.cutOverride&&po.cutOverride.by?'Cut variance approved ✓':'Approve cut variance'}</button>`;
+    if(cur&&(x.id==='live'||x.id==='qc')&&hasQcd&&typeof qcdGoPO==='function')act+=btn('Open in QC Department',`window.qcdGoPO('${fb}')`);
+    return`<div class="stage-item" data-life="${x.id}">
+      <div class="stage-dot ${done?'dot-done':cur?'dot-active':'dot-pending'}"></div>
+      <div class="stage-content" style="flex:1"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
+        <div><div class="stage-label" style="color:${done?'var(--green)':cur?'var(--red)':'var(--text)'}">${x.label}</div>
+          <div class="stage-meta">${done?'✓ Done':cur?'Now · '+note[x.id]:'Waiting'}</div></div>
+        <div style="flex-shrink:0;display:flex;gap:6px">${act}</div></div></div>
+    </div>${i<lc.steps.length-1?'<div class="stage-connector"></div>':''}`;
+  }).join('');
+}
 function poFlow2NotLive(po){
   return !!po&&po.flow===2&&!(po.stages&&po.stages.cutting&&po.stages.cutting.done)&&!po.cutAt&&!(po.cutEntry&&po.cutEntry.committedAt);
 }
@@ -653,7 +677,9 @@ function renderDetailPage(){
     <div style="font-weight:800;color:var(--accent-urgent);font-size:15px">Cancelled — nothing was removed</div>
     <div style="font-size:13px;color:var(--accent-urgent);margin-top:2px">By ${_gpEsc(po.cancelledBy||'—')}${po.cancelledAt?' · '+new Date(po.cancelledAt).toLocaleDateString('en-GB'):''}${po.cancelledReason?' — '+_gpEsc(po.cancelledReason):''}</div>
   </div>`:'';
-  const stagesHTML=STAGES.map(s=>{
+  // QC Department phase 4: a new-style (flow:2) PO shows its five-step lifecycle, never the six legacy stages or their stage-work buttons.
+  const _lc=typeof poFlowLifecycle==='function'?poFlowLifecycle(po):null;
+  const stagesHTML=_lc?_poLifecycleHTML(po,_lc,isOwner):STAGES.map(s=>{
     const sd=po.stages?.[s.key]||{};const isDone=!!sd.done;const isCurrent=po.currentStage===s.key;
     const canUpdate=session.stages?.includes(s.key)&&isCurrent;
     return`<div class="stage-item">
