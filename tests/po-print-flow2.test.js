@@ -31,9 +31,10 @@ FakePDF=function(opts){
   d.setTextColor=(r,g,b)=>{ink=[r,g,b].join(',');return d;};
   d.setDrawColor=(r,g,b)=>{draw=[r,g,b].join(',');return d;};
   d.setLineWidth=w=>{lw=w;return d;};
-  ['setFillColor','addFileToVFS','addFont','addImage','roundedRect'].forEach(k=>{d[k]=function(){return d;};});
+  ['setFillColor','addFileToVFS','addFont','roundedRect'].forEach(k=>{d[k]=function(){return d;};});
   d.getTextWidth=t=>String(t).length*size*0.5;
   d.splitTextToSize=(t,w)=>{const out=[];String(t).split('\\n').forEach(par=>{let cur='';par.split(' ').forEach(wd=>{const nx=cur?cur+' '+wd:wd;if(cur&&nx.length*size*0.5>w){out.push(cur);cur=wd;}else cur=nx;});out.push(cur);});return out;};
+  d.addImage=(u,f,x,y,w,h)=>{(d.log.img=d.log.img||[]).push({x:Math.round(x*10)/10,y:Math.round(y*10)/10,w:Math.round(w*10)/10,h:Math.round(h*10)/10,page});return d;};
   d.text=(t,x,y,o)=>{(Array.isArray(t)?t:[t]).forEach((s,i)=>{d.log.text.push({t:String(s),x,y:y+i*size*1.15,page,size,style,ink,align:o&&o.align||'left'});});return d;};
   d.rect=(x,y,w,h,st)=>{d.log.rect.push({x,y,w,h,st:st||'',page,draw,lw});return d;};
   d.line=(x1,y1,x2,y2)=>{d.log.line.push({x1,y1,x2,y2,page,draw,lw});return d;};
@@ -231,11 +232,12 @@ module.exports=async function(){
       const n=r.run('__rd.length');
       await r.run('window.printDocument('+J({type:'po',filename:name+'.pdf',deliver:'blob',data})+')');
       const d=r.run('__rd['+n+']');
-      if(out)fs.writeFileSync(path.join(out,name+'.pdf'),Buffer.from(d.output('arraybuffer')));
+      if(out)fs.writeFileSync(path.join(out,name+(PHOTO?'-photo':'')+'.pdf'),Buffer.from(d.output('arraybuffer')));
       const bad=d.__t.filter(t=>{const x0=t.align==='right'?t.x-t.w:t.x;return x0<35.5||x0+t.w>560;}).map(t=>t.t);
       return {pages:d.getNumberOfPages(),bad};
     };
-    const mk=async(extra,bl)=>(await capture(PO366(extra),bl||BUNDLES366)).data;
+    const PHOTO=process.env.PO_F2_PHOTO&&fs.existsSync(process.env.PO_F2_PHOTO)?'data:image/jpeg;base64,'+fs.readFileSync(process.env.PO_F2_PHOTO).toString('base64'):'';
+    const mk=async(extra,bl)=>{const dd=(await capture(PO366(extra),bl||BUNDLES366)).data;if(PHOTO)dd.__productImg={dataUrl:PHOTO,fmt:'JPEG',w:1535,h:2048};return dd;};
     const six={S:20,M:21,L:22,XL:23,'2XL':24,XS:25},bl6=Object.keys(six).map((k,i)=>({poId:'PO-366',bundleNumber:300+i,size:k,units:six[k]}));
     const rolls12=Array.from({length:12},(_,i)=>({rollCode:'DBFLC240-01-R'+String(i+1).padStart(2,'0'),invKey:'k',weight:10,useWeight:10,unit:'kg'}));
     const cases=[['po366',await mk()],
@@ -249,6 +251,24 @@ module.exports=async function(){
       s.eq('real jsPDF: '+name+' - every word inside the margins',J(x.bad),'[]');
     }
   }
+
+  s.section('the product photo: flow:2 live print draws it where the legacy after-cut print does');
+  { const IMG={dataUrl:'data:image/jpeg;base64,AAAA',fmt:'JPEG',w:1535,h:2048};
+    for(const [name,extra,bl] of [['po366',{},BUNDLES366],['six sizes',{cutQty:{XS:25,S:20,M:21,L:22,XL:23,'2XL':24},qty:135},[25,20,21,22,23,24].map((u,i)=>({poId:'PO-366',bundleNumber:300+i,size:['XS','S','M','L','XL','2XL'][i],units:u}))],
+        ['long names',{cutMaster:'Extraordinarily Long Cutting Master Name Of Somebody '.repeat(2),name:'OVERSIZED ACID WASH HEAVYWEIGHT GRAPHIC TEE | VINTAGE FADED BLACK | LIMITED WINTER DROP 2027 AND MORE WORDS'},BUNDLES366]]){
+      const fx=(await capture(PO366(extra),bl)).data;
+      const legacyData=Object.assign({},fx,{cut:Object.assign({},fx.cut)});
+      ['flow2','master','cutDay','gpId','ordered','weightText','rolls','rollTotal','unit'].forEach(k=>delete legacyData.cut[k]);
+      delete legacyData.fabricCodeDerived;
+      const a=await printPO(e,Object.assign({},fx,{__productImg:IMG}));
+      const b=await printPO(e,Object.assign({},legacyData,{__productImg:IMG}));
+      const ia=a.log.img||[],ib=b.log.img||[];
+      s.eq(name+': exactly one image call in both',ia.length+','+ib.length,'1,1');
+      s.ok(name+': same page, left edge within 6 pt and width within 10% (the Variance cell can make the grid a row taller, which only centres a slightly larger photo in the same 200 pt box)',ia[0].page===ib[0].page&&Math.abs(ia[0].x-ib[0].x)<=6&&Math.abs(ia[0].w-ib[0].w)<=0.1*ib[0].w);
+      s.ok(name+': photo top within 2 pt of the legacy one and it is inside the page',Math.abs(ia[0].y-ib[0].y)<=2&&ia[0].x+ia[0].w<=560&&ia[0].y>=0);
+      const box=a.log.rect.find(r=>r.x>300&&r.w===200&&r.page===1);
+      s.ok(name+': the photo sits inside its 200pt box, and no new info/variance/roll rect overlaps that box',!!box&&ia[0].x>=box.x&&ia[0].x+ia[0].w<=box.x+box.w+0.01&&ia[0].y>=box.y&&ia[0].y+ia[0].h<=box.y+box.h+0.01&&!a.log.rect.some(r=>r!==box&&r.page===1&&r.y<box.y+box.h&&r.y+r.h>box.y&&r.x<box.x+box.w&&r.x+r.w>box.x&&r.w<400&&r.x>=box.x));
+    } }
 
   s.section('source guards');
   { const eng=read('js/print-engine.js'),pp=read('js/po-print.js');
