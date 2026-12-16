@@ -806,8 +806,8 @@ function _hrmShowEmployeeForm(e){
       <div class="field"><label>Status</label>
         <select id="ef-status">${['active','inactive'].map(s=>`<option value="${s}" ${e?.status===s?'selected':''}>${s}</option>`).join('')}</select>
       </div>
-      <div class="field"><label>Advance Balance</label><input id="ef-adv" type="number" value="${e?.advanceBalance||0}"></div>
-      <div class="field"><label>Loan Balance</label><input id="ef-loan" type="number" value="${e?.loanBalance||0}"></div>
+      <div class="field"><label>Advance Balance</label><div id="ef-adv-ro" style="padding:8px 0;font-weight:600">${_hrmFmtPKR(e?.advanceBalance||0)}</div><div style="font-size:12px;color:var(--muted)">Set by approved advances (Advances page), not typed here.</div></div>
+      <div class="field"><label>Loan Balance</label><div id="ef-loan-ro" style="padding:8px 0;font-weight:600">${_hrmFmtPKR(e?.loanBalance||0)}</div><div style="font-size:12px;color:var(--muted)">Set by loans (Loans page), not typed here.</div></div>
       <div class="field"><label>Loan Monthly Ded.</label><div id="ef-loanmd-ro" style="padding:8px 0;font-weight:600">${_hrmFmtPKR(e?.loanMonthlyDeduction||0)}</div><div style="font-size:12px;color:var(--muted)">Set by the loan (Loans page), not typed here.</div></div>
     </div>
     ${_hrmPayStructureFormHTML(e)}
@@ -843,8 +843,6 @@ window.hrmSaveEmployee=async function(id){
     cnic:v('ef-cnic'),
     bankAccount:v('ef-bank'),
     status:v('ef-status')||'active',
-    advanceBalance:num('ef-adv'),
-    loanBalance:num('ef-loan'),
     address:v('ef-address'),
     notes:v('ef-notes'),
     updatedAt:Date.now()
@@ -865,7 +863,8 @@ window.hrmSaveEmployee=async function(id){
   // Phase C (a build without js/payroll-policy.js behaves exactly as above). `loanMonthlyDeduction` and `purchasingDeduction`
   // are NOT in the payload of an edit: the form no longer has either input, and reading a missing input would write 0 over the
   // stored figure of every employee on every save. A NEW employee starts at 0 for both, as before.
-  if(!id){data.loanMonthlyDeduction=0;data.purchasingDeduction=0;}
+  // advanceBalance and loanBalance are display-only in the form (audit fix, 16 Dec 2026): an edit never carries them (the stored figures stay), a NEW employee starts at 0.
+  if(!id){data.loanMonthlyDeduction=0;data.purchasingDeduction=0;data.advanceBalance=0;data.loanBalance=0;}
   let gradeChange=null,gradeWhy='';
   if(id){
     // An edit carries the grade fields ONLY when the bands say this person's grade differs from the stored one (never for

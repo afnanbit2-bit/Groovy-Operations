@@ -72,8 +72,57 @@ async function item1(s){
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 }
 
+// ── item 2 ──────────────────────────────────────────────────
+function empRig(db,employees,sess,extra){
+  const globals=Object.assign({},db.api,{console:QUIET,hrmPolicies:null,_icon:()=>'',allEmployees:employees,allAdvances:[],allLoans:[],allIncrementLogs:[],allHRMNotifs:[],storeNotifications:[],
+    _empFilterQ:'',_empFilterDept:'',_empFilterPay:'',_empFilterPending:false},extra||{});
+  return loadApp({files:['js/hrm.js'],session:sess||OWNER,currentPage:'hrm-employees',globals});
+}
+const fillForm=(app,v)=>Object.keys(v).forEach(k=>{app.el(k).value=String(v[k]);});
+
+async function item2(s){
+  s.section('2. the employee form: advance and loan balance are display-only');
+  try{
+    const db=makeDb({'employees/E1':{name:'Fake One',username:'f1',status:'active',basicSalary:30000,advanceBalance:7000,loanBalance:9000,loanMonthlyDeduction:500}});
+    const emps=[Object.assign({_id:'E1'},db.get('employees/E1'))];
+    const app=empRig(db,emps);
+    app.run("window.hrmEditEmployee('E1')");
+    const h=app.bodyHtml('hrm-modal-back');
+    s.ok('no editable input for the advance balance',!/<input[^>]*id="ef-adv"/.test(h));
+    s.ok('no editable input for the loan balance',!/<input[^>]*id="ef-loan"/.test(h));
+    s.ok('the stored figures are still shown (7,000 and 9,000)',/id="ef-adv-ro"[^>]*>[^<]*7,000/.test(h)&&/id="ef-loan-ro"[^>]*>[^<]*9,000/.test(h),h.match(/id="ef-adv-ro"[^>]*>[^<]*/)+'');
+    // an old page still open, or a console, could leave values in elements with the old ids: they must not be read
+    fillForm(app,{'ef-name':'Fake One','ef-username':'f1','ef-salary':'31000','ef-adv':'1','ef-loan':'2'});
+    await app.run("window.hrmSaveEmployee('E1')");
+    s.ok('the edit saved (salary changed)',db.get('employees/E1').basicSalary===31000,JSON.stringify(app.state.toasts));
+    s.eq('advanceBalance in the database is unchanged',db.get('employees/E1').advanceBalance,7000);
+    s.eq('loanBalance in the database is unchanged',db.get('employees/E1').loanBalance,9000);
+    s.eq('advanceBalance in the page state is unchanged',emps[0].advanceBalance,7000);
+    s.eq('loanBalance in the page state is unchanged',emps[0].loanBalance,9000);
+    s.eq('loanMonthlyDeduction is still untouched',db.get('employees/E1').loanMonthlyDeduction,500);
+    const upd=db.log.plain.filter(w=>w.op==='update'&&w.path==='employees/E1').length;
+    s.ok('the save was a plain update of the employee',upd===1);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
+  s.section('2. a new employee starts at 0 and 0');
+  try{
+    const db=makeDb({});
+    const emps=[];
+    const app=empRig(db,emps);
+    app.run('window.hrmAddEmployee()');
+    fillForm(app,{'ef-name':'Fake New','ef-username':'fnew','ef-salary':'20000','ef-adv':'555','ef-loan':'666'});
+    await app.run("window.hrmSaveEmployee('')");
+    const id=db.ids('employees')[0];
+    s.ok('the employee was created',!!id,JSON.stringify(app.state.toasts));
+    const d=id?db.get('employees/'+id):{};
+    s.eq('advanceBalance starts at 0',d.advanceBalance,0);
+    s.eq('loanBalance starts at 0',d.loanBalance,0);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+}
+
 module.exports=async function(){
   const s=suite('hrm-audit-fixes');
   await item1(s);
+  await item2(s);
   return s.done?s.done():s;
 };
