@@ -113,13 +113,14 @@ const OWNER_PAGES=['dashboard','po-create','po-registry','gatepass','fabric-inve
   'fulfillment','activity','monitor','users','bug-tracker','profile','creative-hub','notes','boards-all',
   'store-dashboard','store-inventory','store-receive','store-issue','store-templates','store-log',
   'store-analytics','acct-ledger','po-issue-list','recipe-directory','printing-jobs','observer-tower',
-  'color-library','shopify-intel','prod-ops','hrm-employees','attendance','hrm-payroll','hrm-advances','hrm-loans',
+  'color-library','shopify-intel','prod-ops','qc-dept','hrm-employees','attendance','hrm-payroll','hrm-advances','hrm-loans',
   'mkt-creators','mkt-dispatches','mkt-paid-pr','mkt-reports','pattern-hub','pattern-blocks',
   'tb-dash','tb-calendar','tb-lists','tb-inbox','me',
   'ma-overview','ma-money','ma-in','ma-out','ma-parties','ma-ledger','ma-close'];
 const JOBS=[
   {id:'owner-light',user:'afnan',theme:'light',pages:OWNER_PAGES},
   {id:'owner-dark',user:'afnan',theme:'dark',pages:OWNER_PAGES},
+  {id:'qc-manager',user:'haris',theme:'light',pages:['','qc-disposition','qc-dept','me']},   // QC Department phase 2: Haris's four-button phone bar
   {id:'worker',user:'abbas',theme:'light',pages:['','gatepass','me','creative-hub']},
   {id:'viewer',user:'uzaib',theme:'dark',pages:['','fabric-inventory','prod-ops','me']},
   {id:'store',user:'raees',theme:'light',pages:['','store-inventory','acct-ledger','store-receive','gatepass','profile']},
@@ -128,7 +129,7 @@ const JOBS=[
   {id:'marketing',user:'daniyal',theme:'dark',pages:['','mkt-dispatches','mkt-creators','gatepass']},
   {id:'csr',user:'sami',theme:'light',pages:['','qc-disposition','bstock','gatepass']},
   // QC5 (15 Oct 2026): Faizan (role packing, the QC floor): Packing, B-Stock and the Production Ops takeover with ONE tab (Afloat POs)
-  {id:'packing',user:'faizan',theme:'light',pages:['','packing','bstock','prod-ops','gatepass']},
+  {id:'packing',user:'faizan',theme:'light',pages:['','packing','bstock','qc-dept','prod-ops','gatepass']},
   // Gate Pass in every profile's navigation (12 Dec 2026): the designer's phone bar gained a fifth button
   {id:'designer',user:'saim',theme:'light',pages:['','gatepass','tb-dash']}
 ];
@@ -242,7 +243,7 @@ function DRIVE(){
         var q7done=false,pk=[],who=window.__SESSION&&window.__SESSION.u,want=who==='uzaib'?6:who==='faizan'?1:11;
         if(who==='faizan'){
           var mb=[].slice.call(document.querySelectorAll('#mob-nav .mob-nav-btn')).map(function(b){return b.getAttribute('data-mob-id');});
-          if(mb.join()!=='packing,bstock,gatepass,prod-ops')pk.push('Faizan\'s phone nav is '+mb.join()+', expected packing,bstock,gatepass,prod-ops');
+          if(mb.join()!=='packing,bstock,qc-dept,gatepass,prod-ops')pk.push('Faizan\'s phone nav is '+mb.join()+', expected packing,bstock,qc-dept,gatepass,prod-ops');   // QC Department phase 2 added qc-dept
         }
         try{
           window.showPage('prod-ops');await wait(900);

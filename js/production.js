@@ -17,6 +17,18 @@ let _packQ='';       // search query on the receiving list
 let _bcSel=null;     // fbKey of the PO being barcoded/transferred, or null
 let _bcQ='';         // search query on the ready-to-barcode list
 
+// QC Department phase 2 (16 Dec 2026): the classic Packing / QC Disposition / B-Stock screens are HOSTED inside the QC Department page
+// (js/qc-dept.js). They paint themselves with "main-content + currentPage===<their page>"; _qcdSlot answers the element a screen should
+// paint into: #main-content on its own page, #qcd-host while the department hosts it, else null (a stray async repaint writes nothing).
+// _qcdMain is the lenient form for handlers that always painted main-content (open / back / tab). Fails closed: no qc-dept module = old behaviour.
+function _qcdHosting(page){return currentPage==='qc-dept'&&typeof qcdHostsPage==='function'&&qcdHostsPage(page)===true;}
+function _qcdSlot(page){
+  if(currentPage===page)return document.getElementById('main-content');
+  return _qcdHosting(page)?document.getElementById('qcd-host'):null;
+}
+function _qcdMain(page){return _qcdHosting(page)?document.getElementById('qcd-host'):document.getElementById('main-content');}
+window._packSetTab=function(t){_packTab=t==='barcode'?'barcode':'receiving';_packSel=null;_bcSel=null;};
+
 // Reusable cut / transferred / balance bar (shared with Umair's pickup view).
 function poTransferBar(po){
   const cut=poCutTotal(po),tr=poTransferredTotal(po),bal=Math.max(0,cut-tr);
@@ -58,6 +70,7 @@ function renderPacking(){
   if(_bcSel){const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===_bcSel);if(po)return _renderBarcodeDetail(po);_bcSel=null;}
   const recCount=_packOpenPOs().length;
   const bcCount=_bcOpenPOs().length;
+  if(_qcdHosting('packing'))return`<div id="pack-tab-content">${_packTab==='barcode'?_barcodeListHTML():_receivingListHTML()}</div>`;   // QC Department: its own tab picks the list
   return`<div class="page-head"><div class="page-title">Packing</div><div class="page-sub">Receive finished pieces &amp; book stock transfers</div></div>
   <div class="gp-tabs">
     <button class="gp-tab${_packTab==='receiving'?' active':''}" onclick="window.packTab('receiving')">Receiving${recCount?` (${recCount})`:''}</button>
@@ -65,7 +78,7 @@ function renderPacking(){
   </div>
   <div id="pack-tab-content">${_packTab==='barcode'?_barcodeListHTML():_receivingListHTML()}</div>`;
 }
-window.packTab=function(tab){_packTab=tab;const m=document.getElementById('main-content');if(m&&currentPage==='packing')m.innerHTML=renderPacking();};
+window.packTab=function(tab){_packTab=tab;const m=_qcdSlot('packing');if(m)m.innerHTML=renderPacking();};
 
 function _receivingListHTML(){
   if(typeof phqcPackPointerHTML==='function'){const qp=phqcPackPointerHTML();if(qp)return qp;}   // QC6: QC Ops receives in Production Ops ▸ Afloat POs (js/ph-mod-afloat.js)
@@ -155,12 +168,12 @@ window.packSetSearch=function(v){
   _packQ=v||'';
   clearTimeout(window._packSearchTo);
   window._packSearchTo=setTimeout(()=>{
-    const m=document.getElementById('main-content');
-    if(m&&currentPage==='packing'){m.innerHTML=renderPacking();const i=document.getElementById('pack-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}
+    const m=_qcdSlot('packing');
+    if(m){m.innerHTML=renderPacking();const i=document.getElementById('pack-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}
   },160);
 };
-window.packOpen=function(fbKey){_packSel=fbKey;const m=document.getElementById('main-content');if(m)m.innerHTML=renderPacking();};
-window.packBack=function(){_packSel=null;const m=document.getElementById('main-content');if(m)m.innerHTML=renderPacking();};
+window.packOpen=function(fbKey){_packSel=fbKey;const m=_qcdMain('packing');if(m)m.innerHTML=renderPacking();};
+window.packBack=function(){_packSel=null;const m=_qcdMain('packing');if(m)m.innerHTML=renderPacking();};
 
 // Append a received batch (one entry per non-zero size, sharing a receiptId,
 // stamped with time + who). Read-modify-write from the in-memory PO — packing
@@ -189,7 +202,7 @@ window.packRecord=async function(fbKey){
     await logActivity('Packing receipt',`${po.id} — ${entries.map(e=>e.size+'×'+e.qty).join(', ')} received by ${session.name}`).catch(()=>{});
     showToast(`Receipt recorded ✓ — ${entries.reduce((a,e)=>a+e.qty,0)} pcs`);
     await loadData();
-    if(currentPage==='packing'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderPacking();}
+    {const m=_qcdSlot('packing');if(m)m.innerHTML=renderPacking();}
   }catch(e){showToast('Error: '+e.message,true);if(btn){btn.disabled=false;btn.textContent='Record receipt ✓';}}
 };
 
@@ -279,12 +292,12 @@ window.bcSetSearch=function(v){
   _bcQ=v||'';
   clearTimeout(window._bcSearchTo);
   window._bcSearchTo=setTimeout(()=>{
-    const m=document.getElementById('main-content');
-    if(m&&currentPage==='packing'){m.innerHTML=renderPacking();const i=document.getElementById('bc-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}
+    const m=_qcdSlot('packing');
+    if(m){m.innerHTML=renderPacking();const i=document.getElementById('bc-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}
   },160);
 };
-window.bcOpen=function(fbKey){_bcSel=fbKey;const m=document.getElementById('main-content');if(m)m.innerHTML=renderPacking();};
-window.bcBack=function(){_bcSel=null;const m=document.getElementById('main-content');if(m)m.innerHTML=renderPacking();};
+window.bcOpen=function(fbKey){_bcSel=fbKey;const m=_qcdMain('packing');if(m)m.innerHTML=renderPacking();};
+window.bcBack=function(){_bcSel=null;const m=_qcdMain('packing');if(m)m.innerHTML=renderPacking();};
 // ── Stock transfer numbers ('STN-012' <-> 12) ──────────────────────────────
 // Booked transfers live on the PO (po.stockTransfers[].transferId) and as one
 // stock_transfers document each; the floor is the highest of what the loaded
@@ -340,7 +353,7 @@ window.bookTransfer=async function(fbKey){
     // Umair notification is wired in Phase 7.
     showToast(`${transferId} booked ✓ — ${total} pcs`);
     await loadData();
-    if(currentPage==='packing'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderPacking();}
+    {const m=_qcdSlot('packing');if(m)m.innerHTML=renderPacking();}
   }catch(e){showToast('Error: '+e.message,true);if(btn){btn.disabled=false;btn.textContent='Book stock transfer & print ✓';}}
 };
 
@@ -442,7 +455,12 @@ function _qcListCard(p){
   </div>`;
 }
 // Everyone who can reach the page may record, except the view-only CSR role.
-function _qcCanRecord(){return !(typeof isCsrLead==='function'&&isCsrLead());}
+function _qcCanRecord(){
+  if(typeof isCsrLead==='function'&&isCsrLead())return false;
+  // QC Department: inside the department only the people who RECORD dispositions may (Haris and the owners/Mustafa); Faizan sees it. Fails closed.
+  if(currentPage==='qc-dept')return typeof qcdCan==='function'&&qcdCan('disposition-record')===true;
+  return true;
+}
 const _QC_VIEW_ONLY='<div class="empty" style="padding:12px;text-align:center">View only — QC dispositions are recorded by the QC team.</div>';
 function _renderQCDetail(po){
   const rec=poReceivedBySize(po),pend=qcPendingBySize(po),rw=qcInReworkBySize(po);
@@ -521,14 +539,14 @@ window.qcSetSearch=function(v){
   _qcQ=v||'';
   clearTimeout(window._qcSearchTo);
   window._qcSearchTo=setTimeout(()=>{
-    const m=document.getElementById('main-content');
-    if(m&&currentPage==='qc-disposition'){m.innerHTML=renderQCDisposition();const i=document.getElementById('qc-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}
+    const m=_qcdSlot('qc-disposition');
+    if(m){m.innerHTML=renderQCDisposition();const i=document.getElementById('qc-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}
   },160);
 };
-window.qcOpen=function(fbKey){_qcSel=fbKey;_qcSize='';_qcRwSize='';const m=document.getElementById('main-content');if(m)m.innerHTML=renderQCDisposition();};
-window.qcBack=function(){_qcSel=null;const m=document.getElementById('main-content');if(m)m.innerHTML=renderQCDisposition();};
-window.qcPickSize=function(sz){_qcSize=sz;const m=document.getElementById('main-content');if(m)m.innerHTML=renderQCDisposition();};
-window.qcPickRwSize=function(sz){_qcRwSize=sz;const m=document.getElementById('main-content');if(m)m.innerHTML=renderQCDisposition();};
+window.qcOpen=function(fbKey){_qcSel=fbKey;_qcSize='';_qcRwSize='';const m=_qcdMain('qc-disposition');if(m)m.innerHTML=renderQCDisposition();};
+window.qcBack=function(){_qcSel=null;const m=_qcdMain('qc-disposition');if(m)m.innerHTML=renderQCDisposition();};
+window.qcPickSize=function(sz){_qcSize=sz;const m=_qcdMain('qc-disposition');if(m)m.innerHTML=renderQCDisposition();};
+window.qcPickRwSize=function(sz){_qcRwSize=sz;const m=_qcdMain('qc-disposition');if(m)m.innerHTML=renderQCDisposition();};
 window.qcCalcRemain=function(pending){
   let sum=0;QC_BUCKETS.forEach(b=>{sum+=parseInt(document.getElementById('qc-in-'+b.key)?.value)||0;});
   const el=document.getElementById('qc-remain');const btn=document.getElementById('qc-record-btn');
@@ -555,7 +573,7 @@ window.qcRecord=async function(fbKey){
     await logActivity('QC disposition',`${po.id} ${size} — ${entries.map(e=>e.kind+'×'+e.qty).join(', ')} by ${session.name}`).catch(()=>{});
     showToast(`Disposition recorded ✓ — ${sum} pcs`);
     await loadData();
-    if(currentPage==='qc-disposition'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderQCDisposition();}
+    {const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}
   }catch(e){showToast('Error: '+e.message,true);if(btn){btn.disabled=false;btn.textContent='Record disposition ✓';}}
 };
 window.qcResolveRework=async function(fbKey,dest){
@@ -576,7 +594,7 @@ window.qcResolveRework=async function(fbKey,dest){
     await logActivity('QC rework resolved',`${po.id} ${size} — ${qty} → ${dest} by ${session.name}`).catch(()=>{});
     showToast(`${qty} ${size} resolved → ${dest==='barcode'?'Barcode':'B-stock'} ✓`);
     await loadData();
-    if(currentPage==='qc-disposition'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderQCDisposition();}
+    {const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}
   }catch(e){showToast('Error: '+e.message,true);}
 };
 
@@ -676,7 +694,7 @@ function _bstockCartonsHTML(){
 }
 
 // ── B-stock handlers ──
-window.bstockTab=function(tab){_bstockTab=tab;const m=document.getElementById('main-content');if(m&&currentPage==='bstock')m.innerHTML=renderBstock();};
+window.bstockTab=function(tab){_bstockTab=tab;const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();};
 // ── B-stock carton numbers ('CTN-012' <-> 12) ──────────────────────────────
 function _ctnIdFor(n){return'CTN-'+String(n).padStart(3,'0');}
 function _ctnNumberOf(v){
@@ -721,7 +739,7 @@ window.bstockAssign=async function(fbKey,size){
     await logActivity('B-stock boxed',`${po.id} ${size}×${qty} → ${cartonNo} by ${session.name}`).catch(()=>{});
     showToast(`${qty} ${size} → ${cartonNo} ✓`);
     await loadBstockData();
-    const m=document.getElementById('main-content');if(m&&currentPage==='bstock')m.innerHTML=renderBstock();
+    const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();
   }catch(e){showToast('Error: '+e.message,true);}
 };
 window.bstockTransferCarton=async function(cartonId){
@@ -733,6 +751,6 @@ window.bstockTransferCarton=async function(cartonId){
     await logActivity('B-stock carton transferred',`${cartonId} — ${items.length} line(s) by ${session.name}`).catch(()=>{});
     showToast(`${cartonId} transferred ✓`);
     await loadBstockData();
-    const m=document.getElementById('main-content');if(m&&currentPage==='bstock')m.innerHTML=renderBstock();
+    const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();
   }catch(e){showToast('Error: '+e.message,true);}
 };

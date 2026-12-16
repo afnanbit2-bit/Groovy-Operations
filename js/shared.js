@@ -994,7 +994,8 @@ function buildNav(){
     if(sb)sb.innerHTML=`<div class="nav-item on" id="nav-packing" onclick="window.showPage('packing')">Packing</div>
       <div class="nav-item" id="nav-bstock" onclick="window.showPage('bstock')">B-Stock</div>`
       +(_canSeeGatePass()?_gpNavItemHTML():'')
-      +(qcOps?`<div class="nav-item" id="nav-prod-ops" onclick="window.showPage('prod-ops')">QC Ops</div>`:'');
+      +(qcOps?`<div class="nav-item" id="nav-prod-ops" onclick="window.showPage('prod-ops')">QC Ops</div>`:'')
+      +(typeof qcdCanSee==='function'&&qcdCanSee()===true?`<div class="nav-item" id="nav-qc-dept" onclick="window.showPage('qc-dept')">QC Department</div>`:'');
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -1016,6 +1017,8 @@ function buildNav(){
   if(isWorker||isViewer)mainItems.push({id:'my-work',label:'My Work'});
   // Garment QC disposition — Haris (QC manager) + owners/managers.
   if(session.u==='haris'||om)mainItems.push({id:'qc-disposition',label:'QC Disposition'});
+  // QC Department (16 Dec 2026, phase 2): afnan, ammar, mustafa, haris by USERNAME (qcdCanSee, js/qc-dept.js: typeof, fails closed). Arfat shares Mustafa's role and gets none.
+  if(typeof qcdCanSee==='function'&&qcdCanSee()===true)mainItems.push({id:'qc-dept',label:'QC Department'});
   // B-stock carton inventory — owners/managers view/manage.
   if(om)mainItems.push({id:'bstock',label:'B-Stock'});
   if(_canSeeGatePass())mainItems.push({id:'gatepass',label:'Gate Pass'});   // every account but the QA harness (store role included, 12 Dec 2026)
@@ -1235,10 +1238,13 @@ function _renderMobNav(ctx){
     // Packing (Faizan): Packing + B-stock (Ready-to-Barcode arrives later).
     let qcOps=false;try{qcOps=typeof phCanQc==='function'&&phCanQc()===true;}catch(e){qcOps=false;}   // QC5: QC Ops (the takeover, one tab)
     const gpb=_canSeeGatePass();
-    mob.className=(qcOps&&gpb)?'cols-4':(qcOps||gpb)?'cols-3':'cols-2';
+    const qcd=typeof qcdCanSee==='function'&&qcdCanSee()===true;   // QC Department (phase 2)
+    const nb=2+(qcOps?1:0)+(gpb?1:0)+(qcd?1:0);
+    mob.className=nb>=5?'':'cols-'+nb;
     mob.style.gridTemplateColumns='';
     mob.innerHTML=_mobNavBtn('packing','box','Packing',"window.showPage('packing')")
                  +_mobNavBtn('bstock','tray','B-Stock',"window.showPage('bstock')")
+                 +(qcd?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')"):'')
                  +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'')
                  +(qcOps?_mobNavBtn('prod-ops','list','QC Ops',"window.showPage('prod-ops')"):'');
     _updateMobNavActive(currentPage);
@@ -1249,10 +1255,13 @@ function _renderMobNav(ctx){
     // Workers/viewers: 3-button nav. Haris (QC) gets a QC button in place of
     // Gate Pass so the garment-QC disposition page is reachable on mobile.
     cols=3;
+    const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&session.u==='haris';   // QC Department (phase 2): a fourth button for Haris
+    if(qcdNav)cols=4;
     html=_mobNavBtn('my-work','home','My Work',"window.showPage('my-work')")
         +(session&&session.u==='haris'
             ?_mobNavBtn('qc-disposition','list','QC',"window.showPage('qc-disposition')")
             :_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"))
+        +(qcdNav?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')"):'')
         +_mobNavBtn('me','user','Me',"window.showPage('me')");
   } else if(isStore){
     // Store role (Raees): 5-button store-focused
@@ -1271,7 +1280,7 @@ function _renderMobNav(ctx){
         +(om?_mobNavBtn('hrm','people','HRM','window.openHRMSheet()'):'')
         +_mobNavBtn('more','more','More','window.openMoreSheet()');
   }
-  mob.className=cols===3?'cols-3':'';
+  mob.className=cols===3?'cols-3':cols===4?'cols-4':'';
   mob.innerHTML=html;
   _updateMobNavActive(currentPage);
 }
@@ -1287,7 +1296,7 @@ function _updateMobNavActive(pageId){
     'attendance':'hrm','hrm-employees':'hrm','hrm-payroll':'hrm','hrm-advances':'hrm','hrm-loans':'hrm','hrm-policy':'hrm',
     'recipe-directory':'more','recipe-create':'more','recipe-detail':'more','recipe-draft':'more','recipe-draft-review':'more','printing-jobs':'more','printing-job-detail':'more','observer-tower':'more','qc-report-page':'more','billing-detail':'more','color-library':'more',
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
-    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','pattern-hub':'more','pattern-reconcile':'more','pattern-blocks':'more','pattern-block':'more','pattern-unassigned':'more','pattern-poms':'more','pattern-notices':'more','prod-ops':'more','project-denim':'more',
+    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','pattern-hub':'more','pattern-reconcile':'more','pattern-blocks':'more','pattern-block':'more','pattern-unassigned':'more','pattern-poms':'more','pattern-notices':'more','prod-ops':'more','project-denim':'more','qc-dept':'more',
     'mkt-creators':'more','mkt-dispatches':'more','mkt-paid-pr':'more','mkt-reports':'more','mkt-import':'more',
     'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more',
     'creative-hub':'more','notes':'more','note-detail':'more','boards':'more','boards-all':'more','board-canvas':'more',
@@ -1437,6 +1446,7 @@ window.openMoreSheet=function(){
   if(_canSeeTheBoard())items.push({label:_tbNavLabel(),pageId:_tbNavHome()});
   if(session.canPO)items.push({iconName:'plus',label:'New PO',pageId:'po-create'});
   items.push({iconName:'po',label:'PO Registry',pageId:'po-registry'});
+  if(typeof qcdCanSee==='function'&&qcdCanSee()===true)items.push({iconName:'list',label:'QC Department',pageId:'qc-dept'});   // QC Department (phase 2), afnan/ammar/mustafa by username
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});   // also a bottom-bar button; listed here too so the sheet is complete (12 Dec 2026)
   if(om||session.canFabric)items.push({iconName:'box',label:'Fabric Inventory',pageId:'fabric-inventory'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // staged rollout, no icon — see buildNav()
@@ -1618,6 +1628,7 @@ function renderPage(id){
   else if(id==='gatepass'){gpPage=1;m.innerHTML=renderGatePass();window.switchGPTab(gpActiveTab||'outward');}
   else if(id==='fabric-inventory'){_fabInvDrillKey=null;m.innerHTML=renderFabricPage();window.switchFabTab('stock');}
   else if(id==='packing')m.innerHTML=renderPacking();
+  else if(id==='qc-dept'){if(typeof qcdRenderPage==='function')qcdRenderPage(m);else m.textContent='';}   // QC Department (js/qc-dept.js, loads after this file: typeof, fails closed)
   else if(id==='qc-disposition')m.innerHTML=renderQCDisposition();
   else if(id==='bstock'){if(!_bstockLoaded){m.innerHTML=gvSkeleton(6);loadBstockData().then(()=>{if(currentPage===id)m.innerHTML=renderBstock();});}else m.innerHTML=renderBstock();}
   else if(id==='fulfillment'){if(!fulfillReportsLoaded){m.innerHTML=gvSkeleton(6);loadFulfillmentData().then(()=>{if(currentPage===id)m.innerHTML=renderFulfillmentPage();});}else m.innerHTML=renderFulfillmentPage();}
@@ -1720,6 +1731,7 @@ function renderPage(id){
 // ── Dashboard — extended in Chunk 5 with printing KPI strip ──
 
 const BUG_PAGE_NAMES={
+  'qc-dept':'QC Department',
   'dashboard':'Dashboard',
   'po-create':'New PO',
   'po-registry':'PO Registry',

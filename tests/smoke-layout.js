@@ -1489,6 +1489,39 @@ async function _wrtFragment(o){
   return o.widths?{html,widths:o.widths}:{html};
 }
 
+// QC Department phase 2 (js/qc-dept.js): the REAL page over the real core / loaders and an in-memory Firestore, serialised for the probe.
+async function _qcdFragment(o){
+  o=o||{};
+  const vm=require('vm'),domkit=require('./ph-dom'),fx=require('./qc-dept-fixture');
+  const F=fx.fixture();
+  // a long name and a hostile one, so wrapping and escaping are measured on real rows
+  F.pos.find(p=>p.id==='PO-367').name='A very long article name that has to wrap onto several lines instead of clipping or pushing the page sideways at any width at all';
+  F.pos.find(p=>p.id==='PO-368').name='<img src=x onerror=alert(1)> Sand Linen Shirt';
+  const st=fx.makeStore(F);
+  const U={faizan:{uid:'u-f',u:'faizan',name:'Faizan',role:'packing'},haris:{uid:'u-h',u:'haris',name:'Haris',role:'worker'},afnan:{uid:'u-a',u:'afnan',name:'Afnan',role:'owner'}}[o.user||'faizan'];
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],currentPage:'qc-dept',session:U,globals:Object.assign({},st.api,{
+    localStorage:{getItem:()=>null,setItem(){},removeItem(){}},history:{replaceState(){}},auth:{currentUser:{getIdToken:async()=>{}}},
+    USER_DEFS:[{u:'faizan',name:'Faizan'},{u:'afnan',name:'Afnan'}],showToast(){}})});
+  const dom=domkit.install(app.ctx);
+  const RealDate=Date;
+  app.ctx.Date=class extends RealDate{constructor(...x){if(x.length===0)super(fx.NOW);else super(...x);}static now(){return fx.NOW;}};
+  app.ctx.console={warn(){},log(){},error(){}};
+  if(typeof app.ctx.phI18nSetLang==='function')app.ctx.phI18nSetLang('en');
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-afloat.js'),'utf8'),app.ctx,{filename:'ph-mod-afloat.js'});
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-dept.js'),'utf8'),app.ctx,{filename:'qc-dept.js'});
+  if(o.failLots){const g=app.ctx.getDocs;app.ctx.getDocs=async q=>{if(q.path==='po_qc_lots')throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});return g(q);};}
+  app.run('session='+JSON.stringify(U));
+  app.ctx.qcdRenderPage(app.ctx.document.getElementById('main-content'));
+  if(o.tab)app.run('qcdSetTab('+JSON.stringify(o.tab)+')');
+  const t0=Date.now();
+  while(Date.now()-t0<2500){if(dom.byClass(dom.main,'qcd-row').length||(o.failLots&&/po_qc_lots/.test(domkit.toHtml(dom.main))))break;await new Promise(r=>setTimeout(r,10));}
+  await new Promise(r=>setTimeout(r,60));
+  const html=domkit.toHtml(dom.main);
+  const need=o.failLots?['po_qc_lots','Retry','unread']:o.user==='haris'?['Disposition','View only','PO-366','Within tolerance']:['Ready to close','Receiving','To receive','Closed last 7 days','Start receiving','Within tolerance: 69 of 70','Not started: under 40, exact match','Short by'].filter(x=>x!=='Short by');
+  need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the QC Department fragment does not contain "'+x+'", so it would measure the wrong page');});
+  return{html:html};
+}
+
 // Gate Pass Phase 6: Parties and Settings (js/gp-parties.js). The REAL renderers over the real gp-core, fake party names (one hostile, one very long).
 function _gppFragment(kind){
   const day=n=>new Date(Date.now()+5*3600000-n*86400000).toISOString().slice(0,10);
@@ -1573,6 +1606,9 @@ function _gpnFragment(kind){
   return html;
 }
 const FRAGMENTS={
+  'qc department — Live POs as Faizan: every group, tabs, a long and a hostile name':()=>_qcdFragment({user:'faizan'}),
+  'qc department — Live POs as Haris (view only, two tabs)':()=>_qcdFragment({user:'haris',tab:'live'}),
+  'qc department — a failed read is named, received is never shown as 0':()=>_qcdFragment({user:'afnan',failLots:true}),
   'gate pass parties — the directory (derived, saved, inactive, customer, overdue, a hostile and a very long name)':()=>_gppFragment('list'),
   'gate pass parties — a failed read is named (and the derived list stays)':()=>_gppFragment('error'),
   'gate pass parties — a party with no saved record (set up offered)':()=>_gppFragment('party-derived'),
