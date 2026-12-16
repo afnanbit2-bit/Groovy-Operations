@@ -70,12 +70,12 @@ function seed(){
     qty:120+i*40,sizes:{XS:10,S:20,M:40,L:30,XL:15,'2XL':5},currentStage:stages[i],status:'active',ts:now-i*86400000,
     date:'2026-09-2'+i,createdBy:'Afnan',embellishment:{required:i%2===0}};});
   // QC6: one PO at final QC with its cut recorded, so Faizan's "+ Receive units" sheet can be opened on the phone (keyed by its PO number, as a real pos document is)
-  cols.pos['PO-1046']={id:'PO-1046',name:'Athletic Tee · Black — the 120-piece QC example',code:'GAT012',fabric:'Single Jersey 180 GSM',qty:120,
+  cols.pos['PO-1046']={id:'PO-1046',flow:2,name:'Athletic Tee · Black — the 120-piece QC example',code:'GAT012',fabric:'Single Jersey 180 GSM',qty:120,
     sizes:{S:20,M:40,L:40,XL:20},cutQty:{S:20,M:40,L:40,XL:20},cutAt:'2026-09-24T08:00:00.000Z',cutDate:'2026-09-24',cutBy:'Uzaib',
     currentStage:'qc',poStatus:'in_production',status:'active',ts:now-3*86400000,date:'2026-09-23',createdBy:'Afnan',
     stages:{cutting:{done:true},qc:{done:false}},packingReceipts:[]};
   // QC7: one PO at final QC with two lots received and M 2 short, so a manager's "Close with a shortfall…" dialog can be opened on the phone
-  cols.pos['PO-1047']={id:'PO-1047',name:'Athletic Tee · White — the short-close example',code:'GAT013',fabric:'Single Jersey 180 GSM',qty:120,
+  cols.pos['PO-1047']={id:'PO-1047',flow:2,name:'Athletic Tee · White — the short-close example',code:'GAT013',fabric:'Single Jersey 180 GSM',qty:120,
     sizes:{S:20,M:40,L:40,XL:20},cutQty:{S:20,M:40,L:40,XL:20},cutAt:'2026-09-24T08:00:00.000Z',cutDate:'2026-09-24',cutBy:'Uzaib',
     currentStage:'qc',poStatus:'in_production',status:'active',ts:now-4*86400000,date:'2026-09-22',createdBy:'Afnan',
     stages:{cutting:{done:true},qc:{done:false}},packingReceipts:[]};
