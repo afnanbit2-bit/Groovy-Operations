@@ -614,6 +614,7 @@ img{-webkit-user-drag:none}
   #main-content{padding:12px;padding-bottom:84px}
   body{padding-bottom:0}
   #mob-nav{display:grid !important;grid-template-columns:repeat(5,1fr)}
+  #mob-nav.cols-2{grid-template-columns:repeat(2,1fr) !important}
   #mob-nav.cols-3{grid-template-columns:repeat(3,1fr) !important}
   #mob-nav.cols-4{grid-template-columns:repeat(4,1fr) !important}
   .job-board{grid-template-columns:1fr}
@@ -7262,6 +7263,8 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 textarea.qcd-in{min-height:84px;resize:vertical}
 .qcd-sh-act{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px}
 .qcd-msg{font-size:14px;min-height:0;color:var(--muted)}
+.qcd-overwarn{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+.qcd-overwarn:empty{display:none}
 .qcd-msg-err{color:var(--accent-urgent);background:var(--accent-urgent-soft);border-radius:8px;padding:8px 10px}
 .qcd-dlg-back{position:fixed;inset:0;z-index:300;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
 .qcd-dlg{background:var(--surface);color:var(--text);border-radius:12px;padding:20px;width:100%;max-width:460px;max-height:90vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
@@ -7297,6 +7300,11 @@ textarea.qcd-in{min-height:84px;resize:vertical}
 .phq-lane{min-width:0;padding:8px;border:1px solid var(--border);border-radius:var(--radius-card,10px);background:var(--surface-2)}
 .phq-lane-head{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:0 6px;border:none;background:transparent;color:var(--text);font-family:inherit;font-size:14px;font-weight:700;text-align:left;cursor:pointer}
 .phq-lane-name{min-width:0;overflow-wrap:anywhere}
+.phq-lane-head{cursor:default}
+.phq-lane-ttl{display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px 0}
+.phq-lane-nrow{display:flex;gap:6px;align-items:baseline}
+.phq-lane-n{color:var(--muted);font-weight:700}
+.phq-lane-sub{font-size:13px;font-weight:400;color:var(--muted);overflow-wrap:anywhere}
 .phq-lane-count{flex:0 0 auto;padding:2px 9px;border-radius:999px;background:var(--dark);color:var(--on-dark);font-size:12px;font-weight:700}
 .phq-tiles{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
 .phq-empty{padding:10px 6px;font-size:13px;color:var(--muted)}

@@ -4410,7 +4410,7 @@ function _renderMyWorkInner(){
 
   // Default: run original
   if(stages.length){
-    const myPOs=allPOs.filter(p=>stages.includes(p.currentStage));
+    const myPOs=allPOs.filter(p=>stages.includes(p.currentStage)&&!(p.flow===2&&!(typeof poFlow2NotLive==='function'&&poFlow2NotLive(p))));   // QC Department phase 4: a LIVE new-style PO has no stage work (QC is the department); data entry cards stay
     const stageLabel={cutting:'Enter Cut Data',bundling:'Mark Bundles',stitching:'Mark Stitched',printing:'Mark Complete',washing:'Mark Complete',qc:'Perform QC'};
     return`<div class="page-head"><div class="page-title">My Work</div><div class="page-sub">${myPOs.length} order${myPOs.length!==1?'s':''} in your queue</div></div>
     ${myPOs.map(p=>`<div class="work-card">

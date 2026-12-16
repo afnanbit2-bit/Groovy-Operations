@@ -130,12 +130,15 @@ module.exports=async function(){
     s.ok('Sami (csr_lead) is exactly as before: no entry, and showPage still scopes qc-dept away',!table.sami.side&&!table.sami.bar&&!table.sami.sheet&&table.sami.page!=='qc-dept');
     s.ok('owners reach it through the phone More sheet; Faizan and Haris through a bar button',
       ['afnan','ammar','mustafa'].every(u=>table[u].sheet)&&table.faizan.bar&&table.haris.bar);
+    // Phase 4 (16 Dec 2026), deliberate: the old standalone items are RETIRED for the people who have the department (tests/qc-dept-retire.test.js holds it in full)
     const fb=bootNav(users.find(x=>x.u==='faizan'));
-    s.ok('Faizan keeps Packing, B-Stock (the old items stay beside it for now)',/nav-packing/.test(fb.el('sidebar').innerHTML)&&/nav-bstock/.test(fb.el('sidebar').innerHTML)&&/data-mob-id="packing"/.test(fb.el('mob-nav').innerHTML));
+    s.ok('Faizan: the department replaces Packing, B-Stock (phase 4); Gate Pass stays',!/nav-packing/.test(fb.el('sidebar').innerHTML)&&!/nav-bstock/.test(fb.el('sidebar').innerHTML)&&!/data-mob-id="packing"/.test(fb.el('mob-nav').innerHTML)&&/nav-qc-dept/.test(fb.el('sidebar').innerHTML));
     const hb=bootNav(users.find(x=>x.u==='haris'));
-    s.ok('Haris keeps QC Disposition and the QC phone button, and My Work / Me',/nav-qc-disposition/.test(hb.el('sidebar').innerHTML)&&/data-mob-id="qc-disposition"/.test(hb.el('mob-nav').innerHTML)&&/data-mob-id="my-work"/.test(hb.el('mob-nav').innerHTML)&&/data-mob-id="me"/.test(hb.el('mob-nav').innerHTML));
+    s.ok('Haris: one QC button (the department) beside My Work and Me; the separate QC Disposition entry is retired (phase 4)',!/nav-qc-disposition/.test(hb.el('sidebar').innerHTML)&&!/data-mob-id="qc-disposition"/.test(hb.el('mob-nav').innerHTML)&&/data-mob-id="qc-dept"/.test(hb.el('mob-nav').innerHTML)&&/data-mob-id="my-work"/.test(hb.el('mob-nav').innerHTML)&&/data-mob-id="me"/.test(hb.el('mob-nav').innerHTML));
     const ob=bootNav(users.find(x=>x.u==='afnan'));
-    s.ok('owner keeps QC Disposition, B-Stock beside it',/nav-qc-disposition/.test(ob.el('sidebar').innerHTML)&&/nav-bstock/.test(ob.el('sidebar').innerHTML));
+    s.ok('owner: QC Disposition and B-Stock are tabs of the department now, not sidebar items (phase 4)',!/nav-qc-disposition/.test(ob.el('sidebar').innerHTML)&&!/nav-bstock/.test(ob.el('sidebar').innerHTML));
+    const ab=bootNav(users.find(x=>x.u==='arfat'));
+    s.ok('Arfat (manager, not in the department) keeps QC Disposition and B-Stock exactly as before',/nav-qc-disposition/.test(ab.el('sidebar').innerHTML)&&/nav-bstock/.test(ab.el('sidebar').innerHTML));
     // without the module nobody gets the item (fails closed)
     const nm=bootNav(users.find(x=>x.u==='afnan'),NAVFILES.filter(f=>f!=='js/qc-dept.js'));
     s.ok('a build without js/qc-dept.js shows no entry to anyone (typeof guard)',!/nav-qc-dept/.test(nm.el('sidebar').innerHTML));

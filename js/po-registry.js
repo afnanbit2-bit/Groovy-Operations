@@ -421,7 +421,32 @@ function _porStageActions(po,key){
 }
 function _porStageDone(po,key){return!!(po.stages&&po.stages[key]&&po.stages[key].done);}
 function _porStageBy(po,key){const s=po.stages&&po.stages[key];return s?[s.doneAt?_porDayOf(s.doneAt):'',s.doneBy?'by '+s.doneBy:''].filter(Boolean).join(' '):'';}
+// QC Department phase 4: a flow:2 PO's timeline is its five-step lifecycle (no legacy stages, no stage-work buttons).
+function _porLifecycleHTML(po,f,lc){
+  const fb=String(po.fbKey||'').replace(/[^A-Za-z0-9_-]/g,'');
+  const st=typeof session!=='undefined'&&session&&Array.isArray(session.stages)?session.stages:[];
+  const items=[_porTlItem('done','Created',[[f.createdDay?_porDayOf(f.createdDay):'',f.creator?'by '+f.creator:''].filter(Boolean).join(' ')])];
+  const lines={
+    draft:['waiting for data entry on a PC'],
+    inprogress:['data entry under way'],
+    live:[f.cut!==null?(f.cutMs?_porDayOf(f.cutMs)+' · ':'')+f.cut+' pcs'+(po.cutMaster?' · '+po.cutMaster:'')+(Array.isArray(po.bundleIds)?' · '+po.bundleIds.length+' bundles':''):'made live'],
+    qc:[f.received!==null?'received '+f.received+(f.cut!==null?' of '+f.cut:''):'receiving started'],
+    done:[f.age&&f.age.words?f.age.words:'closed']
+  };
+  lc.steps.forEach(function(x){
+    let a='';
+    if(x.state==='cur'&&(x.id==='draft'||x.id==='inprogress')&&st.indexOf('cutting')>=0&&typeof window.poeOpen==='function')a+='<button type="button" class="mark-done-btn por-act" onclick="window.poeOpen(\''+fb+'\')">Open data entry (PC)</button>';
+    if(x.state==='cur'&&x.id==='inprogress'&&typeof _poCutCanOverride==='function'&&_poCutCanOverride())
+      a+='<button type="button" class="btn-sm por-act" onclick="window.poCutOverride(\''+fb+'\')">'+(po.cutOverride&&po.cutOverride.by?'Cut variance approved ✓':'Approve cut variance')+'</button>';
+    if(x.state==='cur'&&(x.id==='live'||x.id==='qc')&&typeof qcdCanSee==='function'&&qcdCanSee()===true&&typeof qcdGoPO==='function')a+='<button type="button" class="mark-done-btn por-act" onclick="window.qcdGoPO(\''+fb+'\')">Open in QC Department</button>';
+    items.push(_porTlItem(x.state,x.label,x.state==='todo'?[]:lines[x.id],a));
+  });
+  if(lc.step==='cancelled')items.push(_porTlItem('bad','Cancelled',[f.age.words,f.cancelled&&f.cancelled.by?'by '+f.cancelled.by:'',f.cancelled&&f.cancelled.reason?'reason: '+f.cancelled.reason:'']));
+  return'<ol class="por-tl por-tl-life" aria-label="PO lifecycle: Draft, In progress, Live, QC, Done">'+items.join('')+'</ol>';
+}
 function _porTimelineHTML(po,f){
+  const _lc=typeof poFlowLifecycle==='function'?poFlowLifecycle(po):null;
+  if(_lc)return _porLifecycleHTML(po,f,_lc);
   const items=[];
   const order=POR_REAL_STAGES;
   const si=order.indexOf(f.stage),done=f.stage==='completed';
