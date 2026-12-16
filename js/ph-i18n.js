@@ -199,7 +199,7 @@ function _phI18nAdd(k,en,ur,review){PH_I18N_STR[k]=review?{en:en,ur:ur,review:tr
   A('instr.matches','Matching articles','مماثل آرٹیکل',true);
 
   /* ── Today's Cutting ──────────────────────────────────────────── */
-  A('cut.blurb_floor','Roll check and Mark complete only','صرف رول چیک اور "مکمل" کرنا');
+  A('cut.blurb_floor','Data entry (PC), roll check and Mark complete','ڈیٹا انٹری (پی سی)، رول چیک اور "مکمل" کرنا');
   A('cut.planned_for','Planned for {day}','{day} کے لیے پلان');
   A('cut.date_unreadable','The date could not be read.','تاریخ پڑھی نہیں جا سکی۔');
   A('cut.jobs_failed','The cutting jobs could not be read','کٹنگ جابز پڑھی نہیں جا سکیں');
@@ -1432,4 +1432,36 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
 // PO flow Phase 4: the old Issue-as-PO route is off; a PO is created from New PO (PC). Urdu written by Claude, not read by an Urdu speaker.
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
+})();
+
+/* ── Kashif's data-entry list (WP11, 16 Dec 2026): flow:2 POs waiting for data entry on Overview, Today's Cutting and the PO Queue.
+   The Urdu below was written by Claude and has NOT been read by an Urdu speaker: every row is review:true. ── */
+(function(){
+  const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
+  A('entry.title','Waiting for data entry','ڈیٹا انٹری کے منتظر');
+  A('entry.line','{po} waiting for data entry · {overdue} overdue','{po} ڈیٹا انٹری کے منتظر · {overdue} تاخیر سے');
+  A('entry.none','No POs are waiting for data entry.','کوئی پی او ڈیٹا انٹری کے منتظر نہیں۔');
+  A('entry.s_draft','Draft','ڈرافٹ');
+  A('entry.s_progress','In progress','جاری');
+  A('entry.overdue','Overdue','تاخیر سے');
+  A('entry.due','Due {when}','مقررہ وقت {when}');
+  A('entry.due_unknown','Due time not known','مقررہ وقت معلوم نہیں');
+  A('entry.age','{n} d old','{n} دن پرانا');
+  A('entry.hold','On hold: {why}','روکا ہوا: {why}');
+  A('entry.hold_nowhy','On hold','روکا ہوا');
+  A('entry.hold_help','You can keep entering data. It cannot go live until a manager lifts the hold.','آپ ڈیٹا بھرتے رہ سکتے ہیں۔ جب تک مینیجر روک نہ ہٹائے یہ لائیو نہیں ہو سکتا۔');
+  A('entry.pc_only','Data entry needs a computer (PC).','ڈیٹا انٹری کے لیے کمپیوٹر (پی سی) چاہیے۔');
+  A('entry.view','View data entry','ڈیٹا انٹری دیکھیں');
+  A('entry.unread','Fabric issues could not be read, so this PO is shown as a draft.','کپڑے کے اجرا نہیں پڑھے جا سکے، اس لیے یہ پی او ڈرافٹ دکھایا گیا ہے۔');
+  A('entry.marks_unread','Manager holds could not be read, so a hold would not show here.','مینیجر کی روک نہیں پڑھی جا سکی، اس لیے کوئی روک یہاں نہیں دکھے گی۔');
+  A('entry.stale','Waiting over a week','ایک ہفتے سے زیادہ سے منتظر');
+  A('entry.loading','Loading the POs waiting for data entry…','ڈیٹا انٹری کے منتظر پی او لوڈ ہو رہے ہیں…');
+  A('entry.error','Could not read the POs: {why}','پی او نہیں پڑھے جا سکے: {why}');
+  A('entry.more','+{n} more. Open the PO Queue to see them all.','+{n} مزید۔ سب دیکھنے کے لیے پی او قطار کھولیں۔');
+  A('entry.open_queue','Open the PO Queue','پی او قطار کھولیں');
+  A('entry.not_loaded','That PO is not loaded. Press Refresh and try again.','یہ پی او لوڈ نہیں ہے۔ تازہ کریں اور دوبارہ کوشش کریں۔');
+  A('entry.open_aria','Open data entry for {po}','{po} کی ڈیٹا انٹری کھولیں');
+  A('entry.n_hold','{n} on hold','{n} روکے ہوئے');
+  A('queue.lane_entry','Data entry (draft / in progress)','ڈیٹا انٹری (ڈرافٹ / جاری)');
+  A('queue.entry_n','Data entry {n}','ڈیٹا انٹری {n}');
 })();

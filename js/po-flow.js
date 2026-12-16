@@ -29,7 +29,8 @@ const PO_FLOW2_CREATORS = ['afnan', 'ammar', 'mustafa'];   // by USERNAME; never
 function _pofCore() {
   if (typeof phPoKey === 'function' && typeof phMs === 'function' && typeof phIsWorkday === 'function' && typeof phWeekday === 'function') {
     return { phPoKey: phPoKey, phMs: phMs, phIsWorkday: phIsWorkday, phWeekday: phWeekday, phDay: typeof phDay === 'function' ? phDay : null,
-             phIsPcOnly: typeof phIsPcOnly === 'function' ? phIsPcOnly : null };
+             phIsPcOnly: typeof phIsPcOnly === 'function' ? phIsPcOnly : null,
+             phPoUnits: typeof phPoUnits === 'function' ? phPoUnits : null };
   }
   if (typeof require === 'function') { try { return require('./ph-core.js'); } catch (e) { /* not available */ } }
   return null;
@@ -203,7 +204,66 @@ function poEntrySplitParse(text) {
   }
   return out;
 }
+/**
+ * The flow:2 POs waiting for data entry (a draft, or in progress with the 48-hour clock running), for the cutting floor's
+ * screens. Pure: no DOM, no Firestore. Legacy POs, live, cancelled and unknown ones are never in it.
+ * Passes not read (opts.passes not an array) are NOT "no fabric issue": poFlowState reads the PO as a draft with repair 'unread',
+ * and the row says so (passesUnread) instead of guessing.
+ * @param {Array} pos  PO documents (fbKey or id).
+ * @param {{now:number, settings:(object|null), passes:(Array|null), holdOf:(function|null), marksRead:boolean}} [opts]
+ *        holdOf(poId) -> null | {reason} (a manager's hold); marksRead false = the marks were not read (holds unknown).
+ * @returns {{rows:Array, draft:number, inProgress:number, overdue:number, held:number, marksRead:boolean, passesUnread:boolean}}
+ *          rows sorted overdue first, then oldest first (by the clock's start, else the PO's creation), then id.
+ */
+function poFlowEntryList(pos, opts) {
+  const o = _pofObj(opts) ? opts : {};
+  const now = typeof o.now === 'number' && isFinite(o.now) ? o.now : null;
+  const passes = Array.isArray(o.passes) ? o.passes : null;
+  const c = _pofCore();
+  const out = { rows: [], draft: 0, inProgress: 0, overdue: 0, held: 0, marksRead: o.marksRead !== false, passesUnread: passes === null };
+  (Array.isArray(pos) ? pos : []).forEach(function (po) {
+    if (!_pofObj(po) || po.flow !== 2) return;
+    const id = String(po.fbKey || po.id || '');
+    if (!id) return;
+    let hold = null;
+    if (typeof o.holdOf === 'function') { try { hold = o.holdOf(id) || null; } catch (e) { hold = null; } }
+    const st = poFlowState(po, { passes: passes, now: now, settings: o.settings, onHold: !!hold });
+    if (st.state !== 'draft' && st.state !== 'in_progress') return;
+    let qty = null;
+    if (c && typeof c.phPoUnits === 'function') { try { const u = c.phPoUnits(po); qty = u && typeof u.units === 'number' ? u.units : null; } catch (e) { qty = null; } }
+    else { const n = Number(po.qty); qty = isFinite(n) ? n : null; }
+    const ref = st.startMs !== null ? st.startMs : _pofMs(po.ts);
+    const row = {
+      id: id, po: String(po.id || id), state: st.state, code: String(po.code || po.articleCode || '').trim(), name: String(po.name || '').trim(),
+      qty: qty, startMs: st.startMs, due: st.due, calKnown: st.calKnown, overdue: st.overdue, stale: st.stale,
+      onHold: !!hold, holdReason: hold && typeof hold.reason === 'string' ? hold.reason : '',
+      passesUnread: st.repair === 'unread', repair: st.repair,
+      ageDays: now !== null && ref !== null ? Math.max(0, Math.floor((now - ref) / 86400000)) : null, refMs: ref
+    };
+    out.rows.push(row);
+    if (row.state === 'draft') out.draft++; else out.inProgress++;
+    if (row.overdue) out.overdue++;
+    if (row.onHold) out.held++;
+  });
+  out.rows.sort(function (a, b) {
+    if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
+    const ra = a.refMs === null ? Infinity : a.refMs, rb = b.refMs === null ? Infinity : b.refMs;
+    if (ra !== rb) return ra < rb ? -1 : 1;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  return out;
+}
+
+/** A PKT date-time for a screen: "Thu 18 Dec, 14:30" (pure, zone-independent: the instant shifted by +5 h, UTC getters). '' for a bad value. */
+function poFlowDueText(ms) {
+  if (typeof ms !== 'number' || !isFinite(ms)) return '';
+  const d = new Date(ms + PO_FLOW2_PKT_OFFSET_MS);
+  const D = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const p = function (n) { return (n < 10 ? '0' : '') + n; };
+  return D[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + M[d.getUTCMonth()] + ', ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { PO_FLOW2_ENTRY_HOURS, PO_FLOW2_STALE_DRAFT_MS, PO_FLOW2_CREATORS,
-    phEntryDue, poFlowState, poFlowLabel, poCanCreate, poCanCreateNow, poFlowIsPc, poEntrySplitParse };
+    phEntryDue, poFlowState, poFlowEntryList, poFlowDueText, poFlowLabel, poCanCreate, poCanCreateNow, poFlowIsPc, poEntrySplitParse };
 }

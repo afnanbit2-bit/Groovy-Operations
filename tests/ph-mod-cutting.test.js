@@ -508,7 +508,7 @@ async function checks(src,only){
     await U.open();
     o['uzaib: the roll check and Mark complete are his']=!!U.btn(U.card('PO-001'),'Save roll check')&&!!U.btn(U.card('PO-001'),'Mark complete');
     o['uzaib: NO "Record the cut" button']=!U.btn(U.card('PO-001'),'Record the cut');
-    o['uzaib: the tab says what he may do']=/Roll check and Mark complete only/.test(U.text(U.panel()));
+    o['uzaib: the tab says what he may do']=/Data entry \(PC\), roll check and Mark complete/.test(U.text(U.panel()));
     const r=U.R('phkRecordCut("PO-001")');
     o['uzaib: even called directly, Record the cut is refused and the cutting screen is not opened']=r.ok===false&&r.code==='forbidden'&&U.opened.length===0;
     o['uzaib: he can do nothing else: no master / date / status controls exist in the card']=U.dom.all(U.card('PO-001'),n=>n.tagName==='SELECT').length===0&&!U.btn(U.card('PO-001'),'Override')&&!U.btn(U.card('PO-001'),'Reassign');

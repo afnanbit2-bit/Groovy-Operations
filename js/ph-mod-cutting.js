@@ -1010,6 +1010,150 @@ function _phkOverdueRow(r){
 }
 
 // The tab. Registered below. host is an empty element this function owns.
+/* ── WP11: flow:2 POs waiting for DATA ENTRY, shown to the cutting floor (and a compact line to managers) ──────────────────────────
+   Source = the PO Queue's one read of `pos` (phqLoadPos / phqPosSnapshot: shared, never rejects) or, for the manager Overview, the rows its own
+   read already holds. The decision is poFlowEntryList (js/po-flow.js, pure). A hold NEVER disables the button: js/po-entry.js says a hold blocks
+   make-live only and "never stops typing and never pauses the clock", so the row shows the hold and its reason and data entry stays open. */
+let _phkEntryP=null;
+function phkEntryHoldOf(id){
+  try{
+    if(typeof phMarkOf!=='function'||typeof phMarkOnHold!=='function')return null;
+    const r=phMarkOf(id);
+    if(!phMarkOnHold(r))return null;
+    return{reason:r&&r.marks&&r.marks.hold&&typeof r.marks.hold.reason==='string'?r.marks.hold.reason:''};
+  }catch(e){return null;}
+}
+function phkEntryModelOf(rows){
+  if(typeof poFlowEntryList!=='function')return null;
+  const marksRead=typeof phMarksState==='function'?phMarksState().ok===true:false;
+  const info=typeof phSettingsInfo==='function'?phSettingsInfo():{settings:null};
+  const m=poFlowEntryList(rows,{now:Date.now(),settings:info.known?info.settings:null,passes:null,holdOf:phkEntryHoldOf,marksRead:marksRead});
+  // keep the PO document beside each row so "Open" can put it in the app's own list when it is not there yet
+  const by=Object.create(null);(Array.isArray(rows)?rows:[]).forEach(function(p){if(p&&typeof p==='object')by[String(p.fbKey||p.id||'')]=p;});
+  m.rows.forEach(function(r){r.src=by[r.id]||null;});
+  return m;
+}
+// {state:'unavailable'|'loading'|'error'|'ok', model, err}. Starts the shared read when it is needed (never in a loop: a failed read is
+// not retried by a repaint, only by the Retry button).
+function phkEntryState(ctx,force){
+  if(typeof phqPosSnapshot!=='function'||typeof phqLoadPos!=='function'||typeof poFlowEntryList!=='function')return{state:'unavailable',model:null,err:''};
+  const s=phqPosSnapshot();
+  const old=s.state==='ok'&&(s.stale||Date.now()-s.at>=60000);
+  if(!_phkEntryP&&(force||s.state==='idle'||s.state==='loading'||old)){
+    _phkEntryP=Promise.resolve(phqLoadPos(!!force)).catch(function(){}).then(function(){_phkEntryP=null;try{if(ctx&&typeof ctx.repaint==='function')ctx.repaint();}catch(e){}});
+  }
+  const cur=phqPosSnapshot();
+  if(cur.rows===null)return cur.state==='error'?{state:'error',model:null,err:typeof _phqPosErrText==='function'?_phqPosErrText():''}:{state:'loading',model:null,err:''};
+  const model=phkEntryModelOf(cur.rows);
+  return{state:cur.state==='error'?'error':'ok',model:model,err:cur.state==='error'&&typeof _phqPosErrText==='function'?_phqPosErrText():''};
+}
+// Open the data-entry screen for one row. poeOpen reads the app's own PO list (allPOs), which may not hold a PO a manager made a minute ago:
+// the document this screen already read is put there first. The takeover comes down first (phqOpenPO does the same before the PO page).
+function phkEntryOpen(row){
+  if(!row)return false;
+  if(typeof window==='undefined'||typeof window.poeOpen!=='function'){
+    try{if(typeof showToast==='function')showToast(phI18nStr(phI18nD('cut.entry_unavailable')),true);}catch(e){}
+    return false;
+  }
+  try{
+    if(typeof allPOs!=='undefined'&&Array.isArray(allPOs)&&!allPOs.some(function(p){return p&&(p.fbKey===row.id||p.id===row.id);})){
+      if(row.src)allPOs.push(Object.assign({},row.src,{fbKey:row.id}));
+    }
+  }catch(e){}
+  if(typeof allPOs!=='undefined'&&Array.isArray(allPOs)&&!allPOs.some(function(p){return p&&(p.fbKey===row.id||p.id===row.id);})){
+    try{if(typeof showToast==='function')showToast(phI18nStr(phI18nD('entry.not_loaded')),true);}catch(e){}
+    return false;
+  }
+  try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}
+  try{return window.poeOpen(row.id)!==false;}catch(e){return false;}
+}
+function _phkEntryRow(r,ctx,E){
+  const li=E('li','phk-entry-row'+(r.overdue?' phk-entry-late':'')+(r.onHold?' phk-entry-hold':''));
+  li.setAttribute('data-po',r.id);li.setAttribute('data-entry-state',r.state);
+  const top=E('div','phk-entry-top');
+  top.appendChild(E('strong','phk-entry-po',r.po));
+  top.appendChild(E('span','ph-chip phk-chip phk-entry-st',phI18nD(r.state==='draft'?'entry.s_draft':'entry.s_progress')));
+  if(r.overdue){const c=E('span','ph-chip phk-chip phk-chip-bad phk-entry-od',null);c.appendChild(E('span','phk-glyph','▲ '));c.appendChild(E('span',null,phI18nD('entry.overdue')));top.appendChild(c);}
+  if(r.onHold){const c=E('span','ph-chip phk-chip phk-chip-warn phk-entry-h',null);c.appendChild(E('span','phk-glyph','⏸ '));c.appendChild(E('span',null,phI18nD('entry.hold_nowhy')));top.appendChild(c);}
+  li.appendChild(top);
+  const art=E('div','phk-entry-art');
+  art.appendChild(E('span','phk-entry-code',r.code||phI18nD('queue.no_article_code')));
+  if(r.name)art.appendChild(E('span','phk-entry-name',r.name));
+  art.appendChild(E('span','phk-entry-qty',r.qty===null?phI18nD('queue.qty_unknown'):phI18nD('queue.pcs',{n:r.qty.toLocaleString('en-US')})));
+  li.appendChild(art);
+  const meta=E('div','phk-entry-meta');
+  if(r.state==='in_progress'){
+    const when=typeof poFlowDueText==='function'?poFlowDueText(r.due):'';
+    meta.appendChild(E('span','phk-entry-due',r.overdue?phI18nD('entry.overdue'):(when?phI18nD('entry.due',{when:when}):phI18nD('entry.due_unknown'))));
+    if(r.overdue&&when)meta.appendChild(E('span','phk-entry-due2',phI18nD('entry.due',{when:when})));
+  }
+  if(r.ageDays!==null)meta.appendChild(E('span','phk-entry-age',phI18nD('entry.age',{n:r.ageDays})));
+  if(r.stale)meta.appendChild(E('span','phk-entry-stale',phI18nD('entry.stale')));
+  li.appendChild(meta);
+  if(r.onHold){
+    li.appendChild(E('p','phk-entry-holdline',r.holdReason?phI18nD('entry.hold',{why:r.holdReason}):phI18nD('entry.hold_nowhy')));
+    li.appendChild(E('p','phk-muted phk-entry-holdhelp',phI18nD('entry.hold_help')));
+  }
+  if(r.passesUnread&&r.state==='draft')li.appendChild(E('p','phk-muted phk-entry-unread',phI18nD('entry.unread')));
+  const act=E('div','phk-entry-act');
+  const pc=typeof poFlowIsPc==='function'?poFlowIsPc():false;
+  const label=ctx&&ctx.canManage?phI18nD('entry.view'):phI18nD('cut.open_entry');
+  const b=_phkBtn('ph-btn ph-btn-primary phk-btn phk-act phk-entry-open',label,function(){phkEntryOpen(r);},{'aria-label':phI18nAttr(phI18nD('entry.open_aria',{po:r.po}))});
+  if(!pc){b.setAttribute('disabled','');b.setAttribute('aria-disabled','true');}
+  act.appendChild(b);
+  if(!pc)act.appendChild(E('p','phk-muted phk-entry-pc',phI18nD('entry.pc_only')));
+  li.appendChild(act);
+  return li;
+}
+// The full section (Today's Cutting; Kashif's Overview with a lower limit). `o.limit` = rows drawn before "+N more".
+function phkEntrySection(ctx,o){
+  const opt=o||{};
+  const E=ctx&&ctx.el?ctx.el:phEl;
+  const st=phkEntryState(ctx,false);
+  if(st.state==='unavailable')return null;   // the PO Queue module (the read) or po-flow.js is not loaded: the feature is absent, not "none waiting"
+  const sec=E('section','phk-sec phk-entry');sec.setAttribute('data-entry-section','1');
+  sec.appendChild(E('h3','phk-sec-h',phI18nD('entry.title')));
+  if(st.state==='loading'){const p=E('p','phk-muted',phI18nD('entry.loading'));p.setAttribute('role','status');sec.appendChild(p);return sec;}
+  if(st.state==='error'&&!st.model){
+    sec.classList.add('phk-entry-err');
+    const p=E('p','phk-err',phI18nD('entry.error',{why:st.err||''}));p.setAttribute('role','alert');sec.appendChild(p);
+    sec.appendChild(_phkBtn('ph-btn phk-btn',phI18nD('shell.retry'),function(){phkEntryState(ctx,true);if(ctx&&ctx.repaint)ctx.repaint();}));
+    return sec;
+  }
+  const m=st.model;
+  if(st.state==='error'){const p=E('p','phk-err',phI18nD('entry.error',{why:st.err||''}));p.setAttribute('role','alert');sec.appendChild(p);}
+  const n=m.rows.length;
+  const line=E('p','phk-entry-line',phI18nD('entry.line',{po:phI18nD('cut.n_w',{n:n,w:phI18nD(n===1?'queue.w_po_one':'queue.w_po_many')}),overdue:m.overdue}));
+  line.setAttribute('data-entry-line','1');line.setAttribute('role','status');sec.appendChild(line);
+  if(!m.marksRead)sec.appendChild(E('p','phk-muted phk-entry-marks',phI18nD('entry.marks_unread')));
+  if(!n){sec.appendChild(E('p','phk-empty',phI18nD('entry.none')));return sec;}
+  const lim=typeof opt.limit==='number'?opt.limit:n;
+  const ul=E('ul','phk-entry-list');
+  m.rows.slice(0,lim).forEach(function(r){ul.appendChild(_phkEntryRow(r,ctx,E));});
+  sec.appendChild(ul);
+  if(n>lim){
+    sec.appendChild(E('p','phk-muted phk-entry-more',phI18nD('entry.more',{n:n-lim})));
+    sec.appendChild(_phkBtn('ph-btn phk-btn',phI18nD('entry.open_queue'),function(){if(typeof phGoTab==='function')phGoTab('queue');}));
+  }
+  return sec;
+}
+// The managers' compact line: a count and a link to the list, read-only. `rows` = the PO rows the caller already holds (the Overview's own read),
+// else the shared read. Nothing is drawn when nothing waits (and nothing is claimed while the POs are not read).
+function phkEntryCompact(ctx,rows){
+  const E=ctx&&ctx.el?ctx.el:phEl;
+  let m=null;
+  if(Array.isArray(rows))m=phkEntryModelOf(rows);
+  else{const st=phkEntryState(ctx,false);if(st.state==='error'&&!st.model){const p=E('p','phk-err phk-entry-compact',phI18nD('entry.error',{why:st.err||''}));p.setAttribute('role','alert');return p;}m=st.model;}
+  if(!m||!m.rows.length)return null;
+  const n=m.rows.length;
+  const box=E('div','phk-entry-compact');box.setAttribute('data-entry-compact','1');
+  const t=E('span','phk-entry-line',phI18nD('entry.line',{po:phI18nD('cut.n_w',{n:n,w:phI18nD(n===1?'queue.w_po_one':'queue.w_po_many')}),overdue:m.overdue}));
+  t.setAttribute('role','status');box.appendChild(t);
+  if(m.held)box.appendChild(E('span','ph-chip phk-chip phk-chip-warn',phI18nD('entry.n_hold',{n:m.held})));
+  box.appendChild(_phkBtn('ph-btn phk-btn',phI18nD('entry.open_queue'),function(){if(typeof phGoTab==='function')phGoTab('queue');}));
+  return box;
+}
+
 function phkRenderTab(host,ctx){
   _phkCtx=ctx;_phkCards={};
   const E=ctx.el;
@@ -1020,6 +1164,7 @@ function phkRenderTab(host,ctx){
   head.appendChild(row);
   head.appendChild(E('p','ph-blurb',today?phI18nD('cut.planned_for_line',{day:today}):phI18nD('cut.date_unreadable')));
   host.appendChild(head);
+  const _es=phkEntrySection(ctx,{});if(_es)host.appendChild(_es);   // WP11: flow:2 POs waiting for data entry, above the planned jobs (shown even when the jobs read failed)
   const jobs=ctx.get('jobs');
   if(!jobs||!jobs.ok){
     const card=E('section','ph-card ph-card-err');card.setAttribute('role','alert');

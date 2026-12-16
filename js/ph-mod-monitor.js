@@ -1073,6 +1073,8 @@ function _phmFloorOverview(host,ctx){
     c.appendChild(E('span','ph-chip ph-chip-view',chip.key?phI18nD(chip.key):chip.text));
     host.appendChild(c);
   }
+  // WP11: the flow:2 POs waiting for data entry come first (he enters their data); today's cutting jobs are the line below
+  if(typeof phkEntrySection==='function'){const es=phkEntrySection(ctx,{limit:5});if(es)host.appendChild(es);}
   const jobs=ctx.get('jobs');
   const card=E('section','ph-card phm-floor');
   if(!jobs||!jobs.ok){
@@ -1106,6 +1108,7 @@ function _phmRenderOverview(host,ctx){
   if(_phmPos.state==='error')host.appendChild(_phmPosError(ctx));
   host.appendChild(_phmTilesEl(PHM_OVERVIEW_TILES,M,host));
   host.appendChild(_phmAttentionCard(M,host,{limit:5}));
+  if(typeof phkEntryCompact==='function'&&_phmPos.state==='ok'){const ec=phkEntryCompact(ctx,_phmPos.rows);if(ec)host.appendChild(ec);}   // WP11: read-only count + link; uses this tab's own read of pos (no second read)
   host.appendChild(_phmQcCard(M,host,ctx));
   if(typeof phhOverviewCard==='function'){try{host.appendChild(phhOverviewCard(ctx));}catch(e){}}
   host.appendChild(phmRestockCard());
