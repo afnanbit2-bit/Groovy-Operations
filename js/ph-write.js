@@ -474,7 +474,13 @@ async function phSaveCutJob(poId,input,opts){
           const problem=phJobMoveProblem(prev.status,clean.status||prev.status,a.u);   // the rules' transition table, said before the round trip
           if(problem)throw _phRefuse('forbidden',problem);
           const patch=Object.assign({},clean,{rev:prev.rev+1,updatedAt:now,updatedBy:a.u});
-          if(patch.status==='complete'&&prev.status!=='complete'){patch.completedAt=now;patch.completedBy=a.u;}
+          if(patch.status==='complete'&&prev.status!=='complete'){
+            // A flow:2 PO that is not live yet is cut through data entry + make-live only; the floor cannot mark its job complete.
+            const pd=ps.data()||{};
+            if(pd.flow===2&&!(pd.stages&&pd.stages.cutting&&pd.stages.cutting.done)&&!pd.cutAt&&!(pd.cutEntry&&pd.cutEntry.committedAt))
+              throw _phRefuse('refused','PO '+poId+' is not live yet: its cut is recorded through data entry and make live, so the job cannot be marked complete here.');
+            patch.completedAt=now;patch.completedBy=a.u;
+          }
           if(patch.status==='done'){patch.doneAt=now;}
           created=false;type='cut_job_updated';
           tx.update(jref,patch);
