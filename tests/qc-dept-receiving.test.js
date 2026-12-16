@@ -172,8 +172,12 @@ async function suiteBody(mut){
     K('receive by size (no bundle): a plain size+qty lot with the note, no bundles key',L2.length===2&&L2.some(l=>l.total===3&&!l.bundles&&l.note==='loose'));
     await m.press('Receive pieces');m.setIn('qcd-rs-bundle','331');m.setIn('qcd-rs-pcs','0');await m.press('Save receipt');
     K('0 pieces refused on the sheet itself, before any writer call (message, nothing written)',/whole number of at least 1/.test(m.byId('qcd-rs-msg').textContent)&&!/Not saved/.test(m.byId('qcd-rs-msg').textContent)&&m.lots().length===2);
-    m.setIn('qcd-rs-pcs','500');await m.press('Save receipt');
-    K('a receipt beyond cut + allowance is refused by the writer and the sheet says why (nothing saved)',/Not saved/.test(m.byId('qcd-rs-msg').textContent)&&m.lots().length===2); });
+    m.setIn('qcd-rs-pcs','500');
+    // CHANGED 16 Dec 2026 (owner: "if you receive more it should not be hard"): a receipt beyond cut + tolerance is a WARNING, not a refusal.
+    const w=m.byId('qcd-rs-warn').textContent;
+    K('typing 500 pcs on bundle #331 shows the warnings (bundle row, size, PO total) with glyph + words, and says it can still be saved',/Over by \d+ pcs on bundle #331/.test(w)&&/Over by \d+ pcs on size L/.test(w)&&/Over by \d+ pcs on the PO total/.test(w)&&/beyond the tolerance/.test(w)&&/▲/.test(w)&&/can still be saved/.test(w));
+    await m.press('Save receipt');
+    K('and the receipt IS saved (500 pcs on a 70 pc PO): three lots, running total shows Over by',m.lots().length===3&&m.lots().some(l=>l.total===500)&&/Over by 448 pcs/.test(m.txt())); });
   /* 4. void */
   await SEC('section 4 (line 178)',async()=>{ const m=boot({mut});await m.open();await receive(m,'329',15);
     const vb=m.btn('Void');K('a Void button on the lot (Faizan, own lot, within 24 h)',!!vb);

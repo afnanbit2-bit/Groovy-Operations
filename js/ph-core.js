@@ -1628,7 +1628,10 @@ function phQcLotProblem(cut,recvSoFar,lotSizes,opts){
     if(have+add>cu+allow)return'QC cannot receive more than was cut: '+k+' has '+cu+' cut, '+have+' received, this lot adds '+add+' - the allowance is '+allow+'.';
   }
   if(lotTotal===0)return'Nothing was entered - enter the units received for at least one size.';
-  const tAllow=overAllowed?(totalBasis?phQcTolerance(c.total,pct).pieces:phQcAllowance(c.total,pct)):0;
+  // total basis (a new-style flow:2 PO, owner decision 16 Dec 2026): receiving MORE than was cut is never refused. The screen warns
+  // ("Over by N pcs") and the close decides: over inside the tolerance closes as Ready, over beyond it needs a manager with a reason.
+  if(totalBasis)return null;
+  const tAllow=overAllowed?phQcAllowance(c.total,pct):0;
   if(r.total+lotTotal>c.total+tAllow)return'QC cannot receive more than was cut in total: '+c.total+' cut, '+r.total+' received, this lot adds '+lotTotal+' - the allowance is '+tAllow+'.';
   return null;
 }

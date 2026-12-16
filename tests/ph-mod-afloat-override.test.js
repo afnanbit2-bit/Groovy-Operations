@@ -358,7 +358,7 @@ module.exports=async function(){
     const _cssTag=(/\/css\/main\.css\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
     // PO flow redesign Phase 2 (14 Dec 2026), a deliberate change: js/ph-i18n.js changed again (flow:2 words) and its tag moves with it, so it is READ from index.html here; the check (loaded, and no other file shares the tag) is unchanged.
     const _i18nTag=(/\/js\/ph-i18n\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
-    for(const [f,tag] of [['css/main.css',_cssTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-afloat.js','20261216mo10']])   // QC wave 2 moved the two js tags on
+    for(const [f,tag] of [['css/main.css',_cssTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-afloat.js','20261216qco1a']])   // QC wave 2 moved the two js tags on
       s.ok(f+' is loaded with ?v='+tag+' (a tag no other file uses)',IX.indexOf('/'+f+'?v='+tag+'"')>-1&&IX.split('?v='+tag+'"').length===2);
   }
 

@@ -26,7 +26,7 @@ const QCD_GROUPS=Object.freeze([
   {id:'ready',    label:'Ready to close'},
   {id:'receiving',label:'Receiving'},
   {id:'toReceive',label:'To receive'},
-  {id:'short',    label:'Short'},
+  {id:'short',    label:'Short or over'},
   {id:'closed',   label:'Closed last 7 days'}
 ]);
 const QCD_PO_RE=/^PO-\d{3,}$/;
@@ -84,16 +84,19 @@ function qcdRowOf(t){
   }else if(isClosed){
     group='closed';
     if(tot&&tot.state==='short')chip={tone:'short',glyph:'✕',text:'Closed short ('+recv+' of '+cut+')'};
+    else if(tot&&tot.diff>0&&tot.state!=='over')chip={tone:'warn',glyph:'▲',text:'Closed over: over by '+tot.diff+' pcs ('+recv+' of '+cut+')'};
+    else if(tot&&tot.state==='over')chip={tone:'warn',glyph:'▲',text:'Closed ready, over by '+tot.diff+' pcs ('+recv+' of '+cut+')'};
     else chip={tone:'ok',glyph:'✓',text:'Closed ready ('+(tot&&tot.state==='exact'?'exact':recv+' of '+cut)+')'};
   }else if(r.phase==='ready'){
     group='ready';
     if(tot&&tot.state==='exact')chip={tone:'ok',glyph:'✓',text:'Exact match: '+recv+' of '+cut};
-    else if(tot&&tot.state==='over')chip={tone:'warn',glyph:'▲',text:'Over by '+Math.max(0,recv-cut)+': '+recv+' of '+cut};
+    else if(tot&&tot.state==='over')chip={tone:'warn',glyph:'▲',text:'Over by '+Math.max(0,recv-cut)+' pcs: '+recv+' of '+cut+' (inside the tolerance)'};
     else chip={tone:'ok',glyph:'✓',text:'Within tolerance: '+recv+' of '+cut};
   }else if(r.phase==='short'){
     group='short';
-    const gap=Math.max(0,cut-recv);
-    chip={tone:'short',glyph:'✕',text:gap>0?'Short by '+gap+' (limit '+(tot?_qcdNum(tot.allow):0)+'). Owner closes.':'Sizes are off, the total is in. Owner closes.'};
+    const gap=Math.max(0,cut-recv),ov=Math.max(0,recv-cut);
+    if(ov>0)chip={tone:'warn',glyph:'▲',text:'Over by '+ov+' pcs (limit '+(tot?_qcdNum(tot.allow):0)+'). Owner closes.'};
+    else chip={tone:'short',glyph:'✕',text:gap>0?'Short by '+gap+' (limit '+(tot?_qcdNum(tot.allow):0)+'). Owner closes.':'Sizes are off, the total is in. Owner closes.'};
   }else if(r.phase==='receiving'||(r.phase==='awaiting_qc'&&started)){
     group='receiving';
     chip={tone:'recv',glyph:'●',text:'Receiving: '+Math.max(0,cut-recv)+' still to come'};
@@ -305,11 +308,30 @@ function qcdBundleTable(bundles,lots){
     if(recv===0)status={tone:'wait',glyph:'○',text:'Not received yet'};
     else if(recv===exp)status={tone:'ok',glyph:'✓',text:'Received'};
     else if(recv<exp)status={tone:'warn',glyph:'▲',text:(exp-recv)+' short'};
-    else status={tone:'warn',glyph:'▲',text:(recv-exp)+' over'};
+    else status={tone:'warn',glyph:'▲',text:'Over by '+(recv-exp)+' pcs'};
     return{id:id,size:String(b.size||''),exp:exp,recv:recv,gap:recv-exp,status:status};
   }).filter(Boolean).sort(function(a,b){const x=+a.id,y=+b.id;return isFinite(x)&&isFinite(y)&&x!==y?x-y:(a.id<b.id?-1:a.id>b.id?1:0);});
   const unknown=Object.keys(got).filter(function(k){return!seen[k];});
   return{rows:rows,loose:loose,looseLots:looseLots,unknown:unknown};
+}
+/* The over-receiving warnings for a receipt being typed (pure; never blocks). rc = the phQcReconcile result, bundleRows = qcdBundleTable rows,
+   pick = {bundle, size, pcs}. -> a list of sentences, each starting "Over by N pcs": the bundle row, the size and the PO total. */
+function qcdOverWarn(rc,bundleRows,pick){
+  const out=[];
+  const raw=pick&&pick.pcs!==undefined&&pick.pcs!==null?String(pick.pcs).trim():'';
+  if(!/^\d+$/.test(raw))return out;
+  const n=Number(raw);if(!(n>=1)||!rc||!rc.ok||!rc.verdict||!rc.verdict.total)return out;
+  let size=pick.size||'';
+  if(pick.bundle){
+    const r=(bundleRows||[]).filter(function(x){return x.id===String(pick.bundle);})[0];
+    if(r){size=r.size;const o=r.recv+n-r.exp;if(o>0)out.push('Over by '+o+' pcs on bundle #'+r.id+' (expected '+r.exp+', '+r.recv+' received so far)');}
+  }
+  if(size&&rc.verdict.sizes&&Object.prototype.hasOwnProperty.call(rc.verdict.sizes,size)){
+    const s=rc.verdict.sizes[size],o=s.recv+n-s.cut;if(o>0)out.push('Over by '+o+' pcs on size '+size+' ('+s.cut+' cut)');
+  }else if(size){out.push('Over by '+n+' pcs on size '+size+': nothing was cut in this size');}
+  const t=rc.verdict.total,o=t.recv+n-t.cut;
+  if(o>0)out.push('Over by '+o+' pcs on the PO total ('+t.cut+' cut)'+(o>t.allow?', beyond the tolerance: an owner or Mustafa will have to close it with a reason':', inside the tolerance'));
+  return out;
 }
 // the numbers of the close dialogs: {total, tol:{pieces,exact}, recv, missing, over, readyFrom}
 function qcdCloseMath(rc){
@@ -327,7 +349,8 @@ function qcdClosePlan(rc,u){
   if(rc.phase==='awaiting_qc'||rc.phase==='awaiting_cut')return{kind:'none',why:'Nothing has been received yet.'};
   if(rc.phase==='ready')return{kind:'ready',why:''};
   const mgr=typeof phCanManage==='function'&&phCanManage(_qcdWho(u))===true;
-  return mgr?{kind:'short',why:''}:{kind:'blocked',why:'Close short: ask an owner or Mustafa'};
+  const ov=rc.verdict&&rc.verdict.total&&rc.verdict.total.diff>0;
+  return mgr?{kind:'short',why:''}:{kind:'blocked',why:ov?'Close over: ask an owner or Mustafa':'Close short: ask an owner or Mustafa'};
 }
 
 /* ── loading the detail's data ── */
@@ -482,14 +505,15 @@ function _qcdTotalCard(d){
   const ch=function(tone,glyph,text){const c=_qcdEl('span','qcd-chip qcd-t-'+tone);c.appendChild(_qcdEl('span','qcd-g',glyph));c.appendChild(document.createTextNode(' '+text));chips.appendChild(c);};
   if(rc.phase==='closed')ch('ok','✓','Closed');
   else if(rc.phase==='awaiting_qc')ch('wait','○','Nothing received yet');
-  else if(rc.phase==='ready')ch('ok','✓',m.state==='exact'?'Exact match: can close as Ready':m.state==='over'?'Over by '+m.over+' (inside the allowance): can close as Ready':'Within tolerance: can close as Ready');
+  else if(rc.phase==='ready')ch(m.state==='over'?'warn':'ok',m.state==='over'?'▲':'✓',m.state==='exact'?'Exact match: can close as Ready':m.state==='over'?'Over by '+m.over+' pcs (inside the tolerance): can close as Ready':'Within tolerance: can close as Ready');
+  else if(m.over>0)ch('warn','▲','Over by '+m.over+' pcs, beyond the tolerance'+(m.tol.exact?' (exact match needed)':' (limit '+m.allow+')')+': an owner or Mustafa closes it with a reason');
   else ch('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance: short by '+m.missing+' (limit '+m.allow+')');
   const v=rc.verdict;
-  (v.order||[]).forEach(function(k){const s=v.sizes[k];if(s&&s.diff!==0&&m.totalBasis&&rc.phase!=='awaiting_qc')ch('warn','▲','Size '+k+': '+s.recv+' of '+s.cut+' (flagged, does not block)');});
+  (v.order||[]).forEach(function(k){const s=v.sizes[k];if(s&&s.diff!==0&&m.totalBasis&&rc.phase!=='awaiting_qc')ch('warn','▲','Size '+k+': '+(s.diff>0?'over by '+s.diff+' pcs, ':'')+s.recv+' of '+s.cut+' (flagged, does not block)');});
   card.appendChild(chips);
   const plan=qcdClosePlan(rc,u);
   if(plan.kind!=='none'||(a&&a.receive&&rc.phase!=='closed')){
-    const b=_qcdEl('button','qcd-btn qcd-primary qcd-closebtn',plan.kind==='ready'?'Close PO as Ready':plan.kind==='short'?'Close PO short':plan.kind==='blocked'?'Close PO':'Close PO');
+    const b=_qcdEl('button','qcd-btn qcd-primary qcd-closebtn',plan.kind==='ready'?'Close PO as Ready':plan.kind==='short'?(rc.verdict.total.diff>0?'Close PO over':'Close PO short'):plan.kind==='blocked'?'Close PO':'Close PO');
     b.type='button';b.setAttribute('data-qcd-act','close');
     if(plan.kind==='none'){b.disabled=true;b.title=plan.why;card.appendChild(b);card.appendChild(_qcdEl('div','qcd-note',plan.why));}
     else{b.addEventListener('click',function(){qcdDlgOpen({kind:'close'});});card.appendChild(b);}
@@ -567,6 +591,7 @@ function _qcdSheetEl(d){
     const r=bt.filter(function(x){return x.id===S.bundle;})[0];
     fs.style.display=S.bundle?'none':'';
     if(r&&ssel.value!==r.size){ssel.value=r.size;S.size=r.size;}
+    paintWarn();
   };
   sel.addEventListener('change',function(){
     sync();
@@ -575,12 +600,22 @@ function _qcdSheetEl(d){
   });
   [ssel,pcs,note].forEach(function(e){e.addEventListener('input',sync);e.addEventListener('change',sync);});
   fs.style.display=S.bundle?'none':'';
+  const warn=_qcdEl('div','qcd-overwarn');warn.id='qcd-rs-warn';warn.setAttribute('aria-live','polite');
+  const paintWarn=function(){
+    while(warn.firstChild)warn.removeChild(warn.firstChild);
+    qcdOverWarn(d.rc,bt,{bundle:S.bundle,size:S.bundle?'':S.size,pcs:S.pcs}).forEach(function(w){
+      const c=_qcdEl('span','qcd-chip qcd-t-warn');c.appendChild(_qcdEl('span','qcd-g','▲'));c.appendChild(document.createTextNode(' '+w));warn.appendChild(c);
+    });
+    if(warn.firstChild)warn.appendChild(_qcdEl('div','qcd-note','This is a warning: the receipt can still be saved.'));
+  };
+  sh.appendChild(warn);
   const msg=_qcdEl('div','qcd-msg'+(S.msg?' qcd-msg-err':''),S.msg||'');msg.id='qcd-rs-msg';msg.setAttribute('role','alert');sh.appendChild(msg);
   const act=_qcdEl('div','qcd-sh-act');
   const cn=_qcdEl('button','qcd-btn','Cancel');cn.type='button';cn.addEventListener('click',qcdSheetClose);
   const sv=_qcdEl('button','qcd-btn qcd-primary','Save receipt');sv.type='button';sv.id='qcd-rs-save';sv.disabled=!!_qcd.busy['lot:'+_qcd.detail];
   sv.addEventListener('click',function(){sync();qcdReceiveSave(sv);});
   act.appendChild(cn);act.appendChild(sv);sh.appendChild(act);
+  paintWarn();
   back.appendChild(sh);
   return back;
 }
@@ -663,37 +698,39 @@ function _qcdDlgEl(d){
       else rows.push([m.pct+'% of '+m.total,String(Math.round(m.total*m.pct)/100)],['Tolerance (rounded to nearest, half up)',m.allow+(m.allow===1?' pc':' pcs')]);
       rows.push(['Received',m.recv+' pcs'],[m.over>0?'Over':'Missing',(m.over>0?m.over:m.missing)+(Math.max(m.over,m.missing)===1?' pc':' pcs')]);
       dl.appendChild(math(rows));
-      dl.appendChild(chip('ok','✓',m.state==='exact'?'Exact match':m.over>0?'Over, inside the allowance':'Within tolerance'));
+      dl.appendChild(chip(m.over>0?'warn':'ok',m.over>0?'▲':'✓',m.state==='exact'?'Exact match':m.over>0?'Over by '+m.over+' pcs, inside the tolerance':'Within tolerance'));
       const fl=(d.rc.verdict.order||[]).filter(function(k){return d.rc.verdict.sizes[k].diff!==0;});
       if(fl.length&&m.totalBasis)dl.appendChild(_qcdEl('p','qcd-note','Per-size gap on '+fl.map(function(k){return k+' ('+Math.abs(d.rc.verdict.sizes[k].diff)+(Math.abs(d.rc.verdict.sizes[k].diff)===1?' piece':' pieces')+')';}).join(', ')+' is flagged but does not block.'));
       dl.appendChild(msg);
       acts.appendChild(cancel());acts.appendChild(go('Close as Ready',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
     }else if(plan.kind==='short'){
-      dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+' short'));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
+      const over=m.over>0;
+      dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+(over?' over':' short')));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
       const rows=[['PO total',m.total+' pcs']];
       rows.push(m.tol.exact?['Rule','under 40 units: exact match']:['Tolerance ('+m.pct+'%)',m.allow+(m.allow===1?' pc':' pcs')]);
-      rows.push(['Received',m.recv+' pcs'],['Short by',m.missing+' pcs'+(m.tol.exact?'':' (limit '+m.allow+')')]);
+      rows.push(['Received',m.recv+' pcs'],over?['Over by',m.over+' pcs'+(m.tol.exact?'':' (limit '+m.allow+')')]:['Short by',m.missing+' pcs'+(m.tol.exact?'':' (limit '+m.allow+')')]);
       dl.appendChild(math(rows));
-      dl.appendChild(chip('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance'));
-      dl.appendChild(field('Reason (required)','Why will the rest never arrive?','reason',true));
+      dl.appendChild(over?chip('warn','▲','Over by '+m.over+' pcs, beyond the tolerance'):chip('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance'));
+      dl.appendChild(field('Reason (required)',over?'Why were more pieces received than were cut?':'Why will the rest never arrive?','reason',true));
       const cf=_qcdEl('label','qcd-fld');cf.appendChild(_qcdEl('span','qcd-lab','Cause'));
       const cs=_qcdEl('select','qcd-in');cs.id='qcd-dlg-cause';
       const c0=_qcdEl('option','','Choose a cause…');c0.value='';cs.appendChild(c0);
       (typeof PHQC_CLOSE_CAUSES!=='undefined'?PHQC_CLOSE_CAUSES:['other']).forEach(function(c){const o=_qcdEl('option','',QCD_CLOSE_CAUSE_LABELS[c]||c);o.value=c;if(D.cause===c)o.selected=true;cs.appendChild(o);});
       cs.addEventListener('change',function(){D.cause=cs.value;});cf.appendChild(cs);dl.appendChild(cf);
-      dl.appendChild(_qcdEl('p','qcd-note','Only owners (Afnan, Ammar) and Mustafa can close short.'));
+      dl.appendChild(_qcdEl('p','qcd-note',over?'Only owners (Afnan, Ammar) and Mustafa can close a PO that is over beyond the tolerance.':'Only owners (Afnan, Ammar) and Mustafa can close short.'));
       dl.appendChild(msg);
-      acts.appendChild(cancel());acts.appendChild(go('Close short',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
+      acts.appendChild(cancel());acts.appendChild(go(over?'Close over':'Close short',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
     }else{
       dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id));dl.appendChild(_qcdEl('div','qcd-d-sub',name+' · '+m.total+' pcs'));
       const rows=[['PO total',m.total+' pcs']];
       rows.push(m.tol.exact?['Rule','under 40 units: exact match']:['Tolerance ('+m.pct+'%)',m.allow+(m.allow===1?' pc':' pcs')]);
-      rows.push(['Tolerance',(m.tol.exact?0:m.allow)+' pcs'],['Received',m.recv+' pcs'],['Missing',m.missing+(m.missing===1?' pc':' pcs')]);
+      const ov=m.over>0;
+      rows.push(['Tolerance',(m.tol.exact?0:m.allow)+' pcs'],['Received',m.recv+' pcs'],ov?['Over by',m.over+(m.over===1?' pc':' pcs')]:['Missing',m.missing+(m.missing===1?' pc':' pcs')]);
       dl.appendChild(math(rows));
-      dl.appendChild(chip('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance: short by '+m.missing));
-      dl.appendChild(_qcdEl('p','qcd-note',m.tol.exact?'Receive the last piece, or an owner / Mustafa closes it short with a reason.':'Receive the rest, or an owner / Mustafa closes it short with a reason.'));
+      dl.appendChild(ov?chip('warn','▲','Over by '+m.over+' pcs, beyond the tolerance'):chip('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance: short by '+m.missing));
+      dl.appendChild(_qcdEl('p','qcd-note',ov?'This PO is over beyond the tolerance. An owner or Mustafa closes it with a reason.':m.tol.exact?'Receive the last piece, or an owner / Mustafa closes it short with a reason.':'Receive the rest, or an owner / Mustafa closes it short with a reason.'));
       acts.appendChild(cancel('Back'));
-      const nb=_qcdEl('button','qcd-btn qcd-ghost',m.tol.exact?'Close as Ready (not allowed)':'Close short: ask an owner or Mustafa');nb.type='button';nb.disabled=true;nb.id='qcd-dlg-blocked';acts.appendChild(nb);dl.appendChild(acts);
+      const nb=_qcdEl('button','qcd-btn qcd-ghost',ov?'Close over: ask an owner or Mustafa':m.tol.exact?'Close as Ready (not allowed)':'Close short: ask an owner or Mustafa');nb.type='button';nb.disabled=true;nb.id='qcd-dlg-blocked';acts.appendChild(nb);dl.appendChild(acts);
     }
   }else if(D.kind==='void'){
     const lot=d.lots.filter(function(l){return(l.id||l.fbKey)===D.lotId;})[0];

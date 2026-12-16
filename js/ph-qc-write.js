@@ -332,7 +332,7 @@ async function phQcClose(poId,opts){
         if(rc.phase==='ready'){action='close';}
         else if(rc.phase==='receiving'||rc.phase==='short'){
           action='close_short';
-          if(!phCanManage(a.u))throw _phRefuse('forbidden',rc.phase==='short'?'PO '+poId+' is outside the tolerance (2 % of the total, none under 40 units on a new-style PO; 2 % per size on an older one). Only a manager (Afnan, Ammar or Mustafa) can close it, with a reason.':'PO '+poId+' has not received its cut yet. Only a manager (Afnan, Ammar or Mustafa) can close it now, with a reason.');
+          if(!phCanManage(a.u))throw _phRefuse('forbidden',rc.phase==='short'?'PO '+poId+' is outside the tolerance, short or over (2 % of the total, none under 40 units on a new-style PO; 2 % per size on an older one). Only a manager (Afnan, Ammar or Mustafa) can close it, with a reason.':'PO '+poId+' has not received its cut yet. Only a manager (Afnan, Ammar or Mustafa) can close it now, with a reason.');
         }else if(rc.phase==='awaiting_qc')throw _phRefuse('refused','Nothing has been received at QC on '+poId+' yet, so it cannot be closed.');
         else throw _phRefuse('refused','PO '+poId+' cannot be closed now ('+rc.phase+').');
         const reason=_phStr(o.reason,500);

@@ -141,6 +141,31 @@ async function main(){
     if(vi<0)throw new Error('no void commit');
     await assertSucceeds(run(sc.commits[vi],PEOPLE.afnan,PEOPLE.afnan));
     await assertFails(run(sc.commits[vi],PEOPLE.faizan,PEOPLE.afnan));});
+  console.log('OVER-receiving (16 Dec 2026): a lot above the cut is not refused by the rules; the close is judged as before');
+  // 70 cut; 71 received (inside the 1 pc tolerance): a plain close; 75 received (beyond): only a manager, with a reason
+  const mkOver=async(w,extra,close)=>scenario(PEOPLE[w],async(call,fk)=>{
+    const out=[];
+    out.push(await lot(call,0,'329','M',15,0));out.push(await lot(call,0,'330','M',19,1));out.push(await lot(call,0,'331','L',18,2));out.push(await lot(call,0,'332','L',18,3));
+    out.push(await lot(call,0,'329','M',extra,4));
+    out.push(await call('phQcClose("'+PO+'",{expectedRev:5'+close+'})'));
+    return out.filter(r=>!r||r.ok!==true);
+  });
+  const ov1={};
+  for(const w of ['faizan','mustafa','afnan']){
+    const sc=await mkOver(w,1,'');ov1[w]=sc;
+    await t(w+': 71 of 70 ran clean through the writers',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));});
+    for(let i=0;i<sc.commits.length;i++)await t(w+': over-by-1 commit '+(i+1)+' accepted (the over lot is commit 5, the ready close commit 6)',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
+  }
+  for(const w of ['haris','arfat','uzaib','qa'])
+    await t(w+': the over-lot commit refused (identity rewritten)',async()=>{await assertFails(run(ov1.faizan.commits[4],PEOPLE[w],PEOPLE.faizan));});
+  const ov5={};
+  for(const w of ['mustafa','afnan','ammar']){
+    const sc=await mkOver(w,5,',reason:"bundle 329 counted twice by cutting",cause:"cutting_miscount"');ov5[w]=sc;
+    await t(w+': 75 of 70 ran clean through the writers (a manager close with reason and cause)',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));});
+    for(let i=0;i<sc.commits.length;i++)await t(w+': over-by-5 commit '+(i+1)+' accepted (lot 5 is over the tolerance, commit 6 the over close)',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
+  }
+  for(const w of ['faizan','haris','arfat','uzaib'])
+    await t(w+' cannot close an over-beyond-tolerance PO (the same commit, identity rewritten)',async()=>{await assertFails(run(ov5.afnan.commits[5],PEOPLE[w],PEOPLE.afnan));});
   await env.cleanup();
   console.log('\n'+pass+' passed, '+fail+' failed');
   process.exit(fail?1:0);
