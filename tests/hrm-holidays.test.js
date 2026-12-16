@@ -351,7 +351,7 @@ module.exports=async function(){
     // the approval screen words
     const hv=await O.F.hovtRows({byEmp:rr.byEmp},[e1],{});
     s.ok('the approval list carries the holiday day, labelled Holiday work',hv.length===1&&hv[0].x.k==='holiday'&&/Holiday work/.test(O.app.run('HOVT_KIND_TEXT.holiday')));
-    s.ok('the overtime card says Sunday or public holiday waits for approval',/any Sunday or public holiday/.test(O.F.hovtStatusText(SH.hshiftPolicy(OT))));
+    s.ok('the overtime card says every day with overtime waits for approval (a holiday too)',/every day with overtime waits for approval/.test(O.F.hovtStatusText(SH.hshiftPolicy(OT)))&&!/by itself/.test(O.F.hovtStatusText(SH.hshiftPolicy(OT))));
   }
 
   // ═══════════════ 8. THE SWITCH EQUALS THE PHASE 3 CODE ═══════════════
