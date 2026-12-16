@@ -2310,6 +2310,7 @@ const _PO_DENSITIES = [
   { rowH: 18, hdrH: 22, gap: 6,  kvMin: 22, imgH: 190, remH: 15, signH: 24 },
   { rowH: 16, hdrH: 20, gap: 4,  kvMin: 20, imgH: 160, remH: 14, signH: 22 }
 ];
+const _PO_DENSITY_F2_TIGHT = { rowH: 14, hdrH: 18, gap: 3, kvMin: 18, imgH: 140, remH: 12, signH: 20 };
 
 /* Sizes row of the PO: each size with its quantity and ratio, e.g.
    S 100(1)  M 200(2). Returns null (print the plain sizes string) when the
@@ -2355,8 +2356,45 @@ function _poCutData(c) {
     sizeText: sizes.map(function (x) { return x.k + ' ' + x.q; }).join('   '),
     bundleLines: bundleLines,
     bundleNote: bl.length ? '' : (c.bundlesUnavailable ? 'Bundles unavailable - the bundle list could not be read. Quantities above are the cut recorded on the PO.' : 'No bundles on file for this cut.'),
-    fabricNote: c.fabricUsed ? 'Fabric used: ' + String(c.fabricUsed) : ''
+    fabricNote: c.fabricUsed ? 'Fabric used: ' + String(c.fabricUsed) : '',
+    f2: c.flow2 === true ? _poF2Data(c, bl, sizes) : null
   };
+}
+/* Printed PO for a LIVE new-style PO (only when data.cut.flow2 === true; anything else is drawn exactly as before).
+   Pure. Missing values stay '' / null and the renderer prints a visible dash for them, never an invented value. */
+const _PO_F2_SIZE_LABELS = { XXXS: 'XXX-Small', XXS: 'XX-Small', XS: 'X-Small', S: 'Small', M: 'Medium', L: 'Large', XL: 'X-Large', '2XL': '2X-Large' };
+function _poF2SizeLabel(k) { return _PO_F2_SIZE_LABELS[k] || String(k); }
+function _poF2Data(c, bl, sizes) {
+  const num = function (v) { const n = Number(v); return isFinite(n) ? n : null; };
+  const ordered = c.ordered == null || c.ordered === '' ? null : num(c.ordered);
+  const total = sizes.reduce(function (a, x) { return a + x.q; }, 0);
+  let variance = null;
+  if (ordered != null && ordered > 0) {
+    const d = total - ordered;
+    const pct = Math.round(d / ordered * 1000) / 10;
+    variance = { ordered: ordered, cut: total, delta: d, pct: pct, word: d === 0 ? 'EXACT' : (d < 0 ? 'UNDER' : 'OVER') };
+  }
+  const rolls = (Array.isArray(c.rolls) ? c.rolls : []).filter(function (r) { return r && r.code; }).map(function (r) { return { code: String(r.code), w: num(r.w) }; });
+  // bundles grouped by size, in bundle-number order; a size with no bundle on file keeps its cut quantity
+  const bySize = {};
+  bl.forEach(function (b) { const k = String(b.size == null ? '' : b.size).trim().toUpperCase(); (bySize[k] = bySize[k] || []).push({ no: b.no, units: num(b.units) }); });
+  const tableRows = sizes.map(function (x) {
+    const list = bySize[String(x.k).toUpperCase()] || [];
+    const sum = list.reduce(function (a, b) { return a + (b.units || 0); }, 0);
+    return { label: _poF2SizeLabel(x.k), parts: list.map(function (b) { return (b.units != null ? b.units : '?') + ' pcs (#' + b.no + ')'; }), total: list.length ? sum : x.q };
+  });
+  return {
+    master: String(c.master || ''), cutDay: String(c.cutDay || ''), gpId: String(c.gpId || ''),
+    variance: variance, weightText: String(c.weightText || ''), unit: String(c.unit || ''),
+    rolls: rolls, rollTotal: num(c.rollTotal), tableRows: bl.length ? tableRows : null,
+    tableTotal: tableRows.reduce(function (a, r) { return a + r.total; }, 0)
+  };
+}
+function _poF2DayText(d) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || ''));
+  if (!m) return '';
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1];
+  return mon ? Number(m[3]) + ' ' + mon + ' ' + m[1] : '';
 }
 
 function _renderPO(doc, data) {
@@ -2410,17 +2448,20 @@ function _renderPO(doc, data) {
     const imgW = 200, imgGap = 12;
     const gridW = im ? (W - imgW - imgGap) : W;
     const halfW = gridW / 2;
+    const f2 = cut && cut.f2 ? cut.f2 : null;
     const ratio = cut ? '' : (data.ratio || '');
     const cell = function (label, value, o) { return Object.assign({ label: label, value: value == null ? '' : String(value) }, o || {}); };
     const rows = [
       [cell(_PO_INFO_LABELS.poNumber, data.poNumber || data.id), cell(_PO_INFO_LABELS.issuedBy, data.issuedBy)],
       [cell(_PO_INFO_LABELS.pattern, data.pattern)],
       [cell(_PO_INFO_LABELS.articleName, data.articleName)],
-      [cell(_PO_INFO_LABELS.articleCode, data.articleCode), cell(_PO_INFO_LABELS.fabricCode, data.fabricCode)],
+      [cell(_PO_INFO_LABELS.articleCode, data.articleCode), cell(_PO_INFO_LABELS.fabricCode, data.fabricCode, data.fabricCodeDerived === true && f2 ? { typed: true } : null)],
       [cell(_PO_INFO_LABELS.fabricName, data.fabricName)],
       cut ? [cell(_PO_INFO_LABELS.sizesCut, cut.sizeText)] : [cell(_PO_INFO_LABELS.sizes, data.sizes, { sizesRatio: ratio })],
-      [cell(cut ? _PO_INFO_LABELS.totalQtyCut : _PO_INFO_LABELS.totalQty, cut ? String(cut.total) : data.totalQty, { red: true, box: true }), cell(_PO_INFO_LABELS.ratio, ratio, { red: true, box: true })],
-      [cell(_PO_INFO_LABELS.totalWeight, data.totalWeight, { red: true, box: true }), cell(_PO_INFO_LABELS.avgPerUnit, data.avgPerUnit, { red: true, box: true })]
+      [cell(cut ? _PO_INFO_LABELS.totalQtyCut : _PO_INFO_LABELS.totalQty, cut ? String(cut.total) : data.totalQty, { red: true, box: true }),
+        f2 ? cell('Variance', f2.variance ? 'Ordered ' + f2.variance.ordered + ' \u00b7 Cut ' + f2.variance.cut + '\n' + (f2.variance.delta > 0 ? '+' : '') + f2.variance.delta + ' (' + (f2.variance.pct > 0 ? '+' : '') + f2.variance.pct + '%) ' + f2.variance.word : '-', { red: true, box: true })
+           : cell(_PO_INFO_LABELS.ratio, ratio, { red: true, box: true })],
+      [cell(f2 ? 'Total Weight (fabric used)' : _PO_INFO_LABELS.totalWeight, f2 ? (f2.weightText || '-') : data.totalWeight, { red: true, box: true }), cell(_PO_INFO_LABELS.avgPerUnit, data.avgPerUnit, { red: true, box: true })]
     ];
     // lay out every cell: wrapped label + value lines at the largest font that fits
     rows.forEach(function (row) {
@@ -2434,7 +2475,7 @@ function _renderPO(doc, data) {
         [9, 8, 7.5].forEach(function (f) {
           if (lines.length > 2) { fs = f; lines = wrap(c.value, valW, fs, c.red ? 'bold' : 'normal'); }
         });
-        c.segs = lines.map(function (t) { return [{ t: t, red: !!c.red }]; });
+        c.segs = lines.map(function (t) { return [{ t: t, red: !!c.red, typed: !!c.typed }]; });
         if (c.sizesRatio !== undefined) {
           const tk = _poSizeTokens(data.sizes, c.sizesRatio, data.totalQty);
           if (tk) {
@@ -2485,7 +2526,7 @@ function _renderPO(doc, data) {
             c.segs.forEach(function (line, i) {
               let tx = cx + c.labW + 4;
               line.forEach(function (sg) {
-                _setFont(doc, PRINT_FONTS.bodyRegular, (sg.red || sg.bold) ? 'bold' : 'normal', c.fs, sg.red ? PRINT_COLORS.red : PRINT_COLORS.text);
+                _setFont(doc, PRINT_FONTS.bodyRegular, (sg.red || sg.bold || sg.typed) ? 'bold' : 'normal', c.fs, sg.red ? PRINT_COLORS.red : (sg.typed ? _JOB_TYPED_INK : PRINT_COLORS.text));
                 doc.text(sg.t, tx, vt + c.fs * 0.9 + i * lh);
                 tx += doc.getTextWidth(sg.t);
               });
@@ -2510,7 +2551,109 @@ function _renderPO(doc, data) {
 
   // WP6: the recorded cut, typed (sizes, bundles, fabric used). Its own measured block, so the
   // two-page planner and the "a block is never split" rule apply to it like any other.
+  // flow:2 only: width-clipped text (never overflows its cell)
+  const fitTxt = function (t, w, fs, style) {
+    t = String(t == null ? '' : t);
+    _setFont(doc, PRINT_FONTS.bodyRegular, style || 'normal', fs, PRINT_COLORS.text);
+    if (doc.getTextWidth(t) <= w) return t;
+    while (t.length > 1 && doc.getTextWidth(t + '\u2026') > w) t = t.slice(0, -1);
+    return t + '\u2026';
+  };
+  const cutBlockF2 = function (d) {
+    const f2 = cut.f2;
+    const rolls = f2.rolls, hasRolls = rolls.length > 0;
+    const rollW = hasRolls ? Math.round(W * 0.46) : 0;
+    const leftW = hasRolls ? W - rollW - 12 : W - 12;
+    const lines = [];
+    cut.bundleLines.forEach(function (t) { wrap(t, leftW, 8, 'normal').forEach(function (ln) { lines.push(ln); }); });
+    const shown = lines.slice(0, 6);
+    const more = lines.length - shown.length;
+    if (more > 0) shown.push('+ ' + more + ' more line' + (more === 1 ? '' : 's') + ' of bundles (see the PO in the app)');
+    const extra = [];
+    if (cut.bundleNote) wrap(cut.bundleNote, leftW, 8, 'normal').forEach(function (ln) { extra.push(ln); });
+    if (cut.fabricNote) wrap(cut.fabricNote, leftW, 8, 'normal').forEach(function (ln) { extra.push(ln); });
+    const leftRows = shown.concat(extra);
+    const MAXR = 8, rr = rolls.slice(0, MAXR), hidden = rolls.length - rr.length;
+    const rh = 11.5;
+    const rollRows = hasRolls ? rr.length + 2 + (hidden > 0 ? 1 : 0) : 0;   // head + rolls + (more) + total
+    const bandH = 20, cellH = d.rowH + 4, stripH = 20;
+    const lowerH = Math.max(leftRows.length * 10.5, rollRows * rh);
+    const h = d.gap + bandH + cellH * 2 + 6 + stripH + 8 + lowerH + 6;
+    return {
+      h: h,
+      draw: function (y) {
+        let yy = y + d.gap;
+        fill(shadeL); redLine(LW);
+        doc.rect(L, yy, W, bandH, 'FD');
+        _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.subsectionTitle, PRINT_COLORS.text);
+        doc.text('ACTUAL CUT - RECORDED IN THE SYSTEM' + (cut.by ? ' BY ' + String(cut.by).toUpperCase() : ''), L + 8, yy + 14);
+        yy += bandH;
+        const n = cut.sizes.length + 1, cw = W / n;
+        cut.sizes.concat([{ k: 'TOTAL', q: cut.total }]).forEach(function (c, i) {
+          const x = L + i * cw, isT = c.k === 'TOTAL';
+          fill(shade); darkLine(LW_ROW);
+          doc.rect(x, yy, cw, cellH, 'FD');
+          doc.rect(x, yy + cellH, cw, cellH, 'S');
+          if (isT) { redLine(LW_BOX); doc.rect(x, yy, cw, cellH * 2, 'S'); }
+          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 9, PRINT_COLORS.text);
+          doc.text(String(c.k), x + cw / 2, yy + cellH / 2 + 3, { align: 'center' });
+          doc.text(String(c.q), x + cw / 2, yy + cellH * 1.5 + 3, { align: 'center' });
+        });
+        yy += cellH * 2 + 6;
+        // info strip: cutting master | cut date | gate pass (typed values, a dash when the PO does not carry one)
+        const pairs = [['Cutting master', f2.master || '-', 0.38], ['Cut date', _poF2DayText(f2.cutDay) || '-', 0.34], ['Gate pass', f2.gpId || '-', 0.28]];
+        let sx = L;
+        pairs.forEach(function (pr) {
+          const pw = W * pr[2], labW = 66;
+          fill(shadeL); darkLine(LW_ROW);
+          doc.rect(sx, yy, labW, stripH, 'FD'); doc.rect(sx + labW, yy, pw - labW, stripH, 'S');
+          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 8, PRINT_COLORS.text);
+          doc.text(fitTxt(pr[0], labW - 6, 8, 'bold'), sx + 4, yy + 13);
+          const v = fitTxt(pr[1], pw - labW - 10, 9.5, 'bold');
+          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 9.5, pr[1] === '-' ? PRINT_COLORS.text : _JOB_TYPED_INK);
+          doc.text(v, sx + labW + 5, yy + 13);
+          sx += pw;
+        });
+        yy += stripH + 8;
+        _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.text);
+        leftRows.forEach(function (t, i) { doc.text(String(t), L + 4, yy + 8 + i * 10.5); });
+        if (hasRolls) {
+          const rx = L + W - rollW, c1 = rollW * 0.64;
+          let ry = yy;
+          const unit = f2.unit ? ' ' + f2.unit : '';
+          fill(shade); darkLine(LW_ROW);
+          doc.rect(rx, ry, c1, rh, 'FD'); doc.rect(rx + c1, ry, rollW - c1, rh, 'FD');
+          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 8, PRINT_COLORS.text);
+          doc.text('Roll code', rx + 4, ry + 8.5); doc.text('Weight used', rx + c1 + 4, ry + 8.5);
+          ry += rh;
+          rr.forEach(function (r) {
+            darkLine(LW_ROW);
+            doc.rect(rx, ry, c1, rh, 'S'); doc.rect(rx + c1, ry, rollW - c1, rh, 'S');
+            const rc = fitTxt(r.code, c1 - 8, 8, 'bold');
+            _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 8, _JOB_TYPED_INK);
+            doc.text(rc, rx + 4, ry + 8.5);
+            doc.text(r.w != null ? r.w + unit : '-', rx + c1 + 4, ry + 8.5);
+            ry += rh;
+          });
+          if (hidden > 0) {
+            darkLine(LW_ROW);
+            doc.rect(rx, ry, rollW, rh, 'S');
+            const mt = fitTxt('+ ' + hidden + ' more roll' + (hidden === 1 ? '' : 's') + (f2.gpId ? ' (see gate pass ' + f2.gpId + ')' : ' (see the gate pass)'), rollW - 8, 8, 'normal');
+            _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.text);
+            doc.text(mt, rx + 4, ry + 8.5);
+            ry += rh;
+          }
+          darkLine(LW_ROW);
+          doc.rect(rx, ry, c1, rh, 'S'); doc.rect(rx + c1, ry, rollW - c1, rh, 'S');
+          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 8, PRINT_COLORS.text);
+          doc.text('Total', rx + 4, ry + 8.5);
+          doc.text(f2.rollTotal != null ? f2.rollTotal + unit : '-', rx + c1 + 4, ry + 8.5);
+        }
+      }
+    };
+  };
   const cutBlock = function (d) {
+    if (cut.f2) return cutBlockF2(d);
     const lines = [];
     cut.bundleLines.forEach(function (t) { wrap(t, W - 12, 8, 'normal').forEach(function (ln) { lines.push(ln); }); });
     const shown = lines.slice(0, 6);
@@ -2556,7 +2699,14 @@ function _renderPO(doc, data) {
     const st = _PO_STATIONS[key];
     const bandH = 38;
     const rowsN = cols.rows || SIZE_ROWS.length;
-    const bodyH = d.hdrH + rowsN * d.rowH + (d.rowH + 2);
+    // flow:2 pre-filled table: one row per size cut; a row grows (3 lines at most) to hold its bundle list
+    const fr = cols.f2fill ? cols.f2fill.rows.map(function (r) {
+      const txt = r.parts.length ? r.parts.join(', ') : '-';
+      let ls = wrap(txt, cols[1].w - 10, 9, 'bold');
+      if (ls.length > 3) { ls = ls.slice(0, 3); ls[2] = fitTxt(ls[2], cols[1].w - 52, 9, 'bold') + ' + more'; }
+      return { label: r.label, lines: ls, total: r.total, h: Math.max(d.rowH, ls.length * 10.5 + 7) };
+    }) : null;
+    const bodyH = d.hdrH + (fr ? fr.reduce(function (a, r) { return a + r.h; }, 0) : rowsN * d.rowH) + (d.rowH + 2);
     let h = d.gap + bandH + 4 + bodyH;
     const ops = [];
     extras.forEach(function (x) {
@@ -2603,19 +2753,28 @@ function _renderPO(doc, data) {
         });
         yy += d.hdrH;
         const body = cols.rowLabels || [];
-        for (let r = 0; r < rowsN; r++) {
+        for (let r = 0; r < (fr ? fr.length : rowsN); r++) {
+          const rowH = fr ? fr[r].h : d.rowH;
           cx = L;
           cols.forEach(function (c, i) {
-            if (cols.shadeFirst && i === 0) { fill(shadeL); doc.rect(cx, yy, c.w, d.rowH, 'F'); }
+            if (cols.shadeFirst && i === 0) { fill(shadeL); doc.rect(cx, yy, c.w, rowH, 'F'); }
             darkLine(LW_ROW);
-            doc.rect(cx, yy, c.w, d.rowH, 'S');
-            if (i === 0 && body[r]) {
+            doc.rect(cx, yy, c.w, rowH, 'S');
+            if (i === 0 && (fr ? fr[r].label : body[r])) {
               _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
-              doc.text(String(body[r]), cx + 5, yy + d.rowH / 2 + 3.5, { maxWidth: c.w - 8 });
+              doc.text(String(fr ? fr[r].label : body[r]), cx + 5, yy + rowH / 2 + 3.5, { maxWidth: c.w - 8 });
+            }
+            if (fr && i === 1) {
+              _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 9, _JOB_TYPED_INK);
+              fr[r].lines.forEach(function (ln, k) { doc.text(ln, cx + 5, yy + 11 + k * 10.5); });
+            }
+            if (fr && i === 2) {
+              _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 9.5, _JOB_TYPED_INK);
+              doc.text(String(fr[r].total), cx + 5, yy + rowH / 2 + 3.5);
             }
             cx += c.w;
           });
-          yy += d.rowH;
+          yy += rowH;
         }
         // TOTAL row — columns nobody sums are shaded out, the whole row boxed
         const th = d.rowH + 2;
@@ -2628,6 +2787,10 @@ function _renderPO(doc, data) {
         });
         _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.body, PRINT_COLORS.text);
         doc.text(_PO_STATION_WORDS.total, L + 5, yy + th / 2 + 4);
+        if (fr) {
+          _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', 10, _JOB_TYPED_INK);
+          doc.text(String(cols.f2fill.total), L + cols[0].w + cols[1].w + 5, yy + th / 2 + 4);
+        }
         redLine(LW_BOX);
         doc.rect(L, yy, totalW, th, 'S');
         yy += th;
@@ -2678,9 +2841,15 @@ function _renderPO(doc, data) {
   const build = function (d) {
     const blocks = [infoBlock(d)];
     if (cut) blocks.push(cutBlock(d));
-    blocks.push(stationBlock('cutting', cols3(), [1, 2], ['sign'], d));
+    const f2t = cut && cut.f2 && cut.f2.tableRows ? cut.f2 : null;
+    const cutCols = cols3(), bunCols = cols3();
+    if (f2t) {
+      cutCols.f2fill = { rows: f2t.tableRows, total: f2t.tableTotal }; cutCols.rows = f2t.tableRows.length;
+      bunCols.rowLabels = f2t.tableRows.map(function (r) { return r.label; }); bunCols.rows = f2t.tableRows.length;
+    }
+    blocks.push(stationBlock('cutting', cutCols, [1, 2], ['sign'], d));
     blocks.push(stationBlock('qc', colsQc(), [1, 2, 3], ['remarks'], d));
-    blocks.push(stationBlock('bundling', cols3(), [1, 2], ['sign'], d));
+    blocks.push(stationBlock('bundling', bunCols, [1, 2], ['sign'], d));
     blocks.push(stationBlock('stitching', colsStitch(), [2, 3], ['sign', 'remarks'], d));
     blocks.push(stationBlock('washing', colsWash(), [1, 3], ['remarks', 'sign'], d));
     return blocks;
@@ -2696,8 +2865,11 @@ function _renderPO(doc, data) {
 
   // Plan: the most comfortable density whose page flow fits two pages.
   let plan = null, last = null;
-  for (let i = 0; i < _PO_DENSITIES.length; i++) {
-    last = build(_PO_DENSITIES[i]);
+  // flow:2 live print only: its pre-filled tables can have up to eight rows, so one tighter density is allowed after the four
+  // legacy ones (a legacy page never sees it: its plan loop is exactly the four densities it always had)
+  const densities = cut && cut.f2 ? _PO_DENSITIES.concat([_PO_DENSITY_F2_TIGHT]) : _PO_DENSITIES;
+  for (let i = 0; i < densities.length; i++) {
+    last = build(densities[i]);
     if (pagesFor(last) <= 2) { plan = last; break; }
   }
   if (!plan) {
