@@ -239,9 +239,11 @@ service cloud.firestore {
         && request.resource.data.get('cutEntry', {}).get('committedBy', '') == 'uzaib'
         && request.resource.data.get('liveBy', '') == 'uzaib'
         && request.resource.data.get('liveAt', null) is number
-        // QC Department Phase 0: make-live now sends the PO straight to 'qc'; 'bundling' stays allowed TRANSITIONALLY for an
-        // older cached client. A later phase tightens this to 'qc' only.
-        && request.resource.data.get('currentStage', '') in ['bundling', 'qc']
+        // QC Department Phase 5: make-live lands the PO straight at 'qc' and nowhere else (js/po-entry.js poeMakeLive passes
+        // nextStage:'qc'). Phase 0 also accepted 'bundling' for an older cached client; that is gone. A made-live PO that is
+        // ALREADY stored at 'bundling' (made live before Phase 1) is not judged here (this clause needs !pofIsLive): its heal to
+        // 'qc' by the QC people goes through pofGeneralOk.
+        && request.resource.data.get('currentStage', '') == 'qc'
         && pofAff().hasOnly(pofCutKeys().concat(['cutEntry','cutOverride']))
         && request.resource.data.cutEntry.diff(resource.data.cutEntry).affectedKeys().hasOnly(['committedAt','committedBy','passId','committedRev'])
         && request.resource.data.get('stages', {}).diff(resource.data.get('stages', {})).affectedKeys().hasOnly(['cutting']);

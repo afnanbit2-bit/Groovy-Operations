@@ -1087,14 +1087,14 @@ async function t(name,fn){
     await reset();await assertFails(setDoc(doc(as(AFNAN),'pos',QPO),Object.assign({id:QPO,flow:2,poStatus:'reserved',qty:100},{qcStartedAt:NOW})));});
   await t('QC dept: the classic QC stamps on a LEGACY PO are unchanged (any signed-in classic writer, as before)',async()=>{await reset();await qSeedPo();
     await assertSucceeds(updateDoc(doc(as(FAIZAN),'pos',QPO),{qcReconClosedAt:NOW,qcReconClosedBy:'faizan'}));});
-  // make-live may land at qc (and, transitionally, at bundling)
+  // make-live may land at qc only (QC Department phase 5 removed the transitional bundling)
   const MLIVE=(stage)=>({currentStage:stage,cutQty:{S:50,M:50},cutBySize:{S:50,M:50},cutBy:'Kashif',cutAt:new Date().toISOString(),cutDate:'2026-12-15',bundleIds:['B-0001'],totalWeight:30,avgPerUnit:'300g',
     'stages.cutting.done':true,'stages.cutting.doneAt':new Date().toISOString(),'stages.cutting.doneBy':'Kashif',totalRoll:'3',fabricConsumed:{kg:30},
     'cutEntry.committedAt':NOW,'cutEntry.committedBy':'uzaib','cutEntry.passId':'GP-500','cutEntry.committedRev':2,cutMaster:'Alam',liveAt:NOW,liveBy:'uzaib'});
   const inProg=()=>seed('pos/'+QPO,{id:QPO,flow:2,poStatus:'in_production',currentStage:'cutting',qty:100,releasedAt:NOW,entryStartedAt:NOW,entryStartedBy:'uzaib',cutEntry:{rev:2,sizes:{S:50,M:50},master:'Alam',rolls:[],updatedAt:NOW,updatedBy:'uzaib'},stages:{cutting:{done:false},bundling:{done:false}}});
-  await t('QC dept (Phase 0a): Kashif makes a PO live landing at qc, and (transitional, an older cached client) at bundling; any other stage is refused; nobody else may',async()=>{
-    for(const st of ['qc','bundling']){await reset();await inProg();await assertSucceeds(updateDoc(doc(as(UZAIB),'pos',QPO),MLIVE(st)));}
-    for(const st of ['stitching','printing','washing','completed','cutting']){await reset();await inProg();await assertFails(updateDoc(doc(as(UZAIB),'pos',QPO),MLIVE(st)));}
+  await t('QC dept (Phase 5): Kashif makes a PO live landing at qc; bundling (the old transitional stage) and every other stage is refused; nobody else may',async()=>{
+    await reset();await inProg();await assertSucceeds(updateDoc(doc(as(UZAIB),'pos',QPO),MLIVE('qc')));
+    for(const st of ['bundling','stitching','printing','washing','completed','cutting']){await reset();await inProg();await assertFails(updateDoc(doc(as(UZAIB),'pos',QPO),MLIVE(st)));}
     for(const w of [FAIZAN,AFNAN,MUSTAFA,ARFAT,RAEES,QA]){await reset();await inProg();await assertFails(updateDoc(doc(as(w),'pos',QPO),MLIVE('qc')));}});
 
   await env.cleanup();

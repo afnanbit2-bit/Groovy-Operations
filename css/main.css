@@ -7329,9 +7329,6 @@ textarea.qcd-in{min-height:84px;resize:vertical}
 .phq-t-act{display:flex;flex-wrap:wrap;gap:6px}
 .phq-btn{min-height:44px;padding:0 12px;font-size:13px}
 .phq-more{width:100%;margin-top:8px}
-.phq-side{display:flex;flex-direction:column;gap:8px;margin-top:4px}
-.phq-lane-side{width:100%}
-.phq-lane-side .phq-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
 .phq-foot{margin:10px 0 0;font-size:12px;line-height:1.5;color:var(--muted)}
 .phq-ov{position:fixed;inset:0;z-index:130;display:flex;align-items:center;justify-content:center;padding:16px}
 .phq-ov::before{content:"";position:absolute;inset:0;background:var(--text);opacity:.45}
@@ -7346,12 +7343,10 @@ textarea.qcd-in{min-height:84px;resize:vertical}
   .phq-field,.phq-f-q{width:100%;min-width:0}
   .phq-sel,.phq-in{width:100%}
   .phq-count{margin-left:0;width:100%}
-  .phq-lane-side .phq-tiles{grid-template-columns:1fr}
   .phq-ov{align-items:flex-end;padding:0}
   .phq-dlg{width:100%;border-radius:var(--radius-card,10px) var(--radius-card,10px) 0 0}
 }
 .phq-later{margin:8px 0 0;padding:8px 10px;border:1px dashed var(--border);border-radius:var(--radius-card,10px);background:var(--surface-2);color:var(--text);font-size:13px;line-height:1.5}
-.phq-later-f{margin-left:8px;color:var(--muted);font-size:12px}
 .phq-entry-open{min-height:44px}   /* WP11 */
 @media (max-width:600px){.phq-entry-open{min-height:48px}}
 /* ph-mod-queue END */
