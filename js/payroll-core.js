@@ -867,6 +867,8 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     tracked:String(emp.k40UserId==null?'':emp.k40UserId).trim()!=='',
     manualDays,manualNote:manualDays>0?manualNote:'',manualDeduction,failedDays:failed
   };
+  // Manual attendance correction: the days of this payslip's period that were corrected by hand (the key exists only when there are some)
+  if(!pcIn&&att&&Array.isArray(att.corrDays)&&att.corrDays.length)attendance.correctedDays=att.corrDays.map(x=>x.d).filter(d=>_pcoreOk(d)&&win.countedFrom&&d>=win.countedFrom&&d<=win.countedTo);
   const loanAfter=loanBefore-loanDeduction;
   const deductionDetail={
     advance:{balanceBefore:advanceBefore,deducted:advanceDeduction,balanceAfter:advanceBefore-advanceDeduction,carried:advanceBefore-advanceDeduction},

@@ -238,7 +238,63 @@ async function hcorrLoad(startDay,endDay){
   }catch(e){return{map:{},rows:[],unread:true};}
 }
 
+/* ───────────── the readers (phase 2): what js/hrm.js calls right after its RTDB read ───────────── */
+
+// The visible "corrected" mark. Text, not colour alone. `why` is staff-controlled text and is escaped.
+function hcorrChipHTML(why){
+  return'<span class="hcorr-chip" title="'+_hcorrEsc(why||'Corrected by hand')+'" style="display:inline-block;margin-left:6px;padding:1px 7px;border:1px solid var(--accent-warning);border-radius:10px;font-size:11px;font-weight:600;color:var(--accent-warning);background:var(--accent-warning-soft);vertical-align:middle">corrected</span>';
+}
+
+// One day for the daily view and the owner dashboard: read once per day per session, then re-applied whenever the RTDB listener fires.
+const _hcorrDayStore={};                                    // 'YYYY-MM-DD' -> {map, unread}
+function hcorrDayLoaded(date){return !!_hcorrDayStore[date];}
+function hcorrDayRowCount(date){const d=_hcorrDayStore[date];return d&&d.map?Object.keys(d.map).length:0;}
+/* The day as the views should show it: `rawDay` = attendance/{date} as RTDB returned it. Until the day's corrections are read, or when they could not be,
+   the raw day comes back untouched (the daily view only DISPLAYS; payroll never goes through here). Returns {data, flags}. */
+function hcorrDayView(date,rawDay){
+  const st=_hcorrDayStore[date];
+  if(!st||st.unread||!st.map||!Object.keys(st.map).length)return{data:rawDay,flags:{}};
+  return hcorrApplyDay(rawDay,date,st.map,typeof allEmployees!=='undefined'?allEmployees:[]);
+}
+/* Read the day's corrections once (a failed read is tried again on the next call) and call `done()` ONLY when there is something to show, so a day with no
+   corrections is never repainted. */
+function hcorrEnsureDay(date,done){
+  if(!hcorrCanRead()||!_hcorrIsDay(date))return;
+  const st=_hcorrDayStore[date];
+  if(st&&!st.unread)return;
+  if(st&&st.busy)return;
+  _hcorrDayStore[date]={map:{},unread:true,busy:true};
+  hcorrLoad(date,date).then(r=>{
+    _hcorrDayStore[date]={map:r.map,unread:!!r.unread,busy:false};
+    if(!r.unread&&Object.keys(r.map).length&&typeof done==='function')done();
+  });
+}
+function hcorrDayForget(date){if(date)delete _hcorrDayStore[date];else Object.keys(_hcorrDayStore).forEach(k=>{delete _hcorrDayStore[k];});}
+
+/* One person's day for the worker widgets (getMyAttendanceToday). Only people who may read the collection (owners, managers) are asked; a worker's widget
+   shows the machine's punches (the rules do not let a worker read corrections: a follow-up). Returns {punches, flags}. */
+async function hcorrEmpDay(k40,date,rawPunches){
+  const out={punches:rawPunches,flags:null};
+  if(!hcorrCanRead())return out;
+  const emp=(typeof allEmployees!=='undefined'?allEmployees:[]).find(e=>String(e.k40UserId==null?'':e.k40UserId).trim()===String(k40==null?'':k40).trim());
+  if(!emp)return out;
+  const r=await hcorrLoad(date,date);
+  if(r.unread)return out;
+  const m=hcorrMerge(emp,date,rawPunches,r.map[(emp._id||emp.id)+'|'+date]);
+  return{punches:m.punches,flags:m.flags};
+}
+/* A person's corrections for a stretch of days, for getMyMonthSummary: returns {map} keyed by day for that person, or null when there is nothing to apply (a worker,
+   an unknown person, a failed read, no corrections): the caller then counts the machine's punches exactly as before. */
+async function hcorrEmpRange(emp,startDay,endDay){
+  if(!hcorrCanRead()||!emp)return null;
+  const r=await hcorrLoad(startDay,endDay);
+  if(r.unread)return null;
+  const mine={};
+  Object.keys(r.map).forEach(k=>{const row=r.map[k];if(row.employeeId===(emp._id||emp.id))mine[row.date]=row;});
+  return Object.keys(mine).length?mine:null;
+}
+
 if(typeof module!=='undefined'&&module.exports){
   module.exports={HCORR_USERS,HCORR_TYPES,HCORR_TYPE_LABELS,HCORR_DAY_STATUS_OF,HCORR_REASON_MIN,HCORR_REASON_MAX,HCORR_OPS_MAX,HCORR_EDITS_MAX,
-    hcorrCan,hcorrId,hcorrValidate,hcorrBuild,hcorrVoidBuild,hcorrMerge,hcorrApplyDay,hcorrMap,hcorrRow,hcorrLoad};
+    hcorrCan,hcorrId,hcorrValidate,hcorrBuild,hcorrVoidBuild,hcorrMerge,hcorrApplyDay,hcorrMap,hcorrRow,hcorrLoad,hcorrChipHTML,hcorrDayView,hcorrEnsureDay,hcorrDayForget,hcorrDayLoaded,hcorrEmpDay,hcorrEmpRange};
 }
