@@ -1055,6 +1055,7 @@ function buildNav(){
     hrmSubItems.push({id:'hrm-employees',iconName:'people',label:'Employees'});
     if(_canViewPayroll())hrmSubItems.push({id:'hrm-payroll',iconName:'money',label:'Payroll'});
     if(typeof hleaveCanManage==='function'&&hleaveCanManage())hrmSubItems.push({id:'hrm-leave',iconName:'clock',label:'Leave'});
+    if(typeof hexitCanManage==='function'&&hexitCanManage())hrmSubItems.push({id:'hrm-exits',iconName:'people',label:'Exits'});
     if(_canViewHRMOps())hrmSubItems.push({id:'hrm-advances',iconName:'list',label:'Advances'});
     if(_canViewHRMOps())hrmSubItems.push({id:'hrm-loans',iconName:'money',label:'Loans'});
     if(_canViewHRMOps())hrmSubItems.push({id:'hrm-policy',iconName:'gear',label:'Policy Engine'});
@@ -1296,7 +1297,7 @@ function _updateMobNavActive(pageId){
   // Group mappings (page belongs to a sheet group)
   const groups={
     'po-create':'po','po-registry':'po','po-detail':'po','po-edit':'po','stage-work':'po',
-    'attendance':'hrm','hrm-employees':'hrm','hrm-payroll':'hrm','hrm-leave':'hrm','hrm-advances':'hrm','hrm-loans':'hrm','hrm-policy':'hrm',
+    'attendance':'hrm','hrm-employees':'hrm','hrm-payroll':'hrm','hrm-leave':'hrm','hrm-exits':'hrm','hrm-advances':'hrm','hrm-loans':'hrm','hrm-policy':'hrm',
     'recipe-directory':'more','recipe-create':'more','recipe-detail':'more','recipe-draft':'more','recipe-draft-review':'more','printing-jobs':'more','printing-job-detail':'more','observer-tower':'more','qc-report-page':'more','billing-detail':'more','color-library':'more',
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
     'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','pattern-hub':'more','pattern-reconcile':'more','pattern-blocks':'more','pattern-block':'more','pattern-unassigned':'more','pattern-poms':'more','pattern-notices':'more','prod-ops':'more','project-denim':'more','qc-dept':'more',
@@ -1426,6 +1427,7 @@ window.openHRMSheet=function(){
     {iconName:'people',label:'Employees',pageId:'hrm-employees'},
     {iconName:'money',label:'Payroll',pageId:'hrm-payroll'},
     ...((typeof hleaveCanManage==='function'&&hleaveCanManage())?[{iconName:'clock',label:'Leave',pageId:'hrm-leave'}]:[]),
+    ...((typeof hexitCanManage==='function'&&hexitCanManage())?[{iconName:'people',label:'Exits',pageId:'hrm-exits'}]:[]),
     {iconName:'list',label:'Advances',pageId:'hrm-advances'},
     {iconName:'money',label:'Loans',pageId:'hrm-loans'},
     {iconName:'gear',label:'Policy Engine',pageId:'hrm-policy'}
@@ -1723,6 +1725,11 @@ function renderPage(id){
     else if(!hrmDataLoaded){loadHRMData().then(()=>{if(currentPage===id){m.innerHTML=renderLeavePage();hleaveAfterRender();}});}
     else{m.innerHTML=renderLeavePage();hleaveAfterRender();}
   }
+  else if(id==='hrm-exits'){
+    if(typeof hexitCanManage!=='function'||!hexitCanManage()){m.innerHTML='<div class="empty">Employee exit is restricted to Afnan, Ammar and Mustafa.</div>';}
+    else if(!hrmDataLoaded){loadHRMData().then(()=>{if(currentPage===id){m.innerHTML=renderExitsPage();hexitAfterRender();}});}
+    else{m.innerHTML=renderExitsPage();hexitAfterRender();}
+  }
   else if(id==='hrm-advances'){
     if(!_canViewHRMOps()){m.innerHTML='<div class="empty">Restricted to Afnan, Ammar and Mustafa.</div>';}
     else if(!hrmDataLoaded||!hrmS4DataLoaded){Promise.all([hrmDataLoaded?null:loadHRMData(),hrmS4DataLoaded?null:loadHRMSession4Data()]).then(()=>{if(currentPage===id)m.innerHTML=renderAdvancesPage();});}
@@ -1768,6 +1775,7 @@ const BUG_PAGE_NAMES={
   'hrm-employees':'HRM Employees',
   'hrm-payroll':'HRM Payroll',
   'hrm-leave':'HRM Leave',
+  'hrm-exits':'HRM Exits',
   'hrm-advances':'HRM Advances',
   'hrm-loans':'HRM Loans',
   'hrm-policy':'HRM Policy Engine',

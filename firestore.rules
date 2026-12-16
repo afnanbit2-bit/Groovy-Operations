@@ -1435,6 +1435,108 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
+    // ── employee_exits/{employeeId} (Employee exit, Dec 2026, js/hrm-exit.js) ──
+    // ONE document per person: the id IS the employee id, so there is never a second open exit for one person. Written by afnan, ammar, mustafa (isHrmExcuser(), by EMAIL,
+    // never by role). CREATE: a fixed shape, status 'draft', rev 1, six checklist items in a fixed order and none ticked, no settlement, one audit row (created). UPDATE: only
+    // the details, status, voidReason, checklist, updatedAt, rev and audit may change; the audit list is APPEND-ONLY (the old rows stay, exactly one is added by the person
+    // writing, with a fresh time), rev goes up by 1; the status moves only along draft -> notice -> clearance and void (void needs a reason of 10+ characters; void -> draft
+    // reopens with a clean checklist); the details change only while the exit is a draft or in its notice period; a checklist item is ticked only in notice or clearance, and a
+    // tick names the person and a fresh time. Nothing is deleted by the app: only an owner can. READ: owners, managers and QA.
+    // The app builds every write (js/hrm-exit.js); tests/hrm-exit.test.js holds the lists here equal to the JS.
+    function hexitAuditOk(a) {
+      return a is map && a.keys().hasOnly(['at','by','byName','action','note']) && a.keys().hasAll(['at','by','byName','action','note'])
+        && phBy(a.by) && a.byName is string && a.byName.size() <= 60
+        && a.at is number && math.abs(a.at - request.time.toMillis()) <= 300000
+        && a.action is string && a.action.size() >= 1 && a.action.size() <= 40
+        && a.note is string && a.note.size() <= 300;
+    }
+    function hexitItemOk(it, k) {
+      return it is map && it.keys().hasOnly(['key','label','done','by','byName','at','note']) && it.keys().hasAll(['key','label','done','by','byName','at','note'])
+        && it.key == k && it.label is string && it.label.size() <= 60
+        && it.done is bool && it.by is string && it.byName is string && it.byName.size() <= 60 && it.at is number
+        && it.note is string && it.note.size() <= 200
+        && (it.done ? (it.by.size() >= 1 && it.at > 0) : (it.by == '' && it.at == 0 && it.note == ''));
+    }
+    // the checklist of a new or reopened exit: exactly these six items, none ticked (the labels are the JS HEXIT_CHECK, held equal by tests/hrm-exit.test.js)
+    function hexitFreshList() {
+      return [
+        {'key':'loans','label':'Loans cleared','done':false,'by':'','byName':'','at':0,'note':''},
+        {'key':'advances','label':'Advances cleared','done':false,'by':'','byName':'','at':0,'note':''},
+        {'key':'store','label':'Store items returned','done':false,'by':'','byName':'','at':0,'note':''},
+        {'key':'idcard','label':'ID card returned','done':false,'by':'','byName':'','at':0,'note':''},
+        {'key':'keys','label':'Keys / locker returned','done':false,'by':'','byName':'','at':0,'note':''},
+        {'key':'other','label':'Other (write what in the note)','done':false,'by':'','byName':'','at':0,'note':''}
+      ];
+    }
+    // a tick (done false -> true, or a changed note) names the writer and a fresh time; an un-tick has no name left to check (the audit row names the writer)
+    function hexitItemMoveOk(n, o, k) {
+      return n == o || (hexitItemOk(n, k) && (n.done ? (phBy(n.by) && math.abs(n.at - request.time.toMillis()) <= 300000) : true));
+    }
+    function hexitCommonOk(d, id) {
+      return d.employeeId is string && d.employeeId == id && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+        && d.employeeName is string && d.employeeName.size() <= 80
+        && d.employeeUsername is string && d.employeeUsername.size() <= 64
+        && d.type in ['resignation','termination','end_of_contract','other']
+        && phIsDayStr(d.noticeGivenDate) && phIsDayStr(d.lastWorkingDay) && d.noticeGivenDate <= d.lastWorkingDay
+        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
+        && d.noticeNote is string && d.noticeNote.size() <= 300
+        && d.status in ['draft','notice','clearance','void']
+        && d.voidReason is string && d.voidReason.size() <= 300
+        && (d.status != 'void' || (d.voidReason.size() >= 10 && !d.voidReason.matches(' +')))
+        && (d.status == 'void' || d.voidReason == '')
+        && d.settlement is map && d.settlement.size() == 0
+        && d.checklist is list && d.checklist.size() == 6
+        && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 64
+        && d.createdByName is string && d.createdByName.size() <= 60
+        && d.createdAt is number && d.updatedAt is number && d.rev is number
+        && d.audit is list && d.audit.size() >= 1 && d.audit.size() <= 80;
+    }
+    function hexitCreateOk(d, id) {
+      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+        && hexitCommonOk(d, id)
+        && d.checklist == hexitFreshList()
+        && d.status == 'draft'
+        && phBy(d.createdBy)
+        && d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
+        && d.updatedAt == d.createdAt
+        && d.rev == 1 && d.audit.size() == 1 && hexitAuditOk(d.audit[0]);
+    }
+    function hexitMoveOk(a, b) {
+      return (a == b && a in ['draft','notice','clearance'])
+        || (a == 'draft' && b in ['notice','void'])
+        || (a == 'notice' && b in ['clearance','void'])
+        || (a == 'clearance' && b == 'void')
+        || (a == 'void' && b == 'draft');
+    }
+    function hexitUpdateOk(d, r, id) {
+      let n = r.audit.size();
+      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+        && d.diff(r).affectedKeys().hasOnly(['type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','voidReason','checklist','updatedAt','rev','audit'])
+        && hexitCommonOk(d, id)
+        && hexitMoveOk(r.status, d.status)
+        && ((d.type == r.type && d.noticeGivenDate == r.noticeGivenDate && d.lastWorkingDay == r.lastWorkingDay && d.reason == r.reason && d.noticeNote == r.noticeNote)
+            || (r.status in ['draft','notice'] && d.status == r.status)
+            || (r.status == 'void' && d.status == 'draft'))
+        && (r.status == 'void'
+            ? d.checklist == hexitFreshList()
+            : (d.checklist == r.checklist
+               || (r.status in ['notice','clearance'] && d.status == r.status
+                   && hexitItemMoveOk(d.checklist[0], r.checklist[0], 'loans') && hexitItemMoveOk(d.checklist[1], r.checklist[1], 'advances') && hexitItemMoveOk(d.checklist[2], r.checklist[2], 'store')
+                   && hexitItemMoveOk(d.checklist[3], r.checklist[3], 'idcard') && hexitItemMoveOk(d.checklist[4], r.checklist[4], 'keys') && hexitItemMoveOk(d.checklist[5], r.checklist[5], 'other'))))
+        && d.updatedAt > 0 && math.abs(d.updatedAt - request.time.toMillis()) <= 300000
+        && d.rev == r.rev + 1
+        && n <= 79
+        && d.audit.size() == n + 1 && d.audit[0:n] == r.audit && hexitAuditOk(d.audit[n]);
+    }
+    match /employee_exits/{id} {
+      allow read:   if isQaRead() || isOM();
+      allow create: if isHrmExcuser() && hexitCreateOk(request.resource.data, id);
+      allow update: if isHrmExcuser() && hexitUpdateOk(request.resource.data, resource.data, id);
+      allow delete: if isOwner();
+    }
+
     // Notifications: any signed-in user reads (so workers see their
     // own and dismiss them). Writes any signed-in (notifications are
     // produced by many flows; integrity is enforced by the app).
