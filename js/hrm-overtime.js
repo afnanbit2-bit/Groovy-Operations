@@ -5,13 +5,15 @@
 
    Policy Engine page, under the shift timings:
      · "No grade set: cannot earn overtime": active people who are not on piece pay and have no recognised grade (P1 to P9)
-     · "Overtime to approve": a month's overtime days per person, each with the minutes the day computed, what counts by itself (up to the daily cap on a
-       working day), what waits (past the cap, and every Sunday), and Approve / Reject for Afnan, Ammar and Mustafa. An approver can only REDUCE the
+     · "Overtime to approve": a month's overtime days per person, each with the minutes the day computed, that nothing counts by itself (16 Dec 2026: ALL
+       overtime waits for approval, any day, any amount), and Approve / Reject for Afnan, Ammar and Mustafa. An approver can only REDUCE the
        minutes, never raise them above what the day computed. Each decision is stored in overtime_approvals/{employeeId}_{date} with the old decision
-       kept in `edits`, and logged. A payslip pays approved minutes (and the auto part within the cap); anything pending is not paid. */
+       kept in `edits`, and logged. A payslip pays approved minutes only; anything pending is not paid. */
 
 function hovtCanApprove(){return typeof session!=='undefined'&&!!session&&HSHIFT_OT_USERS.indexOf(session.u)>=0;}
 function _hovtEsc(s){return typeof _hrmEsc==='function'?_hrmEsc(s):String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+// A value as a JS string argument in an inline handler: JS-escaped, then HTML-escaped (the attribute is decoded before the script is read).
+function _hovtJs(v){return typeof _hrmJsArg==='function'?_hrmJsArg(v):"'"+_hovtEsc(String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,'\\n'))+"'";}
 const HOVT_KIND_TEXT={weekday:'',sunday:'Sunday work',holiday:'Holiday work'};
 const _hovtBusy={};
 let _hovtOnlyPending=false;
@@ -22,7 +24,7 @@ function hovtStatusText(pol){
   if(!o.active)return'Overtime is OFF. Nobody earns it and payslips are exactly as before.';
   if(!o.from)return'Overtime is switched on but has no start date, so none is paid. Set "Overtime Starts On".';
   if(!pol.active)return'Overtime is switched on, but department shift templates are off, so none is paid. Switch "Shift Templates Active" on.';
-  return'Overtime is ON for days from '+o.from+'. Up to '+hshiftOtHM(o.dailyCapMinutes)+' a working day counts by itself; more than that, and any Sunday or public holiday, waits for approval.';
+  return'Overtime is ON for days from '+o.from+'. No overtime is paid until it is approved: every day with overtime waits for approval.';
 }
 
 /* The Policy Engine cards. Returns an HTML string (every stored value is escaped). */
@@ -62,8 +64,7 @@ function hovtRowState(r){
   const x=r.x,ap=r.ap;
   if(ap&&ap.status==='rejected')return{key:'rejected',text:'Rejected by '+(ap.byName||ap.by||'?')};
   if(ap&&ap.status==='approved')return{key:'approved',text:'Approved '+hshiftOtHM(Math.min(ap.approvedMinutes,x.m))+' by '+(ap.byName||ap.by||'?')};
-  if(x.m>x.a)return{key:'pending',text:x.a>0?hshiftOtHM(x.a)+' counts by itself, '+hshiftOtHM(x.m-x.a)+' waits for approval':'Waits for approval'};
-  return{key:'auto',text:'Counts by itself'};
+  return{key:'pending',text:'Waits for approval'};
 }
 function hovtListHTML(summary,employees,approvals,unread,onlyPending){
   if(unread)return'<div style="font-size:13px;color:var(--accent-warning)">Overtime approvals could not be read, so no overtime is paid until they can be.</div>';
@@ -82,8 +83,8 @@ function hovtListHTML(summary,employees,approvals,unread,onlyPending){
     const startVal=r.ap&&r.ap.status==='approved'?Math.min(r.ap.approvedMinutes,r.x.m):r.x.m;
     const right=can?`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><label style="font-size:12px;color:var(--muted)" for="${inputId}">Minutes</label>
       <input type="number" id="${inputId}" value="${startVal}" min="0" max="${r.x.m}" step="1" style="width:76px;padding:5px;text-align:center;border:1px solid var(--border);border-radius:6px;font-weight:600">
-      <button class="btn-outline" style="font-size:12px;padding:4px 10px" onclick="window.hovtDecide('${id}','${r.x.d}','approved')">Approve</button>
-      <button class="btn-outline" style="font-size:12px;padding:4px 10px" onclick="window.hovtDecide('${id}','${r.x.d}','rejected')">Reject</button></div>`:'';
+      <button class="btn-outline" style="font-size:12px;padding:4px 10px" onclick="window.hovtDecide(${_hovtJs(r.e._id)},'${_hovtEsc(r.x.d)}','approved')">Approve</button>
+      <button class="btn-outline" style="font-size:12px;padding:4px 10px" onclick="window.hovtDecide(${_hovtJs(r.e._id)},'${_hovtEsc(r.x.d)}','rejected')">Reject</button></div>`:'';
     return`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border)">${left}${right}</div>`;
   }).join('')+(rows.length>shown.length?`<div style="padding-top:6px;color:var(--muted);font-size:13px">and ${rows.length-shown.length} more</div>`:'');
 }
