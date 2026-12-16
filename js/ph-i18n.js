@@ -1207,9 +1207,9 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('afloat.cqc_open','Final QC cannot be completed here: {po} has a QC reconciliation that is not closed. QC (Faizan) or a manager closes it in Production Ops ▸ Afloat POs once QC has received the cut quantity.','فائنل کیو سی یہاں مکمل نہیں ہو سکتا: {po} کا کیو سی ملان کھلا ہے۔ کیو سی (فیضان) یا منیجر اسے پروڈکشن آپس ▸ جاری پی او میں کٹنگ وصول ہونے پر بند کرتا ہے۔');
   A('afloat.cqc_skipped','Warning: the QC check for {po} was SKIPPED. po_qc_recon could not be read (the published firestore.rules refused it), so Final QC goes ahead without checking for an open QC reconciliation. Ask Afnan or Ammar to republish firestore.rules from the repo file.','انتباہ: {po} کی کیو سی جانچ چھوڑ دی گئی۔ po_qc_recon پڑھا نہیں جا سکا (شائع شدہ firestore.rules نے روک دیا)، اس لیے فائنل کیو سی کھلے کیو سی ملان کی جانچ کے بغیر ہو رہا ہے۔ عفنان یا عمار سے کہیں کہ firestore.rules ریپو کی فائل سے دوبارہ شائع کریں۔');
   A('afloat.cqc_unknown','Final QC was not completed: the QC reconciliation of {po} could not be checked (no connection?). Retry when online.','فائنل کیو سی مکمل نہیں ہوا: {po} کا کیو سی ملان جانچا نہیں جا سکا (کنکشن؟)۔ آن لائن ہو کر دوبارہ کوشش کریں۔');
-  A('afloat.pack_title','Receiving moved to QC Ops','وصولی کیو سی آپس میں منتقل ہو گئی');
-  A('afloat.pack_body','Units handed to QC are now received in Production Ops ▸ Afloat POs, one lot per delivery, against each PO\'s final cut (2 % tolerance). This page no longer takes receipts for you.','کیو سی کو دیے گئے یونٹس اب پروڈکشن آپس ▸ جاری پی او میں، ہر ترسیل ایک لاٹ، ہر پی او کی حتمی کٹنگ کے مقابلے میں (2 فیصد گنجائش) وصول ہوتے ہیں۔ یہ صفحہ اب آپ کے لیے وصولی نہیں لیتا۔');
-  A('afloat.pack_btn','Open QC Ops ▸ Afloat POs','کیو سی آپس ▸ جاری پی او کھولیں');
+  A('afloat.pack_title','Receiving moved to the QC Department','وصولی کیو سی ڈیپارٹمنٹ میں منتقل ہو گئی',true);
+  A('afloat.pack_body','Units handed to QC are now received in the QC Department ▸ Live POs, one lot per delivery, against each PO\'s final cut (2 % tolerance). This page no longer takes receipts for you.','کیو سی کو دیے گئے یونٹس اب کیو سی ڈیپارٹمنٹ ▸ لائیو پی او میں، ہر ترسیل ایک لاٹ، ہر پی او کی حتمی کٹنگ کے مقابلے میں (2 فیصد گنجائش) وصول ہوتے ہیں۔ یہ صفحہ اب آپ کے لیے وصولی نہیں لیتا۔');
+  A('afloat.pack_btn','Open QC Department ▸ Live POs','کیو سی ڈیپارٹمنٹ ▸ لائیو پی او کھولیں',true);
   A('afloat.st_completed_closed','Completed — Final QC marked complete','مکمل — آخری کیو سی مکمل ہو گیا');
 })();
 /* ── Production Ops ▸ Afloat POs, QC7 (15 Oct 2026): the manager overrides -- Close with a shortfall…, Replace the cut snapshot…,
@@ -1468,5 +1468,25 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('entry.open_aria','Open data entry for {po}','{po} کی ڈیٹا انٹری کھولیں');
   A('entry.n_hold','{n} on hold','{n} روکے ہوئے');
   A('queue.lane_entry','Data entry (draft / in progress)','ڈیٹا انٹری (ڈرافٹ / جاری)');
+  A('queue.step_draft','Draft','ڈرافٹ',true);
+  A('queue.step_draft_sub','Created, waiting for data entry','بن گیا، ڈیٹا انٹری کا انتظار',true);
+  A('queue.step_inprogress','In progress','جاری',true);
+  A('queue.step_inprogress_sub','Data entry under way','ڈیٹا انٹری جاری ہے',true);
+  A('queue.step_live','Live','لائیو',true);
+  A('queue.step_live_sub','Made live, QC not started','لائیو ہو گیا، کیو سی شروع نہیں',true);
+  A('queue.step_qc','QC','کیو سی',true);
+  A('queue.step_qc_sub','Receiving started','وصولی شروع ہو گئی',true);
+  A('queue.step_done','Done','مکمل',true);
+  A('queue.step_done_sub','All units received, last 7 days','تمام یونٹ وصول، پچھلے 7 دن',true);
+  A('queue.lifecycle_aria','Lifecycle of new-style POs','نئے طرز کے پی او کا لائف سائیکل',true);
+  A('queue.done_older','{n} POs closed more than {d} days ago are not shown here.','{n} پی او {d} دن سے پہلے بند ہوئے، یہاں نہیں دکھائے گئے۔',true);
+  A('queue.dur_h','{n} h','{n} گھنٹے',true);
+  A('queue.dur_d','{n} d','{n} دن',true);
+  A('queue.f_draft_age','Draft {d}','ڈرافٹ {d}',true);
+  A('queue.f_rolls_held','Rolls held','رول ہولڈ',true);
+  A('queue.f_sizes_entered','Sizes entered','سائز درج',true);
+  A('queue.f_waiting_qc','Waiting QC {d}','کیو سی کا انتظار {d}',true);
+  A('queue.f_qc_since','In QC since {day}','کیو سی میں {day} سے',true);
+  A('queue.f_closed','Closed {day}','بند {day}',true);
   A('queue.entry_n','Data entry {n}','ڈیٹا انٹری {n}');
 })();

@@ -263,7 +263,30 @@ function poFlowDueText(ms) {
   return D[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + M[d.getUTCMonth()] + ', ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
 }
 
+/* QC Department phase 4: the FIVE-STEP lifecycle of a new-style PO, Draft, In progress, Live, QC, Done. Pure; flow:2 only (a PO with no
+   flow:2 returns null, so every legacy caller is unchanged). Live = made live, QC receiving not started (no qcStartedAt); QC = receiving
+   started and not closed; Done = completed by the QC close. Cancelled is a sixth, terminal answer. */
+const PO_FLOW2_STEPS = [
+  { id: 'draft', label: 'Draft' }, { id: 'inprogress', label: 'In progress' }, { id: 'live', label: 'Live' },
+  { id: 'qc', label: 'QC' }, { id: 'done', label: 'Done' }
+];
+function poFlowLifecycle(po, opts) {
+  if (!_pofObj(po) || po.flow !== 2) return null;
+  let step = 'unknown';
+  const fs = poFlowState(po, opts);
+  if (fs.state === 'cancelled') step = 'cancelled';
+  else if (po.currentStage === 'completed' || po.poStatus === 'complete') step = 'done';
+  else if (fs.state === 'live') step = typeof po.qcStartedAt === 'number' ? 'qc' : 'live';
+  else if (fs.state === 'draft') step = 'draft';
+  else if (fs.state === 'in_progress') step = 'inprogress';
+  const at = PO_FLOW2_STEPS.findIndex(function (x) { return x.id === step; });
+  const steps = PO_FLOW2_STEPS.map(function (x, i) {
+    return { id: x.id, label: x.label, state: at < 0 ? 'todo' : i < at || (step === 'done' && i === at) ? 'done' : i === at ? 'cur' : 'todo' };
+  });
+  return { step: step, steps: steps, flow: fs };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { PO_FLOW2_ENTRY_HOURS, PO_FLOW2_STALE_DRAFT_MS, PO_FLOW2_CREATORS,
-    phEntryDue, poFlowState, poFlowEntryList, poFlowDueText, poFlowLabel, poCanCreate, poCanCreateNow, poFlowIsPc, poEntrySplitParse };
+    phEntryDue, poFlowState, poFlowLifecycle, PO_FLOW2_STEPS, poFlowEntryList, poFlowDueText, poFlowLabel, poCanCreate, poCanCreateNow, poFlowIsPc, poEntrySplitParse };
 }
