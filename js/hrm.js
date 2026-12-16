@@ -4405,26 +4405,40 @@ window.advSubmitRequest=async function(){
   }catch(e){showToast('Submit failed: '+e.message,true);}
 };
 
+function _advTxErr(code,msg){const e=new Error(msg);e.code=code;return e;}
 window.advApprove=async function(id){
   if(!_canApproveAdvances())return showToast('Not allowed — advance approvals are for the owners and Mustafa.',true);
   const a=allAdvances.find(x=>x._id===id);if(!a||a.status!=='pending')return;
   const via=prompt('Payment method (cash / bank / easypaisa):','cash');
   if(!via)return;
   try{
+    // ONE transaction (audit fix, 16 Dec 2026): re-reads the request and the employee, refuses a request that is no longer pending, and
+    // adds the amount to the balance it just read, so two stale copies (two tabs, two approvers) cannot add it twice.
     const update={status:'approved',approvedBy:session.name,approvedAt:Date.now(),paidVia:via.trim().toLowerCase()};
-    await updateDoc(doc(db,'advance_requests',id),update);
+    const reqRef=doc(db,'advance_requests',id),empRef=a.employeeId?doc(db,'employees',a.employeeId):null;
+    const res=await runTransaction(db,async tx=>{
+      const rSnap=await tx.get(reqRef);
+      if(!rSnap.exists())throw _advTxErr('missing','This advance request no longer exists. Reload the page.');
+      const live=rSnap.data();
+      if(live.status!=='pending')throw _advTxErr('not-pending','This request was already '+(live.status||'handled')+(live.approvedBy?' by '+live.approvedBy:'')+'. Nothing was changed. Reload the page.');
+      let eSnap=null;
+      if(empRef){eSnap=await tx.get(empRef);if(!eSnap.exists())throw _advTxErr('no-employee','The employee record for this request no longer exists. Nothing was changed.');}
+      const amount=Number(live.amount)||0;
+      const newBal=eSnap?(Number(eSnap.data().advanceBalance)||0)+amount:null;
+      tx.update(reqRef,update);
+      if(eSnap)tx.update(empRef,{advanceBalance:newBal,updatedAt:Date.now()});
+      return{newBal};
+    });
     Object.assign(a,update);
     const emp=allEmployees.find(e=>e._id===a.employeeId);
-    if(emp){
-      const newBal=(emp.advanceBalance||0)+(a.amount||0);
-      await updateDoc(doc(db,'employees',emp._id),{advanceBalance:newBal,updatedAt:Date.now()});
-      emp.advanceBalance=newBal;
-    }
+    if(emp&&res&&res.newBal!=null)emp.advanceBalance=res.newBal;
     await _hrmNotify({type:'advance_approved',title:'Advance approved',message:`${_hrmFmtPKR(a.amount)} approved. Will be deducted from your next payroll.`,forUser:emp?.username,relatedTo:id,priority:'normal'});
     await logActivity('Advance approved',`${a.employeeName} · ${_hrmFmtPKR(a.amount)} via ${via}`);
     showToast('Advance approved ✓');
     if(currentPage==='hrm-advances'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderAdvancesPage();}
-  }catch(e){showToast('Approve failed: '+e.message,true);}
+  }catch(e){
+    showToast(e&&(e.code==='not-pending'||e.code==='missing'||e.code==='no-employee')?e.message:'Approve failed: '+(e&&e.message),true);
+  }
 };
 
 window.advReject=async function(id){
