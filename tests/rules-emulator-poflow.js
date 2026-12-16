@@ -151,9 +151,13 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   await badLive('liveBy somebody else',m=>Object.assign(m,{liveBy:'afnan'}));
   await badLive('committedBy somebody else',m=>Object.assign(m,{'cutEntry.committedBy':'afnan'}));
   await badLive('without committedAt',m=>{delete m['cutEntry.committedAt'];return m;});
-  await badLive('currentStage neither bundling nor qc',m=>Object.assign(m,{currentStage:'stitching'}));
+  await badLive('currentStage not qc (stitching)',m=>Object.assign(m,{currentStage:'stitching'}));
   await badLive('currentStage completed',m=>Object.assign(m,{currentStage:'completed'}));
-  await t('Kashif: make live landing at bundling is STILL accepted (transitional, older cached client)',async()=>{await reset();await sProg();await assertSucceeds(updateDoc(ref(UZAIB,ID),Object.assign(MAKE_LIVE(),{currentStage:'bundling'})));});
+  await t('Kashif: make live landing at bundling is now REFUSED (QC Department phase 5; the transitional acceptance is gone)',async()=>{await reset();await sProg();await assertFails(updateDoc(ref(UZAIB,ID),Object.assign(MAKE_LIVE(),{currentStage:'bundling'})));});
+  await t('a LIVE flow:2 PO still stored at bundling (made live before Phase 1) heals to qc through the general path (QC people and managers), and Kashif cannot touch it',async()=>{
+    const sLiveB=()=>seed(ID,Object.assign(draft(ID),FIRST_SAVE(),{currentStage:'bundling',cutAt:new Date().toISOString(),cutQty:{S:50,M:50},cutEntry:Object.assign(entry(2),{committedAt:NOW,committedBy:'uzaib',passId:'GP-500',committedRev:2}),liveAt:NOW,liveBy:'uzaib'}));
+    for(const w of [P('faizan'),AFNAN,MUSTAFA]){await reset();await sLiveB();await assertSucceeds(updateDoc(ref(w,ID),{currentStage:'qc',qcStartedAt:NOW,qcStartedBy:w.email.split('@')[0]}));}
+    await reset();await sLiveB();await assertFails(updateDoc(ref(UZAIB,ID),{currentStage:'qc'}));await assertFails(updateDoc(ref(UZAIB,ID),MAKE_LIVE()));});
   await badLive('with another key (qty)',m=>Object.assign(m,{qty:1}));
   await badLive('with poStatus changed',m=>Object.assign(m,{poStatus:'completed'}));
   await badLive('with another stage touched',m=>Object.assign(m,{'stages.qc.done':true}));
