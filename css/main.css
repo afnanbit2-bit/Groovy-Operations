@@ -7227,6 +7227,8 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 }
 .phq-later{margin:8px 0 0;padding:8px 10px;border:1px dashed var(--border);border-radius:var(--radius-card,10px);background:var(--surface-2);color:var(--text);font-size:13px;line-height:1.5}
 .phq-later-f{margin-left:8px;color:var(--muted);font-size:12px}
+.phq-entry-open{min-height:44px}   /* WP11 */
+@media (max-width:600px){.phq-entry-open{min-height:48px}}
 /* ph-mod-queue END */
 /* ph-mod-calendar START */
 /* Production Ops: the Calendar tab (js/ph-mod-calendar.js). Tokens only (no literal colour); text >= 12px; targets >= 44px. */
@@ -7458,6 +7460,29 @@ body.phc-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .phk-ins-refresh-btn{min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-family:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .phk-ins-refresh-btn:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 .phk-search-clear{min-height:44px}
+/* WP11: flow:2 POs waiting for data entry (Today's Cutting, Overview, PO Queue). Tokens only; every state also carries a word. */
+.phk-entry{margin:0 0 16px}
+.phk-entry-line{margin:0 0 10px;font-size:15px;font-weight:700;color:var(--text)}
+.phk-entry-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.phk-entry-row{display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--surface);color:var(--text)}
+.phk-entry-late{border-color:var(--accent-urgent);background:var(--accent-urgent-soft)}
+.phk-entry-hold{border-style:dashed}
+.phk-entry-top,.phk-entry-art,.phk-entry-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}
+.phk-entry-po{font-size:16px;color:var(--text)}
+.phk-entry-code{font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.phk-entry-name,.phk-entry-qty,.phk-entry-age,.phk-entry-due,.phk-entry-due2,.phk-entry-stale{font-size:13px;color:var(--text);overflow-wrap:anywhere}
+.phk-entry-due{font-weight:700}
+.phk-entry-holdline{margin:0;font-size:14px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.phk-entry-act{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.phk-entry-open{width:100%}
+.phk-entry-open[disabled]{opacity:.6}
+.phk-entry-compact{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--surface);color:var(--text)}
+.phk-entry-compact .phk-entry-line{margin:0}
+.phk-entry-err{color:var(--text)}
+@media (max-width:600px){.phk-entry-list{grid-template-columns:1fr}.phk-entry-open{min-height:48px}}
+.phk-entry-st,.phk-entry-od,.phk-entry-h{font-weight:700}
+.phk-glyph{font-weight:700}
+.phk-entry-holdhelp,.phk-entry-unread,.phk-entry-pc,.phk-entry-marks,.phk-entry-more{margin:0;font-size:13px;line-height:1.45}
 /* ph-mod-cutting END */
 /* ph-mod-monitor START */
 /* Production Ops ▸ Monitor and Overview (js/ph-mod-monitor.js). Tokens only: no literal colour in this block. Text >= 12px (chrome) / 13px (content). */
