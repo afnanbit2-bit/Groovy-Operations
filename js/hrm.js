@@ -77,7 +77,7 @@ async function loadHRMData(){
 async function getMyAttendanceToday(k40UserId){
   if(!k40UserId)return null;
   try{
-    const today=new Date().toISOString().split('T')[0];
+    const today=_payTodayPkt();
     const snap=await rtdbGet(rtdbRef(rtdb,`attendance/${today}/${k40UserId}`));
     if(!snap.exists())return null;
     const punches=Object.values(snap.val()).sort((a,b)=>(a.timestamp||'').localeCompare(b.timestamp||''));
@@ -91,9 +91,8 @@ async function getMyMonthSummary(k40UserId){
   const k40=String(k40UserId==null?'':k40UserId).trim();
   if(!k40)return{present:0,late:0,absent:0,lateCount:0};
   try{
-    const now=new Date();
-    const yyyy=now.getFullYear(),mm=String(now.getMonth()+1).padStart(2,'0');
-    const dayOfMonth=now.getDate();
+    const[yyyy,mmNum,dayOfMonth]=_payTodayPkt().split('-').map(Number);   // Karachi day, not the device clock
+    const mm=String(mmNum).padStart(2,'0');
     // Resolve the employee so late cutoff respects their per-employee shiftStart.
     const emp=allEmployees.find(e=>String(e.k40UserId||'').trim()===k40)||null;
     let present=0,late=0,absent=0;
@@ -984,7 +983,7 @@ window.hrmShowAddIncrement=function(empId){
     <div style="font-size:13px;color:var(--muted);background:var(--surface-2);padding:8px;border-radius:6px;border:1px dashed var(--border);margin:6px 0">
       <strong>${e.paygrade}</strong> recommended: <strong>+${suggestedPct}%</strong> = ${_hrmFmtPKR(suggestedAmt)} → ${_hrmFmtPKR(suggestedNew)} <em>(reference only)</em>
     </div>
-    <div class="field"><label>Effective From</label><input id="inc-eff" type="date" value="${new Date().toISOString().split('T')[0]}"></div>
+    <div class="field"><label>Effective From</label><input id="inc-eff" type="date" value="${_payTodayPkt()}"></div>
     <div class="field"><label>Reason / Notes</label><textarea id="inc-reason" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px"></textarea></div>
     <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
       <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
@@ -999,7 +998,7 @@ window.hrmSubmitIncrement=async function(empId,suggestedPct){
   const e=allEmployees.find(x=>x._id===empId);if(!e)return;
   const newSalary=Number(document.getElementById('inc-new')?.value||0);
   const type=document.getElementById('inc-type')?.value||'annual';
-  const effectiveFrom=document.getElementById('inc-eff')?.value||new Date().toISOString().split('T')[0];
+  const effectiveFrom=document.getElementById('inc-eff')?.value||_payTodayPkt();
   const reason=document.getElementById('inc-reason')?.value?.trim()||'';
   if(!newSalary||newSalary<=0)return showToast('Enter a valid new salary.',true);
   const oldSalary=e.basicSalary||0;
@@ -1081,7 +1080,7 @@ function _attDateLabel(iso){
   return d.toLocaleDateString('en-GB',{weekday:'long',day:'2-digit',month:'long',year:'numeric'});
 }
 function _attTodayDelta(iso){
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   if(iso===today)return'Today';
   const a=new Date(iso+'T00:00:00'), b=new Date(today+'T00:00:00');
   const days=Math.round((b-a)/(1000*60*60*24));
@@ -1347,7 +1346,7 @@ function renderAttendancePage(){
 }
 
 function renderAttendanceDaily(){
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   const isToday=attendanceDate===today;
   return`<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;gap:8px;flex-wrap:wrap">
     <button onclick="window.attendancePrevDay()" class="btn-outline">← Previous</button>
@@ -1460,7 +1459,7 @@ function _attendanceSubscribeLive(){
   if(_attLiveUnsub){
     // Already subscribed — make sure the just-rendered attendance DOM gets the
     // cached live state (otherwise OUT statuses don't appear until next push).
-    if(currentPage==='attendance'&&attendanceTab==='daily'&&attendanceDate===new Date().toISOString().split('T')[0]){
+    if(currentPage==='attendance'&&attendanceTab==='daily'&&attendanceDate===_payTodayPkt()){
       _renderAttendanceDailyContent();
     }
     return;
@@ -1471,7 +1470,7 @@ function _attendanceSubscribeLive(){
     // Re-render owner KPI cards on dashboard if we're there
     if(currentPage==='dashboard'&&session&&session.role==='owner'){_updateOwnerLiveKPIs();}
     // Re-render today's attendance (only useful if viewing today)
-    if(currentPage==='attendance'&&attendanceTab==='daily'&&attendanceDate===new Date().toISOString().split('T')[0]){
+    if(currentPage==='attendance'&&attendanceTab==='daily'&&attendanceDate===_payTodayPkt()){
       _renderAttendanceDailyContent();
     }
   });
@@ -1480,7 +1479,7 @@ function _attendanceSubscribeLive(){
 
 function _renderAttendanceDailyContent(){
   const punchesByUser=_attPunchesByUser(dailyAttendanceData);
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   const isToday=attendanceDate===today;
 
   let totalIn=0,totalLate=0,totalAbsent=0;
@@ -1637,9 +1636,9 @@ function _attLateBlockHTML(lates){
 // ── Monthly view ──
 function renderAttendanceMonthly(){
   const months=[];
-  const now=new Date();
+  const[nowY,nowM]=_payTodayPkt().split('-').map(Number);   // Karachi month
   for(let i=0;i<12;i++){
-    const d=new Date(now.getFullYear(),now.getMonth()-i,1);
+    const d=new Date(nowY,nowM-1-i,1);
     const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
     const lbl=d.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
     months.push({key,lbl});
@@ -1817,15 +1816,15 @@ async function _computeAttendanceRange(startDay,endDay,opts){
 }
 
 async function _computeMonthlyAttendance(monthKey){
-  // monthKey = YYYY-MM. Same rules as always (device clock decides "current
+  // monthKey = YYYY-MM. Same rules as always (Karachi's today decides "current
   // month" and how far it runs; past months are cached) — the day loop itself
   // now lives in _computeAttendanceRange so a pay period can share it.
   const[yyyy,mm]=monthKey.split('-').map(Number);
-  const today=new Date();
-  const isCurrent=(today.getFullYear()===yyyy&&(today.getMonth()+1)===mm);
+  const[tY,tM,tD]=_payTodayPkt().split('-').map(Number);   // Karachi day, not the device clock
+  const isCurrent=(tY===yyyy&&tM===mm);
   // Don't cache the current month — it changes throughout the day
   if(!isCurrent&&monthlyAttendanceCache[monthKey])return monthlyAttendanceCache[monthKey];
-  const lastDay=isCurrent?today.getDate():new Date(yyyy,mm,0).getDate();
+  const lastDay=isCurrent?tD:new Date(yyyy,mm,0).getDate();
   const r=await _computeAttendanceRange(`${monthKey}-01`,`${monthKey}-${String(lastDay).padStart(2,'0')}`,{tag:'[Monthly Att]',label:monthKey});
   const result={byEmp:r.byEmp,monthKey};
   // The warning data rides along without changing what the result looks like
@@ -1847,7 +1846,7 @@ function _updateOwnerLiveKPIs(){
   Object.values(liveAttendanceData||{}).forEach(rec=>{ if(rec&&rec.status==='in')inCount++; });
   const elIn=document.getElementById('owner-kpi-in');if(elIn)elIn.textContent=inCount;
   // Late count today
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   if(_attDayUnsub===today&&dailyAttendanceData){
     let lateCount=0;
     const punchesByUser=_attPunchesByUser(dailyAttendanceData);
@@ -1875,7 +1874,7 @@ function _ensureOwnerDashboardLive(){
     _attLiveUnsub=true;
   }
   // Subscribe to today's attendance (for late count)
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   if(_attDayUnsub!==today){
     if(_attDayUnsub){try{rtdbOff(rtdbRef(rtdb,`attendance/${_attDayUnsub}`));}catch(_){}_attDayUnsub=null;}
     const r=rtdbRef(rtdb,`attendance/${today}`);
@@ -1894,16 +1893,14 @@ window.attendanceSetTab=function(tab){
   if(m){m.innerHTML=renderAttendancePage();_attendanceAfterRender();}
 };
 window.attendancePrevDay=function(){
-  const d=new Date(attendanceDate+'T00:00:00');d.setDate(d.getDate()-1);
-  attendanceDate=d.toISOString().split('T')[0];
+  attendanceDate=_payAddDays(attendanceDate,-1)||attendanceDate;
   const m=document.getElementById('main-content');
   if(m){m.innerHTML=renderAttendancePage();_attendanceAfterRender();}
 };
 window.attendanceNextDay=function(){
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   if(attendanceDate>=today)return;
-  const d=new Date(attendanceDate+'T00:00:00');d.setDate(d.getDate()+1);
-  attendanceDate=d.toISOString().split('T')[0];
+  attendanceDate=_payAddDays(attendanceDate,1)||attendanceDate;
   const m=document.getElementById('main-content');
   if(m){m.innerHTML=renderAttendancePage();_attendanceAfterRender();}
 };
@@ -1980,7 +1977,8 @@ function _payDow(k){const v=_payDayNum(k);return isNaN(v)?-1:new Date(v*86400000
 function _payMonthLastDay(y,m){return new Date(Date.UTC(y,m,0)).getUTCDate();} // m is 1-12
 // Today in Pakistan (UTC+5), as a day key. Never the UTC day: between midnight
 // and 5am PKT those differ.
-function _payTodayPkt(){return _payDayKey(Math.floor((Date.now()+5*3600000)/86400000));}
+// `at` (optional, a Date or epoch ms) is for tests and for dating a stored instant; no argument = now.
+function _payTodayPkt(at){const t=at==null?Date.now():+at;return _payDayKey(Math.floor((t+5*3600000)/86400000));}
 
 function _payMakePeriod(cycle,start,end){
   const p={cycle,periodStart:start,periodEnd:end,month:start.slice(0,7)};
@@ -3946,9 +3944,9 @@ function _pendingPayrollMonths(lookbackMonths){
   lookbackMonths=lookbackMonths||3;
   const out=[];
   if(!_payHasMonthlyEmployees())return out;
-  const today=new Date();
+  const[tY,tM]=_payTodayPkt().split('-').map(Number);   // Karachi month
   for(let i=1;i<=lookbackMonths;i++){
-    const d=new Date(today.getFullYear(),today.getMonth()-i,1);
+    const d=new Date(tY,tM-1-i,1);
     const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
     const run=_payrollRunFor(key);
     if(!run||run.status==='draft')out.push(key);
@@ -4005,8 +4003,8 @@ function _populateOwnerPayrollKPI(){
   // Banner: previous month not yet processed
   const alert=document.getElementById('owner-payroll-alert');
   if(!alert)return;
-  const today=new Date();
-  const prev=new Date(today.getFullYear(),today.getMonth()-1,1);
+  const[tY,tM]=_payTodayPkt().split('-').map(Number);   // Karachi month
+  const prev=new Date(tY,tM-2,1);
   const prevKey=`${prev.getFullYear()}-${String(prev.getMonth()+1).padStart(2,'0')}`;
   const prevRun=_payrollRunFor(prevKey);
   if(_payHasMonthlyEmployees()&&(!prevRun||prevRun.status==='draft')){
@@ -4184,7 +4182,8 @@ function _ensureNotifBell(){
 // ── Increment-due detector — runs after HRM data load ──
 async function _scheduleIncrementDueChecks(){
   if(!session||!_canViewHRMOps())return;
-  const now=new Date();
+  const[nY,nM,nD]=_payTodayPkt().split('-').map(Number);
+  const now=new Date(nY,nM-1,nD);   // Karachi's today at local midnight (joinDate is parsed the same way below)
   for(const e of allEmployees){
     if(!e.joinDate||e.status==='inactive')continue;
     const join=new Date(e.joinDate+'T00:00:00');
@@ -4258,17 +4257,17 @@ function _hrmActiveAdvancesTotal(){return _hrmAdvanceRows().reduce((s,e)=>s+(Num
 
 function _advanceMonthBucket(ts){
   if(!ts)return'';
-  const d=new Date(ts);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+  return _payTodayPkt(ts).slice(0,7);   // the Karachi month of that instant
 }
 
 function renderAdvancesPage(){
   if(!_canViewHRMOps())return'<div class="empty">Restricted.</div>';
   const all=allAdvances.slice();
   const pending=all.filter(a=>a.status==='pending');
-  const thisMonth=new Date().toISOString().slice(0,7);
+  const thisMonth=_payTodayPkt().slice(0,7);
   const approvedThisMonth=all.filter(a=>a.status==='approved'&&_advanceMonthBucket(a.approvedAt)===thisMonth).length;
   const activeAdvancesTotal=_hrmActiveAdvancesTotal();
-  const clearedYTD=all.filter(a=>a.status==='paid'&&_advanceMonthBucket(a.paidOn?new Date(a.paidOn).getTime():a.approvedAt).startsWith(String(new Date().getFullYear()))).reduce((s,a)=>s+(a.amount||0),0);
+  const clearedYTD=all.filter(a=>a.status==='paid'&&_advanceMonthBucket(a.paidOn?new Date(a.paidOn).getTime():a.approvedAt).startsWith(String(_payTodayPkt().slice(0,4)))).reduce((s,a)=>s+(a.amount||0),0);
   const stats=`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px" class="advances-stats-strip">
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Pending Requests</div><div style="font-size:25px;font-weight:700;color:var(--accent-warning);margin-top:4px">${pending.length}</div></div>
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Approved This Month</div><div style="font-size:25px;font-weight:700;color:var(--accent-success);margin-top:4px">${approvedThisMonth}</div></div>
@@ -4450,7 +4449,7 @@ window.advMarkPaid=async function(id){
   const a=allAdvances.find(x=>x._id===id);if(!a||a.status!=='approved')return;
   if(!confirm(`Mark advance for ${a.employeeName} as paid (${_hrmFmtPKR(a.amount)})?`))return;
   try{
-    const update={status:'paid',paidOn:new Date().toISOString().split('T')[0],paidBy:session.name};
+    const update={status:'paid',paidOn:_payTodayPkt(),paidBy:session.name};
     await updateDoc(doc(db,'advance_requests',id),update);
     Object.assign(a,update);
     await logActivity('Advance paid',`${a.employeeName} · ${_hrmFmtPKR(a.amount)}`);
@@ -4568,8 +4567,8 @@ function renderLoansPage(){
   const active=all.filter(l=>l.status==='active');
   const totalOutstanding=active.reduce((s,l)=>s+(l.remainingBalance||0),0);
   // a loan with no fixed installment has no end month: the month it was completed (by payroll) stands in for it
-  const ytd=all.filter(l=>l.status==='completed'&&_loanEndMonth(l).startsWith(String(new Date().getFullYear()))).reduce((s,l)=>s+(l.totalAmount||0),0);
-  const completingThisMonth=active.filter(l=>!_loanIsVariable(l)&&l.endMonth===new Date().toISOString().slice(0,7)).length;
+  const ytd=all.filter(l=>l.status==='completed'&&_loanEndMonth(l).startsWith(String(_payTodayPkt().slice(0,4)))).reduce((s,l)=>s+(l.totalAmount||0),0);
+  const completingThisMonth=active.filter(l=>!_loanIsVariable(l)&&l.endMonth===_payTodayPkt().slice(0,7)).length;
   const stats=`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px" class="advances-stats-strip">
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Active Loans</div><div style="font-size:25px;font-weight:700;margin-top:4px">${active.length}</div></div>
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Total Outstanding</div><div style="font-size:19px;font-weight:700;color:var(--accent-urgent);margin-top:4px">${_hrmFmtPKR(totalOutstanding)}</div></div>
@@ -4678,7 +4677,7 @@ window.loanNew=function(){
   if(typeof plnOpenNew==='function')return plnOpenNew();
   document.getElementById('hrm-modal-back')?.remove();
   const empOptions=allEmployees.filter(e=>e.status!=='inactive').sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(e=>`<option value="${e._id}">${e.name} (${e.paygrade})</option>`).join('');
-  const startMonth=new Date().toISOString().slice(0,7);
+  const startMonth=_payTodayPkt().slice(0,7);
   const back=document.createElement('div');back.className='hrm-modal-back';back.id='hrm-modal-back';back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:480px">
     <h3>New Loan</h3>
