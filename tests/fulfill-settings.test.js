@@ -54,17 +54,17 @@ async function body(s){
   {
     const a=mk();
     const def=a.run('_fulfillCfg()');
-    s.ok('no doc: built-in dispatch (5) and returns (6) rows, ids d1..d5 r1..r6',def.dispatched.length===5&&def.returns.length===6&&def.dispatched[0].id==='d1'&&def.returns[5].id==='r6'&&def.rev===0);
+    s.ok('no doc: built-in dispatch (4) and returns (4) rows, ids d1..d4 r1..r4',def.dispatched.length===4&&def.returns.length===4&&def.dispatched[0].id==='d1'&&def.returns[3].id==='r4'&&def.rev===0);
     s.ok('template equals the old constants',JSON.stringify(a.run("fulfillTemplate(_fulfillCfg(),'d')"))===JSON.stringify(a.run('FULFILL_DISPATCH_ROWS')));
     const b=mk({readThrows:true});
     await b.run('_fulfillLoadSettings()');
-    s.ok('a read that throws is caught and the defaults are used',b.run('_fulfillSettings.error')==='read failed'&&b.run('_fulfillCfg().dispatched.length')===5);
+    s.ok('a read that throws is caught and the defaults are used',b.run('_fulfillSettings.error')==='read failed'&&b.run('_fulfillCfg().dispatched.length')===4);
     for(const [n,raw] of [['a string',"'junk'"],['an array',"[]"],['no id',JSON.stringify({dispatched:[{brand:'A',courier:'B'}]})],['an id with a quote',JSON.stringify({dispatched:[{id:"x'y",brand:'A',courier:'B',active:true}]})],['an empty brand',JSON.stringify({dispatched:[{id:'a',brand:' ',courier:'B',active:true}]})],['two duplicate-id rows only',JSON.stringify({dispatched:[{id:'a',brand:' ',courier:'B'},{id:'a',brand:'C',courier:' '}]})]]){
       const c=mk();c.run('_fulfillSettings={doc:'+(raw[0]==="'"||raw[0]==='['?raw:raw)+',loaded:true};1');
-      s.ok('malformed ('+n+') dispatch list falls back to the built-in rows',c.run('_fulfillCfg().dispatched.length')===5);
+      s.ok('malformed ('+n+') dispatch list falls back to the built-in rows',c.run('_fulfillCfg().dispatched.length')===4);
     }
     const d=mk();d.setDoc(DOC({dispatched:[row('d1','A','B',false)]}));
-    s.ok('a list with no active row falls back (dispatch) while the other list is kept',d.run('_fulfillCfg().dispatched.length')===5&&d.run('_fulfillCfg().returns.length')===2);
+    s.ok('a list with no active row falls back (dispatch) while the other list is kept',d.run('_fulfillCfg().dispatched.length')===4&&d.run('_fulfillCfg().returns.length')===2);
     const e=mk();e.setDoc(DOC());
     s.ok('a good doc is used as stored, in order, rev carried',JSON.stringify(e.run("fulfillTemplate(_fulfillCfg(),'d')"))===JSON.stringify([{brand:'GROOVY',courier:'TCS'},{brand:'AGAINST',courier:'LEOPARDS'}])&&e.run('_fulfillCfg().rev')===3);
     s.ok('Record Day uses the settings rows, not the constants',(()=>{e.run("fulfillReports=[];_fulfillEntryDate='2026-12-01';_renderFulfillEntry();1");return e.run('_fulfillActiveRows.d.length')===2&&e.run('_fulfillActiveRows.r.length')===2;})());
@@ -264,7 +264,7 @@ async function body(s){
     const e=a.run('_renderFulfillEntry()');
     s.ok('Record Day escapes brand and courier',e.indexOf('<img')<0&&e.indexOf('&lt;img')>0);
     const sum=a.run("_sumFulfill([{dispatched:[{brand:'"+'X'+"',courier:'Y',shipments:1,amount:1}]}]).brand");
-    s.ok('an id that could break an onclick is refused at load',a.run("fulfillNormSettings({dispatched:[{id:\"a');alert(1);('\",brand:'A',courier:'B'}]}).dispatched.length")===5);
+    s.ok('an id that could break an onclick is refused at load',a.run("fulfillNormSettings({dispatched:[{id:\"a');alert(1);('\",brand:'A',courier:'B'}]}).dispatched.length")===4);
   }
 
   s.section('source rules for the new UI code');
@@ -327,7 +327,7 @@ async function body(s){
     const rp=mk();rp.setDoc(DOC({returns:[row('r1','A','B',false)]}));rp.run("_fulfillTab='settings';1");
     s.ok('a repaired list shows a visible notice on the Settings tab',/Returns rows: the stored list was missing, damaged or had no active row/.test(rp.run('_renderFulfillSettings()')));
     const nl=mk({readThrows:true});await nl.run('_fulfillLoadSettings()');nl.run("_fulfillTab='settings';1");
-    s.ok('a failed read is shown on the Settings tab and Record Day still renders the built-in rows',/could not be read/.test(nl.run('_renderFulfillSettings()'))&&(()=>{nl.run("fulfillReports=[];_fulfillEntryDate='2026-12-01';1");const e=nl.run('_renderFulfillEntry()');return /fd-d-4-ship/.test(e)&&/fd-r-5-ship/.test(e);})());
+    s.ok('a failed read is shown on the Settings tab and Record Day still renders the built-in rows',/could not be read/.test(nl.run('_renderFulfillSettings()'))&&(()=>{nl.run("fulfillReports=[];_fulfillEntryDate='2026-12-01';1");const e=nl.run('_renderFulfillEntry()');return /fd-d-3-ship/.test(e)&&/fd-r-3-ship/.test(e)&&!/fd-d-4-ship/.test(e)&&!/fd-r-4-ship/.test(e);})());
     s.ok('Analytics renders with the built-in aliases-free config when the read failed',(()=>{nl.run("fulfillReports=[{date:'2026-12-01',dispatched:[{brand:'GROOVY',courier:'POST-EX',shipments:3,amount:30}],returns:[]}];_fulfillRangeKey='all';1");return nl.run('_renderFulfillAnalytics()').length>100;})());
     const off=mk({user:U('afnan')});off.setDoc(DOC());off.run("_fulfillTab='settings';_fulfillSetStart();_fulfillSetWork.dispatched[0].courier='ZZ';1");
     off.run("navigator={onLine:false};1");

@@ -24,15 +24,12 @@
 const FULFILL_DISPATCH_ROWS=[
   {brand:'GROOVY',            courier:'POST-EX'},
   {brand:'AGAINST',           courier:'POST-EX'},
-  {brand:'Cultured Legacy',   courier:'BLUE-EX'},
   {brand:'Groovy/Against/Culture', courier:'TCS'},
   {brand:'Groovy/Against/Culture', courier:'BYKIA'},
 ];
 const FULFILL_RETURN_ROWS=[
   {brand:'GROOVY',          courier:'POST-EX'},
   {brand:'AGAINST',         courier:'POST-EX'},
-  {brand:'Cultured Legacy', courier:'BLUE-EX'},
-  {brand:'GROOVY',          courier:'BLUE-EX'},
   {brand:'Groovy/Culture',  courier:'TCS'},
   {brand:'Groovy/Against/Culture', courier:'BYKIA'},
 ];
