@@ -168,8 +168,18 @@ function _pslipResolve(opts,can){
 // without a network read): {present,late,absent}.
 function _pslipAttFromSlip(s){
   if(!s)return null;
-  const absent=s.actualAbsentDays!=null?_pslipNum(s.actualAbsentDays):Math.max(0,_pslipNum(s.effectiveAbsentDays)-_pslipNum(s.lateAbsentEquivalent));
-  return{present:_pslipNum(s.presentDays),late:_pslipNum(s.lateDays),absent};
+  const absent=s.actualAbsentDays!=null?_pslipNum(s.actualAbsentDays):Math.max(0,_pslipNum(s.effectiveAbsentDays)-_pslipNum(s.lateAbsentEquivalent)-_pslipNum(s.earlyAbsentEquivalent)-_pslipNum(s.missingOutAbsentEquivalent));
+  const a={present:_pslipNum(s.presentDays),late:_pslipNum(s.lateDays),absent};
+  // Shift timings Phase 2: the early-leave / missing-punch-out part of a stored payslip rides along, so recalculating it from what it
+  // stored keeps the days it already cost (the counts that made the stored whole days: N x days reproduces them).
+  if(s.earlyAbsentEquivalent!==undefined&&typeof hshiftPolicy==='function'){
+    const pol=hshiftPolicy(typeof hshiftPoliciesFor==='function'?hshiftPoliciesFor(typeof hrmPolicies!=='undefined'?hrmPolicies:{}):{});
+    a.early=_pslipNum(s.earlyLeaves);a.missingOut=_pslipNum(s.missingOuts);
+    a.earlyDed=_pslipNum(s.earlyAbsentEquivalent)*pol.earlyLeaveCountBeforeAbsent;
+    a.missingOutDed=_pslipNum(s.missingOutAbsentEquivalent)*pol.missingOutCountBeforeAbsent;
+    if(s.excusesUnread)a.excusesUnread=true;
+  }
+  return a;
 }
 function _pslipFailedOf(s){
   const a=s&&s.attendance;
@@ -441,9 +451,13 @@ function _pslipTiles(parent,v,dash){
   g.appendChild(_pslipTile(x(d.presentDays),'Present'));
   g.appendChild(_pslipTile(x(d.lateDays),'Late'));
   g.appendChild(_pslipTile(x(d.lateAbsentEquivalent),'Late→Abs'));
-  g.appendChild(_pslipTile(x(d.actualAbsentDays!=null?d.actualAbsentDays:(_pslipNum(d.effectiveAbsentDays)-_pslipNum(d.lateAbsentEquivalent))),'Absent'));
+  g.appendChild(_pslipTile(x(d.actualAbsentDays!=null?d.actualAbsentDays:(_pslipNum(d.effectiveAbsentDays)-_pslipNum(d.lateAbsentEquivalent)-_pslipNum(d.earlyAbsentEquivalent)-_pslipNum(d.missingOutAbsentEquivalent))),'Absent'));
   parent.appendChild(g);
-  parent.appendChild(_pslipRow('Absent deduction'+(dash?'':' ('+_pslipNum(d.effectiveAbsentDays)+' days × '+_hrmFmtPKR(d.dailyRate)+')'),'- '+_hrmFmtPKR(d.absentDeduction),'pslip-row-deduct'));
+  const sp=!dash&&typeof _payAbsentLines==='function'?_payAbsentLines(d):null;
+  const note=!dash&&typeof _payEarlyNote==='function'?_payEarlyNote(d):'';
+  if(note){const n=_pslipNote(note);n.id='pslip-early-note';parent.appendChild(n);}
+  if(sp)sp.forEach(l=>parent.appendChild(_pslipRow(l[0]+' × '+_hrmFmtPKR(d.dailyRate),'- '+_hrmFmtPKR(l[1]),'pslip-row-deduct')));
+  else parent.appendChild(_pslipRow('Absent deduction'+(dash?'':' ('+_pslipNum(d.effectiveAbsentDays)+' days × '+_hrmFmtPKR(d.dailyRate)+')'),'- '+_hrmFmtPKR(d.absentDeduction),'pslip-row-deduct'));
 }
 function _pslipPaintTime(st,v){
   const a=st.refs.timeA;a.textContent='';

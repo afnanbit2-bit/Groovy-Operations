@@ -67,7 +67,11 @@ function makeDb(seed,o){
     getDocs:async q=>{
       const f=fail.getDocs&&fail.getDocs(q.path);if(f)throw f;
       let ks=direct(q.path);
-      (q.wh||[]).forEach(w=>{ks=ks.filter(k=>docs.get(k).data[w[0]]===w[2]);});
+      (q.wh||[]).forEach(w=>{ks=ks.filter(k=>{
+        const v=docs.get(k).data[w[0]],op=w[1]||'==';
+        // '==' (all the earlier suites) plus the range operators a day-range read needs (strings compare as text, which is how days sort)
+        return op==='>='?v>=w[2]:op==='<='?v<=w[2]:op==='>'?v>w[2]:op==='<'?v<w[2]:v===w[2];
+      });});
       return{docs:ks.map(snap),empty:ks.length===0,metadata:{fromCache:!!fail.fromCache}};
     },
     setDoc:async(r,d)=>{log.plain.push({op:'set',path:r.path});applyAll([{op:'set',path:r.path,data:d}]);},

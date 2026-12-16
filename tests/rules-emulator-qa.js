@@ -368,7 +368,9 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     'project_denim_settings',
     // 11 Dec 2026, Gate Pass Phase 6: gp_parties and gp_settings. The same expectation as the other new collections: every signed-in persona gets + lists (read is `isQaRead() || signedIn()`);
     // the probe's junk payload cannot create / update / delete (only the gp lists, in one exact shape, write: tests/rules-emulator-gatepass.js).
-    'gp_parties','gp_settings'];
+    // 16 Dec 2026, Shift timings Phase 2: attendance_excuses. Read by owners and managers only (isOM(); QA through isQaRead, skipped here): afnan, ammar, mustafa, arfat get + list;
+    // create is refused to the probe's junk payload, update is false for everyone, delete is the owners' (afnan, ammar).
+    'gp_parties','gp_settings','attendance_excuses'];
   // Phase D: Mustafa reads the staff directory too (decision D5); Arfat still does not.
   const SD_READERS=['afnan','ammar','mustafa','umair'];
   const PUR_READERS=['afnan','ammar','mustafa','umair'];
@@ -422,6 +424,7 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
         if(l.full.startsWith('/staff_directory/')) want=SD_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(l.full.startsWith('/employee_purchases/')) want=PUR_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(l.full.startsWith('/courier_returns/')) want=WRT_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
+        if(l.full.startsWith('/attendance_excuses/')) want=['afnan','ammar','mustafa','arfat'].includes(u)?('ok,ok,no,no,'+(['afnan','ammar'].includes(u)?'ok':'no')):'no,no,no,no,no';
         if(l.full.startsWith('/pay_rates/')||l.full.startsWith('/piece_paid/')) want=PIECE_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(res.old!=='no,no,no,no,no'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (new since baseline): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
       } else if(FULFIL_READ_NARROWED(l,u)){

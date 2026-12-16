@@ -1220,6 +1220,31 @@ service cloud.firestore {
       allow read:  if isQaRead() || (isOM());
       allow write: if isOwner();   // only owners log changes
     }
+    // Shift timings Phase 2 (Dec 2026): a day excused from the early-leave / missing-punch-out count. One document per (person, day, kind),
+    // id = <employeeId>_<YYYY-MM-DD>_<early|missingOut>, written by afnan, ammar and mustafa (by EMAIL, the _canViewHRMOps list; Arfat, who shares
+    // Mustafa's role, gets none), CREATE-ONLY: the document is the audit row (who, when, why), so it can never be edited. Only an owner removes one.
+    // Reads follow the HRM pages that show them (owners and managers; QA reads). The app builds every write (hshiftExcuseBuild in js/hrm-shifts.js);
+    // tests/hrm-early-out.test.js holds the lists here equal to HSHIFT_EXCUSE_USERS / the key list.
+    function isHrmExcuser() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
+    function hrmExcuseOk(d, id) {
+      return d.keys().hasOnly(['employeeId','employeeName','date','kind','reason','by','byName','at'])
+        && d.keys().hasAll(['employeeId','employeeName','date','kind','reason','by','byName','at'])
+        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+        && d.employeeName is string && d.employeeName.size() <= 80
+        && phIsDayStr(d.date)
+        && d.kind in ['early','missingOut']
+        && d.reason in ['machine_fault','genuine_mistake']
+        && id == d.employeeId + '_' + d.date + '_' + d.kind
+        && phBy(d.by)
+        && d.byName is string && d.byName.size() <= 60
+        && d.at is number && math.abs(d.at - request.time.toMillis()) <= 300000;
+    }
+    match /attendance_excuses/{id} {
+      allow read:   if isQaRead() || isOM();
+      allow create: if isHrmExcuser() && hrmExcuseOk(request.resource.data, id);
+      allow update: if false;
+      allow delete: if isOwner();
+    }
     // Notifications: any signed-in user reads (so workers see their
     // own and dismiss them). Writes any signed-in (notifications are
     // produced by many flows; integrity is enforced by the app).

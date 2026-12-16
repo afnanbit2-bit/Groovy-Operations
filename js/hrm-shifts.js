@@ -1,4 +1,4 @@
-/* Groovy Operations — hrm-shifts.js (Shift timings, Phase 1)
+/* Groovy Operations — hrm-shifts.js (Shift timings, Phases 1 and 2)
    Shift templates by department and THE one place that decides a person's shift on a day.
    Plain classic script, NO import/export. Everything is prefixed `hshift` / `HSHIFT_` (top-level names are shared by every
    classic script), except `resolveShift`, the name the plan fixes. A guarded `module.exports` at the foot lets plain node
@@ -113,11 +113,22 @@ function hshiftPolicy(policies){
     if(p.lateCountBeforeAbsent!==undefined&&p.lateCountBeforeAbsent!=='')invalid.push('lateCountBeforeAbsent');
     lates=HSHIFT_LEGACY_LATES_PER_DAY;
   }
+  const cnt=(raw,name)=>{
+    const n=Number(raw);
+    if(isFinite(n)&&Math.floor(n)===n&&n>=1&&n<=31&&raw!==''&&raw!==null)return n;
+    if(raw!==undefined&&raw!==''&&raw!==null)invalid.push(name);
+    return HSHIFT_LEGACY_LATES_PER_DAY;
+  };
+  const earlyCount=cnt(p.earlyLeaveCountBeforeAbsent,'earlyLeaveCountBeforeAbsent');
+  const missingOutCount=cnt(p.missingOutCountBeforeAbsent,'missingOutCountBeforeAbsent');
   return{
     active:p.shiftTemplatesActive===true,
     from:_hshiftIsDay(from)?from:'',
     templates,
     lateCountBeforeAbsent:lates,
+    earlyLeaveCountBeforeAbsent:earlyCount,
+    missingOutCountBeforeAbsent:missingOutCount,
+    earlyLeaveDeductFrom:_hshiftIsDay(p.earlyLeaveDeductFrom)?p.earlyLeaveDeductFrom:'',
     invalid,
     // the pre-templates values, read EXACTLY as the old code read them (a bad format means nobody is ever late)
     rawDefaultStart:p.defaultShiftStart||HSHIFT_COMPANY_START,
@@ -227,6 +238,171 @@ function hshiftUnassigned(employees,policies){
   return out;
 }
 
+/* ───────────── Phase 2: early leave and missing punch-out ─────────────
+   ONE helper decides both, so the daily view, the monthly view and payroll cannot disagree.
+
+   What the punch data is. RTDB attendance/{day}/{k40 id}/{pushId} = {time:'HH:MM', type:'in'|'out', timestamp}. The type is NOT
+   reliable: netlify/functions/iclock.js says "many K40s in simple mode always send 0 (treated as in)", so a real day can hold an
+   exit punch stored as 'in'. A day therefore has a punch-OUT when
+     (a) any punch is typed 'out', or
+     (b) there are at least two punches and the last is HSHIFT_MIN_STAY_MIN or more minutes after the first (the last punch is the
+         exit; the old workday-hours code already treats the last punch that way).
+   A day with punches and neither is a MISSING PUNCH-OUT (an IN with no OUT), and it is never also an early leave. An early leave is
+   a day that has a punch-out whose last punch is before (shift end - early grace). Nothing is judged on a day with no punch, on a
+   day the shift does not work (Sunday by default; Phase 4 adds holidays), before templates are in force, or on a day the shift has
+   not ended yet (the caller passes `ended`).
+
+   The deduction. Counters are per pay period and independent: days = floor(lates / lateCount) + floor(earlyLeaves / earlyCount)
+   + floor(missingOuts / missingOutCount). Early leaves and missing punch-outs are only DEDUCTED on days on or after
+   earlyLeaveDeductFrom (blank = never: report only); every day is still counted and listed. An excused day (an owner or Mustafa,
+   machine fault or genuine mistake) is not counted in either number. */
+const HSHIFT_MIN_STAY_MIN=30;
+const HSHIFT_EXCUSE_KINDS=['early','missingOut'];
+const HSHIFT_EXCUSE_REASONS=[{key:'machine_fault',label:'Machine fault'},{key:'genuine_mistake',label:'Genuine mistake'}];
+const HSHIFT_EXCUSE_USERS=['afnan','ammar','mustafa'];   // = _canViewHRMOps in js/hrm.js; firestore.rules attendance_excuses create (held equal by a test)
+const HSHIFT_EXCUSE_UNDO_USERS=['afnan','ammar'];        // = _canEditPolicy; rules: delete isOwner()
+
+function _hshiftClock(p){
+  const t=p&&typeof p.time==='string'?p.time.trim():'';
+  const m=/^([01]\d|2[0-3]):([0-5]\d)/.exec(t);
+  return m?m[1]+':'+m[2]:'';
+}
+function _hshiftExcused(excused,kind){return !!(excused&&excused[kind]);}
+
+/* {n,first,last,hasOut}: the shape of one person's punches on one day. `punches` is the sorted list _attPunchesByUser builds. */
+function hshiftPunchShape(punches){
+  const list=(Array.isArray(punches)?punches:[]).map(p=>({time:_hshiftClock(p),type:String((p&&p.type)||'in').toLowerCase()})).filter(p=>p.time);
+  if(!list.length)return{n:0,first:'',last:'',hasOut:false};
+  const first=list[0].time,last=list[list.length-1].time;
+  const typedOut=list.some(p=>p.type==='out');
+  const stayed=list.length>=2&&_hshiftMin(last)-_hshiftMin(first)>=HSHIFT_MIN_STAY_MIN;
+  return{n:list.length,first,last,hasOut:typedOut||stayed};
+}
+
+/* The facts of one person's day. `excused` = {early:bool,missingOut:bool}. `ended` (default true) = the shift on this day is over;
+   a day that is not over cannot be a missing punch-out or an early leave. Returns {judged,workDay,hasOut,last,earlyMinutes,early,
+   earlyExcused,missingOut,missingOutExcused,end}; `early`/`missingOut` are the COUNTED ones (an excused day is false there). */
+function hshiftDayFacts(emp,dateStr,punches,policies,excused,ended){
+  const pol=policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(hshiftPoliciesFor(policies));
+  const none={judged:false,workDay:true,hasOut:false,last:'',end:'',earlyMinutes:0,early:false,earlyExcused:false,missingOut:false,missingOutExcused:false};
+  if(!hshiftActiveOn(pol,dateStr))return none;
+  const sh=hshiftResolve(emp,dateStr,pol);
+  if(!sh.workDay||sh.isHoliday)return Object.assign({},none,{workDay:false});
+  const shape=hshiftPunchShape(punches);
+  if(!shape.n||ended===false||!_hshiftTimeOk(sh.end))return Object.assign({},none,{hasOut:shape.hasOut,last:shape.last,end:sh.end});
+  const out=Object.assign({},none,{judged:true,hasOut:shape.hasOut,last:shape.last,end:sh.end});
+  if(!shape.hasOut){
+    out.missingOutExcused=_hshiftExcused(excused,'missingOut');
+    out.missingOut=!out.missingOutExcused;
+    return out;
+  }
+  const limit=_hshiftMin(sh.end)-(Number(sh.graceEarly)||0);
+  const lastMin=_hshiftMin(shape.last);
+  if(lastMin<limit){
+    out.earlyMinutes=_hshiftMin(sh.end)-lastMin;
+    out.earlyExcused=_hshiftExcused(excused,'early');
+    out.early=!out.earlyExcused;
+  }
+  return out;
+}
+
+// Do early leaves and missing punch-outs reduce pay on this day? Templates in force AND earlyLeaveDeductFrom set AND the day is on or after it.
+function hshiftDeductsOn(policies,dateStr){
+  const pol=policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(hshiftPoliciesFor(policies));
+  return hshiftActiveOn(pol,dateStr)&&!!pol.earlyLeaveDeductFrom&&_hshiftIsDay(dateStr)&&dateStr>=pol.earlyLeaveDeductFrom;
+}
+
+// A fresh tally for one person over a range (only created when templates are in force somewhere in it).
+function hshiftTallyNew(){
+  return{early:0,missingOut:0,earlyExcused:0,missingOutExcused:0,earlyDed:0,missingOutDed:0,earlyDays:[],missingOutDays:[]};
+}
+// Add one day's facts to a tally (mutates and returns it).
+function hshiftTallyDay(t,facts,dateStr,policies){
+  if(!t||!facts||!facts.judged)return t;
+  const ded=hshiftDeductsOn(policies,dateStr);
+  if(facts.early||facts.earlyExcused){
+    t.earlyDays.push({d:dateStr,m:facts.earlyMinutes,last:facts.last,ex:!!facts.earlyExcused});
+    if(facts.early){t.early++;if(ded)t.earlyDed++;}else t.earlyExcused++;
+  }
+  if(facts.missingOut||facts.missingOutExcused){
+    t.missingOutDays.push({d:dateStr,ex:!!facts.missingOutExcused});
+    if(facts.missingOut){t.missingOut++;if(ded)t.missingOutDed++;}else t.missingOutExcused++;
+  }
+  return t;
+}
+
+// The policy handed to the helpers may be the normalised payroll policy (pcorePolicy drops every key it does not own, including the shift
+// keys). Any shift key missing from it is taken from the policies the page has loaded, so a payslip is judged by the same switch the
+// attendance views are. A policy that carries the key itself wins.
+const HSHIFT_POLICY_KEYS=['shiftTemplatesActive','shiftTemplatesFrom','shiftTemplates','lateCountBeforeAbsent','earlyLeaveCountBeforeAbsent','missingOutCountBeforeAbsent','earlyLeaveDeductFrom','defaultShiftStart','defaultShiftEnd','lateGraceMinutes','lateCutoffActive'];
+function hshiftPoliciesFor(policies){
+  const p=policies&&typeof policies==='object'?policies:{};
+  if(p.templates&&p.rawDefaultStart!==undefined)return p;
+  const loaded=_hshiftLoadedPolicies()||{};
+  let missing=false;
+  HSHIFT_POLICY_KEYS.forEach(k=>{if(p[k]===undefined&&loaded[k]!==undefined)missing=true;});
+  if(!missing)return p;
+  const out=Object.assign({},p);
+  HSHIFT_POLICY_KEYS.forEach(k=>{if(out[k]===undefined&&loaded[k]!==undefined)out[k]=loaded[k];});
+  return out;
+}
+
+/* Whole absent days that early leaves and missing punch-outs cost in a period: {earlyEq,missingOutEq,has,unread}.
+   `att` is one person's attendance (the tally fields above ride on it); `dayForCount` = the day that decides whether templates are in
+   force (the period end). Nothing comes out of an attendance that carries no tally (templates off), or one whose excuses could not be
+   read (`excusesUnread`: a day that might be excused is never charged), and days before earlyLeaveDeductFrom are only in the report
+   numbers (att.early / att.missingOut), never in earlyDed / missingOutDed. */
+function hshiftEarlyMissingEq(att,policies,dayForCount){
+  const zero={earlyEq:0,missingOutEq:0,has:false,unread:false};
+  if(!att||att.earlyDed===undefined)return zero;
+  const pol=hshiftPolicy(hshiftPoliciesFor(policies));
+  if(!hshiftActiveOn(pol,dayForCount))return zero;     // templates off on that day: no tally is read, no key is added to the row
+  if(att.excusesUnread)return Object.assign({},zero,{has:true,unread:true});
+  return{
+    earlyEq:Math.floor((att.earlyDed||0)/pol.earlyLeaveCountBeforeAbsent),
+    missingOutEq:Math.floor((att.missingOutDed||0)/pol.missingOutCountBeforeAbsent),
+    has:true,unread:false
+  };
+}
+
+/* ───────────── excuses: Firestore attendance_excuses/{employeeId}_{date}_{kind} ─────────────
+   {employeeId,employeeName,date,kind,reason,by,byName,at}. Create-only (the rules refuse an update), written by afnan, ammar and
+   mustafa; an owner can remove one (and that is logged). Read for a range with one range query on `date`. */
+function hshiftExcuseId(empId,date,kind){return String(empId)+'_'+String(date)+'_'+String(kind);}
+function hshiftExcuseBuild(emp,date,kind,reasonKey,by,byName,at){
+  const id=emp&&(emp._id||emp.id);
+  if(!id)return{error:'Pick a person.'};
+  if(!_hshiftIsDay(date))return{error:'That is not a day.'};
+  if(HSHIFT_EXCUSE_KINDS.indexOf(kind)<0)return{error:'Pick what is being excused.'};
+  if(!HSHIFT_EXCUSE_REASONS.some(r=>r.key===reasonKey))return{error:'Pick a reason: machine fault or genuine mistake.'};
+  return{id:hshiftExcuseId(id,date,kind),data:{employeeId:id,employeeName:String(emp.name||'').slice(0,80),date,kind,reason:reasonKey,by:String(by||''),byName:String(byName||'').slice(0,60),at:Number(at)||0}};
+}
+// rows -> {'<empId>|<date>|<kind>': row}
+function hshiftExcuseMap(rows){
+  const m={};
+  (rows||[]).forEach(r=>{
+    if(r&&r.employeeId&&_hshiftIsDay(r.date)&&HSHIFT_EXCUSE_KINDS.indexOf(r.kind)>=0)m[r.employeeId+'|'+r.date+'|'+r.kind]=r;
+  });
+  return m;
+}
+function hshiftExcusedOf(map,empId,date){
+  return{early:!!(map&&map[empId+'|'+date+'|early']),missingOut:!!(map&&map[empId+'|'+date+'|missingOut'])};
+}
+const _hshiftExcuseStore={};                                // every excuse read this session: '<empId>|<date>|<kind>' -> row
+function hshiftExcuseRow(empId,date,kind){return _hshiftExcuseStore[empId+'|'+date+'|'+kind]||null;}
+// Read the excuses of a range. Never throws: {map,rows,unread}. An answer from the device copy is unread (it may be old).
+async function hshiftLoadExcuses(startDay,endDay){
+  try{
+    if(typeof getDocs!=='function'||typeof collection!=='function'||typeof query!=='function'||typeof where!=='function')return{map:{},rows:[],unread:true};
+    const snap=await getDocs(query(collection(db,'attendance_excuses'),where('date','>=',startDay),where('date','<=',endDay)));
+    if(snap.metadata&&snap.metadata.fromCache)return{map:{},rows:[],unread:true};
+    const rows=snap.docs.map(d=>Object.assign({_id:d.id},d.data())).filter(r=>r.date>=startDay&&r.date<=endDay);
+    const map=hshiftExcuseMap(rows);
+    Object.assign(_hshiftExcuseStore,map);               // the lists show who excused a day and why
+    return{map,rows,unread:false};
+  }catch(e){return{map:{},rows:[],unread:true};}
+}
+
 /* A save is strict where the read is forgiving: every field must be valid or the whole save is refused with the reason.
    `input` is {templateKey:{start,end,lunchStart,lunchMinutes,chai,workDays,graceLate,graceEarly}}. Returns {ok,value,errors}. */
 function hshiftValidateTemplates(input){
@@ -299,7 +475,8 @@ function hshiftSectionHTML(){
   <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${status} Switch them on with "Shift Templates Active" above. Breaks are paid and not tracked. Sunday is off.</div>
   ${cards}
   ${canEdit?`<div style="margin-bottom:10px"><button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.hshiftSaveTemplates()">Save shift timings</button></div>`:''}
-  ${unCard}`;
+  ${unCard}
+  ${typeof hshiftOutCardHTML==='function'?hshiftOutCardHTML():''}`;
 }
 
 function _hshiftReadForm(){
@@ -340,6 +517,163 @@ if(typeof window!=='undefined'){
   };
 }
 
+
+/* ───────────── Phase 2 screens (browser only) ───────────── */
+function hshiftCanExcuse(){return typeof session!=='undefined'&&!!session&&HSHIFT_EXCUSE_USERS.indexOf(session.u)>=0;}
+function hshiftCanUndoExcuse(){return typeof session!=='undefined'&&!!session&&HSHIFT_EXCUSE_UNDO_USERS.indexOf(session.u)>=0;}
+const _hshiftBusy={};
+function _hshiftDayLabel(d){
+  if(!_hshiftIsDay(d))return String(d||'');
+  const t=new Date(d+'T00:00:00Z');
+  return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][t.getUTCDay()]+' '+t.getUTCDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][t.getUTCMonth()];
+}
+function _hshiftRefreshViews(){
+  try{if(typeof monthlyAttendanceCache!=='undefined')Object.keys(monthlyAttendanceCache).forEach(k=>{delete monthlyAttendanceCache[k];});}catch(e){}
+  try{if(typeof document!=='undefined'){
+    if(document.getElementById('att-month-wrap')&&typeof _renderAttendanceMonthly==='function')_renderAttendanceMonthly();
+    if(document.getElementById('att-grid-wrap')&&typeof _renderAttendanceDailyContent==='function')_renderAttendanceDailyContent();
+    if(document.getElementById('hs-outlist')&&typeof window.hshiftLoadOutList==='function')window.hshiftLoadOutList();
+  }}catch(e){}
+}
+
+/* Excuse one day. Create-only: a second excuse for the same day and kind is refused here and by the rules. */
+async function _hshiftDoExcuse(empId,date,kind,reasonKey){
+  if(!hshiftCanExcuse())return typeof showToast==='function'?showToast('Only Afnan, Ammar and Mustafa can excuse a day.',true):null;
+  const emp=(typeof allEmployees!=='undefined'?allEmployees:[]).find(e=>e&&e._id===empId);
+  const b=hshiftExcuseBuild(emp,date,kind,reasonKey,session.u,session.name,Date.now());
+  if(b.error)return showToast(b.error,true);
+  if(typeof _payTodayPkt==='function'&&date>_payTodayPkt())return showToast('That day has not happened yet.',true);
+  if(hshiftExcuseRow(empId,date,kind))return showToast('That day is already excused.');
+  if(_hshiftBusy[b.id])return;
+  _hshiftBusy[b.id]=true;
+  try{
+    await setDoc(doc(db,'attendance_excuses',b.id),b.data);
+    _hshiftExcuseStore[empId+'|'+date+'|'+kind]=Object.assign({_id:b.id},b.data);
+    const rl=HSHIFT_EXCUSE_REASONS.find(r=>r.key===reasonKey).label;
+    try{await logActivity('Attendance day excused',`${emp.name}: ${kind==='early'?'early leave':'no punch-out'} on ${date} excused (${rl})`);}catch(e){}
+    showToast('Day excused');
+    _hshiftRefreshViews();
+  }catch(e){
+    showToast(/permission|insufficient/i.test(String(e&&e.message))?'Not saved: the rules do not allow it yet (firestore.rules needs publishing).':'Not saved: '+((e&&e.message)||'try again'),true);
+  }finally{delete _hshiftBusy[b.id];}
+}
+// Owners only: take an excuse back (the day counts again). Logged.
+async function _hshiftDoUnexcuse(empId,date,kind){
+  if(!hshiftCanUndoExcuse())return showToast('Only Afnan and Ammar can take an excuse back.',true);
+  const id=hshiftExcuseId(empId,date,kind);
+  if(_hshiftBusy[id])return;
+  _hshiftBusy[id]=true;
+  try{
+    await deleteDoc(doc(db,'attendance_excuses',id));
+    delete _hshiftExcuseStore[empId+'|'+date+'|'+kind];
+    const emp=(typeof allEmployees!=='undefined'?allEmployees:[]).find(e=>e&&e._id===empId);
+    try{await logActivity('Attendance excuse removed',`${emp?emp.name:empId}: ${kind==='early'?'early leave':'no punch-out'} on ${date} counts again`);}catch(e){}
+    showToast('Excuse removed');
+    _hshiftRefreshViews();
+  }catch(e){showToast('Not removed: '+((e&&e.message)||'try again'),true);}
+  finally{delete _hshiftBusy[id];}
+}
+
+/* The list of days that need a look: missing punch-outs and early leaves in a month's summary, with Excuse buttons for the people who
+   may use them. `summary.byEmp[id]` carries the tally (early/missingOut days). Returns an HTML string; every stored value is escaped. */
+function hshiftOutListHTML(summary,employees){
+  const rows=[];
+  (employees||[]).forEach(e=>{
+    const t=summary&&summary.byEmp&&summary.byEmp[e._id];
+    if(!t||t.missingOutDays===undefined)return;
+    t.missingOutDays.forEach(x=>rows.push({e,d:x.d,kind:'missingOut',ex:x.ex}));
+    (t.earlyDays||[]).forEach(x=>rows.push({e,d:x.d,kind:'early',ex:x.ex,m:x.m,last:x.last}));
+  });
+  if(summary&&summary.excusesUnread)return'<div style="font-size:13px;color:var(--accent-warning)">Excuses could not be read, so nothing is charged for early leave or missing punch-outs until they can.</div>';
+  if(!rows.length)return'<div style="font-size:14px;color:var(--muted)">No missing punch-outs or early leaves.</div>';
+  rows.sort((a,b)=>b.d.localeCompare(a.d)||String(a.e.name).localeCompare(String(b.e.name)));
+  const can=hshiftCanExcuse(),undo=hshiftCanUndoExcuse();
+  const shown=rows.slice(0,80);
+  const btn=(r,key,label)=>`<button class="btn-outline" style="font-size:12px;padding:4px 10px;margin-left:6px" onclick="window.hshiftExcuseDay('${_hshiftEsc(r.e._id)}','${r.d}','${r.kind}','${key}')">${label}</button>`;
+  return shown.map(r=>{
+    const what=r.kind==='missingOut'?'No punch-out':`Left at ${hshiftTime12(r.last)} (${r.m} min early)`;
+    let right='';
+    if(r.ex){
+      const row=hshiftExcuseRow(r.e._id,r.d,r.kind);
+      const rl=row?(HSHIFT_EXCUSE_REASONS.find(x=>x.key===row.reason)||{label:row.reason}).label+' · '+_hshiftEsc(row.byName||row.by):'';
+      right=`<span style="color:var(--accent-success);font-size:13px;font-weight:600">Excused${rl?' · '+rl:''}</span>${undo?`<button class="btn-outline" style="font-size:12px;padding:4px 10px;margin-left:6px" onclick="window.hshiftUnexcuseDay('${_hshiftEsc(r.e._id)}','${r.d}','${r.kind}')">Undo</button>`:''}`;
+    }else if(can)right=btn(r,'machine_fault','Machine fault')+btn(r,'genuine_mistake','Genuine mistake');
+    return`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border)">
+      <div style="min-width:0"><span style="font-weight:600">${_hshiftEsc(r.e.name)}</span> <span style="color:var(--muted);font-size:13px">&middot; ${_hshiftEsc(_hshiftDayLabel(r.d))} &middot; ${_hshiftEsc(what)}</span></div>
+      <div>${right}</div>
+    </div>`;
+  }).join('')+(rows.length>shown.length?`<div style="padding-top:6px;color:var(--muted);font-size:13px">and ${rows.length-shown.length} more</div>`:'');
+}
+
+// Policy Engine card, next to "No shift assigned": loads this month on request and lists the days that need a look.
+function hshiftOutCardHTML(){
+  return`<div class="card" style="padding:14px;margin-bottom:10px">
+    <div style="font-weight:600;font-size:15px">Missing punch-outs and early leaves</div>
+    <div style="font-size:13px;color:var(--muted);margin-top:2px">A day with a punch in and no punch out is a missing punch-out, counted on its own. Afnan, Ammar or Mustafa can excuse a day (machine fault or genuine mistake); an excused day is not counted. Until "Early Leave Deductions Start On" is set these only show here.</div>
+    <div style="margin-top:8px"><button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.hshiftLoadOutList()">Show this month</button></div>
+    <div id="hs-outlist" style="margin-top:8px"></div>
+  </div>`;
+}
+if(typeof window!=='undefined'){
+  window.hshiftExcuseDay=_hshiftDoExcuse;
+  window.hshiftUnexcuseDay=_hshiftDoUnexcuse;
+  window.hshiftLoadOutList=async function(){
+    const host=document.getElementById('hs-outlist');
+    if(!host)return;
+    host.innerHTML='<div style="font-size:13px;color:var(--muted)">Loading…</div>';
+    try{
+      const key=_payTodayPkt().slice(0,7);
+      const summary=await _computeMonthlyAttendance(key);
+      host.innerHTML=hshiftOutListHTML(summary,allEmployees.filter(e=>e.status!=='inactive'&&String(e.k40UserId||'').trim()));
+    }catch(e){host.innerHTML='<div style="font-size:13px;color:var(--accent-urgent)">Could not load: '+_hshiftEsc((e&&e.message)||'try again')+'</div>';}
+  };
+}
+
+
+// Daily view helpers (browser). facts for one person's day from the shift templates, the excuses read this session and the PKT clock:
+// null when templates are not in force that day; a day that is not over yet (today) is never judged.
+function hshiftDayFactsFor(emp,dateStr,punches){
+  const pol=hshiftPolicy(_hshiftLoadedPolicies());
+  if(!hshiftActiveOn(pol,dateStr))return null;
+  const today=typeof _payTodayPkt==='function'?_payTodayPkt():'';
+  return hshiftDayFacts(emp,dateStr,punches,pol,hshiftExcusedOf(_hshiftExcuseStore,emp&&emp._id,dateStr),!today||dateStr<today);
+}
+const _hshiftDayLoaded={};
+// Read the excuses of one day once per session, then repaint the daily view if it is still showing that day.
+function hshiftEnsureDayExcuses(dateStr){
+  const pol=hshiftPolicy(_hshiftLoadedPolicies());
+  if(!hshiftActiveOn(pol,dateStr)||_hshiftDayLoaded[dateStr])return;
+  _hshiftDayLoaded[dateStr]=true;
+  hshiftLoadExcuses(dateStr,dateStr).then(r=>{
+    if(r.unread){_hshiftDayLoaded[dateStr]=false;return;}     // try again on the next paint; nothing is charged from this view anyway
+    if(typeof attendanceDate!=='undefined'&&attendanceDate===dateStr&&typeof document!=='undefined'&&document.getElementById('att-grid-wrap')&&typeof _renderAttendanceDailyContent==='function')_renderAttendanceDailyContent();
+  });
+}
+function hshiftFactChips(f){
+  if(!f||!f.judged)return'';
+  const chip=(txt,col)=>`<span style="display:inline-block;background:var(--accent-warning-soft);color:${col};font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin:6px 4px 0 0">${_hshiftEsc(txt)}</span>`;
+  const out=[];
+  if(f.missingOut)out.push(chip('No punch-out','var(--accent-warning)'));
+  if(f.missingOutExcused)out.push(chip('No punch-out (excused)','var(--muted)'));
+  if(f.early)out.push(chip('Left early '+f.earlyMinutes+' min ('+hshiftTime12(f.last)+')','var(--accent-warning)'));
+  if(f.earlyExcused)out.push(chip('Left early (excused)','var(--muted)'));
+  return out.join('');
+}
+function hshiftDayOutBlockHTML(rows){
+  const mo=(rows||[]).filter(r=>r.facts&&r.facts.missingOut);
+  if(!mo.length)return'';
+  return`<div class="card" style="border:1px solid var(--accent-warning);padding:0;margin-top:12px"><div class="card-title" style="color:var(--accent-warning);padding:14px 16px 6px;font-weight:700">No punch-out (${mo.length})</div>${mo.map(r=>`<div style="padding:8px 16px;border-top:1px solid var(--border)"><span style="font-weight:600">${_hshiftEsc(r.emp.name)}</span> <span style="color:var(--muted);font-size:13px">&middot; in at ${_hshiftEsc(hshiftTime12(r.data&&r.data.firstIn&&r.data.firstIn.time))}, no punch out</span></div>`).join('')}</div>`;
+}
+// One line above the month's list: are these only reported or deducted, and were the excuses readable.
+function hshiftReportNote(summary,dayForCount){
+  const pol=hshiftPolicy(_hshiftLoadedPolicies());
+  let t;
+  if(!hshiftActiveOn(pol,dayForCount))t='Department shift timings are off, so these are not counted.';
+  else if(!pol.earlyLeaveDeductFrom)t='Report only: no pay is deducted until "Early Leave Deductions Start On" is set.';
+  else t='Pay is deducted for days on or after '+pol.earlyLeaveDeductFrom+'. Earlier days are report only.';
+  return`<div style="font-size:13px;color:var(--muted);margin-bottom:8px">${_hshiftEsc(t)} ${pol.earlyLeaveCountBeforeAbsent} early leaves or ${pol.missingOutCountBeforeAbsent} missing punch-outs make one absent day, each counted on its own.</div>`;
+}
+
 // The department dropdown on the employee form. The stored value is always offered: a value that is not on the list (or matches only
 // by case) never gets blanked by saving the form.
 function hshiftDeptSelectHTML(stored,id,esc){
@@ -355,5 +689,8 @@ function hshiftDeptSelectHTML(stored,id,esc){
 if(typeof module!=='undefined'&&module.exports){
   module.exports={HSHIFT_DEPARTMENTS,HSHIFT_TEMPLATE_ORDER,HSHIFT_DEFAULT_TEMPLATES,HSHIFT_COMPANY_START,HSHIFT_COMPANY_END,HSHIFT_COMPANY_GRACE,
     hshiftPolicy,hshiftActiveOn,hshiftMatchDept,hshiftResolve,resolveShift,hshiftLateCutoff,hshiftLateCount,hshiftUnassigned,
-    hshiftValidateTemplates,hshiftTime12,hshiftSectionHTML,hshiftDeptSelectHTML};
+    hshiftValidateTemplates,hshiftTime12,hshiftSectionHTML,hshiftDeptSelectHTML,
+    HSHIFT_MIN_STAY_MIN,HSHIFT_EXCUSE_KINDS,HSHIFT_EXCUSE_REASONS,HSHIFT_EXCUSE_USERS,HSHIFT_EXCUSE_UNDO_USERS,HSHIFT_POLICY_KEYS,
+    hshiftPunchShape,hshiftDayFacts,hshiftDeductsOn,hshiftTallyNew,hshiftTallyDay,hshiftPoliciesFor,hshiftEarlyMissingEq,
+    hshiftExcuseId,hshiftExcuseBuild,hshiftExcuseMap,hshiftExcusedOf,hshiftLoadExcuses,hshiftExcuseRow,hshiftOutListHTML,hshiftDayFactsFor,hshiftFactChips,hshiftDayOutBlockHTML,hshiftReportNote,hshiftEnsureDayExcuses};
 }

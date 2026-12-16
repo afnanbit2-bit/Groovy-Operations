@@ -906,6 +906,12 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     otherNote:otherDeductions>0?otherNote:'',
     attendance,deductionDetail
   };
+  // Shift timings Phase 2: the early-leave and missing-punch-out counts and the whole days they cost (keys exist only when templates were in force)
+  if(row.earlyLeaves!==undefined){
+    doc.earlyLeaves=row.earlyLeaves;doc.missingOuts=row.missingOuts;
+    doc.earlyAbsentEquivalent=row.earlyAbsentEquivalent;doc.missingOutAbsentEquivalent=row.missingOutAbsentEquivalent;
+    if(row.excusesUnread)doc.excusesUnread=true;
+  }
   // Phase D: which purchases and credits this payslip itemised (mark paid bills exactly these), and the refund it pays out.
   if(ded&&ded.pur){
     doc.purchaseIds=ded.pur.items.map(x=>x.id);

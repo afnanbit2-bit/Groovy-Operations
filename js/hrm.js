@@ -1107,7 +1107,11 @@ function _attLateMinutes(time,emp,dateStr){
 // How many lates make one absent day on `dateStr`: the lateCountBeforeAbsent policy once Shift Templates are switched on, 3 before
 // (and when js/hrm-shifts.js is missing). Never below 1.
 function _attLatesPerDay(policies,dateStr){
-  if(typeof hshiftLateCount==='function')return hshiftLateCount(policies||hrmPolicies||HRM_DEFAULT_POLICIES,dateStr);
+  if(typeof hshiftLateCount==='function'){
+    const pol=policies||hrmPolicies||HRM_DEFAULT_POLICIES;
+    // a payroll policy (pcorePolicy) carries none of the shift keys: they come from the loaded policies, so a payslip follows the same switch
+    return hshiftLateCount(typeof hshiftPoliciesFor==='function'?hshiftPoliciesFor(pol):pol,dateStr);
+  }
   return 3;
 }
 // Last day ('YYYY-MM-DD') of a 'YYYY-MM' month, or '' when it is not one.
@@ -1493,8 +1497,11 @@ function _renderAttendanceDailyContent(){
     }
     if(status==='absent')totalAbsent++;
     else{totalIn++; if(status==='late')totalLate++;}
-    return{emp,data,status};
+    // Shift timings Phase 2: this day's early leave / missing punch-out (null unless department shift templates are in force)
+    const facts=typeof hshiftDayFactsFor==='function'?hshiftDayFactsFor(emp,attendanceDate,data&&data.punches):null;
+    return{emp,data,status,facts};
   });
+  if(typeof hshiftEnsureDayExcuses==='function')hshiftEnsureDayExcuses(attendanceDate);
 
   const order={in:0,late:1,out:2,absent:3};
   rows.sort((a,b)=>(order[a.status]-order[b.status])||(a.emp.name||'').localeCompare(b.emp.name||''));
@@ -1536,7 +1543,7 @@ function _renderAttendanceDailyContent(){
     const lates=rows.filter(r=>r.status==='late');
     const lateWrap=document.getElementById('att-late-wrap');
     if(lateWrap){
-      lateWrap.innerHTML=lates.length?_attLateBlockHTML(lates):'';
+      lateWrap.innerHTML=(lates.length?_attLateBlockHTML(lates):'')+(typeof hshiftDayOutBlockHTML==='function'?hshiftDayOutBlockHTML(rows):'');
     }
   }
 }
@@ -1570,6 +1577,7 @@ function _attEmpCardHTML(row){
     </div>
     <div style="margin-top:10px;display:flex;align-items:center;gap:6px">${dot}<span style="font-size:14px;font-weight:500;color:${statusColor}">${statusLabel}</span><span style="font-size:13px;color:var(--muted)">${isOut?`out at ${formatTime12hr(end)}`:`since ${formatTime12hr(start)}`}</span></div>
     <div style="font-size:13px;color:var(--muted);margin-top:4px">Hours: ${hours}</div>
+    ${row.facts&&typeof hshiftFactChips==='function'?hshiftFactChips(row.facts):''}
   </div>`;
 }
 
@@ -1644,7 +1652,9 @@ async function _renderAttendanceMonthly(){
   const rows=allEmployees.slice().filter(e=>e.status!=='inactive'&&String(e.k40UserId||'').trim()).map(e=>{
     const s=summary.byEmp[e._id]||{present:0,late:0,absent:0};
     const lateAbsentEquiv=Math.floor((s.late||0)/latesPerDay);
-    const totalDeductDays=(s.absent||0)+lateAbsentEquiv;
+    // early leaves and missing punch-outs (zero, and no columns, unless department shift templates are in force)
+    const emq=typeof hshiftEarlyMissingEq==='function'?hshiftEarlyMissingEq(s,policies,_attMonthEndDay(attendanceMonth)):{earlyEq:0,missingOutEq:0,has:false};
+    const totalDeductDays=(s.absent||0)+lateAbsentEquiv+emq.earlyEq+emq.missingOutEq;
     const dailyRate=(e.basicSalary||0)/wd;
     const deduction=Math.round(totalDeductDays*dailyRate);
     const advance=e.advanceBalance||0;
@@ -1653,17 +1663,19 @@ async function _renderAttendanceMonthly(){
     let rowBg='';
     if((s.absent||0)>3)rowBg='background:var(--accent-urgent-soft)';
     else if((s.late||0)>=Math.max(1,latesPerDay-1))rowBg='background:var(--accent-warning-soft)';
-    return{e,s,lateAbsentEquiv,totalDeductDays,deduction,netEst,rowBg};
+    return{e,s,lateAbsentEquiv,emq,totalDeductDays,deduction,netEst,rowBg};
   }).sort((a,b)=>(a.e.name||'').localeCompare(b.e.name||''));
 
+  const showEm=rows.some(r=>r.emq&&r.emq.has);
   const html=`<div class="card" style="padding:0;overflow:auto">
-    <table class="att-month-table" style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px">
+    <table class="att-month-table" style="width:100%;border-collapse:collapse;font-size:14px;min-width:${showEm?'960':'720'}px">
       <thead><tr style="background:#1A1A2E;color:white">
         <th style="padding:10px;text-align:left">Employee</th>
         <th style="padding:10px;text-align:center">Grade</th>
         <th style="padding:10px;text-align:center">Present</th>
         <th style="padding:10px;text-align:center">Late</th>
         <th style="padding:10px;text-align:center">Late→Absent</th>
+        ${showEm?'<th style="padding:10px;text-align:center">Early leaves</th><th style="padding:10px;text-align:center">No punch-out</th><th style="padding:10px;text-align:center">Early + no punch-out→Absent</th>':''}
         <th style="padding:10px;text-align:center">Absent</th>
         <th style="padding:10px;text-align:center">Deduction</th>
         <th style="padding:10px;text-align:center">Net Est.</th>
@@ -1676,13 +1688,14 @@ async function _renderAttendanceMonthly(){
           <td style="padding:10px;text-align:center;font-weight:600;color:var(--accent-success)">${r.s.present}</td>
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.late}</td>
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.lateAbsentEquiv}</td>
+          ${showEm?`<td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.early||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.missingOut||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.emq.earlyEq+r.emq.missingOutEq}</td>`:''}
           <td style="padding:10px;text-align:center;color:var(--accent-urgent)">${r.s.absent}</td>
           <td style="padding:10px;text-align:center">${_hrmFmtPKR(r.deduction)}</td>
           <td style="padding:10px;text-align:center;font-weight:700">${_hrmFmtPKR(r.netEst)}</td>
         </tr>`;
       }).join('')}</tbody>
     </table>
-  </div>`;
+  </div>${showEm&&typeof hshiftOutListHTML==='function'?`<div class="card" id="att-out-card" style="padding:14px;margin-top:12px"><div style="font-weight:600;font-size:15px;margin-bottom:4px">Missing punch-outs and early leaves</div>${typeof hshiftReportNote==='function'?hshiftReportNote(summary,_attMonthEndDay(attendanceMonth)):''}${hshiftOutListHTML(summary,allEmployees.filter(e=>e.status!=='inactive'&&String(e.k40UserId||'').trim()))}</div>`:''}`;
   if(wrap)wrap.innerHTML=html;
 }
 
@@ -1701,6 +1714,12 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   if(opts.today&&lastDay>opts.today)lastDay=opts.today;
   const byEmp={};
   allEmployees.forEach(e=>{ byEmp[e._id]={present:0,late:0,absent:0}; });
+  // Shift timings Phase 2: early leaves and missing punch-outs, only while department shift templates are in force somewhere in the range
+  // (off: byEmp is exactly what it always was). Excuses are read once for the range; a read that failed marks every person
+  // (excusesUnread), and nothing is then charged for these two (a day that might be excused is never charged).
+  const spol=typeof hshiftPolicy==='function'&&typeof hshiftDayFacts==='function'?hshiftPolicy(hrmPolicies||HRM_DEFAULT_POLICIES):null;
+  const tallyOn=!!(spol&&hshiftActiveOn(spol,lastDay));
+  let excuseMap={},excusesUnread=false;
 
   // Read each day in parallel via .get (one network call per day)
   const days=[];
@@ -1712,6 +1731,11 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   const failedDays=[];
   const snaps=await Promise.all(days.map(date=>rtdbGet(rtdbRef(rtdb,`attendance/${date}`)).catch(()=>{failedDays.push(date);return null;})));
   failedDays.sort();
+  if(tallyOn){
+    const ex=await hshiftLoadExcuses(startDay,lastDay);
+    excuseMap=ex.map;excusesUnread=ex.unread;
+    allEmployees.forEach(e=>{Object.assign(byEmp[e._id],hshiftTallyNew());if(excusesUnread)byEmp[e._id].excusesUnread=true;});
+  }
   const tag=opts.tag||'[Att Range]';
   const label=opts.label||`${startDay}..${endDay}`;
 
@@ -1756,6 +1780,8 @@ async function _computeAttendanceRange(startDay,endDay,opts){
         anyPunch=true;
         byEmp[e._id].present++;
         if(u.firstIn&&_isLatePunch(u.firstIn,e,date))byEmp[e._id].late++;
+        // a day still going on (today) cannot be a missing punch-out or an early leave
+        if(tallyOn)hshiftTallyDay(byEmp[e._id],hshiftDayFacts(e,date,u.punches,spol,hshiftExcusedOf(excuseMap,e._id,date),date<noPunchBefore),date,spol);
       } else if(!isSunday){
         // Absent only on working days (Mon–Sat). Sundays are off and not counted.
         byEmp[e._id].absent++;
@@ -1764,7 +1790,7 @@ async function _computeAttendanceRange(startDay,endDay,opts){
     // a day that could not be read is reported as that (failedDays), not as a day nobody punched
     if(trackedCount&&!anyPunch&&!isSunday&&date<noPunchBefore&&!failedSet.has(date))noPunchDays.push(date);
   });
-  return{byEmp,startDay,endDay:lastDay,days,noPunchDays,failedDays,trackedCount};
+  return{byEmp,startDay,endDay:lastDay,days,noPunchDays,failedDays,trackedCount,excusesUnread};
 }
 
 async function _computeMonthlyAttendance(monthKey){
@@ -1785,8 +1811,9 @@ async function _computeMonthlyAttendance(monthKey){
   Object.defineProperty(result,'failedDays',{value:r.failedDays,enumerable:false,writable:true});
   Object.defineProperty(result,'days',{value:r.days,enumerable:false,writable:true});
   Object.defineProperty(result,'trackedCount',{value:r.trackedCount,enumerable:false,writable:true});
+  Object.defineProperty(result,'excusesUnread',{value:!!r.excusesUnread,enumerable:false,writable:true});
   // a past month is cached for the session — but never one with a day that could not be read (it would keep the outage)
-  if(!isCurrent&&!r.failedDays.length)monthlyAttendanceCache[monthKey]=result;
+  if(!isCurrent&&!r.failedDays.length&&!r.excusesUnread)monthlyAttendanceCache[monthKey]=result;
   return result;
 }
 
@@ -2071,7 +2098,10 @@ function _computeOneRow(emp,att,policies,period){
   const late=att?(att.late||0):0;
   const actualAbsent=att?(att.absent||0):0;
   const lateAbsentEquivalent=Math.floor(late/_attLatesPerDay(policies,(period&&period.periodEnd)||_payTodayPkt()));
-  const effectiveAbsentDays=actualAbsent+lateAbsentEquivalent;
+  // Shift timings Phase 2: whole absent days from early leaves and missing punch-outs (zero, and no extra keys, unless templates are in force)
+  const em=typeof hshiftEarlyMissingEq==='function'?hshiftEarlyMissingEq(att,policies,(period&&period.periodEnd)||_payTodayPkt()):null;
+  const earlyAbsentEquivalent=em?em.earlyEq:0,missingOutAbsentEquivalent=em?em.missingOutEq:0;
+  const effectiveAbsentDays=actualAbsent+lateAbsentEquivalent+earlyAbsentEquivalent+missingOutAbsentEquivalent;
   // What the period pays. The daily rate is always the MONTHLY figure over the
   // policy's working days, so a day costs the same on every cycle.
   const basePay=_payBase(emp.basicSalary||0,cycle);
@@ -2095,7 +2125,7 @@ function _computeOneRow(emp,att,policies,period){
   const loanVariable=loanBalance>0&&loanMonthly<=0;
   const totalDeductions=advanceDeduction+loanDeduction+purchasingDeduction+otherDeductions;
   const netPayable=Math.max(0,Math.round(grossSalary-totalDeductions));
-  return{
+  const row={
     employeeId:emp._id,
     employeeName:emp.name,
     designation:emp.designation||'',
@@ -2122,6 +2152,14 @@ function _computeOneRow(emp,att,policies,period){
     cycle,
     loanVariable
   };
+  if(em&&em.has){
+    row.earlyLeaves=att.early||0;
+    row.missingOuts=att.missingOut||0;
+    row.earlyAbsentEquivalent=earlyAbsentEquivalent;
+    row.missingOutAbsentEquivalent=missingOutAbsentEquivalent;
+    if(em.unread)row.excusesUnread=true;
+  }
+  return row;
 }
 
 // Live preview rows for one pay period (no DB writes): active employees on
@@ -2615,9 +2653,44 @@ async function _payFetchPaidSlips(employeeId){
   return fresh.concat(allPayslips.filter(s=>s.status==='paid'&&!ids.has(s._id)&&(!employeeId||s.employeeId===employeeId)));
 }
 
+// Shift timings Phase 2: the absent-day deduction of a payslip split into separate lines (absent days, lates, early leaves, missing
+// punch-outs) once early leaves or missing punch-outs cost a day. Returns [[label,amount],...] summing EXACTLY to slip.absentDeduction, or
+// null (the payslip then shows its single line, exactly as before). Each line is days x the daily rate, capped by what is left of the total,
+// and the last line takes the remainder, so rounding and the pay cap can never make the lines disagree with the total.
+function _payAbsentLines(slip){
+  if(!slip||slip.earlyAbsentEquivalent===undefined&&slip.missingOutAbsentEquivalent===undefined)return null;
+  const earlyEq=Math.max(0,Number(slip.earlyAbsentEquivalent)||0),missEq=Math.max(0,Number(slip.missingOutAbsentEquivalent)||0);
+  if(!(earlyEq>0||missEq>0))return null;
+  const total=Math.max(0,Math.round(Number(slip.absentDeduction)||0));
+  const lateEq=Math.max(0,Number(slip.lateAbsentEquivalent)||0);
+  const absentDays=Math.max(0,(Number(slip.effectiveAbsentDays)||0)-lateEq-earlyEq-missEq);
+  const rate=(Number(slip.monthlyBasic)>0&&Number(slip.workingDays)>0)?Number(slip.monthlyBasic)/Number(slip.workingDays):(Number(slip.dailyRate)||0);
+  const parts=[['Absent',absentDays],['Lates',lateEq],['Early leaves',earlyEq],['Missing punch-outs',missEq]].filter(x=>x[1]>0);
+  if(!parts.length)return null;
+  let left=total;
+  const dd=n=>n+(n===1?' day':' days');
+  return parts.map((x,i)=>{
+    const amt=i===parts.length-1?left:Math.min(Math.round(x[1]*rate),left);
+    left-=amt;
+    return[x[0]+' ('+dd(x[1])+')',amt];
+  });
+}
+// The same payslip's early-leave and missing-punch-out counts for display ('' when it carries none).
+function _payEarlyNote(slip){
+  if(!slip||slip.earlyLeaves===undefined)return'';
+  const e=Number(slip.earlyLeaves)||0,m=Number(slip.missingOuts)||0;
+  if(!e&&!m&&!slip.excusesUnread)return'';
+  const parts=[];
+  if(e)parts.push(e+(e===1?' early leave':' early leaves'));
+  if(m)parts.push(m+(m===1?' missing punch-out':' missing punch-outs'));
+  let t=parts.join(' and ')+' counted';
+  if(slip.excusesUnread)t+='. Excuses could not be read, so none of these were charged';
+  return t+'.';
+}
+
 // One payslip document for a computed row.
 function _paySlipData(r,period,runId,id){
-  return{
+  return Object.assign({
     id,
     payrollRunId:runId,
     month:period.month,
@@ -2654,7 +2727,14 @@ function _paySlipData(r,period,runId,id){
     paidBy:'',
     notes:'',
     manualAdjustments:[]
-  };
+  },_payEarlyFields(r));
+}
+// The early-leave / missing-punch-out keys of a computed row, only when it carries them (templates in force); {} otherwise.
+function _payEarlyFields(r){
+  if(!r||r.earlyLeaves===undefined)return{};
+  const o={earlyLeaves:r.earlyLeaves,missingOuts:r.missingOuts,earlyAbsentEquivalent:r.earlyAbsentEquivalent,missingOutAbsentEquivalent:r.missingOutAbsentEquivalent};
+  if(r.excusesUnread)o.excusesUnread=true;
+  return o;
 }
 
 // What a run writes: the payslip of each computed row (a slip written before pay cycles keeps its own id, a new one gets
@@ -3335,17 +3415,18 @@ window.openPayslip=function(slipId,employeeId){
     </div>
     <div style="padding:0 20px 20px">
       <div style="font-size:12px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em;margin-bottom:8px;font-weight:700">ATTENDANCE · حاضری</div>
+      ${_payEarlyNote(slip)&&!isOutside?`<div id="ps-early-note" style="font-size:12px;color:var(--muted);margin-bottom:8px">${_hrmEsc(_payEarlyNote(slip))}</div>`:''}
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
         <div style="background:var(--accent-success-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-success)">${att(slip.presentDays||0)}</div><div style="font-size:11px;color:var(--muted)">Present</div></div>
         <div style="background:var(--accent-warning-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-warning)">${att(slip.lateDays||0)}</div><div style="font-size:11px;color:var(--muted)">Late</div></div>
         <div style="background:var(--accent-warning-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-warning)">${att(slip.lateAbsentEquivalent||0)}</div><div style="font-size:11px;color:var(--muted)">Late→Abs</div></div>
-        <div style="background:var(--accent-urgent-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-urgent)">${att(slip.actualAbsentDays||((slip.effectiveAbsentDays||0)-(slip.lateAbsentEquivalent||0))||0)}</div><div style="font-size:11px;color:var(--muted)">Absent</div></div>
+        <div style="background:var(--accent-urgent-soft);padding:8px;border-radius:8px;text-align:center"><div style="font-size:19px;font-weight:700;color:var(--accent-urgent)">${att(slip.actualAbsentDays||((slip.effectiveAbsentDays||0)-(slip.lateAbsentEquivalent||0)-(slip.earlyAbsentEquivalent||0)-(slip.missingOutAbsentEquivalent||0))||0)}</div><div style="font-size:11px;color:var(--muted)">Absent</div></div>
       </div>
     </div>
     <div style="padding:0 20px 20px">
       <div style="font-size:12px;text-transform:uppercase;color:var(--accent-urgent);letter-spacing:.06em;margin-bottom:8px;font-weight:700">DEDUCTIONS · کٹوتیاں</div>
       <table style="width:100%;font-size:15px;color:var(--accent-urgent)">
-        <tr><td style="padding:4px 0">Absent Deduction${isOutside?'':` (${slip.effectiveAbsentDays||0} days × ${_hrmFmtPKR(slip.dailyRate)})`}</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.absentDeduction)}</td></tr>
+        ${(()=>{const sp=isOutside?null:_payAbsentLines(slip);return sp?sp.map(l=>`<tr><td style="padding:4px 0">${_hrmEsc(l[0])} × ${_hrmFmtPKR(slip.dailyRate)}</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(l[1])}</td></tr>`).join(''):`<tr><td style="padding:4px 0">Absent Deduction${isOutside?'':` (${slip.effectiveAbsentDays||0} days × ${_hrmFmtPKR(slip.dailyRate)})`}</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.absentDeduction)}</td></tr>`;})()}
         <tr><td style="padding:4px 0">Advance Deduction</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.advanceDeduction)}</td></tr>
         <tr><td style="padding:4px 0">Loan Deduction</td><td style="text-align:right;padding:4px 0;white-space:nowrap">- ${_hrmFmtPKR(slip.loanDeduction)}</td></tr>
         ${slip.loanVariable&&!(slip.loanDeduction>0)?`<tr><td colspan="2" id="ps-variable-flag" style="padding:0 0 4px;font-size:12px;font-weight:600;color:var(--accent-warning)">Loan installment: variable — enter it${isPaid?' (none was entered)':isPreview?' (after processing, use Edit)':' (use Edit)'}</td></tr>`:''}
@@ -3496,7 +3577,7 @@ window.savePayslipEdit=async function(slipId){
     lateDays:newLate,
     effectiveAbsentDays:newAbsent,
     lateAbsentEquivalent:Math.floor(newLate/latesPerDayEdit),
-    actualAbsentDays:Math.max(0,newAbsent-Math.floor(newLate/latesPerDayEdit)),
+    actualAbsentDays:Math.max(0,newAbsent-Math.floor(newLate/latesPerDayEdit)-(s.earlyAbsentEquivalent||0)-(s.missingOutAbsentEquivalent||0)),
     absentDeduction:newAbsentDed,
     grossSalary:newGross,
     advanceDeduction:newAdv,
@@ -3660,7 +3741,11 @@ function _payIndividualPdfData(slip,per,deductions){
   if(slip.handedOverBy)out.handedOverBy=slip.handedOverBy;
   // separate deduction lines (replace the merged "Other / Purchasing" line)
   const lines=[];
-  if(slip.absentDeduction)lines.push(deductions.find(d=>/^Absent Deduction/.test(d[0]))||['Absent Deduction',slip.absentDeduction]);
+  if(slip.absentDeduction){
+    const sp=_payIsOutside(slip)?null:_payAbsentLines(slip);
+    if(sp)sp.forEach(l=>lines.push([l[0]+' × '+_hrmFmtPKR(slip.dailyRate||0),l[1]]));
+    else lines.push(deductions.find(d=>/^Absent Deduction/.test(d[0]))||['Absent Deduction',slip.absentDeduction]);
+  }
   const md=at?Number(at.manualDays)||0:0,mded=at?Number(at.manualDeduction)||0:0;
   if(mded>0)lines.push(['Unpaid days ('+md+')',mded]);
   if(slip.advanceDeduction)lines.push(['Advance Deduction',slip.advanceDeduction]);
@@ -3707,7 +3792,11 @@ window.downloadPayslipPDF=function(slipId,employeeId){
     const emp=allEmployees.find(e=>e._id===slip.employeeId);
     const earnings=[[basicLabel,slip.basicSalary||0]];
     const deductions=[];
-    if(slip.absentDeduction)deductions.push([_payIsOutside(slip)?'Absent Deduction':'Absent Deduction ('+(slip.effectiveAbsentDays||0)+' days × '+_hrmFmtPKR(slip.dailyRate||0)+')',slip.absentDeduction]);
+    if(slip.absentDeduction){
+      const sp=_payIsOutside(slip)?null:_payAbsentLines(slip);
+      if(sp)sp.forEach(l=>deductions.push([l[0]+' × '+_hrmFmtPKR(slip.dailyRate||0),l[1]]));
+      else deductions.push([_payIsOutside(slip)?'Absent Deduction':'Absent Deduction ('+(slip.effectiveAbsentDays||0)+' days × '+_hrmFmtPKR(slip.dailyRate||0)+')',slip.absentDeduction]);
+    }
     if(slip.advanceDeduction)deductions.push(['Advance Deduction',slip.advanceDeduction]);
     if(slip.loanDeduction)deductions.push(['Loan Deduction',slip.loanDeduction]);
     const otherDed=(slip.purchasingDeduction||0)+(slip.otherDeductions||0);
@@ -3734,7 +3823,7 @@ window.downloadPayslipPDF=function(slipId,employeeId){
       presentDays:slip.presentDays||0,
       lateDays:slip.lateDays||0,
       lateAbsentEquivalent:slip.lateAbsentEquivalent||0,
-      actualAbsentDays:slip.actualAbsentDays||((slip.effectiveAbsentDays||0)-(slip.lateAbsentEquivalent||0))||0,
+      actualAbsentDays:slip.actualAbsentDays||((slip.effectiveAbsentDays||0)-(slip.lateAbsentEquivalent||0)-(slip.earlyAbsentEquivalent||0)-(slip.missingOutAbsentEquivalent||0))||0,
       earnings:earnings,
       deductions:deductions,
       status:slip.status,
@@ -4774,6 +4863,9 @@ const POLICY_DEFS=[
   {key:'lateCountBeforeAbsent',label:'Lates Before Absent',desc:'How many lates collapse into one absent day. Read once Shift Templates are switched on; until then it is 3',type:'number',min:1,max:31,def:3},
   {key:'shiftTemplatesActive',label:'Shift Templates Active',desc:'When OFF, nothing changes: late is judged from the default shift and each person\'s own shift. When ON, department shift timings apply from the date below',type:'toggle',def:false},
   {key:'shiftTemplatesFrom',label:'Shift Templates From',desc:'The first day department shift timings apply. Leave blank to apply from the start once switched on',type:'date',blank:true,def:''},
+  {key:'earlyLeaveCountBeforeAbsent',label:'Early Leaves Before Absent',desc:'How many early leaves make one absent day. Counted on its own, apart from lates and missing punch-outs. Used once Shift Templates are on',type:'number',min:1,max:31,def:3},
+  {key:'missingOutCountBeforeAbsent',label:'Missing Punch-outs Before Absent',desc:'How many days with a punch in and no punch out make one absent day. Counted on its own. Used once Shift Templates are on',type:'number',min:1,max:31,def:3},
+  {key:'earlyLeaveDeductFrom',label:'Early Leave Deductions Start On',desc:'Early leaves and missing punch-outs reduce pay only on or after this day. Leave blank to only report them (nothing is deducted)',type:'date',blank:true,def:''},
   {key:'halfDayCountsAs',label:'Half Day Counts As',desc:'When an employee leaves early',type:'select',options:['full','half','none'],def:'full'},
   {key:'absentDeductionFormula',label:'Absent Deduction Method',desc:'Formula for calculating absent-day deduction',type:'select',options:['salary_div_workingdays','fixed_amount'],def:'salary_div_workingdays'},
   {key:'autoIncrementActive',label:'Auto-Increment Active',desc:'When ON, system auto-applies paygrade increments on anniversaries',type:'toggle',def:false},

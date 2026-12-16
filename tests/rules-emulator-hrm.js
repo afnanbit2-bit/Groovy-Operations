@@ -107,6 +107,12 @@ function laterExpected(full,w){
   const open=['/fulfillment_settings/{doc}','/project_denim_returns/{trackingNumber}','/project_denim_returns/{trackingNumber}/events/{ev}','/project_denim_settings/{sid}','/gp_parties/{key}','/gp_settings/{doc}'];
   if(open.indexOf(full)>-1&&u!=='anon')return{old:_LT_NONE,new:_LT_RD};
   if((full==='/courier_returns/{trackingNumber}'||full==='/courier_returns/{trackingNumber}/events/{ev}')&&['afnan','ammar','mustafa','umair','claude'].indexOf(u)>-1)return{old:_LT_NONE,new:_LT_RD};
+  // 16 Dec 2026, Shift timings Phase 2 (attendance_excuses, nothing there before = default deny): read by owners and managers (isOM) and QA; a junk create / update is refused to
+  // everyone (update is false, create is the exact shape); delete is the owners'.
+  if(full==='/attendance_excuses/{id}'){
+    if(['afnan','ammar'].indexOf(u)>-1)return{old:_LT_NONE,new:'ok,ok,no,no,ok'};
+    if(['mustafa','arfat','claude'].indexOf(u)>-1)return{old:_LT_NONE,new:_LT_RD};
+  }
   if(full==='/pos/{doc}'){
     if(['arfat','umair','raees','emp-a'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,ok,ok,no'};
     if(u==='uzaib')return{old:_LT_ALLOK,new:'ok,ok,no,no,no'};

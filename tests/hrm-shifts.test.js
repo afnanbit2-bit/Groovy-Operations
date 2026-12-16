@@ -393,7 +393,7 @@ module.exports=async function(){
   s.section('source: the new file is a plain classic script');
   const shsrc=fs.readFileSync(path.join(ROOT,'js/hrm-shifts.js'),'utf8');
   s.ok('no import / export statements',!/^\s*(import|export)\s/m.test(shsrc));
-  s.ok('the pure half never reads the clock',!/Date\.now\(|new Date\(\)/.test(shsrc));
+  s.ok('the pure half never reads the clock (everything above the "browser only" marker; the excuse writer below it stamps its own time)',!/Date\.now\(|new Date\(\)/.test(shsrc.slice(0,shsrc.indexOf('(browser only)'))));
   s.ok('every top-level name is hshift / HSHIFT / _hshift (plus resolveShift)',(()=>{
     const names=[];const re=/^(?:async\s+)?(?:function|const|let|var)\s+([A-Za-z0-9_$]+)/gm;let m3;while((m3=re.exec(shsrc)))names.push(m3[1]);
     const bad=names.filter(n=>!/^(_?hshift|_?HSHIFT)/.test(n)&&n!=='resolveShift');return bad.length===0;})());
