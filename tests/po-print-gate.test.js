@@ -145,7 +145,13 @@ async function checks(src){
     reset(t2);
     await t2.run('window.generatePOPdf("PO-205")');await settle();
     const twin=clone(t2.rec.printed[0]);
-    o['payload: a LIVE flow:2 PO is printed with the same data a legacy after-cut PO with the same numbers gets (deep equal, `flow` leaks nowhere)']=!!live&&!!twin&&J(live)===J(twin)&&J(live).indexOf('"flow"')<0&&live.data.cut&&live.data.cut.sizes&&!live.data.qtyBasis;
+    // 16 Dec 2026 (owner-approved): a live flow:2 PO also carries the printed-PO extras (data.cut.flow2, tests/po-print-flow2.test.js).
+    // With exactly those keys removed the payload is deep-equal to the legacy after-cut one.
+    const liveBase=clone(live);
+    if(liveBase.data&&liveBase.data.cut){['flow2','master','cutDay','gpId','ordered','weightText','rolls','rollTotal','unit','fabricUsed'].forEach(k=>{delete liveBase.data.cut[k];});}
+    if(liveBase.data)delete liveBase.data.fabricCodeDerived;
+    if(twin&&twin.data&&twin.data.cut)delete twin.data.cut.fabricUsed;
+    o['payload: a LIVE flow:2 PO is printed with the same data a legacy after-cut PO with the same numbers gets (deep equal, `flow` leaks nowhere)']=!!live&&!!twin&&J(liveBase)===J(twin)&&J(live).indexOf('"flow"')<0&&live.data.cut&&live.data.cut.sizes&&!live.data.qtyBasis&&live.data.cut.flow2===true;
     o['payload: it is the AFTER-cut print (actual cut block, bundles read), never the ordered one']=live.data.cut&&live.data.cut.bundles&&live.data.cut.bundles.length===2;
   }
 

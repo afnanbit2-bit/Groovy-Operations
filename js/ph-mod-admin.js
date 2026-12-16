@@ -271,7 +271,7 @@ function _phaPasses(){
 function _phaEnv(ctx){
   const gm=ctx.get('masters'),gs=ctx.get('standards'),gj=ctx.get('jobs');
   return{
-    pos:typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:null,
+    pos:typeof allPOs!=='undefined'&&Array.isArray(allPOs)?phMonitoredRows(allPOs):null,
     passes:_phaPasses(),
     passesLoaded:_phaPasses()!==null,
     jobRows:gj.ok?gj.rows:[],

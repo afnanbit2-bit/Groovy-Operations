@@ -26,6 +26,7 @@ const BUNDLES=[
 
 function model(src,over){
   const a=loadApp({files:['js/ph-core.js'],globals:{}});
+  a.run("phIsMonitored=function(){return true;}");   // test-only: these checks are about the data, on legacy-shaped fixtures; the new-style-only rule is held by ph-monitor-new-only
   a.run(src);
   return JSON.parse(J(a.run('phhBuildModel('+J(Object.assign({pos:POS,passes:[],jobs:[],picks:{},recon:[],lots:[],bundles:BUNDLES},over||{}))+')')));
 }

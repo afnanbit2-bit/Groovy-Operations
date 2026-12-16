@@ -82,6 +82,7 @@ module.exports=async function(){
     const c={upd:[],toast:[],confirm:[],act:[]};
     T.R('globalThis.allPOs=[{fbKey:"PO-301",id:"PO-301",currentStage:"qc"}];globalThis.currentBundles=[];globalThis.loadData=async()=>{};');
     T.ctx.confirm=m=>{c.confirm.push(String(m));return true;};
+    T.ctx.poAsk=m=>Promise.resolve(T.ctx.confirm(m)?{ok:true,value:''}:null);   // completeQC asks through js/pos.js's poAsk now (16 Dec 2026)
     T.ctx.updateDoc=async(r,d)=>{c.upd.push(r.path);};
     T.ctx.showToast=(m,bad)=>{c.toast.push({m:String(m),bad:!!bad});};
     T.ctx.logActivity=async(a,d)=>{c.act.push(a+' | '+d);};
@@ -232,7 +233,7 @@ module.exports=async function(){
     const _posTag=(/\/js\/pos\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
     // PO flow redesign Phase 2 (14 Dec 2026), a deliberate change: js/ph-i18n.js and js/ph-mod-health.js changed again (flow:2 words) and its tag moves with it, so it is READ from index.html here; the check (loaded, and no other file shares the tag) is unchanged.
     const _i18nTag=(/\/js\/ph-i18n\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1],_healthTag=(/\/js\/ph-mod-health\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
-    for(const [f,tag] of [['js/pos.js',_posTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-health.js',_healthTag],['js/ph-mod-afloat.js','20261018qw2a']])
+    for(const [f,tag] of [['js/pos.js',_posTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-health.js',_healthTag],['js/ph-mod-afloat.js','20261216mo10']])
       s.ok(f+' is loaded with ?v='+tag+' (a tag no other file uses)',IX.indexOf('/'+f+'?v='+tag+'"')>-1&&IX.split('?v='+tag+'"').length===2);
   }
 

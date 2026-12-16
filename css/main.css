@@ -5690,6 +5690,9 @@ body.ph-fullscreen #bug-report-fab{bottom:20px}
 .ph-card-title{margin:0 0 8px;font-size:15px;font-weight:700;color:var(--text)}
 .ph-card-err{background:var(--accent-urgent-soft);border-color:var(--accent-urgent)}
 .ph-note{margin:8px 0 12px;font-size:14px;line-height:1.5;color:var(--text)}
+.ph-legacy-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:8px 0 12px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)}
+.ph-legacy-note .ph-note{margin:0;flex:1 1 260px;color:var(--text)}
+.ph-legacy-btn{min-height:40px;flex:0 0 auto}
 .ph-placeholder{margin:0 0 14px;padding:12px 14px;border:1px dashed var(--border);border-radius:8px;background:var(--surface-2);font-size:14px;color:var(--text)}
 .ph-lines{list-style:none;margin:0;padding:0}
 .ph-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:10px 0;border-top:1px solid var(--border);font-size:14px;line-height:1.45;color:var(--text)}
@@ -7158,6 +7161,16 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 
 
 
+/* po-dialog START */
+.po-dlg{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.po-dlg-card{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-card,12px);max-width:460px;width:100%;padding:20px;display:flex;flex-direction:column;gap:12px}
+.po-dlg-msg{font-size:15px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.po-dlg-label{font-size:13px;font-weight:600;color:var(--muted)}
+.po-dlg-input{width:100%;min-height:44px;padding:8px 10px;font-size:15px;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:8px}
+.po-dlg-row{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.po-dlg-row .btn{min-height:44px}
+.po-dlg-row .btn[disabled]{opacity:.5;cursor:not-allowed}
+/* po-dialog END */
 /* ph-mod-queue START */
 /* Production Ops ▸ PO Queue (js/ph-mod-queue.js). Tokens only; text >= 12px; every selector is .phq-/phq- prefixed. No motion is used,
    so prefers-reduced-motion has nothing to switch off. A tile's left edge is coloured by delay, and the badge beside it repeats it in words. */
@@ -7227,6 +7240,8 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 }
 .phq-later{margin:8px 0 0;padding:8px 10px;border:1px dashed var(--border);border-radius:var(--radius-card,10px);background:var(--surface-2);color:var(--text);font-size:13px;line-height:1.5}
 .phq-later-f{margin-left:8px;color:var(--muted);font-size:12px}
+.phq-entry-open{min-height:44px}   /* WP11 */
+@media (max-width:600px){.phq-entry-open{min-height:48px}}
 /* ph-mod-queue END */
 /* ph-mod-calendar START */
 /* Production Ops: the Calendar tab (js/ph-mod-calendar.js). Tokens only (no literal colour); text >= 12px; targets >= 44px. */
@@ -7458,6 +7473,29 @@ body.phc-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .phk-ins-refresh-btn{min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-family:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .phk-ins-refresh-btn:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 .phk-search-clear{min-height:44px}
+/* WP11: flow:2 POs waiting for data entry (Today's Cutting, Overview, PO Queue). Tokens only; every state also carries a word. */
+.phk-entry{margin:0 0 16px}
+.phk-entry-line{margin:0 0 10px;font-size:15px;font-weight:700;color:var(--text)}
+.phk-entry-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.phk-entry-row{display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--surface);color:var(--text)}
+.phk-entry-late{border-color:var(--accent-urgent);background:var(--accent-urgent-soft)}
+.phk-entry-hold{border-style:dashed}
+.phk-entry-top,.phk-entry-art,.phk-entry-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}
+.phk-entry-po{font-size:16px;color:var(--text)}
+.phk-entry-code{font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.phk-entry-name,.phk-entry-qty,.phk-entry-age,.phk-entry-due,.phk-entry-due2,.phk-entry-stale{font-size:13px;color:var(--text);overflow-wrap:anywhere}
+.phk-entry-due{font-weight:700}
+.phk-entry-holdline{margin:0;font-size:14px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.phk-entry-act{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.phk-entry-open{width:100%}
+.phk-entry-open[disabled]{opacity:.6}
+.phk-entry-compact{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--surface);color:var(--text)}
+.phk-entry-compact .phk-entry-line{margin:0}
+.phk-entry-err{color:var(--text)}
+@media (max-width:600px){.phk-entry-list{grid-template-columns:1fr}.phk-entry-open{min-height:48px}}
+.phk-entry-st,.phk-entry-od,.phk-entry-h{font-weight:700}
+.phk-glyph{font-weight:700}
+.phk-entry-holdhelp,.phk-entry-unread,.phk-entry-pc,.phk-entry-marks,.phk-entry-more{margin:0;font-size:13px;line-height:1.45}
 /* ph-mod-cutting END */
 /* ph-mod-monitor START */
 /* Production Ops ▸ Monitor and Overview (js/ph-mod-monitor.js). Tokens only: no literal colour in this block. Text >= 12px (chrome) / 13px (content). */

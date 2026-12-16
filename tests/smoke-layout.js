@@ -604,6 +604,39 @@ async function _phPoQcCardFragment(o){
   const host=T.ctx.document.getElementById('ph-detail-qc');
   return{html:'<div style="max-width:720px;padding:12px"><div class="card-title">Product</div>'+domkit.toHtml(host)+'</div>'};
 }
+// WP11 (16 Dec 2026): the flow:2 POs waiting for DATA ENTRY - Kashif's Overview, Today's Cutting, a manager's compact line and the PO Queue's
+// "Data entry" lane. The REAL modules over tests/ph-dom.js, the queue's state set directly (no Firestore). Rows: an overdue in-progress PO with a long
+// name, a held draft with a long reason, a fresh one, and an old draft. `phone` makes the buttons disabled with the note visible text.
+async function _phEntryFragment(o){
+  o=o||{};
+  const vm=require('vm'),domkit=require('./ph-dom');
+  const NOW=Date.now(),HOUR=3600000,DAY=86400000;
+  const stg=()=>{const x={};['cutting','bundling','stitching','printing','washing','qc'].forEach(k=>{x[k]={done:false,doneAt:null,doneBy:null};});return x;};
+  const base=(id,x)=>Object.assign({id:id,fbKey:id,name:'Tee '+id,code:'GST0'+id.slice(-2),qty:120,sizes:{S:120},stages:stg(),ts:NOW-2*DAY,createdAt:'2026-12-14'},x||{});
+  const LONG='Superman Full Sleeves Tee With A Very Long Article Name That Has To Wrap Properly Inside The Card';
+  const pos=[base('PO-202',{flow:2,name:LONG,poStatus:'in_production',currentStage:'cutting',entryStartedAt:NOW-10*DAY,releasedAt:NOW-10*DAY}),
+    base('PO-204',{flow:2,poStatus:'reserved',ts:NOW-DAY}),base('PO-203',{flow:2,poStatus:'in_production',currentStage:'cutting',entryStartedAt:NOW-HOUR,releasedAt:NOW-HOUR}),
+    base('PO-201',{flow:2,poStatus:'reserved',ts:NOW-12*DAY}),base('PO-101',{poStatus:'reserved'})];
+  const U=o.manager?{uid:'u-afnan',u:'afnan',name:'Afnan',role:'owner'}:{uid:'u-uzaib',u:'uzaib',name:'Uzaib',role:'viewer'};
+  const app=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/po-flow.js','js/ph-i18n.js'],currentPage:'prod-ops',session:U,globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}},allPOs:[]}});
+  const dom=domkit.install(app.ctx);app.ctx.console={warn(){},log(){},error(){}};
+  ['ph-ui','ph-mod-queue','ph-mod-marks','ph-mod-cutting','ph-mod-monitor'].forEach(f=>vm.runInContext(fs.readFileSync(path.join(ROOT,'js/'+f+'.js'),'utf8'),app.ctx,{filename:f+'.js'}));
+  app.ctx.__pos=pos;
+  app.run("_phqPos={state:'ok',rows:__pos,at:Date.now(),err:null,truncated:false,stale:false}");
+  app.run("phMarksState=function(){return{ok:true,failed:false,state:'ok',text:null,truncated:false};};phMarkOf=function(id){return id==='PO-204'?{fbKey:id,marks:{hold:{reason:'Waiting for the trim to arrive from the vendor, expected after the weekend, do not make live before that'}},updatedAt:Date.now()}:null;};phPoOnHold=function(id){return id==='PO-204';};");
+  app.run('poFlowIsPc=function(){return '+(o.phone?'false':'true')+';}');
+  app.ctx.__c={canManage:!!o.manager,readOnly:!o.manager,user:U.u,get:s=>s==='jobs'?{ok:true,rows:[],truncated:false}:{ok:true,rows:[]},el:app.ctx.phEl,clear:app.ctx.phClear,status:{stages:[],failed:[]},tab:{id:'overview'},repaint(){},reload(){return Promise.resolve();}};
+  const host=dom.mk('div');app.ctx.__h=host;
+  if(o.view==='cutting')app.run('phkRenderTab(__h,__c)');
+  else if(o.view==='queue'){
+    app.run("_phqBoardEl=__h;_phqCountEl=null;phqCanPlan=function(){return "+(o.manager?'true':'false')+";};_phqPaintBoard(phqModel(__pos,[],{now:Date.now(),settings:{},jobsLoaded:true}),__c,"+(o.manager?'true':'false')+",true)");
+  }else{
+    app.run("_phmPos={state:'ok',rows:__pos,at:Date.now(),err:null,errText:'',truncated:false,p:null,refreshing:false}");
+    app.run('_phmRenderOverview(__h,__c)');
+  }
+  if(!dom.all(host,n=>n.getAttribute&&(n.getAttribute('data-entry-section')==='1'||n.getAttribute('data-entry-compact')==='1'||n.getAttribute('data-lane')==='entry')).length)throw new Error('the data-entry markup is not on the page, so this fragment would measure nothing');
+  return'<div class="ph-canvas" style="max-width:1100px">'+domkit.toHtml(host)+'</div>';
+}
 // Production Ops ▸ Monitor and Overview (12 Oct 2026): the REAL js/ph-ui.js + js/ph-mod-monitor.js over tests/ph-dom.js's small DOM, with the
 // shared fifteen-PO fixture (tests/ph-mod-monitor-fixture.js, clock pinned to Mon 12 Oct 2026), then SERIALISED to markup. Variants: the Monitor
 // tab with every tile / the range bar / the stage bars / the attention list / the settings card; the same with po_cut_jobs refused and the range
@@ -614,6 +647,10 @@ async function _phmFragment(o){
   const vm=require('vm'),domkit=require('./ph-dom'),fx=require('./ph-mod-monitor-fixture');
   const bad=()=>Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
   const DATA=fx.dbData();
+  // Production Ops monitors new-style POs only (flow 2): the fixture rows are marked flow 2 so the fragments keep measuring real tiles and lists;
+  // o.legacy adds three older POs (no flow key) that must appear ONLY in the "not monitored" line
+  DATA.pos=DATA.pos.map(p=>Object.assign({flow:2},p));
+  if(o.legacy)DATA.pos=DATA.pos.concat([1,2,3].map(i=>({id:'PO-9'+i+'0',name:'Older PO '+i,code:'GOLD'+i,qty:100,poStatus:'in_production',currentStage:'cutting',ts:1})));
   DATA.pos=DATA.pos.map(p=>p.id==='PO-103'?Object.assign(p,{name:'A very long article name that has to wrap onto several lines instead of clipping or pushing the page sideways at any width at all'}):p);
   // two fabric passes for the Data health section (14 Oct 2026): one that points at no PO (free text), one with a master
   DATA.gatepasses=[{id:'GP-9001',gpType:'fabric',poId:'Sample',date:'2026-10-01',fabricType:'Jersey Heavy',fabricQty:33.9,fabricUnit:'kg',rollCodes:['R-1'],ts:2},{id:'GP-9002',gpType:'fabric',poId:'101',date:'2026-10-02',cutMaster:'Hassan',ts:1}];
@@ -655,6 +692,7 @@ async function _phmFragment(o){
     dom.click(tile.children[0]);
   }
   const canvas=dom.byClass(dom.main,'ph-canvas')[0];
+  if(o.needLegacyLine&&!/3 older POs are not monitored here/.test(domkit.toHtml(canvas)))throw new Error('fragment: the older-POs line is not on the Overview');
   const chrome=domkit.toHtml(dom.find('ph-tk-bar'))+domkit.toHtml(dom.find('ph-tk-rail'));
   const script='<script>(function(){var b=document.body,m=document.getElementById("main-content");b.classList.add("ph-fullscreen");'
     +'document.documentElement.classList.add("ph-fullscreen");m.classList.add("ph-takeover");m.style.padding="";m.style.overflow="visible";})();<\/script>';
@@ -4306,7 +4344,13 @@ const FRAGMENTS={
   "production ops — po detail QC reconciliation card (failed read)":()=>_phPoQcCardFragment({fail:true}),
   'production ops — monitor':()=>_phmFragment({tab:'monitor'}),
   'production ops — monitor: unavailable and no-data states':()=>_phmFragment({tab:'monitor',jobsFail:true,range:'today'}),
+  'production ops — overview: the "older POs are not monitored" line':()=>_phmFragment({tab:'overview',legacy:true,needLegacyLine:true}),
   'production ops — overview: restock card':()=>_phmFragment({tab:'overview',restock:JSON.stringify({day:'2026-10-13',n:9,critical:3,rows:[{code:'GST073',label:'Effortless Tee With A Very Long Article Name That Has To Wrap — Deep Blue Colourway',lo:528,hi:888,band:'critical'},{code:'GD007',label:'Denim',lo:24,hi:60,band:'act'},{code:'GHZ012',label:'Hoodie',lo:12,hi:36,band:'act'}]})}),
+  'production ops — data entry list: Kashif\'s Overview':()=>_phEntryFragment({view:'overview'}),
+  'production ops — data entry list: Kashif\'s Overview on a phone (buttons disabled, note shown)':()=>_phEntryFragment({view:'overview',phone:true}),
+  'production ops — data entry list: Today\'s Cutting':()=>_phEntryFragment({view:'cutting'}),
+  'production ops — data entry list: manager Overview (compact line)':()=>_phEntryFragment({view:'overview',manager:true}),
+  'production ops — data entry list: PO Queue lane':()=>_phEntryFragment({view:'queue',manager:true}),
   'production ops — overview: restock card, unreadable':()=>_phmFragment({tab:'overview',restock:'{broken'}),
   'production ops — monitor: the list drawer':()=>_phmFragment({tab:'monitor',drawer:'stuck'}),
   'production ops — monitor: data health with the drill lists open':()=>_phmFragment({tab:'monitor',health:true}),

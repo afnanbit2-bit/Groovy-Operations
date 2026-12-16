@@ -24,7 +24,7 @@ const settle=ms=>new Promise(r=>setTimeout(r,ms||15));
 const NOW=Date.UTC(2026,9,12,7,0,0);
 function load(o){
   o=o||{};
-  const a=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],session:o.session===undefined?USERS.afnan:o.session,currentPage:'dashboard',
+  const a=require('./ph-monitor-all.js').loadApp(harness,{files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],session:o.session===undefined?USERS.afnan:o.session,currentPage:'dashboard',
     globals:{auth:{currentUser:{getIdToken:async()=>{}}},navigator:{onLine:true},localStorage:{getItem(){return null;},setItem(){},removeItem(){}},history:{replaceState(){},pushState(){}}}});
   const ctx=a.ctx;
   const dom=domkit.install(ctx);

@@ -51,6 +51,50 @@ window.poPrintGate = function (po) {
   return { ok: false, reason: PO_PRINT_GATE_REASON };
 };
 
+/* Printed PO for LIVE new-style (flow:2) POs. Pure. Everything comes from the PO document: nothing is invented, a missing value stays ''
+   (the engine prints a visible dash). Returns {cut:{...extras}, fabricCode, fabricCodeDerived}; only ever called for po.flow === 2.
+   Fabric code: when the PO's own fabricCode is empty, it is derived ONLY from the recorded roll codes, which the app builds as
+   <fabric code>-R<nn> with a fabric code of the form <base>-<lot digits> (js/fabric.js, receipt and re-lot paths); every roll must match
+   that form, otherwise nothing is derived. */
+function _poPrintNum2(n) { return Math.round(Number(n) * 100) / 100; }
+window.poPrintFlow2Extras = function (po) {
+  const ce = po && po.cutEntry && typeof po.cutEntry === 'object' ? po.cutEntry : {};
+  const rolls = (Array.isArray(ce.rolls) ? ce.rolls : []).filter(function (r) { return r && typeof r === 'object' && r.rollCode; })
+    .map(function (r) { return { code: String(r.rollCode), w: Number(r.useWeight != null && r.useWeight !== '' ? r.useWeight : r.weight), unit: r.unit ? String(r.unit) : '' }; });
+  const rollUnits = rolls.map(function (r) { return r.unit; }).filter(Boolean);
+  let unit = ce.unit ? String(ce.unit) : '';
+  if (!unit && rollUnits.length && rollUnits.every(function (u) { return u === rollUnits[0]; })) unit = rollUnits[0];
+  const fc = po && po.fabricConsumed && typeof po.fabricConsumed === 'object' ? po.fabricConsumed : null;
+  let qty = fc && Number(fc.qty) > 0 ? Number(fc.qty) : (Number(po && po.totalWeight) > 0 ? Number(po.totalWeight) : 0);
+  if (!(qty > 0)) { const sum = rolls.reduce(function (a, r) { return a + (isFinite(r.w) ? r.w : 0); }, 0); if (sum > 0) qty = sum; }
+  const rollsKnown = rolls.filter(function (r) { return isFinite(r.w) && r.w > 0; });
+  let day = po && typeof po.cutDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(po.cutDate) ? po.cutDate : '';
+  if (!day && po && po.cutAt) { const t = Date.parse(po.cutAt); if (isFinite(t)) day = new Date(t + 5 * 3600000).toISOString().slice(0, 10); }
+  let derived = '';
+  if (!(po && po.fabricCode) && rolls.length) {
+    const lots = [];
+    let ok = true;
+    rolls.forEach(function (r) { const m = /^(.+-\d+)-R\d+$/i.exec(r.code); if (!m) ok = false; else if (lots.indexOf(m[1]) < 0) lots.push(m[1]); });
+    if (ok && lots.length && lots.length <= 2) derived = lots.join(', ');
+  }
+  const qtxt = qty > 0 ? String(_poPrintNum2(qty)) : '';
+  const suffix = qty > 0 && unit ? ' ' + unit : '';
+  return {
+    fabricCode: derived, fabricCodeDerived: !!derived,
+    cut: {
+      flow2: true,
+      master: String((po && (po.cutMaster || ce.master)) || ''),
+      cutDay: day, gpId: String(ce.passId || ''),
+      ordered: po && po.qty != null && po.qty !== '' && isFinite(Number(po.qty)) ? Number(po.qty) : null,
+      weightText: qtxt ? qtxt + suffix : '',
+      fabricUsed: qtxt ? qtxt + suffix + (rolls.length ? ' (' + rolls.length + ' roll' + (rolls.length === 1 ? '' : 's') + ')' : '') : '',
+      rolls: rolls.map(function (r) { return { code: r.code, w: isFinite(r.w) ? _poPrintNum2(r.w) : null }; }),
+      rollTotal: rollsKnown.length === rolls.length && rolls.length ? _poPrintNum2(rolls.reduce(function (a, r) { return a + r.w; }, 0)) : null,
+      unit: unit
+    }
+  };
+};
+
 window.poPrintButtonHTML = function (po, cancelled) {
   const k = _poPrintEsc(po.fbKey);
   const gate = window.poPrintGate(po);
@@ -133,6 +177,11 @@ window.poPrintRun = async function (po, data) {
       sizes: Object.assign({}, po.cutQty), bundles: rb.ok ? rb.list : null, bundlesUnavailable: !rb.ok, by: po.cutBy || '',
       fabricUsed: fc && Number(fc.qty) > 0 ? String(Math.round(Number(fc.qty) * 100) / 100) + (Array.isArray(fc.rollCodes) && fc.rollCodes.length ? ' (' + fc.rollCodes.length + ' rolls)' : '') : ''
     };
+    if (po.flow === 2) {
+      const x = window.poPrintFlow2Extras(po);
+      Object.assign(d.cut, x.cut);
+      if (x.fabricCode) { d.fabricCode = x.fabricCode; d.fabricCodeDerived = true; }
+    }
     stage = 'after-cut';
     if (!rb.ok) st.unread = rb.error;
   } else { d.qtyBasis = 'ordered'; }

@@ -555,6 +555,7 @@ function poeOpen(id){
   try{viewingPO=po.fbKey||po.id;currentPage='po-detail';}catch(e){}
   try{document.querySelectorAll('.nav-item,.mob-nav-item').forEach(function(n){n.classList.remove('on');});}catch(e){}
   _poeRender();
+  _poeScanReset();_poeFocusScan();
   return true;
 }
 // pos.js renderDetailPage asks first: true = this screen owns the page for that PO (so a background refresh does not replace it).
@@ -732,8 +733,9 @@ function _poeRollPicker(){
   const lab=_poeE('label','poe-k');lab.setAttribute('for','poe-scan');_poeT(lab,'poe.scan_label');scan.appendChild(lab);
   const row=_poeE('div','poe-row');
   const inp=_poeE('input','poe-in poe-scan-in');inp.id='poe-scan';inp.type='text';inp.autocomplete='off';inp.value=_poe.scan;inp.placeholder=_poeAttr('poe.scan_ph');
-  inp.oninput=function(){_poe.scan=inp.value;};
-  inp.onkeydown=function(ev){if(ev.key==='Enter'){ev.preventDefault();_poeAddScanned();}};
+  inp.oninput=function(){_poeScanInput(inp);};
+  inp.onkeydown=function(ev){_poeScanKey(ev,inp);};
+  inp.onblur=function(){_poeScanCancel();};
   row.appendChild(inp);
   row.appendChild(_poeBtn('poe-add','poe.add',function(){_poeAddScanned();}));
   scan.appendChild(row);box.appendChild(scan);
@@ -778,17 +780,84 @@ function _poeAvailable(b){
 function _poeAddRoll(bucket,r){
   _poe.w.rolls.push({rollCode:r.rollCode,invKey:bucket._id,weight:r.weight,useWeight:String(r.weight),unit:bucket.unit||'kg'});
 }
+// ---- the roll scan box: a barcode scanner (keyboard wedge) types the code, maybe with Enter / Tab / nothing after it ----
+const POE_SCAN_FAST_MS=40;      // keys closer than this are a scanner, not a hand
+const POE_SCAN_BURST_MIN=4;     // characters in such a burst before auto-add may fire
+const POE_SCAN_IDLE_MS=150;     // quiet time after a burst before the code is added without a terminator
+const POE_SCAN_MIN_LEN=3;       // shortest code that auto-adds
+const _poeScanSt={last:0,len:0,burst:0,timer:null};
+function _poeNow(){return Date.now();}
+function _poeScanCancel(){if(_poeScanSt.timer!==null){try{clearTimeout(_poeScanSt.timer);}catch(e){}_poeScanSt.timer=null;}}
+function _poeScanReset(){_poeScanCancel();_poeScanSt.last=0;_poeScanSt.len=0;_poeScanSt.burst=0;}
+/** What a scanner may have wrapped around the code: control characters, zero-width / BOM characters, spaces, a leading AIM identifier like ]C0. */
+function poeScanNormalise(raw){
+  let t=String(raw==null?'':raw).replace(/[\u0000-\u001F\u007F\u200B-\u200D\u2060\uFEFF]/g,'').trim();
+  t=t.replace(/^\][A-Za-z][0-9]/,'').trim();
+  return t;
+}
+function _poeScanKey(ev,inp){
+  const k=ev&&ev.key;
+  if(k==='Enter'||k==='Tab'){
+    _poe.scan=inp.value;
+    // an empty box lets Tab move on as usual; with text, Tab is a scanner terminator and must not leave the box
+    if(k==='Tab'&&!String(_poe.scan||'').trim())return;
+    if(ev.preventDefault)ev.preventDefault();
+    _poeScanCancel();
+    _poeAddScanned();
+  }
+}
+function _poeScanInput(inp){
+  const v=String(inp.value||'');
+  _poe.scan=v;
+  const st=_poeScanSt,t=_poeNow(),delta=v.length-st.len;
+  if(delta>0){
+    // a paste-like jump of several characters at once, or keys arriving faster than a hand types, build a burst
+    if(delta>=2||(st.last&&t-st.last<POE_SCAN_FAST_MS))st.burst+=delta;else st.burst=1;
+  }else st.burst=0;
+  st.last=t;st.len=v.length;
+  _poeScanCancel();
+  if(v.trim().length>=POE_SCAN_MIN_LEN&&st.burst>=POE_SCAN_BURST_MIN){
+    st.timer=setTimeout(function(){
+      st.timer=null;
+      const a=document.activeElement;
+      if(a&&a!==inp&&a.id!=='poe-scan')return;   // the person moved on to another field: leave it
+      if(_poe.scan!==v||!_poeEditable())return;
+      _poeAddScanned();
+    },POE_SCAN_IDLE_MS);
+  }
+}
+function _poeFocusScan(){
+  try{if(!_poeEditable())return;const n=document.getElementById('poe-scan');if(n&&n.focus)n.focus();}catch(e){}
+}
+// roll lookup: exact (case-insensitive) first, then the same code ignoring spaces / dashes / underscores, only when that names exactly one roll
+function _poeScanFind(code){
+  const bk=_poeBuckets(),low=code.toLowerCase(),key=low.replace(/[^0-9a-z]/g,'');
+  let hit=null;const loose=[];
+  Object.keys(bk).forEach(function(k){(bk[k].rolls||[]).forEach(function(r){
+    const rc=String(r.rollCode).toLowerCase();
+    if(!hit&&rc===low)hit={b:bk[k],r:r};
+    if(key&&rc.replace(/[^0-9a-z]/g,'')===key)loose.push({b:bk[k],r:r});
+  });});
+  if(hit)return{hit:hit};
+  if(loose.length===1)return{hit:loose[0]};
+  if(loose.length>1)return{ambiguous:loose.length};
+  return{};
+}
 function _poeAddScanned(){
-  const code=String(_poe.scan||'').trim();
-  if(!code){return;}
-  const bk=_poeBuckets();let hit=null;
-  Object.keys(bk).forEach(function(k){(bk[k].rolls||[]).forEach(function(r){if(!hit&&String(r.rollCode).toLowerCase()===code.toLowerCase())hit={b:bk[k],r:r};});});
-  if(!hit){_poeMsg('bad',null,'poe.m_scan_none',{code:code});_poe.scan='';_poeRender();return;}
-  if(_poe.w.rolls.some(function(x){return x.rollCode===hit.r.rollCode;})){_poeMsg('warn',null,'poe.m_scan_dup',{code:hit.r.rollCode});_poe.scan='';_poeRender();return;}
+  _poeScanReset();
+  const code=poeScanNormalise(_poe.scan);
+  _poe.scan='';
+  if(!code){_poeRender();_poeFocusScan();return;}
+  const f=_poeScanFind(code);
+  const done=function(kind,key,params){_poeMsg(kind,null,key,params);_poeRender();_poeFocusScan();};
+  if(f.ambiguous)return done('bad','poe.m_scan_ambig',{code:code,n:f.ambiguous});
+  if(!f.hit)return done('bad','poe.m_scan_none',{code:code});
+  const hit=f.hit;
+  if(_poe.w.rolls.some(function(x){return x.rollCode===hit.r.rollCode;}))return done('warn','poe.m_scan_dup',{code:hit.r.rollCode});
   const s=hit.r.status||'in_stock';
-  if(!(s==='in_stock'||(s==='reserved'&&hit.r.reservedPO===_poe.po.id))){_poeMsg('bad',null,'poe.m_scan_unavail',{code:hit.r.rollCode});_poe.scan='';_poeRender();return;}
-  _poeAddRoll(hit.b,hit.r);_poe.scan='';_poeMsg('ok',null,'poe.m_scan_ok',{code:hit.r.rollCode});_poeTouched();_poeRender();
-  const n=document.getElementById('poe-scan');if(n&&n.focus)n.focus();
+  if(!(s==='in_stock'||(s==='reserved'&&hit.r.reservedPO===_poe.po.id)))return done('bad','poe.m_scan_unavail',{code:hit.r.rollCode});
+  _poeAddRoll(hit.b,hit.r);_poeTouched();
+  _poeMsg('ok',null,'poe.m_scan_ok',{code:hit.r.rollCode});_poeRender();_poeFocusScan();
 }
 function _poeMasters(){
   let list=[];

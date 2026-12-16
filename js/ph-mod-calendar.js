@@ -137,7 +137,7 @@ function phcUnitsOf(po){
 function phcBuildModel(inp){
   const S=inp.S,today=inp.today,capKnown=inp.capKnown!==false;
   const idx=phcPoIndex(inp.pos);
-  const out={chips:[],byDay:Object.create(null),jobByPo:Object.create(null),tray:[],todayChips:[],cancelled:0,alloc:null,capKnown:capKnown,posKnown:Array.isArray(inp.pos)&&inp.pos.length>0};
+  const out={chips:[],byDay:Object.create(null),jobByPo:Object.create(null),tray:[],todayChips:[],cancelled:0,legacyJobs:0,alloc:null,capKnown:capKnown,posKnown:Array.isArray(inp.pos)&&inp.pos.length>0};
   const items=[];let minDay=null;
   (Array.isArray(inp.jobs)?inp.jobs:[]).forEach(function(j){
     if(!j||typeof j.fbKey!=='string')return;
@@ -145,6 +145,7 @@ function phcBuildModel(inp){
     const day=phIsDay(j.plannedCutDate)?j.plannedCutDate:null;
     if(day===null)return;
     const po=idx[j.fbKey]||null;
+    if(po&&!phIsMonitored(po)){out.legacyJobs++;return;}   // monitored POs only: a job on an older PO is not drawn
     if(po&&phStageOf(po)==='cancelled'){out.cancelled++;return;}
     const units=phcUnitsOf(po);
     const chip={poId:j.fbKey,job:j,po:po,day:day,units:units,lock:phcLockReason(j,po,inp.isOwner===true),master:typeof j.masterName==='string'?j.masterName:'',
@@ -176,7 +177,7 @@ function phcBuildModel(inp){
   (Array.isArray(inp.pos)?inp.pos:[]).forEach(function(p){
     if(!p||typeof p!=='object')return;
     const id=typeof p.fbKey==='string'&&p.fbKey?p.fbKey:(typeof p.id==='string'?p.id:'');
-    if(!_PHC_PO_RE.test(id)||phStageOf(p)!=='cutting')return;
+    if(!_PHC_PO_RE.test(id)||!phIsMonitored(p)||phStageOf(p)!=='cutting')return;
     const j=out.jobByPo[id]||null;
     if(j&&phIsDay(j.plannedCutDate))return;
     if(j&&j.status==='done')return;

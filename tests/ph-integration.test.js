@@ -116,7 +116,7 @@ module.exports=async function(){
   const wsrc=strip(read('js/ph-write.js'));
   const colls=Array.from(new Set((wsrc.match(/doc\(db,\s*'[a-z_]+'/g)||[]).map(x=>/'([a-z_]+)'/.exec(x)[1]))).sort();
   // QC4 (15 Oct 2026), a deliberate change: the QC lock / adopt writers add po_qc_recon and po_qc_lots
-  s.eq('ph-write.js touches only the new collections and pos',J(colls),J(['cutting_masters','ph_article_instructions','ph_settings','ph_standards','po_cut_jobs','po_drafts','po_marks','po_qc_lots','po_qc_recon','pos']));
+  s.eq('ph-write.js touches only the new collections and pos',J(colls),J(['cutting_masters','ph_article_instructions','ph_settings','ph_standards','po_cut_jobs','po_marks','po_qc_lots','po_qc_recon','pos']));
   {
     const q=strip(read('js/ph-qc-write.js'));
     const qd=Array.from(new Set((q.match(/doc\(db,\s*'[a-z_]+'/g)||[]).map(x=>/'([a-z_]+)'/.exec(x)[1]))).sort();

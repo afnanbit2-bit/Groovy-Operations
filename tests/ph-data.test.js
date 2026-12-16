@@ -341,12 +341,6 @@ module.exports=async function(){
     await m.call('phLoadAll({force:true})');
     const poBefore=J(m.store['pos/PO-001']);
     // run every writer once
-    const d=await m.call('phSaveDraft(null,'+J(GOOD_PO)+','+A(UZ,{now:nx()})+')');
-    await m.call('phSaveDraft('+J(d.id)+',{code:"GST073",qty:7},'+A(UZ,{now:nx(),expectedRev:1})+')');
-    await m.call('phSaveDraft('+J(d.id)+','+J(GOOD_PO)+','+A(UZ,{now:nx()})+')');
-    const rdy=await m.call('phMarkDraftReady('+J(d.id)+','+A(UZ,{now:nx()})+')');
-    const back=await m.call('phSendBackDraft('+J(d.id)+',"fabric",'+A(MU,{now:nx()})+')');
-    const ab=await m.call('phAbandonDraft('+J(d.id)+',"dup",'+A(AF,{now:nx()})+')');
     const job=await m.call('phSaveCutJob("PO-001",{plannedCutDate:"2026-10-20",masterId:"CM-001",masterName:"Master One",plannedFabric:{qty:30,unit:"m"},rollsChecklist:{total:3,verified:3,short:0,missing:0,extra:0}},'+A(UZ,{now:nx()})+')');
     const job2=await m.call('phSaveCutJob("PO-001",{status:"complete"},'+A(UZ,{now:nx()})+')');
     const hist=await m.call('phAppendHistory("PO-001",{type:"scheduled",to:"2026-10-21",data:{x:1}},'+A(UZ,{now:nx()})+')');
@@ -358,7 +352,7 @@ module.exports=async function(){
     const st2=await m.call('phStandardSave("GST073",{unit:"kg",grossPerPiece:0.32},'+A(AF,{now:nx()})+')');
     const se=await m.call('phSettingsSave({dailyCapacity:450,skipDays:["2026-10-31"]},'+A(MU,{now:nx()})+')');
     const se2=await m.call('phSettingsSave({pcOnlyHard:true},'+A(AF,{now:nx()})+')');
-    s.ok('the happy path ran for every writer (all ok:true)',[d,rdy,back,ab,job,job2,hist,ma,mr,mx,my,st,st2,se,se2].every(x=>x&&x.ok===true));
+    s.ok('the happy path ran for every writer (all ok:true)',[job,job2,hist,ma,mr,mx,my,st,st2,se,se2].every(x=>x&&x.ok===true));
     const paths=m.log.writes.map(w=>w.path);
     const roots=new Set(paths.map(rootOf));
     s.ok('EVERY write path is in a new collection or is a pos history row ('+[...roots].sort().join(', ')+')',
@@ -386,16 +380,13 @@ module.exports=async function(){
     s.eq('pcOnlyHard stored true by the owner; rev 2',J([m.store['ph_settings/main'].pcOnlyHard,se2.rev]),J([true,2]));
     // local caches follow
     s.ok('loaded caches were patched in step (the master list has the new master)',m.run('phMasterList().some(x=>x.fbKey===' + J(ma.id) + ')'));
-    // statuses
-    s.eq('the final draft is abandoned at rev 6 with the reason stored',J([m.store['po_drafts/'+d.id].status,m.store['po_drafts/'+d.id].rev,m.store['po_drafts/'+d.id].abandonedReason]),J(['abandoned',6,'dup']));
-    s.ok('send-back stored who and why; ready stored who',back.draft.sentBackBy==='mustafa'&&back.draft.sentBackReason==='fabric'&&rdy.draft.readyBy==='uzaib');
     // activity verbs land in sensible Monitor buckets
     const mon=loadApp({files:['js/activity.js']});
     const bucket=a=>mon.run('_monitorCategorize('+J(a)+').key');
-    s.eq('the logged verbs categorise: added→create, renamed→edit, updated→edit, withdrawn→delete, retired→other',
-      J(['Cutting master added','Cutting master renamed','Production standard updated','Production Ops settings updated','PO draft withdrawn','Cutting master retired'].map(bucket)),J(['create','edit','edit','edit','delete','other']));
+    s.eq('the logged verbs categorise: added→create, renamed→edit, updated→edit, retired→other',
+      J(['Cutting master added','Cutting master renamed','Production standard updated','Production Ops settings updated','Cutting master retired'].map(bucket)),J(['create','edit','edit','edit','other']));
     const acts=m.app.state.activity.map(a=>a.action);
-    s.ok('and those verbs are what the writers logged ('+[...new Set(acts)].join(' | ')+')',['Cutting master added','Cutting master renamed','Cutting master retired','Cutting master reactivated','Production standard updated','Production Ops settings updated','PO draft withdrawn'].every(v=>acts.indexOf(v)>-1));
+    s.ok('and those verbs are what the writers logged ('+[...new Set(acts)].join(' | ')+')',['Cutting master added','Cutting master renamed','Cutting master retired','Cutting master reactivated','Production standard updated','Production Ops settings updated'].every(v=>acts.indexOf(v)>-1));
     s.ok('drafts and cut jobs log nothing (they are frequent saves)',!acts.some(a=>/draft saved|cut job/i.test(a)));
   }
   {
@@ -408,13 +399,12 @@ module.exports=async function(){
     const code=async(c)=>(await m.call(c)).code;
     const refused=[];
     for(const w of [RA,QA])refused.push(
-      await code('phSaveDraft(null,{a:1},'+A(w)+')'),await code('phAppendHistory("PO-001",{type:"scheduled"},'+A(w)+')'),await code('phSaveCutJob("PO-001",{note:"x"},'+A(w)+')'),
-      await code('phMasterAdd("X",'+A(w)+')'),await code('phStandardSave("GST073",{unit:"kg",grossPerPiece:1},'+A(w)+')'),await code('phSettingsSave({dailyCapacity:10},'+A(w)+')'),
-      await code('phAbandonDraft("DRAFT-A-AAAA","x",'+A(w)+')'));
+      await code('phAppendHistory("PO-001",{type:"scheduled"},'+A(w)+')'),await code('phSaveCutJob("PO-001",{note:"x"},'+A(w)+')'),
+      await code('phMasterAdd("X",'+A(w)+')'),await code('phStandardSave("GST073",{unit:"kg",grossPerPiece:1},'+A(w)+')'),await code('phSettingsSave({dailyCapacity:10},'+A(w)+')'));
     s.ok('Raees and the QA account are refused by every writer with code forbidden',refused.every(c=>c==='forbidden'));
     // uzaib: floor actions yes, manager actions no
     const uz=[await code('phMasterAdd("X",'+A(UZ)+')'),await code('phMasterRename("CM-001","Y",'+A(UZ)+')'),await code('phMasterSetActive("CM-001",false,"r",'+A(UZ)+')'),
-      await code('phStandardSave("GST073",{unit:"kg",grossPerPiece:1},'+A(UZ)+')'),await code('phSettingsSave({dailyCapacity:10},'+A(UZ)+')'),await code('phSendBackDraft("DRAFT-A-AAAA","x",'+A(UZ)+')')];
+      await code('phStandardSave("GST073",{unit:"kg",grossPerPiece:1},'+A(UZ)+')'),await code('phSettingsSave({dailyCapacity:10},'+A(UZ)+')')];
     s.ok('uzaib cannot add/rename/retire a master, save a standard or a setting, or send a draft back',uz.every(c=>c==='forbidden'));
     const pc=await m.call('phSettingsSave({pcOnlyHard:true},'+A(MU)+')');
     s.ok('Mustafa cannot flip the hard PC-only switch; an owner-only job status is refused to uzaib',pc.code==='forbidden'&&(await code('phSaveCutJob("PO-001",{status:"overridden"},'+A(UZ)+')'))==='forbidden');
@@ -425,8 +415,8 @@ module.exports=async function(){
     // offline: refused out loud, nothing written
     const m=mk({offline:true});
     m.store['pos/PO-001']={id:'PO-001'};
-    const calls=['phSaveDraft(null,{a:1},'+A(UZ)+')','phSaveCutJob("PO-001",{note:"x"},'+A(UZ)+')','phAppendHistory("PO-001",{type:"scheduled"},'+A(UZ)+')',
-      'phStandardSave("GST073",{unit:"kg",grossPerPiece:1},'+A(AF)+')','phSettingsSave({dailyCapacity:10},'+A(AF)+')','phAbandonDraft("DRAFT-A-AAAA","x",'+A(UZ)+')'];
+    const calls=['phSaveCutJob("PO-001",{note:"x"},'+A(UZ)+')','phAppendHistory("PO-001",{type:"scheduled"},'+A(UZ)+')',
+      'phStandardSave("GST073",{unit:"kg",grossPerPiece:1},'+A(AF)+')','phSettingsSave({dailyCapacity:10},'+A(AF)+')'];
     const out=[];for(const c of calls)out.push(await m.call(c));
     s.ok('offline: every writer answers code offline with a plain sentence',out.every(r=>r.ok===false&&r.code==='offline'&&/connection/i.test(r.error)));
     s.eq('… and wrote and transacted nothing',m.log.writes.length+m.log.tx,0);
@@ -436,9 +426,6 @@ module.exports=async function(){
     const m=mk();
     m.store['pos/PO-001']={id:'PO-001'};
     const bad=[
-      ['a draft id that is not one','phSaveDraft("bogus",{a:1},'+A(UZ)+')','invalid'],
-      ['a draft po that is not an object','phSaveDraft(null,"text",'+A(UZ)+')','invalid'],
-      ['editing a draft that does not exist','phSaveDraft("DRAFT-ZZ-ZZZZ",{a:1},'+A(UZ)+')','missing'],
       ['a cut job for a PO that does not exist','phSaveCutJob("PO-404",{note:"x"},'+A(UZ)+')','missing'],
       ['a cut job id that is not a PO id','phSaveCutJob("job-1",{note:"x"},'+A(UZ)+')','invalid'],
       ['a bad planned cut date','phSaveCutJob("PO-001",{plannedCutDate:"20 Oct"},'+A(UZ)+')','invalid'],
@@ -457,17 +444,12 @@ module.exports=async function(){
       ['a setting nobody knows','phSettingsSave({colour:"red"},'+A(AF)+')','invalid'],
       ['settings with nothing in them','phSettingsSave({},'+A(AF)+')','invalid'],
       ['every weekday off','phSettingsSave({offWeekdays:[0,1,2,3,4,5,6]},'+A(AF)+')','invalid'],
-      ['sending back without a reason','phSendBackDraft("DRAFT-A-AAAA","  ",'+A(AF)+')','invalid'],
       ['retiring a master without a reason','phMasterSetActive("CM-001",false,"",'+A(AF)+')','invalid'],
-      ['abandoning a draft without a reason','phAbandonDraft("DRAFT-A-AAAA","   ",'+A(AF)+')','invalid'],
       ['a non-boolean pcOnlyHard','phSettingsSave({pcOnlyHard:"yes"},'+A(AF)+')','invalid']
     ];
     for(const [label,c,code] of bad){const r=await m.call(c);s.ok('refused: '+label+' → '+code,r.ok===false&&r.code===code&&typeof r.error==='string'&&r.error.length>5,J(r).slice(0,120));}
     s.eq('none of those wrote anything',m.log.writes.length,0);
     // stale
-    m.store['po_drafts/DRAFT-A-AAAA']={id:'DRAFT-A-AAAA',status:'draft',rev:3,createdBy:'uzaib',po:{}};
-    const st=await m.call('phSaveDraft("DRAFT-A-AAAA",{a:1},'+A(UZ,{expectedRev:2})+')');
-    s.ok('a stale expectedRev is refused (code stale, current rev reported) and nothing is written',st.ok===false&&st.code==='stale'&&st.rev===3&&m.log.writes.length===0);
     m.store['po_cut_jobs/PO-001']={poId:'PO-001',status:'open',rev:2};
     m.store['ph_settings/main']={dailyCapacity:400,rev:3};
     m.store['ph_standards/GST073']={code:'GST073',unit:'kg',grossPerPiece:0.3,rev:4};
@@ -477,19 +459,12 @@ module.exports=async function(){
     const sd=await m.call('phStandardSave("GST073",{unit:"kg",grossPerPiece:0.4},'+A(AF,{expectedRev:1})+')');
     s.ok('a stale expectedRev is refused for a cut job, the settings and a standard too (code stale, the current rev reported, nothing written)',
       [sj,ss,sd].every(r=>r.ok===false&&r.code==='stale')&&J([sj.rev,ss.rev,sd.rev])===J([2,3,4])&&m.log.writes.length===before);
-    m.store['po_drafts/DRAFT-B-BBBB']={id:'DRAFT-B-BBBB',status:'ready',rev:2,createdBy:'uzaib',po:{}};
-    const ed=await m.call('phSaveDraft("DRAFT-B-BBBB",{a:1},'+A(UZ)+')');
-    s.ok('a ready draft cannot be edited (send it back first)',ed.ok===false&&ed.code==='refused'&&/send it back/.test(ed.error));
     m.store['po_cut_jobs/PO-001']={poId:'PO-001',status:'done',rev:4};
     const dn=await m.call('phSaveCutJob("PO-001",{note:"x"},'+A(UZ)+')');
     s.ok('a done cut job is never changed again',dn.ok===false&&dn.code==='refused');
     const k=mk();k.store['pos/PO-002']={id:'PO-002'};
     const born=await k.call('phSaveCutJob("PO-002",{status:"done"},'+A(UZ)+')');
     s.ok('a new job asked to start as done is refused',born.ok===false&&born.code==='refused'&&k.log.writes.length===0);
-    // an incomplete draft can't be marked ready; the registry unread refuses too
-    const u=mk();u.store['po_drafts/DRAFT-A-AAAA']={id:'DRAFT-A-AAAA',status:'draft',rev:1,createdBy:'uzaib',po:GOOD_PO};
-    const unread=await u.call('phMarkDraftReady("DRAFT-A-AAAA",'+A(UZ)+')');
-    s.ok('mark ready with the master registry NOT loaded is refused (it cannot be checked)',unread.ok===false&&/master registry is not available/.test(unread.error));
     // duplicates
     const dup=mk();dup.store['cutting_masters/CM-001']={id:'CM-001',name:'Alam',nameKey:'alam',active:false,aliases:['old alam']};
     const unr=await dup.call('phMasterAdd("Zed",'+A(AF)+')');
@@ -512,7 +487,7 @@ module.exports=async function(){
     const r3=await o.call('phSettingsSave({dailyCapacity:10},'+A(AF)+')');
     s.ok('any other error is code failed with the message',r3.ok===false&&r3.code==='failed'&&/boom/.test(r3.error));
     const noDb=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js'],globals:{db:undefined,runTransaction:undefined}});
-    let threw=false,res;try{res=await noDb.run('(async()=>await phSaveDraft(null,{a:1},{actor:{u:"afnan",name:"A"}}))()');}catch(e){threw=true;}
+    let threw=false,res;try{res=await noDb.run('(async()=>await phSettingsSave({dailyCapacity:10},{actor:{u:"afnan",name:"A"}}))()');}catch(e){threw=true;}
     s.ok('even with no database bridge a writer resolves {ok:false} rather than throwing',!threw&&res&&res.ok===false);
   }
   {
@@ -520,10 +495,9 @@ module.exports=async function(){
     const calls=[];
     const m=mk({globals:{window:{_gvSilentSaveStart(){calls.push('start');},_gvSilentSaveStop(){calls.push('stop');}}}});
     m.store['pos/PO-001']={id:'PO-001'};
-    await m.call('phSaveDraft(null,{a:1},'+A(UZ)+')');
     await m.call('phSaveCutJob("PO-001",{note:"x"},'+A(UZ)+')');
     await m.call('phSaveCutJob("PO-404",{note:"x"},'+A(UZ)+')');
-    s.eq('drafts and cut jobs (frequent) opt out of the blocking overlay, start and stop paired, even on a refusal',J(calls),J(['start','stop','start','stop','start','stop']));
+    s.eq('cut jobs (frequent) opt out of the blocking overlay, start and stop paired, even on a refusal',J(calls),J(['start','stop','start','stop']));
     const c2=[];
     const n=mk({globals:{window:{_gvSilentSaveStart(){c2.push('start');},_gvSilentSaveStop(){c2.push('stop');}}}});
     await n.call('phStandardSave("GST073",{unit:"kg",grossPerPiece:1},'+A(AF)+')');
@@ -564,7 +538,7 @@ module.exports=async function(){
     // QC2/QC4 (15 Oct 2026): the QC reconciliation globals are PHQC_ (the prefix the design names), a deliberate widening of this pattern
     s.ok('every new global starts with ph / _ph / PH_ / _PH_ / PHQC_',mine.every(f=>tops(f).every(n=>/^(ph|_ph|PH_|_PH_|PHQC_)/.test(n))));
     const w=loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js']});
-    s.ok('the three scripts load together in one context (no redeclaration error) and the public API exists',['phLoadAll','phGet','phSaveDraft','phSaveCutJob','phAppendHistory','phMasterAdd','phStandardSave','phSettingsSave','phHistoryOf'].every(n=>w.run('typeof '+n)==='function'));
+    s.ok('the three scripts load together in one context (no redeclaration error) and the public API exists',['phLoadAll','phGet','phSaveCutJob','phAppendHistory','phMasterAdd','phStandardSave','phSettingsSave','phHistoryOf'].every(n=>w.run('typeof '+n)==='function'));
   }
 
   /* ═══ 6b. 13 Oct hardening: job transitions, history limits, draft terminal, settings bounds ═══ */
@@ -646,13 +620,7 @@ module.exports=async function(){
       const ds=funcBody('phDraftStep');
       s.ok('phDraftStep admits only a stored draft or ready draft (abandoned is terminal) before any branch',/return r\.get\('status', ''\) in \['draft', 'ready'\]/.test(ds));
       s.ok('abandoning a ready draft is a manager\'s: the rule gates the ready branch on isProdOpsManager()',/\(r\.status == 'draft' \|\| \(r\.status == 'ready' && isProdOpsManager\(\)\)\) && d\.status == 'abandoned'/.test(ds));
-      {
-        const mk2=async(who)=>{const m=mk();m.store['po_drafts/DRAFT-A-AAAA']={id:'DRAFT-A-AAAA',status:'ready',rev:2,createdBy:'uzaib',po:{}};return{m:m,r:await m.call('phAbandonDraft("DRAFT-A-AAAA","dup",'+A(who,{now:nx()})+')')};};
-        const u=await mk2(UZ),g=await mk2(MU),o=await mk2(AF);
-        s.ok('uzaib cannot abandon a ready draft (forbidden, nothing written); Mustafa and an owner can',u.r.ok===false&&u.r.code==='forbidden'&&u.m.log.writes.length===0&&g.r.ok===true&&o.r.ok===true);
-        const own=mk();own.store['po_drafts/DRAFT-B-BBBB']={id:'DRAFT-B-BBBB',status:'draft',rev:1,createdBy:'uzaib',po:{}};
-        s.ok('uzaib still abandons a draft-status draft',(await own.call('phAbandonDraft("DRAFT-B-BBBB","dup",'+A(UZ,{now:nx()})+')')).ok===true);
-      }
+      // the abandon / send-back WRITERS were removed (16 Dec 2026); these rules are exercised raw in tests/rules-emulator-ph.js
       s.ok('abandoning and sending back need a stored reason (phReasonOk) and a numeric time',(ds.match(/phReasonOk\(/g)||[]).length===2&&/abandonedAt', null\) is number/.test(ds)&&/sentBackAt', null\) is number/.test(ds)&&/readyAt', null\) is number/.test(ds));
       const rr=funcBody('phReasonOk');
       s.ok('phReasonOk: a string of 1..500 characters that is not only spaces',/size\(\) >= 1/.test(rr)&&/size\(\) <= 500/.test(rr)&&/!v\.matches\(' \+'\)/.test(rr));

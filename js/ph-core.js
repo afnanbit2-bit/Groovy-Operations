@@ -884,6 +884,18 @@ function phPoUnits(po){
   const x=_phCutSumX(po.sizes,art);
   return x.any?withUnknown({units:x.total,basis:'ordered'},x):{units:null,basis:null};
 }
+// ---- Production Ops monitors NEW-STYLE POs ONLY (owner decision, 16 Dec 2026) ----
+// A PO is monitored when it carries flow === 2 (the data-entry system). Older POs were never monitored properly, so figures built from
+// them are noise. ONE predicate; every Production Ops model filters its PO list through phMonitoredRows at its entry point.
+function phIsMonitored(po){return !!po&&typeof po==='object'&&po.flow===2;}
+function phMonitoredRows(rows){return Array.isArray(rows)?rows.filter(phIsMonitored):rows;}
+// older POs that are NOT monitored and not cancelled (the number the honest line shows). Null when the list is not an array (never 0 for an unread list).
+function phLegacyCount(rows){
+  if(!Array.isArray(rows))return null;
+  let n=0;
+  rows.forEach(function(p){if(p&&typeof p==='object'&&!phIsMonitored(p)&&p.poStatus!=='cancelled')n++;});
+  return n;
+}
 // Counts and pieces per stage. Cancelled POs are left out of every figure and only counted
 // (`cancelled`); `unknown` is the POs in a stage we do not recognise, and total = the sum of the
 // stage counts + unknown (always). Two figures of pieces in flight, not to be confused:
@@ -1718,7 +1730,7 @@ function phQcGroup(rec){
 }
 
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={phMarkOnHold,PH_VERSION,PH_TZ_OFFSET_MIN,PH_UNITS,PH_SEASON_VALUES,PH_WINTER_MONTHS,PH_SUMMER_MONTHS,PH_SIZE_MODELS,
+  module.exports={phIsMonitored,phMonitoredRows,phLegacyCount,phMarkOnHold,PH_VERSION,PH_TZ_OFFSET_MIN,PH_UNITS,PH_SEASON_VALUES,PH_WINTER_MONTHS,PH_SUMMER_MONTHS,PH_SIZE_MODELS,
     PH_WAIST_CODE_PREFIXES,PH_FREE_KEY,PH_REAL_STAGE_ORDER,PH_STAGES,PH_CUT_GATE_PCT,PH_PC_MIN_WIDTH,PH_MASTER_NAME_MAX,
     PH_MAX_HORIZON_DAYS,PH_DEFAULT_SETTINGS,
     phStr,phNum,phWhole,phRound,phUnit,phNorm,phIsDay,phMs,phDay,phDayNum,phDayFromNum,phDayAdd,phDaysBetween,phWeekday,

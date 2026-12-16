@@ -159,9 +159,10 @@ function phChecks(src,tag){
   const dom=domkit.install(qa.ctx);
   qa.ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(read('js/ph-ui.js'),qa.ctx,{filename:'ph-ui.js'});
+  vm.runInContext(read('js/po-flow.js'),qa.ctx,{filename:'po-flow.js'});   // WP11: the queue reads poFlowState to place a flow:2 draft in the Data entry lane
   vm.runInContext(src.queue,qa.ctx,{filename:'ph-mod-queue.js'});
   const tile=po=>JSON.parse(qa.run('JSON.stringify((function(){const t=phqTileOf('+J(po)+',null,{today:"2026-12-14",now:'+NOW+',S:phSettings({}),alloc:null,jobsLoaded:true,firstIssue:null});return{lane:t.lane,flow:t.flow===undefined?"absent":t.flow};})())'));
-  o['queue: a flow:2 draft sits in the reserved lane and its tile is marked flow']=tile(FX.draft).lane==='reserved'&&tile(FX.draft).flow===true;
+  o['queue: a flow:2 draft sits in the reserved lane and its tile is marked flow']=tile(FX.draft).lane==='entry'&&tile(FX.draft).flow===true;   // WP11: a draft is in the Data entry lane now (it was in reserved); the name of this check is kept so its break stays named
   o['queue: a legacy reserved tile carries NO flow key']=tile(FX.legacyRes).flow==='absent'&&tile(FX.legacyRes).lane==='reserved';
   const laneName=(tiles)=>{
     qa.ctx.__t=tiles;
@@ -188,7 +189,7 @@ function phChecks(src,tag){
   const gp=poId=>({id:'GP-1',gpType:'fabric',poId:poId,ts:NOW-DAY,cutMaster:'Hassan',totalWeight:10});
   const hpf=hp([FX.draft],[gp('PO-201')]),hpl=hp([FX.legacyRes],[gp('PO-301')]);
   o['health: a flow:2 draft with a fabric issue on file reads "entry started, not recorded: open data entry"']=hpf.length===1&&/entry started, not recorded: open data entry/.test(hpf[0]);
-  o['health: a legacy reserved PO with fabric issued keeps the old wording ("1 issue on file")']=hpl.length===1&&/ · reserved · 1 issue on file$/.test(hpl[0])&&!/entry started/.test(hpl[0]);
+  o['health: a legacy reserved PO with fabric issued is no longer checked at all (Production Ops monitors new-style POs only, 16 Dec 2026)']=hpl.length===0;
   return o;
 }
 
@@ -300,7 +301,7 @@ const REG_BREAKS=[
 ];
 const PH_BREAKS=[
   ['queue: a lane holding a flow:2 draft reads "Not started (drafts / reserved)"','queue','js/ph-mod-queue.js',"l.id==='reserved'&&all.some(function(t){return t&&t.flow===true;})","false"],
-  ['queue: a flow:2 draft sits in the reserved lane and its tile is marked flow','queue','js/ph-mod-queue.js',"if(po.flow===2)tile.flow=true;","if(false)tile.flow=true;"],
+  ['queue: a flow:2 draft sits in the reserved lane and its tile is marked flow','queue','js/ph-mod-queue.js',"    tile.flow=true;   // PO flow redesign, Phase 2","    // tile.flow=true;   // PO flow redesign, Phase 2"],
   ['calendar: a flow:2 draft CAN be planned','calendar','js/ph-mod-calendar.js',"if(!(po.flow===2&&st==='reserved')){","if(true){"],
   ['calendar: a LEGACY reserved PO is still refused ("reserved (not released)")','calendar','js/ph-mod-calendar.js',"if(!(po.flow===2&&st==='reserved')){","if(false){"],
   ['health: a flow:2 draft with a fabric issue on file reads "entry started, not recorded: open data entry"','health','js/ph-mod-health.js',"e.po&&e.po.flow===2?'entry started","false?'entry started"]

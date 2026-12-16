@@ -187,7 +187,7 @@ function load(opts){
     qcDoneBySize:function(){return{S:10,M:5};}
   },opts.globals||{});
   const files=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'];
-  const a=harness.loadApp({files:files,session:opts.session===undefined?USERS.afnan:opts.session,globals:globals});
+  const a=require('./ph-monitor-all.js').loadApp(harness,{files:files,session:opts.session===undefined?USERS.afnan:opts.session,globals:globals});
   const ctx=a.ctx;
   if(typeof ctx.phI18nSetLang==='function')ctx.phI18nSetLang('en');
   const dom=domkit.install(ctx);

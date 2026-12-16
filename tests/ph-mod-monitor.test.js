@@ -72,7 +72,7 @@ function load(src,opts){
   const data=opts.data||fx.dbData();
   const fk=fakeDb(Object.assign({data:data},opts.db||{}));
   let tokenRefreshes=0;
-  const a=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-i18n.js'],session:opts.session===undefined?USERS.afnan:opts.session,currentPage:'dashboard',
+  const a=require('./ph-monitor-all.js').loadApp(harness,{files:['js/ph-core.js','js/ph-data.js','js/ph-i18n.js'],session:opts.session===undefined?USERS.afnan:opts.session,currentPage:'dashboard',
     globals:Object.assign({},fk.api,{
       auth:{currentUser:{getIdToken:async()=>{tokenRefreshes++;return'tok';}}},
       localStorage:{getItem:k=>store[k]==null?null:store[k],setItem(k,v){store[k]=String(v);},removeItem(k){delete store[k];}},

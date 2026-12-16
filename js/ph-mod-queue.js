@@ -51,6 +51,9 @@ const PHQ_SIDE_LANES=Object.freeze([
   Object.freeze({id:'completed',label:phI18nD('queue.lane_completed')}),
   Object.freeze({id:'unknown',  label:phI18nD('queue.lane_unknown')})
 ]);
+// WP11: flow:2 POs waiting for data entry (a draft, or in progress with the 48-hour clock running) get their own lane, ahead of the stages.
+// It is NOT in PHQ_LANES (the stage list that force-advance walks); a flow:2 PO leaves it when it goes live and then sits in its real stage.
+const PHQ_ENTRY_LANE=Object.freeze({id:'entry',label:phI18nD('queue.lane_entry')});
 const PHQ_LANE_CAP=40;            // tiles drawn per lane before "Show more"
 const PHQ_POS_LIMIT=1000;         // newest POs read
 const PHQ_STALE_MS=60000;         // a visit to the tab after this long re-reads the POs
@@ -108,7 +111,8 @@ function phqModel(pos,jobs,o){
   const now=typeof x.now==='number'&&isFinite(x.now)?x.now:Date.now();
   const today=phDay(now);
   const S=typeof phSettings==='function'?phSettings(x.settings||{}):(x.settings||{});
-  const list=Array.isArray(pos)?pos:[];
+  const legacyN=phLegacyCount(pos);
+  const list=Array.isArray(pos)?phMonitoredRows(pos):[];
   const jobBy=Object.create(null);
   (Array.isArray(jobs)?jobs:[]).forEach(function(j){if(j&&j.fbKey)jobBy[j.fbKey]=j;});
   const pipeline=phPipeline(list);
@@ -132,11 +136,13 @@ function phqModel(pos,jobs,o){
   });
   const lanes={};
   PHQ_LANES.concat(PHQ_SIDE_LANES).forEach(function(l){lanes[l.id]=[];});
+  lanes.entry=[];
   tiles.forEach(function(t){(lanes[t.lane]||lanes.unknown).push(t);});
   Object.keys(lanes).forEach(function(k){lanes[k].sort(_phqTileCmp);});
-  return{tiles:tiles,pipeline:pipeline,cancelled:cancelled,lanes:lanes,today:today,settings:S,alloc:alloc};
+  return{legacy:legacyN,tiles:tiles,pipeline:pipeline,cancelled:cancelled,lanes:lanes,today:today,settings:S,alloc:alloc};
 }
 function _phqTileCmp(a,b){
+  if(a.entry&&b.entry&&a.entry.overdue!==b.entry.overdue)return a.entry.overdue?-1:1;   // data-entry lane: overdue first, then the oldest
   const pa=a.plan.day||'9999-99-99',pb=b.plan.day||'9999-99-99';
   if(pa!==pb)return pa<pb?-1:1;
   if(a.ts!==b.ts)return a.ts<b.ts?-1:1;
@@ -158,8 +164,15 @@ function phqTileOf(po,job,x){
     plan:{day:planDay,masterId:job&&job.masterId?_phqStr(job.masterId):null,masterName:job?_phqStr(job.masterName).trim():'',status:job?_phqStr(job.status):'',rev:job&&typeof job.rev==='number'?job.rev:null,exists:!!job},
     age:null,delay:{level:'none',text:'',delayed:false}
   };
-  if(po.flow===2)tile.flow=true;   // PO flow redesign, Phase 2: a flow:2 PO (a draft sits in the 'reserved' lane); legacy tiles carry no such key
-  if(stage==='cutting'){
+  if(po.flow===2){
+    tile.flow=true;   // PO flow redesign, Phase 2: a flow:2 PO; legacy tiles carry no such key
+    // WP11: a draft or an in-progress flow:2 PO is in the data-entry lane (it was inside 'Reserved' / 'Cutting'); passes are not read here (unread = draft)
+    if(typeof poFlowState==='function'){
+      const fs=poFlowState(po,{passes:null,now:x.now,settings:x.S,onHold:typeof phPoOnHold==='function'&&phPoOnHold(id)});
+      if(fs.state==='draft'||fs.state==='in_progress'){tile.lane='entry';tile.entry={state:fs.state,due:fs.due,overdue:fs.overdue,stale:fs.stale};}
+    }
+  }
+  if(stage==='cutting'&&tile.lane!=='entry'){
     // the age at cutting starts at the FIRST fabric-issue gate pass when there is one (matched through phPoKey), else the release date
     const fk=typeof phPoKey==='function'?phPoKey(id):null,fi=fk!==null&&x.firstIssue&&Object.prototype.hasOwnProperty.call(x.firstIssue,fk)?x.firstIssue[fk]:null;
     const lt=phLeadTime(po,fi!==null?{now:x.now,settings:x.S,issueAt:fi}:{now:x.now,settings:x.S});
@@ -222,6 +235,8 @@ let _phqAdvBusy=false;
 let _phqBoardEl=null;
 let _phqCountEl=null;
 
+// WP11: the one read of `pos` this tab holds, for the other Production Ops screens that list flow:2 POs (a copy of the state, never the live object)
+function phqPosSnapshot(){return Object.assign({},_phqPos);}
 function _phqTimeout(p,ms){
   if(typeof _phWithTimeout==='function')return _phWithTimeout(p,ms);
   return p;
@@ -358,6 +373,7 @@ function _phqBoard(body,ctx,manage){
   if(!mastersG.ok)notes.appendChild(phEl('p','phq-note phq-warn',phI18nD('queue.masters_not_loaded')));
   if(!settingsInfo.known)notes.appendChild(phEl('p','phq-note',phI18nD('queue.settings_not_loaded')));
   if(notes.firstChild)body.appendChild(notes);
+  if(typeof phLegacyNote==='function'){const ln=phLegacyNote(m.legacy);if(ln)body.appendChild(ln);}   // older POs are not monitored: one honest line
   // 2. the pipeline strip (all POs, before any filter)
   body.appendChild(_phqPipelineStrip(m,loading));
   // 3. filters
@@ -373,10 +389,12 @@ function _phqPipelineStrip(m,loading){
   const p=m.pipeline;
   const strip=phEl('div','phq-strip');strip.setAttribute('role','group');strip.setAttribute('aria-label',phI18nAttr(phI18nD('queue.aria_pipeline')));
   const chip=function(cls,text,title){const c=phEl('span','ph-chip '+cls,text);if(title)c.setAttribute('title',phI18nAttr(title));return c;};
-  if(p.state!=='ok'){strip.appendChild(chip('ph-chip-wait',phI18nD('queue.no_pos_read')));return strip;}
+  if(p.state!=='ok'){strip.appendChild(chip('ph-chip-wait',phI18nD(typeof m.legacy==='number'&&m.legacy>0?'queue.no_new_pos':'queue.no_pos_read')));return strip;}
   strip.appendChild(chip('ph-chip-wait',phI18nD('queue.chip_afloat',{pos:p.afloat.pos,w:phI18nD(p.afloat.pos===1?'queue.w_po_one':'queue.w_po_many'),units:p.afloat.units.toLocaleString('en-US')}),phI18nD('queue.afloat_tip')));
   strip.appendChild(chip('ph-chip-wait',phI18nD('queue.chip_inprod',{pos:p.inProduction.pos,units:p.inProduction.units.toLocaleString('en-US')}),phI18nD('queue.in_production_tip')));
-  strip.appendChild(chip('ph-chip-wait',phI18nD('queue.reserved_n',{n:p.counts.reserved})));
+  const entryN=m.tiles.filter(function(t){return t.lane==='entry';}).length,entryDrafts=m.tiles.filter(function(t){return t.lane==='entry'&&t.entry&&t.entry.state==='draft';}).length;
+  strip.appendChild(chip('ph-chip-wait',phI18nD('queue.entry_n',{n:entryN})));
+  strip.appendChild(chip('ph-chip-wait',phI18nD('queue.reserved_n',{n:Math.max(0,p.counts.reserved-entryDrafts)})));   // a flow:2 draft is counted in Data entry, not here
   strip.appendChild(chip('ph-chip-wait',phI18nD('queue.completed_n',{n:p.counts.completed})));
   if(m.cancelled)strip.appendChild(chip('ph-chip-wait',phI18nD('queue.cancelled_hidden',{n:m.cancelled})));
   if(p.unknown)strip.appendChild(chip('ph-chip-bad',phI18nD('queue.unrecognised_n',{n:p.unknown})));
@@ -442,11 +460,12 @@ function _phqPaintBoard(m,ctx,manage,jobsOk){
   phClear(host);
   let shown=0,total=m.tiles.length;
   const filtered={};
-  PHQ_LANES.concat(PHQ_SIDE_LANES).forEach(function(l){filtered[l.id]=phqFilterTiles(m.lanes[l.id],_phqF);shown+=filtered[l.id].length;});
+  PHQ_LANES.concat(PHQ_SIDE_LANES,[PHQ_ENTRY_LANE]).forEach(function(l){filtered[l.id]=phqFilterTiles(m.lanes[l.id],_phqF);shown+=filtered[l.id].length;});
   const cnt=_phqCountEl;
   if(cnt)phI18nSet(cnt,shown===total?phI18nD('queue.count_all',{n:total,w:phI18nD(total===1?'queue.w_po_one':'queue.w_po_many')}):phI18nD('queue.count_of',{shown:shown,total:total}));
-  if(!total){host.appendChild(_phqCard(phI18nD('queue.no_pos'),[phEl('p','ph-note',phI18nD('queue.no_pos_msg'))]));return;}
+  if(!total){host.appendChild(_phqCard(phI18nD('queue.no_pos'),[phEl('p','ph-note',phI18nD(typeof m.legacy==='number'&&m.legacy>0?'queue.no_pos_msg_new':'queue.no_pos_msg'))]));return;}
   const board=phEl('div','phq-board');board.setAttribute('role','list');board.setAttribute('aria-label',phI18nAttr(phI18nD('queue.released_by_stage')));
+  if(m.lanes.entry.length)board.appendChild(_phqLane(PHQ_ENTRY_LANE,m.lanes.entry,filtered.entry,ctx,manage,jobsOk,m,false));
   PHQ_LANES.forEach(function(l){if(phqIsVisibleLane(l.id))board.appendChild(_phqLane(l,m.lanes[l.id],filtered[l.id],ctx,manage,jobsOk,m,false));});
   host.appendChild(board);
   const later=_phqLater(m,filtered);
@@ -525,11 +544,25 @@ function _phqTile(t,ctx,manage,jobsOk,m){
   const badges=phEl('div','phq-t-badges');
   if(t.delay.text){const b=phEl('span','phq-badge phq-b-'+t.delay.level,t.delay.key?phI18nD(t.delay.key,t.delay.params):t.delay.text);badges.appendChild(b);}
   if(t.age){const b=phEl('span','phq-badge phq-b-age',t.age.key?phI18nD(t.age.key,t.age.params):t.age.text);b.setAttribute('title',phI18nAttr(t.age.basis==='created'?phI18nD('queue.age_created'):(t.age.basis==='released'?phI18nD('queue.age_released'):(t.age.basis==='issued'?phI18nD('queue.age_issued'):phI18nD('queue.age_stage')))));badges.appendChild(b);}
+  if(t.entry){   // WP11: data-entry state, in words (glyph + word), then the clock
+    badges.appendChild(phEl('span','phq-badge phq-b-age',phI18nD(t.entry.state==='draft'?'entry.s_draft':'entry.s_progress')));
+    if(t.entry.overdue)badges.appendChild(phEl('span','phq-badge phq-b-overdue','\u25B2 '+phI18nStr(phI18nD('entry.overdue'))));
+    else if(t.entry.state==='in_progress'&&typeof poFlowDueText==='function'&&t.entry.due!==null){badges.appendChild(phEl('span','phq-badge phq-b-age',phI18nD('entry.due',{when:poFlowDueText(t.entry.due)})));}
+    if(t.entry.stale)badges.appendChild(phEl('span','phq-badge phq-b-delayed',phI18nD('entry.stale')));
+  }
   if(badges.firstChild)li.appendChild(badges);
   // actions
   const act=phEl('div','phq-t-act');
   if(phqCanOpen(ctx.user)){
     act.appendChild(_phqBtn('ph-btn phq-btn phq-open',phI18nD('queue.btn_open'),function(){phqOpenPO(t.fbKey);},{'aria-label':phI18nAttr(phI18nD('queue.open',{po:t.po}))}));
+  }
+  if(t.entry&&typeof phkEntryOpen==='function'){
+    const src=(_phqPos.rows||[]).filter(function(p){return _phqIdOf(p)===t.id;})[0]||null;
+    const pc=typeof poFlowIsPc==='function'?poFlowIsPc():false;
+    const eb=_phqBtn('ph-btn phq-btn phq-entry-open',phI18nD(ctx.canManage===false||!manage?'cut.open_entry':'entry.view'),function(){phkEntryOpen({id:t.id,src:src});},{'aria-label':phI18nAttr(phI18nD('entry.open_aria',{po:t.po}))});
+    if(!pc){eb.setAttribute('disabled','');eb.setAttribute('aria-disabled','true');}
+    act.appendChild(eb);
+    if(!pc)act.appendChild(phEl('span','phq-plan-locked',phI18nD('entry.pc_only')));
   }
   const planWhy=manage&&t.lane==='cutting'&&jobsOk&&_phqPlannable(t.id)&&t.plan.exists?phqPlanProblem({status:t.plan.status},ctx.user):null;
   if(planWhy&&t.plan.status!=='done'){
