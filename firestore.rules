@@ -1438,8 +1438,8 @@ service cloud.firestore {
     // ── employee_exits/{employeeId} (Employee exit, Dec 2026, js/hrm-exit.js) ──
     // ONE document per person: the id IS the employee id, so there is never a second open exit for one person. Written by afnan, ammar, mustafa (isHrmExcuser(), by EMAIL,
     // never by role). CREATE: a fixed shape, status 'draft', rev 1, six checklist items in a fixed order and none ticked, no settlement, one audit row (created). UPDATE: only
-    // the details, status, voidReason, checklist, updatedAt, rev and audit may change; the audit list is APPEND-ONLY (the old rows stay, exactly one is added by the person
-    // writing, with a fresh time), rev goes up by 1; the status moves only along draft -> notice -> clearance and void (void needs a reason of 10+ characters; void -> draft
+    // the details, status, voidReason, checklist, settlement (phase 2), updatedAt, rev and audit may change; the audit list is APPEND-ONLY (the old rows stay, exactly one is added by the person
+    // writing, with a fresh time), rev goes up by 1; the status moves only along draft -> notice -> clearance -> settled and void (settled needs an approved settlement and six ticks; void needs a reason of 10+ characters; void -> draft
     // reopens with a clean checklist); the details change only while the exit is a draft or in its notice period; a checklist item is ticked only in notice or clearance, and a
     // tick names the person and a fresh time. Nothing is deleted by the app: only an owner can. READ: owners, managers and QA.
     // The app builds every write (js/hrm-exit.js); tests/hrm-exit.test.js holds the lists here equal to the JS.
@@ -1480,11 +1480,11 @@ service cloud.firestore {
         && phIsDayStr(d.noticeGivenDate) && phIsDayStr(d.lastWorkingDay) && d.noticeGivenDate <= d.lastWorkingDay
         && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
         && d.noticeNote is string && d.noticeNote.size() <= 300
-        && d.status in ['draft','notice','clearance','void']
+        && d.status in ['draft','notice','clearance','settled','void']
         && d.voidReason is string && d.voidReason.size() <= 300
         && (d.status != 'void' || (d.voidReason.size() >= 10 && !d.voidReason.matches(' +')))
         && (d.status == 'void' || d.voidReason == '')
-        && d.settlement is map && d.settlement.size() == 0
+        && d.settlement is map
         && d.checklist is list && d.checklist.size() == 6
         && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 64
         && d.createdByName is string && d.createdByName.size() <= 60
@@ -1496,24 +1496,54 @@ service cloud.firestore {
         && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
         && hexitCommonOk(d, id)
         && d.checklist == hexitFreshList()
-        && d.status == 'draft'
+        && d.status == 'draft' && d.settlement.size() == 0
         && phBy(d.createdBy)
         && d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
         && d.updatedAt == d.createdAt
         && d.rev == 1 && d.audit.size() == 1 && hexitAuditOk(d.audit[0]);
     }
+    // The final settlement snapshot (js/hrm-exit.js hexitPrepareBuild / hexitApproveBuild). PREPARE (while in clearance, and only until it is approved): state 'prepared', a whole net of 0 or more,
+    // the preparer is the writer with a fresh time, nobody has approved. APPROVE: only prepared -> approved, only these fields change (state, approvedBy, approvedByName, approvedAt), the
+    // approver is the writer with a fresh time, and when the net is above 0 the approver is NOT the preparer: a SECOND person. Moving to settled needs an approved settlement and six ticks.
+    function hexitSettlePrepOk(n) {
+      return n is map && n.keys().hasOnly(['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
+        && n.keys().hasAll(['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
+        && n.state == 'prepared' && n.net is number && n.net >= 0 && n.net == math.floor(n.net)
+        && n.figures is map && n.warnings is list && n.input is map && n.policy is map
+        && phBy(n.preparedBy) && n.preparedByName is string && n.preparedByName.size() <= 60
+        && n.preparedAt is number && math.abs(n.preparedAt - request.time.toMillis()) <= 300000
+        && n.approvedBy == '' && n.approvedByName == '' && n.approvedAt == 0;
+    }
+    function hexitSettleApproveOk(n, o) {
+      return o.size() > 0 && o.state == 'prepared' && n.state == 'approved'
+        && n.diff(o).affectedKeys().hasOnly(['state','approvedBy','approvedByName','approvedAt'])
+        && phBy(n.approvedBy) && n.approvedByName is string && n.approvedByName.size() <= 60
+        && n.approvedAt is number && math.abs(n.approvedAt - request.time.toMillis()) <= 300000
+        && (o.net == 0 || n.approvedBy != o.preparedBy);
+    }
+    function hexitSettleMoveOk(d, r) {
+      return (r.status == 'void' && d.status == 'draft' && d.settlement.size() == 0)
+        || (r.status == 'clearance' && d.status == 'clearance'
+            && ((r.settlement.size() == 0 || r.settlement.state == 'prepared') && hexitSettlePrepOk(d.settlement)
+                || hexitSettleApproveOk(d.settlement, r.settlement)));
+    }
+    function hexitSettledOk(d) {
+      return d.settlement.size() > 0 && d.settlement.state == 'approved'
+        && d.checklist[0].done && d.checklist[1].done && d.checklist[2].done && d.checklist[3].done && d.checklist[4].done && d.checklist[5].done;
+    }
     function hexitMoveOk(a, b) {
       return (a == b && a in ['draft','notice','clearance'])
         || (a == 'draft' && b in ['notice','void'])
         || (a == 'notice' && b in ['clearance','void'])
-        || (a == 'clearance' && b == 'void')
+        || (a == 'clearance' && b in ['settled','void'])
+        || (a == 'settled' && b == 'void')
         || (a == 'void' && b == 'draft');
     }
     function hexitUpdateOk(d, r, id) {
       let n = r.audit.size();
       return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
         && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
-        && d.diff(r).affectedKeys().hasOnly(['type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','voidReason','checklist','updatedAt','rev','audit'])
+        && d.diff(r).affectedKeys().hasOnly(['type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','voidReason','checklist','settlement','updatedAt','rev','audit'])
         && hexitCommonOk(d, id)
         && hexitMoveOk(r.status, d.status)
         && ((d.type == r.type && d.noticeGivenDate == r.noticeGivenDate && d.lastWorkingDay == r.lastWorkingDay && d.reason == r.reason && d.noticeNote == r.noticeNote)
@@ -1525,6 +1555,8 @@ service cloud.firestore {
                || (r.status in ['notice','clearance'] && d.status == r.status
                    && hexitItemMoveOk(d.checklist[0], r.checklist[0], 'loans') && hexitItemMoveOk(d.checklist[1], r.checklist[1], 'advances') && hexitItemMoveOk(d.checklist[2], r.checklist[2], 'store')
                    && hexitItemMoveOk(d.checklist[3], r.checklist[3], 'idcard') && hexitItemMoveOk(d.checklist[4], r.checklist[4], 'keys') && hexitItemMoveOk(d.checklist[5], r.checklist[5], 'other'))))
+        && (r.status == 'void' ? d.settlement.size() == 0 : (d.settlement == r.settlement || hexitSettleMoveOk(d, r)))
+        && (d.status != 'settled' || (r.status == 'clearance' && d.settlement == r.settlement && hexitSettledOk(d)))
         && d.updatedAt > 0 && math.abs(d.updatedAt - request.time.toMillis()) <= 300000
         && d.rev == r.rev + 1
         && n <= 79

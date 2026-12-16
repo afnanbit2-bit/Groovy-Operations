@@ -129,6 +129,63 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
     await seed('employee_exits/e1',f);const g=Object.assign({},f,{rev:f.rev+1,audit:f.audit.concat([d.audit[d.audit.length-1]]),status:'clearance'});await assertFails(put(AFNAN,g));});
   await t('a worker or a signed-out visitor cannot update',async()=>{await reset();const p=await at('notice');const d=move(AFNAN,p,'clearance');for(const w of [WORKER,'anon',ARFAT,QA])await assertFails(put(w,Object.assign({},d,{audit:d.audit.map((a,i)=>i===d.audit.length-1?Object.assign({},a,{by:w.u||'x'}):a)})));});
 
+  console.log('phase 2: the final settlement');
+  const E2={_id:'e1',name:'Employee A',username:'emp-a',status:'active',joinDate:'2024-01-15',basicSalary:30000,loanBalance:5000,advanceBalance:2000};
+  const prep=(w,prev,input,o)=>{const b=HX.hexitPrepareBuild(prev,Object.assign({payFrom:'2026-12-01'},input||{}),w.u,w.name,Date.now(),Object.assign({policy:POL,emp:E2,workingDays:30,leaveAvailable:0,slips:[]},o||{}));if(b.error)throw new Error('builder: '+b.error);return b.data;};
+  const appr=(w,prev,note)=>{const b=HX.hexitApproveBuild(prev,note||'',w.u,w.name,Date.now(),{policy:POL});if(b.error)throw new Error('builder: '+b.error);return b.data;};
+  const ticked=(d,by)=>Object.assign({},d,{checklist:d.checklist.map(c=>Object.assign({},c,{done:true,by:by||'afnan',byName:'A',at:Date.now(),note:c.key==='loans'||c.key==='advances'||c.key==='other'?'Recovered from the settlement':''}))});
+  const atClear=async(w)=>{const p=await at('clearance',w);return p;};
+  await t('prepare in clearance by afnan, ammar, mustafa: accepted, state prepared',async()=>{for(const w of [AFNAN,AMMAR,MUSTAFA]){await reset();const p=await atClear();await assertSucceeds(put(w,prep(w,p)));const s=await read('employee_exits/e1');if(s.settlement.state!=='prepared'||s.settlement.net<=0)throw new Error('not stored');}});
+  await t('prepare outside clearance (draft, notice) is refused',async()=>{for(const st of ['draft','notice']){await reset();const p=await at(st);const d=prep(AFNAN,Object.assign({},p,{status:'clearance'}));await assertFails(put(AFNAN,Object.assign({},d,{status:st})));}});
+  await t('a settlement that names someone else as preparer, or has a stale time, is refused',async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p);
+    await assertFails(put(AFNAN,Object.assign({},d,{settlement:Object.assign({},d.settlement,{preparedBy:'ammar'})})));
+    await assertFails(put(AFNAN,Object.assign({},d,{settlement:Object.assign({},d.settlement,{preparedAt:Date.now()-86400000})})));});
+  await t('a settlement that is already approved on prepare, or a negative or fractional net, is refused',async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p);
+    await assertFails(put(AFNAN,Object.assign({},d,{settlement:Object.assign({},d.settlement,{state:'approved',approvedBy:'afnan',approvedAt:Date.now()})})));
+    await assertFails(put(AFNAN,Object.assign({},d,{settlement:Object.assign({},d.settlement,{net:-5})})));
+    await assertFails(put(AFNAN,Object.assign({},d,{settlement:Object.assign({},d.settlement,{net:10.5})})));});
+  await t('a settlement with an extra key is refused',async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p);await assertFails(put(AFNAN,Object.assign({},d,{settlement:Object.assign({},d.settlement,{extra:1})})));});
+  await t('re-prepare while still prepared is accepted',async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p);await seed('employee_exits/e1',d);await assertSucceeds(put(MUSTAFA,prep(MUSTAFA,Object.assign({_id:'e1'},d),{unpaidDays:1,unpaidNote:'Unpaid absence on 8 Dec'})));});
+  await t('a SECOND person approves (ammar, mustafa after afnan prepared): accepted; the preparer approving a net above 0 is REFUSED',async()=>{
+    for(const w of [AMMAR,MUSTAFA]){await reset();const p=await atClear();const d=prep(AFNAN,p);await seed('employee_exits/e1',d);await assertSucceeds(put(w,appr(w,Object.assign({_id:'e1'},d))));}
+    await reset();const p=await atClear();const d=prep(AFNAN,p);await seed('employee_exits/e1',d);
+    const self=HX.hexitApproveBuild(Object.assign({_id:'e1'},d),'','ammar','A',Date.now(),{policy:POL}).data;
+    const forged=Object.assign({},self,{settlement:Object.assign({},self.settlement,{approvedBy:'afnan',approvedByName:'A'}),audit:self.audit.map((a,i)=>i===self.audit.length-1?Object.assign({},a,{by:'afnan',byName:'A'}):a)});
+    await assertFails(put(AFNAN,forged));});
+  await t('the builder itself refuses the preparer (the app and the rules agree)',async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p);const b=HX.hexitApproveBuild(Object.assign({_id:'e1'},d),'','afnan','A',Date.now(),{policy:POL});if(!b.error)throw new Error('builder allowed it');});
+  await t('a settlement whose net is 0 may be approved by its preparer',async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p,{payFrom:plus(15)},{emp:Object.assign({},E2,{loanBalance:0,advanceBalance:0})});
+    if(d.settlement.net!==0)throw new Error('net not 0: '+d.settlement.net);await seed('employee_exits/e1',d);await assertSucceeds(put(AFNAN,appr(AFNAN,Object.assign({_id:'e1'},d))));});
+  await t('an approval that changes the figures (net, figures) is refused',async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p);await seed('employee_exits/e1',d);const a=appr(AMMAR,Object.assign({_id:'e1'},d));
+    await assertFails(put(AMMAR,Object.assign({},a,{settlement:Object.assign({},a.settlement,{net:1})})));
+    await assertFails(put(AMMAR,Object.assign({},a,{settlement:Object.assign({},a.settlement,{figures:{}})})));});
+  await t('an approval by someone else\'s name (Mustafa writing as Ammar) is refused',async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p);await seed('employee_exits/e1',d);const a=appr(AMMAR,Object.assign({_id:'e1'},d));await assertFails(put(MUSTAFA,a));});
+  await t('an approved settlement cannot be re-prepared or changed',async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p);await seed('employee_exits/e1',d);const a=appr(AMMAR,Object.assign({_id:'e1'},d));await seed('employee_exits/e1',a);
+    const again=prep(AFNAN,Object.assign({},Object.assign({_id:'e1'},a),{settlement:Object.assign({},a.settlement,{state:'prepared'})}),{unpaidDays:1,unpaidNote:'Another change'});await assertFails(put(AFNAN,again));
+    await assertFails(put(AFNAN,Object.assign({},a,{settlement:Object.assign({},a.settlement,{net:1}),rev:a.rev+1})));});
+  await t('settled needs an approved settlement AND six ticks; both present is accepted',async()=>{
+    await reset();let p=await atClear();let d=prep(AFNAN,p);await seed('employee_exits/e1',d);let a=appr(AMMAR,Object.assign({_id:'e1'},d));
+    const done=ticked(a);await seed('employee_exits/e1',done);
+    const ok=HX.hexitStatusBuild(Object.assign({_id:'e1'},done),'settled','Paid in cash on 18 Dec',MUSTAFA.u,'M',Date.now(),ctx());if(ok.error)throw new Error(ok.error);
+    await assertSucceeds(put(MUSTAFA,ok.data));
+    // missing a tick
+    await seed('employee_exits/e1',Object.assign({},done,{checklist:done.checklist.map((c,i)=>i===5?Object.assign({},c,{done:false,by:'',byName:'',at:0,note:''}):c)}));
+    await assertFails(put(MUSTAFA,ok.data.checklist?Object.assign({},ok.data,{checklist:done.checklist.map((c,i)=>i===5?Object.assign({},c,{done:false,by:'',byName:'',at:0,note:''}):c)}):ok.data));
+    // a prepared (not approved) settlement
+    await reset();p=await atClear();d=prep(AFNAN,p);const dd=ticked(d);await seed('employee_exits/e1',dd);
+    await assertFails(put(MUSTAFA,Object.assign({},dd,{status:'settled',rev:dd.rev+1,updatedAt:Date.now(),audit:dd.audit.concat([{at:Date.now(),by:'mustafa',byName:'M',action:'status:settled',note:'Paid'}])})));
+    // no settlement at all
+    await reset();p=await atClear();const nn=ticked(p);await seed('employee_exits/e1',nn);
+    await assertFails(put(MUSTAFA,Object.assign({},nn,{status:'settled',rev:nn.rev+1,updatedAt:Date.now(),audit:nn.audit.concat([{at:Date.now(),by:'mustafa',byName:'M',action:'status:settled',note:'Paid'}])})));});
+  await t('moving to settled while changing the settlement in the same write is refused',async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p);await seed('employee_exits/e1',d);const a=appr(AMMAR,Object.assign({_id:'e1'},d));const done=ticked(a);await seed('employee_exits/e1',Object.assign({},done,{settlement:d.settlement}));
+    const ok=HX.hexitStatusBuild(Object.assign({_id:'e1'},done),'settled','Paid in cash on 18 Dec','mustafa','M',Date.now(),ctx());await assertFails(put(MUSTAFA,Object.assign({},ok.data,{settlement:Object.assign({},done.settlement,{net:3})})));});
+  await t('a settled exit can only be voided (with a reason); it cannot edit, tick, re-prepare or go back',async()=>{await reset();let p=await atClear();let d=prep(AFNAN,p);await seed('employee_exits/e1',d);let a=appr(AMMAR,Object.assign({_id:'e1'},d));const done=ticked(a);await seed('employee_exits/e1',done);
+    const st=HX.hexitStatusBuild(Object.assign({_id:'e1'},done),'settled','Paid in cash on 18 Dec','mustafa','M',Date.now(),ctx()).data;await seed('employee_exits/e1',st);
+    await assertFails(put(AFNAN,Object.assign({},st,{status:'clearance',rev:st.rev+1,updatedAt:Date.now(),audit:st.audit.concat([{at:Date.now(),by:'afnan',byName:'A',action:'status:clearance',note:''}])})));
+    const v=HX.hexitStatusBuild(Object.assign({_id:'e1'},st),'void','Settlement paid twice by mistake','afnan','A',Date.now(),ctx());if(v.error)throw new Error(v.error);await assertSucceeds(put(AFNAN,v.data));});
+  await t('reopening a void exit that carried a settlement must clear it',async()=>{await reset();let p=await atClear();let d=prep(AFNAN,p);await seed('employee_exits/e1',d);
+    const v=HX.hexitStatusBuild(Object.assign({_id:'e1'},d),'void','Withdrawn by the person today','afnan','A',Date.now(),ctx());await seed('employee_exits/e1',v.data);
+    const re=HX.hexitStatusBuild(Object.assign({_id:'e1'},v.data),'draft','','afnan','A',Date.now(),ctx());await assertFails(put(AFNAN,Object.assign({},re.data,{settlement:v.data.settlement})));await assertSucceeds(put(AFNAN,re.data));});
+
   console.log('read and delete');
   await t('owners and managers read an exit; QA reads (isQaRead)',async()=>{await reset();await stored(build(AFNAN));for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,QA])await assertSucceeds(getDoc(doc(as(w),'employee_exits','e1')));});
   await t('a worker (even the person leaving) cannot read an exit, and a broad list is refused',async()=>{await reset();await stored(build(AFNAN));await assertFails(getDoc(doc(as(WORKER),'employee_exits','e1')));await assertFails(getDocs(collection(as(WORKER),'employee_exits')));});

@@ -24,6 +24,8 @@
      voidReason        10 to 300 characters when status is void, else ''
      createdBy, createdByName, createdAt, updatedAt, rev
      audit             append-only [{at,by,byName,action,note}], at most 80 rows: every change pushes one row and none is ever rewritten or removed.
+   PHASE 2: settlement is the final settlement SNAPSHOT (the lines are copied in and never recomputed): state prepared -> approved. clearance -> settled needs an approved
+     settlement and all six checklist items ticked. See hexitSettle and the "final settlement" section below.
    The employee's own `status` is NOT changed by starting or progressing an exit: the person stays `active` (so every existing filter and payroll path behaves as before)
    until a deliberate "Close exit" action (phase 3), which is never automatic.
    Who: afnan, ammar, mustafa (HEXIT_USERS = HLEAVE_USERS = firestore.rules isHrmExcuser(), by EMAIL; held equal by tests/hrm-exit.test.js). */
@@ -33,8 +35,8 @@ const HEXIT_TYPES=['resignation','termination','end_of_contract','other'];
 const HEXIT_TYPE_LABEL={resignation:'Resignation',termination:'Termination',end_of_contract:'End of contract',other:'Other'};
 const HEXIT_STATUSES=['draft','notice','clearance','settled','closed','void'];
 const HEXIT_STATUS_LABEL={draft:'Draft',notice:'Notice period',clearance:'Clearance',settled:'Settled',closed:'Closed',void:'Void'};
-/* the moves: the SAME table is in firestore.rules (hexitMoveOk). Phase 2 adds clearance -> settled, phase 3 adds settled -> closed and closed -> void. */
-const HEXIT_NEXT={draft:['notice','void'],notice:['clearance','void'],clearance:['void'],settled:[],closed:[],void:['draft']};
+/* the moves: the SAME table is in firestore.rules (hexitMoveOk). Phase 3 adds settled -> closed and closed -> void. */
+const HEXIT_NEXT={draft:['notice','void'],notice:['clearance','void'],clearance:['settled','void'],settled:['void'],closed:[],void:['draft']};
 const HEXIT_CHECK=[
   {key:'loans',label:'Loans cleared'},
   {key:'advances',label:'Advances cleared'},
@@ -44,7 +46,7 @@ const HEXIT_CHECK=[
   {key:'other',label:'Other (write what in the note)'}
 ];
 const HEXIT_REASON_MIN=5,HEXIT_REASON_MAX=300,HEXIT_NOTE_MIN=10,HEXIT_NOTE_MAX=300,HEXIT_ITEM_NOTE_MAX=200,HEXIT_AUDIT_MAX=80;
-const HEXIT_POLICY_KEYS=['exitActive','exitNoticeDays'];
+const HEXIT_POLICY_KEYS=['exitActive','exitNoticeDays','leaveEncashOnExit','gratuityRule'];
 
 function hexitCan(u){return HEXIT_USERS.indexOf(String(u==null?'':u))>=0;}
 function hexitCanManage(){return typeof session!=='undefined'&&!!session&&hexitCan(session.u);}
@@ -75,7 +77,41 @@ function hexitPolicy(p){
     const n=Number(raw);
     if(isFinite(n)&&Math.floor(n)===n&&n>=0&&n<=365)noticeDays=n;else invalid.push('exitNoticeDays');
   }
-  return{active:p.exitActive===true,noticeDays,invalid};
+  const g=hexitGratuityRule(p.gratuityRule);
+  if(g.invalid)invalid.push('gratuityRule');
+  return{active:p.exitActive===true,noticeDays,invalid,leaveEncash:p.leaveEncashOnExit===true,gratuity:g.rows};
+}
+/* The gratuity policy TABLE: an array of {minYears, daysPerYear}. Empty or missing = NO gratuity (the default). A row says: a person with at least minYears COMPLETED years of
+   service gets daysPerYear days of pay for each completed year. The row with the highest minYears the person reaches applies. No figure is built in: the owner and the
+   accountant fill the table. A table with ANY bad row is not used at all (rows [], invalid true) so a typo can never pay a wrong figure. */
+function hexitGratuityRule(v){
+  if(v===undefined||v===null||v==='')return{rows:[],invalid:false};
+  if(!Array.isArray(v)||v.length>10)return{rows:[],invalid:true};
+  const rows=[],seen={};
+  for(let i=0;i<v.length;i++){
+    const r=v[i];
+    if(!r||typeof r!=='object')return{rows:[],invalid:true};
+    const my=Number(r.minYears),dp=Number(r.daysPerYear);
+    if(typeof r.minYears==='boolean'||typeof r.daysPerYear==='boolean'||r.minYears===''||r.daysPerYear===''||r.minYears===null||r.daysPerYear===null)return{rows:[],invalid:true};
+    if(!isFinite(my)||Math.floor(my)!==my||my<0||my>60||!isFinite(dp)||dp<=0||dp>365||seen[my])return{rows:[],invalid:true};
+    seen[my]=true;rows.push({minYears:my,daysPerYear:dp});
+  }
+  rows.sort((a,b)=>a.minYears-b.minYears);
+  return{rows,invalid:false};
+}
+// "5,30" per line <-> rows (the editor on the Exits page)
+function hexitGratuityText(rows){return(Array.isArray(rows)?rows:[]).map(r=>r.minYears+','+r.daysPerYear).join('\n');}
+function hexitGratuityParse(text){
+  const lines=String(text==null?'':text).split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const rows=[];
+  for(const ln of lines){
+    const m=/^(\d+)\s*[,;\s]\s*(\d+(?:\.\d+)?)$/.exec(ln);
+    if(!m)return{ok:false,error:'Line "'+ln.slice(0,40)+'" is not "years,days" (for example 5,30).'};
+    rows.push({minYears:Number(m[1]),daysPerYear:Number(m[2])});
+  }
+  const g=hexitGratuityRule(rows);
+  if(g.invalid)return{ok:false,error:'The table is not valid: whole years 0 to 60, days above 0 and at most 365, no repeated years, at most 10 rows.'};
+  return{ok:true,rows:g.rows};
 }
 function _hexitPolicyNow(){return hexitPolicy(typeof hrmPolicies!=='undefined'?hrmPolicies:null);}
 function hexitActiveNow(){return _hexitPolicyNow().active;}
@@ -179,6 +215,11 @@ function hexitStatusBuild(prev,to,note,by,byName,at,ctx){
   const n=_hexitClean(note);
   if(n.length>HEXIT_NOTE_MAX)return{error:'The note can be at most '+HEXIT_NOTE_MAX+' characters.'};
   if(to==='void'&&n.length<HEXIT_NOTE_MIN)return{error:'Write why this exit is void (at least '+HEXIT_NOTE_MIN+' characters): it is kept as the record.'};
+  if(to==='settled'){
+    if(!prev.settlement||prev.settlement.state!=='approved')return{error:'The final settlement must be prepared and approved before the exit is settled.'};
+    if(!hexitChecklistDone(prev))return{error:'Every checklist item must be ticked before the exit is settled.'};
+    if(n.length<HEXIT_REASON_MIN)return{error:'Write how and when the settlement was paid or recovered (at least '+HEXIT_REASON_MIN+' characters).'};
+  }
   const patch={status:to};
   if(to==='void')patch.voidReason=n;
   if(prev.status==='void'&&to==='draft'){
@@ -305,6 +346,7 @@ async function _hexitMutate(id,build,what,opts){
       if(opts.expectedRev!==undefined&&opts.expectedRev!==null&&prev.rev!==opts.expectedRev)return _hexitNo('stale','This exit was changed by someone else. The list has been refreshed: look again.');
       const emp=_hexitEmpById(prev.employeeId);
       const ctx={emp,policy:_hexitPolicyNow(),today:_hexitToday(),store:hexitRows()};
+      if(typeof opts.enrich==='function'){const g=await opts.enrich(prev,ctx);if(g&&g.ok===false)return g;}
       const pre=build(prev,ctx);
       if(pre.error)return _hexitNo('invalid',pre.error);
       if(typeof opts.before==='function'){const g=await opts.before(prev,pre,ctx);if(g&&g.ok===false)return g;}
@@ -426,13 +468,14 @@ function _hexitPaint(){
   const tabs=_hexitN('div');tabs.style.cssText='display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap';
   const rows=u.rows||[];
   const nOpen=rows.filter(r=>['draft','notice','clearance','settled'].indexOf(r.status)>=0).length;
-  [['open','In progress'+(nOpen?' ('+nOpen+')':'')],['done','Closed'],['void','Void'],['new','Start an exit']].forEach(t=>{
+  [['open','In progress'+(nOpen?' ('+nOpen+')':'')],['done','Closed'],['void','Void'],['new','Start an exit'],['policy','Settlement policy']].forEach(t=>{
     const b=_hexitN('button',u.tab===t[0]?'btn-primary':'btn-outline',t[1]);
     b.addEventListener('click',()=>{u.tab=t[0];u.msg='';u.open='';_hexitPaint();});tabs.appendChild(b);
   });
   root.appendChild(tabs);
   if(u.msg){const m=_hexitN('div',null,u.msg);m.style.cssText='margin-bottom:10px;font-weight:600;color:'+(u.msgErr?'var(--accent-danger)':'var(--accent-success)');root.appendChild(m);}
   if(u.tab==='new'){_hexitPaintNew(root,pol);return;}
+  if(u.tab==='policy'){_hexitPaintPolicyCard(root,pol);return;}
   if(u.loading&&!u.rows){root.appendChild(_hexitN('div','empty','Loading…'));return;}
   if(!u.rows)return;
   const want={open:['draft','notice','clearance','settled'],done:['closed'],void:['void']}[u.tab]||[];
@@ -579,13 +622,389 @@ function _hexitEditBox(r,pol){
 
 if(typeof window!=='undefined'){window.hexitReload=hexitReload;}
 
-/* ── @@PHASE2@@ (final settlement) ── */
+/* ───────────── phase 2: the final settlement ─────────────
+   WHAT PAYROLL CAN AND CANNOT DO (verified from js/payroll-core.js and js/hrm.js `_payPeriodOf`): a payslip is for a FIXED pay period (a calendar month, half month or Monday-to-Sunday
+   week); `pcoreComputeSlip` takes no custom end day, so a PAYSLIP CANNOT END ON A LAST WORKING DAY. The settlement therefore works the part period out here, with the SAME
+   daily-rate rule payroll already uses for an absence (js/hrm.js `_computeOneRow`: dailyRate = monthly basic / workingDaysPerMonth, never rounded before it is multiplied), and it is
+   delivered as a PRINTED STATEMENT through the print engine (phase 3), not as a payslip.
+   The lines:  pending salary (calendar days from payFrom to the last working day, each calendar month capped at workingDaysPerMonth so a whole month is exactly the basic,
+   less any unpaid days typed with a reason)  + leave encashment ONLY when the policy leaveEncashOnExit is true (annual leave only, from the js/hrm-leave.js balance)
+   + gratuity ONLY from the policy table gratuityRule (empty = none)  - advance balance  - loan balance  - one manual deduction with a reason.
+   Advances and loans are recovered from the settlement, never past it: what the settlement cannot cover stays OUTSTANDING and is shown, so net is never below 0.
+   Everything is copied into the settlement snapshot (policy values included) and never recomputed. */
+function _hexitMonthLast(y,m){return new Date(Date.UTC(y,m,0)).getUTCDate();}
+/* calendar days payFrom..to inclusive, each calendar month counting at most `wd` (so a full 31-day month is `wd` days and pays the basic exactly) */
+function hexitCountPayDays(from,to,wd){
+  if(!_hexitIsDay(from)||!_hexitIsDay(to)||to<from)return 0;
+  const cap=Math.max(1,Math.floor(Number(wd))||30);
+  let total=0,cur=from;
+  for(let guard=0;cur<=to&&guard<1200;guard++){
+    const y=+cur.slice(0,4),m=+cur.slice(5,7);
+    const monthEnd=y+'-'+String(m).padStart(2,'0')+'-'+String(_hexitMonthLast(y,m)).padStart(2,'0');
+    const segEnd=monthEnd<to?monthEnd:to;
+    total+=Math.min(cap,_hexitNum(segEnd)-_hexitNum(cur)+1);
+    cur=_hexitAdd(segEnd,1);
+  }
+  return total;
+}
+// completed years of service from the join day to the last working day (an anniversary not yet reached does not count)
+function hexitYearsOfService(join,lwd){
+  if(!_hexitIsDay(join)||!_hexitIsDay(lwd)||lwd<join)return 0;
+  let y=+lwd.slice(0,4)-+join.slice(0,4);
+  if(lwd.slice(5)<join.slice(5))y--;
+  return Math.max(0,y);
+}
+function _hexitRupees(v){const n=Math.round(Number(v));return isFinite(n)?n:0;}
+function _hexitHalf(v){const n=Number(v);return isFinite(n)?Math.round(n*2)/2:NaN;}
+
+/* hexitSettle(inp) -> {ok, errors, warnings, figures}. PURE: no clock, no Firestore, no DOM. inp = {basic, workingDays, payFrom, lastWorkingDay, unpaidDays, unpaidNote,
+   advanceBalance, loanBalance, otherDeduction, otherNote, joinDate, leave:{on, available, days}, gratuity:[{minYears,daysPerYear}]}. `leave.on` is the policy switch
+   leaveEncashOnExit; `leave.available` the unused paid ANNUAL days from js/hrm-leave.js; `leave.days` how many to pay for (default all, never more than available).
+   `gratuity` is the policy table (empty = none). */
+function hexitSettle(inp){
+  const o=inp&&typeof inp==='object'?inp:{};
+  const errors=[],warnings=[];
+  const basic=Number(o.basic),wd=Math.max(1,Math.floor(Number(o.workingDays))||30);
+  if(!isFinite(basic)||basic<=0)errors.push('There is no basic salary on the employee record, so the pending salary cannot be worked out.');
+  if(!_hexitIsDay(o.lastWorkingDay))errors.push('The last working day is not a real day.');
+  if(!_hexitIsDay(o.payFrom))errors.push('Pick the first day that is not yet paid.');
+  else if(_hexitIsDay(o.lastWorkingDay)&&o.payFrom>_hexitAdd(o.lastWorkingDay,1))errors.push('The first unpaid day is after the last working day.');
+  const noPending=_hexitIsDay(o.payFrom)&&_hexitIsDay(o.lastWorkingDay)&&o.payFrom>o.lastWorkingDay;
+  const rate=isFinite(basic)&&basic>0?basic/wd:0;                        // never rounded before it is multiplied (the payroll rule)
+  const payable=noPending?0:(errors.length?0:hexitCountPayDays(o.payFrom,o.lastWorkingDay,wd));
+  let unpaid=0;
+  const rawU=o.unpaidDays;
+  if(rawU!==undefined&&rawU!==null&&rawU!==''){
+    unpaid=_hexitHalf(rawU);
+    if(!isFinite(unpaid)||unpaid<0)errors.push('Unpaid days must be 0 or more.');
+    else if(unpaid!==Number(rawU))errors.push('Unpaid days go in halves (0.5).');
+    else if(unpaid>payable)errors.push('Unpaid days ('+unpaid+') are more than the '+payable+' day(s) being paid.');
+  }
+  const unpaidNote=_hexitClean(o.unpaidNote);
+  if(unpaid>0&&unpaidNote.length<HEXIT_REASON_MIN)errors.push('Say why these days are unpaid (at least '+HEXIT_REASON_MIN+' characters).');
+  const paidDays=Math.max(0,payable-(isFinite(unpaid)?unpaid:0));
+  const pendingSalary=_hexitRupees(rate*paidDays);
+  // leave encashment: only when the policy says so, annual leave only, never more than the balance
+  const L=o.leave&&typeof o.leave==='object'?o.leave:{};
+  const leave={enabled:L.on===true,availableDays:0,days:0,amount:0,note:''};
+  if(leave.enabled){
+    const av=Number(L.available);
+    leave.availableDays=isFinite(av)&&av>0?Math.floor(av*2)/2:0;
+    let d=L.days===undefined||L.days===null||L.days===''?leave.availableDays:_hexitHalf(L.days);
+    if(!isFinite(d)||d<0){errors.push('Leave days to pay must be 0 or more.');d=0;}
+    else if(d>leave.availableDays){errors.push('Leave days to pay ('+d+') are more than the unused annual leave ('+leave.availableDays+').');d=0;}
+    leave.days=d;leave.amount=_hexitRupees(rate*d);
+    if(!leave.availableDays)leave.note='No unused annual leave to pay (leave is off, or no annual allowance is set, or it is all used).';
+    else leave.note='Annual leave only; the yearly allowance is not pro-rated for the part year. Lower the days if the accountant says so.';
+  }else leave.note='Leave encashment is off (policy leaveEncashOnExit).';
+  // gratuity: only from the policy table
+  const rows=Array.isArray(o.gratuity)?o.gratuity:[];
+  const years=hexitYearsOfService(o.joinDate,o.lastWorkingDay);
+  const grat={enabled:rows.length>0,years,minYears:0,daysPerYear:0,amount:0,note:''};
+  if(!grat.enabled)grat.note='No gratuity rule is set in the policy, so none is paid.';
+  else if(!_hexitIsDay(o.joinDate))grat.note='There is no join date on the employee record, so gratuity cannot be worked out.';
+  else{
+    let hit=null;
+    rows.forEach(r=>{if(r.minYears<=years&&(!hit||r.minYears>hit.minYears))hit=r;});
+    if(!hit)grat.note='Completed years of service ('+years+') are below the first row of the gratuity table, so none is paid.';
+    else{grat.minYears=hit.minYears;grat.daysPerYear=hit.daysPerYear;grat.amount=_hexitRupees(rate*hit.daysPerYear*years);grat.note=years+' completed year(s) x '+hit.daysPerYear+' day(s) of pay (table row from '+hit.minYears+' years). Confirm with the accountant.';}
+  }
+  const gross=pendingSalary+leave.amount+grat.amount;
+  let left=gross;
+  const adv0=Math.max(0,_hexitRupees(o.advanceBalance)),loan0=Math.max(0,_hexitRupees(o.loanBalance));
+  const advRec=Math.min(adv0,left);left-=advRec;
+  const loanRec=Math.min(loan0,left);left-=loanRec;
+  let other=0;
+  const rawO=o.otherDeduction;
+  if(rawO!==undefined&&rawO!==null&&rawO!==''){
+    const n=Number(rawO);
+    if(!isFinite(n)||n<0)errors.push('The other deduction must be 0 or more.');else other=Math.round(n);
+  }
+  const otherNote=_hexitClean(o.otherNote);
+  if(other>0&&otherNote.length<HEXIT_REASON_MIN)errors.push('Say what the other deduction is for (at least '+HEXIT_REASON_MIN+' characters).');
+  if(other>left){errors.push('The other deduction ('+other+') is more than what is left of the settlement ('+left+').');other=left;}
+  left-=other;
+  const net=Math.max(0,left);
+  if(adv0>advRec)warnings.push('Advance balance '+(adv0-advRec)+' is more than the settlement can recover and stays OUTSTANDING.');
+  if(loan0>loanRec)warnings.push('Loan balance '+(loan0-loanRec)+' is more than the settlement can recover and stays OUTSTANDING.');
+  if(grat.amount>0||grat.enabled)warnings.push('Gratuity and leave encashment follow the policy tables only. Confirm with the accountant before paying.');
+  const figures={payFrom:String(o.payFrom||''),payTo:String(o.lastWorkingDay||''),basic:isFinite(basic)?basic:0,workingDays:wd,dailyRate:Math.round(rate*100)/100,
+    calendarDays:noPending||errors.length&&!_hexitIsDay(o.payFrom)?0:(_hexitIsDay(o.payFrom)&&_hexitIsDay(o.lastWorkingDay)&&o.payFrom<=o.lastWorkingDay?_hexitNum(o.lastWorkingDay)-_hexitNum(o.payFrom)+1:0),
+    payableDays:payable,unpaidDays:isFinite(unpaid)?unpaid:0,unpaidNote:unpaid>0?unpaidNote:'',pendingSalary,
+    leave,gratuity:grat,gross,
+    advance:{balance:adv0,recovered:advRec,outstanding:adv0-advRec},loan:{balance:loan0,recovered:loanRec,outstanding:loan0-loanRec},
+    other:{amount:other,note:other>0?otherNote:''},deductions:advRec+loanRec+other,net};
+  return{ok:errors.length===0,errors,warnings,figures};
+}
+
+/* the printable lines of a settlement snapshot (the print engine variant draws exactly these; nothing is recomputed there) */
+function hexitSettlementLines(f){
+  f=f||{};
+  const L=[];
+  L.push({label:'Pending salary',detail:f.payableDays+' day(s) from '+f.payFrom+' to '+f.payTo+(f.unpaidDays>0?' ('+f.unpaidDays+' unpaid)':'')+' at '+f.dailyRate+' per day',amount:f.pendingSalary,kind:'earn'});
+  if(f.leave&&f.leave.enabled)L.push({label:'Unused leave paid out',detail:f.leave.days+' day(s) of annual leave',amount:f.leave.amount,kind:'earn'});
+  if(f.gratuity&&f.gratuity.amount>0)L.push({label:'Gratuity',detail:f.gratuity.note,amount:f.gratuity.amount,kind:'earn'});
+  L.push({label:'Gross settlement',detail:'',amount:f.gross,kind:'sub'});
+  if(f.advance&&f.advance.balance>0)L.push({label:'Less: advance recovered',detail:'balance '+f.advance.balance+(f.advance.outstanding>0?', still outstanding '+f.advance.outstanding:''),amount:-f.advance.recovered,kind:'deduct'});
+  if(f.loan&&f.loan.balance>0)L.push({label:'Less: loan recovered',detail:'balance '+f.loan.balance+(f.loan.outstanding>0?', still outstanding '+f.loan.outstanding:''),amount:-f.loan.recovered,kind:'deduct'});
+  if(f.other&&f.other.amount>0)L.push({label:'Less: other deduction',detail:f.other.note,amount:-f.other.amount,kind:'deduct'});
+  L.push({label:'NET PAYABLE TO THE EMPLOYEE',detail:'',amount:f.net,kind:'total'});
+  return L;
+}
+
+/* A payslip that overlaps the days the settlement pays would pay them twice. Returns [{id,status,start,end}] for every payslip (any status except a void one) of the person whose
+   period overlaps payFrom..lwd. Pure: `slips` is the person's payslips. */
+function hexitSlipConflicts(slips,payFrom,lwd){
+  const out=[];
+  (Array.isArray(slips)?slips:[]).forEach(sl=>{
+    if(!sl||sl.status==='void'||sl.status==='cancelled')return;
+    const a=sl.periodStart,b=sl.periodEnd;
+    if(!_hexitIsDay(a)||!_hexitIsDay(b))return;
+    if(a<=lwd&&b>=payFrom)out.push({id:sl._id||sl.id||'',status:String(sl.status||''),start:a,end:b});
+  });
+  return out;
+}
+// the first day not yet covered by a PAID payslip: the day after the latest paid period end ('' when there is none)
+function hexitDefaultPayFrom(slips,joinDate,lwd){
+  let latest='';
+  (Array.isArray(slips)?slips:[]).forEach(sl=>{if(sl&&sl.status==='paid'&&_hexitIsDay(sl.periodEnd)&&sl.periodEnd>latest)latest=sl.periodEnd;});
+  if(latest)return _hexitAdd(latest,1);
+  if(_hexitIsDay(lwd))return lwd.slice(0,8)+'01';
+  return'';
+}
+
+/* Prepare (or re-prepare, until it is approved) the final settlement. input = {payFrom, unpaidDays, unpaidNote, encashDays, otherDeduction, otherNote}.
+   ctx = {policy, emp, workingDays, leaveAvailable, slips}. The employee's basic salary, balances and join date are READ from the record, never typed. Returns {data, settlement} or {error}. */
+function hexitPrepareBuild(prev,input,by,byName,at,ctx){
+  ctx=ctx||{};
+  if(!prev||typeof prev!=='object'||HEXIT_STATUSES.indexOf(prev.status)<0)return{error:'There is nothing to settle.'};
+  if(!hexitCan(by))return{error:'Only Afnan, Ammar and Mustafa can prepare a settlement.'};
+  const pol=ctx.policy||hexitPolicy({});
+  if(!pol.active)return{error:'Employee exit is switched off. An owner turns it on in Policy Engine (Employee Exit Active).'};
+  if(prev.status!=='clearance')return{error:'The settlement is prepared while the exit is in clearance (this one is '+hexitStatusLabel(prev.status)+').'};
+  if(prev.settlement&&prev.settlement.state==='approved')return{error:'The settlement is already approved and is final. To change it, void this exit (with a reason) and reopen it.'};
+  const emp=ctx.emp;
+  if(!emp)return{error:'The employee record was not found.'};
+  const o=input&&typeof input==='object'?input:{};
+  const conflicts=hexitSlipConflicts(ctx.slips,o.payFrom,prev.lastWorkingDay);
+  if(conflicts.length){const c=conflicts[0];return{error:'A '+c.status+' payslip ('+c.start+' to '+c.end+') already covers days the settlement would pay, so they would be paid twice. Start the settlement the day after it, or deal with that payslip first.'};}
+  const r=hexitSettle({basic:emp.basicSalary,workingDays:ctx.workingDays,payFrom:o.payFrom,lastWorkingDay:prev.lastWorkingDay,unpaidDays:o.unpaidDays,unpaidNote:o.unpaidNote,
+    advanceBalance:emp.advanceBalance,loanBalance:emp.loanBalance,otherDeduction:o.otherDeduction,otherNote:o.otherNote,joinDate:emp.joinDate,
+    leave:{on:pol.leaveEncash,available:ctx.leaveAvailable,days:o.encashDays},gratuity:pol.gratuity});
+  if(!r.ok)return{error:r.errors[0],errors:r.errors};
+  const settlement={state:'prepared',net:r.figures.net,figures:r.figures,warnings:r.warnings,
+    input:{payFrom:String(o.payFrom),unpaidDays:r.figures.unpaidDays,unpaidNote:r.figures.unpaidNote,encashDays:r.figures.leave.days,otherDeduction:r.figures.other.amount,otherNote:r.figures.other.note},
+    policy:{workingDays:r.figures.workingDays,leaveEncash:pol.leaveEncash,gratuity:pol.gratuity},
+    preparedBy:String(by),preparedByName:String(byName||'').slice(0,60),preparedAt:Number(at)||0,approvedBy:'',approvedByName:'',approvedAt:0};
+  const data=_hexitStamp(prev,{settlement},_hexitAuditRow('settlement:prepare','Net '+r.figures.net,by,byName,at),at);
+  if(!data)return{error:'This exit has been changed too many times ('+HEXIT_AUDIT_MAX+' history rows). Ask an owner.'};
+  return{data,settlement,warnings:r.warnings};
+}
+
+/* Approve the prepared settlement. When it pays or recovers anything (net above 0) a SECOND person must approve: not the one who prepared it. Afnan, Ammar and Mustafa
+   are the approvers. A settlement with a net of 0 can be approved by its preparer (there is nothing to pay). */
+function hexitApproveBuild(prev,note,by,byName,at,ctx){
+  ctx=ctx||{};
+  if(!prev||typeof prev!=='object'||HEXIT_STATUSES.indexOf(prev.status)<0)return{error:'There is nothing to approve.'};
+  if(!hexitCan(by))return{error:'Only Afnan, Ammar and Mustafa can approve a settlement.'};
+  const pol=ctx.policy||hexitPolicy({});
+  if(!pol.active)return{error:'Employee exit is switched off. An owner turns it on in Policy Engine (Employee Exit Active).'};
+  if(prev.status!=='clearance')return{error:'A settlement is approved while the exit is in clearance (this one is '+hexitStatusLabel(prev.status)+').'};
+  const st=prev.settlement;
+  if(!st||st.state!=='prepared')return{error:st&&st.state==='approved'?'The settlement is already approved.':'Prepare the settlement first.'};
+  if(Number(st.net)>0&&String(st.preparedBy)===String(by))return{error:'A second person must approve this settlement: you prepared it. Ask another approver (Afnan, Ammar or Mustafa).'};
+  const n=_hexitClean(note);
+  if(n.length>HEXIT_NOTE_MAX)return{error:'The note can be at most '+HEXIT_NOTE_MAX+' characters.'};
+  const settlement=Object.assign({},st,{state:'approved',approvedBy:String(by),approvedByName:String(byName||'').slice(0,60),approvedAt:Number(at)||0});
+  const data=_hexitStamp(prev,{settlement},_hexitAuditRow('settlement:approve','Net '+st.net+(n?'; '+n:''),by,byName,at),at);
+  if(!data)return{error:'This exit has been changed too many times ('+HEXIT_AUDIT_MAX+' history rows). Ask an owner.'};
+  return{data,settlement};
+}
+
+// unused PAID ANNUAL leave days for the year of the last working day (js/hrm-leave.js balances: allowance - approved - pending). 0 when leave is off or no allowance is set.
+async function _hexitLeaveAvailable(empId,lwd){
+  try{
+    if(typeof hleavePolicy!=='function'||typeof hleaveBalance!=='function'||typeof hleaveLoadEmp!=='function')return{ok:true,days:0};
+    const lp=hleavePolicy(typeof hrmPolicies!=='undefined'?hrmPolicies:null);
+    if(!lp.active||lp.allowance.annual==null)return{ok:true,days:0};
+    const cur=await hleaveLoadEmp(empId);
+    if(cur.unread)return{ok:false};
+    const b=hleaveBalance(lp,cur.rows,empId,lwd.slice(0,4));
+    return{ok:true,days:Math.max(0,b.annual.remaining==null?0:b.annual.remaining)};
+  }catch(e){return{ok:false};}
+}
+function _hexitWorkingDays(){
+  const p=typeof hrmPolicies!=='undefined'&&hrmPolicies?hrmPolicies:null;
+  if(typeof pcorePolicy==='function')return pcorePolicy(p).workingDaysPerMonth;
+  return p&&typeof p.workingDaysPerMonth==='number'&&p.workingDaysPerMonth>0?p.workingDaysPerMonth:30;
+}
+async function _hexitSlipsOf(empId){
+  if(typeof hcorrFetchSlips!=='function')return{unread:true,slips:[]};
+  return hcorrFetchSlips(empId);
+}
+// the context a settlement is built with: the person's payslips and unused leave, read from the SERVER. {ok:false,...} when either cannot be read (fail closed).
+async function _hexitSettleEnrich(prev,ctx){
+  const sl=await _hexitSlipsOf(prev.employeeId);
+  if(sl.unread)return _hexitNo('unread',"Could not read this person's payslips, so it cannot be checked that no day is paid twice. Nothing was changed. Try again when the connection is back.");
+  ctx.slips=sl.slips;
+  ctx.workingDays=_hexitWorkingDays();
+  ctx.leaveAvailable=0;
+  if(ctx.policy.leaveEncash){
+    const lv=await _hexitLeaveAvailable(prev.employeeId,prev.lastWorkingDay);
+    if(!lv.ok)return _hexitNo('unread','Could not read the leave records, so unused leave cannot be worked out. Nothing was changed. Try again when the connection is back.');
+    ctx.leaveAvailable=lv.days;
+  }
+  return null;
+}
+// The first unpaid day to suggest: the day after the latest PAID payslip. {ok, payFrom}
+async function hexitSuggestPayFrom(id){
+  const cur=await hexitLoadOne(id);
+  const row=cur.row;
+  if(cur.unread||!row)return{ok:false};
+  const sl=await _hexitSlipsOf(row.employeeId);
+  if(sl.unread)return{ok:false};
+  return{ok:true,payFrom:hexitDefaultPayFrom(sl.slips,'',row.lastWorkingDay)};
+}
+// A preview with the same checks and the same reads as a save, and NO write. {ok, settlement, warnings} or {ok:false, message}
+async function hexitPreview(id,input){
+  try{
+    if(!hexitCanManage())return _hexitNo('forbidden','Only Afnan, Ammar and Mustafa can prepare a settlement.');
+    const cur=await hexitLoadOne(id);
+    if(cur.unread||!cur.row)return _hexitNo('unread','Could not read the exit from the server.');
+    const ctx={emp:_hexitEmpById(cur.row.employeeId),policy:_hexitPolicyNow(),today:_hexitToday()};
+    const g=await _hexitSettleEnrich(cur.row,ctx);
+    if(g)return g;
+    const b=hexitPrepareBuild(cur.row,input,session.u,session.name,Date.now(),ctx);
+    if(b.error)return _hexitNo('invalid',b.error,{errors:b.errors});
+    return{ok:true,code:'ok',settlement:b.settlement,warnings:b.warnings};
+  }catch(e){return _hexitRefused(e);}
+}
+function hexitPrepare(id,input,opts){
+  return _hexitMutate(id,(p,c)=>hexitPrepareBuild(p,input,session.u,session.name,Date.now(),c),
+    {title:'Exit settlement prepared',words:(p,d)=>p.employeeName+', net '+d.settlement.net,notifyTitle:'Settlement needs approval',priority:'high',done:'Settlement saved. A second person must approve it.'},
+    Object.assign({enrich:_hexitSettleEnrich},opts||{}));
+}
+function hexitApprove(id,note,opts){
+  return _hexitMutate(id,(p,c)=>hexitApproveBuild(p,note,session.u,session.name,Date.now(),c),
+    {title:'Exit settlement approved',words:(p,d)=>p.employeeName+', net '+d.settlement.net,priority:'normal',done:'Settlement approved.'},opts);
+}
+
+/* the settlement panel on a case card, and the policy card (gratuity table, leave encashment) */
+Object.assign(_hexitUi,{settle:{id:'',payFrom:'',unpaidDays:'',unpaidNote:'',encashDays:'',otherDeduction:'',otherNote:'',preview:null,previewMsg:'',busy:false},apNote:{id:'',note:''},polEdit:{text:null}});
+function _hexitFigLine(box,label,value,bold,detail){
+  const row=_hexitN('div');row.style.cssText='display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:2px 0;'+(bold?'font-weight:700;border-top:1px solid var(--border);margin-top:3px;padding-top:4px':'');
+  const l=_hexitN('span',null,label);row.appendChild(l);row.appendChild(_hexitN('span',null,value));box.appendChild(row);
+  if(detail){const d=_hexitN('div',null,detail);d.style.cssText='font-size:11px;color:var(--muted);margin-bottom:2px';box.appendChild(d);}
+}
+function _hexitPaintFigures(host,st){
+  const f=st.figures||{};
+  hexitSettlementLines(f).forEach(l=>_hexitFigLine(host,l.label,(l.amount<0?'- ':'')+_hexitMoney(Math.abs(l.amount)),l.kind==='total'||l.kind==='sub',l.detail));
+  (st.warnings||[]).forEach(w=>{const n=_hexitN('div',null,w);n.style.cssText='font-size:12px;margin-top:4px;color:var(--accent-warning)';host.appendChild(n);});
+}
+function _hexitPaintExtra(c,r,pol,emp){
+  const u=_hexitUi;
+  if(['clearance','settled','closed'].indexOf(r.status)<0&&!(r.settlement&&r.settlement.state))return;
+  const st=r.settlement&&r.settlement.state?r.settlement:null;
+  const box=_hexitN('div');box.style.cssText='margin-top:12px;padding:10px;border:1px solid var(--border);border-radius:8px';
+  box.appendChild(_hexitN('div',null,'Final settlement')).style.cssText='font-weight:700;margin-bottom:6px';
+  if(st){
+    _hexitPaintFigures(box,st);
+    const who=_hexitN('div',null,'Prepared by '+(st.preparedByName||st.preparedBy)+' · '+_hexitFmtAt(st.preparedAt)+(st.state==='approved'?' · Approved by '+(st.approvedByName||st.approvedBy)+' · '+_hexitFmtAt(st.approvedAt):' · NOT approved yet'));
+    who.style.cssText='font-size:12px;color:var(--muted);margin-top:6px';box.appendChild(who);
+    if(st.state==='prepared'&&r.status==='clearance'){
+      const same=Number(st.net)>0&&String(st.preparedBy)===String(session.u);
+      if(same)box.appendChild(_hexitN('div',null,'You prepared this settlement, so a second person (Afnan, Ammar or Mustafa) must approve it.')).style.cssText='font-size:12px;margin-top:6px;color:var(--accent-warning)';
+      else{
+        const row=_hexitN('div');row.style.cssText='margin-top:8px;display:flex;gap:8px;flex-wrap:wrap';
+        const b=_hexitN('button','btn-primary btn-sm',u.busy?'Saving…':'Approve settlement');b.disabled=u.busy;
+        b.addEventListener('click',async()=>{u.busy=true;_hexitPaint();const x=await hexitApprove(r._id,'');u.busy=false;u.msg=x.message;u.msgErr=!x.ok;await hexitReload();});
+        row.appendChild(b);box.appendChild(row);
+      }
+    }
+  }
+  if(r.status==='clearance'&&(!st||st.state==='prepared')){
+    const s=u.settle;
+    if(s.id!==r._id){
+      const b=_hexitN('button','btn-outline btn-sm',st?'Re-prepare the settlement':'Prepare the settlement');b.style.marginTop='8px';
+      b.addEventListener('click',async()=>{
+        Object.assign(u.settle,{id:r._id,payFrom:'',unpaidDays:'',unpaidNote:'',encashDays:'',otherDeduction:'',otherNote:'',preview:null,previewMsg:''});
+        if(st&&st.input)Object.assign(u.settle,{payFrom:st.input.payFrom||'',unpaidDays:st.input.unpaidDays||'',unpaidNote:st.input.unpaidNote||'',encashDays:st.input.encashDays||'',otherDeduction:st.input.otherDeduction||'',otherNote:st.input.otherNote||''});
+        else{const g=await hexitSuggestPayFrom(r._id);if(g.ok)u.settle.payFrom=g.payFrom;else u.settle.previewMsg='Could not read the payslips to suggest the first unpaid day. Enter it by hand.';}
+        _hexitPaint();
+      });
+      box.appendChild(b);
+    }else box.appendChild(_hexitSettleForm(r,pol,emp));
+  }
+  if(r.status==='clearance'&&st&&st.state==='approved'){
+    const note=_hexitN('div',null,hexitChecklistDone(r)?'Settlement approved and every checklist item is ticked: move the exit to Settled (write how and when it was paid).':'Settlement approved. Tick every checklist item, then move the exit to Settled.');
+    note.style.cssText='font-size:12px;margin-top:6px;color:var(--muted)';box.appendChild(note);
+  }
+  c.appendChild(box);
+}
+function _hexitSettleForm(r,pol,emp){
+  const u=_hexitUi,s=u.settle;
+  const f=_hexitN('div');f.style.cssText='margin-top:8px';
+  const r1=_hexitN('div');r1.style.cssText='display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px';
+  r1.appendChild(_hexitField('First unpaid day (the day after the last PAID payslip)',_hexitInput('date',s.payFrom,v=>{s.payFrom=v;s.preview=null;})));
+  r1.appendChild(_hexitField('Unpaid days in that part (halves)',_hexitInput('number',s.unpaidDays,v=>{s.unpaidDays=v;s.preview=null;},{min:0,step:0.5})));
+  if(pol.leaveEncash)r1.appendChild(_hexitField('Annual leave days to pay (blank = all unused)',_hexitInput('number',s.encashDays,v=>{s.encashDays=v;s.preview=null;},{min:0,step:0.5})));
+  r1.appendChild(_hexitField('Other deduction (PKR)',_hexitInput('number',s.otherDeduction,v=>{s.otherDeduction=v;s.preview=null;},{min:0,step:1})));
+  f.appendChild(r1);
+  f.appendChild(_hexitField('Why the days are unpaid (if any)',_hexitTextarea(s.unpaidNote,'',v=>{s.unpaidNote=v;s.preview=null;})));
+  f.appendChild(_hexitField('What the other deduction is for (if any)',_hexitTextarea(s.otherNote,'',v=>{s.otherNote=v;s.preview=null;})));
+  const hint=_hexitN('div',null,'Salary is worked out from the basic on the employee record ('+_hexitMoney(emp&&emp.basicSalary)+') at basic / '+_hexitWorkingDays()+' per day. A payslip cannot end on a last working day, so this is a printed statement. Advance and loan balances ('+_hexitMoney(emp&&emp.advanceBalance)+' / '+_hexitMoney(emp&&emp.loanBalance)+') are recovered from the settlement only as far as it reaches.');
+  hint.style.cssText='font-size:12px;color:var(--muted);margin-top:6px';f.appendChild(hint);
+  if(s.previewMsg){const m=_hexitN('div',null,s.previewMsg);m.style.cssText='font-size:13px;margin-top:6px;color:var(--accent-danger)';f.appendChild(m);}
+  const input=()=>({payFrom:s.payFrom,unpaidDays:s.unpaidDays,unpaidNote:s.unpaidNote,encashDays:s.encashDays,otherDeduction:s.otherDeduction,otherNote:s.otherNote});
+  const row=_hexitN('div');row.style.cssText='display:flex;gap:8px;margin-top:8px;flex-wrap:wrap';
+  const calc=_hexitN('button','btn-outline btn-sm',s.busy?'Working…':'Calculate');calc.disabled=s.busy;
+  calc.addEventListener('click',async()=>{s.busy=true;s.previewMsg='';_hexitPaint();const x=await hexitPreview(r._id,input());s.busy=false;if(x.ok)s.preview=x.settlement;else{s.preview=null;s.previewMsg=x.message;}_hexitPaint();});
+  const save=_hexitN('button','btn-primary btn-sm',u.busy?'Saving…':'Save settlement');save.disabled=u.busy||!s.preview;
+  save.addEventListener('click',async()=>{u.busy=true;_hexitPaint();const x=await hexitPrepare(r._id,input());u.busy=false;u.msg=x.message;u.msgErr=!x.ok;if(x.ok)s.id='';else s.previewMsg=x.message;await hexitReload();});
+  const no=_hexitN('button','btn-outline btn-sm','Cancel');no.addEventListener('click',()=>{s.id='';_hexitPaint();});
+  row.appendChild(calc);row.appendChild(save);row.appendChild(no);f.appendChild(row);
+  if(s.preview){const pv=_hexitN('div');pv.style.cssText='margin-top:8px;padding:8px;background:var(--surface-2);border-radius:6px';pv.appendChild(_hexitN('div',null,'Preview (not saved until you press Save settlement)')).style.cssText='font-size:12px;font-weight:600;margin-bottom:4px';_hexitPaintFigures(pv,s.preview);f.appendChild(pv);}
+  return f;
+}
+
+/* the policy card: leave encashment switch (read here, set in Policy Engine) and the gratuity table (owners edit it here) */
+function _hexitPaintPolicyCard(root,pol){
+  const u=_hexitUi;
+  const box=_hexitN('div','card');box.style.cssText='padding:14px;margin-bottom:10px';
+  box.appendChild(_hexitN('div',null,'Settlement policy')).style.cssText='font-weight:700;margin-bottom:6px';
+  box.appendChild(_hexitN('div',null,'Leave encashment on exit: '+(pol.leaveEncash?'ON (unused annual leave is paid at the daily rate)':'OFF (default). An owner switches it in Policy Engine: Leave Paid Out On Exit.'))).style.cssText='font-size:13px;margin-bottom:6px';
+  const canEdit=typeof _canEditPolicy==='function'&&_canEditPolicy();
+  box.appendChild(_hexitN('div',null,'Gratuity table (empty = NO gratuity). One row per line: completed years, days of pay per year (for example 5,30 means: from 5 completed years, 30 days of pay for each). The app contains no statutory figure. Confirm with the accountant before filling it.')).style.cssText='font-size:12px;color:var(--muted);margin-bottom:6px';
+  const cur=hexitGratuityText(pol.gratuity);
+  if(u.polEdit.text===null)u.polEdit.text=cur;
+  const ta=_hexitTextarea(u.polEdit.text,'(empty: no gratuity)',v=>{u.polEdit.text=v;},400);ta.rows=4;ta.disabled=!canEdit;box.appendChild(ta);
+  if(canEdit){
+    const b=_hexitN('button','btn-outline btn-sm','Save gratuity table');b.style.marginTop='6px';
+    b.addEventListener('click',async()=>{
+      const pr=hexitGratuityParse(u.polEdit.text);
+      if(!pr.ok){u.msg=pr.error;u.msgErr=true;_hexitPaint();return;}
+      if(J_(pr.rows)===J_(pol.gratuity)){u.msg='No change.';u.msgErr=false;_hexitPaint();return;}
+      const reason=typeof prompt==='function'?prompt('Change the gratuity table?\n'+J_(pol.gratuity)+' -> '+J_(pr.rows)+'\n\nThis notifies all employees. Reason:',''):'';
+      if(!reason||!reason.trim()){u.msg='Reason needed. Nothing was saved.';u.msgErr=true;_hexitPaint();return;}
+      try{await _persistPolicyChange('gratuityRule',pol.gratuity,pr.rows,reason.trim(),{summary:pr.rows.length?pr.rows.length+' gratuity row(s)':'no gratuity'});u.msg='Gratuity table saved.';u.msgErr=false;u.polEdit.text=null;}
+      catch(e){u.msg='Save failed: '+((e&&e.message)||e);u.msgErr=true;}
+      _hexitPaint();
+    });
+    box.appendChild(b);
+  }else box.appendChild(_hexitN('div',null,'Only Afnan and Ammar can change the policy.')).style.cssText='font-size:12px;margin-top:6px;color:var(--muted)';
+  if(pol.invalid.indexOf('gratuityRule')>=0)box.appendChild(_hexitN('div',null,'The stored gratuity table has a bad row, so NO gratuity is paid until it is fixed.')).style.cssText='font-size:12px;margin-top:6px;color:var(--accent-danger)';
+  root.appendChild(box);
+}
+function J_(v){return JSON.stringify(v);}
+
 /* ── @@PHASE3@@ (close exit, printed statement, rehire guard) ── */
 
 if(typeof module!=='undefined'&&module.exports){
   module.exports={
     HEXIT_USERS,HEXIT_TYPES,HEXIT_TYPE_LABEL,HEXIT_STATUSES,HEXIT_NEXT,HEXIT_CHECK,HEXIT_POLICY_KEYS,HEXIT_AUDIT_MAX,HEXIT_NOTE_MIN,HEXIT_REASON_MIN,
     hexitCan,hexitCanManage,hexitTypeLabel,hexitStatusLabel,hexitPolicy,hexitActiveNow,hexitChecklistNew,hexitValidate,hexitBuild,hexitEditBuild,hexitStatusBuild,hexitTickBuild,hexitChecklistDone,
-    hexitLoadAll,hexitLoadOne,hexitRows,hexitRowOf,hexitStart,hexitEdit,hexitMove,hexitTick,renderExitsPage,hexitAfterRender,hexitReload
+    hexitLoadAll,hexitLoadOne,hexitRows,hexitRowOf,hexitStart,hexitEdit,hexitMove,hexitTick,renderExitsPage,hexitAfterRender,hexitReload,
+    hexitGratuityRule,hexitGratuityText,hexitGratuityParse,hexitCountPayDays,hexitYearsOfService,hexitSettle,hexitSettlementLines,hexitSlipConflicts,hexitDefaultPayFrom,hexitPrepareBuild,hexitApproveBuild,
+    hexitPrepare,hexitApprove,hexitPreview,hexitSuggestPayFrom
   };
 }

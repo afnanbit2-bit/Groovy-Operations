@@ -103,7 +103,7 @@ module.exports=async function(){
     s.ok('a note over 300 is refused; an unknown status or a missing exit is refused',/at most 300/.test(mv('draft','notice','x'.repeat(301)).error)&&!!mv('draft','weird','').error&&!!HX.hexitStatusBuild(null,'notice','','afnan','A',1,ctx()).error);
     s.ok('the input row is not mutated',(()=>{const r=row();const c=J(r);HX.hexitStatusBuild(r,'notice','','afnan','A',1,ctx());return J(r)===c;})());
     s.ok('a history at the cap (80 rows) is refused with a clear message',/too many times/.test(HX.hexitStatusBuild(row({audit:new Array(80).fill({at:1,by:'afnan',byName:'A',action:'edited',note:''})}),'notice','','afnan','A',1,ctx()).error));
-    s.ok('the move table in JS has no entry that the rules do not (statuses and moves are the rules\' table)',J(HX.HEXIT_NEXT)===J({draft:['notice','void'],notice:['clearance','void'],clearance:['void'],settled:[],closed:[],void:['draft']}));
+    s.ok('the move table in JS is the rules\' table (phase 3 adds settled -> closed and closed -> void)',J(HX.HEXIT_NEXT)===J({draft:['notice','void'],notice:['clearance','void'],clearance:['settled','void'],settled:['void'],closed:[],void:['draft']}));
   }
 
   s.section('hexitEditBuild: details change only in a draft or notice, with an audit row');
@@ -213,6 +213,160 @@ module.exports=async function(){
     s.ok('a person who is not one of the three has no Exits entry in the sidebar',(()=>{const x=A({session:ARFAT});return x.F.hexitCanManage()===false;})());
   }
 
+  // ═══════════════ PHASE 2 ═══════════════
+  s.section('hexitSettle: the pending salary (part period, the existing daily-rate rule, no payslip can end on a last working day)');
+  {
+    const S=(o)=>HX.hexitSettle(Object.assign({basic:30000,workingDays:30,payFrom:'2026-12-01',lastWorkingDay:'2026-12-16',joinDate:'2024-03-01'},o||{}));
+    s.ok('16 days of a 30-day-rule month at 30000: 16 x 1000 = 16000, net 16000, no gratuity, no leave',S().ok&&S().figures.pendingSalary===16000&&S().figures.net===16000&&S().figures.payableDays===16&&S().figures.dailyRate===1000&&S().figures.gratuity.amount===0&&S().figures.leave.amount===0);
+    s.ok('a whole 31-day month is capped at the working days, so it pays EXACTLY the basic (30000), not 31/30 of it',S({lastWorkingDay:'2026-12-31'}).figures.pendingSalary===30000&&S({lastWorkingDay:'2026-12-31'}).figures.payableDays===30);
+    s.ok('with a 26-day rule a full month is 26 days = the basic exactly, and a day costs basic/26',S({basic:26000,workingDays:26,lastWorkingDay:'2026-12-31'}).figures.pendingSalary===26000&&S({basic:26000,workingDays:26,lastWorkingDay:'2026-12-10'}).figures.pendingSalary===10000);
+    s.ok('a part period over two months adds each month\'s days (20 Nov to 10 Dec: 11 + 10 = 21 days)',S({payFrom:'2026-11-20',lastWorkingDay:'2026-12-10'}).figures.payableDays===21&&S({payFrom:'2026-11-20',lastWorkingDay:'2026-12-10'}).figures.pendingSalary===21000);
+    s.ok('the daily rate is NOT rounded before it is multiplied (30000/26 x 13 = 15000 exactly)',S({workingDays:26,payFrom:'2026-12-01',lastWorkingDay:'2026-12-13'}).figures.pendingSalary===15000);
+    s.ok('unpaid days (halves) come off with a reason: 2 of 16 days = 14000; without a reason, in thirds, or more than the days is refused',S({unpaidDays:2,unpaidNote:'Absent on 8 and 9 Dec'}).figures.pendingSalary===14000&&!S({unpaidDays:2}).ok&&!S({unpaidDays:0.3,unpaidNote:'abcdef'}).ok&&!S({unpaidDays:20,unpaidNote:'abcdef'}).ok&&S({unpaidDays:1.5,unpaidNote:'abcdef'}).figures.pendingSalary===14500);
+    s.ok('payFrom the day AFTER the last working day: nothing pending (0), still a valid settlement; two days after is refused',S({payFrom:'2026-12-17'}).ok&&S({payFrom:'2026-12-17'}).figures.pendingSalary===0&&!S({payFrom:'2026-12-18'}).ok);
+    s.ok('no basic salary on the record = refused, never a guess',!S({basic:0}).ok&&/basic salary/.test(S({basic:undefined}).errors[0]));
+    s.ok('bad days are refused',!S({payFrom:'2026-02-30'}).ok&&!S({lastWorkingDay:''}).ok);
+    s.ok('PURE: the input is not mutated and two runs are equal',(()=>{const i={basic:30000,workingDays:30,payFrom:'2026-12-01',lastWorkingDay:'2026-12-16',gratuity:[{minYears:1,daysPerYear:10}],joinDate:'2020-01-01'};const c=J(i);const a=HX.hexitSettle(i),b=HX.hexitSettle(i);return J(i)===c&&J(a)===J(b);})());
+    s.ok('hexitCountPayDays: one day, a month end, a leap February, the cap',HX.hexitCountPayDays('2026-12-16','2026-12-16',30)===1&&HX.hexitCountPayDays('2028-02-01','2028-02-29',30)===29&&HX.hexitCountPayDays('2026-12-01','2026-12-31',30)===30&&HX.hexitCountPayDays('2026-12-10','2026-12-01',30)===0);
+  }
+
+  s.section('hexitSettle: the ZERO-GRATUITY default, leave encashment OFF by default, and the tables');
+  {
+    const S=(o)=>HX.hexitSettle(Object.assign({basic:30000,workingDays:30,payFrom:'2026-12-01',lastWorkingDay:'2026-12-16',joinDate:'2016-01-01'},o||{}));
+    const dp=HX.hexitPolicy({exitActive:true});
+    s.ok('the default policy has NO gratuity table and leave encashment OFF',dp.gratuity.length===0&&dp.leaveEncash===false);
+    s.ok('with the default policy a person of 10 years gets NO gratuity: 0, and the note says no rule is set',S({gratuity:dp.gratuity}).figures.gratuity.amount===0&&/No gratuity rule/.test(S({gratuity:dp.gratuity}).figures.gratuity.note)&&S({gratuity:dp.gratuity}).figures.net===16000);
+    s.ok('leave encashment OFF: 8 unused days are NOT paid',S({leave:{on:false,available:8}}).figures.leave.amount===0&&S({leave:{on:false,available:8}}).figures.leave.enabled===false);
+    s.ok('leave encashment ON: all 8 unused days are paid at the daily rate (8000); 5 days = 5000; more than available is refused; half days work',S({leave:{on:true,available:8}}).figures.leave.amount===8000&&S({leave:{on:true,available:8,days:5}}).figures.leave.amount===5000&&!S({leave:{on:true,available:8,days:9}}).ok&&S({leave:{on:true,available:8,days:2.5}}).figures.leave.amount===2500);
+    s.ok('leave encashment ON with no unused days pays 0 and says why',S({leave:{on:true,available:0}}).figures.leave.amount===0&&/No unused annual leave/.test(S({leave:{on:true,available:0}}).figures.leave.note));
+    const rows=HX.hexitGratuityRule([{minYears:5,daysPerYear:15},{minYears:10,daysPerYear:30}]).rows;
+    s.ok('a gratuity table pays from the policy only: 10 completed years hits the 10-year row: 30 x 10 x 1000 = 300000',S({gratuity:rows}).figures.gratuity.amount===300000&&S({gratuity:rows}).figures.gratuity.years===10&&/accountant/.test(S({gratuity:rows}).figures.gratuity.note));
+    s.ok('the row with the highest minYears the person reaches applies (7 years: the 5-year row 15 x 7 x 1000 = 105000); under the first row pays nothing',S({gratuity:rows,joinDate:'2019-12-01'}).figures.gratuity.amount===105000&&S({gratuity:rows,joinDate:'2023-01-01'}).figures.gratuity.amount===0&&/below the first row/.test(S({gratuity:rows,joinDate:'2023-01-01'}).figures.gratuity.note));
+    s.ok('completed years only: the day before the 10th anniversary pays the 9-year figure, the anniversary pays the 10-year one',HX.hexitYearsOfService('2016-12-17','2026-12-16')===9&&HX.hexitYearsOfService('2016-12-16','2026-12-16')===10&&HX.hexitYearsOfService('','2026-12-16')===0&&HX.hexitYearsOfService('2027-01-01','2026-12-16')===0);
+    s.ok('a table but no join date: no gratuity and the note says so',S({gratuity:rows,joinDate:''}).figures.gratuity.amount===0&&/no join date/.test(S({gratuity:rows,joinDate:''}).figures.gratuity.note));
+    s.ok('the gratuity table is validated as a whole: any bad row means NO table (a typo never pays a wrong figure)',[[{minYears:5,daysPerYear:0}],[{minYears:-1,daysPerYear:10}],[{minYears:5,daysPerYear:10},{minYears:5,daysPerYear:20}],[{minYears:'a',daysPerYear:10}],'x',[1],[{minYears:true,daysPerYear:10}],[{minYears:1,daysPerYear:366}],new Array(11).fill(0).map((_,i)=>({minYears:i,daysPerYear:1}))].every(v=>{const g=HX.hexitGratuityRule(v);return g.invalid===true&&g.rows.length===0;})&&HX.hexitPolicy({gratuityRule:[{minYears:5,daysPerYear:0}]}).invalid.indexOf('gratuityRule')>=0&&HX.hexitPolicy({gratuityRule:[{minYears:5,daysPerYear:0}]}).gratuity.length===0);
+    s.ok('an empty, blank or missing table is valid and means none',['',null,undefined,[]].every(v=>{const g=HX.hexitGratuityRule(v);return g.invalid===false&&g.rows.length===0;}));
+    s.ok('rows are sorted by years; the text editor round-trips ("5,30" per line) and refuses a bad line',J(HX.hexitGratuityRule([{minYears:10,daysPerYear:30},{minYears:5,daysPerYear:15}]).rows)===J([{minYears:5,daysPerYear:15},{minYears:10,daysPerYear:30}])&&HX.hexitGratuityText([{minYears:5,daysPerYear:15}])==='5,15'&&HX.hexitGratuityParse('5,15\n10 30').ok&&!HX.hexitGratuityParse('five,15').ok&&!HX.hexitGratuityParse('5,0').ok&&HX.hexitGratuityParse('').rows.length===0);
+    s.ok('the policy entries exist: leaveEncashOnExit ships OFF, and the gratuity table is not a policy def (it is edited on the Exits page)',(()=>{const a=SC.mkApp({exit:true});const g=a.app.run('POLICY_DEFS').find(x=>x.key==='leaveEncashOnExit');return g&&g.def===false&&g.type==='toggle'&&/ACCOUNTANT/.test(g.desc)&&!a.app.run('POLICY_DEFS').some(x=>x.key==='gratuityRule');})());
+  }
+
+  s.section('hexitSettle: advances and loans are recovered from the settlement, never past it');
+  {
+    const S=(o)=>HX.hexitSettle(Object.assign({basic:30000,workingDays:30,payFrom:'2026-12-01',lastWorkingDay:'2026-12-16',joinDate:'2024-03-01'},o||{}));
+    const a=S({advanceBalance:2000,loanBalance:5000});
+    s.ok('gross 16000 - advance 2000 - loan 5000 = net 9000; nothing outstanding',a.figures.gross===16000&&a.figures.advance.recovered===2000&&a.figures.loan.recovered===5000&&a.figures.net===9000&&a.figures.advance.outstanding===0&&a.figures.loan.outstanding===0&&a.warnings.length===0);
+    const b=S({lastWorkingDay:'2026-12-03',advanceBalance:2000,loanBalance:5000});
+    s.ok('a settlement of 3000 recovers the advance (2000) first and 1000 of the loan; 4000 of the loan stays OUTSTANDING and is warned about; net 0, never negative',b.figures.gross===3000&&b.figures.advance.recovered===2000&&b.figures.loan.recovered===1000&&b.figures.loan.outstanding===4000&&b.figures.net===0&&b.warnings.some(w=>/OUTSTANDING/.test(w)));
+    s.ok('the recoveries never exceed the gross, whatever the balances',[[0,0],[100000,0],[0,100000],[100000,100000],[2000,5000]].every(x=>{const f=S({advanceBalance:x[0],loanBalance:x[1]}).figures;return f.advance.recovered+f.loan.recovered<=f.gross&&f.net>=0&&f.net===f.gross-f.deductions;}));
+    s.ok('a person with nothing pending and a loan: recovers 0 and the whole loan is outstanding',(()=>{const f=S({payFrom:'2026-12-17',loanBalance:5000}).figures;return f.net===0&&f.loan.recovered===0&&f.loan.outstanding===5000;})());
+    const c=S({otherDeduction:1500,otherNote:'Unreturned company phone'});
+    s.ok('one manual deduction needs a reason, comes off after the advance and the loan, and cannot exceed what is left',c.ok&&c.figures.net===14500&&!S({otherDeduction:1500}).ok&&!S({otherDeduction:99999,otherNote:'abcdef'}).ok&&!S({otherDeduction:-1,otherNote:'abcdef'}).ok);
+    s.ok('the net is always gross - advance - loan - other',(()=>{const f=S({advanceBalance:1234,loanBalance:4321,otherDeduction:100,otherNote:'abcdef',leave:{on:true,available:3}}).figures;return f.net===f.gross-f.advance.recovered-f.loan.recovered-f.other.amount&&f.gross===f.pendingSalary+f.leave.amount+f.gratuity.amount;})());
+    const lines=HX.hexitSettlementLines(S({advanceBalance:2000,loanBalance:5000,otherDeduction:1500,otherNote:'Unreturned company phone',leave:{on:true,available:2}}).figures);
+    s.ok('the printable lines add up: earnings - deductions = the NET line, and the first line is the pending salary',lines[0].label==='Pending salary'&&lines[lines.length-1].kind==='total'&&lines.filter(l=>l.kind==='earn'||l.kind==='deduct').reduce((x,l)=>x+l.amount,0)===lines[lines.length-1].amount);
+  }
+
+  s.section('slip conflicts and the suggested first unpaid day');
+  {
+    const sl=[{_id:'a',status:'paid',periodStart:'2026-11-01',periodEnd:'2026-11-30'},{_id:'b',status:'draft',periodStart:'2026-12-01',periodEnd:'2026-12-31'},{_id:'c',status:'void',periodStart:'2026-12-01',periodEnd:'2026-12-31'}];
+    s.ok('a payslip overlapping the settled days (any status but void) is a conflict; a paid November one does not conflict with a December settlement',HX.hexitSlipConflicts(sl,'2026-12-01','2026-12-16').length===1&&HX.hexitSlipConflicts(sl,'2026-12-01','2026-12-16')[0].id==='b'&&HX.hexitSlipConflicts(sl.slice(0,1),'2026-12-01','2026-12-16').length===0);
+    s.ok('a PAID payslip that overlaps is a conflict too (days would be paid twice)',HX.hexitSlipConflicts([{_id:'p',status:'paid',periodStart:'2026-12-01',periodEnd:'2026-12-15'}],'2026-12-10','2026-12-24').length===1);
+    s.ok('the suggested first unpaid day is the day after the latest PAID payslip; with none, the first of the last working day\'s month',HX.hexitDefaultPayFrom(sl,'','2026-12-16')==='2026-12-01'&&HX.hexitDefaultPayFrom([],'','2026-12-16')==='2026-12-01'&&HX.hexitDefaultPayFrom([{status:'paid',periodEnd:'2026-12-15'}],'','2026-12-24')==='2026-12-16');
+  }
+
+  s.section('hexitPrepareBuild / hexitApproveBuild: clearance only, a SECOND person when anything is paid');
+  {
+    const emp=Object.assign({},E1,{loanBalance:5000,advanceBalance:2000});
+    const cctx=(o)=>Object.assign({policy:POL,emp,workingDays:30,leaveAvailable:0,slips:[]},o||{});
+    const clear=row({status:'clearance',lastWorkingDay:'2026-12-16'});
+    const pr=(prev,inp,by,o)=>HX.hexitPrepareBuild(prev,Object.assign({payFrom:'2026-12-01'},inp||{}),by||'afnan','Owner One',5000,cctx(o));
+    const p1=pr(clear);
+    s.ok('prepare builds a snapshot: state prepared, the figures, the preparer, nobody approved, the policy used, one audit row, rev+1',!p1.error&&p1.data.settlement.state==='prepared'&&p1.data.settlement.net===9000&&p1.data.settlement.preparedBy==='afnan'&&p1.data.settlement.approvedBy===''&&p1.data.settlement.approvedAt===0&&p1.data.settlement.policy.workingDays===30&&p1.data.audit[p1.data.audit.length-1].action==='settlement:prepare'&&p1.data.rev===clear.rev+1);
+    s.ok('the snapshot has exactly the keys the rules allow',Object.keys(p1.data.settlement).sort().join()==='approvedAt,approvedBy,approvedByName,figures,input,net,policy,preparedAt,preparedBy,preparedByName,state,warnings');
+    s.ok('the basic salary and the balances come from the employee RECORD, never from the typed input',pr(clear,{basic:1,loanBalance:0,advanceBalance:0}).settlement.figures.basic===30000&&pr(clear,{basic:1,loanBalance:0}).settlement.figures.loan.balance===5000);
+    s.ok('only in clearance: a draft, notice, settled, closed or void exit is refused',['draft','notice','settled','closed','void'].every(st=>/in clearance/.test(pr(row({status:st})).error)));
+    s.ok('an APPROVED settlement is final: it cannot be prepared again (void and reopen instead)',/already approved/.test(pr(row({status:'clearance',settlement:Object.assign({},p1.data.settlement,{state:'approved'})})).error));
+    s.ok('a prepared (not approved) settlement CAN be prepared again',!pr(row({status:'clearance',settlement:p1.data.settlement}),{unpaidDays:1,unpaidNote:'Absent one day'}).error);
+    s.ok('a payslip that covers the days blocks it (paid twice), and an unread slips list blocks it in the async path',/paid twice/.test(pr(clear,{},'afnan',{slips:[{_id:'x',status:'draft',periodStart:'2026-12-01',periodEnd:'2026-12-31'}]}).error));
+    s.ok('switched off, an unknown person and a stranger are refused',/switched off/.test(pr(clear,{},'afnan',{policy:HX.hexitPolicy({})}).error)&&/not found/.test(pr(clear,{},'afnan',{emp:null}).error)&&/Only Afnan/.test(pr(clear,{},'arfat').error));
+    s.ok('leave encashment follows the policy: off = 0 even with 8 days available; on = 8 days',pr(clear,{},'afnan',{leaveAvailable:8}).settlement.figures.leave.amount===0&&pr(clear,{},'afnan',{leaveAvailable:8,policy:HX.hexitPolicy({exitActive:true,leaveEncashOnExit:true})}).settlement.figures.leave.amount===8000);
+    s.ok('a gratuity table in the policy is copied into the snapshot and used (5 completed years x 15 days x 1000)',(()=>{const g=HX.hexitPolicy({exitActive:true,gratuityRule:[{minYears:5,daysPerYear:15}]});const x=pr(clear,{},'afnan',{policy:g,emp:Object.assign({},emp,{joinDate:'2021-01-01'})});return x.settlement.figures.gratuity.amount===75000&&x.settlement.policy.gratuity.length===1;})());
+    const prepared=Object.assign({_id:'e1'},p1.data);
+    const ap=(prev,by,note)=>HX.hexitApproveBuild(prev,note||'',by,by.toUpperCase(),6000,{policy:POL});
+    s.ok('a SECOND person approves: ammar and mustafa can after afnan prepared; the audit names them',['ammar','mustafa'].every(u=>{const x=ap(prepared,u);return!x.error&&x.data.settlement.state==='approved'&&x.data.settlement.approvedBy===u&&x.data.settlement.preparedBy==='afnan'&&x.data.audit[x.data.audit.length-1].by===u;}));
+    s.ok('the PREPARER cannot approve when something is paid or recovered (net 9000): "a second person must approve"',/second person/.test(ap(prepared,'afnan').error));
+    const zero=HX.hexitPrepareBuild(clear,{payFrom:'2026-12-17'},'afnan','A',5000,cctx({emp:Object.assign({},emp,{loanBalance:0,advanceBalance:0})}));
+    s.ok('a settlement with a net of 0 can be approved by the preparer (nothing to pay)',!zero.error&&zero.settlement.net===0&&!ap(Object.assign({_id:'e1'},zero.data),'afnan').error);
+    s.ok('approve needs a prepared settlement in clearance, and the three only; an already approved one is refused',/Prepare the settlement first/.test(ap(clear,'ammar').error)&&/already approved/.test(ap(row({status:'clearance',settlement:Object.assign({},p1.data.settlement,{state:'approved'})}),'ammar').error)&&/clearance/.test(ap(row({status:'notice',settlement:p1.data.settlement}),'ammar').error)&&/Only Afnan/.test(ap(prepared,'arfat').error));
+    s.ok('approving changes only the approval fields: the figures and net are untouched',(()=>{const x=ap(prepared,'ammar').data.settlement;return J(x.figures)===J(prepared.settlement.figures)&&x.net===prepared.settlement.net&&x.preparedBy==='afnan';})());
+    // settled
+    const full=(over)=>row(Object.assign({status:'clearance',settlement:Object.assign({},p1.data.settlement,{state:'approved',approvedBy:'ammar',approvedByName:'A',approvedAt:1}),checklist:row().checklist.map(c=>Object.assign({},c,{done:true,by:'afnan',byName:'A',at:1}))},over||{}));
+    const st=(prev,note,o)=>HX.hexitStatusBuild(prev,'settled',note===undefined?'Paid in cash on 18 Dec':note,'mustafa','M',9000,Object.assign({policy:POL,emp:E1},o||{}));
+    s.ok('clearance -> settled needs an APPROVED settlement, every checklist item ticked, and a note on how it was paid',!st(full()).error&&/prepared and approved/.test(st(row({status:'clearance'})).error)&&/prepared and approved/.test(st(full({settlement:p1.data.settlement})).error)&&/checklist/.test(st(full({checklist:row().checklist})).error)&&/how and when/.test(st(full(),'').error));
+    s.ok('settled can only be voided afterwards (with a reason)',(HX.HEXIT_NEXT.settled||[]).join()==='void');
+  }
+
+  s.section('hexitPrepare / hexitApprove over the fake Firestore (two people, payslips and leave read from the server)');
+  {
+    const POLX=Object.assign({},SC.ON,POLICY,{workingDaysPerMonth:30,leaveActive:true,leaveDaysAnnual:14});
+    const emps=()=>[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000,loanBalance:5000,advanceBalance:2000}),SC.EMP('e2','Employee B')];
+    const PAID=[{_id:'ps-nov',employeeId:'e1',status:'paid',periodStart:'2026-11-01',periodEnd:'2026-11-30'}];
+    const AX=(o)=>SC.mkApp(Object.assign({exit:true,leave:true,policies:POLX,employees:emps(),payslips:PAID,exits:[row({status:'clearance',lastWorkingDay:'2026-12-16'})]},o||{}));
+    const IN2={payFrom:'2026-12-01'};
+    const a=AX();
+    const sug=await a.F.hexitSuggestPayFrom('e1');
+    s.ok('the suggested first unpaid day is read from the server: the day after the paid November payslip',sug.ok===true&&sug.payFrom==='2026-12-01');
+    const pv=await a.F.hexitPreview('e1',IN2);
+    s.ok('a preview works out the figures and WRITES NOTHING',pv.ok===true&&pv.settlement.net===9000&&EXIT_W(a).length===0&&a.db.docs.get('employee_exits/e1').data.settlement&&Object.keys(a.db.docs.get('employee_exits/e1').data.settlement).length===0);
+    const pr=await a.F.hexitPrepare('e1',IN2);
+    const d=a.db.docs.get('employee_exits/e1').data;
+    s.ok('prepare saves the snapshot into the exit document only (plus the activity row and notifications): net 9000, preparer afnan, state prepared',pr.ok===true&&d.settlement.state==='prepared'&&d.settlement.net===9000&&d.settlement.preparedBy==='afnan'&&WROTE(a).every(w=>/^(employee_exits|hrm_notifications|activity)/.test(String(w.path))),J([pr.message,WROTE(a).map(w=>w.path)]));
+    s.ok('NOTHING else moved: the employee record, loans, advances and payslips are untouched (the balances are recovered on paper, not written)',a.db.docs.get('employees/e1').data.loanBalance===5000&&a.db.docs.get('employees/e1').data.advanceBalance===2000&&a.db.docs.get('employees/e1').data.status==='active'&&[...a.db.docs.keys()].filter(k=>/^payslips\//.test(k)).length===1);
+    const n=NOTES(a).filter(x=>x.type==='exit'&&/Settlement/.test(x.title));
+    s.ok('the others are told it needs approval (high priority)',n.length===2&&n.every(x=>x.priority==='high'&&x.actionUrl==='hrm-exits'));
+    const self=await a.F.hexitApprove('e1','');
+    s.ok('the preparer (afnan) cannot approve it: refused, still prepared',self.ok===false&&/second person/.test(self.message)&&a.db.docs.get('employee_exits/e1').data.settlement.state==='prepared');
+    const b=AX({session:AMMAR,exits:[Object.assign({_id:'e1'},d)]});
+    const ok=await b.F.hexitApprove('e1','Checked against the loan ledger');
+    const d2=b.db.docs.get('employee_exits/e1').data;
+    s.ok('a second person (ammar) approves: approved, who and when recorded, the figures untouched',ok.ok===true&&d2.settlement.state==='approved'&&d2.settlement.approvedBy==='ammar'&&d2.settlement.approvedAt>0&&J(d2.settlement.figures)===J(d.settlement.figures));
+    const re=await b.F.hexitPrepare('e1',IN2);
+    s.ok('an approved settlement cannot be prepared again',re.ok===false&&/already approved/.test(re.message));
+    const mv0=await b.F.hexitMove('e1','settled','Paid in cash on 18 Dec');
+    s.ok('settled is refused until every checklist item is ticked',mv0.ok===false&&/checklist/.test(mv0.message));
+    // tick all (the loans and advances need a note because balances are on the record)
+    for(const k of ['loans','advances','store','idcard','keys','other'])await b.F.hexitTick('e1',k,true,k==='store'||k==='idcard'||k==='keys'?'':'Recovered from the final settlement');
+    // the exit is in clearance, so ticks are allowed
+    const mv1=await b.F.hexitMove('e1','settled','Paid in cash on 18 Dec');
+    s.ok('with an approved settlement and six ticks it moves to settled; the employee is STILL active (closing is phase 3)',mv1.ok===true&&b.db.docs.get('employee_exits/e1').data.status==='settled'&&b.db.docs.get('employees/e1').data.status==='active',J([mv1.message]));
+    // conflicts and unread
+    const c=AX({payslips:PAID.concat([{_id:'ps-dec',employeeId:'e1',status:'approved',periodStart:'2026-12-01',periodEnd:'2026-12-31'}])});
+    const cr=await c.F.hexitPrepare('e1',IN2);
+    s.ok('an APPROVED December payslip blocks the settlement (the days would be paid twice); nothing written',cr.ok===false&&/paid twice/.test(cr.message)&&Object.keys(c.db.docs.get('employee_exits/e1').data.settlement).length===0);
+    const cu=AX({getDocsFail:p=>/^payslips/.test(p)?new Error('network'):null});
+    const cru=await cu.F.hexitPrepare('e1',IN2);
+    s.ok('payslips that cannot be read FAIL CLOSED: nothing written',cru.ok===false&&cru.code==='unread'&&Object.keys(cu.db.docs.get('employee_exits/e1').data.settlement).length===0);
+    // leave encashment through the real leave module
+    const LV=[{_id:'lv1',employeeId:'e1',employeeUsername:'e1',employeeName:'Employee A',type:'annual',from:'2026-03-02',to:'2026-03-05',halfDay:false,days:4,dates:['2026-03-02','2026-03-03','2026-03-04','2026-03-05'],reason:'Family',status:'approved',requestedBy:'afnan',requestedByName:'A',onBehalf:true,createdAt:1,decidedBy:'ammar',decidedByName:'A',decidedAt:2,note:'',rev:2,edits:[]}];
+    const off=AX({leaveRequests:LV});
+    const poff=await off.F.hexitPrepare('e1',IN2);
+    s.ok('leave encashment OFF (the default): 10 unused annual days are NOT paid',poff.ok&&off.db.docs.get('employee_exits/e1').data.settlement.figures.leave.amount===0&&off.db.docs.get('employee_exits/e1').data.settlement.figures.leave.enabled===false);
+    const on=AX({leaveRequests:LV,policies:Object.assign({},POLX,{leaveEncashOnExit:true})});
+    const pon=await on.F.hexitPrepare('e1',IN2);
+    const lf=on.db.docs.get('employee_exits/e1').data.settlement.figures.leave;
+    s.ok('leave encashment ON: 14 allowed - 4 approved = 10 unused annual days x 1000 = 10000, from the js/hrm-leave.js balance',pon.ok&&lf.availableDays===10&&lf.days===10&&lf.amount===10000&&on.db.docs.get('employee_exits/e1').data.settlement.net===19000,J(lf));
+    const on5=await AX({leaveRequests:LV,policies:Object.assign({},POLX,{leaveEncashOnExit:true})}).F.hexitPreview('e1',Object.assign({encashDays:12},IN2));
+    s.ok('paying for more days than are unused is refused',on5.ok===false&&/more than the unused/.test(on5.message));
+    const nol=AX({policies:Object.assign({},POLX,{leaveEncashOnExit:true,leaveActive:false})});
+    s.ok('leave encashment ON but leave itself OFF: nothing to pay (0 days), no error',(await nol.F.hexitPreview('e1',IN2)).settlement.figures.leave.amount===0);
+    // gratuity through the policy
+    const gp=AX({policies:Object.assign({},POLX,{gratuityRule:[{minYears:2,daysPerYear:10}]})});
+    const pg=await gp.F.hexitPrepare('e1',IN2);
+    s.ok('a gratuity table in the policy pays: 2 completed years (join 2024-03-01, last day 2026-12-16) x 10 days x 1000 = 20000',pg.ok&&gp.db.docs.get('employee_exits/e1').data.settlement.figures.gratuity.amount===20000);
+    const gdApp=AX();const gd=await gdApp.F.hexitPrepare('e1',IN2);
+    s.ok('the DEFAULT policy pays no gratuity: 0, even for 2+ years of service',gd.ok&&gdApp.db.docs.get('employee_exits/e1').data.settlement.figures.gratuity.amount===0&&gdApp.db.docs.get('employee_exits/e1').data.settlement.figures.gratuity.enabled===false);
+  }
+
   s.section('GOLDEN: attendance and payroll output is byte-identical to before (fixtures/hrm-corr-golden.json) with the exit module loaded, switch OFF, ON, and exits stored');
   {
     const GOLD=require('./fixtures/hrm-corr-golden.json');
@@ -252,6 +406,67 @@ module.exports=async function(){
     s.ok('without the cap the audit grows past 80 rows',(()=>{const full=row({audit:new Array(80).fill({at:1,by:'afnan',byName:'A',action:'edited',note:''})});return!M.hexitStatusBuild(full,'notice','','afnan','A',1,ctx()).error&&!!HX.hexitStatusBuild(full,'notice','','afnan','A',1,ctx()).error;})());
     M=loadMut("function hexitCan(u){return HEXIT_USERS.indexOf(String(u==null?'':u))>=0;}","function hexitCan(u){return true;}");
     s.ok('without the who-check anyone (arfat) can start an exit',!M.hexitBuild(E1,IN(),'arfat','A',1,CTX()).error&&!!HX.hexitBuild(E1,IN(),'arfat','A',1,CTX()).error);
+  }
+
+  s.section('the Exits page and the settlement panel draw text only (a DOM walk), and show the switch');
+  {
+    const HOSTILE='<img src=x onerror=alert(1)>';
+    const POLX=Object.assign({},SC.ON,POLICY,{workingDaysPerMonth:30});
+    const emps=()=>[SC.EMP('e1',HOSTILE,{joinDate:'2024-03-01',basicSalary:30000,loanBalance:5000,advanceBalance:2000}),SC.EMP('e2','Employee B')];
+    const clear=row({employeeName:HOSTILE,reason:HOSTILE,noticeNote:HOSTILE,status:'clearance',lastWorkingDay:'2026-12-16'});
+    const pr=HX.hexitPrepareBuild(clear,{payFrom:'2026-12-01',otherDeduction:100,otherNote:HOSTILE},'afnan',HOSTILE,5000,{policy:POL,emp:Object.assign({},E1,{basicSalary:30000,loanBalance:5000,advanceBalance:2000}),workingDays:30,leaveAvailable:0,slips:[]});
+    const open=async(o)=>{const a=SC.mkApp(Object.assign({exit:true,leave:true,policies:POLX,employees:emps(),exits:[Object.assign({_id:'e1'},pr.data)]},o||{}));const kit=domkit.install(a.app.ctx);const host=kit.mk('div');host.id='hexit-root';kit.main.appendChild(host);a.F.renderExitsPage();await a.F.hexitAfterRender();for(let i=0;i<4;i++)await new Promise(r=>setImmediate(r));return{a,kit,host};};
+    const x=await open();
+    x.a.app.run('_hexitUi').open='e1';x.a.app.run('_hexitPaint')();
+    s.ok('the card is drawn (status and the settlement figures) from the stored snapshot',/CLEARANCE/.test(x.host.textContent)&&/Final settlement/.test(x.host.textContent)&&/NET PAYABLE/.test(x.host.textContent)&&/Pending salary/.test(x.host.textContent));
+    s.ok('hostile text in the name, reason, note, deduction note and approver name is TEXT: no element or attribute carries it as markup',x.kit.all(x.host,n=>n.tagName==='IMG'||Object.keys(n._attrs).some(k=>/^on/.test(k))).length===0&&domkit.toHtml(x.host).indexOf('<img')<0&&x.host.textContent.indexOf(HOSTILE)>=0);
+    s.ok('the preparer sees "a second person must approve" and NO approve button; the checklist shows the loan and advance balances read-only',/second person/.test(x.host.textContent)&&x.kit.all(x.host,n=>n.tagName==='BUTTON'&&/Approve settlement/.test(n.textContent)).length===0&&/loan balance PKR 5,000/.test(x.host.textContent));
+    const y=await open({session:AMMAR});
+    y.a.app.run('_hexitUi').open='e1';y.a.app.run('_hexitPaint')();
+    s.ok('a second person sees the Approve button',y.kit.all(y.host,n=>n.tagName==='BUTTON'&&/Approve settlement/.test(n.textContent)).length===1);
+    const z=await open({policies:SC.ON});
+    s.ok('switched OFF the page says so and shows no exit at all',/Employee exit is OFF/.test(z.host.textContent)&&z.host.textContent.indexOf('Final settlement')<0);
+    const pt=await open();
+    pt.a.app.run('_hexitUi').tab='policy';pt.a.app.run('_hexitPaint')();
+    s.ok('the policy tab explains the gratuity table (empty = none, confirm with the accountant) and the leave switch',/NO gratuity/.test(pt.host.textContent)&&/accountant/.test(pt.host.textContent)&&/Leave encashment on exit: OFF/.test(pt.host.textContent));
+  }
+
+  s.section('PHASE 2 breaks: each settlement guard fails when it is removed (mutated source)');
+  {
+    const emp=Object.assign({},E1,{loanBalance:5000,advanceBalance:2000});
+    const cctx=(o)=>Object.assign({policy:POL,emp,workingDays:30,leaveAvailable:0,slips:[]},o||{});
+    const clear=row({status:'clearance',lastWorkingDay:'2026-12-16'});
+    const prep=HX.hexitPrepareBuild(clear,{payFrom:'2026-12-01'},'afnan','A',1,cctx());
+    const prepared=Object.assign({_id:'e1'},prep.data);
+    let M=loadMut("gratuity:g.rows};","gratuity:[{minYears:0,daysPerYear:30}]};");
+    s.ok('the DEFAULT gratuity table is empty: a built-in table would pay (mutation) while the real default pays nothing',M.hexitPolicy({exitActive:true}).gratuity.length>0&&HX.hexitPolicy({exitActive:true}).gratuity.length===0&&M.hexitSettle({basic:30000,workingDays:30,payFrom:'2026-12-01',lastWorkingDay:'2026-12-16',joinDate:'2016-01-01',gratuity:M.hexitPolicy({exitActive:true}).gratuity}).figures.gratuity.amount>0);
+    M=loadMut("leave:{on:pol.leaveEncash,","leave:{on:true,");
+    s.ok('leave encashment follows the policy switch: with the guard undone, a policy that says OFF still pays 8 days',M.hexitPrepareBuild(clear,{payFrom:'2026-12-01'},'afnan','A',1,cctx({leaveAvailable:8})).settlement.figures.leave.amount===8000&&HX.hexitPrepareBuild(clear,{payFrom:'2026-12-01'},'afnan','A',1,cctx({leaveAvailable:8})).settlement.figures.leave.amount===0);
+    M=loadMut("const loanRec=Math.min(loan0,left);","const loanRec=loan0;");
+    s.ok('the loan recovery cap: without it a 3000 settlement "recovers" 5000 of loan',(()=>{const i={basic:30000,workingDays:30,payFrom:'2026-12-01',lastWorkingDay:'2026-12-03',loanBalance:5000};return M.hexitSettle(i).figures.loan.recovered>M.hexitSettle(i).figures.gross&&HX.hexitSettle(i).figures.loan.recovered<=HX.hexitSettle(i).figures.gross;})());
+    M=loadMut("const advRec=Math.min(adv0,left);","const advRec=adv0;");
+    s.ok('the advance recovery cap: without it a 3000 settlement "recovers" 4000 of advance',(()=>{const i={basic:30000,workingDays:30,payFrom:'2026-12-01',lastWorkingDay:'2026-12-03',advanceBalance:4000};return M.hexitSettle(i).figures.advance.recovered>M.hexitSettle(i).figures.gross&&HX.hexitSettle(i).figures.advance.recovered<=HX.hexitSettle(i).figures.gross;})());
+    M=loadMut("total+=Math.min(cap,","total+=Math.min(99999,");
+    s.ok('the monthly cap on counted days: without it a whole December pays 31/30 of the basic',M.hexitSettle({basic:30000,workingDays:30,payFrom:'2026-12-01',lastWorkingDay:'2026-12-31'}).figures.pendingSalary===31000&&HX.hexitSettle({basic:30000,workingDays:30,payFrom:'2026-12-01',lastWorkingDay:'2026-12-31'}).figures.pendingSalary===30000);
+    M=loadMut("if(Number(st.net)>0&&String(st.preparedBy)===String(by))return","if(false)return");
+    s.ok('the SECOND-APPROVER rule: undone, the preparer approves their own settlement',!M.hexitApproveBuild(prepared,'','afnan','A',1,{policy:POL}).error&&!!HX.hexitApproveBuild(prepared,'','afnan','A',1,{policy:POL}).error);
+    M=loadMut("if(!prev.settlement||prev.settlement.state!=='approved')return{error:'The final settlement must","if(false)return{error:'The final settlement must");
+    const fullC=row({status:'clearance',settlement:prep.data.settlement,checklist:row().checklist.map(c=>Object.assign({},c,{done:true,by:'afnan',byName:'A',at:1}))});
+    s.ok('settled needs an APPROVED settlement: undone, an unapproved one is settled',!M.hexitStatusBuild(fullC,'settled','Paid in cash today','mustafa','M',1,{policy:POL,emp:E1}).error&&!!HX.hexitStatusBuild(fullC,'settled','Paid in cash today','mustafa','M',1,{policy:POL,emp:E1}).error);
+    M=loadMut("if(conflicts.length){","if(false){");
+    const slips=[{_id:'x',status:'approved',periodStart:'2026-12-01',periodEnd:'2026-12-31'}];
+    s.ok('the double-payment guard: undone, a settlement over an approved December payslip is prepared',!M.hexitPrepareBuild(clear,{payFrom:'2026-12-01'},'afnan','A',1,cctx({slips})).error&&!!HX.hexitPrepareBuild(clear,{payFrom:'2026-12-01'},'afnan','A',1,cctx({slips})).error);
+    M=loadMut("if(prev.settlement&&prev.settlement.state==='approved')return{error:'The settlement is already approved","if(false)return{error:'The settlement is already approved");
+    const appr=row({status:'clearance',settlement:Object.assign({},prep.data.settlement,{state:'approved'})});
+    s.ok('an approved settlement is final: undone, it can be prepared again',!M.hexitPrepareBuild(appr,{payFrom:'2026-12-01'},'afnan','A',1,cctx()).error&&!!HX.hexitPrepareBuild(appr,{payFrom:'2026-12-01'},'afnan','A',1,cctx()).error);
+    M=loadMut("||seen[my])return{rows:[],invalid:true};",")return{rows:[],invalid:true};");
+    s.ok('the gratuity table is validated: undone, a table with a repeated year is accepted',M.hexitGratuityRule([{minYears:5,daysPerYear:10},{minYears:5,daysPerYear:20}]).invalid===false&&HX.hexitGratuityRule([{minYears:5,daysPerYear:10},{minYears:5,daysPerYear:20}]).invalid===true);
+    M=loadMut("if(unpaid>0&&unpaidNote.length<HEXIT_REASON_MIN)errors.push","if(false)errors.push");
+    s.ok('unpaid days need a reason: undone, they are accepted without one',M.hexitSettle({basic:30000,workingDays:30,payFrom:'2026-12-01',lastWorkingDay:'2026-12-16',unpaidDays:2}).ok&&!HX.hexitSettle({basic:30000,workingDays:30,payFrom:'2026-12-01',lastWorkingDay:'2026-12-16',unpaidDays:2}).ok);
+    // the rules and the JS agree on the snapshot's keys, the audit actions and the move table
+    const rules=read('firestore.rules');
+    s.ok('the rules list exactly the snapshot keys the JS writes',(()=>{const m=/function hexitSettlePrepOk[\s\S]*?n\.keys\(\)\.hasOnly\(\[([^\]]*)\]\)/.exec(rules);const keys=m[1].split(',').map(x=>x.trim().replace(/'/g,'')).sort().join();return keys===Object.keys(prep.data.settlement).sort().join();})());
+    s.ok('the rules hold the second-approver rule, the settled gate and the move table the JS holds',/o\.net == 0 \|\| n\.approvedBy != o\.preparedBy/.test(rules)&&/d\.settlement\.state == 'approved'/.test(rules)&&/a == 'clearance' && b in \['settled','void'\]/.test(rules)&&/a == 'settled' && b == 'void'/.test(rules));
   }
   return s;
 };
