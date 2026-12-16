@@ -34,7 +34,7 @@ function load(S,user,o){
   const ls={getItem(k){if(blocked)throw new Error('blocked');return Object.prototype.hasOwnProperty.call(store,k)?store[k]:null;},setItem(k,v){if(blocked)throw new Error('blocked');store[k]=String(v);},removeItem(k){delete store[k];}};
   let coreFile='js/ph-core.js';
   if(S.core!==SRC.core){coreFile=path.join(os.tmpdir(),'ph-wp10-core-'+process.pid+'.js');fs.writeFileSync(coreFile,S.core);}   // a reverted core is loaded from a temp copy (the harness loads files by path)
-  const a=harness.loadApp({files:[coreFile,'js/ph-data.js','js/ph-write.js'],session:USERS[user||'afnan'],currentPage:'dashboard',globals:{localStorage:ls,allPOs:[],allPasses:[]}});
+  const a=require('./ph-monitor-all.js').loadApp(harness,{files:[coreFile,'js/ph-data.js','js/ph-write.js'],session:USERS[user||'afnan'],currentPage:'dashboard',globals:{localStorage:ls,allPOs:[],allPasses:[]}});
   const dom=domkit.install(a.ctx);a.ctx.console={warn(){},log(){},error(){}};
   vm.runInContext(S.i18n,a.ctx,{filename:'ph-i18n.js'});
   if(o.lang)a.ctx.phI18nSetLang(o.lang);

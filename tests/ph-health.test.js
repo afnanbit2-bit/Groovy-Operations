@@ -89,7 +89,7 @@ function load(src,opts){
   const data=opts.data||baseData();
   const fk=fakeFs({data:data,fail:opts.fail,failUnfiltered:opts.failUnfiltered,fromCache:opts.fromCache});
   const calls=[];
-  const a=harness.loadApp({files:['js/ph-i18n.js'],session:opts.session||USERS.afnan,currentPage:'dashboard',
+  const a=require('./ph-monitor-all.js').loadApp(harness,{files:['js/ph-i18n.js'],session:opts.session||USERS.afnan,currentPage:'dashboard',
     globals:Object.assign({},fk.api,{Date:FixedDate,allPOs:opts.allPOs,allPasses:opts.allPasses,
       localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
       history:{replaceState(s,t,u){calls.push(String(u));},pushState(){}}},opts.globals||{})});
@@ -100,6 +100,8 @@ function load(src,opts){
   ctx.console={warn(){},log(){},error(){}};
   if(opts.pre)opts.pre(ctx);
   ['core','data','write'].forEach(k=>{vm.runInContext(src[k],ctx,{filename:FILES[k]});});
+  // test-only: these suites use legacy-shaped POs (see tests/ph-monitor-all.js); the rule itself is held by ph-monitor-new-only
+  vm.runInContext("phIsMonitored=function(po){return true;};",ctx);
   ['ui','health','queue','calendar','cutting','monitor','admin'].forEach(k=>{vm.runInContext(src[k],ctx,{filename:FILES[k]});});
   const T={a,ctx,dom,fk,R:c=>a.run(c),panel:()=>dom.find('ph-panel'),text:n=>n?n.textContent:'',
     card:id=>dom.all(dom.body,n=>n.getAttribute('data-po')===id)[0]||null,

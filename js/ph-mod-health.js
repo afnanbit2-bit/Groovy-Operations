@@ -148,7 +148,12 @@ function _phhLedgers(po,lots,rc){
 // QC inputs: recon / lots (lists, or null = not read), reconTruncated / lotsTruncated (a list cut at its limit is NOT complete),
 // qc:false leaves the three QC checks out altogether (a non-manager never reads them).
 function phhBuildModel(inp){
-  const I=_phhObj(inp)?inp:{};
+  const I0=_phhObj(inp)?inp:{};
+  // new-style POs only are checked; older POs still count as EXISTING (a pass pointing at one is not an orphan) and have their keys kept apart
+  const I=Object.assign({},I0,{pos:phMonitoredRows(I0.pos)});
+  const allPosRaw=Array.isArray(I0.pos)?I0.pos:[];
+  const legacyKeys=new Set();
+  allPosRaw.forEach(function(po){if(_phhObj(po)&&!phIsMonitored(po)){const k=phPoKey(_phhPoId(po));if(k!==null)legacyKeys.add(k);}});
   const posOk=Array.isArray(I.pos),passOk=Array.isArray(I.passes),jobsOk=Array.isArray(I.jobs);
   const qcOn=I.qc!==false;
   const reconOk=Array.isArray(I.recon)&&I.reconTruncated!==true,lotsOk=Array.isArray(I.lots)&&I.lotsTruncated!==true;
@@ -161,17 +166,18 @@ function phhBuildModel(inp){
     return n;
   };
   const picks=_phhObj(I.picks)?I.picks:{};
-  const M={avail:avail,checks:[],total:0,anyUnavailable:false,counts:{pos:posOk?I.pos.length:null,fabricPasses:passOk?I.passes.filter(_phhIsFabric).length:null},qc:null};
+  const M={legacy:phLegacyCount(I0.pos),avail:avail,checks:[],total:0,anyUnavailable:false,counts:{pos:posOk?I.pos.length:null,fabricPasses:passOk?I.passes.filter(_phhIsFabric).length:null},qc:null};
   if(qcOn){const lv=phhQcLiveDay(reconOk?I.recon:null);M.qc={liveDay:lv.day,liveSource:lv.source,beforeQcOps:0,undated:0};}
   const pidx=passOk?phhPassIndex(I.passes):null;
   const allKeys=new Set(),live=[],cutKeys=new Set();
-  if(posOk)I.pos.forEach(function(po){
+  if(posOk)allPosRaw.forEach(function(po){
     if(!_phhObj(po))return;
     const k=phPoKey(_phhPoId(po));
     if(k!==null&&(phMs(po.cutAt)!==null||(_phhObj(po.stages)&&_phhObj(po.stages.cutting)&&po.stages.cutting.done===true)))cutKeys.add(k);
     if(k!==null)allKeys.add(k);
     const st=phStageOf(po);
     if(st===null||st==='cancelled')return;
+    if(!phIsMonitored(po))return;
     live.push({po:po,id:_phhPoId(po),key:k,stage:st});
   });
   const passRow=function(g,why){return{kind:'pass',id:_phhPassId(g),text:[phStr(g.date)||'no date',phStr(g.fabricType||g.article).trim()||'fabric not named',(phNum(g.fabricQty!=null?g.fabricQty:g.totalWeight)!==null?phNum(g.fabricQty!=null?g.fabricQty:g.totalWeight)+' '+(phUnit(g.fabricUnit)||'kg'):''),'PO field: '+(phStr(_phhPassPoRaw(g)).trim()||'blank'),why||''].filter(Boolean).join(' · ')};};
@@ -210,12 +216,12 @@ function phhBuildModel(inp){
         if(q!==null&&s!==null&&q!==s)r.items.push(poRow(e,'qty '+q+' but sizes add to '+s));
       });
     }else if(c.id==='pass_no_master'){
-      I.passes.forEach(function(g){if(_phhIsFabric(g)&&!phStr(g.cutMaster).trim())r.items.push(passRow(g,''));});
+      I.passes.forEach(function(g){if(_phhIsFabric(g)&&!legacyKeys.has(phPoKey(_phhPassPoRaw(g)))&&!phStr(g.cutMaster).trim())r.items.push(passRow(g,''));});
     }else if(c.id==='jobs_no_fabric'){
       I.jobs.forEach(function(j){
         if(!_phhObj(j)||phStr(j.status)!=='open')return;
         const id=phStr(j.fbKey!=null?j.fbKey:j.poId).trim(),k=phPoKey(id);
-        if(k===null)return;
+        if(k===null||legacyKeys.has(k))return;
         if(pidx.byPo.has(k))return;
         if(Array.isArray(picks[k])&&picks[k].length)return;
         r.items.push({kind:'po',id:id,fbKey:id,text:'open cut job'+(phStr(j.plannedCutDate)?' planned '+j.plannedCutDate:'')+' · no fabric issue'});
@@ -234,6 +240,7 @@ function phhBuildModel(inp){
         if(!_phhObj(b))return;
         const k=phPoKey(b.poId);
         if(k===null){junk.push(b);return;}
+        if(legacyKeys.has(k))return;   // an older PO is not monitored
         if(cutKeys.has(k))return;
         if(!by.has(k))by.set(k,[]);
         by.get(k).push(b);

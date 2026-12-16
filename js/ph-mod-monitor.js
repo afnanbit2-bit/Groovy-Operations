@@ -154,14 +154,17 @@ function _phmFinish(t){   // a number and the list behind it must agree; if they
 // inp: {now:ms, range:{from,to}, pos:[PO docs]|null, jobs:[po_cut_jobs rows]|null, settingsRaw:{…}|null, errors:{pos,po_cut_jobs,ph_settings}, truncated}
 // -> {now,today,range,settings,tiles:{id:tile},attention:{items,rows,count,…},quality,members,rep}
 function phmBuildModel(inp){
-  const I=_phmObj(inp)?inp:{};
+  const I0=_phmObj(inp)?inp:{};
+  // Production Ops monitors new-style POs only (flow 2): everything below sees only those; the older ones are counted for the honest line
+  const I=Object.assign({},I0,{pos:phMonitoredRows(I0.pos)});
+  const legacyN=phLegacyCount(I0.pos);
   const now=typeof I.now==='number'&&isFinite(I.now)?I.now:Date.now();
   const today=phDay(now);
   const rg={from:_phmObj(I.range)&&I.range.from?I.range.from:null,to:_phmObj(I.range)&&I.range.to?I.range.to:null};
   const posOk=Array.isArray(I.pos),jobsOk=Array.isArray(I.jobs);
   const sv=_phmSettingsView(_phmObj(I.settingsRaw)?I.settingsRaw:null,I.errors&&I.errors.ph_settings);
   const S=sv.S,rawS=sv.known?I.settingsRaw:{};
-  const M={now:now,today:today,range:rg,settings:sv,tiles:{},attention:{items:[],rows:[],count:0,unavailable:null,note:''},quality:{cancelled:0,unknown:0,junk:0,truncated:!!I.truncated,jobsTruncated:!!I.jobsTruncated},members:null,rep:null,avail:{pos:posOk,po_cut_jobs:jobsOk,ph_settings:sv.known}};
+  const M={legacy:legacyN,now:now,today:today,range:rg,settings:sv,tiles:{},attention:{items:[],rows:[],count:0,unavailable:null,note:''},quality:{cancelled:0,unknown:0,junk:0,truncated:!!I.truncated,jobsTruncated:!!I.jobsTruncated},members:null,rep:null,avail:{pos:posOk,po_cut_jobs:jobsOk,ph_settings:sv.known}};
   {   // QC reconciliation (QC8): its own model, so a PO read that failed makes the QC lines say so and nothing else moves
     const qi=_phmObj(I.qc)?I.qc:{};
     M.qc=phmQcBuild({now:now,pos:posOk?I.pos:null,recon:qi.recon,lots:qi.lots,loading:qi.loading,errors:qi.errors,truncated:Object.assign({pos:!!I.truncated},_phmObj(qi.truncated)?qi.truncated:{})});
@@ -1106,6 +1109,7 @@ function _phmRenderOverview(host,ctx){
   if(_phmPos.state==='idle'||_phmPos.state==='loading'){host.appendChild(_phmSkeleton());host.appendChild(_phmSourcesCard(ctx));return;}
   const M=phmBuildModel(_phmInputs(ctx,{}));
   if(_phmPos.state==='error')host.appendChild(_phmPosError(ctx));
+  {const ln=phLegacyNote(M.legacy);if(ln)host.appendChild(ln);}   // the older POs are not monitored: one honest line
   host.appendChild(_phmTilesEl(PHM_OVERVIEW_TILES,M,host));
   host.appendChild(_phmAttentionCard(M,host,{limit:5}));
   if(typeof phkEntryCompact==='function'&&_phmPos.state==='ok'){const ec=phkEntryCompact(ctx,_phmPos.rows);if(ec)host.appendChild(ec);}   // WP11: read-only count + link; uses this tab's own read of pos (no second read)

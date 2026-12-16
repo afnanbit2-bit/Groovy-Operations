@@ -131,7 +131,7 @@ function mk(user,o){
     qcDoneBySize:function(){return{};}
   },o.globals||{});
   const files=o.noWriters?['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js']:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js'];
-  const a=harness.loadApp({files:files.filter(f=>f!=='js/ph-qc-write.js'||!o.qcw),session:USERS[user]||null,globals:globals});
+  const a=require('./ph-monitor-all.js').loadApp(harness,{files:files.filter(f=>f!=='js/ph-qc-write.js'||!o.qcw),session:USERS[user]||null,globals:globals});
   const ctx=a.ctx;
   if(o.qcw)vm.runInContext(o.qcw,ctx,{filename:'ph-qc-write.js'});
   ctx.phI18nSetLang('en');
@@ -509,7 +509,7 @@ module.exports=async function(){
     const _i18nTag=(/\/js\/ph-i18n\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
     // Phase 6 (Dec 2026), a deliberate change: js/production.js changed (packing list) and its tag is READ from index.html, like the others.
     const _prodTag=(/\/js\/production\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
-    for(const [f,tag] of [['css/main.css',_cssTag],['js/pos.js',_posTag],['js/production.js',_prodTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-afloat.js','20261018qw2a']])
+    for(const [f,tag] of [['css/main.css',_cssTag],['js/pos.js',_posTag],['js/production.js',_prodTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-afloat.js','20261216mo10']])
       s.ok(f+' is loaded with ?v='+tag+' (a tag no other file uses)',IX.indexOf('/'+f+'?v='+tag+'"')>-1&&IX.split('?v='+tag+'"').length===2);
   }
 

@@ -647,6 +647,10 @@ async function _phmFragment(o){
   const vm=require('vm'),domkit=require('./ph-dom'),fx=require('./ph-mod-monitor-fixture');
   const bad=()=>Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
   const DATA=fx.dbData();
+  // Production Ops monitors new-style POs only (flow 2): the fixture rows are marked flow 2 so the fragments keep measuring real tiles and lists;
+  // o.legacy adds three older POs (no flow key) that must appear ONLY in the "not monitored" line
+  DATA.pos=DATA.pos.map(p=>Object.assign({flow:2},p));
+  if(o.legacy)DATA.pos=DATA.pos.concat([1,2,3].map(i=>({id:'PO-9'+i+'0',name:'Older PO '+i,code:'GOLD'+i,qty:100,poStatus:'in_production',currentStage:'cutting',ts:1})));
   DATA.pos=DATA.pos.map(p=>p.id==='PO-103'?Object.assign(p,{name:'A very long article name that has to wrap onto several lines instead of clipping or pushing the page sideways at any width at all'}):p);
   // two fabric passes for the Data health section (14 Oct 2026): one that points at no PO (free text), one with a master
   DATA.gatepasses=[{id:'GP-9001',gpType:'fabric',poId:'Sample',date:'2026-10-01',fabricType:'Jersey Heavy',fabricQty:33.9,fabricUnit:'kg',rollCodes:['R-1'],ts:2},{id:'GP-9002',gpType:'fabric',poId:'101',date:'2026-10-02',cutMaster:'Hassan',ts:1}];
@@ -688,6 +692,7 @@ async function _phmFragment(o){
     dom.click(tile.children[0]);
   }
   const canvas=dom.byClass(dom.main,'ph-canvas')[0];
+  if(o.needLegacyLine&&!/3 older POs are not monitored here/.test(domkit.toHtml(canvas)))throw new Error('fragment: the older-POs line is not on the Overview');
   const chrome=domkit.toHtml(dom.find('ph-tk-bar'))+domkit.toHtml(dom.find('ph-tk-rail'));
   const script='<script>(function(){var b=document.body,m=document.getElementById("main-content");b.classList.add("ph-fullscreen");'
     +'document.documentElement.classList.add("ph-fullscreen");m.classList.add("ph-takeover");m.style.padding="";m.style.overflow="visible";})();<\/script>';
@@ -4339,6 +4344,7 @@ const FRAGMENTS={
   "production ops — po detail QC reconciliation card (failed read)":()=>_phPoQcCardFragment({fail:true}),
   'production ops — monitor':()=>_phmFragment({tab:'monitor'}),
   'production ops — monitor: unavailable and no-data states':()=>_phmFragment({tab:'monitor',jobsFail:true,range:'today'}),
+  'production ops — overview: the "older POs are not monitored" line':()=>_phmFragment({tab:'overview',legacy:true,needLegacyLine:true}),
   'production ops — overview: restock card':()=>_phmFragment({tab:'overview',restock:JSON.stringify({day:'2026-10-13',n:9,critical:3,rows:[{code:'GST073',label:'Effortless Tee With A Very Long Article Name That Has To Wrap — Deep Blue Colourway',lo:528,hi:888,band:'critical'},{code:'GD007',label:'Denim',lo:24,hi:60,band:'act'},{code:'GHZ012',label:'Hoodie',lo:12,hi:36,band:'act'}]})}),
   'production ops — data entry list: Kashif\'s Overview':()=>_phEntryFragment({view:'overview'}),
   'production ops — data entry list: Kashif\'s Overview on a phone (buttons disabled, note shown)':()=>_phEntryFragment({view:'overview',phone:true}),

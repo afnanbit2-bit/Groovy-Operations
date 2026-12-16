@@ -148,14 +148,14 @@ function checks(S){
     const T=load(S,'afnan');holdPO204(T);T.ctx.__pos=FX;
     const m=T.R("phqModel(__pos,[],{now:Date.now(),settings:{},jobsLoaded:true})");
     o['6 queue: draft and in-progress flow:2 POs are in the "entry" lane (4), nowhere else']=m.lanes.entry.map(t=>t.id).sort().join()==='PO-201,PO-202,PO-203,PO-204'&&!m.lanes.reserved.some(t=>t.flow)&&!m.lanes.cutting.some(t=>t.flow);
-    o['6 queue: legacy reserved stays in Reserved and legacy cutting stays in Cutting']=m.lanes.reserved.map(t=>t.id).join()==='PO-101'&&m.lanes.cutting.map(t=>t.id).join()==='PO-102';
+    o['6 queue: legacy POs are NOT monitored (16 Dec 2026, new-style only): Reserved and Cutting lanes hold none of them, and they are counted for the "older POs" line']=m.lanes.reserved.length===0&&m.lanes.cutting.length===0&&m.legacy===FX.filter(p=>p.flow!==2&&p.poStatus!=='cancelled').length&&m.legacy>=2;
     o['6 queue: a live flow:2 PO is in its real stage lane (bundling)']=m.lanes.bundling.map(t=>t.id).join()==='PO-205';
     o['6 queue: the entry lane sorts overdue first']=m.lanes.entry[0].id==='PO-202'&&m.lanes.entry[0].entry.overdue===true;
     const strip=T.R("_phqPipelineStrip(phqModel(__pos,[],{now:Date.now(),settings:{},jobsLoaded:true}),false)");
     const chips=T.dom.all(strip,n=>/ph-chip/.test(n.className)).map(txt);
     o['6 queue: the header chip says "Data entry 4"']=chips.indexOf('Data entry 4')>-1;
-    o['6 queue: the Reserved chip no longer counts the flow:2 drafts (legacy reserved only: 1)']=chips.indexOf('Reserved 1')>-1;
-    o['6 queue: with no flow:2 PO the chips read as before (Data entry 0, Reserved = legacy count)']=(()=>{T.ctx.__leg=FX.filter(p=>p.flow!==2);const s2=T.R("_phqPipelineStrip(phqModel(__leg,[],{now:Date.now(),settings:{},jobsLoaded:true}),false)");const c=T.dom.all(s2,n=>/ph-chip/.test(n.className)).map(txt);return c.indexOf('Data entry 0')>-1&&c.indexOf('Reserved 1')>-1;})();
+    o['6 queue: the Reserved chip counts neither the flow:2 drafts nor the (unmonitored) legacy reserved PO']=chips.indexOf('Reserved 1')===-1;
+    o['6 queue: with no flow:2 PO the strip says "No new-style POs yet" (older POs are not monitored)']=(()=>{T.ctx.__leg=FX.filter(p=>p.flow!==2);const s2=T.R("_phqPipelineStrip(phqModel(__leg,[],{now:Date.now(),settings:{},jobsLoaded:true}),false)");const c=T.dom.all(s2,n=>/ph-chip/.test(n.className)).map(txt);return c.indexOf('No new-style POs yet')>-1&&c.indexOf('Reserved 1')===-1;})();
     // the board
     setPos(T,FX);T.ctx.__c=ctxOf(T,'afnan',true);T.R("poFlowIsPc=function(){return true;}");
     T.R("phqCanPlan=function(){return true;}");
@@ -243,7 +243,7 @@ module.exports=async function(){
   brk('manager line has Open buttons','cutting',"  box.appendChild(_phkBtn('ph-btn phk-btn',phI18nD('entry.open_queue')","  box.appendChild(_phkBtn('ph-btn phk-btn phk-entry-open',phI18nD('entry.open_queue')",['5 manager overview: it is read-only']);
   brk('entry lane dropped','queue',"tile.lane='entry';","",['6 queue: draft and in-progress','6 queue: the board draws','6 queue: an overdue tile']);
   brk('reserved chip still counts drafts','queue',"Math.max(0,p.counts.reserved-entryDrafts)","p.counts.reserved",['6 queue: the Reserved chip no longer']);
-  brk('data entry chip missing','queue',"strip.appendChild(chip('ph-chip-wait',phI18nD('queue.entry_n',{n:entryN})));","",['6 queue: the header chip','6 queue: with no flow:2 PO']);
+  brk('data entry chip missing','queue',"strip.appendChild(chip('ph-chip-wait',phI18nD('queue.entry_n',{n:entryN})));","",['6 queue: the header chip']);
   brk('lane not first','queue',"if(m.lanes.entry.length)board.appendChild(_phqLane(PHQ_ENTRY_LANE,m.lanes.entry,filtered.entry,ctx,manage,jobsOk,m,false));\n  PHQ_LANES.forEach(function(l){if(phqIsVisibleLane(l.id))board.appendChild(_phqLane(l,m.lanes[l.id],filtered[l.id],ctx,manage,jobsOk,m,false));});","PHQ_LANES.forEach(function(l){if(phqIsVisibleLane(l.id))board.appendChild(_phqLane(l,m.lanes[l.id],filtered[l.id],ctx,manage,jobsOk,m,false));});\n  if(m.lanes.entry.length)board.appendChild(_phqLane(PHQ_ENTRY_LANE,m.lanes.entry,filtered.entry,ctx,manage,jobsOk,m,false));",['6 queue: the board draws']);
   brk('entry tiles sort by plan only','queue',"if(a.entry&&b.entry&&a.entry.overdue!==b.entry.overdue)return a.entry.overdue?-1:1;","",['6 queue: the entry lane sorts overdue first']);
   brk('loading shown as none','cutting',"if(st.state==='loading'){const p=E('p','phk-muted',phI18nD('entry.loading'));p.setAttribute('role','status');sec.appendChild(p);return sec;}","",['7 states: while the POs load']);

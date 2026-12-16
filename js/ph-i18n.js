@@ -635,6 +635,11 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
    Urdu below was written by Claude; every row here is review:true. */
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
+  A('queue.no_pos_msg_new','The POs were read and there are no new-style POs to monitor yet (cancelled POs are not shown).','پی اوز پڑھے گئے اور نگرانی کے لیے ابھی کوئی نئے طرز کا پی او نہیں ہے (کینسل پی او نہیں دکھائے جاتے)۔');
+  A('queue.no_new_pos','No new-style POs yet','ابھی کوئی نئے طرز کا پی او نہیں');
+  A('legacy.line','{n} older POs are not monitored here (they pre-date the data-entry system). Open the PO Registry to see them.','{n} پرانے پی او یہاں مانیٹر نہیں ہوتے (یہ ڈیٹا انٹری سسٹم سے پہلے کے ہیں)۔ انہیں دیکھنے کے لیے پی او رجسٹری کھولیں۔');
+  A('legacy.line_one','1 older PO is not monitored here (it pre-dates the data-entry system). Open the PO Registry to see it.','1 پرانا پی او یہاں مانیٹر نہیں ہوتا (یہ ڈیٹا انٹری سسٹم سے پہلے کا ہے)۔ اسے دیکھنے کے لیے پی او رجسٹری کھولیں۔');
+  A('legacy.btn','Open the PO Registry','پی او رجسٹری کھولیں');
   A('shell.review_chip','اردو زیرِ نظرثانی','اردو زیرِ نظرثانی');
   A('shell.review_dismiss','Dismiss this notice','یہ نوٹس بند کریں');
   A('shell.review_note','Urdu wording not yet checked by an Urdu speaker','اردو الفاظ کو ابھی کسی اردو دان نے نہیں دیکھا');

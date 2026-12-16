@@ -189,7 +189,7 @@ function phChecks(src,tag){
   const gp=poId=>({id:'GP-1',gpType:'fabric',poId:poId,ts:NOW-DAY,cutMaster:'Hassan',totalWeight:10});
   const hpf=hp([FX.draft],[gp('PO-201')]),hpl=hp([FX.legacyRes],[gp('PO-301')]);
   o['health: a flow:2 draft with a fabric issue on file reads "entry started, not recorded: open data entry"']=hpf.length===1&&/entry started, not recorded: open data entry/.test(hpf[0]);
-  o['health: a legacy reserved PO with fabric issued keeps the old wording ("1 issue on file")']=hpl.length===1&&/ · reserved · 1 issue on file$/.test(hpl[0])&&!/entry started/.test(hpl[0]);
+  o['health: a legacy reserved PO with fabric issued is no longer checked at all (Production Ops monitors new-style POs only, 16 Dec 2026)']=hpl.length===0;
   return o;
 }
 

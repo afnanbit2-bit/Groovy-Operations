@@ -111,7 +111,8 @@ function phqModel(pos,jobs,o){
   const now=typeof x.now==='number'&&isFinite(x.now)?x.now:Date.now();
   const today=phDay(now);
   const S=typeof phSettings==='function'?phSettings(x.settings||{}):(x.settings||{});
-  const list=Array.isArray(pos)?pos:[];
+  const legacyN=phLegacyCount(pos);
+  const list=Array.isArray(pos)?phMonitoredRows(pos):[];
   const jobBy=Object.create(null);
   (Array.isArray(jobs)?jobs:[]).forEach(function(j){if(j&&j.fbKey)jobBy[j.fbKey]=j;});
   const pipeline=phPipeline(list);
@@ -138,7 +139,7 @@ function phqModel(pos,jobs,o){
   lanes.entry=[];
   tiles.forEach(function(t){(lanes[t.lane]||lanes.unknown).push(t);});
   Object.keys(lanes).forEach(function(k){lanes[k].sort(_phqTileCmp);});
-  return{tiles:tiles,pipeline:pipeline,cancelled:cancelled,lanes:lanes,today:today,settings:S,alloc:alloc};
+  return{legacy:legacyN,tiles:tiles,pipeline:pipeline,cancelled:cancelled,lanes:lanes,today:today,settings:S,alloc:alloc};
 }
 function _phqTileCmp(a,b){
   if(a.entry&&b.entry&&a.entry.overdue!==b.entry.overdue)return a.entry.overdue?-1:1;   // data-entry lane: overdue first, then the oldest
@@ -372,6 +373,7 @@ function _phqBoard(body,ctx,manage){
   if(!mastersG.ok)notes.appendChild(phEl('p','phq-note phq-warn',phI18nD('queue.masters_not_loaded')));
   if(!settingsInfo.known)notes.appendChild(phEl('p','phq-note',phI18nD('queue.settings_not_loaded')));
   if(notes.firstChild)body.appendChild(notes);
+  if(typeof phLegacyNote==='function'){const ln=phLegacyNote(m.legacy);if(ln)body.appendChild(ln);}   // older POs are not monitored: one honest line
   // 2. the pipeline strip (all POs, before any filter)
   body.appendChild(_phqPipelineStrip(m,loading));
   // 3. filters
@@ -387,7 +389,7 @@ function _phqPipelineStrip(m,loading){
   const p=m.pipeline;
   const strip=phEl('div','phq-strip');strip.setAttribute('role','group');strip.setAttribute('aria-label',phI18nAttr(phI18nD('queue.aria_pipeline')));
   const chip=function(cls,text,title){const c=phEl('span','ph-chip '+cls,text);if(title)c.setAttribute('title',phI18nAttr(title));return c;};
-  if(p.state!=='ok'){strip.appendChild(chip('ph-chip-wait',phI18nD('queue.no_pos_read')));return strip;}
+  if(p.state!=='ok'){strip.appendChild(chip('ph-chip-wait',phI18nD(typeof m.legacy==='number'&&m.legacy>0?'queue.no_new_pos':'queue.no_pos_read')));return strip;}
   strip.appendChild(chip('ph-chip-wait',phI18nD('queue.chip_afloat',{pos:p.afloat.pos,w:phI18nD(p.afloat.pos===1?'queue.w_po_one':'queue.w_po_many'),units:p.afloat.units.toLocaleString('en-US')}),phI18nD('queue.afloat_tip')));
   strip.appendChild(chip('ph-chip-wait',phI18nD('queue.chip_inprod',{pos:p.inProduction.pos,units:p.inProduction.units.toLocaleString('en-US')}),phI18nD('queue.in_production_tip')));
   const entryN=m.tiles.filter(function(t){return t.lane==='entry';}).length,entryDrafts=m.tiles.filter(function(t){return t.lane==='entry'&&t.entry&&t.entry.state==='draft';}).length;
@@ -461,7 +463,7 @@ function _phqPaintBoard(m,ctx,manage,jobsOk){
   PHQ_LANES.concat(PHQ_SIDE_LANES,[PHQ_ENTRY_LANE]).forEach(function(l){filtered[l.id]=phqFilterTiles(m.lanes[l.id],_phqF);shown+=filtered[l.id].length;});
   const cnt=_phqCountEl;
   if(cnt)phI18nSet(cnt,shown===total?phI18nD('queue.count_all',{n:total,w:phI18nD(total===1?'queue.w_po_one':'queue.w_po_many')}):phI18nD('queue.count_of',{shown:shown,total:total}));
-  if(!total){host.appendChild(_phqCard(phI18nD('queue.no_pos'),[phEl('p','ph-note',phI18nD('queue.no_pos_msg'))]));return;}
+  if(!total){host.appendChild(_phqCard(phI18nD('queue.no_pos'),[phEl('p','ph-note',phI18nD(typeof m.legacy==='number'&&m.legacy>0?'queue.no_pos_msg_new':'queue.no_pos_msg'))]));return;}
   const board=phEl('div','phq-board');board.setAttribute('role','list');board.setAttribute('aria-label',phI18nAttr(phI18nD('queue.released_by_stage')));
   if(m.lanes.entry.length)board.appendChild(_phqLane(PHQ_ENTRY_LANE,m.lanes.entry,filtered.entry,ctx,manage,jobsOk,m,false));
   PHQ_LANES.forEach(function(l){if(phqIsVisibleLane(l.id))board.appendChild(_phqLane(l,m.lanes[l.id],filtered[l.id],ctx,manage,jobsOk,m,false));});

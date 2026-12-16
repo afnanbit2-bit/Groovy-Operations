@@ -135,6 +135,21 @@ function phEl(tag,cls,text,kids){
   if(kids)for(let i=0;i<kids.length;i++)if(kids[i])n.appendChild(kids[i]);
   return n;
 }
+// Production Ops monitors new-style POs only (flow 2). ONE honest line for the older ones: how many (never when the PO read failed, never 0)
+// and a way to the PO Registry, which still lists them. n === null means the list was not read: no line.
+function phLegacyNote(n){
+  if(typeof n!=='number'||!(n>0))return null;
+  const w=phEl('div','ph-legacy-note');
+  w.setAttribute('data-ph-legacy',String(n));
+  w.appendChild(phEl('p','ph-note ph-legacy-text',n===1?phI18nD('legacy.line_one'):phI18nD('legacy.line',{n:n})));
+  const b=phEl('button','ph-btn ph-legacy-btn',phI18nD('legacy.btn'));b.setAttribute('type','button');
+  b.addEventListener('click',function(){
+    try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}
+    if(typeof showPage==='function')showPage('po-registry');
+  });
+  w.appendChild(b);
+  return w;
+}
 function phClear(n){while(n&&n.firstChild)n.removeChild(n.firstChild);return n;}
 function _phUiBtn(cls,text,onclick,attrs){
   const b=phEl('button',cls,text);b.setAttribute('type','button');
