@@ -36,6 +36,8 @@
      pbuyErpLists(purchases,nowMs)                     {todo,overdue,returns,problem}
      pbuyRecordProblems(input,ctx)                     [{code,text,what?}]
      pbuyBuildRecord(input,ctx)                        the document to create (exactly PBUY_CREATE_FIELDS) or null
+     pbuyBillData(recs)                                the data of the printed bill (print type 'employee-purchase-bill') from STORED purchase
+                                                       documents only (one, or several of one employee), or null; sums the stored line figures
 
    pbuyRecordProblems input: {employeeId, employee (the staff_directory data: name, active, grade, ...), ladder (hrm_discounts/current
    .ladder), variantId, product (the shopify_products data: sku, product_title, color, size, price), qty, date, note}; ctx: {nowMs}.
@@ -402,9 +404,49 @@ function pbuyBuildRecord(input,ctx){
     stockAtEntry:_pbuycIsInt(st.available)?st.available:null,snapshotDay:pbuyDayOk(st.day)?st.day:'',stockWarn:warn,note
   };
 }
+/* The data of the printed bill for one or more STORED purchase documents of ONE employee (a document or an array; each may carry its id as
+   _id or id). Nothing is looked up and no discount is worked out: every line figure is the stored one, and a line whose stored money does
+   not follow from unitPrice x qty and the stored percent (the same pbuyLine check the payslip uses) REFUSES the whole bill (null), as does
+   a missing id, a mixed employee, a mix of void and live purchases, or more than 40 lines. totals are the plain sums of the stored lines.
+   Shape: {billNumber,purchaseIds,billDate,employeeName,employeeCode (= the stored employeeId),grade,recordedBy,status,void:null|{by,at,reason},
+   items:[{articleName,sku,qty,unitPrice,discountPct,listTotal,discount,finalPrice}],totals:{listTotal,discount,finalPrice},note}. */
+function pbuyBillData(recs){
+  const list=Array.isArray(recs)?recs:[recs];
+  if(!list.length||list.length>40)return null;
+  const items=[],ids=[];
+  let tot={listTotal:0,discount:0,finalPrice:0};
+  const first=list[0];
+  if(!first||typeof first!=='object')return null;
+  const isVoid=first.status==='void';
+  for(let k=0;k<list.length;k++){
+    const p=list[k];
+    if(!p||typeof p!=='object')return null;
+    const id=_pbuycDocId(p);
+    if(!id||ids.indexOf(id)>=0)return null;
+    if(p.employeeId!==first.employeeId||typeof p.employeeId!=='string'||!p.employeeId)return null;
+    if((p.status==='void')!==isVoid)return null;
+    if(!_pbuycMoneyOk(p))return null;
+    ids.push(id);
+    items.push({articleName:_pbuycStr(p.articleName),sku:_pbuycStr(p.sku),qty:p.qty,unitPrice:p.unitPrice,discountPct:p.discountPct,
+      listTotal:p.listTotal,discount:p.discount,finalPrice:p.finalPrice});
+    tot={listTotal:tot.listTotal+p.listTotal,discount:tot.discount+p.discount,finalPrice:tot.finalPrice+p.finalPrice};
+  }
+  if(!Number.isSafeInteger(tot.listTotal)||!Number.isSafeInteger(tot.finalPrice))return null;
+  const notes=[];list.forEach(p=>{const n=_pbuycStr(p.note).trim();if(n&&notes.indexOf(n)<0)notes.push(n);});
+  let v=null;
+  if(isVoid){
+    const at=_pbuycMs(first.voidedAt);
+    v={by:_pbuycStr(first.voidedByName)||_pbuycStr(first.voidedBy),at:at===null?0:at,reason:_pbuycStr(first.voidReason)};
+  }
+  return{
+    billNumber:ids[0],purchaseIds:ids,billDate:_pbuycStr(first.date),employeeName:_pbuycStr(first.employeeName),employeeCode:first.employeeId,
+    grade:_pbuycStr(first.grade),recordedBy:_pbuycStr(first.enteredByName)||_pbuycStr(first.enteredBy),status:_pbuycStr(first.status),
+    void:v,items,totals:tot,note:notes.join(' | ')
+  };
+}
 
 if(typeof module!=='undefined'&&module.exports){
   module.exports={PBUY_QTY_MAX,PBUY_BACKDATE_DAYS,PBUY_SNAP_STALE_H,PBUY_ERP_OVERDUE_MS,PBUY_MAX_ITEMS_PER_SLIP,PBUY_NOTE_MAX,PBUY_NAME_MAX,
     PBUY_GRADES,PBUY_STOCK_WARNS,PBUY_CREATE_FIELDS,pbuyLine,pbuyDiscountPct,pbuyPricing,pbuyArticleName,pbuyDayOk,pbuyAddDays,pbuySnapDay,
-    pbuyStock,pbuySearch,pbuySlipItems,pbuySlipCredits,pbuyTooMany,pbuyCapLines,pbuyOpenLines,pbuyWaitingText,pbuyPurchasesDue,pbuyErpLists,pbuyRecordProblems,pbuyBuildRecord};
+    pbuyStock,pbuySearch,pbuySlipItems,pbuySlipCredits,pbuyTooMany,pbuyCapLines,pbuyOpenLines,pbuyWaitingText,pbuyPurchasesDue,pbuyErpLists,pbuyRecordProblems,pbuyBuildRecord,pbuyBillData};
 }
