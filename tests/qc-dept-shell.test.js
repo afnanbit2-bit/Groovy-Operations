@@ -218,7 +218,7 @@ module.exports=async function(){
     s.eq('a PO not started offers Start receiving',btnText(p,'PO-368'),'Start receiving');
     s.eq('a PO receiving offers Open',btnText(p,'PO-367'),'Open');
     s.eq('a closed PO offers View',btnText(p,'PO-360'),'View');
-    s.ok('a ready PO offers Open (closing is the next phase), never a Close button',btnText(p,'PO-366')==='Open'&&p.button('Close PO').length===0);
+    s.ok('a ready PO offers Close PO to Faizan (phase 3: it opens the close dialog); Open stays for receiving rows',btnText(p,'PO-366')==='Close PO'&&p.button('Close PO').length>=1);
     s.ok('the tab badge counts the open ones (6)',/Live POs6/.test(p.text(p.ctx.document.getElementById('qcd-tabs'))));
     s.ok('the PO-366 chip text is on the row, with a glyph',/✓ Within tolerance: 69 of 70/.test(p.text(p.dom.all(p.dom.body,n=>n.getAttribute('data-po')==='PO-366')[0])));
     // search through the real input
@@ -236,7 +236,7 @@ module.exports=async function(){
     await settle(()=>p.calls.start.length>0);
     await new Promise(r=>setTimeout(r,60));
     s.eq('Start receiving calls the Phase 1 writer once for that PO (a second press while it runs does nothing)',J(p.calls.start),J(['PO-368']));
-    s.ok('then it opens the detail placeholder',p.R('_qcd.detail')==='PO-368'&&/Receiving screen arrives in the next phase/.test(p.text(p.ctx.document.getElementById('qcd-host'))));
+    s.ok('then it opens the PO\'s receiving screen (phase 3; tests/qc-dept-receiving.test.js drives it)',p.R('_qcd.detail')==='PO-368'&&/Back to Live POs/.test(p.text(p.ctx.document.getElementById('qcd-host'))));
     p.R('qcdBack()');
     s.ok('Back returns to the list',p.R('_qcd.detail')===''&&p.ctx.document.getElementById('qcd-list'));
     s.eq('no Firestore write came from the page itself',J(p.st.log.writes),'[]');
@@ -330,7 +330,8 @@ module.exports=async function(){
     brk('haris may receive','haris:  Object.freeze({tabs:Object.freeze([\'disposition\',\'live\']),                            receive:false','haris:  Object.freeze({tabs:Object.freeze([\'disposition\',\'live\']),                            receive:true',bad=>{const ctx=harness.loadApp({files:[],globals:{currentPage:'dashboard'}}).ctx;vm.runInContext(bad,ctx);return vm.runInContext('qcdCan("receive","haris")',ctx)===false;});
     brk('faizan may record a disposition','receive:true, dispRecord:false','receive:true, dispRecord:true',bad=>{const ctx=harness.loadApp({files:[],globals:{currentPage:'dashboard'}}).ctx;vm.runInContext(bad,ctx);return vm.runInContext('qcdCan("disposition-record","faizan")',ctx)===false;});
     {
-      const bad=src.replace("if(!qcdCan('receive'))return{ok:false,code:'forbidden'};","");
+      const bad=src.replace("async function qcdStart(poId,btn){\n  if(!qcdCan('receive'))return{ok:false,code:'forbidden'};","async function qcdStart(poId,btn){\n");
+      if(bad===src)throw new Error('break target missing: qcdStart receive check');
       const p=loadPage(U.haris,{src:bad,start:async()=>({ok:true})});
       const r=await p.R('qcdStart("PO-368")');
       s.ok('break "no receive check in qcdStart" makes the viewer\'s start reach the writer',p.calls.start.length===1);

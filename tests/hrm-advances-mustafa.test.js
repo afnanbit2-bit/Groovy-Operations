@@ -40,6 +40,15 @@ function rig(sess){
     setDoc:async(r,p)=>{rec.direct.push({op:'set',col:r.col,id:r.id,data:p});},
     addDoc:async(r,p)=>{rec.direct.push({op:'add',data:p});return{id:'x'};},
     deleteDoc:async()=>{rec.direct.push({op:'delete'});},
+    // advApprove is one transaction now (16 Dec 2026 audit fix): a minimal one over the same arrays; its writes are recorded like updateDoc's
+    runTransaction:async(db,fn)=>{
+      const buf=[];
+      const tx={
+        get:async r=>{const arr=r.col==='advance_requests'?advances:employees;const d=arr.find(x=>x._id===r.id);return{exists:()=>!!d,data:()=>d?JSON.parse(JSON.stringify(d)):undefined};},
+        update(r,p){buf.push({op:'update',col:r.col,id:r.id,data:p});return tx;}
+      };
+      const res=await fn(tx);buf.forEach(w=>rec.direct.push(w));return res;
+    },
     prompt:(m)=>/payment method/i.test(String(m))?'cash':'a real reason',storeNotifications:[]
   };
   const app=loadApp({files:['js/hrm.js'],session:sess,currentPage:'hrm-advances',globals});

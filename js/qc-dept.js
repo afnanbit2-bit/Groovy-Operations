@@ -213,7 +213,7 @@ function qcdPaintBody(){
   if(!host)return;
   const a=qcdAccess();
   if(!a||a.tabs.indexOf(_qcd.tab)<0){while(host.firstChild)host.removeChild(host.firstChild);return;}
-  if(_qcd.detail){_qcdPaintDetail(host);return;}
+  if(_qcd.detail){_qcdKickDetail(_qcd.detail);_qcdPaintDetail(host);return;}
   const tab=_qcd.tab;
   if(tab==='live'){_qcdPaintLive(host);return;}
   // hosted classic screens
@@ -239,29 +239,542 @@ function qcdPaintBody(){
   }else paint();
 }
 
-/* ── detail placeholder (Phase 3 fills it) ───────────────────────────── */
-function qcdOpenPO(id){
+/* ── opening and leaving the detail ──────────────────────────────────── */
+function qcdOpenPO(id,opts){
   if(!QCD_PO_RE.test(String(id))||!qcdCan('tab:live'))return false;
-  _qcd.tab='live';_qcd.detail=id;
+  _qcd.tab='live';_qcd.detail=id;_qcdUi.sheet=null;_qcdUi.dlg=opts&&opts.close&&qcdCan('receive')?{kind:'close',reason:'',cause:'',msg:''}:null;
   _qcdSetHash('#qc/'+id);
   qcdPaintTabs();qcdPaintBody();
   return true;
 }
 function qcdBack(){
-  _qcd.detail='';_qcdSetHash('');
+  _qcd.detail='';_qcdUi.sheet=null;_qcdUi.dlg=null;_qcdSetHash('');
   qcdPaintTabs();qcdPaintBody();
 }
+/* ── Phase 3 (16 Dec 2026): the RECEIVING screen and the CLOSE flow (#qc/PO-nnn) ──────────────────────────────────────────────────
+   Every write is a Phase 1 writer (js/ph-qc-write.js): phQcStartReceiving, phQcAddLot (lots may carry bundles), phQcVoidLot, phQcClose,
+   phQcReopen. This file decides nothing the core decides: the tolerance is phQcTolerance, the verdict and the phase come from
+   phQcReconcile; here they are only shown. WHO: receive / void / close-ready = qcdCan('receive') (owners, Mustafa, Faizan); close SHORT
+   = a manager (phCanManage: afnan, ammar, mustafa); reopen = an owner (phIsOwner: afnan, ammar). Haris and any view-only account get a
+   read-only screen with no button that writes. */
+const QCD_CLOSE_CAUSE_LABELS=Object.freeze({cutting_miscount:'Cutting miscount',lost_in_line:'Lost in the line',damaged_before_qc:'Damaged before QC',other:'Other'});
+let _qcdUi={sheet:null,dlg:null};
+
+function _qcdUser(){return _qcdWho();}
+function _qcdIsManager(){return typeof phCanManage==='function'&&phCanManage(_qcdUser())===true;}
+function _qcdIsOwner(){return typeof phIsOwner==='function'&&phIsOwner(_qcdUser())===true;}
+function _qcdSizeOrder(keys){
+  try{if(typeof phQcSizeOrder==='function')return phQcSizeOrder(null,keys);}catch(e){}
+  return keys.slice().sort();
+}
+function _qcdDay(s){
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||''));
+  if(!m)return'';
+  const mon=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2]-1];
+  return mon?(+m[3])+' '+mon:'';
+}
+// PKT clock text of a millisecond stamp: "16 Dec 10:42"
+function _qcdStamp(ms){
+  if(typeof ms!=='number'||!isFinite(ms))return'';
+  const d=new Date(ms+5*3600000),p=function(n){return(n<10?'0':'')+n;};
+  return d.getUTCDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]+' '+p(d.getUTCHours())+':'+p(d.getUTCMinutes());
+}
+function _qcdClock(ms){
+  if(typeof ms!=='number'||!isFinite(ms))return'';
+  const d=new Date(ms+5*3600000),p=function(n){return(n<10?'0':'')+n;};
+  return p(d.getUTCHours())+':'+p(d.getUTCMinutes());
+}
+
+/* the pure model of the per-bundle table. bundles = the PO's bundle documents (units, size, bundleNumber), lots = po_qc_lots rows
+   (live and void). -> {rows:[{id,size,exp,recv,gap,status}], loose, looseLots, unknown} */
+function qcdBundleTable(bundles,lots){
+  const got=Object.create(null);let loose=0,looseLots=0;
+  (Array.isArray(lots)?lots:[]).forEach(function(l){
+    if(!l||l.status!=='live')return;
+    if(Array.isArray(l.bundles)&&l.bundles.length){
+      l.bundles.forEach(function(b){if(b&&b.id!==undefined&&b.id!==null){const k=String(b.id);got[k]=(got[k]||0)+_qcdNum(b.qty);}});
+    }else{loose+=_qcdNum(l.total);looseLots++;}
+  });
+  const seen=Object.create(null);
+  const rows=(Array.isArray(bundles)?bundles:[]).map(function(b){
+    if(!b)return null;
+    const id=String(b.bundleNumber!==undefined&&b.bundleNumber!==null?b.bundleNumber:(b.bundleId!==undefined?b.bundleId:b.fbKey||''));
+    const exp=_qcdNum(b.units),recv=got[id]||0;
+    seen[id]=true;
+    let status;
+    if(recv===0)status={tone:'wait',glyph:'○',text:'Not received yet'};
+    else if(recv===exp)status={tone:'ok',glyph:'✓',text:'Received'};
+    else if(recv<exp)status={tone:'warn',glyph:'▲',text:(exp-recv)+' short'};
+    else status={tone:'warn',glyph:'▲',text:(recv-exp)+' over'};
+    return{id:id,size:String(b.size||''),exp:exp,recv:recv,gap:recv-exp,status:status};
+  }).filter(Boolean).sort(function(a,b){const x=+a.id,y=+b.id;return isFinite(x)&&isFinite(y)&&x!==y?x-y:(a.id<b.id?-1:a.id>b.id?1:0);});
+  const unknown=Object.keys(got).filter(function(k){return!seen[k];});
+  return{rows:rows,loose:loose,looseLots:looseLots,unknown:unknown};
+}
+// the numbers of the close dialogs: {total, tol:{pieces,exact}, recv, missing, over, readyFrom}
+function qcdCloseMath(rc){
+  if(!rc||!rc.ok||!rc.verdict||!rc.verdict.total)return null;
+  const t=rc.verdict.total,tol=typeof phQcTolerance==='function'?phQcTolerance(t.cut,rc.tolBasis==='total'&&typeof rc.verdict.tolPct==='number'?rc.verdict.tolPct:undefined):{pieces:t.allow,exact:t.allow===0};
+  return{total:t.cut,recv:t.recv,tol:tol,allow:t.allow,missing:Math.max(0,t.cut-t.recv),over:Math.max(0,t.recv-t.cut),readyFrom:t.cut-t.allow,state:t.state,phase:rc.phase,
+    pct:rc.tolBasis==='total'&&typeof rc.verdict.tolPct==='number'?rc.verdict.tolPct:2,totalBasis:rc.tolBasis==='total'};
+}
+// What the close button does for this person on this PO: {kind:'none'|'ready'|'short'|'blocked', why}
+function qcdClosePlan(rc,u){
+  const a=qcdAccess(u);
+  if(!a||!a.receive)return{kind:'none',why:'View only.'};
+  if(!rc||!rc.ok)return{kind:'none',why:'The reconciliation could not be read.'};
+  if(rc.phase==='closed')return{kind:'none',why:'Already closed.'};
+  if(rc.phase==='awaiting_qc'||rc.phase==='awaiting_cut')return{kind:'none',why:'Nothing has been received yet.'};
+  if(rc.phase==='ready')return{kind:'ready',why:''};
+  const mgr=typeof phCanManage==='function'&&phCanManage(_qcdWho(u))===true;
+  return mgr?{kind:'short',why:''}:{kind:'blocked',why:'Close short: ask an owner or Mustafa'};
+}
+
+/* ── loading the detail's data ── */
+function _qcdPoOf(id){
+  const rows=_qcd.pos&&Array.isArray(_qcd.pos.rows)?_qcd.pos.rows:null;
+  if(!rows)return null;
+  return rows.filter(function(p){return p&&(p.fbKey===id||p.id===id);})[0]||null;
+}
+function _qcdBundlesState(id){
+  if(typeof _phqcBundles==='undefined'||typeof phqcLoadBundles!=='function')return{state:'error',rows:null,err:{message:'the bundle reader did not load'}};
+  return _phqcBundles[id]||null;
+}
+function _qcdKickDetail(id){
+  _qcdKick(false);
+  if(typeof phqcLoadBundles==='function'){
+    const cur=_qcdBundlesState(id);
+    if(!cur)phqcLoadBundles(id).then(function(){_qcdRepaintDetail();});
+  }
+}
+function _qcdRepaintDetail(){
+  if(currentPage!=='qc-dept'||!_qcd.detail||!_qcdHostEl())return;
+  _qcdPaintDetail(_qcdHostEl());
+}
+function qcdDetailRetry(){
+  if(typeof _phqcBundles!=='undefined')delete _phqcBundles[_qcd.detail];
+  _qcdKick(true);_qcdKickDetail(_qcd.detail);_qcdRepaintDetail();
+}
+// everything the screen shows, or {err}. pure over the loaded state.
+function _qcdDetailData(id){
+  const p=_qcd.pos;
+  if(!p||(p.state==='error'&&!Array.isArray(p.rows)))return{err:'Could not read pos: '+((p&&p.err&&p.err.message)||'unknown')+'. This PO is not shown.'};
+  if(!Array.isArray(p.rows))return{loading:true};
+  const rc=_qcdStage('recon'),lt=_qcdStage('lots');
+  if(rc.state==='error'||lt.state==='error')return{err:(rc.state==='error'?(rc.text||'po_qc_recon could not be read'):(lt.text||'po_qc_lots could not be read'))+'. Received figures are not shown as zero: they are unread.'};
+  if(!rc.ok||!lt.ok)return{loading:true};
+  const po=_qcdPoOf(id);
+  if(!po)return{err:'PO '+id+' was not found among the POs read.'};
+  if(po.flow!==2)return{err:'PO '+id+' is not a new-style PO; the QC Department handles new-style POs only.'};
+  const recon=typeof phQcReconOf==='function'?phQcReconOf(id):null;
+  const lots=typeof phQcLotsOf==='function'?phQcLotsOf(id):null;
+  if(!Array.isArray(lots))return{loading:true};
+  const rec=typeof phQcReconcile==='function'?phQcReconcile(po,recon,lots):{ok:false,why:'the QC core did not load'};
+  return{po:po,recon:recon,lots:lots,rc:rec,bundles:_qcdBundlesState(id)};
+}
+
+/* ── the screen ── */
 function _qcdPaintDetail(host){
   while(host.firstChild)host.removeChild(host.firstChild);
+  const id=_qcd.detail,a=qcdAccess();
   const back=_qcdEl('button','qcd-btn','← Back to Live POs');back.type='button';
   back.addEventListener('click',qcdBack);
   host.appendChild(back);
-  const card=_qcdEl('div','qcd-card qcd-detail');
-  card.appendChild(_qcdEl('div','qcd-d-title',_qcd.detail));
-  const row=(_qcd.rows||[]).filter(function(r){return r.id===_qcd.detail;})[0];
-  if(row)card.appendChild(_qcdEl('div','qcd-d-sub',[row.code,row.name].filter(Boolean).join(' — ')+' · cut '+row.cut+' · received '+row.recv));
-  card.appendChild(_qcdEl('p','qcd-note','Receiving screen arrives in the next phase.'));
-  host.appendChild(card);
+  const d=_qcdDetailData(id);
+  if(d.err){host.appendChild(_qcdBanner('err',d.err,true));return;}
+  if(d.loading){host.appendChild(_qcdEl('div','qcd-note','Reading '+id+', its QC lots and bundles…'));return;}
+  const po=d.po,rc=d.rc,canRecv=!!(a&&a.receive);
+  const wrap=_qcdEl('div','qcd-rcv');wrap.setAttribute('data-qcd-detail',id);
+  const left=_qcdEl('div','qcd-rcv-l'),right=_qcdEl('div','qcd-rcv-r');
+  // header card: printed cut data, start receiving
+  const head=_qcdEl('div','qcd-card qcd-detail');
+  const top=_qcdEl('div','qcd-d-top');
+  const tl=_qcdEl('div');
+  tl.appendChild(_qcdEl('div','qcd-d-title',id+' · '+(po.name||po.code||'')));
+  tl.appendChild(_qcdEl('div','qcd-d-sub','Printed cut data (read only, from the PO)'));
+  top.appendChild(tl);
+  const started=typeof po.qcStartedAt==='number';
+  const closed=rc.ok&&rc.phase==='closed';
+  const chip=_qcdEl('span','qcd-chip '+(closed?'qcd-t-ok':started?'qcd-t-recv':'qcd-t-wait'));
+  chip.appendChild(_qcdEl('span','qcd-g',closed?'✓':started?'●':'○'));
+  chip.appendChild(document.createTextNode(' '+(closed?'Closed':started?'In QC since '+_qcdStamp(po.qcStartedAt):'Not started')));
+  top.appendChild(chip);
+  head.appendChild(top);
+  const facts=_qcdEl('div','qcd-facts');
+  const cutMap=po.cutQty&&typeof po.cutQty==='object'?po.cutQty:{};
+  const ks=_qcdSizeOrder(Object.keys(cutMap).filter(function(k){return _qcdNum(cutMap[k])>0;}));
+  const cutTotal=ks.reduce(function(s,k){return s+_qcdNum(cutMap[k]);},0);
+  const fact=function(l,v){const f=_qcdEl('div','qcd-fact');f.appendChild(_qcdEl('span','qcd-lab',l));f.appendChild(_qcdEl('b','',v));facts.appendChild(f);};
+  fact('Cut by size',ks.length?ks.map(function(k){return k+' '+_qcdNum(cutMap[k]);}).join(' · ')+' = '+cutTotal:'not recorded');
+  fact('Cutting master / date',[po.cutMaster||(po.cutEntry&&po.cutEntry.master)||'',_qcdDay(po.cutDate)].filter(Boolean).join(' · ')||'not recorded');
+  fact('Gate pass',(po.cutEntry&&po.cutEntry.passId)||'not recorded');
+  head.appendChild(facts);
+  const bar=_qcdEl('div','qcd-d-actions');
+  if(canRecv&&!closed){
+    if(started){const s=_qcdEl('span','qcd-stamp','Start receiving (done '+_qcdClock(po.qcStartedAt)+')');bar.appendChild(s);}
+    else{
+      const sb=_qcdEl('button','qcd-btn qcd-primary','Start receiving');sb.type='button';
+      sb.addEventListener('click',function(){qcdStart(id,sb);});bar.appendChild(sb);
+    }
+    const rb=_qcdEl('button','qcd-btn'+(started?' qcd-primary':''),'Receive pieces');rb.type='button';rb.setAttribute('data-qcd-act','receive');
+    rb.addEventListener('click',function(){qcdSheetOpen('');});bar.appendChild(rb);
+  }else if(!canRecv)bar.appendChild(_qcdEl('span','qcd-note','○ View only: you cannot receive, void or close.'));
+  if(_qcdIsOwner()&&closed){
+    const ro=_qcdEl('button','qcd-btn','Reopen');ro.type='button';ro.setAttribute('data-qcd-act','reopen');
+    ro.addEventListener('click',function(){qcdDlgOpen({kind:'reopen'});});bar.appendChild(ro);
+  }
+  head.appendChild(bar);
+  left.appendChild(head);
+  // receive sheet (inline on a desktop, bottom sheet on a phone)
+  if(_qcdUi.sheet&&canRecv&&!closed)left.appendChild(_qcdSheetEl(d));
+  // the bundle table
+  left.appendChild(_qcdBundleCard(d));
+  // right: running total + receipts
+  right.appendChild(_qcdTotalCard(d));
+  right.appendChild(_qcdLotsCard(d));
+  wrap.appendChild(left);wrap.appendChild(right);
+  host.appendChild(wrap);
+  if(_qcdUi.dlg)host.appendChild(_qcdDlgEl(d));
+}
+function _qcdBundleCard(d){
+  const card=_qcdEl('div','qcd-card qcd-btable');
+  const b=d.bundles,closed=d.rc.ok&&d.rc.phase==='closed',canRecv=!!(qcdAccess()||{}).receive;
+  if(!b||b.state==='loading'){card.appendChild(_qcdEl('div','qcd-note','Reading the bundles of this PO…'));return card;}
+  if(b.state==='error'){card.appendChild(_qcdBanner('err','Could not read the bundles of '+_qcd.detail+' (bundles): '+((b.err&&(b.err.message||b.err.code))||'unknown')+'. Receipts can still be entered by size.',true));return card;}
+  const t=qcdBundleTable(b.rows,d.lots);
+  if(!t.rows.length){card.appendChild(_qcdEl('div','qcd-note','No bundles are on file for this PO. Receive by size.'));}
+  else{
+    const tb=_qcdEl('table','qcd-tbl');
+    const hd=_qcdEl('tr');['Bundle','Size','Expected','Received','Status',''].forEach(function(h){hd.appendChild(_qcdEl('th','',h));});
+    const th=_qcdEl('thead');th.appendChild(hd);tb.appendChild(th);
+    const tbody=_qcdEl('tbody');
+    t.rows.forEach(function(r){
+      const tr=_qcdEl('tr');tr.setAttribute('data-bundle',r.id);
+      tr.appendChild(_qcdEl('td','qcd-bid','#'+r.id));tr.appendChild(_qcdEl('td','',r.size));
+      tr.appendChild(_qcdEl('td','',r.exp));tr.appendChild(_qcdEl('td','',r.recv));
+      const st=_qcdEl('td');const c=_qcdEl('span','qcd-chip qcd-t-'+r.status.tone);c.appendChild(_qcdEl('span','qcd-g',r.status.glyph));c.appendChild(document.createTextNode(' '+r.status.text));st.appendChild(c);tr.appendChild(st);
+      const ac=_qcdEl('td','qcd-tdact');
+      if(canRecv&&!closed){const rb=_qcdEl('button','qcd-btn qcd-sm','Receive');rb.type='button';rb.addEventListener('click',function(){qcdSheetOpen(r.id);});ac.appendChild(rb);}
+      tr.appendChild(ac);tbody.appendChild(tr);
+    });
+    tb.appendChild(tbody);
+    const sc=_qcdEl('div','qcd-tscroll');sc.appendChild(tb);card.appendChild(sc);
+  }
+  if(t.loose>0)card.appendChild(_qcdEl('div','qcd-note',t.loose+' pcs in '+t.looseLots+' receipt'+(t.looseLots===1?'':'s')+' were entered by size, without a bundle number.'));
+  if(t.unknown.length)card.appendChild(_qcdEl('div','qcd-note','Receipts name bundle'+(t.unknown.length===1?'':'s')+' not on this PO: '+t.unknown.map(function(x){return'#'+x;}).join(', ')+'.'));
+  return card;
+}
+function _qcdTotalCard(d){
+  const card=_qcdEl('div','qcd-card qcd-tot');
+  const rc=d.rc,a=qcdAccess(),u=_qcdUser();
+  card.appendChild(_qcdEl('div','qcd-lab','Running total'));
+  if(!rc.ok){card.appendChild(_qcdBanner('err','The reconciliation cannot be judged: '+(rc.why||'unknown'),false));return card;}
+  const m=qcdCloseMath(rc);
+  card.appendChild(_qcdEl('div','qcd-big',m.recv+' of '+m.total+' received'));
+  const bar=_qcdEl('div','qcd-bar');const fill=_qcdEl('i');fill.style.width=Math.min(100,m.total>0?Math.floor(m.recv*100/m.total):0)+'%';bar.appendChild(fill);card.appendChild(bar);
+  const box=_qcdEl('div','qcd-mathbox');
+  const row=function(l,v){const r=_qcdEl('div','qcd-mrow');r.appendChild(_qcdEl('span','',l));r.appendChild(_qcdEl('b','',v));box.appendChild(r);};
+  row('PO total',m.total+' pcs');
+  row(m.tol.exact?'Tolerance (under 40 units: exact match)':'Tolerance ('+m.pct+'%)',m.tol.exact?'none':m.allow+(m.allow===1?' pc':' pcs'));
+  row('Ready from',m.readyFrom+' pcs');
+  card.appendChild(box);
+  const chips=_qcdEl('div','qcd-chips');
+  const ch=function(tone,glyph,text){const c=_qcdEl('span','qcd-chip qcd-t-'+tone);c.appendChild(_qcdEl('span','qcd-g',glyph));c.appendChild(document.createTextNode(' '+text));chips.appendChild(c);};
+  if(rc.phase==='closed')ch('ok','✓','Closed');
+  else if(rc.phase==='awaiting_qc')ch('wait','○','Nothing received yet');
+  else if(rc.phase==='ready')ch('ok','✓',m.state==='exact'?'Exact match: can close as Ready':m.state==='over'?'Over by '+m.over+' (inside the allowance): can close as Ready':'Within tolerance: can close as Ready');
+  else ch('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance: short by '+m.missing+' (limit '+m.allow+')');
+  const v=rc.verdict;
+  (v.order||[]).forEach(function(k){const s=v.sizes[k];if(s&&s.diff!==0&&m.totalBasis&&rc.phase!=='awaiting_qc')ch('warn','▲','Size '+k+': '+s.recv+' of '+s.cut+' (flagged, does not block)');});
+  card.appendChild(chips);
+  const plan=qcdClosePlan(rc,u);
+  if(plan.kind!=='none'||(a&&a.receive&&rc.phase!=='closed')){
+    const b=_qcdEl('button','qcd-btn qcd-primary qcd-closebtn',plan.kind==='ready'?'Close PO as Ready':plan.kind==='short'?'Close PO short':plan.kind==='blocked'?'Close PO':'Close PO');
+    b.type='button';b.setAttribute('data-qcd-act','close');
+    if(plan.kind==='none'){b.disabled=true;b.title=plan.why;card.appendChild(b);card.appendChild(_qcdEl('div','qcd-note',plan.why));}
+    else{b.addEventListener('click',function(){qcdDlgOpen({kind:'close'});});card.appendChild(b);}
+  }
+  return card;
+}
+function _qcdCanVoid(l,now){
+  const a=qcdAccess();
+  if(!a||!a.receive||l.status!=='live')return false;
+  if(_qcdIsManager())return true;
+  const win=typeof PHQC_VOID_WINDOW_MS==='number'?PHQC_VOID_WINDOW_MS:86400000;
+  return l.by===_qcdUser()&&now-(typeof l.at==='number'?l.at:0)<=win;
+}
+function _qcdLotsCard(d){
+  const card=_qcdEl('div','qcd-card qcd-lots');
+  card.appendChild(_qcdEl('div','qcd-lab qcd-lh','Receipts (lots)'));
+  const closed=d.rc.ok&&d.rc.phase==='closed';
+  if(!d.lots.length){card.appendChild(_qcdEl('div','qcd-note','Nothing has been received yet.'));return card;}
+  const tb=_qcdEl('table','qcd-tbl');
+  const hd=_qcdEl('tr');['Time','Bundle','Pcs','By',''].forEach(function(h){hd.appendChild(_qcdEl('th','',h));});
+  const th=_qcdEl('thead');th.appendChild(hd);tb.appendChild(th);
+  const tbody=_qcdEl('tbody');const now=Date.now();
+  d.lots.slice().sort(function(a,b){return(a.at||0)-(b.at||0);}).forEach(function(l){
+    const tr=_qcdEl('tr','qcd-lot'+(l.status==='void'?' qcd-void':''));tr.setAttribute('data-lot',l.id||l.fbKey||'');
+    tr.appendChild(_qcdEl('td','',_qcdClock(l.at)));
+    const bl=Array.isArray(l.bundles)&&l.bundles.length?l.bundles.map(function(b){return'#'+b.id;}).join(', '):Object.keys(l.sizes||{}).map(function(k){return k+' '+l.sizes[k];}).join(' · ');
+    tr.appendChild(_qcdEl('td','',bl||'—'));tr.appendChild(_qcdEl('td','',_qcdNum(l.total)));
+    tr.appendChild(_qcdEl('td','',l.byName||l.by||''));
+    const ac=_qcdEl('td','qcd-tdact');
+    if(l.status==='void'){const v=_qcdEl('span','qcd-note','Void: '+(l.voidReason||''));ac.appendChild(v);}
+    else if(!closed&&_qcdCanVoid(l,now)){const vb=_qcdEl('button','qcd-btn qcd-sm qcd-danger','Void');vb.type='button';vb.addEventListener('click',function(){qcdDlgOpen({kind:'void',lotId:l.id||l.fbKey});});ac.appendChild(vb);}
+    tr.appendChild(ac);tbody.appendChild(tr);
+  });
+  tb.appendChild(tbody);
+  const sc=_qcdEl('div','qcd-tscroll');sc.appendChild(tb);card.appendChild(sc);
+  card.appendChild(_qcdEl('div','qcd-note','A void keeps the lot on file struck through, with who and why.'));
+  return card;
+}
+
+/* ── the Receive sheet ── */
+function qcdSheetOpen(bundleId){
+  if(!qcdCan('receive'))return false;
+  const d=_qcdDetailData(_qcd.detail);
+  if(!d||!d.po)return false;
+  const b=d.bundles&&d.bundles.state==='ok'?qcdBundleTable(d.bundles.rows,d.lots).rows:[];
+  const row=bundleId?b.filter(function(r){return r.id===String(bundleId);})[0]:null;
+  _qcdUi.dlg=null;
+  _qcdUi.sheet={bundle:row?row.id:'',size:row?row.size:'',pcs:row&&row.exp-row.recv>0?String(row.exp-row.recv):'',note:'',msg:''};
+  _qcdRepaintDetail();
+  return true;
+}
+function qcdSheetClose(){_qcdUi.sheet=null;_qcdRepaintDetail();}
+function _qcdSheetEl(d){
+  const S=_qcdUi.sheet;
+  const back=_qcdEl('div','qcd-sheetwrap');
+  const sh=_qcdEl('div','qcd-sheet');sh.setAttribute('role','dialog');sh.setAttribute('aria-label','Receive pieces');sh.id='qcd-sheet';
+  sh.appendChild(_qcdEl('div','qcd-sh-title','Receive pieces'));
+  const bt=d.bundles&&d.bundles.state==='ok'?qcdBundleTable(d.bundles.rows,d.lots).rows:[];
+  const f1=_qcdEl('label','qcd-fld');f1.appendChild(_qcdEl('span','qcd-lab','Bundle'));
+  const sel=_qcdEl('select','qcd-in');sel.id='qcd-rs-bundle';
+  const o0=_qcdEl('option','',bt.length?'No bundle number (by size)':'By size');o0.value='';sel.appendChild(o0);
+  bt.forEach(function(r){const o=_qcdEl('option','','#'+r.id+' · '+r.size+' · expected '+r.exp+(r.recv?' (received '+r.recv+')':''));o.value=r.id;if(r.id===S.bundle)o.selected=true;sel.appendChild(o);});
+  f1.appendChild(sel);sh.appendChild(f1);
+  const fs=_qcdEl('label','qcd-fld');fs.id='qcd-rs-sizefld';fs.appendChild(_qcdEl('span','qcd-lab','Size'));
+  const ssel=_qcdEl('select','qcd-in');ssel.id='qcd-rs-size';
+  const cm=d.po.cutQty&&typeof d.po.cutQty==='object'?d.po.cutQty:{};
+  _qcdSizeOrder(Object.keys(cm).filter(function(k){return _qcdNum(cm[k])>0;})).forEach(function(k){const o=_qcdEl('option','',k);o.value=k;if(k===S.size)o.selected=true;ssel.appendChild(o);});
+  fs.appendChild(ssel);sh.appendChild(fs);
+  const f2=_qcdEl('label','qcd-fld');f2.appendChild(_qcdEl('span','qcd-lab','Pieces received'));
+  const pcs=_qcdEl('input','qcd-in');pcs.id='qcd-rs-pcs';pcs.type='text';pcs.inputMode='numeric';pcs.value=S.pcs;pcs.setAttribute('autocomplete','off');f2.appendChild(pcs);sh.appendChild(f2);
+  const f3=_qcdEl('label','qcd-fld');f3.appendChild(_qcdEl('span','qcd-lab','Note (optional)'));
+  const note=_qcdEl('input','qcd-in');note.id='qcd-rs-note';note.type='text';note.value=S.note;note.placeholder='e.g. 1 piece with open seam';f3.appendChild(note);sh.appendChild(f3);
+  const sync=function(){
+    S.bundle=sel.value;S.size=ssel.value;S.pcs=pcs.value;S.note=note.value;
+    const r=bt.filter(function(x){return x.id===S.bundle;})[0];
+    fs.style.display=S.bundle?'none':'';
+    if(r&&ssel.value!==r.size){ssel.value=r.size;S.size=r.size;}
+  };
+  sel.addEventListener('change',function(){
+    sync();
+    const r=bt.filter(function(x){return x.id===S.bundle;})[0];
+    if(r&&!pcs.value&&r.exp-r.recv>0){pcs.value=String(r.exp-r.recv);S.pcs=pcs.value;}
+  });
+  [ssel,pcs,note].forEach(function(e){e.addEventListener('input',sync);e.addEventListener('change',sync);});
+  fs.style.display=S.bundle?'none':'';
+  const msg=_qcdEl('div','qcd-msg'+(S.msg?' qcd-msg-err':''),S.msg||'');msg.id='qcd-rs-msg';msg.setAttribute('role','alert');sh.appendChild(msg);
+  const act=_qcdEl('div','qcd-sh-act');
+  const cn=_qcdEl('button','qcd-btn','Cancel');cn.type='button';cn.addEventListener('click',qcdSheetClose);
+  const sv=_qcdEl('button','qcd-btn qcd-primary','Save receipt');sv.type='button';sv.id='qcd-rs-save';sv.disabled=!!_qcd.busy['lot:'+_qcd.detail];
+  sv.addEventListener('click',function(){sync();qcdReceiveSave(sv);});
+  act.appendChild(cn);act.appendChild(sv);sh.appendChild(act);
+  back.appendChild(sh);
+  return back;
+}
+// Save the receipt through phQcAddLot. A second press while one runs does nothing.
+async function qcdReceiveSave(btn){
+  const id=_qcd.detail;
+  if(!qcdCan('receive'))return{ok:false,code:'forbidden'};
+  const S=_qcdUi.sheet;if(!S)return{ok:false,code:'closed'};
+  const key='lot:'+id;
+  if(_qcd.busy[key])return{ok:false,code:'busy'};
+  const setMsg=function(t){S.msg=t;const m=document.getElementById('qcd-rs-msg');if(m){m.textContent=t;m.className='qcd-msg qcd-msg-err';}};
+  const n=Number(String(S.pcs).trim());
+  if(!/^\d+$/.test(String(S.pcs).trim())||!(n>=1)||n>100000){setMsg('Enter the pieces received as a whole number of at least 1.');return{ok:false,code:'invalid'};}
+  if(typeof phQcAddLot!=='function'){setMsg('The receiving writer did not load.');return{ok:false,code:'missing'};}
+  const d=_qcdDetailData(id);
+  if(!d||!d.po){setMsg('This PO is not loaded.');return{ok:false,code:'unread'};}
+  let size=S.size,bundles;
+  if(S.bundle){
+    const rows=d.bundles&&d.bundles.state==='ok'?qcdBundleTable(d.bundles.rows,d.lots).rows:[];
+    const r=rows.filter(function(x){return x.id===S.bundle;})[0];
+    if(!r){setMsg('Bundle #'+S.bundle+' is not on this PO.');return{ok:false,code:'invalid'};}
+    size=r.size;bundles=[{id:r.id,size:r.size,qty:n}];
+  }
+  if(!size){setMsg('Choose a size.');return{ok:false,code:'invalid'};}
+  const sizes={};sizes[size]=n;
+  const input={sizes:sizes};
+  if(bundles)input.bundles=bundles;
+  if(String(S.note||'').trim())input.note=String(S.note).trim().slice(0,200);
+  _qcd.busy[key]=true;if(btn){btn.disabled=true;btn.textContent='Saving…';}
+  let res;
+  try{res=await phQcAddLot(id,input,{expectedRev:d.recon&&typeof d.recon.rev==='number'?d.recon.rev:0});}catch(e){res={ok:false,error:String(e&&e.message||e)};}
+  delete _qcd.busy[key];
+  if(res&&res.ok){
+    _qcdUi.sheet=null;
+    if(typeof showToast==='function')showToast('Received '+n+' pcs on '+id+'.');
+    _qcd.pos=typeof phqcLoadPos==='function'?await phqcLoadPos(true):_qcd.pos;
+    _qcdRepaintDetail();
+  }else{
+    if(btn){btn.disabled=false;btn.textContent='Save receipt';}
+    setMsg('Not saved: '+((res&&res.error)||'unknown reason')+' Nothing was saved.');
+    if(res&&res.code==='stale'&&typeof phLoadStage==='function'){phLoadStage('recon',{force:true});phLoadStage('lots',{force:true});}
+  }
+  return res;
+}
+
+/* ── the three dialogs: close (ready / short / blocked), void, reopen ── */
+function qcdDlgOpen(x){
+  if(!qcdCan('receive')&&x.kind!=='reopen')return false;
+  _qcdUi.sheet=null;
+  _qcdUi.dlg=Object.assign({reason:'',cause:'',msg:''},x);
+  _qcdRepaintDetail();
+  return true;
+}
+function qcdDlgClose(){_qcdUi.dlg=null;_qcdRepaintDetail();}
+function _qcdDlgEl(d){
+  const D=_qcdUi.dlg,u=_qcdUser();
+  const back=_qcdEl('div','qcd-dlg-back');
+  const dl=_qcdEl('div','qcd-dlg');dl.setAttribute('role','dialog');dl.setAttribute('aria-modal','true');dl.id='qcd-dlg';
+  back.addEventListener('click',function(e){if(e.target===back)qcdDlgClose();});
+  const id=_qcd.detail;
+  const msg=_qcdEl('div','qcd-msg'+(D.msg?' qcd-msg-err':''),D.msg||'');msg.id='qcd-dlg-msg';msg.setAttribute('role','alert');
+  const field=function(label,ph,key,tall){
+    const f=_qcdEl('label','qcd-fld');f.appendChild(_qcdEl('span','qcd-lab',label));
+    const t=_qcdEl(tall?'textarea':'input','qcd-in');if(!tall)t.type='text';t.placeholder=ph;t.value=D[key]||'';t.id='qcd-dlg-'+key;
+    t.addEventListener('input',function(){D[key]=t.value;});f.appendChild(t);return f;
+  };
+  const acts=_qcdEl('div','qcd-sh-act');
+  const cancel=function(label){const b=_qcdEl('button','qcd-btn',label||'Cancel');b.type='button';b.addEventListener('click',qcdDlgClose);return b;};
+  const go=function(label,fn,disabled){const b=_qcdEl('button','qcd-btn qcd-primary',label);b.type='button';b.id='qcd-dlg-go';if(disabled||_qcd.busy['dlg:'+id])b.disabled=true;b.addEventListener('click',function(){fn(b);});return b;};
+  const math=function(rows){const box=_qcdEl('div','qcd-mathbox');rows.forEach(function(r){const x=_qcdEl('div','qcd-mrow');x.appendChild(_qcdEl('span','',r[0]));x.appendChild(_qcdEl('b','',r[1]));box.appendChild(x);});return box;};
+  const chip=function(tone,glyph,text){const c=_qcdEl('span','qcd-chip qcd-t-'+tone);c.appendChild(_qcdEl('span','qcd-g',glyph));c.appendChild(document.createTextNode(' '+text));return c;};
+  const name=d.po.name||d.po.code||'';
+  if(D.kind==='close'){
+    const m=qcdCloseMath(d.rc),plan=qcdClosePlan(d.rc,u);
+    if(!m||plan.kind==='none'){dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id));dl.appendChild(_qcdEl('p','qcd-note',plan.why||'This PO cannot be closed now.'));acts.appendChild(cancel('Back'));dl.appendChild(acts);back.appendChild(dl);return back;}
+    if(plan.kind==='ready'){
+      dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+' as Ready'));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
+      const rows=[['PO total',m.total+' pcs']];
+      if(m.tol.exact)rows.push(['Rule','under 40 units: exact match'],['Tolerance','0 pcs']);
+      else rows.push([m.pct+'% of '+m.total,String(Math.round(m.total*m.pct)/100)],['Tolerance (rounded to nearest, half up)',m.allow+(m.allow===1?' pc':' pcs')]);
+      rows.push(['Received',m.recv+' pcs'],[m.over>0?'Over':'Missing',(m.over>0?m.over:m.missing)+(Math.max(m.over,m.missing)===1?' pc':' pcs')]);
+      dl.appendChild(math(rows));
+      dl.appendChild(chip('ok','✓',m.state==='exact'?'Exact match':m.over>0?'Over, inside the allowance':'Within tolerance'));
+      const fl=(d.rc.verdict.order||[]).filter(function(k){return d.rc.verdict.sizes[k].diff!==0;});
+      if(fl.length&&m.totalBasis)dl.appendChild(_qcdEl('p','qcd-note','Per-size gap on '+fl.map(function(k){return k+' ('+Math.abs(d.rc.verdict.sizes[k].diff)+(Math.abs(d.rc.verdict.sizes[k].diff)===1?' piece':' pieces')+')';}).join(', ')+' is flagged but does not block.'));
+      dl.appendChild(msg);
+      acts.appendChild(cancel());acts.appendChild(go('Close as Ready',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
+    }else if(plan.kind==='short'){
+      dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+' short'));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
+      const rows=[['PO total',m.total+' pcs']];
+      rows.push(m.tol.exact?['Rule','under 40 units: exact match']:['Tolerance ('+m.pct+'%)',m.allow+(m.allow===1?' pc':' pcs')]);
+      rows.push(['Received',m.recv+' pcs'],['Short by',m.missing+' pcs'+(m.tol.exact?'':' (limit '+m.allow+')')]);
+      dl.appendChild(math(rows));
+      dl.appendChild(chip('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance'));
+      dl.appendChild(field('Reason (required)','Why will the rest never arrive?','reason',true));
+      const cf=_qcdEl('label','qcd-fld');cf.appendChild(_qcdEl('span','qcd-lab','Cause'));
+      const cs=_qcdEl('select','qcd-in');cs.id='qcd-dlg-cause';
+      const c0=_qcdEl('option','','Choose a cause…');c0.value='';cs.appendChild(c0);
+      (typeof PHQC_CLOSE_CAUSES!=='undefined'?PHQC_CLOSE_CAUSES:['other']).forEach(function(c){const o=_qcdEl('option','',QCD_CLOSE_CAUSE_LABELS[c]||c);o.value=c;if(D.cause===c)o.selected=true;cs.appendChild(o);});
+      cs.addEventListener('change',function(){D.cause=cs.value;});cf.appendChild(cs);dl.appendChild(cf);
+      dl.appendChild(_qcdEl('p','qcd-note','Only owners (Afnan, Ammar) and Mustafa can close short.'));
+      dl.appendChild(msg);
+      acts.appendChild(cancel());acts.appendChild(go('Close short',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
+    }else{
+      dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id));dl.appendChild(_qcdEl('div','qcd-d-sub',name+' · '+m.total+' pcs'));
+      const rows=[['PO total',m.total+' pcs']];
+      rows.push(m.tol.exact?['Rule','under 40 units: exact match']:['Tolerance ('+m.pct+'%)',m.allow+(m.allow===1?' pc':' pcs')]);
+      rows.push(['Tolerance',(m.tol.exact?0:m.allow)+' pcs'],['Received',m.recv+' pcs'],['Missing',m.missing+(m.missing===1?' pc':' pcs')]);
+      dl.appendChild(math(rows));
+      dl.appendChild(chip('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance: short by '+m.missing));
+      dl.appendChild(_qcdEl('p','qcd-note',m.tol.exact?'Receive the last piece, or an owner / Mustafa closes it short with a reason.':'Receive the rest, or an owner / Mustafa closes it short with a reason.'));
+      acts.appendChild(cancel('Back'));
+      const nb=_qcdEl('button','qcd-btn qcd-ghost',m.tol.exact?'Close as Ready (not allowed)':'Close short: ask an owner or Mustafa');nb.type='button';nb.disabled=true;nb.id='qcd-dlg-blocked';acts.appendChild(nb);dl.appendChild(acts);
+    }
+  }else if(D.kind==='void'){
+    const lot=d.lots.filter(function(l){return(l.id||l.fbKey)===D.lotId;})[0];
+    dl.appendChild(_qcdEl('div','qcd-sh-title','Void this receipt'));
+    dl.appendChild(_qcdEl('div','qcd-d-sub',lot?_qcdNum(lot.total)+' pcs · '+_qcdClock(lot.at)+' · '+(lot.byName||lot.by||''):D.lotId));
+    dl.appendChild(field('Reason (at least 3 characters)','Why is this receipt wrong?','reason',true));
+    dl.appendChild(_qcdEl('p','qcd-note','The lot stays on file, struck through, with who and why.'));
+    dl.appendChild(msg);
+    acts.appendChild(cancel());acts.appendChild(go('Void receipt',function(b){qcdVoidSave(b);}));dl.appendChild(acts);
+  }else{
+    dl.appendChild(_qcdEl('div','qcd-sh-title','Reopen '+id));
+    dl.appendChild(_qcdEl('p','qcd-note','Only owners can reopen. The PO returns to QC and can be closed again.'));
+    dl.appendChild(field('Reason (at least 5 characters)','Why is it being reopened?','reason',true));
+    dl.appendChild(msg);
+    acts.appendChild(cancel());acts.appendChild(go('Reopen PO',function(b){qcdReopenSave(b);}));dl.appendChild(acts);
+  }
+  back.appendChild(dl);
+  return back;
+}
+async function _qcdDlgRun(kind,btn,call){
+  const id=_qcd.detail,D=_qcdUi.dlg,key='dlg:'+id;
+  if(_qcd.busy[key])return{ok:false,code:'busy'};
+  const setMsg=function(t){if(D)D.msg=t;const m=document.getElementById('qcd-dlg-msg');if(m){m.textContent=t;m.className='qcd-msg qcd-msg-err';}};
+  _qcd.busy[key]=true;if(btn)btn.disabled=true;
+  let res;
+  try{res=await call();}catch(e){res={ok:false,error:String(e&&e.message||e)};}
+  delete _qcd.busy[key];
+  if(res&&res.ok){
+    _qcdUi.dlg=null;
+    if(typeof phqcLoadPos==='function')_qcd.pos=await phqcLoadPos(true);
+    _qcdRepaintDetail();
+  }else{
+    if(btn)btn.disabled=false;
+    setMsg('Not saved: '+((res&&res.error)||'unknown reason')+' Nothing was saved.');
+    if(res&&res.code==='stale'&&typeof phLoadStage==='function'){phLoadStage('recon',{force:true});phLoadStage('lots',{force:true});}
+  }
+  return res;
+}
+async function qcdCloseSave(btn){
+  const id=_qcd.detail;
+  if(!qcdCan('receive'))return{ok:false,code:'forbidden'};
+  const d=_qcdDetailData(id);
+  if(!d||!d.po||!d.recon)return{ok:false,code:'unread'};
+  const plan=qcdClosePlan(d.rc,_qcdUser());
+  if(plan.kind==='none'||plan.kind==='blocked')return{ok:false,code:'forbidden',error:plan.why};
+  const D=_qcdUi.dlg||{};
+  const o={expectedRev:d.recon.rev};
+  if(plan.kind==='short'){
+    const reason=String(D.reason||'').trim(),min=typeof PHQC_REASON_MIN==='number'?PHQC_REASON_MIN:5;
+    if(reason.length<min){const m=document.getElementById('qcd-dlg-msg');if(D)D.msg='Enter a reason of at least '+min+' characters.';if(m){m.textContent=D.msg;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid'};}
+    if(!D.cause){const m=document.getElementById('qcd-dlg-msg');if(D)D.msg='Choose a cause.';if(m){m.textContent=D.msg;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid'};}
+    o.reason=reason;o.cause=D.cause;
+  }
+  if(typeof phQcClose!=='function')return{ok:false,code:'missing',error:'The close writer did not load.'};
+  const res=await _qcdDlgRun('close',btn,function(){return phQcClose(id,o);});
+  if(res&&res.ok&&typeof showToast==='function')showToast(id+(res.action==='close'?' closed as Ready.':' closed short.'));
+  return res;
+}
+async function qcdVoidSave(btn){
+  const id=_qcd.detail,D=_qcdUi.dlg||{};
+  if(!qcdCan('receive'))return{ok:false,code:'forbidden'};
+  const d=_qcdDetailData(id);
+  if(!d||!d.recon)return{ok:false,code:'unread'};
+  const reason=String(D.reason||'').trim();
+  if(reason.length<3){const m=document.getElementById('qcd-dlg-msg');D.msg='Enter a reason of at least 3 characters.';if(m){m.textContent=D.msg;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid'};}
+  if(typeof phQcVoidLot!=='function')return{ok:false,code:'missing',error:'The void writer did not load.'};
+  const res=await _qcdDlgRun('void',btn,function(){return phQcVoidLot(D.lotId,reason,{expectedRev:d.recon.rev});});
+  if(res&&res.ok&&typeof showToast==='function')showToast('Receipt voided.');
+  return res;
+}
+async function qcdReopenSave(btn){
+  const id=_qcd.detail,D=_qcdUi.dlg||{};
+  if(!_qcdIsOwner())return{ok:false,code:'forbidden',error:'Only an owner can reopen.'};
+  const d=_qcdDetailData(id);
+  if(!d||!d.recon)return{ok:false,code:'unread'};
+  const reason=String(D.reason||'').trim();
+  if(reason.length<5){const m=document.getElementById('qcd-dlg-msg');D.msg='Enter a reason of at least 5 characters.';if(m){m.textContent=D.msg;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid'};}
+  if(typeof phQcReopen!=='function')return{ok:false,code:'missing',error:'The reopen writer did not load.'};
+  const res=await _qcdDlgRun('reopen',btn,function(){return phQcReopen(id,{expectedRev:d.recon.rev,reason:reason});});
+  if(res&&res.ok&&typeof showToast==='function')showToast(id+' reopened.');
+  return res;
 }
 
 /* ── Live POs ─────────────────────────────────────────────────────────── */
@@ -281,6 +794,7 @@ function _qcdKick(force){
 function qcdRetry(){_qcdKick(true);_qcdRepaintLive();}
 // async data landed: repaint the LIST only when it is on screen (the search box keeps its caret), else the whole tab
 function _qcdRepaintLive(){
+  if(_qcd.detail&&currentPage==='qc-dept'){_qcdRepaintDetail();return;}
   if(!_qcdStillHere('live')||!_qcdHostEl())return;
   if(document.getElementById('qcd-list'))_qcdPaintList();else _qcdPaintLive(_qcdHostEl());
 }
@@ -376,9 +890,11 @@ function _qcdRowEl(r,a){
   row.appendChild(chip);
   const act=_qcdEl('div','qcd-act');
   const start=a.receive&&r.group==='toReceive'&&r.readable&&!r.started;
-  const btn=_qcdEl('button','qcd-btn'+(start?' qcd-primary':''),start?'Start receiving':(r.group==='closed'||!a.receive?'View':'Open'));
+  const mgr=typeof phCanManage==='function'&&phCanManage(_qcdWho())===true;
+  const closeIt=a.receive&&r.readable&&(r.group==='ready'||(r.group==='short'&&mgr));
+  const btn=_qcdEl('button','qcd-btn'+(start||closeIt?' qcd-primary':''),start?'Start receiving':closeIt?'Close PO':(r.group==='closed'||!a.receive?'View':'Open'));
   btn.type='button';
-  btn.addEventListener('click',function(){if(start)qcdStart(r.id,btn);else qcdOpenPO(r.id);});
+  btn.addEventListener('click',function(){if(start)qcdStart(r.id,btn);else qcdOpenPO(r.id,closeIt?{close:true}:null);});
   act.appendChild(btn);row.appendChild(act);
   return row;
 }

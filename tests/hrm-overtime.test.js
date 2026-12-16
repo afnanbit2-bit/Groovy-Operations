@@ -6,7 +6,7 @@
 
    Held here:
      · one day: 7:30 pm is nothing and 7:31 pm is overtime (Cutting, ends 7:00 pm); what each count mode (shiftEnd / afterThreshold) pays; rounding DOWN to
-       the block; the daily cap with the excess PENDING; the Office shift; the person's own shift; Sunday work always waits for approval; a day with no
+       the block; 16 Dec 2026 (Ammar): ALL overtime is PENDING until approved, the old cap no longer pays by itself; the Office shift; the person's own shift; Sunday work waits for approval too; a day with no
        punch-out (even an excused one) and a day that is not over pay nothing; a person who arrives after the shift ended is paid from arrival
      · who: piece-rate staff, a grade at or above otMinGrade (P3 out, P2 in) and a person with NO grade earn none; the no-grade list; otMinGrade is a setting
      · the rate: hourly = daily rate / (shift - lunch), per department (Cutting 9 paid hours, Office 7), the department's lunch, the lunchMinutes setting;
@@ -54,7 +54,13 @@ const IO=(a,b)=>[[a,'in'],[b,'out']];
 const IN_ONLY=a=>[[a,'in']];
 const P=(list)=>list.map(p=>({time:p[0],type:p[1]}));
 // the shape a day's tally entry has (what the attendance range stores)
-const OD=(d,m,a,k,p)=>({d,m,a:a===undefined?m:a,k:k||'weekday',p:p===undefined?540:p,first:'09:00',last:'20:00',end:'19:00'});
+const OD=(d,m,a,k,p)=>({d,m,a:a===undefined?0:a,k:k||'weekday',p:p===undefined?540:p,first:'09:00',last:'20:00',end:'19:00'});
+
+// 16 Dec 2026 (Ammar): NO overtime is paid without approval. APD builds an approved decision with the app's own builder; A360 = Wed 60, Fri 45,
+// Sat 180 of 210 and Tue 75 approved (360 minutes), Sunday left waiting. ALLOK approves every day of a tally for its full computed minutes.
+const APD=(date,kind,c,m,empId)=>{const b=SH.hshiftOtApprovalBuild({_id:empId||'e1',name:'Employee A'},date,kind,c,'approved',m,'mustafa','Manager One',NOW,null);return Object.assign({_id:b.id},b.data);};
+const A360=()=>[APD('2026-12-02','weekday',60,60),APD('2026-12-04','weekday',45,45),APD('2026-12-05','weekday',210,180),APD('2026-12-08','weekday',75,75)];
+const ALLOK=(emp,days)=>{const m={};days.forEach(x=>{m[emp._id+'|'+x.d]={employeeId:emp._id,date:x.d,status:'approved',approvedMinutes:x.m};});return m;};
 
 function mkApp(o){
   o=o||{};
@@ -105,7 +111,7 @@ module.exports=async function(){
   s.eq('7:00 pm is nothing',ot(cut,MON,IO('09:00','19:00')).minutes,0);
   const a31=ot(cut,MON,IO('09:00','19:31'));
   s.eq('7:31 pm counts from the shift end (default): 31 minutes, rounded DOWN to 30',a31.minutes,30);
-  s.ok('  it is eligible, on, auto-counted, nothing pending',a31.on&&a31.eligible&&a31.autoMinutes===30&&a31.pendingMinutes===0&&!a31.needsApproval&&a31.kind==='weekday',J(a31));
+  s.ok('  it is eligible and on, and ALL of it is pending approval: nothing counts by itself (Ammar, 16 Dec 2026)',a31.on&&a31.eligible&&a31.autoMinutes===0&&a31.pendingMinutes===30&&a31.needsApproval&&a31.kind==='weekday',J(a31));
   const AFT=SH.hshiftPolicy(Object.assign({},OT,{otCountFrom:'afterThreshold'}));
   s.eq('afterThreshold: 7:31 pm is 1 minute after the threshold = rounds to 0',ot(cut,MON,IO('09:00','19:31'),AFT).minutes,0);
   s.eq('afterThreshold: 7:45 pm is 15 minutes after the threshold = 15',ot(cut,MON,IO('09:00','19:45'),AFT).minutes,15);
@@ -120,8 +126,8 @@ module.exports=async function(){
   const T45=SH.hshiftPolicy(Object.assign({},OT,{otThresholdMinutes:45}));
   s.eq('otThresholdMinutes is a setting: 45 means 7:45 pm is nothing, 7:46 pm counts',ot(cut,MON,IO('09:00','19:45'),T45).minutes+':'+ot(cut,MON,IO('09:00','19:46'),T45).minutes,'0:45');
   const big=ot(cut,MON,IO('09:00','23:00'));
-  s.ok('11:00 pm = 240 minutes: 180 count by themselves (the cap), 60 are pending, it needs approval',big.minutes===240&&big.autoMinutes===180&&big.pendingMinutes===60&&big.needsApproval,J(big));
-  s.eq('exactly at the cap (10:00 pm = 180): nothing pending',ot(cut,MON,IO('09:00','22:00')).pendingMinutes,0);
+  s.ok('11:00 pm = 240 minutes: none counts by itself (not even the first 180), all 240 are pending, it needs approval',big.minutes===240&&big.autoMinutes===0&&big.pendingMinutes===240&&big.needsApproval,J(big));
+  s.eq('exactly at the old cap (10:00 pm = 180): all 180 are pending, none auto',ot(cut,MON,IO('09:00','22:00')).pendingMinutes+':'+ot(cut,MON,IO('09:00','22:00')).autoMinutes,'180:0');
   const C0=SH.hshiftPolicy(Object.assign({},OT,{otDailyCapMinutes:0}));
   s.ok('a cap of 0: everything waits',ot(cut,MON,IO('09:00','20:00'),C0).autoMinutes===0&&ot(cut,MON,IO('09:00','20:00'),C0).pendingMinutes===60);
   s.eq('Office ends 5:00 pm: out at 5:31 pm is 30 minutes',ot(off,MON,IO('09:00','17:31')).minutes,30);
@@ -184,31 +190,32 @@ module.exports=async function(){
   s.eq('no department, default lunch setting: 480 - 60 = 420',SH.hshiftPaidMinutes(SH.hshiftResolve(EMP('n','N',{department:''}),MON,pol),pol),420);
   s.eq('the department lunch wins over the setting (Cutting lunch 60 with lunchMinutes 45) = 540',SH.hshiftPaidMinutes(sh(cut),L45),540);
   const dayCut=[OD('2026-12-02',60,60,'weekday',540)],dayOff=[OD('2026-12-02',60,60,'weekday',420)];
-  const sumC=SH.hshiftOtSummary(cut,dayCut,{},pol);
+  const sumC=SH.hshiftOtSummary(cut,dayCut,ALLOK(cut,dayCut),pol);
+  s.ok('the same day with NO approval pays 0 (45 or 60 minutes alone are pending, not paid)',SH.hshiftOtSummary(cut,dayCut,{},pol).pay===0&&SH.hshiftOtSummary(cut,dayCut,{},pol).pendingMinutes===60);
   s.eq('Cutting, 26000 a month, 26 working days: hourly rate 1000 / 9 = 111.11',sumC.hourlyRate,111.11);
   s.eq('  60 minutes pays 111',sumC.pay,111);
-  const sumO=SH.hshiftOtSummary(off,dayOff,{},pol);
+  const sumO=SH.hshiftOtSummary(off,dayOff,ALLOK(off,dayOff),pol);
   s.ok('Office: hourly rate 1000 / 7 = 142.86 and 60 minutes pays 143',sumO.hourlyRate===142.86&&sumO.pay===143,J([sumO.hourlyRate,sumO.pay]));
-  s.eq('30 minutes of Cutting pays 56 (55.56)',SH.hshiftOtSummary(cut,[OD('2026-12-02',30,30)],{},pol).pay,56);
+  s.eq('30 minutes of Cutting pays 56 (55.56)',SH.hshiftOtSummary(cut,[OD('2026-12-02',30,30)],ALLOK(cut,[OD('2026-12-02',30)]),pol).pay,56);
   const M15=SH.hshiftPolicy(Object.assign({},OT,{otMultiplier:1.5}));
-  s.ok('otMultiplier 1.5: 60 minutes pays 167 (166.67), the multiplier is on the result',SH.hshiftOtSummary(cut,dayCut,{},M15).pay===167&&SH.hshiftOtSummary(cut,dayCut,{},M15).multiplier===1.5);
-  s.eq('otMultiplier 2: 30 minutes pays 111 (111.11)',SH.hshiftOtSummary(cut,[OD('2026-12-02',30,30)],{},SH.hshiftPolicy(Object.assign({},OT,{otMultiplier:2}))).pay,111);
-  s.eq('ONE rounding for the line: two days of 30 minutes pay 111 (55.56 + 55.56 = 111.11), not 112',SH.hshiftOtSummary(cut,[OD('2026-12-02',30,30),OD('2026-12-03',30,30)],{},pol).pay,111);
-  s.eq('a different basic changes the rate (13000 pays half: 56)',SH.hshiftOtSummary(EMP('h','H',{basicSalary:13000}),dayCut,{},pol).pay,56);
-  s.eq('workingDaysPerMonth is read from the policy (30: 26000/30/9 per hour = 96 for 60 minutes)',SH.hshiftOtSummary(cut,dayCut,{},SH.hshiftPolicy(Object.assign({},OT,{workingDaysPerMonth:30}))).pay,96);
-  s.eq('a person with no basic gets no overtime pay (and no NaN)',SH.hshiftOtSummary(EMP('z','Z',{basicSalary:0}),dayCut,{},pol).pay,0);
+  s.ok('otMultiplier 1.5: 60 minutes pays 167 (166.67), the multiplier is on the result',SH.hshiftOtSummary(cut,dayCut,ALLOK(cut,dayCut),M15).pay===167&&SH.hshiftOtSummary(cut,dayCut,ALLOK(cut,dayCut),M15).multiplier===1.5);
+  s.eq('otMultiplier 2: 30 minutes pays 111 (111.11)',SH.hshiftOtSummary(cut,[OD('2026-12-02',30,30)],ALLOK(cut,[OD('2026-12-02',30)]),SH.hshiftPolicy(Object.assign({},OT,{otMultiplier:2}))).pay,111);
+  s.eq('ONE rounding for the line: two days of 30 minutes pay 111 (55.56 + 55.56 = 111.11), not 112',SH.hshiftOtSummary(cut,[OD('2026-12-02',30,30),OD('2026-12-03',30,30)],ALLOK(cut,[OD('2026-12-02',30),OD('2026-12-03',30)]),pol).pay,111);
+  s.eq('a different basic changes the rate (13000 pays half: 56)',SH.hshiftOtSummary(EMP('h','H',{basicSalary:13000}),dayCut,ALLOK({_id:'h'},dayCut),pol).pay,56);
+  s.eq('workingDaysPerMonth is read from the policy (30: 26000/30/9 per hour = 96 for 60 minutes)',SH.hshiftOtSummary(cut,dayCut,ALLOK(cut,dayCut),SH.hshiftPolicy(Object.assign({},OT,{workingDaysPerMonth:30}))).pay,96);
+  s.eq('a person with no basic gets no overtime pay (and no NaN)',SH.hshiftOtSummary(EMP('z','Z',{basicSalary:0}),dayCut,ALLOK({_id:'z'},dayCut),pol).pay,0);
 
   // ═══════════════ 3. APPROVALS ═══════════════
   s.section('approvals: approved, rejected, pending, over the cap, Sunday, unread');
   const ap=(date,status,m,x)=>Object.assign({employeeId:'c',date,status,approvedMinutes:m,computedMinutes:240,by:'mustafa',byName:'Manager One',at:1,kind:'weekday'},x||{});
   const mp=rows=>SH.hshiftOtApprovalMap(rows);
-  const capDay=[OD('2026-12-02',240,180,'weekday',540)];
+  const capDay=[OD('2026-12-02',240,0,'weekday',540)];
   let sm=SH.hshiftOtSummary(cut,capDay,{},pol);
-  s.ok('a 240-minute weekday with no approval pays the 180 within the cap; 60 are pending',sm.minutes===180&&sm.pendingMinutes===60&&sm.pendingDays===1&&sm.days[0].status==='pending',J(sm));
+  s.ok('a 240-minute weekday with no approval pays NOTHING (not even the first 180); all 240 are pending',sm.minutes===0&&sm.pay===0&&sm.pendingMinutes===240&&sm.pendingDays===1&&sm.days[0].status==='pending'&&sm.days[0].paid===0,J(sm));
   sm=SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-02','approved',240)]),pol);
   s.ok('approved for all 240: pays 240 (the approver can go past the cap, never above the day)',sm.minutes===240&&sm.pendingMinutes===0&&sm.days[0].status==='approved',J(sm));
   sm=SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-02','approved',120)]),pol);
-  s.ok('approved for 120: pays 120 (an approval REDUCES even what would have counted by itself)',sm.minutes===120,J(sm));
+  s.ok('approved for 120: pays 120 (an approval can REDUCE the minutes)',sm.minutes===120,J(sm));
   sm=SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-02','approved',300)]),pol);
   s.eq('a stored approval above the day (300 of 240) is clamped to the day: 240',sm.minutes,240);
   sm=SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-02','rejected',0)]),pol);
@@ -219,9 +226,9 @@ module.exports=async function(){
   sm=SH.hshiftOtSummary(cut,sunDay,mp([ap('2026-12-06','approved',120,{kind:'sunday'})]),pol);
   s.ok('Sunday approved for 120: pays 120 minutes at the same hourly rate',sm.minutes===120&&sm.pay===Math.round(120/60*26000*60/(26*540)),J(sm));
   sm=SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-02','approved',240)]),pol,{unread:true});
-  s.ok('UNREAD approvals (fail closed): nothing is paid, even a day that would count by itself, and it says so',sm.minutes===0&&sm.pay===0&&sm.unread===true&&SH.hshiftOtSummary(cut,[OD('2026-12-02',60,60)],{},pol,{unread:true}).pay===0);
-  s.ok('an approval for another person or another day is not used',SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-03','approved',0),Object.assign(ap('2026-12-02','approved',0),{employeeId:'zz'})]),pol).minutes===180);
-  s.ok('an approval with a bad status is ignored',SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-02','pending',0)]),pol).minutes===180);
+  s.ok('UNREAD approvals (fail closed): nothing is paid, even an approved day, and it says so',sm.minutes===0&&sm.pay===0&&sm.unread===true&&SH.hshiftOtSummary(cut,[OD('2026-12-02',60)],ALLOK(cut,[OD('2026-12-02',60)]),pol,{unread:true}).pay===0);
+  s.ok('an approval for another person or another day is not used',SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-03','approved',0),Object.assign(ap('2026-12-02','approved',240),{employeeId:'zz'})]),pol).minutes===0);
+  s.ok('an approval with a bad status is ignored',SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-02','pending',240)]),pol).minutes===0);
   s.ok('an ineligible person: nothing, and the reason',(()=>{const r=SH.hshiftOtSummary(EMP('m','M',{paygrade:'P3'}),dayCut,{},pol);return r.eligible===false&&r.pay===0&&r.reason==='grade';})());
   s.ok('hshiftOtSig differs when an approval changes and is equal when not',SH.hshiftOtSig(SH.hshiftOtSummary(cut,capDay,{},pol))!==SH.hshiftOtSig(SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-02','approved',240)]),pol))&&SH.hshiftOtSig(SH.hshiftOtSummary(cut,capDay,{},pol))===SH.hshiftOtSig(SH.hshiftOtSummary(cut,capDay,{},pol)));
   s.eq('hshiftOtHM words',[0,45,60,75,180].map(SH.hshiftOtHM).join(' | '),'0 min | 45 min | 1 h | 1 h 15 min | 3 h');
@@ -291,7 +298,7 @@ module.exports=async function(){
     '2026-12-02':dayOf({101:IO('09:00','20:00')}),                      // Wed: 60
     '2026-12-03':dayOf({101:IO('09:00','19:20')}),                      // Thu: within the threshold
     '2026-12-04':dayOf({101:IO('09:00','19:46')}),                      // Fri: 45
-    '2026-12-05':dayOf({101:IO('09:00','22:30')}),                      // Sat: 210 (180 auto, 30 pending)
+    '2026-12-05':dayOf({101:IO('09:00','22:30')}),                      // Sat: 210 (all pending)
     '2026-12-06':dayOf({101:IO('09:00','13:00')}),                      // Sun: 240 pending
     '2026-12-07':dayOf({101:IN_ONLY('09:00')}),                         // Mon: no punch-out
     '2026-12-08':dayOf({101:IO('09:00','20:15')}),                      // Tue: 75
@@ -302,7 +309,7 @@ module.exports=async function(){
   const t=r.byEmp.e1;
   s.ok('otDays exists on the tally',Array.isArray(t.otDays));
   s.eq('the days that count, in order',J(t.otDays.map(x=>x.d+':'+x.m)),J(['2026-12-02:60','2026-12-04:45','2026-12-05:210','2026-12-06:240','2026-12-08:75']));
-  s.ok('Saturday: 180 count by themselves; Sunday: none, kind sunday',t.otDays[2].a===180&&t.otDays[3].a===0&&t.otDays[3].k==='sunday'&&t.otDays[0].p===540);
+  s.ok('no day counts by itself (a is 0 everywhere, Saturday too); Sunday has kind sunday',t.otDays.every(x=>x.a===0)&&t.otDays[3].a===0&&t.otDays[3].k==='sunday'&&t.otDays[0].p===540);
   s.ok('the no-punch-out Monday, the within-threshold Thursday and today are not there',!t.otDays.some(x=>['2026-12-07','2026-12-03','2026-12-17'].indexOf(x.d)>=0));
   s.ok('present / late / absent are what they always were',t.present===8);
   // someone not tracked by the clock, someone piece, someone with no grade
@@ -401,7 +408,7 @@ module.exports=async function(){
     s.ok('an eligible person with no overtime in the period: the payslip is exactly the one without it (no overtime key)',J(base)===J(zero)&&zero.overtimePay===undefined&&zero.overtime===undefined);
     s.ok('an ineligible person handed a summary: no key, no money',(()=>{const x=N.F.pcoreComputeSlip(EMP('m','M',{paygrade:'P3'}),null,POLN,per,{},{today:'2026-12-17',now:1,overtime:{eligible:false,pay:500,minutes:60}});return J(x)===J(N.F.pcoreComputeSlip(EMP('m','M',{paygrade:'P3'}),null,POLN,per,{},{today:'2026-12-17',now:1}));})());
     // with overtime
-    const sum=SH.hshiftOtSummary(e,[OD('2026-12-02',60,60),OD('2026-12-03',30,30)],{},SH.hshiftPolicy(OT));
+    const sum=SH.hshiftOtSummary(e,[OD('2026-12-02',60),OD('2026-12-03',30)],ALLOK(e,[OD('2026-12-02',60),OD('2026-12-03',30)]),SH.hshiftPolicy(OT));
     const w=N.F.pcoreComputeSlip(e,null,POLN,per,{},{today:'2026-12-17',now:1,overtime:sum});
     s.ok('overtime is its own line: overtimePay and overtimeMinutes, the detail, and gross = base + overtime',w.overtimePay===sum.pay&&w.overtimeMinutes===90&&w.grossSalary===base.grossSalary+sum.pay&&w.overtime&&w.overtime.hourlyRate===111.11&&w.overtime.days.length===2,J([w.overtimePay,w.overtimeMinutes,w.grossSalary,base.grossSalary]));
     s.eq('net follows: net = gross - deductions (no deductions here)',w.netPayable,base.netPayable+sum.pay);
@@ -409,7 +416,7 @@ module.exports=async function(){
     s.ok('pcoreSeenOf carries the overtime figures only when the document holds them',N.F.pcoreSeenOf(w).overtimePay===sum.pay&&N.F.pcoreSeenOf(w).overtimeMinutes===90&&N.F.pcoreSeenOf(base).overtimePay===undefined);
     const pend=N.F.pcoreComputeSlip(e,null,POLN,per,{},{today:'2026-12-17',now:1,overtime:SH.hshiftOtSummary(e,[OD('2026-12-06',240,0,'sunday')],{},SH.hshiftPolicy(OT))});
     s.ok('pending only: the keys exist with 0 pay and the pending minutes, gross unchanged',pend.overtimePay===0&&pend.overtime.pendingMinutes===240&&pend.overtime.pendingDays===1&&pend.grossSalary===base.grossSalary&&pend.overtimeUnread===undefined);
-    const unr=N.F.pcoreComputeSlip(e,null,POLN,per,{},{today:'2026-12-17',now:1,overtime:SH.hshiftOtSummary(e,[OD('2026-12-02',60,60)],{},SH.hshiftPolicy(OT),{unread:true})});
+    const unr=N.F.pcoreComputeSlip(e,null,POLN,per,{},{today:'2026-12-17',now:1,overtime:SH.hshiftOtSummary(e,[OD('2026-12-02',60)],ALLOK(e,[OD('2026-12-02',60)]),SH.hshiftPolicy(OT),{unread:true})});
     s.ok('unread: nothing paid, overtimeUnread is on the document',unr.overtimePay===0&&unr.overtimeUnread===true&&unr.grossSalary===base.grossSalary);
     s.ok('garbage in a number field is never money (NaN, negative, text, a huge fraction)',[{pay:'x',minutes:-5},{pay:NaN,minutes:NaN},{pay:-100,minutes:60},{pay:12.4,minutes:'60'}].every(g=>{const y=N.F.pcoreComputeSlip(e,null,POLN,per,{},{today:'2026-12-17',now:1,overtime:Object.assign({eligible:true,days:[]},g)});return Number.isInteger(y.grossSalary)&&y.grossSalary>=base.grossSalary&&(y.overtimePay===undefined||Number.isInteger(y.overtimePay));}));
     s.ok('a piece-rate person is never given overtime even if handed a summary',(()=>{const pe=EMP('p','P',{payType:'piece',basicSalary:0,cutMasterAlias:'Master B'});const y=N.F.pcoreComputeSlip(pe,null,POLN,per,{},{today:'2026-12-17',now:1,overtime:{eligible:true,pay:900,minutes:60,days:[]}});return y.overtimePay===undefined;})());
@@ -423,7 +430,7 @@ module.exports=async function(){
       J([c0.advanceDeduction,c1.advanceDeduction,c0.loanDeduction,c1.loanDeduction]));
     // a pay that falls short without overtime is covered by it (the allocation sees the larger pay)
     const poor=EMP('e1','Employee A',{basicSalary:2600,advanceBalance:3000,loanBalance:8000,loanMonthlyDeduction:4000});
-    const p0=N.F.pcoreComputeSlip(poor,null,POLN,per,{},Object.assign({},dctx)),p1=N.F.pcoreComputeSlip(poor,null,POLN,per,{},Object.assign({},dctx,{overtime:SH.hshiftOtSummary(poor,[OD('2026-12-02',180,180)],{},SH.hshiftPolicy(OT))}));
+    const p0=N.F.pcoreComputeSlip(poor,null,POLN,per,{},Object.assign({},dctx)),p1=N.F.pcoreComputeSlip(poor,null,POLN,per,{},Object.assign({},dctx,{overtime:SH.hshiftOtSummary(poor,[OD('2026-12-02',180)],ALLOK(poor,[OD('2026-12-02',180)]),SH.hshiftPolicy(OT))}));
     s.ok('overtime counts as pay: a short pay is covered a little more with it, and the net never goes negative',p1.advanceDeduction+p1.loanDeduction>=p0.advanceDeduction+p0.loanDeduction&&p1.netPayable>=0,J([p0.advanceDeduction,p0.loanDeduction,p1.advanceDeduction,p1.loanDeduction]));
   }
 
@@ -440,20 +447,20 @@ module.exports=async function(){
     const r1=await save(a);
     s.ok('the draft saves',r1.ok,J(r1));
     const d=r1.slip;
-    s.eq('overtime counted by itself: 60 + 45 + 180 (Saturday up to the cap) + 75 = 360 minutes',d.overtimeMinutes,360);
-    s.eq('  pay = 360 / 60 x 111.11 = 667 (666.67)',d.overtimePay,667);
-    s.eq('  gross = 13000 (the fortnight) + 667',d.grossSalary,13667);
-    s.eq('  net follows',d.netPayable,13667);
-    s.ok('  30 minutes of Saturday and all 240 of Sunday are pending (2 days, 270 minutes)',d.overtime.pendingMinutes===270&&d.overtime.pendingDays===2,J(d.overtime));
-    s.ok('  the line carries the hourly rate, the multiplier and the days',d.overtime.hourlyRate===111.11&&d.overtime.multiplier===1&&d.overtime.countFrom==='shiftEnd'&&d.overtime.days.length===5);
+    s.eq('NO approval yet: no overtime minutes are paid (60 + 45 + 210 + 240 + 75 are all waiting)',d.overtimeMinutes,0);
+    s.eq('  pay = 0',d.overtimePay,0);
+    s.eq('  gross = 13000 (the fortnight) and nothing more',d.grossSalary,13000);
+    s.eq('  net follows',d.netPayable,13000);
+    s.ok('  all five days are pending: 630 minutes',d.overtime.pendingMinutes===630&&d.overtime.pendingDays===5&&d.overtime.days.every(x=>x.status==='pending'&&x.paid===0),J(d.overtime));
+    s.ok('  the line carries the multiplier and the days',d.overtime.multiplier===1&&d.overtime.countFrom==='shiftEnd'&&d.overtime.days.length===5);
     s.ok('  the day with no punch-out and the day within the threshold are not in it',!d.overtime.days.some(x=>x.d==='2026-12-07'||x.d==='2026-12-03'));
-    s.ok('  attendance was NOT counted (attendanceCountsFrom blank) yet overtime is paid: they are separate',d.attendance.treatment==='ignored'&&d.overtimePay>0);
+    s.ok('  attendance was NOT counted (attendanceCountsFrom blank) and the overtime line is there (all pending, 0 paid): they are separate',d.attendance.treatment==='ignored'&&d.overtimePay===0&&d.overtime.pendingMinutes>0);
     s.ok('  stored as the first revision, a draft',d.status==='draft'&&d.rev===1);
     // approvals arrive
-    for(const x of [{date:'2026-12-05',status:'approved',m:210,k:'weekday',c:210},{date:'2026-12-06',status:'approved',m:120,k:'sunday',c:240}]){
+    for(const x of [{date:'2026-12-02',status:'approved',m:60,k:'weekday',c:60},{date:'2026-12-04',status:'approved',m:45,k:'weekday',c:45},{date:'2026-12-05',status:'approved',m:210,k:'weekday',c:210},{date:'2026-12-06',status:'approved',m:120,k:'sunday',c:240},{date:'2026-12-08',status:'approved',m:75,k:'weekday',c:75}]){
       const b=SH.hshiftOtApprovalBuild(WEMP()[0],x.date,x.k,x.c,x.status,x.m,'mustafa','Manager One',NOW,null);a.db.put('overtime_approvals/'+b.id,b.data);}
     const r2=await save(a,{},{expectedRev:1});
-    s.ok('after the approvals (Saturday 210 in full, Sunday 120): minutes = 60 + 45 + 210 + 120 + 75 = 510',r2.ok&&r2.slip.overtimeMinutes===510,J(r2.slip&&[r2.slip.overtimeMinutes,r2.slip.overtimePay]));
+    s.ok('after the approvals (all five days, Sunday reduced to 120): minutes = 60 + 45 + 210 + 120 + 75 = 510',r2.ok&&r2.slip.overtimeMinutes===510,J(r2.slip&&[r2.slip.overtimeMinutes,r2.slip.overtimePay]));
     s.eq('  pay = 510 / 60 x 111.11 = 944 (944.44)',r2.slip.overtimePay,944);
     s.ok('  nothing is pending now',r2.slip.overtime.pendingMinutes===0);
     // approve what you saw
@@ -492,7 +499,7 @@ module.exports=async function(){
     const ap2=await a2.F.pindApprove(q1.id,{expectedRev:1});
     s.ok('a stored draft made BEFORE an approval arrived is refused (changed) and must be recalculated',!ap2.ok&&ap2.code==='changed',J(ap2));
     // a draft made before overtime counted at all
-    const a3=mkApp({days:wdays,employees:WEMP(),policies:ON,ind:true});
+    const a3=mkApp({days:wdays,employees:WEMP(),policies:ON,ind:true,approvals:A360()});
     const q3=await save(a3);
     s.ok('(a draft made while overtime was off has no overtime key)',q3.ok&&q3.slip.overtimePay===undefined&&q3.slip.overtime===undefined);
     a3.F.hrmPolicies.overtimeActive=true;a3.F.hrmPolicies.overtimeFrom='2026-12-01';
@@ -532,13 +539,13 @@ module.exports=async function(){
       if(q.path==='overtime_approvals'&&!db.get('overtime_approvals/e1_2026-12-06')){const b=SH.hshiftOtApprovalBuild(WEMP()[0],'2026-12-06','sunday',240,'approved',240,'mustafa','Manager One',NOW,null);db.put('overtime_approvals/'+b.id,b.data);}
     }});
     const r1=await save(a);
-    s.ok('an approval that landed right after the approvals were read is used (read again inside the transaction): Sunday 240 is in',r1.ok&&r1.slip.overtimeMinutes===360+240,J(r1.slip&&r1.slip.overtimeMinutes));
+    s.ok('an approval that landed right after the approvals were read is used (read again inside the transaction): Sunday 240 is in',r1.ok&&r1.slip.overtimeMinutes===240&&r1.slip.overtimePay===Math.round(240/60*26000*60/(26*540)),J(r1.slip&&r1.slip.overtimeMinutes));
   }
 
   // who is paid overtime
   {
     for(const [label,emp,expectOt] of [['a P3 person',EMP('e1','Employee A',{k40UserId:'101',paygrade:'P3'}),false],['a person with no grade',EMP('e1','Employee A',{k40UserId:'101',paygrade:''}),false],['a person not tracked by the clock',EMP('e1','Employee A',{k40UserId:'',paygrade:'P1'}),false],['a P2 person',EMP('e1','Employee A',{k40UserId:'101',paygrade:'P2'}),true]]){
-      const a=mkApp({days:wdays,employees:[emp],policies:OT,ind:true});
+      const a=mkApp({days:wdays,employees:[emp],policies:OT,ind:true,approvals:A360()});
       const r1=await save(a);
       s.ok(label+(expectOt?' is paid overtime':' is not (no overtime key at all)'),r1.ok&&(expectOt?r1.slip.overtimePay>0:(r1.slip.overtimePay===undefined&&r1.slip.overtime===undefined)),J(r1.slip&&r1.slip.overtimePay));
     }
@@ -562,18 +569,74 @@ module.exports=async function(){
     s.ok('overtime off / no date / a future date / templates off: a payslip has NO overtime key',same,why);
     const pOff=mkApp({days:wdays,employees:WEMP(),policies:ON,ind:true});const rr=await save(pOff);
     s.ok('with overtime off the money equals the policy-less payslip (templates on only change what Phase 2 changes: nothing here)',rr.ok&&rr.slip.grossSalary===b0.slip.grossSalary&&rr.slip.netPayable===b0.slip.netPayable);
-    const ex=mkApp({days:wdays,employees:WEMP(),policies:OT,ind:true});
-    s.ok('(not vacuous) with it on the same days DO pay overtime',(await save(ex)).slip.overtimePay>0);
+    const ex=mkApp({days:wdays,employees:WEMP(),policies:OT,ind:true,approvals:A360()});
+    s.ok('(not vacuous) with it on and the days APPROVED, the same days DO pay overtime',(await save(ex)).slip.overtimePay>0);
   }
 
   // with the real Phase C policy
   {
     const emp=[EMP('e1','Employee A',{k40UserId:'101',advanceBalance:3000,loanBalance:8000,loanMonthlyDeduction:4000})];
-    const withP=mkApp({days:wdays,employees:emp,policies:OT,ind:true,ppol:true});
+    const withP=mkApp({days:wdays,employees:emp,policies:OT,ind:true,ppol:true,approvals:A360()});
     const noOt=mkApp({days:wdays,employees:emp,policies:ON,ind:true,ppol:true});
     const x=await save(withP),y=await save(noOt);
     s.ok('Phase C loaded: overtime is paid and the deduction order and amounts are the same as without it',x.ok&&y.ok&&x.slip.overtimePay>0&&J(x.slip.deductionDetail)===J(y.slip.deductionDetail)&&x.slip.advanceDeduction===y.slip.advanceDeduction&&x.slip.loanDeduction===y.slip.loanDeduction,J(x.message));
     s.eq('  net = net without + overtime',x.slip.netPayable,y.slip.netPayable+x.slip.overtimePay);
+  }
+
+  // ═══════════════ 7b. ALL OVERTIME NEEDS APPROVAL (Ammar, 16 Dec 2026) ═══════════════
+  s.section('all overtime needs approval: 45 minutes on a normal day is pending and unpaid until approved');
+  {
+    const d45={'2026-12-02':dayOf({101:IO('09:00','19:45')})};     // a Wednesday, out 7:45 pm, Cutting ends 7:00 pm: 45 minutes
+    const EX=()=>EMP('e1','Employee A',{k40UserId:'101'});
+    // (a) pending and unpaid
+    const day=ot(EX(),'2026-12-02',IO('09:00','19:45'));
+    s.ok('(a) the day computes 45 minutes, none by itself, all 45 pending, needs approval',day.minutes===45&&day.autoMinutes===0&&day.pendingMinutes===45&&day.needsApproval&&day.kind==='weekday',J(day));
+    const a=mkApp({days:d45,employees:[EX()],policies:OT,ind:true});
+    const r1=await save(a);
+    s.ok('(a) the payslip shows 0 overtime pay and 0 minutes paid, 45 pending on 1 day',r1.ok&&r1.slip.overtimePay===0&&r1.slip.overtimeMinutes===0&&r1.slip.overtime.pendingMinutes===45&&r1.slip.overtime.pendingDays===1&&r1.slip.overtime.days[0].status==='pending'&&r1.slip.overtime.days[0].paid===0,J(r1.slip&&r1.slip.overtime));
+    s.ok('(a) gross and net are the plain fortnight (13000)',r1.slip.grossSalary===13000&&r1.slip.netPayable===13000);
+    const am=await a.F._computeMonthlyAttendance('2026-12');
+    const rows=a.F.hovtRows(am,a.F.allEmployees,{});
+    s.ok('(a) the approvals screen lists the day as pending approval, with the words "Waits for approval", and it is in the "waiting only" list',rows.length===1&&a.F.hovtRowState(rows[0]).key==='pending'&&a.F.hovtRowState(rows[0]).text==='Waits for approval'&&/Waits for approval/.test(a.F.hovtListHTML(am,a.F.allEmployees,{},false,true)));
+    s.ok('(a) the Policy Engine text no longer says anything counts by itself',!/by itself/.test(a.F.hovtStatusText(SH.hshiftPolicy(OT)))&&/No overtime is paid until it is approved/.test(a.F.hovtStatusText(SH.hshiftPolicy(OT))));
+    s.ok('(a) the Daily Overtime Cap card no longer promises automatic pay',!/without approval\. Anything more/.test(a.app.run('POLICY_DEFS').find(x=>x.key==='otDailyCapMinutes').desc)&&/No overtime is paid without approval/.test(a.app.run('POLICY_DEFS').find(x=>x.key==='otDailyCapMinutes').desc));
+    // (b) approved: paid at the same rate and rounding as before
+    const b=SH.hshiftOtApprovalBuild(EX(),'2026-12-02','weekday',45,'approved',45,'mustafa','Manager One',NOW,null);
+    a.db.put('overtime_approvals/'+b.id,b.data);
+    const r2=await save(a,{},{expectedRev:1});
+    s.ok('(b) after approval: 45 minutes paid, 45 / 60 x 111.11 = 83.33, rounded to 83 (the old rate and rounding)',r2.ok&&r2.slip.overtimeMinutes===45&&r2.slip.overtimePay===83&&r2.slip.overtimePay===Math.round(45/60*26000*60/(26*540))&&r2.slip.overtime.hourlyRate===111.11&&r2.slip.grossSalary===13083,J(r2.slip&&[r2.slip.overtimeMinutes,r2.slip.overtimePay]));
+    s.ok('(b) nothing is pending any more',r2.slip.overtime.pendingMinutes===0&&r2.slip.overtime.days[0].status==='approved');
+    s.ok('(b) the 15-minute round-DOWN and the 30-minute threshold are unchanged: 7:44 pm is 30 pending, 7:30 pm is nothing',ot(EX(),'2026-12-02',IO('09:00','19:44')).minutes===30&&ot(EX(),'2026-12-02',IO('09:00','19:44')).pendingMinutes===30&&ot(EX(),'2026-12-02',IO('09:00','19:30')).minutes===0);
+    const M15x=SH.hshiftOtSummary(EX(),[OD('2026-12-02',45)],ALLOK(EX(),[OD('2026-12-02',45)]),SH.hshiftPolicy(Object.assign({},OT,{otMultiplier:1.5})));
+    s.ok('(b) the multiplier still applies once approved: 45 minutes x 1.5 = 125; the default multiplier is 1',M15x.pay===125&&SH.hshiftPolicy(OT).ot.multiplier===1,J(M15x.pay));
+    // a day over the old cap is pending too, and the cap still does not stop an approver paying what the day computed
+    const big=SH.hshiftOtSummary(EX(),[OD('2026-12-02',240)],{},pol);
+    s.ok('(b) a 240-minute day with no approval pays 0 and is pending in full (the old 180 no longer pays by itself)',big.pay===0&&big.minutes===0&&big.pendingMinutes===240);
+    // (c) the approver can only reduce
+    const red=SH.hshiftOtApprovalBuild(EX(),'2026-12-02','weekday',45,'approved',30,'mustafa','Manager One',NOW,null);
+    s.ok('(c) an approver can approve fewer minutes than computed (30 of 45)',!red.error&&red.data.approvedMinutes===30&&red.data.computedMinutes===45);
+    s.ok('(c) ...and the payslip then pays only 30: 30 / 60 x 111.11 = 55.56 -> 56',SH.hshiftOtSummary(EX(),[OD('2026-12-02',45)],SH.hshiftOtApprovalMap([Object.assign({employeeId:'e1'},red.data)]),pol).pay===56);
+    s.ok('(c) more than the day computed is refused (46 of 45)',!!SH.hshiftOtApprovalBuild(EX(),'2026-12-02','weekday',45,'approved',46,'mustafa','Manager One',NOW,null).error);
+    s.ok('(c) a later change keeps the first decision in edits and cannot go above the first computed minutes',(()=>{const n=SH.hshiftOtApprovalBuild(EX(),'2026-12-02','weekday',45,'approved',15,'ammar','Owner Two',NOW+1,b.data);return !n.error&&n.data.edits.length===1&&n.data.edits[0].approvedMinutes===45&&n.data.edits[0].by==='mustafa';})());
+    s.ok('(c) a rejection pays 0 and is not pending',(()=>{const x=SH.hshiftOtSummary(EX(),[OD('2026-12-02',45)],SH.hshiftOtApprovalMap([Object.assign({employeeId:'e1'},SH.hshiftOtApprovalBuild(EX(),'2026-12-02','weekday',45,'rejected',0,'mustafa','M',NOW,null).data)]),pol);return x.pay===0&&x.pendingMinutes===0&&x.days[0].status==='rejected';})());
+    s.ok('(c) only the three approvers (afnan, ammar, mustafa) see the buttons: Arfat does not',mkApp({policies:OT,employees:[],session:MUSTAFA}).F.hovtCanApprove()&&!mkApp({policies:OT,employees:[],session:ARFAT}).F.hovtCanApprove()&&J(SH.HSHIFT_OT_USERS)===J(['afnan','ammar','mustafa']));
+    // (d) still excluded, even with a full approval on the day
+    const pieceE=EMP('e1','Employee A',{k40UserId:'101',payType:'piece',payCycle:'weekly',cutMasterAlias:'Master B',basicSalary:0});
+    const p3=EMP('e1','Employee A',{k40UserId:'101',paygrade:'P3'}),p5=EMP('e1','Employee A',{k40UserId:'101',paygrade:'P5'}),nog=EMP('e1','Employee A',{k40UserId:'101',paygrade:''});
+    for(const [label,e,why] of [['a piece-rate person',pieceE,'piece'],['a P3 person',p3,'grade'],['a P5 person',p5,'grade'],['a person with no grade',nog,'no_grade']]){
+      const dd=SH.hshiftComputeOt(e,'2026-12-02',P(IO('09:00','19:45')),pol);
+      const sm=SH.hshiftOtSummary(e,[OD('2026-12-02',45)],ALLOK(e,[OD('2026-12-02',45)]),pol);
+      s.ok('(d) '+label+': no overtime computed ('+why+'), and even a full approval on the day pays 0',!dd.eligible&&dd.minutes===0&&dd.reason===why&&sm.eligible===false&&sm.pay===0&&sm.minutes===0,J([dd.reason,sm.reason,sm.pay]));
+    }
+    for(const [label,e] of [['a P3 person',p3],['a person with no grade',nog]]){
+      const x=mkApp({days:d45,employees:[e],policies:OT,ind:true,approvals:[APD('2026-12-02','weekday',45,45)]});
+      const r=await save(x);
+      s.ok('(d) '+label+': the payslip has no overtime key at all, even with an approval stored',r.ok&&r.slip.overtimePay===undefined&&r.slip.overtime===undefined&&r.slip.grossSalary===13000,J(r.slip&&r.slip.overtimePay));
+    }
+    // overtime is still OFF by default
+    const offA=mkApp({days:d45,employees:[EX()],policies:ON,ind:true,approvals:[APD('2026-12-02','weekday',45,45)]});
+    const ro=await save(offA);
+    s.ok('overtime is still OFF by default: with the switch off an approval changes nothing and there is no overtime key',ro.ok&&ro.slip.overtimePay===undefined&&ro.slip.overtime===undefined&&SH.hshiftPolicy(POLICY).ot.active===false);
   }
 
   // ═══════════════ 8. THE APPROVAL SCREEN ═══════════════
@@ -585,12 +648,12 @@ module.exports=async function(){
     s.eq('five overtime days',rows.length,5);
     s.eq('newest first',rows.map(r=>r.x.d).join(),'2026-12-08,2026-12-06,2026-12-05,2026-12-04,2026-12-02');
     const st=r=>a.F.hovtRowState(r).key;
-    s.eq('states: auto, pending (Saturday over the cap), pending (Sunday)',[st(rows[0]),st(rows[2]),st(rows[1])].join(),'auto,pending,pending');
+    s.eq('states: every overtime day is pending (a 75-minute Tuesday, Saturday, Sunday)',[st(rows[0]),st(rows[2]),st(rows[1])].join(),'pending,pending,pending');
     const html=a.F.hovtListHTML(month,a.F.allEmployees,{},false,false);
     s.ok('Mustafa sees Approve and Reject buttons and a minutes box capped at the computed minutes',/hovtDecide\('e1','2026-12-06','approved'\)/.test(html)&&/hovtDecide\('e1','2026-12-06','rejected'\)/.test(html)&&/id="hovt-m-e1-2026-12-06"[^>]*max="240"/.test(html));
-    s.ok('the words: Sunday work, 4 h computed, waits for approval; Saturday 3 h counts by itself and 30 min waits',/Sunday work/.test(html)&&/4 h computed/.test(html)&&/3 h counts by itself, 30 min waits for approval/.test(html)&&/out at 10:30 pm/.test(html));
+    s.ok('the words: Sunday work, 4 h computed, waits for approval; nothing "counts by itself" anywhere',/Sunday work/.test(html)&&/4 h computed/.test(html)&&/Waits for approval/.test(html)&&!/counts by itself/i.test(html)&&/out at 10:30 pm/.test(html));
     const only=a.F.hovtListHTML(month,a.F.allEmployees,{},false,true);
-    s.ok('"waiting for approval only" hides the auto days',/Employee A/.test(only)&&!/Counts by itself/.test(only)&&/Waits for approval/.test(only));
+    s.ok('"waiting for approval only" lists every unapproved day (all five)',/Employee A/.test(only)&&!/Counts by itself/.test(only)&&(only.match(/Waits for approval/g)||[]).length===5);
     s.ok('unread approvals: the list says so and shows no rows',/could not be read/.test(a.F.hovtListHTML(month,a.F.allEmployees,{},true,false))&&!/hovtDecide/.test(a.F.hovtListHTML(month,a.F.allEmployees,{},true,false)));
     const arf=mkApp({days:wdays,employees:WEMP(),policies:OT,page:'hrm-policy',session:ARFAT});
     const m2=await arf.F._computeMonthlyAttendance('2026-12');
@@ -670,7 +733,7 @@ module.exports=async function(){
   // ═══════════════ 10. THE PAYSLIP PDF AND SHEET ═══════════════
   s.section('the payslip PDF line and the salary sheet column');
   {
-    const a=mkApp({days:wdays,employees:WEMP(),policies:OT,ind:true});
+    const a=mkApp({days:wdays,employees:WEMP(),policies:OT,ind:true,approvals:A360()});
     const r1=await save(a);
     const ap=await save(a,{},{approve:true,expectedRev:1,seen:a.F.pcoreSeenOf(r1.slip)});
     const calls=[];
@@ -694,7 +757,7 @@ module.exports=async function(){
     s.ok('(the real engine draws earnings rows from data.earnings; pinned by tests/payslip-print-*.test.js)',true);
   }
   {
-    const a=mkApp({days:wdays,employees:WEMP(),policies:OT,ind:true});
+    const a=mkApp({days:wdays,employees:WEMP(),policies:OT,ind:true,approvals:A360()});
     const r1=await save(a);
     const a0=mkApp({days:wdays,employees:WEMP(),policies:ON,ind:true});
     const r0=await save(a0);

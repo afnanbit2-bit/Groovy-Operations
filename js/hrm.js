@@ -77,7 +77,7 @@ async function loadHRMData(){
 async function getMyAttendanceToday(k40UserId){
   if(!k40UserId)return null;
   try{
-    const today=new Date().toISOString().split('T')[0];
+    const today=_payTodayPkt();
     const snap=await rtdbGet(rtdbRef(rtdb,`attendance/${today}/${k40UserId}`));
     if(!snap.exists())return null;
     const punches=Object.values(snap.val()).sort((a,b)=>(a.timestamp||'').localeCompare(b.timestamp||''));
@@ -91,9 +91,8 @@ async function getMyMonthSummary(k40UserId){
   const k40=String(k40UserId==null?'':k40UserId).trim();
   if(!k40)return{present:0,late:0,absent:0,lateCount:0};
   try{
-    const now=new Date();
-    const yyyy=now.getFullYear(),mm=String(now.getMonth()+1).padStart(2,'0');
-    const dayOfMonth=now.getDate();
+    const[yyyy,mmNum,dayOfMonth]=_payTodayPkt().split('-').map(Number);   // Karachi day, not the device clock
+    const mm=String(mmNum).padStart(2,'0');
     // Resolve the employee so late cutoff respects their per-employee shiftStart.
     const emp=allEmployees.find(e=>String(e.k40UserId||'').trim()===k40)||null;
     let present=0,late=0,absent=0;
@@ -225,12 +224,12 @@ function renderHRMDashboardWidget(){
   const nowStr=new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
   const designation=(emp&&emp.designation)||session.title||'';
   const pgClass=paygrade?paygrade.toLowerCase():'';
-  const pgBadge=paygrade?`<span class="paygrade-badge ${pgClass}">${paygrade}</span>`:'';
+  const pgBadge=paygrade?`<span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(paygrade)}</span>`:'';
 
   const greetingHTML=`<div class="hrm-greeting">
     <div class="greeting-left">
-      <div class="greeting-name">Good ${greeting}, ${session.name} 👋</div>
-      <div class="greeting-sub">${designation}${pgBadge?' · '+pgBadge:''}</div>
+      <div class="greeting-name">Good ${greeting}, ${_hrmEsc(session.name)} 👋</div>
+      <div class="greeting-sub">${_hrmEsc(designation)}${pgBadge?' · '+pgBadge:''}</div>
     </div>
     <div class="greeting-time" id="hrm-clock">${nowStr}</div>
   </div>`;
@@ -517,15 +516,15 @@ function _empCardHTML(e,seedDate){
   const shiftStart=String(e.shiftStart||'').trim();
   const shiftEnd=String(e.shiftEnd||'').trim();
   const shiftLine=k40&&(shiftStart||shiftEnd)
-    ?`<br>Shift: ${shiftStart||'default'}–${shiftEnd||'default'}`
+    ?`<br>Shift: ${_hrmEsc(shiftStart||'default')}–${_hrmEsc(shiftEnd||'default')}`
     :'';
   return`<div class="emp-card">
     <div class="emp-row">
       <div>
-        <div class="emp-name">${e.name||'—'}</div>
-        <div class="emp-desg">${e.designation||'—'} · ${e.department||'—'}</div>
+        <div class="emp-name">${_hrmEsc(e.name||'—')}</div>
+        <div class="emp-desg">${_hrmEsc(e.designation||'—')} · ${_hrmEsc(e.department||'—')}</div>
       </div>
-      <span class="paygrade-badge ${pgClass}">${e.paygrade||'—'}</span>
+      <span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(e.paygrade||'—')}</span>
     </div>
     <div class="emp-meta">
       Basic: <strong>${_hrmFmtPKR(e.basicSalary)}</strong><br>
@@ -533,8 +532,8 @@ function _empCardHTML(e,seedDate){
       ${k40Line}${shiftLine}
     </div>
     <div class="emp-actions">
-      <button class="btn-outline" onclick="window.hrmViewEmployee('${e._id}')">View Profile</button>
-      <button class="btn-outline" onclick="window.hrmEditEmployee('${e._id}')">Edit</button>
+      <button class="btn-outline" onclick="window.hrmViewEmployee(${_hrmJsArg(e._id)})">View Profile</button>
+      <button class="btn-outline" onclick="window.hrmEditEmployee(${_hrmJsArg(e._id)})">Edit</button>
     </div>
   </div>`;
 }
@@ -631,20 +630,20 @@ window.hrmViewEmployee=function(id){
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
       <div>
-        <h3>${e.name}</h3>
-        <div class="sub">${e.designation||'—'} · ${e.department||'—'} · <span class="paygrade-badge ${pgClass}">${e.paygrade||'—'}</span></div>
+        <h3>${_hrmEsc(e.name)}</h3>
+        <div class="sub">${_hrmEsc(e.designation||'—')} · ${_hrmEsc(e.department||'—')} · <span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(e.paygrade||'—')}</span></div>
       </div>
       <button onclick="window.hrmCloseModal()" style="background:none;border:none;font-size:25px;cursor:pointer;color:var(--muted);line-height:1">×</button>
     </div>
     <div class="hrm-section-title">Personal</div>
     <div class="hrm-grid-2">
-      <div class="hrm-kv"><span class="k">Username</span><span class="v">${e.username||'—'}</span></div>
-      <div class="hrm-kv"><span class="k">Status</span><span class="v">${e.status||'active'}</span></div>
-      <div class="hrm-kv"><span class="k">Phone</span><span class="v">${e.phone||'—'}</span></div>
-      <div class="hrm-kv"><span class="k">CNIC</span><span class="v">${e.cnic||'—'}</span></div>
-      <div class="hrm-kv"><span class="k">Address</span><span class="v">${e.address||'—'}</span></div>
-      <div class="hrm-kv"><span class="k">Bank Account</span><span class="v">${e.bankAccount||'—'}</span></div>
-      <div class="hrm-kv"><span class="k">K40 ID</span><span class="v">${e.k40UserId||'—'}</span></div>
+      <div class="hrm-kv"><span class="k">Username</span><span class="v">${_hrmEsc(e.username||'—')}</span></div>
+      <div class="hrm-kv"><span class="k">Status</span><span class="v">${_hrmEsc(e.status||'active')}</span></div>
+      <div class="hrm-kv"><span class="k">Phone</span><span class="v">${_hrmEsc(e.phone||'—')}</span></div>
+      <div class="hrm-kv"><span class="k">CNIC</span><span class="v">${_hrmEsc(e.cnic||'—')}</span></div>
+      <div class="hrm-kv"><span class="k">Address</span><span class="v">${_hrmEsc(e.address||'—')}</span></div>
+      <div class="hrm-kv"><span class="k">Bank Account</span><span class="v">${_hrmEsc(e.bankAccount||'—')}</span></div>
+      <div class="hrm-kv"><span class="k">K40 ID</span><span class="v">${_hrmEsc(e.k40UserId||'—')}</span></div>
       <div class="hrm-kv"><span class="k">Join Date</span><span class="v">${(e.joinDate&&!_isProvisionalJoinDate(e))?e.joinDate:'<em style="color:var(--muted);font-weight:500">— not set</em>'}</span></div>
     </div>
     <div class="hrm-section-title">Salary</div>
@@ -666,10 +665,10 @@ window.hrmViewEmployee=function(id){
     </div>
     <div class="hrm-section-title">Increment History</div>
     <div>${logs.length?logs.map(_hrmIncLogRow).join(''):'<div class="empty" style="padding:14px">No increments recorded yet.</div>'}</div>
-    ${e.notes?`<div class="hrm-section-title">Notes</div><div style="font-size:14px;color:var(--text);background:var(--surface-2);padding:10px;border-radius:8px;border:1px solid var(--border)">${e.notes}</div>`:''}
+    ${e.notes?`<div class="hrm-section-title">Notes</div><div style="font-size:14px;color:var(--text);background:var(--surface-2);padding:10px;border-radius:8px;border:1px solid var(--border)">${_hrmEsc(e.notes)}</div>`:''}
     <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end;flex-wrap:wrap">
-      ${isOwner?`<button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.hrmShowAddIncrement('${e._id}')">+ Add Increment</button>`:''}
-      <button class="btn-outline" onclick="window.hrmEditEmployee('${e._id}')">Edit</button>
+      ${isOwner?`<button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.hrmShowAddIncrement(${_hrmJsArg(e._id)})">+ Add Increment</button>`:''}
+      <button class="btn-outline" onclick="window.hrmEditEmployee(${_hrmJsArg(e._id)})">Edit</button>
       <button class="btn-outline" onclick="window.hrmCloseModal()">Close</button>
     </div>
   </div>`;
@@ -679,8 +678,8 @@ window.hrmViewEmployee=function(id){
 function _hrmIncLogRow(l){
   const dir=l.incrementAmount>=0?'+':'';
   return`<div class="inc-log-row">
-    <strong>${l.effectiveFrom||'—'}</strong> · ${l.type||'annual'} · ${_hrmFmtPKR(l.oldSalary)} → ${_hrmFmtPKR(l.newSalary)} (${dir}${_hrmFmtPKR(l.incrementAmount)} · ${dir}${(l.incrementPercent||0).toFixed(1)}%)
-    <div style="margin-top:3px;color:var(--muted);font-size:12px">Approved by ${l.approvedBy||'—'}${l.reason?' · '+l.reason:''}${l.wasOverridden?' · <em>overridden</em>':''}</div>
+    <strong>${l.effectiveFrom||'—'}</strong> · ${_hrmEsc(l.type||'annual')} · ${_hrmFmtPKR(l.oldSalary)} → ${_hrmFmtPKR(l.newSalary)} (${dir}${_hrmFmtPKR(l.incrementAmount)} · ${dir}${(l.incrementPercent||0).toFixed(1)}%)
+    <div style="margin-top:3px;color:var(--muted);font-size:12px">Approved by ${_hrmEsc(l.approvedBy||'—')}${l.reason?' · '+_hrmEsc(l.reason):''}${l.wasOverridden?' · <em>overridden</em>':''}</div>
   </div>`;
 }
 
@@ -790,35 +789,35 @@ function _hrmShowEmployeeForm(e){
   back.onclick=ev=>{ if(ev.target===back)window.hrmCloseModal(); };
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()">
     <h3>${isEdit?'Edit Employee':'Add Employee'}</h3>
-    <div class="sub">${isEdit?e.name:'New staff member'}</div>
+    <div class="sub">${isEdit?_hrmEsc(e.name):'New staff member'}</div>
     <div class="hrm-grid-2">
-      <div class="field"><label>Full name *</label><input id="ef-name" value="${e?.name||''}"></div>
-      <div class="field"><label>Username *</label><input id="ef-username" value="${e?.username||''}"></div>
-      <div class="field"><label>Designation</label><input id="ef-designation" value="${e?.designation||''}"></div>
-      <div class="field"><label>Department</label>${typeof hshiftDeptSelectHTML==='function'?hshiftDeptSelectHTML(e?.department||'','ef-department',_hrmEsc):`<input id="ef-department" value="${e?.department||''}">`}</div>
+      <div class="field"><label>Full name *</label><input id="ef-name" value="${_hrmEsc(e?.name||'')}"></div>
+      <div class="field"><label>Username *</label><input id="ef-username" value="${_hrmEsc(e?.username||'')}"></div>
+      <div class="field"><label>Designation</label><input id="ef-designation" value="${_hrmEsc(e?.designation||'')}"></div>
+      <div class="field"><label>Department</label>${typeof hshiftDeptSelectHTML==='function'?hshiftDeptSelectHTML(e?.department||'','ef-department',_hrmEsc):`<input id="ef-department" value="${_hrmEsc(e?.department||'')}">`}</div>
       <div class="field"><label>Basic Salary <span style="font-weight:400;color:var(--muted)">(monthly)</span></label><input id="ef-salary" type="number" value="${e?.basicSalary||0}" oninput="window.hrmGradeNotice()"></div>
       <div class="field"><label>Join Date</label><input id="ef-join" type="date" value="${e&&e.joinDate&&!_isProvisionalJoinDate(e)?e.joinDate:''}"></div>
-      <div class="field"><label>K40 User ID</label><input id="ef-k40" value="${e?.k40UserId||''}"></div>
-      <div class="field"><label>Phone</label><input id="ef-phone" value="${e?.phone||''}"></div>
+      <div class="field"><label>K40 User ID</label><input id="ef-k40" value="${_hrmEsc(e?.k40UserId||'')}"></div>
+      <div class="field"><label>Phone</label><input id="ef-phone" value="${_hrmEsc(e?.phone||'')}"></div>
       <div class="field"><label>Shift Start <span style="font-weight:400;color:var(--muted)">(blank → ${(hrmPolicies&&hrmPolicies.defaultShiftStart)||HRM_DEFAULT_POLICIES.defaultShiftStart})</span></label><input id="ef-shift-start" type="time" value="${e?.shiftStart||''}"></div>
       <div class="field"><label>Shift End <span style="font-weight:400;color:var(--muted)">(blank → ${(hrmPolicies&&hrmPolicies.defaultShiftEnd)||HRM_DEFAULT_POLICIES.defaultShiftEnd})</span></label><input id="ef-shift-end" type="time" value="${e?.shiftEnd||''}"></div>
-      <div class="field"><label>CNIC</label><input id="ef-cnic" value="${e?.cnic||''}"></div>
-      <div class="field"><label>Bank Account</label><input id="ef-bank" value="${e?.bankAccount||''}"></div>
+      <div class="field"><label>CNIC</label><input id="ef-cnic" value="${_hrmEsc(e?.cnic||'')}"></div>
+      <div class="field"><label>Bank Account</label><input id="ef-bank" value="${_hrmEsc(e?.bankAccount||'')}"></div>
       <div class="field"><label>Status</label>
         <select id="ef-status">${['active','inactive'].map(s=>`<option value="${s}" ${e?.status===s?'selected':''}>${s}</option>`).join('')}</select>
       </div>
-      <div class="field"><label>Advance Balance</label><input id="ef-adv" type="number" value="${e?.advanceBalance||0}"></div>
-      <div class="field"><label>Loan Balance</label><input id="ef-loan" type="number" value="${e?.loanBalance||0}"></div>
+      <div class="field"><label>Advance Balance</label><div id="ef-adv-ro" style="padding:8px 0;font-weight:600">${_hrmFmtPKR(e?.advanceBalance||0)}</div><div style="font-size:12px;color:var(--muted)">Set by approved advances (Advances page), not typed here.</div></div>
+      <div class="field"><label>Loan Balance</label><div id="ef-loan-ro" style="padding:8px 0;font-weight:600">${_hrmFmtPKR(e?.loanBalance||0)}</div><div style="font-size:12px;color:var(--muted)">Set by loans (Loans page), not typed here.</div></div>
       <div class="field"><label>Loan Monthly Ded.</label><div id="ef-loanmd-ro" style="padding:8px 0;font-weight:600">${_hrmFmtPKR(e?.loanMonthlyDeduction||0)}</div><div style="font-size:12px;color:var(--muted)">Set by the loan (Loans page), not typed here.</div></div>
     </div>
     ${_hrmPayStructureFormHTML(e)}
-    <div class="field" style="margin-top:8px"><label>Address</label><input id="ef-address" value="${e?.address||''}"></div>
-    <div class="field"><label>Notes</label><textarea id="ef-notes" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px">${e?.notes||''}</textarea></div>
+    <div class="field" style="margin-top:8px"><label>Address</label><input id="ef-address" value="${_hrmEsc(e?.address||'')}"></div>
+    <div class="field"><label>Notes</label><textarea id="ef-notes" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px">${_hrmEsc(e?.notes||'')}</textarea></div>
     <div style="display:flex;gap:8px;margin-top:16px;justify-content:space-between;align-items:center;flex-wrap:wrap">
-      <div>${isEdit&&session.role==='owner'?`<button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent);font-size:14px;width:auto;padding:8px 14px;margin-top:0" onclick="window.hrmDeleteEmployee('${e._id}')">Delete employee</button>`:''}</div>
+      <div>${isEdit&&session.role==='owner'?`<button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent);font-size:14px;width:auto;padding:8px 14px;margin-top:0" onclick="window.hrmDeleteEmployee(${_hrmJsArg(e._id)})">Delete employee</button>`:''}</div>
       <div style="display:flex;gap:8px">
         <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-        <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" id="ef-save" onclick="window.hrmSaveEmployee('${e?._id||''}')">${isEdit?'Save Changes':'Create Employee'}</button>
+        <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" id="ef-save" onclick="window.hrmSaveEmployee(${_hrmJsArg(e?._id||'')})">${isEdit?'Save Changes':'Create Employee'}</button>
       </div>
     </div>
   </div>`;
@@ -844,8 +843,6 @@ window.hrmSaveEmployee=async function(id){
     cnic:v('ef-cnic'),
     bankAccount:v('ef-bank'),
     status:v('ef-status')||'active',
-    advanceBalance:num('ef-adv'),
-    loanBalance:num('ef-loan'),
     address:v('ef-address'),
     notes:v('ef-notes'),
     updatedAt:Date.now()
@@ -866,7 +863,8 @@ window.hrmSaveEmployee=async function(id){
   // Phase C (a build without js/payroll-policy.js behaves exactly as above). `loanMonthlyDeduction` and `purchasingDeduction`
   // are NOT in the payload of an edit: the form no longer has either input, and reading a missing input would write 0 over the
   // stored figure of every employee on every save. A NEW employee starts at 0 for both, as before.
-  if(!id){data.loanMonthlyDeduction=0;data.purchasingDeduction=0;}
+  // advanceBalance and loanBalance are display-only in the form (audit fix, 16 Dec 2026): an edit never carries them (the stored figures stay), a NEW employee starts at 0.
+  if(!id){data.loanMonthlyDeduction=0;data.purchasingDeduction=0;data.advanceBalance=0;data.loanBalance=0;}
   let gradeChange=null,gradeWhy='';
   if(id){
     // An edit carries the grade fields ONLY when the bands say this person's grade differs from the stored one (never for
@@ -974,21 +972,21 @@ window.hrmShowAddIncrement=function(empId){
   back.id='hrm-modal-back';
   back.onclick=ev=>{ if(ev.target===back)window.hrmCloseModal(); };
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:520px">
-    <h3>Add Increment — ${e.name}</h3>
-    <div class="sub">Current basic: <strong>${_hrmFmtPKR(e.basicSalary)}</strong> · Paygrade: <span class="paygrade-badge ${(e.paygrade||'').toLowerCase()}">${e.paygrade||'—'}</span></div>
+    <h3>Add Increment — ${_hrmEsc(e.name)}</h3>
+    <div class="sub">Current basic: <strong>${_hrmFmtPKR(e.basicSalary)}</strong> · Paygrade: <span class="paygrade-badge ${_hrmEsc((e.paygrade||'').toLowerCase())}">${_hrmEsc(e.paygrade||'—')}</span></div>
     <div class="field"><label>Increment Type</label>
       <select id="inc-type">${['annual','performance','promotion','probation'].map(t=>`<option value="${t}">${t.charAt(0).toUpperCase()+t.slice(1)}</option>`).join('')}</select>
     </div>
-    <div class="field"><label>New Salary (PKR) *</label><input id="inc-new" type="number" value="${suggestedNew}" oninput="window.hrmIncGradeNotice('${empId}')"></div>
+    <div class="field"><label>New Salary (PKR) *</label><input id="inc-new" type="number" value="${suggestedNew}" oninput="window.hrmIncGradeNotice(${_hrmJsArg(empId)})"></div>
     <div id="inc-grade-change" role="status" style="${_hrmIncGradeText(e,suggestedNew)?'':'display:none;'}font-size:12px;color:var(--accent-warning);background:var(--accent-warning-soft);padding:6px 8px;border-radius:6px;margin:6px 0">${_hrmEsc(_hrmIncGradeText(e,suggestedNew))}</div>
     <div style="font-size:13px;color:var(--muted);background:var(--surface-2);padding:8px;border-radius:6px;border:1px dashed var(--border);margin:6px 0">
-      <strong>${e.paygrade}</strong> recommended: <strong>+${suggestedPct}%</strong> = ${_hrmFmtPKR(suggestedAmt)} → ${_hrmFmtPKR(suggestedNew)} <em>(reference only)</em>
+      <strong>${_hrmEsc(e.paygrade)}</strong> recommended: <strong>+${suggestedPct}%</strong> = ${_hrmFmtPKR(suggestedAmt)} → ${_hrmFmtPKR(suggestedNew)} <em>(reference only)</em>
     </div>
-    <div class="field"><label>Effective From</label><input id="inc-eff" type="date" value="${new Date().toISOString().split('T')[0]}"></div>
+    <div class="field"><label>Effective From</label><input id="inc-eff" type="date" value="${_payTodayPkt()}"></div>
     <div class="field"><label>Reason / Notes</label><textarea id="inc-reason" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px"></textarea></div>
     <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
       <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.hrmSubmitIncrement('${empId}',${suggestedPct})">Submit Increment</button>
+      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.hrmSubmitIncrement(${_hrmJsArg(empId)},${suggestedPct})">Submit Increment</button>
     </div>
   </div>`;
   document.body.appendChild(back);
@@ -999,7 +997,7 @@ window.hrmSubmitIncrement=async function(empId,suggestedPct){
   const e=allEmployees.find(x=>x._id===empId);if(!e)return;
   const newSalary=Number(document.getElementById('inc-new')?.value||0);
   const type=document.getElementById('inc-type')?.value||'annual';
-  const effectiveFrom=document.getElementById('inc-eff')?.value||new Date().toISOString().split('T')[0];
+  const effectiveFrom=document.getElementById('inc-eff')?.value||_payTodayPkt();
   const reason=document.getElementById('inc-reason')?.value?.trim()||'';
   if(!newSalary||newSalary<=0)return showToast('Enter a valid new salary.',true);
   const oldSalary=e.basicSalary||0;
@@ -1081,7 +1079,7 @@ function _attDateLabel(iso){
   return d.toLocaleDateString('en-GB',{weekday:'long',day:'2-digit',month:'long',year:'numeric'});
 }
 function _attTodayDelta(iso){
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   if(iso===today)return'Today';
   const a=new Date(iso+'T00:00:00'), b=new Date(today+'T00:00:00');
   const days=Math.round((b-a)/(1000*60*60*24));
@@ -1165,14 +1163,14 @@ function renderWorkerHRMWidget(){
   const designation=(emp&&emp.designation)||session.title||'';
   const paygrade=(emp&&emp.paygrade)||session.paygrade||'';
   const pgClass=paygrade?paygrade.toLowerCase():'';
-  const pgBadge=paygrade?`<span class="paygrade-badge ${pgClass}">${paygrade}</span>`:'';
+  const pgBadge=paygrade?`<span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(paygrade)}</span>`:'';
   const advance=(emp&&emp.advanceBalance)||0;
   const basic=(emp&&emp.basicSalary)||0;
   const advanceRow=advance>0?`<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:13px;color:var(--accent-urgent)">Advance balance: ${_hrmFmtPKR(advance)}</div>`:'';
   return`<div class="hrm-greeting" style="margin-bottom:16px">
     <div class="greeting-left" style="min-width:0">
-      <div class="greeting-name">Good ${greeting}, ${session.name} 👋</div>
-      <div class="greeting-sub">${designation}${pgBadge?' · '+pgBadge:''}</div>
+      <div class="greeting-name">Good ${greeting}, ${_hrmEsc(session.name)} 👋</div>
+      <div class="greeting-sub">${_hrmEsc(designation)}${pgBadge?' · '+pgBadge:''}</div>
     </div>
     <div style="text-align:right;color:rgba(255,255,255,.6);font-size:13px" id="wrk-clock">${nowStr}<br>${dateStr}</div>
   </div>
@@ -1283,7 +1281,7 @@ async function _populateWorkerHRMWidget(){
         const status=(last.status||'draft').toUpperCase();
         const badgeBg=last.status==='paid'?'var(--accent-success-soft)':'var(--accent-warning-soft)';
         const badgeFg=last.status==='paid'?'var(--accent-success)':'var(--accent-warning)';
-        cue.innerHTML=`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer" onclick="window.openPayslip('${last._id}','${last.employeeId}')">
+        cue.innerHTML=`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer" onclick="window.openPayslip(${_hrmJsArg(last._id)},${_hrmJsArg(last.employeeId)})">
           <div>
             <div style="font-size:13px;color:var(--muted)">${_paySlipPeriod(last).label} payslip available</div>
             <div style="font-size:15px;font-weight:700;color:var(--text)">${_hrmFmtPKR(last.netPayable)} <span style="font-size:11px;font-weight:600;background:${badgeBg};color:${badgeFg};padding:2px 8px;border-radius:8px;margin-left:6px">${status}</span></div>
@@ -1318,7 +1316,7 @@ async function _populateWorkerHRMWidget(){
       if(typeof _myLastPayslip==='function'){
         const last=_myLastPayslip();
         if(last&&last.status==='paid'){
-          cards.push(`<div class="card" style="padding:12px;margin-top:8px;cursor:pointer" onclick="window.openPayslip('${last._id}','${last.employeeId}')">
+          cards.push(`<div class="card" style="padding:12px;margin-top:8px;cursor:pointer" onclick="window.openPayslip(${_hrmJsArg(last._id)},${_hrmJsArg(last.employeeId)})">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div style="font-size:12px;text-transform:uppercase;color:var(--accent-success);letter-spacing:.06em">Last Payslip</div><div style="font-size:15px;font-weight:600;margin-top:2px">${_paySlipPeriod(last).label}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${_hrmFmtPKR(last.netPayable)} · Paid ${_hrmEsc(last.paidOn||'—')}</div></div><span style="color:var(--muted)">›</span></div>
           </div>`);
         }
@@ -1335,7 +1333,7 @@ function renderAttendancePage(){
   if(!session||!['owner','manager'].includes(session.role)){
     return'<div class="empty">Owners and managers only.</div>';
   }
-  const tabBtn=(id,label)=>`<button class="att-tab ${attendanceTab===id?'active':''}" onclick="window.attendanceSetTab('${id}')" style="padding:8px 18px;border:1px solid var(--border);border-bottom:${attendanceTab===id?'2px solid #1A1A2E':'1px solid var(--border)'};background:${attendanceTab===id?'var(--surface)':'var(--surface-2)'};font-weight:${attendanceTab===id?'700':'500'};font-size:14px;cursor:pointer;font-family:inherit;color:${attendanceTab===id?'var(--text)':'var(--muted)'};border-radius:8px 8px 0 0;margin-right:4px">${label}</button>`;
+  const tabBtn=(id,label)=>`<button class="att-tab ${attendanceTab===id?'active':''}" onclick="window.attendanceSetTab(${_hrmJsArg(id)})" style="padding:8px 18px;border:1px solid var(--border);border-bottom:${attendanceTab===id?'2px solid #1A1A2E':'1px solid var(--border)'};background:${attendanceTab===id?'var(--surface)':'var(--surface-2)'};font-weight:${attendanceTab===id?'700':'500'};font-size:14px;cursor:pointer;font-family:inherit;color:${attendanceTab===id?'var(--text)':'var(--muted)'};border-radius:8px 8px 0 0;margin-right:4px">${label}</button>`;
   const tabs=`<div style="display:flex;border-bottom:1px solid var(--border);margin-bottom:16px;flex-wrap:wrap">${tabBtn('daily','Daily')}${tabBtn('monthly','Monthly')}</div>`;
   const activeStaff=allEmployees.filter(e=>e.status!=='inactive');
   const activeCount=activeStaff.length;
@@ -1347,7 +1345,7 @@ function renderAttendancePage(){
 }
 
 function renderAttendanceDaily(){
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   const isToday=attendanceDate===today;
   return`<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;gap:8px;flex-wrap:wrap">
     <button onclick="window.attendancePrevDay()" class="btn-outline">← Previous</button>
@@ -1460,7 +1458,7 @@ function _attendanceSubscribeLive(){
   if(_attLiveUnsub){
     // Already subscribed — make sure the just-rendered attendance DOM gets the
     // cached live state (otherwise OUT statuses don't appear until next push).
-    if(currentPage==='attendance'&&attendanceTab==='daily'&&attendanceDate===new Date().toISOString().split('T')[0]){
+    if(currentPage==='attendance'&&attendanceTab==='daily'&&attendanceDate===_payTodayPkt()){
       _renderAttendanceDailyContent();
     }
     return;
@@ -1471,7 +1469,7 @@ function _attendanceSubscribeLive(){
     // Re-render owner KPI cards on dashboard if we're there
     if(currentPage==='dashboard'&&session&&session.role==='owner'){_updateOwnerLiveKPIs();}
     // Re-render today's attendance (only useful if viewing today)
-    if(currentPage==='attendance'&&attendanceTab==='daily'&&attendanceDate===new Date().toISOString().split('T')[0]){
+    if(currentPage==='attendance'&&attendanceTab==='daily'&&attendanceDate===_payTodayPkt()){
       _renderAttendanceDailyContent();
     }
   });
@@ -1480,7 +1478,7 @@ function _attendanceSubscribeLive(){
 
 function _renderAttendanceDailyContent(){
   const punchesByUser=_attPunchesByUser(dailyAttendanceData);
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   const isToday=attendanceDate===today;
 
   let totalIn=0,totalLate=0,totalAbsent=0;
@@ -1557,16 +1555,16 @@ function _renderAttendanceDailyContent(){
 function _attEmpCardHTML(row){
   const{emp,data,status}=row;
   const pgClass=(emp.paygrade||'').toLowerCase();
-  const pgBadge=`<span class="paygrade-badge ${pgClass}">${emp.paygrade||'—'}</span>`;
+  const pgBadge=`<span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(emp.paygrade||'—')}</span>`;
   if(status==='holiday'){
     return`<div class="card" style="padding:14px;border-left:3px solid var(--border);opacity:0.75">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${emp.name}</div><div style="font-size:12px;color:var(--muted)">${emp.designation||'—'}</div></div>${pgBadge}</div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${_hrmEsc(emp.name)}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(emp.designation||'—')}</div></div>${pgBadge}</div>
       <div style="margin-top:10px;font-size:14px;color:var(--muted)">${typeof hshiftHolidayChip==='function'?hshiftHolidayChip(row.holiday):'Public holiday'}</div>
     </div>`;
   }
   if(status==='absent'){
     return`<div class="card" style="padding:14px;border-left:3px solid var(--border);opacity:0.75">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${emp.name}</div><div style="font-size:12px;color:var(--muted)">${emp.designation||'—'}</div></div>${pgBadge}</div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${_hrmEsc(emp.name)}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(emp.designation||'—')}</div></div>${pgBadge}</div>
       <div style="margin-top:10px;font-size:14px;color:var(--muted)">Not punched</div>
     </div>`;
   }
@@ -1584,7 +1582,7 @@ function _attEmpCardHTML(row){
   const lateBadge=isLate?`<span style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:6px">LATE</span>`:'';
   return`<div class="card" style="padding:14px;border-left:3px solid ${borderColor}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-      <div style="min-width:0"><div style="font-weight:600;font-size:15px">${emp.name}</div><div style="font-size:12px;color:var(--muted)">${emp.designation||'—'}</div>${lateBadge}</div>
+      <div style="min-width:0"><div style="font-weight:600;font-size:15px">${_hrmEsc(emp.name)}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(emp.designation||'—')}</div>${lateBadge}</div>
       ${pgBadge}
     </div>
     <div style="margin-top:10px;display:flex;align-items:center;gap:6px">${dot}<span style="font-size:14px;font-weight:500;color:${statusColor}">${statusLabel}</span><span style="font-size:13px;color:var(--muted)">${isOut?`out at ${formatTime12hr(end)}`:`since ${formatTime12hr(start)}`}</span></div>
@@ -1603,7 +1601,7 @@ function _attPunchRow(p,dateStr){
   const lateLabel=(isIn&&_isLatePunch(p,emp,dateStr))?`<span style="background:var(--accent-warning-soft);color:var(--accent-warning);font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px">LATE +${_attLateMinutes(p.time,emp,dateStr)}m</span>`:'<span style="color:var(--muted);font-size:13px">—</span>';
   return`<tr style="background:${tint};border-bottom:1px solid var(--border)">
     <td style="padding:10px;font-weight:600">${formatTime12hr(p.time)}</td>
-    <td style="padding:10px">${p.empName||p.name||'—'}</td>
+    <td style="padding:10px">${_hrmEsc(p.empName||p.name||'—')}</td>
     <td style="padding:10px"><span style="background:${typeBg};color:${typeFg};padding:2px 10px;border-radius:10px;font-size:12px;font-weight:600">${isIn?'IN':'OUT'}</span></td>
     <td style="padding:10px">${lateLabel}</td>
   </tr>`;
@@ -1623,7 +1621,7 @@ function _attLateBlockHTML(lates){
     const badgeFg=monthlyNum>=latesPerDay?'var(--accent-urgent)':(monthlyNum>=warnAt?'var(--accent-warning)':'#555');
     const triggered=monthlyNum>=latesPerDay?' 🔴 Absent triggered':'';
     return`<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);gap:10px;flex-wrap:wrap">
-      <div style="min-width:0"><div style="font-weight:600">${emp.name}</div><div style="font-size:13px;color:var(--muted)">${emp.designation||'—'}</div></div>
+      <div style="min-width:0"><div style="font-weight:600">${_hrmEsc(emp.name)}</div><div style="font-size:13px;color:var(--muted)">${_hrmEsc(emp.designation||'—')}</div></div>
       <div style="text-align:right"><div style="color:var(--accent-warning);font-weight:600">Arrived ${formatTime12hr(time)}</div><div style="font-size:13px;color:var(--muted)">Late by ${lateMins} mins</div></div>
       <span style="background:${badgeBg};color:${badgeFg};padding:3px 10px;border-radius:10px;font-size:12px;font-weight:600">${monthly} lates this month${triggered}</span>
     </div>`;
@@ -1637,9 +1635,9 @@ function _attLateBlockHTML(lates){
 // ── Monthly view ──
 function renderAttendanceMonthly(){
   const months=[];
-  const now=new Date();
+  const[nowY,nowM]=_payTodayPkt().split('-').map(Number);   // Karachi month
   for(let i=0;i<12;i++){
-    const d=new Date(now.getFullYear(),now.getMonth()-i,1);
+    const d=new Date(nowY,nowM-1-i,1);
     const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
     const lbl=d.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
     months.push({key,lbl});
@@ -1701,8 +1699,8 @@ async function _renderAttendanceMonthly(){
       <tbody>${rows.map(r=>{
         const pgClass=(r.e.paygrade||'').toLowerCase();
         return`<tr style="${r.rowBg};border-bottom:1px solid var(--border)">
-          <td style="padding:10px"><div style="font-weight:600">${r.e.name}</div><div style="font-size:12px;color:var(--muted)">${r.e.designation||'—'}</div></td>
-          <td style="padding:10px;text-align:center"><span class="paygrade-badge ${pgClass}">${r.e.paygrade||'—'}</span></td>
+          <td style="padding:10px"><div style="font-weight:600">${_hrmEsc(r.e.name)}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(r.e.designation||'—')}</div></td>
+          <td style="padding:10px;text-align:center"><span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(r.e.paygrade||'—')}</span></td>
           <td style="padding:10px;text-align:center;font-weight:600;color:var(--accent-success)">${r.s.present}</td>
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.late}</td>
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.lateAbsentEquiv}</td>
@@ -1781,6 +1779,12 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   const failedSet=new Set(failedDays);
   const trackedCount=allEmployees.filter(e=>String(e.k40UserId==null?'':e.k40UserId).trim()).length;
   const noPunchDays=[];
+  // The first day each person counts from (audit fix, 16 Dec 2026): a REAL join date. A missing, malformed or provisional one (the placeholder
+  // shared by 5+ people, _isProvisionalJoinDate) is not trusted and excludes nothing, the same rule js/payroll-core.js applies (pcoreStartDay).
+  // Days before it are not applicable for that person: not present, not late, not absent.
+  const _seed=_provisionalJoinDateValue();
+  const joinFrom={};
+  allEmployees.forEach(e=>{joinFrom[e._id]=(typeof e.joinDate==='string'&&!_payBadDay(e.joinDate)&&!_isProvisionalJoinDate(e,_seed))?e.joinDate:'';});
   snaps.forEach((snap,idx)=>{
     const date=days[idx];
     const isSunday=_payDow(date)===0; // 0=Sun ... 6=Sat
@@ -1795,6 +1799,7 @@ async function _computeAttendanceRange(startDay,endDay,opts){
       const k40=String(e.k40UserId==null?'':e.k40UserId).trim();
       // Skip employees with no K40 device ID (typically management — not tracked by clock)
       if(!k40)return;
+      if(joinFrom[e._id]&&date<joinFrom[e._id])return;   // before they joined: not applicable
       const u=punchesByUser[k40];
       // Present if there is at least one punch record (any type) for the day
       const hasAnyPunch=u&&Array.isArray(u.punches)&&u.punches.length>0;
@@ -1817,15 +1822,15 @@ async function _computeAttendanceRange(startDay,endDay,opts){
 }
 
 async function _computeMonthlyAttendance(monthKey){
-  // monthKey = YYYY-MM. Same rules as always (device clock decides "current
+  // monthKey = YYYY-MM. Same rules as always (Karachi's today decides "current
   // month" and how far it runs; past months are cached) — the day loop itself
   // now lives in _computeAttendanceRange so a pay period can share it.
   const[yyyy,mm]=monthKey.split('-').map(Number);
-  const today=new Date();
-  const isCurrent=(today.getFullYear()===yyyy&&(today.getMonth()+1)===mm);
+  const[tY,tM,tD]=_payTodayPkt().split('-').map(Number);   // Karachi day, not the device clock
+  const isCurrent=(tY===yyyy&&tM===mm);
   // Don't cache the current month — it changes throughout the day
   if(!isCurrent&&monthlyAttendanceCache[monthKey])return monthlyAttendanceCache[monthKey];
-  const lastDay=isCurrent?today.getDate():new Date(yyyy,mm,0).getDate();
+  const lastDay=isCurrent?tD:new Date(yyyy,mm,0).getDate();
   const r=await _computeAttendanceRange(`${monthKey}-01`,`${monthKey}-${String(lastDay).padStart(2,'0')}`,{tag:'[Monthly Att]',label:monthKey});
   const result={byEmp:r.byEmp,monthKey};
   // The warning data rides along without changing what the result looks like
@@ -1847,7 +1852,7 @@ function _updateOwnerLiveKPIs(){
   Object.values(liveAttendanceData||{}).forEach(rec=>{ if(rec&&rec.status==='in')inCount++; });
   const elIn=document.getElementById('owner-kpi-in');if(elIn)elIn.textContent=inCount;
   // Late count today
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   if(_attDayUnsub===today&&dailyAttendanceData){
     let lateCount=0;
     const punchesByUser=_attPunchesByUser(dailyAttendanceData);
@@ -1875,7 +1880,7 @@ function _ensureOwnerDashboardLive(){
     _attLiveUnsub=true;
   }
   // Subscribe to today's attendance (for late count)
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   if(_attDayUnsub!==today){
     if(_attDayUnsub){try{rtdbOff(rtdbRef(rtdb,`attendance/${_attDayUnsub}`));}catch(_){}_attDayUnsub=null;}
     const r=rtdbRef(rtdb,`attendance/${today}`);
@@ -1894,16 +1899,14 @@ window.attendanceSetTab=function(tab){
   if(m){m.innerHTML=renderAttendancePage();_attendanceAfterRender();}
 };
 window.attendancePrevDay=function(){
-  const d=new Date(attendanceDate+'T00:00:00');d.setDate(d.getDate()-1);
-  attendanceDate=d.toISOString().split('T')[0];
+  attendanceDate=_payAddDays(attendanceDate,-1)||attendanceDate;
   const m=document.getElementById('main-content');
   if(m){m.innerHTML=renderAttendancePage();_attendanceAfterRender();}
 };
 window.attendanceNextDay=function(){
-  const today=new Date().toISOString().split('T')[0];
+  const today=_payTodayPkt();
   if(attendanceDate>=today)return;
-  const d=new Date(attendanceDate+'T00:00:00');d.setDate(d.getDate()+1);
-  attendanceDate=d.toISOString().split('T')[0];
+  attendanceDate=_payAddDays(attendanceDate,1)||attendanceDate;
   const m=document.getElementById('main-content');
   if(m){m.innerHTML=renderAttendancePage();_attendanceAfterRender();}
 };
@@ -1980,7 +1983,8 @@ function _payDow(k){const v=_payDayNum(k);return isNaN(v)?-1:new Date(v*86400000
 function _payMonthLastDay(y,m){return new Date(Date.UTC(y,m,0)).getUTCDate();} // m is 1-12
 // Today in Pakistan (UTC+5), as a day key. Never the UTC day: between midnight
 // and 5am PKT those differ.
-function _payTodayPkt(){return _payDayKey(Math.floor((Date.now()+5*3600000)/86400000));}
+// `at` (optional, a Date or epoch ms) is for tests and for dating a stored instant; no argument = now.
+function _payTodayPkt(at){const t=at==null?Date.now():+at;return _payDayKey(Math.floor((t+5*3600000)/86400000));}
 
 function _payMakePeriod(cycle,start,end){
   const p={cycle,periodStart:start,periodEnd:end,month:start.slice(0,7)};
@@ -2632,9 +2636,9 @@ function _payrollRowHTML(r,idx,saved){
   const loanVar=r.loanVariable&&!(r.loanDeduction>0)?`<div style="font-size:11px;color:var(--accent-warning);font-weight:600">variable</div>`:'';
   return`<tr style="${rowBg};border-bottom:1px solid var(--border)">
     <td style="padding:10px 8px">${idx}</td>
-    <td style="padding:10px 8px"><div style="font-weight:600">${r.employeeName||'—'}</div><div style="font-size:12px;color:var(--muted)">${r.designation||'—'}</div></td>
-    <td style="padding:10px 8px;color:var(--muted)">${r.department||'—'}</td>
-    <td style="padding:10px 8px;text-align:center"><span class="paygrade-badge ${pgClass}">${r.paygrade||'—'}</span></td>
+    <td style="padding:10px 8px"><div style="font-weight:600">${_hrmEsc(r.employeeName||'—')}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(r.designation||'—')}</div></td>
+    <td style="padding:10px 8px;color:var(--muted)">${_hrmEsc(r.department||'—')}</td>
+    <td style="padding:10px 8px;text-align:center"><span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(r.paygrade||'—')}</span></td>
     <td style="padding:10px 8px;text-align:right">${_hrmFmtPKR(r.basicSalary)}</td>
     <td style="padding:10px 8px;text-align:center">${outside?dash:(r.workingDays||30)}</td>
     <td style="padding:10px 8px;text-align:center;color:var(--accent-success);font-weight:600">${outside?dash:(r.presentDays||0)}</td>
@@ -2644,7 +2648,7 @@ function _payrollRowHTML(r,idx,saved){
     <td style="padding:10px 8px;text-align:right">${(r.loanDeduction||0)>0?'- ':''}${_hrmFmtPKR(r.loanDeduction)}${loanVar}</td>
     <td style="padding:10px 8px;text-align:right">${((r.otherDeductions||0)+(r.purchasingDeduction||0))>0?'- ':''}${_hrmFmtPKR((r.otherDeductions||0)+(r.purchasingDeduction||0))}</td>
     <td style="padding:10px 8px;text-align:right;font-weight:700;background:var(--accent-success-soft);color:var(--accent-success)">${_hrmFmtPKR(r.netPayable)}</td>
-    <td style="padding:10px 8px;text-align:center;white-space:nowrap">${statusBadge} <button class="btn-outline" style="font-size:12px;padding:5px 10px" onclick="window.openPayslip('${r._payslipId||''}','${r.employeeId}')">View</button></td>
+    <td style="padding:10px 8px;text-align:center;white-space:nowrap">${statusBadge} <button class="btn-outline" style="font-size:12px;padding:5px 10px" onclick="window.openPayslip(${_hrmJsArg(r._payslipId||'')},${_hrmJsArg(r.employeeId)})">View</button></td>
   </tr>`;
 }
 
@@ -3423,13 +3427,13 @@ window.openPayslip=function(slipId,employeeId){
       <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
         <div style="min-width:0">
           <div style="font-size:12px;letter-spacing:.06em;opacity:.6">PAYSLIP · سلپ${isPreview?' · PREVIEW':''}</div>
-          <div style="margin:4px 0 0;font-size:21px;font-weight:700">${slip.employeeName||'—'}</div>
-          <div style="font-size:14px;opacity:.8">${slip.designation||'—'}</div>
+          <div style="margin:4px 0 0;font-size:21px;font-weight:700">${_hrmEsc(slip.employeeName||'—')}</div>
+          <div style="font-size:14px;opacity:.8">${_hrmEsc(slip.designation||'—')}</div>
         </div>
         <div style="text-align:right;flex-shrink:0">
           <div style="font-size:12px;opacity:.7;white-space:nowrap" id="ps-period">${monthLabel}</div>
           ${period.cycle!=='monthly'?`<div style="font-size:12px;opacity:.7;white-space:nowrap" id="ps-cycle">${cyc.label} cycle</div>`:''}
-          <span class="paygrade-badge ${pgClass}" style="margin-top:6px;display:inline-block">${slip.paygrade||'—'}</span>
+          <span class="paygrade-badge ${_hrmEsc(pgClass)}" style="margin-top:6px;display:inline-block">${_hrmEsc(slip.paygrade||'—')}</span>
         </div>
       </div>
     </div>
@@ -3474,9 +3478,9 @@ window.openPayslip=function(slipId,employeeId){
     </div>
     ${_payAppliedBlockHTML(slip)}
     <div style="padding:14px 20px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn-outline" style="flex:1;font-size:13px" onclick="window.downloadPayslipPDF('${slip._id||''}','${employeeId||slip.employeeId}')">📄 Download</button>
-      ${canEdit?`<button class="btn-outline" style="flex:1;font-size:13px" onclick="window.editPayslip('${slip._id}')">✏ Edit</button>`:''}
-      ${canMarkPaid?`<button class="btn-primary" style="flex:1;width:auto;padding:8px 16px;margin-top:0;font-size:13px" onclick="window.markPayslipPaid('${slip._id}')">Mark Paid</button>`:''}
+      <button class="btn-outline" style="flex:1;font-size:13px" onclick="window.downloadPayslipPDF(${_hrmJsArg(slip._id||'')},${_hrmJsArg(employeeId||slip.employeeId)})">📄 Download</button>
+      ${canEdit?`<button class="btn-outline" style="flex:1;font-size:13px" onclick="window.editPayslip(${_hrmJsArg(slip._id)})">✏ Edit</button>`:''}
+      ${canMarkPaid?`<button class="btn-primary" style="flex:1;width:auto;padding:8px 16px;margin-top:0;font-size:13px" onclick="window.markPayslipPaid(${_hrmJsArg(slip._id)})">Mark Paid</button>`:''}
       <button class="btn-outline" style="flex:1;font-size:13px" onclick="window.hrmCloseModal()">Close</button>
     </div>
   </div>`;
@@ -3531,7 +3535,7 @@ window.editPayslip=function(slipId){
   back.id='hrm-modal-back';
   back.onclick=ev=>{ if(ev.target===back)window.hrmCloseModal(); };
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:520px">
-    <h3>Edit Payslip — ${s.employeeName}</h3>
+    <h3>Edit Payslip — ${_hrmEsc(s.employeeName)}</h3>
     <div class="sub">${(_payDocPeriod(s)||{label:'—'}).label} · Manual override (logs original values)</div>
     ${emp?`<div class="sub" id="ps-balances">Advance balance ${_hrmFmtPKR(emp.advanceBalance)} · Loan balance ${_hrmFmtPKR(emp.loanBalance)} — a deduction can't be more than its balance or than the pay that is left.</div>`:''}
     <div class="hrm-grid-2">
@@ -3547,7 +3551,7 @@ window.editPayslip=function(slipId){
     <div class="field" style="margin-top:8px"><label>Reason / Notes *</label><textarea id="ps-reason" rows="2" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px"></textarea></div>
     <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end">
       <button class="btn-outline" onclick="window.hrmCloseModal()">Cancel</button>
-      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.savePayslipEdit('${slipId}')">Save Override</button>
+      <button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.savePayslipEdit(${_hrmJsArg(slipId)})">Save Override</button>
     </div>
   </div>`;
   document.body.appendChild(back);
@@ -3946,9 +3950,9 @@ function _pendingPayrollMonths(lookbackMonths){
   lookbackMonths=lookbackMonths||3;
   const out=[];
   if(!_payHasMonthlyEmployees())return out;
-  const today=new Date();
+  const[tY,tM]=_payTodayPkt().split('-').map(Number);   // Karachi month
   for(let i=1;i<=lookbackMonths;i++){
-    const d=new Date(today.getFullYear(),today.getMonth()-i,1);
+    const d=new Date(tY,tM-1-i,1);
     const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
     const run=_payrollRunFor(key);
     if(!run||run.status==='draft')out.push(key);
@@ -4005,8 +4009,8 @@ function _populateOwnerPayrollKPI(){
   // Banner: previous month not yet processed
   const alert=document.getElementById('owner-payroll-alert');
   if(!alert)return;
-  const today=new Date();
-  const prev=new Date(today.getFullYear(),today.getMonth()-1,1);
+  const[tY,tM]=_payTodayPkt().split('-').map(Number);   // Karachi month
+  const prev=new Date(tY,tM-2,1);
   const prevKey=`${prev.getFullYear()}-${String(prev.getMonth()+1).padStart(2,'0')}`;
   const prevRun=_payrollRunFor(prevKey);
   if(_payHasMonthlyEmployees()&&(!prevRun||prevRun.status==='draft')){
@@ -4135,7 +4139,7 @@ function _renderHRMNotifPanel(){
     storeUnread.forEach(n=>{
       const div=document.createElement('div');
       div.style.cssText='padding:14px 16px;border-bottom:1px solid var(--border)';
-      div.innerHTML=`<div style="font-weight:600;font-size:14px">${n.action==='edit'?'✏️ Edited':'🗑️ Deleted'}: ${n.itemCode||''} ${n.itemName||''}</div><div style="font-size:12px;color:var(--muted);margin-top:5px">by ${n.changedBy||'—'}</div><button onclick="window.dismissNotif('${n._id}')" style="margin-top:10px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px;color:var(--muted)">Dismiss</button>`;
+      div.innerHTML=`<div style="font-weight:600;font-size:14px">${n.action==='edit'?'✏️ Edited':'🗑️ Deleted'}: ${_hrmEsc(n.itemCode||'')} ${_hrmEsc(n.itemName||'')}</div><div style="font-size:12px;color:var(--muted);margin-top:5px">by ${_hrmEsc(n.changedBy||'—')}</div><button onclick="window.dismissNotif(${_hrmJsArg(n._id)})" style="margin-top:10px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px;color:var(--muted)">Dismiss</button>`;
       wrap.appendChild(div);
     });
     list.appendChild(wrap);
@@ -4147,14 +4151,14 @@ function _hrmNotifCardHTML(n){
   // card here was light-on-light in dark mode.
   const priColor=n.priority==='high'?'var(--accent-urgent)':n.priority==='low'?'var(--muted)':'var(--text)';
   const priBg=n.priority==='high'?'var(--accent-urgent-soft)':n.priority==='low'?'var(--surface-2)':'var(--surface)';
-  const actionBtn=n.actionUrl?`<button onclick="(window._hrmNotifAction||window.showPage)('${n.actionUrl}');window.toggleNotifPanel()" style="margin-top:8px;margin-right:6px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px">View</button>`:'';
+  const actionBtn=n.actionUrl?`<button onclick="(window._hrmNotifAction||window.showPage)(${_hrmJsArg(n.actionUrl)});window.toggleNotifPanel()" style="margin-top:8px;margin-right:6px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px">View</button>`:'';
   return`<div style="padding:14px 16px;border-bottom:1px solid var(--border);border-left:3px solid ${priColor};background:${priBg}">
     <div style="display:flex;align-items:flex-start;gap:8px">
       <div style="flex:1;min-width:0">
-        <div style="font-weight:700;font-size:14px;color:${priColor}">${n.title||''}</div>
-        <div style="font-size:13px;color:var(--text);margin-top:3px;line-height:1.45">${n.message||''}</div>
+        <div style="font-weight:700;font-size:14px;color:${priColor}">${_hrmEsc(n.title||'')}</div>
+        <div style="font-size:13px;color:var(--text);margin-top:3px;line-height:1.45">${_hrmEsc(n.message||'')}</div>
         <div style="font-size:12px;color:var(--muted);margin-top:6px">${_hrmTimeAgo(n.createdAt)}</div>
-        ${actionBtn}<button onclick="window.hrmDismissNotif('${n._id}')" style="margin-top:8px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px;color:var(--muted)">Dismiss</button>
+        ${actionBtn}<button onclick="window.hrmDismissNotif(${_hrmJsArg(n._id)})" style="margin-top:8px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);cursor:pointer;font-size:12px;color:var(--muted)">Dismiss</button>
       </div>
     </div>
   </div>`;
@@ -4184,7 +4188,8 @@ function _ensureNotifBell(){
 // ── Increment-due detector — runs after HRM data load ──
 async function _scheduleIncrementDueChecks(){
   if(!session||!_canViewHRMOps())return;
-  const now=new Date();
+  const[nY,nM,nD]=_payTodayPkt().split('-').map(Number);
+  const now=new Date(nY,nM-1,nD);   // Karachi's today at local midnight (joinDate is parsed the same way below)
   for(const e of allEmployees){
     if(!e.joinDate||e.status==='inactive')continue;
     const join=new Date(e.joinDate+'T00:00:00');
@@ -4219,10 +4224,10 @@ function _renderWorkerNotifBanner(){
   wrap.innerHTML=my.map(n=>`<div style="background:var(--accent-warning-soft);border-radius:8px;padding:12px;margin-bottom:8px;display:flex;align-items:center;gap:10px">
     <span style="font-size:19px">📢</span>
     <div style="flex:1;min-width:0">
-      <div style="font-size:14px;font-weight:600">${n.title||''}</div>
-      <div style="font-size:12px;color:var(--accent-warning);margin-top:2px">${n.message||''}</div>
+      <div style="font-size:14px;font-weight:600">${_hrmEsc(n.title||'')}</div>
+      <div style="font-size:12px;color:var(--accent-warning);margin-top:2px">${_hrmEsc(n.message||'')}</div>
     </div>
-    <button onclick="window.hrmDismissNotif('${n._id}')" style="background:none;border:none;color:var(--accent-warning);font-size:17px;cursor:pointer">✕</button>
+    <button onclick="window.hrmDismissNotif(${_hrmJsArg(n._id)})" style="background:none;border:none;color:var(--accent-warning);font-size:17px;cursor:pointer">✕</button>
   </div>`).join('');
 }
 
@@ -4241,6 +4246,8 @@ const _HRM_REASON_MAX=300;
 const _hrmRmBusy=new Set();   // double-press guard: one key per action in flight
 let _loanRemoveId=null;       // the loan the Remove dialog is open for
 let _advClearSnap=null;       // {n,total} shown in the Clear dialog when it opened
+// A value for an inline handler's JS argument: JS-escaped, then HTML-escaped (the attribute is decoded BEFORE the script is read, so HTML escaping alone does not close a JS string).
+function _hrmJsArg(v){return"'"+_hrmEsc(String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,'\\n'))+"'";}
 function _hrmEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function _hrmCleanReason(s){return String(s==null?'':s).replace(/\s+/g,' ').trim();}
 
@@ -4258,17 +4265,17 @@ function _hrmActiveAdvancesTotal(){return _hrmAdvanceRows().reduce((s,e)=>s+(Num
 
 function _advanceMonthBucket(ts){
   if(!ts)return'';
-  const d=new Date(ts);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+  return _payTodayPkt(ts).slice(0,7);   // the Karachi month of that instant
 }
 
 function renderAdvancesPage(){
   if(!_canViewHRMOps())return'<div class="empty">Restricted.</div>';
   const all=allAdvances.slice();
   const pending=all.filter(a=>a.status==='pending');
-  const thisMonth=new Date().toISOString().slice(0,7);
+  const thisMonth=_payTodayPkt().slice(0,7);
   const approvedThisMonth=all.filter(a=>a.status==='approved'&&_advanceMonthBucket(a.approvedAt)===thisMonth).length;
   const activeAdvancesTotal=_hrmActiveAdvancesTotal();
-  const clearedYTD=all.filter(a=>a.status==='paid'&&_advanceMonthBucket(a.paidOn?new Date(a.paidOn).getTime():a.approvedAt).startsWith(String(new Date().getFullYear()))).reduce((s,a)=>s+(a.amount||0),0);
+  const clearedYTD=all.filter(a=>a.status==='paid'&&_advanceMonthBucket(a.paidOn?new Date(a.paidOn).getTime():a.approvedAt).startsWith(String(_payTodayPkt().slice(0,4)))).reduce((s,a)=>s+(a.amount||0),0);
   const stats=`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px" class="advances-stats-strip">
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Pending Requests</div><div style="font-size:25px;font-weight:700;color:var(--accent-warning);margin-top:4px">${pending.length}</div></div>
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Approved This Month</div><div style="font-size:25px;font-weight:700;color:var(--accent-success);margin-top:4px">${approvedThisMonth}</div></div>
@@ -4313,20 +4320,20 @@ function _advCardHTML(a){
   const canApprove=_canApproveAdvances()&&a.status==='pending';
   const canMarkPaid=_canApproveAdvances()&&a.status==='approved'&&!a.paidOn;
   const actions=canApprove?`<div style="display:flex;gap:6px;flex-direction:column">
-      <button class="btn-primary" style="width:auto;padding:8px 14px;margin-top:0;background:var(--accent-success)" onclick="window.advApprove('${a._id}')">✓ Approve</button>
-      <button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.advReject('${a._id}')">✗ Reject</button>
-    </div>`:canMarkPaid?`<button class="btn-primary" style="width:auto;padding:8px 14px;margin-top:0" onclick="window.advMarkPaid('${a._id}')">Mark Paid</button>`:`<span style="background:${stBg};color:${stColor};padding:4px 10px;border-radius:10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;align-self:flex-start">${a.status}</span>`;
+      <button class="btn-primary" style="width:auto;padding:8px 14px;margin-top:0;background:var(--accent-success)" onclick="window.advApprove(${_hrmJsArg(a._id)})">✓ Approve</button>
+      <button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.advReject(${_hrmJsArg(a._id)})">✗ Reject</button>
+    </div>`:canMarkPaid?`<button class="btn-primary" style="width:auto;padding:8px 14px;margin-top:0" onclick="window.advMarkPaid(${_hrmJsArg(a._id)})">Mark Paid</button>`:`<span style="background:${stBg};color:${stColor};padding:4px 10px;border-radius:10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;align-self:flex-start">${_hrmEsc(a.status)}</span>`;
   return`<div class="card" style="padding:16px;margin-bottom:10px;border-left:3px solid ${stColor}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
       <div style="flex:1;min-width:200px">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="font-weight:700;font-size:16px">${a.employeeName||'—'}</div>${pgClass?`<span class="paygrade-badge ${pgClass}">${emp.paygrade}</span>`:''}</div>
-        <div style="font-size:13px;color:var(--muted);margin-top:2px">${emp?.designation||'—'}</div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="font-weight:700;font-size:16px">${_hrmEsc(a.employeeName||'—')}</div>${pgClass?`<span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(emp.paygrade)}</span>`:''}</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:2px">${_hrmEsc(emp?.designation||'—')}</div>
         <div style="margin-top:10px;font-size:15px">Requesting: <strong style="color:var(--text);font-size:19px">${_hrmFmtPKR(a.amount)}</strong></div>
-        <div style="font-size:14px;color:var(--muted);margin-top:6px">Reason: ${a.reason||'—'}</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:8px">Requested by ${a.requestedBy||'—'} · ${_hrmTimeAgo(a.requestedAt)}</div>
+        <div style="font-size:14px;color:var(--muted);margin-top:6px">Reason: ${_hrmEsc(a.reason||'—')}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:8px">Requested by ${_hrmEsc(a.requestedBy||'—')} · ${_hrmTimeAgo(a.requestedAt)}</div>
         <div style="font-size:12px;color:var(--muted);margin-top:2px">Repayment: ${planLabel}</div>
-        ${a.rejectionReason?`<div style="font-size:13px;color:var(--accent-urgent);margin-top:6px">Rejection: ${a.rejectionReason}</div>`:''}
-        ${a.paidVia?`<div style="font-size:12px;color:var(--muted);margin-top:6px">Paid via ${a.paidVia} on ${a.paidOn||'—'} by ${a.paidBy||'—'}</div>`:''}
+        ${a.rejectionReason?`<div style="font-size:13px;color:var(--accent-urgent);margin-top:6px">Rejection: ${_hrmEsc(a.rejectionReason)}</div>`:''}
+        ${a.paidVia?`<div style="font-size:12px;color:var(--muted);margin-top:6px">Paid via ${_hrmEsc(a.paidVia)} on ${_hrmEsc(a.paidOn||'—')} by ${_hrmEsc(a.paidBy||'—')}</div>`:''}
       </div>
       <div>${actions}</div>
     </div>
@@ -4338,7 +4345,7 @@ window.advSetTab=function(t){_advTab=t;const w=document.getElementById('adv-list
 window.advNewRequest=function(){
   if(!_canViewHRMOps())return;
   document.getElementById('hrm-modal-back')?.remove();
-  const empOptions=allEmployees.filter(e=>e.status!=='inactive').sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(e=>`<option value="${e._id}">${e.name} (${e.paygrade})</option>`).join('');
+  const empOptions=allEmployees.filter(e=>e.status!=='inactive').sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(e=>`<option value="${_hrmEsc(e._id)}">${_hrmEsc(e.name)} (${_hrmEsc(e.paygrade)})</option>`).join('');
   const back=document.createElement('div');back.className='hrm-modal-back';back.id='hrm-modal-back';back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:480px">
     <h3>New Advance Request</h3>
@@ -4406,26 +4413,40 @@ window.advSubmitRequest=async function(){
   }catch(e){showToast('Submit failed: '+e.message,true);}
 };
 
+function _advTxErr(code,msg){const e=new Error(msg);e.code=code;return e;}
 window.advApprove=async function(id){
   if(!_canApproveAdvances())return showToast('Not allowed — advance approvals are for the owners and Mustafa.',true);
   const a=allAdvances.find(x=>x._id===id);if(!a||a.status!=='pending')return;
   const via=prompt('Payment method (cash / bank / easypaisa):','cash');
   if(!via)return;
   try{
+    // ONE transaction (audit fix, 16 Dec 2026): re-reads the request and the employee, refuses a request that is no longer pending, and
+    // adds the amount to the balance it just read, so two stale copies (two tabs, two approvers) cannot add it twice.
     const update={status:'approved',approvedBy:session.name,approvedAt:Date.now(),paidVia:via.trim().toLowerCase()};
-    await updateDoc(doc(db,'advance_requests',id),update);
+    const reqRef=doc(db,'advance_requests',id),empRef=a.employeeId?doc(db,'employees',a.employeeId):null;
+    const res=await runTransaction(db,async tx=>{
+      const rSnap=await tx.get(reqRef);
+      if(!rSnap.exists())throw _advTxErr('missing','This advance request no longer exists. Reload the page.');
+      const live=rSnap.data();
+      if(live.status!=='pending')throw _advTxErr('not-pending','This request was already '+(live.status||'handled')+(live.approvedBy?' by '+live.approvedBy:'')+'. Nothing was changed. Reload the page.');
+      let eSnap=null;
+      if(empRef){eSnap=await tx.get(empRef);if(!eSnap.exists())throw _advTxErr('no-employee','The employee record for this request no longer exists. Nothing was changed.');}
+      const amount=Number(live.amount)||0;
+      const newBal=eSnap?(Number(eSnap.data().advanceBalance)||0)+amount:null;
+      tx.update(reqRef,update);
+      if(eSnap)tx.update(empRef,{advanceBalance:newBal,updatedAt:Date.now()});
+      return{newBal};
+    });
     Object.assign(a,update);
     const emp=allEmployees.find(e=>e._id===a.employeeId);
-    if(emp){
-      const newBal=(emp.advanceBalance||0)+(a.amount||0);
-      await updateDoc(doc(db,'employees',emp._id),{advanceBalance:newBal,updatedAt:Date.now()});
-      emp.advanceBalance=newBal;
-    }
+    if(emp&&res&&res.newBal!=null)emp.advanceBalance=res.newBal;
     await _hrmNotify({type:'advance_approved',title:'Advance approved',message:`${_hrmFmtPKR(a.amount)} approved. Will be deducted from your next payroll.`,forUser:emp?.username,relatedTo:id,priority:'normal'});
     await logActivity('Advance approved',`${a.employeeName} · ${_hrmFmtPKR(a.amount)} via ${via}`);
     showToast('Advance approved ✓');
     if(currentPage==='hrm-advances'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderAdvancesPage();}
-  }catch(e){showToast('Approve failed: '+e.message,true);}
+  }catch(e){
+    showToast(e&&(e.code==='not-pending'||e.code==='missing'||e.code==='no-employee')?e.message:'Approve failed: '+(e&&e.message),true);
+  }
 };
 
 window.advReject=async function(id){
@@ -4450,7 +4471,7 @@ window.advMarkPaid=async function(id){
   const a=allAdvances.find(x=>x._id===id);if(!a||a.status!=='approved')return;
   if(!confirm(`Mark advance for ${a.employeeName} as paid (${_hrmFmtPKR(a.amount)})?`))return;
   try{
-    const update={status:'paid',paidOn:new Date().toISOString().split('T')[0],paidBy:session.name};
+    const update={status:'paid',paidOn:_payTodayPkt(),paidBy:session.name};
     await updateDoc(doc(db,'advance_requests',id),update);
     Object.assign(a,update);
     await logActivity('Advance paid',`${a.employeeName} · ${_hrmFmtPKR(a.amount)}`);
@@ -4568,8 +4589,8 @@ function renderLoansPage(){
   const active=all.filter(l=>l.status==='active');
   const totalOutstanding=active.reduce((s,l)=>s+(l.remainingBalance||0),0);
   // a loan with no fixed installment has no end month: the month it was completed (by payroll) stands in for it
-  const ytd=all.filter(l=>l.status==='completed'&&_loanEndMonth(l).startsWith(String(new Date().getFullYear()))).reduce((s,l)=>s+(l.totalAmount||0),0);
-  const completingThisMonth=active.filter(l=>!_loanIsVariable(l)&&l.endMonth===new Date().toISOString().slice(0,7)).length;
+  const ytd=all.filter(l=>l.status==='completed'&&_loanEndMonth(l).startsWith(String(_payTodayPkt().slice(0,4)))).reduce((s,l)=>s+(l.totalAmount||0),0);
+  const completingThisMonth=active.filter(l=>!_loanIsVariable(l)&&l.endMonth===_payTodayPkt().slice(0,7)).length;
   const stats=`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px" class="advances-stats-strip">
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Active Loans</div><div style="font-size:25px;font-weight:700;margin-top:4px">${active.length}</div></div>
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Total Outstanding</div><div style="font-size:19px;font-weight:700;color:var(--accent-urgent);margin-top:4px">${_hrmFmtPKR(totalOutstanding)}</div></div>
@@ -4644,8 +4665,8 @@ function _loanCardHTML(l){
   return`<div class="card" style="padding:16px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
       <div style="min-width:0">
-        <div style="font-weight:700">${l.employeeName||'—'}</div>
-        <div style="font-size:13px;color:var(--muted)">${emp?.designation||'—'}${pgClass?` · <span class="paygrade-badge ${pgClass}">${emp.paygrade}</span>`:''}</div>
+        <div style="font-weight:700">${_hrmEsc(l.employeeName||'—')}</div>
+        <div style="font-size:13px;color:var(--muted)">${_hrmEsc(emp?.designation||'—')}${pgClass?` · <span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(emp.paygrade)}</span>`:''}</div>
       </div>
       <div style="text-align:right">
         <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">REMAINING</div>
@@ -4658,14 +4679,14 @@ function _loanCardHTML(l){
       <span class="loan-progress">${progressText}</span>
       <span>Total ${_hrmFmtPKR(total)}</span>`}
     </div>
-    <div class="loan-installment" style="margin-top:10px;font-size:13px;color:var(--muted)">${variable?'Installment: variable':`Monthly deduction: ${_hrmFmtPKR(l.monthlyDeduction)} · Started ${l.startMonth||'—'} · Ends ${l.endMonth||'—'}`}</div>
+    <div class="loan-installment" style="margin-top:10px;font-size:13px;color:var(--muted)">${variable?'Installment: variable':`Monthly deduction: ${_hrmFmtPKR(l.monthlyDeduction)} · Started ${_hrmEsc(l.startMonth||'—')} · Ends ${_hrmEsc(l.endMonth||'—')}`}</div>
     ${_hrmPlnExtra(l)}
     ${removedBlock}
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanShowHistory('${l._id}')">View Payment History</button>
-      ${_canManageLoans()&&l.status==='active'?`<button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanPause('${l._id}')">Pause Loan</button>`:''}
-      ${_canManageLoans()&&l.status==='paused'?`<button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanResume('${l._id}')">Resume</button>`:''}
-      ${_canApproveHRMOps()&&!removed?`<button class="btn-outline" style="font-size:12px;padding:6px 12px;color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.loanRemove('${l._id}')">Remove Loan</button>`:''}
+      <button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanShowHistory(${_hrmJsArg(l._id)})">View Payment History</button>
+      ${_canManageLoans()&&l.status==='active'?`<button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanPause(${_hrmJsArg(l._id)})">Pause Loan</button>`:''}
+      ${_canManageLoans()&&l.status==='paused'?`<button class="btn-outline" style="font-size:12px;padding:6px 12px" onclick="window.loanResume(${_hrmJsArg(l._id)})">Resume</button>`:''}
+      ${_canApproveHRMOps()&&!removed?`<button class="btn-outline" style="font-size:12px;padding:6px 12px;color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.loanRemove(${_hrmJsArg(l._id)})">Remove Loan</button>`:''}
     </div>
   </div>`;
 }
@@ -4677,8 +4698,8 @@ window.loanNew=function(){
   // Phase C: the policy loan flow (limit, months, calculated installment, approval) replaces this form when it is loaded.
   if(typeof plnOpenNew==='function')return plnOpenNew();
   document.getElementById('hrm-modal-back')?.remove();
-  const empOptions=allEmployees.filter(e=>e.status!=='inactive').sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(e=>`<option value="${e._id}">${e.name} (${e.paygrade})</option>`).join('');
-  const startMonth=new Date().toISOString().slice(0,7);
+  const empOptions=allEmployees.filter(e=>e.status!=='inactive').sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(e=>`<option value="${_hrmEsc(e._id)}">${_hrmEsc(e.name)} (${_hrmEsc(e.paygrade)})</option>`).join('');
+  const startMonth=_payTodayPkt().slice(0,7);
   const back=document.createElement('div');back.className='hrm-modal-back';back.id='hrm-modal-back';back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:480px">
     <h3>New Loan</h3>
@@ -4760,7 +4781,7 @@ window.loanShowHistory=function(id){
   const hist=Array.isArray(l.paymentHistory)?l.paymentHistory.slice().reverse():[];
   const back=document.createElement('div');back.className='hrm-modal-back';back.id='hrm-modal-back';back.onclick=ev=>{if(ev.target===back)window.hrmCloseModal();};
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:520px">
-    <h3>Payment History — ${l.employeeName}</h3>
+    <h3>Payment History — ${_hrmEsc(l.employeeName)}</h3>
     <div class="sub">Total ${_hrmFmtPKR(l.totalAmount)} · Remaining ${_hrmFmtPKR(l.remainingBalance)} · ${_loanIsVariable(l)?'Installment: variable':_hrmFmtPKR(l.monthlyDeduction)+' /month'}</div>
     ${hist.length?`<table style="width:100%;font-size:14px;border-collapse:collapse;margin-top:8px">
       <thead><tr style="background:#1A1A2E;color:#fff"><th style="padding:8px;text-align:left">Period</th><th style="padding:8px;text-align:right">Deducted</th><th style="padding:8px;text-align:right">Remaining</th></tr></thead>
@@ -4906,7 +4927,7 @@ const POLICY_DEFS=[
   {key:'otThresholdMinutes',label:'Overtime Threshold (minutes)',desc:'The last punch-out must be MORE than this long after the shift ends before any overtime counts (30 means 7:30 pm is nothing and 7:31 pm is overtime for a 7:00 pm shift)',type:'number',min:0,max:240,def:30},
   {key:'otCountFrom',label:'Count Overtime From',desc:'shiftEnd counts the minutes from the shift end once the threshold is passed. afterThreshold counts only the time after the threshold. Not decided yet: shiftEnd until it is',type:'select',options:['shiftEnd','afterThreshold'],optionLabels:{shiftEnd:'From the shift end',afterThreshold:'Only after the threshold'},def:'shiftEnd'},
   {key:'otRoundMinutes',label:'Round Overtime Down To (minutes)',desc:'Counted overtime is rounded DOWN to blocks of this many minutes (15 means 14 minutes counts as 0 and 31 as 30)',type:'number',min:1,max:60,def:15},
-  {key:'otDailyCapMinutes',label:'Daily Overtime Cap (minutes)',desc:'Up to this much a working day is counted without approval. Anything more waits for Afnan, Ammar or Mustafa to approve it',type:'number',min:0,max:720,def:180},
+  {key:'otDailyCapMinutes',label:'Daily Overtime Cap (minutes)',desc:'No overtime is paid without approval, whatever the amount: Afnan, Ammar or Mustafa must approve it. This cap no longer pays anything by itself',type:'number',min:0,max:720,def:180},
   {key:'otMultiplier',label:'Overtime Rate Multiplier',desc:'1 pays overtime at the person\'s own hourly rate. 1.5 or 2 pays more. Please confirm the overtime rate rules that apply to Groovy before switching overtime on, then set this',type:'number',decimal:true,step:0.05,min:0.5,max:5,def:1},
   {key:'otMinGrade',label:'No Overtime From Grade',desc:'People at this grade or higher do not earn overtime. People with no grade set cannot earn it either until a grade is set (they are listed below)',type:'select',options:['P1','P2','P3','P4','P5'],def:'P3'},
   {key:'lunchMinutes',label:'Lunch Minutes (overtime rate)',desc:'Taken off the shift length to get paid hours for the hourly rate when the person has no department shift. People in a department use that department\'s lunch minutes',type:'number',min:0,max:240,def:60},
@@ -5004,9 +5025,9 @@ function renderPolicyEnginePage(){
   // Change log
   const log=allPolicyChanges.slice(0,50).map(c=>`<tr style="border-bottom:1px solid var(--border)">
     <td style="padding:8px;color:var(--muted);font-size:12px">${_hrmTimeAgo(c.changedAt)}</td>
-    <td style="padding:8px">${c.policyKey||'—'}</td>
-    <td style="padding:8px;font-size:13px"><span style="color:var(--muted)">${JSON.stringify(c.oldValue)}</span> → <strong>${JSON.stringify(c.newValue)}</strong></td>
-    <td style="padding:8px">${c.changedBy||'—'}</td>
+    <td style="padding:8px">${_hrmEsc(c.policyKey||'—')}</td>
+    <td style="padding:8px;font-size:13px"><span style="color:var(--muted)">${_hrmEsc(JSON.stringify(c.oldValue))}</span> → <strong>${_hrmEsc(JSON.stringify(c.newValue))}</strong></td>
+    <td style="padding:8px">${_hrmEsc(c.changedBy||'—')}</td>
     <td style="padding:8px;text-align:center">${c.affectedEmployees||0}</td>
   </tr>`).join('');
   const logCard=`<div class="card" style="padding:0;overflow:hidden;margin-top:16px">
@@ -5088,11 +5109,21 @@ window.policySave=async function(key){
   const oldVal=_policyValue(key);
   if(JSON.stringify(oldVal)===JSON.stringify(newVal))return showToast('No change.');
   const reason=prompt(`Change ${def.label}?\n${JSON.stringify(oldVal)} → ${JSON.stringify(newVal)}\n\nThis will notify all employees. Reason:`,'');
-  if(!reason||!reason.trim())return;
+  if(!reason||!reason.trim())return showToast('Reason needed. Nothing was saved.',true);
   try{
     await _persistPolicyChange(key,oldVal,newVal,reason.trim());
     showToast('Policy saved ✓');
-    if(currentPage==='hrm-policy'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderPolicyEnginePage();}
+    if(currentPage==='hrm-policy'){
+      const m=document.getElementById('main-content');
+      if(m){
+        // The re-render rebuilds every pol-<key> input from the stored values, which would throw away what the owner has typed in the
+        // OTHER fields but not saved yet. Remember each one (except the key just saved) and put back any that differs from what is stored.
+        const typed=[];
+        POLICY_DEFS.forEach(d=>{if(d.key===key)return;const e=document.getElementById('pol-'+d.key);if(e&&e.value!=null)typed.push([d.key,e.value]);});
+        m.innerHTML=renderPolicyEnginePage();
+        typed.forEach(t=>{const e=document.getElementById('pol-'+t[0]);if(e&&e.value!==t[1])e.value=t[1];});
+      }
+    }
   }catch(e){showToast('Save failed: '+e.message,true);}
 };
 
