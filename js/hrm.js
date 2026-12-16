@@ -109,7 +109,7 @@ async function getMyMonthSummary(k40UserId){
         if(punches.length){
           present++;
           const firstIn=punches.find(p=>p.type==='in')||punches[0];
-          if(_isLatePunch(firstIn,emp))late++;
+          if(_isLatePunch(firstIn,emp,date))late++;
         } else if(!isSunday){
           absent++;
         }
@@ -793,7 +793,7 @@ function _hrmShowEmployeeForm(e){
       <div class="field"><label>Full name *</label><input id="ef-name" value="${e?.name||''}"></div>
       <div class="field"><label>Username *</label><input id="ef-username" value="${e?.username||''}"></div>
       <div class="field"><label>Designation</label><input id="ef-designation" value="${e?.designation||''}"></div>
-      <div class="field"><label>Department</label><input id="ef-department" value="${e?.department||''}"></div>
+      <div class="field"><label>Department</label>${typeof hshiftDeptSelectHTML==='function'?hshiftDeptSelectHTML(e?.department||'','ef-department',_hrmEsc):`<input id="ef-department" value="${e?.department||''}">`}</div>
       <div class="field"><label>Basic Salary <span style="font-weight:400;color:var(--muted)">(monthly)</span></label><input id="ef-salary" type="number" value="${e?.basicSalary||0}" oninput="window.hrmGradeNotice()"></div>
       <div class="field"><label>Join Date</label><input id="ef-join" type="date" value="${e&&e.joinDate&&!_isProvisionalJoinDate(e)?e.joinDate:''}"></div>
       <div class="field"><label>K40 User ID</label><input id="ef-k40" value="${e?.k40UserId||''}"></div>
@@ -1050,10 +1050,13 @@ window.hrmSubmitIncrement=async function(empId,suggestedPct){
 
 // ── HRM Session 2: Worker my-work HRM widget + Attendance page ──
 
-// Resolve an employee's effective late cutoff = (shiftStart || policyDefault) + graceMinutes.
-// Returns "HH:MM" or null when the global lateCutoffActive toggle is OFF.
-function _attLateCutoffFor(emp){
+// Resolve an employee's effective late cutoff on a day = (shift start) + late grace. The shift comes from resolveShift in
+// js/hrm-shifts.js (the one place that decides it). Returns "HH:MM" or null when the global lateCutoffActive toggle is OFF.
+// `dateStr` is the day of the punch ('YYYY-MM-DD'); it only matters once Shift Templates are switched on (shiftTemplatesFrom).
+function _attLateCutoffFor(emp,dateStr){
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
+  if(typeof hshiftLateCutoff==='function')return hshiftLateCutoff(emp,dateStr,policies);
+  // Only used when js/hrm-shifts.js did not load: exactly what the app did before shift templates existed.
   if(policies.lateCutoffActive===false)return null;
   const start=String((emp&&emp.shiftStart)||policies.defaultShiftStart||HRM_DEFAULT_POLICIES.defaultShiftStart).trim();
   if(!/^\d{2}:\d{2}$/.test(start))return null;
@@ -1065,9 +1068,9 @@ function _attLateCutoffFor(emp){
   const mm=String(total%60).padStart(2,'0');
   return`${hh}:${mm}`;
 }
-function _isLatePunch(p,emp){
+function _isLatePunch(p,emp,dateStr){
   if(!p||!p.time)return false;
-  const cut=_attLateCutoffFor(emp);
+  const cut=_attLateCutoffFor(emp,dateStr);
   return!!(cut&&p.time>cut);
 }
 function _attDateLabel(iso){
@@ -1095,11 +1098,23 @@ function _attHoursLabel(start,end){
   if(!mins)return'—';
   return`${Math.floor(mins/60)}h ${mins%60}m`;
 }
-function _attLateMinutes(time,emp){
+function _attLateMinutes(time,emp,dateStr){
   if(!time)return 0;
-  const cut=_attLateCutoffFor(emp);
+  const cut=_attLateCutoffFor(emp,dateStr);
   if(!cut)return 0;
   return _attMinutesBetween(cut,time);
+}
+// How many lates make one absent day on `dateStr`: the lateCountBeforeAbsent policy once Shift Templates are switched on, 3 before
+// (and when js/hrm-shifts.js is missing). Never below 1.
+function _attLatesPerDay(policies,dateStr){
+  if(typeof hshiftLateCount==='function')return hshiftLateCount(policies||hrmPolicies||HRM_DEFAULT_POLICIES,dateStr);
+  return 3;
+}
+// Last day ('YYYY-MM-DD') of a 'YYYY-MM' month, or '' when it is not one.
+function _attMonthEndDay(monthKey){
+  const m=/^(\d{4})-(\d{2})$/.exec(String(monthKey||''));
+  if(!m||Number(m[2])<1||Number(m[2])>12)return'';
+  return`${m[1]}-${m[2]}-${String(new Date(Date.UTC(Number(m[1]),Number(m[2]),0)).getUTCDate()).padStart(2,'0')}`;
 }
 // Convert "HH:MM" / "HH:MM:SS" / ISO timestamp to 12-hour with AM/PM (e.g. "20:06" → "8:06 PM").
 // Returns the input unchanged when it can't be parsed (so "—" / "" pass through).
@@ -1224,10 +1239,11 @@ async function _populateWorkerHRMWidget(){
     const e2=document.getElementById('wrk-m-late');if(e2)e2.textContent=m.late;
     const e3=document.getElementById('wrk-m-absent');if(e3)e3.textContent=m.absent;
 
-    // Salary calc per spec: 3 lates = 1 absent equivalent
+    // Salary calc per spec: N lates = 1 absent equivalent (N = lateCountBeforeAbsent once Shift Templates are on, else 3)
     const basic=emp.basicSalary||0;
     const dailyRate=basic/30;
-    const lateAbsentEquiv=Math.floor((m.late||0)/3);
+    const latesPerDay=_attLatesPerDay(hrmPolicies,_payTodayPkt());
+    const lateAbsentEquiv=Math.floor((m.late||0)/latesPerDay);
     const totalDeductionDays=(m.absent||0)+lateAbsentEquiv;
     const advance=emp.advanceBalance||0;
     const loanDed=emp.loanMonthlyDeduction||0;
@@ -1247,8 +1263,8 @@ async function _populateWorkerHRMWidget(){
     if(badgeWrap){
       const lc=m.late||0;
       const badges=[];
-      if(lc>=2)badges.push(`<span style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:4px">⚠ ${lc} lates this month</span>`);
-      if(lc>=3)badges.push(`<span style="display:inline-block;background:var(--accent-urgent-soft);color:var(--accent-urgent);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:4px;margin-left:4px">🔴 Absent deducted</span>`);
+      if(lc>=Math.max(1,latesPerDay-1))badges.push(`<span style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:4px">⚠ ${lc} lates this month</span>`);
+      if(lc>=latesPerDay)badges.push(`<span style="display:inline-block;background:var(--accent-urgent-soft);color:var(--accent-urgent);font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-top:4px;margin-left:4px">🔴 Absent deducted</span>`);
       badgeWrap.innerHTML=badges.join('');
     }
     const advRow=document.getElementById('wrk-advance-row');
@@ -1471,7 +1487,7 @@ function _renderAttendanceDailyContent(){
     let status='absent';
     if(data&&data.firstIn){
       status='in';
-      if(_isLatePunch(data.firstIn,emp))status='late';
+      if(_isLatePunch(data.firstIn,emp,attendanceDate))status='late';
       // If today and live data says they punched out, show 'out'
       if(isToday&&liveAttendanceData[k40]&&liveAttendanceData[k40].status==='out')status='out';
     }
@@ -1513,7 +1529,7 @@ function _renderAttendanceDailyContent(){
             <th style="padding:10px;text-align:left">Type</th>
             <th style="padding:10px;text-align:left">Status</th>
           </tr></thead>
-          <tbody>${allPunches.length?allPunches.map(_attPunchRow).join(''):'<tr><td colspan="4" style="padding:14px;color:var(--muted);text-align:center">No punches yet on this day.</td></tr>'}</tbody>
+          <tbody>${allPunches.length?allPunches.map(p=>_attPunchRow(p,attendanceDate)).join(''):'<tr><td colspan="4" style="padding:14px;color:var(--muted);text-align:center">No punches yet on this day.</td></tr>'}</tbody>
         </table></div>`;
     }
     // Late list
@@ -1557,13 +1573,13 @@ function _attEmpCardHTML(row){
   </div>`;
 }
 
-function _attPunchRow(p){
+function _attPunchRow(p,dateStr){
   const isIn=(p.type||'in').toLowerCase()==='in';
   const tint=isIn?'#F4FAEC':'#fff';
   const typeBg=isIn?'#EAF3DE':'#F0F0F0';
   const typeFg=isIn?'#3B6D11':'#555';
   const emp=p._emp||null;
-  const lateLabel=(isIn&&_isLatePunch(p,emp))?`<span style="background:var(--accent-warning-soft);color:var(--accent-warning);font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px">LATE +${_attLateMinutes(p.time,emp)}m</span>`:'<span style="color:var(--muted);font-size:13px">—</span>';
+  const lateLabel=(isIn&&_isLatePunch(p,emp,dateStr))?`<span style="background:var(--accent-warning-soft);color:var(--accent-warning);font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px">LATE +${_attLateMinutes(p.time,emp,dateStr)}m</span>`:'<span style="color:var(--muted);font-size:13px">—</span>';
   return`<tr style="background:${tint};border-bottom:1px solid var(--border)">
     <td style="padding:10px;font-weight:600">${formatTime12hr(p.time)}</td>
     <td style="padding:10px">${p.empName||p.name||'—'}</td>
@@ -1575,14 +1591,16 @@ function _attPunchRow(p){
 function _attLateBlockHTML(lates){
   // Compute simple per-employee monthly late count from the cached month if available
   const monthByEmp=_attMonthSummary?_attMonthSummary.byEmp:null;
+  const latesPerDay=_attLatesPerDay(hrmPolicies,attendanceDate);
   const items=lates.map(({emp,data})=>{
     const time=data.firstIn?.time||'';
-    const lateMins=_attLateMinutes(time,emp);
+    const lateMins=_attLateMinutes(time,emp,attendanceDate);
     const monthly=monthByEmp?(monthByEmp[emp._id]?.late||0):'—';
     const monthlyNum=typeof monthly==='number'?monthly:0;
-    const badgeBg=monthlyNum>=3?'var(--accent-urgent-soft)':(monthlyNum>=2?'var(--accent-warning-soft)':'#F0F0F0');
-    const badgeFg=monthlyNum>=3?'var(--accent-urgent)':(monthlyNum>=2?'var(--accent-warning)':'#555');
-    const triggered=monthlyNum>=3?' 🔴 Absent triggered':'';
+    const warnAt=Math.max(1,latesPerDay-1);
+    const badgeBg=monthlyNum>=latesPerDay?'var(--accent-urgent-soft)':(monthlyNum>=warnAt?'var(--accent-warning-soft)':'#F0F0F0');
+    const badgeFg=monthlyNum>=latesPerDay?'var(--accent-urgent)':(monthlyNum>=warnAt?'var(--accent-warning)':'#555');
+    const triggered=monthlyNum>=latesPerDay?' 🔴 Absent triggered':'';
     return`<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);gap:10px;flex-wrap:wrap">
       <div style="min-width:0"><div style="font-weight:600">${emp.name}</div><div style="font-size:13px;color:var(--muted)">${emp.designation||'—'}</div></div>
       <div style="text-align:right"><div style="color:var(--accent-warning);font-weight:600">Arrived ${formatTime12hr(time)}</div><div style="font-size:13px;color:var(--muted)">Late by ${lateMins} mins</div></div>
@@ -1622,9 +1640,10 @@ async function _renderAttendanceMonthly(){
   _attMonthSummary=summary;
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
   const wd=policies.workingDaysPerMonth||30;
+  const latesPerDay=_attLatesPerDay(policies,_attMonthEndDay(attendanceMonth));
   const rows=allEmployees.slice().filter(e=>e.status!=='inactive'&&String(e.k40UserId||'').trim()).map(e=>{
     const s=summary.byEmp[e._id]||{present:0,late:0,absent:0};
-    const lateAbsentEquiv=Math.floor((s.late||0)/3);
+    const lateAbsentEquiv=Math.floor((s.late||0)/latesPerDay);
     const totalDeductDays=(s.absent||0)+lateAbsentEquiv;
     const dailyRate=(e.basicSalary||0)/wd;
     const deduction=Math.round(totalDeductDays*dailyRate);
@@ -1633,7 +1652,7 @@ async function _renderAttendanceMonthly(){
     const netEst=Math.max(0,Math.round((e.basicSalary||0)-deduction-advance-loanDed));
     let rowBg='';
     if((s.absent||0)>3)rowBg='background:var(--accent-urgent-soft)';
-    else if((s.late||0)>=2)rowBg='background:var(--accent-warning-soft)';
+    else if((s.late||0)>=Math.max(1,latesPerDay-1))rowBg='background:var(--accent-warning-soft)';
     return{e,s,lateAbsentEquiv,totalDeductDays,deduction,netEst,rowBg};
   }).sort((a,b)=>(a.e.name||'').localeCompare(b.e.name||''));
 
@@ -1736,7 +1755,7 @@ async function _computeAttendanceRange(startDay,endDay,opts){
       if(hasAnyPunch){
         anyPunch=true;
         byEmp[e._id].present++;
-        if(u.firstIn&&_isLatePunch(u.firstIn,e))byEmp[e._id].late++;
+        if(u.firstIn&&_isLatePunch(u.firstIn,e,date))byEmp[e._id].late++;
       } else if(!isSunday){
         // Absent only on working days (Mon–Sat). Sundays are off and not counted.
         byEmp[e._id].absent++;
@@ -1787,7 +1806,7 @@ function _updateOwnerLiveKPIs(){
     Object.entries(punchesByUser).forEach(([uid,d])=>{
       if(!d.firstIn)return;
       const emp=empByK40[String(uid)];
-      if(emp&&_isLatePunch(d.firstIn,emp))lateCount++;
+      if(emp&&_isLatePunch(d.firstIn,emp,today))lateCount++;
     });
     const elLate=document.getElementById('owner-kpi-late');if(elLate)elLate.textContent=lateCount;
   }
@@ -2051,7 +2070,7 @@ function _computeOneRow(emp,att,policies,period){
   const present=att?(att.present||0):0;
   const late=att?(att.late||0):0;
   const actualAbsent=att?(att.absent||0):0;
-  const lateAbsentEquivalent=Math.floor(late/3);
+  const lateAbsentEquivalent=Math.floor(late/_attLatesPerDay(policies,(period&&period.periodEnd)||_payTodayPkt()));
   const effectiveAbsentDays=actualAbsent+lateAbsentEquivalent;
   // What the period pays. The daily rate is always the MONTHLY figure over the
   // policy's working days, so a day costs the same on every cycle.
@@ -3471,12 +3490,13 @@ window.savePayslipEdit=async function(slipId){
   });
   if(((s.otherDeductions||0)+(s.purchasingDeduction||0))!==newOther)diff.other={old:(s.otherDeductions||0)+(s.purchasingDeduction||0),new:newOther};
   if(bonus)diff.bonus={old:0,new:bonus};
+  const latesPerDayEdit=_attLatesPerDay(hrmPolicies,s.periodEnd||_attMonthEndDay(s.month));
   const update={
     presentDays:newPresent,
     lateDays:newLate,
     effectiveAbsentDays:newAbsent,
-    lateAbsentEquivalent:Math.floor(newLate/3),
-    actualAbsentDays:Math.max(0,newAbsent-Math.floor(newLate/3)),
+    lateAbsentEquivalent:Math.floor(newLate/latesPerDayEdit),
+    actualAbsentDays:Math.max(0,newAbsent-Math.floor(newLate/latesPerDayEdit)),
     absentDeduction:newAbsentDed,
     grossSalary:newGross,
     advanceDeduction:newAdv,
@@ -4751,7 +4771,9 @@ const POLICY_DEFS=[
   {key:'defaultShiftStart',label:'Default Shift Start',desc:'Used when an employee has no per-employee Shift Start',type:'time',def:'09:00'},
   {key:'defaultShiftEnd',label:'Default Shift End',desc:'Used when an employee has no per-employee Shift End',type:'time',def:'17:00'},
   {key:'lateGraceMinutes',label:'Late Grace Minutes',desc:'Punch-in after (Shift Start + grace) is marked late',type:'number',def:30},
-  {key:'lateCountBeforeAbsent',label:'Lates Before Absent',desc:'How many lates collapse into one absent day',type:'number',def:3},
+  {key:'lateCountBeforeAbsent',label:'Lates Before Absent',desc:'How many lates collapse into one absent day. Read once Shift Templates are switched on; until then it is 3',type:'number',min:1,max:31,def:3},
+  {key:'shiftTemplatesActive',label:'Shift Templates Active',desc:'When OFF, nothing changes: late is judged from the default shift and each person\'s own shift. When ON, department shift timings apply from the date below',type:'toggle',def:false},
+  {key:'shiftTemplatesFrom',label:'Shift Templates From',desc:'The first day department shift timings apply. Leave blank to apply from the start once switched on',type:'date',blank:true,def:''},
   {key:'halfDayCountsAs',label:'Half Day Counts As',desc:'When an employee leaves early',type:'select',options:['full','half','none'],def:'full'},
   {key:'absentDeductionFormula',label:'Absent Deduction Method',desc:'Formula for calculating absent-day deduction',type:'select',options:['salary_div_workingdays','fixed_amount'],def:'salary_div_workingdays'},
   {key:'autoIncrementActive',label:'Auto-Increment Active',desc:'When ON, system auto-applies paygrade increments on anniversaries',type:'toggle',def:false},
@@ -4785,6 +4807,11 @@ function renderPolicyEnginePage(){
   let _polSectionsHtml=null;
   if(typeof ppeSectionsHTML==='function'){
     try{const h=ppeSectionsHTML();if(typeof h==='string'&&h.trim())_polSectionsHtml=h;}catch(e){try{console.error('ppeSectionsHTML failed',e);}catch(_e){}}
+  }
+  // Shift timings by department (js/hrm-shifts.js). A missing file or a throw leaves the page as it was.
+  let _polShiftHtml='';
+  if(typeof hshiftSectionHTML==='function'){
+    try{_polShiftHtml=hshiftSectionHTML()||'';}catch(e){try{console.error('hshiftSectionHTML failed',e);}catch(_e){}}
   }
   const policyCards=POLICY_DEFS.filter(d=>_polSectionsHtml===null||_HRM_PPE_POLICY_KEYS.indexOf(d.key)<0).map(d=>{
     const v=_policyValue(d.key);
@@ -4858,11 +4885,12 @@ function renderPolicyEnginePage(){
   </div>
   ${banner}
   ${policyCards}
+  ${_polShiftHtml}
   ${_polSectionsHtml!==null?_polSectionsHtml:paygradeTable}
   ${logCard}`;
 }
 
-async function _persistPolicyChange(key,oldValue,newValue,reason){
+async function _persistPolicyChange(key,oldValue,newValue,reason,opts){
   const affected=allEmployees.filter(e=>e.status!=='inactive').length;
   await updateDoc(doc(db,'hrm_policies','main'),{[key]:newValue,lastUpdatedBy:session.name,lastUpdatedAt:Date.now()});
   if(!hrmPolicies)hrmPolicies={};
@@ -4873,8 +4901,10 @@ async function _persistPolicyChange(key,oldValue,newValue,reason){
   await setDoc(logRef,logData);
   allPolicyChanges.unshift({...logData,_id:logRef.id});
   // Notify all affected
-  await _hrmNotify({type:'policy_change',title:'Policy updated',message:`${key} changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}. ${reason||''}`.trim(),forRole:'all',relatedTo:logRef.id,priority:'normal'});
-  await logActivity('Policy changed',`${key}: ${JSON.stringify(oldValue)} → ${JSON.stringify(newValue)}`);
+  // opts.summary: a short sentence for the notification and the activity row, for a value too big to print (shift timings)
+  const summary=opts&&opts.summary?String(opts.summary):'';
+  await _hrmNotify({type:'policy_change',title:'Policy updated',message:(summary?`${summary}. ${reason||''}`:`${key} changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}. ${reason||''}`).trim(),forRole:'all',relatedTo:logRef.id,priority:'normal'});
+  await logActivity('Policy changed',summary?`${key}: ${summary}`:`${key}: ${JSON.stringify(oldValue)} → ${JSON.stringify(newValue)}`);
 }
 
 // Phase B: what a typed policy value must be, checked BEFORE anything is written. Returns {ok:true,value} or
