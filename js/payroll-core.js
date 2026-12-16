@@ -474,6 +474,9 @@ const PCORE_SEEN_PUR=['purchaseItems','purchaseCredits','purchaseRefund'];
 /* Phase E: a PIECE payslip is also judged on what the pieces earned and on the owner's adjustment (the signed amount). Present on the seen
    figures ONLY when the document holds pieceGross (a payslip made without ctx.piece has exactly the keys it had before). */
 const PCORE_SEEN_PIECE=['pieceGross','pieceAdjustment'];
+/* Shift timings Phase 3: a payslip made with overtime in force is also judged on the overtime it pays (whole rupees and the paid minutes). Present on the
+   seen figures ONLY when the document holds overtimePay (a payslip with no overtime key has exactly the keys it had before). */
+const PCORE_SEEN_OT=['overtimePay','overtimeMinutes'];
 function pcoreSeenOf(doc){
   const o={};
   PCORE_SEEN_KEYS.forEach(k=>{
@@ -489,6 +492,10 @@ function pcoreSeenOf(doc){
   if(pp&&pp.itemsTotal!==undefined)o.purchaseItems=Math.round(Number(pp.itemsTotal)||0);
   if(pp&&pp.creditsTotal!==undefined)o.purchaseCredits=Math.round(Number(pp.creditsTotal)||0);
   if(doc&&doc.purchaseRefund!==undefined)o.purchaseRefund=Math.round(Number(doc.purchaseRefund)||0);
+  if(doc&&doc.overtimePay!==undefined){
+    o.overtimePay=Math.round(Number(doc.overtimePay)||0);
+    o.overtimeMinutes=Math.round(Number(doc.overtimeMinutes)||0);
+  }
   if(doc&&doc.pieceGross!==undefined){
     o.pieceGross=Math.round(Number(doc.pieceGross)||0);
     o.pieceAdjustment=Math.round(Number(doc.pieceAdjustment&&doc.pieceAdjustment.amount)||0);
@@ -674,6 +681,20 @@ function _pcorePieceIn(emp,ctx){
    {code,field,message} (so spreading or saving the result never writes it): manual-days-invalid, manual-days-step,
    manual-days-over-cap, manual-note-required, other-invalid, other-note-required, other-over-pay, loan-typed-invalid. The values are already
    clamped to something safe; a caller that must refuse bad input checks `problems`. */
+/* Shift timings Phase 3: the overtime a payslip pays, from ctx.overtime (hshiftOtSummary's answer, worked out by the writer or the screen from the days'
+   punches and the approvals). null (no key, no money) unless the person is eligible. `pay` is a whole rupee figure already; `unread` (approvals or a day
+   could not be read) means nothing is paid and the payslip says so. Garbage in a number field is treated as 0, never as money. */
+function _pcoreOtIn(o){
+  if(!o||typeof o!=='object'||o.eligible!==true)return null;
+  const w=v=>{const n=Math.round(Number(v));return isFinite(n)&&n>0?n:0;};
+  const unread=o.unread===true;
+  const days=(Array.isArray(o.days)?o.days:[]).filter(x=>x&&typeof x==='object'&&typeof x.d==='string').slice(0,62)
+    .map(x=>({d:x.d,computed:w(x.computed),paid:w(x.paid),status:String(x.status||''),kind:String(x.kind||'')}));
+  return{
+    pay:unread?0:w(o.pay),minutes:unread?0:w(o.minutes),pendingMinutes:w(o.pendingMinutes),pendingDays:w(o.pendingDays),unread,days,
+    hourlyRate:Math.round((Number(o.hourlyRate)||0)*100)/100,multiplier:Number(o.multiplier)>0?Number(o.multiplier):1,countFrom:String(o.countFrom||'')
+  };
+}
 function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   emp=(emp&&typeof emp==='object')?emp:{};
   input=input||{};ctx=ctx||{};
@@ -714,7 +735,9 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   if(manualDays>0&&!manualNote)bad('manual-note-required','manualNote','Say why these days are unpaid.');
   const manualDeduction=Math.min(Math.round(manualDays*rate),Math.max(0,basePay-absentDeduction));
 
-  const grossSalary=pcIn?pcIn.gross:Math.max(0,Math.round(basePay-absentDeduction-manualDeduction));
+  const otIn=(pcIn||emp.payType==='piece')?null:_pcoreOtIn(ctx.overtime);            // Shift timings Phase 3: null for everyone but an eligible person made with ctx.overtime (then nothing below differs)
+  const otPay=otIn?otIn.pay:0;
+  const grossSalary=(pcIn?pcIn.gross:Math.max(0,Math.round(basePay-absentDeduction-manualDeduction)))+otPay;
   const dpol=_pcoreDedPolicy(ctx);                         // Phase C: null = the Phase B arithmetic below, untouched
   let purchasingDeduction=row.purchasingDeduction;
 
@@ -911,6 +934,13 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     doc.earlyLeaves=row.earlyLeaves;doc.missingOuts=row.missingOuts;
     doc.earlyAbsentEquivalent=row.earlyAbsentEquivalent;doc.missingOutAbsentEquivalent=row.missingOutAbsentEquivalent;
     if(row.excusesUnread)doc.excusesUnread=true;
+  }
+  // Shift timings Phase 3: the overtime line. Keys exist only when overtime paid something, is waiting for approval, or could not be read, so a payslip
+  // of anyone else is exactly what it was. grossSalary above already includes overtimePay.
+  if(otIn&&(otIn.pay>0||otIn.pendingMinutes>0||otIn.unread)){
+    doc.overtimePay=otIn.pay;doc.overtimeMinutes=otIn.minutes;
+    doc.overtime={hourlyRate:otIn.hourlyRate,multiplier:otIn.multiplier,countFrom:otIn.countFrom,pendingMinutes:otIn.pendingMinutes,pendingDays:otIn.pendingDays,days:otIn.days};
+    if(otIn.unread)doc.overtimeUnread=true;
   }
   // Phase D: which purchases and credits this payslip itemised (mark paid bills exactly these), and the refund it pays out.
   if(ded&&ded.pur){

@@ -1245,6 +1245,55 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isOwner();
     }
+
+    // ── overtime_approvals/{employeeId}_{YYYY-MM-DD} (Shift timings Phase 3, Dec 2026) ──
+    // One document per overtime day: an approver (afnan, ammar, mustafa: the same three as isHrmExcuser(), by EMAIL, never by role) approves it for
+    // the minutes the day computed or FEWER, or rejects it. A decision is changed by an UPDATE that may touch only status, approvedMinutes, by, byName, at
+    // and edits, and that appends the OLD decision (status, approvedMinutes, by, byName, at) to `edits`, so no earlier decision is ever lost. The minutes the
+    // day computed (computedMinutes), the person, the day and the kind never change. A rejected day stores 0 minutes. Only an owner removes one.
+    // Reads follow the pages that show them (owners, managers; QA reads). The app builds every write (hshiftOtApprovalBuild in js/hrm-shifts.js);
+    // tests/hrm-overtime.test.js holds the lists here equal to the JS (HSHIFT_OT_USERS, the key list, the kinds).
+    function hrmOtMinutesOk(d) {
+      return d.computedMinutes is int && d.computedMinutes >= 1 && d.computedMinutes <= 1440
+        && d.approvedMinutes is int && d.approvedMinutes >= 0 && d.approvedMinutes <= d.computedMinutes
+        && (d.status == 'approved' || d.approvedMinutes == 0);
+    }
+    function hrmOtCommonOk(d, id) {
+      return d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+        && d.employeeName is string && d.employeeName.size() <= 80
+        && phIsDayStr(d.date)
+        && id == d.employeeId + '_' + d.date
+        && d.kind in ['weekday','sunday','holiday']
+        && d.status in ['approved','rejected']
+        && hrmOtMinutesOk(d)
+        && phBy(d.by)
+        && d.byName is string && d.byName.size() <= 60
+        && d.at is number && math.abs(d.at - request.time.toMillis()) <= 300000;
+    }
+    function hrmOtCreateOk(d, id) {
+      return d.keys().hasOnly(['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
+        && d.keys().hasAll(['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
+        && hrmOtCommonOk(d, id)
+        && d.edits is list && d.edits.size() == 0;
+    }
+    function hrmOtUpdateOk(d, r, id) {
+      let n = r.edits.size();
+      return d.keys().hasOnly(['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
+        && d.keys().hasAll(['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
+        && d.diff(r).affectedKeys().hasOnly(['status','approvedMinutes','by','byName','at','edits'])
+        && hrmOtCommonOk(d, id)
+        && n <= 19
+        && d.edits is list && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
+        && d.edits[n].keys().hasOnly(['status','approvedMinutes','by','byName','at'])
+        && d.edits[n].status == r.status && d.edits[n].approvedMinutes == r.approvedMinutes
+        && d.edits[n].by == r.by && d.edits[n].byName == r.byName && d.edits[n].at == r.at;
+    }
+    match /overtime_approvals/{id} {
+      allow read:   if isQaRead() || isOM();
+      allow create: if isHrmExcuser() && hrmOtCreateOk(request.resource.data, id);
+      allow update: if isHrmExcuser() && hrmOtUpdateOk(request.resource.data, resource.data, id);
+      allow delete: if isOwner();
+    }
     // Notifications: any signed-in user reads (so workers see their
     // own and dismiss them). Writes any signed-in (notifications are
     // produced by many flows; integrity is enforced by the app).

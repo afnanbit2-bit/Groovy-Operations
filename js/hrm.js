@@ -1651,9 +1651,12 @@ async function _renderAttendanceMonthly(){
   const latesPerDay=_attLatesPerDay(policies,_attMonthEndDay(attendanceMonth));
   const rows=allEmployees.slice().filter(e=>e.status!=='inactive'&&String(e.k40UserId||'').trim()).map(e=>{
     const s=summary.byEmp[e._id]||{present:0,late:0,absent:0};
-    const lateAbsentEquiv=Math.floor((s.late||0)/latesPerDay);
+    // a grade at or above otMinGrade is exempt from these deductions when managerialExemptFromDeductions is on (Phase 3)
+    const exemptDed=typeof hshiftExemptFromDeductions==='function'&&hshiftExemptFromDeductions(e,policies,_attMonthEndDay(attendanceMonth));
+    const lateAbsentEquiv=exemptDed?0:Math.floor((s.late||0)/latesPerDay);
     // early leaves and missing punch-outs (zero, and no columns, unless department shift templates are in force)
-    const emq=typeof hshiftEarlyMissingEq==='function'?hshiftEarlyMissingEq(s,policies,_attMonthEndDay(attendanceMonth)):{earlyEq:0,missingOutEq:0,has:false};
+    const emq0=typeof hshiftEarlyMissingEq==='function'?hshiftEarlyMissingEq(s,policies,_attMonthEndDay(attendanceMonth)):{earlyEq:0,missingOutEq:0,has:false};
+    const emq=exemptDed?Object.assign({},emq0,{earlyEq:0,missingOutEq:0}):emq0;
     const totalDeductDays=(s.absent||0)+lateAbsentEquiv+emq.earlyEq+emq.missingOutEq;
     const dailyRate=(e.basicSalary||0)/wd;
     const deduction=Math.round(totalDeductDays*dailyRate);
@@ -1719,6 +1722,8 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   // (excusesUnread), and nothing is then charged for these two (a day that might be excused is never charged).
   const spol=typeof hshiftPolicy==='function'&&typeof hshiftDayFacts==='function'?hshiftPolicy(hrmPolicies||HRM_DEFAULT_POLICIES):null;
   const tallyOn=!!(spol&&hshiftActiveOn(spol,lastDay));
+  // Shift timings Phase 3: overtime days, only while overtime is in force somewhere in the range (otherwise no key is added to anyone's tally)
+  const otOn=!!(tallyOn&&typeof hshiftComputeOt==='function'&&hshiftOtActiveOn(spol,lastDay));
   let excuseMap={},excusesUnread=false;
 
   // Read each day in parallel via .get (one network call per day)
@@ -1734,7 +1739,7 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   if(tallyOn){
     const ex=await hshiftLoadExcuses(startDay,lastDay);
     excuseMap=ex.map;excusesUnread=ex.unread;
-    allEmployees.forEach(e=>{Object.assign(byEmp[e._id],hshiftTallyNew());if(excusesUnread)byEmp[e._id].excusesUnread=true;});
+    allEmployees.forEach(e=>{Object.assign(byEmp[e._id],hshiftTallyNew());if(excusesUnread)byEmp[e._id].excusesUnread=true;if(otOn)byEmp[e._id].otDays=[];});
   }
   const tag=opts.tag||'[Att Range]';
   const label=opts.label||`${startDay}..${endDay}`;
@@ -1782,6 +1787,7 @@ async function _computeAttendanceRange(startDay,endDay,opts){
         if(u.firstIn&&_isLatePunch(u.firstIn,e,date))byEmp[e._id].late++;
         // a day still going on (today) cannot be a missing punch-out or an early leave
         if(tallyOn)hshiftTallyDay(byEmp[e._id],hshiftDayFacts(e,date,u.punches,spol,hshiftExcusedOf(excuseMap,e._id,date),date<noPunchBefore),date,spol);
+        if(otOn)hshiftOtTallyDay(byEmp[e._id],hshiftComputeOt(e,date,u.punches,spol,date<noPunchBefore),date);
       } else if(!isSunday){
         // Absent only on working days (Mon–Sat). Sundays are off and not counted.
         byEmp[e._id].absent++;
@@ -2097,10 +2103,14 @@ function _computeOneRow(emp,att,policies,period){
   const present=att?(att.present||0):0;
   const late=att?(att.late||0):0;
   const actualAbsent=att?(att.absent||0):0;
-  const lateAbsentEquivalent=Math.floor(late/_attLatesPerDay(policies,(period&&period.periodEnd)||_payTodayPkt()));
+  const periodEndDay=(period&&period.periodEnd)||_payTodayPkt();
+  // Shift timings Phase 3: a grade at or above otMinGrade is exempt from the three attendance deductions when managerialExemptFromDeductions is on
+  // (and templates are in force); off, this is false and nothing below changes
+  const exempt=typeof hshiftExemptFromDeductions==='function'&&hshiftExemptFromDeductions(emp,policies,periodEndDay);
+  const lateAbsentEquivalent=exempt?0:Math.floor(late/_attLatesPerDay(policies,periodEndDay));
   // Shift timings Phase 2: whole absent days from early leaves and missing punch-outs (zero, and no extra keys, unless templates are in force)
-  const em=typeof hshiftEarlyMissingEq==='function'?hshiftEarlyMissingEq(att,policies,(period&&period.periodEnd)||_payTodayPkt()):null;
-  const earlyAbsentEquivalent=em?em.earlyEq:0,missingOutAbsentEquivalent=em?em.missingOutEq:0;
+  const em=typeof hshiftEarlyMissingEq==='function'?hshiftEarlyMissingEq(att,policies,periodEndDay):null;
+  const earlyAbsentEquivalent=em&&!exempt?em.earlyEq:0,missingOutAbsentEquivalent=em&&!exempt?em.missingOutEq:0;
   const effectiveAbsentDays=actualAbsent+lateAbsentEquivalent+earlyAbsentEquivalent+missingOutAbsentEquivalent;
   // What the period pays. The daily rate is always the MONTHLY figure over the
   // policy's working days, so a day costs the same on every cycle.
@@ -3634,7 +3644,9 @@ window.exportPayrollExcel=function(){
   // Phase D: a payslip can pay out a "purchase refund" (credits for voided staff purchases beyond what was due); it is part of the net but not
   // of the deductions, so the sheet gets its own column — and only when some payslip in it has one (otherwise the sheet is exactly what it was)
   const refundTotal=_payrollComputed.rows.reduce((a,r)=>a+_payPlain(r.purchaseRefund),0),hasRefund=refundTotal>0;
-  const header=['#','Employee','Designation','Department','Grade','Basic','Days','Present','Late','Late→Abs','Effective Absent','Daily Rate','Absent Deduction','Gross','Advance','Loan','Other','Total Deductions'].concat(hasRefund?['Purchase refund']:[],['Net Salary']);
+  // Shift timings Phase 3: an "Overtime" column (already inside Gross) only when some payslip in the sheet paid overtime
+  const otTotal=_payrollComputed.rows.reduce((a,r)=>a+_payPlain(r.overtimePay),0),hasOt=otTotal>0;
+  const header=['#','Employee','Designation','Department','Grade','Basic','Days','Present','Late','Late→Abs','Effective Absent','Daily Rate','Absent Deduction'].concat(hasOt?['Overtime (in Gross)']:[],['Gross','Advance','Loan','Other','Total Deductions'],hasRefund?['Purchase refund']:[],['Net Salary']);
   // a monthly sheet is exactly what it always was; another cycle says so in its title and in a line under it, because there
   // "Basic" is the pay for that period and "Days"/"Daily Rate" are the monthly working days and the monthly day rate
   const data=[
@@ -3646,13 +3658,13 @@ window.exportPayrollExcel=function(){
     data.push([
       i+1,r.employeeName,r.designation,r.department,r.paygrade,r.basicSalary,r.workingDays,
       r.presentDays,r.lateDays,r.lateAbsentEquivalent,r.effectiveAbsentDays,r.dailyRate,
-      r.absentDeduction,r.grossSalary,r.advanceDeduction,r.loanDeduction,
-      (r.otherDeductions||0)+(r.purchasingDeduction||0),r.totalDeductions
-    ].concat(hasRefund?[_payPlain(r.purchaseRefund)]:[],[r.netPayable]));
+      r.absentDeduction
+    ].concat(hasOt?[_payPlain(r.overtimePay)]:[],[r.grossSalary,r.advanceDeduction,r.loanDeduction,
+      (r.otherDeductions||0)+(r.purchasingDeduction||0),r.totalDeductions],hasRefund?[_payPlain(r.purchaseRefund)]:[],[r.netPayable]));
   });
   const t=_payrollComputed.totals;
   data.push([]);
-  data.push(['','TOTAL','','','','','','','','','','','',t.gross,t.advance,t.loan,t.other,t.deductions].concat(hasRefund?[refundTotal]:[],[t.net]));
+  data.push(['','TOTAL','','','','','','','','','','',''].concat(hasOt?[otTotal]:[],[t.gross,t.advance,t.loan,t.other,t.deductions],hasRefund?[refundTotal]:[],[t.net]));
   const ws=XLSX.utils.aoa_to_sheet(data);
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'Salary');
@@ -3669,11 +3681,14 @@ window.exportPayrollPDF=function(){
     // Phase D: a line for the purchase refund only when some payslip in the sheet pays one (Net Payable includes it)
     const refundTotal=_payrollComputed.rows.reduce((a,r)=>a+_payPlain(r.purchaseRefund),0);
     const refundLine=refundTotal>0?`<p>Purchase refund (included in Net Payable): ${_hrmFmtPKR(refundTotal)}</p>`:'';
+    // Shift timings Phase 3: a line for overtime (already inside Gross) only when some payslip in the sheet paid any
+    const otSheetTotal=_payrollComputed.rows.reduce((a,r)=>a+_payPlain(r.overtimePay),0);
+    const otLine=otSheetTotal>0?`<p>Overtime (included in Gross): ${_hrmFmtPKR(otSheetTotal)}</p>`:'';
     const cycleLines=nonMonthly?`<p>Pay cycle: ${HRM_PAY_CYCLES[per.cycle].label}</p><p>Period: ${per.label}</p><p>Basic is this period's pay (${_payBasicNote(per.cycle)})</p>`:'';
     const spec={type:'generic',data:{
       documentType:'Salary Sheet',documentNumber:nonMonthly?fileKey:mk,id:nonMonthly?fileKey:mk,
       title:'Salary Sheet',subtitle:per.label,
-      bodyHtml:`${cycleLines}<p>Employees: ${_payrollComputed.rows.length}</p><p>Gross: ${_hrmFmtPKR(t.gross)}</p><p>Advance: ${_hrmFmtPKR(t.advance)}</p><p>Loan: ${_hrmFmtPKR(t.loan)}</p><p>Other: ${_hrmFmtPKR(t.other)}</p>${refundLine}<p>Net Payable: ${_hrmFmtPKR(t.net)}</p><p>Prepared by: ${session.name}</p>`
+      bodyHtml:`${cycleLines}<p>Employees: ${_payrollComputed.rows.length}</p><p>Gross: ${_hrmFmtPKR(t.gross)}</p>${otLine}<p>Advance: ${_hrmFmtPKR(t.advance)}</p><p>Loan: ${_hrmFmtPKR(t.loan)}</p><p>Other: ${_hrmFmtPKR(t.other)}</p>${refundLine}<p>Net Payable: ${_hrmFmtPKR(t.net)}</p><p>Prepared by: ${session.name}</p>`
     }};
     // a month keeps the file name the print engine has always given it; another cycle is named for its cycle and start day
     if(nonMonthly)spec.filename=`Groovy-Salary-${fileKey}.pdf`;
@@ -3791,6 +3806,8 @@ window.downloadPayslipPDF=function(slipId,employeeId){
     const ml=per.label;
     const emp=allEmployees.find(e=>e._id===slip.employeeId);
     const earnings=[[basicLabel,slip.basicSalary||0]];
+    // Shift timings Phase 3: overtime is its own earnings line, only when it paid something (a payslip with no overtime key is exactly what it was)
+    if(_payPlain(slip.overtimePay)>0)earnings.push(['Overtime ('+(typeof hshiftOtHM==='function'?hshiftOtHM(slip.overtimeMinutes):(slip.overtimeMinutes||0)+' min')+')',_payPlain(slip.overtimePay)]);
     const deductions=[];
     if(slip.absentDeduction){
       const sp=_payIsOutside(slip)?null:_payAbsentLines(slip);
@@ -4866,6 +4883,17 @@ const POLICY_DEFS=[
   {key:'earlyLeaveCountBeforeAbsent',label:'Early Leaves Before Absent',desc:'How many early leaves make one absent day. Counted on its own, apart from lates and missing punch-outs. Used once Shift Templates are on',type:'number',min:1,max:31,def:3},
   {key:'missingOutCountBeforeAbsent',label:'Missing Punch-outs Before Absent',desc:'How many days with a punch in and no punch out make one absent day. Counted on its own. Used once Shift Templates are on',type:'number',min:1,max:31,def:3},
   {key:'earlyLeaveDeductFrom',label:'Early Leave Deductions Start On',desc:'Early leaves and missing punch-outs reduce pay only on or after this day. Leave blank to only report them (nothing is deducted)',type:'date',blank:true,def:''},
+  // Shift timings Phase 3: overtime. Everything is OFF until overtimeActive is ON and overtimeFrom is set; it also needs Shift Templates Active.
+  {key:'overtimeActive',label:'Overtime Active',desc:'When OFF, nobody earns overtime and every payslip is exactly as before. When ON (with Shift Templates on and a start date below), overtime on approved days is paid as its own line on the payslip',type:'toggle',def:false},
+  {key:'overtimeFrom',label:'Overtime Starts On',desc:'Overtime is worked out and paid only for days on or after this date. Leave blank and no overtime is paid',type:'date',blank:true,def:''},
+  {key:'otThresholdMinutes',label:'Overtime Threshold (minutes)',desc:'The last punch-out must be MORE than this long after the shift ends before any overtime counts (30 means 7:30 pm is nothing and 7:31 pm is overtime for a 7:00 pm shift)',type:'number',min:0,max:240,def:30},
+  {key:'otCountFrom',label:'Count Overtime From',desc:'shiftEnd counts the minutes from the shift end once the threshold is passed. afterThreshold counts only the time after the threshold. Not decided yet: shiftEnd until it is',type:'select',options:['shiftEnd','afterThreshold'],optionLabels:{shiftEnd:'From the shift end',afterThreshold:'Only after the threshold'},def:'shiftEnd'},
+  {key:'otRoundMinutes',label:'Round Overtime Down To (minutes)',desc:'Counted overtime is rounded DOWN to blocks of this many minutes (15 means 14 minutes counts as 0 and 31 as 30)',type:'number',min:1,max:60,def:15},
+  {key:'otDailyCapMinutes',label:'Daily Overtime Cap (minutes)',desc:'Up to this much a working day is counted without approval. Anything more waits for Afnan, Ammar or Mustafa to approve it',type:'number',min:0,max:720,def:180},
+  {key:'otMultiplier',label:'Overtime Rate Multiplier',desc:'1 pays overtime at the person\'s own hourly rate. 1.5 or 2 pays more. Please confirm the overtime rate rules that apply to Groovy before switching overtime on, then set this',type:'number',decimal:true,step:0.05,min:0.5,max:5,def:1},
+  {key:'otMinGrade',label:'No Overtime From Grade',desc:'People at this grade or higher do not earn overtime. People with no grade set cannot earn it either until a grade is set (they are listed below)',type:'select',options:['P1','P2','P3','P4','P5'],def:'P3'},
+  {key:'lunchMinutes',label:'Lunch Minutes (overtime rate)',desc:'Taken off the shift length to get paid hours for the hourly rate when the person has no department shift. People in a department use that department\'s lunch minutes',type:'number',min:0,max:240,def:60},
+  {key:'managerialExemptFromDeductions',label:'Higher Grades Exempt From Attendance Deductions',desc:'When ON, people at or above the grade above are not charged for lates, early leaves or missing punch-outs (absences still count). Not decided yet: OFF until it is. Used once Shift Templates are on',type:'toggle',def:false},
   {key:'halfDayCountsAs',label:'Half Day Counts As',desc:'When an employee leaves early',type:'select',options:['full','half','none'],def:'full'},
   {key:'absentDeductionFormula',label:'Absent Deduction Method',desc:'Formula for calculating absent-day deduction',type:'select',options:['salary_div_workingdays','fixed_amount'],def:'salary_div_workingdays'},
   {key:'autoIncrementActive',label:'Auto-Increment Active',desc:'When ON, system auto-applies paygrade increments on anniversaries',type:'toggle',def:false},
@@ -4905,13 +4933,18 @@ function renderPolicyEnginePage(){
   if(typeof hshiftSectionHTML==='function'){
     try{_polShiftHtml=hshiftSectionHTML()||'';}catch(e){try{console.error('hshiftSectionHTML failed',e);}catch(_e){}}
   }
+  // Shift timings Phase 3: the overtime cards under the shift section (the no-grade list, the approval list). A missing file or a throw leaves the page as it was.
+  let _polOtHtml='';
+  if(typeof hovtSectionHTML==='function'){
+    try{_polOtHtml=hovtSectionHTML()||'';}catch(e){try{console.error('hovtSectionHTML failed',e);}catch(_e){}}
+  }
   const policyCards=POLICY_DEFS.filter(d=>_polSectionsHtml===null||_HRM_PPE_POLICY_KEYS.indexOf(d.key)<0).map(d=>{
     const v=_policyValue(d.key);
     let input='';
-    if(d.type==='number')input=`<input type="number" id="pol-${d.key}" value="${v}"${d.min!=null?` min="${d.min}"`:''}${d.max!=null?` max="${d.max}"`:''} ${canEdit?'':'disabled'} style="width:80px;padding:6px;text-align:center;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
+    if(d.type==='number')input=`<input type="number" id="pol-${d.key}" value="${v}"${d.min!=null?` min="${d.min}"`:''}${d.max!=null?` max="${d.max}"`:''}${d.step!=null?` step="${d.step}"`:''} ${canEdit?'':'disabled'} style="width:80px;padding:6px;text-align:center;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
     else if(d.type==='time')input=`<input type="time" id="pol-${d.key}" value="${v}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
     else if(d.type==='date')input=`<input type="date" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
-    else if(d.type==='select')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600">${d.options.map(o=>`<option value="${o}" ${o===v?'selected':''}>${o}</option>`).join('')}</select>`;
+    else if(d.type==='select')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600">${d.options.map(o=>`<option value="${o}" ${o===v?'selected':''}>${d.optionLabels&&d.optionLabels[o]?d.optionLabels[o]:o}</option>`).join('')}</select>`;
     else if(d.type==='toggle')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600;background:${v?'var(--accent-success-soft)':'var(--surface-2)'};color:${v?'var(--accent-success)':'var(--muted)'}"><option value="true" ${v?'selected':''}>ON</option><option value="false" ${!v?'selected':''}>OFF</option></select>`;
     const saveBtn=canEdit?`<button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.policySave('${d.key}')">Save</button>`:'';
     return`<div class="card" style="padding:14px;margin-bottom:10px">
@@ -4978,6 +5011,7 @@ function renderPolicyEnginePage(){
   ${banner}
   ${policyCards}
   ${_polShiftHtml}
+  ${_polOtHtml}
   ${_polSectionsHtml!==null?_polSectionsHtml:paygradeTable}
   ${logCard}`;
 }
@@ -5010,6 +5044,13 @@ function _policyParse(def,raw){
   }
   if(def.type==='number'){
     const n=Number(raw);
+    if(def.decimal){
+      // a decimal setting (the overtime multiplier): a number in range with at most two decimals
+      const t=String(raw==null?'':raw).trim();
+      if(t===''||!isFinite(n)||n<(def.min!=null?def.min:-Infinity)||n>(def.max!=null?def.max:Infinity)||Math.round(n*100)/100!==n)
+        return{ok:false,error:`${def.label} must be a number from ${def.min} to ${def.max} with at most two decimals.`};
+      return{ok:true,value:n};
+    }
     if(def.min!=null||def.max!=null){
       const lo=def.min!=null?def.min:-Infinity,hi=def.max!=null?def.max:Infinity;
       if(String(raw==null?'':raw).trim()===''||!Number.isInteger(n)||n<lo||n>hi)return{ok:false,error:`${def.label} must be a whole number from ${def.min} to ${def.max}.`};

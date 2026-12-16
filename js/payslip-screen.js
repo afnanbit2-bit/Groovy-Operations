@@ -273,10 +273,19 @@ async function _pslipLoadPiece(st){
   try{st.piece=await pindPiecePrepare(st.empId,st.period,(Array.isArray(allPayslips)?allPayslips:[]).filter(x=>x&&x.employeeId===st.empId));}
   catch(e){st.piece=null;st.pieceError=(e&&e.message)||'The piece pay could not be read.';}
 }
+/* Shift timings Phase 3: the overtime of the period, read from the days' punches and the SERVER's approvals into st.ot (pindOtPrepare; null when overtime is
+   not in force for this person and period, so nothing changes), or st.otError saying why it could not be read. Never throws. */
+function _pslipOtCtx(st){return st.ot&&st.ot.summary?{overtime:st.ot.summary}:{};}
+async function _pslipLoadOt(st){
+  st.ot=null;st.otError='';
+  if(!st.can||!st.emp||st.emp.payType==='piece'||typeof pindOtPrepare!=='function'||!st.period)return;
+  try{st.ot=await pindOtPrepare(st.emp,st.period,_pslipToday());}
+  catch(e){st.ot=null;st.otError=(e&&e.message)||'The overtime could not be read.';}
+}
 function _pslipCompute(st){
   const ded=_pslipDedCtx(st);
   const ctx=Object.assign({today:_pslipToday(),loans:(Array.isArray(allLoans)?allLoans:[]).filter(l=>l&&l.employeeId===st.empId),
-    user:{u:session.u,name:session.name},now:Date.now(),rev:((st.slip&&Number(st.slip.rev))||0)+1,existing:st.slip||null,failedDays:st.failedDays},ded,_pslipPurCtx(st,ded),_pslipPieceCtx(st));
+    user:{u:session.u,name:session.name},now:Date.now(),rev:((st.slip&&Number(st.slip.rev))||0)+1,existing:st.slip||null,failedDays:st.failedDays},ded,_pslipPurCtx(st,ded),_pslipPieceCtx(st),_pslipOtCtx(st));
   const emp=Object.assign({},st.emp,{provisional:_isProvisionalJoinDate(st.emp)});
   return pcoreComputeSlip(emp,st.att,_pslipPolicy(),st.period,st.input,ctx);
 }
@@ -432,6 +441,21 @@ function _pslipPaintEarn(st,v){
   const d=v.d;
   if(d.payType==='piece'){_pslipPaintPieceEarn(st,v);return;}
   s.appendChild(_pslipRow('Basic Salary'+(v.cycle!=='monthly'?' ('+HRM_PAY_CYCLES[v.cycle].adj+' pay)':''),_pslipMoney(d.basicSalary)));
+  // Shift timings Phase 3: overtime is its own earnings line (only when it paid something); what is still waiting is said in words
+  if(_pslipNum(d.overtimePay)>0||_pslipNum(d.overtimeMinutes)>0){
+    const mins=_pslipNum(d.overtimeMinutes),otd=d.overtime&&typeof d.overtime==='object'?d.overtime:{};
+    const rr=_pslipRow('Overtime ('+(typeof hshiftOtHM==='function'?hshiftOtHM(mins):mins+' min')+')','+ '+_pslipMoney(d.overtimePay));rr.id='ps-overtime';s.appendChild(rr);
+    if(_pslipNum(otd.hourlyRate)>0){const n=_pslipNote('Hourly rate '+_hrmFmtPKR(otd.hourlyRate)+(_pslipNum(otd.multiplier)!==1?' x '+_pslipNum(otd.multiplier):'')+' for the paid minutes of each approved day.');n.id='ps-overtime-note';s.appendChild(n);}
+  }
+  if(d.overtime&&_pslipNum(d.overtime.pendingMinutes)>0){
+    const pd=_pslipNum(d.overtime.pendingDays);
+    const n=_pslipNote((typeof hshiftOtHM==='function'?hshiftOtHM(d.overtime.pendingMinutes):d.overtime.pendingMinutes+' min')+' of overtime on '+pd+(pd===1?' day waits':' days wait')+' for approval and '+(pd===1?'is':'are')+' not in these figures. Approve '+(pd===1?'it':'them')+' under Policy Engine, then recalculate.','pslip-warn');
+    n.id='ps-overtime-pending';s.appendChild(n);
+  }
+  if(d.overtimeUnread===true||(st.otError&&(st.kind==='preview'||st.kind==='draft'))){
+    const n=_pslipNote(d.overtimeUnread===true?'Overtime could not be read when this payslip was made, so none is in it. Recalculate before approving.':'Overtime could not be read, so it is not in these figures: '+st.otError,'pslip-warn');
+    n.id='ps-overtime-error';n.setAttribute('role','alert');s.appendChild(n);
+  }
   if(v.cycle!=='monthly'&&d.monthlyBasic){
     const note=_pslipNote(_payBasicNote(v.cycle).replace(/^./,c=>c.toUpperCase())+' ('+_hrmFmtPKR(d.monthlyBasic)+')');
     note.id='ps-basic-note';s.appendChild(note);
@@ -636,7 +660,7 @@ function _pslipPaintDeductions(st,v){
 
 function _pslipPaintNet(st,v){
   const d=v.d,n=st.refs.net;n.textContent='';
-  n.appendChild(_pslipRow(d.payType==='piece'?'Pay for the week':'After attendance',_hrmFmtPKR(d.grossSalary)));
+  n.appendChild(_pslipRow(d.payType==='piece'?'Pay for the week':(_pslipNum(d.overtimePay)>0?'After attendance and overtime':'After attendance'),_hrmFmtPKR(d.grossSalary)));
   n.appendChild(_pslipRow('Deductions','- '+_hrmFmtPKR(d.totalDeductions)));
   if(_pslipNum(d.purchaseRefund)>0){const rr=_pslipRow('Purchase refund (credit for a voided purchase)','+ '+_hrmFmtPKR(d.purchaseRefund));rr.id='ps-net-refund';n.appendChild(rr);}
   const big=_pslipEl('div','pslip-net');
@@ -929,6 +953,7 @@ async function _pslipSave(st,approve){
   _pslipRecompute(st);_pslipPaint(st);
   if(st.problems&&st.problems.length){_pslipSay(st,st.problems.map(p=>p.message).join(' '),true);return;}
   if(approve&&_pslipAttFailed(st).unread){_pslipSay(st,'Attendance could not be read for every counted day, so this cannot be approved yet. Recalculate to try again, or save it as a draft.',true);return;}
+  if(approve&&st.ot&&st.ot.unread){_pslipSay(st,'Overtime could not be read for this period, so this cannot be approved yet. Recalculate to try again, or save it as a draft.',true);return;}
   const expected=st.slip?(Number(st.slip.rev)||0):0;
   // the payslip's OWN cycle goes with it (B4: never the employee's current cycle's period), and an approval carries the figures that
   // are on the screen, so the writer can refuse when they are not what it works out now (A2)
@@ -952,6 +977,7 @@ async function _pslipRefreshAfterChange(st){
     if(st.closed)return;
     await _pslipLoadAtt(st,true);
     await _pslipLoadPurchases(st);
+    await _pslipLoadOt(st);
     await _pslipLoadPiece(st);
     if(st.closed)return;
     _pslipRecompute(st);
@@ -993,6 +1019,7 @@ async function _pslipRecalc(st){
     if(st.closed)return;
     await _pslipLoadAtt(st,true);
     await _pslipLoadPurchases(st);
+    await _pslipLoadOt(st);
     await _pslipLoadPiece(st);
     if(st.closed)return;
     _pslipRecompute(st);
@@ -1082,12 +1109,14 @@ async function pslipOpen(opts){
     box.appendChild(_pslipEl('div','pslip-loading','Calculating the payslip…'));
     try{await _pslipLoadAtt(st,false);}catch(e){st.attError=(e&&e.message)||'read failed';}
     await _pslipLoadPurchases(st);
+    await _pslipLoadOt(st);
     await _pslipLoadPiece(st);                                    // Phase E
     if(st.closed||_pslipSeq!==st.seq)return false;
     _pslipRecompute(st);
   }else if(st.kind==='draft'&&st.can){
     // a draft is shown as stored, but it is recalculated on the first edit and on Approve: those need the person's purchases
     await _pslipLoadPurchases(st);
+    await _pslipLoadOt(st);
     await _pslipLoadPiece(st);                                    // Phase E
     if(st.closed||_pslipSeq!==st.seq)return false;
   }

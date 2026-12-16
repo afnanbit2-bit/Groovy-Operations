@@ -101,6 +101,47 @@ function _hshiftNormTpl(raw,def,invalid,key){
   return out;
 }
 
+/* ───────────── Phase 3: overtime policy (normalised with a per-key fallback, like everything else here) ─────────────
+   overtimeActive (default false) with overtimeFrom (a day; BLANK = overtime is not in force: nothing is switched on without a date),
+   otThresholdMinutes 30 (the last punch-out must be MORE than this after the shift end), otRoundMinutes 15 (counted minutes are rounded
+   DOWN to this block), otDailyCapMinutes 180 (more than this on a working day waits for approval), otMultiplier 1 (a setting, never a
+   constant: the legal rate is not verified), otMinGrade 'P3' (no overtime at or above this grade), otCountFrom 'shiftEnd' | 'afterThreshold',
+   lunchMinutes 60 (unpaid-for-the-rate lunch used when the person has no department template), managerialExemptFromDeductions false. */
+const HSHIFT_OT_DEFAULTS={active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P3',countFrom:'shiftEnd',lunchMinutes:60,managerialExempt:false};
+const HSHIFT_OT_COUNT_FROM=['shiftEnd','afterThreshold'];
+function _hshiftOtPolicy(p,invalid){
+  const D=HSHIFT_OT_DEFAULTS;
+  const num=(raw,name,lo,hi,def)=>{
+    if(raw===undefined||raw===null||raw==='')return def;
+    const n=Number(raw);
+    if(typeof raw!=='boolean'&&isFinite(n)&&Math.floor(n)===n&&n>=lo&&n<=hi)return n;
+    invalid.push(name);return def;
+  };
+  let mult=D.multiplier;
+  if(p.otMultiplier!==undefined&&p.otMultiplier!==null&&p.otMultiplier!==''){
+    const m=Number(p.otMultiplier);
+    if(typeof p.otMultiplier!=='boolean'&&isFinite(m)&&m>0&&m<=5)mult=Math.round(m*100)/100;else invalid.push('otMultiplier');
+  }
+  let minGrade=D.minGrade;
+  if(p.otMinGrade!==undefined&&p.otMinGrade!==null&&p.otMinGrade!==''){
+    if(/^P[1-9]$/.test(String(p.otMinGrade)))minGrade=String(p.otMinGrade);else invalid.push('otMinGrade');
+  }
+  let countFrom=D.countFrom;
+  if(p.otCountFrom!==undefined&&p.otCountFrom!==null&&p.otCountFrom!==''){
+    if(HSHIFT_OT_COUNT_FROM.indexOf(p.otCountFrom)>=0)countFrom=p.otCountFrom;else invalid.push('otCountFrom');
+  }
+  return{
+    active:p.overtimeActive===true,
+    from:_hshiftIsDay(p.overtimeFrom)?p.overtimeFrom:'',
+    thresholdMinutes:num(p.otThresholdMinutes,'otThresholdMinutes',0,240,D.thresholdMinutes),
+    roundMinutes:num(p.otRoundMinutes,'otRoundMinutes',1,60,D.roundMinutes),
+    dailyCapMinutes:num(p.otDailyCapMinutes,'otDailyCapMinutes',0,720,D.dailyCapMinutes),
+    multiplier:mult,minGrade,countFrom,
+    lunchMinutes:num(p.lunchMinutes,'lunchMinutes',0,240,D.lunchMinutes),
+    managerialExempt:p.managerialExemptFromDeductions===true
+  };
+}
+
 function hshiftPolicy(policies){
   const p=policies&&typeof policies==='object'?policies:{};
   const invalid=[];
@@ -122,6 +163,8 @@ function hshiftPolicy(policies){
   const earlyCount=cnt(p.earlyLeaveCountBeforeAbsent,'earlyLeaveCountBeforeAbsent');
   const missingOutCount=cnt(p.missingOutCountBeforeAbsent,'missingOutCountBeforeAbsent');
   return{
+    ot:_hshiftOtPolicy(p,invalid),
+    workingDays:(typeof p.workingDaysPerMonth==='number'&&isFinite(p.workingDaysPerMonth)&&p.workingDaysPerMonth>0)?p.workingDaysPerMonth:30,
     active:p.shiftTemplatesActive===true,
     from:_hshiftIsDay(from)?from:'',
     templates,
@@ -334,7 +377,8 @@ function hshiftTallyDay(t,facts,dateStr,policies){
 // The policy handed to the helpers may be the normalised payroll policy (pcorePolicy drops every key it does not own, including the shift
 // keys). Any shift key missing from it is taken from the policies the page has loaded, so a payslip is judged by the same switch the
 // attendance views are. A policy that carries the key itself wins.
-const HSHIFT_POLICY_KEYS=['shiftTemplatesActive','shiftTemplatesFrom','shiftTemplates','lateCountBeforeAbsent','earlyLeaveCountBeforeAbsent','missingOutCountBeforeAbsent','earlyLeaveDeductFrom','defaultShiftStart','defaultShiftEnd','lateGraceMinutes','lateCutoffActive'];
+const HSHIFT_POLICY_KEYS=['shiftTemplatesActive','shiftTemplatesFrom','shiftTemplates','lateCountBeforeAbsent','earlyLeaveCountBeforeAbsent','missingOutCountBeforeAbsent','earlyLeaveDeductFrom','defaultShiftStart','defaultShiftEnd','lateGraceMinutes','lateCutoffActive',
+  'overtimeActive','overtimeFrom','otThresholdMinutes','otRoundMinutes','otDailyCapMinutes','otMultiplier','otMinGrade','otCountFrom','lunchMinutes','managerialExemptFromDeductions','workingDaysPerMonth'];
 function hshiftPoliciesFor(policies){
   const p=policies&&typeof policies==='object'?policies:{};
   if(p.templates&&p.rawDefaultStart!==undefined)return p;
@@ -363,6 +407,219 @@ function hshiftEarlyMissingEq(att,policies,dayForCount){
     missingOutEq:Math.floor((att.missingOutDed||0)/pol.missingOutCountBeforeAbsent),
     has:true,unread:false
   };
+}
+
+/* ───────────── Phase 3: overtime ─────────────
+   ONE helper (hshiftComputeOt; hshiftOtFor reads the loaded policies: the plan's computeOt(emp, day)) decides what a day is worth; the monthly view, the approval screen and
+   the payslip all read it. Nothing here runs unless overtimeActive is on AND department shift templates are in force AND the day is on or after
+   overtimeFrom. Off, no key is added to any attendance tally and no payslip carries an overtime key.
+
+   The day. A weekday has overtime only when the person's LAST punch-out is MORE than otThresholdMinutes after the shift end (7:30 pm is nothing,
+   7:31 pm is overtime, Cutting). The minutes are counted from the shift end (otCountFrom 'shiftEnd': a 7:45 pm exit is 45 minutes) or only the time
+   after the threshold ('afterThreshold': 15 minutes), never from before the person's first punch (someone who arrives after the shift ended is paid
+   from their arrival), then rounded DOWN to otRoundMinutes. Up to otDailyCapMinutes counts without approval; the rest waits ("pending") until an
+   approver says how much to pay. A day that is not a work day of the shift (Sunday; a holiday from Phase 4) counts the whole time between the first
+   and the last punch and always waits for approval. The punch-out is read with hshiftPunchShape, the SAME interpretation early leave uses: a day with
+   no punch-out (even an excused one) is never paid, and a day that is not over yet (today) is never judged.
+
+   Who. Not piece-rate staff, not a grade at or above otMinGrade, and a person with NO grade is not eligible until a grade is set (they are listed).
+   The rate. hourly = (basicSalary / working days) / paid hours; paid hours = the shift length minus the lunch (the department template's lunch,
+   else the lunchMinutes setting). Pay = paid minutes / 60 x hourly x otMultiplier, rounded to whole rupees ONCE per payslip. */
+function hshiftGradeRank(g){
+  const m=/^\s*P\s*([1-9])\s*$/i.exec(String(g==null?'':g));
+  return m?Number(m[1]):0;
+}
+function _hshiftNormPol(policies){
+  return policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(hshiftPoliciesFor(policies));
+}
+// Is overtime in force on this day? (templates in force, the switch on, and a start day set that has come)
+function hshiftOtActiveOn(pol,dateStr){
+  if(!pol||!pol.ot||!pol.ot.active||!pol.ot.from)return false;
+  return hshiftActiveOn(pol,dateStr)&&_hshiftIsDay(dateStr)&&dateStr>=pol.ot.from;
+}
+// {eligible,reason}: reason is '' | 'piece' | 'no_grade' | 'grade'
+function hshiftOtEligible(emp,policies){
+  const pol=_hshiftNormPol(policies);
+  const e=emp||{};
+  if(e.payType==='piece')return{eligible:false,reason:'piece'};
+  const r=hshiftGradeRank(e.paygrade);
+  if(!r)return{eligible:false,reason:'no_grade'};
+  if(r>=hshiftGradeRank(pol.ot.minGrade))return{eligible:false,reason:'grade'};
+  return{eligible:true,reason:''};
+}
+// Is this person exempt from late / early-leave / missing-punch-out deductions? (the managerialExemptFromDeductions setting, a grade at or above otMinGrade, templates in force)
+function hshiftExemptFromDeductions(emp,policies,dateStr){
+  const pol=_hshiftNormPol(policies);
+  if(!pol.ot.managerialExempt||!hshiftActiveOn(pol,dateStr))return false;
+  const r=hshiftGradeRank(emp&&emp.paygrade);
+  return r>0&&r>=hshiftGradeRank(pol.ot.minGrade);
+}
+// Active people who are not on piece pay and have no recognised grade: they cannot earn overtime until one is set. [{id,name,department,grade}]
+function hshiftOtNoGrade(employees){
+  const out=[];
+  (employees||[]).forEach(e=>{
+    if(!e||e.status==='inactive'||e.payType==='piece')return;
+    if(hshiftGradeRank(e.paygrade))return;
+    out.push({id:e._id||e.id||'',name:e.name||'',department:String(e.department==null?'':e.department).trim(),grade:String(e.paygrade==null?'':e.paygrade).trim()});
+  });
+  out.sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  return out;
+}
+// The paid minutes of a shift (its length minus the lunch): the divisor of the hourly rate.
+function hshiftPaidMinutes(sh,pol){
+  if(!_hshiftTimeOk(sh.start)||!_hshiftTimeOk(sh.end))return 0;
+  const tpl=sh.template&&pol.templates[sh.template];
+  const lunch=tpl?tpl.lunchMinutes:pol.ot.lunchMinutes;
+  return Math.max(0,_hshiftMin(sh.end)-_hshiftMin(sh.start)-lunch);
+}
+/* One person's day. `punches` = the sorted list _attPunchesByUser builds; `ended` (default true) = the day is over. Returns
+   {on,eligible,reason,kind,minutes,autoMinutes,pendingMinutes,needsApproval,first,last,end,paidMin}.
+   minutes = the rounded minutes before the cap; autoMinutes = what counts without approval; pendingMinutes = minutes - autoMinutes.
+   reason says why nothing is counted: off | piece | no_grade | grade | no_punch | not_over | no_punch_out | no_shift_end | within_threshold | none. */
+function hshiftComputeOt(emp,dateStr,punches,policies,ended){
+  const pol=_hshiftNormPol(policies);
+  const r={on:false,eligible:false,reason:'off',kind:'weekday',minutes:0,autoMinutes:0,pendingMinutes:0,needsApproval:false,first:'',last:'',end:'',paidMin:0};
+  if(!hshiftOtActiveOn(pol,dateStr))return r;
+  r.on=true;
+  const el=hshiftOtEligible(emp,pol);
+  if(!el.eligible){r.reason=el.reason;return r;}
+  r.eligible=true;
+  const sh=hshiftResolve(emp,dateStr,pol);
+  const shape=hshiftPunchShape(punches);
+  r.kind=sh.isHoliday?'holiday':(sh.workDay?'weekday':'sunday');
+  r.first=shape.first;r.last=shape.last;r.end=sh.end;r.paidMin=hshiftPaidMinutes(sh,pol);
+  if(!shape.n){r.reason='no_punch';return r;}
+  if(ended===false){r.reason='not_over';return r;}
+  if(!shape.hasOut){r.reason='no_punch_out';return r;}
+  const o=pol.ot,lastMin=_hshiftMin(shape.last),firstMin=_hshiftMin(shape.first);
+  let counted;
+  if(r.kind==='weekday'){
+    if(!_hshiftTimeOk(sh.end)){r.reason='no_shift_end';return r;}
+    const endMin=_hshiftMin(sh.end);
+    if(lastMin-endMin<=o.thresholdMinutes){r.reason='within_threshold';return r;}
+    counted=lastMin-Math.max(o.countFrom==='afterThreshold'?endMin+o.thresholdMinutes:endMin,firstMin);
+  }else counted=lastMin-firstMin;
+  const minutes=Math.max(0,Math.floor(counted/o.roundMinutes)*o.roundMinutes);
+  if(!minutes){r.reason='none';return r;}
+  r.reason='';
+  r.minutes=minutes;
+  r.autoMinutes=r.kind==='weekday'?Math.min(minutes,o.dailyCapMinutes):0;
+  r.pendingMinutes=minutes-r.autoMinutes;
+  r.needsApproval=r.pendingMinutes>0;
+  return r;
+}
+// hshiftOtFor: the loaded policies decide (the plan's computeOt(emp, day)).
+function hshiftOtFor(emp,dateStr,punches,ended){return hshiftComputeOt(emp,dateStr,punches,_hshiftLoadedPolicies(),ended);}
+
+// Add one day to a person's tally (t.otDays exists only when overtime is in force somewhere in the range). Mutates and returns t.
+function hshiftOtTallyDay(t,ot,dateStr){
+  if(!t||!Array.isArray(t.otDays)||!ot||!ot.on||!ot.eligible||!(ot.minutes>0))return t;
+  t.otDays.push({d:dateStr,m:ot.minutes,a:ot.autoMinutes,k:ot.kind,p:ot.paidMin,first:ot.first,last:ot.last,end:ot.end});
+  return t;
+}
+
+// approvals rows -> {'<empId>|<date>': row}
+function hshiftOtApprovalMap(rows){
+  const m={};
+  (rows||[]).forEach(r=>{
+    if(r&&r.employeeId&&_hshiftIsDay(r.date)&&(r.status==='approved'||r.status==='rejected'))m[r.employeeId+'|'+r.date]=r;
+  });
+  return m;
+}
+/* What a payslip pays for one person's overtime days. `otDays` = the tally's list, `approvals` = hshiftOtApprovalMap, `opts` = {unread,workingDays}.
+   Fail closed: when the approvals could not be read (`opts.unread`) NOTHING is paid and the result says so. Per day:
+     rejected approval       pays 0
+     approved approval       pays the approved minutes (never more than the day computes now)
+     no approval, weekday    pays the minutes up to the daily cap; the rest is pending
+     no approval, Sunday     pays 0 (pending)
+   Returns {eligible,reason,unread,minutes,pay,hourlyRate,multiplier,countFrom,pendingMinutes,pendingDays,days:[{d,computed,paid,status,kind,rate}]}. `pay` is a whole
+   rupee figure, rounded once from the sum of the days. */
+function hshiftOtSummary(emp,otDays,approvals,policies,opts){
+  opts=opts||{};
+  const pol=_hshiftNormPol(policies);
+  const o=pol.ot;
+  const out={eligible:false,reason:'',unread:!!opts.unread,minutes:0,pay:0,hourlyRate:0,multiplier:o.multiplier,countFrom:o.countFrom,pendingMinutes:0,pendingDays:0,days:[]};
+  const el=hshiftOtEligible(emp,pol);
+  if(!el.eligible){out.reason=el.reason;return out;}
+  out.eligible=true;
+  const wd=Number(opts.workingDays)>0?Number(opts.workingDays):pol.workingDays;
+  const basic=Number(emp&&emp.basicSalary)||0;
+  let total=0,rate0=null;
+  (Array.isArray(otDays)?otDays:[]).forEach(x=>{
+    if(!x||!_hshiftIsDay(x.d)||!(x.m>0))return;
+    const rate=x.p>0&&wd>0?basic*60/(wd*x.p):0;
+    const ap=approvals&&approvals[(emp&&(emp._id||emp.id))+'|'+x.d];
+    let paid=0,status;
+    if(ap&&ap.status==='rejected'){status='rejected';}
+    else if(ap&&ap.status==='approved'){paid=Math.max(0,Math.min(Math.floor(Number(ap.approvedMinutes)||0),x.m));status='approved';}
+    else if(x.m>x.a){paid=x.a;status='pending';}
+    else{paid=x.a;status='auto';}
+    if(status==='pending'){out.pendingMinutes+=x.m-paid;out.pendingDays++;}
+    if(opts.unread)paid=0;
+    if(paid>0){out.minutes+=paid;total+=paid/60*rate*o.multiplier;if(rate0===null)rate0=rate;}
+    out.days.push({d:x.d,computed:x.m,paid,status,kind:x.k,rate:Math.round(rate*100)/100});
+  });
+  out.pay=Math.round(total);
+  out.hourlyRate=rate0===null?0:Math.round(rate0*100)/100;
+  return out;
+}
+// A compact text of a summary for a comparison (two summaries with the same text pay the same).
+function hshiftOtSig(sum){
+  if(!sum)return'';
+  return JSON.stringify([sum.unread?1:0,sum.minutes,sum.pay,sum.pendingMinutes,(sum.days||[]).map(x=>[x.d,x.computed,x.paid,x.status])]);
+}
+/* "3 h 15 min", "45 min", "2 h": minutes for a person to read. */
+function hshiftOtHM(m){
+  m=Math.max(0,Math.round(Number(m)||0));
+  const h=Math.floor(m/60),r=m%60;
+  return h&&r?h+' h '+r+' min':(h?h+' h':r+' min');
+}
+
+// ── overtime approvals: Firestore overtime_approvals/{employeeId}_{YYYY-MM-DD} ──
+// {employeeId,employeeName,date,kind,status,computedMinutes,approvedMinutes,by,byName,at,edits}. An approver (afnan, ammar, mustafa) approves up to
+// what the day computed, or rejects it; changing it later appends the OLD state to `edits` (the history). Owners can remove one.
+const HSHIFT_OT_USERS=['afnan','ammar','mustafa'];        // = HSHIFT_EXCUSE_USERS = _canViewHRMOps; firestore.rules isHrmExcuser() (held equal by a test)
+const HSHIFT_OT_KINDS=['weekday','sunday','holiday'];
+function hshiftOtApprovalId(empId,date){return String(empId)+'_'+String(date);}
+/* Build the document for a decision. `prev` = the stored row (or null). Returns {id,data} or {error}. status 'approved' needs minutes 0..computed
+   (a whole number); 'rejected' stores 0. An approver can only reduce, never raise above what the day computed. */
+function hshiftOtApprovalBuild(emp,date,kind,computedMinutes,status,approvedMinutes,by,byName,at,prev){
+  const id=emp&&(emp._id||emp.id);
+  if(!id)return{error:'Pick a person.'};
+  if(!_hshiftIsDay(date))return{error:'That is not a day.'};
+  if(HSHIFT_OT_KINDS.indexOf(kind)<0)return{error:'That kind of day is not known.'};
+  const c=Number(computedMinutes);
+  if(!(isFinite(c)&&Math.floor(c)===c&&c>=1&&c<=1440))return{error:'There is no overtime to approve on that day.'};
+  if(status!=='approved'&&status!=='rejected')return{error:'Pick approve or reject.'};
+  let m=0;
+  if(status==='approved'){
+    m=Number(approvedMinutes);
+    if(!(isFinite(m)&&Math.floor(m)===m&&m>=0))return{error:'Minutes must be a whole number.'};
+    if(m>c)return{error:'Minutes cannot be more than the '+c+' the day computed. They can only be reduced.'};
+  }
+  const data={employeeId:id,employeeName:String(emp.name||'').slice(0,80),date,kind,status,computedMinutes:c,approvedMinutes:m,by:String(by||''),byName:String(byName||'').slice(0,60),at:Number(at)||0,edits:[]};
+  if(prev){
+    const oldEdits=Array.isArray(prev.edits)?prev.edits:[];
+    if(oldEdits.length>=20)return{error:'This day has been changed too many times. Ask an owner.'};
+    data.edits=oldEdits.concat([{status:prev.status,approvedMinutes:prev.approvedMinutes,by:prev.by,byName:String(prev.byName||'').slice(0,60),at:prev.at}]);
+    data.computedMinutes=prev.computedMinutes;     // what the day computed when it was first decided stays; a reduction is judged against it
+    if(m>prev.computedMinutes)return{error:'Minutes cannot be more than the '+prev.computedMinutes+' first approved against.'};
+  }
+  return{id:hshiftOtApprovalId(id,date),data};
+}
+const _hshiftOtStore={};                                    // every approval read this session: '<empId>|<date>' -> row
+function hshiftOtApprovalRow(empId,date){return _hshiftOtStore[empId+'|'+date]||null;}
+// Read the approvals of a range with one range query on `date`. Never throws: {map,rows,unread}. An answer from the device copy is unread.
+async function hshiftLoadOtApprovals(startDay,endDay){
+  try{
+    if(typeof getDocs!=='function'||typeof collection!=='function'||typeof query!=='function'||typeof where!=='function')return{map:{},rows:[],unread:true};
+    const snap=await getDocs(query(collection(db,'overtime_approvals'),where('date','>=',startDay),where('date','<=',endDay)));
+    if(snap.metadata&&snap.metadata.fromCache)return{map:{},rows:[],unread:true};
+    const rows=snap.docs.map(d=>Object.assign({_id:d.id},d.data())).filter(r=>r.date>=startDay&&r.date<=endDay);
+    const map=hshiftOtApprovalMap(rows);
+    Object.assign(_hshiftOtStore,map);
+    return{map,rows,unread:false};
+  }catch(e){return{map:{},rows:[],unread:true};}
 }
 
 /* ───────────── excuses: Firestore attendance_excuses/{employeeId}_{date}_{kind} ─────────────
@@ -692,5 +949,6 @@ if(typeof module!=='undefined'&&module.exports){
     hshiftValidateTemplates,hshiftTime12,hshiftSectionHTML,hshiftDeptSelectHTML,
     HSHIFT_MIN_STAY_MIN,HSHIFT_EXCUSE_KINDS,HSHIFT_EXCUSE_REASONS,HSHIFT_EXCUSE_USERS,HSHIFT_EXCUSE_UNDO_USERS,HSHIFT_POLICY_KEYS,
     hshiftPunchShape,hshiftDayFacts,hshiftDeductsOn,hshiftTallyNew,hshiftTallyDay,hshiftPoliciesFor,hshiftEarlyMissingEq,
+    HSHIFT_OT_DEFAULTS,HSHIFT_OT_USERS,HSHIFT_OT_KINDS,hshiftGradeRank,hshiftOtActiveOn,hshiftOtEligible,hshiftExemptFromDeductions,hshiftOtNoGrade,hshiftPaidMinutes,hshiftComputeOt,hshiftOtFor,hshiftOtTallyDay,hshiftOtApprovalMap,hshiftOtSummary,hshiftOtSig,hshiftOtHM,hshiftOtApprovalId,hshiftOtApprovalBuild,hshiftOtApprovalRow,hshiftLoadOtApprovals,
     hshiftExcuseId,hshiftExcuseBuild,hshiftExcuseMap,hshiftExcusedOf,hshiftLoadExcuses,hshiftExcuseRow,hshiftOutListHTML,hshiftDayFactsFor,hshiftFactChips,hshiftDayOutBlockHTML,hshiftReportNote,hshiftEnsureDayExcuses};
 }

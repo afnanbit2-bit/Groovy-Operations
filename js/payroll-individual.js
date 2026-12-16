@@ -80,7 +80,8 @@ function _pindDedCtx(slips,period,empId){
 // shortfalls it carries on (js/payroll-core.js PCORE_SEEN_EXTRA).
 function _pindSeenKeys(){
   return PCORE_SEEN_KEYS.concat(typeof PCORE_SEEN_EXTRA!=='undefined'?PCORE_SEEN_EXTRA.map(x=>x[0]):[],typeof PCORE_SEEN_PUR!=='undefined'?PCORE_SEEN_PUR:[],
-    typeof PCORE_SEEN_PIECE!=='undefined'?PCORE_SEEN_PIECE:[]);          // Phase E: pieceGross, pieceAdjustment (only on a piece payslip)
+    typeof PCORE_SEEN_PIECE!=='undefined'?PCORE_SEEN_PIECE:[],          // Phase E: pieceGross, pieceAdjustment (only on a piece payslip)
+    typeof PCORE_SEEN_OT!=='undefined'?PCORE_SEEN_OT:[]);               // Shift timings Phase 3: overtimePay, overtimeMinutes (only on a payslip with overtime)
 }
 function _pindDayLabel(k){
   if(typeof k!=='string'||isNaN(_payDayNum(k)))return'—';
@@ -210,6 +211,51 @@ async function _pindAttendance(emp,win,today){
 }
 function pindAttendanceCacheClear(){}   // kept for callers: there is no writer cache any more
 
+/* ── Shift timings Phase 3: overtime on a payslip ────────────────────────────────────────────────────────────────────────
+   pindOtPrepare reads, FRESH from the source, the days of the period on or after overtimeFrom (the punches, through _computeAttendanceRange, which
+   tallies the overtime days) and the approvals of those days from the SERVER, and works out what the payslip pays (hshiftOtSummary). It returns null
+   when overtime is not in force for this period or this person (then the payslip has no overtime key and is exactly what it was). A day that could not
+   be read, or approvals that could not be read (or came from the device copy), make the summary `unread`: nothing is paid, the draft says so, and it
+   cannot be approved. Inside the saving transaction the approvals are read AGAIN (pindOtTxSummary) so an approval made while saving is never missed. */
+async function pindOtPrepare(emp,period,today){
+  if(typeof hshiftOtActiveOn!=='function'||typeof hshiftComputeOt!=='function'||typeof hshiftOtSummary!=='function'||typeof _computeAttendanceRange!=='function'||!emp||!period)return null;
+  const raw=(typeof hrmPolicies!=='undefined'&&hrmPolicies)?hrmPolicies:(typeof HRM_DEFAULT_POLICIES!=='undefined'?HRM_DEFAULT_POLICIES:{});
+  const pol=hshiftPolicy(raw);
+  if(!hshiftOtActiveOn(pol,period.periodEnd))return null;
+  if(!hshiftOtEligible(emp,pol).eligible)return null;
+  if(String(emp.k40UserId==null?'':emp.k40UserId).trim()==='')return null;      // not tracked by the clock: there is nothing to read
+  const start=period.periodStart>pol.ot.from?period.periodStart:pol.ot.from;
+  if(start>period.periodEnd)return null;
+  let unread=false,otDays=[],map={};
+  try{
+    const r=await _computeAttendanceRange(start,period.periodEnd,{today,tag:'[Payslip OT]',label:start+'|'+period.periodEnd});
+    if(r.failedDays&&r.failedDays.length)unread=true;
+    const a=r.byEmp&&r.byEmp[emp._id];
+    otDays=a&&Array.isArray(a.otDays)?a.otDays:[];
+  }catch(e){unread=true;}
+  if(!unread&&otDays.length&&typeof hshiftLoadOtApprovals==='function'){
+    const ap=await hshiftLoadOtApprovals(otDays[0].d,otDays[otDays.length-1].d);
+    if(ap.unread)unread=true;else map=ap.map;
+  }else if(!unread&&otDays.length)unread=true;
+  const wd=pol.workingDays;
+  const ot={emp,period,raw,otDays,unread,wd,start,summary:null};
+  ot.summary=hshiftOtSummary(emp,otDays,map,pol,{unread,workingDays:wd});
+  return ot;
+}
+// Inside a transaction: read each day's approval document again and work the summary out for the employee AS THEY ARE NOW (their basic may have moved).
+async function pindOtTxSummary(tx,ot,eLive){
+  if(!ot)return null;
+  const map={};
+  if(!ot.unread){
+    for(const x of ot.otDays){
+      const sn=await tx.get(doc(db,'overtime_approvals',hshiftOtApprovalId(eLive._id||ot.emp._id,x.d)));
+      if(sn.exists()){const d=sn.data();if(d&&(d.status==='approved'||d.status==='rejected'))map[eLive._id+'|'+x.d]=Object.assign({employeeId:eLive._id},d);}
+    }
+  }
+  return hshiftOtSummary(eLive,ot.otDays,map,hshiftPolicy(ot.raw),{unread:ot.unread,workingDays:ot.wd});
+}
+const PIND_OT_UNREAD_TEXT='Overtime could not be read for this period (a punch day or the approvals did not load), so none is paid on this draft. Save it as a draft, then try again later: it cannot be approved on a guess.';
+
 // ── approve what you saw ────────────────────────────────────────────────────────────────────────────────────────────────
 const PIND_CHANGED_TEXT='Figures changed since you opened this payslip — review and approve again.';
 
@@ -285,6 +331,9 @@ async function _pindSave(empId,periodStart,input,opts){
   // 'too-many-passes' ...), and the owner's adjustment (owner-only: anyone else changing it is 'forbidden')
   const piece=isPiece?await pindPiecePrepare(empId,period,slips):null;
   const adjRes=isPiece?pindPieceAdjustment(input,existing&&existing.pieceAdjustment,Date.now()):null;
+  // Shift timings Phase 3: overtime in force for this period and this person (null otherwise); an unread one cannot be approved
+  const ot=isPiece?null:await pindOtPrepare(emp0,period,today);
+  if(approve&&ot&&ot.unread)return _pindNo('ot-unread',PIND_OT_UNREAD_TEXT);
 
   const out=await runTransaction(db,async tx=>{
     const tSnap=await tx.get(ref);
@@ -300,6 +349,7 @@ async function _pindSave(empId,periodStart,input,opts){
     }
     const pieceCur=piece?await pindPieceTxRead(tx,piece):null;      // Phase E: the passes, locks, rates and POs again, inside the transaction
     if(!eSnap.exists())throw _pindErr('missing','This employee record no longer exists. Reload the page.');
+    const otSum=ot?await pindOtTxSummary(tx,ot,Object.assign({},emp0,eSnap.data(),{_id:empId})):null;    // Shift timings Phase 3: the approvals again, inside the transaction
     for(const q of purSnaps){
       const d=q.sn.exists()?q.sn.data():null;
       const same=!!d&&d.employeeId===empId&&(q.kind==='item'
@@ -328,7 +378,7 @@ async function _pindSave(empId,periodStart,input,opts){
     const now=Date.now();
     const r=pcoreComputeSlip(eLive,att,pol,period,input,Object.assign({today,loans,user,now,rev:liveRev+1,
       existing:live?Object.assign({},live,{_id:targetId}):null,slipId:targetId,failedDays},dedCtx,purPlan?{purchases:purPlan.ctx}:{},
-      piece?{piece:Object.assign({},piece.ctx,{adjustment:adjRes.adjustment})}:{}));
+      piece?{piece:Object.assign({},piece.ctx,{adjustment:adjRes.adjustment})}:{},otSum?{overtime:otSum}:{}));
     if(r.problems&&r.problems.length)throw _pindErr(r.problems[0].code,r.problems[0].message);
     // Approve what the approver SAW: the screen sends the money it displayed; if the figures worked out here (from the employee record,
     // attendance and policy as they are now) differ, nothing is approved and the screen shows the new figures (review A2).
@@ -336,7 +386,7 @@ async function _pindSave(empId,periodStart,input,opts){
       const now2=pcoreSeenOf(r);
       // the purchase figures are judged even when the screen's copy had none (a missing one is 0): a payslip that now itemises
       // purchases the screen never showed must not be approved on what it did show
-      const pur=typeof PCORE_SEEN_PUR!=='undefined'?PCORE_SEEN_PUR:[];
+      const pur=(typeof PCORE_SEEN_PUR!=='undefined'?PCORE_SEEN_PUR:[]).concat(typeof PCORE_SEEN_OT!=='undefined'?PCORE_SEEN_OT:[]);   // overtime too: a missing figure is 0
       const diff=_pindSeenKeys().filter(k=>pur.indexOf(k)>=0?Number(opts.seen[k]||0)!==(now2[k]||0):(opts.seen[k]!==undefined&&Number(opts.seen[k])!==now2[k]));
       if(diff.length)throw _pindErr('changed',PIND_CHANGED_TEXT);
     }
@@ -382,10 +432,14 @@ async function _pindApprove(slipId,opts){
   const purPlan=pindPurActive(dedCtx)?pindPurPlan(await _pindFetchPurchases(empId),empId,period.periodEnd):null;
   // Phase E: a stored PIECE draft is approved only when it is exactly what the server's gate passes, rates and locks give now
   const piece=mem.payType==='piece'?await pindPiecePrepare(empId,period,slips):null;
+  // Shift timings Phase 3: what overtime pays NOW (null when it is not in force); a stored draft is approved only when it holds exactly that
+  const otNow=mem.payType==='piece'?null:await pindOtPrepare(emp0,period,_payTodayPkt());
+  if(otNow&&otNow.unread)throw _pindErr('ot-unread',PIND_OT_UNREAD_TEXT);
   const patch=await runTransaction(db,async tx=>{
     const sn=await tx.get(ref);
     const eSnap=await tx.get(empRef);
     const pieceCur=piece?await pindPieceTxRead(tx,piece):null;
+    const otSum=otNow&&eSnap.exists()?await pindOtTxSummary(tx,otNow,Object.assign({},emp0,eSnap.data(),{_id:empId})):null;
     if(!sn.exists())throw _pindErr('missing','This payslip no longer exists. Reload the page.');
     if(!eSnap.exists())throw _pindErr('missing','This employee record no longer exists. Reload the page.');
     const live=sn.data();
@@ -405,6 +459,13 @@ async function _pindApprove(slipId,opts){
       if(pindPieceDiffers(live,piece))throw _pindErr('changed','The gate passes or the rates behind this payslip changed since it was made — recalculate it before approving.');
       const pr=ppieceSlipProblems(live,Object.assign({},emp0,e,{_id:empId}),{periodStart:period.periodStart,periodEnd:period.periodEnd},{aliasMap:piece.ctx.aliasMap});
       if(pr.refuse.length)throw _pindErr(pr.refuse[0],(PCORE_PIECE_TEXT[pr.refuse[0]]||pr.refuse[0])+' Recalculate it before approving.');
+    }
+    // Shift timings Phase 3: the overtime on the draft must be what the days and the approvals give now (a draft made before overtime counted, or before an approval, is recalculated first)
+    {
+      const nowPay=otSum?otSum.pay:0,nowMin=otSum?otSum.minutes:0;
+      if(nowPay!==(Math.round(Number(live.overtimePay)||0))||nowMin!==(Math.round(Number(live.overtimeMinutes)||0)))
+        throw _pindErr('changed','The overtime for this period changed since this payslip was made (a day was approved, reduced or rejected) — recalculate it before approving.');
+      if(live.overtimeUnread===true)throw _pindErr('changed','This payslip was made while overtime could not be read — recalculate it before approving.');
     }
     if(dd&&dd.advance&&dd.loan){
       const ab=Math.max(0,Math.round(Number(e.advanceBalance)||0)),lb=Math.max(0,Math.round(Number(e.loanBalance)||0));
