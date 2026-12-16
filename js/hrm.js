@@ -5087,11 +5087,21 @@ window.policySave=async function(key){
   const oldVal=_policyValue(key);
   if(JSON.stringify(oldVal)===JSON.stringify(newVal))return showToast('No change.');
   const reason=prompt(`Change ${def.label}?\n${JSON.stringify(oldVal)} → ${JSON.stringify(newVal)}\n\nThis will notify all employees. Reason:`,'');
-  if(!reason||!reason.trim())return;
+  if(!reason||!reason.trim())return showToast('Reason needed. Nothing was saved.',true);
   try{
     await _persistPolicyChange(key,oldVal,newVal,reason.trim());
     showToast('Policy saved ✓');
-    if(currentPage==='hrm-policy'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderPolicyEnginePage();}
+    if(currentPage==='hrm-policy'){
+      const m=document.getElementById('main-content');
+      if(m){
+        // The re-render rebuilds every pol-<key> input from the stored values, which would throw away what the owner has typed in the
+        // OTHER fields but not saved yet. Remember each one (except the key just saved) and put back any that differs from what is stored.
+        const typed=[];
+        POLICY_DEFS.forEach(d=>{if(d.key===key)return;const e=document.getElementById('pol-'+d.key);if(e&&e.value!=null)typed.push([d.key,e.value]);});
+        m.innerHTML=renderPolicyEnginePage();
+        typed.forEach(t=>{const e=document.getElementById('pol-'+t[0]);if(e&&e.value!==t[1])e.value=t[1];});
+      }
+    }
   }catch(e){showToast('Save failed: '+e.message,true);}
 };
 
