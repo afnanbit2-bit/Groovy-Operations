@@ -451,7 +451,7 @@ module.exports=async function(){
   const runCQC=async(o)=>{
     const T=mk('afnan',{seed:o.seed||{},getDocErr:o.getDocErr,src:o.src});
     const calls={upd:[],toast:[]};
-    T.R('globalThis.allPOs=[{fbKey:"PO-301",id:"PO-301",currentStage:"qc"}];globalThis.currentBundles=[];globalThis.confirm=()=>true;globalThis.loadData=async()=>{};');
+    T.R('globalThis.allPOs=[{fbKey:"PO-301",id:"PO-301",currentStage:"qc"}];globalThis.currentBundles=[];globalThis.confirm=()=>true;globalThis.poAsk=m=>Promise.resolve(globalThis.confirm(m)?{ok:true,value:""}:null);globalThis.loadData=async()=>{};');
     T.ctx.updateDoc=async(r,d)=>{calls.upd.push(r.path);};
     T.ctx.showToast=m=>{calls.toast.push(String(m));};
     T.ctx.logActivity=async()=>{};

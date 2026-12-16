@@ -26,9 +26,9 @@
    managers and the owners, and shows every raw way round them refused (the transition table row by row, the lock equal to the
    PO's cut, the lot counter bound to the lots, the 24 h own-lot void, the floor's history types, nothing deletable).
 
-   Issue as PO (14 Oct 2026): the last section runs js/ph-issue.js's phIssueDraft (with the real js/shared.js and js/pos.js) against
-   the emulator for Mustafa, Afnan and Ammar and shows Uzaib, Raees, Umair, QA and signed-out refused, every raw way of damaging the
-   ready -> issued commit refused, and issued terminal.
+   Drafts (16 Dec 2026): the draft writers (phSaveDraft, phMarkDraftReady, phSendBackDraft, phAbandonDraft) and phIssueDraft were
+   removed; the po_drafts section now sends the exact documents they used to write as raw writes. The ready -> issued clause is
+   unchanged and has no writer and no test.
 
    This checks the rules FILE. What the Firebase Console has published is a
    separate question only the human can answer.
@@ -100,8 +100,8 @@ async function t(name,fn){
   /* ═══ po_drafts ═══ */
   console.log('po_drafts');
   for(const w of [AFNAN,AMMAR,MUSTAFA,UZAIB])
-    await t(w.u+' creates a draft with the app\'s own writer',async()=>{await reset();const r=await call(w,'phSaveDraft(null,{code:"GST073"},{now:'+nx()+'})');if(!r.ok)throw new Error('writer: '+r.error);
-      const s=await read('po_drafts/'+r.id);if(!s||s.createdBy!==w.u||s.rev!==1||s.entryDevice!=='pc')throw new Error('stored draft wrong');});
+    await t(w.u+' creates a draft (a raw write of the exact shape the removed writer made)',async()=>{await reset();await assertSucceeds(setDoc(doc(as(w),'po_drafts',DID),draftDoc(w,{po:{code:'GST073'}})));
+      const s=await read('po_drafts/'+DID);if(!s||s.createdBy!==w.u||s.rev!==1||s.entryDevice!=='pc')throw new Error('stored draft wrong');});
   for(const w of [RAEES,UMAIR,ARFAT,QA,'anon'])
     await t((w.u||'signed-out')+' cannot create a draft',async()=>{await reset();await assertFails(setDoc(doc(as(w),'po_drafts',DID),draftDoc(w.u?w:AFNAN)));});
   await t('anyone signed in reads drafts (Raees, Umair); QA reads (get + list); signed-out does not',async()=>{await reset();await seed('po_drafts/'+DID,draftDoc(AFNAN));
@@ -114,9 +114,9 @@ async function t(name,fn){
     for(const over of [{status:'ready'},{rev:2},{entryDevice:'phone'},{createdBy:'ammar'},{updatedBy:'ammar'},{issuedPoId:'PO-001'},{po:'text'},{createdAt:'now'}])
       await assertFails(setDoc(doc(as(AFNAN),'po_drafts',DID),draftDoc(AFNAN,over)));
     await assertSucceeds(setDoc(doc(as(AFNAN),'po_drafts',DID),draftDoc(AFNAN)));});
-  await t('edit with the writer bumps rev; a stale expectedRev is refused by the writer, naming stale',async()=>{await reset();await seed('po_drafts/'+DID,draftDoc(UZAIB));
-    const ok=await call(UZAIB,'phSaveDraft("'+DID+'",{code:"GST073",qty:5},{now:'+nx()+',expectedRev:1})');if(!ok.ok||ok.rev!==2)throw new Error('edit: '+JSON.stringify(ok));
-    const stale=await call(UZAIB,'phSaveDraft("'+DID+'",{code:"GST073",qty:6},{now:'+nx()+',expectedRev:1})');if(stale.ok||stale.code!=='stale')throw new Error('expected stale, got '+JSON.stringify(stale));});
+  await t('edit bumps rev by one (a raw edit, as the removed writer made it)',async()=>{await reset();await seed('po_drafts/'+DID,draftDoc(UZAIB));
+    await assertSucceeds(updateDoc(doc(as(UZAIB),'po_drafts',DID),{rev:2,po:{code:'GST073',qty:5},updatedAt:NOW+1,updatedBy:'uzaib'}));
+    const s=await read('po_drafts/'+DID);if(s.rev!==2)throw new Error('rev not 2');});
   await t('edit: rev must move by exactly one (a raw skip to +2, or staying put, is refused)',async()=>{await reset();await seed('po_drafts/'+DID,draftDoc(AFNAN));
     await assertFails(updateDoc(doc(as(AFNAN),'po_drafts',DID),{rev:3,po:{a:1},updatedAt:NOW+1,updatedBy:'afnan'}));
     await assertFails(updateDoc(doc(as(AFNAN),'po_drafts',DID),{rev:1,po:{a:1},updatedAt:NOW+1,updatedBy:'afnan'}));
@@ -128,24 +128,17 @@ async function t(name,fn){
     await assertFails(updateDoc(doc(as(UZAIB),'po_drafts',DID),{rev:2,po:{a:1},updatedAt:NOW+1,updatedBy:'afnan'}));});
   await t('Raees, Umair, QA and signed-out cannot edit',async()=>{await reset();await seed('po_drafts/'+DID,draftDoc(AFNAN));
     for(const w of [RAEES,UMAIR,QA,'anon'])await assertFails(updateDoc(doc(as(w),'po_drafts',DID),{rev:2,po:{a:1},updatedAt:NOW+1,updatedBy:w.u||'afnan'}));});
-  await t('mark ready: the writer refuses an incomplete draft naming what is missing; a complete one goes ready',async()=>{await reset();
-    await seed('cutting_masters/CM-001',{id:'CM-001',name:'Master One',active:true,kind:'inhouse'});
-    await seed('po_drafts/'+DID,draftDoc(UZAIB,{po:{code:'GST073'}}));
-    await call(UZAIB,'phLoadAll({force:true})');
-    const bad=await call(UZAIB,'phMarkDraftReady("'+DID+'",{now:'+nx()+'})');if(bad.ok||bad.code!=='refused'||!/not complete/.test(bad.error))throw new Error('expected refusal, got '+JSON.stringify(bad));
-    await seed('po_drafts/'+DID,draftDoc(UZAIB,{po:GOOD_PO}));
-    const ok=await call(UZAIB,'phMarkDraftReady("'+DID+'",{now:'+nx()+'})');if(!ok.ok||ok.status!=='ready'||ok.rev!==2)throw new Error('ready: '+JSON.stringify(ok));});
   await t('ready and abandon must name the CALLER (readyBy / abandonedBy of someone else is refused)',async()=>{await reset();await seed('po_drafts/'+DID,draftDoc(UZAIB));
     await assertFails(updateDoc(doc(as(UZAIB),'po_drafts',DID),{status:'ready',rev:2,readyAt:NOW,readyBy:'afnan',updatedAt:NOW+1,updatedBy:'uzaib'}));
     await assertFails(updateDoc(doc(as(UZAIB),'po_drafts',DID),{status:'abandoned',rev:2,abandonedAt:NOW,abandonedBy:'afnan',abandonedReason:'x',updatedAt:NOW+1,updatedBy:'uzaib'}));
     await assertSucceeds(updateDoc(doc(as(UZAIB),'po_drafts',DID),{status:'ready',rev:2,readyAt:NOW,readyBy:'uzaib',updatedAt:NOW+1,updatedBy:'uzaib'}));});
   await t('a ready draft cannot be edited (a raw edit of a ready draft is refused)',async()=>{await reset();await seed('po_drafts/'+DID,draftDoc(AFNAN,{status:'ready'}));
     await assertFails(updateDoc(doc(as(AFNAN),'po_drafts',DID),{rev:2,po:{a:1},updatedAt:NOW+1,updatedBy:'afnan'}));});
-  await t('send back: a manager can (writer), uzaib cannot (raw)',async()=>{await reset();await seed('po_drafts/'+DID,draftDoc(UZAIB,{status:'ready'}));
+  await t('send back: a manager can, uzaib cannot (raw)',async()=>{await reset();await seed('po_drafts/'+DID,draftDoc(UZAIB,{status:'ready'}));
     await assertFails(updateDoc(doc(as(UZAIB),'po_drafts',DID),{status:'draft',rev:2,sentBackAt:NOW,sentBackBy:'uzaib',sentBackReason:'x',updatedAt:NOW+1,updatedBy:'uzaib'}));
-    const ok=await call(MUSTAFA,'phSendBackDraft("'+DID+'","fabric missing",{now:'+nx()+'})');if(!ok.ok||ok.status!=='draft')throw new Error('send back: '+JSON.stringify(ok));});
-  await t('abandon: uzaib can (writer); the abandoned draft is terminal; no one deletes',async()=>{await reset();await seed('po_drafts/'+DID,draftDoc(UZAIB));
-    const ok=await call(UZAIB,'phAbandonDraft("'+DID+'","entered twice",{now:'+nx()+'})');if(!ok.ok||ok.status!=='abandoned')throw new Error('abandon: '+JSON.stringify(ok));
+    await assertSucceeds(updateDoc(doc(as(MUSTAFA),'po_drafts',DID),{status:'draft',rev:2,sentBackAt:NOW,sentBackBy:'mustafa',sentBackReason:'fabric missing',updatedAt:NOW+1,updatedBy:'mustafa'}));});
+  await t('abandon: uzaib can (raw); the abandoned draft is terminal; no one deletes',async()=>{await reset();await seed('po_drafts/'+DID,draftDoc(UZAIB));
+    await assertSucceeds(updateDoc(doc(as(UZAIB),'po_drafts',DID),{status:'abandoned',rev:2,abandonedAt:NOW,abandonedBy:'uzaib',abandonedReason:'entered twice',updatedAt:NOW+1,updatedBy:'uzaib'}));
     await assertFails(updateDoc(doc(as(AFNAN),'po_drafts',DID),{status:'draft',rev:3,updatedAt:NOW+9,updatedBy:'afnan'}));
     await assertFails(deleteDoc(doc(as(AFNAN),'po_drafts',DID)));await assertFails(deleteDoc(doc(as(UZAIB),'po_drafts',DID)));});
   await t('abandoned is TERMINAL: no edit, no ready, no second abandon (who/why cannot be rewritten), no send back, no revive - by anyone, an owner included',async()=>{await reset();
@@ -161,18 +154,14 @@ async function t(name,fn){
           ['send back',{status:'draft',sentBackAt:NOW+9,sentBackBy:u,sentBackReason:'oops'}]])
         await assertFails(updateDoc(doc(as(w),'po_drafts',DID),Object.assign({},base,patch)));
     }});
-  await t('a READY draft: uzaib cannot edit, abandon or send it back (raw and writer); Mustafa and an owner can send it back or abandon it; uzaib still abandons a draft-status draft',async()=>{await reset();
+  await t('a READY draft: uzaib cannot edit, abandon or send it back (raw); Mustafa and an owner can send it back or abandon it; uzaib still abandons a draft-status draft',async()=>{await reset();
     const rd=()=>seed('po_drafts/'+DID,draftDoc(UZAIB,{status:'ready',rev:2,readyAt:NOW,readyBy:'uzaib'}));
     const abandon=(w)=>updateDoc(doc(as(w),'po_drafts',DID),{status:'abandoned',rev:3,abandonedAt:NOW+1,abandonedBy:w.u,abandonedReason:'dup',updatedAt:NOW+1,updatedBy:w.u});
     const back=(w)=>updateDoc(doc(as(w),'po_drafts',DID),{status:'draft',rev:3,sentBackAt:NOW+1,sentBackBy:w.u,sentBackReason:'fabric',updatedAt:NOW+1,updatedBy:w.u});
     await rd();
     await assertFails(updateDoc(doc(as(UZAIB),'po_drafts',DID),{rev:3,po:{a:1},updatedAt:NOW+1,updatedBy:'uzaib'}));
     await assertFails(abandon(UZAIB));await assertFails(back(UZAIB));
-    const wa=await call(UZAIB,'phAbandonDraft("'+DID+'","dup",{now:'+nx()+'})');if(wa.ok||wa.code!=='forbidden')throw new Error('writer let uzaib abandon: '+JSON.stringify(wa));
-    const wb=await call(UZAIB,'phSendBackDraft("'+DID+'","x",{now:'+nx()+'})');if(wb.ok||wb.code!=='forbidden')throw new Error('writer let uzaib send back: '+JSON.stringify(wb));
-    const we=await call(UZAIB,'phSaveDraft("'+DID+'",{code:"GST073",qty:3},{now:'+nx()+'})');if(we.ok||we.code!=='refused')throw new Error('writer let uzaib edit: '+JSON.stringify(we));
     for(const w of [MUSTAFA,AFNAN,AMMAR]){await rd();await assertSucceeds(abandon(w));await rd();await assertSucceeds(back(w));}
-    await rd();const ok=await call(MUSTAFA,'phAbandonDraft("'+DID+'","duplicate",{now:'+nx()+'})');if(!ok.ok)throw new Error('writer: '+JSON.stringify(ok));
     await seed('po_drafts/'+DID,draftDoc(UZAIB));
     await assertSucceeds(updateDoc(doc(as(UZAIB),'po_drafts',DID),{status:'abandoned',rev:2,abandonedAt:NOW+1,abandonedBy:'uzaib',abandonedReason:'entered twice',updatedAt:NOW+1,updatedBy:'uzaib'}));});
   await t('abandon needs a stored reason: missing, empty, spaces only, a number, 501 characters are refused; 500 is fine; abandonedAt must be a number',async()=>{await reset();

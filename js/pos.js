@@ -520,6 +520,43 @@ function _poReserveSummary(po){
   return`${f.rolls} roll${f.rolls!==1?'s':''} · ${f.weight.toFixed(1)} kg reserved for this PO.`;
 }
 
+// ── poAsk: the PO flows' own dialog (16 Dec 2026), instead of window.confirm / window.prompt ──
+// poAsk(message,{ok,no,field:'none'|'text',label,required,danger}) -> Promise<{ok:true,value}|null>. null = declined (Esc, backdrop or
+// the No button). With field 'text' and required, OK stays disabled until something is typed. Built with createElement and textContent
+// only (a PO id or a stage label is data); Enter = OK, Escape = No; one dialog at a time (a second call answers null and the first is
+// left alone). No dialog without a DOM (a node harness) answers null: nothing is ever assumed confirmed.
+function poAsk(message,o){
+  o=o||{};
+  if(typeof document==='undefined'||!document.body||typeof document.createElement!=='function')return Promise.resolve(null);
+  if(document.getElementById&&document.getElementById('po-dlg'))return Promise.resolve(null);
+  return new Promise(function(resolve){
+    const wrap=document.createElement('div');wrap.id='po-dlg';wrap.className='po-dlg';wrap.setAttribute('role','dialog');wrap.setAttribute('aria-modal','true');
+    const card=document.createElement('div');card.className='po-dlg-card';wrap.appendChild(card);
+    const msg=document.createElement('div');msg.className='po-dlg-msg';msg.textContent=String(message||'');card.appendChild(msg);
+    let input=null;
+    if(o.field==='text'){
+      if(o.label){const lb=document.createElement('label');lb.className='po-dlg-label';lb.textContent=o.label;card.appendChild(lb);}
+      input=document.createElement('input');input.type='text';input.className='po-dlg-input';input.id='po-dlg-input';
+      if(o.label)input.setAttribute('aria-label',o.label);card.appendChild(input);
+    }
+    const row=document.createElement('div');row.className='po-dlg-row';card.appendChild(row);
+    const no=document.createElement('button');no.type='button';no.className='btn btn-outline po-dlg-no';no.textContent=o.no||'Cancel';row.appendChild(no);
+    const ok=document.createElement('button');ok.type='button';ok.className='btn '+(o.danger?'btn-danger':'btn-primary')+' po-dlg-ok';ok.textContent=o.ok||'OK';row.appendChild(ok);
+    let done=false;
+    const val=function(){return input?String(input.value||'').trim():'';};
+    const sync=function(){ok.disabled=!!(o.required&&input&&!val());};
+    const close=function(r){if(done)return;done=true;document.removeEventListener('keydown',onKey,true);if(wrap.parentNode)wrap.parentNode.removeChild(wrap);resolve(r);};
+    const accept=function(){if(ok.disabled)return;close({ok:true,value:val()});};
+    function onKey(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(null);}else if(e.key==='Enter'&&!(e.target&&e.target.tagName==='BUTTON')){e.preventDefault();accept();}}
+    ok.addEventListener('click',accept);no.addEventListener('click',function(){close(null);});
+    wrap.addEventListener('click',function(e){if(e.target===wrap)close(null);});
+    if(input)input.addEventListener('input',sync);
+    document.addEventListener('keydown',onKey,true);
+    sync();document.body.appendChild(wrap);
+    try{(input||ok).focus();}catch(_e){}
+  });
+}
+
 // Release a RESERVED reserve order into production. Manager-only. Fabric
 // coverage is optional (warn-only): if nothing is reserved, confirm first.
 // Sets poStatus → in_production and currentStage → cutting (Uzaib's queue).
@@ -529,7 +566,7 @@ window.releaseToProduction=async function(fbKey){
   if(poIsV2(po)){showToast(`${po.id} is started by data entry on its own screen, not released. Use data entry.`,true);return;}
   if(poStatusOf(po)!==PO_STATUS.RESERVED){showToast('This PO is already in production.',true);return;}
   const f=_poReservedFabric(po.id);
-  if(!f.rolls&&!confirm(`No fabric is reserved for ${po.id}. Release to production anyway?\n\nFabric can still be issued at the cutting stage.`))return;
+  if(!f.rolls&&!await poAsk(`No fabric is reserved for ${po.id}. Release to production anyway?\n\nFabric can still be issued at the cutting stage.`,{ok:'Release anyway'}))return;
   try{
     await updateDoc(doc(db,'pos',fbKey),{poStatus:PO_STATUS.IN_PRODUCTION,currentStage:'cutting',releasedBy:session.name,releasedAt:new Date().toISOString()});
     await logActivity('PO released',`${po.id} released to production by ${session.name}`).catch(()=>{});
@@ -767,7 +804,7 @@ window.ownerAdvance=async function(fbKey,stageKey){
   if(!['owner','manager'].includes(session.role)){showToast('Not authorized.',true);return;}
   const plan=poForceAdvancePlan(po,stageKey);
   if(!plan.ok){showToast(plan.msg,true);return;}
-  if(!confirm(`Force-advance "${_poStageLabel(stageKey)}" for PO ${po.id} to ${plan.to==='completed'?'Completed':_poStageLabel(plan.to)}?`))return;
+  if(!await poAsk(`Force-advance "${_poStageLabel(stageKey)}" for PO ${po.id} to ${plan.to==='completed'?'Completed':_poStageLabel(plan.to)}?`,{ok:'Force-advance'}))return;
   let committed=false;
   try{
     const poRef=doc(db,'pos',fbKey);
@@ -817,12 +854,12 @@ window.deletePO=async function(fbKey,poId){
   if(res.total>0){
     const msg=`PO ${poId} cannot be deleted: it has ${_poLinkSummary(res)}. Deleting it would leave those records pointing at a PO that no longer exists. Nothing was changed.`;
     showToast(msg,true);
-    if(_poCanCancel()&&poStatusOf(po)!==_PO_CANCELLED&&confirm(`${msg}\n\nCancel PO ${poId} instead? It stays in the registry marked Cancelled and leaves the pipeline. Nothing is removed.`)){
+    if(_poCanCancel()&&poStatusOf(po)!==_PO_CANCELLED&&await poAsk(`${msg}\n\nCancel PO ${poId} instead? It stays in the registry marked Cancelled and leaves the pipeline. Nothing is removed.`,{ok:'Cancel the PO',no:'Keep it'})){
       return window.cancelPO(fbKey,poId);
     }
     return;
   }
-  if(!confirm(`Delete PO ${poId}? Cannot be undone.`))return;
+  if(!await poAsk(`Delete PO ${poId}? Cannot be undone.`,{ok:'Delete PO',danger:true}))return;
   try{
     // Restock any fabric rolls still reserved for this PO before it's gone.
     let restockNote='';
@@ -1001,7 +1038,8 @@ window.cancelPO=async function(fbKey,poId){
   const st=poStatusOf(po);
   if(st===_PO_CANCELLED){showToast(`${id} is already cancelled.`,true);return;}
   if(st===PO_STATUS.COMPLETE||po.currentStage==='completed'){showToast(`${id} is completed and cannot be cancelled.`,true);return;}
-  const reason=String(prompt(`Why is ${id} being cancelled? (Required — it is kept on the PO.)`,'')||'').trim();
+  const ans=await poAsk(`Why is ${id} being cancelled? (Required — it is kept on the PO.)`,{field:'text',label:'Reason',required:true,ok:'Cancel the PO',no:'Keep it',danger:true});
+  const reason=String(ans&&ans.value||'').trim();
   if(!reason){showToast(`${id} was NOT cancelled: a reason is required. Nothing was changed.`,true);return;}
   try{
     const cancel={at:new Date().toISOString(),by:session.name,reason};
@@ -1549,8 +1587,9 @@ window.poCutOverride=async function(fbKey,reasonArg){
   if(pre.state!=='ok'){showToast(`${po.id} is not waiting to be cut — there is nothing to approve.`,true);return;}
   let reason=reasonArg;
   if(reason===undefined){
-    reason=prompt(`Approve a cut outside ${poCutPct(poCutGateNow())} of the ${po.qty||'?'} pcs ordered for ${po.id} (any quantity)?\n\nReason (required) — Mustafa will be told:`);
-    if(reason===null)return;
+    const ans=await poAsk(`Approve a cut outside ${poCutPct(poCutGateNow())} of the ${po.qty||'?'} pcs ordered for ${po.id} (any quantity)?\n\nMustafa will be told.`,{field:'text',label:'Reason (required)',required:true,ok:'Approve'});
+    if(ans===null)return;
+    reason=ans.value;
   }
   reason=String(reason||'').trim().slice(0,300);
   if(reason.length<3){showToast('A reason is required to approve a cut variance.',true);return;}
@@ -2127,7 +2166,7 @@ window.saveBundleDamage=function(bundleId,val,dest,poFbKey){
 window.bundlingOverride=async function(fbKey){
   if(!['owner','manager'].includes(session.role)){showToast('Not authorized.',true);return;}
   {const p0=allPOs.find(p=>p.fbKey===fbKey);if(poFlow2NotLive(p0)){showToast(`${p0.id} is not live yet: use data entry, not this screen. Nothing was saved.`,true);return;}}   // Phase 6
-  if(!confirm('Skip bundling stage and advance to stitching?'))return;
+  if(!await poAsk('Skip bundling stage and advance to stitching?',{ok:'Skip bundling'}))return;
   try{
     await updateDoc(doc(db,'pos',fbKey),{currentStage:'stitching',[`stages.bundling.done`]:true,[`stages.bundling.doneAt`]:new Date().toISOString(),[`stages.bundling.doneBy`]:session.name+' (override)',[`stages.bundling.notes`]:'Skipped — no bundles'});
     await logActivity('Stage override',`PO bundling skipped by ${session.name}`);
@@ -2212,8 +2251,9 @@ window.completeStage=async function(fbKey,stage,nextStage){
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po)return;
   {const p0=allPOs.find(p=>p.fbKey===fbKey);if(poFlow2NotLive(p0)){showToast(`${p0.id} is not live yet: use data entry, not this screen. Nothing was saved.`,true);return;}}   // Phase 6
   const stageMeta=STAGES.find(s=>s.key===stage);
-  const notes=prompt(`Complete "${stageMeta?.label}" for PO ${po.id}?\n\nNotes (optional):`);
-  if(notes===null)return;
+  const ansN=await poAsk(`Complete "${stageMeta?.label}" for PO ${po.id}?`,{field:'text',label:'Notes (optional)',ok:'Complete stage'});
+  if(ansN===null)return;
+  const notes=ansN.value;
   const btn=document.getElementById('stage-done-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
   try{
     await updateDoc(doc(db,'pos',fbKey),{currentStage:nextStage,[`stages.${stage}.done`]:true,[`stages.${stage}.doneAt`]:new Date().toISOString(),[`stages.${stage}.doneBy`]:session.name,[`stages.${stage}.notes`]:notes||''});
@@ -2272,9 +2312,9 @@ window.setQC=async function(bundleId,status,reason){
     const po=allPOs.find(p=>p.fbKey===stageWorkPO);if(po)document.getElementById('main-content').innerHTML=renderQCWork(po);
   }catch(e){showToast('Error: '+e.message,true);}
 };
-window.setQCFail=function(bundleId){
-  const reason=prompt('Reason for failure:');if(reason===null)return;
-  window.setQC(bundleId,'fail',reason||'No reason given');
+window.setQCFail=async function(bundleId){
+  const ans=await poAsk('Mark this bundle as failed QC?',{field:'text',label:'Reason for failure',ok:'Mark failed',danger:true});if(ans===null)return;
+  window.setQC(bundleId,'fail',ans.value||'No reason given');
 };
 // poStatus is deliberately NOT set to 'complete' here. A PO whose Final QC is
 // done is still `in_production` as far as Packing is concerned: js/production.js
@@ -2291,7 +2331,7 @@ window.completeQC=async function(fbKey){
   const qw=typeof phqcCloseSkippedWarn==='function'?phqcCloseSkippedWarn(po):'';if(qw)showToast(qw,true);   // wave 2: a skipped QC check is said out loud
   const failed=currentBundles.filter(b=>b.qcStatus==='fail').length;
   const msg=(qw?qw+'\n\n':'')+(failed>0?`Complete QC with ${failed} failed bundle${failed!==1?'s':''}?`:'Mark Final QC complete?');
-  if(!confirm(msg))return;
+  if(!await poAsk(msg,{ok:'Complete QC'}))return;
   const btn=document.getElementById('qc-done-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
   try{
     await updateDoc(doc(db,'pos',fbKey),{currentStage:'completed',[`stages.qc.done`]:true,[`stages.qc.doneAt`]:new Date().toISOString(),[`stages.qc.doneBy`]:session.name,[`stages.qc.notes`]:failed>0?`${failed} bundles failed QC`:''});

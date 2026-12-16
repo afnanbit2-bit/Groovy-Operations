@@ -290,6 +290,18 @@ function loadApp(opts){
     vm.runInContext(fs.readFileSync(p,'utf8'),ctx,{filename:path.basename(p)});
   });
 
+  // js/pos.js's own dialog (poAsk, 16 Dec 2026) replaced window.confirm / window.prompt on the PO flows. A node context has no real
+  // dialog, so here poAsk is routed to the SAME two stubs those flows used to call (recorded in state.confirms / state.prompts,
+  // answered by a `globals` override): a field dialog is the old prompt (null = declined), a plain one the old confirm. The real
+  // poAsk is kept as ctx.__poAskReal and driven by tests/po-ask.test.js. `opts.realDialog` leaves it alone.
+  if(!opts.realDialog&&typeof ctx.poAsk==='function'){
+    ctx.__poAskReal=ctx.poAsk;
+    ctx.poAsk=function(msg,o){
+      o=o||{};
+      if(o.field==='text'){const v=ctx.prompt(msg,'');return Promise.resolve(v===null||v===undefined?null:{ok:true,value:String(v).trim()});}
+      return Promise.resolve(ctx.confirm(msg)?{ok:true,value:''}:null);
+    };
+  }
   return{
     ctx,state,nodes,
     /** Evaluate an expression inside the sandbox. */

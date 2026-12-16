@@ -475,7 +475,7 @@ async function checks(src){
     const noComments=src.replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[^:])\/\/.*$/gm,'$1');
     o['source: this file calls NO Firestore write API (no setDoc / updateDoc / addDoc / deleteDoc / writeBatch / runTransaction)']=!/\b(?:setDoc|updateDoc|addDoc|deleteDoc|writeBatch|runTransaction)\s*\(/.test(noComments);
     o['source: the only ph-write function it calls is phSaveCutJob']=(()=>{const m=noComments.match(/\b(?:phSaveDraft|phMarkDraftReady|phSendBackDraft|phAbandonDraft|phSaveCutJob|phAppendHistory|phMasterAdd|phMasterRename|phMasterSetActive|phStandardSave|phSettingsSave)\s*\(/g)||[];return m.length>=1&&m.every(x=>/^phSaveCutJob\s*\($/.test(x.replace(/\s+/g,'')));})();
-    o['source: the existing ownerAdvance asks a confirm BEFORE its transaction (the confirm this board relies on)']=(()=>{const p=read('js/pos.js');const i=p.indexOf('window.ownerAdvance=async');const j=p.indexOf('confirm(',i),k=p.indexOf('runTransaction',i);return i>0&&j>0&&k>j;})();
+    o['source: the existing ownerAdvance asks its own dialog (poAsk) BEFORE its transaction (the confirm this board relies on)']=(()=>{const p=read('js/pos.js');const i=p.indexOf('window.ownerAdvance=async');const j=p.indexOf('poAsk(',i),k=p.indexOf('runTransaction',i);return i>0&&j>0&&k>j;})();
   }
 
   /* ═══ Kashif (uzaib): Drafts + a read-only board ═══ */
