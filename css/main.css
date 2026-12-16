@@ -7204,6 +7204,8 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .qcd-bar i{display:block;height:100%;background:var(--dark)}
 .qcd-pct{display:block;margin-top:4px;font-size:13px;color:var(--muted)}
 .qcd-chip{display:inline-flex;align-items:flex-start;gap:5px;padding:3px 10px;border-radius:14px;font-size:13px;font-weight:600;line-height:18px;overflow-wrap:anywhere;min-width:0}
+.qcd-match{margin-top:4px;max-width:100%}
+.qcd-note.qcd-b-err{padding:6px 10px;border-radius:8px}
 .qcd-g{flex:0 0 auto}
 .qcd-t-ok{background:var(--accent-success-soft);color:var(--accent-success)}
 .qcd-t-warn{background:var(--accent-warning-soft);color:var(--accent-warning)}

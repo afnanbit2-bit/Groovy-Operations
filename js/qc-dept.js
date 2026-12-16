@@ -31,7 +31,7 @@ const QCD_GROUPS=Object.freeze([
 ]);
 const QCD_PO_RE=/^PO-\d{3,}$/;
 
-let _qcd={tab:'',detail:'',q:'',busy:{},rows:null,liveCount:null,pos:null,qT:0};
+let _qcd={tab:'',detail:'',q:'',busy:{},rows:null,liveCount:null,pos:null,qT:0,bT:0};
 
 function _qcdWho(u){
   if(typeof u==='string')return u;
@@ -146,13 +146,67 @@ function qcdBuild(posState,recon,lots,now){
   out.count=out.rows.length-out.groups.closed.length;
   return out;
 }
+// the PO's OWN cut bundles (the `bundles` documents), from the receiving screen's cache (_phqcBundles): number strings, or null when not read.
+function _qcdCutBundleNos(poId){
+  if(typeof _phqcBundles==='undefined')return null;
+  const rec=_phqcBundles[poId];
+  if(!rec||rec.state!=='ok'||!Array.isArray(rec.rows))return null;
+  return rec.rows.filter(Boolean).map(function(b){
+    return String(b.bundleNumber!==undefined&&b.bundleNumber!==null?b.bundleNumber:(b.bundleId!==undefined?b.bundleId:b.fbKey||''));
+  }).filter(Boolean);
+}
+// Which bundle number made this PO match the search ('' = none). A cut bundle matches by exact number or prefix (32 finds 329);
+// a bundle already on a received lot keeps its old substring match. Never matches a quantity or any other field.
+function qcdBundleMatch(row,q){
+  const s=String(q==null?'':q).trim().toLowerCase();
+  if(!s||!row)return '';
+  const cut=_qcdCutBundleNos(row.id);   // closed POs: only if the receiving screen already cached them
+  if(cut){
+    const exact=cut.filter(function(b){return b.toLowerCase()===s;})[0];
+    if(exact)return exact;
+  }
+  const lot=(Array.isArray(row.bundles)?row.bundles:[]).filter(function(b){return b.toLowerCase().indexOf(s)>-1;})[0];
+  if(lot)return lot;
+  if(cut){
+    const pre=cut.filter(function(b){return b.toLowerCase().indexOf(s)===0;})[0];
+    if(pre)return pre;
+  }
+  return '';
+}
 // the search: PO number (with or without "PO-"), article code or name, a bundle number. Case-insensitive.
 function qcdMatches(row,q){
   const s=String(q==null?'':q).trim().toLowerCase();
   if(!s)return true;
   const hay=[row.id,row.code,row.name].map(function(x){return String(x||'').toLowerCase();});
   if(hay.some(function(h){return h.indexOf(s)>-1;}))return true;
-  return row.bundles.some(function(b){return b.toLowerCase().indexOf(s)>-1;});
+  return qcdBundleMatch(row,q)!=='';
+}
+// one read per LISTED live PO, started after the list is painted; the receiving screen shares the same cache. Closed POs are not read for search.
+function _qcdPrefetchBundles(rows){
+  if(typeof phqcLoadBundles!=='function'||typeof _phqcBundles==='undefined')return;
+  const todo=(rows||[]).filter(function(r){return r&&r.group!=='closed'&&r.readable&&!_phqcBundles[r.id];});
+  if(!todo.length)return;
+  const ps=todo.map(function(r){return phqcLoadBundles(r.id).then(function(){_qcdBundlesLanded();});});
+  void ps;
+}
+function _qcdBundlesLanded(){
+  if(!_qcd.q.trim()||!_qcdStillHere('live')||!document.getElementById('qcd-list'))return;
+  clearTimeout(_qcd.bT);
+  _qcd.bT=setTimeout(function(){if(_qcd.q.trim()&&_qcdStillHere('live'))_qcdPaintList();},40);
+}
+// a note for a number search: bundle numbers that could not be read / are still being read, for POs that did not match otherwise
+function _qcdBundleNote(rows,q){
+  const s=String(q||'').trim();
+  if(!s||!/^\d+$/.test(s)||typeof _phqcBundles==='undefined')return null;
+  const bad=[],busy=[];
+  (rows||[]).forEach(function(r){
+    if(!r||r.group==='closed'||!r.readable)return;
+    const rec=_phqcBundles[r.id];
+    if(rec&&rec.state==='error')bad.push(r.id);else if(rec&&rec.state==='loading')busy.push(r.id);
+  });
+  if(bad.length)return{tone:'err',text:'○ bundle numbers not read for '+bad.join(', ')+' (the search cannot see their bundles).'};
+  if(busy.length)return{tone:'wait',text:'○ Reading bundle numbers…'};
+  return null;
 }
 
 /* ── DOM helpers (text only: nothing here parses a string as HTML) ───── */
@@ -907,6 +961,9 @@ function _qcdPaintList(){
   _qcd.rows=model.rows;
   if(_qcd.liveCount!==model.count){_qcd.liveCount=model.count;qcdPaintTabs();}
   if(model.error){list.appendChild(_qcdBanner('err','Could not build the list: '+(model.error.message||'unknown'),true));return;}
+  _qcdPrefetchBundles(model.rows);
+  const bnote=_qcdBundleNote(model.rows,_qcd.q);
+  if(bnote)list.appendChild(_qcdEl('div',bnote.tone==='err'?'qcd-note qcd-b-err':'qcd-note',bnote.text));
   let shown=0;
   QCD_GROUPS.forEach(function(g){
     const rows=model.groups[g.id].filter(function(r){return qcdMatches(r,_qcd.q);});
@@ -916,7 +973,7 @@ function _qcdPaintList(){
     const gh=_qcdEl('h3','qcd-gh',g.label);gh.appendChild(_qcdEl('span','qcd-n',rows.length));
     sec.appendChild(gh);
     const card=_qcdEl('div','qcd-card');
-    rows.forEach(function(r){card.appendChild(_qcdRowEl(r,a));});
+    rows.forEach(function(r){card.appendChild(_qcdRowEl(r,a,qcdBundleMatch(r,_qcd.q)));});
     sec.appendChild(card);
     list.appendChild(sec);
   });
@@ -924,7 +981,7 @@ function _qcdPaintList(){
     list.appendChild(_qcdEl('div','qcd-note',_qcd.q.trim()?'No PO matches "'+_qcd.q.trim()+'".':'No new-style PO is at QC right now.'));
   }
 }
-function _qcdRowEl(r,a){
+function _qcdRowEl(r,a,match){
   const row=_qcdEl('div','qcd-row');row.setAttribute('data-po',r.id);
   const pic=_qcdEl('div','qcd-pic');
   if(r.img){
@@ -936,6 +993,11 @@ function _qcdRowEl(r,a){
   const who=_qcdEl('div','qcd-who2');
   who.appendChild(_qcdEl('div','qcd-poid',r.id));
   who.appendChild(_qcdEl('div','qcd-art',r.name||r.code));
+  if(match){
+    const mc=_qcdEl('span','qcd-chip qcd-t-recv qcd-match');mc.setAttribute('data-qcd-match',match);
+    mc.appendChild(_qcdEl('span','qcd-g','◆'));mc.appendChild(document.createTextNode(' Bundle #'+match));
+    who.appendChild(mc);
+  }
   row.appendChild(who);
   const cut=_qcdEl('div','qcd-num');cut.appendChild(_qcdEl('span','qcd-lab','Cut'));cut.appendChild(_qcdEl('b','',r.readable?r.cut:'—'));row.appendChild(cut);
   const rc=_qcdEl('div','qcd-num');rc.appendChild(_qcdEl('span','qcd-lab','Received'));rc.appendChild(_qcdEl('b','',r.readable?r.recv:'—'));row.appendChild(rc);
