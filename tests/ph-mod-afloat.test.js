@@ -527,7 +527,7 @@ module.exports=async function(){
   s.ok('index.html: ONE script tag, after ph-mod-classic.js, before the Firebase module',(html.match(/\/js\/ph-mod-afloat\.js/g)||[]).length===1&&html.indexOf('/js/ph-mod-afloat.js')>html.indexOf('/js/ph-mod-classic.js')&&html.indexOf('<script type="module">')>html.indexOf('/js/ph-mod-afloat.js'));
   s.ok('sw.js: in PRECACHE_URLS once, after ph-mod-classic.js',(sw.match(/'\/js\/ph-mod-afloat\.js'/g)||[]).length===1&&sw.indexOf("'/js/ph-mod-afloat.js'")>sw.indexOf("'/js/ph-mod-classic.js'"));
   s.ok('sw.js CACHE_VERSION is v340 or later (past the merge\'s v339)',+(/CACHE_VERSION = 'v(\d+)'/.exec(sw)||[0,0])[1]>=340);
-  s.ok('shared.js: the packing sidebar and phone nav gain "QC Ops" behind a typeof phCanQc guard',/qcOps=typeof phCanQc==='function'&&phCanQc\(\)===true[\s\S]{0,400}id="nav-prod-ops"[^>]*>QC Ops</.test(shared)&&/_mobNavBtn\('prod-ops','list','QC Ops'/.test(shared));
+  s.ok('shared.js: the packing sidebar and phone nav gain "QC Ops" behind a typeof phCanQc guard (phase 4: only for a Faizan without the department)',/qcOps=typeof phCanQc==='function'&&phCanQc\(\)===true[\s\S]{0,900}id="nav-prod-ops"[^>]*>QC Ops</.test(shared)&&/_mobNavBtn\('prod-ops','list','QC Ops'/.test(shared));
 
   /* ── 8. the reverts ─────────────────────────────────────────────── */
   s.section('breaks: each guard reverted once must fail its named check');

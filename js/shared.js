@@ -991,11 +991,13 @@ function buildNav(){
     // QC Ops (QC5, 15 Oct 2026): Faizan is the QC floor (phCanQc, js/ph-data.js, which loads AFTER this file: typeof, fails closed) --
     // his entry opens the Production Ops takeover, where his only tab is Afloat POs. Nothing about the packing role itself changes.
     let qcOps=false;try{qcOps=typeof phCanQc==='function'&&phCanQc()===true;}catch(e){qcOps=false;}
-    if(sb)sb.innerHTML=`<div class="nav-item on" id="nav-packing" onclick="window.showPage('packing')">Packing</div>
-      <div class="nav-item" id="nav-bstock" onclick="window.showPage('bstock')">B-Stock</div>`
+    // Phase 4: with the QC Department, Packing / B-Stock / QC Ops are its tabs and no longer separate entries (the pages stay as aliases).
+    const qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;
+    if(sb)sb.innerHTML=(qcdHas?`<div class="nav-item on" id="nav-qc-dept" onclick="window.showPage('qc-dept')">QC Department</div>`
+      :`<div class="nav-item on" id="nav-packing" onclick="window.showPage('packing')">Packing</div>
+      <div class="nav-item" id="nav-bstock" onclick="window.showPage('bstock')">B-Stock</div>`)
       +(_canSeeGatePass()?_gpNavItemHTML():'')
-      +(qcOps?`<div class="nav-item" id="nav-prod-ops" onclick="window.showPage('prod-ops')">QC Ops</div>`:'')
-      +(typeof qcdCanSee==='function'&&qcdCanSee()===true?`<div class="nav-item" id="nav-qc-dept" onclick="window.showPage('qc-dept')">QC Department</div>`:'');
+      +(!qcdHas&&qcOps?`<div class="nav-item" id="nav-prod-ops" onclick="window.showPage('prod-ops')">QC Ops</div>`:'');
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -1016,11 +1018,13 @@ function buildNav(){
   if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry',label:'PO Registry'});
   if(isWorker||isViewer)mainItems.push({id:'my-work',label:'My Work'});
   // Garment QC disposition — Haris (QC manager) + owners/managers.
-  if(session.u==='haris'||om)mainItems.push({id:'qc-disposition',label:'QC Disposition'});
+  // Phase 4: people WITH the QC Department (afnan, ammar, mustafa, haris) reach Disposition / B-Stock through its tabs; Arfat (manager, no department) keeps both.
+  const _qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;
+  if(!_qcdHas&&(session.u==='haris'||om))mainItems.push({id:'qc-disposition',label:'QC Disposition'});
   // QC Department (16 Dec 2026, phase 2): afnan, ammar, mustafa, haris by USERNAME (qcdCanSee, js/qc-dept.js: typeof, fails closed). Arfat shares Mustafa's role and gets none.
   if(typeof qcdCanSee==='function'&&qcdCanSee()===true)mainItems.push({id:'qc-dept',label:'QC Department'});
   // B-stock carton inventory — owners/managers view/manage.
-  if(om)mainItems.push({id:'bstock',label:'B-Stock'});
+  if(om&&!_qcdHas)mainItems.push({id:'bstock',label:'B-Stock'});
   if(_canSeeGatePass())mainItems.push({id:'gatepass',label:'Gate Pass'});   // every account but the QA harness (store role included, 12 Dec 2026)
   // No icon — deliberate, per Afnan's ask. Audience: _CREATIVE_HUB_USERS.
   if(_canSeeCreativeHub())mainItems.push({id:'creative-hub',label:'Milanote'});
@@ -1239,14 +1243,13 @@ function _renderMobNav(ctx){
     let qcOps=false;try{qcOps=typeof phCanQc==='function'&&phCanQc()===true;}catch(e){qcOps=false;}   // QC5: QC Ops (the takeover, one tab)
     const gpb=_canSeeGatePass();
     const qcd=typeof qcdCanSee==='function'&&qcdCanSee()===true;   // QC Department (phase 2)
-    const nb=2+(qcOps?1:0)+(gpb?1:0)+(qcd?1:0);
+    const nb=qcd?1+(gpb?1:0):2+(qcOps?1:0)+(gpb?1:0);   // Phase 4: the department replaces Packing / B-Stock / QC Ops
     mob.className=nb>=5?'':'cols-'+nb;
     mob.style.gridTemplateColumns='';
-    mob.innerHTML=_mobNavBtn('packing','box','Packing',"window.showPage('packing')")
-                 +_mobNavBtn('bstock','tray','B-Stock',"window.showPage('bstock')")
-                 +(qcd?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')"):'')
+    mob.innerHTML=(qcd?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")
+                    :_mobNavBtn('packing','box','Packing',"window.showPage('packing')")+_mobNavBtn('bstock','tray','B-Stock',"window.showPage('bstock')"))
                  +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'')
-                 +(qcOps?_mobNavBtn('prod-ops','list','QC Ops',"window.showPage('prod-ops')"):'');
+                 +(!qcd&&qcOps?_mobNavBtn('prod-ops','list','QC Ops',"window.showPage('prod-ops')"):'');
     _updateMobNavActive(currentPage);
     return;
   }
@@ -1256,12 +1259,11 @@ function _renderMobNav(ctx){
     // Gate Pass so the garment-QC disposition page is reachable on mobile.
     cols=3;
     const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&session.u==='haris';   // QC Department (phase 2): a fourth button for Haris
-    if(qcdNav)cols=4;
     html=_mobNavBtn('my-work','home','My Work',"window.showPage('my-work')")
-        +(session&&session.u==='haris'
+        +(qcdNav?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")   // Phase 4: one QC button (the department; Disposition is its tab)
+          :session&&session.u==='haris'
             ?_mobNavBtn('qc-disposition','list','QC',"window.showPage('qc-disposition')")
             :_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"))
-        +(qcdNav?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')"):'')
         +_mobNavBtn('me','user','Me',"window.showPage('me')");
   } else if(isStore){
     // Store role (Raees): 5-button store-focused
@@ -1573,6 +1575,9 @@ window.showPage=async function(id){
   // Milanote opens straight onto Mood Boards (29 Sept 2026, Afnan): the hub
   // grid of Notes / SOPs / Storage / Chat is not in use yet, so the nav's
   // one Milanote entry lands on Home. Notes is reached from Home's menu.
+  // QC Department phase 4: for the people who have the department, the old QC Disposition / B-Stock / Packing pages are ALIASES of its tabs
+  // (saved links, bug-tracker rows and notification actions keep working). typeof: fails closed to the standalone page.
+  if(typeof qcdAliasTab==='function'){const _qt=qcdAliasTab(id);if(_qt&&qcdAliasPrepare(_qt))id='qc-dept';}
   if(id==='creative-hub')id='boards';
   currentPage=id;
   document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));

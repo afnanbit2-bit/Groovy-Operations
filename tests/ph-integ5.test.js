@@ -24,7 +24,7 @@ const settle=ms=>new Promise(r=>setTimeout(r,ms||15));
 const NOW=Date.UTC(2026,9,12,7,0,0);
 function load(o){
   o=o||{};
-  const a=require('./ph-monitor-all.js').loadApp(harness,{files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],session:o.session===undefined?USERS.afnan:o.session,currentPage:'dashboard',
+  const a=require('./ph-monitor-all.js').loadApp(harness,{files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/po-flow.js'],session:o.session===undefined?USERS.afnan:o.session,currentPage:'dashboard',
     globals:{auth:{currentUser:{getIdToken:async()=>{}}},navigator:{onLine:true},localStorage:{getItem(){return null;},setItem(){},removeItem(){}},history:{replaceState(){},pushState(){}}}});
   const ctx=a.ctx;
   const dom=domkit.install(ctx);
@@ -43,7 +43,7 @@ const HOLD={'PO-701':{marks:{hold:{reason:'waiting for rib'}},noteCount:2}};
 module.exports=async function(){
   const s=suite('ph-integ5');
   const model=T=>JSON.parse(J(T.R('(function(){const M=phmBuildModel('+J({now:NOW,range:{},pos:POS,jobs:[],settingsRaw:null})+');return {stuck:M.attention.counts.stuck,ids:M.attention.rows.map(r=>r.id).sort().join(),held:M.heldSkipped||0,tile:M.tiles.stuck.count};})()')));
-  const tile=(T,po)=>JSON.parse(J(T.R('(function(){const t=phqTileOf('+J(po)+',null,{today:"2026-10-12",now:'+NOW+',S:phSettings({}),alloc:null,jobsLoaded:false,firstIssue:null});return {delayed:t.delay.delayed,text:t.delay.text,onHold:!!t.onHold};})()')));
+  const tile=(T,po)=>JSON.parse(J(T.R('(function(){const t=phqTileOf('+J(Object.assign({},po,{flow:2,poStatus:'in_production',currentStage:'cutting',entryStartedAt:NOW-20*86400000}))+',null,{today:"2026-10-12",now:'+NOW+',S:phSettings({}),alloc:null,jobsLoaded:false,firstIssue:null});return {delayed:t.delay.delayed,text:t.delay.text,onHold:!!t.onHold};})()')));
 
   s.section('a: a hold takes the PO out of stuck / delay attention');
   {
@@ -53,12 +53,12 @@ module.exports=async function(){
     s.ok('no marks: all three POs at cutting are stuck (release 11 days ago)',m0.stuck===3&&m0.ids==='PO-701,PO-702,PO-703'&&m0.held===0);
     s.ok('PO-701 on hold: 2 stuck, PO-701 not in the attention list, the Stuck tile count agrees, one hold skipped',m1.stuck===2&&m1.ids==='PO-702,PO-703'&&m1.tile===2&&m1.held===1);
     const t0=tile(plain,POS[0]),t1=tile(held,POS[0]);
-    s.ok('PO Queue tile: without the hold it is Stuck 11d; with it nothing is delayed and the tile is flagged onHold',t0.delayed===true&&/Stuck 11d/.test(t0.text)&&t1.delayed===false&&t1.text===''&&t1.onHold===true);
+    s.ok('PO Queue tile (QC Department phase 4: a flow:2 PO in data entry past its 48 hours): without the hold it is delayed; with it nothing is delayed and the tile is flagged onHold',t0.delayed===true&&t1.delayed===false&&t1.text===''&&t1.onHold===true);
     s.ok('a hold on another PO does not touch this one',tile(held,POS[1]).delayed===true);
     s.ok('hold is a note only: ph-write.js and ph-issue.js never look at it (planning and issuing are not blocked)',!/phPoOnHold|phMarkOnHold|\.hold\b/.test(read('js/ph-write.js'))&&!/phPoOnHold|phMarkOnHold/.test(read('js/ph-issue.js')));
     const bm=async(label,file,from,to,check)=>{const src=read(file);if(src.split(from).length<2){s.ok('break target exists: '+label,false);return;}let f=false;try{f=check(load({marks:HOLD,src:{[file.indexOf('monitor')>-1?'monitor':'queue']:src.split(from).join(to)}}));}catch(e){f=true;}s.ok('break "'+label+'" fails its check',f);};
     await bm('monitor ignores the hold','js/ph-mod-monitor.js',"if(kind&&typeof phPoOnHold==='function'&&phPoOnHold(ep.id))","if(false)",T=>model(T).stuck===3);
-    await bm('queue ignores the hold','js/ph-mod-queue.js',"if(typeof phPoOnHold==='function'&&phPoOnHold(id)){","if(false){",T=>tile(T,POS[0]).delayed===true);
+    await bm('queue ignores the hold','js/ph-mod-queue.js',"if(onHold){tile.onHold=true;","if(false){tile.onHold=true;",T=>tile(T,POS[0]).delayed===true);
   }
 
   s.section('b: the full thread is read-only on the floor');
