@@ -2336,7 +2336,10 @@ async function _computePayrollForPeriod(period,opts){
     ?await _computeMonthlyAttendance(period.month)
     :await _computeAttendanceRange(period.periodStart,period.periodEnd,{today});
   const skipped=[];
-  const rows=allEmployees.filter(e=>e.status!=='inactive'&&_payCycleOf(e)===cycle).filter(e=>{
+  // Employee exit (phase 3): people the exit guard keeps out of this period (switch OFF = none, nothing read; exits unread while ON = throws, nothing is calculated)
+  const exitBlocked=typeof hexitBlockedSet==='function'?await hexitBlockedSet(period):{ids:new Set(),blocks:[]};
+  exitBlocked.blocks.forEach(b=>{if(allEmployees.some(e=>e._id===b.employeeId&&e.status!=='inactive'&&_payCycleOf(e)===cycle))skipped.push({employeeId:b.employeeId,employeeName:b.employeeName,reason:'exit',overlaps:[],message:b.message});});
+  const rows=allEmployees.filter(e=>e.status!=='inactive'&&_payCycleOf(e)===cycle&&!exitBlocked.ids.has(e._id)).filter(e=>{
     if(!opts.paidSlips)return true;
     const hits=_payPaidOverlaps(e._id,period,opts.paidSlips);
     if(hits.length)skipped.push({employeeId:e._id,employeeName:e.name,overlaps:hits.map(h=>({slipId:h._id,periodLabel:_payDocPeriod(h).label}))});
@@ -2479,7 +2482,9 @@ function _payWarningLines(period,w){
   const n=(w.noPunchDays||[]).length;
   if(n)out.push(`${n} working day${n===1?'':'s'} in this period ${n===1?'has':'have'} no attendance for anyone: ${w.noPunchDays.map(_payDayShort).join(', ')}. Every tracked employee is counted absent on ${n===1?'that day':'those days'}.`);
   if(w.notFinished)out.push(`${period.label} isn't over yet — it ends ${_payDayShort(period.periodEnd)}. Today counts as a working day, so anyone who hasn't punched in yet is counted absent.`);
-  const sk=(w.skipped||[]).filter(x=>x.reason!=='paid');
+  const sk=(w.skipped||[]).filter(x=>x.reason!=='paid'&&x.reason!=='exit');
+  const sx=(w.skipped||[]).filter(x=>x.reason==='exit');
+  if(sx.length)out.push(`Skipped — employee exit: ${sx.map(x=>`${x.employeeName||'—'} (${x.message||'has an exit'})`).join('; ')}.`);
   if(sk.length)out.push(`Skipped — already paid for an overlapping period: ${sk.map(x=>`${x.employeeName||'—'} (${x.overlaps.map(o=>o.periodLabel).join(', ')})`).join('; ')}.`);
   const sp=(w.skipped||[]).filter(x=>x.reason==='paid');
   if(sp.length)out.push(`Skipped — already paid for this period: ${sp.map(x=>x.employeeName||'—').join(', ')}.`);
@@ -5068,7 +5073,7 @@ const POLICY_DEFS=[
   {key:'leaveDaysCasual',label:'Casual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per calendar year. 0 = not set (casual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
   {key:'leaveDaysSick',label:'Sick Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per calendar year. 0 = not set (sick leave then cannot be requested)',type:'number',min:0,max:366,def:0},
   // Employee exit (Dec 2026, js/hrm-exit.js). Everything is OFF until exitActive is ON. The notice period is NOT a legal number: 0 = not set.
-  {key:'exitActive',label:'Employee Exit Active',desc:'When OFF, nothing changes: no exit can be started and payroll, payslips and attendance are exactly as before. When ON, the Exits page under HRM tracks resignation, termination and end of contract with a clearance checklist, an audit trail and a final settlement (printed statement)',type:'toggle',def:false},
+  {key:'exitActive',label:'Employee Exit Active',desc:'When OFF, nothing changes: no exit can be started and payroll, payslips and attendance are exactly as before. When ON, the Exits page under HRM tracks resignation, termination and end of contract with a clearance checklist, an audit trail, a final settlement (printed statement), a Close exit action that makes the person inactive, and a payroll guard that refuses payslips after the last working day',type:'toggle',def:false},
   {key:'exitNoticeDays',label:'Notice Days On Exit',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Whole days between the day notice is given and the last working day. 0 = not set (no notice rule is applied). A shorter notice needs a written note on the exit',type:'number',min:0,max:365,def:0},
   {key:'leaveEncashOnExit',label:'Leave Paid Out On Exit',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. When OFF (default) unused leave is never paid in a final settlement. When ON, the unused ANNUAL leave days (from Leave) are paid at the daily rate. Needs the Annual Leave Days Per Year to be set',type:'toggle',def:false},
   {key:'halfDayCountsAs',label:'Half Day Counts As',desc:'When an employee leaves early',type:'select',options:['full','half','none'],def:'full'},

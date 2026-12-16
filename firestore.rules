@@ -1439,7 +1439,7 @@ service cloud.firestore {
     // ONE document per person: the id IS the employee id, so there is never a second open exit for one person. Written by afnan, ammar, mustafa (isHrmExcuser(), by EMAIL,
     // never by role). CREATE: a fixed shape, status 'draft', rev 1, six checklist items in a fixed order and none ticked, no settlement, one audit row (created). UPDATE: only
     // the details, status, voidReason, checklist, settlement (phase 2), updatedAt, rev and audit may change; the audit list is APPEND-ONLY (the old rows stay, exactly one is added by the person
-    // writing, with a fresh time), rev goes up by 1; the status moves only along draft -> notice -> clearance -> settled and void (settled needs an approved settlement and six ticks; void needs a reason of 10+ characters; void -> draft
+    // writing, with a fresh time), rev goes up by 1; the status moves only along draft -> notice -> clearance -> settled -> closed and void (closed needs the same approved settlement and six ticks, unchanged; closed -> void needs a reason) (settled needs an approved settlement and six ticks; void needs a reason of 10+ characters; void -> draft
     // reopens with a clean checklist); the details change only while the exit is a draft or in its notice period; a checklist item is ticked only in notice or clearance, and a
     // tick names the person and a fresh time. Nothing is deleted by the app: only an owner can. READ: owners, managers and QA.
     // The app builds every write (js/hrm-exit.js); tests/hrm-exit.test.js holds the lists here equal to the JS.
@@ -1480,7 +1480,7 @@ service cloud.firestore {
         && phIsDayStr(d.noticeGivenDate) && phIsDayStr(d.lastWorkingDay) && d.noticeGivenDate <= d.lastWorkingDay
         && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
         && d.noticeNote is string && d.noticeNote.size() <= 300
-        && d.status in ['draft','notice','clearance','settled','void']
+        && d.status in ['draft','notice','clearance','settled','closed','void']
         && d.voidReason is string && d.voidReason.size() <= 300
         && (d.status != 'void' || (d.voidReason.size() >= 10 && !d.voidReason.matches(' +')))
         && (d.status == 'void' || d.voidReason == '')
@@ -1536,7 +1536,8 @@ service cloud.firestore {
         || (a == 'draft' && b in ['notice','void'])
         || (a == 'notice' && b in ['clearance','void'])
         || (a == 'clearance' && b in ['settled','void'])
-        || (a == 'settled' && b == 'void')
+        || (a == 'settled' && b in ['closed','void'])
+        || (a == 'closed' && b == 'void')
         || (a == 'void' && b == 'draft');
     }
     function hexitUpdateOk(d, r, id) {
@@ -1557,6 +1558,7 @@ service cloud.firestore {
                    && hexitItemMoveOk(d.checklist[3], r.checklist[3], 'idcard') && hexitItemMoveOk(d.checklist[4], r.checklist[4], 'keys') && hexitItemMoveOk(d.checklist[5], r.checklist[5], 'other'))))
         && (r.status == 'void' ? d.settlement.size() == 0 : (d.settlement == r.settlement || hexitSettleMoveOk(d, r)))
         && (d.status != 'settled' || (r.status == 'clearance' && d.settlement == r.settlement && hexitSettledOk(d)))
+        && (d.status != 'closed' || (r.status == 'settled' && d.settlement == r.settlement && d.checklist == r.checklist && hexitSettledOk(d)))
         && d.updatedAt > 0 && math.abs(d.updatedAt - request.time.toMillis()) <= 300000
         && d.rev == r.rev + 1
         && n <= 79

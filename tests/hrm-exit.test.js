@@ -103,7 +103,7 @@ module.exports=async function(){
     s.ok('a note over 300 is refused; an unknown status or a missing exit is refused',/at most 300/.test(mv('draft','notice','x'.repeat(301)).error)&&!!mv('draft','weird','').error&&!!HX.hexitStatusBuild(null,'notice','','afnan','A',1,ctx()).error);
     s.ok('the input row is not mutated',(()=>{const r=row();const c=J(r);HX.hexitStatusBuild(r,'notice','','afnan','A',1,ctx());return J(r)===c;})());
     s.ok('a history at the cap (80 rows) is refused with a clear message',/too many times/.test(HX.hexitStatusBuild(row({audit:new Array(80).fill({at:1,by:'afnan',byName:'A',action:'edited',note:''})}),'notice','','afnan','A',1,ctx()).error));
-    s.ok('the move table in JS is the rules\' table (phase 3 adds settled -> closed and closed -> void)',J(HX.HEXIT_NEXT)===J({draft:['notice','void'],notice:['clearance','void'],clearance:['settled','void'],settled:['void'],closed:[],void:['draft']}));
+    s.ok('the move table in JS is the rules\' table (phase 3 added settled -> closed and closed -> void)',J(HX.HEXIT_NEXT)===J({draft:['notice','void'],notice:['clearance','void'],clearance:['settled','void'],settled:['closed','void'],closed:['void'],void:['draft']}));
   }
 
   s.section('hexitEditBuild: details change only in a draft or notice, with an audit row');
@@ -303,7 +303,7 @@ module.exports=async function(){
     const full=(over)=>row(Object.assign({status:'clearance',settlement:Object.assign({},p1.data.settlement,{state:'approved',approvedBy:'ammar',approvedByName:'A',approvedAt:1}),checklist:row().checklist.map(c=>Object.assign({},c,{done:true,by:'afnan',byName:'A',at:1}))},over||{}));
     const st=(prev,note,o)=>HX.hexitStatusBuild(prev,'settled',note===undefined?'Paid in cash on 18 Dec':note,'mustafa','M',9000,Object.assign({policy:POL,emp:E1},o||{}));
     s.ok('clearance -> settled needs an APPROVED settlement, every checklist item ticked, and a note on how it was paid',!st(full()).error&&/prepared and approved/.test(st(row({status:'clearance'})).error)&&/prepared and approved/.test(st(full({settlement:p1.data.settlement})).error)&&/checklist/.test(st(full({checklist:row().checklist})).error)&&/how and when/.test(st(full(),'').error));
-    s.ok('settled can only be voided afterwards (with a reason)',(HX.HEXIT_NEXT.settled||[]).join()==='void');
+    s.ok('settled can only be closed or voided afterwards (void with a reason)',(HX.HEXIT_NEXT.settled||[]).join()==='closed,void');
   }
 
   s.section('hexitPrepare / hexitApprove over the fake Firestore (two people, payslips and leave read from the server)');
@@ -466,7 +466,229 @@ module.exports=async function(){
     // the rules and the JS agree on the snapshot's keys, the audit actions and the move table
     const rules=read('firestore.rules');
     s.ok('the rules list exactly the snapshot keys the JS writes',(()=>{const m=/function hexitSettlePrepOk[\s\S]*?n\.keys\(\)\.hasOnly\(\[([^\]]*)\]\)/.exec(rules);const keys=m[1].split(',').map(x=>x.trim().replace(/'/g,'')).sort().join();return keys===Object.keys(prep.data.settlement).sort().join();})());
-    s.ok('the rules hold the second-approver rule, the settled gate and the move table the JS holds',/o\.net == 0 \|\| n\.approvedBy != o\.preparedBy/.test(rules)&&/d\.settlement\.state == 'approved'/.test(rules)&&/a == 'clearance' && b in \['settled','void'\]/.test(rules)&&/a == 'settled' && b == 'void'/.test(rules));
+    s.ok('the rules hold the second-approver rule, the settled gate and the move table the JS holds',/o\.net == 0 \|\| n\.approvedBy != o\.preparedBy/.test(rules)&&/d\.settlement\.state == 'approved'/.test(rules)&&/a == 'clearance' && b in \['settled','void'\]/.test(rules)&&/a == 'settled' && b in \['closed','void'\]/.test(rules));
+  }
+  // ═══════════════ PHASE 3 ═══════════════
+  // a SETTLED exit (last working day 5 Dec, so 10 Dec has passed it), built with the real builders
+  const empS=Object.assign({},E1,{basicSalary:30000,loanBalance:0,advanceBalance:0});
+  function settledRow(emp,over){
+    emp=emp||empS;
+    const cl=row({status:'clearance',lastWorkingDay:'2026-12-05'});
+    const pr=HX.hexitPrepareBuild(cl,{payFrom:'2026-12-01'},'afnan','Owner One',2000,{policy:POL,emp,workingDays:30,leaveAvailable:0,slips:[]});
+    if(pr.error)throw new Error(pr.error);
+    const p1=Object.assign({_id:'e1'},pr.data);
+    const ap=HX.hexitApproveBuild(p1,'Checked','ammar','Owner Two',3000,{policy:POL});
+    if(ap.error)throw new Error(ap.error);
+    const done=Object.assign({_id:'e1'},ap.data,{checklist:ap.data.checklist.map(c=>Object.assign({},c,{done:true,by:'afnan',byName:'Owner One',at:4000,note:c.key==='loans'||c.key==='advances'||c.key==='other'?'Recovered from the settlement':''}))});
+    const st=HX.hexitStatusBuild(done,'settled','Paid in cash on 6 Dec','mustafa','Mustafa',5000,{policy:POL,emp});
+    if(st.error)throw new Error(st.error);
+    return Object.assign({_id:'e1'},st.data,over||{});
+  }
+  const CC=(o)=>Object.assign({policy:POL,emp:empS,today:'2026-12-10'},o||{});
+
+  s.section('hexitCloseBuild: settled -> closed, the person becomes inactive, only when everything is in place');
+  {
+    const r=settledRow();
+    s.ok('the fixture is a settled exit with a net above 0',J([r.status,r.settlement.state,r.settlement.net>0])===J(['settled','approved',true]));
+    const b=HX.hexitCloseBuild(r,'',  'afnan','Owner One',9000,CC());
+    s.ok('a settled, approved, fully ticked exit past its last working day closes',!b.error&&b.data.status==='closed',b.error);
+    s.ok('the employee patch makes them inactive, with the last working day as the exit date',J([b.empPatch.status,b.empPatch.exitDate,b.empPatch.deactivatedReason])===J(['inactive','2026-12-05','exit: resignation']));
+    s.ok('the audit row names who and what, rev goes up by 1, the settlement and checklist are untouched',b.data.audit[b.data.audit.length-1].action==='status:closed'&&b.data.audit[b.data.audit.length-1].by==='afnan'&&b.data.rev===r.rev+1&&J(b.data.settlement)===J(r.settlement)&&J(b.data.checklist)===J(r.checklist));
+    const no=(prev,by,ctx,note)=>HX.hexitCloseBuild(prev,note||'','afnan','O',1,ctx||CC());
+    s.ok('switch OFF: refused',/switched off/.test(no(r,'afnan',CC({policy:HX.hexitPolicy({})})).error));
+    s.ok('only afnan, ammar and mustafa close an exit',/Only Afnan/.test(HX.hexitCloseBuild(r,'','arfat','A',1,CC()).error)&&!HX.hexitCloseBuild(r,'','mustafa','M',1,CC()).error);
+    for(const st of ['draft','notice','clearance','closed','void'])
+      s.ok('a '+st+' exit cannot be closed',/Only a settled exit/.test(no(Object.assign({},r,{status:st})).error),st);
+    s.ok('an unapproved settlement cannot be closed',/must be approved/.test(no(Object.assign({},r,{settlement:Object.assign({},r.settlement,{state:'prepared'})})).error));
+    s.ok('a checklist with an unticked item cannot be closed',/checklist/.test(no(Object.assign({},r,{checklist:r.checklist.map((c,i)=>i===2?Object.assign({},c,{done:false}):c)})).error));
+    s.ok('on the last working day itself it cannot be closed yet; the day after it can',/can be closed after/.test(no(r,'afnan',CC({today:'2026-12-05'})).error)&&!no(r,'afnan',CC({today:'2026-12-06'})).error);
+    s.ok('a missing employee record refuses (the person could not be made inactive)',/employee record/.test(no(r,'afnan',CC({emp:null})).error));
+    s.ok('no usable "today" refuses',/date could not be read/.test(no(r,'afnan',CC({today:''})).error));
+    // outstanding balances need a note
+    const empB=Object.assign({},E1,{basicSalary:3000,loanBalance:90000,advanceBalance:0});
+    const rb=settledRow(empB);
+    s.ok('fixture: a loan is still outstanding after the settlement',rb.settlement.figures.loan.outstanding>0);
+    s.ok('an outstanding loan needs a note of 10+ characters saying what happens to it',/outstanding/.test(HX.hexitCloseBuild(rb,'','afnan','O',1,CC({emp:empB})).error)&&/outstanding/.test(HX.hexitCloseBuild(rb,'short','afnan','O',1,CC({emp:empB})).error)&&!HX.hexitCloseBuild(rb,'Written off by the owner','afnan','O',1,CC({emp:empB})).error);
+    s.ok('closing does NOT zero the loan balance or touch the login (the patch carries only status, reason, time, exit date)',J(Object.keys(b.empPatch).sort())===J(['deactivatedAt','deactivatedReason','exitDate','status','updatedAt']));
+    // the status table
+    s.ok('hexitStatusBuild refuses "closed" (it has its own action)',/Close exit/.test(HX.hexitStatusBuild(r,'closed','','afnan','O',1,{policy:POL,emp:empS}).error));
+    s.ok('the table: settled -> closed or void; closed -> void only',J([HX.HEXIT_NEXT.settled,HX.HEXIT_NEXT.closed])===J([['closed','void'],['void']]));
+    const cl=Object.assign({_id:'e1'},b.data);
+    s.ok('a closed exit can be voided only with a reason of 10+ characters',/why this exit is void/.test(HX.hexitStatusBuild(cl,'void','short','afnan','O',1,{policy:POL,emp:empS}).error)&&!HX.hexitStatusBuild(cl,'void','Closed by mistake, person stays','afnan','O',1,{policy:POL,emp:empS}).error);
+    s.ok('a closed exit cannot be edited, ticked or moved back',!!HX.hexitEditBuild(cl,{reason:'Another reason here'},'afnan','O',1,{policy:POL,today:'2026-12-10'}).error&&!!HX.hexitTickBuild(cl,'keys',false,'','afnan','O',1,{policy:POL,emp:empS}).error&&!!HX.hexitStatusBuild(cl,'settled','Paid in cash today','afnan','O',1,{policy:POL,emp:empS}).error);
+    const vd=HX.hexitStatusBuild(cl,'void','Closed by mistake, person stays','afnan','O',1,{policy:POL,emp:empS}).data;
+    s.ok('reopening a voided closed exit needs the person made active first (they are still inactive)',/inactive/.test(HX.hexitStatusBuild(Object.assign({_id:'e1'},vd),'draft','','afnan','O',1,{policy:POL,emp:Object.assign({},empS,{status:'inactive'})}).error));
+  }
+
+  s.section('hexitClose over the fake Firestore: the exit and the person change in ONE transaction');
+  {
+    const POLX=Object.assign({},SC.ON,POLICY,{workingDaysPerMonth:30});
+    const AX=(o)=>SC.mkApp(Object.assign({exit:true,policies:POLX,employees:[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000}),SC.EMP('e2','Employee B')],exits:[settledRow()]},o||{}));
+    const a=AX();
+    const r=await a.F.hexitClose('e1','');
+    const ex=a.db.docs.get('employee_exits/e1').data,em=a.db.docs.get('employees/e1').data;
+    s.ok('closed: the exit is closed AND the employee is inactive with the exit date',r.ok===true&&ex.status==='closed'&&em.status==='inactive'&&em.exitDate==='2026-12-05',J([r.message,ex.status,em.status]));
+    const tx=a.db.log.writes.filter(w=>w.via==='tx'&&/^(employee_exits|employees)\//.test(String(w.path)));
+    s.ok('both writes are in the SAME commit',tx.length===2&&tx[0].commit===tx[1].commit,J(tx.map(w=>[w.path,w.commit])));
+    s.ok('the other employee, the loans and the payslips are untouched',a.db.docs.get('employees/e2').data.status==='active'&&WROTE(a).every(w=>/^(employee_exits|employees\/e1|hrm_notifications|activity)/.test(String(w.path))),J(WROTE(a).map(w=>w.path)));
+    s.ok('the two others are told (high priority)',NOTES(a).some(x=>x.type==='exit'&&/closed/i.test(x.title)&&x.priority==='high')&&NOTES(a).length===2);
+    // refused employee write: nothing changes (all or none)
+    const b=AX({allow:(op,path)=>!/^employees\//.test(String(path))});
+    const rb=await b.F.hexitClose('e1','');
+    s.ok('when the employee write is refused, the exit is NOT closed either (all or none)',rb.ok===false&&b.db.docs.get('employee_exits/e1').data.status==='settled'&&b.db.docs.get('employees/e1').data.status==='active',J([rb.message]));
+    // switch off
+    const c=AX({policies:Object.assign({},POLX,{exitActive:false})});
+    const rc=await c.F.hexitClose('e1','');
+    s.ok('switch OFF: refused, nothing written',rc.ok===false&&c.db.docs.get('employee_exits/e1').data.status==='settled'&&WROTE(c).length===0);
+    // unread
+    const d=AX({globals:{getDoc:async()=>({exists:()=>true,data:()=>settledRow(),metadata:{fromCache:true}})}});
+    const rd=await d.F.hexitClose('e1','');
+    s.ok('an exit read from the device copy fails closed: nothing is closed',rd.ok===false&&rd.code==='unread'&&WROTE(d).length===0);
+    // the other person (not an HR user) cannot
+    const e=AX({session:{uid:'u9',name:'Worker',u:'emp-a',role:'worker',email:'w@groovy.op'}});
+    s.ok('a worker cannot close an exit',(await e.F.hexitClose('e1','')).ok===false&&WROTE(e).length===0);
+  }
+
+  s.section('the rehire / payroll guard: hexitPayrollBlock (pure)');
+  {
+    const per=(a,b)=>({periodStart:a,periodEnd:b});
+    const withS=(st)=>row({status:'clearance',lastWorkingDay:'2026-12-16',settlement:st});
+    const stl={state:'prepared',figures:{payFrom:'2026-12-01'}};
+    s.ok('switch OFF: nothing is ever blocked',HX.hexitPayrollBlock(row(),per('2027-01-01','2027-01-31'),HX.hexitPolicy({}))===null);
+    s.ok('no exit, a void exit, no period: not blocked',HX.hexitPayrollBlock(null,per('2027-01-01','2027-01-31'),POL)===null&&HX.hexitPayrollBlock(row({status:'void',voidReason:'Withdrawn by the person'}),per('2027-01-01','2027-01-31'),POL)===null&&HX.hexitPayrollBlock(row(),null,POL)===null);
+    const x=HX.hexitPayrollBlock(row(),per('2027-01-01','2027-01-31'),POL);
+    s.ok('a period that starts AFTER the last working day is blocked, naming the day and the way out (void the exit)',!!x&&x.code==='exit-after-lwd'&&/2026-12-24/.test(x.message)&&/void the exit/.test(x.message));
+    s.ok('the period that CONTAINS the last working day is not blocked while there is no settlement; the day-after-start edge: start == last day is allowed',HX.hexitPayrollBlock(row(),per('2026-12-01','2026-12-31'),POL)===null&&HX.hexitPayrollBlock(row(),per('2026-12-24','2026-12-31'),POL)===null&&HX.hexitPayrollBlock(row(),per('2026-12-25','2026-12-31'),POL).code==='exit-after-lwd');
+    for(const st of ['draft','notice','clearance','settled','closed'])
+      s.ok('a '+st+' exit blocks a later period',HX.hexitPayrollBlock(row({status:st}),per('2027-02-01','2027-02-28'),POL)!==null,st);
+    const y=HX.hexitPayrollBlock(withS(stl),per('2026-12-01','2026-12-31'),POL);
+    s.ok('a prepared or approved settlement blocks a payslip for the days it pays (paid twice otherwise)',!!y&&y.code==='exit-settlement'&&/twice/.test(y.message)&&HX.hexitPayrollBlock(withS(Object.assign({},stl,{state:'approved'})),per('2026-12-01','2026-12-31'),POL)!==null);
+    s.ok('a period wholly BEFORE the settlement start is not blocked (November was paid by payroll)',HX.hexitPayrollBlock(withS(stl),per('2026-11-01','2026-11-30'),POL)===null);
+    s.ok('a settlement that is only an empty object does not block',HX.hexitPayrollBlock(withS({}),per('2026-12-01','2026-12-31'),POL)===null);
+  }
+
+  s.section('the guard in the payroll code: one payslip (pindSaveSlip) and the whole period (_computePayrollForPeriod)');
+  {
+    const POLX=Object.assign({},SC.ON,POLICY,{workingDaysPerMonth:30});
+    const emps=()=>[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000}),SC.EMP('e2','Employee B')];
+    const AX=(o)=>SC.mkApp(Object.assign({exit:true,individual:true,policies:POLX,employees:emps(),page:'payroll'},o||{}));
+    const jan=SC.PERIOD&&{cycle:'monthly',periodStart:'2027-01-01',periodEnd:'2027-01-31',month:'2027-01',label:'January 2027'};
+    const dec={cycle:'monthly',periodStart:'2026-12-01',periodEnd:'2026-12-31',month:'2026-12',label:'December 2026'};
+    // one payslip
+    const a=AX({exits:[row({status:'notice'})]});
+    const r=await a.F.pindSaveSlip('e1','2027-01-01',{},{cycle:'monthly'});
+    s.ok('a payslip for a period after the last working day is refused with the exit code, and nothing is written',r.ok===false&&r.code==='exit-after-lwd'&&WROTE(a).filter(w=>/^payslips/.test(String(w.path))).length===0,J([r.code,r.message]));
+    const v=AX({exits:[row({status:'void',voidReason:'Withdrawn by the person'})]});
+    const rv=await v.F.pindSaveSlip('e1','2027-01-01',{},{cycle:'monthly'});
+    s.ok('after the exit is VOIDED the same payslip is not refused by the guard (the way out)',rv.code!=='exit-after-lwd'&&rv.code!=='exit-settlement'&&rv.code!=='exit-unread',J([rv.code]));
+    const o=AX({exits:[row({status:'notice'})],policies:Object.assign({},POLX,{exitActive:false})});
+    const ro=await o.F.pindSaveSlip('e1','2027-01-01',{},{cycle:'monthly'});
+    s.ok('switch OFF: the guard is silent',!/^exit-/.test(String(ro.code))&&ro.code!=='exit-unread',J([ro.code]));
+    const u=AX({exits:[row({status:'notice'})],globals:{getDoc:(()=>{const g=SC.mkApp({exit:true}).F.getDoc;return async(ref)=>{if(/employee_exits/.test(String(ref.path)))return{exists:()=>true,data:()=>row(),metadata:{fromCache:true}};return g(ref);};})()}});
+    const ru=await u.F.pindSaveSlip('e1','2027-01-01',{},{cycle:'monthly'});
+    s.ok('an exit that cannot be read from the server blocks the payslip (fails closed)',ru.ok===false&&ru.code==='exit-unread',J([ru.code]));
+    const q=AX({exits:[row({status:'clearance',lastWorkingDay:'2026-12-16',settlement:{state:'approved',figures:{payFrom:'2026-12-01'}}})]});
+    const rq=await q.F.pindSaveSlip('e1','2026-12-01',{},{cycle:'monthly'});
+    s.ok('a payslip for December is refused while a settlement pays from 1 December',rq.ok===false&&rq.code==='exit-settlement',J([rq.code]));
+    // the whole period
+    const w=AX({exits:[row({status:'notice'})]});
+    const pj=await w.F._computePayrollForPeriod(jan);
+    s.ok('payroll for January leaves the person out and says why (a skipped row with reason exit); the other employee is still there',!pj.rows.some(x=>x.employeeId==='e1')&&pj.rows.some(x=>x.employeeId==='e2')&&pj.skipped.some(x=>x.employeeId==='e1'&&x.reason==='exit'&&/last working day/.test(x.message)),J([pj.rows.map(x=>x.employeeId),pj.skipped]));
+    const pd=await w.F._computePayrollForPeriod(dec);
+    s.ok('payroll for December (the month of the last working day, no settlement yet) still includes them',pd.rows.some(x=>x.employeeId==='e1'));
+    const wl=w.F._payWarningLines(jan,{skipped:pj.skipped});
+    s.ok('the warning says "employee exit", not "already paid"',wl.some(l=>/Skipped — employee exit: Employee A/.test(l))&&!wl.some(l=>/already paid/.test(l)));
+    const wo=AX({exits:[row({status:'notice'})],policies:Object.assign({},POLX,{exitActive:false})});
+    const pjo=await wo.F._computePayrollForPeriod(jan);
+    s.ok('switch OFF: payroll for January includes them, reads no exit',pjo.rows.some(x=>x.employeeId==='e1')&&pjo.skipped.length===0);
+    let threw='';try{const wu=AX({exits:[row({status:'notice'})],globals:{getDocs:async()=>{throw new Error('offline');}}});await wu.F._computePayrollForPeriod(jan);}catch(e){threw=e.message;}
+    s.ok('exits unreadable while ON: payroll throws, nothing is calculated (fails closed)',/could not be read/.test(threw),threw);
+  }
+
+  s.section('the printed statement: print-engine variant exit-settlement (English only, a recording fake jsPDF)');
+  {
+    const FAKE=fs.readFileSync(path.join(__dirname,'job-print.test.js'),'utf8').match(/const FAKE=`([\s\S]*?)`;/)[1].replace(/\\\\n/g,'\\n');
+    const e=harness.loadApp({files:['js/print-engine.js'],currentPage:'dashboard',globals:{console:{log(){},info(){},error(){},warn(){}},URL:{createObjectURL(){throw new TypeError('x');},revokeObjectURL(){}}}});
+    e.run(FAKE);
+    const ARABIC=/[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
+    const data=HX.hexitStatementData(settledRow(),Object.assign({},empS,{designation:'Tester',empCode:'E-001'}),'Owner One','2026-12-10');
+    s.ok('the data is built from the stored snapshot: approved, lines from hexitSettlementLines, net text, names of preparer and approver',data.approved===true&&data.lines.length>=3&&data.netText===('PKR '+settledRow().settlement.net.toLocaleString('en-US'))&&data.preparedBy==='Owner One'&&data.approvedBy==='Owner Two'&&data.checklist.length===6&&/accountant/.test(data.accountantNote));
+    const printIt=async(d)=>{const n=e.run('__docs.length');await e.run('window.printDocument('+J({type:'exit-settlement',filename:'x.pdf',deliver:'blob',data:d})+')');return e.run('__docs['+n+']');};
+    const doc=await printIt(data);
+    const T=doc.log.text.map(t=>t.t);
+    s.ok('it prints: title, the employee, the last working day, every settlement line, the net, the checklist, the accountant note and three sign-off lines',T.includes('FINAL SETTLEMENT')&&T.some(t=>/Employee A/.test(t))&&T.includes('2026-12-05')&&data.lines.every(l=>T.some(t=>t===l.label||t.indexOf(l.label)>=0))&&T.includes(data.netText)&&T.some(t=>/\[x\]/.test(t))&&T.some(t=>/accountant/.test(t))&&['Prepared by','Approved by','Received by employee'].every(r=>T.some(t=>t===r||t.indexOf(r)>=0)),J(T.slice(0,40)));
+    s.ok('English only: no Arabic-script letter is drawn and the Urdu font is never fetched',!T.some(t=>ARABIC.test(t))&&!e.state.fetches.some(f=>/Jameel|Nastaleeq/i.test(f.url)));
+    s.ok('the footer names the document type',T.some(t=>/^GROOVY · Exit Settlement/.test(t)));
+    s.ok('a normal statement is one page',doc.log.pages===1,String(doc.log.pages));
+    const dr=await printIt(HX.hexitStatementData(Object.assign({},settledRow(),{settlement:Object.assign({},settledRow().settlement,{state:'prepared'})}),empS,'Owner One','2026-12-10'));
+    s.ok('a settlement that is not approved is marked DRAFT, NOT APPROVED in the title',dr.log.text.some(t=>/DRAFT, NOT APPROVED/.test(t.t)));
+    const many=Object.assign({},data,{lines:Array.from({length:40},(_,i)=>({label:'Line '+i,detail:'A long detail that wraps over several lines '.repeat(3),kind:'earn',amountText:'PKR '+i}))});
+    const dm=await printIt(many);
+    s.ok('a very long statement flows onto more pages instead of off the page; no text below the page',dm.log.pages>1&&dm.log.text.every(t=>t.y<842));
+    s.ok('no settlement yet: there is nothing to print',HX.hexitStatementData(row({status:'clearance'}),empS,'x','y')===null);
+    const a=SC.mkApp({exit:true,policies:Object.assign({},SC.ON,POLICY),employees:[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000})],exits:[settledRow()],globals:{}});
+    const calls=[];a.app.ctx.window=a.app.ctx.window||{};a.app.ctx.window.printDocument=async x=>{calls.push(x);};
+    const pr=await a.F.hexitPrintStatement('e1');
+    s.ok('hexitPrintStatement hands the data to printDocument as type exit-settlement',pr.ok===true&&calls.length===1&&calls[0].type==='exit-settlement'&&calls[0].data.employeeName==='Employee A',J([pr.message,calls.length]));
+    s.ok('and a worker cannot print it',(await SC.mkApp({exit:true,session:{uid:'u9',name:'W',u:'emp-a',role:'worker',email:'w@groovy.op'},policies:Object.assign({},SC.ON,POLICY),exits:[settledRow()]}).F.hexitPrintStatement('e1')).ok===false);
+  }
+
+  s.section('PHASE 3: the page offers Close exit and Print, as text; the switch-off golden still holds');
+  {
+    const POLX=Object.assign({},SC.ON,POLICY,{workingDaysPerMonth:30});
+    const a=SC.mkApp({exit:true,policies:POLX,employees:[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000})],exits:[settledRow()],page:'hrm-exits'});
+    const root=a.app.el('hexit-root')||a.app.el('main-content');
+    const html=a.app.ctx.renderExitsPage();
+    s.ok('renderExitsPage still returns only the empty root (the page is built with createElement)',/hexit-root/.test(html)&&!/<script|onerror/i.test(html));
+    s.ok('the closed tab exists in the page code and the action labels carry the new wording',/Close exit \(make inactive\)/.test(read('js/hrm-exit.js'))&&/Print settlement statement/.test(read('js/hrm-exit.js')));
+  }
+  s.section('PHASE 3 wiring: rules, hooks, print registry, cache version');
+  {
+    const rules=read('firestore.rules'),eng=read('js/print-engine.js'),pind=read('js/payroll-individual.js'),hrm=read('js/hrm.js');
+    s.ok('the rules hold closed: the status list, settled -> closed, closed -> void, and the frozen settlement and checklist',/'settled','closed','void'\]/.test(rules)&&/a == 'settled' && b in \['closed','void'\]/.test(rules)&&/a == 'closed' && b == 'void'/.test(rules)&&/d\.status != 'closed' \|\| \(r\.status == 'settled' && d\.settlement == r\.settlement && d\.checklist == r\.checklist && hexitSettledOk\(d\)\)/.test(rules));
+    s.ok('every status the JS has is in the rules list',HX.HEXIT_STATUSES.every(x=>rules.indexOf("'"+x+"'")>=0));
+    s.ok('the print engine registers exit-settlement: label, no Urdu, known list and variant table',/'exit-settlement': 'Exit Settlement'/.test(eng)&&/'exit-settlement': 'none'/.test(eng)&&/'exit-settlement': _renderExitSettlement/.test(eng)&&/stock-transfer', 'exit-settlement'/.test(eng));
+    s.ok('pindSaveSlip asks the guard after the period check, behind typeof, and returns its code',/typeof hexitPayrollGuard==='function'\?await hexitPayrollGuard\(empId,period\):null;\s*\n\s*if\(xg\)return _pindNo\(xg\.code,xg\.message\)/.test(pind)&&pind.indexOf('hexitPayrollGuard')>pind.indexOf("'bad-period','That is not the start"));
+    s.ok('_computePayrollForPeriod filters with the guard, behind typeof',/typeof hexitBlockedSet==='function'\?await hexitBlockedSet\(period\)/.test(hrm)&&/!exitBlocked\.ids\.has\(e\._id\)/.test(hrm));
+  }
+
+  s.section('PHASE 3 breaks: each guard fails when it is removed (mutated source)');
+  {
+    const r=settledRow();
+    let M=loadMut("if(ctx.today<=prev.lastWorkingDay)return","if(false)return");
+    s.ok('the last-working-day gate: undone, an exit closes on the last working day',!M.hexitCloseBuild(r,'','afnan','O',1,CC({today:'2026-12-05'})).error&&!!HX.hexitCloseBuild(r,'','afnan','O',1,CC({today:'2026-12-05'})).error);
+    M=loadMut("if(!st||st.state!=='approved')return{error:'The final settlement must be approved before the exit is closed.'};","");
+    const unap=Object.assign({},r,{settlement:Object.assign({},r.settlement,{state:'prepared'})});
+    s.ok('close needs an APPROVED settlement: undone, an unapproved one closes',!M.hexitCloseBuild(unap,'','afnan','O',1,CC()).error&&!!HX.hexitCloseBuild(unap,'','afnan','O',1,CC()).error);
+    M=loadMut("if(!hexitChecklistDone(prev))return{error:'Every checklist item must be ticked before the exit is closed.'};","");
+    const part=Object.assign({},r,{checklist:r.checklist.map((c,i)=>i===1?Object.assign({},c,{done:false}):c)});
+    s.ok('close needs six ticks: undone, a half-cleared exit closes',!M.hexitCloseBuild(part,'','afnan','O',1,CC()).error&&!!HX.hexitCloseBuild(part,'','afnan','O',1,CC()).error);
+    M=loadMut("if(left>0&&n.length<HEXIT_NOTE_MIN)return","if(false)return");
+    const empB=Object.assign({},E1,{basicSalary:3000,loanBalance:90000,advanceBalance:0});const rb=settledRow(empB);
+    s.ok('the outstanding-balance note: undone, a loan left behind closes without a word',!M.hexitCloseBuild(rb,'','afnan','O',1,CC({emp:empB})).error&&!!HX.hexitCloseBuild(rb,'','afnan','O',1,CC({emp:empB})).error);
+    M=loadMut("const empPatch={status:'inactive'","const empPatch={status:'active'");
+    s.ok('the person becomes inactive: undone, the patch leaves them active',M.hexitCloseBuild(r,'','afnan','O',1,CC()).empPatch.status==='active'&&HX.hexitCloseBuild(r,'','afnan','O',1,CC()).empPatch.status==='inactive');
+    // mutated source, run against the fake Firestore with the globals the module needs
+    const runMutG=(from,to,g)=>{const src=read('js/hrm-exit.js');if(src.indexOf(from)<0)throw new Error('mutation target not found: '+from.slice(0,50));const sb=Object.assign({module:{exports:{}},console},g);vm.runInNewContext(src.replace(from,to),sb,{filename:'hrm-exit.mut.js'});return sb.module.exports;};
+    const mkG=()=>{const a=SC.mkApp({exit:true,policies:Object.assign({},SC.ON,POLICY,{workingDaysPerMonth:30}),employees:[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000})],exits:[settledRow()]});
+      return{a,g:Object.assign({},a.db.api,{session:{uid:'u1',name:'Owner One',u:'afnan',role:'owner',email:'afnan@groovy.op'},hrmPolicies:Object.assign({},SC.ON,POLICY),allEmployees:[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000})],db:{}})};};
+    {const {a,g}=mkG();const Mx=runMutG("tx.update(doc(db,'employees',p.employeeId),b.empPatch);","/* removed */",g);const x=await Mx.hexitClose('e1','');
+      s.ok('the SAME-transaction employee write: undone, the exit closes and the person stays ACTIVE (the real code makes them inactive)',x.ok===true&&a.db.docs.get('employee_exits/e1').data.status==='closed'&&a.db.docs.get('employees/e1').data.status==='active');}
+    {const {a,g}=mkG();const Mx=runMutG("tx.update(doc(db,'employees',p.employeeId),b.empPatch);","/* removed */",g);void Mx;
+      const real=SC.mkApp({exit:true,policies:Object.assign({},SC.ON,POLICY,{workingDaysPerMonth:30}),employees:[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000})],exits:[settledRow()]});await real.F.hexitClose('e1','');
+      s.ok('(control) the real code makes them inactive in the same run',real.db.docs.get('employees/e1').data.status==='inactive');}
+    M=loadMut("period.periodStart>exitRow.lastWorkingDay","false");
+    s.ok('the rehire guard: undone, a January payslip for a person who left in December is allowed',M.hexitPayrollBlock(row(),{periodStart:'2027-01-01',periodEnd:'2027-01-31'},POL)===null&&HX.hexitPayrollBlock(row(),{periodStart:'2027-01-01',periodEnd:'2027-01-31'},POL)!==null);
+    M=loadMut("period.periodEnd>=pf","false");
+    s.ok('the double-payment guard: undone, a payslip over the settlement days is allowed',M.hexitPayrollBlock(row({status:'clearance',settlement:{state:'approved',figures:{payFrom:'2026-12-01'}}}),{periodStart:'2026-12-01',periodEnd:'2026-12-31'},POL)===null&&HX.hexitPayrollBlock(row({status:'clearance',settlement:{state:'approved',figures:{payFrom:'2026-12-01'}}}),{periodStart:'2026-12-01',periodEnd:'2026-12-31'},POL)!==null);
+    M=loadMut("exitRow.status==='void'||","");
+    s.ok('voiding lifts the guard: undone, a VOID exit still blocks payroll (a person who stays could never be paid)',M.hexitPayrollBlock(row({status:'void',voidReason:'Withdrawn by the person'}),{periodStart:'2027-01-01',periodEnd:'2027-01-31'},POL)!==null&&HX.hexitPayrollBlock(row({status:'void',voidReason:'Withdrawn by the person'}),{periodStart:'2027-01-01',periodEnd:'2027-01-31'},POL)===null);
+    {const unreadG=()=>({getDoc:async()=>({exists:()=>true,data:()=>row(),metadata:{fromCache:true}}),doc:(a,...p)=>({path:p.join('/')}),db:{},hrmPolicies:{exitActive:true},session:{u:'afnan'}});
+      const real=runMutG("const cur=await hexitLoadOne(empId);\n    if(cur.unread)return{code:'exit-unread'","const cur=await hexitLoadOne(empId);\n    if(cur.unread)return{code:'exit-unread'",unreadG());
+      const mut=runMutG("if(cur.unread)return{code:'exit-unread'","if(false)return{code:'exit-unread'",unreadG());
+      const P={periodStart:'2027-01-01',periodEnd:'2027-01-31'};
+      const rr=await real.hexitPayrollGuard('e1',P),mm=await mut.hexitPayrollGuard('e1',P);
+      s.ok('the unread case fails closed: undone, an exit read from the device copy still blocks only by its (stale) content; with the guard it is refused as unread',rr&&rr.code==='exit-unread'&&!(mm&&mm.code==='exit-unread'),J([rr,mm]));}
   }
   return s;
 };

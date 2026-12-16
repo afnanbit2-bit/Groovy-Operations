@@ -281,6 +281,9 @@ async function _pindSave(empId,periodStart,input,opts){
     return _pindNo('cycle-changed',(emp0.name||'This person')+' is paid '+(HRM_PAY_CYCLES[empCycle]?HRM_PAY_CYCLES[empCycle].label:empCycle)+' now, but this payslip is for a '+(HRM_PAY_CYCLES[_payCycleOf(opts.cycle)]?HRM_PAY_CYCLES[_payCycleOf(opts.cycle)].label:opts.cycle)+' period. It cannot be saved here; change the pay cycle back or make the payslip for a period of the new cycle.');
   const period=_payPeriodOf(empCycle,periodStart);
   if(!period||period.periodStart!==periodStart)return _pindNo('bad-period','That is not the start of a pay period for '+(emp0.name||'this person')+'.');
+  // Employee exit (phase 3): a person with an exit is not paid for a period after the last working day or one the final settlement already pays. Switch OFF = nothing is read.
+  const xg=typeof hexitPayrollGuard==='function'?await hexitPayrollGuard(empId,period):null;
+  if(xg)return _pindNo(xg.code,xg.message);
   const pol=_pindPol(),today=_payTodayPkt();
   const approve=!!opts.approve;
   const slips=await _pindFetchSlips(empId);                      // throws 'unread'

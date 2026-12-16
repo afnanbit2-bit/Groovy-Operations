@@ -22,7 +22,7 @@ const path=require('path');
 const REPO=path.join(__dirname,'..');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,getDoc,getDocs,deleteDoc,collection,query,where}=dep('firebase/firestore');
+const {doc,setDoc,getDoc,getDocs,deleteDoc,collection,query,where,writeBatch}=dep('firebase/firestore');
 const HX=require('../js/hrm-exit.js');
 
 const P=(u)=>({uid:'u-'+u,email:u+'@groovy.op',u,name:u.toUpperCase()});
@@ -185,6 +185,33 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   await t('reopening a void exit that carried a settlement must clear it',async()=>{await reset();let p=await atClear();let d=prep(AFNAN,p);await seed('employee_exits/e1',d);
     const v=HX.hexitStatusBuild(Object.assign({_id:'e1'},d),'void','Withdrawn by the person today','afnan','A',Date.now(),ctx());await seed('employee_exits/e1',v.data);
     const re=HX.hexitStatusBuild(Object.assign({_id:'e1'},v.data),'draft','','afnan','A',Date.now(),ctx());await assertFails(put(AFNAN,Object.assign({},re.data,{settlement:v.data.settlement})));await assertSucceeds(put(AFNAN,re.data));});
+
+  console.log('phase 3: close exit (settled -> closed) and void after close');
+  const settledRow=async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p);await seed('employee_exits/e1',d);const a=appr(AMMAR,Object.assign({_id:'e1'},d));const done=ticked(a);await seed('employee_exits/e1',done);
+    const st=HX.hexitStatusBuild(Object.assign({_id:'e1'},done),'settled','Paid in cash on 18 Dec','mustafa','M',Date.now(),ctx());if(st.error)throw new Error(st.error);await seed('employee_exits/e1',st.data);return Object.assign({_id:'e1'},st.data);};
+  const closeB=(w,prev,note,emp)=>{const b=HX.hexitCloseBuild(prev,note===undefined?'Balance written off by the owner':note,w.u,w.name,Date.now(),{policy:POL,emp:emp||E2,today:plus(30)});if(b.error)throw new Error('builder: '+b.error);return b;};
+  for(const w of [AFNAN,AMMAR,MUSTAFA])
+    await t(w.u+' closes a settled exit: accepted',async()=>{const p=await settledRow();await assertSucceeds(put(w,closeB(w,p).data));});
+  await t('close and the person becoming inactive land together in one batch (the employee rules allow the patch)',async()=>{const p=await settledRow();await seed('employees/e1',E2);const b=closeB(MUSTAFA,p);
+    const c=as(MUSTAFA);const wb=writeBatch(c);wb.set(doc(c,'employee_exits','e1'),b.data);wb.update(doc(c,'employees','e1'),b.empPatch);await assertSucceeds(wb.commit());
+    const e=await read('employees/e1');if(e.status!=='inactive'||e.exitDate!==p.lastWorkingDay)throw new Error('employee not inactive: '+JSON.stringify(e));});
+  await t('a clearance exit cannot jump to closed',async()=>{await reset();const p=await atClear();const d=prep(AFNAN,p);await seed('employee_exits/e1',d);const a=appr(AMMAR,Object.assign({_id:'e1'},d));const done=ticked(a);await seed('employee_exits/e1',done);
+    await assertFails(put(MUSTAFA,Object.assign({},done,{status:'closed',rev:done.rev+1,updatedAt:Date.now(),audit:done.audit.concat([{at:Date.now(),by:'mustafa',byName:'M',action:'status:closed',note:''}])})));});
+  await t('closing while changing the settlement or a tick in the same write is refused',async()=>{const p=await settledRow();const b=closeB(AFNAN,p).data;
+    await assertFails(put(AFNAN,Object.assign({},b,{settlement:Object.assign({},b.settlement,{net:1})})));
+    await assertFails(put(AFNAN,Object.assign({},b,{checklist:b.checklist.map((c,i)=>i===0?Object.assign({},c,{note:'changed'}):c)})));});
+  await t('a closed exit cannot be edited, ticked, re-prepared, re-settled or moved back; only voided',async()=>{const p=await settledRow();const b=closeB(AFNAN,p).data;await seed('employee_exits/e1',b);
+    const row=(over,act)=>Object.assign({},b,over,{rev:b.rev+1,updatedAt:Date.now(),audit:b.audit.concat([{at:Date.now(),by:'afnan',byName:'A',action:act||'x',note:''}])});
+    await assertFails(put(AFNAN,row({status:'settled'},'status:settled')));
+    await assertFails(put(AFNAN,row({status:'clearance'},'status:clearance')));
+    await assertFails(put(AFNAN,row({lastWorkingDay:plus(40)},'edit')));
+    await assertFails(put(AFNAN,row({settlement:Object.assign({},b.settlement,{net:7})},'settlement:prepare')));
+    await assertFails(put(AFNAN,row({},'noop')));});
+  await t('closed -> void needs a reason of 10+ characters; with one it is accepted',async()=>{const p=await settledRow();const b=closeB(AFNAN,p).data;await seed('employee_exits/e1',b);const c=Object.assign({_id:'e1'},b);
+    const short=HX.hexitStatusBuild(c,'void','too short','afnan','A',Date.now(),ctx());if(!short.error)throw new Error('builder allowed a short reason');
+    const v=HX.hexitStatusBuild(c,'void','Closed by mistake, person stays','afnan','A',Date.now(),ctx());if(v.error)throw new Error(v.error);
+    await assertFails(put(AFNAN,Object.assign({},v.data,{voidReason:'short'})));await assertSucceeds(put(AFNAN,v.data));});
+  await t('a worker or a non-HR user cannot close',async()=>{const p=await settledRow();const b=closeB(AFNAN,p).data;for(const w of [ARFAT,UMAIR,WORKER,QA,'anon'])await assertFails(put(w,b));});
 
   console.log('read and delete');
   await t('owners and managers read an exit; QA reads (isQaRead)',async()=>{await reset();await stored(build(AFNAN));for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,QA])await assertSucceeds(getDoc(doc(as(w),'employee_exits','e1')));});

@@ -36,7 +36,7 @@ const HEXIT_TYPE_LABEL={resignation:'Resignation',termination:'Termination',end_
 const HEXIT_STATUSES=['draft','notice','clearance','settled','closed','void'];
 const HEXIT_STATUS_LABEL={draft:'Draft',notice:'Notice period',clearance:'Clearance',settled:'Settled',closed:'Closed',void:'Void'};
 /* the moves: the SAME table is in firestore.rules (hexitMoveOk). Phase 3 adds settled -> closed and closed -> void. */
-const HEXIT_NEXT={draft:['notice','void'],notice:['clearance','void'],clearance:['settled','void'],settled:['void'],closed:[],void:['draft']};
+const HEXIT_NEXT={draft:['notice','void'],notice:['clearance','void'],clearance:['settled','void'],settled:['closed','void'],closed:['void'],void:['draft']};
 const HEXIT_CHECK=[
   {key:'loans',label:'Loans cleared'},
   {key:'advances',label:'Advances cleared'},
@@ -211,6 +211,7 @@ function hexitStatusBuild(prev,to,note,by,byName,at,ctx){
   if(HEXIT_STATUSES.indexOf(to)<0)return{error:'Unknown status.'};
   const pol=ctx.policy||hexitPolicy({});
   if(!pol.active)return{error:'Employee exit is switched off. An owner turns it on in Policy Engine (Employee Exit Active).'};
+  if(to==='closed')return{error:'An exit is closed with the Close exit action (it also makes the person inactive).'};
   if((HEXIT_NEXT[prev.status]||[]).indexOf(to)<0)return{error:'An exit that is '+hexitStatusLabel(prev.status)+' cannot move to '+hexitStatusLabel(to)+'.'};
   const n=_hexitClean(note);
   if(n.length>HEXIT_NOTE_MAX)return{error:'The note can be at most '+HEXIT_NOTE_MAX+' characters.'};
@@ -579,7 +580,7 @@ function _hexitPaintActions(c,r,pol){
   const row=_hexitN('div');row.style.cssText='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';
   const opts=(HEXIT_NEXT[r.status]||[]).slice();
   opts.forEach(to=>{
-    const label=to==='void'?'Void this exit':(r.status==='void'?'Reopen as a draft':(to==='notice'?'Move to notice period':to==='clearance'?'Start clearance':'Move to '+hexitStatusLabel(to)));
+    const label=to==='void'?'Void this exit':to==='closed'?'Close exit (make inactive)':(r.status==='void'?'Reopen as a draft':(to==='notice'?'Move to notice period':to==='clearance'?'Start clearance':'Move to '+hexitStatusLabel(to)));
     const b=_hexitN('button',to==='void'?'btn-outline btn-sm':'btn-primary btn-sm',label);
     b.addEventListener('click',()=>{u.box={id:r._id,action:to,note:''};u.msg='';_hexitPaint();});
     row.appendChild(b);
@@ -589,17 +590,23 @@ function _hexitPaintActions(c,r,pol){
     b.addEventListener('click',()=>{u.edit={id:r._id,type:r.type,noticeGivenDate:r.noticeGivenDate,lastWorkingDay:r.lastWorkingDay,reason:r.reason,noticeNote:r.noticeNote||''};_hexitPaint();});
     row.appendChild(b);
   }
+  if(r.settlement&&r.settlement.figures&&r.status!=='void'){
+    const pb=_hexitN('button','btn-outline btn-sm','Print settlement statement');
+    pb.addEventListener('click',async()=>{const x=await hexitPrintStatement(r._id);u.msg=x.message;u.msgErr=!x.ok;_hexitPaint();});
+    row.appendChild(pb);
+  }
   if(row.childNodes.length)c.appendChild(row);
 }
 function _hexitMoveBox(r){
   const u=_hexitUi,b=u.box;
   const box=_hexitN('div');box.style.cssText='margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)';
   const need=b.action==='void';
-  box.appendChild(_hexitN('div',null,need?'Void this exit. Write why (at least '+HEXIT_NOTE_MIN+' characters): it is kept as the record. Nothing is deleted.':'Move this exit to '+hexitStatusLabel(b.action)+'. A note is optional.')).style.cssText='font-size:13px;font-weight:600;margin-bottom:6px';
+  const closing=b.action==='closed';
+  box.appendChild(_hexitN('div',null,closing?'Close this exit. The person becomes INACTIVE at the same time. If a loan or advance is still outstanding, write what happens to it. Their login and balances are not changed here.':need?'Void this exit. Write why (at least '+HEXIT_NOTE_MIN+' characters): it is kept as the record. Nothing is deleted.':'Move this exit to '+hexitStatusLabel(b.action)+'. A note is optional.')).style.cssText='font-size:13px;font-weight:600;margin-bottom:6px';
   box.appendChild(_hexitTextarea(b.note,need?'Reason (required)':'Note (optional)',v=>{b.note=v;}));
   const foot=_hexitN('div');foot.style.cssText='display:flex;gap:8px;margin-top:8px';
   const go=_hexitN('button','btn-primary btn-sm',u.busy?'Saving…':'Confirm');go.disabled=u.busy;
-  go.addEventListener('click',async()=>{u.busy=true;_hexitPaint();const x=await hexitMove(r._id,b.action,b.note);u.busy=false;u.msg=x.message;u.msgErr=!x.ok;if(x.ok)u.box={id:'',action:'',note:''};await hexitReload();});
+  go.addEventListener('click',async()=>{u.busy=true;_hexitPaint();const x=b.action==='closed'?await hexitClose(r._id,b.note):await hexitMove(r._id,b.action,b.note);u.busy=false;u.msg=x.message;u.msgErr=!x.ok;if(x.ok)u.box={id:'',action:'',note:''};await hexitReload();});
   const no=_hexitN('button','btn-outline btn-sm','Cancel');no.addEventListener('click',()=>{u.box={id:'',action:'',note:''};_hexitPaint();});
   foot.appendChild(go);foot.appendChild(no);box.appendChild(foot);return box;
 }
@@ -997,7 +1004,111 @@ function _hexitPaintPolicyCard(root,pol){
 }
 function J_(v){return JSON.stringify(v);}
 
-/* ── @@PHASE3@@ (close exit, printed statement, rehire guard) ── */
+/* ── phase 3: close the exit, the printed statement, and the rehire guard ── */
+
+/* Close exit: settled -> closed, and the person becomes INACTIVE in the SAME transaction (never one without the other). Only when the settlement is approved, every checklist item is ticked, the
+   last working day has PASSED (today is after it), and, while a loan or an advance is still outstanding after the settlement, a note of 10+ characters says what happens to the balance.
+   It does not zero the loan or advance balance on the employee record and it does not disable the person's login: both are decisions for the owner (named in the PR). */
+function hexitCloseBuild(prev,note,by,byName,at,ctx){
+  ctx=ctx||{};
+  if(!prev||typeof prev!=='object'||HEXIT_STATUSES.indexOf(prev.status)<0)return{error:'There is nothing to close.'};
+  if(!hexitCan(by))return{error:'Only Afnan, Ammar and Mustafa can close an exit.'};
+  const pol=ctx.policy||hexitPolicy({});
+  if(!pol.active)return{error:'Employee exit is switched off. An owner turns it on in Policy Engine (Employee Exit Active).'};
+  if(prev.status!=='settled')return{error:'Only a settled exit can be closed (this one is '+hexitStatusLabel(prev.status)+').'};
+  const st=prev.settlement;
+  if(!st||st.state!=='approved')return{error:'The final settlement must be approved before the exit is closed.'};
+  if(!hexitChecklistDone(prev))return{error:'Every checklist item must be ticked before the exit is closed.'};
+  if(!ctx.emp)return{error:'The employee record could not be found, so the person cannot be made inactive. Reload the page.'};
+  if(!_hexitIsDay(ctx.today))return{error:'Today\'s date could not be read.'};
+  if(ctx.today<=prev.lastWorkingDay)return{error:'The last working day is '+prev.lastWorkingDay+'. The exit can be closed after it has passed.'};
+  const n=_hexitClean(note);
+  if(n.length>HEXIT_NOTE_MAX)return{error:'The note can be at most '+HEXIT_NOTE_MAX+' characters.'};
+  const fig=st.figures||{};
+  const left=Math.round(Number(fig.loan&&fig.loan.outstanding)||0)+Math.round(Number(fig.advance&&fig.advance.outstanding)||0);
+  if(left>0&&n.length<HEXIT_NOTE_MIN)return{error:'A balance of '+left+' is still outstanding after the settlement. Write what happens to it (at least '+HEXIT_NOTE_MIN+' characters).'};
+  const data=_hexitStamp(prev,{status:'closed'},_hexitAuditRow('status:closed',n,by,byName,at),at);
+  if(!data)return{error:'This exit has been changed too many times ('+HEXIT_AUDIT_MAX+' history rows). Ask an owner.'};
+  const empPatch={status:'inactive',deactivatedReason:'exit: '+prev.type,deactivatedAt:Number(at)||0,exitDate:prev.lastWorkingDay,updatedAt:Number(at)||0};
+  return{data,empPatch};
+}
+function hexitClose(id,note,opts){
+  opts=Object.assign({},opts||{});
+  opts.alsoInTx=async(tx,p,b)=>{tx.update(doc(db,'employees',p.employeeId),b.empPatch);};
+  return _hexitMutate(id,(p,c)=>hexitCloseBuild(p,note,session.u,session.name,Date.now(),c),
+    {title:'Exit closed',words:(p)=>p.employeeName+' closed and made inactive (last working day '+p.lastWorkingDay+')',notifyTitle:'Exit closed',priority:'high',done:'Exit closed. The person is now inactive.'},opts);
+}
+
+/* The REHIRE / PAYROLL guard. While the switch is ON, a payslip or payroll for an exited person is refused when (a) the pay period starts AFTER the last working day, or (b) a settlement is
+   prepared or approved and the period reaches the days it pays (period end on or after payFrom): payroll would pay them twice. Lifted by voiding the exit (a person who stays). Pure. */
+function hexitPayrollBlock(exitRow,period,pol){
+  if(!pol||!pol.active)return null;
+  if(!exitRow||typeof exitRow!=='object'||exitRow.status==='void'||HEXIT_STATUSES.indexOf(exitRow.status)<0)return null;
+  if(!period||!_hexitIsDay(period.periodStart)||!_hexitIsDay(period.periodEnd))return null;
+  const who=exitRow.employeeName||'This person';
+  if(_hexitIsDay(exitRow.lastWorkingDay)&&period.periodStart>exitRow.lastWorkingDay)
+    return{code:'exit-after-lwd',message:who+' has an exit with the last working day '+exitRow.lastWorkingDay+'. A pay period that starts after it ('+period.periodStart+') cannot be paid. To keep paying this person, void the exit first.'};
+  const st=exitRow.settlement;
+  const pf=st&&(st.state==='prepared'||st.state==='approved')&&st.figures?st.figures.payFrom:'';
+  if(_hexitIsDay(pf)&&period.periodEnd>=pf)
+    return{code:'exit-settlement',message:who+' has a final settlement that already pays from '+pf+'. A payslip for a period reaching '+pf+' or later would pay those days twice. Void the exit to pay normally.'};
+  return null;
+}
+// null when the person may be paid for the period; {code,message} when not. The switch OFF = null (nothing is read). The exit unread = refused (fail closed).
+async function hexitPayrollGuard(empId,period){
+  try{
+    if(!hexitActiveNow())return null;
+    const cur=await hexitLoadOne(empId);
+    if(cur.unread)return{code:'exit-unread',message:'The employee exit record could not be read from the server, so this payslip was not saved. Try again when the connection is back.'};
+    return hexitPayrollBlock(cur.row,period,_hexitPolicyNow());
+  }catch(e){return{code:'exit-unread',message:'The employee exit record could not be read, so this payslip was not saved.'};}
+}
+// payroll for a whole period: the ids of people it must leave out ({ids:Set, blocks:[{employeeId,employeeName,message}]}). Throws when the exits cannot be read while the switch is ON.
+async function hexitBlockedSet(period){
+  const out={ids:new Set(),blocks:[]};
+  if(!hexitActiveNow())return out;
+  const all=await hexitLoadAll();
+  if(all.unread)throw new Error('The employee exit records could not be read from the server, so payroll was not calculated. Try again when the connection is back.');
+  const pol=_hexitPolicyNow();
+  all.rows.forEach(r=>{const b=hexitPayrollBlock(r,period,pol);if(b){out.ids.add(r._id);out.blocks.push({employeeId:r._id,employeeName:r.employeeName||'',message:b.message});}});
+  return out;
+}
+
+/* The printed statement: every figure is the stored settlement snapshot; nothing is recomputed. */
+function _hexitPk(n){const v=Math.round(Number(n)||0);return(v<0?'- ':'')+'PKR '+Math.abs(v).toLocaleString('en-US');}
+function hexitStatementData(row,emp,issuedBy,issuedDate){
+  const st=row&&row.settlement&&row.settlement.figures?row.settlement:null;
+  if(!st)return null;
+  const f=st.figures;
+  const lines=hexitSettlementLines(f).map(l=>({label:l.label,detail:l.detail,kind:l.kind,amount:l.amount,amountText:_hexitPk(l.amount)}));
+  const out=[];
+  if(f.advance&&f.advance.outstanding>0)out.push('Advance still outstanding after the settlement: '+_hexitPk(f.advance.outstanding)+'.');
+  if(f.loan&&f.loan.outstanding>0)out.push('Loan still outstanding after the settlement: '+_hexitPk(f.loan.outstanding)+'.');
+  if(f.leave&&!f.leave.enabled)out.push('Unused leave is not paid out (the company setting for leave payout is off).');
+  if(f.gratuity&&f.gratuity.note&&!(f.gratuity.amount>0))out.push('Gratuity: '+f.gratuity.note);
+  const cl=(Array.isArray(row.checklist)?row.checklist:[]).map(c=>({label:c.label,done:c.done===true,who:c.byName||c.by||'',when:_hexitFmtAt(c.at),note:c.note||''}));
+  return{
+    documentNumber:'EXIT-'+(row._id||row.employeeId||''),employeeName:row.employeeName||'',employeeCode:(emp&&(emp.empCode||emp.code||emp.employeeId))||'',designation:(emp&&(emp.designation||emp.role||emp.jobTitle))||'',
+    joinDate:(emp&&emp.joinDate)||'',typeLabel:hexitTypeLabel(row.type),noticeGivenDate:row.noticeGivenDate,lastWorkingDay:row.lastWorkingDay,reason:row.reason,statusLabel:hexitStatusLabel(row.status),
+    approved:st.state==='approved',lines,net:st.net,netText:_hexitPk(st.net),outstanding:out,warnings:Array.isArray(st.warnings)?st.warnings.map(String):[],
+    accountantNote:'Confirm every figure, and any gratuity or notice-pay entitlement, with the accountant before paying. This statement shows only what the company policy settings and the employee record say.',
+    checklist:cl,preparedBy:st.preparedByName||'',approvedBy:st.approvedByName||'',issuedBy:issuedBy||'',issuedDate:issuedDate||''
+  };
+}
+async function hexitPrintStatement(id){
+  try{
+    if(!hexitCanManage())return _hexitNo('forbidden','Only Afnan, Ammar and Mustafa can print a settlement.');
+    const cur=await hexitLoadOne(id);
+    if(cur.unread)return _hexitNo('unread','Could not read the exit from the server.');
+    if(!cur.row)return _hexitNo('missing','That exit no longer exists.');
+    const data=hexitStatementData(cur.row,_hexitEmpById(cur.row.employeeId),session.name,new Date(Date.now()+5*3600000).toISOString().slice(0,10));
+    if(!data)return _hexitNo('invalid','There is no settlement to print yet. Prepare it first.');
+    if(typeof window==='undefined'||typeof window.printDocument!=='function')return _hexitNo('failed','The print engine is not loaded.');
+    await window.printDocument({type:'exit-settlement',filename:'exit-settlement-'+String(cur.row.employeeName||id).replace(/[^A-Za-z0-9]+/g,'-').slice(0,40)+'.pdf',data});
+    return{ok:true,code:'ok',message:'Settlement statement opened.'};
+  }catch(e){return _hexitNo('failed','Could not print: '+String((e&&e.message)||e));}
+}
+
 
 if(typeof module!=='undefined'&&module.exports){
   module.exports={
@@ -1005,6 +1116,7 @@ if(typeof module!=='undefined'&&module.exports){
     hexitCan,hexitCanManage,hexitTypeLabel,hexitStatusLabel,hexitPolicy,hexitActiveNow,hexitChecklistNew,hexitValidate,hexitBuild,hexitEditBuild,hexitStatusBuild,hexitTickBuild,hexitChecklistDone,
     hexitLoadAll,hexitLoadOne,hexitRows,hexitRowOf,hexitStart,hexitEdit,hexitMove,hexitTick,renderExitsPage,hexitAfterRender,hexitReload,
     hexitGratuityRule,hexitGratuityText,hexitGratuityParse,hexitCountPayDays,hexitYearsOfService,hexitSettle,hexitSettlementLines,hexitSlipConflicts,hexitDefaultPayFrom,hexitPrepareBuild,hexitApproveBuild,
-    hexitPrepare,hexitApprove,hexitPreview,hexitSuggestPayFrom
+    hexitPrepare,hexitApprove,hexitPreview,hexitSuggestPayFrom,
+    hexitCloseBuild,hexitClose,hexitPayrollBlock,hexitPayrollGuard,hexitBlockedSet,hexitStatementData,hexitPrintStatement
   };
 }
