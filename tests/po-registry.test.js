@@ -146,10 +146,10 @@ module.exports=async function(){
     s.ok('no window.X= reassigns a top-level function of the file',!names.some(n=>new RegExp('window\\.'+n+'\\s*=').test(SRC.reg)));
   }
 
+  s.ok('Phase 5: the silent junk-PO deleter is gone from js/pos.js (no _cleanupAutoFabricPOs, no deleteDoc on pos from the registry)',!/_cleanupAutoFabricPOs|_poJunkCleanupDone/.test(read('js/pos.js')));
   s.section('deliberate reverts');
   const REV=[
     ['the typeof/try fallback removed','the old list is drawn when the module throws','pos',"  if(typeof porRegistryHTML==='function'){try{return porRegistryHTML();}catch(e){console.warn('[pos] the PO Registry body failed, drawing the old list:',e);}}","  if(typeof porRegistryHTML==='function'){return porRegistryHTML();}"],
-    ['the cleanup called from the new body','the registry never deletes on open','pos',"  if(!(_poRegTab==='orders'&&typeof porRegistryHTML==='function'))_cleanupAutoFabricPOs();","  _cleanupAutoFabricPOs();"],
     ['a failed pos read draws rows','no rows and no counts on a failed pos read','reg',"  if(failed&&failed.indexOf('pos')>=0)return'error';",""],
     ['unread fabric drawn as not issued','fabric not read is never "fabric not issued"','reg',"    if(f.fabric.state==='unread')return{text:'fabric: not read',cls:'por-muted'};\n",""],
     ['the page size removed','never more than 40 rows at once','reg',"g.rows.forEach(function(f){if(left>0){html+=porRowHTML(f);left--;}});","g.rows.forEach(function(f){html+=porRowHTML(f);});"],

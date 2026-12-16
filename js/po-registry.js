@@ -11,7 +11,7 @@
 
    Honest states: the pos read FAILED (js/pos.js names it in _posLoadFailed) -> an error card naming pos, no rows, no counts.
    Marks and cut plans not read -> the rows say nothing about them and the count line says why; never "no hold".
-   It writes NOTHING and never deletes (the old body's _cleanupAutoFabricPOs is not called from here).
+   It writes NOTHING and never deletes (the old silent junk-PO deleter was removed in Phase 5).
 
    XSS: the body is an HTML string (Kashif's Production Ops tab mounts the same string, js/ph-mod-classic.js). Every stored
    value goes through _porEsc; a PO key in an attribute is read back with getAttribute, never spliced into script.

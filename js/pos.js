@@ -442,26 +442,8 @@ function poFullyReceived(po){
 }
 
 // ── Registry ──
-// One-time cleanup: remove POs that an earlier build auto-created from fabric
-// issues (flagged autoCreatedFrom). Fabric issues now live in their own
-// Fabric Issue Registry, not the PO registry.
-let _poJunkCleanupDone=false;
-function _cleanupAutoFabricPOs(){
-  if(_poJunkCleanupDone)return;
-  const junk=allPOs.filter(p=>p.autoCreatedFrom&&String(p.autoCreatedFrom).startsWith('fabric-issue'));
-  if(!junk.length){_poJunkCleanupDone=true;return;}
-  if(session.role!=='owner'&&session.role!=='manager')return; // only privileged users can delete
-  _poJunkCleanupDone=true;
-  (async()=>{
-    for(const p of junk){try{await deleteDoc(doc(db,'pos',p.fbKey));}catch(e){console.warn('[pos] junk PO delete failed',p.id,e);}}
-    await logActivity('PO cleanup',`${junk.length} auto-created fabric PO(s) removed`).catch(()=>{});
-    await loadData();if(currentPage==='po-registry')renderPage('po-registry');
-  })();
-}
 let _poRegTab='orders';
 function renderRegistry(){
-  // The rebuilt Orders body (js/po-registry.js) never deletes on open; the old list still runs the junk cleanup.
-  if(!(_poRegTab==='orders'&&typeof porRegistryHTML==='function'))_cleanupAutoFabricPOs();
   const reservedCount=allPOs.filter(p=>poStatusOf(p)===PO_STATUS.RESERVED).length;
   // A cancelled PO stays in the list (with its chip) but is not a live order,
   // so it is counted apart from the pipeline figure.
