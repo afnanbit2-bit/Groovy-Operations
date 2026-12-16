@@ -335,6 +335,11 @@ function poStatusOf(po){
 // ═══ PO flow redesign, Phase 2: flow-aware readers. EVERYTHING here is behind `po.flow === 2` (a PO without it is legacy and takes
 // its old path unchanged). js/po-flow.js and js/po-print.js load AFTER this file, so they are reached at call time behind typeof.
 function poIsV2(po){return !!po&&po.flow===2;}
+// PURE. A flow:2 PO that is not live yet (no recorded cut, no committed entry): its cut is recorded ONLY through data entry
+// (js/po-entry.js poeMakeLive). Every classic cutting entry point refuses such a PO. A legacy PO (no flow key) is never one.
+function poFlow2NotLive(po){
+  return !!po&&po.flow===2&&!(po.stages&&po.stages.cutting&&po.stages.cutting.done)&&!po.cutAt&&!(po.cutEntry&&po.cutEntry.committedAt);
+}
 const _PO_PRINT_GATE_REASON='Printing opens when the data is complete and the PO is live.';
 // The print gate for a PO. Legacy: always open. flow:2: open only once live (js/po-print.js poPrintGate); with that file absent it fails CLOSED.
 function _poPrintGateOf(po){
@@ -483,6 +488,7 @@ window.filterStage=function(s){const f=!s?allPOs:(s==='reserved'?allPOs.filter(p
 // ── My Work — defined in Chunk 5 (printing module) to support all roles ──
 
 window.openStageWork=async function(fbKey,stage){
+  {const p0=allPOs.find(p=>p.fbKey===fbKey);if(poFlow2NotLive(p0)){showToast(`${p0.id} is not live yet: its data is entered on the PO document (Open data entry), not here.`,true);return;}}   // Phase 6: before anything is set or drawn
   stageWorkPO=fbKey;stageWorkStage=stage;currentPage='stage-work';
   document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));
   if(['bundling','stitching','qc'].includes(stage)){
@@ -626,7 +632,8 @@ function renderDetailPage(){
             ${sd.dueDate?`<div class="stage-meta">Due: ${sd.dueDate}</div>`:''}
           </div>
           <div style="flex-shrink:0;display:flex;gap:6px">
-            ${canUpdate?`<button class="mark-done-btn" style="width:auto;padding:8px 14px;font-size:13px" onclick="window.openStageWork('${po.fbKey}','${s.key}')">Go to stage</button>`:''}
+            ${canUpdate&&!poFlow2NotLive(po)?`<button class="mark-done-btn" style="width:auto;padding:8px 14px;font-size:13px" onclick="window.openStageWork('${po.fbKey}','${s.key}')">Go to stage</button>`:''}
+            ${canUpdate&&poFlow2NotLive(po)&&typeof window.poeOpen==='function'?`<button class="mark-done-btn" style="width:auto;padding:8px 14px;font-size:13px" onclick="window.poeOpen('${po.fbKey}')">Open data entry (PC)</button>`:''}
             ${isOwner&&isCurrent&&!canUpdate?`<button class="btn-sm" onclick="window.ownerAdvance('${po.fbKey}','${s.key}')">Force advance</button>`:''}
             ${s.key==='cutting'&&isCurrent&&!isDone&&_poCutCanOverride()?`<button class="btn-sm" onclick="window.poCutOverride('${po.fbKey}')">${po.cutOverride&&po.cutOverride.by?'Cut variance approved ✓':'Approve cut variance'}</button>`:''}
           </div>
@@ -1514,9 +1521,12 @@ function _poCutOverrideNote(po){
 // 'done' is the one that matters for B1: the PO's own record that cutting has
 // happened — a second tap, a second device or a retry after a lost reply all
 // land here instead of minting a second set of bundles.
-function poCutLiveCheck(live){
+function poCutLiveCheck(live,opts){
   if(!live)return{state:'gone'};
   if(live.stages&&live.stages.cutting&&live.stages.cutting.done)return{state:'done'};
+  // Phase 6: a flow:2 PO that is not live (a draft OR in progress) is cut only by make-live. opts.entry is passed by make-live
+  // itself (poCutTxPlan from js/po-entry.js) and by the manager's variance approval (poCutOverride), nothing else.
+  if(live.flow===2&&!(opts&&opts.entry===true))return{state:'flow2'};
   if(poStatusOf(live)===PO_STATUS.RESERVED)return{state:'reserved'};
   if(live.currentStage!=='cutting')return{state:'wrongStage',at:live.currentStage};
   return{state:'ok'};
@@ -1535,7 +1545,7 @@ window.poCutOverride=async function(fbKey,reasonArg){
   if(!_poCutCanOverride()){showToast('Only an owner or Mustafa can approve a cut outside '+poCutPct(poCutGateNow())+'.',true);return;}
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return;}
   if(po.cutOverride&&po.cutOverride.by){showToast(`A variance is already approved on ${po.id} (by ${po.cutOverride.byName||po.cutOverride.by}).`);return;}
-  const pre=poCutLiveCheck(po);
+  const pre=poCutLiveCheck(po,{entry:true});
   if(pre.state!=='ok'){showToast(`${po.id} is not waiting to be cut — there is nothing to approve.`,true);return;}
   let reason=reasonArg;
   if(reason===undefined){
@@ -1554,7 +1564,7 @@ window.poCutOverride=async function(fbKey,reasonArg){
       const snap=await tx.get(poRef);
       const live=snap.exists()?snap.data():null;
       if(live&&live.cutOverride&&live.cutOverride.by)return{already:live.cutOverride};
-      if(poCutLiveCheck(live).state!=='ok')return{blocked:true};
+      if(poCutLiveCheck(live,{entry:true}).state!=='ok')return{blocked:true};
       tx.update(poRef,{cutOverride:rec});
       if(session.u!=='mustafa'){
         const clip=(s,n)=>String(s).slice(0,n);
@@ -1761,6 +1771,7 @@ function _poCutBlocked(po,c,live){
     const by=live&&live.stages&&live.stages.cutting&&live.stages.cutting.doneBy;
     return{error:false,msg:`Cutting for ${po.id} was already recorded${by?' by '+by:''} — nothing was changed.`};
   }
+  if(c.state==='flow2')return{error:true,msg:`${po.id} is a flow:2 PO that is not live yet — its cut is recorded through data entry (Open data entry), not on this screen. Nothing was saved.`};
   if(c.state==='reserved'&&poIsV2(po))return{error:true,msg:`${po.id} is still a draft — its cut is recorded through data entry, not here. Nothing was saved.`};
   if(c.state==='reserved')return{error:true,msg:`${po.id} is still a reserve order — release it to production before it is cut. Nothing was saved.`};
   if(c.state==='wrongStage')return{error:true,msg:`${po.id} is no longer at cutting (${c.at?'it is at '+_poStageLabel(c.at):'it is not in production'}) — nothing was saved.`};
@@ -1850,7 +1861,7 @@ async function poCutTxPlan(tx,c0){
       // WP1: the Settings cut gate, read live here (reads before writes). A failed read = null = the fixed default.
       let sraw=null;
       try{const ss=await tx.get(doc(db,'ph_settings','main'));sraw=ss.exists()?(ss.data()||{}):{};}catch(e){sraw=null;}
-      const c=poCutLiveCheck(lv);
+      const c=poCutLiveCheck(lv,{entry:c0.entry===true});
       if(c.state!=='ok')return{blocked:c,live:lv};
       // The typed numbers, again, here: this is the authority (an override opens
       // the 70–130% window, never this).
@@ -1899,6 +1910,7 @@ async function poCutTxPlan(tx,c0){
 }
 window.markCuttingDone=async function(fbKey){
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po)return;
+  if(poFlow2NotLive(po)){showToast(`${po.id} is not live yet: its cut is recorded through data entry, not here. Nothing was saved.`,true);return;}   // Phase 6: BEFORE any stock operation
   if(_poCutBusy[fbKey])return;   // second tap / second call while the first is still saving
   const bad0=poCutInputProblem(cutState.actualQty,cutState.pendingBundles);
   if(bad0){showToast(bad0+' Nothing was saved.',true);return;}
@@ -2114,6 +2126,7 @@ window.saveBundleDamage=function(bundleId,val,dest,poFbKey){
 
 window.bundlingOverride=async function(fbKey){
   if(!['owner','manager'].includes(session.role)){showToast('Not authorized.',true);return;}
+  {const p0=allPOs.find(p=>p.fbKey===fbKey);if(poFlow2NotLive(p0)){showToast(`${p0.id} is not live yet: use data entry, not this screen. Nothing was saved.`,true);return;}}   // Phase 6
   if(!confirm('Skip bundling stage and advance to stitching?'))return;
   try{
     await updateDoc(doc(db,'pos',fbKey),{currentStage:'stitching',[`stages.bundling.done`]:true,[`stages.bundling.doneAt`]:new Date().toISOString(),[`stages.bundling.doneBy`]:session.name+' (override)',[`stages.bundling.notes`]:'Skipped — no bundles'});
@@ -2124,6 +2137,7 @@ window.bundlingOverride=async function(fbKey){
 
 window.completeBundling=async function(fbKey){
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po)return;
+  {const p0=allPOs.find(p=>p.fbKey===fbKey);if(poFlow2NotLive(p0)){showToast(`${p0.id} is not live yet: use data entry, not this screen. Nothing was saved.`,true);return;}}   // Phase 6
   const bundles=currentBundles;
   const allBundled=bundles.every(b=>b.bundlingDone);
   if(!allBundled){showToast('Mark all bundles as bundled first.',true);return;}
@@ -2196,6 +2210,7 @@ window.markBundleStage=async function(bundleId,stage,doneField,doneAtField,doneL
 
 window.completeStage=async function(fbKey,stage,nextStage){
   const po=allPOs.find(p=>p.fbKey===fbKey);if(!po)return;
+  {const p0=allPOs.find(p=>p.fbKey===fbKey);if(poFlow2NotLive(p0)){showToast(`${p0.id} is not live yet: use data entry, not this screen. Nothing was saved.`,true);return;}}   // Phase 6
   const stageMeta=STAGES.find(s=>s.key===stage);
   const notes=prompt(`Complete "${stageMeta?.label}" for PO ${po.id}?\n\nNotes (optional):`);
   if(notes===null)return;

@@ -429,7 +429,7 @@ async function poeMakeLive(poId,o){
           if(Math.abs((x.weight||0)-r.weight)>POE_WEIGHT_EPS)throw _poeErr('weight','Roll '+r.rollCode+' now weighs '+x.weight+', not '+r.weight+' (it changed after the entry was typed). Open the entry, pick the roll again and save. Nothing was changed.',{rollCodes:[r.rollCode]});
         }
       }
-      const cp=await poCutTxPlan(tx,{fbKey:poId,po:{id:l2.id||poId},actual:plan.actual,pend:plan.pend,cutWt:plan.fabQty,cutRolls:String(plan.rollCodes.length),reuse:null,
+      const cp=await poCutTxPlan(tx,{fbKey:poId,po:{id:l2.id||poId},actual:plan.actual,pend:plan.pend,cutWt:plan.fabQty,cutRolls:String(plan.rollCodes.length),reuse:null,entry:true,
         extraPo:null,history:null,consumedFromInv:plan.consumed,fabricFail:null,nowMs:nowMs});
       if(cp.blocked)throw _poeErr(cp.blocked.state==='range'?'gate':(cp.blocked.state==='done'?'live':'blocked'),_poeBlockedText(cp.blocked,l2));
       return{plan:cp,live:l2};

@@ -411,7 +411,9 @@ function _porStageActions(po,key){
   const canUpdate=st.indexOf(key)>=0;
   const mgr=['owner','manager'].indexOf(_porRole())>=0;
   let a='';
-  if(canUpdate)a+='<button type="button" class="mark-done-btn por-act" onclick="window.openStageWork(\''+fb+'\',\''+key+'\')">Go to stage</button>';
+  const nl=typeof poFlow2NotLive==='function'&&poFlow2NotLive(po);
+  if(canUpdate&&nl&&typeof window.poeOpen==='function')a+='<button type="button" class="mark-done-btn por-act" onclick="window.poeOpen(\''+fb+'\')">Open data entry (PC)</button>';
+  else if(canUpdate&&!nl)a+='<button type="button" class="mark-done-btn por-act" onclick="window.openStageWork(\''+fb+'\',\''+key+'\')">Go to stage</button>';
   if(mgr&&!canUpdate)a+='<button type="button" class="btn-sm por-act" onclick="window.ownerAdvance(\''+fb+'\',\''+key+'\')">Force advance</button>';
   if(key==='cutting'&&typeof _poCutCanOverride==='function'&&_poCutCanOverride()&&!(po.stages&&po.stages.cutting&&po.stages.cutting.done))
     a+='<button type="button" class="btn-sm por-act" onclick="window.poCutOverride(\''+fb+'\')">'+(po.cutOverride&&po.cutOverride.by?'Cut variance approved ✓':'Approve cut variance')+'</button>';

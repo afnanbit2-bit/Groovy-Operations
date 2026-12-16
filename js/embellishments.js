@@ -4423,7 +4423,7 @@ function _renderMyWorkInner(){
             <span class="stage-badge" style="background:var(--soft);color:var(--text)">${STAGES.find(s=>s.key===p.currentStage)?.label||p.currentStage}</span></div>
           <div style="font-size:16px;font-weight:700;margin-bottom:3px">${p.name||'—'}</div>
           <div style="font-size:13px;color:var(--muted)">${p.qty||'?'} pcs · ${p.fabric||''}</div>
-          <button class="mark-done-btn" style="background:${p.currentStage==='cutting'||p.currentStage==='bundling'||p.currentStage==='stitching'||p.currentStage==='qc'?'var(--dark)':'var(--green)'}" onclick="window.openStageWork('${p.fbKey}','${p.currentStage}')">${stageLabel[p.currentStage]||'Mark Done'}</button>
+          <button class="mark-done-btn" style="background:${p.currentStage==='cutting'||p.currentStage==='bundling'||p.currentStage==='stitching'||p.currentStage==='qc'?'var(--dark)':'var(--green)'}" onclick="${typeof poFlow2NotLive==='function'&&poFlow2NotLive(p)&&typeof window.poeOpen==='function'?`window.poeOpen('${p.fbKey}')`:`window.openStageWork('${p.fbKey}','${p.currentStage}')`}">${typeof poFlow2NotLive==='function'&&poFlow2NotLive(p)?'Open data entry (PC)':(stageLabel[p.currentStage]||'Mark Done')}</button>
         </div>
       </div>
     </div>`).join('')||'<div class="empty">No orders in your queue right now.<br>You\'re all caught up!</div>'}`;

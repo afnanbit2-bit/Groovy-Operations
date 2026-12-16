@@ -2096,6 +2096,7 @@ window._fabRegSaveEdit=async function(gpId){
   const articleName=(document.getElementById('fed-article')?.value||'').trim();
   const articleCode=(document.getElementById('fed-code')?.value||'').trim();
   const cutMaster=_fabCutMasterValue('fed-cutmaster');
+  {const fr=await _fabPoIsFlow2Fresh(po);if(fr!==false){showToast(fr===true?'A fabric issue cannot be pointed at a flow:2 PO: its fabric is entered on the PO document. Nothing was saved.':'Could not check this PO on the server, so nothing was saved. Try again.',true);return;}}   // Phase 6
   const sizeBreakdown=_fabEditSizes
     .map(s=>({size:(s.size||'').trim(),bundles:_fabParseBundles(s.bundles)}))
     .filter(s=>s.size||s.bundles.length)
@@ -2382,6 +2383,21 @@ function _fabPoIsFlow2(po){
   const t=String(po==null?'':po).trim();if(!t)return false;
   const k=typeof phPoKey==='function'?phPoKey(t):null;
   return((typeof allPOs!=='undefined'&&allPOs)||[]).some(p=>p&&p.flow===2&&(String(p.id)===t||(k!==null&&phPoKey(p.id)===k)));
+}
+// Phase 6: the same question, asked of the SERVER when the page's PO list does not hold the PO (a second device made it a minute ago).
+// true = a flow:2 PO; false = not one (or no such PO); null = could not be read (the caller refuses: nothing may be written on a guess).
+async function _fabPoIsFlow2Fresh(po){
+  const t=String(po==null?'':po).trim();if(!t)return false;
+  if(_fabPoIsFlow2(t))return true;
+  const k=typeof phPoKey==='function'?phPoKey(t):null;
+  const mem=((typeof allPOs!=='undefined'&&allPOs)||[]).some(p=>p&&(String(p.id)===t||(k!==null&&phPoKey(p.id)===k)));
+  if(mem)return false;            // known and not flow:2 (flow never changes once a PO exists)
+  if(k===null)return false;       // not a PO number at all (free text): nothing to look up
+  try{
+    const sn=await getDoc(doc(db,'pos',k));
+    if(sn&&sn.metadata&&sn.metadata.fromCache===true)return null;
+    return !!(sn&&sn.exists()&&(sn.data()||{}).flow===2);
+  }catch(e){return null;}
 }
 function renderFabricIssueTab(){
   const stocks=allFabricInventory.filter(s=>(s.rolls||[]).some(r=>['in_stock','reserved'].includes(r.status||'in_stock')));
@@ -2825,6 +2841,7 @@ window.submitFabricIssue=async function(){
   const date=_fabToday();                                // auto date — the PKT day, never the UTC one
   if(!po){showToast('Enter or pick a PO (required).',true);return;}
   if(_fabPoIsFlow2(po)){showToast(_FAB_FLOW2_MSG,true);return;}   // flow:2: refused before any read or write; fabIssueCommit never runs from here
+  {const fr=await _fabPoIsFlow2Fresh(po);if(fr!==false){showToast(fr===true?_FAB_FLOW2_MSG:'Could not check this PO on the server, so nothing was issued. Check the connection and try again.',true);return;}}   // Phase 6: not only the page's copy
   if(!articleName){showToast('Enter the article name.',true);return;}
   if(!articleCode){showToast('Enter the article code.',true);return;}
   if(!_fabIssueRolls.length){showToast('Select at least one roll.',true);return;}

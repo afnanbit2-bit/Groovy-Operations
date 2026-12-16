@@ -122,7 +122,8 @@ async function checks(srcFile){
   return o;
 }
 const BREAKS=[
-  ['flow:2 "PO-7": refused with the message, NO commit, NO write (store byte-identical), fabIssueCommit never called',"if(_fabPoIsFlow2(po)){showToast(_FAB_FLOW2_MSG,true);return;}   // flow:2:","if(false){showToast(_FAB_FLOW2_MSG,true);return;}   // flow:2:"],
+  // Phase 6 added a second, server-side guard on the next line (js/fabric.js _fabPoIsFlow2Fresh); the break removes BOTH, or the second would cover the first.
+  ['flow:2 "PO-7": refused with the message, NO commit, NO write (store byte-identical), fabIssueCommit never called',"if(_fabPoIsFlow2(po)){showToast(_FAB_FLOW2_MSG,true);return;}   // flow:2: refused before any read or write; fabIssueCommit never runs from here\n  {const fr=await _fabPoIsFlow2Fresh(po);if(fr!==false){","if(false){showToast(_FAB_FLOW2_MSG,true);return;}\n  {const fr=false;if(fr!==false){"],
   ['flow:2 "7": refused with the message, NO commit, NO write (store byte-identical), fabIssueCommit never called',"(String(p.id)===t||(k!==null&&phPoKey(p.id)===k))","(String(p.id)===t)"],
   ['picker: the datalist offers the legacy POs and NOT a flow:2 PO (draft, in progress or live)',"p.poStatus!=='cancelled'&&p.flow!==2);","p.poStatus!=='cancelled');"],
   ['typing a flow:2 PO number says so at once and does not prefill the article',"if(_fabPoIsFlow2(po)){showToast(_FAB_FLOW2_MSG,true);return;}\n  const p=","const p="],
