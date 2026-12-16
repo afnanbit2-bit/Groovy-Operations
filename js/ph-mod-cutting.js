@@ -1109,10 +1109,10 @@ function _phkEntryRow(r,ctx,E){
 function phkEntrySection(ctx,o){
   const opt=o||{};
   const E=ctx&&ctx.el?ctx.el:phEl;
-  const sec=E('section','phk-sec phk-entry');sec.setAttribute('data-entry-section','1');
   const st=phkEntryState(ctx,false);
+  if(st.state==='unavailable')return null;   // the PO Queue module (the read) or po-flow.js is not loaded: the feature is absent, not "none waiting"
+  const sec=E('section','phk-sec phk-entry');sec.setAttribute('data-entry-section','1');
   sec.appendChild(E('h3','phk-sec-h',phI18nD('entry.title')));
-  if(st.state==='unavailable'){sec.appendChild(E('p','phk-muted',phI18nD('queue.no_pos_read')));return sec;}
   if(st.state==='loading'){const p=E('p','phk-muted',phI18nD('entry.loading'));p.setAttribute('role','status');sec.appendChild(p);return sec;}
   if(st.state==='error'&&!st.model){
     sec.classList.add('phk-entry-err');
@@ -1164,7 +1164,7 @@ function phkRenderTab(host,ctx){
   head.appendChild(row);
   head.appendChild(E('p','ph-blurb',today?phI18nD('cut.planned_for_line',{day:today}):phI18nD('cut.date_unreadable')));
   host.appendChild(head);
-  host.appendChild(phkEntrySection(ctx,{}));   // WP11: flow:2 POs waiting for data entry, above the planned jobs (shown even when the jobs read failed)
+  const _es=phkEntrySection(ctx,{});if(_es)host.appendChild(_es);   // WP11: flow:2 POs waiting for data entry, above the planned jobs (shown even when the jobs read failed)
   const jobs=ctx.get('jobs');
   if(!jobs||!jobs.ok){
     const card=E('section','ph-card ph-card-err');card.setAttribute('role','alert');

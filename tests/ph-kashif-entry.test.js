@@ -185,7 +185,7 @@ function checks(S){
     o['7 states: manager holds not read: a note says a hold would not show']=(()=>{T.ctx.__pos=FX;T.R("_phqPos={state:'ok',rows:__pos,at:Date.now(),err:null,truncated:false,stale:false}");T.R("phMarksState=function(){return{ok:false,failed:true,state:'error',text:'x',truncated:false};}");const d=T.dom.mk('div');T.ctx.__d=d;T.R('phkRenderTab(__d,__c)');return/Manager holds could not be read/.test(txt(d));})();
     const N=load(S,'uzaib');N.R("phqPosSnapshot=undefined");N.ctx.__c=ctxOf(N,'uzaib',false);
     const e=N.dom.mk('div');N.ctx.__e=e;N.R('phkRenderTab(__e,__c)');
-    o['7 states: without the queue module the section says the POs could not be read, never "none"']=/Waiting for data entry/.test(txt(e))&&!/No POs are waiting/.test(txt(e));
+    o['7 states: without the queue module (no read) the section is absent, never "none waiting"']=!/Waiting for data entry/.test(txt(e))&&!/No POs are waiting/.test(txt(e));
   }
   /* ── 8. Open ── */
   {
@@ -230,14 +230,14 @@ module.exports=async function(){
   brk('sort not overdue first','flow',"if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;","",['1 helper: overdue first']);
   brk('hold lost','flow',"onHold: !!hold, holdReason:","onHold: false, holdReason:",['1 helper: a held row carries']);
   brk('passes unread not flagged','flow',"passesUnread: st.repair === 'unread',","passesUnread: false,",['1 helper: passes not read']);
-  brk('Kashif Overview without the section','monitor',"if(typeof phkEntrySection==='function')host.appendChild(phkEntrySection(ctx,{limit:5}));","",['2 overview: he is told','2 overview: the rows are drawn','2 overview: every row has']);
-  brk('entry section after the jobs line','monitor',"if(typeof phkEntrySection==='function')host.appendChild(phkEntrySection(ctx,{limit:5}));\n  const jobs=ctx.get('jobs');\n  const card=E('section','ph-card phm-floor');","const jobs=ctx.get('jobs');\n  const card=E('section','ph-card phm-floor');",['2 overview: the entry section comes BEFORE']);
+  brk('Kashif Overview without the section','monitor',"if(typeof phkEntrySection==='function'){const es=phkEntrySection(ctx,{limit:5});if(es)host.appendChild(es);}","",['2 overview: he is told','2 overview: the rows are drawn','2 overview: every row has']);
+  brk('entry section after the jobs line','monitor',"if(typeof phkEntrySection==='function'){const es=phkEntrySection(ctx,{limit:5});if(es)host.appendChild(es);}\n  const jobs=ctx.get('jobs');\n  const card=E('section','ph-card phm-floor');","const jobs=ctx.get('jobs');\n  const card=E('section','ph-card phm-floor');",['2 overview: the entry section comes BEFORE']);
   brk('no row limit','cutting',"const lim=typeof opt.limit==='number'?opt.limit:n;","const lim=n;",['2 overview: more than five']);
   brk('phone button stays enabled','cutting',"if(!pc){b.setAttribute('disabled','');b.setAttribute('aria-disabled','true');}","",['3 phone: the button is disabled']);
   brk('phone note missing','cutting',"if(!pc)act.appendChild(E('p','phk-muted phk-entry-pc',phI18nD('entry.pc_only')));","",['3 phone: the button is disabled']);
   brk('a hold disables the button','cutting',"if(!pc){b.setAttribute('disabled','');","if(!pc||r.onHold){b.setAttribute('disabled','');",['4 cutting: a held row KEEPS']);
   brk('hold reason not shown','cutting',"li.appendChild(E('p','phk-entry-holdline',r.holdReason?phI18nD('entry.hold',{why:r.holdReason}):phI18nD('entry.hold_nowhy')));","",['4 cutting: a held row says']);
-  brk('section below the jobs','cutting',"host.appendChild(head);\n  host.appendChild(phkEntrySection(ctx,{}));","host.appendChild(head);",["4 cutting: the 'Waiting for data entry' section is above",'4 cutting: the four waiting POs','4 cutting: a manager reads','4 cutting: a worker account','4 cutting: the section is drawn even']);
+  brk('section below the jobs','cutting',"host.appendChild(head);\n  const _es=phkEntrySection(ctx,{});if(_es)host.appendChild(_es);","host.appendChild(head);",["4 cutting: the 'Waiting for data entry' section is above",'4 cutting: the four waiting POs','4 cutting: a manager reads','4 cutting: a worker account','4 cutting: the section is drawn even']);
   brk('old badge wording back','i18n',"A('cut.blurb_floor','Data entry (PC), roll check and Mark complete'","A('cut.blurb_floor','Roll check and Mark complete only'",['4 cutting: the old badge wording']);
   brk('manager gets a second read','monitor',"const ec=phkEntryCompact(ctx,_phmPos.rows);","const ec=phkEntryCompact(ctx);",['5 manager overview: it used the Overview','5 manager overview: one compact line']);
   brk('manager line has Open buttons','cutting',"  box.appendChild(_phkBtn('ph-btn phk-btn',phI18nD('entry.open_queue')","  box.appendChild(_phkBtn('ph-btn phk-btn phk-entry-open',phI18nD('entry.open_queue')",['5 manager overview: it is read-only']);

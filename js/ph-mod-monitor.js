@@ -1074,7 +1074,7 @@ function _phmFloorOverview(host,ctx){
     host.appendChild(c);
   }
   // WP11: the flow:2 POs waiting for data entry come first (he enters their data); today's cutting jobs are the line below
-  if(typeof phkEntrySection==='function')host.appendChild(phkEntrySection(ctx,{limit:5}));
+  if(typeof phkEntrySection==='function'){const es=phkEntrySection(ctx,{limit:5});if(es)host.appendChild(es);}
   const jobs=ctx.get('jobs');
   const card=E('section','ph-card phm-floor');
   if(!jobs||!jobs.ok){
