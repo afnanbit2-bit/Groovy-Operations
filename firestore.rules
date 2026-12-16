@@ -1368,6 +1368,73 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
+    // ── leave_requests/{auto id} (Leave management, Dec 2026, js/hrm-leave.js) ──
+    // One document per leave request. Entered and decided by afnan, ammar, mustafa (isHrmExcuser(), by EMAIL, never by role); one approver is enough, and nobody can
+    // approve their OWN request (the employee's username, stored on the request AND read from the employees document, must differ from the approver).
+    // CREATE: a fixed shape with status 'pending', rev 1, no decision yet and an empty history; `days` must equal dates.size() (or 0.5 for a half day, which is one day);
+    // dates = the counted days (the app drops Sundays and public holidays), at most 60. UPDATE: only status, decidedBy, decidedByName, decidedAt, note, rev and edits
+    // may change; the move must be pending -> approved | rejected | cancelled or approved -> cancelled (rejected and cancelled are final); the OLD decision state is
+    // appended to `edits` (never rewritten), rev goes up by 1, and a reject or cancel needs a note of 10 to 300 characters. Nothing is deleted by the app: only an owner can.
+    // READ: owners, managers and QA; and a worker reads their OWN requests (employeeUsername + '@groovy.op' == their email), so their own widget can tell a leave day from an absence.
+    // The app builds every write (hleaveBuild / hleaveDecideBuild); tests/hrm-leave.test.js holds the lists here equal to the JS.
+    function hleaveCommonOk(d) {
+      return d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+        && d.employeeName is string && d.employeeName.size() <= 80
+        && d.employeeUsername is string && d.employeeUsername.size() <= 64
+        && d.type in ['annual','casual','sick','unpaid']
+        && phIsDayStr(d.from) && phIsDayStr(d.to) && d.from <= d.to
+        && d.halfDay is bool && (!d.halfDay || d.from == d.to)
+        && d.dates is list && d.dates.size() >= 1 && d.dates.size() <= 60
+        && d.dates[0] >= d.from && d.dates[d.dates.size() - 1] <= d.to
+        && d.days is number && d.days == (d.halfDay ? 0.5 : d.dates.size())
+        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
+        && d.requestedBy is string && d.requestedBy.size() >= 1 && d.requestedBy.size() <= 64
+        && d.requestedByName is string && d.requestedByName.size() <= 60
+        && d.onBehalf is bool
+        && d.createdAt is number
+        && d.status in ['pending','approved','rejected','cancelled']
+        && d.decidedBy is string && d.decidedByName is string && d.decidedByName.size() <= 60
+        && d.decidedAt is number
+        && d.note is string && d.note.size() <= 300
+        && d.rev is number && d.edits is list;
+    }
+    function hleaveCreateOk(d) {
+      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+        && hleaveCommonOk(d)
+        && phBy(d.requestedBy)
+        && d.status == 'pending'
+        && d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
+        && d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.note == ''
+        && d.rev == 1 && d.edits.size() == 0;
+    }
+    function hleaveUpdateOk(d, r) {
+      let n = r.edits.size();
+      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+        && d.diff(r).affectedKeys().hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+        && hleaveCommonOk(d)
+        && ((r.status == 'pending' && d.status in ['approved','rejected','cancelled']) || (r.status == 'approved' && d.status == 'cancelled'))
+        && phBy(d.decidedBy)
+        && d.decidedAt > 0 && math.abs(d.decidedAt - request.time.toMillis()) <= 300000
+        && (d.status == 'approved' || (d.note.size() >= 10 && !d.note.matches(' +')))
+        && (d.status != 'approved' || (d.decidedBy != d.employeeUsername
+            && d.decidedBy != get(/databases/$(database)/documents/employees/$(d.employeeId)).data.get('username', '')))
+        && d.rev == r.rev + 1
+        && n <= 4
+        && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
+        && d.edits[n].keys().hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev'])
+        && d.edits[n].status == r.status && d.edits[n].decidedBy == r.decidedBy && d.edits[n].decidedByName == r.decidedByName
+        && d.edits[n].decidedAt == r.decidedAt && d.edits[n].note == r.note && d.edits[n].rev == r.rev;
+    }
+    match /leave_requests/{id} {
+      allow read:   if isQaRead() || isOM()
+                    || (signedIn() && resource.data.get('employeeUsername', '') != '' && (resource.data.employeeUsername + '@groovy.op') == userEmail());
+      allow create: if isHrmExcuser() && hleaveCreateOk(request.resource.data);
+      allow update: if isHrmExcuser() && hleaveUpdateOk(request.resource.data, resource.data);
+      allow delete: if isOwner();
+    }
+
     // Notifications: any signed-in user reads (so workers see their
     // own and dismiss them). Writes any signed-in (notifications are
     // produced by many flows; integrity is enforced by the app).

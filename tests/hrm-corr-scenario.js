@@ -80,6 +80,7 @@ function mkApp(o){
   seed['hrm_policies/main']=clone(policies)||{};
   (o.excuses||[]).forEach(x=>{seed['attendance_excuses/'+SH.hshiftExcuseId(x.employeeId,x.date,x.kind)]=Object.assign({reason:'machine_fault',by:'mustafa',byName:'Manager One',at:1,employeeName:'x'},x);});
   (o.corrections||[]).forEach(c=>{seed['attendance_corrections/'+c.employeeId+'_'+c.date]=clone(c);});
+  (o.leaveRequests||[]).forEach((r,i)=>{seed['leave_requests/'+(r._id||('lv'+i))]=clone(r);});
   (o.approvals||[]).forEach(a=>{seed['overtime_approvals/'+a.employeeId+'_'+a.date]=clone(a);});
   (o.payslips||[]).forEach((p,i)=>{seed['payslips/'+(p._id||('ps'+i))]=clone(p);});
   const db=makeDb(seed,{allow:o.allow});
@@ -94,7 +95,7 @@ function mkApp(o){
     liveAttendanceData:{},dailyAttendanceData:{},_attDayUnsub:null,_attLiveUnsub:null,_attMonthSummary:null,attendanceTab:'daily',
     _icon:()=>'',auth:{currentUser:null},attendanceDate:o.attendanceDate||'2026-12-08',attendanceMonth:'2026-12'
   },o.globals||{});
-  const files=['js/hrm.js','js/hrm-shifts.js','js/payroll-core.js'].concat(o.individual?['js/payroll-individual.js']:[]).concat(o.corr?['js/hrm-corrections.js']:[]).concat(o.overtimeUi?['js/hrm-overtime.js']:[]);
+  const files=['js/hrm.js','js/hrm-shifts.js','js/payroll-core.js'].concat(o.individual?['js/payroll-individual.js']:[]).concat(o.corr||o.leave?['js/hrm-corrections.js']:[]).concat(o.leave?['js/hrm-leave.js']:[]).concat(o.overtimeUi?['js/hrm-overtime.js']:[]);
   const app=loadApp({files,session:o.session||OWNER,currentPage:o.page||'attendance',globals});
   return{app,db,rt,F:app.ctx,toasts:app.state.toasts};
 }
