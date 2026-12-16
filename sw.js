@@ -117,6 +117,7 @@ const PRECACHE_URLS = [
   '/js/po-flow-create.js',
   '/js/ph-mod-classic.js',
   '/js/ph-mod-afloat.js',
+  '/js/qc-dept.js',
   '/js/project-denim.js',
   '/js/warehouse-returns.js',
   '/assets/icons/icon-192.png',
