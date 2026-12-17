@@ -64,8 +64,8 @@ function _phI18nAdd(k,en,ur,review){PH_I18N_STR[k]=review?{en:en,ur:ur,review:tr
   A('shell.could_not_read_many','Could not read {n} collections','{n} کلیکشنز نہیں پڑھ سکے');
   A('shell.not_shown_as_zero','Nothing below is shown as zero for a collection that failed: it reads "not loaded".','جو کلیکشن ناکام ہوئی اس کا کوئی نمبر زیرو نہیں دکھایا جاتا: وہاں "لوڈ نہیں ہوا" لکھا ہے۔');
   A('shell.no_access','No access','رسائی نہیں');
-  A('shell.no_access_msg','Production Ops is for Afnan, Ammar, Mustafa and Uzaib.','پروڈکشن آپس صرف عفنان، عمار، مصطفیٰ اور عزیب کے لیے ہے۔',true);
-  A('shell.restricted','Production Ops is restricted to Afnan, Ammar, Mustafa and Uzaib.','پروڈکشن آپس صرف عفنان، عمار، مصطفیٰ اور عزیب کے لیے ہے۔',true);
+  A('shell.no_access_msg','Production Ops is for Afnan, Ammar, Mustafa and Kashif.','پروڈکشن آپس صرف عفنان، عمار، مصطفیٰ اور کاشف کے لیے ہے۔',true);
+  A('shell.restricted','Production Ops is restricted to Afnan, Ammar, Mustafa and Kashif.','پروڈکشن آپس صرف عفنان، عمار، مصطفیٰ اور کاشف کے لیے ہے۔',true);
   A('shell.no_tabs','No tabs','کوئی ٹیب نہیں');
   A('shell.no_tabs_msg','Your account has no Production Ops tabs.','آپ کے اکاؤنٹ پر پروڈکشن آپس کا کوئی ٹیب نہیں۔');
   A('shell.tab_failed','This tab could not be drawn','یہ ٹیب کھل نہیں سکا');

@@ -194,6 +194,9 @@ async function loadProfiles(force){
   try{
     const snap=await getDocs(collection(db,'user_profiles'));
     userProfiles=snap.docs.map(d=>Object.assign({uid:d.id},d.data()));
+    // Dec 2026: login `uzaib` is now Kashif. A profile still saved as "Uzaib" shows the account's current name until
+    // netlify/functions/admin-rename-display.js has rewritten it (display only; nothing is written back from here).
+    userProfiles.forEach(p=>{if(p.username==='uzaib'&&p.displayName==='Uzaib'){const d=(typeof USER_DEFS!=='undefined'&&USER_DEFS.find(x=>x.u==='uzaib'));if(d&&d.name)p.displayName=d.name;}});
     profilesLoaded=true;
   }catch(e){
     _profileLoadErr=e&&e.message?e.message:String(e);
