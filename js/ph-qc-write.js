@@ -136,7 +136,31 @@ function _phQcwStageOk(po){
    note}. opts {expectedRev (0 = no reconciliation yet; required), now, actor, rand}. The lot is checked against the locked cut
    (js/ph-core.js phQcLotProblem: a size not cut, a fraction, nothing entered, or beyond cut + allowance per size and in total are
    refused) BEFORE any read when this device holds the PO, its reconciliation and its lots, and again inside the transaction. */
+/* QC M0 (17 Dec 2026): receiving AUTO-MERGES. The lot id is fixed ONCE per call (opts.now + opts.rand; the QC Department keeps them
+   fixed per form open), the transaction answers "already saved" when a lot with that id exists (a double press or a retry never counts
+   twice), and when the only conflict is that the PO's reconciliation moved meanwhile (another person's lot, a void) the writer retries
+   itself with the live revision, up to 3 times, re-checking the lot against the live numbers each time. opts.autoMerge===false keeps the
+   old one-shot behaviour (a stale revision is refused). Closed / reopened-by-someone-else / over-the-allowance refusals are never retried. */
+async function _phQcwLiveRev(poId){
+  try{
+    const s=await getDoc(doc(db,'po_qc_recon',poId));
+    if(s&&s.metadata&&s.metadata.fromCache===true)return null;
+    const r=_phQcwRecon(s);return r&&typeof r.rev==='number'?r.rev:0;
+  }catch(e){return null;}
+}
 async function phQcAddLot(poId,input,opts){
+  const o0=opts||{};
+  const fixed=Object.assign({},o0,{now:_phNowOf(o0),rand:o0.rand||_phRand(4,'0123456789abcdefghijklmnopqrstuvwxyz')});
+  let res=await _phQcwAddLotOnce(poId,input,fixed);
+  for(let n=0;n<3&&!res.ok&&res.code==='stale'&&o0.autoMerge!==false;n++){
+    const rev=await _phQcwLiveRev(poId);
+    if(rev===null)break;
+    fixed.expectedRev=rev;
+    res=await _phQcwAddLotOnce(poId,input,fixed);
+  }
+  return res;
+}
+async function _phQcwAddLotOnce(poId,input,opts){
   const o=opts||{},a=_phActor(o),inp=_phIsObj(input)?input:{};
   const no=_phQcwNeedOps(a.u);if(no)return no;
   if(!PH_PO_ID_RE.test(String(poId)))return _phFail('invalid','Not a PO id: '+poId);
@@ -177,6 +201,9 @@ async function phQcAddLot(poId,input,opts){
         if(!ps||!ps.exists())throw _phRefuse('missing','PO '+poId+' does not exist.');
         const po=ps.data()||{};
         const r=_phQcwRecon(await tx.get(rref));
+        // QC M0: a lot with THIS id already exists (a double press, or a retry of a save that did commit): answer "already saved", write nothing
+        const fixedId=phQcLotId(poId,now,o.rand);
+        if(fixedId){const ex=await tx.get(doc(db,'po_qc_lots',fixedId));if(ex&&typeof ex.exists==='function'&&ex.exists()){out={already:true,lotId:fixedId,lot:ex.data()||{},rev:r&&typeof r.rev==='number'?r.rev:0,recon:r};return;}}
         if(r){
           if(r.status==='closed')throw _phRefuse('refused','The QC reconciliation of '+poId+' is closed. An owner can reopen it.');
           if(!_phQcwOpenStatus(r))throw _phRefuse('refused','The QC reconciliation of '+poId+' is '+r.status+'.');
@@ -222,6 +249,7 @@ async function phQcAddLot(poId,input,opts){
         tx.set(doc(db,'pos',poId,'history',h.id),h.data);
         out={recon:rec,lot:lot,receipts:receipts,ppatch:ppatch,historyId:h.id,locked:!r};
       });
+      if(out.already)return{ok:true,already:true,id:poId,lotId:out.lotId,seq:out.lot.seq,total:out.lot.total,rev:out.rev,locked:false,recon:out.recon,lot:out.lot};
       _phPatchLocal('recon',poId,out.recon);
       _phQcwPatchLots([out.lot]);
       _phQcwPatchPo(poId,out.ppatch);
@@ -232,6 +260,22 @@ async function phQcAddLot(poId,input,opts){
   }catch(e){return _phFromError(e);}
 }
 
+// QC M0: what a lot void would leave behind. The void appends negative receipts, so per size the received total drops by the lot's
+// pieces; if QC has already sorted (dispositioned) or transferred more than that, the books would hold a negative stock the screens
+// hide. -> '' or a sentence naming the size, the live figures and what to undo first.
+function _phQcwVoidDownstream(po,lotSizes){
+  const recv={},sorted={},moved={},INIT=['passed','rafu','washing','alteration','bstock'];
+  (Array.isArray(po.packingReceipts)?po.packingReceipts:[]).forEach(function(e){if(e&&e.size)recv[e.size]=(recv[e.size]||0)+(Number(e.qty)||0);});
+  (Array.isArray(po.qcDispositions)?po.qcDispositions:[]).forEach(function(e){if(e&&e.size&&INIT.indexOf(e.kind)>-1)sorted[e.size]=(sorted[e.size]||0)+(Number(e.qty)||0);});
+  (Array.isArray(po.stockTransfers)?po.stockTransfers:[]).forEach(function(e){if(e&&e.size)moved[e.size]=(moved[e.size]||0)+(Number(e.qty)||0);});
+  const keys=Object.keys(lotSizes||{});
+  for(let i=0;i<keys.length;i++){
+    const k=keys[i],after=(recv[k]||0)-(Number(lotSizes[k])||0);
+    if((sorted[k]||0)>0&&after<sorted[k])return'QC has already sorted '+(sorted[k]||0)+' pcs of size '+k+'; voiding this lot would leave only '+after+' received. Void or undo those entries first (a manager can override with a reason).';
+    if((moved[k]||0)>0&&after<moved[k])return(moved[k]||0)+' pcs of size '+k+' are already on a stock transfer; voiding this lot would leave only '+after+' received. Undo the transfer first (a manager can override with a reason).';
+  }
+  return'';
+}
 /* Void a lot (it stays listed, struck through, with the reason). A manager any time; Faizan his OWN lot within 24 hours.
    reason: at least 3 characters. opts {expectedRev (optional: the reconciliation revision), now, actor}. Refused on a closed
    reconciliation (an owner reopens it first). */
@@ -267,7 +311,18 @@ async function phQcVoidLot(lotId,reason,opts){
         const ps=await tx.get(pref);
         if(!ps||!ps.exists())throw _phRefuse('missing','PO '+poId+' does not exist.');
         const po=ps.data()||{};
-        const h=phBuildHistoryRow({type:'qc_lot_voided',from:r.status,to:r.status,reason:why,data:{lotId:lotId,seq:L.seq,total:L.total,sizes:_phIsObj(L.sizes)?L.sizes:{}}},ctx);
+        // QC M0: never take received below what QC has already sorted or transferred (the screens clamp a negative to 0 and hide it)
+        let overridden=false;
+        if(L.src!=='legacy'&&_phIsObj(L.sizes)){
+          const dp=_phQcwVoidDownstream(po,L.sizes);
+          if(dp){
+            if(o.override===true&&phCanManage(a.u)&&why.length>=PHQC_REASON_MIN)overridden=true;
+            else throw _phRefuse('refused',dp);
+          }
+        }
+        const hdata={lotId:lotId,seq:L.seq,total:L.total,sizes:_phIsObj(L.sizes)?L.sizes:{}};
+        if(overridden)hdata.override=true;
+        const h=phBuildHistoryRow({type:'qc_lot_voided',from:r.status,to:r.status,reason:why,data:hdata},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
         const lpatch={status:'void',voidedAt:now,voidedBy:a.u,voidReason:why};
         const rpatch={voidCount:(typeof r.voidCount==='number'?r.voidCount:0)+1,rev:r.rev+1,updatedAt:now,updatedBy:a.u,updatedByName:_phStr(a.name||a.u,60)};
