@@ -3,7 +3,7 @@
   # The main app has no build step. This builds ONLY the HRM portal (hrm-portal/, Vue + Vite) into ./hrm/, which
   # is served at /hrm/ (see the /hrm/* redirect below). node_modules is removed afterwards so the install is not
   # published with the site (publish is the repo root). A failing portal build fails the deploy on purpose: a
-  # silently missing /hrm/ would fall through to the main app's catch-all. Node stays at 18 (see NODE_VERSION).
+  # silently missing /hrm/ would fall through to the main app's catch-all. Runs on Node 20 (NODE_VERSION below).
   command = "cd hrm-portal && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"
 
 # Global — every context (production, deploy previews, branch deploys) builds
@@ -11,7 +11,7 @@
 # and with smart secret detection on, which flags the public Firebase web API
 # key that index.html is required to ship in the clear.
 [build.environment]
-  NODE_VERSION = "18"
+  NODE_VERSION = "20"
   SECRETS_SCAN_SMART_DETECTION_ENABLED = "false"
 
 [functions]

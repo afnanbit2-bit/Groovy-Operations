@@ -7,7 +7,7 @@ been ported, nothing reads employees or payslips.
 
 ## Run
 
-Needs Node 20+ locally (Vitest and jsdom). Netlify builds on Node 18 today, see "Deploy" below.
+Needs Node 20+ (Vitest and jsdom). Netlify builds the site on Node 20 (`NODE_VERSION = "20"`), see "Deploy" below.
 
 ```bash
 cd hrm-portal
@@ -71,9 +71,9 @@ their own documents (plan section 24): a rejected broad query fails outright.
 The build writes `../hrm/` (`/hrm/` is in `.gitignore`); `node_modules` is removed afterwards so the install is not
 published. A `/hrm/*` rewrite to `/hrm/index.html` sits above the main app's `/*` catch-all. `/hrm/index.html` is
 `must-revalidate`; `/hrm/assets/*` (hashed) is `immutable`. `sw.js` ignores `/hrm/` completely and does not precache
-the portal. Node: frappe-ui declares `>=20.19`; the portal build was run on Node 18.20.8 and succeeds with npm
-`EBADENGINE` warnings (mostly from dev-only packages), so `NODE_VERSION` was left at 18. Moving the site to 20 is a
-separate, site-wide decision (it also changes the functions runtime).
+the portal. Node: the site builds on Node 20 (`NODE_VERSION = "20"` in `netlify.toml`, its own commit so it can be reverted
+alone). It also sets the runtime of the Netlify functions; the functions were load-tested and bundled under Node 20
+(`tests/netlify-node20.test.js`). frappe-ui declares `>=20.19`; Netlify resolves "20" to the newest 20.x.
 
 **Revert:** revert the PR, or remove the `command` line from `[build]` and the `/hrm` redirect and headers in
 `netlify.toml`. The main app does not depend on any of it.
