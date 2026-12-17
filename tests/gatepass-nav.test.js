@@ -9,11 +9,11 @@ const LS={getItem:()=>null,setItem(){},removeItem(){}};
 const loadApp=o=>harness.loadApp(Object.assign({},o,{globals:Object.assign({localStorage:LS},(o&&o.globals)||{})}));
 const J=v=>JSON.stringify(v);
 const FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js'];   // the last three decide Umair's phone bar (Purchases + More)
-const EXCEPT=['claude'];   // QA harness
+const EXCEPT=[];   // 17 Dec 2026: the QA harness sees every page now, Gate Pass included
 
 function boot(u){
   const b=loadApp({files:FILES,currentPage:'dashboard'});
-  b.run('session='+J(Object.assign({uid:'u-'+u.u},u)));
+  b.run('session=_gvSessionFrom('+J(u)+',"u-'+u.u+'")');
   b.run('buildNav()');
   return b;
 }

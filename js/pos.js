@@ -92,7 +92,7 @@ async function loadData(){
     const why=_posIsPermission(hard[0].err)
       ?'permission denied — check the firestore.rules block for '+(hard.length===1?'that collection':'those collections')+' and that the published rules match the repo'
       :((hard[0].err&&hard[0].err.message)||'unknown error');
-    showToast('Could not load: '+names+' ('+why+')',true);
+    if(!(typeof isQaSession==='function'&&isQaSession()))showToast('Could not load: '+names+' ('+why+')',true);   // the QA harness is refused some collections by design
     console.warn('[loadData] gave up on:',names,hard.map(f=>f.err));
   }
 }

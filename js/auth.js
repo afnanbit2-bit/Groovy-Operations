@@ -86,7 +86,17 @@ function isDesigner(){ return !!(session && session.role===DESIGNER_ROLE); }
 // people, never notifying a real person from it) is js/theboard.js.
 const QA_ROLE='qa';
 const QA_PAGES=['boards','boards-all','board-canvas'];
-function isQaSession(){ return !!(typeof session!=='undefined' && session && session.role===QA_ROLE); }
+// 17 Dec 2026 (Ammar approved): the harness may SEE every page, with every write refused. Its session is
+// owner-STYLED (role 'owner', so owner-gated navigation and pages render) and carries qa:true, which is what
+// identifies it. isQaSession() is the ONE test for "this is the harness"; never test role==='qa' (a session never
+// has it any more) and never test role==='owner' to mean a person. The writes are refused by firestore.rules (the
+// real fence) and, as a convenience, by _gvInstallQaWriteGuard (js/shared.js).
+function _gvSessionFrom(def,uid){
+  const s={...def,uid};
+  if(s.role===QA_ROLE){s.qa=true;s.role='owner';s.canPO=true;s.canFabric=true;s.stages=null;}
+  return s;
+}
+function isQaSession(){ return !!(typeof session!=='undefined' && session && (session.qa===true || session.role===QA_ROLE)); }
 
 // == The Board (Sept 2026) ==
 // Audience by USERNAME here, mirrored BY EMAIL in firestore.rules
@@ -156,7 +166,7 @@ window.doLogin=async function(){
       try{await setPersistence(auth,keep?browserLocalPersistence:browserSessionPersistence);}catch(_){}
     }
     const cred=await signInWithEmailAndPassword(auth,def.email,p);
-    session={...def,uid:cred.user.uid};
+    session=_gvSessionFrom(def,cred.user.uid);
     window._loginFailCount=0;
     _authStore('groovy-keep-signed-in',keep?'1':'0');
     if(keep)_authStore('groovy_remembered_user',u);
@@ -396,7 +406,8 @@ async function startApp(){
   // Show the bug-report FAB for every signed-in user -- except the QA
   // harness, which the rules refuse bug_reports: a button that can only
   // fail is not one to hand it.
-  const qa=session.role===QA_ROLE;
+  const qa=isQaSession();
+  if(qa&&typeof _gvInstallQaWriteGuard==='function')_gvInstallQaWriteGuard();   // before anything below can write
   const bugFab=document.getElementById('bug-report-fab');
   if(bugFab)bugFab.style.display=qa?'none':'flex';
   // Background-load bug reports so the dashboard widget can populate
@@ -424,10 +435,11 @@ async function startApp(){
     // Creator & Content Operations Lead — The Sales Team ▸ Marketing and a
     // view-only Inventory Intel. No PO data is needed, so none is loaded.
     showPage(boardHome||'mkt-creators');
-  }else if(session.role===QA_ROLE){
-    // The QA harness: the Board is all it has. loadData() is NOT called --
-    // it reads POs, gate passes and bundles, which the rules refuse this
-    // account, and the refusal would be a toast on every sign-in.
+  }else if(qa){
+    // The QA harness (17 Dec 2026): it loads like an owner so every page has data to show, but it still LANDS
+    // on the Board. Reads the rules refuse (a collection with no isQaRead) are not toasted (see loadData);
+    // every write is refused by the rules and by _gvInstallQaWriteGuard.
+    loadData();
     showPage(boardHome||'tb-dash');
   }else if(session.role==='packing'){
     // Packing account (Faizan) — receives finished pieces against POs.
@@ -1099,7 +1111,7 @@ window.loginWithFingerprint=async function(pick,opts){
     const email=String((c.user&&c.user.email)||res.email||'').toLowerCase();
     const def=USER_DEFS.find(x=>String(x.email||'').toLowerCase()===email);
     if(!def){await signOut(auth);throw new Error('this account is not set up in Groovy Ops');}
-    session={...def,uid:c.user.uid};
+    session=_gvSessionFrom(def,c.user.uid);
     _authStore('groovy-keep-signed-in','1');_authStore('groovy_remembered_user',def.u);
     window._loginRememberAccount(def.u,def.name);
     loginInProgress=false;
