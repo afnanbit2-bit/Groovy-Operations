@@ -81,8 +81,8 @@ if('serviceWorker' in navigator){
         <button type="submit" class="btn-login" id="login-btn"><span id="login-btn-label">Sign in</span><svg class="login-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
         <div class="au-links">
           <button type="button" class="au-lnk" onclick="window.loginForgot()">Forgot password?</button>
-          <button type="button" class="au-lnk" onclick="window.authShowScreen('signup')">I am new. Create my account</button>
-          <button type="button" class="au-lnk" onclick="window.authShowScreen('activate')">I have a code from HR</button>
+          <button type="button" class="au-lnk" id="au-lnk-signup" hidden onclick="window.authShowScreen('signup')">I am new. Create my account</button>
+          <button type="button" class="au-lnk" id="au-lnk-activate" hidden onclick="window.authShowScreen('activate')">I have a code from HR</button>
         </div>
         <p class="au-tag"><span>People.</span> <span>Products.</span> <span class="au-dim">Progress.</span></p>
       </form>
@@ -93,7 +93,12 @@ if('serviceWorker' in navigator){
   <section class="au-screen au-cardscr" id="au-signup" aria-label="Request an account" hidden>
     <div class="au-card">
       <img class="au-tile" src="assets/auth-tile-192.png" alt="" width="96" height="96" draggable="false">
-      <form class="au-form" id="au-signup-form" novalidate autocomplete="off" onsubmit="event.preventDefault();window.authSubmitSignup()">
+      <div class="au-form au-closedbox" id="au-su-closed">
+        <h1 class="au-h1">Sign-up is not open yet<span class="au-dot">.</span></h1>
+        <p class="au-sub">Sign-up is not open yet. Ask HR.</p>
+        <p class="au-centerline"><button type="button" class="au-lnk" onclick="window.authShowScreen('signin')">Back to sign in</button></p>
+      </div>
+      <form class="au-form" id="au-signup-form" hidden novalidate autocomplete="off" onsubmit="event.preventDefault();window.authSubmitSignup()">
         <h1 class="au-h1">Request your account<span class="au-dot">.</span></h1>
         <p class="au-sub">Tell us who you are so we can check your details.</p>
         <div class="au-fld"><label class="login-field-label" for="au-su-name">Full name</label><div class="login-input"><svg class="login-ico" aria-hidden="true"><use href="#au-i-user"/></svg><input id="au-su-name" name="name" type="text" placeholder="Enter your name here" autocomplete="name" maxlength="80"></div></div>
@@ -116,7 +121,12 @@ if('serviceWorker' in navigator){
   <section class="au-screen au-cardscr" id="au-activate" aria-label="Activate account" hidden>
     <div class="au-card">
       <img class="au-tile" src="assets/auth-tile-192.png" alt="" width="96" height="96" draggable="false">
-      <form class="au-form" id="au-act-form" novalidate autocomplete="off" onsubmit="event.preventDefault();window.authSubmitActivate()">
+      <div class="au-form au-closedbox" id="au-act-closed">
+        <h1 class="au-h1">Sign-up is not open yet<span class="au-dot">.</span></h1>
+        <p class="au-sub">Sign-up is not open yet. Ask HR.</p>
+        <p class="au-centerline"><button type="button" class="au-lnk" onclick="window.authShowScreen('signin')">Back to sign in</button></p>
+      </div>
+      <form class="au-form" id="au-act-form" hidden novalidate autocomplete="off" onsubmit="event.preventDefault();window.authSubmitActivate()">
         <h1 class="au-h1">Activate your account<span class="au-dot">.</span></h1>
         <p class="au-sub">Use the code HR gave you, then choose a password.</p>
         <div class="au-fld"><label class="login-field-label" for="au-act-code">Enter the code from HR</label><div class="login-input"><svg class="login-ico" aria-hidden="true"><use href="#au-i-key"/></svg><input id="au-act-code" name="code" type="text" inputmode="text" placeholder="HR-4821-7Q" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="au-act-codeh" oninput="window.authCodeInput(this)"></div><p class="au-help" id="au-act-codeh">Enter the code HR gave you, like HR-4821-7Q.</p></div>

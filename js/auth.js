@@ -1068,6 +1068,30 @@ function authPwEval(p,serverBad){
 }
 // AUTH-PURE END
 function _authEl(id){return document.getElementById(id);}
+// AUTH-GATE START (extracted by tests/signup-ui.test.js: needs only _authEl and a fetch function)
+// The sign-up switch, page side. The server (SIGNUP_ENABLED) is the authority and refuses with 503 while off;
+// this only decides what to show. Everything starts CLOSED: the two links and both forms are `hidden` in the markup,
+// and stay that way on any failure (network, non-200, malformed JSON, open not exactly true).
+let _authSignupOpen=false;
+function authSignupOpenFrom(status,body){return status===200&&!!body&&body.open===true;}
+async function authSignupFetchOpen(fetchFn){
+  try{
+    const r=await fetchFn('/.netlify/functions/signup-status',{cache:'no-store'});
+    let j=null;try{j=await r.json();}catch(_){}
+    return authSignupOpenFrom(r.status,j);
+  }catch(_){return false;}
+}
+function authSignupPaint(){
+  const open=_authSignupOpen;
+  ['au-lnk-signup','au-lnk-activate'].forEach(id=>{const e=_authEl(id);if(e)e.hidden=!open;});
+  [['au-signup-form','au-su-closed'],['au-act-form','au-act-closed']].forEach(p=>{
+    const f=_authEl(p[0]),c=_authEl(p[1]);
+    if(f)f.hidden=!open;
+    if(c)c.hidden=open;
+  });
+}
+async function authSignupRefresh(fetchFn){_authSignupOpen=await authSignupFetchOpen(fetchFn);authSignupPaint();return _authSignupOpen;}
+// AUTH-GATE END
 function _authReduced(){try{return!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch(_){return false;}}
 function _authHint(id,text){
   const h=_authEl(id);if(!h)return;
@@ -1790,3 +1814,10 @@ async function _lockMaybeOffer(force){
 // ══════════════════════════════════════════
 // STORE — RENDER FUNCTIONS
 // ══════════════════════════════════════════
+
+// Sign-up switch: ask the server once at load; a direct #signup / #activate lands on the "not open yet" note until it says open.
+(function(){
+  if(typeof document==='undefined'||typeof fetch!=='function')return;
+  try{const h=String(location.hash||'');if(h==='#signup'||h==='#activate')window.authShowScreen(h.slice(1));}catch(_){}
+  authSignupRefresh(fetch.bind(window));
+})();

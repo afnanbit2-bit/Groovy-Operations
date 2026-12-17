@@ -25,6 +25,7 @@ const RECEIVED = { ok: true, status: 'received' };
 
 exports.handler = async function (event) {
   if (event.httpMethod !== 'POST') return srv.json(405, { ok: false, error: 'POST only' });
+  if (!srv.signupEnabled()) return srv.closed();   // the switch: off unless SIGNUP_ENABLED=1
   const body = srv.parseBody(event);
   if (!body) return srv.json(400, { ok: false, error: BAD });
 

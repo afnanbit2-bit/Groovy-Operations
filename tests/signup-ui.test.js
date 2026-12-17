@@ -6,6 +6,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const { suite } = require('./harness');
 const core = require('../netlify/lib/signup-core.js');
 const { checkNewPassword } = require('../netlify/lib/password-policy.js');
+const J2 = JSON.stringify;
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 
 module.exports = async function () {
@@ -54,6 +55,45 @@ module.exports = async function () {
   for (const p of ['Tr1cky-Horse-Battery', 'password12345', 'qwertyuiop1234', 'aaaaaaaaaaaa', 'Zx9#Lm2$Qp7!', 'short'])
     if (authPwEval(p).rules[1] !== (p.length >= 12 && checkNewPassword(p, {}) === null)) agree = false;
   s.ok('rule 2 agrees with the shared policy', agree);
+
+  s.section('the sign-up switch on the login screen (hidden by default, shown only when open)');
+  {
+    const g0 = src.indexOf('// AUTH-GATE START'), g1 = src.indexOf('// AUTH-GATE END');
+    s.ok('the gate region is delimited', g0 > 0 && g1 > g0);
+    const html0 = read('index.html');
+    // a tiny DOM: elements keyed by id, only the `hidden` property matters
+    const ids = ['au-lnk-signup', 'au-lnk-activate', 'au-signup-form', 'au-act-form', 'au-su-closed', 'au-act-closed'];
+    const mk = () => { const d = {}; ids.forEach(i => { d[i] = { hidden: new RegExp('id="' + i + '"[^>]*\\shidden').test(html0) || new RegExp('<[^>]*\\shidden[^>]*id="' + i + '"').test(html0) }; }); return d; };
+    const boot = (dom) => {
+      const c = { _authEl: id => dom[id] || null };
+      vm.createContext(c);
+      vm.runInContext(src.slice(g0, g1) + '\nthis.refresh=authSignupRefresh;this.openFrom=authSignupOpenFrom;', c);
+      return c;
+    };
+    const resp = (status, body, bad) => async () => ({ status, json: async () => { if (bad) throw new Error('not json'); return body; } });
+    const shown = d => ({ links: !d['au-lnk-signup'].hidden && !d['au-lnk-activate'].hidden, forms: !d['au-signup-form'].hidden && !d['au-act-form'].hidden, notes: !d['au-su-closed'].hidden || !d['au-act-closed'].hidden });
+    let d = mk();
+    s.ok('markup default: both links hidden', d['au-lnk-signup'].hidden && d['au-lnk-activate'].hidden);
+    s.ok('markup default: both forms hidden, both closed notes visible', d['au-signup-form'].hidden && d['au-act-form'].hidden && !d['au-su-closed'].hidden && !d['au-act-closed'].hidden);
+    let c = boot(d);
+    s.ok('open:true shows the links and forms, hides the notes', (await c.refresh(resp(200, { open: true }))) === true && J2(shown(d)) === J2({ links: true, forms: true, notes: false }));
+    d = mk(); c = boot(d);
+    s.ok('open:false keeps everything closed', (await c.refresh(resp(200, { open: false }))) === false && J2(shown(d)) === J2({ links: false, forms: false, notes: true }));
+    for (const [label, f] of [['a network failure', async () => { throw new Error('offline'); }], ['HTTP 503', resp(503, { ok: false })], ['HTTP 500 saying open', resp(500, { open: true })], ['a non-JSON reply', resp(200, null, true)], ['open as a string', resp(200, { open: 'true' })], ['open as 1', resp(200, { open: 1 })], ['an empty object', resp(200, {})], ['null', resp(200, null)]]) {
+      d = mk(); c = boot(d);
+      s.ok('on ' + label + ' the links stay hidden and the note shows', (await c.refresh(f)) === false && J2(shown(d)) === J2({ links: false, forms: false, notes: true }));
+    }
+    d = mk(); c = boot(d);
+    await c.refresh(resp(200, { open: true })); await c.refresh(async () => { throw new Error('offline'); });
+    s.ok('a later failure closes the screens again', J2(shown(d)) === J2({ links: false, forms: false, notes: true }));
+    let asked = '';
+    d = mk(); c = boot(d); await c.refresh(async (u, o) => { asked = u + ' ' + JSON.stringify(o); return { status: 200, json: async () => ({ open: false }) }; });
+    s.ok('it asks the public status function with no body or credentials', asked.indexOf('/.netlify/functions/signup-status') === 0 && !/body|Authorization|credentials/.test(asked));
+    s.ok('the note copy is calm', html0.split('Sign-up is not open yet. Ask HR.').length === 3);
+    s.ok('auth.js asks the status function once at load and honours #signup and #activate', /authSignupRefresh\(fetch\.bind\(window\)\)/.test(src) && /h==='#signup'\|\|h==='#activate'/.test(src));
+    s.ok('hidden links are not overridden by the link style', /#scr-login \.au-lnk\[hidden\]/.test(read('css/main.css')));
+    s.ok('no em or en dash in the added copy', !/[\u2013\u2014]/.test(html0.slice(html0.indexOf('id="au-su-closed"'), html0.indexOf('id="au-su-closed"') + 400)));
+  }
 
   s.section('markup and copy');
   const html = read('index.html');

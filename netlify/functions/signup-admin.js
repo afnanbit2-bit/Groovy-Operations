@@ -109,7 +109,7 @@ async function doList(db) {
     }
     out.push(v);
   }
-  return srv.json(200, { ok: true, requests: out, roles: Object.keys(core.ROLE_TEMPLATES), defaultRole: core.DEFAULT_ROLE });
+  return srv.json(200, { ok: true, signupEnabled: srv.signupEnabled(), requests: out, roles: Object.keys(core.ROLE_TEMPLATES), defaultRole: core.DEFAULT_ROLE });
 }
 
 async function doApprove(admin, db, body, owner, now, pep) {

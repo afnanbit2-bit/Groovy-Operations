@@ -5312,6 +5312,7 @@ a.ma-btn{text-decoration:none}
 #scr-login .au-links{display:flex;flex-direction:column;align-items:center;text-align:center;margin:calc(8px*var(--au-s)) 0 calc(6px*var(--au-s))}
 #scr-login .au-lnk{display:inline-flex;align-items:center;justify-content:center;height:36px;min-height:36px;padding:0 calc(6px*var(--au-s));background:none;border:0;border-radius:8px;cursor:pointer;color:var(--au-ring);font-size:calc(12px*var(--au-s));font-weight:700;text-decoration:underline;text-underline-offset:3px}
 #scr-login .au-lnk:active{opacity:.55}
+#scr-login .au-lnk[hidden],#scr-login .au-closedbox[hidden],#scr-login .au-form[hidden]{display:none}
 #scr-login button:focus-visible{outline:2px solid var(--au-white);outline-offset:3px;box-shadow:0 0 0 7px var(--au-glow)}
 /* sign in: split (desktop) */
 @media (min-width:900px) and (min-height:560px){

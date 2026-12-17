@@ -81,4 +81,15 @@ async function throttleBump(db, key, windowMs, now) {
   });
 }
 
-module.exports = { getAdmin, json, parseBody, pepper, verifyOwner, throttleHit, throttleOver, throttleBump, THROTTLE };
+// The sign-up on/off switch (Dec 2026). OFF unless the Netlify environment
+// variable SIGNUP_ENABLED is exactly '1' or 'true' (any case). Read on every
+// call, so a redeploy with the variable changed is all it takes. signup-admin
+// ignores it on purpose (HR can still list, approve and reject while off).
+function signupEnabled() {
+  const v = String(process.env.SIGNUP_ENABLED == null ? '' : process.env.SIGNUP_ENABLED).trim().toLowerCase();
+  return v === '1' || v === 'true';
+}
+const CLOSED_MSG = 'Sign-up is not open yet.';
+const closed = () => json(503, { ok: false, error: CLOSED_MSG });
+
+module.exports = { signupEnabled, closed, CLOSED_MSG, getAdmin, json, parseBody, pepper, verifyOwner, throttleHit, throttleOver, throttleBump, THROTTLE };

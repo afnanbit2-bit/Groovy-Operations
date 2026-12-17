@@ -25,6 +25,11 @@
         user_accounts ok, other accounts denied).
    Then, separately:  cleanup  (Admin SDK; dry run by default).
 
+   THE SWITCH MUST BE ON. Sign-up is OFF by default: signup-request and signup-activate answer HTTP 503
+   "Sign-up is not open yet." unless the Netlify variable SIGNUP_ENABLED is 1 (or true) and the site was redeployed.
+   Turn it on for this test (docs/auth/netlify-setup.md section 6); this script prints a clear message on a 503.
+   (signup-admin works regardless of the switch.) The self-test sets SIGNUP_ENABLED itself, in-process only.
+
    Usage:
      node tools/signup-test/live-test.js run     --machine-id 123 --cnic-last6 123456 --mobile 03001234567 \
             [--base-url https://groovyoperations.netlify.app] [--username zz.test.4821] \
@@ -296,6 +301,7 @@ async function runFlow(opts, ctx) {
   if (st.steps.requested) mark('sign-up request already sent (state file)', true, 'skipped');
   else {
     const r = await callFn(ctx, o.baseUrl, 'signup-request', { name: MARKER_NAME, machineId: String(o.machineId), cnicLast6: String(o.cnicLast6), mobile: String(o.mobile) });
+    if (r.status === 503) { mark('sign-up request accepted', false, '503: sign-up is switched OFF on the server. Set SIGNUP_ENABLED=1 in Netlify and redeploy for the test, then switch it back after (docs/auth/netlify-setup.md section 6)'); return finish(); }
     if (r.status === 429) { mark('sign-up request accepted', false, '429: the per-IP limit (5 per hour) was hit; wait an hour'); return finish(); }
     if (!mark('sign-up request accepted', r.status === 200 && r.body.ok === true && r.body.status === 'received', 'HTTP ' + r.status)) return finish();
     st.steps.requested = ctx.now(); saveState(o.stateFile, st);
@@ -310,6 +316,7 @@ async function runFlow(opts, ctx) {
     st.steps.approved = st.steps.approved || ctx.now(); saveState(o.stateFile, st);
     mark('approval and activation code obtained', true);
     const a = await callFn(ctx, o.baseUrl, 'signup-activate', { code, password: st.password });
+    if (a.status === 503) { mark('activation accepted', false, '503: sign-up is switched OFF on the server. Set SIGNUP_ENABLED=1 in Netlify and redeploy, then rerun (docs/auth/netlify-setup.md section 6)'); saveState(o.stateFile, st); return finish(); }
     const okAct = a.status === 200 && a.body.ok === true && a.body.username === st.username;
     mark('activation accepted', okAct, okAct ? 'HTTP 200' : 'HTTP ' + a.status + ' ' + (a.body.reason === 'password' ? 'password policy' : 'the code did not work: expired, locked, used or mistyped. Regenerate and rerun.'));
     if (!okAct) { saveState(o.stateFile, st); return finish(); }
@@ -484,6 +491,14 @@ async function tierStub(report) {
     r = await runFlow(fresh('a', { username: 'zz.test.1001' }), ctx);
     report('stub A: rerun is idempotent (no new request, steps skipped, checks still pass)', r.ok && Object.keys(env.cols.signup_requests).length === nReq && /already sent/.test(ctx.lines.join('\n')) && /already activated/.test(ctx.lines.join('\n')));
 
+    // A2. the switch is OFF on the server: the script stops with a clear message, creating nothing
+    { process.env.SIGNUP_ENABLED = '';
+      const nBefore = Object.keys(env.cols.signup_requests || {}).length;
+      const c0 = makeCtx({ quiet: true, fetch: policy(), env: {} });
+      const r0 = await runFlow(fresh('off', { username: 'zz.test.1003' }), c0);
+      process.env.SIGNUP_ENABLED = '1';
+      report('stub A2: switch off gives a clear 503 message and writes nothing', !r0.ok && /503/.test(c0.lines.join('\n')) && /SIGNUP_ENABLED/.test(c0.lines.join('\n')) && Object.keys(env.cols.signup_requests || {}).length === nBefore); }
+
     // B. manual path: the script prints the curl help and reads the code from the (injected) hidden prompt
     env.seed('employees', 'E3', { name: 'Zed Khan', cnic: '42101-2222222-2', phone: '0333 2222222', k40UserId: '11' });
     let helpSeen = '';
@@ -646,12 +661,15 @@ async function tierEmulator(report) {
 async function selfTest(o) {
   const checks = [], tiers = {};
   let tier = '';
+  const prevSwitch = process.env.SIGNUP_ENABLED;
+  process.env.SIGNUP_ENABLED = '1';   // the handlers under test read the switch; in-process only, restored below
   const report = (name, ok, detail) => checks.push({ name, ok: !!ok, detail: detail || '', tier });
   tier = 'stub'; await tierStub(report); tiers.stub = true;
   const haveEmu = process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST;
   let haveAdmin = false; try { loadAdminModule(); haveAdmin = true; } catch (_) {}
   if (haveEmu && haveAdmin) { tier = 'emulator'; await tierEmulator(report); tiers.emulator = true; }
   else tiers.emulator = 'skipped: ' + (!haveEmu ? 'Auth and Firestore emulators are not running' : 'firebase-admin not installed');
+  if (prevSwitch === undefined) delete process.env.SIGNUP_ENABLED; else process.env.SIGNUP_ENABLED = prevSwitch;
   return { checks, tiers };
 }
 

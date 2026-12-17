@@ -8,7 +8,9 @@ const J = JSON.stringify;
 module.exports = async function () {
   const s = suite('signup-flow');
   const restores = [];
-  try { await body(s, restores); } finally { restores.forEach(f => f()); }
+  const prevSwitch = process.env.SIGNUP_ENABLED;
+  process.env.SIGNUP_ENABLED = '1';          // the flows below run with sign-up OPEN; the switch itself is tested at the end
+  try { await body(s, restores); } finally { restores.forEach(f => f()); if (prevSwitch === undefined) delete process.env.SIGNUP_ENABLED; else process.env.SIGNUP_ENABLED = prevSwitch; }
   return s;
 };
 
@@ -377,6 +379,45 @@ async function body(s, restores) {
     }));
     s.ok('nothing claimed for an existing user', !Object.keys(env.claims).some(u => /^U-/.test(u)));
     s.ok('no personal value (CNIC digits, mobile, machine id) appears in any log line', !/345678|03001234567|0300 1234567|222222|333333/.test(logs()));
+  }
+
+  s.section('the sign-up switch: SIGNUP_ENABLED (default OFF)');
+  {
+    const L4 = stub.load(env, '../netlify/functions/signup-status.js');
+    restores.unshift(L4.restore);   // loaded last, restored first
+    const STA = L4.mod.handler;
+    const sta = async (m) => { const x = await STA({ httpMethod: m || 'GET', headers: {}, body: '' }); return { code: x.statusCode, body: JSON.parse(x.body) }; };
+    const dbBefore = J([Object.keys(env.cols.signup_requests || {}).length, Object.keys(env.users || {}).length]);
+    const closedShape = J([503, { ok: false, error: 'Sign-up is not open yet.' }]);
+    for (const v of [undefined, '', '0', 'no', 'false', 'yes', '2', ' on ']) {
+      if (v === undefined) delete process.env.SIGNUP_ENABLED; else process.env.SIGNUP_ENABLED = v;
+      const q = await req(good, '10.7.0.1'), a = await act({ code: 'HR-2345-AB', password: STRONG }, '10.7.0.2'), st = await sta();
+      s.eq('off (' + J(v) + '): request refuses 503 with the generic shape', J([q.code, q.body]), closedShape);
+      s.eq('off (' + J(v) + '): activate refuses 503 with the generic shape', J([a.code, a.body]), closedShape);
+      s.eq('off (' + J(v) + '): status says open:false', J([st.code, st.body]), J([200, { open: false }]));
+    }
+    s.eq('off: nothing was written and no account was made', J([Object.keys(env.cols.signup_requests || {}).length, Object.keys(env.users || {}).length]), dbBefore);
+    for (const v of ['1', 'true', 'TRUE', ' True ']) {
+      process.env.SIGNUP_ENABLED = v;
+      s.eq('on (' + J(v) + '): status says open:true', J((await sta()).body), J({ open: true }));
+    }
+    process.env.SIGNUP_ENABLED = '1';
+    const q1 = await req({ name: 'Switch Check', machineId: '8888', cnicLast6: '111222', mobile: '0300 9998887' }, '10.7.0.9');
+    s.eq('on: request is accepted again', J([q1.code, q1.body]), J([200, { ok: true, status: 'received' }]));
+    s.eq('status refuses POST (405)', (await sta('POST')).code, 405);
+    s.ok('status carries no other field', J(Object.keys((await sta()).body)) === J(['open']));
+    delete process.env.SIGNUP_ENABLED;
+    const l = await adm('afnan', { action: 'list' });
+    s.eq('admin still works while OFF (list 200)', l.code, 200);
+    s.eq('admin list reports signupEnabled false', l.body.signupEnabled, false);
+    process.env.SIGNUP_ENABLED = '1';
+    s.eq('admin list reports signupEnabled true when on', (await adm('afnan', { action: 'list' })).body.signupEnabled, true);
+    delete process.env.SIGNUP_ENABLED;
+    s.eq('admin owner check still applies while off (a worker is 403)', (await adm('uzaib', { action: 'list' })).code, 403);
+    const rej = reqDocs().find(d => d.machineId === '8888');
+    r = await adm('afnan', { action: 'reject', requestId: rej.id });
+    s.eq('admin can reject while OFF', r.code, 200);
+    process.env.SIGNUP_ENABLED = '1';
   }
 
 }

@@ -16,10 +16,11 @@ Things to have ready
 ## Part A. Phone
 
 ### A1. Install or refresh the app
-Expected app version: `v440` on this branch when this file was written (`CACHE_VERSION` in `sw.js`, line 13). The merge will bump it,
+Expected app version: `v441` on this branch when this file was written (`CACHE_VERSION` in `sw.js`, line 13). The merge will bump it,
 so read the real number first: open `https://groovyoperations.netlify.app/sw.js` in the phone browser and read the `CACHE_VERSION` line.
 1. Open the site in the phone browser. If it was installed before, close the installed app completely, open it again, wait a few seconds, close and open once more (the new version takes over on the second open).
 2. If you never installed it: browser menu, "Add to Home screen" / "Install app".
+- Precondition: sign-up must be ON for this test (Netlify `SIGNUP_ENABLED=1` and a redeploy, docs/auth/netlify-setup.md section 6). With it off the links are hidden by design.
 - Expected: the login screen shows the links "I am new. Create my account" and "I have a code from HR".  PASS [ ]  FAIL [ ]
 - If the links are missing you are on the old version. Clear the site data for the page (browser settings) and retry.
 

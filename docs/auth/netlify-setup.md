@@ -61,6 +61,19 @@ A stronger check once it says 403: the live test (`node tools/signup-test/live-t
 ## 5. Rollback
 
 - Fastest, stops sign-up on the server: in Netlify delete the `FIREBASE_SERVICE_ACCOUNT` value for the scope you added, then redeploy. BUT other functions (password reset, rename, the attendance device endpoint `iclock`) use the same variable: if it was already set before this task, DO NOT delete it. Remove only `SIGNUP_CODE_PEPPER` (open codes die, HR regenerates).
-- Stop only sign-up while keeping the variable: there is no flag (see PROJECT_SUMMARY.md, Known issues). Options are to leave the pull request unmerged, or after merge to redeploy the previous successful deploy from Netlify, Deploys, a past deploy, "Publish deploy".
+- Stop only sign-up while keeping the service account: turn the switch off (section 6): remove `SIGNUP_ENABLED` (or set it to `0`) and redeploy. That is the normal way and needs no code change. Last resort: redeploy the previous successful deploy from Netlify, Deploys, a past deploy, "Publish deploy".
 - If you generated a new key and want it gone: Firebase Console, Project settings, Service accounts, "Manage service account permissions" (opens Google Cloud), the account, Keys, delete that key. Then set the previous value again in Netlify and redeploy.
 - Rollback leaves data in place (`signup_requests`, `user_accounts`). Test data is removed with `live-test.js cleanup`.
+
+## 6. The sign-up switch: SIGNUP_ENABLED (default OFF)
+
+Added 17 Dec 2026. Sign-up is OFF until you turn it on. Verified from the repo code and tests (`netlify/lib/signup-server.js` `signupEnabled()`); what the Netlify screens look like is from general knowledge and not checked here.
+
+- The variable is `SIGNUP_ENABLED`. It counts as ON only when its value is exactly `1` or `true` (any case, spaces ignored). Unset, empty, `0`, `false` or anything else means OFF. Merging the PR therefore does NOT open sign-up.
+- While OFF: `signup-request` and `signup-activate` answer HTTP 503 with `Sign-up is not open yet.` (same JSON shape as any other refusal, `{ok:false,error}`), and the login screen hides "I am new. Create my account" and "I have a code from HR" (it asks the public `signup-status` function, which answers `{open:false}`). A direct visit to the sign-up or activate screen shows "Sign-up is not open yet. Ask HR." If `signup-status` cannot be reached the page stays closed.
+- `signup-admin` (owner only) works whether the switch is on or off, so HR can still list, approve, reject and regenerate. Its list reply includes `signupEnabled` (true or false).
+- Turn ON: Netlify, Site configuration, Environment variables, add `SIGNUP_ENABLED` = `1` (Production scope), then trigger a new deploy (variables are read at deploy time for functions; a redeploy is the safe way to be sure). Check: open `/.netlify/functions/signup-status` in a browser, it must show `{"open":true}`; then reload the login screen (a phone with the installed app may need a second open to pick up the new `sw.js`).
+- Turn OFF: delete the variable (or set it to `0`) and redeploy. `signup-status` then shows `{"open":false}`. Requests already queued and accounts already made are untouched.
+- Rollback of the whole feature: see section 5. The switch needs no rollback of its own: unset means off.
+- Order: turn it on LAST, only after the live test and the phone test have passed (PROJECT_SUMMARY.md, ordered runbook). The live test itself needs the switch ON while it runs (it prints a clear message on a 503); turn it back off after cleanup if the phone test is not done yet.
+

@@ -36,4 +36,4 @@ One line each, with the reason. "Assumption" means not confirmed by Ammar or Afn
 
 ## Evidence handling
 - Figures from earlier agents are quoted as "reported by agent run, not independently re-run": this file's author did not repeat them.
-- Sign-up is described as ON the moment the PR merges because no flag exists: stating it plainly lets Ammar choose the merge time.
+- Sign-up is OFF by default behind the env switch `SIGNUP_ENABLED` (Ammar's requirement: he flips it himself). Decision: the server is the authority (503 `Sign-up is not open yet.`, same JSON shape as other failures, no enumeration risk) and the public `signup-status` function only tells the login screen what to show. `signup-admin` ignores the switch so HR can work the queue while it is off. Any failure to read the status keeps the links hidden. Turning it on is the LAST runbook step, after the live and phone tests. This replaces the earlier note that merging turned sign-up on.

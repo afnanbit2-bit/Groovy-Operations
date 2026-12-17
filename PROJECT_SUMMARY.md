@@ -30,7 +30,7 @@ live Firebase or Netlify.
 | Live test run against production | NOT DONE (by design) | Ammar runs it after publishing rules and deploying. |
 | Phone and PC test | NOT DONE | Checklist written (tools/signup-test/phone-test.md); needs a person. |
 | HR approve screen | FAIL (not built) | Wired to the portal thread; approval is the curl path for now. |
-| Sign-up can be switched off before merge | FAIL (gap) | No flag exists (section 5). |
+| Sign-up can be switched off before merge | PASS (code and tests) | Env `SIGNUP_ENABLED`, default OFF: `signup-request` and `signup-activate` answer 503, `signup-status` says `{open:false}`, the login hides both links. Tests: signup-flow, signup-ui, signup-live-test. Not run on Netlify. See docs/auth/netlify-setup.md section 6. |
 
 ## 3. Decisions and assumptions
 
@@ -56,7 +56,7 @@ Setup once: `npm install`, then a service account file OUTSIDE the repo with `ex
 5. Netlify `FIREBASE_SERVICE_ACCOUNT` (and optional `SIGNUP_CODE_PEPPER`): follow docs/auth/netlify-setup.md. Check first whether it is already set (other functions use it). Production scope only. Changes: a Netlify environment variable. Rollback: remove it (but not if other functions already relied on it).
 6. Deploy the client, THEN publish the rules. Combined order and why:
    - Lockdown (this branch): client FIRST, rules SECOND. The new client reads only the person's own record for non-owner, non-manager accounts; the lockdown rules refuse whole-collection reads of employees and payslips for those accounts. Rules first would break every existing worker and viewer account until the client arrives. The new client on the old rules works.
-   - Merging the PR deploys the client and the sign-up functions together (Netlify deploys on every push to `main`). MERGING TURNS THE PUBLIC "I am new" AND "I have a code from HR" LINKS ON (index.html lines 84 and 85); there is no flag. You decide the merge time (see section 5). Read the Netlify deploy list yourself and confirm `CACHE_VERSION` in the deployed `/sw.js` (v440 on this branch; the merge will bump it).
+   - Merging the PR deploys the client and the sign-up functions together (Netlify deploys on every push to `main`). MERGING DOES NOT TURN SIGN-UP ON: it is OFF until the Netlify variable `SIGNUP_ENABLED` is set to `1` and the site redeployed (step 9). While off, the two login links are hidden and the public functions answer 503. Read the Netlify deploy list yourself and confirm `CACHE_VERSION` in the deployed `/sw.js` (v441 on this branch; the merge will bump it past origin/main).
    - Then run the 403 check from docs/auth/netlify-setup.md section 4.
    - Then publish `firestore.rules`: paste the COMPLETE current file from the repo (read it fresh), save the Console's current rules text to a file first (that is your rollback), compare the two for unrelated pending changes, publish. Rollback: republish the saved text.
    - Later, the `employee_private` split (Phase B) is the reverse: rules for `employee_private` FIRST (`docs/auth/split-proposed-rules.md` step 1, a separate publish), THEN the client change (not written yet, a separate reviewed PR for js/hrm.js, which is Afnan's). Reason: the new client writes both records in one transaction and the refusal of a missing rule would fail payments, advances and loans. Step 2 rules (after remove-old) is a third, separate publish.
@@ -67,11 +67,12 @@ Setup once: `npm install`, then a service account file OUTSIDE the repo with `ex
    (or without `--auto-approve` for the printed curl route and a hidden code prompt). It needs a REAL active employee with a machine id and no login yet (your own record is fine). It creates one test request, one Auth user, one account, writes the test username onto that employee record, then checks what the new account can and cannot read.
    Cleanup, always after: `node tools/signup-test/live-test.js cleanup --project groovy-gatepass` (dry run), then add `--apply --confirm-project=groovy-gatepass`. It removes the Auth user, the account, the request and the reservation, and clears the test username on the employee. Rollback of the test itself is this cleanup.
 8. Phone and PC test: tools/signup-test/phone-test.md. Run cleanup after it too.
-9. Turn sign-up on: nothing to switch (no flag). Once 7 and 8 pass, tell HR to start approving, and tell staff where the links are. If you merged before testing, the links have been live since the merge.
+   The live test needs sign-up ON while it runs: set `SIGNUP_ENABLED=1` and redeploy first (docs/auth/netlify-setup.md section 6); the script prints a clear message on a 503. Switch it off again afterwards if step 8 is not done.
+9. Turn sign-up on, as the LAST step: only after the live test (7) and the phone test (8) have passed, set `SIGNUP_ENABLED=1` in Netlify (Production) and redeploy, check `/.netlify/functions/signup-status` shows `{"open":true}`, then tell HR to start approving and tell staff where the links are. To close it again: remove the variable and redeploy.
 
 ## 5. Known issues
 
-- Sign-up has no on or off switch: `index.html` shows the two links unconditionally (searched `js/`, `index.html`, `netlify.toml` for any flag; none). They are only on this branch (not on origin/main). Recommend a follow-up PR with a single flag that hides both links and makes `signup-request` and `signup-activate` answer 503 while off; merge that first, or merge at a quiet time. Public exposure while untested is limited: requests only queue (5 per IP per hour, 3 open per person), and nothing activates without a code an owner issues.
+- Sign-up now has an on or off switch (this fixes the earlier gap): env `SIGNUP_ENABLED`, OFF unless `1` or `true`. Enforced on the server (503 from `signup-request` and `signup-activate`), mirrored on the login screen via the public `signup-status` function. Not yet exercised on Netlify. `signup-admin` ignores the switch on purpose. Two small residues: the deployed login page asks `signup-status` once per load, so a page opened before the switch flipped needs a reload; and if `signup-status` is unreachable the links stay hidden even when sign-up is on.
 - HR approve screen not wired (portal thread); approval is the `signup-admin` function.
 - `hrm_notifications` is readable and writable by any signed-in account (advance and loan amounts). The fix needs a query change in js/hrm.js.
 - 29 collections are open-write to any signed-in account (reported by agent run).
@@ -88,7 +89,7 @@ Setup once: `npm install`, then a service account file OUTSIDE the repo with `ex
 ## 6. Next steps
 
 1. Ammar: sections 4 steps 1 to 9.
-2. Follow-up PR: a sign-up on/off flag (and the 503 behaviour), before the merge if possible.
+2. (done on this branch) the sign-up on/off switch. Remaining: confirm `signup-status` on the deployed site before step 9.
 3. Wire the HR approve screen (portal thread) to `signup-admin`.
 4. Phase B client for `employee_private` (Afnan reviews), then `remove-old` and the `signup-core` change.
 5. Close `hrm_notifications`, then the 29 open-write collections, then self-service reset (plan A3).
