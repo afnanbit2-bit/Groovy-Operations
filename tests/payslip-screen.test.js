@@ -320,7 +320,7 @@ module.exports=async function(){
   try{
     const x=mkApp({policy:IGNORED,employees:[EMP('e1','Employee A',{loanBalance:8000,loanMonthlyDeduction:0,advanceBalance:0})]});
     await x.open({employeeId:'e1',periodStart:NOV});
-    s.ok('variable loan: the flag and the input are there',/variable — enter it below/.test(x.text('ps-variable-flag')||'')&&!!x.byId('pslip-loan-typed'));
+    s.ok('variable loan: the flag and the input are there',/variable: enter it below/.test(x.text('ps-variable-flag')||'')&&!!x.byId('pslip-loan-typed'));
     s.eq('nothing typed: net = the whole 26000',x.text('ps-net'),x.money(26000));
     await x.type('pslip-loan-typed','2500');
     s.eq('typed 2500: the loan line and the net follow',[x.text('ps-loan-sum'),x.text('ps-net')].join(' | '),'Loan- '+x.money(2500)+' | '+x.money(23500));
@@ -428,7 +428,7 @@ module.exports=async function(){
     s.ok('nothing changed: no warning, inputs on',x.byId('ps-stale')===null&&x.byId('pslip-other-amount').disabled===false&&x.btn('approve').disabled===false);
     x.F.allEmployees[0].advanceBalance=3000;            // the advance was paid down since
     await x.open({slipId:slip._id,employeeId:'e1'});
-    s.eq('the warning, in the owner\'s words',x.text('ps-stale'),'Balances changed since this payslip was made — Recalculate.');
+    s.eq('the warning, in the owner\'s words',x.text('ps-stale'),'Balances changed since this payslip was made. Recalculate.');
     s.ok('Save, Approve and every input are OFF; Recalculate, Print and Close are on',x.btn('save').disabled===true&&x.btn('approve').disabled===true&&x.byId('pslip-other-amount').disabled===true&&x.byId('pslip-unpaid-days').disabled===true&&x.btn('recalc').disabled===false);
     await x.click('approve');
     s.eq('a click on Approve while stale calls nothing',x.calls.save.length,0);
@@ -440,7 +440,7 @@ module.exports=async function(){
     const ap=stored(y,'e1',NOV,{},'approved',null);
     y.F.allEmployees[0].loanBalance=7000;
     await y.open({slipId:ap._id,employeeId:'e1'});
-    s.ok('approved + stale: warns (Unapprove first) and offers no Recalculate',/Balances changed since this payslip was made — Unapprove it, then Recalculate\./.test(y.text('ps-stale')||'')&&y.acts().indexOf('recalc')<0);
+    s.ok('approved + stale: warns (Unapprove first) and offers no Recalculate',/Balances changed since this payslip was made. Unapprove it, then Recalculate\./.test(y.text('ps-stale')||'')&&y.acts().indexOf('recalc')<0);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   // ═════════════════════ 8. FAILED ATTENDANCE, REFUSALS, BUSY ═════════════════════

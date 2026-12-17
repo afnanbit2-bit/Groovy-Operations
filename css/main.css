@@ -8180,3 +8180,6 @@ textarea.pha-in{width:100%;min-height:72px;font:inherit}
   .phaf-ov-table th,.phaf-ov-table td{padding:6px 5px}
 }
 /* ph-mod-afloat END */
+
+.pol-ctl{min-height:44px;min-width:72px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-weight:600;font-size:15px}
+.pol-save{min-height:44px;font-size:14px;padding:6px 14px}
