@@ -1102,7 +1102,7 @@ function buildNav(){
     <div class="nav-item" id="nav-store-toggle" onclick="window.toggleStoreNav()" style="display:flex;justify-content:space-between;align-items:center">
       <span>Store</span><span id="store-nav-arrow" style="font-size:11px;transition:transform .2s">${storeOpen?'▾':'▸'}</span>
     </div>
-    <div id="store-subnav" style="overflow:hidden;transition:max-height .2s;max-height:${storeOpen?(storeSubItems.length*40+8)+'px':'0'}">
+    <div id="store-subnav" style="overflow:hidden;transition:max-height .2s;max-height:${storeOpen?(storeSubItems.length*48+8)+'px':'0'}">
       ${storeSubItems.map(i=>`<div class="nav-item" id="nav-${i.id}" onclick="window.showPage('${i.id}')" style="padding-left:22px;font-size:13px">${i.label}</div>`).join('')}
     </div>`:'';
   const printNav=printSubItems.length?`
@@ -1119,7 +1119,7 @@ function buildNav(){
     <div class="nav-item" id="nav-hrm-toggle" onclick="window.toggleHRMNav()" style="display:flex;justify-content:space-between;align-items:center">
       <span>HRM</span><span id="hrm-nav-arrow" style="font-size:11px;transition:transform .2s">${hrmOpen?'▾':'▸'}</span>
     </div>
-    <div id="hrm-subnav" style="overflow:hidden;transition:max-height .2s;max-height:${hrmOpen?(hrmSubItems.length*40+8)+'px':'0'}">
+    <div id="hrm-subnav" style="overflow:hidden;transition:max-height .2s;max-height:${hrmOpen?(hrmSubItems.length*48+8)+'px':'0'}">
       ${hrmSubItems.map(i=>`<div class="nav-item" id="nav-${i.id}" onclick="window.showPage('${i.id}')" style="padding-left:22px;font-size:13px"><span class="icon">${i.iconName?_icon(i.iconName,16):''}</span>${i.label}</div>`).join('')}
     </div>`:'';
 
@@ -1322,7 +1322,7 @@ window.toggleStoreNav=function(){
   const arrow=document.getElementById('store-nav-arrow');
   if(!sub)return;
   const open=sub.style.maxHeight!=='0px'&&sub.style.maxHeight!=='0';
-  sub.style.maxHeight=open?'0':'300px';
+  sub.style.maxHeight=open?'0':((sub.scrollHeight||0)>0?sub.scrollHeight+'px':'600px');   // measured, so a longer list is never clipped
   if(arrow)arrow.textContent=open?'▸':'▾';
 };
 window.togglePrintNav=function(){
@@ -1365,7 +1365,7 @@ window.toggleHRMNav=function(){
   const arrow=document.getElementById('hrm-nav-arrow');
   if(!sub)return;
   const open=sub.style.maxHeight!=='0px'&&sub.style.maxHeight!=='0';
-  sub.style.maxHeight=open?'0':'300px';
+  sub.style.maxHeight=open?'0':((sub.scrollHeight||0)>0?sub.scrollHeight+'px':'600px');   // measured, so a longer list is never clipped
   if(arrow)arrow.textContent=open?'▸':'▾';
 };
 
