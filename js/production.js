@@ -818,17 +818,100 @@ function _bstockCartonsHTML(){
     const transferred=c.status==='transferred';
     return`<div class="card" style="${transferred?'opacity:.75':''}">
       <div class="card-title" style="display:flex;justify-content:space-between;align-items:center">
-        <span>${_gpEsc(c.id)} <span style="font-weight:400;color:var(--muted);font-size:13px">${tot} pcs · ${items.length} line${items.length!==1?'s':''}</span></span>
+        <span class="bsc-box"><span class="bsc-boxlabel">Box</span> <span class="bsc-boxno">${_gpEsc(c.id)}</span> <span style="font-weight:400;color:var(--muted);font-size:13px">${tot} pcs · ${items.length} line${items.length!==1?'s':''}</span></span>
         <span style="font-size:12px;font-weight:700;padding:3px 9px;border-radius:6px;background:${transferred?'#f0f0f0':'#dcfce7'};color:${transferred?'var(--muted)':'#16a34a'}">${transferred?'Transferred':'Open'}</span>
       </div>
       <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13.5px">
         <thead><tr style="background:var(--surface-2)"><th style="padding:7px;text-align:left;font-size:11px;text-transform:uppercase;color:var(--muted)">PO</th><th style="padding:7px;text-align:left;font-size:11px;text-transform:uppercase;color:var(--muted)">Article</th><th style="padding:7px;text-align:center;font-size:11px;text-transform:uppercase;color:var(--muted)">Size</th><th style="padding:7px;text-align:center;font-size:11px;text-transform:uppercase;color:var(--muted)">Qty</th><th style="padding:7px;text-align:left;font-size:11px;text-transform:uppercase;color:var(--muted)">By</th></tr></thead>
         <tbody>${items.map(it=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:7px;font-weight:600">${_gpEsc(it.poId||'')}</td><td style="padding:7px">${_gpEsc(it.productCode||it.article||'')}</td><td style="padding:7px;text-align:center;font-weight:700">${_gpEsc(it.size||'')}</td><td style="padding:7px;text-align:center;color:var(--accent-urgent);font-weight:700">${it.qty||0}</td><td style="padding:7px;color:var(--muted)">${_gpEsc(it.assignedBy||'')}</td></tr>`).join('')||'<tr><td colspan="5" style="padding:10px;text-align:center;color:var(--muted)">Empty carton</td></tr>'}</tbody>
       </table></div>
+      <button class="mark-done-btn bsc-print-btn" style="width:auto;padding:8px 16px;margin-top:10px;margin-right:8px" onclick="window.bstockPrintCarton('${_gpEsc(c._id)}')">Print PDF (box ${_gpEsc(c.id)})</button>
       ${(!transferred&&canTransfer&&items.length)?`<button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:10px" onclick="window.bstockTransferCarton('${_gpEsc(c._id)}')">Transfer carton out →</button>`:''}
     </div>`;
   }).join('');
 }
+
+
+// ── QC M0.7: the carton sheet (A5 packing list with the BOX NUMBER) ────────────────────────────────────────────────────────
+// bstockCartonPdfData is PURE: the carton and its lines in, everything the print engine draws out (the engine computes nothing).
+// A line that is voided or has no positive quantity is left out; lines of one PO x article x size are summed (it is a packing list,
+// not the audit log). Sizes sort XS..2XL, then waist numbers, then anything else.
+const _BSC_SIZE_ORDER=['XXXS','XXS','XS','S','M','L','XL','XXL','2XL','3XL'];
+function _bscSizeRank(sz){
+  const s=String(sz==null?'':sz).trim().toUpperCase(),i=_BSC_SIZE_ORDER.indexOf(s);
+  if(i>-1)return[0,i,''];
+  const n=Number(s);
+  if(s!==''&&Number.isFinite(n))return[1,n,''];
+  return[2,0,s];
+}
+function _bscCmpSize(a,b){
+  const x=_bscSizeRank(a),y=_bscSizeRank(b);
+  return x[0]-y[0]||x[1]-y[1]||(x[2]<y[2]?-1:x[2]>y[2]?1:0);
+}
+function _bscStampText(ms){
+  const n=Number(ms);if(!Number.isFinite(n)||n<=0)return'';
+  const d=new Date(n+5*3600000),M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];   // Pakistan time, UTC+5, no daylight saving
+  const p=v=>String(v).padStart(2,'0');
+  return d.getUTCDate()+' '+M[d.getUTCMonth()]+' '+d.getUTCFullYear()+' '+p(d.getUTCHours())+':'+p(d.getUTCMinutes());
+}
+function _bscQrMatrix(text){
+  if(typeof gpxQrMatrix==='function')return gpxQrMatrix(text);
+  if(typeof qrcode!=='function')return null;
+  try{const q=qrcode(0,'M');q.addData(String(text));q.make();const n=q.getModuleCount(),m=[];for(let r=0;r<n;r++){const row=[];for(let c=0;c<n;c++)row.push(!!q.isDark(r,c));m.push(row);}return m;}catch(e){return null;}
+}
+function _bscBars(text){
+  if(typeof gpxBarcodeBars==='function')return gpxBarcodeBars(text);
+  const t=String(text==null?'':text);
+  if(!t||t.length>24||!/^[\x20-\x7e]+$/.test(t)||typeof JsBarcode!=='function')return null;
+  try{const o={};JsBarcode(o,t,{format:'CODE128'});const e=o.encodings&&o.encodings[0];if(!e||typeof e.data!=='string'||!/^[01]+$/.test(e.data))return null;return e.data.split('').map(c=>c==='1'?1:0);}catch(e){return null;}
+}
+function _bscLink(id){
+  let base='/';try{base=String(location.origin||'')+String(location.pathname||'/');}catch(e){}
+  return base+'#ctn='+encodeURIComponent(String(id||''));
+}
+function bstockCartonPdfData(carton,items,opts){
+  opts=opts||{};
+  const c=carton||{},id=String(c.id||c._id||'');
+  const live=(Array.isArray(items)?items:[]).filter(it=>it&&!it.voided&&Number(it.qty)>0);
+  const rows=[],byKey={},bySize={},names=[];
+  let total=0;
+  live.forEach(it=>{
+    const q=Math.floor(Number(it.qty)),po=String(it.poId||''),code=String(it.productCode||it.article||''),size=String(it.size==null?'':it.size);
+    const k=po+'\u0001'+code+'\u0001'+size;
+    if(!byKey[k]){byKey[k]={po,code,name:String(it.poName||''),size,qty:0};rows.push(byKey[k]);}
+    byKey[k].qty+=q;total+=q;bySize[size]=(bySize[size]||0)+q;
+    if(it.assignedBy&&names.indexOf(String(it.assignedBy))<0)names.push(String(it.assignedBy));
+  });
+  rows.sort((a,b)=>(a.po<b.po?-1:a.po>b.po?1:0)||(a.code<b.code?-1:a.code>b.code?1:0)||_bscCmpSize(a.size,b.size));
+  const sizeSummary=Object.keys(bySize).sort(_bscCmpSize).map(sz=>({size:sz,qty:bySize[sz]}));
+  const status=c.voided?'void':(c.status==='transferred'?'transferred':'open');
+  const boxedBy=names.length>3?names.slice(0,3).concat(['+ '+(names.length-3)]):names;
+  const data={
+    id,documentNumber:id,status,
+    transferredOn:status==='transferred'&&c.transferredAt?_bscStampText(Date.parse(c.transferredAt)).split(' ').slice(0,3).join(' '):'',
+    transferBy:c.transferBy||'',
+    printedAt:_bscStampText(opts.now!=null?opts.now:Date.now()),printedBy:opts.by||'',
+    boxedBy,lineCount:live.length,totalPieces:total,rows,sizeSummary
+  };
+  if(c.rev)data.rev=c.rev;
+  if(opts.qr)data.qr=opts.qr;
+  if(opts.barcode){data.barcode=opts.barcode;data.barcodeText=id;}
+  return data;
+}
+window.bstockPrintCarton=async function(cartonId){
+  try{
+    const c=(typeof allBstockCartons!=='undefined'&&Array.isArray(allBstockCartons)?allBstockCartons:[]).find(x=>x&&(x._id===cartonId||x.id===cartonId));
+    if(!c){showToast('Carton '+cartonId+' is not on this page. Refresh and try again.',true);return;}
+    if(typeof window.printDocument!=='function'){showToast('The print engine is not loaded. Refresh and try again.',true);return;}
+    const items=(typeof allBstockItems!=='undefined'&&Array.isArray(allBstockItems)?allBstockItems:[]).filter(it=>it&&it.cartonId===c._id);
+    const id=String(c.id||c._id);
+    const data=bstockCartonPdfData(c,items,{by:(typeof session!=='undefined'&&session&&session.name)||'',qr:_bscQrMatrix(_bscLink(id)),barcode:_bscBars(id)});
+    await window.printDocument({type:'bstock-carton',data,filename:'carton-'+id+'.pdf'});
+  }catch(e){
+    try{console.error('[bstock] carton print failed',e);}catch(x){}
+    showToast('Could not print the carton sheet: '+((e&&e.message)||'unknown error'),true);
+  }
+};
 
 // ── B-stock handlers ──
 window.bstockTab=function(tab){_bstockTab=tab;const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();};
