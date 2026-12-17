@@ -365,3 +365,22 @@ export function dailyTotals(rows: DailyRow[]): { in: number; late: number; absen
   }
   return { in: tin, late, absent, tracked: rows.length }
 }
+
+// ---- the sync pill (js/hrm.js _renderAttSyncPill) ------------------------------------------------------------------------------
+export interface SyncPill {
+  state: 'never' | 'error' | 'stale' | 'ok' | 'unreadable'
+  text: string
+  tip: string
+  theme: 'amber' | 'red' | 'orange' | 'green' | 'gray'
+}
+/** The original's thresholds: no heartbeat = never ran; lastSyncOk false = error; older than 5 minutes = stale; else OK. `meta` undefined = the read failed. */
+export function syncPill(meta: Rec | null | undefined, now: number): SyncPill {
+  if (meta === undefined) return { state: 'unreadable', text: 'K40 status unreadable', tip: 'The sync heartbeat could not be read. The punches below may still be right.', theme: 'gray' }
+  if (!meta || !meta.lastSyncAt) return { state: 'never', text: 'K40 has never synced', tip: 'No heartbeat from the K40 sync script. Check the factory PC.', theme: 'amber' }
+  const ageMin = (now - new Date(meta.lastSyncAt).getTime()) / 60000
+  const ago = ageMin < 1 ? 'just now' : ageMin < 60 ? `${Math.round(ageMin)}m ago` : ageMin < 1440 ? `${Math.round(ageMin / 60)}h ago` : `${Math.round(ageMin / 1440)}d ago`
+  const detail = `Records ${meta.recordsPushed || 0}. Cursor ${meta.cursor || '-'}. Host ${meta.host || '?'}.`
+  if (meta.lastSyncOk === false) return { state: 'error', text: `K40 sync failed ${ago}`, tip: `Last error: ${meta.lastError || '(unknown)'}. Host ${meta.host || '?'}.`, theme: 'red' }
+  if (ageMin > 5) return { state: 'stale', text: `K40 last synced ${ago}`, tip: `The sync has not run for ${ago}. Check the factory PC. ${detail}`, theme: 'orange' }
+  return { state: 'ok', text: `K40 synced ${ago}`, tip: detail, theme: 'green' }
+}

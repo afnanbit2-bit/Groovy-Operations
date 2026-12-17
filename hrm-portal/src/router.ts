@@ -16,6 +16,10 @@ import KioskRequests from '@/views/KioskRequests.vue'
 import KioskStation from '@/views/KioskStation.vue'
 import Announcements from '@/views/Announcements.vue'
 import Notifications from '@/views/Notifications.vue'
+import Attendance from '@/views/Attendance.vue'
+import Checkins from '@/views/Checkins.vue'
+import ShiftTimings from '@/views/ShiftTimings.vue'
+import Overtime from '@/views/Overtime.vue'
 import { findItem, itemAllowed, HOME_ID } from '@/nav'
 import { useSession } from '@/auth/session'
 
@@ -44,6 +48,11 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
       { path: '/kiosk-station', name: 'kiosk-station', component: KioskStation, meta: { navId: 'kiosk-requests', title: 'Kiosk' } },
       { path: '/announcements', name: 'announcements', component: Announcements, meta: { navId: 'announcements' } },
       { path: '/notifications', name: 'notifications', component: Notifications, meta: { navId: 'notifications' } },
+      // Phase 3 screens. (Roster and Shift Assignments were cancelled: they have no route, so they fall to the stub.)
+      { path: '/attendance', name: 'attendance', component: Attendance, meta: { navId: 'attendance' } },
+      { path: '/checkins', name: 'checkins', component: Checkins, meta: { navId: 'checkins' } },
+      { path: '/shift-timings', name: 'shift-timings', component: ShiftTimings, meta: { navId: 'shift-timings' } },
+      { path: '/overtime', name: 'overtime', component: Overtime, meta: { navId: 'overtime' } },
       // Everything not built yet keeps the "Not built yet" stub.
       { path: '/:id', name: 'screen', component: Stub },
     ],

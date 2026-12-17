@@ -184,6 +184,44 @@ export class ScopedStore {
     await this.adapter.set(def.collection, id, data, { merge: false })
   }
 
+  /** Owner/manager: patch ONLY the doctype's `staffUpdate` keys (stored names) on a document. Merge semantics (updateDoc), never a replace. */
+  async updateStaff(doctype: string, id: string, patch: Record<string, unknown>): Promise<void> {
+    const def = doctypeDef(doctype)
+    if (!this.isStaff()) throw new ScopeError(`${doctype}: workers cannot write this`)
+    if (!def.staffUpdate) throw new ScopeError(`${doctype}: is not patchable by the portal`)
+    for (const k of Object.keys(patch)) if (!def.staffUpdate.includes(k)) throw new ScopeError(`${doctype}: field "${k}" is not patchable`)
+    await this.adapter.update(def.collection, id, patch)
+  }
+
+  /** Owner/manager: append a document with an auto id to a doctype registered `staffAdd` (the policy change log). Returns the new id. */
+  async addStaff(doctype: string, build: (id: string) => Record<string, unknown>): Promise<string> {
+    const def = doctypeDef(doctype)
+    if (!this.isStaff()) throw new ScopeError(`${doctype}: workers cannot write this`)
+    if (!def.staffAdd) throw new ScopeError(`${doctype}: is not appendable by the portal`)
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+    const bytes = new Uint8Array(20)
+    globalThis.crypto.getRandomValues(bytes)
+    const id = Array.from(bytes, (b) => chars[b % chars.length]).join('') // the shape of a Firestore auto id
+    await this.adapter.set(def.collection, id, build(id), { merge: false })
+    return id
+  }
+
+  /**
+   * Owner/manager only: a RANGE read on one stored field (`from` <= field <= `to`, strings compare as dates do). A worker is refused: this is
+   * a collection-wide read. The main app reads these collections the same way (hcorrLoad, hleaveLoad, hshiftLoadExcuses, hovtLoad).
+   */
+  async listRange<T = Record<string, unknown>>(doctype: string, field: string, from: string, to: string, filters: Record<string, unknown> = {}): Promise<T[]> {
+    const def = doctypeDef(doctype)
+    if (!this.isStaff()) throw new ScopeError(`${doctype}: a worker may not read a date range of everyone's records`)
+    const where: Where[] = [
+      ...Object.entries(filters).map(([k, v]) => ({ field: storedField(doctype, k), op: '==' as const, value: v })),
+      { field: storedField(doctype, field), op: '>=' as const, value: from },
+      { field: storedField(doctype, field), op: '<=' as const, value: to },
+    ]
+    const rows = await this.adapter.query(def.collection, where, { fresh: true })
+    return rows.map((r) => fromStored<T>(doctype, r))
+  }
+
   /** Update the one field a person may change on a document addressed to them (the bell's readBy). Nothing else, whatever the role. */
   async updateSelf(doctype: string, id: string, patch: Record<string, unknown>): Promise<void> {
     const def = doctypeDef(doctype)

@@ -43,6 +43,10 @@ export interface DoctypeDef {
   create?: { keys: string[]; ownerField?: string; ownerUsername?: string; requestedBy?: string; initial?: Record<string, unknown>; staffOnly?: boolean }
   /** Whole-document `set` by an owner/manager (a decision builds the full document the rules judge). Workers never. */
   staffSet?: boolean
+  /** Fields (stored names) an owner/manager may patch with `updateStaff` (hrm_policies/main: only the shift settings and their stamp). */
+  staffUpdate?: string[]
+  /** Owner/manager may append a document with an auto id (`addStaff`): the change log. */
+  staffAdd?: boolean
   /** Fields (stored names) ANYONE signed in may update on a document addressed to them (the bell's readBy). */
   selfUpdate?: string[]
 }
@@ -67,6 +71,17 @@ export const REGISTRY: Record<string, DoctypeDef> = {
       status: 'status',
       reports_to: 'reportsTo',
     },
+  },
+  // The same employees collection, with the fields attendance and the reports need under their STORED names (identity). Staff screens only: it carries
+  // pay (basicSalary, advanceBalance, loanMonthlyDeduction), so the directory and every worker screen keep using `Employee` above, which has none.
+  'Employee Staff': {
+    doctype: 'Employee Staff',
+    collection: 'employees',
+    scope: 'own',
+    own: { kind: 'docId', fallbackField: 'username' },
+    fields: Object.fromEntries(
+      [['employee_name', 'name'], ...['username', 'designation', 'department', 'paygrade', 'k40UserId', 'status', 'joinDate', 'shiftStart', 'shiftEnd', 'payType', 'basicSalary', 'advanceBalance', 'loanMonthlyDeduction', 'reportsTo'].map((k) => [k, k])],
+    ),
   },
   // user_profiles: firestore.rules:1742 (read: any signed-in user; create/update: own uid). Fields: js/profile.js:597-606.
   'User Profile': {
@@ -214,6 +229,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     own: null,
     fields: { type: 'type', title: 'title', message: 'message', for_user: 'forUser', for_role: 'forRole', related_to: 'relatedTo', created_at: 'createdAt', read_by: 'readBy', priority: 'priority', action_required: 'actionRequired', action_url: 'actionUrl' },
     selfUpdate: ['readBy'],
+    staffAdd: true, // the shift-timings save tells everyone (the main app's _hrmNotify)
   },
   // staff_directory: firestore.rules:961 (name, department, designation, grade, active; read today owners + Mustafa + fulfilment).
   'Staff Directory': {
@@ -224,12 +240,63 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: { employee: 'employeeId', employee_name: 'name', department: 'department', designation: 'designation', grade: 'grade', active: 'active' },
   },
   // hrm_policies/main: the policy document (firestore.rules:723, read isOM() only today).
+  // hrm_policies/main: the policy document (firestore.rules, read isOM(); update isOwner, i.e. afnan/ammar). Phase 3 adds the shift / late / overtime keys under
+  // their STORED names (identity), so logic/shifts.ts `shiftPolicy` can read the result exactly as the main app reads its own copy of the document.
   Policy: {
     doctype: 'Policy',
     collection: 'hrm_policies',
     scope: 'all',
     own: null,
-    fields: { leave_active: 'leaveActive', leave_from: 'leaveFrom', leave_days_annual: 'leaveDaysAnnual', leave_days_casual: 'leaveDaysCasual', leave_days_sick: 'leaveDaysSick', shift_templates_active: 'shiftTemplatesActive', shift_templates_from: 'shiftTemplatesFrom', holidays: 'holidays' },
+    fields: {
+      leave_active: 'leaveActive', leave_from: 'leaveFrom', leave_days_annual: 'leaveDaysAnnual', leave_days_casual: 'leaveDaysCasual', leave_days_sick: 'leaveDaysSick',
+      shift_templates_active: 'shiftTemplatesActive', shift_templates_from: 'shiftTemplatesFrom', holidays: 'holidays',
+      ...Object.fromEntries(
+        [
+          'leaveActive', 'leaveFrom', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick',
+          'shiftTemplatesActive', 'shiftTemplatesFrom', 'shiftTemplates', 'lateCountBeforeAbsent', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom',
+          'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes',
+          'otMultiplier', 'otMinGrade', 'otCountFrom', 'lunchMinutes', 'managerialExemptFromDeductions', 'workingDaysPerMonth', 'lastUpdatedBy', 'lastUpdatedAt',
+        ].map((k) => [k, k]),
+      ),
+    },
+    staffUpdate: ['shiftTemplates', 'lastUpdatedBy', 'lastUpdatedAt'],
+  },
+  // Phase 3 (all four: owner/manager read only; the portal writes them exactly as the main app does, behind the write flags in config/flags.ts).
+  // attendance_corrections/{empId}_{date}: js/hrm-corrections.js. Rules: read isOM, create/update afnan/ammar/mustafa, never delete.
+  'Attendance Correction': {
+    doctype: 'Attendance Correction',
+    collection: 'attendance_corrections',
+    scope: 'own',
+    own: null,
+    fields: Object.fromEntries(['employeeId', 'employeeName', 'date', 'type', 'ops', 'dayStatus', 'reason', 'status', 'by', 'byName', 'at', 'edits'].map((k) => [k, k])),
+    staffSet: true,
+  },
+  // attendance_excuses/{empId}_{date}_{kind}: js/hrm-shifts.js hshiftExcuseBuild. Rules: read QA/OM, create-only by afnan/ammar/mustafa.
+  'Attendance Excuse': {
+    doctype: 'Attendance Excuse',
+    collection: 'attendance_excuses',
+    scope: 'own',
+    own: null,
+    fields: Object.fromEntries(['employeeId', 'employeeName', 'date', 'kind', 'reason', 'by', 'byName', 'at'].map((k) => [k, k])),
+    staffSet: true,
+  },
+  // overtime_approvals/{empId}_{date}: js/hrm-overtime.js. Rules: read isOM, create/update afnan/ammar/mustafa, edits appended.
+  'Overtime Approval': {
+    doctype: 'Overtime Approval',
+    collection: 'overtime_approvals',
+    scope: 'own',
+    own: null,
+    fields: Object.fromEntries(['employeeId', 'employeeName', 'date', 'kind', 'computedMinutes', 'approvedMinutes', 'status', 'by', 'byName', 'at', 'edits'].map((k) => [k, k])),
+    staffSet: true,
+  },
+  // policy_change_log: written by _persistPolicyChange. Rules: owner write.
+  'Policy Change Log': {
+    doctype: 'Policy Change Log',
+    collection: 'policy_change_log',
+    scope: 'own',
+    own: null,
+    fields: Object.fromEntries(['id', 'policyKey', 'oldValue', 'newValue', 'changedBy', 'changedAt', 'reason', 'affectedEmployees', 'notificationsSent'].map((k) => [k, k])),
+    staffAdd: true,
   },
 }
 

@@ -21,6 +21,7 @@ describe('registry maps Frappe-style doctypes to our collections and fields', ()
       Employee: 'employees', 'User Profile': 'user_profiles', 'User Account': 'user_accounts', 'Salary Slip': 'payslips', 'Leave Application': 'leave_requests',
       'Advance Request': 'advance_requests', 'Attendance Request': 'attendance_requests', 'Kiosk Request': 'kiosk_requests', Announcement: 'announcements',
       'Announcement Read': 'announcement_reads', Notification: 'hrm_notifications', 'Staff Directory': 'staff_directory', Policy: 'hrm_policies',
+      'Employee Staff': 'employees', 'Attendance Correction': 'attendance_corrections', 'Attendance Excuse': 'attendance_excuses', 'Overtime Approval': 'overtime_approvals', 'Policy Change Log': 'policy_change_log',
     })
   })
   it('translates stored fields to portal names and drops what is not registered (no CNIC, no salary)', () => {

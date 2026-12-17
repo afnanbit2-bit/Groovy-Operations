@@ -212,3 +212,19 @@ describe('month rows + daily rows', () => {
     expect(A.dailyTotals(today)).toEqual({ in: 2, late: 1, absent: 1, tracked: 3 })
   })
 })
+
+describe('sync pill thresholds (js/hrm.js _renderAttSyncPill)', () => {
+  const now = Date.UTC(2026, 11, 17, 10, 0, 0)
+  const at = (minAgo: number, extra: Record<string, unknown> = {}) => ({ lastSyncAt: new Date(now - minAgo * 60000).toISOString(), lastSyncOk: true, recordsPushed: 5, host: 'h', ...extra })
+  it('never, ok, stale after 5 minutes, error beats stale', () => {
+    expect(A.syncPill(null, now).state).toBe('never')
+    expect(A.syncPill({}, now).state).toBe('never')
+    expect(A.syncPill(undefined, now).state).toBe('unreadable')
+    expect(A.syncPill(at(2), now)).toMatchObject({ state: 'ok', theme: 'green', text: 'K40 synced 2m ago' })
+    expect(A.syncPill(at(5), now).state).toBe('ok')
+    expect(A.syncPill(at(6), now)).toMatchObject({ state: 'stale', theme: 'orange' })
+    expect(A.syncPill(at(130), now).text).toBe('K40 last synced 2h ago')
+    expect(A.syncPill(at(1, { lastSyncOk: false, lastError: 'boom' }), now)).toMatchObject({ state: 'error', theme: 'red' })
+    expect(A.syncPill(at(0.2), now).text).toBe('K40 synced just now')
+  })
+})

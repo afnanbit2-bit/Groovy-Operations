@@ -26,21 +26,84 @@ const PEOPLE: P[] = [
   { id: 'EMP-0046', user: 'danish.r', name: 'Danish Raza', title: 'Assistant Merchandiser', dept: 'Merchandising', grade: 'P1', boss: 'EMP-0042', about: 'New to the team and learning order tracking. Ask me where a sample is right now.', ask: ['Sample tracking'], banner: { a: '#22c55e', b: '#a3e635' } },
 ]
 
-export function devFixtureAdapter(opts: { hierarchy?: boolean } = {}): FakeAdapter {
+/** Phase 3: shop-floor people for the attendance, overtime and report screens. Only added with `?devfloor=1` (so every Phase 1 and 2 screen keeps its seven people). */
+export const FLOOR: Array<{ id: string; name: string; dept: string; grade: string; k40: string; basic: number; pay?: string; join?: string }> = [
+  { id: 'EMP-0101', name: 'Zubair Anwar', dept: 'Stitching', grade: 'P1', k40: '101', basic: 32000 },
+  { id: 'EMP-0102', name: 'Nadia Perveen', dept: 'Stitching', grade: 'P1', k40: '102', basic: 31000 },
+  { id: 'EMP-0103', name: 'Rafiq Ahmed', dept: 'Stitching', grade: 'P2', k40: '103', basic: 38000 },
+  { id: 'EMP-0104', name: 'Shabana Kausar', dept: 'Stitching', grade: 'P2', k40: '104', basic: 37000, join: '2026-12-08' },
+  { id: 'EMP-0105', name: 'Tariq Mehmood', dept: 'Cutting', grade: 'P2', k40: '105', basic: 39000 },
+  { id: 'EMP-0106', name: 'Imtiaz Hussain', dept: 'Cutting', grade: 'P1', k40: '106', basic: 33000 },
+  { id: 'EMP-0107', name: 'Sajid Ali', dept: 'Cutting', grade: 'P3', k40: '107', basic: 52000 },
+  { id: 'EMP-0108', name: 'Farah Naz', dept: 'Quality Check', grade: 'P2', k40: '108', basic: 40000 },
+  { id: 'EMP-0109', name: 'Waseem Akram', dept: 'Quality Check', grade: 'P1', k40: '109', basic: 34000 },
+  { id: 'EMP-0110', name: 'Iqbal Hassan', dept: 'Fulfilment', grade: 'P1', k40: '110', basic: 30000 },
+  { id: 'EMP-0111', name: 'Rukhsana Bibi', dept: 'Fulfilment', grade: 'P1', k40: '111', basic: 30000 },
+  { id: 'EMP-0112', name: 'Naveed Khan', dept: 'Store Room', grade: 'P2', k40: '112', basic: 36000 },
+  { id: 'EMP-0113', name: 'Asif Raza', dept: 'Store Room', grade: 'P1', k40: '113', basic: 31000, pay: 'piece' },
+  { id: 'EMP-0114', name: 'Mehwish Tariq', dept: 'Office', grade: 'P2', k40: '114', basic: 45000 },
+  { id: 'EMP-0115', name: 'Kashif Mir', dept: 'Office', grade: 'P4', k40: '115', basic: 98000 },
+]
+export function devFloor(): boolean {
+  try {
+    return new URLSearchParams(location.search).get('devfloor') === '1' || sessionStorage.getItem('hrm-portal-devfloor') === '1'
+  } catch {
+    return false
+  }
+}
+export function rememberDevFloor() {
+  try {
+    if (new URLSearchParams(location.search).get('devfloor') === '1') sessionStorage.setItem('hrm-portal-devfloor', '1')
+  } catch {
+    /* ignore */
+  }
+}
+
+export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean } = {}): FakeAdapter {
   const hier = opts.hierarchy !== false
   const employees: Record<string, Record<string, unknown>> = {}
   const profiles: Record<string, Record<string, unknown>> = {}
-  for (const p of PEOPLE) {
+  PEOPLE.forEach((p, i) => {
     employees[p.id] = {
-      name: p.name, username: p.user, designation: p.title, department: p.dept, joinDate: '2022-03-14', k40UserId: '17',
-      shiftStart: '09:00', shiftEnd: '18:00', paygrade: p.grade, status: 'active', ...(hier && p.boss ? { reportsTo: p.boss } : {}),
+      name: p.name, username: p.user, designation: p.title, department: p.dept, joinDate: '2022-03-14', k40UserId: p.id === 'EMP-0042' ? '17' : String(30 + i),
+      shiftStart: '09:00', shiftEnd: '18:00', paygrade: p.grade, status: 'active', basicSalary: 60000 + i * 5000, advanceBalance: 0, loanMonthlyDeduction: 0, ...(hier && p.boss ? { reportsTo: p.boss } : {}),
     }
     // `empId` and `reportsTo` on a profile are ADDITIVE fields that do not exist in live data yet; the fixture shows the state once
     // the hierarchy builder (Ammar, later) has written them.
     const uid = p.user.startsWith('dev-') ? p.user : `dev-${p.id}`
     profiles[uid] = { uid, username: p.user, displayName: p.name, jobTitle: p.title, department: p.dept, about: p.about || '', askMe: p.ask || [], ...(p.banner ? { banner: p.banner } : {}), ...(hier ? { empId: p.id, ...(p.boss ? { reportsTo: p.boss } : {}) } : {}) }
+  })
+  if (opts.floor)
+    for (const f of FLOOR)
+      employees[f.id] = { name: f.name, username: f.name.toLowerCase().replace(/\s+/g, '.'), designation: f.dept + ' operator', department: f.dept, joinDate: f.join || '2024-02-01', k40UserId: f.k40, paygrade: f.grade, status: 'active', basicSalary: f.basic, advanceBalance: f.id === 'EMP-0103' ? 5000 : 0, loanMonthlyDeduction: 0, ...(f.pay ? { payType: f.pay } : {}) }
+  return new FakeAdapter({ employees, user_profiles: profiles, ...phase2Fixtures(), ...phase3Fixtures(!!opts.floor) })
+}
+
+/** Phase 3: shift templates + overtime switched on, one correction, one excuse, one approved overtime day. Relative to today. */
+function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<string, unknown>>> {
+  const day = (n: number) => new Date(Date.now() + 5 * 3600000 + n * 86400000).toISOString().slice(0, 10)
+  const month1 = day(0).slice(0, 8) + '01'
+  const out: Record<string, Record<string, Record<string, unknown>>> = {
+    attendance_corrections: {},
+    attendance_excuses: {},
+    overtime_approvals: {},
+    policy_change_log: {},
   }
-  return new FakeAdapter({ employees, user_profiles: profiles, ...phase2Fixtures() })
+  if (floor) {
+    out.attendance_corrections['EMP-0102_' + day(-3)] = { employeeId: 'EMP-0102', employeeName: 'Nadia Perveen', date: day(-3), type: 'day_present', ops: [], dayStatus: 'present', reason: 'The machine was down all morning that day.', status: 'active', by: 'mustafa', byName: 'Mustafa', at: Date.now() - 3 * 86400000, edits: [] }
+    out.attendance_excuses['EMP-0103_' + day(-2) + '_missingOut'] = { employeeId: 'EMP-0103', employeeName: 'Rafiq Ahmed', date: day(-2), kind: 'missingOut', reason: 'machine_fault', by: 'mustafa', byName: 'Mustafa', at: Date.now() - 2 * 86400000 }
+    out.overtime_approvals['EMP-0105_' + day(-4)] = { employeeId: 'EMP-0105', employeeName: 'Tariq Mehmood', date: day(-4), kind: 'weekday', computedMinutes: 90, approvedMinutes: 75, status: 'approved', by: 'mustafa', byName: 'Mustafa', at: Date.now() - 4 * 86400000, edits: [] }
+  }
+  return {
+    ...out,
+    hrm_policies: {
+      main: {
+        leaveActive: true, leaveFrom: '2026-01-01', leaveDaysAnnual: 14, leaveDaysCasual: 8, leaveDaysSick: 8, holidays: [],
+        shiftTemplatesActive: true, shiftTemplatesFrom: month1, lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: month1,
+        defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, overtimeActive: true, overtimeFrom: month1, otMinGrade: 'P3', workingDaysPerMonth: 26,
+      },
+    },
+  }
 }
 
 /** Phase 2 collections, STORED field names (what ScopedStore maps from). Dates are relative to the real clock so the screens always look current. */
@@ -52,7 +115,6 @@ function phase2Fixtures(): Record<string, Record<string, Record<string, unknown>
   const ann = (id: string, title: string, body: string, audience: string, pinned: boolean, important: boolean, exp: number) => [id, { title, body, audience, pinned, important, postedBy: 'afnan', postedByName: 'Imran Sheikh', createdAt: at(26), expiresOn: day(exp), expired: false, rev: 1 }] as const
   const o = (...e: ReadonlyArray<readonly [string, Record<string, unknown>]>) => Object.fromEntries(e)
   return {
-    hrm_policies: { main: { leaveActive: true, leaveFrom: '2026-01-01', leaveDaysAnnual: 14, leaveDaysCasual: 8, leaveDaysSick: 8, holidays: [] } },
     leave_requests: o(
       lv('lv1', 'EMP-0042', 'Sara Ahmed', 'dev-worker', 'casual', 6, 7, 2, 'pending', 'Cousin wedding out of town.'),
       lv('lv2', 'EMP-0042', 'Sara Ahmed', 'dev-worker', 'sick', -20, -19, 2, 'approved', 'Fever, doctor advised rest.'),

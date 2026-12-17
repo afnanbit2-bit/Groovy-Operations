@@ -4,7 +4,9 @@ import { computed } from 'vue'
 import { useSession } from '@/auth/session'
 import { FirestoreAdapter } from './firestoreAdapter'
 import { gateAdapter } from './gate'
-import { devFixtureAdapter } from './devFixtures'
+import { devFixtureAdapter, devFloor, rememberDevFloor } from './devFixtures'
+import { devAttendanceSource } from './devAttendance'
+import { RtdbAttendanceSource, type AttendanceSource } from './attendanceSource'
 import { ScopedStore } from './scope'
 import type { Actor, DataAdapter } from './types'
 
@@ -47,10 +49,27 @@ export function useStore() {
     if (override) adapter = override
     else if (dev) {
       rememberDevHier()
-      adapter = devAdapter ||= devFixtureAdapter({ hierarchy: devHierarchy() })
+      rememberDevFloor()
+      adapter = devAdapter ||= devFixtureAdapter({ hierarchy: devHierarchy(), floor: devFloor() })
     } else adapter = gateAdapter((realAdapter ||= new FirestoreAdapter()), () => a.role)
     const store = new ScopedStore(adapter, a)
     cache = { key, store }
     return store
   })
+}
+
+// ---- the attendance feed (Realtime Database, READ-ONLY) ----
+let attOverride: AttendanceSource | null = null
+let attDev: AttendanceSource | null = null
+let attReal: AttendanceSource | null = null
+/** Test seam: make the attendance screens read this source. Pass null to restore. */
+export function __setAttendanceSourceForTest(a: AttendanceSource | null) {
+  attOverride = a
+}
+/** The ONE door to attendance/{date}. A real session gets the RTDB adapter (no write method exists on it); a simulated one gets the fake feed. */
+export function useAttendanceSource(): AttendanceSource {
+  if (attOverride) return attOverride
+  const s = useSession()
+  if (s.isDev.value) return (attDev ||= devAttendanceSource())
+  return (attReal ||= new RtdbAttendanceSource())
 }

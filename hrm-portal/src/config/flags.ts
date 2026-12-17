@@ -28,9 +28,24 @@ export const DEV_SIGNUP_KEY = 'hrm-portal-devsignup'
 //                                                advance_requests is isOM only; attendance_requests has no match block).
 //   kiosk         VITE_KIOSK_REQUESTS=live       the kiosk_requests collection (rules: hrm-portal/rules/kiosk_requests.rules.txt, PROPOSED)
 //   announcements VITE_ANNOUNCEMENTS=live        announcements + announcement_reads (rules: hrm-portal/rules/announcements.rules.txt, PROPOSED)
-export type FeatureKey = 'selfService' | 'kiosk' | 'announcements'
+//
+// Phase 3 WRITE flags. Reads of these collections are always allowed (the screens show the data as it is); only writes are refused while off, by the
+// gate (data/gate.ts) AND by the screens, which say so instead of offering the button.
+//   shiftSettingsWrite  VITE_SHIFT_SETTINGS_WRITE=live   Shift Timings Save: writes hrm_policies/main (shiftTemplates) + policy_change_log + hrm_notifications,
+//                                                       exactly what the main app's _persistPolicyChange writes. Owners afnan/ammar only (firestore.rules isOwner).
+//   overtimeWrite       VITE_OVERTIME_WRITE=live         Overtime Approve / Reject: writes overtime_approvals/{emp}_{date} as hovtDecideDay does (afnan/ammar/mustafa).
+//   correctionsWrite    VITE_CORRECTIONS_WRITE=live      Attendance correction (Attendance "Corrections", Attendance requests Approve): writes attendance_corrections as
+//                                                       hcorrSave does, and attendance_excuses (excuse buttons). afnan/ammar/mustafa.
+export type FeatureKey = 'selfService' | 'kiosk' | 'announcements' | 'shiftSettingsWrite' | 'overtimeWrite' | 'correctionsWrite'
 
-const ENV_NAME: Record<FeatureKey, string> = { selfService: 'VITE_SELF_SERVICE', kiosk: 'VITE_KIOSK_REQUESTS', announcements: 'VITE_ANNOUNCEMENTS' }
+const ENV_NAME: Record<FeatureKey, string> = {
+  selfService: 'VITE_SELF_SERVICE',
+  kiosk: 'VITE_KIOSK_REQUESTS',
+  announcements: 'VITE_ANNOUNCEMENTS',
+  shiftSettingsWrite: 'VITE_SHIFT_SETTINGS_WRITE',
+  overtimeWrite: 'VITE_OVERTIME_WRITE',
+  correctionsWrite: 'VITE_CORRECTIONS_WRITE',
+}
 
 export function featureOn(key: FeatureKey, opts: { dev: boolean; env?: Record<string, string | undefined> }): boolean {
   if (opts.dev) return true

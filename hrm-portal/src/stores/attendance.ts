@@ -1,0 +1,323 @@
+// Attendance: the daily and monthly views, the check-ins list and the correction / excuse writes. Reads: the K40 feed through the READ-ONLY
+// attendance source (data/attendanceSource.ts), everything else through ScopedStore. The portal NEVER writes attendance: a correction is an
+// overlay document `attendance_corrections/{emp}_{date}` exactly as the main app writes it (logic/corrections.ts), behind VITE_CORRECTIONS_WRITE.
+// A worker reads ONLY their own punches (attendance/{date}/{k40}); every broad read (a whole day, a date range) is staff-only (ScopedStore.listRange).
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { useAttendanceSource, useStore } from '@/data/provider'
+import { isDenied } from '@/data/types'
+import { storedRow } from '@/data/registry'
+import { useSession } from '@/auth/session'
+import { featureOn } from '@/config/flags'
+import type { DayData, LiveRec, PunchRec, SyncMeta } from '@/data/attendanceSource'
+import * as A from '@/logic/attendance'
+import * as C from '@/logic/corrections'
+import * as S from '@/logic/shifts'
+import { addDays, slipGuard, todayKarachi } from '@/logic/leave'
+import type { Done } from './leave'
+type Rec = Record<string, any>
+
+const fail = (message: string, extra: Partial<Done> = {}): Done => ({ ok: false, message, ...extra })
+
+export interface DayBundle {
+  date: string
+  rows: A.DailyRow[]
+  totals: ReturnType<typeof A.dailyTotals>
+  punchLog: Array<PunchRec & { empName: string; k40: string; key: string }>
+  /** the day could not be read from the feed: never shown as "nobody punched" */
+  unread: boolean
+  correctionsUnread: boolean
+}
+export interface MonthBundle {
+  monthKey: string
+  range: A.RangeResult
+  rows: A.MonthRow[]
+  /** missing punch-outs and early leaves not yet excused, from the original tallies */
+  outList: Array<{ empId: string; name: string; date: string; kind: 'early' | 'missingOut'; excused: boolean; reason: string }>
+  today: string
+}
+
+export const useAttendanceStore = defineStore('attendance', () => {
+  const store = useStore()
+  const session = useSession()
+  const people = ref<Rec[]>([])
+  const rawPolicy = ref<Rec>({})
+  const baseStatus = ref<'idle' | 'loading' | 'ready' | 'error' | 'denied'>('idle')
+  const baseError = ref('')
+  const today = ref(todayKarachi())
+  const meta = ref<SyncMeta | null>(null)
+  const metaStatus = ref<'idle' | 'ready' | 'unreadable'>('idle')
+  const live = ref<Record<string, LiveRec>>({})
+  const cache = new Map<string, DayData | null>()
+
+  const isStaff = computed(() => session.role.value !== 'worker')
+  const actingAs = computed(() => (session.isDev.value ? (session.role.value === 'owner' ? 'afnan' : 'mustafa') : session.username.value || ''))
+  const canCorrect = computed(() => isStaff.value && C.can(actingAs.value))
+  const canExcuse = computed(() => isStaff.value && S.EXCUSE_USERS.includes(actingAs.value as any))
+  const correctionsWriteOn = computed(() => featureOn('correctionsWrite', { dev: session.isDev.value }))
+  const policy = computed(() => S.shiftPolicy(rawPolicy.value))
+
+  async function loadBase(force = false) {
+    if (!force && baseStatus.value === 'ready') return
+    baseStatus.value = 'loading'
+    baseError.value = ''
+    today.value = todayKarachi()
+    const s = store.value
+    if (!isStaff.value) {
+      // A worker cannot read hrm_policies or the employee list (rules: isOM). Only their own record, for the device id.
+      try {
+        const me = await s.getOwn<Rec>('Employee Staff')
+        people.value = me ? [storedRow('Employee Staff', me)] : []
+        baseStatus.value = 'ready'
+      } catch (e) {
+        baseStatus.value = isDenied(e) ? 'denied' : 'error'
+      }
+      return
+    }
+    try {
+      const p = await s.get<Rec>('Policy', 'main').catch(() => null)
+      const flat: Rec = {}
+      if (p) for (const [k, v] of Object.entries(p)) if (k !== 'name') flat[k] = v
+      rawPolicy.value = flat
+      const list = await s.list<Rec>('Employee Staff')
+      people.value = list.map((r) => storedRow('Employee Staff', r))
+      baseStatus.value = 'ready'
+    } catch (e) {
+      baseStatus.value = isDenied(e) ? 'denied' : 'error'
+      baseError.value = isDenied(e) ? 'The rules do not let this account read the employee list.' : 'Could not load the people. Check your connection and try again.'
+    }
+  }
+
+  async function loadMeta() {
+    try {
+      meta.value = await useAttendanceSource().getMeta()
+      metaStatus.value = 'ready'
+    } catch {
+      meta.value = null
+      metaStatus.value = 'unreadable'
+    }
+  }
+  async function loadLive() {
+    try {
+      live.value = (await useAttendanceSource().getLive()) || {}
+    } catch {
+      live.value = {}
+    }
+  }
+
+  // ---- reads for a range (staff) ----
+  async function readCorrections(start: string, end: string): Promise<{ map: Record<string, Rec>; unread: boolean }> {
+    try {
+      const rows = await store.value.listRange<Rec>('Attendance Correction', 'date', start, end)
+      return { map: C.map(rows.map((r) => ({ ...storedRow('Attendance Correction', r) }))), unread: false }
+    } catch {
+      return { map: {}, unread: true }
+    }
+  }
+  async function readExcuses(start: string, end: string): Promise<{ map: Record<string, Rec>; unread: boolean }> {
+    try {
+      const rows = await store.value.listRange<Rec>('Attendance Excuse', 'date', start, end)
+      return { map: S.excuseMap(rows.map((r) => storedRow('Attendance Excuse', r))), unread: false }
+    } catch {
+      return { map: {}, unread: true }
+    }
+  }
+  async function readLeave(start: string, end: string) {
+    if (!S.shiftPolicy(rawPolicy.value) || !rawPolicy.value.leaveActive) return { map: {}, unread: false }
+    try {
+      const rows = await store.value.listRange<Rec>('Leave Application', 'from_date', addDays(start, -92), end)
+      return { map: A.leaveMap(rows.map((r) => storedRow('Leave Application', r)), start, end), unread: false }
+    } catch {
+      return { map: {}, unread: true }
+    }
+  }
+  async function readDay(date: string, fresh = false): Promise<DayData | null> {
+    if (!fresh && date !== today.value && cache.has(date)) return cache.get(date) ?? null
+    const d = await useAttendanceSource().getDay(date)
+    if (date < today.value) cache.set(date, d)
+    return d
+  }
+
+  // ---- the daily view ----
+  async function loadDay(date: string): Promise<DayBundle> {
+    await loadBase()
+    const [corr, exc, lv] = await Promise.all([readCorrections(date, date), readExcuses(date, date), readLeave(date, date)])
+    let day: DayData | null = null
+    let unread = false
+    try {
+      day = await readDay(date, true)
+    } catch {
+      unread = true
+    }
+    if (date === today.value) await loadLive()
+    const rows = A.dailyRows({ employees: people.value.filter((p) => p.status !== 'inactive'), policies: rawPolicy.value, date, day, live: live.value, corrMap: corr.map, leave: lv.map, excuses: exc.map, today: today.value })
+    const punchLog: DayBundle['punchLog'] = []
+    if (day)
+      for (const [k, m] of Object.entries(day)) {
+        const e = people.value.find((p) => String(p.k40UserId == null ? '' : p.k40UserId).trim() === String(k))
+        for (const [key, p] of Object.entries(m || {})) punchLog.push({ ...(p as PunchRec), key, empName: e ? e.name : 'User' + k, k40: k })
+      }
+    punchLog.sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')))
+    return { date, rows, totals: A.dailyTotals(rows), punchLog, unread, correctionsUnread: corr.unread }
+  }
+
+  // ---- the monthly view ----
+  async function loadMonth(monthKey: string): Promise<MonthBundle> {
+    await loadBase()
+    const r = A.monthRange(monthKey, today.value)
+    const days = A.rangeDays(r.start, r.end, today.value)
+    const failed: string[] = []
+    const data: Record<string, DayData | null> = {}
+    await Promise.all(
+      days.map(async (d) => {
+        try {
+          data[d] = await readDay(d)
+        } catch {
+          failed.push(d)
+          data[d] = null
+        }
+      }),
+    )
+    const [corr, exc, lv] = await Promise.all([readCorrections(r.start, r.end), readExcuses(r.start, r.end), readLeave(r.start, r.end)])
+    const range = A.computeRange({
+      employees: people.value, policies: rawPolicy.value, data, failed, startDay: r.start, endDay: r.end, today: today.value,
+      corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread, excuses: exc.map, excusesUnread: exc.unread,
+    })
+    const rows = A.monthRows(people.value, range.byEmp, rawPolicy.value, monthKey)
+    // the list of days that can be excused: every missing punch-out / early leave, from the same day facts the tally used
+    const outList: MonthBundle['outList'] = []
+    const pol = S.shiftPolicy(rawPolicy.value)
+    if (S.activeOn(pol, r.end))
+      for (const d of range.days) {
+        const day = (await Promise.resolve(data[d])) || null
+        if (!day) continue
+        const cd = Object.keys(corr.map).length ? C.applyDay(day as any, d, corr.map, people.value) : { data: day as any, flags: {} as Rec }
+        const pbu = A.punchesByUser(cd.data)
+        for (const e of people.value) {
+          const k40 = String(e.k40UserId == null ? '' : e.k40UserId).trim()
+          if (!k40 || e.status === 'inactive' || !pbu[k40]) continue
+          const fl = (cd.flags as Rec)[k40]
+          if (fl && (fl.unpaid || fl.noJudge)) continue
+          const ex = S.excusedOf(exc.map, e._id, d)
+          const f = S.dayFacts(e, d, pbu[k40].punches, pol, ex, d < today.value)
+          if (f.missingOut || f.missingOutExcused) outList.push({ empId: e._id, name: e.name, date: d, kind: 'missingOut', excused: f.missingOutExcused, reason: exc.map[S.excuseId(e._id, d, 'missingOut')]?.reason || '' })
+          if (f.early || f.earlyExcused) outList.push({ empId: e._id, name: e.name, date: d, kind: 'early', excused: f.earlyExcused, reason: exc.map[S.excuseId(e._id, d, 'early')]?.reason || '' })
+        }
+      }
+    return { monthKey, range, rows, outList, today: today.value }
+  }
+
+  // ---- a worker's own days (the only reads a worker makes: attendance/{date}/{their own device id}) ----
+  async function loadOwn(count = 10): Promise<Array<{ date: string; punches: PunchRec[]; first: string; last: string; hours: string }>> {
+    await loadBase()
+    const me = people.value[0]
+    const k40 = me ? String(me.k40UserId == null ? '' : me.k40UserId).trim() : ''
+    if (!k40) return []
+    const out: Array<{ date: string; punches: PunchRec[]; first: string; last: string; hours: string }> = []
+    for (let i = 0; i < count; i++) {
+      const date = addDays(today.value, -i)
+      let m = null
+      try {
+        m = await useAttendanceSource().getPerson(date, k40)
+      } catch {
+        m = null
+      }
+      const punches = (Object.values(m || {}) as PunchRec[]).sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
+      const first = punches[0]?.time || ''
+      const last = punches.length > 1 ? punches[punches.length - 1].time || '' : ''
+      out.push({ date, punches, first, last, hours: first && last ? S.otHM(S.minutesBetween(first, last)) : '' })
+    }
+    return out
+  }
+
+  /** A worker's OWN punches on one day (the only read a worker screen makes). */
+  async function ownDay(date: string): Promise<Array<PunchRec & { key: string }>> {
+    await loadBase()
+    const me = people.value[0]
+    const k40 = me ? String(me.k40UserId == null ? '' : me.k40UserId).trim() : ''
+    if (!k40) return []
+    const m = await useAttendanceSource().getPerson(date, k40)
+    return Object.entries(m || {}).map(([key, p]) => ({ ...(p as PunchRec), key })).sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
+  }
+
+  // ---- writes: corrections and excuses (flag VITE_CORRECTIONS_WRITE, default OFF) ----
+  const busy = new Set<string>()
+  const refused = (e: unknown) => (isDenied(e) ? fail('Not saved: the rules do not allow it yet (firestore.rules needs publishing in the Firebase Console).') : fail('Not saved: ' + ((e as Error).message || 'try again')))
+  async function slips(empId: string) {
+    const rows = await store.value.list<Record<string, unknown>>('Salary Slip', { employee: empId }, { fresh: true })
+    return rows.map((s) => ({ employeeId: s.employee as string, status: s.status as string, periodStart: s.start_date as string, periodEnd: s.end_date as string, month: s.month as string }))
+  }
+  /** hcorrSave. Fresh read of the correction, the same builders, one whole-document write. `mode: 'void'` voids the correction. */
+  async function saveCorrection(empId: string, date: string, input: C.CorrInput | null, opts: { mode?: 'void'; voidReason?: string; confirmApproved?: boolean; expectedEdits?: number | null } = {}): Promise<Done & { code?: string }> {
+    if (!canCorrect.value) return fail('Only Afnan, Ammar and Mustafa can correct attendance.', { code: 'forbidden' } as any)
+    if (!correctionsWriteOn.value) return fail('Saving a correction here needs the switch turned on first (VITE_CORRECTIONS_WRITE). Nothing was changed. Make the correction in GRVY Ops for now.', { code: 'flag-off' } as any)
+    const emp = people.value.find((e) => e._id === empId)
+    if (!emp) return fail('Pick a person.')
+    const id = C.corrId(empId, date)
+    const voiding = opts.mode === 'void'
+    if (!voiding) {
+      const pre = C.build(emp, date, input, actingAs.value, session.name.value, Date.now(), null, { today: today.value })
+      if ('error' in pre) return fail(pre.error)
+    } else if ((opts.voidReason || '').replace(/\s+/g, ' ').trim().length < C.REASON_MIN) return fail('Write why it is voided (at least ' + C.REASON_MIN + ' characters).')
+    if (busy.has(id)) return fail('This day is already being saved.')
+    busy.add(id)
+    try {
+      let sl
+      try {
+        sl = await slips(empId)
+      } catch {
+        return fail("Could not read this person's payslips, so it cannot be checked that this day is not already paid. Nothing was changed. Try again when the connection is back.")
+      }
+      const g = C.slipState(empId, date, sl)
+      if (g.state === 'paid') return fail(C.slipText(g) + ' Nothing was changed.')
+      if (g.state === 'approved' && !opts.confirmApproved) return fail(C.slipText(g), { needsConfirm: true })
+      const sn = await store.value.get<Rec>('Attendance Correction', id)
+      const prev = sn ? (storedRow('Attendance Correction', sn) as Rec) : null
+      if (prev) delete prev._id
+      if (opts.expectedEdits !== undefined && opts.expectedEdits !== null) {
+        const have = prev ? (Array.isArray(prev.edits) ? prev.edits.length : 0) : -1
+        if (have !== opts.expectedEdits) return fail('This day was changed by someone else while you were editing it. Reopen it and try again.')
+      }
+      const now = Date.now()
+      const b = voiding ? C.voidBuild(prev, opts.voidReason, actingAs.value, session.name.value, now) : C.build(emp, date, input, actingAs.value, session.name.value, now, prev, { today: today.value })
+      if ('error' in b) return fail(b.error)
+      await store.value.setStaff('Attendance Correction', id, b.data as Rec)
+      cache.delete(date)
+      return { ok: true, message: voiding ? 'Correction voided.' : 'mode' in b && b.mode === 'create' ? 'Day corrected.' : 'Correction changed.' }
+    } catch (e) {
+      return refused(e)
+    } finally {
+      busy.delete(id)
+    }
+  }
+  /** The correction on a day (fresh), for the "Correct a day" dialog. */
+  async function correctionOf(empId: string, date: string): Promise<Rec | null> {
+    try {
+      const sn = await store.value.get<Rec>('Attendance Correction', C.corrId(empId, date))
+      return sn ? (storedRow('Attendance Correction', sn) as Rec) : null
+    } catch {
+      return null
+    }
+  }
+  /** hshiftExcuseBuild + a create-only write (rules: attendance_excuses create only; "Undo" is a second excuse document is not possible, so it is not offered here). */
+  async function excuse(empId: string, date: string, kind: 'early' | 'missingOut', reasonKey: string): Promise<Done> {
+    if (!canExcuse.value) return fail('Only Afnan, Ammar and Mustafa can excuse a day.')
+    if (!correctionsWriteOn.value) return fail('Excusing a day here needs the switch turned on first (VITE_CORRECTIONS_WRITE). Nothing was changed.')
+    const emp = people.value.find((e) => e._id === empId)
+    const b = S.excuseBuild(emp, date, kind, reasonKey, actingAs.value, session.name.value, Date.now())
+    if ('error' in b) return fail(b.error)
+    try {
+      await store.value.setStaff('Attendance Excuse', b.id, b.data)
+      return { ok: true, message: 'Excused.' }
+    } catch (e) {
+      return refused(e)
+    }
+  }
+  /** The payslip check shared with the request screen (a paid payslip blocks, an approved one needs a confirm). */
+  async function slipCheck(empId: string, dates: string[]) {
+    return slipGuard(empId, dates, await slips(empId))
+  }
+
+  return { people, rawPolicy, policy, baseStatus, baseError, today, meta, metaStatus, live, isStaff, actingAs, canCorrect, canExcuse, correctionsWriteOn, loadBase, loadMeta, loadLive, loadDay, loadMonth, loadOwn, ownDay, saveCorrection, correctionOf, excuse, slipCheck, cache }
+})

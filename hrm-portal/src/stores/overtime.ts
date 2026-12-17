@@ -1,0 +1,90 @@
+// Overtime: the month's overtime days waiting for approval, and Approve / Reject (hovtDecideDay). Reads go through ScopedStore (staff only) and
+// the attendance feed; the decision is ONE whole-document write built by otApprovalBuild from a FRESH read of the stored decision
+// (the original runs it in a transaction; the rules refuse a stale edit, see DECISIONS.md). Writes need VITE_OVERTIME_WRITE=live (default OFF).
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { useStore } from '@/data/provider'
+import { isDenied } from '@/data/types'
+import { storedRow } from '@/data/registry'
+import { useSession } from '@/auth/session'
+import { featureOn } from '@/config/flags'
+import * as S from '@/logic/shifts'
+import * as O from '@/logic/overtime'
+import { useAttendanceStore, type MonthBundle } from './attendance'
+import type { Done } from './leave'
+type Rec = Record<string, any>
+const fail = (message: string): Done => ({ ok: false, message })
+
+export const useOvertimeStore = defineStore('overtime', () => {
+  const store = useStore()
+  const session = useSession()
+  const att = useAttendanceStore()
+  const month = ref<MonthBundle | null>(null)
+  const approvals = ref<Record<string, Rec>>({})
+  const unread = ref(false)
+  const status = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const monthKey = ref(att.today.slice(0, 7))
+  const canApprove = computed(() => att.isStaff && S.OT_USERS.includes(att.actingAs as any))
+  const writeOn = computed(() => featureOn('overtimeWrite', { dev: session.isDev.value }))
+  const policy = computed(() => S.shiftPolicy(att.rawPolicy))
+  const statusText = computed(() => O.statusText(policy.value))
+  const noGrade = computed(() => S.otNoGrade(att.people))
+  const list = computed(() => {
+    if (!month.value) return []
+    const emps = att.people.filter((e) => e.status !== 'inactive' && String(e.k40UserId || '').trim())
+    return O.rows(month.value.range.byEmp as any, emps, approvals.value)
+  })
+
+  async function load(key = monthKey.value) {
+    status.value = 'loading'
+    monthKey.value = key
+    try {
+      await att.loadBase()
+      month.value = await att.loadMonth(key)
+      const first = key + '-01'
+      const last = key + '-' + String(new Date(Date.UTC(+key.slice(0, 4), +key.slice(5, 7), 0)).getUTCDate()).padStart(2, '0')
+      try {
+        const rows = await store.value.listRange<Rec>('Overtime Approval', 'date', first, last)
+        approvals.value = S.otApprovalMap(rows.map((r) => storedRow<any>('Overtime Approval', r)))
+        unread.value = false
+      } catch {
+        approvals.value = {}
+        unread.value = true
+      }
+      status.value = 'ready'
+    } catch {
+      status.value = 'error'
+    }
+  }
+
+  const busy = new Set<string>()
+  /** hovtDecideDay */
+  async function decide(empId: string, date: string, st: 'approved' | 'rejected', minutes: number | null): Promise<Done> {
+    if (!canApprove.value) return fail('Only Afnan, Ammar and Mustafa can approve overtime.')
+    if (!writeOn.value) return fail('Approving overtime here needs the switch turned on first (VITE_OVERTIME_WRITE). Nothing was changed. Approve it in GRVY Ops for now.')
+    const emp = att.people.find((e) => e._id === empId)
+    if (!emp) return fail('This person was not found. Reload the page.')
+    const x = month.value?.range.byEmp[empId]?.otDays?.find((d) => d.d === date)
+    if (!x) return fail('There is no overtime on that day.')
+    if (date >= att.today) return fail('That day is not over yet.')
+    const id = S.otApprovalId(empId, date)
+    if (busy.has(id)) return fail('Already saving.')
+    busy.add(id)
+    try {
+      const sn = await store.value.get<Rec>('Overtime Approval', id)
+      const prev = sn ? (storedRow<any>('Overtime Approval', sn) as Rec) : null
+      if (prev) delete prev._id
+      const b = S.otApprovalBuild(emp, date, x.k, x.m, st, minutes == null ? x.m : minutes, att.actingAs, session.name.value, Date.now(), prev)
+      if ('error' in b) return fail(b.error)
+      await store.value.setStaff('Overtime Approval', id, b.data as Rec)
+      approvals.value = { ...approvals.value, [empId + '|' + date]: { _id: id, ...b.data } }
+      return { ok: true, message: st === 'approved' ? 'Overtime approved' : 'Overtime rejected' }
+    } catch (e) {
+      return fail(isDenied(e) ? 'Not saved: the rules do not allow it yet (firestore.rules needs publishing).' : 'Not saved: ' + ((e as Error).message || 'try again'))
+    } finally {
+      busy.delete(id)
+    }
+  }
+  return { month, approvals, unread, status, monthKey, canApprove, writeOn, policy, statusText, noGrade, list, load, decide }
+})

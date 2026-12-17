@@ -6,8 +6,8 @@ import { DeniedError, type DataAdapter, type QueryOpts, type RawDoc, type Where 
 
 interface Gate {
   feature: FeatureKey
-  /** 'all' = every operation; 'worker-write' = only writes by a worker; 'worker' = every operation by a worker. */
-  scope: 'all' | 'worker' | 'worker-write'
+  /** 'all' = every operation; 'worker-write' = only writes by a worker; 'worker' = every operation by a worker; 'write' = every WRITE by anyone (reads stay allowed). */
+  scope: 'all' | 'worker' | 'worker-write' | 'write'
 }
 export const GATED: Record<string, Gate> = {
   kiosk_requests: { feature: 'kiosk', scope: 'all' },
@@ -16,6 +16,12 @@ export const GATED: Record<string, Gate> = {
   attendance_requests: { feature: 'selfService', scope: 'all' },
   leave_requests: { feature: 'selfService', scope: 'worker-write' },
   advance_requests: { feature: 'selfService', scope: 'worker' },
+  // Phase 3: reads allowed, writes only with the flag on
+  hrm_policies: { feature: 'shiftSettingsWrite', scope: 'write' },
+  policy_change_log: { feature: 'shiftSettingsWrite', scope: 'write' },
+  overtime_approvals: { feature: 'overtimeWrite', scope: 'write' },
+  attendance_corrections: { feature: 'correctionsWrite', scope: 'write' },
+  attendance_excuses: { feature: 'correctionsWrite', scope: 'write' },
 }
 
 export class FeatureOffError extends DeniedError {
@@ -30,7 +36,7 @@ export function gateAdapter(inner: DataAdapter, actorRole: () => 'owner' | 'mana
     const g = GATED[collection]
     if (!g || on(g.feature)) return
     const worker = actorRole() === 'worker'
-    if (g.scope === 'all' || (g.scope === 'worker' && worker) || (g.scope === 'worker-write' && worker && write)) throw new FeatureOffError(g.feature, collection)
+    if (g.scope === 'all' || (g.scope === 'worker' && worker) || (g.scope === 'worker-write' && worker && write) || (g.scope === 'write' && write)) throw new FeatureOffError(g.feature, collection)
   }
   return {
     get kind() {
