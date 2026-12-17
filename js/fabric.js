@@ -2354,7 +2354,7 @@ window.dsDelete=async function(id){
 // drawstrings once, then re-renders the dashboard.
 function fabTrimAlertsCard(){
   if(!(session&&(['owner','manager'].includes(session.role)||session.canFabric)))return '';
-  if(!_dsLoaded&&!_dsLoadErr){loadDrawstrings().then(()=>{if(typeof currentPage!=='undefined'&&currentPage==='dashboard'){const m=document.getElementById('main-content');if(m&&typeof renderDashboard==='function')m.innerHTML=renderDashboard();}});}
+  if(!_dsLoaded&&!_dsLoadErr){loadDrawstrings().then(()=>{if(typeof currentPage!=='undefined'&&currentPage==='dashboard'){if(document.getElementById('main-content')&&typeof renderPage==='function')renderPage('dashboard');}});}
   const ribs=(allFabricInventory||[]).filter(s=>/rib/i.test(s.fabType||''));
   const ribLow=ribs.filter(s=>(s.totalWeight||0)>0&&_fabAlertLevel(s).label!=='OK');
   const ribOut=ribs.filter(s=>(s.totalWeight||0)<=0);

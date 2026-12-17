@@ -1615,7 +1615,7 @@ async function _fulfillDashboardInject(){
   if(typeof currentPage!=='undefined'&&currentPage!=='dashboard')return;
   const m=document.getElementById('main-content');
   if(!m||document.getElementById('fulfill-dash-card'))return;
-  const latest=[...fulfillReports].sort((a,b)=>b.date.localeCompare(a.date))[0];
+  const latest=[...fulfillReports].sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];
   const mi=_fulfillMissedInfo();
   let lat='No days recorded yet';
   if(latest){

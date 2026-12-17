@@ -432,7 +432,7 @@ async function _monitorPopulateDashboard(){
   }catch(e){
     const timedOut=e&&e.message==='timeout';
     body.innerHTML=timedOut
-      ?`Taking too long. <a href="#" onclick="event.preventDefault();_monitorPopulateDashboard();" style="color:inherit;text-decoration:underline">Retry</a>`
+      ?`Taking too long. <a href="#" onclick="event.preventDefault();event.stopPropagation();_monitorPopulateDashboard();" style="color:inherit;text-decoration:underline">Retry</a>`
       :'Could not load.';
   }
 }

@@ -156,7 +156,7 @@ module.exports=async function(){
   brk('toggle click does not store',"phI18nSetLang(d[0]);\n      const kids","const kids",['toggle: clicking sets the language, updates aria-pressed and fires the callback once']);
   brk('Urdu token dropped from one string',"'{po} کھولیں'","'کھولیں'",['table: every {token} of en is in ur, and the reverse']);
   brk('an empty Urdu string',"A('shell.retry','Retry','دوبارہ کوشش');","A('shell.retry','Retry','');",['table: every key has non-empty ur and en']);
-  brk('Eastern digits in Urdu',"A('queue.age_here','{n}d here','{n} دن سے یہاں');","A('queue.age_here','{n}d here','٣ دن سے یہاں {n}');",['table: Urdu uses Western digits only']);
+  brk('Eastern digits in Urdu',"A('queue.plan_saved','Plan saved for {po}','{po} کا پلان محفوظ ہو گیا');","A('queue.plan_saved','Plan saved for {po}','٣ {po} کا پلان محفوظ ہو گیا');",['table: Urdu uses Western digits only']);
   brk('a jsPDF reference',"const PH_I18N_LANGS=","const _phI18nX=typeof jsPDF;const PH_I18N_LANGS=",['source: no PDF / jsPDF reference (Urdu must never reach a PDF)']);
   s.ok('breaks run: '+n,n>=20);
   return s;

@@ -1513,13 +1513,15 @@ async function _qcdFragment(o){
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-dept.js'),'utf8'),app.ctx,{filename:'qc-dept.js'});
   if(o.failLots){const g=app.ctx.getDocs;app.ctx.getDocs=async q=>{if(q.path==='po_qc_lots')throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});return g(q);};}
   app.run('session='+JSON.stringify(U));
+  if(o.bundleSearch)app.run("_phqcBundles['PO-368']={state:'ok',rows:[{bundleNumber:401},{bundleNumber:4020}],err:null,p:Promise.resolve()}");
   app.ctx.qcdRenderPage(app.ctx.document.getElementById('main-content'));
   if(o.tab)app.run('qcdSetTab('+JSON.stringify(o.tab)+')');
   const t0=Date.now();
   while(Date.now()-t0<2500){if(dom.byClass(dom.main,'qcd-row').length||(o.failLots&&/po_qc_lots/.test(domkit.toHtml(dom.main))))break;await new Promise(r=>setTimeout(r,10));}
   await new Promise(r=>setTimeout(r,60));
+  if(o.bundleSearch){const inp=app.ctx.document.getElementById('qcd-search');inp.value='401';dom.dispatch(inp,'input');await new Promise(r=>setTimeout(r,250));}
   const html=domkit.toHtml(dom.main);
-  const need=o.failLots?['po_qc_lots','Retry','unread']:o.user==='haris'?['Disposition','View only','PO-366','Within tolerance']:['Ready to close','Receiving','To receive','Closed last 7 days','Start receiving','Within tolerance: 69 of 70','Not started: under 40, exact match','Short by'].filter(x=>x!=='Short by');
+  const need=o.bundleSearch?['Bundle #401','Sand Linen Shirt']:o.failLots?['po_qc_lots','Retry','unread']:o.user==='haris'?['Disposition','View only','PO-366','Within tolerance']:['Ready to close','Receiving','To receive','Closed last 7 days','Start receiving','Within tolerance: 69 of 70','Not started: under 40, exact match','Short by'].filter(x=>x!=='Short by');
   need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the QC Department fragment does not contain "'+x+'", so it would measure the wrong page');});
   return{html:html};
 }
@@ -1655,6 +1657,7 @@ function _gpnFragment(kind){
 const FRAGMENTS={
   'qc department — Live POs as Faizan: every group, tabs, a long and a hostile name':()=>_qcdFragment({user:'faizan'}),
   'qc department — Live POs as Haris (view only, two tabs)':()=>_qcdFragment({user:'haris',tab:'live'}),
+  'qc department — a PO found by its own cut bundle number shows the matched bundle':()=>_qcdFragment({user:'faizan',bundleSearch:true}),
   'qc department — a failed read is named, received is never shown as 0':()=>_qcdFragment({user:'afnan',failLots:true}),
   'qc department — receiving screen as Faizan: cut data, bundle table, running total, lots (a long hostile name)':()=>_qcdRcvFragment({user:'faizan',hostile:true,need:['Printed cut data','#329','Within tolerance: can close as Ready','Close PO as Ready','Void']}),
   'qc department — receiving screen as Haris (read only)':()=>_qcdRcvFragment({user:'haris',need:['View only','Running total']}),

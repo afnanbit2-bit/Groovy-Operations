@@ -4394,16 +4394,16 @@ function _renderMyWorkInner(){
       const baseContent=base||'';
       return`${baseContent}<div class="page-head" style="margin-top:16px"><div class="page-title">Printing QC Queue</div><div class="page-sub">${ppJobs.length} PP pending · ${qcJobs.length} lot QC pending</div></div>
       ${ppJobs.map(j=>`<div class="work-card">
-        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span class="po-num">${j.poNumber||'—'}</span><span style="font-size:11px;font-weight:700;color:var(--text);background:var(--soft);padding:2px 7px;border-radius:8px">AWAITING PP APPROVAL</span></div>
-        <div style="font-size:15px;font-weight:600">${j.articleCode||'—'} — ${j.articleName||'—'}</div>
+        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span class="po-num">${_embEsc(j.poNumber||'—')}</span><span style="font-size:11px;font-weight:700;color:var(--text);background:var(--soft);padding:2px 7px;border-radius:8px">AWAITING PP APPROVAL</span></div>
+        <div style="font-size:15px;font-weight:600">${_embEsc(j.articleCode||'—')} — ${_embEsc(j.articleName||'—')}</div>
         <div style="font-size:13px;color:var(--muted);margin-top:2px">${j.totalQty||'?'} pcs · ${j.ppMode==='repeat_article'?'Repeat Article (QC can approve)':'New Article (needs owner)'}</div>
-        <button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:8px" onclick="window.openPrintingJob('${j._id}')">Review PP Sample</button>
+        <button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:8px" onclick="window.openPrintingJob('${_embEsc(j._id)}')">Review PP Sample</button>
       </div>`).join('')}
       ${qcJobs.map(j=>`<div class="work-card">
-        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span class="po-num">${j.poNumber||'—'}</span><span style="font-size:11px;font-weight:700;color:var(--text);background:var(--soft);padding:2px 7px;border-radius:8px">QC REQUIRED</span></div>
-        <div style="font-size:15px;font-weight:600">${j.articleCode||'—'} — ${j.articleName||'—'}</div>
+        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><span class="po-num">${_embEsc(j.poNumber||'—')}</span><span style="font-size:11px;font-weight:700;color:var(--text);background:var(--soft);padding:2px 7px;border-radius:8px">QC REQUIRED</span></div>
+        <div style="font-size:15px;font-weight:600">${_embEsc(j.articleCode||'—')} — ${_embEsc(j.articleName||'—')}</div>
         <div style="font-size:13px;color:var(--muted);margin-top:2px">${j.printedQty||j.totalQty||'?'} pcs received</div>
-        <button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:8px" onclick="window.openQCReport('${j._id}')">Enter QC Report</button>
+        <button class="mark-done-btn" style="width:auto;padding:8px 16px;margin-top:8px" onclick="window.openQCReport('${_embEsc(j._id)}')">Enter QC Report</button>
       </div>`).join('')}`;
     }
   }
@@ -4416,13 +4416,13 @@ function _renderMyWorkInner(){
     ${myPOs.map(p=>`<div class="work-card">
       <div style="display:flex;gap:14px;align-items:flex-start">
         <div style="width:80px;height:104px;flex-shrink:0;background:var(--soft);border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer" onclick="window.openPODetail('${p.fbKey}')">
-          ${p.imgFront?`<img src="${p.imgFront}" style="width:100%;height:100%;object-fit:cover">`:'<span style="font-size:11px;color:var(--muted);text-align:center;padding:4px">No image</span>'}
+          ${p.imgFront?`<img src="${_embEsc(p.imgFront)}" style="width:100%;height:100%;object-fit:cover">`:'<span style="font-size:11px;color:var(--muted);text-align:center;padding:4px">No image</span>'}
         </div>
         <div style="flex:1">
-          <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px"><span class="po-num">${p.id}</span>
-            <span class="stage-badge" style="background:var(--soft);color:var(--text)">${STAGES.find(s=>s.key===p.currentStage)?.label||p.currentStage}</span></div>
-          <div style="font-size:16px;font-weight:700;margin-bottom:3px">${p.name||'—'}</div>
-          <div style="font-size:13px;color:var(--muted)">${p.qty||'?'} pcs · ${p.fabric||''}</div>
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px"><span class="po-num">${_embEsc(p.id)}</span>
+            <span class="stage-badge" style="background:var(--soft);color:var(--text)">${_embEsc(STAGES.find(s=>s.key===p.currentStage)?.label||p.currentStage)}</span></div>
+          <div style="font-size:16px;font-weight:700;margin-bottom:3px">${_embEsc(p.name||'—')}</div>
+          <div style="font-size:13px;color:var(--muted)">${p.qty||'?'} pcs · ${_embEsc(p.fabric||'')}</div>
           <button class="mark-done-btn" style="background:${p.currentStage==='cutting'||p.currentStage==='bundling'||p.currentStage==='stitching'||p.currentStage==='qc'?'var(--dark)':'var(--green)'}" onclick="${typeof poFlow2NotLive==='function'&&poFlow2NotLive(p)&&typeof window.poeOpen==='function'?`window.poeOpen('${p.fbKey}')`:`window.openStageWork('${p.fbKey}','${p.currentStage}')`}">${typeof poFlow2NotLive==='function'&&poFlow2NotLive(p)?'Open data entry (PC)':(stageLabel[p.currentStage]||'Mark Done')}</button>
         </div>
       </div>
@@ -4547,18 +4547,18 @@ function renderDashboard(){
     const slaFg={ok:'var(--green)',near:'var(--amber)',over:'var(--accent-urgent)',critical:'var(--accent-urgent)'}[sl]||'var(--muted)';
     const procInfo=PROCESS_TYPES[j.processType]||{icon:'•',label:j.processType||'—'};
     const po=allPOs.find(p=>p.id===j.poNumber);
-    return`<div class="po-row" style="cursor:pointer;align-items:flex-start" onclick="window._openEmbJob('${j._id}')">
-      <div class="po-img">${po?.imgFront?`<img src="${po.imgFront}" style="width:100%;height:100%;object-fit:cover;border-radius:6px">`:'<span style="font-size:11px;color:var(--muted)">No img</span>'}</div>
+    return`<div class="po-row" style="cursor:pointer;align-items:flex-start" onclick="window._openEmbJob('${_embEsc(j._id)}')">
+      <div class="po-img">${po?.imgFront?`<img src="${_embEsc(po.imgFront)}" style="width:100%;height:100%;object-fit:cover;border-radius:6px">`:'<span style="font-size:11px;color:var(--muted)">No img</span>'}</div>
       <div class="po-info" style="min-width:0">
         <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px">
-          <span class="po-num">${j.poNumber||'—'}</span>
-          <span class="process-badge">${procInfo.label}</span>
+          <span class="po-num">${_embEsc(j.poNumber||'—')}</span>
+          <span class="process-badge">${_embEsc(procInfo.label)}</span>
           <span style="font-size:11px;font-weight:700;padding:2px 6px;border-radius:8px;${_embPriorityChipStyle(j.priority)}">${(j.priority||'normal').toUpperCase()}</span>
         </div>
-        <div class="po-name" style="word-break:break-word;overflow-wrap:break-word">${j.articleCode||'—'} — ${j.articleName||'—'}</div>
+        <div class="po-name" style="word-break:break-word;overflow-wrap:break-word">${_embEsc(j.articleCode||'—')} — ${_embEsc(j.articleName||'—')}</div>
         <div style="font-size:12px;color:var(--muted);margin-top:2px;line-height:1.6;word-break:break-word;overflow-wrap:break-word">
-          Stage: ${JOB_STAGE_LABELS[j.currentStage]||j.currentStage}<br>
-          Holder: ${holderLabel(j)}<br>
+          Stage: ${_embEsc(JOB_STAGE_LABELS[j.currentStage]||j.currentStage)}<br>
+          Holder: ${_embEsc(holderLabel(j))}<br>
           ${j.slaCurrentDue?`SLA: <span style="font-weight:700;color:${slaFg}">${remainLabel(j.slaCurrentDue)}</span><br>`:''}
           Next: ${embJobNextAction(j)}
         </div>
@@ -4595,10 +4595,11 @@ window._toggleEmbOverview=function(){
 // For observers landing on the dashboard, we lazy-load printing data
 // so the KPI strip updates shortly after page load.
 // This is triggered via the existing loadData callback below.
+const _embEsc=s=>typeof _gpEsc==='function'?_gpEsc(s):String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function _maybeLoadPrintingData(){
   if(session&&isObserver()&&!printingDataLoaded){
     loadPrintingData().then(()=>{
-      if(currentPage==='dashboard'){ const m=document.getElementById('main-content'); if(m)m.innerHTML=renderDashboard(); }
+      if(currentPage==='dashboard'&&document.getElementById('main-content'))renderPage('dashboard');
     }).catch(()=>{});
   }
 }
