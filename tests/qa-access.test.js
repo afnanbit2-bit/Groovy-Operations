@@ -65,6 +65,101 @@ module.exports=async function(){
   }
 
 
+  // ══ FULL-APP READ ACCESS, EVERY WRITE REFUSED (17 Dec 2026, Ammar approved) ═══════════
+  s.section('QA sees every page; its writes are refused');
+  {
+    const J2=v=>JSON.stringify(v);
+    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/marketing.js','js/patterns.js','js/theboard.js','js/hrm-leave.js','js/hrm-exit.js','js/master-accounts.js'];
+    const a=harness.loadApp({files:NAV,currentPage:'tb-dash'});
+    const def=a.run("USER_DEFS.find(x=>x.u==='claude')");
+    s.eq('USER_DEFS keeps role qa (the rules and the Board key off it)',def.role,'qa');
+    a.run('session=_gvSessionFrom('+J2(def)+',"u-claude")');
+    s.eq('the session is owner-styled',a.run('session.role'),'owner');
+    s.eq('and flagged qa:true',a.run('session.qa'),true);
+    s.eq('isQaSession() is true for it',a.run('isQaSession()'),true);
+    const b=harness.loadApp({files:NAV,currentPage:'tb-dash'});
+    b.run('session=_gvSessionFrom('+J2(b.run("USER_DEFS.find(x=>x.u==='afnan')"))+',"u-afnan")');
+    s.eq('isQaSession() is false for a real owner',b.run('isQaSession()'),false);
+    s.eq('a real owner keeps role owner',b.run('session.role'),'owner');
+    s.eq('a session built from a bare qa def (an old-style one) still counts as QA',a.run('(session=Object.assign({},USER_DEFS.find(x=>x.u==="claude"),{uid:"x"}),isQaSession())'),true);
+    a.run('session=_gvSessionFrom('+J2(def)+',"u-claude")');
+
+    a.run('buildNav()');
+    const sb=a.el('sidebar').innerHTML;
+    const ids=(sb.match(/showPage\('([a-z-]+)'\)/g)||[]).map(x=>x.slice(10,-2));
+    for(const id of ['tb-dash','attendance','hrm-employees','hrm-payroll','hrm-advances','hrm-loans','hrm-policy','gatepass','fulfillment','activity'])
+      s.ok('the sidebar offers '+id,ids.indexOf(id)>-1);
+    s.ok('Leave and Exits are offered too (view only)',ids.indexOf('hrm-leave')>-1&&ids.indexOf('hrm-exits')>-1);
+    s.ok('no bug tracker in the sidebar',ids.indexOf('bug-tracker')<0);
+    s.ok('no Master Accounts in the sidebar (afnan/ammar by username only)',!/Master Accounts/.test(sb)&&!ids.some(i=>i.startsWith('ma-')));
+    a.run('renderPage=function(id){globalThis.__got=id;}');
+    const go=id=>{a.run('globalThis.__got=null');a.run('window.showPage('+J2(id)+')');return a.run('__got');};
+    for(const id of ['dashboard','attendance','hrm-payroll','hrm-policy','po-registry'])s.eq('showPage('+id+') is allowed',go(id),id);
+    for(const id of ['ma-overview','ma-out','ma-in','bug-tracker'])s.eq('showPage('+id+') is refused to the Board',go(id),'tb-dash');
+    s.ok('payroll is viewable',a.run('_canViewPayroll()')===true&&a.run('_canViewHRMOps()')===true);
+    s.ok('but nothing that WRITES opens: processing payroll, approving, policy edit stay named people',a.run('_canProcessPayroll()')!==true&&a.run('_canApproveHRMOps()')!==true&&a.run('_canEditPolicy()')!==true&&a.run('_canApproveAdvances()')!==true&&a.run('_canManageLoans()')!==true&&a.run('_canManagePayslips()')!==true);
+    s.ok('a real non-HRM manager still cannot view payroll',(()=>{const c=harness.loadApp({files:NAV});c.run('session={u:"arfat",role:"manager"}');return c.run('_canViewPayroll()')!==true;})());
+    s.ok('and Master Accounts refuses it',a.run('maCanSee()')!==true);
+  }
+
+  s.section('the write guard (js/shared.js _gvInstallQaWriteGuard)');
+  {
+    const J2=v=>JSON.stringify(v);
+    const mk=(user)=>{
+      const a=harness.loadApp({files:['js/shared.js','js/auth.js'],currentPage:'dashboard'});
+      a.run(`globalThis.window=globalThis;   // a browser's window IS the global; the harness's stub is not
+        globalThis.Response=class{constructor(b,i){this.status=i.status;this.ok=i.status>=200&&i.status<300;this.body=b;}};
+        globalThis.__calls=[];
+        const ref=p=>({path:p});
+        window.doc=function(){return ref(Array.prototype.slice.call(arguments,1).join('/'));};
+        window.collection=window.doc;
+        ['setDoc','updateDoc','addDoc','deleteDoc'].forEach(n=>{window[n]=function(r){__calls.push(n+':'+r.path);return Promise.resolve('ok');};});
+        window.writeBatch=function(){const b={set(r){__calls.push('b.set:'+r.path);return b;},update(r){__calls.push('b.update:'+r.path);return b;},delete(r){__calls.push('b.delete:'+r.path);return b;},commit(){__calls.push('b.commit');return Promise.resolve();}};return b;};
+        window.runTransaction=function(d,fn){const tx={get(){return Promise.resolve({})},set(r){__calls.push('t.set:'+r.path);},update(r){__calls.push('t.update:'+r.path);},delete(r){__calls.push('t.delete:'+r.path);}};return Promise.resolve(fn(tx));};
+        globalThis.__fetches=[];
+        window.fetch=function(u,i){__fetches.push((i&&i.method||'GET')+' '+u);return Promise.resolve({ok:true,status:200});};
+        globalThis.__toasts=[];showToast=function(m){__toasts.push(m);};
+        _gvLastInput=Date.now();_gvQuietUntil=0;`);
+      a.run('session=_gvSessionFrom('+J2(a.run('USER_DEFS.find(x=>x.u==='+J2(user)+')'))+',"u-'+user+'")');
+      a.run('_gvInstallQaWriteGuard()');
+      return a;
+    };
+    const q=mk('claude');
+    const code=async src=>q.run('(async()=>{try{await '+src+';return "allowed"}catch(e){return e.code||String(e.message)}})()');
+    s.eq('setDoc on pos is refused with permission-denied',await code('setDoc(doc(db,"pos","x"),{a:1})'),'permission-denied');
+    s.eq('updateDoc on employees is refused',await code('updateDoc(doc(db,"employees","e1"),{a:1})'),'permission-denied');
+    s.eq('addDoc on payslips is refused',await code('addDoc(collection(db,"payslips"),{a:1})'),'permission-denied');
+    s.eq('deleteDoc on loans is refused',await code('deleteDoc(doc(db,"loans","l1"))'),'permission-denied');
+    s.eq('a user_profiles write is refused (the rules do not grant it either)',await code('setDoc(doc(db,"user_profiles","u"),{a:1})'),'permission-denied');
+    s.eq('a batch touching payroll_runs is refused at commit',await code('(()=>{const b=writeBatch(db);b.set(doc(db,"payroll_runs","r"),{});return b.commit();})()'),'permission-denied');
+    s.eq('a transaction writing advance_requests is refused',await code('runTransaction(db,async tx=>{tx.update(doc(db,"advance_requests","a"),{});})'),'permission-denied');
+    s.eq('NONE of those reached the real functions',J2(q.run('__calls')),'[]');
+    for(const c of ['board_lists/L','board_items/I','board_items/I/comments/C','mood_boards/M','hrm_notifications/N'])
+      s.eq('setDoc on '+c+' passes straight through to the rules',await code('setDoc(doc(db,'+J2(c)+'),{})'),'allowed');
+    s.ok('and the real setDoc saw those five',q.run('__calls.filter(c=>c.indexOf("setDoc:")===0).length')===5);
+    s.eq('a batch of Board writes commits',await code('(()=>{const b=writeBatch(db);b.set(doc(db,"board_items","I"),{});b.delete(doc(db,"board_items","J"));return b.commit();})()'),'allowed');
+    s.eq('a transaction on a Board item runs',await code('runTransaction(db,async tx=>{tx.update(doc(db,"board_items","I"),{});})'),'allowed');
+    s.eq('REST: a Firestore PATCH is refused (403, no network)',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents/store_items/x",{method:"PATCH"});return r.status})()'),403);
+    s.eq('REST: a Firestore :commit is refused',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents:commit",{method:"POST"});return r.status})()'),403);
+    s.eq('REST: a Netlify function POST is refused',await q.run('(async()=>{const r=await fetch("/.netlify/functions/anything",{method:"POST"});return r.status})()'),403);
+    s.eq('REST: a :runQuery read (a POST) passes',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents:runQuery",{method:"POST"});return r.status})()'),200);
+    s.eq('REST: a GET passes',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents/x/y");return r.status})()'),200);
+    s.eq('a Cloudinary upload (the Board uses it) passes',await q.run('(async()=>{const r=await fetch("https://api.cloudinary.com/v1_1/x/auto/upload",{method:"POST"});return r.status})()'),200);
+    const toasts=q.run('__toasts');
+    s.ok('the notice is ONE throttled toast, worded "QA account is read-only"',toasts.length===1&&toasts[0]==='QA account is read-only');
+    const amb=mk('claude');
+    amb.run('_gvLastInput=0');
+    await amb.run('(async()=>{try{await setDoc(doc(db,"pos","x"),{})}catch(e){}})()');
+    s.eq('an app-initiated (ambient) write is refused WITHOUT a toast',amb.run('__toasts.length'),0);
+    const real=mk('afnan');
+    s.eq('a real owner is untouched by the guard',await real.run('(async()=>{try{await setDoc(doc(db,"pos","x"),{});return "allowed"}catch(e){return e.code}})()'),'allowed');
+    s.eq('a real owner\'s REST PATCH is untouched',await real.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/x/y",{method:"PATCH"});return r.status})()'),200);
+    s.ok('the allow-list is exactly the Board, Mood Boards and notices',read('js/shared.js').indexOf("const _QA_WRITE_OK_ROOTS=['board_lists','board_items','mood_boards','hrm_notifications'];")>-1);
+    s.ok('startApp installs the guard before anything else can write',/if\(qa&&typeof _gvInstallQaWriteGuard==='function'\)_gvInstallQaWriteGuard\(\)/.test(read('js/auth.js')));
+    s.ok('the bug FAB stays hidden for it',/bugFab\.style\.display=qa\?'none':'flex'/.test(read('js/auth.js')));
+    s.ok('firestore.rules and database.rules.json are untouched by this change (md5 pinned elsewhere; isQaRead is still the read grant)',/function isQaRead\(\) \{ return isQa\(\) && request\.method in \['get', 'list'\]; \}/.test(read('firestore.rules')));
+  }
+
   s.section('hygiene');
   {
     const gi=read('.gitignore').split('\n').map(x=>x.trim());

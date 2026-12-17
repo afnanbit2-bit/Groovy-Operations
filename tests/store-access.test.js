@@ -40,11 +40,11 @@ module.exports=async function(){
       const html=b.el('sidebar').innerHTML||'';
       see[u.u]={store:/nav-store-toggle/.test(html),accounts:/showPage\('acct-ledger'\)/.test(html)};
     }
-    const storeUsers=Object.keys(see).filter(k=>see[k]&&see[k].store).sort();
+    const storeUsers=Object.keys(see).filter(k=>see[k]&&see[k].store&&k!=='claude').sort();   // claude (the QA harness) is owner-styled since 17 Dec 2026 and sees what an owner sees; tests/qa-access.test.js holds it
     s.eq('exactly the owners, the managers and Raees see Store',J(storeUsers),J(['afnan','ammar','arfat','mustafa','raees']));
     s.ok('uzaib (a viewer) does not',see.uzaib&&see.uzaib.store===false);
     ['haris','abbas','waqas','asghar','zohaib'].forEach(w=>s.ok(w+' (a worker) does not',see[w]&&see[w].store===false));
-    const acct=Object.keys(see).filter(k=>see[k]&&see[k].accounts).sort();
+    const acct=Object.keys(see).filter(k=>see[k]&&see[k].accounts&&k!=='claude').sort();
     s.eq('Accounts inside it: the same five',J(acct),J(['afnan','ammar','arfat','mustafa','raees']));
   }
 

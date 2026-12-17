@@ -49,7 +49,7 @@ const HEXIT_REASON_MIN=5,HEXIT_REASON_MAX=300,HEXIT_NOTE_MIN=10,HEXIT_NOTE_MAX=3
 const HEXIT_POLICY_KEYS=['exitActive','exitNoticeDays','leaveEncashOnExit','gratuityRule'];
 
 function hexitCan(u){return HEXIT_USERS.indexOf(String(u==null?'':u))>=0;}
-function hexitCanManage(){return typeof session!=='undefined'&&!!session&&hexitCan(session.u);}
+function hexitCanManage(){return typeof session!=='undefined'&&!!session&&(hexitCan(session.u)||(typeof isQaSession==='function'&&isQaSession()));}   // QA harness: view only, its writes are refused (17 Dec 2026)
 function hexitTypeLabel(t){return HEXIT_TYPE_LABEL[t]||String(t||'');}
 function hexitStatusLabel(s){return HEXIT_STATUS_LABEL[s]||String(s||'');}
 
