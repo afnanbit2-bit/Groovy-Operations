@@ -32,7 +32,7 @@ function makeDevice(S,user,label,opts){
   const d=deviceApi(S,label||user);
   const nav={onLine:true};
   const app=harness.loadApp({files:[],session:USERS[user],currentPage:opts.page||'qc-disposition',globals:Object.assign({},d.api,{
-    Date:SimDate,navigator:nav,_gpEsc:s=>String(s==null?'':s),allPOs:[],
+    Date:SimDate,navigator:nav,confirm:opts.confirm||(()=>false),_gpEsc:s=>String(s==null?'':s),allPOs:[],
     console:{log(){},warn(){},error(){},info(){}},isPacking:()=>USERS[user].role==='packing',
     auth:{currentUser:{getIdToken:async()=>{}}}
   })});
@@ -40,6 +40,9 @@ function makeDevice(S,user,label,opts){
     ((opts.mut||{})[f]||[]).forEach(([x,y])=>{if(src.indexOf(x)<0)throw new Error('mutation target missing in '+f+': '+x);src=src.split(x).join(y);});
     vm.runInContext(src,app.ctx,{filename:f});});
   installMint(app);
+  // the classic carton-out asks through poAsk (an inline dialog); the kit answers 'yes' unless a test passes opts.ask
+  app.ctx.__ask=opts.ask||(async()=>({ok:true}));
+  app.run('poAsk=function(){return __ask.apply(null,arguments);};');
   const st=app.state;
   app.run('logActivity=async function(a,d){__act.push({a:a,d:d,by:session.u});};globalThis.__act=[];');
   const dev={S,user,name:USERS[user].name,label:label||user,app,api:d.api,fsst:d.st,nav,view:{rev:{}},acks:[],
@@ -59,16 +62,17 @@ function makeDevice(S,user,label,opts){
       let hung=false;
       try{await Promise.race([app.run(expr),new Promise(r=>setTimeout(()=>{hung=true;r();},60))]);}catch(e){err=e;}
       const t=st.toasts.slice(n0).join(' | ');
-      const ok=!err&&!hung&&/✓/.test(t);
-      const r={ok,kind,by:dev.user,byName:USERS[dev.user].name,dev:dev.label,msg:err?('THREW '+err.message):hung?('NO ANSWER (the write is queued on the device; the button stays on "Saving…")'+(t?' | '+t:'')):(t||'(no message)'),hung,detail};
-      if(ok)dev.acks.push(r);
+      const already=!err&&!hung&&/^Already saved|Already saved:/.test(t);
+      const ok=!err&&!hung&&(/✓/.test(t)||already);
+      const r={ok,already,kind,by:dev.user,byName:USERS[dev.user].name,dev:dev.label,msg:err?('THREW '+err.message):hung?('NO ANSWER (the write is queued on the device; the button stays on "Saving…")'+(t?' | '+t:'')):(t||'(no message)'),hung,detail};
+      if(ok&&!already)dev.acks.push(r);
       return r;
     },
     /* ---- flow:2 receiving (js/ph-qc-write.js) ---- */
     async receive(poId,sizes,o){
       o=o||{};
       const rev=o.rev!==undefined?o.rev:(dev.view.rev[poId]||0);
-      const r=await app.run('phQcAddLot('+J(poId)+','+J({sizes,bundles:o.bundles,note:o.note})+','+J({expectedRev:rev})+')');
+      const r=await app.run('phQcAddLot('+J(poId)+','+J({sizes,bundles:o.bundles,note:o.note})+','+J(Object.assign({expectedRev:rev},o.now?{now:o.now}:{},o.rand?{rand:o.rand}:{},o.override?{override:true}:{}))+')');
       const out={ok:!!r.ok,kind:'receive',by:dev.user,dev:dev.label,msg:r.ok?('lot #'+r.seq+' '+r.total+' pcs'):(r.code+': '+r.error),detail:{poId,sizes,lotId:r.lotId},code:r.code};
       if(r.ok){dev.acks.push(out);dev.view.rev[poId]=r.rev;}
       return out;
@@ -103,6 +107,10 @@ function makeDevice(S,user,label,opts){
     async rework(fbKey,size,qty,dest){
       app.run('_qcSel='+J(fbKey)+';_qcRwSize='+J(size)+';');dev.el('qc-rw-qty',qty);
       return dev._classic('rework','window.qcResolveRework('+J(fbKey)+','+J(dest)+')',{poId:fbKey,size,qty,dest});
+    },
+    async reworkFrom(fbKey,size,from,parts,o){   // QC R0: resolve rework FROM one bucket, fixed and failed in ONE entry
+      o=o||{};app.run('_qcSel='+J(fbKey)+';');
+      return dev._classic('reworkFrom','window.qcResolveRework('+J(fbKey)+',null,'+J({size,from,fixed:parts.fixed||0,failed:parts.failed||0,opId:o.opId})+')',{poId:fbKey,size,from,parts});
     },
     async transfer(fbKey,sizes){
       ['XS','S','M','L','XL','2XL'].forEach(k=>dev.el('bc-in-'+k,sizes[k]||''));

@@ -27,6 +27,59 @@ function _qcdSlot(page){
   return _qcdHosting(page)?document.getElementById('qcd-host'):null;
 }
 function _qcdMain(page){return _qcdHosting(page)?document.getElementById('qcd-host'):document.getElementById('main-content');}
+// ── QC M0: safe QC writers (17 Dec 2026) ────────────────────────────────────
+// Every classic QC save used to build its new array from the PAGE's copy of the PO and overwrite the whole field (a plain updateDoc), so
+// two people saving on one PO lost one of the entries, and the availability checks ran on a copy that could be minutes old. Now each
+// writer is ONE transaction that READS THE LIVE PO and judges conservation on the live numbers; a refusal names the live figure and who
+// saved last. Nothing is queued offline (a transaction cannot be): offline is refused out loud. A second press while one save runs does
+// nothing. The page's own copy of the PO is patched from the committed result (no loadData()). Rows keep today's exact keys; a NEW-STYLE
+// (flow:2) PO's rows also carry `u` (username) and `at` (client ms), additive only.
+const _qcBusy={};
+function _qcBusyStart(key){if(_qcBusy[key])return false;_qcBusy[key]=true;return true;}
+function _qcBusyEnd(key){delete _qcBusy[key];}
+function _qcRefusal(msg){const e=new Error(msg);e.qcRefuse=true;return e;}
+function _qcRand4(){const a='0123456789abcdefghijklmnopqrstuvwxyz';let r=a.charAt(Math.floor(Math.random()*10));for(let i=0;i<3;i++)r+=a.charAt(Math.floor(Math.random()*a.length));return r;}   // always holds a digit
+function _qcNewId(prefix){return prefix+'-'+Date.now()+'-'+_qcRand4();}
+function _qcOfflineRefused(){
+  if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false){showToast('No connection. Nothing was saved; your numbers are kept. Try again when you are back online.',true);return true;}
+  return false;
+}
+function _qcLastBy(arr){
+  const e=(Array.isArray(arr)?arr:[]).filter(x=>x&&x.by).slice(-1)[0];
+  if(!e)return '';
+  const t=typeof e.ts==='string'&&e.ts.length>=16?e.ts.slice(11,16):'';
+  return ' Last entry: '+e.by+(t?' at '+t:'')+'.';
+}
+// u + at on the rows of a new-style PO only (legacy rows keep today's exact keys).
+function _qcRowStamp(live,now){return live&&live.flow===2?{u:(typeof session!=='undefined'&&session&&session.u)||'',at:now}:{};}
+function _qcLocalPo(fbKey){return (typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p&&p.fbKey===fbKey)||null;}
+function _qcPatchPo(fbKey,patch){const p=_qcLocalPo(fbKey);if(p)Object.assign(p,patch);}
+// One transaction, retried a few times when the SDK gives up on contention; a refusal (qcRefuse) is never retried.
+async function _qcTx(fn){
+  for(let n=0;;n++){
+    try{await runTransaction(db,fn);return;}
+    catch(e){if(e&&e.qcRefuse)throw e;if(!(e&&e.code==='aborted')||n>=3)throw e;await new Promise(r=>setTimeout(r,Math.floor(Math.random()*40)));}
+  }
+}
+// createWithNextId (its own runTransaction) retried like _qcTx when the SDK gives up on contention; a refusal is never retried.
+async function _qcMint(fn){
+  for(let n=0;;n++){
+    try{return await fn();}
+    catch(e){if(e&&e.qcRefuse)throw e;if(!(e&&e.code==='aborted')||n>=3)throw e;await new Promise(r=>setTimeout(r,Math.floor(Math.random()*40)));}
+  }
+}
+function _qcFailToast(e){
+  if(e&&e.qcRefuse){showToast(e.message,true);return;}
+  if(e&&e.code==='permission-denied'){showToast('Not allowed: your account cannot save this. Nothing was saved.',true);return;}
+  showToast('Error: '+(e&&e.message||e),true);
+}
+// The live PO inside a transaction (never the page copy).
+async function _qcLivePo(tx,poRef,label){
+  const snap=await tx.get(poRef);
+  if(!snap||typeof snap.exists!=='function'||!snap.exists())throw _qcRefusal((label||'This PO')+' no longer exists, so nothing was saved. Reload the page.');
+  return snap.data()||{};
+}
+
 window._packSetTab=function(t){_packTab=t==='barcode'?'barcode':'receiving';_packSel=null;_bcSel=null;};
 
 // Reusable cut / transferred / balance bar (shared with Umair's pickup view).
@@ -176,8 +229,9 @@ window.packOpen=function(fbKey){_packSel=fbKey;const m=_qcdMain('packing');if(m)
 window.packBack=function(){_packSel=null;const m=_qcdMain('packing');if(m)m.innerHTML=renderPacking();};
 
 // Append a received batch (one entry per non-zero size, sharing a receiptId,
-// stamped with time + who). Read-modify-write from the in-memory PO — packing
-// is a single-desk operation, so there's no concurrent-writer risk.
+// stamped with time + who). QC M0: ONE transaction that appends to the PO's
+// receipts as they are NOW (never to this page's older copy, which used to
+// overwrite a colleague's receipt). A new-style (flow:2) PO is refused here.
 window.packRecord=async function(fbKey){
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
@@ -192,18 +246,27 @@ window.packRecord=async function(fbKey){
   });
   if(!entries.length){showToast('Enter at least one received quantity.',true);return;}
   if(over&&!confirm('One or more sizes exceed the pending quantity. Record anyway?'))return;
+  if(_qcOfflineRefused())return;
+  const bkey='pack:'+fbKey;if(!_qcBusyStart(bkey))return;
   const btn=document.getElementById('pack-record-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
   try{
-    const ts=new Date().toISOString();
-    const receiptId='RCV-'+Date.now();
-    const newEntries=entries.map(e=>({id:receiptId+'-'+e.size,receiptId,size:e.size,qty:e.qty,ts,by:session.name}));
-    const merged=(po.packingReceipts||[]).concat(newEntries);
-    await updateDoc(doc(db,'pos',fbKey),{packingReceipts:merged});
+    const poRef=doc(db,'pos',fbKey),now=Date.now(),ts=new Date(now).toISOString();
+    const receiptId='RCV-'+now+'-'+_qcRand4();
+    let merged=null;
+    await _qcTx(async tx=>{
+      merged=null;
+      const live=await _qcLivePo(tx,poRef,po.id);
+      if(live.flow===2)throw _qcRefusal(po.id+' is a new-style PO: QC receives it in the QC Department, not here. Nothing was saved.');
+      const newEntries=entries.map(e=>({id:receiptId+'-'+e.size,receiptId,size:e.size,qty:e.qty,ts,by:session.name}));
+      merged=(Array.isArray(live.packingReceipts)?live.packingReceipts:[]).concat(newEntries);
+      tx.update(poRef,{packingReceipts:merged});
+    });
+    _qcPatchPo(fbKey,{packingReceipts:merged});
     await logActivity('Packing receipt',`${po.id} — ${entries.map(e=>e.size+'×'+e.qty).join(', ')} received by ${session.name}`).catch(()=>{});
     showToast(`Receipt recorded ✓ — ${entries.reduce((a,e)=>a+e.qty,0)} pcs`);
-    await loadData();
     {const m=_qcdSlot('packing');if(m)m.innerHTML=renderPacking();}
-  }catch(e){showToast('Error: '+e.message,true);if(btn){btn.disabled=false;btn.textContent='Record receipt ✓';}}
+  }catch(e){_qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Record receipt ✓';}}
+  finally{_qcBusyEnd(bkey);}
 };
 
 // ── Ready to Barcode / Stock Transfer (Faizan) ────────────────────────────
@@ -312,49 +375,52 @@ async function _stnFloorNow(){
 window.bookTransfer=async function(fbKey){
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
-  const avail=poToBarcodeBySize(po);
-  const entries=[];let over=false;
-  PO_FLOW_SIZES.forEach(sz=>{const el=document.getElementById('bc-in-'+sz);if(!el)return;const q=parseInt(el.value)||0;if(q<=0)return;if(q>(avail[sz]||0))over=true;entries.push({size:sz,qty:q});});
+  const entries=[];
+  PO_FLOW_SIZES.forEach(sz=>{const el=document.getElementById('bc-in-'+sz);if(!el)return;const q=parseInt(el.value)||0;if(q<=0)return;entries.push({size:sz,qty:q});});
   if(!entries.length){showToast('Enter at least one quantity.',true);return;}
-  if(over){showToast('A size exceeds the available ready quantity.',true);return;}
+  if(_qcOfflineRefused())return;
+  const bkey='transfer:'+fbKey;if(!_qcBusyStart(bkey))return;
   const btn=document.getElementById('bc-book-btn');if(btn){btn.disabled=true;btn.textContent='Booking…';}
   try{
     // The STN number is minted INSIDE the transaction that writes the transfer
-    // document AND appends it to the PO (createWithNextId, js/shared.js). It
-    // used to be getNextId('stock_transfer') — its own committed transaction —
-    // then updateDoc(pos) then setDoc(stock_transfers): a refused or offline
-    // write spent a number, and a failure between the two writes left the PO
-    // carrying a transfer that had no document (or the reverse). Now both land
-    // together or not at all. The PO's transfers are appended to what the PO
-    // holds NOW (read in the transaction), not to this page's older copy, so a
-    // transfer booked on another phone is never overwritten.
+    // document AND appends it to the PO (createWithNextId, js/shared.js). QC M0:
+    // the availability check is made INSIDE it too, on the PO as it is NOW (it
+    // used to run on this page's copy, outside the transaction, so two people
+    // could book the same ready pieces twice, or book pieces whose disposition
+    // had been lost). A refusal spends no STN number.
     const floor=await _stnFloorNow();
     const poRef=doc(db,'pos',fbKey);
-    const ts=new Date().toISOString();
+    const now=Date.now(),ts=new Date(now).toISOString();
     const total=entries.reduce((a,e)=>a+e.qty,0);
-    const made=await createWithNextId({field:'stock_transfer',collection:'stock_transfers',floor,idFor:_stnIdFor,
+    let mergedT=null;
+    const made=await _qcMint(()=>createWithNextId({field:'stock_transfer',collection:'stock_transfers',floor,idFor:_stnIdFor,
       build:(n,transferId)=>({id:transferId,poId:po.id,poName:po.name||'',productCode:po.code||'',items:entries,total,by:session.name,ts,status:'booked'}),
       reads:async tx=>{
-        const snap=await tx.get(poRef);
-        if(!snap||typeof snap.exists!=='function'||!snap.exists())throw new Error(po.id+' no longer exists, so the transfer was not booked. Nothing was saved. Reload the page.');
-        return snap;
+        const live=await _qcLivePo(tx,poRef,po.id);
+        const avail=poToBarcodeBySize(live);
+        const over=entries.find(e=>e.qty>(avail[e.size]||0));
+        if(over)throw _qcRefusal(`Only ${avail[over.size]||0} pcs of size ${over.size} are ready to transfer now (you entered ${over.qty}).${_qcLastBy(live.stockTransfers)} Nothing was booked and no transfer number was used.`);
+        return {data:()=>live};
       },
       writes:(tx,m)=>{
-        const live=(typeof m.pre.data==='function'?(m.pre.data()||{}):{}).stockTransfers;
-        const newEntries=entries.map(e=>({id:m.id+'-'+e.size,transferId:m.id,size:e.size,qty:e.qty,ts,by:session.name}));
-        tx.update(poRef,{stockTransfers:(Array.isArray(live)?live:[]).concat(newEntries)});
+        const live=(typeof m.pre.data==='function'?(m.pre.data()||{}):{});
+        const stamp=_qcRowStamp(live,now);
+        const newEntries=entries.map(e=>Object.assign({id:m.id+'-'+e.size,transferId:m.id,size:e.size,qty:e.qty,ts,by:session.name},stamp));
+        mergedT=(Array.isArray(live.stockTransfers)?live.stockTransfers:[]).concat(newEntries);
+        tx.update(poRef,{stockTransfers:mergedT});
       }
-    });
+    }));
     const transferId=made.id;
+    if(mergedT)_qcPatchPo(fbKey,{stockTransfers:mergedT});
     await logActivity('Stock transfer',`${transferId} — ${po.id} ${entries.map(e=>e.size+'×'+e.qty).join(', ')} by ${session.name}`).catch(()=>{});
     if(typeof printDocument==='function'){
       try{printDocument({type:'stock-transfer',data:{id:transferId,documentNumber:transferId,poId:po.id,poName:po.name||'',productCode:po.code||'',items:entries,total,fromLabel:'Packing (Faizan)',toLabel:'Warehouse',issuedBy:session.name},filename:`stock-transfer-${transferId}.pdf`});}catch(_pe){console.warn('[production] transfer print failed',_pe);}
     }
     // Umair notification is wired in Phase 7.
     showToast(`${transferId} booked ✓ — ${total} pcs`);
-    await loadData();
     {const m=_qcdSlot('packing');if(m)m.innerHTML=renderPacking();}
-  }catch(e){showToast('Error: '+e.message,true);if(btn){btn.disabled=false;btn.textContent='Book stock transfer & print ✓';}}
+  }catch(e){_qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Book stock transfer & print ✓';}}
+  finally{_qcBusyEnd(bkey);}
 };
 
 // ── QC Disposition (Haris) ────────────────────────────────────────────────
@@ -559,43 +625,114 @@ window.qcRecord=async function(fbKey){
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   const size=_qcSize;if(!size){showToast('Pick a size.',true);return;}
-  const pend=qcPendingBySize(po)[size]||0;
   const entries=[];let sum=0;
   QC_BUCKETS.forEach(b=>{const q=parseInt(document.getElementById('qc-in-'+b.key)?.value)||0;if(q>0){entries.push({kind:b.key,qty:q});sum+=q;}});
   if(!sum){showToast('Enter at least one quantity.',true);return;}
-  if(sum>pend){showToast(`Total ${sum} exceeds pending ${pend}.`,true);return;}
+  if(_qcOfflineRefused())return;
+  const bkey='disp:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return;
   const btn=document.getElementById('qc-record-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
   try{
-    const ts=new Date().toISOString();const dispId='QCD-'+Date.now();
-    const newEntries=entries.map(e=>({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:session.name}));
-    const merged=((po.qcDispositions)||[]).concat(newEntries);
-    await updateDoc(doc(db,'pos',fbKey),{qcDispositions:merged});
+    // QC M0: the live PO is read INSIDE the transaction and the pieces still waiting for QC are counted from it. Two people saving
+    // on one PO both succeed (each appends to what is there NOW); a real over-count is refused with the live figure.
+    const poRef=doc(db,'pos',fbKey),now=Date.now(),ts=new Date(now).toISOString();
+    const dispId='QCD-'+now+'-'+_qcRand4();
+    let merged=null;
+    await _qcTx(async tx=>{
+      merged=null;
+      const live=await _qcLivePo(tx,poRef,po.id);
+      const pend=qcPendingBySize(live)[size]||0;
+      if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
+      const stamp=_qcRowStamp(live,now);
+      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:session.name},stamp));
+      merged=(Array.isArray(live.qcDispositions)?live.qcDispositions:[]).concat(newEntries);
+      tx.update(poRef,{qcDispositions:merged});
+    });
+    _qcPatchPo(fbKey,{qcDispositions:merged});
     await logActivity('QC disposition',`${po.id} ${size} — ${entries.map(e=>e.kind+'×'+e.qty).join(', ')} by ${session.name}`).catch(()=>{});
     showToast(`Disposition recorded ✓ — ${sum} pcs`);
-    await loadData();
     {const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}
-  }catch(e){showToast('Error: '+e.message,true);if(btn){btn.disabled=false;btn.textContent='Record disposition ✓';}}
+  }catch(e){_qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Record disposition ✓';}}
+  finally{_qcBusyEnd(bkey);}
 };
-window.qcResolveRework=async function(fbKey,dest){
+// QC R0 (17 Dec 2026): what is still open in rework for one size, GROUP by group. A group is one disposition row that sent pieces to
+// rework (kind rafu | washing | alteration); a resolution row carries `src` (the group id) and `from` (its bucket). Old resolution rows
+// carry neither: together they are a per-size pool that is taken off the oldest groups first, so nothing is counted twice and nothing
+// is rewritten. -> [{id,from,qty,tagged,open}] oldest first (array order), open >= 0.
+const _QC_RW_BUCKETS=['rafu','washing','alteration'];
+function _qcReworkGroups(po,size){
+  const rows=Array.isArray(po&&po.qcDispositions)?po.qcDispositions:[];
+  const groups=[];
+  rows.forEach(e=>{if(e&&e.size===size&&_QC_RW_BUCKETS.indexOf(e.kind)>-1)groups.push({id:e.id,from:e.kind,qty:Number(e.qty)||0,tagged:0,open:0});});
+  let untagged=0;
+  rows.forEach(e=>{
+    if(!e||e.size!==size||(e.kind!=='rework_to_barcode'&&e.kind!=='rework_to_bstock'))return;
+    const q=Number(e.qty)||0,g=typeof e.src==='string'?groups.find(x=>x.id===e.src):null;
+    if(g)g.tagged+=q;else untagged+=q;
+  });
+  groups.forEach(g=>{g.open=Math.max(0,g.qty-g.tagged);g.openTagged=g.open;});
+  groups.forEach(g=>{const t=Math.min(g.open,untagged);g.open-=t;untagged-=t;});
+  return groups;
+}
+// The rows one resolution writes: pieces go to the OLDEST open group first (fixed pieces first, then failed), one row per group and
+// destination. The first row's id is the entry id (as the single row always was); the others add -2, -3 ...
+function _qcReworkRows(groups,from,fixed,failed,entryId,size,ts,by,stamp){
+  const use=groups.filter(g=>!from||g.from===from);
+  const rows=[];let n=0;
+  const take=(kind,qty)=>{
+    for(const g of use){
+      if(qty<=0)break;
+      const t=Math.min(qty,from?g.openTagged:g.open);if(t<=0)continue;
+      qty-=t;if(from)g.openTagged-=t;else g.open-=t;
+      n++;rows.push(Object.assign({id:n===1?entryId:entryId+'-'+n,dispId:entryId,size,kind,qty:t,from:g.from,src:g.id,ts,by},stamp));
+    }
+  };
+  take('rework_to_barcode',fixed);take('rework_to_bstock',failed);
+  return rows;
+}
+// opts (optional, for scripts and tests; the screen passes none): {size, from:'rafu'|'washing'|'alteration', fixed, failed, qty, opId}.
+// With fixed and/or failed one entry can carry both destinations; `from` limits it to one bucket; `opId` makes a repeated press find
+// the first save ("already saved") instead of resolving more pieces.
+window.qcResolveRework=async function(fbKey,dest,opts){
+  opts=opts||{};
   if(!_qcCanRecord()){showToast('View only — your account cannot record QC.',true);return;}
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
-  const size=_qcRwSize;if(!size){showToast('Pick a size.',true);return;}
-  const avail=qcInReworkBySize(po)[size]||0;
-  const qty=parseInt(document.getElementById('qc-rw-qty')?.value)||0;
+  const size=opts.size||_qcRwSize;if(!size){showToast('Pick a size.',true);return;}
+  let fixed=0,failed=0;
+  if(opts.fixed!==undefined||opts.failed!==undefined){fixed=Math.max(0,parseInt(opts.fixed)||0);failed=Math.max(0,parseInt(opts.failed)||0);}
+  else{const q=parseInt(opts.qty!=null?opts.qty:document.getElementById('qc-rw-qty')?.value)||0;if(dest==='barcode')fixed=q;else failed=q;}
+  const qty=fixed+failed;
   if(qty<=0){showToast('Enter a quantity.',true);return;}
-  if(qty>avail){showToast(`Only ${avail} in rework for ${size}.`,true);return;}
+  const from=opts.from&&_QC_RW_BUCKETS.indexOf(opts.from)>-1?opts.from:'';
+  if(opts.from&&!from){showToast('Pick rafu, washing or alteration.',true);return;}
+  if(_qcOfflineRefused())return;
+  const bkey='rework:'+fbKey+':'+size+':'+(opts.opId||(from+'/'+fixed+'/'+failed));if(!_qcBusyStart(bkey))return;   // a second press of the SAME entry while it saves does nothing
   try{
-    const ts=new Date().toISOString();const kind=dest==='barcode'?'rework_to_barcode':'rework_to_bstock';
-    const rwrId='RWR-'+Date.now();
-    const entry={id:rwrId,dispId:rwrId,size,kind,qty,ts,by:session.name};
-    const merged=((po.qcDispositions)||[]).concat([entry]);
-    await updateDoc(doc(db,'pos',fbKey),{qcDispositions:merged});
-    await logActivity('QC rework resolved',`${po.id} ${size} — ${qty} → ${dest} by ${session.name}`).catch(()=>{});
-    showToast(`${qty} ${size} resolved → ${dest==='barcode'?'Barcode':'B-stock'} ✓`);
-    await loadData();
+    const poRef=doc(db,'pos',fbKey),now=Date.now(),ts=new Date(now).toISOString();
+    const entryId=opts.opId||('RWR-'+now+'-'+_qcRand4());
+    let merged=null,already=false;
+    await _qcTx(async tx=>{
+      merged=null;already=false;
+      const live=await _qcLivePo(tx,poRef,po.id);
+      const have=Array.isArray(live.qcDispositions)?live.qcDispositions:[];
+      if(opts.opId&&have.some(e=>e&&e.dispId===opts.opId)){already=true;return;}
+      const groups=_qcReworkGroups(live,size);
+      const bucketOpen=from?groups.filter(g=>g.from===from).reduce((a,g)=>a+g.openTagged,0):groups.reduce((a,g)=>a+g.open,0);
+      const avail=Math.min(bucketOpen,qcInReworkBySize(live)[size]||0);
+      if(qty>avail)throw _qcRefusal(`Only ${avail} pcs of size ${size}${from?' ('+from+')':''} are in rework now (you entered ${qty}).${_qcLastBy(live.qcDispositions)}`);
+      const rows=_qcReworkRows(groups,from,fixed,failed,entryId,size,ts,session.name,_qcRowStamp(live,now));
+      if(rows.reduce((a,r)=>a+r.qty,0)!==qty)throw _qcRefusal(`Only part of those ${qty} pcs of size ${size} can be traced to a rework batch. Nothing was saved. Reload and try again.`);
+      merged=have.concat(rows);
+      tx.update(poRef,{qcDispositions:merged});
+    });
+    if(already){showToast('Already saved: that rework entry was recorded a moment ago. Nothing was added twice.');return;}
+    _qcPatchPo(fbKey,{qcDispositions:merged});
+    const detail=fixed&&failed?`fixed ${fixed}, failed ${failed}${from?' ('+from+')':''}`:`${qty} → ${fixed?'barcode':'bstock'}`;
+    await logActivity('QC rework resolved',`${po.id} ${size} — ${detail} by ${session.name}`).catch(()=>{});
+    showToast(fixed&&failed?`${fixed} ${size} fixed, ${failed} failed → B-stock ✓`:`${qty} ${size} resolved → ${fixed?'Barcode':'B-stock'} ✓`);
     {const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}
-  }catch(e){showToast('Error: '+e.message,true);}
+  }catch(e){_qcFailToast(e);}
+  finally{_qcBusyEnd(bkey);}
 };
 
 // ── B-stock carton inventory (Faizan / managers) ──────────────────────────
@@ -706,51 +843,128 @@ async function _ctnFloorNow(){
   (typeof allBstockCartons!=='undefined'&&Array.isArray(allBstockCartons)?allBstockCartons:[]).forEach(c=>{if(!c)return;if(c.id)loaded.push(c.id);if(c._id)loaded.push(c._id);if(c.no)loaded.push(Number(c.no));});
   return numberFloorNow({collection:'bstock_cartons',loaded,numberOf:_ctnNumberOf,what:'B-stock carton',also:['no']});
 }
+// QC M0: what is already boxed for a PO / sits in a carton, read from the SERVER (a transaction cannot query). Used only as a lower bound
+// beside the PO's own bsBoxed counter, so a box made by an older cached page (which writes no counter) is still counted. -> items or null
+async function _bstockFreshItems(field,value){
+  try{
+    const snap=await getDocs(query(collection(db,'bstock_items'),where(field,'==',value)));
+    if(!snap||(snap.metadata&&snap.metadata.fromCache===true))return null;
+    return (snap.docs||[]).map(d=>Object.assign({},d.data(),{_id:d.id}));
+  }catch(e){return null;}
+}
+// The per-size boxed counts the box check uses: the larger of the PO's own counter and a fresh count of its item documents.
+function _bstockBoxedMap(live,freshItems){
+  const m={};
+  (freshItems||[]).forEach(it=>{if(it&&it.size&&!it.voided)m[it.size]=(m[it.size]||0)+(Number(it.qty)||0);});
+  const c=(live&&live.bsBoxed&&typeof live.bsBoxed==='object')?live.bsBoxed:{};
+  Object.keys(c).forEach(k=>{m[k]=Math.max(m[k]||0,Number(c[k])||0);});
+  return m;
+}
 window.bstockAssign=async function(fbKey,size){
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return;}
   const qty=parseInt(document.getElementById(`bs-qty-${fbKey}-${size}`)?.value)||0;
   const cartonSel=document.getElementById(`bs-carton-${fbKey}-${size}`)?.value||'';
-  const unas=bstockUnassignedBySize(po)[size]||0;
   if(qty<=0){showToast('Enter a quantity.',true);return;}
-  if(qty>unas){showToast(`Only ${unas} unassigned for ${size}.`,true);return;}
   if(!cartonSel){showToast('Choose or create a carton.',true);return;}
+  if(_qcOfflineRefused())return;
+  const bkey='box:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return;
   try{
-    let cartonId=cartonSel,cartonNo;
-    const itemId='BSI-'+Date.now();
-    const itemRec=(cid,cno)=>({id:itemId,poId:po.id,poName:po.name||'',productCode:po.code||'',article:po.code||'',size,qty,cartonId:cid,cartonNo:cno,assignedBy:session.name,assignedAt:new Date().toISOString(),transferred:false,ts:Date.now()});
+    const floor=cartonSel==='__new__'?await _ctnFloorNow():0;   // first, as before: a list that cannot be trusted refuses before anything is read or written
+    const freshItems=await _bstockFreshItems('poId',po.id);
+    if(freshItems===null)throw _qcRefusal('Could not check what is already boxed for '+po.id+'. Nothing was saved. Check your connection and try again.');
+    const poRef=doc(db,'pos',fbKey);
+    const now=Date.now(),itemId='BSI-'+now+'-'+_qcRand4(),stampIso=new Date(now).toISOString();
+    // the check, on the PO as it is NOW: B-stock made by QC less what is already boxed
+    const judge=live=>{
+      const boxed=_bstockBoxedMap(live,freshItems),made=qcBstockBySize(live)[size]||0,unas=Math.max(0,made-(boxed[size]||0));
+      if(qty>unas)throw _qcRefusal(`Only ${unas} pcs of size ${size} are waiting to be boxed now (you entered ${qty}). Someone else may have just boxed some; nothing was saved.`);
+      const next=Object.assign({},boxed);next[size]=(next[size]||0)+qty;return next;
+    };
+    const itemRec=(live,cid)=>Object.assign({id:itemId,poId:po.id,poName:po.name||'',productCode:po.code||'',article:po.code||'',size,qty,cartonId:cid,cartonNo:cid,assignedBy:session.name,assignedAt:stampIso,transferred:false,ts:now},_qcRowStamp(live,now));
+    let cartonId=cartonSel,boxedNext=null,itemDoc=null,cartonDoc=null,cartonCount=null;
     if(cartonSel==='__new__'){
-      // The CTN number is minted INSIDE the transaction that writes the carton
-      // AND the first item boxed into it (createWithNextId, js/shared.js). It
-      // used to be getNextId('bstock_carton') — its own committed transaction —
-      // then two setDocs: a refused or offline write spent a number, and an
-      // item that failed left an empty carton behind. The floor is the highest
-      // CTN number on file.
-      const floor=await _ctnFloorNow();
-      const stamp=new Date().toISOString(),stampTs=Date.now();
-      const made=await createWithNextId({field:'bstock_carton',collection:'bstock_cartons',floor,idFor:_ctnIdFor,
-        build:(n,cid)=>({id:cid,no:n,status:'open',createdBy:session.name,createdAt:stamp,ts:stampTs}),
-        writes:(tx,m)=>{tx.set(doc(db,'bstock_items',itemId),itemRec(m.id,m.id));}
-      });
-      cartonNo=made.id;cartonId=made.id;
+      // The CTN number is minted INSIDE the transaction that writes the carton AND the first item boxed into it (createWithNextId).
+      const stamp=stampIso,stampTs=now;
+      const made=await _qcMint(()=>createWithNextId({field:'bstock_carton',collection:'bstock_cartons',floor,idFor:_ctnIdFor,
+        build:(n,cid)=>({id:cid,no:n,status:'open',createdBy:session.name,createdAt:stamp,ts:stampTs,itemCount:1}),
+        reads:async tx=>{const live=await _qcLivePo(tx,poRef,po.id);boxedNext=judge(live);return {data:()=>live};},
+        writes:(tx,m)=>{
+          const live=m.pre.data();itemDoc=itemRec(live,m.id);
+          tx.set(doc(db,'bstock_items',itemId),itemDoc);
+          tx.update(poRef,{bsBoxed:boxedNext});
+        }
+      }));
+      cartonId=made.id;cartonDoc=Object.assign({},made.record,{_id:made.id});cartonCount=1;
     }else{
-      const c=allBstockCartons.find(x=>x._id===cartonSel);cartonNo=c?c.id:cartonSel;
-      await setDoc(doc(db,'bstock_items',itemId),itemRec(cartonId,cartonNo));
+      const inCarton=await _bstockFreshItems('cartonId',cartonSel);
+      if(inCarton===null)throw _qcRefusal('Could not check carton '+cartonSel+'. Nothing was saved. Check your connection and try again.');
+      await _qcTx(async tx=>{
+        boxedNext=null;itemDoc=null;
+        const cRef=doc(db,'bstock_cartons',cartonSel);
+        const cs=await tx.get(cRef);
+        if(!cs||typeof cs.exists!=='function'||!cs.exists())throw _qcRefusal('Carton '+cartonSel+' does not exist. Nothing was saved.');
+        const c=cs.data()||{};
+        if(c.status&&c.status!=='open')throw _qcRefusal('Carton '+cartonSel+' was transferred out'+(c.transferBy?' by '+c.transferBy:'')+'. Pick another carton or start a new one. Nothing was saved.');
+        const live=await _qcLivePo(tx,poRef,po.id);
+        boxedNext=judge(live);
+        const count=(typeof c.itemCount==='number'?c.itemCount:inCarton.length)+1;
+        itemDoc=itemRec(live,cartonSel);cartonCount=count;
+        // the carton is WRITTEN too, so a carton transfer that read it before this commit re-runs and sees the new line
+        tx.update(cRef,{itemCount:count});
+        tx.set(doc(db,'bstock_items',itemId),itemDoc);
+        tx.update(poRef,{bsBoxed:boxedNext});
+      });
     }
-    await logActivity('B-stock boxed',`${po.id} ${size}×${qty} → ${cartonNo} by ${session.name}`).catch(()=>{});
-    showToast(`${qty} ${size} → ${cartonNo} ✓`);
-    await loadBstockData();
+    _qcPatchPo(fbKey,{bsBoxed:boxedNext});
+    if(Array.isArray(allBstockItems))allBstockItems.push(Object.assign({},itemDoc,{_id:itemId}));
+    if(cartonDoc&&Array.isArray(allBstockCartons))allBstockCartons.push(cartonDoc);
+    else if(Array.isArray(allBstockCartons)){const c=allBstockCartons.find(x=>x._id===cartonId);if(c)c.itemCount=cartonCount;}
+    await logActivity('B-stock boxed',`${po.id} ${size}×${qty} → ${cartonId} by ${session.name}`).catch(()=>{});
+    showToast(`${qty} ${size} → ${cartonId} ✓`);
     const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();
-  }catch(e){showToast('Error: '+e.message,true);}
+  }catch(e){_qcFailToast(e);}
+  finally{_qcBusyEnd(bkey);}
 };
+// QC M0: the carton and ALL its lines change in ONE commit (it used to be a carton write then a loop of line writes, so a failure
+// part-way left an open line inside a closed carton). The lines are listed from the server first (a transaction cannot query), each is
+// read again inside the transaction, and the carton's own itemCount must match: a line boxed in meanwhile makes it refuse.
 window.bstockTransferCarton=async function(cartonId){
-  if(!confirm('Mark this carton as transferred out? This closes it.'))return;
+  const bkey='cartonout:'+cartonId;
+  if(_qcBusy[bkey])return;
+  if(_qcOfflineRefused())return;
+  _qcBusy[bkey]=true;
   try{
-    const items=allBstockItems.filter(it=>it.cartonId===cartonId&&!it.transferred);
-    await updateDoc(doc(db,'bstock_cartons',cartonId),{status:'transferred',transferredAt:new Date().toISOString(),transferBy:session.name});
-    for(const it of items){await updateDoc(doc(db,'bstock_items',it._id),{transferred:true,transferredAt:new Date().toISOString()});}
-    await logActivity('B-stock carton transferred',`${cartonId} — ${items.length} line(s) by ${session.name}`).catch(()=>{});
-    showToast(`${cartonId} transferred ✓`);
-    await loadBstockData();
+    const ask=typeof poAsk==='function'?await poAsk('Mark this carton as transferred out? This closes it.',{ok:'Transfer out',no:'Cancel'}):confirm('Mark this carton as transferred out? This closes it.');
+    if(!ask)return;
+    const lines=await _bstockFreshItems('cartonId',cartonId);
+    if(lines===null)throw _qcRefusal('Could not read the lines of '+cartonId+'. Nothing was changed. Check your connection and try again.');
+    if(lines.length>400)throw _qcRefusal(cartonId+' has more than 400 lines, too many to close in one step. Nothing was changed.');
+    const cRef=doc(db,'bstock_cartons',cartonId),now=Date.now(),iso=new Date(now).toISOString();
+    let already=null,done=null;
+    await _qcTx(async tx=>{
+      already=null;done=null;
+      const cs=await tx.get(cRef);
+      if(!cs||typeof cs.exists!=='function'||!cs.exists())throw _qcRefusal('Carton '+cartonId+' does not exist. Nothing was changed.');
+      const c=cs.data()||{};
+      if(c.status==='transferred'){already=c;return;}
+      const live=[];
+      for(const it of lines){
+        const is=await tx.get(doc(db,'bstock_items',it._id));
+        if(is&&typeof is.exists==='function'&&is.exists()){const d=is.data()||{};if(!d.transferred)live.push(it._id);}
+      }
+      if(typeof c.itemCount==='number'&&c.itemCount!==lines.length)throw _qcRefusal(`${cartonId} changed while you were looking at it (${c.itemCount} lines now, you saw ${lines.length}). Reload and try again. Nothing was changed.`);
+      tx.update(cRef,{status:'transferred',transferredAt:iso,transferBy:session.name});
+      live.forEach(id=>tx.update(doc(db,'bstock_items',id),{transferred:true,transferredAt:iso}));
+      done={n:live.length,ids:live};
+    });
+    if(already){showToast(`${cartonId} was already transferred out${already.transferBy?' by '+already.transferBy:''}.`);}
+    else{
+      allBstockCartons.forEach(c=>{if(c._id===cartonId){c.status='transferred';c.transferredAt=iso;c.transferBy=session.name;}});
+      allBstockItems.forEach(it=>{if(it.cartonId===cartonId&&(done?done.ids:[]).indexOf(it._id)>-1){it.transferred=true;it.transferredAt=iso;}});
+      await logActivity('B-stock carton transferred',`${cartonId} — ${done?done.n:0} line(s) by ${session.name}`).catch(()=>{});
+      showToast(`${cartonId} transferred ✓`);
+    }
     const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();
-  }catch(e){showToast('Error: '+e.message,true);}
+  }catch(e){_qcFailToast(e);}
+  finally{_qcBusyEnd(bkey);}
 };

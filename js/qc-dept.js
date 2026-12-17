@@ -721,11 +721,14 @@ async function qcdReceiveSave(btn){
   if(String(S.note||'').trim())input.note=String(S.note).trim().slice(0,200);
   _qcd.busy[key]=true;if(btn){btn.disabled=true;btn.textContent='Saving…';}
   let res;
-  try{res=await phQcAddLot(id,input,{expectedRev:d.recon&&typeof d.recon.rev==='number'?d.recon.rev:0});}catch(e){res={ok:false,error:String(e&&e.message||e)};}
+  // QC M0: the lot id is fixed ONCE per open sheet (now + rand), so a double press or a retry after a dropped answer finds the same lot
+  // ("already saved") instead of counting the pieces twice; the writer itself merges with a lot someone else saved meanwhile.
+  if(!S.opNow){S.opNow=Date.now();S.opRand=Math.random().toString(36).slice(2,6).padEnd(4,'0');}
+  try{res=await phQcAddLot(id,input,{expectedRev:d.recon&&typeof d.recon.rev==='number'?d.recon.rev:0,now:S.opNow,rand:S.opRand});}catch(e){res={ok:false,error:String(e&&e.message||e)};}
   delete _qcd.busy[key];
   if(res&&res.ok){
     _qcdUi.sheet=null;
-    if(typeof showToast==='function')showToast('Received '+n+' pcs on '+id+'.');
+    if(typeof showToast==='function')showToast(res.already?'Already saved: those '+n+' pcs were counted on '+id+' a moment ago. Nothing was added twice.':'Received '+n+' pcs on '+id+'.');
     _qcd.pos=typeof phqcLoadPos==='function'?await phqcLoadPos(true):_qcd.pos;
     _qcdRepaintDetail();
   }else{

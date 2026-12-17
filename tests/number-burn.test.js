@@ -49,7 +49,7 @@ function makeFs(){
   const st={tx:0,plain:[],failCommit:null,offline:false,rejectPaths:[],cacheOnly:false};
   let auto=0;
   const ref=p=>({path:p,id:p.split('/').pop()});
-  const refuse=ws=>{const bad=ws.find(w=>st.rejectPaths.indexOf(w.ref.path)>-1);if(bad)throw new Error('Missing or insufficient permissions ('+bad.ref.path+')');};
+  const refuse=ws=>{const bad=ws.find(w=>st.rejectPaths.some(r=>r===w.ref.path||(r.endsWith('*')&&w.ref.path.startsWith(r.slice(0,-1)))));if(bad)throw new Error('Missing or insufficient permissions ('+bad.ref.path+')');};
   const apply=b=>{
     const p=b.ref.path;
     if(b.op==='delete'){store.delete(p);return;}
@@ -60,7 +60,8 @@ function makeFs(){
     db:{__db:1},
     collection:(_db,name)=>({__coll:name}),
     doc:(a,...segs)=>(a&&a.__coll)?ref(a.__coll+'/auto'+(++auto)):ref(segs.join('/')),
-    query:c=>c,orderBy:()=>({}),
+    where:(f,op,v)=>({__w:[f,op,v]}),
+    query:(c,...cons)=>Object.assign({},c,{wheres:cons.filter(x=>x&&x.__w).map(x=>x.__w)}),orderBy:()=>({}),
     runTransaction:async(_db,fn)=>{
       st.tx++;
       if(st.offline)throw new Error('Failed to get document because the client is offline.');
@@ -87,7 +88,7 @@ function makeFs(){
     updateDoc:async(r,data)=>{refuse([{ref:r}]);st.plain.push('update '+r.path);if(!store.has(r.path))throw new Error('No document to update: '+r.path);store.set(r.path,Object.assign({},store.get(r.path),clone(data)));},
     deleteDoc:async r=>{store.delete(r.path);},
     getDoc:async r=>({metadata:{fromCache:!!(st.cacheOnly||st.offline)},exists:()=>store.has(r.path),data:()=>clone(store.get(r.path))}),   // Stage 4: a return reads its pass from the server first
-    getDocs:async c=>({metadata:{fromCache:st.cacheOnly||st.offline},docs:[...store.keys()].filter(k=>k.startsWith(c.__coll+'/')).map(k=>({id:k.split('/').pop(),data:()=>clone(store.get(k))}))})
+    getDocs:async c=>({metadata:{fromCache:st.cacheOnly||st.offline},docs:[...store.keys()].filter(k=>k.startsWith(c.__coll+'/')&&(c.wheres||[]).every(([f,op,v])=>(store.get(k)||{})[f]===v)).map(k=>({id:k.split('/').pop(),data:()=>clone(store.get(k))}))})
   };
   const dump=()=>{const o={};[...store.keys()].sort().forEach(k=>{o[k]=clone(store.get(k));});return o;};
   return{store,st,api,dump,counters:()=>clone(store.get('counters/main')),keys:p=>[...store.keys()].filter(k=>k.startsWith(p))};
@@ -182,6 +183,20 @@ const FLOWS={
   'Stock transfer':{field:'stock_transfer',col:'stock_transfers',prefix:'STN-',app:stnApp,go:stnGo},
   'B-stock carton':{field:'bstock_carton', col:'bstock_cartons', prefix:'CTN-',app:ctnApp,go:ctnGo}
 };
+// QC M0 (intentional, documented): the boxing writer adds a random suffix to its document id (BSI-<ms>-<rand>), writes pos.bsBoxed and
+// bstock_cartons.itemCount. The golden below is the UNMODIFIED code's, so for the carton flow those three differences are folded away
+// before comparing (the QC M0 golden, tests/qc-m0-golden.test.js, holds the same documents with the same allowance).
+function qcM0Norm(d){
+  const o={};
+  Object.keys(d).forEach(k=>{
+    let key=k,v=clone(d[k]);
+    if(/^bstock_items\/BSI-\d{13}-[a-z0-9]{4}$/.test(k)){key=k.replace(/-[a-z0-9]{4}$/,'');v.id=v.id.replace(/-[a-z0-9]{4}$/,'');}
+    if(/^bstock_cartons\//.test(k))delete v.itemCount;
+    if(/^pos\//.test(k))delete v.bsBoxed;
+    o[key]=v;
+  });
+  return o;
+}
 const docsIn=(a,col)=>a.fs.keys(col+'/');
 
 module.exports=async function(){
@@ -195,7 +210,7 @@ module.exports=async function(){
       const F=FLOWS[name];
       const a=F.app();
       await F.go(a);
-      out[name]=a.fs.dump();
+      out[name]=name==='B-stock carton'?qcM0Norm(a.fs.dump()):a.fs.dump();
       s.ok(name+': the run completed without an error toast',!/^Error/.test(lastToast(a)),lastToast(a));
     }
     if(process.env.NB_WRITE_GOLDEN){
@@ -322,14 +337,14 @@ module.exports=async function(){
   }
   {
     const a=ctnApp();
-    a.fs.st.rejectPaths=['bstock_items/BSI-'+FIXED];
+    a.fs.st.rejectPaths=['bstock_items/BSI-*'];
     const before=a.fs.dump();
     await ctnGo(a);
     s.ok('Carton: the refusal is shown',/insufficient permissions/.test(lastToast(a)),lastToast(a));
     s.eq('Carton: no empty carton is left behind, counter unchanged',J(a.fs.dump()),J(before));
     a.fs.st.rejectPaths=[];
     await ctnGo(a);
-    s.ok('Carton: the retry is CTN-003',a.fs.store.has('bstock_cartons/CTN-003')&&a.fs.store.has('bstock_items/BSI-'+FIXED),a.fs.keys('bstock_').join(','));
+    s.ok('Carton: the retry is CTN-003',a.fs.store.has('bstock_cartons/CTN-003')&&a.fs.keys('bstock_items/BSI-'+FIXED).length===1,a.fs.keys('bstock_').join(','));
   }
   {
     // The stock transfer appends to what the PO holds NOW (read in the transaction), not to this page's older copy.

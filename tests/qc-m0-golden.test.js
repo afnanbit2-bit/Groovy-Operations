@@ -2,8 +2,8 @@
    bstockAssign, bstockTransferCarton) for ONE person working a LEGACY PO alone, captured from the UNMODIFIED main (23 Dec 2026 base)
    BEFORE QC M0 changed them (tests/fixtures/qc-m0-golden.json). The new transactional writers must leave the same documents with the
    same keys and values. Normalised: ISO timestamps, millisecond numbers and the millisecond part of ids (the ids now carry a random suffix).
-   Documented ADDITIVE differences, and only these: pos.bsBoxed (one counter the boxing writer adds), and the keys of a document that
-   the golden does not list (nothing else). Legacy rows get NO u / at (those are written for flow:2 POs only).
+   Documented ADDITIVE differences, and only these: pos.bsBoxed (the per-size boxed counter the boxing writer adds) and
+   bstock_cartons.itemCount (the line count a box writes, so a carton transfer sees a concurrent box). Legacy rows get NO u / at (those are written for flow:2 POs only). QC R0: rework resolution rows also carry `from` + `src` (additive; folded away before the comparison, see foldRework).
    Regenerate (only against code you trust): QC_M0_WRITE_GOLDEN=1 node tests/run.js qc-m0-golden */
 'use strict';
 const fs=require('fs'),path=require('path');
@@ -11,7 +11,7 @@ const {suite}=require('./harness');
 const {makeStore}=require('./qc-m0-fs');
 const {makeDevice,seed,CLOCK}=require('./qc-m0-kit');
 const FIX=path.join(__dirname,'fixtures','qc-m0-golden.json');
-const ALLOWED_EXTRA={'pos':['bsBoxed']};
+const ALLOWED_EXTRA={'pos':['bsBoxed'],'bstock_cartons':['itemCount']};
 
 function norm(v){
   if(Array.isArray(v))return v.map(norm);
@@ -48,6 +48,25 @@ async function capture(){
   const acts=[f,h].reduce((a,d)=>a.concat(d.app.run('__act')),[]);
   return norm({steps,docs,activity:acts.map(a=>({a:a.a,d:String(a.d).replace(/\d{13}/g,'<T>'),by:a.by}))});
 }
+// QC R0 (documented difference): a rework resolution row now also carries `from` (the bucket) and `src` (the group), and a resolution
+// that spans two groups is written as one row per group. For the golden comparison those two additive keys are dropped and the rows
+// of one entry (same dispId, size, kind) are summed back into one row, which must then equal the golden's single row.
+function foldRework(c){
+  Object.keys(c.docs).forEach(k=>{
+    const d=c.docs[k];if(!d||!Array.isArray(d.qcDispositions))return;
+    const out=[];
+    d.qcDispositions.forEach(e=>{
+      if(e.kind==='rework_to_barcode'||e.kind==='rework_to_bstock'){
+        const x=Object.assign({},e);delete x.from;delete x.src;
+        const prev=out[out.length-1];
+        if(prev&&prev.dispId===x.dispId&&prev.size===x.size&&prev.kind===x.kind){prev.qty+=x.qty;return;}
+        out.push(x);
+      }else out.push(e);
+    });
+    d.qcDispositions=out;
+  });
+  return c;
+}
 function diffKeys(live,gold,where,out,allowed){
   if(gold&&typeof gold==='object'&&!Array.isArray(gold)&&live&&typeof live==='object'&&!Array.isArray(live)){
     Object.keys(gold).forEach(k=>{if(!(k in live))out.push(where+'.'+k+' MISSING');else diffKeys(live[k],gold[k],where+'.'+k,out,allowed);});
@@ -59,15 +78,15 @@ function diffKeys(live,gold,where,out,allowed){
 }
 module.exports=async function(){
   const s=suite('qc-m0-golden');
-  const live=await capture();
+  const live=foldRework(await capture());
   if(process.env.QC_M0_WRITE_GOLDEN){fs.mkdirSync(path.dirname(FIX),{recursive:true});fs.writeFileSync(FIX,JSON.stringify(live,null,1));s.section('golden written');s.ok('written',true);return s;}
   const gold=JSON.parse(fs.readFileSync(FIX,'utf8'));
   s.section('every step succeeds, with the same message');
   gold.steps.forEach((g,i)=>s.ok('step "'+g.name+'" ok and same message ('+(live.steps[i]&&live.steps[i].msg)+')',live.steps[i]&&live.steps[i].ok===g.ok&&live.steps[i].msg===g.msg));
-  s.section('every document: same keys and values (additive bsBoxed on the PO is the only allowed extra)');
+  s.section('every document: same keys and values (additive: pos.bsBoxed, bstock_cartons.itemCount only)');
   const out=[];
   Object.keys(gold.docs).forEach(k=>{if(!(k in live.docs)){out.push(k+' MISSING');return;}
-    const al=k.startsWith('pos/')?ALLOWED_EXTRA.pos:[];diffKeys(live.docs[k],gold.docs[k],k,out,al);});
+    const al=ALLOWED_EXTRA[k.split('/')[0]]||[];diffKeys(live.docs[k],gold.docs[k],k,out,al);});
   Object.keys(live.docs).forEach(k=>{if(!(k in gold.docs))out.push(k+' EXTRA DOCUMENT');});
   s.ok('no difference from the golden'+(out.length?': '+out.slice(0,6).join(' | '):''),out.length===0);
   s.section('activity log rows are the same');

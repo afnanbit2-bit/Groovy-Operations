@@ -125,10 +125,12 @@ const SC={
     const rec=m.store['po_qc_recon/'+P];
     return a.ok&&b.ok&&b.seq===2&&rec.lotCount===2&&rec.rev===2&&J(rec.cutLock.sizes)===J(CUT)&&lotsOf(m).map(l=>l.seq).sort().join()==='1,2';
   },
-  'a stale expectedRev is refused (stale) and nothing is written':async(o)=>{
+  // QC M0 (intentional change, 17 Dec 2026): a stale revision is now MERGED by default (the writer retries with the live revision); the old
+  // refusal is still there with autoMerge:false, which is what this test asserts. The default is asserted in tests/qc-m0.test.js.
+  'a stale expectedRev is refused (stale) with autoMerge:false and nothing is written':async(o)=>{
     const m=mk(o);seedPo(m);
     await add(m,'faizan',{S:20},0);const n=m.log.writes.length;
-    const r=await add(m,'faizan',{M:10},0);
+    const r=await m.call('faizan','phQcAddLot("'+P+'",'+J({sizes:{M:10}})+','+A('faizan',{expectedRev:0,autoMerge:false,rand:'r999'})+')');
     return!r.ok&&r.code==='stale'&&m.log.writes.length===n;
   },
   'offline: refused out loud before any read or write':async(o)=>{

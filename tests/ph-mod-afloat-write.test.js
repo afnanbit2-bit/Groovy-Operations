@@ -335,7 +335,11 @@ module.exports=async function(){
   {
     CLK.now=WED_905;
     const fk2=makeFake({'pos/PO-202':cutPo('PO-202','qc'),'po_qc_recon/PO-202':recon('PO-202',{lotCount:1,rev:1}),'po_qc_lots/PO-202-1792000000001-aaaa':lotRow('PO-202',1,{S:10})});
-    const A=mk('faizan',{fk:fk2}),B=mk('mustafa',{fk:fk2});
+    // QC M0 (intentional change): phQcAddLot now MERGES a stale revision by default (the second phone's lot simply becomes lot #3: see
+    // tests/qc-m0.test.js). The sheet's own "Someone else just saved a lot" branch stays for a merge that cannot be made, so this
+    // test keeps it reachable by asking the writer not to auto-merge (autoMerge:false) on the second phone.
+    const NOMERGE=SRC.split("{expectedRev:rev});").join("{expectedRev:rev,autoMerge:false});");
+    const A=mk('faizan',{fk:fk2}),B=mk('mustafa',{fk:fk2,src:NOMERGE});
     await A.show();await B.show();await A.open('PO-202');await B.open('PO-202');
     await A.click('phaf-recv-btn');A.fill({M:10});
     await A.click('phaf-sheet-x');
@@ -530,7 +534,7 @@ module.exports=async function(){
   await brk('the offline pre-check removed','offline: refused out loud IN the sheet, nothing written, no transaction',async()=>{const T=await lot1With({src:mut(SRC,"  if(_phqcOffline()){S.msg=phI18nD('afloat.rx_offline');_phqcPaint();return{ok:false,code:'offline'};}\n  if(typeof phQcAddLot","  if(typeof phQcAddLot"),qcw:mut(QCW,"  if(_phOffline())return _phFail('offline','No connection. A QC lot is saved","  if(false)return _phFail('offline','No connection. A QC lot is saved")});T.fill({S:10});await T.click('phaf-rx-review');T.R('navigator.onLine=false');await T.R('phqcSheetSave()');await settle(40);return T.log.tx===0;});
   await brk('a stale save left on the review step without the reload','… the second phone sees "Someone else just saved a lot …", is back on the numbers, and its numbers are KEPT',async()=>{
     CLK.now=WED_905;const fk5=makeFake({'pos/PO-202':cutPo('PO-202','qc'),'po_qc_recon/PO-202':recon('PO-202',{lotCount:1,rev:1}),'po_qc_lots/PO-202-1792000000001-aaaa':lotRow('PO-202',1,{S:10})});
-    const src=mut(SRC,"    if(_phqcSheet===S){S.step='edit';S.msg=phI18nD('afloat.rx_stale',{po:t.id});}","    if(_phqcSheet===S){S.msg=_phqcResMsg(res);}");
+    const src=mut(mut(SRC,"    if(_phqcSheet===S){S.step='edit';S.msg=phI18nD('afloat.rx_stale',{po:t.id});}","    if(_phqcSheet===S){S.msg=_phqcResMsg(res);}"),"{expectedRev:rev});","{expectedRev:rev,autoMerge:false});");
     const A=mk('faizan',{fk:fk5}),B=mk('mustafa',{fk:fk5,src});await A.show();await B.show();await A.open('PO-202');await B.open('PO-202');
     await B.click('phaf-recv-btn');B.fill({L:10});await B.click('phaf-rx-review');await A.click('phaf-recv-btn');A.fill({M:10});await A.click('phaf-rx-review');
     await A.R('phqcSheetSave()');await settle(50);await B.R('phqcSheetSave()');await settle(50);
