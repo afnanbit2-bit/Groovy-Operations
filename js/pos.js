@@ -304,12 +304,12 @@ function poRowHTML(p){
   const badgeBg=isCancelled?'var(--accent-urgent-soft)':isReserved?'#fef3c7':isCompleted?'#EFEFEF':'#f0f0f0';
   const badgeColor=isCancelled?'var(--accent-urgent)':isReserved?'#b45309':'#111';
   return`<div class="po-row" onclick="window.openPODetail('${p.fbKey}')">
-    <div class="po-img">${p.imgFront?`<img src="${p.imgFront}" style="width:100%;height:100%;object-fit:cover;border-radius:6px">`:'<span style="font-size:11px;color:var(--muted)">No img</span>'}</div>
+    <div class="po-img">${p.imgFront?`<img src="${_gpEsc(p.imgFront)}" style="width:100%;height:100%;object-fit:cover;border-radius:6px">`:'<span style="font-size:11px;color:var(--muted)">No img</span>'}</div>
     <div class="po-info">
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="po-num">${p.id}</span>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="po-num">${_gpEsc(p.id)}</span>
         <span class="stage-badge" style="background:${badgeBg};color:${badgeColor}">${badgeLabel}</span>${p.damageFlagged?`<span style="padding:2px 6px;background:var(--accent-urgent-soft);color:var(--accent-urgent);border-radius:6px;font-size:11px;font-weight:700">⚠ Loss</span>`:''}</div>
-      <div class="po-name">${p.name||'—'}</div>
-      <div class="po-meta">${[(p.qty||'?')+' pcs',p.fabric,p.createdBy||'—',p.createdAt].filter(Boolean).join(' · ')}</div>
+      <div class="po-name">${_gpEsc(p.name||'—')}</div>
+      <div class="po-meta">${[(p.qty||'?')+' pcs',p.fabric,p.createdBy||'—',p.createdAt].filter(Boolean).map(_gpEsc).join(' · ')}</div>
     </div><div class="po-arrow">›</div></div>`;
 }
 
