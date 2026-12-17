@@ -29,6 +29,59 @@ session with no Firebase account. The profile menu then shows "Simulate role" to
 other host (`devSimulationAllowed`, covered by a test), reads no data, and the Firestore rules are still the only
 real fence. Without `?devrole` the portal uses the real Firebase session; with none it redirects to `/` to sign in.
 
+## Server-side gate (who is let in, enforced where)
+
+**The role menu is cosmetic.** Hiding a nav item (or a screen) does not stop anyone. Two things are the fences:
+
+1. **The edge gate** (`netlify/edge-functions/hrm-gate.js`, a Netlify Edge Function on `/hrm`, `/hrm/` and `/hrm/*`). It serves
+   the portal's files only to a request carrying a valid signed, HttpOnly, Secure, SameSite=Lax cookie `hrm_gate` whose role
+   the access switch allows. Page loads without one are redirected to `/hrm/enter.html` (the bootstrap, below); assets and
+   other requests get 403. It fails CLOSED: a missing or short `HRM_COOKIE_SECRET`, an unreadable cookie or any thrown error
+   means no access. The decision is a pure module, `netlify/lib/hrm-gate.mjs`, shared with the tests.
+2. **Firestore rules** (owned by the sign-up / rules thread, not this folder). They are the only thing that protects DATA.
+
+**What the gate does NOT do.** The bundle is not a secret: anyone the gate lets in can read all of it, and nothing in it is a
+secret (the Firebase web config is public by design). The gate controls who can load the portal; it does not control what
+data a signed-in person can read. A worker who opened the bundle some other way would still be stopped by Firestore rules,
+and by nothing else. Do not read "gated" as "data is safe".
+
+### The pieces
+
+| Piece | Where | Job |
+|---|---|---|
+| Access switch | env `HRM_ACCESS` = `owner` (default when unset) / `managers` / `all` | owner = owners only; managers = owner + manager; all = also workers. Any other value counts as `owner`. |
+| Cookie secret | env `HRM_COOKIE_SECRET` (32+ characters) | HMAC-SHA256 key. Unset or short = the gate stays closed and no cookie is issued. |
+| `hrm-session` | `netlify/functions/hrm-session.js` | `POST` with `Authorization: Bearer <Firebase ID token>`: verifies the token itself (RS256, Google's public keys, `iss`, `aud` = `groovy-gatepass`, `exp`, `auth_time`, `sub`; no service account), derives the role, and sets the cookie (1 hour; uid, role, exp) only if the switch allows that role. `DELETE` clears it. |
+| `/hrm/_session` | answered by the edge function | `GET` says whether the cookie is good (the cookie is HttpOnly, the page cannot read it). |
+| `/hrm/enter.html` | `public/enter.html` | The one page served with no cookie. Finds the signed-in person's ID token, calls `hrm-session`, then goes on to where they were headed; a refused role sees "Not available yet"; not signed in goes to `/`. |
+
+Role = custom claim `role` (`owner` / `manager` / `worker`), else, while claims do not exist, the generated USER_DEFS table
+(`netlify/lib/hrm-userdefs.mjs`, from `js/auth.js`; password sign-ins only). Anything else (`store`, `viewer`, `qa`, unknown,
+no email) is `unapproved` and never gets a cookie. A role change takes up to an hour to reach a cookie already issued.
+
+`hrm-session` limits requests to 30 a minute and bad tokens to 10 a minute per IP, **in memory**: it lives in one function
+instance and resets when the instance recycles, so it slows hammering and is not a hard limit.
+
+### The portal side
+
+On load the portal asks `/hrm/_session`; with no good cookie it posts the current ID token to `hrm-session` and reloads. A
+refused role gets a "Not available yet" page (no shell, no nav). It also renews the cookie every 20 minutes and clears it on
+sign-out. `?devrole` still works on localhost, and the check is repeated where the gate runs: a dev flag on a real host
+does not skip the server (`tests/gate.test.ts`).
+
+### Switching it on, and off
+
+Set both env vars in Netlify (scope Functions and Runtime; a deploy is needed for them to apply). Leave `HRM_ACCESS` unset
+for owners only; `managers` for managers; `all` ONLY after the Firestore rules lockdown is live. Switch off for everyone:
+unset `HRM_COOKIE_SECRET` (closed for all). Roll back the whole feature: revert the PR; the `[[edge_functions]]` blocks in
+`netlify.toml` are the switch for the edge part.
+
+### Local checks
+
+`node tests/run.js hrm-gate` (token, cookie, switch matrix, `hrm-session`), `node tests/run.js netlify-node20`, and the real
+edge file under Deno: `deno run --allow-env --allow-read tests/deno/hrm-gate-edge.deno.js`. `scripts/serve.mjs` does NOT
+emulate the gate (it is Netlify's edge); use `?devrole` locally, or `netlify dev`.
+
 ## Auth bridge
 
 - `src/auth/firebase.ts`: Firebase modular SDK **10.12.2** (same as `index.html`), same project config. **Auth only.**
@@ -41,7 +94,7 @@ real fence. Without `?devrole` the portal uses the real Firebase session; with n
   `isQa`, `source`. Role comes from the ID-token claims (`role`, `empId`, auth plan A1) and falls back to the
   USER_DEFS lookup by email. Unknown account = worker. `qa` (the harness) is owner-styled, as in the main app.
 - `src/auth/userDefs.ts` is **generated** from `js/auth.js` (`npm run gen:userdefs`); `tests/userdefs.parity.test.ts`
-  fails if they differ. Role is used to show or hide navigation only.
+  fails if they differ. Role is used to show or hide navigation only (the server gate above is separate).
 
 ## Layout
 

@@ -113,6 +113,13 @@ export function initSession() {
   )
 }
 
+/** The current person's Firebase ID token (the gate trades it for a cookie). Null with no real session. */
+export async function getIdToken(force = false): Promise<string | null> {
+  if (state.dev) return null
+  const u = getPortalAuth().currentUser
+  return u ? u.getIdToken(force) : null
+}
+
 export function stopSession() {
   unsub?.()
   unsub = null
@@ -146,6 +153,8 @@ export function useSession() {
     },
     async signOut() {
       if (!state.dev) {
+        // Drop the gate cookie too (best effort; it expires in an hour anyway), then the Firebase session.
+        try { await fetch('/.netlify/functions/hrm-session', { method: 'DELETE', credentials: 'same-origin' }) } catch { /* ignore */ }
         try { await fbSignOut(getPortalAuth()) } catch { /* going to the main app either way */ }
       }
       goToMainApp({ fade: false })

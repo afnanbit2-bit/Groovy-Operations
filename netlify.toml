@@ -102,6 +102,23 @@
 [functions."shopify-article-rollup-background"]
   schedule = "15 6 * * *"
 
+# ── HRM portal gate (edge) ──────────────────────────────────────
+# Runs BEFORE redirects, headers and static files. Only a request carrying a valid signed hrm_gate cookie whose role
+# the HRM_ACCESS switch allows is served; see netlify/edge-functions/hrm-gate.js and hrm-portal/README.md. Needs the
+# env vars HRM_COOKIE_SECRET and HRM_ACCESS with scope "Functions" AND "Runtime" in the Netlify UI. /hrm, /hrm/ and
+# /hrm/* are listed separately so no spelling of the portal's root slips past the pattern.
+[[edge_functions]]
+  function = "hrm-gate"
+  path = "/hrm"
+
+[[edge_functions]]
+  function = "hrm-gate"
+  path = "/hrm/"
+
+[[edge_functions]]
+  function = "hrm-gate"
+  path = "/hrm/*"
+
 # ── Cache control ──────────────────────────────────────────────
 # index.html must always be revalidated so a new deploy's bumped
 # ?v= query strings on the JS/CSS reach the browser immediately.

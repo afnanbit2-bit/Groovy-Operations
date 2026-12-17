@@ -13,7 +13,9 @@ svg.ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-wid
 
 .gate{height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--text2)}
 .gate a{text-decoration:underline;color:var(--link)}
-.gate p{margin:0}
+.gate p{margin:0;max-width:34ch;text-align:center}
+.gate .gtitle{margin:0;font-size:20px;font-weight:600;color:var(--text)}
+.gate .gbtn{margin-top:4px;height:32px;padding:0 14px;border-radius:8px;border:1px solid var(--border,var(--text2));background:transparent;color:var(--text);cursor:pointer;font:inherit}
 
 .app{position:relative;display:flex;height:100dvh;min-width:0;background:var(--bg);color:var(--text);--sbw:240px}
 .rail{width:50px;flex:none;background:var(--side);display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:6px}

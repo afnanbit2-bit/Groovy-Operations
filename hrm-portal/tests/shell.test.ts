@@ -6,12 +6,14 @@ import App from '@/App.vue'
 import { makeRouter } from '@/router'
 import { __setSessionForTest } from '@/auth/session'
 import { nav } from '@/auth/leave'
+import { __setGateForTest } from '@/auth/gate'
 
 async function boot(role: 'owner' | 'manager' | 'worker', path = '/') {
   document.documentElement.setAttribute('data-theme', 'light')
   localStorage.clear()
   const pinia = createPinia()
   setActivePinia(pinia)
+  __setGateForTest('ok') // the server gate is covered in gate.test.ts; here the shell is under test
   __setSessionForTest({ status: 'signedIn', uid: 'u', name: 'Test Person', title: 'Tester', role, rawRole: role, source: 'userdefs' })
   const router = makeRouter(createMemoryHistory('/hrm/'))
   router.push(path)

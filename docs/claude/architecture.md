@@ -156,6 +156,10 @@ auth bridge); no HRM feature is ported and no employee or payslip read exists ye
 - **Auth:** Firebase modular SDK 10.12.2, same config as `index.html`, Auth only. `useSession()` reads role/empId from
   ID-token claims, falling back to `src/auth/userDefs.ts`, GENERATED from `js/auth.js` `USER_DEFS` (a test fails on drift;
   `npm run gen:userdefs`). Role only shows or hides navigation; Firestore rules stay the real fence.
+- **Server-side gate (Dec 2026):** a Netlify Edge Function (`netlify/edge-functions/hrm-gate.js`, logic in `netlify/lib/hrm-gate.mjs`)
+  serves `/hrm*` only with a signed `hrm_gate` cookie issued by `netlify/functions/hrm-session.js` for a role the env switch
+  `HRM_ACCESS` (owner default | managers | all) allows; secret `HRM_COOKIE_SECRET`. It protects the bundle, NOT data (rules do).
+  See `hrm-portal/README.md`, "Server-side gate".
 - **Theme:** the same `groovy-theme` localStorage key and `data-theme` attribute as the main app; tokens copied from the mock.
 - **Checks:** `cd hrm-portal && npm test` (Vitest); `node tests/run.js hrm-portal-wiring` (sw.js guard, netlify.toml order and
   headers, Firebase config parity). Rules for new screens: mock first, Ammar approves; worker views query only their own docs.

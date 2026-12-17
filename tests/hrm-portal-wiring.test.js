@@ -72,6 +72,12 @@ module.exports=async function(){
     const m=new RegExp(k+":'([^']+)'").exec(live);
     s.ok('firebase config '+k+' equals index.html\'s',!!m&&fb.indexOf("'"+m[1]+"'")>=0);
   }
+  const enter=read('hrm-portal/public/enter.html');
+  for(const k of ['apiKey','authDomain','projectId','storageBucket','messagingSenderId','appId','databaseURL']){
+    const m=new RegExp(k+":'([^']+)'").exec(live);
+    s.ok('the gate bootstrap (public/enter.html) uses index.html\'s firebase '+k,!!m&&enter.indexOf("'"+m[1]+"'")>=0);
+  }
+  s.ok('the gate bootstrap loads the same SDK version as index.html',/firebasejs\/10\.12\.2\/firebase-app\.js/.test(enter)&&/firebasejs\/10\.12\.2\/firebase-auth\.js/.test(enter));
   const pkg=JSON.parse(read('hrm-portal/package.json'));
   const d=Object.assign({},pkg.dependencies,pkg.devDependencies);
   s.eq('frappe-ui is pinned to 1.3.0',d['frappe-ui'],'1.3.0');
