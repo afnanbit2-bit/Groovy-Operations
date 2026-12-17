@@ -132,3 +132,11 @@ export function buildAdvanceRequest(emp: { id: string; name: string; username: s
 export function planText(n: number): string {
   return n === 1 ? 'Full deduction next month' : `Split over ${n} months`
 }
+
+/** What an approved request becomes in the main app's correction document: IN or OUT = one added punch; a whole day = the day counts as present.
+ *  The reason is kept as the record of why the day changed (the correction needs at least 10 characters). */
+export function requestToCorrection(r: Pick<AttRequest, 'reason' | 'fix' | 'time' | 'note'>, decisionNote = ''): { type: 'add_punch' | 'day_present'; ops: Array<{ punchType: 'in' | 'out'; time: string }>; reason: string } {
+  const why = ('Attendance request (' + r.reason + '): ' + clean(r.note) + (clean(decisionNote) ? ' Approver: ' + clean(decisionNote) : '')).slice(0, 200)
+  if (r.fix === 'Whole day') return { type: 'day_present', ops: [], reason: why }
+  return { type: 'add_punch', ops: [{ punchType: r.fix === 'IN' ? 'in' : 'out', time: r.time }], reason: why }
+}

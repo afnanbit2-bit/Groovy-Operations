@@ -81,7 +81,6 @@
 #gbtip.on{opacity:1;transform:none}#gbtip b{display:block;font-weight:600;margin-bottom:3px;color:#fff}#gbtip span{display:block;color:#c7c7c7;min-height:2.8em}
 html[data-theme="dark"] #gbtip{background:#26262b}
 .gb:focus-visible{outline:2px solid #c9c9c9e5;outline-offset:2px;border-radius:50%}
-   ===================================================================== */
 :root,[data-theme="light"]{--v-bg:#efe8ff;--v-fg:#6a3fc8;--hl-new:#0b6fc4;--hl-imp:#9a5a06;--dng-bg:#ffe7e7;--dng-fg:#b42323}
 [data-theme="dark"]{--v-bg:#2a1f45;--v-fg:#c9aeff;--hl-new:#6cb8ff;--hl-imp:#f0b44c;--dng-bg:#3b1818;--dng-fg:#ff9d9d}
 .btn.dng{background:var(--dng-bg);color:var(--dng-fg)}

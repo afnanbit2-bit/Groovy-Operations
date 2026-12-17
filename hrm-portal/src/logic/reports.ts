@@ -395,3 +395,19 @@ export function noPunchDaysOf(env: Env, span: Span): Set<string> {
   const r = A.computeRange({ ...env.input, startDay: span.start, endDay: span.end })
   return new Set([...r.noPunchDays, ...r.failedDays])
 }
+
+export interface SpanFacts { noPunchDays: string[]; failedDays: string[]; correctionsUnread: boolean; leaveUnread: boolean; excusesUnread: boolean }
+/** What could make a period report misleading: days nobody punched (the main app counts them as absent for everyone), unreadable days or lists. */
+export function spanFacts(env: Env, span: Span): SpanFacts {
+  const r = A.computeRange({ ...env.input, startDay: span.start, endDay: span.end })
+  return { noPunchDays: r.noPunchDays, failedDays: r.failedDays, correctionsUnread: !!r.correctionsUnread, leaveUnread: !!r.leaveUnread, excusesUnread: !!r.excusesUnread }
+}
+export function factsText(f: SpanFacts): string[] {
+  const out: string[] = []
+  const list = (d: string[]) => d.slice(0, 4).map((x) => fmtDate(x).replace(/ \d{4}$/, '')).join(', ') + (d.length > 4 ? ' and ' + (d.length - 4) + ' more' : '')
+  if (f.failedDays.length) out.push(`${f.failedDays.length} ${f.failedDays.length === 1 ? 'day' : 'days'} could not be read from the K40 feed (${list(f.failedDays)}). They are NOT counted as days nobody punched, but the figures for them may be incomplete.`)
+  if (f.noPunchDays.length) out.push(`Nobody punched on ${f.noPunchDays.length} ${f.noPunchDays.length === 1 ? 'day' : 'days'} (${list(f.noPunchDays)}). As in GRVY Ops, those days count as absent for everyone: check them before trusting the absent figures.`)
+  if (f.correctionsUnread) out.push('The attendance corrections could not be read, so corrected days may show as the machine recorded them.')
+  if (f.leaveUnread) out.push('Approved leave could not be read, so leave days may show as absent.')
+  return out
+}

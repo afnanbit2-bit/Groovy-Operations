@@ -233,3 +233,56 @@ Branch `claude/project-thread-jz73bd`, draft PR #118 (same PR as Phases 0 and 1;
 - The `QueryOpts.fresh` check relies on Firestore's `metadata.fromCache`; not exercised against a real offline client.
 - Whether the `empId` claim is present for owners and managers is unknown; the kiosk proposal needs it for the manager grade check (an owner does not).
 - Visual match was reviewed from screenshots against the mock; pixel parity was not measured.
+
+
+# Phase 3 summary
+
+Branch `claude/project-thread-jz73bd`, draft PR #118 (same PR as Phases 0 to 2; no new PR). Nothing here is merged, published or switched on. Roster and Shift Assignments are cancelled and not built.
+
+## What is wired (works today against the data and rules that exist)
+
+- Attendance, Daily and Monthly tabs (no scroll bar under the tabs, sync pill with the thresholds of the main app: no heartbeat = never, last sync failed = error, older than 5 minutes = stale), read from the K40 feed in the Realtime Database through a READ-ONLY adapter. Owner and manager see the whole team; a worker sees only their own last 10 days.
+- Employee Checkin (the raw punch log: date, person, IN/OUT filters, device "K40", the push key as id).
+- Shift Timings: the seven department templates, per-person overrides (read only), people with no shift, a "Rules in force" card. READ works for owner and manager; SAVE is behind a switch (below).
+- Overtime: the month's overtime days waiting for approval, the maths of the main app; Approve / Reject behind a switch.
+- Reports hub and report view for owner and manager: Attendance summary, Late and early leave, Overtime, Leave balance and the Headcount dashboard, each with range, department / grade / person filters, group by, saved views (this browser), stat cards with change against the earlier period, an in-house SVG chart, a sortable table with totals, Export CSV. Home's Reports card shows three real reports (favourites first).
+- Attendance Requests approver view: Approve / Reject (see the flags: the correction is made only when the switch is on).
+
+## What is built but behind a flag (OFF in a real build, ON in the localhost simulation)
+
+- `VITE_SHIFT_SETTINGS_WRITE=live`: Shift Timings save (policy patch, policy log, notification). Owners only (afnan, ammar).
+- `VITE_OVERTIME_WRITE=live`: overtime Approve / Reject (`overtime_approvals`).
+- `VITE_CORRECTIONS_WRITE=live`: correct a day, void a correction, excuse a day, and approving an attendance request makes the correction (`attendance_corrections`, `attendance_excuses`). With it OFF, approving a request only marks it, and the screen says so.
+- `VITE_SELF_SERVICE=live` (Phase 2): a worker sending an attendance request. Still no rules for `attendance_requests`.
+
+## What is stubbed
+
+- Payroll register (owner, Phase 7) and Advances and loans outstanding (owner, Phase 6): tile and report page exist, with a note and no figures. Roster, Shift Assignments: cancelled. Every other nav entry keeps the "Not built yet" stub.
+
+## Rule versus code (details: DECISIONS.md section I)
+
+The decided rules and the code differ in 13 places (approvers include Ammar; overtime counts from the shift end, not minute 31; the 3 hour cap is stored but not applied; templates and overtime are off until their policy switches are on; and more). The portal ports the CODE, because that is what is live. Ammar: please decide which side is wrong for 2 and 3 in particular; the portal will follow the code once it changes.
+
+## Tests (Node 20.20.2)
+
+- Vitest: 23 files, 2,579 tests, all pass (Phase 2: 16 files, 2,413). `vue-tsc --noEmit` clean; `npm run build` clean with NO CSS warning.
+- New this phase: parity tests against the original JS (`shifts`, `attendance`, `overtime`), adapter read-only test, gate / scope tests, store tests (what each flag writes: exactly three documents for a shift save; none with a switch off; the paid-payslip guard; a worker reads only their own punches), reports aggregation, CSV and chart tests, screen tests for every Phase 3 screen and role.
+- Playwright on the built portal (`?devrole=` and `?devfloor=1`, fake feed): 168 page loads (owner, manager, worker x 1280 and 360 x dark and light x 14 pages: home, attendance daily and monthly, check-ins, attendance requests, shift timings, overtime, reports hub, five reports, the payroll stub): no console error or warning, no page error, no horizontal overflow, the requested theme applied. The tabs have no scroll bar (computed `scrollbar-width: none`, `scrollWidth == clientWidth`; my first check counted the 1px bottom border). Screenshots reviewed against the mock.
+- Repo suites: full `node tests/run.js` after the change: 15 failed, 36,287 passed, the SAME 15 failures as the run before the change (master-accounts-couriers-screens x2, patterns, ph-integration, ph-jobcopy, ph-mod-admin, -calendar, -cutting, -monitor, -queue, -reports, piece-profile, qc-dept-retire, shopify-ignore, theboard): all known main failures, none touched by this phase. `invariants` (806), `hrm-portal-wiring` (44) and `netlify-node20` (52) pass.
+
+## What Ammar runs, in order (nothing below was run by me)
+
+1. Review DECISIONS.md section I (rule versus code) and section K (gotchas). Decide the two overtime questions.
+2. Before ANY switch: confirm the published Console rules contain `attendance_corrections`, `attendance_excuses`, `overtime_approvals`, `policy_change_log`, `hrm_policies` as in the repo `firestore.rules` (Console, Firestore Database, Rules; compare with the repo file; if they differ, paste the COMPLETE repo `firestore.rules` and Publish; rollback is Rules history, restore the previous version).
+3. Turn a screen's writes on one at a time (build-time variables, read at BUILD time): Netlify, Site configuration, Environment variables, add `VITE_OVERTIME_WRITE=live` (then `VITE_CORRECTIONS_WRITE=live`, then `VITE_SHIFT_SETTINGS_WRITE=live`), then Deploys, Trigger deploy. Local check first: `cd hrm-portal && VITE_OVERTIME_WRITE=live npm run build && node scripts/serve.mjs 4173`. Rollback: delete the variable, redeploy. Reads and the rest of the portal are unaffected either way.
+4. After switching one on, test with one harmless day in GRVY Ops side by side: approve one overtime day in the portal and check it appears in GRVY Ops Overtime, with the same minutes and the same approver; correct one day and check the Attendance screen of GRVY Ops shows "corrected" on it.
+5. Optional: run the rules emulator suites that already exist for these collections (`tests/rules-emulator-hrm-*.js`, needs Java 21). The portal's own code path is not covered by an emulator test.
+6. Not done and not mine: the sync.js UTC-date bug (DECISIONS.md P3-3).
+
+## Risks and unverified
+
+- Nothing was run against live Firestore or the live Realtime Database. Real query shapes (range reads on `date`, `from_date`) are exercised against FakeAdapter only; the main app uses the same ranges.
+- The Console publish state of the five rules above is unverified.
+- Report figures are checked against the ported maths and the original `_computeAttendanceRange`, but no report was compared with the same report in GRVY Ops on real data.
+- Visual match was reviewed from screenshots against the mock (the Reports screens against `portal-mock/screens-c.js`, which is newer than the old `shots-c` pictures); pixel parity was not measured.
+- Reading 22+ days of the feed for a month report means one RTDB read per day (cached for the session); a slow connection makes a report slow to open.

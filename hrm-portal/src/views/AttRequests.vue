@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Attendance Requests (mock att-requests). A worker: ask for a missed punch to be fixed, and see their requests. Owner or manager: the queue,
-// approve or reject. Approving only marks the request: the correction itself is still made in GRVY Ops until Phase 3. Approve is refused
+// approve or reject. Approving makes the main app's correction for that day (attendance_corrections, the same document as GRVY Ops) when
+// VITE_CORRECTIONS_WRITE is on, and only marks the request when it is off (the main app has no request flow of its own). Approve is refused
 // when the day is inside a paid payslip. Sending needs the `selfService` flag and new rules (none exist for this collection today).
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
@@ -16,6 +17,7 @@ const rq = useRequestsStore()
 const session = useSession()
 const toast = useToast()
 const selfOn = useFeature('selfService')
+const corrOn = useFeature('correctionsWrite')
 const worker = computed(() => session.role.value === 'worker')
 const f = ref({ day: '', reason: '', fix: '', time: '', note: '' })
 const msg = ref('')
@@ -95,7 +97,7 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
     </template>
 
     <template v-else>
-      <div class="bn blue" role="status"><span>Approving marks the request only. Make the correction itself on the Attendance screen in GRVY Ops until Attendance moves here.</span></div>
+      <div class="bn blue" role="status" data-testid="att-approve-note"><span>{{ corrOn ? 'Approving makes the correction for that day, with the request as its reason, and then marks the request.' : 'Approving marks the request only: the correction switch is off, so make the correction itself on the Attendance screen.' }}</span></div>
       <div class="tw" data-testid="att-queue">
         <table class="kt" style="min-width: 720px">
           <thead><tr><th scope="col">Person</th><th scope="col">Day</th><th scope="col">What happened</th><th scope="col">Fix</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>

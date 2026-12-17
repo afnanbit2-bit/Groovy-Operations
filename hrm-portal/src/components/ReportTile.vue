@@ -18,7 +18,7 @@ const viz = computed(() => {
   const depts = R.deptList(r.cur)
   return miniBars(depts.map((d) => props.def.cm.f(r.cur.filter((x) => x.dept === d))))
 })
-const caption = computed(() => (props.def.kind === 'snap' ? 'By department' : 'By department, this month'))
+const caption = computed(() => 'By department')
 const lastText = computed(() => (props.last ? (props.home ? 'Last run ' : 'Opened ') + stamp(props.last) : props.home ? 'Never run' : 'Never opened'))
 </script>
 

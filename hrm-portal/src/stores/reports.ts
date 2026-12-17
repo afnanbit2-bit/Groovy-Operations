@@ -13,7 +13,7 @@ import * as R from '@/logic/reports'
 
 interface Prefs { fav: Record<string, 1>; rec: string[]; last: Record<string, number>; vw: Record<string, Array<{ label: string; f: Partial<R.Filters> }>> }
 const EMPTY = (): Prefs => ({ fav: {}, rec: [], last: {}, vw: {} })
-export interface Run { def: R.ReportDef; range: R.RangeSpec; cur: R.Row[]; prev: R.Row[] | null; env: R.Env; filters: R.Filters }
+export interface Run { def: R.ReportDef; range: R.RangeSpec; cur: R.Row[]; prev: R.Row[] | null; env: R.Env; filters: R.Filters; warnings: string[] }
 
 export const useReportsStore = defineStore('reports', () => {
   const att = useAttendanceStore()
@@ -101,16 +101,16 @@ export const useReportsStore = defineStore('reports', () => {
   async function run(def: R.ReportDef, filters: R.Filters): Promise<Run> {
     await init()
     const today = att.today
-    if (def.kind === 'stub') return { def, range: R.rangeFor('this', today), cur: [], prev: null, env: snapEnv(), filters }
+    if (def.kind === 'stub') return { def, range: R.rangeFor('this', today), cur: [], prev: null, env: snapEnv(), filters, warnings: [] }
     if (def.kind === 'snap') {
       const env = snapEnv()
       const prevDay = R.snapPrevDay(today)
       const range: R.RangeSpec = { cur: { start: '', end: today }, prev: { start: '', end: prevDay }, text: 'As at ' + R.fmtDay(today), vs: 'vs a year ago', sub: 'As at ' + R.fmtDay(today) + ', compared with a year ago (' + R.fmtDay(prevDay) + ')' }
-      return { def, range, cur: R.rowsFor(def, env, range.cur, filters), prev: R.rowsFor(def, env, range.prev!, filters), env, filters }
+      return { def, range, cur: R.rowsFor(def, env, range.cur, filters), prev: R.rowsFor(def, env, range.prev!, filters), env, filters, warnings: [] }
     }
     const range = R.rangeFor(filters.range, today)
     const env = await envFor(range.prev ? range.prev.start : range.cur.start, range.cur.end)
-    return { def, range, cur: R.rowsFor(def, env, range.cur, filters), prev: range.prev ? R.rowsFor(def, env, range.prev, filters) : null, env, filters }
+    return { def, range, cur: R.rowsFor(def, env, range.cur, filters), prev: range.prev ? R.rowsFor(def, env, range.prev, filters) : null, env, filters, warnings: R.factsText(R.spanFacts(env, range.cur)).concat(range.prev ? R.factsText(R.spanFacts(env, range.prev)).filter((t) => t.startsWith('Nobody')).map((t) => 'Earlier period: ' + t) : []) }
   }
   /** rpHomePick: three reports for the Home card, favourites (most recently opened first), then recently opened, then the catalogue order. */
   function homePick(): R.ReportDef[] {

@@ -101,3 +101,26 @@
 - 2,413 vitest, 92 emulator, 104 Playwright combos, typecheck/build Node 20, repo checks invariants/hrm-portal-wiring/netlify-node20.
 ### Next
 - Ammar: steps in PROJECT_SUMMARY.md "6b". Then Phase 3 (Attendance, Reports hub, Leave calendar).
+
+
+## Phase 3 (HRM portal, branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Attendance (Daily, Monthly), Check-ins, Attendance Requests approval, Shift Timings, Overtime, Reports hub in `hrm-portal/`. No main-app, rules, payroll, sync edits; no attendance writes; nothing published.
+### Decisions
+- Details: DECISIONS.md "Phase 3" (P3-1..15), rule-vs-code table I, write paths J, gotchas K.
+- Read-only RTDB adapter `data/attendanceSource.ts`. Maths ported from the CODE with parity tests (shifts, corrections, overtime, attendance range).
+- Three new switches, OFF in a real build: `VITE_SHIFT_SETTINGS_WRITE`, `VITE_OVERTIME_WRITE`, `VITE_CORRECTIONS_WRITE`. Gate scope `'write'` (reads allowed).
+- Main app has NO request flow: Approve = main-app correction when the switch is on, else mark-only.
+- Reports: client-side, in-house SVG, CSV export, favourites in localStorage. Payroll register (Phase 7) and Advances (Phase 6) stubbed.
+### Files touched
+- `hrm-portal/src/{data/attendanceSource,devAttendance,gate,registry,scope,devFixtures,provider,types,fakeAdapter}.ts`, `logic/{shifts,corrections,overtime,attendance,reports,charts,csv,requests}.ts`, `stores/{attendance,shifts,overtime,reports,requests}.ts`, `views/{Attendance,Checkins,ShiftTimings,Overtime,Reports,AttRequests,Home}.vue`, `components/{ReportTile,DeltaLine}.vue`, `nav.ts`, `router.ts`, `config/flags.ts`, `styles/portal.css` (orphan comment line removed), tests `phase3.*`, `reports`, `*.parity`.
+- Not touched: `firestore.rules`, `sw.js`, `js/*`, `attendance-sync/`, payroll.
+### Gotchas
+- sync.js lines 107-108 file punches under the UTC date (open bug, not fixed).
+- `portal.css:84` orphan `=====*/` swallowed the light-theme `--v-*`/`--dng-*` variables (fixed; this was the build warning).
+- Dev fixtures: `?devfloor=1` adds 15 floor people; the fake feed depends on the real clock.
+- Months with no feed data show everyone absent (main-app rule); the report warns.
+### Done
+- Vitest, typecheck, build under Node 20; Playwright on the built portal; repo checks. Numbers in PROJECT_SUMMARY.md "Phase 3".
+### Next
+- Ammar: steps in PROJECT_SUMMARY.md Phase 3 "What Ammar runs". Then Phase 4 (Holidays and calendar).

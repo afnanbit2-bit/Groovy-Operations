@@ -147,7 +147,7 @@ describe('Payslips', () => {
 })
 
 describe('Attendance requests and advances', () => {
-  it('worker sees own attendance request; an owner approves it (one write, status approved)', async () => {
+  it('worker sees own attendance request; an owner approves it (Phase 3: the correction is made too, then the status is marked approved)', async () => {
     const f = devFixtureAdapter()
     await boot({ role: 'worker', path: '/att-requests', adapter: f })
     expect(document.body.textContent).toContain('forgot to punch out')
@@ -156,9 +156,9 @@ describe('Attendance requests and advances', () => {
     await flushPromises()
     await click('[data-testid=decision-ok]')
     const w = W(f)
-    expect(w).toHaveLength(1)
-    expect(w[0]).toMatchObject({ collection: 'attendance_requests' })
-    expect(w[0].data).toMatchObject({ status: 'approved' })
+    // the simulated session has every switch on, so the correction (attendance_corrections, the main app's own document) is written first
+    expect(w.map((c) => c.collection)).toEqual(['attendance_corrections', 'attendance_requests'])
+    expect(w[1].data).toMatchObject({ status: 'approved' })
   })
   it('worker can send an advance request (pending, own id) with the flag on; owners get the Phase 6 note, no writes', async () => {
     const f = devFixtureAdapter()

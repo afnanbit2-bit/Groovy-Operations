@@ -9,6 +9,7 @@ import { storedRow } from '@/data/registry'
 import { useSession } from '@/auth/session'
 import * as A from '@/logic/requests'
 import { slipGuard, todayKarachi } from '@/logic/leave'
+import { useAttendanceStore } from './attendance'
 import type { Done } from './leave'
 
 const fail = (message: string): Done => ({ ok: false, message })
@@ -91,11 +92,27 @@ export const useRequestsStore = defineStore('requests', () => {
     }
     const d = A.decideAttRequest(prev, action, actingAs.value, session.name.value, Date.now(), note)
     if ('error' in d) return fail(d.error)
+    // Approving MAKES the correction when the corrections switch is on (the main app has no request flow: a correction is made directly by Afnan,
+    // Ammar or Mustafa, so the approval is exactly that correction, with the request as its reason). With the switch off it only marks the request.
+    let corrected = false
+    if (action === 'approve') {
+      const ca = useAttendanceStore()
+      if (ca.correctionsWriteOn) {
+        await ca.loadBase()
+        const input = A.requestToCorrection(prev, note)
+        const res = await ca.saveCorrection(prev.employeeId, prev.day, input)
+        if (!res.ok) {
+          return fail(res.needsConfirm ? 'A payslip that covers this day is approved but not paid. Make this correction on the Attendance screen, where you can confirm it. The request was not changed.' : res.message + ' The request was not changed.')
+        }
+        corrected = true
+      }
+    }
     try {
       await store.value.setStaff('Attendance Request', id, d.data as unknown as Record<string, unknown>)
       att.value = att.value.map((r) => (r._id === id ? { ...d.data, _id: id } : r))
-      return { ok: true, message: action === 'approve' ? 'Approved. Make the correction on the Attendance screen in GRVY Ops.' : 'Rejected. Nothing was changed.' }
+      return { ok: true, message: action !== 'approve' ? 'Rejected. Nothing was changed.' : corrected ? 'Approved and the day was corrected.' : 'Approved. The request is marked only: make the correction on the Attendance screen.' }
     } catch (e) {
+      if (corrected) return fail('The day was corrected, but the request could not be marked approved. Open it again and approve it once more, or leave it: the correction is saved.')
       return refused(e, 'it')
     }
   }

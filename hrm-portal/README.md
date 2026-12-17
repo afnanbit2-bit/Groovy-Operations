@@ -151,3 +151,10 @@ is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file,
 - Proposed rules (NOT in `firestore.rules`, NOT published): `rules/kiosk_requests.rules.txt`, `rules/announcements.rules.txt`. Emulator test: `tests/rules-emulator-hrm-portal.js` at the repo root (command in its header; needs Java 21).
 - Leave maths is a TypeScript port of `js/hrm-leave.js` and `js/hrm-shifts.js`; `tests/leave.parity.test.ts` loads the ORIGINAL files and compares them on the same inputs.
 - Full list of decisions, write-path rules assumptions and the manual steps: `DECISIONS.md`, "Phase 2".
+
+## Phase 3 notes
+
+- Screens: Attendance (Daily, Monthly), Employee Checkin, Shift Timings, Overtime, Reports (hub, report view, Headcount dashboard) and the approver side of Attendance Requests. Roster and Shift Assignments are cancelled and have no route.
+- Attendance is read from the Realtime Database through `src/data/attendanceSource.ts`, which has no write method (a test asserts it). `?devfloor=1` (localhost simulation only) adds fifteen shop-floor people and a fake K40 feed so these screens have something to show.
+- Three more build-time switches, all OFF in a real build: `VITE_SHIFT_SETTINGS_WRITE=live` (Shift Timings save), `VITE_OVERTIME_WRITE=live` (Approve / Reject overtime), `VITE_CORRECTIONS_WRITE=live` (correct a day, excuse a day, and approving an attendance request makes the correction). Reads are always on. See DECISIONS.md "Phase 3".
+- Reports compute in the browser from what the login may read; favourites, recent reports and saved views live in this browser's localStorage only. Charts are in-house SVG (`src/logic/charts.ts`).
