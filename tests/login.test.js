@@ -362,7 +362,12 @@ module.exports=async function(){
     const outside=css.replace(/@media \(hover:hover\) and \(pointer:fine\)\{[\s\S]*?\n\}/g,'');
     s.ok('Sign in has NO hover style outside a real-hover device (it stuck grey on touch)',!/\.btn-login:hover/.test(outside));
     s.section('the recording: the top bar ran off the phone');
-    s.ok('on a phone the top bar drops Change password / Sign out',/@media \(max-width:600px\)\{\s*\.topbar-user \.btn-logout\{display:none\}/.test(css));
+    // 17 Dec 2026 (My Profile v2, Phase 1): the two inline buttons are gone from the header altogether. Sign out is in the account chip's
+    // menu (js/header-menu.js), which is reachable on a phone; nothing in the top bar can wrap or run off the screen any more.
+    const hdrHtml=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+    const hdrTop=hdrHtml.slice(hdrHtml.indexOf('<div class="topbar-user">'),hdrHtml.indexOf('<div class="app-body">'));
+    s.ok('the top bar has no inline Change password / Sign out buttons (the chip menu holds Sign out)',hdrTop.indexOf('btn-logout')<0&&/class="hdr-item hdr-signout"/.test(hdrTop));
+    s.ok('… and the phone rule that used to hide them is gone',!/\.topbar-user \.btn-logout\{display:none\}/.test(css));
     s.ok('… and Sign out is on the Profile card instead',/onclick="window\.doLogout\(\)">Sign out</.test(prof));
     s.section('the recording: Forgot password shoved the page up');
     const idx=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');

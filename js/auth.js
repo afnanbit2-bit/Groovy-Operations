@@ -381,6 +381,7 @@ async function startApp(){
   document.getElementById('scr-app').style.display='flex';
   document.getElementById('user-name').textContent=session.name;
   document.getElementById('user-title').textContent=session.title;
+  if(typeof window.hdrChipRefresh==='function')window.hdrChipRefresh();   // department and grade line (js/header-menu.js)
   sessionStorage.setItem('u',session.u);
   try{window.__gvSignOutStarted=false;}catch(_){}   // a fresh sign-in: saving the copy is allowed again
   _authSiOwnerCheck(session.uid);   // a different account than last time on this device: its saved Inventory Intel copy goes
