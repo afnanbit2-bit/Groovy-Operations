@@ -7303,6 +7303,12 @@ textarea.qcd-in{min-height:84px;resize:vertical}
 .qcdc-un{margin:12px 0;color:var(--muted);font-size:14px}
 .qcdc-uline{padding:4px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
 /* qc-datacheck END */
+/* bstock-carton START */
+.bsc-box{display:inline-flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}
+.bsc-boxlabel{font-size:13px;font-weight:600;color:var(--muted)}
+.bsc-boxno{font-size:25px;font-weight:800;letter-spacing:.02em;color:var(--text)}
+.bsc-print-btn{min-height:44px}
+/* bstock-carton END */
 /* ph-mod-queue START */
 /* Production Ops ▸ PO Queue (js/ph-mod-queue.js). Tokens only; text >= 12px; every selector is .phq-/phq- prefixed. No motion is used,
    so prefers-reduced-motion has nothing to switch off. A tile's left edge is coloured by delay, and the badge beside it repeats it in words. */
