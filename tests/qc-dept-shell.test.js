@@ -3,7 +3,7 @@
 
    What this drives (the REAL files):
      · the access table, by USERNAME (qcdAccess / qcdCan): afnan, ammar, mustafa everything; faizan receives, sees Disposition view-only;
-       haris records Disposition and VIEWS Live POs; Arfat, Raees, Umair, Uzaib, Sami, the QA harness and junk names: nothing (fails closed)
+       haris equals faizan (M2); Arfat, Raees, Umair, Uzaib, Sami, the QA harness and junk names: nothing (fails closed)
      · the REAL buildNav / phone bar / More sheet / showPage for EVERY USER_DEFS account: who gets a QC Department entry on desktop and phone
      · the page for every account: an allowed one gets its tabs in order, a refused one a note and no tab
      · the model (qcdBuild over the real phqcModel / phQcReconcile): the five groups, only flow:2 POs at qc, a live PO still stored at
@@ -91,10 +91,7 @@ module.exports=async function(){
     const acc=u=>J(b.run('qcdAccess('+J(u)+')'));
     s.eq('afnan: all five tabs, receives, records disposition',b.run('JSON.stringify(qcdAccess("afnan"))'),J({tabs:['live','barcode','bstock','disposition','older'],receive:true,dispRecord:true}));
     s.ok('ammar and mustafa are the same as afnan',['ammar','mustafa'].every(u=>b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
-    s.ok('faizan: five tabs, receives, does NOT record a disposition',b.run('qcdCan("receive","faizan")')===true&&b.run('qcdCan("disposition-record","faizan")')===false&&b.run('qcdAccess("faizan").tabs.length')===5);
-    s.eq('haris: Disposition first, then Live POs; no barcode, B-Stock or Older POs',b.run('JSON.stringify(qcdAccess("haris").tabs)'),J(['disposition','live']));
-    s.ok('haris records disposition but never receives',b.run('qcdCan("disposition-record","haris")')===true&&b.run('qcdCan("receive","haris")')===false);
-    s.ok('haris has no tab:barcode / tab:bstock / tab:older',['barcode','bstock','older'].every(t=>b.run('qcdCan("tab:'+t+'","haris")')===false));
+    s.ok('M2: faizan and haris have EQUAL rights: five tabs, receive, record disposition',['faizan','haris'].every(u=>b.run('qcdCan("receive","'+u+'")')===true&&b.run('qcdCan("disposition-record","'+u+'")')===true&&b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
     const none=['arfat','raees','umair','uzaib','sami','daniyal','abbas','claude','','constructor','__proto__','toString','AFNAN '];
     s.ok('nobody else: '+none.join(', '),none.every(u=>b.run('qcdAccess('+J(u)+')')===null&&b.run('qcdCan("receive",'+J(u)+')')===false&&b.run('qcdCanSee('+J(u)+')')===false));
     s.ok('a username is matched case-insensitively and trimmed only through the session (not a role): role owner without the name is refused',
@@ -151,7 +148,7 @@ module.exports=async function(){
   s.section('the page: allowed accounts get their tabs; a refused account gets a note and nothing else');
   {
     const tabsOf=p=>p.dom.all(p.dom.body,n=>n.tagName==='BUTTON'&&String(n.className).indexOf('qcd-tab')>-1).map(n=>n.getAttribute('data-qcd-tab'));
-    for(const [w,want] of [['afnan',['live','barcode','bstock','disposition','older']],['mustafa',['live','barcode','bstock','disposition','older']],['faizan',['live','barcode','bstock','disposition','older']],['haris',['disposition','live']]]){
+    for(const [w,want] of [['afnan',['live','barcode','bstock','disposition','older']],['mustafa',['live','barcode','bstock','disposition','older']],['faizan',['live','barcode','bstock','disposition','older']],['haris',['live','barcode','bstock','disposition','older']]]){
       const p=loadPage(U[w]);await p.render();
       s.eq(w+': tabs in order',J(tabsOf(p)),J(want));
       const on=p.dom.all(p.dom.body,n=>String(n.className).indexOf('qcd-tab')>-1&&n.getAttribute('aria-selected')==='true').map(n=>n.getAttribute('data-qcd-tab'));
@@ -167,8 +164,9 @@ module.exports=async function(){
     s.ok('no session: refused too',/not for your account/.test(np.text(np.dom.main)));
     // switching to a tab you do not have is refused
     const h=loadPage(U.haris);await h.render();
-    s.ok('haris cannot switch to B-Stock',h.R('qcdSetTab("bstock")')===false&&h.R('_qcd.tab')==='disposition');
-    s.ok('haris can switch to Live POs',h.R('qcdSetTab("live")')===true);
+    s.ok('M2: haris can switch to B-Stock and Live POs (equal rights)',h.R('qcdSetTab("bstock")')===true&&h.R('qcdSetTab("live")')===true);
+    const ar=loadPage(U.arfat);await ar.render();
+    s.ok('arfat cannot switch to any tab',ar.R('qcdSetTab("bstock")')===false);
   }
 
   /* ── 4. the model ── */
@@ -249,15 +247,15 @@ module.exports=async function(){
     const b2=q.dom.all(q.dom.body,n=>n.tagName==='BUTTON'&&n.textContent==='Start receiving')[0];
     q.dom.click(b2);await settle(()=>q.calls.start.length>0);await new Promise(r=>setTimeout(r,40));
     s.ok('a refused start: red toast naming the reason, still on the list, button usable again',q.toasts.some(t=>t.e&&/not live yet/.test(t.m))&&q.R('_qcd.detail')===''&&b2.textContent==='Start receiving'&&!b2.disabled);
-    // Haris: view only
+    // M2: Haris has equal rights: the same Start receiving buttons as Faizan; Arfat is still refused by the function itself
     const h=loadPage(U.haris,{start:async()=>({ok:true})});
     await h.render();h.R('qcdSetTab("live")');
     await settle(()=>h.byClass('qcd-row').length>0);
     const labels=h.dom.all(h.dom.body,n=>n.tagName==='BUTTON').map(n=>n.textContent);
-    s.ok('haris: seven rows, and NOT ONE Start receiving / Receive / Close button',h.byClass('qcd-row').length===7&&!labels.some(t=>/Start receiving|Receive|Close/.test(t)));
-    s.ok('haris sees the view-only note',/View only/.test(h.text(h.ctx.document.getElementById('qcd-host'))));
-    const r=await h.R('qcdStart("PO-368")');
-    s.ok('and the start function itself refuses him: forbidden, writer never called',r&&r.code==='forbidden'&&h.calls.start.length===0);
+    s.ok('haris: seven rows and Start receiving buttons, no view-only note',h.byClass('qcd-row').length===7&&labels.some(t=>/Start receiving/.test(t))&&!/View only/.test(h.text(h.ctx.document.getElementById('qcd-host'))));
+    const ap=loadPage(U.arfat,{start:async()=>({ok:true})});
+    const r=await ap.R('qcdStart("PO-368")');
+    s.ok('and the start function itself refuses Arfat: forbidden, writer never called',r&&r.code==='forbidden'&&ap.calls.start.length===0);
     const an=loadPage(U.arfat);
     const r2=await an.R('qcdStart("PO-368")');
     s.ok('Arfat: forbidden too',r2&&r2.code==='forbidden');
@@ -328,14 +326,12 @@ module.exports=async function(){
       s.ok('break "'+name+'" makes its check fail',failed);
     };
     const accOf=(bad,u)=>{const ctx=harness.loadApp({files:[],globals:{currentPage:'dashboard'}}).ctx;vm.runInContext(bad,ctx);return JSON.stringify(vm.runInContext('qcdAccess('+J(u)+')',ctx));};
-    brk('arfat added to the table','  faizan: Object.freeze({','  arfat:  Object.freeze({tabs:Object.freeze(["live"]),receive:true,dispRecord:true}),\n  faizan: Object.freeze({',bad=>accOf(bad,'arfat')==='null');
+    brk('arfat added to the table','faizan:QCD_FULL,','arfat:QCD_FULL,faizan:QCD_FULL,',bad=>accOf(bad,'arfat')==='null');
     brk('own-property lookup dropped','Object.prototype.hasOwnProperty.call(QCD_USERS,w)?QCD_USERS[w]:null','QCD_USERS[w]||null',bad=>accOf(bad,'constructor')==='null');
-    brk('haris may receive','haris:  Object.freeze({tabs:Object.freeze([\'disposition\',\'live\']),                            receive:false','haris:  Object.freeze({tabs:Object.freeze([\'disposition\',\'live\']),                            receive:true',bad=>{const ctx=harness.loadApp({files:[],globals:{currentPage:'dashboard'}}).ctx;vm.runInContext(bad,ctx);return vm.runInContext('qcdCan("receive","haris")',ctx)===false;});
-    brk('faizan may record a disposition','receive:true, dispRecord:false','receive:true, dispRecord:true',bad=>{const ctx=harness.loadApp({files:[],globals:{currentPage:'dashboard'}}).ctx;vm.runInContext(bad,ctx);return vm.runInContext('qcdCan("disposition-record","faizan")',ctx)===false;});
     {
       const bad=src.replace("async function qcdStart(poId,btn){\n  if(!qcdCan('receive'))return{ok:false,code:'forbidden'};","async function qcdStart(poId,btn){\n");
       if(bad===src)throw new Error('break target missing: qcdStart receive check');
-      const p=loadPage(U.haris,{src:bad,start:async()=>({ok:true})});
+      const p=loadPage(U.arfat,{src:bad,start:async()=>({ok:true})});
       const r=await p.R('qcdStart("PO-368")');
       s.ok('break "no receive check in qcdStart" makes the viewer\'s start reach the writer',p.calls.start.length===1);
     }

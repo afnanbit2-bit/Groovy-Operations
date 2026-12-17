@@ -4,21 +4,16 @@
 
    WHO (by USERNAME, never by role; fails closed):
      afnan, ammar, mustafa   every tab, may receive / record dispositions
-     faizan (QC Ops)         Live POs (receives), Ready to Barcode, B-Stock, Disposition (VIEW only), Older POs
-     haris (QC Manager)      Disposition (records) and Live POs (VIEW only: no Start / Receive / Close button)
+     faizan (QC Ops), haris (QC Manager)   EQUAL RIGHTS (M2, owner: 'haris and faizan have equal rights'): every tab, receive, record dispositions
      anyone else (Arfat, Raees, Umair, Sami ...)   nothing: no nav entry, the page says so
    WHAT: the Live POs tab is the list of NEW-STYLE (flow:2) POs at QC and those closed in the last 7 days. It decides nothing itself: stage,
    received total and tolerance come from js/ph-core.js through phqcModel (js/ph-mod-afloat.js). The one write is the Phase 1 writer
    phQcStartReceiving, behind the same check. The other four tabs HOST the classic screens (js/production.js paints into #qcd-host while
    the department hosts them); receiving and closing a PO is the next phase. */
 
-const QCD_USERS=Object.freeze({
-  afnan:  Object.freeze({tabs:Object.freeze(['live','barcode','bstock','disposition','older']),receive:true, dispRecord:true}),
-  ammar:  Object.freeze({tabs:Object.freeze(['live','barcode','bstock','disposition','older']),receive:true, dispRecord:true}),
-  mustafa:Object.freeze({tabs:Object.freeze(['live','barcode','bstock','disposition','older']),receive:true, dispRecord:true}),
-  faizan: Object.freeze({tabs:Object.freeze(['live','barcode','bstock','disposition','older']),receive:true, dispRecord:false}),
-  haris:  Object.freeze({tabs:Object.freeze(['disposition','live']),                            receive:false,dispRecord:true})
-});
+const QCD_ALL_TABS=Object.freeze(['live','barcode','bstock','disposition','older']);
+const QCD_FULL=Object.freeze({tabs:QCD_ALL_TABS,receive:true,dispRecord:true});   // the ONE access shape: managers and the QC floor share it
+const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL});
 const QCD_TAB_LABELS=Object.freeze({live:'Live POs',barcode:'Ready to Barcode',bstock:'B-Stock',disposition:'Disposition',older:'Older POs'});
 // the classic page each hosted tab paints (js/production.js _qcdSlot asks qcdHostsPage)
 const QCD_HOSTED=Object.freeze({barcode:'packing',older:'packing',bstock:'bstock',disposition:'qc-disposition'});
@@ -411,7 +406,7 @@ function qcdBack(){
 /* ── Phase 3 (16 Dec 2026): the RECEIVING screen and the CLOSE flow (#qc/PO-nnn) ──────────────────────────────────────────────────
    Every write is a Phase 1 writer (js/ph-qc-write.js): phQcStartReceiving, phQcAddLot (lots may carry bundles), phQcVoidLot, phQcClose,
    phQcReopen. This file decides nothing the core decides: the tolerance is phQcTolerance, the verdict and the phase come from
-   phQcReconcile; here they are only shown. WHO: receive / void / close-ready = qcdCan('receive') (owners, Mustafa, Faizan); close SHORT
+   phQcReconcile; here they are only shown. WHO: receive / void / close-ready = qcdCan('receive') (owners, Mustafa, Faizan, Haris); close SHORT
    = a manager (phCanManage: afnan, ammar, mustafa); reopen = an owner (phIsOwner: afnan, ammar). Haris and any view-only account get a
    read-only screen with no button that writes. */
 const QCD_CLOSE_CAUSE_LABELS=Object.freeze({cutting_miscount:'Cutting miscount',lost_in_line:'Lost in the line',damaged_before_qc:'Damaged before QC',other:'Other'});

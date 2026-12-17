@@ -10,7 +10,7 @@
 ## Decisions
 - Tolerance: 2% of PO total; exact (no tolerance) under 40 units.
 - Arfat excluded from the QC department.
-- Access: afnan/ammar/mustafa all; faizan = receive; haris = disposition + view-only Live POs.
+- Access: afnan/ammar/mustafa all; faizan and haris EQUAL (M2: receive, disposition, all five tabs, Live POs write). Arfat excluded.
 - Over-receiving allowed for flow:2 (warning, not block).
 - D1-D19 defaults approved by owner.
 - D1-D19 design docs were at /tmp/claude-0/s/603512507986/scratchpad/qcdesign2/ and qcsim/ — may be gone (scratchpad can be cleared).
@@ -48,8 +48,9 @@
 - M1 live sync: 4bce980, merged 765b481 (v436), js/qc-live.js.
 - CLAUDE.md session memory rules: 921961b.
 
+- M2 equal rights Haris/Faizan: branch qc-m2 (v437). js/qc-dept.js QCD_FULL shared by all five; js/ph-data.js _PH_QC_USERS=['faizan','haris']; firestore.rules isQcFloor() gains haris@groovy.op (ONLY rule change; stock_transfers/bstock_* are signedIn()). tests/qc-m2.test.js. Rules publish BEFORE code.
+
 ## Next
-- M2: equal rights Haris/Faizan (small rules change; publish rules BEFORE code).
 - M3: po_qc_entries + verified stamps + voids; tighten stock_transfers/bstock_* rules.
 - M4: Rework tab + partial work UI + carton tools.
 - M5: reports, bells, Excel.
