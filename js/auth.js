@@ -20,7 +20,7 @@ const USER_DEFS=[
   {u:'waqas',  email:'waqas@groovy.op',  name:'Waqas',  role:'worker', title:'Stitching Incharge',canPO:false,canFabric:false, stages:['stitching']},
   {u:'asghar', email:'asghar@groovy.op', name:'Asghar', role:'worker', title:'Printing Manager',  canPO:false,canFabric:false, stages:['printing']},
   {u:'zohaib', email:'zohaib@groovy.op', name:'Zohaib', role:'worker', title:'Bundling Incharge',  canPO:false,canFabric:false, stages:['bundling']},
-  {u:'uzaib',  email:'uzaib@groovy.op',  name:'Uzaib',  role:'viewer', title:'Cutting & Fabric',   canPO:false,canFabric:true,  stages:['cutting']},
+  {u:'uzaib',  email:'uzaib@groovy.op',  name:'Kashif', role:'viewer', title:'Cutting & Fabric',   canPO:false,canFabric:true,  stages:['cutting']},
   {u:'faizan', email:'faizan@groovy.op', name:'Faizan', role:'packing',title:'QC Ops · Packing', canPO:false,canFabric:false, stages:[]},
   {u:'umair',  email:'umair@groovy.op',  name:'Umair',  role:'fulfillment', title:'Fulfilment',    canPO:false,canFabric:false, stages:[]},
   // Marketing module (Sept 2026). Keep isContentOpsLead() in
@@ -140,7 +140,7 @@ window.doLogin=async function(){
   if(!p){pEl.classList.add('l-error');valid=false;}else{pEl.classList.remove('l-error');}
   if(!valid){_loginShake();showToast('Please fill in both fields.',true);return;}
   const def=USER_DEFS.find(x=>x.u===u);
-  if(!def){uEl.classList.add('l-error');_loginShake();showToast('Username not found.',true);return;}
+  if(!def){uEl.classList.add('l-error');_loginShake();showToast('Wrong username or password. Try again.',true);return;}
   const btn=document.getElementById('login-btn');
   const _rm=document.getElementById('l-remember');
   const keep=!!(_rm&&_rm.checked);
@@ -187,7 +187,7 @@ window.doLogin=async function(){
     window._loginFailCount=(window._loginFailCount||0)+1;
     _loginShake();
     let msg=e.code==='auth/wrong-password'||e.code==='auth/invalid-credential'
-      ?'Wrong password. Try again.'
+      ?'Wrong username or password. Try again.'
       :e.code==='auth/too-many-requests'
         ?'Too many attempts. Wait a few minutes, or ask Afnan or Ammar to reset it.'
         :(e.message||'').toLowerCase().includes('fetch')||e.code==='auth/network-request-failed'
@@ -479,7 +479,7 @@ window.openChangePasswordModal=function(){
     <h3>Change password</h3>
     <div class="sub">Signed in as ${session.name} (@${session.u})</div>
     <div class="field" style="margin-bottom:12px"><label>Current password</label><input id="cp-current" type="password" autocomplete="current-password"></div>
-    <div class="field" style="margin-bottom:12px"><label>New password</label><input id="cp-new" type="password" autocomplete="new-password" placeholder="At least 8 characters"></div>
+    <div class="field" style="margin-bottom:12px"><label>New password</label><input id="cp-new" type="password" autocomplete="new-password" placeholder="At least 12 characters"></div>
     <div class="field" style="margin-bottom:14px"><label>Confirm new password</label><input id="cp-confirm" type="password" autocomplete="new-password"></div>
     <div id="cp-error" style="display:none;color:var(--accent-urgent);font-size:13px;margin-bottom:12px;line-height:1.5"></div>
     <div style="display:flex;gap:10px">
@@ -501,7 +501,7 @@ window.submitChangePassword=async function(){
   const showErr=msg=>{errEl.textContent=msg;errEl.style.display='block';};
   errEl.style.display='none';
   if(!cur||!next||!confirm){showErr('Fill in all three fields.');return;}
-  if(next.length<8){showErr('New password must be at least 8 characters.');return;}
+  {const pe=window.authCheckNewPassword(next,{username:session.u,name:session.name});if(pe){showErr(pe);return;}}
   if(next!==confirm){showErr('New password and confirmation do not match.');return;}
   if(next===cur){showErr('New password must be different from your current one.');return;}
   const btn=document.getElementById('cp-submit-btn');
@@ -520,6 +520,41 @@ window.submitChangePassword=async function(){
     else if(e.code==='auth/requires-recent-login')showErr('For security, please sign out, sign back in, then try again.');
     else showErr('Error: '+e.message);
   }
+};
+
+// ── New-password policy (A0, Dec 2026) ──
+// Applies to NEW or CHANGED passwords only; existing passwords keep working.
+// 12+ characters, no composition rules, paste allowed, plus the checks below.
+// Returns null when the password is fine, otherwise a short error string.
+// ctx = {username, name}. The same logic is copied into
+// netlify/functions/admin-reset-password.js (bundled separately, cannot import
+// from js/); tests/auth-password-policy.test.js holds both copies to one table.
+window.authCheckNewPassword=function(password,ctx){
+  const p=typeof password==='string'?password:'';
+  const c=ctx||{};
+  if(p.length<12)return'Use at least 12 characters.';
+  const low=p.toLowerCase();
+  const BAD=['password1234','password12345','passw0rd1234','123456789012','1234567890123','12345678901234','111111111111','000000000000','qwertyuiop12','qwertyuiopas','qwertyuiop123','qwertyuiopasdf','asdfghjkl123','asdfghjklqwe','zxcvbnm12345','1q2w3e4r5t6y','1qaz2wsx3edc','qazwsxedcrfv','abcdefghijkl','abcdefg12345','abc123abc123','iloveyou1234','letmein12345','welcome12345','administrator','adminadmin12','admin1234567','changeme1234','trustno1trustno1','monkey123456','dragon123456','football1234','baseball1234','master123456','sunshine1234','princess1234','whatever1234','shadow123456','superman1234','pakistan1234','pakistan12345','karachi12345','lahore123456','islamabad123','bismillah1234','allahuakbar12','muhammad1234','groovy123456','groovy1234567','groovyops1234','groovyops12345','groovy@123456','groovy#123456','groovyoperations'];
+  if(BAD.some(b=>low.indexOf(b)>=0))return'That password is too common. Pick something less guessable.';
+  if(/^groovy\d*$/.test(low.replace(/[^a-z0-9]/g,'')))return'Do not use the company name with numbers.';
+  const squeeze=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const flat=squeeze(p);
+  const un=squeeze(c.username),nm=squeeze(c.name);
+  if(un.length>=3&&flat.indexOf(un)>=0)return'Do not include your username in the password.';
+  if(nm.length>=3&&flat.indexOf(nm)>=0)return'Do not include your name in the password.';
+  if(/^(.)\1+$/.test(p))return'Do not repeat one character.';
+  // a short unit (1 to 3 characters) repeated across the whole password
+  for(let n=2;n<=3;n++){if(p.length%n===0&&p===p.slice(0,n).repeat(p.length/n))return'Do not repeat a short pattern.';}
+  // simple sequences: every step is +1 (or every step is -1), digits wrap 9 to 0
+  const stepOf=(a,b)=>{
+    const da=/\d/.test(a),db=/\d/.test(b);
+    if(da&&db){const d=(b.charCodeAt(0)-a.charCodeAt(0)+10)%10;return d===1?1:(d===9?-1:0);}
+    if(!da&&!db){const d=b.toLowerCase().charCodeAt(0)-a.toLowerCase().charCodeAt(0);return d===1||d===-1?d:0;}
+    return 0;
+  };
+  const s0=stepOf(p[0],p[1]);
+  if(s0!==0){let seq=true;for(let i=1;i<p.length-1;i++){if(stepOf(p[i],p[i+1])!==s0){seq=false;break;}}if(seq)return'Do not use a simple sequence like 123456 or abcdef.';}
+  return null;
 };
 
 // ── Owner password reset (locked-out teammate) ──
@@ -550,7 +585,7 @@ window.openOwnerResetModal=function(username){
     <div class="sub">For ${target.name} (@${target.u}) — this sets it immediately, no email involved.</div>
     <div class="field" style="margin-bottom:8px"><label>New password</label>
       <div style="display:flex;gap:8px">
-        <input id="or-new" type="text" autocomplete="off" placeholder="At least 8 characters" style="flex:1">
+        <input id="or-new" type="text" autocomplete="off" placeholder="At least 12 characters" style="flex:1">
         <button type="button" class="btn-outline" style="flex-shrink:0;padding:0 12px" onclick="document.getElementById('or-new').value=window._genPassword_()">Generate</button>
       </div>
     </div>
@@ -575,7 +610,8 @@ window.submitOwnerReset=async function(username){
   const showErr=msg=>{errEl.textContent=msg;errEl.style.display='block';};
   errEl.style.display='none';
   if(!target){showErr('Unknown account.');return;}
-  if(!newPassword||newPassword.length<8){showErr('Password must be at least 8 characters.');return;}
+  if(!newPassword){showErr('Enter a password.');return;}
+  {const pe=window.authCheckNewPassword(newPassword,{username:target.u,name:target.name});if(pe){showErr(pe);return;}}
   const btn=document.getElementById('or-submit-btn');
   btn.disabled=true;btn.textContent='Setting…';
   try{
@@ -583,7 +619,7 @@ window.submitOwnerReset=async function(username){
     const res=await fetch('/.netlify/functions/admin-reset-password',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({idToken,targetEmail:target.email,newPassword})
+      body:JSON.stringify({idToken,targetEmail:target.email,targetName:target.name,newPassword})
     });
     const data=await res.json().catch(()=>({}));
     if(!res.ok){showErr(data.error||`Failed (${res.status}).`);btn.disabled=false;btn.textContent='Set password';return;}
