@@ -7280,6 +7280,29 @@ textarea.qcd-in{min-height:84px;resize:vertical}
   .qcd-closebtn{min-height:48px}
 }
 /* qc-dept END */
+/* qc-datacheck START — QC data check panel (M0.5); classes .qcdc-, tokens only */
+.qcdc-open{appearance:none;margin-left:auto;min-height:40px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
+.qcdc-panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;max-width:1000px}
+.qcdc-head{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.qcdc-title{font-size:19px;font-weight:700;color:var(--text);flex:1}
+.qcdc-btn{appearance:none;min-height:44px;padding:0 16px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
+.qcdc-bar{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.qcdc-note,.qcdc-cover,.qcdc-p,.qcdc-state{color:var(--muted);font-size:14px;margin:8px 0;line-height:1.5}
+.qcdc-alert{background:var(--accent-urgent-soft);color:var(--accent-urgent);border:1px solid var(--accent-urgent);border-radius:8px;padding:12px;margin:10px 0;font-weight:600}
+.qcdc-tiles{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.qcdc-tile{flex:1 1 150px;border:1px solid var(--border);border-radius:8px;padding:10px 12px;background:var(--surface-2);display:flex;flex-direction:column;gap:2px}
+.qcdc-tn{font-size:24px;font-weight:700;color:var(--text)}
+.qcdc-tl{font-size:14px;color:var(--muted);font-weight:600}
+.qcdc-warn{border-color:var(--accent-warning)}
+.qcdc-explain{border-left:3px solid var(--border);padding-left:12px;margin:10px 0}
+.qcdc-po{border:1px solid var(--border);border-radius:8px;margin:12px 0;overflow:hidden}
+.qcdc-poh{background:var(--soft);color:var(--text);font-weight:700;padding:8px 12px;font-size:15px;overflow-wrap:anywhere}
+.qcdc-row{padding:8px 12px;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.qcdc-what{font-weight:700;color:var(--text);font-size:15px}
+.qcdc-meta,.qcdc-said,.qcdc-why{font-size:14px;color:var(--muted);margin-top:2px}
+.qcdc-un{margin:12px 0;color:var(--muted);font-size:14px}
+.qcdc-uline{padding:4px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+/* qc-datacheck END */
 /* ph-mod-queue START */
 /* Production Ops ▸ PO Queue (js/ph-mod-queue.js). Tokens only; text >= 12px; every selector is .phq-/phq- prefixed. No motion is used,
    so prefers-reduced-motion has nothing to switch off. A tile's left edge is coloured by delay, and the badge beside it repeats it in words. */
