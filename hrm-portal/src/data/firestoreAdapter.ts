@@ -1,7 +1,6 @@
-// The real DataAdapter (Firestore). Phase 1 is READ-ONLY apart from `set`, which ScopedStore only uses for the person's own
-// user_profiles/{uid}. Firestore is initialised the same way index.html does it (persistent local cache, multi-tab manager) so the
+// The real DataAdapter (Firestore). Writes only ever come through ScopedStore (and the gate in gate.ts for collections whose rules are not published). Firestore is initialised the same way index.html does it (persistent local cache, multi-tab manager) so the
 // main app and the portal do not fight over one IndexedDB (index.html:336).
-import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, collection, query, where as fsWhere, limit as fsLimit, type Firestore } from 'firebase/firestore'
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, collection, query, where as fsWhere, limit as fsLimit, type Firestore } from 'firebase/firestore'
 import { getFirebaseApp } from '@/auth/firebase'
 import type { DataAdapter, QueryOpts, RawDoc, Where } from './types'
 
@@ -30,10 +29,20 @@ export class FirestoreAdapter implements DataAdapter {
     if (!where.length && !opts.broad) throw new Error('Refusing a collection-wide query: ScopedStore did not mark it broad')
     const parts = [...where.map((w) => fsWhere(w.field, w.op, w.value)), ...(opts.limit ? [fsLimit(opts.limit)] : [])]
     const snap = await getDocs(query(collection(getDb(), col), ...parts))
+    if (opts.fresh && snap.metadata.fromCache) throw new Error('Could not read this from the server (offline?). Nothing was changed.')
     return snap.docs.map((d) => ({ ...d.data(), id: d.id }) as RawDoc)
   }
 
   async set(col: string, id: string, data: Record<string, unknown>, opts: { merge: boolean }): Promise<void> {
     await setDoc(doc(getDb(), col, id), data, { merge: opts.merge })
+  }
+
+  async add(col: string, data: Record<string, unknown>): Promise<string> {
+    const ref = await addDoc(collection(getDb(), col), data)
+    return ref.id
+  }
+
+  async update(col: string, id: string, patch: Record<string, unknown>): Promise<void> {
+    await updateDoc(doc(getDb(), col, id), patch)
   }
 }

@@ -1,0 +1,119 @@
+// Attendance requests (worker asks, approver answers) and the worker's advance requests. All writes sit behind the `selfService`
+// flag: today's firestore.rules refuse a worker's create on advance_requests (isOM() only) and have no match block for
+// attendance_requests. See DECISIONS.md "Phase 2 write paths". Approving or paying an advance is Phase 6 (main app transaction): not here.
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { useStore } from '@/data/provider'
+import { isDenied } from '@/data/types'
+import { storedRow } from '@/data/registry'
+import { useSession } from '@/auth/session'
+import * as A from '@/logic/requests'
+import { slipGuard, todayKarachi } from '@/logic/leave'
+import type { Done } from './leave'
+
+const fail = (message: string): Done => ({ ok: false, message })
+const refused = (e: unknown, what: string) => (isDenied(e) ? fail(`Not saved: the rules do not allow ${what} yet (they need publishing in the Firebase Console).`) : fail('Not saved: ' + ((e as Error).message || 'try again')))
+
+export const useRequestsStore = defineStore('requests', () => {
+  const store = useStore()
+  const session = useSession()
+  const att = ref<A.AttRequest[]>([])
+  const adv = ref<A.AdvanceRequest[]>([])
+  const attStatus = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
+  const advStatus = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
+  const isStaff = computed(() => session.role.value !== 'worker')
+  const actingAs = computed(() => (session.isDev.value ? (session.role.value === 'owner' ? 'afnan' : 'mustafa') : session.username.value || ''))
+
+  /** `flagOn` false = the rules for this collection are not published: no query is made, the screen shows the honest state. */
+  async function loadAtt(flagOn = true) {
+    if (!flagOn) {
+      attStatus.value = 'denied'
+      return
+    }
+    attStatus.value = 'loading'
+    try {
+      const rows = await store.value.list<Record<string, unknown>>('Attendance Request')
+      att.value = rows.map((r) => storedRow<A.AttRequest>('Attendance Request', r)).sort((a, b) => b.createdAt - a.createdAt)
+      attStatus.value = 'ready'
+    } catch (e) {
+      attStatus.value = isDenied(e) ? 'denied' : 'error'
+    }
+  }
+  async function loadAdv(flagOn = true) {
+    if (!flagOn) {
+      advStatus.value = 'denied'
+      return
+    }
+    advStatus.value = 'loading'
+    try {
+      const rows = await store.value.list<Record<string, unknown>>('Advance Request')
+      adv.value = rows.map((r) => storedRow<A.AdvanceRequest>('Advance Request', r)).sort((a, b) => b.requestedAt - a.requestedAt)
+      advStatus.value = 'ready'
+    } catch (e) {
+      advStatus.value = isDenied(e) ? 'denied' : 'error'
+    }
+  }
+
+  async function me() {
+    const id = await store.value.resolveEmpId()
+    const username = session.username.value || ''
+    return id && username ? { id, name: session.name.value, username } : null
+  }
+
+  async function sendAtt(input: A.AttInput, flagOn: boolean): Promise<Done> {
+    if (!flagOn) return fail('Sending a request needs new rules published first. Ask Mustafa or Afnan to correct the day for you.')
+    const who = await me()
+    if (!who) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
+    const b = A.buildAttRequest(who, input, todayKarachi(), Date.now())
+    if ('error' in b) return fail(b.error)
+    try {
+      const id = await store.value.createDoc('Attendance Request', b.data as unknown as Record<string, unknown>)
+      att.value = [{ ...b.data, _id: id }, ...att.value]
+      return { ok: true, message: 'Request sent. Mustafa or Afnan will answer it.' }
+    } catch (e) {
+      return refused(e, 'it')
+    }
+  }
+
+  /** Approve or reject. Approving is blocked when the day is inside a PAID payslip (the mock's rule); it only marks the request. */
+  async function decideAtt(id: string, action: 'approve' | 'reject', note = ''): Promise<Done> {
+    if (!isStaff.value) return fail('Only owners and managers decide requests.')
+    const prev = att.value.find((r) => r._id === id)
+    if (!prev) return fail('That request could not be found. Refresh the page.')
+    if (action === 'approve') {
+      try {
+        const slips = await store.value.list<Record<string, unknown>>('Salary Slip', { employee: prev.employeeId }, { fresh: true })
+        const g = slipGuard(prev.employeeId, [prev.day], slips.map((s) => ({ employeeId: s.employee as string, status: s.status as string, periodStart: s.start_date as string, periodEnd: s.end_date as string, month: s.month as string })))
+        if (g.block) return fail(g.block)
+      } catch {
+        return fail("Could not read this person's payslips, so it cannot be checked that the day is not already paid. Nothing was changed.")
+      }
+    }
+    const d = A.decideAttRequest(prev, action, actingAs.value, session.name.value, Date.now(), note)
+    if ('error' in d) return fail(d.error)
+    try {
+      await store.value.setStaff('Attendance Request', id, d.data as unknown as Record<string, unknown>)
+      att.value = att.value.map((r) => (r._id === id ? { ...d.data, _id: id } : r))
+      return { ok: true, message: action === 'approve' ? 'Approved. Make the correction on the Attendance screen in GRVY Ops.' : 'Rejected. Nothing was changed.' }
+    } catch (e) {
+      return refused(e, 'it')
+    }
+  }
+
+  async function sendAdvance(input: { amount: unknown; reason: unknown; plan: unknown }, flagOn: boolean): Promise<Done> {
+    if (!flagOn) return fail('Asking for an advance here needs new rules published first. Ask Mustafa, Afnan or Ammar to enter it for you.')
+    const who = await me()
+    if (!who) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
+    const b = A.buildAdvanceRequest(who, input, Date.now())
+    if ('error' in b) return fail(b.error)
+    try {
+      const id = await store.value.createDoc('Advance Request', b.data as unknown as Record<string, unknown>)
+      adv.value = [{ ...b.data, _id: id }, ...adv.value]
+      return { ok: true, message: 'Request sent to an owner.' }
+    } catch (e) {
+      return refused(e, 'it')
+    }
+  }
+
+  return { att, adv, attStatus, advStatus, isStaff, loadAtt, loadAdv, sendAtt, decideAtt, sendAdvance }
+})

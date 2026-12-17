@@ -17,6 +17,8 @@ export interface QueryOpts {
    * scope is `all`). An adapter refuses a query with no `where` and no `broad`: a second tripwire behind ScopedStore.
    */
   broad?: boolean
+  /** Judge on the SERVER's answer: an answer served from the device copy is refused (a decision must not be made on a list that could be stale). */
+  fresh?: boolean
 }
 
 /** The ONLY thing that talks to Firestore. Tests inject a fake; views never see it (they use ScopedStore). */
@@ -25,6 +27,24 @@ export interface DataAdapter {
   get(collection: string, id: string): Promise<RawDoc | null>
   query(collection: string, where: Where[], opts?: QueryOpts): Promise<RawDoc[]>
   set(collection: string, id: string, data: Record<string, unknown>, opts: { merge: boolean }): Promise<void>
+  /** Create a document with an auto id and return the id. */
+  add(collection: string, data: Record<string, unknown>): Promise<string>
+  /** Partial update of an EXISTING document (fails if it does not exist), like updateDoc. */
+  update(collection: string, id: string, patch: Record<string, unknown>): Promise<void>
+}
+
+/** Thrown (by an adapter or the gate) when the rules refuse, or a feature that needs published rules is switched off. */
+export class DeniedError extends Error {
+  readonly code = 'permission-denied'
+  constructor(message = 'Not allowed by the rules.') {
+    super(message)
+    this.name = 'DeniedError'
+  }
+}
+/** True for a Firestore permission-denied error or our own DeniedError. */
+export function isDenied(e: unknown): boolean {
+  const x = e as { code?: string; message?: string } | null
+  return !!x && (x.code === 'permission-denied' || /permission|insufficient/i.test(String(x.message || '')))
 }
 
 /** Who is asking. Built from the session (claims first, USER_DEFS fallback). */
@@ -34,6 +54,8 @@ export interface Actor {
   username: string | null
   /** Employee document id from the `empId` claim, when claims exist. Resolved lazily from `employees.username` otherwise. */
   empId: string | null
+  /** The signed-in person's email local part (the way the rules link `employeeUsername`). Null in simulated sessions. */
+  email?: string | null
 }
 
 /** employees/{id}, Frappe names. Source of the stored names: js/hrm.js:879-897. */

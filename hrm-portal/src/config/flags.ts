@@ -17,3 +17,24 @@ export function signupMode(opts: { devAllowed: boolean; search?: string; stored?
 }
 
 export const DEV_SIGNUP_KEY = 'hrm-portal-devsignup'
+
+// ---- Phase 2 feature flags -------------------------------------------------------------------------------------------
+// Each one is OFF in a real build until Ammar has published the rules it needs and builds with the matching env var set to `live`.
+// A simulated localhost session (?devrole, fake adapter) always has them on so screens can be developed and tested.
+//
+//   selfService   VITE_SELF_SERVICE=live         workers CREATE leave_requests / advance_requests (own) and attendance_requests, and read
+//                                                their own advance_requests; owner/manager decide attendance_requests. Today's
+//                                                firestore.rules refuse every one of those (leave_requests create is isHrmExcuser only;
+//                                                advance_requests is isOM only; attendance_requests has no match block).
+//   kiosk         VITE_KIOSK_REQUESTS=live       the kiosk_requests collection (rules: hrm-portal/rules/kiosk_requests.rules.txt, PROPOSED)
+//   announcements VITE_ANNOUNCEMENTS=live        announcements + announcement_reads (rules: hrm-portal/rules/announcements.rules.txt, PROPOSED)
+export type FeatureKey = 'selfService' | 'kiosk' | 'announcements'
+
+const ENV_NAME: Record<FeatureKey, string> = { selfService: 'VITE_SELF_SERVICE', kiosk: 'VITE_KIOSK_REQUESTS', announcements: 'VITE_ANNOUNCEMENTS' }
+
+export function featureOn(key: FeatureKey, opts: { dev: boolean; env?: Record<string, string | undefined> }): boolean {
+  if (opts.dev) return true
+  const env = opts.env ?? (import.meta.env as Record<string, string | undefined>)
+  return env[ENV_NAME[key]] === 'live'
+}
+export const FEATURE_ENV = ENV_NAME

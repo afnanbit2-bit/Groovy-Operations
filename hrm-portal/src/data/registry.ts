@@ -31,9 +31,20 @@ export interface DoctypeDef {
    *  - { kind: 'field', field }: documents carrying the person's empId in `field` (payslips/leave: js/payroll-history.js:473, js/hrm-leave.js:277).
    *  - { kind: 'uid' }: the doc id is the Firebase uid (user_profiles, js/profile.js:611).
    */
-  own: { kind: 'docId'; fallbackField: string } | { kind: 'field'; field: string } | { kind: 'uid' } | null
+  own: { kind: 'docId'; fallbackField: string } | { kind: 'field'; field: string; by?: 'empId' | 'username' } | { kind: 'uid' } | null
   /** Portal fields a signed-in person may write on their own document (everything else is refused by `ScopedStore.saveOwn`). */
   writable?: string[]
+  /**
+   * New documents (auto id). `keys` are the STORED field names a create may carry (a whitelist: anything else, role, salary, link
+   * fields included, is refused); `ownerField` is the stored field that names the person the document is for; `ownerUsername`, when
+   * set, is a second stored field that must carry that person's login name; `initial` are stored values a worker-made document must
+   * start with. `staffOnly` = a worker may never create it.
+   */
+  create?: { keys: string[]; ownerField?: string; ownerUsername?: string; requestedBy?: string; initial?: Record<string, unknown>; staffOnly?: boolean }
+  /** Whole-document `set` by an owner/manager (a decision builds the full document the rules judge). Workers never. */
+  staffSet?: boolean
+  /** Fields (stored names) ANYONE signed in may update on a document addressed to them (the bell's readBy). */
+  selfUpdate?: string[]
 }
 
 export const REGISTRY: Record<string, DoctypeDef> = {
@@ -90,22 +101,135 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     own: { kind: 'uid' },
     fields: { fingerprint_allowed: 'fingerprintAllowed', status: 'status', role: 'role', employee_id: 'employeeId' },
   },
-  // payslips: firestore.rules:904. Owner link is `employeeId` (js/payroll-history.js:473). Not read in Phase 1; registered so the
-  // scope rule exists before the screen does (Phase 2).
+  // payslips: firestore.rules:904. Owner link is `employeeId` (js/payroll-history.js:473). Fields: js/payroll-core.js:917-940 (the slip builder).
+  // Read today: any signed-in user but fulfilment; the sign-up thread narrows it to owner/manager or payslip.employeeId == the empId claim.
   'Salary Slip': {
     doctype: 'Salary Slip',
     collection: 'payslips',
     scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
-    fields: { employee: 'employeeId' },
+    fields: {
+      employee: 'employeeId', employee_name: 'employeeName', designation: 'designation', department: 'department', month: 'month', cycle: 'cycle',
+      start_date: 'periodStart', end_date: 'periodEnd', period_label: 'periodLabel', pay_day: 'payDay', pay_type: 'payType', status: 'status',
+      basic_salary: 'basicSalary', working_days: 'workingDays', present_days: 'presentDays', late_days: 'lateDays', late_absent_equivalent: 'lateAbsentEquivalent',
+      absent_days: 'effectiveAbsentDays', daily_rate: 'dailyRate', absent_deduction: 'absentDeduction', gross_pay: 'grossSalary', advance_deduction: 'advanceDeduction',
+      loan_deduction: 'loanDeduction', purchase_deduction: 'purchasingDeduction', other_deductions: 'otherDeductions', other_note: 'otherNote',
+      total_deduction: 'totalDeductions', net_pay: 'netPayable', paid_on: 'paidOn', paid_via: 'paidVia', paid_by: 'paidBy', deduction_detail: 'deductionDetail',
+      manual_adjustments: 'manualAdjustments', piece_adjustment: 'pieceAdjustment', piece_pay: 'pieceGross', overtime_pay: 'overtimePay',
+    },
   },
-  // leave_requests: js/hrm-leave.js:277 (`where('employeeId','==',empId)`). Not read in Phase 1 (Phase 2).
+  // leave_requests: js/hrm-leave.js header (document), firestore.rules:1519 (worker read = employeeUsername + '@groovy.op' == email, so the
+  // worker query MUST be `where employeeUsername == <login name>`; hleaveMine does the same).
   'Leave Application': {
     doctype: 'Leave Application',
     collection: 'leave_requests',
     scope: 'own',
+    own: { kind: 'field', field: 'employeeUsername', by: 'username' },
+    fields: {
+      employee: 'employeeId', employee_name: 'employeeName', employee_username: 'employeeUsername', leave_type: 'type', from_date: 'from', to_date: 'to',
+      half_day: 'halfDay', total_leave_days: 'days', dates: 'dates', description: 'reason', status: 'status', requested_by: 'requestedBy',
+      requested_by_name: 'requestedByName', on_behalf: 'onBehalf', created_at: 'createdAt', decided_by: 'decidedBy', decided_by_name: 'decidedByName',
+      decided_at: 'decidedAt', note: 'note', rev: 'rev', edits: 'edits',
+    },
+    create: {
+      keys: ['employeeId', 'employeeName', 'employeeUsername', 'type', 'from', 'to', 'halfDay', 'days', 'dates', 'reason', 'status', 'requestedBy', 'requestedByName', 'onBehalf', 'createdAt', 'decidedBy', 'decidedByName', 'decidedAt', 'note', 'rev', 'edits'],
+      ownerField: 'employeeId', ownerUsername: 'employeeUsername', requestedBy: 'requestedBy',
+      initial: { status: 'pending', onBehalf: false, rev: 1, decidedBy: '', decidedByName: '', decidedAt: 0, note: '' },
+    },
+    staffSet: true,
+  },
+  // advance_requests: js/hrm.js:4562 (advSubmitRequest builds the document). Rules today: read and write isOM() only.
+  'Advance Request': {
+    doctype: 'Advance Request',
+    collection: 'advance_requests',
+    scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
-    fields: { employee: 'employeeId' },
+    fields: {
+      employee: 'employeeId', employee_name: 'employeeName', amount: 'amount', reason: 'reason', requested_by: 'requestedBy', requested_at: 'requestedAt', status: 'status',
+      approved_by: 'approvedBy', approved_at: 'approvedAt', rejection_reason: 'rejectionReason', notes: 'notes', repayment_months: 'monthDeductionPlan', remaining_balance: 'remainingBalance',
+      paid_via: 'paidVia', paid_on: 'paidOn', paid_by: 'paidBy',
+    },
+    create: {
+      keys: ['id', 'employeeId', 'employeeName', 'amount', 'reason', 'requestedBy', 'requestedAt', 'status', 'approvedBy', 'approvedAt', 'rejectionReason', 'paidVia', 'paidOn', 'paidBy', 'notes', 'monthDeductionPlan', 'remainingBalance'],
+      ownerField: 'employeeId', requestedBy: 'requestedBy',
+      initial: { status: 'pending', approvedBy: '', approvedAt: 0, rejectionReason: '', paidVia: '', paidOn: '', paidBy: '' },
+    },
+  },
+  // attendance_requests: NEW (plan 23.2, Frappe Attendance Request). No match block in firestore.rules today; every call is gated by the
+  // `selfService` flag. Shape: logic/requests.ts.
+  'Attendance Request': {
+    doctype: 'Attendance Request',
+    collection: 'attendance_requests',
+    scope: 'own',
+    own: { kind: 'field', field: 'employeeId' },
+    fields: {
+      employee: 'employeeId', employee_name: 'employeeName', employee_username: 'employeeUsername', day: 'day', reason: 'reason', fix: 'fix', time: 'time', note: 'note',
+      status: 'status', created_at: 'createdAt', decided_by: 'decidedBy', decided_by_name: 'decidedByName', decided_at: 'decidedAt', decision_note: 'decisionNote',
+    },
+    create: {
+      keys: ['employeeId', 'employeeName', 'employeeUsername', 'day', 'reason', 'fix', 'time', 'note', 'status', 'createdAt', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote'],
+      ownerField: 'employeeId', ownerUsername: 'employeeUsername',
+      initial: { status: 'waiting', decidedBy: '', decidedByName: '', decidedAt: 0, decisionNote: '' },
+    },
+    staffSet: true,
+  },
+  // kiosk_requests: NEW, owner and managers only (rules proposal: rules/kiosk_requests.rules.txt). Shape: logic/kiosk.ts.
+  'Kiosk Request': {
+    doctype: 'Kiosk Request',
+    collection: 'kiosk_requests',
+    scope: 'own',
+    own: null,
+    fields: {
+      employee: 'employeeId', employee_name: 'employeeName', machine_id: 'machineId', department: 'department', request_type: 'type', details: 'details', logged_by: 'loggedBy',
+      logged_by_name: 'loggedByName', via: 'via', sent_to: 'sentTo', status: 'status', created_at: 'createdAt', seen_at: 'seenAt', done_at: 'doneAt', rev: 'rev', history: 'history',
+    },
+    create: {
+      keys: ['employeeId', 'employeeName', 'machineId', 'department', 'type', 'details', 'loggedBy', 'loggedByName', 'via', 'sentTo', 'status', 'createdAt', 'seenAt', 'doneAt', 'rev', 'history'],
+      staffOnly: true,
+    },
+    staffSet: true,
+  },
+  // announcements and announcement_reads: NEW (rules proposal: rules/announcements.rules.txt). Everyone signed in reads announcements.
+  Announcement: {
+    doctype: 'Announcement',
+    collection: 'announcements',
+    scope: 'all',
+    own: null,
+    fields: { title: 'title', body: 'body', audience: 'audience', pinned: 'pinned', important: 'important', posted_by: 'postedBy', posted_by_name: 'postedByName', created_at: 'createdAt', expires_on: 'expiresOn', expired: 'expired', rev: 'rev' },
+    create: { keys: ['title', 'body', 'audience', 'pinned', 'important', 'postedBy', 'postedByName', 'createdAt', 'expiresOn', 'expired', 'rev'], staffOnly: true },
+    staffSet: true,
+  },
+  'Announcement Read': {
+    doctype: 'Announcement Read',
+    collection: 'announcement_reads',
+    scope: 'own',
+    own: { kind: 'field', field: 'username', by: 'username' },
+    fields: { announcement: 'announcementId', username: 'username', read_at: 'readAt' },
+  },
+  // hrm_notifications: js/hrm.js:4240 (_hrmNotify) and :4271 (_myHRMNotifs). Rules: any signed-in user reads and updates (firestore.rules:1681).
+  Notification: {
+    doctype: 'Notification',
+    collection: 'hrm_notifications',
+    scope: 'all',
+    own: null,
+    fields: { type: 'type', title: 'title', message: 'message', for_user: 'forUser', for_role: 'forRole', related_to: 'relatedTo', created_at: 'createdAt', read_by: 'readBy', priority: 'priority', action_required: 'actionRequired', action_url: 'actionUrl' },
+    selfUpdate: ['readBy'],
+  },
+  // staff_directory: firestore.rules:961 (name, department, designation, grade, active; read today owners + Mustafa + fulfilment).
+  'Staff Directory': {
+    doctype: 'Staff Directory',
+    collection: 'staff_directory',
+    scope: 'all',
+    own: null,
+    fields: { employee: 'employeeId', employee_name: 'name', department: 'department', designation: 'designation', grade: 'grade', active: 'active' },
+  },
+  // hrm_policies/main: the policy document (firestore.rules:723, read isOM() only today).
+  Policy: {
+    doctype: 'Policy',
+    collection: 'hrm_policies',
+    scope: 'all',
+    own: null,
+    fields: { leave_active: 'leaveActive', leave_from: 'leaveFrom', leave_days_annual: 'leaveDaysAnnual', leave_days_casual: 'leaveDaysCasual', leave_days_sick: 'leaveDaysSick', shift_templates_active: 'shiftTemplatesActive', shift_templates_from: 'shiftTemplatesFrom', holidays: 'holidays' },
   },
 }
 
@@ -139,4 +263,15 @@ export function storedField(doctype: string, portalField: string): string {
   const s = doctypeDef(doctype).fields[portalField]
   if (!s) throw new Error(`${doctype}: field "${portalField}" is not registered`)
   return s
+}
+
+/**
+ * A portal-named document (what ScopedStore.list returns) back to the STORED field names, plus `_id` (the doc id). The pure logic
+ * modules (leave.ts, requests.ts, kiosk.ts) work on stored names so they stay line-for-line comparable with the main app's code.
+ */
+export function storedRow<T = Record<string, unknown>>(doctype: string, portal: Record<string, unknown>): T {
+  const d = doctypeDef(doctype)
+  const out: Record<string, unknown> = { _id: portal.name }
+  for (const [p, s] of Object.entries(d.fields)) if (p in portal) out[s] = portal[p]
+  return out as T
 }

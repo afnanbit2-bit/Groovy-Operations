@@ -41,7 +41,8 @@ export function resolveIdentity(email: string | null, claims: Record<string, unk
     rawRole,
     role: portalRoleFor(rawRole),
     empId: claimEmp,
-    username: def?.u ?? null,
+    // The rules link a worker to their records by the email local part (employees.username, leave_requests.employeeUsername).
+    username: def?.u ?? (e.includes('@') ? e.split('@')[0] : null),
     name: def?.name ?? (e ? e.split('@')[0] : ''),
     title: def?.title ?? '',
     isQa: rawRole === 'qa',

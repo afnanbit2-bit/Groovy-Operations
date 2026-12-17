@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 import { useSession } from '@/auth/session'
 import { FirestoreAdapter } from './firestoreAdapter'
+import { gateAdapter } from './gate'
 import { devFixtureAdapter } from './devFixtures'
 import { ScopedStore } from './scope'
 import type { Actor, DataAdapter } from './types'
@@ -36,7 +37,7 @@ export function rememberDevHier() {
 
 export function useStore() {
   const s = useSession()
-  const actor = computed<Actor>(() => ({ role: s.role.value, uid: s.uid.value, username: s.username.value, empId: s.empId.value }))
+  const actor = computed<Actor>(() => ({ role: s.role.value, uid: s.uid.value, username: s.username.value, empId: s.empId.value, email: s.email.value }))
   return computed(() => {
     const a = actor.value
     const dev = s.isDev.value
@@ -47,7 +48,7 @@ export function useStore() {
     else if (dev) {
       rememberDevHier()
       adapter = devAdapter ||= devFixtureAdapter({ hierarchy: devHierarchy() })
-    } else adapter = realAdapter ||= new FirestoreAdapter()
+    } else adapter = gateAdapter((realAdapter ||= new FirestoreAdapter()), () => a.role)
     const store = new ScopedStore(adapter, a)
     cache = { key, store }
     return store

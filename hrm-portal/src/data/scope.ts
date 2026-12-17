@@ -43,11 +43,12 @@ export class ScopedStore {
    * Pure-ish planner (the one async step is resolving the empId): turns a list request into the exact query that will be issued, or
    * throws ScopeError. Exposed so tests can assert what a worker can and cannot construct.
    */
-  async planList(doctype: string, filters: Record<string, unknown> = {}, opts: { limit?: number; teamIds?: string[] } = {}): Promise<QueryPlan> {
+  async planList(doctype: string, filters: Record<string, unknown> = {}, opts: { limit?: number; teamIds?: string[]; fresh?: boolean } = {}): Promise<QueryPlan> {
     const def = doctypeDef(doctype)
-    const where: Where[] = Object.entries(filters).map(([k, v]) => ({ field: storedField(doctype, k), op: '==' as const, value: v }))
+    const where: Where[] = Object.entries(filters).map(([k, v]) => (Array.isArray(v) ? { field: storedField(doctype, k), op: 'in' as const, value: v } : { field: storedField(doctype, k), op: '==' as const, value: v }))
     const qopts: QueryOpts = {}
     if (opts.limit) qopts.limit = opts.limit
+    if (opts.fresh) qopts.fresh = true
 
     if (this.actor.role !== 'worker') {
       if (!where.length) qopts.broad = true
@@ -70,12 +71,13 @@ export class ScopedStore {
     const own = def.own
     if (!own) throw new ScopeError(`${doctype}: has no owner link, a worker cannot read it`)
     if (own.kind === 'field') {
-      const empId = await this.resolveEmpId()
-      if (!empId) throw new ScopeError(`${doctype}: your employee record is not known yet`)
-      const clash = where.find((w) => w.field === own.field && w.value !== empId)
+      // The link is the empId (employeeId fields) or the login name (leave_requests: the rule compares employeeUsername to the email).
+      const mine = own.by === 'username' ? this.actor.username : await this.resolveEmpId()
+      if (!mine) throw new ScopeError(`${doctype}: your ${own.by === 'username' ? 'login name' : 'employee record'} is not known yet`)
+      const clash = where.find((w) => w.field === own.field && w.value !== mine)
       if (clash) throw new ScopeError(`${doctype}: a worker may only query their own documents`)
       const rest = where.filter((w) => w.field !== own.field)
-      return { collection: def.collection, where: [...rest, { field: own.field, op: '==', value: empId }], opts: qopts }
+      return { collection: def.collection, where: [...rest, { field: own.field, op: '==', value: mine }], opts: qopts }
     }
     if (own.kind === 'docId') {
       if (!this.actor.username) throw new ScopeError(`${doctype}: your login name is not known, a worker cannot list this`)
@@ -87,7 +89,7 @@ export class ScopedStore {
     throw new ScopeError(`${doctype}: a worker cannot list this`)
   }
 
-  async list<T = Record<string, unknown>>(doctype: string, filters: Record<string, unknown> = {}, opts: { limit?: number; teamIds?: string[] } = {}): Promise<T[]> {
+  async list<T = Record<string, unknown>>(doctype: string, filters: Record<string, unknown> = {}, opts: { limit?: number; teamIds?: string[]; fresh?: boolean } = {}): Promise<T[]> {
     const plan = await this.planList(doctype, filters, opts)
     const rows = await this.adapter.query(plan.collection, plan.where, plan.opts)
     return rows.map((r) => fromStored<T>(doctype, r))
@@ -138,5 +140,65 @@ export class ScopedStore {
     for (const k of Object.keys(patch)) if (!def.writable.includes(k)) throw new ScopeError(`${doctype}: field "${k}" is not writable`)
     const data = { ...toStored(doctype, patch), uid: this.actor.uid, username: this.actor.username, updatedAt: Date.now() }
     await this.adapter.set(def.collection, this.actor.uid, data, { merge: true })
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------
+  // Phase 2 writes. Every one of these runs ONLY against a fake adapter or the emulator until Ammar publishes the rules and flips
+  // the flag (data/gate.ts). The assumptions each one makes of the server are listed in DECISIONS.md, "Phase 2 write paths".
+  // ------------------------------------------------------------------------------------------------------------------
+
+  private isStaff() {
+    return this.actor.role !== 'worker'
+  }
+
+  /**
+   * Create a document with an auto id. Refused unless the doctype is registered `create`, every key is on its whitelist, and (for a
+   * worker) the document is FOR the signed-in person: ownerField == their empId, ownerUsername == their login name, requestedBy == their
+   * login name, and every `initial` value holds (a worker cannot send an already-approved request). A worker can never carry role,
+   * salary, grade, link or another person's id: none of those keys are on any whitelist.
+   */
+  async createDoc(doctype: string, data: Record<string, unknown>): Promise<string> {
+    const def = doctypeDef(doctype)
+    const c = def.create
+    if (!c) throw new ScopeError(`${doctype}: is not creatable by the portal`)
+    const worker = !this.isStaff()
+    if (worker && c.staffOnly) throw new ScopeError(`${doctype}: only owners and managers create these`)
+    for (const k of Object.keys(data)) if (!c.keys.includes(k)) throw new ScopeError(`${doctype}: field "${k}" is not allowed on a new document`)
+    if (worker) {
+      if (!this.actor.username) throw new ScopeError(`${doctype}: your login name is not known, so nothing can be sent as you`)
+      const empId = await this.resolveEmpId()
+      if (!empId) throw new ScopeError(`${doctype}: your employee record is not known yet`)
+      if (c.ownerField && data[c.ownerField] !== empId) throw new ScopeError(`${doctype}: a worker may only create their own records`)
+      if (c.ownerUsername && data[c.ownerUsername] !== this.actor.username) throw new ScopeError(`${doctype}: a worker may only create their own records`)
+      if (c.requestedBy && data[c.requestedBy] !== this.actor.username && data[c.requestedBy] !== this.actor.email) throw new ScopeError(`${doctype}: the request must be sent in your own name`)
+      for (const [k, v] of Object.entries(c.initial || {})) if (JSON.stringify(data[k]) !== JSON.stringify(v)) throw new ScopeError(`${doctype}: "${k}" must start as ${JSON.stringify(v)}`)
+    }
+    return this.adapter.add(def.collection, data)
+  }
+
+  /** Owner/manager only: write a whole document built and validated by a logic module (a decision, a status move, a post). */
+  async setStaff(doctype: string, id: string, data: Record<string, unknown>): Promise<void> {
+    const def = doctypeDef(doctype)
+    if (!this.isStaff()) throw new ScopeError(`${doctype}: workers cannot write this`)
+    if (!def.staffSet) throw new ScopeError(`${doctype}: is not writable by the portal`)
+    await this.adapter.set(def.collection, id, data, { merge: false })
+  }
+
+  /** Update the one field a person may change on a document addressed to them (the bell's readBy). Nothing else, whatever the role. */
+  async updateSelf(doctype: string, id: string, patch: Record<string, unknown>): Promise<void> {
+    const def = doctypeDef(doctype)
+    if (!def.selfUpdate) throw new ScopeError(`${doctype}: is not updatable by the person it is addressed to`)
+    for (const k of Object.keys(patch)) if (!def.selfUpdate.includes(k)) throw new ScopeError(`${doctype}: field "${k}" is not updatable`)
+    await this.adapter.update(def.collection, id, patch)
+  }
+
+  /** Create-if-absent by a fixed id (announcement_reads: id = announcement id + login name). A worker may only write THEIR OWN. */
+  async setOwnById(doctype: string, id: string, data: Record<string, unknown>): Promise<void> {
+    const def = doctypeDef(doctype)
+    if (def.collection !== 'announcement_reads') throw new ScopeError(`${doctype}: has no own-id write`)
+    if (!this.actor.username) throw new ScopeError(`${doctype}: your login name is not known`)
+    if (data.username !== this.actor.username || !id.endsWith('_' + this.actor.username)) throw new ScopeError(`${doctype}: a person may only mark their own reads`)
+    for (const k of Object.keys(data)) if (!['announcementId', 'username', 'readAt'].includes(k)) throw new ScopeError(`${doctype}: field "${k}" is not allowed`)
+    await this.adapter.set(def.collection, id, data, { merge: false })
   }
 }
