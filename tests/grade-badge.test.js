@@ -83,7 +83,7 @@ module.exports=async function(){
   const rm=css.slice(css.indexOf('/* ── Grade badge'));
   s.ok('a prefers-reduced-motion block stops the ring, halo and shine',/prefers-reduced-motion:reduce\)\{[^}]*\.gb-ring[^}]*animation:none/.test(rm));
   s.section('CSS: centring structure (18 Dec 2026)');
-  const gbBlock=css.slice(css.indexOf('/* ── Grade badge'),css.indexOf('Inventory Intel: full-view takeover'));
+  const gbBlock=css.slice(css.indexOf('/* ── Grade badge'),css.indexOf('(gb-block END)'));
   const rule=sel=>{const m=gbBlock.match(new RegExp('(?:^|\\n)'+sel.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\{([^}]*)\\}'));return m?m[1]:'';};
   const gb=rule('.gb');
   s.ok('.gb is an inline-flex square with both axes centred',/display:inline-flex/.test(gb)&&/align-items:center/.test(gb)&&/justify-content:center/.test(gb));
@@ -91,6 +91,7 @@ module.exports=async function(){
   s.ok('the svg, ring and both halos are centred layers (inset, no offsets)',/\.gb svg\{position:absolute;inset:0;/.test(gbBlock)&&/\.gb-ring\{position:absolute;inset:0;/.test(gbBlock)&&/\.gb-h1\{inset:calc\(var\(--gb-hx\)\*-1\)/.test(gbBlock)&&/\.gb-h2\{inset:calc\(var\(--gb-hx\)\*-\.4\)/.test(gbBlock));
   s.ok('no layer is moved with left/top/margin/translate inside the .gb block',!/\.gb[^{]*\{[^}]*(?:[;{]left:|[;{]top:|[;{]margin-left|[;{]margin-top)/.test(gbBlock.replace(/\.hdr-badge \.gb\{[^}]*\}/,'')));
   s.ok('the halo reach is capped for small badges so it is not clipped',/--gb-hx:max\(4px,/.test(gb));
+  s.ok('the block sits before the earliest Inventory Intel marker that tests slice to the end of the file',css.indexOf('(gb-block END)')>0&&css.indexOf('(gb-block END)')<css.indexOf('Inventory Intel ▸ Needs Attention (Oct 2026)'));
   s.ok('no literal colour after the Inventory Intel marker is introduced by the badge',css.slice(css.indexOf('Inventory Intel: full-view takeover')).indexOf('.gb')<0);
   s.section('art: every shield is drawn inside the one centring shift');
   for(const id of ['gb-a1','gb-a2','gb-a3','gb-a4','gb-lqArt']){
