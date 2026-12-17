@@ -44,6 +44,9 @@ const DEFAULT_ROLE = 'worker';
 const CODE_DIGITS = '23456789';
 const CODE_SYMBOLS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const CODE_RE = /^HR-[0-9]{4}-[A-Z0-9]{2}$/;
+// How long an activation code works: 48 hours (17 Dec 2026, Ammar; was 24). Used by signup-admin when it issues
+// or regenerates a code; signup-activate only compares against the stored expiresAt.
+const CODE_TTL_MS = 48 * 60 * 60 * 1000;
 
 function generateCode(randomInt) {
   const rnd = randomInt || crypto.randomInt;   // CSPRNG, never Math.random
@@ -166,6 +169,27 @@ function matchFlags(req, candidates, accountEmployeeIds) {
   };
 }
 
+// ── Where the code goes (17 Dec 2026) ────────────────────────────────────
+// The owner hands the code over to the number HR ALREADY HAS on the employee record, never to a number typed
+// into the public form (anyone could type someone else's). sendToHint returns only that on-file number, masked
+// to its last 4 digits ('*******4567'), or '' when the record has none. The form's own mobile is used for the
+// match flags and nothing else, and is never returned.
+function maskPhone(v) {
+  const d = digitsOnly(v);
+  if (d.length < 4) return '';
+  return '*'.repeat(Math.max(3, d.length - 4)) + d.slice(-4);
+}
+function sendToHint(employee) { return employee && typeof employee === 'object' ? maskPhone(employee.phone) : ''; }
+
+// The employee record's own `username` is the link the rules and the HR screens use (employees.username equals the
+// sign-in name). 'set' = empty, safe to write; 'same' = already this username; 'conflict' = a DIFFERENT non-empty
+// username, which is never overwritten (the owner is told instead).
+function usernameLink(employee, username) {
+  const cur = String(employee && employee.username != null ? employee.username : '').trim().toLowerCase();
+  if (!cur) return 'set';
+  return cur === String(username || '').trim().toLowerCase() ? 'same' : 'conflict';
+}
+
 // The custom claims a new account carries (plan 3.1). Kept far under 1000 bytes.
 function buildClaims(role, empId, k40) {
   const c = { role: String(role), empId: String(empId), k40: String(k40 == null ? '' : k40) };
@@ -186,7 +210,8 @@ function clientIp(event) {
 
 module.exports = {
   OWNER_EMAILS, RESERVED_USERNAMES, ROLE_TEMPLATES, DEFAULT_ROLE,
-  CODE_DIGITS, CODE_SYMBOLS, CODE_RE,
+  CODE_DIGITS, CODE_SYMBOLS, CODE_RE, CODE_TTL_MS,
+  maskPhone, sendToHint, usernameLink,
   generateCode, normaliseCode, lookupHash, verifyHash, newSalt, safeEqualHex, keyHash,
   cleanName, cleanMachineId, cleanCnicLast6, normalisePhone, usernameError,
   digitsOnly, nameDiffers, isActiveEmployee, matchFlags, buildClaims, clientIp

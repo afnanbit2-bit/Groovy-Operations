@@ -11,6 +11,10 @@
 //   regenerate  {requestId}: a new code for an approved request (expired,
 //               locked, or lost); the old code dies.
 //
+// The code is valid for 48 hours (core.CODE_TTL_MS). Approve and regenerate also return `sendTo`: the number HR
+// already holds on the EMPLOYEE RECORD, masked to its last 4 digits, as a hint of where to hand the code over.
+// The mobile typed into the public form is never returned and never used as a destination.
+//
 // The plaintext code is returned ONCE, in the approve/regenerate reply, for
 // the owner to hand over in person or by WhatsApp. Only keyed hashes are
 // stored (signup-core lookupHash / verifyHash), and nothing is logged.
@@ -19,7 +23,6 @@
 const core = require('../lib/signup-core.js');
 const srv = require('../lib/signup-server.js');
 
-const DAY = 24 * 60 * 60 * 1000;
 const COLL = 'signup_requests';
 const NAMES = 'signup_usernames';      // reservation: one doc per username, lowercase
 
@@ -28,7 +31,7 @@ const fail = (code, msg) => srv.json(code, { ok: false, error: msg });
 
 function view(id, d) {
   return {
-    id, name: d.name, machineId: d.machineId, cnicLast6: d.cnicLast6, mobile: d.mobile,
+    id, name: d.name, machineId: d.machineId, cnicLast6: d.cnicLast6,   // the typed mobile is NOT returned (17 Dec 2026): it is never a send-to number
     status: d.status, createdAt: d.createdAt, flags: d.flags || {},
     employeeId: d.employeeId || null, employeeName: d.employeeName || null,
     username: d.username || null, role: d.role || null,
@@ -51,7 +54,7 @@ async function issueCode(db, pep, now) {
       code,
       fields: {
         codeLookup: lookup, codeSalt: salt, codeVerify: core.verifyHash(code, salt, pep),
-        expiresAt: now + DAY, attempts: 0, used: false
+        expiresAt: now + core.CODE_TTL_MS, attempts: 0, used: false
       }
     };
   }
@@ -94,9 +97,15 @@ async function doList(db) {
     for (const eid of (v.flags.matchedEmployeeIds || []).slice(0, 5)) {
       if (!(eid in names)) {
         const e = await db.collection('employees').doc(eid).get();
-        names[eid] = e.exists ? { id: eid, name: e.data().name || '', k40UserId: e.data().k40UserId == null ? '' : String(e.data().k40UserId) } : null;
+        names[eid] = e.exists ? { id: eid, name: e.data().name || '', k40UserId: e.data().k40UserId == null ? '' : String(e.data().k40UserId), sendTo: core.sendToHint(e.data()) } : null;
       }
       if (names[eid]) v.matchedEmployees.push(names[eid]);
+    }
+    // the number on file for the APPROVED employee (masked), the only 'send to' hint; never the typed mobile
+    v.sendTo = '';
+    if (v.employeeId) {
+      const e = await db.collection('employees').doc(v.employeeId).get();
+      v.sendTo = e.exists ? core.sendToHint(e.data()) : '';
     }
     out.push(v);
   }
@@ -124,11 +133,19 @@ async function doApprove(admin, db, body, owner, now, pep) {
   const k40 = emp.k40UserId == null ? '' : String(emp.k40UserId).trim();
   if (!k40) return fail(409, 'That employee has no machine ID.');
 
-  // One login per employee, one open request per employee.
+  // ONE login per employee (17 Dec 2026): refused when the employee already has a user_accounts doc, or another request
+  // for them is approved (code open), being activated, or already activated.
   const hasAcct = await db.collection('user_accounts').where('employeeId', '==', employeeId).get();
   if (hasAcct.size > 0) return fail(409, 'That employee already has a login.');
-  const openForEmp = await db.collection(COLL).where('employeeId', '==', employeeId).where('status', '==', 'approved').get();
-  if (openForEmp.docs.some(d => !d.data().used)) return fail(409, 'That employee already has an open code. Regenerate it instead.');
+  for (const st of ['approved', 'activating', 'activated']) {
+    const others = await db.collection(COLL).where('employeeId', '==', employeeId).where('status', '==', st).get();
+    if (others.docs.some(d => d.id !== requestId && (st !== 'approved' || !d.data().used))) {
+      return fail(409, st === 'approved'
+        ? 'That employee already has an open code on another request. Regenerate that one, or reject it first.'
+        : 'That employee already has a login (or one being created).');
+    }
+  }
+  const linkState = core.usernameLink(emp, username);
 
   // Username: unique ignoring case against Auth, the people already in
   // USER_DEFS (reserved list, checked in usernameError), other employees'
@@ -161,7 +178,9 @@ async function doApprove(admin, db, body, owner, now, pep) {
   });
   if (outcome === 'decided') return fail(409, 'That request was already decided.');
   if (outcome === 'taken') return fail(409, 'That username is taken.');
-  return srv.json(200, { ok: true, code: issued.code, username, expiresAt: issued.fields.expiresAt, requestId });
+  return srv.json(200, Object.assign({
+    ok: true, code: issued.code, username, expiresAt: issued.fields.expiresAt, requestId, sendTo: core.sendToHint(emp)
+  }, linkState === 'conflict' ? { usernameConflict: true, warning: 'This employee record already has a different username (' + String(emp.username).trim() + '). It will NOT be changed; the new login is linked by the employee id instead. Fix the record by hand if it is wrong.' } : {}));
 }
 
 async function doReject(db, body, owner, now) {
@@ -196,5 +215,7 @@ async function doRegenerate(db, body, owner, now, pep) {
   if (d.status !== 'approved' || d.used) return fail(409, 'Only an approved request that is not yet activated can get a new code.');
   const issued = await issueCode(db, pep, now);
   await reqRef.update(Object.assign({ regeneratedBy: owner.email, regeneratedAt: now }, issued.fields));
-  return srv.json(200, { ok: true, code: issued.code, username: d.username, expiresAt: issued.fields.expiresAt, requestId });
+  let sendTo = '';
+  if (d.employeeId) { const e = await db.collection('employees').doc(d.employeeId).get(); sendTo = e.exists ? core.sendToHint(e.data()) : ''; }
+  return srv.json(200, { ok: true, code: issued.code, username: d.username, expiresAt: issued.fields.expiresAt, requestId, sendTo });
 }

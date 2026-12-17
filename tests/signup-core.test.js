@@ -159,6 +159,20 @@ module.exports = async function () {
     s.eq('ip: none -> one shared bucket', core.clientIp({ headers: {} }), 'unknown');
   }
 
+  s.section('48-hour codes, send-to hint, username link (17 Dec 2026)');
+  {
+    s.eq('a code lasts 48 hours', core.CODE_TTL_MS, 48 * 60 * 60 * 1000);
+    s.eq('a phone on file is masked but for its last 4 digits', core.maskPhone('0300 1234567'), '*******4567');
+    s.eq('+92 form masks the same way', core.maskPhone('+92 300 1234567'), '********4567');
+    s.eq('fewer than 4 digits gives nothing', J([core.maskPhone('12'), core.maskPhone(''), core.maskPhone(null), core.maskPhone(undefined)]), J(['', '', '', '']));
+    s.eq('sendToHint reads the EMPLOYEE record only', core.sendToHint({ phone: '0321 7654321', mobile: '0300 0000000' }), '*******4321');
+    s.eq('no phone, or not an object: empty', J([core.sendToHint({}), core.sendToHint(null), core.sendToHint('0300 1234567')]), J(['', '', '']));
+    s.ok('the hint never contains more than the last 4 digits', !/[0-9]{5}/.test(core.sendToHint({ phone: '03001234567' })));
+    s.eq('username link: empty is set', J([core.usernameLink({}, 'a.b'), core.usernameLink({ username: '  ' }, 'a.b'), core.usernameLink(null, 'a.b')]), J(['set', 'set', 'set']));
+    s.eq('username link: equal ignoring case and spaces is same', core.usernameLink({ username: ' A.B ' }, 'a.b'), 'same');
+    s.eq('username link: a different one is a conflict', core.usernameLink({ username: 'zohaib' }, 'a.b'), 'conflict');
+  }
+
   s.section('password policy is shared');
   {
     const pp = require('../netlify/lib/password-policy.js');

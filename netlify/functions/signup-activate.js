@@ -16,6 +16,10 @@
 //   - single use: the code is burned in a transaction before the account is
 //     made, and put back if the account cannot be made
 //   - the password goes through the shared policy (netlify/lib/password-policy.js)
+//   - the code is bound to its own request: a typed username that is not the request's, a request with no valid
+//     approved username or employee, an employee who already has a login (or a second request being activated),
+//     or a username another employee record holds, are all the same generic failure
+//   - on success the employee record's `username` is set only when empty or equal, never overwritten
 //   - nothing here logs a code, a password or a personal value
 'use strict';
 const core = require('../lib/signup-core.js');
@@ -71,6 +75,22 @@ exports.handler = async function (event) {
     if (!req.expiresAt || req.expiresAt < now) return await failed(null);        // expired
     const ok = core.safeEqualHex(core.verifyHash(code, req.codeSalt, pep), req.codeVerify);
     if (!ok) return await failed(byName ? reqRef : null);
+    // The code belongs to THIS request and to the username HR set at approval (17 Dec 2026): a typed name that is
+    // not the request's own, or a request without a valid approved username or employee, is the generic failure.
+    if (typedUser && typedUser !== req.username) return await failed(null);
+    if (!req.employeeId || typeof req.username !== 'string' || core.usernameError(req.username)) return await failed(null);
+
+    // ONE account per employee: refuse when the employee already has a login, or another request for them is being
+    // activated or is activated. Same generic reply as a wrong code (a public caller learns nothing).
+    const hasAcct = await db.collection('user_accounts').where('employeeId', '==', req.employeeId).get();
+    if (hasAcct.size > 0) return await failed(null);
+    for (const st of ['activating', 'activated']) {
+      const o = await db.collection(COLL).where('employeeId', '==', req.employeeId).where('status', '==', st).get();
+      if (o.docs.some(d => d.id !== reqRef.id)) return await failed(null);
+    }
+    // The username becomes the employee record's own link (empIsMine in the rules), so no OTHER employee may hold it.
+    const allEmps = await db.collection('employees').get();
+    if (allEmps.docs.some(d => d.id !== req.employeeId && String(d.data().username || '').trim().toLowerCase() === req.username)) return await failed(null);
 
     // The code is right. A weak password is not a code failure: say why.
     const weak = checkNewPassword(password, { username: req.username, name: req.employeeName });
@@ -98,12 +118,27 @@ exports.handler = async function (event) {
         createdAt: now, createdFrom: 'signup:' + reqRef.id,
         fingerprintAllowed: false, payBlockedUntil: null, status: 'active'
       });
+      // Race guard: two requests for one employee must not both end with an account. Seeing a second user_accounts
+      // doc for this employee, this one undoes itself (the catch below) and the person asks HR again.
+      const twin = await db.collection('user_accounts').where('employeeId', '==', req.employeeId).get();
+      if (twin.docs.some(d => d.id !== uid)) throw Object.assign(new Error('twin'), { code: 'duplicate-employee' });
+      // Link the employee record to the new username: only when its username is empty, or already the same.
+      // A different non-empty username is never overwritten (the request keeps usernameLink: 'conflict' for HR).
+      let link = 'failed';
+      try {
+        const es = await db.collection('employees').doc(req.employeeId).get();
+        if (es.exists) {
+          link = core.usernameLink(es.data(), req.username);
+          if (link === 'set') await db.collection('employees').doc(req.employeeId).update({ username: req.username });
+        }
+      } catch (_) { link = 'failed'; }
       await reqRef.update({
-        status: 'activated', used: true, usedAt: now, uid,
+        status: 'activated', used: true, usedAt: now, uid, usernameLink: link,
         codeLookup: null, codeSalt: null, codeVerify: null
       });
     } catch (e) {
       // Undo what was made, then give the code back (it was never really used).
+      if (uid) { try { await db.collection('user_accounts').doc(uid).delete(); } catch (_) {} }
       if (uid) { try { await admin.auth().deleteUser(uid); } catch (_) {} }
       try { await reqRef.update({ used: false, status: 'approved' }); } catch (_) {}
       console.error('signup-activate failed', e && e.code ? e.code : 'error');

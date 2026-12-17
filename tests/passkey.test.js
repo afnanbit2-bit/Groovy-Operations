@@ -17,6 +17,7 @@
 const crypto=require('crypto');
 const fs=require('fs');
 const path=require('path');
+const J2=JSON.stringify;
 const Module=require('module');
 const {loadApp,suite,ROOT}=require('./harness');
 
@@ -33,7 +34,11 @@ function makeAdmin(state){
     async delete(){delete state.docs[col+'/'+id];}
   });
   const db={
-    collection:col=>({doc:id=>ref(col,id||('c'+(++auto)))}),
+    collection:col=>({doc:id=>ref(col,id||('c'+(++auto))),
+      // where(field,'==',v).limit(n).get(): enough for the empId lookup by username
+      where:(f,op,v)=>({limit:()=>({async get(){
+        const docs=Object.keys(state.docs).filter(k=>k.startsWith(col+'/')&&state.docs[k][f]===v).map(k=>({id:k.slice(col.length+1),data:()=>JSON.parse(JSON.stringify(state.docs[k]))}));
+        return{docs,size:docs.length};}})})}),
     async runTransaction(fn){const dels=[];const out=await fn({get:r=>r.get(),delete:r=>dels.push(r)});for(const r of dels)await r.delete();return out;}
   };
   return{
@@ -42,7 +47,7 @@ function makeAdmin(state){
     auth:()=>({
       verifyIdToken:async t=>{if(!state.tokens[t])throw new Error('bad');return state.tokens[t];},
       getUser:async uid=>{const u=state.users[uid];if(!u)throw new Error('nf');return u;},
-      createCustomToken:async uid=>{state.minted.push(uid);return 'custom:'+uid;}
+      createCustomToken:async(uid,claims)=>{state.minted.push(uid);(state.mintedClaims=state.mintedClaims||[]).push(claims===undefined?null:claims);return 'custom:'+uid;}
     })
   };
 }
@@ -151,6 +156,32 @@ module.exports=async function(){
       const r11=await signIn(fn,unknown);
       s.eq('a key that was never registered is refused',r11.status,404);
       s.eq('only the first, genuine sign-in minted a token',st.minted.length,1);
+    }
+
+    {
+      s.section('the empId developer claim on a passkey sign-in (17 Dec 2026)');
+      const run=async(pre)=>{
+        const st=fresh();pre&&pre(st);const fn=loadFn(st);const ph=phone('ec');
+        await setup(fn,ph);
+        const li=await signIn(fn,ph);
+        return{st,li,claims:(st.mintedClaims||[])[0]};
+      };
+      // a sign-up account: user_accounts/{uid}.employeeId
+      let o=await run(st=>{st.docs['user_accounts/u-afnan']={username:'afnan2',role:'worker',employeeId:'E-SIGNUP',status:'active'};});
+      s.eq('a sign-up account gets empId from its user_accounts doc',J2(o.claims),J2({empId:'E-SIGNUP'}));
+      s.eq('the token is still minted for the SAME uid, sign-in unchanged',o.li.body.token,'custom:u-afnan');
+      s.ok('only empId is added: no role, no email, nothing else',Object.keys(o.claims||{}).join()==='empId');
+      // an original login: the one employee whose username is the email's local part
+      o=await run(st=>{st.docs['employees/E-AF']={name:'Afnan',username:'afnan'};st.docs['employees/E-OTHER']={name:'X',username:'someoneelse'};});
+      s.eq('an original login gets empId of the employee linked by username',J2(o.claims),J2({empId:'E-AF'}));
+      o=await run(st=>{st.docs['employees/E-1']={username:'afnan'};st.docs['employees/E-2']={username:'afnan'};});
+      s.eq('two employees with that username: no claim (never guess)',o.claims,null);
+      o=await run(null);
+      s.eq('no linked employee: no claim, sign-in still works',J2([o.li.status,o.claims]),J2([200,null]));
+      o=await run(st=>{st.docs['user_accounts/u-afnan']={employeeId:''};});
+      s.eq('an empty employeeId in user_accounts is ignored',o.claims,null);
+      const src=fs.readFileSync(path.join(ROOT,'netlify','functions','passkey.js'),'utf8');
+      s.ok('the claim list holds only empId (no role or other claim is minted)',/createCustomToken\(k\.uid, \{ empId \}\)/.test(src)&&!/createCustomToken\([^)]*role/.test(src));
     }
 
     {

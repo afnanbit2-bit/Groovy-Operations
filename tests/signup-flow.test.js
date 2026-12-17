@@ -14,6 +14,8 @@ module.exports = async function () {
 
 async function body(s, restores) {
   const env = stub.make();
+  const seededEmps = {};      // the employee documents as seeded, to prove activation changes nothing but `username`
+  { const o = env.seed; env.seed = (c, id, d) => { if (c === 'employees') seededEmps[id] = J(d); o(c, id, d); }; }
   process.env.FIREBASE_SERVICE_ACCOUNT = '{"project_id":"demo-test","private_key":"not-a-real-key"}';
   const L1 = stub.load(env, '../netlify/functions/signup-request.js');
   const L2 = stub.load(env, '../netlify/functions/signup-admin.js');
@@ -143,7 +145,7 @@ async function body(s, restores) {
     const st = env.cols.signup_requests[pend.id];
     s.eq('status approved, mapped to the employee, role and username saved', J([st.status, st.employeeId, st.username, st.role, st.decidedBy]), J(['approved', 'E1', 'sara.khan', 'worker', 'afnan@groovy.op']));
     s.ok('decidedAt recorded', typeof st.decidedAt === 'number');
-    s.eq('expires in 24 hours', J(st.expiresAt - st.decidedAt), J(24 * 3600 * 1000));
+    s.eq('expires in 48 hours (was 24, 17 Dec 2026)', J(st.expiresAt - st.decidedAt), J(48 * 3600 * 1000));
     s.eq('attempts 0, not used', J([st.attempts, st.used]), J([0, false]));
     s.ok('only hashes are stored: no field holds the code, or its digits and letters joined', !JSON.stringify(env.cols).includes(issued.code) && !JSON.stringify(env.cols).replace(/-/g, '').includes(issued.code.replace(/-/g, '')));
     s.ok('the salted verify hash is 64 hex and a salt exists', /^[0-9a-f]{64}$/.test(st.codeVerify) && st.codeSalt.length === 32 && /^[0-9a-f]{64}$/.test(st.codeLookup));
@@ -292,10 +294,87 @@ async function body(s, restores) {
     s.eq('exactly one Auth user', Object.keys(env.users).filter(e => e.indexOf('race.t@') === 0).length, 1);
   }
 
+  s.section('one account per employee, send-to hint, username link, zero access before activation (17 Dec 2026)');
+  {
+    const emp = (id, o) => env.seed('employees', id, Object.assign({ name: 'Person ' + id, cnic: '40000-0000000-0', phone: '0345 9876543', k40UserId: id.replace(/\D/g, '') }, o));
+    const mkReq = async (mid, ip) => { await req({ name: 'Person', machineId: mid, cnicLast6: '000000', mobile: '0300 5550000' }, ip); return reqDocs().filter(d => d.machineId === mid).pop(); };
+    // (f) pending accounts have no access at all
+    emp('E21'); emp('E22', { username: 'Old.Name' }); emp('E23', { phone: '' });
+    const r21 = await mkReq('21', '70.0.0.1');
+    const usersBefore = Object.keys(env.users).length, claimsBefore = Object.keys(env.claims).length, acctsBefore = env.count('user_accounts');
+    const a21 = await adm('afnan', { action: 'approve', requestId: r21.id, employeeId: 'E21', username: 'person.21', role: 'worker' });
+    s.eq('approve is 200', a21.code, 200);
+    s.ok('(f) an approved but not activated request has NO Auth user, no claims and no user_accounts doc',
+      Object.keys(env.users).length === usersBefore && Object.keys(env.claims).length === claimsBefore && env.count('user_accounts') === acctsBefore && !env.users['person.21@groovy.op']);
+    // (d) send-to hint
+    s.eq('(d) approve returns the number ON FILE for the employee, masked but for the last 4 digits', a21.body.sendTo, '*******6543');
+    s.ok('(d) approve never returns the typed mobile (0300 5550000)', !/5550000/.test(JSON.stringify(a21.body)));
+    s.ok('(d) the code is not tied to a number: no stored field on the request is a send-to phone', !('sendTo' in env.cols.signup_requests[r21.id]) && !('sendToPhone' in env.cols.signup_requests[r21.id]));
+    const lst = await adm('afnan', { action: 'list' });
+    s.ok('(d) list never returns any request\'s typed mobile', !/"mobile"|5550000|0300 1234567|03001234567/.test(JSON.stringify(lst.body)));
+    s.eq('(d) list gives the on-file masked number for the approved employee', lst.body.requests.find(x => x.id === r21.id).sendTo, '*******6543');
+    const r23 = await mkReq('23', '70.0.0.2');
+    const a23 = await adm('afnan', { action: 'approve', requestId: r23.id, employeeId: 'E23', username: 'person.23', role: 'worker' });
+    s.eq('(d) an employee with no phone on file gets an empty hint (never the typed number)', J([a23.code, a23.body.sendTo]), J([200, '']));
+    const rg = await adm('afnan', { action: 'regenerate', requestId: r21.id });
+    s.eq('(d) regenerate returns the same masked on-file hint', rg.body.sendTo, '*******6543');
+    s.eq('(a) a regenerated code also lasts 48 hours', env.cols.signup_requests[r21.id].expiresAt - env.cols.signup_requests[r21.id].regeneratedAt, 48 * 3600 * 1000);
+    // (b) one account per employee
+    const r21b = await mkReq('21', '70.0.0.3');
+    const dup = await adm('afnan', { action: 'approve', requestId: r21b.id, employeeId: 'E21', username: 'person.21b', role: 'worker' });
+    s.eq('(b) a second request for an employee with an open code is refused, clearly', J([dup.code, /open code/.test(dup.body.error)]), J([409, true]));
+    // (e) username link on the employee record, only when empty or equal
+    const a22 = await adm('afnan', { action: 'approve', requestId: (await mkReq('22', '70.0.0.4')).id, employeeId: 'E22', username: 'person.22', role: 'worker' });
+    s.eq('(e) approve warns the owner when the employee already has a DIFFERENT username', J([a22.code, a22.body.usernameConflict === true, /Old\.Name/.test(a22.body.warning)]), J([200, true, true]));
+    s.ok('(e) a conflict-free approval carries no warning', !('warning' in a21.body));
+    const ok21 = await act({ code: a21.body.code === rg.body.code ? a21.body.code : rg.body.code, password: STRONG }, '70.1.0.1');
+    s.eq('activation succeeds', ok21.code, 200);
+    s.eq('(e) the empty username on the employee record is set (lowercase)', env.cols.employees.E21.username, 'person.21');
+    s.eq('(e) and the request says so', env.cols.signup_requests[r21.id].usernameLink, 'set');
+    const ok22 = await act({ code: a22.body.code, password: STRONG }, '70.1.0.2');
+    s.eq('(e) activation still succeeds for a conflicting record', ok22.code, 200);
+    s.eq('(e) a different non-empty username is NEVER overwritten', env.cols.employees.E22.username, 'Old.Name');
+    s.eq('(e) the conflict is recorded for HR', env.cols.signup_requests[(Object.keys(env.cols.signup_requests).find(k => env.cols.signup_requests[k].username === 'person.22'))].usernameLink, 'conflict');
+    s.ok('(e) the claims still carry the employee id, so own-record reads work without the link', Object.keys(env.claims).some(u => env.claims[u].empId === 'E22'));
+    // (b) activate refuses when the employee already has an account
+    const r21c = await mkReq('21', '70.0.0.5');
+    const dup2 = await adm('afnan', { action: 'approve', requestId: r21c.id, employeeId: 'E21', username: 'person.21c', role: 'worker' });
+    s.eq('(b) approve refuses an employee who already has a login', dup2.code, 409);
+    // force an approved request for an employee who already has a login (as a race or hand edit would): activation refuses generically
+    emp('E24');
+    const r24 = await mkReq('24', '70.0.0.6');
+    const a24 = await adm('afnan', { action: 'approve', requestId: r24.id, employeeId: 'E24', username: 'person.24', role: 'worker' });
+    env.seed('user_accounts', 'UX-24', { username: 'someone.else', employeeId: 'E24', role: 'worker', status: 'active' });
+    const usersN = Object.keys(env.users).length;
+    const rf = await act({ code: a24.body.code, password: STRONG }, '70.1.0.3');
+    s.eq('(b) activate refuses (generic) when the employee already has an active account', J([rf.code, rf.body.error]), J([400, 'That code did not work. Check it and try again, or ask HR for a new one.']));
+    s.eq('(b) and created nothing', J([Object.keys(env.users).length, env.cols.signup_requests[r24.id].status, env.cols.signup_requests[r24.id].used]), J([usersN, 'approved', false]));
+    // (c) the code belongs to its own request and username
+    emp('E25'); emp('E26');
+    const a25 = await adm('afnan', { action: 'approve', requestId: (await mkReq('25', '70.0.0.7')).id, employeeId: 'E25', username: 'person.25', role: 'worker' });
+    const a26 = await adm('afnan', { action: 'approve', requestId: (await mkReq('26', '70.0.0.8')).id, employeeId: 'E26', username: 'person.26', role: 'worker' });
+    const x1 = await act({ username: 'person.26', code: a25.body.code, password: STRONG }, '70.1.0.4');
+    s.eq('(c) request A\'s code with request B\'s username is refused (generic)', x1.code, 400);
+    const x2 = await act({ username: 'person.25', code: a26.body.code, password: STRONG }, '70.1.0.5');
+    s.eq('(c) request B\'s code with request A\'s username is refused (generic)', x2.code, 400);
+    s.ok('(c) neither account exists', !env.users['person.25@groovy.op'] && !env.users['person.26@groovy.op']);
+    const y1 = await act({ username: 'person.25', code: a25.body.code, password: STRONG }, '70.1.0.6');
+    s.eq('(c) the right code with its own username works and builds ITS username and employee', J([y1.code, y1.body.username, env.cols.user_accounts[Object.keys(env.cols.user_accounts).find(k => env.cols.user_accounts[k].username === 'person.25')].employeeId]), J([200, 'person.25', 'E25']));
+    // another employee holding the username at activation time refuses (the link would hand over their record)
+    emp('E27');
+    const a27 = await adm('afnan', { action: 'approve', requestId: (await mkReq('27', '70.0.0.9')).id, employeeId: 'E27', username: 'person.27', role: 'worker' });
+    emp('E28', { username: 'person.27' });
+    const z = await act({ code: a27.body.code, password: STRONG }, '70.1.0.7');
+    s.eq('(b/e) activation is refused if another employee record holds the username by then', J([z.code, !!env.users['person.27@groovy.op']]), J([400, false]));
+  }
+
   s.section('existing accounts are untouched');
   {
-    const touched = env.writes.filter(w => w[0] === 'employees' || w[0] === 'user_profiles');
-    s.eq('no employee or profile document was written', touched.length, 0);
+    s.eq('no user_profiles document was written', env.writes.filter(w => w[0] === 'user_profiles').length, 0);
+    const empW = env.writes.filter(w => w[0] === 'employees');
+    s.ok('the only change ever made to an employee record is its username (set, never overwritten)', empW.length > 0 && empW.every(w => {
+      const n = JSON.parse(J(w[2])), o = JSON.parse(seededEmps[w[1]]); delete n.username; delete o.username; return J(n) === J(o);
+    }));
     s.ok('nothing claimed for an existing user', !Object.keys(env.claims).some(u => /^U-/.test(u)));
     s.ok('no personal value (CNIC digits, mobile, machine id) appears in any log line', !/345678|03001234567|0300 1234567|222222|333333/.test(logs()));
   }
