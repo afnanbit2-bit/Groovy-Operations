@@ -2587,6 +2587,9 @@ function _qaFetchBlocked(url,method){
   if(m==='GET'||m==='HEAD'||m==='OPTIONS')return false;
   const u=String(url||'');
   if(/^https?:\/\/(firestore\.googleapis\.com|[^/]*\.firebaseio\.com)\//.test(u)||u.indexOf('/.netlify/functions/')>-1||/^\/.netlify\/functions\//.test(u)){
+    // The SDK's own WebChannel (Listen/Write streams) is POST too; its writes are guarded at setDoc & co above, and blocking the channel
+    // empties every read (found on the PR preview: every collection came back 0 docs).
+    if(u.indexOf('google.firestore.v1.Firestore/')>-1)return false;
     if(/:(runQuery|batchGet|runAggregationQuery|listCollectionIds|listDocuments)(\?|$)/.test(u))return false;
     return true;
   }

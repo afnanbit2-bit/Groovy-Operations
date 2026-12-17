@@ -143,6 +143,7 @@ module.exports=async function(){
     s.eq('REST: a Firestore :commit is refused',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents:commit",{method:"POST"});return r.status})()'),403);
     s.eq('REST: a Netlify function POST is refused',await q.run('(async()=>{const r=await fetch("/.netlify/functions/anything",{method:"POST"});return r.status})()'),403);
     s.eq('REST: a :runQuery read (a POST) passes',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents:runQuery",{method:"POST"});return r.status})()'),200);
+    s.eq('the SDK\'s own Listen channel (a POST) passes, or every read comes back empty',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8",{method:"POST"});return r.status})()'),200);
     s.eq('REST: a GET passes',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents/x/y");return r.status})()'),200);
     s.eq('a Cloudinary upload (the Board uses it) passes',await q.run('(async()=>{const r=await fetch("https://api.cloudinary.com/v1_1/x/auto/upload",{method:"POST"});return r.status})()'),200);
     const toasts=q.run('__toasts');
