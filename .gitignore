@@ -32,3 +32,8 @@ firebase-debug.log
 ui-debug.log
 database-debug.log
 *-firebase-adminsdk-*.json
+
+# Migration tool output: backups hold salary, CNIC and bank data in clear text; netlify.toml publishes the repo root.
+# Never commit these. (tools/migrations/README.md)
+backups/
+migration-reports/
