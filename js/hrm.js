@@ -155,7 +155,7 @@ async function getFactoryNowCounts(){
 }
 
 function _hrmGreetingTime(){
-  const h=new Date().getHours();
+  const h=new Date(Date.now()+5*3600000).getUTCHours();   // Karachi hour, not the device's
   if(h<12)return'morning';
   if(h<17)return'afternoon';
   return'evening';
@@ -239,7 +239,7 @@ function renderHRMDashboardWidget(){
   const isManager=role==='manager';
   const isWorker=role==='worker';
   const greeting=_hrmGreetingTime();
-  const nowStr=new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+  const nowStr=formatTime12hr(new Date().toISOString());
   const designation=(emp&&emp.designation)||session.title||'';
   const pgClass=paygrade?paygrade.toLowerCase():'';
   const pgBadge=paygrade?`<span class="paygrade-badge ${_hrmEsc(pgClass)}">${_hrmEsc(paygrade)}</span>`:'';
@@ -843,6 +843,35 @@ function _hrmShowEmployeeForm(e){
   if(typeof ppieceProfileSync==='function'){const _ps=document.getElementById('ef-paytype');ppieceProfileSync(!!_ps&&_ps.value==='piece',_hrmFormEmpId);}
 }
 
+// Employee form checks (Ammar, 17 Dec 2026). Returns '' when the form is fine, else one plain-English sentence for the toast.
+// A NEW record is checked in full. An EDIT checks only the fields the person changed, so an old record that already holds
+// a bad value (a legacy join date, a short CNIC) can still be saved for something else.
+function _hrmDigits(x){return String(x==null?'':x).replace(/\D/g,'');}
+function _hrmEmployeeFormError(data,rawSalary,base,others){
+  const isNew=!base;
+  const changed=(f,norm)=>isNew||String(norm?norm(data[f]):data[f]==null?'':data[f]).trim()!==String(norm?norm(base[f]):base[f]==null?'':base[f]).trim();
+  const raw=String(rawSalary==null?'':rawSalary).trim();
+  if(changed('basicSalary')&&raw!==''&&(!/^\d+(\.\d+)?$/.test(raw)||!isFinite(Number(raw))))
+    return/^-/.test(raw)?'Basic salary cannot be negative. Enter 0 or more.':'Basic salary must be a number, for example 35000.';
+  if(data.joinDate&&changed('joinDate')){
+    const j=data.joinDate;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(j)||isNaN(Date.parse(j+'T00:00:00Z')))return'Join date is not a real date. Pick it from the calendar.';
+    if(j<'2000-01-01')return'Join date cannot be before 2000. Check the year.';
+    const lim=new Date(Date.parse(_payTodayPkt()+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+    if(j>lim)return'Join date cannot be in the future. Check the date.';
+  }
+  if(data.cnic&&changed('cnic')){
+    if(!/^(\d{5}-\d{7}-\d|\d{13})$/.test(data.cnic))return'CNIC must be 13 digits, like 12345-1234567-1.';
+    const d=_hrmDigits(data.cnic),o=others.find(x=>_hrmDigits(x.cnic)===d);
+    if(o)return`This CNIC already belongs to ${o.name||'another employee'}. Check the number.`;
+  }
+  if(data.k40UserId&&changed('k40UserId')){
+    const o=others.find(x=>String(x.k40UserId==null?'':x.k40UserId).trim()===data.k40UserId);
+    if(o)return`K40 ID ${data.k40UserId} is already used by ${o.name||'another employee'}. Each person needs their own.`;
+  }
+  return'';
+}
+function _hrmMaskLast4(x){const t=String(x==null?'':x).replace(/[^0-9A-Za-z]/g,'');return t?(t.length>4?'****'+t.slice(-4):'****'):'(none)';}
 window.hrmSaveEmployee=async function(id){
   if(!['owner','manager'].includes(session.role))return showToast('Owners and managers only.',true);
   const v=k=>document.getElementById(k)?.value?.trim()||'';
@@ -866,6 +895,9 @@ window.hrmSaveEmployee=async function(id){
     updatedAt:Date.now()
   };
   if(!data.name||!data.username)return showToast('Name and username are required.',true);
+  const baseEmp=id?allEmployees.find(x=>x._id===id)||null:null;
+  const formErr=_hrmEmployeeFormError(data,document.getElementById('ef-salary')?.value,baseEmp,allEmployees.filter(x=>x._id!==id));
+  if(formErr)return showToast(formErr,true);
   const payCycleEl=document.getElementById('ef-paycycle');
   if(payCycleEl)data.payCycle=_payCycleOf(payCycleEl.value);
   else if(!id)data.payCycle='monthly';
@@ -920,6 +952,17 @@ window.hrmSaveEmployee=async function(id){
       showToast('Employee updated ✓');
       _hrmGradeAck='';
       if(gradeChange){try{await logActivity('Grade changed',`${data.name}: ${gradeChange.from||'—'} → ${gradeChange.to} (${gradeWhy})`);}catch(_e){}}
+      // Audit trail (17 Dec 2026): salary, bank account, CNIC and status edits from this form. logActivity records WHO. Grade is
+      // logged just above; a salary INCREMENT has its own increment_logs row (hrmSubmitIncrement), a different path, so no overlap.
+      // Bank account and CNIC are masked to the last 4. A failing log never fails the save.
+      if(baseEmp){
+        const lines=[];
+        if((Number(baseEmp.basicSalary)||0)!==data.basicSalary)lines.push(['Employee salary changed',`${data.name} (${id}): salary ${Number(baseEmp.basicSalary)||0} → ${data.basicSalary}`]);
+        if(String(baseEmp.bankAccount||'').trim()!==data.bankAccount)lines.push(['Employee bank details changed',`${data.name} (${id}): bank account ${_hrmMaskLast4(baseEmp.bankAccount)} → ${_hrmMaskLast4(data.bankAccount)}`]);
+        if(String(baseEmp.cnic||'').trim()!==data.cnic)lines.push(['Employee CNIC changed',`${data.name} (${id}): CNIC ${_hrmMaskLast4(baseEmp.cnic)} → ${_hrmMaskLast4(data.cnic)}`]);
+        if((baseEmp.status||'active')!==data.status)lines.push(['Employee status changed',`${data.name} (${id}): status ${baseEmp.status||'active'} → ${data.status}`]);
+        for(const [a,d] of lines){try{await logActivity(a,d);}catch(_e){console.warn('audit log failed',_e);}}
+      }
       // Phase A: directory mirror (also covers deactivate / reactivate, which are
       // status edits in this form). Fire-and-forget; a failure only toasts.
       if(typeof sdSync==='function'){const _m=i>=0?allEmployees[i]:{...data,_id:id};_hrmASdSync(id,_m).then(r=>_hrmASdFailToast('updated',r));}
@@ -1150,7 +1193,10 @@ function formatTime12hr(timeString){
   else{
     const d=new Date(s);
     if(isNaN(d.getTime()))return s;
-    h=d.getHours();m=String(d.getMinutes()).padStart(2,'0');
+    // Karachi (UTC+5, no DST) whatever the device's own zone. A stamp with a Z / offset is an instant: shift it to Karachi.
+    // A stamp with no zone is the wall clock as written, so its own hour is the Karachi hour.
+    if(/(Z|[+-]\d{2}:?\d{2})$/i.test(s)){const k=new Date(d.getTime()+5*3600000);h=k.getUTCHours();m=String(k.getUTCMinutes()).padStart(2,'0');}
+    else{h=d.getHours();m=String(d.getMinutes()).padStart(2,'0');}
   }
   if(isNaN(h)||h<0||h>23)return s;
   const period=h>=12?'PM':'AM';
@@ -1176,8 +1222,8 @@ function renderWorkerHRMWidget(){
   if(!session)return'';
   const emp=session.employee||(allEmployees.find(e=>e.username===session.u))||null;
   const greeting=_hrmGreetingTime();
-  const nowStr=new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
-  const dateStr=new Date().toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'});
+  const nowStr=formatTime12hr(new Date().toISOString());
+  const dateStr=new Date(Date.now()+5*3600000).toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short',timeZone:'UTC'});
   const designation=(emp&&emp.designation)||session.title||'';
   const paygrade=(emp&&emp.paygrade)||session.paygrade||'';
   const pgClass=paygrade?paygrade.toLowerCase():'';
@@ -1448,7 +1494,7 @@ function _renderAttSyncPill(meta){
   } else {
     el.style.background='#EAF3DE';el.style.borderColor='#7FA85C';el.style.color='#3B6D11';
     el.innerHTML=`🟢 Sync OK · ${ago}`;
-    el.title=`Last sync: ${new Date(meta.lastSyncAt).toLocaleString()}\nRecords: ${meta.recordsPushed||0}\nCursor: ${meta.cursor||'—'}\nHost: ${meta.host||'?'}`;
+    el.title=`Last sync: ${new Date(new Date(meta.lastSyncAt).getTime()+5*3600000).toLocaleDateString('en-GB',{timeZone:'UTC'})+' '+formatTime12hr(new Date(meta.lastSyncAt).toISOString())}\nRecords: ${meta.recordsPushed||0}\nCursor: ${meta.cursor||'—'}\nHost: ${meta.host||'?'}`;
   }
 }
 
@@ -2573,7 +2619,7 @@ function renderPayrollPage(){
     <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Gross Salary</div><div style="font-size:19px;font-weight:700;margin-top:4px" id="pr-sum-gross">—</div></div>
     <div class="card" style="padding:14px;background:var(--accent-urgent-soft)"><div style="font-size:11px;text-transform:uppercase;color:var(--accent-urgent);letter-spacing:.06em">Total Deductions</div><div style="font-size:19px;font-weight:700;margin-top:4px;color:var(--accent-urgent)" id="pr-sum-deduct">—</div></div>
     <div class="card" style="padding:14px;background:var(--accent-success-soft)"><div style="font-size:11px;text-transform:uppercase;color:var(--accent-success);letter-spacing:.06em">Net Payable</div><div style="font-size:19px;font-weight:700;margin-top:4px;color:var(--accent-success)" id="pr-sum-net">—</div></div>
-    <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Status</div><div style="font-size:15px;font-weight:600;margin-top:4px"><span style="background:${statusBadgeBg};color:${statusBadgeFg};padding:3px 10px;border-radius:10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em">${statusLabel}</span></div>${run&&run.processedAt?`<div style="font-size:11px;color:var(--muted);margin-top:6px">Processed by ${_hrmEsc(run.processedBy||'—')}<br>${new Date(run.processedAt).toLocaleString('en-GB')}</div>`:''}</div>
+    <div class="card" style="padding:14px"><div style="font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em">Status</div><div style="font-size:15px;font-weight:600;margin-top:4px"><span style="background:${statusBadgeBg};color:${statusBadgeFg};padding:3px 10px;border-radius:10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em">${statusLabel}</span></div>${run&&run.processedAt?`<div style="font-size:11px;color:var(--muted);margin-top:6px">Processed by ${_hrmEsc(run.processedBy||'—')}<br>${new Date(new Date(run.processedAt).getTime()+5*3600000).toLocaleDateString('en-GB',{timeZone:'UTC'})} ${formatTime12hr(new Date(run.processedAt).toISOString())}</div>`:''}</div>
   </div>
   <div id="payroll-warnings"></div>`;
   const tableShell=`<div class="card" style="padding:0;overflow:auto">
@@ -3449,7 +3495,7 @@ function _payAppliedBlockHTML(slip){
   const loRest=got.loan-lo.reduce((t,x)=>t+_payPlain(x&&x.amount),0),adRest=got.advance-ad.reduce((t,x)=>t+_payPlain(x&&x.amount),0);
   if(loRest>0)rows.push(line(`${_hrmFmtPKR(loRest)} of the loan had no active loan record to go on: only the employee's balance was reduced.`));
   if(adRest>0)rows.push(line(`${_hrmFmtPKR(adRest)} of the advance had no open advance request to go on: only the employee's balance was reduced.`));
-  if(a&&a.at)rows.push(line(`<span style="color:var(--muted)">Recorded ${_hrmEsc(new Date(a.at).toLocaleString('en-GB'))}${a.by?` by ${_hrmEsc(a.by)}`:''}</span>`));
+  if(a&&a.at)rows.push(line(`<span style="color:var(--muted)">Recorded ${_hrmEsc(new Date(new Date(a.at).getTime()+5*3600000).toLocaleDateString('en-GB',{timeZone:'UTC'})+' '+formatTime12hr(new Date(a.at).toISOString()))}${a.by?` by ${_hrmEsc(a.by)}`:''}</span>`));
   return`<div id="ps-applied" style="padding:14px 20px 16px;border-top:1px solid var(--border)">
       <div style="font-size:12px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em;margin-bottom:6px;font-weight:700">APPLIED WHEN PAID</div>
       <div style="font-size:13px;color:var(--text)">${rows.join('')}</div>
@@ -5123,12 +5169,12 @@ function renderPolicyEnginePage(){
   const policyCards=POLICY_DEFS.filter(d=>_polSectionsHtml===null||_HRM_PPE_POLICY_KEYS.indexOf(d.key)<0).map(d=>{
     const v=_policyValue(d.key);
     let input='';
-    if(d.type==='number')input=`<input type="number" id="pol-${d.key}" value="${v}"${d.min!=null?` min="${d.min}"`:''}${d.max!=null?` max="${d.max}"`:''}${d.step!=null?` step="${d.step}"`:''} ${canEdit?'':'disabled'} style="width:80px;padding:6px;text-align:center;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
-    else if(d.type==='time')input=`<input type="time" id="pol-${d.key}" value="${v}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
-    else if(d.type==='date')input=`<input type="date" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600">`;
-    else if(d.type==='select')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600">${d.options.map(o=>`<option value="${o}" ${o===v?'selected':''}>${d.optionLabels&&d.optionLabels[o]?d.optionLabels[o]:o}</option>`).join('')}</select>`;
-    else if(d.type==='toggle')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600;background:${v?'var(--accent-success-soft)':'var(--surface-2)'};color:${v?'var(--accent-success)':'var(--muted)'}"><option value="true" ${v?'selected':''}>ON</option><option value="false" ${!v?'selected':''}>OFF</option></select>`;
-    const saveBtn=canEdit?`<button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.policySave('${d.key}')">Save</button>`:'';
+    if(d.type==='number')input=`<input type="number" id="pol-${d.key}" value="${v}"${d.min!=null?` min="${d.min}"`:''}${d.max!=null?` max="${d.max}"`:''}${d.step!=null?` step="${d.step}"`:''} ${canEdit?'':'disabled'} class="pol-ctl" style="width:80px;text-align:center">`;
+    else if(d.type==='time')input=`<input type="time" id="pol-${d.key}" value="${v}" ${canEdit?'':'disabled'} class="pol-ctl">`;
+    else if(d.type==='date')input=`<input type="date" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" ${canEdit?'':'disabled'} class="pol-ctl">`;
+    else if(d.type==='select')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} class="pol-ctl">${d.options.map(o=>`<option value="${o}" ${o===v?'selected':''}>${d.optionLabels&&d.optionLabels[o]?d.optionLabels[o]:o}</option>`).join('')}</select>`;
+    else if(d.type==='toggle')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} class="pol-ctl" style="background:${v?'var(--accent-success-soft)':'var(--surface-2)'};color:${v?'var(--accent-success)':'var(--muted)'}"><option value="true" ${v?'selected':''}>ON</option><option value="false" ${!v?'selected':''}>OFF</option></select>`;
+    const saveBtn=canEdit?`<button class="btn-outline pol-save" onclick="window.policySave('${d.key}')">Save</button>`:'';
     return`<div class="card" style="padding:14px;margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">
         <div style="min-width:0;flex:1">
