@@ -1,0 +1,12 @@
+import '@fontsource-variable/inter'
+import './styles/tokens.css'
+import './styles/tailwind.css'
+import './styles/shell.css'
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import App from './App.vue'
+import { makeRouter } from './router'
+import { initSession } from './auth/session'
+
+initSession()
+createApp(App).use(createPinia()).use(makeRouter()).mount('#app')

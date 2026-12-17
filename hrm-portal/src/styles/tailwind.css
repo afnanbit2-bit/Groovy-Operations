@@ -1,0 +1,5 @@
+/* Tailwind 3. The shell itself is plain CSS on the mock's tokens (shell.css); Tailwind carries the
+   frappe-ui components. Preflight stays ON (frappe-ui expects it). */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
