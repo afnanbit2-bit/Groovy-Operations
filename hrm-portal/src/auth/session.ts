@@ -85,7 +85,7 @@ function readDevRole(): PortalRole | null {
 function applyDev(role: PortalRole) {
   const names: Record<PortalRole, string> = { owner: 'Dev Owner', manager: 'Dev Manager', worker: 'Dev Worker' }
   Object.assign(state, blank(), {
-    status: 'signedIn', uid: 'dev', email: `dev-${role}@localhost`, username: `dev-${role}`, name: names[role], title: 'Simulated session',
+    status: 'signedIn', uid: `dev-${role}`, email: `dev-${role}@localhost`, username: `dev-${role}`, name: names[role], title: 'Simulated session',
     rawRole: role, role, source: 'dev' as RoleSource, dev: true,
   })
 }
@@ -139,6 +139,9 @@ export function useSession() {
     role: computed(() => state.role),
     rawRole: computed(() => state.rawRole),
     empId: computed(() => state.empId),
+    uid: computed(() => state.uid),
+    username: computed(() => state.username),
+    email: computed(() => state.email),
     name: computed(() => state.name),
     title: computed(() => state.title),
     isQa: computed(() => state.isQa),
