@@ -24,7 +24,10 @@ module.exports=async function(){
   const admin=have('firebase-admin'),esb=have('esbuild');
   s.section('N1 every file parses on Node '+process.version);
   for(const f of files){
-    const r=cp.spawnSync(process.execPath,['--check',path.join(ROOT,f)],{encoding:'utf8'});
+    let file=path.join(ROOT,f);
+    // The edge function is an ES module in a .js file (Deno reads it that way); Node only checks it as .mjs.
+    if(f.includes('edge-functions')){file=path.join(require('os').tmpdir(),'edge-check-'+process.pid+'.mjs');fs.copyFileSync(path.join(ROOT,f),file);}
+    const r=cp.spawnSync(process.execPath,['--check',file],{encoding:'utf8'});
     s.ok(f+' parses',r.status===0,r.status===0?undefined:r.stderr.split('\n')[0]);
   }
   s.section('N2 every CommonJS file loads'+(admin?'':' (firebase-admin is not installed here: files that need it are skipped)'));
