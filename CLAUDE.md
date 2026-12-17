@@ -13,6 +13,31 @@ The main session plans, briefs, reviews what comes back and reports to
 Afnan; the reading, writing, testing and fixing is done by sub agents
 (the Agent tool), each given a complete, standalone brief.
 
+## Session memory rules
+
+### Working notes (the source of truth)
+- Maintain `NOTES.md` in the project root. It is the persistent memory for this task.
+- Update it IMMEDIATELY after any of these: a decision is made, a bug root cause is found, a file/function is created or changed, a constraint or gotcha is discovered, a task is finished.
+- Format: short bullets, no prose. Sections: Goal / Decisions / Files touched / Gotchas / Done / Next.
+- At the start of a session or after a compact, read `NOTES.md` first before doing anything.
+- Never rely on chat history for important facts. If it matters, write it to NOTES.md.
+
+### Context hygiene
+- Don't read whole large files. Use grep/search and read line ranges.
+- Don't paste long tool output back. Summarize it in 1-3 lines.
+- Use subagents for exploration or searching across many files, and return only conclusions.
+- When context passes ~50%, tell the owner and suggest running /compact.
+- When a task is finished and the next one is unrelated, tell the owner to run /clear.
+
+### Compact Instructions
+When compacting, preserve in this order:
+1. The current goal and the exact next step
+2. Decisions made and why (one line each)
+3. File paths and function names changed, with a one-line description of each change
+4. Open bugs, error messages, and failing test names (exact text)
+5. Constraints and user preferences stated in this session
+Drop: raw tool output, file dumps, abandoned approaches, exploration dead ends, and repeated discussion.
+
 ## Ground rule — verify, never guess
 
 **Every factual claim must trace to a tool result, a file, or a command run
