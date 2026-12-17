@@ -42,6 +42,23 @@ async function seedHRMPoliciesIfEmpty(){
   }catch(e){console.warn('seedHRMPolicies failed:',e.message);return false;}
 }
 
+// Who reads EVERY employee record and payslip: owners and managers (the QA harness signs in with role 'owner' and reads everything,
+// read-only). Everyone else is allowed only their OWN record and slips by firestore.rules (17 Dec 2026), and rules are not filters,
+// so for them the whole-collection reads below must be narrowed to their own, or the rules refuse the read outright.
+function _hrmReadsAll(){return !!(session&&(session.role==='owner'||session.role==='manager'));}
+// This person's own employee record(s), in the shape of a snapshot ({docs:[...]}): by id when the session carries an empId (a sign-up
+// account), else by where('username','==',session.u), the same link as allEmployees.find(e=>e.username===session.u).
+async function _hrmReadOwnEmployees(){
+  if(session&&session.empId){
+    try{const sn=await getDoc(doc(db,'employees',String(session.empId)));if(sn.exists())return{docs:[sn]};}catch(e){}
+  }
+  return getDocs(query(collection(db,'employees'),where('username','==',String((session&&session.u)||''))));
+}
+// This person's own payslips: where('employeeId','==',their employee id), which the rules can prove. No id yet -> null (nothing to ask).
+function _hrmOwnSlipsQuery(){
+  const me=(session&&session.employee)||allEmployees.find(e=>e&&((session&&session.empId&&e._id===String(session.empId))||e.username===(session&&session.u)))||null;
+  return me&&me._id?query(collection(db,'payslips'),where('employeeId','==',me._id)):null;
+}
 let hrmEmployeesLoadError=null;   // F4 (Phase D review): why the employees read failed on the last loadHRMData (null = it worked)
 async function loadHRMData(){
   try{
@@ -51,7 +68,7 @@ async function loadHRMData(){
     // A refused read leaves allEmployees as it was and hrmDataLoaded FALSE (never "loaded, and empty"): the failure is recorded, not hidden.
     let empErr=null;
     const[empSnap,polSnap,incSnap]=await Promise.all([
-      getDocs(collection(db,'employees')).catch(e=>{empErr=e||new Error('read failed');return null;}),
+      (_hrmReadsAll()?getDocs(collection(db,'employees')):_hrmReadOwnEmployees()).catch(e=>{empErr=e||new Error('read failed');return null;}),
       getDoc(doc(db,'hrm_policies','main')),
       getDocs(collection(db,'increment_logs')).catch(()=>({docs:[]}))
     ]);
@@ -60,14 +77,16 @@ async function loadHRMData(){
     else if(empErr)console.warn('loadHRMData: employees not read ('+hrmEmployeesLoadError+') - the rest of the HRM data still loads');
     hrmPolicies=polSnap.exists()?polSnap.data():{...HRM_DEFAULT_POLICIES};
     allIncrementLogs=incSnap.docs.map(d=>({...d.data(),_id:d.id}));
-    hrmDataLoaded=!!empSnap;
+    // A WORKER whose own-record read was refused or failed (e.g. a fingerprint sign-in token with no email claim) is still marked loaded: renderMyWork
+    // re-runs loadHRMData whenever a worker's hrmDataLoaded is false, so leaving it false would loop forever. Nothing a worker sees needs more than his own record.
+    hrmDataLoaded=!!empSnap||(!!empErr&&!_hrmReadsAll()&&!!session&&session.role==='worker');
     // Background-load payroll data (used by worker payslip cue + owner Pending Payroll KPI)
     if(typeof loadPayrollData==='function'&&!payrollDataLoaded){loadPayrollData().then(()=>{ if(currentPage==='dashboard'||currentPage==='my-work'||currentPage==='me'){const m=document.getElementById('main-content');if(m&&typeof renderPage==='function')renderPage(currentPage);} });}
     // Background-load Session 4 data (HRM notifications, advances, loans, policy log)
     if(typeof loadHRMSession4Data==='function'&&!hrmS4DataLoaded){loadHRMSession4Data().then(()=>{ if(currentPage==='dashboard'||currentPage==='my-work'||currentPage==='me'){const m=document.getElementById('main-content');if(m&&typeof renderPage==='function')renderPage(currentPage);} });}
     // Attach paygrade/employee record onto session if not yet attached
     if(session&&!session.employee){
-      const me=allEmployees.find(x=>x.username===session.u);
+      const me=allEmployees.find(x=>x.username===session.u)||(session.empId?allEmployees.find(x=>x._id===String(session.empId)):null);
       if(me){session.employee=me;session.paygrade=me.paygrade;session.k40UserId=me.k40UserId||'';}
     }
   }catch(e){console.warn('loadHRMData failed:',e.message);}
@@ -2099,9 +2118,12 @@ let payslipsLoadError=null,payslipsFromCache=false;
 async function loadPayrollData(){
   try{
     let _slipsErr=null;
+    // Owners and managers read every payslip; anyone else only their own (rules), so their read is narrowed to their employee id.
+    const _slipsQ=_hrmReadsAll()?collection(db,'payslips'):_hrmOwnSlipsQuery();
+    if(!_slipsQ)return;   // not an owner/manager and their own record is not loaded yet: nothing to ask, and payrollDataLoaded stays false so the next load asks again
     const[runsSnap,slipsSnap]=await Promise.all([
       getDocs(query(collection(db,'payroll_runs'),orderBy('month','desc'))).catch(()=>({docs:[]})),
-      getDocs(collection(db,'payslips')).catch(e=>{_slipsErr=(e&&e.message)||String(e||'read failed');return{docs:[]};})
+      getDocs(_slipsQ).catch(e=>{_slipsErr=(e&&e.message)||String(e||'read failed');return{docs:[]};})
     ]);
     allPayrollRuns=runsSnap.docs.map(d=>({...d.data(),_id:d.id}));
     allPayslips=slipsSnap.docs.map(d=>({...d.data(),_id:d.id}));

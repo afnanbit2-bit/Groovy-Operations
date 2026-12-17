@@ -161,7 +161,7 @@ service cloud.firestore {
     // payslips (they carry salary, CNIC and bank details). Mirror in
     // js/purchases.js _PBUY_USERS / _PBUY_ERP_USERS (tests/purchases.test.js).
     // The email is read with get() on purpose: this helper is also used NEGATED (employees and
-    // payslips reads are `signedIn() && !isFulfil()`), and a sign-in whose token has no email claim
+    // payslips reads were `signedIn() && !isFulfil()` until 17 Dec 2026), and a sign-in whose token has no email claim
     // (a custom-token / passkey sign-in may) must stay exactly as it was before Phase D -- able to
     // read. userEmail() would be an evaluation error there, and an error under `!` denies.
     function isFulfil() { return signedIn() && request.auth.token.get('email', '') == 'umair@groovy.op'; }
@@ -828,8 +828,23 @@ service cloud.firestore {
         || !(empIsMine(resource.data) || empIsMine(request.resource.data))
         || !request.resource.data.diff(resource.data).affectedKeys().hasAny(empSelfKeys());
     }
+    // READ (17 Dec 2026, Ammar approved): an employee record carries salary, CNIC, phone and bank details, and employee
+    // self sign-up multiplies the signed-in accounts, so the old "any signed-in user" read is closed. Who may read now:
+    //   - QA (isQaRead, unchanged: it still reads everything);
+    //   - owners and managers (isOM(): the same four people who read payroll_runs);
+    //   - a person reading THEIR OWN record, by either link the app has: the record's username is the part of their
+    //     email before the @ (empIsMine, exactly js/hrm.js allEmployees.find(e => e.username === session.u)), or the
+    //     record's id equals the empId claim the sign-up function sets on a new account (Admin SDK only, never the client).
+    // The fulfilment account (Umair) stays refused outright, as since Phase D. RULES ARE NOT FILTERS: a person must ask
+    // for their own record with where('username','==',me) or getDoc(id); a whole-collection read is refused for them.
+    // The empId claim can only be proven on a get by id; a list query cannot (the doc id is not a field). Mirror in
+    // js/hrm.js loadHRMData. tests/rules-emulator-employees.js.
+    function empReadOwn(id) {
+      return signedIn() && !isFulfil()
+        && ( empIsMine(resource.data) || request.auth.token.get('empId', '') == id );
+    }
     match /employees/{doc} {
-      allow read:   if isQaRead() || (signedIn() && !isFulfil());
+      allow read:   if isQaRead() || isOM() || empReadOwn(doc);
       allow create: if isOM()
         && (isOwner() || (!request.resource.data.keys().hasAny(pieceOwnerKeys()) && !empIsMine(request.resource.data)));
       allow update: if isOM()
@@ -845,9 +860,8 @@ service cloud.firestore {
     // grant, matches _canManagePayslips in js/hrm.js): override a value,
     // mark ONE person's slip paid. Deliberately narrower than payroll_runs
     // so Mustafa's new power doesn't extend to running payroll itself.
-    // Note: payslip read is currently open to all signed-in so the worker
-    // dashboard "Last month payslip" cue works. Tighten to per-employee
-    // self-read once we denormalise auth email onto each payslip.
+    // Note: payslip read was open to all signed-in until 17 Dec 2026; it is now
+    // owners, managers and the slip's own person (psReadOwn below).
     match /payroll_runs/{doc} {
       allow read:  if isQaRead() || (isOM());
       allow write: if isOwner();
@@ -901,8 +915,21 @@ service cloud.firestore {
     function pieceAdjOk(d, old) {
       return isOwner() || d.get('pieceAdjustment', null) == old.get('pieceAdjustment', null);
     }
+    // READ (17 Dec 2026, Ammar approved): a payslip is salary data, so the old "any signed-in user" read is closed. Who
+    // may read now: QA (unchanged), owners and managers (isOM(), who read payroll_runs) and the slip's OWN person. A slip
+    // names its person only by employeeId (there is no username on it), so own is proved through the employee record:
+    // the empId claim equals employeeId (sign-up accounts), or that employee record's username is the caller's
+    // (empIsMine, the same link as the employees rule; one get(), only reached when the claim does not match).
+    // The fulfilment account (Umair) stays refused. A slip with no employeeId is readable by owners and managers only.
+    // A person asks for their own slips with where('employeeId','==',myEmployeeId). Mirror in js/hrm.js loadPayrollData.
+    function psReadOwn() {
+      let e = resource.data.get('employeeId', '');
+      return signedIn() && !isFulfil() && e is string && e.size() > 0
+        && ( request.auth.token.get('empId', '') == e
+             || empIsMine(get(/databases/$(database)/documents/employees/$(e)).data) );
+    }
     match /payslips/{doc} {
-      allow read:   if isQaRead() || (signedIn() && !isFulfil());
+      allow read:   if isQaRead() || isOM() || psReadOwn();
       allow create: if (isOwner() || isMustafa())
         && (!psExt(request.resource.data) || (isOwner() && psExtOk(doc)))
         && (isOwner() || request.resource.data.get('pieceAdjustment', null) == null);

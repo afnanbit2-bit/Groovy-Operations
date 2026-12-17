@@ -151,7 +151,8 @@ function _pwkSources(){
   else if(failed===null&&!passes.length)passState='notloaded';
   if(failed&&failed.indexOf('pos')>=0)posState='failed';
   else if(failed===null&&!pos.length)posState='notloaded';
-  const empsLoaded=typeof hrmDataLoaded!=='undefined'&&!!hrmDataLoaded&&typeof allEmployees!=='undefined'&&Array.isArray(allEmployees);
+  // Only owners and managers load the whole employee list (firestore.rules, 17 Dec 2026); for anyone else allEmployees is just their own record, which would link almost no master and wrongly say so.
+  const empsLoaded=typeof hrmDataLoaded!=='undefined'&&!!hrmDataLoaded&&typeof allEmployees!=='undefined'&&Array.isArray(allEmployees)&&_pwkCanEditPass();
   return{passes,pos,passState,posState,emps:empsLoaded?allEmployees:null};
 }
 function _pwkCanView(){return typeof session!=='undefined'&&!!session&&typeof session.u==='string'&&session.u!=='';}

@@ -781,10 +781,16 @@ against the last republish recorded here rather than assuming either way.**
 client queries with no `match` block at all) but it cannot know what the
 Console currently holds; only the human can confirm that.
 
-**Known gap, not yet closed:** `payslips` reads are `if signedIn()` — any
-logged-in user, not just the employee it belongs to, can read any payslip.
-The rules file's own comment flags this: tightening to per-employee
-self-read needs the auth email denormalised onto each payslip doc first
-(no `employeeId` → `session.email` link exists yet to check against).
-Employee-record writes and payroll processing are already owner/manager
-gated; this is the one remaining read-scope hole.
+**Closed in the repo 17 Dec 2026 (Ammar approved), NOT yet republished:** `employees` and
+`payslips` reads were `signedIn() && !isFulfil()`. They are now owners and managers
+(`isOM()`, the same four people who read `payroll_runs`), QA (unchanged), and a person's
+OWN record or slips: an employee doc is theirs when its `username` is their email local
+part (`empIsMine`) or its id equals the `empId` claim a sign-up account carries; a payslip
+is theirs when its `employeeId` equals that claim or that employee doc's username is
+theirs (`psReadOwn`, one `get()`). Umair (fulfilment) stays refused. The client asks for
+its own rows only (`_hrmReadsAll`, `_hrmReadOwnEmployees`, `_hrmOwnSlipsQuery` in
+js/hrm.js; rules are not filters). **Publish order: deploy the client first, wait for the
+service worker to roll over, THEN republish the rules**; the other order makes every
+non-owner's whole-collection read fail. `tests/rules-emulator-employees.js` runs it.
+Open: a fingerprint (passkey) sign-in token probably has no email claim, so such a person
+cannot prove "own" by username (hypothesis, unverified).
