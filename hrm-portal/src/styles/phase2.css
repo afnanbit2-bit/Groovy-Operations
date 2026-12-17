@@ -94,6 +94,7 @@ button.sb-cell{cursor:pointer}button.sb-cell:hover span{filter:brightness(.93)}
 .sb-hol{display:grid;grid-template-columns:minmax(0,1.3fr) 150px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)}
 .phone .sb-hol{grid-template-columns:1fr 1fr}.phone .sb-hol>*:first-child{grid-column:1/-1}
 .sb-hol .inp{width:100%;height:32px}
+@media (max-width:759px){.sb-hol{grid-template-columns:1fr 1fr}.sb-hol>*:first-child,.sb-hol>.hol-info{grid-column:1/-1}}
 .sb-hd{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;border:0;background:none;color:inherit;cursor:pointer;text-align:left;font-size:13px;padding:6px 0}
 .phone .sb-deptsel{flex:1 1 100%}
 .sb-hd:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
@@ -332,3 +333,15 @@ button.sb-cell{cursor:pointer}button.sb-cell:hover span{filter:brightness(.93)}
 .sa-wgrid{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}.phone .sa-wgrid{grid-template-columns:1fr}
 .sa-bd{font-size:12.5px;color:var(--text2);line-height:1.5;margin-top:4px}
 .sa-row2{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+/* ---- Phase 4: Holidays (mock `holidays`: .sb-hol rows above; the source/moon column and the month grid are the only additions) ---- */
+.hol-info{display:flex;flex-direction:column;gap:4px;align-items:flex-start;min-width:0}
+.hol-b{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+.hol-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.hol-h{font-size:12px;color:var(--muted);font-weight:500;padding:2px 4px}
+.hol-c{min-height:64px;border:1px solid var(--border);border-radius:8px;padding:4px 6px;display:flex;flex-direction:column;gap:2px;min-width:0;background:var(--surface);font-size:12.5px}
+.hol-c.blank{border-color:transparent;background:none}
+.hol-c.sun{background:var(--side);color:var(--muted)}
+.hol-c.hol{background:var(--b-bg);color:var(--b-fg);border-color:transparent}
+.hol-c.today{outline:2px solid var(--focus);outline-offset:-2px}
+.hol-c small{font-size:11px;line-height:1.2;overflow-wrap:anywhere}
+@media (max-width:759px){.hol-c{min-height:52px;padding:3px 4px}.hol-c small{font-size:10px}}

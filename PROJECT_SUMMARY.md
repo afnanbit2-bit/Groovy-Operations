@@ -286,3 +286,48 @@ The decided rules and the code differ in 13 places (approvers include Ammar; ove
 - Report figures are checked against the ported maths and the original `_computeAttendanceRange`, but no report was compared with the same report in GRVY Ops on real data.
 - Visual match was reviewed from screenshots against the mock (the Reports screens against `portal-mock/screens-c.js`, which is newer than the old `shots-c` pictures); pixel parity was not measured.
 - Reading 22+ days of the feed for a month report means one RTDB read per day (cached for the session); a slow connection makes a report slow to open.
+
+
+# Phase 4 summary (Holidays)
+
+Branch `claude/project-thread-jz73bd`, draft PR #118 (same PR as Phases 0 to 3; no new PR). Nothing here is merged, published or switched on. Details: DECISIONS.md "Phase 4" (P4-1..15, write path M, gotchas N).
+
+## What is wired (works today against the data and rules that exist)
+
+- Holidays screen (nav `holidays`, visible to all three roles): year tabs with counts, List and Calendar (Monday-first month grid, Sundays marked), the table with Date, Day, Holiday, Type (Fixed date / Moon sighting), Source and When, the line "Mon-Sat week, Sunday off. Leave and attendance skip these days.", the mock's footer note, and the licence footer (ISC code, CC BY-SA 4.0 data).
+- The list IS `hrm_policies/main.holidays` as the main app stores it (`[{date, name}]`), read through the same reader (`shiftPolicy`) the leave and attendance maths use. No new collection, no shape change, no second list.
+- Owner draft flow (works against the dev data; saving is behind the switch below): "Suggest holidays for {year}" from `date-holidays` 4.0.1 (Pakistan, English names, loaded only when pressed), the draft card of the mock, Add holiday, Remove, moon-dependent days flagged "Date depends on moon sighting: HR confirms" with Confirm / -1 day / +1 day, Save disabled until every moon date is confirmed.
+- Home: the owner's Quickies gain "Open holidays" (the mock has it). Manager and worker see the list read-only (no edit controls anywhere).
+
+## What is built but behind a flag (OFF in a real build, ON in the localhost simulation)
+
+- `VITE_HOLIDAYS_WRITE=live`: Save holidays (patch `hrm_policies/main`, add `policy_change_log`, add `hrm_notifications`), owners only (Afnan, Ammar), reason required. The existing rule already allows exactly this for owners; no rule change.
+
+## What is stubbed or open
+
+- A WORKER in a real build sees "This login cannot read the holiday list": `hrm_policies` is read by owner and manager only (it also holds salary bands). Showing holidays to workers needs a rules decision (DECISIONS.md P4-6). Not built, not guessed.
+- Managers cannot edit (the rules say owners only), although the brief said owner/manager (P4-5).
+- Source badge is derived, not stored (P4-9). Eid is one day from the package; day two, Chaand Raat and extra days are added by hand. The mock's "Fill expected dates" is not built.
+
+## Tests (Node 20.20.2)
+
+- Vitest: 27 files, 2,636 tests, all pass (Phase 3: 23 files, 2,579). 57 new: `holidays.parity` (22: the ORIGINAL `hshiftValidateHolidays` / summary / day words on 18 inputs, and the list the portal writes read back by the original `hshiftPolicy`, `hshiftHolidayOf` and `hleaveCountDays`), `holidays.logic` (14: the real package for 2026 and 2027: 5 Feb, 23 Mar, 1 May, 28 May, 14 Aug, 9 Nov, 25 Dec fixed and not flagged; Eid al-Fitr, Eid al-Adha, Ashura, Mawlid flagged and unconfirmed; the 14 Aug 2027 clash; confirm and shift; save plan), `holidays.stores` (10: flag off writes nothing, flag on writes exactly three documents in the main app order, manager and worker refused, one shared list for leave and attendance, worker read denied, the gate), `holidays.screens` (11: three roles, no edit controls for manager and worker, calendar, suggest-confirm-save, Home). `vue-tsc --noEmit` clean; `npm run build` clean (the only warning is the old chunk-size note).
+- Playwright on the built portal (`?devrole=` and `?devholidays=1`): 24 page runs (owner, manager, worker list x 1280 and 360 x dark and light; worker calendar; owner draft; owner confirmed and saved): no console error, no page error, no failed request, no horizontal overflow. Screenshots were read against the mock (`/tmp/shots4/`, not kept in the repo).
+- Repo suites: `invariants` (806), `hrm-portal-wiring` (44) and `netlify-node20` (52) pass. The full 25 minute suite was NOT run: nothing outside `hrm-portal/` changed except these three docs, so the 15 known main failures are untouched.
+
+## What Ammar runs, in order (nothing below was run by me)
+
+1. Review DECISIONS.md P4-5 (owners only), P4-6 (worker read) and P4-9 (source not stored). Decide P4-6.
+2. Install: `cd hrm-portal && npm ci` (the lock file gained `date-holidays` and its four dependencies). Netlify's build command already runs `npm ci`.
+3. Check rules first, in the Console (Firestore Database, Rules): `hrm_policies` update must be `isOwner()` and `policy_change_log` write `isOwner()`, as in the repo `firestore.rules`. If the Console differs, paste the COMPLETE repo `firestore.rules` and Publish (rollback: Rules history).
+4. Turn saving on: Netlify, Site configuration, Environment variables, add `VITE_HOLIDAYS_WRITE=live`, Deploys, Trigger deploy. Local check first: `cd hrm-portal && VITE_HOLIDAYS_WRITE=live npm run build && node scripts/serve.mjs 4173`. Rollback: delete the variable, redeploy.
+5. Before the first real save: Shift Timings must be switched ON in GRVY Ops, Policy Engine (holidays only count while shift templates are in force). Then sign in as Afnan, open Holidays, press "Suggest holidays for 2027", confirm or shift each moon date against the announcement, add Eid day two and Chaand Raat by hand, Save with a reason. Check in GRVY Ops, Policy Engine that the list shows the same days and that Attendance shows "Public holiday" on one of them.
+6. Optional: when Eid is announced, change the date the same way (Holidays, Add holiday or edit the date, Save). Every save notifies all employees and is kept in the policy log.
+
+## Risks and unverified
+
+- Nothing was run against live Firestore. The write uses the same documents as the main app, against FakeAdapter only; the Console publish state of the rules is unverified.
+- The package's dates are estimates and its data is third-party (Urdu Wikipedia, CC BY-SA); every moon date and the fixed dates should be checked by HR once. Fixed dates in the 2026 and 2027 output match the national calendar I know (5 Feb, 23 Mar, 1 May, 28 May, 14 Aug, 9 Nov, 25 Dec), which is memory, not a checked source. Pakistan's government can add or move holidays by notification; the package cannot know.
+- The licence reading (ShareAlike limited to the data set) is mine, not a legal opinion.
+- The gate accepts either of two switches for `hrm_policies` (P4-4): with only the holidays switch on, the gate alone would not stop a shift-timings save; the Shift Timings store and screen still refuse it.
+- Visual match was reviewed from screenshots against the mock's code and screen, not pixel-measured.

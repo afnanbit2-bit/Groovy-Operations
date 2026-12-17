@@ -124,3 +124,24 @@
 - Vitest, typecheck, build under Node 20; Playwright on the built portal; repo checks. Numbers in PROJECT_SUMMARY.md "Phase 3".
 ### Next
 - Ammar: steps in PROJECT_SUMMARY.md Phase 3 "What Ammar runs". Then Phase 4 (Holidays and calendar).
+
+
+## Phase 4 (HRM portal, branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Holidays screen in `hrm-portal/`: suggest (date-holidays), moon-day confirm/shift, owner save behind a flag, read for all. No main-app, rules, payroll, sync edits; nothing published.
+### Decisions
+- Details: DECISIONS.md "Phase 4" (P4-1..15), write path M, gotchas N.
+- Stored shape unchanged: `hrm_policies/main.holidays = [{date,name}]` (js/hrm-shifts.js). One list; leave + attendance read it already.
+- New switch `VITE_HOLIDAYS_WRITE=live` (OFF in a real build). Gate accepts either shift or holidays switch for hrm_policies/policy_change_log (`also`).
+- Owners only write (rules isOwner); managers read. Worker real read refused by rules (hrm_policies isOM): NeedsRules state; open question P4-6.
+- `date-holidays` 4.0.1 pinned, lazy chunk, `languages:['en']`. Licences in `hrm-portal/THIRD_PARTY.md` + screen footer.
+### Files touched
+- `hrm-portal/src/{logic/holidays,stores/holidays,views/Holidays,data/{gate,registry,devFixtures,provider},config/flags,router,views/Home,styles/phase2}`, `package.json`/lock, `THIRD_PARTY.md`, `README.md`, tests `holidays.{parity,logic,stores,screens}`.
+- Not touched: `firestore.rules`, `sw.js`, `js/*`, `attendance-sync/`, payroll.
+### Gotchas
+- Package gives Urdu names unless `languages:['en']`; `date` is a local string; 2027 Mawlid and Independence Day both 14 Aug (save check names the clash; HR shifts one).
+- Screen tests use the real clock for year tabs.
+### Done
+- Vitest 2,636, typecheck, build Node 20; Playwright 24 runs; repo checks invariants/hrm-portal-wiring/netlify-node20.
+### Next
+- Ammar: steps in PROJECT_SUMMARY.md Phase 4 "What Ammar runs". Decide worker read (P4-6). Then Phase 5.

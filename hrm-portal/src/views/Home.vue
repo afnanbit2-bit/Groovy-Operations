@@ -109,7 +109,7 @@ const todays = computed(() => a.anniversaries.filter((b) => b.iso === a.today))
 const feed = computed(() => a.active.slice(0, 3))
 const quick = computed(() =>
   staff.value
-    ? [{ to: '/att-requests', ico: 'uchk', t: 'Attendance requests' }, { to: '/leave', ico: 'calx', t: 'Leave approvals' }, { to: '/announcements', ico: 'bell', t: 'Post an announcement' }, { to: '/payslips', ico: 'file', t: 'My payslips' }]
+    ? [{ to: '/att-requests', ico: 'uchk', t: 'Attendance requests' }, { to: '/leave', ico: 'calx', t: 'Leave approvals' }, { to: '/announcements', ico: 'bell', t: 'Post an announcement' }, { to: '/payslips', ico: 'file', t: 'My payslips' }, ...(role.value === 'owner' ? [{ to: '/holidays', ico: 'cal', t: 'Open holidays' }] : [])]
     : [{ to: '/leave-self', ico: 'calx', t: 'Ask for leave' }, { to: '/att-requests', ico: 'uchk', t: 'Attendance request' }, { to: '/advances', ico: 'coins', t: 'Ask for an advance' }, { to: '/payslips', ico: 'file', t: 'My payslips' }],
 )
 async function gotIt(id?: string) {

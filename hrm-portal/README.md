@@ -158,3 +158,8 @@ is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file,
 - Attendance is read from the Realtime Database through `src/data/attendanceSource.ts`, which has no write method (a test asserts it). `?devfloor=1` (localhost simulation only) adds fifteen shop-floor people and a fake K40 feed so these screens have something to show.
 - Three more build-time switches, all OFF in a real build: `VITE_SHIFT_SETTINGS_WRITE=live` (Shift Timings save), `VITE_OVERTIME_WRITE=live` (Approve / Reject overtime), `VITE_CORRECTIONS_WRITE=live` (correct a day, excuse a day, and approving an attendance request makes the correction). Reads are always on. See DECISIONS.md "Phase 3".
 - Reports compute in the browser from what the login may read; favourites, recent reports and saved views live in this browser's localStorage only. Charts are in-house SVG (`src/logic/charts.ts`).
+
+## Phase 4 notes
+
+- Holidays screen (all roles read; owners edit). The list is `hrm_policies/main.holidays` (`[{date, name}]`, the main app's own field), so the leave and attendance maths already use it. "Suggest holidays for {year}" uses `date-holidays` 4.0.1 (Pakistan), loaded on demand; Eid, Ashura and Mawlid are flagged and HR confirms or shifts them by a day before the save is allowed. Licences: `THIRD_PARTY.md`.
+- One more build-time switch, OFF in a real build: `VITE_HOLIDAYS_WRITE=live` (Save holidays: policy patch, policy log, notification; owners Afnan and Ammar). Reads are always on. A worker's read is refused by today's rules (`hrm_policies` is owner/manager read), so a real worker session shows the "needs rules" state. `?devholidays=1` (localhost simulation) seeds a saved 2026 list. See DECISIONS.md "Phase 4".

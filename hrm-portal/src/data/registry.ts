@@ -43,7 +43,7 @@ export interface DoctypeDef {
   create?: { keys: string[]; ownerField?: string; ownerUsername?: string; requestedBy?: string; initial?: Record<string, unknown>; staffOnly?: boolean }
   /** Whole-document `set` by an owner/manager (a decision builds the full document the rules judge). Workers never. */
   staffSet?: boolean
-  /** Fields (stored names) an owner/manager may patch with `updateStaff` (hrm_policies/main: only the shift settings and their stamp). */
+  /** Fields (stored names) an owner/manager may patch with `updateStaff` (hrm_policies/main: only the shift settings, the holidays and their stamp). */
   staffUpdate?: string[]
   /** Owner/manager may append a document with an auto id (`addStaff`): the change log. */
   staffAdd?: boolean
@@ -259,7 +259,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
         ].map((k) => [k, k]),
       ),
     },
-    staffUpdate: ['shiftTemplates', 'lastUpdatedBy', 'lastUpdatedAt'],
+    staffUpdate: ['shiftTemplates', 'holidays', 'lastUpdatedBy', 'lastUpdatedAt'],
   },
   // Phase 3 (all four: owner/manager read only; the portal writes them exactly as the main app does, behind the write flags in config/flags.ts).
   // attendance_corrections/{empId}_{date}: js/hrm-corrections.js. Rules: read isOM, create/update afnan/ammar/mustafa, never delete.

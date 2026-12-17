@@ -33,16 +33,19 @@ export const DEV_SIGNUP_KEY = 'hrm-portal-devsignup'
 // gate (data/gate.ts) AND by the screens, which say so instead of offering the button.
 //   shiftSettingsWrite  VITE_SHIFT_SETTINGS_WRITE=live   Shift Timings Save: writes hrm_policies/main (shiftTemplates) + policy_change_log + hrm_notifications,
 //                                                       exactly what the main app's _persistPolicyChange writes. Owners afnan/ammar only (firestore.rules isOwner).
+//   holidaysWrite       VITE_HOLIDAYS_WRITE=live         Holidays Confirm and save (Phase 4): writes hrm_policies/main.holidays + policy_change_log + hrm_notifications, exactly what the
+//                                                       main app's hshiftSaveHolidays / _persistPolicyChange writes. Owners afnan/ammar only (firestore.rules isOwner).
 //   overtimeWrite       VITE_OVERTIME_WRITE=live         Overtime Approve / Reject: writes overtime_approvals/{emp}_{date} as hovtDecideDay does (afnan/ammar/mustafa).
 //   correctionsWrite    VITE_CORRECTIONS_WRITE=live      Attendance correction (Attendance "Corrections", Attendance requests Approve): writes attendance_corrections as
 //                                                       hcorrSave does, and attendance_excuses (excuse buttons). afnan/ammar/mustafa.
-export type FeatureKey = 'selfService' | 'kiosk' | 'announcements' | 'shiftSettingsWrite' | 'overtimeWrite' | 'correctionsWrite'
+export type FeatureKey = 'selfService' | 'kiosk' | 'announcements' | 'shiftSettingsWrite' | 'holidaysWrite' | 'overtimeWrite' | 'correctionsWrite'
 
 const ENV_NAME: Record<FeatureKey, string> = {
   selfService: 'VITE_SELF_SERVICE',
   kiosk: 'VITE_KIOSK_REQUESTS',
   announcements: 'VITE_ANNOUNCEMENTS',
   shiftSettingsWrite: 'VITE_SHIFT_SETTINGS_WRITE',
+  holidaysWrite: 'VITE_HOLIDAYS_WRITE',
   overtimeWrite: 'VITE_OVERTIME_WRITE',
   correctionsWrite: 'VITE_CORRECTIONS_WRITE',
 }

@@ -6,6 +6,8 @@ import { DeniedError, type DataAdapter, type QueryOpts, type RawDoc, type Where 
 
 interface Gate {
   feature: FeatureKey
+  /** Other switches that also open this collection (hrm_policies holds both the shift timings and the holidays). The screen of each feature still checks its own switch. */
+  also?: FeatureKey[]
   /** 'all' = every operation; 'worker-write' = only writes by a worker; 'worker' = every operation by a worker; 'write' = every WRITE by anyone (reads stay allowed). */
   scope: 'all' | 'worker' | 'worker-write' | 'write'
 }
@@ -17,8 +19,8 @@ export const GATED: Record<string, Gate> = {
   leave_requests: { feature: 'selfService', scope: 'worker-write' },
   advance_requests: { feature: 'selfService', scope: 'worker' },
   // Phase 3: reads allowed, writes only with the flag on
-  hrm_policies: { feature: 'shiftSettingsWrite', scope: 'write' },
-  policy_change_log: { feature: 'shiftSettingsWrite', scope: 'write' },
+  hrm_policies: { feature: 'shiftSettingsWrite', also: ['holidaysWrite'], scope: 'write' },
+  policy_change_log: { feature: 'shiftSettingsWrite', also: ['holidaysWrite'], scope: 'write' },
   overtime_approvals: { feature: 'overtimeWrite', scope: 'write' },
   attendance_corrections: { feature: 'correctionsWrite', scope: 'write' },
   attendance_excuses: { feature: 'correctionsWrite', scope: 'write' },
@@ -34,7 +36,7 @@ export class FeatureOffError extends DeniedError {
 export function gateAdapter(inner: DataAdapter, actorRole: () => 'owner' | 'manager' | 'worker', on: (k: FeatureKey) => boolean = (k) => featureOn(k, { dev: false })): DataAdapter {
   function check(collection: string, write: boolean) {
     const g = GATED[collection]
-    if (!g || on(g.feature)) return
+    if (!g || on(g.feature) || (g.also ?? []).some(on)) return
     const worker = actorRole() === 'worker'
     if (g.scope === 'all' || (g.scope === 'worker' && worker) || (g.scope === 'worker-write' && worker && write) || (g.scope === 'write' && write)) throw new FeatureOffError(g.feature, collection)
   }

@@ -51,6 +51,26 @@ export function devFloor(): boolean {
     return false
   }
 }
+/** `?devholidays=1` (localhost simulation only) seeds a saved 2026 list in the shape the main app stores: [{date, name}], the mock's own list. */
+export function devHolidays(): boolean {
+  try {
+    return new URLSearchParams(location.search).get('devholidays') === '1' || sessionStorage.getItem('hrm-portal-devholidays') === '1'
+  } catch {
+    return false
+  }
+}
+export function rememberDevHolidays() {
+  try {
+    if (new URLSearchParams(location.search).get('devholidays') === '1') sessionStorage.setItem('hrm-portal-devholidays', '1')
+  } catch {
+    /* ignore */
+  }
+}
+export const DEV_HOLIDAYS = [
+  { date: '2026-02-05', name: 'Kashmir Solidarity Day' }, { date: '2026-03-21', name: 'Eid al-Fitr' }, { date: '2026-03-23', name: 'Pakistan Day' },
+  { date: '2026-05-01', name: 'Labour Day' }, { date: '2026-05-28', name: 'Eid al-Adha' }, { date: '2026-06-26', name: 'Ashura' },
+  { date: '2026-08-14', name: 'Independence Day' }, { date: '2026-08-26', name: 'Mawlid (Eid Milad un Nabi)' }, { date: '2026-11-09', name: 'Iqbal Day' }, { date: '2026-12-25', name: 'Quaid-e-Azam Day' },
+]
 export function rememberDevFloor() {
   try {
     if (new URLSearchParams(location.search).get('devfloor') === '1') sessionStorage.setItem('hrm-portal-devfloor', '1')
@@ -59,7 +79,7 @@ export function rememberDevFloor() {
   }
 }
 
-export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean } = {}): FakeAdapter {
+export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; holidays?: boolean } = {}): FakeAdapter {
   const hier = opts.hierarchy !== false
   const employees: Record<string, Record<string, unknown>> = {}
   const profiles: Record<string, Record<string, unknown>> = {}
@@ -76,7 +96,9 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean }
   if (opts.floor)
     for (const f of FLOOR)
       employees[f.id] = { name: f.name, username: f.name.toLowerCase().replace(/\s+/g, '.'), designation: f.dept + ' operator', department: f.dept, joinDate: f.join || '2024-02-01', k40UserId: f.k40, paygrade: f.grade, status: 'active', basicSalary: f.basic, advanceBalance: f.id === 'EMP-0103' ? 5000 : 0, loanMonthlyDeduction: 0, ...(f.pay ? { payType: f.pay } : {}) }
-  return new FakeAdapter({ employees, user_profiles: profiles, ...phase2Fixtures(), ...phase3Fixtures(!!opts.floor) })
+  const fx = phase3Fixtures(!!opts.floor)
+  if (opts.holidays) (fx.hrm_policies.main as Record<string, unknown>).holidays = DEV_HOLIDAYS.map((h) => ({ ...h }))
+  return new FakeAdapter({ employees, user_profiles: profiles, ...phase2Fixtures(), ...fx })
 }
 
 /** Phase 3: shift templates + overtime switched on, one correction, one excuse, one approved overtime day. Relative to today. */
