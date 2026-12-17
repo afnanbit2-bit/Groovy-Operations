@@ -174,7 +174,7 @@ function page(user,o){
   return{a,dom,calls,ctx:a.ctx,host:()=>a.ctx.document.getElementById('main-content')};
 }
 const AF={uid:'u1',u:'afnan',name:'Afnan',role:'owner'},AR={uid:'u3',u:'arfat',name:'Arfat',role:'manager'};
-(async()=>{
+module.exports=async function(){
   s.section('loader and panel');
   let p=page(AF);
   let st=await p.ctx.qcdcLoad();
@@ -230,6 +230,5 @@ const AF={uid:'u1',u:'afnan',name:'Afnan',role:'owner'},AR={uid:'u3',u:'arfat',n
   s.ok('the css block exists and uses no literal colour',(()=>{const m=/\/\* qc-datacheck START[\s\S]*?qc-datacheck END \*\//.exec(read('css/main.css'));return !!m&&!/#[0-9a-fA-F]{3,6}\b|rgb\(/.test(m[0]);})());
   const hooked=qd.replace(/  if\(typeof qcdcHeaderButton[^\n]*\n/,'');
   s.ok('hook removal is detectable (header line gone)',hooked!==qd);
-  console.log('\n'+s.name+': '+s.pass+' passed, '+s.fail+' failed');
-  if(s.fail){s.failures.forEach(f=>console.log('  FAIL '+f));process.exitCode=1;}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+  return s;
+};
