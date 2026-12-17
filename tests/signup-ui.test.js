@@ -90,7 +90,8 @@ module.exports = async function () {
     d = mk(); c = boot(d); await c.refresh(async (u, o) => { asked = u + ' ' + JSON.stringify(o); return { status: 200, json: async () => ({ open: false }) }; });
     s.ok('it asks the public status function with no body or credentials', asked.indexOf('/.netlify/functions/signup-status') === 0 && !/body|Authorization|credentials/.test(asked));
     s.ok('the note copy is calm', html0.split('Sign-up is not open yet. Ask HR.').length === 3);
-    s.ok('auth.js asks the status function once at load and honours #signup and #activate', /authSignupRefresh\(fetch\.bind\(window\)\)/.test(src) && /h==='#signup'\|\|h==='#activate'/.test(src));
+    const shs = read('js/shared.js');
+    s.ok('auth.js asks the status function when the login screen is shown (not at load) and honours #signup and #activate', /authSignupRefresh\(fetch\.bind\(window\)\)/.test(src) && !/^\s*authSignupRefresh\(fetch\.bind\(window\)\);\s*$/m.test(src) && /function authSignupOnLoginShown/.test(src) && shs.split("style.display='flex';if(typeof authSignupOnLoginShown==='function')authSignupOnLoginShown();").length === 3 && /h==='#signup'\|\|h==='#activate'/.test(src));
     s.ok('hidden links are not overridden by the link style', /#scr-login \.au-lnk\[hidden\]/.test(read('css/main.css')));
     s.ok('no em or en dash in the added copy', !/[\u2013\u2014]/.test(html0.slice(html0.indexOf('id="au-su-closed"'), html0.indexOf('id="au-su-closed"') + 400)));
   }

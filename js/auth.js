@@ -1092,6 +1092,14 @@ function authSignupPaint(){
 }
 async function authSignupRefresh(fetchFn){_authSignupOpen=await authSignupFetchOpen(fetchFn);authSignupPaint();return _authSignupOpen;}
 // AUTH-GATE END
+// Called by the auth-state handler (shared.js) each time the login screen is actually shown, never at script load and never
+// for a restored session. One request in flight at a time, so one display costs one request.
+let _authSignupAsking=false;
+function authSignupOnLoginShown(){
+  if(_authSignupAsking||typeof fetch!=='function')return;
+  _authSignupAsking=true;
+  authSignupRefresh(fetch.bind(window)).catch(()=>{}).then(()=>{_authSignupAsking=false;});
+}
 function _authReduced(){try{return!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch(_){return false;}}
 function _authHint(id,text){
   const h=_authEl(id);if(!h)return;
@@ -1815,9 +1823,9 @@ async function _lockMaybeOffer(force){
 // STORE — RENDER FUNCTIONS
 // ══════════════════════════════════════════
 
-// Sign-up switch: ask the server once at load; a direct #signup / #activate lands on the "not open yet" note until it says open.
+// Sign-up switch: a direct #signup / #activate lands on the "not open yet" note; the status request itself is made by
+// authSignupOnLoginShown() when the login screen is displayed (not at load).
 (function(){
-  if(typeof document==='undefined'||typeof fetch!=='function')return;
+  if(typeof document==='undefined')return;
   try{const h=String(location.hash||'');if(h==='#signup'||h==='#activate')window.authShowScreen(h.slice(1));}catch(_){}
-  authSignupRefresh(fetch.bind(window));
 })();
