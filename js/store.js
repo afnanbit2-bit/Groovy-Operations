@@ -791,6 +791,50 @@ function renderPoIssueBody(po,tpl){
   }
   bodyEl.innerHTML=rows+`<button class="btn-primary" style="margin-top:10px" onclick="window.submitPoIssue()">Confirm issue for ${po.id}</button>`;
 }
+// ── PO trim issue: take `qty` out of a SIZED item (fix, Dec 2026) ──
+// The PO trim paths (submitPoIssue, submitPoBatchIssue) used to give every
+// size Math.floor(qty/sizeCount), clamped at 0, so NL4 x 400 over 4 sizes
+// took 100 off S and nothing off the empty sizes: 100 out of 400. The manual
+// issue screen (submitIssueManual) deducts exactly what is entered per size,
+// never below 0. A template carries only a TOTAL per piece, so the split
+// across sizes follows the PO's own size run (cutQty, else sizes) where its
+// keys match the item's, and whatever a size cannot give (no stock, no
+// matching key, rounding) is taken from the sizes holding the most stock.
+// The total deducted is `qty`, or all the stock there is when that is less.
+// Pure: no I/O. Returns {sizes, deducted, entries:[{size,qty}]}.
+function _trimSizeDeduction(item,qty,po){
+  const R=v=>Math.round(v*1e6)/1e6;
+  const keys=Object.keys(item&&item.sizes||{});
+  const avail={};keys.forEach(k=>{const v=parseFloat(item.sizes[k]);avail[k]=v>0?v:0;});
+  const total=R(keys.reduce((s,k)=>s+avail[k],0));
+  const want=R(Math.max(0,parseFloat(qty)||0));
+  const target=Math.min(want,total);
+  const take={};keys.forEach(k=>{take[k]=0;});
+  const run=po&&((po.cutQty&&Object.values(po.cutQty).some(v=>parseFloat(v)>0))?po.cutQty:po.sizes)||null;
+  const w={};let wSum=0;
+  keys.forEach(k=>{const v=run?parseFloat(run[k]):0;w[k]=v>0?v:0;wSum+=w[k];});
+  const whole=Number.isInteger(want)&&keys.every(k=>Number.isInteger(avail[k]));
+  if(wSum>0&&target>0){
+    keys.forEach(k=>{
+      if(!w[k])return;
+      const raw=target*w[k]/wSum;
+      take[k]=Math.min(avail[k],whole?Math.floor(raw):R(raw));
+    });
+  }
+  let left=R(target-keys.reduce((s,k)=>s+take[k],0));
+  if(left>0){
+    const order=keys.slice().sort((a,b)=>(avail[b]-take[b])-(avail[a]-take[a])||(w[b]-w[a]));
+    for(const k of order){
+      if(left<=0)break;
+      const g=Math.min(avail[k]-take[k],left);
+      if(g>0){take[k]=R(take[k]+g);left=R(left-g);}
+    }
+  }
+  const sizes={...(item&&item.sizes||{})};
+  const entries=[];
+  keys.forEach(k=>{if(take[k]>0){sizes[k]=R(avail[k]-take[k]);entries.push({size:k,qty:take[k]});}});
+  return{sizes,deducted:R(entries.reduce((s,e)=>s+e.qty,0)),entries};
+}
 async function submitPoIssue(){
   if(!_poIssueData){showToast('No PO loaded.',true);return;}
   const{po,tpl}=_poIssueData;const qty=parseInt(po.qty)||1;
@@ -802,10 +846,7 @@ async function submitPoIssue(){
       const needed=Math.ceil((req.qtyPerPiece||req.qtyPerUnit||1)*qty);
       const updated={...item};
       if(item.sizeSpecific){
-        const szKeys=Object.keys(item.sizes||{});const perSz=Math.floor(needed/szKeys.length);
-        const newSizes={...item.sizes};
-        for(const sz of szKeys)newSizes[sz]=Math.max(0,(parseInt(newSizes[sz])||0)-perSz);
-        updated.sizes=newSizes;
+        updated.sizes=_trimSizeDeduction(item,needed,po).sizes;
       }else{updated.balance=Math.max(0,(parseInt(item.balance)||0)-needed);}
       await fsSet('store_items',item.code,updated);
       await fsAdd('store_transactions',{type:'issued',itemCode:item.code,itemName:item.name,issuedTo:'Production',purpose:`PO ${po.id}`,date:todayStr(),by:session.name,ts:Date.now(),qty:needed,unit:item.unit,poId:po.id});
@@ -1928,9 +1969,7 @@ window.submitPoBatchIssue=async function(reqId){
       }
       const updated={...item};
       if(item.sizeSpecific){
-        const ns={...item.sizes};const keys=Object.keys(ns);const per=Math.floor(qty/keys.length);
-        keys.forEach(sz=>{ns[sz]=Math.max(0,(parseInt(ns[sz])||0)-per);});
-        updated.sizes=ns;
+        updated.sizes=_trimSizeDeduction(item,qty,allActivePOs.find(p=>p.id===req.poId)).sizes;
       }else{updated.balance=Math.max(0,(parseInt(item.balance)||0)-qty);}
       await fsSet('store_items',item.code,updated);
       await fsAdd('store_transactions',{type:'issued',itemCode:item.code,itemName:item.name,issuedTo:'PO: '+req.poId,purpose:'PO trim issue',date:todayStr(),by:session.name,ts:Date.now(),qty,unit:item.unit||'pcs',poRef:req.poId});
