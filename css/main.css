@@ -7279,6 +7279,14 @@ textarea.qcd-in{min-height:84px;resize:vertical}
   .qcd-dlg{max-width:none;border-radius:16px 16px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
   .qcd-closebtn{min-height:48px}
 }
+/* QC M1: the live indicator, its banner and the conflict line (js/qc-live.js) */
+.qcd-live{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:3px 12px;font-size:14px;font-weight:600;background:var(--soft);color:var(--text);margin-left:auto}
+.qcd-live-g{font-size:14px;line-height:1}
+.qcd-live[data-state="live"]{color:var(--accent-success)}
+.qcd-live[data-state="offline"],.qcd-live[data-state="reconnecting"]{color:var(--accent-warning)}
+.qcd-b-warn{background:var(--accent-warning-soft);color:var(--accent-warning)}
+.qcd-banner[hidden]{display:none}
+@media (max-width:600px){.qcd-head{flex-wrap:wrap}.qcd-live{margin-left:0}}
 /* qc-dept END */
 /* qc-datacheck START — QC data check panel (M0.5); classes .qcdc-, tokens only */
 .qcdc-open{appearance:none;margin-left:auto;min-height:40px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-weight:600;cursor:pointer}

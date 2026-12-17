@@ -53,7 +53,12 @@ function _qcLastBy(arr){
 // u + at on the rows of a new-style PO only (legacy rows keep today's exact keys).
 function _qcRowStamp(live,now){return live&&live.flow===2?{u:(typeof session!=='undefined'&&session&&session.u)||'',at:now}:{};}
 function _qcLocalPo(fbKey){return (typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p&&p.fbKey===fbKey)||null;}
-function _qcPatchPo(fbKey,patch){const p=_qcLocalPo(fbKey);if(p)Object.assign(p,patch);}
+// QC M1: while the live listeners hold this PO (js/qc-live.js) the committed state arrives from them; patching the page copy here with the
+// array this transaction merged could overwrite a NEWER entry another person's save delivered a moment earlier. Not live: patch as before.
+function _qcPatchPo(fbKey,patch){
+  if(typeof qclIsLive==='function'&&qclIsLive()&&typeof qclSeen==='function'&&qclSeen(fbKey)>0)return;
+  const p=_qcLocalPo(fbKey);if(p)Object.assign(p,patch);
+}
 // One transaction, retried a few times when the SDK gives up on contention; a refusal (qcRefuse) is never retried.
 async function _qcTx(fn){
   for(let n=0;;n++){
@@ -69,7 +74,7 @@ async function _qcMint(fn){
   }
 }
 function _qcFailToast(e){
-  if(e&&e.qcRefuse){showToast(e.message,true);return;}
+  if(e&&e.qcRefuse){showToast(e.message,true);if(typeof qclConflict==='function')qclConflict(e);return;}   // QC M1: the refusal (live figure, who saved last) also stays on the screen
   if(e&&e.code==='permission-denied'){showToast('Not allowed: your account cannot save this. Nothing was saved.',true);return;}
   showToast('Error: '+(e&&e.message||e),true);
 }
@@ -999,8 +1004,9 @@ window.bstockAssign=async function(fbKey,size){
       });
     }
     _qcPatchPo(fbKey,{bsBoxed:boxedNext});
-    if(Array.isArray(allBstockItems))allBstockItems.push(Object.assign({},itemDoc,{_id:itemId}));
-    if(cartonDoc&&Array.isArray(allBstockCartons))allBstockCartons.push(cartonDoc);
+    // QC M1: the live listener may already have delivered these documents; adding them again would count the pieces twice
+    if(Array.isArray(allBstockItems)&&!allBstockItems.some(x=>x&&x._id===itemId))allBstockItems.push(Object.assign({},itemDoc,{_id:itemId}));
+    if(cartonDoc&&Array.isArray(allBstockCartons)){if(!allBstockCartons.some(x=>x&&x._id===cartonDoc._id))allBstockCartons.push(cartonDoc);}
     else if(Array.isArray(allBstockCartons)){const c=allBstockCartons.find(x=>x._id===cartonId);if(c)c.itemCount=cartonCount;}
     await logActivity('B-stock boxed',`${po.id} ${size}×${qty} → ${cartonId} by ${session.name}`).catch(()=>{});
     showToast(`${qty} ${size} → ${cartonId} ✓`);

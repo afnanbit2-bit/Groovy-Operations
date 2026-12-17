@@ -1511,16 +1511,25 @@ async function _qcdFragment(o){
   if(typeof app.ctx.phI18nSetLang==='function')app.ctx.phI18nSetLang('en');
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/ph-mod-afloat.js'),'utf8'),app.ctx,{filename:'ph-mod-afloat.js'});
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-dept.js'),'utf8'),app.ctx,{filename:'qc-dept.js'});
+  if(o.live)vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-live.js'),'utf8'),app.ctx,{filename:'qc-live.js'});
   if(o.failLots){const g=app.ctx.getDocs;app.ctx.getDocs=async q=>{if(q.path==='po_qc_lots')throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});return g(q);};}
   app.run('session='+JSON.stringify(U));
   if(o.bundleSearch)app.run("_phqcBundles['PO-368']={state:'ok',rows:[{bundleNumber:401},{bundleNumber:4020}],err:null,p:Promise.resolve()}");
   app.ctx.qcdRenderPage(app.ctx.document.getElementById('main-content'));
   if(o.tab)app.run('qcdSetTab('+JSON.stringify(o.tab)+')');
+  if(o.live){   // QC M1: the indicator, its banner and the conflict line in each state (the listeners themselves are tests/qc-m1.test.js's)
+    app.ctx.navigator={onLine:o.live!=='offline'};
+    const lv=JSON.stringify(o.live);
+    app.run('(function(){var s={server:'+lv+'!=="connecting",first:true,err:null,refused:'+lv+'==="refused"};_qcl.on=true;_qcl.everLive=true;_qcl.lastServerAt='+fx.NOW+';_qcl.subs={a:s,b:s};_qcl.parked='+(o.live==='parked'?'true':'false')+';})()');
+    if(o.live==='conflict')app.run('qclConflict("Only 15 pcs of size S are waiting for QC now (you entered 30). Last entry: Haris at 04:00. Your numbers are kept: change them and save again.")');
+    app.run('qclPaintStatus()');
+  }
   const t0=Date.now();
   while(Date.now()-t0<2500){if(dom.byClass(dom.main,'qcd-row').length||(o.failLots&&/po_qc_lots/.test(domkit.toHtml(dom.main))))break;await new Promise(r=>setTimeout(r,10));}
   await new Promise(r=>setTimeout(r,60));
   if(o.bundleSearch){const inp=app.ctx.document.getElementById('qcd-search');inp.value='401';dom.dispatch(inp,'input');await new Promise(r=>setTimeout(r,250));}
   const html=domkit.toHtml(dom.main);
+  if(o.live&&o.liveNeed)o.liveNeed.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the QC live fragment does not contain "'+x+'"');});
   const need=o.bundleSearch?['Bundle #401','Sand Linen Shirt']:o.failLots?['po_qc_lots','Retry','unread']:o.user==='haris'?['Disposition','View only','PO-366','Within tolerance']:['Ready to close','Receiving','To receive','Closed last 7 days','Start receiving','Within tolerance: 69 of 70','Not started: under 40, exact match','Short by'].filter(x=>x!=='Short by');
   need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the QC Department fragment does not contain "'+x+'", so it would measure the wrong page');});
   return{html:html};
@@ -1695,6 +1704,10 @@ const FRAGMENTS={
   'qc department — Live POs as Faizan: every group, tabs, a long and a hostile name':()=>_qcdFragment({user:'faizan'}),
   'qc department — Live POs as Haris (view only, two tabs)':()=>_qcdFragment({user:'haris',tab:'live'}),
   'qc department — a PO found by its own cut bundle number shows the matched bundle':()=>_qcdFragment({user:'faizan',bundleSearch:true}),
+  'qc department — M1 live indicator: Live':()=>_qcdFragment({user:'faizan',live:'live',liveNeed:['Live']}),
+  'qc department — M1 live indicator: Offline with its banner':()=>_qcdFragment({user:'faizan',live:'offline',liveNeed:['Offline - numbers as of','saving needs a connection']}),
+  'qc department — M1 live indicator: refused':()=>_qcdFragment({user:'afnan',live:'refused',liveNeed:['Not live - this account is refused','Live updates are off']}),
+  'qc department — M1 live indicator: updates waiting, and a conflict line with the live figures':()=>_qcdFragment({user:'haris',tab:'live',live:'conflict',liveNeed:['Live','Only 15 pcs of size S','Dismiss']}),
   'qc department — a failed read is named, received is never shown as 0':()=>_qcdFragment({user:'afnan',failLots:true}),
   'qc department — receiving screen as Faizan: cut data, bundle table, running total, lots (a long hostile name)':()=>_qcdRcvFragment({user:'faizan',hostile:true,need:['Printed cut data','#329','Within tolerance: can close as Ready','Close PO as Ready','Void']}),
   'qc department — receiving screen as Haris (read only)':()=>_qcdRcvFragment({user:'haris',need:['View only','Running total']}),
