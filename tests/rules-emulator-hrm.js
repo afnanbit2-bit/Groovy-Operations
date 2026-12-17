@@ -113,6 +113,18 @@ function laterExpected(full,w){
     if(['afnan','ammar'].indexOf(u)>-1)return{old:_LT_NONE,new:'ok,ok,no,no,ok'};
     if(['mustafa','arfat','claude'].indexOf(u)>-1)return{old:_LT_NONE,new:_LT_RD};
   }
+  // 17 Dec 2026, rules hardening (tests/rules-emulator-store-hardening.js): seven collections that were `write: signedIn()` now answer a junk payload by role. Cell order get, list,
+  // create (a junk payload), update ({zzz:1}), delete. Every cell below was read (45 of them, run against the file) and is intended; a persona not named keeps old = new.
+  const _HARD={
+    '/activity/{doc}':{['afnan,ammar,mustafa,arfat,umair,uzaib,raees,emp-a']:'ok,ok,ok,no,no'},
+    '/counters/{doc}':{['afnan,ammar,mustafa,arfat,umair,uzaib,raees,emp-a']:'ok,ok,no,no,no'},
+    '/fulfillment_reports/{doc}':{'mustafa,arfat,umair':'ok,ok,ok,ok,no','uzaib,raees,emp-a':'ok,ok,no,no,no'},
+    '/store_items/{doc}':{'umair,uzaib,emp-a':'ok,ok,no,no,no'},
+    '/store_transactions/{doc}':{'afnan,ammar':'ok,ok,ok,no,ok','mustafa,arfat,raees':'ok,ok,ok,no,no','umair,uzaib,emp-a':'ok,ok,no,no,no'},
+    '/qc_reports/{doc}':{'mustafa,arfat':'ok,ok,ok,ok,no','umair,uzaib,raees,emp-a':'ok,ok,no,no,no'},
+    '/printing_billing/{doc}':{'mustafa,arfat':'ok,ok,ok,ok,no','umair,uzaib,raees,emp-a':'ok,ok,no,no,no'}
+  };
+  if(_HARD[full]){for(const k of Object.keys(_HARD[full]))if(k.split(',').indexOf(u)>-1)return{old:_LT_ALLOK,new:_HARD[full][k]};}
   if(full==='/pos/{doc}'){
     if(['arfat','umair','raees','emp-a'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,ok,ok,no'};
     if(u==='uzaib')return{old:_LT_ALLOK,new:'ok,ok,no,no,no'};

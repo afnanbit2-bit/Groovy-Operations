@@ -394,14 +394,48 @@ service cloud.firestore {
       allow update: if gpReqDecideOk();
       allow delete: if isOwner();
     }
-    match /activity/{doc}             { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /counters/{doc}             { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    // Audit log (17 Dec 2026): CREATE-ONLY. The app only ever addDoc()s a row (js/shared.js logActivity); nothing
+    // updates or deletes one, so no signed-in user may rewrite or erase the trail (owners use the Console).
+    match /activity/{doc} {
+      allow read:   if isQaRead() || signedIn();
+      allow create: if signedIn();
+      allow update, delete: if false;
+    }
+    // Counters (17 Dec 2026): the one document `main`, written inside transactions by many roles (PO / gate pass / return /
+    // bundle / pattern / fabric-in / transfer / carton numbers and the fablot_* lot counters). A key may not be dropped and
+    // none of the known numeric counters may go DOWN (a lower number would re-issue a PO or gate pass number); the dynamic
+    // fablot_* keys cannot be checked (the rules language cannot loop over keys). Nobody deletes it.
+    function ctrNoRegress() {
+      let d = request.resource.data;
+      let r = resource.data;
+      return d.keys().hasAll(r.keys())
+        && d.get('pos', 0) >= r.get('pos', 0)
+        && d.get('gatepasses', 0) >= r.get('gatepasses', 0)
+        && d.get('returns', 0) >= r.get('returns', 0)
+        && d.get('bundles', 0) >= r.get('bundles', 0)
+        && d.get('patterns', 0) >= r.get('patterns', 0)
+        && d.get('fabricin', 0) >= r.get('fabricin', 0)
+        && d.get('stock_transfer', 0) >= r.get('stock_transfer', 0)
+        && d.get('bstock_carton', 0) >= r.get('bstock_carton', 0);
+    }
+    match /counters/{doc} {
+      allow read:   if isQaRead() || signedIn();
+      allow create: if signedIn() && doc == 'main';
+      allow update: if signedIn() && doc == 'main' && ctrNoRegress();
+      allow delete: if false;
+    }
     // Custom products added from the New PO form (name + assigned code),
     // merged with the static PRODUCT_CATALOG at runtime. Any signed-in user
     // may read and create; edits/deletes are open (managed at the app layer).
     match /products/{doc}             { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     // Daily fulfilment performance (dispatch & returns) — one doc per day.
-    match /fulfillment_reports/{doc}  { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    // Written by the people who can open Courier Performance: owners, managers and the fulfilment account (Umair).
+    // js/fulfillment.js _canViewFulfillment(); import is owners/managers in the app. Delete: owners (nothing deletes one).
+    match /fulfillment_reports/{doc} {
+      allow read:   if isQaRead() || signedIn();
+      allow create, update: if isOM() || isFulfil();
+      allow delete: if isOwner();
+    }
     // Courier Performance > Settings: the brand + courier rows Record Day offers (one doc, 'rows').
     // Anyone signed in reads it; only afnan, ammar and mustafa write (js/fulfillment.js FULFILL_SETTINGS_USERS).
     match /fulfillment_settings/{doc} {
@@ -423,8 +457,23 @@ service cloud.firestore {
     match /stock_transfers/{doc}      { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
 
     // ── Store ──
-    match /store_items/{doc}          { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /store_transactions/{doc}   { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    // Store ledger (17 Dec 2026): written only by owners, managers and the store role (Raees) -- js/store.js and
+    // js/store-accounts.js, whose pages are in those three roles' nav. Raees DOES delete an item (deleteStoreItem notifies
+    // the owners), so item delete is open to the same three. A movement row is never deleted by the app: owners only.
+    // The only update of a movement row is the item-code rename (store.js _renameStoreItemCode), which rewrites itemCode
+    // (and carries the client's `_id` along); anything else about a posted row is immutable.
+    function isStoreOps() { return isOM() || (signedIn() && userEmail() == 'raees@groovy.op'); }
+    match /store_items/{doc} {
+      allow read:   if isQaRead() || signedIn();
+      allow create, update, delete: if isStoreOps();
+    }
+    match /store_transactions/{doc} {
+      allow read:   if isQaRead() || signedIn();
+      allow create: if isStoreOps();
+      allow update: if isStoreOps()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['itemCode','_id']);
+      allow delete: if isOwner();
+    }
     match /store_notifications/{doc}  { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     match /store_categories/{doc}     { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     match /store_requests/{doc}       { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
@@ -637,8 +686,28 @@ service cloud.firestore {
     // ── Embellishments / printing ──
     match /article_recipes/{doc}      { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     match /printing_jobs/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /qc_reports/{doc}           { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /printing_billing/{doc}     { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    // QC reports and printing billing (17 Dec 2026). Written by owners, managers and Haris (the QC worker) --
+    // js/embellishments.js canViewQCReport() / isQCWorker(). Billing APPROVAL (status, approvedBy, approvedAt, notes) is
+    // owners + managers only: canApproveBilling() is exactly afnan, ammar, arfat, mustafa. Haris's updates are the rework-return
+    // figures. Delete: owners (nothing deletes one).
+    function isQcWorker() { return signedIn() && userEmail() == 'haris@groovy.op'; }
+    function billingNotApproval() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status','approvedBy','approvedAt','notes']);
+    }
+    match /qc_reports/{doc} {
+      allow read:   if isQaRead() || signedIn();
+      allow create, update: if isOM() || isQcWorker();
+      allow delete: if isOwner();
+    }
+    match /printing_billing/{doc} {
+      allow read:   if isQaRead() || signedIn();
+      allow create: if isOM()
+        || (isQcWorker()
+            && request.resource.data.status in ['ready','pending_qc']
+            && request.resource.data.get('approvedBy', null) == null);
+      allow update: if isOM() || (isQcWorker() && billingNotApproval());
+      allow delete: if isOwner();
+    }
     match /sla_events/{doc}           { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     match /communication_notes/{doc}  { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     match /color_library/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
@@ -742,12 +811,30 @@ service cloud.firestore {
       return ['cutMasterAlias','referenceIncome','referenceIncomeBasis','referenceIncomeWeeks',
         'referenceIncomeFromSlips','referenceIncomeSetAt','referenceIncomeSetBy','referenceIncomeNote'];
     }
+    // Own record (17 Dec 2026): a manager who is not an owner (Mustafa, Arfat) may not touch pay, grade, bank, CNIC, status or
+    // the advance / loan figures of THEIR OWN employee record, nor create one, nor re-point a record's username at themselves.
+    // The record is theirs when its username (lower-cased, trimmed) is the part of their email before the @ -- the same link the
+    // app uses (js/hrm.js: allEmployees.find(e => e.username === session.u)). Owners are unrestricted. By email, so a hand-typed
+    // capital letter in the username cannot dodge it.
+    function empMe() { return userEmail().split('@')[0].lower(); }
+    function empIsMine(d) { return d.get('username', '') is string && d.get('username', '').lower().trim() == empMe(); }
+    function empSelfKeys() {
+      return ['username','basicSalary','paygrade','paygradeBasis','paygradeFrom','paygradeSetAt','paygradeSetBy',
+        'payType','payCycle','onPayroll','bankAccount','cnic','status','deactivatedReason','deactivatedAt','exitDate',
+        'advanceBalance','advanceClears','loanBalance','loanMonthlyDeduction','purchasingDeduction'];
+    }
+    function empSelfOk() {
+      return isOwner()
+        || !(empIsMine(resource.data) || empIsMine(request.resource.data))
+        || !request.resource.data.diff(resource.data).affectedKeys().hasAny(empSelfKeys());
+    }
     match /employees/{doc} {
       allow read:   if isQaRead() || (signedIn() && !isFulfil());
       allow create: if isOM()
-        && (isOwner() || !request.resource.data.keys().hasAny(pieceOwnerKeys()));
+        && (isOwner() || (!request.resource.data.keys().hasAny(pieceOwnerKeys()) && !empIsMine(request.resource.data)));
       allow update: if isOM()
-        && (isOwner() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(pieceOwnerKeys()));
+        && (isOwner() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(pieceOwnerKeys()))
+        && empSelfOk();
       allow delete: if isOwner();
     }
 

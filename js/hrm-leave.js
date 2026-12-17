@@ -41,7 +41,7 @@ const HLEAVE_REASON_MIN=5,HLEAVE_REASON_MAX=300,HLEAVE_NOTE_MIN=10,HLEAVE_NOTE_M
 const HLEAVE_POLICY_KEYS=['leaveActive','leaveFrom','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick'];
 
 function hleaveCan(u){return HLEAVE_USERS.indexOf(String(u==null?'':u))>=0;}
-function hleaveCanManage(){return typeof session!=='undefined'&&!!session&&hleaveCan(session.u);}
+function hleaveCanManage(){return typeof session!=='undefined'&&!!session&&(hleaveCan(session.u)||(typeof isQaSession==='function'&&isQaSession()));}   // QA harness: view only, its writes are refused (17 Dec 2026)
 function hleaveTypeLabel(t){return HLEAVE_TYPE_INFO[t]?HLEAVE_TYPE_INFO[t].label:String(t||'');}
 function hleaveIsPaid(t){return !!(HLEAVE_TYPE_INFO[t]&&HLEAVE_TYPE_INFO[t].paid);}
 

@@ -894,7 +894,7 @@ function _tbDefs(){ return (typeof USER_DEFS!=='undefined'&&USER_DEFS)||[]; }
 // By ROLE on the USER_DEFS entry, so a second harness account needs no
 // edit here.
 function _tbQaHandles(){ return _tbDefs().filter(u=>u&&u.role==='qa').map(u=>u.u); }
-function _tbIsQa(){ return !!(typeof session!=='undefined'&&session&&session.role==='qa'); }
+function _tbIsQa(){ return typeof isQaSession==='function'&&isQaSession(); }   // the session is owner-styled + qa:true now (js/auth.js)
 /** THE PEOPLE THIS SESSION MAY ADDRESS: assign, @mention, hand over,
  *  filter by. Real people for a real session; only the harness for the
  *  harness. */

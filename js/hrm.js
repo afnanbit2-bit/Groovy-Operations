@@ -168,7 +168,7 @@ function _hrmFmtPKR(n){return'PKR '+(Number(n)||0).toLocaleString('en-PK');}
 // (override a value, mark one person paid) via _canManagePayslips — added
 // Sept 2026, scoped narrowly so his new power doesn't extend to running
 // payroll itself. Mirror in firestore.rules: payslips write.
-function _canViewPayroll(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
+function _canViewPayroll(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||(typeof isQaSession==='function'&&isQaSession())); }   // QA harness: view only (17 Dec 2026)
 function _canProcessPayroll(){ return session&&['afnan','ammar'].includes(session.u); }
 function _canManagePayslips(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
 // Session 4 — Advances / Loans / Policy: same view tier as Payroll.
@@ -181,7 +181,7 @@ function _canManagePayslips(){ return session&&['afnan','ammar','mustafa'].inclu
 // step in this app (loanSubmit creates them straight into 'active'), so
 // "approve a loan" here means create/pause/resume — mirror in
 // firestore.rules: loans write.
-function _canViewHRMOps(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
+function _canViewHRMOps(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||(typeof isQaSession==='function'&&isQaSession())); }   // QA harness: view only (17 Dec 2026)
 function _canApproveHRMOps(){ return session&&['afnan','ammar'].includes(session.u); }
 // Advances only: approve, reject, mark paid (Dec 2026 grant to Mustafa). firestore.rules advance_requests
 // write is isOM() already, so no rules change is needed for this.

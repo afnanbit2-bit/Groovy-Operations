@@ -881,7 +881,7 @@ const _CREATIVE_HUB_USERS=['afnan','ammar','sami','mustafa','abbas','daniyal','c
    refuse it every write, and its showPage scope is the Board and Mood Boards). ONE predicate, read by every sidebar and every phone surface
    below, so desktop and phone cannot drift apart again. NAVIGATION ONLY: no permission is widened (firestore.rules decides who may create or
    manage a pass; the page's own gates, _gpCanForceDelete and friends, are unchanged). tests/gatepass-nav.test.js drives every USER_DEFS account. */
-const _GATEPASS_NAV_EXCLUDED_ROLES=['qa'];
+const _GATEPASS_NAV_EXCLUDED_ROLES=[];   // 17 Dec 2026: the QA harness sees every page now, so nobody is excluded
 function _canSeeGatePass(){
   return !!(typeof session!=='undefined'&&session&&_GATEPASS_NAV_EXCLUDED_ROLES.indexOf(session.role)<0);
 }
@@ -917,6 +917,7 @@ function _tbNavItemHTML(on){
     +_tbNavLabel()+'<span class="tb-navbadge" id="tb-nav-badge"></span></div>';
 }
 function buildNav(){
+  _qaNormalizeSession();
   // Creator & Content Operations Lead — The Sales Team ▸ Marketing plus a
   // view-only Inventory Intel. Scoped in showPage below as well; the page
   // list itself comes from the same groups the owners see.
@@ -950,17 +951,6 @@ function buildNav(){
     const sb=document.getElementById('sidebar');
     if(sb)sb.innerHTML=(_canSeeTheBoard()?_tbNavItemHTML(true)
       :'<div class="nav-item on">no pages</div>')+(_canSeeGatePass()?_gpNavItemHTML():'');
-    _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
-    return;
-  }
-  // QA harness (claude@groovy.op) — the designer's nav plus Mood Boards,
-  // the one other module it is here to exercise. Scoped in showPage too.
-  // Mood Boards is reached as `boards` (Home), never through the Creative
-  // Hub grid: the grid's Notes tile opens a collection the rules refuse it.
-  if(session.role==='qa'){
-    const sb=document.getElementById('sidebar');
-    if(sb)sb.innerHTML=(_canSeeTheBoard()?_tbNavItemHTML(String(currentPage||'').startsWith('tb-')):'')
-      +'<div class="nav-item" id="nav-boards" onclick="window.showPage(\'boards\')">Milanote</div>';
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -1039,7 +1029,7 @@ function buildNav(){
   if(typeof pdCanSee==='function'&&pdCanSee())mainItems.push({id:'project-denim',label:'Project Denim'});
   if(!phFloor&&(om||session.canFabric))mainItems.push({id:'fabric-inventory',label:'Fabric Inventory'});
   if(om)mainItems.push({id:'fulfillment',label:'Courier Performance'});
-  if(om)mainItems.push({id:'bug-tracker',label:'🐛 Bug Tracker'});
+  if(om&&!(typeof isQaSession==='function'&&isQaSession()))mainItems.push({id:'bug-tracker',label:'🐛 Bug Tracker'});   // the rules refuse the QA harness bug_reports
   // Inventory Intel: owners + Mustafa (Sept 2026 grant, by username — he's
   // Ecom Manager; mirrors the other isMustafa()-style per-person grants, not
   // role-wide, so Arfat doesn't get it too).
@@ -1470,7 +1460,7 @@ window.openMoreSheet=function(){
   // Store — opens a full sub-menu (Dashboard, Cash Ledger, Inventory, …)
   items.push({iconName:'shop',label:'Store ›',onClick:'window.openStoreSubSheet()'});
   // Owner-only
-  if(om)items.push({iconName:'list',label:'Bug Tracker',pageId:'bug-tracker'});
+  if(om&&!(typeof isQaSession==='function'&&isQaSession()))items.push({iconName:'list',label:'Bug Tracker',pageId:'bug-tracker'});
   if(isOwner||session.u==='mustafa')items.push({iconName:'shop',label:'Inventory Intel',pageId:'shopify-intel'});
   if(isOwner)items.push({iconName:'activity',label:'Activity Log',pageId:'activity'});
   if(isOwner)items.push({iconName:'eye',label:'Monitor',pageId:'monitor'});
@@ -1548,6 +1538,7 @@ window._hrmNotifAction=function(url){
 // reachable from the chrome rather than the sidebar belongs here.
 const _CHROME_PAGES=['profile','bug-tracker'];
 window.showPage=async function(id){
+  _qaNormalizeSession();
   // Fulfilment account is scoped to Daily Performance — ignore any nav to
   // other pages (e.g. the topbar logo's dashboard link) EXCEPT the chrome
   // pages above, which are for everyone.
@@ -1564,14 +1555,14 @@ window.showPage=async function(id){
   // Designer (Saim): the board and the chrome pages, nothing else. Same
   // rewrite-the-id shape as the scopes above.
   if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0)id='tb-dash';
-  // QA harness: the Board, Mood Boards (QA_PAGES, js/auth.js -- typeof, so
-  // an unparsed auth.js fails CLOSED to the Board) and its own Profile. NOT
-  // the bug tracker, although it is a chrome page: the rules refuse this
-  // account bug_reports. The Creative Hub's own ids land on Mood Boards'
-  // Home, which is where "Back" from Home sends everyone.
-  if(session&&session.role==='qa'&&!String(id).startsWith('tb-')&&id!=='profile'
-     &&!(typeof QA_PAGES!=='undefined'&&QA_PAGES.indexOf(id)>-1))
-    id=(typeof QA_PAGES!=='undefined'&&_CREATIVE_HUB_PAGES.indexOf(id)>-1)?'boards':'tb-dash';
+  // QA harness (17 Dec 2026, Ammar approved): it may SEE every page, so there is no allow-list any more -- only a
+  // short REFUSED list, the pages the rules would answer with an error: Master Accounts (ma-*, owner-only by
+  // username and refused to this account by design), the bug tracker (bug_reports is refused it) and the Notes
+  // pages (notes_pages has no isQaRead). Those land on the Board; the Creative Hub's ids land on Mood Boards.
+  if(typeof isQaSession==='function'&&isQaSession()){
+    if(String(id).startsWith('ma-')||id==='bug-tracker')id='tb-dash';
+    else if(id==='creative-hub'||id==='notes'||id==='note-detail')id='boards';
+  }
   // CSR Team Lead: CSR_LEAD_PAGES (js/auth.js, which loads after this file —
   // hence typeof; an unparsed auth.js fails CLOSED to the dashboard).
   if(session&&session.role==='csr_lead'&&_CHROME_PAGES.indexOf(id)<0
@@ -2563,6 +2554,97 @@ function _renderFixSessionsList(visible){
 // ── App bootstrap (called by index.html module after Firebase bridge) ──
 // These blocks were hoisted out of their original positions because they
 // execute at load time and depend on cross-file load order / Firebase.
+// == QA harness write guard (17 Dec 2026, Ammar approved) ==
+// The QA account (claude@groovy.op) may SEE every page, so its session is owner-styled (js/auth.js
+// _gvSessionFrom) and every owner-only button renders. This makes the buttons harmless instead of letting them
+// reach the network and come back as a rules refusal. A CONVENIENCE: firestore.rules is the real fence and stays
+// exactly as it was. Installed by startApp for the harness only (nobody else's writes are touched), and every
+// wrapper re-checks isQaSession() at call time. A refused write rejects with code 'permission-denied', the
+// same thing the rules would have answered, so existing catch blocks and the Board e2e probes behave the same.
+// Collections the rules let the harness WRITE (the Board, Mood Boards, notices for itself) pass straight through
+// to the rules; everything else is refused here. A toast ("QA account is read-only") shows at most once per 20 s
+// and only for a write somebody just asked for, never for the app's own start-up writes (_gvWriteAmbient).
+const _QA_WRITE_OK_ROOTS=['board_lists','board_items','mood_boards','hrm_notifications'];
+function _qaWritePathOk(path){return _QA_WRITE_OK_ROOTS.indexOf(String(path||'').split('/')[0])>-1;}
+function _qaRefPath(ref){try{return (ref&&ref.path)||'';}catch(_){return '';}}
+let _qaToastAt=0;
+function _qaReadOnlyNotice(){
+  const now=Date.now();
+  if(now-_qaToastAt<20000||_gvWriteAmbient(now))return;
+  _qaToastAt=now;
+  try{showToast('QA account is read-only',true);}catch(_){}
+}
+/** A session still carrying the raw USER_DEFS role 'qa' (only a test builds one: the three sign-in sites go through
+ *  _gvSessionFrom) is made the owner-styled, qa:true session in place, so nothing ever sees a half-QA session. */
+function _qaNormalizeSession(){
+  if(typeof session!=='undefined'&&session&&session.role==='qa'&&session.qa!==true&&typeof _gvSessionFrom==='function')session=_gvSessionFrom(session,session.uid);
+}
+function _qaDenied(){const e=new Error('QA account is read-only');e.code='permission-denied';return e;}
+/** A Firestore REST (or RTDB, or Netlify function) request the harness may not send. Reads that Firestore
+ *  spells as a POST (:runQuery and friends) pass; every other non-GET to those hosts is refused. */
+function _qaFetchBlocked(url,method){
+  const m=String(method||'GET').toUpperCase();
+  if(m==='GET'||m==='HEAD'||m==='OPTIONS')return false;
+  const u=String(url||'');
+  if(/^https?:\/\/(firestore\.googleapis\.com|[^/]*\.firebaseio\.com)\//.test(u)||u.indexOf('/.netlify/functions/')>-1||/^\/.netlify\/functions\//.test(u)){
+    // The SDK's own WebChannel (Listen/Write streams) is POST too; its writes are guarded at setDoc & co above, and blocking the channel
+    // empties every read (found on the PR preview: every collection came back 0 docs).
+    if(u.indexOf('google.firestore.v1.Firestore/')>-1)return false;
+    if(/:(runQuery|batchGet|runAggregationQuery|listCollectionIds|listDocuments)(\?|$)/.test(u))return false;
+    return true;
+  }
+  return false;
+}
+function _gvInstallQaWriteGuard(){
+  if(typeof window==='undefined'||window.__qaWriteGuard)return;
+  window.__qaWriteGuard=true;
+  const W=window,isQa=()=>typeof isQaSession==='function'&&isQaSession();
+  const refuse=()=>{_qaReadOnlyNotice();return Promise.reject(_qaDenied());};
+  ['setDoc','updateDoc','addDoc','deleteDoc'].forEach(n=>{
+    const o=W[n];if(typeof o!=='function')return;
+    W[n]=function(ref){return (!isQa()||_qaWritePathOk(_qaRefPath(ref)))?o.apply(this,arguments):refuse();};
+  });
+  const wb=W.writeBatch;
+  if(typeof wb==='function')W.writeBatch=function(){
+    const real=wb.apply(this,arguments);
+    if(!isQa())return real;
+    let blocked=false;
+    const w={
+      set(ref){if(_qaWritePathOk(_qaRefPath(ref)))real.set.apply(real,arguments);else blocked=true;return w;},
+      update(ref){if(_qaWritePathOk(_qaRefPath(ref)))real.update.apply(real,arguments);else blocked=true;return w;},
+      delete(ref){if(_qaWritePathOk(_qaRefPath(ref)))real.delete.apply(real,arguments);else blocked=true;return w;},
+      commit(){return blocked?refuse():real.commit();}
+    };
+    return w;
+  };
+  const rt=W.runTransaction;
+  if(typeof rt==='function')W.runTransaction=function(d,fn){
+    if(!isQa()||typeof fn!=='function')return rt.apply(this,arguments);
+    const rest=Array.prototype.slice.call(arguments,2);
+    return rt.apply(this,[d,function(tx){
+      const chk=ref=>{if(!_qaWritePathOk(_qaRefPath(ref))){_qaReadOnlyNotice();throw _qaDenied();}};
+      const w={get:function(){return tx.get.apply(tx,arguments);},
+        set(ref){chk(ref);tx.set.apply(tx,arguments);return w;},
+        update(ref){chk(ref);tx.update.apply(tx,arguments);return w;},
+        delete(ref){chk(ref);tx.delete.apply(tx,arguments);return w;}};
+      return fn(w);
+    }].concat(rest));
+  };
+  // The REST helpers (store.js, store-accounts.js) and the Netlify functions go through fetch.
+  const f=W.fetch;
+  if(typeof f==='function')W.fetch=function(input,init){
+    if(isQa()){
+      const url=typeof input==='string'?input:(input&&input.url)||'';
+      const method=(init&&init.method)||(input&&typeof input==='object'&&input.method)||'GET';
+      if(_qaFetchBlocked(url,method)){
+        _qaReadOnlyNotice();
+        return Promise.resolve(new Response(JSON.stringify({error:{code:403,status:'PERMISSION_DENIED',message:'QA account is read-only'}}),{status:403,headers:{'Content-Type':'application/json'}}));
+      }
+    }
+    return f.apply(this,arguments);
+  };
+}
+
 window.__bootApp=function(){
   // ── Auto-wire the global loaders to every Firestore op ──
   // Writes (setDoc/updateDoc/addDoc/deleteDoc/runTransaction/batch.commit)
@@ -2659,7 +2741,7 @@ onAuthStateChanged(auth,async user=>{
       ?_authRestoreDecision(user,saved,_authRead('groovy-keep-signed-in'),_authRead('groovy_remembered_user'))
       :{def:saved?USER_DEFS.find(x=>x.u===saved):null,allow:!!saved,cold:false};
     if(d.def&&d.allow){
-      session={...d.def,uid:user.uid};
+      session=(typeof _gvSessionFrom==='function')?_gvSessionFrom(d.def,user.uid):{...d.def,uid:user.uid};
       // A fresh open of a kept session on a phone with the fingerprint lock
       // on: nothing renders until the phone says yes. Waiting on a PERSON
       // is not the network wait that blanked the app once — the lock
