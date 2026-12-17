@@ -1,0 +1,367 @@
+// Attendance computation: a pure TypeScript port of the main app's js/hrm.js `_computeAttendanceRange` / `_computeMonthlyAttendance` /
+// `_renderAttendanceMonthly` row maths / `_attPunchesByUser`. NO I/O and no clock: the caller reads the RTDB days, the corrections, the excuses and the
+// leave, and passes them in. Parity: tests/attendance.parity.test.ts runs the ORIGINAL `_computeAttendanceRange` (tests/harness.js + a fake RTDB)
+// on the same inputs. Stored field names (k40UserId, joinDate, basicSalary ...) like the original.
+//
+// Data is shown AS STORED. The K40 sync files a punch made between midnight and 5 am Karachi under the previous (UTC) date (open bug, not fixed:
+// DECISIONS.md P3-3), so a "midnight punch" here is whatever the day node holds.
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import type { DayData, PunchRec } from '@/data/attendanceSource'
+import { applyDay as corrApplyDay } from './corrections'
+import { addDays, dow, isDay, leaveActiveOn, leaveIsPaid, leavePolicy } from './leave'
+import * as sh from './shifts'
+type Rec = Record<string, any>
+
+export interface UserPunches {
+  punches: PunchRec[]
+  firstIn: PunchRec | undefined
+  lastPunch: PunchRec | undefined
+}
+/** _attPunchesByUser: punches keyed by k40 id, sorted by timestamp; firstIn = first punch typed 'in' else the first punch. */
+export function punchesByUser(dayData: DayData | Rec | null | undefined): Record<string, UserPunches> {
+  const out: Record<string, UserPunches> = {}
+  if (!dayData) return out
+  Object.entries(dayData).forEach(([uid, punchMap]) => {
+    const punches = (Object.values(punchMap || {}) as PunchRec[]).sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
+    const firstIn = punches.find((p) => p.type === 'in') || punches[0]
+    out[String(uid)] = { punches, firstIn, lastPunch: punches[punches.length - 1] }
+  })
+  return out
+}
+
+export interface LeaveDay {
+  id: string
+  type: string
+  paid: boolean
+  half: boolean
+}
+/** hleaveMap: rows -> {empId: {day: {id,type,paid,half}}}, approved only, limited to the range. */
+export function leaveMap(rows: Rec[], startDay?: string, endDay?: string): Record<string, Record<string, LeaveDay>> {
+  const m: Record<string, Record<string, LeaveDay>> = {}
+  ;(Array.isArray(rows) ? rows : []).forEach((r) => {
+    if (!r || r.status !== 'approved' || !r.employeeId || !Array.isArray(r.dates)) return
+    r.dates.forEach((d: unknown) => {
+      if (typeof d !== 'string' || (startDay && d < startDay) || (endDay && d > endDay)) return
+      const prev = m[r.employeeId] && m[r.employeeId][d]
+      if (prev && !prev.half) return
+      ;(m[r.employeeId] = m[r.employeeId] || {})[d] = { id: r._id || '', type: r.type, paid: leaveIsPaid(r.type), half: r.halfDay === true }
+    })
+  })
+  return m
+}
+
+/** _provisionalJoinDateValue: a join date shared by 5+ people is the batch-seed placeholder. */
+export function provisionalJoinDate(emps: Rec[]): string | null {
+  const counts: Record<string, number> = {}
+  emps.forEach((e) => {
+    if (e.joinDate) counts[e.joinDate] = (counts[e.joinDate] || 0) + 1
+  })
+  let best: string | null = null,
+    n = 0
+  Object.entries(counts).forEach(([d, c]) => {
+    if (c > n) {
+      best = d
+      n = c
+    }
+  })
+  return n >= 5 ? best : null
+}
+/** _isProvisionalJoinDate */
+export function isProvisionalJoinDate(emp: Rec, seed: string | null): boolean {
+  if (!emp.joinDate) return true
+  return seed != null && emp.joinDate === seed
+}
+
+export interface RangeInput {
+  employees: Rec[]
+  policies: unknown
+  /** every day of the range -> the RTDB day node (null = nobody punched). Days listed in `failed` were unreadable. */
+  data: Record<string, DayData | null>
+  failed?: string[]
+  corrMap?: Record<string, Rec>
+  corrUnread?: boolean
+  leave?: Record<string, Record<string, LeaveDay>>
+  leaveUnread?: boolean
+  excuses?: Record<string, Rec>
+  excusesUnread?: boolean
+  startDay: string
+  endDay: string
+  /** Karachi today (YYYY-MM-DD) */
+  today: string
+}
+export interface Tallied extends sh.Tally {
+  present: number
+  late: number
+  absent: number
+  otDays?: sh.OtTallyDay[]
+  corrDays?: Array<{ d: string; t: string }>
+  leaveDays?: Array<Rec>
+  leavePaid?: number
+  leaveUnpaid?: number
+  excusesUnread?: boolean
+}
+export interface RangeResult {
+  byEmp: Record<string, Tallied>
+  startDay: string
+  endDay: string
+  days: string[]
+  noPunchDays: string[]
+  failedDays: string[]
+  trackedCount: number
+  excusesUnread: boolean
+  leaveUnread?: boolean
+  correctionsUnread?: boolean
+}
+
+/** The list of days from startDay to min(endDay, today), at most 400 (the original's loop). */
+export function rangeDays(startDay: string, endDay: string, today?: string): string[] {
+  let last = endDay
+  if (today && last > today) last = today
+  const out: string[] = []
+  if (isDay(startDay) && isDay(last)) for (let d = startDay, n = 0; d <= last && n < 400; d = addDays(d, 1), n++) out.push(d)
+  return out
+}
+
+/** _computeAttendanceRange, minus the reads. */
+export function computeRange(inp: RangeInput): RangeResult {
+  const emps = inp.employees
+  let lastDay = inp.endDay
+  if (inp.today && lastDay > inp.today) lastDay = inp.today
+  const byEmp: Record<string, Tallied> = {}
+  emps.forEach((e) => {
+    byEmp[e._id] = { present: 0, late: 0, absent: 0 } as Tallied
+  })
+  const spol = sh.shiftPolicy(inp.policies)
+  const tallyOn = sh.activeOn(spol, lastDay)
+  const otOn = !!(tallyOn && sh.otActiveOn(spol, lastDay))
+  const days = rangeDays(inp.startDay, inp.endDay, inp.today)
+  const failed = (inp.failed || []).slice()
+  const corrUnread = !!inp.corrUnread
+  if (corrUnread) days.forEach((d) => failed.indexOf(d) < 0 && failed.push(d))
+  const leaveUnread = !!inp.leaveUnread
+  const lpol = leavePolicy(inp.policies)
+  if (leaveUnread && leaveActiveOn(lpol, lastDay)) days.forEach((d) => failed.indexOf(d) < 0 && failed.push(d))
+  failed.sort()
+  const corrMap = corrUnread ? {} : inp.corrMap || {}
+  const hasCorr = Object.keys(corrMap).length > 0
+  const lmap = leaveUnread || !leaveActiveOn(lpol, lastDay) ? {} : inp.leave || {}
+  const hasLeave = Object.keys(lmap).length > 0
+  const excuses = inp.excuses || {}
+  const excusesUnread = !!inp.excusesUnread
+  if (tallyOn)
+    emps.forEach((e) => {
+      Object.assign(byEmp[e._id], sh.tallyNew())
+      if (excusesUnread) byEmp[e._id].excusesUnread = true
+      if (otOn) byEmp[e._id].otDays = []
+    })
+
+  const noPunchBefore = inp.today
+  const failedSet = new Set(failed)
+  const trackedCount = emps.filter((e) => String(e.k40UserId == null ? '' : e.k40UserId).trim()).length
+  const noPunchDays: string[] = []
+  const seed = provisionalJoinDate(emps)
+  const joinFrom: Record<string, string> = {}
+  emps.forEach((e) => {
+    joinFrom[e._id] = typeof e.joinDate === 'string' && isDay(e.joinDate) && !isProvisionalJoinDate(e, seed) ? e.joinDate : ''
+  })
+
+  days.forEach((date) => {
+    const isSunday = dow(date) === 0
+    const isHoliday = !!(tallyOn && sh.holidayOf(spol, date))
+    const rawDay = inp.data[date] || null
+    const cd = hasCorr ? corrApplyDay(rawDay, date, corrMap, emps) : { data: rawDay, flags: {} as Record<string, any> }
+    const data = cd.data
+    const dayFlags = cd.flags
+    const pbu = punchesByUser(data)
+    let anyPunch = false
+    emps.forEach((e) => {
+      const k40 = String(e.k40UserId == null ? '' : e.k40UserId).trim()
+      if (!k40) return
+      if (joinFrom[e._id] && date < joinFrom[e._id]) return
+      const u = pbu[k40]
+      const hasAnyPunch = !!(u && Array.isArray(u.punches) && u.punches.length > 0)
+      const fl = dayFlags[k40] || null
+      const lv = hasLeave && lmap[e._id] && lmap[e._id][date] && leaveActiveOn(lpol, date) ? lmap[e._id][date] : null
+      const b = byEmp[e._id]
+      if (fl || (hasCorr && hasAnyPunch && u.punches.some((p) => p && p.corrected))) (b.corrDays = b.corrDays || []).push({ d: date, t: fl ? fl.type : 'punch' })
+      if (fl && fl.unpaid) {
+        if (hasAnyPunch) anyPunch = true
+        if (!isSunday && !isHoliday) b.absent++
+      } else if (hasAnyPunch || (fl && fl.present)) {
+        anyPunch = true
+        b.present++
+        const judge = !(fl && fl.noJudge) && !lv
+        if (lv && !(fl && fl.unpaid)) (b.leaveDays = b.leaveDays || []).push({ d: date, t: lv.type, paid: lv.paid, half: lv.half, worked: true })
+        if (judge && u && u.firstIn && sh.isLatePunch(u.firstIn, e, date, spol)) b.late++
+        if (tallyOn && judge) sh.tallyDay(b, sh.dayFacts(e, date, u ? u.punches : [], spol, sh.excusedOf(excuses, e._id, date), date < noPunchBefore), date, spol)
+        if (otOn && judge) sh.otTallyDay(b, sh.computeOt(e, date, u ? u.punches : [], spol, date < noPunchBefore), date)
+      } else if (!isSunday && !isHoliday) {
+        if (lv) {
+          ;(b.leaveDays = b.leaveDays || []).push({ d: date, t: lv.type, paid: lv.paid, half: lv.half })
+          if (lv.paid) {
+            b.leavePaid = (b.leavePaid || 0) + (lv.half ? 0.5 : 1)
+            if (lv.half) b.absent += 0.5
+          } else {
+            b.leaveUnpaid = (b.leaveUnpaid || 0) + (lv.half ? 0.5 : 1)
+            b.absent++
+          }
+        } else b.absent++
+      }
+    })
+    if (trackedCount && !anyPunch && !isSunday && !isHoliday && date < noPunchBefore && !failedSet.has(date)) noPunchDays.push(date)
+  })
+  const res: RangeResult = { byEmp, startDay: inp.startDay, endDay: lastDay, days, noPunchDays, failedDays: failed, trackedCount, excusesUnread }
+  if (leaveUnread) res.leaveUnread = true
+  if (corrUnread) res.correctionsUnread = true
+  return res
+}
+
+/** _attMonthEndDay */
+export function monthEndDay(monthKey: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(monthKey || ''))
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return ''
+  return `${m[1]}-${m[2]}-${String(new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate()).padStart(2, '0')}`
+}
+/** The last day _computeMonthlyAttendance reads: the current month runs to Karachi today. */
+export function monthRange(monthKey: string, today: string): { start: string; end: string; isCurrent: boolean } {
+  const end = monthEndDay(monthKey)
+  const isCurrent = today.slice(0, 7) === monthKey
+  return { start: `${monthKey}-01`, end: isCurrent ? today : end, isCurrent }
+}
+
+export interface MonthRow {
+  e: Rec
+  s: Tallied
+  lateAbsentEquiv: number
+  emq: { earlyEq: number; missingOutEq: number; has: boolean; unread: boolean }
+  totalDeductDays: number
+  deduction: number
+  netEst: number
+  tone: '' | 'red' | 'amber'
+}
+/** The row maths of _renderAttendanceMonthly. */
+export function monthRows(employees: Rec[], byEmp: Record<string, Tallied>, policies: unknown, monthKey: string): MonthRow[] {
+  const pol: Rec = (policies && typeof policies === 'object' ? policies : {}) as Rec
+  const wd = pol.workingDaysPerMonth || 30
+  const end = monthEndDay(monthKey)
+  const latesPerDay = sh.lateCount(policies, end)
+  return employees
+    .filter((e) => e.status !== 'inactive' && String(e.k40UserId || '').trim())
+    .map((e) => {
+      const s = byEmp[e._id] || ({ present: 0, late: 0, absent: 0 } as Tallied)
+      const exemptDed = sh.exemptFromDeductions(e, policies, end)
+      const lateAbsentEquiv = exemptDed ? 0 : Math.floor((s.late || 0) / latesPerDay)
+      const emq0 = sh.earlyMissingEq(s as Rec, policies, end)
+      const emq = exemptDed ? { ...emq0, earlyEq: 0, missingOutEq: 0 } : emq0
+      const totalDeductDays = (s.absent || 0) + lateAbsentEquiv + emq.earlyEq + emq.missingOutEq
+      const dailyRate = (e.basicSalary || 0) / wd
+      const deduction = Math.round(totalDeductDays * dailyRate)
+      const netEst = Math.max(0, Math.round((e.basicSalary || 0) - deduction - (e.advanceBalance || 0) - (e.loanMonthlyDeduction || 0)))
+      let tone: MonthRow['tone'] = ''
+      if ((s.absent || 0) > 3) tone = 'red'
+      else if ((s.late || 0) >= Math.max(1, latesPerDay - 1)) tone = 'amber'
+      return { e, s, lateAbsentEquiv, emq, totalDeductDays, deduction, netEst, tone }
+    })
+    .sort((a, b) => String(a.e.name || '').localeCompare(String(b.e.name || '')))
+}
+
+// ---- the daily view -----------------------------------------------------------------------------------------------------------
+export type DayStatus = 'in' | 'out' | 'late' | 'absent' | 'holiday' | 'leave' | 'unpaid' | 'present'
+export interface DailyRow {
+  e: Rec
+  k40: string
+  status: DayStatus
+  first: string
+  last: string
+  lateMinutes: number
+  punches: PunchRec[]
+  holiday: string
+  noOut: boolean
+  early: boolean
+  facts: sh.DayFacts | null
+  leave: LeaveDay | null
+  corrected: boolean
+}
+export interface DailyInput {
+  employees: Rec[]
+  policies: unknown
+  date: string
+  day: DayData | null
+  live?: Record<string, { status?: string }> | null
+  corrMap?: Record<string, Rec>
+  leave?: Record<string, Record<string, LeaveDay>>
+  excuses?: Record<string, Rec>
+  today: string
+}
+/**
+ * One day, one row per tracked, active person: the status logic of _renderAttendanceDailyContent, ported as the code has it.
+ *  - 'out' only when the day is TODAY and the live feed says out (a past day never shows OUT; the mock shows OUT for past days: flagged, DECISIONS.md P3-2).
+ *  - a no-punch day is 'absent' even on a Sunday; only a named public holiday (templates in force) makes it 'holiday'.
+ *  - approved leave on a no-punch day = 'leave'.
+ */
+export function dailyRows(inp: DailyInput): DailyRow[] {
+  const spol = sh.shiftPolicy(inp.policies)
+  const lpol = leavePolicy(inp.policies)
+  const holName = sh.activeOn(spol, inp.date) ? sh.holidayOf(spol, inp.date) : ''
+  const corrMap = inp.corrMap || {}
+  const hasCorr = Object.keys(corrMap).length > 0
+  const cd = hasCorr ? corrApplyDay(inp.day, inp.date, corrMap, inp.employees) : { data: inp.day, flags: {} as Record<string, any> }
+  const pbu = punchesByUser(cd.data)
+  const isToday = inp.date === inp.today
+  const rows: DailyRow[] = []
+  for (const e of inp.employees) {
+    if (e.status === 'inactive') continue
+    const k40 = String(e.k40UserId == null ? '' : e.k40UserId).trim()
+    if (!k40) continue
+    const u = pbu[k40]
+    const cf = cd.flags[k40] || null
+    let status: DayStatus = 'absent'
+    if (u && u.firstIn) {
+      status = 'in'
+      if (sh.isLatePunch(u.firstIn, e, inp.date, spol)) status = 'late'
+      if (isToday && inp.live && inp.live[k40] && inp.live[k40].status === 'out') status = 'out'
+    }
+    if (cf && cf.unpaid) status = 'unpaid'
+    else if (cf && cf.present) {
+      if (status === 'absent') status = 'present'
+      else if (cf.noJudge && status === 'late') status = 'in'
+    }
+    if (status === 'absent' && holName) status = 'holiday'
+    const lv = status === 'absent' && leaveActiveOn(lpol, inp.date) ? inp.leave?.[e._id]?.[inp.date] || null : null
+    if (lv) status = 'leave'
+    const facts = cf && (cf.unpaid || cf.noJudge) ? null : u && u.punches.length ? sh.dayFacts(e, inp.date, u.punches, spol, sh.excusedOf(inp.excuses || null, e._id, inp.date), inp.date < inp.today) : null
+    rows.push({
+      e,
+      k40,
+      status,
+      first: u?.firstIn?.time || '',
+      last: u?.lastPunch?.time || '',
+      lateMinutes: status === 'late' && u?.firstIn?.time ? sh.lateMinutes(u.firstIn.time, e, inp.date, spol) : 0,
+      punches: u?.punches || [],
+      holiday: holName,
+      noOut: !!facts?.missingOut,
+      early: !!facts?.early,
+      facts,
+      leave: lv,
+      corrected: !!cf || !!u?.punches.some((p) => p && p.corrected),
+    })
+  }
+  const order: Record<DayStatus, number> = { in: 0, present: 0, late: 1, out: 2, holiday: 3, leave: 3, unpaid: 4, absent: 4 }
+  return rows.sort((a, b) => order[a.status] - order[b.status] || String(a.e.name || '').localeCompare(String(b.e.name || '')))
+}
+
+/** The stat cards of the daily view, counted as the original does (note: an on-leave person counts in `in`, as in the code: flagged). */
+export function dailyTotals(rows: DailyRow[]): { in: number; late: number; absent: number; tracked: number } {
+  let tin = 0,
+    late = 0,
+    absent = 0
+  for (const r of rows) {
+    if (r.status === 'absent' || (r.status === 'unpaid' && !r.holiday)) absent++
+    else if (r.status !== 'holiday' && r.status !== 'unpaid') {
+      tin++
+      if (r.status === 'late') late++
+    }
+  }
+  return { in: tin, late, absent, tracked: rows.length }
+}

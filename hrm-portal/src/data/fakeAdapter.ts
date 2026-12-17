@@ -52,6 +52,8 @@ export class FakeAdapter implements DataAdapter {
     for (const [id, d] of this.col(collection)) {
       const ok = where.every((w) => {
         const v = d[w.field]
+        if (w.op === '>=') return typeof v === 'string' && typeof w.value === 'string' && v >= w.value
+        if (w.op === '<=') return typeof v === 'string' && typeof w.value === 'string' && v <= w.value
         return w.op === '==' ? v === w.value : Array.isArray(w.value) && (w.value as unknown[]).includes(v)
       })
       if (ok) rows.push({ ...d, id } as RawDoc)

@@ -6,7 +6,8 @@ export type RawDoc = Record<string, unknown> & { id: string }
 
 export interface Where {
   field: string
-  op: '==' | 'in'
+  /** '>=' and '<=' are for staff range reads on a day field (attendance_corrections, attendance_excuses, overtime_approvals), like the main app's range queries. */
+  op: '==' | 'in' | '>=' | '<='
   value: unknown
 }
 
