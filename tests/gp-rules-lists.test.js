@@ -34,7 +34,8 @@ module.exports=function(){
     s.ok(c+': the read rule is unchanged (QA reads, any signed-in user reads)',/allow read: if isQaRead\(\) \|\| signedIn\(\);/.test(b));
   }
   s.ok('returns are never deleted',/match \/returns\/\{doc\} \{[\s\S]*?allow delete: if false;/.test(rules));
-  s.ok('counters stays open (every module mints numbers through it) and is the one residual',/match \/counters\/\{doc\}\s+\{ allow read: if isQaRead\(\) \|\| signedIn\(\); allow write: if signedIn\(\); \}/.test(rules));
+  // 17 Dec 2026, a deliberate change: counters is still written by every signed-in module (any role mints numbers through it), but only the one document `main`, never deleted and never wound back (tests/rules-emulator-store-hardening.js).
+  s.ok('counters stays writable by every signed-in module (every module mints numbers through it) but only `main`, never deleted, no known counter wound back',/match \/counters\/\{doc\} \{\s*allow read:\s+if isQaRead\(\) \|\| signedIn\(\);\s*allow create: if signedIn\(\) && doc == 'main';\s*allow update: if signedIn\(\) && doc == 'main' && ctrNoRegress\(\);\s*allow delete: if false;/.test(rules));
 
   s.section('every key the app writes is writable');
   const allowed=new Set(((/function gpPassCreateKeys\(\) \{\s*return \[([\s\S]*?)\];/.exec(rules)||[])[1]||'').match(/'([A-Za-z0-9_]+)'/g).map(x=>x.slice(1,-1)));
