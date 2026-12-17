@@ -55,3 +55,31 @@
 - M4: Rework tab + partial work UI + carton tools.
 - M5: reports, bells, Excel.
 - M6: health checks, cleanup.
+
+---
+
+# HRM portal, Phase 1 (separate programme; same branch claude/project-thread-jz73bd, PR #118)
+
+## Goal
+- Phase 1: data layer, My Profile v2, GradeBadge, My Team org chart, Sign-up Requests UI (flagged OFF).
+
+## Decisions
+- Registry shim + ScopedStore; worker never does broad reads.
+- Grade from stored employees.paygrade; gradeFor is a tested port only.
+- Sign-up API is an interface (fake + HttpSignupApi); endpoint path proposed; approval server-side only.
+- See DECISIONS.md P1-1..P1-18.
+
+## Files touched
+- hrm-portal/src/{data,logic,api,config,stores,views,components,styles}, router.ts, nav.ts, session.ts, Shell.vue, ProfileChip.vue; tests/*.
+- DECISIONS.md, PROJECT_SUMMARY.md, NOTES.md. Not touched: sw.js, js/*, firestore.rules.
+
+## Gotchas
+- js/profile.js:611 full-replace setDoc wipes banner/askMe.
+- No reportsTo, user_accounts, signup_requests or staff_requests in repo/rules; sign-up function absent.
+- Node 20 needed: npx -y -p node@20.
+
+## Done
+- All Phase 1 screens, 116 vitest tests, Playwright 44 combos, repo checks green.
+
+## Next
+- Phase 2+; additive reportsTo/empId in user_profiles; sign-up server + rules.

@@ -43,3 +43,38 @@ the last column. Section B holds the ASSUMPTIONS (ambiguous points where the saf
 - **A5** A role claim or token can only be tested here with locally generated keys; Google's real certificate set was fetched once and every
   certificate parsed to the same public key as Node's own X.509 parser (verified in this session), but no real Firebase token was ever verified.
 - **A6** `Netlify.env` is how an edge function reads variables; the code falls back to `Deno.env`. Unverified on a real deploy.
+
+---
+
+# Phase 1 (My Profile v2, My Team, grade badge, Sign-up Requests UI)
+
+## C. Decisions
+
+| # | Decision | Why | Reverse by |
+|---|---|---|---|
+| P1-1 | Doctype registry shim in `hrm-portal/src/data/registry.ts` maps Frappe-style names to existing collections and fields (Employee -> `employees`, User Profile -> `user_profiles`, Salary Slip -> `payslips`, Leave Application -> `leave_requests`, User Account -> `user_accounts`). Each has a scope own / team / all. File:line citations are in the file. | No data migration; screens stay portable if the store ever changes. | edit the registry |
+| P1-2 | `ScopedStore` (`data/scope.ts`): a worker can only run own-scoped lists (owner constraint injected) and own-doc reads, never a broad read. Owner/manager unfiltered lists are flagged `broad`; both adapters refuse an empty-where query without that flag. | A rejected broad Firestore query fails outright; this stops the portal ever issuing one for a worker. | n/a |
+| P1-3 | Firestore is behind a `DataAdapter` interface; tests inject `FakeAdapter`; dev (`?devrole`, localhost only) uses a fixture adapter. | Testable, no production reads in tests. | n/a |
+| P1-4 | Only write: profile edit, merged (`merge:true`) into `user_profiles/{uid}` for `about`, `photoUrl`, `banner`, `askMe`. | Brief; mirrors `js/profile.js`. | n/a |
+| P1-5 | Grade is read from the stored `employees.paygrade`. `gradeFor` is a pure port of `pcoreGradeFor` (`js/payroll-core.js:129`) with a parity test that loads the original; no Phase 1 screen calls it. Other people's salaries are never read. | Brief. | n/a |
+| P1-6 | Tooltip "You are a P{n} level GRVYIAN." only on focal badges (hero, profile menu chip, public profile header); elsewhere "A P{n} level GRVYIAN.". | Brief. | `focal` prop |
+| P1-7 | Org chart is built from `reportsTo` only (id, empId or username alias). Missing, self and loop parents are dropped and reported. No `reportsTo` anywhere = "Hierarchy not set up yet". Nothing invented. | Brief. Verified: no `reportsTo` exists in `js/` or `firestore.rules` today. | n/a |
+| P1-8 | Public profile reads `user_profiles` only (name, title, department, about, photo, ask-me, banner). Grade and reports-to are added for owner/manager only, by joining `employees` on username. | No new collection; workers cannot read employees. Needs additive `user_profiles.reportsTo`/`grade` for workers to see them. | n/a |
+| P1-9 | Sign-up Requests are built against a typed `SignupApi` interface with a fake and an `HttpSignupApi`. Feature flag default OFF (`signupMode`): `VITE_SIGNUP_BACKEND=live` for the real client; `?devsignup=fake` only on a dev host. | No server exists yet. Approval is NEVER done client-side: the client only sends an `approve` action and the server must check the caller is owner. | flip env |
+| P1-10 | Endpoint path `/.netlify/functions/signup-admin` (POST, `action` body, bearer ID token) is a PROPOSAL, not an existing function. 404/405 shows "backend not deployed". | Verified: no sign-up function in `netlify/functions`. | rename in `api/signup.ts` |
+| P1-11 | Code format `HR-xxxx-xx`, alphabet without look-alikes, 5 wrong tries lock, 48 h validity (mock). Auth plan says 24 h; the mock was followed. | Approved mock is the design. | `CODE_VALID_HOURS` |
+| P1-12 | WhatsApp link goes to the number ON FILE (employee record), never a typed number; a differing typed number only warns. | Brief. | n/a |
+| P1-13 | Change password moved to the Security tab: reauth + `updatePassword` with the main app's policy and wording (parity test slices `authCheckNewPassword` from `js/auth.js`). | Brief. | n/a |
+| P1-14 | Sign-in devices card is read-only (`user_accounts.fingerprintAllowed`) and shows "unknown" while that collection has no rules; add-device is a disabled "coming with sign-up" state. | `passkey.js` is not documented as safe for this. | n/a |
+| P1-15 | Requests tab and "New request" have no submit: no `staff_requests` collection or rules exist. Attendance, Leave, Payslips tabs show "arrives in phase N". | Do not invent backends. | n/a |
+| P1-16 | New deps (exact pins): `panzoom` 9.4.4 (MIT), `d3-hierarchy` 3.1.3 (ISC), dev `@types/d3-hierarchy` 3.1.7. | Brief. Ammar approved the stack list in Phase 0. | remove deps |
+| P1-17 | Dev session uid is now `dev-<role>`; `useSession()` exposes uid, username, email. | Distinct fixture identities per role. | n/a |
+| P1-18 | Not touched: `sw.js`, `index.html`, `js/*`, `firestore.rules`, `attendance-sync/`, payroll. `CACHE_VERSION` unchanged. | Brief. | n/a |
+
+## D. Gotchas found
+
+- `js/profile.js:611` saves `user_profiles` with a full-replace `setDoc`, which would wipe the portal's additive `banner`/`askMe` the next time a user saves in the main app. Not changed (main app out of scope). Fix later: `merge:true` there.
+- Real data has no `reportsTo` and workers cannot read `employees`, so My Team shows the empty state until an additive `user_profiles.reportsTo` (and `empId`) is written.
+- empId for a worker comes from the claim, else a `employees where username == session username` query; whether rules allow that exact shape is unverified.
+- Cloudinary photo upload (cloud `deww4lpym`, preset `groovy-ops`, `js/shared.js:804`) is unsigned and was not exercised from the sandbox.
+- Bundle is about 800 kB (chunk-size warning only).

@@ -135,3 +135,10 @@ alone). It also sets the runtime of the Netlify functions; the functions were lo
 
 No GPL code is copied in Phase 0. The look follows the mock (recreated by hand from Frappe's MIT tokens). If a file
 is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file, source path, commit, change).
+
+## Phase 1 notes
+
+- Data access goes through `src/data/` (registry shim, `ScopedStore`, adapters). Screens never import Firebase directly.
+- Dev simulation (localhost only): `?devrole=owner|manager|worker`, `?devhier=none`, `?devsignup=fake`. These use in-memory fixtures and never touch Firestore.
+- Sign-up Requests is OFF unless `VITE_SIGNUP_BACKEND=live`; the endpoint `/.netlify/functions/signup-admin` is a proposal and is not deployed.
+- Tests: `npx -y -p node@20 -- node ./node_modules/vitest/vitest.mjs run`.

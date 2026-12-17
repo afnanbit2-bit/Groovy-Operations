@@ -156,3 +156,31 @@ Nothing was invoked against the network or Firebase. **A real deploy preview can
 
 1. Run section 6. 2. Decide how store/viewer/other scoped roles get portal access (a `role` claim of `worker`, or a mapping). 3. Ask the rules thread to confirm the lockdown before `all`.
 4. Issue custom claims (auth plan A1) so USER_DEFS fallback can go. 5. If a hard rate limit is needed, move it to a shared store.
+
+---
+
+# Phase 1 summary
+
+## What is wired
+- Data layer (`hrm-portal/src/data/`): typed, registry shim, `ScopedStore`, Firestore and fake adapters, dev fixtures.
+- My Profile v2 (`/my-profile`): hero (banner picker, photo, about, ask-me chips), facts, tabs Overview / Requests / Security implemented; edit drawer writes (merge) only to `user_profiles/{uid}`.
+- Security tab: change password (Firebase reauth + updatePassword) and a read-only Sign-in devices card.
+- `GradeBadge.vue` (locked shield, exact mock SVG/CSS), focal tooltip, chip in profile menu; `gradeFor` ported with parity test.
+- My Team (`/my-team`): full-bleed org chart (panzoom + d3-hierarchy), node click opens `/public-profile/:pid` with public fields only.
+- Sign-up Requests (`/signup-requests`, `/signup-request/:rid`): list, filters, add form, Approve / Reject / Regenerate dialogs, code dialog, WhatsApp to the number on file, username and role validation.
+- Nav: those routes are real; everything else keeps "Not built yet".
+
+## What is stubbed or not wired
+- Attendance, Leave, Payslips tabs: "arrives in phase N". Overview stat cards show a dash.
+- Requests tab: no submit (no backend or rules).
+- Sign-up backend: NOT deployed. Feature flag OFF by default and the screen shows an honest "backend not deployed" state. Only the fake API (localhost `?devsignup=fake`) is exercised. Approval is never client-side.
+- Add sign-in device: labelled "coming with sign-up".
+- Org chart on real data: empty state until `reportsTo` exists.
+
+## Tests
+- Vitest under Node 20: 12 files, 116 tests, all pass (scope enforcement, registry, grade parity, password parity, username, whatsapp, org tree, sign-up API, components/screens). `vue-tsc --noEmit` clean; `npm run build` ok.
+- Playwright against the built portal with the fake adapter: 44 combinations (worker/manager/owner, dark/light, 1280/360): no console errors, no failed requests, no horizontal overflow. Screenshots reviewed against the mock.
+- Repo: `hrm-portal-wiring` 44/44, `invariants` 806/806, `netlify-node20` 52/52 (esbuild step skipped, as before).
+
+## Next
+- Phase 2 onward per plan. Before sign-up goes live: server function owner-checks, `user_accounts` and `signup_requests` rules, republish rules.
