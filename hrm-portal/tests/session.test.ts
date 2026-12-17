@@ -39,9 +39,9 @@ describe('role resolution', () => {
 })
 
 describe('nav registry', () => {
-  it('worker whitelist matches the mock and relabels leave-self', () => {
+  it('worker whitelist matches the mock (no Shift Requests: shift changes go through the Kiosk) and relabels leave-self', () => {
     const w = visibleWorkspaces('worker').flatMap((ws) => groupsFor(ws.id, 'worker').flatMap((g) => g.items.map((i) => i.id)))
-    expect(w.sort()).toEqual(['advances', 'att-requests', 'attendance', 'holidays', 'home', 'leave-self', 'my-profile', 'my-team', 'payslips', 'shift-requests'].sort())
+    expect(w.sort()).toEqual(['advances', 'announcements', 'att-requests', 'attendance', 'holidays', 'home', 'leave-self', 'my-profile', 'my-team', 'payslips'].sort())
     expect(itemLabel(findItem('leave-self')!, 'worker')).toBe('Leave')
     expect(itemLabel(findItem('leave-self')!, 'owner')).toBe('Worker leave requests')
   })

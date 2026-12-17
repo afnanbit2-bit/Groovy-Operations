@@ -40,5 +40,44 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean } = {}): FakeAdapt
     const uid = p.user.startsWith('dev-') ? p.user : `dev-${p.id}`
     profiles[uid] = { uid, username: p.user, displayName: p.name, jobTitle: p.title, department: p.dept, about: p.about || '', askMe: p.ask || [], ...(p.banner ? { banner: p.banner } : {}), ...(hier ? { empId: p.id, ...(p.boss ? { reportsTo: p.boss } : {}) } : {}) }
   }
-  return new FakeAdapter({ employees, user_profiles: profiles })
+  return new FakeAdapter({ employees, user_profiles: profiles, ...phase2Fixtures() })
+}
+
+/** Phase 2 collections, STORED field names (what ScopedStore maps from). Dates are relative to the real clock so the screens always look current. */
+function phase2Fixtures(): Record<string, Record<string, Record<string, unknown>>> {
+  const day = (n: number) => new Date(Date.now() + 5 * 3600000 + n * 86400000).toISOString().slice(0, 10)
+  const at = (h: number) => Date.now() - h * 3600000
+  const lv = (id: string, emp: string, name: string, user: string, type: string, from: number, to: number, days: number, status: string, reason: string, by = user) => [id, { employeeId: emp, employeeName: name, employeeUsername: user, type, from: day(from), to: day(to), halfDay: false, days, dates: Array.from({ length: days }, (_, i) => day(from + i)), reason, status, requestedBy: by, requestedByName: name, onBehalf: false, createdAt: at(30), decidedBy: status === 'pending' ? '' : 'mustafa', decidedByName: status === 'pending' ? '' : 'Mustafa', decidedAt: status === 'pending' ? 0 : at(20), note: status === 'pending' ? '' : 'Approved for the family event.', rev: status === 'pending' ? 1 : 2, edits: status === 'pending' ? [] : [{ status, decidedBy: 'mustafa', decidedByName: 'Mustafa', decidedAt: at(20), note: 'Approved for the family event.', rev: 2 }] }] as const
+  const slip = (id: string, month: string, label: string, pay: string, net: number) => [id, { employeeId: 'EMP-0042', employeeName: 'Sara Ahmed', designation: 'Senior Merchandiser', department: 'Merchandising', month, cycle: 'monthly', periodStart: month + '-01', periodEnd: month + '-28', periodLabel: label, payDay: pay, payType: 'salary', status: 'paid', basicSalary: net + 3000, workingDays: 26, presentDays: 25, lateDays: 1, lateAbsentEquivalent: 0, effectiveAbsentDays: 1, dailyRate: 3000, absentDeduction: 3000, grossSalary: net + 3000, advanceDeduction: 0, loanDeduction: 0, purchasingDeduction: 0, otherDeductions: 0, totalDeductions: 3000, netPayable: net, paidOn: pay }] as const
+  const ann = (id: string, title: string, body: string, audience: string, pinned: boolean, important: boolean, exp: number) => [id, { title, body, audience, pinned, important, postedBy: 'afnan', postedByName: 'Imran Sheikh', createdAt: at(26), expiresOn: day(exp), expired: false, rev: 1 }] as const
+  const o = (...e: ReadonlyArray<readonly [string, Record<string, unknown>]>) => Object.fromEntries(e)
+  return {
+    hrm_policies: { main: { leaveActive: true, leaveFrom: '2026-01-01', leaveDaysAnnual: 14, leaveDaysCasual: 8, leaveDaysSick: 8, holidays: [] } },
+    leave_requests: o(
+      lv('lv1', 'EMP-0042', 'Sara Ahmed', 'dev-worker', 'casual', 6, 7, 2, 'pending', 'Cousin wedding out of town.'),
+      lv('lv2', 'EMP-0042', 'Sara Ahmed', 'dev-worker', 'sick', -20, -19, 2, 'approved', 'Fever, doctor advised rest.'),
+      lv('lv3', 'EMP-0043', 'Hira Siddiqui', 'hira.s', 'annual', 9, 11, 3, 'pending', 'Family trip, booked in advance.'),
+    ),
+    payslips: o(slip('ps1', '2026-11', 'November 2026', '2026-12-01', 47000), slip('ps2', '2026-10', 'October 2026', '2026-11-01', 46500)),
+    attendance_requests: o(
+      ['ar1', { employeeId: 'EMP-0042', employeeName: 'Sara Ahmed', employeeUsername: 'dev-worker', day: day(-2), reason: 'Forgot to punch', fix: 'OUT', time: '18:05', note: 'Left on time but forgot to punch out.', status: 'waiting', createdAt: at(30), decidedBy: '', decidedByName: '', decidedAt: 0, decisionNote: '' }],
+      ['ar2', { employeeId: 'EMP-0044', employeeName: 'Omar Farooq', employeeUsername: 'omar.f', day: day(-3), reason: 'Machine fault', fix: 'Whole day', time: '', note: 'The machine at the gate was down all morning.', status: 'waiting', createdAt: at(40), decidedBy: '', decidedByName: '', decidedAt: 0, decisionNote: '' }],
+    ),
+    advance_requests: o(['ad1', { employeeId: 'EMP-0042', employeeName: 'Sara Ahmed', amount: 15000, reason: 'Medical bill for a parent.', requestedBy: 'dev-worker', requestedAt: at(50), status: 'pending', approvedBy: '', approvedAt: 0, rejectionReason: '', paidVia: '', paidOn: '', paidBy: '', notes: '', monthDeductionPlan: 2, remainingBalance: 0 }]),
+    kiosk_requests: o(
+      ['kr1', { employeeId: 'EMP-0046', employeeName: 'Danish Raza', machineId: '0017', department: 'Merchandising', type: 'Leave', details: [{ label: 'From', value: day(3) }, { label: 'To', value: day(4) }, { label: 'Leave type', value: 'Casual' }, { label: 'Reason', value: 'Family function' }], loggedBy: 'dev-manager', loggedByName: 'Bilal Khan', via: 'supervisor', sentTo: 'HR', status: 'Open', createdAt: at(6), seenAt: 0, doneAt: 0, rev: 1, history: [{ at: at(6), by: 'dev-manager', byName: 'Bilal Khan', action: 'Logged by supervisor' }] }],
+      ['kr2', { employeeId: 'EMP-0046', employeeName: 'Danish Raza', machineId: '0017', department: 'Merchandising', type: 'Advance', details: [{ label: 'Amount', value: 'PKR 8,000' }, { label: 'Reason', value: 'Asked at the kiosk' }], loggedBy: 'dev-manager', loggedByName: 'Bilal Khan', via: 'kiosk', sentTo: 'Accounts', status: 'In progress', createdAt: at(30), seenAt: at(20), doneAt: 0, rev: 2, history: [] }],
+    ),
+    announcements: o(
+      ann('an1', 'Eid holiday timings', 'The office is closed on the two days of Eid. Factory shifts follow the posted roster.', 'Everyone', true, false, 12),
+      ann('an2', 'Fire drill on Thursday', 'A fire drill happens at 11 am. Please follow your floor warden and gather at the front gate.', 'Everyone', false, true, 5),
+      ann('an3', 'Merchandising weekly review', 'The weekly review moves to Wednesday at 3 pm this month.', 'Merchandising', false, false, 20),
+    ),
+    announcement_reads: {},
+    hrm_notifications: o(
+      ['nt1', { type: 'leave', title: 'Leave request received', message: 'Your leave request is waiting for Mustafa.', forUser: 'dev-worker', forRole: '', relatedTo: 'lv1', createdAt: at(5), readBy: [], priority: 'normal', actionRequired: false, actionUrl: 'hrm-leave' }],
+      ['nt2', { type: 'leave', title: 'New leave request', message: 'Sara Ahmed asked for 2 days of casual leave.', forUser: '', forRole: 'owner_manager', relatedTo: 'lv1', createdAt: at(5), readBy: [], priority: 'high', actionRequired: true, actionUrl: 'hrm-leave' }],
+    ),
+    staff_directory: o(...PEOPLE.map((p) => [p.id, { employeeId: p.id, name: p.name, department: p.dept, designation: p.title, grade: p.grade, active: true }] as const)),
+  }
 }

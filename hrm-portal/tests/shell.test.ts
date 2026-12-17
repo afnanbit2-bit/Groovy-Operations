@@ -40,7 +40,7 @@ describe('portal shell', () => {
     expect(wrapper.find('[data-testid=sidebar]').exists()).toBe(true)
     expect(wrapper.find('[data-testid=bell]').exists()).toBe(true)
     expect(wrapper.find('[data-testid=page-title]').text()).toBe('Home')
-    expect(wrapper.find('[data-testid=home]').text()).toContain('Test Person')
+    expect(wrapper.find('[data-testid=home-greeting]').text()).toContain('Test')
     expect(wrapper.find('[data-testid=chip]').exists()).toBe(true)
   })
 
@@ -57,7 +57,7 @@ describe('portal shell', () => {
     manager.wrapper.unmount()
 
     const worker = await boot('worker')
-    expect(navIds(worker.wrapper)).toEqual(['home', 'my-team', 'my-profile'])
+    expect(navIds(worker.wrapper)).toEqual(['home', 'my-team', 'my-profile', 'announcements'])
     expect(worker.wrapper.find('[data-testid=rail-policy]').exists()).toBe(false)
     expect(worker.wrapper.find('[data-testid=rail-money]').exists()).toBe(true)
   })
@@ -69,7 +69,7 @@ describe('portal shell', () => {
   })
 
   it('shows a placeholder for a screen that is not built yet', async () => {
-    const { wrapper } = await boot('owner', '/leave')
+    const { wrapper } = await boot('owner', '/exits')
     expect(wrapper.find('[data-testid=stub]').text()).toContain('Not built yet')
   })
 

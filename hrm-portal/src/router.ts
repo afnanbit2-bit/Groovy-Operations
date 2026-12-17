@@ -6,6 +6,16 @@ import MyTeam from '@/views/MyTeam.vue'
 import PublicProfile from '@/views/PublicProfile.vue'
 import SignupRequests from '@/views/SignupRequests.vue'
 import SignupRequest from '@/views/SignupRequest.vue'
+import Leave from '@/views/Leave.vue'
+import LeaveSelf from '@/views/LeaveSelf.vue'
+import AttRequests from '@/views/AttRequests.vue'
+import ShiftRequests from '@/views/ShiftRequests.vue'
+import Payslips from '@/views/Payslips.vue'
+import Advances from '@/views/Advances.vue'
+import KioskRequests from '@/views/KioskRequests.vue'
+import KioskStation from '@/views/KioskStation.vue'
+import Announcements from '@/views/Announcements.vue'
+import Notifications from '@/views/Notifications.vue'
 import { findItem, itemAllowed, HOME_ID } from '@/nav'
 import { useSession } from '@/auth/session'
 
@@ -23,6 +33,17 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
       { path: '/public-profile/:pid', name: 'public-profile', component: PublicProfile, meta: { navId: 'my-team', title: 'Public profile' } },
       { path: '/signup-requests', name: 'signup-requests', component: SignupRequests, meta: { navId: 'signup-requests' } },
       { path: '/signup-request/:rid', name: 'signup-request', component: SignupRequest, meta: { navId: 'signup-requests', title: 'Sign-up Request' } },
+      // Phase 2 screens.
+      { path: '/leave', name: 'leave', component: Leave, meta: { navId: 'leave' } },
+      { path: '/leave-self', name: 'leave-self', component: LeaveSelf, meta: { navId: 'leave-self' } },
+      { path: '/att-requests', name: 'att-requests', component: AttRequests, meta: { navId: 'att-requests' } },
+      { path: '/shift-requests', name: 'shift-requests', component: ShiftRequests, meta: { navId: 'shift-requests' } },
+      { path: '/payslips', name: 'payslips', component: Payslips, meta: { navId: 'payslips' } },
+      { path: '/advances', name: 'advances', component: Advances, meta: { navId: 'advances' } },
+      { path: '/kiosk-requests', name: 'kiosk-requests', component: KioskRequests, meta: { navId: 'kiosk-requests' } },
+      { path: '/kiosk-station', name: 'kiosk-station', component: KioskStation, meta: { navId: 'kiosk-requests', title: 'Kiosk' } },
+      { path: '/announcements', name: 'announcements', component: Announcements, meta: { navId: 'announcements' } },
+      { path: '/notifications', name: 'notifications', component: Notifications, meta: { navId: 'notifications' } },
       // Everything not built yet keeps the "Not built yet" stub.
       { path: '/:id', name: 'screen', component: Stub },
     ],
@@ -35,7 +56,9 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
     const item = findItem(navId)
     if (!item) return true // unknown id: the Stub says "not found"
     const { role } = useSession()
-    if (!itemAllowed(item, role.value)) return { path: '/' + HOME_ID, replace: true }
+    // A manager's grade is not known until their employee record has loaded, so a grade-gated screen (Kiosk Requests) opens and says
+    // "not for you" itself; the sidebar hides it until the grade is known.
+    if (!itemAllowed(item, role.value, item.managerMinGrade ? 99 : null)) return { path: '/' + HOME_ID, replace: true }
     return true
   })
   return router

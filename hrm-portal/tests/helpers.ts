@@ -22,7 +22,14 @@ export interface BootOpts {
 const WHO = { owner: 'dev-owner', manager: 'dev-manager', worker: 'dev-worker' }
 
 /** Mounts the whole portal for a simulated session of that role over the in-memory dev fixtures (or a given adapter). */
+let current: { unmount: () => void } | null = null
+/** Unmount the previous portal first, so a stale app cannot keep calling the next test's adapter. */
+export function __unmountPrevious() {
+  current?.unmount()
+  current = null
+}
 export async function boot(o: BootOpts) {
+  __unmountPrevious()
   document.body.innerHTML = ''
   document.documentElement.setAttribute('data-theme', 'light')
   localStorage.clear()
@@ -38,6 +45,7 @@ export async function boot(o: BootOpts) {
   const wrapper = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body })
   await flushPromises()
   await flushPromises()
+  current = wrapper
   return { wrapper, router }
 }
 export { flushPromises }

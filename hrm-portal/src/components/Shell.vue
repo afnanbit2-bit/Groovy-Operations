@@ -7,6 +7,7 @@ import ExitFade from './ExitFade.vue'
 import GradeSprite from './GradeSprite.vue'
 import { installGradeTip } from './gradeTip'
 import { useMeStore } from '@/stores/me'
+import { useNotificationsStore } from '@/stores/notifications'
 import { useSession } from '@/auth/session'
 import { goToMainApp } from '@/auth/leave'
 import { useIsPhone, toastText } from '@/composables'
@@ -28,8 +29,11 @@ const ws = computed(() => WORKSPACES.find((w) => w.id === wsId.value) ?? WORKSPA
 const title = computed(() => (route.meta.title as string | undefined) ?? current.value?.title ?? 'Page not found')
 const fullBleed = computed(() => route.meta.fullBleed === true)
 const role = computed(() => session.role.value)
-const spaces = computed(() => visibleWorkspaces(role.value))
-const groups = computed(() => groupsFor(wsId.value, role.value))
+const me = useMeStore()
+const notes = useNotificationsStore()
+const spaces = computed(() => visibleWorkspaces(role.value, me.grade))
+const groups = computed(() => groupsFor(wsId.value, role.value, me.grade))
+const hasUnread = computed(() => notes.unread.length > 0)
 
 function closeMenus() {
   chipOpen.value = false
@@ -45,7 +49,7 @@ function toggleSw() {
 }
 function openWs(id: string) {
   closeMenus()
-  const it = firstItem(id, role.value)
+  const it = firstItem(id, role.value, me.grade)
   if (it) void router.push('/' + it.id)
 }
 function leave() {
@@ -58,13 +62,13 @@ function onKey(e: KeyboardEvent) {
     drawer.value = false
   }
 }
-const me = useMeStore()
 let removeTip: (() => void) | null = null
 onMounted(() => {
   document.addEventListener('click', closeMenus)
   document.addEventListener('keydown', onKey)
   removeTip = installGradeTip()
   void me.load() // own employee + profile, for the grade chip (own documents only)
+  void notes.load() // the bell's dot: only what is addressed to this person
 })
 onBeforeUnmount(() => {
   document.removeEventListener('click', closeMenus)
@@ -78,7 +82,7 @@ watch(() => route.fullPath, () => {
 // A role switch (simulation) or a late claim can leave the person on a screen the new role may not see.
 watch(role, () => {
   const it = current.value
-  if (it && (route.name === 'screen' || route.meta.navId) && !groupsFor(it.ws, role.value).some((g) => g.items.some((i) => i.id === it.id))) {
+  if (it && (route.name === 'screen' || route.meta.navId) && !groupsFor(it.ws, role.value, me.grade ?? (it.managerMinGrade ? 99 : null)).some((g) => g.items.some((i) => i.id === it.id))) {
     void router.replace('/' + HOME_ID)
   }
 })
@@ -89,7 +93,7 @@ watch(role, () => {
     <header v-if="phone" class="tb">
       <button class="ib" type="button" aria-label="Open menu" data-testid="menu-btn" @click.stop="drawer = !drawer"><Icon name="menu" :size="18" /></button>
       <span class="ttl">HRM<span class="crumb"> / {{ title }}</span></span>
-      <router-link class="ib" to="/notifications" aria-label="Notifications" data-testid="bell"><Icon name="bell" :size="18" /><span class="dot" /></router-link>
+      <router-link class="ib" to="/notifications" aria-label="Notifications" data-testid="bell"><Icon name="bell" :size="18" /><span v-if="hasUnread" class="dot" data-testid="bell-dot" /></router-link>
       <ProfileChip :open="chipOpen" top @toggle="toggleChip" @close="closeMenus" />
     </header>
 
@@ -151,7 +155,7 @@ watch(role, () => {
         <div class="ptitle"><h1 data-testid="page-title">{{ title }}</h1></div>
         <div v-if="!phone" class="pacts">
           <div id="page-actions" class="pacts" />
-          <router-link class="ib hbell" to="/notifications" aria-label="Notifications" title="Notifications" data-testid="bell"><Icon name="bell" :size="18" /><span class="dot" /></router-link>
+          <router-link class="ib hbell" to="/notifications" aria-label="Notifications" title="Notifications" data-testid="bell"><Icon name="bell" :size="18" /><span v-if="hasUnread" class="dot" data-testid="bell-dot" /></router-link>
         </div>
       </div>
       <div class="content" id="content" :class="{ bleed: fullBleed }"><router-view /></div>

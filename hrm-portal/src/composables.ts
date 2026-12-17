@@ -1,4 +1,6 @@
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { featureOn, type FeatureKey } from '@/config/flags'
+import { useSession } from '@/auth/session'
 
 // One toast at a time (mock: MOCK.toast). Shown by the shell.
 export const toastText = ref('')
@@ -26,4 +28,10 @@ export function useIsPhone() {
   })
   onBeforeUnmount(() => mq?.removeEventListener('change', on))
   return phone
+}
+
+/** A Phase 2 feature flag as a computed (always on in the localhost simulation, env-driven in a real build). */
+export function useFeature(key: FeatureKey) {
+  const session = useSession()
+  return computed(() => featureOn(key, { dev: session.isDev.value }))
 }
