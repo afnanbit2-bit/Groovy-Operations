@@ -7,6 +7,8 @@ import { useRouter } from 'vue-router'
 import Icon from '@/components/Icon.vue'
 import GradeSprite from '@/components/GradeSprite.vue'
 import PAvatar from '@/components/PAvatar.vue'
+import ReportTile from '@/components/ReportTile.vue'
+import { useReportsStore, type Run } from '@/stores/reports'
 import { useSession } from '@/auth/session'
 import { useMeStore } from '@/stores/me'
 import { useLeaveStore } from '@/stores/leave'
@@ -20,6 +22,7 @@ import { kioskAllowed } from '@/logic/kiosk'
 import { audienceKind } from '@/logic/announcements'
 import { LEAVE_TYPE_INFO } from '@/logic/leave'
 import { whenText, stamp } from '@/logic/dates'
+import { DEFAULT_FILTERS } from '@/logic/reports'
 import { pkr, slipPeriod, slipStatus } from '@/logic/payslip'
 
 const session = useSession()
@@ -69,6 +72,26 @@ const leaveWaiting = computed(() => (lv.status === 'ready' && lv.state === 'on' 
 const attWaiting = computed(() => (rq.attStatus === 'ready' ? rq.att.filter((r) => r.status === 'waiting').length : null))
 const kioskOpen = computed(() => (k.status === 'ready' ? k.rows.filter((r) => r.status === 'Open').length : null))
 const people = computed(() => (lv.status === 'ready' && lv.people.length ? lv.people.length : null))
+// Reports card (owner / manager): three reports with their figure, worked out from the data this login may read. A report that cannot be worked
+// out (feed unreadable) still shows its tile, without a figure. Worker sessions never create the store's data.
+const reportsStore = useReportsStore()
+const homeRuns = ref<Record<string, Run>>({})
+const homeReports = computed(() => (staff.value && reportsStore.status === 'ready' ? reportsStore.homePick() : []))
+onMounted(async () => {
+  if (!staff.value) return
+  await reportsStore.init()
+  for (const d of reportsStore.homePick()) {
+    try {
+      homeRuns.value = { ...homeRuns.value, [d.id]: await reportsStore.run(d, { ...DEFAULT_FILTERS }) }
+    } catch {
+      /* the tile stays without a figure */
+    }
+  }
+})
+function openHomeReport(id: string) {
+  reportsStore.opened(id)
+  void router.push({ path: '/reports', query: { r: id } })
+}
 const myEmp = ref('')
 onMounted(async () => (myEmp.value = (await lv.myEmpId()) || ''))
 const annualLeft = computed(() => (lv.status === 'ready' && lv.state === 'on' && myEmp.value ? lv.balanceFor(myEmp.value).annual.remaining : null))
@@ -89,7 +112,6 @@ const quick = computed(() =>
     ? [{ to: '/att-requests', ico: 'uchk', t: 'Attendance requests' }, { to: '/leave', ico: 'calx', t: 'Leave approvals' }, { to: '/announcements', ico: 'bell', t: 'Post an announcement' }, { to: '/payslips', ico: 'file', t: 'My payslips' }]
     : [{ to: '/leave-self', ico: 'calx', t: 'Ask for leave' }, { to: '/att-requests', ico: 'uchk', t: 'Attendance request' }, { to: '/advances', ico: 'coins', t: 'Ask for an advance' }, { to: '/payslips', ico: 'file', t: 'My payslips' }],
 )
-const REPORTS = [{ t: 'Attendance register', d: 'Who was in, late or absent, by day.' }, { t: 'Late arrivals', d: 'Late punches by person and month.' }, { t: 'Leave summary', d: 'Leave taken and left, by person.' }]
 async function gotIt(id?: string) {
   if (id) toast((await a.markRead(id)).message)
 }
@@ -147,7 +169,7 @@ async function gotIt(id?: string) {
 
     <section v-if="staff" class="kcard" data-testid="home-reports">
       <div class="kch"><b>Reports</b><button class="btn out sm" type="button" @click="router.push('/reports')">View all reports</button></div>
-      <div class="kcb"><div class="sa-sc"><button v-for="r in REPORTS" :key="r.t" type="button" @click="router.push('/reports')"><span class="ico"><Icon name="bars" :size="16" /></span><b>{{ r.t }}</b><span class="muted" style="font-size: 12px">{{ r.d }} Opens in the Reports hub (Phase 3).</span></button></div></div>
+      <div class="kcb"><div class="sc-hr"><ReportTile v-for="d in homeReports" :key="d.id" :def="d" :run="homeRuns[d.id]" :last="reportsStore.prefs.last[d.id]" home @open="openHomeReport(d.id)" /></div></div>
     </section>
 
     <div :class="staff ? 'kcols2' : ''">

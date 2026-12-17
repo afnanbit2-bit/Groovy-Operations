@@ -39,7 +39,7 @@ export const WORKSPACES: Workspace[] = [
 
 export const NAV_ITEMS: NavItem[] = [
   { id: 'home', ws: 'people', group: 'Overview', title: 'Home', icon: 'home', worker: true, phase: 'Phase 0' },
-  { id: 'reports', ws: 'people', group: 'Overview', title: 'Reports', icon: 'bars', phase: 'later' },
+  { id: 'reports', ws: 'people', group: 'Overview', title: 'Reports', icon: 'bars', phase: 'Phase 3' },
   { id: 'employees', ws: 'people', group: 'Employees', title: 'Employees', icon: 'users', phase: 'Phase 6' },
   { id: 'my-team', ws: 'people', group: 'Employees', title: 'My Team', icon: 'users', worker: true, phase: 'Phase 1' },
   { id: 'my-profile', ws: 'people', group: 'Employees', title: 'My Profile', icon: 'user', worker: true, phase: 'Phase 1' },
@@ -128,6 +128,8 @@ export const ICONS: Record<string, string> = {
   wallet: '<path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1"/>',
   brief: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
   cd: '<path d="m6 9 6 6 6-6"/>',
+  filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
+  cal: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/>',
   back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',

@@ -163,6 +163,25 @@ export const useAttendanceStore = defineStore('attendance', () => {
   }
 
   // ---- the monthly view ----
+  /** Everything computeRange needs for [start, end] except the days to tally, so Reports can re-tally any sub-range from one load. Staff only. */
+  async function loadSpanInput(start: string, end: string): Promise<Omit<A.RangeInput, 'startDay' | 'endDay'>> {
+    await loadBase()
+    const days = A.rangeDays(start, end, today.value)
+    const failed: string[] = []
+    const data: Record<string, DayData | null> = {}
+    await Promise.all(
+      days.map(async (d) => {
+        try {
+          data[d] = await readDay(d)
+        } catch {
+          failed.push(d)
+          data[d] = null
+        }
+      }),
+    )
+    const [corr, exc, lv] = await Promise.all([readCorrections(start, end), readExcuses(start, end), readLeave(start, end)])
+    return { employees: people.value, policies: rawPolicy.value, data, failed, today: today.value, corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread, excuses: exc.map, excusesUnread: exc.unread }
+  }
   async function loadMonth(monthKey: string): Promise<MonthBundle> {
     await loadBase()
     const r = A.monthRange(monthKey, today.value)
@@ -319,5 +338,5 @@ export const useAttendanceStore = defineStore('attendance', () => {
     return slipGuard(empId, dates, await slips(empId))
   }
 
-  return { people, rawPolicy, policy, baseStatus, baseError, today, meta, metaStatus, live, isStaff, actingAs, canCorrect, canExcuse, correctionsWriteOn, loadBase, loadMeta, loadLive, loadDay, loadMonth, loadOwn, ownDay, saveCorrection, correctionOf, excuse, slipCheck, cache }
+  return { people, rawPolicy, policy, baseStatus, baseError, today, meta, metaStatus, live, isStaff, actingAs, canCorrect, canExcuse, correctionsWriteOn, loadBase, loadMeta, loadLive, loadDay, loadMonth, loadSpanInput, loadOwn, ownDay, saveCorrection, correctionOf, excuse, slipCheck, cache }
 })

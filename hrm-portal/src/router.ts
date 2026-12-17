@@ -19,6 +19,7 @@ import Notifications from '@/views/Notifications.vue'
 import Attendance from '@/views/Attendance.vue'
 import Checkins from '@/views/Checkins.vue'
 import ShiftTimings from '@/views/ShiftTimings.vue'
+import Reports from '@/views/Reports.vue'
 import Overtime from '@/views/Overtime.vue'
 import { findItem, itemAllowed, HOME_ID } from '@/nav'
 import { useSession } from '@/auth/session'
@@ -53,6 +54,7 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
       { path: '/checkins', name: 'checkins', component: Checkins, meta: { navId: 'checkins' } },
       { path: '/shift-timings', name: 'shift-timings', component: ShiftTimings, meta: { navId: 'shift-timings' } },
       { path: '/overtime', name: 'overtime', component: Overtime, meta: { navId: 'overtime' } },
+      { path: '/reports', name: 'reports', component: Reports, meta: { navId: 'reports' } },
       // Everything not built yet keeps the "Not built yet" stub.
       { path: '/:id', name: 'screen', component: Stub },
     ],
