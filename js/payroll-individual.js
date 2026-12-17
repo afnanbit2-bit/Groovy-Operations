@@ -207,7 +207,10 @@ async function _pindAttendance(emp,win,today){
   const r=await _computeAttendanceRange(win.countedFrom,win.countedTo,{today,tag:'[Payslip]',label:key});
   const a=(r.byEmp&&r.byEmp[id])||{present:0,late:0,absent:0};
   const failed=(r.failedDays||[]).slice();
-  return{att:Object.assign({},a,{failedDays:failed}),failedDays:failed};
+  const att=Object.assign({},a,{failedDays:failed});
+  if(r.correctionsUnread)att.correctionsUnread=true;       // Manual attendance correction: its read failed, so every day is in failedDays and Approve stays off
+  if(r.leaveUnread)att.leaveUnread=true;                    // Leave management: its read failed (only while leave is on), so every day is in failedDays and Approve stays off
+  return{att,failedDays:failed};
 }
 function pindAttendanceCacheClear(){}   // kept for callers: there is no writer cache any more
 
@@ -278,6 +281,9 @@ async function _pindSave(empId,periodStart,input,opts){
     return _pindNo('cycle-changed',(emp0.name||'This person')+' is paid '+(HRM_PAY_CYCLES[empCycle]?HRM_PAY_CYCLES[empCycle].label:empCycle)+' now, but this payslip is for a '+(HRM_PAY_CYCLES[_payCycleOf(opts.cycle)]?HRM_PAY_CYCLES[_payCycleOf(opts.cycle)].label:opts.cycle)+' period. It cannot be saved here; change the pay cycle back or make the payslip for a period of the new cycle.');
   const period=_payPeriodOf(empCycle,periodStart);
   if(!period||period.periodStart!==periodStart)return _pindNo('bad-period','That is not the start of a pay period for '+(emp0.name||'this person')+'.');
+  // Employee exit (phase 3): a person with an exit is not paid for a period after the last working day or one the final settlement already pays. Switch OFF = nothing is read.
+  const xg=typeof hexitPayrollGuard==='function'?await hexitPayrollGuard(empId,period):null;
+  if(xg)return _pindNo(xg.code,xg.message);
   const pol=_pindPol(),today=_payTodayPkt();
   const approve=!!opts.approve;
   const slips=await _pindFetchSlips(empId);                      // throws 'unread'
@@ -315,7 +321,7 @@ async function _pindSave(empId,periodStart,input,opts){
   }
   const tracked=String(emp0.k40UserId==null?'':emp0.k40UserId).trim()!=='';
   if(approve&&tracked&&failedDays.length)
-    return _pindNo('att-unread','Attendance could not be read for '+failedDays.length+' day(s) ('+failedDays.slice(0,3).join(', ')+(failedDays.length>3?', …':'')+'). Save it as a draft, then try again later — it cannot be approved on a guess.');
+    return _pindNo('att-unread',(att&&att.correctionsUnread?'Attendance corrections could not be read, so the attendance cannot be trusted. ':'')+(att&&att.leaveUnread?'Approved leave could not be read, so the attendance cannot be trusted. ':'')+'Attendance could not be read for '+failedDays.length+' day(s) ('+failedDays.slice(0,3).join(', ')+(failedDays.length>3?', …':'')+'). Save it as a draft, then try again later — it cannot be approved on a guess.');
 
   const ovIds=new Set(_payOverlapSlipIds(empId,period));
   slips.forEach(s=>{const sp=s&&_payDocPeriod(s);if(sp&&s.employeeId===empId&&_payOverlap(sp,period))ovIds.add(s._id);});

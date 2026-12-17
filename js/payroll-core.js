@@ -867,6 +867,14 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     tracked:String(emp.k40UserId==null?'':emp.k40UserId).trim()!=='',
     manualDays,manualNote:manualDays>0?manualNote:'',manualDeduction,failedDays:failed
   };
+  // Manual attendance correction: the days of this payslip's period that were corrected by hand (the key exists only when there are some)
+  if(!pcIn&&att&&Array.isArray(att.corrDays)&&att.corrDays.length)attendance.correctedDays=att.corrDays.map(x=>x.d).filter(d=>_pcoreOk(d)&&win.countedFrom&&d>=win.countedFrom&&d<=win.countedTo);
+  // Leave management: the days of this payslip's period on approved leave (the key exists only when there are some). Paid leave is already out of att.absent, so it is
+  // not deducted; unpaid leave is still in att.absent and is deducted once by the absence path above. Stored so the payslip can say why the absent count is lower.
+  if(!pcIn&&att&&Array.isArray(att.leaveDays)&&att.leaveDays.length){
+    const ld=att.leaveDays.filter(x=>x&&_pcoreOk(x.d)&&win.countedFrom&&x.d>=win.countedFrom&&x.d<=win.countedTo).map(x=>({d:x.d,t:String(x.t||''),paid:!!x.paid,half:!!x.half,worked:!!x.worked}));
+    if(ld.length)attendance.leaveDays=ld;
+  }
   const loanAfter=loanBefore-loanDeduction;
   const deductionDetail={
     advance:{balanceBefore:advanceBefore,deducted:advanceDeduction,balanceAfter:advanceBefore-advanceDeduction,carried:advanceBefore-advanceDeduction},

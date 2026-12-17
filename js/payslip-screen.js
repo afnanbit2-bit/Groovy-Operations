@@ -480,6 +480,12 @@ function _pslipTiles(parent,v,dash){
   const sp=!dash&&typeof _payAbsentLines==='function'?_payAbsentLines(d):null;
   const note=!dash&&typeof _payEarlyNote==='function'?_payEarlyNote(d):'';
   if(note){const n=_pslipNote(note);n.id='pslip-early-note';parent.appendChild(n);}
+  // Manual attendance correction: say so, in words, on the payslip of a period with a day changed by hand
+  const cd=!dash&&v.at&&Array.isArray(v.at.correctedDays)?v.at.correctedDays:[];
+  if(cd.length){const n=_pslipNote(cd.length+(cd.length===1?' day was':' days were')+' corrected by hand (attendance correction): '+cd.join(', ')+'.');n.id='pslip-corrected-note';parent.appendChild(n);}
+  // Leave management: say so, in words, on the payslip of a period with approved leave in it
+  const ld=!dash&&v.at&&Array.isArray(v.at.leaveDays)?v.at.leaveDays:[];
+  if(ld.length){const paidN=ld.filter(x=>x.paid&&!x.worked).length,unpaidN=ld.filter(x=>!x.paid).length;const n=_pslipNote('Approved leave in this period: '+ld.map(x=>x.d+' '+x.t+(x.half?' (half day)':'')+(x.paid?'':' (unpaid)')+(x.worked?' (worked)':'')).join(', ')+'. '+(paidN?'Paid leave is not deducted. ':'')+(unpaidN?'Unpaid leave is deducted like an absence.':''));n.id='pslip-leave-note';parent.appendChild(n);}
   if(sp)sp.forEach(l=>parent.appendChild(_pslipRow(l[0]+' × '+_hrmFmtPKR(d.dailyRate),'- '+_hrmFmtPKR(l[1]),'pslip-row-deduct')));
   else parent.appendChild(_pslipRow('Absent deduction'+(dash?'':' ('+_pslipNum(d.effectiveAbsentDays)+' days × '+_hrmFmtPKR(d.dailyRate)+')'),'- '+_hrmFmtPKR(d.absentDeduction),'pslip-row-deduct'));
 }

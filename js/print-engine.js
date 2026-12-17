@@ -109,6 +109,7 @@ const _PRINT_DOC_LABELS = {
   'payslip': 'Payslip',
   'daily-performance': 'Daily Performance',
   'stock-transfer': 'Stock Transfer',
+  'exit-settlement': 'Exit Settlement',
   'employee-purchase-bill': 'Employee Purchase Bill',
   'mood-board': 'Mood Board',
   'pattern-label': 'Pattern Label',
@@ -138,6 +139,7 @@ const _PRINT_URDU_DEFAULTS = {
   'payslip': 'minimal',
   'daily-performance': 'minimal',
   'stock-transfer': 'minimal',
+  'exit-settlement': 'none',   // English only, like the gate pass: no Urdu font fetch
   'employee-purchase-bill': 'none',   // English only: the Urdu font draws blanks (see Fonts)
   'mood-board': 'minimal',
   'po': 'minimal',   // the Urdu font draws blank space (see Fonts); the PO draws no Urdu
@@ -928,6 +930,114 @@ function _renderStockTransfer(doc, data) {
 
   _renderSignatureRow(doc, { roleEn: 'Issued by', roleUr: '', name: by, startY: doc.__groovyY });
   _renderSignatureRow(doc, { roleEn: 'Received by', roleUr: '', name: '', startY: doc.__groovyY });
+}
+
+/* ── Exit Settlement variant (Employee exit, phase 3, Dec 2026) ────────────
+   The final settlement of a person who is leaving, as a PRINTED STATEMENT (a payslip cannot end on a last working day). English only.
+   The engine draws what js/hrm-exit.js `hexitStatementData` built and computes NO figure. A settlement that is not yet approved is stamped DRAFT.
+   data: { employeeName, employeeCode, designation, joinDate, typeLabel, noticeGivenDate, lastWorkingDay, reason, statusLabel, approved,
+           lines:[{label,detail,amount,kind}] (amount already text), netText, outstanding:[text], warnings:[text], accountantNote,
+           checklist:[{label,done,who,when,note}], preparedBy, approvedBy, documentNumber, issuedBy, issuedDate }. */
+function _renderExitSettlement(doc, data) {
+  data = data || {};
+  const sess = (typeof session !== 'undefined' && session) ? session : null;
+  const today = new Date().toLocaleDateString('en-GB');
+  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth;
+  const bottom = PRINT_LAYOUT.pageHeight - PRINT_LAYOUT.marginBottom - 30;
+  const by = data.issuedBy || (sess && sess.name) || 'system';
+  const line = _pc(PRINT_COLORS.greyLine), shade = _pc(PRINT_COLORS.greyShade);
+  const S = function (v) { return v == null ? '' : String(v); };
+  const need = function (y, h) { if (y + h > bottom) { doc.addPage(); return PRINT_LAYOUT.marginTop; } return y; };
+
+  _renderHeader(doc, {
+    documentType: doc.__groovyDocType || 'Exit Settlement',
+    documentNumber: data.documentNumber || '',
+    issuedDate: data.issuedDate || today,
+    issuedBy: by
+  });
+  _renderTitleBlock(doc, {
+    title: data.approved ? 'FINAL SETTLEMENT' : 'FINAL SETTLEMENT — DRAFT, NOT APPROVED',
+    subtitle: S(data.employeeName) + (data.designation ? ('  —  ' + data.designation) : ''),
+    startY: doc.__groovyY
+  });
+  _renderInfoTable(doc, {
+    startY: doc.__groovyY + 8,
+    rows: [
+      { labelEn: 'Employee', value: S(data.employeeName) || '—', labelEn2: 'Code', value2: S(data.employeeCode) || '—' },
+      { labelEn: 'Exit type', value: S(data.typeLabel) || '—', labelEn2: 'Joined', value2: S(data.joinDate) || '—' },
+      { labelEn: 'Notice given', value: S(data.noticeGivenDate) || '—', labelEn2: 'Last working day', value2: S(data.lastWorkingDay) || '—' },
+      { labelEn: 'Reason', value: S(data.reason) || '—', labelEn2: 'Exit status', value2: S(data.statusLabel) || '—' }
+    ]
+  });
+
+  _renderSectionHeader(doc, { titleEn: 'Settlement' });
+  let y = doc.__groovyY + 4;
+  const c1 = W * 0.30, c2 = W * 0.46, c3 = W - c1 - c2;
+  const rowsIn = Array.isArray(data.lines) ? data.lines : [];
+  const heads = function () {
+    doc.setFillColor(shade[0], shade[1], shade[2]); doc.rect(L, y, W, 20, 'F');
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+    doc.text('ITEM', L + 6, y + 13); doc.text('DETAIL', L + c1 + 6, y + 13); doc.text('AMOUNT', L + W - 6, y + 13, { align: 'right' });
+    y += 20;
+  };
+  heads();
+  rowsIn.forEach(function (r) {
+    const strong = r.kind === 'total' || r.kind === 'sub';
+    _setFont(doc, PRINT_FONTS.bodyRegular, strong ? 'bold' : 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+    const lab = doc.splitTextToSize(S(r.label), c1 - 12);
+    const det = doc.splitTextToSize(S(r.detail), c2 - 12);
+    const h = Math.max(lab.length, det.length, 1) * 12 + 8;
+    const before = y; y = need(y, h);
+    if (y !== before) heads();
+    if (strong) { doc.setFillColor(shade[0], shade[1], shade[2]); doc.rect(L, y, W, h, 'F'); }
+    doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(0.25); doc.rect(L, y, W, h, 'S');
+    _setFont(doc, PRINT_FONTS.bodyRegular, strong ? 'bold' : 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+    doc.text(lab, L + 6, y + 13);
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.greyAccent);
+    doc.text(det, L + c1 + 6, y + 13);
+    _setFont(doc, PRINT_FONTS.bodyRegular, strong ? 'bold' : 'normal', PRINT_SIZES.body, PRINT_COLORS.text);
+    doc.text(S(r.amountText), L + W - 6, y + 13, { align: 'right' });
+    y += h;
+  });
+  y += 8;
+
+  const notes = [].concat(Array.isArray(data.outstanding) ? data.outstanding : [], Array.isArray(data.warnings) ? data.warnings : []);
+  if (notes.length) {
+    y = need(y, 24);
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+    doc.text('NOTES', L, y + 10); y += 16;
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+    notes.forEach(function (n) {
+      const ls = doc.splitTextToSize('•  ' + S(n), W);
+      y = need(y, ls.length * 12 + 2);
+      doc.text(ls, L, y + 10); y += ls.length * 12 + 2;
+    });
+    y += 6;
+  }
+
+  y = need(y, 40);
+  doc.__groovyY = y;
+  _renderSectionHeader(doc, { titleEn: 'Clearance' });
+  y = doc.__groovyY + 4;
+  (Array.isArray(data.checklist) ? data.checklist : []).forEach(function (c) {
+    const txt = (c.done ? '[x]  ' : '[  ]  ') + S(c.label) + (c.done ? ('   —   ' + S(c.who) + ', ' + S(c.when)) : '   —   not cleared') + (c.note ? ('   (' + S(c.note) + ')') : '');
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+    const ls = doc.splitTextToSize(txt, W);
+    y = need(y, ls.length * 12 + 2);
+    doc.text(ls, L, y + 10); y += ls.length * 12 + 2;
+  });
+  y += 6;
+  if (data.accountantNote) {
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'italic', PRINT_SIZES.bodySmall, PRINT_COLORS.greyAccent);
+    const ls = doc.splitTextToSize(S(data.accountantNote), W);
+    y = need(y, ls.length * 12 + 2);
+    doc.text(ls, L, y + 10); y += ls.length * 12 + 2;
+  }
+  y = need(y, 100);
+  doc.__groovyY = y;
+  _renderSignatureRow(doc, { roleEn: 'Prepared by', roleUr: '', name: S(data.preparedBy), startY: doc.__groovyY });
+  _renderSignatureRow(doc, { roleEn: 'Approved by', roleUr: '', name: S(data.approvedBy), startY: doc.__groovyY });
+  _renderSignatureRow(doc, { roleEn: 'Received by employee', roleUr: '', name: '', startY: doc.__groovyY });
 }
 
 /* ── Employee purchase bill (Dec 2026) ─────────────────────────────────────
@@ -4421,6 +4531,7 @@ window.printDocument = async function (opts) {
 
   const known = ['po', 'embroidery-job', 'printing-job', 'washing-job', 'embroidery-vendor', 'sublimation-vendor',
     'gate-pass', 'placement-sheet', 'qc-report', 'payslip',
+    'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection',
     'pattern-label', 'consumable-log', 'generic'];
@@ -4433,6 +4544,7 @@ window.printDocument = async function (opts) {
     'payslip': _renderPayslip,
     'daily-performance': _renderDailyPerformance,
     'stock-transfer': _renderStockTransfer,
+    'exit-settlement': _renderExitSettlement,
     'employee-purchase-bill': _renderEmployeePurchaseBill,
     'mood-board': _renderMoodBoard,
     'pattern-label': _renderPatternLabel,

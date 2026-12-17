@@ -3849,7 +3849,7 @@ window.refreshCurrentPage=async function(){
       await refreshPrintingData();
     }else if(page.startsWith('store-')){
       if(typeof loadStoreData==='function')await loadStoreData();
-    }else if(page==='hrm-employees'||page==='attendance'){
+    }else if(page==='hrm-employees'||page==='attendance'||page==='hrm-leave'||page==='hrm-exits'){
       if(typeof loadHRMData==='function')await loadHRMData();
     }else if(page==='hrm-payroll'||page==='hrm-payslips'){
       if(typeof loadPayrollData==='function')await loadPayrollData();
