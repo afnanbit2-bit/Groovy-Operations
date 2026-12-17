@@ -741,7 +741,7 @@ function _ptnNextCodes(prefix){
 
 // ── Page ──────────────────────────────────────────────────────────────────
 function renderPatternHub(){
-  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Uzaib.</div>';
+  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Kashif.</div>';
   // Cutting does not manage the registry; the hub for them IS the updates
   // list. One redirect rather than a second, emptier version of this page.
   if(!_canManagePatterns())return renderPatternNotices();
@@ -1182,7 +1182,7 @@ function _ptnShopifyCellHTML(a){
 
 // ── Reconcile page ────────────────────────────────────────────────────────
 function renderPatternReconcile(){
-  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Uzaib.</div>';
+  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Kashif.</div>';
   return`<div id="pattern-rec-root">${_ptnReconcileHTML()}</div>`;
 }
 function _ptnRecRepaint(){const r=document.getElementById('pattern-rec-root');if(r)r.innerHTML=_ptnReconcileHTML();}
@@ -1396,7 +1396,7 @@ function _ptnFmtNow(){try{return new Date().toLocaleString('en-GB');}catch(e){re
 // ── Router — every pattern-* page comes through here ──────────────────────
 function ptnRenderPage(id){
   const m=document.getElementById('main-content');if(!m)return;
-  if(!_canSeePatternHub()){m.innerHTML='<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Uzaib.</div>';return;}
+  if(!_canSeePatternHub()){m.innerHTML='<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Kashif.</div>';return;}
   const paint=()=>{
     if(currentPage!==id)return;
     if(id==='pattern-hub')m.innerHTML=renderPatternHub();
@@ -1519,7 +1519,7 @@ function _ptnSuggestName(key){
 
 // ── Pages ─────────────────────────────────────────────────────────────────
 function renderPatternBlocks(){
-  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Uzaib.</div>';
+  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Kashif.</div>';
   return`<div id="pattern-blocks-root">${_ptnBlocksHTML()}</div>`;
 }
 function _ptnBlocksRepaint(){const r=document.getElementById('pattern-blocks-root');if(r)r.innerHTML=_ptnBlocksHTML();}
@@ -1574,7 +1574,7 @@ function _ptnBlockListHTML(){
 
 // ── One block ─────────────────────────────────────────────────────────────
 function renderPatternBlock(){
-  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Uzaib.</div>';
+  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Kashif.</div>';
   return`<div id="pattern-block-root">${_ptnBlockHTML()}</div>`;
 }
 function _ptnBlockRepaint(){const r=document.getElementById('pattern-block-root');if(r)r.innerHTML=_ptnBlockHTML();}
@@ -1615,7 +1615,7 @@ function _ptnBlockHTML(){
 // ── The unassigned queue ──────────────────────────────────────────────────
 function _ptnQueueBadge(){const n=_ptnUnassigned().length;return n?` <span class="badge" style="font-size:11px">${n}</span>`:'';}
 function renderPatternUnassigned(){
-  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Uzaib.</div>';
+  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Kashif.</div>';
   return`<div id="pattern-queue-root">${_ptnQueueHTML()}</div>`;
 }
 function _ptnQueueRepaint(){const r=document.getElementById('pattern-queue-root');if(r)r.innerHTML=_ptnQueueHTML();}
@@ -2154,7 +2154,7 @@ window.ptnRemoveExtraPom=async function(id,key){
 
 // ── Template editor page ──────────────────────────────────────────────────
 function renderPatternPoms(){
-  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Uzaib.</div>';
+  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Kashif.</div>';
   return`<div id="pattern-poms-root">${_ptnPomsHTML()}</div>`;
 }
 function _ptnPomsRepaint(){const r=document.getElementById('pattern-poms-root');if(r)r.innerHTML=_ptnPomsHTML();}
@@ -2609,7 +2609,7 @@ function _ptnRevisionsCardHTML(p){
 
 // ── The notices page ──────────────────────────────────────────────────────
 function renderPatternNotices(){
-  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Uzaib.</div>';
+  if(!_canSeePatternHub())return'<div class="empty">The Pattern Hub is in a test phase — Afnan, Ammar, Mustafa and Kashif.</div>';
   return`<div id="pattern-notices-root">${_ptnNoticesHTML()}</div>`;
 }
 function _ptnNoticesRepaint(){const r=document.getElementById('pattern-notices-root');if(r)r.innerHTML=_ptnNoticesHTML();}
