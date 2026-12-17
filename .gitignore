@@ -32,3 +32,6 @@ firebase-debug.log
 ui-debug.log
 database-debug.log
 *-firebase-adminsdk-*.json
+
+# HRM portal build output (hrm-portal/ builds into /hrm/ at deploy time; source is hrm-portal/)
+/hrm/

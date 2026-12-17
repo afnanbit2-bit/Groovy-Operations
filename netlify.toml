@@ -1,5 +1,10 @@
 [build]
   publish = "."
+  # The main app has no build step. This builds ONLY the HRM portal (hrm-portal/, Vue + Vite) into ./hrm/, which
+  # is served at /hrm/ (see the /hrm/* redirect below). node_modules is removed afterwards so the install is not
+  # published with the site (publish is the repo root). A failing portal build fails the deploy on purpose: a
+  # silently missing /hrm/ would fall through to the main app's catch-all. Node stays at 18 (see NODE_VERSION).
+  command = "cd hrm-portal && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"
 
 # Global — every context (production, deploy previews, branch deploys) builds
 # the same way. Scoped to production only, previews ran on a different Node
@@ -127,6 +132,24 @@
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
 
+# HRM portal (hrm-portal/, built into /hrm/). Its index.html is revalidated on every load so a deploy reaches
+# people at once; everything under /hrm/assets/ has a content hash in its name, so it never changes at a URL.
+# The main service worker ignores /hrm/ entirely (sw.js, isHrmPortal). Do not add portal files to its precache.
+[[headers]]
+  for = "/hrm/"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/hrm/index.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/hrm/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
 # ── ZKTeco attendance clock push (ADMS/iclock) ─────────────────
 # The clock's firmware hardcodes the /iclock/ path; route it to the
 # receiver Function. MUST sit above the SPA catch-all below.
@@ -146,6 +169,19 @@
   to = "/index.html"
   status = 303
   force = true
+
+# ── HRM portal deep links ───────────────────────────────────────
+# /hrm/leave, /hrm/payslips ... are client-side routes of the portal. Not forced, so a real file (a hashed asset)
+# still wins. MUST sit above the SPA catch-all below, or a deep link would land in the main app.
+[[redirects]]
+  from = "/hrm"
+  to = "/hrm/"
+  status = 301
+
+[[redirects]]
+  from = "/hrm/*"
+  to = "/hrm/index.html"
+  status = 200
 
 [[redirects]]
   from = "/*"
