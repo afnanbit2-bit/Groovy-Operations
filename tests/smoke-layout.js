@@ -1529,6 +1529,29 @@ async function _qcdFragment(o){
 // QC Department phase 3: the receiving screen (#qc/PO-nnn), the Receive sheet and the three close dialogs. The REAL screen and the real
 // phQc* core over the QC fixture; the bundles are served by a wrapper on getDocs. Each dialog is its own fragment (a dialog is a
 // fixed overlay: two at once would cover each other and the probe would report the lower one as covered).
+async function _qcdcFragment(o){
+  o=o||{};
+  const vm=require('vm'),domkit=require('./ph-dom');
+  const T0=Date.UTC(2026,11,10,8,0,0);
+  const hostile='<img src=x onerror=alert(1)> A very long article name that has to wrap instead of clipping or pushing the page sideways at any width';
+  const pos=[{id:'PO-100',packingReceipts:[],stockTransfers:[],qcDispositions:[]},{id:'PO-101',packingReceipts:[{id:'a',size:'S',qty:20,ts:new Date(T0).toISOString()}],stockTransfers:[],qcDispositions:[]}];
+  const acts=[{action:'Packing receipt',detail:'PO-100 — S×20, M×10, L×5 received by '+hostile,ts:T0,user:hostile},{action:'QC disposition',detail:'PO-100 2XL — passed×12, rafu×3 by Haris',ts:T0+60000,user:'Haris'},
+    {action:'Packing receipt',detail:'PO-101 — S×20 received by Faizan',ts:T0,user:'Faizan'},{action:'Packing receipt',detail:'garbled text',ts:T0,user:'Faizan'}];
+  const U={uid:'u-a',u:'afnan',name:'Afnan',role:'owner'};
+  const G={db:{},collection:(d,n)=>({path:n}),query:(c,...cl)=>({path:c.path,cl}),orderBy:()=>({}),limit:()=>({}),
+    getDocs:async q=>{if(o.fail&&q.path==='activity')throw new Error('Missing or insufficient permissions.');return{metadata:{fromCache:false},docs:(q.path==='activity'?acts:[]).map((r,i)=>({id:'d'+i,data:()=>r}))};},
+    allPOs:pos,showToast(){},localStorage:{getItem:()=>null,setItem(){},removeItem(){}}};
+  const app=loadApp({files:[],session:U,globals:G});
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/qc-datacheck.js'),'utf8'),app.ctx,{filename:'qc-datacheck.js'});
+  const dom=domkit.install(app.ctx);
+  app.run('session='+JSON.stringify(U));
+  const st=await app.ctx.qcdcLoad();
+  app.ctx.qcdcPaintInto(app.ctx.document.getElementById('main-content'),st);
+  const html=domkit.toHtml(dom.main);
+  const need=o.fail?['Could not check','Retry','nothing was compared']:['Looks fine','Suspected lost','Could not check','Why flagged','Export to Excel','PO-100','rows could not be checked'];
+  need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the QC data check fragment lacks "'+x+'", so it would measure the wrong page');});
+  return{html:html};
+}
 async function _qcdRcvFragment(o){
   o=o||{};
   const vm=require('vm'),domkit=require('./ph-dom'),fx=require('./qc-dept-fixture');
@@ -1662,6 +1685,8 @@ const FRAGMENTS={
   'qc department — receiving screen as Faizan: cut data, bundle table, running total, lots (a long hostile name)':()=>_qcdRcvFragment({user:'faizan',hostile:true,need:['Printed cut data','#329','Within tolerance: can close as Ready','Close PO as Ready','Void']}),
   'qc department — receiving screen as Haris (read only)':()=>_qcdRcvFragment({user:'haris',need:['View only','Running total']}),
   'qc department — the Receive sheet (desktop inline, phone bottom sheet)':()=>_qcdRcvFragment({user:'faizan',sheet:'330',need:['Receive pieces','Save receipt','Pieces received']}),
+  'qc data check — panel: tiles, suspected losses with a long hostile name, could-not-check list':()=>_qcdcFragment({}),
+  'qc data check — a failed read is named and says nothing was compared':()=>_qcdcFragment({fail:true}),
   'qc department — close dialog A: ready within tolerance':()=>_qcdRcvFragment({user:'faizan',dlg:true,need:['Close PO-366 as Ready','Tolerance (rounded to nearest, half up)','Close as Ready']}),
   'qc department — close dialog B: short, owner or Mustafa with a reason':()=>_qcdRcvFragment({user:'mustafa',po:'PO-367',dlg:true,msg:'Enter a reason of at least 5 characters.',need:['Reason (required)','Close short','Only owners (Afnan, Ammar) and Mustafa can close short']}),
   'qc department — close dialog B as Faizan: disabled, ask an owner or Mustafa':()=>_qcdRcvFragment({user:'faizan',po:'PO-367',dlg:true,need:['Close short: ask an owner or Mustafa']}),

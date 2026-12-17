@@ -239,6 +239,7 @@ function qcdRenderPage(m){
   const head=_qcdEl('div','qcd-head');
   head.appendChild(_qcdEl('div','qcd-title','QC Department'));
   head.appendChild(_qcdEl('span','qcd-who',typeof session!=='undefined'&&session&&session.name?session.name:''));
+  if(typeof qcdcHeaderButton==='function'){const qb=qcdcHeaderButton();if(qb)head.appendChild(qb);}
   wrap.appendChild(head);
   const tabs=_qcdEl('div','qcd-tabs');
   tabs.setAttribute('role','tablist');tabs.id='qcd-tabs';
