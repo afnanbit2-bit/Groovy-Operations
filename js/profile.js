@@ -239,11 +239,31 @@ function _profileViewCardHTML(p){
         <div class="profile-sub" style="margin-top:4px">@${_profEsc(session.u||'')} · ${_profEsc(session.title||'')}</div>
       </div>
     </div>
+    ${_profileGradeHTML()}
     <div class="profile-about" id="prof-about"></div>
     <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn-sm" onclick="window.profileStartEdit()">Edit profile</button>
-      <button class="btn-sm" onclick="window.openChangePasswordModal()">Change password</button>
       <button class="btn-sm profile-signout" onclick="window.doLogout()">Sign out</button>
+    </div>
+  </div>`;
+}
+
+// The viewer's OWN grade, big, with one plain line in English and Urdu (the
+// Urdu is unreviewed). Nothing is drawn without an active employee row that
+// carries a paygrade (js/header-menu.js picks it; an inactive duplicate is
+// never used). Shown only on one's own profile, never in the directory.
+function _profileGradeHTML(){
+  if(typeof window.hdrMyGrade!=='function'||typeof window.gradeBadgeHTML!=='function')return'';
+  const g=window.hdrMyGrade();
+  if(!g)return'';
+  const m=window.gradeMotivation(g);
+  const metal=window.gradeLabel(g);
+  return`<div class="profile-grade" id="prof-grade">
+    <div class="profile-grade-badge">${window.gradeBadgeHTML(g,64)}</div>
+    <div class="profile-grade-text">
+      <div class="profile-grade-title">${_profEsc(metal)} (${_profEsc(g)})</div>
+      <div class="profile-grade-en">${_profEsc(m.en)}</div>
+      <div class="profile-grade-ur" lang="ur" dir="rtl">${_profEsc(m.ur)}</div>
     </div>
   </div>`;
 }
@@ -355,7 +375,11 @@ function _profileSecurityHTML(){
   const signIn=on&&typeof passkeyFor==='function'&&!!passkeyFor(session.u);
   const supported=can&&_lockSupported();
   const kept=(function(){try{return localStorage.getItem('groovy-keep-signed-in')!=='0';}catch(_){return true;}})();
-  return`<div class="card">
+  return`<div class="card" id="prof-security">
+    <div style="font-weight:700;margin-bottom:4px">Password</div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:12px">Change the password you sign in with.</div>
+    <button class="btn-sm" id="prof-chpw" onclick="window.openChangePasswordModal()">Change password</button>
+    <div style="border-top:1px solid var(--border);margin:16px 0 14px"></div>
     <div style="font-weight:700;margin-bottom:4px">Fingerprint</div>
     <div style="font-size:13px;color:var(--muted);margin-bottom:12px">${on
       ?(signIn
@@ -388,9 +412,9 @@ function _profileDirectoryHTML(){
   const rows=_profileDirRows();
   if(!rows.length)return'';
   const admin=_profIsAdmin();
-  return`<div class="card">
+  return`<div class="card" id="prof-team">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px">
-      <div style="font-weight:700">Team</div>
+      <div style="font-weight:700">My Team</div>
       ${admin?`<button class="btn-sm btn-outline" id="prof-sync-btn" onclick="window.profileSyncAccounts()">Sync accounts</button>`:''}
     </div>
     <div style="font-size:13px;color:var(--muted);margin-bottom:12px">${rows.length} accounts.${admin?' You can edit anyone showing an Edit button. <strong>Sync accounts</strong> creates the missing profile rows so you don’t have to wait for people to sign in.':' Only the person themselves can edit their profile.'}</div>
@@ -745,6 +769,8 @@ function profileApplyToSession(){
     n.setAttribute('style',session.nameColor?_profInkStyle(session.nameColor):'');
   }
   _profilePaintAvatar();
+  // The header chip (js/header-menu.js) shows the same name, plus title, department and grade.
+  if(typeof window.hdrChipRefresh==='function')window.hdrChipRefresh();
 }
 function _profilePaintAvatar(){
   const btn=document.getElementById('topbar-avatar');

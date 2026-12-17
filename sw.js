@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v431';
+const CACHE_VERSION = 'v432';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -35,6 +35,7 @@ const PRECACHE_URLS = [
   '/js/diagnostics.js',
   '/js/env.js',
   '/js/shared.js',
+  '/js/grade-badge.js',
   '/js/print-engine.js',
   '/js/auth.js',
   '/js/pos.js',
@@ -81,6 +82,7 @@ const PRECACHE_URLS = [
   '/js/notes.js',
   '/js/boards.js',
   '/js/profile.js',
+  '/js/header-menu.js',
   // Vendored libraries (see assets/vendor/README.md). These are the reason
   // PDF/Excel export now works offline: from a CDN they were cross-origin
   // and network-first, so with no signal they simply never arrived.

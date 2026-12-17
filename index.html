@@ -151,10 +151,25 @@ if('serviceWorker' in navigator){
   <div class="topbar">
     <div class="topbar-logo" onclick="window.showPage('dashboard')" style="cursor:pointer"><div class="brand-strip"><img src="assets/groovy-operations-wordmark.png.png" alt="GROOVY Operations v2" class="brand-wordmark" onerror="this.style.display='none';this.nextElementSibling.style.display='inline';"/><span class="brand-fallback">GROOVY OPERATIONS</span><span class="brand-version">v2</span></div></div>
     <div class="topbar-user">
-      <button class="topbar-avatar" id="topbar-avatar" onclick="window.showPage('profile')" title="Your profile"></button>
-      <div><div class="topbar-name" id="user-name"></div><div style="font-size:10px" id="user-title"></div></div>
-      <button class="btn-logout" onclick="window.openChangePasswordModal()" title="Change your password">Change password</button>
-      <button class="btn-logout" onclick="window.doLogout()">Sign out</button>
+      <div class="hdr-wrap" id="hdr-wrap">
+        <button type="button" class="hdr-chip" id="hdr-chip" aria-haspopup="menu" aria-expanded="false" aria-controls="hdr-menu" aria-label="Account menu" onclick="window.hdrMenuToggle(event)">
+          <span class="topbar-avatar" id="topbar-avatar" aria-hidden="true"></span>
+          <span class="hdr-text">
+            <span class="hdr-line1"><span class="topbar-name hdr-name" id="user-name"></span><span class="hdr-badge" id="hdr-badge" hidden></span></span>
+            <span class="hdr-sub" id="user-title"></span>
+            <span class="hdr-sub" id="user-dept" hidden></span>
+          </span>
+          <svg class="hdr-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="hdr-menu" id="hdr-menu" role="menu" aria-label="Account" hidden>
+          <div class="hdr-menu-head"><div class="hdr-menu-name" id="hdr-menu-name"></div><div class="hdr-menu-sub" id="hdr-menu-sub"></div></div>
+          <button type="button" class="hdr-item" role="menuitem" onclick="window.hdrMenuGo('profile')">My Profile</button>
+          <button type="button" class="hdr-item" role="menuitem" onclick="window.hdrMenuGo('team')">My Team</button>
+          <button type="button" class="hdr-item" role="menuitem" onclick="window.hdrMenuGo('notifications')">Notifications</button>
+          <div class="hdr-sep" role="separator"></div>
+          <button type="button" class="hdr-item hdr-signout" role="menuitem" onclick="window.hdrMenuGo('signout')">Sign out</button>
+        </div>
+      </div>
     </div>
   </div>
   <div class="app-body">
@@ -228,6 +243,7 @@ window.__vendorFallback=function(url){
 <script src="/js/diagnostics.js?v=20260917type"></script>
 <script src="/js/env.js?v=20260929qa"></script>
 <script src="/js/shared.js?v=20261217qa2s"></script>
+<script src="/js/grade-badge.js?v=20261217gb1"></script>
 <script src="/js/print-engine.js?v=20261216pf2a"></script>
 <script src="/js/auth.js?v=20261217qa1a"></script>
 <script src="/js/pos.js?v=20261217qa1p"></script>
@@ -274,6 +290,7 @@ window.__vendorFallback=function(url){
 <script src="/js/notes.js?v=20260929v256"></script>
 <script src="/js/boards.js?v=20260929v256"></script>
 <script src="/js/profile.js?v=20261015prof1"></script>
+<script src="/js/header-menu.js?v=20261217hm1"></script>
 <script src="/js/activity.js?v=20261216qc1g"></script>
 <script src="/js/marketing.js?v=20261210nomand"></script>
 <script src="/js/patterns.js?v=20260917label"></script>
