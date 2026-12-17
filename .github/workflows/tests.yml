@@ -91,3 +91,25 @@ jobs:
             BASE="${{ github.event.before }}"
           fi
           node tests/check-cache-version.js "$BASE"
+
+  # The HRM portal (hrm-portal/, Vue + Vite, served at /hrm/). A separate job so the zero-dependency jobs above
+  # stay exactly as they were. Installs from the lockfile, then typecheck, Vitest, and the production build
+  # (the same build Netlify runs), so a portal build break is red on the PR before it can block a deploy.
+  hrm-portal:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hrm-portal
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: hrm-portal/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
