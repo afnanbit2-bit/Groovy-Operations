@@ -51,9 +51,10 @@ const PEOPLE={
   umair:{uid:'u-umair',email:'umair@groovy.op',u:'umair',name:'Umair'},
   arfat:{uid:'u-arfat',email:'arfat@groovy.op',u:'arfat',name:'Arfat'},
   faizan:{uid:'u-faizan',email:'faizan@groovy.op',u:'faizan',name:'Faizan'},
+  haris:{uid:'u-haris',email:'haris@groovy.op',u:'haris',name:'Haris'},
   qa:{uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op',u:'claude',name:'Claude QA'}
 };
-const {afnan:AFNAN,ammar:AMMAR,mustafa:MUSTAFA,uzaib:UZAIB,raees:RAEES,umair:UMAIR,arfat:ARFAT,qa:QA,faizan:FAIZAN}=PEOPLE;
+const {afnan:AFNAN,ammar:AMMAR,mustafa:MUSTAFA,uzaib:UZAIB,raees:RAEES,umair:UMAIR,arfat:ARFAT,qa:QA,faizan:FAIZAN,haris:HARIS}=PEOPLE;
 
 let pass=0,fail=0;
 async function t(name,fn){
@@ -704,7 +705,7 @@ async function t(name,fn){
     for(let i=0;i<lots.length;i++)await seed('po_qc_lots/'+qLotId(i+1),qLot(FAIZAN,{seq:i+1,sizes:lots[i],total:Object.values(lots[i]).reduce((a,b)=>a+b,0),at:NOW+i}));
     await seed('po_qc_recon/'+QPO,qRec(FAIZAN,Object.assign({lotCount:lots.length,lastLotAt:lots.length?NOW:0},recOver||{})));};
 
-  for(const w of [FAIZAN,AFNAN,MUSTAFA])
+  for(const w of [FAIZAN,HARIS,AFNAN,MUSTAFA])
     await t(w.u+' locks the cut with the app\'s own writer: the snapshot IS the PO\'s recorded cut, a history row in the same commit',async()=>{await reset();await qSeedPo();
       const r=await call(w,'phQcLockCut("'+QPO+'",{expectedRev:0,now:'+nx()+'})');if(!r.ok)throw new Error('writer: '+qq(r));
       const d=await read('po_qc_recon/'+QPO);if(!d||d.status!=='locked'||qq(d.cutLock.sizes)!==qq(QCUT)||d.cutLock.source!=='manual'||d.cutLock.lockedBy!==w.u)throw new Error('stored '+qq(d));
@@ -719,6 +720,13 @@ async function t(name,fn){
     const d=await read('po_qc_recon/'+QPO);if(d.status!=='closed'||d.closedBy!=='faizan'||d.closeVerdict.state!=='within'||d.lotCount!==2)throw new Error('recon '+qq(d));
     const p2=await read('pos/'+QPO);if(p2.currentStage!=='completed'||p2.stages.qc.done!==true||p2.stages.qc.doneBy!=='Faizan'||p2.qcReconClosedBy!=='faizan'||p2.stages.cutting.done!==true)throw new Error('pos '+qq(p2));
     const h=await qHist();if(qq(h.map(x=>x.type).sort())!==qq(['qc_closed','qc_lot_added','qc_lot_added']))throw new Error('history '+qq(h.map(x=>x.type)));});
+  await t('M2: HARIS has equal QC rights: lot 1 locks the cut, lot 2, close within 2 % with the app\'s writers; Arfat and Uzaib are refused (raw lot create)',async()=>{await reset();await qSeedPo();
+    await seed('bundles/B0001',{bundleId:'B0001',bundleNumber:1,poId:QPO,size:'M',units:60,qcStatus:'pass'});await seed('bundles/B0002',{bundleId:'B0002',bundleNumber:2,poId:QPO,size:'L',units:60,qcStatus:'fail',qcReason:'stain'});
+    const a1=await call(HARIS,'phQcAddLot("'+QPO+'",{sizes:{S:20,M:20,L:20,XL:10},day:"2026-10-05"},{expectedRev:0,now:'+nx()+',rand:"aa11"})');if(!a1.ok||a1.seq!==1||!a1.locked)throw new Error('lot1 '+qq(a1));
+    const a2=await call(HARIS,'phQcAddLot("'+QPO+'",{sizes:{M:19,L:20,XL:10}},{expectedRev:1,now:'+nx()+',rand:"bb22"})');if(!a2.ok||a2.seq!==2)throw new Error('lot2 '+qq(a2));
+    const c=await call(HARIS,'phQcClose("'+QPO+'",{expectedRev:2,now:'+nx()+'})');if(!c.ok||c.action!=='close')throw new Error('close '+qq(c));
+    const d=await read('po_qc_recon/'+QPO);if(d.status!=='closed'||d.closedBy!=='haris')throw new Error('recon '+qq(d));
+    for(const w of [ARFAT,UZAIB]){await assertFails(setDoc(doc(as(w),'po_qc_lots',qLotId(9)),qLot(w,{seq:3})));}});
   await t('R1: FAIZAN closes a PO still at STITCHING with the app\'s writer: the reconciliation closes, the pos document keeps its stage and gets only the two additive keys',async()=>{await reset();await qSeedPo({currentStage:'stitching'});
     await seed('bundles/B0001',{bundleId:'B0001',bundleNumber:1,poId:QPO,size:'M',units:120,qcStatus:'pass'});
     const a1=await call(FAIZAN,'phQcAddLot("'+QPO+'",{sizes:{S:20,M:40,L:40,XL:20},day:"2026-10-05"},{expectedRev:0,now:'+nx()+',rand:"cc33"})');if(!a1.ok)throw new Error('lot '+qq(a1));

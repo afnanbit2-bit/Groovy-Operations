@@ -146,8 +146,8 @@ async function suiteBody(mut){
     const mm=(total,recv)=>m.R('(function(){const rc={ok:true,tolBasis:"total",phase:"receiving",verdict:{tolPct:2,total:{cut:'+total+',recv:'+recv+',allow:phQcTolerance('+total+').pieces,state:"short"}}};return qcdCloseMath(rc);})()');
     K('close math: 70 pcs -> tolerance 1, ready from 69; 30 pcs -> exact match, tolerance 0; 100 pcs -> 2',mm(70,69).allow===1&&mm(70,69).readyFrom===69&&mm(30,29).tol.exact===true&&mm(30,29).allow===0&&mm(100,94).allow===2);
     const pl=(phase,u)=>m.R('qcdClosePlan({ok:true,phase:"'+phase+'"},"'+u+'").kind');
-    K('close plan: ready -> faizan and owners close; short/receiving -> only afnan/ammar/mustafa, faizan is blocked; haris/arfat/uzaib none',
-      pl('ready','faizan')==='ready'&&pl('short','mustafa')==='short'&&pl('receiving','afnan')==='short'&&pl('short','faizan')==='blocked'&&pl('receiving','faizan')==='blocked'&&pl('ready','haris')==='none'&&pl('ready','arfat')==='none'&&pl('ready','uzaib')==='none'&&pl('awaiting_qc','afnan')==='none'&&pl('closed','afnan')==='none'); });
+    K('close plan: ready -> faizan and owners close; short/receiving -> only afnan/ammar/mustafa, faizan is blocked; M2: haris is the same as faizan; arfat/uzaib none',
+      pl('ready','faizan')==='ready'&&pl('short','mustafa')==='short'&&pl('receiving','afnan')==='short'&&pl('short','faizan')==='blocked'&&pl('receiving','faizan')==='blocked'&&pl('ready','haris')==='ready'&&pl('short','haris')==='blocked'&&pl('ready','arfat')==='none'&&pl('ready','uzaib')==='none'&&pl('awaiting_qc','afnan')==='none'&&pl('closed','afnan')==='none'); });
   /* 2. start receiving, idempotent */
   await SEC('section 2 (line 152)',async()=>{ const m=boot({mut,po:{qcStartedAt:undefined}});delete m.fk.store['pos/'+PO].qcStartedAt;
     await m.open();
@@ -250,18 +250,16 @@ async function suiteBody(mut){
     await m.open();
     K('Mustafa never sees Reopen (owners only) and the writer refuses him',m.recon().status==='closed'&&!m.btn('Reopen')&&(await m.R('phQcReopen("'+PO+'",{expectedRev:'+m.recon().rev+',reason:"because"})')).ok===false); });
   /* 9. who sees what */
-  await SEC('section 10 (line 249)',async()=>{ for(const u of ['haris','uzaib','arfat']){
+  await SEC('section 10 (line 249)',async()=>{ for(const u of ['uzaib','arfat']){
       const m=boot({mut,user:u});await m.open();await sleep(30);
       const writers=m.btns().filter(t=>/Start receiving|Receive|Close|Void|Reopen/.test(t)&&!/Back/.test(t));
-      if(u==='haris'){
-        K('Haris: read-only detail (cut data and table shown), no Start / Receive / Close / Void / Reopen button, says view only',/GP-412/.test(m.txt())&&writers.length===0&&/View only/.test(m.txt()));
-      }else{
+      {
         K(u+': nothing is drawn and nothing is read for this PO (no access)',/not for your account/.test(m.txt())&&m.fk.log.queries.indexOf('pos')<0&&m.fk.log.writes.length===0);
       }
     }
-    const m=boot({mut,user:'haris'});
+    const m=boot({mut,user:'arfat'});
     const r=await m.R('phQcAddLot("'+PO+'",{sizes:{M:1}},{expectedRev:0})');
-    K('the writer also refuses Haris, Arfat and Kashif (phQcAddLot forbidden)',r.code==='forbidden'&&!m.recon());
+    K('the writer refuses Arfat and Kashif (phQcAddLot forbidden); Haris is allowed since M2 (qc-m2 test)',r.code==='forbidden'&&!m.recon());
     const m3=boot({mut,user:'arfat'});K('Arfat refused by the writer',(await m3.R('phQcClose("'+PO+'",{expectedRev:1})')).code==='forbidden');
     const m4=boot({mut,user:'uzaib'});K('Kashif refused by the writer',(await m4.R('phQcAddLot("'+PO+'",{sizes:{M:1}},{expectedRev:0})')).code==='forbidden'); });
   /* 10. offline, failed reads, legacy */
@@ -281,10 +279,10 @@ async function suiteBody(mut){
     m.ctx.qcdRenderPage(m.ctx.document.getElementById('main-content'));
     await settle(()=>/Not started|Open|Start receiving/.test(m.txt()),3000);await sleep(30);
     K('Live POs row for a not-started PO: "Start receiving"',!!m.btn('Start receiving'));
-    // view-only (Haris) sees View on rows
-    const h=boot({mut,user:'haris',po:{qcStartedAt:NOW-1000}});h.ctx.location.hash='';h.ctx.document.getElementById('main-content').textContent='';h.ctx.qcdRenderPage(h.ctx.document.getElementById('main-content'));h.ctx.qcdSetTab('live');
-    await settle(()=>/Receiving|Not started/.test(h.txt()),3000);await sleep(30);
-    K('Haris rows read "View" (Live POs is view-only for him), no Close PO',!!h.btn('View')&&!h.btn('Close PO')&&!h.btn('Start receiving')); });
+    // M2: Haris has equal rights: his rows read Start receiving, like Faizan's
+    const h=boot({mut,user:'haris'});h.ctx.location.hash='';h.ctx.document.getElementById('main-content').textContent='';h.ctx.qcdRenderPage(h.ctx.document.getElementById('main-content'));h.ctx.qcdSetTab('live');
+    await settle(()=>/Not started|Open|Start receiving/.test(h.txt()),3000);await sleep(30);
+    K('M2: Haris rows read Start receiving (equal rights with Faizan)',!!h.btn('Start receiving')); });
   await SEC('section 16 (line 284)',async()=>{ const fx=(m)=>{};
     const m=boot({mut,user:'faizan',seed:[fk=>{
       fk.store['po_qc_recon/'+PO]={fbKey:PO,poId:PO,status:'locked',rev:2,tolPct:2,tolBasis:'total',lotCount:1,voidCount:0,overrides:[],
@@ -304,7 +302,6 @@ const MUTS=[
   ['void button hidden/allowed for anyone (no ownership/window check)','js/qc-dept.js',[["if(_qcdIsManager())return true;\n  const win","if(true)return true;\n  const win"]],'void ownership'],
   ['Faizan may close short (plan always short)','js/qc-dept.js',[["return mgr?{kind:'short',why:''}:{kind:'blocked',why:'Close short: ask an owner or Mustafa'};","return {kind:'short',why:''};"]],'Faizan sees the disabled'],
   ['reopen shown to managers, not only owners','js/qc-dept.js',[["if(_qcdIsOwner()&&closed){","if(_qcdIsManager()&&closed){"]],'Mustafa never sees Reopen'],
-  ['view-only gets the writer buttons','js/qc-dept.js',[["const po=d.po,rc=d.rc,canRecv=!!(a&&a.receive);","const po=d.po,rc=d.rc,canRecv=true;"]],'Haris: read-only detail'],
   ['double press not guarded on the close dialog','js/qc-dept.js',[["if(_qcd.busy[key])return{ok:false,code:'busy'};\n  const setMsg=function(t){if(D)","const setMsg0=0;\n  const setMsg=function(t){if(D)"]],'ONE write'],
   ['receive without validating pieces','js/qc-dept.js',[["if(!/^\\d+$/.test(String(S.pcs).trim())||!(n>=1)||n>100000){","if(false){"]],'0 pieces refused on the sheet itself'],
   ['short close without asking a reason','js/qc-dept.js',[["if(reason.length<min){","if(false){"]],'empty reason refused'],

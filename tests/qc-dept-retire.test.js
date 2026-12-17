@@ -114,7 +114,7 @@ module.exports=async function(){
       s.ok(u+': qc-disposition -> qc-dept, Disposition tab; bstock -> B-Stock tab; packing -> Ready to Barcode tab',a.page==='qc-dept'&&a.tab==='disposition'&&b2.page==='qc-dept'&&b2.tab==='bstock'&&c.page==='qc-dept'&&c.tab==='barcode');
     }
     const h1=await go('haris','qc-disposition'),h2=await go('haris','bstock'),h3=await go('haris','packing');
-    s.ok('haris: qc-disposition -> Disposition tab; he has no B-Stock or Packing tab, so those ids are NOT rerouted',h1.page==='qc-dept'&&h1.tab==='disposition'&&h2.page==='bstock'&&h3.page==='packing');
+    s.ok('M2: haris is the same as faizan: qc-disposition -> Disposition tab; bstock -> B-Stock tab; packing -> Ready to Barcode tab',h1.page==='qc-dept'&&h1.tab==='disposition'&&h2.page==='qc-dept'&&h2.tab==='bstock'&&h3.page==='qc-dept'&&h3.tab==='barcode');
     for(const u of ['arfat','sami','raees','umair','uzaib']){
       const a=await go(u,'qc-disposition'),b2=await go(u,'bstock');
       const want1=u==='sami'?'qc-disposition':a.page;   // role scopes may rewrite; the point is that it is never the department
@@ -260,8 +260,8 @@ module.exports=async function(){
       await b.run('window.showPage('+J(id)+')');
       return b.run('currentPage');
     };
-    const q1=await qmut([["return qcdCan('tab:'+t)?t:null;","return t;"],["  if(!qcdCan('tab:'+tab))return false;\n  _qcd.tab=tab;","  _qcd.tab=tab;"]],'haris','bstock');
-    s.ok('break "the alias ignores whether the user has the tab" fails: Haris would be sent to a tab he does not have',q1==='qc-dept');
+    const q1=await qmut([["return qcdCan('tab:'+t)?t:null;","return t;"],["  if(!qcdCan('tab:'+tab))return false;\n  _qcd.tab=tab;","  _qcd.tab=tab;"]],'arfat','bstock');
+    s.ok('break "the alias ignores whether the user has the tab" fails: Arfat would be sent to a department he does not have',q1==='qc-dept');
     const q2=await qmut([["const QCD_ALIASES=Object.freeze({'qc-disposition':'disposition',bstock:'bstock',packing:'barcode'});","const QCD_ALIASES=Object.freeze({'qc-disposition':'disposition',bstock:'bstock'});"]],'afnan','packing');
     s.ok('break "packing is not an alias" fails: packing stays standalone',q2==='packing');
     // lifecycle guards

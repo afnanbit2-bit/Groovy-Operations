@@ -2784,7 +2784,7 @@ service cloud.firestore {
     // rules hold: who may do what, every shape and key list, the cut snapshot EQUAL to the PO's recorded cut (and cutting
     // recorded) whenever it is taken, the lot counters bound to the lots in the same commit, append-only lots, and nothing
     // deletable. The pos document's own rule is untouched; Faizan's history rows come from a SEPARATE match below.
-    //   isQcFloor()  faizan, by email (he keeps role 'packing'). Mirror: js/ph-data.js _PH_QC_USERS.
+    //   isQcFloor()  faizan and haris (M2, equal QC rights), by email (faizan keeps role 'packing'). Mirror: js/ph-data.js _PH_QC_USERS.
     //   isQcOps()    isQcFloor() or a Production Ops manager: who may receive, void and close inside the tolerance.
     // po_qc_recon/{PO-nnn} transitions (mirror js/ph-write.js PHQC_TRANSITIONS; tests/ph-data.test.js compares this table,
     // tests/rules-emulator-ph.js runs it). ops = isQcOps(), manager = isProdOpsManager(), owner = isOwner().
@@ -2806,7 +2806,7 @@ service cloud.firestore {
     //   reopened -> reopened : owner (relock)
     //   reopened -> closed : ops (close)
     //   reopened -> closed : manager (close_short)
-    function isQcFloor() { return signedIn() && userEmail() in ['faizan@groovy.op']; }
+    function isQcFloor() { return signedIn() && userEmail() in ['faizan@groovy.op', 'haris@groovy.op']; }
     function isQcOps() { return isQcFloor() || isProdOpsManager(); }
     // A stored time: a whole number of ms within two days of the server clock (the history-row precedent).
     function phqcAtOk(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 172800000; }
