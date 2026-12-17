@@ -5583,7 +5583,7 @@ a.ma-btn{text-decoration:none}
    Option A shield, chevrons = grade. P4 animated purple ring, P5 liquid chrome
    with an icy halo. Original art from the badge mock; every class is gb-. */
 @property --gb-a{syntax:'<angle>';initial-value:0deg;inherits:false}
-.gb{position:relative;display:inline-block;width:var(--gb-s,22px);height:var(--gb-s,22px);flex:none;vertical-align:middle;--gb-rw:max(2px,calc(var(--gb-s,22px)*.05))}
+.gb{position:relative;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:var(--gb-s,22px);height:var(--gb-s,22px);margin:0;padding:0;border:0;flex:none;vertical-align:middle;line-height:0;font-size:0;--gb-rw:max(2px,calc(var(--gb-s,22px)*.05));--gb-hx:max(4px,calc(var(--gb-s,22px)*.52 - 6px))}
 .gb svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
 .gb-t1{color:#2b3038}.gb-t2{color:#35180a}.gb-t3{color:#4a3000}.gb-t4{color:#fff}
 .gb-t4{border-radius:50%;box-shadow:0 0 calc(var(--gb-s)*.22) rgba(168,85,247,.55),0 0 calc(var(--gb-s)*.1) rgba(216,180,254,.6);animation:gb-p4 2.4s ease-in-out infinite}
@@ -5592,8 +5592,8 @@ a.ma-btn{text-decoration:none}
 .gb-t5{isolation:isolate}
 .gb-t5 svg{z-index:2;filter:drop-shadow(0 0 calc(var(--gb-s)*.03) rgba(20,95,200,.9)) drop-shadow(0 0 calc(var(--gb-s)*.1) rgba(58,160,255,.55)) drop-shadow(0 0 calc(var(--gb-s)*.26) rgba(127,208,255,.5))}
 .gb-t5 i{position:absolute;pointer-events:none;border-radius:50%}
-.gb-h1{inset:-52%;z-index:-2;background:radial-gradient(closest-side,rgba(255,255,255,.9) 0,rgba(127,208,255,.6) 32%,rgba(58,160,255,.3) 58%,rgba(58,160,255,.1) 82%,rgba(58,160,255,0) 100%);animation:gb-pulse 3s ease-in-out infinite}
-.gb-h2{inset:-20%;z-index:-1;background:radial-gradient(closest-side,rgba(255,255,255,.95) 0,rgba(160,222,255,.75) 55%,rgba(127,208,255,0) 100%);animation:gb-pulse 3s ease-in-out -1.5s infinite}
+.gb-h1{inset:calc(var(--gb-hx)*-1);z-index:-2;background:radial-gradient(closest-side,rgba(255,255,255,.9) 0,rgba(127,208,255,.6) 32%,rgba(58,160,255,.3) 58%,rgba(58,160,255,.1) 82%,rgba(58,160,255,0) 100%);animation:gb-pulse 3s ease-in-out infinite}
+.gb-h2{inset:calc(var(--gb-hx)*-.4);z-index:-1;background:radial-gradient(closest-side,rgba(255,255,255,.95) 0,rgba(160,222,255,.75) 55%,rgba(127,208,255,0) 100%);animation:gb-pulse 3s ease-in-out -1.5s infinite}
 .gb-sw{animation:gb-sweep 4.2s ease-in-out infinite;transform:skewX(-20deg);mix-blend-mode:screen}
 @keyframes gb-spin{to{--gb-a:360deg}}
 @keyframes gb-p4{50%{box-shadow:0 0 calc(var(--gb-s)*.4) rgba(168,85,247,.9),0 0 calc(var(--gb-s)*.16) rgba(233,213,255,.9)}}
@@ -5613,9 +5613,10 @@ a.ma-btn{text-decoration:none}
 .hdr-chip:hover,.hdr-chip[aria-expanded="true"]{background:var(--soft);border-color:var(--border)}
 .hdr-chip:focus-visible,.hdr-item:focus-visible{outline:2px solid var(--text);outline-offset:1px}
 .hdr-text{display:flex;flex-direction:column;min-width:0;line-height:1.2}
-.hdr-line1{display:flex;align-items:center;gap:6px;min-width:0}
+.hdr-line1{display:flex;align-items:center;gap:6px;min-width:0;min-height:20px}
 .hdr-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
-.hdr-badge{display:inline-flex;align-items:center;flex:none;padding:0 3px}
+.hdr-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;padding:0 3px;line-height:0;font-size:0}
+.hdr-badge .gb{top:.5px}
 .hdr-badge[hidden],.hdr-sub[hidden],.hdr-menu[hidden]{display:none}
 .hdr-sub{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
 .topbar-user .hdr-sub{color:var(--muted)}
@@ -5633,7 +5634,7 @@ a.ma-btn{text-decoration:none}
 .topbar-user .hdr-signout:hover{background:var(--accent-urgent-soft)}
 .topbar-user .gb *{color:inherit}
 @media (max-width:600px){.hdr-sub{display:none}.hdr-chip{padding:2px 4px 2px 2px;gap:6px}}
-@media (max-width:420px){.hdr-name{display:none}}
+@media (max-width:420px){.hdr-name{display:none}.hdr-badge .gb{top:0}}
 
 /* My Profile hero: the viewer's own grade (Phase 1) */
 .profile-grade{display:flex;align-items:center;gap:18px;margin-top:16px;padding:14px 16px 14px 20px;border:1px solid var(--border);border-radius:12px;background:var(--soft)}
