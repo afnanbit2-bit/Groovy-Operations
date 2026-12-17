@@ -1,5 +1,16 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
+// One toast at a time (mock: MOCK.toast). Shown by the shell.
+export const toastText = ref('')
+let toastTimer: ReturnType<typeof setTimeout> | null = null
+export function useToast() {
+  return (msg: string) => {
+    toastText.value = msg
+    if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => (toastText.value = ''), 2200)
+  }
+}
+
 export const PHONE_QUERY = '(max-width: 760px)'
 
 /** True under 760px wide (the mock's phone breakpoint). Without matchMedia (tests) it is false. */

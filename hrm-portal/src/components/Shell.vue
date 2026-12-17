@@ -4,9 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import Icon from './Icon.vue'
 import ProfileChip from './ProfileChip.vue'
 import ExitFade from './ExitFade.vue'
+import GradeSprite from './GradeSprite.vue'
+import { installGradeTip } from './gradeTip'
+import { useMeStore } from '@/stores/me'
 import { useSession } from '@/auth/session'
 import { goToMainApp } from '@/auth/leave'
-import { useIsPhone } from '@/composables'
+import { useIsPhone, toastText } from '@/composables'
 import { findItem, firstItem, groupsFor, itemLabel, visibleWorkspaces, WORKSPACES, HOME_ID } from '@/nav'
 
 const route = useRoute()
@@ -18,11 +21,12 @@ const chipOpen = ref(false)
 const swOpen = ref(false)
 const drawer = ref(false)
 
-const currentId = computed(() => (route.name === 'screen' ? String(route.params.id) : HOME_ID))
+const currentId = computed(() => (route.meta.navId as string | undefined) ?? (route.name === 'screen' ? String(route.params.id) : HOME_ID))
 const current = computed(() => findItem(currentId.value))
 const wsId = computed(() => current.value?.ws ?? 'people')
 const ws = computed(() => WORKSPACES.find((w) => w.id === wsId.value) ?? WORKSPACES[0])
-const title = computed(() => current.value?.title ?? 'Page not found')
+const title = computed(() => (route.meta.title as string | undefined) ?? current.value?.title ?? 'Page not found')
+const fullBleed = computed(() => route.meta.fullBleed === true)
 const role = computed(() => session.role.value)
 const spaces = computed(() => visibleWorkspaces(role.value))
 const groups = computed(() => groupsFor(wsId.value, role.value))
@@ -54,13 +58,18 @@ function onKey(e: KeyboardEvent) {
     drawer.value = false
   }
 }
+const me = useMeStore()
+let removeTip: (() => void) | null = null
 onMounted(() => {
   document.addEventListener('click', closeMenus)
   document.addEventListener('keydown', onKey)
+  removeTip = installGradeTip()
+  void me.load() // own employee + profile, for the grade chip (own documents only)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('click', closeMenus)
   document.removeEventListener('keydown', onKey)
+  removeTip?.()
 })
 watch(() => route.fullPath, () => {
   closeMenus()
@@ -69,7 +78,7 @@ watch(() => route.fullPath, () => {
 // A role switch (simulation) or a late claim can leave the person on a screen the new role may not see.
 watch(role, () => {
   const it = current.value
-  if (it && route.name === 'screen' && !groupsFor(it.ws, role.value).some((g) => g.items.some((i) => i.id === it.id))) {
+  if (it && (route.name === 'screen' || route.meta.navId) && !groupsFor(it.ws, role.value).some((g) => g.items.some((i) => i.id === it.id))) {
     void router.replace('/' + HOME_ID)
   }
 })
@@ -141,12 +150,15 @@ watch(role, () => {
       <div class="ph">
         <div class="ptitle"><h1 data-testid="page-title">{{ title }}</h1></div>
         <div v-if="!phone" class="pacts">
+          <div id="page-actions" class="pacts" />
           <router-link class="ib hbell" to="/notifications" aria-label="Notifications" title="Notifications" data-testid="bell"><Icon name="bell" :size="18" /><span class="dot" /></router-link>
         </div>
       </div>
-      <div class="content" id="content"><router-view /></div>
+      <div class="content" id="content" :class="{ bleed: fullBleed }"><router-view /></div>
     </main>
     <div v-if="phone && drawer" class="scrim" @click="drawer = false" />
     <ExitFade />
+    <GradeSprite />
+    <div v-if="toastText" id="toast" role="status" data-testid="toast">{{ toastText }}</div>
   </div>
 </template>

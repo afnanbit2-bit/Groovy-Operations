@@ -1,0 +1,43 @@
+import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory } from 'vue-router'
+import App from '@/App.vue'
+import { makeRouter } from '@/router'
+import { __setSessionForTest } from '@/auth/session'
+import { __setGateForTest } from '@/auth/gate'
+import { __setAdapterForTest } from '@/data/provider'
+import { devFixtureAdapter } from '@/data/devFixtures'
+import { __setSignupForTest } from '@/api/useSignupApi'
+import type { DataAdapter } from '@/data/types'
+import type { SignupApi } from '@/api/signup'
+import type { SignupMode } from '@/config/flags'
+
+export interface BootOpts {
+  role: 'owner' | 'manager' | 'worker'
+  path: string
+  adapter?: DataAdapter
+  hierarchy?: boolean
+  signup?: { mode: SignupMode; api: SignupApi | null }
+}
+const WHO = { owner: 'dev-owner', manager: 'dev-manager', worker: 'dev-worker' }
+
+/** Mounts the whole portal for a simulated session of that role over the in-memory dev fixtures (or a given adapter). */
+export async function boot(o: BootOpts) {
+  document.body.innerHTML = ''
+  document.documentElement.setAttribute('data-theme', 'light')
+  localStorage.clear()
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  __setGateForTest('ok')
+  __setAdapterForTest(o.adapter ?? devFixtureAdapter({ hierarchy: o.hierarchy !== false }))
+  __setSignupForTest(o.signup ?? null)
+  __setSessionForTest({ status: 'signedIn', uid: WHO[o.role], username: WHO[o.role], email: `${WHO[o.role]}@localhost`, name: 'Dev ' + o.role, title: 'Simulated session', role: o.role, rawRole: o.role, source: 'dev', dev: true })
+  const router = makeRouter(createMemoryHistory('/hrm/'))
+  router.push(o.path)
+  await router.isReady()
+  const wrapper = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body })
+  await flushPromises()
+  await flushPromises()
+  return { wrapper, router }
+}
+export { flushPromises }

@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { Avatar } from 'frappe-ui'
 import Icon from './Icon.vue'
+import GradeBadge from './GradeBadge.vue'
+import { useMeStore } from '@/stores/me'
 import { useSession } from '@/auth/session'
 import { PORTAL_ROLES } from '@/auth/roles'
 import { goToMainApp } from '@/auth/leave'
@@ -11,6 +13,7 @@ const props = defineProps<{ open: boolean; top?: boolean }>()
 const emit = defineEmits<{ (e: 'toggle'): void; (e: 'close'): void }>()
 const session = useSession()
 const theme = useThemeStore()
+const me = useMeStore()
 const label = computed(() => session.name.value || 'Account')
 const sub = computed(() => session.title.value || '')
 
@@ -37,7 +40,7 @@ function signOut() {
     >
       <Avatar :label="label" :size="top ? 'md' : 'lg'" />
       <span class="who">
-        <span class="nl"><b>{{ label }}</b></span>
+        <span class="nl"><b>{{ label }}</b><GradeBadge :grade="me.grade" :size="18" focal self /></span>
         <span v-if="!top && sub" class="s1">{{ sub }}</span>
       </span>
       <Icon name="cd" :size="14" />
@@ -46,7 +49,7 @@ function signOut() {
       <div class="mhead">
         <Avatar :label="label" size="xl" />
         <span class="who">
-          <span class="nl"><b>{{ label }}</b></span>
+          <span class="nl"><b>{{ label }}</b><GradeBadge :grade="me.grade" :size="20" focal self /></span>
           <small v-if="sub">{{ sub }}</small>
           <small data-testid="role-line">{{ session.role.value }}<template v-if="session.isQa.value"> (QA, read-only)</template></small>
         </span>
