@@ -1,0 +1,294 @@
+{
+ "activity": [
+  {
+   "a": "Packing receipt",
+   "by": "faizan",
+   "d": "PO-300 — S×20, M×10 received by Faizan"
+  },
+  {
+   "a": "Stock transfer",
+   "by": "faizan",
+   "d": "STN-021 — PO-300 S×6, M×2 by Faizan"
+  },
+  {
+   "a": "B-stock boxed",
+   "by": "faizan",
+   "d": "PO-300 S×2 → CTN-006 by Faizan"
+  },
+  {
+   "a": "B-stock boxed",
+   "by": "faizan",
+   "d": "PO-300 M×3 → CTN-006 by Faizan"
+  },
+  {
+   "a": "B-stock carton transferred",
+   "by": "faizan",
+   "d": "CTN-006 — 2 line(s) by Faizan"
+  },
+  {
+   "a": "QC disposition",
+   "by": "haris",
+   "d": "PO-300 S — passed×8, rafu×4, washing×2, bstock×2 by Haris"
+  },
+  {
+   "a": "QC disposition",
+   "by": "haris",
+   "d": "PO-300 M — passed×5, bstock×3 by Haris"
+  },
+  {
+   "a": "QC rework resolved",
+   "by": "haris",
+   "d": "PO-300 S — 3 → barcode by Haris"
+  },
+  {
+   "a": "QC rework resolved",
+   "by": "haris",
+   "d": "PO-300 S — 2 → bstock by Haris"
+  }
+ ],
+ "docs": {
+  "bstock_cartons/CTN-006": {
+   "createdAt": "<iso>",
+   "createdBy": "Faizan",
+   "id": "CTN-006",
+   "no": 6,
+   "status": "transferred",
+   "transferBy": "Faizan",
+   "transferredAt": "<iso>",
+   "ts": "<ms>"
+  },
+  "bstock_items/BSI-<T>": {
+   "article": "GLH300",
+   "assignedAt": "<iso>",
+   "assignedBy": "Faizan",
+   "cartonId": "CTN-006",
+   "cartonNo": "CTN-006",
+   "id": "BSI-<T>",
+   "poId": "PO-300",
+   "poName": "Legacy Hoodie",
+   "productCode": "GLH300",
+   "qty": 3,
+   "size": "M",
+   "transferred": true,
+   "transferredAt": "<iso>",
+   "ts": "<ms>"
+  },
+  "counters/main": {
+   "bstock_carton": 6,
+   "bundles": 900,
+   "pos": 400,
+   "stock_transfer": 21
+  },
+  "pos/PO-300": {
+   "code": "GLH300",
+   "currentStage": "qc",
+   "cutAt": "<iso>",
+   "cutBySize": {
+    "L": 30,
+    "M": 40,
+    "S": 30
+   },
+   "cutDate": "2026-12-15",
+   "cutMaster": "Alam",
+   "cutQty": {
+    "L": 30,
+    "M": 40,
+    "S": 30
+   },
+   "id": "PO-300",
+   "name": "Legacy Hoodie",
+   "packingReceipts": [
+    {
+     "by": "Faizan",
+     "id": "RCV-<T>-S",
+     "qty": 20,
+     "receiptId": "RCV-<T>",
+     "size": "S",
+     "ts": "<iso>"
+    },
+    {
+     "by": "Faizan",
+     "id": "RCV-<T>-M",
+     "qty": 10,
+     "receiptId": "RCV-<T>",
+     "size": "M",
+     "ts": "<iso>"
+    }
+   ],
+   "poStatus": "in_production",
+   "qcDispositions": [
+    {
+     "by": "Haris",
+     "dispId": "QCD-<T>",
+     "id": "QCD-<T>-passed",
+     "kind": "passed",
+     "qty": 8,
+     "size": "S",
+     "ts": "<iso>"
+    },
+    {
+     "by": "Haris",
+     "dispId": "QCD-<T>",
+     "id": "QCD-<T>-rafu",
+     "kind": "rafu",
+     "qty": 4,
+     "size": "S",
+     "ts": "<iso>"
+    },
+    {
+     "by": "Haris",
+     "dispId": "QCD-<T>",
+     "id": "QCD-<T>-washing",
+     "kind": "washing",
+     "qty": 2,
+     "size": "S",
+     "ts": "<iso>"
+    },
+    {
+     "by": "Haris",
+     "dispId": "QCD-<T>",
+     "id": "QCD-<T>-bstock",
+     "kind": "bstock",
+     "qty": 2,
+     "size": "S",
+     "ts": "<iso>"
+    },
+    {
+     "by": "Haris",
+     "dispId": "QCD-<T>",
+     "id": "QCD-<T>-passed",
+     "kind": "passed",
+     "qty": 5,
+     "size": "M",
+     "ts": "<iso>"
+    },
+    {
+     "by": "Haris",
+     "dispId": "QCD-<T>",
+     "id": "QCD-<T>-bstock",
+     "kind": "bstock",
+     "qty": 3,
+     "size": "M",
+     "ts": "<iso>"
+    },
+    {
+     "by": "Haris",
+     "dispId": "RWR-<T>",
+     "id": "RWR-<T>",
+     "kind": "rework_to_barcode",
+     "qty": 3,
+     "size": "S",
+     "ts": "<iso>"
+    },
+    {
+     "by": "Haris",
+     "dispId": "RWR-<T>",
+     "id": "RWR-<T>",
+     "kind": "rework_to_bstock",
+     "qty": 2,
+     "size": "S",
+     "ts": "<iso>"
+    }
+   ],
+   "qty": 100,
+   "sizes": {
+    "L": 30,
+    "M": 40,
+    "S": 30
+   },
+   "stages": {
+    "cutting": {
+     "done": true,
+     "doneAt": "<iso>",
+     "doneBy": "uzaib"
+    }
+   },
+   "stockTransfers": [
+    {
+     "by": "Faizan",
+     "id": "STN-021-S",
+     "qty": 6,
+     "size": "S",
+     "transferId": "STN-021",
+     "ts": "<iso>"
+    },
+    {
+     "by": "Faizan",
+     "id": "STN-021-M",
+     "qty": 2,
+     "size": "M",
+     "transferId": "STN-021",
+     "ts": "<iso>"
+    }
+   ],
+   "ts": "<ms>"
+  },
+  "stock_transfers/STN-021": {
+   "by": "Faizan",
+   "id": "STN-021",
+   "items": [
+    {
+     "qty": 6,
+     "size": "S"
+    },
+    {
+     "qty": 2,
+     "size": "M"
+    }
+   ],
+   "poId": "PO-300",
+   "poName": "Legacy Hoodie",
+   "productCode": "GLH300",
+   "status": "booked",
+   "total": 8,
+   "ts": "<iso>"
+  }
+ },
+ "steps": [
+  {
+   "msg": "Receipt recorded ✓ — 30 pcs",
+   "name": "packRecord S20 M10",
+   "ok": true
+  },
+  {
+   "msg": "Disposition recorded ✓ — 16 pcs",
+   "name": "qcRecord S",
+   "ok": true
+  },
+  {
+   "msg": "Disposition recorded ✓ — 8 pcs",
+   "name": "qcRecord M",
+   "ok": true
+  },
+  {
+   "msg": "3 S resolved → Barcode ✓",
+   "name": "rework S 3 -> barcode",
+   "ok": true
+  },
+  {
+   "msg": "2 S resolved → B-stock ✓",
+   "name": "rework S 2 -> bstock",
+   "ok": true
+  },
+  {
+   "msg": "STN-021 booked ✓ — 8 pcs",
+   "name": "bookTransfer S6 M2",
+   "ok": true
+  },
+  {
+   "msg": "2 S → CTN-006 ✓",
+   "name": "box S2 new carton",
+   "ok": true
+  },
+  {
+   "msg": "3 M → CTN-006 ✓",
+   "name": "box M3 existing carton",
+   "ok": true
+  },
+  {
+   "msg": "CTN-006 transferred ✓",
+   "name": "carton out",
+   "ok": true
+  }
+ ]
+}
