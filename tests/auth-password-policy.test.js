@@ -77,7 +77,8 @@ module.exports=async function(){
   s.ok('no 8-character rule is left on those screens',!/At least 8 characters|at least 8 characters/.test(auth));
   s.ok('server minimum is 12 and the check runs before the Admin SDK',/newPassword\.length < 12/.test(fn)&&fn.indexOf('checkNewPassword(newPassword')<fn.indexOf('getAdmin();'));
   s.section('login does not reveal which usernames exist');
-  s.ok('unknown username shows the wrong-password message',/if\(!def\)\{[^}]*Wrong username or password\. Try again\./.test(auth));
+  s.ok('unknown username shows the wrong-password message',/if\(!def&&!_gvSignupUsernameOk\(u\)\)\{[^}]*Wrong username or password\. Try again\./.test(auth));
+  s.ok('a sign-up account with no active user_accounts doc gets the same message (invalid-credential)',/er\.code='auth\/invalid-credential'/.test(auth));
   s.ok('wrong password shows the same text',/\?'Wrong username or password\. Try again\.'/.test(auth));
   s.ok('"Username not found" is gone',auth.indexOf('Username not found')<0);
   s.section('display name');

@@ -2737,9 +2737,20 @@ onAuthStateChanged(auth,async user=>{
     // which a phone clears whenever the installed app is closed, so
     // "Remember me" never actually kept anyone signed in.
     let saved=null;try{saved=sessionStorage.getItem('u');}catch(_){}
-    const d=(typeof _authRestoreDecision==='function')
+    let d=(typeof _authRestoreDecision==='function')
       ?_authRestoreDecision(user,saved,_authRead('groovy-keep-signed-in'),_authRead('groovy_remembered_user'))
       :{def:saved?USER_DEFS.find(x=>x.u===saved):null,allow:!!saved,cold:false};
+    // Not in USER_DEFS: a sign-up account. Resolved from its own user_accounts
+    // doc; same keep-signed-in rule as everyone else. No doc or not active
+    // = signed out, exactly like an unknown email.
+    if(!d.def&&typeof _gvLoadAccountDef==='function'){
+      const sdef=await _gvLoadAccountDef(user);
+      if(sdef){
+        const keep=_authRead('groovy-keep-signed-in')==='1'||(_authRead('groovy-keep-signed-in')==null&&_authRead('groovy_remembered_user')===sdef.u);
+        if(saved&&saved===sdef.u)d={def:sdef,allow:true,cold:false};
+        else d={def:sdef,allow:keep,cold:true};
+      }
+    }
     if(d.def&&d.allow){
       session=(typeof _gvSessionFrom==='function')?_gvSessionFrom(d.def,user.uid):{...d.def,uid:user.uid};
       // A fresh open of a kept session on a phone with the fingerprint lock

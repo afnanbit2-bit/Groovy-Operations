@@ -47,6 +47,61 @@ const USER_DEFS=[
   {u:'claude', email:'claude@groovy.op', name:'Claude (QA)', role:'qa', title:'Test harness',  canPO:false,canFabric:false, stages:[]},
 ];
 
+// ── Accounts made by the sign-up flow (Dec 2026) ──
+// A person who signs up is NOT in USER_DEFS. Their Firebase Auth user is
+// `<username>@groovy.op` with custom claims {role, empId, k40} and a
+// `user_accounts/{uid}` document, both written by netlify/functions/
+// signup-activate.js. After a normal password sign-in the session is built
+// from that document plus ROLE_TEMPLATES below. Keys MUST equal
+// netlify/lib/signup-core.js ROLE_TEMPLATES (tests/signup-account.test.js
+// fails if they drift). These are ordinary staff roles only: no owner, no
+// manager, no scoped lead role, so nobody gains owner or manager rights by
+// signing up. Shape matches a USER_DEFS entry, so permission helpers, nav
+// building and startApp treat the session identically.
+const ROLE_TEMPLATES={
+  worker:     {label:'Worker',     title:'Worker',     canPO:false,canFabric:false,stages:[]},
+  viewer:     {label:'Viewer',     title:'Viewer',     canPO:false,canFabric:false,stages:[]},
+  store:      {label:'Store',      title:'Store',      canPO:false,canFabric:false,stages:[]},
+  packing:    {label:'Packing',    title:'Packing',    canPO:false,canFabric:false,stages:[]},
+  fulfillment:{label:'Fulfilment', title:'Fulfilment', canPO:false,canFabric:false,stages:[]}
+};
+// Same rule as signup-core usernameError (3 to 20 of a-z 0-9 . _), so a typed
+// name can never carry an @ or anything else into the sign-in address.
+function _gvSignupUsernameOk(u){return typeof u==='string'&&/^[a-z0-9._]{3,20}$/.test(u);}
+// Pure: user_accounts doc + the signed-in Firebase user -> a USER_DEFS-shaped
+// def, or null when the account must be refused. The display name comes only
+// from Auth displayName or the doc, never from anything typed. `claims` is
+// optional; when present its role must agree with the document.
+function _gvDefFromAccount(acct,fbUser,claims){
+  if(!acct||typeof acct!=='object'||!fbUser)return null;
+  if(acct.status!=='active')return null;
+  const role=String(acct.role||'');
+  if(!Object.prototype.hasOwnProperty.call(ROLE_TEMPLATES,role))return null;
+  const email=String(fbUser.email||'').toLowerCase();
+  const m=/^([a-z0-9._]{3,20})@groovy\.op$/.exec(email);
+  if(!m)return null;
+  const u=m[1];
+  if(acct.username!==u)return null;
+  if(claims&&claims.role!=null&&String(claims.role)!==role)return null;
+  const t=ROLE_TEMPLATES[role];
+  const name=String(fbUser.displayName||acct.displayName||u).trim().slice(0,60)||u;
+  const empId=acct.employeeId!=null?String(acct.employeeId):(claims&&claims.empId!=null?String(claims.empId):'');
+  return{u,email,name,role,title:t.title,canPO:t.canPO,canFabric:t.canFabric,stages:t.stages.slice(),
+    employeeId:empId,empId:empId,k40:acct.k40Id!=null?String(acct.k40Id):(claims&&claims.k40!=null?String(claims.k40):''),signup:true};
+}
+// Reads the person's OWN user_accounts doc (rules: own read only). Any
+// failure (missing doc, read error) is a refusal, never a guess.
+async function _gvLoadAccountDef(fbUser){
+  try{
+    if(!fbUser||!fbUser.uid||typeof getDoc!=='function')return null;
+    const snap=await getDoc(doc(db,'user_accounts',fbUser.uid));
+    if(!snap||!snap.exists())return null;
+    let claims=null;
+    try{if(typeof fbUser.getIdTokenResult==='function'){const r=await fbUser.getIdTokenResult();claims=r&&r.claims||null;}}catch(_){}
+    return _gvDefFromAccount(snap.data(),fbUser,claims);
+  }catch(_){return null;}
+}
+
 // ── CSR Team Lead (Sept 2026) ──
 // Customer support needs to SEE production, QC outcomes, B-stock, fabric and
 // stock levels to answer customers — not to change them. The role is scoped
@@ -149,8 +204,10 @@ window.doLogin=async function(){
   if(!u){uEl.classList.add('l-error');valid=false;}else{uEl.classList.remove('l-error');}
   if(!p){pEl.classList.add('l-error');valid=false;}else{pEl.classList.remove('l-error');}
   if(!valid){_loginShake();showToast('Please fill in both fields.',true);return;}
-  const def=USER_DEFS.find(x=>x.u===u);
-  if(!def){uEl.classList.add('l-error');_loginShake();showToast('Wrong username or password. Try again.',true);return;}
+  let def=USER_DEFS.find(x=>x.u===u);
+  // Not in USER_DEFS: maybe a sign-up account. Only a well-formed username
+  // goes on to Firebase; the account is resolved after sign-in (below).
+  if(!def&&!_gvSignupUsernameOk(u)){uEl.classList.add('l-error');_loginShake();showToast('Wrong username or password. Try again.',true);return;}
   const btn=document.getElementById('login-btn');
   const _rm=document.getElementById('l-remember');
   const keep=!!(_rm&&_rm.checked);
@@ -165,7 +222,11 @@ window.doLogin=async function(){
     if(typeof setPersistence==='function'&&typeof browserLocalPersistence!=='undefined'){
       try{await setPersistence(auth,keep?browserLocalPersistence:browserSessionPersistence);}catch(_){}
     }
-    const cred=await signInWithEmailAndPassword(auth,def.email,p);
+    const cred=await signInWithEmailAndPassword(auth,def?def.email:u+'@groovy.op',p);
+    if(!def){
+      def=await _gvLoadAccountDef(cred.user);
+      if(!def){try{await signOut(auth);}catch(_){}session=null;const er=new Error('no active account');er.code='auth/invalid-credential';throw er;}
+    }
     session=_gvSessionFrom(def,cred.user.uid);
     window._loginFailCount=0;
     _authStore('groovy-keep-signed-in',keep?'1':'0');
