@@ -650,7 +650,7 @@ window.submitOwnerReset=async function(username){
 
 // ── Login UX helpers ──
 function _loginShake(){
-  const box=document.querySelector('.login-box');
+  const box=document.querySelector('#scr-login .au-screen:not([hidden]) .au-form');
   if(!box)return;
   box.classList.remove('login-shake');
   void box.offsetWidth;
@@ -735,7 +735,6 @@ function _authRestoreDecision(user,tabU,keepFlag,rememberedU,defs){
   }else{
     setTimeout(()=>{const u=document.getElementById('l-user');if(u)u.focus();},60);
   }
-  _loginPaintTheme();
 })();
 
 // ── No long-press menus or image drags on the app's frame ──
@@ -791,7 +790,7 @@ function _ptrBuzz(p){try{if(navigator.vibrate)navigator.vibrate(p);}catch(_){}}
 function _gvPullToRefresh(scroller,indicator,onRefresh){
   if(!scroller||!indicator||scroller.__ptr)return;
   scroller.__ptr=true;
-  const card=scroller.querySelector('.login-box');
+  const cardNow=()=>scroller.querySelector('.login-box')||scroller.querySelector('.au-screen:not([hidden])');
   const arc=indicator.querySelector('.ptr-arc');
   const label=indicator.querySelector('.ptr-label');
   let y0=null,pull=0,ready=false,busy=false,tracking=false,raf=0;
@@ -811,6 +810,7 @@ function _gvPullToRefresh(scroller,indicator,onRefresh){
       arc.style.strokeDashoffset=String(53.4*(1-k));
       arc.style.transform='rotate('+(-90+p*2.6)+'deg)';
     }
+    const card=cardNow();
     if(card){card.style.transition=tr;card.style.transform=p?'translate3d(0,'+(p*0.42).toFixed(1)+'px,0)':'';}
   };
   const reset=()=>{['ready','spin','done','update'].forEach(c=>indicator.classList.remove(c));if(label)label.textContent='';};
@@ -822,7 +822,7 @@ function _gvPullToRefresh(scroller,indicator,onRefresh){
   scroller.addEventListener('touchmove',e=>{
     if(y0==null||busy)return;
     const dy=e.touches[0].clientY-y0;
-    if(!tracking){if(dy<6)return;tracking=true;if(card)card.style.willChange='transform';}
+    if(!tracking){if(dy<6)return;tracking=true;const cd=cardNow();if(cd)cd.style.willChange='transform';}
     if(e.cancelable)e.preventDefault();
     pull=_ptrDistance(dy);
     const nowReady=pull>=_PTR_READY;
@@ -836,7 +836,7 @@ function _gvPullToRefresh(scroller,indicator,onRefresh){
     if(y0==null)return;y0=null;
     if(!tracking)return;tracking=false;
     if(raf){(window.cancelAnimationFrame||clearTimeout)(raf);raf=0;}
-    if(!(ready&&!busy)){reset();set(0,'ease');if(card)card.style.willChange='';return;}
+    if(!(ready&&!busy)){reset();set(0,'ease');const cd=cardNow();if(cd)cd.style.willChange='';return;}
     busy=true;
     _ptrBuzz(14);                                   // the release
     indicator.classList.remove('ready');indicator.classList.add('spin');
@@ -855,7 +855,7 @@ function _gvPullToRefresh(scroller,indicator,onRefresh){
     await new Promise(r=>setTimeout(r,650));
     set(0,'ease');
     await new Promise(r=>setTimeout(r,420));
-    reset();if(card)card.style.willChange='';
+    reset();{const cd=cardNow();if(cd)cd.style.willChange='';}
     busy=false;
   };
   scroller.addEventListener('touchend',end,{passive:true});
@@ -882,7 +882,7 @@ async function _ptrRefresh(){
   await new Promise(r=>setTimeout(r,wait));
   if(updated){_ptrReload();return'update';}
   // In place: re-read what the login screen shows.
-  try{window.loginBioSync();_loginPaintFinger();_loginPaintTheme();}catch(_){}
+  try{window.loginBioSync();_loginPaintFinger();}catch(_){}
   return'current';
 }
 function _ptrReload(){
@@ -952,32 +952,274 @@ try{
   _loginSheetDrag(document.getElementById('login-accounts'));
 }catch(_){}
 
-// The theme toggle on the login screen: Light → Dark → System. Writes the
-// same key Profile → Appearance does, so the two can never disagree.
-const _LOGIN_THEME_ORDER=['light','dark','system'];
-function _loginThemePref(){
-  if(typeof profileThemePref==='function')return profileThemePref();
-  const v=_authRead('groovy-theme');return v==='dark'||v==='light'?v:'system';
+// ══════════════════════════════════════════
+// Sign-up and activation (Dec 2026)
+// ══════════════════════════════════════════
+// The two screens behind "I am new. Create my account" and "I have a code from
+// HR" (index.html #au-signup, #au-activate; Ammar's approved mockup login-v2).
+// Both only talk to the Netlify functions signup-request and signup-activate;
+// nothing here signs anyone in and nothing is stored on the device. A person
+// activated here cannot enter the app yet: the session is still built from
+// USER_DEFS (see docs/claude/login-and-phone.md, "Employee sign-up").
+// authCheckNewPassword (above) and netlify/lib/password-policy.js stay the one
+// password policy; the checklist below is only a live preview of it.
+const _AUTH_SIGNUP_FN='/.netlify/functions/signup-request';
+const _AUTH_ACTIVATE_FN='/.netlify/functions/signup-activate';
+const _AUTH_CODE_RE=/^HR-[0-9]{4}-[A-Z0-9]{2}$/;
+const _AUTH_PW_LABELS=['Enter a password','Weak','Okay','Strong','Excellent'];
+// AUTH-PURE START (extracted by tests/signup-ui.test.js: no DOM, no globals but authCheckNewPassword)
+function authNormCode(v){
+  let r=String(v==null?'':v).toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(r.indexOf('HR')===0)r=r.slice(2);
+  let d='',l='';
+  for(let i=0;i<r.length;i++){
+    const c=r.charAt(i);
+    if(d.length<4){if(/[0-9]/.test(c))d+=c;}
+    else if(l.length<2){if(/[A-Z0-9]/.test(c))l+=c;}
+  }
+  if(!d)return'';
+  return'HR-'+d+(d.length===4&&l?'-'+l:'');
 }
-function _loginPaintTheme(){
-  const b=document.getElementById('login-theme-btn');
-  if(!b)return;
-  const pref=_loginThemePref();
-  const icon={
-    light:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
-    dark:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></svg>',
-    system:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 010 17z" fill="currentColor"/></svg>'
-  }[pref];
-  b.innerHTML=icon+'<span>'+({light:'Light',dark:'Dark',system:'Auto'}[pref])+'</span>';
-  b.setAttribute('aria-label','Theme: '+pref+'. Tap to change.');
+function authNormPhone(v){
+  let s=String(v==null?'':v).replace(/[\s\-().]/g,'');
+  if(!/^\+?[0-9]+$/.test(s))return'';
+  s=s.replace(/^\+/,'');
+  if(s.indexOf('0092')===0)s=s.slice(4);
+  else if(s.indexOf('92')===0&&s.length===12)s=s.slice(2);
+  else if(s.indexOf('0')===0&&s.length===11)s=s.slice(1);
+  return/^3[0-9]{9}$/.test(s)?'0'+s:'';
 }
-window.loginCycleTheme=function(){
-  const cur=_loginThemePref();
-  const next=_LOGIN_THEME_ORDER[(_LOGIN_THEME_ORDER.indexOf(cur)+1)%_LOGIN_THEME_ORDER.length];
-  _authStore('groovy-theme',next==='system'?null:next);
-  if(typeof profileApplyTheme==='function')profileApplyTheme();
-  _loginPaintTheme();
+function authPwEval(p,serverBad){
+  p=String(p==null?'':p);
+  const n=p.length;
+  if(!n)return{score:0,label:_AUTH_PW_LABELS[0],rules:[false,false,false]};
+  const low=p.toLowerCase();
+  const lenOk=n>=12;
+  const common=lenOk&&typeof authCheckNewPassword==='function'?authCheckNewPassword(p,{})===null:false;
+  const nameOk=low.indexOf('groovy')<0&&low.indexOf('grvy')<0&&!serverBad;
+  const rules=[lenOk,common,nameOk];
+  const all=rules[0]&&rules[1]&&rules[2];
+  const cc=(/[a-z]/.test(p)?1:0)+(/[A-Z]/.test(p)?1:0)+(/[0-9]/.test(p)?1:0)+(/[^A-Za-z0-9]/.test(p)?1:0);
+  if(!lenOk)return{score:1,label:'Too short',rules};
+  let sc;
+  if(!all)sc=1;else if(n>=20||(n>=16&&cc>=3))sc=4;else if(n>=14||cc>=3)sc=3;else sc=2;
+  return{score:sc,label:_AUTH_PW_LABELS[sc],rules};
+}
+// AUTH-PURE END
+function _authEl(id){return document.getElementById(id);}
+function _authReduced(){try{return!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch(_){return false;}}
+function _authHint(id,text){
+  const h=_authEl(id);if(!h)return;
+  if(text){h.textContent=text;h.hidden=false;}else{h.textContent='';h.hidden=true;}
+}
+function _authShakeField(el){
+  const w=el&&el.closest?el.closest('.login-input'):null;if(!w)return;
+  w.classList.remove('au-shake');void w.offsetWidth;w.classList.add('au-shake');
+  setTimeout(()=>w.classList.remove('au-shake'),450);
+}
+async function _authPost(url,body){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  let j=null;try{j=await r.json();}catch(_){}
+  return{status:r.status,body:j||{}};
+}
+window.authShowScreen=function(name){
+  if(['signin','signup','activate'].indexOf(name)<0)name='signin';
+  const L=_authEl('scr-login');if(!L)return;
+  ['signin','signup','activate'].forEach(n=>{const e=_authEl('au-'+n);if(e){e.hidden=(n!==name);e.classList.remove('au-run','au-static');}});
+  L.setAttribute('data-au',name);
+  L.scrollTop=0;
+  _authCelebrateStop();
+  if(name==='signup')_authSignupReset();
+  if(name==='activate')_authActReset();
+  const first={signin:'l-user',signup:'au-su-name',activate:'au-act-code'}[name];
+  setTimeout(()=>{const f=_authEl(first);if(f&&!f.disabled)f.focus();},60);
 };
+window.authDigitsInput=function(el){
+  const v=el.value.replace(/\D/g,'');
+  if(el.value!==v)el.value=v;
+  _authHint('au-su-hint','');
+};
+function _authSignupReset(){
+  ['au-su-name','au-su-machine','au-su-cnic','au-su-mobile'].forEach(id=>{const e=_authEl(id);if(e)e.value='';});
+  const b=_authEl('au-su-btn');
+  if(b){b.classList.remove('done');b.removeAttribute('aria-disabled');b.disabled=false;const sp=b.querySelector('span');if(sp)sp.textContent='Send request';}
+  _authHint('au-su-hint','');
+}
+window.authSubmitSignup=async function(){
+  const b=_authEl('au-su-btn');
+  if(!b||b.classList.contains('done')||b.disabled)return;
+  const nameEl=_authEl('au-su-name'),mEl=_authEl('au-su-machine'),cEl=_authEl('au-su-cnic'),tEl=_authEl('au-su-mobile');
+  const name=nameEl.value.replace(/\s+/g,' ').trim(),machine=mEl.value.trim(),cnic=cEl.value.trim(),mobile=authNormPhone(tEl.value);
+  let bad=null,msg='';
+  if(name.length<2||name.length>80){bad=nameEl;msg='Enter your full name.';}
+  else if(!/^[0-9]{1,6}$/.test(machine)){bad=mEl;msg='Machine ID is 1 to 6 digits.';}
+  else if(!/^[0-9]{6}$/.test(cnic)){bad=cEl;msg='Enter the last 6 digits of your CNIC.';}
+  else if(!mobile){bad=tEl;msg='Enter a mobile number like 0300 1234567.';}
+  if(bad){_authHint('au-su-hint',msg);_authShakeField(bad);return;}
+  _authHint('au-su-hint','');
+  b.disabled=true;
+  try{
+    const r=await _authPost(_AUTH_SIGNUP_FN,{name,machineId:machine,cnicLast6:cnic,mobile});
+    if(r.status===200&&r.body&&r.body.ok){
+      b.disabled=false;b.classList.add('done');b.setAttribute('aria-disabled','true');
+      const sp=b.querySelector('span');if(sp)sp.textContent='Request submitted';
+    }else{
+      b.disabled=false;
+      _authHint('au-su-hint',r.status===429?'Too many requests. Please try again later.':(r.status===400?'Please check your details and try again.':'Something went wrong. Please try again.'));
+    }
+  }catch(_){
+    b.disabled=false;
+    _authHint('au-su-hint','No internet connection. Check your network.');
+  }
+};
+// ── Activate ──
+let _authActSrvBad=null;   // the password the server refused for naming the person
+function _authActReset(){
+  const c=_authEl('au-act-code'),p=_authEl('au-act-pass'),e=_authEl('au-act-eye');
+  if(c)c.value='';
+  if(p){p.value='';p.type='password';}
+  if(e){e.setAttribute('aria-pressed','false');e.setAttribute('aria-label','Show password');}
+  _authActSrvBad=null;
+  _authHint('au-act-hint','');
+  const b=_authEl('au-act-btn');if(b){b.disabled=false;const sp=b.querySelector('span');if(sp)sp.textContent='Activate account';}
+  _authPwPaint(true);
+}
+window.authCodeInput=function(el){
+  const n=authNormCode(el.value);
+  if(el.value!==n){el.value=n;try{el.setSelectionRange(n.length,n.length);}catch(_){}}
+  _authHint('au-act-hint','');
+};
+window.authToggleActPass=function(){
+  const p=_authEl('au-act-pass'),e=_authEl('au-act-eye');if(!p||!e)return;
+  const on=e.getAttribute('aria-pressed')!=='true';
+  e.setAttribute('aria-pressed',on?'true':'false');
+  e.setAttribute('aria-label',on?'Hide password':'Show password');
+  p.type=on?'text':'password';
+};
+let _authPwLast=-1;
+function _authPwPaint(force){
+  const p=_authEl('au-act-pass');if(!p)return;
+  const e=authPwEval(p.value,_authActSrvBad!==null&&_authActSrvBad===p.value);
+  const rows=document.querySelectorAll('#au-act-rules li');
+  rows.forEach((li,i)=>li.classList.toggle('ok',!!e.rules[i]&&p.value.length>0));
+  const lab=_authEl('au-act-strength'),bar=_authEl('au-act-bar'),m=_authEl('au-act-meter');
+  const t='Password strength: '+e.label;
+  if(lab&&lab.textContent!==t)lab.textContent=t;
+  if(!force&&e.score===_authPwLast)return;
+  _authPwLast=e.score;
+  if(bar){
+    bar.setAttribute('data-lv',String(e.score));
+    [].forEach.call(bar.children,(sg,i)=>{
+      const on=i<e.score;sg.classList.toggle('on',on);sg.classList.remove('pop');
+      if(on&&!_authReduced()){void sg.offsetWidth;sg.style.animationDelay=(i*40)+'ms';sg.classList.add('pop');}
+    });
+  }
+  if(lab)lab.setAttribute('data-lv',String(e.score));
+  if(m)m.setAttribute('aria-label','Password strength: '+e.score+' of 4 segments');
+}
+window.authPwInput=function(){_authPwPaint(false);_authHint('au-act-hint','');};
+window.authSubmitActivate=async function(){
+  const form=_authEl('au-act-form'),c=_authEl('au-act-code'),p=_authEl('au-act-pass'),b=_authEl('au-act-btn');
+  if(!form||!c||!p||!b||b.disabled)return;
+  const code=authNormCode(c.value),pw=p.value;
+  const codeOk=_AUTH_CODE_RE.test(code);
+  const ev=authPwEval(pw,_authActSrvBad!==null&&_authActSrvBad===pw);
+  const rulesOk=pw.length>0&&ev.rules.every(Boolean);
+  if(!codeOk||!rulesOk){
+    _authHint('au-act-hint',codeOk?'Choose a password that meets all three rules.':'Enter the full code from HR, like HR-4821-7Q.');
+    _authShakeField(codeOk?p:c);
+    return;
+  }
+  _authHint('au-act-hint','');
+  b.disabled=true;const sp=b.querySelector('span');if(sp)sp.textContent='Activating…';
+  let r=null;
+  try{r=await _authPost(_AUTH_ACTIVATE_FN,{code,password:pw});}
+  catch(_){b.disabled=false;if(sp)sp.textContent='Activate account';_authHint('au-act-hint','No internet connection. Check your network.');return;}
+  if(r.status===200&&r.body&&r.body.ok){
+    p.value='';
+    _authCelebrate(String(r.body.username||''));
+    return;
+  }
+  b.disabled=false;if(sp)sp.textContent='Activate account';
+  if(r.body&&r.body.reason==='password'){_authActSrvBad=pw;_authPwPaint(true);}
+  _authHint('au-act-hint',(r.body&&typeof r.body.error==='string'&&r.body.error)||'Something went wrong. Please try again.');
+  _authShakeField(r.body&&r.body.reason==='password'?p:c);
+};
+// The tick, the confetti and the fade back to sign in (the mockup's own timing).
+let _authCel=null;
+function _authCelebrateStop(){
+  if(!_authCel)return;
+  _authCel.timers.forEach(clearTimeout);
+  if(_authCel.raf)cancelAnimationFrame(_authCel.raf);
+  if(_authCel.ov&&_authCel.ov.parentNode)_authCel.ov.parentNode.removeChild(_authCel.ov);
+  const sec=_authEl('au-activate');if(sec){sec.style.transition='none';sec.style.opacity='';}
+  _authCel=null;
+}
+function _authCelebrate(username){
+  const sec=_authEl('au-activate');if(!sec||_authCel)return;
+  const s=_authCel={timers:[],raf:0,ov:null,cv:null,badge:null},reduce=_authReduced();
+  const at=(ms,fn)=>s.timers.push(setTimeout(fn,ms));
+  const ov=document.createElement('div');ov.className='au-ov';
+  const cv=document.createElement('canvas');cv.className='au-cv';cv.setAttribute('aria-hidden','true');
+  const badge=document.createElement('div');badge.className='au-badge';badge.setAttribute('aria-hidden','true');
+  badge.innerHTML='<svg viewBox="0 0 120 120"><circle class="au-fill" cx="60" cy="60" r="52"/><circle class="au-ring" cx="60" cy="60" r="54" pathLength="100"/><path class="au-tickline" d="M37 63 L53 78 L84 44" pathLength="100"/></svg>';
+  const msg=document.createElement('div');msg.className='au-msg';msg.setAttribute('role','status');
+  const h=document.createElement('h2');h.textContent='You\u2019re all set.';
+  const p1=document.createElement('p');p1.textContent='Your account is active.';
+  msg.appendChild(h);msg.appendChild(p1);
+  if(username){const p2=document.createElement('p');p2.textContent='Your username is '+username;msg.appendChild(p2);}
+  ov.appendChild(cv);ov.appendChild(badge);ov.appendChild(msg);
+  s.ov=ov;s.cv=cv;s.badge=badge;
+  if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
+  sec.appendChild(ov);sec.classList.add('au-run');if(reduce)sec.classList.add('au-static');
+  const fade=ms=>{sec.style.transition='opacity '+ms+'ms ease';sec.style.opacity='0';};
+  const done=()=>_authCelebrateEnd(username);
+  if(reduce){at(1200,()=>fade(400));at(1650,done);}
+  else{at(1200,()=>_authConfetti(sec,s));at(3600,()=>fade(500));at(4100,done);}
+}
+function _authConfetti(sec,s){
+  const cv=s.cv,W=sec.offsetWidth,H=sec.offsetHeight,dpr=Math.min(2,window.devicePixelRatio||1);
+  cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+  const ctx=cv.getContext&&cv.getContext('2d');if(!ctx)return;
+  ctx.scale(dpr,dpr);
+  const cs=getComputedStyle(_authEl('scr-login'));
+  const COLORS=[1,2,3,4,5,6].map(n=>cs.getPropertyValue('--au-conf-'+n).trim()||'#ffffff');
+  const sb=sec.getBoundingClientRect(),bb=s.badge.getBoundingClientRect();
+  const ox=bb.left+bb.width/2-sb.left,oy=bb.top+bb.height/2-sb.top,u=W>800?1:.55,g=1500*u,P=[];
+  const rnd=(a,b)=>a+Math.random()*(b-a);
+  for(let i=0;i<120;i++){
+    const a=-Math.PI/2+rnd(-.95,.95),sp=rnd(650,1250)*u,w=rnd(7,13)*u;
+    P.push({x:ox+rnd(-30,30)*u,y:oy+rnd(-10,10)*u,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,w,h:w*rnd(.4,.9),r:rnd(0,6.28),vr:rnd(-9,9),c:COLORS[i%COLORS.length],round:Math.random()<.2});
+  }
+  const t0=performance.now();let last=t0;
+  const stop=()=>{if(cv.parentNode)cv.parentNode.removeChild(cv);s.raf=0;};
+  const tick=now=>{
+    const t=(now-t0)/1000,dt=Math.min(.033,(now-last)/1000);last=now;
+    if(t>=1.8){stop();return;}
+    ctx.clearRect(0,0,W,H);
+    const al=t>1.45?Math.max(0,1-(t-1.45)/.35):1,drag=Math.pow(.985,dt*60);
+    ctx.globalAlpha=al;
+    P.forEach(q=>{
+      q.vx*=drag;q.vy=q.vy*drag+g*dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.r+=q.vr*dt;
+      ctx.save();ctx.translate(q.x,q.y);ctx.rotate(q.r);ctx.fillStyle=q.c;
+      if(q.round){ctx.beginPath();ctx.arc(0,0,q.w/2,0,6.283);ctx.fill();}else ctx.fillRect(-q.w/2,-q.h/2,q.w,q.h);
+      ctx.restore();
+    });
+    s.raf=requestAnimationFrame(tick);
+  };
+  s.raf=requestAnimationFrame(tick);
+}
+function _authCelebrateEnd(username){
+  _authCelebrateStop();
+  const sin=_authEl('au-signin');
+  window.authShowScreen('signin');
+  if(sin){sin.style.transition='none';sin.style.opacity='0';void sin.offsetWidth;sin.style.transition='opacity .5s ease';sin.style.opacity='1';setTimeout(()=>{sin.style.transition='';sin.style.opacity='';},600);}
+  const u=_authEl('l-user');if(u&&username){u.value=username;try{_loginPaintFinger();}catch(_){}}
+  const pw=_authEl('l-pass');if(pw)pw.value='';
+  const t=_authEl('au-toast');
+  if(t){t.textContent='Account activated. Sign in to continue.';void t.offsetWidth;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),4000);}
+  setTimeout(()=>{const f=_authEl(username?'l-pass':'l-user');if(f)f.focus();},80);
+}
 
 // ── The app lock ──
 const _LOCK_KEY='groovy-applock';         // {uid:{id,u,at}} — THIS device only

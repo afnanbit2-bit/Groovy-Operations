@@ -1756,6 +1756,24 @@ service cloud.firestore {
                     );
       allow delete: if isOwner();
     }
+    // Employee self sign-up (Dec 2026, hrm/auth-plan.md 3.2). Both collections
+    // are written ONLY by the Netlify functions signup-request, signup-admin
+    // and signup-activate, which use the Admin SDK and bypass these rules.
+    //   signup_requests : no client may read or write it (it holds a CNIC
+    //                     fragment, a mobile number and HR's match flags).
+    //                     There is deliberately NO read rule: nobody reads it.
+    //   user_accounts   : one doc per new account, keyed by uid. A person may
+    //                     read their OWN doc, nothing else; no client writes.
+    // signup_throttle and signup_usernames (server counters and username
+    // reservations) have no match block at all: denied to everyone.
+    // No claim-based rule exists yet; that is a later phase.
+    match /signup_requests/{id} {
+      allow write: if false;
+    }
+    match /user_accounts/{uid} {
+      allow read:  if isQaRead() || (authed() && request.auth.uid == uid);
+      allow write: if false;
+    }
     // Mood Boards (Phase 2 of the Notion+Milanote module, Sept 2026) — the
     // Milanote half, reached through the same Creative Hub. Same
     // TEAM/PRIVATE pattern as notes_pages above: 'shared' boards readable
