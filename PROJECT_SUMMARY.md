@@ -184,3 +184,52 @@ Nothing was invoked against the network or Firebase. **A real deploy preview can
 
 ## Next
 - Phase 2 onward per plan. Before sign-up goes live: server function owner-checks, `user_accounts` and `signup_requests` rules, republish rules.
+
+
+# Phase 2 summary
+
+Branch `claude/project-thread-jz73bd`, draft PR #118 (same PR as Phases 0 and 1; no new PR). Nothing here is published, merged or switched on.
+
+## What is wired (works today against the data and rules that exist)
+
+- Leave, approver view (Approvals, All requests, Balances, New request, decision dialog with the 10 to 300 character note and the payslip-guard confirm). Only afnan, ammar, mustafa can decide or enter leave (the rules). Respects `leaveActive`.
+- Payslip History: the signed-in person's own payslips, list and detail, one query by employeeId.
+- Notifications inbox and the bell's unread dot (only items addressed to the person; Mark read writes `readBy` only).
+- Home per role: greeting and clock, KPI cards (dash where the data is not available or not built), important-notice banner, Announcements card, Reports card, Needs your decision, Quickies.
+
+## What is built but behind a flag (OFF in a real build, ON in the localhost simulation)
+
+- Kiosk Requests (list, filters, drawer with timeline and HR actions, new-request modal) and the station screen: `VITE_KIOSK_REQUESTS=live`, new collection `kiosk_requests`, proposed rules in `hrm-portal/rules/kiosk_requests.rules.txt`.
+- Announcements (post, edit, pin, expire, repost, read counts, Got it, banner, anniversaries): `VITE_ANNOUNCEMENTS=live`, new collections `announcements` and `announcement_reads`, proposed rules in `hrm-portal/rules/announcements.rules.txt`.
+- Worker self-service writes (own leave request, attendance request, advance request): `VITE_SELF_SERVICE=live`. Today's rules refuse all three. No rules were proposed for them (see DECISIONS.md F). Leave self-service also shows "not switched on yet" to a worker because a worker cannot read the policy.
+
+## What is stubbed
+
+- Shift Requests (no collection; shift changes go through the Kiosk). Owner/manager approval, payment and clearing of advances (Phase 6). Attendance request approval only marks the request; the correction is still made in GRVY Ops (Phase 3). Reports tiles open the Reports stub (Phase 3). Birthdays (no birth date stored). Leave Calendar tab (Phase 3). Payslip PDF download (disabled, the PDF is made in GRVY Ops).
+
+## Tests
+
+- Vitest (Node 20): 16 files, 2,413 tests, all pass (Phase 1 baseline: 12 files, 116 tests). 2,216 of the new tests are leave parity checks against the original `js/hrm-leave.js` and `js/hrm-shifts.js`. Others: request state machines, kiosk machine, announcement audience and read tracking, notification addressing, data layer refusing a worker's role/salary/link/other-person/pre-approved writes, the feature gate, and every Phase 2 screen mounted per role with a call log (flag-off screens make no call to the gated collections).
+- Firestore emulator (java 21, `demo-portal`): `tests/rules-emulator-hrm-portal.js`, 92 tests pass: principals owner, manager P4, manager P3, manager without the empId claim, worker, another worker, unapproved sign-in, anonymous, QA, for read and write, plus shape, immutability and transitions. A mutation run (loosening the grade check, the delete rule and the read-id rule) failed 6 tests, so the tests do bite. The rules text is spliced into a COPY of the real `firestore.rules`; the real file is untouched.
+- Playwright on the built portal (fake adapter, `?devrole=`): 104 screen/role/theme/width combinations (dark and light, 1280 and 360, worker/manager/owner), no console errors, no failed requests, no horizontal overflow. Screenshots reviewed against the mock.
+- Typecheck and build under Node 20.20.2 pass. Repo checks `invariants`, `hrm-portal-wiring`, `netlify-node20` pass.
+
+## 6b. What Ammar runs, in order (nothing below was run by me)
+
+1. Review the two proposals: `hrm-portal/rules/kiosk_requests.rules.txt` and `hrm-portal/rules/announcements.rules.txt`. Decide the open questions in DECISIONS.md G (HR poster identity, worker-readable leave policy, worker self-service rules).
+2. Re-run the emulator test on your machine (needs Java 21):
+   `mkdir -p /tmp/emu && cd /tmp/emu && npm init -y >/dev/null && npm install firebase-tools@13 @firebase/rules-unit-testing firebase`
+   `cd <repo> && EMU_DEPS=/tmp/emu/node_modules /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-portal "node tests/rules-emulator-hrm-portal.js"`
+   Expect `92 passed, 0 failed`.
+3. In a SEPARATE commit on a branch, paste each proposal inside `match /databases/{database}/documents { ... }` in `firestore.rules`, then re-run the existing rules emulator suites (for example `tests/rules-emulator-hrm-leave.js`, `rules-emulator-hrm-excuse.js`, `rules-emulator-qa.js`) and `node tests/run.js` so nothing else moved. (A change to `firestore.rules` also needs the usual repo checks.)
+4. Publish: Firebase Console, Firestore Database, Rules, paste the COMPLETE `firestore.rules` from the repo file (never a local copy), Publish. Rollback: Console, Rules, history, restore the previous version (or delete the two pasted blocks and publish again). The new collections are empty, so there is no data to undo.
+5. Turn the screens on: Netlify, Site configuration, Environment variables: add `VITE_KIOSK_REQUESTS=live` and/or `VITE_ANNOUNCEMENTS=live`, then trigger a deploy (these are read at BUILD time). Rollback: remove the variable and redeploy; the screens go back to "needs rules published" and make no calls.
+6. Leave `VITE_SELF_SERVICE` unset until the self-service rules (DECISIONS.md F) exist and are emulator tested.
+7. Afnan (main app, not done here): `js/profile.js:611` full-replace save; see DECISIONS.md G.
+
+## Risks and unverified
+
+- Every write path was exercised against FakeAdapter and (for the two new collections) the emulator only. Nothing was run against live Firestore, so real query shapes (the worker's `where employeeUsername == login`, `forRole in [...]`) are verified against the rules text and emulator semantics, not against production.
+- The `QueryOpts.fresh` check relies on Firestore's `metadata.fromCache`; not exercised against a real offline client.
+- Whether the `empId` claim is present for owners and managers is unknown; the kiosk proposal needs it for the manager grade check (an owner does not).
+- Visual match was reviewed from screenshots against the mock; pixel parity was not measured.

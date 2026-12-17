@@ -78,3 +78,62 @@ the last column. Section B holds the ASSUMPTIONS (ambiguous points where the saf
 - empId for a worker comes from the claim, else a `employees where username == session username` query; whether rules allow that exact shape is unverified.
 - Cloudinary photo upload (cloud `deww4lpym`, preset `groovy-ops`, `js/shared.js:804`) is unsigned and was not exercised from the sandbox.
 - Bundle is about 800 kB (chunk-size warning only).
+
+
+# Phase 2 (Leave, Attendance Requests, Payslips, Advances, Kiosk Requests, Announcements, Home, Notifications)
+
+## E. Decisions
+
+| # | Decision | Why | Rollback |
+|---|---|---|---|
+| P2-1 | Leave maths (`src/logic/leave.ts`) is a TypeScript port of `js/hrm-leave.js` + the holiday/policy parts of `js/hrm-shifts.js`, working on STORED field names. `tests/leave.parity.test.ts` loads the ORIGINAL files with `vm.runInNewContext` and compares the port on 2,000+ generated inputs (policy, holiday guard, countDays, balances, validate, build, decide, payslip guard). | Brief: tested port with parity tests. Same numbers as the main app by construction. | delete the file and its test |
+| P2-2 | The `leaveActive` switch is respected everywhere. Off, before `leaveFrom`, or unreadable = "Leave is not switched on yet", nothing listed, nothing written. A worker cannot read `hrm_policies` under today's rules (isOM() only), so for a worker the state is "unknown" and is shown as not switched on. The portal never assumes it is on. | Rules fact, verified in `firestore.rules`. | n/a |
+| P2-3 | Worker self-service WRITES (leave, attendance request, advance) are built but sit behind the `selfService` flag (OFF) and a "needs rules published" message. Today's rules do not allow a worker to create `leave_requests` (isHrmExcuser only) or `advance_requests` (isOM only), and `attendance_requests` has no rule at all. I did NOT write proposed rules for these three: they touch collections the main app already uses, and the shape (who may create, which keys) is Afnan's and Ammar's call. | Brief: write paths run only against fakes/emulator; no rules edits. | n/a |
+| P2-4 | Approver leave: the original's order is kept (fresh read of the person's requests, status and revision check, payslip guard, then ONE whole-document write the existing rules judge: rev + 1, history appended). Only afnan, ammar, mustafa decide (isHrmExcuser). Other managers see the queue read-only. | Parity with `hleaveDecide` and the rules. | n/a |
+| P2-5 | Attendance request approval only MARKS the request. The attendance correction record is still made in GRVY Ops until Phase 3 (Attendance). Approve is refused when the day is inside a PAID payslip (same guard as leave). | Corrections are payroll-relevant; the portal has no attendance write path yet. | n/a |
+| P2-6 | Payslips: own only, for every role, one query by `employeeId` (claim `empId`, else the employee found by login name). Never a collection scan; the data layer refuses any other query for a worker. "Download PDF" is a disabled button with a note: the PDF is made by the main app's print engine and a second PDF writer is not built. | Brief. | n/a |
+| P2-7 | Advances: worker request form and history only. Owner/manager approval, payment and clearing are Phase 6 (money transaction in the main app), shown as an honest note. | Brief. | n/a |
+| P2-8 | Kiosk Requests (owner, managers P4+) use a NEW collection `kiosk_requests`. The adapter is gated by `VITE_KIOSK_REQUESTS=live` (default OFF). Proposed rules: `hrm-portal/rules/kiosk_requests.rules.txt`. Status machine Open -> In progress -> Done with reopen, one history line per move, no delete. | Brief. | unset the flag |
+| P2-9 | Announcements use NEW `announcements` and `announcement_reads`, gated by `VITE_ANNOUNCEMENTS=live` (default OFF). Posting is isOM() only. "Got it" writes exactly one document per person per notice, id `announcementId_login`, create-only. Proposed rules: `hrm-portal/rules/announcements.rules.txt`. | Brief. | unset the flag |
+| P2-10 | Birthdays: no birth-date field exists in any staff record (verified by grep of `js/` and `firestore.rules`). The card shows an honest empty state. Anniversaries come from `employees.joinDate` and are shown to owner/manager only (a worker cannot list employees; `staff_directory` has no join date). | Nothing invented. | n/a |
+| P2-11 | Notifications: the bell reads only what is addressed to the signed-in person (two queries: `forUser == login`, `forRole in my roles`, like `_myHRMNotifs`); Mark read writes only `readBy` with the person's name added (like `hrmDismissNotif`). The red dot shows only when something is unread. | Brief; `hrm_notifications` rules are signedIn() today. | n/a |
+| P2-12 | Home per role from the mock. Every figure comes from a loaded store; where a figure is not available to that person or not built yet (attendance: Phase 3) the card shows a dash and says why. The Reports card shows three tiles that open the Reports stub (the hub is Phase 3). | Brief. | n/a |
+| P2-13 | Shift Requests is NOT a worker screen (nav entry removed for workers, deep link goes Home). For owner/manager it is an honest stub: no shift-request collection exists. | Brief. | n/a |
+| P2-14 | Nav: real routes for the above; managers see Kiosk Requests only once their grade (from their employee record) is known and is P4+. The route guard lets a manager through to a grade-gated screen and the screen says "not for your role" if the grade is below P4 (the grade is not known at first navigation). | Grade is not in the session. | n/a |
+| P2-15 | Data layer additions: `add`/`update` on the adapter, `DeniedError`, `QueryOpts.fresh` (refuses a cache-only answer before a decision), and ScopedStore `createDoc` / `setStaff` / `updateSelf` / `setOwnById`. A worker's `createDoc` must carry their own employee id, login name and requester name and the starting status/rev from the registry; any other key is refused. | Workers must never write role, salary, link or another person's record. Tests prove it. | n/a |
+| P2-16 | Code expiry text: 48 hours everywhere (`CODE_VALID_HOURS`). No "24 h" text exists in `hrm-portal/src` or the README (grep, 17 Dec). | Sign-up thread. | n/a |
+| P2-17 | Not touched: `firestore.rules`, `sw.js`, `index.html`, `js/*`, `attendance-sync/`, payroll. `CACHE_VERSION` unchanged. | Brief. | n/a |
+
+## F. Write paths and the rules each one assumes
+
+"Today" = the current `firestore.rules`. "Proposed" = the file in `hrm-portal/rules/`, not published. Every write below runs only against FakeAdapter in tests; nothing was written to production.
+
+| Write | Who | Collection / document | Rules assumption | Status |
+|---|---|---|---|---|
+| Send own leave request | worker | `leave_requests/{auto}` | create allowed for isHrmExcuser() only today: a worker's create is REFUSED. Needs a new rule: create when `employeeUsername + '@groovy.op' == email`, `requestedBy` the same, `onBehalf == false`, `status == 'pending'`, `rev == 1`, empty `edits`. | flag `selfService` OFF; rule not written |
+| Enter leave for a person | afnan, ammar, mustafa | `leave_requests/{auto}` | create by isHrmExcuser() (exists), fixed shape (exists) | works today when leave is on |
+| Approve / reject / cancel leave | afnan, ammar, mustafa | `leave_requests/{id}` (whole doc) | update by isHrmExcuser(): rev + 1, status transition, `edits` appended, note for reject/cancel, not own request (exist) | works today when leave is on |
+| Send attendance request | worker | `attendance_requests/{auto}` | NO match block today: refused. Needs a new collection rule. | flag `selfService` OFF; rule not written |
+| Approve / reject attendance request | afnan, ammar, mustafa, owner/manager | `attendance_requests/{id}` | same: no rule today | flag OFF |
+| Send advance request | worker | `advance_requests/{auto}` | read/write isOM() only today: refused. | flag `selfService` OFF; rule not written |
+| Create kiosk request | owner; manager P4/P5 | `kiosk_requests/{auto}` | Proposed `krCreateOk` (fixed shape, `loggedBy` = own login, status Open, rev 1) | flag `kiosk` OFF; rules proposed + emulator tested |
+| Move kiosk status | same | `kiosk_requests/{id}` | Proposed `krMoveOk` (only status/seenAt/doneAt/rev/history; rev + 1; one history line; allowed transitions) | same |
+| Post / edit / pin / expire / repost | isOM() | `announcements/{auto or id}` | Proposed `anCreateOk` / `anEditOk` | flag `announcements` OFF; proposed + tested |
+| "Got it" | any approved sign-in | `announcement_reads/{announcementId}_{login}` | Proposed: id must be the pair, `username` = own login, create-only | same |
+| Mark notification read | any signed-in | `hrm_notifications/{id}.readBy` | `signedIn()` update (exists today) | works today |
+| Profile edit (Phase 1) | self | `user_profiles/{uid}` | unchanged | works today |
+
+Reads: leave (own by `employeeUsername`, filtered again to the person's employee id; approvers all), payslips (own by `employeeId`), `hrm_policies/main` (isOM() only today), `advance_requests` (isOM() only today), `staff_directory` (not readable by workers today, so there is no fallback use of it for a worker), kiosk/announcements (proposed rules).
+
+## G. Gotchas found (Phase 2)
+
+- `js/profile.js:611` full-replace `setDoc` still wipes the portal's `banner` and `askMe` the next time someone saves their profile in the main app. REQUIRED FOLLOW-UP FOR AFNAN (main app, out of this thread's scope): change it to `{ merge: true }` or an `updateDoc` of its own fields. Until then a portal profile edit can be undone by a main-app profile save.
+- A worker cannot read the leave switch (`hrm_policies` is isOM() only). Follow-up for Afnan/Ammar: a worker-readable projection (for example `leave_public/main` with `leaveActive`, `leaveFrom` and the three allowances) written by the policy save. Until then a worker's Leave screen says "not switched on yet" even when it is on.
+- A worker cannot create `leave_requests`, `advance_requests`, or `attendance_requests` today. The portal screens are built and gated; the rules are a decision for Afnan and Ammar (see table F).
+- HR poster identity: "owners, managers and HR can post" is not expressible today: HR who are not afnan/ammar/mustafa/arfat have no role or claim. The proposed announcements rule uses isOM(). Question for Ammar: a claim or an email list for HR posters.
+- Birthdays have no data source (no birth date stored anywhere).
+- `employees` and `payslips` reads are still any signed-in non-fulfilment user today; the sign-up thread's narrowing (own record, or `employeeId == empId claim`) is not in the file. The portal queries as if it were.
+- `staff_directory` is not readable by workers or by Arfat today; My Team and the public profile keep reading `user_profiles` (unchanged from Phase 1).
+- Client clocks: `createdAt`, `readAt`, history `at` are `Date.now()` values (a rule cannot require `request.time` and keep the write offline-safe). Same as the main app.
+- Transactions: the adapter has none. A decision is read-fresh-then-write; a concurrent decision is caught server-side by the existing rev + 1 / status rule.
+- The build prints an esbuild CSS warning ("Unexpected '='", combined stylesheet line 3038). Hypothesis, unverified: it is the banner comment at `portal.css:84` (Phase 1 code, not changed in Phase 2); the build succeeds and the output is unaffected.

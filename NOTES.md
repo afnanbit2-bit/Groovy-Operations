@@ -83,3 +83,21 @@
 
 ## Next
 - Phase 2+; additive reportsTo/empId in user_profiles; sign-up server + rules.
+
+
+## Phase 2 (HRM portal, branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Leave, attendance requests, payslips, advances, kiosk requests, announcements, Home, notifications in `hrm-portal/`. No main-app, rules or payroll edits; nothing published.
+### Decisions
+- Details: DECISIONS.md "Phase 2" (P2-1..17), write-path table F, gotchas G.
+- New collections behind flags (default OFF): `VITE_KIOSK_REQUESTS`, `VITE_ANNOUNCEMENTS`, `VITE_SELF_SERVICE`. Proposed rules in `hrm-portal/rules/*.rules.txt`, emulator test `tests/rules-emulator-hrm-portal.js` (92 pass).
+### Files touched
+- `hrm-portal/src/{data,logic,stores,views,components,styles/phase2.css}`, `nav.ts`, `router.ts`, tests `phase2.*.test.ts`, `leave.parity.test.ts`.
+### Gotchas
+- Workers cannot create leave/advance/attendance requests or read `hrm_policies` under today's rules.
+- `js/profile.js:611` full-replace setDoc (follow-up for Afnan).
+- No DOB stored: birthdays empty. HR poster identity open question.
+### Done
+- 2,413 vitest, 92 emulator, 104 Playwright combos, typecheck/build Node 20, repo checks invariants/hrm-portal-wiring/netlify-node20.
+### Next
+- Ammar: steps in PROJECT_SUMMARY.md "6b". Then Phase 3 (Attendance, Reports hub, Leave calendar).

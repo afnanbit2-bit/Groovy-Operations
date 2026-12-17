@@ -142,3 +142,12 @@ is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file,
 - Dev simulation (localhost only): `?devrole=owner|manager|worker`, `?devhier=none`, `?devsignup=fake`. These use in-memory fixtures and never touch Firestore.
 - Sign-up Requests is OFF unless `VITE_SIGNUP_BACKEND=live`; the endpoint `/.netlify/functions/signup-admin` is a proposal and is not deployed.
 - Tests: `npx -y -p node@20 -- node ./node_modules/vitest/vitest.mjs run`.
+
+## Phase 2 notes
+
+- Screens: Leave (approver), Leave requests (worker self-service), Attendance Requests, Payslip History (own), Advances (own request), Kiosk Requests + station, Announcements, Notifications, Home per role. Shift Requests is an honest stub (shift changes go through the Kiosk; no collection exists).
+- Three switches, all build-time and OFF in a real build: `VITE_KIOSK_REQUESTS=live`, `VITE_ANNOUNCEMENTS=live`, `VITE_SELF_SERVICE=live`. On a localhost dev simulation (`?devrole=...`) all three are on over the in-memory fixtures. Turning one on before its rules are published only produces the "needs rules published" state.
+- `src/data/gate.ts` wraps the real adapter: with a flag off, the gated collections are refused before any request leaves the browser.
+- Proposed rules (NOT in `firestore.rules`, NOT published): `rules/kiosk_requests.rules.txt`, `rules/announcements.rules.txt`. Emulator test: `tests/rules-emulator-hrm-portal.js` at the repo root (command in its header; needs Java 21).
+- Leave maths is a TypeScript port of `js/hrm-leave.js` and `js/hrm-shifts.js`; `tests/leave.parity.test.ts` loads the ORIGINAL files and compares them on the same inputs.
+- Full list of decisions, write-path rules assumptions and the manual steps: `DECISIONS.md`, "Phase 2".
