@@ -136,7 +136,8 @@ module.exports=async function(){
   // RULES are the fence (tests/rules-emulator-board.js runs every one in
   // the emulator); what this holds is the client half -- the account, the
   // pages it reaches, and the two worlds never meeting on screen.
-  const QA={uid:'u-claude',u:'claude',name:'Claude (QA)',role:'qa',email:'claude@groovy.op'};
+  // The SESSION is owner-styled and flagged qa:true since 17 Dec 2026 (js/auth.js _gvSessionFrom); the USER_DEFS entry keeps role 'qa'.
+  const QA={uid:'u-claude',u:'claude',name:'Claude (QA)',role:'owner',qa:true,canPO:true,canFabric:true,email:'claude@groovy.op'};
   s.section('the QA harness: the account and where it can go');
   {
     const a=loadApp({files:FILES});
@@ -164,16 +165,20 @@ module.exports=async function(){
       .forEach(id=>s.eq('QA reaches '+id,go(b,id),id));
     ['creative-hub','notes','note-detail']
       .forEach(id=>s.eq('the Creative Hub\'s '+id+' lands QA on Mood Boards',go(b,id),'boards'));
-    ['dashboard','po-registry','gatepass','users','store-dashboard','mkt-creators','pattern-hub','fabric-inventory','bug-tracker','my-work']
-      .forEach(id=>s.eq('QA is sent to the Board from '+id,go(b,id),'tb-dash'));
+    ['dashboard','po-registry','gatepass','users','pattern-hub','fabric-inventory','attendance','hrm-employees','hrm-payroll','hrm-advances','hrm-loans','hrm-policy']
+      .forEach(id=>s.eq('QA may now SEE '+id+' (17 Dec 2026)',go(b,id),id));
+    ['bug-tracker','ma-overview','ma-money','ma-in']
+      .forEach(id=>s.eq('QA is still sent to the Board from '+id+' (the rules refuse it)',go(b,id),'tb-dash'));
 
     const n=loadApp({files:NAV_FILES,currentPage:'tb-dash'});
     n.run('session='+J(QA));
     n.run('buildNav()');
     const sb=n.el('sidebar').innerHTML;
-    s.eq('its sidebar is the Board and Mood Boards, nothing else',
-      J((sb.match(/showPage\('([a-z-]+)'\)/g)||[]).map(x=>x.slice(10,-2))),J(['tb-dash','boards']));
-    s.eq('its phone bar is the designer\'s four tabs',n.el('mob-nav').className,'cols-4');
+    const ids=(sb.match(/showPage\('([a-z-]+)'\)/g)||[]).map(x=>x.slice(10,-2));
+    s.ok('its sidebar leads with the Board',ids[0]==='tb-dash');
+    s.ok('and carries Milanote',ids.indexOf('creative-hub')>-1||ids.indexOf('boards')>-1);
+    s.ok('and the HRM pages (Attendance, Employees, Payroll, Advances, Loans, Policy)',['attendance','hrm-employees','hrm-payroll','hrm-advances','hrm-loans','hrm-policy'].every(id=>ids.indexOf(id)>-1));
+    s.ok('but never the bug tracker or Master Accounts',ids.indexOf('bug-tracker')<0&&!ids.some(id=>id.startsWith('ma-'))&&!/Master Accounts/.test(sb));
   }
 
   s.section('the QA harness: two worlds on one Board');
