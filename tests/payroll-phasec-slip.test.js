@@ -896,7 +896,7 @@ module.exports=async function(){
     s.ok('the shortfall is said: loan 2,000 carried to the next payslip',/Carried to the next payslip: loan /.test(x.text('ps-carry-note')||'')&&(x.text('ps-carry-note')||'').indexOf(x.money(2000))>0);
     s.ok('the loan block says how much could not be taken and that it carries on',(x.text('ps-loan-short')||'').indexOf(x.money(2000))===0&&/carried to the next payslip/.test(x.text('ps-loan-short')||''));
     s.ok('the loan is tagged legacy, not calculated',x.byId('ps-legacy-loan')!==null&&x.byId('ps-calc-loan')===null);
-    s.eq('the purchases block says the flat deduction is retired',x.text('ps-purchases-retired'),'Flat purchasing deduction retired — it is no longer taken from the payslip.');
+    s.eq('the purchases block says the flat deduction is retired',x.text('ps-purchases-retired'),'Flat purchasing deduction retired. It is no longer taken from the payslip.');
     s.ok('the net is 0 (the whole pay goes to advance 5000 + loan 1000)',x.text('ps-net')===x.money(0));
     // a custom order is followed: loan, advance, purchases
     const y=mkS({policy:{deductionOrder:['loan','advance','purchases']}});
@@ -922,7 +922,7 @@ module.exports=async function(){
     // an earlier payslip of the person is not paid yet
     const eu=mkS({slips:[{_id:'fortnightly_x',id:'fortnightly_x',employeeId:'e1',cycle:'monthly',periodStart:'2026-10-01',periodEnd:'2026-10-31',month:'2026-10',status:'draft',employeeName:'Employee A'}]});
     await eu.open({employeeId:'e1',periodStart:'2026-11-01'});
-    s.ok('an earlier unpaid payslip is warned about, with its period, and told to pay it first',/An earlier payslip is not paid yet \(October 2026\) — pay it first: a payslip that carries loan or advance money cannot be paid before it/.test(eu.text('ps-earlier-unpaid')||''));
+    s.ok('an earlier unpaid payslip is warned about, with its period, and told to pay it first',/An earlier payslip is not paid yet \(October 2026\)\. Pay it first: a payslip that carries loan or advance money cannot be paid before it/.test(eu.text('ps-earlier-unpaid')||''));
     const nu=mkS({});
     await nu.open({employeeId:'e1',periodStart:'2026-11-01'});
     s.ok('no earlier unpaid payslip: no warning',nu.byId('ps-earlier-unpaid')===null);
