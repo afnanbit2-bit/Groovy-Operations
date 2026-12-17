@@ -346,3 +346,7 @@ Plain role checks elsewhere:
 - `session.role === 'owner' | 'manager' | 'store' | 'worker' | 'viewer'`
 - Helpers: `isObserver()`, `isPrintWorker()`, `isStitchWorker()`,
   `isQCWorker()`, `isBundleWorker()`, `canManageRecipes()`, `canSeePrinting()`
+
+## Architecture in brief (moved from CLAUDE.md)
+
+Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Firebase ES-module bootstrap; everything in `/js/*.js` is a plain global classic script in ONE shared lexical scope (so every top-level name must be prefixed per module; load order is fixed in `index.html`). Firebase Auth + Firestore (+ RTDB for attendance only), Cloudinary images, jsPDF/SheetJS/JsBarcode vendored in `/assets/vendor`, Netlify hosting and functions, PWA via `manifest.json` + `sw.js`. Credentials never in client code. Tests are plain node suites: `node tests/run.js [name]`. Deployed to Netlify on every push to `main`. Contributors: Afnan (HRM/operations side, with Claude) and Ammar Shah (printing/embellishments side, also with Claude on a separate session).
