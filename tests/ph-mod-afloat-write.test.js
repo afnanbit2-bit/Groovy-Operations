@@ -513,7 +513,7 @@ module.exports=async function(){
     const _i18nTag=(/\/js\/ph-i18n\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
     // Phase 6 (Dec 2026), a deliberate change: js/production.js changed (packing list) and its tag is READ from index.html, like the others.
     const _prodTag=(/\/js\/production\.js\?v=([A-Za-z0-9]+)"/.exec(IX)||[0,'MISSING'])[1];
-    for(const [f,tag] of [['css/main.css',_cssTag],['js/pos.js',_posTag],['js/production.js',_prodTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-afloat.js','20261216qcm4a']])
+    for(const [f,tag] of [['css/main.css',_cssTag],['js/pos.js',_posTag],['js/production.js',_prodTag],['js/ph-i18n.js',_i18nTag],['js/ph-mod-afloat.js','20261217qcm1a']])
       s.ok(f+' is loaded with ?v='+tag+' (a tag no other file uses)',IX.indexOf('/'+f+'?v='+tag+'"')>-1&&IX.split('?v='+tag+'"').length===2);
   }
 

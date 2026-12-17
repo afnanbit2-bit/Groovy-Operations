@@ -389,7 +389,7 @@ async function _phqcReadPos(){
 // Read the POs (read-only). NEVER rejects; a failed read keeps older rows (if any) and records the error; concurrent calls share one read.
 function phqcLoadPos(force){
   if(_phqcPosP)return _phqcPosP;
-  if(!force&&_phqcPos.state==='ok'&&Date.now()-_phqcPos.at<PHAF_STALE_MS)return Promise.resolve(_phqcPos);
+  if(!force&&_phqcPos.state==='ok'&&(Date.now()-_phqcPos.at<PHAF_STALE_MS||(typeof qclIsLive==='function'&&qclIsLive())))return Promise.resolve(_phqcPos);
   _phqcPos.state='loading';
   const p=(async function(){
     let r=null,err=null;
@@ -417,6 +417,22 @@ function _phqcPosErrText(){
   else if(e.quota)t='pos: the Firestore read quota is used up - retry later.';
   else t='pos: read failed ('+(e.message||e.code||'unknown')+').';
   return typeof phI18nErr==='function'?phI18nErr(t):t;
+}
+// QC M1 (live sync, js/qc-live.js): the POs the live listeners deliver are merged into the rows this module already holds. The base read
+// (phqcLoadPos) stays the first fill; a row the listeners know replaces the older copy by fbKey, a row nobody read yet is added.
+function phqcPosNow(){return _phqcPos;}
+function phqcLiveApplyPos(rows,removedKeys){
+  if(!Array.isArray(_phqcPos.rows))return false;
+  const list=_phqcPos.rows.slice();
+  (Array.isArray(rows)?rows:[]).forEach(function(r){
+    if(!r||!r.fbKey)return;
+    const i=list.findIndex(function(p){return p&&(p.fbKey===r.fbKey||p.id===r.fbKey);});
+    if(i>-1)list[i]=r;else list.unshift(r);
+  });
+  const gone=Array.isArray(removedKeys)?removedKeys:[];
+  const kept=gone.length?list.filter(function(p){return!(p&&gone.indexOf(p.fbKey)>-1);}):list;
+  _phqcPos.rows=kept;_phqcPos.at=Date.now();
+  return true;
 }
 // One PO's bundles, for the detail's "stitched" column (bundles with stitchingDone, their units). NEVER rejects.
 function phqcLoadBundles(poId){
