@@ -239,13 +239,19 @@ function qcdRenderPage(m){
   const head=_qcdEl('div','qcd-head');
   head.appendChild(_qcdEl('div','qcd-title','QC Department'));
   head.appendChild(_qcdEl('span','qcd-who',typeof session!=='undefined'&&session&&session.name?session.name:''));
+  if(typeof qclStatusEl==='function')head.appendChild(qclStatusEl());   // QC M1: Live / Offline / Reconnecting (js/qc-live.js)
+  if(typeof qcdcHeaderButton==='function'){const qb=qcdcHeaderButton();if(qb)head.appendChild(qb);}
   wrap.appendChild(head);
   const tabs=_qcdEl('div','qcd-tabs');
   tabs.setAttribute('role','tablist');tabs.id='qcd-tabs';
   wrap.appendChild(tabs);
+  if(typeof qclBannerEl==='function')wrap.appendChild(qclBannerEl());
+  if(typeof qclConflictEl==='function')wrap.appendChild(qclConflictEl());
   const host=_qcdEl('div','qcd-host');host.id='qcd-host';
   wrap.appendChild(host);
   m.appendChild(wrap);
+  if(typeof qclStart==='function')qclStart();   // the listeners live exactly while this page is open (stopped by the showPage wrap below)
+  if(typeof qclPaintStatus==='function')qclPaintStatus();
   qcdPaintTabs();
   qcdPaintBody();
 }
@@ -276,6 +282,7 @@ function qcdSetTab(id){
   if(!qcdCan('tab:'+id))return false;
   _qcd.tab=id;_qcd.detail='';
   _qcdSetHash('');
+  if(typeof qclConflictClear==='function')qclConflictClear();
   qcdPaintTabs();qcdPaintBody();
   return true;
 }
@@ -291,30 +298,100 @@ function qcdPaintBody(){
   if(!host)return;
   const a=qcdAccess();
   if(!a||a.tabs.indexOf(_qcd.tab)<0){while(host.firstChild)host.removeChild(host.firstChild);return;}
-  if(_qcd.detail){_qcdKickDetail(_qcd.detail);_qcdPaintDetail(host);return;}
+  if(_qcd.detail){if(typeof qclWant==='function')qclWant('qc');_qcdKickDetail(_qcd.detail);_qcdPaintDetail(host);return;}
   const tab=_qcd.tab;
-  if(tab==='live'){_qcdPaintLive(host);return;}
+  if(tab==='live'){if(typeof qclWant==='function')qclWant('qc');_qcdPaintLive(host);return;}
   // hosted classic screens
   while(host.firstChild)host.removeChild(host.firstChild);
-  const page=QCD_HOSTED[tab];
   if(tab==='barcode'||tab==='older'){
     if(typeof window._packSetTab==='function')window._packSetTab(tab==='barcode'?'barcode':'receiving');
   }
-  const paint=function(){
-    if(!_qcdStillHere(tab)||!_qcdHostEl())return;
-    let html='';
-    try{
-      const fn=page==='packing'?(typeof renderPacking==='function'?renderPacking:null)
-        :page==='bstock'?(typeof renderBstock==='function'?renderBstock:null)
-        :(typeof renderQCDisposition==='function'?renderQCDisposition:null);
-      html=fn?fn():'';
-    }catch(e){html='';_qcdHostEl().appendChild(_qcdEl('div','qcd-note','\u2715 Could not draw this screen: '+String(e&&e.message||e)));return;}
-    _qcdHostEl().innerHTML=html;
-  };
-  if(page==='bstock'&&typeof _bstockLoaded!=='undefined'&&!_bstockLoaded&&typeof loadBstockData==='function'){
-    host.appendChild(_qcdEl('div','qcd-note','Reading B-stock…'));
-    Promise.resolve(loadBstockData()).then(paint,paint);
-  }else paint();
+  if(QCD_HOSTED[tab]==='bstock'){
+    // QC M1: B-Stock is read live (js/qc-live.js); the one-off read below is only the fallback when listening is not available
+    const w=typeof qclWant==='function'?qclWant('bstock'):null;
+    if(w){
+      if(typeof _bstockLoaded!=='undefined'&&!_bstockLoaded){host.appendChild(_qcdEl('div','qcd-note','Reading B-stock…'));w.then(function(){_qcdPaintHosted(tab);});}
+      else _qcdPaintHosted(tab);
+      return;
+    }
+    if(typeof _bstockLoaded!=='undefined'&&!_bstockLoaded&&typeof loadBstockData==='function'){
+      host.appendChild(_qcdEl('div','qcd-note','Reading B-stock…'));
+      Promise.resolve(loadBstockData()).then(function(){_qcdPaintHosted(tab);},function(){_qcdPaintHosted(tab);});
+      return;
+    }
+  }
+  _qcdPaintHosted(tab);
+}
+// the hosted classic screen of a tab, drawn into #qcd-host (also the live repaint of a hosted tab: the screens keep their own selection)
+function _qcdPaintHosted(tab){
+  if(!_qcdStillHere(tab)||!_qcdHostEl())return;
+  const page=QCD_HOSTED[tab];
+  let html='';
+  try{
+    const fn=page==='packing'?(typeof renderPacking==='function'?renderPacking:null)
+      :page==='bstock'?(typeof renderBstock==='function'?renderBstock:null)
+      :(typeof renderQCDisposition==='function'?renderQCDisposition:null);
+    html=fn?fn():'';
+  }catch(e){html='';_qcdHostEl().appendChild(_qcdEl('div','qcd-note','\u2715 Could not draw this screen: '+String(e&&e.message||e)));return;}
+  _qcdHostEl().innerHTML=html;
+}
+
+/* ── QC M1: a live update repaints only what is safe to repaint ─────────────────────────────────────────────────────────────────
+   Called by js/qc-live.js (coalesced) when listener data changed. Returns false = PARKED: something in the page is being typed into
+   (a focused field, or a field holding a value that is not its default), so nothing that contains a field is rebuilt; the caller retries when
+   focus leaves. The read-only zones (the tab strip's counts, the Live POs list outside the search box, the receive sheet's warning line)
+   are repainted either way: they hold no input. */
+function _qcdFieldSel(){return'input,textarea,select';}
+function _qcdFocused(root){
+  const ae=typeof document!=='undefined'?document.activeElement:null;
+  return!!(ae&&ae!==document.body&&root&&root.contains&&root.contains(ae)&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName||''));
+}
+function _qcdDirty(root){
+  if(!root||!root.querySelectorAll)return false;
+  if(_qcdFocused(root))return true;
+  const all=root.querySelectorAll(_qcdFieldSel());
+  for(let i=0;i<all.length;i++){
+    const f=all[i];
+    if(f.type==='search'||f.type==='hidden'||f.type==='button'||f.type==='checkbox'||f.type==='radio')continue;
+    if(f.tagName==='SELECT'){if(f.selectedIndex>0)return true;continue;}
+    if(typeof f.defaultValue==='string'&&String(f.value||'')!==f.defaultValue)return true;
+  }
+  return false;
+}
+function qcdLiveRepaint(){
+  if(currentPage!=='qc-dept')return true;
+  const host=_qcdHostEl();
+  if(typeof qclReapply==='function')qclReapply();
+  if(typeof phqcPosNow==='function')_qcd.pos=phqcPosNow();
+  qcdPaintTabs();
+  if(!host)return true;
+  if(_qcd.detail){
+    // an open sheet / dialog rebuilds from its own state (_qcdUi), so only a FOCUSED field blocks the rebuild there
+    if(_qcdUi.sheet||_qcdUi.dlg){
+      if(_qcdFocused(host)){_qcdWarnZone();return false;}
+    }else if(_qcdDirty(host))return false;
+    _qcdRepaintDetail();return true;
+  }
+  if(_qcd.tab==='live'){
+    // the list sits beside (not around) the search box: it is rebuilt, the box and its caret are not
+    _qcdRepaintLive();return true;
+  }
+  if(_qcdDirty(host))return false;
+  _qcdPaintHosted(_qcd.tab);
+  return true;
+}
+// the receive sheet's warning line is a read-only zone: it follows the live limit while the pieces box is being typed in
+function _qcdWarnZone(){
+  const w=document.getElementById('qcd-rs-warn');
+  if(!w||!_qcdUi.sheet)return;
+  const d=_qcdDetailData(_qcd.detail);
+  if(!d||!d.po)return;
+  const bt=d.bundles&&d.bundles.state==='ok'?qcdBundleTable(d.bundles.rows,d.lots).rows:[];
+  const S=_qcdUi.sheet;
+  while(w.firstChild)w.removeChild(w.firstChild);
+  qcdOverWarn(d.rc,bt,{bundle:S.bundle,size:S.bundle?'':S.size,pcs:S.pcs}).forEach(function(t){
+    const c=_qcdEl('span','qcd-chip qcd-t-warn');c.appendChild(_qcdEl('span','qcd-g','\u25B2'));c.appendChild(document.createTextNode(' '+t));w.appendChild(c);
+  });
 }
 
 /* ── opening and leaving the detail ──────────────────────────────────── */
@@ -322,11 +399,13 @@ function qcdOpenPO(id,opts){
   if(!QCD_PO_RE.test(String(id))||!qcdCan('tab:live'))return false;
   _qcd.tab='live';_qcd.detail=id;_qcdUi.sheet=null;_qcdUi.dlg=opts&&opts.close&&qcdCan('receive')?{kind:'close',reason:'',cause:'',msg:''}:null;
   _qcdSetHash('#qc/'+id);
+  if(typeof qclConflictClear==='function')qclConflictClear();
   qcdPaintTabs();qcdPaintBody();
   return true;
 }
 function qcdBack(){
   _qcd.detail='';_qcdUi.sheet=null;_qcdUi.dlg=null;_qcdSetHash('');
+  if(typeof qclConflictClear==='function')qclConflictClear();
   qcdPaintTabs();qcdPaintBody();
 }
 /* ── Phase 3 (16 Dec 2026): the RECEIVING screen and the CLOSE flow (#qc/PO-nnn) ──────────────────────────────────────────────────
@@ -729,12 +808,12 @@ async function qcdReceiveSave(btn){
   if(res&&res.ok){
     _qcdUi.sheet=null;
     if(typeof showToast==='function')showToast(res.already?'Already saved: those '+n+' pcs were counted on '+id+' a moment ago. Nothing was added twice.':'Received '+n+' pcs on '+id+'.');
-    _qcd.pos=typeof phqcLoadPos==='function'?await phqcLoadPos(true):_qcd.pos;
+    await _qcdAfterSave();
     _qcdRepaintDetail();
   }else{
     if(btn){btn.disabled=false;btn.textContent='Save receipt';}
     setMsg('Not saved: '+((res&&res.error)||'unknown reason')+' Nothing was saved.');
-    if(res&&res.code==='stale'&&typeof phLoadStage==='function'){phLoadStage('recon',{force:true});phLoadStage('lots',{force:true});}
+    if(res&&res.code==='stale')_qcdReloadQc();
   }
   return res;
 }
@@ -828,6 +907,16 @@ function _qcdDlgEl(d){
   back.appendChild(dl);
   return back;
 }
+/* QC M1: after a save the listeners deliver the committed state, so nothing is re-read; the one-off reads are the fallback when listening
+   is not live (an old cached index.html without onSnapshot, a listener that errored). */
+async function _qcdAfterSave(){
+  if(typeof qclIsLive==='function'&&qclIsLive()){if(typeof phqcPosNow==='function')_qcd.pos=phqcPosNow();return;}
+  if(typeof phqcLoadPos==='function')_qcd.pos=await phqcLoadPos(true);
+}
+function _qcdReloadQc(){
+  if(typeof qclIsLive==='function'&&qclIsLive('qc'))return;   // the recon / lots listeners already hold the newer revision
+  if(typeof phLoadStage==='function'){phLoadStage('recon',{force:true});phLoadStage('lots',{force:true});}
+}
 async function _qcdDlgRun(kind,btn,call){
   const id=_qcd.detail,D=_qcdUi.dlg,key='dlg:'+id;
   if(_qcd.busy[key])return{ok:false,code:'busy'};
@@ -838,12 +927,12 @@ async function _qcdDlgRun(kind,btn,call){
   delete _qcd.busy[key];
   if(res&&res.ok){
     _qcdUi.dlg=null;
-    if(typeof phqcLoadPos==='function')_qcd.pos=await phqcLoadPos(true);
+    await _qcdAfterSave();
     _qcdRepaintDetail();
   }else{
     if(btn)btn.disabled=false;
     setMsg('Not saved: '+((res&&res.error)||'unknown reason')+' Nothing was saved.');
-    if(res&&res.code==='stale'&&typeof phLoadStage==='function'){phLoadStage('recon',{force:true});phLoadStage('lots',{force:true});}
+    if(res&&res.code==='stale')_qcdReloadQc();
   }
   return res;
 }
@@ -899,7 +988,7 @@ function _qcdStage(s){
   return{state:st?st.state:'idle',ok:!!g.ok&&Array.isArray(g.rows),rows:g.ok?g.rows:null,text:g.text||null};
 }
 function _qcdKick(force){
-  if(typeof phqcLoadPos==='function')phqcLoadPos(force===true).then(function(s){_qcd.pos=s;_qcdRepaintLive();});
+  if(typeof phqcLoadPos==='function')phqcLoadPos(force===true).then(function(s){_qcd.pos=s;if(typeof qclReapply==='function')qclReapply();_qcdRepaintLive();});
   ['recon','lots','shopimg'].forEach(function(s){
     if(typeof phLoadStage!=='function')return;
     const st=_qcdStage(s).state;
@@ -1034,7 +1123,7 @@ async function qcdStart(poId,btn){
   delete _qcd.busy[poId];
   if(res&&res.ok){
     if(typeof showToast==='function')showToast(res.already?poId+' was already started.':'QC receiving started for '+poId+'.');
-    if(typeof phqcLoadPos==='function')_qcd.pos=await phqcLoadPos(true);
+    await _qcdAfterSave();
     qcdOpenPO(poId);
   }else{
     if(typeof showToast==='function')showToast('Not started: '+((res&&res.error)||'unknown reason')+' Nothing was saved.',true);
@@ -1047,7 +1136,12 @@ async function qcdStart(poId,btn){
 (function(){
   const prev=window.showPage;
   if(typeof prev!=='function'||prev.__qcd)return;
-  const w=function(id){if(id!=='qc-dept')_qcdSetHash('');return prev.apply(this,arguments);};
+  const w=function(id){
+    if(id!=='qc-dept'){_qcdSetHash('');
+      // QC M1: the listeners live while the department is open; an old standalone id that is an alias of a tab (packing, bstock, qc-disposition) opens the department
+      if(typeof qclStop==='function'&&!(typeof qcdAliasTab==='function'&&qcdAliasTab(id)))qclStop();
+    }
+    return prev.apply(this,arguments);};
   w.__qcd=true;
   window.showPage=w;
 })();

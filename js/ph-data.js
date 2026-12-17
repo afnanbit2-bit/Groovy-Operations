@@ -178,6 +178,17 @@ async function _phLoadStage(stageId,force){
   _phLoad[stageId]={state:'ok',at:Date.now(),n:r.n,truncated:r.truncated,err:null};
   return{ok:true,stage:stageId,n:r.n,truncated:r.truncated};
 }
+// QC M1 (live sync): a live listener (js/qc-live.js) hands over the WHOLE result of a stage's query as it stands now. This is the only
+// other writer of _phData / _phLoad besides the one-off read above, and it records the same {state:'ok',n,truncated} so every reader
+// (phGet, phQcReconOf, phQcLotsOf) is unchanged. `docs` = snapshot docs ({id,data()}). A snapshot answered from the offline copy is
+// applied too (the listener says so in its indicator; it is the freshest copy there is), unlike a one-off read, which refuses it.
+function phLiveApply(stageId,docs){
+  const st=PH_COLLECTIONS[stageId];
+  if(!st||st.doc||!Array.isArray(docs))return false;
+  _phData[stageId]=docs.map(function(d){return Object.assign({},d.data(),{fbKey:d.id});});
+  _phLoad[stageId]={state:'ok',at:Date.now(),n:docs.length,truncated:docs.length>=st.limit,err:null};
+  return true;
+}
 // Load one stage. NEVER rejects. Concurrent calls for one stage share one read.
 function phLoadStage(stageId,opts){
   const force=!!(opts&&opts.force);

@@ -1,0 +1,56 @@
+# NOTES.md — QC Department programme (persistent memory)
+
+## Goal
+- QC Department programme for flow:2 POs, milestones M0..M6.
+- Hard constraint: no old-PO (legacy, no `flow` key) data lost or rewritten.
+- Owner: Afnan.
+- Work is delegated to subagents; main session plans, briefs, reviews.
+- Merge to main when tests are clean.
+
+## Decisions
+- Tolerance: 2% of PO total; exact (no tolerance) under 40 units.
+- Arfat excluded from the QC department.
+- Access: afnan/ammar/mustafa all; faizan = receive; haris = disposition + view-only Live POs.
+- Over-receiving allowed for flow:2 (warning, not block).
+- D1-D19 defaults approved by owner.
+- D1-D19 design docs were at /tmp/claude-0/s/603512507986/scratchpad/qcdesign2/ and qcsim/ — may be gone (scratchpad can be cleared).
+
+## Files touched
+- js/qc-live.js (M1 live sync; verified exists).
+- CLAUDE.md (Session memory rules section added, 921961b).
+- NOTES.md (this file).
+- Earlier QC work (see git log): QC writers (M0), data check (M0.5), carton PDF (M0.7), QC Department phases 0-5.
+
+## Gotchas
+- Rules publish order: Phases 0-1 rules (md5 771fdfa1253cac0e96b1a12a828d95df) BEFORE code; Phase 5 file (md5 ffb828633424bbd9a270a792f1badecd, 3653 lines) only after code is live a few days. Owner has NOT confirmed either published.
+- 15 known failing tests on main from other sessions:
+  - master-accounts-couriers-screens x2
+  - shopify-ignore
+  - theboard
+  - ph-integration
+  - ph-jobcopy
+  - ph-mod-admin / calendar / cutting / monitor / queue / reports (trailing-CSS checks)
+  - piece-profile
+  - qc-dept-retire (raees nav)
+  - patterns (startApp wrap)
+- Never modify legacy golden tests/fixtures.
+- sw.js CACHE_VERSION collides on every merge; bump past both sides.
+- Only .claude/worktrees is ever untracked; it is not committed.
+- Integration worktree path: /tmp/claude-0/s/603512507986/scratchpad/integ.
+- Nothing yet run on real Firestore or a phone.
+
+## Done
+- QC Department phases 0-1: 756c65a; phase 2: 8a73790 (merge 7ebdcf9); phase 3: 8dba28e (merge 9af1fb9); phase 4: 5ee739c (merge 8235d43); phase 5: 207b9cb (merge 16a17ab).
+- Over-receiving for flow:2: 444160b.
+- M0 safe QC writers: a1a559f, merged 6c9fa25 (v431).
+- M0.5 read-only data check: 1a95be7, merged a3836c9 (v434).
+- M0.7 carton PDF: 29b911e, merged 656059d (v435).
+- M1 live sync: 4bce980, merged 765b481 (v436), js/qc-live.js.
+- CLAUDE.md session memory rules: 921961b.
+
+## Next
+- M2: equal rights Haris/Faizan (small rules change; publish rules BEFORE code).
+- M3: po_qc_entries + verified stamps + voids; tighten stock_transfers/bstock_* rules.
+- M4: Rework tab + partial work UI + carton tools.
+- M5: reports, bells, Excel.
+- M6: health checks, cleanup.
