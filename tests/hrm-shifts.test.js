@@ -158,6 +158,18 @@ module.exports=async function(){
   s.eq('the cutoff text for Cleaning is 9:30',x.F._attLateCutoffFor(EMP('a','A',{department:'cleaning '}),MON),'09:30');
   s.ok('Cleaning leaves at 6:00 pm: 17:59 is early, 18:00 is not',(()=>{const f=(t)=>SH.hshiftDayFacts(EMP('a','A',{department:'Cleaning'}),MON,[{time:'09:00',type:'in'},{time:t,type:'out'}],POLON,'2026-12-20');return f('17:59').early===true&&f('18:00').early===false;})());
   s.ok('Cleaning template validates',SH.hshiftValidateTemplates(JSON.parse(JSON.stringify(D.templates))).ok&&!!D.templates.cleaning);
+  // ── 18 Dec 2026 (Ammar): Sunday is off, so an arrival on a Sunday is never late (the same exemption a public holiday already has) ──
+  s.section('a Sunday arrival is never late (Mon-Sat work week); the other days still are');
+  {
+    const lateOn=(day,time,dept,pol)=>mkApp({policies:pol||POLON}).F._isLatePunch({time},EMP('a','A',{department:dept||'Cutting'}),day);
+    s.ok('switch ON: Sunday 6 Dec at 12:00 is not late, Monday 7 Dec at 12:00 is',lateOn(SUN,'12:00')===false&&lateOn(MON,'12:00')===true);
+    s.ok('switch ON, every department: a Sunday arrival at 23:00 is never late',['Cutting','Quality Check','Fulfilment','Store Room','Office','Cleaning'].every(d=>lateOn(SUN,'23:00',d)===false));
+    s.ok('switch OFF (the old rule for the week): Sunday is not late either, Saturday still is',lateOn(SUN,'12:00',null,POLICY)===false&&lateOn(SAT,'12:00',null,POLICY)===true);
+    s.eq('the cutoff for a Sunday is null (nobody can be late), Saturday is 9:30',SH.hshiftLateCutoff(EMP('a','A',{department:'Cutting'}),SUN,POLON)+':'+SH.hshiftLateCutoff(EMP('a','A',{department:'Cutting'}),SAT,POLON),'null:09:30');
+    s.eq('the main app reads it too: _attLateCutoffFor on a Sunday is null',mkApp({policies:POLON}).F._attLateCutoffFor(EMP('a','A',{department:'Cutting'}),SUN),null);
+    s.ok('a template that makes Sunday a work day (workDays has 0) keeps Sunday late',(()=>{const pol=Object.assign({},POLON,{shiftTemplates:{cutting:{workDays:[0,1,2,3,4,5,6]}}});return SH.hshiftLateCutoff(EMP('a','A',{department:'Cutting'}),SUN,pol)==='09:30';})());
+    s.ok('the exemption does not touch other rules: a Sunday punch is still a present day and overtime still counts it',(()=>{const f=SH.hshiftComputeOt(EMP('a','A',{department:'Cutting'}),SUN,[{time:'12:00',type:'in'},{time:'15:00',type:'out'}],Object.assign({},POLON,{overtimeActive:true,overtimeFrom:'2026-12-01'}));return f.kind==='sunday'&&f.minutes===180;})());
+  }
   s.ok('Store Room: 10:30 on time, 10:31 late',late('Store Room','10:30')===false&&late('Store Room','10:31')===true);
   s.ok('Office (Customer Support): 9:30 on time, 9:31 late',late('Customer Support','09:30')===false&&late('Customer Support','09:31')===true);
   s.ok('Office (E-Commerce): 9:30 on time, 9:31 late',late('E-Commerce','09:30')===false&&late('E-Commerce','09:31')===true);
@@ -223,6 +235,7 @@ module.exports=async function(){
   let diffs=0,n1=0;const firstDiff=[];
   for(let i=0;i<4000;i++){
     const pol=polVariants(),emp=empVariants(),day=pick(rnd,dayList.concat(['',undefined]));
+    if(day&&new Date(day+'T00:00:00').getDay()===0)continue;   // 18 Dec 2026 (Ammar): a Sunday arrival is never late, so the old rule no longer applies on a Sunday (own section below)
     A1.F.hrmPolicies=pol;A2.F.hrmPolicies=pol;
     const times=['00:00','08:59','09:00','09:30','09:31','10:00','10:30','10:31','11:30','23:59',hhmm(Math.floor(rnd()*1440))];
     const oc=A1.F._old_attLateCutoffFor(emp);
@@ -243,9 +256,8 @@ module.exports=async function(){
     '2026-12-01':dayOf({101:'08:50',102:'09:31',103:'10:05',104:'11:00'}),
     '2026-12-02':dayOf({101:'09:31',102:'09:45',103:'09:00'}),
     '2026-12-03':dayOf({101:'09:59',102:'10:10',104:'10:31'}),
-    '2026-12-04':dayOf({101:'09:20',102:'09:29'}),
+    '2026-12-04':dayOf({101:'09:20',102:'09:29',104:'12:00'}),   // (18 Dec 2026: Employee D's noon arrival moved here from the Sunday the 6th, a Sunday is no longer judged late)
     '2026-12-05':dayOf({101:'10:00',103:'10:31'}),
-    '2026-12-06':dayOf({101:'12:00'}),
     '2026-12-07':dayOf({101:'09:35',102:'09:36',103:'09:37',104:'09:38'})
   };
   const EMPS=()=>[

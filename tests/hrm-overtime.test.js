@@ -36,7 +36,8 @@ const MUSTAFA={uid:'u3',name:'Manager One',u:'mustafa',role:'manager',email:'mus
 const ARFAT={uid:'u4',name:'Manager Two',u:'arfat',role:'manager',email:'arfat@groovy.op'};
 const POLICY={workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3,payrollStartDate:'2026-12-01'};
 const ON=Object.assign({},POLICY,{shiftTemplatesActive:true});
-const OT=Object.assign({},ON,{overtimeActive:true,overtimeFrom:'2026-12-01'});
+// 18 Dec 2026: the daily cap is now enforced. OT here has it out of the way (720) so the older tests keep testing what they test; OTC (below) has the 180 cap and its own section
+const OT=Object.assign({},ON,{overtimeActive:true,overtimeFrom:'2026-12-01',otDailyCapMinutes:720});
 const EMP=(id,name,extra)=>Object.assign({_id:id,id,name,username:id,designation:'Tester',department:'Cutting',paygrade:'P1',basicSalary:26000,
   status:'active',k40UserId:'',payCycle:'fortnightly',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,joinDate:'2025-01-01'},extra||{});
 const PERIOD={cycle:'fortnightly',periodStart:'2026-12-01',periodEnd:'2026-12-15',month:'2026-12',label:'1–15 Dec 2026'};
@@ -129,7 +130,29 @@ module.exports=async function(){
   s.ok('11:00 pm = 240 minutes: none counts by itself (not even the first 180), all 240 are pending, it needs approval',big.minutes===240&&big.autoMinutes===0&&big.pendingMinutes===240&&big.needsApproval,J(big));
   s.eq('exactly at the old cap (10:00 pm = 180): all 180 are pending, none auto',ot(cut,MON,IO('09:00','22:00')).pendingMinutes+':'+ot(cut,MON,IO('09:00','22:00')).autoMinutes,'180:0');
   const C0=SH.hshiftPolicy(Object.assign({},OT,{otDailyCapMinutes:0}));
-  s.ok('a cap of 0: everything waits',ot(cut,MON,IO('09:00','20:00'),C0).autoMinutes===0&&ot(cut,MON,IO('09:00','20:00'),C0).pendingMinutes===60);
+  s.ok('a cap of 0 (changed 18 Dec 2026, the cap is enforced): nothing counts at all',ot(cut,MON,IO('09:00','20:00'),C0).minutes===0&&ot(cut,MON,IO('09:00','20:00'),C0).pendingMinutes===0&&ot(cut,MON,IO('09:00','20:00'),C0).reason==='none');
+  // ── 18 Dec 2026 (Ammar): the 3-hour daily cap is ENFORCED ──
+  s.section('the daily cap (otDailyCapMinutes, default 180) is enforced: a day never counts or pays above it');
+  const OTC=SH.hshiftPolicy(Object.assign({},OT,{otDailyCapMinutes:180}));
+  const wk300=ot(cut,MON,IO('09:00','24:00'),OTC);
+  s.ok('a weekday that computes 300 counts 180 (and needs approval for those 180)',ot(cut,MON,IO('09:00','23:59'),OTC).minutes===180&&ot(cut,MON,IO('09:00','23:59'),OTC).pendingMinutes===180,J(wk300));
+  s.eq('exactly 180 is untouched, 165 is untouched',ot(cut,MON,IO('09:00','22:00'),OTC).minutes+':'+ot(cut,MON,IO('09:00','21:45'),OTC).minutes,'180:165');
+  s.eq('one block over (10:15 pm = 195) is held at 180',ot(cut,MON,IO('09:00','22:15'),OTC).minutes,180);
+  s.eq('a Sunday of 4 hours (240) counts 180',ot(cut,SUN,IO('09:00','13:00'),OTC).minutes,180);
+  s.eq('afterThreshold counts from minute 31 and is capped too: 11 pm = 210 -> 180',ot(cut,MON,IO('09:00','23:00'),SH.hshiftPolicy(Object.assign({},OT,{otDailyCapMinutes:180,otCountFrom:'afterThreshold'}))).minutes,180);
+  s.eq('a smaller cap (120) holds a 4-hour day at 120',ot(cut,MON,IO('09:00','23:00'),SH.hshiftPolicy(Object.assign({},OT,{otDailyCapMinutes:120}))).minutes,120);
+  s.eq('the shipped default policy (no otDailyCapMinutes written) caps at 180',ot(cut,MON,IO('09:00','23:00'),SH.hshiftPolicy(Object.assign({},ON,{overtimeActive:true,overtimeFrom:'2026-12-01'}))).minutes,180);
+  {
+    const d300=[OD('2026-12-02',300,0,'weekday',540)];
+    const sm=SH.hshiftOtSummary(cut,d300,ALLOK(cut,d300),OTC);
+    s.ok('a stored tally day of 300 approved for all 300 pays 180 minutes, never more (approved minutes cannot pay above the cap)',sm.minutes===180&&sm.days[0].computed===180&&sm.days[0].paid===180&&sm.days[0].status==='approved',J(sm));
+    const ap={['c|2026-12-02']:{status:'approved',approvedMinutes:240}};
+    s.eq('a stored approval of 240 on that day pays 180',SH.hshiftOtSummary(cut,d300,ap,OTC).minutes,180);
+    s.eq('with no approval, 300 stored shows 180 pending, pays nothing',SH.hshiftOtSummary(cut,d300,{},OTC).pendingMinutes+':'+SH.hshiftOtSummary(cut,d300,{},OTC).pay,'180:0');
+    s.eq('180 minutes pays exactly what 300 pays (cap): same rupees',SH.hshiftOtSummary(cut,[OD('2026-12-02',180)],ALLOK(cut,[OD('2026-12-02',180)]),OTC).pay,sm.pay);
+    s.eq('the same stored 300 under the 720 policy pays 300 minutes (the cap is the policy value, not a constant)',SH.hshiftOtSummary(cut,d300,ALLOK(cut,d300),pol).minutes,300);
+  }
+
   s.eq('Office ends 5:00 pm: out at 5:31 pm is 30 minutes',ot(off,MON,IO('09:00','17:31')).minutes,30);
   s.eq('Office: out at 5:30 pm is nothing',ot(off,MON,IO('09:00','17:30')).minutes,0);
   s.eq('Quality Check ends 7:00 pm like Cutting',ot(EMP('q','Q',{department:'Quality Check'}),MON,IO('10:00','20:00')).minutes,60);

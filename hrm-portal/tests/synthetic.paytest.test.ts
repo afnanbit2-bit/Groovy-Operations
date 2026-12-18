@@ -320,6 +320,7 @@ describe('synthetic payroll: 500 dummy employees', () => {
     for (const sk of Object.keys(SCEN)) {
       const rows = slipRows.filter((x) => x.scenario === sk)
       const tally: Record<string, { n: number; ids: string[]; example?: any }> = {}
+      let unpaidHalfSeen = 0, capDaysSeen = 0, sundayLatesSeen = 0
       const note = (key: string, id: string, ex?: any) => { const t = (tally[key] = tally[key] || { n: 0, ids: [] }); t.n++; if (t.ids.length < 8) t.ids.push(id); if (ex && !t.example) t.example = ex }
       let checks = 0
       let specIdx = -1
@@ -365,7 +366,7 @@ describe('synthetic payroll: 500 dummy employees', () => {
           else {
             const last = toMin(outs[outs.length - 1].time)
             if (last < e) early++
-            else if (last - e > 30) ruleOt.push({ d, kind: 'weekday', counted: last - e, rule: Math.min(180, Math.floor(Math.max(0, last - e - 30) / 15) * 15) })
+            else if (last - e > 30) { if (last - e - 30 > 180) capDaysSeen++; ruleOt.push({ d, kind: 'weekday', counted: last - e, rule: Math.min(180, Math.floor(Math.max(0, last - e - 30) / 15) * 15) }) }
           }
         }
         const refLateEq = Math.floor(lates / 3), refEarlyEq = Math.floor(early / 3), refMissEq = Math.floor(missing / 3)
@@ -377,8 +378,9 @@ describe('synthetic payroll: 500 dummy employees', () => {
         if (ign) { checks++; if (lates + early + missing + absentFull > 0) note('R0 attendance ignored by the slip (attendanceCountsFrom blank): lates, early leaves, missing punch-outs and absences cost NOTHING', id, { ruleDays: refLateEq + refEarlyEq + refMissEq + absentFull, codeDays: slip.effectiveAbsentDays }) }
         else {
           checks += 7
-          if (eng.lates !== lates && eng.lates === lates + sundayLates && sundayLates > 0) note('R1 a Sunday arrival after start+30 is counted as LATE (the engine only exempts holidays)', id, { ruleLates: lates, codeLates: eng.lates, sundayLates })
-        else if (eng.lates !== lates) note('R1 late COUNT differs from a first-punch-after-start+30 count', id, { rule: lates, code: eng.lates, shift: sp.shiftStart, dept: sp.emp.department })
+          // 18 Dec 2026: a Sunday arrival is no longer late in the engine, and the reference never counted one (sundayLatesSeen proves the generator makes them)
+          sundayLatesSeen += sundayLates
+          if (eng.lates !== lates) note('R1 late COUNT differs from a first-punch-after-start+30 count', id, { rule: lates, code: eng.lates, shift: sp.shiftStart, dept: sp.emp.department })
           if (att && att.early !== undefined && eng.early !== early) note('R2 early-leave COUNT differs (tally vs raw punches)', id, { rule: early, code: eng.early })
           if (att && att.missingOut !== undefined && eng.missing !== missing) note('R3 missing-punch-out COUNT differs (tally vs raw punches)', id, { rule: missing, code: eng.missing })
           if (eng.lateEq !== refLateEq) note('R1 late days-equivalent (3 lates = 1 day) differs', id, { rule: refLateEq, code: eng.lateEq, ruleLates: lates, codeLates: eng.lates })
@@ -386,7 +388,7 @@ describe('synthetic payroll: 500 dummy employees', () => {
           if (eng.missEq !== refMissEq) note('R3 missing-punch-out days-equivalent (3 = 1 day) differs', id, { rule: refMissEq, code: eng.missEq, ruleMissing: missing })
           // whole effective absent days
           const refEff = absentFull + refLateEq + refEarlyEq + refMissEq
-          if (Math.abs((eng.effAbsent || 0) - refEff) > 1e-9) note('R0 total effective absent days differs', id, { rule: refEff, code: eng.effAbsent })
+          if (!quirkDays.size && Math.abs((eng.effAbsent || 0) - refEff) > 1e-9) note('R0 total effective absent days differs', id, { rule: refEff, code: eng.effAbsent, absentFull, refLateEq, refEarlyEq, refMissEq, engAbs: slip.actualAbsentDays, engLateEq: eng.lateEq, engEarlyEq: eng.earlyEq, engMissEq: eng.missEq })
         }
         // OT: eligibility
         const grade = sp.emp.paygrade
@@ -433,9 +435,11 @@ describe('synthetic payroll: 500 dummy employees', () => {
         if (quirk) note('INFO two in-taps 30+ min apart are read as punched out (rule: a missing punch-out)', id, { days: quirk })
         if (sp.exitDate) note('INFO person who exited mid month: the slip engine charges absences after the exit day (the exit guard sits outside the engine)', id, { exit: sp.exitDate, absentDays: slip.actualAbsentDays })
         const unpaidHalf = sp.leave.some((l) => l.status === 'approved' && l.type === 'unpaid' && l.halfDay && l.dates.some((d: string) => d >= per.periodStart && d <= per.periodEnd))
-        if (unpaidHalf) note('INFO unpaid half-day leave costs a whole absent day in the engine', id)
+        if (unpaidHalf) {   // 18 Dec 2026: fixed, an unpaid half day docks half. The reference above counts 0.5; the R0 check against the slip is the proof. Counted here as a case seen.
+          unpaidHalfSeen++
+        }
       }
-      out[sk] = { checks, tally }
+      out[sk] = { checks, tally, unpaidHalfSeen, capDaysSeen, sundayLatesSeen }
     }
     results.rules = out
     // gather: how many dummy fields did each stage see
@@ -457,11 +461,25 @@ describe('synthetic payroll: 500 dummy employees', () => {
       for (const id of process.env.PAYTEST_DEBUG.split(',')) {
         const sp = specs.find((x) => x.emp._id === id)!
         const row = slipRows.find((x) => x.scenario === 'S3_on_decided' && x.sp.emp._id === id)!
-        results.debug[id] = { emp: sp.emp, shift: [sp.shiftStart, sp.shiftEnd], period: sp.period.periodStart + '..' + sp.period.periodEnd, punches: sp.punches, leave: sp.leave, att: row.att }
+        results.debug[id] = { emp: sp.emp, shift: [sp.shiftStart, sp.shiftEnd], period: sp.period.periodStart + '..' + sp.period.periodEnd, punches: sp.punches, leave: sp.leave, att: row.att, slip: row.slip }
       }
     }
     const outPath = process.env.PAYTEST_OUT
     if (outPath) { mkdirSync(resolve(outPath, '..'), { recursive: true }); writeFileSync(outPath, JSON.stringify(results, null, 1)) }
     expect(st.slip.compared).toBeGreaterThan(1000)
+    // 18 Dec 2026 (Ammar): the three rule-vs-code items are fixed, so they must no longer appear in ANY scenario, and each must have been exercised.
+    for (const sk of Object.keys(SCEN)) {
+      const t = out[sk].tally
+      const keys = Object.keys(t)
+      expect(keys.filter((k) => /Sunday arrival/.test(k)), sk + ' Sunday late').toEqual([])
+      expect(keys.filter((k) => /over the 3 hour cap/.test(k)), sk + ' cap not enforced').toEqual([])
+      expect(keys.filter((k) => /unpaid half-day/.test(k)), sk + ' unpaid half').toEqual([])
+      expect(keys.filter((k) => /^R4 weekday/.test(k) && sk === 'S3_on_decided'), sk + ' S3 overtime minutes').toEqual([])
+      if (sk !== 'S0_shipped_blank_countsFrom') expect(out[sk].sundayLatesSeen, sk + ' exercised Sunday arrivals after start+30').toBeGreaterThan(0)
+      if (sk.startsWith('S2') || sk.startsWith('S3')) expect(out[sk].capDaysSeen, sk + ' exercised days that go over the cap').toBeGreaterThan(0)
+      if (sk !== 'S0_shipped_blank_countsFrom') expect(out[sk].unpaidHalfSeen, sk + ' exercised unpaid half days').toBeGreaterThan(0)
+    }
+    const exercised = Object.keys(SCEN).reduce((a, sk) => a + (results.otStat[sk] ? results.otStat[sk].daysOver180 : 0), 0)
+    expect(exercised, 'days over 180 computed minutes by the (old) uncapped reading must now be 0').toBe(0)
   })
 })

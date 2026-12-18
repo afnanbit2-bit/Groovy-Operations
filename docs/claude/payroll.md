@@ -477,3 +477,12 @@ Branch `claude/payroll-phase-e` (from the Phase D branch; Phase D fix rounds 1 a
 **Owner actions.** (1) Republish `firestore.rules` from the repo file (md5 above), ONCE for D and E together (Phase D's rules, md5 `a722...`, may or may not have been published already: only the Console's rules history says; this file contains both). (2) Read the live `payrollStartDate` before the first payment. (3) Confirm the pay-basis default (E1, the plan quantity) and the open decision in limit 1. (4) Enter the rates (Payroll > Policy Engine > Piece rates) and each master's name on the employee form before saving a piece payslip.
 
 **MERGED to main (11 Dec 2026, with Afnan's approval):** denim-stage5 was merged into main after main had moved (a gatepass change at v374); `CACHE_VERSION` v375, past both sides. Whether Netlify built it and whether the Console holds the new `project_denim_settings` rules are not verified.
+
+## Payroll rule changes (Ammar, 18 Dec 2026; branch `claude/project-thread-jz73bd`)
+
+Full record: root `DECISIONS.md` section AA. Both engines (`js/*.js` and the portal port `hrm-portal/src/logic`) changed identically; nothing stored is migrated (saved slips never recompute).
+- **3-hour daily overtime cap is enforced** (`otDailyCapMinutes`, default 180): `hshiftComputeOt` holds every day (weekday, Sunday, holiday) at the cap after rounding; `hshiftOtSummary` clamps each tally day, so an approval never pays above the cap (an approver still cannot approve above what the day computes). Cap 0 = nothing counts; 720 = the card maximum = effectively off.
+- **Sunday arrivals are never late**: `hshiftLateCutoff` returns null on a holiday or on a day that is not a work day of the shift (default week: Sunday). Sunday work still counts as overtime (first to last punch, needs approval, capped).
+- **Overtime hourly rate unchanged**: basic / working days / paid hours (shift minus lunch).
+- **Unpaid half-day leave docks half a day**: `absent` gains 0.5 (was 1) in `_computeAttendanceRange`, `getMyMonthSummary` (js/hrm.js) and `computeRange`; chips, entry words and the payslip leave note say "half day". Full unpaid days and `day_unpaid` corrections are unchanged. A paid half day still leaves 0.5 absent, as before.
+- Tests: `tests/hrm-overtime|hrm-shifts|hrm-leave|hrm-holidays.test.js`, golden `tests/fixtures/hrm-corr-golden.json` (one case, Employee A: Sunday late and two capped overtime days), `hrm-portal/tests/rules18dec.test.ts`, `synthetic.paytest.test.ts` (S3 now has 0 rule-vs-code differences).
