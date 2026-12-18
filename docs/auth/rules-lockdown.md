@@ -31,7 +31,7 @@ Matrix check after the change (`tests/rules-matrix.js`): worker-writable collect
 
 ## Behaviour changes to know before publishing (verified in the emulator unless marked)
 
-- Publish order: deploy the client (sw.js v452, `_hrmLoadMyNotifs` in `js/hrm.js`) FIRST, then publish `firestore.rules`. The new bell queries are allowed by the old rules; the old unfiltered bell read is refused by the new ones.
+- Publish order: deploy the client (sw.js v457, `_hrmLoadMyNotifs` in `js/hrm.js`) FIRST, then publish `firestore.rules`. The new bell queries are allowed by the old rules; the old unfiltered bell read is refused by the new ones.
 - Self-registered sign-up accounts (any role) lose every write on the 25 collections, and lose `pos`. A sign-up with role `packing` or `store` is NOT treated as Faizan / Raees (rules read no role claim); `store_items` already behaved this way.
 - Raees and Umair can no longer create or update a `pos` document (no code path does; `tests/rules-emulator-poflow.js` and `-ph.js` expectations updated, flagged as a deliberate change).
 - Unverified: a fingerprint (passkey) sign-in may produce a token with no email claim (`docs/claude/rules-and-credentials.md`, "Open: a fingerprint ..."). If so, a floor worker signed in by fingerprint would now be refused on `pos`/`bundles` (and the owner-only rules already refuse such a token). Check one real fingerprint session (`await auth.currentUser.getIdTokenResult()`, claims.email) before publishing.
