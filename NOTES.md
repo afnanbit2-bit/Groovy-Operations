@@ -248,3 +248,18 @@
 ### Next
 - Afnan reviews the PR (HRM code). Nothing to set on Netlify for this change.
 
+
+## Passkeys on ops.groovypakistan.com (Related Origin Requests)
+### Goal
+- Old passkeys (rpId groovyoperations.netlify.app) work from https://ops.groovypakistan.com; rpId fixed to old host for both.
+### Decisions
+- originInfo: SITE_HOST + RELATED_ORIGIN_HOSTS -> {origin: real origin, rpId: SITE_HOST}. Previews/localhost/Host-env hosts keep rpId = own host (no ROR there). Verification stays exact-string.
+- .well-known/webauthn lists only the NEW origin (the rpId host's own origin needs no entry).
+### Files touched
+- netlify/functions/passkey.js, .well-known/webauthn (new), netlify.toml (headers only, no redirects), tests/passkey.test.js, sw.js (v450), docs/claude/login-and-phone.md.
+### Gotchas
+- Keep RELATED_ORIGIN_HOSTS and .well-known/webauthn identical. The old host must stay up (it IS the rpId).
+- Netlify serves real files before the /* catch-all (not forced); dot-dir .well-known is published (publish = ".").
+- js/auth.js app-lock get() (~l.1701) has no rpId -> defaults to page host; localStorage is per-origin so new host has no lock record anyway.
+### Next
+- After deploy: curl -i https://groovyoperations.netlify.app/.well-known/webauthn (expect application/json); test fingerprint sign-in on the new host (Chrome 128+/Safari 18+).

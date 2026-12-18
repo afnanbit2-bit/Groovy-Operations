@@ -39,6 +39,12 @@ const CHALLENGE_TTL_MS = 2 * 60 * 1000;
 // is bound to the host it was made on, so previews are allowed as origins
 // (each with its own rpId) — they simply get their own passkeys.
 const SITE_HOST = "groovyoperations.netlify.app";
+// WebAuthn Related Origin Requests: these hosts share the passkeys made on
+// SITE_HOST. The rpId is FIXED to SITE_HOST for all of them (the browser
+// accepts it because SITE_HOST/.well-known/webauthn lists the others — the
+// file at the repo root; keep the two lists identical). The origin stays the
+// page's real origin, so clientData.origin is still checked exactly.
+const RELATED_ORIGIN_HOSTS = ["ops.groovypakistan.com"];
 
 function getAdmin() {
   if (!admin.apps.length) {
@@ -76,7 +82,10 @@ function originInfo(origin, reqHost, env) {
   const h = u.hostname.toLowerCase();
   const e = env || {};
   const own = [String(reqHost || "").toLowerCase(), _hostOf(e.URL), _hostOf(e.DEPLOY_PRIME_URL), _hostOf(e.DEPLOY_URL)].filter(Boolean);
-  if (h === SITE_HOST || /^[a-z0-9-]+--groovyoperations\.netlify\.app$/.test(h) || own.includes(h)) {
+  if (h === SITE_HOST || RELATED_ORIGIN_HOSTS.includes(h)) {
+    return { origin: "https://" + h, rpId: SITE_HOST };
+  }
+  if (/^[a-z0-9-]+--groovyoperations\.netlify\.app$/.test(h) || own.includes(h)) {
     return { origin: "https://" + h, rpId: h };
   }
   return null;
@@ -279,4 +288,4 @@ exports.handler = async function (event) {
   }
 };
 
-exports._test = { originInfo, parseAuthData, checkCeremony, verifySignature, b64u, fromB64u, sha256, SITE_HOST };
+exports._test = { originInfo, parseAuthData, checkCeremony, verifySignature, b64u, fromB64u, sha256, SITE_HOST, RELATED_ORIGIN_HOSTS };
