@@ -48,6 +48,7 @@ const QA={uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op',u:'claude'
   const ANN=fs.readFileSync(path.join(REPO,'hrm-portal/rules/announcements.rules.txt'),'utf8');
   const RECRUIT=fs.readFileSync(path.join(REPO,'hrm-portal/rules/recruitment.rules.txt'),'utf8');
   const USERACC=fs.readFileSync(path.join(REPO,'hrm-portal/rules/user_accounts.rules.txt'),'utf8');
+  const SHIFTREQ=fs.readFileSync(path.join(REPO,'hrm-portal/rules/shift_requests.rules.txt'),'utf8');
   const env=await initializeTestEnvironment({projectId:process.env.EMU_PROJECT||'demo-portal',firestore:Object.assign({rules:BASE},hostOpt())});
   const as=w=>w==='anon'?env.unauthenticatedContext().firestore():env.authenticatedContext(w.uid,Object.assign({email:w.email},w.claims)).firestore();
   const seed=(p,data)=>env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),...p.split('/')),data);});
@@ -681,6 +682,118 @@ const QA={uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op',u:'claude'
     await assertFails(upd(MGR_P4,'payroll_runs/r1',{status:'x'}));
   });
 
+  // =================================================================== shift_requests (proposed, Shift Requests screen)
+  // An approver (afnan, ammar, mustafa) creates a request for a person and answers it; Arfat only reads; the person reads their own; QA reads.
+  const NOW=()=>Date.now();
+  const SQ=(o)=>Object.assign({employeeId:'e1',employeeName:'Employee A',department:'Stitching',shift:'office',fromDate:'2026-12-21',toDate:'2026-12-23',reason:'Covering the delivery desk.',
+    status:'waiting',requestedBy:'mustafa',requestedByName:'Mustafa',createdAt:NOW(),decidedBy:'',decidedByName:'',decidedAt:0,decisionNote:''},o||{});
+  const sqBy=w=>({requestedBy:w.u,requestedByName:w.u});
+  const sqPut=(w,data,id)=>setDoc(doc(as(w),'shift_requests',id||'s1'),data);
+  const sqDecide=(w,to,extra,id)=>updateDoc(doc(as(w),'shift_requests',id||'s1'),Object.assign({status:to,decidedBy:w.u||'anon',decidedByName:w.u||'anon',decidedAt:NOW(),decisionNote:''},extra||{}));
+
+  for(const [w,label] of [[AFNAN,'owner afnan'],[AMMAR,'owner ammar'],[MGR_P4,'Mustafa']]){
+    await t('shift_requests: '+label+' can create a well-formed request, read it back, list the collection and answer it',async()=>{
+      await reset();
+      await assertSucceeds(sqPut(w,SQ(sqBy(w))));
+      await assertSucceeds(getDoc(doc(as(w),'shift_requests','s1')));
+      await assertSucceeds(getDocs(collection(as(w),'shift_requests')));
+      await assertSucceeds(sqDecide(w,'approved',{decisionNote:'Fine for those days.'}));
+    });
+    await t('shift_requests: '+label+' can reject, and can cancel a waiting one',async()=>{
+      await reset();await seed('shift_requests/s1',SQ());await seed('shift_requests/s2',SQ());
+      await assertSucceeds(sqDecide(w,'rejected',{},'s1'));
+      await assertSucceeds(sqDecide(w,'cancelled',{},'s2'));
+    });
+  }
+  await t('shift_requests: Arfat (a manager) reads and lists but cannot create, answer or delete',async()=>{
+    await reset();await seed('shift_requests/s1',SQ());
+    await assertSucceeds(getDoc(doc(as(MGR_P3),'shift_requests','s1')));
+    await assertSucceeds(getDocs(collection(as(MGR_P3),'shift_requests')));
+    await assertFails(sqPut(MGR_P3,SQ(sqBy(MGR_P3)),'s2'));
+    await assertFails(sqDecide(MGR_P3,'approved'));
+    await assertFails(deleteDoc(doc(as(MGR_P3),'shift_requests','s1')));
+  });
+  for(const [w,label] of [[WORKER,'a worker'],[UNAPPROVED,'an unapproved sign-in (no claims)'],['anon','an anonymous caller']]){
+    await t('shift_requests: '+label+' cannot create, answer or list the collection',async()=>{
+      await reset();await seed('shift_requests/s1',SQ({employeeId:'someone-else'}));
+      await assertFails(sqPut(w,SQ(w==='anon'?{}:sqBy(w)),'s2'));
+      await assertFails(sqDecide(w,'approved'));
+      await assertFails(getDocs(collection(as(w),'shift_requests')));
+      await assertFails(getDoc(doc(as(w),'shift_requests','s1')));
+    });
+  }
+  await t('shift_requests: a worker reads only their OWN request (empId claim = employeeId), never another person\'s; a worker query must name the person',async()=>{
+    await reset();await seed('shift_requests/mine',SQ({employeeId:'e1'}));await seed('shift_requests/theirs',SQ({employeeId:'e2'}));
+    await assertSucceeds(getDoc(doc(as(WORKER),'shift_requests','mine')));
+    await assertFails(getDoc(doc(as(WORKER),'shift_requests','theirs')));
+    await assertSucceeds(getDocs(query(collection(as(WORKER),'shift_requests'),where('employeeId','==','e1'))));
+    await assertFails(getDocs(query(collection(as(WORKER),'shift_requests'),where('employeeId','==','e2'))));
+    await assertFails(sqDecide(WORKER,'approved','mine'));
+  });
+  await t('shift_requests: QA may read and list but never write',async()=>{
+    await reset();await seed('shift_requests/s1',SQ());
+    await assertSucceeds(getDoc(doc(as(QA),'shift_requests','s1')));
+    await assertSucceeds(getDocs(collection(as(QA),'shift_requests')));
+    await assertFails(sqPut(QA,SQ({requestedBy:'claude'}),'s2'));
+    await assertFails(sqDecide(QA,'approved'));
+    await assertFails(deleteDoc(doc(as(QA),'shift_requests','s1')));
+  });
+  await t('shift_requests: nobody deletes, not even an owner',async()=>{
+    await reset();await seed('shift_requests/s1',SQ());
+    for(const w of [AFNAN,AMMAR,MGR_P4])await assertFails(deleteDoc(doc(as(w),'shift_requests','s1')));
+  });
+  await t('shift_requests: a new request must start waiting with nothing decided',async()=>{
+    await reset();
+    for(const bad of [{status:'approved'},{decidedBy:'afnan'},{decidedAt:5},{decisionNote:'x'},{decidedByName:'x'}])await assertFails(sqPut(AFNAN,SQ(Object.assign(sqBy(AFNAN),bad)),'b1'));
+  });
+  await t('shift_requests: the shape is checked on create (keys, reason length, shift key, days, requestedBy, clock)',async()=>{
+    await reset();
+    const base=sqBy(AFNAN);
+    await assertSucceeds(sqPut(AFNAN,SQ(Object.assign({},base,{reason:'abcde'})),'ok1'));
+    await assertSucceeds(sqPut(AFNAN,SQ(Object.assign({},base,{reason:'x'.repeat(300),fromDate:'2026-12-21',toDate:'2026-12-21',shift:'cleaning'})),'ok2'));
+    const bads=[{reason:'abcd'},{reason:'x'.repeat(301)},{reason:7},{shift:'night'},{shift:''},{shift:'Office'},{fromDate:'21-12-2026'},{toDate:'2026-12-20'},{fromDate:'x'},{employeeId:''},{employeeId:'x'.repeat(65)},
+      {employeeName:''},{department:'x'.repeat(61)},{requestedBy:'mustafa'},{requestedByName:'x'.repeat(61)},{createdAt:1000},{createdAt:'now'},{extra:1}];
+    for(const b of bads)await assertFails(sqPut(AFNAN,Object.assign(SQ(base),b),'bad'));
+    const missing=SQ(base);delete missing.decisionNote;await assertFails(sqPut(AFNAN,missing,'bad'));
+  });
+  await t('shift_requests: a waiting request can only move to approved, rejected or cancelled, and answered ones are final (except an approval can be cancelled)',async()=>{
+    await reset();
+    await seed('shift_requests/w',SQ());await seed('shift_requests/a',SQ({status:'approved',decidedBy:'afnan',decidedByName:'Afnan',decidedAt:1}));
+    await seed('shift_requests/r',SQ({status:'rejected',decidedBy:'afnan',decidedByName:'Afnan',decidedAt:1}));await seed('shift_requests/c',SQ({status:'cancelled',decidedBy:'afnan',decidedByName:'Afnan',decidedAt:1}));
+    await assertFails(sqDecide(AFNAN,'waiting',{},'w'));
+    await assertFails(sqDecide(AFNAN,'bogus',{},'w'));
+    await assertFails(sqDecide(AFNAN,'rejected',{},'a'));     // an approval is not turned into a rejection, only cancelled
+    await assertFails(sqDecide(AFNAN,'approved',{},'r'));
+    await assertFails(sqDecide(AFNAN,'approved',{},'c'));
+    await assertFails(sqDecide(AFNAN,'waiting',{},'a'));
+    await assertSucceeds(sqDecide(AFNAN,'cancelled',{},'a'));
+  });
+  await t('shift_requests: a decision is signed in the approver\'s own name, on the server clock, with a note of at most 200 characters',async()=>{
+    await reset();await seed('shift_requests/s1',SQ());
+    await assertFails(sqDecide(AFNAN,'approved',{decidedBy:'ammar'}));
+    await assertFails(sqDecide(AFNAN,'approved',{decidedAt:1}));
+    await assertFails(sqDecide(AFNAN,'approved',{decidedAt:'now'}));
+    await assertFails(sqDecide(AFNAN,'approved',{decidedByName:'x'.repeat(61)}));
+    await assertFails(sqDecide(AFNAN,'approved',{decisionNote:'x'.repeat(201)}));
+    await assertFails(sqDecide(AFNAN,'approved',{decisionNote:5}));
+    await assertSucceeds(sqDecide(AFNAN,'approved',{decisionNote:'x'.repeat(200)}));
+  });
+  await t('shift_requests: every other field is immutable (person, shift, days, reason, who asked, when)',async()=>{
+    await reset();
+    for(const ch of [{employeeId:'e9'},{employeeName:'Other'},{department:'Cutting'},{shift:'cutting'},{fromDate:'2026-12-01'},{toDate:'2026-12-31'},{reason:'A new reason.'},{requestedBy:'afnan'},{requestedByName:'Z'},{createdAt:NOW()},{extra:1}]){
+      await seed('shift_requests/s1',SQ());
+      await assertFails(sqDecide(AFNAN,'approved',ch));
+    }
+    await seed('shift_requests/s1',SQ());
+    await assertFails(updateDoc(doc(as(AFNAN),'shift_requests','s1'),{reason:'Changed after the fact.'}));
+    await assertFails(updateDoc(doc(as(AFNAN),'shift_requests','s1'),{shift:'cutting'}));
+    await assertFails(setDoc(doc(as(AFNAN),'shift_requests','s1'),SQ({shift:'cutting',requestedBy:'afnan'})));
+  });
+  await t('shift_requests: the rules proposal touches no other collection',async()=>{
+    const names=[...SHIFTREQ.matchAll(/^\s*match\s+\/([a-z_]+)\//gm)].map(m=>m[1]);
+    if(names.join(',')!=='shift_requests')throw new Error('matches: '+names.join(','));
+  });
+
   // ---- QA (claude@groovy.op): reads every collection the portal reads, writes none. The portal itself refuses every write for QA before any
   // network call (hrm-portal/src/data/readOnly.ts); this is the second fence, the rules, against the REAL firestore.rules (the portal blocks are merged in).
   // The portal's collections are read from registry.ts so a new one cannot be forgotten. The check is a DIFFERENTIAL: wherever an owner or Mustafa can
@@ -727,7 +840,7 @@ const QA={uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op',u:'claude'
     await assertSucceeds(rd(AFNAN,'ma_accounts/m1'));
   });
   await t('QA: every proposed rules file starts each read rule with isQaRead()',async()=>{
-    for(const [name,txt] of [['kiosk',KIOSK],['announcements',ANN],['recruitment',RECRUIT],['user_accounts',USERACC]]){
+    for(const [name,txt] of [['kiosk',KIOSK],['announcements',ANN],['recruitment',RECRUIT],['user_accounts',USERACC],['shift_requests',SHIFTREQ]]){
       const reads=txt.split('\n').filter(l=>/^\s*allow\s+(read|get|list)\b/.test(l)||/^\s*allow\s+(get|list|read)\s*,/.test(l));
       if(!reads.length)throw new Error(name+': no read rule found');
       for(const l of reads)if(!/:\s*if\s+isQaRead\(\)\s*\|\|/.test(l))throw new Error(name+': read rule without isQaRead(): '+l.trim());

@@ -1,0 +1,59 @@
+    // =====================================================================================================================
+    // PROPOSED, NOT PUBLISHED. HRM portal: shift_requests (Shift Requests screen).  Do not paste this into firestore.rules without Ammar.
+    //
+    // Paste INSIDE `match /databases/{database}/documents { ... }`, next to the other collection blocks. It uses the helpers that
+    // file already has: signedIn(), isQaRead(), isOM(), userEmail(), phBy(), phIsDayStr() and isHrmExcuser() (afnan, ammar, mustafa by EMAIL).
+    // It needs no other change. It does NOT replace anything in firestore.rules.
+    //
+    // What a document is: an ask that a person works another shift for some days, written by an approver on the person's behalf.
+    //   {employeeId, employeeName, department, shift, fromDate, toDate, reason, status, requestedBy, requestedByName, createdAt,
+    //    decidedBy, decidedByName, decidedAt, decisionNote}
+    //   shift is a template key; fromDate and toDate are inclusive Asia/Karachi days (YYYY-MM-DD).
+    //   Once APPROVED, the attendance and payroll maths use that shift for those days only (js/hrm-shifts.js hshiftRequestFor, hrm-portal/src/logic/shifts.ts requestFor).
+    //
+    // Read:   QA (the repo-wide QA-reads-everything rule), owners and managers (afnan, ammar, mustafa, arfat), and the person themselves
+    //         (the `empId` custom claim equals employeeId; a worker's list query must say where employeeId == their empId).
+    // Create: afnan, ammar or mustafa only, status 'waiting', nothing decided yet, requestedBy is the caller's own login name,
+    //         createdAt within five minutes of the server clock, fixed key list, reason 5 to 300 characters, shift one of the known keys,
+    //         toDate not before fromDate (the portal does not cap the length; a rule cannot do date arithmetic on strings).
+    // Update: afnan, ammar or mustafa only, and ONLY status, decidedBy, decidedByName, decidedAt, decisionNote may change. A waiting request becomes
+    //         approved, rejected or cancelled; an approved one can be cancelled (taking an approval back). Anything already rejected or cancelled is final.
+    //         decidedBy is the caller's own login name and decidedAt is within five minutes of the server clock. Every other field is immutable.
+    // Delete: nobody (a mistaken request is cancelled, never erased: the engines ignore it and the history stays).
+    // Arfat (a manager) can read everything and write nothing. A worker, an unapproved sign-in (no claims) and an anonymous caller write nothing.
+    // Known gap, by design: nothing here stops two approved requests of one person from overlapping; the engines let the one decided last win and
+    // the portal says so (hrm-portal/src/logic/shifts.ts requestIssues).
+    // =====================================================================================================================
+    function srqKeys() {
+      return ['employeeId','employeeName','department','shift','fromDate','toDate','reason','status','requestedBy','requestedByName','createdAt','decidedBy','decidedByName','decidedAt','decisionNote'];
+    }
+    function srqCreateOk(d) {
+      return d.keys().hasOnly(srqKeys()) && d.keys().hasAll(srqKeys())
+        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+        && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 80
+        && d.department is string && d.department.size() <= 60
+        && d.shift in ['cutting','stitching','quality_check','fulfilment','store_room','cleaning','office']
+        && phIsDayStr(d.fromDate) && phIsDayStr(d.toDate) && d.toDate >= d.fromDate
+        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300
+        && d.status == 'waiting'
+        && phBy(d.requestedBy)
+        && d.requestedByName is string && d.requestedByName.size() <= 60
+        && d.createdAt is number && math.abs(d.createdAt - request.time.toMillis()) <= 300000
+        && d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.decisionNote == '';
+    }
+    function srqMoveOk(o, n) {
+      return n.diff(o).affectedKeys().hasOnly(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
+        && ((o.status == 'waiting' && n.status in ['approved','rejected','cancelled'])
+            || (o.status == 'approved' && n.status == 'cancelled'))
+        && phBy(n.decidedBy)
+        && n.decidedByName is string && n.decidedByName.size() <= 60
+        && n.decidedAt is number && math.abs(n.decidedAt - request.time.toMillis()) <= 300000
+        && n.decisionNote is string && n.decisionNote.size() <= 200;
+    }
+    match /shift_requests/{id} {
+      allow read: if isQaRead() || isOM()
+        || (signedIn() && request.auth.token.get('empId', '') != '' && request.auth.token.get('empId', '') == resource.data.employeeId);
+      allow create: if isHrmExcuser() && srqCreateOk(request.resource.data);
+      allow update: if isHrmExcuser() && srqMoveOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
