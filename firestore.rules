@@ -1181,7 +1181,6 @@ service cloud.firestore {
     // these rules. Two active rates for one article and day are refused by the
     // app (it reads the card first); rules cannot query, so a raw write can still
     // make a tie -- the app resolves it (latest createdAt wins) and flags it.
-    function prateUser() { return userEmail().split('@')[0]; }
     function prateCreateOk() {
       let d = request.resource.data;
       return d.keys().hasOnly(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
@@ -1193,7 +1192,7 @@ service cloud.firestore {
         && d.effectiveFrom is string && d.effectiveFrom.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && pbuyDayMs(d.effectiveFrom) > 0
         && pbuyNear(d.createdAt)
-        && d.createdBy == prateUser()
+        && d.createdBy == pbuyUser()
         && d.createdByName is string && d.createdByName.size() <= 60
         && d.note is string && d.note.size() <= 200;
     }
@@ -1204,7 +1203,7 @@ service cloud.firestore {
         && n.diff(resource.data).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedAt'])
         && n.diff(resource.data).affectedKeys().hasAll(['status','voidReason','voidedBy','voidedAt'])
         && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
-        && n.voidedBy == prateUser() && pbuyNear(n.voidedAt);
+        && n.voidedBy == pbuyUser() && pbuyNear(n.voidedAt);
     }
     match /pay_rates/{id} {
       allow read:   if isQaRead() || isOwner() || isMustafa();
@@ -1243,7 +1242,7 @@ service cloud.firestore {
         && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 200
         && d.qty is int && d.qty >= 0 && d.qty <= 1000000
         && pbuyNear(d.paidAt)
-        && d.by == prateUser();
+        && d.by == pbuyUser();
     }
     match /piece_paid/{gpId} {
       allow read:   if isQaRead() || isOwner() || isMustafa();
@@ -1288,7 +1287,6 @@ service cloud.firestore {
     //  delete  Owners.
     // Known limit: rules protect whole documents, not the arithmetic of a
     // payment, so Mustafa's write of remainingBalance is not tied to a payslip.
-    function lnWho() { return userEmail().split('@')[0]; }
     // The calculated shape (everything but who is asking / approving).
     function lnCalcCore(n) {
       return n.employeeId is string && n.employeeId.size() > 0
@@ -1307,9 +1305,9 @@ service cloud.firestore {
       let n = request.resource.data;
       return (isOwner() || isMustafa())
         && lnCalcCore(n)
-        && n.requestedBy == lnWho()
+        && n.requestedBy == pbuyUser()
         && ((n.status == 'pending' && n.get('approvedAt', null) == null)
-            || (isOwner() && n.status == 'active' && n.approvedAt is int && n.approvedByU == lnWho()));
+            || (isOwner() && n.status == 'active' && n.approvedAt is int && n.approvedByU == pbuyUser()));
     }
     function lnOwnerUpdateOk() {
       let d = resource.data;
@@ -1317,9 +1315,9 @@ service cloud.firestore {
       return isOwner()
         && (n.get('status', '') != 'pending' || d.get('status', '') == 'pending')
         && (d.get('status', '') != 'pending' || n.get('status', '') == 'pending'
-            || (n.get('status', '') == 'active' && lnCalcCore(n) && n.approvedAt is int && n.approvedByU == lnWho()
+            || (n.get('status', '') == 'active' && lnCalcCore(n) && n.approvedAt is int && n.approvedByU == pbuyUser()
                 && n.get('requestedBy', null) == d.get('requestedBy', null))
-            || (n.get('status', '') == 'rejected' && n.rejectedAt is int && n.rejectedBy == lnWho())
+            || (n.get('status', '') == 'rejected' && n.rejectedAt is int && n.rejectedBy == pbuyUser())
             || n.get('status', '') == 'removed');
     }
     function lnMustafaUpdateOk() {
@@ -1710,12 +1708,11 @@ service cloud.firestore {
     // 18 Dec 2026: LOCKED. Create: owners, Mustafa and the other staff accounts (not workers, not anonymous); QA only its own notice.
     // Read: the person it targets (forUser = login name, or a forRole that covers them) and owners; QA reads all. Update: owners, or the
     // target adding themself to readBy, or staff without changing forUser/forRole/readBy (deterministic-id re-sets). Delete: owners.
-    function hnMe() { return userEmail().split('@')[0]; }
     function hnStaff() {
     return signedIn() && (isOM() || isBoardUser() || isProdOps() || isStoreAccounts() || isWhSales() || isFulfil() || isPatternCutting());
     }
     function hnForMe(d) {
-    return d.get('forUser', '') == hnMe()
+    return d.get('forUser', '') == pbuyUser()
     || d.get('forRole', '') == 'all'
     || (d.get('forRole', '') == 'worker' && request.auth.token.get('role', '') == 'worker')
     || (d.get('forRole', '') == 'manager' && isManager())
@@ -2896,7 +2893,6 @@ service cloud.firestore {
     function isQcFloor() { return signedIn() && userEmail() in ['faizan@groovy.op', 'haris@groovy.op']; }
     function isQcOps() { return isQcFloor() || isProdOpsManager(); }
     // A stored time: a whole number of ms within two days of the server clock (the history-row precedent).
-    function phqcAtOk(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 172800000; }
     // A size map: 1..12 sizes (the values are checked by the app; the rules cannot loop a map).
     function phqcSizesOk(m) { return m is map && m.keys().size() >= 1 && m.keys().size() <= 12; }
     // The cut snapshot: exactly these keys, taken by the caller, and EQUAL to the PO's recorded cut (pos.cutQty), with cutting
@@ -2906,7 +2902,7 @@ service cloud.firestore {
         && l.keys().hasAll(['sizes','total','cutAt','cutBy','lockedAt','lockedBy','source'])
         && phqcSizesOk(l.sizes) && l.total is int && l.total > 0
         && l.cutAt is string && l.cutAt.size() <= 40 && l.cutBy is string && l.cutBy.size() <= 60
-        && phBy(l.lockedBy) && phqcAtOk(l.lockedAt)
+        && phBy(l.lockedBy) && pdrAtOk(l.lockedAt)
         && l.source in ['first_lot','manual','relock']
         && l.sizes == get(/databases/$(database)/documents/pos/$(id)).data.get('cutQty', null)
         && get(/databases/$(database)/documents/pos/$(id)).data.get('stages', {}).get('cutting', {}).get('done', false) == true;
@@ -2914,7 +2910,7 @@ service cloud.firestore {
     // One overrides row: the kind, the caller, the time and a reason of at least 5 characters; close_short names a cause.
     function phqcOverrideOk(o, kind) {
       return o is map && o.keys().hasOnly(['kind','at','by','byName','reason','cause','before','after'])
-        && o.get('kind', '') == kind && phBy(o.get('by', '')) && phqcAtOk(o.get('at', null))
+        && o.get('kind', '') == kind && phBy(o.get('by', '')) && pdrAtOk(o.get('at', null))
         && o.get('byName', '') is string && o.get('byName', '').size() <= 60
         && phReasonOk(o.get('reason', null)) && o.get('reason', '').size() >= 5
         && (kind != 'close_short' || o.get('cause', '') in ['cutting_miscount','lost_in_line','damaged_before_qc','other'])
@@ -2949,7 +2945,7 @@ service cloud.firestore {
     // The three "who and when" fields every write sets (the keys a diff may touch on every update).
     function phqcStampOk(d) {
       return d.updatedByName is string && d.updatedByName.size() <= 60
-        && phBy(d.updatedBy) && phqcAtOk(d.updatedAt);
+        && phBy(d.updatedBy) && pdrAtOk(d.updatedAt);
     }
     // (none) -> locked: the first write locks the cut (by hand, or with the first lot in the same commit, or a manager's adopt).
     function phqcReconCreateOk(d, id) {
@@ -2957,17 +2953,17 @@ service cloud.firestore {
         && d.status == 'locked' && d.rev == 1 && d.voidCount == 0 && d.overrides.size() == 0
         && d.closedAt == 0 && d.closedBy == '' && d.closedByName == '' && d.closeVerdict == null
         && (d.lotCount == 0 || d.lotCount == 1)
-        && (d.lotCount == 0 ? d.lastLotAt == 0 : phqcAtOk(d.lastLotAt))
+        && (d.lotCount == 0 ? d.lastLotAt == 0 : pdrAtOk(d.lastLotAt))
         && d.legacyIds.size() <= 2000
         && (d.legacyIds.size() == 0 || isProdOpsManager())
-        && phBy(d.createdBy) && phqcAtOk(d.createdAt)
+        && phBy(d.createdBy) && pdrAtOk(d.createdAt)
         && phqcLockOk(d.cutLock, id)
         && d.cutLock.source in ['first_lot','manual'];
     }
     // lot (ops) / adopt (manager): one more lot, the cut unchanged; legacyIds only grow, and only for a manager.
     function phqcLotStepOk(d, r, k) {
       return k.hasOnly(['lotCount','lastLotAt','legacyIds','rev','updatedAt','updatedBy','updatedByName'])
-        && d.lotCount == r.lotCount + 1 && d.lotCount <= 100000 && phqcAtOk(d.lastLotAt)
+        && d.lotCount == r.lotCount + 1 && d.lotCount <= 100000 && pdrAtOk(d.lastLotAt)
         && (!k.hasAny(['legacyIds'])
             || (isProdOpsManager() && d.legacyIds is list && d.legacyIds.size() > r.legacyIds.size()
                 && d.legacyIds.size() <= 2000 && d.legacyIds.hasAll(r.legacyIds)));
@@ -2986,7 +2982,7 @@ service cloud.firestore {
     // close (ops, verdict phase 'ready') / close_short (manager, phase receiving or short, with an overrides row).
     function phqcCloseStepOk(d, r, k) {
       return k.hasOnly(['status','closedAt','closedBy','closedByName','closeVerdict','overrides','rev','updatedAt','updatedBy','updatedByName'])
-        && phBy(d.closedBy) && phqcAtOk(d.closedAt) && d.closedByName is string && d.closedByName.size() <= 60
+        && phBy(d.closedBy) && pdrAtOk(d.closedAt) && d.closedByName is string && d.closedByName.size() <= 60
         && d.closeVerdict is map
         && (r.get('tolBasis', 'size') != 'total' || d.closeVerdict.get('tolBasis', '') == 'total')
         && (!k.hasAny(['overrides'])
@@ -3037,7 +3033,7 @@ service cloud.firestore {
         && d.seq is int && d.seq >= 1
         && phIsDayStr(d.day) && d.note is string && d.note.size() <= 200
         && d.byName is string && d.byName.size() <= 60
-        && phBy(d.by) && phqcAtOk(d.at)
+        && phBy(d.by) && pdrAtOk(d.at)
         && existsAfter(/databases/$(database)/documents/po_qc_recon/$(d.poId))
         && getAfter(/databases/$(database)/documents/po_qc_recon/$(d.poId)).data.lotCount == d.seq
         && getAfter(/databases/$(database)/documents/po_qc_recon/$(d.poId)).data.status in ['locked','reopened']
@@ -3048,7 +3044,7 @@ service cloud.firestore {
     function phqcLotVoidOk(d, r) {
       return d.diff(r).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidReason'])
         && r.status == 'live' && d.status == 'void'
-        && phBy(d.get('voidedBy', '')) && phqcAtOk(d.get('voidedAt', null))
+        && phBy(d.get('voidedBy', '')) && pdrAtOk(d.get('voidedAt', null))
         && phReasonOk(d.get('voidReason', null)) && d.get('voidReason', '').size() >= 3
         && (isProdOpsManager() || (phBy(r.by) && request.time.toMillis() - r.at <= 86400000))
         && get(/databases/$(database)/documents/po_qc_recon/$(r.poId)).data.status in ['locked','reopened']
@@ -4104,9 +4100,9 @@ service cloud.firestore {
     //
     // Read announcements: an owner or manager, or an APPROVED sign-in (a custom claim `role` is set by the sign-up approval).
     //   A sign-in with no claim (unapproved) and an anonymous caller read nothing. QA reads, per the repo-wide rule.
-    // Post / edit / pin / expire / repost: the owners (afnan, ammar) and Mustafa only (anPoster()). DECIDED (Ammar, 18 Dec 2026): "HR" for posting
+    // Post / edit / pin / expire / repost: the owners (afnan, ammar) and Mustafa only (isPatternAdmin()). DECIDED (Ammar, 18 Dec 2026): "HR" for posting
     //   is Mustafa for now. Arfat (also a manager) and every worker cannot post or edit, with or without a role claim. Arfat still READS.
-    //   When HR becomes someone else, change anPoster() (an email list or a claim).
+    //   When HR becomes someone else, change isPatternAdmin() (an email list or a claim).
     // Delete: nobody (expire it instead).
     // announcement_reads/{announcementId}_{loginName}: one marker per person per notice. The document id MUST be that pair and the
     //   `username` field MUST be the caller's own login name (the email local part), so nobody can mark a notice read for somebody else
@@ -4116,7 +4112,6 @@ service cloud.firestore {
     // =====================================================================================================================
     function anApproved() { return signedIn() && request.auth.token.get('role', '') != ''; }
     function anReader() { return isOM() || anApproved(); }
-    function anPoster() { return isOwner() || isMustafa(); }
     function anFieldsOk(d) {
       return d.title is string && d.title.size() >= 1 && d.title.size() <= 120
         && d.body is string && d.body.size() >= 1 && d.body.size() <= 1000
@@ -4142,8 +4137,8 @@ service cloud.firestore {
     }
     match /announcements/{id} {
       allow read: if isQaRead() || anReader();
-      allow create: if anPoster() && anCreateOk(request.resource.data);
-      allow update: if anPoster() && anEditOk(resource.data, request.resource.data);
+      allow create: if isPatternAdmin() && anCreateOk(request.resource.data);
+      allow update: if isPatternAdmin() && anEditOk(resource.data, request.resource.data);
       allow delete: if false;
     }
     match /announcement_reads/{rid} {
@@ -4235,7 +4230,6 @@ service cloud.firestore {
     // write); a rule cannot loop over `items`, so a checklist's step labels and `done` flags are checked for count and size only, not one by
     // one; the CNIC is limited to six digits here, which is how the screen stores it ("Ending 482913").
     // =====================================================================================================================
-    function rcEmail() { return userEmail().split('@')[0]; }
     function rcDate(s) { return s is string && (s.size() == 0 || s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
     function rcStrs(l, n) { return l is list && l.size() <= n; }
 
@@ -4281,7 +4275,7 @@ service cloud.firestore {
         && (d.status == 'Draft' || (d.dept.size() >= 1 && d.salaryMin >= 1 && d.posted != ''));
     }
     function joCreateOk(d) {
-      return joShapeOk(d) && d.rev == 1 && d.status in ['Draft','Open'] && d.createdBy == rcEmail();
+      return joShapeOk(d) && d.rev == 1 && d.status in ['Draft','Open'] && d.createdBy == pbuyUser();
     }
     // the moves the screen offers: Draft to Open; Open to On hold or Closed; On hold to Open or Closed; Closed to Open
     function joMoveOk(o, n) {
@@ -4326,7 +4320,7 @@ service cloud.firestore {
         && d.createdAt is int && d.updatedAt is int && d.rev is int;
     }
     function jaCreateOk(d) {
-      return jaShapeOk(d) && d.rev == 1 && d.stage == 'Applied' && d.notes.size() == 1 && d.createdBy == rcEmail()
+      return jaShapeOk(d) && d.rev == 1 && d.stage == 'Applied' && d.notes.size() == 1 && d.createdBy == pbuyUser()
         // the opening it is for exists and is open
         && get(/databases/$(database)/documents/job_openings/$(d.opening)).data.status == 'Open';
     }
@@ -4367,7 +4361,7 @@ service cloud.firestore {
                                     : (d.rating >= 1 && d.recommendation in ['Hire','No hire'] && d.doneAt > 0));
     }
     function ivCreateOk(d) {
-      return ivShapeOk(d) && d.rev == 1 && d.status == 'Scheduled' && d.createdBy == rcEmail();
+      return ivShapeOk(d) && d.rev == 1 && d.status == 'Scheduled' && d.createdBy == pbuyUser();
     }
     // feedback: Scheduled to Done, or Done to Done (updating the feedback); nothing else about the booking changes
     function ivUpdateOk(o, n) {
@@ -4405,7 +4399,7 @@ service cloud.firestore {
     match /onboarding_tasks/{id} {
       allow read: if isQaRead() || isOM();
       allow create: if (id == 'template' && isOwner() && obTemplateOk(request.resource.data) && request.resource.data.rev == 1)
-        || (id != 'template' && isOM() && obHireOk(id, request.resource.data) && request.resource.data.rev == 1 && request.resource.data.startedBy == rcEmail());
+        || (id != 'template' && isOM() && obHireOk(id, request.resource.data) && request.resource.data.rev == 1 && request.resource.data.startedBy == pbuyUser());
       allow update: if (id == 'template' && isOwner() && obTemplateOk(request.resource.data) && request.resource.data.rev == resource.data.rev + 1)
         || (id != 'template' && isOM() && obHireOk(id, request.resource.data) && request.resource.data.rev == resource.data.rev + 1
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items','updatedAt','rev'])
