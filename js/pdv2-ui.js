@@ -17,6 +17,7 @@ function _pdv2El(tag,cls,text){
   return e;
 }
 const _pdv2Icons={
+  overview:'M4 20V10 M10 20V4 M16 20v-7 M22 20H2',
   parcels:'M21 8l-9-5-9 5v8l9 5 9-5V8z M3 8l9 5 9-5 M12 13v8',
   payments:'M4 7h15a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z M4 7l11-3v3 M16 13.5h2',
   statement:'M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6',

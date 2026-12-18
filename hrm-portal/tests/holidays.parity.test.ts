@@ -49,7 +49,7 @@ describe('what the portal writes is read back the same by the main app', () => {
     { date: '2026-03-23 00:00:00', name: 'Pakistan Day', type: 'public', rule: '03-23' },
     { date: '2026-03-20 00:00:00', name: 'End of Ramadan (Eid al-Fitr)', type: 'public', rule: '1 Shawwal P3D' },
     { date: '2026-08-14 00:00:00', name: 'Independence Day', type: 'public', rule: '08-14' },
-  ]))
+  ], '2026-01-01'))
   const eid = d0.rows.find((r) => r.moon)!
   const draft = { ...d0, rows: d0.rows.map((r) => (r.id === eid.id ? H.shiftRow(r, 1) : r)) } // HR moved Eid to 21 Mar
   const plan = H.planSave([], draft)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Advances for owners and managers (mock `advances`): four tiles, tabs, a card per request with Approve / Reject / Mark Paid, New Advance Request, and (owners) Clear active advances.
-// Writes run only with VITE_ADVANCES_WRITE=live (default OFF); see stores/advances.ts for exactly what each button writes.
+// Writes run only with VITE_ADVANCES_WRITE (default ON, =off turns it off); see stores/advances.ts for exactly what each button writes.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -13,6 +14,7 @@ import { ADVANCE_PLANS, planText } from '@/logic/requests'
 import { pkr } from '@/logic/payslip'
 import { fmtDate } from '@/logic/format'
 import { ADV_REASON_MAX } from '@/logic/advances'
+import { isActiveEmployee } from '@/logic/active'
 
 const as = useAdvancesStore()
 const es = useEmployeesStore()
@@ -38,7 +40,7 @@ function open(d: typeof dlg.value, id = '') {
   text.value = d === 'approve' ? 'cash' : ''
   word.value = ''
   err.value = ''
-  if (d === 'new') nf.value = { employeeId: es.rows.find((e) => e.status !== 'inactive')?._id || '', amount: '', plan: 1, reason: '', notes: '' }
+  if (d === 'new') nf.value = { employeeId: es.rows.find(isActiveEmployee)?._id || '', amount: '', plan: 1, reason: '', notes: '' }
   if (d === 'clear') shown.value = { n: as.activeRows.length, total: as.activeTotal }
   dlg.value = d
 }
@@ -69,7 +71,7 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
     <NeedsRules v-else-if="as.status === 'denied'" title="This login cannot read advances" text="The rules let owners and managers read advance requests. Ask an owner to check your access." />
     <div v-else-if="as.status === 'error'" class="bn red" role="alert"><span>Could not load the advances. Check your connection and try again.</span></div>
     <template v-else>
-      <div v-if="!as.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Approving, paying and clearing from here is switched off until the switch is turned on (VITE_ADVANCES_WRITE). You can read everything. Use GRVY Ops, Advances, for now.</span></div>
+      <WriteOff v-if="!as.writeOn" text="Approving, paying and clearing from here is switched off until the switch is turned on (VITE_ADVANCES_WRITE). You can read everything. Use GRVY Ops, Advances, for now." />
       <div class="kgrid" data-testid="stats">
         <div class="kstat"><span class="l">Pending Requests</span><span class="v">{{ as.pending.length }}</span><span class="s" :class="as.pending.length ? 'amber' : ''">Waiting for a decision</span></div>
         <div class="kstat"><span class="l">Approved This Month</span><span class="v">{{ as.approvedThisMonth }}</span><span class="s">{{ as.today.slice(0, 7) }}</span></div>
@@ -114,7 +116,7 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
     <Dialog v-if="dlg === 'new'" title="New Advance Request" @close="dlg = ''">
       <p class="muted" style="margin: 0 0 10px; font-size: 13px">{{ as.canClear ? 'Will be approved on the spot (you are an owner).' : 'An owner will be asked to approve this request.' }}</p>
       <div class="kform" data-testid="new-form">
-        <div class="kf"><label for="na-emp">Employee*</label><select id="na-emp" v-model="nf.employeeId" class="inp"><option v-for="e in es.rows.filter((x) => x.status !== 'inactive')" :key="e._id" :value="e._id">{{ e.name }}</option></select></div>
+        <div class="kf"><label for="na-emp">Employee*</label><select id="na-emp" v-model="nf.employeeId" class="inp"><option v-for="e in es.rows.filter(isActiveEmployee)" :key="e._id" :value="e._id">{{ e.name }}</option></select></div>
         <div class="kf"><label for="na-amt">Amount*</label><input id="na-amt" v-model="nf.amount" class="inp" inputmode="numeric" placeholder="PKR" /></div>
         <div class="kf"><label for="na-plan">Repayment plan</label><select id="na-plan" v-model.number="nf.plan" class="inp"><option v-for="p in ADVANCE_PLANS" :key="p" :value="p">{{ planText(p) }}</option></select></div>
         <div class="kf rc-full"><label for="na-why">Reason*</label><textarea id="na-why" v-model="nf.reason" class="inp ta" rows="2" :maxlength="ADV_REASON_MAX" /></div>

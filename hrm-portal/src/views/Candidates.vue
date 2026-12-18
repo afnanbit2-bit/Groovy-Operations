@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Candidate book (mock screens-a: CANDIDATES): search, filters, List and Kanban stage pipeline, a drawer with contact details, notes and documents, Add Candidate,
 // Schedule interview. Owners and managers only. Candidate data stays in job_applicants: the CNIC is kept as its last six digits, there is no file upload and no outside service.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -89,7 +90,7 @@ async function saveNew() {
     <NeedsRules v-else-if="rs.status === 'denied'" title="Recruitment is not switched on on the server yet" text="The server refused the read: the recruitment collections have no published rules yet, or this login is not allowed. Nothing was loaded or saved." flag="VITE_RECRUITMENT_WRITE" />
     <div v-else-if="rs.status === 'error'" class="bn red" role="alert"><span>Could not load the candidates. Check your connection and try again.</span></div>
     <template v-else>
-      <div v-if="!rs.writeOn" class="bn blue" role="status" data-testid="write-off"><span>{{ WRITE_OFF }}</span></div>
+      <WriteOff v-if="!rs.writeOn" :text="WRITE_OFF" />
       <div class="tabs" role="tablist"><button v-for="v in (['list', 'kanban'] as const)" :key="v" class="tab" :class="{ on: view === v }" role="tab" :aria-selected="view === v" type="button" :data-view="v" @click="view = v">{{ v === 'list' ? 'List' : 'Kanban' }}</button></div>
       <div class="kfb">
         <input v-model="f.q" class="inp" type="text" aria-label="Search candidate" placeholder="Search candidate" data-testid="cand-search" />

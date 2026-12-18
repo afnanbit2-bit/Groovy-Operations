@@ -248,6 +248,17 @@
 ### Next
 - Afnan reviews the PR (HRM code). Nothing to set on Netlify for this change.
 
+## Project Denim v2 Phase 2 (18 Dec 2026, branch denim-v2-phase2)
+### Done
+- Overview tab (first, default) with KPIs + donut/funnel/weekly/cash charts: js/pdv2-overview.js (pure pdv2ovMetrics + SVG render), tests/project-denim-overview.test.js (60), CSS in project-denim block, sw.js precache + version bump.
+### Gotchas
+- `.pdv2-seg` (nav) and `.pdv2-bar` (Home bar) already exist: chart classes are `.pdv2-arc` / `.pdv2-col`. `--c` is the tone colour: never reuse it for a length (use `--len`).
+- mkEnv in project-denim-parcels.test.js sets `_pdView='parcels'` by default (page default is now overview).
+- Playwright CLOCK stub is 26 Sep 2026: seed dates must be earlier than that for week charts.
+### Next
+- P3 date-range sheet, filters, Excel export.
+
+
 ---
 
 # NOTES: QA account in the HRM portal (18 Dec 2026, branch claude/project-thread-jz73bd)
@@ -308,3 +319,84 @@
 - Unverified: lookup against live Identity Toolkit; whether the web key is referrer-restricted (Referer header sent from request host).
 ## Next
 - After merge: Ammar signs out/in, hard refresh; if still refused read the hrm-session function log reason code.
+
+## HRM single nav link (18 Dec 2026)
+- Goal: sidebar + phone bar HRM = one item to /hrm/ (owner/manager only).
+- Files touched: js/shared.js (buildNav hrmNav, _renderMobNav HRM button, openHRMPortal; removed openHRMSheet/toggleHRMNav/hrmSubItems), sw.js v454, tests/hrm-nav-portal.test.js (new, replaces hrm-subnav-height), tests/hrm-leave.test.js, tests/hrm-exit.test.js, DECISIONS.md.
+- Gotcha: old in-app hrm pages stay routable via showPage/hash; only nav entries removed.
+- Revert: revert the merge commit.
+
+
+---
+
+# K40 sync: Karachi date fix (18 Dec 2026)
+
+## Goal
+- attendance-sync/sync.js filed 00:00-04:59 PKT punches under the previous day (UTC date).
+
+## Decisions
+- Added `karachiDate(d)` (Intl en-CA, Asia/Karachi) inside sync.js; used for `date` and `today`.
+- Kept inside sync.js (no new file): install.bat/pull.js deploy only the existing files, a new module might not reach the PC.
+- `fmtTs`, `time`, cursor, push paths left as is (local PC time, fine on a Karachi PC).
+
+## Files touched
+- attendance-sync/sync.js (helper + 2 call sites)
+- tests/k40-sync-karachi-date.test.js (extracts helper from source; boundary instants)
+- /mnt/project-files/hrm/k40-misfiled-punches-datafix-proposal.md (not in repo)
+
+## Gotchas
+- node-adodb returns CHECKTIME as JSON "...Z" (JScript toJSON), so `new Date()` is a true instant; fmtTs/toTimeString use PC-local time.
+- iclock.js (pull.js path) takes date from the device local string: not affected.
+- attendance-sync is not served: sw.js CACHE_VERSION not bumped.
+- Sync PC must be updated by hand (copy new sync.js, restart node/task).
+
+## Done
+- Test passes under TZ=UTC, Asia/Karachi, America/Los_Angeles; node --check ok.
+
+## Next
+- Owner: update sync PC; decide on data-fix proposal (scan first, nothing run).
+
+## Goal
+- HRM portal: every VITE_* switch default ON (18 Dec 2026, Ammar).
+## Decisions
+- `envOn` in hrm-portal/src/config/flags.ts: unset/live/on/1/true = ON; off/0/false/no/disabled = OFF. qa never gets a write switch. DECISIONS.md AD.
+## Files touched
+- hrm-portal/src/config/flags.ts, NeedsRules.vue, comments in stores/views, README, DECISIONS.md, PROJECT_SUMMARY.md, tests (flags.defaults.test.ts new; 8 files set `off` deliberately).
+## Gotchas
+- Vite inlines VITE_* only if present at BUILD (Netlify scope must include Builds). Verified by building with live.
+## Done
+- Vitest all pass; see still-off.md in /mnt/project-files/hrm/portal-phase0/.
+
+## Goal
+- HRM portal fixes from Ammar's live Home review (18 Dec 2026): active-only counts, policy-start counting, 12-hour clock, holidays from today.
+## Decisions
+- `isActiveEmployee` (logic/active.ts) = status not inactive and active!==false; used everywhere. DECISIONS.md AE.
+- `countsOn` (logic/policyStart.ts) is the single start-date helper; computeRange/dailyRows gate on it; blank attendanceCountsFrom = nothing counted.
+- Holiday suggestions >= today (Karachi); planSave refuses past suggested rows.
+## Files touched
+- hrm-portal/src/logic/{active,policyStart,attendance,reports,directory,holidays,dates}.ts, stores/*, views/{Home,Attendance,Employees,Holidays,...}.vue, tests/{policyStart,ammar18dec2}.test.ts (new) + 4 adjusted.
+## Gotchas
+- Parity tests give the policy attendanceCountsFrom (original ignores it). Correction message "(24-hour)" kept for parity with js/hrm-corrections.js.
+## Done
+- vitest all, vue-tsc, build, hrm-portal-wiring, invariants, netlify-node20 pass.
+## Next
+- After deploy: check Home shows ~39 people, 0 late marks before 18 Dec, 12-hour clock.
+
+---
+# Portal sweep, 18 Dec 2026 (branch claude/project-thread-jz73bd)
+
+## Goal
+- Open up the whole HRM portal, find what was missed, fix the small safe things (Ammar's "what else have you missed?").
+## Decisions
+- DECISIONS.md AF. One `WriteOff.vue` for all write-off notes (hidden for QA). `stub` report kind deleted; "out" report is a link to /loans.
+- Overtime banner text only reworded; engine and default `shiftEnd` untouched.
+## Files touched
+- hrm-portal/src: components/{WriteOff (new),ReportTile,Shell,AdvancesStaff,PayslipDialog}.vue, views/{Home,MyProfile,Payslips,Checkins,Reports,LeaveSelf,SignupRequest(s)+16 write-off screens}.vue, logic/{format,overtime,reports}.ts, stores/{overtime,reports}.ts; tests edited: screens, phase2.screens, reports, ammar18dec.
+## Gotchas
+- `shifts.parity.test.ts` pins the correction message "(24-hour)"; do not reword it without changing the parity.
+- `O.statusText` is pinned by overtime.parity; format dates in the store, not the logic.
+- Public profile pid is the username (e.g. dev-owner), not EMP-xxxx.
+## Done
+- Sweep file /mnt/project-files/hrm/portal-phase0/sweep-18dec.md; 20 found, 13 fixed.
+## Next
+- Decide Shift Requests (build or drop the nav entry); owner sets Count Overtime From; payroll thread items.

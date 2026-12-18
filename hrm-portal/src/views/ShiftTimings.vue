@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Shift Timings (mock shift-timings). Department defaults (seven templates), who has none, who has a personal shift, and the rules in plain words.
-// Reads hrm_policies/main always. SAVE writes it exactly as the main app does (stores/shifts.ts) and only runs with VITE_SHIFT_SETTINGS_WRITE=live
-// (default OFF); owners only (Afnan, Ammar). Managers read.
+// Reads hrm_policies/main always. SAVE writes it exactly as the main app does (stores/shifts.ts) and only runs with VITE_SHIFT_SETTINGS_WRITE
+// (default ON, =off turns it off); owners only (Afnan, Ammar). Managers read.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -11,6 +12,7 @@ import { useSession } from '@/auth/session'
 import { useToast } from '@/composables'
 import * as S from '@/logic/shifts'
 import { fmtDate } from '@/logic/format'
+import { isActiveEmployee } from '@/logic/active'
 
 const sh = useShiftsStore()
 const att = useAttendanceStore()
@@ -59,7 +61,7 @@ const preview = (k: S.TemplateKey) => {
   return `Currently ${S.time12(f.start)} to ${S.time12(f.end)}. Late after ${hm((S.minOf(f.start) + (num(f.graceLate) || 0)) % 1440)}.` + (num(f.graceEarly) ? ` Early leave counts before ${hm(early)}.` : ` Leaving before ${S.time12(f.end)} counts as an early leave.`)
 }
 const deptsOf = (k: S.TemplateKey) => S.DEPARTMENTS.filter((d) => d.template === k).map((d) => d.label)
-const countOf = (k: S.TemplateKey) => att.people.filter((p) => p.status !== 'inactive' && S.matchDept(p.department)?.template === k).length
+const countOf = (k: S.TemplateKey) => att.people.filter((p) => isActiveEmployee(p) && S.matchDept(p.department)?.template === k).length
 const toggleDay = (k: string, d: number) => {
   const f = forms[k]
   f.days = f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d]
@@ -118,7 +120,7 @@ const rules = computed(() => {
       <div v-else class="bn amber" role="status" data-testid="tpl-off"><span>Shift templates are OFF. Everyone follows the old fixed times, so the timings below are shown but not used until the switch is on in GRVY Ops, Policy Engine.</span></div>
       <div class="bn" :class="sh.countFrom.matches ? 'green' : 'amber'" role="status" data-testid="ot-countfrom"><span>{{ sh.countFrom.text }}</span></div>
       <div v-if="!sh.isOwner" class="bn gray" role="status"><span>Only owners change shift timings. You can read them here.</span></div>
-      <div v-else-if="!sh.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Saving from here is switched off until the switch is turned on (VITE_SHIFT_SETTINGS_WRITE). Change timings in GRVY Ops, Policy Engine, for now.</span></div>
+      <WriteOff v-else-if="!sh.writeOn" text="Saving from here is switched off until the switch is turned on (VITE_SHIFT_SETTINGS_WRITE). Change timings in GRVY Ops, Policy Engine, for now." />
       <div v-if="pol.invalid.length" class="bn amber" role="status"><span>{{ pol.invalid.length }} saved setting(s) could not be read and use the decided default: {{ pol.invalid.slice(0, 3).join(', ') }}.</span></div>
 
       <div class="kcols2">

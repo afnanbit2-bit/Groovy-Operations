@@ -27,7 +27,7 @@ const currentId = computed(() => (route.meta.navId as string | undefined) ?? (ro
 const current = computed(() => findItem(currentId.value))
 const wsId = computed(() => current.value?.ws ?? 'people')
 const ws = computed(() => WORKSPACES.find((w) => w.id === wsId.value) ?? WORKSPACES[0])
-const title = computed(() => (route.meta.title as string | undefined) ?? current.value?.title ?? 'Page not found')
+const title = computed(() => (route.meta.title as string | undefined) ?? (session.role.value === 'worker' ? current.value?.workerLabel : undefined) ?? current.value?.title ?? 'Page not found')
 const fullBleed = computed(() => route.meta.fullBleed === true)
 const role = computed(() => session.role.value)
 const me = useMeStore()

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Policy Engine (mock `policy`): the typed policy cards (one per setting, the main app's POLICY_DEFS), then the pay rules read only, then the recent changes.
 // Owners (Afnan, Ammar) change a setting; a manager reads. Each save is ONE key (a single-key patch), needs a reason, writes the change log and tells everyone.
-// The pay rules (grade bands, loan limits, deduction order, staff discount) stay in GRVY Ops (DECISIONS.md P6-6). Writes run only with VITE_POLICY_WRITE=live.
+// The pay rules (grade bands, loan limits, deduction order, staff discount) stay in GRVY Ops (DECISIONS.md P6-6). Writes run only with VITE_POLICY_WRITE.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -78,7 +79,7 @@ async function go() {
     <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load the policy. Check your connection and try again.</span></div>
     <template v-else>
       <div v-if="!ps.isOwner" class="bn blue" role="status" data-testid="policy-ro"><span>Policy is read only for you. Afnan and Ammar make the changes.</span></div>
-      <div v-else-if="!ps.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Saving from here is switched off until the switch is turned on (VITE_POLICY_WRITE). You can read everything. Use GRVY Ops, Policy Engine, for now.</span></div>
+      <WriteOff v-else-if="!ps.writeOn" text="Saving from here is switched off until the switch is turned on (VITE_POLICY_WRITE). You can read everything. Use GRVY Ops, Policy Engine, for now." />
       <template v-for="g in groups" :key="g.title">
         <h3 class="rc-sec" style="margin: 8px 0 0">{{ g.title }}</h3>
         <div class="sc-pol">

@@ -11,6 +11,7 @@ import { useLeaveStore } from '@/stores/leave'
 import { useSession } from '@/auth/session'
 import { useToast } from '@/composables'
 import { LEAVE_STATUSES, NOTE_MAX, NOTE_MIN, type LeaveAction, type LeaveInput, type LeaveRow } from '@/logic/leave'
+import { isActiveEmployee } from '@/logic/active'
 
 const lv = useLeaveStore()
 const session = useSession()
@@ -21,7 +22,7 @@ const pending = computed(() => lv.rows.filter((r) => r.status === 'pending'))
 const statusF = ref('')
 const q = ref('')
 const all = computed(() => lv.rows.filter((r) => (!statusF.value || r.status === statusF.value) && (!q.value || r.employeeName.toLowerCase().includes(q.value.toLowerCase()))))
-const people = computed(() => lv.people.filter((p) => String(p.status || 'active').toLowerCase() !== 'inactive').sort((a, b) => a.employee_name.localeCompare(b.employee_name)))
+const people = computed(() => lv.people.filter(isActiveEmployee).sort((a, b) => a.employee_name.localeCompare(b.employee_name)))
 const pick = ref('')
 
 const dec = ref<{ row: LeaveRow; action: LeaveAction } | null>(null)

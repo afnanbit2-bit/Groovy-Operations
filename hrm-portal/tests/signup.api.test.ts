@@ -6,13 +6,15 @@ import { signupMode } from '@/config/flags'
 const resp = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 describe('feature flag', () => {
-  it('defaults OFF; live only with the build env; fake only on a dev host', () => {
-    expect(signupMode({ devAllowed: false, env: undefined })).toBe('off')
+  it('defaults ON; off only for an explicit off value; fake only on a dev host', () => {
+    expect(signupMode({ devAllowed: false, env: undefined })).toBe('live')
     expect(signupMode({ devAllowed: false, env: 'live' })).toBe('live')
-    expect(signupMode({ devAllowed: false, search: '?devsignup=fake' })).toBe('off')
+    expect(signupMode({ devAllowed: false, env: 'off' })).toBe('off')
+    expect(signupMode({ devAllowed: false, env: '0' })).toBe('off')
+    expect(signupMode({ devAllowed: false, search: '?devsignup=fake' })).toBe('live')
     expect(signupMode({ devAllowed: true, search: '?devsignup=fake' })).toBe('fake')
     expect(signupMode({ devAllowed: true, search: '', stored: 'fake' })).toBe('fake')
-    expect(signupMode({ devAllowed: true, search: '' })).toBe('off')
+    expect(signupMode({ devAllowed: true, search: '' })).toBe('live')
   })
 })
 

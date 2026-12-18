@@ -79,6 +79,7 @@ describe('reads', () => {
 
 describe('flag OFF (a real build): every write is refused and nothing leaves the browser', () => {
   it('no write method writes; reads still work', async () => {
+    vi.stubEnv('VITE_RECRUITMENT_WRITE', 'off') // switches are ON by default; simulate the build setting it to off
     sign('owner', 'afnan') // a real session: no dev, no env
     const st = useRecruitmentStore()
     expect(st.writeOn).toBe(false)
@@ -104,8 +105,9 @@ describe('flag OFF (a real build): every write is refused and nothing leaves the
     expect(W(f)).toEqual([])
   })
   it('the switch is read from the build env only', () => {
-    expect(featureOn('recruitmentWrite', { dev: false, env: {} })).toBe(false)
-    expect(featureOn('recruitmentWrite', { dev: false, env: { VITE_RECRUITMENT_WRITE: 'on' } })).toBe(false)
+    expect(featureOn('recruitmentWrite', { dev: false, env: {} })).toBe(true)
+    expect(featureOn('recruitmentWrite', { dev: false, env: { VITE_RECRUITMENT_WRITE: 'on' } })).toBe(true)
+    expect(featureOn('recruitmentWrite', { dev: false, env: { VITE_RECRUITMENT_WRITE: 'off' } })).toBe(false)
     expect(featureOn('recruitmentWrite', { dev: false, env: { VITE_RECRUITMENT_WRITE: 'live' } })).toBe(true)
     expect(featureOn('recruitmentWrite', { dev: true, env: {} })).toBe(true)
   })

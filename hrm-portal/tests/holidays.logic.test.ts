@@ -2,7 +2,8 @@
 import { describe, it, expect } from 'vitest'
 import * as H from '@/logic/holidays'
 
-const get = async (y: number) => H.suggestHolidays(y)
+const START = '2026-01-01' // the whole year is still ahead
+const get = async (y: number) => H.suggestHolidays(y, START)
 const byName = (rows: H.DraftRow[], re: RegExp) => rows.filter((r) => re.test(r.name))
 
 describe('suggestions from date-holidays (Pakistan)', () => {
@@ -110,7 +111,7 @@ describe('draft and save plan', () => {
       { date: '2026-03-20 00:00:00', name: 'End of Ramadan (Eid al-Fitr)', type: 'public', rule: '1 Shawwal P3D' },
       { date: '2026-03-23 00:00:00', name: 'Pakistan Day', type: 'public', rule: '03-23' },
       { date: '2026-05-01 00:00:00', name: 'Labour Day', type: 'public', rule: '05-01' },
-    ])
+    ], START)
     const d = H.startDraft(2026, stored, sug)
     expect(d.rows.map((r) => [r.date, r.name, r.source])).toEqual([['2026-03-21', 'Eid al-Fitr', 'confirmed'], ['2026-03-23', 'Pakistan Day', 'confirmed'], ['2026-05-01', 'Labour Day', 'suggested']])
     expect(H.unconfirmed(d)).toEqual([]) // the saved Eid was already confirmed; the suggested one (20 Mar) was NOT added on top of it
@@ -137,5 +138,38 @@ describe('draft and save plan', () => {
     expect(H.whenLabel('2026-03-23', '2026-03-23')).toBe('Today')
     expect(H.whenLabel('2026-03-20', '2026-03-23')).toBe('3 days ago')
     expect(H.isSunday('2026-03-22')).toBe(true)
+  })
+})
+
+describe('suggestions are only for today and the days left of the year (Ammar, 18 Dec 2026)', () => {
+  const lib = [
+    { date: '2026-03-23 00:00:00', name: 'Pakistan Day', type: 'public', rule: '03-23' },
+    { date: '2026-08-14 00:00:00', name: 'Independence Day', type: 'public', rule: '08-14' },
+    { date: '2026-12-17 00:00:00', name: 'Day before', type: 'public', rule: '12-17' },
+    { date: '2026-12-18 00:00:00', name: 'Today Day', type: 'public', rule: '12-18' },
+    { date: '2026-12-25 00:00:00', name: 'Quaid-e-Azam Day', type: 'public', rule: '12-25' },
+  ]
+  it('on 18 Dec 2026 only 18 Dec and later are suggested, never a passed holiday', () => {
+    expect(H.suggestFor(2026, lib, '2026-12-18').map((r) => r.date)).toEqual(['2026-12-18', '2026-12-25'])
+    expect(H.suggestFor(2026, lib, '2026-12-19').map((r) => r.date)).toEqual(['2026-12-25'])
+    expect(H.suggestFor(2026, lib, '2026-12-26')).toEqual([])
+  })
+  it('a later year is whole (every date is ahead of today)', () => {
+    expect(H.suggestFor(2027, [{ date: '2027-01-01 00:00:00', name: 'New', type: 'public', rule: '01-01' }], '2026-12-18')).toHaveLength(1)
+  })
+  it('the real package for 2026 gives nothing before today', async () => {
+    const rows = await H.suggestHolidays(2026, '2026-12-18')
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.every((r) => r.date >= '2026-12-18')).toBe(true)
+    expect(rows.some((r) => /Quaid/.test(r.name) && r.date === '2026-12-25')).toBe(true)
+  })
+  it('the save check refuses a suggested row in the past, but not a saved or hand-added one', () => {
+    const past = { year: '2026', err: '', rows: [{ id: 'a', name: 'Old', date: '2026-03-23', source: 'suggested' as const, moon: false, confirmed: true, suggestedDate: '' }] }
+    const p = H.planSave([], past, '2026-12-18')
+    expect(p.ok).toBe(false)
+    expect(p.ok === false && p.errors[0]).toMatch(/in the past/)
+    expect(H.planSave([], past).ok).toBe(true) // no today given: the original rule only
+    const kept = { year: '2026', err: '', rows: [{ id: 'a', name: 'Old', date: '2026-03-23', source: 'confirmed' as const, moon: false, confirmed: true, suggestedDate: '' }, { id: 'b', name: 'Hand', date: '2026-04-01', source: 'manual' as const, moon: false, confirmed: true, suggestedDate: '' }] }
+    expect(H.planSave([], kept, '2026-12-18').ok).toBe(true)
   })
 })

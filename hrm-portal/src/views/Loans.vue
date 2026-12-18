@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Loans (mock `loans`): four tiles, tabs, a card per loan (Approve / Reject / Pause / Resume / Remove / payment history), New Loan with the calculated plan and reasons, and the grade limits table.
 // The limits are the main app's own (P1-P5 table, 30 day cool-off, staff discount ladder: logic/ppol.ts). Owners and Mustafa start a loan; only owners approve, reject and remove.
-// Writes run only with VITE_LOANS_WRITE=live (default OFF). See stores/loans.ts.
+// Writes run only with VITE_LOANS_WRITE (default ON, =off turns it off). See stores/loans.ts.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -13,6 +14,7 @@ import { useEmployeesStore } from '@/stores/employees'
 import { useActor } from '@/stores/p6'
 import { useToast } from '@/composables'
 import { pkr } from '@/logic/payslip'
+import { isActiveEmployee } from '@/logic/active'
 
 const ls = useLoansStore()
 const es = useEmployeesStore()
@@ -31,7 +33,7 @@ const THEME: Record<string, [string, string]> = { active: ['Active', 'green'], p
 const count = (s: string) => ls.rows.filter((l) => l.status === s).length
 const list = computed(() => ls.rows.filter((l) => (tab.value === 'all' ? l.status !== 'removed' : l.status === tab.value)))
 const cur = computed(() => ls.rows.find((l) => l._id === target.value) || null)
-const people = computed(() => es.rows.filter((e) => e.status !== 'inactive').sort((a, b) => String(a.name).localeCompare(String(b.name))))
+const people = computed(() => es.rows.filter(isActiveEmployee).sort((a, b) => String(a.name).localeCompare(String(b.name))))
 const plan = computed(() => (dlg.value === 'new' && nf.value.employeeId ? ls.preview(nf.value.employeeId, nf.value.amount, nf.value.months || null) : null))
 const pct = (l: LoanRow) => (l.totalMonths ? Math.min(100, Math.round(((l.paymentHistory || []).length / l.totalMonths) * 100)) : 0)
 const limits = computed(() => ['P1', 'P2', 'P3', 'P4', 'P5'].map((g) => ({ g, row: (ls.pol.loanTable as Record<string, any>)[g] || {}, disc: (ls.pol.discountLadder as Record<string, number>)?.[g] })))
@@ -85,7 +87,7 @@ async function approve(l: LoanRow) {
     <NeedsRules v-else-if="ls.status === 'denied'" title="This login cannot read loans" text="The rules let owners and managers read loans. Ask an owner to check your access." />
     <div v-else-if="ls.status === 'error'" class="bn red" role="alert"><span>Could not load the loans. Check your connection and try again.</span></div>
     <template v-else>
-      <div v-if="!ls.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Starting, approving, pausing and removing from here is switched off until the switch is turned on (VITE_LOANS_WRITE). You can read everything. Use GRVY Ops, Loans, for now.</span></div>
+      <WriteOff v-if="!ls.writeOn" text="Starting, approving, pausing and removing from here is switched off until the switch is turned on (VITE_LOANS_WRITE). You can read everything. Use GRVY Ops, Loans, for now." />
       <div v-if="!ls.isOwner" class="bn blue" role="status"><span>You can start a loan, but an owner approves it.</span></div>
       <div class="kgrid" data-testid="stats">
         <div class="kstat"><span class="l">Active Loans</span><span class="v">{{ ls.active.length }}</span><span class="s">Being deducted now</span></div>

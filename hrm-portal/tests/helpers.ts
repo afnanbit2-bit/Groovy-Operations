@@ -1,3 +1,5 @@
+import { vi } from 'vitest'
+import { FEATURE_ENV } from '@/config/flags'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
@@ -52,3 +54,9 @@ export async function boot(o: BootOpts) {
   return { wrapper, router }
 }
 export { flushPromises }
+
+/** Simulate a build with the given switches set to `off` (every switch is ON by default). Pass no keys to turn ALL of them off. Callers unstub with vi.unstubAllEnvs(). */
+export function stubSwitchesOff(keys?: string[]) {
+  const names = keys ?? [...Object.values(FEATURE_ENV), 'VITE_SIGNUP_BACKEND']
+  for (const n of names) vi.stubEnv(n, 'off')
+}

@@ -288,15 +288,15 @@ module.exports=async function(){
     const run=async(x,cycle)=>{sel(x,cycle,'');x.F.renderPayrollPage();await x.F._payrollAfterRender();x.rec.xlsx.length=0;x.w('exportPayrollExcel')();return x.rec.xlsx[0];};
     const f=await run(mk(),'fortnightly');
     s.eq('15 days: the file',f.name,'Groovy-Salary-fortnightly-2026-12-01.xlsx');
-    s.eq('15 days: the title names the period and the cycle',f.sheets[0].aoa[0][0],'Groovy Operations — Salary Sheet 1–15 Dec 2026 (15 days)');
+    s.eq('15 days: the title names the period and the cycle',f.sheets[0].aoa[0][0],'GRVY Operations — Salary Sheet 1–15 Dec 2026 (15 days)');
     s.ok('15 days: the line under it says what Basic, Days and Daily Rate are',/15 days cycle, 1–15 Dec 2026\. "Basic" is this period's pay \(half of the monthly basic\); "Days" and "Daily Rate" are per month/.test(f.sheets[0].aoa[1][0]));
     s.eq('15 days: the header row is the same as ever',J(f.sheets[0].aoa[2]),J(['#','Employee','Designation','Department','Grade','Basic','Days','Present','Late','Late→Abs','Effective Absent','Daily Rate','Absent Deduction','Gross','Advance','Loan','Other','Total Deductions','Net Salary']));
     s.eq('15 days: the person is paid the period pay (13,000), not the monthly figure',f.sheets[0].aoa[3][5],13000);
     const wk=await run(mk(),'weekly');
-    s.eq('weekly: file, title and the 12/52 sentence',[wk.name,wk.sheets[0].aoa[0][0],/12\/52 of the monthly basic/.test(wk.sheets[0].aoa[1][0])].join(' | '),'Groovy-Salary-weekly-2026-12-07.xlsx | Groovy Operations — Salary Sheet 7–13 Dec 2026 (Weekly) | true');
+    s.eq('weekly: file, title and the 12/52 sentence',[wk.name,wk.sheets[0].aoa[0][0],/12\/52 of the monthly basic/.test(wk.sheets[0].aoa[1][0])].join(' | '),'Groovy-Salary-weekly-2026-12-07.xlsx | GRVY Operations — Salary Sheet 7–13 Dec 2026 (Weekly) | true');
     const mo=await run(mk(),'monthly');
     s.eq('monthly: the file is named for the month as ever',mo.name,'Groovy-Salary-2026-12.xlsx');
-    s.eq('monthly: the title is as ever',mo.sheets[0].aoa[0][0],'Groovy Operations — Salary Sheet December 2026');
+    s.eq('monthly: the title is as ever',mo.sheets[0].aoa[0][0],'GRVY Operations — Salary Sheet December 2026');
     s.eq('monthly: the second row is empty, as ever',J(mo.sheets[0].aoa[1]),'[]');
     // the whole workbook equals the old function's
     const x=mk();loadOld(x);sel(x,'monthly','');x.F.renderPayrollPage();await x.F._payrollAfterRender();

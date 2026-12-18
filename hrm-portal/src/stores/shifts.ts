@@ -1,6 +1,6 @@
 // Shift Timings: department defaults, per-employee overrides and the settings write. READS are always allowed (hrm_policies/main is staff-readable);
-// the SAVE mirrors the main app's `_persistPolicyChange('shiftTemplates', ...)` step for step and runs only with VITE_SHIFT_SETTINGS_WRITE=live
-// (default OFF; the gate refuses it too). Owners only (afnan/ammar, firestore.rules isOwner).
+// the SAVE mirrors the main app's `_persistPolicyChange('shiftTemplates', ...)` step for step and runs only with VITE_SHIFT_SETTINGS_WRITE
+// (default ON, =off turns it off; the gate refuses it too). Owners only (afnan/ammar, firestore.rules isOwner).
 //   1. update hrm_policies/main  { shiftTemplates (label stripped), lastUpdatedBy, lastUpdatedAt }
 //   2. add   policy_change_log   { id, policyKey, oldValue, newValue, changedBy, changedAt, reason, affectedEmployees, notificationsSent }
 //   3. add   hrm_notifications   { type 'policy_change', title 'Policy updated', message, forRole 'all', relatedTo (the log id), priority 'normal', ... }
@@ -16,6 +16,7 @@ import * as S from '@/logic/shifts'
 import { countFromNote } from '@/logic/overtime'
 import { useAttendanceStore } from './attendance'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 const fail = (message: string): Done => ({ ok: false, message })
 
 export const useShiftsStore = defineStore('shifts', () => {
@@ -27,8 +28,8 @@ export const useShiftsStore = defineStore('shifts', () => {
   const countFrom = computed(() => countFromNote(policy.value, att.rawPolicy))
   const isOwner = computed(() => att.isStaff && !session.isQa.value && S.POLICY_EDITORS.includes(att.actingAs as any))
   const writeOn = computed(() => featureOn('shiftSettingsWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
-  const noShift = computed(() => S.unassigned(att.people.filter((p) => p.status !== 'inactive') as any))
-  const overrides = computed(() => att.people.filter((p) => p.status !== 'inactive' && (p.shiftStart || p.shiftEnd)).map((p) => ({ id: p._id, name: p.name, department: p.department, start: p.shiftStart || '', end: p.shiftEnd || '' })))
+  const noShift = computed(() => S.unassigned(att.people.filter(isActiveEmployee) as any))
+  const overrides = computed(() => att.people.filter((p) => isActiveEmployee(p) && (p.shiftStart || p.shiftEnd)).map((p) => ({ id: p._id, name: p.name, department: p.department, start: p.shiftStart || '', end: p.shiftEnd || '' })))
   async function load(force = false) {
     status.value = 'loading'
     await att.loadBase(force)
@@ -59,7 +60,7 @@ export const useShiftsStore = defineStore('shifts', () => {
     } catch (e) {
       return fail(isDenied(e) ? 'Not saved: the rules do not allow it (only Afnan and Ammar can change policy).' : 'Not saved: ' + ((e as Error).message || 'try again'))
     }
-    const affected = att.people.filter((e) => e.status !== 'inactive').length
+    const affected = att.people.filter(isActiveEmployee).length
     let logId = ''
     try {
       logId = await store.value.addStaff('Policy Change Log', (id) => ({ id, policyKey: 'shiftTemplates', oldValue: p.oldStore, newValue: p.newStore, changedBy: by, changedAt: now, reason: reason.trim(), affectedEmployees: affected, notificationsSent: [] }))

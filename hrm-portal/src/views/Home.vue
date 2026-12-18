@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// Home per role (mock screens-a). Greeting and live clock, KPI cards, important-notice banner, Announcements, Reports (3 tiles; the hub is
-// Phase 3), Needs your decision, Quickies. Every number comes from a store that has loaded; where the data is not available to this person
-// or not built yet (attendance is Phase 3) the card shows a dash and says why, never an invented figure.
+// Home per role (mock screens-a). Greeting and live clock, KPI cards, important-notice banner, Announcements, Reports (3 tiles), Needs your decision,
+// Quickies. Every number comes from a store that has loaded; where the data is not available to this person
+// or cannot be read, the card shows a dash and says why, never an invented figure.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '@/components/Icon.vue'
@@ -15,15 +15,17 @@ import { useLeaveStore } from '@/stores/leave'
 import { useRequestsStore } from '@/stores/requests'
 import { usePayslipsStore } from '@/stores/payslips'
 import { useKioskStore } from '@/stores/kiosk'
+import { useAttendanceStore } from '@/stores/attendance'
 import { useAnnouncementsStore } from '@/stores/announcements'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useFeature, useToast } from '@/composables'
 import { kioskAllowed } from '@/logic/kiosk'
 import { audienceKind } from '@/logic/announcements'
 import { LEAVE_TYPE_INFO } from '@/logic/leave'
-import { whenText, stamp } from '@/logic/dates'
+import { whenText, stamp, clock12 } from '@/logic/dates'
 import { DEFAULT_FILTERS } from '@/logic/reports'
 import { pkr, slipPeriod, slipStatus } from '@/logic/payslip'
+import { isActiveEmployee } from '@/logic/active'
 
 const session = useSession()
 const router = useRouter()
@@ -33,6 +35,7 @@ const lv = useLeaveStore()
 const rq = useRequestsStore()
 const ps = usePayslipsStore()
 const k = useKioskStore()
+const att = useAttendanceStore()
 const a = useAnnouncementsStore()
 const notes = useNotificationsStore()
 const annOn = useFeature('announcements')
@@ -45,7 +48,7 @@ const kioskOk = computed(() => kioskOn.value && kioskAllowed(role.value, me.grad
 const clock = ref('')
 let timer: ReturnType<typeof setInterval> | undefined
 function tick() {
-  clock.value = new Date(Date.now() + 5 * 3600000).toISOString().slice(11, 16)
+  clock.value = clock12(Date.now())
 }
 onMounted(() => {
   tick()
@@ -55,6 +58,7 @@ onMounted(() => {
   void lv.load()
   void ps.load()
   if (staff.value) void rq.loadAtt(selfOn.value)
+  if (staff.value) void loadStaffIn()
   if (annOn.value) void a.load()
   void me.load().then(async () => {
     if (kioskOk.value) await k.load()
@@ -68,10 +72,22 @@ const greet = computed(() => {
 })
 const sub = computed(() => me.employee?.designation || (role.value === 'owner' ? 'Owner' : role.value === 'manager' ? 'Manager' : 'Team member'))
 const dash = '-'
+// Staff IN today: the same count the Attendance screen shows for today. A day that cannot be read stays a dash, never "nobody".
+const staffIn = ref<{ in: number; tracked: number } | null>(null)
+async function loadStaffIn() {
+  try {
+    await att.loadBase()
+    if (att.baseStatus !== 'ready') return
+    const d = await att.loadDay(att.today)
+    if (!d.unread) staffIn.value = { in: d.totals.in, tracked: d.totals.tracked }
+  } catch {
+    staffIn.value = null
+  }
+}
 const leaveWaiting = computed(() => (lv.status === 'ready' && lv.state === 'on' ? lv.rows.filter((r) => r.status === 'pending').length : null))
 const attWaiting = computed(() => (rq.attStatus === 'ready' ? rq.att.filter((r) => r.status === 'waiting').length : null))
 const kioskOpen = computed(() => (k.status === 'ready' ? k.rows.filter((r) => r.status === 'Open').length : null))
-const people = computed(() => (lv.status === 'ready' && lv.people.length ? lv.people.length : null))
+const people = computed(() => (lv.status === 'ready' && lv.people.length ? lv.people.filter(isActiveEmployee).length : null))
 // Reports card (owner / manager): three reports with their figure, worked out from the data this login may read. A report that cannot be worked
 // out (feed unreadable) still shows its tile, without a figure. Worker sessions never create the store's data.
 const reportsStore = useReportsStore()
@@ -124,7 +140,7 @@ async function gotIt(id?: string) {
         <h2 data-testid="home-greeting">{{ greet }}</h2>
         <div class="sub"><span>{{ sub }}</span><GradeSprite v-if="me.grade" :grade="me.grade" :size="26" /><span class="pill blue" data-testid="home-role">Viewing as {{ role }}</span></div>
       </div>
-      <div class="sa-clk"><b>{{ clock || '--:--' }}</b>Live time</div>
+      <div class="sa-clk"><b>{{ clock || '-:-- --' }}</b>Live time</div>
     </div>
 
     <div v-for="n in a.banners" :key="n._id" class="bn red ag-hb" role="alert" data-testid="important-banner">
@@ -137,7 +153,7 @@ async function gotIt(id?: string) {
       <div class="sa-kpi" style="cursor: pointer" @click="router.push('/leave')"><span class="l"><Icon name="calx" :size="14" />Leave waiting</span><span class="v">{{ show(leaveWaiting) }}</span><span class="s" :class="leaveWaiting ? 'amber' : ''">{{ lv.state === 'on' ? 'Needs a decision' : 'Leave is not switched on' }}</span></div>
       <div class="sa-kpi" style="cursor: pointer" @click="router.push('/att-requests')"><span class="l"><Icon name="uchk" :size="14" />Attendance requests</span><span class="v">{{ show(attWaiting) }}</span><span class="s">Waiting for an answer</span></div>
       <div class="sa-kpi" :style="kioskOk ? 'cursor: pointer' : ''" @click="kioskOk && router.push('/kiosk-requests')"><span class="l"><Icon name="inbox" :size="14" />Kiosk open</span><span class="v">{{ show(kioskOpen) }}</span><span class="s">{{ kioskOk ? 'Still open' : 'Not switched on' }}</span></div>
-      <div class="sa-kpi"><span class="l"><Icon name="clock" :size="14" />Staff IN today</span><span class="v">{{ dash }}</span><span class="s">Attendance arrives in Phase 3</span></div>
+      <div class="sa-kpi" style="cursor: pointer" data-testid="kpi-staff-in" @click="router.push('/attendance')"><span class="l"><Icon name="clock" :size="14" />Staff IN today</span><span class="v">{{ staffIn ? staffIn.in : dash }}</span><span class="s">{{ staffIn ? `of ${staffIn.tracked} tracked` : 'Open Attendance' }}</span></div>
     </div>
 
     <template v-else>

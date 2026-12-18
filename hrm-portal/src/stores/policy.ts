@@ -4,7 +4,7 @@
 //   2. add    policy_change_log { id, policyKey, oldValue, newValue, changedBy, changedAt, reason, affectedEmployees, notificationsSent }
 //   3. add    hrm_notifications { type 'policy_change', title 'Policy updated', forRole 'all', relatedTo (the log id) }
 //   4. add    activity 'Policy changed'
-// Runs only with VITE_POLICY_WRITE=live (default OFF; the gate refuses it too).
+// Runs only with VITE_POLICY_WRITE (default ON, =off turns it off; the gate refuses it too).
 // ENGINE EDITS (logic only, no screen yet; js/policy-engine-c.js): saveEngine (loan table, loan rules, deduction order, discount ladder: ONE transaction, a log row per key, the hrm_discounts/current copy for the ladder),
 // regradePreview / bandsPreview (memory only) and regradeApply (the grade bands and every affected person in ONE transaction, max 400, refused when the preview is stale, then the staff directory copy).
 // Owners only, a reason required; the re-grade needs VITE_EMPLOYEES_WRITE as well because it writes employees. The pure half is logic/ppolEdit.ts.
@@ -22,6 +22,7 @@ import {
 import { fail, ok, refused, useActor, logActivity, notify } from './p6'
 import { useEmployeesStore } from './employees'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 
 export interface LogRow { _id: string; policyKey: string; oldValue: unknown; newValue: unknown; changedBy: string; changedAt: number; reason: string; affectedEmployees: number }
 export type PolicyDef = (typeof POLICY_DEFS)[number]
@@ -84,7 +85,7 @@ export const useDefsStore = defineStore('policy', () => {
   async function persist(key: string, oldValue: unknown, newValue: unknown, reason: string, summary = ''): Promise<Done> {
     const now = Date.now()
     const by = who.name.value
-    const affected = emps.rows.filter((e) => e.status !== 'inactive').length
+    const affected = emps.rows.filter(isActiveEmployee).length
     try {
       await store.value.updateStaff('Policy', 'main', { [key]: newValue, lastUpdatedBy: by, lastUpdatedAt: now })
     } catch (e) {

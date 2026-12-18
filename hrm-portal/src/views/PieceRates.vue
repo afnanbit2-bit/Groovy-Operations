@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Piece Rates (Phase 6): the rate card. Rates are whole paisa per piece or per dozen, from a day, for one article or all articles. A change is a NEW rate with a later day; an old rate
-// is never edited, only voided (with a reason). Owners and Mustafa read it; only owners add or void. Writes run only with VITE_POLICY_WRITE=live. No pay is calculated here (Phase 7).
+// is never edited, only voided (with a reason). Owners and Mustafa read it; only owners add or void. Writes run only with VITE_POLICY_WRITE. No pay is calculated here (Phase 7).
+import WriteOff from '@/components/WriteOff.vue'
 import { onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -45,7 +46,7 @@ async function go() {
     <div v-else-if="rs.status === 'error'" class="bn red" role="alert"><span>Could not load the rate card. Check your connection and try again.</span></div>
     <template v-else>
       <div v-if="!rs.isOwner" class="bn blue" role="status"><span>You can read the rate card. Only an owner adds or voids a rate.</span></div>
-      <div v-else-if="!rs.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Adding and voiding from here is switched off until the switch is turned on (VITE_POLICY_WRITE). You can read everything. Use GRVY Ops, Policy Engine, for now.</span></div>
+      <WriteOff v-else-if="!rs.writeOn" text="Adding and voiding from here is switched off until the switch is turned on (VITE_POLICY_WRITE). You can read everything. Use GRVY Ops, Policy Engine, for now." />
       <section v-for="g in rs.view.groups" :key="g.articleCode" class="kcard" :data-article="g.articleCode || 'all'">
         <div class="kch"><b>{{ g.label }}</b><span class="pill gray">{{ g.items.length }} rate{{ g.items.length === 1 ? '' : 's' }}</span></div>
         <div class="kcb"><div class="tw"><table class="kt" style="min-width: 520px"><thead><tr><th scope="col">Rate</th><th scope="col">From</th><th scope="col">State</th><th scope="col">Note</th><th scope="col" /></tr></thead><tbody>

@@ -1,6 +1,6 @@
 // Phase 2 screens, mounted whole (router, shell, stores) over the dev fixtures and a call log. No real Firestore: a write here is a
 // FakeAdapter call that the assertions read back.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
@@ -11,7 +11,8 @@ import { __setGateForTest } from '@/auth/gate'
 import { __setAdapterForTest } from '@/data/provider'
 import { devFixtureAdapter } from '@/data/devFixtures'
 import type { FakeAdapter } from '@/data/fakeAdapter'
-import { boot, __unmountPrevious } from './helpers'
+import { boot, __unmountPrevious, stubSwitchesOff } from './helpers'
+afterEach(() => vi.unstubAllEnvs())
 
 const W = (f: FakeAdapter) => f.calls.filter((c) => c.op === 'set' || c.op === 'add' || c.op === 'update')
 const q = (sel: string) => document.querySelector<HTMLElement>(sel)
@@ -83,6 +84,7 @@ describe('Leave (worker)', () => {
     expect(W(f)).toEqual([])
   })
   it('real build, self-service flag off: the form explains and the send is refused before any write', async () => {
+    stubSwitchesOff() // every switch is ON by default; this test simulates a build with them set to off
     const f = devFixtureAdapter()
     await bootReal('worker', '/leave-self', f)
     expect(q('[data-testid=self-off]')).toBeTruthy()
@@ -173,6 +175,7 @@ describe('Attendance requests and advances', () => {
     expect(W(g)).toEqual([])
   })
   it('real build: attendance and advances do not even query a collection with no published rules', async () => {
+    stubSwitchesOff() // every switch is ON by default; this test simulates a build with them set to off
     const f = devFixtureAdapter()
     await bootReal('worker', '/att-requests', f)
     await bootReal('worker', '/advances', f)
@@ -203,6 +206,7 @@ describe('Kiosk requests', () => {
     expect(g.calls.filter((c) => c.collection === 'kiosk_requests')).toEqual([])
   })
   it('real build, flag off: honest state and not one call to kiosk_requests', async () => {
+    stubSwitchesOff() // every switch is ON by default; this test simulates a build with them set to off
     const f = devFixtureAdapter()
     await bootReal('owner', '/kiosk-requests', f)
     expect(q('[data-testid=needs-rules]')!.textContent).toMatch(/not switched on/i)
@@ -264,6 +268,7 @@ describe('Announcements', () => {
     expect(W(f).find((c) => c.id === 'an1')!.data).toMatchObject({ pinned: false, rev: 2 })
   })
   it('real build, flag off: honest state, not one call to announcements or reads (Home included)', async () => {
+    stubSwitchesOff() // every switch is ON by default; this test simulates a build with them set to off
     const f = devFixtureAdapter()
     await bootReal('worker', '/announcements', f)
     await bootReal('worker', '/home', f)
@@ -288,7 +293,7 @@ describe('Notifications and Home', () => {
       expect(q('[data-testid=home-announcements]')).toBeTruthy()
     }
     await boot({ role: 'owner', path: '/home' })
-    expect(q('[data-testid=kpis]')!.textContent).toContain('Attendance arrives in Phase 3')
+    expect(q('[data-testid=kpis]')!.textContent).toContain('Staff IN today')
     expect(q('[data-testid=home-reports]')).toBeTruthy()
     expect(q('[data-testid=home-decisions]')).toBeTruthy()
   })

@@ -1,6 +1,6 @@
 // Payroll (Phase 7): what the Payroll screen shows and the four writes behind it. Reads: every payslip (owners and Mustafa), the legacy payroll_runs headers, the employees and the policy.
 // The figures shown are the stored ones; what is due and who can be paid comes from the ported engine (logic/payroll.ts over payrollCore.ts, parity-tested). Writes are stores/payrollWriter.ts,
-// each running only with VITE_PAYROLL_WRITE=live (default OFF; the gate refuses it too). See DECISIONS.md P7.
+// each running only with VITE_PAYROLL_WRITE (default ON, =off turns it off; the gate refuses it too). See DECISIONS.md P7.
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'
