@@ -331,3 +331,32 @@ Branch `claude/project-thread-jz73bd`, draft PR #118 (same PR as Phases 0 to 3; 
 - The licence reading (ShareAlike limited to the data set) is mine, not a legal opinion.
 - The gate accepts either of two switches for `hrm_policies` (P4-4): with only the holidays switch on, the gate alone would not stop a shift-timings save; the Shift Timings store and screen still refuse it.
 - Visual match was reviewed from screenshots against the mock's code and screen, not pixel-measured.
+
+# Phase 5 summary (Recruitment)
+
+## What is wired
+- Four screens under Recruitment (owner and manager only; workers are sent home): Openings (list, drawer, 5-step Post a Job with live preview), Candidate book (list and kanban, stage moves, notes, contact), Interviews (upcoming, week, done, feedback), Onboarding (progress per person, joining checklist template, five sign-up tasks).
+- Runs today on the localhost simulation (`?devrole=owner|manager|worker`) with the mock's cast.
+
+## Built but behind a flag (OFF in a real build)
+- All writes, behind `VITE_RECRUITMENT_WRITE=live`. Four NEW collections; no rules exist for them yet (proposed in `hrm-portal/rules/recruitment.rules.txt`, tested on the emulator, NOT published).
+
+## Not built (by design)
+- Resume upload, Convert to employee, Exit clearance (Phase 6 and outside-service limits; see DECISIONS.md P5-9, P5-10).
+
+## Tests (Node 20.20.2)
+- Vitest 31 files, 2,718 tests passed; typecheck clean; build OK.
+- Rules emulator `tests/rules-emulator-hrm-portal.js`: 250 passed, 0 failed (92 earlier plus 158 new).
+- Playwright: 4 screens x owner/manager/worker x 1280/360 x dark/light, 0 console errors, no horizontal overflow; post-a-job steps 1 to 5, candidate drawer, schedule dialog stacking, interview tabs and template tab at both widths and both themes.
+- `node tests/run.js` hrm-portal-wiring (44), invariants (806), netlify-node20 (52) pass.
+
+## What Ammar runs, in order (nothing below was run by me)
+1. Review DECISIONS.md P5-3 (who may post), P5-6 (start/closing date rule), P5-12 (ref collisions).
+2. Open `hrm-portal/rules/recruitment.rules.txt`, splice it into `firestore.rules` inside `match /databases/{database}/documents`, and publish from the repo file in the Console. Not done by me.
+3. Turn writing on: Netlify, Environment variables, `VITE_RECRUITMENT_WRITE=live`, trigger deploy.
+4. Sign in as Afnan, post one test opening, add a candidate, book an interview, start onboarding for one person.
+
+## Risks and unverified
+- Nothing ran against live Firestore; the rules are proven on the emulator only and are not published.
+- Visual match reviewed from screenshots against the mock, not pixel-measured.
+- Mock's start/closing rule is ambiguous (P5-6).

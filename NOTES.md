@@ -145,3 +145,19 @@
 - Vitest 2,636, typecheck, build Node 20; Playwright 24 runs; repo checks invariants/hrm-portal-wiring/netlify-node20.
 ### Next
 - Ammar: steps in PROJECT_SUMMARY.md Phase 4 "What Ammar runs". Decide worker read (P4-6). Then Phase 5.
+
+## Phase 5 (HRM portal Recruitment, branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Openings, Post a Job (5 steps), Candidate book, Interviews, Onboarding checklist; owner/manager only; writes behind `VITE_RECRUITMENT_WRITE`.
+### Decisions
+- New collections job_openings, job_applicants, interviews, onboarding_tasks; proposed rules in `hrm-portal/rules/recruitment.rules.txt`, not published. Full list: DECISIONS.md P5-1..P5-18.
+- Owners post; managers do candidates/interviews/onboarding; CNIC last 6 only; no uploads; `fullName` not `name`.
+### Files touched
+- `hrm-portal/src/{logic/recruitment,stores/recruitment,views/{Openings,Candidates,Interviews,Onboarding},components/{PostJob,PostJobPreview,RichText,ScheduleDialog},styles/phase5.css,data/{gate,registry,devFixtures},config/flags,nav,router,main}`, `hrm-portal/rules/recruitment.rules.txt`, `hrm-portal/tests/recruitment.*.test.ts`, `tests/rules-emulator-hrm-portal.js`.
+- Not touched: `firestore.rules`, `sw.js`, `js/*`, `attendance-sync/`.
+### Gotchas
+- `fromStored` sets name = doc id. Mock seed breaks its own start/close rule. Refs are client max+1.
+### Done
+- Vitest 2,718 (31 files), typecheck, build, emulator 250/0, Playwright owner/manager/worker 1280/360 dark/light 0 errors, repo checks.
+### Next
+- Ammar: PROJECT_SUMMARY.md Phase 5 "What Ammar runs". Then Phase 6 (Employees, Exits, Convert to employee).

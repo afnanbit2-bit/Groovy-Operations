@@ -236,3 +236,46 @@ Same branch (`claude/project-thread-jz73bd`) and the same draft PR #118. Nothing
 - The package's Eid dates (20 Mar 2026, 27 May 2026, 24 Jun 2026, 25 Aug 2026) are astronomical estimates; the mock's moon dates differ by a day or two from them. Treat every moon row as a proposal.
 - No rules emulator test was added: no new rules are needed, and the existing emulator suite has no `hrm_policies` case (unchanged). The owner-write rule is read from the repo file only.
 - The screen tests depend on the real clock for the year tabs (today's year and the next); a test run in 2028 or later would not find the 2027 tab.
+
+# Phase 5 (Recruitment)
+
+## O. Decisions
+
+| # | Decision | Why / safer reading | Rollback |
+|---|---|---|---|
+| P5-1 | NEW COLLECTIONS: `job_openings`, `job_applicants`, `interviews`, `onboarding_tasks`. No candidate or recruitment collection exists in `js/` or `firestore.rules` (grep). | Nothing existing is read, migrated or changed. | Delete the flag and rules; no data to undo. |
+| P5-2 | Writes sit behind `VITE_RECRUITMENT_WRITE=live` (default OFF; always on in the localhost `?devrole=` simulation). Gate scope `write`: reads allowed, writes refused. A denied real read shows the NeedsRules state. | Same pattern as Phases 3 and 4. Proposed rules are NOT published. | Unset the flag. |
+| P5-3 | WHO: owners (afnan, ammar) post and change openings. Owners AND managers (`isOM()`, by e-mail, no claims) handle candidates, interviews and onboarding. Workers never see Recruitment (nav, router guard, view, store and ScopedStore all refuse). | Brief: owner/manager only. Posting is owner-only as the safer reading; kiosk uses a P4+ grade instead, this does not. | Change `joCreate`/`joUpdate` to `isOM()`. |
+| P5-4 | "+ New Opening" is HIDDEN (not toast-refused) for managers and when the flag is off. | Do not offer a button that cannot work. | n/a |
+| P5-5 | DRAFTS: the mock says "Editing a draft" but has no way in. Added "Edit draft" on the drawer. Publish from the drawer is refused unless the opening is complete. A draft cannot be Closed. | Smallest addition that makes the mock's text true. | Remove the button. |
+| P5-6 | AMBIGUOUS (needs Ammar): the mock rule "Closing date must be on or after the start date" is kept literally, but the mock's own seed data (start 4 Jan 2027, close 31 Dec 2026) breaks it. Unclear if "Start date" is the job start or the posting start. My dev fixtures use start before close. | Kept the written rule. | One line in `validateStep`. |
+| P5-7 | Candidate name is stored as `fullName`, not `name`. | `fromStored` sets `name` = document id and would overwrite it. | n/a |
+| P5-8 | CNIC is stored as its LAST 6 DIGITS only (mock shows "Ending 482913"). Anything else is refused by the screen and the rules. | Least personal data. | n/a |
+| P5-9 | No resume upload or preview. Documents are a "received" list only. | Outside service (Cloudinary) is not allowed for candidate data. | n/a |
+| P5-10 | "Convert to employee" is NOT built; a hired candidate shows a note. The mock's Exit clearance tab is NOT built. | Both belong to Phase 6 (Employees, Exits). | Phase 6. |
+| P5-11 | Onboarding: one document per new hire, doc id = employee id; the joining template is the doc `template` (owner-only write). New hires are picked from employees who have no checklist yet. The last 5 template steps are the sign-up tasks (Sign-up approved, Activation code handed over, Account activated, Profile photo added, Policies read). | Matches the brief; doc id makes a second checklist for one person impossible. | n/a |
+| P5-12 | Ref numbers (OP-, CA-, IV-) are max+1 computed on the client. Two people saving at the same moment can get the same ref. Document ids are unique, so nothing is overwritten. | No counter document exists; a rule cannot allocate one. | Add a counter later. |
+| P5-13 | "Hired this month" is derived from `stageAt`; its subtext reads "in {Month Year}" instead of the mock's hardcoded line. | A fixed line would go wrong next month. | n/a |
+| P5-14 | Interviewer, reviewer and reports-to lists come from employees of grade P3 and above, with a text fallback. Departments are the mock's 8 plus any in the employee list. | No other source exists. | n/a |
+| P5-15 | Pay is a salary RANGE (min and max), never a grade band, as briefed. | Brief. | n/a |
+| P5-16 | Mock CSS `.sa-*` for recruitment was renamed `.rc-*`; Home already uses `.sa-*`. | Avoid a class clash. | n/a |
+| P5-17 | No `v-html` for user text: `richBlocks` returns data and `RichText.vue` renders it. | Stops script injection from pasted text. | n/a |
+| P5-18 | RULES GAPS (known, written in the rules file): client clocks decide `createdAt`/`stageAt`; checklist items are checked for count and size, not one by one (a rule cannot loop). Delete is refused everywhere; candidate notes are append-only; every update must raise `rev` by exactly 1. | Rules language limits. | n/a |
+
+## P. Write paths added in Phase 5 (FakeAdapter only in tests; nothing written to production)
+
+| Write | Document | Switch | Rule |
+|---|---|---|---|
+| Post / edit / publish / hold / close | `job_openings/{auto}` | `VITE_RECRUITMENT_WRITE` | PROPOSED (`hrm-portal/rules/recruitment.rules.txt`): owner only |
+| Add candidate, move stage, note | `job_applicants/{auto}` | same | PROPOSED: isOM; create needs an Open opening (`get()`) |
+| Schedule, feedback | `interviews/{auto}` | same | PROPOSED: isOM; update is feedback only |
+| Start onboarding, tick, template | `onboarding_tasks/{employeeId}` and `template` | same | PROPOSED: isOM; template owner-only |
+
+None of these rules are in `firestore.rules`. Until they are published in the Console, a real build refuses every write (and a real read of these collections is denied).
+
+## Q. Gotchas found (Phase 5)
+
+- `fromStored` overwrites a stored `name` with the doc id (P5-7).
+- Rules emulator caught two loose date checks (size only); tightened to a `matches` pattern. A missing-key test needs the key deleted, since Firestore refuses `undefined`.
+- The mock seed data breaks its own start/close rule (P5-6).
+- A fixture opening must pass `openingComplete`, so dev data is built through the same builders as real saves.
