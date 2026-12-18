@@ -1,0 +1,23 @@
+import { defineConfig } from 'vitest/config'
+import vue from '@vitejs/plugin-vue'
+import { fileURLToPath, URL } from 'node:url'
+
+// The portal is served at /hrm/ on the SAME origin as the main app (same origin = shared Firebase sign-in).
+// It builds into <repo root>/hrm/ (gitignored). The main app has no build step and is not touched.
+export default defineConfig({
+  base: '/hrm/',
+  plugins: [vue()],
+  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  build: {
+    outDir: '../hrm',
+    emptyOutDir: true,
+    sourcemap: false,
+  },
+  test: {
+    environment: 'jsdom',
+    include: ['tests/**/*.test.ts'],
+    css: false,
+    // frappe-ui ships .ts/.vue source with extensionless imports; Vitest must transform it, not load it as-is.
+    server: { deps: { inline: [/frappe-ui/] } },
+  },
+})

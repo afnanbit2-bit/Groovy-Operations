@@ -1,0 +1,35 @@
+<script setup lang="ts">
+// One leave request as a card (mock leaveCard): who, type, dates, days, reason, status, history. Actions come through the slot.
+import { computed } from 'vue'
+import { LEAVE_TYPE_INFO, type LeaveRow } from '@/logic/leave'
+import { whenText } from '@/logic/dates'
+
+const props = defineProps<{ row: LeaveRow; showWho?: boolean }>()
+const THEME: Record<string, string> = { pending: 'amber', approved: 'green', rejected: 'red', cancelled: 'gray' }
+const label = computed(() => props.row.status[0].toUpperCase() + props.row.status.slice(1))
+const span = computed(() => (props.row.to !== props.row.from ? `${whenText(props.row.from)} to ${whenText(props.row.to)}` : whenText(props.row.from)))
+const history = computed(() => {
+  const r = props.row
+  const out = [`Sent ${whenText(new Date(r.createdAt).toISOString().slice(0, 10))} by ${r.requestedByName || r.requestedBy}${r.onBehalf ? ' for them' : ''}`]
+  for (const e of r.edits || []) out.push(`${e.status[0].toUpperCase() + e.status.slice(1)} by ${e.decidedByName || e.decidedBy}${e.note ? ': ' + e.note : ''}`)
+  return out
+})
+</script>
+
+<template>
+  <article class="sb-req" :data-leave="row._id">
+    <div class="hd">
+      <b v-if="showWho">{{ row.employeeName }}</b>
+      <b v-else>{{ LEAVE_TYPE_INFO[row.type]?.label || row.type }}</b>
+      <span class="pill" :class="THEME[row.status]" :data-status="row.status">{{ label }}</span>
+      <span v-if="!LEAVE_TYPE_INFO[row.type]?.paid" class="sb-chip">Unpaid</span>
+    </div>
+    <div class="sb-kv">
+      <span v-if="showWho"><b>{{ LEAVE_TYPE_INFO[row.type]?.label || row.type }}</b></span>
+      <span>{{ span }}</span><span>{{ row.halfDay ? 'Half day' : row.days + ' day' + (row.days === 1 ? '' : 's') }}</span>
+    </div>
+    <p>{{ row.reason }}</p>
+    <div class="hist">{{ history.join('. ') }}</div>
+    <slot />
+  </article>
+</template>

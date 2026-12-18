@@ -1,0 +1,139 @@
+// Reports store (owner / manager). Reads: the employee list and the attendance feed through the attendance store (the same read-only paths as the
+// Attendance screen), approved leave, overtime approvals. It WRITES NOTHING to Firestore. Favourites, recently opened reports and saved views are
+// per-browser preferences kept in localStorage (key per username): they are not company data, so no collection and no rule is needed.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { useStore } from '@/data/provider'
+import { storedRow } from '@/data/registry'
+import { useSession } from '@/auth/session'
+import { useAttendanceStore } from './attendance'
+import * as S from '@/logic/shifts'
+import * as R from '@/logic/reports'
+
+interface Prefs { fav: Record<string, 1>; rec: string[]; last: Record<string, number>; vw: Record<string, Array<{ label: string; f: Partial<R.Filters> }>> }
+const EMPTY = (): Prefs => ({ fav: {}, rec: [], last: {}, vw: {} })
+export interface Run { def: R.ReportDef; range: R.RangeSpec; cur: R.Row[]; prev: R.Row[] | null; env: R.Env; filters: R.Filters; warnings: string[] }
+
+export const useReportsStore = defineStore('reports', () => {
+  const att = useAttendanceStore()
+  const store = useStore()
+  const session = useSession()
+  const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
+  const prefs = ref<Prefs>(EMPTY())
+  const key = () => 'hrm-portal.reports.v1.' + (session.username.value || session.role.value)
+  function loadPrefs() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(key()) || 'null')
+      if (raw && typeof raw === 'object') prefs.value = { ...EMPTY(), ...raw }
+    } catch {
+      prefs.value = EMPTY()
+    }
+  }
+  function savePrefs() {
+    try {
+      localStorage.setItem(key(), JSON.stringify(prefs.value))
+    } catch {
+      /* storage blocked: the choice lasts for this page only */
+    }
+  }
+  const role = computed(() => session.role.value)
+  const list = computed(() => R.reportsFor(role.value))
+  const people = computed(() => R.peopleOf(att.people))
+  const departments = computed(() => R.deptList(people.value.map((p) => ({ dept: p.dept }) as R.Row)))
+
+  async function init() {
+    if (status.value === 'ready' || status.value === 'loading') return
+    status.value = 'loading'
+    loadPrefs()
+    await att.loadBase()
+    status.value = att.baseStatus === 'denied' ? 'denied' : att.baseStatus === 'ready' ? 'ready' : 'error'
+  }
+
+  // ---- favourites, recent, saved views ----
+  function toggleFav(id: string): boolean {
+    if (prefs.value.fav[id]) delete prefs.value.fav[id]
+    else prefs.value.fav[id] = 1
+    savePrefs()
+    return !!prefs.value.fav[id]
+  }
+  function opened(id: string) {
+    prefs.value.rec = [id, ...prefs.value.rec.filter((x) => x !== id)].slice(0, 8)
+    prefs.value.last[id] = Date.now()
+    savePrefs()
+  }
+  function saveView(id: string, label: string, f: R.Filters) {
+    const fx: Partial<R.Filters> = { range: f.range, dept: f.dept, grade: f.grade, q: f.q, group: f.group }
+    if (f.sort) fx.sort = { k: f.sort.k, dir: f.sort.dir }
+    ;(prefs.value.vw[id] = prefs.value.vw[id] || []).push({ label, f: fx })
+    savePrefs()
+  }
+  const viewsOf = (def: R.ReportDef) => [...def.views, ...(prefs.value.vw[def.id] || [])]
+
+  // ---- the data ----
+  let loaded: { lo: string; hi: string; env: R.Env } | null = null
+  async function envFor(lo: string, hi: string): Promise<R.Env> {
+    if (loaded && loaded.lo <= lo && loaded.hi >= hi) return loaded.env
+    const a = loaded ? (loaded.lo < lo ? loaded.lo : lo) : lo
+    const b = loaded ? (loaded.hi > hi ? loaded.hi : hi) : hi
+    const input = await att.loadSpanInput(a, b)
+    let approvals: Record<string, any> = {}
+    let unread = false
+    try {
+      const rows = await store.value.listRange<any>('Overtime Approval', 'date', a, b)
+      approvals = S.otApprovalMap(rows.map((r) => storedRow<any>('Overtime Approval', r)))
+    } catch {
+      unread = true
+    }
+    const env: R.Env = { people: people.value, policies: att.rawPolicy, input, approvals, approvalsUnread: unread, today: att.today }
+    loaded = { lo: a, hi: b, env }
+    return env
+  }
+  /** Drop what was loaded (a reload, or a changed account). */
+  function reset() {
+    loaded = null
+    status.value = 'idle'
+  }
+  function snapEnv(): R.Env {
+    return { people: people.value, policies: att.rawPolicy, input: { employees: att.people, policies: att.rawPolicy, data: {}, today: att.today }, approvals: {}, approvalsUnread: false, today: att.today }
+  }
+  /** One report for the filters: the current and the earlier period, filtered. */
+  async function run(def: R.ReportDef, filters: R.Filters): Promise<Run> {
+    await init()
+    const today = att.today
+    if (def.kind === 'stub' || def.kind === 'link') return { def, range: R.rangeFor('this', today), cur: [], prev: null, env: snapEnv(), filters, warnings: [] }
+    if (def.kind === 'snap') {
+      const env = snapEnv()
+      const prevDay = R.snapPrevDay(today)
+      const range: R.RangeSpec = { cur: { start: '', end: today }, prev: { start: '', end: prevDay }, text: 'As at ' + R.fmtDay(today), vs: 'vs a year ago', sub: 'As at ' + R.fmtDay(today) + ', compared with a year ago (' + R.fmtDay(prevDay) + ')' }
+      return { def, range, cur: R.rowsFor(def, env, range.cur, filters), prev: R.rowsFor(def, env, range.prev!, filters), env, filters, warnings: [] }
+    }
+    const range = R.rangeFor(filters.range, today)
+    const env = await envFor(range.prev ? range.prev.start : range.cur.start, range.cur.end)
+    return { def, range, cur: R.rowsFor(def, env, range.cur, filters), prev: range.prev ? R.rowsFor(def, env, range.prev, filters) : null, env, filters, warnings: R.factsText(R.spanFacts(env, range.cur)).concat(range.prev ? R.factsText(R.spanFacts(env, range.prev)).filter((t) => t.startsWith('Nobody')).map((t) => 'Earlier period: ' + t) : []) }
+  }
+  /** rpHomePick: three reports for the Home card, favourites (most recently opened first), then recently opened, then the catalogue order. */
+  function homePick(): R.ReportDef[] {
+    const seen = new Set<string>(),
+      out: R.ReportDef[] = []
+    const add = (id: string) => {
+      const d = list.value.find((x) => x.id === id)
+      if (d && !seen.has(id)) {
+        seen.add(id)
+        out.push(d)
+      }
+    }
+    prefs.value.rec.filter((id) => prefs.value.fav[id]).forEach(add)
+    list.value.filter((d) => prefs.value.fav[d.id]).forEach((d) => add(d.id))
+    prefs.value.rec.forEach(add)
+    list.value.forEach((d) => add(d.id))
+    return out.slice(0, 3)
+  }
+  /** The default view of every report this role can open, for the hub tiles. */
+  async function tiles(): Promise<Record<string, Run>> {
+    const out: Record<string, Run> = {}
+    for (const def of list.value) out[def.id] = await run(def, { ...R.DEFAULT_FILTERS })
+    return out
+  }
+  return { status, prefs, role, list, people, departments, init, reset, toggleFav, opened, saveView, viewsOf, run, tiles, homePick, att }
+})
