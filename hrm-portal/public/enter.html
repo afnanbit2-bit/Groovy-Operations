@@ -11,10 +11,11 @@
      person on to where they were going. It holds no data and no secret. Plain script: the portal bundle is not
      loadable without the cookie. Firebase config and SDK version are the main app's (tests/hrm-portal-wiring). -->
 <style>
-  html{color-scheme:light dark}
+  html{color-scheme:light dark;background:#fff}
+  @media (prefers-color-scheme:dark){html{background:#101010}}
   body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font:14px/1.5 system-ui,sans-serif;background:#fff;color:#1f1f1f}
   @media (prefers-color-scheme:dark){body{background:#101010;color:#ececec}}
-  .g{width:40px;height:40px;border-radius:10px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+  .au-tile{display:block;width:56px;height:56px;border-radius:22%;user-select:none}
   h1{margin:0;font-size:20px;font-weight:600}
   p{margin:0;max-width:34ch;text-align:center;opacity:.8}
   a,button{font:inherit;color:inherit}
@@ -23,7 +24,8 @@
 </style>
 </head>
 <body>
-<div class="g">G</div>
+<!-- The sign-in page's tile (index.html .au-tile). Same-origin path on purpose: /hrm/* is gated and this page has no cookie yet. -->
+<img class="au-tile" src="/assets/auth-tile-192.png" alt="" width="56" height="56" draggable="false">
 <h1 id="t" hidden></h1>
 <p id="m">Checking your access</p>
 <button id="b" type="button" hidden></button>

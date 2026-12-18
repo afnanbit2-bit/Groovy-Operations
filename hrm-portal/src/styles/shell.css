@@ -105,6 +105,8 @@ svg.ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-wid
 }
 @media (prefers-reduced-motion:reduce){.sidebar{transition:none}#exitfade{transition:none}}
 
-/* Back to GRVY Ops: fade to white, then navigate to "/" (from the mock). Fixed white on purpose, in both themes. */
-#exitfade{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .55s ease;z-index:9999}
+/* Back to GRVY Ops: fade to the main app's own page colour (css/main.css --bg: #0E0E10 dark, #F4F4F4 light), then navigate
+   to "/", so no white frame sits between the two apps. */
+#exitfade{position:fixed;inset:0;background:#0E0E10;opacity:0;pointer-events:none;transition:opacity .55s ease;z-index:9999}
+html[data-theme="light"] #exitfade{background:#F4F4F4}
 #exitfade.on{opacity:1;pointer-events:auto}
