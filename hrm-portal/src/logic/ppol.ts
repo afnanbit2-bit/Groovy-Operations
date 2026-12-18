@@ -3,8 +3,9 @@
 // installment, eligibility, the legacy-loan suggestion, the staff discount ladder). Pure functions, no database and no clock: `today` is an argument.
 // This file is the original with three changes only: `export` on the public names; the `typeof _payCycleOf / _payProrate / pcoreLoanIsLegacy` look-ups of
 // other main-app files are dropped in favour of the private fallbacks the original already carries (they give the same answer: tests/ppol.parity.test.ts
-// loads the ORIGINAL file and compares); ppolAllocate and ppolCarryIn (payroll, Phase 7) are not ported. Type checking is switched off for this
+// loads the ORIGINAL file and compares); ppolAllocate and ppolCarryIn (payroll, Phase 7) are appended at the foot, unchanged except `export` and the direct _payDocPeriod import. Type checking is switched off for this
 // file on purpose so that it stays a line-for-line copy that can be diffed against js/payroll-policy.js.
+import { _payDocPeriod } from './payPeriods'
 function _ppolDeepFreeze(o){
   if(o&&typeof o==='object'&&!Object.isFrozen(o)){Object.freeze(o);Object.keys(o).forEach(k=>_ppolDeepFreeze(o[k]));}
   return o;
@@ -546,3 +547,50 @@ export function ppolRegradePlan(emps,pol,opts){
   return{rows,unchanged,skipped,signature:'rg1:'+_ppolHash(ppolBandsHash(P.bands)+'#'+sig)};
 }
 
+
+// ── deduction order and carry-over (Phase 7: payroll) ───────────────────────────────────────────────────────────────────
+function _ppolOrderOf(order){
+  let o=order;
+  if(o&&!Array.isArray(o)&&typeof o==='object'&&o.deductionOrder)o=o.deductionOrder;
+  const r=_ppolVOrder(o);
+  return r.ok?r.value:PPOL_DEFAULTS.deductionOrder.slice();
+}
+// A due or available figure: a whole number >= 0. A fraction is cut down (never up: nothing is ever taken that is not there).
+function _ppolDue(v){const n=Number(v);return isFinite(n)&&n>0?Math.floor(n):0;}
+export function ppolAllocate(available,items,order){
+  const it=(items&&typeof items==='object')?items:{};
+  const ord=_ppolOrderOf(order);
+  let left=_ppolDue(available);
+  const out={order:ord};
+  ord.forEach(k=>{
+    const due=_ppolDue(it[k]&&typeof it[k]==='object'?it[k].due:0);
+    const taken=Math.min(due,left);
+    left-=taken;
+    out[k]={due,taken,short:due-taken};
+  });
+  out.left=left;
+  return out;
+}
+export function ppolCarryIn(paidSlips,period){
+  const none={loan:0,purchases:0,fromSlipId:''};
+  const start=period&&typeof period.periodStart==='string'?period.periodStart:'';
+  if(isNaN(_ppolDayNum(start))||!Array.isArray(paidSlips))return none;
+  const eid=period.employeeId||'';
+  let best=null,bestEnd='',bestStart='';
+  paidSlips.forEach(s=>{
+    if(!s||typeof s!=='object'||s.status!=='paid')return;
+    if(eid&&s.employeeId&&s.employeeId!==eid)return;
+    let end=typeof s.periodEnd==='string'?s.periodEnd:'',st=typeof s.periodStart==='string'?s.periodStart:'';
+    if(isNaN(_ppolDayNum(end))){
+      const dp=typeof _payDocPeriod==='function'?_payDocPeriod(s):null;
+      end=dp?dp.periodEnd:'';st=dp?dp.periodStart:'';
+    }
+    if(isNaN(_ppolDayNum(end))||end>=start)return;
+    const later=best===null||end>bestEnd||(end===bestEnd&&(st>bestStart||(st===bestStart&&String(s._id||s.id||'')>String(best._id||best.id||''))));
+    if(later){best=s;bestEnd=end;bestStart=st;}
+  });
+  if(!best)return none;
+  const dd=(best.deductionDetail&&typeof best.deductionDetail==='object')?best.deductionDetail:{};
+  const short=k=>{const v=dd[k]&&typeof dd[k]==='object'?Number(dd[k].short):0;return isFinite(v)&&v>0?Math.round(v):0;};
+  return{loan:short('loan'),purchases:short('purchases'),fromSlipId:best._id||best.id||''};
+}
