@@ -112,9 +112,9 @@ const hostOpt = () => ({ host: process.env.FIRESTORE_EMULATOR_HOST ? process.env
   });
 
   console.log('== custom claims: the rules path ==');
-  await t('rules read ONLY the email and empId claims (no role, admin or other claim anywhere)', async () => {
+  await t('rules read ONLY the email, empId and role claims (no admin or other claim anywhere; role is read by the portal announcements rules and the hrm_notifications forRole targeting, merged 18 Dec 2026)', async () => {
     const used = Array.from(new Set((RULES.match(/request\.auth\.token\.(?:get\(\s*'([A-Za-z_]+)'|([A-Za-z_]+))/g) || []).map(m => (/'([A-Za-z_]+)'/.exec(m) || /token\.([A-Za-z_]+)/.exec(m))[1]))).sort();
-    const allowed = ['email', 'empId'];
+    const allowed = ['email', 'empId', 'role'];
     const extra = used.filter(u => allowed.indexOf(u) < 0);
     if (extra.length) throw new Error('rules read other claims: ' + extra.join(', '));
   });
