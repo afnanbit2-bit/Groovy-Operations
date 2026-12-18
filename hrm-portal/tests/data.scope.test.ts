@@ -19,7 +19,7 @@ describe('registry maps Frappe-style doctypes to our collections and fields', ()
   it('known doctypes point at the real collections', () => {
     expect(Object.fromEntries(Object.values(REGISTRY).map((d) => [d.doctype, d.collection]))).toEqual({
       Employee: 'employees', 'User Profile': 'user_profiles', 'User Account': 'user_accounts', 'Salary Slip': 'payslips', 'Leave Application': 'leave_requests',
-      'Advance Request': 'advance_requests', 'Attendance Request': 'attendance_requests', 'Kiosk Request': 'kiosk_requests', Announcement: 'announcements',
+      'Advance Request': 'advance_requests', 'Attendance Request': 'attendance_requests', 'Kiosk Request': 'kiosk_requests', 'Shift Request': 'shift_requests', Announcement: 'announcements',
       'Announcement Read': 'announcement_reads', Notification: 'hrm_notifications', 'Staff Directory': 'staff_directory', Policy: 'hrm_policies',
       'Employee Staff': 'employees', 'Attendance Correction': 'attendance_corrections', 'Attendance Excuse': 'attendance_excuses', 'Overtime Approval': 'overtime_approvals', 'Policy Change Log': 'policy_change_log',
       'Job Opening': 'job_openings', 'Job Applicant': 'job_applicants', Interview: 'interviews', 'Onboarding Task': 'onboarding_tasks',

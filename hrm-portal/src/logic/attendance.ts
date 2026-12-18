@@ -87,6 +87,10 @@ export interface RangeInput {
   leaveUnread?: boolean
   excuses?: Record<string, Rec>
   excusesUnread?: boolean
+  /** the APPROVED shift requests that touch the range (an approved request changes a person's shift for its days) */
+  shiftRequests?: sh.ShiftRequest[]
+  /** the read of shift requests failed: no override is applied and every day is listed as unread (like corrections) */
+  shiftRequestsUnread?: boolean
   startDay: string
   endDay: string
   /** Karachi today (YYYY-MM-DD) */
@@ -114,6 +118,7 @@ export interface RangeResult {
   excusesUnread: boolean
   leaveUnread?: boolean
   correctionsUnread?: boolean
+  shiftRequestsUnread?: boolean
 }
 
 /** The list of days from startDay to min(endDay, today), at most 400 (the original's loop). */
@@ -145,6 +150,10 @@ export function computeRange(inp: RangeInput): RangeResult {
   const leaveUnread = !!inp.leaveUnread
   const lpol = leavePolicy(inp.policies)
   if (leaveUnread && leaveActiveOn(lpol, lastDay)) days.forEach((d) => failed.indexOf(d) < 0 && failed.push(d))
+  // shift requests (js/hrm.js _computeAttendanceRange): a failed read FAILS CLOSED, only while templates are in force; the list is then empty
+  const srqUnread = !!inp.shiftRequestsUnread && tallyOn
+  if (srqUnread) days.forEach((d) => failed.indexOf(d) < 0 && failed.push(d))
+  const srq = tallyOn && !srqUnread ? inp.shiftRequests || [] : []
   failed.sort()
   const corrMap = corrUnread ? {} : inp.corrMap || {}
   const hasCorr = Object.keys(corrMap).length > 0
@@ -198,9 +207,9 @@ export function computeRange(inp: RangeInput): RangeResult {
         b.present++
         const judge = !(fl && fl.noJudge) && !lv
         if (lv && !(fl && fl.unpaid)) (b.leaveDays = b.leaveDays || []).push({ d: date, t: lv.type, paid: lv.paid, half: lv.half, worked: true })
-        if (judge && u && u.firstIn && lateOn && sh.isLatePunch(u.firstIn, e, date, spol)) b.late++
-        if (tallyOn && judge && earlyOn) sh.tallyDay(b, sh.dayFacts(e, date, u ? u.punches : [], spol, sh.excusedOf(excuses, e._id, date), date < noPunchBefore), date, spol)
-        if (otOn && judge) sh.otTallyDay(b, sh.computeOt(e, date, u ? u.punches : [], spol, date < noPunchBefore), date)
+        if (judge && u && u.firstIn && lateOn && sh.isLatePunch(u.firstIn, e, date, spol, srq)) b.late++
+        if (tallyOn && judge && earlyOn) sh.tallyDay(b, sh.dayFacts(e, date, u ? u.punches : [], spol, sh.excusedOf(excuses, e._id, date), date < noPunchBefore, srq), date, spol)
+        if (otOn && judge) sh.otTallyDay(b, sh.computeOt(e, date, u ? u.punches : [], spol, date < noPunchBefore, srq), date)
       } else if (!isSunday && !isHoliday) {
         if (lv) {
           ;(b.leaveDays = b.leaveDays || []).push({ d: date, t: lv.type, paid: lv.paid, half: lv.half })
@@ -219,6 +228,7 @@ export function computeRange(inp: RangeInput): RangeResult {
   const res: RangeResult = { byEmp, startDay: inp.startDay, endDay: lastDay, days, noPunchDays, failedDays: failed, trackedCount, excusesUnread }
   if (leaveUnread) res.leaveUnread = true
   if (corrUnread) res.correctionsUnread = true
+  if (srqUnread) res.shiftRequestsUnread = true
   return res
 }
 
@@ -297,6 +307,7 @@ export interface DailyInput {
   corrMap?: Record<string, Rec>
   leave?: Record<string, Record<string, LeaveDay>>
   excuses?: Record<string, Rec>
+  shiftRequests?: sh.ShiftRequest[]
   today: string
 }
 /**
@@ -317,6 +328,7 @@ export function dailyRows(inp: DailyInput): DailyRow[] {
   const counted = countsOn(inp.policies, inp.date, 'attendance')
   const lateOn = countsOn(inp.policies, inp.date, 'late')
   const earlyOn = countsOn(inp.policies, inp.date, 'early')
+  const srq = inp.shiftRequests || []
   const rows: DailyRow[] = []
   for (const e of inp.employees) {
     if (!isActiveEmployee(e)) continue
@@ -327,7 +339,7 @@ export function dailyRows(inp: DailyInput): DailyRow[] {
     let status: DayStatus = 'absent'
     if (u && u.firstIn) {
       status = 'in'
-      if (lateOn && sh.isLatePunch(u.firstIn, e, inp.date, spol)) status = 'late'
+      if (lateOn && sh.isLatePunch(u.firstIn, e, inp.date, spol, srq)) status = 'late'
       if (isToday && inp.live && inp.live[k40] && inp.live[k40].status === 'out') status = 'out'
     }
     if (cf && cf.unpaid) status = 'unpaid'
@@ -340,14 +352,14 @@ export function dailyRows(inp: DailyInput): DailyRow[] {
     if (lv) status = 'leave'
     // before the policy start nothing is absent, on leave or a holiday for the counts: the day is shown, never judged
     if (!counted && (status === 'absent' || status === 'unpaid' || status === 'holiday' || status === 'leave')) status = 'untracked'
-    const facts = !earlyOn || (cf && (cf.unpaid || cf.noJudge)) ? null : u && u.punches.length ? sh.dayFacts(e, inp.date, u.punches, spol, sh.excusedOf(inp.excuses || null, e._id, inp.date), inp.date < inp.today) : null
+    const facts = !earlyOn || (cf && (cf.unpaid || cf.noJudge)) ? null : u && u.punches.length ? sh.dayFacts(e, inp.date, u.punches, spol, sh.excusedOf(inp.excuses || null, e._id, inp.date), inp.date < inp.today, srq) : null
     rows.push({
       e,
       k40,
       status,
       first: u?.firstIn?.time || '',
       last: u?.lastPunch?.time || '',
-      lateMinutes: status === 'late' && u?.firstIn?.time ? sh.lateMinutes(u.firstIn.time, e, inp.date, spol) : 0,
+      lateMinutes: status === 'late' && u?.firstIn?.time ? sh.lateMinutes(u.firstIn.time, e, inp.date, spol, srq) : 0,
       punches: u?.punches || [],
       holiday: holName,
       noOut: !!facts?.missingOut,

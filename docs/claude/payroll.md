@@ -486,3 +486,12 @@ Full record: root `DECISIONS.md` section AA. Both engines (`js/*.js` and the por
 - **Overtime hourly rate unchanged**: basic / working days / paid hours (shift minus lunch).
 - **Unpaid half-day leave docks half a day**: `absent` gains 0.5 (was 1) in `_computeAttendanceRange`, `getMyMonthSummary` (js/hrm.js) and `computeRange`; chips, entry words and the payslip leave note say "half day". Full unpaid days and `day_unpaid` corrections are unchanged. A paid half day still leaves 0.5 absent, as before.
 - Tests: `tests/hrm-overtime|hrm-shifts|hrm-leave|hrm-holidays.test.js`, golden `tests/fixtures/hrm-corr-golden.json` (one case, Employee A: Sunday late and two capped overtime days), `hrm-portal/tests/rules18dec.test.ts`, `synthetic.paytest.test.ts` (S3 now has 0 rule-vs-code differences).
+
+## Shift requests (18 Dec 2026, owner Option 2; `claude/project-thread-jz73bd`)
+
+Record: root `DECISIONS.md` section AG. Approved `shift_requests` change a person's shift for those dates only.
+- `hshiftResolve(emp,date,policies,requests)` (js/hrm-shifts.js) and `resolveShift` (portal) have a top-priority request step; `requests` is an optional last argument on resolve, lateCutoff, dayFacts, computeOt. Undefined or empty is identical to before. `hshiftRequestFor` / `hshiftRequestIssues` are the pure helpers; overlap: latest decision wins.
+- `_computeAttendanceRange` (js/hrm.js) loads approved requests (`hshiftLoadShiftRequests`) and always passes its own list. Unread read (not permission-denied) adds every day to failedDays and sets `shiftRequestsUnread`; payroll-individual blocks Approve then.
+- Applies only while templates are in force. Saved payslips are never touched.
+- Rules are proposed only: `hrm-portal/rules/shift_requests.rules.txt`; emulator tests in `tests/rules-emulator-hrm-portal.js`.
+- Tests: `tests/hrm-shift-requests.test.js`, portal parity and synthetic tests.

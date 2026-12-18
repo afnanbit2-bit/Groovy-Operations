@@ -249,3 +249,117 @@ describe('corrections port equals hcorr*', () => {
     }
   })
 })
+
+// ---- Shift requests: an APPROVED request covering a day changes that person's shift for that day only (the highest priority step).
+// Original (js/hrm-shifts.js hshiftRequestFor / hshiftResolve / hshiftLateCutoff / hshiftDayFacts / hshiftComputeOt) against the port, on every request edge.
+describe('shift requests: pure parity of the per-day shift', () => {
+  const rq = (id: string, employeeId: string, shift: string, fromDate: string, toDate: string, extra: Record<string, unknown> = {}) => ({ _id: id, employeeId, shift, fromDate, toDate, status: 'approved', createdAt: 10, decidedAt: 20, ...extra })
+  const LISTS: Array<[string, unknown[]]> = [
+    ['one request over some days', [rq('a', 'e1', 'office', '2026-12-14', '2026-12-16')]],
+    ['first day and last day', [rq('a', 'e1', 'cutting', '2026-12-14', '2026-12-14'), rq('b', 'e2', 'stitching', '2026-12-31', '2026-12-31')]],
+    ['overlap: the one decided last wins', [rq('a', 'e1', 'office', '2026-12-10', '2026-12-20', { decidedAt: 20 }), rq('b', 'e1', 'cutting', '2026-12-14', '2026-12-15', { decidedAt: 30 })]],
+    ['overlap tie on decidedAt falls to createdAt, then to id', [rq('a', 'e1', 'office', '2026-12-10', '2026-12-20', { decidedAt: 20, createdAt: 5 }), rq('b', 'e1', 'cutting', '2026-12-10', '2026-12-20', { decidedAt: 20, createdAt: 6 }), rq('c', 'e1', 'fulfilment', '2026-12-10', '2026-12-20', { decidedAt: 20, createdAt: 6 })]],
+    ['waiting, rejected and cancelled are ignored', [rq('a', 'e1', 'office', '2026-12-09', '2026-12-31', { status: 'waiting' }), rq('b', 'e1', 'office', '2026-12-09', '2026-12-31', { status: 'rejected' }), rq('c', 'e1', 'office', '2026-12-09', '2026-12-31', { status: 'cancelled' }), rq('d', 'e1', 'office', '2026-12-09', '2026-12-31', { status: 'APPROVED' })]],
+    ['unknown shift key is ignored', [rq('a', 'e1', 'night', '2026-12-09', '2026-12-31'), rq('b', 'e1', '', '2026-12-09', '2026-12-31'), rq('c', 'e1', undefined as any, '2026-12-09', '2026-12-31'), rq('d', 'e1', 'Office', '2026-12-09', '2026-12-31')]],
+    ['a Sunday and a holiday', [rq('a', 'e1', 'cutting', '2026-12-13', '2026-12-13'), rq('b', 'e2', 'stitching', '2026-12-24', '2026-12-25')]],
+    ['mid-range exits: starts before, ends after', [rq('a', 'e1', 'office', '2026-11-20', '2026-12-10'), rq('b', 'e2', 'office', '2026-12-25', '2027-01-10')]],
+    ['bad days, bad range, no person', [rq('a', 'e1', 'office', 'x', '2026-12-31'), rq('b', 'e1', 'office', '2026-12-20', '2026-12-10'), rq('c', '', 'office', '2026-12-09', '2026-12-31'), { status: 'approved', shift: 'office', fromDate: '2026-12-09', toDate: '2026-12-31' }, null, 'x', 7]],
+    ['the empId field name is accepted', [{ _id: 'a', empId: 'e1', shift: 'office', fromDate: '2026-12-14', toDate: '2026-12-15', status: 'approved' }]],
+    ['a person nobody has', [rq('a', 'zz', 'office', '2026-12-01', '2026-12-31')]],
+    ['empty', []],
+  ]
+  const POL_ON = POLS.filter((p) => p && typeof p === 'object' && (p as any).shiftTemplatesActive === true)
+  it('requestFor and requestIssues equal the original', () => {
+    for (const [, l] of LISTS) {
+      for (const id of ['e1', 'e2', 'zz', '', null, undefined, 1])
+        for (const d of [...DATES, '2026-12-16', '2026-12-20', '2027-01-10'])
+          expect(j(S.requestFor(l as any, id, d)), `${id} ${d}`).toEqual(j(O.hshiftRequestFor(l, id, d)))
+      expect(j(S.requestIssues(l as any))).toEqual(j(O.hshiftRequestIssues(l)))
+    }
+    for (const bad of [null, undefined, 'x', {}, 7]) {
+      expect(S.requestFor(bad as any, 'e1', '2026-12-14')).toBe(null)
+      expect(O.hshiftRequestFor(bad, 'e1', '2026-12-14')).toBe(null)
+      expect(j(S.requestIssues(bad as any))).toEqual(j(O.hshiftRequestIssues(bad)))
+    }
+  })
+  it('the latest decided wins an overlap, and the loser is reported', () => {
+    const l = LISTS[2][1] as any[]
+    expect(S.requestFor(l, 'e1', '2026-12-14')!._id).toBe('b')
+    expect(S.requestFor(l, 'e1', '2026-12-16')!._id).toBe('a')
+    expect(S.requestIssues(l)).toEqual([{ id: 'a', employeeId: 'e1', kind: 'overlap', other: 'b' }])
+    const t = LISTS[3][1] as any[]
+    expect(S.requestFor(t, 'e1', '2026-12-12')!._id).toBe('c')
+  })
+  it('unknown shift key and bad ranges are ignored and flagged; the rest is untouched', () => {
+    expect(S.requestFor(LISTS[5][1] as any, 'e1', '2026-12-14')).toBe(null)
+    expect(S.requestIssues(LISTS[5][1] as any).map((i) => i.kind)).toEqual(['unknown_shift', 'unknown_shift', 'unknown_shift', 'unknown_shift'])
+    expect(S.requestIssues(LISTS[8][1] as any).map((i) => i.kind)).toEqual(['bad_dates', 'bad_dates', 'bad_dates', 'bad_dates'])
+  })
+  it('resolve, late cutoff, day facts and overtime equal the original for every list, policy, person, date and punch set', () => {
+    for (const [name, l] of LISTS)
+      for (const p of POLS)
+        for (const d of DATES)
+          for (const e of EMPS.slice(0, 7)) {
+            expect(normOut(S.resolveShift(e, d, p, l as any)), name).toEqual(normOut(O.hshiftResolve(e, d, p, l)))
+            expect(S.lateCutoff(e, d, p, l as any), name).toBe(O.hshiftLateCutoff(e, d, p, l))
+          }
+    for (const [name, l] of LISTS)
+      for (const p of POL_ON)
+        for (const d of ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-24', '2026-12-25'])
+          for (const e of EMPS.slice(0, 3)) for (const pu of PUNCHES.slice(0, 11)) {
+            expect(normOut(S.dayFacts(e, d, pu, p, null, true, l as any)), name).toEqual(normOut(O.hshiftDayFacts(e, d, pu, p, null, true, l)))
+            expect(normOut(S.computeOt(e, d, pu, p, true, l as any)), name).toEqual(normOut(O.hshiftComputeOt(e, d, pu, p, true, l)))
+          }
+  }, 60000)
+  it('no requests (undefined, [] or null) is byte-identical to today, for every call', () => {
+    for (const p of POLS) for (const d of DATES) for (const e of EMPS.slice(0, 7)) {
+      for (const none of [undefined, [], null]) {
+        expect(j(O.hshiftResolve(e, d, p, none as any))).toEqual(j(O.hshiftResolve(e, d, p)))
+        expect(j(S.resolveShift(e, d, p, none as any))).toEqual(j(S.resolveShift(e, d, p)))
+        expect(O.hshiftLateCutoff(e, d, p, none as any)).toBe(O.hshiftLateCutoff(e, d, p))
+      }
+      expect(Object.keys(O.hshiftResolve(e, d, p))).not.toContain('requestId')
+    }
+    for (const pu of PUNCHES) expect(j(O.hshiftDayFacts(EMPS[0], '2026-12-14', pu, POLS[7], null, true, []))).toEqual(j(O.hshiftDayFacts(EMPS[0], '2026-12-14', pu, POLS[7], null, true)))
+  })
+  it('what an approved request does: the new shift decides late, early leave and overtime on those days only', () => {
+    const p = { shiftTemplatesActive: true, overtimeActive: true, overtimeFrom: '2026-12-01', shiftTemplates: { stitching: T('08:00', '17:00'), office: T('10:00', '19:00') } }
+    const e = { ...(EMPS[0] as any), paygrade: 'P1' } // Stitching, 08:00 to 17:00, 30 minutes of grace
+    const l = [rq('a', 'e1', 'office', '2026-12-15', '2026-12-15')]
+    const pu = [P('09:20'), P('17:40', 'out')]
+    for (const eng of [S as any, null]) {
+      const resolve = eng ? (d: string, ls?: any) => eng.resolveShift(e, d, p, ls) : (d: string, ls?: any) => O.hshiftResolve(e, d, p, ls)
+      const cutoff = eng ? (d: string, ls?: any) => eng.lateCutoff(e, d, p, ls) : (d: string, ls?: any) => O.hshiftLateCutoff(e, d, p, ls)
+      const facts = eng ? (d: string, ls?: any) => eng.dayFacts(e, d, pu, p, null, true, ls) : (d: string, ls?: any) => O.hshiftDayFacts(e, d, pu, p, null, true, ls)
+      expect(cutoff('2026-12-15')).toBe('08:30')
+      expect(cutoff('2026-12-15', l)).toBe('10:30') // the office shift starts at 10:00
+      expect(cutoff('2026-12-14', l)).toBe('08:30') // the day before: unchanged
+      expect(cutoff('2026-12-16', l)).toBe('08:30') // the day after: unchanged
+      expect(resolve('2026-12-15', l)).toMatchObject({ start: '10:00', end: '19:00', source: 'request', template: 'office', requestId: 'a' })
+      expect(facts('2026-12-15').early).toBe(false)
+      expect(facts('2026-12-15', l).early).toBe(true) // 5:40 pm is before the 7:00 pm end of the office shift
+      expect(facts('2026-12-15', l).end).toBe('19:00')
+    }
+    expect(O.hshiftComputeOt(e, '2026-12-15', pu, p, true).minutes).toBeGreaterThan(0)
+    expect(O.hshiftComputeOt(e, '2026-12-15', pu, p, true, l).minutes).toBe(0) // the shift now ends at 7:00 pm: no overtime
+    expect(S.computeOt(e, '2026-12-15', pu, p, true, l as any).minutes).toBe(0)
+  })
+  it('a request applies only while templates are in force that day, and a holiday stays a holiday', () => {
+    const l = [rq('a', 'e1', 'office', '2026-12-01', '2026-12-31')]
+    const off = { shiftTemplatesActive: false }
+    const from = { shiftTemplatesActive: true, shiftTemplatesFrom: '2026-12-10', holidays: [{ date: '2026-12-25', name: 'Quaid-e-Azam Day' }] }
+    expect(O.hshiftResolve(EMPS[0], '2026-12-14', off, l).source).not.toBe('request')
+    expect(O.hshiftResolve(EMPS[0], '2026-12-09', from, l).source).not.toBe('request')
+    expect(O.hshiftResolve(EMPS[0], '2026-12-14', from, l).source).toBe('request')
+    expect(O.hshiftResolve(EMPS[0], '2026-12-25', from, l)).toMatchObject({ source: 'request', isHoliday: true })
+    expect(O.hshiftLateCutoff(EMPS[0], '2026-12-25', from, l)).toBe(null)
+    expect(O.hshiftResolve(EMPS[0], '2026-12-13', from, l)).toMatchObject({ source: 'request', workDay: false }) // office does not work a Sunday
+    expect(O.hshiftLateCutoff(EMPS[0], '2026-12-13', from, l)).toBe(null)
+  })
+  it('an approved request beats the person\u2019s own shift times', () => {
+    const p = { shiftTemplatesActive: true }
+    const own = EMPS[5] // Override: 07:00 to 15:00
+    expect(O.hshiftResolve(own, '2026-12-14', p).start).toBe('07:00')
+    expect(O.hshiftResolve(own, '2026-12-14', p, [rq('a', 'e6', 'cutting', '2026-12-14', '2026-12-14')])).toMatchObject({ source: 'request', template: 'cutting' })
+  })
+})

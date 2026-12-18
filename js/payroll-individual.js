@@ -209,6 +209,7 @@ async function _pindAttendance(emp,win,today){
   const failed=(r.failedDays||[]).slice();
   const att=Object.assign({},a,{failedDays:failed});
   if(r.correctionsUnread)att.correctionsUnread=true;       // Manual attendance correction: its read failed, so every day is in failedDays and Approve stays off
+  if(r.shiftRequestsUnread)att.shiftRequestsUnread=true;   // Shift requests: its read failed (only while templates are in force), so every day is in failedDays and Approve stays off
   if(r.leaveUnread)att.leaveUnread=true;                    // Leave management: its read failed (only while leave is on), so every day is in failedDays and Approve stays off
   return{att,failedDays:failed};
 }
@@ -321,7 +322,7 @@ async function _pindSave(empId,periodStart,input,opts){
   }
   const tracked=String(emp0.k40UserId==null?'':emp0.k40UserId).trim()!=='';
   if(approve&&tracked&&failedDays.length)
-    return _pindNo('att-unread',(att&&att.correctionsUnread?'Attendance corrections could not be read, so the attendance cannot be trusted. ':'')+(att&&att.leaveUnread?'Approved leave could not be read, so the attendance cannot be trusted. ':'')+'Attendance could not be read for '+failedDays.length+' day(s) ('+failedDays.slice(0,3).join(', ')+(failedDays.length>3?', …':'')+'). Save it as a draft, then try again later — it cannot be approved on a guess.');
+    return _pindNo('att-unread',(att&&att.correctionsUnread?'Attendance corrections could not be read, so the attendance cannot be trusted. ':'')+(att&&att.leaveUnread?'Approved leave could not be read, so the attendance cannot be trusted. ':'')+(att&&att.shiftRequestsUnread?'Shift requests could not be read, so the attendance cannot be trusted. ':'')+'Attendance could not be read for '+failedDays.length+' day(s) ('+failedDays.slice(0,3).join(', ')+(failedDays.length>3?', …':'')+'). Save it as a draft, then try again later — it cannot be approved on a guess.');
 
   const ovIds=new Set(_payOverlapSlipIds(empId,period));
   slips.forEach(s=>{const sp=s&&_payDocPeriod(s);if(sp&&s.employeeId===empId&&_payOverlap(sp,period))ovIds.add(s._id);});
