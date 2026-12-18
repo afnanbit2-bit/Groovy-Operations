@@ -263,3 +263,4 @@
 - js/auth.js app-lock get() (~l.1701) has no rpId -> defaults to page host; localStorage is per-origin so new host has no lock record anyway.
 ### Next
 - After deploy: curl -i https://groovyoperations.netlify.app/.well-known/webauthn (expect application/json); test fingerprint sign-in on the new host (Chrome 128+/Safari 18+).
+- Lock record now stores rpId (srv.rpId or location.hostname); lockUnlock passes rpId only when rec.rpId present (old records unchanged). js/auth.js, tests/login.test.js, sw.js v451.
