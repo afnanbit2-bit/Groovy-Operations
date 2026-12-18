@@ -119,7 +119,7 @@ function onField(k: string) {
   clear(k)
   if (k === 'expMin' || k === 'expMax') clear('expMax')
   if (k === 'salMin' || k === 'salMax') clear('salMin', 'salMax')
-  if (k === 'start') clear('close')
+  if (k === 'issue') clear('close')
 }
 
 // ---- save
@@ -150,7 +150,7 @@ async function save(as: 'Draft' | 'Open') {
 const stepTitle = computed(() => R.PJ_STEPS[step.value - 1])
 const rows = (a: Array<[string, string]>) => a
 const reviewJob = computed(() =>
-  rows([['Job title', d.title || 'Not set'], ['Department', d.dept || 'Not set'], ['Designation', d.desig || 'Not set'], ['Reports to', d.reports || 'Not set'], ['Location', d.loc], ['Employment type', d.emp], ['Workplace type', d.wp], ['Vacancies', d.vac || 'Not set'], ['Shift', shiftNow.value], ['Start date', d.start ? fmtDate(d.start) : 'Not set'], ['Closing date', d.close ? fmtDate(d.close) : 'Not set'], ['Urgent hiring', d.urgent ? 'Yes' : 'No']]),
+  rows([['Job title', d.title || 'Not set'], ['Department', d.dept || 'Not set'], ['Designation', d.desig || 'Not set'], ['Reports to', d.reports || 'Not set'], ['Location', d.loc], ['Employment type', d.emp], ['Workplace type', d.wp], ['Vacancies', d.vac || 'Not set'], ['Shift', shiftNow.value], ['Issue date', d.issue ? fmtDate(d.issue) : 'Not set'], ['Closing date', d.close ? fmtDate(d.close) : 'Not set'], ['Urgent hiring', d.urgent ? 'Yes' : 'No']]),
 )
 const reviewReq = computed(() =>
   rows([['Education', d.edu], ['Experience', R.expText(d.expMin, d.expMax)], ['Must-have skills', d.must.join(', ') || 'None'], ['Nice-to-have', d.nice.join(', ') || 'None'], ['Languages', d.langs.join(', ') || 'None'], ['Machines', d.machines.join(', ') || 'None'], ['Documents', d.docs.join(', ') || 'None'], ['Screening questions', d.qs.length + (d.qs.length === 1 ? ' question' : ' questions')]]),
@@ -187,7 +187,7 @@ const reviewHire = computed(() => rows([['Channels', d.sources.join(', ') || 'No
             <div class="kf"><label for="pf-wp">Workplace type</label><select id="pf-wp" class="inp" disabled><option>On site</option></select><span class="hnt">Only on site work is offered right now.</span></div>
             <div class="kf"><label for="pf-vac">Number of vacancies*</label><input id="pf-vac" v-model="d.vac" class="inp" type="number" min="1" max="999" @input="onField('vac')" /><span v-if="err.vac" class="rc-err" role="alert">{{ err.vac }}</span></div>
             <div class="kf"><label for="pf-shift">Shift</label><select id="pf-shift" v-model="d.shift" class="inp"><option value="">Department default</option><option v-for="x in R.SHIFT_LIST" :key="x">{{ x }}</option></select><span class="hnt">Defaults to the department shift.</span></div>
-            <div class="kf"><label for="pf-start">Start date</label><input id="pf-start" v-model="d.start" class="inp" type="date" @change="onField('start')" /></div>
+            <div class="kf"><label for="pf-issue">Issue date</label><input id="pf-issue" v-model="d.issue" class="inp" type="date" @change="onField('issue')" /></div>
             <div class="kf"><label for="pf-close">Closing date</label><input id="pf-close" v-model="d.close" class="inp" type="date" @change="onField('close')" /><span v-if="err.close" class="rc-err" role="alert">{{ err.close }}</span></div>
             <div class="kf rc-full"><label class="chk rc-urg"><input id="pf-urgent" v-model="d.urgent" type="checkbox" /> <span>Urgent hiring <small>Shows a red badge on the posting</small></span></label></div>
             <div class="rc-fsec">Description</div>

@@ -10,8 +10,8 @@ describe('Post a job validation (the mock rules)', () => {
     expect(R.validateStep(1, R.newForm())).toEqual({ title: 'Job title is required.', dept: 'Pick a department.' })
     expect(R.validateStep(1, good({ vac: '0' })).vac).toBe('Enter at least 1 vacancy.')
     expect(R.validateStep(1, good({ vac: '1000' })).vac).toBe('Enter 999 vacancies or fewer.')
-    expect(R.validateStep(1, good({ start: '2027-01-10', close: '2027-01-02' })).close).toBe('Closing date must be on or after the start date.')
-    expect(R.validateStep(1, good({ start: '2027-01-10', close: '2027-01-10' }))).toEqual({})
+    expect(R.validateStep(1, good({ issue: '2027-01-10', close: '2027-01-02' })).close).toBe('Closing date must be on or after the issue date.')
+    expect(R.validateStep(1, good({ issue: '2027-01-10', close: '2027-01-10' }))).toEqual({})
   })
   it('step 2: experience range and empty questions', () => {
     expect(R.validateStep(2, good({ expMin: '3', expMax: '1' })).expMax).toBe('Maximum years must be at least the minimum.')

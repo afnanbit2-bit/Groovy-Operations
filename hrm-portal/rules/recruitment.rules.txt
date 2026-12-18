@@ -24,7 +24,7 @@
 
     // ---- job_openings
     function joKeys() {
-      return ['ref','title','dept','desig','reportsTo','location','employmentType','workplaceType','vacancies','shift','startDate','closeDate','urgent','description',
+      return ['ref','title','dept','desig','reportsTo','location','employmentType','workplaceType','vacancies','shift','issueDate','closeDate','urgent','description',
         'responsibilities','education','expMin','expMax','mustSkills','niceSkills','languages','machines','physical','docsNeeded','questions','salaryMin','salaryMax',
         'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev'];
     }
@@ -40,7 +40,8 @@
         && d.workplaceType == 'On site'
         && d.vacancies is int && d.vacancies >= 1 && d.vacancies <= 999
         && d.shift is string && d.shift.size() <= 60
-        && rcDate(d.startDate) && rcDate(d.closeDate)
+        && rcDate(d.issueDate) && rcDate(d.closeDate)
+        && (d.issueDate.size() == 0 || d.closeDate.size() == 0 || d.closeDate >= d.issueDate)
         && d.urgent is bool
         && d.description is string && d.description.size() <= 4000
         && rcStrs(d.responsibilities, 8) && rcStrs(d.mustSkills, 20) && rcStrs(d.niceSkills, 20) && rcStrs(d.languages, 8) && rcStrs(d.machines, 8)

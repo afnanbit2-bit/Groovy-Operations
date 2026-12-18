@@ -85,7 +85,7 @@ export interface JobForm {
   wp: string
   vac: string
   shift: string
-  start: string
+  issue: string
   close: string
   urgent: boolean
   desc: string
@@ -114,7 +114,7 @@ export interface JobForm {
 
 export function newForm(): JobForm {
   return {
-    title: '', dept: '', desig: '', reports: '', loc: 'Karachi factory', emp: 'Full time', wp: 'On site', vac: '1', shift: '', start: '', close: '', urgent: false,
+    title: '', dept: '', desig: '', reports: '', loc: 'Karachi factory', emp: 'Full time', wp: 'On site', vac: '1', shift: '', issue: '', close: '', urgent: false,
     desc: '', resp: [''], edu: 'Matric', expMin: '0', expMax: '2', must: [], nice: [], langs: ['Urdu'], machines: [], phys: '', docs: ['CNIC copy'], qs: [],
     salMin: '', salMax: '', payType: 'Fixed salary', ot: false, benefits: [], probation: '3', sources: ['Walk-in'], reviewer: '', rounds: ['HR screen'], auto: false,
   }
@@ -131,7 +131,7 @@ export interface OpeningDoc {
   workplaceType: string
   vacancies: number
   shift: string
-  startDate: string
+  issueDate: string
   closeDate: string
   urgent: boolean
   description: string
@@ -177,7 +177,7 @@ export function validateStep(step: number, d: JobForm): Errors {
     if (!d.dept) e.dept = 'Pick a department.'
     if (!(parseInt(d.vac, 10) >= 1)) e.vac = 'Enter at least 1 vacancy.'
     else if (parseInt(d.vac, 10) > 999) e.vac = 'Enter 999 vacancies or fewer.'
-    if (d.start && d.close && d.close < d.start) e.close = 'Closing date must be on or after the start date.'
+    if (d.issue && d.close && d.close < d.issue) e.close = 'Closing date must be on or after the issue date.'
     if (d.desc.length > LIMITS.desc) e.desc = `Keep the description under ${LIMITS.desc} characters.`
   }
   if (step === 2) {
@@ -302,7 +302,7 @@ export function buildOpening(d: JobForm, status: OpeningStatus, ctx: Ctx, ref: s
     workplaceType: 'On site',
     vacancies: Math.min(999, Math.max(1, parseInt(d.vac, 10) || 1)),
     shift: d.shift || '',
-    startDate: d.start || '',
+    issueDate: d.issue || '',
     closeDate: d.close || '',
     urgent: !!d.urgent,
     description: d.desc,
@@ -341,7 +341,7 @@ export function buildOpening(d: JobForm, status: OpeningStatus, ctx: Ctx, ref: s
 export function formFromOpening(o: OpeningDoc): JobForm {
   return {
     title: o.title, dept: o.dept, desig: o.desig === o.title ? '' : o.desig, reports: o.reportsTo, loc: o.location, emp: o.employmentType, wp: 'On site', vac: String(o.vacancies),
-    shift: o.shift, start: o.startDate, close: o.closeDate, urgent: o.urgent, desc: o.description, resp: o.responsibilities.length ? [...o.responsibilities] : [''],
+    shift: o.shift, issue: o.issueDate, close: o.closeDate, urgent: o.urgent, desc: o.description, resp: o.responsibilities.length ? [...o.responsibilities] : [''],
     edu: o.education, expMin: String(o.expMin), expMax: String(o.expMax), must: [...o.mustSkills], nice: [...o.niceSkills], langs: [...o.languages], machines: [...o.machines],
     phys: o.physical, docs: [...o.docsNeeded], qs: o.questions.map((q) => ({ ...q })), salMin: o.salaryMin ? String(o.salaryMin) : '', salMax: o.salaryMax ? String(o.salaryMax) : '',
     payType: o.payType, ot: o.overtime, benefits: [...o.benefits], probation: String(o.probationMonths), sources: [...o.sources], reviewer: o.reviewer, rounds: [...o.rounds], auto: o.autoReject,

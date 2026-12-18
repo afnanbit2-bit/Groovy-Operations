@@ -265,7 +265,7 @@ function phase5Fixtures(): Record<string, Record<string, Record<string, unknown>
   const form = (o: Partial<R.JobForm>): R.JobForm => ({ ...R.newForm(), ...o })
   const opening = (id: string, ref: string, status: R.OpeningStatus, ago: number, o: Partial<R.JobForm>) => [id, R.buildOpening(form(o), status, ctx(-ago), ref) as unknown as Record<string, unknown>] as const
   const stitching = form({
-    title: 'Machine Operator, Stitching', dept: 'Stitching', desig: 'Machine Operator', reports: 'Bilal Khan', vac: '4', shift: R.DEPT_SHIFT.Stitching, start: day(3), close: day(14), urgent: true,
+    title: 'Machine Operator, Stitching', dept: 'Stitching', desig: 'Machine Operator', reports: 'Bilal Khan', vac: '4', shift: R.DEPT_SHIFT.Stitching, issue: day(3), close: day(14), urgent: true,
     desc: 'We are growing the stitching floor for our winter knitwear orders.\nYou will **run single needle and overlock machines** on knit tops.\n- Piece rate with a fixed minimum\n- Work from a marked sample\n- Keep your station clean',
     resp: ['Stitch knit tops to the approved sample', 'Check your own work before it moves on', 'Report machine faults to the supervisor', 'Keep your target sheet up to date'],
     expMin: '1', expMax: '4', must: ['Overlock', 'Single needle', 'Reading a target sheet'], nice: ['Flatlock', 'Knit fabric'], langs: ['Urdu', 'Punjabi'], machines: ['Single needle', 'Overlock'],

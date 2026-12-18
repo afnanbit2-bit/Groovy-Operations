@@ -20,7 +20,7 @@ const today = todayKarachi()
     <div class="rc-pm">{{ meta || 'Department · Location' }}</div>
     <div class="rc-pp"><span v-if="d.urgent" class="pill red">Urgent hiring</span><span class="pill blue">{{ vac }}{{ vac === 1 ? ' vacancy' : ' vacancies' }}</span><span v-if="d.payType === 'Piece rate'" class="pill violet">Piece rate</span></div>
     <div class="rc-ps">{{ R.salaryText(d.salMin, d.salMax) }}</div>
-    <small class="rc-pn">Posted {{ fmtDate(today) }}{{ d.close ? ' · Closes ' + fmtDate(d.close) : '' }}{{ d.start ? ' · Starts ' + fmtDate(d.start) : '' }}</small>
+    <small class="rc-pn">Posted {{ fmtDate(today) }}{{ d.close ? ' · Closes ' + fmtDate(d.close) : '' }}{{ d.issue ? ' · Issued ' + fmtDate(d.issue) : '' }}</small>
     <div class="rc-pb"><button class="btn pri sm" type="button" disabled>Apply now</button><button class="btn out sm" type="button" disabled>Save</button></div>
     <h4>About the job</h4>
     <RichText v-if="d.desc.trim()" :text="d.desc" />
