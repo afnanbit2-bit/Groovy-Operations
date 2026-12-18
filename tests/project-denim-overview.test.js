@@ -120,9 +120,9 @@ async function checks(){
     const sumReads=L=>Object.values(L.reads).reduce((a,b)=>a+b,0);
     s.ok('the Overview adds no read and no write beyond what the Parcels tab loads',sumReads(E1.log)===sumReads(base.log)&&E1.log.writes===0&&J(E1.log.docs)===J(base.log.docs),J(E1.log.reads)+' vs '+J(base.log.reads));
     const t=E1.text();
-    s.ok('the tab is first in the nav, pressed, and the page opens on it by default',/OverviewParcelsPaymentsStatementReturnsStock and products/.test(t)&&E1.a.run("_pdView")==='overview');
-    s.ok('the five KPIs, four charts and the later-update card are there',['In stock now','Units sold','In return process','In delivery','COD cash received','Where every unit is','Delivery stages','Weekly sold and received back','Cash received vs pending','Coming in a later update'].every(x=>t.indexOf(x)>-1));
-    s.ok('the placeholder card names what is not shown and says nothing is estimated (no fake figures)',/Owed to Babar after payments made, return on investment, units supplied and the computed return rate/.test(t)&&/nothing is estimated/.test(t));
+    s.ok('the tab is first in the nav, pressed, and the page opens on it by default',/OverviewParcelsPaymentsStatementReturnsLedgerCostsStock and products/.test(t)&&E1.a.run("_pdView")==='overview');
+    s.ok('the five KPIs, four charts and the later-update card are there',['In stock now','Units sold','In return process','In delivery','COD cash received','Where every unit is','Delivery stages','Weekly sold and received back','Cash received vs pending','Money, return and RTO'].every(x=>t.indexOf(x)>-1));
+    s.ok('the placeholder card names what is not shown and says nothing is estimated (no fake figures)',/Owed to Babar/.test(t)&&/Awaiting units supplied/.test(t)&&/RTO rate, last 90 days/.test(t));
     s.ok('stock unreadable (no snapshot in the fixture) reads Unavailable, not 0',/In stock nowUnavailable/.test(t));
     const n1=E1.R('_pdv2ov.node');E1.R('_pdPaint()');E1.R('_pdPaint()');
     s.ok('repaints with nothing changed reuse the very same node (no rebuild)',E1.R('_pdv2ov.node')===n1);

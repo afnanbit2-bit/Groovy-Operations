@@ -98,7 +98,7 @@ let _pdv2ovRef={dc:null,donut:null,segs:[],btns:[],counters:[]}; // nodes the in
 function _pdv2ovSig(today,stock,rcOk){
   const rm=_pdRet.map||{};
   const rs=Object.keys(rm).sort().map(k=>k+':'+rm[k].status+':'+(rm[k].rev||0)).join(',');
-  return[_pdPar.gen,_pdPar.at,today,stock,rcOk?1:0,rs].join('|');
+  return[_pdPar.gen,_pdPar.at,today,stock,rcOk?1:0,rs,_pdv2lg.pay.state,_pdv2lg.pay.rows.map(r=>r._id+r.status).join(','),_pdv2lg.intake.units,pdv2csSig(),_pdSt.set.state].join('|');
 }
 function pdv2ovStock(){
   if(_pd.cat.state!=='ok'||_pd.snap.state!=='ok'||!_pd.snap.stock)return null;
@@ -235,12 +235,6 @@ function _pdv2ovCash(m){
   card.appendChild(_pdEl('div','pdv2-ov-note','Pending = delivered cash-on-delivery parcels with no CPR, or on a CPR PostEx has not settled'+(c.overdue?' ('+c.overdue+' overdue)':'')+(c.noAmount?'; '+c.noAmount+' parcel(s) with no amount on record are not in these figures':'')+'. An expected figure, not PostEx\'s confirmed payment.'));
   return card;
 }
-function _pdv2ovLater(){
-  const c=_pdEl('section','pdv2-ov-card pdv2-later');
-  c.appendChild(_pdEl('h3','pdv2-ov-h','Coming in a later update'));
-  c.appendChild(_pdEl('p','pdv2-ov-note','Owed to Babar after payments made, return on investment, units supplied and the computed return rate need data this page does not hold yet (a payments ledger and the supply list). They will appear here when that data exists; nothing is estimated in the meantime.'));
-  return c;
-}
 // Count-up of the KPI values: once, on first paint, never under reduced motion. The final text is already in place, so nothing depends on this running.
 function _pdv2ovCountUp(){
   if(_pdv2ovReduce()||typeof requestAnimationFrame!=='function')return;
@@ -279,7 +273,7 @@ function _pdv2ovBuild(m){
   const g=_pdEl('div','pdv2-ov-grid');
   g.appendChild(_pdv2ovDonut(m));g.appendChild(_pdv2ovFunnel(m));g.appendChild(_pdv2ovWeekly(m));g.appendChild(_pdv2ovCash(m));
   root.appendChild(g);
-  root.appendChild(_pdv2ovLater());
+  root.appendChild(pdv2lgOverviewCard(_pdPar.data.parcels,pdPktDay()));
   _pdv2ovTips(root);
   return root;
 }

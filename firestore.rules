@@ -2133,6 +2133,99 @@ service cloud.firestore {
     }
     // END project_denim_settings
 
+    // ── Project Denim v2 phase 5 (Dec 2026): payments ledger, cost proposals, units-supplied read ──
+    // Roles (plan-v2 section 2): isDenimOwner = afnan + ammar (add / void payments, propose cost changes); mustafa reads only. isDenimPartner() is the Babar master login:
+    // TODO Phase 6 returns his exact email; until it does it is false for everyone, so nobody can decide a proposal yet. Reads: isQaRead() || isDenimReader() (owners, mustafa, partner; the QA read-only account by the repo-wide rule tests/qa-read-guard).
+    // Everything below is append-only: no delete anywhere; amounts and proposal terms are never updated, only the named void / decision fields move, once, from their first state.
+    // Mirror: js/pdv2-ledger.js PDV2LG_FIELDS / js/pdv2-costs.js PDV2CS_FIELDS (tests/project-denim-ledger.test.js and project-denim-costs.test.js hold them equal to these lists).
+    function isDenimOwner() { return isProjectDenim() && userEmail() in ['afnan@groovy.op','ammar@groovy.op']; }
+    function isDenimPartner() { return false; }
+    function isDenimReader() { return isProjectDenim() || isDenimPartner(); }
+    function pdpAmtOk(k, v) { return v is number && v >= 0 && v <= (k in ['taxCod','taxOnline','babarPct'] ? 100 : (k == 'manufacturing' ? 100000 : 10000)); }
+    // project_denim_payments/{ts-rand}: one row per payment made to Babar. A row is created 'posted'; the only change ever allowed is posted -> void (owner, with a reason). Amount is whole rupees.
+    match /project_denim_payments/{pid} {
+      allow read: if isQaRead() || isDenimReader();
+      allow create: if isDenimOwner()
+        && pid.matches('^[0-9]{13}-[a-z0-9]{4}$')
+        && request.resource.data.keys().hasOnly(['amount','paidOn','method','reference','note','by','byName','at','status'])
+        && request.resource.data.keys().hasAll(['amount','paidOn','method','reference','note','by','byName','at','status'])
+        && request.resource.data.amount is int && request.resource.data.amount >= 1 && request.resource.data.amount <= 100000000
+        && phIsDayStr(request.resource.data.paidOn)
+        && request.resource.data.method in ['bank','cash','other']
+        && request.resource.data.reference is string && request.resource.data.reference.size() <= 60
+        && request.resource.data.note is string && request.resource.data.note.size() <= 200
+        && phBy(request.resource.data.by)
+        && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
+        && pdrAtOk(request.resource.data.at)
+        && request.resource.data.status == 'posted';
+      allow update: if isDenimOwner()
+        && resource.data.status == 'posted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
+        && request.resource.data.keys().hasAll(['status','voidedAt','voidedBy','voidedByName','voidReason'])
+        && request.resource.data.status == 'void'
+        && phBy(request.resource.data.voidedBy)
+        && request.resource.data.voidedByName is string && request.resource.data.voidedByName.size() <= 60
+        && pdrAtOk(request.resource.data.voidedAt)
+        && phReasonOk(request.resource.data.voidReason) && request.resource.data.voidReason.size() >= 3;
+      allow delete: if false;
+    }
+    // END project_denim_payments
+
+    // project_denim_cost_proposals/{ts-rand}: an owner proposes a change to ONE statement constant (the eight keys of project_denim_settings/main, which stays cost version 1 and is never edited by this).
+    // Created 'pending'. Then exactly one move, once: the partner approves or rejects (decision fields only), or the proposing owner withdraws. A decided proposal is never reopened (make a new one).
+    // An APPROVED proposal IS the cost version (effective from its day, never earlier than the month it was decided in): the app derives versions from approved proposals, nothing else writes them.
+    match /project_denim_cost_proposals/{pid} {
+      allow read: if isQaRead() || isDenimReader();
+      allow create: if isDenimOwner()
+        && pid.matches('^[0-9]{13}-[a-z0-9]{4}$')
+        && request.resource.data.keys().hasOnly(['key','proposedAmount','fromAmount','effectiveFrom','reason','proposedBy','proposedByName','at','status'])
+        && request.resource.data.keys().hasAll(['key','proposedAmount','fromAmount','effectiveFrom','reason','proposedBy','proposedByName','at','status'])
+        && request.resource.data.key in ['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct']
+        && pdpAmtOk(request.resource.data.key, request.resource.data.proposedAmount)
+        && pdpAmtOk(request.resource.data.key, request.resource.data.fromAmount)
+        && phIsDayStr(request.resource.data.effectiveFrom)
+        && phReasonOk(request.resource.data.reason) && request.resource.data.reason.size() >= 3
+        && phBy(request.resource.data.proposedBy)
+        && request.resource.data.proposedByName is string && request.resource.data.proposedByName.size() <= 60
+        && pdrAtOk(request.resource.data.at)
+        && request.resource.data.status == 'pending';
+      allow update: if resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedBy','decidedAt','decisionComment'])
+        && request.resource.data.keys().hasAll(['status','decidedBy','decidedAt','decisionComment'])
+        && phBy(request.resource.data.decidedBy)
+        && pdrAtOk(request.resource.data.decidedAt)
+        && request.resource.data.decisionComment is string && request.resource.data.decisionComment.size() <= 500
+        && ( ( isDenimPartner() && request.resource.data.status in ['approved','rejected']
+               && (request.resource.data.status == 'approved' || request.resource.data.decisionComment.size() >= 3) )
+          || ( isDenimOwner() && phBy(resource.data.proposedBy) && request.resource.data.status == 'withdrawn' ) );
+      allow delete: if false;
+      // The append-only audit trail (proposed, approved, rejected, withdrawn, comment), written in the same batch as the change it describes.
+      match /events/{ev} {
+        allow read: if isQaRead() || isDenimReader();
+        allow create: if (isDenimOwner() || isDenimPartner())
+          && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
+          && request.resource.data.keys().hasOnly(['type','at','by','byName','pid','text'])
+          && request.resource.data.keys().hasAll(['type','at','by','byName','pid','text'])
+          && request.resource.data.type in ['proposed','approved','rejected','withdrawn','comment']
+          && (request.resource.data.type in ['proposed','withdrawn'] ? isDenimOwner() : (request.resource.data.type in ['approved','rejected'] ? isDenimPartner() : true))
+          && pdrAtOk(request.resource.data.at)
+          && phBy(request.resource.data.by)
+          && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
+          && request.resource.data.pid == pid
+          && request.resource.data.text is string && request.resource.data.text.size() <= 500
+          && existsAfter(/databases/$(database)/documents/project_denim_cost_proposals/$(pid));
+        allow update, delete: if false;
+      }
+    }
+    // END project_denim_cost_proposals
+
+    // project_denim_intake: the units-supplied rows the Phase 10 Excel import will append. READ ONLY for now (the Overview ROI shows "Awaiting units supplied" while it is empty); Phase 10 adds its own create rule.
+    match /project_denim_intake/{iid} {
+      allow read: if isQaRead() || isDenimReader();
+      allow write: if false;
+    }
+    // END project_denim_intake
+
     // ── Shopify Inventory Intelligence ──
     // Sales + catalog data from Shopify. Server-side functions (service
     // account) write these; app users only read. Require auth so data

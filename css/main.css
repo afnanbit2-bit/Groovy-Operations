@@ -6707,6 +6707,29 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
   .pdv2-mn-acts>*{flex:1}
   .pdv2-mn .pd-fcard .pdv2-mn-pb{margin-left:0;width:100%;justify-content:center}
 }
+/* phase 5: ledger, costs, forms (tokens only) */
+.pdv2-hero{margin:0 0 14px}.pdv2-hero-l{font:500 14px/20px var(--pdv2-ff);color:var(--muted)}
+.pdv2-hero-v{font:700 40px/46px var(--pdv2-ff);letter-spacing:-.8px;color:var(--text);margin:2px 0 4px;font-variant-numeric:tabular-nums}.pdv2-hero-v.neg{color:var(--accent-urgent)}
+.pdv2-lg-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}.pdv2-lg-bar .pdv2-ov-note{margin:0}
+.pdv2-lg-list{list-style:none;margin:0 0 14px;padding:0;border-radius:20px;background:var(--surface);box-shadow:var(--pdv2-sh);overflow:hidden}
+.pdv2-lg-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;min-height:56px;font:400 15px/20px var(--pdv2-ff);color:var(--text)}
+.pdv2-lg-row+.pdv2-lg-row{border-top:1px solid var(--border)}
+.pdv2-lg-row.void .pdv2-lg-m b,.pdv2-lg-row.void .pdv2-lg-amt{text-decoration:line-through;color:var(--muted)}
+.pdv2-lg-m{display:flex;flex-direction:column;min-width:0;gap:2px}.pdv2-lg-m b{font-weight:600;overflow-wrap:anywhere}
+.pdv2-lg-s{font:400 13px/18px var(--pdv2-ff);color:var(--muted);overflow-wrap:anywhere}.pdv2-lg-s.warn{color:var(--accent-urgent)}
+.pdv2-lg-a{display:flex;align-items:center;gap:10px;flex:none}.pdv2-lg-amt{font:600 16px/22px var(--pdv2-ff);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pdv2-lg-void{min-height:44px}
+.pdv2-chip{display:inline-block;padding:3px 10px;border-radius:99px;font:600 12px/16px var(--pdv2-ff);background:var(--pdv2-fill);color:var(--muted)}
+.pdv2-chip.warn{background:color-mix(in srgb,var(--pdv2-orange) 16%,transparent);color:var(--pdv2-orange)}
+.pdv2-chip.ok{background:color-mix(in srgb,var(--pdv2-green) 16%,transparent);color:var(--pdv2-green)}
+.pdv2-chip.bad{background:color-mix(in srgb,var(--pdv2-red) 14%,transparent);color:var(--accent-urgent)}
+.pdv2-form{display:flex;flex-direction:column;gap:12px}.pdv2-fld{display:flex;flex-direction:column;gap:6px}.pdv2-fld-l{font:500 14px/20px var(--pdv2-ff);color:var(--muted)}
+.pdv2-fld .pd-in{width:100%;box-sizing:border-box}.pdv2-block{width:100%}.pdv2-form .pdv2-ov-note{margin:0}
+.pdv2-cs-prop{margin:0 0 12px;display:flex;flex-direction:column;gap:8px}.pdv2-cs-prop .pdv2-ov-note{margin:0}
+.pdv2-cs-h{display:flex;justify-content:space-between;align-items:center;gap:8px}.pdv2-cs-num{font:600 16px/22px var(--pdv2-ff);font-variant-numeric:tabular-nums}
+.pdv2-cs-btns{display:flex;gap:10px}.pdv2-cs-btns .pd-btn{flex:1}
+.pdv2-cs-item{background:none;padding:0;min-height:44px;justify-content:flex-start;text-align:left;color:var(--text);font-weight:600;font-size:15px}
+.pdv2-costs .pd-h3,.pdv2-ledger .pd-h3{margin:18px 0 10px}
 /* project-denim END */
 /* project-denim-shell START (Dec 2026): Project Denim full screen (the Home bar exists only while the full screen is on: pdv2FsMount adds it, pdv2FsLeave removes it). Same pattern as the Inventory Intelligence takeover above (z 120/121: above .topbar 100, below #bug-report-fab 500, the sheet 301 and the toasts). These selectors name app elements, so they live outside the .pd- block. Tokens only. */
 /* full screen: the Home bar (in <body>), the takeover of #main-content, and the shell hidden while Denim is open */

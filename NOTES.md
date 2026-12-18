@@ -435,3 +435,11 @@
 - Files: js/pdv2-money.js (new), js/print-engine.js (+denim-report), js/project-denim.js (Payments/Statement markup), js/pdv2-parcels.js (range button/sheet parametric), js/pdv2-ui.js (print icon), css/main.css, index.html, sw.js v459, tests/project-denim-money.test.js.
 - Done: tests project-denim* green; smoke /tmp/denimsmoke/run6.js.
 - Next: Phase 6 reuses the babar audience sets.
+
+
+## Project Denim v2 Phase 5 (branch denim-v2-phase5)
+- Goal: payments ledger, cost proposals + Babar approval, computed RTO, ROI. Files: js/pdv2-ledger.js, js/pdv2-costs.js, tests project-denim-ledger/costs, firestore.rules block after project_denim_settings, rules-emulator-denim.js cases.
+- Decisions: versions = approved proposals (no versions collection); simpler month rule (no snapshots; applies from max(effective, month decided)); partner stub false until Phase 6; read rules use isQaRead() || isDenimReader() (qa-read-guard).
+- Gotcha: a section must not reload on 'error' inside paint (infinite loop); retry by button only.
+- Owner: republish firestore.rules from repo file. Emulator denim: 147 passed.
+- Next: Phase 6 isDenimPartner/pdv2lgIsPartner; Phase 10 intake rows + create rule; month close snapshots if wanted.

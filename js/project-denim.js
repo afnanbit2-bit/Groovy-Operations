@@ -589,8 +589,10 @@ function _pdMaybeParcels(force){
   if(force||_pdPar.state==='idle'||_pdPar.state==='error'||stale)pdLoadParcels();
 }
 function pdSetView(v){
-  _pdView=v==='stock'?'stock':v==='restock'&&pdv2rsCanSee()?'restock':v==='overview'?'overview':v==='returns'?'returns':v==='payments'?'payments':v==='statement'?'statement':'parcels';
+  _pdView=v==='stock'?'stock':v==='restock'&&pdv2rsCanSee()?'restock':v==='overview'?'overview':v==='returns'?'returns':v==='payments'?'payments':v==='statement'?'statement':v==='ledger'?'ledger':v==='costs'?'costs':'parcels';
   if(_pdView==='statement'&&(_pdSt.set.state==='idle'||_pdSt.set.state==='error'))pdLoadStmtSettings();
+  if(typeof _pdv2lgMaybeLoad==='function')_pdv2lgMaybeLoad();
+  if(typeof _pdv2csMaybeLoad==='function')_pdv2csMaybeLoad();
   if(_pdView==='returns'){_pdFocusScan=true;if(_pdRet.state==='idle'||_pdRet.state==='error')pdLoadReturns();}
   _pdPaint();
 }
@@ -1628,13 +1630,15 @@ function _pdBuild(){
   const loading=_pd.reg.state==='loading'||_pd.reg.state==='idle';
   if(loading)root.appendChild(pdv2Skel(3));
   const active=_pd.reg.rows.filter(r=>r.active!==false);
-  root.appendChild(pdv2Nav({items:[['overview','Overview'],['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']].concat(pdv2rsCanSee()?[['restock','Restock']]:[]),active:_pdView,onPick:pdSetView,label:'Project Denim view'}));
+  root.appendChild(pdv2Nav({items:[['overview','Overview'],['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['ledger','Ledger','ledger'],['costs','Costs','costs'],['stock','Stock and products']].concat(pdv2rsCanSee()?[['restock','Restock']]:[]),active:_pdView,onPick:pdSetView,label:'Project Denim view'}));
   if(_pdView==='overview')root.appendChild(pdv2ovSection());
   if(_pdView==='restock')root.appendChild(pdv2rsSection());
   if(_pdView==='parcels')root.appendChild(_pdParcelsSection());
   if(_pdView==='payments')root.appendChild(_pdPaymentsSection());
   if(_pdView==='statement')root.appendChild(_pdStatementSection());
   if(_pdView==='returns')root.appendChild(_pdReturnsSection());
+  if(_pdView==='ledger')root.appendChild(pdv2lgSection());
+  if(_pdView==='costs')root.appendChild(pdv2csSection());
   if(_pd.reg.state==='ok'&&_pdView==='stock'){
     if(_pd.reg.fromCache)root.appendChild(_pdEl('div','pd-note','Showing this device\'s saved copy of the registry (no server answer).'));
     const byId={};(_pd.cat.products||[]).forEach(p=>{byId[p.productId]=p;});
@@ -1771,8 +1775,11 @@ function pdStmtMonthText(m){
 const _pdSEmpty=()=>({lines:0,qty:0,realised:0,costs:0,pool:0,groovy:0,babar:0,recovery:0,receives:0,shortfall:0});
 function _pdSAdd(t,l){t.lines++;t.qty+=l.qty;t.realised+=l.realised;t.costs+=l.costs;t.pool+=l.pool;t.groovy+=l.groovy;t.babar+=l.babar;t.recovery+=l.recovery;t.receives+=l.receives;t.shortfall+=l.shortfall;}
 // The statement of one calendar month (PKT) over the Stage 2-4 parcels. Never writes; never throws on odd data.
+// o.setAt (optional): day -> the settings in force on that CPR day (approved cost versions, js/pdv2-costs.js). Without it, or with a null one, every unit uses the single settings set, as before.
 function pdStmtBuild(o){
-  const set=pdStmtSettings(o&&o.raw).v,month=o&&o.month;
+  const set0=pdStmtSettings(o&&o.raw).v,month=o&&o.month;
+  const setAt=o&&o.setAt!==undefined?o.setAt:(typeof pdv2csStmtSetAt==='function'?pdv2csStmtSetAt(set0):null);
+  const set=set0;
   const out={month,set,rows:[],excluded:[],attention:[],perArticle:[],totals:_pdSEmpty(),
     info:{returnedParcels:0,returnedUnits:0,notRemitted:0,notRemittedUnits:0,notSettled:0,notDelivered:0,otherMonthParcels:0,otherMonthUnits:0,postexFees:0,flaggedRows:0},
     recon:{parcelsInMonth:0,linesInMonth:0,rowsListed:0,excludedLines:0,unitsListed:0,ok:true,checks:[]}};
@@ -1796,6 +1803,7 @@ function pdStmtBuild(o){
     if(s.month!==month){out.info.otherMonthParcels++;out.info.otherMonthUnits+=p.babarQty;return;}
     out.recon.parcelsInMonth++;out.recon.linesInMonth+=p.items.length;
     out.info.postexFees+=(p.pay.fee||0)+(p.pay.tax||0);
+    const set=setAt?setAt(s.day):set0; // the cost version in force on this unit's CPR day
     const method=pdStmtMethod(p);
     const valid=p.items.filter(i=>Number.isInteger(i.qty)&&i.qty>0&&i.qty<=1000&&typeof i.price==='number'&&isFinite(i.price)&&i.price>0);
     const units=valid.reduce((n,i)=>n+i.qty,0);
@@ -2044,5 +2052,7 @@ function pdRenderPage(id){
   if(_pd.snap.state==='idle'||_pd.snap.state==='error')pdLoadSnapshot();
   if(_pdRet.state==='idle'||_pdRet.state==='error')pdLoadReturns();
   if(_pdView==='statement'&&(_pdSt.set.state==='idle'||_pdSt.set.state==='error'))pdLoadStmtSettings();
+  if(typeof _pdv2lgMaybeLoad==='function')_pdv2lgMaybeLoad(); // payments + intake (cost proposals load with the Costs tab and the statement)
+  if(typeof _pdv2csMaybeLoad==='function')_pdv2csMaybeLoad();
   _pdMaybeParcels(); // a revisit re-reads parcels older than 5 minutes (or when the product list changed)
 }
