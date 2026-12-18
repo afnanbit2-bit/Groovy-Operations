@@ -228,7 +228,7 @@ module.exports=async function(){
   s.ok('the CSS block exists',cssBlk.length>500);
   s.ok('no literal colour in the CSS block',!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(cssBlk));
   s.ok('every CSS selector in the block is .pd- or .pdv2-',cssBlk.split('\n').filter(l=>/\{/.test(l)&&!/^\s*@media|^\/\*|^@keyframes pdv2-/.test(l)).every(l=>/^\s*\.pd(v2)?-/.test(l)));
-  s.ok('ink on --dark comes from --on-dark',/\.pd-btn-primary\{[^}]*background:var\(--dark\)[^}]*color:var\(--on-dark\)/.test(cssBlk));
+  s.ok('primary button: filled accent with its own ink token (Phase 1b iOS look)',/\.pd-btn-primary,\.pd-btn-primary:hover\{background:var\(--pdv2-acc-fill\);color:var\(--pdv2-on-acc\)\}/.test(cssBlk));
   s.ok('nothing awaits the network before the first paint (pdRenderPage paints, then loads)',/_pdPaint\(\); \/\/ first paint[\s\S]*pdLoadRegistry\(\)/.test(SRC));
   const idx=read('index.html'),sw=read('sw.js');
   s.ok('script tag is in index.html and the file is precached',/\/js\/project-denim\.js\?v=/.test(idx)&&/'\/js\/project-denim\.js'/.test(sw));

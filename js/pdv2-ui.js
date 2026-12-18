@@ -5,6 +5,7 @@
      desktop (CSS only: the same element). The sticky bar is blurred; its small title fades in once the large title has scrolled away (IntersectionObserver, so no scroll listener piles up
      when the page is rebuilt).
    - pdv2SheetOpen / pdv2SheetClose: one bottom sheet (a right-hand panel on a desktop): drag the handle down or press Esc or tap the scrim to close, focus goes in and returns to what had it.
+   - pdv2Icon: a small line icon (inline SVG built with createElementNS) for the side list and the search field.
    - pdv2Toast: a short status line (role=status).
    - pdv2Skel: loading skeleton blocks. */
 function _pdv2El(tag,cls,text){
@@ -13,7 +14,23 @@ function _pdv2El(tag,cls,text){
   if(text!==undefined&&text!==null)e.textContent=String(text);
   return e;
 }
-/* o = {items:[[id,label],..], active:id, onPick:fn(id), label:'aria label', title:'small title', watch:node (the large title to watch)} */
+const _pdv2Icons={
+  parcels:'M21 8l-9-5-9 5v8l9 5 9-5V8z M3 8l9 5 9-5 M12 13v8',
+  payments:'M4 7h15a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z M4 7l11-3v3 M16 13.5h2',
+  statement:'M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6',
+  returns:'M9 14L4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3',
+  stock:'M12 3l9 5-9 5-9-5 9-5z M3 13l9 5 9-5',
+  search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4'
+};
+function pdv2Icon(name,cls){
+  const NS='http://www.w3.org/2000/svg';
+  const s=document.createElementNS(NS,'svg');
+  s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');s.setAttribute('focusable','false');
+  s.setAttribute('class','pdv2-ic'+(cls?' '+cls:''));
+  const p=document.createElementNS(NS,'path');p.setAttribute('d',_pdv2Icons[name]||'');s.appendChild(p);
+  return s;
+}
+/* o = {items:[[id,label,icon name (default: the id)],..], active:id, onPick:fn(id), label:'aria label', title:'small title', watch:node (the large title to watch)} */
 function pdv2Nav(o){
   const nav=_pdv2El('div','pdv2-nav');
   nav.appendChild(_pdv2El('div','pdv2-mini',o.title||''));
@@ -21,7 +38,9 @@ function pdv2Nav(o){
   seg.setAttribute('role','group');seg.setAttribute('aria-label',o.label||'View');
   (o.items||[]).forEach(t=>{
     const on=t[0]===o.active;
-    const b=_pdv2El('button','pdv2-seg-b'+(on?' on':''),t[1]);
+    const b=_pdv2El('button','pdv2-seg-b'+(on?' on':''));
+    if(_pdv2Icons[t[2]||t[0]])b.appendChild(pdv2Icon(t[2]||t[0])); // an item's id doubles as its icon name
+    b.appendChild(_pdv2El('span','pdv2-seg-t',t[1]));
     b.setAttribute('type','button');b.setAttribute('aria-pressed',on?'true':'false');
     b.addEventListener('click',()=>{if(typeof o.onPick==='function')o.onPick(t[0]);});
     seg.appendChild(b);
