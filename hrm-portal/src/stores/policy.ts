@@ -4,7 +4,7 @@
 //   2. add    policy_change_log { id, policyKey, oldValue, newValue, changedBy, changedAt, reason, affectedEmployees, notificationsSent }
 //   3. add    hrm_notifications { type 'policy_change', title 'Policy updated', forRole 'all', relatedTo (the log id) }
 //   4. add    activity 'Policy changed'
-// Runs only with VITE_POLICY_WRITE=live (default OFF; the gate refuses it too). NOT here (they stay in GRVY Ops, DECISIONS.md P6-6): the grade bands, the loan table and rules, the deduction order,
+// Runs only with VITE_POLICY_WRITE (default ON, =off turns it off; the gate refuses it too). NOT here (they stay in GRVY Ops, DECISIONS.md P6-6): the grade bands, the loan table and rules, the deduction order,
 // the staff discount ladder and the re-grade apply (one 400-row transaction). They are shown read only below the cards.
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'

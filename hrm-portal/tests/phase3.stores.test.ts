@@ -37,6 +37,7 @@ const tplInput = () => Object.fromEntries(S.TEMPLATE_ORDER.map((k) => [k, { ...S
 
 describe('Shift Timings save', () => {
   it('flag OFF: refuses, writes nothing, reads still work', async () => {
+    vi.stubEnv('VITE_SHIFT_SETTINGS_WRITE', 'off') // switches are ON by default; simulate the build setting it to off
     sign('owner', 'afnan')
     const st = useShiftsStore()
     await st.load()
@@ -98,6 +99,7 @@ describe('Overtime decisions', () => {
     return o.list.find((r) => r.x.d < day(0))!
   }
   it('flag OFF: nothing written', async () => {
+    vi.stubEnv('VITE_OVERTIME_WRITE', 'off') // switches are ON by default; simulate the build setting it to off
     sign('owner', 'afnan')
     const o = useOvertimeStore()
     const r = await firstOtDay(o)
@@ -134,6 +136,7 @@ describe('Overtime decisions', () => {
 describe('corrections and attendance requests', () => {
   const sara = 'EMP-0042'
   it('flag OFF: a correction is refused and nothing is written', async () => {
+    vi.stubEnv('VITE_CORRECTIONS_WRITE', 'off') // switches are ON by default; simulate the build setting it to off
     sign('owner', 'afnan')
     const a = useAttendanceStore()
     await a.loadBase()
@@ -177,6 +180,7 @@ describe('corrections and attendance requests', () => {
     expect(W(f)).toEqual([])
   })
   it('approving a request: flag OFF only marks it (and says so); flag ON makes the correction then marks it', async () => {
+    vi.stubEnv('VITE_CORRECTIONS_WRITE', 'off') // switches are ON by default; simulate the build setting it to off
     sign('owner', 'afnan')
     const rq = useRequestsStore()
     await rq.loadAtt()

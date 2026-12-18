@@ -140,13 +140,13 @@ is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file,
 
 - Data access goes through `src/data/` (registry shim, `ScopedStore`, adapters). Screens never import Firebase directly.
 - Dev simulation (localhost only): `?devrole=owner|manager|worker`, `?devhier=none`, `?devsignup=fake`. These use in-memory fixtures and never touch Firestore.
-- Sign-up Requests is OFF unless `VITE_SIGNUP_BACKEND=live`; the endpoint `/.netlify/functions/signup-admin` is a proposal and is not deployed.
+- Sign-up Requests is ON by default (`VITE_SIGNUP_BACKEND=off` turns it off); it calls `/.netlify/functions/signup-admin`.
 - Tests: `npx -y -p node@20 -- node ./node_modules/vitest/vitest.mjs run`.
 
 ## Phase 2 notes
 
 - Screens: Leave (approver), Leave requests (worker self-service), Attendance Requests, Payslip History (own), Advances (own request), Kiosk Requests + station, Announcements, Notifications, Home per role. Shift Requests is an honest stub (shift changes go through the Kiosk; no collection exists).
-- Three switches, all build-time and OFF in a real build: `VITE_KIOSK_REQUESTS=live`, `VITE_ANNOUNCEMENTS=live`, `VITE_SELF_SERVICE=live`. On a localhost dev simulation (`?devrole=...`) all three are on over the in-memory fixtures. Turning one on before its rules are published only produces the "needs rules published" state.
+- Three switches, all build-time and ON by default in a real build (set to `off` to turn one off): `VITE_KIOSK_REQUESTS`, `VITE_ANNOUNCEMENTS`, `VITE_SELF_SERVICE`. On a localhost dev simulation (`?devrole=...`) all three are on over the in-memory fixtures. With one on before its rules are published you only get the "needs rules published" state.
 - `src/data/gate.ts` wraps the real adapter: with a flag off, the gated collections are refused before any request leaves the browser.
 - Proposed rules (NOT in `firestore.rules`, NOT published): `rules/kiosk_requests.rules.txt`, `rules/announcements.rules.txt`. Emulator test: `tests/rules-emulator-hrm-portal.js` at the repo root (command in its header; needs Java 21).
 - Leave maths is a TypeScript port of `js/hrm-leave.js` and `js/hrm-shifts.js`; `tests/leave.parity.test.ts` loads the ORIGINAL files and compares them on the same inputs.
@@ -156,18 +156,18 @@ is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file,
 
 - Screens: Attendance (Daily, Monthly), Employee Checkin, Shift Timings, Overtime, Reports (hub, report view, Headcount dashboard) and the approver side of Attendance Requests. Roster and Shift Assignments are cancelled and have no route.
 - Attendance is read from the Realtime Database through `src/data/attendanceSource.ts`, which has no write method (a test asserts it). `?devfloor=1` (localhost simulation only) adds fifteen shop-floor people and a fake K40 feed so these screens have something to show.
-- Three more build-time switches, all OFF in a real build: `VITE_SHIFT_SETTINGS_WRITE=live` (Shift Timings save), `VITE_OVERTIME_WRITE=live` (Approve / Reject overtime), `VITE_CORRECTIONS_WRITE=live` (correct a day, excuse a day, and approving an attendance request makes the correction). Reads are always on. See DECISIONS.md "Phase 3".
+- Three more build-time switches, all ON by default (`=off` turns one off): `VITE_SHIFT_SETTINGS_WRITE` (Shift Timings save), `VITE_OVERTIME_WRITE` (Approve / Reject overtime), `VITE_CORRECTIONS_WRITE` (correct a day, excuse a day, and approving an attendance request makes the correction). Reads are always on. See DECISIONS.md "Phase 3".
 - Reports compute in the browser from what the login may read; favourites, recent reports and saved views live in this browser's localStorage only. Charts are in-house SVG (`src/logic/charts.ts`).
 
 ## Phase 4 notes
 
 - Holidays screen (all roles read; owners edit). The list is `hrm_policies/main.holidays` (`[{date, name}]`, the main app's own field), so the leave and attendance maths already use it. "Suggest holidays for {year}" uses `date-holidays` 4.0.1 (Pakistan), loaded on demand; Eid, Ashura and Mawlid are flagged and HR confirms or shifts them by a day before the save is allowed. Licences: `THIRD_PARTY.md`.
-- One more build-time switch, OFF in a real build: `VITE_HOLIDAYS_WRITE=live` (Save holidays: policy patch, policy log, notification; owners Afnan and Ammar). Reads are always on. A worker's read is refused by today's rules (`hrm_policies` is owner/manager read), so a real worker session shows the "needs rules" state. `?devholidays=1` (localhost simulation) seeds a saved 2026 list. See DECISIONS.md "Phase 4".
+- One more build-time switch, ON by default (`=off` turns it off): `VITE_HOLIDAYS_WRITE` (Save holidays: policy patch, policy log, notification; owners Afnan and Ammar). Reads are always on. A worker's read is refused by today's rules (`hrm_policies` is owner/manager read), so a real worker session shows the "needs rules" state. `?devholidays=1` (localhost simulation) seeds a saved 2026 list. See DECISIONS.md "Phase 4".
 
 ## Phase 6 notes
 
 - Screens: Employees, Exits, Loans, Piece Rates, Policy Engine, Change Log, the approver side of Advances, and the Exit clearance tab in Onboarding. Owners and managers only; a worker is sent Home and keeps their own Advances.
-- Five more build-time switches, all OFF in a real build: `VITE_EMPLOYEES_WRITE`, `VITE_EXITS_WRITE`, `VITE_ADVANCES_WRITE`, `VITE_LOANS_WRITE`, `VITE_POLICY_WRITE` (also piece rates and the gratuity table). Set each to `live` in Netlify to turn it on.
+- Five more build-time switches, all ON by default (`=off` turns one off): `VITE_EMPLOYEES_WRITE`, `VITE_EXITS_WRITE`, `VITE_ADVANCES_WRITE`, `VITE_LOANS_WRITE`, `VITE_POLICY_WRITE` (also piece rates and the gratuity table). Set one to `off` in Netlify to turn it off.
 - `src/logic/{ppol,exits,loans,pieceRates,employees,policy}.ts` are ports of the main app's own `js/` logic, with parity tests that run the original in a vm. Straight ports carry `// @ts-nocheck` so they stay comparable; do not tidy them without re-running those tests.
 - `DataAdapter.transact` is new (Firestore `runTransaction`), used for advance approval, exit moves and loan approval.
 - `?devp6=1` (localhost simulation only) adds an archived person, a duplicate username, a piece cutter, a closed exit and `user_accounts`.
@@ -176,7 +176,11 @@ is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file,
 ## Phase 7 notes
 
 - Payroll (`/payroll`, owners and managers; a worker is sent Home): Due, All staff, Runs, History, Period sheet, and a payslip dialog with Approve, Unapprove and Mark paid. Pay selected is on Due.
-- One more build-time switch, OFF in a real build: `VITE_PAYROLL_WRITE` (set to `live`, then redeploy). Reads are always on. No new Firestore rules: the existing ones cover every Phase 7 write.
+- One more build-time switch, ON by default: `VITE_PAYROLL_WRITE` (set to `off`, then redeploy, to turn it off). Reads are always on. No new Firestore rules: the existing ones cover every Phase 7 write.
 - `src/logic/{payPeriods,payrollCore,pieceCore,purchasesCore,payIndividual}.ts` are mechanical copies of the main app's pay code (`@ts-nocheck`, reached from typed code through `payAny.ts`), with parity tests that run the original in a vm (`tests/payroll.parity.test.ts`, `payroll.writer.parity.test.ts`). Do not "improve" them; change `js/` first and re-copy.
 - Not in the portal: save or recalculate a draft, piece-rate drafts, approving when overtime counts for the period, Exit settlement, payslip PDF. Each is refused with a sentence pointing to GRVY Ops.
 - `?devrole=owner` on localhost shows November 2026 slips (approved with a loan, approved with an advance, paid, draft). Details: DECISIONS.md section V to X.
+
+## Switches default ON (18 Dec 2026)
+
+Every `VITE_*` switch (14 of them, plus `VITE_SIGNUP_BACKEND`) is ON when unset. Any value except `off`, `0`, `false`, `no`, `disabled` (any case, spaces and quotes ignored) is ON, so `live`, `on`, `1`, `true` and unset all mean on. To turn ONE off: Netlify, Site configuration, Environment variables, add it (scope must include Builds), value `off`, then trigger a deploy (variables are read at BUILD time). The read-only QA account never has a write switch on. A write to a collection whose rules are not published is still refused by Firestore and shown as "needs rules published". Names: `VITE_SHIFT_SETTINGS_WRITE`, `VITE_HOLIDAYS_WRITE`, `VITE_OVERTIME_WRITE`, `VITE_CORRECTIONS_WRITE`, `VITE_RECRUITMENT_WRITE`, `VITE_EMPLOYEES_WRITE`, `VITE_EXITS_WRITE`, `VITE_ADVANCES_WRITE`, `VITE_LOANS_WRITE`, `VITE_POLICY_WRITE`, `VITE_PAYROLL_WRITE`, `VITE_KIOSK_REQUESTS`, `VITE_ANNOUNCEMENTS`, `VITE_SELF_SERVICE`, `VITE_SIGNUP_BACKEND`. Code: `src/config/flags.ts` (`envOn`).

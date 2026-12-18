@@ -32,11 +32,11 @@ afterEach(() => vi.restoreAllMocks())
 
 describe('flags and gate', () => {
   const KEYS: FeatureKey[] = ['employeesWrite', 'exitsWrite', 'advancesWrite', 'loansWrite', 'policyWrite']
-  it('the five write switches are OFF unless the env says live', () => {
+  it('the five write switches are ON by default and off only for an explicit off value', () => {
     for (const k of KEYS) {
-      expect(featureOn(k, { dev: false, env: {} })).toBe(false)
-      expect(featureOn(k, { dev: false, env: { [FEATURE_ENV[k]]: 'true' } })).toBe(false)
-      expect(featureOn(k, { dev: false, env: { [FEATURE_ENV[k]]: 'live' } })).toBe(true)
+      expect(featureOn(k, { dev: false, env: {} })).toBe(true)
+      for (const v of ['live', 'on', '1', 'true', 'LIVE', ' live ']) expect(featureOn(k, { dev: false, env: { [FEATURE_ENV[k]]: v } })).toBe(true)
+      for (const v of ['off', '0', 'false', 'no', 'disabled', 'OFF', ' Off ', '"off"']) expect(featureOn(k, { dev: false, env: { [FEATURE_ENV[k]]: v } })).toBe(false)
     }
     expect(FEATURE_ENV.employeesWrite).toBe('VITE_EMPLOYEES_WRITE')
     expect(FEATURE_ENV.policyWrite).toBe('VITE_POLICY_WRITE')

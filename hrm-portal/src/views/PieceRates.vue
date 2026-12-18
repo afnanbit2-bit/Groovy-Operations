@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Piece Rates (Phase 6): the rate card. Rates are whole paisa per piece or per dozen, from a day, for one article or all articles. A change is a NEW rate with a later day; an old rate
-// is never edited, only voided (with a reason). Owners and Mustafa read it; only owners add or void. Writes run only with VITE_POLICY_WRITE=live. No pay is calculated here (Phase 7).
+// is never edited, only voided (with a reason). Owners and Mustafa read it; only owners add or void. Writes run only with VITE_POLICY_WRITE. No pay is calculated here (Phase 7).
 import { onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'

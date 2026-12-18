@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Policy Engine (mock `policy`): the typed policy cards (one per setting, the main app's POLICY_DEFS), then the pay rules read only, then the recent changes.
 // Owners (Afnan, Ammar) change a setting; a manager reads. Each save is ONE key (a single-key patch), needs a reason, writes the change log and tells everyone.
-// The pay rules (grade bands, loan limits, deduction order, staff discount) stay in GRVY Ops (DECISIONS.md P6-6). Writes run only with VITE_POLICY_WRITE=live.
+// The pay rules (grade bands, loan limits, deduction order, staff discount) stay in GRVY Ops (DECISIONS.md P6-6). Writes run only with VITE_POLICY_WRITE.
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'

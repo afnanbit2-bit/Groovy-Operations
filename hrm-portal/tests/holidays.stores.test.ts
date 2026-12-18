@@ -35,6 +35,7 @@ const draftWith = (rows: Array<[string, string]>): H.Draft => ({ year: Y, err: '
 
 describe('save', () => {
   it('flag OFF (a real build): refuses, writes nothing, reads still work', async () => {
+    vi.stubEnv('VITE_HOLIDAYS_WRITE', 'off') // switches are ON by default; simulate the build setting it to off
     sign('owner', 'afnan')
     const st = useHolidaysStore()
     await st.load()

@@ -344,3 +344,14 @@
 
 ## Next
 - Owner: update sync PC; decide on data-fix proposal (scan first, nothing run).
+
+## Goal
+- HRM portal: every VITE_* switch default ON (18 Dec 2026, Ammar).
+## Decisions
+- `envOn` in hrm-portal/src/config/flags.ts: unset/live/on/1/true = ON; off/0/false/no/disabled = OFF. qa never gets a write switch. DECISIONS.md AD.
+## Files touched
+- hrm-portal/src/config/flags.ts, NeedsRules.vue, comments in stores/views, README, DECISIONS.md, PROJECT_SUMMARY.md, tests (flags.defaults.test.ts new; 8 files set `off` deliberately).
+## Gotchas
+- Vite inlines VITE_* only if present at BUILD (Netlify scope must include Builds). Verified by building with live.
+## Done
+- Vitest all pass; see still-off.md in /mnt/project-files/hrm/portal-phase0/.

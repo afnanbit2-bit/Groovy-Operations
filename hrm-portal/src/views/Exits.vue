@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Exits (Phase 6, behind the Policy switch `exitActive`): cases In progress / Closed / Void, Start an exit, and the Settlement policy (gratuity table, owners only).
 // Afnan, Ammar and Mustafa change an exit (the rules say the same). Everything the checks say comes from the main app's own builders (logic/exits.ts, parity-tested).
-// The settlement is prepared and approved in GRVY Ops until Phase 7; an approved one is shown here read only, and Close needs it. Writes run only with VITE_EXITS_WRITE=live.
+// The settlement is prepared and approved in GRVY Ops until Phase 7; an approved one is shown here read only, and Close needs it. Writes run only with VITE_EXITS_WRITE.
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
