@@ -21,7 +21,7 @@ const path=require('path');
 const REPO=path.join(__dirname,'..');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,getDoc,getDocs,deleteDoc,updateDoc,collection,query,where}=dep('firebase/firestore');
+const {doc,setDoc,getDoc,getDocs,deleteDoc,updateDoc,collection,query,where,runTransaction}=dep('firebase/firestore');
 
 let pass=0,fail=0;
 const T_ONLY=process.env.T_ONLY?new RegExp(process.env.T_ONLY,'i'):null;
@@ -632,6 +632,64 @@ function splice(base,snippets){
     await reset();
     for(const w of [MGR_P3,WORKER])await assertFails(put(w,'employee_exits/e1',{employeeId:'e1',status:'draft'}));
     await assertFails(put(AFNAN,'employee_exits/e1',{employeeId:'e1',status:'draft'}));
+  });
+
+  // =================================================================== Phase 7: payroll writes against the REAL rules (no new rules proposed)
+  const SLIP=(o)=>Object.assign({employeeId:'e1',cycle:'monthly',periodStart:'2026-11-01',periodEnd:'2026-11-30',status:'approved',netPayable:20000,purchaseIds:[],appliedLoans:[],appliedAdvances:[]},o||{});
+  const PAY_FIELDS={status:'paid',paidAt:1,paidBy:'x',paidVia:'cash'};
+  const payTx=(w,withBilling)=>{const db=as(w);return runTransaction(db,async tx=>{
+    const sRef=doc(db,'payslips','s1');
+    await tx.get(sRef);
+    tx.update(sRef,Object.assign({},PAY_FIELDS,{paidAt:Date.now(),paidBy:w.u}));
+    tx.update(doc(db,'employees','e1'),{advanceBalance:0,updatedAt:Date.now()});
+    if(withBilling){
+      tx.update(doc(db,'employee_purchases','p1'),{status:'billed',billedOnPayslip:'s1',billedAt:Date.now()});
+      tx.set(doc(db,'piece_paid','gp1'),{gpId:'gp1',slipId:'s1',employeeId:'e1',qty:10,paidAt:Date.now(),by:w.u});
+    }
+  });};
+  const seedPay=async()=>{
+    await reset();
+    await seed('payslips/s1',SLIP({purchaseIds:['p1']}));
+    await seed('employees/e1',{name:'Danish',advanceBalance:500});
+    await seed('employee_purchases/p1',{employeeId:'e1',status:'recorded',date:'2026-11-10',amount:900});
+  };
+  await t('real rules: mark paid (slip, balances, purchase billing, piece lock in one transaction) works for afnan, ammar and mustafa',async()=>{
+    for(const w of [AFNAN,AMMAR,MGR_P4]){await seedPay();await assertSucceeds(payTx(w,true));}
+  });
+  await t('real rules: the same mark paid is refused for Arfat, a worker and the QA account',async()=>{
+    for(const w of [MGR_P3,WORKER,QA]){await seedPay();await assertFails(payTx(w,true));}
+  });
+  await t('real rules: a purchase cannot be billed to a slip that does not list it',async()=>{
+    await seedPay();await seed('payslips/s1',SLIP({purchaseIds:[]}));
+    await assertFails(payTx(AFNAN,true));
+  });
+  await t('real rules: approve and unapprove are plain slip updates for an owner and Mustafa; a worker and Arfat are refused',async()=>{
+    for(const w of [AFNAN,AMMAR,MGR_P4]){
+      await reset();await seed('payslips/s1',SLIP({status:'draft'}));
+      await assertSucceeds(upd(w,'payslips/s1',{status:'approved',approvedBy:w.u,approvedAt:1}));
+      await assertSucceeds(upd(w,'payslips/s1',{status:'draft',approvedBy:null,approvedAt:null}));
+    }
+    for(const w of [MGR_P3,WORKER]){await reset();await seed('payslips/s1',SLIP({status:'draft'}));await assertFails(upd(w,'payslips/s1',{status:'approved'}));}
+  });
+  await t('real rules: a paid slip is never updated again, not even by an owner',async()=>{
+    await reset();await seed('payslips/s1',SLIP({status:'paid',paidAt:1}));
+    await assertFails(upd(AFNAN,'payslips/s1',{status:'approved'}));
+    await assertFails(upd(MGR_P4,'payslips/s1',{netPayable:1}));
+  });
+  await t('real rules: a second piece lock for the same pass is refused, and a lock cannot be deleted',async()=>{
+    await seedPay();await assertSucceeds(payTx(AFNAN,true));
+    await assertFails(put(AFNAN,'piece_paid/gp1',{gpId:'gp1',slipId:'s2',employeeId:'e1',qty:10,paidAt:Date.now(),by:'afnan'}));
+    await assertFails(deleteDoc(doc(as(AFNAN),'piece_paid','gp1')));
+  });
+  await t('real rules: a lock written under another name, or with a stale clock, is refused',async()=>{
+    await reset();
+    await assertFails(put(AFNAN,'piece_paid/gp2',{gpId:'gp2',slipId:'s1',employeeId:'e1',qty:1,paidAt:Date.now(),by:'ammar'}));
+    await assertFails(put(AFNAN,'piece_paid/gp3',{gpId:'gp3',slipId:'s1',employeeId:'e1',qty:1,paidAt:Date.now()-3600000,by:'afnan'}));
+  });
+  await t('real rules: payroll runs are read by owners and Mustafa and written only by an owner',async()=>{
+    await reset();await seed('payroll_runs/r1',{cycle:'monthly',periodStart:'2026-11-01'});
+    for(const w of [AFNAN,AMMAR,MGR_P4])await assertSucceeds(rd(w,'payroll_runs/r1'));
+    await assertFails(upd(MGR_P4,'payroll_runs/r1',{status:'x'}));
   });
 
   console.log('\n'+pass+' passed, '+fail+' failed');

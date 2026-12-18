@@ -348,3 +348,44 @@ All five switches are OFF in a real build and always ON in the localhost `?devro
 - `advance_requests` rules allow any owner or manager to write; "owner only" for clear and auto approve is the app layer, enforced in the store and tested.
 - `user_accounts`: no rule today (proposed in `hrm-portal/rules/user_accounts.rules.txt`).
 - Not run against the real rules: the exit and loan documents the TypeScript builders produce (the emulator test uses hand built shapes for advances, policy, pay rates; exits and loans only for who may write). Hypothesis, unverified: they pass `hexitCreateOk` and `lnCreateOk` because the builders are parity ports.
+
+---
+
+# Phase 7: Payroll (the last phase)
+
+## V. Decisions (Phase 7)
+
+| # | Decision | Why / safer reading | Rollback |
+|---|---|---|---|
+| P7-1 | The pay engine is ported as pure TypeScript, mechanical copies of `js/hrm.js` pay helpers, `payroll-core.js`, `piece-core`, `purchases-core`, `payroll-policy.js` and the writer pieces of `payroll-individual.js` (files in `hrm-portal/src/logic/`, marked `@ts-nocheck`, reached from typed code through `payAny.ts`). No formula was changed. | "Logic intact, new shell." | Delete the files. |
+| P7-2 | Parity is proven by loading the ORIGINAL JS in a vm and comparing: 8,000 fuzz cases of `pcoreComputeSlip` byte for byte, 4 golden fixtures x 2,000 cases, carry guard 3,000, purchases plan 1,500, purchase and piece extension writes 2,500. A deliberate edit of the port made 5 tests fail (mutation check). | Same numbers on both sides. | n/a |
+| P7-3 | Built: Due, All staff, Runs, History and Period sheet tabs; slip dialog; approve a stored fixed-pay draft; unapprove; mark paid (one transaction); pay selected; CSV export. NOT built, each refused with a sentence pointing to GRVY Ops: save or recalculate a draft (needs the main app's attendance range reader), piece-rate draft and approval, approve when overtime counts for the period, Exit settlement, payslip PDF (the jsPDF print engine lives in the main app; the button is disabled). | A thin copy of any of these would be a second engine. | Do them in GRVY Ops as today. |
+| P7-4 | `pcoreComputeSlip` is ported and parity proven but only the tests call it. It is groundwork for save and recalculate. Its helpers (`pcorePersonPlan`, `pcorePayable`, strip counts) do drive Due and All staff. | Listed as a known issue, not dead code removal, because the next step needs it. | n/a |
+| P7-5 | Mark paid mirrors `_payMarkPaidTx` and `_pindPayCore`: ONE `transactStaff`, every doc re-read inside it, the purchases and piece extensions run in the same transaction, refusal codes `loan-changed`, `passes-changed`, `piece-already-paid` (plus `balance-changed`, `piece-in-main`, `ot-in-main`). Slip, employee balances, loans, advance requests, purchase billing and piece locks are written together or not at all. | Same guarantees as the old code. | n/a |
+| P7-6 | Every Phase 7 write sits behind `VITE_PAYROLL_WRITE` (default OFF). With it off the buttons say why and nothing is called. Employee, loan and advance writes made as a side effect of mark paid are allowed by this switch for those documents only (`staffWriteAlso`), not by the Phase 6 switches. | One switch for pay. | Remove the variable, redeploy. |
+| P7-7 | Pay access is owner or manager (`isOm`) to view, approve and unapprove, and owners (afnan, ammar) to process (`_canProcessPayroll`). Arfat has no payroll access in the code and none here. A worker is sent Home. | Follows the code. See the differences list below. | n/a |
+| P7-8 | No new Firestore rules. The existing rules for `payslips`, `payroll_runs`, `employees`, `loans`, `advance_requests`, `employee_purchases` (billing and credit) and `piece_paid` already allow exactly these writes. Eight real-rules tests were added to the emulator suite (266 passed, 0 failed). | Nothing to publish for Phase 7. | n/a |
+| P7-9 | The Reports "Period sheet" tile now links to `/payroll?tab=sheet` instead of a stub. "Advances and loans outstanding" is still a stub (Phase 6 leftover). | Honest about what exists. | n/a |
+| P7-10 | The roster screen was cancelled earlier; the nav no longer carries a `phase` marker, and an unknown route shows "Page not found". | No placeholder screens remain. | n/a |
+| P7-11 | No real past payroll run was compared. No production credentials exist in this environment; the repo fixtures and the fuzz against the original JS were used instead. | Stated plainly. | n/a |
+
+## W. Where the decided rule and the CODE differ (Phase 7; none of these is "fixed", the JS is ported as it is)
+
+Ammar's rules: 3 lates = 1 day; 3 early leaves = 1 day; 3 missing punch-outs = 1 day; overtime only from minute 31 after shift end, at the person's own hourly rate; 15 minute rounding; 3 hour daily cap; no overtime for piece-rate staff or P3 and above.
+
+- Defaults match the rules: `lateCountBeforeAbsent` 3, `earlyLeaveCountBeforeAbsent` 3, `missingOutCountBeforeAbsent` 3, `otThresholdMinutes` 30, `otRoundMinutes` 15, `otDailyCapMinutes` 180, `otMultiplier` 1, `otMinGrade` P3 (from `js/hrm.js` POLICY_DEFS and `js/hrm-shifts.js`).
+- Early leaves and missing punch-outs count only once Shift Templates are ON, and they reduce pay only on or after `earlyLeaveDeductFrom` (blank means report only, nothing deducted). Until then only lates count, fixed at 3. So the rule is not live by default.
+- Overtime is OFF until `overtimeActive` is ON, `overtimeFrom` is set and Shift Templates are ON. Nobody earns it by default.
+- `otCountFrom` defaults to `shiftEnd`: once the 30 minute threshold is passed, the counted minutes start at the SHIFT END, not at minute 31. Ammar's rule reads "pays only from minute 31". The option `afterThreshold` matches the rule. The JS says this is "not decided yet". Open question for Ammar.
+- The daily cap of 180 minutes "no longer pays anything by itself": since 16 Dec 2026 no overtime counts without an approver (afnan, ammar or mustafa) saying how much to pay. So the cap is a setting, not a limiter, in the code.
+- People with no grade set earn no overtime until a grade is set. Piece-rate staff are excluded from overtime in the code (`hrm-overtime.js`).
+- Because of the above the portal refuses to approve a slip when overtime counts for the period (`ot-in-main`) and sends the person to GRVY Ops.
+- Mock versus code: the mock shows approve and mark paid as owner only; the code lets Mustafa do both (rules too). The portal follows the code.
+- Rules: `payslips` read is open to every signed-in user except fulfilment (the rules comment says the sign-up thread narrows it). Pay data is therefore readable by any signed-in person who reaches Firestore directly until that lockdown is live. This is a prerequisite for `HRM_ACCESS=all`.
+
+## X. Gotchas found (Phase 7)
+
+- `Date.now()` can differ by 1 ms between the vm side and the TS side, so the purchase and piece parity compare masks `billedAt` and `creditAppliedAt` unless the clock is fixed.
+- A `Map` of rows must be iterated, not `Object.entries`, in the fake store helpers.
+- `as(w)` in the emulator suite creates a new Firestore instance per call; a transaction must use one instance for all its refs.
+- Mark paid with a purchase needs the slip to list the purchase in `purchaseIds` and `periodEnd >= purchase.date`; the rules read the slip with `getAfter` in the same transaction.

@@ -72,7 +72,7 @@ function startPay() {
         <tbody>
           <tr v-for="l in view.lines" :key="l.label"><td>{{ l.label }}<template v-if="l.sub"><br /><small class="muted">{{ l.sub }}</small></template></td><td style="text-align: right">{{ l.neg ? '-' : '' }}{{ pkr(l.amount) }}</td></tr>
           <tr><td><b>Gross pay</b></td><td style="text-align: right"><b>{{ pkr(view.gross) }}</b></td></tr>
-          <tr><td><b>Total deductions</b></td><td style="text-align: right"><b>-{{ pkr(view.deductions) }}</b></td></tr>
+          <tr><td><b>Total deductions</b></td><td style="text-align: right"><b>{{ view.deductions ? "-" : "" }}{{ pkr(view.deductions) }}</b></td></tr>
         </tbody>
       </table>
       <div class="sc-net"><span><small>NET PAYABLE</small></span><b>{{ pkr(view.net) }}</b></div>
