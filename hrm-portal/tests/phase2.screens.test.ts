@@ -310,6 +310,7 @@ describe('Notifications and Home', () => {
     const { router } = await boot({ role: 'worker', path: '/shift-requests' })
     expect(router.currentRoute.value.path).toBe('/home')
     await boot({ role: 'owner', path: '/shift-requests' })
-    expect(q('[data-testid=needs-rules]')!.textContent).toContain('Kiosk')
+    expect(q('[data-testid=shift-requests]')).toBeTruthy()
+    expect(q('[data-testid=sr-banner]')!.textContent).toContain('changes this person')
   })
 })

@@ -545,3 +545,21 @@ Ammar asked why the test account is shut off. It was: the gate only approved own
 - Every route opened as owner, QA, worker and manager at 1280 and 360 px, light and dark: 0 console errors, 0 dead links, 0 24-hour times, 0 raw `undefined`/`NaN`/`null`. Per-screen table: `/mnt/project-files/hrm/portal-phase0/sweep-18dec.md`. 20 issues found, 13 fixed in this PR, 7 left (each needs a decision, data or a feature).
 - Fixed: Home "Staff IN today" now a real count; My Profile cards and tabs link to the real screens; "Advances and loans outstanding" report opens Loans (the `stub` report kind is deleted); the QA account no longer sees "switched off until the switch is turned on" (one `WriteOff.vue`); the overtime rule banner no longer prints a field name or a file name; ISO dates, sign-up dates, the Checkins ID column, the clipped Payslips empty state, the worker's Leave title, the Leave banner wording.
 - Still off (details in the sweep file): Shift Requests has no collection (placeholder screen and sidebar entry); "Requested by" on Advances shows a username; overtime is counted from the shift end until an owner sets Count Overtime From to "Only after the threshold" in Policy Engine (Ammar decided minute 31; a data step, not code); no per-person advances-plus-loans report; date and time fields follow the browser locale; the correction form's validation text still says "(24-hour)" (pinned by a parity test, shown only when the time is empty); rules-missing notes print the VITE_ switch names. Payslip PDF, payroll draft save and recalculation, exit settlement, grade-band and loan-table editing go to the payroll thread; the org chart waits on data; collections that need rules keep showing "needs rules published".
+
+# Shift Requests summary (18 Dec 2026)
+
+## What was built
+- Real Shift Requests screen (Inbox, All requests, Approve/Reject with note, New request on a person's behalf), replacing the placeholder. Collection `shift_requests`, store `stores/shiftRequests.ts`, logic `logic/shiftRequests.ts`.
+- Owner decision: approval changes the shift for those dates only. New top-priority per-day step in BOTH engines (`hshiftResolve` / `resolveShift`) with the approved list as an optional input; threaded through late cutoff, early leave, missing punch-out, overtime, tallies and the payslip window. Empty or undefined list means unchanged results.
+- Failed read: no override, unread-input safety kept (days failed, approve blocked in payroll-individual).
+
+## Tests
+- Main app: `hrm-shift-requests` 75 assertions; hrm, payroll and invariants suites pass. `hrm-payroll-surfaces` has 1 failing check that also fails on origin/main (not caused here).
+- Portal: new logic (21) and screen (17) tests; parity (shifts, attendance) and the 500-person synthetic test show 0 mismatches. Rules emulator 329 passed.
+- Playwright at 1280 and 360, light and dark, as owner, manager, worker, qa: 0 console errors, no overflow.
+
+## Not verified here
+- Real Firestore, a real phone, the live Netlify deploy, and the rules publish (proposed file only).
+
+## What Ammar or Afnan runs
+- Review and publish `hrm-portal/rules/shift_requests.rules.txt` in the Console (collection `shift_requests`). Until then the screen shows "needs rules published" and payroll behaves as before.

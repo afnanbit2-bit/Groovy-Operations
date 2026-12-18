@@ -44,6 +44,8 @@ export const DEV_SIGNUP_KEY = 'hrm-portal-devsignup'
 //   holidaysWrite       VITE_HOLIDAYS_WRITE         Holidays Confirm and save (Phase 4): writes hrm_policies/main.holidays + policy_change_log + hrm_notifications, exactly what the
 //                                                       main app's hshiftSaveHolidays / _persistPolicyChange writes. Owners afnan/ammar only (firestore.rules isOwner).
 //   overtimeWrite       VITE_OVERTIME_WRITE         Overtime Approve / Reject: writes overtime_approvals/{emp}_{date} as hovtDecideDay does (afnan/ammar/mustafa).
+//   shiftRequestsWrite  VITE_SHIFT_REQUESTS_WRITE   Shift Requests: New request, Approve, Reject (shift_requests, a NEW collection: rules proposal hrm-portal/rules/shift_requests.rules.txt) and the
+//                                                       notice to the person. afnan/ammar/mustafa. An approved request changes the person's shift for its days in both engines.
 //   correctionsWrite    VITE_CORRECTIONS_WRITE      Attendance correction (Attendance "Corrections", Attendance requests Approve): writes attendance_corrections as
 //                                                       hcorrSave does, and attendance_excuses (excuse buttons). afnan/ammar/mustafa.
 //
@@ -66,7 +68,7 @@ export const DEV_SIGNUP_KEY = 'hrm-portal-devsignup'
 // billing and the piece_paid locks): they are one transaction, so they are all on or all off. afnan/ammar/mustafa (the main app's _canManagePayslips).
 //   payrollWrite    VITE_PAYROLL_WRITE    Payslip Approve / Unapprove / Mark paid / Pay selected, exactly the main app's pindApprove, pindUnapprove and _payMarkPaidTx.
 export type FeatureKey =
-  | 'selfService' | 'kiosk' | 'announcements' | 'shiftSettingsWrite' | 'holidaysWrite' | 'overtimeWrite' | 'correctionsWrite' | 'recruitmentWrite'
+  | 'selfService' | 'kiosk' | 'announcements' | 'shiftSettingsWrite' | 'holidaysWrite' | 'overtimeWrite' | 'correctionsWrite' | 'shiftRequestsWrite' | 'recruitmentWrite'
   | 'employeesWrite' | 'exitsWrite' | 'advancesWrite' | 'loansWrite' | 'policyWrite' | 'payrollWrite'
 
 const ENV_NAME: Record<FeatureKey, string> = {
@@ -77,6 +79,7 @@ const ENV_NAME: Record<FeatureKey, string> = {
   holidaysWrite: 'VITE_HOLIDAYS_WRITE',
   overtimeWrite: 'VITE_OVERTIME_WRITE',
   correctionsWrite: 'VITE_CORRECTIONS_WRITE',
+  shiftRequestsWrite: 'VITE_SHIFT_REQUESTS_WRITE',
   recruitmentWrite: 'VITE_RECRUITMENT_WRITE',
   employeesWrite: 'VITE_EMPLOYEES_WRITE',
   exitsWrite: 'VITE_EXITS_WRITE',
@@ -88,7 +91,7 @@ const ENV_NAME: Record<FeatureKey, string> = {
 
 /** The keys that switch a WRITE on. The read-only QA account never has any of them on, in any build (the simulation included). */
 export const WRITE_FEATURES: FeatureKey[] = [
-  'shiftSettingsWrite', 'holidaysWrite', 'overtimeWrite', 'correctionsWrite', 'recruitmentWrite',
+  'shiftSettingsWrite', 'holidaysWrite', 'overtimeWrite', 'correctionsWrite', 'shiftRequestsWrite', 'recruitmentWrite',
   'employeesWrite', 'exitsWrite', 'advancesWrite', 'loansWrite', 'policyWrite', 'payrollWrite',
 ]
 
