@@ -121,6 +121,9 @@ html[data-theme="dark"]{
      chip under it. */
   --trash-1:#8C2A1E;--trash-2:#B7241A;--trash-3:#C81E10;
   color-scheme:dark}
+/* project-denim tokens: the hues of the Project Denim status colour system (the project-denim block below uses these tokens only) */
+:root{--pdv2-acc:#0850BA;--pdv2-acc-fill:#0A6CF0;--pdv2-on-acc:#FFFFFF;--pdv2-white:#FFFFFF;--pdv2-indigo:#4F46D8;--pdv2-teal:#0A7F93;--pdv2-green:#1B8A44;--pdv2-orange:#C25E00;--pdv2-red:#D13B30;--pdv2-slate:#5B6784;--pdv2-grey:#6A6A73;--pdv2-fill:rgba(118,118,128,.14);--pdv2-sh:0 0 0 .5px rgba(60,60,67,.10),0 1px 2px rgba(20,20,40,.05),0 8px 24px rgba(20,20,40,.06);--pdv2-sh-up:0 0 0 .5px rgba(60,60,67,.10),0 4px 8px rgba(20,20,40,.08),0 14px 32px rgba(20,20,40,.10);--pdv2-ff:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue",system-ui,"Segoe UI",Roboto,sans-serif;--pdv2-ease:cubic-bezier(.2,.8,.2,1);--pdv2-bar-h:calc(52px + env(safe-area-inset-top,0px))}
+html[data-theme="dark"]{--pdv2-acc:#4C9BFF;--pdv2-indigo:#8E88FF;--pdv2-teal:#40C8DC;--pdv2-green:#3FCB74;--pdv2-orange:#FF9F2E;--pdv2-red:#FF6B61;--pdv2-slate:#9AA7C4;--pdv2-grey:#A0A0AA;--pdv2-fill:rgba(118,118,128,.28);--pdv2-sh:0 0 0 1px rgba(255,255,255,.07),0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35);--pdv2-sh-up:0 0 0 1px rgba(255,255,255,.10),0 6px 12px rgba(0,0,0,.45),0 16px 36px rgba(0,0,0,.45)}
 /* The wordmark is black artwork on transparency, so it disappears on a
    dark bar. Inverting the <img> is safe — it has no fixed descendants. */
 html[data-theme="dark"] .brand-wordmark,
@@ -6186,9 +6189,6 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 .phist-save{width:auto;margin-top:0;padding:8px 16px}
 @media (max-width:600px){.phist-filter{max-width:none;flex:1 1 100%}.phist-modal-back{padding:12px 8px}}
 /* phase-a-payroll-history END */
-/* project-denim tokens: the hues of the Project Denim status colour system (the project-denim block below uses these tokens only) */
-:root{--pdv2-acc:#0850BA;--pdv2-acc-fill:#0A6CF0;--pdv2-on-acc:#FFFFFF;--pdv2-white:#FFFFFF;--pdv2-indigo:#4F46D8;--pdv2-teal:#0A7F93;--pdv2-green:#1B8A44;--pdv2-orange:#C25E00;--pdv2-red:#D13B30;--pdv2-slate:#5B6784;--pdv2-grey:#6A6A73;--pdv2-fill:rgba(118,118,128,.14);--pdv2-sh:0 0 0 .5px rgba(60,60,67,.10),0 1px 2px rgba(20,20,40,.05),0 8px 24px rgba(20,20,40,.06);--pdv2-sh-up:0 0 0 .5px rgba(60,60,67,.10),0 4px 8px rgba(20,20,40,.08),0 14px 32px rgba(20,20,40,.10);--pdv2-ff:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue",system-ui,"Segoe UI",Roboto,sans-serif;--pdv2-ease:cubic-bezier(.2,.8,.2,1);--pdv2-bar-h:calc(52px + env(safe-area-inset-top,0px))}
-html[data-theme="dark"]{--pdv2-acc:#4C9BFF;--pdv2-indigo:#8E88FF;--pdv2-teal:#40C8DC;--pdv2-green:#3FCB74;--pdv2-orange:#FF9F2E;--pdv2-red:#FF6B61;--pdv2-slate:#9AA7C4;--pdv2-grey:#A0A0AA;--pdv2-fill:rgba(118,118,128,.28);--pdv2-sh:0 0 0 1px rgba(255,255,255,.07),0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35);--pdv2-sh-up:0 0 0 1px rgba(255,255,255,.10),0 6px 12px rgba(0,0,0,.45),0 16px 36px rgba(0,0,0,.45)}
 /* project-denim START (Dec 2026): Project Denim. iOS look (v2 phase 1b). Colours come ONLY from tokens (hues: the "project-denim tokens" block above); every selector is .pd- or .pdv2-. */
 .pd-wrap{--pdv2-bar:color-mix(in srgb,var(--bg) 78%,transparent);--pdv2-tint:color-mix(in srgb,var(--pdv2-acc) 13%,transparent);max-width:1280px;margin:0 auto;padding:16px 0 calc(40px + env(safe-area-inset-bottom,0px));font-family:var(--pdv2-ff);font-synthesis:none;-webkit-text-size-adjust:100%;font-variant-numeric:tabular-nums;color:var(--text)}
 .pd-wrap button,.pd-wrap input,.pd-wrap select,.pd-wrap textarea{font-family:var(--pdv2-ff)}
