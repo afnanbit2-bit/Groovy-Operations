@@ -381,3 +381,22 @@
 - vitest all, vue-tsc, build, hrm-portal-wiring, invariants, netlify-node20 pass.
 ## Next
 - After deploy: check Home shows ~39 people, 0 late marks before 18 Dec, 12-hour clock.
+
+---
+# Portal sweep, 18 Dec 2026 (branch claude/project-thread-jz73bd)
+
+## Goal
+- Open up the whole HRM portal, find what was missed, fix the small safe things (Ammar's "what else have you missed?").
+## Decisions
+- DECISIONS.md AF. One `WriteOff.vue` for all write-off notes (hidden for QA). `stub` report kind deleted; "out" report is a link to /loans.
+- Overtime banner text only reworded; engine and default `shiftEnd` untouched.
+## Files touched
+- hrm-portal/src: components/{WriteOff (new),ReportTile,Shell,AdvancesStaff,PayslipDialog}.vue, views/{Home,MyProfile,Payslips,Checkins,Reports,LeaveSelf,SignupRequest(s)+16 write-off screens}.vue, logic/{format,overtime,reports}.ts, stores/{overtime,reports}.ts; tests edited: screens, phase2.screens, reports, ammar18dec.
+## Gotchas
+- `shifts.parity.test.ts` pins the correction message "(24-hour)"; do not reword it without changing the parity.
+- `O.statusText` is pinned by overtime.parity; format dates in the store, not the logic.
+- Public profile pid is the username (e.g. dev-owner), not EMP-xxxx.
+## Done
+- Sweep file /mnt/project-files/hrm/portal-phase0/sweep-18dec.md; 20 found, 13 fixed.
+## Next
+- Decide Shift Requests (build or drop the nav entry); owner sets Count Overtime From; payroll thread items.

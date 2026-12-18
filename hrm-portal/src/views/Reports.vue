@@ -2,7 +2,7 @@
 // Reports (owner and manager; mock screens-c.js "reports"). The hub (categories, favourites, recent, search, tiles) and one report view (range,
 // department / grade / person filters, group by, saved views, stat cards with change, a chart, a sortable table with totals, Export CSV), plus the
 // Headcount dashboard. Everything is computed in the browser from data this login may read; nothing is written to Firestore. The charts are in-house
-// SVG strings (logic/charts.ts, no chart library). The Payroll register opens the Payroll screen's Period sheet; Advances and loans outstanding is still a stub.
+// SVG strings (logic/charts.ts, no chart library). The Payroll register opens the Payroll screen's Period sheet; Advances and loans outstanding opens the Loans screen.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -128,7 +128,6 @@ const range = computed(() => run.value?.range)
 const stats = computed(() => (run.value && def.value ? R.statsOf(def.value, run.value.cur, run.value.prev) : []))
 const nActive = computed(() => (def.value ? R.activeCount(def.value, filters) : 0))
 const views = computed(() => (def.value ? store.viewsOf(def.value) : []))
-const isStub = computed(() => def.value?.kind === 'stub')
 const note = computed(() => (def.value?.note && run.value ? def.value.note(run.value.env) : ''))
 function resetFilters() {
   R.applyView(filters, { f: {} })
@@ -332,19 +331,16 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
 
     <!-- ============ one report ============ -->
     <div v-else class="pgw sc-rv" :data-testid="'report-' + def.id">
-      <PageActions><button class="btn out" type="button" data-testid="export-csv" :disabled="!run || isStub || !cur.length" @click="exportCsv">Export CSV</button></PageActions>
+      <PageActions><button class="btn out" type="button" data-testid="export-csv" :disabled="!run || !cur.length" @click="exportCsv">Export CSV</button></PageActions>
       <nav class="sc-bc" aria-label="Breadcrumb"><button id="sc-rback" type="button" class="sc-bl" @click="router.push('/reports')">Reports</button><span aria-hidden="true">/</span><b aria-current="page">{{ def.title }}</b></nav>
       <div class="sc-tr">
         <div class="sc-tt"><h2>{{ def.title }}</h2>
           <button id="sc-rfav" class="sc-star" :class="{ on: !!store.prefs.fav[def.id] }" type="button" :aria-pressed="!!store.prefs.fav[def.id]" aria-label="Favourite" @click="fav(def.id)"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" :fill="store.prefs.fav[def.id] ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /></svg></button>
         </div>
-        <div class="sc-ta"><button v-if="!isStub" id="sc-save" class="btn pri" type="button" @click="saving = true"><Icon name="plus" :size="14" />Save view</button></div>
+        <div class="sc-ta"><button id="sc-save" class="btn pri" type="button" @click="saving = true"><Icon name="plus" :size="14" />Save view</button></div>
       </div>
       <p id="sc-sub" class="sc-sm sc-ds">{{ def.desc }} {{ range ? range.sub + '.' : '' }}</p>
 
-      <div v-if="isStub" class="bn amber" role="status" data-testid="report-stub"><span>{{ def.title }} arrives in {{ def.stub }}. It needs the advance and loan ledgers rolled up per person, which is not built yet. Nothing is shown here until then, so no figure is guessed.</span></div>
-
-      <template v-else>
         <div id="sc-views" class="sc-views" aria-label="Saved views">
           <span class="sc-sm">Saved views</span>
           <div class="sc-chs" :class="{ wrap: !phone }"><button v-for="(v, i) in views" :key="i" class="chp" :class="{ on: R.viewOn(filters, v) }" type="button" :data-view="i" @click="applyView(v)">{{ v.label }}</button></div>
@@ -423,7 +419,6 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
             </div>
           </template>
         </div>
-      </template>
     </div>
 
     <!-- save a view -->

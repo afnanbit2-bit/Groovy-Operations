@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // One payslip for payroll staff: how the pay was worked out (the stored figures), then Approve, Unapprove and Mark paid. Display of money is the stored slip; the three actions are
 // stores/payrollWriter.ts (ports of the main app's writers) and run only with VITE_PAYROLL_WRITE. Editing, recalculating and piece approval stay in GRVY Ops (DECISIONS.md P7-3).
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, ref } from 'vue'
 import Dialog from './Dialog.vue'
 import { usePayrollStore } from '@/stores/payroll'
@@ -94,7 +95,7 @@ function startPay() {
         <div class="kf"><label for="pf-by">Handed over by</label><input id="pf-by" v-model="form.by" class="inp kin" type="text" maxlength="60" placeholder="Name" /></div>
         <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
       </div>
-      <div v-if="ps.canView && off && (state === 'draft' || state === 'approved')" class="bn blue" role="status" data-testid="switch-off"><span>{{ SWITCH_OFF_TEXT }}</span></div>
+      <WriteOff v-if="ps.canView && off && (state === 'draft' || state === 'approved')" :text="SWITCH_OFF_TEXT" testid="switch-off" />
       <p v-else-if="ps.canView && state === 'draft'" class="muted" style="margin: 0; font-size: 12.5px">Editing and recalculating a draft is done in GRVY Ops, HRM, Payroll.</p>
     </div>
     <template #footer>

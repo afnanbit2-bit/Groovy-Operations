@@ -94,17 +94,18 @@ describe('My Profile', () => {
     }
     expect(f.calls.some((c) => c.op === 'query' && c.collection === 'employees' && !c.where?.length)).toBe(false)
   })
-  it('tabs: Overview, Attendance, Leave, Payslips, Requests, Security; later ones say which phase', async () => {
+  it('tabs: Overview, Attendance, Leave, Payslips, Requests, Security; the three with their own screen link to it', async () => {
     const { wrapper } = await boot({ role: 'worker', path: '/my-profile' })
     expect(wrapper.findAll('[role=tab]').map((t) => t.text())).toEqual(['Overview', 'Attendance', 'Leave', 'Payslips', 'Requests', 'Security'])
     expect(wrapper.find('[data-testid=tab-overview]').exists()).toBe(true)
-    const expectPhase = async (tab: string, phase: string) => {
+    const expectLink = async (tab: string, to: string) => {
       await wrapper.get(`[data-tab="${tab}"]`).trigger('click')
-      expect(text(wrapper.get('[data-testid=tab-later]'))).toContain(`arrives in ${phase}`)
+      expect(text(wrapper.get('[data-testid=tab-later]'))).not.toMatch(/Phase \d/)
+      expect(wrapper.get('[data-testid=tab-later-link]').attributes('href')).toMatch(new RegExp(to + '$'))
     }
-    await expectPhase('Attendance', 'Phase 3')
-    await expectPhase('Leave', 'Phase 2')
-    await expectPhase('Payslips', 'Phase 2')
+    await expectLink('Attendance', '/attendance')
+    await expectLink('Leave', '/leave-self')
+    await expectLink('Payslips', '/payslips')
     await wrapper.get('[data-tab=Requests]').trigger('click')
     expect(text(wrapper.get('[data-testid=tab-requests]'))).toContain('No requests yet')
   })

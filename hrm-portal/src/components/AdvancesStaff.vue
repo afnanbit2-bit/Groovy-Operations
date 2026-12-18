@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Advances for owners and managers (mock `advances`): four tiles, tabs, a card per request with Approve / Reject / Mark Paid, New Advance Request, and (owners) Clear active advances.
 // Writes run only with VITE_ADVANCES_WRITE (default ON, =off turns it off); see stores/advances.ts for exactly what each button writes.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -70,7 +71,7 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
     <NeedsRules v-else-if="as.status === 'denied'" title="This login cannot read advances" text="The rules let owners and managers read advance requests. Ask an owner to check your access." />
     <div v-else-if="as.status === 'error'" class="bn red" role="alert"><span>Could not load the advances. Check your connection and try again.</span></div>
     <template v-else>
-      <div v-if="!as.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Approving, paying and clearing from here is switched off until the switch is turned on (VITE_ADVANCES_WRITE). You can read everything. Use GRVY Ops, Advances, for now.</span></div>
+      <WriteOff v-if="!as.writeOn" text="Approving, paying and clearing from here is switched off until the switch is turned on (VITE_ADVANCES_WRITE). You can read everything. Use GRVY Ops, Advances, for now." />
       <div class="kgrid" data-testid="stats">
         <div class="kstat"><span class="l">Pending Requests</span><span class="v">{{ as.pending.length }}</span><span class="s" :class="as.pending.length ? 'amber' : ''">Waiting for a decision</span></div>
         <div class="kstat"><span class="l">Approved This Month</span><span class="v">{{ as.approvedThisMonth }}</span><span class="s">{{ as.today.slice(0, 7) }}</span></div>

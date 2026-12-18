@@ -8,6 +8,12 @@ export function fmtDate(iso: unknown): string {
   return `${+m[3]} ${MON[+m[2] - 1]} ${m[1]}`
 }
 
+/** The sign-up server writes dates as '17-12-2026'; shown like every other date, '17 Dec 2026'. Anything else is returned as given. */
+export function fmtDmy(d: unknown): string {
+  const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(String(d ?? ''))
+  return m ? fmtDate(`${m[3]}-${m[2]}-${m[1]}`) : String(d ?? '')
+}
+
 /** '09:05' to '9:05 am'. */
 export function fmtTime12(t: unknown): string {
   const m = /^(\d{1,2}):(\d{2})/.exec(String(t ?? ''))
