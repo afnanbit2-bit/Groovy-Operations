@@ -7,6 +7,21 @@
 import type { Actor, DataAdapter, QueryOpts, RawDoc, Where } from './types'
 import { doctypeDef, fromStored, storedField, toStored } from './registry'
 
+/** A transaction over registered doctypes (stored field names). */
+export interface DocTx {
+  get(doctype: string, id: string): Promise<RawDoc | null>
+  set(doctype: string, id: string, data: Record<string, unknown>): void
+  update(doctype: string, id: string, patch: Record<string, unknown>): void
+  /** A fresh auto id in the shape of a Firestore one, for a document the transaction creates. */
+  newId(): string
+}
+export function autoId(): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+  const bytes = new Uint8Array(20)
+  globalThis.crypto.getRandomValues(bytes)
+  return Array.from(bytes, (b) => chars[b % chars.length]).join('')
+}
+
 export class ScopeError extends Error {
   constructor(message: string) {
     super(message)
@@ -198,10 +213,7 @@ export class ScopedStore {
     const def = doctypeDef(doctype)
     if (!this.isStaff()) throw new ScopeError(`${doctype}: workers cannot write this`)
     if (!def.staffAdd) throw new ScopeError(`${doctype}: is not appendable by the portal`)
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
-    const bytes = new Uint8Array(20)
-    globalThis.crypto.getRandomValues(bytes)
-    const id = Array.from(bytes, (b) => chars[b % chars.length]).join('') // the shape of a Firestore auto id
+    const id = autoId() // the shape of a Firestore auto id
     await this.adapter.set(def.collection, id, build(id), { merge: false })
     return id
   }
@@ -238,5 +250,73 @@ export class ScopedStore {
     if (data.username !== this.actor.username || !id.endsWith('_' + this.actor.username)) throw new ScopeError(`${doctype}: a person may only mark their own reads`)
     for (const k of Object.keys(data)) if (!['announcementId', 'username', 'readAt'].includes(k)) throw new ScopeError(`${doctype}: field "${k}" is not allowed`)
     await this.adapter.set(def.collection, id, data, { merge: false })
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------
+  // Phase 6: stored-name reads and transactions for the people-and-money screens (employees, advances, loans, exits, pay rates).
+  // ------------------------------------------------------------------------------------------------------------------
+
+  /** Like `list`, but each row carries the STORED field names plus `_id` (the doc id): the Phase 6 logic modules work on stored rows, as the main app's code does. A worker is planned exactly as `list` does. */
+  async listRaw<T = Record<string, unknown>>(doctype: string, filters: Record<string, unknown> = {}, opts: { limit?: number; fresh?: boolean } = {}): Promise<T[]> {
+    const def = doctypeDef(doctype)
+    const plan = await this.planList(doctype, filters, opts)
+    const rows = await this.adapter.query(plan.collection, plan.where, plan.opts)
+    const keep = new Set(Object.values(def.fields))
+    return rows.map((r) => {
+      const o: Record<string, unknown> = { _id: r.id }
+      for (const k of Object.keys(r)) if (k !== 'id' || keep.has('id')) if (keep.has(k)) o[k] = (r as Record<string, unknown>)[k]
+      return o as T
+    })
+  }
+  async getRaw<T = Record<string, unknown>>(doctype: string, id: string): Promise<T | null> {
+    const def = doctypeDef(doctype)
+    if (this.actor.role === 'worker' && def.scope !== 'all') {
+      const own = def.own
+      const ok = own && own.kind === 'docId' ? id === (await this.resolveEmpId()) : false
+      if (!ok) throw new ScopeError(`${doctype}: a worker may only read their own document`)
+    }
+    const raw = await this.adapter.get(def.collection, id)
+    if (!raw) return null
+    const keep = new Set(Object.values(def.fields))
+    const o: Record<string, unknown> = { _id: raw.id }
+    for (const k of Object.keys(raw)) if (keep.has(k)) o[k] = (raw as Record<string, unknown>)[k]
+    return o as T
+  }
+
+  /**
+   * Owner/manager only: ONE transaction over doctypes registered `staffTx`. Reads see stored names (registered ones only); every written key must be a registered stored field
+   * of that doctype; `set` needs `staffSet` or `staffAdd`. Used where the main app uses runTransaction (advance approve, loan approve, exit moves, exit close).
+   */
+  async transactStaff<T>(body: (tx: DocTx) => Promise<T>): Promise<T> {
+    if (!this.isStaff()) throw new ScopeError('Workers cannot write this')
+    return this.adapter.transact((raw) =>
+      body({
+        get: async (doctype, id) => {
+          const def = doctypeDef(doctype)
+          if (!def.staffTx) throw new ScopeError(`${doctype}: is not available inside a transaction`)
+          const r = await raw.get(def.collection, id)
+          if (!r) return null
+          const keep = new Set(Object.values(def.fields))
+          const o: Record<string, unknown> = { id: r.id }
+          for (const k of Object.keys(r)) if (keep.has(k)) o[k] = (r as Record<string, unknown>)[k]
+          return o as RawDoc
+        },
+        set: (doctype, id, data) => {
+          const def = doctypeDef(doctype)
+          if (!def.staffTx || !(def.staffSet || def.staffAdd)) throw new ScopeError(`${doctype}: is not writable inside a transaction`)
+          const keep = new Set(Object.values(def.fields))
+          for (const k of Object.keys(data)) if (!keep.has(k)) throw new ScopeError(`${doctype}: field "${k}" is not registered`)
+          raw.set(def.collection, id, data)
+        },
+        update: (doctype, id, patch) => {
+          const def = doctypeDef(doctype)
+          if (!def.staffTx) throw new ScopeError(`${doctype}: is not writable inside a transaction`)
+          const keep = new Set(Object.values(def.fields))
+          for (const k of Object.keys(patch)) if (!keep.has(k)) throw new ScopeError(`${doctype}: field "${k}" is not registered`)
+          raw.update(def.collection, id, patch)
+        },
+        newId: autoId,
+      }),
+    )
   }
 }

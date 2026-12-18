@@ -2,7 +2,7 @@
 // a screen that forgets to check the flag still cannot read or write a collection the rules do not know: the call fails here with a
 // DeniedError (shown as "needs rules published") instead of reaching Firestore. Fake adapters are never wrapped (dev and tests).
 import { featureOn, type FeatureKey } from '@/config/flags'
-import { DeniedError, type DataAdapter, type QueryOpts, type RawDoc, type Where } from './types'
+import { DeniedError, type DataAdapter, type QueryOpts, type RawDoc, type Tx, type Where } from './types'
 
 interface Gate {
   feature: FeatureKey
@@ -10,6 +10,8 @@ interface Gate {
   also?: FeatureKey[]
   /** 'all' = every operation; 'worker-write' = only writes by a worker; 'worker' = every operation by a worker; 'write' = every WRITE by anyone (reads stay allowed). */
   scope: 'all' | 'worker' | 'worker-write' | 'write'
+  /** A write by an owner or manager also needs this switch (advance_requests: a worker's own request is the `selfService` switch, the approval queue is `advancesWrite`). */
+  staffWrite?: FeatureKey
 }
 export const GATED: Record<string, Gate> = {
   kiosk_requests: { feature: 'kiosk', scope: 'all' },
@@ -17,10 +19,10 @@ export const GATED: Record<string, Gate> = {
   announcement_reads: { feature: 'announcements', scope: 'all' },
   attendance_requests: { feature: 'selfService', scope: 'all' },
   leave_requests: { feature: 'selfService', scope: 'worker-write' },
-  advance_requests: { feature: 'selfService', scope: 'worker' },
+  advance_requests: { feature: 'selfService', scope: 'worker', staffWrite: 'advancesWrite' },
   // Phase 3: reads allowed, writes only with the flag on
-  hrm_policies: { feature: 'shiftSettingsWrite', also: ['holidaysWrite'], scope: 'write' },
-  policy_change_log: { feature: 'shiftSettingsWrite', also: ['holidaysWrite'], scope: 'write' },
+  hrm_policies: { feature: 'shiftSettingsWrite', also: ['holidaysWrite', 'policyWrite'], scope: 'write' },
+  policy_change_log: { feature: 'shiftSettingsWrite', also: ['holidaysWrite', 'policyWrite'], scope: 'write' },
   overtime_approvals: { feature: 'overtimeWrite', scope: 'write' },
   attendance_corrections: { feature: 'correctionsWrite', scope: 'write' },
   attendance_excuses: { feature: 'correctionsWrite', scope: 'write' },
@@ -29,6 +31,12 @@ export const GATED: Record<string, Gate> = {
   job_applicants: { feature: 'recruitmentWrite', scope: 'write' },
   interviews: { feature: 'recruitmentWrite', scope: 'write' },
   onboarding_tasks: { feature: 'recruitmentWrite', scope: 'write' },
+  // Phase 6: people records and money. Reads allowed, writes only with the flag on.
+  employees: { feature: 'employeesWrite', also: ['exitsWrite', 'advancesWrite', 'loansWrite'], scope: 'write' },
+  user_accounts: { feature: 'employeesWrite', scope: 'write' },
+  employee_exits: { feature: 'exitsWrite', scope: 'write' },
+  loans: { feature: 'loansWrite', scope: 'write' },
+  pay_rates: { feature: 'policyWrite', scope: 'write' },
 }
 
 export class FeatureOffError extends DeniedError {
@@ -41,8 +49,10 @@ export class FeatureOffError extends DeniedError {
 export function gateAdapter(inner: DataAdapter, actorRole: () => 'owner' | 'manager' | 'worker', on: (k: FeatureKey) => boolean = (k) => featureOn(k, { dev: false })): DataAdapter {
   function check(collection: string, write: boolean) {
     const g = GATED[collection]
-    if (!g || on(g.feature) || (g.also ?? []).some(on)) return
+    if (!g) return
     const worker = actorRole() === 'worker'
+    if (write && !worker && g.staffWrite && !on(g.staffWrite)) throw new FeatureOffError(g.staffWrite, collection)
+    if (on(g.feature) || (g.also ?? []).some(on)) return
     if (g.scope === 'all' || (g.scope === 'worker' && worker) || (g.scope === 'worker-write' && worker && write) || (g.scope === 'write' && write)) throw new FeatureOffError(g.feature, collection)
   }
   return {
@@ -68,6 +78,16 @@ export function gateAdapter(inner: DataAdapter, actorRole: () => 'owner' | 'mana
     async update(c: string, id: string, p: Record<string, unknown>) {
       check(c, true)
       return inner.update(c, id, p)
+    },
+    async transact<T>(body: (tx: Tx) => Promise<T>): Promise<T> {
+      // Every staged write is checked BEFORE the transaction starts committing: the checks run as the body stages them, and the body runs before any commit.
+      return inner.transact((tx) =>
+        body({
+          get: (c, id) => (check(c, false), tx.get(c, id)),
+          set: (c, id, d) => (check(c, true), tx.set(c, id, d)),
+          update: (c, id, p) => (check(c, true), tx.update(c, id, p)),
+        }),
+      )
     },
   }
 }

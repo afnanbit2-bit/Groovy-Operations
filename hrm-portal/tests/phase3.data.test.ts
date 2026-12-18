@@ -91,7 +91,7 @@ describe('ScopedStore: the Phase 3 doors', () => {
     const f = new FakeAdapter({ hrm_policies: { main: { a: 1 } } })
     const s = new ScopedStore(f, owner)
     await s.updateStaff('Policy', 'main', { shiftTemplates: {}, lastUpdatedBy: 'x', lastUpdatedAt: 1 })
-    await expect(s.updateStaff('Policy', 'main', { lateGraceMinutes: 1 })).rejects.toBeInstanceOf(ScopeError)
+    await expect(s.updateStaff('Policy', 'main', { paygrades: {} })).rejects.toBeInstanceOf(ScopeError) // Phase 6 opens the POLICY_DEFS cards (single keys); grade bands, loan table, order and ladder stay in the main app
     await expect(s.updateStaff('Employee', 'e', { x: 1 })).rejects.toBeInstanceOf(ScopeError)
     const id = await s.addStaff('Policy Change Log', (i) => ({ id: i }))
     expect(id).toHaveLength(20)

@@ -49,7 +49,14 @@ export interface DoctypeDef {
   staffAdd?: boolean
   /** Fields (stored names) ANYONE signed in may update on a document addressed to them (the bell's readBy). */
   selfUpdate?: string[]
+  /** Owner/manager may read and write this collection's documents inside ONE transaction (`ScopedStore.transactStaff`): advances, loans, exits, employees, pay rates. */
+  staffTx?: boolean
 }
+
+import { POLICY_DEFS } from '@/logic/policy'
+/** Every key the Policy Engine cards write (js/hrm.js POLICY_DEFS), by stored name: one key per save, as `_persistPolicyChange` does. */
+const POLICY_KEYS: string[] = POLICY_DEFS.map((d: { key: string }) => d.key)
+const identity = (keys: string[]) => Object.fromEntries(keys.map((k) => [k, k]))
 
 export const REGISTRY: Record<string, DoctypeDef> = {
   // employees: firestore.rules:831 (read: signed-in and not fulfilment today; being restricted to owner, manager and the own record).
@@ -114,7 +121,9 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'user_accounts',
     scope: 'own',
     own: { kind: 'uid' },
-    fields: { fingerprint_allowed: 'fingerprintAllowed', status: 'status', role: 'role', employee_id: 'employeeId' },
+    fields: { fingerprint_allowed: 'fingerprintAllowed', status: 'status', role: 'role', employee_id: 'employeeId', username: 'username', email: 'email' },
+    // Phase 6: an OWNER may set `fingerprintAllowed` (the Employees form switch). Proposed rules: rules/user_accounts.rules.txt. Owner-only is checked by the store.
+    staffUpdate: ['fingerprintAllowed'],
   },
   // payslips: firestore.rules:904. Owner link is `employeeId` (js/payroll-history.js:473). Fields: js/payroll-core.js:917-940 (the slip builder).
   // Read today: any signed-in user but fulfilment; the sign-up thread narrows it to owner/manager or payslip.employeeId == the empId claim.
@@ -169,6 +178,10 @@ export const REGISTRY: Record<string, DoctypeDef> = {
       ownerField: 'employeeId', requestedBy: 'requestedBy',
       initial: { status: 'pending', approvedBy: '', approvedAt: 0, rejectionReason: '', paidVia: '', paidOn: '', paidBy: '' },
     },
+    // Phase 6: the approval queue. A new request by staff is a whole document (setStaff with an auto id from addStaff); approve, reject and mark paid are single-key patches.
+    staffAdd: true,
+    staffUpdate: ['status', 'approvedBy', 'approvedAt', 'paidVia', 'rejectionReason', 'paidOn', 'paidBy'],
+    staffTx: true,
   },
   // attendance_requests: NEW (plan 23.2, Frappe Attendance Request). No match block in firestore.rules today; every call is gated by the
   // `selfService` flag. Shape: logic/requests.ts.
@@ -256,10 +269,13 @@ export const REGISTRY: Record<string, DoctypeDef> = {
           'shiftTemplatesActive', 'shiftTemplatesFrom', 'shiftTemplates', 'lateCountBeforeAbsent', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom',
           'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes',
           'otMultiplier', 'otMinGrade', 'otCountFrom', 'lunchMinutes', 'managerialExemptFromDeductions', 'workingDaysPerMonth', 'lastUpdatedBy', 'lastUpdatedAt',
-        ].map((k) => [k, k]),
+        ]
+          .concat(POLICY_KEYS, ['paygrades', 'loanTable', 'loanRules', 'deductionOrder', 'discountLadder', 'gratuityRule', 'autoIncrementActive', 'exitActive', 'exitNoticeDays', 'leaveEncashOnExit'])
+          .map((k) => [k, k]),
       ),
     },
-    staffUpdate: ['shiftTemplates', 'holidays', 'lastUpdatedBy', 'lastUpdatedAt'],
+    staffUpdate: ['shiftTemplates', 'holidays', 'lastUpdatedBy', 'lastUpdatedAt', 'gratuityRule', ...POLICY_KEYS],
+    staffTx: true,
   },
   // Phase 3 (all four: owner/manager read only; the portal writes them exactly as the main app does, behind the write flags in config/flags.ts).
   // attendance_corrections/{empId}_{date}: js/hrm-corrections.js. Rules: read isOM, create/update afnan/ammar/mustafa, never delete.
@@ -337,6 +353,66 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     own: null,
     fields: Object.fromEntries(['kind', 'employee', 'employeeName', 'designation', 'joined', 'items', 'startedBy', 'startedAt', 'updatedBy', 'updatedAt', 'rev'].map((k) => [k, k])),
     staffSet: true,
+  },
+  // ---- Phase 6: people records and money. Stored names (identity); staff screens only. Writes go through the Phase 6 stores behind their flags (config/flags.ts). ----
+  // employees (all the stored fields the Employees screens read and the form, advances, loans and exits write). A worker's own record is read through `Employee` above.
+  'Employee Record': {
+    doctype: 'Employee Record',
+    collection: 'employees',
+    scope: 'own',
+    own: { kind: 'docId', fallbackField: 'username' },
+    fields: identity(['id', 'name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'createdBy', 'createdAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'purchasingDeduction', 'advanceBalance', 'loanBalance', 'advanceClears', 'reportsTo', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias', 'referenceIncome', 'referenceIncomeBasis', 'referenceIncomeWeeks', 'referenceIncomeFromSlips', 'referenceIncomeSetAt', 'referenceIncomeSetBy', 'referenceIncomeNote']),
+    staffAdd: true,
+    staffUpdate: ['name', 'username', 'designation', 'department', 'basicSalary', 'joinDate', 'k40UserId', 'shiftStart', 'shiftEnd', 'phone', 'cnic', 'bankAccount', 'status', 'address', 'notes', 'updatedAt', 'payCycle', 'payType', 'onPayroll', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'loanMonthlyDeduction', 'advanceBalance', 'advanceClears', 'deactivatedReason', 'deactivatedAt', 'exitDate', 'cutMasterAlias'],
+    staffTx: true,
+  },
+  // increment_logs: read only here (a salary increment is recorded in the main app; rules: read isOM, write owners).
+  'Increment Log': {
+    doctype: 'Increment Log',
+    collection: 'increment_logs',
+    scope: 'own',
+    own: null,
+    fields: identity(['employeeId', 'employeeName', 'oldSalary', 'newSalary', 'incrementAmount', 'incrementPercent', 'paygrade', 'paygradeSuggestedPercent', 'wasOverridden', 'reason', 'approvedBy', 'approvedAt', 'effectiveFrom', 'type']),
+  },
+  // loans: js/hrm.js loans page + js/loans-policy.js. Rules: create owner or Mustafa (pending, or owner-active), update owner approve/reject/remove, Mustafa pause/resume/payments.
+  Loan: {
+    doctype: 'Loan',
+    collection: 'loans',
+    scope: 'own',
+    own: { kind: 'field', field: 'employeeId' },
+    fields: identity(['id', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedByU', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia', 'requestNote', 'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'policySnapshot', 'rejectedBy', 'rejectedByName', 'rejectedAt', 'rejectReason', 'removedAt', 'removedBy', 'removedByName', 'removeReason', 'removedFromStatus', 'removedEmployeeEffect', 'installmentSetBy', 'installmentSetByName', 'installmentSetAt', 'installmentSuggested', 'completedAt', 'loanType', 'amount', 'installment']),
+    staffAdd: true,
+    staffUpdate: ['status'],
+    staffTx: true,
+  },
+  // employee_exits/{employeeId}: js/hrm-exit.js. Rules: read isOM, create/update afnan/ammar/mustafa.
+  'Employee Exit': {
+    doctype: 'Employee Exit',
+    collection: 'employee_exits',
+    scope: 'own',
+    own: null,
+    fields: identity(['employeeId', 'employeeName', 'employeeUsername', 'type', 'status', 'noticeGivenDate', 'lastWorkingDay', 'reason', 'noticeNote', 'checklist', 'settlement', 'voidReason', 'audit', 'rev', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'department', 'designation', 'joinDate', 'by', 'byName']),
+    staffSet: true,
+    staffTx: true,
+  },
+  // pay_rates: js/piece-rates.js rate card. Rules: read owner and Mustafa, create owner, update only a void, never delete.
+  'Pay Rate': {
+    doctype: 'Pay Rate',
+    collection: 'pay_rates',
+    scope: 'own',
+    own: null,
+    fields: identity(['operation', 'articleCode', 'unit', 'ratePaisa', 'effectiveFrom', 'createdAt', 'createdBy', 'createdByName', 'note', 'status', 'voidReason', 'voidedBy', 'voidedAt']),
+    staffAdd: true,
+    staffTx: true,
+  },
+  // activity: the main app's audit row (js/shared.js logActivity). Rules: any signed-in user creates, nobody updates or deletes.
+  Activity: {
+    doctype: 'Activity',
+    collection: 'activity',
+    scope: 'own',
+    own: null,
+    fields: identity(['user', 'u', 'role', 'action', 'detail', 'ts', 'date']),
+    staffAdd: true,
   },
 }
 

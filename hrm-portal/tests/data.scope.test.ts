@@ -23,6 +23,7 @@ describe('registry maps Frappe-style doctypes to our collections and fields', ()
       'Announcement Read': 'announcement_reads', Notification: 'hrm_notifications', 'Staff Directory': 'staff_directory', Policy: 'hrm_policies',
       'Employee Staff': 'employees', 'Attendance Correction': 'attendance_corrections', 'Attendance Excuse': 'attendance_excuses', 'Overtime Approval': 'overtime_approvals', 'Policy Change Log': 'policy_change_log',
       'Job Opening': 'job_openings', 'Job Applicant': 'job_applicants', Interview: 'interviews', 'Onboarding Task': 'onboarding_tasks',
+      'Employee Record': 'employees', 'Increment Log': 'increment_logs', Loan: 'loans', 'Employee Exit': 'employee_exits', 'Pay Rate': 'pay_rates', Activity: 'activity',
     })
   })
   it('translates stored fields to portal names and drops what is not registered (no CNIC, no salary)', () => {

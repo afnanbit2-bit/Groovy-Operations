@@ -22,6 +22,13 @@ export interface QueryOpts {
   fresh?: boolean
 }
 
+/** What a transaction body may do: read (and see the server's answer), then stage writes that land together or not at all (Firestore runTransaction). */
+export interface Tx {
+  get(collection: string, id: string): Promise<RawDoc | null>
+  set(collection: string, id: string, data: Record<string, unknown>): void
+  update(collection: string, id: string, patch: Record<string, unknown>): void
+}
+
 /** The ONLY thing that talks to Firestore. Tests inject a fake; views never see it (they use ScopedStore). */
 export interface DataAdapter {
   readonly kind: 'firestore' | 'fake'
@@ -32,6 +39,8 @@ export interface DataAdapter {
   add(collection: string, data: Record<string, unknown>): Promise<string>
   /** Partial update of an EXISTING document (fails if it does not exist), like updateDoc. */
   update(collection: string, id: string, patch: Record<string, unknown>): Promise<void>
+  /** Phase 6: ONE Firestore transaction (the main app's runTransaction): reads inside it are re-read on a conflict, the staged writes commit together or not at all. */
+  transact<T>(body: (tx: Tx) => Promise<T>): Promise<T>
 }
 
 /** Thrown (by an adapter or the gate) when the rules refuse, or a feature that needs published rules is switched off. */

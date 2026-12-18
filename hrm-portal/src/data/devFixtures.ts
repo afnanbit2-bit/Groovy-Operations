@@ -80,7 +80,23 @@ export function rememberDevFloor() {
   }
 }
 
-export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; holidays?: boolean } = {}): FakeAdapter {
+/** `?devp6=1` (localhost simulation only) adds three records the Employees screens need to show: an archived person, a username that exists twice, and a piece-rate cutter. */
+export function devP6(): boolean {
+  try {
+    return new URLSearchParams(location.search).get('devp6') === '1' || sessionStorage.getItem('hrm-portal-devp6') === '1'
+  } catch {
+    return false
+  }
+}
+export function rememberDevP6() {
+  try {
+    if (new URLSearchParams(location.search).get('devp6') === '1') sessionStorage.setItem('hrm-portal-devp6', '1')
+  } catch {
+    /* ignore */
+  }
+}
+
+export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; holidays?: boolean; p6?: boolean } = {}): FakeAdapter {
   const hier = opts.hierarchy !== false
   const employees: Record<string, Record<string, unknown>> = {}
   const profiles: Record<string, Record<string, unknown>> = {}
@@ -99,7 +115,58 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
       employees[f.id] = { name: f.name, username: f.name.toLowerCase().replace(/\s+/g, '.'), designation: f.dept + ' operator', department: f.dept, joinDate: f.join || '2024-02-01', k40UserId: f.k40, paygrade: f.grade, status: 'active', basicSalary: f.basic, advanceBalance: f.id === 'EMP-0103' ? 5000 : 0, loanMonthlyDeduction: 0, ...(f.pay ? { payType: f.pay } : {}) }
   const fx = phase3Fixtures(!!opts.floor)
   if (opts.holidays) (fx.hrm_policies.main as Record<string, unknown>).holidays = DEV_HOLIDAYS.map((h) => ({ ...h }))
-  return new FakeAdapter({ employees, user_profiles: profiles, ...phase2Fixtures(), ...fx, ...phase5Fixtures() })
+  const p2 = phase2Fixtures()
+  const p6 = phase6Fixtures(employees, !!opts.p6)
+  fx.hrm_policies.main = { ...(fx.hrm_policies.main as Record<string, unknown>), ...p6.policy }
+  return new FakeAdapter({ employees, user_profiles: profiles, ...p2, ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests }, loans: p6.loans, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
+}
+
+/**
+ * Phase 6: people records and money, STORED field names. Pay and personal data here are invented. The first seven people get the personal and pay fields the Employees screens show;
+ * balances sit on Hira and Omar so Advances, Loans and Exits have something to act on. With `extra` (?devp6=1) three more records are added (archived, duplicate username, piece cutter).
+ */
+function phase6Fixtures(employees: Record<string, Record<string, unknown>>, extra: boolean) {
+  const day = (n: number) => new Date(Date.now() + 5 * 3600000 + n * 86400000).toISOString().slice(0, 10)
+  const at = (h: number) => Date.now() - h * 3600000
+  Object.entries(employees).forEach(([id, e], i) => {
+    if (!id.startsWith('EMP-00')) return
+    Object.assign(e, { phone: '0300-55512' + (10 + i), cnic: '3520' + (1000000000 + i * 1111).toString().slice(0, 1) + '-' + (1234560 + i) + '-' + ((i % 9) + 1), bankAccount: 'HBL 0123456789' + i, address: 'House ' + (10 + i) + ', Lahore', notes: '', payCycle: 'monthly', payType: 'fixed', onPayroll: true, loanBalance: 0 })
+  })
+  Object.assign(employees['EMP-0043'], { advanceBalance: 12000, loanBalance: 54000, loanMonthlyDeduction: 6000 })
+  Object.assign(employees['EMP-0044'], { advanceBalance: 8000 })
+  if (extra) {
+    employees['EMP-0201'] = { name: 'Rashid Mehmood', username: 'rashid.m', designation: 'Cutter', department: 'Cutting', joinDate: '2023-05-01', k40UserId: '', shiftStart: '09:00', shiftEnd: '18:00', paygrade: 'P1', status: 'inactive', basicSalary: 30000, advanceBalance: 0, loanBalance: 0, loanMonthlyDeduction: 0, phone: '0301-5550101', cnic: '35202-1111111-1', bankAccount: '', address: 'Lahore', notes: 'Left in March.', payCycle: 'monthly', payType: 'fixed', onPayroll: false, deactivatedReason: 'exit: resignation', exitDate: '2026-03-31' }
+    employees['EMP-0202'] = { name: 'Hira S (old record)', username: 'Hira.S', designation: 'Merchandiser', department: 'Merchandising', joinDate: '2022-03-14', k40UserId: '', shiftStart: '09:00', shiftEnd: '18:00', paygrade: 'P3', status: 'active', basicSalary: 65000, advanceBalance: 0, loanBalance: 0, loanMonthlyDeduction: 0, phone: '', cnic: '', bankAccount: '', address: '', notes: '', payCycle: 'monthly', payType: 'fixed', onPayroll: true }
+    employees['EMP-0203'] = { name: 'Imran Cutter', username: 'imran.c', designation: 'Cutting master', department: 'Cutting', joinDate: '2024-08-01', k40UserId: '203', shiftStart: '09:00', shiftEnd: '18:00', paygrade: 'P2', status: 'active', basicSalary: 0, advanceBalance: 0, loanBalance: 0, loanMonthlyDeduction: 0, phone: '0302-5550203', cnic: '35202-2222222-2', bankAccount: 'MCB 5550203', address: 'Lahore', notes: '', payCycle: 'weekly', payType: 'piece', onPayroll: true, cutMasterAlias: 'Imran', referenceIncome: 52000 }
+  }
+  const adv = (id: string, emp: string, name: string, amount: number, status: string, hAgo: number, extra2: Record<string, unknown> = {}) => [id, { id, employeeId: emp, employeeName: name, amount, reason: 'Family expense.', requestedBy: 'Mustafa', requestedAt: at(hAgo), status, approvedBy: status === 'pending' ? '' : 'Imran Sheikh', approvedAt: status === 'pending' ? 0 : at(hAgo - 1), rejectionReason: '', paidVia: '', paidOn: '', paidBy: '', notes: '', monthDeductionPlan: 2, remainingBalance: amount, ...extra2 }] as const
+  const ln = (id: string, emp: string, name: string, status: string, total: number, months: number, extra2: Record<string, unknown> = {}) => [id, { id, employeeId: emp, employeeName: name, status, reason: 'Medical.', remainingBalance: total, totalAmount: total, principal: total, calcMonths: months, totalMonths: months, calcInstallment: Math.round(total / months), monthlyDeduction: Math.round(total / months), gradeAtApproval: 'P3', startMonth: day(-60).slice(0, 7), endMonth: day(300).slice(0, 7), approvedAt: status === 'pending' ? null : at(1400), requestedBy: 'mustafa', requestedByName: 'Mustafa', requestedAt: at(1500), paymentHistory: [], eligibility: { ok: true, reasons: [] }, override: null, createdVia: 'policy', ...extra2 }] as const
+  return {
+    policy: { exitActive: true, exitNoticeDays: 30, leaveEncashOnExit: false, gratuityRule: [{ minYears: 5, daysPerYear: 15 }], autoIncrementActive: false, payrollStartDate: '2026-11-01', payDayMonthly: 5 },
+    advance_requests: Object.fromEntries([
+      adv('ad2', 'EMP-0043', 'Hira Siddiqui', 12000, 'pending', 20),
+      adv('ad3', 'EMP-0044', 'Omar Farooq', 8000, 'approved', 70, { paidVia: 'cash' }),
+      adv('ad4', 'EMP-0045', 'Maryam Qureshi', 5000, 'paid', 500, { paidOn: day(-8), paidBy: 'Imran Sheikh', paidVia: 'bank' }),
+      adv('ad5', 'EMP-0046', 'Danish Raza', 3000, 'rejected', 300, { rejectionReason: 'Too soon after the last one.' }),
+    ]),
+    loans: Object.fromEntries([ln('ln1', 'EMP-0043', 'Hira Siddiqui', 'active', 72000, 12, { remainingBalance: 54000 }), ln('ln2', 'EMP-0044', 'Omar Farooq', 'pending', 36000, 6)]),
+    employee_exits: (extra
+      ? { 'EMP-0201': { employeeId: 'EMP-0201', employeeName: 'Rashid Mehmood', employeeUsername: 'rashid.m', type: 'resignation', noticeGivenDate: '2026-03-01', lastWorkingDay: '2026-03-31', reason: 'Moved to another city.', noticeNote: '', status: 'closed', checklist: ['loans', 'advances', 'store', 'idcard', 'keys', 'other'].map((k) => ({ key: k, label: k, done: true, by: 'afnan', byName: 'Imran Sheikh', at: 1, note: '' })), settlement: { state: 'approved', figures: {} }, voidReason: '', createdBy: 'afnan', createdByName: 'Imran Sheikh', createdAt: 1, updatedAt: 2, rev: 6, audit: [] } }
+      : {}) as Record<string, Record<string, unknown>>,
+    pay_rates: {
+      pr1: { operation: 'cutting', articleCode: '', unit: 'piece', ratePaisa: 1400, effectiveFrom: day(-40), createdAt: at(960), createdBy: 'afnan', createdByName: 'Imran Sheikh', note: 'Standard rate', status: 'active' },
+      pr2: { operation: 'cutting', articleCode: 'KW-1044', unit: 'piece', ratePaisa: 3800, effectiveFrom: day(-20), createdAt: at(480), createdBy: 'afnan', createdByName: 'Imran Sheikh', note: '', status: 'active' },
+      pr3: { operation: 'cutting', articleCode: 'KW-1150', unit: 'piece', ratePaisa: 2200, effectiveFrom: day(-10), createdAt: at(240), createdBy: 'afnan', createdByName: 'Imran Sheikh', note: '', status: 'void', voidReason: 'Entered against the wrong article.', voidedBy: 'afnan', voidedAt: at(200) },
+    },
+    user_accounts: (!extra ? {} : {
+      'dev-owner': { uid: 'dev-owner', username: 'dev-owner', email: 'dev-owner@localhost', employeeId: 'EMP-0038', status: 'active', role: 'owner', fingerprintAllowed: true },
+      'dev-worker': { uid: 'dev-worker', username: 'dev-worker', email: 'dev-worker@localhost', employeeId: 'EMP-0042', status: 'active', role: 'worker', fingerprintAllowed: false },
+      'u-hira': { uid: 'u-hira', username: 'hira.s', email: 'hira.s@groovy.op', employeeId: 'EMP-0043', status: 'active', role: 'worker', fingerprintAllowed: false },
+    }) as Record<string, Record<string, unknown>>,
+    increment_logs: {
+      in1: { id: 'in1', employeeId: 'EMP-0043', employeeName: 'Hira Siddiqui', oldSalary: 60000, newSalary: 65000, incrementAmount: 5000, incrementPercent: 8.33, paygrade: 'P3', paygradeSuggestedPercent: 8, wasOverridden: false, reason: 'Annual review.', approvedBy: 'Imran Sheikh', approvedAt: at(2400), effectiveFrom: '2026-07-01', type: 'Annual' },
+    },
+  }
 }
 
 /** Phase 3: shift templates + overtime switched on, one correction, one excuse, one approved overtime day. Relative to today. */

@@ -1,8 +1,8 @@
 // The real DataAdapter (Firestore). Writes only ever come through ScopedStore (and the gate in gate.ts for collections whose rules are not published). Firestore is initialised the same way index.html does it (persistent local cache, multi-tab manager) so the
 // main app and the portal do not fight over one IndexedDB (index.html:336).
-import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, collection, query, where as fsWhere, limit as fsLimit, type Firestore } from 'firebase/firestore'
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, collection, query, where as fsWhere, limit as fsLimit, runTransaction, type Firestore } from 'firebase/firestore'
 import { getFirebaseApp } from '@/auth/firebase'
-import type { DataAdapter, QueryOpts, RawDoc, Where } from './types'
+import type { DataAdapter, QueryOpts, RawDoc, Tx, Where } from './types'
 
 let db: Firestore | null = null
 function getDb(): Firestore {
@@ -44,5 +44,21 @@ export class FirestoreAdapter implements DataAdapter {
 
   async update(col: string, id: string, patch: Record<string, unknown>): Promise<void> {
     await updateDoc(doc(getDb(), col, id), patch)
+  }
+
+  /** One Firestore transaction. The body may be run again by the SDK on a conflict, so it must only read through `tx` and stage writes through `tx`. */
+  async transact<T>(body: (tx: Tx) => Promise<T>): Promise<T> {
+    const d = getDb()
+    return runTransaction(d, async (t) => {
+      const tx: Tx = {
+        get: async (c, id) => {
+          const snap = await t.get(doc(d, c, id))
+          return snap.exists() ? ({ ...snap.data(), id: snap.id } as RawDoc) : null
+        },
+        set: (c, id, data) => void t.set(doc(d, c, id), data),
+        update: (c, id, patch) => void t.update(doc(d, c, id), patch),
+      }
+      return body(tx)
+    })
   }
 }

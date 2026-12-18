@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { useSession } from '@/auth/session'
 import { FirestoreAdapter } from './firestoreAdapter'
 import { gateAdapter } from './gate'
-import { devFixtureAdapter, devFloor, devHolidays, rememberDevFloor, rememberDevHolidays } from './devFixtures'
+import { devFixtureAdapter, devFloor, devHolidays, devP6, rememberDevFloor, rememberDevHolidays, rememberDevP6 } from './devFixtures'
 import { devAttendanceSource } from './devAttendance'
 import { RtdbAttendanceSource, type AttendanceSource } from './attendanceSource'
 import { ScopedStore } from './scope'
@@ -51,7 +51,8 @@ export function useStore() {
       rememberDevHier()
       rememberDevFloor()
       rememberDevHolidays()
-      adapter = devAdapter ||= devFixtureAdapter({ hierarchy: devHierarchy(), floor: devFloor(), holidays: devHolidays() })
+      rememberDevP6()
+      adapter = devAdapter ||= devFixtureAdapter({ hierarchy: devHierarchy(), floor: devFloor(), holidays: devHolidays(), p6: devP6() })
     } else adapter = gateAdapter((realAdapter ||= new FirestoreAdapter()), () => a.role)
     const store = new ScopedStore(adapter, a)
     cache = { key, store }

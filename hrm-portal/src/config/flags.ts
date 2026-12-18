@@ -43,7 +43,18 @@ export const DEV_SIGNUP_KEY = 'hrm-portal-devsignup'
 // hrm-portal/rules/recruitment.rules.txt). Reads are always attempted (a refusal shows the "needs rules" state); every write is refused until the switch is on.
 //   recruitmentWrite    VITE_RECRUITMENT_WRITE=live      Post a job, add candidates, move stages, notes, interviews, feedback, onboarding ticks. Owners (afnan, ammar) post and
 //                                                       change openings; owners and managers (mustafa, arfat) do everything else, as the proposed rules say.
-export type FeatureKey = 'selfService' | 'kiosk' | 'announcements' | 'shiftSettingsWrite' | 'holidaysWrite' | 'overtimeWrite' | 'correctionsWrite' | 'recruitmentWrite'
+//
+// Phase 6 WRITE flags (people records and money). Reads of employees, advance_requests, loans, employee_exits, pay_rates and the policy are always attempted; writes are
+// refused by the gate AND hidden by the screens while the switch is off. Every one writes exactly what the main app writes (see DECISIONS.md P6).
+//   employeesWrite  VITE_EMPLOYEES_WRITE=live  Employee create / edit (employees), and the owner-only "Allow fingerprint sign-in" switch (user_accounts: NEW collection,
+//                                              proposed rules in hrm-portal/rules/user_accounts.rules.txt; today's firestore.rules refuse it).
+//   exitsWrite      VITE_EXITS_WRITE=live      Start / edit / move / tick an exit (employee_exits) and Close (also writes employees in the same transaction). afnan/ammar/mustafa.
+//   advancesWrite   VITE_ADVANCES_WRITE=live   Advance approve / reject / mark paid / clear / new (advance_requests + employees.advanceBalance in one transaction).
+//   loansWrite      VITE_LOANS_WRITE=live      Loan request / approve / reject / pause / resume / remove (loans + employees.loanMonthlyDeduction, transactions as plnApprove).
+//   policyWrite     VITE_POLICY_WRITE=live     Policy Engine saves (hrm_policies/main single-key patch + policy_change_log + hrm_notifications), and piece-rate cards (pay_rates).
+export type FeatureKey =
+  | 'selfService' | 'kiosk' | 'announcements' | 'shiftSettingsWrite' | 'holidaysWrite' | 'overtimeWrite' | 'correctionsWrite' | 'recruitmentWrite'
+  | 'employeesWrite' | 'exitsWrite' | 'advancesWrite' | 'loansWrite' | 'policyWrite'
 
 const ENV_NAME: Record<FeatureKey, string> = {
   selfService: 'VITE_SELF_SERVICE',
@@ -54,6 +65,11 @@ const ENV_NAME: Record<FeatureKey, string> = {
   overtimeWrite: 'VITE_OVERTIME_WRITE',
   correctionsWrite: 'VITE_CORRECTIONS_WRITE',
   recruitmentWrite: 'VITE_RECRUITMENT_WRITE',
+  employeesWrite: 'VITE_EMPLOYEES_WRITE',
+  exitsWrite: 'VITE_EXITS_WRITE',
+  advancesWrite: 'VITE_ADVANCES_WRITE',
+  loansWrite: 'VITE_LOANS_WRITE',
+  policyWrite: 'VITE_POLICY_WRITE',
 }
 
 export function featureOn(key: FeatureKey, opts: { dev: boolean; env?: Record<string, string | undefined> }): boolean {
