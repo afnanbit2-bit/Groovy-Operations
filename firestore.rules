@@ -935,14 +935,16 @@ service cloud.firestore {
         && (isOwner() || request.resource.data.get('pieceAdjustment', null) == null);
       // Phase B (Dec 2026): a PAID ordinary slip is never updated again (the
       // stored slip is judged, so a tx.set over it is refused too). Moving a
-      // slip draft -> approved -> paid is unchanged; create and delete are
-      // unchanged (an owner or Mustafa may still delete a paid ordinary slip).
+      // slip draft -> approved -> paid is unchanged; create is unchanged.
+      // Delete (Dec 2026): a PAID slip, ordinary or externally paid, is never
+      // deleted by anyone; only a draft or approved slip can be deleted.
       allow update: if (isOwner() || isMustafa())
         && !psExt(resource.data) && !psExt(request.resource.data)
         && resource.data.get('status','draft') != 'paid'
         && pieceAdjOk(request.resource.data, resource.data);
       allow delete: if (isOwner() || isMustafa())
-        && (!psExt(resource.data) || isOwner());
+        && (!psExt(resource.data) || isOwner())
+        && resource.data.get('status','draft') != 'paid';
     }
 
     // Staff directory (Phase A, Dec 2026). A deliberately SMALL, non-sensitive
