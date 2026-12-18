@@ -781,10 +781,18 @@ against the last republish recorded here rather than assuming either way.**
 client queries with no `match` block at all) but it cannot know what the
 Console currently holds; only the human can confirm that.
 
-**Known gap, not yet closed:** `payslips` reads are `if signedIn()` — any
-logged-in user, not just the employee it belongs to, can read any payslip.
-The rules file's own comment flags this: tightening to per-employee
-self-read needs the auth email denormalised onto each payslip doc first
-(no `employeeId` → `session.email` link exists yet to check against).
-Employee-record writes and payroll processing are already owner/manager
-gated; this is the one remaining read-scope hole.
+**Closed in the repo 17 Dec 2026 (Ammar approved), NOT yet republished:** `employees` and
+`payslips` reads were `signedIn() && !isFulfil()`. They are now owners and managers
+(`isOM()`, the same four people who read `payroll_runs`), QA (unchanged), and a person's
+OWN record or slips: an employee doc is theirs when its `username` is their email local
+part (`empIsMine`) or its id equals the `empId` claim a sign-up account carries; a payslip
+is theirs when its `employeeId` equals that claim or that employee doc's username is
+theirs (`psReadOwn`, one `get()`). Umair (fulfilment) stays refused. The client asks for
+its own rows only (`_hrmReadsAll`, `_hrmReadOwnEmployees`, `_hrmOwnSlipsQuery` in
+js/hrm.js; rules are not filters). **Publish order: deploy the client first, wait for the
+service worker to roll over, THEN republish the rules**; the other order makes every
+non-owner's whole-collection read fail. `tests/rules-emulator-employees.js` runs it.
+Open: a fingerprint (passkey) sign-in token probably has no email claim, so such a person
+cannot prove "own" by username (hypothesis, unverified).
+
+**Unauthenticated access, write safety and the rules matrix (17 Dec 2026).** `tests/rules-emulator-unauth.js` parses every `match` block (148 collections and sub-collections) of origin/main's rules and the branch's and tries get, list, create, update, delete as a signed-out client: no collection allows any of the five on either ruleset (positive control: an owner passes on `products`); `database.rules.json` (attendance read `auth != null`, write false) also denies a signed-out read and write in the RTDB emulator. `tests/rules-matrix.js` regenerates `docs/auth/rules-matrix.md` (the read/write matrix per role, a worker special-probe table, and where the pay/PII fields and roles live, from `docs/auth/rules-matrix-appendix.md`); re-run and commit it whenever `firestore.rules` changes. `tests/rules-emulator-writesafety.js` proves a sign-up (worker) account cannot write its own employee record, user_accounts, payslips or signup_requests, and that a forged `role` claim gains nothing (rules read only the `email` and `empId` claims). Known open gaps, not fixed (they need app changes): `hrm_notifications` is readable, editable and deletable by every signed-in account (the bell reads the whole collection, `js/hrm.js:4239`) and its rows carry advance and loan amounts; `products`, `activity` and about 25 other operational collections are open-write to any signed-in account; `acct_*`, `store_cash_*` and `printing_billing` are readable by any signed-in account. Probe helper: `tests/rules-probe-lib.js`.

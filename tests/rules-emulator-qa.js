@@ -380,7 +380,9 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   const WRT_READERS=['afnan','ammar','mustafa','umair'];
   // Phase D: the ONE intended narrowing of two EXISTING paths. employees and payslips READ is no longer open to the fulfilment account (Umair):
   // get and list were 'ok' under the baseline and are 'no' now; create / update / delete answers are untouched. Any other difference still fails.
-  const FULFIL_READ_NARROWED=(l,u)=>u==='umair'&&(l.full==='/employees/{doc}'||l.full==='/payslips/{doc}');
+  // Phase D narrowed Umair's get and list of employees and payslips; 17 Dec 2026 narrowed everyone who is not an owner or a manager the same way (own record / slip
+  // only: never a list, and a get only where the rules can prove it is theirs). Create / update / delete answers are untouched.
+  const FULFIL_READ_NARROWED=(l,u)=>!['afnan','ammar','mustafa','arfat','__anon'].includes(u)&&(l.full==='/employees/{doc}'||l.full==='/payslips/{doc}');
   // 7 Dec 2026, Phase A (HRM): the ONE intended change to an existing path. employees DELETE
   // is owners only now; managers (mustafa, arfat) used to be allowed. get, list, create and
   // update are unchanged. Any other difference on /employees/{doc} still fails.
@@ -429,7 +431,7 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
         if(res.old!=='no,no,no,no,no'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (new since baseline): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
       } else if(FULFIL_READ_NARROWED(l,u)){
         const o=res.old.split(','),n=res.new.split(',');
-        if(o[0]!=='ok'||o[1]!=='ok'||n[0]!=='no'||n[1]!=='no'||o.slice(2).join()!==n.slice(2).join()) cellsDiff.push(l.full+' as '+u+' (Phase D: Umair\'s get and list narrowed, the writes untouched): old['+res.old+'] new['+res.new+']');
+        if(o[0]!=='ok'||o[1]!=='ok'||n[1]!=='no'||(u==='umair'&&n[0]!=='no')||o.slice(2).join()!==n.slice(2).join()) cellsDiff.push(l.full+' as '+u+' (Phase D / 17 Dec: reads narrowed, the writes untouched): old['+res.old+'] new['+res.new+']');
       } else if(l.full in GP9&&u!=='__anon'){
         const want='ok,ok,no,no,'+(GP9[l.full]&&GP9_OWN(u)?'ok':'no');
         if(res.old!=='ok,ok,ok,ok,ok'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (Gate Pass Publish B): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new['+want+']');
@@ -468,12 +470,14 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     await check('pinned uid, no email: CANNOT write employees',()=>assertFails(setDoc(doc(noEmail,'employees/pinned2'),{a:1})));
     await check('pinned uid, no email: CANNOT notify a role',()=>assertFails(setDoc(doc(noEmail,'hrm_notifications/pinned3'),{forUser:'claude',forRole:'owner'})));
     await check('an ordinary uid with no email claim is NOT caught by the pin: it still writes pos like any signed-in user',()=>assertSucceeds(setDoc(doc(other,'pos/pinned4'),{a:1})));
-    await check('… and it still reads employees, as any signed-in user does (unchanged)',()=>assertSucceeds(getDoc(doc(other,'employees/pinned1'))));
+    // 17 Dec 2026: employees and payslips reads are narrowed to owners, managers, QA and the person's own record, and a token with no email (and no empId
+    // claim) can prove none of those, so it is refused. QA itself (above, pinned by uid) still reads. tests/rules-emulator-employees.js covers the rest.
+    await check('… and it no longer reads employees (17 Dec 2026: no email claim, so no "own" to prove)',()=>assertFails(getDoc(doc(other,'employees/pinned1'))));
     // Phase D (8 Dec 2026): employees and payslips reads are `signedIn() && !isFulfil()`. A NEGATED helper that errors on a token with no email claim
     // would deny exactly these callers; isFulfil() reads the email with get() so they are untouched. Held here.
     await raw(envN,async d=>{ await setDoc(doc(d,'payslips/pinned1'),{a:1}); });
-    await check('Phase D: … and it still reads payslips (the narrowing is Umair\'s alone; a token with no email is not Umair)',()=>assertSucceeds(getDoc(doc(other,'payslips/pinned1'))));
-    await check('Phase D: … and lists employees and payslips',async()=>{ await assertSucceeds(getDocs(collection(other,'employees'))); await assertSucceeds(getDocs(collection(other,'payslips'))); });
+    await check('Phase D: … and it no longer reads payslips (17 Dec 2026, same reason)',()=>assertFails(getDoc(doc(other,'payslips/pinned1'))));
+    await check('Phase D: … and cannot list employees or payslips',async()=>{ await assertFails(getDocs(collection(other,'employees'))); await assertFails(getDocs(collection(other,'payslips'))); });
   }
 
   await envN.cleanup(); await envO.cleanup();
