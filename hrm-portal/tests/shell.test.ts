@@ -69,7 +69,7 @@ describe('portal shell', () => {
   })
 
   it('shows a placeholder for a screen that is not built yet', async () => {
-    const { wrapper } = await boot('owner', '/exits')
+    const { wrapper } = await boot('owner', '/payroll')
     expect(wrapper.find('[data-testid=stub]').text()).toContain('Not built yet')
   })
 

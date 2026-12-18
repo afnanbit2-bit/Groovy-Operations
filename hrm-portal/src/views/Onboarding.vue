@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Onboarding checklists (mock screens-a: ONBOARDING): progress by person with a tickable joining checklist, and the joining checklist template (owners edit it).
 // The last five steps are the sign-up onboarding tasks: sign-up approved, activation code handed over, account activated, profile photo added, policies read. Each step names who
-// ticks it off; owners and managers can tick any step. The mock's "Exit clearance" tab belongs to the Exits screen (Phase 6) and is not built here.
+// ticks it off; owners and managers can tick any step. The "Exit clearance" tab (Phase 6) is the mock's: the six clearance items and who checks each, plus a local example leaver. The real exit checklists are on the Exits screen.
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -13,7 +13,10 @@ import * as R from '@/logic/recruitment'
 
 const rs = useRecruitmentStore()
 const toast = useToast()
-const tab = ref<'people' | 'join'>('people')
+const tab = ref<'people' | 'join' | 'exit'>('people')
+// Exit clearance tab (mock EXIT_ITEMS): the template of what is checked when someone leaves. The example leaver's ticks are local to this page and never saved.
+const EXIT_ITEMS: Array<[string, string, string]> = [['Loans cleared', 'Accounts', 'Blocks final payslip'], ['Advances cleared', 'Accounts', 'Blocks final payslip'], ['Store items returned', 'Store', 'Blocks final payslip'], ['ID card returned', 'HR', 'No'], ['Keys and locker returned', 'Store', 'No'], ['Other', 'HR', 'No']]
+const exitTicks = ref<boolean[]>(EXIT_ITEMS.map(() => false))
 const starting = ref(false)
 const pick = ref('')
 const step = ref('')
@@ -72,6 +75,7 @@ async function removeStep(i: number) {
       <div class="tabs" role="tablist">
         <button class="tab" :class="{ on: tab === 'people' }" role="tab" :aria-selected="tab === 'people'" type="button" data-tab="people" @click="tab = 'people'">Progress by person<span class="tc">{{ lists.length }}</span></button>
         <button class="tab" :class="{ on: tab === 'join' }" role="tab" :aria-selected="tab === 'join'" type="button" data-tab="join" @click="tab = 'join'">Joining checklist</button>
+        <button class="tab" :class="{ on: tab === 'exit' }" role="tab" :aria-selected="tab === 'exit'" type="button" data-tab="exit" @click="tab = 'exit'">Exit clearance</button>
       </div>
       <template v-if="tab === 'people'">
         <section v-if="!lists.length" class="kcard"><div class="kcb"><div class="emp"><b>No checklists started yet</b><p>{{ canWrite ? 'Press Start onboarding and pick a new joiner. They get the joining checklist.' : 'A new joiner appears here once their checklist is started.' }}</p></div></div></section>
@@ -86,6 +90,18 @@ async function removeStep(i: number) {
             </div>
           </section>
         </div>
+      </template>
+      <template v-else-if="tab === 'exit'">
+        <section class="kcard" data-testid="exit-template">
+          <div class="kch"><b>Exit clearance template</b></div>
+          <div class="kcb">
+            <div class="tw"><table class="kt" style="min-width: 420px"><thead><tr><th scope="col">Item</th><th scope="col">Checked by</th><th scope="col">Final payslip</th></tr></thead><tbody><tr v-for="x in EXIT_ITEMS" :key="x[0]"><td>{{ x[0] }}</td><td>{{ x[1] }}</td><td>{{ x[2] }}</td></tr></tbody></table></div>
+            <div class="rc-sec" style="margin-top: 16px">Example, a leaver in progress</div>
+            <div class="rc-pr" style="margin-top: 8px"><PAvatar name="Allah Ditta" :size="32" /><span class="n"><b>Allah Ditta</b><small>Cleaner, last day 31 Dec 2026</small></span></div>
+            <div v-for="(x, i) in EXIT_ITEMS" :key="x[0]" class="rc-ck" :class="{ done: exitTicks[i] }"><label class="chk"><input v-model="exitTicks[i]" type="checkbox" :data-exit="i" :aria-label="x[0]" /> {{ x[0] }}</label><span class="own">{{ x[1] }}</span></div>
+          </div>
+        </section>
+        <p class="muted" style="font-size: 12.5px; margin: 0">This is the template only. Real exits and their checklists are on the Exits screen.</p>
       </template>
       <template v-else>
         <section class="kcard" data-testid="template">

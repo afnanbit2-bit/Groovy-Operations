@@ -1,9 +1,8 @@
 <script setup lang="ts">
-// Advances (own). A worker asks for an advance and sees their requests. Owners and managers: the approval queue, paying and clearing an
-// advance are Phase 6 (main-app transaction), so this says so and lists the person's own advance history only.
+// Advances. A worker asks for an advance and sees their requests. Owners and managers get the approval queue (components/AdvancesStaff.vue, Phase 6).
 // Sending needs the `selfService` flag AND a rules change (advance_requests is read and write for owners and managers only today).
 import { computed, onMounted, ref } from 'vue'
-import NeedsRules from '@/components/NeedsRules.vue'
+import AdvancesStaff from '@/components/AdvancesStaff.vue'
 import { useRequestsStore } from '@/stores/requests'
 import { useSession } from '@/auth/session'
 import { useFeature, useToast } from '@/composables'
@@ -21,7 +20,7 @@ const busy = ref(false)
 const THEME: Record<string, string> = { pending: 'amber', approved: 'blue', paid: 'green', cleared: 'gray', rejected: 'red' }
 
 onMounted(() => {
-  if (worker.value) void rq.loadAdv(selfOn.value) // owners and managers see the Phase 6 note: nothing to load
+  if (worker.value) void rq.loadAdv(selfOn.value) // owners and managers have the approval queue, which loads itself
 })
 async function send() {
   msg.value = ''
@@ -69,8 +68,6 @@ async function send() {
         </div>
       </div>
     </template>
-    <template v-else>
-      <NeedsRules title="Approvals are built in Phase 6" text="Approving, paying and clearing an advance change money, so they stay in GRVY Ops (Advances) until the portal's payroll phase. Nothing is read or written here." />
-    </template>
+    <AdvancesStaff v-else />
   </div>
 </template>

@@ -1,0 +1,179 @@
+// Employees (Phase 6): the list, the form, the detail drawer, the Login column (user_accounts) and the owner-only fingerprint switch.
+// SAVE mirrors js/hrm.js hrmSaveEmployee and runs only with VITE_EMPLOYEES_WRITE=live (default OFF; the gate refuses it too):
+//   edit    update employees/{id} with the form's fields (+ grade fields ONLY when the bands say the grade moves, after a first "Confirm and save" press), then the audit rows
+//   create  add employees/{auto id} with the form's fields + id, createdBy, createdAt, grade from the bands, zero balances
+// No delete, no duplicate cleanup and no staff-directory rebuild here (they stay in GRVY Ops: DECISIONS.md P6-4). The fingerprint switch writes ONE field,
+// user_accounts/{uid}.fingerprintAllowed, owners only (afnan, ammar); the collection has no rules today (proposed: rules/user_accounts.rules.txt).
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { useStore } from '@/data/provider'
+import { isDenied } from '@/data/types'
+import { todayKarachi } from '@/logic/leave'
+import * as E from '@/logic/employees'
+import { ppolPolicy, ppolGradeFor } from '@/logic/ppol'
+import { fail, ok, refused, useActor, logActivity } from './p6'
+import type { Done } from './leave'
+
+export interface Emp { _id: string; name?: string; username?: string; designation?: string; department?: string; basicSalary?: number; joinDate?: string; k40UserId?: string | number; shiftStart?: string; shiftEnd?: string
+  phone?: string; cnic?: string; bankAccount?: string; status?: string; address?: string; notes?: string; payCycle?: string; payType?: string; onPayroll?: boolean; paygrade?: string
+  loanMonthlyDeduction?: number; advanceBalance?: number; loanBalance?: number; cutMasterAlias?: string; referenceIncome?: number; createdAt?: number; updatedAt?: number }
+export interface Account { _id: string; username?: string; email?: string; employeeId?: string; status?: string; role?: string; fingerprintAllowed?: boolean }
+export interface Increment { _id: string; employeeId: string; oldSalary: number; newSalary: number; incrementAmount: number; incrementPercent: number; reason: string; approvedBy: string; approvedAt: number; effectiveFrom: string; type: string; wasOverridden?: boolean }
+export interface FormInput { name: string; username: string; designation: string; department: string; salary: string; joinDate: string; k40UserId: string; shiftStart: string; shiftEnd: string; phone: string; cnic: string; bankAccount: string
+  status: string; address: string; notes: string; payCycle: string; payType: string; onPayroll: boolean; cutMasterAlias: string }
+export const PAY_CYCLES: Record<string, string> = { monthly: 'Monthly', fortnightly: 'Every 15 days', weekly: 'Weekly' }
+const cycleOf = (x: unknown) => (typeof x === 'string' && x.trim().toLowerCase() in PAY_CYCLES ? x.trim().toLowerCase() : 'monthly')
+
+export const useEmployeesStore = defineStore('employees', () => {
+  const store = useStore()
+  const who = useActor()
+  const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
+  const rows = ref<Emp[]>([])
+  const accounts = ref<Account[]>([])
+  const accountsState = ref<'unknown' | 'ready' | 'denied'>('unknown')
+  const policy = ref<Record<string, unknown>>({})
+  const increments = ref<Record<string, Increment[]>>({})
+  const gradeAck = ref('')
+  const writeOn = computed(() => who.on('employeesWrite'))
+  const canEdit = computed(() => who.isStaff.value)
+  const isOwner = computed(() => who.isOwner.value)
+
+  async function load(force = false) {
+    if (!force && status.value === 'ready') return
+    status.value = 'loading'
+    try {
+      rows.value = await store.value.listRaw<Emp>('Employee Record', {}, { fresh: true })
+      status.value = 'ready'
+    } catch (e) {
+      status.value = isDenied(e) ? 'denied' : 'error'
+      return
+    }
+    try { policy.value = (await store.value.getRaw<Record<string, unknown>>('Policy', 'main')) || {} } catch { policy.value = {} }
+    try {
+      accounts.value = await store.value.listRaw<Account>('User Account', {}, { fresh: true })
+      accountsState.value = 'ready'
+    } catch {
+      accounts.value = []
+      accountsState.value = 'denied'
+    }
+  }
+  async function loadIncrements(empId: string) {
+    try {
+      increments.value = { ...increments.value, [empId]: (await store.value.listRaw<Increment>('Increment Log', { employeeId: empId })).sort((a, b) => (b.approvedAt || 0) - (a.approvedAt || 0)) }
+    } catch {
+      increments.value = { ...increments.value, [empId]: [] }
+    }
+  }
+  const byId = (id: string) => rows.value.find((e) => e._id === id) || null
+  /** The login of a person: the user_accounts document that names them (employeeId, else the same login name). */
+  function accountOf(e: Emp): Account | null {
+    const un = String(e.username || '').trim().toLowerCase()
+    return accounts.value.find((a) => a.employeeId === e._id) || (un ? accounts.value.find((a) => String(a.username || (a.email || '').split('@')[0]).toLowerCase() === un) : null) || null
+  }
+  /** Login column: 'None' | 'Active' | 'Disabled' | 'Not known' (the collection cannot be read yet). */
+  function loginOf(e: Emp): 'None' | 'Active' | 'Disabled' | 'Not known' {
+    if (accountsState.value !== 'ready') return 'Not known'
+    const a = accountOf(e)
+    if (!a) return 'None'
+    return a.status === 'disabled' || a.status === 'suspended' ? 'Disabled' : 'Active'
+  }
+  const duplicates = computed(() => E.hrmFindDuplicateEmployees(rows.value))
+  const today = computed(() => todayKarachi())
+  const provisional = computed(() => E.provisionalJoinDateValue(rows.value))
+  const isProvisional = (e: Emp) => E.isProvisionalJoinDate(e, provisional.value, rows.value)
+  const archived = (e: Emp) => e.status === 'inactive'
+
+  /** The grade notice of an edit: the same target the main app computes (paygrade from the salary bands). */
+  function gradeTarget(base: Emp | null, over: Record<string, unknown>) {
+    return E.hrmGradeTarget(base, over, policy.value)
+  }
+  function toData(f: FormInput) {
+    return {
+      name: f.name.trim(), username: f.username.trim(), designation: f.designation.trim(), department: f.department.trim(), basicSalary: Number(f.salary || 0), joinDate: f.joinDate.trim(),
+      k40UserId: f.k40UserId.trim(), shiftStart: f.shiftStart.trim(), shiftEnd: f.shiftEnd.trim(), phone: f.phone.trim(), cnic: f.cnic.trim(), bankAccount: f.bankAccount.trim(),
+      status: f.status.trim() || 'active', address: f.address.trim(), notes: f.notes.trim(),
+    }
+  }
+  /** hrmSaveEmployee. `id` empty = a new employee. Returns needsConfirm on the first press when the grade will move. */
+  async function save(id: string, f: FormInput, hasPayEdit = true): Promise<Done> {
+    if (!canEdit.value) return fail('Owners and managers only.')
+    if (!writeOn.value) return fail('Saving an employee here needs the switch turned on first (VITE_EMPLOYEES_WRITE). Nothing was changed. Use GRVY Ops, HRM, Employees, for now.')
+    const data: Record<string, unknown> = { ...toData(f), updatedAt: Date.now() }
+    if (!data.name || !data.username) return fail('Name and username are required.')
+    const base = id ? byId(id) : null
+    const err = E.hrmEmployeeFormError(data, f.salary, base, rows.value.filter((x) => x._id !== id), today.value)
+    if (err) return fail(err)
+    data.payCycle = cycleOf(f.payCycle)
+    data.payType = f.payType === 'piece' ? 'piece' : 'fixed'
+    data.onPayroll = f.onPayroll !== false
+    // Owner-only keys (firestore.rules pieceOwnerKeys): a manager's save never carries the cutting master name.
+    if (isOwner.value) {
+      const alias = f.cutMasterAlias.replace(/\s+/g, ' ').trim()
+      if (alias.length > 40) return fail('The cutting master name must be 40 characters or fewer.')
+      if (alias !== String(base?.cutMasterAlias || '')) data.cutMasterAlias = alias
+    }
+    let gradeChange: ReturnType<typeof gradeTarget> = null
+    let gradeWhy = ''
+    const now = Date.now()
+    if (id && base) {
+      const g = gradeTarget(base, { basicSalary: data.basicSalary, payType: data.payType, status: data.status })
+      if (g && g.change) {
+        const key = id + '|' + g.from + '>' + g.to
+        if (gradeAck.value !== key) {
+          gradeAck.value = key
+          return { ok: false, needsConfirm: true, message: E.hrmGradeChangeText(g, ' Press "Confirm and save" to apply it.') }
+        }
+        Object.assign(data, { paygrade: g.to, paygradeBasis: g.basis, paygradeFrom: g.from, paygradeSetAt: now, paygradeSetBy: who.u.value })
+        gradeChange = g
+        gradeWhy = (base.basicSalary || 0) !== data.basicSalary ? 'salary edit' : 'employee edit'
+      }
+    } else {
+      const g = gradeTarget(null, { basicSalary: data.basicSalary, payType: data.payType, status: data.status })
+      if (g) {
+        data.paygrade = g.to
+        if (g.to) Object.assign(data, { paygradeBasis: g.basis, paygradeFrom: '', paygradeSetAt: now, paygradeSetBy: who.u.value })
+      } else data.paygrade = ppolGradeFor(Number(data.basicSalary) || 0, ppolPolicy(policy.value)) || ''
+      Object.assign(data, { loanMonthlyDeduction: 0, purchasingDeduction: 0, advanceBalance: 0, loanBalance: 0, createdBy: who.name.value, createdAt: now })
+    }
+    void hasPayEdit
+    try {
+      if (id) {
+        await store.value.updateStaff('Employee Record', id, data)
+        rows.value = rows.value.map((e) => (e._id === id ? { ...e, ...data } : e))
+        gradeAck.value = ''
+        const role = who.session.title.value
+        if (gradeChange) await logActivity('Grade changed', `${data.name}: ${gradeChange.from || '-'} to ${gradeChange.to} (${gradeWhy})`, who.actor.value, role)
+        if (base) {
+          const lines: Array<[string, string]> = []
+          if ((Number(base.basicSalary) || 0) !== data.basicSalary) lines.push(['Employee salary changed', `${data.name} (${id}): salary ${Number(base.basicSalary) || 0} to ${data.basicSalary}`])
+          if (String(base.bankAccount || '').trim() !== data.bankAccount) lines.push(['Employee bank details changed', `${data.name} (${id}): bank account ${E.hrmMaskLast4(base.bankAccount)} to ${E.hrmMaskLast4(data.bankAccount)}`])
+          if (String(base.cnic || '').trim() !== data.cnic) lines.push(['Employee CNIC changed', `${data.name} (${id}): CNIC ${E.hrmMaskLast4(base.cnic)} to ${E.hrmMaskLast4(data.cnic)}`])
+          if ((base.status || 'active') !== data.status) lines.push(['Employee status changed', `${data.name} (${id}): status ${base.status || 'active'} to ${data.status}`])
+          for (const [a, d] of lines) await logActivity(a, d, who.actor.value, role)
+        }
+        return ok('Employee updated.')
+      }
+      const newId = await store.value.addStaff('Employee Record', (nid) => ({ ...data, id: nid }))
+      rows.value = [...rows.value, { ...(data as unknown as Emp), _id: newId }]
+      return ok('Employee created.')
+    } catch (e) {
+      return refused(e, 'Save failed')
+    }
+  }
+  /** The owner-only switch. One field on user_accounts/{uid}; refused for anyone else, and when there is no login to switch. */
+  async function setFingerprint(e: Emp, allowed: boolean): Promise<Done> {
+    if (!isOwner.value) return fail('Only the owner can change this.')
+    if (!writeOn.value) return fail('Changing this needs the switch turned on first (VITE_EMPLOYEES_WRITE). Nothing was changed.')
+    const a = accountOf(e)
+    if (!a) return fail('This person has no login yet, so there is nothing to switch.')
+    try {
+      await store.value.updateStaff('User Account', a._id, { fingerprintAllowed: allowed })
+      accounts.value = accounts.value.map((x) => (x._id === a._id ? { ...x, fingerprintAllowed: allowed } : x))
+      await logActivity('Fingerprint sign-in changed', `${e.name} (${e._id}): ${allowed ? 'allowed' : 'not allowed'}`, who.actor.value, who.session.title.value)
+      return ok(`Fingerprint sign-in is ${allowed ? 'on' : 'off'} for ${e.name}.`)
+    } catch (err) {
+      return refused(err, 'Not changed')
+    }
+  }
+  return { status, rows, accounts, accountsState, policy, increments, gradeAck, writeOn, canEdit, isOwner, today, load, loadIncrements, byId, accountOf, loginOf, duplicates, isProvisional, archived, gradeTarget, save, setFingerprint }
+})

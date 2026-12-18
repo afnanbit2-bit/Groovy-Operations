@@ -26,6 +26,12 @@ import Openings from '@/views/Openings.vue'
 import Candidates from '@/views/Candidates.vue'
 import Interviews from '@/views/Interviews.vue'
 import Onboarding from '@/views/Onboarding.vue'
+import Employees from '@/views/Employees.vue'
+import Loans from '@/views/Loans.vue'
+import Exits from '@/views/Exits.vue'
+import PieceRates from '@/views/PieceRates.vue'
+import Policy from '@/views/Policy.vue'
+import PolicyLog from '@/views/PolicyLog.vue'
 import { findItem, itemAllowed, HOME_ID } from '@/nav'
 import { useSession } from '@/auth/session'
 
@@ -66,6 +72,13 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
       { path: '/candidates', name: 'candidates', component: Candidates, meta: { navId: 'candidates' } },
       { path: '/interviews', name: 'interviews', component: Interviews, meta: { navId: 'interviews' } },
       { path: '/onboarding', name: 'onboarding', component: Onboarding, meta: { navId: 'onboarding' } },
+      // Phase 6: people records and money. Owners and managers only (the worker keeps Advances: their own requests).
+      { path: '/employees', name: 'employees', component: Employees, meta: { navId: 'employees' } },
+      { path: '/exits', name: 'exits', component: Exits, meta: { navId: 'exits' } },
+      { path: '/loans', name: 'loans', component: Loans, meta: { navId: 'loans' } },
+      { path: '/piece-rates', name: 'piece-rates', component: PieceRates, meta: { navId: 'piece-rates' } },
+      { path: '/policy', name: 'policy', component: Policy, meta: { navId: 'policy' } },
+      { path: '/policy-log', name: 'policy-log', component: PolicyLog, meta: { navId: 'policy-log' } },
       // Everything not built yet keeps the "Not built yet" stub.
       { path: '/:id', name: 'screen', component: Stub },
     ],

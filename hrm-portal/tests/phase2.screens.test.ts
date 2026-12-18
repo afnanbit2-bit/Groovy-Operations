@@ -160,7 +160,7 @@ describe('Attendance requests and advances', () => {
     expect(w.map((c) => c.collection)).toEqual(['attendance_corrections', 'attendance_requests'])
     expect(w[1].data).toMatchObject({ status: 'approved' })
   })
-  it('worker can send an advance request (pending, own id) with the flag on; owners get the Phase 6 note, no writes', async () => {
+  it('worker can send an advance request (pending, own id) with the flag on; owners get the approvals screen, no writes on load', async () => {
     const f = devFixtureAdapter()
     await boot({ role: 'worker', path: '/advances', adapter: f })
     await setv('#adv-amt', '5000')
@@ -169,7 +169,7 @@ describe('Attendance requests and advances', () => {
     expect(W(f)[0].data).toMatchObject({ employeeId: 'EMP-0042', status: 'pending', amount: 5000, requestedBy: 'dev-worker' })
     const g = devFixtureAdapter()
     await boot({ role: 'owner', path: '/advances', adapter: g })
-    expect(q('[data-testid=needs-rules]')!.textContent).toContain('Phase 6')
+    expect(q('[data-testid=advances-staff]')).not.toBeNull()
     expect(W(g)).toEqual([])
   })
   it('real build: attendance and advances do not even query a collection with no published rules', async () => {
