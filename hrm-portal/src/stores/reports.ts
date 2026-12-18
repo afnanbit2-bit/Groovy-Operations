@@ -10,6 +10,8 @@ import { useSession } from '@/auth/session'
 import { useAttendanceStore } from './attendance'
 import * as S from '@/logic/shifts'
 import * as R from '@/logic/reports'
+import { mergeDepts } from '@/logic/departments'
+import { useDepartmentsStore } from './departments'
 
 interface Prefs { fav: Record<string, 1>; rec: string[]; last: Record<string, number>; vw: Record<string, Array<{ label: string; f: Partial<R.Filters> }>> }
 const EMPTY = (): Prefs => ({ fav: {}, rec: [], last: {}, vw: {} })
@@ -17,6 +19,7 @@ export interface Run { def: R.ReportDef; range: R.RangeSpec; cur: R.Row[]; prev:
 
 export const useReportsStore = defineStore('reports', () => {
   const att = useAttendanceStore()
+  const deptStore = useDepartmentsStore()
   const store = useStore()
   const session = useSession()
   const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
@@ -40,12 +43,13 @@ export const useReportsStore = defineStore('reports', () => {
   const role = computed(() => session.role.value)
   const list = computed(() => R.reportsFor(role.value))
   const people = computed(() => R.peopleOf(att.people))
-  const departments = computed(() => R.deptList(people.value.map((p) => ({ dept: p.dept }) as R.Row)))
+  const departments = computed(() => mergeDepts(R.deptList(people.value.map((p) => ({ dept: p.dept }) as R.Row)), deptStore.extras))
 
   async function init() {
     if (status.value === 'ready' || status.value === 'loading') return
     status.value = 'loading'
     loadPrefs()
+    void deptStore.load()
     await att.loadBase()
     status.value = att.baseStatus === 'denied' ? 'denied' : att.baseStatus === 'ready' ? 'ready' : 'error'
   }

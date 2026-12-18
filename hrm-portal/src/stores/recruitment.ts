@@ -13,6 +13,8 @@ import { todayKarachi } from '@/logic/leave'
 import * as R from '@/logic/recruitment'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
+import { mergeDepts } from '@/logic/departments'
+import { useDepartmentsStore } from './departments'
 
 const fail = (message: string): Done => ({ ok: false, message })
 export const WRITE_OFF = 'Saving here is switched off until the switch is turned on (VITE_RECRUITMENT_WRITE) and the recruitment rules are published. Nothing was changed.'
@@ -36,6 +38,7 @@ const asDoc = <T>(doctype: string, r: Row): T => {
 export const useRecruitmentStore = defineStore('recruitment', () => {
   const store = useStore()
   const session = useSession()
+  const deptStore = useDepartmentsStore()
   const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
   const openings = ref<R.OpeningDoc[]>([])
   const cands = ref<R.CandidateDoc[]>([])
@@ -49,7 +52,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
   const writeOn = computed(() => featureOn('recruitmentWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
   const today = computed(() => todayKarachi())
   const templateItems = computed<R.TemplateItem[]>(() => (template.value ? template.value.items : R.DEFAULT_TEMPLATE))
-  const departments = computed(() => [...new Set([...Object.keys(R.DEPT_SHIFT), ...people.value.map((p) => p.department).filter(Boolean)])].sort((a, b) => a.localeCompare(b)))
+  const departments = computed(() => mergeDepts(Object.keys(R.DEPT_SHIFT), people.value.map((p) => p.department), deptStore.extras))
   /** People of grade P3 and above: who can interview, review applications and be a manager to report to. */
   const seniors = computed(() => R.interviewerNames(people.value.map((p) => ({ name: p.name, grade: p.grade, status: p.status }))))
   const openingOf = (id: string) => openings.value.find((o) => o._id === id)
@@ -82,6 +85,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
       status.value = isDenied(e) ? 'denied' : 'error'
       return
     }
+    void deptStore.load()
     // The employee list only feeds pickers (departments, interviewers, who to start onboarding for); a refusal leaves the pickers plain.
     try {
       const emps = await s.list<Row>('Employee Staff')

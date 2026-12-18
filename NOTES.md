@@ -454,3 +454,9 @@
 - Decisions: `at` ms + pdrAtOk (no serverTimestamp in bootstrap); count badges from one threads read; chat listener only while sheet open; role stub pdv2chRole until Phase 6.
 - Gotcha: fake test DOM has no element.querySelector (badge em kept as b._pdv2chEm); overview/restock read-count tests need the fab to load counts too.
 - Owner: republish firestore.rules. Next: replace pdv2chRole by pdv2rl* after Phase 6 (partner role 'partner' already derived in rules).
+
+## HRM portal: Create new department (18 Dec 2026)
+- Post a job, Department dropdown: last item "+ Create new department" (owners only, same gate as canPost); inline add box from approved mock.
+- Shared list stored in settings/hrm_departments { names, updatedBy, updatedAt }: live rules settings write = isOwner, no shape check, so NO rules change.
+- Files: hrm-portal/src/logic/departments.ts, src/stores/departments.ts, registry 'Department List', gate `settings`, PostJob.vue, phase5.css; merged into recruitment/reports/announcements stores and Employees.vue.
+- Gotcha: portal build output /hrm/ is gitignored; no sw.js bump needed.
