@@ -53,7 +53,8 @@ function splice(base,snippets){
   const BASE=fs.readFileSync(process.env.RULES_FILE||path.join(REPO,'firestore.rules'),'utf8');
   const KIOSK=fs.readFileSync(path.join(REPO,'hrm-portal/rules/kiosk_requests.rules.txt'),'utf8');
   const ANN=fs.readFileSync(path.join(REPO,'hrm-portal/rules/announcements.rules.txt'),'utf8');
-  const env=await initializeTestEnvironment({projectId:process.env.EMU_PROJECT||'demo-portal',firestore:Object.assign({rules:splice(BASE,[KIOSK,ANN])},hostOpt())});
+  const RECRUIT=fs.readFileSync(path.join(REPO,'hrm-portal/rules/recruitment.rules.txt'),'utf8');
+  const env=await initializeTestEnvironment({projectId:process.env.EMU_PROJECT||'demo-portal',firestore:Object.assign({rules:splice(BASE,[KIOSK,ANN,RECRUIT])},hostOpt())});
   const as=w=>w==='anon'?env.unauthenticatedContext().firestore():env.authenticatedContext(w.uid,Object.assign({email:w.email},w.claims)).firestore();
   const seed=(p,data)=>env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),...p.split('/')),data);});
   const reset=()=>env.clearFirestore();
@@ -260,6 +261,315 @@ function splice(base,snippets){
   await t('reads: QA never writes a marker',async()=>{
     await reset();
     await assertFails(rdPut(QA,RD(QA),rid(QA)));
+  });
+
+
+  // =================================================================== Phase 5: recruitment
+  await t('recruitment status quo: the real firestore.rules (no proposal) has no rule for the four collections: even the owner is refused',async()=>{
+    const e2=await initializeTestEnvironment({projectId:'demo-portal-base5',firestore:Object.assign({rules:BASE},hostOpt())});
+    const db=e2.authenticatedContext(AFNAN.uid,{email:AFNAN.email}).firestore();
+    for(const c of ['job_openings','job_applicants','interviews','onboarding_tasks'])await assertFails(getDoc(doc(db,c,'x')));
+    await e2.cleanup();
+  });
+  const OWNERS=[[AFNAN,'owner afnan'],[AMMAR,'owner ammar']];
+  const MANAGERS=[[MGR_P4,'manager mustafa'],[MGR_NOCLAIM,'manager arfat (no claims needed)']];
+  const OUTSIDERS=[[WORKER,'worker'],[OTHER,'another worker'],[UNAPPROVED,'unapproved sign-in (no claims)'],['anon','anonymous']];
+  const put=(w,p,data)=>setDoc(doc(as(w),...p.split('/')),data);
+  const rd=(w,p)=>getDoc(doc(as(w),...p.split('/')));
+  const by=w=>w==='anon'?{}:{createdBy:w.u};
+
+  // ---- job_openings
+  const OPEN=(o)=>Object.assign({ref:'OP-001',title:'Packer',dept:'Fulfilment',desig:'Packer',reportsTo:'',location:'Karachi factory',employmentType:'Full time',workplaceType:'On site',vacancies:3,shift:'',startDate:'',closeDate:'',urgent:false,description:'Pack and label parcels.',responsibilities:['Pack'],education:'Matric',expMin:0,expMax:2,mustSkills:[],niceSkills:[],languages:['Urdu'],machines:[],physical:'',docsNeeded:['CNIC copy'],questions:[{t:'Can you join in 15 days?',type:'yn',must:false}],salaryMin:28000,salaryMax:32000,payType:'Fixed salary',overtime:false,benefits:[],probationMonths:3,sources:['Walk-in'],reviewer:'',rounds:['HR screen'],autoReject:false,status:'Open',posted:'2026-12-18',createdBy:'afnan',createdByName:'Afnan',createdAt:1000,updatedAt:1000,rev:1},o||{});
+  const NEXT=(o,patch)=>Object.assign({},o,{rev:o.rev+1,updatedAt:2000},patch||{});
+  for(const [w,label] of OWNERS){
+    await t('openings: '+label+' can publish an opening and a draft, read them and list the collection',async()=>{
+      await reset();
+      await assertSucceeds(put(w,'job_openings/o1',OPEN(by(w))));
+      await assertSucceeds(put(w,'job_openings/o2',OPEN(Object.assign(by(w),{status:'Draft',posted:'',dept:'',salaryMin:0,salaryMax:0,ref:'OP-002'}))));
+      await assertSucceeds(rd(w,'job_openings/o1'));
+      await assertSucceeds(getDocs(collection(as(w),'job_openings')));
+    });
+  }
+  for(const [w,label] of MANAGERS){
+    await t('openings: '+label+' reads and lists but cannot create, change or close',async()=>{
+      await reset();await seed('job_openings/o1',OPEN());
+      await assertSucceeds(rd(w,'job_openings/o1'));
+      await assertSucceeds(getDocs(collection(as(w),'job_openings')));
+      await assertFails(put(w,'job_openings/o2',OPEN(Object.assign(by(w),{ref:'OP-002'}))));
+      await assertFails(put(w,'job_openings/o1',NEXT(OPEN(),{status:'On hold'})));
+    });
+  }
+  for(const [w,label] of OUTSIDERS){
+    await t('openings: '+label+' can neither read, list nor create',async()=>{
+      await reset();await seed('job_openings/o1',OPEN());
+      await assertFails(rd(w,'job_openings/o1'));
+      await assertFails(getDocs(collection(as(w),'job_openings')));
+      await assertFails(put(w,'job_openings/o2',OPEN(Object.assign(by(w),{ref:'OP-002'}))));
+    });
+  }
+  await t('openings: QA may read but never write',async()=>{
+    await reset();await seed('job_openings/o1',OPEN());
+    await assertSucceeds(rd(QA,'job_openings/o1'));
+    await assertFails(put(QA,'job_openings/o2',OPEN(Object.assign(by(QA),{ref:'OP-002'}))));
+  });
+  const badOpen=[['an extra key',{note:'x'}],['a missing key (no salaryMax)',{salaryMax:undefined}],['rev 2',{rev:2}],['status On hold at creation',{status:'On hold'}],['status Closed at creation',{status:'Closed'}],
+    ['createdBy is somebody else',{createdBy:'ammar'}],['salary max below min',{salaryMin:50000,salaryMax:40000}],['published with no salary',{salaryMin:0,salaryMax:0}],['published with no department',{dept:''}],
+    ['published with no posted date',{posted:''}],['0 vacancies',{vacancies:0}],['workplace Remote',{workplaceType:'Remote'}],['unknown location',{location:'Moon'}],['unknown pay type',{payType:'Barter'}],
+    ['a grade band field',{gradeBand:'P2'}],['title empty',{title:''}],['title over 120 characters',{title:'x'.repeat(121)}],['vacancies as text',{vacancies:'3'}],['6 screening questions',{questions:[1,2,3,4,5,6]}],
+    ['9 responsibilities',{responsibilities:['1','2','3','4','5','6','7','8','9']}],['probation 4 months',{probationMonths:4}],['max experience below min',{expMin:3,expMax:1}],['unknown education',{education:'PhD'}],['posted date in the wrong shape',{posted:'18/12/2026'}]];
+  for(const [name,patch] of badOpen){
+    await t('openings: owner create refused when '+name,async()=>{
+      await reset();
+      const doc=OPEN(Object.assign({createdBy:'afnan'},patch));
+      for(const k of Object.keys(doc)) if(doc[k]===undefined) delete doc[k];
+      await assertFails(put(AFNAN,'job_openings/o1',doc));
+    });
+  }
+  await t('openings: a draft needs a title only; a draft may have no salary and no department',async()=>{
+    await reset();
+    await assertSucceeds(put(AFNAN,'job_openings/o1',OPEN({status:'Draft',posted:'',dept:'',salaryMin:0,salaryMax:0,title:'Night Guard'})));
+  });
+  const MOVES=[['Draft','Open',true],['Open','On hold',true],['Open','Closed',true],['On hold','Open',true],['On hold','Closed',true],['Closed','Open',true],
+    ['Open','Draft',false],['Closed','On hold',false],['On hold','Draft',false],['Closed','Draft',false],['Draft','Closed',false],['Draft','On hold',false]];
+  for(const [from,to,ok] of MOVES){
+    await t('openings: owner moves '+from+' to '+to+(ok?' (allowed)':' (refused)'),async()=>{
+      await reset();
+      const base=OPEN(from==='Draft'?{status:'Draft',posted:''}:{status:from});
+      await seed('job_openings/o1',base);
+      const n=NEXT(base,{status:to,posted:to==='Open'||from!=='Draft'?'2026-12-18':''});
+      await (ok?assertSucceeds:assertFails)(put(AFNAN,'job_openings/o1',n));
+    });
+  }
+  await t('openings: a draft can be edited and published in one save (same document, rev + 1)',async()=>{
+    await reset();
+    const d=OPEN({status:'Draft',posted:'',salaryMin:0,salaryMax:0});await seed('job_openings/o1',d);
+    await assertSucceeds(put(AFNAN,'job_openings/o1',NEXT(d,{status:'Open',posted:'2026-12-18',salaryMin:30000,salaryMax:35000,title:'Packer, night shift'})));
+  });
+  await t('openings: a published opening cannot have its content edited, only its status',async()=>{
+    await reset();await seed('job_openings/o1',OPEN());
+    await assertFails(put(AFNAN,'job_openings/o1',NEXT(OPEN(),{status:'On hold',title:'Something else'})));
+    await assertFails(put(AFNAN,'job_openings/o1',NEXT(OPEN(),{status:'On hold',salaryMax:99000})));
+  });
+  await t('openings: ref, createdBy and createdAt never change; rev must go up by exactly one',async()=>{
+    await reset();const d=OPEN({status:'Draft',posted:''});await seed('job_openings/o1',d);
+    await assertFails(put(AFNAN,'job_openings/o1',NEXT(d,{ref:'OP-999'})));
+    await assertFails(put(AFNAN,'job_openings/o1',NEXT(d,{createdBy:'ammar'})));
+    await assertFails(put(AFNAN,'job_openings/o1',NEXT(d,{createdAt:5})));
+    await assertFails(put(AFNAN,'job_openings/o1',Object.assign({},d,{rev:1,updatedAt:2000})));
+    await assertFails(put(AFNAN,'job_openings/o1',Object.assign({},d,{rev:3,updatedAt:2000})));
+    await assertSucceeds(put(AFNAN,'job_openings/o1',NEXT(d,{title:'Packer, evening'})));
+  });
+  await t('openings: nobody deletes one, owners included',async()=>{
+    await reset();await seed('job_openings/o1',OPEN());
+    for(const w of [AFNAN,AMMAR,MGR_P4])await assertFails(deleteDoc(doc(as(w),'job_openings','o1')));
+  });
+
+  // ---- job_applicants
+  const CAND=(o)=>Object.assign({ref:'CA-001',fullName:'Hassan Raza',opening:'o1',stage:'Applied',stageAt:1000,source:'Walk-in',phone:'0312-4455012',cnicLast6:'482913',expectedSalary:38000,applied:'2026-12-18',docs:['CNIC copy'],notes:[{at:1000,by:'afnan',text:'Added to the candidate book.'}],createdBy:'afnan',createdAt:1000,updatedAt:1000,rev:1},o||{});
+  const seedOpen=async(st)=>seed('job_openings/o1',OPEN(st?{status:st}:{}));
+  for(const [w,label] of OWNERS.concat(MANAGERS)){
+    await t('candidates: '+label+' can add one (for an open opening), read and list',async()=>{
+      await reset();await seedOpen();
+      await assertSucceeds(put(w,'job_applicants/c1',CAND(by(w))));
+      await assertSucceeds(rd(w,'job_applicants/c1'));
+      await assertSucceeds(getDocs(collection(as(w),'job_applicants')));
+    });
+  }
+  for(const [w,label] of OUTSIDERS){
+    await t('candidates: '+label+' cannot read, list or add (personal data stays with owners and managers)',async()=>{
+      await reset();await seedOpen();await seed('job_applicants/c1',CAND());
+      await assertFails(rd(w,'job_applicants/c1'));
+      await assertFails(getDocs(collection(as(w),'job_applicants')));
+      await assertFails(put(w,'job_applicants/c2',CAND(Object.assign(by(w),{ref:'CA-002'}))));
+    });
+  }
+  await t('candidates: QA reads, never writes',async()=>{
+    await reset();await seedOpen();await seed('job_applicants/c1',CAND());
+    await assertSucceeds(rd(QA,'job_applicants/c1'));
+    await assertFails(put(QA,'job_applicants/c2',CAND(Object.assign(by(QA),{ref:'CA-002'}))));
+  });
+  const badCand=[['an extra key',{cnic:'3520112345671'}],['a full 13 digit CNIC in cnicLast6',{cnicLast6:'3520112345671'}],['a 5 digit CNIC',{cnicLast6:'12345'}],['CNIC letters',{cnicLast6:'12345a'}],
+    ['a stage other than Applied',{stage:'Hired'}],['rev 2',{rev:2}],['two notes',{notes:[{at:1,by:'a',text:'x'},{at:2,by:'a',text:'y'}]}],['no notes',{notes:[]}],['createdBy is somebody else',{createdBy:'ammar'}],
+    ['an empty name',{fullName:''}],['a name over 80 characters',{fullName:'x'.repeat(81)}],['an unknown source',{source:'Telepathy'}],['negative expected salary',{expectedSalary:-1}],['phone over 20 characters',{phone:'0'.repeat(21)}],
+    ['applied date in the wrong shape',{applied:'today'}],['the opening id empty',{opening:''}]];
+  for(const [name,patch] of badCand){
+    await t('candidates: create refused when '+name,async()=>{
+      await reset();await seedOpen();
+      await assertFails(put(AFNAN,'job_applicants/c1',CAND(Object.assign({createdBy:'afnan'},patch))));
+    });
+  }
+  for(const st of ['On hold','Closed','Draft']){
+    await t('candidates: cannot be added to an opening that is '+st,async()=>{
+      await reset();await seed('job_openings/o1',OPEN({status:st,posted:st==='Draft'?'':'2026-12-18'}));
+      await assertFails(put(AFNAN,'job_applicants/c1',CAND({createdBy:'afnan'})));
+    });
+  }
+  await t('candidates: cannot be added to an opening that does not exist',async()=>{
+    await reset();
+    await assertFails(put(AFNAN,'job_applicants/c1',CAND({createdBy:'afnan'})));
+  });
+  const NOTE2={at:2000,by:'mustafa',text:'Moved from Applied to Screening.'};
+  const CNEXT=(o,patch)=>Object.assign({},o,{rev:o.rev+1,updatedAt:2000},patch||{});
+  for(const [w,label] of OWNERS.concat(MANAGERS)){
+    await t('candidates: '+label+' moves a stage with one note appended, and adds a note on its own',async()=>{
+      await reset();await seedOpen();const c=CAND();await seed('job_applicants/c1',c);
+      await assertSucceeds(put(w,'job_applicants/c1',CNEXT(c,{stage:'Screening',stageAt:2000,notes:c.notes.concat([NOTE2])})));
+      const c2=CNEXT(c,{stage:'Screening',stageAt:2000,notes:c.notes.concat([NOTE2])});
+      await assertSucceeds(put(w,'job_applicants/c1',CNEXT(c2,{notes:c2.notes.concat([{at:3000,by:'x',text:'Called, will come Monday.'}])})));
+    });
+  }
+  await t('candidates: a worker cannot change one',async()=>{
+    await reset();await seedOpen();const c=CAND();await seed('job_applicants/c1',c);
+    await assertFails(put(WORKER,'job_applicants/c1',CNEXT(c,{stage:'Hired',stageAt:2000,notes:c.notes.concat([NOTE2])})));
+  });
+  const badCandUpd=[['an old note is rewritten',(c)=>({notes:[{at:1000,by:'afnan',text:'Changed'},NOTE2]})],['old notes are removed',(c)=>({notes:[NOTE2]})],['the name changes',(c)=>({fullName:'Someone Else'})],
+    ['the phone changes',(c)=>({phone:'0300-0000000'})],['the CNIC changes',(c)=>({cnicLast6:'111111'})],['the opening changes',(c)=>({opening:'o2'})],['the ref changes',(c)=>({ref:'CA-999'})],
+    ['an unknown stage',(c)=>({stage:'Maybe',notes:c.notes.concat([NOTE2])})],['three notes at once',(c)=>({notes:c.notes.concat([NOTE2,NOTE2,NOTE2])})],['createdBy changes',(c)=>({createdBy:'ammar'})],['expected salary changes',(c)=>({expectedSalary:99999})]];
+  for(const [name,fn] of badCandUpd){
+    await t('candidates: update refused when '+name,async()=>{
+      await reset();await seedOpen();const c=CAND();await seed('job_applicants/c1',c);
+      await assertFails(put(AFNAN,'job_applicants/c1',CNEXT(c,fn(c))));
+    });
+  }
+  await t('candidates: rev must go up by exactly one (a stale screen is refused)',async()=>{
+    await reset();await seedOpen();const c=CAND();await seed('job_applicants/c1',c);
+    const m={stage:'Screening',stageAt:2000,notes:c.notes.concat([NOTE2])};
+    await assertFails(put(AFNAN,'job_applicants/c1',Object.assign({},c,m,{updatedAt:2000})));
+    await assertFails(put(AFNAN,'job_applicants/c1',Object.assign({},c,m,{updatedAt:2000,rev:3})));
+    await assertSucceeds(put(AFNAN,'job_applicants/c1',CNEXT(c,m)));
+  });
+  await t('candidates: nobody deletes one',async()=>{
+    await reset();await seedOpen();await seed('job_applicants/c1',CAND());
+    for(const w of [AFNAN,AMMAR,MGR_P4])await assertFails(deleteDoc(doc(as(w),'job_applicants','c1')));
+  });
+
+  // ---- interviews
+  const IV=(o)=>Object.assign({ref:'IV-001',applicant:'c1',opening:'o1',round:'Round 1',interviewer:'Hira Siddiqui',mode:'In person',date:'2026-12-19',time:'11:00',status:'Scheduled',rating:0,recommendation:'',feedback:'',createdBy:'afnan',createdAt:1000,doneAt:0,rev:1},o||{});
+  for(const [w,label] of OWNERS.concat(MANAGERS)){
+    await t('interviews: '+label+' books one, reads and lists',async()=>{
+      await reset();
+      await assertSucceeds(put(w,'interviews/i1',IV(by(w))));
+      await assertSucceeds(rd(w,'interviews/i1'));
+      await assertSucceeds(getDocs(collection(as(w),'interviews')));
+    });
+  }
+  for(const [w,label] of OUTSIDERS){
+    await t('interviews: '+label+' cannot read, list or book',async()=>{
+      await reset();await seed('interviews/i1',IV());
+      await assertFails(rd(w,'interviews/i1'));
+      await assertFails(getDocs(collection(as(w),'interviews')));
+      await assertFails(put(w,'interviews/i2',IV(Object.assign(by(w),{ref:'IV-002'}))));
+    });
+  }
+  await t('interviews: QA reads, never writes',async()=>{
+    await reset();await seed('interviews/i1',IV());
+    await assertSucceeds(rd(QA,'interviews/i1'));
+    await assertFails(put(QA,'interviews/i2',IV(Object.assign(by(QA),{ref:'IV-002'}))));
+  });
+  const badIv=[['an extra key',{score:9}],['already Done',{status:'Done',rating:4,recommendation:'Hire',doneAt:5}],['a rating at booking',{rating:3}],['feedback at booking',{feedback:'good'}],['rev 2',{rev:2}],
+    ['an unknown round',{round:'Round 9'}],['an unknown mode',{mode:'Video'}],['no interviewer',{interviewer:''}],['a date in the wrong shape',{date:'19/12/2026'}],['a time in the wrong shape',{time:'3pm'}],['createdBy is somebody else',{createdBy:'ammar'}]];
+  for(const [name,patch] of badIv){
+    await t('interviews: booking refused when '+name,async()=>{
+      await reset();
+      await assertFails(put(AFNAN,'interviews/i1',IV(Object.assign({createdBy:'afnan'},patch))));
+    });
+  }
+  const DONE=(o)=>Object.assign({},o,{rev:o.rev+1,status:'Done',rating:4,recommendation:'Hire',feedback:'Calm and quick.',doneAt:2000});
+  for(const [w,label] of OWNERS.concat(MANAGERS)){
+    await t('interviews: '+label+' saves feedback (Scheduled to Done) and may update it later',async()=>{
+      await reset();const i=IV();await seed('interviews/i1',i);
+      await assertSucceeds(put(w,'interviews/i1',DONE(i)));
+      const d=DONE(i);
+      await assertSucceeds(put(w,'interviews/i1',Object.assign({},d,{rev:d.rev+1,rating:5,feedback:'Even better.'})));
+    });
+  }
+  const badFb=[['no rating',{rating:0}],['rating 6',{rating:6}],['no recommendation',{recommendation:''}],['an unknown recommendation',{recommendation:'Maybe'}],['the date changes',{date:'2026-12-25'}],['the interviewer changes',{interviewer:'Someone Else'}],
+    ['the candidate changes',{applicant:'c2'}],['feedback over 1000 characters',{feedback:'x'.repeat(1001)}],['still Scheduled',{status:'Scheduled'}]];
+  for(const [name,patch] of badFb){
+    await t('interviews: feedback refused when '+name,async()=>{
+      await reset();const i=IV();await seed('interviews/i1',i);
+      await assertFails(put(AFNAN,'interviews/i1',Object.assign(DONE(i),patch)));
+    });
+  }
+  await t('interviews: doneAt is kept when feedback is updated, and rev goes up by exactly one',async()=>{
+    await reset();const i=IV();await seed('interviews/i1',i);const d=DONE(i);await seed('interviews/i1',d);
+    await assertFails(put(AFNAN,'interviews/i1',Object.assign({},d,{rev:d.rev+1,doneAt:9999})));
+    await assertFails(put(AFNAN,'interviews/i1',Object.assign({},d,{rating:5})));
+    await assertFails(put(AFNAN,'interviews/i1',Object.assign({},d,{rev:d.rev+2,rating:5})));
+  });
+  await t('interviews: a worker cannot give feedback; nobody deletes one',async()=>{
+    await reset();const i=IV();await seed('interviews/i1',i);
+    await assertFails(put(WORKER,'interviews/i1',DONE(i)));
+    for(const w of [AFNAN,AMMAR,MGR_P4])await assertFails(deleteDoc(doc(as(w),'interviews','i1')));
+  });
+
+  // ---- onboarding_tasks
+  const ITEMS=(n)=>Array.from({length:n||13},(_,i)=>({label:'Step '+(i+1),owner:'HR',done:false,doneAt:0,doneBy:''}));
+  const HIRE=(o)=>Object.assign({kind:'hire',employee:'e1',employeeName:'Danish Raza',designation:'Packer',joined:'2026-12-21',items:ITEMS(),startedBy:'afnan',startedAt:1000,updatedAt:1000,rev:1},o||{});
+  const TPL=(o)=>Object.assign({kind:'template',items:ITEMS().map(x=>({label:x.label,owner:x.owner})),updatedBy:'afnan',updatedAt:1000,rev:1},o||{});
+  for(const [w,label] of OWNERS.concat(MANAGERS)){
+    await t('onboarding: '+label+' starts a checklist for a person, reads and lists',async()=>{
+      await reset();
+      await assertSucceeds(put(w,'onboarding_tasks/e1',HIRE({startedBy:w.u})));
+      await assertSucceeds(rd(w,'onboarding_tasks/e1'));
+      await assertSucceeds(getDocs(collection(as(w),'onboarding_tasks')));
+    });
+  }
+  for(const [w,label] of OUTSIDERS){
+    await t('onboarding: '+label+' cannot read, list or start one',async()=>{
+      await reset();await seed('onboarding_tasks/e1',HIRE());
+      await assertFails(rd(w,'onboarding_tasks/e1'));
+      await assertFails(getDocs(collection(as(w),'onboarding_tasks')));
+      await assertFails(put(w,'onboarding_tasks/e2',HIRE({employee:'e2',startedBy:w==='anon'?'':w.u})));
+    });
+  }
+  await t('onboarding: QA reads, never writes',async()=>{
+    await reset();await seed('onboarding_tasks/e1',HIRE());
+    await assertSucceeds(rd(QA,'onboarding_tasks/e1'));
+    await assertFails(put(QA,'onboarding_tasks/e2',HIRE({employee:'e2',startedBy:'claude'})));
+  });
+  const badHire=[['the employee field is not the document id',{employee:'e9'}],['an extra key',{salary:1}],['kind is template',{kind:'template'}],['no steps',{items:[]}],['41 steps',{items:ITEMS(41)}],['rev 2',{rev:2}],
+    ['startedBy is somebody else',{startedBy:'ammar'}],['no name',{employeeName:''}]];
+  for(const [name,patch] of badHire){
+    await t('onboarding: start refused when '+name,async()=>{
+      await reset();
+      await assertFails(put(AFNAN,'onboarding_tasks/e1',HIRE(Object.assign({startedBy:'afnan'},patch))));
+    });
+  }
+  const TICK=(h,i)=>Object.assign({},h,{rev:h.rev+1,updatedAt:2000,items:h.items.map((x,j)=>j===i?Object.assign({},x,{done:true,doneAt:2000,doneBy:'mustafa'}):x)});
+  for(const [w,label] of OWNERS.concat(MANAGERS)){
+    await t('onboarding: '+label+' ticks a step',async()=>{
+      await reset();const h=HIRE();await seed('onboarding_tasks/e1',h);
+      await assertSucceeds(put(w,'onboarding_tasks/e1',TICK(h,8)));
+    });
+  }
+  await t('onboarding: a worker cannot tick, even their own checklist',async()=>{
+    await reset();const h=HIRE({employee:'e1'});await seed('onboarding_tasks/e1',h);await seed('employees/e1',{name:'Danish Raza',username:WORKER.u});
+    await assertFails(put(WORKER,'onboarding_tasks/e1',TICK(h,10)));
+  });
+  await t('onboarding: a tick cannot add or drop steps, rename the person, or skip the rev',async()=>{
+    await reset();const h=HIRE();await seed('onboarding_tasks/e1',h);
+    await assertFails(put(AFNAN,'onboarding_tasks/e1',Object.assign(TICK(h,0),{items:TICK(h,0).items.concat([{label:'Extra',owner:'HR',done:false,doneAt:0,doneBy:''}])})));
+    await assertFails(put(AFNAN,'onboarding_tasks/e1',Object.assign(TICK(h,0),{items:TICK(h,0).items.slice(1)})));
+    await assertFails(put(AFNAN,'onboarding_tasks/e1',Object.assign(TICK(h,0),{employeeName:'Somebody Else'})));
+    await assertFails(put(AFNAN,'onboarding_tasks/e1',Object.assign({},TICK(h,0),{rev:1})));
+    await assertFails(put(AFNAN,'onboarding_tasks/e1',Object.assign({},TICK(h,0),{rev:3})));
+  });
+  await t('onboarding template: owners create and change it; a manager reads it but cannot write it',async()=>{
+    await reset();
+    await assertFails(put(MGR_P4,'onboarding_tasks/template',TPL({updatedBy:'mustafa'})));
+    await assertSucceeds(put(AFNAN,'onboarding_tasks/template',TPL()));
+    await assertSucceeds(rd(MGR_P4,'onboarding_tasks/template'));
+    const t1=TPL();
+    await assertSucceeds(put(AMMAR,'onboarding_tasks/template',Object.assign({},t1,{rev:2,items:t1.items.concat([{label:'Tea with the team',owner:'HR'}])})));
+    await assertFails(put(MGR_P4,'onboarding_tasks/template',Object.assign({},t1,{rev:3})));
+    await assertFails(put(AFNAN,'onboarding_tasks/template',Object.assign({},t1,{rev:2})));
+    await assertFails(put(AFNAN,'onboarding_tasks/template',TPL({items:[]})));
+    await assertFails(put(AFNAN,'onboarding_tasks/template',TPL({kind:'hire'})));
+  });
+  await t('onboarding: nobody deletes a checklist or the template',async()=>{
+    await reset();await seed('onboarding_tasks/e1',HIRE());await seed('onboarding_tasks/template',TPL());
+    for(const w of [AFNAN,AMMAR,MGR_P4])for(const id of ['e1','template'])await assertFails(deleteDoc(doc(as(w),'onboarding_tasks',id)));
   });
 
   console.log('\n'+pass+' passed, '+fail+' failed');
