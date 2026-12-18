@@ -75,7 +75,7 @@ async function _qcMint(fn){
 }
 function _qcFailToast(e){
   if(e&&e.qcRefuse){showToast(e.message,true);if(typeof qclConflict==='function')qclConflict(e);return;}   // QC M1: the refusal (live figure, who saved last) also stays on the screen
-  if(e&&e.code==='permission-denied'){showToast('Not allowed: your account cannot save this. Nothing was saved.',true);return;}
+  if(e&&e.code==='permission-denied'){showToast('Not allowed: your account cannot save this. Nothing was saved. If you are allowed to, check that this phone\'s clock is right (more than 5 minutes off is refused).',true);return;}
   showToast('Error: '+(e&&e.message||e),true);
 }
 // The live PO inside a transaction (never the page copy).
@@ -640,19 +640,32 @@ window.qcRecord=async function(fbKey){
     // QC M0: the live PO is read INSIDE the transaction and the pieces still waiting for QC are counted from it. Two people saving
     // on one PO both succeed (each appends to what is there NOW); a real over-count is refused with the live figure.
     const poRef=doc(db,'pos',fbKey),now=Date.now(),ts=new Date(now).toISOString();
-    const dispId='QCD-'+now+'-'+_qcRand4();
-    let merged=null;
+    const rnd=_qcRand4(),dispId='QCD-'+now+'-'+rnd;
+    // QC M3: a flow:2 PO also gets ONE entry document (js/qc-write.js) in this same transaction; its id is fixed here, so a retry finds it
+    const entryId=typeof qcwEntryId==='function'?qcwEntryId(fbKey,'disp',now,rnd):null;
+    let merged=null,already=false,entryCount=null;
     await _qcTx(async tx=>{
-      merged=null;
+      merged=null;already=false;entryCount=null;
       const live=await _qcLivePo(tx,poRef,po.id);
+      const eref=entryId&&qcwLogs(live,session.u)?doc(db,'po_qc_entries',entryId):null;
+      if(eref){const ex=await tx.get(eref);if(ex&&typeof ex.exists==='function'&&ex.exists()){already=true;return;}}
       const pend=qcPendingBySize(live)[size]||0;
       if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
       const stamp=_qcRowStamp(live,now);
       const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:session.name},stamp));
       merged=(Array.isArray(live.qcDispositions)?live.qcDispositions:[]).concat(newEntries);
-      tx.update(poRef,{qcDispositions:merged});
+      const patch={qcDispositions:merged};
+      if(eref){
+        const buckets={};entries.forEach(e=>{buckets[e.kind]=e.qty;});
+        const eb=qcwBuild(fbKey,live,{u:session.u,name:session.name,now},{type:'disp',id:entryId,size,buckets,total:sum});
+        if(eb.error)throw _qcRefusal(eb.error);
+        entryCount=qcwNextCount(live);patch.qcEntryCount=entryCount;
+        tx.set(eref,eb.data);
+      }
+      tx.update(poRef,patch);
     });
-    _qcPatchPo(fbKey,{qcDispositions:merged});
+    if(already){showToast('Already saved: this disposition was recorded.');{const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}return;}
+    _qcPatchPo(fbKey,entryCount===null?{qcDispositions:merged}:{qcDispositions:merged,qcEntryCount:entryCount});
     await logActivity('QC disposition',`${po.id} ${size} — ${entries.map(e=>e.kind+'×'+e.qty).join(', ')} by ${session.name}`).catch(()=>{});
     showToast(`Disposition recorded ✓ — ${sum} pcs`);
     {const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}
@@ -667,7 +680,9 @@ const _QC_RW_BUCKETS=['rafu','washing','alteration'];
 function _qcReworkGroups(po,size){
   const rows=Array.isArray(po&&po.qcDispositions)?po.qcDispositions:[];
   const groups=[];
-  rows.forEach(e=>{if(e&&e.size===size&&_QC_RW_BUCKETS.indexOf(e.kind)>-1)groups.push({id:e.id,from:e.kind,qty:Number(e.qty)||0,tagged:0,open:0});});
+  rows.forEach(e=>{if(e&&e.size===size&&_QC_RW_BUCKETS.indexOf(e.kind)>-1&&(Number(e.qty)||0)>=0)groups.push({id:e.id,from:e.kind,qty:Number(e.qty)||0,tagged:0,open:0});});
+  // QC M3: a voided disposition appends a NEGATIVE row (src = the row it cancels, js/qc-write.js) that takes its group back to nothing
+  rows.forEach(e=>{if(e&&e.size===size&&_QC_RW_BUCKETS.indexOf(e.kind)>-1&&(Number(e.qty)||0)<0&&typeof e.src==='string'){const g=groups.find(x=>x.id===e.src);if(g)g.qty+=Number(e.qty);}});
   let untagged=0;
   rows.forEach(e=>{
     if(!e||e.size!==size||(e.kind!=='rework_to_barcode'&&e.kind!=='rework_to_bstock'))return;

@@ -395,12 +395,14 @@ function qcdOpenPO(id,opts){
   _qcd.tab='live';_qcd.detail=id;_qcdUi.sheet=null;_qcdUi.dlg=opts&&opts.close&&qcdCan('receive')?{kind:'close',reason:'',cause:'',msg:''}:null;
   _qcdSetHash('#qc/'+id);
   if(typeof qclConflictClear==='function')qclConflictClear();
+  if(typeof qclWantEntries==='function')qclWantEntries(id);   // QC M3: the entry log of this PO (one listener, torn down on Back / leaving)
   qcdPaintTabs();qcdPaintBody();
   return true;
 }
 function qcdBack(){
   _qcd.detail='';_qcdUi.sheet=null;_qcdUi.dlg=null;_qcdSetHash('');
   if(typeof qclConflictClear==='function')qclConflictClear();
+  if(typeof qclStopEntries==='function')qclStopEntries();
   qcdPaintTabs();qcdPaintBody();
 }
 /* ── Phase 3 (16 Dec 2026): the RECEIVING screen and the CLOSE flow (#qc/PO-nnn) ──────────────────────────────────────────────────
@@ -604,6 +606,7 @@ function _qcdPaintDetail(host){
   // right: running total + receipts
   right.appendChild(_qcdTotalCard(d));
   right.appendChild(_qcdLotsCard(d));
+  right.appendChild(_qcdEntriesCard(d));
   wrap.appendChild(left);wrap.appendChild(right);
   host.appendChild(wrap);
   if(_qcdUi.dlg)host.appendChild(_qcdDlgEl(d));
@@ -701,6 +704,51 @@ function _qcdLotsCard(d){
   card.appendChild(_qcdEl('div','qcd-note','A void keeps the lot on file struck through, with who and why.'));
   return card;
 }
+
+/* ── QC M3: the entry log of the PO (po_qc_entries: who did what and when; a "verified stamp" = bound by / uid / time, not a second person) ── */
+function _qcdEntryWhat(e){
+  if(e.type==='receive'){
+    const sz=Object.keys(e.sizes||{}).map(function(k){return k+' '+e.sizes[k];}).join(' · ');
+    return'Received '+_qcdNum(e.total)+' pcs'+(sz?' ('+sz+')':'');
+  }
+  const bk=Object.keys(e.buckets||{}).map(function(k){return k+' '+e.buckets[k];}).join(', ');
+  return'Sorted '+_qcdNum(e.total)+' pcs of '+(e.size||'?')+(bk?' ('+bk+')':'');
+}
+function _qcdCanVoidEntry(e,closed,now){
+  const a=qcdAccess();
+  if(!a||!a.receive||e.status!=='live')return false;
+  if(e.type==='receive'&&closed)return false;   // the lot behind it is void-able only on an open reconciliation
+  if(_qcdIsManager())return true;
+  const win=typeof QCW_VOID_WINDOW_MS==='number'?QCW_VOID_WINDOW_MS:86400000;
+  return e.by===_qcdUser()&&now-(typeof e.at==='number'?e.at:0)<=win;
+}
+function _qcdEntriesCard(d){
+  const card=_qcdEl('div','qcd-card qcd-entries');card.setAttribute('data-qcd-entries',d.po.fbKey||d.po.id||'');
+  card.appendChild(_qcdEl('div','qcd-lab qcd-lh','Entry log (who did what)'));
+  const rows=typeof qclEntriesOf==='function'?qclEntriesOf(d.po.fbKey||d.po.id):null;
+  if(typeof qclEntriesOf!=='function'||!_qcdEntriesListening()){card.appendChild(_qcdEl('div','qcd-note','The entry log needs live updates, which this device does not have right now.'));return card;}
+  if(!rows){card.appendChild(_qcdEl('div','qcd-note','Reading the entry log…'));return card;}
+  if(!rows.length){card.appendChild(_qcdEl('div','qcd-note','No entries yet. Only receipts and dispositions saved after the entry log started appear here.'));return card;}
+  const closed=d.rc.ok&&d.rc.phase==='closed',now=Date.now();
+  const ul=_qcdEl('div','qcd-elist');
+  rows.slice().sort(function(a,b){return(a.at||0)-(b.at||0);}).forEach(function(e){
+    const row=_qcdEl('div','qcd-erow'+(e.status==='void'?' qcd-void':''));row.setAttribute('data-entry',e.id||'');
+    row.appendChild(_qcdEl('span','qcd-etime',_qcdClock(e.at)));
+    row.appendChild(_qcdEl('span','qcd-ewho',e.byName||e.by||''));
+    row.appendChild(_qcdEl('span','qcd-ewhat',_qcdEntryWhat(e)));
+    if(e.status==='void'){
+      row.appendChild(_qcdEl('span','qcd-note','Void by '+(e.voidedBy||'?')+' at '+_qcdClock(e.voidedAt)+': '+(e.voidReason||'')));
+    }else if(_qcdCanVoidEntry(e,closed,now)){
+      const vb=_qcdEl('button','qcd-btn qcd-sm qcd-danger','Void');vb.type='button';
+      vb.addEventListener('click',function(){qcdDlgOpen({kind:'voidEntry',entryId:e.id});});row.appendChild(vb);
+    }
+    ul.appendChild(row);
+  });
+  card.appendChild(ul);
+  card.appendChild(_qcdEl('div','qcd-note','A void keeps the entry on file, struck through, with who and why. Stamp = the signed-in person, their user id and the time; it is not a second person\'s sign-off.'));
+  return card;
+}
+function _qcdEntriesListening(){return typeof qclListenerCount==='function'&&qclListenerCount()>0;}
 
 /* ── the Receive sheet ── */
 function qcdSheetOpen(bundleId){
@@ -892,6 +940,14 @@ function _qcdDlgEl(d){
     dl.appendChild(_qcdEl('p','qcd-note','The lot stays on file, struck through, with who and why.'));
     dl.appendChild(msg);
     acts.appendChild(cancel());acts.appendChild(go('Void receipt',function(b){qcdVoidSave(b);}));dl.appendChild(acts);
+  }else if(D.kind==='voidEntry'){
+    const en=(typeof qclEntriesOf==='function'?qclEntriesOf(id):null)||[],ent=en.filter(function(x){return x.id===D.entryId;})[0];
+    dl.appendChild(_qcdEl('div','qcd-sh-title','Void this entry'));
+    dl.appendChild(_qcdEl('div','qcd-d-sub',ent?_qcdEntryWhat(ent)+' · '+_qcdClock(ent.at)+' · '+(ent.byName||ent.by||''):D.entryId));
+    dl.appendChild(field('Reason (at least 3 characters)','Why is this entry wrong?','reason',true));
+    dl.appendChild(_qcdEl('p','qcd-note',ent&&ent.type==='disp'?'The pieces go back to "waiting for QC". Refused if they were already transferred, boxed or resolved in rework.':'The lot stays on file, struck through, with who and why.'));
+    dl.appendChild(msg);
+    acts.appendChild(cancel());acts.appendChild(go('Void entry',function(b){qcdVoidEntrySave(b);}));dl.appendChild(acts);
   }else{
     dl.appendChild(_qcdEl('div','qcd-sh-title','Reopen '+id));
     dl.appendChild(_qcdEl('p','qcd-note','Only owners can reopen. The PO returns to QC and can be closed again.'));
@@ -961,6 +1017,18 @@ async function qcdVoidSave(btn){
   if(typeof phQcVoidLot!=='function')return{ok:false,code:'missing',error:'The void writer did not load.'};
   const res=await _qcdDlgRun('void',btn,function(){return phQcVoidLot(D.lotId,reason,{expectedRev:d.recon.rev});});
   if(res&&res.ok&&typeof showToast==='function')showToast('Receipt voided.');
+  return res;
+}
+async function qcdVoidEntrySave(btn){
+  const id=_qcd.detail,D=_qcdUi.dlg||{};
+  if(!qcdCan('receive'))return{ok:false,code:'forbidden'};
+  const d=_qcdDetailData(id);
+  if(!d||!d.recon)return{ok:false,code:'unread'};
+  const reason=String(D.reason||'').trim();
+  if(reason.length<3){const m=document.getElementById('qcd-dlg-msg');D.msg='Enter a reason of at least 3 characters.';if(m){m.textContent=D.msg;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid'};}
+  if(typeof qcwVoidEntry!=='function')return{ok:false,code:'missing',error:'The entry void writer did not load.'};
+  const res=await _qcdDlgRun('voidEntry',btn,function(){return qcwVoidEntry(D.entryId,reason,{expectedRev:d.recon.rev});});
+  if(res&&res.ok&&typeof showToast==='function')showToast('Entry voided.');
   return res;
 }
 async function qcdReopenSave(btn){

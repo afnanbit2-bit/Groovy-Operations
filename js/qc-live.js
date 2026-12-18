@@ -28,7 +28,7 @@ const QCL_BACKOFF_MS=Object.freeze([4000,8000,16000,32000,60000]);
 const QCL_COALESCE_MS=60;
 const QCL_PARK_RECHECK_MS=2500;
 
-let _qcl={on:false,subs:{},pos:{},everLive:false,ready:{},gen:0,flushT:0,parkT:0,parked:false,parkWhy:'',conflict:'',seen:{},wired:false,statusEl:null,deliveries:0,lastServerAt:0};
+let _qcl={on:false,subs:{},pos:{},entries:null,everLive:false,ready:{},gen:0,flushT:0,parkT:0,parked:false,parkWhy:'',conflict:'',seen:{},wired:false,statusEl:null,deliveries:0,lastServerAt:0};
 
 function _qclNav(){return typeof navigator!=='undefined'&&navigator?navigator:{};}
 function qclAvailable(){return typeof onSnapshot==='function'&&typeof query==='function'&&typeof collection==='function'&&typeof db!=='undefined';}
@@ -154,6 +154,7 @@ function _qclDetach(id){
 // which sub ids belong to which group
 function _qclIdsOf(group){
   if(group==='pos')return QCL_POS_QUERIES.map(function(q){return q.id;});
+  if(group==='entries')return['entries'];
   return(QCL_GROUPS[group]||[]);
 }
 let _qclReadyW={};
@@ -180,6 +181,13 @@ function _qclHandle(sub,snap,first){
     const ch=typeof snap.docChanges==='function'?snap.docChanges():null;
     if(!first&&ch&&ch.length===0)return false;
     return typeof phLiveApply==='function'?phLiveApply(sub.extra.stage,docs):false;
+  }
+  if(sub.kind==='entries'){
+    // QC M3: the entry log of ONE PO (po_qc_entries, where poId == X order by at), read-only; metadata-only events carry no docChanges
+    const ch=typeof snap.docChanges==='function'?snap.docChanges():null;
+    if(!first&&ch&&ch.length===0)return false;
+    _qcl.entries={poId:sub.extra.poId,rows:docs.map(function(d){return Object.assign({},d.data(),{id:d.id});})};
+    return true;
   }
   if(sub.kind==='bstock'){
     const ch=typeof snap.docChanges==='function'?snap.docChanges():null;
@@ -303,12 +311,27 @@ function qclWant(group){
   qclPaintStatus();
   return _qclGroupReady(group);
 }
+// QC M3: the entry log of one PO (the detail screen). One listener at a time: asking for another PO detaches the first.
+// -> Promise that resolves when its first snapshot landed, or null when live is not available
+function qclWantEntries(poId){
+  if(!/^PO-\d{3,}$/.test(String(poId)))return null;
+  if(!_qcl.on&&!qclStart())return null;
+  const cur=_qcl.subs.entries;
+  if(cur&&cur.extra.poId===poId)return _qclGroupReady('entries');
+  qclStopEntries();
+  _qclAttach('entries',query(collection(db,'po_qc_entries'),where('poId','==',poId),orderBy('at','asc'),limit(500)),'entries',{poId:poId});
+  qclPaintStatus();
+  return _qclGroupReady('entries');
+}
+function qclStopEntries(){_qclDetach('entries');_qcl.entries=null;}
+// the entries held for this PO (oldest first), or null when none are held yet
+function qclEntriesOf(poId){return _qcl.entries&&_qcl.entries.poId===poId?_qcl.entries.rows:null;}
 function qclStop(){
   if(!_qcl.on&&!Object.keys(_qcl.subs).length)return;
   Object.keys(_qcl.subs).forEach(_qclDetach);
   if(_qcl.flushT){clearTimeout(_qcl.flushT);_qcl.flushT=0;}
   if(_qcl.parkT){clearInterval(_qcl.parkT);_qcl.parkT=0;}
-  _qcl.on=false;_qcl.parked=false;_qcl.everLive=false;_qcl.pos={};_qcl.conflict='';_qcl.gen++;_qclReadyW={};
+  _qcl.on=false;_qcl.parked=false;_qcl.everLive=false;_qcl.pos={};_qcl.entries=null;_qcl.conflict='';_qcl.gen++;_qclReadyW={};
   const e=typeof document!=='undefined'&&document.getElementById?document.getElementById('qcd-live'):null;
   if(e)_qclPaintInto(e);
 }

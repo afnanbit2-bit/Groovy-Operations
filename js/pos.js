@@ -921,7 +921,9 @@ const _PO_LINKS=[
   // QC reconciliation (QC2, 15 Oct 2026): the QC record of a PO (po_qc_recon/{PO-nnn}) and the lots QC received (po_qc_lots),
   // both carrying the PO id as poId. A PO with either cannot be deleted (cancel it instead).
   {key:'qcrec', words:['QC reconciliation','QC reconciliations'],               col:'po_qc_recon',      field:'poId'},
-  {key:'qclot', words:['QC lot','QC lots'],                                     col:'po_qc_lots',       field:'poId'}
+  {key:'qclot', words:['QC lot','QC lots'],                                     col:'po_qc_lots',       field:'poId'},
+  // QC M3 (18 Dec 2026): the audit log of QC saves (po_qc_entries, flow:2 POs). A PO with entries cannot be deleted.
+  {key:'qcent', words:['QC entry','QC entries'],                                  col:'po_qc_entries',    field:'poId'}
 ];
 // What the app already holds in memory for each link, as a second witness
 // beside the query. Guarded: embellishments.js / store.js may not be loaded.
