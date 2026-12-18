@@ -13,6 +13,7 @@ import { isDenied } from '@/data/types'
 import { useSession } from '@/auth/session'
 import { featureOn } from '@/config/flags'
 import * as S from '@/logic/shifts'
+import { countFromNote } from '@/logic/overtime'
 import { useAttendanceStore } from './attendance'
 import type { Done } from './leave'
 const fail = (message: string): Done => ({ ok: false, message })
@@ -23,6 +24,7 @@ export const useShiftsStore = defineStore('shifts', () => {
   const att = useAttendanceStore()
   const status = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const policy = computed(() => S.shiftPolicy(att.rawPolicy))
+  const countFrom = computed(() => countFromNote(policy.value, att.rawPolicy))
   const isOwner = computed(() => att.isStaff && S.POLICY_EDITORS.includes(att.actingAs as any))
   const writeOn = computed(() => featureOn('shiftSettingsWrite', { dev: session.isDev.value }))
   const noShift = computed(() => S.unassigned(att.people.filter((p) => p.status !== 'inactive') as any))
@@ -69,5 +71,5 @@ export const useShiftsStore = defineStore('shifts', () => {
     att.rawPolicy = { ...att.rawPolicy, shiftTemplates: p.newStore, lastUpdatedBy: by, lastUpdatedAt: now }
     return { ok: true, message: 'Shift timings saved. Everyone is told.' }
   }
-  return { status, policy, isOwner, writeOn, noShift, overrides, load, plan, save }
+  return { status, policy, countFrom, isOwner, writeOn, noShift, overrides, load, plan, save }
 })

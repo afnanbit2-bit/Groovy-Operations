@@ -59,6 +59,7 @@ const notEligible = computed(() => {
     <template v-else>
       <section class="kcard"><div class="kch"><b>Overtime to approve</b></div><div class="kcb">
         <div class="bn" :class="ot.policy.ot.active && ot.policy.ot.from && ot.policy.active ? 'blue' : 'amber'" role="status" data-testid="ot-status" style="margin-bottom: 10px"><span>{{ ot.statusText }} Afnan, Ammar or Mustafa can approve a day for the minutes it computed or fewer, or reject it.</span></div>
+        <div class="bn" :class="ot.countFrom.matches ? 'green' : 'amber'" role="status" data-testid="ot-countfrom" style="margin-bottom: 10px"><span>{{ ot.countFrom.text }}</span></div>
         <div v-if="!ot.writeOn && ot.canApprove" class="bn blue" role="status" data-testid="write-off" style="margin-bottom: 10px"><span>Approving from here is switched off until the switch is turned on (VITE_OVERTIME_WRITE). Approve in GRVY Ops, Policy Engine, for now.</span></div>
         <div v-if="ot.unread" class="bn red" role="alert" style="margin-bottom: 10px"><span>Overtime approvals could not be read, so no overtime is paid until they can be.</span></div>
         <div class="kfb" style="margin-bottom: 8px">

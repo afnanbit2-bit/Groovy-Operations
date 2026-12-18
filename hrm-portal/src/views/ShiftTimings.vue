@@ -116,6 +116,7 @@ const rules = computed(() => {
     <template v-else>
       <div v-if="pol.active" class="bn green" role="status" data-testid="tpl-on"><span>Shift templates are ON{{ pol.from ? ' from ' + fmtDate(pol.from) : '' }}. Attendance, lates and overtime read these times.</span></div>
       <div v-else class="bn amber" role="status" data-testid="tpl-off"><span>Shift templates are OFF. Everyone follows the old fixed times, so the timings below are shown but not used until the switch is on in GRVY Ops, Policy Engine.</span></div>
+      <div class="bn" :class="sh.countFrom.matches ? 'green' : 'amber'" role="status" data-testid="ot-countfrom"><span>{{ sh.countFrom.text }}</span></div>
       <div v-if="!sh.isOwner" class="bn gray" role="status"><span>Only owners change shift timings. You can read them here.</span></div>
       <div v-else-if="!sh.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Saving from here is switched off until the switch is turned on (VITE_SHIFT_SETTINGS_WRITE). Change timings in GRVY Ops, Policy Engine, for now.</span></div>
       <div v-if="pol.invalid.length" class="bn amber" role="status"><span>{{ pol.invalid.length }} saved setting(s) could not be read and use the decided default: {{ pol.invalid.slice(0, 3).join(', ') }}.</span></div>

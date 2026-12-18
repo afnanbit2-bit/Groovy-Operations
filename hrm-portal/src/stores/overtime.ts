@@ -29,6 +29,7 @@ export const useOvertimeStore = defineStore('overtime', () => {
   const writeOn = computed(() => featureOn('overtimeWrite', { dev: session.isDev.value }))
   const policy = computed(() => S.shiftPolicy(att.rawPolicy))
   const statusText = computed(() => O.statusText(policy.value))
+  const countFrom = computed(() => O.countFromNote(policy.value, att.rawPolicy))
   const noGrade = computed(() => S.otNoGrade(att.people))
   const list = computed(() => {
     if (!month.value) return []
@@ -86,5 +87,5 @@ export const useOvertimeStore = defineStore('overtime', () => {
       busy.delete(id)
     }
   }
-  return { month, approvals, unread, status, monthKey, canApprove, writeOn, policy, statusText, noGrade, list, load, decide }
+  return { month, approvals, unread, status, monthKey, canApprove, writeOn, policy, statusText, countFrom, noGrade, list, load, decide }
 })
