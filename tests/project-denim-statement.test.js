@@ -144,7 +144,7 @@ async function checks(src,rules){
     const before=J(E.log.reads);
     E.R("pdSetView('statement')");await E.wait();
     const T=E.text();
-    o['tab: Statement sits third (Parcels | Payments | Statement | Returns | Stock) and the Coming next strip is gone']=/\['parcels','Parcels'\],\['payments','Payments'\],\['statement','Statement'\]/.test(src)&&E.dom.byClass(E.dom.main,'pd-stages').length===0;
+    o['tab: Statement sits third (Parcels | Payments | Statement | Returns | Stock) ']=/\['parcels','Parcels'\],\['payments','Payments'\],\['statement','Statement'\]/.test(src)&&!/PD_STAGES/.test(src);
     o['tab: opens on the latest month with data, with the tiles, per-article list, rows, settings card and the honest notes']=/December 2026/.test(T)&&E.dom.byClass(E.dom.main,'pd-tile-l').some(x=>x.textContent==='Babar receives')&&/Per article/.test(T)&&E.dom.byClass(E.dom.main,'pd-srow').length>=10&&/Statement settings/.test(T)&&/Method \(guess\)/.test(T)&&/not a binding contract/.test(T);
     o['tab: the discount shows "unavailable" (not 0) and says order discounts are not loaded']=/Discount\s*unavailable/.test(T)&&/order discounts are not loaded/.test(T)&&/What the flags mean/.test(T)&&/subsidy amount is not defined|the amount is not defined/.test(T);
     o['tab: the settings card labels every value provisional, with the default and the term sheet page']=PD_KEYS().every(k=>new RegExp('id="pd-st-'+k+'"').test(require('./ph-dom').toHtml(E.dom.main)))&&(T.match(/provisional/g)||[]).length>=8&&/Term sheet p2/.test(T)&&/NOT FINAL/.test(T)&&/18%/.test(T)&&/16%/.test(T);
@@ -258,7 +258,7 @@ module.exports=async function(){
     ['save open to every account',"if(!pdCanSee()||_pdSt.busy)return{ok:false,code:'forbidden'};","if(_pdSt.busy)return{ok:false,code:'forbidden'};",'audience: a refused account reads no statement data and cannot save settings'],
     ['a failed settings read hidden',"}catch(e){_pdSt.set={state:'error',raw:null,err:pdErrText(PD_STMT_COLLECTION,e)};}","}catch(e){_pdSt.set={state:'none',raw:null,err:''};}",'settings unreadable: a named alert, the built-in defaults are used, the statement still shows'],
     ['product title put in as markup',"h.appendChild(_pdEl('span','pd-srow-t',r.product+' · '+(r.size||'size ?')+' × '+r.qty));","{const x=document.createElement('span');x.className='pd-srow-t';x.innerHTML=r.product+' × '+r.qty;h.appendChild(x);}",'source: no dialogs and no innerHTML in the Stage 5 code'],
-    ['the Statement tab removed',"['payments','Payments'],['statement','Statement'],","['payments','Payments'],",'tab: Statement sits third (Parcels | Payments | Statement | Returns | Stock) and the Coming next strip is gone'],
+    ['the Statement tab removed',"['payments','Payments'],['statement','Statement'],","['payments','Payments'],",'tab: Statement sits third (Parcels | Payments | Statement | Returns | Stock) '],
     ['PostEx fee deducted',"const costs=_pdHalfUp(manuP+trimsP+rtoP+mktP+taxP+polyP,100);","const costs=_pdHalfUp(manuP+trimsP+rtoP+mktP+taxP+polyP+(o.fee||0),100);",'source: PostEx fees are not deducted (the line maths never reads a fee)']
   ];
   for(const [label,from,to,expect] of REV){
