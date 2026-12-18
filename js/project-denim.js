@@ -996,6 +996,7 @@ function _pdProductCard(row,prod,stock){
   head.appendChild(info);
   card.appendChild(head);
   if(prod){const g=_pdEl('div','pd-cells');pdCells(prod,stock).forEach(c=>g.appendChild(_pdCellNode(c)));card.appendChild(g);}
+  if(!pdv2rlCan('registryWrite'))return card;   // Babar and accounts read the registry, they do not edit it
   const foot=_pdEl('div','pd-card-foot');
   if(_pd.confirmId===String(row.productId)){
     foot.appendChild(_pdEl('span','pd-confirm-q','Remove from Project Denim? The Shopify product is not touched.'));
@@ -1418,7 +1419,7 @@ function _pdOpenRow(p){
   const a=_pdEl('div','pd-pr-a');a.appendChild(_pdEl('span','pd-pr-no','#'+p.orderNumber));a.appendChild(_pdEl('span','pd-pr-sub',p.cn?'CN '+p.cn:'no CN'));row.appendChild(a);
   const m=_pdEl('div','pd-pr-e');m.appendChild(_pdEl('span','pd-pr-items',_pdItemsText(p)));m.appendChild(_pdEl('span','pd-pr-sub','PostEx: '+(p.raw||'blank')));row.appendChild(m);
   const c=_pdRcvChip(p);const s=_pdEl('div','pd-pr-c');if(c)s.appendChild(c);row.appendChild(s);
-  const b=_pdEl('div','pd-rrow-b');b.appendChild(_pdBtn('Receive','pd-btn-primary',()=>pdPickParcel(p.orderId)));row.appendChild(b);
+  const b=_pdEl('div','pd-rrow-b');if(pdv2rlCan('returnsWrite'))b.appendChild(_pdBtn('Receive','pd-btn-primary',()=>pdPickParcel(p.orderId)));row.appendChild(b);
   li.appendChild(row);return li;
 }
 function _pdReceiptRow(d){
@@ -1439,7 +1440,7 @@ function _pdReceiptRow(d){
   }
   row.appendChild(s);
   const b=_pdEl('div','pd-rrow-b');
-  if(active)b.appendChild(_pdBtn(_pdVoidFor===cn?'Close':'Void…','',()=>pdAskVoid(cn),!!_pdRetBusy[cn]));
+  if(active&&pdv2rlCan('returnsWrite'))b.appendChild(_pdBtn(_pdVoidFor===cn?'Close':'Void…','',()=>pdAskVoid(cn),!!_pdRetBusy[cn]));
   row.appendChild(b);li.appendChild(row);
   if(active&&_pdVoidFor===cn)li.appendChild(_pdVoidBox(cn));
   return li;
@@ -1476,7 +1477,7 @@ function _pdReturnsSection(){
   tiles.appendChild(_pdTile(ok?L.received.length:null,'Received back',ok?'':'unavailable'));
   tiles.appendChild(_pdTile(ok?L.flagged.length:null,'Flagged',ok?'':'unavailable'));
   sec.appendChild(tiles);
-  sec.appendChild(_pdScanBox());
+  if(pdv2rlCan('returnsWrite'))sec.appendChild(_pdScanBox());   // Babar and accounts read the receipts, they do not record them
   const r=_pdScanResult();if(r)sec.appendChild(r);
   if(_pdRet.state==='loading'||_pdRet.state==='idle'){sec.appendChild(_pdEl('div','pd-note','Reading the receipt records…'));sec.appendChild(_pdEl('div','gv-skel pd-skel'));return sec;}
   if(ok)sec.appendChild(_pdRcvList(L));

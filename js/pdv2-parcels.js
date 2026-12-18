@@ -320,7 +320,9 @@ function pdv2pcReducedRow(p){
   const s=_pdv2El('div','pd-pr-c');s.appendChild(_pdChip(p));b.appendChild(s);
   const t=pdv2pcTotal(p),m=_pdv2El('div','pd-pr-d');m.appendChild(_pdv2El('span','pd-pr-cod',t===''?'Total -':'Total '+pdMoney(t)));b.appendChild(m);
   b.addEventListener('click',()=>pdv2pcReducedDetail(p));
-  li.appendChild(b);return li;
+  li.appendChild(b);
+  if(typeof pdv2chCanUse==='function'&&pdv2chCanUse())li.appendChild(pdv2chBtn('parcel',p.cn||p.orderNumber,'parcel '+(p.cn?'CN '+p.cn:'#'+p.orderNumber)));   // Babar and accounts may comment too (same thread as the owners')
+  return li;
 }
 function pdv2pcReducedDetail(p){
   const box=_pdv2El('div','pdv2-pc-ds');

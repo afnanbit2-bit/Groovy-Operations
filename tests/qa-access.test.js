@@ -157,7 +157,7 @@ module.exports=async function(){
     s.eq('a real owner\'s REST PATCH is untouched',await real.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/x/y",{method:"PATCH"});return r.status})()'),200);
     s.ok('the allow-list is exactly the Board, Mood Boards and notices',read('js/shared.js').indexOf("const _QA_WRITE_OK_ROOTS=['board_lists','board_items','mood_boards','hrm_notifications'];")>-1);
     s.ok('startApp installs the guard before anything else can write',/if\(qa&&typeof _gvInstallQaWriteGuard==='function'\)_gvInstallQaWriteGuard\(\)/.test(read('js/auth.js')));
-    s.ok('the bug FAB stays hidden for it',/bugFab\.style\.display=qa\?'none':'flex'/.test(read('js/auth.js')));
+    s.ok('the bug FAB stays hidden for it',/bugFab\.style\.display=\(qa\|\|denimExt\)\?'none':'flex'/.test(read('js/auth.js')));
     s.ok('firestore.rules and database.rules.json are untouched by this change (md5 pinned elsewhere; isQaRead is still the read grant)',/function isQaRead\(\) \{ return isQa\(\) && request\.method in \['get', 'list'\]; \}/.test(read('firestore.rules')));
   }
 

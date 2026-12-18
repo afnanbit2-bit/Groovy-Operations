@@ -48,7 +48,7 @@ async function checks(){
   s.ok('oldest first; the hide event marks its target hidden and is not a message; stray rows are dropped',f.length===2&&f[0].text==='a'&&f[1].hidden===true&&f[1].hiddenBy==='Afnan'&&f[0].hidden===false);
   s.ok('unread counts only newer than lastSeen, never my own, never hidden',call('pdv2chUnread',f,0,'afnan')===1&&call('pdv2chUnread',f,1000,'afnan')===0&&call('pdv2chUnread',[{at:5,by:'ammar',hidden:false},{at:6,by:'afnan',hidden:false},{at:7,by:'ammar',hidden:true}],0,'afnan')===1);
   s.ok('time is Asia/Karachi: 09:05 UTC reads 14:05',/14:05/.test(call('pdv2chTime',Date.UTC(2026,11,18,9,5)))&&call('pdv2chTime','x')==='');
-  s.ok('role stub: afnan and ammar owner, mustafa accounts, anyone else none',call('pdv2chRole','afnan')==='owner'&&call('pdv2chRole','ammar')==='owner'&&call('pdv2chRole','mustafa')==='accounts'&&call('pdv2chRole','arfat')===''&&call('pdv2chRole','')==='');
+  s.ok('role mapping via the roles module: afnan and ammar owner, mustafa accounts, anyone else none',call('pdv2chRole','afnan')==='owner'&&call('pdv2chRole','ammar')==='owner'&&call('pdv2chRole','mustafa')==='accounts'&&call('pdv2chRole','arfat')===''&&call('pdv2chRole','')==='');
 
   s.section('source rules (js/pdv2-chat.js)');
   const code=quiet(SRC);

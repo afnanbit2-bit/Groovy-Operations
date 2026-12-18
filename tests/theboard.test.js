@@ -155,7 +155,7 @@ module.exports=async function(){
     s.eq('isQa() in the rules names exactly the qa accounts in USER_DEFS',
       J(ruleEmails),J(a.run("USER_DEFS.filter(u=>u.role==='qa').map(u=>u.email)")));
     s.ok('and signedIn() excludes it, which is what shuts every other collection',
-      /function signedIn\(\) \{ return request\.auth != null && !isQa\(\); \}/.test(rules));
+      /function signedIn\(\) \{ return request\.auth != null && !isQa\(\) && !isDenimExternal\(\); \}/.test(rules));
 
     const go=(b,id)=>{b.run('globalThis.__got=null');b.run('window.showPage('+J(id)+')');return b.run('__got');};
     const b=loadApp({files:FILES,currentPage:'tb-dash'});

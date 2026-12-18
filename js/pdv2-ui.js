@@ -59,6 +59,7 @@ function pdv2Nav(o){
   const nav=_pdv2El('div','pdv2-nav');
   const seg=_pdv2El('div','pdv2-seg');
   seg.setAttribute('role','group');seg.setAttribute('aria-label',o.label||'View');
+  let act=null;
   (o.items||[]).forEach(t=>{
     const on=t[0]===o.active;
     const b=_pdv2El('button','pdv2-seg-b'+(on?' on':''));
@@ -67,8 +68,11 @@ function pdv2Nav(o){
     b.setAttribute('type','button');b.setAttribute('aria-pressed',on?'true':'false');
     b.addEventListener('click',()=>{if(typeof o.onPick==='function')o.onPick(t[0]);});
     seg.appendChild(b);
+    if(on)act=b;
   });
   nav.appendChild(seg);
+  // a re-render rebuilds the nav: bring the active tab back into view when the row scrolls (phone, many tabs)
+  if(act)Promise.resolve().then(()=>{try{if(seg.scrollWidth>seg.clientWidth+1&&typeof act.offsetLeft==='number')seg.scrollLeft=Math.max(0,act.offsetLeft-(seg.clientWidth-act.offsetWidth)/2);}catch(e){}});
   return nav;
 }
 let _pdv2Sh=null; // the one open sheet: {scrim, el, prev, key, ptr}

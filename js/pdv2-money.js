@@ -134,7 +134,6 @@ function pdv2mnFilterWords(f){
   if(f.flagged)w.push('Gaps and checks only');
   return w;
 }
-function _pdv2mnRangeLine(range){return range.label+(range.kind==='month'||range.kind==='day'?'':'')+(range.kind==='custom'||range.kind==='week'?'':'');}
 // The Payments report: one row per CPR number dated in the range. {audience, kind, title, lines, figures, cols, rows, total, empty, notes, name}; null for an unknown audience.
 function pdv2mnPayReport(parcels,today,range,audience,f){
   const cols=PDV2MN_PAY_COLS[audience];if(!cols)return null;
