@@ -134,7 +134,7 @@ async function checks(){
   s.ok('no innerHTML / document.write / browser dialogs / debug output',!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\b(alert|confirm|prompt)\(|console\./.test(nc));
   s.ok('every top-level name is prefixed pdv2mn / _pdv2mn / PDV2MN',(nc.match(/^(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)||[]).every(l=>/\s(_?pdv2mn|PDV2MN)/.test(l)));
   const idx=read('index.html'),sw=read('sw.js'),PD=read('js/project-denim.js');
-  s.ok('script tag after pdv2-parcels.js and before project-denim.js, and precached',/pdv2-parcels\.js[^>]*><\/script>(?:\s*<script src="\/js\/pdv2-restock\.js[^>]*><\/script>)?\s*<script src="\/js\/pdv2-money\.js[^>]*><\/script>\s*<script src="\/js\/project-denim\.js/.test(idx)&&/'\/js\/pdv2-money\.js'/.test(sw));
+  s.ok('script tag after pdv2-parcels.js and before project-denim.js, and precached',/pdv2-parcels\.js[^>]*><\/script>\s*<script src="\/js\/pdv2-money\.js[^>]*><\/script>(?:\s*<script src="\/js\/pdv2-restock\.js[^>]*><\/script>)?\s*<script src="\/js\/project-denim\.js/.test(idx)&&/'\/js\/pdv2-money\.js'/.test(sw));
   s.ok('the replaced markup is gone: payment tiles, select filter, article cards, month select',!/_pdPayTilesInto|_pdPayFilterBar|_pdStArticleNode|pd-st-month'\);\s*const w/.test(PD));
   s.ok('the babar column sets name no Groovy / pool / costs column',!/babar:\[[^\]]*(Groovy|Net Pool|Costs)/.test(SRC.replace(/\n/g,' ')));
   return s;
