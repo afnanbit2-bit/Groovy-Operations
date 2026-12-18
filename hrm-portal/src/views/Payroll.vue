@@ -1,0 +1,222 @@
+<script setup lang="ts">
+// Payroll (Phase 7, mock `payroll`): the "paid through" strip, then Due, All staff, Runs, History and the Period sheet (the payroll register, also opened from Reports). Owners and Mustafa only
+// (the main app's _canViewPayroll). Every figure is a stored payslip figure; what is due comes from the ported engine (logic/payroll.ts). Approve, Unapprove, Mark paid and Pay selected
+// run only with VITE_PAYROLL_WRITE=live (default OFF). Saving or recalculating a draft is not in the portal (DECISIONS.md P7-3): a person with no payslip yet says so.
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Dialog from '@/components/Dialog.vue'
+import NeedsRules from '@/components/NeedsRules.vue'
+import PageActions from '@/components/PageActions.vue'
+import PayslipDialog from '@/components/PayslipDialog.vue'
+import PAvatar from '@/components/PAvatar.vue'
+import { usePayrollStore } from '@/stores/payroll'
+import { useToast } from '@/composables'
+import { pkr } from '@/logic/payslip'
+import { whenText } from '@/logic/dates'
+import { CYCLES, CYCLE_LABEL, RUN_CHIP, STATE_CHIP, registerCsv, registerRows, registerTotals, slipState } from '@/logic/payroll'
+import { SWITCH_OFF_TEXT } from '@/stores/payrollWriter'
+
+type Tab = 'due' | 'staff' | 'runs' | 'history' | 'sheet'
+const TABS: Array<[Tab, string]> = [['due', 'Due'], ['staff', 'All staff'], ['runs', 'Runs'], ['history', 'History'], ['sheet', 'Period sheet']]
+const ps = usePayrollStore()
+const route = useRoute()
+const router = useRouter()
+const toast = useToast()
+const tab = ref<Tab>(TABS.some((t) => t[0] === route.query.tab) ? (route.query.tab as Tab) : 'due')
+const openId = ref('')
+const selected = ref<Record<string, boolean>>({})
+const bulk = ref(false)
+const bulkForm = ref({ paidOn: ps.today, by: '' })
+const bulkMsg = ref<{ ok: boolean; text: string } | null>(null)
+const hf = ref({ person: '', cycle: '', status: '' })
+const limit = ref(20)
+const sheetCycle = ref('')
+const sheetRun = ref(typeof route.query.run === 'string' ? route.query.run : '')
+const noSlip = ref<{ name: string; label: string } | null>(null)
+
+onMounted(() => void ps.load())
+watch(tab, (t) => void router.replace({ query: { ...route.query, tab: t } }))
+
+const none = STATE_CHIP.none
+const chipOf = (st: string) => (st === 'none' ? none : STATE_CHIP[st as keyof typeof STATE_CHIP])
+const dueSel = computed(() => ps.due.filter((r) => r.slip && selected.value[r.slip._id]))
+const history = computed(() => {
+  const f = hf.value
+  return ps.slips.filter((s) => (!f.person || String(s.employeeName || '').toLowerCase().includes(f.person.toLowerCase())) && (!f.cycle || s.cycle === f.cycle) && (!f.status || slipState(s) === f.status))
+    .sort((a, b) => (String(a.periodEnd) < String(b.periodEnd) ? 1 : String(a.periodEnd) > String(b.periodEnd) ? -1 : String(a.employeeName).localeCompare(String(b.employeeName))))
+})
+const cycleRuns = computed(() => ps.runs.filter((r) => r.cycle === sheetCycle.value))
+const run = computed(() => cycleRuns.value.find((r) => r.key === sheetRun.value) || cycleRuns.value[0] || null)
+const regRows = computed(() => (run.value ? registerRows(ps.slipsOfRun(run.value.key)) : []))
+const tot = computed(() => registerTotals(regRows.value))
+watch(() => ps.status, (s) => { if (s === 'ready' && !sheetCycle.value) sheetCycle.value = ps.runs.find((r) => r.key === sheetRun.value)?.cycle || ps.runs[0]?.cycle || CYCLES[0] }, { immediate: true })
+function openRun(key: string) {
+  const r = ps.runs.find((x) => x.key === key)
+  if (!r) return
+  sheetCycle.value = r.cycle
+  sheetRun.value = key
+  tab.value = 'sheet'
+}
+function pickCycle() {
+  sheetRun.value = cycleRuns.value[0]?.key || ''
+}
+function openDue(r: (typeof ps.due)[number]) {
+  if (r.slip) openId.value = r.slip._id
+  else noSlip.value = { name: r.name, label: r.label }
+}
+function selectApproved() {
+  const m: Record<string, boolean> = {}
+  for (const r of ps.due) if (r.slip && r.state === 'approved') m[r.slip._id] = true
+  selected.value = m
+}
+async function payBulk() {
+  const ids = dueSel.value.filter((r) => r.state === 'approved').map((r) => r.slip!._id)
+  const res = (await ps.paySelected(ids, { paidOn: bulkForm.value.paidOn, handedOverBy: bulkForm.value.by })) as unknown as { results: Array<{ id: string; r: { ok: boolean; message: string } }> }
+  const okN = res.results.filter((x) => x.r.ok).length
+  const bad = res.results.filter((x) => !x.r.ok)
+  bulkMsg.value = { ok: !bad.length, text: `${okN} paid.${bad.length ? ' ' + bad.map((b) => `${ps.byId(b.id)?.employeeName || b.id}: ${b.r.message}`).join(' ') : ''}` }
+  if (!bad.length) { bulk.value = false; toast(`${okN} payslip${okN === 1 ? '' : 's'} marked paid`) }
+  selected.value = {}
+}
+function exportCsv() {
+  const blob = new Blob([registerCsv(regRows.value)], { type: 'text/csv;charset=utf-8' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `payroll-register-${run.value?.cycle}-${run.value?.periodStart}.csv`
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.m) * 100) : 0))
+</script>
+
+<template>
+  <div v-if="!ps.canView" class="pgw" data-testid="payroll-denied"><NeedsRules title="Payroll is restricted." text="Payroll is for Afnan, Ammar and Mustafa. Ask an owner if you need access." /></div>
+  <div v-else class="pgw" data-testid="payroll">
+    <div v-if="ps.status === 'loading' || ps.status === 'idle'" class="muted">Loading payroll.</div>
+    <NeedsRules v-else-if="ps.status === 'denied'" title="This login cannot read payroll" text="The rules let Afnan, Ammar and Mustafa read payslips. Ask an owner to check your access." />
+    <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load payroll. Check your connection and try again.</span></div>
+    <template v-else>
+      <PageActions><button v-if="tab === 'sheet'" class="btn out" type="button" data-testid="export-csv" :disabled="!regRows.length" @click="exportCsv">Export CSV</button></PageActions>
+      <div class="sc-strip" data-testid="strip">
+        <div class="sc-sl"><b>{{ ps.strip.n }} of {{ ps.strip.m }} paid through {{ ps.strip.refDay ? whenText(ps.strip.refDay) : '-' }}</b><small>Judged at {{ whenText(ps.today) }}</small></div>
+        <div class="prog" role="progressbar" :aria-valuenow="stripPct" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: stripPct + '%' }" /></div>
+      </div>
+      <div v-if="!ps.writeOn" class="bn blue" role="status" data-testid="write-off"><span>{{ SWITCH_OFF_TEXT }}</span></div>
+      <div class="tabs" role="tablist">
+        <button v-for="t in TABS" :key="t[0]" class="tab" :class="{ on: tab === t[0] }" role="tab" type="button" :data-tab="t[0]" :aria-selected="tab === t[0]" @click="tab = t[0]">{{ t[1] }}<template v-if="t[0] === 'due'"> ({{ ps.due.length }})</template></button>
+      </div>
+
+      <template v-if="tab === 'due'">
+        <div class="sc-top"><b>{{ ps.due.length }} {{ ps.due.length === 1 ? 'person has' : 'people have' }} pay due.</b><span class="sp" />
+          <template v-if="ps.writeOn"><button class="btn out sm" type="button" data-testid="select-approved" @click="selectApproved">Select approved</button>
+            <button class="btn pri sm" type="button" data-testid="pay-selected" :disabled="!dueSel.length" @click="bulkMsg = null; bulk = true">Pay selected ({{ dueSel.length }})</button></template></div>
+        <div class="tw"><table class="kt" style="min-width: 760px">
+          <thead><tr><th v-if="ps.writeOn" scope="col" style="width: 40px" /><th scope="col">Person</th><th scope="col">Cycle</th><th scope="col">Period</th><th scope="col">Pay day</th><th scope="col">Payslip</th><th scope="col" /></tr></thead>
+          <tbody>
+            <tr v-if="!ps.due.length"><td :colspan="ps.writeOn ? 7 : 6" style="height: auto; position: static"><div class="emp"><b>Nobody has pay due.</b><p>Every payslip up to today is paid.</p></div></td></tr>
+            <tr v-for="r in ps.due" :key="r.empId + r.periodStart" :data-due="r.empId">
+              <td v-if="ps.writeOn"><input v-if="r.slip" type="checkbox" :aria-label="`Select ${r.name}`" :checked="!!selected[r.slip._id]" @change="selected[r.slip._id] = ($event.target as HTMLInputElement).checked" /></td>
+              <td><span class="sc-who"><PAvatar :name="r.name" :size="26" /><span class="sc-wn"><b>{{ r.name }}</b><small class="muted">{{ r.department }}</small></span></span></td>
+              <td>{{ CYCLE_LABEL(r.cycle) }}</td>
+              <td>{{ r.label }}</td>
+              <td>{{ r.payDay ? whenText(r.payDay) : '-' }}<span v-if="r.days > 0" class="sc-over">overdue {{ r.days }} {{ r.days === 1 ? 'day' : 'days' }}</span></td>
+              <td><span class="pill" :class="chipOf(r.state).theme">{{ chipOf(r.state).label }}</span></td>
+              <td style="text-align: right"><button class="btn out sm" type="button" data-act="open" @click="openDue(r)">Open</button></td>
+            </tr>
+          </tbody></table></div>
+      </template>
+
+      <template v-else-if="tab === 'staff'">
+        <p class="sc-sm" style="margin: 0">Reasons the app can give: not on payroll, basic is 0, piece pay is weekly only, no cutting master name on the profile.</p>
+        <div class="tw"><table class="kt" style="min-width: 760px">
+          <thead><tr><th scope="col">Person</th><th scope="col">Cycle</th><th scope="col">Pay type</th><th scope="col">Can be paid</th><th scope="col">Paid through</th><th scope="col" style="text-align: center">Gaps</th><th scope="col">Next unpaid</th></tr></thead>
+          <tbody>
+            <tr v-for="r in ps.staff" :key="r.empId" :data-staff="r.empId">
+              <td><span class="sc-who"><PAvatar :name="r.name" :size="26" /><span class="sc-wn"><b>{{ r.name }}</b><small class="muted">{{ r.department }}</small></span></span></td>
+              <td>{{ CYCLE_LABEL(r.cycle) }}</td>
+              <td>{{ r.payType === 'piece' ? 'Piece rate' : 'Fixed salary' }}</td>
+              <td><span v-if="r.reason" class="sc-no">{{ r.reason }}</span><span v-else class="pill green">Yes</span></td>
+              <td>{{ r.paidThrough ? whenText(r.paidThrough) : 'Not paid yet' }}</td>
+              <td style="text-align: center">{{ r.reason ? '-' : r.gaps }}</td>
+              <td><template v-if="r.reason">-</template><span v-else-if="r.next" class="pill" :class="r.next.overdue ? 'red' : 'amber'">{{ r.next.label }}<template v-if="r.next.overdue">, overdue</template></span><span v-else class="pill green">Up to date</span></td>
+            </tr>
+          </tbody></table></div>
+      </template>
+
+      <template v-else-if="tab === 'runs'">
+        <div class="tw"><table class="kt" style="min-width: 760px">
+          <thead><tr><th scope="col">Period</th><th scope="col">Cycle</th><th scope="col" style="text-align: right">People</th><th scope="col" style="text-align: right">Gross</th><th scope="col" style="text-align: right">Deductions</th><th scope="col" style="text-align: right">Net</th><th scope="col">Status</th><th scope="col" /></tr></thead>
+          <tbody>
+            <tr v-if="!ps.runs.length"><td colspan="8" style="height: auto; position: static"><div class="emp"><b>No payroll runs yet</b><p>Payslips are grouped into a run by pay period.</p></div></td></tr>
+            <tr v-for="r in ps.runs" :key="r.key" :data-run="r.key">
+              <td><b>{{ r.label }}</b></td><td>{{ CYCLE_LABEL(r.cycle) }}</td><td style="text-align: right">{{ r.count }}</td>
+              <td style="text-align: right">{{ pkr(r.gross) }}</td><td style="text-align: right">{{ pkr(r.ded) }}</td><td style="text-align: right"><b>{{ pkr(r.net) }}</b></td>
+              <td><span class="pill" :class="RUN_CHIP[r.status].theme">{{ RUN_CHIP[r.status].label }}</span> <small class="muted">{{ r.paid }} paid, {{ r.approved }} approved, {{ r.draft }} draft</small></td>
+              <td style="text-align: right"><button class="btn out sm" type="button" data-act="open-run" @click="openRun(r.key)">Open</button></td>
+            </tr>
+          </tbody></table></div>
+      </template>
+
+      <template v-else-if="tab === 'history'">
+        <div class="sc-top">
+          <div class="kf" style="min-width: 160px"><label for="hf-p">Person</label><input id="hf-p" v-model="hf.person" class="inp kin" type="text" placeholder="Name" @input="limit = 20" /></div>
+          <div class="kf" style="min-width: 130px"><label for="hf-c">Cycle</label><select id="hf-c" v-model="hf.cycle" class="inp kin" @change="limit = 20"><option value="">All</option><option v-for="c in CYCLES" :key="c" :value="c">{{ CYCLE_LABEL(c) }}</option></select></div>
+          <div class="kf" style="min-width: 130px"><label for="hf-s">Status</label><select id="hf-s" v-model="hf.status" class="inp kin" @change="limit = 20"><option value="">All</option><option value="draft">Draft</option><option value="approved">Approved</option><option value="paid">Paid</option><option value="paidout">Paid outside the app</option></select></div>
+        </div>
+        <div class="tw"><table class="kt" style="min-width: 800px">
+          <thead><tr><th scope="col">Person</th><th scope="col">Period</th><th scope="col">Cycle</th><th scope="col">Status</th><th scope="col">Paid on</th><th scope="col">Marked paid by</th><th scope="col" style="text-align: right">Gross</th><th scope="col" style="text-align: right">Deductions</th><th scope="col" style="text-align: right">Net</th></tr></thead>
+          <tbody>
+            <tr v-if="!history.length"><td colspan="9" style="height: auto; position: static"><div class="emp"><b>No payslips match.</b><p>Try clearing a filter.</p></div></td></tr>
+            <tr v-for="s in history.slice(0, limit)" :key="s._id" class="row" tabindex="0" :data-slip="s._id" @click="openId = s._id" @keydown.enter.prevent="openId = s._id">
+              <td><b>{{ s.employeeName }}</b></td><td>{{ s.periodLabel }}</td><td>{{ CYCLE_LABEL(s.cycle) }}</td>
+              <td><span class="pill" :class="STATE_CHIP[slipState(s)].theme">{{ STATE_CHIP[slipState(s)].label }}</span></td>
+              <td>{{ s.paidOn ? whenText(s.paidOn) : '-' }}</td><td>{{ s.paidBy || '-' }}</td>
+              <td style="text-align: right">{{ pkr(s.grossSalary || 0) }}</td><td style="text-align: right">{{ pkr(s.totalDeductions || 0) }}</td><td style="text-align: right"><b>{{ pkr(s.netPayable || 0) }}</b></td>
+            </tr>
+          </tbody></table></div>
+        <div class="sc-top"><span class="sc-sm">Showing {{ Math.min(limit, history.length) }} of {{ history.length }} payslips</span><span class="sp" /><button v-if="history.length > limit" class="btn out sm" type="button" data-testid="show-more" @click="limit += 20">Show more</button></div>
+      </template>
+
+      <template v-else>
+        <div class="sc-top">
+          <div class="kf" style="min-width: 140px"><label for="sh-c">Pay cycle</label><select id="sh-c" v-model="sheetCycle" class="inp kin" @change="pickCycle"><option v-for="c in CYCLES" :key="c" :value="c">{{ CYCLE_LABEL(c) }}</option></select></div>
+          <div class="kf" style="min-width: 200px"><label for="sh-p">Period</label><select id="sh-p" v-model="sheetRun" class="inp kin"><option v-for="r in cycleRuns" :key="r.key" :value="r.key">{{ r.label }}</option></select></div>
+          <span v-if="run" class="pill" :class="RUN_CHIP[run.status].theme" style="align-self: flex-end; height: 26px">{{ RUN_CHIP[run.status].label }}</span>
+        </div>
+        <div v-if="!run" class="kcard"><div class="kcb"><div class="emp"><b>No payslips for this cycle yet</b><p>Pick another cycle, or create the payslips in GRVY Ops first.</p></div></div></div>
+        <template v-else>
+          <div class="kgrid sc-sheet" data-testid="sheet-totals">
+            <div class="kstat"><span class="l">Employees</span><span class="v">{{ tot.count }}</span><span class="s">{{ CYCLE_LABEL(run.cycle) }} cycle</span></div>
+            <div class="kstat"><span class="l">Gross Salary</span><span class="v">{{ pkr(tot.gross) }}</span><span class="s">Before deductions</span></div>
+            <div class="kstat sc-red-stat"><span class="l">Total Deductions</span><span class="v">{{ pkr(tot.ded) }}</span><span class="s">Absent, advance, loan, other</span></div>
+            <div class="kstat sc-grn-stat"><span class="l">Net Payable</span><span class="v">{{ pkr(tot.net) }}</span><span class="s">To be paid out</span></div>
+            <div class="kstat"><span class="l">Pay day</span><span class="v" style="font-size: 16px; padding-top: 4px">{{ run.payDay ? whenText(run.payDay) : '-' }}</span><span class="s">{{ run.paid }} paid of {{ run.count }}</span></div>
+          </div>
+          <div class="tw"><table class="kt" style="min-width: 1000px" data-testid="register">
+            <thead><tr><th scope="col" style="width: 44px">#</th><th scope="col">Employee</th><th scope="col">Department</th><th scope="col" style="text-align: center">Grade</th><th scope="col" style="text-align: right">Basic</th><th scope="col" style="text-align: right">Days</th><th scope="col" style="text-align: right">Present</th><th scope="col" style="text-align: right">Absent</th><th scope="col" style="text-align: right">Gross</th><th scope="col" style="text-align: right">Advance</th><th scope="col" style="text-align: right">Loan</th><th scope="col" style="text-align: right">Other</th><th scope="col" style="text-align: right">Net Salary</th><th scope="col">Status</th></tr></thead>
+            <tbody>
+              <tr v-for="r in regRows" :key="r.id" class="row" tabindex="0" :data-reg="r.id" @click="openId = r.id" @keydown.enter.prevent="openId = r.id">
+                <td>{{ r.n }}</td><td><span class="sc-t-b" v-if="r.state === 'approved'" /><span class="sc-t-g" v-else-if="r.state === 'paid'" /><span class="sc-t-v" v-else-if="r.state === 'paidout'" /><span class="sc-t-a" v-else /><b>{{ r.name }}</b></td><td>{{ r.department }}</td>
+                <td style="text-align: center">{{ r.grade || '-' }}</td><td style="text-align: right">{{ r.piece ? 'Piece' : pkr(r.basic) }}</td><td style="text-align: right">{{ r.days }}</td><td style="text-align: right">{{ r.present }}</td><td style="text-align: right">{{ r.absent }}</td>
+                <td style="text-align: right">{{ pkr(r.gross) }}</td><td style="text-align: right">{{ r.advance ? pkr(r.advance) : '-' }}</td><td style="text-align: right">{{ r.loan ? pkr(r.loan) : '-' }}</td><td style="text-align: right">{{ r.other + r.purchases ? pkr(r.other + r.purchases) : '-' }}</td>
+                <td style="text-align: right"><b>{{ pkr(r.net) }}</b></td><td><span class="pill" :class="STATE_CHIP[r.state].theme">{{ STATE_CHIP[r.state].label }}</span></td>
+              </tr>
+              <tr><td /><td><b>TOTAL</b></td><td colspan="6" /><td style="text-align: right"><b>{{ pkr(tot.gross) }}</b></td><td style="text-align: right">{{ tot.advance ? pkr(tot.advance) : '' }}</td><td style="text-align: right">{{ tot.loan ? pkr(tot.loan) : '' }}</td><td style="text-align: right">{{ tot.other + tot.purchases ? pkr(tot.other + tot.purchases) : '' }}</td><td style="text-align: right"><b>{{ pkr(tot.net) }}</b></td><td /></tr>
+            </tbody></table></div>
+        </template>
+      </template>
+    </template>
+
+    <PayslipDialog v-if="openId" :slip-id="openId" @close="openId = ''" />
+    <Dialog v-if="noSlip" title="No payslip yet" @close="noSlip = null">
+      <p style="margin: 0" data-testid="no-slip">{{ noSlip.name }} has no payslip for {{ noSlip.label }} yet. Payslips are made, saved and recalculated in GRVY Ops, HRM, Payroll; once one is saved as a draft it shows here to approve and pay.</p>
+      <template #footer><button class="btn pri" type="button" data-close @click="noSlip = null">Close</button></template>
+    </Dialog>
+    <Dialog v-if="bulk" title="Pay selected" @close="bulk = false">
+      <p style="margin: 0 0 10px; font-size: 13px">{{ dueSel.filter((r) => r.state === 'approved').length }} approved payslip{{ dueSel.filter((r) => r.state === 'approved').length === 1 ? '' : 's' }} will be paid.<template v-if="dueSel.some((r) => r.state !== 'approved')"> {{ dueSel.filter((r) => r.state !== 'approved').length }} not approved yet and will be skipped.</template></p>
+      <div class="kform"><div class="kf"><label for="bp-on">Paid on</label><input id="bp-on" v-model="bulkForm.paidOn" class="inp kin" type="date" :max="ps.today" /></div><div class="kf"><label for="bp-by">Handed over by</label><input id="bp-by" v-model="bulkForm.by" class="inp kin" type="text" maxlength="60" placeholder="Name" /></div></div>
+      <div v-if="bulkMsg" class="bn" :class="bulkMsg.ok ? 'blue' : 'red'" role="status" data-testid="bulk-msg"><span>{{ bulkMsg.text }}</span></div>
+      <template #footer><button class="btn" type="button" @click="bulk = false">Cancel</button><button class="btn pri" type="button" data-testid="bulk-go" :disabled="ps.busy || !dueSel.some((r) => r.state === 'approved')" @click="payBulk">Pay now</button></template>
+    </Dialog>
+  </div>
+</template>

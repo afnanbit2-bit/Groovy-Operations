@@ -68,9 +68,9 @@ describe('portal shell', () => {
     expect(wrapper.find('[data-testid=page-title]').text()).toBe('Home')
   })
 
-  it('shows a placeholder for a screen that is not built yet', async () => {
-    const { wrapper } = await boot('owner', '/payroll')
-    expect(wrapper.find('[data-testid=stub]').text()).toContain('Not built yet')
+  it('shows "Page not found" for an address with no screen (Roster was cancelled)', async () => {
+    const { wrapper } = await boot('owner', '/roster')
+    expect(wrapper.find('[data-testid=stub]').text()).toContain('Page not found')
   })
 
   it('toggles the theme, stamps data-theme and stores it under the main app key', async () => {

@@ -80,7 +80,7 @@ describe('Reports', () => {
     expect(qa('.sc-rt')).toHaveLength(7)
     expect(qa('.sc-gh b').map((b) => b.textContent)).toEqual(['Attendance', 'Time and overtime', 'Leave', 'Payroll and money', 'People'])
     expect(qa('.sc-ci[data-cat]').length).toBe(6)
-    expect(document.body.textContent).toContain('Arrives in Phase 7')
+    expect(document.body.textContent).toContain('Opens in Payroll')
     expect(errors).toEqual([])
   })
   it('manager: no payroll register or advances report', async () => {
@@ -166,11 +166,11 @@ describe('Reports', () => {
     expect(q('[data-testid="report-table"]')).toBeTruthy()
     expect(errors).toEqual([])
   })
-  it('the payroll register is a stub that says when it arrives and offers no export', async () => {
-    await boot({ role: 'owner', path: '/reports?r=reg', adapter: adapter() })
+  it('the payroll register tile opens the Payroll period sheet, and a typed /reports?r=reg goes there too', async () => {
+    const { router } = await boot({ role: 'owner', path: '/reports?r=reg', adapter: adapter() })
     await settle()
-    expect(q('[data-testid="report-stub"]')!.textContent).toContain('arrives in Phase 7')
-    expect((q('[data-testid="export-csv"]') as HTMLButtonElement).disabled).toBe(true)
+    expect(router.currentRoute.value.path).toBe('/payroll')
+    expect(router.currentRoute.value.query.tab).toBe('sheet')
   })
   it('Home: the Reports card shows three real reports, favourites first', async () => {
     await boot({ role: 'owner', path: '/home', adapter: adapter() })

@@ -28,6 +28,7 @@ import Interviews from '@/views/Interviews.vue'
 import Onboarding from '@/views/Onboarding.vue'
 import Employees from '@/views/Employees.vue'
 import Loans from '@/views/Loans.vue'
+import Payroll from '@/views/Payroll.vue'
 import Exits from '@/views/Exits.vue'
 import PieceRates from '@/views/PieceRates.vue'
 import Policy from '@/views/Policy.vue'
@@ -79,7 +80,9 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
       { path: '/piece-rates', name: 'piece-rates', component: PieceRates, meta: { navId: 'piece-rates' } },
       { path: '/policy', name: 'policy', component: Policy, meta: { navId: 'policy' } },
       { path: '/policy-log', name: 'policy-log', component: PolicyLog, meta: { navId: 'policy-log' } },
-      // Everything not built yet keeps the "Not built yet" stub.
+      // Phase 7: payroll. Owners and Mustafa only: the screen itself refuses Arfat and the nav hides it from workers.
+      { path: '/payroll', name: 'payroll', component: Payroll, meta: { navId: 'payroll' } },
+      // Anything else (Roster and Shift Assignments were cancelled) is "Page not found".
       { path: '/:id', name: 'screen', component: Stub },
     ],
   })

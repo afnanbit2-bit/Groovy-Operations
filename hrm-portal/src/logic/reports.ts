@@ -112,9 +112,11 @@ export interface Stat { l: string; f: (rs: Row[]) => number; fmt: FmtKey; good: 
 export interface View { label: string; f: Partial<Filters> }
 export interface ReportDef {
   id: string; cat: string; title: string; desc: string; icon: string
-  kind: 'period' | 'snap' | 'stub'
+  kind: 'period' | 'snap' | 'stub' | 'link'
   owner?: boolean
   stub?: string
+  /** kind 'link': the report is a screen of its own (Payroll register is the Payroll screen's Period sheet); opening the tile goes there. */
+  link?: string
   nogroup?: boolean
   cols: Col[]
   rcols?: Col[]
@@ -242,7 +244,7 @@ export const REPORTS: ReportDef[] = [
     views: [{ label: 'Sick leave, last 3 months', f: { range: 'last3', sort: { k: 'sick', dir: -1 } } }, { label: 'This month', f: { range: 'this' } }, { label: 'By department, last month', f: { range: 'last', group: 'dept' } }],
   },
   {
-    id: 'reg', cat: 'money', title: 'Payroll register', desc: 'Gross, deductions and net pay for every person in a pay period.', icon: 'wallet', kind: 'stub', owner: true, stub: 'Phase 7',
+    id: 'reg', cat: 'money', title: 'Payroll register', desc: 'Gross, deductions and net pay for every person in a pay period.', icon: 'wallet', kind: 'link', owner: true, link: '/payroll?tab=sheet',
     cols: [C_PERSON, C_DEPT, C_GRADE, { k: 'per', label: 'Period', t: 'text' }, { k: 'g', label: 'Gross', t: 'pkr', sum: 'sum' }, { k: 'x', label: 'Deductions', t: 'pkr', sum: 'sum' }, { k: 't', label: 'Net pay', t: 'pkr', sum: 'sum' }, { k: 'st', label: 'Status', t: 'pill' }],
     stats: [], cm: { name: 'Net pay', f: sumF('t'), fmt: 'pkr' }, sort: { k: 't', dir: -1 }, views: [],
   },
@@ -286,7 +288,7 @@ export function tallySpan(env: Env, span: Span): Record<string, A.Tallied> {
   return A.computeRange({ ...env.input, startDay: span.start, endDay: span.end }).byEmp
 }
 export function rowsFor(def: ReportDef, env: Env, span: Span, f: Pick<Filters, 'dept' | 'grade' | 'q'>): Row[] {
-  if (def.kind === 'stub' || !def.row) return []
+  if (def.kind === 'stub' || def.kind === 'link' || !def.row) return []
   const by = def.kind === 'period' ? tallySpan(env, span) : {}
   const out: Row[] = []
   for (const p of env.people) {

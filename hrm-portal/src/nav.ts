@@ -1,6 +1,5 @@
 // Navigation registry for the shell, taken from the approved mock (portal-mock/kit.js: WS, the screen table and
-// WORKER_OK). Phase 0 builds the SHELL only: every entry except Home opens a placeholder. Screens are added
-// phase by phase; when one is built it gets a real route in router.ts and keeps its entry here.
+// WORKER_OK). Every entry has a screen (Phases 1 to 7); a typed address with none shows "Page not found".
 // Hidden mock screens (Roster, Shift Assignments, cancelled; public-profile and the like, reached by link) are
 // not in the sidebar and are not listed.
 import type { PortalRole } from '@/auth/roles'
@@ -24,8 +23,6 @@ export interface NavItem {
   workerLabel?: string
   /** Managers see this entry from this grade up. Grade is not in the Phase 0 session, so it stays hidden for managers until it is. */
   managerMinGrade?: number
-  /** Which build phase delivers the real screen, for the placeholder text. */
-  phase: string
 }
 
 export const WORKSPACES: Workspace[] = [
@@ -38,36 +35,36 @@ export const WORKSPACES: Workspace[] = [
 ]
 
 export const NAV_ITEMS: NavItem[] = [
-  { id: 'home', ws: 'people', group: 'Overview', title: 'Home', icon: 'home', worker: true, phase: 'Phase 0' },
-  { id: 'reports', ws: 'people', group: 'Overview', title: 'Reports', icon: 'bars', phase: 'Phase 3' },
-  { id: 'employees', ws: 'people', group: 'Employees', title: 'Employees', icon: 'users', phase: 'Phase 6' },
-  { id: 'my-team', ws: 'people', group: 'Employees', title: 'My Team', icon: 'users', worker: true, phase: 'Phase 1' },
-  { id: 'my-profile', ws: 'people', group: 'Employees', title: 'My Profile', icon: 'user', worker: true, phase: 'Phase 1' },
-  { id: 'signup-requests', ws: 'people', group: 'Employees', title: 'Sign-up Request', label: 'Sign-up Requests', icon: 'inbox', phase: 'Phase 1' },
-  { id: 'kiosk-requests', ws: 'people', group: 'Employees', title: 'Kiosk Requests', icon: 'inbox', managerMinGrade: 4, phase: 'Phase 2' },
-  { id: 'announcements', ws: 'people', group: 'Employees', title: 'Announcements', icon: 'bell', worker: true, phase: 'Phase 2' },
-  { id: 'openings', ws: 'people', group: 'Recruitment', title: 'Openings', icon: 'brief', phase: 'Phase 5' },
-  { id: 'candidates', ws: 'people', group: 'Recruitment', title: 'Candidates', label: 'Candidate book', icon: 'user', phase: 'Phase 5' },
-  { id: 'interviews', ws: 'people', group: 'Recruitment', title: 'Interviews', icon: 'chat', phase: 'Phase 5' },
-  { id: 'onboarding', ws: 'people', group: 'Recruitment', title: 'Onboarding checklists', label: 'Onboarding', icon: 'clip', phase: 'Phase 5' },
-  { id: 'attendance', ws: 'time', group: 'Attendance', title: 'Attendance', icon: 'uchk', worker: true, phase: 'Phase 3' },
-  { id: 'checkins', ws: 'time', group: 'Attendance', title: 'Employee Checkin', icon: 'pin', phase: 'Phase 3' },
-  { id: 'att-requests', ws: 'time', group: 'Attendance', title: 'Attendance Requests', icon: 'mail', worker: true, phase: 'Phase 2' },
-  { id: 'shift-requests', ws: 'time', group: 'Shifts', title: 'Shift Requests', icon: 'swap', phase: 'Phase 2' },
-  { id: 'shift-timings', ws: 'time', group: 'Shifts', title: 'Shift Timings', icon: 'sliders', phase: 'Phase 3' },
-  { id: 'holidays', ws: 'time', group: 'Days and hours', title: 'Holidays', icon: 'sun', worker: true, phase: 'Phase 4' },
-  { id: 'overtime', ws: 'time', group: 'Days and hours', title: 'Overtime', icon: 'timer', phase: 'Phase 3' },
-  { id: 'leave', ws: 'leave', group: 'Leave', title: 'Leave', icon: 'calx', phase: 'Phase 2' },
-  { id: 'leave-self', ws: 'leave', group: 'Leave', title: 'Leave requests by workers', label: 'Worker leave requests', icon: 'inbox', worker: true, workerLabel: 'Leave', phase: 'Phase 2' },
-  { id: 'exits', ws: 'leave', group: 'Exits', title: 'Exits', icon: 'door', phase: 'Phase 6' },
-  { id: 'payroll', ws: 'money', group: 'Payroll', title: 'Payroll', icon: 'wallet', phase: 'Phase 7' },
-  { id: 'payslips', ws: 'money', group: 'Payroll', title: 'Payslip History', icon: 'file', worker: true, phase: 'Phase 2' },
-  { id: 'advances', ws: 'money', group: 'Advances and loans', title: 'Advances', icon: 'coins', worker: true, phase: 'Phase 2 (requests); approvals Phase 6' },
-  { id: 'loans', ws: 'money', group: 'Advances and loans', title: 'Loans', icon: 'coins', phase: 'Phase 6' },
-  { id: 'piece-rates', ws: 'money', group: 'Rates', title: 'Piece Rates', icon: 'list', phase: 'Phase 6' },
-  { id: 'policy', ws: 'policy', group: 'Policy', title: 'Policy Engine', icon: 'sliders', phase: 'Phase 6' },
-  { id: 'policy-log', ws: 'policy', group: 'Policy', title: 'Change Log', icon: 'list', phase: 'Phase 6' },
-  { id: 'notifications', ws: 'inbox', group: 'Inbox', title: 'Notifications', icon: 'bell', worker: true, phase: 'Phase 2' },
+  { id: 'home', ws: 'people', group: 'Overview', title: 'Home', icon: 'home', worker: true },
+  { id: 'reports', ws: 'people', group: 'Overview', title: 'Reports', icon: 'bars' },
+  { id: 'employees', ws: 'people', group: 'Employees', title: 'Employees', icon: 'users' },
+  { id: 'my-team', ws: 'people', group: 'Employees', title: 'My Team', icon: 'users', worker: true },
+  { id: 'my-profile', ws: 'people', group: 'Employees', title: 'My Profile', icon: 'user', worker: true },
+  { id: 'signup-requests', ws: 'people', group: 'Employees', title: 'Sign-up Request', label: 'Sign-up Requests', icon: 'inbox' },
+  { id: 'kiosk-requests', ws: 'people', group: 'Employees', title: 'Kiosk Requests', icon: 'inbox', managerMinGrade: 4 },
+  { id: 'announcements', ws: 'people', group: 'Employees', title: 'Announcements', icon: 'bell', worker: true },
+  { id: 'openings', ws: 'people', group: 'Recruitment', title: 'Openings', icon: 'brief' },
+  { id: 'candidates', ws: 'people', group: 'Recruitment', title: 'Candidates', label: 'Candidate book', icon: 'user' },
+  { id: 'interviews', ws: 'people', group: 'Recruitment', title: 'Interviews', icon: 'chat' },
+  { id: 'onboarding', ws: 'people', group: 'Recruitment', title: 'Onboarding checklists', label: 'Onboarding', icon: 'clip' },
+  { id: 'attendance', ws: 'time', group: 'Attendance', title: 'Attendance', icon: 'uchk', worker: true },
+  { id: 'checkins', ws: 'time', group: 'Attendance', title: 'Employee Checkin', icon: 'pin' },
+  { id: 'att-requests', ws: 'time', group: 'Attendance', title: 'Attendance Requests', icon: 'mail', worker: true },
+  { id: 'shift-requests', ws: 'time', group: 'Shifts', title: 'Shift Requests', icon: 'swap' },
+  { id: 'shift-timings', ws: 'time', group: 'Shifts', title: 'Shift Timings', icon: 'sliders' },
+  { id: 'holidays', ws: 'time', group: 'Days and hours', title: 'Holidays', icon: 'sun', worker: true },
+  { id: 'overtime', ws: 'time', group: 'Days and hours', title: 'Overtime', icon: 'timer' },
+  { id: 'leave', ws: 'leave', group: 'Leave', title: 'Leave', icon: 'calx' },
+  { id: 'leave-self', ws: 'leave', group: 'Leave', title: 'Leave requests by workers', label: 'Worker leave requests', icon: 'inbox', worker: true, workerLabel: 'Leave' },
+  { id: 'exits', ws: 'leave', group: 'Exits', title: 'Exits', icon: 'door' },
+  { id: 'payroll', ws: 'money', group: 'Payroll', title: 'Payroll', icon: 'wallet' },
+  { id: 'payslips', ws: 'money', group: 'Payroll', title: 'Payslip History', icon: 'file', worker: true },
+  { id: 'advances', ws: 'money', group: 'Advances and loans', title: 'Advances', icon: 'coins', worker: true },
+  { id: 'loans', ws: 'money', group: 'Advances and loans', title: 'Loans', icon: 'coins' },
+  { id: 'piece-rates', ws: 'money', group: 'Rates', title: 'Piece Rates', icon: 'list' },
+  { id: 'policy', ws: 'policy', group: 'Policy', title: 'Policy Engine', icon: 'sliders' },
+  { id: 'policy-log', ws: 'policy', group: 'Policy', title: 'Change Log', icon: 'list' },
+  { id: 'notifications', ws: 'inbox', group: 'Inbox', title: 'Notifications', icon: 'bell', worker: true },
 ]
 
 export const HOME_ID = 'home'

@@ -118,7 +118,27 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
   const p2 = phase2Fixtures()
   const p6 = phase6Fixtures(employees, !!opts.p6)
   fx.hrm_policies.main = { ...(fx.hrm_policies.main as Record<string, unknown>), ...p6.policy }
-  return new FakeAdapter({ employees, user_profiles: profiles, ...p2, ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests }, loans: p6.loans, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
+  return new FakeAdapter({ employees, user_profiles: profiles, ...p2, ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests }, payslips: { ...p2.payslips, ...phase7Slips(employees) }, loans: p6.loans, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
+}
+
+/**
+ * Phase 7: the November 2026 monthly payslips of four more people, in the states payroll screens show (approved with a loan, approved with an advance, paid, draft). Stored names, invented figures.
+ * The balances line up with the Phase 6 fixtures (Hira's loan, Omar's approved advance) so a mark-paid in the dev simulation moves real-looking records.
+ */
+function phase7Slips(employees: Record<string, Record<string, unknown>>): Record<string, Record<string, unknown>> {
+  const base = { cycle: 'monthly', month: '2026-11', periodStart: '2026-11-01', periodEnd: '2026-11-30', periodLabel: 'November 2026', payDay: '2026-12-05', payType: 'fixed', workingDays: 26, presentDays: 26, effectiveAbsentDays: 0, lateDays: 0, absentDeduction: 0, purchasingDeduction: 0, otherDeductions: 0, createdVia: 'individual', createdBy: 'afnan', createdAt: Date.now() - 9 * 86400000, rev: 2 }
+  const mk = (id: string, emp: string, status: string, adv: number, loan: number, extra: Record<string, unknown> = {}) => {
+    const e = employees[emp] as { name: string; designation: string; department: string; basicSalary: number; paygrade: string }
+    const ded = adv + loan
+    return [id, { ...base, employeeId: emp, employeeName: e.name, designation: e.designation, department: e.department, paygrade: e.paygrade, status, basicSalary: e.basicSalary, monthlyBasic: e.basicSalary, dailyRate: Math.round(e.basicSalary / 26), grossSalary: e.basicSalary, advanceDeduction: adv, loanDeduction: loan, totalDeductions: ded, netPayable: e.basicSalary - ded, ...extra }] as const
+  }
+  const by = { approvedBy: 'afnan', approvedByName: 'Imran Sheikh', approvedAt: Date.now() - 3 * 86400000 }
+  return Object.fromEntries([
+    mk('monthly_2026-11-01_EMP-0043', 'EMP-0043', 'approved', 0, 6000, by),
+    mk('monthly_2026-11-01_EMP-0044', 'EMP-0044', 'approved', 1000, 0, by),
+    mk('monthly_2026-11-01_EMP-0045', 'EMP-0045', 'paid', 0, 0, { ...by, paidOn: '2026-12-01', paidBy: 'Imran Sheikh', handedOverBy: 'Afnan', paidAt: Date.now() - 2 * 86400000 }),
+    mk('monthly_2026-11-01_EMP-0046', 'EMP-0046', 'draft', 0, 0),
+  ])
 }
 
 /**

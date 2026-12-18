@@ -207,13 +207,13 @@ describe('Leave', () => {
 })
 
 describe('stubs and Headcount', () => {
-  it('the payroll register and the advances report are stubs with no figures (owner only)', () => {
+  it('the payroll register is a link to the Payroll period sheet and the advances report is a stub, neither with figures here (owner only)', () => {
     for (const id of ['reg', 'out']) {
       const d = R.findReport(id)!
-      expect(d.kind).toBe('stub'); expect(d.owner).toBe(true)
+      expect(d.kind).toBe(id === 'reg' ? 'link' : 'stub'); expect(d.owner).toBe(true)
       expect(R.rowsFor(d, env(), rangeOf('this').cur, F())).toEqual([])
     }
-    expect(R.findReport('reg')!.stub).toBe('Phase 7')
+    expect(R.findReport('reg')!.link).toBe('/payroll?tab=sheet')
     expect(R.findReport('out')!.stub).toBe('Phase 6')
     expect(R.reportsFor('manager').map((d) => d.id)).toEqual(['att', 'late', 'ot', 'leave', 'head'])
     expect(R.reportsFor('owner')).toHaveLength(7)

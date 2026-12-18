@@ -2,7 +2,7 @@
 // Reports (owner and manager; mock screens-c.js "reports"). The hub (categories, favourites, recent, search, tiles) and one report view (range,
 // department / grade / person filters, group by, saved views, stat cards with change, a chart, a sortable table with totals, Export CSV), plus the
 // Headcount dashboard. Everything is computed in the browser from data this login may read; nothing is written to Firestore. The charts are in-house
-// SVG strings (logic/charts.ts, no chart library). Payroll register and Advances and loans are stubs until Phases 7 and 6.
+// SVG strings (logic/charts.ts, no chart library). The Payroll register opens the Payroll screen's Period sheet; Advances and loans outstanding is still a stub.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -28,6 +28,8 @@ const toast = useToast()
 
 const openId = computed(() => (typeof route.query.r === 'string' ? route.query.r : ''))
 const def = computed(() => store.list.find((d) => d.id === openId.value) || null)
+// A report that is a screen of its own (the payroll register) is opened there, also from a typed /reports?r=reg.
+watch(def, (d) => { if (d?.link) void router.replace(d.link) }, { immediate: true })
 const loadErr = ref(false)
 
 // ---------------- hub ----------------
@@ -54,6 +56,8 @@ async function loadTiles() {
   }
 }
 function openReport(id: string) {
+  const link = store.list.find((d) => d.id === id)?.link
+  if (link) return void router.push(link)
   store.opened(id)
   void router.push({ path: '/reports', query: { r: id } })
 }
@@ -338,7 +342,7 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
       </div>
       <p id="sc-sub" class="sc-sm sc-ds">{{ def.desc }} {{ range ? range.sub + '.' : '' }}</p>
 
-      <div v-if="isStub" class="bn amber" role="status" data-testid="report-stub"><span>{{ def.title }} arrives in {{ def.stub }}. It needs {{ def.id === 'reg' ? 'the payroll cycles, which are not moved to this portal yet' : 'the advance and loan ledgers, which come with the Advances and Loans screens' }}. Nothing is shown here until then, so no figure is guessed.</span></div>
+      <div v-if="isStub" class="bn amber" role="status" data-testid="report-stub"><span>{{ def.title }} arrives in {{ def.stub }}. It needs the advance and loan ledgers rolled up per person, which is not built yet. Nothing is shown here until then, so no figure is guessed.</span></div>
 
       <template v-else>
         <div id="sc-views" class="sc-views" aria-label="Saved views">
