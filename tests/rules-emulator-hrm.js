@@ -930,12 +930,12 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     const stateOf=db=>{const m={};for(const k of db.docs.keys())m[k]=db.get(k);return m;};
     // the difference between two states, as the writes that turn one into the other
     const diffOf=(a,b)=>{const out=[];
-      Object.keys(b).forEach(k=>{if(!(k in a))out.push({op:'set',path:k,data:b[k]});
+      Object.keys(b).forEach(k=>{if(!(k in a)||(/^hrm_notifications\//.test(k)&&JSON.stringify(a[k])!==JSON.stringify(b[k])))out.push({op:'set',path:k,data:b[k]});   // lockdown (18 Dec 2026): a bell row whose auto id collides with an older one is a NEW row, not an edit
         else if(JSON.stringify(a[k])!==JSON.stringify(b[k])){const ch={};Object.keys(b[k]).forEach(f=>{if(JSON.stringify(a[k][f])!==JSON.stringify(b[k][f]))ch[f]=b[k][f];});out.push({op:'update',path:k,data:ch});}});
       Object.keys(a).forEach(k=>{if(!(k in b))out.push({op:'delete',path:k});});return out;};
     // seed the emulator with `pre` (rules off), then send `changes` as ONE batch as `w` (rules on): the commit's promise
     async function replay(pre,changes,w){
-      await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
+      await reset();for(const k of Object.keys(pre))if(!(/^hrm_notifications\//.test(k)&&changes.some(c=>c.path===k)))await seed(k,pre[k]);   // lockdown (18 Dec 2026): the in-memory db restarts its auto ids, so a bell row of this batch can share an id with one left in `pre`; in production ids never collide, and the replay would turn the create into an update of somebody else's row
       const d=as(w);const b=writeBatch(d);
       changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
       return b.commit();
@@ -1656,11 +1656,11 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     }
     const stOf=db=>{const m={};for(const k of db.docs.keys())m[k]=db.get(k);return m;};
     const dfOf=(a,b)=>{const out=[];
-      Object.keys(b).forEach(k=>{if(!(k in a))out.push({op:'set',path:k,data:b[k]});
+      Object.keys(b).forEach(k=>{if(!(k in a)||(/^hrm_notifications\//.test(k)&&JSON.stringify(a[k])!==JSON.stringify(b[k])))out.push({op:'set',path:k,data:b[k]});   // lockdown (18 Dec 2026): a bell row whose auto id collides with an older one is a NEW row, not an edit
         else if(JSON.stringify(a[k])!==JSON.stringify(b[k])){const ch={};Object.keys(b[k]).forEach(f=>{if(JSON.stringify(a[k][f])!==JSON.stringify(b[k][f]))ch[f]=b[k][f];});out.push({op:'update',path:k,data:ch});}});
       Object.keys(a).forEach(k=>{if(!(k in b))out.push({op:'delete',path:k});});return out;};
     async function rp(pre,changes,w){
-      await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
+      await reset();for(const k of Object.keys(pre))if(!(/^hrm_notifications\//.test(k)&&changes.some(c=>c.path===k)))await seed(k,pre[k]);   // lockdown (18 Dec 2026): the in-memory db restarts its auto ids, so a bell row of this batch can share an id with one left in `pre`; in production ids never collide, and the replay would turn the create into an update of somebody else's row
       const d=as(w);const b=writeBatch(d);
       changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
       return b.commit();}
@@ -2108,11 +2108,11 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     };
     const stE=db=>{const m={};for(const k of db.docs.keys())m[k]=db.get(k);return m;};
     const dfE=(a,b)=>{const out=[];
-      Object.keys(b).forEach(k=>{if(!(k in a))out.push({op:'set',path:k,data:b[k]});
+      Object.keys(b).forEach(k=>{if(!(k in a)||(/^hrm_notifications\//.test(k)&&JSON.stringify(a[k])!==JSON.stringify(b[k])))out.push({op:'set',path:k,data:b[k]});   // lockdown (18 Dec 2026): a bell row whose auto id collides with an older one is a NEW row, not an edit
         else if(JSON.stringify(a[k])!==JSON.stringify(b[k])){const ch={};Object.keys(b[k]).forEach(f=>{if(JSON.stringify(a[k][f])!==JSON.stringify(b[k][f]))ch[f]=b[k][f];});out.push({op:'update',path:k,data:ch});}});
       Object.keys(a).forEach(k=>{if(!(k in b))out.push({op:'delete',path:k});});return out;};
     async function rpE(pre,changes,w){
-      await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
+      await reset();for(const k of Object.keys(pre))if(!(/^hrm_notifications\//.test(k)&&changes.some(c=>c.path===k)))await seed(k,pre[k]);   // lockdown (18 Dec 2026): the in-memory db restarts its auto ids, so a bell row of this batch can share an id with one left in `pre`; in production ids never collide, and the replay would turn the create into an update of somebody else's row
       const d=as(w);const b=writeBatch(d);
       changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
       return b.commit();}

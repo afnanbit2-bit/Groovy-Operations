@@ -94,8 +94,10 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   await bad('has flow null',d=>Object.assign(d,{flow:null}));
   await bad('has an id that is not its document id',d=>Object.assign(d,{id:'PO-999'}));
   await t('a manager cannot create a flow:2 draft under a non-PO id',async()=>{await reset();await assertFails(setDoc(doc(as(AFNAN),'pos','X-1'),Object.assign(draft('X-1'))));});
-  await t('legacy creates (no flow key) are unchanged: Raees, Arfat and an owner may still create',async()=>{await reset();
-    for(const [w,id] of [[RAEES,'PO-601'],[ARFAT,'PO-602'],[AFNAN,'PO-603']])await assertSucceeds(setDoc(ref(w,id),legacy(id)));});
+  // Rules lockdown (18 Dec 2026), a deliberate change: pos create/update is the production floor only (isFloorStaff); Raees and Umair never write a PO (js/store.js only reads pos), so they are now refused.
+  await t('legacy creates (no flow key): Arfat and an owner may still create; Raees (store) and Umair (fulfilment) may not any more',async()=>{await reset();
+    for(const [w,id] of [[ARFAT,'PO-602'],[AFNAN,'PO-603']])await assertSucceeds(setDoc(ref(w,id),legacy(id)));
+    for(const [w,id] of [[RAEES,'PO-601'],[UMAIR,'PO-609']])await assertFails(setDoc(ref(w,id),legacy(id)));});
   await t('Kashif cannot create a legacy-shaped PO',async()=>{await reset();await assertFails(setDoc(ref(UZAIB,'PO-604'),legacy('PO-604')));});
   await t('QA / signed-out cannot create a legacy PO',async()=>{await reset();await assertFails(setDoc(ref(QA,'PO-605'),legacy('PO-605')));await assertFails(setDoc(ref('anon','PO-606'),legacy('PO-606')));});
   await t('a legacy-shaped create cannot smuggle entry keys',async()=>{await reset();await assertFails(setDoc(ref(AFNAN,'PO-607'),Object.assign(legacy('PO-607'),{cutEntry:{rev:1}})));
@@ -178,16 +180,17 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   await t('managers may edit the ordinary fields of a draft and an in-progress PO (qty, notes, name)',async()=>{
     for(const seeder of [sDraft,sProg]){await reset();await seeder();await assertSucceeds(updateDoc(ref(AFNAN,ID),{qty:120,notes:'n',name:'New name'}));}});
   await t('a manager may approve a cut variance on an in-progress PO (cutOverride) and put a printLog on it',async()=>{await reset();await sProg();
-    await assertSucceeds(updateDoc(ref(MUSTAFA,ID),{cutOverride:{by:'mustafa',reason:'x'}}));await assertSucceeds(updateDoc(ref(RAEES,ID),{printLog:[]}));});
+    await assertSucceeds(updateDoc(ref(MUSTAFA,ID),{cutOverride:{by:'mustafa',reason:'x'}}));await assertFails(updateDoc(ref(RAEES,ID),{printLog:[]}));});
   await t('a manager may cancel a draft and an in-progress flow:2 PO (cancelPO fields); Arfat and Raees may not',async()=>{
     const cancel={poStatus:'cancelled',currentStage:null,cancelledAt:'x',cancelledBy:'mustafa',cancelledReason:'r',cancelledFromStatus:'reserved',cancelledFromStage:null};
     for(const seeder of [sDraft,sProg]){await reset();await seeder();await assertSucceeds(updateDoc(ref(MUSTAFA,ID),cancel));
       for(const w of [ARFAT,RAEES]){await reset();await seeder();await assertFails(updateDoc(ref(w,ID),cancel));}}});
   await t('a cancel may not carry cut data with it',async()=>{await reset();await sProg();await assertFails(updateDoc(ref(AFNAN,ID),{poStatus:'cancelled',cutQty:{S:1}}));});
   await t('a LIVE flow:2 PO is updated like any legacy PO by signed-in users (stage work, override, force-advance)',async()=>{await reset();await sLive();
-    await assertSucceeds(updateDoc(ref(RAEES,ID),{currentStage:'stitching','stages.bundling.done':true}));await assertSucceeds(updateDoc(ref(AFNAN,ID),{cutOverride:{by:'afnan'}}));});
+    await assertFails(updateDoc(ref(RAEES,ID),{currentStage:'stitching','stages.bundling.done':true}));await assertSucceeds(updateDoc(ref(AFNAN,ID),{currentStage:'stitching','stages.bundling.done':true}));await assertSucceeds(updateDoc(ref(AFNAN,ID),{cutOverride:{by:'afnan'}}));});
   await t('legacy updates are unchanged for everybody signed in except Kashif (Raees, Arfat, owners)',async()=>{await reset();await sLegacy();
-    for(const w of [AFNAN,MUSTAFA,ARFAT,RAEES,UMAIR]){await assertSucceeds(updateDoc(ref(w,'PO-020'),{currentStage:'bundling','stages.cutting.done':true,cutQty:{S:1},cutAt:'x'}));await seed('PO-020',legacy('PO-020'));}});
+    for(const w of [AFNAN,MUSTAFA,ARFAT]){await assertSucceeds(updateDoc(ref(w,'PO-020'),{currentStage:'bundling','stages.cutting.done':true,cutQty:{S:1},cutAt:'x'}));await seed('PO-020',legacy('PO-020'));}
+    for(const w of [RAEES,UMAIR])await assertFails(updateDoc(ref(w,'PO-020'),{currentStage:'bundling','stages.cutting.done':true,cutQty:{S:1},cutAt:'x'}));});
   await t('QA and signed-out cannot update any PO',async()=>{for(const seeder of [sLegacy,sDraft,sProg,sLive]){await reset();await seeder();
     for(const w of [QA,'anon']){await assertFails(updateDoc(ref(w,'PO-020'),{qty:5}).catch(e=>{throw e;}));await assertFails(updateDoc(ref(w,ID),{qty:5}));}}});
 
@@ -259,7 +262,8 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   await t('legacy cut: nobody else gains anything - Arfat/Raees/Umair/QA/signed-out: the existing general rule still decides (QA and signed-out refused)',async()=>{
     await reset();await putRaw('pos/PO-001',legacyCutPo());
     for(const w of [QA,'anon'])await assertFails(updateDoc(ref(w,'PO-001'),CUT()));
-    for(const w of [ARFAT,RAEES,UMAIR,AFNAN,MUSTAFA]){await reset();await putRaw('pos/PO-001',legacyCutPo());await assertSucceeds(updateDoc(ref(w,'PO-001'),CUT()));}});
+    for(const w of [ARFAT,AFNAN,MUSTAFA]){await reset();await putRaw('pos/PO-001',legacyCutPo());await assertSucceeds(updateDoc(ref(w,'PO-001'),CUT()));}
+    for(const w of [RAEES,UMAIR]){await reset();await putRaw('pos/PO-001',legacyCutPo());await assertFails(updateDoc(ref(w,'PO-001'),CUT()));}});
   await t('legacy cut: after the cut, Kashif cannot write the PO again (printLog append aside)',async()=>{await reset();await putRaw('pos/PO-001',legacyCutPo());await assertSucceeds(updateDoc(ref(UZAIB,'PO-001'),CUT()));
     await assertFails(updateDoc(ref(UZAIB,'PO-001'),CUT()));await assertFails(updateDoc(ref(UZAIB,'PO-001'),{qty:3}));await assertSucceeds(updateDoc(ref(UZAIB,'PO-001'),{printLog:[{at:NOW,by:'uzaib',stage:'after-cut'}]}));});
 

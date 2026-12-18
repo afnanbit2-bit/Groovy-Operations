@@ -644,12 +644,12 @@ module.exports=async function(){
     s.ok('… read starts isQaRead()',/allow read:\s*if isQaRead\(\) \|\| signedIn\(\);/.test(hist));
     const pos=matchBlock('pos');
     // PO flow Phase 4 (15 Dec 2026), a deliberate change: the single `allow write: if signedIn()` was split into create / update / delete (flow:2 drafts, Kashif's entry keys). The read rule is unchanged.
-    s.ok('the pos document keeps its exact read rule (isQaRead||signedIn); its write is now split into create / update / delete (Phase 4)',/allow read:\s+if isQaRead\(\) \|\| signedIn\(\);/.test(pos)&&/allow create: if signedIn\(\)/.test(pos)&&/allow update:/.test(pos)&&/allow delete:/.test(pos)&&!/^\s*allow write:/m.test(pos));
+    s.ok('the pos document keeps its exact read rule (isQaRead||signedIn); its write is now split into create / update / delete (Phase 4)',/allow read:\s+if isQaRead\(\) \|\| signedIn\(\);/.test(pos)&&/allow create: if isFloorStaff\(\)/.test(pos)&&/allow update:/.test(pos)&&/allow delete:/.test(pos)&&!/^\s*allow write:/m.test(pos));
     for(const line of [
-      "match /bundles/{doc}              { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }"])
+      "match /bundles/{doc}              { allow read: if isQaRead() || signedIn(); allow write: if isFloorStaff(); }"])
       s.ok('unchanged line: '+line.slice(0,60).replace(/\s+/g,' ')+'…',RULES.indexOf(line)>-1);
     // Rules hardening (17 Dec 2026), a deliberate change: `activity` became create-only and `counters` a main-only, no-regress write (tests/rules-emulator-store-hardening.js). Their READ rule is unchanged.
-    s.ok('counters and activity keep their exact read rule (isQaRead||signedIn); their writes are now split (17 Dec 2026)',/match \/counters\/\{doc\} \{\s*allow read:\s+if isQaRead\(\) \|\| signedIn\(\);\s*allow create: if signedIn\(\) && doc == 'main';/.test(RULES)&&/match \/activity\/\{doc\} \{\s*allow read:\s+if isQaRead\(\) \|\| signedIn\(\);\s*allow create: if signedIn\(\);\s*allow update, delete: if false;/.test(RULES));
+    s.ok('counters and activity keep their exact read rule (isQaRead||signedIn); their writes are now split (17 Dec 2026)',/match \/counters\/\{doc\} \{\s*allow read:\s+if isQaRead\(\) \|\| signedIn\(\);\s*allow create: if signedIn\(\) && doc == 'main';/.test(RULES)&&/match \/activity\/\{doc\} \{\s*allow read:\s+if isQaRead\(\) \|\| signedIn\(\);\s*allow create: if signedIn\(\) && request\.resource\.data\.get\('u', ''\) == ldUser\(\);\s*allow update, delete: if false;/.test(RULES));
     // Gate Pass Phase 9 (11 Dec 2026) deliberately replaced the one-line open gatepasses rule: its READ rule is unchanged, its writes are the gpPass* rules (tests/gp-rules-lists.test.js, tests/rules-emulator-gatepass.js).
     s.ok('gatepasses keeps its read rule (Phase 9 replaced only its writes)',/match \/gatepasses\/\{doc\} \{\s*allow read: if isQaRead\(\) \|\| signedIn\(\);/.test(RULES));
     s.ok('settings/{doc} is untouched (owner write): the Production Ops switches live in the NEW ph_settings',/match \/settings\/\{doc\} \{\s*allow read: if isQaRead\(\) \|\| \(signedIn\(\)\);\s*allow write: if isOwner\(\);\s*\}/.test(RULES));

@@ -56,7 +56,8 @@ module.exports=async function(){
   const mail=u=>(defs.find(d=>d.u===u)||{}).email;
   s.eq('isQcFloor() emails = _PH_QC_USERS accounts (verified in USER_DEFS)',J(emails),J(JSON.parse(a.run('JSON.stringify(_PH_QC_USERS)')).map(mail).sort()));
   s.eq('QCD_USERS floor entries = _PH_QC_USERS',J(['faizan','haris']),a.run('JSON.stringify(_PH_QC_USERS)'));
-  s.ok('stock_transfers / bstock_* rules are signedIn() writes (no per-person list to mirror)',/match \/stock_transfers\/\{doc\}\s*\{[^}]*allow write: if signedIn\(\)/.test(RULES)&&/match \/bstock_items\/\{doc\}\s*\{[^}]*allow write: if signedIn\(\)/.test(RULES));
+  // Rules lockdown (18 Dec 2026), a deliberate change: these were signedIn() writes; they are now isPackingOps() (owners, managers, Faizan, Haris, a sign-up with the packing claim), tests/rules-emulator-lockdown.js.
+  s.ok('stock_transfers / bstock_* rules are isPackingOps() writes',/match \/stock_transfers\/\{doc\}\s*\{[^}]*allow write: if isPackingOps\(\)/.test(RULES)&&/match \/bstock_items\/\{doc\}\s*\{[^}]*allow write: if isPackingOps\(\)/.test(RULES)&&/function isPackingOps\(\)[\s\S]*?'faizan@groovy\.op','haris@groovy\.op'/.test(RULES));
 
   s.section('breaks: each guard reverted once, a named check must fail');
   const brk=(name,mut,pred)=>{

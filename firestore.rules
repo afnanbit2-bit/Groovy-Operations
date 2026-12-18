@@ -73,6 +73,37 @@ service cloud.firestore {
     // notice — nothing else. Mirror in js/patterns.js
     // _PATTERN_CUTTING_USERS.
     function isPatternCutting() { return signedIn() && userEmail() == 'uzaib@groovy.op'; }
+    // Rules lockdown (18 Dec 2026). Each helper names the people whose screens actually write the collection, found by
+    // reading the writers in js/ (table: docs/auth/rules-lockdown.md). A self-registered sign-up account is none of them.
+    // ldUser() is the sign-in name (the part of the email before the @), the same value the app calls session.u.
+    function ldUser() { return userEmail().split('@')[0]; }
+    // Production floor: owners, managers, the stage workers (session.stages in js/auth.js USER_DEFS) and the QC / packing floor.
+    function isFloorStaff() {
+      return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','arfat@groovy.op',
+        'haris@groovy.op','abbas@groovy.op','waqas@groovy.op','asghar@groovy.op','zohaib@groovy.op','uzaib@groovy.op','faizan@groovy.op'];
+    }
+    // Fabric Inventory page: owners, managers and Kashif (canFabric, js/shared.js nav).
+    function isFabricStaff() { return isOM() || isPatternCutting(); }
+    // B-Stock cartons and stock transfers: packing (Faizan), QC (Haris), owners, managers. By email only: the rules read no
+    // claim but email and empId (tests/rules-emulator-writesafety.js), so a sign-up account with the packing role is not in it.
+    function isPackingOps() {
+      return isOM() || (signedIn() && userEmail() in ['faizan@groovy.op','haris@groovy.op']);
+    }
+    // Printing / embellishments (js/embellishments.js canSeePrinting): owners, managers, Asghar, Zohaib, Waqas, Haris.
+    function isPrintCrew() {
+      return isOM() || (signedIn() && userEmail() in ['asghar@groovy.op','zohaib@groovy.op','waqas@groovy.op','haris@groovy.op']);
+    }
+    // hrm_notifications: is this row addressed to the caller? Same test as the bell (_myHRMNotifs, js/hrm.js): forUser is
+    // the caller's sign-in name, or forRole names a group the caller is in. 'store' = Raees, 'worker' = the stage workers (by email: the rules read no role claim). No code sends forRole 'worker', 'manager' or a role other than all / owner / owner_manager / store (grep, 18 Dec 2026).
+    function hnRoleMine(r) {
+      return r == 'all'
+        || (r == 'owner' && isOwner())
+        || (r == 'manager' && isManager())
+        || (r == 'owner_manager' && isOM())
+        || (r == 'store' && signedIn() && userEmail() == 'raees@groovy.op')
+        || (r == 'worker' && signedIn() && userEmail() in ['haris@groovy.op','abbas@groovy.op','waqas@groovy.op','asghar@groovy.op','zohaib@groovy.op']);
+    }
+    function hnMine(d) { return d.forUser == ldUser() || hnRoleMine(d.forRole); }
     // The Board (Sept 2026). Mirrors BOARD_USERS / BOARD_OWNERS in
     // js/auth.js BY EMAIL; tests/theboard.test.js fails if the two lists
     // ever disagree. isBoardOwner() is NOT the app's `owner` role -- it is
@@ -315,10 +346,10 @@ service cloud.firestore {
       //          and a printLog append. Everyone else signed in: as before, but never the entry keys, and a flow:2 PO that
       //          is not live yet cannot have its cut / stage fields written (only a manager may cancel it).
       //  delete  was any signed-in user; now owners and Mustafa (what _poCanDelete already says).
-      allow create: if signedIn() && !pofKashif()
+      allow create: if isFloorStaff() && !pofKashif()
                     && ((!request.resource.data.keys().hasAny(['flow','cutEntry','entryStartedAt','entryStartedBy','liveAt','liveBy']))
                         || (isProdOpsManager() && pofDraftOk(request.resource.data, doc)));
-      allow update: if pofFlowSame()
+      allow update: if isFloorStaff() && pofFlowSame()
                     && (pofGeneralOk()
                         || (pofKashif() && (pofEntryOk() || pofLiveOk() || pofLegacyCutOk() || (pofAff().hasOnly(['printLog']) && pofAff().hasAll(['printLog'])))));
       allow delete: if isOwner() || isMustafa();
@@ -343,7 +374,7 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
-    match /bundles/{doc}              { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    match /bundles/{doc}              { allow read: if isQaRead() || signedIn(); allow write: if isFloorStaff(); }
     // Gate Pass Phase 9 ("Publish B", Dec 2026): gatepasses, returns and gatepass_edit_requests are no longer "any signed-in user may write".
     // Bodies: see the "Gate Pass Phase 9" block at the end of this file (gpPass*, gpRet*, gpReq*).
     match /gatepasses/{doc} {
@@ -366,7 +397,7 @@ service cloud.firestore {
     // approval flow, approved by an owner.
     match /fabricin/{doc} {
       allow read:           if isQaRead() || (signedIn());
-      allow create, update: if signedIn();
+      allow create, update: if isFabricStaff();
       allow delete:         if isOwner() || isMustafa();
     }
     match /fabric_inventory/{doc} {
@@ -383,8 +414,8 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     // Drawstrings: lightweight per-color meter balances + their movement log.
-    match /fabric_drawstrings/{doc} { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /drawstring_moves/{doc}   { allow read: if isQaRead() || (signedIn()); allow create: if signedIn(); allow update, delete: if false; }
+    match /fabric_drawstrings/{doc} { allow read: if isQaRead() || signedIn(); allow write: if isFabricStaff(); }
+    match /drawstring_moves/{doc}   { allow read: if isQaRead() || (signedIn()); allow create: if isFabricStaff(); allow update, delete: if false; }
     // Edit/delete approval requests for gatepasses/returns/fabricin.
     // Any signed-in user can read (so they can see their own pending state)
     // and create requests; approval/rejection is gated to OM at the app layer.
@@ -398,7 +429,7 @@ service cloud.firestore {
     // updates or deletes one, so no signed-in user may rewrite or erase the trail (owners use the Console).
     match /activity/{doc} {
       allow read:   if isQaRead() || signedIn();
-      allow create: if signedIn();
+      allow create: if signedIn() && request.resource.data.get('u', '') == ldUser();
       allow update, delete: if false;
     }
     // Counters (17 Dec 2026): the one document `main`, written inside transactions by many roles (PO / gate pass / return /
@@ -427,7 +458,7 @@ service cloud.firestore {
     // Custom products added from the New PO form (name + assigned code),
     // merged with the static PRODUCT_CATALOG at runtime. Any signed-in user
     // may read and create; edits/deletes are open (managed at the app layer).
-    match /products/{doc}             { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    match /products/{doc}             { allow read: if isQaRead() || signedIn(); allow write: if isProdOpsManager(); }
     // Daily fulfilment performance (dispatch & returns) — one doc per day.
     // Written by the people who can open Courier Performance: owners, managers and the fulfilment account (Umair).
     // js/fulfillment.js _canViewFulfillment(); import is owners/managers in the app. Delete: owners (nothing deletes one).
@@ -452,9 +483,9 @@ service cloud.firestore {
     // booked stock-transfer receipts. Any signed-in user reads/writes; the app
     // layer gates who does what (Faizan books transfers, Haris dispositions,
     // managers view B-stock).
-    match /bstock_items/{doc}         { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /bstock_cartons/{doc}       { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /stock_transfers/{doc}      { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    match /bstock_items/{doc}         { allow read: if isQaRead() || signedIn(); allow write: if isPackingOps(); }
+    match /bstock_cartons/{doc}       { allow read: if isQaRead() || signedIn(); allow write: if isPackingOps(); }
+    match /stock_transfers/{doc}      { allow read: if isQaRead() || signedIn(); allow write: if isPackingOps(); }
 
     // ── Store ──
     // Store ledger (17 Dec 2026): written only by owners, managers and the store role (Raees) -- js/store.js and
@@ -474,16 +505,16 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['itemCode','_id']);
       allow delete: if isOwner();
     }
-    match /store_notifications/{doc}  { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /store_categories/{doc}     { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /store_requests/{doc}       { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /trim_templates/{doc}       { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    match /store_notifications/{doc}  { allow read: if isQaRead() || signedIn(); allow write: if isStoreOps(); }
+    match /store_categories/{doc}     { allow read: if isQaRead() || signedIn(); allow write: if isStoreOps(); }
+    match /store_requests/{doc}       { allow read: if isQaRead() || signedIn(); allow write: if isStoreOps(); }
+    match /trim_templates/{doc}       { allow read: if isQaRead() || signedIn(); allow write: if isStoreOps(); }
     // PO issue/edit workflow + shortfall tracking, read by the Store
     // dashboard + PO Issue Requests page. Missing rules here caused 403s
     // on every store dashboard load.
-    match /po_issue_requests/{doc}    { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /po_edit_requests/{doc}     { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /po_shortfalls/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    match /po_issue_requests/{doc}    { allow read: if isQaRead() || signedIn(); allow write: if isStoreOps(); }
+    match /po_edit_requests/{doc}     { allow read: if isQaRead() || signedIn(); allow write: if isStoreOps(); }
+    match /po_shortfalls/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if isStoreOps(); }
 
     // ── Store Accounts (Sept 2026 — replaces the Store Cash Ledger) ──
     // Entry is Raees (the store role) + owners; everyone signed in reads.
@@ -684,8 +715,8 @@ service cloud.firestore {
     match /store_cash_snapshots/{doc} { allow read: if isQaRead() || (signedIn()); allow write: if isOwner(); }
 
     // ── Embellishments / printing ──
-    match /article_recipes/{doc}      { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /printing_jobs/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    match /article_recipes/{doc}      { allow read: if isQaRead() || signedIn(); allow write: if isPrintCrew(); }
+    match /printing_jobs/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if isPrintCrew(); }
     // QC reports and printing billing (17 Dec 2026). Written by owners, managers and Haris (the QC worker) --
     // js/embellishments.js canViewQCReport() / isQCWorker(). Billing APPROVAL (status, approvedBy, approvedAt, notes) is
     // owners + managers only: canApproveBilling() is exactly afnan, ammar, arfat, mustafa. Haris's updates are the rework-return
@@ -708,9 +739,9 @@ service cloud.firestore {
       allow update: if isOM() || (isQcWorker() && billingNotApproval());
       allow delete: if isOwner();
     }
-    match /sla_events/{doc}           { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /communication_notes/{doc}  { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
-    match /color_library/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
+    match /sla_events/{doc}           { allow read: if isQaRead() || signedIn(); allow write: if isPrintCrew(); }
+    match /communication_notes/{doc}  { allow read: if isQaRead() || signedIn(); allow write: if isPrintCrew(); }
+    match /color_library/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if isPrintCrew(); }
 
     // ── HRM core ──
     // Policies + increment logs are owner+manager territory.
@@ -1705,11 +1736,20 @@ service cloud.firestore {
     function qaOwnNotice(d) {
       return d.get('forUser', '') == 'claude' && d.get('forRole', '') == '';
     }
+    // Lockdown (18 Dec 2026): the rows carry advance and loan amounts, so a row is read only by who it is addressed to (hnMine,
+    // the bell's own test) and by the two owners, whose cleanup and backup tools read every row. The bell now asks with where()
+    // on forUser / forRole (js/hrm.js loadHRMSession4Data), because rules are not filters. A single-row get of a row that does
+    // not exist is allowed (request.method == 'get'), so the "raised before?" checks in js/marketing.js, gp-reports.js, purchases.js still run. Anyone
+    // signed in may still CREATE a row for someone else (that is how every request reaches its approver) if it is well formed; a row addressed to nobody (forUser '' and forRole '', which some callers write when the addressee is unknown) is allowed too, and only the owners can ever read it.
+    // An addressee may change only readBy (dismiss); the owners may delete.
+    function hnCreateOk(d) {
+      return d.get('forUser', '') is string && d.get('forRole', '') is string && d.get('readBy', []) is list;
+    }
     match /hrm_notifications/{doc} {
-      allow read:   if isQaRead() || signedIn();
-      allow create: if signedIn() || (isQa() && qaOwnNotice(request.resource.data));
-      allow update: if signedIn() || (isQa() && qaOwnNotice(resource.data) && qaOwnNotice(request.resource.data));
-      allow delete: if signedIn();
+      allow read:   if isQaRead() || isOwner() || (signedIn() && ((request.method == 'get' && resource == null) || hnMine(resource.data)));
+      allow create: if (signedIn() && hnCreateOk(request.resource.data)) || (isQa() && qaOwnNotice(request.resource.data));
+      allow update: if (signedIn() && hnMine(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy'])) || (isQa() && qaOwnNotice(resource.data) && qaOwnNotice(request.resource.data));
+      allow delete: if isOwner();
     }
 
     // ── Bug Tracker ──
@@ -1718,7 +1758,12 @@ service cloud.firestore {
     // (status, assign, comments, upvotes) also open to signed-in users
     // since the actions are gated at the app layer.
     match /bug_reports/{doc} {
-      allow read: if isQaRead() || signedIn(); allow write: if signedIn();
+      allow read: if isQaRead() || signedIn();
+      // Lockdown (18 Dec 2026): anyone files a report in their own name; only owners/managers triage, and a reporter may
+      // comment on, upvote or verify their own report (js/shared.js). Nobody deletes (the app never does).
+      allow create: if signedIn() && request.resource.data.get('reportedBy', '') == ldUser();
+      allow update: if isOM() || (signedIn() && resource.data.get('reportedBy', '') == ldUser());
+      allow delete: if isOwner();
     }
 
     // ── Notes / Wiki (Phase 1 of the Notion+Milanote module, Sept 2026) ──

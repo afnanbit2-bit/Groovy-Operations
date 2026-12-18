@@ -4230,13 +4230,31 @@ function _populateOwnerPayrollKPI(){
 // HRM Session 4 — Advances + Loans + Policy Engine + Notifications
 // ───────────────────────────────────────────────────────────
 
+// Rules lockdown (18 Dec 2026): hrm_notifications is read only by who a row is addressed to, and rules are not filters, so the
+// bell asks for exactly its own rows: forUser == me, plus forRole == each group I am in (the same test as _myHRMNotifs below).
+// Merged by id and sorted newest first here; no orderBy, so no composite index. Resolves to {docs:[...]} like getDocs.
+async function _hrmLoadMyNotifs(){
+  if(!session)return{docs:[]};
+  const q=[where('forUser','==',session.u)];
+  const roles=['all'];
+  if(session.role==='owner'){roles.push('owner','owner_manager');}
+  else if(session.role==='manager'){roles.push('manager','owner_manager');}
+  else if((session.role==='store'||session.role==='worker')&&!session.signup)roles.push(session.role);   // by email in the rules (hnRoleMine): a sign-up account is refused those two, so it does not ask
+  roles.forEach(r=>q.push(where('forRole','==',r)));
+  const snaps=await Promise.all(q.map(c=>getDocs(query(collection(db,'hrm_notifications'),c)).catch(()=>({docs:[]}))));
+  const seen=new Set(),docs=[];
+  snaps.forEach(s=>s.docs.forEach(d=>{if(!seen.has(d.id)){seen.add(d.id);docs.push(d);}}));
+  docs.sort((a,b)=>((b.data()||{}).createdAt||0)-((a.data()||{}).createdAt||0));
+  return{docs};
+}
+
 async function loadHRMSession4Data(){
   try{
     const[advSnap,loanSnap,polSnap,notifSnap]=await Promise.all([
       getDocs(query(collection(db,'advance_requests'),orderBy('requestedAt','desc'))).catch(()=>({docs:[]})),
       getDocs(query(collection(db,'loans'),orderBy('approvedAt','desc'))).catch(()=>({docs:[]})),
       getDocs(query(collection(db,'policy_change_log'),orderBy('changedAt','desc'))).catch(()=>({docs:[]})),
-      getDocs(query(collection(db,'hrm_notifications'),orderBy('createdAt','desc'))).catch(()=>({docs:[]}))
+      _hrmLoadMyNotifs()
     ]);
     allAdvances=advSnap.docs.map(d=>({...d.data(),_id:d.id}));
     allLoans=loanSnap.docs.map(d=>({...d.data(),_id:d.id}));
