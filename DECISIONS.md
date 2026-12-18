@@ -465,3 +465,11 @@ Ammar asked: "why is test shut off on it?" Answer: the gate (D6) approved only o
 - **Signed-out `GET /hrm/` giving a bare 403: left as is.** `isNavigation` in `hrm-gate.mjs` gives the 302 to `enter.html` only to a request that looks like a page load; anything else (curl, fetch) gets 403 so the portal's files and API-style calls are never redirected into HTML. I agree with it.
 - **Not verified.** The lookup against the live Identity Toolkit, a real passkey ID token, and the web key's restrictions were not exercised (no sign-in, no live calls). Tests inject the lookup.
 - **After merge.** Ammar signs out and signs in again (either way works), hard-refreshes `/hrm/enter.html`. If it still refuses, the Netlify function log for `hrm-session` carries the reason code.
+
+## HRM sidebar collapsed to one portal link (18 Dec 2026, Afnan)
+
+- The HRM sidebar group (Attendance, Employees, Payroll, Leave, Exits, Advances, Loans, Policy Engine) is now ONE item, "HRM" (`#nav-hrm-link`), which calls `window.openHRMPortal()` = same-tab `window.location.assign('/hrm/')`. Same visibility as before: owner and manager only (the old group was `om`-gated).
+- The phone bar's HRM button now calls `openHRMPortal()` instead of opening a sheet. `openHRMSheet`, `toggleHRMNav`, `hrmSubItems` and the sub-nav markup were nav-only code and are deleted (no dead code).
+- The in-app pages are NOT removed: `showPage('attendance'|'hrm-*')`, their routes, titles and the phone group map are untouched, so `#hash` routes still work as a fallback. Only the nav entries are gone.
+- Tests: `hrm-subnav-height.test.js` (tested the removed sub-nav) replaced by `hrm-nav-portal.test.js`; `hrm-leave.test.js` and `hrm-exit.test.js` each lost the assertions that grepped the removed nav/sheet entries (router, title, group map assertions kept).
+- Revert: `git revert <merge commit of this PR>` (restores the group, the sheet and the old test). Bump `CACHE_VERSION` again on the revert.

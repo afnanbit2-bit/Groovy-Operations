@@ -309,6 +309,12 @@
 ## Next
 - After merge: Ammar signs out/in, hard refresh; if still refused read the hrm-session function log reason code.
 
+## HRM single nav link (18 Dec 2026)
+- Goal: sidebar + phone bar HRM = one item to /hrm/ (owner/manager only).
+- Files touched: js/shared.js (buildNav hrmNav, _renderMobNav HRM button, openHRMPortal; removed openHRMSheet/toggleHRMNav/hrmSubItems), sw.js v454, tests/hrm-nav-portal.test.js (new, replaces hrm-subnav-height), tests/hrm-leave.test.js, tests/hrm-exit.test.js, DECISIONS.md.
+- Gotcha: old in-app hrm pages stay routable via showPage/hash; only nav entries removed.
+- Revert: revert the merge commit.
+
 
 ---
 

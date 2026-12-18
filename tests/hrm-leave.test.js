@@ -337,7 +337,7 @@ module.exports=async function(){
     s.ok('sw.js precaches /js/hrm-leave.js',/'\/js\/hrm-leave\.js'/.test(sw));
     const nav=(sess)=>{const a=SC.mkApp({leave:true,session:sess,globals:{}});return a;};
     const shared=read('js/shared.js');
-    s.ok('the nav entry, the mobile sheet entry, the page route and the title exist and are guarded by hleaveCanManage',/hrmSubItems\.push\(\{id:'hrm-leave'/.test(shared)&&/pageId:'hrm-leave'/.test(shared)&&/else if\(id==='hrm-leave'\)/.test(shared)&&/'hrm-leave':'HRM Leave'/.test(shared)&&/'hrm-leave':'hrm'/.test(shared)&&(shared.match(/hleaveCanManage/g)||[]).length>=3);
+    s.ok('the page route, the title and the group map exist and are guarded by hleaveCanManage',/else if\(id==='hrm-leave'\)/.test(shared)&&/'hrm-leave':'HRM Leave'/.test(shared)&&/'hrm-leave':'hrm'/.test(shared)&&(shared.match(/hleaveCanManage/g)||[]).length>=1);
     s.ok('hleaveCanManage is true for exactly afnan, ammar, mustafa',['afnan','ammar','mustafa'].every(u=>SC.mkApp({leave:true,session:{u,role:'owner'}}).F.hleaveCanManage()===true)&&['arfat','umair','e1','claude'].every(u=>SC.mkApp({leave:true,session:{u,role:'manager'}}).F.hleaveCanManage()===false));
   }
 
