@@ -13,6 +13,7 @@ import * as S from '@/logic/shifts'
 import * as O from '@/logic/overtime'
 import { useAttendanceStore, type MonthBundle } from './attendance'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 type Rec = Record<string, any>
 const fail = (message: string): Done => ({ ok: false, message })
 
@@ -33,7 +34,7 @@ export const useOvertimeStore = defineStore('overtime', () => {
   const noGrade = computed(() => S.otNoGrade(att.people))
   const list = computed(() => {
     if (!month.value) return []
-    const emps = att.people.filter((e) => e.status !== 'inactive' && String(e.k40UserId || '').trim())
+    const emps = att.people.filter((e) => isActiveEmployee(e) && String(e.k40UserId || '').trim())
     return O.rows(month.value.range.byEmp as any, emps, approvals.value)
   })
 

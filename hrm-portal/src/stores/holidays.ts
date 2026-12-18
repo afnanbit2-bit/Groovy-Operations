@@ -19,6 +19,7 @@ import { todayKarachi } from '@/logic/leave'
 import * as H from '@/logic/holidays'
 import { useAttendanceStore } from './attendance'
 import { useLeaveStore, type Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 const fail = (message: string): Done => ({ ok: false, message })
 
 export const useHolidaysStore = defineStore('holidays', () => {
@@ -59,14 +60,14 @@ export const useHolidaysStore = defineStore('holidays', () => {
 
   /** Ask the package for a year and build a draft with the saved rows of that year kept. Never writes. */
   async function suggest(year: string): Promise<H.Draft> {
-    return H.startDraft(year, list.value, await H.suggestHolidays(year))
+    return H.startDraft(year, list.value, await H.suggestHolidays(year, today.value))
   }
 
   /** hshiftSaveHolidays + _persistPolicyChange. */
   async function save(draft: H.Draft, reason: string): Promise<Done> {
     if (!isOwner.value) return fail('Owners only.')
     if (!writeOn.value) return fail('Saving holidays here needs the switch turned on first (VITE_HOLIDAYS_WRITE). Nothing was changed. Change them in GRVY Ops, Policy Engine, for now.')
-    const plan = H.planSave(list.value, draft)
+    const plan = H.planSave(list.value, draft, today.value)
     if (!plan.ok) return fail(plan.errors[0])
     if (!plan.changed) return { ok: true, message: 'No change.' }
     if (!reason || !reason.trim()) return fail('Write the reason. It is kept in the policy log.')
@@ -77,7 +78,7 @@ export const useHolidaysStore = defineStore('holidays', () => {
     } catch (e) {
       return fail(isDenied(e) ? 'Not saved: the rules do not allow it (only Afnan and Ammar can change policy).' : 'Not saved: ' + ((e as Error).message || 'try again'))
     }
-    const affected = att.people.filter((e) => e.status !== 'inactive').length
+    const affected = att.people.filter(isActiveEmployee).length
     // The one shared in-memory policy now holds the new list; the leave store re-reads on its next load.
     att.rawPolicy = { ...att.rawPolicy, holidays: plan.newList, lastUpdatedBy: by, lastUpdatedAt: now }
     att.cache.clear()

@@ -9,6 +9,8 @@ import * as A from './attendance'
 import { gradeNumber } from './grade'
 import { fmtDate } from './format'
 import type { FmtKey } from './charts'
+import { isActiveEmployee } from './active'
+import { countingFrom } from './policyStart'
 type Rec = Record<string, any>
 
 export const r1 = (v: number) => Math.round(v * 10) / 10
@@ -23,7 +25,7 @@ export interface Person { id: string; name: string; dept: string; grade: number 
 export function peopleOf(emps: Rec[]): Person[] {
   const seed = A.provisionalJoinDate(emps)
   return emps
-    .filter((e) => e.status !== 'inactive')
+    .filter(isActiveEmployee)
     .map((e) => ({
       id: String(e._id),
       name: String(e.name || e._id),
@@ -154,9 +156,15 @@ function leaveBits(t: A.Tallied | undefined) {
   return { cas, sick, ann, unp, lv, paidHalfAbs, unpaidAbs, days: todayHit }
 }
 
+/** The start-date note every attendance figure carries: counted only from the policy's attendanceCountsFrom (blank = nothing is counted yet). */
+export function countsFromNote(policies: unknown): string {
+  const from = countingFrom(policies)
+  return from ? 'Attendance is counted from ' + fmtDate(from) + ' (the policy start date). Days before it are not late, not absent and not in any rate.' : 'The policy has no start date for counting attendance yet, so nothing is counted as late or absent.'
+}
 export const REPORTS: ReportDef[] = [
   {
     id: 'att', cat: 'att', title: 'Attendance summary', desc: 'Present, absent, leave and late days for each person and department.', icon: 'uchk', kind: 'period',
+    note: (env) => countsFromNote(env.policies),
     row: (p, t) => {
       if (!p.tracked || !t) return null
       const l = leaveBits(t)
@@ -180,7 +188,7 @@ export const REPORTS: ReportDef[] = [
   },
   {
     id: 'late', cat: 'time', title: 'Late and early leave', desc: 'Who arrives late or leaves early, and the time it adds up to.', icon: 'clock', kind: 'period',
-    note: (env) => (S.activeOn(S.shiftPolicy(env.policies), env.today) ? '' : 'Department shift templates are off in the policy, so early leaves are not judged and only late marks show. The time column counts early-leave minutes: late minutes are not kept by the attendance count.'),
+    note: (env) => countsFromNote(env.policies) + (S.activeOn(S.shiftPolicy(env.policies), env.today) ? '' : ' Department shift templates are off in the policy, so early leaves are not judged and only late marks show. The time column counts early-leave minutes: late minutes are not kept by the attendance count.'),
     row: (p, t, env, span) => {
       if (!p.tracked || !t) return null
       const early = t.early || 0,
@@ -395,7 +403,10 @@ export const fmtDay = fmtDate
 export function noPunchDaysOf(env: Env, span: Span): Set<string> {
   if (span.end < span.start) return new Set()
   const r = A.computeRange({ ...env.input, startDay: span.start, endDay: span.end })
-  return new Set([...r.noPunchDays, ...r.failedDays])
+  // days before the policy start are not counted at all (computeRange leaves them out of r.days), so the charts leave them out too, never as a zero
+  const counted = new Set(r.days)
+  const before = A.rangeDays(span.start, span.end).filter((d) => !counted.has(d))
+  return new Set([...r.noPunchDays, ...r.failedDays, ...before])
 }
 
 export interface SpanFacts { noPunchDays: string[]; failedDays: string[]; correctionsUnread: boolean; leaveUnread: boolean; excusesUnread: boolean }

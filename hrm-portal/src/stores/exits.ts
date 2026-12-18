@@ -15,6 +15,7 @@ import * as X from '@/logic/exits'
 import { fail, ok, refused, useActor, logActivity, notify } from './p6'
 import { useEmployeesStore, type Emp } from './employees'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 
 export interface ExitRow { _id: string; employeeId: string; employeeName: string; type: string; status: string; noticeGivenDate: string; lastWorkingDay: string; reason: string; noticeNote?: string
   checklist: Array<{ key: string; label: string; done: boolean; by: string; byName: string; at: number; note: string }>; settlement?: { state?: string; figures?: Record<string, any> }; voidReason?: string
@@ -50,7 +51,7 @@ export const useExitsStore = defineStore('exits', () => {
     void: rows.value.filter((r) => r.status === 'void'),
   }))
   /** People who can start an exit: active, and with no live exit. */
-  const startable = computed(() => emps.rows.filter((e) => e.status !== 'inactive' && !rows.value.some((r) => r.employeeId === e._id && r.status !== 'void')))
+  const startable = computed(() => emps.rows.filter((e) => isActiveEmployee(e) && !rows.value.some((r) => r.employeeId === e._id && r.status !== 'void')))
   const setRow = (r: ExitRow) => (rows.value = rows.value.some((x) => x._id === r._id) ? rows.value.map((x) => (x._id === r._id ? r : x)) : [...rows.value, r])
   const guard = (): Done | null => {
     if (!canManage.value) return fail('Only Afnan, Ammar and Mustafa can change an exit.')

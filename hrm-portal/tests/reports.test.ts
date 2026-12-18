@@ -7,6 +7,7 @@ import * as CH from '@/logic/charts'
 
 const TODAY = '2026-12-17' // a Thursday
 const POL = {
+  attendanceCountsFrom: '2026-11-01',
   shiftTemplatesActive: true, shiftTemplatesFrom: '2026-11-01', lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: '2026-11-01',
   defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, overtimeActive: true, overtimeFrom: '2026-11-01', otMinGrade: 'P3', workingDaysPerMonth: 26,
   leaveActive: true, leaveFrom: '2026-01-01', holidays: [],
@@ -158,7 +159,9 @@ describe('Late and early leave', () => {
     const e = env()
     e.policies = { ...POL, shiftTemplatesActive: false }
     expect(R.findReport('late')!.note!(e)).toContain('templates are off')
-    expect(R.findReport('late')!.note!(env())).toBe('')
+    expect(R.findReport('late')!.note!(env())).toBe(R.countsFromNote(POL)) // templates on: only the start-date note
+    expect(R.countsFromNote(POL)).toContain('counted from 1 Nov 2026')
+    expect(R.countsFromNote({})).toContain('no start date')
   })
 })
 

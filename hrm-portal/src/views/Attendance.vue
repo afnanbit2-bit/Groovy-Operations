@@ -18,6 +18,8 @@ import * as C from '@/logic/corrections'
 import * as S from '@/logic/shifts'
 import { addDays } from '@/logic/leave'
 import { fmtDate, fmtTime12 } from '@/logic/format'
+import { isActiveEmployee } from '@/logic/active'
+import { countsOn, countingFrom } from '@/logic/policyStart'
 
 const att = useAttendanceStore()
 const session = useSession()
@@ -96,6 +98,7 @@ const stDesc = (r: A.DailyRow) => {
     case 'present': return { t: 'Present', th: 'green', sub: 'machine down', pulse: false }
     case 'unpaid': return { t: 'Unpaid day', th: 'amber', sub: '', pulse: false }
     case 'absent': return { t: 'Not punched', th: 'gray', sub: '', pulse: false }
+    case 'untracked': return { t: 'Not counted', th: 'gray', sub: 'before the policy start', pulse: false }
     case 'in': return { t: 'IN', th: 'green', sub: 'since ' + fmtTime12(r.first), pulse: true }
     case 'late': return { t: 'LATE', th: 'amber', sub: 'since ' + fmtTime12(r.first), pulse: false }
     default: return { t: 'OUT', th: 'gray', sub: 'out at ' + fmtTime12(r.last), pulse: false }
@@ -107,6 +110,8 @@ const punched = computed(() => day.value?.rows.filter((r) => ['in', 'late', 'out
 const lates = computed(() => day.value?.rows.filter((r) => r.status === 'late') ?? [])
 const noOut = computed(() => day.value?.rows.filter((r) => r.noOut) ?? [])
 const allOff = computed(() => !!day.value?.rows.length && day.value.rows.every((r) => r.status === 'holiday'))
+const dayCounted = computed(() => countsOn(att.rawPolicy, date.value, 'attendance'))
+const countsFromText = computed(() => (countingFrom(att.rawPolicy) ? fmtDate(countingFrom(att.rawPolicy)) : ''))
 const sunday = computed(() => new Date(date.value + 'T00:00:00Z').getUTCDay() === 0)
 const firstLate = (r: A.DailyRow) => r.punches.find((p) => p.time === r.first)
 
@@ -128,7 +133,7 @@ const cbusy = ref(false)
 const cpunches = ref('')
 const cexisting = ref<Record<string, any> | null>(null) // eslint-disable-line @typescript-eslint/no-explicit-any
 const cguard = ref<{ block: string; needsConfirm: boolean; text: string } | null>(null)
-const people = computed(() => att.people.filter((p) => p.status !== 'inactive' && String(p.k40UserId || '').trim()).sort((a, b) => String(a.name).localeCompare(String(b.name))))
+const people = computed(() => att.people.filter((p) => isActiveEmployee(p) && String(p.k40UserId || '').trim()).sort((a, b) => String(a.name).localeCompare(String(b.name))))
 function openCorr(pid?: string, iso?: string) {
   cs.value = { pid: pid || people.value[0]?._id || '', iso: iso || addDays(att.today, -1), what: 'add', punch: 'OUT', time: '19:00', reason: '', ack: false }
   cerr.value = ''
@@ -256,7 +261,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         </div>
         <span class="pill sb-sync" :class="pill.theme === 'orange' ? 'sb-orange' : pill.theme" :title="pill.tip" :aria-label="pill.text + '. ' + pill.tip" data-testid="sync-pill">{{ pill.text }}</span>
       </div>
-      <p class="sb-sub">{{ att.people.filter((p) => p.status !== 'inactive' && String(p.k40UserId || '').trim()).length }} tracked staff</p>
+      <p class="sb-sub">{{ att.people.filter((p) => isActiveEmployee(p) && String(p.k40UserId || '').trim()).length }} tracked staff</p>
 
       <!-- DAILY -->
       <template v-if="tab === 'daily' && day">
@@ -269,7 +274,8 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         </div>
         <div v-if="day.unread" class="bn red" role="alert"><span>This day could not be read from the K40 feed. It is NOT the same as nobody punching. Try again.</span></div>
         <div v-if="day.correctionsUnread" class="bn amber" role="alert"><span>The corrections for this day could not be read, so corrected days may show as the machine recorded them.</span></div>
-        <div v-if="allOff" class="bn blue" role="status"><span>Public holiday: {{ day.rows[0].holiday }}. No one is expected to punch in.</span></div>
+        <div v-if="!dayCounted" class="bn blue" role="status" data-testid="not-counted"><span>{{ countsFromText ? 'Attendance is counted from ' + countsFromText + ' (the policy start date). This day is shown for information only: no one is late or absent, and it is not in any rate.' : 'The policy has no start date for counting attendance yet, so nothing is judged late or absent.' }}</span></div>
+        <div v-else-if="allOff" class="bn blue" role="status"><span>Public holiday: {{ day.rows[0].holiday }}. No one is expected to punch in.</span></div>
         <div v-else-if="sunday" class="bn blue" role="status"><span>Sunday is the weekly off. No one is expected to punch in.</span></div>
         <div class="kgrid" data-testid="day-stats">
           <div class="kstat"><span class="l">Punched IN</span><span class="v">{{ punched }}</span><span class="s green">of {{ day.totals.tracked }} tracked</span></div>
