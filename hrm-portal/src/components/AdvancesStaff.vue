@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Advances for owners and managers (mock `advances`): four tiles, tabs, a card per request with Approve / Reject / Mark Paid, New Advance Request, and (owners) Clear active advances.
-// Writes run only with VITE_ADVANCES_WRITE=live (default OFF); see stores/advances.ts for exactly what each button writes.
+// Writes run only with VITE_ADVANCES_WRITE (default ON, =off turns it off); see stores/advances.ts for exactly what each button writes.
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'

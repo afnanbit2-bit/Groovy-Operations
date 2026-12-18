@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Payroll (Phase 7, mock `payroll`): the "paid through" strip, then Due, All staff, Runs, History and the Period sheet (the payroll register, also opened from Reports). Owners and Mustafa only
 // (the main app's _canViewPayroll). Every figure is a stored payslip figure; what is due comes from the ported engine (logic/payroll.ts). Approve, Unapprove, Mark paid and Pay selected
-// run only with VITE_PAYROLL_WRITE=live (default OFF). Saving or recalculating a draft is not in the portal (DECISIONS.md P7-3): a person with no payslip yet says so.
+// run only with VITE_PAYROLL_WRITE (default ON, =off turns it off). Saving or recalculating a draft is not in the portal (DECISIONS.md P7-3): a person with no payslip yet says so.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Dialog from '@/components/Dialog.vue'

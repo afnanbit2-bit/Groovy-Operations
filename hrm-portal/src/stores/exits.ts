@@ -1,5 +1,5 @@
 // Employee exits (Phase 6). Behind the Policy switch `exitActive` (read exactly as the main app reads it: hrm_policies/main.exitActive, via hexitPolicy) and behind
-// VITE_EXITS_WRITE=live for writes (default OFF; the gate refuses it too). Only afnan, ammar and mustafa may change an exit (firestore.rules isHrmExcuser; hexitCan).
+// VITE_EXITS_WRITE for writes (default ON, =off turns it off; the gate refuses it too). Only afnan, ammar and mustafa may change an exit (firestore.rules isHrmExcuser; hexitCan).
 // The builders are the main app's own (logic/exits.ts, parity-tested against js/hrm-exit.js). The writes mirror js/hrm-exit.js:
 //   start   read this person's exit; refuse if a live one exists or a void one (reopen it instead); ONE set of employee_exits/{employeeId}
 //   change  (edit, move, tick, close) read the exit, then ONE transaction that re-reads it and refuses when rev or status moved, then writes the built document;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Openings (mock screens-a: OPENINGS). List with three stat tiles, a status filter and a detail drawer; "+ New Opening" starts the 5-step Post a job page (owners only).
-// Recruitment is for owners and managers: a worker never gets here (nav, router) and this screen refuses them too. Writes need VITE_RECRUITMENT_WRITE=live and the proposed rules.
+// Recruitment is for owners and managers: a worker never gets here (nav, router) and this screen refuses them too. Writes need VITE_RECRUITMENT_WRITE and the proposed rules.
 import { computed, onMounted, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'

@@ -260,7 +260,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
     return Object.entries(m || {}).map(([key, p]) => ({ ...(p as PunchRec), key })).sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
   }
 
-  // ---- writes: corrections and excuses (flag VITE_CORRECTIONS_WRITE, default OFF) ----
+  // ---- writes: corrections and excuses (flag VITE_CORRECTIONS_WRITE, default ON, =off turns it off) ----
   const busy = new Set<string>()
   const refused = (e: unknown) => (isDenied(e) ? fail('Not saved: the rules do not allow it yet (firestore.rules needs publishing in the Firebase Console).') : fail('Not saved: ' + ((e as Error).message || 'try again')))
   async function slips(empId: string) {

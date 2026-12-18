@@ -1,6 +1,6 @@
 // Shift Timings: department defaults, per-employee overrides and the settings write. READS are always allowed (hrm_policies/main is staff-readable);
-// the SAVE mirrors the main app's `_persistPolicyChange('shiftTemplates', ...)` step for step and runs only with VITE_SHIFT_SETTINGS_WRITE=live
-// (default OFF; the gate refuses it too). Owners only (afnan/ammar, firestore.rules isOwner).
+// the SAVE mirrors the main app's `_persistPolicyChange('shiftTemplates', ...)` step for step and runs only with VITE_SHIFT_SETTINGS_WRITE
+// (default ON, =off turns it off; the gate refuses it too). Owners only (afnan/ammar, firestore.rules isOwner).
 //   1. update hrm_policies/main  { shiftTemplates (label stripped), lastUpdatedBy, lastUpdatedAt }
 //   2. add   policy_change_log   { id, policyKey, oldValue, newValue, changedBy, changedAt, reason, affectedEmployees, notificationsSent }
 //   3. add   hrm_notifications   { type 'policy_change', title 'Policy updated', message, forRole 'all', relatedTo (the log id), priority 'normal', ... }
