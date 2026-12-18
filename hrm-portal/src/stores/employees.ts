@@ -1,5 +1,5 @@
 // Employees (Phase 6): the list, the form, the detail drawer, the Login column (user_accounts) and the owner-only fingerprint switch.
-// SAVE mirrors js/hrm.js hrmSaveEmployee and runs only with VITE_EMPLOYEES_WRITE=live (default OFF; the gate refuses it too):
+// SAVE mirrors js/hrm.js hrmSaveEmployee and runs only with VITE_EMPLOYEES_WRITE (default ON, =off turns it off; the gate refuses it too):
 //   edit    update employees/{id} with the form's fields (+ grade fields ONLY when the bands say the grade moves, after a first "Confirm and save" press), then the audit rows
 //   create  add employees/{auto id} with the form's fields + id, createdBy, createdAt, grade from the bands, zero balances
 // No delete, no duplicate cleanup and no staff-directory rebuild here (they stay in GRVY Ops: DECISIONS.md P6-4). The fingerprint switch writes ONE field,
@@ -13,6 +13,7 @@ import * as E from '@/logic/employees'
 import { ppolPolicy, ppolGradeFor } from '@/logic/ppol'
 import { fail, ok, refused, useActor, logActivity } from './p6'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 
 export interface Emp { _id: string; name?: string; username?: string; designation?: string; department?: string; basicSalary?: number; joinDate?: string; k40UserId?: string | number; shiftStart?: string; shiftEnd?: string
   phone?: string; cnic?: string; bankAccount?: string; status?: string; address?: string; notes?: string; payCycle?: string; payType?: string; onPayroll?: boolean; paygrade?: string
@@ -84,7 +85,7 @@ export const useEmployeesStore = defineStore('employees', () => {
   const today = computed(() => todayKarachi())
   const provisional = computed(() => E.provisionalJoinDateValue(rows.value))
   const isProvisional = (e: Emp) => E.isProvisionalJoinDate(e, provisional.value, rows.value)
-  const archived = (e: Emp) => e.status === 'inactive'
+  const archived = (e: Emp) => !isActiveEmployee(e)
 
   /** The grade notice of an edit: the same target the main app computes (paygrade from the salary bands). */
   function gradeTarget(base: Emp | null, over: Record<string, unknown>) {

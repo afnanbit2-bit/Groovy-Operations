@@ -67,7 +67,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
     </template>
 
     <template v-else>
-      <div class="bn blue" role="status"><span>Today workers cannot send leave requests themselves. They ask Mustafa, Afnan or Ammar, who enter it for them on the Leave screen. This screen lists what a worker has sent once the new rules are published and the self-service switch is on.</span></div>
+      <div class="bn blue" role="status"><span>Today workers cannot send leave requests themselves. They ask Mustafa, Afnan or Ammar, who enter it for them on the Leave screen. This screen lists what a worker has sent once the new rules are published.</span></div>
       <NeedsRules v-if="lv.state !== 'on'" title="Leave is not switched on yet" text="Leave is off in Policy Engine, so there is no queue and nothing is saved." />
       <div v-else class="kcard">
         <div class="kch"><b>Queue entry: requests sent by workers</b></div>

@@ -3872,7 +3872,7 @@ window.exportPayrollExcel=function(){
   // a monthly sheet is exactly what it always was; another cycle says so in its title and in a line under it, because there
   // "Basic" is the pay for that period and "Days"/"Daily Rate" are the monthly working days and the monthly day rate
   const data=[
-    [`Groovy Operations — Salary Sheet ${monthLabel}${nonMonthly?` (${HRM_PAY_CYCLES[per.cycle].label})`:''}`],
+    [`GRVY Operations — Salary Sheet ${monthLabel}${nonMonthly?` (${HRM_PAY_CYCLES[per.cycle].label})`:''}`],
     nonMonthly?[`${HRM_PAY_CYCLES[per.cycle].label} cycle, ${monthLabel}. "Basic" is this period's pay (${_payBasicNote(per.cycle)}); "Days" and "Daily Rate" are per month (a day costs the monthly basic over the working days).`]:[],
     header
   ];
@@ -3920,7 +3920,7 @@ window.exportPayrollPDF=function(){
   const pdf=new jsPDF({unit:'mm',format:'a4',orientation:'landscape'});
   const monthLabel=per.label;
   pdf.setFont('helvetica','bold');pdf.setFontSize(14);
-  pdf.text('Groovy Operations — Salary Sheet',14,14);
+  pdf.text('GRVY Operations — Salary Sheet',14,14);
   pdf.setFont('helvetica','normal');pdf.setFontSize(10);
   pdf.text(nonMonthly?`${monthLabel} (${HRM_PAY_CYCLES[per.cycle].label})`:monthLabel,14,20);
   pdf.text(`Prepared by: ${session.name}`,14,25);

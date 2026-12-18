@@ -11,6 +11,8 @@ import type { DayData, PunchRec } from '@/data/attendanceSource'
 import { applyDay as corrApplyDay } from './corrections'
 import { addDays, dow, isDay, leaveActiveOn, leaveIsPaid, leavePolicy } from './leave'
 import * as sh from './shifts'
+import { countsOn } from './policyStart'
+import { isActiveEmployee } from './active'
 type Rec = Record<string, any>
 
 export interface UserPunches {
@@ -135,7 +137,8 @@ export function computeRange(inp: RangeInput): RangeResult {
   const spol = sh.shiftPolicy(inp.policies)
   const tallyOn = sh.activeOn(spol, lastDay)
   const otOn = !!(tallyOn && sh.otActiveOn(spol, lastDay))
-  const days = rangeDays(inp.startDay, inp.endDay, inp.today)
+  // Only days on or after the live policy start (attendanceCountsFrom, as payroll reads it) are counted: a day before it is neither late nor absent nor in any rate.
+  const days = rangeDays(inp.startDay, inp.endDay, inp.today).filter((d) => countsOn(inp.policies, d, 'attendance'))
   const failed = (inp.failed || []).slice()
   const corrUnread = !!inp.corrUnread
   if (corrUnread) days.forEach((d) => failed.indexOf(d) < 0 && failed.push(d))
@@ -169,6 +172,8 @@ export function computeRange(inp: RangeInput): RangeResult {
   days.forEach((date) => {
     const isSunday = dow(date) === 0
     const isHoliday = !!(tallyOn && sh.holidayOf(spol, date))
+    const lateOn = countsOn(inp.policies, date, 'late')
+    const earlyOn = countsOn(inp.policies, date, 'early')
     const rawDay = inp.data[date] || null
     const cd = hasCorr ? corrApplyDay(rawDay, date, corrMap, emps) : { data: rawDay, flags: {} as Record<string, any> }
     const data = cd.data
@@ -193,8 +198,8 @@ export function computeRange(inp: RangeInput): RangeResult {
         b.present++
         const judge = !(fl && fl.noJudge) && !lv
         if (lv && !(fl && fl.unpaid)) (b.leaveDays = b.leaveDays || []).push({ d: date, t: lv.type, paid: lv.paid, half: lv.half, worked: true })
-        if (judge && u && u.firstIn && sh.isLatePunch(u.firstIn, e, date, spol)) b.late++
-        if (tallyOn && judge) sh.tallyDay(b, sh.dayFacts(e, date, u ? u.punches : [], spol, sh.excusedOf(excuses, e._id, date), date < noPunchBefore), date, spol)
+        if (judge && u && u.firstIn && lateOn && sh.isLatePunch(u.firstIn, e, date, spol)) b.late++
+        if (tallyOn && judge && earlyOn) sh.tallyDay(b, sh.dayFacts(e, date, u ? u.punches : [], spol, sh.excusedOf(excuses, e._id, date), date < noPunchBefore), date, spol)
         if (otOn && judge) sh.otTallyDay(b, sh.computeOt(e, date, u ? u.punches : [], spol, date < noPunchBefore), date)
       } else if (!isSunday && !isHoliday) {
         if (lv) {
@@ -247,7 +252,7 @@ export function monthRows(employees: Rec[], byEmp: Record<string, Tallied>, poli
   const end = monthEndDay(monthKey)
   const latesPerDay = sh.lateCount(policies, end)
   return employees
-    .filter((e) => e.status !== 'inactive' && String(e.k40UserId || '').trim())
+    .filter((e) => isActiveEmployee(e) && String(e.k40UserId || '').trim())
     .map((e) => {
       const s = byEmp[e._id] || ({ present: 0, late: 0, absent: 0 } as Tallied)
       const exemptDed = sh.exemptFromDeductions(e, policies, end)
@@ -267,7 +272,7 @@ export function monthRows(employees: Rec[], byEmp: Record<string, Tallied>, poli
 }
 
 // ---- the daily view -----------------------------------------------------------------------------------------------------------
-export type DayStatus = 'in' | 'out' | 'late' | 'absent' | 'holiday' | 'leave' | 'unpaid' | 'present'
+export type DayStatus = 'in' | 'out' | 'late' | 'absent' | 'holiday' | 'leave' | 'unpaid' | 'present' | 'untracked'
 export interface DailyRow {
   e: Rec
   k40: string
@@ -309,9 +314,12 @@ export function dailyRows(inp: DailyInput): DailyRow[] {
   const cd = hasCorr ? corrApplyDay(inp.day, inp.date, corrMap, inp.employees) : { data: inp.day, flags: {} as Record<string, any> }
   const pbu = punchesByUser(cd.data)
   const isToday = inp.date === inp.today
+  const counted = countsOn(inp.policies, inp.date, 'attendance')
+  const lateOn = countsOn(inp.policies, inp.date, 'late')
+  const earlyOn = countsOn(inp.policies, inp.date, 'early')
   const rows: DailyRow[] = []
   for (const e of inp.employees) {
-    if (e.status === 'inactive') continue
+    if (!isActiveEmployee(e)) continue
     const k40 = String(e.k40UserId == null ? '' : e.k40UserId).trim()
     if (!k40) continue
     const u = pbu[k40]
@@ -319,7 +327,7 @@ export function dailyRows(inp: DailyInput): DailyRow[] {
     let status: DayStatus = 'absent'
     if (u && u.firstIn) {
       status = 'in'
-      if (sh.isLatePunch(u.firstIn, e, inp.date, spol)) status = 'late'
+      if (lateOn && sh.isLatePunch(u.firstIn, e, inp.date, spol)) status = 'late'
       if (isToday && inp.live && inp.live[k40] && inp.live[k40].status === 'out') status = 'out'
     }
     if (cf && cf.unpaid) status = 'unpaid'
@@ -330,7 +338,9 @@ export function dailyRows(inp: DailyInput): DailyRow[] {
     if (status === 'absent' && holName) status = 'holiday'
     const lv = status === 'absent' && leaveActiveOn(lpol, inp.date) ? inp.leave?.[e._id]?.[inp.date] || null : null
     if (lv) status = 'leave'
-    const facts = cf && (cf.unpaid || cf.noJudge) ? null : u && u.punches.length ? sh.dayFacts(e, inp.date, u.punches, spol, sh.excusedOf(inp.excuses || null, e._id, inp.date), inp.date < inp.today) : null
+    // before the policy start nothing is absent, on leave or a holiday for the counts: the day is shown, never judged
+    if (!counted && (status === 'absent' || status === 'unpaid' || status === 'holiday' || status === 'leave')) status = 'untracked'
+    const facts = !earlyOn || (cf && (cf.unpaid || cf.noJudge)) ? null : u && u.punches.length ? sh.dayFacts(e, inp.date, u.punches, spol, sh.excusedOf(inp.excuses || null, e._id, inp.date), inp.date < inp.today) : null
     rows.push({
       e,
       k40,
@@ -347,7 +357,7 @@ export function dailyRows(inp: DailyInput): DailyRow[] {
       corrected: !!cf || !!u?.punches.some((p) => p && p.corrected),
     })
   }
-  const order: Record<DayStatus, number> = { in: 0, present: 0, late: 1, out: 2, holiday: 3, leave: 3, unpaid: 4, absent: 4 }
+  const order: Record<DayStatus, number> = { in: 0, present: 0, late: 1, out: 2, holiday: 3, leave: 3, untracked: 3, unpaid: 4, absent: 4 }
   return rows.sort((a, b) => order[a.status] - order[b.status] || String(a.e.name || '').localeCompare(String(b.e.name || '')))
 }
 
@@ -358,7 +368,7 @@ export function dailyTotals(rows: DailyRow[]): { in: number; late: number; absen
     absent = 0
   for (const r of rows) {
     if (r.status === 'absent' || (r.status === 'unpaid' && !r.holiday)) absent++
-    else if (r.status !== 'holiday' && r.status !== 'unpaid') {
+    else if (r.status !== 'holiday' && r.status !== 'unpaid' && r.status !== 'untracked') {
       tin++
       if (r.status === 'late') late++
     }

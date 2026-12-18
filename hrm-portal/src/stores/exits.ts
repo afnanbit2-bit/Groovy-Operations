@@ -1,20 +1,23 @@
 // Employee exits (Phase 6). Behind the Policy switch `exitActive` (read exactly as the main app reads it: hrm_policies/main.exitActive, via hexitPolicy) and behind
-// VITE_EXITS_WRITE=live for writes (default OFF; the gate refuses it too). Only afnan, ammar and mustafa may change an exit (firestore.rules isHrmExcuser; hexitCan).
+// VITE_EXITS_WRITE for writes (default ON, =off turns it off; the gate refuses it too). Only afnan, ammar and mustafa may change an exit (firestore.rules isHrmExcuser; hexitCan).
 // The builders are the main app's own (logic/exits.ts, parity-tested against js/hrm-exit.js). The writes mirror js/hrm-exit.js:
 //   start   read this person's exit; refuse if a live one exists or a void one (reopen it instead); ONE set of employee_exits/{employeeId}
 //   change  (edit, move, tick, close) read the exit, then ONE transaction that re-reads it and refuses when rev or status moved, then writes the built document;
 //           Close also updates the employee (inactive, exitDate, reason) in the SAME transaction
 //   after   an activity row and a bell notice to the other two approvers (best effort)
-// NOT here (Phase 7 / main app): preparing and approving the final settlement, the printed statement, the payroll guard. A settlement the main app approved is shown read-only.
+// Phase 7 (logic only, no screen yet): preparing / previewing / approving the final settlement (a `settlement` map on the same document, the main app's hexitPrepare / hexitApprove),
+// and the payroll guard. Slips and leave are read fresh from the server first and a failed read refuses (fail closed). NOT here: the printed statement.
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'
 import { isDenied } from '@/data/types'
 import { todayKarachi } from '@/logic/leave'
 import * as X from '@/logic/exits'
+import { exitLeaveAvailable, exitWorkingDays } from '@/logic/exitSettle'
 import { fail, ok, refused, useActor, logActivity, notify } from './p6'
 import { useEmployeesStore, type Emp } from './employees'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 
 export interface ExitRow { _id: string; employeeId: string; employeeName: string; type: string; status: string; noticeGivenDate: string; lastWorkingDay: string; reason: string; noticeNote?: string
   checklist: Array<{ key: string; label: string; done: boolean; by: string; byName: string; at: number; note: string }>; settlement?: { state?: string; figures?: Record<string, any> }; voidReason?: string
@@ -50,7 +53,7 @@ export const useExitsStore = defineStore('exits', () => {
     void: rows.value.filter((r) => r.status === 'void'),
   }))
   /** People who can start an exit: active, and with no live exit. */
-  const startable = computed(() => emps.rows.filter((e) => e.status !== 'inactive' && !rows.value.some((r) => r.employeeId === e._id && r.status !== 'void')))
+  const startable = computed(() => emps.rows.filter((e) => isActiveEmployee(e) && !rows.value.some((r) => r.employeeId === e._id && r.status !== 'void')))
   const setRow = (r: ExitRow) => (rows.value = rows.value.some((x) => x._id === r._id) ? rows.value.map((x) => (x._id === r._id ? r : x)) : [...rows.value, r])
   const guard = (): Done | null => {
     if (!canManage.value) return fail('Only Afnan, Ammar and Mustafa can change an exit.')
@@ -84,7 +87,7 @@ export const useExitsStore = defineStore('exits', () => {
     }
   }
   /** _hexitMutate. `build(prev, ctx)` returns {data}|{error}; `alsoEmployee` (close) returns the employee patch to write in the same transaction. */
-  async function mutate(id: string, build: (p: ExitRow, ctx: Record<string, unknown>) => { data?: Record<string, any>; error?: string; empPatch?: Record<string, unknown> }, what: { title: string; words: (p: ExitRow, d: Record<string, any>) => string; notifyTitle?: string; priority?: string; done: string }, expectedRev?: number): Promise<Done> {
+  async function mutate(id: string, build: (p: ExitRow, ctx: Record<string, unknown>) => { data?: Record<string, any>; error?: string; empPatch?: Record<string, unknown> }, what: { title: string; words: (p: ExitRow, d: Record<string, any>) => string; notifyTitle?: string; priority?: string; done: string }, expectedRev?: number, enrich?: (p: ExitRow, ctx: Record<string, any>) => Promise<Done | null>): Promise<Done> {
     const g = guard()
     if (g) return g
     busy.value = true
@@ -94,6 +97,10 @@ export const useExitsStore = defineStore('exits', () => {
       if (expectedRev !== undefined && prev.rev !== expectedRev) return fail('This exit was changed by someone else. The list has been refreshed: look again.')
       const emp = emps.byId(prev.employeeId) as Emp | null
       const ctx = { emp, policy: pol.value, today: today.value, store: rows.value }
+      if (enrich) {
+        const e = await enrich(prev, ctx)
+        if (e) return e
+      }
       const pre = build(prev, ctx)
       if (pre.error) return fail(pre.error)
       let built: { data: Record<string, any>; empPatch?: Record<string, unknown> } | null = null
@@ -129,5 +136,69 @@ export const useExitsStore = defineStore('exits', () => {
     mutate(id, (p, c) => X.hexitTickBuild(p, key, done, note, who.u.value, who.name.value, Date.now(), c), { title: 'Exit checklist', words: (p) => `${p.employeeName}: ${key}${done ? ' cleared' : ' un-ticked'}`, done: done ? 'Ticked.' : 'Un-ticked.' }, rev)
   const close = (id: string, note: string, rev?: number) =>
     mutate(id, (p, c) => X.hexitCloseBuild(p, note, who.u.value, who.name.value, Date.now(), c), { title: 'Exit closed', words: (p) => `${p.employeeName} closed and made inactive (last working day ${p.lastWorkingDay})`, notifyTitle: 'Exit closed', priority: 'high', done: 'Exit closed. The person is now inactive.' }, rev)
-  return { status, rows, busy, writeOn, canManage, pol, today, groups, startable, load, start, edit, move, tick, close }
+
+  // ---- Phase 7: the final settlement ------------------------------------------------------------------------------------
+  /** _hexitSettleEnrich: the person's payslips (any status; read from the server) and unused annual leave. null = fine; a Done = refused (nothing was changed). */
+  async function settleEnrich(prev: ExitRow, ctx: Record<string, any>): Promise<Done | null> {
+    let slips: unknown[]
+    try {
+      slips = await store.value.listRaw<Record<string, any>>('Payslip Record', { employeeId: prev.employeeId }, { fresh: true })
+    } catch {
+      return fail("Could not read this person's payslips, so it cannot be checked that no day is paid twice. Nothing was changed. Try again when the connection is back.")
+    }
+    ctx.slips = slips
+    ctx.workingDays = exitWorkingDays(emps.policy)
+    ctx.leaveAvailable = 0
+    if (ctx.policy.leaveEncash) {
+      try {
+        const lv = await store.value.listRaw<Record<string, any>>('Leave Application', { employee: prev.employeeId }, { fresh: true })
+        ctx.leaveAvailable = exitLeaveAvailable(emps.policy, lv, prev.employeeId, prev.lastWorkingDay)
+      } catch {
+        return fail('Could not read the leave records, so unused leave cannot be worked out. Nothing was changed. Try again when the connection is back.')
+      }
+    }
+    return null
+  }
+  /** hexitSuggestPayFrom: the day after the latest PAID payslip ('' on a read failure). */
+  async function suggestPayFrom(id: string): Promise<string> {
+    try {
+      const row = await store.value.getRaw<ExitRow>('Employee Exit', id)
+      if (!row) return ''
+      const slips = await store.value.listRaw<Record<string, any>>('Payslip Record', { employeeId: row.employeeId }, { fresh: true })
+      return X.hexitDefaultPayFrom(slips, '', row.lastWorkingDay)
+    } catch {
+      return ''
+    }
+  }
+  /** hexitPreview: the same checks and reads as a save, and NO write. Needs no write switch (it changes nothing). */
+  async function preview(id: string, input: Record<string, unknown>): Promise<Done & { settlement?: Record<string, any>; warnings?: string[] }> {
+    if (!canManage.value) return fail('Only Afnan, Ammar and Mustafa can prepare a settlement.')
+    try {
+      const prev = await store.value.getRaw<ExitRow>('Employee Exit', id)
+      if (!prev) return fail('Could not read the exit from the server.')
+      const ctx: Record<string, any> = { emp: emps.byId(prev.employeeId), policy: pol.value, today: today.value }
+      const e = await settleEnrich(prev, ctx)
+      if (e) return e
+      const b: any = X.hexitPrepareBuild(prev, input, who.u.value, who.name.value, Date.now(), ctx)
+      if (b.error) return fail(b.error)
+      return { ...ok('Preview ready.'), settlement: b.settlement, warnings: b.warnings }
+    } catch (e) {
+      return refused(e)
+    }
+  }
+  const prepare = (id: string, input: Record<string, unknown>, rev?: number) =>
+    mutate(id, (p, c) => X.hexitPrepareBuild(p, input, who.u.value, who.name.value, Date.now(), c), { title: 'Exit settlement prepared', words: (p, d) => `${p.employeeName}, net ${d.settlement.net}`, notifyTitle: 'Settlement needs approval', priority: 'high', done: 'Settlement saved. A second person must approve it.' }, rev, settleEnrich)
+  const approve = (id: string, note: string, rev?: number) =>
+    mutate(id, (p, c) => X.hexitApproveBuild(p, note, who.u.value, who.name.value, Date.now(), c), { title: 'Exit settlement approved', words: (p, d) => `${p.employeeName}, net ${d.settlement.net}`, done: 'Settlement approved.' }, rev)
+  /** hexitPayrollGuard: null when the person may be paid for the period; {code,message} when not. Switch off = null. The exit unreadable = refused (fail closed). */
+  async function payrollGuard(empId: string, period: { periodStart: string; periodEnd: string }): Promise<{ code: string; message: string } | null> {
+    if (!pol.value.active) return null
+    try {
+      const row = await store.value.getRaw<ExitRow>('Employee Exit', empId)
+      return X.hexitPayrollBlock(row, period, pol.value)
+    } catch {
+      return { code: 'exit-unread', message: 'The employee exit record could not be read, so this payslip was not saved.' }
+    }
+  }
+  return { status, rows, busy, writeOn, canManage, pol, today, groups, startable, load, start, edit, move, tick, close, suggestPayFrom, preview, prepare, approve, payrollGuard }
 })

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 // Payroll (Phase 7, mock `payroll`): the "paid through" strip, then Due, All staff, Runs, History and the Period sheet (the payroll register, also opened from Reports). Owners and Mustafa only
 // (the main app's _canViewPayroll). Every figure is a stored payslip figure; what is due comes from the ported engine (logic/payroll.ts). Approve, Unapprove, Mark paid and Pay selected
-// run only with VITE_PAYROLL_WRITE=live (default OFF). Saving or recalculating a draft is not in the portal (DECISIONS.md P7-3): a person with no payslip yet says so.
+// run only with VITE_PAYROLL_WRITE (default ON, =off turns it off). Saving and recalculating a draft is the bar in components/DraftBar.vue (owners only): a person with no payslip yet gets the bar's first Save draft.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
 import PayslipDialog from '@/components/PayslipDialog.vue'
+import DraftBar from '@/components/DraftBar.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import { usePayrollStore } from '@/stores/payroll'
 import { useToast } from '@/composables'
@@ -32,7 +34,7 @@ const hf = ref({ person: '', cycle: '', status: '' })
 const limit = ref(20)
 const sheetCycle = ref('')
 const sheetRun = ref(typeof route.query.run === 'string' ? route.query.run : '')
-const noSlip = ref<{ name: string; label: string } | null>(null)
+const noSlip = ref<{ name: string; label: string; empId: string; periodStart: string } | null>(null)
 
 onMounted(() => void ps.load())
 watch(tab, (t) => void router.replace({ query: { ...route.query, tab: t } }))
@@ -62,7 +64,11 @@ function pickCycle() {
 }
 function openDue(r: (typeof ps.due)[number]) {
   if (r.slip) openId.value = r.slip._id
-  else noSlip.value = { name: r.name, label: r.label }
+  else noSlip.value = { name: r.name, label: r.label, empId: r.empId, periodStart: r.periodStart }
+}
+function draftSaved(id: string) {
+  noSlip.value = null
+  openId.value = id
 }
 function selectApproved() {
   const m: Record<string, boolean> = {}
@@ -101,7 +107,7 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
         <div class="sc-sl"><b>{{ ps.strip.n }} of {{ ps.strip.m }} paid through {{ ps.strip.refDay ? whenText(ps.strip.refDay) : '-' }}</b><small>Judged at {{ whenText(ps.today) }}</small></div>
         <div class="prog" role="progressbar" :aria-valuenow="stripPct" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: stripPct + '%' }" /></div>
       </div>
-      <div v-if="!ps.writeOn" class="bn blue" role="status" data-testid="write-off"><span>{{ SWITCH_OFF_TEXT }}</span></div>
+      <WriteOff v-if="!ps.writeOn" :text="SWITCH_OFF_TEXT" />
       <div class="tabs" role="tablist">
         <button v-for="t in TABS" :key="t[0]" class="tab" :class="{ on: tab === t[0] }" role="tab" type="button" :data-tab="t[0]" :aria-selected="tab === t[0]" @click="tab = t[0]">{{ t[1] }}<template v-if="t[0] === 'due'"> ({{ ps.due.length }})</template></button>
       </div>
@@ -209,7 +215,8 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
 
     <PayslipDialog v-if="openId" :slip-id="openId" @close="openId = ''" />
     <Dialog v-if="noSlip" title="No payslip yet" @close="noSlip = null">
-      <p style="margin: 0" data-testid="no-slip">{{ noSlip.name }} has no payslip for {{ noSlip.label }} yet. Payslips are made, saved and recalculated in GRVY Ops, HRM, Payroll; once one is saved as a draft it shows here to approve and pay.</p>
+      <p style="margin: 0" data-testid="no-slip">{{ noSlip.name }} has no payslip for {{ noSlip.label }} yet. An owner can save the first draft here; once it is saved it can be approved and paid.</p>
+      <DraftBar v-if="ps.canView" slip-id="" :emp-id="noSlip.empId" :period-start="noSlip.periodStart" @saved="draftSaved" />
       <template #footer><button class="btn pri" type="button" data-close @click="noSlip = null">Close</button></template>
     </Dialog>
     <Dialog v-if="bulk" title="Pay selected" @close="bulk = false">

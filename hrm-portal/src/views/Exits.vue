@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // Exits (Phase 6, behind the Policy switch `exitActive`): cases In progress / Closed / Void, Start an exit, and the Settlement policy (gratuity table, owners only).
 // Afnan, Ammar and Mustafa change an exit (the rules say the same). Everything the checks say comes from the main app's own builders (logic/exits.ts, parity-tested).
-// The settlement is prepared and approved in GRVY Ops until Phase 7; an approved one is shown here read only, and Close needs it. Writes run only with VITE_EXITS_WRITE=live.
+// The settlement is prepared, approved and printed in the Settlement panel (components/ExitSettlement.vue); an older one approved in GRVY Ops is shown as one line, and Close needs it. Writes run only with VITE_EXITS_WRITE.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
+import ExitSettlement from '@/components/ExitSettlement.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
 import PAvatar from '@/components/PAvatar.vue'
@@ -42,6 +44,8 @@ const dt = (d?: string) => (d ? fmtDate(d) : '-')
 const PILL: Record<string, string> = { draft: 'gray', notice: 'amber', clearance: 'blue', settled: 'green', closed: 'gray', void: 'red' }
 const next = (r: ExitRow) => ((X.HEXIT_NEXT as Record<string, string[]>)[r.status] || [])
 const doneCount = (r: ExitRow) => (r.checklist || []).filter((c) => c.done).length
+/** the new panel: while in clearance, and for any saved settlement in the new shape (legacy approved ones keep the one-line view) */
+const showPanel = (r: ExitRow) => r.status === 'clearance' || typeof (r.settlement?.figures as any)?.pendingSalary === 'number'
 const settle = (r: ExitRow) => r.settlement?.state || 'not prepared'
 const typeOpts = X.HEXIT_TYPES.map((t: string) => [t, X.hexitTypeLabel(t)] as const)
 
@@ -95,7 +99,7 @@ async function saveGrat() {
     <div v-else-if="xs.status === 'error'" class="bn red" role="alert"><span>Could not load the exits. Check your connection and try again.</span></div>
     <template v-else>
       <div v-if="!xs.pol.active" class="bn amber" role="status" data-testid="exit-off"><span>Employee exit is switched off. No exit can be started or changed. An owner turns it on in Policy Engine (Employee Exit Active). Cases already saved are shown below.</span></div>
-      <div v-if="!xs.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Starting, moving, ticking and closing from here is switched off until the switch is turned on (VITE_EXITS_WRITE). You can read everything. Use GRVY Ops, Exits, for now.</span></div>
+      <WriteOff v-if="!xs.writeOn" text="Starting, moving, ticking and closing from here is switched off until the switch is turned on (VITE_EXITS_WRITE). You can read everything. Use GRVY Ops, Exits, for now." />
       <div v-if="xs.pol.invalid.length" class="bn red" role="alert"><span>These exit policy values are not usable and are treated as not set: {{ xs.pol.invalid.join(', ') }}.</span></div>
       <div class="tabs" role="tablist">
         <button v-for="t in ([['open', 'In progress', xs.groups.open.length], ['closed', 'Closed', xs.groups.closed.length], ['void', 'Void', xs.groups.void.length], ['start', 'Start an exit', -1], ['policy', 'Settlement policy', -1]] as const).filter((x) => x[0] !== 'start' || !session.isQa.value)" :key="t[0]" class="tab" :class="{ on: tab === t[0] }" role="tab" type="button" :data-tab="t[0]" :aria-selected="tab === t[0]" @click="tab = t[0]">{{ t[1] }}<span v-if="t[2] >= 0" class="tc">{{ t[2] }}</span></button>
@@ -114,7 +118,8 @@ async function saveGrat() {
             <p style="margin: 0">{{ r.reason }}</p>
             <p v-if="r.noticeNote" class="muted" style="margin: 0; font-size: 12.5px">Notice note: {{ r.noticeNote }}</p>
             <p v-if="r.voidReason" class="muted" style="margin: 0; font-size: 12.5px">Void: {{ r.voidReason }}</p>
-            <div v-if="r.settlement?.state === 'approved' && r.settlement.figures" class="sc-panel" data-testid="settlement">
+            <ExitSettlement v-if="showPanel(r)" :row="r" />
+            <div v-else-if="r.settlement?.state === 'approved' && r.settlement.figures" class="sc-panel" data-testid="settlement">
               <div class="r"><span>Settlement (approved in GRVY Ops)</span><span>{{ pkr(Number((r.settlement.figures as any).net ?? (r.settlement.figures as any).netPayable ?? 0)) }}</span></div>
             </div>
             <div v-if="r.status === 'notice' || r.status === 'clearance'" data-testid="checklist">

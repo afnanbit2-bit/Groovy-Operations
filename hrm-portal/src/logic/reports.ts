@@ -9,6 +9,8 @@ import * as A from './attendance'
 import { gradeNumber } from './grade'
 import { fmtDate } from './format'
 import type { FmtKey } from './charts'
+import { isActiveEmployee } from './active'
+import { countingFrom } from './policyStart'
 type Rec = Record<string, any>
 
 export const r1 = (v: number) => Math.round(v * 10) / 10
@@ -23,7 +25,7 @@ export interface Person { id: string; name: string; dept: string; grade: number 
 export function peopleOf(emps: Rec[]): Person[] {
   const seed = A.provisionalJoinDate(emps)
   return emps
-    .filter((e) => e.status !== 'inactive')
+    .filter(isActiveEmployee)
     .map((e) => ({
       id: String(e._id),
       name: String(e.name || e._id),
@@ -112,11 +114,12 @@ export interface Stat { l: string; f: (rs: Row[]) => number; fmt: FmtKey; good: 
 export interface View { label: string; f: Partial<Filters> }
 export interface ReportDef {
   id: string; cat: string; title: string; desc: string; icon: string
-  kind: 'period' | 'snap' | 'stub' | 'link'
+  kind: 'period' | 'snap' | 'link'
   owner?: boolean
-  stub?: string
   /** kind 'link': the report is a screen of its own (Payroll register is the Payroll screen's Period sheet); opening the tile goes there. */
   link?: string
+  /** kind 'link': the two lines the tile shows (where it opens, and what is there). */
+  linkNote?: [string, string]
   nogroup?: boolean
   cols: Col[]
   rcols?: Col[]
@@ -154,9 +157,15 @@ function leaveBits(t: A.Tallied | undefined) {
   return { cas, sick, ann, unp, lv, paidHalfAbs, unpaidAbs, days: todayHit }
 }
 
+/** The start-date note every attendance figure carries: counted only from the policy's attendanceCountsFrom (blank = nothing is counted yet). */
+export function countsFromNote(policies: unknown): string {
+  const from = countingFrom(policies)
+  return from ? 'Attendance is counted from ' + fmtDate(from) + ' (the policy start date). Days before it are not late, not absent and not in any rate.' : 'The policy has no start date for counting attendance yet, so nothing is counted as late or absent.'
+}
 export const REPORTS: ReportDef[] = [
   {
     id: 'att', cat: 'att', title: 'Attendance summary', desc: 'Present, absent, leave and late days for each person and department.', icon: 'uchk', kind: 'period',
+    note: (env) => countsFromNote(env.policies),
     row: (p, t) => {
       if (!p.tracked || !t) return null
       const l = leaveBits(t)
@@ -180,7 +189,7 @@ export const REPORTS: ReportDef[] = [
   },
   {
     id: 'late', cat: 'time', title: 'Late and early leave', desc: 'Who arrives late or leaves early, and the time it adds up to.', icon: 'clock', kind: 'period',
-    note: (env) => (S.activeOn(S.shiftPolicy(env.policies), env.today) ? '' : 'Department shift templates are off in the policy, so early leaves are not judged and only late marks show. The time column counts early-leave minutes: late minutes are not kept by the attendance count.'),
+    note: (env) => countsFromNote(env.policies) + (S.activeOn(S.shiftPolicy(env.policies), env.today) ? '' : ' Department shift templates are off in the policy, so early leaves are not judged and only late marks show. The time column counts early-leave minutes: late minutes are not kept by the attendance count.'),
     row: (p, t, env, span) => {
       if (!p.tracked || !t) return null
       const early = t.early || 0,
@@ -249,7 +258,7 @@ export const REPORTS: ReportDef[] = [
     stats: [], cm: { name: 'Net pay', f: sumF('t'), fmt: 'pkr' }, sort: { k: 't', dir: -1 }, views: [],
   },
   {
-    id: 'out', cat: 'money', title: 'Advances and loans outstanding', desc: 'What each person still owes the company, and what is taken each month.', icon: 'coins', kind: 'stub', owner: true, stub: 'Phase 6',
+    id: 'out', cat: 'money', title: 'Advances and loans outstanding', desc: 'What each person still owes on a loan and what is taken each month. Advances are on the Advances screen.', icon: 'coins', kind: 'link', owner: true, link: '/loans', linkNote: ['Opens in Loans', 'Outstanding by person'],
     cols: [C_PERSON, C_DEPT, C_GRADE, { k: 'a', label: 'Advance', t: 'pkr', sum: 'sum' }, { k: 'l', label: 'Loan', t: 'pkr', sum: 'sum' }, { k: 't', label: 'Total owed', t: 'pkr', sum: 'sum' }, { k: 'm', label: 'Taken each month', t: 'pkr', sum: 'sum' }, { k: 'st', label: 'Status', t: 'pill' }],
     stats: [], cm: { name: 'Total outstanding', f: sumF('t'), fmt: 'pkr' }, sort: { k: 't', dir: -1 }, views: [],
   },
@@ -288,7 +297,7 @@ export function tallySpan(env: Env, span: Span): Record<string, A.Tallied> {
   return A.computeRange({ ...env.input, startDay: span.start, endDay: span.end }).byEmp
 }
 export function rowsFor(def: ReportDef, env: Env, span: Span, f: Pick<Filters, 'dept' | 'grade' | 'q'>): Row[] {
-  if (def.kind === 'stub' || def.kind === 'link' || !def.row) return []
+  if (def.kind === 'link' || !def.row) return []
   const by = def.kind === 'period' ? tallySpan(env, span) : {}
   const out: Row[] = []
   for (const p of env.people) {
@@ -395,7 +404,10 @@ export const fmtDay = fmtDate
 export function noPunchDaysOf(env: Env, span: Span): Set<string> {
   if (span.end < span.start) return new Set()
   const r = A.computeRange({ ...env.input, startDay: span.start, endDay: span.end })
-  return new Set([...r.noPunchDays, ...r.failedDays])
+  // days before the policy start are not counted at all (computeRange leaves them out of r.days), so the charts leave them out too, never as a zero
+  const counted = new Set(r.days)
+  const before = A.rangeDays(span.start, span.end).filter((d) => !counted.has(d))
+  return new Set([...r.noPunchDays, ...r.failedDays, ...before])
 }
 
 export interface SpanFacts { noPunchDays: string[]; failedDays: string[]; correctionsUnread: boolean; leaveUnread: boolean; excusesUnread: boolean }

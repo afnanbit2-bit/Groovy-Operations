@@ -1,9 +1,11 @@
 // Payroll (Phase 7): what the Payroll screen shows and the four writes behind it. Reads: every payslip (owners and Mustafa), the legacy payroll_runs headers, the employees and the policy.
 // The figures shown are the stored ones; what is due and who can be paid comes from the ported engine (logic/payroll.ts over payrollCore.ts, parity-tested). Writes are stores/payrollWriter.ts,
-// each running only with VITE_PAYROLL_WRITE=live (default OFF; the gate refuses it too). See DECISIONS.md P7.
+// each running only with VITE_PAYROLL_WRITE (default ON, =off turns it off; the gate refuses it too). See DECISIONS.md P7.
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { useStore } from '@/data/provider'
+import { useStore, useAttendanceSource } from '@/data/provider'
+import { storedRow } from '@/data/registry'
+import { freshSpanReader } from '@/logic/payrollDraft'
 import { isDenied } from '@/data/types'
 import { todayKarachi } from '@/logic/leave'
 import * as P from '@/logic/payroll'
@@ -69,6 +71,11 @@ export const usePayrollStore = defineStore('payroll', () => {
     store: store.value, u: who.u.value, name: who.name.value, canManage: who.isOm.value, canProcess: who.isOwner.value, writeOn: writeOn.value,
     lists: () => ({ slips: slips.value, emps: empRows.value, policies: emps.policy as Row }),
     log: (action, detail) => logActivity(action, detail, who.actor.value, who.session.title.value),
+    // Save, recalculate and the stale check read the attendance fresh from the read-only feed (never a cached day).
+    readSpan: freshSpanReader({
+      source: () => useAttendanceSource(), listRange: (d, f, a, b) => store.value.listRange<Row>(d, f, a, b), people: () => empRows.value, rawPolicies: () => emps.policy as Row,
+      today: () => todayKarachi(), stored: (d, r) => storedRow(d, r) as Row,
+    }),
   })
   async function refresh(ids: string[]) {
     for (const id of ids) {
@@ -90,7 +97,21 @@ export const usePayrollStore = defineStore('payroll', () => {
   const approve = (id: string, expectedRev?: number) => wrap([id], () => W.approveSlip(env(), id, { expectedRev }))
   const unapprove = (id: string, expectedRev?: number) => wrap([id], () => W.unapproveSlip(env(), id, { expectedRev }))
   const pay = (id: string, d: { paidOn: string; handedOverBy: string }) => wrap([id], () => W.markPaid(env(), id, d))
+  /** Owners only (the writer refuses anyone else). A first save for a period, or a re-save of the existing draft. */
+  async function saveDraft(empId: string, periodStart: string, expectedRev?: number) {
+    busy.value = true
+    try {
+      const r = await W.saveDraft(env(), empId, periodStart, {}, { expectedRev })
+      if (r.ok) await refresh([r.id])
+      return r
+    } finally {
+      busy.value = false
+    }
+  }
+  const recalculate = (id: string) => wrap([id], () => W.recalculateDraft(env(), id))
+  /** Reads only: have the inputs of this stored draft changed since it was calculated? */
+  const draftStatus = (id: string) => W.draftStatus(env(), id)
   const paySelected = (ids: string[], d: { paidOn: string; handedOverBy: string }) => wrap(ids, async () => ({ ok: true, results: await W.paySelected(env(), ids, d) }))
 
-  return { status, slips, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, pay, paySelected }
+  return { status, slips, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, pay, paySelected, saveDraft, recalculate, draftStatus }
 })

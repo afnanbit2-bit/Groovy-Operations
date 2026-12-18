@@ -1,9 +1,12 @@
 <script setup lang="ts">
 // Policy Engine (mock `policy`): the typed policy cards (one per setting, the main app's POLICY_DEFS), then the pay rules read only, then the recent changes.
 // Owners (Afnan, Ammar) change a setting; a manager reads. Each save is ONE key (a single-key patch), needs a reason, writes the change log and tells everyone.
-// The pay rules (grade bands, loan limits, deduction order, staff discount) stay in GRVY Ops (DECISIONS.md P6-6). Writes run only with VITE_POLICY_WRITE=live.
+// The grade bands and the loan table, loan rules and deduction order have their own editors (components/GradeBandsEditor.vue, LoanTableEditor.vue). The staff discount stays read only in GRVY Ops (DECISIONS.md P6-6). Writes run only with VITE_POLICY_WRITE.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
+import GradeBandsEditor from '@/components/GradeBandsEditor.vue'
+import LoanTableEditor from '@/components/LoanTableEditor.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import { useDefsStore, type PolicyDef } from '@/stores/policy'
 import { POLICY_DEFS } from '@/logic/policy'
@@ -47,10 +50,6 @@ const shown = (d: PolicyDef) => {
   return v === '' ? 'Not set' : v
 }
 const set = (d: PolicyDef, v: string) => (drafts.value = { ...drafts.value, [d.key]: v })
-const bands = computed(() => ps.norm.bands as Array<{ grade: string; min: number; max: number }>)
-const loanRows = computed(() => Object.entries(ps.norm.loanTable as Record<string, any>))
-const ORDER: Record<string, string> = { advance: 'Advance', loan: 'Loan installment', purchases: 'Purchases' }
-const pk = (n: number) => 'Rs ' + Math.round(n).toLocaleString('en-US')
 
 function ask(d: PolicyDef) {
   asking.value = d.key
@@ -78,7 +77,7 @@ async function go() {
     <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load the policy. Check your connection and try again.</span></div>
     <template v-else>
       <div v-if="!ps.isOwner" class="bn blue" role="status" data-testid="policy-ro"><span>Policy is read only for you. Afnan and Ammar make the changes.</span></div>
-      <div v-else-if="!ps.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Saving from here is switched off until the switch is turned on (VITE_POLICY_WRITE). You can read everything. Use GRVY Ops, Policy Engine, for now.</span></div>
+      <WriteOff v-else-if="!ps.writeOn" text="Saving from here is switched off until the switch is turned on (VITE_POLICY_WRITE). You can read everything. Use GRVY Ops, Policy Engine, for now." />
       <template v-for="g in groups" :key="g.title">
         <h3 class="rc-sec" style="margin: 8px 0 0">{{ g.title }}</h3>
         <div class="sc-pol">
@@ -98,18 +97,9 @@ async function go() {
       </template>
 
       <h3 class="rc-sec" style="margin: 16px 0 0">Pay rules</h3>
-      <p class="muted" style="margin: 0; font-size: 12.5px" data-testid="payrules-note">These are shown for reading. They are changed in GRVY Ops, Policy Engine, for now.</p>
-      <section class="kcard" data-testid="bands">
-        <div class="kch"><b>Grade bands</b></div>
-        <div class="kcb"><div class="tw"><table class="kt" style="min-width: 360px"><thead><tr><th scope="col">Grade</th><th scope="col" style="text-align: right">From</th><th scope="col" style="text-align: right">To</th></tr></thead><tbody><tr v-for="b in bands" :key="b.grade"><td>{{ b.grade }}</td><td style="text-align: right">{{ pk(b.min) }}</td><td style="text-align: right">{{ Number.isFinite(b.max) ? pk(b.max) : 'No limit' }}</td></tr></tbody></table></div></div>
-      </section>
-      <section class="kcard" data-testid="loan-limits">
-        <div class="kch"><b>Loan limits</b></div>
-        <div class="kcb"><div class="tw"><table class="kt" style="min-width: 520px"><thead><tr><th scope="col">Grade</th><th scope="col" style="text-align: right">Most it can borrow</th><th scope="col" style="text-align: right">Longest term</th><th scope="col" style="text-align: right">Installment cap</th><th scope="col" style="text-align: right">Service needed</th></tr></thead><tbody><tr v-for="[g, r] in loanRows" :key="g"><td>{{ g }}</td><td style="text-align: right">{{ r.maxMultiple }} x basic</td><td style="text-align: right">{{ r.maxMonths }} months</td><td style="text-align: right">{{ r.maxInstallmentPct }}%</td><td style="text-align: right">{{ r.minServiceMonths }} months</td></tr></tbody></table></div>
-          <p class="muted" style="margin: 8px 0 0; font-size: 12.5px">One active loan at a time, {{ (ps.norm.loanRules as any).coolOffDays }} day cool-off, {{ (ps.norm.loanRules as any).interestPct }}% interest.</p></div>
-      </section>
+      <GradeBandsEditor />
+      <LoanTableEditor />
       <div class="sc-pol">
-        <section class="kcard" data-testid="order"><div class="kch"><b>Deductions order</b></div><div class="kcb"><ol style="margin: 0; padding-left: 18px"><li v-for="k in (ps.norm.deductionOrder as string[])" :key="k">{{ ORDER[k] || k }}</li></ol></div></section>
         <section class="kcard" data-testid="discount"><div class="kch"><b>Staff discount</b></div><div class="kcb"><div v-for="(v, g) in (ps.norm.discountLadder as Record<string, number>)" :key="g" class="rc-kv"><span>{{ g }}</span><b>{{ v }}%</b></div></div></section>
       </div>
 

@@ -17,6 +17,17 @@ function fmtTs(d) {
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
 }
 
+// "YYYY-MM-DD" of an instant in Karachi (UTC+5, no DST), whatever zone this PC
+// is set to. toISOString() would give the UTC day, which files punches made
+// 00:00-04:59 Karachi under the previous day. en-CA formats as YYYY-MM-DD.
+function karachiDate(d) {
+  const dt = d instanceof Date ? d : new Date(d);
+  if (isNaN(dt)) return null;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(dt);
+}
+
 function getLastSync() {
   try {
     const data = JSON.parse(fs.readFileSync(STATE_FILE));
@@ -84,7 +95,7 @@ async function sync() {
   const cutoff = fmtTs(oneDayAgo);
   const lastSync = getLastSync();
   const effectiveCutoff = lastSync > cutoff ? lastSync : cutoff;
-  const today = fmtTs(new Date()).slice(0, 10);
+  const today = karachiDate(new Date());
   const host = require('os').hostname();
   let recordsPushed = 0;
 
@@ -105,7 +116,7 @@ async function sync() {
     let latest = effectiveCutoff;
     for (const row of records) {
       const dt = new Date(row.CHECKTIME);
-      const date = dt.toISOString().split('T')[0];
+      const date = karachiDate(dt);
       const time = dt.toTimeString().slice(0, 5);
       const userId = String(row.USERID);
       const name = row.NAME || `User${userId}`;

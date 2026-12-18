@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Attendance (mock attendance). Tabs Daily and Monthly, the K40 sync pill, and the "Correct a day" dialog. Staff read the whole day from the
 // K40 feed (read-only); a worker reads ONLY their own punches. The numbers come from logic/attendance.ts (a tested port of the main app's maths).
-// The portal never writes attendance: a correction is a separate overlay record, and saving one needs VITE_CORRECTIONS_WRITE=live.
+// The portal never writes attendance: a correction is a separate overlay record, and saving one needs VITE_CORRECTIONS_WRITE.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Dialog from '@/components/Dialog.vue'
@@ -18,6 +19,8 @@ import * as C from '@/logic/corrections'
 import * as S from '@/logic/shifts'
 import { addDays } from '@/logic/leave'
 import { fmtDate, fmtTime12 } from '@/logic/format'
+import { isActiveEmployee } from '@/logic/active'
+import { countsOn, countingFrom } from '@/logic/policyStart'
 
 const att = useAttendanceStore()
 const session = useSession()
@@ -96,6 +99,7 @@ const stDesc = (r: A.DailyRow) => {
     case 'present': return { t: 'Present', th: 'green', sub: 'machine down', pulse: false }
     case 'unpaid': return { t: 'Unpaid day', th: 'amber', sub: '', pulse: false }
     case 'absent': return { t: 'Not punched', th: 'gray', sub: '', pulse: false }
+    case 'untracked': return { t: 'Not counted', th: 'gray', sub: 'before the policy start', pulse: false }
     case 'in': return { t: 'IN', th: 'green', sub: 'since ' + fmtTime12(r.first), pulse: true }
     case 'late': return { t: 'LATE', th: 'amber', sub: 'since ' + fmtTime12(r.first), pulse: false }
     default: return { t: 'OUT', th: 'gray', sub: 'out at ' + fmtTime12(r.last), pulse: false }
@@ -107,6 +111,8 @@ const punched = computed(() => day.value?.rows.filter((r) => ['in', 'late', 'out
 const lates = computed(() => day.value?.rows.filter((r) => r.status === 'late') ?? [])
 const noOut = computed(() => day.value?.rows.filter((r) => r.noOut) ?? [])
 const allOff = computed(() => !!day.value?.rows.length && day.value.rows.every((r) => r.status === 'holiday'))
+const dayCounted = computed(() => countsOn(att.rawPolicy, date.value, 'attendance'))
+const countsFromText = computed(() => (countingFrom(att.rawPolicy) ? fmtDate(countingFrom(att.rawPolicy)) : ''))
 const sunday = computed(() => new Date(date.value + 'T00:00:00Z').getUTCDay() === 0)
 const firstLate = (r: A.DailyRow) => r.punches.find((p) => p.time === r.first)
 
@@ -128,7 +134,7 @@ const cbusy = ref(false)
 const cpunches = ref('')
 const cexisting = ref<Record<string, any> | null>(null) // eslint-disable-line @typescript-eslint/no-explicit-any
 const cguard = ref<{ block: string; needsConfirm: boolean; text: string } | null>(null)
-const people = computed(() => att.people.filter((p) => p.status !== 'inactive' && String(p.k40UserId || '').trim()).sort((a, b) => String(a.name).localeCompare(String(b.name))))
+const people = computed(() => att.people.filter((p) => isActiveEmployee(p) && String(p.k40UserId || '').trim()).sort((a, b) => String(a.name).localeCompare(String(b.name))))
 function openCorr(pid?: string, iso?: string) {
   cs.value = { pid: pid || people.value[0]?._id || '', iso: iso || addDays(att.today, -1), what: 'add', punch: 'OUT', time: '19:00', reason: '', ack: false }
   cerr.value = ''
@@ -256,7 +262,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         </div>
         <span class="pill sb-sync" :class="pill.theme === 'orange' ? 'sb-orange' : pill.theme" :title="pill.tip" :aria-label="pill.text + '. ' + pill.tip" data-testid="sync-pill">{{ pill.text }}</span>
       </div>
-      <p class="sb-sub">{{ att.people.filter((p) => p.status !== 'inactive' && String(p.k40UserId || '').trim()).length }} tracked staff</p>
+      <p class="sb-sub">{{ att.people.filter((p) => isActiveEmployee(p) && String(p.k40UserId || '').trim()).length }} tracked staff</p>
 
       <!-- DAILY -->
       <template v-if="tab === 'daily' && day">
@@ -269,7 +275,8 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         </div>
         <div v-if="day.unread" class="bn red" role="alert"><span>This day could not be read from the K40 feed. It is NOT the same as nobody punching. Try again.</span></div>
         <div v-if="day.correctionsUnread" class="bn amber" role="alert"><span>The corrections for this day could not be read, so corrected days may show as the machine recorded them.</span></div>
-        <div v-if="allOff" class="bn blue" role="status"><span>Public holiday: {{ day.rows[0].holiday }}. No one is expected to punch in.</span></div>
+        <div v-if="!dayCounted" class="bn blue" role="status" data-testid="not-counted"><span>{{ countsFromText ? 'Attendance is counted from ' + countsFromText + ' (the policy start date). This day is shown for information only: no one is late or absent, and it is not in any rate.' : 'The policy has no start date for counting attendance yet, so nothing is judged late or absent.' }}</span></div>
+        <div v-else-if="allOff" class="bn blue" role="status"><span>Public holiday: {{ day.rows[0].holiday }}. No one is expected to punch in.</span></div>
         <div v-else-if="sunday" class="bn blue" role="status"><span>Sunday is the weekly off. No one is expected to punch in.</span></div>
         <div class="kgrid" data-testid="day-stats">
           <div class="kstat"><span class="l">Punched IN</span><span class="v">{{ punched }}</span><span class="s green">of {{ day.totals.tracked }} tracked</span></div>
@@ -362,7 +369,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         <template v-if="cs.what === 'add' || cs.what === 'fix'"><div class="kf"><label for="sbc-k">Which punch</label><select id="sbc-k" v-model="cs.punch" class="inp"><option>IN</option><option>OUT</option></select></div><div class="kf"><label for="sbc-t">{{ cs.what === 'add' ? 'Add at' : 'Correct time' }}</label><input id="sbc-t" v-model="cs.time" class="inp" type="time" /></div></template>
         <div class="kf" style="grid-column: 1 / -1"><label for="sbc-r">Reason (10 to 300 characters)</label><textarea id="sbc-r" v-model="cs.reason" class="inp ta" rows="3" maxlength="300" placeholder="What happened and who confirmed it" /><div class="sb-cnt">{{ cs.reason.length }} / 300</div></div>
       </div>
-      <div v-if="!att.correctionsWriteOn" class="bn blue" role="status" style="margin-top: 10px" data-testid="corr-off"><span>Saving a correction from here is switched off until the switch is turned on. Nothing is written. Make the correction in GRVY Ops for now.</span></div>
+      <WriteOff v-if="!att.correctionsWriteOn" text="Saving a correction from here is switched off until the switch is turned on. Nothing is written. Make the correction in GRVY Ops for now." testid="corr-off" style="margin-top: 10px" />
       <div v-if="cguard?.block" class="bn red" role="alert" style="margin-top: 10px"><span>{{ cguard.block }}</span></div>
       <div v-else-if="cguard?.needsConfirm" style="margin-top: 10px"><div class="bn amber" role="status"><span>{{ cguard.text }}</span></div><label class="krow" style="margin-top: 8px; font-size: 13px"><input v-model="cs.ack" type="checkbox" /> I understand</label></div>
       <div v-if="cexisting" class="sb-box" style="margin-top: 12px"><b style="font-size: 13px">Existing correction</b><span class="t2" style="font-size: 13px">{{ C.TYPE_LABELS[cexisting.type as C.CorrType] }}</span><span class="muted" style="font-size: 12px">Reason: {{ cexisting.reason }}</span><div class="muted" style="font-size: 12px">History: {{ hist(cexisting) }} earlier change(s)</div></div>

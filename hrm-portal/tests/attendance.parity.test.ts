@@ -84,7 +84,7 @@ const LEAVES = [
 ]
 const EXCUSES = [{ employeeId: 'a', date: '2026-12-02', kind: 'missingOut', reason: 'machine_fault' }, { employeeId: 'c', date: '2026-12-08', kind: 'early', reason: 'genuine_mistake' }]
 const holidays = [{ date: '2026-12-10', name: 'Test Holiday' }]
-const BASE = { workingDaysPerMonth: 26, defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, lateCountBeforeAbsent: 3 }
+const BASE = { attendanceCountsFrom: '2026-12-01', workingDaysPerMonth: 26, defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, lateCountBeforeAbsent: 3 }
 const POLICIES: Record<string, unknown> = {
   off: BASE,
   templates: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays },

@@ -335,7 +335,8 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   /* ═══ 3 · payslips ═══ */
   console.log('3 · payslips — ordinary slips behave exactly as before');
   for(const w of [AFNAN,AMMAR,MUSTAFA])
-    await t(w.u+' creates, updates and deletes an ORDINARY payslip',async()=>{await reset();await assertSucceeds(setDoc(doc(as(w),'payslips','s1'),SLIP('s1')));await assertSucceeds(updateDoc(doc(as(w),'payslips','s1'),{status:'paid',paidVia:'cash'}));await assertSucceeds(deleteDoc(doc(as(w),'payslips','s1')));});
+    await t(w.u+' creates, updates and (while unpaid) deletes an ORDINARY payslip; once paid it can no longer be deleted',async()=>{await reset();await assertSucceeds(setDoc(doc(as(w),'payslips','s1'),SLIP('s1')));await assertSucceeds(updateDoc(doc(as(w),'payslips','s1'),{status:'approved'}));await assertSucceeds(deleteDoc(doc(as(w),'payslips','s1')));
+      await assertSucceeds(setDoc(doc(as(w),'payslips','s2'),SLIP('s2')));await assertSucceeds(updateDoc(doc(as(w),'payslips','s2'),{status:'paid',paidVia:'cash'}));await assertFails(deleteDoc(doc(as(w),'payslips','s2')));if(!await read('payslips/s2'))throw new Error('paid slip was deleted');});
   for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,'anon'])
     await t((w.u||'signed-out')+' cannot create, update or delete an ordinary payslip',async()=>{await reset();await seed('payslips/s1',SLIP('s1'));
       await assertFails(setDoc(doc(as(w),'payslips','s2'),SLIP('s2')));await assertFails(updateDoc(doc(as(w),'payslips','s1'),{status:'paid'}));await assertFails(deleteDoc(doc(as(w),'payslips','s1')));});
@@ -393,13 +394,22 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   await t('nobody can turn an ORDINARY slip into an external one by update (owner or Mustafa)',async()=>{await reset();await seed('payslips/s1',SLIP('s1'));
     for(const w of [AFNAN,MUSTAFA])await assertFails(updateDoc(doc(as(w),'payslips','s1'),{paidExternally:true,recordedBy:w.u}));});
   for(const w of OWNERS)
-    await t(w.u+' DELETES an externally paid slip (a mistaken record)',async()=>{await reset();await seedExt();await assertSucceeds(deleteDoc(doc(as(w),'payslips','x1')));if(await read('payslips/x1'))throw new Error('still there');});
+    await t(w.u+' cannot delete an externally paid slip either (it is paid; Dec 2026 rule: a paid slip is never deleted)',async()=>{await reset();await seedExt();await assertFails(deleteDoc(doc(as(w),'payslips','x1')));if(!await read('payslips/x1'))throw new Error('was deleted');});
   for(const w of [MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
     await t((w.u||'signed-out')+' cannot delete an externally paid slip',async()=>{await reset();await seedExt();await assertFails(deleteDoc(doc(as(w),'payslips','x1')));if(!await read('payslips/x1'))throw new Error('was deleted');});
-  await t('Mustafa can still delete an ORDINARY paid slip (unchanged)',async()=>{await reset();await seed('payslips/s1',SLIP('s1',{status:'paid'}));await assertSucceeds(deleteDoc(doc(as(MUSTAFA),'payslips','s1')));});
-  await t('a slip whose id is recorded is re-created only after an owner deleted it (delete then create)',async()=>{await reset();await seedExt();
-    await assertFails(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan',{notes:'again'})));await assertSucceeds(deleteDoc(doc(as(AFNAN),'payslips','x1')));
-    await assertSucceeds(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan',{notes:'again'})));});
+  // Paid slips are never deletable (owner request, 18 Dec 2026): owner, Mustafa, manager, worker, QA and signed-out are all refused,
+  // for a draft/approved slip the owner and Mustafa still can.
+  for(const st of ['draft','approved'])for(const w of [AFNAN,AMMAR,MUSTAFA])
+    await t(w.u+' can delete a '+st+' ordinary slip',async()=>{await reset();await seed('payslips/s1',SLIP('s1',{status:st}));await assertSucceeds(deleteDoc(doc(as(w),'payslips','s1')));if(await read('payslips/s1'))throw new Error('still there');});
+  for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t((w.u||'signed-out')+' cannot delete a PAID ordinary slip',async()=>{await reset();await seed('payslips/s1',SLIP('s1',{status:'paid'}));await assertFails(deleteDoc(doc(as(w),'payslips','s1')));if(!await read('payslips/s1'))throw new Error('paid slip was deleted');});
+  await t('a PAID ordinary slip cannot be deleted inside a batch or a transaction either (the legacy payroll-run rewrite path)',async()=>{await reset();await seed('payslips/s1',SLIP('s1',{status:'paid'}));
+    for(const w of [AFNAN,MUSTAFA]){const db=as(w);const b=writeBatch(db);b.delete(doc(db,'payslips','s1'));await assertFails(b.commit());
+      await assertFails(runTransaction(db,async tx=>{await tx.get(doc(db,'payslips','s1'));tx.delete(doc(db,'payslips','s1'));}));}
+    if(!await read('payslips/s1'))throw new Error('paid slip was deleted');});
+  await t('a recorded earlier-payment slip id cannot be re-created: the paid slip cannot be deleted, so a second create is a refused overwrite',async()=>{await reset();await seedExt();
+    await assertFails(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan',{notes:'again'})));await assertFails(deleteDoc(doc(as(AFNAN),'payslips','x1')));
+    await assertFails(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan',{notes:'again'})));});
 
   /* ═══ 3d · Phase B — a PAID ordinary slip is never updated again ═══ */
   console.log('3d · payslips — Phase B: individual slips move draft -> approved -> paid, and a paid ordinary slip is frozen');
@@ -435,11 +445,11 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       const db=as(w);await assertFails(runTransaction(db,async tx=>{await tx.get(doc(db,'payslips','i1'));tx.update(doc(db,'payslips','i1'),{otherNote:'tx'});}));
       const b=writeBatch(db);b.update(doc(db,'payslips','i1'),{otherNote:'batch'});await assertFails(b.commit());
       if((await read('payslips/i1')).otherNote!=='Sample note')throw new Error('changed');});
-    await t(w.u+': a legacy paid ordinary slip (no createdVia, old shape) is frozen too; create of a NEW slip and delete of a paid ordinary slip are unchanged',async()=>{await reset();
+    await t(w.u+': a legacy paid ordinary slip (no createdVia, old shape) is frozen too; create of a NEW slip is unchanged and a paid ordinary slip cannot be deleted',async()=>{await reset();
       await seed('payslips/s1',SLIP('s1',{status:'paid',paidVia:'cash'}));
       await assertFails(updateDoc(doc(as(w),'payslips','s1'),{notes:'x'}));await assertFails(updateDoc(doc(as(w),'payslips','s1'),{status:'paid',paidVia:'bank'}));
       await assertSucceeds(setDoc(doc(as(w),'payslips','s2'),SLIP('s2',{status:'paid'})));          // create of a paid ordinary slip: unchanged
-      await assertSucceeds(deleteDoc(doc(as(w),'payslips','s1')));await assertSucceeds(deleteDoc(doc(as(w),'payslips','s2')));});
+      await assertFails(deleteDoc(doc(as(w),'payslips','s1')));await assertFails(deleteDoc(doc(as(w),'payslips','s2')));if(!await read('payslips/s1')||!await read('payslips/s2'))throw new Error('a paid slip was deleted');});
   }
   await t('an ordinary slip with NO status field is treated as a draft (get default): update allowed; once it is paid it is frozen',async()=>{await reset();
     const d=SLIP('s1');delete d.status;await seed('payslips/s1',d);
@@ -453,10 +463,10 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   await t('QA is refused every write on an individual slip (create, approve, pay, delete) but reads it',async()=>{await reset();await seed('payslips/i1',INDIV('i1'));
     await assertSucceeds(getDoc(doc(as(QA),'payslips','i1')));await assertFails(setDoc(doc(as(QA),'payslips','i2'),INDIV('i2')));
     await assertFails(updateDoc(doc(as(QA),'payslips','i1'),APPROVED()));await assertFails(updateDoc(doc(as(QA),'payslips','i1'),PAID()));await assertFails(deleteDoc(doc(as(QA),'payslips','i1')));});
-  await t('external slips are unchanged by Phase B: an owner still creates one, nobody updates it, an owner deletes it, Mustafa cannot create or delete it',async()=>{await reset();
+  await t('external slips are unchanged by Phase B: an owner still creates one, nobody updates it, nobody deletes it (it is paid), Mustafa cannot create it',async()=>{await reset();
     await assertSucceeds(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan')));await assertFails(setDoc(doc(as(MUSTAFA),'payslips','x2'),EXT('x2','mustafa')));
     for(const w of [AFNAN,AMMAR,MUSTAFA])await assertFails(updateDoc(doc(as(w),'payslips','x1'),{notes:'e'}));
-    await assertFails(deleteDoc(doc(as(MUSTAFA),'payslips','x1')));await assertSucceeds(deleteDoc(doc(as(AFNAN),'payslips','x1')));});
+    await assertFails(deleteDoc(doc(as(MUSTAFA),'payslips','x1')));await assertFails(deleteDoc(doc(as(AFNAN),'payslips','x1')));});
   await t('an owner can still turn nothing into an external slip: an individual draft cannot be marked paidExternally by update (owner or Mustafa)',async()=>{await reset();await seed('payslips/i1',INDIV('i1'));
     for(const w of [AFNAN,MUSTAFA])await assertFails(updateDoc(doc(as(w),'payslips','i1'),{paidExternally:true,recordedBy:w.u}));});
 
@@ -561,7 +571,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
         await assertFails(setDoc(doc(as(w),'payslips',d.id),Object.assign({},d,{notes:'rewrite',recordedBy:w.u})));
         if((await read('payslips/'+d.id)).notes!==d.notes)throw new Error('changed');});
     for(const w of OWNERS)
-      await t(w.u+' DELETES the app-built earlier-payment slip',async()=>{const d=await seedApp();await assertSucceeds(deleteDoc(doc(as(w),'payslips',d.id)));if(await read('payslips/'+d.id))throw new Error('still there');});
+      await t(w.u+' cannot delete the app-built earlier-payment slip (it is paid)',async()=>{const d=await seedApp();await assertFails(deleteDoc(doc(as(w),'payslips',d.id)));if(!await read('payslips/'+d.id))throw new Error('was deleted');});
     for(const w of [MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
       await t((w.u||'signed-out')+' cannot delete the app-built earlier-payment slip',async()=>{const d=await seedApp();await assertFails(deleteDoc(doc(as(w),'payslips',d.id)));if(!await read('payslips/'+d.id))throw new Error('was deleted');});
     // 11 Nov payments: one outside payment can cover two consecutive 15-day periods, so the owner records TWO slips for one person.

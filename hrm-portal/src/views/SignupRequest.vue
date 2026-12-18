@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // One sign-up request (mock: portal-mock/screens-e.js formRender). Approve / Reject / Regenerate are SERVER calls; the owner check is
 // made by the server. The buttons are disabled for non-owners only so the screen is honest about who can act.
+import { fmtDmy } from '@/logic/format'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PAvatar from '@/components/PAvatar.vue'
@@ -154,9 +155,9 @@ function codeClosed() {
           </div></section>
           <section class="kcard"><div class="kch"><b>Decision</b></div><div class="kcb">
             <div class="kform">
-              <div class="kf"><label for="d1">Requested</label><input id="d1" class="inp kin" :value="r.requested" disabled /></div>
+              <div class="kf"><label for="d1">Requested</label><input id="d1" class="inp kin" :value="fmtDmy(r.requested)" disabled /></div>
               <div class="kf"><label for="d2">Decided by</label><input id="d2" class="inp kin" :value="r.decidedBy" placeholder="Not decided" disabled /></div>
-              <div class="kf"><label for="d3">Decided on</label><input id="d3" class="inp kin" :value="r.decidedOn" placeholder="Not decided" disabled /></div>
+              <div class="kf"><label for="d3">Decided on</label><input id="d3" class="inp kin" :value="fmtDmy(r.decidedOn)" placeholder="Not decided" disabled /></div>
               <div class="kf"><label for="d4">Reject reason</label><input id="d4" class="inp kin" :value="r.rejectReason" placeholder="None" disabled /></div>
             </div>
           </div></section>
@@ -195,7 +196,7 @@ function codeClosed() {
               <p class="se-note" style="margin-top: 10px">{{ !owner ? 'Only the owner approves sign-ups.' : r.status === 'Expired' ? 'The code expired after 48 hours without being used. Regenerate to issue a new one.' : 'The code is not stored and cannot be shown again. Regenerate issues a new code and stops the old one working.' }}</p>
             </template>
             <p v-else-if="r.status === 'Activated'" class="se-note">The worker used the code and chose a password. Nothing more to do here.</p>
-            <p v-else class="se-note">Rejected on {{ r.decidedOn }} by {{ r.decidedBy }}. Reason: {{ r.rejectReason || 'none given' }}</p>
+            <p v-else class="se-note">Rejected on {{ fmtDmy(r.decidedOn) }} by {{ r.decidedBy }}. Reason: {{ r.rejectReason || 'none given' }}</p>
             <p class="se-note" style="margin-top: 10px">The reply to the worker is always generic, whatever the match result. It never says whether a record was found.</p>
             <p v-if="r.status !== 'Activated' && r.status !== 'Rejected'" class="se-note" style="margin-top: 6px">Until the code is used, this person has no access to anything.</p>
             <p class="se-note" style="margin-top: 6px">On activation the worker sees the username read-only, then chooses a password. The password needs 12 or more characters.</p>

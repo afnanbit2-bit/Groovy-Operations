@@ -1,6 +1,6 @@
 // Overtime: the month's overtime days waiting for approval, and Approve / Reject (hovtDecideDay). Reads go through ScopedStore (staff only) and
 // the attendance feed; the decision is ONE whole-document write built by otApprovalBuild from a FRESH read of the stored decision
-// (the original runs it in a transaction; the rules refuse a stale edit, see DECISIONS.md). Writes need VITE_OVERTIME_WRITE=live (default OFF).
+// (the original runs it in a transaction; the rules refuse a stale edit, see DECISIONS.md). Writes need VITE_OVERTIME_WRITE (default ON, =off turns it off).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
@@ -13,6 +13,8 @@ import * as S from '@/logic/shifts'
 import * as O from '@/logic/overtime'
 import { useAttendanceStore, type MonthBundle } from './attendance'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
+import { fmtDate } from '@/logic/format'
 type Rec = Record<string, any>
 const fail = (message: string): Done => ({ ok: false, message })
 
@@ -28,12 +30,12 @@ export const useOvertimeStore = defineStore('overtime', () => {
   const canApprove = computed(() => att.isStaff && !session.isQa.value && S.OT_USERS.includes(att.actingAs as any))
   const writeOn = computed(() => featureOn('overtimeWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
   const policy = computed(() => S.shiftPolicy(att.rawPolicy))
-  const statusText = computed(() => O.statusText(policy.value))
+  const statusText = computed(() => O.statusText(policy.value).replace(/\d{4}-\d{2}-\d{2}/g, fmtDate))
   const countFrom = computed(() => O.countFromNote(policy.value, att.rawPolicy))
   const noGrade = computed(() => S.otNoGrade(att.people))
   const list = computed(() => {
     if (!month.value) return []
-    const emps = att.people.filter((e) => e.status !== 'inactive' && String(e.k40UserId || '').trim())
+    const emps = att.people.filter((e) => isActiveEmployee(e) && String(e.k40UserId || '').trim())
     return O.rows(month.value.range.byEmp as any, emps, approvals.value)
   })
 

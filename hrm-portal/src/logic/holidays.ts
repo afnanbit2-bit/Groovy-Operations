@@ -124,13 +124,15 @@ export interface Draft {
   err: string
 }
 
-/** Library rows for one year to suggestion rows. Public holidays only; duplicates by date are KEPT (the save check names the clash, HR shifts one). */
-export function suggestFor(year: number | string, lib: LibRow[]): DraftRow[] {
+/** Library rows for one year to suggestion rows. Public holidays only; duplicates by date are KEPT (the save check names the clash, HR shifts one).
+ *  Only dates that are `today` (Karachi day) or later are suggested, never a holiday that has already passed (Ammar, 18 Dec 2026: only the days left of the year). */
+export function suggestFor(year: number | string, lib: LibRow[], today: string): DraftRow[] {
   const y = String(year)
   const out: DraftRow[] = []
   lib.forEach((r, i) => {
     const date = String(r.date || '').slice(0, 10)
     if (!isDay(date) || date.slice(0, 4) !== y) return
+    if (isDay(today) && date < today) return
     if (r.type && r.type !== 'public') return
     const name = tidyName(r.name)
     if (!name) return
@@ -187,9 +189,14 @@ export function mergeForSave(stored: Holiday[], d: Draft): Holiday[] {
 }
 
 /** What the draft would do, or why it cannot be saved yet. */
-export function planSave(stored: Holiday[], d: Draft): { ok: true; oldList: Holiday[]; newList: Holiday[]; summary: string; changed: boolean } | { ok: false; errors: string[] } {
+export function planSave(stored: Holiday[], d: Draft, today?: string): { ok: true; oldList: Holiday[]; newList: Holiday[]; summary: string; changed: boolean } | { ok: false; errors: string[] } {
   const pending = unconfirmed(d)
   if (pending.length) return { ok: false, errors: [pending.length + (pending.length === 1 ? ' date depends' : ' dates depend') + ' on the moon sighting: confirm ' + pending.map((r) => r.name).join(', ') + ' (or move it a day) before saving.'] }
+  // A suggested row (not one HR already saved, not one typed by hand) must be today or later: the suggestions never offer a past day, and a row moved into the past is refused.
+  if (today && isDay(today)) {
+    const past = d.rows.filter((r) => r.source === 'suggested' && isDay(r.date) && r.date < today)
+    if (past.length) return { ok: false, errors: ['A suggested holiday cannot be in the past: ' + past.map((r) => (r.name || 'a holiday') + ' (' + r.date + ')').join(', ') + '. Remove it or pick a date from today on.'] }
+  }
   const parsed = validateHolidays(mergeForSave(stored, d))
   if (!parsed.ok) return { ok: false, errors: parsed.errors }
   const oldList = [...stored].sort(byDay)
@@ -227,6 +234,6 @@ export async function libraryHolidays(year: number | string): Promise<LibRow[]> 
   const hd = new Holidays('PK', { languages: ['en'] })
   return (hd.getHolidays(Number(year)) as LibRow[]).map((r) => ({ date: r.date, name: r.name, type: r.type, rule: r.rule }))
 }
-export async function suggestHolidays(year: number | string): Promise<DraftRow[]> {
-  return suggestFor(year, await libraryHolidays(year))
+export async function suggestHolidays(year: number | string, today: string): Promise<DraftRow[]> {
+  return suggestFor(year, await libraryHolidays(year), today)
 }

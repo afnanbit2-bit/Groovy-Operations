@@ -61,10 +61,10 @@ watch(date, () => void load())
       <span class="sp" /><span class="cnt2">{{ shown.length }} {{ shown.length === 1 ? 'checkin' : 'checkins' }}</span>
     </div>
     <div v-if="status === 'error'" class="bn red" role="alert"><span>Could not read the K40 punches for this day. This is not the same as nobody punching. Try again.</span></div>
-    <div v-else class="tw"><table class="kt" data-testid="checkin-table"><thead><tr><th scope="col">Time</th><th scope="col">Person</th><th scope="col">Log type</th><th scope="col">Device</th><th scope="col">ID</th></tr></thead><tbody>
+    <div v-else class="tw"><table class="kt" data-testid="checkin-table"><thead><tr><th scope="col">Time</th><th scope="col">Person</th><th scope="col">Log type</th><th scope="col">Device</th><th scope="col">Machine ID</th></tr></thead><tbody>
       <tr v-if="status === 'loading'"><td colspan="5" class="muted">Loading.</td></tr>
       <tr v-else-if="!shown.length"><td colspan="5" style="height: auto; position: static"><div class="emp"><b>No checkins</b><p>The K40 recorded no punches for these filters. Sunday and holidays have none.</p></div></td></tr>
-      <tr v-for="r in shown" :key="r.id"><td>{{ fmtTime12(r.time) }}</td><td>{{ r.name }}</td><td><span class="pill" :class="r.type === 'IN' ? 'green' : 'gray'">{{ r.type }}</span></td><td>K40</td><td class="se-mono">{{ r.id }}</td></tr>
+      <tr v-for="r in shown" :key="r.id"><td>{{ fmtTime12(r.time) }}</td><td>{{ r.name }}</td><td><span class="pill" :class="r.type === 'IN' ? 'green' : 'gray'">{{ r.type }}</span></td><td>K40</td><td class="se-mono">{{ r.k40 || '-' }}</td></tr>
     </tbody></table></div>
     <p class="muted" style="font-size: 12px; margin: 0">To fix a missing or wrong punch, use an attendance request. It makes a separate correction record and never edits a punch. Punches are shown as stored, under the day the K40 sync filed them.</p>
   </div>
