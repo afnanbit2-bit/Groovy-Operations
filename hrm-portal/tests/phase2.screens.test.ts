@@ -144,7 +144,8 @@ describe('Payslips', () => {
     expect(slipQueries[0].where).toEqual([{ field: 'employeeId', op: '==', value: 'EMP-0042' }])
     await click('[data-slip=ps1]')
     expect(q('[data-testid=slip-detail]')!.textContent).toContain('Net payable')
-    expect((q('[data-testid=slip-pdf]') as HTMLButtonElement).disabled).toBe(true)
+    expect((q('[data-testid=slip-pdf]') as HTMLButtonElement).disabled).toBe(false)
+    expect(document.body.textContent).not.toContain('made in GRVY Ops')
   })
 })
 

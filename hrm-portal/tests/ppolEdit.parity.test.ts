@@ -1,7 +1,8 @@
 // The Policy Engine EDITS (src/logic/ppolEdit.ts + stores/policy.ts) against the ORIGINAL js/policy-engine-c.js (ppeSavePolicy, ppeRegradePreview, ppeBandsPreview, ppeRegradeApply),
 // loaded in a vm over a tiny in-memory Firestore, on seeded random worlds. The same world is given to the legacy code and to the store over a FakeAdapter; the answers (ok, code, counts) and EVERY stored
 // document afterwards (employees, hrm_policies, hrm_discounts, policy_change_log, staff_directory, bell, activity) must be equal. All names are fake ('Employee 7'); no real pay data.
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+afterEach(() => vi.unstubAllEnvs())
 import { readFileSync } from 'node:fs'
 import { createContext, runInContext } from 'node:vm'
 import { resolve } from 'node:path'
@@ -449,7 +450,8 @@ describe('who may save', () => {
     expect(x.reg).toMatchObject({ ok: false, code: 'forbidden' })
     expect(x.writes).toEqual([])
   })
-  it('an owner is refused while the switch is off (a real, non-simulated session without VITE_POLICY_WRITE=live)', async () => {
+  it('an owner is refused while the switch is off (a real, non-simulated session with VITE_POLICY_WRITE=off; the default is ON since main)', async () => {
+    vi.stubEnv('VITE_POLICY_WRITE', 'off')
     const world = w()
     const f = new FakeAdapter({ employees: clone(world.employees), hrm_policies: { main: clone(world.policy) } })
     setActivePinia(createPinia())

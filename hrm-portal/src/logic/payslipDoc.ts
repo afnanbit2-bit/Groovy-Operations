@@ -116,7 +116,7 @@ const row = (label: Bi, amount: number, note?: string): DocRow => ({ label, amou
 
 export function buildPayslipDoc(inp: PayslipDocInput): PayslipDoc {
   const s = inp.slip, e = inp.employee || {}, L = PAYSLIP_LABELS
-  const name = e.name || s.employee_name || '—'
+  const name = e.name || s.employee_name || '-'
   const piece = s.pay_type === 'piece', outside = !!s.paid_via && /outside|external/i.test(s.paid_via)
   const period = s.period_label || (s.start_date && s.end_date ? `${s.start_date} to ${s.end_date}` : s.month || s.name)
   const status = String(s.status || 'draft')
@@ -156,9 +156,9 @@ export function buildPayslipDoc(inp: PayslipDocInput): PayslipDoc {
       documentNumber: e.id || s.employee || '', issuedDate: karachiDay(inp.now ?? Date.now()), issuedBy: inp.issuedBy || 'system', statusLabel: status,
     },
     employee: [
-      { label: L.employeeName, value: name }, { label: L.employeeId, value: e.id || s.employee || '—' },
-      { label: L.department, value: e.department || s.department || '—' }, { label: L.designation, value: e.designation || s.designation || '—' },
-      { label: L.payGrade, value: e.paygrade || '—' }, { label: L.payPeriod, value: period },
+      { label: L.employeeName, value: name }, { label: L.employeeId, value: e.id || s.employee || '-' },
+      { label: L.department, value: e.department || s.department || '-' }, { label: L.designation, value: e.designation || s.designation || '-' },
+      { label: L.payGrade, value: e.paygrade || '-' }, { label: L.payPeriod, value: period },
     ],
     earnings: { rows: earn, gross, grossText: fmtPKR(gross) },
     deductions: { rows: ded, total, totalText: fmtPKR(total) },
