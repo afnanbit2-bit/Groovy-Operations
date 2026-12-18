@@ -3,15 +3,16 @@
    isProjectDenim(), isDenimOwner(), isDenimPartner(), isDenimAccounts(), isDenimRestock() BY EMAIL; tests/project-denim-roles.test.js holds the table and the rules lists equal.
    Roles: owner (afnan, ammar) | manager (mustafa: reads, receives returns, edits the registry) | babar (Babar's MASTER login: sees all tabs, writes only a decision / comment on a cost proposal) |
    accounts (ledger / payments / statement / print; adds a payment, never voids or decides) | restock (the Restock tab only) | none.
-   Classic script, one shared scope: every global is pdv2rl* / _pdv2rl*. The three external usernames are PLACEHOLDERS (`babar`, `denim_accounts`, `denim_restock`): the owner creates the Auth users in the Console, then
-   changes the email here AND in firestore.rules in the same commit if the real addresses differ. */
+   Classic script, one shared scope: every global is pdv2rl* / _pdv2rl*. The four external logins are Babar Enterprise's REAL addresses (not @groovy.op); the owner creates their Auth users in the Console. Usernames (`babar`, `takhlique`, `denim_accounts`, `denim_restock`) are only
+   the keys of this table and USER_DEFS. NONE of the four may see Groovy's 60% share: only owner and manager hold `groovyShare`. Change an email here AND in js/auth.js, firestore.rules, database.rules.json in one commit. */
 const PDV2RL_TABLE=[
   {u:'afnan',email:'afnan@groovy.op',role:'owner'},
   {u:'ammar',email:'ammar@groovy.op',role:'owner'},
   {u:'mustafa',email:'mustafa@groovy.op',role:'manager'},
-  {u:'babar',email:'babar@groovy.op',role:'babar'},
-  {u:'denim_accounts',email:'denim_accounts@groovy.op',role:'accounts'},
-  {u:'denim_restock',email:'denim_restock@groovy.op',role:'restock'}
+  {u:'babar',email:'baberb26@gmail.com',role:'babar'},
+  {u:'takhlique',email:'takhlique@baberenterprises.biz',role:'babar'},
+  {u:'denim_accounts',email:'accounts@baberenterprises.biz',role:'accounts'},
+  {u:'denim_restock',email:'ahmed@baberenterprises.biz',role:'restock'}
 ];
 // The tabs of each role, in display order (ids are pdSetView ids). Babar: every tab, but Ledger and Returns read-only, Costs approve / reject, Parcels reduced (see the capabilities).
 const PDV2RL_TABS={
@@ -26,7 +27,7 @@ const PDV2RL_CAN={
   owner:['see','groovyShare','fullParcels','registryWrite','returnsWrite','settingsWrite','paymentAdd','paymentVoid','costPropose','intakeImport','comment'],
   manager:['see','groovyShare','fullParcels','registryWrite','returnsWrite','settingsWrite','comment'],
   babar:['see','costDecide','comment'],
-  accounts:['see','groovyShare','paymentAdd','comment'],
+  accounts:['see','paymentAdd','comment'],
   restock:['see']
 };
 function _pdv2rlSessionU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
@@ -44,7 +45,7 @@ function pdv2rlCan(cap,u){
 // Tab ids this person gets, in order ([] for none).
 function pdv2rlTabs(u){return(PDV2RL_TABS[pdv2rlRole(u)]||[]).slice();}
 function pdv2rlTabOk(id,u){return PDV2RL_TABS.hasOwnProperty(pdv2rlRole(u))&&PDV2RL_TABS[pdv2rlRole(u)].indexOf(id)>-1;}
-// The three people outside Groovy's own staff: they read the server-written projection, never the raw order / courier collections.
+// The four logins outside Groovy's own staff: they read the server-written projection, never the raw order / courier collections.
 function pdv2rlIsExternal(u){const r=pdv2rlRole(u);return r==='babar'||r==='accounts'||r==='restock';}
-// The column set / builder key of the report builders (js/pdv2-money.js, js/pdv2-parcels.js): Babar gets 'babar' (never Groovy's 60% share, never the Net Pool or the costs); everyone else 'owner'.
+// The column set / builder key of the report builders (js/pdv2-money.js, js/pdv2-parcels.js): every external login (babar, takhlique, accounts, restock) gets 'babar' (never Groovy's 60% share, never the Net Pool or the costs); owners and mustafa get 'owner'.
 function pdv2rlAudience(u){return pdv2rlCan('groovyShare',u)?'owner':'babar';}

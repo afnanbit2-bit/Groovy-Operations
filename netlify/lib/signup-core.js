@@ -20,8 +20,8 @@ const RESERVED_USERNAMES = [
   'afnan', 'ammar', 'mustafa', 'arfat', 'raees', 'haris', 'abbas', 'waqas',
   'asghar', 'zohaib', 'uzaib', 'faizan', 'umair', 'daniyal', 'sami', 'saim',
   'claude',
-  // the three external Project Denim logins (js/pdv2-roles.js)
-  'babar', 'denim_accounts', 'denim_restock',
+  // the four external Project Denim logins (real Babar Enterprise addresses, not @groovy.op; reserved so no sign-up can take their username) (js/pdv2-roles.js)
+  'babar', 'takhlique', 'denim_accounts', 'denim_restock',
   // never a person
   'admin', 'administrator', 'root', 'owner', 'hr', 'groovy', 'operations',
   'support', 'system', 'test', 'qa', 'null', 'undefined', 'api', 'staff'

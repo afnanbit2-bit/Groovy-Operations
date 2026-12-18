@@ -39,11 +39,13 @@ const USER_DEFS=[
   // mention candidate inside The Board, so the two never appear in one list.
   {u:'saim',   email:'saim@groovy.op',   name:'Saim',   role:'designer', title:'Graphic Designer',  canPO:false,canFabric:false, stages:[]},
   // Project Denim external logins (Dec 2026, phase 6): people OUTSIDE Groovy. One scoped role, `denim_partner`; WHICH Denim tabs each one gets is js/pdv2-roles.js PDV2RL_TABLE
-  // (babar = Babar's master login, denim_accounts = ledger / payments / statement, denim_restock = Restock only). PLACEHOLDER emails: the owner creates the Auth users in the
-  // Console; if the real addresses differ, change them here, in PDV2RL_TABLE and in firestore.rules (isDenimExternal and the helpers) in ONE commit. Scoped in showPage like the designer.
-  {u:'babar',  email:'babar@groovy.op',  name:'Babar',  role:'denim_partner', title:'Babar Enterprise',   canPO:false,canFabric:false, stages:[]},
-  {u:'denim_accounts',email:'denim_accounts@groovy.op',name:'Accounts',role:'denim_partner',title:'Project Denim accounts',canPO:false,canFabric:false,stages:[]},
-  {u:'denim_restock', email:'denim_restock@groovy.op', name:'Restock', role:'denim_partner',title:'Project Denim restock', canPO:false,canFabric:false,stages:[]},
+  // (babar + takhlique = Babar's master logins, denim_accounts = ledger / payments / statement, denim_restock = Restock only). REAL Babar Enterprise addresses (not @groovy.op); the owner creates
+  // the Auth users in the Console. Changing one: here, PDV2RL_TABLE, firestore.rules (isDenimExternal and the helpers) and database.rules.json in ONE commit. Scoped in showPage like the designer.
+  // None of them sees Groovy's share (js/pdv2-roles.js).
+  {u:'babar',  email:'baberb26@gmail.com',  name:'Babar',  role:'denim_partner', title:'Babar Enterprise',   canPO:false,canFabric:false, stages:[]},
+  {u:'takhlique',email:'takhlique@baberenterprises.biz',name:'Takhlique',role:'denim_partner',title:'Babar Enterprise',canPO:false,canFabric:false,stages:[]},
+  {u:'denim_accounts',email:'accounts@baberenterprises.biz',name:'Accounts',role:'denim_partner',title:'Project Denim accounts',canPO:false,canFabric:false,stages:[]},
+  {u:'denim_restock', email:'ahmed@baberenterprises.biz', name:'Restock', role:'denim_partner',title:'Project Denim restock', canPO:false,canFabric:false,stages:[]},
   // QA (26 Sept 2026). NOT A PERSON: the account Claude Code's test
   // harness signs in as, so a subagent can drive the real platform. A Board
   // MEMBER (never an owner) whose every write is fenced into lists it owns
@@ -205,7 +207,7 @@ function isPacking(){ return !!(session && session.role==='packing'); }
 window.doLogin=async function(){
   const uEl=document.getElementById('l-user');
   const pEl=document.getElementById('l-pass');
-  const u=uEl.value.trim().toLowerCase();
+  let u=uEl.value.trim().toLowerCase();
   const p=pEl.value;
   // Empty field validation with inline highlighting
   let valid=true;
@@ -214,7 +216,9 @@ window.doLogin=async function(){
   if(!valid){_loginShake();showToast('Please fill in both fields.',true);return;}
   // The login now paints from static HTML before Firebase has loaded (index.html, STATIC LOGIN). Say so rather than fail silently.
   if(typeof signInWithEmailAndPassword!=='function'||typeof auth==='undefined'){showToast('Still connecting. Please wait a moment and try again.',true);return;}
-  let def=USER_DEFS.find(x=>x.u===u);
+  // The Denim externals sign in with their full email (their username is only a key); an exact, lowercased match on a USER_DEFS email maps to that username.
+  let def=USER_DEFS.find(x=>x.u===u)||USER_DEFS.find(x=>String(x.email||'').toLowerCase()===u);
+  if(def)u=def.u;
   // Not in USER_DEFS: maybe a sign-up account. Only a well-formed username
   // goes on to Firebase; the account is resolved after sign-in (below).
   if(!def&&!_gvSignupUsernameOk(u)){uEl.classList.add('l-error');_loginShake();showToast('Wrong username or password. Try again.',true);return;}

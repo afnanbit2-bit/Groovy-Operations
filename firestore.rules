@@ -45,7 +45,7 @@ service cloud.firestore {
     // such a token cannot be a Denim login). The list is the single table PDV2RL_TABLE in js/pdv2-roles.js (tests/project-denim-roles.test.js holds the two equal).
     function isDenimExternal() {
       return request.auth != null
-        && request.auth.token.get('email', '') in ['babar@groovy.op','denim_accounts@groovy.op','denim_restock@groovy.op'];
+        && request.auth.token.get('email', '') in ['baberb26@gmail.com','takhlique@baberenterprises.biz','accounts@baberenterprises.biz','ahmed@baberenterprises.biz'];
     }
     function signedIn() { return request.auth != null && !isQa() && !isDenimExternal(); }
     function authed() { return request.auth != null; }
@@ -2148,11 +2148,18 @@ service cloud.firestore {
     // Reads: isQaRead() || the helper (the QA read-only account by the repo-wide rule tests/qa-read-guard). External logins are NOT signedIn(), so a rule that still says signedIn() refuses them.
     // Mirror: PDV2RL_TABLE in js/pdv2-roles.js; tests/project-denim-roles.test.js holds the email lists equal.
     function isDenimOwner() { return isProjectDenim() && userEmail() in ['afnan@groovy.op','ammar@groovy.op']; }
-    function isDenimPartner() { return isDenimExternal() && userEmail() == 'babar@groovy.op'; }
-    function isDenimAccounts() { return isDenimExternal() && userEmail() == 'denim_accounts@groovy.op'; }
-    function isDenimRestock() { return isDenimExternal() && userEmail() == 'denim_restock@groovy.op'; }
+    function isDenimPartner() { return isDenimExternal() && userEmail() in ['baberb26@gmail.com','takhlique@baberenterprises.biz']; }
+    function isDenimAccounts() { return isDenimExternal() && userEmail() == 'accounts@baberenterprises.biz'; }
+    function isDenimRestock() { return isDenimExternal() && userEmail() == 'ahmed@baberenterprises.biz'; }
     function isDenimReader() { return isProjectDenim() || isDenimPartner() || isDenimAccounts(); }
     function isDenimStockReader() { return isDenimReader() || isDenimRestock(); }
+    // `by` fields of the Denim documents: staff are <username>@groovy.op (phBy); the externals sign in with Babar Enterprise's own addresses, so their username (the PDV2RL_TABLE key) is bound to the exact email here.
+    // An external can only ever write as its own username; a groovy.op account can never write as an external one.
+    function denimBy(u) {
+      return u is string && (isDenimExternal()
+        ? ((u == 'babar' && userEmail() == 'baberb26@gmail.com') || (u == 'takhlique' && userEmail() == 'takhlique@baberenterprises.biz') || (u == 'denim_accounts' && userEmail() == 'accounts@baberenterprises.biz'))
+        : phBy(u));
+    }
     function pdpAmtOk(k, v) { return v is number && v >= 0 && v <= (k in ['taxCod','taxOnline','babarPct'] ? 100 : (k == 'manufacturing' ? 100000 : 10000)); }
     // project_denim_payments/{ts-rand}: one row per payment made to Babar. A row is created 'posted'; the only change ever allowed is posted -> void (owner, with a reason). Amount is whole rupees.
     match /project_denim_payments/{pid} {
@@ -2166,7 +2173,7 @@ service cloud.firestore {
         && request.resource.data.method in ['bank','cash','other']
         && request.resource.data.reference is string && request.resource.data.reference.size() <= 60
         && request.resource.data.note is string && request.resource.data.note.size() <= 200
-        && phBy(request.resource.data.by)
+        && denimBy(request.resource.data.by)
         && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
         && pdrAtOk(request.resource.data.at)
         && request.resource.data.status == 'posted';
@@ -2175,7 +2182,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
         && request.resource.data.keys().hasAll(['status','voidedAt','voidedBy','voidedByName','voidReason'])
         && request.resource.data.status == 'void'
-        && phBy(request.resource.data.voidedBy)
+        && denimBy(request.resource.data.voidedBy)
         && request.resource.data.voidedByName is string && request.resource.data.voidedByName.size() <= 60
         && pdrAtOk(request.resource.data.voidedAt)
         && phReasonOk(request.resource.data.voidReason) && request.resource.data.voidReason.size() >= 3;
@@ -2197,19 +2204,19 @@ service cloud.firestore {
         && pdpAmtOk(request.resource.data.key, request.resource.data.fromAmount)
         && phIsDayStr(request.resource.data.effectiveFrom)
         && phReasonOk(request.resource.data.reason) && request.resource.data.reason.size() >= 3
-        && phBy(request.resource.data.proposedBy)
+        && denimBy(request.resource.data.proposedBy)
         && request.resource.data.proposedByName is string && request.resource.data.proposedByName.size() <= 60
         && pdrAtOk(request.resource.data.at)
         && request.resource.data.status == 'pending';
       allow update: if resource.data.status == 'pending'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedBy','decidedAt','decisionComment'])
         && request.resource.data.keys().hasAll(['status','decidedBy','decidedAt','decisionComment'])
-        && phBy(request.resource.data.decidedBy)
+        && denimBy(request.resource.data.decidedBy)
         && pdrAtOk(request.resource.data.decidedAt)
         && request.resource.data.decisionComment is string && request.resource.data.decisionComment.size() <= 500
         && ( ( isDenimPartner() && request.resource.data.status in ['approved','rejected']
                && (request.resource.data.status == 'approved' || request.resource.data.decisionComment.size() >= 3) )
-          || ( isDenimOwner() && phBy(resource.data.proposedBy) && request.resource.data.status == 'withdrawn' ) );
+          || ( isDenimOwner() && denimBy(resource.data.proposedBy) && request.resource.data.status == 'withdrawn' ) );
       allow delete: if false;
       // The append-only audit trail (proposed, approved, rejected, withdrawn, comment), written in the same batch as the change it describes.
       match /events/{ev} {
@@ -2221,7 +2228,7 @@ service cloud.firestore {
           && request.resource.data.type in ['proposed','approved','rejected','withdrawn','comment']
           && (request.resource.data.type in ['proposed','withdrawn'] ? isDenimOwner() : (request.resource.data.type in ['approved','rejected'] ? isDenimPartner() : true))
           && pdrAtOk(request.resource.data.at)
-          && phBy(request.resource.data.by)
+          && denimBy(request.resource.data.by)
           && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
           && request.resource.data.pid == pid
           && request.resource.data.text is string && request.resource.data.text.size() <= 500
@@ -2246,7 +2253,7 @@ service cloud.firestore {
         && request.resource.data.fileName is string && request.resource.data.fileName.size() <= 120
         && request.resource.data.hash is string && request.resource.data.hash.size() >= 3 && request.resource.data.hash.size() <= 40
         && request.resource.data.dupOf is string && request.resource.data.dupOf.size() <= 40
-        && phBy(request.resource.data.by)
+        && denimBy(request.resource.data.by)
         && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
         && pdrAtOk(request.resource.data.at)
         && request.resource.data.status == 'posted';
@@ -2255,7 +2262,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
         && request.resource.data.keys().hasAll(['status','voidedAt','voidedBy','voidedByName','voidReason'])
         && request.resource.data.status == 'void'
-        && phBy(request.resource.data.voidedBy)
+        && denimBy(request.resource.data.voidedBy)
         && request.resource.data.voidedByName is string && request.resource.data.voidedByName.size() <= 60
         && pdrAtOk(request.resource.data.voidedAt)
         && phReasonOk(request.resource.data.voidReason) && request.resource.data.voidReason.size() >= 3;
@@ -2271,7 +2278,7 @@ service cloud.firestore {
       return d.keys().hasOnly(['kind','text','by','byName','role','at','ref'])
         && d.keys().hasAll(['kind','text','by','byName','role','at','ref'])
         && d.kind in ['msg','hide']
-        && phBy(d.by)
+        && denimBy(d.by)
         && d.byName is string && d.byName.size() <= 60
         && d.role == (isDenimOwner() ? 'owner' : (isDenimPartner() ? 'partner' : 'accounts'))
         && pdrAtOk(d.at)
@@ -2287,7 +2294,7 @@ service cloud.firestore {
         && d.type == tk.split('_')[0]
         && d.count is int && d.count >= 1 && d.count <= 100000
         && pdrAtOk(d.lastAt)
-        && phBy(d.lastBy)
+        && denimBy(d.lastBy)
         && d.lastByName is string && d.lastByName.size() <= 60;
     }
     // project_denim_threads/{type_id}: a small parent (message count for the badge, last poster) written in the same transaction as each message. The messages are the record.

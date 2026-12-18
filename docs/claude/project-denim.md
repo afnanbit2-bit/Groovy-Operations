@@ -232,13 +232,13 @@ New files `js/pdv2-ledger.js` (globals `pdv2lg*`) and `js/pdv2-costs.js` (`pdv2c
 
 **Customer names.** `shopify-order-sync` writes server-only `project_denim_names/{orderId}` (no rules match block: denied to every client) when the flag is on; the sync joins it into the ledger doc. Only orders synced after the flag is on have names; history has none. Whether Shopify's payload includes names depends on the app's protected-customer-data scope (unverified). Redaction writes a `{redacted:true}` tombstone and blanks the ledger name.
 
-**Rules.** `signedIn()` now excludes QA and the three external emails; `user_profiles` read, RTDB `attendance` read, payslips etc. are therefore closed to them. Payments create: owner or accounts; void: owner only.
+**Rules.** `signedIn()` now excludes QA and the four external emails; `user_profiles` read, RTDB `attendance` read, payslips etc. are therefore closed to them. Payments create: owner or accounts; void: owner only.
 
 **Human checklist, in order**
 1. Republish `firestore.rules` from the repo file (Console, Firestore, Rules) BEFORE creating any login.
 2. Republish `database.rules.json` (Console, Realtime Database, Rules).
-3. Emails: placeholders are `babar@groovy.op`, `denim_accounts@groovy.op`, `denim_restock@groovy.op`. If real ones differ, change them in one commit in `js/pdv2-roles.js`, `js/auth.js` USER_DEFS, `firestore.rules`, `database.rules.json`, then `node scripts/gen-userdefs.mjs`.
+3. Emails are REAL (Babar Enterprise side, none is @groovy.op): `baberb26@gmail.com` and `takhlique@baberenterprises.biz` = Babar master (same level), `accounts@baberenterprises.biz` = accounts, `ahmed@baberenterprises.biz` = restock (the ahmed -> restock mapping is inferred from the owner's brief, not stated; confirm). Usernames (table keys) are `babar`, `takhlique`, `denim_accounts`, `denim_restock`; a login may type its full email instead. To change one: one commit in `js/pdv2-roles.js`, `js/auth.js` USER_DEFS, `firestore.rules` (isDenimExternal, isDenimPartner/Accounts/Restock, denimBy), `database.rules.json`, then `node hrm-portal/scripts/gen-userdefs.mjs`. NONE of the four sees Groovy's 60% share (accounts has no `groovyShare`; every external gets the `babar` audience).
 4. Netlify env: `DENIM_LEDGER_WRITE=1` (`FIREBASE_SERVICE_ACCOUNT` must already exist); deploy.
 5. Run the sync once: POST `{idToken}` (owner) to `/.netlify/functions/denim-ledger-sync-now-background`; read `shopify_sync_meta/denim_ledger`; compare about 10 CNs with PostEx/Shopify.
-6. In Firebase Console create the three Auth users (passwords set there, never in code).
+6. In Firebase Console create the FOUR Auth users with exactly the four emails above, lower case (passwords set there by the owner, never in code, never in chat). Email/password sign-in must stay enabled; keep public sign-up off.
 7. Verify: `tests/rules-emulator-denim.js` (emulator), then sign in as each login and check its tabs.

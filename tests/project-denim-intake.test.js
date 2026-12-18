@@ -163,7 +163,7 @@ async function checks(){
   const listIn=(blk,key)=>{const m=new RegExp(key+'\\.hasOnly\\((\\[[^\\]]*\\])\\)').exec(blk);return m?m[1].replace(/'/g,'"'):'';};
   s.ok('create keys == PDV2IN_FIELDS',JSON.parse(listIn(pb,'keys\\(\\)')).slice().sort().join()===JSON.parse(F).slice().sort().join());
   s.ok('no delete; update only moves the void keys from posted',/allow delete: if false/.test(pb)&&/resource\.data\.status == 'posted'/.test(pb)&&listIn(pb,'affectedKeys\\(\\)')===J(E.R('PDV2IN_VOID_KEYS'))&&!/affectedKeys\(\)\.hasOnly\([^)]*(qty|rows)/.test(pb));
-  s.ok('create is owner-only, qty an int >= 1, rows a list of 1..1500 with rowCount equal, posted only, by bound to the caller',/allow create: if isDenimOwner\(\)/.test(pb)&&/qty is int && request\.resource\.data\.qty >= 1/.test(pb)&&/rows\.size\(\) <= 1500/.test(pb)&&/rowCount == request\.resource\.data\.rows\.size\(\)/.test(pb)&&/status == 'posted'/.test(pb)&&/phBy\(request\.resource\.data\.by\)/.test(pb)&&E.R('PDV2IN_MAX_ROWS')===1500);
+  s.ok('create is owner-only, qty an int >= 1, rows a list of 1..1500 with rowCount equal, posted only, by bound to the caller',/allow create: if isDenimOwner\(\)/.test(pb)&&/qty is int && request\.resource\.data\.qty >= 1/.test(pb)&&/rows\.size\(\) <= 1500/.test(pb)&&/rowCount == request\.resource\.data\.rows\.size\(\)/.test(pb)&&/status == 'posted'/.test(pb)&&/denimBy\(request\.resource\.data\.by\)/.test(pb)&&E.R('PDV2IN_MAX_ROWS')===1500);
   s.ok('read: the QA account and the Denim readers, nobody else',/allow read: if isQaRead\(\) \|\| isDenimReader\(\)/.test(pb));
 
   s.section('source rules (js/pdv2-intake.js)');

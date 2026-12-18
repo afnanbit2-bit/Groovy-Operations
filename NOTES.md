@@ -471,3 +471,10 @@
 - Not Denim-caused: invariants 'theme stamped before stylesheet' (index.html comment mentioning css/main.css added by 5bc7174, HRM polish), theboard HRM pages (d025cae, HRM link).
 - Docs: docs/claude/project-denim.md has a BUILT REALITY section at the top of the v2 notes.
 - smoke-layout aborts on 'QC fragment does not contain View only' at the pre-Denim base too (ef18fad): QC M2 35ae423 gave Haris receive rights, fixture stale; not Denim.
+
+## Denim real logins (branch denim-v2-logins, 18 Dec 2026)
+- Goal: replace placeholders with the owner's real Babar Enterprise emails; none of the four sees Groovy's 60% share.
+- Decisions: baberb26@gmail.com (u babar) + takhlique@baberenterprises.biz (u takhlique) = role babar; accounts@baberenterprises.biz (u denim_accounts) = accounts; ahmed@baberenterprises.biz (u denim_restock) = restock (ASSUMED from the 3-login brief). accounts lost `groovyShare` => audience babar everywhere.
+- Gotcha: rules `phBy` binds by = <u>@groovy.op, impossible for externals; added `denimBy()` (externals bound to exact email, staff still phBy) in the Denim blocks.
+- Files: js/pdv2-roles.js, js/auth.js (USER_DEFS + doLogin accepts full email), firestore.rules, database.rules.json, netlify/lib/{signup-core.js,hrm-userdefs.mjs}, hrm-portal/src/auth/userDefs.ts (generated), tests (roles, chat, costs, ledger, intake, ph-mod-classic md5, emulator denim + rtdb), docs.
+- Owner: republish firestore.rules + database.rules.json; create the 4 Auth users in Console (lower-case emails). Pre-existing failures: invariants theme stamp, theboard HRM pages/countdown, qc-dept-retire arfat/raees nav (fails at origin/main too).

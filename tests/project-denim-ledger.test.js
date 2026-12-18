@@ -134,7 +134,7 @@ async function checks(){
   const listIn=(blk,key)=>{const m=new RegExp(key+'\\.hasOnly\\((\\[[^\\]]*\\])\\)').exec(blk);return m?m[1].replace(/'/g,'"'):'';};
   s.ok('create keys == PDV2LG_FIELDS',listIn(pb,'keys\\(\\)')===F&&E.R('PDV2LG_FIELDS.join()')===JSON.parse(F).join());
   s.ok('no delete, and update only moves the void keys from posted',/allow delete: if false/.test(pb)&&/resource\.data\.status == 'posted'/.test(pb)&&listIn(pb,'affectedKeys\\(\\)')===J(E.R('PDV2LG_VOID_KEYS')).replace(/"/g,'"'));
-  s.ok('create is owners (afnan, ammar) or the accounts login, amount an int >= 1, posted only, by bound to the caller',/allow create: if \(isDenimOwner\(\) \|\| isDenimAccounts\(\)\)/.test(pb)&&/amount is int/.test(pb)&&/status == 'posted'/.test(pb)&&/phBy\(request\.resource\.data\.by\)/.test(pb)&&/function isDenimOwner\(\)[^}]*'afnan@groovy\.op','ammar@groovy\.op'/.test(RULES));
+  s.ok('create is owners (afnan, ammar) or the accounts login, amount an int >= 1, posted only, by bound to the caller',/allow create: if \(isDenimOwner\(\) \|\| isDenimAccounts\(\)\)/.test(pb)&&/amount is int/.test(pb)&&/status == 'posted'/.test(pb)&&/denimBy\(request\.resource\.data\.by\)/.test(pb)&&/function isDenimOwner\(\)[^}]*'afnan@groovy\.op','ammar@groovy\.op'/.test(RULES));
   s.ok('the amount is never an updatable key',!/affectedKeys\(\)\.hasOnly\([^)]*amount/.test(pb));
   s.ok('the intake collection still has no delete (Phase 10 holds its own create/void rules in tests/project-denim-intake.test.js)',/match \/project_denim_intake\/\{iid\}[\s\S]*?allow delete: if false/.test(RULES));
 
@@ -145,7 +145,7 @@ async function checks(){
   s.ok('only project_denim_payments is written; project_denim_intake only read; no deleteDoc, no write to the settings or returns',/setDoc\(doc\(db,PDV2LG_COLLECTION/.test(q)&&/updateDoc\(doc\(db,PDV2LG_COLLECTION/.test(q)&&!/deleteDoc|runTransaction|writeBatch/.test(q)&&(q.match(/\b(setDoc|updateDoc|addDoc)\(/g)||[]).length===2);
   s.ok('amount and voidedAt are never patched on an existing row (no spread of the form into updateDoc)',/updateDoc\(doc\(db,PDV2LG_COLLECTION,id\),v\.patch\)/.test(q));
   s.ok('script tag after pdv2-parcels.js, before project-denim.js, precached',/pdv2-parcels\.js[^>]*><\/script>(?:\s*<script src="\/js\/pdv2-[a-z]+\.js[^>]*><\/script>)*\s*<script src="\/js\/pdv2-ledger\.js[^>]*><\/script>/.test(read('index.html'))&&/'\/js\/pdv2-ledger\.js'/.test(read('sw.js')));
-  s.ok('the Babar login is the only partner (costDecide), only owners void, owners and accounts add: js/pdv2-roles.js, not a stub',E.R('pdv2rlCan("costDecide","babar")')===true&&E.R('pdv2rlCan("costDecide","afnan")')===false&&E.R('pdv2rlCan("paymentVoid","denim_accounts")')===false&&E.R('pdv2rlCan("paymentAdd","denim_accounts")')===true&&/function isDenimPartner\(\) \{ return isDenimExternal\(\) && userEmail\(\) == 'babar@groovy\.op'; \}/.test(RULES));
+  s.ok('the Babar login is the only partner (costDecide), only owners void, owners and accounts add: js/pdv2-roles.js, not a stub',E.R('pdv2rlCan("costDecide","babar")')===true&&E.R('pdv2rlCan("costDecide","afnan")')===false&&E.R('pdv2rlCan("paymentVoid","denim_accounts")')===false&&E.R('pdv2rlCan("paymentAdd","denim_accounts")')===true&&/function isDenimPartner\(\) \{ return isDenimExternal\(\) && userEmail\(\) in \['baberb26@gmail\.com','takhlique@baberenterprises\.biz'\]; \}/.test(RULES));
   return s;
 }
 module.exports=async function(){return checks();};
