@@ -1504,7 +1504,7 @@ service cloud.firestore {
         && d.halfDay is bool && (!d.halfDay || d.from == d.to)
         && d.dates is list && d.dates.size() >= 1 && d.dates.size() <= 60
         && d.dates[0] >= d.from && d.dates[d.dates.size() - 1] <= d.to
-        && d.days is number && d.days == (d.halfDay ? 0.5 : d.dates.size())
+        && d.days is number && ((d.halfDay == true && d.days == 0.5) || (d.halfDay == false && d.days == d.dates.size()))
         && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
         && d.requestedBy is string && d.requestedBy.size() >= 1 && d.requestedBy.size() <= 64
         && d.requestedByName is string && d.requestedByName.size() <= 60
@@ -3505,7 +3505,6 @@ service cloud.firestore {
       let n = request.resource.data;
       let x = n.get('dispute', null);
       let h = o.get('disputes', []);
-      let row = n.get('disputes', []) is list && n.get('disputes', []).size() == h.size() + 1 ? n.disputes[h.size()] : null;
       return isMasterAccounts()
         && o.get('derived', false) == true
         && o.status != 'void'
@@ -3515,16 +3514,17 @@ service cloud.firestore {
         && maText(x.get('reason', null))
         && h is list
         && (h.size() == 0 || n.disputes[0:h.size()] == h)
-        && row is map
-        && row.keys().hasOnly(['state','reason','note','by','at'])
-        && row.get('state', null) == x.state
-        && row.get('by', null) == maUser()
+        && n.get('disputes', []) is list && n.disputes.size() == h.size() + 1
+        && n.disputes[h.size()] is map
+        && n.disputes[h.size()].keys().hasOnly(['state','reason','note','by','at'])
+        && n.disputes[h.size()].get('state', null) == x.state
+        && n.disputes[h.size()].get('by', null) == maUser()
         && (x.state == 'open'
           ? !(o.get('dispute', null) is map && o.dispute.get('state', null) == 'open')
             && x.keys().hasOnly(['state','reason','by','at'])
             && x.get('by', null) == maUser()
             && x.get('at', null) is number && math.abs(x.at - request.time.toMillis()) <= 300000
-            && row.get('at', null) == x.at && row.get('reason', null) == x.reason
+            && n.disputes[h.size()].get('at', null) == x.at && n.disputes[h.size()].get('reason', null) == x.reason
           : o.get('dispute', null) is map && o.dispute.get('state', null) == 'open'
             && x.keys().hasOnly(['state','reason','by','at','resolvedBy','resolvedAt','note'])
             && x.get('by', null) == o.dispute.get('by', null)
@@ -3532,7 +3532,7 @@ service cloud.firestore {
             && x.reason == o.dispute.get('reason', null)
             && x.get('resolvedBy', null) == maUser()
             && x.get('resolvedAt', null) is number && math.abs(x.resolvedAt - request.time.toMillis()) <= 300000
-            && row.get('at', null) == x.resolvedAt && row.get('note', '') == x.get('note', ''))
+            && n.disputes[h.size()].get('at', null) == x.resolvedAt && n.disputes[h.size()].get('note', '') == x.get('note', ''))
         && !maLocked(o.quarter);
     }
     // CLAIMS (review S2): one live collection per CPR, held HERE and not only
