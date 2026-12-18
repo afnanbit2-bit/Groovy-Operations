@@ -100,7 +100,8 @@ describe('payslip dialog: approve, unapprove and mark paid', () => {
     await settle()
     qa('[data-slip]').find((r) => /Hira Siddiqui/.test(r.textContent || '') && /Approved/.test(r.textContent || ''))!.click()
     await settle()
-    expect(q('[data-act=approve]')).toBeNull()
+    expect((q('[data-act=approve]') as HTMLButtonElement).disabled).toBe(true)
+    expect(q('[data-testid=draft-chip]')!.textContent).toBe('Approved and locked')
     await click('[data-act=markpaid]')
     await set('#pf-by', '   ')
     await click('[data-act=paynow]')
@@ -148,7 +149,8 @@ describe('payslip dialog: approve, unapprove and mark paid', () => {
     if (!none) return
     ;(q(`[data-due=${none.empId}] [data-act=open]`) as HTMLElement).click()
     await settle()
-    expect(q('[data-testid=no-slip]')!.textContent).toMatch(/GRVY Ops/)
+    expect(q('[data-testid=no-slip]')!.textContent).toMatch(/save the first draft/)
+    expect(q('[data-testid=draft-bar]')!.dataset.state).toBe('none')
   })
 })
 
