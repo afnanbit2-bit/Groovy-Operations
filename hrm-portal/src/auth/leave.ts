@@ -21,7 +21,7 @@ function reducedMotion(): boolean {
   }
 }
 
-/** Fade the page to white, then navigate to the main app. */
+/** Fade the page to the main app's page colour, then navigate to the main app. */
 export function goToMainApp(opts: { fade?: boolean } = {}) {
   const fade = opts.fade !== false && !!listener && !reducedMotion()
   if (!fade) {

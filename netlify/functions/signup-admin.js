@@ -61,6 +61,15 @@ async function issueCode(db, pep, now) {
   throw new Error('no free code');
 }
 
+// The portal sends the ID token as `Authorization: Bearer`; older callers put
+// it in the body as idToken. Accept both.
+function bearerOrBody(event, body) {
+  const h = (event && event.headers) || {};
+  const a = String(h.authorization || h.Authorization || '');
+  const m = /^Bearer\s+(\S+)$/i.exec(a);
+  return m ? m[1] : body.idToken;
+}
+
 exports.handler = async function (event) {
   if (event.httpMethod !== 'POST') return fail(405, 'POST only');
   const body = srv.parseBody(event);
@@ -68,7 +77,7 @@ exports.handler = async function (event) {
 
   try {
     const admin = srv.getAdmin();
-    const owner = await srv.verifyOwner(admin, body.idToken);
+    const owner = await srv.verifyOwner(admin, bearerOrBody(event, body));
     if (!owner) return srv.json(403, NOPE);
     const db = admin.firestore();
     const now = Date.now();
