@@ -4323,7 +4323,7 @@ window.printVendorJobCard=function(jobId){
 
   <div class="footer">
     <span>Authorized by: ${session.name} — ${session.title}</span>
-    <span>Groovy Operations ERP · ${new Date().toLocaleString('en-GB')}</span>
+    <span>GRVY Operations ERP · ${new Date().toLocaleString('en-GB')}</span>
   </div>
 
   <div style="margin-top:16px;border:2px dashed var(--border);border-radius:8px;padding:14px">

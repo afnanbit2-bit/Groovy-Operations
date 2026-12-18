@@ -2005,7 +2005,7 @@ function _pdStatementSection(){
 }
 // Excel: one workbook of the month (summary, per article, every unit, needs attention). Vendored SheetJS; nothing is sent anywhere.
 function pdStmtSheets(st){
-  const t=st.totals,sum=[['Babar Enterprise revenue share statement'],['Month',pdStmtMonthText(st.month)],['Source','Groovy Operations; derived, read-only. Term sheet 23 Sep 2026 (not a binding contract).'],[],
+  const t=st.totals,sum=[['Babar Enterprise revenue share statement'],['Month',pdStmtMonthText(st.month)],['Source','GRVY Operations; derived, read-only. Term sheet 23 Sep 2026 (not a binding contract).'],[],
     ['Units sold',t.qty],['Realised price',t.realised],['Costs deducted',t.costs],['Net Pool',t.pool],['Groovy 60%',t.groovy],['Babar 40% share',t.babar],['Babar cost recovery',t.recovery],['Babar receives',t.receives],[],['Settings in force']];
   PD_STMT_KEYS.forEach(k=>sum.push([PD_STMT_META[k].label+' ('+PD_STMT_META[k].unit+')',st.set[k]]));
   sum.push([],['Excluded lines',st.excluded.length],['Needs attention',st.attention.length]);

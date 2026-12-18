@@ -311,6 +311,36 @@
 
 ## HRM single nav link (18 Dec 2026)
 - Goal: sidebar + phone bar HRM = one item to /hrm/ (owner/manager only).
-- Files touched: js/shared.js (buildNav hrmNav, _renderMobNav HRM button, openHRMPortal; removed openHRMSheet/toggleHRMNav/hrmSubItems), sw.js v452, tests/hrm-nav-portal.test.js (new, replaces hrm-subnav-height), tests/hrm-leave.test.js, tests/hrm-exit.test.js, DECISIONS.md.
+- Files touched: js/shared.js (buildNav hrmNav, _renderMobNav HRM button, openHRMPortal; removed openHRMSheet/toggleHRMNav/hrmSubItems), sw.js v454, tests/hrm-nav-portal.test.js (new, replaces hrm-subnav-height), tests/hrm-leave.test.js, tests/hrm-exit.test.js, DECISIONS.md.
 - Gotcha: old in-app hrm pages stay routable via showPage/hash; only nav entries removed.
 - Revert: revert the merge commit.
+
+
+---
+
+# K40 sync: Karachi date fix (18 Dec 2026)
+
+## Goal
+- attendance-sync/sync.js filed 00:00-04:59 PKT punches under the previous day (UTC date).
+
+## Decisions
+- Added `karachiDate(d)` (Intl en-CA, Asia/Karachi) inside sync.js; used for `date` and `today`.
+- Kept inside sync.js (no new file): install.bat/pull.js deploy only the existing files, a new module might not reach the PC.
+- `fmtTs`, `time`, cursor, push paths left as is (local PC time, fine on a Karachi PC).
+
+## Files touched
+- attendance-sync/sync.js (helper + 2 call sites)
+- tests/k40-sync-karachi-date.test.js (extracts helper from source; boundary instants)
+- /mnt/project-files/hrm/k40-misfiled-punches-datafix-proposal.md (not in repo)
+
+## Gotchas
+- node-adodb returns CHECKTIME as JSON "...Z" (JScript toJSON), so `new Date()` is a true instant; fmtTs/toTimeString use PC-local time.
+- iclock.js (pull.js path) takes date from the device local string: not affected.
+- attendance-sync is not served: sw.js CACHE_VERSION not bumped.
+- Sync PC must be updated by hand (copy new sync.js, restart node/task).
+
+## Done
+- Test passes under TZ=UTC, Asia/Karachi, America/Los_Angeles; node --check ok.
+
+## Next
+- Owner: update sync PC; decide on data-fix proposal (scan first, nothing run).
