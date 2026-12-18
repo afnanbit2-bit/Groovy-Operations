@@ -38,7 +38,12 @@ export const DEV_SIGNUP_KEY = 'hrm-portal-devsignup'
 //   overtimeWrite       VITE_OVERTIME_WRITE=live         Overtime Approve / Reject: writes overtime_approvals/{emp}_{date} as hovtDecideDay does (afnan/ammar/mustafa).
 //   correctionsWrite    VITE_CORRECTIONS_WRITE=live      Attendance correction (Attendance "Corrections", Attendance requests Approve): writes attendance_corrections as
 //                                                       hcorrSave does, and attendance_excuses (excuse buttons). afnan/ammar/mustafa.
-export type FeatureKey = 'selfService' | 'kiosk' | 'announcements' | 'shiftSettingsWrite' | 'holidaysWrite' | 'overtimeWrite' | 'correctionsWrite'
+//
+// Phase 5 WRITE flag. Recruitment uses four NEW collections (job_openings, job_applicants, interviews, onboarding_tasks) with no rules in firestore.rules today (proposed:
+// hrm-portal/rules/recruitment.rules.txt). Reads are always attempted (a refusal shows the "needs rules" state); every write is refused until the switch is on.
+//   recruitmentWrite    VITE_RECRUITMENT_WRITE=live      Post a job, add candidates, move stages, notes, interviews, feedback, onboarding ticks. Owners (afnan, ammar) post and
+//                                                       change openings; owners and managers (mustafa, arfat) do everything else, as the proposed rules say.
+export type FeatureKey = 'selfService' | 'kiosk' | 'announcements' | 'shiftSettingsWrite' | 'holidaysWrite' | 'overtimeWrite' | 'correctionsWrite' | 'recruitmentWrite'
 
 const ENV_NAME: Record<FeatureKey, string> = {
   selfService: 'VITE_SELF_SERVICE',
@@ -48,6 +53,7 @@ const ENV_NAME: Record<FeatureKey, string> = {
   holidaysWrite: 'VITE_HOLIDAYS_WRITE',
   overtimeWrite: 'VITE_OVERTIME_WRITE',
   correctionsWrite: 'VITE_CORRECTIONS_WRITE',
+  recruitmentWrite: 'VITE_RECRUITMENT_WRITE',
 }
 
 export function featureOn(key: FeatureKey, opts: { dev: boolean; env?: Record<string, string | undefined> }): boolean {

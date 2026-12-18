@@ -298,6 +298,46 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: Object.fromEntries(['id', 'policyKey', 'oldValue', 'newValue', 'changedBy', 'changedAt', 'reason', 'affectedEmployees', 'notificationsSent'].map((k) => [k, k])),
     staffAdd: true,
   },
+  // Phase 5 recruitment (NEW collections, Frappe doctype names, STORED field names, owners and managers only; proposed rules: rules/recruitment.rules.txt).
+  // All four are written whole by an owner/manager (`setStaff` for a change, `addStaff` for a new document); the rules check the shape and that `rev` goes up by one.
+  'Job Opening': {
+    doctype: 'Job Opening',
+    collection: 'job_openings',
+    scope: 'own',
+    own: null,
+    fields: Object.fromEntries(
+      ['ref', 'title', 'dept', 'desig', 'reportsTo', 'location', 'employmentType', 'workplaceType', 'vacancies', 'shift', 'startDate', 'closeDate', 'urgent', 'description', 'responsibilities', 'education', 'expMin', 'expMax', 'mustSkills', 'niceSkills', 'languages', 'machines', 'physical', 'docsNeeded', 'questions', 'salaryMin', 'salaryMax', 'payType', 'overtime', 'benefits', 'probationMonths', 'sources', 'reviewer', 'rounds', 'autoReject', 'status', 'posted', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'rev'].map((k) => [k, k]),
+    ),
+    staffSet: true,
+    staffAdd: true,
+  },
+  'Job Applicant': {
+    doctype: 'Job Applicant',
+    collection: 'job_applicants',
+    scope: 'own',
+    own: null,
+    fields: Object.fromEntries(['ref', 'fullName', 'opening', 'stage', 'stageAt', 'source', 'phone', 'cnicLast6', 'expectedSalary', 'applied', 'docs', 'notes', 'createdBy', 'createdAt', 'updatedAt', 'rev'].map((k) => [k, k])),
+    staffSet: true,
+    staffAdd: true,
+  },
+  Interview: {
+    doctype: 'Interview',
+    collection: 'interviews',
+    scope: 'own',
+    own: null,
+    fields: Object.fromEntries(['ref', 'applicant', 'opening', 'round', 'interviewer', 'mode', 'date', 'time', 'status', 'rating', 'recommendation', 'feedback', 'createdBy', 'createdAt', 'doneAt', 'rev'].map((k) => [k, k])),
+    staffSet: true,
+    staffAdd: true,
+  },
+  // onboarding_tasks/{employeeId}: one checklist per new hire (kind 'hire'); onboarding_tasks/template: the joining checklist every new one starts from (kind 'template').
+  'Onboarding Task': {
+    doctype: 'Onboarding Task',
+    collection: 'onboarding_tasks',
+    scope: 'own',
+    own: null,
+    fields: Object.fromEntries(['kind', 'employee', 'employeeName', 'designation', 'joined', 'items', 'startedBy', 'startedAt', 'updatedBy', 'updatedAt', 'rev'].map((k) => [k, k])),
+    staffSet: true,
+  },
 }
 
 export function doctypeDef(doctype: string): DoctypeDef {

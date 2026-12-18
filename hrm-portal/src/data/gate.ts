@@ -24,6 +24,11 @@ export const GATED: Record<string, Gate> = {
   overtime_approvals: { feature: 'overtimeWrite', scope: 'write' },
   attendance_corrections: { feature: 'correctionsWrite', scope: 'write' },
   attendance_excuses: { feature: 'correctionsWrite', scope: 'write' },
+  // Phase 5: recruitment. Reads allowed (a refusal by the rules shows the "needs rules" state), writes only with the flag on.
+  job_openings: { feature: 'recruitmentWrite', scope: 'write' },
+  job_applicants: { feature: 'recruitmentWrite', scope: 'write' },
+  interviews: { feature: 'recruitmentWrite', scope: 'write' },
+  onboarding_tasks: { feature: 'recruitmentWrite', scope: 'write' },
 }
 
 export class FeatureOffError extends DeniedError {
