@@ -251,6 +251,17 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'all',
     own: null,
     fields: { employee: 'employeeId', employee_name: 'name', department: 'department', designation: 'designation', grade: 'grade', active: 'active' },
+    staffSet: true, // the re-grade copies each mover's new grade after its commit (js/staff-directory.js sdSync); rules: isOM + sdMirrors
+  },
+  // hrm_discounts/current: the staff discount ladder, mirrored for the warehouse recorder. Rules: read signedIn, write an owner only as an exact copy of the policy's ladder (getAfter), so it is written in the SAME transaction as the policy.
+  'Discount Ladder': {
+    doctype: 'Discount Ladder',
+    collection: 'hrm_discounts',
+    scope: 'all',
+    own: null,
+    fields: identity(['ladder', 'updatedAt', 'updatedBy']),
+    staffSet: true,
+    staffTx: true,
   },
   // hrm_policies/main: the policy document (firestore.rules:723, read isOM() only today).
   // hrm_policies/main: the policy document (firestore.rules, read isOM(); update isOwner, i.e. afnan/ammar). Phase 3 adds the shift / late / overtime keys under
@@ -270,7 +281,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
           'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes',
           'otMultiplier', 'otMinGrade', 'otCountFrom', 'lunchMinutes', 'managerialExemptFromDeductions', 'workingDaysPerMonth', 'lastUpdatedBy', 'lastUpdatedAt',
         ]
-          .concat(POLICY_KEYS, ['paygrades', 'loanTable', 'loanRules', 'deductionOrder', 'discountLadder', 'gratuityRule', 'autoIncrementActive', 'exitActive', 'exitNoticeDays', 'leaveEncashOnExit'])
+          .concat(POLICY_KEYS, ['paygrades', 'loanTable', 'loanRules', 'deductionOrder', 'discountLadder', 'gratuityRule', 'autoIncrementActive', 'exitActive', 'exitNoticeDays', 'leaveEncashOnExit', 'regradeLastRunAt', 'regradeLastRunBy'])
           .map((k) => [k, k]),
       ),
     },
@@ -311,8 +322,9 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'policy_change_log',
     scope: 'own',
     own: null,
-    fields: Object.fromEntries(['id', 'policyKey', 'oldValue', 'newValue', 'changedBy', 'changedAt', 'reason', 'affectedEmployees', 'notificationsSent'].map((k) => [k, k])),
+    fields: Object.fromEntries(['id', 'policyKey', 'oldValue', 'newValue', 'changedBy', 'changedAt', 'reason', 'affectedEmployees', 'notificationsSent', 'changes', 'trigger'].map((k) => [k, k])),
     staffAdd: true,
+    staffTx: true, // the re-grade writes its log rows inside the one transaction
   },
   // Phase 5 recruitment (NEW collections, Frappe doctype names, STORED field names, owners and managers only; proposed rules: rules/recruitment.rules.txt).
   // All four are written whole by an owner/manager (`setStaff` for a change, `addStaff` for a new document); the rules check the shape and that `rev` goes up by one.

@@ -36,6 +36,8 @@ export interface SlipRecord {
   paid_by?: string
   piece_pay?: number
   overtime_pay?: number
+  /** stored deductionDetail (only the balances after this slip are read, for the PDF) */
+  deduction_detail?: { advance?: { balanceAfter?: number }; loan?: { balanceAfter?: number } }
 }
 const n = (x: unknown) => (typeof x === 'number' && isFinite(x) ? x : 0)
 

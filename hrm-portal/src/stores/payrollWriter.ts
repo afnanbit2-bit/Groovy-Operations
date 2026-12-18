@@ -6,19 +6,20 @@
 //               (js/purchases.js PBUY_TX_EXT bills purchases, js/payroll-individual.js PIND_PIECE_EXT locks gate passes)
 // The refusal codes and sentences are the original's. ONE transaction: it re-reads the payslip, the person, every overlapping and carry payslip, the loans, the advance requests and the extension
 // records INSIDE the transaction, decides, then writes everything or nothing.
-// NOT here (and why, DECISIONS.md P7): saving or recalculating a draft (it rebuilds the day-by-day attendance with the main app's range reader), approving a piece payslip (it re-reads the gate passes
-// and rates with the piece model), and approving a payslip when overtime counts for its period (the approvals of each day are re-read). Those stay in GRVY Ops, HRM, Payroll; the writer refuses
-// them with a sentence that says so, and never guesses.
+//   save / recalculate a draft   js/payroll-individual.js _pindSave (not the approve branch): saveDraft, recalculateDraft below. The attendance comes from logic/attendance.ts through env.readSpan.
+// NOT here (and why, DECISIONS.md P7): a PIECE draft or approval (it re-reads the gate passes and rates with the piece model), and a draft or approval when overtime counts for its period (the
+// approvals of each day are re-read). Those stay in GRVY Ops, HRM, Payroll; the writer refuses them with a sentence that says so, and never guesses.
 import type { ScopedStore, DocTx } from '@/data/scope'
 import { isDenied } from '@/data/types'
 import { pp, pc, pi, pm } from '@/logic/payAny'
 const { _pindNo, _pindErr, _pindFail, _pindDedCtx, PIND_NOT_PAYABLE, pindPurActive, pindPurPlan, pindPurDiffers, pindCarryCandidateIds, pindCarryProblem, setPageLists, PBUY_TX_EXT } = pi
-const { _payDocPeriod, _paySamePeriod, _payPaidOverlaps, _payOverlap, _payOverlapSlipIds, _payTodayPkt, _payBadDay, _payLeft, _payPlain, _payAllocate, _payLoanTargets, _payAdvanceTargets, _payClearedAt, setLoadedPolicies } = pp
+const { _payAddDays, _payDocPeriod, _paySamePeriod, _payPaidOverlaps, _payOverlap, _payOverlapSlipIds, _payTodayPkt, _payBadDay, _payLeft, _payPlain, _payAllocate, _payLoanTargets, _payAdvanceTargets, _payClearedAt, setLoadedPolicies } = pp
 const { pcorePayable, pcoreValidatePaid } = pc
 import { pindPieceExt } from '@/logic/pieceExt'
 import { shiftPolicy, otActiveOn, otEligible } from '@/logic/shifts'
 const { pbuyTooMany, PBUY_MAX_ITEMS_PER_SLIP } = pm
 import { payResultNotes, fmtPKR } from '@/logic/payroll'
+import { clean, draftParts, makeStamp, stampOf, staleness, STALE_TEXT, inputOfDraft, readCountedAttendance, type SpanReader, type DraftInputs, type DraftStamp, type DraftPart } from '@/logic/payrollDraft'
 
 export type Row = Record<string, any>
 export interface Refused { ok: false; code: string; message: string; short?: string }
@@ -37,6 +38,13 @@ export interface PayEnv {
   lists: () => { slips: Row[]; emps: Row[]; policies: Row | null }
   /** Best effort, after the write (the main app's logActivity). */
   log?: (action: string, detail: string) => Promise<void>
+  /** Save / recalculate / the stale check: a FRESH reader of the attendance inputs of a day span (logic/payrollDraft.ts freshSpanReader). Without it those refuse with `att-unavailable`. */
+  readSpan?: SpanReader
+  /** Karachi today and the clock; tests pin them. */
+  today?: () => string
+  now?: () => number
+  /** js/hrm-exit.js hexitPayrollGuard(empId, period): a person with an exit is not paid after the last working day. The exit code is another module's: it is injected, and without it nothing is checked (open item). */
+  exitGuard?: (empId: string, period: Row) => Promise<{ code: string; message: string } | null>
 }
 const refusal = (code: string, message: string, extra?: { short?: string }): Refused => _pindNo(code, message, extra) as Refused
 export const SWITCH_OFF_TEXT = 'Payroll changes are switched off in this build (VITE_PAYROLL_WRITE). Nothing was changed. Use GRVY Ops, HRM, Payroll, for now.'
@@ -347,6 +355,13 @@ export async function approveSlip(env: PayEnv, slipId: string, opts: { expectedR
     if (hit.length) return refusal('overlap', `${emp0.name || 'This person'} already has a paid payslip for ${hit.map((h: Row) => _payDocPeriod(h).label).join(', ')}, which overlaps ${period.label}.`)
     const dedCtx = _pindDedCtx(slips, period, empId)
     const purPlan = pindPurActive(dedCtx) ? pindPurPlan(await fetchPurchases(env.store, empId), empId, period.periodEnd) : null
+    // A draft the portal saved carries a stamp of the inputs it was made from. If any input differs now, it is not approved: the approver would be approving figures that are no longer true.
+    const storedDraft = slips.find((x) => x._id === slipId) || mem
+    if (storedDraft.status === 'draft' && stampOf(storedDraft)) {
+      const st = await staleCheck(env, emp0, period, slips, storedDraft)
+      if (!st.ok) return st
+      if (st.stale) return refusal('stale-draft', STALE_TEXT(st.changed), { short: 'inputs changed since the draft — recalculate it' })
+    }
     const patch = await env.store.transactStaff(async (tx) => {
       const sn = (await tx.get('Payslip Record', slipId)) as Row | null
       const e = (await tx.get('Employee Record', empId)) as Row | null
@@ -412,6 +427,218 @@ export async function unapproveSlip(env: PayEnv, slipId: string, opts: { expecte
     const mem = env.lists().slips.find((s) => s._id === slipId)
     if (env.log) await env.log('Payslip unapproved', `${(mem && mem.employeeName) || slipId} · ${(mem && (_payDocPeriod(mem) || {}).label) || ''}`).catch(() => {})
     return { ok: true, code: 'ok', message: 'Back to a draft.', id: slipId, rev: patch.rev, status: 'draft' }
+  } catch (e) {
+    return fail(e)
+  }
+}
+
+// ================================================================================================================
+// save a draft / recalculate a draft (js/payroll-individual.js _pindSave, the non-approve branch)
+// ================================================================================================================
+export const PIECE_DRAFT_IN_MAIN_TEXT = 'Piece payslips are made in GRVY Ops, HRM, Payroll for now: a piece draft re-reads every gate pass, rate and cutting master name. Nothing was changed.'
+export const OT_DRAFT_IN_MAIN_TEXT = 'Overtime counts for this pay period, and a draft with overtime has to read each day with its overtime approval. A draft saved here would leave the overtime out, so it is not saved. Make this one in GRVY Ops, HRM, Payroll. Nothing was changed.'
+export const NO_READER_TEXT = 'The attendance of this period cannot be read from this page (no attendance reader is connected). Nothing was changed.'
+export const OWNERS_ONLY_TEXT = 'Owners only: saving or recalculating a payslip draft.'
+
+const todayOf = (env: PayEnv) => (env.today ? env.today() : _payTodayPkt())
+const nowOf = (env: PayEnv) => (env.now ? env.now() : Date.now())
+const cycleLabel = (c: string) => (pp.HRM_PAY_CYCLES[c] ? pp.HRM_PAY_CYCLES[c].label : c)
+const noId = (l: Row) => { const { id: _id, ...rest } = l; return rest }
+
+/** Everything a draft reads, from the SERVER, for one person and period (a failed read is 'unread'; nothing is ever judged on the page's lists). `strictAtt`: an attendance read that throws is a refusal (the stale check) instead of a draft of unread days. */
+async function readDraftInputs(env: PayEnv, emp0: Row, period: Row, slips: Row[], today: string, strictAtt: boolean) {
+  const empId = emp0._id
+  const pol = pi._pindPol()
+  const win = pc.pcoreAttendanceWindow(period, today, pol)
+  let att: Row | null = null
+  let failedDays: string[] = []
+  if (!env.readSpan) throw _pindErr('att-unavailable', NO_READER_TEXT)
+  try {
+    const a = await readCountedAttendance(env.readSpan, empId, win, today)
+    att = a.att
+    failedDays = a.failedDays
+  } catch (e) {
+    // A read that throws blocks APPROVAL, not a draft: the draft is saved with every counted day recorded as unread, which keeps Approve off until it is recalculated.
+    if (strictAtt) throw _pindErr('att-unread', `Attendance could not be read (${(e as Error)?.message || 'read failed'}) — nothing was changed. Try again later.`)
+    att = null
+    failedDays = []
+    for (let d = win.countedFrom, i = 0; d && d <= win.countedTo && i < 400; d = _payAddDays(d, 1), i++) failedDays.push(d)
+  }
+  const loanRecs = await fetchLoans(env.store, empId)
+  const dedCtx = _pindDedCtx(slips, period, empId)
+  const purPlan = pindPurActive(dedCtx) ? pindPurPlan(await fetchPurchases(env.store, empId), empId, period.periodEnd) : null
+  return { pol, win, att, failedDays, loanRecs, dedCtx, purPlan }
+}
+const inputsFor = (emp: Row, env: PayEnv, r: { win: Row; att: Row | null; failedDays: string[]; dedCtx: Row; purPlan: Row | null }, loans: Row[]): DraftInputs => ({
+  emp, rawPolicies: env.lists().policies, win: r.win, att: r.att, failedDays: r.failedDays, loans: loans.map(noId), carryIn: r.dedCtx.carryIn, purchasesCtx: r.purPlan ? r.purPlan.ctx : null,
+})
+
+/** The inputs of a stored draft as they are NOW, compared with its stamp. Used by approve; also the detector a screen asks ("inputs changed since draft"). */
+async function staleCheck(env: PayEnv, emp0: Row, period: Row, slips: Row[], slip: Row): Promise<{ ok: true; stamped: boolean; stale: boolean; changed: DraftPart[] } | Refused> {
+  try {
+    const fresh = await env.store.getRaw<Row>('Employee Record', emp0._id).catch(() => null)
+    const emp = { ...emp0, ...(fresh || {}), _id: emp0._id }
+    const r = await readDraftInputs(env, emp, period, slips, todayOf(env), true)
+    const res = staleness(stampOf(slip), draftParts(inputsFor(emp, env, r, r.loanRecs)))
+    return { ok: true, ...res }
+  } catch (e) {
+    return fail(e)
+  }
+}
+export type DraftStatus = { ok: true; code: 'ok'; id: string; stamped: boolean; stale: boolean; changed: DraftPart[]; words: string; calculatedAt: number | null; recalculatedAt: number | null } | Refused
+/** "Inputs changed since this draft?" for one stored draft. Reads only. `stamped:false` = a draft made in GRVY Ops (the portal cannot tell). Refuses `not-draft` for anything but a draft. */
+export async function draftStatus(env: PayEnv, slipId: string): Promise<DraftStatus> {
+  try {
+    if (!env.canManage) return refusal('forbidden', 'Owners and Mustafa only.')
+    const l = env.lists()
+    setLoadedPolicies(l.policies)
+    setPageLists(l.slips, l.emps, env.canProcess, l.policies)
+    const mem = l.slips.find((s) => s._id === slipId)
+    if (!mem) return refusal('missing', 'This payslip was not found. Reload the page.')
+    if (mem.status !== 'draft') return refusal('not-draft', 'Only a draft can be checked for changed inputs.')
+    const emp0 = l.emps.find((e) => e && e._id === mem.employeeId)
+    const period = _payDocPeriod(mem)
+    if (!emp0 || !period) return refusal('missing', "This payslip's employee or period was not found. Reload the page.")
+    const slips = await fetchSlips(env.store, mem.employeeId)
+    const st = await staleCheck(env, emp0, period, slips, slips.find((x) => x._id === slipId) || mem)
+    if (!st.ok) return st
+    const stamp = stampOf(mem)
+    return { ok: true, code: 'ok', id: slipId, stamped: st.stamped, stale: st.stale, changed: st.changed, words: st.stale ? STALE_TEXT(st.changed) : '', calculatedAt: stamp ? stamp.calculatedAt : null, recalculatedAt: stamp ? stamp.recalculatedAt : null }
+  } catch (e) {
+    return fail(e)
+  }
+}
+
+export type SaveOutcome = { ok: true; code: 'ok'; message: string; id: string; rev: number; status: 'draft'; created: boolean; recalculated: boolean; slip: Row } | Refused
+export interface SaveOpts { expectedRev?: number | null; cycle?: string | null; /** a recalculation: the draft must already exist */ recalc?: boolean }
+type SaveInput = Record<string, unknown>
+
+/** js/payroll-individual.js _pindSave without `approve`. Creates the draft of the period, or overwrites the existing NON-approved, non-paid draft of the same period (never an approved or paid slip). */
+export async function saveDraft(env: PayEnv, empId: string, periodStart: string, input: SaveInput = {}, opts: SaveOpts = {}): Promise<SaveOutcome> {
+  try {
+    const b = begin(env)
+    if (b) return b
+    if (!env.canProcess) return refusal('forbidden', OWNERS_ONLY_TEXT)
+    const lists = env.lists()
+    const emp0 = lists.emps.find((e) => e && e._id === empId)
+    if (!emp0) return refusal('missing', 'This employee was not found. Reload the page.')
+    const pay = pcorePayable(emp0)
+    if (!pay.ok) return refusal('not-payable', `${emp0.name || 'This person'} cannot be paid here: ${(PIND_NOT_PAYABLE as Record<string, string>)[pay.reason] || pay.reason}.`)
+    const empCycle = pp._payCycleOf(emp0)
+    if (opts.cycle !== undefined && opts.cycle !== null && opts.cycle !== '' && pp._payCycleOf(opts.cycle) !== empCycle)
+      return refusal('cycle-changed', `${emp0.name || 'This person'} is paid ${cycleLabel(empCycle)} now, but this payslip is for a ${cycleLabel(pp._payCycleOf(opts.cycle))} period. It cannot be saved here; change the pay cycle back or make the payslip for a period of the new cycle.`)
+    const period = pp._payPeriodOf(empCycle, periodStart)
+    if (!period || period.periodStart !== periodStart) return refusal('bad-period', `That is not the start of a pay period for ${emp0.name || 'this person'}.`)
+    if (emp0.payType === 'piece') return refusal('piece-in-main', PIECE_DRAFT_IN_MAIN_TEXT)
+    if (overtimeCounts(emp0, period, lists.policies)) return refusal('ot-in-main', OT_DRAFT_IN_MAIN_TEXT)
+    if (env.exitGuard) {
+      const xg = await env.exitGuard(empId, period)
+      if (xg) return refusal(xg.code, xg.message)
+    }
+    const pol = pi._pindPol(), today = todayOf(env)
+    const slips = await fetchSlips(env.store, empId)
+    const same = slips.filter((s) => { const p = _payDocPeriod(s); return !!p && _paySamePeriod(p, period) })
+    if (same.some((s) => s.status === 'paid')) return refusal('already-paid', `${emp0.name || 'This person'} is already paid for ${period.label}.`)
+    const hit = _payPaidOverlaps(empId, period, slips)
+    if (hit.length) return refusal('overlap', `${emp0.name || 'This person'} already has a paid payslip for ${hit.map((h: Row) => _payDocPeriod(h).label).join(', ')}, which overlaps ${period.label}.`)
+    if (same.length > 1) return refusal('duplicate', `There is more than one payslip for ${period.label} for ${emp0.name || 'this person'}. Ask for them to be sorted out first.`)
+    const existing = same[0] || null
+    // Only a DRAFT is overwritten: an approved payslip is set back to a draft first (Unapprove), never silently replaced.
+    if (existing && existing.status !== 'draft') return refusal('not-draft', `The payslip for ${period.label} is ${existing.status}. Set it back to a draft (Unapprove) first; only a draft is recalculated.`)
+    if (opts.recalc && !existing) return refusal('missing', 'There is no draft to recalculate for this period. Save it as a draft first.')
+    const plan = pc.pcorePersonPlan(pi._pindEmpFor(emp0), slips, today, pol)
+    const prow = plan.periods.find((r: Row) => r.period.periodStart === periodStart)
+    if (!prow) return refusal('not-due', `${period.label} is not a period ${emp0.name || 'this person'} is paid for yet (before their start, or still to come).`)
+    if (prow.state === 'paid') return refusal('already-paid', `${period.label} is already paid.`)
+    if (prow.state === 'covered' || prow.state === 'blocked') return refusal('overlap', `${period.label} overlaps days that are already paid${prow.blockedBy ? ' (' + prow.blockedBy.join(', ') + ')' : ''}.`)
+    if (prow.state !== 'due') return refusal('not-due', `${period.label} is not due yet (pay day ${pi._pindDayLabel(prow.payDay)}).`)
+    const targetId: string = existing ? existing._id : pp._paySlipId(pp._payRunId(period), empId)
+    const preRev = existing ? Number(existing.rev) || 0 : 0
+    if (opts.expectedRev !== undefined && opts.expectedRev !== null && Number(opts.expectedRev) !== preRev) return refusal('stale', 'This payslip was changed since you opened it. Reload it and try again.')
+    // a recalculation keeps what was typed on the draft unless the caller types something new
+    const typed: Row = { ...inputOfDraft(existing), ...input }
+    const rd = await readDraftInputs(env, emp0, period, slips, today, false)
+
+    const ovIds = new Set<string>(pp._payOverlapSlipIds(empId, period))
+    slips.forEach((s) => { const sp = s && _payDocPeriod(s); if (sp && s.employeeId === empId && pp._payOverlap(sp, period)) ovIds.add(s._id) })
+    ovIds.delete(targetId)
+    const loanIds = rd.loanRecs.map((l) => l._id as string)
+    const user = { u: env.u, name: env.name }
+
+    const out = await env.store.transactStaff(async (tx) => {
+      const tRaw = (await tx.get('Payslip Record', targetId)) as Row | null
+      const eRaw = (await tx.get('Employee Record', empId)) as Row | null
+      const ovSnaps: Array<ReturnType<typeof snapOf>> = []
+      for (const id of ovIds) ovSnaps.push(snapOf(id, (await tx.get('Payslip Record', id)) as Row | null))
+      // the loans again, inside the transaction: a loan paused or finished since the read above must not be deducted
+      const loans: Row[] = []
+      for (const id of loanIds) { const l = (await tx.get('Loan', id)) as Row | null; if (l) loans.push({ ...noId(l), _id: id }) }
+      // the itemised purchases and credits again: one voided, billed or changed since the read above must not be itemised
+      const purSnaps: Array<{ kind: 'item' | 'credit'; x: Row; raw: Row | null }> = []
+      if (rd.purPlan) {
+        for (const x of rd.purPlan.items) purSnaps.push({ kind: 'item', x, raw: (await tx.get('Employee Purchase', x.id)) as Row | null })
+        for (const x of rd.purPlan.credits) purSnaps.push({ kind: 'credit', x, raw: (await tx.get('Employee Purchase', x.id)) as Row | null })
+      }
+      if (!eRaw) throw _pindErr('missing', 'This employee record no longer exists. Reload the page.')
+      for (const q of purSnaps) {
+        const d = q.raw
+        const sameP = !!d && d.employeeId === empId && (q.kind === 'item'
+          ? d.status === 'recorded' && (d.billedOnPayslip === '' || d.billedOnPayslip === undefined || d.billedOnPayslip === null) && d.finalPrice === q.x.finalPrice
+          : d.status === 'void' && d.creditOpen === true && d.creditAmount === q.x.amount)
+        if (!sameP) throw _pindErr('stale', `A purchase on this payslip (${q.x.id}) was voided, billed or changed while you were saving. Try again.`)
+      }
+      const live = tRaw ? { ...tRaw } : null
+      if (live && live.status === 'paid') throw _pindErr('already-paid', `${period.label} is already paid.`)
+      if (live && live.status !== 'draft') throw _pindErr('not-draft', `The payslip for ${period.label} is ${live.status} now. Reload the page.`)
+      for (const sn of ovSnaps) {
+        if (!sn.exists()) continue
+        const d: Row = sn.data() as Row
+        if (d.employeeId !== empId || d.status !== 'paid') continue
+        const dp = _payDocPeriod(d)
+        if (!dp) continue
+        if (_paySamePeriod(dp, period)) throw _pindErr('already-paid', `${period.label} is already paid.`)
+        if (pp._payOverlap(dp, period)) throw _pindErr('overlap', `${emp0.name || 'This person'} already has a paid payslip for ${dp.label}, which overlaps ${period.label}.`)
+      }
+      const liveRev = live ? Number(live.rev) || 0 : 0
+      if (liveRev !== preRev || (live && live.employeeId && live.employeeId !== empId) ||
+        (live && existing && (Array.isArray(live.manualAdjustments) ? live.manualAdjustments.length : 0) !== (Array.isArray(existing.manualAdjustments) ? existing.manualAdjustments.length : 0)))
+        throw _pindErr('stale', 'This payslip was changed by someone else while you were saving. Reload it and try again.')
+      // the money comes from the employee record AS IT IS NOW (the balances may have moved since the page loaded)
+      const eLive: Row = { ...emp0, ...noId(eRaw), _id: empId }
+      const now = nowOf(env)
+      const r = pc.pcoreComputeSlip(eLive, rd.att, pol, period, typed, {
+        today, loans, user, now, rev: liveRev + 1, existing: live ? { ...live, _id: targetId } : null, slipId: targetId, failedDays: rd.failedDays,
+        ...rd.dedCtx, ...(rd.purPlan ? { purchases: rd.purPlan.ctx } : {}),
+      })
+      if (r.problems && r.problems.length) throw _pindErr(r.problems[0].code, r.problems[0].message)
+      const d: Row = { ...r }
+      const prev = stampOf(live)
+      const stamp: DraftStamp = makeStamp(inputsFor(eLive, env, { win: rd.win, att: rd.att, failedDays: rd.failedDays, dedCtx: rd.dedCtx, purPlan: rd.purPlan }, loans), now, env.u, live ? (prev ? prev.calculatedAt : Number(live.createdAt) || now) : null)
+      d.deductionDetail = { ...d.deductionDetail, draftStamp: stamp }
+      tx.set('Payslip Record', targetId, clean(d))
+      return { doc: d, created: !live }
+    })
+    if (env.log) await env.log(out.created ? 'Payslip draft saved' : 'Payslip draft recalculated', `${emp0.name || empId} · ${period.label} · ${fmtPKR(out.doc.netPayable)}`).catch(() => {})
+    return { ok: true, code: 'ok', message: out.created ? 'Saved as a draft.' : 'Recalculated.', id: targetId, rev: out.doc.rev, status: 'draft', created: out.created, recalculated: !out.created, slip: { ...out.doc, _id: targetId } }
+  } catch (e) {
+    return fail(e)
+  }
+}
+
+/** Recalculate a stored draft with the inputs as they are now (attendance, policy, balances, loans, purchases). Overwrites only a non-approved, non-paid draft; records `recalculatedAt`. */
+export async function recalculateDraft(env: PayEnv, slipId: string, input: SaveInput = {}, opts: { expectedRev?: number | null } = {}): Promise<SaveOutcome> {
+  try {
+    const b = begin(env)
+    if (b) return b
+    if (!env.canProcess) return refusal('forbidden', OWNERS_ONLY_TEXT)
+    const mem = env.lists().slips.find((s) => s._id === slipId)
+    if (!mem) return refusal('missing', 'This payslip was not found. Reload the page.')
+    if (mem.status === 'paid') return refusal('already-paid', 'This payslip is already paid.')
+    if (mem.status !== 'draft') return refusal('not-draft', `This payslip is ${mem.status}. Set it back to a draft (Unapprove) first; only a draft is recalculated.`)
+    const period = _payDocPeriod(mem)
+    if (!period) return refusal('bad-period', 'This payslip has no pay period.')
+    const rev = opts.expectedRev === undefined ? Number(mem.rev) || 0 : opts.expectedRev
+    return await saveDraft(env, mem.employeeId, period.periodStart, input, { expectedRev: rev, cycle: period.cycle, recalc: true })
   } catch (e) {
     return fail(e)
   }

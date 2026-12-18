@@ -11,13 +11,21 @@ import { slipView, pkr, type SlipRecord } from '@/logic/payslip'
 import { slipState, STATE_CHIP, fmtPKR } from '@/logic/payroll'
 import { whenText, stamp } from '@/logic/dates'
 import { SWITCH_OFF_TEXT } from '@/stores/payrollWriter'
+import { printPayslip } from '@/components/printPayslip'
 
 const props = defineProps<{ slipId: string }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 const ps = usePayrollStore()
 const toast = useToast()
 const s = computed(() => ps.byId(props.slipId))
-const view = computed(() => (s.value ? slipView(fromStored<SlipRecord>('Salary Slip', { id: s.value._id, ...s.value })) : null))
+const rec = computed(() => (s.value ? fromStored<SlipRecord>('Salary Slip', { id: s.value._id, ...s.value }) : null))
+const view = computed(() => (rec.value ? slipView(rec.value) : null))
+const printing = ref(false)
+async function downloadPdf() {
+  if (!rec.value || printing.value) return
+  printing.value = true
+  try { await printPayslip(rec.value) } catch { err.value = 'The PDF could not be opened. Allow pop-ups and printing for this site, then try again.' } finally { printing.value = false }
+}
 const chip = computed(() => (s.value ? STATE_CHIP[slipState(s.value)] : STATE_CHIP.draft))
 const state = computed(() => (s.value ? slipState(s.value) : 'draft'))
 const err = ref('')
@@ -106,8 +114,8 @@ function startPay() {
           <button class="btn pri" type="button" data-act="markpaid" :disabled="ps.busy || off || paying" @click="startPay">Mark paid</button>
         </template>
       </template>
-      <button class="btn out" type="button" disabled title="The PDF is made in GRVY Ops" data-testid="slip-pdf">Download PDF</button>
-      <span class="muted" style="font-size: 12px; flex: 1">The PDF copy is made in GRVY Ops (Payslip History).</span>
+      <button class="btn out" type="button" :disabled="printing" title="Opens the print dialog; choose Save as PDF" data-testid="slip-pdf" @click="downloadPdf">Download PDF</button>
+      <span style="flex: 1"></span>
       <button class="btn pri" type="button" data-close @click="emit('close')">Close</button>
     </template>
   </Dialog>
