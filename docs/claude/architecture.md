@@ -141,6 +141,29 @@ Firebase (the 5 hoisted blocks) lives in `window.__bootApp()` in
 `shared.js`, invoked by the module **after** the Firebase→window bridge and
 **after** all classic scripts have parsed.
 
+## HRM portal (`hrm-portal/`, Dec 2026, Phase 0)
+
+A separate Vue 3 + Vite + TypeScript app (Tailwind 3, frappe-ui 1.3.0, Pinia, vue-router) for the HRM screens, which move
+over phase by phase. It is NOT part of the classic-script app: its own `package.json`, no files under `js/`, no entries in
+`index.html` or `PRECACHE_URLS`. Phase 0 is the shell only (rail, sidebar, header, profile chip, theme, Home placeholder,
+auth bridge); no HRM feature is ported and no employee or payslip read exists yet.
+
+- **Served at `/hrm/`** on the same origin (same origin = shared Firebase sign-in). `netlify.toml` builds it with
+  `cd hrm-portal && npm ci && npm run build && rm -rf node_modules` into `./hrm/` (gitignored; `publish` stays `.`).
+  A `/hrm/*` rewrite sits ABOVE the `/*` catch-all; `/hrm/index.html` is must-revalidate, `/hrm/assets/*` immutable.
+- **`sw.js` returns early for `/hrm/`** (`isHrmPortal`): the portal's index must never be cache-first stale. Portal files
+  are never precached. Only root files changing bumps `CACHE_VERSION`.
+- **Auth:** Firebase modular SDK 10.12.2, same config as `index.html`, Auth only. `useSession()` reads role/empId from
+  ID-token claims, falling back to `src/auth/userDefs.ts`, GENERATED from `js/auth.js` `USER_DEFS` (a test fails on drift;
+  `npm run gen:userdefs`). Role only shows or hides navigation; Firestore rules stay the real fence.
+- **Server-side gate (Dec 2026):** a Netlify Edge Function (`netlify/edge-functions/hrm-gate.js`, logic in `netlify/lib/hrm-gate.mjs`)
+  serves `/hrm*` only with a signed `hrm_gate` cookie issued by `netlify/functions/hrm-session.js` for a role the env switch
+  `HRM_ACCESS` (owner default | managers | all) allows; secret `HRM_COOKIE_SECRET`. It protects the bundle, NOT data (rules do).
+  See `hrm-portal/README.md`, "Server-side gate".
+- **Theme:** the same `groovy-theme` localStorage key and `data-theme` attribute as the main app; tokens copied from the mock.
+- **Checks:** `cd hrm-portal && npm test` (Vitest); `node tests/run.js hrm-portal-wiring` (sw.js guard, netlify.toml order and
+  headers, Firebase config parity). Rules for new screens: mock first, Ammar approves; worker views query only their own docs.
+
 ## Stack
 
 - Frontend: vanilla JS (classic global scripts) — see File architecture above

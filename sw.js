@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v438';
+const CACHE_VERSION = 'v439';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -175,6 +175,13 @@ function isPrivateCloudinary(url) {
   return seg.indexOf('authenticated') >= 0 || seg.indexOf('private') >= 0 || seg.indexOf('ma') >= 0;
 }
 
+// The HRM portal (hrm-portal/, built into /hrm/) is a separate app on this origin. Its index.html must always be
+// revalidated and its assets are hashed and immutable (netlify.toml), so this worker must neither serve nor store
+// any of it: cache-first on /hrm/ would keep an old portal index alive after a deploy. It is not precached.
+function isHrmPortal(url) {
+  return url.origin === self.location.origin && (url.pathname === '/hrm' || url.pathname.startsWith('/hrm/'));
+}
+
 function isStaticAsset(url) {
   if (url.origin !== self.location.origin) return false;
   const path = url.pathname;
@@ -335,6 +342,7 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  if (isHrmPortal(url)) return; // the HRM portal at /hrm/: straight to the network, never cached here
   if (isBypassed(url)) return; // never intercept Firebase/Firestore/Cloudinary
 
   if (isCloudinaryAsset(url)) {

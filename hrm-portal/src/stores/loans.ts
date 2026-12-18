@@ -1,0 +1,284 @@
+// Loans (Phase 6). The business rules are the main app's own (logic/loans.ts + logic/ppol.ts, parity-tested against js/loans-policy.js); the writes mirror js/loans-policy.js and js/hrm.js:
+//   request          owners + Mustafa: ONE transaction re-reads the person and writes the pending loan (plnRequest)
+//   approve / direct owners only: ONE transaction re-reads the loan, the person, the policy and the person's other loans, judges, then writes loan + employees.loanBalance/loanMonthlyDeduction
+//   reject           owners only, a reason, one transaction
+//   set installment  owners only, a legacy loan's own monthlyDeduction (+ the person's figure while active)
+//   pause / resume   owners + Mustafa: loan status + employees.loanMonthlyDeduction (0 / the loan's monthlyDeduction)
+//   remove           owners only, a reason; keeps the record; puts the person's installment back (loanRemoveEffect)
+// Every write runs only with VITE_LOANS_WRITE=live (default OFF; the gate refuses it too).
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { useStore } from '@/data/provider'
+import { isDenied } from '@/data/types'
+import { autoId } from '@/data/scope'
+import { todayKarachi } from '@/logic/leave'
+import * as L from '@/logic/loans'
+import { ppolPolicy } from '@/logic/ppol'
+import { isProvisionalJoinDate } from '@/logic/employees'
+import { fail, ok, refused, useActor, logActivity, notify, money } from './p6'
+import { useEmployeesStore, type Emp } from './employees'
+import type { Done } from './leave'
+
+export interface LoanRow { _id: string; employeeId: string; employeeName?: string; status: string; reason?: string; remainingBalance?: number; totalAmount?: number; principal?: number; calcMonths?: number; calcInstallment?: number
+  gradeAtApproval?: string; monthlyDeduction?: number; totalMonths?: number; startMonth?: string; endMonth?: string; approvedAt?: number | null; requestedBy?: string; requestedByName?: string; requestedAt?: number; requestNote?: string
+  paymentHistory?: Array<{ month?: string; amount?: number; deducted?: number; remaining?: number; remainingBalance?: number; date?: string }>; eligibility?: { ok: boolean; reasons: Array<{ code: string; text: string }> }; override?: { reason: string; byName: string } | null
+  rejectReason?: string; removeReason?: string; removedFromStatus?: string; createdVia?: string; completedAt?: number }
+export const isCalculated = (l: LoanRow) => !L.ppolIsLegacy(l)
+
+export const useLoansStore = defineStore('loans', () => {
+  const store = useStore()
+  const who = useActor()
+  const emps = useEmployeesStore()
+  const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
+  const rows = ref<LoanRow[]>([])
+  const policyDoc = ref<Record<string, unknown> | null>(null)
+  const busy = ref(false)
+  const writeOn = computed(() => who.on('loansWrite'))
+  const canRequest = computed(() => who.isOm.value)
+  const isOwner = computed(() => who.isOwner.value)
+  const pol = computed(() => ppolPolicy(policyDoc.value))
+  const today = computed(() => todayKarachi())
+
+  async function load(force = false) {
+    if (!force && status.value === 'ready') return
+    status.value = 'loading'
+    try {
+      await emps.load(force)
+      rows.value = (await store.value.listRaw<LoanRow>('Loan', {}, { fresh: true })).sort((a, b) => (b.approvedAt || b.requestedAt || 0) - (a.approvedAt || a.requestedAt || 0))
+      policyDoc.value = emps.policy
+      status.value = emps.status === 'ready' ? 'ready' : emps.status === 'denied' ? 'denied' : 'error'
+    } catch (e) {
+      status.value = isDenied(e) ? 'denied' : 'error'
+    }
+  }
+  const left = (l: LoanRow) => L.plnLeft(l)
+  const active = computed(() => rows.value.filter((l) => l.status === 'active'))
+  const outstanding = computed(() => rows.value.filter((l) => l.status === 'active' || l.status === 'paused').reduce((s, l) => s + left(l), 0))
+  const clearedYtd = computed(() => rows.value.filter((l) => l.status === 'completed' && (l.completedAt ? new Date(l.completedAt).toISOString().slice(0, 4) === today.value.slice(0, 4) : false)).reduce((s, l) => s + (Number(l.totalAmount) || 0), 0))
+  const completingThisMonth = computed(() => active.value.filter((l) => (l.totalMonths || 0) > 0 && l.endMonth === today.value.slice(0, 7)).length)
+  const mine = (empId: string) => rows.value.filter((l) => l.employeeId === empId && l.status !== 'removed' && l.status !== 'rejected')
+
+  /** The plan for an employee + amount + months as the main app shows it (never writes). */
+  function preview(empId: string, amount: unknown, months: unknown, selfId = '') {
+    const emp = emps.byId(empId)
+    if (!emp) return null
+    return L.plnCompute({ emp, loans: rows.value.filter((l) => l.employeeId === empId), policy: policyDoc.value, principal: amount, months, today: today.value, selfId, provisional: isProvisionalJoinDate(emp, undefined, emps.rows) })
+  }
+  const guard = (owners: boolean): Done | null => {
+    if (!who.isStaff.value || !(owners ? isOwner.value : canRequest.value)) return fail(owners ? 'Only the owners (Afnan and Ammar) can do this.' : 'Owners and Mustafa only.')
+    if (!writeOn.value) return fail('This needs the switch turned on first (VITE_LOANS_WRITE). Nothing was changed. Use GRVY Ops, HRM, Loans, for now.')
+    return null
+  }
+  function setRow(l: LoanRow) {
+    rows.value = rows.value.some((x) => x._id === l._id) ? rows.value.map((x) => (x._id === l._id ? l : x)) : [l, ...rows.value]
+  }
+  const setEmp = (id: string, p: Partial<Emp>) => (emps.rows = emps.rows.map((e) => (e._id === id ? { ...e, ...p } : e)))
+  async function otherLoans(empId: string) {
+    return store.value.listRaw<LoanRow>('Loan', { employeeId: empId }, { fresh: true })
+  }
+
+  async function request(input: { employeeId: string; amount: unknown; months: unknown; reason?: string; note?: string }): Promise<Done & { plan?: unknown }> {
+    const g = guard(false)
+    if (g) return g
+    const empId = String(input.employeeId || '')
+    if (!empId) return fail('Choose an employee.')
+    const reason = L.plnClean(input.reason), note = L.plnClean(input.note)
+    if (reason.length > L.PLN_REASON_MAX) return fail(`The reason must be ${L.PLN_REASON_MAX} characters or fewer.`)
+    if (note.length > L.PLN_REASON_MAX) return fail(`The note must be ${L.PLN_REASON_MAX} characters or fewer.`)
+    busy.value = true
+    try {
+      const live = await store.value.getRaw<Emp>('Employee Record', empId)
+      if (!live) return fail('This employee no longer exists. Reload the page.')
+      if (live.status === 'inactive') return fail('This person is not an active employee.')
+      const loans = await otherLoans(empId)
+      const polNow = (await store.value.getRaw<Record<string, unknown>>('Policy', 'main')) || null
+      const prov = isProvisionalJoinDate(live, undefined, emps.rows)
+      const c = L.plnCompute({ emp: live, loans, policy: polNow, principal: input.amount, months: input.months, today: today.value, selfId: '', provisional: prov })
+      const plan = c.plan
+      if (plan.problems.length) return fail(plan.problems.map((p: { text: string }) => p.text).join(' '))
+      if (plan.reasons.length && !note) return fail('This person is not eligible: ' + plan.reasons.map((r: { text: string }) => r.text).join(' ') + ' Write a note for the owner who decides.')
+      const id = autoId()
+      const data = L.plnRequestDoc(id, live, plan, { reason, note }, who.actor.value, Date.now())
+      await store.value.transactStaff(async (tx) => {
+        const e = await tx.get('Employee Record', empId)
+        if (!e) throw new Error('This employee no longer exists. Reload the page.')
+        if (e.status === 'inactive') throw new Error('This person is not an active employee.')
+        const c2 = L.plnCompute({ emp: { ...e, _id: empId }, loans, policy: polNow, principal: input.amount, months: input.months, today: today.value, selfId: '', provisional: prov })
+        if (c2.plan.problems.length) throw new Error(c2.plan.problems.map((p: { text: string }) => p.text).join(' '))
+        const mv = L.plnMoved(L.plnFigures(plan), c2.plan)
+        if (mv) throw new Error(`The figures changed while the request was being sent: ${mv}. Reload the page and look at the figures again.`)
+        tx.set('Loan', id, data)
+      })
+      setRow({ ...(data as unknown as LoanRow), _id: id })
+      await notify({ type: 'loan_request', title: 'Loan approval needed', message: `${who.name.value} asked for a loan of ${money(plan.total)} for ${live.name} (${plan.grade}): ${money(plan.installment)}/month for ${plan.months} months.`, forRole: 'owner', relatedTo: id, priority: 'high', actionRequired: true, actionUrl: 'hrm-loans' })
+      await logActivity('Loan requested', `${live.name} · ${money(plan.total)} over ${plan.months} months · ${money(plan.installment)}/month${plan.reasons.length ? ' · not eligible: ' + plan.reasons.map((r: { code: string }) => r.code).join(', ') : ''}`, who.actor.value, who.session.title.value)
+      return { ok: true, message: 'Sent to an owner for approval.', plan }
+    } catch (e) {
+      return refused(e, 'Not saved')
+    } finally {
+      busy.value = false
+    }
+  }
+
+  /** plnApprove (loanId) and plnCreateApproved (direct: input). One transaction either way. */
+  async function approve(o: { loanId?: string; employeeId?: string; amount?: unknown; months?: unknown; reason?: string; expect?: Record<string, unknown> | null; override?: string }): Promise<Done> {
+    const g = guard(true)
+    if (g) return g
+    const direct = !o.loanId
+    const loanId = o.loanId || autoId()
+    let empId = o.employeeId || ''
+    let loan: LoanRow | null = null
+    if (!direct) {
+      loan = await store.value.getRaw<LoanRow>('Loan', loanId)
+      if (!loan) return fail('This loan no longer exists. Reload the page.')
+      if (loan.status !== 'pending') return fail(`This loan is ${loan.status || 'no longer pending'}, not pending. Reload the page.`)
+      if (L.ppolIsLegacy(loan) || typeof loan.principal !== 'number' || typeof loan.calcMonths !== 'number') return fail('This request has no calculated figures, so it cannot be approved. Reject it and make a new one.')
+      empId = loan.employeeId
+    }
+    if (!empId) return fail('Choose an employee.')
+    const principal = direct ? o.amount : loan!.principal
+    const months = direct ? o.months : loan!.calcMonths
+    const expect = direct ? o.expect || null : { installment: loan!.calcInstallment, total: loan!.totalAmount, months: loan!.calcMonths, grade: loan!.gradeAtApproval }
+    const override = o.override ? { reason: o.override } : null
+    busy.value = true
+    try {
+      const others0 = (await otherLoans(empId)).filter((l) => l._id !== loanId)
+      const polNow = (await store.value.getRaw<Record<string, unknown>>('Policy', 'main')) || null
+      const judge = (emp: Emp, loans: LoanRow[], policy: Record<string, unknown> | null) =>
+        L.plnJudge({ emp, loans, policy, principal, months, today: today.value, selfId: loanId, expect, direct, override, actor: who.actor.value, provisional: isProvisionalJoinDate(emp, undefined, emps.rows) })
+      const live0 = await store.value.getRaw<Emp>('Employee Record', empId)
+      if (!live0) return fail('This employee no longer exists. Reload the page.')
+      if (live0.status === 'inactive') return fail('This person is not an active employee.')
+      const pre = judge(live0, others0, polNow)
+      if (!pre.ok) return fail(pre.message)
+      const res = await store.value.transactStaff(async (tx) => {
+        let cur: Record<string, unknown> | null = null
+        if (!direct) {
+          const l = await tx.get('Loan', loanId)
+          if (!l) throw new Error('This loan no longer exists. Reload the page.')
+          cur = l
+          if (l.status !== 'pending') throw new Error(`This loan is ${l.status || 'no longer pending'}, not pending. Reload the page.`)
+          if (l.employeeId !== empId) throw new Error('This loan belongs to another employee now. Reload the page.')
+          if (l.principal !== loan!.principal || l.calcMonths !== loan!.calcMonths || l.totalAmount !== loan!.totalAmount) throw new Error('This loan changed while it was being approved. Reload the page.')
+        }
+        const e = await tx.get('Employee Record', empId)
+        if (!e) throw new Error('This employee no longer exists. Reload the page.')
+        const p = await tx.get('Policy', 'main')
+        const others: LoanRow[] = []
+        for (const l of others0) {
+          const x = await tx.get('Loan', l._id)
+          if (x) others.push({ ...(x as unknown as LoanRow), _id: l._id })
+        }
+        const emp2 = { ...(e as unknown as Emp), _id: empId }
+        if (emp2.status === 'inactive') throw new Error('This person is not an active employee.')
+        const d = judge(emp2, others, p ? (p as Record<string, unknown>) : polNow)
+        if (!d.ok) throw new Error(d.message)
+        const now = Date.now()
+        const { approval, empPatch } = L.plnApprovalPatch(d, emp2, today.value, who.actor.value, now)
+        let loanDoc: Record<string, unknown>
+        if (direct) {
+          loanDoc = { id: loanId, employeeId: empId, employeeName: emp2.name || '', reason: L.plnClean(o.reason), paidVia: '', paidOn: '', remainingBalance: d.plan.total, paymentHistory: [], notes: '', requestedBy: who.u.value, requestedByName: who.name.value, requestedAt: now, createdVia: 'policy', ...approval }
+          tx.set('Loan', loanId, loanDoc)
+        } else {
+          tx.update('Loan', loanId, approval)
+          loanDoc = { ...(cur as unknown as Record<string, unknown>), ...approval }
+        }
+        tx.update('Employee Record', empId, empPatch)
+        return { plan: d.plan, loanDoc, empPatch, emp: emp2, override: d.override }
+      })
+      setRow({ ...(res.loanDoc as unknown as LoanRow), _id: loanId })
+      setEmp(empId, res.empPatch as Partial<Emp>)
+      const plan = res.plan
+      await notify({ type: 'loan_added', title: 'New loan added', message: `A loan of ${money(plan.total)} has been recorded. ${money(plan.installment)}/month for ${plan.months} months starting ${(res.loanDoc as unknown as LoanRow).startMonth}.`, forUser: res.emp.username || '', relatedTo: loanId })
+      const rb = (res.loanDoc as unknown as LoanRow).requestedBy
+      if (!direct && rb && rb !== who.u.value) await notify({ type: 'loan_decision', title: 'Loan approved', message: `The loan of ${money(plan.total)} for ${res.emp.name} was approved by ${who.name.value}.`, forUser: rb, relatedTo: loanId })
+      await logActivity('Loan approved', `${res.emp.name} · ${money(plan.total)} over ${plan.months} months · ${money(plan.installment)}/month (${plan.grade})${res.override ? ' · override: ' + res.override.reason : ''}`, who.actor.value, who.session.title.value)
+      return ok('Loan approved.')
+    } catch (e) {
+      return refused(e, 'Not approved')
+    } finally {
+      busy.value = false
+    }
+  }
+  async function reject(id: string, reason: string): Promise<Done> {
+    const g = guard(true)
+    if (g) return g
+    const why = L.plnClean(reason)
+    if (!why) return fail('A reason is required to reject a loan.')
+    if (why.length > L.PLN_REASON_MAX) return fail(`The reason must be ${L.PLN_REASON_MAX} characters or fewer.`)
+    busy.value = true
+    try {
+      const res = await store.value.transactStaff(async (tx) => {
+        const cur = await tx.get('Loan', id)
+        if (!cur) throw new Error('This loan no longer exists. Reload the page.')
+        if (cur.status !== 'pending') throw new Error(`This loan is ${cur.status || 'no longer pending'}, not pending. Reload the page.`)
+        const patch = { status: 'rejected', rejectedBy: who.u.value, rejectedByName: who.name.value, rejectedAt: Date.now(), rejectReason: why }
+        tx.update('Loan', id, patch)
+        return { ...cur, ...patch } as unknown as LoanRow
+      })
+      setRow({ ...res, _id: id })
+      if (res.requestedBy && res.requestedBy !== who.u.value) await notify({ type: 'loan_decision', title: 'Loan request rejected', message: `The loan request for ${res.employeeName || ''} was rejected by ${who.name.value}: ${why}`, forUser: res.requestedBy, relatedTo: id, priority: 'normal' })
+      await logActivity('Loan rejected', `${res.employeeName || ''} · ${money(res.totalAmount)} · ${why}`, who.actor.value, who.session.title.value)
+      return ok('Loan rejected.')
+    } catch (e) {
+      return refused(e, 'Not rejected')
+    } finally {
+      busy.value = false
+    }
+  }
+  /** loanPause / loanResume: loan status, then the person's installment (0 on pause, the loan's own figure on resume). */
+  async function pauseResume(id: string, pause: boolean): Promise<Done> {
+    const g = guard(false)
+    if (g) return g
+    const l = rows.value.find((x) => x._id === id)
+    if (!l) return fail('Loan not found.')
+    if (l.status === 'removed') return fail('This loan was removed.')
+    busy.value = true
+    try {
+      const ded = pause ? 0 : Number(l.monthlyDeduction) || 0
+      await store.value.transactStaff(async (tx) => {
+        tx.update('Loan', id, { status: pause ? 'paused' : 'active' })
+        if (emps.byId(l.employeeId)) tx.update('Employee Record', l.employeeId, { loanMonthlyDeduction: ded, updatedAt: Date.now() })
+      })
+      setRow({ ...l, status: pause ? 'paused' : 'active' })
+      if (emps.byId(l.employeeId)) setEmp(l.employeeId, { loanMonthlyDeduction: ded })
+      await logActivity(pause ? 'Loan paused' : 'Loan resumed', pause ? `${l.employeeName} · ${money(l.remainingBalance)} remaining` : `${l.employeeName} · ${money(l.monthlyDeduction)}/month`, who.actor.value, who.session.title.value)
+      return ok(pause ? 'Loan paused.' : 'Loan resumed.')
+    } catch (e) {
+      return refused(e, pause ? 'Pause failed' : 'Resume failed')
+    } finally {
+      busy.value = false
+    }
+  }
+  async function remove(id: string, reasonRaw: string): Promise<Done> {
+    const g = guard(true)
+    if (g) return g
+    const l = rows.value.find((x) => x._id === id)
+    if (!l) return fail('Loan not found.')
+    if (l.status === 'removed') return fail('This loan is already removed.')
+    const reason = L.plnClean(reasonRaw)
+    if (!reason) return fail('A reason is required to remove a loan.')
+    if (reason.length > 300) return fail('The reason must be 300 characters or fewer.')
+    busy.value = true
+    try {
+      const now = Date.now()
+      const emp = emps.byId(l.employeeId)
+      const effect = L.loanRemoveEffect(l, emp, rows.value)
+      const patch: Record<string, unknown> = { status: 'removed', removedAt: now, removedBy: who.u.value, removedByName: who.name.value, removeReason: reason, removedFromStatus: l.status }
+      if (effect) patch.removedEmployeeEffect = effect
+      await store.value.transactStaff(async (tx) => {
+        tx.update('Loan', id, patch)
+        if (effect && emp) tx.update('Employee Record', emp._id, { loanMonthlyDeduction: effect.monthlyAfter, updatedAt: now })
+      })
+      setRow({ ...l, ...(patch as Partial<LoanRow>) })
+      if (effect && emp) setEmp(emp._id, { loanMonthlyDeduction: effect.monthlyAfter })
+      await logActivity('Loan removed', `${l.employeeName} · ${money(l.remainingBalance)} remaining · was ${l.status} · ${reason}`, who.actor.value, who.session.title.value)
+      return ok('Loan removed. It is kept under All.')
+    } catch (e) {
+      return refused(e, 'Remove failed')
+    } finally {
+      busy.value = false
+    }
+  }
+  return { status, rows, busy, writeOn, canRequest, isOwner, pol, today, active, outstanding, clearedYtd, completingThisMonth, load, left, mine, preview, request, approve, reject, pauseResume, remove }
+})

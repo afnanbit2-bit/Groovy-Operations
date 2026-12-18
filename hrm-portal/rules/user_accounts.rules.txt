@@ -1,0 +1,25 @@
+    // =====================================================================================================================
+    // PROPOSED, NOT PUBLISHED. HRM portal Phase 6: user_accounts (the Login column and the "Allow fingerprint sign-in" switch).
+    // Do not paste into firestore.rules without Ammar.
+    //
+    // Paste INSIDE `match /databases/{database}/documents { ... }`. Uses the helpers that file already has: signedIn(), isOwner(), isMustafa(), isQaRead().
+    //
+    // Today firestore.rules has NO rule for user_accounts, so every read and write is refused (default deny). The portal reads it for the Login
+    // column (status, role, username) and, with this rule, an owner can switch ONE field.
+    // Document id = the person's sign-in uid.
+    // Read    the person's own document (the "Sign-in devices" card on their profile), the owners and Mustafa (Login column), QA (repo-wide rule).
+    //         Arfat (a manager, but not Mustafa) cannot read other people's documents.
+    // Create  nobody from a browser (the sign-up function creates it with the admin SDK).
+    // Update  an OWNER (afnan, ammar), the one field `fingerprintAllowed`, a true or false, on a document that exists. Nothing else can change,
+    //         so an owner cannot use this to change a role, a status or an email.
+    // Delete  nobody.
+    // DECIDED (Ammar, 18 Dec 2026): Mustafa reads the Login column, read only. He can never write it, and neither can any manager: only an owner switches the fingerprint field.
+    // =====================================================================================================================
+    match /user_accounts/{uid} {
+      allow read: if isQaRead() || isOwner() || isMustafa() || (signedIn() && request.auth.uid == uid);
+      allow create: if false;
+      allow update: if isOwner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fingerprintAllowed'])
+        && request.resource.data.fingerprintAllowed is bool;
+      allow delete: if false;
+    }

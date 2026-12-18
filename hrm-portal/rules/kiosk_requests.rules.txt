@@ -1,0 +1,55 @@
+    // =====================================================================================================================
+    // PROPOSED, NOT PUBLISHED. HRM portal Phase 2: kiosk_requests.  Do not paste this into firestore.rules without Ammar.
+    //
+    // Paste INSIDE `match /databases/{database}/documents { ... }`, next to the other collection blocks. It uses the helpers that
+    // file already has: signedIn(), isOwner(), isManager(), isQaRead(), userEmail().
+    //
+    // Who: the OWNER (afnan, ammar), or a MANAGER (mustafa, arfat) whose employee record (the `empId` custom claim) has paygrade P4 or P5.
+    // A worker, an unapproved sign-in (no claims), a manager without the claim or below P4, and an anonymous caller get nothing.
+    // QA (claude@groovy.op) may read, per the repo-wide QA-reads-everything rule.
+    // Create: fixed shape, status Open, rev 1, seenAt/doneAt 0, one history line, loggedBy is the caller's own login name.
+    // Update: only status, seenAt, doneAt, rev, history may change; rev +1; one history line appended; Open -> In progress | Done,
+    //         In progress -> Done | Open, Done -> Open. Nothing else about the request can be edited.
+    // Delete: nobody (a mistaken request is moved to Done with a note in the history, never erased).
+    // Known gap, by design: createdAt/at are client clocks (a rule cannot require request.time and keep the app's offline-safe write).
+    // =====================================================================================================================
+    function krGrade() {
+      return get(/databases/$(database)/documents/employees/$(request.auth.token.get('empId', 'none'))).data.get('paygrade', '');
+    }
+    function krStaff() {
+      return isOwner()
+        || (isManager() && request.auth.token.get('empId', '') != '' && krGrade() in ['P4', 'P5']);
+    }
+    function krCreateOk(d) {
+      return d.keys().hasOnly(['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
+        && d.keys().hasAll(['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
+        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+        && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 80
+        && d.machineId is string && d.machineId.size() == 4
+        && d.department is string && d.department.size() <= 60
+        && d.type in ['Leave','Advance','Attendance correction','Shift change','Document (salary slip copy)','Other']
+        && d.details is list && d.details.size() >= 1 && d.details.size() <= 6
+        && d.loggedBy == userEmail().split('@')[0]
+        && d.loggedByName is string && d.loggedByName.size() <= 60
+        && d.via in ['supervisor','kiosk']
+        && d.sentTo in ['HR','Accounts']
+        && d.status == 'Open'
+        && d.createdAt is int && d.seenAt == 0 && d.doneAt == 0
+        && d.rev == 1
+        && d.history is list && d.history.size() == 1;
+    }
+    function krMoveOk(o, n) {
+      return n.diff(o).affectedKeys().hasOnly(['status','seenAt','doneAt','rev','history'])
+        && n.rev == o.rev + 1
+        && n.history is list && n.history.size() == o.history.size() + 1
+        && n.seenAt is int && n.doneAt is int
+        && ((o.status == 'Open' && n.status in ['In progress','Done'])
+            || (o.status == 'In progress' && n.status in ['Done','Open'])
+            || (o.status == 'Done' && n.status == 'Open'));
+    }
+    match /kiosk_requests/{id} {
+      allow read: if isQaRead() || krStaff();
+      allow create: if krStaff() && krCreateOk(request.resource.data);
+      allow update: if krStaff() && krMoveOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
