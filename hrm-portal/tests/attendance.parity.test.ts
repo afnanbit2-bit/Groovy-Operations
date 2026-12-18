@@ -94,7 +94,26 @@ const POLICIES: Record<string, unknown> = {
   leaveOnTemplatesOff: { ...BASE, leaveActive: true, leaveFrom: '2026-12-08' },
 }
 
-async function run(policyKey: string, seed: number, o: { corr?: boolean; unreadDay?: string; unreadCorr?: boolean } = {}) {
+// Shift requests (22 Dec 2026 design): every kind of request, so both engines see the same days. `decidedAt` decides an overlap (the later one wins).
+const sr = (id: string, employeeId: string, shift: string, fromDate: string, toDate: string, extra: Record<string, unknown> = {}) => ({ _id: id, employeeId, shift, fromDate, toDate, reason: 'covering the desk', status: 'approved', requestedBy: 'mustafa', createdAt: 100, decidedBy: 'afnan', decidedAt: 200, decisionNote: '', ...extra })
+const REQUESTS = [
+  sr('r1', 'a', 'office', '2026-12-02', '2026-12-04'),
+  sr('r2', 'a', 'cutting', '2026-12-03', '2026-12-05', { decidedAt: 300 }), // overlaps r1 on the 3rd and 4th: decided later, so it wins there
+  sr('r3', 'c', 'stitching', '2026-12-01', '2026-12-01'), // the first day of the range
+  sr('r4', 'c', 'stitching', '2026-12-16', '2026-12-16'), // the last day of the range
+  sr('r5', 'c', 'office', '2026-12-07', '2026-12-09', { status: 'waiting' }),
+  sr('r6', 'c', 'office', '2026-12-07', '2026-12-09', { status: 'rejected' }),
+  sr('r7', 'c', 'office', '2026-12-07', '2026-12-09', { status: 'cancelled' }),
+  sr('r8', 'm', 'night_owl', '2026-12-10', '2026-12-12'), // an unknown shift key: ignored
+  sr('r9', 'g', 'cutting', '2026-12-06', '2026-12-06'), // a Sunday
+  sr('r10', 'g', 'cutting', '2026-12-10', '2026-12-10'), // a public holiday in the policies that list it
+  sr('r11', 'a', 'office', '2026-11-28', '2026-12-01'), // starts before the range and ends inside it
+  sr('r12', 'h', 'fulfilment', '2026-12-15', '2026-12-20'), // starts inside the range and ends after it
+  sr('r13', 'i', 'quality_check', '2026-12-08', '2026-12-12', { toDate: '2026-12-07' }), // a bad range (to before from): ignored
+]
+const inRange = (r: { fromDate: string; toDate: string }) => r.fromDate <= '2026-12-16' && r.toDate >= '2026-12-01'
+
+async function run(policyKey: string, seed: number, o: { corr?: boolean; unreadDay?: string; unreadCorr?: boolean; requests?: typeof REQUESTS; srFail?: 'unread' | 'denied' } = {}) {
   const policies = POLICIES[policyKey]
   const data = makeData(seed)
   const seedDocs: Record<string, any> = { 'hrm_policies/main': j(policies) }
@@ -102,8 +121,11 @@ async function run(policyKey: string, seed: number, o: { corr?: boolean; unreadD
   if (o.corr !== false) CORRS.forEach((c) => (seedDocs['attendance_corrections/' + c.employeeId + '_' + c.date] = j(c)))
   LEAVES.forEach((l, i) => (seedDocs['leave_requests/L' + i] = j(l)))
   EXCUSES.forEach((x) => (seedDocs['attendance_excuses/' + x.employeeId + '_' + x.date + '_' + x.kind] = j({ by: 'mustafa', byName: 'M', at: 1, employeeName: 'x', ...x })))
+  ;(o.requests || []).forEach((r) => (seedDocs['shift_requests/' + r._id] = j(r)))
   const db = makeDb(seedDocs, {})
   if (o.unreadCorr) db.fail.getDocs = 'boom'
+  if (o.srFail === 'unread') db.fail.getDocs = (path: string) => (path === 'shift_requests' ? new Error('network down') : null)
+  if (o.srFail === 'denied') db.fail.getDocs = (path: string) => (path === 'shift_requests' ? Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' }) : null)
   const rt = makeRtdb(JSON.parse(JSON.stringify(data)), { failDays: o.unreadDay ? [o.unreadDay] : [] })
   const globals = Object.assign({}, db.api, { rtdb: rt.rtdb, rtdbRef: rt.rtdbRef, rtdbGet: rt.rtdbGet }, {
     Date: fixedDate(NOW), console: { log() {}, warn() {}, error() {}, info() {} }, hrmPolicies: policies, allEmployees: j(EMPS), allPayrollRuns: [], allPayslips: [], allLoans: [], allAdvances: [], allIncrementLogs: [], allPolicyChanges: [],
@@ -117,6 +139,8 @@ async function run(policyKey: string, seed: number, o: { corr?: boolean; unreadD
     employees: j(EMPS), policies, data: data as any, failed, startDay: '2026-12-01', endDay: '2026-12-16', today: '2026-12-17',
     corrMap: C.map(corrRows), corrUnread: !!o.unreadCorr, leave: A.leaveMap(LEAVES.map((l, i) => ({ ...l, _id: 'L' + i }))), leaveUnread: false,
     excuses: S.excuseMap(EXCUSES), excusesUnread: false,
+    // what the portal's store hands over: the APPROVED requests that touch the range; a failure other than a server refusal is unread, a refusal means none exist
+    shiftRequests: o.srFail ? [] : (o.requests || []).filter((r) => r.status === 'approved' && inRange(r)), shiftRequestsUnread: o.srFail === 'unread',
   })
   return { orig, mine }
 }
@@ -159,6 +183,71 @@ describe('computeRange equals the original _computeAttendanceRange', () => {
     const { orig, mine } = await run('templates', 5, { unreadCorr: true })
     expect(!!mine.correctionsUnread).toBe(!!orig.correctionsUnread)
     expect(mine.failedDays).toEqual(orig.failedDays)
+  })
+})
+
+describe('shift requests: computeRange equals the original with approved requests changing a person\u2019s shift', () => {
+  for (const pk of Object.keys(POLICIES))
+    for (const seed of [1, 2, 3])
+      it(`${pk} seed ${seed}`, async () => {
+        const { orig, mine } = await run(pk, seed, { requests: REQUESTS })
+        expect(j(mine.byEmp)).toEqual(j(orig.byEmp))
+        expect(mine.failedDays).toEqual(orig.failedDays)
+        expect(mine.noPunchDays).toEqual(orig.noPunchDays)
+        expect(!!mine.shiftRequestsUnread).toBe(!!orig.shiftRequestsUnread)
+      })
+  it('the scenario is not vacuous: requests change the numbers while templates are in force, and only then', async () => {
+    for (const pk of ['templates', 'otOn']) {
+      let moved = 0
+      for (const seed of [1, 2, 3, 4]) {
+        const withR = (await run(pk, seed, { requests: REQUESTS })).orig
+        const without = (await run(pk, seed)).orig
+        if (JSON.stringify(withR.byEmp) !== JSON.stringify(without.byEmp)) moved++
+      }
+      expect(moved, pk).toBeGreaterThan(0)
+    }
+    for (const pk of ['off', 'leaveOnTemplatesOff'])
+      for (const seed of [1, 2]) expect(j((await run(pk, seed, { requests: REQUESTS })).orig.byEmp), pk).toEqual(j((await run(pk, seed)).orig.byEmp))
+  })
+  it('only an approved request counts: waiting, rejected, cancelled, unknown shift and bad range change nothing', async () => {
+    const ignored = REQUESTS.filter((r) => ['r5', 'r6', 'r7', 'r8', 'r13'].includes(r._id))
+    for (const seed of [1, 2, 3]) {
+      const a = (await run('templates', seed, { requests: ignored })).orig
+      const b = (await run('templates', seed)).orig
+      expect(j(a.byEmp)).toEqual(j(b.byEmp))
+      expect(a.shiftRequestsUnread).toBeUndefined()
+    }
+  })
+  it('with no requests the result is exactly what it was (no new key anywhere)', async () => {
+    const { orig, mine } = await run('templates', 2)
+    expect(orig.shiftRequestsUnread).toBeUndefined()
+    expect(mine.shiftRequestsUnread).toBeUndefined()
+    expect(Object.keys(orig).sort()).toEqual(['byEmp', 'days', 'endDay', 'excusesUnread', 'failedDays', 'noPunchDays', 'startDay', 'trackedCount'])
+  })
+  it('a failed read applies no override, lists every day as unread and says why (both engines)', async () => {
+    for (const pk of ['templates', 'otOn']) {
+      const { orig, mine } = await run(pk, 2, { requests: REQUESTS, srFail: 'unread' })
+      const none = (await run(pk, 2)).orig
+      expect(orig.shiftRequestsUnread).toBe(true)
+      expect(mine.shiftRequestsUnread).toBe(true)
+      expect(orig.failedDays).toEqual(orig.days)
+      expect(mine.failedDays).toEqual(orig.failedDays)
+      expect(j(orig.byEmp)).toEqual(j(none.byEmp))
+      expect(j(mine.byEmp)).toEqual(j(orig.byEmp))
+    }
+  })
+  it('a server refusal (rules not published) means no request exists: nothing changes and nothing is unread', async () => {
+    const { orig, mine } = await run('templates', 2, { requests: REQUESTS, srFail: 'denied' })
+    const none = (await run('templates', 2)).orig
+    expect(orig.shiftRequestsUnread).toBeUndefined()
+    expect(orig.failedDays).toEqual(none.failedDays)
+    expect(j(orig.byEmp)).toEqual(j(none.byEmp))
+    expect(j(mine.byEmp)).toEqual(j(orig.byEmp))
+  })
+  it('a failed read with templates off is not even attempted: nothing is unread', async () => {
+    const { orig, mine } = await run('off', 2, { requests: REQUESTS, srFail: 'unread' })
+    expect(orig.shiftRequestsUnread).toBeUndefined()
+    expect(mine.shiftRequestsUnread).toBeUndefined()
   })
 })
 

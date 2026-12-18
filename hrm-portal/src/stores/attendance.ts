@@ -125,6 +125,16 @@ export const useAttendanceStore = defineStore('attendance', () => {
       return { map: {}, unread: true }
     }
   }
+  /** The APPROVED shift requests that touch [start, end]. A server refusal means the rules are not published yet, so none can exist (no failure); any other failure is unread. */
+  async function readShiftRequests(start: string, end: string): Promise<{ rows: S.ShiftRequest[]; unread: boolean }> {
+    try {
+      const list = await store.value.list<Rec>('Shift Request', { status: 'approved' }, { fresh: true })
+      const rows = list.map((r) => storedRow<S.ShiftRequest>('Shift Request', r)).filter((r) => r.fromDate && r.toDate && r.fromDate <= end && r.toDate >= start)
+      return { rows, unread: false }
+    } catch (e) {
+      return { rows: [], unread: !isDenied(e) }
+    }
+  }
   async function readLeave(start: string, end: string) {
     if (!S.shiftPolicy(rawPolicy.value) || !rawPolicy.value.leaveActive) return { map: {}, unread: false }
     try {
@@ -144,7 +154,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
   // ---- the daily view ----
   async function loadDay(date: string): Promise<DayBundle> {
     await loadBase()
-    const [corr, exc, lv] = await Promise.all([readCorrections(date, date), readExcuses(date, date), readLeave(date, date)])
+    const [corr, exc, lv, srq] = await Promise.all([readCorrections(date, date), readExcuses(date, date), readLeave(date, date), readShiftRequests(date, date)])
     let day: DayData | null = null
     let unread = false
     try {
@@ -153,7 +163,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
       unread = true
     }
     if (date === today.value) await loadLive()
-    const rows = A.dailyRows({ employees: people.value.filter(isActiveEmployee), policies: rawPolicy.value, date, day, live: live.value, corrMap: corr.map, leave: lv.map, excuses: exc.map, today: today.value })
+    const rows = A.dailyRows({ employees: people.value.filter(isActiveEmployee), policies: rawPolicy.value, date, day, live: live.value, corrMap: corr.map, leave: lv.map, excuses: exc.map, shiftRequests: srq.unread ? [] : srq.rows, today: today.value })
     const punchLog: DayBundle['punchLog'] = []
     if (day)
       for (const [k, m] of Object.entries(day)) {
@@ -181,8 +191,8 @@ export const useAttendanceStore = defineStore('attendance', () => {
         }
       }),
     )
-    const [corr, exc, lv] = await Promise.all([readCorrections(start, end), readExcuses(start, end), readLeave(start, end)])
-    return { employees: people.value, policies: rawPolicy.value, data, failed, today: today.value, corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread, excuses: exc.map, excusesUnread: exc.unread }
+    const [corr, exc, lv, srq] = await Promise.all([readCorrections(start, end), readExcuses(start, end), readLeave(start, end), readShiftRequests(start, end)])
+    return { employees: people.value, policies: rawPolicy.value, data, failed, today: today.value, corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread }
   }
   async function loadMonth(monthKey: string): Promise<MonthBundle> {
     await loadBase()
@@ -200,10 +210,10 @@ export const useAttendanceStore = defineStore('attendance', () => {
         }
       }),
     )
-    const [corr, exc, lv] = await Promise.all([readCorrections(r.start, r.end), readExcuses(r.start, r.end), readLeave(r.start, r.end)])
+    const [corr, exc, lv, srq] = await Promise.all([readCorrections(r.start, r.end), readExcuses(r.start, r.end), readLeave(r.start, r.end), readShiftRequests(r.start, r.end)])
     const range = A.computeRange({
       employees: people.value, policies: rawPolicy.value, data, failed, startDay: r.start, endDay: r.end, today: today.value,
-      corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread, excuses: exc.map, excusesUnread: exc.unread,
+      corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread,
     })
     const rows = A.monthRows(people.value, range.byEmp, rawPolicy.value, monthKey)
     // the list of days that can be excused: every missing punch-out / early leave, from the same day facts the tally used
@@ -222,7 +232,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
           const fl = (cd.flags as Rec)[k40]
           if (fl && (fl.unpaid || fl.noJudge)) continue
           const ex = S.excusedOf(exc.map, e._id, d)
-          const f = S.dayFacts(e, d, pbu[k40].punches, pol, ex, d < today.value)
+          const f = S.dayFacts(e, d, pbu[k40].punches, pol, ex, d < today.value, srq.unread ? [] : srq.rows)
           if (f.missingOut || f.missingOutExcused) outList.push({ empId: e._id, name: e.name, date: d, kind: 'missingOut', excused: f.missingOutExcused, reason: exc.map[S.excuseId(e._id, d, 'missingOut')]?.reason || '' })
           if (f.early || f.earlyExcused) outList.push({ empId: e._id, name: e.name, date: d, kind: 'early', excused: f.earlyExcused, reason: exc.map[S.excuseId(e._id, d, 'early')]?.reason || '' })
         }

@@ -213,8 +213,11 @@ module.exports=function(){
     while((m=re2.exec(src)))used.add(m[1]);
   });
   Array.from(used).sort().forEach(c=>{
-    s.ok("collection '"+c+"' has a match block",
-      new RegExp('match /'+c+'/').test(rules));
+    // A collection whose rules are only PROPOSED (hrm-portal/rules/<name>.rules.txt, awaiting a Console
+    // publish by the owner) is read defensively: permission-denied counts as "no request exists".
+    const proposed=fs.existsSync(path.join(ROOT,'hrm-portal','rules',c+'.rules.txt'));
+    s.ok("collection '"+c+"' has a match block"+(proposed?' (or a proposed rules file)':''),
+      new RegExp('match /'+c+'/').test(rules)||proposed);
   });
 
   // ── The Comfortable type scale reaches the canvas too ──────────────────

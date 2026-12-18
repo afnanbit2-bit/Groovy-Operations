@@ -35,6 +35,25 @@ const TPL: Record<string, { start: string; end: string }> = { cutting: { start: 
 const DEPTS: Array<[string, string | null]> = [['Cutting', 'cutting'], ['Stitching', 'stitching'], ['Quality Check', 'quality_check'], ['Fulfilment', 'fulfilment'], ['Store Room', 'store_room'], ['Cleaning', 'cleaning'], ['Customer Support', 'office'], ['E-Commerce', 'office'], ['Marketing', null]]
 const HOLIDAY = '2026-12-25'
 const BASE = { workingDaysPerMonth: 26, defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, lateCountBeforeAbsent: 3, attendanceCountsFrom: '2026-12-01' }
+// ---------- shift requests (22 Dec 2026): a separate scenario, so the rules check below still judges the shipped shifts only ----------
+// Every ninth working person gets an approved request for a week, some get a later one over the top (the later decision wins), a waiting one, a rejected one, an unknown shift, and a Sunday and the holiday.
+function shiftRequestsFor(specs: Spec[]): any[] {
+  const out: any[] = []
+  const shifts = ['office', 'stitching', 'cutting', 'fulfilment', 'quality_check', 'store_room']
+  const mk = (id: string, emp: string, shift: string, from: string, to: string, extra: any = {}) => ({ _id: id, employeeId: emp, shift, fromDate: from, toDate: to, reason: 'dummy cover', status: 'approved', requestedBy: 'mustafa', createdAt: 100, decidedBy: 'afnan', decidedAt: 200, decisionNote: '', ...extra })
+  specs.forEach((sp, i) => {
+    const e = sp.emp._id
+    if (i % 9 === 0) out.push(mk('q' + i + 'a', e, shifts[i % shifts.length], '2026-12-08', '2026-12-14'))
+    if (i % 18 === 0) out.push(mk('q' + i + 'b', e, shifts[(i + 2) % shifts.length], '2026-12-11', '2026-12-12', { decidedAt: 300 }))
+    if (i % 27 === 0) out.push(mk('q' + i + 'c', e, 'office', '2026-12-15', '2026-12-18', { status: 'waiting' }))
+    if (i % 36 === 0) out.push(mk('q' + i + 'd', e, 'stitching', '2026-12-15', '2026-12-18', { status: 'rejected' }))
+    if (i % 45 === 0) out.push(mk('q' + i + 'e', e, 'night_owl', '2026-12-19', '2026-12-21'))
+    if (i % 5 === 0) out.push(mk('q' + i + 'f', e, shifts[(i + 1) % shifts.length], '2026-12-25', '2026-12-27')) // the holiday and a Sunday
+    if (i % 7 === 0) out.push(mk('q' + i + 'g', e, 'office', '2026-11-25', '2026-12-01')) // starts before the window
+    if (i % 11 === 0) out.push(mk('q' + i + 'h', e, 'fulfilment', '2026-12-30', '2027-01-05')) // ends after the window
+  })
+  return out
+}
 const SCEN: Record<string, any> = {
   // S0: the SHIPPED setting (attendanceCountsFrom blank): the slip ignores attendance altogether.
   S0_shipped_blank_countsFrom: { ...BASE, attendanceCountsFrom: '' },
@@ -45,6 +64,9 @@ const SCEN: Record<string, any> = {
   // S3: S2 plus Ammar's 18 Dec answer: otCountFrom 'afterThreshold' (minute 31).
   S3_on_decided: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays: [{ date: HOLIDAY, name: 'Test Holiday' }], overtimeActive: true, overtimeFrom: '2026-12-01', leaveActive: true, leaveFrom: '2026-12-01', otCountFrom: 'afterThreshold' },
 }
+
+// S4: S3 with approved shift requests laid over the same people (portal against original, slip included; kept out of the rules check, which judges the shipped shifts).
+const SCEN_REQ: Record<string, any> = { S4_on_decided_with_shift_requests: { ...SCEN.S3_on_decided } }
 
 // ---------- the generator ----------
 type Kind = 'salaried' | 'daily' | 'piece'
@@ -156,7 +178,7 @@ function rtdbData(specs: Spec[]) {
   }
   return data
 }
-async function runAtt(specs: Spec[], policies: any, start: string, end: string) {
+async function runAtt(specs: Spec[], policies: any, start: string, end: string, requests: any[] = []) {
   const data = rtdbData(specs)
   const emps = specs.map((s) => s.emp)
   const leaves = specs.flatMap((s) => s.leave)
@@ -166,6 +188,7 @@ async function runAtt(specs: Spec[], policies: any, start: string, end: string) 
   emps.forEach((e) => (seedDocs['employees/' + e._id] = j(e)))
   leaves.forEach((l, i) => (seedDocs['leave_requests/L' + i] = j(l)))
   excuses.forEach((x) => (seedDocs['attendance_excuses/' + x.employeeId + '_' + x.date + '_' + x.kind] = j({ by: 'mustafa', byName: 'M', at: 1, employeeName: 'x', ...x })))
+  requests.forEach((r) => (seedDocs['shift_requests/' + r._id] = j(r)))
   const db = makeDb(seedDocs, {})
   const rt = makeRtdb(JSON.parse(JSON.stringify(data)), { failDays: [] })
   const globals = Object.assign({}, db.api, { rtdb: rt.rtdb, rtdbRef: rt.rtdbRef, rtdbGet: rt.rtdbGet }, {
@@ -174,7 +197,7 @@ async function runAtt(specs: Spec[], policies: any, start: string, end: string) 
   })
   const app = loadApp({ files: ['js/hrm.js', 'js/hrm-shifts.js', 'js/hrm-corrections.js', 'js/hrm-leave.js'], session: OWNER, currentPage: 'hrm-payroll', globals })
   const orig = await app.ctx._computeAttendanceRange(start, end, { today: TODAY })
-  const mine = A.computeRange({ employees: j(emps), policies, data: data as any, failed: [], startDay: start, endDay: end, today: TODAY, corrMap: C.map([]), corrUnread: false, leave: A.leaveMap(leaves.map((l, i) => ({ ...l, _id: 'L' + i }))), leaveUnread: false, excuses: S.excuseMap(excuses), excusesUnread: false })
+  const mine = A.computeRange({ employees: j(emps), policies, data: data as any, failed: [], startDay: start, endDay: end, today: TODAY, corrMap: C.map([]), corrUnread: false, leave: A.leaveMap(leaves.map((l, i) => ({ ...l, _id: 'L' + i }))), leaveUnread: false, excuses: S.excuseMap(excuses), excusesUnread: false, shiftRequests: requests.filter((r) => r.status === 'approved' && r.fromDate <= end && r.toDate >= start), shiftRequestsUnread: false })
   return { orig, mine }
 }
 
@@ -204,6 +227,7 @@ const results: any = { stats: {}, fieldNames: {}, rules: {}, samples: {} }
 const WINDOWS: Record<string, [string, string]> = { monthly: ['2026-12-01', '2026-12-31'], weekly: ['2026-12-14', '2026-12-20'], fortnightly: ['2026-12-16', '2026-12-31'] }
 const st = { att: newStat(), ot: newStat(), slip: newStat(), loan: newStat(), disc: newStat() }
 const specs = generate(20261218)
+const REQS = shiftRequestsFor(specs)
 const attOrig: Record<string, Record<string, any>> = {}   // scenario -> empId -> att (orig)
 const slipRows: Array<{ scenario: string; sp: Spec; att: any; slip: any; otSum: any; problems?: any[] }> = []
 
@@ -215,13 +239,14 @@ describe('synthetic payroll: 500 dummy employees', () => {
     expect(results.mix.piece).toBeGreaterThan(50)
   })
 
-  for (const [sk, pol] of Object.entries(SCEN)) {
+  for (const [sk, pol] of [...Object.entries(SCEN), ...Object.entries(SCEN_REQ)]) {
+    const withReq = sk in SCEN_REQ
     it('scenario ' + sk + ': attendance, overtime, slip parity', { timeout: 600000 }, async () => {
       const attByCycle: Record<string, { orig: any; mine: any }> = {}
       for (const cyc of Object.keys(WINDOWS)) {
         const [s, e] = WINDOWS[cyc]
         const sub = specs.filter((x) => x.cycle === cyc)   // the harness reads the whole list; a window is judged for the people on that cycle (same set both sides)
-        const r = await runAtt(specs, pol, s, e)
+        const r = await runAtt(specs, pol, s, e, withReq ? REQS : [])
         attByCycle[cyc] = r
         for (const sp of sub) {
           const id = sp.emp._id
@@ -285,13 +310,24 @@ describe('synthetic payroll: 500 dummy employees', () => {
         const orig = runSlip(O, false, c) as any
         cmpLeaf(st.slip, id, sk, j(mine), j(orig))
         st.slip.compared++; if (ser(mine) === ser(orig)) st.slip.identical++; else st.slip.mismatches.push({ id, scenario: sk, field: '<whole slip text>', port: 'differs', orig: 'differs' })
-        slipRows.push({ scenario: sk, sp, att, slip: orig && orig.doc ? orig.doc : orig, problems: orig && orig.problems, otSum: osOrig } as any)
+        if (!withReq) slipRows.push({ scenario: sk, sp, att, slip: orig && orig.doc ? orig.doc : orig, problems: orig && orig.problems, otSum: osOrig } as any)
         ;(results.fieldNames[sk] = results.fieldNames[sk] || new Set()); leaves(j(orig)).forEach((_v, k) => results.fieldNames[sk].add(genericName(k)))
       }
       O.hrmPolicies = {}; PP.setLoadedPolicies(null)
     })
   }
 
+  it('the shift-request scenario is not vacuous, and the portal has 0 mismatches against the original in it', () => {
+    const a = attOrig['S3_on_decided'], b = attOrig['S4_on_decided_with_shift_requests']
+    const asked = new Set(REQS.filter((r) => r.status === 'approved').map((r) => r.employeeId))
+    expect(asked.size).toBeGreaterThan(50)
+    const moved = specs.filter((sp) => asked.has(sp.emp._id) && JSON.stringify(a[sp.emp._id]) !== JSON.stringify(b[sp.emp._id])).length
+    expect(moved, 'people whose attendance numbers moved because of an approved request').toBeGreaterThan(20)
+    const still = specs.filter((sp) => !asked.has(sp.emp._id) && JSON.stringify(a[sp.emp._id]) !== JSON.stringify(b[sp.emp._id])).length
+    expect(still, 'people with no request must not move').toBe(0)
+    const mism = [...st.att.mismatches, ...st.ot.mismatches, ...st.slip.mismatches].filter((m) => m.scenario.startsWith('S4'))
+    expect(mism.slice(0, 5)).toEqual([])
+  })
   it('the comparer can see a difference (sanity: one changed leaf is reported)', () => {
     const t = newStat()
     cmpLeaf(t, 'x', 's', { a: 1, b: [1, 2], c: { d: 'x' } }, { a: 1, b: [1, 3], c: { d: 'x' } })

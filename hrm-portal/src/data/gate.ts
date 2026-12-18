@@ -29,6 +29,7 @@ export const GATED: Record<string, Gate> = {
   overtime_approvals: { feature: 'overtimeWrite', scope: 'write' },
   attendance_corrections: { feature: 'correctionsWrite', scope: 'write' },
   attendance_excuses: { feature: 'correctionsWrite', scope: 'write' },
+  shift_requests: { feature: 'shiftRequestsWrite', scope: 'write' },
   // Phase 5: recruitment. Reads allowed (a refusal by the rules shows the "needs rules" state), writes only with the flag on.
   job_openings: { feature: 'recruitmentWrite', scope: 'write' },
   job_applicants: { feature: 'recruitmentWrite', scope: 'write' },

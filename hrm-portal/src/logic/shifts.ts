@@ -308,11 +308,101 @@ export interface Shift {
   graceEarly: number
   workDay: boolean
   isHoliday: boolean
-  source: 'employee' | 'department' | 'default'
+  source: 'employee' | 'department' | 'default' | 'request'
   template: TemplateKey | null
+  /** only when an approved shift request decides the day */
+  requestId?: string
+}
+
+// ---- Shift requests (js/hrm-shifts.js: hshiftRequestFor, hshiftRequestIssues). An APPROVED request covering a day changes that person's shift for that day only.
+export interface ShiftRequest {
+  _id?: string
+  employeeId?: string
+  empId?: string
+  /** a template key (TEMPLATE_ORDER) */
+  shift?: string
+  fromDate?: string
+  toDate?: string
+  status?: string
+  createdAt?: number
+  decidedAt?: number
+  [k: string]: unknown
+}
+const reqId = (r: Rec | null | undefined): string => {
+  const v = r ? (r.employeeId != null ? r.employeeId : r.empId) : null
+  return v == null ? '' : String(v)
+}
+const reqUsable = (r: Rec | null | undefined): boolean => !!r && typeof r === 'object' && r.status === 'approved' && reqId(r) !== '' && isDay(r.fromDate) && isDay(r.toDate) && r.toDate >= r.fromDate
+const reqKnown = (r: Rec): boolean => typeof r.shift === 'string' && (TEMPLATE_ORDER as readonly string[]).indexOf(r.shift) >= 0
+function reqLater(a: Rec, b: Rec): boolean {
+  const n = (x: unknown) => (typeof x === 'number' && isFinite(x) ? x : 0)
+  if (n(a.decidedAt) !== n(b.decidedAt)) return n(a.decidedAt) > n(b.decidedAt)
+  if (n(a.createdAt) !== n(b.createdAt)) return n(a.createdAt) > n(b.createdAt)
+  return String(a._id || '') > String(b._id || '')
+}
+// The requests of ONE person, found without scanning the whole list for every person and day. Cached per list, rebuilt when its length changes.
+const reqIdx = new WeakMap<object, { n: number; m: Record<string, ShiftRequest[]> }>()
+function reqByEmp(requests: ShiftRequest[]): Record<string, ShiftRequest[]> {
+  const hit = reqIdx.get(requests)
+  if (hit && hit.n === requests.length) return hit.m
+  const m: Record<string, ShiftRequest[]> = Object.create(null)
+  for (const r of requests) {
+    if (!r || typeof r !== 'object') continue
+    const id = reqId(r)
+    if (id !== '') (m[id] || (m[id] = [])).push(r)
+  }
+  reqIdx.set(requests, { n: requests.length, m })
+  return m
+}
+/** hshiftRequestFor: the approved request that decides `empId`'s shift on `dateStr` (the one decided latest wins an overlap), or null. */
+export function requestFor(requests: ShiftRequest[] | null | undefined, empId: unknown, dateStr: string): ShiftRequest | null {
+  if (!Array.isArray(requests) || !requests.length || empId == null || !isDay(dateStr)) return null
+  const mine = reqByEmp(requests)[String(empId)]
+  if (!mine) return null
+  let best: ShiftRequest | null = null
+  for (const r of mine) {
+    if (r.status !== 'approved' || dateStr < (r.fromDate as string) || dateStr > (r.toDate as string)) continue // cheap checks first: this runs for every person and day of a payroll window
+    if (!reqUsable(r) || !reqKnown(r)) continue
+    if (!best || reqLater(r, best)) best = r
+  }
+  return best
+}
+export interface RequestIssue {
+  id: string
+  employeeId: string
+  kind: 'unknown_shift' | 'bad_dates' | 'overlap'
+  other?: string
+}
+/** hshiftRequestIssues: what is wrong with the approved requests (ignored: unknown shift, bad dates; an overlap is won by the later decision). */
+export function requestIssues(requests: ShiftRequest[] | null | undefined): RequestIssue[] {
+  const out: RequestIssue[] = [],
+    ok: ShiftRequest[] = []
+  ;(Array.isArray(requests) ? requests : []).forEach((r) => {
+    if (!r || typeof r !== 'object' || r.status !== 'approved') return
+    if (reqId(r) === '' || !isDay(r.fromDate) || !isDay(r.toDate) || (r.toDate as string) < (r.fromDate as string)) {
+      out.push({ id: String(r._id || ''), employeeId: reqId(r), kind: 'bad_dates' })
+      return
+    }
+    if (!reqKnown(r)) {
+      out.push({ id: String(r._id || ''), employeeId: reqId(r), kind: 'unknown_shift' })
+      return
+    }
+    ok.push(r)
+  })
+  for (let i = 0; i < ok.length; i++)
+    for (let j = i + 1; j < ok.length; j++) {
+      const a = ok[i],
+        b = ok[j]
+      if (reqId(a) === reqId(b) && (a.fromDate as string) <= (b.toDate as string) && (b.fromDate as string) <= (a.toDate as string)) {
+        const w = reqLater(a, b) ? a : b,
+          l = w === a ? b : a
+        out.push({ id: String(l._id || ''), employeeId: reqId(l), kind: 'overlap', other: String(w._id || '') })
+      }
+    }
+  return out
 }
 /** hshiftResolve: THE shift of `emp` on `dateStr` (employee override beats department beats default). */
-export function resolveShift(emp: unknown, dateStr: string, policies: unknown): Shift {
+export function resolveShift(emp: unknown, dateStr: string, policies: unknown, requests?: ShiftRequest[] | null): Shift {
   const pol = norm(policies)
   const e: Rec = (emp as Rec) || {}
   const d = dow(dateStr)
@@ -328,6 +418,22 @@ export function resolveShift(emp: unknown, dateStr: string, policies: unknown): 
       isHoliday: false,
       source: ownStart || ownEnd ? 'employee' : 'default',
       template: null,
+    }
+  }
+  // an APPROVED shift request covering this day beats everything below, for that day only
+  const rq = requestFor(requests, e._id || e.id, dateStr)
+  if (rq) {
+    const rt = pol.templates[rq.shift as TemplateKey]
+    return {
+      start: rt.start,
+      end: rt.end,
+      graceLate: rt.graceLate,
+      graceEarly: rt.graceEarly,
+      workDay: d >= 0 ? rt.workDays.indexOf(d) >= 0 : true,
+      isHoliday: !!holidayOf(pol, dateStr),
+      source: 'request',
+      template: rq.shift as TemplateKey,
+      requestId: String(rq._id || ''),
     }
   }
   const dept = matchDept(e.department)
@@ -370,10 +476,10 @@ export function resolveShift(emp: unknown, dateStr: string, policies: unknown): 
 }
 
 /** hshiftLateCutoff: 'HH:MM' after which a first IN is late, or null when nobody can be late. */
-export function lateCutoff(emp: unknown, dateStr: string, policies: unknown): string | null {
+export function lateCutoff(emp: unknown, dateStr: string, policies: unknown, requests?: ShiftRequest[] | null): string | null {
   const pol = norm(policies)
   if (!pol.lateCutoffActive) return null
-  const sh = resolveShift(emp, dateStr, pol)
+  const sh = resolveShift(emp, dateStr, pol, requests)
   if (sh.isHoliday || !sh.workDay) return null // a public holiday or a day off (Sunday): nobody is late (18 Dec 2026, Ammar)
   const start = sh.start
   if (!/^\d{2}:\d{2}$/.test(start)) return null
@@ -389,15 +495,15 @@ export function lateCount(policies: unknown, dateStr: string): number {
   return activeOn(pol, dateStr) ? pol.lateCountBeforeAbsent : LEGACY_LATES_PER_DAY
 }
 /** _isLatePunch (js/hrm.js:1132) on a punch's text time. */
-export function isLatePunch(p: Rec | null | undefined, emp: unknown, dateStr: string, policies: unknown): boolean {
+export function isLatePunch(p: Rec | null | undefined, emp: unknown, dateStr: string, policies: unknown, requests?: ShiftRequest[] | null): boolean {
   if (!p || !p.time) return false
-  const cut = lateCutoff(emp, dateStr, policies)
+  const cut = lateCutoff(emp, dateStr, policies, requests)
   return !!(cut && p.time > cut)
 }
 /** _attLateMinutes (js/hrm.js:1162): minutes after the cutoff, via _attMinutesBetween. */
-export function lateMinutes(time: string, emp: unknown, dateStr: string, policies: unknown): number {
+export function lateMinutes(time: string, emp: unknown, dateStr: string, policies: unknown, requests?: ShiftRequest[] | null): number {
   if (!time) return 0
-  const cut = lateCutoff(emp, dateStr, policies)
+  const cut = lateCutoff(emp, dateStr, policies, requests)
   if (!cut) return 0
   return minutesBetween(cut, time)
 }
@@ -466,11 +572,11 @@ export interface Excused {
   missingOut?: boolean
 }
 /** hshiftDayFacts */
-export function dayFacts(emp: unknown, dateStr: string, punches: unknown, policies: unknown, excused?: Excused | null, ended?: boolean): DayFacts {
+export function dayFacts(emp: unknown, dateStr: string, punches: unknown, policies: unknown, excused?: Excused | null, ended?: boolean, requests?: ShiftRequest[] | null): DayFacts {
   const pol = norm(policies)
   const none: DayFacts = { judged: false, workDay: true, hasOut: false, last: '', end: '', earlyMinutes: 0, early: false, earlyExcused: false, missingOut: false, missingOutExcused: false }
   if (!activeOn(pol, dateStr)) return none
-  const sh = resolveShift(emp, dateStr, pol)
+  const sh = resolveShift(emp, dateStr, pol, requests)
   if (!sh.workDay || sh.isHoliday) return { ...none, workDay: false }
   const shape = punchShape(punches)
   if (!shape.n || ended === false || !timeOk(sh.end)) return { ...none, hasOut: shape.hasOut, last: shape.last, end: sh.end }
@@ -603,7 +709,7 @@ export interface OtDay {
   paidMin: number
 }
 /** hshiftComputeOt: what one person's day is worth in overtime minutes (nothing counts without approval). */
-export function computeOt(emp: unknown, dateStr: string, punches: unknown, policies: unknown, ended?: boolean): OtDay {
+export function computeOt(emp: unknown, dateStr: string, punches: unknown, policies: unknown, ended?: boolean, requests?: ShiftRequest[] | null): OtDay {
   const pol = norm(policies)
   const r: OtDay = { on: false, eligible: false, reason: 'off', kind: 'weekday', minutes: 0, autoMinutes: 0, pendingMinutes: 0, needsApproval: false, first: '', last: '', end: '', paidMin: 0 }
   if (!otActiveOn(pol, dateStr)) return r
@@ -614,7 +720,7 @@ export function computeOt(emp: unknown, dateStr: string, punches: unknown, polic
     return r
   }
   r.eligible = true
-  const sh = resolveShift(emp, dateStr, pol)
+  const sh = resolveShift(emp, dateStr, pol, requests)
   const shape = punchShape(punches)
   r.kind = sh.isHoliday ? 'holiday' : sh.workDay ? 'weekday' : 'sunday'
   r.first = shape.first

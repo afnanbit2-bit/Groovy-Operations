@@ -400,3 +400,18 @@
 - Sweep file /mnt/project-files/hrm/portal-phase0/sweep-18dec.md; 20 found, 13 fixed.
 ## Next
 - Decide Shift Requests (build or drop the nav entry); owner sets Count Overtime From; payroll thread items.
+
+## Shift Requests (18 Dec, branch claude/project-thread-jz73bd)
+### Goal
+- Build Shift Requests for real; approval changes the shift for those dates (Option 2).
+### Decisions
+- DECISIONS.md AG. Both engines, optional `requests` arg; rules proposed only.
+### Files touched
+- js/hrm-shifts.js, js/hrm.js, js/payroll-individual.js, sw.js (v456), tests/invariants.test.js, tests/rules-emulator-hrm-portal.js, tests/hrm-shift-requests.test.js; portal logic/stores/views/registry/flags/gate/fixtures/tests; rules/shift_requests.rules.txt.
+### Gotchas
+- hrm-payroll-surfaces 1 failing check is pre-existing on origin/main.
+- invariants needs a match block OR a proposed rules file per collection.
+### Done
+- All suites and Playwright pass; draft PR opened.
+### Next
+- Owner publishes the proposed rules in the Console.

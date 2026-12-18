@@ -511,3 +511,22 @@ Full table per screen: `/mnt/project-files/hrm/portal-phase0/sweep-18dec.md`. Me
 | AF-7 | **Not changed on purpose** (listed in the sweep file): Shift Requests entry (no collection; needs a decision), "Requested by" username, the overtime count-from data step, an advances-plus-loans report, native date/time inputs following the browser locale, the correction form's "(24-hour)" validation text (pinned by `shifts.parity.test.ts` to the main app's wording; shown only when the time is empty), the VITE_ switch names in rules-missing notes. | Each needs a decision, data, a feature or breaks a parity guard. | n/a |
 
 Tests: hrm-portal Vitest 2989 pass (was 2989; `screens.test.ts` My Profile tab test, `phase2.screens.test.ts` Home KPI, `reports.test.ts`, `ammar18dec.test.ts` edited to the new wording), vue-tsc, build.
+
+## AG. Shift Requests built; approval changes the shift for those dates (18 Dec 2026, owner: Option 2)
+
+Branch `claude/project-thread-jz73bd`. Touches Afnan's HRM/payroll code (both engines). Nothing stored is migrated.
+
+| # | Decision | Why |
+|---|---|---|
+| AG-1 | New collection `shift_requests` (doctype "Shift Request", field `employeeId`, `empId` accepted). Fields: employeeId, shift, fromDate, toDate, reason, status, requestedBy, createdAt, decidedBy, decidedByName, decidedAt, decisionNote. | Mock `screens-b.js`, screen "shift-requests". |
+| AG-2 | Approvers: Afnan, Ammar, Mustafa. Arfat and qa view only. Workers never see it (nav hidden, route goes Home; their shift changes go via Kiosk Requests). | Brief. |
+| AG-3 | Write switch `VITE_SHIFT_REQUESTS_WRITE` (`shiftRequestsWrite`): default on, env 'off' disables, qa never writes. | Same convention as the other switches. |
+| AG-4 | New highest-priority per-day step in `hshiftResolve` (JS) and `resolveShift` (TS): an approved request for that person and day gives the asked template (source `request`, plus `requestId`). It beats the person's own shift times. `requests` is an optional last argument; undefined or empty is byte-identical to before. | Late, early leave, missing punch-out, overtime, tallies and payslip window all go through resolve. |
+| AG-5 | Only `approved` counts; dates inclusive; unknown shift key ignored and flagged (`requestIssues`). Overlap: latest `decidedAt`, then `createdAt`, then id wins; the loser is reported as overlap. | Deterministic. |
+| AG-6 | A request applies only while shift templates are in force that day. Before the templates start date it does nothing. | Keeps pre-template months unchanged. |
+| AG-7 | Read failure: approved list read with `where status==approved`. Permission-denied means rules are not published, so no request can exist: no override, not unread. Any other failure or a device-copy answer is UNREAD: no override, every day is added to the failed days, `shiftRequestsUnread` is set, and Approve stays off in payroll-individual. Fail-closed only when templates are in force. | Mirrors corrections and leave. |
+| AG-8 | Saved payslips are never touched; no slip guard added. | No data migration rule. |
+| AG-9 | Notice: approve or reject writes an `hrm_notifications` entry to the employee's username via `forUser`, as advances and loans do. | Existing pattern. |
+| AG-10 | UI: Inbox and All requests tabs, optional note (200 max), New request dialog on a person's behalf (Why 5 to 300). Mock validation texts kept; two extra texts added ("Pick a person.", "Pick a shift."). No cancel button, although engine and rules support `cancelled`. | Brief and mock. |
+| AG-11 | Performance: per-employee WeakMap index of the request list (rebuilt on length change), cheap checks first. 46,500 resolves went from 22 s to 1.2 s. | Found in the synthetic test. |
+| AG-12 | Proposed rules `hrm-portal/rules/shift_requests.rules.txt`, NOT published, `firestore.rules` untouched. Needs a Console republish by the owner. `tests/invariants.test.js` accepts a collection that has a proposed rules file. | Rule: never edit or publish rules from a session. |
