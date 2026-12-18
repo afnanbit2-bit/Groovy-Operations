@@ -335,8 +335,10 @@ async function t(name,fn){
 
   /* ═══ pos itself is exactly what it was ═══ */
   console.log('pos (unchanged)');
-  await t('any signed-in user still creates and updates a pos document (Raees, Umair, Arfat); delete is owners + Mustafa only (PO flow Phase 4)',async()=>{await reset();
-    for(const [w,id] of [[RAEES,'PO-021'],[UMAIR,'PO-022'],[ARFAT,'PO-023']]){
+  // Rules lockdown (18 Dec 2026), a deliberate change: pos create/update is the production floor only (isFloorStaff); Raees (store) and Umair (fulfilment) are refused.
+  await t('the production floor (Arfat) still creates and updates a pos document; Raees and Umair do not any more; delete is owners + Mustafa only (PO flow Phase 4)',async()=>{await reset();
+    for(const [w,id] of [[RAEES,'PO-021'],[UMAIR,'PO-022']])await assertFails(setDoc(doc(as(w),'pos',id),{id,qty:1}));
+    for(const [w,id] of [[ARFAT,'PO-023']]){
       await assertSucceeds(setDoc(doc(as(w),'pos',id),{id,qty:1}));await assertSucceeds(updateDoc(doc(as(w),'pos',id),{qty:2}));
       // PO flow Phase 4 (draft rules, 15 Dec 2026): delete is owners + Mustafa only (it was any signed-in user)
       await assertFails(deleteDoc(doc(as(w),'pos',id)));await assertSucceeds(deleteDoc(doc(as(MUSTAFA),'pos',id)));}});
@@ -344,8 +346,8 @@ async function t(name,fn){
     await assertFails(setDoc(doc(as(QA),'pos','PO-031'),{id:'PO-031'}));await assertFails(updateDoc(doc(as(QA),'pos',PO),{qty:5}));
     await assertFails(getDoc(doc(as('anon'),'pos',PO)));await assertFails(setDoc(doc(as('anon'),'pos','PO-032'),{id:'PO-032'}));
     await assertSucceeds(getDoc(doc(as(QA),'pos',PO)));});
-  await t('a PO with history rows can still be updated and deleted by a signed-in user (the rows are a sub-collection)',async()=>{await reset();await seedPo();await seed('pos/'+PO+'/history/'+ROW,rowDoc(AFNAN));
-    await assertSucceeds(updateDoc(doc(as(RAEES),'pos',PO),{qty:200}));await assertSucceeds(deleteDoc(doc(as(AFNAN),'pos',PO)));});
+  await t('a PO with history rows can still be updated and deleted by the floor (the rows are a sub-collection)',async()=>{await reset();await seedPo();await seed('pos/'+PO+'/history/'+ROW,rowDoc(AFNAN));
+    await assertSucceeds(updateDoc(doc(as(ARFAT),'pos',PO),{qty:200}));await assertSucceeds(deleteDoc(doc(as(AFNAN),'pos',PO)));});
 
   /* ═══ cutting_masters ═══ */
   console.log('cutting_masters and ph_settings/counters');
@@ -1009,8 +1011,8 @@ async function t(name,fn){
       for(const e of [{cutLock:qLock(FAIZAN,{sizes:{S:20,M:40,L:40,XL:21},total:121})},{cutLock:qLock(FAIZAN,{lockedBy:'afnan'})},{cutLock:qLock(FAIZAN,{lockedAt:NOW+60000})},{cutLock:qLock(FAIZAN,{source:'first_lot'})}])await assertFails(qUpd(w,e));
       const d=await read('po_qc_recon/'+QPO);if(qq(d.cutLock)!==qq(qLock(FAIZAN)))throw new Error(qq(d.cutLock));});
   }
-  await t('the pos rule is unchanged: Raees can still write a pos document directly; the existing history block still refuses him',async()=>{await reset();await qSeedPo();
-    await assertSucceeds(updateDoc(doc(as(RAEES),'pos',QPO),{note:'classic'}));
+  await t('the pos rule: Arfat (floor) can still write a pos document directly; Raees no longer can (lockdown, 18 Dec 2026); the existing history block still refuses him',async()=>{await reset();await qSeedPo();
+    await assertSucceeds(updateDoc(doc(as(ARFAT),'pos',QPO),{note:'classic'}));await assertFails(updateDoc(doc(as(RAEES),'pos',QPO),{note:'classic'}));
     await assertFails(setDoc(doc(as(RAEES),'pos',QPO,'history',String(NOW)+'-rr11'),{at:NOW,by:'raees',byName:'Raees',type:'qc_closed',from:'',to:'',reason:'',data:{}}));});
 
   /* ═══ QC Department phases 0 and 1 (16 Dec 2026): flow:2 make-live lands at qc, the total-basis recon, bundles on a lot, the QC stamps on pos ═══ */

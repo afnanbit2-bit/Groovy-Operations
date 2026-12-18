@@ -469,7 +469,8 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     await check('pinned uid, no email: CANNOT write pos (signedIn() excludes it)',()=>assertFails(setDoc(doc(noEmail,'pos/pinned2'),{a:1})));
     await check('pinned uid, no email: CANNOT write employees',()=>assertFails(setDoc(doc(noEmail,'employees/pinned2'),{a:1})));
     await check('pinned uid, no email: CANNOT notify a role',()=>assertFails(setDoc(doc(noEmail,'hrm_notifications/pinned3'),{forUser:'claude',forRole:'owner'})));
-    await check('an ordinary uid with no email claim is NOT caught by the pin: it still writes pos like any signed-in user',()=>assertSucceeds(setDoc(doc(other,'pos/pinned4'),{a:1})));
+    // Rules lockdown (18 Dec 2026), a deliberate change: pos create/update is isFloorStaff() (by email), so a token with no email claim no longer writes pos. It is still not QA (the pin does not catch it): the line below holds that.
+    await check('an ordinary uid with no email claim is NOT caught by the pin, but it no longer writes pos (isFloorStaff is by email)',()=>assertFails(setDoc(doc(other,'pos/pinned4'),{a:1})));
     // 17 Dec 2026: employees and payslips reads are narrowed to owners, managers, QA and the person's own record, and a token with no email (and no empId
     // claim) can prove none of those, so it is refused. QA itself (above, pinned by uid) still reads. tests/rules-emulator-employees.js covers the rest.
     await check('… and it no longer reads employees (17 Dec 2026: no email claim, so no "own" to prove)',()=>assertFails(getDoc(doc(other,'employees/pinned1'))));
