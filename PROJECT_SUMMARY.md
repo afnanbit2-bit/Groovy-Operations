@@ -216,7 +216,7 @@ Branch `claude/project-thread-jz73bd`, draft PR #118 (same PR as Phases 0 and 1;
 
 ## 6b. What Ammar runs, in order (nothing below was run by me)
 
-1. Review the two proposals: `hrm-portal/rules/kiosk_requests.rules.txt` and `hrm-portal/rules/announcements.rules.txt`. Decide the open questions in DECISIONS.md G (HR poster identity, worker-readable leave policy, worker self-service rules).
+1. Review the two proposals: `hrm-portal/rules/kiosk_requests.rules.txt` and `hrm-portal/rules/announcements.rules.txt`. Decide the open questions in DECISIONS.md G (worker-readable leave policy, worker self-service rules). The HR poster question was answered on 18 Dec 2026: Mustafa plus the owners (section Y-5).
 2. Re-run the emulator test on your machine (needs Java 21):
    `mkdir -p /tmp/emu && cd /tmp/emu && npm init -y >/dev/null && npm install firebase-tools@13 @firebase/rules-unit-testing firebase`
    `cd <repo> && EMU_DEPS=/tmp/emu/node_modules /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-portal "node tests/rules-emulator-hrm-portal.js"`
@@ -385,7 +385,7 @@ Branch `claude/project-thread-jz73bd`, draft PR #118 (same PR as Phases 0 to 3; 
 - `sw.js`, `firestore.rules`, `js/`, `attendance-sync/` untouched.
 
 ## What Ammar runs, in order (nothing below was run by me)
-1. Review DECISIONS.md P6-4 (staff directory not rebuilt), P6-6 (pay rules read only), P6-13 (loan rules stricter than old code), and the open question in `user_accounts.rules.txt` (Mustafa reads the Login column).
+1. Review DECISIONS.md P6-4 (staff directory not rebuilt), P6-6 (pay rules read only), P6-13 (loan rules stricter than old code), (the Login column question was answered on 18 Dec 2026: Mustafa reads it, read only; DECISIONS.md Y-3).
 2. Splice `hrm-portal/rules/user_accounts.rules.txt` into `firestore.rules` inside `match /databases/{database}/documents` and publish from the repo file. Not done by me.
 3. Turn writing on one switch at a time in Netlify (start with `VITE_POLICY_WRITE=live`, then Advances, then Employees, then Loans, then Exits), trigger a deploy after each.
 4. Sign in as Afnan. Change one policy setting and read the log. Approve one test advance. Switch fingerprint on for one person and check the Login column.
@@ -459,7 +459,7 @@ Branch `claude/project-thread-jz73bd`, draft PR #118, base `be80766` for Phase 7
 | Behaviour on live Firebase and Netlify | NOT VERIFIED | Nothing was deployed from here |
 
 ## C. Decisions and assumptions
-DECISIONS.md holds all of them (P0 to P7, sections A to X). The ones that need Ammar: P7-3 (what Payroll will not do), P7-7 (Mustafa may approve and pay, the mock says owner only), `otCountFrom` (shift end versus minute 31, section W), P4-6, and the open question in `user_accounts.rules.txt`.
+DECISIONS.md holds all of them (P0 to P7, sections A to X). Ammar answered on 18 Dec 2026 (DECISIONS.md section Y): Mustafa may approve and pay (DECIDED), overtime counts from minute 31 (DECIDED; the policy value is staged as manual step M-OT1 below), Mustafa reads the Login column (DECIDED), only owners approve loans (DECIDED), the announcements poster is Mustafa plus the owners (DECIDED), the opening's date is the issue date (DECIDED), hierarchy and org chart (DEFERRED by Ammar, later). **Still open and needing Ammar:** P7-3 (what Payroll will not do) and P4-6 (can a worker read the holiday list).
 
 ## D. WHAT AMMAR MUST RUN MANUALLY, IN ORDER
 Nothing here was run by me. Do each step, check it, then go on.
@@ -467,22 +467,39 @@ Nothing here was run by me. Do each step, check it, then go on.
 2. **Make the secret** (any machine): `openssl rand -base64 48`. Keep it out of chat.
 3. **Netlify, Site configuration, Environment variables** (scopes Functions and Runtime, contexts Production and Deploy Previews): `HRM_COOKIE_SECRET` = the value; `HRM_ACCESS` = `owner`. Changes: the gate starts to accept signed cookies and lets only owners in. Rollback: delete `HRM_COOKIE_SECRET` (the gate closes for everyone).
 4. **Deploy preview of the PR branch.** Read its URL from the PR's Netlify status. Check the build log shows Node 20. Run the preview checklist in section 6 above (steps 4 to 6 there: the `curl -sI` redirects and 403s, `_session`, function health, then sign in as owner, manager and worker in a normal tab). Changes nothing in production.
-5. **Rules, one set at a time**, each as its own commit on a branch, then re-run the existing rules suites, then publish from the repo file: Firebase Console, Firestore Database, Rules, paste the COMPLETE `firestore.rules`, Publish. Proposals live in `hrm-portal/rules/`: `kiosk_requests.rules.txt`, `announcements.rules.txt`, `recruitment.rules.txt`, `user_accounts.rules.txt` (splice inside `match /databases/{database}/documents`). Emulator command: `cd <repo> && EMU_DEPS=/tmp/emu/node_modules /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-portal "node tests/rules-emulator-hrm-portal.js"` (needs Java 21; expect `266 passed, 0 failed` before any splice). Changes: new collections become writable by the named people. Rollback: Console, Rules, history, restore the previous version. Phase 7 needs NO rules.
+5. **Rules, one set at a time** (the 18 Dec answers are in the proposals: user_accounts read is owners and Mustafa only; announcements post and edit is owners and Mustafa only; recruitment uses `issueDate` and requires `closeDate >= issueDate`), each as its own commit on a branch, then re-run the existing rules suites, then publish from the repo file: Firebase Console, Firestore Database, Rules, paste the COMPLETE `firestore.rules`, Publish. Proposals live in `hrm-portal/rules/`: `kiosk_requests.rules.txt`, `announcements.rules.txt`, `recruitment.rules.txt`, `user_accounts.rules.txt` (splice inside `match /databases/{database}/documents`). Emulator command: `cd <repo> && EMU_DEPS=/tmp/emu/node_modules /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-portal "node tests/rules-emulator-hrm-portal.js"` (needs Java 21; expect `272 passed, 0 failed` (266 before the 18 Dec answers) before any splice). Changes: new collections become writable by the named people. Rollback: Console, Rules, history, restore the previous version. Phase 7 needs NO rules.
 6. **Flip write switches one at a time** (build-time variables: Netlify, Environment variables, set to `live`, then Deploys, Trigger deploy; test after each): `VITE_POLICY_WRITE`, `VITE_ADVANCES_WRITE`, `VITE_EMPLOYEES_WRITE`, `VITE_LOANS_WRITE`, `VITE_EXITS_WRITE`, `VITE_OVERTIME_WRITE`, `VITE_CORRECTIONS_WRITE`, `VITE_SHIFT_SETTINGS_WRITE`, `VITE_HOLIDAYS_WRITE`, `VITE_RECRUITMENT_WRITE`, `VITE_KIOSK_REQUESTS`, `VITE_ANNOUNCEMENTS`, and last `VITE_PAYROLL_WRITE`. Leave `VITE_SELF_SERVICE` and `VITE_SIGNUP_BACKEND` unset until their rules exist. For payroll: approve and pay ONE harmless slip and compare it with GRVY Ops (same net, balances, purchase billed, piece lock). Rollback for each: delete the variable and redeploy.
 7. **Optional, managers**: `HRM_ACCESS=managers`, redeploy. Rollback: `owner`.
 8. **Workers**: `HRM_ACCESS=all` ONLY after the sign-up rules lockdown is live (payslips are readable by every signed-in user until then). Rollback: `owner`, redeploy.
-9. **Merge PR #118 only when you say merge**: `gh pr ready 118`, then merge in GitHub. Before merging read `CACHE_VERSION` in `sw.js` on both sides and bump past both if main moved. Rollback: revert the merge commit.
+9. **M-OT1, overtime counts from minute 31 (staged by me, NOT run; a production write, yours to run, any time after step 5).** The decided rule (18 Dec 2026) needs one policy value:
+   - Document: Firestore `hrm_policies/main`. Field: `otCountFrom` (string). Value: exactly `afterThreshold` (the only other accepted value is `shiftEnd`; anything else is ignored and named as invalid).
+   - Preferred way (writes the change log and tells people): sign in to GRVY Ops as an owner (Afnan or Ammar), HRM, Policy Engine, card "Count Overtime From", choose `afterThreshold`, Save. Plain Console way: Firebase Console, Firestore Database, Data, collection `hrm_policies`, document `main`, Add field `otCountFrom`, type string, value `afterThreshold`, Update (no change log entry).
+   - What it changes: only the overtime MINUTES, and only while `overtimeActive` is on with `overtimeFrom` set and Shift Templates on (off by default; the live state was not read). A last punch-out more than 30 minutes after the shift end counts only the time after those 30 minutes (7:45 pm on a 7:00 pm shift: 15 minutes, was 45), rounded down to 15. Sunday and holiday days, eligibility, rate, rounding and approval are untouched. Approvals only ever lower minutes (`min(approved, computed)` in the old code, ported), so a day already approved in an unpaid period can pay fewer minutes after the switch; check the Overtime screen first.
+   - Check: the banner on the portal's Overtime and Shift Timings screens turns green ("counted from minute 31").
+   - Rollback: Policy Engine, choose `shiftEnd`, Save (or in the Console delete the field; the built-in default is `shiftEnd`).
+   - Why the portal engine was not changed: the portal engine is a byte-for-byte port of the main app's engine and its golden fixtures must keep passing; a stored value moves BOTH apps together.
+10. **Merge PR #118 only when you say merge**: `gh pr ready 118`, then merge in GitHub. Before merging read `CACHE_VERSION` in `sw.js` on both sides and bump past both if main moved. Rollback: revert the merge commit.
 
 ## E. Known issues and limits
 - No real past payroll run was compared; no live Firebase or Netlify run of anything.
 - Payroll cannot save or recalculate a draft, handle piece-rate or overtime periods, settle an exit or print a PDF; those stay in GRVY Ops (P7-3).
 - `pcoreComputeSlip` is only called by tests (groundwork).
-- Rule versus code differences (W): shift-template gating of early leave and missing punch-outs, overtime off by default, `otCountFrom`, the cap that pays nothing.
+- Rule versus code differences (W): shift-template gating of early leave and missing punch-outs, overtime off by default, `otCountFrom` (decided minute 31; staged step M-OT1, screens warn until it is stored), the cap that pays nothing.
 - Payslip read is open to all signed-in users in the existing rules.
 - The "Advances and loans outstanding" report is still a stub.
 - Chunk size warning in the build.
 
 ## F. Next steps
-- Decide the open questions in C.
+- Decide the two open questions in C (P7-3, P4-6).
+- Do manual step M-OT1 (store `otCountFrom`).
+- Build the org chart once reporting data exists (deferred by Ammar).
 - Save and recalculate in the portal (needs a read of attendance ranges), then piece-rate drafts and overtime periods, then Exit settlement and the PDF.
 - Tighten the `payslips` read rule with the sign-up lockdown.
+
+## G. After Ammar's answers (18 Dec 2026; DECISIONS.md section Y)
+
+Decided: Mustafa approves and marks paid (no code change); overtime counts from minute 31 (policy value staged, step M-OT1 in D.9, banner on Overtime and Shift Timings until stored); Mustafa reads the Login column, only owners switch the fingerprint field; only owners approve loans; announcements are posted by the owners and Mustafa only; the opening date is the Issue date (stored as `issueDate`); hierarchy and the org chart are DEFERRED by Ammar (later). Still open: P7-3, P4-6.
+
+Tests (Node 20.20.2): Vitest 2,864 passed in 43 files (2,850 baseline plus 14 new in `tests/ammar18dec.test.ts`), `vue-tsc` clean, `npm run build` ok, rules emulator 272 passed, 0 failed (266 baseline plus 6), Playwright on the built portal (`vite preview`, `?devrole=`): Employees, Overtime, Shift Timings, Announcements, Openings x owner, manager, worker x 1280 and 360 x light and dark = 60 combinations, 0 console errors, 0 page errors, 0 failed requests, 0 horizontal overflow; `tests/hrm-portal-wiring` 44, `invariants` 806, `netlify-node20` 52.
+Not verified: the live `hrm_policies/main` (so whether `otCountFrom` is stored is unknown), the live Console rules, a real phone, and the simulated Arfat in Playwright (Arfat is covered in Vitest and the emulator; the dev simulation's manager is Mustafa).
+

@@ -191,3 +191,24 @@
 - Vitest 2,850 (41 files), typecheck, build, emulator 266/0, Playwright 52 combos 0 problems, wiring 44, invariants 806, netlify-node20 52.
 ### Next
 - Ammar: PROJECT_SUMMARY.md "WHAT AMMAR MUST RUN MANUALLY, IN ORDER". Then save/recalculate in the portal.
+
+---
+
+# HRM portal, Ammar's answers 18 Dec 2026 (same branch)
+
+## Decisions
+- Mustafa approves/pays: no change (DECIDED). Loans owners-only: no change (DECIDED). Org chart: deferred.
+- OT from minute 31 = stored policy `hrm_policies/main.otCountFrom = 'afterThreshold'`; engine default stays 'shiftEnd' (parity); staged as manual step M-OT1 (PROJECT_SUMMARY D.9); banner `ot-countfrom` on Overtime + Shift Timings (`countFromNote`, `OT_COUNT_FROM_DECIDED`).
+- user_accounts read: owners + Mustafa + own (Arfat no); Employees Login column for owners+Mustafa, fingerprint toggle owners only.
+- Announcements post/edit: `anPoster()` = owners + Mustafa; store `canPost`.
+- Openings: Start date -> Issue date, stored `startDate` -> `issueDate`, form `start` -> `issue`; rule closeDate >= issueDate.
+- `useActor().u` in dev keeps a real login if the session names one (tests: boot({user:'arfat'})).
+
+## Files touched
+- rules/{user_accounts,announcements,recruitment}.rules.txt; src/stores/{announcements,employees,overtime,shifts,p6}.ts; src/logic/{overtime,announcements,recruitment}.ts; views Employees, Announcements, Overtime, ShiftTimings; PostJob(+Preview); registry, devFixtures; tests/ammar18dec.test.ts, helpers.ts, recruitment.logic.test.ts; tests/rules-emulator-hrm-portal.js.
+
+## Done
+- Vitest 2,864 (43 files), vue-tsc, build Node 20, emulator 272/0, Playwright 60 combos 0 problems, wiring 44, invariants 806, netlify-node20 52.
+
+## Next
+- Ammar: step M-OT1; publish rules; P7-3, P4-6 still open.

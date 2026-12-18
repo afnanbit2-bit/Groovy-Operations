@@ -153,7 +153,7 @@ function splice(base,snippets){
   // =================================================================== announcements
   const AN=(o)=>Object.assign({title:'Fire drill on Thursday',body:'A fire drill happens at 11 am.',audience:'Everyone',pinned:false,important:true,postedBy:'afnan',postedByName:'Afnan',createdAt:1000,expiresOn:'2026-12-31',expired:false,rev:1},o||{});
   const anPut=(w,data,id)=>setDoc(doc(as(w),'announcements',id||'a1'),data);
-  for(const [w,label] of [[AFNAN,'owner afnan'],[AMMAR,'owner ammar'],[MGR_P4,'manager mustafa'],[MGR_NOCLAIM,'manager arfat (no claims)']]){
+  for(const [w,label] of [[AFNAN,'owner afnan'],[AMMAR,'owner ammar'],[MGR_P4,'manager mustafa (HR for now)']]){
     await t('announcements: '+label+' can post a well-formed notice',async()=>{
       await reset();
       await assertSucceeds(anPut(w,AN({postedBy:w.u})));
@@ -173,7 +173,7 @@ function splice(base,snippets){
       await assertFails(getDocs(collection(as(w),'announcements')));
     });
   }
-  for(const [w,label] of [[WORKER,'worker'],[UNAPPROVED,'unapproved sign-in'],['anon','anonymous'],[QA,'QA']]){
+  for(const [w,label] of [[MGR_P3,'manager arfat'],[MGR_NOCLAIM,'manager arfat (no claims)'],[WORKER,'worker'],[OTHER,'another worker'],[UNAPPROVED,'unapproved sign-in'],['anon','anonymous'],[QA,'QA']]){
     await t('announcements: '+label+' cannot post, edit, pin or delete',async()=>{
       await reset();const o=AN();await seed('announcements/a1',o);
       await assertFails(anPut(w,AN({postedBy:w==='anon'?'x':w.u}),'a2'));
@@ -189,6 +189,15 @@ function splice(base,snippets){
       await assertFails(anPut(AFNAN,d));
     });
   }
+  await t('announcements: Mustafa (HR for now) edits, pins, expires and reposts a notice an owner posted; Arfat cannot touch it but still reads it',async()=>{
+    await reset();const o=AN();await seed('announcements/a1',o);
+    const ref=doc(as(MGR_P4),'announcements','a1');
+    await assertSucceeds(setDoc(ref,Object.assign({},o,{title:'Fire drill moved',rev:2})));
+    await assertSucceeds(setDoc(ref,Object.assign({},o,{title:'Fire drill moved',pinned:true,rev:3})));
+    await assertFails(setDoc(doc(as(MGR_P3),'announcements','a1'),Object.assign({},o,{title:'Fire drill moved',pinned:true,rev:4})));
+    await assertSucceeds(getDoc(doc(as(MGR_P3),'announcements','a1')));
+    await assertSucceeds(getDocs(collection(as(MGR_P3),'announcement_reads')));
+  });
   await t('announcements: owner edit, pin, expire and repost are allowed (rev + 1)',async()=>{
     await reset();const o=AN();await seed('announcements/a1',o);
     const ref=doc(as(AFNAN),'announcements','a1');
@@ -280,7 +289,7 @@ function splice(base,snippets){
   const by=w=>w==='anon'?{}:{createdBy:w.u};
 
   // ---- job_openings
-  const OPEN=(o)=>Object.assign({ref:'OP-001',title:'Packer',dept:'Fulfilment',desig:'Packer',reportsTo:'',location:'Karachi factory',employmentType:'Full time',workplaceType:'On site',vacancies:3,shift:'',startDate:'',closeDate:'',urgent:false,description:'Pack and label parcels.',responsibilities:['Pack'],education:'Matric',expMin:0,expMax:2,mustSkills:[],niceSkills:[],languages:['Urdu'],machines:[],physical:'',docsNeeded:['CNIC copy'],questions:[{t:'Can you join in 15 days?',type:'yn',must:false}],salaryMin:28000,salaryMax:32000,payType:'Fixed salary',overtime:false,benefits:[],probationMonths:3,sources:['Walk-in'],reviewer:'',rounds:['HR screen'],autoReject:false,status:'Open',posted:'2026-12-18',createdBy:'afnan',createdByName:'Afnan',createdAt:1000,updatedAt:1000,rev:1},o||{});
+  const OPEN=(o)=>Object.assign({ref:'OP-001',title:'Packer',dept:'Fulfilment',desig:'Packer',reportsTo:'',location:'Karachi factory',employmentType:'Full time',workplaceType:'On site',vacancies:3,shift:'',issueDate:'',closeDate:'',urgent:false,description:'Pack and label parcels.',responsibilities:['Pack'],education:'Matric',expMin:0,expMax:2,mustSkills:[],niceSkills:[],languages:['Urdu'],machines:[],physical:'',docsNeeded:['CNIC copy'],questions:[{t:'Can you join in 15 days?',type:'yn',must:false}],salaryMin:28000,salaryMax:32000,payType:'Fixed salary',overtime:false,benefits:[],probationMonths:3,sources:['Walk-in'],reviewer:'',rounds:['HR screen'],autoReject:false,status:'Open',posted:'2026-12-18',createdBy:'afnan',createdByName:'Afnan',createdAt:1000,updatedAt:1000,rev:1},o||{});
   const NEXT=(o,patch)=>Object.assign({},o,{rev:o.rev+1,updatedAt:2000},patch||{});
   for(const [w,label] of OWNERS){
     await t('openings: '+label+' can publish an opening and a draft, read them and list the collection',async()=>{
@@ -317,6 +326,7 @@ function splice(base,snippets){
     ['createdBy is somebody else',{createdBy:'ammar'}],['salary max below min',{salaryMin:50000,salaryMax:40000}],['published with no salary',{salaryMin:0,salaryMax:0}],['published with no department',{dept:''}],
     ['published with no posted date',{posted:''}],['0 vacancies',{vacancies:0}],['workplace Remote',{workplaceType:'Remote'}],['unknown location',{location:'Moon'}],['unknown pay type',{payType:'Barter'}],
     ['a grade band field',{gradeBand:'P2'}],['title empty',{title:''}],['title over 120 characters',{title:'x'.repeat(121)}],['vacancies as text',{vacancies:'3'}],['6 screening questions',{questions:[1,2,3,4,5,6]}],
+    ['closing date before the issue date',{issueDate:'2027-01-04',closeDate:'2026-12-31'}],['issue date in the wrong shape',{issueDate:'4 Jan 2027'}],
     ['9 responsibilities',{responsibilities:['1','2','3','4','5','6','7','8','9']}],['probation 4 months',{probationMonths:4}],['max experience below min',{expMin:3,expMax:1}],['unknown education',{education:'PhD'}],['posted date in the wrong shape',{posted:'18/12/2026'}]];
   for(const [name,patch] of badOpen){
     await t('openings: owner create refused when '+name,async()=>{
@@ -326,6 +336,12 @@ function splice(base,snippets){
       await assertFails(put(AFNAN,'job_openings/o1',doc));
     });
   }
+  await t('openings: closing date equal to the issue date is allowed, and a draft may leave both dates blank',async()=>{
+    await reset();
+    await assertSucceeds(put(AFNAN,'job_openings/o1',OPEN({createdBy:'afnan',issueDate:'2026-12-20',closeDate:'2026-12-20'})));
+    await assertSucceeds(put(AFNAN,'job_openings/o2',OPEN({createdBy:'afnan',ref:'OP-002',issueDate:'',closeDate:'2026-12-31'})));
+    await assertSucceeds(put(AFNAN,'job_openings/o3',OPEN({createdBy:'afnan',ref:'OP-003',issueDate:'2026-12-20',closeDate:''})));
+  });
   await t('openings: a draft needs a title only; a draft may have no salary and no department',async()=>{
     await reset();
     await assertSucceeds(put(AFNAN,'job_openings/o1',OPEN({status:'Draft',posted:'',dept:'',salaryMin:0,salaryMax:0,title:'Night Guard'})));
@@ -582,10 +598,10 @@ function splice(base,snippets){
     await assertFails(setDoc(doc(db,'user_accounts','u-emp-a'),UA({fingerprintAllowed:true})));
     await e2.cleanup();
   });
-  await t('user_accounts: owners and managers read, the person reads their own, another worker and anonymous do not',async()=>{
+  await t('user_accounts: owners and Mustafa read (Login column), the person reads their own; Arfat, another worker, an unapproved sign-in and anonymous do not',async()=>{
     await reset();await seed('user_accounts/u-emp-a',UA());
-    for(const w of [AFNAN,AMMAR,MGR_P4,WORKER])await assertSucceeds(rd(w,'user_accounts/u-emp-a'));
-    await assertFails(rd(OTHER,'user_accounts/u-emp-a'));
+    for(const w of [AFNAN,AMMAR,MGR_P4,WORKER,QA])await assertSucceeds(rd(w,'user_accounts/u-emp-a'));
+    for(const w of [MGR_P3,MGR_NOCLAIM,OTHER])await assertFails(rd(w,'user_accounts/u-emp-a'));
     await assertFails(rd(UNAPPROVED,'user_accounts/u-emp-a'));
     await assertFails(rd('anon','user_accounts/u-emp-a'));
   });
@@ -594,6 +610,9 @@ function splice(base,snippets){
     await assertSucceeds(put(AFNAN,'user_accounts/u-emp-a',UA({fingerprintAllowed:true})));
     await assertSucceeds(put(AMMAR,'user_accounts/u-emp-a',UA({fingerprintAllowed:false})));
     await assertFails(put(MGR_P4,'user_accounts/u-emp-a',UA({fingerprintAllowed:true})));
+    await assertFails(put(MGR_P3,'user_accounts/u-emp-a',UA({fingerprintAllowed:true})));
+    await assertFails(put(MGR_NOCLAIM,'user_accounts/u-emp-a',UA({fingerprintAllowed:true})));
+    await assertFails(put('anon','user_accounts/u-emp-a',UA({fingerprintAllowed:true})));
     await assertFails(put(WORKER,'user_accounts/u-emp-a',UA({fingerprintAllowed:true})));
     await assertFails(put(OTHER,'user_accounts/u-emp-a',UA({fingerprintAllowed:true})));
     await assertFails(put(AFNAN,'user_accounts/u-emp-a',UA({fingerprintAllowed:'yes'})));
