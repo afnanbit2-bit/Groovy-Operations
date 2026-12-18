@@ -788,3 +788,7 @@ self-read needs the auth email denormalised onto each payslip doc first
 (no `employeeId` → `session.email` link exists yet to check against).
 Employee-record writes and payroll processing are already owner/manager
 gated; this is the one remaining read-scope hole.
+
+## Standing rule: pasting and publishing the rules (moved from CLAUDE.md)
+
+- When asked for "the rules", paste the COMPLETE current `firestore.rules` (read the file fresh, never from memory); publish from the repo file, not a local copy. A change to `firestore.rules` needs a Console republish.

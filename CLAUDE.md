@@ -1,17 +1,13 @@
 # Groovy Operations — Claude session notes
 
-Multi-file SPA, deployed to Netlify on every push to `main`.
-Two contributors: Afnan (HRM/operations side, with Claude) and Ammar Shah
-(printing/embellishments side, also with Claude on a separate session).
+Vanilla-JS multi-file SPA, deployed to Netlify on every push to `main`. Contributors: Afnan (HRM/operations) and Ammar Shah (printing/embellishments), each with their own Claude session. Stack and architecture: see docs/claude/architecture.md.
 
 ## Standing rule — delegate the work (Afnan, 28 Sept 2026)
 
 1. **Never do the work yourself.**
 2. **Always hand it over to a sub agent.**
 
-The main session plans, briefs, reviews what comes back and reports to
-Afnan; the reading, writing, testing and fixing is done by sub agents
-(the Agent tool), each given a complete, standalone brief.
+The main session plans, briefs, reviews and reports to Afnan; reading, writing, testing and fixing is done by sub agents (the Agent tool), each given a complete, standalone brief.
 
 ## Session memory rules
 
@@ -38,8 +34,7 @@ When compacting, preserve in this order:
 5. Constraints and user preferences stated in this session
 Drop: raw tool output, file dumps, abandoned approaches, exploration dead ends, and repeated discussion.
 
-
-## Ground rule — verify, never guess (short; full text and sandbox limits in docs/claude/verify-and-sandbox.md)
+## Ground rule — verify, never guess (full text: docs/claude/verify-and-sandbox.md)
 
 Every factual claim must trace to a tool result, a file, or a command run in this session. Otherwise label it "hypothesis, unverified".
 1. Never hand over a URL, ID, path or config value you constructed; read it from a tool result.
@@ -54,47 +49,19 @@ A silently skipped Netlify deploy looks exactly like a stale cache; the deploy l
 - No data loss: never rewrite, migrate or delete existing production data (old POs, passes, payslips, etc.). Legacy documents (e.g. POs without `flow`) keep their old behaviour; golden tests guard this.
 - No dead code: when a feature is replaced, delete the old code, its tests, script tag and precache entry (grep for remaining references first).
 
-## Architecture in brief
-
-Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Firebase ES-module bootstrap; everything in `/js/*.js` is a plain global classic script in ONE shared lexical scope (so every top-level name must be prefixed per module; load order is fixed in `index.html`). Firebase Auth + Firestore (+ RTDB for attendance only), Cloudinary images, jsPDF/SheetJS/JsBarcode vendored in `/assets/vendor`, Netlify hosting and functions, PWA via `manifest.json` + `sw.js`. Credentials never in client code. Tests are plain node suites: `node tests/run.js [name]`.
-
 ## Operational musts
 
 - Bump `CACHE_VERSION` in `sw.js` on every change to a served file. On merge, read it on BOTH sides (a clean merge can hide identical numbers with different bytes), bump past both, and fetch `origin/main` again before pushing.
 - New `/js/*.js` file = a `<script src>` in `index.html` + an entry in `PRECACHE_URLS` in `sw.js` + a version bump.
 - Classic scripts share one lexical scope: prefix all globals per module; never name a `window.X=` handler after a top-level function.
-- Firestore rules: when asked for "the rules", paste the COMPLETE current `firestore.rules` (read the file fresh, never from memory); publish from the repo file, not a local copy. A change to `firestore.rules` needs a Console republish.
-- The Stop hook complains about untracked `.claude/worktrees`; leave that directory alone.
+- Firestore rules, "paste the complete file" and Console republish: see docs/claude/rules-and-credentials.md. Leave `.claude/worktrees` alone (Stop hook note: docs/claude/testing-and-ci.md).
 - Never create a pull request unless asked.
 - End commit messages with the attribution trailers given in the session system-reminder; do not add a model identifier elsewhere.
 - Never use a bare `git stash` (shared worktrees); commit or use a named branch instead.
 
-## Index: topic -> file (plain paths, read only when working on that area)
+## Index: topic -> file (all under docs/claude/, read only when working on that area)
 
-| Topic | File | Read this when working on |
-|---|---|---|
-| Verify rule + sandbox limits | docs/claude/verify-and-sandbox.md | what a session can/cannot check (hosts, sign-in, Cloudinary) |
-| File architecture, stack, domain map, permission helpers | docs/claude/architecture.md | adding files, nav, permission gates, shared touchpoints |
-| PWA, caching, vendored libraries | docs/claude/pwa-and-vendored.md | sw.js, icons, offline, vendored libs |
-| Print engine / PDFs | docs/claude/print-engine.md | any PDF or print variant, fonts, Urdu |
-| Mood Boards / Creative Hub / Notes | docs/claude/mood-boards.md | js/boards.js, js/notes.js |
-| Store Accounts + warehouse sales | docs/claude/store-accounts.md | js/store-accounts.js, js/warehouse-sales.js |
-| Master Accounts (M1, M2) | docs/claude/master-accounts.md | js/ma-core.js, js/master-accounts.js, ma_* rules |
-| Project Denim + PostEx freshness | docs/claude/project-denim.md | js/project-denim.js, PostEx sync/reconcile |
-| Marketing | docs/claude/marketing.md | js/marketing.js, creators, Paid PR, IG |
-| The Board | docs/claude/the-board.md | js/theboard.js |
-| Embellishments, fabric engine, cutting | docs/claude/embellishments-fabric.md | fabric issue, cutting integrity, number burn, embroidery codes |
-| Production Ops | docs/claude/production-ops.md | js/ph-*.js modules, marks, instructions, Urdu-first |
-| PO flow redesign (flow:2), PO print | docs/claude/po-flow.md | PO creation, data entry, make-live, PO printing |
-| QC Department | docs/claude/qc-department.md | QC phases/M0-M1 |
-| Pattern Hub | docs/claude/pattern-hub.md | js/patterns.js |
-| Profiles, type scale, dark mode | docs/claude/ui-profiles-theme.md | profile page, themes, font sizes |
-| Inventory Intelligence + restock | docs/claude/inventory-intel.md | js/shopify.js |
-| Payroll (cycles, phases A-E), shift timings | docs/claude/payroll.md | js/hrm.js, payroll-*.js, piece pay, purchases |
-| Gate Pass (all phases) | docs/claude/gate-pass.md | js/gatepass.js, gp-*.js |
-| Warehouse returns, courier settings, WhatsApp share | docs/claude/warehouse-fulfilment.md | js/warehouse-returns.js, js/fulfillment.js |
-| Login, fingerprint lock, phone sweep | docs/claude/login-and-phone.md | js/auth.js login, passkeys, phone UI |
-| QA account / debug access | docs/claude/qa-access.md | claude@groovy.op, QA rules |
-| Credentials, RTDB rules, Firestore rules publish history | docs/claude/rules-and-credentials.md | publishing rules, secrets, password reset |
-| Monitor page, Diagnostics | docs/claude/monitor-and-diagnostics.md | js/activity.js, js/diagnostics.js |
-| Tests, CI, branch workflow, running locally | docs/claude/testing-and-ci.md | writing/running tests, smoke suites |
+- Platform: verify-and-sandbox.md (what a session can/cannot check); architecture.md (files, stack, domain map, permission helpers, nav, shared touchpoints); pwa-and-vendored.md (sw.js, icons, offline, vendored libs); testing-and-ci.md (tests, smoke suites, CI, branch workflow, Stop hook); rules-and-credentials.md (publishing rules, secrets, RTDB, Firestore publish history, password reset); qa-access.md (claude@groovy.op, QA rules); monitor-and-diagnostics.md (js/activity.js, js/diagnostics.js); login-and-phone.md (js/auth.js, fingerprint lock, passkeys, phone UI); ui-profiles-theme.md (profile page, type scale, dark mode)
+- Print and production: print-engine.md (any PDF or print variant, fonts, Urdu); po-flow.md (flow:2, PO creation, data entry, make-live, PO print); production-ops.md (js/ph-*.js, marks, instructions, Urdu-first); embellishments-fabric.md (fabric issue, cutting integrity, number burn, embroidery codes); qc-department.md (QC M0-M1); pattern-hub.md (js/patterns.js)
+- Accounts and HR: master-accounts.md (js/ma-core.js, js/master-accounts.js, ma_* rules); store-accounts.md (js/store-accounts.js, js/warehouse-sales.js); payroll.md (js/hrm.js, payroll-*.js, phases A-E, shift timings, piece pay, purchases); gate-pass.md (js/gatepass.js, gp-*.js)
+- Commerce and creative: project-denim.md (js/project-denim.js, PostEx); inventory-intel.md (js/shopify.js, restock); warehouse-fulfilment.md (js/warehouse-returns.js, js/fulfillment.js, courier, WhatsApp share); marketing.md (js/marketing.js, creators, Paid PR, IG); the-board.md (js/theboard.js); mood-boards.md (js/boards.js, js/notes.js)
