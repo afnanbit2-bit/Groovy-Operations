@@ -151,7 +151,7 @@ export const useExitsStore = defineStore('exits', () => {
     ctx.leaveAvailable = 0
     if (ctx.policy.leaveEncash) {
       try {
-        const lv = await store.value.listRaw<Record<string, any>>('Leave Application', { employeeId: prev.employeeId }, { fresh: true })
+        const lv = await store.value.listRaw<Record<string, any>>('Leave Application', { employee: prev.employeeId }, { fresh: true })
         ctx.leaveAvailable = exitLeaveAvailable(emps.policy, lv, prev.employeeId, prev.lastWorkingDay)
       } catch {
         return fail('Could not read the leave records, so unused leave cannot be worked out. Nothing was changed. Try again when the connection is back.')

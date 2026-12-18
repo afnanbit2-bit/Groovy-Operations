@@ -1,7 +1,9 @@
 <script setup lang="ts">
-// One payslip for payroll staff: how the pay was worked out (the stored figures), then Approve, Unapprove and Mark paid. Display of money is the stored slip; the three actions are
-// stores/payrollWriter.ts (ports of the main app's writers) and run only with VITE_PAYROLL_WRITE. Editing, recalculating and piece approval stay in GRVY Ops (DECISIONS.md P7-3).
+// One payslip for payroll staff: how the pay was worked out (the stored figures), the draft bar (Save draft, Recalculate, Approve; components/DraftBar.vue), then Unapprove and Mark paid.
+// Display of money is the stored slip; the actions are stores/payrollWriter.ts (ports of the main app's writers) and run only with VITE_PAYROLL_WRITE. Piece and overtime payslips are
+// still made and approved in GRVY Ops (the writer says so when asked).
 import WriteOff from '@/components/WriteOff.vue'
+import DraftBar from '@/components/DraftBar.vue'
 import { computed, ref } from 'vue'
 import Dialog from './Dialog.vue'
 import { usePayrollStore } from '@/stores/payroll'
@@ -103,13 +105,12 @@ function startPay() {
         <div class="kf"><label for="pf-by">Handed over by</label><input id="pf-by" v-model="form.by" class="inp kin" type="text" maxlength="60" placeholder="Name" /></div>
         <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
       </div>
-      <WriteOff v-if="ps.canView && off && (state === 'draft' || state === 'approved')" :text="SWITCH_OFF_TEXT" testid="switch-off" />
-      <p v-else-if="ps.canView && state === 'draft'" class="muted" style="margin: 0; font-size: 12.5px">Editing and recalculating a draft is done in GRVY Ops, HRM, Payroll.</p>
+      <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="slipId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" @approve="approve" />
+      <WriteOff v-if="ps.canView && off && state === 'approved'" :text="SWITCH_OFF_TEXT" testid="switch-off" />
     </div>
     <template #footer>
       <template v-if="ps.canView">
-        <template v-if="state === 'draft'"><button class="btn pri" type="button" data-act="approve" :disabled="ps.busy || off" @click="approve">Approve</button></template>
-        <template v-else-if="state === 'approved'">
+        <template v-if="state === 'approved'">
           <button class="btn" type="button" data-act="unapprove" :disabled="ps.busy || off" @click="unapprove">Unapprove</button>
           <button class="btn pri" type="button" data-act="markpaid" :disabled="ps.busy || off || paying" @click="startPay">Mark paid</button>
         </template>

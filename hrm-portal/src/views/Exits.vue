@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // Exits (Phase 6, behind the Policy switch `exitActive`): cases In progress / Closed / Void, Start an exit, and the Settlement policy (gratuity table, owners only).
 // Afnan, Ammar and Mustafa change an exit (the rules say the same). Everything the checks say comes from the main app's own builders (logic/exits.ts, parity-tested).
-// The settlement is prepared and approved in GRVY Ops until Phase 7; an approved one is shown here read only, and Close needs it. Writes run only with VITE_EXITS_WRITE.
+// The settlement is prepared, approved and printed in the Settlement panel (components/ExitSettlement.vue); an older one approved in GRVY Ops is shown as one line, and Close needs it. Writes run only with VITE_EXITS_WRITE.
 import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
+import ExitSettlement from '@/components/ExitSettlement.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
 import PAvatar from '@/components/PAvatar.vue'
@@ -43,6 +44,8 @@ const dt = (d?: string) => (d ? fmtDate(d) : '-')
 const PILL: Record<string, string> = { draft: 'gray', notice: 'amber', clearance: 'blue', settled: 'green', closed: 'gray', void: 'red' }
 const next = (r: ExitRow) => ((X.HEXIT_NEXT as Record<string, string[]>)[r.status] || [])
 const doneCount = (r: ExitRow) => (r.checklist || []).filter((c) => c.done).length
+/** the new panel: while in clearance, and for any saved settlement in the new shape (legacy approved ones keep the one-line view) */
+const showPanel = (r: ExitRow) => r.status === 'clearance' || typeof (r.settlement?.figures as any)?.pendingSalary === 'number'
 const settle = (r: ExitRow) => r.settlement?.state || 'not prepared'
 const typeOpts = X.HEXIT_TYPES.map((t: string) => [t, X.hexitTypeLabel(t)] as const)
 
@@ -115,7 +118,8 @@ async function saveGrat() {
             <p style="margin: 0">{{ r.reason }}</p>
             <p v-if="r.noticeNote" class="muted" style="margin: 0; font-size: 12.5px">Notice note: {{ r.noticeNote }}</p>
             <p v-if="r.voidReason" class="muted" style="margin: 0; font-size: 12.5px">Void: {{ r.voidReason }}</p>
-            <div v-if="r.settlement?.state === 'approved' && r.settlement.figures" class="sc-panel" data-testid="settlement">
+            <ExitSettlement v-if="showPanel(r)" :row="r" />
+            <div v-else-if="r.settlement?.state === 'approved' && r.settlement.figures" class="sc-panel" data-testid="settlement">
               <div class="r"><span>Settlement (approved in GRVY Ops)</span><span>{{ pkr(Number((r.settlement.figures as any).net ?? (r.settlement.figures as any).netPayable ?? 0)) }}</span></div>
             </div>
             <div v-if="r.status === 'notice' || r.status === 'clearance'" data-testid="checklist">
