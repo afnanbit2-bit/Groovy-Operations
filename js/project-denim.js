@@ -1689,7 +1689,7 @@ const PD_STMT_META={
   polybag:{label:'Courier polybag, per ORDER',unit:'Rs',note:'p3: 22 per order, split across the Babar units in that order (the p5 examples leave it out).'},
   taxCod:{label:'Government tax, cash on delivery',unit:'%',note:'p2: 4% of the realised price.'},
   taxOnline:{label:'Government tax, online prepaid',unit:'%',note:'p3: 6% (3% bank, 2% SST, 1% WHT).'},
-  babarPct:{label:'Babar share of the Net Pool',unit:'%',note:'p2: 40% of the Net Pool.'}
+  babarPct:{label:'Babar revenue share',unit:'%',note:'p2: 40% of the Net Pool.'}
 };
 // Every flag: sev 'warn' (an ambiguity the owner should look at) or 'note' (always true of a row, said once).
 const PD_STMT_FLAGS={

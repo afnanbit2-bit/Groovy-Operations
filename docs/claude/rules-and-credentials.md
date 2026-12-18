@@ -806,3 +806,7 @@ cannot prove "own" by username (hypothesis, unverified).
 
 ## Denim v2 Phase 7 rules (Dec 2026) - NEEDS CONSOLE REPUBLISH
 New blocks `project_denim_threads` (+ `messages`) and `project_denim_chat`, with helpers `pdchMsgOk` / `pdchParentOk`, placed before the Shopify Inventory Intelligence section. Append-only; author forced via `phBy`, role derived from the email, `at` via `pdrAtOk`, hide events owners only. Not yet published: until the owner republishes from the repo file, the chat/comment buttons show "needs the Firestore rules update".
+
+## Project Denim v2 Phase 6 rules (18 Dec 2026, branch `denim-v2-phase6`): NOT published until the owner does it
+
+`signedIn()` is now `request.auth != null && !isQa() && !isDenimExternal()` (the three partner emails: babar, denim_accounts, denim_restock @groovy.op). New helpers `isDenimExternal()`, real `isDenimPartner()` (babar), `isDenimAccounts()`, `isDenimRestock()`, `isDenimReader()`, `isDenimStockReader()`. New blocks `project_denim_ledger` and `project_denim_stock` (read only, server-written). `project_denim_names` has no match block on purpose (denied to everyone; admin SDK only). Payments create: owner or accounts. `user_profiles` read excludes externals. `database.rules.json` attendance `.read` excludes the same emails: republish it separately in the RTDB Console. Publish rules first, then create the logins. Emulator: `tests/rules-emulator-denim.js` 179 passed, 0 failed.

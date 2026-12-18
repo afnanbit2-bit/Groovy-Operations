@@ -454,3 +454,10 @@
 - Decisions: `at` ms + pdrAtOk (no serverTimestamp in bootstrap); count badges from one threads read; chat listener only while sheet open; role stub pdv2chRole until Phase 6.
 - Gotcha: fake test DOM has no element.querySelector (badge em kept as b._pdv2chEm); overview/restock read-count tests need the fab to load counts too.
 - Owner: republish firestore.rules. Next: replace pdv2chRole by pdv2rl* after Phase 6 (partner role 'partner' already derived in rules).
+
+## Project Denim v2 Phase 6 (branch denim-v2-phase6)
+- Goal: partner roles (babar/accounts/restock), partner-safe rules, server projection, customer-name capture.
+- Decisions: one role table (js/pdv2-roles.js) mirrored in rules; signedIn() excludes externals; projection docs hold no Groovy share; function dry unless DENIM_LEDGER_WRITE=1.
+- Files: js/pdv2-roles.js, js/pdv2-partner.js, netlify/lib/denim-ledger-core.js, netlify/functions/denim-ledger-*.js, firestore.rules, database.rules.json, auth.js, shared.js, project-denim.js + pdv2-* modules, tests/denim-ledger-core, project-denim-roles, rules-emulator-denim.
+- Gotchas: rules + RTDB rules need Console republish BEFORE logins; names only for orders after flag on; share derivable by subtraction.
+- Next: human checklist in docs/claude/project-denim.md (Phase 6).

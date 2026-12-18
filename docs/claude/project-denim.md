@@ -207,3 +207,24 @@ New files `js/pdv2-ledger.js` (globals `pdv2lg*`) and `js/pdv2-costs.js` (`pdv2c
 - Roles: `pdv2chRole()` is a stub (afnan/ammar owner, mustafa accounts, else none) until Phase 6's role module; the rules derive the stored role from the email (`owner`/`partner`/`accounts`) and hide is owners only. Rules read/create = `isDenimReader()` (restock role not in it).
 - UI: iOS sheet + bubbles, Asia/Karachi tabular times, textContent only (tests forbid innerHTML), live region announces new chat messages, focus trap from `pdv2SheetOpen`, calm "needs the Firestore rules update" on permission-denied.
 - Tests: `tests/project-denim-chat.test.js`; emulator cases `THREAD ...` / `CHAT ...` in `tests/rules-emulator-denim.js`. Owner step: republish `firestore.rules` (not published by this phase).
+
+## Phase 6: security, partner roles, customer-name capture (18 Dec 2026, branch `denim-v2-phase6`)
+
+**Roles (`js/pdv2-roles.js`, globals `pdv2rl*`).** One table `PDV2RL_TABLE` (email -> role), mirrored in `firestore.rules` (`isDenimExternal()` and the helpers) and `database.rules.json`; `tests/project-denim-roles.test.js` fails if they drift. Roles: owner (afnan, ammar), manager (mustafa), babar, accounts, restock. Tabs and capabilities are in `PDV2RL_TABS` / `PDV2RL_CAN`; every per-phase stub (`pdv2rsCanSee`, `pdv2lgIsPartner`, `_PD_USERS`) is gone. Babar: sees all tabs, writes only cost decisions and comments; Accounts: overview, parcels, payments, statement, ledger, costs, can add payments; Restock: Restock tab only. `pdv2rlAudience()` is `'owner'` if the role has `groovyShare`, else `'babar'` (export/print builders).
+
+**Babar never sees Groovy's share.** Hidden on Statement (Net Pool tile, shortfall, reconciliation, settings, negative-pool/subsidy flags), Costs label ("Babar revenue share"), exports and print. Parcels for Babar: CN, units, customer name, total only (`pdv2pcReducedRow`). Residual risk: the share is derivable by subtraction from the inputs Babar sees plus `babarPct` (hypothesis, unverified that he would).
+
+**Projection (server-written).** `netlify/lib/denim-ledger-core.js` is a port of the client parcel builder. It writes `project_denim_ledger/{CN or o<orderId>}` (parcel rows plus `customerName`, whitelist `LEDGER_FIELDS`, no share), `project_denim_stock/main` (variants, stock, aggregated sold events). Partners read only those two plus products (restock), returns, settings, payments, costs. Functions: `denim-ledger-sync-background` (scheduled `50 */6 * * *`), `denim-ledger-sync-now-background` (owner ID-token), `denim-ledger-redact` (owner only, POST `{idToken, orderId|cn}`). All dry unless `DENIM_LEDGER_WRITE=1`; return quietly with no `FIREBASE_SERVICE_ACCOUNT`; additive writes, report counts only in `shopify_sync_meta/denim_ledger`. Partner pages read the projection through `js/pdv2-partner.js`, not the 4,400-read loader.
+
+**Customer names.** `shopify-order-sync` writes server-only `project_denim_names/{orderId}` (no rules match block: denied to every client) when the flag is on; the sync joins it into the ledger doc. Only orders synced after the flag is on have names; history has none. Whether Shopify's payload includes names depends on the app's protected-customer-data scope (unverified). Redaction writes a `{redacted:true}` tombstone and blanks the ledger name.
+
+**Rules.** `signedIn()` now excludes QA and the three external emails; `user_profiles` read, RTDB `attendance` read, payslips etc. are therefore closed to them. Payments create: owner or accounts; void: owner only.
+
+**Human checklist, in order**
+1. Republish `firestore.rules` from the repo file (Console, Firestore, Rules) BEFORE creating any login.
+2. Republish `database.rules.json` (Console, Realtime Database, Rules).
+3. Emails: placeholders are `babar@groovy.op`, `denim_accounts@groovy.op`, `denim_restock@groovy.op`. If real ones differ, change them in one commit in `js/pdv2-roles.js`, `js/auth.js` USER_DEFS, `firestore.rules`, `database.rules.json`, then `node scripts/gen-userdefs.mjs`.
+4. Netlify env: `DENIM_LEDGER_WRITE=1` (`FIREBASE_SERVICE_ACCOUNT` must already exist); deploy.
+5. Run the sync once: POST `{idToken}` (owner) to `/.netlify/functions/denim-ledger-sync-now-background`; read `shopify_sync_meta/denim_ledger`; compare about 10 CNs with PostEx/Shopify.
+6. In Firebase Console create the three Auth users (passwords set there, never in code).
+7. Verify: `tests/rules-emulator-denim.js` (emulator), then sign in as each login and check its tabs.

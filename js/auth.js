@@ -469,20 +469,22 @@ async function startApp(){
   // The cost of not awaiting is that a chosen display name lands a moment
   // after the first paint. That is a flicker. The alternative was a blank
   // app. Nothing on the critical path may wait on the network.
-  if(typeof profileBootstrap==='function'){try{profileBootstrap();}catch(_){}}
+  // A Project Denim external login reads nothing but its own Denim documents (the rules refuse the staff directory, the notification and marketing collections): none of the three below runs for it.
+  const denimExt=session.role===DENIM_PARTNER_ROLE;
+  if(!denimExt&&typeof profileBootstrap==='function'){try{profileBootstrap();}catch(_){}}
   // Marketing reminders + the lead's bell. Same rule: never awaited.
-  if(typeof mktBootstrap==='function'){try{mktBootstrap();}catch(_){}}
+  if(!denimExt&&typeof mktBootstrap==='function'){try{mktBootstrap();}catch(_){}}
   // Inject the notification bell for everyone (HRM notifs are routed by user/role).
-  if(typeof _ensureNotifBell==='function')_ensureNotifBell();
+  if(!denimExt&&typeof _ensureNotifBell==='function')_ensureNotifBell();
   // Show the bug-report FAB for every signed-in user -- except the QA
   // harness, which the rules refuse bug_reports: a button that can only
   // fail is not one to hand it.
   const qa=isQaSession();
   if(qa&&typeof _gvInstallQaWriteGuard==='function')_gvInstallQaWriteGuard();   // before anything below can write
   const bugFab=document.getElementById('bug-report-fab');
-  if(bugFab)bugFab.style.display=(qa||session.role===DENIM_PARTNER_ROLE)?'none':'flex';
+  if(bugFab)bugFab.style.display=(qa||denimExt)?'none':'flex';
   // Background-load bug reports so the dashboard widget can populate
-  if(!qa&&session.role!==DENIM_PARTNER_ROLE&&typeof loadBugReports==='function'&&!bugsLoaded)loadBugReports().catch(()=>{});
+  if(!qa&&!denimExt&&typeof loadBugReports==='function'&&!bugsLoaded)loadBugReports().catch(()=>{});
   if(session.role==='owner'){loadStoreNotifications();}
   buildNav();
   if(auth.currentUser){try{await auth.currentUser.getIdToken();}catch(_){}}
