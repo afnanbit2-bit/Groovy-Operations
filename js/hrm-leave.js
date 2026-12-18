@@ -398,7 +398,7 @@ async function hleaveDecide(id,action,note,opts){
    js/hrm.js calls these behind `typeof`. Only APPROVED requests count; a pending, rejected or cancelled one changes nothing anywhere.
    The meaning on a day, for a person with approved leave on it:
      no punch, PAID leave     not absent (nothing is deducted); a half day leaves 0.5 absent
-     no punch, UNPAID leave   absent, exactly as before (the existing absence path deducts it); listed as unpaid leave
+     no punch, UNPAID leave   absent, as before (the existing absence path deducts it); a half day is half an absence (18 Dec 2026); listed as unpaid leave
      punched                  present as before; nothing is judged late / early / overtime on that day (the person was on leave); listed as "worked on leave"
      a correction marked the day unpaid   the correction wins (it is the more specific, hand-made decision) and the leave is not credited
    Sundays and holidays never reach here (the counted dates exclude them, and attendance already excuses them). Leave is only read while leaveActive is ON and
@@ -475,7 +475,7 @@ function hleaveChipHTML(why,label){
 }
 function hleaveEntryWords(en){
   if(!en)return'';
-  return hleaveTypeLabel(en.type)+(en.half?' (half day)':'')+(en.paid?'':', not paid: deducted like an absence');
+  return hleaveTypeLabel(en.type)+(en.half?' (half day)':'')+(en.paid?'':(en.half?', not paid: half a day deducted':', not paid: deducted like an absence'));
 }
 
 /* ───────────── phase 3: the calendar and the worker's own view ─────────────

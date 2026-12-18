@@ -433,7 +433,11 @@ module.exports=async function(){
     s.ok('UNPAID leave stays an absence: absent 1 (exactly the baseline), listed as unpaid, leaveUnpaid 1',ur.absent===1&&ur.leaveUnpaid===1&&ur.leavePaid===undefined&&ur.leaveDays[0].paid===false);
     s.ok('PAYROLL: unpaid leave is deducted ONCE at the daily rate: identical to the baseline absence (1000), not 2000 and not 0',pu.absentDeduction===p0.absentDeduction&&pu.absentDeduction===1000&&pu.netPayable===p0.netPayable);
     const uh=A({leaveRequests:[LV('luh','e1',D8,{type:'unpaid',halfDay:true,days:0.5})]});
-    s.ok('an unpaid HALF day with no punch is still a whole absent day (the other half was not worked either)',(await R(uh)).byEmp.e1.absent===1);
+    // 18 Dec 2026 (Ammar): an unpaid HALF day docks HALF a day (it used to dock a whole one). A full unpaid day above is unchanged.
+    const uhr=(await R(uh)).byEmp.e1,puh=await pay(uh,'e1');
+    s.ok('an unpaid HALF day with no punch is half an absent day (changed 18 Dec 2026, was a whole day): absent 0.5, leaveUnpaid 0.5, listed as unpaid half',uhr.absent===0.5&&uhr.leaveUnpaid===0.5&&uhr.leaveDays[0].paid===false&&uhr.leaveDays[0].half===true,J(uhr));
+    s.ok('PAYROLL: an unpaid half day deducts exactly half a daily rate (500), a whole unpaid day still 1000',p0.absentDeduction-puh.absentDeduction===500&&pu.absentDeduction===1000,J([p0.absentDeduction,puh.absentDeduction,pu.absentDeduction]));
+    s.ok('the entry words say half a day is deducted; a whole unpaid day still says deducted like an absence',/half a day deducted/.test(up.F.hleaveEntryWords({type:'unpaid',paid:false,half:true}))&&/deducted like an absence/.test(up.F.hleaveEntryWords({type:'unpaid',paid:false,half:false})));
     // a correction that marks the day unpaid wins over paid leave
     const cu=A({leaveRequests:[LV('lc','e1',D8)],corr:true,corrections:[{employeeId:'e1',employeeName:'Employee A',date:'2026-12-08',type:'day_unpaid',ops:[],dayStatus:'unpaid',reason:'Marked unpaid by hand for this test',status:'active',by:'afnan',byName:'A',at:1,edits:[]}]});
     const cr=(await R(cu)).byEmp.e1,pc=await pay(cu,'e1');

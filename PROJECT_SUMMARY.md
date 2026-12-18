@@ -484,7 +484,7 @@ Nothing here was run by me. Do each step, check it, then go on.
 - No real past payroll run was compared; no live Firebase or Netlify run of anything.
 - Payroll cannot save or recalculate a draft, handle piece-rate or overtime periods, settle an exit or print a PDF; those stay in GRVY Ops (P7-3).
 - `pcoreComputeSlip` is only called by tests (groundwork).
-- Rule versus code differences (W): shift-template gating of early leave and missing punch-outs, overtime off by default, `otCountFrom` (decided minute 31; staged step M-OT1, screens warn until it is stored), the cap that pays nothing.
+- Rule versus code differences (W): shift-template gating of early leave and missing punch-outs, overtime off by default, `otCountFrom` (decided minute 31; staged step M-OT1, screens warn until it is stored). The cap that paid nothing is FIXED (section H below, DECISIONS.md AA-1).
 - Payslip read is open to all signed-in users in the existing rules.
 - The "Advances and loans outstanding" report is still a stub.
 - Chunk size warning in the build.
@@ -503,3 +503,11 @@ Decided: Mustafa approves and marks paid (no code change); overtime counts from 
 Tests (Node 20.20.2): Vitest 2,864 passed in 43 files (2,850 baseline plus 14 new in `tests/ammar18dec.test.ts`), `vue-tsc` clean, `npm run build` ok, rules emulator 272 passed, 0 failed (266 baseline plus 6), Playwright on the built portal (`vite preview`, `?devrole=`): Employees, Overtime, Shift Timings, Announcements, Openings x owner, manager, worker x 1280 and 360 x light and dark = 60 combinations, 0 console errors, 0 page errors, 0 failed requests, 0 horizontal overflow; `tests/hrm-portal-wiring` 44, `invariants` 806, `netlify-node20` 52.
 Not verified: the live `hrm_policies/main` (so whether `otCountFrom` is stored is unknown), the live Console rules, a real phone, and the simulated Arfat in Playwright (Arfat is covered in Vitest and the emulator; the dev simulation's manager is Mustafa).
 
+## H. Payroll rule changes (Ammar, 18 Dec 2026; DECISIONS.md section AA) - AFNAN: HRM CODE CHANGED, PLEASE REVIEW
+Unlike sections A to G, this changes the original engine (`js/hrm-shifts.js`, `js/hrm.js`, `js/hrm-leave.js`, `js/payslip-screen.js`) AND the portal port (`hrm-portal/src/logic`), identically. `sw.js` CACHE_VERSION bumped. No stored data migrated; saved slips do not change.
+1. **3-hour daily overtime cap enforced** (was stored but never applied): a day never counts, and an approval never pays, more than `otDailyCapMinutes`.
+2. **Sundays exempt from "late"** (a Sunday arrival after start + 30 is no longer late). Sunday work still counts as overtime as before.
+3. **Overtime hourly rate unchanged** (basic / 26 / paid hours).
+4. **Unpaid half-day leave docks half a day** (was a whole day). Full unpaid days unchanged.
+Tests: the three former rule-vs-code items now match on the 500-person dummy test (portal vs original JS still 0 mismatches over all values compared); the November real-run comparison is unchanged (17 of 17 slips reproduce, 0 engine mismatches). Nothing here needs a Netlify variable or a rules publish. No production data was written.
+Rule-vs-code list now: only the W items other than the cap remain open.

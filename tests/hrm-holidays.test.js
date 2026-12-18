@@ -34,7 +34,8 @@ const POLICY={workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'
 const HOLS=[{date:'2026-12-08',name:'Test Day'},{date:'2026-12-06',name:'Sunday Test Day'}];   // a Tuesday and a Sunday
 const ON=Object.assign({},POLICY,{shiftTemplatesActive:true});
 const HON=Object.assign({},ON,{holidays:HOLS});
-const OT=Object.assign({},HON,{overtimeActive:true,overtimeFrom:'2026-12-01'});
+// 18 Dec 2026: the daily cap is now enforced, so this suite (about WHICH days count) sets it out of the way (720); the cap has its own tests in hrm-overtime.test.js
+const OT=Object.assign({},HON,{overtimeActive:true,overtimeFrom:'2026-12-01',otDailyCapMinutes:720});
 const EMP=(id,name,extra)=>Object.assign({_id:id,id,name,username:id,designation:'Tester',department:'Cutting',paygrade:'P1',basicSalary:26000,
   status:'active',k40UserId:'',payCycle:'fortnightly',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,joinDate:'2025-01-01'},extra||{});
 const PERIOD={cycle:'fortnightly',periodStart:'2026-12-01',periodEnd:'2026-12-15',month:'2026-12',label:'1–15 Dec 2026'};

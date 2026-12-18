@@ -204,7 +204,7 @@ export function computeRange(inp: RangeInput): RangeResult {
             if (lv.half) b.absent += 0.5
           } else {
             b.leaveUnpaid = (b.leaveUnpaid || 0) + (lv.half ? 0.5 : 1)
-            b.absent++
+            b.absent += lv.half ? 0.5 : 1
           }
         } else b.absent++
       }

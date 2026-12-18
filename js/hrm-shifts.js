@@ -106,7 +106,7 @@ function _hshiftNormTpl(raw,def,invalid,key){
 /* ───────────── Phase 3: overtime policy (normalised with a per-key fallback, like everything else here) ─────────────
    overtimeActive (default false) with overtimeFrom (a day; BLANK = overtime is not in force: nothing is switched on without a date),
    otThresholdMinutes 30 (the last punch-out must be MORE than this after the shift end), otRoundMinutes 15 (counted minutes are rounded
-   DOWN to this block), otDailyCapMinutes 180 (kept as a setting; since 16 Dec 2026 NO overtime counts without approval, so it no longer pays anything by itself), otMultiplier 1 (a setting, never a
+   DOWN to this block), otDailyCapMinutes 180 (ENFORCED since 18 Dec 2026: a day never counts, and an approval never pays, more than the cap; since 16 Dec 2026 NO overtime counts without approval), otMultiplier 1 (a setting, never a
    constant: the legal rate is not verified), otMinGrade 'P3' (no overtime at or above this grade), otCountFrom 'shiftEnd' | 'afterThreshold',
    lunchMinutes 60 (unpaid-for-the-rate lunch used when the person has no department template), managerialExemptFromDeductions false. */
 const HSHIFT_OT_DEFAULTS={active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P3',countFrom:'shiftEnd',lunchMinutes:60,managerialExempt:false};
@@ -290,7 +290,7 @@ function hshiftLateCutoff(emp,dateStr,policies){
   const pol=policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(policies);
   if(!pol.lateCutoffActive)return null;
   const sh=hshiftResolve(emp,dateStr,pol);
-  if(sh.isHoliday)return null;                // a public holiday: nobody is late
+  if(sh.isHoliday||!sh.workDay)return null;   // a public holiday or a day off (Sunday): nobody is late (18 Dec 2026, Ammar)
   const start=sh.start;
   if(!/^\d{2}:\d{2}$/.test(start))return null;
   const grace=sh.graceLate;
@@ -471,7 +471,7 @@ function hshiftEarlyMissingEq(att,policies,dayForCount){
    7:31 pm is overtime, Cutting). The minutes are counted from the shift end (otCountFrom 'shiftEnd': a 7:45 pm exit is 45 minutes) or only the time
    after the threshold ('afterThreshold': 15 minutes), never from before the person's first punch (someone who arrives after the shift ended is paid
    from their arrival), then rounded DOWN to otRoundMinutes. 16 Dec 2026 (Ammar): NO overtime is paid without approval. Every counted minute, on any day, waits ("pending") until an
-   approver says how much to pay (nothing counts by itself; otDailyCapMinutes no longer pays anything). A day that is not a work day of the shift (Sunday; a holiday from Phase 4) counts the whole time between the first
+   approver says how much to pay (nothing counts by itself; since 18 Dec 2026 a day never counts more than otDailyCapMinutes). A day that is not a work day of the shift (Sunday; a holiday from Phase 4) counts the whole time between the first
    and the last punch and always waits for approval. The punch-out is read with hshiftPunchShape, the SAME interpretation early leave uses: a day with
    no punch-out (even an excused one) is never paid, and a day that is not over yet (today) is never judged.
 
@@ -527,7 +527,7 @@ function hshiftPaidMinutes(sh,pol){
 }
 /* One person's day. `punches` = the sorted list _attPunchesByUser builds; `ended` (default true) = the day is over. Returns
    {on,eligible,reason,kind,minutes,autoMinutes,pendingMinutes,needsApproval,first,last,end,paidMin}.
-   minutes = the rounded minutes before the cap; autoMinutes = what counts without approval (always 0 since 16 Dec 2026); pendingMinutes = minutes - autoMinutes.
+   minutes = the rounded minutes, held at otDailyCapMinutes (since 18 Dec 2026); autoMinutes = what counts without approval (always 0 since 16 Dec 2026); pendingMinutes = minutes - autoMinutes.
    reason says why nothing is counted: off | piece | no_grade | grade | no_punch | not_over | no_punch_out | no_shift_end | within_threshold | none. */
 function hshiftComputeOt(emp,dateStr,punches,policies,ended){
   const pol=_hshiftNormPol(policies);
@@ -552,7 +552,8 @@ function hshiftComputeOt(emp,dateStr,punches,policies,ended){
     if(lastMin-endMin<=o.thresholdMinutes){r.reason='within_threshold';return r;}
     counted=lastMin-Math.max(o.countFrom==='afterThreshold'?endMin+o.thresholdMinutes:endMin,firstMin);
   }else counted=lastMin-firstMin;
-  const minutes=Math.max(0,Math.floor(counted/o.roundMinutes)*o.roundMinutes);
+  // 18 Dec 2026 (Ammar): the daily cap is enforced, a day never counts more than otDailyCapMinutes (any kind of day)
+  const minutes=Math.max(0,Math.min(Math.floor(counted/o.roundMinutes)*o.roundMinutes,o.dailyCapMinutes));
   if(!minutes){r.reason='none';return r;}
   r.reason='';
   r.minutes=minutes;
@@ -599,16 +600,18 @@ function hshiftOtSummary(emp,otDays,approvals,policies,opts){
   let total=0,rate0=null;
   (Array.isArray(otDays)?otDays:[]).forEach(x=>{
     if(!x||!_hshiftIsDay(x.d)||!(x.m>0))return;
+    const cm=Math.min(x.m,o.dailyCapMinutes);              // 18 Dec 2026: a day never pays above the daily cap, whatever was stored or approved
+    if(!(cm>0))return;
     const rate=x.p>0&&wd>0?basic*60/(wd*x.p):0;
     const ap=approvals&&approvals[(emp&&(emp._id||emp.id))+'|'+x.d];
     let paid=0,status;
     if(ap&&ap.status==='rejected'){status='rejected';}
-    else if(ap&&ap.status==='approved'){paid=Math.max(0,Math.min(Math.floor(Number(ap.approvedMinutes)||0),x.m));status='approved';}
+    else if(ap&&ap.status==='approved'){paid=Math.max(0,Math.min(Math.floor(Number(ap.approvedMinutes)||0),cm));status='approved';}
     else{status='pending';}
-    if(status==='pending'){out.pendingMinutes+=x.m-paid;out.pendingDays++;}
+    if(status==='pending'){out.pendingMinutes+=cm-paid;out.pendingDays++;}
     if(opts.unread)paid=0;
     if(paid>0){out.minutes+=paid;total+=paid/60*rate*o.multiplier;if(rate0===null)rate0=rate;}
-    out.days.push({d:x.d,computed:x.m,paid,status,kind:x.k,rate:Math.round(rate*100)/100});
+    out.days.push({d:x.d,computed:cm,paid,status,kind:x.k,rate:Math.round(rate*100)/100});
   });
   out.pay=Math.round(total);
   out.hourlyRate=rate0===null?0:Math.round(rate0*100)/100;

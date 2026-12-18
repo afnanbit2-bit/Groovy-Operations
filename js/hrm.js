@@ -151,7 +151,7 @@ async function getMyMonthSummary(k40UserId){
       } else if(!isSunday&&!isHoliday){
         // Absent only counts on working days (Mon–Sat); Sundays and public holidays are off
         const lv=leaveByDay&&leaveByDay[date];
-        if(lv){if(!lv.paid)absent++;else if(lv.half)absent+=0.5;}    // approved leave: paid is not an absence (half = 0.5), unpaid stays one
+        if(lv){if(!lv.paid)absent+=lv.half?0.5:1;else if(lv.half)absent+=0.5;}    // approved leave: paid is not an absence (half = 0.5); unpaid costs the day (a half day costs half, 18 Dec 2026)
         else absent++;
       }
     }
@@ -1836,7 +1836,7 @@ async function _renderAttendanceMonthly(){
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.late}</td>
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.lateAbsentEquiv}</td>
           ${showEm?`<td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.early||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.missingOut||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.emq.earlyEq+r.emq.missingOutEq}</td>`:''}
-          <td style="padding:10px;text-align:center;color:var(--accent-urgent)">${r.s.absent}${Array.isArray(r.s.leaveDays)&&r.s.leaveDays.length&&typeof hleaveChipHTML==='function'?hleaveChipHTML(r.s.leaveDays.map(x=>x.d+' '+x.t+(x.paid?'':' (unpaid)')+(x.worked?' (worked)':'')).join(', '),'leave '+r.s.leaveDays.length):''}</td>
+          <td style="padding:10px;text-align:center;color:var(--accent-urgent)">${r.s.absent}${Array.isArray(r.s.leaveDays)&&r.s.leaveDays.length&&typeof hleaveChipHTML==='function'?hleaveChipHTML(r.s.leaveDays.map(x=>x.d+' '+x.t+(x.half?' (half day)':'')+(x.paid?'':' (unpaid)')+(x.worked?' (worked)':'')).join(', '),'leave '+r.s.leaveDays.length):''}</td>
           <td style="padding:10px;text-align:center">${_hrmFmtPKR(r.deduction)}</td>
           <td style="padding:10px;text-align:center;font-weight:700">${_hrmFmtPKR(r.netEst)}</td>
         </tr>`;
@@ -1987,12 +1987,12 @@ async function _computeAttendanceRange(startDay,endDay,opts){
       } else if(!isSunday&&!isHoliday){
         // Absent only on working days (Mon–Sat). Sundays and public holidays are off and not counted.
         if(lv){
-          // Leave management: approved leave on a day with no punch. PAID leave is not an absence (a half day leaves 0.5 absent); UNPAID leave stays an absence,
+          // Leave management: approved leave on a day with no punch. PAID leave is not an absence (a half day leaves 0.5 absent); UNPAID leave stays an absence (a half day is half an absence, 18 Dec 2026),
           // so the existing absence path deducts it once, at the same daily rate as any absent day.
           const b=byEmp[e._id];
           (b.leaveDays=b.leaveDays||[]).push({d:date,t:lv.type,paid:lv.paid,half:lv.half});
           if(lv.paid){b.leavePaid=(b.leavePaid||0)+(lv.half?0.5:1);if(lv.half)b.absent+=0.5;}
-          else{b.leaveUnpaid=(b.leaveUnpaid||0)+(lv.half?0.5:1);b.absent++;}
+          else{b.leaveUnpaid=(b.leaveUnpaid||0)+(lv.half?0.5:1);b.absent+=lv.half?0.5:1;}
         }else byEmp[e._id].absent++;
       }
     });
@@ -5128,14 +5128,14 @@ const POLICY_DEFS=[
   {key:'otThresholdMinutes',label:'Overtime Threshold (minutes)',desc:'The last punch-out must be MORE than this long after the shift ends before any overtime counts (30 means 7:30 pm is nothing and 7:31 pm is overtime for a 7:00 pm shift)',type:'number',min:0,max:240,def:30},
   {key:'otCountFrom',label:'Count Overtime From',desc:'shiftEnd counts the minutes from the shift end once the threshold is passed. afterThreshold counts only the time after the threshold. Not decided yet: shiftEnd until it is',type:'select',options:['shiftEnd','afterThreshold'],optionLabels:{shiftEnd:'From the shift end',afterThreshold:'Only after the threshold'},def:'shiftEnd'},
   {key:'otRoundMinutes',label:'Round Overtime Down To (minutes)',desc:'Counted overtime is rounded DOWN to blocks of this many minutes (15 means 14 minutes counts as 0 and 31 as 30)',type:'number',min:1,max:60,def:15},
-  {key:'otDailyCapMinutes',label:'Daily Overtime Cap (minutes)',desc:'No overtime is paid without approval, whatever the amount: Afnan, Ammar or Mustafa must approve it. This cap no longer pays anything by itself',type:'number',min:0,max:720,def:180},
+  {key:'otDailyCapMinutes',label:'Daily Overtime Cap (minutes)',desc:'No overtime is paid without approval, whatever the amount: Afnan, Ammar or Mustafa must approve it. A day never counts or pays more than this cap (enforced from 18 Dec 2026; 0 = no overtime counts)',type:'number',min:0,max:720,def:180},
   {key:'otMultiplier',label:'Overtime Rate Multiplier',desc:'1 pays overtime at the person\'s own hourly rate. 1.5 or 2 pays more. Please confirm the overtime rate rules that apply to Groovy before switching overtime on, then set this',type:'number',decimal:true,step:0.05,min:0.5,max:5,def:1},
   {key:'otMinGrade',label:'No Overtime From Grade',desc:'People at this grade or higher do not earn overtime. People with no grade set cannot earn it either until a grade is set (they are listed below)',type:'select',options:['P1','P2','P3','P4','P5'],def:'P3'},
   {key:'lunchMinutes',label:'Lunch Minutes (overtime rate)',desc:'Taken off the shift length to get paid hours for the hourly rate when the person has no department shift. People in a department use that department\'s lunch minutes',type:'number',min:0,max:240,def:60},
   {key:'managerialExemptFromDeductions',label:'Higher Grades Exempt From Attendance Deductions',desc:'When ON, people at or above the grade above are not charged for lates, early leaves or missing punch-outs (absences still count). Not decided yet: OFF until it is. Used once Shift Templates are on',type:'toggle',def:false},
   // Leave management (Dec 2026, js/hrm-leave.js). Everything is OFF until leaveActive is ON. The yearly days are NOT legal numbers: 0 = not set, and the owners
   // must confirm each with the accountant before leave is switched on. A paid type whose days are 0 cannot be requested or approved.
-  {key:'leaveActive',label:'Leave Active',desc:'When OFF, nothing changes: no leave can be entered and attendance and payroll are exactly as before. When ON (from the date below), approved leave is not an absence: paid leave costs no deduction, unpaid leave is deducted like any absence',type:'toggle',def:false},
+  {key:'leaveActive',label:'Leave Active',desc:'When OFF, nothing changes: no leave can be entered and attendance and payroll are exactly as before. When ON (from the date below), approved leave is not an absence: paid leave costs no deduction, unpaid leave is deducted like any absence (half a day for an unpaid half day)',type:'toggle',def:false},
   {key:'leaveFrom',label:'Leave Starts On',desc:'Leave counts only for days on or after this date. Leave blank to count from the start once switched on',type:'date',blank:true,def:''},
   {key:'leaveDaysAnnual',label:'Annual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per calendar year. 0 = not set (annual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
   {key:'leaveDaysCasual',label:'Casual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per calendar year. 0 = not set (casual leave then cannot be requested)',type:'number',min:0,max:366,def:0},

@@ -374,7 +374,7 @@ export function lateCutoff(emp: unknown, dateStr: string, policies: unknown): st
   const pol = norm(policies)
   if (!pol.lateCutoffActive) return null
   const sh = resolveShift(emp, dateStr, pol)
-  if (sh.isHoliday) return null
+  if (sh.isHoliday || !sh.workDay) return null // a public holiday or a day off (Sunday): nobody is late (18 Dec 2026, Ammar)
   const start = sh.start
   if (!/^\d{2}:\d{2}$/.test(start)) return null
   const grace = sh.graceLate
@@ -649,7 +649,8 @@ export function computeOt(emp: unknown, dateStr: string, punches: unknown, polic
     }
     counted = lastMin - Math.max(o.countFrom === 'afterThreshold' ? endMin + o.thresholdMinutes : endMin, firstMin)
   } else counted = lastMin - firstMin
-  const minutes = Math.max(0, Math.floor(counted / o.roundMinutes) * o.roundMinutes)
+  // 18 Dec 2026 (Ammar): the daily cap is enforced, a day never counts more than otDailyCapMinutes (any kind of day)
+  const minutes = Math.max(0, Math.min(Math.floor(counted / o.roundMinutes) * o.roundMinutes, o.dailyCapMinutes))
   if (!minutes) {
     r.reason = 'none'
     return r
@@ -717,17 +718,19 @@ export function otSummary(emp: unknown, otDays: OtTallyDay[], approvals: Record<
     rate0: number | null = null
   ;(Array.isArray(otDays) ? otDays : []).forEach((x) => {
     if (!x || !isDay(x.d) || !(x.m > 0)) return
+    const cm = Math.min(x.m, o.dailyCapMinutes) // 18 Dec 2026: a day never pays above the daily cap, whatever was stored or approved
+    if (!(cm > 0)) return
     const rate = x.p > 0 && wd > 0 ? (basic * 60) / (wd * x.p) : 0
     const ap = approvals && approvals[(e._id || e.id) + '|' + x.d]
     let paid = 0,
       status: string
     if (ap && ap.status === 'rejected') status = 'rejected'
     else if (ap && ap.status === 'approved') {
-      paid = Math.max(0, Math.min(Math.floor(Number(ap.approvedMinutes) || 0), x.m))
+      paid = Math.max(0, Math.min(Math.floor(Number(ap.approvedMinutes) || 0), cm))
       status = 'approved'
     } else status = 'pending'
     if (status === 'pending') {
-      out.pendingMinutes += x.m - paid
+      out.pendingMinutes += cm - paid
       out.pendingDays++
     }
     if (opts.unread) paid = 0
@@ -736,7 +739,7 @@ export function otSummary(emp: unknown, otDays: OtTallyDay[], approvals: Record<
       total += (paid / 60) * rate * o.multiplier
       if (rate0 === null) rate0 = rate
     }
-    out.days.push({ d: x.d, computed: x.m, paid, status, kind: x.k, rate: Math.round(rate * 100) / 100 })
+    out.days.push({ d: x.d, computed: cm, paid, status, kind: x.k, rate: Math.round(rate * 100) / 100 })
   })
   out.pay = Math.round(total)
   out.hourlyRate = rate0 === null ? 0 : Math.round(rate0 * 100) / 100

@@ -232,3 +232,19 @@
 - `.pd-ptiles` needs `grid-template-columns:none` at <=700px or the 2-col `.pd-tiles` rule wins and tiles stack.
 ### Next
 - P2 Overview + charts; P3 date-range sheet, export, detail sheet.
+
+## Payroll rule changes (Ammar, 18 Dec 2026, branch claude/project-thread-jz73bd, draft PR)
+### Decisions
+- Cap enforced (min in hshiftComputeOt; clamp in hshiftOtSummary; cap 0 = nothing counts); Sunday not late (hshiftLateCutoff: holiday or !workDay -> null); OT rate unchanged; unpaid half day = 0.5 absent.
+### Files touched
+- js/hrm-shifts.js, js/hrm.js (2 absent sites, chip text, policy descs), js/hrm-leave.js (words), js/payslip-screen.js (note); portal: logic/shifts.ts, attendance.ts, policy.ts.
+- Tests: hrm-overtime/shifts/leave/holidays .test.js, fixtures/hrm-corr-golden.json (1 case), hrm-portal/tests/rules18dec.test.ts, attendance.parity, synthetic.paytest.
+- Docs: DECISIONS.md AA, PROJECT_SUMMARY.md H, docs/claude/payroll.md.
+### Gotchas
+- tests/run.js filters by substring: `node tests/run.js monitor` also runs ph-mod-monitor; judge failures per file.
+- Real-run comparison reruns offline from /tmp/paytest raw_*.json (stageA.js, realrun test copied into hrm-portal/tests then removed, stageC.js); results byte-identical to the earlier run.
+### Done
+- Rebased the branch on origin/main, implemented both engines, tests, docs.
+### Next
+- Afnan reviews the PR (HRM code). Nothing to set on Netlify for this change.
+

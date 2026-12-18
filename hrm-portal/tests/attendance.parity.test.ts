@@ -78,6 +78,7 @@ const LEAVES = [
   { employeeId: 'a', type: 'annual', dates: ['2026-12-07', '2026-12-08'], halfDay: false, status: 'approved', from: '2026-12-07' },
   { employeeId: 'c', type: 'unpaid', dates: ['2026-12-09'], halfDay: false, status: 'approved', from: '2026-12-09' },
   { employeeId: 'c', type: 'casual', dates: ['2026-12-11'], halfDay: true, status: 'approved', from: '2026-12-11' },
+  { employeeId: 'a', type: 'unpaid', dates: ['2026-12-10'], halfDay: true, status: 'approved', from: '2026-12-10' }, // 18 Dec 2026: an unpaid half day docks half (0.5), parity with js/hrm.js
   { employeeId: 'm', type: 'sick', dates: ['2026-12-14', '2026-12-15'], halfDay: false, status: 'pending', from: '2026-12-14' },
   { employeeId: 'g', type: 'sick', dates: ['2026-12-14'], halfDay: false, status: 'approved', from: '2026-12-14' },
 ]
