@@ -300,6 +300,8 @@ module.exports=async function(){
   const live=idx.split('\n').find(l=>/groovy-gatepass\.firebaseapp\.com/.test(l))||'';
   const pid=/projectId:'([^']+)'/.exec(live);
   s.ok('PROJECT_ID is the projectId in index.html\'s live firebase config',!!pid&&pid[1]===G.PROJECT_ID,pid&&pid[1]);
+  const key=/apiKey:'([^']+)'/.exec(live);
+  s.ok('WEB_API_KEY is the public apiKey in index.html\'s live firebase config',!!key&&key[1]===G.WEB_API_KEY);
   s.eq('the certificate URL is Google\'s securetoken set',G.GOOGLE_CERTS_URL,'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
 
   s.section('G7 hrm-session handler');
@@ -372,6 +374,97 @@ module.exports=async function(){
   s.ok('a different IP is unaffected',(await fn._handle(ev(tokFor('afnan@groovy.op'),{headers:{host:'site.test','x-nf-client-connection-ip':'9.9.9.9',authorization:'Bearer '+tokFor('afnan@groovy.op')}}),d2)).statusCode===200);
   const rl=G.createRateLimiter({windowMs:1000,max:1});
   s.ok('the limiter window resets',rl.hit('a',0).ok&&!rl.hit('a',10).ok&&rl.hit('a',1500).ok);
+
+  s.section('G7b passkey / custom-token sign-in: role by accounts:lookup');
+  const CU={sign_in_provider:'custom'};
+  const noEmail=(sub,extra)=>Object.assign({sub,firebase:CU},extra||{});
+  const rr=(claims,lk)=>G.resolveRole(claims,defs,'tok.tok.tok',lk);
+  const lkOf=(email,localId)=>async()=>({localId,email});
+  let pr=await rr(noEmail('uid-ammar'),lkOf('Ammar@Groovy.op','uid-ammar'));
+  s.ok('custom provider, no email, lookup owner row -> owner (source lookup)',pr.role==='owner'&&pr.source==='lookup');
+  s.eq('… manager row',(await rr(noEmail('u2'),lkOf('mustafa@groovy.op','u2'))).role,'manager');
+  s.eq('… worker row',(await rr(noEmail('u3'),lkOf('haris@groovy.op','u3'))).role,'worker');
+  pr=await rr(noEmail('uid-ammar'),lkOf('ammar@groovy.op','uid-OTHER'));
+  s.ok('lookup returns another localId -> refused',pr.role==='unapproved'&&pr.reason==='lookup_uid_mismatch');
+  pr=await rr(noEmail('uid-ammar'),async()=>{throw new Error('boom')});
+  s.ok('lookup throws -> refused',pr.role==='unapproved'&&pr.reason==='lookup_failed');
+  pr=await rr(noEmail('uid-ammar'),async()=>null);
+  s.ok('lookup returns nothing -> refused',pr.role==='unapproved'&&pr.reason==='lookup_failed');
+  pr=await rr(noEmail('uid-ammar'),lkOf('',"uid-ammar"));
+  s.ok('lookup without an email -> refused',pr.role==='unapproved'&&pr.reason==='lookup_no_email');
+  pr=await rr(noEmail('u4'),lkOf('stranger@groovy.op','u4'));
+  s.ok('email not in USER_DEFS -> refused',pr.role==='unapproved'&&pr.reason==='email_not_in_table');
+  pr=await rr(noEmail('u5'),lkOf('raees@groovy.op','u5'));
+  s.ok('email of a non-portal role (store) -> refused',pr.role==='unapproved'&&pr.reason==='table_role_not_portal');
+  pr=await rr(noEmail('u6'),undefined);
+  s.ok('no lookup function -> refused',pr.role==='unapproved'&&pr.reason==='lookup_unavailable');
+  pr=await rr(Object.assign(noEmail('uid-ammar'),{email:'ammar@groovy.op'}),lkOf('stranger@groovy.op','uid-ammar'));
+  s.ok('a custom token with an email claim is not trusted: the lookup decides',pr.role==='unapproved');
+  s.eq('qa via lookup with the pinned uid -> qa',(await rr(noEmail(G.QA_UID),lkOf('claude@groovy.op',G.QA_UID))).role,'qa');
+  pr=await rr(noEmail('uid-x'),lkOf('claude@groovy.op','uid-x'));
+  s.ok('qa email via lookup with another uid -> refused (pin holds)',pr.role==='unapproved'&&pr.reason==='qa_unpinned');
+  s.eq('a role claim still wins and needs no lookup',(await rr(noEmail('u7',{role:'manager'}),async()=>{throw new Error('no call')})).role,'manager');
+  let called=0;
+  pr=await rr({email:'afnan@groovy.op',sub:'u8',firebase:PW},async()=>{called++;return {};});
+  s.ok('password with email: table path unchanged, no lookup call',pr.role==='owner'&&called===0);
+  s.eq('password without email goes through the lookup',(await rr({sub:'u9',firebase:PW},lkOf('afnan@groovy.op','u9'))).role,'owner');
+  pr=await rr({sub:'u10',firebase:{sign_in_provider:'anonymous'}},async()=>{called++;return {localId:'u10',email:'afnan@groovy.op'};});
+  s.ok('anonymous / google providers never reach the lookup',pr.role==='unapproved'&&called===0);
+  // the production lookup
+  const mkRes=(status,body)=>({ok:status===200,status,json:async()=>body});
+  let seen=null;
+  const lk=G.createIdentityLookup({fetchImpl:async(url,o)=>{seen={url,o};return mkRes(200,{users:[{localId:'a',email:'ammar@groovy.op'}]});},referer:'https://site.test/'});
+  const out=await lk('the.id.token');
+  s.ok('lookup posts the id token to accounts:lookup with the public key, 200 -> {localId,email}',out.localId==='a'&&out.email==='ammar@groovy.op'&&seen.url.startsWith('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+G.WEB_API_KEY)&&JSON.parse(seen.o.body).idToken==='the.id.token'&&seen.o.headers.Referer==='https://site.test/');
+  let bad2=false;try{await G.createIdentityLookup({fetchImpl:async()=>mkRes(400,{})})('t');}catch{bad2=true;}
+  s.ok('lookup: a non-200 rejects',bad2);
+  bad2=false;try{await G.createIdentityLookup({fetchImpl:async()=>mkRes(200,{users:[]})})('t');}catch{bad2=true;}
+  s.ok('lookup: no user rejects',bad2);
+  bad2=false;const t0=Date.now();
+  try{await G.createIdentityLookup({timeoutMs:50,fetchImpl:(u,o)=>new Promise((_,rej)=>o.signal.addEventListener('abort',()=>rej(new Error('aborted'))))})('t');}catch{bad2=true;}
+  s.ok('lookup: times out and rejects (abort)',bad2&&Date.now()-t0<2000);
+  // the handler
+  const logs=[];const origLog=console.log;console.log=(...a)=>{logs.push(a.join(' '));};
+  const pk=(sub,extra)=>jwt(kp.privateKey,goodClaims(Object.assign({sub,firebase:CU},extra||{})));
+  const withLk=(env,l)=>mkDeps(env,{lookup:l});
+  const noCookie=x=>!/hrm_gate=[^;\s]/.test(x.headers['Set-Cookie']||'');
+  try{
+    for(const [mode,want] of [[undefined,200],['owner',200],['managers',200],['all',200]]){
+      res=await fn._handle(ev(pk('uid-ammar')),withLk(ENV(mode),lkOf('ammar@groovy.op','uid-ammar')));
+      s.ok('passkey owner, HRM_ACCESS='+mode+' -> '+want+' and an owner cookie',res.statusCode===want&&JSON.parse(res.body).role==='owner'&&/hrm_gate=/.test(res.headers['Set-Cookie']));
+    }
+    res=await fn._handle(ev(pk('u2')),withLk(ENV('owner'),lkOf('mustafa@groovy.op','u2')));
+    s.ok('passkey manager, owner mode -> 403, no cookie',res.statusCode===403&&noCookie(res));
+    res=await fn._handle(ev(pk('u2')),withLk(ENV('managers'),lkOf('mustafa@groovy.op','u2')));
+    s.ok('passkey manager, managers mode -> 200',res.statusCode===200&&JSON.parse(res.body).role==='manager');
+    res=await fn._handle(ev(pk('u3')),withLk(ENV('managers'),lkOf('haris@groovy.op','u3')));
+    s.ok('passkey worker, managers mode -> 403',res.statusCode===403&&noCookie(res));
+    res=await fn._handle(ev(pk('u3')),withLk(ENV('all'),lkOf('haris@groovy.op','u3')));
+    s.ok('passkey worker, all mode -> 200',res.statusCode===200&&JSON.parse(res.body).role==='worker');
+    for(const mode of [undefined,'owner','all']){
+      res=await fn._handle(ev(pk(G.QA_UID)),withLk(ENV(mode),lkOf('claude@groovy.op',G.QA_UID)));
+      s.ok('passkey qa (pinned), HRM_ACCESS='+mode+' -> 200 role qa',res.statusCode===200&&JSON.parse(res.body).role==='qa');
+    }
+    logs.length=0;
+    res=await fn._handle(ev(pk('uid-ammar')),withLk(ENV('all'),lkOf('ammar@groovy.op','uid-OTHER')));
+    s.ok('passkey, lookup localId mismatch -> 403, no cookie, logged with a reason code',res.statusCode===403&&noCookie(res)&&logs.some(l=>/refused: role_lookup_uid_mismatch provider=custom mode=all/.test(l)));
+    logs.length=0;
+    res=await fn._handle(ev(pk('uid-ammar')),withLk(ENV('all'),async()=>{throw new Error('timeout')}));
+    s.ok('passkey, lookup fails -> 403, no cookie, logged',res.statusCode===403&&noCookie(res)&&logs.some(l=>/role_lookup_failed/.test(l)));
+    res=await fn._handle(ev(pk('u4')),withLk(ENV('all'),lkOf('stranger@groovy.op','u4')));
+    s.ok('passkey, email not in USER_DEFS -> 403',res.statusCode===403&&noCookie(res));
+    res=await fn._handle(ev(pk('uid-x')),withLk(ENV('all'),lkOf('claude@groovy.op','uid-x')));
+    s.ok('passkey, claude@groovy.op with another uid -> 403 (qa pin)',res.statusCode===403&&noCookie(res));
+    logs.length=0;
+    res=await fn._handle(ev(tokFor('mustafa@groovy.op')),mkDeps(ENV('owner')));
+    s.ok('a mode refusal logs mode_denied',res.statusCode===403&&logs.some(l=>/refused: mode_denied provider=password mode=owner role=manager/.test(l)));
+    logs.length=0;
+    res=await fn._handle(ev(tokFor('afnan@groovy.op')),mkDeps({HRM_COOKIE_SECRET:'short'}));
+    res=await fn._handle(ev(null),mkDeps(ENV('all')));
+    res=await fn._handle(ev(jwt(kp.privateKey,goodClaims({exp:NOW-5}))),mkDeps(ENV('all')));
+    s.ok('secret / bearer / token refusals each log one reason line',logs.length===3&&/secret_unusable/.test(logs[0])&&/no_bearer/.test(logs[1])&&/token_expired/.test(logs[2]));
+    s.ok('no log line carries a token or an email',logs.concat(['x']).every(l=>!/@|eyJ|\.tok/.test(l)));
+  }finally{console.log=origLog;}
 
   s.section('G8 wiring');
   const toml=read('netlify.toml');

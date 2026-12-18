@@ -1317,7 +1317,7 @@ function _authCelebrateEnd(username){
 }
 
 // ── The app lock ──
-const _LOCK_KEY='groovy-applock';         // {uid:{id,u,at}} — THIS device only
+const _LOCK_KEY='groovy-applock';         // {uid:{id,u,at,rpId?}} — THIS device only
 const _LOCK_AFTER_MS=5*60*1000;           // background this long → lock again
 const _LOCK_OFFERED_KEY='groovy-applock-offered';
 function _lockAll(){try{return JSON.parse(_authRead(_LOCK_KEY)||'{}')||{};}catch(_){return{};}}
@@ -1410,7 +1410,9 @@ window.lockEnable=async function(opts){
   }
   const id=_b64u(cred.rawId);
   const all=_lockAll();
-  all[session.uid]={id,u:session.u,at:Date.now()};
+  // rpId the credential was made under: unlock must ask for the same one (related origins).
+  const rpId=srv&&srv.rpId?srv.rpId:(typeof location!=='undefined'&&location.hostname)||'';
+  all[session.uid]=rpId?{id,u:session.u,at:Date.now(),rpId}:{id,u:session.u,at:Date.now()};
   _authStore(_LOCK_KEY,JSON.stringify(all));
   // 2. Register the public key so the login screen can use it.
   const r=cred.response||{};
@@ -1698,11 +1700,13 @@ window.lockUnlock=async function(auto){
   if(!rec||!_lockSupported()){_lockDone(false);return;}   // lock record gone: nothing to guard
   _lockBusy=true;
   try{
-    const res=await navigator.credentials.get({publicKey:{
+    const lpk={
       challenge:_lockRandom(32),
       allowCredentials:[{type:'public-key',id:_b64uDec(rec.id),transports:['internal']}],
       userVerification:'required',timeout:60000
-    }});
+    };
+    if(rec.rpId)lpk.rpId=rec.rpId;   // old records (no field) keep the page-host default
+    const res=await navigator.credentials.get({publicKey:lpk});
     if(res&&res.response&&_lockUserVerified(res.response.authenticatorData)){_lockDone(true);return;}
     if(m)m.textContent='Your fingerprint was not checked. Try again.';
   }catch(e){

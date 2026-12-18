@@ -137,6 +137,7 @@ fragment `login — the sign-in screen and the fingerprint lock`.
 - **FINGERPRINT SIGN-IN (passkeys) — 26 Sept, REVERSES "not built".**
   Afnan tried the lock and reported "it does not log in by fingerprint":
   he wanted a fingerprint button ON the login screen. He chose "both":
+  - **Two hosts, one rpId (Related Origin Requests).** rpId is FIXED to `groovyoperations.netlify.app`; `https://ops.groovypakistan.com` is a related origin (`RELATED_ORIGIN_HOSTS` in passkey.js + `/.well-known/webauthn`, keep identical). Origin stays the real page origin. Previews keep their own rpId.
   - `netlify/functions/passkey.js` is the boundary. `register-options` /
     `register` (caller's verified ID token) store `passkeys/{credentialId}`
     = the PUBLIC key (SPKI), alg, rpId, uid **from the token**, signCount.

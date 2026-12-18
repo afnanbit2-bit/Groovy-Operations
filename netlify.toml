@@ -132,6 +132,15 @@
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
 
+# WebAuthn Related Origin Requests: lets ops.groovypakistan.com use passkeys whose rpId is groovyoperations.netlify.app.
+# Browsers fetch this from the rpId host and require JSON. Keep it in step with RELATED_ORIGIN_HOSTS in
+# netlify/functions/passkey.js. No redirect touches this path (the /* catch-all only fires when no file exists).
+[[headers]]
+  for = "/.well-known/webauthn"
+  [headers.values]
+    Content-Type = "application/json"
+    Cache-Control = "public, max-age=300"
+
 # Vendored libraries carry their version in the FILENAME (see
 # assets/vendor/README.md), so a given URL's bytes never change. Serving them
 # immutable means a returning visitor never revalidates 1.3 MB of library

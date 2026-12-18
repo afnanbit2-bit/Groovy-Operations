@@ -519,3 +519,9 @@ Ammar asked why the test account is shut off. It was: the gate only approved own
 3. **Rules:** emulator test against the real `firestore.rules` with the proposals: QA reads 30 of the 31 portal collections, writes none; `ma_*` still refused. `firestore.rules` not edited.
 4. **Netlify:** only `HRM_COOKIE_SECRET` must be set (32+ chars) for any of it to work; `HRM_ACCESS` can stay as is.
 5. Not verified live (no deploy / secret known from here).
+
+## J. Passkey sign-in and the HRM gate (18 Dec 2026; DECISIONS.md section AC) - PERMISSIONS: the gate now also accepts passkey sign-ins
+- Cause of "The HR portal is not open to your role yet" for an owner who signed in by passkey / fingerprint: that sign-in is a Firebase custom token (no email claim), which the role lookup never matched. Verified in code; not observed live.
+- `hrm-session` now resolves such a token through Firebase `accounts:lookup` (same ID token, public web key), accepting only a matching uid and a USER_DEFS owner / manager / worker row, or the pinned qa. Failures, timeouts and mismatches stay refused. `HRM_ACCESS` modes unchanged.
+- Every refusal logs one reason-code line in the Netlify function log (no tokens, no emails).
+- After the merge: sign out, sign in again, hard refresh. Live behaviour unverified.
