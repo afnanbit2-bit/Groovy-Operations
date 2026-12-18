@@ -91,6 +91,8 @@ describe('saveDraft against the original pindSaveSlip', () => {
     const refused: Record<string, number> = {}
     try {
       for (let i = 0; i < 800; i++) {
+        // yield to the event loop each round so vitest's worker RPC is serviced on slow CI runners (a 60 s block ends in "Timeout calling onTaskUpdate")
+        await new Promise((res) => setTimeout(res, 0))
         const sc = scenario(r)
         const seed = (): Record<string, Record<string, Row>> => ({ employees: { e1: clone(sc.emp) }, payslips: clone(sc.slips), loans: clone(sc.loans), employee_purchases: clone(sc.purchases), advance_requests: {}, hrm_policies: { main: clone(sc.pol) } })
         // ---- the original ----
