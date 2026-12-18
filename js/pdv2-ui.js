@@ -38,7 +38,8 @@ const _pdv2Icons={
   circle:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
   calendar:'M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4',
   download:'M12 4v11 M7 11l5 5 5-5 M5 20h14',
-  check:'M5 12.5l4.5 4.5L19 7'
+  check:'M5 12.5l4.5 4.5L19 7',
+  print:'M7 9V4h10v5 M7 17H4v-7h16v7h-3 M7 14h10v6H7z'
 };
 function pdv2Icon(name,cls){
   const NS='http://www.w3.org/2000/svg';

@@ -116,7 +116,7 @@ async function checks(src){
     const before=J(E.log.reads);
     E.R("pdSetView('payments')");await E.wait();
     o['payments tab: opens with no extra read and no write']=J(E.log.reads)===before&&E.log.writes===0&&E.R('_pdView')==='payments';
-    o['payments tab: tiles per state with counts, expected net and the overdue note']=!!E.tile('Not remitted')&&/overdue/.test(E.tile('Not remitted').textContent)&&!!E.tile('Remitted')&&/expected net/.test(E.tile('Remitted').textContent)&&!!E.tile('Returned')&&/return charges Rs 115/.test(E.tile('Returned').textContent);
+    o['payments tab: KPI strip (cash received, pending, overdue) and one chip per state with its count']=(()=>{const k=E.dom.byClass(E.dom.main,'pdv2-mn-kpi').map(n=>n.textContent).join('|'),ch=E.dom.byClass(E.dom.main,'pd-fchip').map(n=>n.textContent);return /Cash received/.test(k)&&/expected net/.test(k)&&/Pending/.test(k)&&/Overdue/.test(k)&&ch.some(t=>/^Not remitted\d+$/.test(t))&&ch.some(t=>/^Remitted\d+$/.test(t))&&ch.some(t=>/^Returned\d+$/.test(t));})();
     o['payments tab: the arithmetic line (parcels = sum of states) and the honest note are printed']=/Parcels: 33 = /.test(E.text())&&/not been held against a real CPR PDF/.test(E.text())&&/Babar's share is not worked out here/.test(E.text());
     const groups=E.dom.byClass(E.dom.main,'pd-cprg');
     o['payments tab: by CPR lists one card per number (8)']=groups.length===8;

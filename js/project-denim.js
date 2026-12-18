@@ -1478,7 +1478,7 @@ function _pdReturnsSection(){
 }
 
 /* ── Stage 4 rendering (createElement + textContent only) ─────────────────────────────────────────────────────── */
-let _pdPay={status:'',q:'',flagged:false,mode:'cpr',limit:PD_PX_PAGE,open:''};
+let _pdPay={status:'',q:'',flagged:false,cs:'',rng:'all',cf:'',ct:'',mode:'cpr',limit:PD_PX_PAGE,open:''};
 function _pdPayOf(id){return PD_PAY.filter(b=>b.id===id)[0]||PD_PAY[PD_PAY.length-1];}
 function _pdPayChip(p){
   const st=pdPayState(p,pdPktDay()),b=_pdPayOf(st.id);
@@ -1500,26 +1500,10 @@ function _pdPayKv(p,add){
   if(y.settle)add('PostEx settled',y.settleDay?'yes · '+pdDayText(y.settleDay):'yes · date not on record');
   st.flags.forEach(f=>add('Check',f.text));
 }
-function _pdPayTilesInto(T){
-  const d=_pdPar.data;if(!d||!d.parcels)return;
-  const s=pdPayStats(d.parcels,pdPktDay());
-  PD_PAY.forEach(b=>{
-    const g=s.by[b.id];
-    if((b.id==='noamount'||b.id==='unknown'||b.id==='nocod')&&!g.n)return;
-    const t=_pdEl('button','pd-tile pd-tile-btn pd-pay-'+b.id+(_pdPay.status===b.id?' on':''));t.setAttribute('type','button');t.setAttribute('aria-pressed',_pdPay.status===b.id?'true':'false');
-    const top=_pdEl('div','pd-tile-top');top.appendChild(_pdIconG(b.icon));top.appendChild(_pdEl('span','pd-tile-l',b.label));t.appendChild(top);
-    t.appendChild(_pdEl('div','pd-tile-n',g.n));
-    if(b.id==='remitted'||b.id==='partial'||b.id==='notremitted')t.appendChild(_pdEl('div','pd-tile-s','expected net '+pdMoney(g.net)+(g.noNet?' + '+g.noNet+' with no amount':'')));
-    else if(b.id==='returned')t.appendChild(_pdEl('div','pd-tile-s','return charges '+pdMoney(-g.net)));
-    if(b.id==='notremitted'&&s.overdue)t.appendChild(_pdEl('div','pd-tile-s',s.overdue+' overdue (over '+PD_PAY_OVERDUE_DAYS+' days)'));
-    t.addEventListener('click',()=>pdPaySet('status',_pdPay.status===b.id?'':b.id));
-    T.appendChild(t);
-  });
-}
 function pdPaySet(k,v){
   if(k==='flagged')_pdPay.flagged=!!v;else if(k==='mode')_pdPay.mode=v==='parcel'?'parcel':'cpr';else _pdPay[k]=String(v==null?'':v);
   _pdPay.limit=PD_PX_PAGE;_pdPay.open='';
-  if(k==='status'||k==='mode'||k==='flagged'){_pdPaint();return;}
+  if(k==='status'||k==='mode'||k==='flagged'||k==='cs'){_pdPaint();return;}
   _pdPayRepaint();
 }
 function pdPayToggle(id){_pdPay.open=_pdPay.open===String(id)?'':String(id);_pdPayRepaint();}
@@ -1544,7 +1528,7 @@ function _pdGroupNode(g){
   const a=_pdEl('div','pd-pr-a');a.appendChild(_pdEl('span','pd-pr-no','CPR '+g.number));a.appendChild(_pdEl('span','pd-pr-sub',g.day?pdDayText(g.day)+(g.dateDisagree?' (+ other dates)':''):'date not on record'));b.appendChild(a);
   const c=_pdEl('div','pd-pr-b');c.appendChild(_pdEl('span','pd-pr-cn',g.rows.length+' Babar parcel'+(g.rows.length===1?'':'s')));
   c.appendChild(_pdEl('span','pd-pr-sub',g.delivered+' delivered'+(g.returned?' · '+g.returned+' returned':'')+(g.shared?' · '+g.shared+' on two receipts':'')));b.appendChild(c);
-  const s=_pdEl('div','pd-pr-c');
+  const s=_pdEl('div','pd-pr-c');s.appendChild(pdv2mnCprChip(g));
   if(g.dateDisagree)s.appendChild(_pdEl('span','pd-badge warn','dates differ'));
   if(g.nodate)s.appendChild(_pdEl('span','pd-badge warn','date missing'));
   if(g.notSettled)s.appendChild(_pdEl('span','pd-badge warn',g.notSettled+' not settled'));
@@ -1569,8 +1553,7 @@ function _pdPayListContent(){
   const d=_pdPar.data;if(!d||!d.parcels)return box;
   const today=pdPktDay();
   if(_pdPay.mode==='cpr'){
-    const f=pdPayFilter(d.parcels,_pdPay,today);
-    const gs=pdCprGroups(f,today),all=pdCprGroups(d.parcels,today);
+    const gs=pdv2mnPayFiltered(d.parcels,pdv2mnPayFilter(),today).groups,all=pdCprGroups(d.parcels,today);
     let net=0;gs.forEach(g=>{net+=g.net;});
     box.appendChild(_pdEl('div','pd-count',gs.length+' CPR number'+(gs.length===1?'':'s')+(gs.length!==all.length?' (filtered from '+all.length+')':'')+' · net in view '+_pdMon(net)+' (Babar parcels only, whole parcels)'));
     if(!gs.length){box.appendChild(_pdEl('div','empty',all.length?'No CPR matches these filters.':'No Babar parcel carries a CPR number yet.'));return box;}
@@ -1579,7 +1562,7 @@ function _pdPayListContent(){
     if(gs.length>_pdPay.limit)box.appendChild(_pdBtn('Show more ('+(gs.length-_pdPay.limit)+' left)','',pdPayMore));
     return box;
   }
-  const f=pdPayFilter(d.parcels,_pdPay,today);
+  const f=pdv2mnPayFiltered(d.parcels,pdv2mnPayFilter(),today).parcels;
   let net=0;f.forEach(p=>{const y=p.pay;if(!y)return;if(p.bucket==='returned')net-=y.charge;else if(y.net!=null)net+=y.net;});
   box.appendChild(_pdEl('div','pd-count','Showing '+Math.min(f.length,_pdPay.limit)+' of '+f.length+' parcels'+(f.length!==d.parcels.length?' (filtered from '+d.parcels.length+')':'')+' · expected net in view '+_pdMon(net)+' (whole parcels)'));
   if(!f.length){box.appendChild(_pdEl('div','empty',d.parcels.length?'No parcels match these filters.':'No Babar parcels were found in the orders read.'));return box;}
@@ -1594,29 +1577,28 @@ function _pdPayRepaint(){
   while(h.firstChild)h.removeChild(h.firstChild);
   h.appendChild(_pdPayListContent());
 }
-function _pdPayFilterBar(){
-  const bar=_pdEl('div','pd-filters pd-fcard');
-  const fld=(label,node)=>{const w=_pdEl('label','pd-f');w.appendChild(_pdEl('span','pd-f-l',label));w.appendChild(node);return w;};
-  const sel=document.createElement('select');sel.id='pd-pay-status';sel.className='pd-in';
-  [['','All payment states']].concat(PD_PAY.map(b=>[b.id,b.label])).forEach(o=>{const op=document.createElement('option');op.setAttribute('value',o[0]);op.textContent=o[1];if(_pdPay.status===o[0])op.setAttribute('selected','');sel.appendChild(op);});
-  sel.value=_pdPay.status;sel.addEventListener('change',()=>pdPaySet('status',sel.value));bar.appendChild(fld('Payment state',sel));
-  bar.appendChild(_pdSearchField('pd-pay-q','CPR number, CN, order #, product',_pdPay.q,v=>pdPaySet('q',v)));
-  bar.appendChild(_pdSwitchField('pd-pay-flagged','Gaps and checks only',_pdPay.flagged,v=>pdPaySet('flagged',v)));
-  return bar;
-}
 function _pdPaymentsSection(){
-  const sec=_pdEl('section','pd-panel pd-payments');
+  const sec=_pdEl('section','pd-panel pd-payments pdv2-mn');
   const hd=_pdSecHead(sec,'Payments: CPR numbers');
   if(!_pdGate(sec))return sec;
-  const d=_pdPar.data;
+  const d=_pdPar.data,today=pdPktDay();
   _pdSecInfo(sec,hd,'payments','A parcel counts as remitted when PostEx has given it a CPR (courier payment receipt) number and marks it settled. Amounts are the EXPECTED net per whole parcel (COD - fee - tax), taken from PostEx\'s record; they have not been held against a real CPR PDF, and a mixed parcel\'s money includes the other products. Babar\'s share is not worked out here. Read '+pdAgeWords(_pdPar.at)+'; no extra reads.');
-  const s=pdPayStats(d.parcels,pdPktDay());
+  const s=pdPayStats(d.parcels,today);
+  sec.appendChild(pdv2mnPayKpis(d.parcels,today));
   sec.appendChild(_pdEl('p','pd-note','Parcels: '+s.total+' = '+PD_PAY.filter(b=>s.by[b.id].n).map(b=>s.by[b.id].n+' '+b.label.toLowerCase()).join(' + ')+'. '+s.cprs+' distinct CPR number(s) among them.'));
-  const T=_pdEl('div','pd-tiles pd-paytiles');T.id='pd-paytiles';_pdPayTilesInto(T);sec.appendChild(T);
-  const tg=_pdEl('div','pd-tabs');tg.setAttribute('role','group');tg.setAttribute('aria-label','Payments grouping');
-  [['cpr','By CPR number'],['parcel','By parcel']].forEach(t=>{const b=_pdEl('button','pd-tab'+(_pdPay.mode===t[0]?' on':''),t[1]);b.setAttribute('type','button');b.setAttribute('aria-pressed',_pdPay.mode===t[0]?'true':'false');b.addEventListener('click',()=>pdPaySet('mode',t[0]));tg.appendChild(b);});
-  sec.appendChild(tg);
-  sec.appendChild(_pdPayFilterBar());
+  const st=[['','All',s.total]].concat(PD_PAY.filter(b=>!((b.id==='noamount'||b.id==='unknown'||b.id==='nocod')&&!s.by[b.id].n)).map(b=>[b.id,b.label,s.by[b.id].n,'pd-pay-'+b.id]));
+  const chips=pdv2mnChips(st,_pdPay.status,v=>pdPaySet('status',v),'Payment state');chips.id='pd-paytiles';sec.appendChild(chips);
+  sec.appendChild(pdv2mnSeg([['cpr','By CPR number'],['parcel','By parcel']],_pdPay.mode,v=>pdPaySet('mode',v),'Payments grouping'));
+  if(_pdPay.mode==='cpr'){
+    const gs=pdCprGroups(pdPayFilter(d.parcels,Object.assign({},_pdPay,{status:_pdPay.status}),today),today),np=gs.filter(g=>pdv2mnCprState(g)==='pending').length;
+    sec.appendChild(pdv2mnChips([['pending','Pending',np],['settled','Settled',gs.length-np]],_pdPay.cs,v=>pdPaySet('cs',v),'CPR state'));
+  }
+  const bar=_pdEl('div','pd-filters pd-fcard');
+  bar.appendChild(pdv2mnPayRangeButton());
+  bar.appendChild(_pdSearchField('pd-pay-q','CPR number, CN, order #, product',_pdPay.q,v=>pdPaySet('q',v)));
+  bar.appendChild(_pdSwitchField('pd-pay-flagged','Gaps and checks only',_pdPay.flagged,v=>pdPaySet('flagged',v)));
+  bar.appendChild(pdv2mnPrintButton('payments'));
+  sec.appendChild(bar);
   const L=_pdEl('div','pd-plist');L.id='pd-paylist';L.appendChild(_pdPayListContent());sec.appendChild(L);
   return sec;
 }
@@ -1929,14 +1911,6 @@ function _pdStRowNode(r){
   const fl=_pdEl('div','pd-srow-f');r.flags.forEach(id=>{const n=_pdStFlagNode(id);if(n)fl.appendChild(n);});li.appendChild(fl);
   return li;
 }
-function _pdStArticleNode(a){
-  const li=_pdEl('li','pd-srow pd-sart');
-  const h=_pdEl('div','pd-srow-h');h.appendChild(_pdEl('span','pd-srow-t',a.product));h.appendChild(_pdEl('span','pd-srow-s',a.t.qty+' unit(s) in '+a.t.lines+' line(s)'));li.appendChild(h);
-  const g=_pdEl('div','pd-skvs');
-  _pdStKv(g,'Realised',_pdSMoney(a.t.realised));_pdStKv(g,'Costs',_pdSMoney(a.t.costs));_pdStKv(g,'Net Pool',_pdSMoney(a.t.pool),a.t.pool<0?'neg':'');
-  _pdStKv(g,'Groovy 60%',_pdSMoney(a.t.groovy));_pdStKv(g,'Babar 40%',_pdSMoney(a.t.babar));_pdStKv(g,'Babar receives',_pdSMoney(a.t.receives),'strong');
-  li.appendChild(g);return li;
-}
 function _pdStSettingsCard(){
   const c=_pdEl('div','pd-scard');
   c.appendChild(_pdEl('h3','pd-h3','Statement settings'));
@@ -1964,19 +1938,18 @@ function _pdStSettingsCard(){
   return c;
 }
 function _pdStatementSection(){
-  const sec=_pdEl('section','pd-panel pd-statement');
+  const sec=_pdEl('section','pd-panel pd-statement pdv2-mn');
   const hd=_pdSecHead(sec,'Statement: what Babar receives');
   _pdSecInfo(sec,hd,'statement','A unit is SOLD when its parcel is delivered and PostEx has given it a settled courier receipt (CPR); it belongs to the month of the CPR date (the earliest, if there are two). Nothing here pays or posts anything. Figures follow the term sheet\'s Net Pool: Babar receives 1,500 + 40% of the Net Pool per unit. Payment method is a guess from PostEx\'s COD amount (above 0 = COD, otherwise prepaid).');
-  sec.appendChild(_pdStSettingsCard());
-  if(!_pdGate(sec))return sec;
+  if(!_pdGate(sec)){sec.appendChild(_pdStSettingsCard());return sec;}
   const parcels=_pdPar.data.parcels,month=_pdStMonth(parcels),st=pdStmtBuild({parcels,month,raw:_pdStRaw()});
-  const bar=_pdEl('div','pd-filters pd-fcard');
-  const w=_pdEl('label','pd-f');w.appendChild(_pdEl('span','pd-f-l','Month (by CPR date, Pakistan time)'));
-  const sel=document.createElement('select');sel.className='pd-in';sel.id='pd-st-month';
-  const ms=pdStmtMonths(parcels);if(ms.indexOf(month)<0)ms.unshift(month);
-  ms.sort().reverse().forEach(m=>{const op=document.createElement('option');op.setAttribute('value',m);op.textContent=pdStmtMonthText(m);if(m===month)op.setAttribute('selected','');sel.appendChild(op);});
-  sel.value=month;sel.addEventListener('change',()=>pdStSet('month',sel.value));w.appendChild(sel);bar.appendChild(w);
-  bar.appendChild(_pdBtn('Export to Excel','',()=>pdStExport()));
+  const ms=pdStmtMonths(parcels);if(ms.indexOf(month)<0)ms.unshift(month);ms.sort().reverse();
+  const bar=_pdEl('div','pdv2-mn-bar');
+  bar.appendChild(pdv2mnMonthBar(ms,month,m=>pdStSet('month',m)));
+  const acts=_pdEl('div','pdv2-mn-acts');
+  acts.appendChild(_pdBtn('Export to Excel','',()=>pdStExport()));
+  acts.appendChild(pdv2mnPrintButton('statement'));
+  bar.appendChild(acts);
   sec.appendChild(bar);
   if(_pdSt.msg){const m=_pdEl('div','pd-msg '+_pdSt.msg.kind,_pdSt.msg.text);m.setAttribute('role',_pdSt.msg.kind==='err'?'alert':'status');sec.appendChild(m);}
   const T=_pdEl('div','pd-tiles pd-sttiles');T.id='pd-sttiles';
@@ -2006,7 +1979,7 @@ function _pdStatementSection(){
     if(st.attention.length>200)a.appendChild(_pdEl('div','pd-note','…and '+(st.attention.length-200)+' more.'));
     sec.appendChild(a);
   }
-  if(st.perArticle.length){sec.appendChild(_pdEl('h3','pd-h3','Per article'));const u=_pdEl('ul','pd-plist-ul pd-sart-l');st.perArticle.forEach(a=>u.appendChild(_pdStArticleNode(a)));sec.appendChild(u);}
+  if(st.perArticle.length){sec.appendChild(_pdEl('h3','pd-h3','Per article'));sec.appendChild(pdv2mnArticleTable(st.perArticle,t));}
   sec.appendChild(_pdEl('h3','pd-h3','Units sold ('+st.rows.length+' line(s))'));
   if(!st.rows.length)sec.appendChild(_pdEl('div','empty','No Babar unit has a settled courier receipt dated in '+pdStmtMonthText(month)+'.'));
   const rl=_pdEl('ul','pd-plist-ul pd-srows');st.rows.slice(0,_pdSt.limit).forEach(r=>rl.appendChild(_pdStRowNode(r)));sec.appendChild(rl);
@@ -2018,6 +1991,10 @@ function _pdStatementSection(){
     sec.appendChild(_pdBtn((_pdSt.showExcl?'Hide':'Show')+' excluded lines ('+st.excluded.length+')','',pdStToggleExcl));
     if(_pdSt.showExcl){const u=_pdEl('ul','pd-attn-l');st.excluded.forEach(x=>u.appendChild(_pdEl('li','','#'+x.orderNumber+' · '+x.product+' · '+(x.size||'size ?')+' × '+x.qty+' - '+x.text)));sec.appendChild(u);}
   }
+  const dt=_pdEl('details','pdv2-mn-set');dt.appendChild(_pdEl('summary','','Statement settings'));dt.appendChild(_pdStSettingsCard());sec.appendChild(dt);
+  const sb=_pdEl('div','pdv2-mn-sticky');sb.setAttribute('role','status');
+  sb.appendChild(_pdEl('span','pdv2-mn-sticky-l',pdStmtMonthText(month)+' · '+t.qty+' unit'+(t.qty===1?'':'s')));sb.appendChild(_pdEl('b','pdv2-mn-sticky-v','Babar receives '+_pdSMoney(t.receives)));
+  sec.appendChild(sb);
   return sec;
 }
 // Excel: one workbook of the month (summary, per article, every unit, needs attention). Vendored SheetJS; nothing is sent anywhere.

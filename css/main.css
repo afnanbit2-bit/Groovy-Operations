@@ -6447,7 +6447,7 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 .pd-skv-v{font:500 15px/20px var(--pdv2-ff);color:var(--text);overflow-wrap:anywhere}
 .pd-skv.strong .pd-skv-v{font-weight:700}
 .pd-skv.neg .pd-skv-v{color:var(--accent-urgent)}
-.pd-srows,.pd-sart-l{display:grid;gap:12px;padding:0;margin:0 0 14px;background:none;box-shadow:none;border-radius:0;overflow:visible}
+.pd-srows{display:grid;gap:12px;padding:0;margin:0 0 14px;background:none;box-shadow:none;border-radius:0;overflow:visible}
 .pd-srow{list-style:none;border-radius:18px;background:var(--surface);box-shadow:var(--pdv2-sh);padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .pd-srow.warn{box-shadow:inset 3px 0 0 var(--pdv2-orange),var(--pdv2-sh)}
 .pd-srow-h{display:flex;flex-direction:column;gap:2px;min-width:0}
@@ -6649,6 +6649,63 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 @media (max-width:600px){.pdv2-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.pdv2-kpi{padding:14px}.pdv2-kpi-v{font-size:26px;line-height:32px}.pdv2-kpi-v.money{font-size:28px}.pdv2-kpi:last-child{grid-column:1/-1}.pdv2-spark{width:44px}.pdv2-ov-card{padding:16px}}
 @media (prefers-reduced-motion:reduce){
   .pd-wrap *,.pd-wrap *::before,.pd-wrap *::after,.pdv2-skel,.pdv2-sheet,.pdv2-scrim,.pdv2-toast{transition:none;animation:none}
+}
+/* money (Dec 2026, v2 phase 4): Payments and Statement. KPI strip, segmented control, month stepper, article table, sticky totals, print sheet. */
+.pdv2-mn-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 14px}
+.pdv2-mn-kpi{display:flex;flex-direction:column;gap:2px;min-width:0;padding:14px 16px;border-radius:18px;background:var(--surface);box-shadow:var(--pdv2-sh);--c:var(--pdv2-slate)}
+.pdv2-mn-kpi.ok{--c:var(--pdv2-green)}.pdv2-mn-kpi.warn{--c:var(--pdv2-orange)}.pdv2-mn-kpi.bad{--c:var(--pdv2-red)}
+.pdv2-mn-kpi-l{font:600 13px/17px var(--pdv2-ff);color:var(--muted)}
+.pdv2-mn-kpi-v{font:700 26px/32px var(--pdv2-ff);letter-spacing:-.5px;color:var(--c);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pdv2-mn-kpi-s{font:400 12px/16px var(--pdv2-ff);color:var(--muted);overflow-wrap:anywhere}
+.pdv2-mn-seg{display:inline-flex;gap:2px;padding:2px;margin:0 0 12px;border-radius:11px;background:var(--pdv2-fill);max-width:100%}
+.pdv2-mn-seg-b{min-height:34px;padding:0 16px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:500 13.5px/18px var(--pdv2-ff);cursor:pointer;white-space:nowrap}
+.pdv2-mn-seg-b.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 3px color-mix(in srgb,black 22%,transparent)}
+.pdv2-mn .pd-fchips{margin-bottom:0}
+.pdv2-mn-cs{--c:var(--pdv2-orange)}.pdv2-mn-cs.settled{--c:var(--pdv2-green)}
+.pdv2-mn-cs .pdv2-ic{width:14px;height:14px}
+.pdv2-mn-pb{display:inline-flex;align-items:center;gap:8px;min-height:44px}
+.pdv2-mn-pb .pdv2-ic,.pdv2-mn-go .pdv2-ic{width:18px;height:18px}
+.pdv2-mn .pd-fcard .pdv2-mn-pb{margin-left:auto}
+.pdv2-mn-bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;justify-content:space-between;margin:0 0 14px}
+.pdv2-mn-acts{display:flex;gap:10px;flex-wrap:wrap}
+.pdv2-mn-mon{display:inline-flex;align-items:center;gap:6px}
+.pdv2-mn-step{width:44px;height:44px;border:0;border-radius:12px;background:var(--pdv2-fill);color:var(--text);font:600 22px/1 var(--pdv2-ff);cursor:pointer}
+.pdv2-mn-step:disabled{opacity:.35;cursor:default}
+.pdv2-mn-mb{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:0;border-radius:12px;background:var(--surface);box-shadow:var(--pdv2-sh);color:var(--text);font:600 16px/21px var(--pdv2-ff);cursor:pointer}
+.pdv2-mn-mb .pdv2-ic{width:18px;height:18px;color:var(--muted)}
+.pdv2-mn-mb .pdv2-mn-mb-c{transform:rotate(-90deg);width:14px;height:14px}
+.pdv2-mn-tw{overflow-x:auto;margin:0 0 14px;border-radius:18px;background:var(--surface);box-shadow:var(--pdv2-sh);-webkit-overflow-scrolling:touch}
+.pdv2-mn-tbl{width:100%;border-collapse:collapse;font:400 14px/20px var(--pdv2-ff);font-variant-numeric:tabular-nums;color:var(--text)}
+.pdv2-mn-tbl th,.pdv2-mn-tbl td{padding:10px 14px;text-align:left;white-space:nowrap;border-top:.5px solid var(--border)}
+.pdv2-mn-tbl tr:first-child th{border-top:0;font:600 12px/16px var(--pdv2-ff);color:var(--muted);background:color-mix(in srgb,var(--pdv2-fill) 50%,transparent)}
+.pdv2-mn-tbl .r{text-align:right}
+.pdv2-mn-tbl .neg{color:var(--accent-urgent)}
+.pdv2-mn-tbl tbody th,.pdv2-mn-tbl tr>th:first-child{font-weight:500;white-space:normal;min-width:150px}
+.pdv2-mn-tbl tr.tot>*{font-weight:700;border-top:1.5px solid var(--text)}
+.pdv2-mn-tbl tr.none td{text-align:center;color:var(--muted);white-space:normal}
+.pdv2-mn-sticky{position:sticky;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:5;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;justify-content:space-between;margin:16px 0 0;padding:12px 16px;border-radius:16px;background:color-mix(in srgb,var(--surface) 88%,transparent);-webkit-backdrop-filter:saturate(180%) blur(18px);backdrop-filter:saturate(180%) blur(18px);box-shadow:var(--pdv2-sh-up);font-variant-numeric:tabular-nums}
+.pdv2-mn-sticky-l{font:500 14px/20px var(--pdv2-ff);color:var(--muted)}
+.pdv2-mn-sticky-v{font:700 17px/22px var(--pdv2-ff);color:var(--text)}
+.pdv2-mn-set{margin:16px 0 0}
+.pdv2-mn-set>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font:600 15px/20px var(--pdv2-ff);color:var(--muted)}
+.pdv2-mn-ps{display:flex;flex-direction:column;gap:12px}
+.pdv2-mn-pbody{display:flex;flex-direction:column;gap:12px}
+.pdv2-mn-ps .pdv2-mn-seg{display:grid;grid-template-columns:repeat(4,1fr);margin:0}
+.pdv2-mn-pv{min-width:0}
+.pdv2-mn-pv-t{font:700 16px/22px var(--pdv2-ff);color:var(--text)}
+.pdv2-mn-pv-s{font:400 13px/18px var(--pdv2-ff);color:var(--muted)}
+.pdv2-mn-pv-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px 14px;margin:10px 0}
+.pdv2-mn-pv-fi{display:flex;flex-direction:column;font:400 12px/16px var(--pdv2-ff);color:var(--muted);font-variant-numeric:tabular-nums}
+.pdv2-mn-pv-fi b{font:700 16px/22px var(--pdv2-ff);color:var(--text)}
+.pdv2-mn-go{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;width:100%}
+@media (max-width:640px){
+  .pdv2-mn-kpis{grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .pdv2-mn-kpi{padding:12px 10px}
+  .pdv2-mn-kpi-v{font-size:19px;line-height:24px}
+  .pdv2-mn-bar{flex-direction:column;align-items:stretch}
+  .pdv2-mn-mon{justify-content:space-between}.pdv2-mn-mb{flex:1;justify-content:center}
+  .pdv2-mn-acts>*{flex:1}
+  .pdv2-mn .pd-fcard .pdv2-mn-pb{margin-left:0;width:100%;justify-content:center}
 }
 /* project-denim END */
 /* project-denim-shell START (Dec 2026): Project Denim full screen (the Home bar exists only while the full screen is on: pdv2FsMount adds it, pdv2FsLeave removes it). Same pattern as the Inventory Intelligence takeover above (z 120/121: above .topbar 100, below #bug-report-fab 500, the sheet 301 and the toasts). These selectors name app elements, so they live outside the .pd- block. Tokens only. */

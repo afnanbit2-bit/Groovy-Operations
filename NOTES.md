@@ -429,3 +429,9 @@
 - Decisions: sold = pdStmtSold; pace = sold30/min(30,history days); low < 30d cover; default target 45d (localStorage only); not reusing js/shopify.js (different sold definition).
 - Files: js/pdv2-restock.js, tests/project-denim-restock.test.js, css .pdv2-rs-*, js/pdv2-ui.js (icon), js/project-denim.js (nav + view), index.html, sw.js (v459).
 - Gotchas: CSS test needs every selector line to start .pd-/.pdv2-; script-tag regexes in shell/overview/parcels-v2 tests now tolerate extra pdv2-*.js tags.
+## Denim v2 Phase 4 (18 Dec 2026, branch denim-v2-phase4)
+- Goal: Money tabs restyle + print by Day/Week/Month/Custom.
+- Decisions: Payments/Statement stay separate tabs; print = print-engine variant `denim-report`; babar column sets carry no Groovy/pool/costs.
+- Files: js/pdv2-money.js (new), js/print-engine.js (+denim-report), js/project-denim.js (Payments/Statement markup), js/pdv2-parcels.js (range button/sheet parametric), js/pdv2-ui.js (print icon), css/main.css, index.html, sw.js v459, tests/project-denim-money.test.js.
+- Done: tests project-denim* green; smoke /tmp/denimsmoke/run6.js.
+- Next: Phase 6 reuses the babar audience sets.

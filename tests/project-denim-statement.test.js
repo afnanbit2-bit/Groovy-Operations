@@ -151,7 +151,7 @@ async function checks(src,rules){
     o['tab: the PostEx fees are shown as information and say they are NOT deducted']=/PostEx fees on these parcels \(information, NOT deducted/.test(T);
     o['tab: reconciliation, needs attention and excluded lines are printed']=/Reconciliation: all checks hold/.test(T)&&/Needs attention \(\d+\)/.test(T)&&/Excluded from the totals: 3 line/.test(T);
     o['tab: no write and no extra read of the courier / order data when it opens (only the one settings read)']=E.log.writes===0&&writes.length===0&&E.log.reads.shopify_line_items===(JSON.parse(before).shopify_line_items)&&E.log.reads.project_denim_settings===1;
-    o['tab: choosing another month repaints without a read (November has one row)']=(()=>{const n=E.log.reads.postex_orders;E.R('pdStSet("month","2026-11")');return true;})()&&await(async()=>{await E.wait();return E.dom.byClass(E.dom.main,'pd-srow').length===2;})();
+    o['tab: choosing another month repaints without a read (November has one row)']=(()=>{const n=E.log.reads.postex_orders;E.R('pdStSet("month","2026-11")');return true;})()&&await(async()=>{await E.wait();return E.dom.byClass(E.dom.main,'pd-srow').length===1;})();
     // settings save
     E.R('pdStSet("month","2026-12")');await E.wait();
     E.R('pdStFormSet("manufacturing","1400")');

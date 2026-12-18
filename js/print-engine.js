@@ -115,6 +115,7 @@ const _PRINT_DOC_LABELS = {
   'pattern-label': 'Pattern Label',
   'bstock-carton': 'B-Stock Carton',
   'consumable-log': 'Consumable Log',
+  'denim-report': 'Project Denim',
   'ma-ledger': 'Ledger',
   'ma-statement-party': 'Statement of Account',
   'ma-statement-holder': 'Holder Statement',
@@ -157,6 +158,7 @@ const _PRINT_URDU_DEFAULTS = {
   'ma-ledger': 'none',
   'ma-statement-party': 'minimal',
   'ma-statement-holder': 'none',
+  'denim-report': 'none',
   'ma-receipt': 'full',
   'ma-voucher': 'full',
   'ma-collection': 'full'
@@ -174,6 +176,7 @@ const _PRINT_PAGE_DEFAULTS = {
   'ma-collection': { w: 420, h: 595 }
 };
 const _PRINT_ORIENTATION_DEFAULTS = {
+  'denim-report': 'landscape',
   'ma-ledger': 'landscape'
 };
 /* Types that lay out off _pageBox(doc) — the shared components only, or
@@ -183,6 +186,7 @@ const _PRINT_ORIENTATION_DEFAULTS = {
    also serves every known-but-unbuilt type, so it is ready by renderer. */
 const _PRINT_LANDSCAPE_READY = {
   'generic': 1,
+  'denim-report': 1,
   'ma-ledger': 1,
   'ma-statement-party': 1,
   'ma-statement-holder': 1
@@ -4194,6 +4198,45 @@ function _renderMaLedger(doc, data) {
 }
 
 /**
+ * denim-report — a Project Denim money report (Payments by CPR, or the Babar statement) for a date range. A4 LANDSCAPE, English only.
+ * It formats and draws; every number was computed by js/pdv2-money.js (the same rows the screen shows) and computes nothing here.
+ * data = { documentType, documentNumber, title, lines:[string], figures:[[label, value, 'rs'|'n'|'s']],
+ *   cols:[{h, t:'s'|'n'|'rs', w:'flex'|pt}], rows:[[cell]], total:[cell]|null, empty:string, notes:[string], printedOn:'YYYY-MM-DD', printedBy }
+ * The column set is chosen by the caller per audience; this renderer never adds a column.
+ */
+function _renderDenimReport(doc, data) {
+  data = data || {};
+  const cols = data.cols || [];
+  const fmt = function (c, v) {
+    if (c.t === 'rs') return v == null || v === '' ? '' : _prMaRs(doc, v);
+    if (c.t === 'n') return v == null || v === '' ? '' : String(Math.round(Number(v) || 0));
+    return v == null ? '' : String(v);
+  };
+  _prMaHeader(doc, doc.__groovyDocType || 'Project Denim', data.documentNumber, data);
+  _prMaTitle(doc, data.title || 'Report', data.lines || []);
+  if ((data.figures || []).length) {
+    _prMaFigures(doc, data.figures.map(function (f) {
+      return [f[0], f[2] === 'rs' ? _prMaRs(doc, f[1]) : String(f[1] == null ? '' : f[1])];
+    }));
+  }
+  const body = (data.rows || []).map(function (r) {
+    return { cells: cols.map(function (c, i) { return fmt(c, r[i]); }) };
+  });
+  if (!body.length) {
+    body.push({ cells: cols.map(function (c, i) { return i === 0 ? (data.empty || 'Nothing in this range.') : ''; }) });
+  }
+  if (data.total) {
+    body.push({ cells: cols.map(function (c, i) { return fmt(c, data.total[i]); }), strong: true, rule: true });
+  }
+  _prMaTable(doc, {
+    size: 9, rows: body, continued: data.title || 'Project Denim',
+    cols: cols.map(function (c) { return { h: c.h, w: c.w == null ? 'flex' : c.w, a: c.t === 's' ? undefined : 'right', wrap: c.t === 's' && (c.w == null || c.w === 'flex') }; })
+  });
+  doc.__groovyY += 8;
+  (data.notes || []).forEach(function (n) { _prMaNote(doc, n); });
+}
+
+/**
  * ma-statement-holder — one holder for a range. A4 portrait.
  * data (maPdfHolderStatementData) = { holder:{code,name,person,mirror},
  *   range, opening, closing, mirrorBalance, totals:{in,out,count},
@@ -4737,7 +4780,7 @@ window.printDocument = async function (opts) {
     'gate-pass', 'placement-sheet', 'qc-report', 'payslip',
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
-    'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection',
+    'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
     'bstock-carton', 'pattern-label', 'consumable-log', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
@@ -4759,7 +4802,8 @@ window.printDocument = async function (opts) {
     'ma-statement-holder': _renderMaStatementHolder,
     'ma-receipt': _renderMaReceipt,
     'ma-voucher': _renderMaVoucher,
-    'ma-collection': _renderMaCollection
+    'ma-collection': _renderMaCollection,
+    'denim-report': _renderDenimReport
   };
   const render = _VARIANTS[type] || _renderGeneric;
   if (known.indexOf(type) === -1) {

@@ -121,6 +121,7 @@ function mkEnv(o){
   require('vm').runInContext(read('js/pdv2-overview.js'),a.ctx,{filename:'pdv2-overview.js'});
   require('vm').runInContext(read('js/pdv2-parcels.js'),a.ctx,{filename:'pdv2-parcels.js'});
   require('vm').runInContext(read('js/pdv2-restock.js'),a.ctx,{filename:'pdv2-restock.js'});
+  require('vm').runInContext(read('js/pdv2-money.js'),a.ctx,{filename:'pdv2-money.js'});
   require('vm').runInContext(src,a.ctx,{filename:'project-denim.js'});
   a.run("_pdView="+JSON.stringify(o.view||'parcels'));
   const E={a,dom,store,log,R:c=>a.run(c),text:()=>dom.main.textContent,

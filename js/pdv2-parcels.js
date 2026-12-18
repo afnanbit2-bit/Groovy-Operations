@@ -144,18 +144,23 @@ function _pdv2pcKv(card,k,v){const r=_pdv2El('div','pdv2-pc-kv');r.appendChild(_
 
 /* ── render: the date range button and sheet ──────────────────────────────────────────────────────────────────────── */
 function pdv2pcRangeNow(){return pdv2pcRange(_pdPf.rng,pdPktDay(),{from:_pdPf.cf,to:_pdPf.ct});}
-function pdv2pcRangeButton(){
-  const r=pdv2pcRangeNow();
-  const w=_pdv2El('div','pd-f pd-f-range');w.appendChild(_pdv2El('span','pd-f-l','Order date'));
-  const b=_pdv2El('button','pd-in pdv2-pc-rb'+(r.id!=='all'?' on':''));b.id='pd-f-range';b.setAttribute('type','button');b.setAttribute('aria-haspopup','dialog');
+// o (optional, the Payments tab and the print sheet use it): {range: a pdv2pcRange result, id: the button's id, onOpen: fn}. No argument = the Parcels tab's order-date filter.
+function pdv2pcRangeButton(o){
+  o=o||{};
+  const r=o.range||pdv2pcRangeNow();
+  const w=_pdv2El('div','pd-f pd-f-range');w.appendChild(_pdv2El('span','pd-f-l',o.label||'Order date'));
+  const b=_pdv2El('button','pd-in pdv2-pc-rb'+(r.id!=='all'?' on':''));b.id=o.id||'pd-f-range';b.setAttribute('type','button');b.setAttribute('aria-haspopup','dialog');
   b.appendChild(pdv2Icon('calendar'));
   b.appendChild(_pdv2El('span','pdv2-pc-rb-t',r.id==='custom'?(pdv2pcRangeDates(r)||'Custom'):r.label));
   b.appendChild(pdv2Icon('chevron','pdv2-pc-rb-c'));
-  b.addEventListener('click',pdv2pcRangeOpen);
+  b.addEventListener('click',o.onOpen||pdv2pcRangeOpen);
   w.appendChild(b);return w;
 }
-function pdv2pcRangeOpen(){
-  const today=pdPktDay(),cur=pdv2pcRangeNow();
+// X (optional): {title, cur: fn -> the current range, onPick: fn(id, custom)} picks for another tab; a click passes an Event, which has no onPick, so the default is the Parcels filter.
+function pdv2pcRangeOpen(X){
+  X=X&&typeof X.onPick==='function'?X:null;
+  const today=pdPktDay(),cur=X?X.cur():pdv2pcRangeNow();
+  const pick=(id,custom)=>{if(X)X.onPick(id,custom);else pdSetRange(id,custom);};
   const box=_pdv2El('div','pdv2-pc-rs');
   const ul=_pdv2El('div','pdv2-pc-presets');ul.setAttribute('role','group');ul.setAttribute('aria-label','Date range');
   const cu=_pdv2El('div','pdv2-pc-custom');
@@ -169,7 +174,7 @@ function pdv2pcRangeOpen(){
     b.appendChild(t);if(on)b.appendChild(pdv2Icon('check'));
     b.addEventListener('click',()=>{
       if(id==='custom'){showCustom=true;cu.hidden=false;Array.prototype.forEach.call(ul.children,x=>{const o=x===b;x.classList.toggle('on',o);x.setAttribute('aria-pressed',o?'true':'false');});from.focus();return;}
-      pdSetRange(id);pdv2SheetClose();
+      pick(id);pdv2SheetClose();
     });
     return b;
   };
@@ -183,10 +188,10 @@ function pdv2pcRangeOpen(){
   ap.addEventListener('click',()=>{
     const e=pdv2pcCustomCheck(from.value,to.value);
     if(e){err.textContent=e;return;}
-    pdSetRange('custom',{from:from.value,to:to.value});pdv2SheetClose();
+    pick('custom',{from:from.value,to:to.value});pdv2SheetClose();
   });
   cu.appendChild(ap);cu.hidden=!showCustom;box.appendChild(cu);
-  pdv2SheetOpen('Date range',box);
+  pdv2SheetOpen(X&&X.title||'Date range',box);
 }
 
 /* ── render: Excel export ─────────────────────────────────────────────────────────────────────────────────────────── */
