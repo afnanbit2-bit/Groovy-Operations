@@ -2,6 +2,7 @@
 // Attendance (mock attendance). Tabs Daily and Monthly, the K40 sync pill, and the "Correct a day" dialog. Staff read the whole day from the
 // K40 feed (read-only); a worker reads ONLY their own punches. The numbers come from logic/attendance.ts (a tested port of the main app's maths).
 // The portal never writes attendance: a correction is a separate overlay record, and saving one needs VITE_CORRECTIONS_WRITE.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Dialog from '@/components/Dialog.vue'
@@ -368,7 +369,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         <template v-if="cs.what === 'add' || cs.what === 'fix'"><div class="kf"><label for="sbc-k">Which punch</label><select id="sbc-k" v-model="cs.punch" class="inp"><option>IN</option><option>OUT</option></select></div><div class="kf"><label for="sbc-t">{{ cs.what === 'add' ? 'Add at' : 'Correct time' }}</label><input id="sbc-t" v-model="cs.time" class="inp" type="time" /></div></template>
         <div class="kf" style="grid-column: 1 / -1"><label for="sbc-r">Reason (10 to 300 characters)</label><textarea id="sbc-r" v-model="cs.reason" class="inp ta" rows="3" maxlength="300" placeholder="What happened and who confirmed it" /><div class="sb-cnt">{{ cs.reason.length }} / 300</div></div>
       </div>
-      <div v-if="!att.correctionsWriteOn" class="bn blue" role="status" style="margin-top: 10px" data-testid="corr-off"><span>Saving a correction from here is switched off until the switch is turned on. Nothing is written. Make the correction in GRVY Ops for now.</span></div>
+      <WriteOff v-if="!att.correctionsWriteOn" text="Saving a correction from here is switched off until the switch is turned on. Nothing is written. Make the correction in GRVY Ops for now." testid="corr-off" style="margin-top: 10px" />
       <div v-if="cguard?.block" class="bn red" role="alert" style="margin-top: 10px"><span>{{ cguard.block }}</span></div>
       <div v-else-if="cguard?.needsConfirm" style="margin-top: 10px"><div class="bn amber" role="status"><span>{{ cguard.text }}</span></div><label class="krow" style="margin-top: 8px; font-size: 13px"><input v-model="cs.ack" type="checkbox" /> I understand</label></div>
       <div v-if="cexisting" class="sb-box" style="margin-top: 12px"><b style="font-size: 13px">Existing correction</b><span class="t2" style="font-size: 13px">{{ C.TYPE_LABELS[cexisting.type as C.CorrType] }}</span><span class="muted" style="font-size: 12px">Reason: {{ cexisting.reason }}</span><div class="muted" style="font-size: 12px">History: {{ hist(cexisting) }} earlier change(s)</div></div>

@@ -23,11 +23,11 @@ onMounted(() => void ps.load())
     <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load your payslips. Check your connection and try again.</span></div>
     <template v-else>
       <div class="bn blue" role="status"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg><span>These are your own payslips. Tap one to see how the pay was worked out.</span></div>
-      <div class="tw">
+      <div v-if="!ps.rows.length" class="emp" data-testid="no-payslips"><b>No payslips yet</b><p>Your payslips show here once payroll has run.</p></div>
+      <div v-else class="tw">
         <table class="kt" style="min-width: 640px">
           <thead><tr><th scope="col">Period</th><th scope="col">Pay day</th><th scope="col">Status</th><th scope="col" style="text-align: right">Gross</th><th scope="col" style="text-align: right">Deductions</th><th scope="col" style="text-align: right">Net</th></tr></thead>
           <tbody>
-            <tr v-if="!ps.rows.length"><td colspan="6" style="height: auto; position: static"><div class="emp"><b>No payslips yet</b><p>Your payslips show here once payroll has run.</p></div></td></tr>
             <tr v-for="r in ps.rows" :key="r.name" class="row" tabindex="0" :data-slip="r.name" @click="open = r" @keydown.enter.prevent="open = r">
               <td><b>{{ slipPeriod(r) }}</b></td>
               <td>{{ r.pay_day ? whenText(r.pay_day) : '-' }}</td>

@@ -101,7 +101,7 @@ export const useReportsStore = defineStore('reports', () => {
   async function run(def: R.ReportDef, filters: R.Filters): Promise<Run> {
     await init()
     const today = att.today
-    if (def.kind === 'stub' || def.kind === 'link') return { def, range: R.rangeFor('this', today), cur: [], prev: null, env: snapEnv(), filters, warnings: [] }
+    if (def.kind === 'link') return { def, range: R.rangeFor('this', today), cur: [], prev: null, env: snapEnv(), filters, warnings: [] }
     if (def.kind === 'snap') {
       const env = snapEnv()
       const prevDay = R.snapPrevDay(today)

@@ -293,7 +293,7 @@ describe('Notifications and Home', () => {
       expect(q('[data-testid=home-announcements]')).toBeTruthy()
     }
     await boot({ role: 'owner', path: '/home' })
-    expect(q('[data-testid=kpis]')!.textContent).toContain('Attendance arrives in Phase 3')
+    expect(q('[data-testid=kpis]')!.textContent).toContain('Staff IN today')
     expect(q('[data-testid=home-reports]')).toBeTruthy()
     expect(q('[data-testid=home-decisions]')).toBeTruthy()
   })

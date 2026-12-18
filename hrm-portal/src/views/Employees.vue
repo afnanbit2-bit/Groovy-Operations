@@ -3,6 +3,7 @@
 // "Allow fingerprint sign-in" switch (user_accounts.fingerprintAllowed, default off). Owners and managers only. SAVE runs only with VITE_EMPLOYEES_WRITE (default ON, =off turns it off).
 // Not built here, on purpose (DECISIONS.md P6-4): delete, duplicate cleanup, rebuilding the staff directory, adding an increment. Archived (inactive) people and
 // duplicate usernames are SHOWN, never changed.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -111,7 +112,7 @@ async function toggleFp(ev: Event) {
     <NeedsRules v-else-if="es.status === 'denied'" title="This login cannot read the employee list" text="The rules let owners and managers read employee records. Ask an owner to check your access." />
     <div v-else-if="es.status === 'error'" class="bn red" role="alert"><span>Could not load the employees. Check your connection and try again.</span></div>
     <template v-else>
-      <div v-if="!es.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Saving from here is switched off until the switch is turned on (VITE_EMPLOYEES_WRITE). You can read everything. Change records in GRVY Ops for now.</span></div>
+      <WriteOff v-if="!es.writeOn" text="Saving from here is switched off until the switch is turned on (VITE_EMPLOYEES_WRITE). You can read everything. Change records in GRVY Ops for now." />
       <div v-if="es.duplicates.length" class="bn amber" role="status" data-testid="dup-banner"><span>{{ es.duplicates.length }} username{{ es.duplicates.length === 1 ? ' is' : 's are' }} on more than one active record: {{ dupText }}. Shown here only. Cleaning them up stays in GRVY Ops, Employees.</span></div>
       <div v-if="es.canSeeLogin && es.accountsState !== 'ready'" class="bn gray" role="status" data-testid="login-unknown"><span>The Login column cannot be read yet: the sign-in accounts collection has no rules on the server. It shows "Not known" until they are published.</span></div>
       <div class="sb-top" style="flex-wrap: wrap; gap: 8px">

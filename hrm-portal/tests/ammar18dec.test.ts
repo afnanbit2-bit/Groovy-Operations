@@ -136,7 +136,7 @@ describe('Overtime: count from minute 31 is the decided rule, the engine default
     expect(none.stored).toBe('not set')
     expect(none.text).toContain('minute 31')
     expect(none.text).toContain('45 minutes, not 15')
-    expect(none.text).toContain('otCountFrom = "afterThreshold"')
+    expect(none.text).toContain('Only after the threshold')
     const se = O.countFromNote(S.shiftPolicy({ ...base, otCountFrom: 'shiftEnd' }), { ...base, otCountFrom: 'shiftEnd' })
     expect(se.matches).toBe(false)
     expect(se.text).toContain('stored as "shiftEnd"')

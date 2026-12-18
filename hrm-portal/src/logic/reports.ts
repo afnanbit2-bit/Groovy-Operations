@@ -114,11 +114,12 @@ export interface Stat { l: string; f: (rs: Row[]) => number; fmt: FmtKey; good: 
 export interface View { label: string; f: Partial<Filters> }
 export interface ReportDef {
   id: string; cat: string; title: string; desc: string; icon: string
-  kind: 'period' | 'snap' | 'stub' | 'link'
+  kind: 'period' | 'snap' | 'link'
   owner?: boolean
-  stub?: string
   /** kind 'link': the report is a screen of its own (Payroll register is the Payroll screen's Period sheet); opening the tile goes there. */
   link?: string
+  /** kind 'link': the two lines the tile shows (where it opens, and what is there). */
+  linkNote?: [string, string]
   nogroup?: boolean
   cols: Col[]
   rcols?: Col[]
@@ -257,7 +258,7 @@ export const REPORTS: ReportDef[] = [
     stats: [], cm: { name: 'Net pay', f: sumF('t'), fmt: 'pkr' }, sort: { k: 't', dir: -1 }, views: [],
   },
   {
-    id: 'out', cat: 'money', title: 'Advances and loans outstanding', desc: 'What each person still owes the company, and what is taken each month.', icon: 'coins', kind: 'stub', owner: true, stub: 'Phase 6',
+    id: 'out', cat: 'money', title: 'Advances and loans outstanding', desc: 'What each person still owes on a loan and what is taken each month. Advances are on the Advances screen.', icon: 'coins', kind: 'link', owner: true, link: '/loans', linkNote: ['Opens in Loans', 'Outstanding by person'],
     cols: [C_PERSON, C_DEPT, C_GRADE, { k: 'a', label: 'Advance', t: 'pkr', sum: 'sum' }, { k: 'l', label: 'Loan', t: 'pkr', sum: 'sum' }, { k: 't', label: 'Total owed', t: 'pkr', sum: 'sum' }, { k: 'm', label: 'Taken each month', t: 'pkr', sum: 'sum' }, { k: 'st', label: 'Status', t: 'pill' }],
     stats: [], cm: { name: 'Total outstanding', f: sumF('t'), fmt: 'pkr' }, sort: { k: 't', dir: -1 }, views: [],
   },
@@ -296,7 +297,7 @@ export function tallySpan(env: Env, span: Span): Record<string, A.Tallied> {
   return A.computeRange({ ...env.input, startDay: span.start, endDay: span.end }).byEmp
 }
 export function rowsFor(def: ReportDef, env: Env, span: Span, f: Pick<Filters, 'dept' | 'grade' | 'q'>): Row[] {
-  if (def.kind === 'stub' || def.kind === 'link' || !def.row) return []
+  if (def.kind === 'link' || !def.row) return []
   const by = def.kind === 'period' ? tallySpan(env, span) : {}
   const out: Row[] = []
   for (const p of env.people) {

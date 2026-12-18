@@ -2,6 +2,7 @@
 // Shift Timings (mock shift-timings). Department defaults (seven templates), who has none, who has a personal shift, and the rules in plain words.
 // Reads hrm_policies/main always. SAVE writes it exactly as the main app does (stores/shifts.ts) and only runs with VITE_SHIFT_SETTINGS_WRITE
 // (default ON, =off turns it off); owners only (Afnan, Ammar). Managers read.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -119,7 +120,7 @@ const rules = computed(() => {
       <div v-else class="bn amber" role="status" data-testid="tpl-off"><span>Shift templates are OFF. Everyone follows the old fixed times, so the timings below are shown but not used until the switch is on in GRVY Ops, Policy Engine.</span></div>
       <div class="bn" :class="sh.countFrom.matches ? 'green' : 'amber'" role="status" data-testid="ot-countfrom"><span>{{ sh.countFrom.text }}</span></div>
       <div v-if="!sh.isOwner" class="bn gray" role="status"><span>Only owners change shift timings. You can read them here.</span></div>
-      <div v-else-if="!sh.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Saving from here is switched off until the switch is turned on (VITE_SHIFT_SETTINGS_WRITE). Change timings in GRVY Ops, Policy Engine, for now.</span></div>
+      <WriteOff v-else-if="!sh.writeOn" text="Saving from here is switched off until the switch is turned on (VITE_SHIFT_SETTINGS_WRITE). Change timings in GRVY Ops, Policy Engine, for now." />
       <div v-if="pol.invalid.length" class="bn amber" role="status"><span>{{ pol.invalid.length }} saved setting(s) could not be read and use the decided default: {{ pol.invalid.slice(0, 3).join(', ') }}.</span></div>
 
       <div class="kcols2">

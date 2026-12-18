@@ -17,11 +17,15 @@ const tab = ref<string>('Overview')
 const editing = ref(false)
 const saveErr = ref('')
 
-const TABS: Array<{ id: string; phase?: string }> = [
-  { id: 'Overview' }, { id: 'Attendance', phase: 'Phase 3' }, { id: 'Leave', phase: 'Phase 2' },
-  { id: 'Payslips', phase: 'Phase 2' }, { id: 'Requests' }, { id: 'Security' },
-]
-const phaseOf = computed(() => TABS.find((t) => t.id === tab.value)?.phase)
+// Attendance, Leave and Payslips each have their own screen; the tab points there instead of repeating it.
+const TABS: Array<{ id: string }> = [{ id: 'Overview' }, { id: 'Attendance' }, { id: 'Leave' }, { id: 'Payslips' }, { id: 'Requests' }, { id: 'Security' }]
+const leavePath = computed(() => (session.role.value === 'worker' ? '/leave-self' : '/leave'))
+const TAB_TARGET = computed<Record<string, { to: string; what: string }>>(() => ({
+  Attendance: { to: '/attendance', what: 'your punches, lates and corrections' },
+  Leave: { to: leavePath.value, what: 'your leave balance and requests' },
+  Payslips: { to: '/payslips', what: 'your payslips' },
+}))
+const target = computed(() => TAB_TARGET.value[tab.value])
 
 onMounted(() => {
   void me.load()
@@ -95,9 +99,9 @@ async function onSave(v: Parameters<typeof me.saveProfile>[0]) {
     </div>
 
     <div v-if="tab === 'Overview'" class="grid2" data-testid="tab-overview">
-      <div class="card stat"><small>Present this month</small><div>—</div><span class="tag">Arrives in Phase 3</span></div>
-      <div class="card stat"><small>Leave balance</small><div>—</div><span class="tag">Arrives in Phase 2</span></div>
-      <div class="card stat"><small>Open requests</small><div>—</div><span class="tag">Arrives with requests</span></div>
+      <div class="card stat"><small>Present this month</small><div>—</div><RouterLink class="tag" to="/attendance">See Attendance</RouterLink></div>
+      <div class="card stat"><small>Leave balance</small><div>—</div><RouterLink class="tag" :to="leavePath">See Leave</RouterLink></div>
+      <div class="card stat"><small>Open requests</small><div>—</div><button class="tag" type="button" style="border: 0; cursor: pointer" @click="tab = 'Requests'">See Requests</button></div>
     </div>
 
     <div v-else-if="tab === 'Requests'" data-testid="tab-requests">
@@ -106,7 +110,7 @@ async function onSave(v: Parameters<typeof me.saveProfile>[0]) {
         <table class="kt" style="min-width: 560px">
           <thead><tr><th scope="col" style="width: 100px">Request</th><th scope="col">What you asked for</th><th scope="col" style="width: 110px">Sent to</th><th scope="col" style="width: 120px">Date</th><th scope="col" style="width: 120px">Status</th></tr></thead>
           <tbody><tr><td colspan="5" style="height: auto; position: static">
-            <div class="emp"><span class="ei"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 20px; height: 20px"><path d="M3 13h5l1 3h6l1-3h5M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" /></svg></span><b>No requests yet</b><p>Sending a request to HR or Accounts is not switched on yet. Until it is, ask HR directly.</p></div>
+            <div class="emp"><span class="ei"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 20px; height: 20px"><path d="M3 13h5l1 3h6l1-3h5M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" /></svg></span><b>No requests yet</b><p>Sending a request to HR or Accounts from here is not available yet. Until it is, ask HR directly.</p></div>
           </td></tr></tbody>
         </table>
       </div>
@@ -116,7 +120,8 @@ async function onSave(v: Parameters<typeof me.saveProfile>[0]) {
 
     <div v-else class="card about" data-testid="tab-later">
       <h3 class="sech" style="margin: 0">{{ tab }}</h3>
-      <p>This tab arrives in {{ phaseOf }}. Until then, use GRVY Ops for {{ tab.toLowerCase() }}.</p>
+      <p>See {{ target?.what }} on its own screen.</p>
+      <RouterLink v-if="target" class="btn out" :to="target.to" data-testid="tab-later-link">Open {{ tab }}</RouterLink>
     </div>
 
     <EditProfileDrawer v-if="editing" :initial="initial" :name="name" @close="editing = false" @save="onSave" />

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Sign-up Requests, HR side, list (mock: portal-mock/screens-e.js). Every action is a call to a server function (api/signup.ts);
 // with the backend flag OFF the screen says plainly that the backend is not deployed.
+import { fmtDmy } from '@/logic/format'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PageActions from '@/components/PageActions.vue'
@@ -85,7 +86,7 @@ async function add(v: AddRequestInput) {
               <td><span class="pill se-dot" :class="THEME[r.status]">{{ r.status }}</span></td>
               <td><span v-if="r.flags.length" class="se-fl"><span v-for="f in r.flags" :key="f" class="pill" :class="FTHEME[f as SignupFlag]">{{ f }}</span></span><span v-else class="muted">None</span></td>
               <td>{{ r.machineId }}</td>
-              <td>{{ r.requested }}</td>
+              <td>{{ fmtDmy(r.requested) }}</td>
             </tr>
           </tbody>
         </table>

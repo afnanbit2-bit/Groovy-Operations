@@ -36,7 +36,7 @@ export function countFromNote(pol: S.NormPolicy, raw: Rec | null | undefined): C
   const why = stored === 'not set' ? `"Count Overtime From" is not set, so the built-in default "shiftEnd" applies` : `"Count Overtime From" is stored as "${stored}"`
   return {
     matches: false, effective: eff, stored,
-    text: `Decided rule (Ammar, 18 Dec 2026): overtime counts from minute ${t + 1} after the shift end, and the first ${t} minutes are not paid. This payroll counts it from the shift end instead: ${why}, so once the threshold is passed the first ${t} minutes are counted too (a 7:45 pm exit on a 7:00 pm shift counts 45 minutes, not 15). An owner switches it by storing otCountFrom = "${OT_COUNT_FROM_DECIDED}" (manual step in PROJECT_SUMMARY.md). Until then the approver can lower the approved minutes.`,
+    text: `Decided rule (Ammar, 18 Dec 2026): overtime counts from minute ${t + 1} after the shift end, and the first ${t} minutes are not paid. This payroll counts it from the shift end instead: ${why}, so once the threshold is passed the first ${t} minutes are counted too (a 7:45 pm exit on a 7:00 pm shift counts 45 minutes, not 15). An owner switches it in Policy Engine, Overtime, by setting "Count Overtime From" to "Only after the threshold". Until then the approver can lower the approved minutes.`,
   }
 }
 export interface OtRow {

@@ -2,6 +2,7 @@
 // Loans (mock `loans`): four tiles, tabs, a card per loan (Approve / Reject / Pause / Resume / Remove / payment history), New Loan with the calculated plan and reasons, and the grade limits table.
 // The limits are the main app's own (P1-P5 table, 30 day cool-off, staff discount ladder: logic/ppol.ts). Owners and Mustafa start a loan; only owners approve, reject and remove.
 // Writes run only with VITE_LOANS_WRITE (default ON, =off turns it off). See stores/loans.ts.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -86,7 +87,7 @@ async function approve(l: LoanRow) {
     <NeedsRules v-else-if="ls.status === 'denied'" title="This login cannot read loans" text="The rules let owners and managers read loans. Ask an owner to check your access." />
     <div v-else-if="ls.status === 'error'" class="bn red" role="alert"><span>Could not load the loans. Check your connection and try again.</span></div>
     <template v-else>
-      <div v-if="!ls.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Starting, approving, pausing and removing from here is switched off until the switch is turned on (VITE_LOANS_WRITE). You can read everything. Use GRVY Ops, Loans, for now.</span></div>
+      <WriteOff v-if="!ls.writeOn" text="Starting, approving, pausing and removing from here is switched off until the switch is turned on (VITE_LOANS_WRITE). You can read everything. Use GRVY Ops, Loans, for now." />
       <div v-if="!ls.isOwner" class="bn blue" role="status"><span>You can start a loan, but an owner approves it.</span></div>
       <div class="kgrid" data-testid="stats">
         <div class="kstat"><span class="l">Active Loans</span><span class="v">{{ ls.active.length }}</span><span class="s">Being deducted now</span></div>

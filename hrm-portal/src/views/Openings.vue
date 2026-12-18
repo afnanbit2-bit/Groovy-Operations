@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Openings (mock screens-a: OPENINGS). List with three stat tiles, a status filter and a detail drawer; "+ New Opening" starts the 5-step Post a job page (owners only).
 // Recruitment is for owners and managers: a worker never gets here (nav, router) and this screen refuses them too. Writes need VITE_RECRUITMENT_WRITE and the proposed rules.
+import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -70,7 +71,7 @@ const chips = (a: string[]) => a
     <NeedsRules v-else-if="rs.status === 'denied'" title="Recruitment is not switched on on the server yet" text="The server refused the read: the recruitment collections (job_openings, job_applicants, interviews, onboarding_tasks) have no published rules yet, or this login is not allowed. Nothing was loaded or saved." flag="VITE_RECRUITMENT_WRITE" />
     <div v-else-if="rs.status === 'error'" class="bn red" role="alert"><span>Could not load the openings. Check your connection and try again.</span></div>
     <template v-else>
-      <div v-if="!rs.writeOn" class="bn blue" role="status" data-testid="write-off"><span>{{ WRITE_OFF }}</span></div>
+      <WriteOff v-if="!rs.writeOn" :text="WRITE_OFF" />
       <div v-else-if="!rs.isOwner" class="bn gray" role="status"><span>Only owners post and change openings. You can read them here.</span></div>
       <div class="kgrid">
         <div class="kstat"><span class="l">Open openings</span><span class="v" data-stat="open">{{ open.length }}</span><span class="s green">for {{ vacancies }} vacancies</span></div>
