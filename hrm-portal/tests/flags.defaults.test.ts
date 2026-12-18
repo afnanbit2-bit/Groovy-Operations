@@ -25,18 +25,18 @@ describe('switches default ON', () => {
     const env = { VITE_HOLIDAYS_WRITE: 'off' }
     for (const k of ALL) expect(featureOn(k, { dev: false, env })).toBe(k !== 'holidaysWrite')
   })
-  it('the 14 switch names are the documented ones', () => {
+  it('the 15 switch names are the documented ones', () => {
     expect(Object.values(FEATURE_ENV).sort()).toEqual([
       'VITE_ADVANCES_WRITE', 'VITE_ANNOUNCEMENTS', 'VITE_CORRECTIONS_WRITE', 'VITE_EMPLOYEES_WRITE', 'VITE_EXITS_WRITE', 'VITE_HOLIDAYS_WRITE',
       'VITE_KIOSK_REQUESTS', 'VITE_LOANS_WRITE', 'VITE_OVERTIME_WRITE', 'VITE_PAYROLL_WRITE', 'VITE_POLICY_WRITE', 'VITE_RECRUITMENT_WRITE',
-      'VITE_SELF_SERVICE', 'VITE_SHIFT_SETTINGS_WRITE',
+      'VITE_SELF_SERVICE', 'VITE_SHIFT_REQUESTS_WRITE', 'VITE_SHIFT_SETTINGS_WRITE',
     ])
   })
 })
 
 describe('qa stays read-only whatever the build says', () => {
   it('no write switch is ever on for the read-only account (default, live, dev simulation)', () => {
-    expect(WRITE_FEATURES.length).toBe(11)
+    expect(WRITE_FEATURES.length).toBe(12)
     for (const k of WRITE_FEATURES) {
       expect(featureOn(k, { dev: false, env: {}, readOnly: true })).toBe(false)
       expect(featureOn(k, { dev: false, env: { [FEATURE_ENV[k]]: 'live' }, readOnly: true })).toBe(false)

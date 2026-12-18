@@ -4,6 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="robots" content="noindex" />
+  <meta name="color-scheme" content="light dark" />
+  <!-- Critical CSS: the page colour before the stylesheet loads, so no white frame shows in dark (same values as
+       styles/tokens.css --bg and the main app's css/main.css). -->
+  <style>
+    html{background:#fff}
+    html[data-theme="dark"]{background:#0E0E10;color-scheme:dark}
+    body{background:inherit}
+  </style>
   <title>GRVY HRM</title>
   <link rel="icon" type="image/png" href="/assets/icons/icon-192.png" />
   <!-- Stamp the theme before first paint. Same key and rule as the main app's index.html:

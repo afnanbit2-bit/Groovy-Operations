@@ -47,7 +47,12 @@ async function verifyOwner(admin, idToken) {
   if (!idToken || typeof idToken !== 'string') return null;
   let t;
   try { t = await admin.auth().verifyIdToken(idToken); } catch (_) { return null; }
-  const email = String(t.email || '').toLowerCase();
+  let email = String(t.email || '').toLowerCase();
+  // A passkey / fingerprint sign-in is a custom-token session: its ID token
+  // carries no email. Ask Firebase who the verified uid is.
+  if (!email && t.uid) {
+    try { email = String((await admin.auth().getUser(t.uid)).email || '').toLowerCase(); } catch (_) { return null; }
+  }
   if (core.OWNER_EMAILS.indexOf(email) < 0 || t.actAs) return null;
   return { email, uid: t.uid };
 }

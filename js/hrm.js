@@ -1133,9 +1133,9 @@ window.hrmSubmitIncrement=async function(empId,suggestedPct){
 // Resolve an employee's effective late cutoff on a day = (shift start) + late grace. The shift comes from resolveShift in
 // js/hrm-shifts.js (the one place that decides it). Returns "HH:MM" or null when the global lateCutoffActive toggle is OFF.
 // `dateStr` is the day of the punch ('YYYY-MM-DD'); it only matters once Shift Templates are switched on (shiftTemplatesFrom).
-function _attLateCutoffFor(emp,dateStr){
+function _attLateCutoffFor(emp,dateStr,requests){
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
-  if(typeof hshiftLateCutoff==='function')return hshiftLateCutoff(emp,dateStr,policies);
+  if(typeof hshiftLateCutoff==='function')return hshiftLateCutoff(emp,dateStr,policies,requests);
   // Only used when js/hrm-shifts.js did not load: exactly what the app did before shift templates existed.
   if(policies.lateCutoffActive===false)return null;
   const start=String((emp&&emp.shiftStart)||policies.defaultShiftStart||HRM_DEFAULT_POLICIES.defaultShiftStart).trim();
@@ -1148,9 +1148,9 @@ function _attLateCutoffFor(emp,dateStr){
   const mm=String(total%60).padStart(2,'0');
   return`${hh}:${mm}`;
 }
-function _isLatePunch(p,emp,dateStr){
+function _isLatePunch(p,emp,dateStr,requests){
   if(!p||!p.time)return false;
-  const cut=_attLateCutoffFor(emp,dateStr);
+  const cut=_attLateCutoffFor(emp,dateStr,requests);
   return!!(cut&&p.time>cut);
 }
 function _attDateLabel(iso){
@@ -1905,6 +1905,19 @@ async function _computeAttendanceRange(startDay,endDay,opts){
     }else leaveMap=lr.map;
   }
   const hasLeave=Object.keys(leaveMap).length>0;
+  // Shift requests: an APPROVED request changes a person's shift for the days it covers, so late, early leave, missing punch-out and overtime in this range use it
+  // (only while templates are in force). Read once for the range and PASSED to every shift call below, never taken from a session copy. A read that failed FAILS
+  // CLOSED like the corrections above: no override is applied, every day is recorded as unread (failedDays) and shiftRequestsUnread says why. A server refusal
+  // (the rules are not published yet, so no request can exist) is not a failure: nothing is read and nothing changes.
+  let srq=[],shiftRequestsUnread=false;
+  if(tallyOn&&typeof hshiftLoadShiftRequests==='function'){
+    const sr=await hshiftLoadShiftRequests(startDay,lastDay);
+    if(sr.unread){
+      shiftRequestsUnread=true;
+      days.forEach(d=>{if(failedDays.indexOf(d)<0)failedDays.push(d);});
+      failedDays.sort();
+    }else srq=sr.rows;
+  }
   if(tallyOn){
     const ex=await hshiftLoadExcuses(startDay,lastDay);
     excuseMap=ex.map;excusesUnread=ex.unread;
@@ -1980,10 +1993,10 @@ async function _computeAttendanceRange(startDay,endDay,opts){
         // on approved leave the day is not judged either (a half-day leave person arriving at noon is not late); it is listed as worked on leave
         const judge=!(fl&&fl.noJudge)&&!lv;
         if(lv&&!(fl&&fl.unpaid))(byEmp[e._id].leaveDays=byEmp[e._id].leaveDays||[]).push({d:date,t:lv.type,paid:lv.paid,half:lv.half,worked:true});
-        if(judge&&u&&u.firstIn&&_isLatePunch(u.firstIn,e,date))byEmp[e._id].late++;
+        if(judge&&u&&u.firstIn&&_isLatePunch(u.firstIn,e,date,srq))byEmp[e._id].late++;
         // a day still going on (today) cannot be a missing punch-out or an early leave
-        if(tallyOn&&judge)hshiftTallyDay(byEmp[e._id],hshiftDayFacts(e,date,u?u.punches:[],spol,hshiftExcusedOf(excuseMap,e._id,date),date<noPunchBefore),date,spol);
-        if(otOn&&judge)hshiftOtTallyDay(byEmp[e._id],hshiftComputeOt(e,date,u?u.punches:[],spol,date<noPunchBefore),date);
+        if(tallyOn&&judge)hshiftTallyDay(byEmp[e._id],hshiftDayFacts(e,date,u?u.punches:[],spol,hshiftExcusedOf(excuseMap,e._id,date),date<noPunchBefore,srq),date,spol);
+        if(otOn&&judge)hshiftOtTallyDay(byEmp[e._id],hshiftComputeOt(e,date,u?u.punches:[],spol,date<noPunchBefore,srq),date);
       } else if(!isSunday&&!isHoliday){
         // Absent only on working days (Mon–Sat). Sundays and public holidays are off and not counted.
         if(lv){
@@ -2002,6 +2015,7 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   const res={byEmp,startDay,endDay:lastDay,days,noPunchDays,failedDays,trackedCount,excusesUnread};
   if(leaveUnread)res.leaveUnread=true;                   // only present when true (and only while leave is switched on)
   if(correctionsUnread)res.correctionsUnread=true;      // only present when true: with no corrections the result is exactly what it always was
+  if(shiftRequestsUnread)res.shiftRequestsUnread=true;  // only present when true (and only while templates are in force)
   return res;
 }
 
@@ -2026,6 +2040,7 @@ async function _computeMonthlyAttendance(monthKey){
   Object.defineProperty(result,'excusesUnread',{value:!!r.excusesUnread,enumerable:false,writable:true});
   Object.defineProperty(result,'correctionsUnread',{value:!!r.correctionsUnread,enumerable:false,writable:true});
   Object.defineProperty(result,'leaveUnread',{value:!!r.leaveUnread,enumerable:false,writable:true});
+  Object.defineProperty(result,'shiftRequestsUnread',{value:!!r.shiftRequestsUnread,enumerable:false,writable:true});
   // a past month is cached for the session — but never one with a day that could not be read (it would keep the outage)
   if(!isCurrent&&!r.failedDays.length&&!r.excusesUnread)monthlyAttendanceCache[monthKey]=result;
   return result;

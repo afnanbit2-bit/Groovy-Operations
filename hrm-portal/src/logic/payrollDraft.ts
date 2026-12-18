@@ -146,6 +146,7 @@ export async function readCountedAttendance(read: SpanReader, empId: string, win
   const att: Row = { ...a, failedDays: failed }
   if (r.correctionsUnread) att.correctionsUnread = true
   if (r.leaveUnread) att.leaveUnread = true
+  if (r.shiftRequestsUnread) att.shiftRequestsUnread = true
   return { att, failedDays: failed }
 }
 
@@ -160,6 +161,7 @@ export function freshSpanReader(deps: {
   rawPolicies: () => Row | null
   today: () => string
   stored: (doctype: string, row: Row) => Row
+  shiftRequests?: (start: string, end: string) => Promise<{ rows: S.ShiftRequest[]; unread: boolean }>
 }): SpanReader {
   return async (start, end) => {
     const today = deps.today()
@@ -175,6 +177,8 @@ export function freshSpanReader(deps: {
     const exc = await safe(async () => S.excuseMap((await deps.listRange('Attendance Excuse', 'date', start, end)).map((r) => deps.stored('Attendance Excuse', r))), {} as Row)
     const leaveOn = !!(policies as Row).leaveActive
     const lv = leaveOn ? await safe(async () => A.leaveMap((await deps.listRange('Leave Application', 'from_date', addDays(start, -92), end)).map((r) => deps.stored('Leave Application', r)), start, end), {} as Row) : { v: {} as Row, unread: false }
-    return { employees: deps.people(), policies, data, failed, today, corrMap: corr.v, corrUnread: corr.unread, leave: lv.v, leaveUnread: lv.unread, excuses: exc.v, excusesUnread: exc.unread }
+    // approved shift requests (only while templates are in force, like the main app): a server refusal means the rules are not published, so none can exist
+    const sr = S.activeOn(S.shiftPolicy(policies), end) && deps.shiftRequests ? await deps.shiftRequests(start, end) : { rows: [], unread: false }
+    return { employees: deps.people(), policies, data, failed, today, corrMap: corr.v, corrUnread: corr.unread, leave: lv.v, leaveUnread: lv.unread, excuses: exc.v, excusesUnread: exc.unread, shiftRequests: sr.rows, shiftRequestsUnread: sr.unread }
   }
 }

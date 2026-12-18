@@ -307,6 +307,20 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: Object.fromEntries(['employeeId', 'employeeName', 'date', 'kind', 'reason', 'by', 'byName', 'at'].map((k) => [k, k])),
     staffSet: true,
   },
+  // shift_requests/{auto id}: NEW (rules proposal: rules/shift_requests.rules.txt). An APPROVED request changes the person's shift for its days (js/hrm-shifts.js hshiftRequestFor).
+  // Created by afnan/ammar/mustafa on a person's behalf (addStaff); a decision is a patch of the five decision keys only (updateStaff). Nobody deletes.
+  'Shift Request': {
+    doctype: 'Shift Request',
+    collection: 'shift_requests',
+    scope: 'own',
+    own: { kind: 'field', field: 'employeeId' },
+    fields: {
+      employee: 'employeeId', employee_name: 'employeeName', department: 'department', shift: 'shift', from_date: 'fromDate', to_date: 'toDate', reason: 'reason', status: 'status',
+      requested_by: 'requestedBy', requested_by_name: 'requestedByName', created_at: 'createdAt', decided_by: 'decidedBy', decided_by_name: 'decidedByName', decided_at: 'decidedAt', decision_note: 'decisionNote',
+    },
+    staffAdd: true,
+    staffUpdate: ['status', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote'],
+  },
   // overtime_approvals/{empId}_{date}: js/hrm-overtime.js. Rules: read isOM, create/update afnan/ammar/mustafa, edits appended.
   'Overtime Approval': {
     doctype: 'Overtime Approval',
