@@ -177,3 +177,17 @@
 - Vitest 2,799 (37 files), typecheck, build, emulator 258/0, Playwright 96 loads 0 errors, repo checks.
 ### Next
 - Ammar: PROJECT_SUMMARY.md Phase 6 "What Ammar runs". Then Phase 7 (payroll calculation, exit settlement, pay rules editing).
+## Phase 7 (HRM portal Payroll, branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Port payroll with the logic intact: Due, All staff, Runs, History, Period sheet, slip dialog, approve, unapprove, mark paid, pay selected. Writes behind `VITE_PAYROLL_WRITE` (OFF).
+### Decisions
+- Engine copied mechanically from js/ (ts-nocheck, reached via `payAny.ts`), parity tested in a vm. Not built: save/recalculate, piece draft, OT-period approval, Exit settlement, PDF. No new rules (existing ones cover every write). Full list: DECISIONS.md P7-1..11, W (rule vs code), X (gotchas).
+### Files touched
+- `hrm-portal/src/{logic/{payPeriods,payrollCore,pieceCore,purchasesCore,payIndividual,pieceExt,payAny,payroll},stores/{payroll,payrollWriter},views/Payroll.vue,components/PayslipDialog.vue,config/flags.ts,data/{gate,registry}.ts,router.ts}`, `tests/payroll.*.test.ts`, `tests/payWorld.ts`, `tests/rules-emulator-hrm-portal.js` (+8).
+- Not touched: `firestore.rules`, `sw.js`, `js/*`, `attendance-sync/`.
+### Gotchas
+- Date.now 1 ms drift in ext parity (masked). Emulator `as(w)` makes a new Firestore per call. Playwright ESM import needs createRequire('/opt/node-tools/node_modules/'). Emulator deps live in /tmp/emu.
+### Done
+- Vitest 2,850 (41 files), typecheck, build, emulator 266/0, Playwright 52 combos 0 problems, wiring 44, invariants 806, netlify-node20 52.
+### Next
+- Ammar: PROJECT_SUMMARY.md "WHAT AMMAR MUST RUN MANUALLY, IN ORDER". Then save/recalculate in the portal.

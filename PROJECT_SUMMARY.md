@@ -394,3 +394,95 @@ Branch `claude/project-thread-jz73bd`, draft PR #118 (same PR as Phases 0 to 3; 
 - Nothing ran against live Firestore. The exit and loan documents built by the TypeScript ports were not run through the real rules (hypothesis, unverified).
 - Without the `user_accounts` rule the Login column shows "unknown" and the switch is refused.
 - Visual match was reviewed from screenshots, not pixel measured.
+
+
+---
+
+# Phase 7 summary (Payroll)
+
+Branch `claude/project-thread-jz73bd`, draft PR #118 (same PR as Phases 0 to 6; no new PR). Nothing here is merged, published or switched on. Details: DECISIONS.md "Phase 7" (P7-1..11, rule versus code W, gotchas X).
+
+## What is wired
+- Payroll screen (`/payroll`, owner and manager; a worker is sent Home): tabs Due, All staff, Runs, History, Period sheet (`?tab=` and `?run=` in the address). Strip counts, per person plan and payable, register totals and CSV export come from the ported engine.
+- Payslip dialog: Approve and Unapprove (stored fixed-pay drafts), Mark paid, Pay selected. Mark paid is one transaction with the loan, advance, purchase and piece-lock side effects and the same refusals as GRVY Ops (`loan-changed`, `passes-changed`, `piece-already-paid`).
+- Reports: the Period sheet tile opens `/payroll?tab=sheet`.
+- Pure engine ported with parity tests that run the ORIGINAL `js/` in a vm (`src/logic/payPeriods.ts`, `payrollCore.ts`, `pieceCore.ts`, `purchasesCore.ts`, `ppol.ts`, `payIndividual.ts`, `pieceExt.ts`).
+
+## Built but behind a flag (OFF in a real build)
+- `VITE_PAYROLL_WRITE` (approve, unapprove, mark paid, pay selected and their side effects). Reads are always on.
+
+## Not built (by design; each is refused with a sentence pointing to GRVY Ops)
+- Save or recalculate a draft, piece-rate draft and approval, approve while overtime counts for the period, Exit settlement, payslip PDF, the "Advances and loans outstanding" report.
+
+## Tests (Node 20.20.2)
+- Vitest 41 files, 2,850 tests passed (37 files and 2,799 before Phase 7; plus 51: parity 15 + writer parity 4, writes 20, screens 12). `vue-tsc --noEmit` clean. `npm run build` OK.
+- Rules emulator `tests/rules-emulator-hrm-portal.js`: 266 passed, 0 failed (258 before plus 8 new real-rules cases for the Phase 7 writes).
+- Playwright: 52 combos (owner, manager, worker x 1280 and 360 x light and dark; the five tabs and the slip dialog), 0 console or page errors, no horizontal overflow, worker sent Home.
+- `node tests/run.js` hrm-portal-wiring (44), invariants (806), netlify-node20 (52) pass.
+- Mutation checks: a deliberate change in the port made 5 parity tests fail; a change to the balance-changed condition made 1 writes test fail.
+- `sw.js`, `firestore.rules`, `js/`, `attendance-sync/` untouched.
+
+## What Ammar runs, in order (nothing below was run by me)
+See the whole-build list below (step 9). In short: review DECISIONS.md P7-3, P7-7 and W; then turn on `VITE_PAYROLL_WRITE=live` and test with one harmless slip beside GRVY Ops. No rules to publish for Phase 7.
+
+## Risks and unverified
+- No real past payroll run was compared (no production credentials here). The engine is proven equal to the original JS on fuzz and fixtures only.
+- Mark paid and the real rules were exercised on the emulator and the fake adapter only, never on live Firestore.
+- Payslip read is open to every signed-in user in the existing rules until the sign-up lockdown.
+- Visual match was reviewed from screenshots, not pixel measured.
+
+---
+
+# WHOLE-BUILD DELIVERABLE (Phases 0 to 7, final)
+
+Branch `claude/project-thread-jz73bd`, draft PR #118, base `be80766` for Phase 7. Nothing was merged, deployed, published or written to production, and no secret was set. Every figure below comes from commands run in the sessions that built it; what could not be checked is marked.
+
+## A. What was built, per phase
+- **Phase 0**: Node 20, server-side gate (edge function and `hrm-session`), `HRM_ACCESS` switch, portal shell. Section 1 above.
+- **Phase 1**: data layer (registry, `ScopedStore`, Firestore and fake adapters), My Profile, My Team org chart, Sign-up Requests.
+- **Phase 2**: Leave approver view, own Payslip History, Notifications, Home per role, Kiosk requests and Announcements (behind switches).
+- **Phase 3**: Attendance (daily, monthly), Employee Checkin, Shift Timings, Overtime, Reports hub with five reports, Attendance Requests approver view. Roster and Shift Assignments cancelled.
+- **Phase 4**: Holidays (list, calendar, owner draft from `date-holidays`).
+- **Phase 5**: Recruitment (openings, candidates, interviews, onboarding).
+- **Phase 6**: Employees, Exits, Advances approvals, Loans, Piece rates, Policy Engine, Change Log.
+- **Phase 7**: Payroll (this section). No placeholder screens remain.
+
+## B. Done criteria
+| Criterion | Result | Evidence |
+|---|---|---|
+| Gate, no second login, fade back, main app unchanged, Node 20, role blocking | As in section 3 above (Phase 0 table). Criterion 1 is NOT VERIFIED on a real deploy; 2 to 5 pass in tests. | Section 3 |
+| Payroll engine equals the original | PASS on fuzz and fixtures (8,000 + 8,000 + 7,000 cases and more); real past runs NOT compared | `tests/payroll.parity.test.ts`, `payroll.writer.parity.test.ts` |
+| Pay writes off by default and atomic | PASS in tests | `payroll.writes.test.ts` (20), flag default OFF |
+| Pay access owner or manager only, worker blocked | PASS in tests and Playwright | `payroll.screens.test.ts`, `/tmp` Playwright run (52 combos, 0 problems) |
+| Existing rules cover every Phase 7 write | PASS on the emulator | 266 passed, 0 failed |
+| No change to `sw.js`, `firestore.rules`, `js/`, `attendance-sync/` | PASS | `git diff` shows none of them touched in Phase 7 |
+| Behaviour on live Firebase and Netlify | NOT VERIFIED | Nothing was deployed from here |
+
+## C. Decisions and assumptions
+DECISIONS.md holds all of them (P0 to P7, sections A to X). The ones that need Ammar: P7-3 (what Payroll will not do), P7-7 (Mustafa may approve and pay, the mock says owner only), `otCountFrom` (shift end versus minute 31, section W), P4-6, and the open question in `user_accounts.rules.txt`.
+
+## D. WHAT AMMAR MUST RUN MANUALLY, IN ORDER
+Nothing here was run by me. Do each step, check it, then go on.
+1. **Read PR #118** (draft) and DECISIONS.md. Rollback: close the PR.
+2. **Make the secret** (any machine): `openssl rand -base64 48`. Keep it out of chat.
+3. **Netlify, Site configuration, Environment variables** (scopes Functions and Runtime, contexts Production and Deploy Previews): `HRM_COOKIE_SECRET` = the value; `HRM_ACCESS` = `owner`. Changes: the gate starts to accept signed cookies and lets only owners in. Rollback: delete `HRM_COOKIE_SECRET` (the gate closes for everyone).
+4. **Deploy preview of the PR branch.** Read its URL from the PR's Netlify status. Check the build log shows Node 20. Run the preview checklist in section 6 above (steps 4 to 6 there: the `curl -sI` redirects and 403s, `_session`, function health, then sign in as owner, manager and worker in a normal tab). Changes nothing in production.
+5. **Rules, one set at a time**, each as its own commit on a branch, then re-run the existing rules suites, then publish from the repo file: Firebase Console, Firestore Database, Rules, paste the COMPLETE `firestore.rules`, Publish. Proposals live in `hrm-portal/rules/`: `kiosk_requests.rules.txt`, `announcements.rules.txt`, `recruitment.rules.txt`, `user_accounts.rules.txt` (splice inside `match /databases/{database}/documents`). Emulator command: `cd <repo> && EMU_DEPS=/tmp/emu/node_modules /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-portal "node tests/rules-emulator-hrm-portal.js"` (needs Java 21; expect `266 passed, 0 failed` before any splice). Changes: new collections become writable by the named people. Rollback: Console, Rules, history, restore the previous version. Phase 7 needs NO rules.
+6. **Flip write switches one at a time** (build-time variables: Netlify, Environment variables, set to `live`, then Deploys, Trigger deploy; test after each): `VITE_POLICY_WRITE`, `VITE_ADVANCES_WRITE`, `VITE_EMPLOYEES_WRITE`, `VITE_LOANS_WRITE`, `VITE_EXITS_WRITE`, `VITE_OVERTIME_WRITE`, `VITE_CORRECTIONS_WRITE`, `VITE_SHIFT_SETTINGS_WRITE`, `VITE_HOLIDAYS_WRITE`, `VITE_RECRUITMENT_WRITE`, `VITE_KIOSK_REQUESTS`, `VITE_ANNOUNCEMENTS`, and last `VITE_PAYROLL_WRITE`. Leave `VITE_SELF_SERVICE` and `VITE_SIGNUP_BACKEND` unset until their rules exist. For payroll: approve and pay ONE harmless slip and compare it with GRVY Ops (same net, balances, purchase billed, piece lock). Rollback for each: delete the variable and redeploy.
+7. **Optional, managers**: `HRM_ACCESS=managers`, redeploy. Rollback: `owner`.
+8. **Workers**: `HRM_ACCESS=all` ONLY after the sign-up rules lockdown is live (payslips are readable by every signed-in user until then). Rollback: `owner`, redeploy.
+9. **Merge PR #118 only when you say merge**: `gh pr ready 118`, then merge in GitHub. Before merging read `CACHE_VERSION` in `sw.js` on both sides and bump past both if main moved. Rollback: revert the merge commit.
+
+## E. Known issues and limits
+- No real past payroll run was compared; no live Firebase or Netlify run of anything.
+- Payroll cannot save or recalculate a draft, handle piece-rate or overtime periods, settle an exit or print a PDF; those stay in GRVY Ops (P7-3).
+- `pcoreComputeSlip` is only called by tests (groundwork).
+- Rule versus code differences (W): shift-template gating of early leave and missing punch-outs, overtime off by default, `otCountFrom`, the cap that pays nothing.
+- Payslip read is open to all signed-in users in the existing rules.
+- The "Advances and loans outstanding" report is still a stub.
+- Chunk size warning in the build.
+
+## F. Next steps
+- Decide the open questions in C.
+- Save and recalculate in the portal (needs a read of attendance ranges), then piece-rate drafts and overtime periods, then Exit settlement and the PDF.
+- Tighten the `payslips` read rule with the sign-up lockdown.

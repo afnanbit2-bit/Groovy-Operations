@@ -172,3 +172,11 @@ is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file,
 - `DataAdapter.transact` is new (Firestore `runTransaction`), used for advance approval, exit moves and loan approval.
 - `?devp6=1` (localhost simulation only) adds an archived person, a duplicate username, a piece cutter, a closed exit and `user_accounts`.
 - `user_accounts` has no rule yet: see `rules/user_accounts.rules.txt` (proposed, not published). Details: DECISIONS.md section R to U.
+
+## Phase 7 notes
+
+- Payroll (`/payroll`, owners and managers; a worker is sent Home): Due, All staff, Runs, History, Period sheet, and a payslip dialog with Approve, Unapprove and Mark paid. Pay selected is on Due.
+- One more build-time switch, OFF in a real build: `VITE_PAYROLL_WRITE` (set to `live`, then redeploy). Reads are always on. No new Firestore rules: the existing ones cover every Phase 7 write.
+- `src/logic/{payPeriods,payrollCore,pieceCore,purchasesCore,payIndividual}.ts` are mechanical copies of the main app's pay code (`@ts-nocheck`, reached from typed code through `payAny.ts`), with parity tests that run the original in a vm (`tests/payroll.parity.test.ts`, `payroll.writer.parity.test.ts`). Do not "improve" them; change `js/` first and re-copy.
+- Not in the portal: save or recalculate a draft, piece-rate drafts, approving when overtime counts for the period, Exit settlement, payslip PDF. Each is refused with a sentence pointing to GRVY Ops.
+- `?devrole=owner` on localhost shows November 2026 slips (approved with a loan, approved with an advance, paid, draft). Details: DECISIONS.md section V to X.
