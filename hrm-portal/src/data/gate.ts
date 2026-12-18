@@ -12,6 +12,8 @@ interface Gate {
   scope: 'all' | 'worker' | 'worker-write' | 'write'
   /** A write by an owner or manager also needs this switch (advance_requests: a worker's own request is the `selfService` switch, the approval queue is `advancesWrite`). */
   staffWrite?: FeatureKey
+  /** Other switches that also satisfy `staffWrite` (a payment writes advance_requests: it is the payroll switch, not the advances one). */
+  staffWriteAlso?: FeatureKey[]
 }
 export const GATED: Record<string, Gate> = {
   kiosk_requests: { feature: 'kiosk', scope: 'all' },
@@ -19,7 +21,7 @@ export const GATED: Record<string, Gate> = {
   announcement_reads: { feature: 'announcements', scope: 'all' },
   attendance_requests: { feature: 'selfService', scope: 'all' },
   leave_requests: { feature: 'selfService', scope: 'worker-write' },
-  advance_requests: { feature: 'selfService', scope: 'worker', staffWrite: 'advancesWrite' },
+  advance_requests: { feature: 'selfService', scope: 'worker', staffWrite: 'advancesWrite', staffWriteAlso: ['payrollWrite'] },
   // Phase 3: reads allowed, writes only with the flag on
   hrm_policies: { feature: 'shiftSettingsWrite', also: ['holidaysWrite', 'policyWrite'], scope: 'write' },
   policy_change_log: { feature: 'shiftSettingsWrite', also: ['holidaysWrite', 'policyWrite'], scope: 'write' },
@@ -32,11 +34,16 @@ export const GATED: Record<string, Gate> = {
   interviews: { feature: 'recruitmentWrite', scope: 'write' },
   onboarding_tasks: { feature: 'recruitmentWrite', scope: 'write' },
   // Phase 6: people records and money. Reads allowed, writes only with the flag on.
-  employees: { feature: 'employeesWrite', also: ['exitsWrite', 'advancesWrite', 'loansWrite'], scope: 'write' },
+  employees: { feature: 'employeesWrite', also: ['exitsWrite', 'advancesWrite', 'loansWrite', 'payrollWrite'], scope: 'write' },
   user_accounts: { feature: 'employeesWrite', scope: 'write' },
   employee_exits: { feature: 'exitsWrite', scope: 'write' },
-  loans: { feature: 'loansWrite', scope: 'write' },
+  loans: { feature: 'loansWrite', also: ['payrollWrite'], scope: 'write' },
   pay_rates: { feature: 'policyWrite', scope: 'write' },
+  // Phase 7: payroll. Reads allowed, writes only with the flag on (one transaction touches all of these, so the gate refuses it before anything commits).
+  payslips: { feature: 'payrollWrite', scope: 'write' },
+  payroll_runs: { feature: 'payrollWrite', scope: 'write' },
+  employee_purchases: { feature: 'payrollWrite', scope: 'write' },
+  piece_paid: { feature: 'payrollWrite', scope: 'write' },
 }
 
 export class FeatureOffError extends DeniedError {
@@ -51,7 +58,7 @@ export function gateAdapter(inner: DataAdapter, actorRole: () => 'owner' | 'mana
     const g = GATED[collection]
     if (!g) return
     const worker = actorRole() === 'worker'
-    if (write && !worker && g.staffWrite && !on(g.staffWrite)) throw new FeatureOffError(g.staffWrite, collection)
+    if (write && !worker && g.staffWrite && !on(g.staffWrite) && !(g.staffWriteAlso ?? []).some(on)) throw new FeatureOffError(g.staffWrite, collection)
     if (on(g.feature) || (g.also ?? []).some(on)) return
     if (g.scope === 'all' || (g.scope === 'worker' && worker) || (g.scope === 'worker-write' && worker && write) || (g.scope === 'write' && write)) throw new FeatureOffError(g.feature, collection)
   }

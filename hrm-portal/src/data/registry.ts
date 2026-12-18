@@ -170,7 +170,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     own: { kind: 'field', field: 'employeeId' },
     fields: {
       employee: 'employeeId', employee_name: 'employeeName', amount: 'amount', reason: 'reason', requested_by: 'requestedBy', requested_at: 'requestedAt', status: 'status',
-      approved_by: 'approvedBy', approved_at: 'approvedAt', rejection_reason: 'rejectionReason', notes: 'notes', repayment_months: 'monthDeductionPlan', remaining_balance: 'remainingBalance',
+      approved_by: 'approvedBy', approved_at: 'approvedAt', rejection_reason: 'rejectionReason', notes: 'notes', repayment_months: 'monthDeductionPlan', remaining_balance: 'remainingBalance', repaid_at: 'repaidAt',
       paid_via: 'paidVia', paid_on: 'paidOn', paid_by: 'paidBy',
     },
     create: {
@@ -403,6 +403,68 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     own: null,
     fields: identity(['operation', 'articleCode', 'unit', 'ratePaisa', 'effectiveFrom', 'createdAt', 'createdBy', 'createdByName', 'note', 'status', 'voidReason', 'voidedBy', 'voidedAt']),
     staffAdd: true,
+    staffTx: true,
+  },
+  // ---- Phase 7: payroll. Stored names (identity); staff screens only. Writes go through stores/payrollWriter.ts behind VITE_PAYROLL_WRITE (config/flags.ts). ----
+  // payslips as the payroll screens and the mark-paid transaction see them: every field js/payroll-core.js writes (pcoreComputeSlip's document) plus what approving and paying add.
+  // The worker's own payslips are read through `Salary Slip` above (Phase 2); this doctype is staff-only (own: null, so a worker can neither list nor get it).
+  'Payslip Record': {
+    doctype: 'Payslip Record',
+    collection: 'payslips',
+    scope: 'own',
+    own: null,
+    fields: identity(['absentDeduction', 'actualAbsentDays', 'advanceDeduction', 'approvedAt', 'approvedBy', 'approvedByName', 'attendance', 'basicSalary', 'createdAt', 'createdBy', 'createdVia', 'creditIds', 'cycle', 'dailyRate', 'deductionDetail', 'department', 'designation',
+      'earlyAbsentEquivalent', 'earlyLeaves', 'effectiveAbsentDays', 'employeeId', 'employeeName', 'excusesUnread', 'grossSalary', 'id', 'lateAbsentEquivalent', 'lateDays', 'loanDeduction', 'loanVariable', 'manualAdjustments', 'missingOutAbsentEquivalent', 'missingOuts', 'month', 'monthlyBasic',
+      'netPayable', 'notes', 'otherDeductions', 'otherNote', 'overtime', 'overtimeMinutes', 'overtimePay', 'overtimeUnread', 'paidBy', 'paidOn', 'paidVia', 'payDay', 'payType', 'paygrade', 'payrollRunId', 'periodEnd', 'periodLabel', 'periodStart', 'pieceAdjustment', 'pieceAliasKey', 'pieceAttention',
+      'pieceBasis', 'pieceFlags', 'pieceGross', 'pieceLines', 'piecePassIds', 'pieceUnrated', 'presentDays', 'purchaseIds', 'purchaseRefund', 'purchasingDeduction', 'rev', 'status', 'totalDeductions', 'updatedAt', 'updatedBy', 'workingDays',
+      'paidAt', 'appliedLoans', 'appliedAdvances', 'applied', 'handedOverBy', 'paidExternally', 'outside', 'run', 'totalWorkingDays']),
+    staffSet: true,
+    staffTx: true,
+  },
+  // payroll_runs: the old batch run header (js/hrm.js _payRunTotals). Read only here: the individual flow has no run document, a run is the payslips that share a payrollRunId.
+  'Payroll Run': {
+    doctype: 'Payroll Run',
+    collection: 'payroll_runs',
+    scope: 'own',
+    own: null,
+    fields: identity(['id', 'month', 'cycle', 'periodStart', 'periodEnd', 'periodLabel', 'payDay', 'status', 'totalEmployees', 'totalGrossSalary', 'totalDeductions', 'totalNetPayable', 'totalAdvanceCleared', 'totalLoanCleared', 'createdAt', 'createdBy', 'createdByName', 'paidAt', 'paidBy', 'notes']),
+  },
+  // employee_purchases: billed (or credit applied) in the mark-paid transaction by the purchases extension (js/purchases.js PBUY_TX_EXT). Rules: owner/Mustafa billing patch.
+  'Employee Purchase': {
+    doctype: 'Employee Purchase',
+    collection: 'employee_purchases',
+    scope: 'own',
+    own: null,
+    fields: identity(['id', 'employeeId', 'employeeName', 'grade', 'discountPct', 'variantId', 'sku', 'productTitle', 'color', 'size', 'articleName', 'qty', 'unitPrice', 'listTotal', 'discount', 'finalPrice', 'date', 'createdAt', 'enteredBy', 'enteredByName', 'status', 'billedOnPayslip', 'billedAt',
+      'erpStockDone', 'stockAtEntry', 'snapshotDay', 'stockWarn', 'note', 'creditOpen', 'creditAmount', 'creditSlipId', 'creditAppliedAt', 'voidReason', 'voidedAt', 'voidedBy', 'voidedByName']),
+    staffTx: true,
+  },
+  // piece_paid/{gpId}: one lock per gate pass paid on a piece payslip (js/payroll-individual.js PIND_PIECE_EXT). Created in the mark-paid transaction, never updated.
+  'Piece Paid': {
+    doctype: 'Piece Paid',
+    collection: 'piece_paid',
+    scope: 'own',
+    own: null,
+    fields: identity(['gpId', 'slipId', 'employeeId', 'qty', 'paidAt', 'by']),
+    staffSet: true,
+    staffTx: true,
+  },
+  // gatepasses: read inside the piece mark-paid transaction (the passes a piece payslip paid). Only the fields js/piece-core.js reads.
+  'Gate Pass': {
+    doctype: 'Gate Pass',
+    collection: 'gatepasses',
+    scope: 'own',
+    own: null,
+    fields: identity(['id', 'gpType', 'cutMaster', 'date', 'ts', 'cutQty', 'sizeBreakdown', 'articleCode', 'poId']),
+    staffTx: true,
+  },
+  // pos: read inside the piece mark-paid transaction (a cancelled PO refuses the payment).
+  'Purchase Order': {
+    doctype: 'Purchase Order',
+    collection: 'pos',
+    scope: 'own',
+    own: null,
+    fields: identity(['id', 'poStatus']),
     staffTx: true,
   },
   // activity: the main app's audit row (js/shared.js logActivity). Rules: any signed-in user creates, nobody updates or deletes.

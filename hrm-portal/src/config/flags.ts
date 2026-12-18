@@ -52,9 +52,14 @@ export const DEV_SIGNUP_KEY = 'hrm-portal-devsignup'
 //   advancesWrite   VITE_ADVANCES_WRITE=live   Advance approve / reject / mark paid / clear / new (advance_requests + employees.advanceBalance in one transaction).
 //   loansWrite      VITE_LOANS_WRITE=live      Loan request / approve / reject / pause / resume / remove (loans + employees.loanMonthlyDeduction, transactions as plnApprove).
 //   policyWrite     VITE_POLICY_WRITE=live     Policy Engine saves (hrm_policies/main single-key patch + policy_change_log + hrm_notifications), and piece-rate cards (pay_rates).
+//
+// Phase 7 WRITE flag (payroll, the last phase). Reads of payslips, payroll_runs, employee_purchases and piece_paid are always attempted; every write is refused by the gate AND hidden by
+// the screens while the switch is off. It covers approve, unapprove and mark paid, and so every side effect of mark paid (the employee balances, loans, advance_requests, employee_purchases
+// billing and the piece_paid locks): they are one transaction, so they are all on or all off. afnan/ammar/mustafa (the main app's _canManagePayslips).
+//   payrollWrite    VITE_PAYROLL_WRITE=live    Payslip Approve / Unapprove / Mark paid / Pay selected, exactly the main app's pindApprove, pindUnapprove and _payMarkPaidTx.
 export type FeatureKey =
   | 'selfService' | 'kiosk' | 'announcements' | 'shiftSettingsWrite' | 'holidaysWrite' | 'overtimeWrite' | 'correctionsWrite' | 'recruitmentWrite'
-  | 'employeesWrite' | 'exitsWrite' | 'advancesWrite' | 'loansWrite' | 'policyWrite'
+  | 'employeesWrite' | 'exitsWrite' | 'advancesWrite' | 'loansWrite' | 'policyWrite' | 'payrollWrite'
 
 const ENV_NAME: Record<FeatureKey, string> = {
   selfService: 'VITE_SELF_SERVICE',
@@ -70,6 +75,7 @@ const ENV_NAME: Record<FeatureKey, string> = {
   advancesWrite: 'VITE_ADVANCES_WRITE',
   loansWrite: 'VITE_LOANS_WRITE',
   policyWrite: 'VITE_POLICY_WRITE',
+  payrollWrite: 'VITE_PAYROLL_WRITE',
 }
 
 export function featureOn(key: FeatureKey, opts: { dev: boolean; env?: Record<string, string | undefined> }): boolean {
