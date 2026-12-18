@@ -8,6 +8,7 @@ import { storedRow } from '@/data/registry'
 import { useSession } from '@/auth/session'
 import * as K from '@/logic/kiosk'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 
 const fail = (message: string): Done => ({ ok: false, message })
 
@@ -41,7 +42,7 @@ export const useKioskStore = defineStore('kiosk', () => {
     try {
       const emps = await store.value.list<EmployeeRecord>('Employee')
       workers.value = emps
-        .filter((e) => !e.user_id && e.attendance_device_id && String(e.status || 'active').toLowerCase() !== 'inactive')
+        .filter((e) => !e.user_id && e.attendance_device_id && isActiveEmployee(e))
         .map((e) => ({ id: e.name, name: e.employee_name, machineId: String(e.attendance_device_id), department: e.department || '' }))
         .sort((a, b) => a.name.localeCompare(b.name))
     } catch {

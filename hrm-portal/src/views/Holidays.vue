@@ -43,7 +43,7 @@ async function suggest() {
   busy.value = true
   try {
     draft.value = await hs.suggest(year.value)
-    toast('Suggested from the date-holidays package. Confirm the moon dates, then save.')
+    toast('Suggested from the date-holidays package, from today on. Confirm the moon dates, then save.')
   } catch {
     toast('Could not load the holiday suggestions. Add the days by hand, or try again.')
   } finally {
@@ -71,7 +71,7 @@ function save() {
   const d = draft.value
   if (!d) return
   err.value = ''
-  const p = H.planSave(hs.list, d)
+  const p = H.planSave(hs.list, d, hs.today)
   if (!p.ok) {
     err.value = p.errors[0]
     return
@@ -83,7 +83,7 @@ function save() {
   reason.value = ''
   askReason.value = true
 }
-const plan = computed(() => (draft.value ? H.planSave(hs.list, draft.value) : null))
+const plan = computed(() => (draft.value ? H.planSave(hs.list, draft.value, hs.today) : null))
 async function confirmSave() {
   if (!draft.value) return
   busy.value = true

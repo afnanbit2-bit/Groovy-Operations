@@ -16,6 +16,7 @@ import { ppolPolicy } from '@/logic/ppol'
 import { fail, ok, refused, useActor, logActivity, notify } from './p6'
 import { useEmployeesStore } from './employees'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 
 export interface LogRow { _id: string; policyKey: string; oldValue: unknown; newValue: unknown; changedBy: string; changedAt: number; reason: string; affectedEmployees: number }
 export type PolicyDef = (typeof POLICY_DEFS)[number]
@@ -59,7 +60,7 @@ export const useDefsStore = defineStore('policy', () => {
   async function persist(key: string, oldValue: unknown, newValue: unknown, reason: string, summary = ''): Promise<Done> {
     const now = Date.now()
     const by = who.name.value
-    const affected = emps.rows.filter((e) => e.status !== 'inactive').length
+    const affected = emps.rows.filter(isActiveEmployee).length
     try {
       await store.value.updateStaff('Policy', 'main', { [key]: newValue, lastUpdatedBy: by, lastUpdatedAt: now })
     } catch (e) {

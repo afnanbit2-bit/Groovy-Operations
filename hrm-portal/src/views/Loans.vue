@@ -13,6 +13,7 @@ import { useEmployeesStore } from '@/stores/employees'
 import { useActor } from '@/stores/p6'
 import { useToast } from '@/composables'
 import { pkr } from '@/logic/payslip'
+import { isActiveEmployee } from '@/logic/active'
 
 const ls = useLoansStore()
 const es = useEmployeesStore()
@@ -31,7 +32,7 @@ const THEME: Record<string, [string, string]> = { active: ['Active', 'green'], p
 const count = (s: string) => ls.rows.filter((l) => l.status === s).length
 const list = computed(() => ls.rows.filter((l) => (tab.value === 'all' ? l.status !== 'removed' : l.status === tab.value)))
 const cur = computed(() => ls.rows.find((l) => l._id === target.value) || null)
-const people = computed(() => es.rows.filter((e) => e.status !== 'inactive').sort((a, b) => String(a.name).localeCompare(String(b.name))))
+const people = computed(() => es.rows.filter(isActiveEmployee).sort((a, b) => String(a.name).localeCompare(String(b.name))))
 const plan = computed(() => (dlg.value === 'new' && nf.value.employeeId ? ls.preview(nf.value.employeeId, nf.value.amount, nf.value.months || null) : null))
 const pct = (l: LoanRow) => (l.totalMonths ? Math.min(100, Math.round(((l.paymentHistory || []).length / l.totalMonths) * 100)) : 0)
 const limits = computed(() => ['P1', 'P2', 'P3', 'P4', 'P5'].map((g) => ({ g, row: (ls.pol.loanTable as Record<string, any>)[g] || {}, disc: (ls.pol.discountLadder as Record<string, number>)?.[g] })))

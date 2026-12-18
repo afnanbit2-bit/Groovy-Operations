@@ -355,3 +355,18 @@
 - Vite inlines VITE_* only if present at BUILD (Netlify scope must include Builds). Verified by building with live.
 ## Done
 - Vitest all pass; see still-off.md in /mnt/project-files/hrm/portal-phase0/.
+
+## Goal
+- HRM portal fixes from Ammar's live Home review (18 Dec 2026): active-only counts, policy-start counting, 12-hour clock, holidays from today.
+## Decisions
+- `isActiveEmployee` (logic/active.ts) = status not inactive and active!==false; used everywhere. DECISIONS.md AE.
+- `countsOn` (logic/policyStart.ts) is the single start-date helper; computeRange/dailyRows gate on it; blank attendanceCountsFrom = nothing counted.
+- Holiday suggestions >= today (Karachi); planSave refuses past suggested rows.
+## Files touched
+- hrm-portal/src/logic/{active,policyStart,attendance,reports,directory,holidays,dates}.ts, stores/*, views/{Home,Attendance,Employees,Holidays,...}.vue, tests/{policyStart,ammar18dec2}.test.ts (new) + 4 adjusted.
+## Gotchas
+- Parity tests give the policy attendanceCountsFrom (original ignores it). Correction message "(24-hour)" kept for parity with js/hrm-corrections.js.
+## Done
+- vitest all, vue-tsc, build, hrm-portal-wiring, invariants, netlify-node20 pass.
+## Next
+- After deploy: check Home shows ~39 people, 0 late marks before 18 Dec, 12-hour clock.

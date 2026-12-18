@@ -13,6 +13,7 @@ import { ADVANCE_PLANS, planText } from '@/logic/requests'
 import { pkr } from '@/logic/payslip'
 import { fmtDate } from '@/logic/format'
 import { ADV_REASON_MAX } from '@/logic/advances'
+import { isActiveEmployee } from '@/logic/active'
 
 const as = useAdvancesStore()
 const es = useEmployeesStore()
@@ -38,7 +39,7 @@ function open(d: typeof dlg.value, id = '') {
   text.value = d === 'approve' ? 'cash' : ''
   word.value = ''
   err.value = ''
-  if (d === 'new') nf.value = { employeeId: es.rows.find((e) => e.status !== 'inactive')?._id || '', amount: '', plan: 1, reason: '', notes: '' }
+  if (d === 'new') nf.value = { employeeId: es.rows.find(isActiveEmployee)?._id || '', amount: '', plan: 1, reason: '', notes: '' }
   if (d === 'clear') shown.value = { n: as.activeRows.length, total: as.activeTotal }
   dlg.value = d
 }
@@ -114,7 +115,7 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
     <Dialog v-if="dlg === 'new'" title="New Advance Request" @close="dlg = ''">
       <p class="muted" style="margin: 0 0 10px; font-size: 13px">{{ as.canClear ? 'Will be approved on the spot (you are an owner).' : 'An owner will be asked to approve this request.' }}</p>
       <div class="kform" data-testid="new-form">
-        <div class="kf"><label for="na-emp">Employee*</label><select id="na-emp" v-model="nf.employeeId" class="inp"><option v-for="e in es.rows.filter((x) => x.status !== 'inactive')" :key="e._id" :value="e._id">{{ e.name }}</option></select></div>
+        <div class="kf"><label for="na-emp">Employee*</label><select id="na-emp" v-model="nf.employeeId" class="inp"><option v-for="e in es.rows.filter(isActiveEmployee)" :key="e._id" :value="e._id">{{ e.name }}</option></select></div>
         <div class="kf"><label for="na-amt">Amount*</label><input id="na-amt" v-model="nf.amount" class="inp" inputmode="numeric" placeholder="PKR" /></div>
         <div class="kf"><label for="na-plan">Repayment plan</label><select id="na-plan" v-model.number="nf.plan" class="inp"><option v-for="p in ADVANCE_PLANS" :key="p" :value="p">{{ planText(p) }}</option></select></div>
         <div class="kf rc-full"><label for="na-why">Reason*</label><textarea id="na-why" v-model="nf.reason" class="inp ta" rows="2" :maxlength="ADV_REASON_MAX" /></div>

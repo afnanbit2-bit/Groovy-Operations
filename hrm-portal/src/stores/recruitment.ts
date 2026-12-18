@@ -12,6 +12,7 @@ import { featureOn } from '@/config/flags'
 import { todayKarachi } from '@/logic/leave'
 import * as R from '@/logic/recruitment'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 
 const fail = (message: string): Done => ({ ok: false, message })
 export const WRITE_OFF = 'Saving here is switched off until the switch is turned on (VITE_RECRUITMENT_WRITE) and the recruitment rules are published. Nothing was changed.'
@@ -307,7 +308,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
   async function removeStep(index: number): Promise<Done> {
     return saveTemplate(templateItems.value.filter((_, i) => i !== index))
   }
-  const peopleWithoutList = computed(() => people.value.filter((p) => String(p.status).toLowerCase() !== 'inactive' && !lists.value.some((l) => l._id === p.id)).sort((a, b) => (a.joined < b.joined ? 1 : a.joined > b.joined ? -1 : a.name.localeCompare(b.name))))
+  const peopleWithoutList = computed(() => people.value.filter((p) => isActiveEmployee(p) && !lists.value.some((l) => l._id === p.id)).sort((a, b) => (a.joined < b.joined ? 1 : a.joined > b.joined ? -1 : a.name.localeCompare(b.name))))
 
   return {
     status, openings, cands, ivs, lists, template, people, isStaff, isOwner, writeOn, today, templateItems, departments, seniors, peopleWithoutList,

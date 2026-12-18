@@ -14,6 +14,7 @@ import { useToast } from '@/composables'
 import { fmtDate, fmtTime12 } from '@/logic/format'
 import { pkr } from '@/logic/payslip'
 import { useSession } from '@/auth/session'
+import { isActiveEmployee } from '@/logic/active'
 
 const session = useSession()
 
@@ -37,7 +38,7 @@ const maskCnic = (c?: string) => String(c || '').replace(/^(\d{5})-(\d{7})-(\d)$
 const shiftTxt = (e: Emp) => (e.shiftStart && e.shiftEnd ? fmtTime12(e.shiftStart) + ' to ' + fmtTime12(e.shiftEnd) : 'Not set')
 const rows = computed(() =>
   es.rows
-    .filter((e) => (stat.value === 'all' ? true : stat.value === 'inactive' ? e.status === 'inactive' : e.status !== 'inactive'))
+    .filter((e) => (stat.value === 'all' ? true : stat.value === 'inactive' ? !isActiveEmployee(e) : isActiveEmployee(e)))
     .filter((e) => !dept.value || e.department === dept.value)
     .filter((e) => !grade.value || e.paygrade === grade.value)
     .filter((e) => !q.value.trim() || [e.name, e.username, e.designation, e.department, e.k40UserId].join(' ').toLowerCase().includes(q.value.trim().toLowerCase()))
@@ -125,7 +126,7 @@ async function toggleFp(ev: Event) {
           <thead><tr><th scope="col">Employee</th><th scope="col">Grade</th><th scope="col">Department</th><th scope="col">Designation</th><th scope="col" style="text-align: right">Basic (PKR)</th><th scope="col">Joined</th><th scope="col">K40 ID</th><th scope="col">Shift</th><th v-if="es.canSeeLogin" scope="col">Login</th></tr></thead>
           <tbody>
             <tr v-for="e in rows" :key="e._id" :data-emp="e._id" style="cursor: pointer" tabindex="0" @click="openEmp(e)" @keydown.enter="openEmp(e)">
-              <td><span class="rc-who"><PAvatar :name="e.name || '?'" :size="28" /><span class="n"><b>{{ e.name }}</b><small v-if="e.status === 'inactive'"><span class="pill gray">Archived</span></small></span></span></td>
+              <td><span class="rc-who"><PAvatar :name="e.name || '?'" :size="28" /><span class="n"><b>{{ e.name }}</b><small v-if="!isActiveEmployee(e)"><span class="pill gray">Archived</span></small></span></span></td>
               <td><GradeBadge :grade="e.paygrade" :size="22" /></td>
               <td>{{ e.department }}</td>
               <td>{{ e.designation }}</td>
@@ -144,7 +145,7 @@ async function toggleFp(ev: Event) {
     <Dialog v-if="sel" :title="sel.name || 'Employee'" drawer @close="openId = ''">
       <div class="rc-dh" data-testid="emp-drawer">
         <PAvatar :name="sel.name || '?'" :size="48" />
-        <div class="n"><div class="nl"><b>{{ sel.name }}</b><GradeBadge :grade="sel.paygrade" :size="26" /><span class="pill" :class="sel.status === 'inactive' ? 'gray' : 'green'">{{ sel.status === 'inactive' ? 'Archived' : 'Active' }}</span></div><span class="muted">{{ sel.designation }}, {{ sel.department }}</span></div>
+        <div class="n"><div class="nl"><b>{{ sel.name }}</b><GradeBadge :grade="sel.paygrade" :size="26" /><span class="pill" :class="!isActiveEmployee(sel) ? 'gray' : 'green'">{{ !isActiveEmployee(sel) ? 'Archived' : 'Active' }}</span></div><span class="muted">{{ sel.designation }}, {{ sel.department }}</span></div>
         <button class="btn out sm" type="button" data-testid="edit-employee" @click="openForm(sel)">Edit</button>
       </div>
       <div class="tabs" role="tablist">

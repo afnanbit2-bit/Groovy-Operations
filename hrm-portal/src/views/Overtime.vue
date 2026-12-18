@@ -11,6 +11,7 @@ import { useToast } from '@/composables'
 import * as S from '@/logic/shifts'
 import * as O from '@/logic/overtime'
 import { fmtDate, fmtTime12 } from '@/logic/format'
+import { isActiveEmployee } from '@/logic/active'
 
 const ot = useOvertimeStore()
 const att = useAttendanceStore()
@@ -46,7 +47,7 @@ async function decide(r: O.OtRow, st: 'approved' | 'rejected') {
   toast(res.message)
 }
 const notEligible = computed(() => {
-  const emps = att.people.filter((p) => p.status !== 'inactive')
+  const emps = att.people.filter(isActiveEmployee)
   return { top: emps.filter((p) => S.otEligible(p, att.rawPolicy).reason === 'grade').length, piece: emps.filter((p) => S.otEligible(p, att.rawPolicy).reason === 'piece').length }
 })
 </script>
