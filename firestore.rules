@@ -54,6 +54,9 @@ service cloud.firestore {
     function rqd() { return request.resource.data; }
     function rsd() { return resource.data; }
     function rtk() { return request.auth.token; }
+    // strB: a string whose size is within [lo, hi]. nearMs: a number within n ms of the server clock.
+    function strB(v, lo, hi) { return v is string && v.size() >= lo && v.size() <= hi; }
+    function nearMs(v, n) { return math.abs(v - request.time.toMillis()) <= n; }
     function userEmail() { return rtk().email; }
     function isOwner() {
       return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'];
@@ -292,7 +295,7 @@ service cloud.firestore {
     function phBy(u) { return u is string && (u + '@groovy.op') == userEmail(); }
     function phIsDayStr(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
     // A stored reason: a string of 1..500 characters that is not just spaces.
-    function phReasonOk(v) { return v is string && v.size() >= 1 && v.size() <= 500 && !v.matches(' +'); }
+    function phReasonOk(v) { return strB(v, 1, 500) && !v.matches(' +'); }
     // pos/{id}/history row limits (13 Oct 2026). `at` orders the history (newest first), so it
     // must be a positive whole number of milliseconds within two days of the server clock: a
     // forged far-future `at` would otherwise sit at the top of every PO's history for good.
@@ -307,7 +310,7 @@ service cloud.firestore {
         && d.get('data', {}) is map && d.get('data', {}).keys().size() <= 40
         && d.get('at', 0) is number && d.get('at', 0) > 0
         && math.floor(d.get('at', 0)) == d.get('at', 0)
-        && math.abs(d.get('at', 0) - request.time.toMillis()) <= 172800000;
+        && nearMs(d.get('at', 0), 172800000);
     }
 
     // ── Operational data (POs, gate passes, returns, fabric in) ──
@@ -1048,7 +1051,7 @@ service cloud.firestore {
     // 18 lines per payslip and leaves the rest for the next one.
     function pbuyUser() { return userEmail().split('@')[0]; }
     // an int of milliseconds within 5 minutes of the server's clock
-    function pbuyNear(ms) { return ms is int && math.abs(ms - request.time.toMillis()) <= 300000; }
+    function pbuyNear(ms) { return ms is int && nearMs(ms, 300000); }
     // the start (UTC midnight, in ms) of the Pakistan day (UTC+5, no DST) that it is `ahead` ms from now
     function pbuyPktDay(ahead) {
       let m = request.time.toMillis() + 18000000 + ahead;
@@ -1092,11 +1095,11 @@ service cloud.firestore {
         && d.finalPrice is int && d.finalPrice == d.listTotal - d.discount
         && pbuyDateOk(d.date)
         && pbuyNear(d.createdAt)
-        && d.enteredBy == pbuyUser() && d.enteredByName is string && d.enteredByName.size() <= 60
-        && d.articleName is string && d.articleName.size() >= 1 && d.articleName.size() <= 200
-        && d.note is string && d.note.size() <= 200
+        && d.enteredBy == pbuyUser() && strB(d.enteredByName, 0, 60)
+        && strB(d.articleName, 1, 200)
+        && strB(d.note, 0, 200)
         && (d.stockAtEntry == null || d.stockAtEntry is int)
-        && d.snapshotDay is string && d.snapshotDay.size() <= 10
+        && strB(d.snapshotDay, 0, 10)
         && d.stockWarn in ['','zero','negative','stale','missing','unread'];
     }
     // VOID: owners only, from recorded or billed, with a reason; from billed it opens a credit of exactly the final price
@@ -1105,8 +1108,8 @@ service cloud.firestore {
       return isOwner()
         && r.status in ['recorded','billed'] && n.status == 'void'
         && rqd().diff(rsd()).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedByName','voidedAt','voidedFrom','creditAmount','creditOpen','creditSlipId'])
-        && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
-        && n.voidedBy == pbuyUser() && n.voidedByName is string && n.voidedByName.size() <= 60
+        && strB(n.voidReason, 1, 300)
+        && n.voidedBy == pbuyUser() && strB(n.voidedByName, 0, 60)
         && pbuyNear(n.voidedAt) && n.voidedFrom == r.status
         && n.creditAmount is int && n.creditAmount == (r.status == 'billed' ? r.finalPrice : 0)
         && (n.creditOpen == (r.status == 'billed') || (r.finalPrice == 0 && n.creditOpen == false))
@@ -1121,7 +1124,7 @@ service cloud.firestore {
       return (isOwner() || isMustafa())
         && r.status == 'recorded' && n.status == 'billed'
         && rqd().diff(rsd()).affectedKeys().hasOnly(['status','billedOnPayslip','billedAt'])
-        && n.billedOnPayslip is string && n.billedOnPayslip.size() >= 1 && n.billedOnPayslip.size() <= 120
+        && strB(n.billedOnPayslip, 1, 120)
         && pbuyNear(n.billedAt)
         && s.status == 'paid' && s.employeeId == r.employeeId
         && resource.id in s.purchaseIds
@@ -1134,7 +1137,7 @@ service cloud.firestore {
       return (isOwner() || isMustafa())
         && r.status == 'void' && r.creditOpen == true && r.creditAmount is int && r.creditAmount > 0 && n.creditOpen == false
         && rqd().diff(rsd()).affectedKeys().hasOnly(['creditOpen','creditSlipId','creditAppliedAt'])
-        && n.creditSlipId is string && n.creditSlipId.size() >= 1 && n.creditSlipId.size() <= 120
+        && strB(n.creditSlipId, 1, 120)
         && pbuyNear(n.creditAppliedAt)
         && s.status == 'paid' && s.employeeId == r.employeeId
         && resource.id in s.creditIds;
@@ -1197,8 +1200,8 @@ service cloud.firestore {
         && pbuyDayMs(d.effectiveFrom) > 0
         && pbuyNear(d.createdAt)
         && d.createdBy == pbuyUser()
-        && d.createdByName is string && d.createdByName.size() <= 60
-        && d.note is string && d.note.size() <= 200;
+        && strB(d.createdByName, 0, 60)
+        && strB(d.note, 0, 200);
     }
     function prateVoidOk() {
       let n = rqd();
@@ -1206,7 +1209,7 @@ service cloud.firestore {
         && rsd().get('status', '') == 'active' && n.status == 'void'
         && n.diff(rsd()).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedAt'])
         && n.diff(rsd()).affectedKeys().hasAll(['status','voidReason','voidedBy','voidedAt'])
-        && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
+        && strB(n.voidReason, 1, 300)
         && n.voidedBy == pbuyUser() && pbuyNear(n.voidedAt);
     }
     match /pay_rates/{id} {
@@ -1242,8 +1245,8 @@ service cloud.firestore {
       return d.keys().hasOnly(['gpId','slipId','employeeId','qty','paidAt','by'])
         && d.keys().hasAll(['gpId','slipId','employeeId','qty','paidAt','by'])
         && d.gpId == gpId
-        && d.slipId is string && d.slipId.size() >= 1 && d.slipId.size() <= 200
-        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 200
+        && strB(d.slipId, 1, 200)
+        && strB(d.employeeId, 1, 200)
         && d.qty is int && d.qty >= 0 && d.qty <= 1000000
         && pbuyNear(d.paidAt)
         && d.by == pbuyUser();
@@ -1354,15 +1357,15 @@ service cloud.firestore {
     function hrmExcuseOk(d, id) {
       return d.keys().hasOnly(['employeeId','employeeName','date','kind','reason','by','byName','at'])
         && d.keys().hasAll(['employeeId','employeeName','date','kind','reason','by','byName','at'])
-        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
-        && d.employeeName is string && d.employeeName.size() <= 80
+        && strB(d.employeeId, 1, 64)
+        && strB(d.employeeName, 0, 80)
         && phIsDayStr(d.date)
         && d.kind in ['early','missingOut']
         && d.reason in ['machine_fault','genuine_mistake']
         && id == d.employeeId + '_' + d.date + '_' + d.kind
         && phBy(d.by)
-        && d.byName is string && d.byName.size() <= 60
-        && d.at is number && math.abs(d.at - request.time.toMillis()) <= 300000;
+        && strB(d.byName, 0, 60)
+        && d.at is number && nearMs(d.at, 300000);
     }
     match /attendance_excuses/{id} {
       allow read:   if isQaRead() || isOM();
@@ -1384,16 +1387,16 @@ service cloud.firestore {
         && (d.status == 'approved' || d.approvedMinutes == 0);
     }
     function hrmOtCommonOk(d, id) {
-      return d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
-        && d.employeeName is string && d.employeeName.size() <= 80
+      return strB(d.employeeId, 1, 64)
+        && strB(d.employeeName, 0, 80)
         && phIsDayStr(d.date)
         && id == d.employeeId + '_' + d.date
         && d.kind in ['weekday','sunday','holiday']
         && d.status in ['approved','rejected']
         && hrmOtMinutesOk(d)
         && phBy(d.by)
-        && d.byName is string && d.byName.size() <= 60
-        && d.at is number && math.abs(d.at - request.time.toMillis()) <= 300000;
+        && strB(d.byName, 0, 60)
+        && d.at is number && nearMs(d.at, 300000);
     }
     function hrmOtCreateOk(d, id) {
       return d.keys().hasOnly(['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
@@ -1448,18 +1451,18 @@ service cloud.firestore {
             || (d.type == 'day_unpaid' && d.ops.size() == 0));
     }
     function hcorrCommonOk(d, id) {
-      return d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
-        && d.employeeName is string && d.employeeName.size() <= 80
+      return strB(d.employeeId, 1, 64)
+        && strB(d.employeeName, 0, 80)
         && phIsDayStr(d.date)
         && id == d.employeeId + '_' + d.date
         && d.type in ['add_punch','fix_time','day_present','day_unpaid']
         && d.dayStatus == (d.type == 'day_present' ? 'present' : (d.type == 'day_unpaid' ? 'unpaid' : 'none'))
         && hcorrOpsOk(d)
-        && d.reason is string && d.reason.size() >= 10 && d.reason.size() <= 300 && !d.reason.matches(' +')
+        && strB(d.reason, 10, 300) && !d.reason.matches(' +')
         && d.status in ['active','void']
         && phBy(d.by)
-        && d.byName is string && d.byName.size() <= 60
-        && d.at is number && math.abs(d.at - request.time.toMillis()) <= 300000;
+        && strB(d.byName, 0, 60)
+        && d.at is number && nearMs(d.at, 300000);
     }
     function hcorrCreateOk(d, id) {
       return d.keys().hasOnly(['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
@@ -1498,24 +1501,24 @@ service cloud.firestore {
     // READ: owners, managers and QA; and a worker reads their OWN requests (employeeUsername + '@groovy.op' == their email), so their own widget can tell a leave day from an absence.
     // The app builds every write (hleaveBuild / hleaveDecideBuild); tests/hrm-leave.test.js holds the lists here equal to the JS.
     function hleaveCommonOk(d) {
-      return d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
-        && d.employeeName is string && d.employeeName.size() <= 80
-        && d.employeeUsername is string && d.employeeUsername.size() <= 64
+      return strB(d.employeeId, 1, 64)
+        && strB(d.employeeName, 0, 80)
+        && strB(d.employeeUsername, 0, 64)
         && d.type in ['annual','casual','sick','unpaid']
         && phIsDayStr(d.from) && phIsDayStr(d.to) && d.from <= d.to
         && d.halfDay is bool && (!d.halfDay || d.from == d.to)
         && d.dates is list && d.dates.size() >= 1 && d.dates.size() <= 60
         && d.dates[0] >= d.from && d.dates[d.dates.size() - 1] <= d.to
         && d.days is number && ((d.halfDay == true && d.days == 0.5) || (d.halfDay == false && d.days == d.dates.size()))
-        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
-        && d.requestedBy is string && d.requestedBy.size() >= 1 && d.requestedBy.size() <= 64
-        && d.requestedByName is string && d.requestedByName.size() <= 60
+        && strB(d.reason, 5, 300) && !d.reason.matches(' +')
+        && strB(d.requestedBy, 1, 64)
+        && strB(d.requestedByName, 0, 60)
         && d.onBehalf is bool
         && d.createdAt is number
         && d.status in ['pending','approved','rejected','cancelled']
-        && d.decidedBy is string && d.decidedByName is string && d.decidedByName.size() <= 60
+        && d.decidedBy is string && strB(d.decidedByName, 0, 60)
         && d.decidedAt is number
-        && d.note is string && d.note.size() <= 300
+        && strB(d.note, 0, 300)
         && d.rev is number && d.edits is list;
     }
     function hleaveCreateOk(d) {
@@ -1524,7 +1527,7 @@ service cloud.firestore {
         && hleaveCommonOk(d)
         && phBy(d.requestedBy)
         && d.status == 'pending'
-        && d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
+        && d.createdAt > 0 && nearMs(d.createdAt, 300000)
         && d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.note == ''
         && d.rev == 1 && d.edits.size() == 0;
     }
@@ -1536,7 +1539,7 @@ service cloud.firestore {
         && hleaveCommonOk(d)
         && ((r.status == 'pending' && d.status in ['approved','rejected','cancelled']) || (r.status == 'approved' && d.status == 'cancelled'))
         && phBy(d.decidedBy)
-        && d.decidedAt > 0 && math.abs(d.decidedAt - request.time.toMillis()) <= 300000
+        && d.decidedAt > 0 && nearMs(d.decidedAt, 300000)
         && (d.status == 'approved' || (d.note.size() >= 10 && !d.note.matches(' +')))
         && (d.status != 'approved' || (d.decidedBy != d.employeeUsername
             && d.decidedBy != get(/databases/$(database)/documents/employees/$(d.employeeId)).data.get('username', '')))
@@ -1565,16 +1568,16 @@ service cloud.firestore {
     // The app builds every write (js/hrm-exit.js); tests/hrm-exit.test.js holds the lists here equal to the JS.
     function hexitAuditOk(a) {
       return a is map && a.keys().hasOnly(['at','by','byName','action','note']) && a.keys().hasAll(['at','by','byName','action','note'])
-        && phBy(a.by) && a.byName is string && a.byName.size() <= 60
-        && a.at is number && math.abs(a.at - request.time.toMillis()) <= 300000
-        && a.action is string && a.action.size() >= 1 && a.action.size() <= 40
-        && a.note is string && a.note.size() <= 300;
+        && phBy(a.by) && strB(a.byName, 0, 60)
+        && a.at is number && nearMs(a.at, 300000)
+        && strB(a.action, 1, 40)
+        && strB(a.note, 0, 300);
     }
     function hexitItemOk(it, k) {
       return it is map && it.keys().hasOnly(['key','label','done','by','byName','at','note']) && it.keys().hasAll(['key','label','done','by','byName','at','note'])
-        && it.key == k && it.label is string && it.label.size() <= 60
-        && it.done is bool && it.by is string && it.byName is string && it.byName.size() <= 60 && it.at is number
-        && it.note is string && it.note.size() <= 200
+        && it.key == k && strB(it.label, 0, 60)
+        && it.done is bool && it.by is string && strB(it.byName, 0, 60) && it.at is number
+        && strB(it.note, 0, 200)
         && (it.done ? (it.by.size() >= 1 && it.at > 0) : (it.by == '' && it.at == 0 && it.note == ''));
     }
     // the checklist of a new or reopened exit: exactly these six items, none ticked (the labels are the JS HEXIT_CHECK, held equal by tests/hrm-exit.test.js)
@@ -1590,24 +1593,24 @@ service cloud.firestore {
     }
     // a tick (done false -> true, or a changed note) names the writer and a fresh time; an un-tick has no name left to check (the audit row names the writer)
     function hexitItemMoveOk(n, o, k) {
-      return n == o || (hexitItemOk(n, k) && (n.done ? (phBy(n.by) && math.abs(n.at - request.time.toMillis()) <= 300000) : true));
+      return n == o || (hexitItemOk(n, k) && (n.done ? (phBy(n.by) && nearMs(n.at, 300000)) : true));
     }
     function hexitCommonOk(d, id) {
       return d.employeeId is string && d.employeeId == id && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
-        && d.employeeName is string && d.employeeName.size() <= 80
-        && d.employeeUsername is string && d.employeeUsername.size() <= 64
+        && strB(d.employeeName, 0, 80)
+        && strB(d.employeeUsername, 0, 64)
         && d.type in ['resignation','termination','end_of_contract','other']
         && phIsDayStr(d.noticeGivenDate) && phIsDayStr(d.lastWorkingDay) && d.noticeGivenDate <= d.lastWorkingDay
-        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
-        && d.noticeNote is string && d.noticeNote.size() <= 300
+        && strB(d.reason, 5, 300) && !d.reason.matches(' +')
+        && strB(d.noticeNote, 0, 300)
         && d.status in ['draft','notice','clearance','settled','closed','void']
-        && d.voidReason is string && d.voidReason.size() <= 300
+        && strB(d.voidReason, 0, 300)
         && (d.status != 'void' || (d.voidReason.size() >= 10 && !d.voidReason.matches(' +')))
         && (d.status == 'void' || d.voidReason == '')
         && d.settlement is map
         && d.checklist is list && d.checklist.size() == 6
-        && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 64
-        && d.createdByName is string && d.createdByName.size() <= 60
+        && strB(d.createdBy, 1, 64)
+        && strB(d.createdByName, 0, 60)
         && d.createdAt is number && d.updatedAt is number && d.rev is number
         && d.audit is list && d.audit.size() >= 1 && d.audit.size() <= 80;
     }
@@ -1618,7 +1621,7 @@ service cloud.firestore {
         && d.checklist == hexitFreshList()
         && d.status == 'draft' && d.settlement.size() == 0
         && phBy(d.createdBy)
-        && d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
+        && d.createdAt > 0 && nearMs(d.createdAt, 300000)
         && d.updatedAt == d.createdAt
         && d.rev == 1 && d.audit.size() == 1 && hexitAuditOk(d.audit[0]);
     }
@@ -1630,15 +1633,15 @@ service cloud.firestore {
         && n.keys().hasAll(['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
         && n.state == 'prepared' && n.net is number && n.net >= 0 && n.net == math.floor(n.net)
         && n.figures is map && n.warnings is list && n.input is map && n.policy is map
-        && phBy(n.preparedBy) && n.preparedByName is string && n.preparedByName.size() <= 60
-        && n.preparedAt is number && math.abs(n.preparedAt - request.time.toMillis()) <= 300000
+        && phBy(n.preparedBy) && strB(n.preparedByName, 0, 60)
+        && n.preparedAt is number && nearMs(n.preparedAt, 300000)
         && n.approvedBy == '' && n.approvedByName == '' && n.approvedAt == 0;
     }
     function hexitSettleApproveOk(n, o) {
       return o.size() > 0 && o.state == 'prepared' && n.state == 'approved'
         && n.diff(o).affectedKeys().hasOnly(['state','approvedBy','approvedByName','approvedAt'])
-        && phBy(n.approvedBy) && n.approvedByName is string && n.approvedByName.size() <= 60
-        && n.approvedAt is number && math.abs(n.approvedAt - request.time.toMillis()) <= 300000
+        && phBy(n.approvedBy) && strB(n.approvedByName, 0, 60)
+        && n.approvedAt is number && nearMs(n.approvedAt, 300000)
         && (o.net == 0 || n.approvedBy != o.preparedBy);
     }
     function hexitSettleMoveOk(d, r) {
@@ -1679,7 +1682,7 @@ service cloud.firestore {
         && (r.status == 'void' ? d.settlement.size() == 0 : (d.settlement == r.settlement || hexitSettleMoveOk(d, r)))
         && (d.status != 'settled' || (r.status == 'clearance' && d.settlement == r.settlement && hexitSettledOk(d)))
         && (d.status != 'closed' || (r.status == 'settled' && d.settlement == r.settlement && d.checklist == r.checklist && hexitSettledOk(d)))
-        && d.updatedAt > 0 && math.abs(d.updatedAt - request.time.toMillis()) <= 300000
+        && d.updatedAt > 0 && nearMs(d.updatedAt, 300000)
         && d.rev == r.rev + 1
         && n <= 79
         && d.audit.size() == n + 1 && d.audit[0:n] == r.audit && hexitAuditOk(d.audit[n]);
@@ -2020,15 +2023,15 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/courier_returns/$(id))
         && getAfter(/databases/$(database)/documents/courier_returns/$(id)).data.get('denim', false) == true;
     }
-    function pdrAtOk(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 172800000; }
+    function pdrAtOk(v) { return v is number && v > 0 && math.floor(v) == v && nearMs(v, 172800000); }
     function pdrBaseOk(d, id) {
       return id.matches('^[A-Z0-9-]{6,40}$')
         && d.keys().hasAll(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
         && d.trackingNumber == id
-        && d.orderRef is string && d.orderRef.size() <= 60
+        && strB(d.orderRef, 0, 60)
         && d.status == 'received'
         && pdrAtOk(d.receivedAt) && phIsDayStr(d.receivedDay)
-        && phBy(d.receivedBy) && d.receivedByName is string && d.receivedByName.size() <= 60
+        && phBy(d.receivedBy) && strB(d.receivedByName, 0, 60)
         && d.method in ['scan','manual']
         && d.lines is list && d.lines.size() <= 40
         && d.partial is bool
@@ -2036,7 +2039,7 @@ service cloud.firestore {
         && d.snap is map && d.snap.keys().size() <= 8
         && d.unmatched is bool && d.statusMismatch is bool
         && (d.unmatched ? d.lines.size() == 0 : d.lines.size() >= 1)
-        && d.note is string && d.note.size() <= 500 && (!d.unmatched || d.note.size() >= 3)
+        && strB(d.note, 0, 500) && (!d.unmatched || d.note.size() >= 3)
         && d.rev is int;
     }
     match /project_denim_returns/{trackingNumber} {
@@ -2094,16 +2097,16 @@ service cloud.firestore {
       return id.matches('^[A-Z0-9-]{6,40}$')
         && d.keys().hasAll(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
         && d.trackingNumber == id
-        && d.orderRef is string && d.orderRef.size() <= 60
-        && d.city is string && d.city.size() <= 60
+        && strB(d.orderRef, 0, 60)
+        && strB(d.city, 0, 60)
         && d.status == 'received'
         && pdrAtOk(d.receivedAt) && phIsDayStr(d.receivedDay)
-        && phBy(d.receivedBy) && d.receivedByName is string && d.receivedByName.size() <= 60
+        && phBy(d.receivedBy) && strB(d.receivedByName, 0, 60)
         && d.method in ['scan','manual']
         && d.condition in ['ok','damaged']
         && d.denim is bool && d.unmatched is bool && d.statusMismatch is bool
         && !(d.denim && d.unmatched)
-        && d.note is string && d.note.size() <= 500 && (!d.unmatched || d.note.size() >= 3)
+        && strB(d.note, 0, 500) && (!d.unmatched || d.note.size() >= 3)
         && d.snap is map && d.snap.keys().size() <= 8
         && d.rev is int;
     }
@@ -2803,7 +2806,7 @@ service cloud.firestore {
     // Clock window: every stored time is a whole number of ms within two days of the server clock (the history-row precedent).
     // Mirror: js/ph-write.js PH_MARKS_* lists and js/ph-core.js PH_MARK_*; tests/ph-marks.test.js holds them equal.
     function phMarkAtOk(v) {
-      return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 172800000;
+      return v is number && v > 0 && math.floor(v) == v && nearMs(v, 172800000);
     }
     function phMarkTextOk(v, hi) { return v is string && v.size() >= 1 && v.size() <= hi && !v.matches(' +'); }
     function phMarksShapeOk(m) {
@@ -2905,7 +2908,7 @@ service cloud.firestore {
       return l is map && l.keys().hasOnly(['sizes','total','cutAt','cutBy','lockedAt','lockedBy','source'])
         && l.keys().hasAll(['sizes','total','cutAt','cutBy','lockedAt','lockedBy','source'])
         && phqcSizesOk(l.sizes) && l.total is int && l.total > 0
-        && l.cutAt is string && l.cutAt.size() <= 40 && l.cutBy is string && l.cutBy.size() <= 60
+        && strB(l.cutAt, 0, 40) && strB(l.cutBy, 0, 60)
         && phBy(l.lockedBy) && pdrAtOk(l.lockedAt)
         && l.source in ['first_lot','manual','relock']
         && l.sizes == get(/databases/$(database)/documents/pos/$(id)).data.get('cutQty', null)
@@ -2948,7 +2951,7 @@ service cloud.firestore {
     }
     // The three "who and when" fields every write sets (the keys a diff may touch on every update).
     function phqcStampOk(d) {
-      return d.updatedByName is string && d.updatedByName.size() <= 60
+      return strB(d.updatedByName, 0, 60)
         && phBy(d.updatedBy) && pdrAtOk(d.updatedAt);
     }
     // (none) -> locked: the first write locks the cut (by hand, or with the first lot in the same commit, or a manager's adopt).
@@ -2986,7 +2989,7 @@ service cloud.firestore {
     // close (ops, verdict phase 'ready') / close_short (manager, phase receiving or short, with an overrides row).
     function phqcCloseStepOk(d, r, k) {
       return k.hasOnly(['status','closedAt','closedBy','closedByName','closeVerdict','overrides','rev','updatedAt','updatedBy','updatedByName'])
-        && phBy(d.closedBy) && pdrAtOk(d.closedAt) && d.closedByName is string && d.closedByName.size() <= 60
+        && phBy(d.closedBy) && pdrAtOk(d.closedAt) && strB(d.closedByName, 0, 60)
         && d.closeVerdict is map
         && (r.get('tolBasis', 'size') != 'total' || d.closeVerdict.get('tolBasis', '') == 'total')
         && (!k.hasAny(['overrides'])
@@ -3035,8 +3038,8 @@ service cloud.firestore {
         && d.status == 'live' && d.src in ['qc','legacy'] && (d.src == 'qc' || isProdOpsManager())
         && phqcSizesOk(d.sizes) && d.total is int && d.total >= 1
         && d.seq is int && d.seq >= 1
-        && phIsDayStr(d.day) && d.note is string && d.note.size() <= 200
-        && d.byName is string && d.byName.size() <= 60
+        && phIsDayStr(d.day) && strB(d.note, 0, 200)
+        && strB(d.byName, 0, 60)
         && phBy(d.by) && pdrAtOk(d.at)
         && existsAfter(/databases/$(database)/documents/po_qc_recon/$(d.poId))
         && getAfter(/databases/$(database)/documents/po_qc_recon/$(d.poId)).data.lotCount == d.seq
@@ -3523,7 +3526,7 @@ service cloud.firestore {
           ? !(o.get('dispute', null) is map && o.dispute.get('state', null) == 'open')
             && x.keys().hasOnly(['state','reason','by','at'])
             && x.get('by', null) == maUser()
-            && x.get('at', null) is number && math.abs(x.at - request.time.toMillis()) <= 300000
+            && x.get('at', null) is number && nearMs(x.at, 300000)
             && n.disputes[h.size()].get('at', null) == x.at && n.disputes[h.size()].get('reason', null) == x.reason
           : o.get('dispute', null) is map && o.dispute.get('state', null) == 'open'
             && x.keys().hasOnly(['state','reason','by','at','resolvedBy','resolvedAt','note'])
@@ -3531,7 +3534,7 @@ service cloud.firestore {
             && x.get('at', null) == o.dispute.get('at', null)
             && x.reason == o.dispute.get('reason', null)
             && x.get('resolvedBy', null) == maUser()
-            && x.get('resolvedAt', null) is number && math.abs(x.resolvedAt - request.time.toMillis()) <= 300000
+            && x.get('resolvedAt', null) is number && nearMs(x.resolvedAt, 300000)
             && n.disputes[h.size()].get('at', null) == x.resolvedAt && n.disputes[h.size()].get('note', '') == x.get('note', ''))
         && !maLocked(o.quarter);
     }
@@ -3556,7 +3559,7 @@ service cloud.firestore {
         && n.keys().hasOnly(['doc','collection','at','by','releasedAt'])
         && n.get('doc', null) == docId
         && n.get('by', null) == maUser()
-        && n.get('at', null) is number && math.abs(n.at - request.time.toMillis()) <= 300000
+        && n.get('at', null) is number && nearMs(n.at, 300000)
         && (c == null
           ? was is string
             && n.get('releasedAt', null) == n.at
@@ -3876,18 +3879,18 @@ service cloud.firestore {
     // GPC_SETTINGS_FIELDS in js/gp-core.js; tests/gp-parties.test.js holds each list equal to the one here.
     function isGpManager() { return signedIn() && userEmail() in ['abbas@groovy.op','mustafa@groovy.op','afnan@groovy.op','ammar@groovy.op']; }
     function isGpSettings() { return isOwner() || isMustafa(); }
-    function gpNear(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 300000; }
+    function gpNear(v) { return v is number && v > 0 && math.floor(v) == v && nearMs(v, 300000); }
     function gpPartyShapeOk(d, id) {
       return d.keys().hasOnly(['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
         && d.keys().hasAll(['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
         && d.key == id
-        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+        && strB(d.name, 1, 80)
         && d.aliases is list && d.aliases.size() <= 20
-        && d.contact is string && d.contact.size() <= 80
-        && d.phone is string && d.phone.size() <= 30
-        && d.address is string && d.address.size() <= 200
+        && strB(d.contact, 0, 80)
+        && strB(d.phone, 0, 30)
+        && strB(d.address, 0, 200)
         && d.processTypes is list && d.processTypes.size() <= 12
-        && d.notes is string && d.notes.size() <= 500
+        && strB(d.notes, 0, 500)
         && (d.expectedBackDays == null || (d.expectedBackDays is int && d.expectedBackDays >= 1 && d.expectedBackDays <= 365))
         && d.active is bool
         && phBy(d.updatedBy) && gpNear(d.updatedAt)
@@ -3969,17 +3972,17 @@ service cloud.firestore {
     function gpListOk(d, k, m) { return !(k in d) || (d[k] is list && d[k].size() <= m); }
     function gpNumOk(d, k) { return !(k in d) || d[k] is number; }
     function gpBoolOk(d, k) { return !(k in d) || d[k] is bool; }
-    function gpClockOk(v) { return v is number && math.abs(v - request.time.toMillis()) <= 172800000; }
+    function gpClockOk(v) { return v is number && nearMs(v, 172800000); }
     function gpPassCreateOk(d, id) {
       return d.keys().hasOnly(gpPassCreateKeys())
         && d.keys().hasAll(['id','ts','name','issuer','article','dest','date'])
         && id.matches('^GP-[0-9]{3,}$') && d.id == id
         && gpClockOk(d.ts)
-        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
-        && d.issuer is string && d.issuer.size() >= 1 && d.issuer.size() <= 80
+        && strB(d.name, 1, 80)
+        && strB(d.issuer, 1, 80)
         && (!('issuerU' in d) || phBy(d.issuerU))
-        && d.article is string && d.article.size() >= 1 && d.article.size() <= 400
-        && d.dest is string && d.dest.size() >= 1 && d.dest.size() <= 300
+        && strB(d.article, 1, 400)
+        && strB(d.dest, 1, 300)
         && phIsDayStr(d.date)
         && gpStrOk(d,'spec',400) && gpStrOk(d,'purpose',400) && gpStrOk(d,'poId',80) && gpStrOk(d,'qtyUnit',12)
         && gpStrOk(d,'tripId',80) && gpStrOk(d,'partyId',80) && gpStrOk(d,'vehicleNo',30) && gpStrOk(d,'carrierName',80) && gpStrOk(d,'receiverName',80) && gpStrOk(d,'notes',500)
@@ -4025,13 +4028,13 @@ service cloud.firestore {
         || (signedIn() && aff.hasAll(['returnedQty']) && aff.hasOnly(['returnedQty','returnStatus','expectReturn','closedAt'])
             && n.returnedQty is number && gpReturnBound(id, n))
         // anybody signed in: the Store Accounts entry id of a sale pass, once
-        || (signedIn() && aff.hasOnly(['cashLedgerId']) && !('cashLedgerId' in o) && 'sale' in o && n.cashLedgerId is string && n.cashLedgerId.size() <= 80)
+        || (signedIn() && aff.hasOnly(['cashLedgerId']) && !('cashLedgerId' in o) && 'sale' in o && strB(n.cashLedgerId, 0, 80))
         // anybody signed in, when the extra is on: the gate-out tick (once) and photo additions
         || (signedIn() && aff.hasOnly(['gateOut']) && !('gateOut' in o) && gpExtraOn('extraGateOut')
             && n.gateOut is map && n.gateOut.keys().hasOnly(['at','by','byName','note']) && n.gateOut.keys().hasAll(['at','by'])
             && gpClockOk(n.gateOut.at) && phBy(n.gateOut.by)
-            && (!('byName' in n.gateOut) || (n.gateOut.byName is string && n.gateOut.byName.size() <= 80))
-            && (!('note' in n.gateOut) || (n.gateOut.note is string && n.gateOut.note.size() <= 300)))
+            && (!('byName' in n.gateOut) || (strB(n.gateOut.byName, 0, 80)))
+            && (!('note' in n.gateOut) || (strB(n.gateOut.note, 0, 300))))
         || (signedIn() && aff.hasOnly(['photos']) && gpExtraOn('extraPhotos')
             && n.photos is list && n.photos.size() >= 1 && n.photos.size() <= 6 && n.photos.size() == o.get('photos', []).size() + 1
             && n.photos[n.photos.size() - 1] is map
@@ -4052,8 +4055,8 @@ service cloud.firestore {
         && gpClockOk(d.ts)
         && d.gpNum is string && d.gpNum.matches('^GP-[0-9]{3,}$')
         && d.returnedQty is number && d.returnedQty > 0 && d.cumulative is number
-        && d.status is string && d.status.size() <= 40
-        && d.receivedBy is string && d.receivedBy.size() >= 1 && d.receivedBy.size() <= 80
+        && strB(d.status, 0, 40)
+        && strB(d.receivedBy, 1, 80)
         && (!('receivedByU' in d) || phBy(d.receivedByU))
         && gpStrOk(d,'vendor',300) && gpStrOk(d,'article',400) && gpStrOk(d,'unit',12) && gpStrOk(d,'notes',500) && gpStrOk(d,'reason',300) && gpStrOk(d,'date',20)
         && gpNumOk(d,'sentQty') && gpNumOk(d,'shortage')
@@ -4079,8 +4082,8 @@ service cloud.firestore {
         && phBy(d.requestedBy)
         && gpClockOk(d.ts)
         && d.type in ['gp','return','fabric'] && d.action in ['edit','delete']
-        && d.targetId is string && d.targetId.size() >= 1 && d.targetId.size() <= 80
-        && d.reason is string && d.reason.size() <= 500
+        && strB(d.targetId, 1, 80)
+        && strB(d.reason, 0, 500)
         && (!('proposedData' in d) || d.proposedData == null || d.proposedData is map)
         && (!('currentData' in d) || d.currentData == null || d.currentData is map)
         && gpStrOk(d,'summary',600) && gpStrOk(d,'requestedByName',80) && gpStrOk(d,'requestedByRole',30) && gpStrOk(d,'kind',30)
@@ -4117,9 +4120,9 @@ service cloud.firestore {
     function anApproved() { return signedIn() && rtk().get('role', '') != ''; }
     function anReader() { return isOM() || anApproved(); }
     function anFieldsOk(d) {
-      return d.title is string && d.title.size() >= 1 && d.title.size() <= 120
-        && d.body is string && d.body.size() >= 1 && d.body.size() <= 1000
-        && d.audience is string && d.audience.size() >= 1 && d.audience.size() <= 60
+      return strB(d.title, 1, 120)
+        && strB(d.body, 1, 1000)
+        && strB(d.audience, 1, 60)
         && d.pinned is bool && d.important is bool
         && d.expiresOn is string && d.expiresOn.size() == 10
         && d.expired is bool;
@@ -4129,7 +4132,7 @@ service cloud.firestore {
         && d.keys().hasAll(['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
         && anFieldsOk(d)
         && d.postedBy == userEmail().split('@')[0]
-        && d.postedByName is string && d.postedByName.size() <= 60
+        && strB(d.postedByName, 0, 60)
         && d.createdAt is int
         && d.expired == false
         && d.rev == 1;
@@ -4183,14 +4186,14 @@ service cloud.firestore {
     function krCreateOk(d) {
       return d.keys().hasOnly(['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
         && d.keys().hasAll(['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
-        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
-        && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 80
+        && strB(d.employeeId, 1, 64)
+        && strB(d.employeeName, 1, 80)
         && d.machineId is string && d.machineId.size() == 4
-        && d.department is string && d.department.size() <= 60
+        && strB(d.department, 0, 60)
         && d.type in ['Leave','Advance','Attendance correction','Shift change','Document (salary slip copy)','Other']
         && d.details is list && d.details.size() >= 1 && d.details.size() <= 6
         && d.loggedBy == userEmail().split('@')[0]
-        && d.loggedByName is string && d.loggedByName.size() <= 60
+        && strB(d.loggedByName, 0, 60)
         && d.via in ['supervisor','kiosk']
         && d.sentTo in ['HR','Accounts']
         && d.status == 'Open'
@@ -4245,35 +4248,35 @@ service cloud.firestore {
     }
     function joShapeOk(d) {
       return d.keys().hasOnly(joKeys()) && d.keys().hasAll(joKeys())
-        && d.ref is string && d.ref.size() >= 4 && d.ref.size() <= 12
-        && d.title is string && d.title.size() >= 1 && d.title.size() <= 120
-        && d.dept is string && d.dept.size() <= 60
-        && d.desig is string && d.desig.size() <= 120
-        && d.reportsTo is string && d.reportsTo.size() <= 80
+        && strB(d.ref, 4, 12)
+        && strB(d.title, 1, 120)
+        && strB(d.dept, 0, 60)
+        && strB(d.desig, 0, 120)
+        && strB(d.reportsTo, 0, 80)
         && d.location in ['Karachi factory','Office','Remote']
         && d.employmentType in ['Full time','Part time','Contract','Piece rate']
         && d.workplaceType == 'On site'
         && d.vacancies is int && d.vacancies >= 1 && d.vacancies <= 999
-        && d.shift is string && d.shift.size() <= 60
+        && strB(d.shift, 0, 60)
         && rcDate(d.issueDate) && rcDate(d.closeDate)
         && (d.issueDate.size() == 0 || d.closeDate.size() == 0 || d.closeDate >= d.issueDate)
         && d.urgent is bool
-        && d.description is string && d.description.size() <= 4000
+        && strB(d.description, 0, 4000)
         && rcStrs(d.responsibilities, 8) && rcStrs(d.mustSkills, 20) && rcStrs(d.niceSkills, 20) && rcStrs(d.languages, 8) && rcStrs(d.machines, 8)
         && rcStrs(d.docsNeeded, 8) && rcStrs(d.benefits, 10) && rcStrs(d.sources, 8) && rcStrs(d.rounds, 5)
         && d.questions is list && d.questions.size() <= 5
         && d.education in ['No formal education','Primary','Matric','Intermediate','Bachelor','Master']
         && d.expMin is int && d.expMin >= 0 && d.expMax is int && d.expMax >= d.expMin
-        && d.physical is string && d.physical.size() <= 200
+        && strB(d.physical, 0, 200)
         && d.salaryMin is int && d.salaryMin >= 0 && d.salaryMax is int && d.salaryMax >= d.salaryMin && d.salaryMax <= 10000000
         && d.payType in ['Fixed salary','Piece rate']
         && d.overtime is bool
         && d.probationMonths in [0,1,2,3,6]
-        && d.reviewer is string && d.reviewer.size() <= 80
+        && strB(d.reviewer, 0, 80)
         && d.autoReject is bool
         && d.status in ['Draft','Open','On hold','Closed']
         && rcDate(d.posted)
-        && d.createdBy is string && d.createdBy.size() <= 64 && d.createdByName is string && d.createdByName.size() <= 80
+        && strB(d.createdBy, 0, 64) && strB(d.createdByName, 0, 80)
         && d.createdAt is int && d.updatedAt is int && d.rev is int
         // a published opening is complete: a department and a salary range
         && (d.status == 'Draft' || (d.dept.size() >= 1 && d.salaryMin >= 1 && d.posted != ''));
@@ -4308,19 +4311,19 @@ service cloud.firestore {
     }
     function jaShapeOk(d) {
       return d.keys().hasOnly(jaKeys()) && d.keys().hasAll(jaKeys())
-        && d.ref is string && d.ref.size() >= 4 && d.ref.size() <= 12
-        && d.fullName is string && d.fullName.size() >= 1 && d.fullName.size() <= 80
-        && d.opening is string && d.opening.size() >= 1 && d.opening.size() <= 64
+        && strB(d.ref, 4, 12)
+        && strB(d.fullName, 1, 80)
+        && strB(d.opening, 1, 64)
         && d.stage in ['Applied','Screening','Interview','Offer','Hired','Rejected']
         && d.stageAt is int
         && d.source in ['Walk-in','Referral','Rozee','LinkedIn','Instagram']
-        && d.phone is string && d.phone.size() <= 20
+        && strB(d.phone, 0, 20)
         && d.cnicLast6 is string && (d.cnicLast6.size() == 0 || d.cnicLast6.matches('^[0-9]{6}$'))
         && d.expectedSalary is int && d.expectedSalary >= 0 && d.expectedSalary <= 10000000
         && d.applied is string && d.applied.size() == 10
         && rcStrs(d.docs, 8)
         && d.notes is list && d.notes.size() >= 1 && d.notes.size() <= 200
-        && d.createdBy is string && d.createdBy.size() <= 64
+        && strB(d.createdBy, 0, 64)
         && d.createdAt is int && d.updatedAt is int && d.rev is int;
     }
     function jaCreateOk(d) {
@@ -4348,18 +4351,18 @@ service cloud.firestore {
     }
     function ivShapeOk(d) {
       return d.keys().hasOnly(ivKeys()) && d.keys().hasAll(ivKeys())
-        && d.ref is string && d.ref.size() >= 4 && d.ref.size() <= 12
-        && d.applicant is string && d.applicant.size() >= 1 && d.applicant.size() <= 64
-        && d.opening is string && d.opening.size() <= 64
+        && strB(d.ref, 4, 12)
+        && strB(d.applicant, 1, 64)
+        && strB(d.opening, 0, 64)
         && d.round in ['Round 1','Round 2','Final']
-        && d.interviewer is string && d.interviewer.size() >= 1 && d.interviewer.size() <= 80
+        && strB(d.interviewer, 1, 80)
         && d.mode in ['In person','Phone']
         && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
         && d.status in ['Scheduled','Done']
         && d.rating is int && d.rating >= 0 && d.rating <= 5
         && d.recommendation in ['','Hire','No hire']
-        && d.feedback is string && d.feedback.size() <= 1000
-        && d.createdBy is string && d.createdBy.size() <= 64
+        && strB(d.feedback, 0, 1000)
+        && strB(d.createdBy, 0, 64)
         && d.createdAt is int && d.doneAt is int && d.rev is int
         && (d.status == 'Scheduled' ? (d.rating == 0 && d.recommendation == '' && d.feedback == '' && d.doneAt == 0)
                                     : (d.rating >= 1 && d.recommendation in ['Hire','No hire'] && d.doneAt > 0));
@@ -4385,11 +4388,11 @@ service cloud.firestore {
       return d.keys().hasOnly(['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
         && d.keys().hasAll(['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
         && d.kind == 'hire' && d.employee == id
-        && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 80
-        && d.designation is string && d.designation.size() <= 80
+        && strB(d.employeeName, 1, 80)
+        && strB(d.designation, 0, 80)
         && d.joined is string && (d.joined.size() == 0 || d.joined.size() == 10)
         && d.items is list && d.items.size() >= 1 && d.items.size() <= 40
-        && d.startedBy is string && d.startedBy.size() <= 64
+        && strB(d.startedBy, 0, 64)
         && d.startedAt is int && d.updatedAt is int && d.rev is int;
     }
     function obTemplateOk(d) {
@@ -4397,7 +4400,7 @@ service cloud.firestore {
         && d.keys().hasAll(['kind','items','updatedBy','updatedAt','rev'])
         && d.kind == 'template'
         && d.items is list && d.items.size() >= 1 && d.items.size() <= 40
-        && d.updatedBy is string && d.updatedBy.size() <= 64
+        && strB(d.updatedBy, 0, 64)
         && d.updatedAt is int && d.rev is int;
     }
     match /onboarding_tasks/{id} {
@@ -4442,16 +4445,16 @@ service cloud.firestore {
     }
     function srqCreateOk(d) {
       return d.keys().hasOnly(srqKeys()) && d.keys().hasAll(srqKeys())
-        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
-        && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 80
-        && d.department is string && d.department.size() <= 60
+        && strB(d.employeeId, 1, 64)
+        && strB(d.employeeName, 1, 80)
+        && strB(d.department, 0, 60)
         && d.shift in ['cutting','stitching','quality_check','fulfilment','store_room','cleaning','office']
         && phIsDayStr(d.fromDate) && phIsDayStr(d.toDate) && d.toDate >= d.fromDate
-        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300
+        && strB(d.reason, 5, 300)
         && d.status == 'waiting'
         && phBy(d.requestedBy)
-        && d.requestedByName is string && d.requestedByName.size() <= 60
-        && d.createdAt is number && math.abs(d.createdAt - request.time.toMillis()) <= 300000
+        && strB(d.requestedByName, 0, 60)
+        && d.createdAt is number && nearMs(d.createdAt, 300000)
         && d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.decisionNote == '';
     }
     function srqMoveOk(o, n) {
@@ -4459,9 +4462,9 @@ service cloud.firestore {
         && ((o.status == 'waiting' && n.status in ['approved','rejected','cancelled'])
             || (o.status == 'approved' && n.status == 'cancelled'))
         && phBy(n.decidedBy)
-        && n.decidedByName is string && n.decidedByName.size() <= 60
-        && n.decidedAt is number && math.abs(n.decidedAt - request.time.toMillis()) <= 300000
-        && n.decisionNote is string && n.decisionNote.size() <= 200;
+        && strB(n.decidedByName, 0, 60)
+        && n.decidedAt is number && nearMs(n.decidedAt, 300000)
+        && strB(n.decisionNote, 0, 200);
     }
     match /shift_requests/{id} {
       allow read: if isQaRead() || isOM()
