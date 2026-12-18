@@ -204,6 +204,8 @@ window.doLogin=async function(){
   if(!u){uEl.classList.add('l-error');valid=false;}else{uEl.classList.remove('l-error');}
   if(!p){pEl.classList.add('l-error');valid=false;}else{pEl.classList.remove('l-error');}
   if(!valid){_loginShake();showToast('Please fill in both fields.',true);return;}
+  // The login now paints from static HTML before Firebase has loaded (index.html, STATIC LOGIN). Say so rather than fail silently.
+  if(typeof signInWithEmailAndPassword!=='function'||typeof auth==='undefined'){showToast('Still connecting. Please wait a moment and try again.',true);return;}
   let def=USER_DEFS.find(x=>x.u===u);
   // Not in USER_DEFS: maybe a sign-up account. Only a well-formed username
   // goes on to Firebase; the account is resolved after sign-in (below).

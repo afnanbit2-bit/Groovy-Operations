@@ -23,9 +23,34 @@
   if(sessionStorage.getItem('gv-ptr')){sessionStorage.removeItem('gv-ptr');r.classList.add('ptr-return');}
 }catch(e){}})();
 </script>
+<!-- STATIC LOGIN (urgent fix, 18 Dec 2026). The login screen lives in this file's own HTML, but css/main.css hides
+     #scr-login until js/shared.js shows it from onAuthStateChanged, which only runs after ~90 scripts and four
+     Firebase modules from www.gstatic.com have loaded. On a slow or blocked network that left a black screen for
+     minutes. Fix: unless this browser keeps someone signed in (the same keys js/auth.js reads: sessionStorage 'u',
+     'groovy-keep-signed-in', 'groovy_remembered_user'), mark <html> so the login paints at once from this HTML.
+     startApp() hides it with an inline style, which beats this class. For a kept session the old behaviour stays
+     (hidden until the app decides), but a watchdog shows the login if nothing has appeared after 12 s.
+     Inline and tiny on purpose, like the theme script above: it must not depend on any script loading. -->
+<script>
+(function(){
+  var d=document.documentElement,kept=false;
+  try{
+    var s=null;try{s=sessionStorage.getItem('u');}catch(e){}
+    var k=localStorage.getItem('groovy-keep-signed-in'),r=localStorage.getItem('groovy_remembered_user');
+    kept=!!s||(!!r&&k!=='0');
+  }catch(e){}
+  if(!kept)d.classList.add('gv-static-login');
+  setTimeout(function(){
+    try{
+      var l=document.getElementById('scr-login'),k2=document.getElementById('scr-lock');
+      if(l&&l.style.display===''&&!(k2&&!k2.hidden))d.classList.add('gv-static-login');
+    }catch(e){}
+  },12000);
+})();
+</script>
 <!-- flatpickr's base sheet FIRST, so css/main.css restyles it to the app's tokens (The Board, P1). -->
 <link rel="stylesheet" href="/assets/vendor/flatpickr-4.6.13.min.css">
-<link rel="stylesheet" href="/css/main.css?v=20261218pdv2h">
+<link rel="stylesheet" href="/css/main.css?v=20261218pdv2i">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#000000">
 <script>try{if(window.__gvThemeDark)document.querySelector('meta[name="theme-color"]').setAttribute('content','#0E0E10');}catch(e){}</script>
@@ -276,7 +301,7 @@ window.__vendorFallback=function(url){
 <script src="/js/env.js?v=20260929qa"></script>
 <script src="/js/shared.js?v=20261217qa2s"></script>
 <script src="/js/print-engine.js?v=20261217m07f"></script>
-<script src="/js/auth.js?v=20261217qa1a"></script>
+<script src="/js/auth.js?v=20261218stat1"></script>
 <script src="/js/pos.js?v=20261217qa1p"></script>
 <script src="/js/po-print.js?v=20261216pf2b"></script>
 <script src="/js/por-core.js?v=20261214pf2a"></script>

@@ -161,6 +161,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-siz
    button stays reachable. overscroll-behavior stops the rubber band and
    pull-to-refresh. */
 #scr-login{display:none;position:fixed;inset:0;height:100vh;height:100dvh;overflow-y:auto;overscroll-behavior:none;-webkit-overflow-scrolling:touch;background:var(--bg);z-index:50}
+/* Painted from the static HTML without waiting on any script or network call (see the STATIC LOGIN script in index.html). An inline display set by js/shared.js or startApp() still wins. */
+html.gv-static-login #scr-login{display:flex}
 /* The login screens are DARK ONLY (Dec 2026, Ammar's approved mockup). The app's
    own dark tokens are re-declared on this layer, so the account sheet, the
    forgot sheet and every reused login control come out dark whatever theme
