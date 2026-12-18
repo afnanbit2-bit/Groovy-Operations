@@ -1038,18 +1038,8 @@ function buildNav(){
   if(isOwner)mainItems.push({id:'monitor',label:'Monitor'});
   if(isOwner)mainItems.push({id:'users',label:'Users'});
 
-  // HRM nav items — owners + managers only
-  const hrmSubItems=[];
-  if(om){
-    hrmSubItems.push({id:'attendance',iconName:'clock',label:'Attendance'});
-    hrmSubItems.push({id:'hrm-employees',iconName:'people',label:'Employees'});
-    if(_canViewPayroll())hrmSubItems.push({id:'hrm-payroll',iconName:'money',label:'Payroll'});
-    if(typeof hleaveCanManage==='function'&&hleaveCanManage())hrmSubItems.push({id:'hrm-leave',iconName:'clock',label:'Leave'});
-    if(typeof hexitCanManage==='function'&&hexitCanManage())hrmSubItems.push({id:'hrm-exits',iconName:'people',label:'Exits'});
-    if(_canViewHRMOps())hrmSubItems.push({id:'hrm-advances',iconName:'list',label:'Advances'});
-    if(_canViewHRMOps())hrmSubItems.push({id:'hrm-loans',iconName:'money',label:'Loans'});
-    if(_canViewHRMOps())hrmSubItems.push({id:'hrm-policy',iconName:'gear',label:'Policy Engine'});
-  }
+  // HRM: ONE sidebar/phone entry that leaves for the HRM portal (/hrm/), owners + managers only (18 Dec 2026, Afnan).
+  // The old in-app pages (attendance, hrm-*) are untouched and still open by hash route / showPage; they just have no nav entry.
   // Printing module nav items (worker-aware; used for mobile bottom nav)
   const printItems=[];
   if(om||session.u==='ammar'||session.u==='haris'||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
@@ -1086,7 +1076,6 @@ function buildNav(){
   // Workers have very few printing items, so default the section open for them
   // (one extra tap to discover their only printing-jobs link feels punitive).
   const printOpen=isWorker||['recipe-directory','printing-jobs','observer-tower','recipe-create','recipe-detail','printing-job-detail','qc-report-page','billing-detail','color-library'].includes(currentPage)||currentPage.startsWith('recipe-')||currentPage.startsWith('printing-')||currentPage==='observer-tower';
-  const hrmOpen=currentPage.startsWith('hrm-');
   const storeNav=storeSubItems.length?`
     <div class="nav-divider"></div>
     <div class="nav-item" id="nav-store-toggle" onclick="window.toggleStoreNav()" style="display:flex;justify-content:space-between;align-items:center">
@@ -1104,20 +1093,15 @@ function buildNav(){
       ${printSubItems.map(i=>`<div class="nav-item" id="nav-${i.id}" onclick="window.showPage('${i.id}')" style="padding-left:22px;font-size:13px">${i.label}</div>`).join('')}
     </div>`:'';
 
-  const hrmNav=hrmSubItems.length?`
+  const hrmNav=om?`
     <div class="nav-divider"></div>
-    <div class="nav-item" id="nav-hrm-toggle" onclick="window.toggleHRMNav()" style="display:flex;justify-content:space-between;align-items:center">
-      <span>HRM</span><span id="hrm-nav-arrow" style="font-size:11px;transition:transform .2s">${hrmOpen?'▾':'▸'}</span>
-    </div>
-    <div id="hrm-subnav" style="overflow:hidden;transition:max-height .2s;max-height:${hrmOpen?(hrmSubItems.length*48+8)+'px':'0'}">
-      ${hrmSubItems.map(i=>`<div class="nav-item" id="nav-${i.id}" onclick="window.showPage('${i.id}')" style="padding-left:22px;font-size:13px"><span class="icon">${i.iconName?_icon(i.iconName,16):''}</span>${i.label}</div>`).join('')}
-    </div>`:'';
+    <div class="nav-item" id="nav-hrm-link" onclick="window.openHRMPortal()">HRM</div>`:'';
 
   const salesNav=_salesTeamNavHTML(_salesTeamGroups());
 
   document.getElementById('sidebar').innerHTML=mainNav+_maNavSectionHTML()+salesNav+printNav+storeNav+hrmNav;
   // ── Mobile bottom nav: 5-button "More" pattern (3 buttons for workers) ──
-  _renderMobNav({isOwner,isWorker,isViewer,isStore,om,canPO,printItems,storeSubItems,hrmSubItems,mainItems});
+  _renderMobNav({isOwner,isWorker,isViewer,isStore,om,canPO,printItems,storeSubItems,mainItems});
 }
 
 // Inline SVG icon set — monochrome line icons that inherit colour from
@@ -1271,7 +1255,7 @@ function _renderMobNav(ctx){
     html=_mobNavBtn('dashboard','home','Home',"window.showPage('dashboard')")
         +_mobNavBtn('po','po','PO','window.openPOSheet()')
         +_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')")
-        +(om?_mobNavBtn('hrm','people','HRM','window.openHRMSheet()'):'')
+        +(om?_mobNavBtn('hrm','people','HRM','window.openHRMPortal()'):'')
         +_mobNavBtn('more','more','More','window.openMoreSheet()');
   }
   mob.className=cols===3?'cols-3':cols===4?'cols-4':'';
@@ -1350,15 +1334,6 @@ window.openSalesSheet=function(){
   _salesTeamGroups().forEach(g=>g.items.forEach(i=>items.push({iconName:i.iconName||'list',label:g.label+' · '+i.label,pageId:i.id})));
   window.openMobSheet('The Sales Team',items);
 };
-window.toggleHRMNav=function(){
-  const sub=document.getElementById('hrm-subnav');
-  const arrow=document.getElementById('hrm-nav-arrow');
-  if(!sub)return;
-  const open=sub.style.maxHeight!=='0px'&&sub.style.maxHeight!=='0';
-  sub.style.maxHeight=open?'0':((sub.scrollHeight||0)>0?sub.scrollHeight+'px':'600px');   // measured, so a longer list is never clipped
-  if(arrow)arrow.textContent=open?'▸':'▾';
-};
-
 // ── Mobile bottom-sheet menu ──
 window.openCsrMoreSheet=function(){
   const items=[{iconName:'shop',label:'Inventory Intel',pageId:'shopify-intel'}];
@@ -1409,20 +1384,11 @@ window.openPOSheet=function(){
   window.openMobSheet('Production Orders',items);
 };
 
-window.openHRMSheet=function(){
+// HRM lives in the portal now: a full same-tab navigation. /hrm/ is gated at the edge; /hrm/enter.html does the session hand-off.
+window.openHRMPortal=function(){
   const isOM=session&&['owner','manager'].includes(session.role);
   if(!isOM)return;
-  const items=[
-    {iconName:'clock',label:'Attendance',pageId:'attendance'},
-    {iconName:'people',label:'Employees',pageId:'hrm-employees'},
-    {iconName:'money',label:'Payroll',pageId:'hrm-payroll'},
-    ...((typeof hleaveCanManage==='function'&&hleaveCanManage())?[{iconName:'clock',label:'Leave',pageId:'hrm-leave'}]:[]),
-    ...((typeof hexitCanManage==='function'&&hexitCanManage())?[{iconName:'people',label:'Exits',pageId:'hrm-exits'}]:[]),
-    {iconName:'list',label:'Advances',pageId:'hrm-advances'},
-    {iconName:'money',label:'Loans',pageId:'hrm-loans'},
-    {iconName:'gear',label:'Policy Engine',pageId:'hrm-policy'}
-  ];
-  window.openMobSheet('HRM',items);
+  window.location.assign('/hrm/');
 };
 
 window.openMktMoreSheet=function(){
