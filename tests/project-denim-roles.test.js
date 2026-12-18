@@ -41,8 +41,8 @@ module.exports=async function(){
 
   s.section('tab matrix (plan-v2 section 2)');
   const tabs=u=>J(C.tabs(u));
-  s.ok('owner and manager: every tab',tabs('afnan')===J(['overview','parcels','payments','statement','returns','ledger','costs','stock','restock'])&&tabs('mustafa')===tabs('afnan'));
-  s.ok('Babar master: Overview, Parcels, Payments, Statement, Returns, Ledger, Costs, Stock, Restock',tabs('babar')===tabs('afnan'));
+  s.ok('owner: every tab plus Supplied (the import); manager: every tab but Supplied',tabs('afnan')===J(['overview','parcels','payments','statement','returns','ledger','costs','stock','restock','supplied'])&&tabs('mustafa')===J(['overview','parcels','payments','statement','returns','ledger','costs','stock','restock']));
+  s.ok('Babar master: Overview, Parcels, Payments, Statement, Returns, Ledger, Costs, Stock, Restock',tabs('babar')===tabs('mustafa'));
   s.ok('accounts: Overview, Parcels, Payments, Statement, Ledger, Costs (no Returns, no Stock, no Restock)',tabs('denim_accounts')===J(['overview','parcels','payments','statement','ledger','costs']));
   s.ok('restock: Restock only',tabs('denim_restock')===J(['restock']));
   s.ok('none: no tab',tabs('raees')==='[]');

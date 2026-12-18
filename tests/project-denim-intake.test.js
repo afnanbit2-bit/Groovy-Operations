@@ -142,7 +142,7 @@ async function checks(){
     s.ok('void: ONE updateDoc touching only the void keys; units back to 115; the batch stays listed',vr.ok&&w.updates.length===1&&J(Object.keys(w.updates[0][1]))===J(E1.R('PDV2IN_VOID_KEYS'))&&E1.R('pdv2inUnitsSupplied(_pdv2in.load.rows)')===115&&E1.R('_pdv2in.load.rows.length')===2);
     s.ok('a void batch cannot be voided again; no deleteDoc exists in the module',!(await E1.R('pdv2inVoid('+J(id)+',"again")')).ok&&!/deleteDoc/.test(SRC));}
   {const E2=mk({session:MU});await E2.page();await E2.wait();
-    s.ok('Mustafa (reader): even if the view is forced there is no chooser, only the owner-only note; he cannot import',/Only Afnan or Ammar can import/.test(E2.text())&&E2.dom.all(E2.dom.main,n=>n.tagName==='INPUT').length===0&&E2.R('pdv2inCanImport()')===false&&(await E2.R('pdv2inConfirm("x",{},{})')).code==='forbidden');}
+    s.ok('Mustafa (reader): even if the view is forced he is not on the Supplied tab, there is no chooser; he cannot import',E2.R('pdv2rlTabOk("supplied")')===false&&E2.dom.all(E2.dom.main,n=>n.tagName==='INPUT').length===0&&E2.R('pdv2inCanImport()')===false&&(await E2.R('pdv2inConfirm("x",{},{})')).code==='forbidden');}
   {const {w,g}=mkW({setDoc:async()=>{const e=new Error('denied');e.code='permission-denied';throw e;}});const E3=mk({globals:g});await E3.page();await E3.wait();
     E3.a.ctx.__f=fileOf('s.xlsx',book([['S',GOOD]]));await E3.R('pdv2inPick(__f)');E3.R('pdv2inCheck()');
     const r=await E3.R('pdv2inDoConfirm()');
