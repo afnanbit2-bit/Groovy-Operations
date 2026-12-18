@@ -1124,6 +1124,7 @@ window.authShowScreen=function(name){
   L.setAttribute('data-au',name);
   L.scrollTop=0;
   _authCelebrateStop();
+  _authSignupBackStop();
   if(name==='signup')_authSignupReset();
   if(name==='activate')_authActReset();
   const first={signin:'l-user',signup:'au-su-name',activate:'au-act-code'}[name];
@@ -1134,6 +1135,18 @@ window.authDigitsInput=function(el){
   if(el.value!==v)el.value=v;
   _authHint('au-su-hint','');
 };
+// After a sent request the success state waits 2 s and returns to sign-in. One timer at most; authShowScreen clears it,
+// so leaving by any route (the back link, the activate link) cancels it, and the callback re-checks the screen.
+let _authSignupBackT=null;
+function _authSignupBackStop(){if(_authSignupBackT){clearTimeout(_authSignupBackT);_authSignupBackT=null;}}
+function _authSignupBackStart(){
+  _authSignupBackStop();
+  _authSignupBackT=setTimeout(()=>{
+    _authSignupBackT=null;
+    const L=_authEl('scr-login');
+    if(L&&L.getAttribute('data-au')==='signup')window.authShowScreen('signin');
+  },2000);
+}
 function _authSignupReset(){
   ['au-su-name','au-su-machine','au-su-cnic','au-su-mobile'].forEach(id=>{const e=_authEl(id);if(e)e.value='';});
   const b=_authEl('au-su-btn');
@@ -1158,6 +1171,7 @@ window.authSubmitSignup=async function(){
     if(r.status===200&&r.body&&r.body.ok){
       b.disabled=false;b.classList.add('done');b.setAttribute('aria-disabled','true');
       const sp=b.querySelector('span');if(sp)sp.textContent='Request submitted';
+      _authSignupBackStart();
     }else{
       b.disabled=false;
       _authHint('au-su-hint',r.status===429?'Too many requests. Please try again later.':(r.status===400?'Please check your details and try again.':'Something went wrong. Please try again.'));
