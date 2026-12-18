@@ -589,7 +589,7 @@ function _pdMaybeParcels(force){
   if(force||_pdPar.state==='idle'||_pdPar.state==='error'||stale)pdLoadParcels();
 }
 function pdSetView(v){
-  _pdView=v==='stock'?'stock':v==='overview'?'overview':v==='returns'?'returns':v==='payments'?'payments':v==='statement'?'statement':'parcels';
+  _pdView=v==='stock'?'stock':v==='restock'&&pdv2rsCanSee()?'restock':v==='overview'?'overview':v==='returns'?'returns':v==='payments'?'payments':v==='statement'?'statement':'parcels';
   if(_pdView==='statement'&&(_pdSt.set.state==='idle'||_pdSt.set.state==='error'))pdLoadStmtSettings();
   if(_pdView==='returns'){_pdFocusScan=true;if(_pdRet.state==='idle'||_pdRet.state==='error')pdLoadReturns();}
   _pdPaint();
@@ -1646,8 +1646,9 @@ function _pdBuild(){
   const loading=_pd.reg.state==='loading'||_pd.reg.state==='idle';
   if(loading)root.appendChild(pdv2Skel(3));
   const active=_pd.reg.rows.filter(r=>r.active!==false);
-  root.appendChild(pdv2Nav({items:[['overview','Overview'],['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']],active:_pdView,onPick:pdSetView,label:'Project Denim view'}));
+  root.appendChild(pdv2Nav({items:[['overview','Overview'],['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']].concat(pdv2rsCanSee()?[['restock','Restock']]:[]),active:_pdView,onPick:pdSetView,label:'Project Denim view'}));
   if(_pdView==='overview')root.appendChild(pdv2ovSection());
+  if(_pdView==='restock')root.appendChild(pdv2rsSection());
   if(_pdView==='parcels')root.appendChild(_pdParcelsSection());
   if(_pdView==='payments')root.appendChild(_pdPaymentsSection());
   if(_pdView==='statement')root.appendChild(_pdStatementSection());

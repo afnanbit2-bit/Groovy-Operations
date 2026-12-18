@@ -423,3 +423,9 @@
 - All suites and Playwright pass; draft PR opened.
 ### Next
 - Owner publishes the proposed rules in the Console.
+
+## Denim v2 Phase 8 (Restock tab) - done on branch denim-v2-phase8
+- Goal: Restock + sales projection tab (js/pdv2-restock.js, pdv2rs*), no Firestore/rules change.
+- Decisions: sold = pdStmtSold; pace = sold30/min(30,history days); low < 30d cover; default target 45d (localStorage only); not reusing js/shopify.js (different sold definition).
+- Files: js/pdv2-restock.js, tests/project-denim-restock.test.js, css .pdv2-rs-*, js/pdv2-ui.js (icon), js/project-denim.js (nav + view), index.html, sw.js (v459).
+- Gotchas: CSS test needs every selector line to start .pd-/.pdv2-; script-tag regexes in shell/overview/parcels-v2 tests now tolerate extra pdv2-*.js tags.

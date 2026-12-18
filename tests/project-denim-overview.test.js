@@ -150,7 +150,7 @@ async function checks(){
   s.ok('no innerHTML / insertAdjacentHTML / document.write / browser dialogs',!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\b(alert|confirm|prompt)\(/.test(SRC));
   s.ok('every top-level name is prefixed pdv2ov / _pdv2ov / PDV2OV',(SRC.match(/^(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)||[]).every(l=>/\s(_?pdv2ov|PDV2OV)/i.test(l)&&/\s(pdv2ov|_pdv2ov|PDV2OV)/.test(l)));
   const idx=read('index.html'),sw=read('sw.js'),css=read('css/main.css');
-  s.ok('script tag sits between pdv2-ui.js and project-denim.js and is precached',/pdv2-ui\.js[^>]*><\/script>\s*<script src="\/js\/pdv2-overview\.js[^>]*><\/script>\s*<script src="\/js\/pdv2-parcels\.js[^>]*><\/script>\s*<script src="\/js\/project-denim\.js/.test(idx)&&/'\/js\/pdv2-overview\.js'/.test(sw));
+  s.ok('script tag sits between pdv2-ui.js and project-denim.js and is precached',/pdv2-ui\.js[^>]*><\/script>\s*<script src="\/js\/pdv2-overview\.js[^>]*><\/script>\s*<script src="\/js\/pdv2-parcels\.js[^>]*><\/script>(?:\s*<script src="\/js\/pdv2-[a-z]+\.js[^>]*><\/script>)*\s*<script src="\/js\/project-denim\.js/.test(idx)&&/'\/js\/pdv2-overview\.js'/.test(sw));
   s.ok('the CSS has reduced-motion handling and no colour literals in the Overview rules',/prefers-reduced-motion:reduce/.test(css)&&!/\.pdv2-(kpi|donut|fun|col|ring|arc)[^{]*\{[^}]*#[0-9a-fA-F]{3,8}\b/.test(css));
   s.ok('the count-up respects prefers-reduced-motion',/prefers-reduced-motion: reduce/.test(SRC)&&/_pdv2ovReduce\(\)/.test(SRC));
   return s;

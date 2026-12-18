@@ -23,6 +23,7 @@ const _pdv2Icons={
   statement:'M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6',
   returns:'M9 14L4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3',
   stock:'M12 3l9 5-9 5-9-5 9-5z M3 13l9 5 9-5',
+  restock:'M3 17l6-6 4 4 8-8 M15 7h6v6',
   search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4',
   chevron:'M15 5l-7 7 7 7',
   info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 11v5.5 M12 7.6h.01',

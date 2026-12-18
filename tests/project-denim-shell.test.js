@@ -39,7 +39,7 @@ module.exports=async function(){
     E.dom.click(bs[3]);s.ok('a tap calls onPick with the id',picked==='returns');
     s.ok('every tab has an icon (the phone shows icon over label, the 1024px side list icon + label)',E.dom.all(nav,n=>n.tagName==='SVG').length===5);}
   s.section('page wiring (js/project-denim.js)');
-  s.ok('the page builds its tabs with pdv2Nav, and still switches through pdSetView',/pdv2Nav\(\{items:\[\['overview','Overview'\],\['parcels','Parcels'\],\['payments','Payments'\],\['statement','Statement'\],\['returns','Returns'\],\['stock','Stock and products'\]\],active:_pdView,onPick:pdSetView/.test(PD));
+  s.ok('the page builds its tabs with pdv2Nav, and still switches through pdSetView',/pdv2Nav\(\{items:\[\['overview','Overview'\],\['parcels','Parcels'\],\['payments','Payments'\],\['statement','Statement'\],\['returns','Returns'\],\['stock','Stock and products'\]\].*?,active:_pdView,onPick:pdSetView/.test(PD));
   s.ok('loading skeletons come from pdv2Skel',/pdv2Skel\(3\)/.test(PD));
   s.ok('dead PD_STAGES, the Coming-next strip and its CSS are gone',!/PD_STAGES|pd-stages|pd-stage\b/.test(PD)&&!/\.pd-stages|\.pd-stage\{/.test(CSS));
   s.section('sheet');
@@ -103,7 +103,7 @@ module.exports=async function(){
   s.ok('the full-screen CSS block hides the app top bar, sidebar and phone dock, takes #main-content over, and uses tokens only',/body\.pd-fullscreen \.topbar,body\.pd-fullscreen #sidebar,body\.pd-fullscreen #mob-nav\{display:none!important\}/.test(shell)&&/#main-content\.pd-takeover\{position:fixed/.test(shell)&&!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(shell));
   s.ok('the Home button is at least 44px and the side list starts at 1024px (not 1440)',/\.pdv2-home\{[^}]*min-height:44px/.test(shell)&&/@media \(min-width:1024px\)\{[\s\S]*?\.pd-wrap\{display:grid/.test(shell)&&!/min-width:1440px/.test(blk));
   const idx=read('index.html'),sw=read('sw.js');
-  s.ok('script tag sits before project-denim.js and is precached',/pdv2-ui\.js\?v=[^"]*"><\/script>\s*<script src="\/js\/pdv2-overview\.js\?v=[^"]*"><\/script>\s*<script src="\/js\/pdv2-parcels\.js\?v=[^"]*"><\/script>\s*<script src="\/js\/project-denim\.js/.test(idx)&&/'\/js\/pdv2-ui\.js'/.test(sw)&&/'\/js\/pdv2-overview\.js'/.test(sw));
+  s.ok('script tag sits before project-denim.js and is precached',/pdv2-ui\.js\?v=[^"]*"><\/script>\s*<script src="\/js\/pdv2-overview\.js\?v=[^"]*"><\/script>\s*<script src="\/js\/pdv2-parcels\.js\?v=[^"]*"><\/script>(?:\s*<script src="\/js\/pdv2-[a-z]+\.js\?v=[^"]*"><\/script>)*\s*<script src="\/js\/project-denim\.js/.test(idx)&&/'\/js\/pdv2-ui\.js'/.test(sw)&&/'\/js\/pdv2-overview\.js'/.test(sw));
   s.ok('the page makes no data call of its own in pdv2-ui.js',!/getDocs?|setDoc|updateDoc|writeBatch|runTransaction|fetch\(/.test(UI));
   return s;
 };

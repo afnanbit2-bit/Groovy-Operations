@@ -217,7 +217,7 @@ async function body(){
   s.ok('no innerHTML / document.write / browser dialogs',!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\b(alert|confirm|prompt)\(/.test(nc));
   s.ok('every top-level name is prefixed pdv2pc / _pdv2pc / PDV2PC',(nc.match(/^(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)||[]).every(l=>/\s(_?pdv2pc|PDV2PC)/.test(l)));
   const idx=read('index.html'),sw=read('sw.js'),css=read('css/main.css'),PD=read('js/project-denim.js');
-  s.ok('script tag after pdv2-overview.js and before project-denim.js, and precached',/pdv2-overview\.js[^>]*><\/script>\s*<script src="\/js\/pdv2-parcels\.js[^>]*><\/script>\s*<script src="\/js\/project-denim\.js/.test(idx)&&/'\/js\/pdv2-parcels\.js'/.test(sw));
+  s.ok('script tag after pdv2-overview.js and before project-denim.js, and precached',/pdv2-overview\.js[^>]*><\/script>\s*<script src="\/js\/pdv2-parcels\.js[^>]*><\/script>(?:\s*<script src="\/js\/pdv2-[a-z]+\.js[^>]*><\/script>)*\s*<script src="\/js\/project-denim\.js/.test(idx)&&/'\/js\/pdv2-parcels\.js'/.test(sw));
   s.ok('the replaced code is gone: native date inputs, inline row expansion',!/pd-f-'\+k|dt\('from'|_pdOpenParcel|pdToggleParcel/.test(PD)&&!/\.pd-range/.test(css));
   s.ok('the page keeps no Groovy share in the parcel code it exports',!/groovy/i.test(nc.replace(/^.*\/\/.*$/gm,'').replace(/never[^;]*groovy[^;]*/gi,'')));
   return s;
