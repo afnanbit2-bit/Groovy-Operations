@@ -248,3 +248,13 @@
 ### Next
 - Afnan reviews the PR (HRM code). Nothing to set on Netlify for this change.
 
+## Project Denim v2 Phase 2 (18 Dec 2026, branch denim-v2-phase2)
+### Done
+- Overview tab (first, default) with KPIs + donut/funnel/weekly/cash charts: js/pdv2-overview.js (pure pdv2ovMetrics + SVG render), tests/project-denim-overview.test.js (60), CSS in project-denim block, sw.js precache + version bump.
+### Gotchas
+- `.pdv2-seg` (nav) and `.pdv2-bar` (Home bar) already exist: chart classes are `.pdv2-arc` / `.pdv2-col`. `--c` is the tone colour: never reuse it for a length (use `--len`).
+- mkEnv in project-denim-parcels.test.js sets `_pdView='parcels'` by default (page default is now overview).
+- Playwright CLOCK stub is 26 Sep 2026: seed dates must be earlier than that for week charts.
+### Next
+- P3 date-range sheet, filters, Excel export.
+

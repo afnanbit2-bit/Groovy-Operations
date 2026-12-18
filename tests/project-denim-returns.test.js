@@ -322,7 +322,7 @@ module.exports=async function(){
   const css=read('css/main.css'),cssBlk=css.slice(css.indexOf('/* project-denim START'),css.indexOf('/* project-denim END */'));
   s.ok('css: the Stage 3 rules are inside the project-denim block, tokens only, .pd- / .pdv2- selectors only',/\.pd-scan-in/.test(cssBlk)&&/\.pd-rcv-yes/.test(cssBlk)&&!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(cssBlk)&&cssBlk.split('\n').filter(l=>/\{/.test(l)&&!/^\s*@media|^\/\*|^@keyframes pdv2-/.test(l)).every(l=>/^\s*\.pd(v2)?-/.test(l)));
   s.ok('no new script: the code lives in js/project-denim.js (already tagged and precached)',/\/js\/project-denim\.js\?v=/.test(read('index.html'))&&/'\/js\/project-denim\.js'/.test(read('sw.js')));
-  s.ok('the Returns tab follows Payments and Statement (Stage 5 put Statement third)',/\[\['parcels','Parcels'\],\['payments','Payments'\],\['statement','Statement'\],\['returns','Returns'\],\['stock','Stock and products'\]\]/.test(SRC));
+  s.ok('the Returns tab follows Payments and Statement (Stage 5 put Statement third)',/\[\['overview','Overview'\],\['parcels','Parcels'\],\['payments','Payments'\],\['statement','Statement'\],\['returns','Returns'\],\['stock','Stock and products'\]\]/.test(SRC));
 
   // ── guard reverts: each undone once, a named assertion must fail
   const REV=[

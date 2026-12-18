@@ -117,7 +117,9 @@ function mkEnv(o){
   const dom=domkit.install(a.ctx);const _clk=dom.click.bind(dom);dom.click=n=>n?_clk(n):null;
   a.ctx.console={warn(){},log(){},error(){}};
   require('vm').runInContext(read('js/pdv2-ui.js'),a.ctx,{filename:'pdv2-ui.js'});
+  require('vm').runInContext(read('js/pdv2-overview.js'),a.ctx,{filename:'pdv2-overview.js'});
   require('vm').runInContext(src,a.ctx,{filename:'project-denim.js'});
+  a.run("_pdView="+JSON.stringify(o.view||'parcels'));
   const E={a,dom,store,log,R:c=>a.run(c),text:()=>dom.main.textContent,
     rows:()=>dom.byClass(dom.main,'pd-prow'),
     tile:label=>dom.all(dom.main,n=>n.tagName==='BUTTON'&&dom.byClass(n,'pd-tile-l').some(x=>x.textContent===label))[0],

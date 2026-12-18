@@ -501,7 +501,7 @@ function pdReload(){_pdPar.state='idle';_pdPar.gen++;pdLoadRegistry();pdLoadCata
 /* ── parcel loaders (never reject; any failed collection read = a named error, never a partial or empty board) ─── */
 let _pdPar={state:'idle',err:'',errCol:'',prog:null,data:null,at:0,sig:'',reads:null,gen:0};
 let _pdPf={status:'',from:'',to:'',q:'',sort:'new',mixed:false,limit:PD_PX_PAGE};
-let _pdView='parcels',_pdOpenParcel='';
+let _pdView='overview',_pdOpenParcel='';
 function _pdChunk(a,n){const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o;}
 async function _pdPool(items,n,fn){
   let i=0;const run=async()=>{while(i<items.length){const k=i++;await fn(items[k],k);}};
@@ -590,7 +590,7 @@ function _pdMaybeParcels(force){
   if(force||_pdPar.state==='idle'||_pdPar.state==='error'||stale)pdLoadParcels();
 }
 function pdSetView(v){
-  _pdView=v==='stock'?'stock':v==='returns'?'returns':v==='payments'?'payments':v==='statement'?'statement':'parcels';
+  _pdView=v==='stock'?'stock':v==='overview'?'overview':v==='returns'?'returns':v==='payments'?'payments':v==='statement'?'statement':'parcels';
   if(_pdView==='statement'&&(_pdSt.set.state==='idle'||_pdSt.set.state==='error'))pdLoadStmtSettings();
   if(_pdView==='returns'){_pdFocusScan=true;if(_pdRet.state==='idle'||_pdRet.state==='error')pdLoadReturns();}
   _pdPaint();
@@ -1631,7 +1631,8 @@ function _pdBuild(){
   const loading=_pd.reg.state==='loading'||_pd.reg.state==='idle';
   if(loading)root.appendChild(pdv2Skel(3));
   const active=_pd.reg.rows.filter(r=>r.active!==false);
-  root.appendChild(pdv2Nav({items:[['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']],active:_pdView,onPick:pdSetView,label:'Project Denim view'}));
+  root.appendChild(pdv2Nav({items:[['overview','Overview'],['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']],active:_pdView,onPick:pdSetView,label:'Project Denim view'}));
+  if(_pdView==='overview')root.appendChild(pdv2ovSection());
   if(_pdView==='parcels')root.appendChild(_pdParcelsSection());
   if(_pdView==='payments')root.appendChild(_pdPaymentsSection());
   if(_pdView==='statement')root.appendChild(_pdStatementSection());
