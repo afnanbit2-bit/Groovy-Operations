@@ -45,7 +45,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
 
   const isStaff = computed(() => session.role.value !== 'worker')
   const isOwner = computed(() => session.role.value === 'owner')
-  const writeOn = computed(() => featureOn('recruitmentWrite', { dev: session.isDev.value }))
+  const writeOn = computed(() => featureOn('recruitmentWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
   const today = computed(() => todayKarachi())
   const templateItems = computed<R.TemplateItem[]>(() => (template.value ? template.value.items : R.DEFAULT_TEMPLATE))
   const departments = computed(() => [...new Set([...Object.keys(R.DEPT_SHIFT), ...people.value.map((p) => p.department).filter(Boolean)])].sort((a, b) => a.localeCompare(b)))

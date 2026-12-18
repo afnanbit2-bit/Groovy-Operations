@@ -98,7 +98,7 @@ async function create() {
   <div v-else class="pgw" data-testid="kiosk-requests">
     <PageActions>
       <button v-if="on && k.status === 'ready'" class="btn out" type="button" data-testid="open-station" @click="router.push('/kiosk-station')">Open kiosk station</button>
-      <button v-if="on && k.status === 'ready'" class="btn pri" type="button" data-testid="new-kiosk" @click="start">New kiosk request</button>
+      <button v-if="on && !session.isQa.value && k.status === 'ready'" class="btn pri" type="button" data-testid="new-kiosk" @click="start">New kiosk request</button>
     </PageActions>
     <NeedsRules v-if="!on" title="Kiosk requests are not switched on yet" text="This screen stores its requests in a new collection (kiosk_requests) whose rules still have to be published. Until then it reads and writes nothing." flag="VITE_KIOSK_REQUESTS" />
     <template v-else>

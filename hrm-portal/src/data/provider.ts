@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { useSession } from '@/auth/session'
 import { FirestoreAdapter } from './firestoreAdapter'
 import { gateAdapter } from './gate'
+import { readOnlyAdapter } from './readOnly'
 import { devFixtureAdapter, devFloor, devHolidays, devP6, rememberDevFloor, rememberDevHolidays, rememberDevP6 } from './devFixtures'
 import { devAttendanceSource } from './devAttendance'
 import { RtdbAttendanceSource, type AttendanceSource } from './attendanceSource'
@@ -39,11 +40,11 @@ export function rememberDevHier() {
 
 export function useStore() {
   const s = useSession()
-  const actor = computed<Actor>(() => ({ role: s.role.value, uid: s.uid.value, username: s.username.value, empId: s.empId.value, email: s.email.value }))
+  const actor = computed<Actor>(() => ({ role: s.role.value, uid: s.uid.value, username: s.username.value, empId: s.empId.value, email: s.email.value, readOnly: s.isQa.value }))
   return computed(() => {
     const a = actor.value
     const dev = s.isDev.value
-    const key = `${dev ? 'dev' : 'real'}|${a.uid}|${a.role}|${a.username}|${a.empId}|${override ? 'o' : ''}`
+    const key = `${dev ? 'dev' : 'real'}|${a.uid}|${a.role}|${a.username}|${a.empId}|${a.readOnly ? 'ro' : ''}|${override ? 'o' : ''}`
     if (cache && cache.key === key) return cache.store
     let adapter: DataAdapter
     if (override) adapter = override
@@ -54,6 +55,8 @@ export function useStore() {
       rememberDevP6()
       adapter = devAdapter ||= devFixtureAdapter({ hierarchy: devHierarchy(), floor: devFloor(), holidays: devHolidays(), p6: devP6() })
     } else adapter = gateAdapter((realAdapter ||= new FirestoreAdapter()), () => a.role)
+    // The QA account never writes: the wrapper sits on whichever adapter was chosen (real, simulated or injected).
+    if (a.readOnly) adapter = readOnlyAdapter(adapter)
     const store = new ScopedStore(adapter, a)
     cache = { key, store }
     return store

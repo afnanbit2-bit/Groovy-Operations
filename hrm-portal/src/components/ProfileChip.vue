@@ -9,6 +9,8 @@ import { PORTAL_ROLES } from '@/auth/roles'
 import { goToMainApp } from '@/auth/leave'
 import { useThemeStore } from '@/stores/theme'
 
+const DEV_ROLE_LIST = [...PORTAL_ROLES, 'qa'] as const
+
 const props = defineProps<{ open: boolean; top?: boolean }>()
 const emit = defineEmits<{ (e: 'toggle'): void; (e: 'close'): void }>()
 const session = useSession()
@@ -68,7 +70,7 @@ function signOut() {
         <div class="sep" />
         <div class="mlab">Simulate role (localhost only)</div>
         <button
-          v-for="r in PORTAL_ROLES"
+          v-for="r in DEV_ROLE_LIST"
           :key="r"
           class="mi"
           role="menuitem"
@@ -76,7 +78,7 @@ function signOut() {
           :data-testid="'dev-role-' + r"
           @click="session.setDevRole(r)"
         >
-          <span class="grow">{{ r }}</span><span v-if="session.role.value === r" class="ck"><Icon name="check" /></span>
+          <span class="grow">{{ r }}</span><span v-if="(r === 'qa' ? session.isQa.value : !session.isQa.value && session.role.value === r)" class="ck"><Icon name="check" /></span>
         </button>
       </template>
       <div class="sep" />

@@ -4,7 +4,8 @@
 //                                                         403 {error:'not_available'} + NO cookie otherwise
 //   DELETE                                              -> clears the cookie (sign-out)
 // The token is verified HERE against Google's public keys (no Admin SDK, no service account). The role comes from the
-// custom claim `role`, or the generated USER_DEFS table while no claim exists. Unknown = 'unapproved' = no cookie.
+// custom claim `role`, or the generated USER_DEFS table while no claim exists (by the email claim of a password
+// sign-in, or, for a passkey / custom-token sign-in with no email, by Firebase accounts:lookup). Unknown = 'unapproved' = no cookie.
 // ENV: HRM_COOKIE_SECRET (>= 32 chars; unset or short = nothing is issued, the gate stays closed) and
 //      HRM_ACCESS = owner (default) | managers | all.
 // Rate limit: in memory, per client IP. It lives in one function instance and resets on a cold start: it slows
@@ -47,38 +48,50 @@ function sameSite(event) {
   try { return new URL(origin).host === header(event, 'host') } catch { return false }
 }
 
-/** deps: { env, now (seconds), fetchKeys, limiter?, failLimiter? } — injected by tests. */
+// One log line per refusal: a reason code only (no tokens, no emails), so the Netlify function log says why.
+function refuse(status, body, code, extra, headers) {
+  console.log('[hrm-session] refused: ' + code + (extra ? ' ' + extra : ''))
+  return json(status, body, headers)
+}
+
+/** deps: { env, now (seconds), fetchKeys, lookup?, limiter?, failLimiter? } — injected by tests. */
 async function handle(event, deps) {
   const { g, users } = await lib()
   const method = String(event.httpMethod || '').toUpperCase()
-  if (method !== 'POST' && method !== 'DELETE') return json(405, { error: 'method' }, { Allow: 'POST, DELETE' })
-  if (!sameSite(event)) return json(403, { error: 'origin' })
+  if (method !== 'POST' && method !== 'DELETE') return refuse(405, { error: 'method' }, 'method', null, { Allow: 'POST, DELETE' })
+  if (!sameSite(event)) return refuse(403, { error: 'origin' }, 'origin')
 
   const ip = clientIp(event)
   const lim = deps.limiter.hit(ip, deps.now * 1000)
-  if (!lim.ok) return json(429, { error: 'rate_limited' }, { 'Retry-After': String(lim.retryAfter) })
+  if (!lim.ok) return refuse(429, { error: 'rate_limited' }, 'rate_limited', null, { 'Retry-After': String(lim.retryAfter) })
 
   if (method === 'DELETE') return json(200, { ok: true }, { 'Set-Cookie': g.buildClearCookie() })
 
   const secret = deps.env.HRM_COOKIE_SECRET
-  if (!g.secretUsable(secret)) return json(503, { error: 'not_available' }) // fail closed: nothing is issued
+  if (!g.secretUsable(secret)) return refuse(503, { error: 'not_available' }, 'secret_unusable') // fail closed: nothing is issued
   const m = /^Bearer\s+(\S+)$/i.exec(String(header(event, 'authorization') || ''))
-  if (!m) return json(401, { error: 'unauthorized' })
+  if (!m) return refuse(401, { error: 'unauthorized' }, 'no_bearer')
 
   // Bad tokens are counted separately (10 a minute per IP) so a guessing loop is cut off sooner than a busy office.
   const bad = deps.failLimiter.check(ip, deps.now * 1000)
-  if (!bad.ok) return json(429, { error: 'rate_limited' }, { 'Retry-After': String(bad.retryAfter) })
+  if (!bad.ok) return refuse(429, { error: 'rate_limited' }, 'rate_limited_bad', null, { 'Retry-After': String(bad.retryAfter) })
   const v = await g.verifyIdToken(m[1], { now: deps.now, fetchKeys: deps.fetchKeys })
   if (!v.ok) {
     deps.failLimiter.hit(ip, deps.now * 1000)
-    return json(401, { error: 'unauthorized' })
+    return refuse(401, { error: 'unauthorized' }, 'token_' + v.reason)
   }
 
-  const { role } = g.deriveRole(v.claims, users)
+  // A passkey / fingerprint sign-in is a custom-token sign-in whose ID token has no email: Firebase is asked who it is.
+  const host = header(event, 'host')
+  const lookup = deps.lookup || g.createIdentityLookup({ referer: host ? 'https://' + host + '/' : undefined })
+  const resolved = await g.resolveRole(v.claims, users, m[1], lookup)
+  const role = resolved.role
   const mode = g.parseAccessMode(deps.env.HRM_ACCESS)
+  const provider = v.claims.firebase && typeof v.claims.firebase === 'object' ? String(v.claims.firebase.sign_in_provider) : 'none'
   if (!g.roleAllowed(mode, role)) {
     // Not even a cookie. Any cookie the browser still holds is cleared.
-    return json(403, { error: 'not_available' }, { 'Set-Cookie': g.buildClearCookie() })
+    const code = role === 'unapproved' ? 'role_' + (resolved.reason || 'unapproved') : 'mode_denied'
+    return refuse(403, { error: 'not_available' }, code, 'provider=' + provider + ' mode=' + mode + (role === 'unapproved' ? '' : ' role=' + role), { 'Set-Cookie': g.buildClearCookie() })
   }
   const { value, payload } = await g.signCookie({ uid: v.claims.sub, role, now: deps.now }, secret)
   return json(200, { ok: true, role, exp: payload.exp }, { 'Set-Cookie': g.buildSetCookie(value) })

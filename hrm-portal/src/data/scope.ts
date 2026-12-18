@@ -5,6 +5,7 @@
 //  - writes are limited to the registry's `writable` fields on the person's OWN user_profiles/{uid}.
 // The adapter underneath is injected (real Firestore, or a fake in tests and in the localhost dev simulation).
 import type { Actor, DataAdapter, QueryOpts, RawDoc, Where } from './types'
+import { ReadOnlyError } from './readOnly'
 import { doctypeDef, fromStored, storedField, toStored } from './registry'
 
 /** A transaction over registered doctypes (stored field names). */
@@ -149,6 +150,7 @@ export class ScopedStore {
 
   /** Write the person's own document (doctypes with a `uid` owner link and a `writable` list). Merges; never replaces. */
   async saveOwn(doctype: string, patch: Record<string, unknown>): Promise<void> {
+    this.refuseIfReadOnly()
     const def = doctypeDef(doctype)
     if (!def.own || def.own.kind !== 'uid' || !def.writable) throw new ScopeError(`${doctype}: is not writable by the portal`)
     if (!this.actor.uid || !this.actor.username) throw new ScopeError(`${doctype}: no signed-in identity to write as`)
@@ -162,6 +164,11 @@ export class ScopedStore {
   // the flag (data/gate.ts). The assumptions each one makes of the server are listed in DECISIONS.md, "Phase 2 write paths".
   // ------------------------------------------------------------------------------------------------------------------
 
+  /** The read-only QA account: the FIRST line of every write method, so nothing (no read, no doc build, no network call) happens first. */
+  private refuseIfReadOnly() {
+    if (this.actor.readOnly) throw new ReadOnlyError()
+  }
+
   private isStaff() {
     return this.actor.role !== 'worker'
   }
@@ -173,6 +180,7 @@ export class ScopedStore {
    * salary, grade, link or another person's id: none of those keys are on any whitelist.
    */
   async createDoc(doctype: string, data: Record<string, unknown>): Promise<string> {
+    this.refuseIfReadOnly()
     const def = doctypeDef(doctype)
     const c = def.create
     if (!c) throw new ScopeError(`${doctype}: is not creatable by the portal`)
@@ -193,6 +201,7 @@ export class ScopedStore {
 
   /** Owner/manager only: write a whole document built and validated by a logic module (a decision, a status move, a post). */
   async setStaff(doctype: string, id: string, data: Record<string, unknown>): Promise<void> {
+    this.refuseIfReadOnly()
     const def = doctypeDef(doctype)
     if (!this.isStaff()) throw new ScopeError(`${doctype}: workers cannot write this`)
     if (!def.staffSet) throw new ScopeError(`${doctype}: is not writable by the portal`)
@@ -201,6 +210,7 @@ export class ScopedStore {
 
   /** Owner/manager: patch ONLY the doctype's `staffUpdate` keys (stored names) on a document. Merge semantics (updateDoc), never a replace. */
   async updateStaff(doctype: string, id: string, patch: Record<string, unknown>): Promise<void> {
+    this.refuseIfReadOnly()
     const def = doctypeDef(doctype)
     if (!this.isStaff()) throw new ScopeError(`${doctype}: workers cannot write this`)
     if (!def.staffUpdate) throw new ScopeError(`${doctype}: is not patchable by the portal`)
@@ -210,6 +220,7 @@ export class ScopedStore {
 
   /** Owner/manager: append a document with an auto id to a doctype registered `staffAdd` (the policy change log). Returns the new id. */
   async addStaff(doctype: string, build: (id: string) => Record<string, unknown>): Promise<string> {
+    this.refuseIfReadOnly()
     const def = doctypeDef(doctype)
     if (!this.isStaff()) throw new ScopeError(`${doctype}: workers cannot write this`)
     if (!def.staffAdd) throw new ScopeError(`${doctype}: is not appendable by the portal`)
@@ -236,6 +247,7 @@ export class ScopedStore {
 
   /** Update the one field a person may change on a document addressed to them (the bell's readBy). Nothing else, whatever the role. */
   async updateSelf(doctype: string, id: string, patch: Record<string, unknown>): Promise<void> {
+    this.refuseIfReadOnly()
     const def = doctypeDef(doctype)
     if (!def.selfUpdate) throw new ScopeError(`${doctype}: is not updatable by the person it is addressed to`)
     for (const k of Object.keys(patch)) if (!def.selfUpdate.includes(k)) throw new ScopeError(`${doctype}: field "${k}" is not updatable`)
@@ -244,6 +256,7 @@ export class ScopedStore {
 
   /** Create-if-absent by a fixed id (announcement_reads: id = announcement id + login name). A worker may only write THEIR OWN. */
   async setOwnById(doctype: string, id: string, data: Record<string, unknown>): Promise<void> {
+    this.refuseIfReadOnly()
     const def = doctypeDef(doctype)
     if (def.collection !== 'announcement_reads') throw new ScopeError(`${doctype}: has no own-id write`)
     if (!this.actor.username) throw new ScopeError(`${doctype}: your login name is not known`)
@@ -288,6 +301,7 @@ export class ScopedStore {
    * of that doctype; `set` needs `staffSet` or `staffAdd`. Used where the main app uses runTransaction (advance approve, loan approve, exit moves, exit close).
    */
   async transactStaff<T>(body: (tx: DocTx) => Promise<T>): Promise<T> {
+    this.refuseIfReadOnly()
     if (!this.isStaff()) throw new ScopeError('Workers cannot write this')
     return this.adapter.transact((raw) =>
       body({

@@ -66,6 +66,8 @@ export interface Actor {
   empId: string | null
   /** The signed-in person's email local part (the way the rules link `employeeUsername`). Null in simulated sessions. */
   email?: string | null
+  /** The read-only QA test account: every write is refused before it leaves the browser (data/readOnly.ts, ScopedStore, the screens). */
+  readOnly?: boolean
 }
 
 /** employees/{id}, Frappe names. Source of the stored names: js/hrm.js:879-897. */
