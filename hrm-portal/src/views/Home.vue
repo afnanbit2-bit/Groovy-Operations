@@ -129,7 +129,7 @@ async function gotIt(id?: string) {
 
     <div v-for="n in a.banners" :key="n._id" class="bn red ag-hb" role="alert" data-testid="important-banner">
       <Icon name="bell" :size="16" /><span><b>{{ n.title }}.</b> {{ n.body }}</span>
-      <button class="btn out sm" type="button" data-testid="banner-got-it" @click="gotIt(n._id)">Got it</button>
+      <button v-if="!session.isQa.value" class="btn out sm" type="button" data-testid="banner-got-it" @click="gotIt(n._id)">Got it</button>
     </div>
 
     <div v-if="staff" class="sa-kpis" data-testid="kpis">

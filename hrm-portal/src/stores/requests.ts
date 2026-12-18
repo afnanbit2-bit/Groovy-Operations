@@ -23,7 +23,7 @@ export const useRequestsStore = defineStore('requests', () => {
   const attStatus = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
   const advStatus = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
   const isStaff = computed(() => session.role.value !== 'worker')
-  const actingAs = computed(() => (session.isDev.value ? (session.role.value === 'owner' ? 'afnan' : 'mustafa') : session.username.value || ''))
+  const actingAs = computed(() => (session.isDev.value || session.isQa.value ? (session.role.value === 'owner' ? 'afnan' : 'mustafa') : session.username.value || ''))
 
   /** `flagOn` false = the rules for this collection are not published: no query is made, the screen shows the honest state. */
   async function loadAtt(flagOn = true) {

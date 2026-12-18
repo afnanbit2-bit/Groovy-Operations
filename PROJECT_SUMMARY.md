@@ -147,7 +147,7 @@ Nothing was invoked against the network or Firebase. **A real deploy preview can
 - Env changes need a new deploy; scope must include Runtime for the edge function.
 - The cookie is trusted for up to 1 hour after a role change.
 - Rate limiting is per function instance and in memory.
-- `hrm-session` and the gate treat `store`/`viewer`/`qa`-type roles as unapproved even under `all` (D6).
+- `hrm-session` and the gate treat `store`/`viewer`-type roles as unapproved even under `all` (D6). The one exception is the pinned QA account (section I below).
 - Portal data screens do not exist yet; the gate protects an empty shell today. Data safety rests on Firestore rules.
 - `tests/hrm-gate.test.js` requires Node 20+. Real-ID-token verification was only exercised with locally generated keys.
 - `scripts/serve.mjs` does not emulate the gate.
@@ -511,3 +511,17 @@ Unlike sections A to G, this changes the original engine (`js/hrm-shifts.js`, `j
 4. **Unpaid half-day leave docks half a day** (was a whole day). Full unpaid days unchanged.
 Tests: the three former rule-vs-code items now match on the 500-person dummy test (portal vs original JS still 0 mismatches over all values compared); the November real-run comparison is unchanged (17 of 17 slips reproduce, 0 engine mismatches). Nothing here needs a Netlify variable or a rules publish. No production data was written.
 Rule-vs-code list now: only the W items other than the cap remain open.
+
+## I. QA test account in the portal (18 Dec 2026; DECISIONS.md section AB) - PERMISSIONS CHANGE
+Ammar asked why the test account is shut off. It was: the gate only approved owner / manager / worker. Now `claude@groovy.op` (role `qa`) is let through in every `HRM_ACCESS` mode, and sees every portal page, **read-only**.
+1. **Gate:** `qa` passes `roleAllowed` in all modes. It is never taken on a claim alone: the verified token must be email `claude@groovy.op` AND the uid pinned in `firestore.rules` `isQa()`. Every other role behaves exactly as before. Cookie role is `qa`.
+2. **Portal:** QA cannot write anywhere. Three layers (read-only adapter wrapper, `ScopedStore` write methods, `*Write` switches forced off), plus password change, photo upload and the sign-up service writes. Write buttons are hidden or disabled and a notice says so in plain words. Tests iterate every store method and every `ScopedStore` write method and assert the in-memory database sees no write and no network call is made.
+3. **Rules:** emulator test against the real `firestore.rules` with the proposals: QA reads 30 of the 31 portal collections, writes none; `ma_*` still refused. `firestore.rules` not edited.
+4. **Netlify:** only `HRM_COOKIE_SECRET` must be set (32+ chars) for any of it to work; `HRM_ACCESS` can stay as is.
+5. Not verified live (no deploy / secret known from here).
+
+## J. Passkey sign-in and the HRM gate (18 Dec 2026; DECISIONS.md section AC) - PERMISSIONS: the gate now also accepts passkey sign-ins
+- Cause of "The HR portal is not open to your role yet" for an owner who signed in by passkey / fingerprint: that sign-in is a Firebase custom token (no email claim), which the role lookup never matched. Verified in code; not observed live.
+- `hrm-session` now resolves such a token through Firebase `accounts:lookup` (same ID token, public web key), accepting only a matching uid and a USER_DEFS owner / manager / worker row, or the pinned qa. Failures, timeouts and mismatches stay refused. `HRM_ACCESS` modes unchanged.
+- Every refusal logs one reason-code line in the Netlify function log (no tokens, no emails).
+- After the merge: sign out, sign in again, hard refresh. Live behaviour unverified.

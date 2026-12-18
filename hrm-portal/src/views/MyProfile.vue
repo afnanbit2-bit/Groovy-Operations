@@ -85,7 +85,7 @@ async function onSave(v: Parameters<typeof me.saveProfile>[0]) {
       self
     >
       <template #acts>
-        <button class="btn out" type="button" data-testid="edit-profile" @click="editing = true">Edit profile</button>
+        <button v-if="!session.isQa.value" class="btn out" type="button" data-testid="edit-profile" @click="editing = true">Edit profile</button>
       </template>
     </ProfileHero>
     <p v-if="saveErr" class="se-err" role="alert">{{ saveErr }}</p>

@@ -13,7 +13,8 @@ import type { SignupApi } from '@/api/signup'
 import type { SignupMode } from '@/config/flags'
 
 export interface BootOpts {
-  role: 'owner' | 'manager' | 'worker'
+  /** 'qa' = the read-only QA test account: shown as an owner, every write refused. */
+  role: 'owner' | 'manager' | 'worker' | 'qa'
   path: string
   adapter?: DataAdapter
   hierarchy?: boolean
@@ -21,7 +22,7 @@ export interface BootOpts {
   user?: string
   signup?: { mode: SignupMode; api: SignupApi | null }
 }
-const WHO = { owner: 'dev-owner', manager: 'dev-manager', worker: 'dev-worker' }
+const WHO = { owner: 'dev-owner', manager: 'dev-manager', worker: 'dev-worker', qa: 'dev-qa' }
 
 /** Mounts the whole portal for a simulated session of that role over the in-memory dev fixtures (or a given adapter). */
 let current: { unmount: () => void } | null = null
@@ -40,7 +41,7 @@ export async function boot(o: BootOpts) {
   __setGateForTest('ok')
   __setAdapterForTest(o.adapter ?? devFixtureAdapter({ hierarchy: o.hierarchy !== false }))
   __setSignupForTest(o.signup ?? null)
-  __setSessionForTest({ status: 'signedIn', uid: WHO[o.role], username: o.user ?? WHO[o.role], email: `${o.user ?? WHO[o.role]}@localhost`, name: 'Dev ' + o.role, title: 'Simulated session', role: o.role, rawRole: o.role, source: 'dev', dev: true })
+  __setSessionForTest({ status: 'signedIn', uid: WHO[o.role], username: o.user ?? WHO[o.role], email: `${o.user ?? WHO[o.role]}@localhost`, name: 'Dev ' + o.role, title: 'Simulated session', role: o.role === 'qa' ? 'owner' : o.role, rawRole: o.role, isQa: o.role === 'qa', source: 'dev', dev: true })
   const router = makeRouter(createMemoryHistory('/hrm/'))
   router.push(o.path)
   await router.isReady()

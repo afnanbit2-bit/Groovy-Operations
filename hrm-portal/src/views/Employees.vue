@@ -13,6 +13,9 @@ import { useEmployeesStore, PAY_CYCLES, type Emp, type FormInput } from '@/store
 import { useToast } from '@/composables'
 import { fmtDate, fmtTime12 } from '@/logic/format'
 import { pkr } from '@/logic/payslip'
+import { useSession } from '@/auth/session'
+
+const session = useSession()
 
 const es = useEmployeesStore()
 const toast = useToast()
@@ -102,7 +105,7 @@ async function toggleFp(ev: Event) {
 <template>
   <div v-if="!es.canEdit" class="pgw" data-testid="emp-denied"><NeedsRules title="Owners and managers only." text="This screen is for owners and managers. Ask one of them if you need something changed on your record." /></div>
   <div v-else class="pgw" data-testid="employees">
-    <PageActions><button v-if="es.status === 'ready'" class="btn pri" type="button" data-testid="add-employee" @click="openForm()">Add Employee</button></PageActions>
+    <PageActions><button v-if="es.status === 'ready' && !session.isQa.value" class="btn pri" type="button" data-testid="add-employee" @click="openForm()">Add Employee</button></PageActions>
     <div v-if="es.status === 'idle' || es.status === 'loading'" class="muted">Loading employees.</div>
     <NeedsRules v-else-if="es.status === 'denied'" title="This login cannot read the employee list" text="The rules let owners and managers read employee records. Ask an owner to check your access." />
     <div v-else-if="es.status === 'error'" class="bn red" role="alert"><span>Could not load the employees. Check your connection and try again.</span></div>

@@ -4,6 +4,7 @@
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, type User } from 'firebase/auth'
 import { getPortalAuth } from './firebase'
 import { checkNewPassword } from '@/logic/password'
+import { READ_ONLY_TEXT } from '@/data/readOnly'
 
 export interface PasswordDeps {
   getUser: () => User | null
@@ -26,10 +27,13 @@ export interface ChangeInput {
   email: string | null
   username: string | null
   name: string
+  /** The read-only QA account never changes a password (checked first, before any Firebase call). */
+  readOnly?: boolean
 }
 
 /** Returns an error message to show, or '' on success. Order of checks is the main app's. */
 export async function changePassword(i: ChangeInput, deps: PasswordDeps = realPasswordDeps): Promise<string> {
+  if (i.readOnly) return READ_ONLY_TEXT
   if (!i.current || !i.next || !i.confirm) return 'Fill in all three fields.'
   const pe = checkNewPassword(i.next, { username: i.username || '', name: i.name })
   if (pe) return pe

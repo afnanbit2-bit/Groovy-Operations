@@ -17,7 +17,7 @@ export const usePieceRatesStore = defineStore('pieceRates', () => {
   const rows = ref<Array<Record<string, any>>>([])
   const busy = ref(false)
   const writeOn = computed(() => who.on('policyWrite'))
-  const isOwner = computed(() => who.isOwner.value)
+  const isOwner = computed(() => who.isOwner.value && !who.readOnly.value)
   const canView = computed(() => who.isStaff.value && (who.isOwner.value || who.u.value === 'mustafa'))
   const today = computed(() => todayKarachi())
   const view = computed(() => P.ppieceRatesView(rows.value, today.value))

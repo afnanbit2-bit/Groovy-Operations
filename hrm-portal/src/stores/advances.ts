@@ -24,8 +24,8 @@ export const useAdvancesStore = defineStore('advances', () => {
   const rows = ref<A.AdvRow[]>([])
   const busy = ref(false)
   const writeOn = computed(() => who.on('advancesWrite'))
-  const canApprove = computed(() => who.isStaff.value && A.canApproveAdvance(who.u.value))
-  const canClear = computed(() => who.isStaff.value && A.canAutoApprove(who.u.value))
+  const canApprove = computed(() => who.isStaff.value && !who.readOnly.value && A.canApproveAdvance(who.u.value))
+  const canClear = computed(() => who.isStaff.value && !who.readOnly.value && A.canAutoApprove(who.u.value))
   const today = computed(() => todayKarachi())
 
   async function load(force = false) {

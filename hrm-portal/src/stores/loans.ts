@@ -34,8 +34,8 @@ export const useLoansStore = defineStore('loans', () => {
   const policyDoc = ref<Record<string, unknown> | null>(null)
   const busy = ref(false)
   const writeOn = computed(() => who.on('loansWrite'))
-  const canRequest = computed(() => who.isOm.value)
-  const isOwner = computed(() => who.isOwner.value)
+  const canRequest = computed(() => who.isOm.value && !who.readOnly.value)
+  const isOwner = computed(() => who.isOwner.value && !who.readOnly.value)
   const pol = computed(() => ppolPolicy(policyDoc.value))
   const today = computed(() => todayKarachi())
 

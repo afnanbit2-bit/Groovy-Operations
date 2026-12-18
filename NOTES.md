@@ -248,6 +248,31 @@
 ### Next
 - Afnan reviews the PR (HRM code). Nothing to set on Netlify for this change.
 
+---
+
+# NOTES: QA account in the HRM portal (18 Dec 2026, branch claude/project-thread-jz73bd)
+## Goal
+- Ammar asked "why is test shut off". Let role qa (claude@groovy.op) through the HRM gate in all modes, read-only everywhere in the portal.
+## Decisions
+- qa needs verified email AND uid (QA_UID, same as firestore.rules isQa); claim/table alone never enough. Stricter than isQa (either).
+- Read-only = 3 layers (readOnlyAdapter, ScopedStore.refuseIfReadOnly, featureOn readOnly) + password/photo/signup guards.
+- QA views as 'afnan' (useActor.u, actingAs) so owner-gated screens show; every write gate adds !isQa.
+- firestore.rules NOT edited: emulator shows 30/31 portal collections readable by QA (attendance_requests has no rule for anyone), 0 writable.
+## Files touched
+- netlify/lib/hrm-gate.mjs; tests/hrm-gate.test.js, tests/deno/hrm-gate-edge.deno.js, tests/rules-emulator-hrm-portal.js.
+- hrm-portal/src: data/readOnly.ts (new), data/scope.ts, provider.ts, types.ts, config/flags.ts, auth/session.ts, password.ts, api/cloudinary.ts, useSignupApi.ts, stores/*, views/*, components/{Shell,SecurityTab,ProfileChip}.vue.
+- hrm-portal/tests: qa.readonly.test.ts, qa.screens.test.ts (new), helpers.ts (role qa).
+- Docs: DECISIONS.md AB (+D6 note), PROJECT_SUMMARY.md I, hrm-portal/README.md.
+## Gotchas
+- A disabled Vue-bound button has attributes('disabled') === '' (falsy): compare to undefined.
+- Dev server logs a favicon.ico 404 for every role (not from this change).
+- sw.js untouched: no precached file changed (check-cache-version says nothing to bump).
+## Done
+- Gate + tests (node 199, deno 67), portal Vitest, emulator 308, vue-tsc, build, wiring, invariants, netlify-node20, Playwright 1280/360.
+## Next
+- Netlify: HRM_COOKIE_SECRET must be set (32+ chars). Then Ammar/Afnan open /hrm signed in as claude (not done here).
+
+---
 
 ## Passkeys on ops.groovypakistan.com (Related Origin Requests)
 ### Goal
@@ -264,3 +289,22 @@
 ### Next
 - After deploy: curl -i https://groovyoperations.netlify.app/.well-known/webauthn (expect application/json); test fingerprint sign-in on the new host (Chrome 128+/Safari 18+).
 - Lock record now stores rpId (srv.rpId or location.hostname); lockUnlock passes rpId only when rec.rpId present (old records unchanged). js/auth.js, tests/login.test.js, sw.js v451.
+
+---
+
+# NOTES: passkey sign-in vs HRM gate (18 Dec 2026, branch claude/project-thread-jz73bd)
+## Goal
+- Owner signed in by passkey got 403 from hrm-session. Fix server-side, fail closed.
+## Decisions
+- Cause: passkey = custom-token sign-in (provider 'custom', no email claim) -> deriveRole 'unapproved'. Verified in code only.
+- resolveRole + createIdentityLookup (accounts:lookup, public web key, 4 s timeout): need 200, localId === sub, USER_DEFS portal row, qa keeps email+uid pin. Custom-token email claim never trusted.
+- Reason-code console.log on every refusal in hrm-session; no tokens/emails.
+- Signed-out bare 403 on GET /hrm/ is by design; left.
+## Files touched
+- netlify/lib/hrm-gate.mjs (WEB_API_KEY, deriveRole reasons, resolveRole, createIdentityLookup), netlify/functions/hrm-session.js (resolve + refuse logging), tests/hrm-gate.test.js (G7b, 239 assertions).
+- Docs: DECISIONS.md AC, PROJECT_SUMMARY.md J.
+## Gotchas
+- Merged origin/main (PR #120): NOTES.md conflict only (both sections kept). Deno not installed here: edge test not run (edge file untouched, shared module still import-free).
+- Unverified: lookup against live Identity Toolkit; whether the web key is referrer-restricted (Referer header sent from request host).
+## Next
+- After merge: Ammar signs out/in, hard refresh; if still refused read the hrm-session function log reason code.

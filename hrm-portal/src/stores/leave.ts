@@ -36,8 +36,8 @@ export const useLeaveStore = defineStore('leave', () => {
 
   const isStaff = computed(() => session.role.value !== 'worker')
   /** The login name an approval is made under. A simulated session has no real one: it acts as the matching approver. */
-  const actingAs = computed(() => (session.isDev.value ? (session.role.value === 'owner' ? 'afnan' : 'mustafa') : session.username.value || ''))
-  const canDecide = computed(() => isStaff.value && L.leaveCan(actingAs.value))
+  const actingAs = computed(() => (session.isDev.value || session.isQa.value ? (session.role.value === 'owner' ? 'afnan' : 'mustafa') : session.username.value || ''))
+  const canDecide = computed(() => isStaff.value && !session.isQa.value && L.leaveCan(actingAs.value))
   const holidayOf = computed(() => L.holidayFn(rawPolicy.value))
   const active = computed(() => state.value === 'on')
   const year = computed(() => today.value.slice(0, 4))

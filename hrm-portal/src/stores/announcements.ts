@@ -29,7 +29,7 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
   /** Staff view: every notice, and the seen counts. */
   const poster = computed(() => session.role.value !== 'worker')
   /** Ammar, 18 Dec 2026: only the owners and Mustafa post, edit, pin, expire and repost (rules: anPoster()). Arfat, a manager, reads only. */
-  const canPost = computed(() => actor.isOm.value)
+  const canPost = computed(() => actor.isOm.value && !actor.session.isQa.value)
   const username = computed(() => session.username.value || '')
   const who = computed(() => ({ department: me.employee?.department || me.profile?.department || '', grade: me.grade }))
   const readIds = computed(() => N.readSet(reads.value))
