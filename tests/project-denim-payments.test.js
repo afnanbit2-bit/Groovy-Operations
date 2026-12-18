@@ -61,7 +61,7 @@ async function checks(src){
   const o={};src=src||SRC;
   {const E=await env({src});
     const d=E.R('_pdPar.data');
-    o['the Payments tab is second and the strip no longer lists Payments']=/\['parcels','Parcels'\],\['payments','Payments'\]/.test(src)&&/const PD_STAGES=\[\]/.test(src);
+    o['the Payments tab is second, and the dead PD_STAGES strip is gone']=/\['parcels','Parcels'\],\['payments','Payments'\]/.test(src)&&!/PD_STAGES/.test(src);
     o['board still loads with the new fields']=E.R('_pdPar.state')==='ok'&&!!d&&d.parcels.length===33;
     // facts
     const y=n=>PAR(E,n).pay;
@@ -198,7 +198,7 @@ module.exports=async function(){
     ['Stage 2 row loses the payment chip',"if(p.pay&&(p.bucket==='delivered'||p.bucket==='returned'))s.appendChild(_pdPayChip(p));","",'parcel board: a delivered row carries the payment chip; the detail has CPR, expected net and the settle line'],
     ['parcels with no courier record get a pay object',"pxRef:'',pay:null};","pxRef:'',pay:pdPayFromPx({})};",'facts: no courier record = no pay object'],
     ['a parcel with no amount is added as 0 in the stats',"else b.noNet++;","else{b.noNet+=0;}",'stats: a parcel with no amount is counted as such, never added as 0'],
-    ['the Payments tab removed from the tab list',"['payments','Payments'],","",'the Payments tab is second and the strip no longer lists Payments']
+    ['the Payments tab removed from the tab list',"['payments','Payments'],","",'the Payments tab is second, and the dead PD_STAGES strip is gone']
   ];
   for(const [label,from,to,expect] of REV){
     if(SRC.indexOf(from)<0){s.ok('revert target exists: '+label,false);continue;}

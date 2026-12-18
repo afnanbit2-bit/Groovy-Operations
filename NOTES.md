@@ -212,3 +212,14 @@
 
 ## Next
 - Ammar: step M-OT1; publish rules; P7-3, P4-6 still open.
+
+## Project Denim v2 Phase 1 (18 Dec 2026, branch denim-v2-phase1)
+
+### Done
+- New js/pdv2-ui.js (pdv2Nav, sheet, toast, skeleton); tabs in _pdBuild via pdv2Nav; PD_STAGES + strip + CSS deleted; .pdv2- CSS in the project-denim block; sw v438.
+- New tests/project-denim-shell.test.js; denim tests load pdv2-ui.js first.
+### Gotchas
+- #main-content never scrolls (document does): sticky needs `#main-content:has(>.pd-wrap){overflow-y:visible}` + top:52px (after the END marker).
+- Sheet/toast have no production caller until P2/P3.
+### Next
+- P2 Overview with charts (see /mnt/project-files/denim/implementation-plan.md).

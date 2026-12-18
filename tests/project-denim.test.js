@@ -73,6 +73,7 @@ function mkEnv(o){
   const a=harness.loadApp({files:[],session:o.session===undefined?USERS.afnan:o.session,currentPage:'project-denim',globals:Object.assign({},api,o.globals||{})});
   const dom=domkit.install(a.ctx);const _clk=dom.click.bind(dom);dom.click=n=>n?_clk(n):null;
   a.ctx.console={warn(){},log(){},error(){}};
+  require('vm').runInContext(read('js/pdv2-ui.js'),a.ctx,{filename:'pdv2-ui.js'});
   require('vm').runInContext(src,a.ctx,{filename:'project-denim.js'});
   a.run("_pdView='stock'"); // Stage 2 opens on the Parcels view; these Stage 1 checks look at the stock view (tests/project-denim-parcels.test.js holds the parcels)
   return{a,dom,store,log,R:c=>a.run(c),text:()=>dom.main.textContent,
@@ -226,7 +227,7 @@ module.exports=async function(){
   const cssBlk=(/\/\* project-denim START[\s\S]*?project-denim END \*\//.exec(CSS)||[''])[0];
   s.ok('the CSS block exists',cssBlk.length>500);
   s.ok('no literal colour in the CSS block',!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(cssBlk));
-  s.ok('every CSS selector in the block is .pd-',cssBlk.split('\n').filter(l=>/\{/.test(l)&&!/^\s*@media|^\/\*/.test(l)).every(l=>/^\s*\.pd-/.test(l)));
+  s.ok('every CSS selector in the block is .pd- or .pdv2-',cssBlk.split('\n').filter(l=>/\{/.test(l)&&!/^\s*@media|^\/\*|^@keyframes pdv2-/.test(l)).every(l=>/^\s*\.pd(v2)?-/.test(l)));
   s.ok('ink on --dark comes from --on-dark',/\.pd-btn-primary\{[^}]*background:var\(--dark\)[^}]*color:var\(--on-dark\)/.test(cssBlk));
   s.ok('nothing awaits the network before the first paint (pdRenderPage paints, then loads)',/_pdPaint\(\); \/\/ first paint[\s\S]*pdLoadRegistry\(\)/.test(SRC));
   const idx=read('index.html'),sw=read('sw.js');
