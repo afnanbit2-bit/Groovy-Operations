@@ -11,6 +11,7 @@ import { useSession } from '@/auth/session'
 import { useStore } from '@/data/provider'
 import type { AccountRecord } from '@/data/types'
 import { changePassword } from '@/auth/password'
+import { READ_ONLY_TEXT } from '@/data/readOnly'
 
 const session = useSession()
 const store = useStore()
@@ -33,7 +34,7 @@ async function submit() {
   err.value = ''
   ok.value = false
   busy.value = true
-  const msg = await changePassword({ ...f, email: session.email.value, username: session.username.value, name: session.name.value })
+  const msg = await changePassword({ ...f, email: session.email.value, username: session.username.value, name: session.name.value, readOnly: session.isQa.value })
   busy.value = false
   if (msg) {
     err.value = msg
@@ -46,7 +47,8 @@ async function submit() {
 
 <template>
   <div data-testid="tab-security">
-    <form class="card about" autocomplete="off" @submit.prevent="submit">
+    <div v-if="session.isQa.value" class="card about" data-testid="pw-readonly"><h3 class="sech" style="margin: 0">Change password</h3><p class="tag" style="margin: 0">{{ READ_ONLY_TEXT }}</p></div>
+    <form v-else class="card about" autocomplete="off" @submit.prevent="submit">
       <h3 class="sech" style="margin: 0">Change password</h3>
       <div class="field"><label for="p0">Current password</label><input id="p0" v-model="f.current" class="inp" type="password" autocomplete="current-password" placeholder="Current password" /></div>
       <div class="field"><label for="p1">New password</label><input id="p1" v-model="f.next" class="inp" type="password" autocomplete="new-password" placeholder="New password" /></div>

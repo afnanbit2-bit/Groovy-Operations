@@ -28,8 +28,8 @@ export const useHolidaysStore = defineStore('holidays', () => {
   const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
   const workerRaw = ref<Record<string, unknown>>({})
   const isStaff = computed(() => session.role.value !== 'worker')
-  const isOwner = computed(() => isStaff.value && (POLICY_EDITORS as readonly string[]).includes(att.actingAs))
-  const writeOn = computed(() => featureOn('holidaysWrite', { dev: session.isDev.value }))
+  const isOwner = computed(() => isStaff.value && !session.isQa.value && (POLICY_EDITORS as readonly string[]).includes(att.actingAs))
+  const writeOn = computed(() => featureOn('holidaysWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
   const rawPolicy = computed(() => (isStaff.value ? att.rawPolicy : workerRaw.value))
   /** The list as the main app reads it. */
   const list = computed(() => H.storedList(rawPolicy.value))

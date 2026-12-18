@@ -9,6 +9,7 @@ import { installGradeTip } from './gradeTip'
 import { useMeStore } from '@/stores/me'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useSession } from '@/auth/session'
+import { READ_ONLY_TEXT } from '@/data/readOnly'
 import { goToMainApp } from '@/auth/leave'
 import { useIsPhone, toastText } from '@/composables'
 import { findItem, firstItem, groupsFor, itemLabel, visibleWorkspaces, WORKSPACES, HOME_ID } from '@/nav'
@@ -158,7 +159,8 @@ watch(role, () => {
           <router-link class="ib hbell" to="/notifications" aria-label="Notifications" title="Notifications" data-testid="bell"><Icon name="bell" :size="18" /><span v-if="hasUnread" class="dot" data-testid="bell-dot" /></router-link>
         </div>
       </div>
-      <div class="content" id="content" :class="{ bleed: fullBleed }"><router-view /></div>
+      <div v-if="session.isQa.value" class="bn blue qa-ro" role="status" data-testid="qa-readonly" style="margin: 0 0 12px"><span>{{ READ_ONLY_TEXT }}</span></div>
+      <div class="content" id="content" :class="{ bleed: fullBleed, 'qa-readonly': session.isQa.value }"><router-view /></div>
     </main>
     <div v-if="phone && drawer" class="scrim" @click="drawer = false" />
     <ExitFade />

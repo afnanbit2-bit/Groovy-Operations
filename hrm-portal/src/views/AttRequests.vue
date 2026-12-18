@@ -108,7 +108,7 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
               <td>{{ whenText(r.day) }}</td><td>{{ r.reason }}</td><td>{{ attFixText(r) }}</td>
               <td><span class="pill" :class="THEME[r.status]">{{ LABEL[r.status] }}</span></td>
               <td>
-                <span v-if="r.status === 'waiting'" class="krow">
+                <span v-if="r.status === 'waiting' && !session.isQa.value" class="krow">
                   <button class="btn pri sm" type="button" data-act="approve" @click="open(r, 'approve')">Approve</button>
                   <button class="btn out sm" type="button" data-act="reject" @click="open(r, 'reject')">Reject</button>
                 </span>

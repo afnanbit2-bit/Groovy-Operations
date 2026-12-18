@@ -12,6 +12,9 @@ import { useDefsStore } from '@/stores/policy'
 import { useToast } from '@/composables'
 import { fmtDate } from '@/logic/format'
 import { pkr } from '@/logic/payslip'
+import { useSession } from '@/auth/session'
+
+const session = useSession()
 import * as X from '@/logic/exits'
 
 const xs = useExitsStore()
@@ -86,7 +89,7 @@ async function saveGrat() {
 <template>
   <div v-if="!xs.canManage" class="pgw" data-testid="exits-denied"><NeedsRules title="Afnan, Ammar and Mustafa only." text="Exits are handled by Afnan, Ammar and Mustafa. Ask one of them if you need something here." /></div>
   <div v-else class="pgw" data-testid="exits">
-    <PageActions><button v-if="xs.status === 'ready' && xs.pol.active" class="btn pri" type="button" data-testid="start-exit" @click="show('start')">Start an exit</button></PageActions>
+    <PageActions><button v-if="xs.status === 'ready' && xs.pol.active && !session.isQa.value" class="btn pri" type="button" data-testid="start-exit" @click="show('start')">Start an exit</button></PageActions>
     <div v-if="xs.status === 'idle' || xs.status === 'loading'" class="muted">Loading exits.</div>
     <NeedsRules v-else-if="xs.status === 'denied'" title="This login cannot read exits" text="The rules let Afnan, Ammar and Mustafa read exits. Nothing was loaded." />
     <div v-else-if="xs.status === 'error'" class="bn red" role="alert"><span>Could not load the exits. Check your connection and try again.</span></div>
@@ -95,7 +98,7 @@ async function saveGrat() {
       <div v-if="!xs.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Starting, moving, ticking and closing from here is switched off until the switch is turned on (VITE_EXITS_WRITE). You can read everything. Use GRVY Ops, Exits, for now.</span></div>
       <div v-if="xs.pol.invalid.length" class="bn red" role="alert"><span>These exit policy values are not usable and are treated as not set: {{ xs.pol.invalid.join(', ') }}.</span></div>
       <div class="tabs" role="tablist">
-        <button v-for="t in ([['open', 'In progress', xs.groups.open.length], ['closed', 'Closed', xs.groups.closed.length], ['void', 'Void', xs.groups.void.length], ['start', 'Start an exit', -1], ['policy', 'Settlement policy', -1]] as const)" :key="t[0]" class="tab" :class="{ on: tab === t[0] }" role="tab" type="button" :data-tab="t[0]" :aria-selected="tab === t[0]" @click="tab = t[0]">{{ t[1] }}<span v-if="t[2] >= 0" class="tc">{{ t[2] }}</span></button>
+        <button v-for="t in ([['open', 'In progress', xs.groups.open.length], ['closed', 'Closed', xs.groups.closed.length], ['void', 'Void', xs.groups.void.length], ['start', 'Start an exit', -1], ['policy', 'Settlement policy', -1]] as const).filter((x) => x[0] !== 'start' || !session.isQa.value)" :key="t[0]" class="tab" :class="{ on: tab === t[0] }" role="tab" type="button" :data-tab="t[0]" :aria-selected="tab === t[0]" @click="tab = t[0]">{{ t[1] }}<span v-if="t[2] >= 0" class="tc">{{ t[2] }}</span></button>
       </div>
 
       <template v-if="tab === 'open' || tab === 'closed' || tab === 'void'">
@@ -136,7 +139,7 @@ async function saveGrat() {
         <div class="kch"><b>Start an exit</b></div>
         <div class="kcb">
           <p class="muted" style="margin: 0 0 8px; font-size: 13px">Records a resignation, termination or end of contract as a draft. {{ xs.startable.length }} people can have an exit started.</p>
-          <button class="btn pri" type="button" :disabled="!xs.pol.active || !xs.startable.length" @click="show('start')">Start an exit</button>
+          <button class="btn pri" type="button" :disabled="!xs.pol.active || !xs.startable.length || session.isQa.value" @click="show('start')">Start an exit</button>
         </div>
       </section>
 

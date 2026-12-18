@@ -20,7 +20,12 @@ export const COOKIE_NAME = 'hrm_gate'
 export const COOKIE_PATH = '/hrm'
 export const COOKIE_TTL_SECONDS = 3600
 export const MIN_SECRET_LENGTH = 32
-export const ROLES = ['owner', 'manager', 'worker']
+export const ROLES = ['owner', 'manager', 'worker', 'qa']
+// The QA test harness (js/auth.js USER_DEFS / QA_ROLE; firestore.rules isQa()). It sees every portal page, READ-ONLY (the portal
+// refuses every write for it). It is let through in EVERY access mode, but only as this exact verified identity: the same email AND
+// the same Firebase uid that firestore.rules isQa() pins (tests/hrm-gate.test.js checks both against the repo).
+export const QA_EMAIL = 'claude@groovy.op'
+export const QA_UID = '8TKOO3GKhBb0NSEEK15LFTIAshI2'
 export const ACCESS_MODES = ['owner', 'managers', 'all']
 export const ENTER_PATH = '/hrm/enter.html'
 export const SESSION_STATUS_PATH = '/hrm/_session'
@@ -50,9 +55,10 @@ export function parseAccessMode(raw) {
   const v = String(raw == null ? '' : raw).trim().toLowerCase()
   return ACCESS_MODES.includes(v) ? v : 'owner'
 }
-/** Does the switch let this role in? 'unapproved' (or anything unknown, or null) never passes. */
+/** Does the switch let this role in? 'qa' passes in every mode (read-only, pinned identity). 'unapproved' (or anything unknown, or null) never passes. */
 export function roleAllowed(mode, role) {
   if (!ROLES.includes(role)) return false
+  if (role === 'qa') return true // read-only in the portal itself; the identity is pinned in deriveRole
   const m = parseAccessMode(mode)
   if (m === 'all') return true
   if (m === 'managers') return role === 'owner' || role === 'manager'
@@ -64,7 +70,8 @@ export function roleAllowed(mode, role) {
  * Role from a VERIFIED ID token's claims.
  *  1. custom claim `role` (auth plan A1): owner | manager | worker. Any other value = 'unapproved'.
  *  2. no claim yet: the generated USER_DEFS table (js/auth.js) by the login email. Only owner / manager / worker
- *     rows count; 'store', 'viewer', 'qa' and the other scoped roles are 'unapproved' here (safer reading, DECISIONS.md D6).
+ *     rows count, plus the single 'qa' row (claude@groovy.op) which also needs the pinned QA uid (see QA_UID);
+ *     'store', 'viewer' and the other scoped roles are 'unapproved' here (safer reading, DECISIONS.md D6).
  *     Only for password sign-ins, the way every real account in this app signs in.
  *  3. otherwise 'unapproved'.
  * @param {Record<string, any>} claims
@@ -72,14 +79,18 @@ export function roleAllowed(mode, role) {
  */
 export function deriveRole(claims, userDefs) {
   const c = claims || {}
+  const email = typeof c.email === 'string' ? c.email.trim().toLowerCase() : ''
+  // 'qa' is never taken on a role claim (or a table row) alone: the verified token must be the pinned QA identity, email AND uid.
+  const qaOk = () => email === QA_EMAIL && c.sub === QA_UID
   if (typeof c.role === 'string' && c.role.trim()) {
     const r = c.role.trim().toLowerCase()
+    if (r === 'qa') return qaOk() ? { role: 'qa', source: 'claims' } : { role: 'unapproved', source: 'claims' }
     return { role: ROLES.includes(r) ? r : 'unapproved', source: 'claims' }
   }
-  const email = typeof c.email === 'string' ? c.email.trim().toLowerCase() : ''
   const provider = c.firebase && typeof c.firebase === 'object' ? c.firebase.sign_in_provider : undefined
   if (email && provider === 'password') {
     const def = (userDefs || []).find((d) => String(d.email).toLowerCase() === email)
+    if (def && def.role === 'qa') return qaOk() ? { role: 'qa', source: 'userdefs' } : { role: 'unapproved', source: 'userdefs' }
     if (def && ROLES.includes(def.role)) return { role: def.role, source: 'userdefs' }
   }
   return { role: 'unapproved', source: 'none' }
@@ -316,7 +327,8 @@ export async function gateDecision(req) {
   const mode = parseAccessMode(req.access)
   const cookie = parseCookies(get('cookie') || '')[COOKIE_NAME]
   const v = cookie ? await verifyCookie(cookie, req.secret, req.now) : { ok: false, reason: cookie === undefined ? 'no_cookie' : 'malformed' }
-  const allowed = v.ok && roleAllowed(mode, v.payload.role)
+  // A 'qa' cookie is honoured only for the pinned QA uid (belt and braces: only hrm-session signs cookies, and it checked this already).
+  const allowed = v.ok && roleAllowed(mode, v.payload.role) && (v.payload.role !== 'qa' || v.payload.uid === QA_UID)
 
   if (path === SESSION_STATUS_PATH) {
     if (!read) return { action: 'json', status: 405, body: { ok: false } }

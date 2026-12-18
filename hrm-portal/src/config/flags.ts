@@ -78,7 +78,14 @@ const ENV_NAME: Record<FeatureKey, string> = {
   payrollWrite: 'VITE_PAYROLL_WRITE',
 }
 
-export function featureOn(key: FeatureKey, opts: { dev: boolean; env?: Record<string, string | undefined> }): boolean {
+/** The keys that switch a WRITE on. The read-only QA account never has any of them on, in any build (the simulation included). */
+export const WRITE_FEATURES: FeatureKey[] = [
+  'shiftSettingsWrite', 'holidaysWrite', 'overtimeWrite', 'correctionsWrite', 'recruitmentWrite',
+  'employeesWrite', 'exitsWrite', 'advancesWrite', 'loansWrite', 'policyWrite', 'payrollWrite',
+]
+
+export function featureOn(key: FeatureKey, opts: { dev: boolean; env?: Record<string, string | undefined>; readOnly?: boolean }): boolean {
+  if (opts.readOnly && WRITE_FEATURES.includes(key)) return false
   if (opts.dev) return true
   const env = opts.env ?? (import.meta.env as Record<string, string | undefined>)
   return env[ENV_NAME[key]] === 'live'

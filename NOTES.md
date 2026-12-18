@@ -248,3 +248,26 @@
 ### Next
 - Afnan reviews the PR (HRM code). Nothing to set on Netlify for this change.
 
+---
+
+# NOTES: QA account in the HRM portal (18 Dec 2026, branch claude/project-thread-jz73bd)
+## Goal
+- Ammar asked "why is test shut off". Let role qa (claude@groovy.op) through the HRM gate in all modes, read-only everywhere in the portal.
+## Decisions
+- qa needs verified email AND uid (QA_UID, same as firestore.rules isQa); claim/table alone never enough. Stricter than isQa (either).
+- Read-only = 3 layers (readOnlyAdapter, ScopedStore.refuseIfReadOnly, featureOn readOnly) + password/photo/signup guards.
+- QA views as 'afnan' (useActor.u, actingAs) so owner-gated screens show; every write gate adds !isQa.
+- firestore.rules NOT edited: emulator shows 30/31 portal collections readable by QA (attendance_requests has no rule for anyone), 0 writable.
+## Files touched
+- netlify/lib/hrm-gate.mjs; tests/hrm-gate.test.js, tests/deno/hrm-gate-edge.deno.js, tests/rules-emulator-hrm-portal.js.
+- hrm-portal/src: data/readOnly.ts (new), data/scope.ts, provider.ts, types.ts, config/flags.ts, auth/session.ts, password.ts, api/cloudinary.ts, useSignupApi.ts, stores/*, views/*, components/{Shell,SecurityTab,ProfileChip}.vue.
+- hrm-portal/tests: qa.readonly.test.ts, qa.screens.test.ts (new), helpers.ts (role qa).
+- Docs: DECISIONS.md AB (+D6 note), PROJECT_SUMMARY.md I, hrm-portal/README.md.
+## Gotchas
+- A disabled Vue-bound button has attributes('disabled') === '' (falsy): compare to undefined.
+- Dev server logs a favicon.ico 404 for every role (not from this change).
+- sw.js untouched: no precached file changed (check-cache-version says nothing to bump).
+## Done
+- Gate + tests (node 199, deno 67), portal Vitest, emulator 308, vue-tsc, build, wiring, invariants, netlify-node20, Playwright 1280/360.
+## Next
+- Netlify: HRM_COOKIE_SECRET must be set (32+ chars). Then Ammar/Afnan open /hrm signed in as claude (not done here).

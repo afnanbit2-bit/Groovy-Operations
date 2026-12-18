@@ -168,18 +168,18 @@ module.exports=async function(){
   s.ok('the clearing cookie expires at once',/Max-Age=0/.test(G.buildClearCookie())&&/hrm_gate=;/.test(G.buildClearCookie()));
 
   s.section('G4 access switch x role matrix (edge decision)');
-  const mk=async role=>role===null?undefined:(await G.signCookie({uid:'u-'+role,role,now:NOW},SECRET)).value;
+  const mk=async role=>role===null?undefined:(await G.signCookie({uid:role==='qa'?G.QA_UID:'u-'+role,role,now:NOW},SECRET)).value;
   const dec=async(cookieVal,access,more)=>{
     const h=Object.assign({'sec-fetch-mode':'navigate','sec-fetch-dest':'document'},(more&&more.headers)||{});
     if(cookieVal)h.cookie='other=1; hrm_gate='+cookieVal;
     return G.gateDecision({url:(more&&more.url)||'https://site.test/hrm/payroll',method:(more&&more.method)||'GET',get:n=>h[n.toLowerCase()]||null,secret:(more&&'secret' in more)?more.secret:SECRET,access,now:NOW+5});
   };
   const expect={ // mode -> role -> allowed
-    owner:{owner:1,manager:0,worker:0,unapproved:0,none:0},
-    managers:{owner:1,manager:1,worker:0,unapproved:0,none:0},
-    all:{owner:1,manager:1,worker:1,unapproved:0,none:0},
+    owner:{owner:1,manager:0,worker:0,qa:1,unapproved:0,none:0},
+    managers:{owner:1,manager:1,worker:0,qa:1,unapproved:0,none:0},
+    all:{owner:1,manager:1,worker:1,qa:1,unapproved:0,none:0},
   };
-  for(const mode of ['owner','managers','all'])for(const role of ['owner','manager','worker','unapproved','none']){
+  for(const mode of ['owner','managers','all'])for(const role of ['owner','manager','worker','qa','unapproved','none']){
     const cv=await mk(role==='none'?null:role);
     const d=await dec(cv,mode);
     const allowed=d.action==='next';
@@ -192,7 +192,27 @@ module.exports=async function(){
   }
   s.eq('"all" is only "all" when spelled so',G.parseAccessMode(' ALL '),'all');
   s.eq('"managers" parses',G.parseAccessMode('managers'),'managers');
-  s.ok('no mode lets an unknown role in',!G.roleAllowed('all','unapproved')&&!G.roleAllowed('all','qa')&&!G.roleAllowed('all',undefined)&&!G.roleAllowed('all','admin'));
+  s.ok('no mode lets an unknown role in',!G.roleAllowed('all','unapproved')&&!G.roleAllowed('all',undefined)&&!G.roleAllowed('all','admin')&&!G.roleAllowed('all','store')&&!G.roleAllowed('all','viewer'));
+  s.ok('qa passes the switch in every mode (read-only in the portal; the identity is pinned elsewhere)',['owner','managers','all',undefined,'junk'].every(m=>G.roleAllowed(m,'qa')));
+  {
+    const bad=await G.signCookie({uid:'u-someone',role:'qa',now:NOW},SECRET);
+    for(const mode of ['owner','managers','all']){
+      const d=await dec(bad.value,mode);
+      s.ok('a signed qa cookie for any OTHER uid is refused (HRM_ACCESS='+mode+')',d.action==='redirect'&&d.reason==='role_not_allowed',d.action+' '+(d.reason||''));
+    }
+    const noSecret=await dec(await mk('qa'),'all',{secret:undefined});
+    s.ok('a qa cookie with no secret configured is refused',noSecret.action==='redirect'&&noSecret.reason==='no_secret');
+    const q=await mk('qa');const [qb,qs]=q.split('.');
+    const qForged=b64u(JSON.stringify(Object.assign(JSON.parse(Buffer.from(qb,'base64url')),{role:'owner'})));
+    const d2=await dec(qForged+'.'+qs,'owner');
+    s.ok('a qa cookie edited to owner is refused (signature)',d2.action==='redirect'&&d2.reason==='bad_signature');
+    const w2=await mk('worker');const [wb,ws]=w2.split('.');
+    const toQa=b64u(JSON.stringify(Object.assign(JSON.parse(Buffer.from(wb,'base64url')),{role:'qa',uid:G.QA_UID})));
+    const d3=await dec(toQa+'.'+ws,'all');
+    s.ok('a worker cookie edited to qa is refused (signature)',d3.action==='redirect'&&d3.reason==='bad_signature');
+    const st=await dec(await mk('qa'),'owner',{url:'https://site.test/hrm/_session'});
+    s.ok('the status endpoint reports role qa',st.action==='json'&&st.body.ok===true&&st.body.role==='qa');
+  }
   s.ok('the default switch (unset) is owner-only',G.roleAllowed(undefined,'owner')&&!G.roleAllowed(undefined,'manager')&&!G.roleAllowed(undefined,'worker'));
 
   s.section('G5 edge decision details');
@@ -250,7 +270,20 @@ module.exports=async function(){
   s.eq('no claim: the table, by email',G.deriveRole({email:'Afnan@Groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'owner');
   s.eq('no claim: a manager row',G.deriveRole({email:'mustafa@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'manager');
   s.eq('no claim: a worker row',G.deriveRole({email:'haris@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'worker');
-  for(const e of ['raees@groovy.op','claude@groovy.op'])s.eq('no claim: '+e+' (store / qa) is unapproved',G.deriveRole({email:e,firebase:{sign_in_provider:'password'}},defs).role,'unapproved');
+  s.eq('no claim: raees (store) is unapproved',G.deriveRole({email:'raees@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'unapproved');
+  const PW={sign_in_provider:'password'};
+  s.eq('no claim: claude@groovy.op with the pinned QA uid is qa',G.deriveRole({email:'claude@groovy.op',sub:G.QA_UID,firebase:PW},defs).role,'qa');
+  s.eq('no claim: claude@groovy.op with a DIFFERENT uid is unapproved',G.deriveRole({email:'claude@groovy.op',sub:'uid-other',firebase:PW},defs).role,'unapproved');
+  s.eq('no claim: claude@groovy.op with no uid is unapproved',G.deriveRole({email:'claude@groovy.op',firebase:PW},defs).role,'unapproved');
+  s.eq('the pinned QA uid with another email is not qa',G.deriveRole({email:'afnan@groovy.op',sub:G.QA_UID,firebase:PW},defs).role,'owner');
+  s.eq('no claim: the QA row needs the password provider',G.deriveRole({email:'claude@groovy.op',sub:G.QA_UID,firebase:{sign_in_provider:'google.com'}},defs).role,'unapproved');
+  s.eq('a role claim qa on the real QA identity is qa',G.deriveRole({role:'qa',email:'claude@groovy.op',sub:G.QA_UID,firebase:PW},defs).role,'qa');
+  s.eq('a role claim qa alone (no email) is unapproved',G.deriveRole({role:'qa',sub:G.QA_UID},defs).role,'unapproved');
+  s.eq('a role claim qa on another email is unapproved',G.deriveRole({role:'qa',email:'afnan@groovy.op',sub:'uid-1',firebase:PW},defs).role,'unapproved');
+  s.eq('a role claim qa on the QA email with another uid is unapproved',G.deriveRole({role:'QA',email:'claude@groovy.op',sub:'uid-x',firebase:PW},defs).role,'unapproved');
+  s.eq('QA_EMAIL is the USER_DEFS qa row',defs.filter(d=>d.role==='qa').map(d=>d.email).join(),G.QA_EMAIL);
+  const rules=read('firestore.rules');
+  s.ok('QA_UID and QA_EMAIL equal the pins in firestore.rules isQa()',rules.includes("== '"+G.QA_EMAIL+"'")&&rules.includes("request.auth.uid == '"+G.QA_UID+"'"));
   s.eq('an unknown email is unapproved',G.deriveRole({email:'stranger@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'unapproved');
   s.eq('the right local part on another domain is unapproved',G.deriveRole({email:'afnan@evil.test',firebase:{sign_in_provider:'password'}},defs).role,'unapproved');
   s.eq('no email (anonymous) is unapproved',G.deriveRole({firebase:{sign_in_provider:'anonymous'}},defs).role,'unapproved');
@@ -291,6 +324,23 @@ module.exports=async function(){
   s.ok('store role (unapproved here), all -> 403',res.statusCode===403);
   res=await fn._handle(ev(tokFor('stranger@groovy.op')),mkDeps(ENV('all')));
   s.ok('unknown account, all -> 403',res.statusCode===403);
+  const qaTok=(extra)=>tokFor('claude@groovy.op',Object.assign({sub:G.QA_UID},extra||{}));
+  for(const mode of [undefined,'owner','managers','all','garbage']){
+    res=await fn._handle(ev(qaTok()),mkDeps(ENV(mode)));
+    const ck=/hrm_gate=([^;]+)/.exec(res.headers['Set-Cookie']||'');
+    const qv=ck?await G.verifyCookie(ck[1],SECRET,NOW+1):null;
+    s.ok('QA account, HRM_ACCESS='+mode+' -> 200, cookie role qa, uid pinned',res.statusCode===200&&JSON.parse(res.body).role==='qa'&&qv&&qv.ok&&qv.payload.role==='qa'&&qv.payload.uid===G.QA_UID);
+  }
+  res=await fn._handle(ev(tokFor('claude@groovy.op')),mkDeps(ENV('all')));
+  s.ok('claude@groovy.op with a different uid -> 403, no cookie',res.statusCode===403&&!/hrm_gate=[^;\s]/.test(res.headers['Set-Cookie']||''));
+  res=await fn._handle(ev(tokFor('stranger@groovy.op',{role:'qa',sub:G.QA_UID})),mkDeps(ENV('all')));
+  s.ok('a qa role claim on another email (a forged claim) -> 403, no cookie',res.statusCode===403&&!/hrm_gate=[^;\s]/.test(res.headers['Set-Cookie']||''));
+  res=await fn._handle(ev(qaTok()),mkDeps({HRM_ACCESS:'all'}));
+  s.ok('QA account with no HRM_COOKIE_SECRET -> 503, no cookie (still closed)',res.statusCode===503&&!res.headers['Set-Cookie']);
+  res=await fn._handle(ev(jwt(kp.privateKey,goodClaims({email:'claude@groovy.op',sub:G.QA_UID,exp:NOW-5}))),mkDeps(ENV('all')));
+  s.ok('an expired QA token -> 401, no cookie',res.statusCode===401&&!res.headers['Set-Cookie']);
+  res=await fn._handle(ev(tokFor('afnan@groovy.op')),mkDeps(ENV('all')));
+  s.ok('afnan unchanged: owner cookie',res.statusCode===200&&JSON.parse(res.body).role==='owner');
   res=await fn._handle(ev(tokFor('stranger@groovy.op',{role:'owner'})),mkDeps(ENV(undefined)));
   s.ok('a role CLAIM owner is honoured over the table',res.statusCode===200);
   res=await fn._handle(ev(tokFor('afnan@groovy.op')),mkDeps({HRM_ACCESS:'owner'}));
