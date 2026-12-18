@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // One payslip for payroll staff: how the pay was worked out (the stored figures), then Approve, Unapprove and Mark paid. Display of money is the stored slip; the three actions are
-// stores/payrollWriter.ts (ports of the main app's writers) and run only with VITE_PAYROLL_WRITE=live. Editing, recalculating and piece approval stay in GRVY Ops (DECISIONS.md P7-3).
+// stores/payrollWriter.ts (ports of the main app's writers) and run only with VITE_PAYROLL_WRITE. Editing, recalculating and piece approval stay in GRVY Ops (DECISIONS.md P7-3).
 import { computed, ref } from 'vue'
 import Dialog from './Dialog.vue'
 import { usePayrollStore } from '@/stores/payroll'

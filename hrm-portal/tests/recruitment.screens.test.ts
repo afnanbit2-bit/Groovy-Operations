@@ -29,7 +29,10 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation((...a) => void errors.push(a.map(String).join(' ')))
   vi.spyOn(console, 'warn').mockImplementation((...a) => void errors.push('warn: ' + a.map(String).join(' ')))
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
 const adapter = () => devFixtureAdapter({})
 
 describe('workers are refused', () => {
@@ -434,6 +437,7 @@ describe('Onboarding', () => {
 
 describe('flag off in a real-looking state', () => {
   it('with no write switch the screens still read, say so, and offer no write button', async () => {
+    vi.stubEnv('VITE_RECRUITMENT_WRITE', 'off')
     const { mount } = await import('@vue/test-utils')
     const { createPinia, setActivePinia } = await import('pinia')
     const { __setSessionForTest } = await import('@/auth/session')

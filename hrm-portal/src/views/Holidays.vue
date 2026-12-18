@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Holidays (mock `holidays`). The list is hrm_policies/main.holidays, the same field the leave and attendance maths read. Everyone reads it; owners (Afnan, Ammar)
-// can suggest a year from the `date-holidays` package, confirm or shift the moon-dependent days, add by hand and save. SAVE runs only with VITE_HOLIDAYS_WRITE=live
-// (default OFF). A worker sees the list without edit controls; on today's rules a worker cannot read hrm_policies, so a real worker session gets the "needs rules" state.
+// can suggest a year from the `date-holidays` package, confirm or shift the moon-dependent days, add by hand and save. SAVE runs only with VITE_HOLIDAYS_WRITE
+// (default ON, =off turns it off). A worker sees the list without edit controls; on today's rules a worker cannot read hrm_policies, so a real worker session gets the "needs rules" state.
 import { computed, onMounted, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'

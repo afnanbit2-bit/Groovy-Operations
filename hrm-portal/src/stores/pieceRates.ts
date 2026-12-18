@@ -1,6 +1,6 @@
 // Piece rates, the rate card (Phase 6): pay_rates, integer paisa, created by an owner, never edited or deleted, a change is a NEW document with a later day, the only update is a void.
 // Mirrors js/piece-rates.js ppieceRateAdd / ppieceRateVoid; the pure parts are logic/pieceRates.ts (parity-tested). The cutting master name and the reference income are on the
-// employee form (owner-only keys). Reading is for owners and Mustafa (rules: pay_rates read). Writes run only with VITE_POLICY_WRITE=live (default OFF; the gate refuses it too).
+// employee form (owner-only keys). Reading is for owners and Mustafa (rules: pay_rates read). Writes run only with VITE_POLICY_WRITE (default ON, =off turns it off; the gate refuses it too).
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'

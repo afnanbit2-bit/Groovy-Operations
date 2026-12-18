@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Shift Timings (mock shift-timings). Department defaults (seven templates), who has none, who has a personal shift, and the rules in plain words.
-// Reads hrm_policies/main always. SAVE writes it exactly as the main app does (stores/shifts.ts) and only runs with VITE_SHIFT_SETTINGS_WRITE=live
-// (default OFF); owners only (Afnan, Ammar). Managers read.
+// Reads hrm_policies/main always. SAVE writes it exactly as the main app does (stores/shifts.ts) and only runs with VITE_SHIFT_SETTINGS_WRITE
+// (default ON, =off turns it off); owners only (Afnan, Ammar). Managers read.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'

@@ -1,5 +1,5 @@
 // Advances, the owner/manager side (Phase 6): approve, reject, mark paid, clear active advances, new request. Mirrors js/hrm.js 4431-4760 step for step; every write runs only with
-// VITE_ADVANCES_WRITE=live (default OFF; the gate refuses it too). The worker's own request/list is stores/requests.ts (Phase 2, `selfService`).
+// VITE_ADVANCES_WRITE (default ON, =off turns it off; the gate refuses it too). The worker's own request/list is stores/requests.ts (Phase 2, `selfService`).
 //   approve   ONE transaction: re-read the request (must still be pending) and the employee, update the request, add the amount to the balance it just read
 //   reject    update the request (single patch)
 //   paid      update the request (status paid, paidOn today, paidBy)

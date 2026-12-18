@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Employees (mock `employees`): the list with a Login column, the detail drawer (Overview, Pay, Increments, Notes), and the Add/Edit form with the owner-only
-// "Allow fingerprint sign-in" switch (user_accounts.fingerprintAllowed, default off). Owners and managers only. SAVE runs only with VITE_EMPLOYEES_WRITE=live (default OFF).
+// "Allow fingerprint sign-in" switch (user_accounts.fingerprintAllowed, default off). Owners and managers only. SAVE runs only with VITE_EMPLOYEES_WRITE (default ON, =off turns it off).
 // Not built here, on purpose (DECISIONS.md P6-4): delete, duplicate cleanup, rebuilding the staff directory, adding an increment. Archived (inactive) people and
 // duplicate usernames are SHOWN, never changed.
 import { computed, onMounted, reactive, ref } from 'vue'

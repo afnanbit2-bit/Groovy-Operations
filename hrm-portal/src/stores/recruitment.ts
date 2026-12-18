@@ -1,5 +1,5 @@
 // Recruitment (Phase 5): openings, candidates, interviews, onboarding checklists. Owners and managers only (the screens, the nav, the router and the proposed rules all
-// agree; a worker session is refused by ScopedStore before any request leaves the browser). Reads go through ScopedStore. EVERY write needs VITE_RECRUITMENT_WRITE=live
+// agree; a worker session is refused by ScopedStore before any request leaves the browser). Reads go through ScopedStore. EVERY write needs VITE_RECRUITMENT_WRITE
 // (always on in the localhost simulation) AND the proposed rules (rules/recruitment.rules.txt) to be published; the gate (data/gate.ts) refuses a write too. Nothing here
 // touches employees, payroll or attendance. Candidate data stays in these four collections: no upload, no outside service.
 import { computed, ref } from 'vue'

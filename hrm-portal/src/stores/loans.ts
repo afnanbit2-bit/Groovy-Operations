@@ -5,7 +5,7 @@
 //   set installment  owners only, a legacy loan's own monthlyDeduction (+ the person's figure while active)
 //   pause / resume   owners + Mustafa: loan status + employees.loanMonthlyDeduction (0 / the loan's monthlyDeduction)
 //   remove           owners only, a reason; keeps the record; puts the person's installment back (loanRemoveEffect)
-// Every write runs only with VITE_LOANS_WRITE=live (default OFF; the gate refuses it too).
+// Every write runs only with VITE_LOANS_WRITE (default ON, =off turns it off; the gate refuses it too).
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'

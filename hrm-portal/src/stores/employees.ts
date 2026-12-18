@@ -1,5 +1,5 @@
 // Employees (Phase 6): the list, the form, the detail drawer, the Login column (user_accounts) and the owner-only fingerprint switch.
-// SAVE mirrors js/hrm.js hrmSaveEmployee and runs only with VITE_EMPLOYEES_WRITE=live (default OFF; the gate refuses it too):
+// SAVE mirrors js/hrm.js hrmSaveEmployee and runs only with VITE_EMPLOYEES_WRITE (default ON, =off turns it off; the gate refuses it too):
 //   edit    update employees/{id} with the form's fields (+ grade fields ONLY when the bands say the grade moves, after a first "Confirm and save" press), then the audit rows
 //   create  add employees/{auto id} with the form's fields + id, createdBy, createdAt, grade from the bands, zero balances
 // No delete, no duplicate cleanup and no staff-directory rebuild here (they stay in GRVY Ops: DECISIONS.md P6-4). The fingerprint switch writes ONE field,

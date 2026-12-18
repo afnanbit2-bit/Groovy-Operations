@@ -525,3 +525,9 @@ Ammar asked why the test account is shut off. It was: the gate only approved own
 - `hrm-session` now resolves such a token through Firebase `accounts:lookup` (same ID token, public web key), accepting only a matching uid and a USER_DEFS owner / manager / worker row, or the pinned qa. Failures, timeouts and mismatches stay refused. `HRM_ACCESS` modes unchanged.
 - Every refusal logs one reason-code line in the Netlify function log (no tokens, no emails).
 - After the merge: sign out, sign in again, hard refresh. Live behaviour unverified.
+
+## K. Switches default ON (18 Dec 2026, Ammar) - PERMISSIONS: nothing new is allowed; the server rules still decide
+- Every portal switch (`VITE_*_WRITE`, `VITE_SELF_SERVICE`, `VITE_KIOSK_REQUESTS`, `VITE_ANNOUNCEMENTS`, `VITE_SIGNUP_BACKEND`) is ON unless set to `off`, `0`, `false`, `no` or `disabled`. No env variable needs setting any more.
+- Why Shift Timings and Holidays stayed off: code accepted `live` (verified by a build); the likely cause is that the build did not see the variable (scope without Builds / stale deploy). Hypothesis, unverified. Unsetting is now harmless.
+- Read-only QA stays read-only. Writes into collections with no published rules (kiosk_requests, announcements, announcement_reads, attendance_requests, job_openings, job_applicants, interviews, onboarding_tasks, user_accounts, worker leave_requests and advance_requests create) are refused by Firestore and shown as "needs rules published" until the combined rules file is published.
+- To turn one off: Netlify, Environment variables, `VITE_X=off` (scope Builds), redeploy. Full list of what remains off: `/mnt/project-files/hrm/portal-phase0/still-off.md`.

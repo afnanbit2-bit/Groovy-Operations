@@ -465,3 +465,22 @@ Ammar asked: "why is test shut off on it?" Answer: the gate (D6) approved only o
 - **Signed-out `GET /hrm/` giving a bare 403: left as is.** `isNavigation` in `hrm-gate.mjs` gives the 302 to `enter.html` only to a request that looks like a page load; anything else (curl, fetch) gets 403 so the portal's files and API-style calls are never redirected into HTML. I agree with it.
 - **Not verified.** The lookup against the live Identity Toolkit, a real passkey ID token, and the web key's restrictions were not exercised (no sign-in, no live calls). Tests inject the lookup.
 - **After merge.** Ammar signs out and signs in again (either way works), hard-refreshes `/hrm/enter.html`. If it still refuses, the Netlify function log for `hrm-session` carries the reason code.
+
+## HRM sidebar collapsed to one portal link (18 Dec 2026, Afnan)
+
+- The HRM sidebar group (Attendance, Employees, Payroll, Leave, Exits, Advances, Loans, Policy Engine) is now ONE item, "HRM" (`#nav-hrm-link`), which calls `window.openHRMPortal()` = same-tab `window.location.assign('/hrm/')`. Same visibility as before: owner and manager only (the old group was `om`-gated).
+- The phone bar's HRM button now calls `openHRMPortal()` instead of opening a sheet. `openHRMSheet`, `toggleHRMNav`, `hrmSubItems` and the sub-nav markup were nav-only code and are deleted (no dead code).
+- The in-app pages are NOT removed: `showPage('attendance'|'hrm-*')`, their routes, titles and the phone group map are untouched, so `#hash` routes still work as a fallback. Only the nav entries are gone.
+- Tests: `hrm-subnav-height.test.js` (tested the removed sub-nav) replaced by `hrm-nav-portal.test.js`; `hrm-leave.test.js` and `hrm-exit.test.js` each lost the assertions that grepped the removed nav/sheet entries (router, title, group map assertions kept).
+- Revert: `git revert <merge commit of this PR>` (restores the group, the sheet and the old test). Bump `CACHE_VERSION` again on the revert.
+
+## AD. Switches default ON (18 Dec 2026, Ammar: "everything on now")
+
+| # | Decision | Why | How to reverse |
+|---|---|---|---|
+| AD-1 | **Every `VITE_*` switch defaults ON** (`src/config/flags.ts`: `envOn`). Unset, `live`, `on`, `1`, `true`, empty and any other value = ON. Only `off`, `0`, `false`, `no`, `disabled` (any case; spaces and quotes trimmed) = OFF. Covers the 11 write switches, `VITE_SELF_SERVICE`, `VITE_KIOSK_REQUESTS`, `VITE_ANNOUNCEMENTS` and `VITE_SIGNUP_BACKEND` (its endpoints `netlify/functions/signup-*.js` exist on main). | The owner set every `*_WRITE` to `live` and redeployed, yet Shift Timings and Holidays still said saving was off, and `VITE_SELF_SERVICE` was never mentioned to him. Exact-match `=== 'live'` plus a build-time-only variable is too fragile to manage by hand. | Set one variable to `off` (Netlify, Environment variables, scope includes Builds, then redeploy). |
+| AD-2 | **Root cause of "still off after setting live": verified from code that `live` works** (a build with `VITE_SHIFT_SETTINGS_WRITE=live VITE_HOLIDAYS_WRITE=live` inlines `"live"` into the bundle, checked by grepping the output). Names in the code match the names in the on-screen messages. So the value reached the bundle only if the build saw it. **Hypothesis, unverified (Netlify settings are not readable from here):** the variables did not reach the BUILD (scope without "Builds", or set on a different context, or the redeploy reused a cache or an older deploy), or a value had stray characters (`Live`, a space, quotes: the old test was a strict `=== 'live'`). `VITE_SELF_SERVICE` was simply never told to him (its Attendance Requests screen was off). | n/a | n/a |
+| AD-3 | **Unchanged safety:** QA never gets any write switch (`featureOn` `readOnly`, PR #121; the dev simulation too). The gate, rules-based refusals ("needs rules published"), owner-only checks, transactions and the NeedsRules states are untouched. | A switch on is not a permission: the server rules still decide. | n/a |
+| AD-4 | Tests that assumed default OFF now set the switch to `off` on purpose (`stubSwitchesOff`, `vi.stubEnv(..., 'off')`): phase2.screens (4), phase3.stores (4), holidays.stores (1), recruitment.stores (2), recruitment.screens (1), phase6 flags (1), signup.api (1). New `tests/flags.defaults.test.ts`. | They simulated "no variable set". | n/a |
+
+Which writes will fail until the rules are published: see `/mnt/project-files/hrm/portal-phase0/still-off.md` (copy of the table is in PROJECT_SUMMARY.md section K).

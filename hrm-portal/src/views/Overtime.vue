@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Overtime (mock overtime). The month's overtime days that wait for Mustafa, Ammar or Afnan, with Approve / Reject, and the people who cannot earn
 // overtime. The maths is the main app's (logic/shifts.ts computeOt, a tested port): THE CODE is what is live, see DECISIONS.md "Phase 3" for where
-// it differs from the decided rule. Approve / Reject write overtime_approvals as hovtDecideDay does, only with VITE_OVERTIME_WRITE=live (default OFF).
+// it differs from the decided rule. Approve / Reject write overtime_approvals as hovtDecideDay does, only with VITE_OVERTIME_WRITE (default ON, =off turns it off).
 import { computed, onMounted, ref } from 'vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import NeedsRules from '@/components/NeedsRules.vue'

@@ -1326,7 +1326,7 @@ window.ptnExportTac=function(kind){
     if(typeof window.printDocument!=='function'){showToast('The print engine did not load — refresh and try again.',true);return;}
     let body='',lastCat='';
     rows.forEach(r=>{if(r[1]!==lastCat){body+=(body?'\n':'')+r[0]+' — '+r[1]+'\n';lastCat=r[1];}body+=r[2]+'   '+r[3]+(r[4]==='No'?'   (no pattern)':'')+(r[5]==='Retired'?'   [retired]':'')+'\n';});
-    window.printDocument({type:'generic',filename:'TAC-List-'+date+'.pdf',data:{documentNumber:'TAC-'+date,title:'TAC List / Article Code Document',subtitle:'Exported from Groovy Operations · '+date+' · '+rows.length+' articles',bodyHtml:body,urduLevel:'none'}});
+    window.printDocument({type:'generic',filename:'TAC-List-'+date+'.pdf',data:{documentNumber:'TAC-'+date,title:'TAC List / Article Code Document',subtitle:'Exported from GRVY Operations · '+date+' · '+rows.length+' articles',bodyHtml:body,urduLevel:'none'}});
   }
   showToast('Exported the TAC list ('+rows.length+' articles) as '+(kind==='xlsx'?'Excel':'PDF')+'.');
   _ptnLog('TAC List Exported',kind+' · '+rows.length+' articles');

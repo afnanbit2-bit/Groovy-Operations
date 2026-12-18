@@ -1,6 +1,6 @@
 // Overtime: the month's overtime days waiting for approval, and Approve / Reject (hovtDecideDay). Reads go through ScopedStore (staff only) and
 // the attendance feed; the decision is ONE whole-document write built by otApprovalBuild from a FRESH read of the stored decision
-// (the original runs it in a transaction; the rules refuse a stale edit, see DECISIONS.md). Writes need VITE_OVERTIME_WRITE=live (default OFF).
+// (the original runs it in a transaction; the rules refuse a stale edit, see DECISIONS.md). Writes need VITE_OVERTIME_WRITE (default ON, =off turns it off).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'

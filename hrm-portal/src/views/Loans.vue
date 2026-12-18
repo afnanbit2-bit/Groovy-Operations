@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Loans (mock `loans`): four tiles, tabs, a card per loan (Approve / Reject / Pause / Resume / Remove / payment history), New Loan with the calculated plan and reasons, and the grade limits table.
 // The limits are the main app's own (P1-P5 table, 30 day cool-off, staff discount ladder: logic/ppol.ts). Owners and Mustafa start a loan; only owners approve, reject and remove.
-// Writes run only with VITE_LOANS_WRITE=live (default OFF). See stores/loans.ts.
+// Writes run only with VITE_LOANS_WRITE (default ON, =off turns it off). See stores/loans.ts.
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'

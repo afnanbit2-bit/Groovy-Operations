@@ -2,7 +2,7 @@
 // logic/attendance.ts via shiftPolicy) read. For an owner/manager the policy comes from the attendance store's `rawPolicy` (so there is no second in-memory copy);
 // a worker reads the document directly, which today's rules refuse (hrm_policies is isOM read), so a worker sees the honest "needs rules" state live and the
 // list in the dev simulation.
-// SAVE mirrors the main app's hshiftSaveHolidays -> _persistPolicyChange('holidays', ...) step for step and runs only with VITE_HOLIDAYS_WRITE=live (default OFF; the gate
+// SAVE mirrors the main app's hshiftSaveHolidays -> _persistPolicyChange('holidays', ...) step for step and runs only with VITE_HOLIDAYS_WRITE (default ON, =off turns it off; the gate
 // refuses it too). Owners only (afnan/ammar: firestore.rules hrm_policies update isOwner, js/hrm-shifts.js _canEditPolicy):
 //   1. update hrm_policies/main  { holidays: [{date,name}], lastUpdatedBy, lastUpdatedAt }
 //   2. add   policy_change_log   { id, policyKey 'holidays', oldValue, newValue, changedBy, changedAt, reason, affectedEmployees, notificationsSent }
