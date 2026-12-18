@@ -26,5 +26,8 @@ export const USER_DEFS: UserDef[] = [
   { u: "daniyal", email: "daniyal@groovy.op", name: "Daniyal Tufail", role: "creator_content_ops_lead", title: "Creator & Content Operations Lead" },
   { u: "sami", email: "sami@groovy.op", name: "Sami", role: "csr_lead", title: "CSR Team Lead" },
   { u: "saim", email: "saim@groovy.op", name: "Saim", role: "designer", title: "Graphic Designer" },
+  { u: "babar", email: "babar@groovy.op", name: "Babar", role: "denim_partner", title: "Babar Enterprise" },
+  { u: "denim_accounts", email: "denim_accounts@groovy.op", name: "Accounts", role: "denim_partner", title: "Project Denim accounts" },
+  { u: "denim_restock", email: "denim_restock@groovy.op", name: "Restock", role: "denim_partner", title: "Project Denim restock" },
   { u: "claude", email: "claude@groovy.op", name: "Claude (QA)", role: "qa", title: "Test harness" },
 ]

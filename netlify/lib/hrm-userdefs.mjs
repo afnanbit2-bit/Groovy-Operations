@@ -18,5 +18,8 @@ export const HRM_USER_ROLES = [
   { email: "daniyal@groovy.op", role: "creator_content_ops_lead" },
   { email: "sami@groovy.op", role: "csr_lead" },
   { email: "saim@groovy.op", role: "designer" },
+  { email: "babar@groovy.op", role: "denim_partner" },
+  { email: "denim_accounts@groovy.op", role: "denim_partner" },
+  { email: "denim_restock@groovy.op", role: "denim_partner" },
   { email: "claude@groovy.op", role: "qa" },
 ]

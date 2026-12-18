@@ -38,6 +38,12 @@ const USER_DEFS=[
   // two different people. Sami is not a Board user and is therefore never a
   // mention candidate inside The Board, so the two never appear in one list.
   {u:'saim',   email:'saim@groovy.op',   name:'Saim',   role:'designer', title:'Graphic Designer',  canPO:false,canFabric:false, stages:[]},
+  // Project Denim external logins (Dec 2026, phase 6): people OUTSIDE Groovy. One scoped role, `denim_partner`; WHICH Denim tabs each one gets is js/pdv2-roles.js PDV2RL_TABLE
+  // (babar = Babar's master login, denim_accounts = ledger / payments / statement, denim_restock = Restock only). PLACEHOLDER emails: the owner creates the Auth users in the
+  // Console; if the real addresses differ, change them here, in PDV2RL_TABLE and in firestore.rules (isDenimExternal and the helpers) in ONE commit. Scoped in showPage like the designer.
+  {u:'babar',  email:'babar@groovy.op',  name:'Babar',  role:'denim_partner', title:'Babar Enterprise',   canPO:false,canFabric:false, stages:[]},
+  {u:'denim_accounts',email:'denim_accounts@groovy.op',name:'Accounts',role:'denim_partner',title:'Project Denim accounts',canPO:false,canFabric:false,stages:[]},
+  {u:'denim_restock', email:'denim_restock@groovy.op', name:'Restock', role:'denim_partner',title:'Project Denim restock', canPO:false,canFabric:false,stages:[]},
   // QA (26 Sept 2026). NOT A PERSON: the account Claude Code's test
   // harness signs in as, so a subagent can drive the real platform. A Board
   // MEMBER (never an owner) whose every write is fenced into lists it owns
@@ -124,6 +130,8 @@ function isCsrLead(){ return !!(session && session.role===CSR_LEAD_ROLE); }
 // widening that audience is one name in _CREATIVE_HUB_USERS (js/shared.js)
 // plus its invariants assertion, and it has not been asked for.
 const DESIGNER_ROLE='designer';
+// A Project Denim external login (Babar, accounts, restock): scoped in showPage and buildNav to the Denim page and the chrome pages, nothing else.
+const DENIM_PARTNER_ROLE='denim_partner';
 function isDesigner(){ return !!(session && session.role===DESIGNER_ROLE); }
 
 // == QA (26 Sept 2026) ==
@@ -472,9 +480,9 @@ async function startApp(){
   const qa=isQaSession();
   if(qa&&typeof _gvInstallQaWriteGuard==='function')_gvInstallQaWriteGuard();   // before anything below can write
   const bugFab=document.getElementById('bug-report-fab');
-  if(bugFab)bugFab.style.display=qa?'none':'flex';
+  if(bugFab)bugFab.style.display=(qa||session.role===DENIM_PARTNER_ROLE)?'none':'flex';
   // Background-load bug reports so the dashboard widget can populate
-  if(!qa&&typeof loadBugReports==='function'&&!bugsLoaded)loadBugReports().catch(()=>{});
+  if(!qa&&session.role!==DENIM_PARTNER_ROLE&&typeof loadBugReports==='function'&&!bugsLoaded)loadBugReports().catch(()=>{});
   if(session.role==='owner'){loadStoreNotifications();}
   buildNav();
   if(auth.currentUser){try{await auth.currentUser.getIdToken();}catch(_){}}
@@ -488,7 +496,10 @@ async function startApp(){
   // page, and showPage's designer scope still sends him to the Board.
   const boardHome=(typeof isBoardUser==='function'&&isBoardUser()&&typeof tbRenderPage==='function')
     ?((typeof TB_HOME!=='undefined'&&TB_HOME)||'tb-dash'):null;
-  if(session.role==='store'){
+  if(session.role===DENIM_PARTNER_ROLE){
+    // Project Denim external login: no PO / store data is loaded (the rules would refuse it anyway); the page reads its own partner-safe documents.
+    showPage('project-denim');
+  }else if(session.role==='store'){
     loadStoreData();
     showPage('store-dashboard');
   }else if(session.role==='fulfillment'){
@@ -519,7 +530,7 @@ async function startApp(){
 // as "Csr_lead" (phone sweep, 27 Sept 2026).
 const _ROLE_LABELS={owner:'Owner',manager:'Manager',store:'Store',worker:'Worker',viewer:'Viewer',
   packing:'Packing',fulfillment:'Fulfilment',creator_content_ops_lead:'Content Ops Lead',
-  csr_lead:'CSR Lead',designer:'Designer'};
+  csr_lead:'CSR Lead',designer:'Designer',denim_partner:'Project Denim partner'};
 function _roleLabel(r){return _ROLE_LABELS[r]||String(r||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());}
 function renderUsers(){
   if(session.role!=='owner')return'<div class="empty">Owners only.</div>';

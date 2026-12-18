@@ -56,7 +56,7 @@ async function body(){
   const sf=v=>vm.runInContext('pdv2pcSafe('+J(v)+')',C);
   s.ok('formula guard prefixes = + - @ and a leading tab, leaves text and numbers alone',sf('=SUM(A1)')==="'=SUM(A1)"&&sf('+1')==="'+1"&&sf('-2')==="'-2"&&sf('@x')==="'@x"&&sf('\tx')==="'\tx"&&sf('Rs 5')==='Rs 5'&&sf(-5)===-5&&sf('')==='');
   s.ok('no export column names Groovy or a share',!Object.keys(vm.runInContext('PDV2PC_EXPORT',C)).some(a=>vm.runInContext('PDV2PC_EXPORT['+J(a)+']',C).some(c=>/groovy|60 ?%|share|40 ?%/i.test(c.h))));
-  s.ok('the export table is keyed by audience (owner only for now), an unknown audience gives null',J(Object.keys(vm.runInContext('PDV2PC_EXPORT',C)))==='["owner"]'&&vm.runInContext('pdv2pcExport([],"babar",{})',C)===null);
+  s.ok('the export table is keyed by audience (owner and babar), an unknown audience gives null',J(Object.keys(vm.runInContext('PDV2PC_EXPORT',C)))==='["owner","babar"]'&&vm.runInContext('pdv2pcExport([],"nobody",{})',C)===null);
 
   s.section('timeline (pure): only fields the record carries');
   const tl=p=>JSON.parse(J(vm.runInContext('pdv2pcTimeline('+J(p)+',{kind:"none"})',C)));

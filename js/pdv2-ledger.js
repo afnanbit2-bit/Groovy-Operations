@@ -16,11 +16,8 @@ const PDV2LG_METHODS=[['bank','Bank transfer'],['cash','Cash'],['other','Other']
 const PDV2LG_MAX=100000000;
 const PDV2LG_CAPITAL=1500; // Babar's cost recovery per unit supplied (the investment)
 const PDV2LG_RTO_DAYS=90;
-const PDV2LG_OWNERS=['afnan','ammar'];
 const PDV2LG_RULES_MSG='This needs the Firestore rules update (owner publishes from the Console).';
-// Who may do what. The Babar master login arrives in Phase 6 (plan-v2 section 2): until then no one is a partner, so nobody can decide a cost proposal.
-function pdv2lgIsOwner(u){return PDV2LG_OWNERS.indexOf(u===undefined?_pdSessionU():String(u||''))>-1;}
-function pdv2lgIsPartner(u){return false;} // TODO Phase 6: true for the Babar login only (mirror isDenimPartner() in firestore.rules)
+// Who may do what: js/pdv2-roles.js (pdv2rlCan 'paymentAdd' = owners and the accounts login, 'paymentVoid' = owners; mirror: the payments rules in firestore.rules).
 function pdv2lgDayOk(d){return typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;}
 function pdv2lgId(now){return String(now)+'-'+Math.random().toString(36).slice(2,6).padEnd(4,'0');}
 // A payment form -> the document. whole rupees; the date may not be in the future (PKT). Returns {ok, doc, problems}.
@@ -113,7 +110,7 @@ function pdv2lgErrText(e){
   return pdErrText(PDV2LG_COLLECTION,e);
 }
 async function pdv2lgLoad(){
-  if(!pdCanSee())return;
+  if(!pdv2rlTabOk('ledger'))return;
   _pdv2lg.pay.state='loading';
   try{
     const snap=await _pdRace(_pdRetry(()=>getDocs(collection(db,PDV2LG_COLLECTION))),PD_READ_MS*2);
@@ -129,7 +126,7 @@ async function pdv2lgLoad(){
   _pdPaint();
 }
 function _pdv2lgMaybeLoad(){
-  if(!pdCanSee())return;
+  if(!pdv2rlTabOk('ledger'))return;
   if(_pdv2lg.pay.state==='idle'||_pdv2lg.pay.state==='error')pdv2lgLoad();
 }
 // Earned so far, memoised on what it depends on (parcels, settings, approved cost versions). null while the parcels are not loaded.
@@ -152,7 +149,7 @@ function pdv2lgMoney(){
   return{earned:e,owed:pay.state==='ok'?o:Object.assign({},o,{owed:null,state:'unknown'}),roi,supplied:sup};
 }
 async function pdv2lgAdd(form){
-  if(!pdv2lgIsOwner()||_pdv2lg.busy)return{ok:false,code:'forbidden'};
+  if(!pdv2rlCan('paymentAdd')||_pdv2lg.busy)return{ok:false,code:'forbidden'};
   const now=Date.now(),user=_pdSessionU(),name=(typeof session!=='undefined'&&session&&session.name)||user;
   const b=pdv2lgBuild(form,user,name,now,pdPktDay());
   if(!b.ok)return{ok:false,code:'invalid',problems:b.problems};
@@ -172,7 +169,7 @@ async function pdv2lgAdd(form){
   }
 }
 async function pdv2lgVoid(id,reason){
-  if(!pdv2lgIsOwner()||_pdv2lg.busy)return{ok:false,code:'forbidden'};
+  if(!pdv2rlCan('paymentVoid')||_pdv2lg.busy)return{ok:false,code:'forbidden'};
   const row=_pdv2lg.pay.rows.filter(r=>r._id===id)[0];
   if(!row||row.status!=='posted')return{ok:false,code:'gone',problems:['This payment is not posted (already void or not found).']};
   const user=_pdSessionU(),name=(typeof session!=='undefined'&&session&&session.name)||user;
@@ -227,7 +224,7 @@ function _pdv2lgRow(r,canVoid){
   return li;
 }
 function pdv2lgAddSheet(){
-  if(!pdv2lgIsOwner())return;
+  if(!pdv2rlCan('paymentAdd'))return;
   const m=pdv2lgMoney(),form=_pdv2El('form','pdv2-form');form.setAttribute('novalidate','');
   const amt=_pdv2lgInput('text','amount','',{inputmode:'numeric','aria-label':'Amount in rupees',placeholder:'Whole rupees'});
   const day=_pdv2lgInput('date','paidOn',pdPktDay(),{max:pdPktDay()});
@@ -258,7 +255,7 @@ function pdv2lgAddSheet(){
   amt.focus();
 }
 function pdv2lgVoidSheet(id){
-  if(!pdv2lgIsOwner())return;
+  if(!pdv2rlCan('paymentVoid'))return;
   const row=_pdv2lg.pay.rows.filter(r=>r._id===id)[0];if(!row||row.status!=='posted')return;
   const form=_pdv2El('form','pdv2-form');form.setAttribute('novalidate','');
   form.appendChild(_pdv2El('p','pdv2-ov-note','Void the payment of '+_pdv2lgRs(row.amount)+' on '+_pdv2lgDayText(row.paidOn)+'? It stays in the ledger, marked void, and no longer counts as paid.'));
@@ -285,13 +282,13 @@ function pdv2lgSection(){
   const m=pdv2lgMoney();
   sec.appendChild(_pdv2lgOwedHero(m));
   const bar=_pdv2El('div','pdv2-lg-bar');
-  if(pdv2lgIsOwner())bar.appendChild(_pdBtn('Add payment','pd-btn-primary',pdv2lgAddSheet,P.state!=='ok'));
+  if(pdv2rlCan('paymentAdd'))bar.appendChild(_pdBtn('Add payment','pd-btn-primary',pdv2lgAddSheet,P.state!=='ok'));
   else bar.appendChild(_pdv2El('p','pdv2-ov-note','Read-only for you. Payments are added by Afnan or Ammar.'));
   sec.appendChild(bar);
   if(P.state==='ok'){
     if(P.bad)sec.appendChild(_pdEl('div','pd-note warn',P.bad+' ledger row(s) could not be understood and are left out of the totals.'));
     if(!P.rows.length)sec.appendChild(_pdEl('div','empty','No payments yet. Add the first one with "Add payment".'));
-    const ul=_pdv2El('ul','pdv2-lg-list');P.rows.forEach(r=>ul.appendChild(_pdv2lgRow(r,pdv2lgIsOwner())));sec.appendChild(ul);
+    const ul=_pdv2El('ul','pdv2-lg-list');P.rows.forEach(r=>ul.appendChild(_pdv2lgRow(r,pdv2rlCan('paymentVoid'))));sec.appendChild(ul);
   }
   return sec;
 }

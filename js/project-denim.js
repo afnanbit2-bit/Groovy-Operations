@@ -16,10 +16,9 @@
 
    Everything is prefixed pd / _pd / PD_ / .pd- : classic scripts share ONE lexical scope. Built with createElement and
    textContent only (a title is somebody else's string). No browser dialogs. Nothing waits on the network before first paint.
-   Audience: afnan, ammar, mustafa by USERNAME (never by role: Arfat shares Mustafa's role). Mirror: firestore.rules
-   isProjectDenim() by email; tests/project-denim.test.js holds the two equal.
+   Audience: the people in PDV2RL_TABLE (js/pdv2-roles.js) by USERNAME (never by app role: Arfat shares Mustafa's role). Mirror: firestore.rules by email;
+   tests/project-denim-roles.test.js holds the two equal.
    ───────────────────────────────────────────────────────────────────────── */
-const _PD_USERS=['afnan','ammar','mustafa'];
 const PD_SUPPLIER='Babar Enterprise';
 const PD_COLLECTION='project_denim_products';
 // Held equal to the firestore.rules create allow-list by tests/project-denim.test.js.
@@ -34,7 +33,7 @@ const PD_TITLES=[
 const PD_SKU_FROM=16,PD_SKU_TO=33; // the term sheet's GD016-GD033
 
 function _pdSessionU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
-function pdCanSee(u){return _PD_USERS.indexOf(u===undefined?_pdSessionU():(typeof u==='string'?u:''))>-1;}
+function pdCanSee(u){return pdv2rlCan('see',u);}
 
 /* ── pure helpers ─────────────────────────────────────────────────────── */
 // "Classic Straight Leg - Raw Black", "classic  straight leg|raw black" and the original all give one key. A separator is a pipe,
@@ -200,6 +199,7 @@ const PD_BUCKETS=[
   {id:'unmapped',label:'Unmapped status',icon:'unmapped',hint:'a PostEx status this page does not know yet'},
   {id:'norecord',label:'No courier record',icon:'norecord',hint:'no PostEx record for this order'}
 ];
+const PD_TAB_LABELS={overview:'Overview',parcels:'Parcels',payments:'Payments',statement:'Statement',returns:'Returns',ledger:'Ledger',costs:'Costs',stock:'Stock and products',restock:'Restock',supplied:'Supplied'};
 const PD_PX_PAGE=100,PD_STALE_MS=5*60000;
 function pdSkuNorm(s){return String(s==null?'':s).replace(/\s+/g,'').toUpperCase();}
 function pdSkuCode(s){const n=pdSkuNorm(s);const m=/^(GD\d{3})/.exec(n);return m?m[1]:'';}
@@ -312,7 +312,7 @@ function pdFilterParcels(parcels,f){
     if(f.to&&(!p.day||p.day>f.to))return false;
     if(f.mixed&&!p.mixed)return false;
     if(q){
-      const hay=[p.orderNumber,'#'+p.orderNumber,p.cn,p.raw].concat(p.items.map(i=>i.title+' '+i.size+' '+i.sku)).join(' ').toLowerCase();
+      const hay=[p.orderNumber,'#'+p.orderNumber,p.cn,p.raw,p.customerName||''].concat(p.items.map(i=>i.title+' '+i.size+' '+i.sku)).join(' ').toLowerCase();
       if(hay.indexOf(q)<0&&!(nq&&p.items.some(i=>pdNormTitle(i.title).indexOf(nq)>-1)))return false;
     }
     return true;
@@ -472,6 +472,7 @@ async function pdLoadRegistry(){
 }
 // The active catalog (one single-field query, no composite index). Needed to show stock for the registry and to Import.
 async function pdLoadCatalog(){
+  if(pdv2rlIsExternal())return pdv2pnLoadStock(); // the external logins read the partner summary, never shopify_products (js/pdv2-partner.js)
   _pd.cat.state='loading';_pdPaint();
   try{
     const snap=await _pdRace(getDocs(query(collection(db,'shopify_products'),where('status','==','active'))),PD_READ_MS*2);
@@ -483,6 +484,7 @@ async function pdLoadCatalog(){
 }
 // Today's snapshot, else yesterday's, else the newest of three (same shape Inventory Intel reads). Failure = 'error', never zero stock.
 async function pdLoadSnapshot(){
+  if(pdv2rlIsExternal())return; // filled by pdv2pnLoadStock together with the catalog
   _pd.snap.state='loading';_pdPaint();
   try{
     let day=pdPktDay(0),s=await _pdRace(getDoc(doc(db,'shopify_inventory_snapshots',day)),PD_READ_MS),data=s.exists()?s.data():null;
@@ -514,6 +516,7 @@ function _pdParSig(){return _pd.reg.rows.filter(r=>r.active!==false).map(r=>Stri
 async function pdLoadParcels(){
   if(!pdCanSee())return;
   if(_pd.reg.state!=='ok'||_pd.cat.state!=='ok')return;
+  if(pdv2rlIsExternal())return pdv2pnLoadParcels(); // the server projection, not the raw order / courier collections
   const gen=++_pdPar.gen,sig=_pdParSig();
   const active=_pd.reg.rows.filter(r=>r.active!==false);
   if(!active.length){_pdPar={state:'ok',err:'',errCol:'',prog:null,data:{parcels:[],stats:null,unmatched:{lines:0,bySku:{}},reads:{lines:0,orders:0,px:0,meta:0},pxFrom:'',shopFrom:'',empty:true},at:Date.now(),sig,reads:null,gen};_pdPaint();return;}
@@ -589,7 +592,7 @@ function _pdMaybeParcels(force){
   if(force||_pdPar.state==='idle'||_pdPar.state==='error'||stale)pdLoadParcels();
 }
 function pdSetView(v){
-  _pdView=v==='stock'?'stock':v==='restock'&&pdv2rsCanSee()?'restock':v==='overview'?'overview':v==='returns'?'returns':v==='payments'?'payments':v==='statement'?'statement':v==='ledger'?'ledger':v==='costs'?'costs':v==='supplied'&&typeof pdv2inCanImport==='function'&&pdv2inCanImport()?'supplied':'parcels';
+  _pdView=pdv2rlTabOk(v)?v:(pdv2rlTabs()[0]||'overview');
   if(_pdView==='statement'&&(_pdSt.set.state==='idle'||_pdSt.set.state==='error'))pdLoadStmtSettings();
   if(typeof _pdv2lgMaybeLoad==='function')_pdv2lgMaybeLoad();
   if(typeof _pdv2csMaybeLoad==='function')_pdv2csMaybeLoad();
@@ -614,7 +617,7 @@ function pdShowMore(){_pdPf.limit+=PD_PX_PAGE;_pdRepaintList();}
 function _pdOffline(){return typeof navigator!=='undefined'&&navigator.onLine===false;}
 function _pdSay(kind,text){_pd.msg={kind,text};_pdPaint();}
 async function pdImportSelected(){
-  if(!pdCanSee())return{ok:false,code:'forbidden'};
+  if(!pdv2rlCan('registryWrite'))return{ok:false,code:'forbidden'};
   if(_pd.busy)return{ok:false,code:'busy'};
   if(_pdOffline()){_pdSay('err','No connection. Adding products needs one - nothing was saved.');return{ok:false,code:'offline'};}
   if(_pd.reg.state!=='ok'){_pdSay('err','The registry could not be read, so nothing was added. Retry the read first.');return{ok:false,code:'unread'};}
@@ -647,7 +650,7 @@ async function pdImportSelected(){
 }
 function pdAskRemove(id){_pd.confirmId=_pd.confirmId===String(id)?'':String(id);_pdPaint();}
 async function pdRemove(id){
-  if(!pdCanSee())return{ok:false,code:'forbidden'};
+  if(!pdv2rlCan('registryWrite'))return{ok:false,code:'forbidden'};
   if(_pd.busy)return{ok:false,code:'busy'};
   if(_pdOffline()){_pdSay('err','No connection. Removing a product needs one - nothing was changed.');return{ok:false,code:'offline'};}
   id=String(id);_pd.busy='remove';_pdPaint();
@@ -771,7 +774,7 @@ function pdReceiptOf(cn){
 }
 // All receipts (a small collection: only returned Babar parcels). A failed read is 'error' and every marker says unavailable.
 async function pdLoadReturns(){
-  if(!pdCanSee())return;
+  if(!pdv2rlTabOk('returns'))return;
   _pdRet.state='loading';_pdPaint();
   try{
     const snap=await _pdRace(_pdRetry(()=>getDocs(collection(db,PDR_COLLECTION))),PD_READ_MS*2);
@@ -782,7 +785,7 @@ async function pdLoadReturns(){
 }
 // A scan (keyboard-wedge scanner: the text then Enter) or a typed CN / order number. An empty input is ignored. Never writes.
 async function pdScan(raw){
-  if(!pdCanSee())return{ok:false,code:'forbidden'};
+  if(!pdv2rlCan('returnsWrite'))return{ok:false,code:'forbidden'};
   const input=String(raw==null?'':raw).trim();
   if(!input)return{ok:false,code:'empty'};
   _pdScanText='';
@@ -833,7 +836,7 @@ async function _pdPrepare(parcel,cn,method,px){
   _pdFocusScan=rs.kind!=='ready';_pdPaint();
 }
 function pdPickParcel(orderId){
-  if(!pdCanSee())return;
+  if(!pdv2rlCan('returnsWrite'))return;
   const p=_pdPar.data&&_pdPar.data.parcels.filter(x=>x.orderId===String(orderId))[0];
   if(!p)return;
   const cn=pdCnNorm(p.cn);
@@ -856,7 +859,7 @@ function pdFormSet(i,k,v){
 }
 function pdClearScan(){_pdRs=null;_pdFocusScan=true;_pdPaint();}
 async function pdSaveReceipt(){
-  if(!pdCanSee())return{ok:false,code:'forbidden'};
+  if(!pdv2rlCan('returnsWrite'))return{ok:false,code:'forbidden'};
   const rs=_pdRs;
   if(!rs||rs.kind!=='ready')return{ok:false,code:'nothing'};
   const cn=rs.cn;
@@ -899,7 +902,7 @@ async function pdSaveReceipt(){
 }
 function pdAskVoid(cn){cn=pdCnNorm(cn);_pdVoidFor=_pdVoidFor===cn?'':cn;_pdVoidReason='';_pdPaint();}
 async function pdVoidReceipt(cn,reason){
-  if(!pdCanSee())return{ok:false,code:'forbidden'};
+  if(!pdv2rlCan('returnsWrite'))return{ok:false,code:'forbidden'};
   cn=pdCnNorm(cn);
   if(_pdRetBusy[cn])return{ok:false,code:'busy'};
   reason=String(reason==null?'':reason).trim();
@@ -1138,7 +1141,7 @@ function _pdListContent(){
     box.appendChild(e);return box;
   }
   const ul=_pdEl('ul','pd-plist-ul');
-  f.slice(0,_pdPf.limit).forEach(p=>ul.appendChild(_pdParcelRow(p)));
+  f.slice(0,_pdPf.limit).forEach(p=>ul.appendChild(pdv2rlCan('fullParcels')?_pdParcelRow(p):pdv2pcReducedRow(p)));
   box.appendChild(ul);
   if(f.length>_pdPf.limit)box.appendChild(_pdBtn('Show more ('+(f.length-_pdPf.limit)+' left)','',pdShowMore));
   return box;
@@ -1198,7 +1201,7 @@ function _pdFilterBar(){
   const bar=_pdEl('div','pd-filters');
   const fld=(label,node)=>{const w=_pdEl('label','pd-f');w.appendChild(_pdEl('span','pd-f-l',label));w.appendChild(node);return w;};
   bar.appendChild(pdv2pcRangeButton());
-  bar.appendChild(_pdSearchField('pd-f-q','Order #, CN, product',_pdPf.q,v=>pdSetFilter('q',v)));
+  bar.appendChild(_pdSearchField('pd-f-q',pdv2rlCan('fullParcels')?'Order #, CN, product':'CN, customer, order #',_pdPf.q,v=>pdSetFilter('q',v)));
   const so=document.createElement('select');so.className='pd-in';so.id='pd-f-sort';
   [['new','Newest first'],['old','Oldest first'],['cod','COD high to low']].forEach(o=>{const op=document.createElement('option');op.setAttribute('value',o[0]);op.textContent=o[1];if(_pdPf.sort===o[0])op.setAttribute('selected','');so.appendChild(op);});
   so.value=_pdPf.sort;so.addEventListener('change',()=>pdSetFilter('sort',so.value));
@@ -1269,7 +1272,7 @@ function _pdParcelsSection(){
   const T=_pdEl('div','pd-tiles pd-ptiles');T.id='pd-ptiles';_pdTilesInto(T);sec.appendChild(T);
   sec.appendChild(_pdFilterBar());
   const L=_pdEl('div','pd-plist');L.id='pd-plist';L.appendChild(_pdListContent());sec.appendChild(L);
-  sec.appendChild(_pdReconNode(d));
+  if(pdv2rlCan('fullParcels'))sec.appendChild(_pdReconNode(d)); // the read counts and SKU matching notes describe the raw loader: partner logins read the server projection instead
   return sec;
 }
 
@@ -1621,7 +1624,7 @@ function _pdBuild(){
   head.appendChild(ht);
   const hb=_pdEl('div','pd-head-b');
   hb.appendChild(_pdBtn('Refresh','',pdReload));
-  hb.appendChild(_pdBtn(_pd.importOpen?'Close import':'Import from Shopify','pd-btn-primary',pdToggleImport));
+  if(pdv2rlCan('registryWrite'))hb.appendChild(_pdBtn(_pd.importOpen?'Close import':'Import from Shopify','pd-btn-primary',pdToggleImport));
   head.appendChild(hb);
   root.appendChild(head);
   if(_pd.msg){const m=_pdEl('div','pd-msg '+_pd.msg.kind,_pd.msg.text);m.setAttribute('role',_pd.msg.kind==='err'?'alert':'status');root.appendChild(m);}
@@ -1631,7 +1634,8 @@ function _pdBuild(){
   const loading=_pd.reg.state==='loading'||_pd.reg.state==='idle';
   if(loading)root.appendChild(pdv2Skel(3));
   const active=_pd.reg.rows.filter(r=>r.active!==false);
-  root.appendChild(pdv2Nav({items:[['overview','Overview'],['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['ledger','Ledger','ledger'],['costs','Costs','costs'],['stock','Stock and products']].concat(pdv2rsCanSee()?[['restock','Restock']]:[]).concat(typeof pdv2inCanImport==='function'&&pdv2inCanImport()?[['supplied','Supplied','delivered']]:[]),active:_pdView,onPick:pdSetView,label:'Project Denim view'}));
+  if(pdv2rlTabs().length&&!pdv2rlTabOk(_pdView))_pdView=pdv2rlTabs()[0]; // a role never sits on a tab it does not have (Restock login opens on Restock)
+  root.appendChild(pdv2Nav({items:pdv2rlTabs().map(id=>id==='ledger'||id==='costs'?[id,PD_TAB_LABELS[id],id]:id==='supplied'?[id,PD_TAB_LABELS[id],'delivered']:[id,PD_TAB_LABELS[id]]),active:_pdView,onPick:pdSetView,label:'Project Denim view'}));
   if(_pdView==='overview')root.appendChild(pdv2ovSection());
   if(_pdView==='restock')root.appendChild(pdv2rsSection());
   if(_pdView==='parcels')root.appendChild(_pdParcelsSection());
@@ -1660,7 +1664,7 @@ function _pdBuild(){
     active.sort((a,b)=>(a.title<b.title?-1:1)).forEach(r=>grid.appendChild(_pdProductCard(r,catOk?(byId[String(r.productId)]||null):undefined,stock)));
     root.appendChild(grid);
   }
-  if(_pd.importOpen)root.appendChild(_pdImportPanel());
+  if(_pd.importOpen&&pdv2rlCan('registryWrite'))root.appendChild(_pdImportPanel());
   if(pdv2chCanUse())root.appendChild(pdv2chFab());
   return root;
 }
@@ -1685,7 +1689,7 @@ const PD_STMT_META={
   polybag:{label:'Courier polybag, per ORDER',unit:'Rs',note:'p3: 22 per order, split across the Babar units in that order (the p5 examples leave it out).'},
   taxCod:{label:'Government tax, cash on delivery',unit:'%',note:'p2: 4% of the realised price.'},
   taxOnline:{label:'Government tax, online prepaid',unit:'%',note:'p3: 6% (3% bank, 2% SST, 1% WHT).'},
-  babarPct:{label:'Babar share of the Net Pool',unit:'%',note:'p2: 40% (Groovy 60%).'}
+  babarPct:{label:'Babar share of the Net Pool',unit:'%',note:'p2: 40% of the Net Pool.'}
 };
 // Every flag: sev 'warn' (an ambiguity the owner should look at) or 'note' (always true of a row, said once).
 const PD_STMT_FLAGS={
@@ -1851,7 +1855,7 @@ function _pdStMonth(parcels){
   const ms=pdStmtMonths(parcels);return ms.length?ms[0]:pdPktDay().slice(0,7);
 }
 async function pdLoadStmtSettings(){
-  if(!pdCanSee())return;
+  if(!pdv2rlTabOk('statement'))return;
   _pdSt.set={state:'loading',raw:null,err:''};
   try{
     const s=await _pdRace(getDoc(doc(db,PD_STMT_COLLECTION,'main')),PD_READ_MS);
@@ -1872,7 +1876,7 @@ function _pdStForm(){
 function pdStFormSet(k,v){if(PD_STMT_KEYS.indexOf(k)>-1)_pdStForm()[k]=String(v==null?'':v);}
 function pdStFormReset(){_pdSt.form=null;_pdSt.msg=null;const f=_pdStForm();PD_STMT_KEYS.forEach(k=>{f[k]=String(PD_STMT_DEFAULTS[k]);});_pdPaint();}
 async function pdSaveStmtSettings(){
-  if(!pdCanSee()||_pdSt.busy)return{ok:false,code:'forbidden'};
+  if(!pdv2rlCan('settingsWrite')||_pdSt.busy)return{ok:false,code:'forbidden'};
   const b=pdStmtBuildSettings(_pdStForm(),_pdSessionU(),Date.now());
   if(!b.ok){_pdSt.msg={kind:'err',text:'Not saved. '+b.problems.join(' ')};_pdPaint();return{ok:false,code:'invalid'};}
   if(_pdOffline()){_pdSt.msg={kind:'err',text:'Not saved: no connection. Settings need one (nothing was written).'};_pdPaint();return{ok:false,code:'offline'};}
@@ -1896,6 +1900,7 @@ function _pdStFlagNode(id){
 function _pdStFlagShort(id){return({codes:'discount code',subsidy:'subsidy undefined',mixed:'mixed order',floor:'below 2,800',negpool:'negative pool',refunded:'refunded',tworcpt:'two receipts',partialdate:'receipt date missing',conflict:'receipt conflict'})[id]||id;}
 function _pdStKv(dl,label,value,cls){const w=_pdEl('div','pd-skv'+(cls?' '+cls:''));w.appendChild(_pdEl('span','pd-skv-l',label));w.appendChild(_pdEl('span','pd-skv-v',value));dl.appendChild(w);}
 function _pdStRowNode(r){
+  if(!pdv2rlCan('groovyShare'))return _pdStRowNodeBabar(r);
   const li=_pdEl('li','pd-srow'+(r.warn?' warn':''));
   const h=_pdEl('div','pd-srow-h');
   h.appendChild(_pdEl('span','pd-srow-t',r.product+' · '+(r.size||'size ?')+' × '+r.qty));
@@ -1921,6 +1926,23 @@ function _pdStRowNode(r){
   li.appendChild(g);
   const fl=_pdEl('div','pd-srow-f');r.flags.forEach(id=>{const n=_pdStFlagNode(id);if(n)fl.appendChild(n);});li.appendChild(fl);
   if(pdv2chCanUse())li.appendChild(pdv2chBtn('stmt',[r.orderNumber,r.size||'x',r.product],'statement line, order #'+r.orderNumber));
+  return li;
+}
+// The Babar audience's line: what was sold, the realised price, his 40% and what he receives. No costs, no Net Pool, no Groovy share (plan-v2 section 2).
+function _pdStRowNodeBabar(r){
+  const li=_pdEl('li','pd-srow'+(r.warn?' warn':''));
+  const h=_pdEl('div','pd-srow-h');
+  h.appendChild(_pdEl('span','pd-srow-t',r.product+' · '+(r.size||'size ?')+' × '+r.qty));
+  h.appendChild(_pdEl('span','pd-srow-s','#'+r.orderNumber+' · CPR '+r.cprs.join(' + ')+' · '+pdDayText(r.cprDay)));
+  li.appendChild(h);
+  const g=_pdEl('div','pd-skvs');
+  _pdStKv(g,'Price (list)',_pdSMoney(r.unit));
+  _pdStKv(g,'Realised',_pdSMoney(r.realised/r.qty)+(r.qty>1?' × '+r.qty:''));
+  _pdStKv(g,'Cost recovery',_pdSMoney(r.recovery));
+  _pdStKv(g,'Babar 40%',_pdSMoney(r.babar));
+  _pdStKv(g,'Babar receives',_pdSMoney(r.receives),'strong');
+  li.appendChild(g);
+  const fl=_pdEl('div','pd-srow-f');r.flags.forEach(id=>{if(id==='negpool'||id==='subsidy')return;const n=_pdStFlagNode(id);if(n)fl.appendChild(n);});li.appendChild(fl);
   return li;
 }
 function _pdStSettingsCard(){
@@ -1952,8 +1974,9 @@ function _pdStSettingsCard(){
 function _pdStatementSection(){
   const sec=_pdEl('section','pd-panel pd-statement pdv2-mn');
   const hd=_pdSecHead(sec,'Statement: what Babar receives');
-  _pdSecInfo(sec,hd,'statement','A unit is SOLD when its parcel is delivered and PostEx has given it a settled courier receipt (CPR); it belongs to the month of the CPR date (the earliest, if there are two). Nothing here pays or posts anything. Figures follow the term sheet\'s Net Pool: Babar receives 1,500 + 40% of the Net Pool per unit. Payment method is a guess from PostEx\'s COD amount (above 0 = COD, otherwise prepaid).');
-  if(!_pdGate(sec)){sec.appendChild(_pdStSettingsCard());return sec;}
+  _pdSecInfo(sec,hd,'statement','A unit is SOLD when its parcel is delivered and PostEx has given it a settled courier receipt (CPR); it belongs to the month of the CPR date (the earliest, if there are two). Nothing here pays or posts anything. '+(pdv2rlCan('groovyShare')?'Figures follow the term sheet\'s Net Pool: Babar receives 1,500 + 40% of the Net Pool per unit. ':'Babar receives his cost recovery plus his 40% share per unit. ')+'Payment method is a guess from PostEx\'s COD amount (above 0 = COD, otherwise prepaid).');
+  const gs=pdv2rlCan('groovyShare'),ws=pdv2rlCan('settingsWrite'); // gs: the figures that name Groovy's share (never shown to Babar); ws: the settings card writes, so only people who may write see it
+  if(!_pdGate(sec)){if(ws)sec.appendChild(_pdStSettingsCard());return sec;}
   const parcels=_pdPar.data.parcels,month=_pdStMonth(parcels),st=pdStmtBuild({parcels,month,raw:_pdStRaw()});
   const ms=pdStmtMonths(parcels);if(ms.indexOf(month)<0)ms.unshift(month);ms.sort().reverse();
   const bar=_pdEl('div','pdv2-mn-bar');
@@ -1968,7 +1991,7 @@ function _pdStatementSection(){
   const t=st.totals;
   T.appendChild(_pdTile(t.qty,'Units sold in '+pdStmtMonthText(month),st.rows.length+' line(s) · '+st.recon.parcelsInMonth+' parcel(s)'));
   T.appendChild(_pdTile(_pdSMoney(t.realised),'Realised price','before any order discount'));
-  T.appendChild(_pdTile(_pdSMoney(t.pool),'Net Pool','Groovy 60%: '+_pdSMoney(t.groovy)));
+  if(gs)T.appendChild(_pdTile(_pdSMoney(t.pool),'Net Pool','Groovy 60%: '+_pdSMoney(t.groovy)));
   T.appendChild(_pdTile(_pdSMoney(t.receives),'Babar receives','recovery '+_pdSMoney(t.recovery)+' + 40% share '+_pdSMoney(t.babar)));
   sec.appendChild(T);
   sec.appendChild(_pdEl('p','pd-note','Discount: order discounts are not loaded, so every row shows the discount as unavailable and the realised price equals the Shopify line price (before any discount). Orders that used a discount code are flagged.'));
@@ -1977,14 +2000,14 @@ function _pdStatementSection(){
    ['Delivered, not remitted yet (information)',st.info.notRemitted+' parcel(s), '+st.info.notRemittedUnits+' unit(s)'],
    ['On a CPR, not settled (information)',st.info.notSettled+' parcel(s)'],
    ['Sold in other months',st.info.otherMonthParcels+' parcel(s), '+st.info.otherMonthUnits+' unit(s)'],
-   ['PostEx fees on these parcels (information, NOT deducted; whole parcel)',_pdSMoney(st.info.postexFees)],
-   ['Net Pool shortfall on negative lines (information)',_pdSMoney(t.shortfall)]].forEach(a=>_pdStKv(ri,a[0],a[1]));
+   ['PostEx fees on these parcels (information, NOT deducted; whole parcel)',_pdSMoney(st.info.postexFees)]
+   ].concat(gs?[['Net Pool shortfall on negative lines (information)',_pdSMoney(t.shortfall)]]:[]).forEach(a=>_pdStKv(ri,a[0],a[1]));
   sec.appendChild(ri);
   const rc=_pdEl('div','pd-recon');
   rc.appendChild(_pdEl('strong','',st.recon.ok?'Reconciliation: all checks hold':'Reconciliation: a check FAILED'));
   const ul=_pdEl('ul','pd-recon-l');st.recon.checks.forEach(c=>ul.appendChild(_pdEl('li',c.ok?'':'bad',(c.ok?'✓ ':'✗ ')+c.text)));rc.appendChild(ul);
   rc.appendChild(_pdEl('div','pd-note','Excluded from the totals: '+st.excluded.length+' line(s) with unknown inputs (listed below).'));
-  sec.appendChild(rc);
+  if(gs)sec.appendChild(rc); // the checks quote the Net Pool and Groovy's share
   if(st.attention.length){
     const a=_pdEl('div','pd-attn');a.appendChild(_pdEl('h3','pd-h3','Needs attention ('+st.attention.length+')'));
     const u=_pdEl('ul','pd-attn-l');st.attention.slice(0,200).forEach(x=>u.appendChild(_pdEl('li','',x.text)));a.appendChild(u);
@@ -1997,20 +2020,27 @@ function _pdStatementSection(){
   const rl=_pdEl('ul','pd-plist-ul pd-srows');st.rows.slice(0,_pdSt.limit).forEach(r=>rl.appendChild(_pdStRowNode(r)));sec.appendChild(rl);
   if(st.rows.length>_pdSt.limit)sec.appendChild(_pdBtn('Show more ('+(st.rows.length-_pdSt.limit)+' more)','',pdStMore));
   const legend={};st.rows.forEach(r=>r.flags.forEach(f=>{legend[f]=1;}));
-  const lk=Object.keys(legend).filter(f=>PD_STMT_FLAGS[f]);
+  const lk=Object.keys(legend).filter(f=>PD_STMT_FLAGS[f]&&(gs||(f!=='negpool'&&f!=='subsidy'))); // both name Groovy's side (its shortfall split, its delivery subsidy): not for Babar
   if(lk.length){sec.appendChild(_pdEl('h3','pd-h3','What the flags mean'));const lu=_pdEl('ul','pd-attn-l');lk.forEach(f=>lu.appendChild(_pdEl('li','',(PD_STMT_FLAGS[f].sev==='warn'?'⚠ '+_pdStFlagShort(f):'price: before discounts')+' - '+PD_STMT_FLAGS[f].text)));sec.appendChild(lu);}
   if(st.excluded.length){
     sec.appendChild(_pdBtn((_pdSt.showExcl?'Hide':'Show')+' excluded lines ('+st.excluded.length+')','',pdStToggleExcl));
     if(_pdSt.showExcl){const u=_pdEl('ul','pd-attn-l');st.excluded.forEach(x=>u.appendChild(_pdEl('li','','#'+x.orderNumber+' · '+x.product+' · '+(x.size||'size ?')+' × '+x.qty+' - '+x.text)));sec.appendChild(u);}
   }
-  const dt=_pdEl('details','pdv2-mn-set');dt.appendChild(_pdEl('summary','','Statement settings'));dt.appendChild(_pdStSettingsCard());sec.appendChild(dt);
+  if(ws){const dt=_pdEl('details','pdv2-mn-set');dt.appendChild(_pdEl('summary','','Statement settings'));dt.appendChild(_pdStSettingsCard());sec.appendChild(dt);}
   const sb=_pdEl('div','pdv2-mn-sticky');sb.setAttribute('role','status');
   sb.appendChild(_pdEl('span','pdv2-mn-sticky-l',pdStmtMonthText(month)+' · '+t.qty+' unit'+(t.qty===1?'':'s')));sb.appendChild(_pdEl('b','pdv2-mn-sticky-v','Babar receives '+_pdSMoney(t.receives)));
   sec.appendChild(sb);
   return sec;
 }
 // Excel: one workbook of the month (summary, per article, every unit, needs attention). Vendored SheetJS; nothing is sent anywhere.
-function pdStmtSheets(st){
+// audience 'babar' (never Groovy's share, the Net Pool or the costs): the same summary / per-article / units sheets with only his columns.
+function pdStmtSheets(st,audience){
+  if(audience==='babar'){
+    const t=st.totals;
+    return[['Summary',[['Babar Enterprise revenue share statement'],['Month',pdStmtMonthText(st.month)],['Source','GRVY Operations; derived, read-only. Term sheet 23 Sep 2026 (not a binding contract).'],[],['Units sold',t.qty],['Realised price',t.realised],['Babar cost recovery',t.recovery],['Babar 40% share',t.babar],['Babar receives',t.receives]]],
+      ['Per article',[['Article','Units','Realised','Cost recovery','Babar 40%','Babar receives']].concat(st.perArticle.map(a=>[a.product,a.t.qty,a.t.realised,a.t.recovery,a.t.babar,a.t.receives]))],
+      ['Units sold',[['Order','CN','CPR','CPR date','Article','Size','Qty','Price (list)','Realised (line)','Cost recovery','Babar 40%','Babar receives']].concat(st.rows.map(r=>['#'+r.orderNumber,r.cn,r.cprs.join(' + '),r.cprDay,r.product,r.size,r.qty,r.unit,r.realised,r.recovery,r.babar,r.receives]))]];
+  }
   const t=st.totals,sum=[['Babar Enterprise revenue share statement'],['Month',pdStmtMonthText(st.month)],['Source','GRVY Operations; derived, read-only. Term sheet 23 Sep 2026 (not a binding contract).'],[],
     ['Units sold',t.qty],['Realised price',t.realised],['Costs deducted',t.costs],['Net Pool',t.pool],['Groovy 60%',t.groovy],['Babar 40% share',t.babar],['Babar cost recovery',t.recovery],['Babar receives',t.receives],[],['Settings in force']];
   PD_STMT_KEYS.forEach(k=>sum.push([PD_STMT_META[k].label+' ('+PD_STMT_META[k].unit+')',st.set[k]]));
@@ -2026,7 +2056,7 @@ function pdStExport(){
   if(typeof XLSX==='undefined'||!XLSX.utils||!XLSX.writeFile){_pdSt.msg={kind:'err',text:'The Excel library is not loaded on this page: nothing was exported.'};_pdPaint();return false;}
   const month=_pdStMonth(_pdPar.data.parcels),st=pdStmtBuild({parcels:_pdPar.data.parcels,month,raw:_pdStRaw()});
   const wb=XLSX.utils.book_new();
-  pdStmtSheets(st).forEach(s=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s[1]),s[0]));
+  pdStmtSheets(st,pdv2rlAudience()).forEach(s=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s[1]),s[0]));
   XLSX.writeFile(wb,'Babar-statement-'+month+'.xlsx');
   return true;
 }
@@ -2046,7 +2076,7 @@ function pdRenderPage(id){
   const m=document.getElementById('main-content');if(!m)return;
   if(!pdCanSee()){
     while(m.firstChild)m.removeChild(m.firstChild);
-    m.appendChild(_pdEl('div','empty','Project Denim is restricted to Afnan, Ammar and Mustafa.'));
+    m.appendChild(_pdEl('div','empty','Project Denim is restricted to the people it was shared with.'));
     return;
   }
   pdv2FsOnPage(); // full screen first (the page decides), so the first paint already has the whole window

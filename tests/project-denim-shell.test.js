@@ -39,7 +39,7 @@ module.exports=async function(){
     E.dom.click(bs[3]);s.ok('a tap calls onPick with the id',picked==='returns');
     s.ok('every tab has an icon (the phone shows icon over label, the 1024px side list icon + label)',E.dom.all(nav,n=>n.tagName==='SVG').length===5);}
   s.section('page wiring (js/project-denim.js)');
-  s.ok('the page builds its tabs with pdv2Nav, and still switches through pdSetView',/pdv2Nav\(\{items:\[\['overview','Overview'\],\['parcels','Parcels'\],\['payments','Payments'\],\['statement','Statement'\],\['returns','Returns'\],\['ledger','Ledger','ledger'\],\['costs','Costs','costs'\],\['stock','Stock and products'\]\].*?,active:_pdView,onPick:pdSetView/.test(PD));
+  s.ok('the page builds its tabs with pdv2Nav from the role table (pdv2rlTabs), and still switches through pdSetView',/pdv2Nav\(\{items:pdv2rlTabs\(\)\.map\(.*?,active:_pdView,onPick:pdSetView/.test(PD)&&/function pdSetView/.test(PD));
   s.ok('loading skeletons come from pdv2Skel',/pdv2Skel\(3\)/.test(PD));
   s.ok('dead PD_STAGES, the Coming-next strip and its CSS are gone',!/PD_STAGES|pd-stages|pd-stage\b/.test(PD)&&!/\.pd-stages|\.pd-stage\{/.test(CSS));
   s.section('sheet');

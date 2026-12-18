@@ -117,6 +117,7 @@ function mkEnv(o){
   const dom=domkit.install(a.ctx);const _clk=dom.click.bind(dom);dom.click=n=>n?_clk(n):null;
   {const d=a.ctx.document;d.addEventListener=d.addEventListener||(()=>{});d.removeEventListener=d.removeEventListener||(()=>{});d.body.contains=n=>{for(let p=n;p;p=p.parentNode)if(p===d.body)return true;return false;};}
   a.ctx.console={warn(){},log(){},error(){}};
+  ['pdv2-roles','pdv2-partner'].forEach(f=>require('vm').runInContext(read('js/'+f+'.js'),a.ctx,{filename:f+'.js'})); // the audience (who may see / do what) and the partner loaders
   require('vm').runInContext(read('js/pdv2-ui.js'),a.ctx,{filename:'pdv2-ui.js'});
   require('vm').runInContext(read('js/pdv2-overview.js'),a.ctx,{filename:'pdv2-overview.js'});
   require('vm').runInContext(read('js/pdv2-parcels.js'),a.ctx,{filename:'pdv2-parcels.js'});
@@ -331,7 +332,7 @@ module.exports=async function(){
     ['order reads cached forever (no 5 minute refresh)',"Date.now()-_pdPar.at>PD_STALE_MS||","false||",'revisit after 5 minutes re-reads'],
     ['page re-reads on every visit',"if(force||_pdPar.state==='idle'||_pdPar.state==='error'||stale)pdLoadParcels();","pdLoadParcels();",'revisit within 5 minutes does not re-read (cached per visit)'],
     ['status filter ignored',"const list=_pdPf.status?base.filter(p=>p.bucket===_pdPf.status):base;","const list=base;",'filter: by status'],
-    ['text search ignores the CN',"const hay=[p.orderNumber,'#'+p.orderNumber,p.cn,p.raw]","const hay=[p.orderNumber,'#'+p.orderNumber,p.raw]",'filter: by CN'],
+    ['text search ignores the CN',"const hay=[p.orderNumber,'#'+p.orderNumber,p.cn,p.raw,p.customerName||'']","const hay=[p.orderNumber,'#'+p.orderNumber,p.raw,p.customerName||'']",'filter: by CN'],
     ['stored title put in as markup',"r.appendChild(_pdEl('span','pd-pitem-t',i.title));","{const x=document.createElement('span');x.className='pd-pitem-t';x.innerHTML=i.title;r.appendChild(x);}",'source: no dialogs and no innerHTML in the parcel code (stored strings via textContent only)']
   ];
   for(const [label,from,to,expect] of REV){

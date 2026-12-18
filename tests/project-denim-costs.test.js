@@ -100,7 +100,7 @@ async function checks(){
     s.ok('withdraw (the proposer): ONE batch = decision fields only + a "withdrawn" event; the row is withdrawn',wd.ok&&w.batches.length===2&&J(Object.keys(w.batches[1][0][2]))===J(['status','decidedBy','decidedAt','decisionComment'])&&w.batches[1][1][2].type==='withdrawn'&&E1.R('_pdv2cs.props.rows.filter(r=>r._id==="1000000000001-aaaa")[0].status')==='withdrawn');
     s.ok('a withdrawn proposal is final: a second move is refused',!(await E1.R('pdv2csDecide("1000000000001-aaaa","withdrawn","")')).ok&&w.batches.length===2);}
   {const {w,g}=mkW();const E2=P._mkEnv({view:'costs',globals:g,store:Object.assign(P._fixture(),seed)});E2.a.ctx.requestAnimationFrame=null;await E2.page();await E2.wait();
-    E2.R('pdv2lgIsPartner=()=>true;pdv2lgIsOwner=()=>false'); // what Phase 6 will make true for the Babar login (a test-only override of the stub)
+    E2.R('pdv2csCanDecide=()=>true;pdv2csCanPropose=()=>false'); // what the Babar login is (pdv2rlCan costDecide: tests/project-denim-roles.test.js); a test-only override so the fixture's raw loader keeps working
     s.ok('as the partner the Review button shows and Propose / Withdraw do not',(()=>{E2.a.ctx.pdSetView('payments');E2.a.ctx.pdSetView('costs');return!!E2.btn('Review and decide')&&!E2.btn('Propose change')&&!E2.btn('Withdraw');})());
     const rj=await E2.R('pdv2csDecide("1000000000001-aaaa","rejected","")');
     s.ok('reject without a comment is refused',!rj.ok&&rj.code==='invalid'&&w.batches.length===0);

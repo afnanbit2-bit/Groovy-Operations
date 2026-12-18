@@ -76,7 +76,7 @@ function sourceChecks(src,o){
   const body=src.slice(src.indexOf('/* ── Stage 3: warehouse receipt'),src.indexOf('/* ── Stage 5 (Dec 2026)')); // Stage 5 (statement) writes its own settings document and is held by project-denim-statement.test.js
   o['source: no dialogs and no innerHTML / insertAdjacentHTML in the Stage 3 code']=!/\b(?:alert|confirm|prompt)\s*\(|innerHTML|insertAdjacentHTML|outerHTML/.test(body.replace(/\/\*[\s\S]*?\*\//g,'').replace(/^\s*\/\/.*$/gm,''));
   o['source: the only writes are the two transactions (receive, void); the scan and the loaders never write']=(body.match(/runTransaction\(/g)||[]).length===2&&!/\b(setDoc|updateDoc|addDoc|deleteDoc|writeBatch)\(/.test(body);
-  o['source: every write path checks the audience first and refuses offline']=['pdSaveReceipt','pdVoidReceipt','pdScan'].every(f=>{const i=body.indexOf('async function '+f);const seg=body.slice(i,i+900);return /pdCanSee\(\)/.test(seg)&&/_pdOffline\(\)/.test(seg);});
+  o['source: every write path checks the audience first and refuses offline']=['pdSaveReceipt','pdVoidReceipt','pdScan'].every(f=>{const i=body.indexOf('async function '+f);const seg=body.slice(i,i+900);return /pdv2rlCan\('returnsWrite'\)/.test(seg)&&/_pdOffline\(\)/.test(seg);});
 }
 async function checks(src){
   const o={};src=src||SRC;
@@ -313,7 +313,7 @@ module.exports=async function(){
   s.ok('rules: Receive again allows PDR_FIELDS plus priorVoids only',same(list(/resource\.data\.status == 'void'\s*&& request\.resource\.data\.keys\(\)\.hasOnly\(\[([^\]]*)\]\)/),ctx.o.F.concat(['priorVoids'])));
   s.ok('rules: the event key list equals PDR_EVENT_FIELDS (hasOnly and hasAll)',(m=>!!m&&m.length===2&&m.every(x=>same(x.split(',').map(y=>y.trim().replace(/'/g,'')),ctx.o.E)))((blk.match(/(?:hasOnly|hasAll)\(\['(type'[^\]]*)\]\)/g)||[]).map(x=>/\['([^\]]*)\]/.exec(x)[1]).map(x=>"'"+x)));
   s.ok('rules: the event types equal PDR_EVENT_TYPES',(m=>!!m&&same(m[1].split(',').map(x=>x.trim().replace(/'/g,'')),ctx.o.T))(/data\.type in \[([^\]]*)\]/.exec(blk)));
-  s.ok('rules: only people in isProjectDenim() (or Umair, bound to a denim courier receipt by wrtDenimViaCourier) write (create, update, event create); everybody signed in reads',(blk.match(/allow create: if \(isProjectDenim\(\) \|\| wrtDenimViaCourier\(trackingNumber\)\)/g)||[]).length===2&&/allow update: if \(isProjectDenim\(\) \|\| wrtDenimViaCourier\(trackingNumber\)\)/.test(blk)&&(blk.match(/allow read: if isQaRead\(\) \|\| signedIn\(\);/g)||[]).length===2);
+  s.ok('rules: only people in isProjectDenim() (or Umair, bound to a denim courier receipt by wrtDenimViaCourier) write (create, update, event create); everybody signed in reads (the Babar login too; accounts and restock do not)',(blk.match(/allow create: if \(isProjectDenim\(\) \|\| wrtDenimViaCourier\(trackingNumber\)\)/g)||[]).length===2&&/allow update: if \(isProjectDenim\(\) \|\| wrtDenimViaCourier\(trackingNumber\)\)/.test(blk)&&(blk.match(/allow read: if isQaRead\(\) \|\| signedIn\(\) \|\| isDenimPartner\(\);/g)||[]).length===2);
   s.ok('rules: no delete anywhere, events are never updated',/allow delete: if false;/.test(blk)&&/allow update, delete: if false;/.test(blk)&&!/allow (write|delete): if (isProjectDenim|true)/.test(blk));
   s.ok('rules: every stored "who" is bound to the caller (receivedBy, voidedBy, event by)',/phBy\(d\.receivedBy\)/.test(blk)&&/phBy\(request\.resource\.data\.voidedBy\)/.test(blk)&&/phBy\(request\.resource\.data\.by\)/.test(blk));
   s.ok('rules: a void is received -> void with rev + 1 and a reason; Receive again only over a void with priorVoids + 1',/resource\.data\.status == 'received' && request\.resource\.data\.status == 'void'/.test(blk)&&(blk.match(/rev == resource\.data\.rev \+ 1/g)||[]).length===2&&/priorVoids\.size\(\) == resource\.data\.get\('priorVoids', \[\]\)\.size\(\) \+ 1/.test(blk)&&/phReasonOk\(request\.resource\.data\.voidReason\)/.test(blk));
@@ -322,7 +322,7 @@ module.exports=async function(){
   const css=read('css/main.css'),cssBlk=css.slice(css.indexOf('/* project-denim START'),css.indexOf('/* project-denim END */'));
   s.ok('css: the Stage 3 rules are inside the project-denim block, tokens only, .pd- / .pdv2- selectors only',/\.pd-scan-in/.test(cssBlk)&&/\.pd-rcv-yes/.test(cssBlk)&&!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(cssBlk)&&cssBlk.split('\n').filter(l=>/\{/.test(l)&&!/^\s*@media|^\/\*|^@keyframes pdv2-/.test(l)).every(l=>/^\s*\.pd(v2)?-/.test(l)));
   s.ok('no new script: the code lives in js/project-denim.js (already tagged and precached)',/\/js\/project-denim\.js\?v=/.test(read('index.html'))&&/'\/js\/project-denim\.js'/.test(read('sw.js')));
-  s.ok('the Returns tab follows Payments and Statement (Stage 5 put Statement third)',/\[\['overview','Overview'\],\['parcels','Parcels'\],\['payments','Payments'\],\['statement','Statement'\],\['returns','Returns'\],\['ledger','Ledger','ledger'\],\['costs','Costs','costs'\],\['stock','Stock and products'\]\]/.test(SRC));
+  s.ok('the Returns tab follows Payments and Statement (Stage 5 put Statement third)',/owner:\['overview','parcels','payments','statement','returns','ledger','costs','stock','restock'\]/.test(fs.readFileSync(path.join(ROOT,'js/pdv2-roles.js'),'utf8'))&&/returns:'Returns'/.test(SRC));
 
   // ── guard reverts: each undone once, a named assertion must fail
   const REV=[

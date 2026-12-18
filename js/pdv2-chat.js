@@ -18,10 +18,8 @@ const PDV2CH_ROLE_WORDS={owner:'Owner',accounts:'Accounts',partner:'Babar'};
 
 /* ── pure helpers ─────────────────────────────────────────────────────────── */
 function pdv2chRole(u){
-  const n=u===undefined?_pdSessionU():String(u||'');
-  if(n==='afnan'||n==='ammar')return 'owner';
-  if(n==='mustafa')return 'accounts';
-  return '';
+  const r=pdv2rlRole(u);
+  return r==='owner'?'owner':r==='babar'?'partner':r==='manager'||r==='accounts'?'accounts':'';
 }
 function pdv2chCanUse(){return pdv2chRole()!=='';}
 function pdv2chIsOwner(){return pdv2chRole()==='owner';}

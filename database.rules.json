@@ -1,7 +1,7 @@
 {
   "rules": {
     "attendance": {
-      ".read": "auth != null",
+      ".read": "auth != null && auth.token.email != 'babar@groovy.op' && auth.token.email != 'denim_accounts@groovy.op' && auth.token.email != 'denim_restock@groovy.op'",
       ".write": false
     }
   }
