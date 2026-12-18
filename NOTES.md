@@ -16,7 +16,8 @@
 - D1-D19 design docs were at /tmp/claude-0/s/603512507986/scratchpad/qcdesign2/ and qcsim/ — may be gone (scratchpad can be cleared).
 
 ## Files touched
-- js/qc-live.js (M1 live sync; verified exists).
+- js/qc-live.js (M1 live sync; verified exists; M3 adds qclWantEntries/qclStopEntries/qclEntriesOf).
+- M3: js/qc-write.js (new), firestore.rules (po_qc_entries block), js/production.js (qcRecord, _qcReworkGroups), js/ph-qc-write.js (phQcAddLot, phQcVoidLot), js/qc-dept.js (entry log card, voidEntry dialog), js/pos.js _PO_LINKS, js/prod-backup.js, firestore.indexes.json, sw.js, index.html, css/main.css, tests/qc-m3.test.js, tests/rules-emulator-qc-m3.js.
 - CLAUDE.md (Session memory rules section added, 921961b).
 - NOTES.md (this file).
 - Earlier QC work (see git log): QC writers (M0), data check (M0.5), carton PDF (M0.7), QC Department phases 0-5.
@@ -43,6 +44,9 @@
 - Existing void is lots only (phqcLotVoidOk, firestore.rules ~2960; phQcVoidLot in js/ph-qc-write.js).
 - stock_transfers/bstock_items/bstock_cartons rules are `allow write: if signedIn()` (firestore.rules:455-457); tests/qc-m2.test.js:59 pins that and must change on tightening; counters rule must stay untouched.
 - Publish order for M3: (1) additive rules, (2) code, (3) tightening later in a separate release after caches refresh.
+- M3: qcEntryCount on the PO must move +1 in the same commit as each entry (rules getAfter); a non-QC-ops saver (Arfat) writes no entry (rules would refuse) so the log can be shorter than the PO arrays; device clock >5 min off refuses the save.
+- M3: a voided disp appends NEGATIVE rows (voidOf, src) to qcDispositions; _qcReworkGroups subtracts them; do not delete them.
+- M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
 
 ## Done
 - QC Department phases 0-1: 756c65a; phase 2: 8a73790 (merge 7ebdcf9); phase 3: 8dba28e (merge 9af1fb9); phase 4: 5ee739c (merge 8235d43); phase 5: 207b9cb (merge 16a17ab).
@@ -55,9 +59,13 @@
 
 - M2 equal rights Haris/Faizan: branch qc-m2 (v437). js/qc-dept.js QCD_FULL shared by all five; js/ph-data.js _PH_QC_USERS=['faizan','haris']; firestore.rules isQcFloor() gains haris@groovy.op (ONLY rule change; stock_transfers/bstock_* are signedIn()). tests/qc-m2.test.js. Rules publish BEFORE code.
 
+- M3 first cut (branch ccr-04503767-u2ty4l, v438): po_qc_entries (receive + disp), qcEntryCount binding, voids, entry log card, listener. New js/qc-write.js; rules block po_qc_entries (additive). Tests qc-m3 (112) + rules-emulator-qc-m3 (64, real rules engine locally). See docs/claude/qc-department.md "QC M3".
+
 ## Next
-- M3: po_qc_entries + verified stamps + voids; tighten stock_transfers/bstock_* rules.
-- M3 awaiting Afnan decisions A-H:
+- M3 DECIDED (Afnan, go with recommendations): A server-bound stamp (not a second person), B own 24h + managers, D legacy gets no entries, E client at +-5 min, F receive + disp only.
+- M3 deferred: entry types transfer/box/rework/carton_out/close/start; separate LATER release tightening stock_transfers/bstock_items/bstock_cartons (+ change tests/qc-m2.test.js:59; confirm who else writes them; Arfat boxing); sat/server time; rules-emulator-qc.js has 8 stale Haris-refused failures since M2.
+- M3 owner action: republish firestore.rules (additive) BEFORE the code goes live; deploy firestore.indexes.json (poId+at). Not verifiable from the repo.
+- (old list, kept) M3 awaiting Afnan decisions A-H:
   - A: meaning of "verified stamp" (server-bound stamp vs second-person sign-off).
   - B: void window (own 24h + managers vs managers only).
   - C: tightening scope/timing (Arfat boxing removed).
