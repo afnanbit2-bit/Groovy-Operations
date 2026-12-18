@@ -163,3 +163,12 @@ is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file,
 
 - Holidays screen (all roles read; owners edit). The list is `hrm_policies/main.holidays` (`[{date, name}]`, the main app's own field), so the leave and attendance maths already use it. "Suggest holidays for {year}" uses `date-holidays` 4.0.1 (Pakistan), loaded on demand; Eid, Ashura and Mawlid are flagged and HR confirms or shifts them by a day before the save is allowed. Licences: `THIRD_PARTY.md`.
 - One more build-time switch, OFF in a real build: `VITE_HOLIDAYS_WRITE=live` (Save holidays: policy patch, policy log, notification; owners Afnan and Ammar). Reads are always on. A worker's read is refused by today's rules (`hrm_policies` is owner/manager read), so a real worker session shows the "needs rules" state. `?devholidays=1` (localhost simulation) seeds a saved 2026 list. See DECISIONS.md "Phase 4".
+
+## Phase 6 notes
+
+- Screens: Employees, Exits, Loans, Piece Rates, Policy Engine, Change Log, the approver side of Advances, and the Exit clearance tab in Onboarding. Owners and managers only; a worker is sent Home and keeps their own Advances.
+- Five more build-time switches, all OFF in a real build: `VITE_EMPLOYEES_WRITE`, `VITE_EXITS_WRITE`, `VITE_ADVANCES_WRITE`, `VITE_LOANS_WRITE`, `VITE_POLICY_WRITE` (also piece rates and the gratuity table). Set each to `live` in Netlify to turn it on.
+- `src/logic/{ppol,exits,loans,pieceRates,employees,policy}.ts` are ports of the main app's own `js/` logic, with parity tests that run the original in a vm. Straight ports carry `// @ts-nocheck` so they stay comparable; do not tidy them without re-running those tests.
+- `DataAdapter.transact` is new (Firestore `runTransaction`), used for advance approval, exit moves and loan approval.
+- `?devp6=1` (localhost simulation only) adds an archived person, a duplicate username, a piece cutter, a closed exit and `user_accounts`.
+- `user_accounts` has no rule yet: see `rules/user_accounts.rules.txt` (proposed, not published). Details: DECISIONS.md section R to U.

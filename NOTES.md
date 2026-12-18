@@ -161,3 +161,19 @@
 - Vitest 2,718 (31 files), typecheck, build, emulator 250/0, Playwright owner/manager/worker 1280/360 dark/light 0 errors, repo checks.
 ### Next
 - Ammar: PROJECT_SUMMARY.md Phase 5 "What Ammar runs". Then Phase 6 (Employees, Exits, Convert to employee).
+
+## Phase 6 (HRM portal Employees, Exits, Advances, Loans, Piece rates, Policy; branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Port the old HRM screens with the logic intact: Employees, Exits (behind exitActive), Advances approvals, Loans, Piece rates, Policy Engine, Change Log. Writes behind five switches, all OFF.
+### Decisions
+- New DataAdapter.transact and ScopedStore.transactStaff (staffTx doctypes only). Logic ported as pure TS with vm parity tests. Pay rules (bands, loan table, deduction order, discount) read only. Full list: DECISIONS.md P6-1..P6-17.
+- New collection needing rules: user_accounts (proposed `hrm-portal/rules/user_accounts.rules.txt`, not published).
+### Files touched
+- `hrm-portal/src/{logic/{ppol,exits,loans,pieceRates,employees,policy,advances},stores/{p6,employees,advances,loans,exits,policy,pieceRates},views/{Employees,Exits,Loans,PieceRates,Policy,PolicyLog,Advances,Onboarding},components/AdvancesStaff.vue,data/{types,firestoreAdapter,fakeAdapter,gate,registry,scope,devFixtures,provider},config/flags,nav,router}.ts|vue`, `hrm-portal/tests/*` (7 new files), `hrm-portal/rules/user_accounts.rules.txt`, `tests/rules-emulator-hrm-portal.js`, DECISIONS.md, PROJECT_SUMMARY.md, README.
+- Not touched: `firestore.rules`, `sw.js`, `js/*`, `attendance-sync/`.
+### Gotchas
+- hrm.js has no module.exports (tests cut functions out and run in a vm). A transaction read carries `id`; strip it before a set. user_accounts has no rule today. Policy toggles are the strings 'true'/'false'.
+### Done
+- Vitest 2,799 (37 files), typecheck, build, emulator 258/0, Playwright 96 loads 0 errors, repo checks.
+### Next
+- Ammar: PROJECT_SUMMARY.md Phase 6 "What Ammar runs". Then Phase 7 (payroll calculation, exit settlement, pay rules editing).

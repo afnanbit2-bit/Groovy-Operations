@@ -279,3 +279,72 @@ None of these rules are in `firestore.rules`. Until they are published in the Co
 - Rules emulator caught two loose date checks (size only); tightened to a `matches` pattern. A missing-key test needs the key deleted, since Firestore refuses `undefined`.
 - The mock seed data breaks its own start/close rule (P5-6).
 - A fixture opening must pass `openingComplete`, so dev data is built through the same builders as real saves.
+
+
+---
+
+# Phase 6: Employees, Exits, Advances, Loans, Piece rates, Policy Engine
+
+## R. Write paths added in Phase 6 (FakeAdapter only in tests; nothing was written to production)
+
+| Action | Collection and document | Switch | Rule that covers it today (`firestore.rules`) |
+|---|---|---|---|
+| Add or edit an employee (form fields, grade fields only after a confirm press) | `employees/{id}` | `VITE_EMPLOYEES_WRITE` | isOM create/update; `pieceOwnerKeys` owner only; `empSelfKeys` blocks a manager on their own record |
+| Allow fingerprint sign-in (owner only) | `user_accounts/{uid}`.`fingerprintAllowed`, ONE field | `VITE_EMPLOYEES_WRITE` | NONE today. Proposed: `hrm-portal/rules/user_accounts.rules.txt` (emulator tested, not published) |
+| Start an exit | `employee_exits/{employeeId}` (one set) | `VITE_EXITS_WRITE` | afnan, ammar, mustafa only (`isHrmExcuser`, `hexitCreateOk`) |
+| Edit, move, tick, close an exit | `employee_exits/{id}` in ONE transaction (re-read, refuse if `rev` or status moved); close also updates `employees/{id}` (inactive, exitDate) in the SAME transaction | `VITE_EXITS_WRITE` | same; `hexitMoveOk` is the same table as `HEXIT_NEXT` |
+| Approve an advance | `advance_requests/{id}` and `employees/{id}`.`advanceBalance` in ONE transaction (refused if not pending) | `VITE_ADVANCES_WRITE` | isOM |
+| Reject, mark paid | `advance_requests/{id}` | `VITE_ADVANCES_WRITE` | isOM |
+| Clear active advances (owners) | `employees/{id}` in transactions of 500 | `VITE_ADVANCES_WRITE` | isOM |
+| New advance (owner entry is auto approved in ONE transaction) | `advance_requests/{auto}` (+ employee balance) | `VITE_ADVANCES_WRITE` | isOM |
+| Start a loan (Mustafa asks, owner records) | `loans/{auto}` | `VITE_LOANS_WRITE` | `lnCreateOk` |
+| Approve, reject, remove a loan (owner) | `loans/{id}` (+ employee loan fields, one transaction) | `VITE_LOANS_WRITE` | `lnOwnerUpdateOk`, delete owner |
+| Pause, resume a loan (Mustafa or owner) | `loans/{id}` (+ employee) | `VITE_LOANS_WRITE` | `lnMustafaUpdateOk` |
+| Save one policy setting | `hrm_policies/main` single-key patch, then `policy_change_log`, `hrm_notifications`, `activity` | `VITE_POLICY_WRITE` | owner update; log owner only |
+| Add or void a piece rate (owner) | `pay_rates/{auto}` create; void is the only update | `VITE_POLICY_WRITE` | owner create (`prateCreateOk`), `prateVoidOk`; delete never |
+| Activity row after each write | `activity/{auto}` (best effort, after the write) | with the write | signedIn create |
+
+All five switches are OFF in a real build and always ON in the localhost `?devrole=` simulation. The gate refuses a staff write to each new collection while its switch is off (`data/gate.ts`, `staffWrite`/`also`). A worker never writes any of them.
+
+## S. Gotchas found (Phase 6)
+
+- `js/hrm.js` has no `module.exports`: the parity tests cut named functions out of its text and run them in a `vm`. Advances and loan pause/resume have no loadable original, so they are tested field by field (`tests/phase6.test.ts`), not by vm parity.
+- `payroll-policy.js` consts are not context properties in a vm (read with `runInNewContext('NAME', ctx)`); `loans-policy.js` needs `window:{}` and `payroll-policy.js` loaded first.
+- A document read inside a transaction carries the adapter's own `id`; spreading it back into a `set` is refused by the registry ("field id is not registered"). Found by the first exit-move test, fixed in `stores/exits.ts`.
+- `user_accounts` has NO rule in `firestore.rules` (nothing in the main app reads it), so the Login column and the fingerprint switch cannot work in a real build until Ammar publishes the proposal. Without it the Login column shows "unknown".
+- The Phase 1 "Sign-in devices" test expects `user_accounts` to be unreadable by default, so the dev fixtures seed it only with `?devp6=1`.
+- `window.policySave` takes a toggle as the STRING `'true'` (not a boolean); the portal passes the same strings.
+- The original policy labels contain a long dash ("Pay Day — Monthly"). The portal shows them with the dash replaced; the stored definitions are unchanged so parity holds.
+- The main-app loan approval compares the figures the request stored with today's figures and refuses on a difference (for example a grade that moved P3 to P4). Ported as is: "reject and ask again".
+
+## T. Decisions (Phase 6)
+
+| # | Decision | Why / safer reading | Rollback |
+|---|---|---|---|
+| P6-1 | A new `transact` on `DataAdapter` (Firestore `runTransaction`; FakeAdapter re-runs when a read doc changed) and `ScopedStore.transactStaff`, limited to doctypes marked `staffTx` and to registered fields. | The main app approves an advance, closes an exit and approves a loan inside `runTransaction`. A plain read-then-write would lose that guarantee. | Remove the method and the stores fall back to refusing. |
+| P6-2 | Business logic is ported as pure TS and checked against the original `js/` in a vm: `ppol.ts` (payroll-policy.js, 28 tests), `exits.ts` (hrm-exit.js), `loans.ts` (loans-policy.js; more than 1000 judge combinations), `pieceRates.ts` (piece-rates.js), `employees.ts` and `policy.ts` (hrm.js pure parts). Straight ports use `// @ts-nocheck` so they stay byte-for-byte comparable. | Parity is the safest proof of "logic intact". | n/a |
+| P6-3 | Workers never reach Employees, Exits, Loans, Piece Rates, Policy or Change Log: nav has no `worker` flag, so the router sends them Home. The worker keeps Advances and sees only their own (Phase 2 screen). | Brief. | n/a |
+| P6-4 | Employees: NOT built: delete, duplicate cleanup, rebuilding the staff directory, Add Increment (Increments tab is read only), registered devices list. Archived (inactive) people are shown under a status filter, never deleted. Duplicate usernames are shown in a banner only. The staff directory mirror is not written by the portal, so a person added or renamed here does not reach the directory until the main app rebuilds it (GAP, tell Ammar). | "Logic intact, parity with old screens" is met for list, form, detail; the destructive and rebuild tools stay in GRVY Ops. | Phase 7. |
+| P6-5 | "Allow fingerprint sign-in" is owner only (Afnan, Ammar), default OFF, with the help text "Only on this person's own phone or laptop. Not on shared PCs." It writes the single field `user_accounts.fingerprintAllowed` and an activity row. Nothing else on `user_accounts` is ever written. | Brief. A manager sees the state, not the switch. | Delete the switch. |
+| P6-6 | Policy Engine edits the POLICY_DEFS cards and the gratuity table only. Grade bands, loan table and rules, deduction order, staff discount ladder and the re-grade apply (one 400-row transaction) are shown READ ONLY with a pointer to GRVY Ops. | Those saves also write a discount mirror (`hrm_discounts`) in one batch and the re-grade touches every employee; getting that wrong moves pay. Needs its own review. | Phase 7. |
+| P6-7 | Each policy save is ONE key as a single-key patch plus `lastUpdatedBy`/`lastUpdatedAt`, then the change log, a notice to everyone and an activity row. A reason is required. Owners only (rules say the same). The mock's "Request a change" for a manager is NOT built (it needs a collection). | PR #105: never write the whole document. | n/a |
+| P6-8 | Exits: tabs In progress, Closed, Void, Start an exit, Settlement policy. Behind the Policy switch `exitActive`: when off, nothing can be started or changed and a banner says so. Only afnan, ammar and mustafa change an exit (Arfat is refused by the rules and by the app). Every check is the main app's own builder. | Parity. | n/a |
+| P6-9 | Exit settlement prepare/approve, the printed statement and the payroll guard are NOT built (Phase 7). An approved settlement is shown read only and Close needs it, as in the main app. | Settlement is payroll maths. | Phase 7. |
+| P6-10 | The gratuity table is edited under Exits, Settlement policy, by an owner, through the policy write path (log, notice, activity). | One save path for `hrm_policies`. | n/a |
+| P6-11 | "Exit clearance" in Onboarding is the mock's static template plus a local example leaver; the ticks are never saved. Real checklists are on Exits. | Mock. | n/a |
+| P6-12 | Advances: approve, reject, mark paid, clear, new request with the same semantics as `js/hrm.js`. The new-request auto approve for owners is ONE transaction (the original used two plain writes). | Safer: the request and the balance can never disagree. | n/a |
+| P6-13 | Loans: P1-P5 table, 30 day cool-off, discount ladder, eligibility and the calculated plan are ported. Rules are STRICTER than the old code: only owners approve, reject, remove; Mustafa asks and pauses/resumes. The old code let any loan manager do more. | The rules win where they differ (see section U). | n/a |
+| P6-14 | "Payroll cycles" in the scope is read as the per-person pay cycle and pay type on the employee form, plus the pay-day policy cards. No cycle is calculated or run (Phase 7). | Payroll calculation is Phase 7. | n/a |
+| P6-15 | Piece rates: owners and Mustafa read; only owners add or void (write switch is `VITE_POLICY_WRITE`; there is no separate piece switch). A rate is never edited. The cutting master name and reference income stay on the employee form (owner only keys). | Rules: `pay_rates` read owner/Mustafa, void is the only update. | n/a |
+| P6-16 | Activity rows are now written best effort after each Phase 6 write (and the gap in Phases 3 and 4 is not retro fitted). | The main app logs these. | n/a |
+| P6-17 | The Policy screen groups the 38 cards under five headings (Attendance and shifts, Overtime, Leave, Exit, Pay days) instead of one long list. | The mock shows grouped cards; headings are plain labels. | n/a |
+
+## U. Where the decided rule and the CODE differ (Phase 6; none of these is "fixed")
+
+- Loans: the rules let only an owner approve, reject or remove, and Mustafa only create (pending) and pause/resume. The old `js/hrm.js` let anyone who can manage loans do more. The portal follows the rules.
+- `employee_exits`: writes are by e-mail afnan, ammar, mustafa. Arfat (role manager) is refused even though he reads.
+- `empSelfKeys`: a manager cannot edit their OWN pay record; the portal does not hide this, the save is refused with the rules message.
+- `pieceOwnerKeys` (cutting master name, reference income) are owner only; the portal sends them only for an owner.
+- `advance_requests` rules allow any owner or manager to write; "owner only" for clear and auto approve is the app layer, enforced in the store and tested.
+- `user_accounts`: no rule today (proposed in `hrm-portal/rules/user_accounts.rules.txt`).
+- Not run against the real rules: the exit and loan documents the TypeScript builders produce (the emulator test uses hand built shapes for advances, policy, pay rates; exits and loans only for who may write). Hypothesis, unverified: they pass `hexitCreateOk` and `lnCreateOk` because the builders are parity ports.

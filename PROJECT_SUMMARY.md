@@ -360,3 +360,37 @@ Branch `claude/project-thread-jz73bd`, draft PR #118 (same PR as Phases 0 to 3; 
 - Nothing ran against live Firestore; the rules are proven on the emulator only and are not published.
 - Visual match reviewed from screenshots against the mock, not pixel-measured.
 - Mock's start/closing rule is ambiguous (P5-6).
+
+
+---
+
+# Phase 6 summary (Employees, Exits, Advances, Loans, Piece rates, Policy Engine)
+
+## What is wired
+- Seven screens (owner and manager only; workers are sent Home, except Advances where a worker sees only their own): Employees (list, Login column, detail, add and edit form, owner only fingerprint switch), Exits (five tabs, behind the `exitActive` policy switch), Advances (approve, reject, mark paid, clear, new), Loans (tiles, tabs, new loan with the calculated plan, grade limits), Piece Rates (rate card, add, void), Policy Engine (typed cards in five groups, pay rules read only, recent changes), Change Log. Onboarding gains the "Exit clearance" tab (mock template).
+- Pure logic ported from the main app and parity tested in a vm: payroll policy, loans policy, exits, piece rates, employee form checks, policy definitions.
+- Runs today on the localhost simulation (`?devrole=owner|manager|worker&devp6=1`; `devp6` adds an archived person, a duplicate username, a closed exit and `user_accounts`).
+
+## Built but behind a flag (OFF in a real build)
+- Five switches: `VITE_EMPLOYEES_WRITE`, `VITE_EXITS_WRITE`, `VITE_ADVANCES_WRITE`, `VITE_LOANS_WRITE`, `VITE_POLICY_WRITE` (also covers piece rates and the gratuity table). Reads are always on. One NEW collection needs rules: `user_accounts` (proposed in `hrm-portal/rules/user_accounts.rules.txt`, emulator tested, NOT published). Everything else uses the rules already in `firestore.rules`.
+
+## Not built (by design)
+- Employee delete, duplicate cleanup, staff directory rebuild, Add Increment, exit settlement prepare/approve and statement, payroll guard, grade bands / loan table / deduction order / discount ladder editing and the re-grade apply, "Request a change" for managers (DECISIONS.md P6-4, P6-6, P6-7, P6-9).
+
+## Tests (Node 20.20.2)
+- Vitest 37 files, 2,799 tests passed (2,718 before Phase 6 plus 81 new); `vue-tsc` clean; build OK.
+- Rules emulator `tests/rules-emulator-hrm-portal.js`: 258 passed, 0 failed (250 before plus 8 new: user_accounts x4, real rules x4).
+- Playwright: 8 screens x owner/manager/worker x 1280/360 x light/dark = 96 page loads, 0 console errors or warnings, no horizontal overflow, theme applied, workers sent Home from the seven staff screens.
+- `node tests/run.js` hrm-portal-wiring (44), invariants (806), netlify-node20 (52) pass.
+- `sw.js`, `firestore.rules`, `js/`, `attendance-sync/` untouched.
+
+## What Ammar runs, in order (nothing below was run by me)
+1. Review DECISIONS.md P6-4 (staff directory not rebuilt), P6-6 (pay rules read only), P6-13 (loan rules stricter than old code), and the open question in `user_accounts.rules.txt` (Mustafa reads the Login column).
+2. Splice `hrm-portal/rules/user_accounts.rules.txt` into `firestore.rules` inside `match /databases/{database}/documents` and publish from the repo file. Not done by me.
+3. Turn writing on one switch at a time in Netlify (start with `VITE_POLICY_WRITE=live`, then Advances, then Employees, then Loans, then Exits), trigger a deploy after each.
+4. Sign in as Afnan. Change one policy setting and read the log. Approve one test advance. Switch fingerprint on for one person and check the Login column.
+
+## Risks and unverified
+- Nothing ran against live Firestore. The exit and loan documents built by the TypeScript ports were not run through the real rules (hypothesis, unverified).
+- Without the `user_accounts` rule the Login column shows "unknown" and the switch is refused.
+- Visual match was reviewed from screenshots, not pixel measured.
