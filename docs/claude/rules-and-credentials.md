@@ -788,3 +788,18 @@ self-read needs the auth email denormalised onto each payslip doc first
 (no `employeeId` → `session.email` link exists yet to check against).
 Employee-record writes and payroll processing are already owner/manager
 gated; this is the one remaining read-scope hole.
+
+## Size limit and budget of `firestore.rules` (18 Dec 2026)
+
+- The Firebase Console refuses to save a ruleset over **262,144 bytes**. This is the owner's finding; it is not confirmed by Firebase.
+- The repo file was 269,482 bytes (about 40 % comments), so it could not be published as it stood. Its **comments only** were trimmed
+  (long design narratives collapsed to short summaries that keep the WHY and the publish-order / security warnings, restated-code comments
+  dropped, pointers to `docs/claude/*.md` added): now **229,695 bytes, 3,325 lines, md5 `d5b200b9077ef7f8c595d7d5b14cf92b`**.
+- Proof that only comments changed: the comment-stripped text (strip script: remove `//` and `/* */` outside string literals, trim, drop blank lines)
+  is byte-identical before and after, and a token-level compare shows 0 differences. The file compiles in the Firestore emulator and
+  `tests/rules-emulator-qc-m3.js` passes (64/0).
+- **Budget: 245,000 bytes.** `tests/rules-size.test.js` (`node tests/run.js rules-size`) fails above it. Over budget: trim comments (or point at a doc)
+  before adding code; do not publish a stripped copy by hand any more. The repo file is now the thing to publish.
+- Some tests anchor on comment text (the `// END <block>` markers that bound blocks, the printed transition tables, `// Append-only comments`, the
+  `// The append-only audit trail` lines). Keep them when trimming. `tests/ph-mod-classic.test.js` pins the md5 of this file: add the new md5 to its allow-list.
+- Publishing the repo file as it stands DROPS the 17 lines the live ruleset has from Ammar's session that are not in the repo (see NOTES.md) until they are merged.

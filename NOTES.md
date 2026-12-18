@@ -47,7 +47,8 @@
 - M3: qcEntryCount on the PO must move +1 in the same commit as each entry (rules getAfter); a non-QC-ops saver (Arfat) writes no entry (rules would refuse) so the log can be shorter than the PO arrays; device clock >5 min off refuses the save.
 - M3: a voided disp appends NEGATIVE rows (voidOf, src) to qcDispositions; _qcReworkGroups subtracts them; do not delete them.
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
-- Firestore rules source limit is 262,144 bytes (owner's finding; not confirmed by Firebase). Repo firestore.rules (269,482 B, 40% comments) is over it, so the Console needs a comment-stripped copy; live rules appear to be stripped. Stripped copy tested: 142,239 B, token-identical, compiles in emulator, QC M3 emulator test 64/0 (scratch, not in repo). Any growth of rules needs a size budget check.
+- Firestore rules source limit is 262,144 bytes (owner's finding; not confirmed by Firebase). The 'publish a stripped copy' workaround is OBSOLETE: comments in firestore.rules were trimmed (comments only) from 269,482 B to 229,695 B (3,325 lines, md5 d5b200b9077ef7f8c595d7d5b14cf92b); the repo file is publishable as is. Size budget 245,000 B, guarded by tests/rules-size.test.js. Trimmed text keeps anchors tests read (// END <block>, transition tables, // Append-only comments).
+- The LIVE ruleset has 17 lines from Ammar's session that are NOT in the repo (employee/payslip own-record read rules empReadOwn / psReadOwn, psExtOk payslip-create gate, user_accounts and signup_requests blocks). Publishing the repo file would DROP them until they are merged. Do not add them to firestore.rules until Ammar's side is merged.
 
 ## Done
 - QC Department phases 0-1: 756c65a; phase 2: 8a73790 (merge 7ebdcf9); phase 3: 8dba28e (merge 9af1fb9); phase 4: 5ee739c (merge 8235d43); phase 5: 207b9cb (merge 16a17ab).
@@ -61,6 +62,8 @@
 - M2 equal rights Haris/Faizan: branch qc-m2 (v437). js/qc-dept.js QCD_FULL shared by all five; js/ph-data.js _PH_QC_USERS=['faizan','haris']; firestore.rules isQcFloor() gains haris@groovy.op (ONLY rule change; stock_transfers/bstock_* are signedIn()). tests/qc-m2.test.js. Rules publish BEFORE code.
 
 - M3 first cut (branch ccr-04503767-u2ty4l, v438): po_qc_entries (receive + disp), qcEntryCount binding, voids, entry log card, listener. New js/qc-write.js; rules block po_qc_entries (additive). Tests qc-m3 (112) + rules-emulator-qc-m3 (64, real rules engine locally). See docs/claude/qc-department.md "QC M3".
+
+- Rules comment trim + size guard (18 Dec 2026): firestore.rules 269,482 -> 229,695 B, comments only (stripped text byte-identical, token compare 0 diffs, emulator qc-m3 64/0); tests/rules-size.test.js; tests/ph-mod-classic.test.js md5 allow-list gained 2e04fe59... (its convention).
 
 ## Next
 - M3 DECIDED (Afnan, go with recommendations): A server-bound stamp (not a second person), B own 24h + managers, D legacy gets no entries, E client at +-5 min, F receive + disp only.
@@ -78,4 +81,4 @@
 - M4: Rework tab + partial work UI + carton tools.
 - M5: reports, bells, Excel.
 - M6: health checks, cleanup.
-- Size guard: add a repo size-guard test or strip/generator script only if the owner wants it (open decision).
+- Size guard: done (tests/rules-size.test.js, budget 245,000 B).
