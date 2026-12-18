@@ -1,0 +1,205 @@
+// Advances, the owner/manager side (Phase 6): approve, reject, mark paid, clear active advances, new request. Mirrors js/hrm.js 4431-4760 step for step; every write runs only with
+// VITE_ADVANCES_WRITE=live (default OFF; the gate refuses it too). The worker's own request/list is stores/requests.ts (Phase 2, `selfService`).
+//   approve   ONE transaction: re-read the request (must still be pending) and the employee, update the request, add the amount to the balance it just read
+//   reject    update the request (single patch)
+//   paid      update the request (status paid, paidOn today, paidBy)
+//   clear     owners only, reason + typing CLEAR, in chunks of 500, each chunk ONE transaction of updates; stops at the first refused chunk
+//   new       owners are auto-approved and the balance moves in the same transaction; a manager's request is pending and the owners and Mustafa are told
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { useStore } from '@/data/provider'
+import { isDenied } from '@/data/types'
+import { autoId } from '@/data/scope'
+import { todayKarachi } from '@/logic/leave'
+import * as A from '@/logic/advances'
+import { fail, ok, refused, useActor, logActivity, notify, money } from './p6'
+import { useEmployeesStore } from './employees'
+import type { Done } from './leave'
+
+export const useAdvancesStore = defineStore('advances', () => {
+  const store = useStore()
+  const who = useActor()
+  const emps = useEmployeesStore()
+  const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
+  const rows = ref<A.AdvRow[]>([])
+  const busy = ref(false)
+  const writeOn = computed(() => who.on('advancesWrite'))
+  const canApprove = computed(() => who.isStaff.value && A.canApproveAdvance(who.u.value))
+  const canClear = computed(() => who.isStaff.value && A.canAutoApprove(who.u.value))
+  const today = computed(() => todayKarachi())
+
+  async function load(force = false) {
+    if (!force && status.value === 'ready') return
+    status.value = 'loading'
+    try {
+      await emps.load(force)
+      rows.value = (await store.value.listRaw<A.AdvRow>('Advance Request', {}, { fresh: true })).sort((a, b) => (b.requestedAt || 0) - (a.requestedAt || 0))
+      status.value = emps.status === 'ready' ? 'ready' : emps.status === 'denied' ? 'denied' : 'error'
+    } catch (e) {
+      status.value = isDenied(e) ? 'denied' : 'error'
+    }
+  }
+  const pending = computed(() => rows.value.filter((a) => a.status === 'pending'))
+  const activeTotal = computed(() => A.activeAdvancesTotal(emps.rows))
+  const activeRows = computed(() => A.advanceRows(emps.rows))
+  const approvedThisMonth = computed(() => rows.value.filter((a) => a.status === 'approved' && A.advanceMonthBucket(a.approvedAt) === today.value.slice(0, 7)).length)
+  const clearedYtd = computed(() =>
+    rows.value.filter((a) => a.status === 'paid' && A.advanceMonthBucket(a.paidOn ? new Date(a.paidOn).getTime() : a.approvedAt).startsWith(today.value.slice(0, 4))).reduce((s, a) => s + (a.amount || 0), 0),
+  )
+  const guard = (needs: boolean, owners = false): Done | null => {
+    if (!who.isStaff.value || (owners ? !canClear.value : !canApprove.value)) return fail(owners ? 'Owners only.' : 'Not allowed: advance approvals are for the owners and Mustafa.')
+    if (!writeOn.value) return fail('This needs the switch turned on first (VITE_ADVANCES_WRITE). Nothing was changed. Use GRVY Ops, HRM, Advances, for now.')
+    void needs
+    return null
+  }
+  function patchLocal(id: string, p: Partial<A.AdvRow>) {
+    rows.value = rows.value.map((a) => (a._id === id ? { ...a, ...p } : a))
+  }
+
+  async function approve(id: string, via: string): Promise<Done> {
+    const g = guard(true)
+    if (g) return g
+    const a = rows.value.find((x) => x._id === id)
+    if (!a || a.status !== 'pending') return fail('That request is not pending.')
+    if (!via.trim()) return fail('Write how it is paid (cash, bank or easypaisa).')
+    busy.value = true
+    try {
+      const update = A.approvePatch(via, who.actor.value, Date.now())
+      const res = await store.value.transactStaff(async (tx) => {
+        const r = await tx.get('Advance Request', id)
+        if (!r) throw new Error('This advance request no longer exists. Reload the page.')
+        if (r.status !== 'pending') throw new Error(`This request was already ${r.status || 'handled'}${r.approvedBy ? ' by ' + r.approvedBy : ''}. Nothing was changed. Reload the page.`)
+        let newBal: number | null = null
+        if (a.employeeId) {
+          const e = await tx.get('Employee Record', a.employeeId)
+          if (!e) throw new Error('The employee record for this request no longer exists. Nothing was changed.')
+          newBal = A.approveBalance(e.advanceBalance, r.amount)
+          tx.update('Advance Request', id, update)
+          tx.update('Employee Record', a.employeeId, { advanceBalance: newBal, updatedAt: Date.now() })
+        } else tx.update('Advance Request', id, update)
+        return { newBal }
+      })
+      patchLocal(id, update)
+      if (res.newBal != null) emps.rows = emps.rows.map((e) => (e._id === a.employeeId ? { ...e, advanceBalance: res.newBal as number } : e))
+      const emp = emps.byId(a.employeeId)
+      await notify({ type: 'advance_approved', title: 'Advance approved', message: `${money(a.amount)} approved. Will be deducted from your next payroll.`, forUser: emp?.username, relatedTo: id })
+      await logActivity('Advance approved', `${a.employeeName} · ${money(a.amount)} via ${via}`, who.actor.value, who.session.title.value)
+      return ok('Advance approved.')
+    } catch (e) {
+      return refused(e, 'Approve failed')
+    } finally {
+      busy.value = false
+    }
+  }
+  async function reject(id: string, reason: string): Promise<Done> {
+    const g = guard(true)
+    if (g) return g
+    const a = rows.value.find((x) => x._id === id)
+    if (!a || a.status !== 'pending') return fail('That request is not pending.')
+    if (!reason.trim()) return fail('A reason is required.')
+    busy.value = true
+    try {
+      const update = A.rejectPatch(reason, who.actor.value, Date.now())
+      await store.value.updateStaff('Advance Request', id, update)
+      patchLocal(id, update)
+      const emp = emps.byId(a.employeeId)
+      await notify({ type: 'advance_rejected', title: 'Advance rejected', message: `Your advance request for ${money(a.amount)} was rejected. Reason: ${reason.trim()}`, forUser: emp?.username, relatedTo: id, priority: 'high' })
+      await logActivity('Advance rejected', `${a.employeeName} · ${money(a.amount)} · ${reason.trim()}`, who.actor.value, who.session.title.value)
+      return ok('Advance rejected.')
+    } catch (e) {
+      return refused(e, 'Reject failed')
+    } finally {
+      busy.value = false
+    }
+  }
+  async function markPaid(id: string): Promise<Done> {
+    const g = guard(true)
+    if (g) return g
+    const a = rows.value.find((x) => x._id === id)
+    if (!a || a.status !== 'approved') return fail('Only an approved advance can be marked paid.')
+    busy.value = true
+    try {
+      const update = A.paidPatch(today.value, who.actor.value)
+      await store.value.updateStaff('Advance Request', id, update)
+      patchLocal(id, update)
+      await logActivity('Advance paid', `${a.employeeName} · ${money(a.amount)}`, who.actor.value, who.session.title.value)
+      return ok('Marked paid.')
+    } catch (e) {
+      return refused(e, 'Mark paid failed')
+    } finally {
+      busy.value = false
+    }
+  }
+  /** `shown` = {n,total} the dialog showed when it opened: the figure the owner agreed to must be the figure cleared. */
+  async function clearActive(reasonRaw: string, word: string, shown: { n: number; total: number }): Promise<Done> {
+    const g = guard(true, true)
+    if (g) return g
+    const c = A.clearCheck(reasonRaw, word)
+    if (!c.ok) return fail(c.error)
+    const list = activeRows.value
+    if (!list.length) return fail('There are no active advances to clear.')
+    if (shown.n !== list.length || shown.total !== activeTotal.value) return fail('The advances changed since that window opened. Open it again to see the current figures.')
+    busy.value = true
+    const now = Date.now()
+    let done = 0
+    let doneTotal = 0
+    let failure: Error | null = null
+    try {
+      for (let i = 0; i < list.length; i += A.CLEAR_BATCH) {
+        const chunk = list.slice(i, i + A.CLEAR_BATCH)
+        const staged = chunk.map((e) => ({ e, ...A.clearPatch(e, who.actor.value, c.reason, now) }))
+        try {
+          await store.value.transactStaff(async (tx) => {
+            for (const s of staged) tx.update('Employee Record', s.e._id, s.patch)
+          })
+        } catch (err) {
+          failure = err as Error
+          break
+        }
+        const ids = new Set(staged.map((s) => s.e._id))
+        emps.rows = emps.rows.map((e) => (ids.has(e._id) ? { ...e, advanceBalance: 0, updatedAt: now } : e))
+        done += chunk.length
+        doneTotal += staged.reduce((s, x) => s + x.amount, 0)
+      }
+      if (done > 0) await logActivity('Advances cleared', `${done} employee record${done === 1 ? '' : 's'} · ${money(doneTotal)}${failure ? ` · PARTIAL, ${list.length - done} not cleared` : ''} · ${c.reason}`, who.actor.value, who.session.title.value)
+      if (failure) return fail(done ? `Stopped: cleared ${done} of ${list.length} records (${money(doneTotal)} of ${money(shown.total)}); a batch was refused (${failure.message}). Open it again to clear the rest.` : `Nothing was cleared: ${failure.message}`)
+      return ok(`Cleared ${done} employee record${done === 1 ? '' : 's'} · ${money(doneTotal)}.`)
+    } finally {
+      busy.value = false
+    }
+  }
+  /** advSubmitRequest. The owners' own entry is approved on the spot and the balance moves in the SAME transaction. */
+  async function create(input: A.NewAdvanceInput): Promise<Done> {
+    if (!who.isStaff.value) return fail('Owners and managers only.')
+    if (!writeOn.value) return fail('This needs the switch turned on first (VITE_ADVANCES_WRITE). Nothing was changed. Use GRVY Ops, HRM, Advances, for now.')
+    const emp = emps.byId(input.employeeId)
+    const id = autoId()
+    const b = A.buildRequest(emp, input, who.actor.value, Date.now(), id)
+    if (!b.ok) return fail(b.error)
+    busy.value = true
+    try {
+      await store.value.transactStaff(async (tx) => {
+        tx.set('Advance Request', id, b.data as unknown as Record<string, unknown>)
+        if (b.autoApprove) {
+          const e = await tx.get('Employee Record', input.employeeId)
+          if (!e) throw new Error('The employee record no longer exists.')
+          tx.update('Employee Record', input.employeeId, { advanceBalance: (Number(e.advanceBalance) || 0) + b.data.amount, updatedAt: Date.now() })
+        }
+      })
+      rows.value = [{ ...(b.data as A.AdvRow), _id: id }, ...rows.value]
+      if (b.autoApprove) emps.rows = emps.rows.map((e) => (e._id === input.employeeId ? { ...e, advanceBalance: (Number(e.advanceBalance) || 0) + b.data.amount } : e))
+      await logActivity(b.autoApprove ? 'Advance auto-approved' : 'Advance requested', `${emp?.name} · ${money(b.data.amount)}`, who.actor.value, who.session.title.value)
+      if (!b.autoApprove) {
+        const msg = { type: 'advance_request', title: `Advance request: ${emp?.name}`, message: `${who.name.value} requested ${money(b.data.amount)} for ${b.data.reason}.`, relatedTo: id, priority: 'high', actionRequired: true, actionUrl: 'hrm-advances' }
+        await notify({ ...msg, forRole: 'owner' })
+        if (who.u.value !== 'mustafa') await notify({ ...msg, forUser: 'mustafa' })
+      } else await notify({ type: 'advance_approved', title: 'Advance approved', message: `${money(b.data.amount)} approved. Will be deducted from your next payroll.`, forUser: emp?.username, relatedTo: id })
+      return ok(b.autoApprove ? 'Advance approved.' : 'Request sent to owners.')
+    } catch (e) {
+      return refused(e, 'Submit failed')
+    } finally {
+      busy.value = false
+    }
+  }
+  return { status, rows, busy, writeOn, canApprove, canClear, today, pending, activeTotal, activeRows, approvedThisMonth, clearedYtd, load, approve, reject, markPaid, clearActive, create }
+})

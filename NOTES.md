@@ -56,6 +56,163 @@
 - M5: reports, bells, Excel.
 - M6: health checks, cleanup.
 
+---
+
+# HRM portal, Phase 1 (separate programme; same branch claude/project-thread-jz73bd, PR #118)
+
+## Goal
+- Phase 1: data layer, My Profile v2, GradeBadge, My Team org chart, Sign-up Requests UI (flagged OFF).
+
+## Decisions
+- Registry shim + ScopedStore; worker never does broad reads.
+- Grade from stored employees.paygrade; gradeFor is a tested port only.
+- Sign-up API is an interface (fake + HttpSignupApi); endpoint path proposed; approval server-side only.
+- See DECISIONS.md P1-1..P1-18.
+
+## Files touched
+- hrm-portal/src/{data,logic,api,config,stores,views,components,styles}, router.ts, nav.ts, session.ts, Shell.vue, ProfileChip.vue; tests/*.
+- DECISIONS.md, PROJECT_SUMMARY.md, NOTES.md. Not touched: sw.js, js/*, firestore.rules.
+
+## Gotchas
+- js/profile.js:611 full-replace setDoc wipes banner/askMe.
+- No reportsTo, user_accounts, signup_requests or staff_requests in repo/rules; sign-up function absent.
+- Node 20 needed: npx -y -p node@20.
+
+## Done
+- All Phase 1 screens, 116 vitest tests, Playwright 44 combos, repo checks green.
+
+## Next
+- Phase 2+; additive reportsTo/empId in user_profiles; sign-up server + rules.
+
+
+## Phase 2 (HRM portal, branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Leave, attendance requests, payslips, advances, kiosk requests, announcements, Home, notifications in `hrm-portal/`. No main-app, rules or payroll edits; nothing published.
+### Decisions
+- Details: DECISIONS.md "Phase 2" (P2-1..17), write-path table F, gotchas G.
+- New collections behind flags (default OFF): `VITE_KIOSK_REQUESTS`, `VITE_ANNOUNCEMENTS`, `VITE_SELF_SERVICE`. Proposed rules in `hrm-portal/rules/*.rules.txt`, emulator test `tests/rules-emulator-hrm-portal.js` (92 pass).
+### Files touched
+- `hrm-portal/src/{data,logic,stores,views,components,styles/phase2.css}`, `nav.ts`, `router.ts`, tests `phase2.*.test.ts`, `leave.parity.test.ts`.
+### Gotchas
+- Workers cannot create leave/advance/attendance requests or read `hrm_policies` under today's rules.
+- `js/profile.js:611` full-replace setDoc (follow-up for Afnan).
+- No DOB stored: birthdays empty. HR poster identity open question.
+### Done
+- 2,413 vitest, 92 emulator, 104 Playwright combos, typecheck/build Node 20, repo checks invariants/hrm-portal-wiring/netlify-node20.
+### Next
+- Ammar: steps in PROJECT_SUMMARY.md "6b". Then Phase 3 (Attendance, Reports hub, Leave calendar).
+
+
+## Phase 3 (HRM portal, branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Attendance (Daily, Monthly), Check-ins, Attendance Requests approval, Shift Timings, Overtime, Reports hub in `hrm-portal/`. No main-app, rules, payroll, sync edits; no attendance writes; nothing published.
+### Decisions
+- Details: DECISIONS.md "Phase 3" (P3-1..15), rule-vs-code table I, write paths J, gotchas K.
+- Read-only RTDB adapter `data/attendanceSource.ts`. Maths ported from the CODE with parity tests (shifts, corrections, overtime, attendance range).
+- Three new switches, OFF in a real build: `VITE_SHIFT_SETTINGS_WRITE`, `VITE_OVERTIME_WRITE`, `VITE_CORRECTIONS_WRITE`. Gate scope `'write'` (reads allowed).
+- Main app has NO request flow: Approve = main-app correction when the switch is on, else mark-only.
+- Reports: client-side, in-house SVG, CSV export, favourites in localStorage. Payroll register (Phase 7) and Advances (Phase 6) stubbed.
+### Files touched
+- `hrm-portal/src/{data/attendanceSource,devAttendance,gate,registry,scope,devFixtures,provider,types,fakeAdapter}.ts`, `logic/{shifts,corrections,overtime,attendance,reports,charts,csv,requests}.ts`, `stores/{attendance,shifts,overtime,reports,requests}.ts`, `views/{Attendance,Checkins,ShiftTimings,Overtime,Reports,AttRequests,Home}.vue`, `components/{ReportTile,DeltaLine}.vue`, `nav.ts`, `router.ts`, `config/flags.ts`, `styles/portal.css` (orphan comment line removed), tests `phase3.*`, `reports`, `*.parity`.
+- Not touched: `firestore.rules`, `sw.js`, `js/*`, `attendance-sync/`, payroll.
+### Gotchas
+- sync.js lines 107-108 file punches under the UTC date (open bug, not fixed).
+- `portal.css:84` orphan `=====*/` swallowed the light-theme `--v-*`/`--dng-*` variables (fixed; this was the build warning).
+- Dev fixtures: `?devfloor=1` adds 15 floor people; the fake feed depends on the real clock.
+- Months with no feed data show everyone absent (main-app rule); the report warns.
+### Done
+- Vitest, typecheck, build under Node 20; Playwright on the built portal; repo checks. Numbers in PROJECT_SUMMARY.md "Phase 3".
+### Next
+- Ammar: steps in PROJECT_SUMMARY.md Phase 3 "What Ammar runs". Then Phase 4 (Holidays and calendar).
+
+
+## Phase 4 (HRM portal, branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Holidays screen in `hrm-portal/`: suggest (date-holidays), moon-day confirm/shift, owner save behind a flag, read for all. No main-app, rules, payroll, sync edits; nothing published.
+### Decisions
+- Details: DECISIONS.md "Phase 4" (P4-1..15), write path M, gotchas N.
+- Stored shape unchanged: `hrm_policies/main.holidays = [{date,name}]` (js/hrm-shifts.js). One list; leave + attendance read it already.
+- New switch `VITE_HOLIDAYS_WRITE=live` (OFF in a real build). Gate accepts either shift or holidays switch for hrm_policies/policy_change_log (`also`).
+- Owners only write (rules isOwner); managers read. Worker real read refused by rules (hrm_policies isOM): NeedsRules state; open question P4-6.
+- `date-holidays` 4.0.1 pinned, lazy chunk, `languages:['en']`. Licences in `hrm-portal/THIRD_PARTY.md` + screen footer.
+### Files touched
+- `hrm-portal/src/{logic/holidays,stores/holidays,views/Holidays,data/{gate,registry,devFixtures,provider},config/flags,router,views/Home,styles/phase2}`, `package.json`/lock, `THIRD_PARTY.md`, `README.md`, tests `holidays.{parity,logic,stores,screens}`.
+- Not touched: `firestore.rules`, `sw.js`, `js/*`, `attendance-sync/`, payroll.
+### Gotchas
+- Package gives Urdu names unless `languages:['en']`; `date` is a local string; 2027 Mawlid and Independence Day both 14 Aug (save check names the clash; HR shifts one).
+- Screen tests use the real clock for year tabs.
+### Done
+- Vitest 2,636, typecheck, build Node 20; Playwright 24 runs; repo checks invariants/hrm-portal-wiring/netlify-node20.
+### Next
+- Ammar: steps in PROJECT_SUMMARY.md Phase 4 "What Ammar runs". Decide worker read (P4-6). Then Phase 5.
+
+## Phase 5 (HRM portal Recruitment, branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Openings, Post a Job (5 steps), Candidate book, Interviews, Onboarding checklist; owner/manager only; writes behind `VITE_RECRUITMENT_WRITE`.
+### Decisions
+- New collections job_openings, job_applicants, interviews, onboarding_tasks; proposed rules in `hrm-portal/rules/recruitment.rules.txt`, not published. Full list: DECISIONS.md P5-1..P5-18.
+- Owners post; managers do candidates/interviews/onboarding; CNIC last 6 only; no uploads; `fullName` not `name`.
+### Files touched
+- `hrm-portal/src/{logic/recruitment,stores/recruitment,views/{Openings,Candidates,Interviews,Onboarding},components/{PostJob,PostJobPreview,RichText,ScheduleDialog},styles/phase5.css,data/{gate,registry,devFixtures},config/flags,nav,router,main}`, `hrm-portal/rules/recruitment.rules.txt`, `hrm-portal/tests/recruitment.*.test.ts`, `tests/rules-emulator-hrm-portal.js`.
+- Not touched: `firestore.rules`, `sw.js`, `js/*`, `attendance-sync/`.
+### Gotchas
+- `fromStored` sets name = doc id. Mock seed breaks its own start/close rule. Refs are client max+1.
+### Done
+- Vitest 2,718 (31 files), typecheck, build, emulator 250/0, Playwright owner/manager/worker 1280/360 dark/light 0 errors, repo checks.
+### Next
+- Ammar: PROJECT_SUMMARY.md Phase 5 "What Ammar runs". Then Phase 6 (Employees, Exits, Convert to employee).
+
+## Phase 6 (HRM portal Employees, Exits, Advances, Loans, Piece rates, Policy; branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Port the old HRM screens with the logic intact: Employees, Exits (behind exitActive), Advances approvals, Loans, Piece rates, Policy Engine, Change Log. Writes behind five switches, all OFF.
+### Decisions
+- New DataAdapter.transact and ScopedStore.transactStaff (staffTx doctypes only). Logic ported as pure TS with vm parity tests. Pay rules (bands, loan table, deduction order, discount) read only. Full list: DECISIONS.md P6-1..P6-17.
+- New collection needing rules: user_accounts (proposed `hrm-portal/rules/user_accounts.rules.txt`, not published).
+### Files touched
+- `hrm-portal/src/{logic/{ppol,exits,loans,pieceRates,employees,policy,advances},stores/{p6,employees,advances,loans,exits,policy,pieceRates},views/{Employees,Exits,Loans,PieceRates,Policy,PolicyLog,Advances,Onboarding},components/AdvancesStaff.vue,data/{types,firestoreAdapter,fakeAdapter,gate,registry,scope,devFixtures,provider},config/flags,nav,router}.ts|vue`, `hrm-portal/tests/*` (7 new files), `hrm-portal/rules/user_accounts.rules.txt`, `tests/rules-emulator-hrm-portal.js`, DECISIONS.md, PROJECT_SUMMARY.md, README.
+- Not touched: `firestore.rules`, `sw.js`, `js/*`, `attendance-sync/`.
+### Gotchas
+- hrm.js has no module.exports (tests cut functions out and run in a vm). A transaction read carries `id`; strip it before a set. user_accounts has no rule today. Policy toggles are the strings 'true'/'false'.
+### Done
+- Vitest 2,799 (37 files), typecheck, build, emulator 258/0, Playwright 96 loads 0 errors, repo checks.
+### Next
+- Ammar: PROJECT_SUMMARY.md Phase 6 "What Ammar runs". Then Phase 7 (payroll calculation, exit settlement, pay rules editing).
+## Phase 7 (HRM portal Payroll, branch claude/project-thread-jz73bd, same draft PR #118)
+### Goal
+- Port payroll with the logic intact: Due, All staff, Runs, History, Period sheet, slip dialog, approve, unapprove, mark paid, pay selected. Writes behind `VITE_PAYROLL_WRITE` (OFF).
+### Decisions
+- Engine copied mechanically from js/ (ts-nocheck, reached via `payAny.ts`), parity tested in a vm. Not built: save/recalculate, piece draft, OT-period approval, Exit settlement, PDF. No new rules (existing ones cover every write). Full list: DECISIONS.md P7-1..11, W (rule vs code), X (gotchas).
+### Files touched
+- `hrm-portal/src/{logic/{payPeriods,payrollCore,pieceCore,purchasesCore,payIndividual,pieceExt,payAny,payroll},stores/{payroll,payrollWriter},views/Payroll.vue,components/PayslipDialog.vue,config/flags.ts,data/{gate,registry}.ts,router.ts}`, `tests/payroll.*.test.ts`, `tests/payWorld.ts`, `tests/rules-emulator-hrm-portal.js` (+8).
+- Not touched: `firestore.rules`, `sw.js`, `js/*`, `attendance-sync/`.
+### Gotchas
+- Date.now 1 ms drift in ext parity (masked). Emulator `as(w)` makes a new Firestore per call. Playwright ESM import needs createRequire('/opt/node-tools/node_modules/'). Emulator deps live in /tmp/emu.
+### Done
+- Vitest 2,850 (41 files), typecheck, build, emulator 266/0, Playwright 52 combos 0 problems, wiring 44, invariants 806, netlify-node20 52.
+### Next
+- Ammar: PROJECT_SUMMARY.md "WHAT AMMAR MUST RUN MANUALLY, IN ORDER". Then save/recalculate in the portal.
+
+---
+
+# HRM portal, Ammar's answers 18 Dec 2026 (same branch)
+
+## Decisions
+- Mustafa approves/pays: no change (DECIDED). Loans owners-only: no change (DECIDED). Org chart: deferred.
+- OT from minute 31 = stored policy `hrm_policies/main.otCountFrom = 'afterThreshold'`; engine default stays 'shiftEnd' (parity); staged as manual step M-OT1 (PROJECT_SUMMARY D.9); banner `ot-countfrom` on Overtime + Shift Timings (`countFromNote`, `OT_COUNT_FROM_DECIDED`).
+- user_accounts read: owners + Mustafa + own (Arfat no); Employees Login column for owners+Mustafa, fingerprint toggle owners only.
+- Announcements post/edit: `anPoster()` = owners + Mustafa; store `canPost`.
+- Openings: Start date -> Issue date, stored `startDate` -> `issueDate`, form `start` -> `issue`; rule closeDate >= issueDate.
+- `useActor().u` in dev keeps a real login if the session names one (tests: boot({user:'arfat'})).
+
+## Files touched
+- rules/{user_accounts,announcements,recruitment}.rules.txt; src/stores/{announcements,employees,overtime,shifts,p6}.ts; src/logic/{overtime,announcements,recruitment}.ts; views Employees, Announcements, Overtime, ShiftTimings; PostJob(+Preview); registry, devFixtures; tests/ammar18dec.test.ts, helpers.ts, recruitment.logic.test.ts; tests/rules-emulator-hrm-portal.js.
+
+## Done
+- Vitest 2,864 (43 files), vue-tsc, build Node 20, emulator 272/0, Playwright 60 combos 0 problems, wiring 44, invariants 806, netlify-node20 52.
+
+## Next
+- Ammar: step M-OT1; publish rules; P7-3, P4-6 still open.
+
 ## Project Denim v2 Phase 1 (18 Dec 2026, branch denim-v2-phase1)
 
 ### Done

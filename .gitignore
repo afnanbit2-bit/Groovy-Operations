@@ -37,3 +37,6 @@ database-debug.log
 # Never commit these. (tools/migrations/README.md)
 backups/
 migration-reports/
+
+# HRM portal build output (hrm-portal/ builds into /hrm/ at deploy time; source is hrm-portal/)
+/hrm/

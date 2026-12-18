@@ -1,0 +1,62 @@
+    // =====================================================================================================================
+    // PROPOSED, NOT PUBLISHED. HRM portal Phase 2: announcements and announcement_reads.  Do not paste into firestore.rules without Ammar.
+    //
+    // Paste INSIDE `match /databases/{database}/documents { ... }`. Uses the helpers that file already has:
+    // signedIn(), isOM(), isOwner(), isMustafa(), isQaRead(), userEmail().
+    //
+    // Read announcements: an owner or manager, or an APPROVED sign-in (a custom claim `role` is set by the sign-up approval).
+    //   A sign-in with no claim (unapproved) and an anonymous caller read nothing. QA reads, per the repo-wide rule.
+    // Post / edit / pin / expire / repost: the owners (afnan, ammar) and Mustafa only (anPoster()). DECIDED (Ammar, 18 Dec 2026): "HR" for posting
+    //   is Mustafa for now. Arfat (also a manager) and every worker cannot post or edit, with or without a role claim. Arfat still READS.
+    //   When HR becomes someone else, change anPoster() (an email list or a claim).
+    // Delete: nobody (expire it instead).
+    // announcement_reads/{announcementId}_{loginName}: one marker per person per notice. The document id MUST be that pair and the
+    //   `username` field MUST be the caller's own login name (the email local part), so nobody can mark a notice read for somebody else
+    //   or overwrite a marker. Create only; never updated or deleted. A person reads their own markers; owners and managers read all
+    //   (the "n of m seen" count).
+    // Known gap, by design: createdAt/readAt are client clocks.
+    // =====================================================================================================================
+    function anApproved() { return signedIn() && request.auth.token.get('role', '') != ''; }
+    function anReader() { return isOM() || anApproved(); }
+    function anPoster() { return isOwner() || isMustafa(); }
+    function anFieldsOk(d) {
+      return d.title is string && d.title.size() >= 1 && d.title.size() <= 120
+        && d.body is string && d.body.size() >= 1 && d.body.size() <= 1000
+        && d.audience is string && d.audience.size() >= 1 && d.audience.size() <= 60
+        && d.pinned is bool && d.important is bool
+        && d.expiresOn is string && d.expiresOn.size() == 10
+        && d.expired is bool;
+    }
+    function anCreateOk(d) {
+      return d.keys().hasOnly(['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
+        && d.keys().hasAll(['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
+        && anFieldsOk(d)
+        && d.postedBy == userEmail().split('@')[0]
+        && d.postedByName is string && d.postedByName.size() <= 60
+        && d.createdAt is int
+        && d.expired == false
+        && d.rev == 1;
+    }
+    function anEditOk(o, n) {
+      return n.diff(o).affectedKeys().hasOnly(['title','body','audience','pinned','important','expiresOn','expired','rev'])
+        && anFieldsOk(n)
+        && n.rev == o.rev + 1;
+    }
+    match /announcements/{id} {
+      allow read: if isQaRead() || anReader();
+      allow create: if anPoster() && anCreateOk(request.resource.data);
+      allow update: if anPoster() && anEditOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
+    match /announcement_reads/{rid} {
+      allow read: if isQaRead() || isOM()
+        || (anApproved() && resource.data.username == userEmail().split('@')[0]);
+      allow create: if anReader()
+        && request.resource.data.keys().hasOnly(['announcementId','username','readAt'])
+        && request.resource.data.keys().hasAll(['announcementId','username','readAt'])
+        && request.resource.data.announcementId is string && request.resource.data.announcementId.size() >= 1
+        && request.resource.data.username == userEmail().split('@')[0]
+        && request.resource.data.readAt is int
+        && rid == request.resource.data.announcementId + '_' + request.resource.data.username;
+      allow update, delete: if false;
+    }
