@@ -356,3 +356,7 @@ the Inventory page opens on a 39-row low-stock list before the inventory;
 Observer Tower opens on twelve zero tiles; the bug FAB passes over content
 while scrolling. **Still only a phone can say:** the keyboard, the
 fingerprint dialog and real data volumes.
+
+## Sign-up switch (17 Dec 2026)
+
+Employee sign-up is OFF until the Netlify env `SIGNUP_ENABLED` is `1` or `true` (`signupEnabled()` in `netlify/lib/signup-server.js`). `signup-request` and `signup-activate` answer 503 `Sign-up is not open yet.` while off; `signup-admin` ignores the switch (its list reply carries `signupEnabled`). The public `signup-status` function (GET, `{open}`) feeds `js/auth.js` (region AUTH-GATE): the two login links and both forms start `hidden` and open only on a 200 with `open === true`; any failure keeps them closed, and `#signup` / `#activate` show "Sign-up is not open yet. Ask HR.". Setup and rollback: `docs/auth/netlify-setup.md` section 6. Tests: `signup-flow`, `signup-ui`, `signup-live-test`.

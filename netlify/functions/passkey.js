@@ -151,6 +151,22 @@ async function uidFromToken(app, idToken) {
   try { return await app.auth().verifyIdToken(idToken); } catch { return null; }
 }
 
+async function empIdFor(db, uid, email) {
+  try {
+    const acct = await db.collection("user_accounts").doc(uid).get();
+    if (acct.exists) {
+      const id = acct.data().employeeId;
+      if (typeof id === "string" && id) return id;
+    }
+    const local = String(email || "").toLowerCase().split("@")[0];
+    if (local && /^[a-z0-9._]{1,40}$/.test(local)) {
+      const q = await db.collection("employees").where("username", "==", local).limit(2).get();
+      if (q.docs.length === 1) return q.docs[0].id;
+    }
+  } catch { /* no claim */ }
+  return "";
+}
+
 exports.handler = async function (event) {
   if (event.httpMethod !== "POST") return json(405, { error: "POST only" });
   let body;
@@ -237,7 +253,13 @@ exports.handler = async function (event) {
       try { user = await app.auth().getUser(k.uid); } catch { return json(404, { error: "That account no longer exists." }); }
       if (user.disabled) return json(403, { error: "That account is disabled." });
       await snap.ref.update({ signCount: count, lastUsedAt: Date.now() });
-      const token = await app.auth().createCustomToken(k.uid);
+      // Developer claim `empId` (17 Dec 2026): the employee this login belongs to, so a passkey sign-in keeps the
+      // own-record reads in firestore.rules (employees by id, payslips by employeeId), exactly like a password sign-in.
+      // From the account's own user_accounts doc (sign-up accounts), else the ONE employee whose username is the
+      // email's local part (the seven original logins). Nothing found, or any error: no claim, as before.
+      // Only empId is added: never a role, and verification above is untouched.
+      const empId = await empIdFor(db, k.uid, user.email);
+      const token = empId ? await app.auth().createCustomToken(k.uid, { empId }) : await app.auth().createCustomToken(k.uid);
       return json(200, { token, email: String(user.email || "").toLowerCase() });
     }
 

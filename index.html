@@ -48,58 +48,105 @@ if('serviceWorker' in navigator){
      name/autocomplete attributes and a submit. The app itself never stores
      a password anywhere — see js/auth.js, "Login, persistence and the app
      lock". -->
-<div id="scr-login">
+<div id="scr-login" class="au" data-au="signin">
+  <svg style="position:absolute;width:0;height:0" aria-hidden="true" focusable="false"><defs><symbol id="au-i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></symbol><symbol id="au-i-chip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol><symbol id="au-i-card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.6-1.5 1.7-2.2 3-2.2s2.4.7 3 2.2M14.5 10h4M14.5 14h3"/></symbol><symbol id="au-i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol><symbol id="au-i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M16.5 6.5l3 3M14 9l2 2"/></symbol><symbol id="au-i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol><symbol id="au-i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></symbol><symbol id="au-i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="au-i-eyeoff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 20C5 20 1 12 1 12a18 18 0 0 1 5.1-5.9M9.9 4.2A10.6 10.6 0 0 1 12 4c7 0 11 8 11 8a18 18 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M1 1l22 22"/></symbol><symbol id="au-i-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9.5"/></symbol><symbol id="au-i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M7.8 12.4l2.9 2.9 5.5-5.8"/></symbol></defs></svg>
   <div class="ptr" id="login-ptr" aria-hidden="true"><svg viewBox="0 0 24 24"><circle class="ptr-track" cx="12" cy="12" r="8.5"/><circle class="ptr-arc" cx="12" cy="12" r="8.5"/><path class="ptr-arrow" d="M12 8v8M8.5 12.5 12 16l3.5-3.5"/><path class="ptr-check" d="M8 12.4l2.8 2.8L16.2 9.6"/></svg><span class="ptr-label"></span></div>
-  <button type="button" class="login-theme" id="login-theme-btn" onclick="window.loginCycleTheme()" aria-label="Change theme" title="Theme"></button>
-  <!-- Desktop only (>=1024px): the brand half of a split screen. On a phone
-       it is display:none and the form is the whole screen, as before. -->
-  <aside class="login-brand">
-    <div class="login-brand-top">
-      <div class="login-brand-mark"><img src="assets/groovy-operations-wordmark.png.png" alt="GROOVY" draggable="false" onerror="this.parentNode.style.display='none'"></div>
-      <div class="login-brand-ops">OPERATIONS</div>
+  <!-- Sign in. Dark only, English only (Ammar's approved mockup, 17 Dec 2026).
+       A real <form>: browser password managers (Chrome, Safari, Samsung) offer to
+       SAVE and later FILL a password reliably only for a form with name /
+       autocomplete attributes and a submit. The app itself never stores a password
+       anywhere: see js/auth.js, "Login, persistence and the app lock". -->
+  <section class="au-screen au-signin" id="au-signin" aria-label="Sign in">
+    <aside class="au-brand">
+      <div class="au-logo"><img src="assets/groovy-operations-wordmark.png.png" alt="GROOVY Operations" width="744" height="90" draggable="false"></div>
+      <div class="au-head"><h2 class="au-big">Let’s get<br><span class="au-obl">to work.</span></h2></div>
+    </aside>
+    <main class="au-formpanel">
+      <form class="au-form" id="login-form" method="post" action="#" autocomplete="on" novalidate onsubmit="event.preventDefault();window.doLogin()">
+        <div class="au-shead"><img class="au-tile" src="assets/auth-tile-192.png" alt="" width="96" height="96" draggable="false"><div class="au-stxt"><h1 class="au-h1">Welcome back<span class="au-dot">.</span></h1><p class="au-sub">Let’s get the hustle started.</p></div></div>
+        <div class="au-fld"><label class="login-field-label" for="l-user">Username</label><div class="login-input"><svg class="login-ico" aria-hidden="true"><use href="#au-i-user"/></svg><input id="l-user" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('l-pass').focus()}"></div></div>
+        <div class="au-fld"><label class="login-field-label" for="l-pass">Password</label><div class="login-input"><svg class="login-ico" aria-hidden="true"><use href="#au-i-lock"/></svg><input id="l-pass" name="password" type="password" autocomplete="current-password" enterkeyhint="go" onkeydown="window._checkCapsLock(event)" onkeyup="window._checkCapsLock(event)">
+          <button type="button" id="pass-fill-btn" class="login-eye login-key" onclick="window.loginOpenAccounts()" aria-label="Choose an account" title="Choose an account" hidden><svg width="21" height="21" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M16.5 6.5l2.5 2.5M14 9l2 2"/></svg></button>
+          <button type="button" id="pass-eye-btn" class="login-eye" onclick="window._togglePass()" aria-label="Show password"><svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div></div>
+        <div class="caps-warn" id="caps-warn">⇧ Caps Lock is on</div>
+        <div class="login-row">
+          <label class="login-check"><input type="checkbox" id="l-remember" checked onchange="window.loginBioSync()"><span class="login-box-tick" aria-hidden="true"></span>Remember me</label>
+        </div>
+        <!-- Shown by js/auth.js only on a phone/browser that can check a
+             fingerprint, and only while Remember me is ticked (the lock guards a
+             KEPT session). Ticked → right after sign-in the phone asks for the
+             fingerprint once to set the lock up. -->
+        <button type="button" class="btn-login-alt" id="login-finger" onclick="window.loginWithFingerprint()" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 5.5A8 8 0 0120 12v1.5"/><path d="M4 9.5A8 8 0 004 13c0 2 .5 3.6 1.3 5"/><path d="M8.3 20.3A11 11 0 017 13a5 5 0 0110 0v1"/><path d="M12 13c0 3.2.9 5.8 2.4 7.8"/><path d="M16.9 17.2c.3 1.3.7 2.4 1.3 3.3"/><path d="M9.6 9.2A3 3 0 0115 11"/></svg><span>Sign in with fingerprint</span></button>
+        <button type="submit" class="btn-login" id="login-btn"><span id="login-btn-label">Sign in</span><svg class="login-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+        <div class="au-links">
+          <button type="button" class="au-lnk" onclick="window.loginForgot()">Forgot password?</button>
+          <button type="button" class="au-lnk" id="au-lnk-signup" hidden onclick="window.authShowScreen('signup')">I am new. Create my account</button>
+          <button type="button" class="au-lnk" id="au-lnk-activate" hidden onclick="window.authShowScreen('activate')">I have a code from HR</button>
+        </div>
+        <p class="au-tag"><span>People.</span> <span>Products.</span> <span class="au-dim">Progress.</span></p>
+      </form>
+    </main>
+  </section>
+  <!-- Sign up: asks HR for an account. POST /.netlify/functions/signup-request;
+       the reply is always "received" (js/auth.js, "Sign-up and activation"). -->
+  <section class="au-screen au-cardscr" id="au-signup" aria-label="Request an account" hidden>
+    <div class="au-card">
+      <img class="au-tile" src="assets/auth-tile-192.png" alt="" width="96" height="96" draggable="false">
+      <div class="au-form au-closedbox" id="au-su-closed">
+        <h1 class="au-h1">Sign-up is not open yet<span class="au-dot">.</span></h1>
+        <p class="au-sub">Sign-up is not open yet. Ask HR.</p>
+        <p class="au-centerline"><button type="button" class="au-lnk" onclick="window.authShowScreen('signin')">Back to sign in</button></p>
+      </div>
+      <form class="au-form" id="au-signup-form" hidden novalidate autocomplete="off" onsubmit="event.preventDefault();window.authSubmitSignup()">
+        <h1 class="au-h1">Request your account<span class="au-dot">.</span></h1>
+        <p class="au-sub">Tell us who you are so we can check your details.</p>
+        <div class="au-fld"><label class="login-field-label" for="au-su-name">Full name</label><div class="login-input"><svg class="login-ico" aria-hidden="true"><use href="#au-i-user"/></svg><input id="au-su-name" name="name" type="text" placeholder="Enter your name here" autocomplete="name" maxlength="80"></div></div>
+        <div class="au-two">
+          <div class="au-fld"><label class="login-field-label" for="au-su-machine">Machine ID</label><div class="login-input"><svg class="login-ico" aria-hidden="true"><use href="#au-i-chip"/></svg><input id="au-su-machine" name="machineId" type="text" autocomplete="off" inputmode="numeric" maxlength="6" oninput="window.authDigitsInput(this)"></div></div>
+          <div class="au-fld"><label class="login-field-label" for="au-su-cnic">CNIC last 6 digits</label><div class="login-input"><svg class="login-ico" aria-hidden="true"><use href="#au-i-card"/></svg><input id="au-su-cnic" name="cnicLast6" type="text" autocomplete="off" inputmode="numeric" maxlength="6" oninput="window.authDigitsInput(this)"></div></div>
+        </div>
+        <div class="au-fld"><label class="login-field-label" for="au-su-mobile">Mobile number</label><div class="login-input"><svg class="login-ico" aria-hidden="true"><use href="#au-i-phone"/></svg><input id="au-su-mobile" name="mobile" type="tel" autocomplete="tel" inputmode="tel" maxlength="20"></div></div>
+        <div class="au-btnwrap"><button type="submit" class="au-btn au-send" id="au-su-btn"><span>Send request</span><svg class="au-ico" aria-hidden="true"><use href="#au-i-arrow"/></svg><svg class="au-okmark" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <p class="au-hint" id="au-su-hint" role="alert" hidden></p>
+        <p class="au-fine">HR will review your request &amp; provide you a code for the next step.</p>
+        <p class="au-centerline">Already have an account? <button type="button" class="au-lnk" onclick="window.authShowScreen('signin')">Sign in.</button></p>
+        <p class="au-tag"><span>People.</span> <span>Products.</span> <span class="au-dim">Progress.</span></p>
+      </form>
     </div>
-    <div class="login-brand-mid">
-      <h2 class="login-brand-h">People.<br>Products.<br><span>Progress.</span></h2>
-      <p class="login-brand-p">One place for production orders, cutting, embellishments, the store, accounts and the team.</p>
+  </section>
+  <!-- Activate: the code HR gave, then a password. POST /.netlify/functions/signup-activate.
+       The username is shown on the success screen (the server returns it); it is not
+       read-only on this screen because nothing here knows it before the code is accepted. -->
+  <section class="au-screen au-cardscr" id="au-activate" aria-label="Activate account" hidden>
+    <div class="au-card">
+      <img class="au-tile" src="assets/auth-tile-192.png" alt="" width="96" height="96" draggable="false">
+      <div class="au-form au-closedbox" id="au-act-closed">
+        <h1 class="au-h1">Sign-up is not open yet<span class="au-dot">.</span></h1>
+        <p class="au-sub">Sign-up is not open yet. Ask HR.</p>
+        <p class="au-centerline"><button type="button" class="au-lnk" onclick="window.authShowScreen('signin')">Back to sign in</button></p>
+      </div>
+      <form class="au-form" id="au-act-form" hidden novalidate autocomplete="off" onsubmit="event.preventDefault();window.authSubmitActivate()">
+        <h1 class="au-h1">Activate your account<span class="au-dot">.</span></h1>
+        <p class="au-sub">Use the code HR gave you, then choose a password.</p>
+        <div class="au-fld"><label class="login-field-label" for="au-act-code">Enter the code from HR</label><div class="login-input"><svg class="login-ico" aria-hidden="true"><use href="#au-i-key"/></svg><input id="au-act-code" name="code" type="text" inputmode="text" placeholder="HR-4821-7Q" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="au-act-codeh" oninput="window.authCodeInput(this)"></div><p class="au-help" id="au-act-codeh">Enter the code HR gave you, like HR-4821-7Q.</p></div>
+        <div class="au-fld"><label class="login-field-label" for="au-act-pass">Choose a password</label><div class="login-input"><svg class="login-ico" aria-hidden="true"><use href="#au-i-lock"/></svg><input id="au-act-pass" name="new-password" type="password" autocomplete="new-password" oninput="window.authPwInput()">
+          <button type="button" class="login-eye" id="au-act-eye" aria-label="Show password" aria-pressed="false" onclick="window.authToggleActPass()"><svg class="au-ico au-eye-off" aria-hidden="true"><use href="#au-i-eyeoff"/></svg><svg class="au-ico au-eye-on" aria-hidden="true"><use href="#au-i-eye"/></svg></button></div></div>
+        <div role="img" aria-label="Password strength: 0 of 4 segments" id="au-act-meter"><div class="au-bar" id="au-act-bar" data-lv="0"><i></i><i></i><i></i><i></i></div></div>
+        <p class="au-strength" id="au-act-strength" data-lv="0" aria-live="polite">Password strength: Enter a password</p>
+        <ul class="au-checks" id="au-act-rules" aria-label="Password rules">
+          <li><span class="au-ic" aria-hidden="true"><svg class="au-hol"><use href="#au-i-circle"/></svg><svg class="au-tick"><use href="#au-i-check"/></svg></span><span>12 characters or more</span></li>
+          <li><span class="au-ic" aria-hidden="true"><svg class="au-hol"><use href="#au-i-circle"/></svg><svg class="au-tick"><use href="#au-i-check"/></svg></span><span>Not too common</span></li>
+          <li><span class="au-ic" aria-hidden="true"><svg class="au-hol"><use href="#au-i-circle"/></svg><svg class="au-tick"><use href="#au-i-check"/></svg></span><span>No name or username</span></li>
+        </ul>
+        <div class="au-btnwrap"><button type="submit" class="au-btn" id="au-act-btn"><span>Activate account</span><svg class="au-ico" aria-hidden="true"><use href="#au-i-arrow"/></svg></button></div>
+        <p class="au-hint" id="au-act-hint" role="alert" hidden></p>
+        <p class="au-centerline">Already activated? <button type="button" class="au-lnk" onclick="window.authShowScreen('signin')">Sign in.</button></p>
+        <p class="au-tag"><span>People.</span> <span>Products.</span> <span class="au-dim">Progress.</span></p>
+      </form>
     </div>
-    <div class="login-brand-foot">GROOVY · Internal use only</div>
-  </aside>
-  <form class="login-box" id="login-form" method="post" action="#" autocomplete="on" novalidate onsubmit="event.preventDefault();window.doLogin()">
-    <div class="login-logo">
-      <div class="login-mark"><img src="assets/groovy-operations-wordmark.png.png" alt="GROOVY" draggable="false" onerror="this.parentNode.style.display='none';this.parentNode.nextElementSibling.textContent='GROOVY OPERATIONS'"></div>
-      <div class="login-ops">OPERATIONS</div>
-    </div>
-    <h1 class="login-hello"><span class="login-wave" aria-hidden="true">👋</span> Welcome back,<br><span class="login-hello-2">let’s get to work.</span></h1>
-    <p class="login-sub">Your internal business platform for production, inventory, orders and more.</p>
-    <label class="login-field-label" for="l-user">Username</label>
-    <div class="login-input">
-      <svg class="login-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
-      <input id="l-user" name="username" placeholder="e.g. afnan" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('l-pass').focus()}">
-    </div>
-    <label class="login-field-label" for="l-pass">Password</label>
-    <div class="login-input">
-      <svg class="login-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 017 0v3"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor"/></svg>
-      <input id="l-pass" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" enterkeyhint="go" onkeydown="window._checkCapsLock(event)" onkeyup="window._checkCapsLock(event)">
-      <button type="button" id="pass-fill-btn" class="login-eye login-key" onclick="window.loginOpenAccounts()" aria-label="Choose an account" title="Choose an account" hidden>
-        <svg width="21" height="21" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M16.5 6.5l2.5 2.5M14 9l2 2"/></svg>
-      </button>
-      <button type="button" id="pass-eye-btn" class="login-eye" onclick="window._togglePass()" aria-label="Show password">
-        <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-      </button>
-    </div>
-    <div class="caps-warn" id="caps-warn">⇧ Caps Lock is on</div>
-    <div class="login-row">
-      <label class="login-check"><input type="checkbox" id="l-remember" checked onchange="window.loginBioSync()"><span class="login-box-tick" aria-hidden="true"></span>Remember me</label>
-      <button type="button" class="login-link" onclick="window.loginForgot()">Forgot password?</button>
-    </div>
-    <!-- Shown by js/auth.js only on a phone/browser that can check a
-         fingerprint, and only while Remember me is ticked (the lock guards a
-         KEPT session). Ticked → right after sign-in the phone asks for the
-         fingerprint once to set the lock up. -->
-    <button type="button" class="btn-login-alt" id="login-finger" onclick="window.loginWithFingerprint()" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 5.5A8 8 0 0120 12v1.5"/><path d="M4 9.5A8 8 0 004 13c0 2 .5 3.6 1.3 5"/><path d="M8.3 20.3A11 11 0 017 13a5 5 0 0110 0v1"/><path d="M12 13c0 3.2.9 5.8 2.4 7.8"/><path d="M16.9 17.2c.3 1.3.7 2.4 1.3 3.3"/><path d="M9.6 9.2A3 3 0 0115 11"/></svg><span>Sign in with fingerprint</span></button>
-    <button type="submit" class="btn-login" id="login-btn"><span id="login-btn-label">Sign in</span><svg class="login-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-    <div class="login-foot"><span>People</span><i>|</i><span>Products</span><i>|</i><span>Progress</span></div>
-  </form>
+  </section>
+  <div class="au-toast" id="au-toast" role="status"></div>
   <!-- Choose an account (the key button): OUR sheet, half height, with each
        account's picture — not Chrome's full-screen list. js/auth.js fills it. -->
   <div class="login-sheet" id="login-accounts" hidden onclick="if(event.target===this)window.loginCloseAccounts()">

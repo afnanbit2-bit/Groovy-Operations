@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v439';
+const CACHE_VERSION = 'v444';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -129,7 +129,9 @@ const PRECACHE_URLS = [
   '/assets/icons/icon-192.png',
   '/assets/icons/icon-512.png',
   '/assets/icons/icon-maskable-v3-512.png',
-  '/assets/icons/apple-touch-icon-180.png'
+  '/assets/icons/apple-touch-icon-180.png',
+  '/assets/auth-tile-192.png',
+  '/assets/fonts/inter-latin-wght-normal-5.3.2.woff2'
 ];
 
 // Hostnames that must always hit the live network untouched — Firebase
