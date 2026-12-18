@@ -268,9 +268,9 @@ function pdBuildParcels(o){
   const ctx=o.ctx,titleOf={};ctx.products.forEach(p=>{titleOf[p.productId]=p.title;});
   const byOrder={},ids=[];
   (o.lines||[]).forEach(l=>{const k=String(l.order_id);if(!byOrder[k]){byOrder[k]=[];ids.push(k);}byOrder[k].push(l);});
-  const st={parcels:0,babarLines:0,counts:{},cod:{},lines:{},noRecord:{before:0,none:0},cancelled:{orders:0,lines:0},orderMissing:{orders:0,lines:0},
+  const st={parcels:0,babarLines:0,counts:{},lines:{},noRecord:{before:0,none:0},cancelled:{orders:0,lines:0},orderMissing:{orders:0,lines:0},
     rawOther:{},rawUnmapped:{},earliestOrder:'',mixed:0,multiCn:0};
-  PD_BUCKETS.forEach(b=>{st.counts[b.id]=0;st.cod[b.id]=0;st.lines[b.id]=0;});
+  PD_BUCKETS.forEach(b=>{st.counts[b.id]=0;st.lines[b.id]=0;});
   const parcels=[];
   ids.forEach(id=>{
     const ls=byOrder[id],od=(o.orders||{})[id];
@@ -296,7 +296,6 @@ function pdBuildParcels(o){
       st.noRecord[p.sub]++;
     }
     st.parcels++;st.babarLines+=ls.length;st.counts[p.bucket]++;st.lines[p.bucket]+=ls.length;
-    if(p.cod!=null)st.cod[p.bucket]+=p.cod;
     if(p.mixed)st.mixed++;if(p.otherCns)st.multiCn++;
     if(day&&(!st.earliestOrder||day<st.earliestOrder))st.earliestOrder=day;
     parcels.push(p);
@@ -500,8 +499,8 @@ async function pdLoadSnapshot(){
 function pdReload(){_pdPar.state='idle';_pdPar.gen++;pdLoadRegistry();pdLoadCatalog();pdLoadSnapshot();pdLoadReturns();}
 /* ── parcel loaders (never reject; any failed collection read = a named error, never a partial or empty board) ─── */
 let _pdPar={state:'idle',err:'',errCol:'',prog:null,data:null,at:0,sig:'',reads:null,gen:0};
-let _pdPf={status:'',from:'',to:'',q:'',sort:'new',mixed:false,limit:PD_PX_PAGE};
-let _pdView='overview',_pdOpenParcel='';
+let _pdPf={status:'',rng:'all',cf:'',ct:'',q:'',sort:'new',mixed:false,limit:PD_PX_PAGE}; // rng: a PDV2PC_PRESETS id (js/pdv2-parcels.js); cf/ct: the custom dates. Kept in memory only.
+let _pdView='overview';
 function _pdChunk(a,n){const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o;}
 async function _pdPool(items,n,fn){
   let i=0;const run=async()=>{while(i<items.length){const k=i++;await fn(items[k],k);}};
@@ -598,11 +597,15 @@ function pdSetView(v){
 function pdSetFilter(k,v){
   if(k==='mixed')_pdPf.mixed=!!v;else _pdPf[k]=String(v==null?'':v);
   _pdPf.limit=PD_PX_PAGE;
-  if(k==='status'||k==='sort'||k==='mixed'||k==='from'||k==='to'||k==='q')_pdRepaintList();
+  if(k==='status'||k==='sort'||k==='mixed'||k==='q')_pdRepaintList();
 }
-function pdClearFilters(){_pdPf={status:'',from:'',to:'',q:'',sort:'new',mixed:false,limit:PD_PX_PAGE};_pdPaint();}
+// The order-date range: a preset id, or 'custom' with {from,to}. Calendar days in Pakistan time, compared with the parcel's order day (same rule as before).
+function pdSetRange(id,custom){
+  _pdPf.rng=pdv2pcRange(id,pdPktDay(),custom).id;_pdPf.cf=_pdPf.rng==='custom'&&custom?String(custom.from||''):'';_pdPf.ct=_pdPf.rng==='custom'&&custom?String(custom.to||''):'';
+  _pdPf.limit=PD_PX_PAGE;_pdPaint();
+}
+function pdClearFilters(){_pdPf={status:'',rng:'all',cf:'',ct:'',q:'',sort:'new',mixed:false,limit:PD_PX_PAGE};_pdPaint();}
 function pdShowMore(){_pdPf.limit+=PD_PX_PAGE;_pdRepaintList();}
-function pdToggleParcel(id){_pdOpenParcel=_pdOpenParcel===String(id)?'':String(id);_pdRepaintList();}
 
 
 /* ── writes ───────────────────────────────────────────────────────────── */
@@ -1093,9 +1096,8 @@ function _pdDetailNode(p){
   return d;
 }
 function _pdParcelRow(p){
-  const open=_pdOpenParcel===p.orderId;
-  const li=_pdEl('li','pd-prow pd-st-'+p.bucket+(open?' open':''));
-  const b=_pdEl('button','pd-prow-btn');b.setAttribute('type','button');b.setAttribute('aria-expanded',open?'true':'false');
+  const li=_pdEl('li','pd-prow pd-st-'+p.bucket);
+  const b=_pdEl('button','pd-prow-btn');b.setAttribute('type','button');b.setAttribute('aria-haspopup','dialog');
   const a=_pdEl('div','pd-pr-a');a.appendChild(_pdEl('span','pd-pr-no','#'+p.orderNumber));a.appendChild(_pdEl('span','pd-pr-sub',pdDayText(p.day)));b.appendChild(a);
   const c=_pdEl('div','pd-pr-b');c.appendChild(_pdEl('span','pd-pr-cn',p.cn?'CN '+p.cn:'no CN'));
   c.appendChild(_pdEl('span','pd-pr-sub',p.bucket==='delivered'&&p.deliveryDay?'delivered '+pdDayText(p.deliveryDay):(p.raw?'PostEx: '+p.raw:'')));b.appendChild(c);
@@ -1105,18 +1107,33 @@ function _pdParcelRow(p){
   const it=_pdEl('div','pd-pr-e');it.appendChild(_pdEl('span','pd-pr-items',_pdItemsText(p)));
   if(p.mixed)it.appendChild(_pdEl('span','pd-badge warn','Mixed: Babar '+pdMoney(p.babarSubtotal)));
   b.appendChild(it);
-  b.addEventListener('click',()=>pdToggleParcel(p.orderId));
+  b.addEventListener('click',()=>pdv2pcDetailOpen(p));
   li.appendChild(b);
-  if(open)li.appendChild(_pdDetailNode(p));
   return li;
+}
+// The parcels every filter but the status leaves (the tiles and chips count these), and the list with the status too. Memoised on the load and the filters: a repaint of the same state costs nothing.
+let _pdPcMemo=null;
+function _pdPcView(){
+  const d=_pdPar.data;if(!d||!d.parcels)return null;
+  const key=_pdPar.at+'|'+_pdPar.gen+'|'+pdPktDay()+'|'+[_pdPf.status,_pdPf.rng,_pdPf.cf,_pdPf.ct,_pdPf.q,_pdPf.sort,_pdPf.mixed].join('|');
+  if(_pdPcMemo&&_pdPcMemo.key===key)return _pdPcMemo.v;
+  const range=pdv2pcRange(_pdPf.rng,pdPktDay(),{from:_pdPf.cf,to:_pdPf.ct});
+  const base=pdFilterParcels(d.parcels,Object.assign({},_pdPf,{from:range.from,to:range.to,status:''}));
+  const list=_pdPf.status?base.filter(p=>p.bucket===_pdPf.status):base;
+  const v={range,base,list,tally:pdv2pcTally(base,PD_BUCKETS.map(b=>b.id))};
+  _pdPcMemo={key,v};return v;
 }
 function _pdListContent(){
   const box=_pdEl('div','pd-plist-in');
-  const d=_pdPar.data;if(!d||!d.parcels)return box;
-  const f=pdFilterParcels(d.parcels,_pdPf);
+  const d=_pdPar.data,v=_pdPcView();if(!v)return box;
+  const f=v.list,narrowed=f.length!==d.parcels.length;
   let cod=0;f.forEach(p=>{if(p.cod!=null)cod+=p.cod;});
-  box.appendChild(_pdEl('div','pd-count','Showing '+Math.min(f.length,_pdPf.limit)+' of '+f.length+' parcels'+(f.length!==d.parcels.length?' (filtered from '+d.parcels.length+')':'')+' · COD in view '+pdMoney(cod)+' (whole parcels)'));
-  if(!f.length){box.appendChild(_pdEl('div','empty',d.parcels.length?'No parcels match these filters.':'No Babar parcels were found in the orders read.'));return box;}
+  box.appendChild(_pdEl('div','pd-count','Showing '+Math.min(f.length,_pdPf.limit)+' of '+f.length+' parcels'+(narrowed?' (filtered from '+d.parcels.length+')':'')+' · COD in view '+pdMoney(cod)+' (whole parcels)'));
+  if(!f.length){
+    const e=_pdEl('div','empty',d.parcels.length?'No parcels match these filters.':'No Babar parcels were found in the orders read.');
+    if(d.parcels.length)e.appendChild(_pdBtn('Clear filters','pd-btn-link',pdClearFilters));
+    box.appendChild(e);return box;
+  }
   const ul=_pdEl('ul','pd-plist-ul');
   f.slice(0,_pdPf.limit).forEach(p=>ul.appendChild(_pdParcelRow(p)));
   box.appendChild(ul);
@@ -1140,16 +1157,16 @@ function _pdRcvTileSub(){
   const n=_pdReceiptLists().open.length;return n+' not received at the warehouse';
 }
 function _pdTilesInto(T){
-  const d=_pdPar.data;if(!d||!d.stats)return;
-  const s=d.stats;
+  const d=_pdPar.data,v=_pdPcView();if(!d||!d.stats||!v)return;
+  const s=v.tally;
   PD_BUCKETS.forEach(b=>{
-    if(b.id==='unmapped'&&!s.counts.unmapped)return;
+    if(b.id==='unmapped'&&!d.stats.counts.unmapped)return;
     T.appendChild(_pdTileBtn(b,s.counts[b.id],s.cod[b.id],_pdPf.status===b.id,()=>pdSetFilter('status',_pdPf.status===b.id?'':b.id),b.id==='norecord'?s.noRecord.none+' not on PostEx yet · '+s.noRecord.before+' before PostEx history':(b.id==='returned'?_pdRcvTileSub():'')));
   });
 }
 // The status chips above the filters: one scrollable row, each with its count. Same filter as the status cards, so both follow pdSetFilter.
 function _pdChipsInto(C){
-  const d=_pdPar.data;if(!d||!d.stats)return;
+  const d=_pdPar.data,v=_pdPcView();if(!d||!d.stats||!v)return;
   const one=(id,label,n)=>{
     const on=_pdPf.status===id;
     const b=_pdEl('button','pd-fchip'+(id?' pd-st-'+id:'')+(on?' on':''));b.setAttribute('type','button');b.setAttribute('aria-pressed',on?'true':'false');
@@ -1157,8 +1174,8 @@ function _pdChipsInto(C){
     b.addEventListener('click',()=>pdSetFilter('status',on?'':id));
     C.appendChild(b);
   };
-  one('','All',d.parcels.length);
-  PD_BUCKETS.forEach(b=>{if(b.id==='unmapped'&&!d.stats.counts.unmapped)return;one(b.id,b.label,d.stats.counts[b.id]);});
+  one('','All',v.tally.n);
+  PD_BUCKETS.forEach(b=>{if(b.id==='unmapped'&&!d.stats.counts.unmapped)return;one(b.id,b.label,v.tally.counts[b.id]);});
 }
 // A search box with a magnifier (type=search, so the platform clear button works) and an iOS switch: shared by the Parcels and Payments filters.
 function _pdSearchField(id,placeholder,value,onInput){
@@ -1177,16 +1194,14 @@ function _pdFilterBar(){
   const C=_pdEl('div','pd-fchips');C.id='pd-fchips';C.setAttribute('role','group');C.setAttribute('aria-label','Status');_pdChipsInto(C);wrap.appendChild(C);
   const bar=_pdEl('div','pd-filters');
   const fld=(label,node)=>{const w=_pdEl('label','pd-f');w.appendChild(_pdEl('span','pd-f-l',label));w.appendChild(node);return w;};
-  const rg=_pdEl('div','pd-range');rg.setAttribute('role','group');rg.setAttribute('aria-label','Order date range');
-  const dt=(k,l)=>{const i=document.createElement('input');i.setAttribute('type','date');i.className='pd-in';i.id='pd-f-'+k;i.value=_pdPf[k];i.addEventListener('change',()=>pdSetFilter(k,i.value));rg.appendChild(fld(l,i));};
-  dt('from','Order date from');rg.appendChild(_pdEl('span','pd-range-d','to'));dt('to','to');
-  bar.appendChild(rg);
+  bar.appendChild(pdv2pcRangeButton());
   bar.appendChild(_pdSearchField('pd-f-q','Order #, CN, product',_pdPf.q,v=>pdSetFilter('q',v)));
   const so=document.createElement('select');so.className='pd-in';so.id='pd-f-sort';
   [['new','Newest first'],['old','Oldest first'],['cod','COD high to low']].forEach(o=>{const op=document.createElement('option');op.setAttribute('value',o[0]);op.textContent=o[1];if(_pdPf.sort===o[0])op.setAttribute('selected','');so.appendChild(op);});
   so.value=_pdPf.sort;so.addEventListener('change',()=>pdSetFilter('sort',so.value));
   bar.appendChild(fld('Sort',so));
   bar.appendChild(_pdSwitchField('pd-f-mixed','Mixed parcels only',_pdPf.mixed,v=>pdSetFilter('mixed',v)));
+  bar.appendChild(pdv2pcExportButton());
   bar.appendChild(_pdBtn('Clear filters','pd-btn-link',pdClearFilters));
   wrap.appendChild(bar);
   return wrap;

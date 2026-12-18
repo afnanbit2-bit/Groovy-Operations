@@ -34,7 +34,10 @@ const _pdv2Icons={
   norecord:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8 12h8',
   alert:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7.5v5 M12 16.2h.01',
   partial:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 3a9 9 0 0 1 0 18z',
-  circle:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z'
+  circle:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  calendar:'M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4',
+  download:'M12 4v11 M7 11l5 5 5-5 M5 20h14',
+  check:'M5 12.5l4.5 4.5L19 7'
 };
 function pdv2Icon(name,cls){
   const NS='http://www.w3.org/2000/svg';

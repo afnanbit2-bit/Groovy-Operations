@@ -400,3 +400,11 @@
 - Sweep file /mnt/project-files/hrm/portal-phase0/sweep-18dec.md; 20 found, 13 fixed.
 ## Next
 - Decide Shift Requests (build or drop the nav entry); owner sets Count Overtime From; payroll thread items.
+
+
+## Denim v2 Phase 3 (18 Dec 2026, branch denim-v2-phase3)
+- Goal: Parcels date-range sheet, Excel export (owner columns, no Groovy share), detail sheet.
+- Files: js/pdv2-parcels.js (new), js/project-denim.js (_pdPf rng/cf/ct, pdSetRange, _pdPcView), js/pdv2-ui.js (icons), css/main.css, index.html, sw.js, tests/project-denim-parcels-v2.test.js.
+- Gotcha: harness shares host Date with the app ctx; a test that sets Date.now must restore it (a frozen clock hung qc-dept-receiving in the full run).
+- Gotcha: parcels carry no PostEx statusHistory, so the timeline shows only dated fields.
+- Done: build, tests, smoke (run5). Next: Phase 4.

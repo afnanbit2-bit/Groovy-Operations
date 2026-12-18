@@ -1365,10 +1365,9 @@ async function _pdParcelFragment(o){
   });
   const E=t._mkEnv({store:S,fail:o.fail||{}});
   await E.page();
-  if(o.open)E.a.run('pdToggleParcel("1001");pdToggleParcel("2001")');
-  if(o.open){E.a.run('_pdOpenParcel="2001"');E.a.run('_pdRepaintList()');}
+  if(o.open)E.a.run('pdv2pcDetailOpen(_pdPar.data.parcels.filter(p=>p.orderId==="2001")[0])');
   E.dom.walk(E.dom.main,n=>{if(n.tagName==='INPUT'){if(n.checked)n.setAttribute('checked','');if(n.value)n.setAttribute('value',n.value);}});
-  return{html:domkit.toHtml(E.dom.main)};
+  return{html:domkit.toHtml(o.open?E.dom.body:E.dom.main)};
 }
 // Project Denim stage 4 (Dec 2026): payments and CPR numbers. The REAL js/project-denim.js over the payments test's in-memory Firestore: the state tiles, the By CPR list with one group
 // open (a group that mixes dates, a returned parcel, a parcel on two receipts, a very long CPR number), the By parcel list, and the named alert when the courier records cannot be read.

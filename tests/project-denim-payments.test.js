@@ -129,7 +129,7 @@ async function checks(src){
     // stage 2 board gets the payment chip and detail
     E.R("pdPaySet('status','');pdSetView('parcels')");await E.wait();
     const row=E.rows().filter(r=>/#6001/.test(r.textContent))[0];
-    o['parcel board: a delivered row carries the payment chip; the detail has CPR, expected net and the settle line']=!!row&&/Remitted/.test(row.textContent)&&(()=>{E.R('pdToggleParcel('+J(PAR(E,'6001').orderId)+')');const t=E.text();return /CPR \(receipt 1\)/.test(t)&&/Expected net \(whole parcel\)/.test(t)&&/4,779/.test(t)&&/PostEx settled/.test(t);})();
+    o['parcel board: a delivered row carries the payment chip; the detail has CPR, expected net and the settle line']=!!row&&/Remitted/.test(row.textContent)&&(()=>{E.R('pdv2pcDetailOpen(_pdPar.data.parcels.filter(p=>p.orderId==='+J(PAR(E,'6001').orderId)+')[0])');const t=E.dom.byClass(E.dom.body,'pdv2-sheet')[0].textContent;return /CPR \(receipt 1\)/.test(t)&&/Expected net \(whole parcel\)/.test(t)&&/4,779/.test(t)&&/PostEx settled/.test(t);})();
     o['parcel board: a dispatched row has no payment chip']=!E.rows().some(r=>/#6009/.test(r.textContent)&&/Remitted|Not remitted/.test(r.textContent));
     o['nothing in the payments views wrote anything']=E.log.writes===0;
   }
