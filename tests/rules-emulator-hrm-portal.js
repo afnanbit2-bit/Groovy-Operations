@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────────────────
    tests/rules-emulator-hrm-portal.js — HRM portal Phase 2 and 6: the PROPOSED rules for kiosk_requests, announcements, announcement_reads, recruitment and (Phase 6) user_accounts,
-   in the REAL Firestore emulator. Nothing here is published: the proposals live in hrm-portal/rules/*.rules.txt. This test splices them
-   into a COPY of the repo's real firestore.rules (so signedIn / isOwner / isManager / isOM / isQaRead are the real ones) and checks a
+   in the REAL Firestore emulator. Nothing here is published: the proposals live in hrm-portal/rules/*.rules.txt. These rules are now MERGED into
+   the repo's firestore.rules (18 Dec 2026, with the hrm_notifications lock and the paid-payslip delete block); this test runs against it and checks a
    principal matrix: owner, manager P4, manager P3, manager without the empId claim, worker, another worker, an unapproved sign-in
    (no claims), anonymous and QA, for read and write, plus shape, immutability and state-transition checks.
 
@@ -21,7 +21,7 @@ const path=require('path');
 const REPO=path.join(__dirname,'..');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,getDoc,getDocs,deleteDoc,updateDoc,collection,query,where,runTransaction,addDoc}=dep('firebase/firestore');
+const {doc,setDoc,getDoc,getDocs,deleteDoc,updateDoc,collection,query,where,orderBy,runTransaction,addDoc}=dep('firebase/firestore');
 
 let pass=0,fail=0;
 const T_ONLY=process.env.T_ONLY?new RegExp(process.env.T_ONLY,'i'):null;
@@ -42,13 +42,6 @@ const WORKER=P('emp-a',{role:'worker',empId:'e1'}),OTHER=P('emp-b',{role:'worker
 const UNAPPROVED=P('newbie');
 const QA={uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op',u:'claude',claims:{}};
 
-/** Splice a proposal into a copy of the real rules, before the two closing braces (match /documents and service). */
-function splice(base,snippets){
-  const trimmed=base.replace(/\s+$/,'');
-  const last=trimmed.lastIndexOf('}'),prev=trimmed.lastIndexOf('}',last-1);
-  return trimmed.slice(0,prev)+'\n'+snippets.join('\n')+'\n'+trimmed.slice(prev);
-}
-
 (async()=>{
   const BASE=fs.readFileSync(process.env.RULES_FILE||path.join(REPO,'firestore.rules'),'utf8');
   const KIOSK=fs.readFileSync(path.join(REPO,'hrm-portal/rules/kiosk_requests.rules.txt'),'utf8');
@@ -56,21 +49,11 @@ function splice(base,snippets){
   const RECRUIT=fs.readFileSync(path.join(REPO,'hrm-portal/rules/recruitment.rules.txt'),'utf8');
   const USERACC=fs.readFileSync(path.join(REPO,'hrm-portal/rules/user_accounts.rules.txt'),'utf8');
   const SHIFTREQ=fs.readFileSync(path.join(REPO,'hrm-portal/rules/shift_requests.rules.txt'),'utf8');
-  const env=await initializeTestEnvironment({projectId:process.env.EMU_PROJECT||'demo-portal',firestore:Object.assign({rules:splice(BASE,[KIOSK,ANN,RECRUIT,USERACC,SHIFTREQ])},hostOpt())});
+  const env=await initializeTestEnvironment({projectId:process.env.EMU_PROJECT||'demo-portal',firestore:Object.assign({rules:BASE},hostOpt())});
   const as=w=>w==='anon'?env.unauthenticatedContext().firestore():env.authenticatedContext(w.uid,Object.assign({email:w.email},w.claims)).firestore();
   const seed=(p,data)=>env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),...p.split('/')),data);});
   const reset=()=>env.clearFirestore();
   const seedPeople=async()=>{await seed('employees/e-p4',{name:'Manager Four',username:'mustafa',paygrade:'P4'});await seed('employees/e-p3',{name:'Manager Three',username:'arfat',paygrade:'P3'});};
-
-  // ---- the status quo, so the proposals are known to be what changes it
-  await t('status quo: the real firestore.rules (no proposal) has no rule for kiosk_requests or announcements: even the owner is refused',async()=>{
-    const e2=await initializeTestEnvironment({projectId:'demo-portal-base',firestore:Object.assign({rules:BASE},hostOpt())});
-    const db=e2.authenticatedContext(AFNAN.uid,{email:AFNAN.email}).firestore();
-    await assertFails(getDoc(doc(db,'kiosk_requests','x')));
-    await assertFails(getDoc(doc(db,'announcements','x')));
-    await assertFails(setDoc(doc(db,'announcement_reads','a_afnan'),{announcementId:'a',username:'afnan',readAt:1}));
-    await e2.cleanup();
-  });
 
   // =================================================================== kiosk_requests
   const KR=(o)=>Object.assign({employeeId:'e9',employeeName:'Danish Raza',machineId:'0017',department:'Cutting',type:'Leave',
@@ -276,12 +259,6 @@ function splice(base,snippets){
 
 
   // =================================================================== Phase 5: recruitment
-  await t('recruitment status quo: the real firestore.rules (no proposal) has no rule for the four collections: even the owner is refused',async()=>{
-    const e2=await initializeTestEnvironment({projectId:'demo-portal-base5',firestore:Object.assign({rules:BASE},hostOpt())});
-    const db=e2.authenticatedContext(AFNAN.uid,{email:AFNAN.email}).firestore();
-    for(const c of ['job_openings','job_applicants','interviews','onboarding_tasks'])await assertFails(getDoc(doc(db,c,'x')));
-    await e2.cleanup();
-  });
   const OWNERS=[[AFNAN,'owner afnan'],[AMMAR,'owner ammar']];
   const MANAGERS=[[MGR_P4,'manager mustafa'],[MGR_NOCLAIM,'manager arfat (no claims needed)']];
   const OUTSIDERS=[[WORKER,'worker'],[OTHER,'another worker'],[UNAPPROVED,'unapproved sign-in (no claims)'],['anon','anonymous']];
@@ -592,13 +569,6 @@ function splice(base,snippets){
 
   // =================================================================== Phase 6: user_accounts (proposed) and the real rules the Phase 6 writes meet
   const UA=(o)=>Object.assign({username:'emp-a',email:'emp-a@groovy.op',role:'worker',status:'active',employeeId:'e1',fingerprintAllowed:false},o||{});
-  await t('user_accounts status quo: the real rules have none, so even an owner is refused',async()=>{
-    const e2=await initializeTestEnvironment({projectId:'demo-portal-base2',firestore:Object.assign({rules:BASE},hostOpt())});
-    const db=e2.authenticatedContext(AFNAN.uid,{email:AFNAN.email}).firestore();
-    await assertFails(getDoc(doc(db,'user_accounts','u-emp-a')));
-    await assertFails(setDoc(doc(db,'user_accounts','u-emp-a'),UA({fingerprintAllowed:true})));
-    await e2.cleanup();
-  });
   await t('user_accounts: owners and Mustafa read (Login column), the person reads their own; Arfat, another worker, an unapproved sign-in and anonymous do not',async()=>{
     await reset();await seed('user_accounts/u-emp-a',UA());
     for(const w of [AFNAN,AMMAR,MGR_P4,WORKER,QA])await assertSucceeds(rd(w,'user_accounts/u-emp-a'));
@@ -825,7 +795,7 @@ function splice(base,snippets){
   });
 
   // ---- QA (claude@groovy.op): reads every collection the portal reads, writes none. The portal itself refuses every write for QA before any
-  // network call (hrm-portal/src/data/readOnly.ts); this is the second fence, the rules, against the REAL firestore.rules with the four proposals spliced in.
+  // network call (hrm-portal/src/data/readOnly.ts); this is the second fence, the rules, against the REAL firestore.rules (the portal blocks are merged in).
   // The portal's collections are read from registry.ts so a new one cannot be forgotten. The check is a DIFFERENTIAL: wherever an owner or Mustafa can
   // read a document, QA must too (list and get); and QA must be refused create, merge-set, update and delete everywhere. ma_* stays refused.
   const portalCollections=[...new Set([...fs.readFileSync(path.join(REPO,'hrm-portal/src/data/registry.ts'),'utf8').matchAll(/collection:\s*'([a-z_]+)'/g)].map(m=>m[1]))];
@@ -875,6 +845,77 @@ function splice(base,snippets){
       if(!reads.length)throw new Error(name+': no read rule found');
       for(const l of reads)if(!/:\s*if\s+isQaRead\(\)\s*\|\|/.test(l))throw new Error(name+': read rule without isQaRead(): '+l.trim());
     }
+  });
+
+  // =================================================================== hrm_notifications (locked 18 Dec 2026)
+  const NOTE=(o)=>Object.assign({id:'n1',type:'info',title:'t',message:'m',forUser:'emp-a',forRole:'',relatedTo:'',createdAt:1,readBy:[],priority:'normal',actionRequired:false,actionUrl:''},o||{});
+  const SARA=P('daniyal'); // a board user: staff, not an owner, not Mustafa
+  for(const [w,label] of [[AFNAN,'owner'],[AMMAR,'owner ammar'],[MGR_P4,'Mustafa'],[SARA,'other staff (board user)']])
+    await t('hrm_notifications: '+label+' can create a notice',async()=>{await reset();await assertSucceeds(setDoc(doc(as(w),'hrm_notifications','n1'),NOTE()));});
+  for(const [w,label] of [[WORKER,'a worker'],[OTHER,'another worker'],[UNAPPROVED,'an unapproved sign-in'],['anon','anonymous']])
+    await t('hrm_notifications: '+label+' cannot create a notice',async()=>{await reset();await assertFails(setDoc(doc(as(w),'hrm_notifications','n1'),NOTE()));});
+  await t('hrm_notifications: QA can still create its own notice only',async()=>{
+    await reset();await assertSucceeds(setDoc(doc(as(QA),'hrm_notifications','q1'),NOTE({forUser:'claude'})));
+    await assertFails(setDoc(doc(as(QA),'hrm_notifications','q2'),NOTE({forUser:'emp-a'})));
+  });
+  await t('hrm_notifications: the person it targets reads it (get and a forUser query)',async()=>{
+    await reset();await seed('hrm_notifications/n1',NOTE());
+    await assertSucceeds(getDoc(doc(as(WORKER),'hrm_notifications','n1')));
+    await assertSucceeds(getDocs(query(collection(as(WORKER),'hrm_notifications'),where('forUser','==','emp-a'))));
+  });
+  await t('hrm_notifications: forRole all reaches every signed-in person; forRole worker only workers',async()=>{
+    await reset();await seed('hrm_notifications/all',NOTE({id:'all',forUser:'',forRole:'all'}));await seed('hrm_notifications/wk',NOTE({id:'wk',forUser:'',forRole:'worker'}));
+    await assertSucceeds(getDoc(doc(as(OTHER),'hrm_notifications','all')));await assertSucceeds(getDoc(doc(as(OTHER),'hrm_notifications','wk')));
+    await assertFails(getDoc(doc(as(MGR_P3),'hrm_notifications','wk')));
+    await assertSucceeds(getDocs(query(collection(as(OTHER),'hrm_notifications'),where('forRole','==','all'))));
+  });
+  await t('hrm_notifications: another employee cannot read it, get or list',async()=>{
+    await reset();await seed('hrm_notifications/n1',NOTE());
+    await assertFails(getDoc(doc(as(OTHER),'hrm_notifications','n1')));
+    await assertFails(getDocs(collection(as(OTHER),'hrm_notifications')));
+    await assertFails(getDocs(query(collection(as(OTHER),'hrm_notifications'),where('forUser','==','emp-a'))));
+  });
+  await t('hrm_notifications: owners read any notice and list the collection; anonymous cannot',async()=>{
+    await reset();await seed('hrm_notifications/n1',NOTE());
+    for(const w of [AFNAN,AMMAR]){await assertSucceeds(getDoc(doc(as(w),'hrm_notifications','n1')));await assertSucceeds(getDocs(collection(as(w),'hrm_notifications')));}
+    await assertFails(getDoc(doc(as('anon'),'hrm_notifications','n1')));
+  });
+  await t('hrm_notifications: QA reads any notice and lists',async()=>{
+    await reset();await seed('hrm_notifications/n1',NOTE());
+    await assertSucceeds(getDoc(doc(as(QA),'hrm_notifications','n1')));await assertSucceeds(getDocs(collection(as(QA),'hrm_notifications')));
+  });
+  await t('hrm_notifications: the target can add themself to readBy and nothing else; others cannot',async()=>{
+    await reset();await seed('hrm_notifications/n1',NOTE());
+    await assertSucceeds(updateDoc(doc(as(WORKER),'hrm_notifications','n1'),{readBy:['emp-a']}));
+    await assertFails(updateDoc(doc(as(WORKER),'hrm_notifications','n1'),{title:'changed'}));
+    await assertFails(updateDoc(doc(as(OTHER),'hrm_notifications','n1'),{readBy:['emp-b']}));
+  });
+  await t('hrm_notifications: owner can update and delete; Mustafa and workers cannot delete',async()=>{
+    await reset();await seed('hrm_notifications/n1',NOTE());
+    await assertSucceeds(updateDoc(doc(as(AFNAN),'hrm_notifications','n1'),{title:'edited'}));
+    await assertFails(deleteDoc(doc(as(MGR_P4),'hrm_notifications','n1')));
+    await assertFails(deleteDoc(doc(as(WORKER),'hrm_notifications','n1')));
+    await assertSucceeds(deleteDoc(doc(as(AFNAN),'hrm_notifications','n1')));
+  });
+  // The query shapes js/hrm.js _hrmLoadNotifs issues (one per forUser / forRole value, never combined with orderBy).
+  await t('hrm_notifications: constrained bell queries are allowed (worker, manager); the old unfiltered orderBy query is refused',async()=>{
+    await reset();await seed('hrm_notifications/n1',NOTE());await seed('hrm_notifications/all',NOTE({id:'all',forUser:'',forRole:'all'}));
+    await seed('hrm_notifications/wk',NOTE({id:'wk',forUser:'',forRole:'worker'}));await seed('hrm_notifications/mg',NOTE({id:'mg',forUser:'',forRole:'manager'}));
+    await seed('hrm_notifications/om',NOTE({id:'om',forUser:'',forRole:'owner_manager'}));
+    const q=(w,f,v)=>getDocs(query(collection(as(w),'hrm_notifications'),where(f,'==',v)));
+    await assertSucceeds(q(WORKER,'forUser','emp-a'));await assertSucceeds(q(WORKER,'forRole','all'));await assertSucceeds(q(WORKER,'forRole','worker'));
+    for(const m of [MGR_P4,MGR_P3]){
+      await assertSucceeds(q(m,'forUser',m.u));await assertSucceeds(q(m,'forRole','all'));await assertSucceeds(q(m,'forRole','manager'));await assertSucceeds(q(m,'forRole','owner_manager'));
+    }
+    await assertFails(getDocs(query(collection(as(WORKER),'hrm_notifications'),orderBy('createdAt','desc'))));
+    await assertFails(getDocs(query(collection(as(MGR_P4),'hrm_notifications'),orderBy('createdAt','desc'))));
+    await assertFails(q(WORKER,'forRole','manager'));await assertFails(q(WORKER,'forRole','owner_manager'));await assertFails(q(MGR_P4,'forRole','worker'));
+    await assertSucceeds(getDocs(query(collection(as(AFNAN),'hrm_notifications'),orderBy('createdAt','desc'))));
+  });
+  await t('payslips: a paid payslip cannot be deleted, even by an owner; an unpaid one can',async()=>{
+    await reset();await seed('payslips/p1',{status:'paid',employeeId:'e1'});await seed('payslips/p2',{status:'draft',employeeId:'e1'});
+    await assertFails(deleteDoc(doc(as(AFNAN),'payslips','p1')));await assertFails(deleteDoc(doc(as(MGR_P4),'payslips','p1')));
+    await assertSucceeds(deleteDoc(doc(as(AFNAN),'payslips','p2')));
   });
 
   console.log('\n'+pass+' passed, '+fail+' failed');

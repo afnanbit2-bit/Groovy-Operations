@@ -1504,7 +1504,7 @@ service cloud.firestore {
         && d.halfDay is bool && (!d.halfDay || d.from == d.to)
         && d.dates is list && d.dates.size() >= 1 && d.dates.size() <= 60
         && d.dates[0] >= d.from && d.dates[d.dates.size() - 1] <= d.to
-        && d.days is number && d.days == (d.halfDay ? 0.5 : d.dates.size())
+        && d.days is number && ((d.halfDay == true && d.days == 0.5) || (d.halfDay == false && d.days == d.dates.size()))
         && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
         && d.requestedBy is string && d.requestedBy.size() >= 1 && d.requestedBy.size() <= 64
         && d.requestedByName is string && d.requestedByName.size() <= 60
@@ -1707,11 +1707,30 @@ service cloud.firestore {
     function qaOwnNotice(d) {
       return d.get('forUser', '') == 'claude' && d.get('forRole', '') == '';
     }
+    // 18 Dec 2026: LOCKED. Create: owners, Mustafa and the other staff accounts (not workers, not anonymous); QA only its own notice.
+    // Read: the person it targets (forUser = login name, or a forRole that covers them) and owners; QA reads all. Update: owners, or the
+    // target adding themself to readBy, or staff without changing forUser/forRole/readBy (deterministic-id re-sets). Delete: owners.
+    function hnMe() { return userEmail().split('@')[0]; }
+    function hnStaff() {
+    return signedIn() && (isOM() || isBoardUser() || isProdOps() || isStoreAccounts() || isWhSales() || isFulfil() || isPatternCutting());
+    }
+    function hnForMe(d) {
+    return d.get('forUser', '') == hnMe()
+    || d.get('forRole', '') == 'all'
+    || (d.get('forRole', '') == 'worker' && request.auth.token.get('role', '') == 'worker')
+    || (d.get('forRole', '') == 'manager' && isManager())
+    || (d.get('forRole', '') == 'owner_manager' && isOM())
+    || (d.get('forRole', '') == 'store' && (isStoreAccounts() || request.auth.token.get('role', '') == 'store'));
+    }
     match /hrm_notifications/{doc} {
-      allow read:   if isQaRead() || signedIn();
-      allow create: if signedIn() || (isQa() && qaOwnNotice(request.resource.data));
-      allow update: if signedIn() || (isQa() && qaOwnNotice(resource.data) && qaOwnNotice(request.resource.data));
-      allow delete: if signedIn();
+    allow read:   if isQaRead() || isOwner() || (signedIn() && hnForMe(resource.data));
+    allow create: if isOwner() || isMustafa() || hnStaff() || (isQa() && qaOwnNotice(request.resource.data));
+    allow update: if isOwner()
+    || (signedIn() && hnForMe(resource.data)
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']))
+    || (hnStaff() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['forUser','forRole','readBy']))
+    || (isQa() && qaOwnNotice(resource.data) && qaOwnNotice(request.resource.data));
+    allow delete: if isOwner();
     }
 
     // ── Bug Tracker ──
@@ -1799,9 +1818,30 @@ service cloud.firestore {
     match /signup_requests/{id} {
       allow write: if false;
     }
+    // =====================================================================================================================
+    // MERGED into this file 18 Dec 2026 (source copy: hrm-portal/rules/). HRM portal Phase 6: user_accounts (the Login column and the "Allow fingerprint sign-in" switch).
+    // Do not paste into firestore.rules without Ammar.
+    //
+    // Paste INSIDE `match /databases/{database}/documents { ... }`. Uses the helpers that file already has: signedIn(), isOwner(), isMustafa(), isQaRead().
+    //
+    // Today firestore.rules has NO rule for user_accounts, so every read and write is refused (default deny). The portal reads it for the Login
+    // column (status, role, username) and, with this rule, an owner can switch ONE field.
+    // Document id = the person's sign-in uid.
+    // Read    the person's own document (the "Sign-in devices" card on their profile), the owners and Mustafa (Login column), QA (repo-wide rule).
+    //         Arfat (a manager, but not Mustafa) cannot read other people's documents.
+    // Create  nobody from a browser (the sign-up function creates it with the admin SDK).
+    // Update  an OWNER (afnan, ammar), the one field `fingerprintAllowed`, a true or false, on a document that exists. Nothing else can change,
+    //         so an owner cannot use this to change a role, a status or an email.
+    // Delete  nobody.
+    // DECIDED (Ammar, 18 Dec 2026): Mustafa reads the Login column, read only. He can never write it, and neither can any manager: only an owner switches the fingerprint field.
+    // =====================================================================================================================
     match /user_accounts/{uid} {
-      allow read:  if isQaRead() || (authed() && request.auth.uid == uid);
-      allow write: if false;
+      allow read: if isQaRead() || isOwner() || isMustafa() || (signedIn() && request.auth.uid == uid);
+      allow create: if false;
+      allow update: if isOwner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fingerprintAllowed'])
+        && request.resource.data.fingerprintAllowed is bool;
+      allow delete: if false;
     }
     // Mood Boards (Phase 2 of the Notion+Milanote module, Sept 2026) — the
     // Milanote half, reached through the same Creative Hub. Same
@@ -3465,7 +3505,6 @@ service cloud.firestore {
       let n = request.resource.data;
       let x = n.get('dispute', null);
       let h = o.get('disputes', []);
-      let row = n.get('disputes', []) is list && n.get('disputes', []).size() == h.size() + 1 ? n.disputes[h.size()] : null;
       return isMasterAccounts()
         && o.get('derived', false) == true
         && o.status != 'void'
@@ -3475,16 +3514,17 @@ service cloud.firestore {
         && maText(x.get('reason', null))
         && h is list
         && (h.size() == 0 || n.disputes[0:h.size()] == h)
-        && row is map
-        && row.keys().hasOnly(['state','reason','note','by','at'])
-        && row.get('state', null) == x.state
-        && row.get('by', null) == maUser()
+        && n.get('disputes', []) is list && n.disputes.size() == h.size() + 1
+        && n.disputes[h.size()] is map
+        && n.disputes[h.size()].keys().hasOnly(['state','reason','note','by','at'])
+        && n.disputes[h.size()].get('state', null) == x.state
+        && n.disputes[h.size()].get('by', null) == maUser()
         && (x.state == 'open'
           ? !(o.get('dispute', null) is map && o.dispute.get('state', null) == 'open')
             && x.keys().hasOnly(['state','reason','by','at'])
             && x.get('by', null) == maUser()
             && x.get('at', null) is number && math.abs(x.at - request.time.toMillis()) <= 300000
-            && row.get('at', null) == x.at && row.get('reason', null) == x.reason
+            && n.disputes[h.size()].get('at', null) == x.at && n.disputes[h.size()].get('reason', null) == x.reason
           : o.get('dispute', null) is map && o.dispute.get('state', null) == 'open'
             && x.keys().hasOnly(['state','reason','by','at','resolvedBy','resolvedAt','note'])
             && x.get('by', null) == o.dispute.get('by', null)
@@ -3492,7 +3532,7 @@ service cloud.firestore {
             && x.reason == o.dispute.get('reason', null)
             && x.get('resolvedBy', null) == maUser()
             && x.get('resolvedAt', null) is number && math.abs(x.resolvedAt - request.time.toMillis()) <= 300000
-            && row.get('at', null) == x.resolvedAt && row.get('note', '') == x.get('note', ''))
+            && n.disputes[h.size()].get('at', null) == x.resolvedAt && n.disputes[h.size()].get('note', '') == x.get('note', ''))
         && !maLocked(o.quarter);
     }
     // CLAIMS (review S2): one live collection per CPR, held HERE and not only
@@ -4055,5 +4095,382 @@ service cloud.firestore {
         && ((gpReqIsEdit(o) && isGpManager()) || isOwner());
     }
     // END Gate Pass Phase 9
+  
+    // =====================================================================================================================
+    // MERGED into this file 18 Dec 2026 (source copy: hrm-portal/rules/). HRM portal Phase 2: announcements and announcement_reads.  Do not paste into firestore.rules without Ammar.
+    //
+    // Paste INSIDE `match /databases/{database}/documents { ... }`. Uses the helpers that file already has:
+    // signedIn(), isOM(), isOwner(), isMustafa(), isQaRead(), userEmail().
+    //
+    // Read announcements: an owner or manager, or an APPROVED sign-in (a custom claim `role` is set by the sign-up approval).
+    //   A sign-in with no claim (unapproved) and an anonymous caller read nothing. QA reads, per the repo-wide rule.
+    // Post / edit / pin / expire / repost: the owners (afnan, ammar) and Mustafa only (anPoster()). DECIDED (Ammar, 18 Dec 2026): "HR" for posting
+    //   is Mustafa for now. Arfat (also a manager) and every worker cannot post or edit, with or without a role claim. Arfat still READS.
+    //   When HR becomes someone else, change anPoster() (an email list or a claim).
+    // Delete: nobody (expire it instead).
+    // announcement_reads/{announcementId}_{loginName}: one marker per person per notice. The document id MUST be that pair and the
+    //   `username` field MUST be the caller's own login name (the email local part), so nobody can mark a notice read for somebody else
+    //   or overwrite a marker. Create only; never updated or deleted. A person reads their own markers; owners and managers read all
+    //   (the "n of m seen" count).
+    // Known gap, by design: createdAt/readAt are client clocks.
+    // =====================================================================================================================
+    function anApproved() { return signedIn() && request.auth.token.get('role', '') != ''; }
+    function anReader() { return isOM() || anApproved(); }
+    function anPoster() { return isOwner() || isMustafa(); }
+    function anFieldsOk(d) {
+      return d.title is string && d.title.size() >= 1 && d.title.size() <= 120
+        && d.body is string && d.body.size() >= 1 && d.body.size() <= 1000
+        && d.audience is string && d.audience.size() >= 1 && d.audience.size() <= 60
+        && d.pinned is bool && d.important is bool
+        && d.expiresOn is string && d.expiresOn.size() == 10
+        && d.expired is bool;
+    }
+    function anCreateOk(d) {
+      return d.keys().hasOnly(['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
+        && d.keys().hasAll(['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
+        && anFieldsOk(d)
+        && d.postedBy == userEmail().split('@')[0]
+        && d.postedByName is string && d.postedByName.size() <= 60
+        && d.createdAt is int
+        && d.expired == false
+        && d.rev == 1;
+    }
+    function anEditOk(o, n) {
+      return n.diff(o).affectedKeys().hasOnly(['title','body','audience','pinned','important','expiresOn','expired','rev'])
+        && anFieldsOk(n)
+        && n.rev == o.rev + 1;
+    }
+    match /announcements/{id} {
+      allow read: if isQaRead() || anReader();
+      allow create: if anPoster() && anCreateOk(request.resource.data);
+      allow update: if anPoster() && anEditOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
+    match /announcement_reads/{rid} {
+      allow read: if isQaRead() || isOM()
+        || (anApproved() && resource.data.username == userEmail().split('@')[0]);
+      allow create: if anReader()
+        && request.resource.data.keys().hasOnly(['announcementId','username','readAt'])
+        && request.resource.data.keys().hasAll(['announcementId','username','readAt'])
+        && request.resource.data.announcementId is string && request.resource.data.announcementId.size() >= 1
+        && request.resource.data.username == userEmail().split('@')[0]
+        && request.resource.data.readAt is int
+        && rid == request.resource.data.announcementId + '_' + request.resource.data.username;
+      allow update, delete: if false;
+    }
+
+    // =====================================================================================================================
+    // MERGED into this file 18 Dec 2026 (source copy: hrm-portal/rules/). HRM portal Phase 2: kiosk_requests.  Do not paste this into firestore.rules without Ammar.
+    //
+    // Paste INSIDE `match /databases/{database}/documents { ... }`, next to the other collection blocks. It uses the helpers that
+    // file already has: signedIn(), isOwner(), isManager(), isQaRead(), userEmail().
+    //
+    // Who: the OWNER (afnan, ammar), or a MANAGER (mustafa, arfat) whose employee record (the `empId` custom claim) has paygrade P4 or P5.
+    // A worker, an unapproved sign-in (no claims), a manager without the claim or below P4, and an anonymous caller get nothing.
+    // QA (claude@groovy.op) may read, per the repo-wide QA-reads-everything rule.
+    // Create: fixed shape, status Open, rev 1, seenAt/doneAt 0, one history line, loggedBy is the caller's own login name.
+    // Update: only status, seenAt, doneAt, rev, history may change; rev +1; one history line appended; Open -> In progress | Done,
+    //         In progress -> Done | Open, Done -> Open. Nothing else about the request can be edited.
+    // Delete: nobody (a mistaken request is moved to Done with a note in the history, never erased).
+    // Known gap, by design: createdAt/at are client clocks (a rule cannot require request.time and keep the app's offline-safe write).
+    // =====================================================================================================================
+    function krGrade() {
+      return get(/databases/$(database)/documents/employees/$(request.auth.token.get('empId', 'none'))).data.get('paygrade', '');
+    }
+    function krStaff() {
+      return isOwner()
+        || (isManager() && request.auth.token.get('empId', '') != '' && krGrade() in ['P4', 'P5']);
+    }
+    function krCreateOk(d) {
+      return d.keys().hasOnly(['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
+        && d.keys().hasAll(['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
+        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+        && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 80
+        && d.machineId is string && d.machineId.size() == 4
+        && d.department is string && d.department.size() <= 60
+        && d.type in ['Leave','Advance','Attendance correction','Shift change','Document (salary slip copy)','Other']
+        && d.details is list && d.details.size() >= 1 && d.details.size() <= 6
+        && d.loggedBy == userEmail().split('@')[0]
+        && d.loggedByName is string && d.loggedByName.size() <= 60
+        && d.via in ['supervisor','kiosk']
+        && d.sentTo in ['HR','Accounts']
+        && d.status == 'Open'
+        && d.createdAt is int && d.seenAt == 0 && d.doneAt == 0
+        && d.rev == 1
+        && d.history is list && d.history.size() == 1;
+    }
+    function krMoveOk(o, n) {
+      return n.diff(o).affectedKeys().hasOnly(['status','seenAt','doneAt','rev','history'])
+        && n.rev == o.rev + 1
+        && n.history is list && n.history.size() == o.history.size() + 1
+        && n.seenAt is int && n.doneAt is int
+        && ((o.status == 'Open' && n.status in ['In progress','Done'])
+            || (o.status == 'In progress' && n.status in ['Done','Open'])
+            || (o.status == 'Done' && n.status == 'Open'));
+    }
+    match /kiosk_requests/{id} {
+      allow read: if isQaRead() || krStaff();
+      allow create: if krStaff() && krCreateOk(request.resource.data);
+      allow update: if krStaff() && krMoveOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
+
+    // =====================================================================================================================
+    // MERGED into this file 18 Dec 2026 (source copy: hrm-portal/rules/). HRM portal Phase 5: recruitment (job_openings, job_applicants, interviews, onboarding_tasks).
+    // Do not paste this into firestore.rules without Ammar.
+    //
+    // Paste INSIDE `match /databases/{database}/documents { ... }`, next to the other collection blocks. It uses the helpers that
+    // file already has: signedIn(), isOwner(), isOM(), isQaRead(), userEmail().
+    //
+    // Who: OWNERS (afnan, ammar) and MANAGERS (mustafa, arfat), decided by e-mail like the rest of the file (isOM). A worker, an unapproved
+    // sign-in, an anonymous caller and QA (read only) get nothing or read-only. Candidate personal data (phone, last six CNIC digits, notes)
+    // is therefore never readable by a worker.
+    //   job_openings     read isOM. create, update isOwner (Post a job, Put on hold, Close, Reopen).
+    //   job_applicants   read, create, update isOM. Update touches only stage, stageAt, notes, docs, updatedAt, rev; notes are append only.
+    //   interviews       read, create, update isOM. Update is the feedback only.
+    //   onboarding_tasks read, create, update isOM; the joining checklist template (document id `template`) is owner only.
+    // Delete: nobody, on any of the four (an opening is Closed, a candidate is Rejected, a checklist stays).
+    // Every update must raise `rev` by exactly one, so a stale screen cannot overwrite a newer change: it is refused and the screen says so.
+    // Known gaps, by design: createdAt, updatedAt and doneAt are client clocks (a rule cannot require request.time and keep an offline-safe
+    // write); a rule cannot loop over `items`, so a checklist's step labels and `done` flags are checked for count and size only, not one by
+    // one; the CNIC is limited to six digits here, which is how the screen stores it ("Ending 482913").
+    // =====================================================================================================================
+    function rcEmail() { return userEmail().split('@')[0]; }
+    function rcDate(s) { return s is string && (s.size() == 0 || s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
+    function rcStrs(l, n) { return l is list && l.size() <= n; }
+
+    // ---- job_openings
+    function joKeys() {
+      return ['ref','title','dept','desig','reportsTo','location','employmentType','workplaceType','vacancies','shift','issueDate','closeDate','urgent','description',
+        'responsibilities','education','expMin','expMax','mustSkills','niceSkills','languages','machines','physical','docsNeeded','questions','salaryMin','salaryMax',
+        'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev'];
+    }
+    function joShapeOk(d) {
+      return d.keys().hasOnly(joKeys()) && d.keys().hasAll(joKeys())
+        && d.ref is string && d.ref.size() >= 4 && d.ref.size() <= 12
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 120
+        && d.dept is string && d.dept.size() <= 60
+        && d.desig is string && d.desig.size() <= 120
+        && d.reportsTo is string && d.reportsTo.size() <= 80
+        && d.location in ['Karachi factory','Office','Remote']
+        && d.employmentType in ['Full time','Part time','Contract','Piece rate']
+        && d.workplaceType == 'On site'
+        && d.vacancies is int && d.vacancies >= 1 && d.vacancies <= 999
+        && d.shift is string && d.shift.size() <= 60
+        && rcDate(d.issueDate) && rcDate(d.closeDate)
+        && (d.issueDate.size() == 0 || d.closeDate.size() == 0 || d.closeDate >= d.issueDate)
+        && d.urgent is bool
+        && d.description is string && d.description.size() <= 4000
+        && rcStrs(d.responsibilities, 8) && rcStrs(d.mustSkills, 20) && rcStrs(d.niceSkills, 20) && rcStrs(d.languages, 8) && rcStrs(d.machines, 8)
+        && rcStrs(d.docsNeeded, 8) && rcStrs(d.benefits, 10) && rcStrs(d.sources, 8) && rcStrs(d.rounds, 5)
+        && d.questions is list && d.questions.size() <= 5
+        && d.education in ['No formal education','Primary','Matric','Intermediate','Bachelor','Master']
+        && d.expMin is int && d.expMin >= 0 && d.expMax is int && d.expMax >= d.expMin
+        && d.physical is string && d.physical.size() <= 200
+        && d.salaryMin is int && d.salaryMin >= 0 && d.salaryMax is int && d.salaryMax >= d.salaryMin && d.salaryMax <= 10000000
+        && d.payType in ['Fixed salary','Piece rate']
+        && d.overtime is bool
+        && d.probationMonths in [0,1,2,3,6]
+        && d.reviewer is string && d.reviewer.size() <= 80
+        && d.autoReject is bool
+        && d.status in ['Draft','Open','On hold','Closed']
+        && rcDate(d.posted)
+        && d.createdBy is string && d.createdBy.size() <= 64 && d.createdByName is string && d.createdByName.size() <= 80
+        && d.createdAt is int && d.updatedAt is int && d.rev is int
+        // a published opening is complete: a department and a salary range
+        && (d.status == 'Draft' || (d.dept.size() >= 1 && d.salaryMin >= 1 && d.posted != ''));
+    }
+    function joCreateOk(d) {
+      return joShapeOk(d) && d.rev == 1 && d.status in ['Draft','Open'] && d.createdBy == rcEmail();
+    }
+    // the moves the screen offers: Draft to Open; Open to On hold or Closed; On hold to Open or Closed; Closed to Open
+    function joMoveOk(o, n) {
+      return (o.status == 'Draft' && n.status in ['Draft','Open'])
+        || (o.status == 'Open' && n.status in ['On hold','Closed'])
+        || (o.status == 'On hold' && n.status in ['Open','Closed'])
+        || (o.status == 'Closed' && n.status == 'Open');
+    }
+    function joUpdateOk(o, n) {
+      return joShapeOk(n) && n.rev == o.rev + 1
+        && !n.diff(o).affectedKeys().hasAny(['ref','createdBy','createdByName','createdAt'])
+        && joMoveOk(o, n)
+        // only a draft can be edited; a published opening changes status (and the stamps) and nothing else
+        && (o.status == 'Draft' || n.diff(o).affectedKeys().hasOnly(['status','posted','updatedAt','rev']));
+    }
+    match /job_openings/{id} {
+      allow read: if isQaRead() || isOM();
+      allow create: if isOwner() && joCreateOk(request.resource.data);
+      allow update: if isOwner() && joUpdateOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
+
+    // ---- job_applicants
+    function jaKeys() {
+      return ['ref','fullName','opening','stage','stageAt','source','phone','cnicLast6','expectedSalary','applied','docs','notes','createdBy','createdAt','updatedAt','rev'];
+    }
+    function jaShapeOk(d) {
+      return d.keys().hasOnly(jaKeys()) && d.keys().hasAll(jaKeys())
+        && d.ref is string && d.ref.size() >= 4 && d.ref.size() <= 12
+        && d.fullName is string && d.fullName.size() >= 1 && d.fullName.size() <= 80
+        && d.opening is string && d.opening.size() >= 1 && d.opening.size() <= 64
+        && d.stage in ['Applied','Screening','Interview','Offer','Hired','Rejected']
+        && d.stageAt is int
+        && d.source in ['Walk-in','Referral','Rozee','LinkedIn','Instagram']
+        && d.phone is string && d.phone.size() <= 20
+        && d.cnicLast6 is string && (d.cnicLast6.size() == 0 || d.cnicLast6.matches('^[0-9]{6}$'))
+        && d.expectedSalary is int && d.expectedSalary >= 0 && d.expectedSalary <= 10000000
+        && d.applied is string && d.applied.size() == 10
+        && rcStrs(d.docs, 8)
+        && d.notes is list && d.notes.size() >= 1 && d.notes.size() <= 200
+        && d.createdBy is string && d.createdBy.size() <= 64
+        && d.createdAt is int && d.updatedAt is int && d.rev is int;
+    }
+    function jaCreateOk(d) {
+      return jaShapeOk(d) && d.rev == 1 && d.stage == 'Applied' && d.notes.size() == 1 && d.createdBy == rcEmail()
+        // the opening it is for exists and is open
+        && get(/databases/$(database)/documents/job_openings/$(d.opening)).data.status == 'Open';
+    }
+    function jaUpdateOk(o, n) {
+      return jaShapeOk(n) && n.rev == o.rev + 1
+        && n.diff(o).affectedKeys().hasOnly(['stage','stageAt','notes','docs','updatedAt','rev'])
+        // notes are append only: the old ones stay where they were, at most two new ones (a stage move and a note)
+        && n.notes.size() >= o.notes.size() && n.notes.size() <= o.notes.size() + 2
+        && n.notes[0:o.notes.size()] == o.notes;
+    }
+    match /job_applicants/{id} {
+      allow read: if isQaRead() || isOM();
+      allow create: if isOM() && jaCreateOk(request.resource.data);
+      allow update: if isOM() && jaUpdateOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
+
+    // ---- interviews
+    function ivKeys() {
+      return ['ref','applicant','opening','round','interviewer','mode','date','time','status','rating','recommendation','feedback','createdBy','createdAt','doneAt','rev'];
+    }
+    function ivShapeOk(d) {
+      return d.keys().hasOnly(ivKeys()) && d.keys().hasAll(ivKeys())
+        && d.ref is string && d.ref.size() >= 4 && d.ref.size() <= 12
+        && d.applicant is string && d.applicant.size() >= 1 && d.applicant.size() <= 64
+        && d.opening is string && d.opening.size() <= 64
+        && d.round in ['Round 1','Round 2','Final']
+        && d.interviewer is string && d.interviewer.size() >= 1 && d.interviewer.size() <= 80
+        && d.mode in ['In person','Phone']
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
+        && d.status in ['Scheduled','Done']
+        && d.rating is int && d.rating >= 0 && d.rating <= 5
+        && d.recommendation in ['','Hire','No hire']
+        && d.feedback is string && d.feedback.size() <= 1000
+        && d.createdBy is string && d.createdBy.size() <= 64
+        && d.createdAt is int && d.doneAt is int && d.rev is int
+        && (d.status == 'Scheduled' ? (d.rating == 0 && d.recommendation == '' && d.feedback == '' && d.doneAt == 0)
+                                    : (d.rating >= 1 && d.recommendation in ['Hire','No hire'] && d.doneAt > 0));
+    }
+    function ivCreateOk(d) {
+      return ivShapeOk(d) && d.rev == 1 && d.status == 'Scheduled' && d.createdBy == rcEmail();
+    }
+    // feedback: Scheduled to Done, or Done to Done (updating the feedback); nothing else about the booking changes
+    function ivUpdateOk(o, n) {
+      return ivShapeOk(n) && n.rev == o.rev + 1 && n.status == 'Done'
+        && n.diff(o).affectedKeys().hasOnly(['status','rating','recommendation','feedback','doneAt','rev'])
+        && (o.status == 'Scheduled' || n.doneAt == o.doneAt);
+    }
+    match /interviews/{id} {
+      allow read: if isQaRead() || isOM();
+      allow create: if isOM() && ivCreateOk(request.resource.data);
+      allow update: if isOM() && ivUpdateOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
+
+    // ---- onboarding_tasks: one checklist per new hire (document id = the employee id), and `template`
+    function obHireOk(id, d) {
+      return d.keys().hasOnly(['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
+        && d.keys().hasAll(['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
+        && d.kind == 'hire' && d.employee == id
+        && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 80
+        && d.designation is string && d.designation.size() <= 80
+        && d.joined is string && (d.joined.size() == 0 || d.joined.size() == 10)
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 40
+        && d.startedBy is string && d.startedBy.size() <= 64
+        && d.startedAt is int && d.updatedAt is int && d.rev is int;
+    }
+    function obTemplateOk(d) {
+      return d.keys().hasOnly(['kind','items','updatedBy','updatedAt','rev'])
+        && d.keys().hasAll(['kind','items','updatedBy','updatedAt','rev'])
+        && d.kind == 'template'
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 40
+        && d.updatedBy is string && d.updatedBy.size() <= 64
+        && d.updatedAt is int && d.rev is int;
+    }
+    match /onboarding_tasks/{id} {
+      allow read: if isQaRead() || isOM();
+      allow create: if (id == 'template' && isOwner() && obTemplateOk(request.resource.data) && request.resource.data.rev == 1)
+        || (id != 'template' && isOM() && obHireOk(id, request.resource.data) && request.resource.data.rev == 1 && request.resource.data.startedBy == rcEmail());
+      allow update: if (id == 'template' && isOwner() && obTemplateOk(request.resource.data) && request.resource.data.rev == resource.data.rev + 1)
+        || (id != 'template' && isOM() && obHireOk(id, request.resource.data) && request.resource.data.rev == resource.data.rev + 1
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items','updatedAt','rev'])
+            && request.resource.data.items.size() == resource.data.items.size());
+      allow delete: if false;
+    }
+
+    // =====================================================================================================================
+    // PROPOSED, NOT PUBLISHED. HRM portal: shift_requests (Shift Requests screen).  Do not paste this into firestore.rules without Ammar.
+    //
+    // Paste INSIDE `match /databases/{database}/documents { ... }`, next to the other collection blocks. It uses the helpers that
+    // file already has: signedIn(), isQaRead(), isOM(), userEmail(), phBy(), phIsDayStr() and isHrmExcuser() (afnan, ammar, mustafa by EMAIL).
+    // It needs no other change. It does NOT replace anything in firestore.rules.
+    //
+    // What a document is: an ask that a person works another shift for some days, written by an approver on the person's behalf.
+    //   {employeeId, employeeName, department, shift, fromDate, toDate, reason, status, requestedBy, requestedByName, createdAt,
+    //    decidedBy, decidedByName, decidedAt, decisionNote}
+    //   shift is a template key; fromDate and toDate are inclusive Asia/Karachi days (YYYY-MM-DD).
+    //   Once APPROVED, the attendance and payroll maths use that shift for those days only (js/hrm-shifts.js hshiftRequestFor, hrm-portal/src/logic/shifts.ts requestFor).
+    //
+    // Read:   QA (the repo-wide QA-reads-everything rule), owners and managers (afnan, ammar, mustafa, arfat), and the person themselves
+    //         (the `empId` custom claim equals employeeId; a worker's list query must say where employeeId == their empId).
+    // Create: afnan, ammar or mustafa only, status 'waiting', nothing decided yet, requestedBy is the caller's own login name,
+    //         createdAt within five minutes of the server clock, fixed key list, reason 5 to 300 characters, shift one of the known keys,
+    //         toDate not before fromDate (the portal does not cap the length; a rule cannot do date arithmetic on strings).
+    // Update: afnan, ammar or mustafa only, and ONLY status, decidedBy, decidedByName, decidedAt, decisionNote may change. A waiting request becomes
+    //         approved, rejected or cancelled; an approved one can be cancelled (taking an approval back). Anything already rejected or cancelled is final.
+    //         decidedBy is the caller's own login name and decidedAt is within five minutes of the server clock. Every other field is immutable.
+    // Delete: nobody (a mistaken request is cancelled, never erased: the engines ignore it and the history stays).
+    // Arfat (a manager) can read everything and write nothing. A worker, an unapproved sign-in (no claims) and an anonymous caller write nothing.
+    // Known gap, by design: nothing here stops two approved requests of one person from overlapping; the engines let the one decided last win and
+    // the portal says so (hrm-portal/src/logic/shifts.ts requestIssues).
+    // =====================================================================================================================
+    function srqKeys() {
+      return ['employeeId','employeeName','department','shift','fromDate','toDate','reason','status','requestedBy','requestedByName','createdAt','decidedBy','decidedByName','decidedAt','decisionNote'];
+    }
+    function srqCreateOk(d) {
+      return d.keys().hasOnly(srqKeys()) && d.keys().hasAll(srqKeys())
+        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+        && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 80
+        && d.department is string && d.department.size() <= 60
+        && d.shift in ['cutting','stitching','quality_check','fulfilment','store_room','cleaning','office']
+        && phIsDayStr(d.fromDate) && phIsDayStr(d.toDate) && d.toDate >= d.fromDate
+        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300
+        && d.status == 'waiting'
+        && phBy(d.requestedBy)
+        && d.requestedByName is string && d.requestedByName.size() <= 60
+        && d.createdAt is number && math.abs(d.createdAt - request.time.toMillis()) <= 300000
+        && d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.decisionNote == '';
+    }
+    function srqMoveOk(o, n) {
+      return n.diff(o).affectedKeys().hasOnly(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
+        && ((o.status == 'waiting' && n.status in ['approved','rejected','cancelled'])
+            || (o.status == 'approved' && n.status == 'cancelled'))
+        && phBy(n.decidedBy)
+        && n.decidedByName is string && n.decidedByName.size() <= 60
+        && n.decidedAt is number && math.abs(n.decidedAt - request.time.toMillis()) <= 300000
+        && n.decisionNote is string && n.decisionNote.size() <= 200;
+    }
+    match /shift_requests/{id} {
+      allow read: if isQaRead() || isOM()
+        || (signedIn() && request.auth.token.get('empId', '') != '' && request.auth.token.get('empId', '') == resource.data.employeeId);
+      allow create: if isHrmExcuser() && srqCreateOk(request.resource.data);
+      allow update: if isHrmExcuser() && srqMoveOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
   }
 }
