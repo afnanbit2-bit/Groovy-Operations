@@ -11,7 +11,7 @@ window.__pre_exportPayrollExcel=function(){
   const monthLabel=_payrollMonthLabel(_payrollComputed.monthKey);
   const header=['#','Employee','Designation','Department','Grade','Basic','Days','Present','Late','Late→Abs','Effective Absent','Daily Rate','Absent Deduction','Gross','Advance','Loan','Other','Total Deductions','Net Salary'];
   const data=[
-    [`Groovy Operations — Salary Sheet ${monthLabel}`],
+    [`GRVY Operations — Salary Sheet ${monthLabel}`],
     [],
     header
   ];
@@ -47,7 +47,7 @@ window.__pre_exportPayrollPDF=function(){
   const pdf=new jsPDF({unit:'mm',format:'a4',orientation:'landscape'});
   const monthLabel=_payrollMonthLabel(_payrollComputed.monthKey);
   pdf.setFont('helvetica','bold');pdf.setFontSize(14);
-  pdf.text('Groovy Operations — Salary Sheet',14,14);
+  pdf.text('GRVY Operations — Salary Sheet',14,14);
   pdf.setFont('helvetica','normal');pdf.setFontSize(10);
   pdf.text(monthLabel,14,20);
   pdf.text(`Prepared by: ${session.name}`,14,25);

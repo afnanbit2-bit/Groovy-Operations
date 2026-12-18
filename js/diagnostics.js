@@ -99,7 +99,7 @@
       'overflow:auto;-webkit-overflow-scrolling:touch');
     el.innerHTML=
       '<div style="max-width:620px;margin:0 auto">'+
-      '<div style="font-size:19px;font-weight:700;margin-bottom:6px">Groovy Operations didn’t finish loading</div>'+
+      '<div style="font-size:19px;font-weight:700;margin-bottom:6px">GRVY Operations didn’t finish loading</div>'+
       '<div style="color:#6B6B6B;margin-bottom:16px">'+esc(reason)+'</div>'+
       '<button id="gv-diag-retry" style="width:100%;padding:13px;margin-bottom:8px;border:1px solid #111;'+
         'background:#111;color:#fff;border-radius:10px;font:inherit;font-weight:600;cursor:pointer">Reload the page</button>'+

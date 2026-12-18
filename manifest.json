@@ -1,7 +1,7 @@
 {
   "name": "GRVY Operations",
   "short_name": "Groovy Ops",
-  "description": "Groovy Operations internal business platform",
+  "description": "GRVY Operations internal business platform",
   "start_url": "/index.html",
   "scope": "/",
   "display": "standalone",
