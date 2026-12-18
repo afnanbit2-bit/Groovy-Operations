@@ -36,7 +36,7 @@ service cloud.firestore {
     // uid. Mirror: QA_UID in tools/qa-probe.js checks the two agree.
     function isQa() {
       return request.auth != null
-        && (request.auth.token.get('email', '') == 'claude@groovy.op'
+        && (rtk().get('email', '') == 'claude@groovy.op'
             || request.auth.uid == '8TKOO3GKhBb0NSEEK15LFTIAshI2');
     }
     function signedIn() { return request.auth != null && !isQa(); }
@@ -50,7 +50,11 @@ service cloud.firestore {
     // clauses stay fenced. tests/qa-read-guard.test.js fails if a read rule is
     // added that does not go through this helper.
     function isQaRead() { return isQa() && request.method in ['get', 'list']; }
-    function userEmail() { return request.auth.token.email; }
+    // Short aliases (the compiled rules are capped in bytes): rqd = the incoming document, rsd = the stored document, rtk = the auth token.
+    function rqd() { return request.resource.data; }
+    function rsd() { return resource.data; }
+    function rtk() { return request.auth.token; }
+    function userEmail() { return rtk().email; }
     function isOwner() {
       return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'];
     }
@@ -130,8 +134,8 @@ service cloud.firestore {
     // then move the date -- and refused a locker who is not a Board owner
     // their own unlock, since it only let `lockedBy` change TO the caller.
     function tbLockOk() {
-      let r = resource.data;
-      let d = request.resource.data;
+      let r = rsd();
+      let d = rqd();
       let wasLocked = r.get('locked', false) == true;
       return isBoardOwner()
         || ( wasLocked
@@ -164,7 +168,7 @@ service cloud.firestore {
     // payslips reads were `signedIn() && !isFulfil()` until 17 Dec 2026), and a sign-in whose token has no email claim
     // (a custom-token / passkey sign-in may) must stay exactly as it was before Phase D -- able to
     // read. userEmail() would be an evaluation error there, and an error under `!` denies.
-    function isFulfil() { return signedIn() && request.auth.token.get('email', '') == 'umair@groovy.op'; }
+    function isFulfil() { return signedIn() && rtk().get('email', '') == 'umair@groovy.op'; }
 
     // Production Ops data layer (12 Oct 2026). By username -> email, never by role.
     //   isProdOps()        the whole audience: afnan, ammar, mustafa and uzaib (Kashif,
@@ -186,7 +190,7 @@ service cloud.firestore {
     // minted in the same commit matches it, that cutQty adds up to the bundles, that the rolls were held for this PO. Those
     // stay in the app's transaction (poeMakeLive). Kashif is trusted to write his own entry keys and the make-live set; a
     // modified client of his could write odd values there, but nothing outside that set.
-    function pofKashif() { return signedIn() && request.auth.token.get('email', '') == 'uzaib@groovy.op'; }
+    function pofKashif() { return signedIn() && rtk().get('email', '') == 'uzaib@groovy.op'; }
     // Written only by Kashif, only on a flow:2 PO that is not live yet (and never by anyone else, live or not).
     function pofEntryKeys() { return ['cutEntry','entryStartedAt','entryStartedBy']; }
     // What the make-live commit writes besides cutEntry.committed* (poCutTxPlan + poeMakeLive's extraPo). Nobody else may
@@ -199,9 +203,9 @@ service cloud.firestore {
     // QC Department Phase 0: the QC stamps a flow:2 PO gets AFTER it is live (receiving started, reconciliation closed, reopened).
     // Nobody may write them before the PO is live. Once live they are written through the existing QC path (pofGeneralOk).
     function pofQcStamps() { return ['qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; }
-    function pofAff() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function pofAff() { return rqd().diff(rsd()).affectedKeys(); }
     function pofIsLive(d) { return d.get('cutEntry', {}).get('committedAt', null) != null || d.get('cutAt', null) != null; }
-    function pofFlowSame() { return request.resource.data.get('flow', null) == resource.data.get('flow', null); }
+    function pofFlowSame() { return rqd().get('flow', null) == rsd().get('flow', null); }
     function pofDraftOk(d, id) {
       return d.get('flow', null) == 2
         && d.get('poStatus', '') == 'reserved'
@@ -212,41 +216,41 @@ service cloud.firestore {
     }
     // Kashif saving what he typed: only the entry keys, and (the first save of a draft) the move to in progress.
     function pofEntryOk() {
-      return resource.data.get('flow', null) == 2
-        && !pofIsLive(resource.data) && !pofIsLive(request.resource.data)
+      return rsd().get('flow', null) == 2
+        && !pofIsLive(rsd()) && !pofIsLive(rqd())
         && pofAff().hasOnly(['cutEntry','entryStartedAt','entryStartedBy','poStatus','currentStage','releasedAt'])
-        && request.resource.data.get('cutEntry', null) is map
-        && request.resource.data.cutEntry.get('rev', null) == resource.data.get('cutEntry', {}).get('rev', 0) + 1
-        && request.resource.data.cutEntry.get('updatedBy', '') == 'uzaib'
-        && !request.resource.data.cutEntry.keys().hasAny(['committedAt','committedBy','passId','committedRev'])
+        && rqd().get('cutEntry', null) is map
+        && rqd().cutEntry.get('rev', null) == rsd().get('cutEntry', {}).get('rev', 0) + 1
+        && rqd().cutEntry.get('updatedBy', '') == 'uzaib'
+        && !rqd().cutEntry.keys().hasAny(['committedAt','committedBy','passId','committedRev'])
         && (!pofAff().hasAny(['entryStartedAt','entryStartedBy'])
-            || (resource.data.get('entryStartedAt', null) == null
-                && request.resource.data.get('entryStartedAt', null) is number
-                && request.resource.data.get('entryStartedBy', '') == 'uzaib'))
+            || (rsd().get('entryStartedAt', null) == null
+                && rqd().get('entryStartedAt', null) is number
+                && rqd().get('entryStartedBy', '') == 'uzaib'))
         && (!pofAff().hasAny(['poStatus','currentStage'])
-            || (resource.data.get('poStatus', '') == 'reserved' && resource.data.get('currentStage', null) == null
-                && request.resource.data.get('poStatus', '') == 'in_production'
-                && request.resource.data.get('currentStage', '') == 'cutting'));
+            || (rsd().get('poStatus', '') == 'reserved' && rsd().get('currentStage', null) == null
+                && rqd().get('poStatus', '') == 'in_production'
+                && rqd().get('currentStage', '') == 'cutting'));
     }
     // Kashif making the PO live: from in progress, in the one commit that also mints the gate pass.
     function pofLiveOk() {
-      return resource.data.get('flow', null) == 2
-        && !pofIsLive(resource.data)
-        && resource.data.get('poStatus', '') == 'in_production'
-        && resource.data.get('currentStage', '') == 'cutting'
-        && resource.data.get('entryStartedAt', null) != null
-        && request.resource.data.get('cutEntry', {}).get('committedAt', null) is number
-        && request.resource.data.get('cutEntry', {}).get('committedBy', '') == 'uzaib'
-        && request.resource.data.get('liveBy', '') == 'uzaib'
-        && request.resource.data.get('liveAt', null) is number
+      return rsd().get('flow', null) == 2
+        && !pofIsLive(rsd())
+        && rsd().get('poStatus', '') == 'in_production'
+        && rsd().get('currentStage', '') == 'cutting'
+        && rsd().get('entryStartedAt', null) != null
+        && rqd().get('cutEntry', {}).get('committedAt', null) is number
+        && rqd().get('cutEntry', {}).get('committedBy', '') == 'uzaib'
+        && rqd().get('liveBy', '') == 'uzaib'
+        && rqd().get('liveAt', null) is number
         // QC Department Phase 5: make-live lands the PO straight at 'qc' and nowhere else (js/po-entry.js poeMakeLive passes
         // nextStage:'qc'). Phase 0 also accepted 'bundling' for an older cached client; that is gone. A made-live PO that is
         // ALREADY stored at 'bundling' (made live before Phase 1) is not judged here (this clause needs !pofIsLive): its heal to
         // 'qc' by the QC people goes through pofGeneralOk.
-        && request.resource.data.get('currentStage', '') == 'qc'
+        && rqd().get('currentStage', '') == 'qc'
         && pofAff().hasOnly(pofCutKeys().concat(['cutEntry','cutOverride']))
-        && request.resource.data.cutEntry.diff(resource.data.cutEntry).affectedKeys().hasOnly(['committedAt','committedBy','passId','committedRev'])
-        && request.resource.data.get('stages', {}).diff(resource.data.get('stages', {})).affectedKeys().hasOnly(['cutting']);
+        && rqd().cutEntry.diff(rsd().cutEntry).affectedKeys().hasOnly(['committedAt','committedBy','passId','committedRev'])
+        && rqd().get('stages', {}).diff(rsd().get('stages', {})).affectedKeys().hasOnly(['cutting']);
     }
     // Kashif cutting a LEGACY PO (no `flow` key) with the classic "Mark Cutting Done" button. uzaib is the only account with
     // stages:['cutting'] (js/auth.js), and js/pos.js markCuttingDone -> poCutCommit -> poCutTxPlan writes the PO with exactly this
@@ -257,28 +261,28 @@ service cloud.firestore {
     // Only for a PO that is waiting to be cut: the same gate js/pos.js poCutLiveCheck applies (in production or no status, at cutting,
     // cutting not done), and not yet cut (no cutAt). A legacy PO that already has a cut, or one at any other stage, is not his.
     function pofLegacyCutOk() {
-      return resource.data.get('flow', null) == null
-        && resource.data.get('currentStage', '') == 'cutting'
-        && resource.data.get('poStatus', '') in ['', 'in_production']
-        && resource.data.get('cutAt', null) == null
-        && resource.data.get('stages', {}).get('cutting', {}).get('done', false) != true
-        && request.resource.data.get('currentStage', '') == 'bundling'
+      return rsd().get('flow', null) == null
+        && rsd().get('currentStage', '') == 'cutting'
+        && rsd().get('poStatus', '') in ['', 'in_production']
+        && rsd().get('cutAt', null) == null
+        && rsd().get('stages', {}).get('cutting', {}).get('done', false) != true
+        && rqd().get('currentStage', '') == 'bundling'
         && pofAff().hasOnly(['currentStage','cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','totalWeight','avgPerUnit','stages','totalRoll','fabricConsumed','fabricConsumeFailed','cutOverride'])
         && pofAff().hasAll(['currentStage','cutQty','cutBySize','cutAt','bundleIds','stages'])
-        && request.resource.data.get('stages', {}).diff(resource.data.get('stages', {})).affectedKeys().hasOnly(['cutting'])
-        && request.resource.data.get('stages', {}).get('cutting', {}).get('done', false) == true
-        && request.resource.data.get('stages', {}).get('cutting', {}).diff(resource.data.get('stages', {}).get('cutting', {})).affectedKeys().hasOnly(['done','doneAt','doneBy'])
+        && rqd().get('stages', {}).diff(rsd().get('stages', {})).affectedKeys().hasOnly(['cutting'])
+        && rqd().get('stages', {}).get('cutting', {}).get('done', false) == true
+        && rqd().get('stages', {}).get('cutting', {}).diff(rsd().get('stages', {}).get('cutting', {})).affectedKeys().hasOnly(['done','doneAt','doneBy'])
         && (!pofAff().hasAny(['cutOverride'])
-            || request.resource.data.get('cutOverride', {}).diff(resource.data.get('cutOverride', {})).affectedKeys().hasOnly(['usedAt','actualTotal','pct']));
+            || rqd().get('cutOverride', {}).diff(rsd().get('cutOverride', {})).affectedKeys().hasOnly(['usedAt','actualTotal','pct']));
     }
     // Everybody else (the old rule was "any signed-in user"; Kashif is the one person taken out of it).
     function pofGeneralOk() {
       return signedIn() && !pofKashif()
         && !pofAff().hasAny(pofEntryKeys())
-        && (resource.data.get('flow', null) != 2
-            || pofIsLive(resource.data)
+        && (rsd().get('flow', null) != 2
+            || pofIsLive(rsd())
             || (!pofAff().hasAny(pofCutKeys()) && !pofAff().hasAny(['poStatus','releasedAt']) && !pofAff().hasAny(pofQcStamps()))
-            || (isProdOpsManager() && request.resource.data.get('poStatus', '') == 'cancelled'
+            || (isProdOpsManager() && rqd().get('poStatus', '') == 'cancelled'
                 && !pofAff().hasAny(['cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','cutMaster','liveAt','liveBy'])));
     }
     // Project Denim (Dec 2026): afnan, ammar, mustafa by email, never by role (Arfat shares Mustafa's role).
@@ -316,8 +320,8 @@ service cloud.firestore {
       //          is not live yet cannot have its cut / stage fields written (only a manager may cancel it).
       //  delete  was any signed-in user; now owners and Mustafa (what _poCanDelete already says).
       allow create: if signedIn() && !pofKashif()
-                    && ((!request.resource.data.keys().hasAny(['flow','cutEntry','entryStartedAt','entryStartedBy','liveAt','liveBy']))
-                        || (isProdOpsManager() && pofDraftOk(request.resource.data, doc)));
+                    && ((!rqd().keys().hasAny(['flow','cutEntry','entryStartedAt','entryStartedBy','liveAt','liveBy']))
+                        || (isProdOpsManager() && pofDraftOk(rqd(), doc)));
       allow update: if pofFlowSame()
                     && (pofGeneralOk()
                         || (pofKashif() && (pofEntryOk() || pofLiveOk() || pofLegacyCutOk() || (pofAff().hasOnly(['printLog']) && pofAff().hasAll(['printLog'])))));
@@ -332,13 +336,13 @@ service cloud.firestore {
         allow read:   if isQaRead() || signedIn();
         allow create: if isProdOps()
                       && row.matches('^[0-9]{13}-[A-Za-z0-9]{4}$')
-                      && request.resource.data.keys().hasOnly(['at','by','byName','type','from','to','reason','data'])
-                      && request.resource.data.get('at', null) is number
-                      && phBy(request.resource.data.get('by', ''))
-                      && request.resource.data.get('type', '') is string
-                      && request.resource.data.get('type', '').matches('^[a-z][a-z_]{1,39}$')
-                      && request.resource.data.get('data', {}) is map
-                      && phHistoryShapeOk(request.resource.data)
+                      && rqd().keys().hasOnly(['at','by','byName','type','from','to','reason','data'])
+                      && rqd().get('at', null) is number
+                      && phBy(rqd().get('by', ''))
+                      && rqd().get('type', '') is string
+                      && rqd().get('type', '').matches('^[a-z][a-z_]{1,39}$')
+                      && rqd().get('data', {}) is map
+                      && phHistoryShapeOk(rqd())
                       && existsAfter(/databases/$(database)/documents/pos/$(doc));
         allow update, delete: if false;
       }
@@ -348,13 +352,13 @@ service cloud.firestore {
     // Bodies: see the "Gate Pass Phase 9" block at the end of this file (gpPass*, gpRet*, gpReq*).
     match /gatepasses/{doc} {
       allow read: if isQaRead() || signedIn();
-      allow create: if signedIn() && gpPassCreateOk(request.resource.data, doc);
+      allow create: if signedIn() && gpPassCreateOk(rqd(), doc);
       allow update: if gpPassUpdateOk(doc);
       allow delete: if gpPassDeleteOk();
     }
     match /returns/{doc} {
       allow read: if isQaRead() || signedIn();
-      allow create: if signedIn() && gpRetCreateOk(request.resource.data, doc);
+      allow create: if signedIn() && gpRetCreateOk(rqd(), doc);
       allow update: if gpRetUpdateOk();
       allow delete: if false;
     }
@@ -390,7 +394,7 @@ service cloud.firestore {
     // and create requests; approval/rejection is gated to OM at the app layer.
     match /gatepass_edit_requests/{doc} {
       allow read: if isQaRead() || signedIn();
-      allow create: if signedIn() && gpReqCreateOk(request.resource.data, doc);
+      allow create: if signedIn() && gpReqCreateOk(rqd(), doc);
       allow update: if gpReqDecideOk();
       allow delete: if isOwner();
     }
@@ -406,8 +410,8 @@ service cloud.firestore {
     // none of the known numeric counters may go DOWN (a lower number would re-issue a PO or gate pass number); the dynamic
     // fablot_* keys cannot be checked (the rules language cannot loop over keys). Nobody deletes it.
     function ctrNoRegress() {
-      let d = request.resource.data;
-      let r = resource.data;
+      let d = rqd();
+      let r = rsd();
       return d.keys().hasAll(r.keys())
         && d.get('pos', 0) >= r.get('pos', 0)
         && d.get('gatepasses', 0) >= r.get('gatepasses', 0)
@@ -471,7 +475,7 @@ service cloud.firestore {
       allow read:   if isQaRead() || signedIn();
       allow create: if isStoreOps();
       allow update: if isStoreOps()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['itemCode','_id']);
+        && rqd().diff(rsd()).affectedKeys().hasOnly(['itemCode','_id']);
       allow delete: if isOwner();
     }
     match /store_notifications/{doc}  { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
@@ -516,8 +520,8 @@ service cloud.firestore {
       return month is string && exists(/databases/$(database)/documents/acct_closes/$(month));
     }
     function acctControl() {
-      let r = resource.data;
-      let d = request.resource.data;
+      let r = rsd();
+      let d = rqd();
       let keys = d.diff(r).affectedKeys();
       return isStoreAccounts()
         && keys.hasOnly(['status','voidedAt','voidedBy','voidReason','confirmedAt','confirmedBy','stockPosted','stockError','stockTx','vendorBillAmount'])
@@ -530,11 +534,11 @@ service cloud.firestore {
     }
     function acctReview() {
       return isOwner()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['needsReview','reviewFlags','reviewedAt','reviewedBy']);
+        && rqd().diff(rsd()).affectedKeys().hasOnly(['needsReview','reviewFlags','reviewedAt','reviewedBy']);
     }
     function acctOwnEdit() {
-      let r = resource.data;
-      let d = request.resource.data;
+      let r = rsd();
+      let d = rqd();
       let n = r.get('edits', []).size();
       return isStoreAccounts()
         && r.by is string && r.by + '@groovy.op' == userEmail()
@@ -561,7 +565,7 @@ service cloud.firestore {
     // the owners — so a confirmation cannot quietly clear the queue for less
     // than was taken. Its id is whs_<order>…, and it is created posted.
     function whConfValid(id) {
-      let d = request.resource.data;
+      let d = rqd();
       let sale = get(/databases/$(database)/documents/wh_sales/$(d.whOrder)).data;
       return id.matches('^whs_.+')
         && d.type == 'cash_in' && d.status == 'posted'
@@ -577,7 +581,7 @@ service cloud.firestore {
     match /acct_entries/{doc} {
       allow read: if isQaRead() || (signedIn());
       allow create: if isStoreAccounts()
-        && (request.resource.data.get('src', '') != 'wh' || whConfValid(doc));
+        && (rqd().get('src', '') != 'wh' || whConfValid(doc));
       allow update: if isAcctSuper() || acctControl() || acctReview() || acctOwnEdit();
       allow delete: if isAcctSuper();
     }
@@ -588,8 +592,8 @@ service cloud.firestore {
     // The three fields mirror _ACCT_CAT_FIELDS in js/store-accounts.js.
     match /acct_settings/{doc} {
       allow read: if isQaRead() || (signedIn());
-      allow create: if isOwner() || (isStoreAccounts() && request.resource.data.keys().hasOnly(['categories','updatedAt','updatedBy']));
-      allow update: if isOwner() || (isStoreAccounts() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['categories','updatedAt','updatedBy']));
+      allow create: if isOwner() || (isStoreAccounts() && rqd().keys().hasOnly(['categories','updatedAt','updatedBy']));
+      allow update: if isOwner() || (isStoreAccounts() && rqd().diff(rsd()).affectedKeys().hasOnly(['categories','updatedAt','updatedBy']));
       allow delete: if isOwner();
     }
     match /acct_closes/{doc}      { allow read: if isQaRead() || (signedIn()); allow create: if isOwner(); allow update: if false; allow delete: if isAcctSuper(); }
@@ -642,36 +646,36 @@ service cloud.firestore {
       allow read: if isQaRead() || (isWhSales() || isStoreAccounts());
       allow create: if isWhSales()
         && orderNo.matches('^[A-Z0-9][A-Z0-9._-]{1,39}$')
-        && whSaleValid(request.resource.data, orderNo);
+        && whSaleValid(rqd(), orderNo);
       allow update: if (isWhSales()
-          && resource.data.status == 'active' && request.resource.data.status == 'void'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
-          && request.resource.data.voidedBy is string && request.resource.data.voidedBy + '@groovy.op' == userEmail())
+          && rsd().status == 'active' && rqd().status == 'void'
+          && rqd().diff(rsd()).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
+          && rqd().voidedBy is string && rqd().voidedBy + '@groovy.op' == userEmail())
         || (isOwner()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['needsReview','reviewedAt','reviewedBy','reviewedByName'])
-          && request.resource.data.reviewedBy is string && request.resource.data.reviewedBy + '@groovy.op' == userEmail())
+          && rqd().diff(rsd()).affectedKeys().hasOnly(['needsReview','reviewedAt','reviewedBy','reviewedByName'])
+          && rqd().reviewedBy is string && rqd().reviewedBy + '@groovy.op' == userEmail())
         || (isWhSales()
-          && resource.data.status == 'void'
-          && whSaleValid(request.resource.data, orderNo)
-          && request.resource.data.priorVoids is list
-          && request.resource.data.priorVoids.size() == resource.data.get('priorVoids', []).size() + 1)
+          && rsd().status == 'void'
+          && whSaleValid(rqd(), orderNo)
+          && rqd().priorVoids is list
+          && rqd().priorVoids.size() == rsd().get('priorVoids', []).size() + 1)
         || (isWhSales()
-          && resource.data.status == 'active' && request.resource.data.status == 'active'
-          && resource.data.terms == 'later'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collectedAt','collectedBy','collectedByName','collectedVia','collectedDate'])
-          && ((resource.data.get('collectedAt', null) == null
-               && request.resource.data.get('collectedAt', null) is number
-               && request.resource.data.collectedVia in ['cash','bank']
-               && request.resource.data.collectedDate is string
-               && request.resource.data.collectedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-               && request.resource.data.collectedDate >= resource.data.date
-               && request.resource.data.collectedBy is string
-               && request.resource.data.collectedBy + '@groovy.op' == userEmail())
-              || (resource.data.get('collectedAt', null) != null
-                  && request.resource.data.get('collectedAt', null) == null
-                  && request.resource.data.get('collectedBy', null) == null
-                  && request.resource.data.get('collectedVia', null) == null
-                  && request.resource.data.get('collectedDate', null) == null)));
+          && rsd().status == 'active' && rqd().status == 'active'
+          && rsd().terms == 'later'
+          && rqd().diff(rsd()).affectedKeys().hasOnly(['collectedAt','collectedBy','collectedByName','collectedVia','collectedDate'])
+          && ((rsd().get('collectedAt', null) == null
+               && rqd().get('collectedAt', null) is number
+               && rqd().collectedVia in ['cash','bank']
+               && rqd().collectedDate is string
+               && rqd().collectedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+               && rqd().collectedDate >= rsd().date
+               && rqd().collectedBy is string
+               && rqd().collectedBy + '@groovy.op' == userEmail())
+              || (rsd().get('collectedAt', null) != null
+                  && rqd().get('collectedAt', null) == null
+                  && rqd().get('collectedBy', null) == null
+                  && rqd().get('collectedVia', null) == null
+                  && rqd().get('collectedDate', null) == null)));
       allow delete: if isAcctSuper();
     }
     // Legacy Store Cash Ledger — read-only history. Kept so the owner-only
@@ -692,7 +696,7 @@ service cloud.firestore {
     // figures. Delete: owners (nothing deletes one).
     function isQcWorker() { return signedIn() && userEmail() == 'haris@groovy.op'; }
     function billingNotApproval() {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status','approvedBy','approvedAt','notes']);
+      return !rqd().diff(rsd()).affectedKeys().hasAny(['status','approvedBy','approvedAt','notes']);
     }
     match /qc_reports/{doc} {
       allow read:   if isQaRead() || signedIn();
@@ -703,8 +707,8 @@ service cloud.firestore {
       allow read:   if isQaRead() || signedIn();
       allow create: if isOM()
         || (isQcWorker()
-            && request.resource.data.status in ['ready','pending_qc']
-            && request.resource.data.get('approvedBy', null) == null);
+            && rqd().status in ['ready','pending_qc']
+            && rqd().get('approvedBy', null) == null);
       allow update: if isOM() || (isQcWorker() && billingNotApproval());
       allow delete: if isOwner();
     }
@@ -749,7 +753,7 @@ service cloud.firestore {
         && l.P4 == pl.get('P4', 25) && l.P5 == pl.get('P5', 25);
     }
     function dsOk() {
-      let n = request.resource.data;
+      let n = rqd();
       return isOwner()
         && n.keys().hasOnly(['ladder','updatedAt','updatedBy'])
         && n.keys().hasAll(['ladder','updatedAt','updatedBy'])
@@ -825,8 +829,8 @@ service cloud.firestore {
     }
     function empSelfOk() {
       return isOwner()
-        || !(empIsMine(resource.data) || empIsMine(request.resource.data))
-        || !request.resource.data.diff(resource.data).affectedKeys().hasAny(empSelfKeys());
+        || !(empIsMine(rsd()) || empIsMine(rqd()))
+        || !rqd().diff(rsd()).affectedKeys().hasAny(empSelfKeys());
     }
     // READ (17 Dec 2026, Ammar approved): an employee record carries salary, CNIC, phone and bank details, and employee
     // self sign-up multiplies the signed-in accounts, so the old "any signed-in user" read is closed. Who may read now:
@@ -841,14 +845,14 @@ service cloud.firestore {
     // js/hrm.js loadHRMData. tests/rules-emulator-employees.js.
     function empReadOwn(id) {
       return signedIn() && !isFulfil()
-        && ( empIsMine(resource.data) || request.auth.token.get('empId', '') == id );
+        && ( empIsMine(rsd()) || rtk().get('empId', '') == id );
     }
     match /employees/{doc} {
       allow read:   if isQaRead() || isOM() || empReadOwn(doc);
       allow create: if isOM()
-        && (isOwner() || (!request.resource.data.keys().hasAny(pieceOwnerKeys()) && !empIsMine(request.resource.data)));
+        && (isOwner() || (!rqd().keys().hasAny(pieceOwnerKeys()) && !empIsMine(rqd())));
       allow update: if isOM()
-        && (isOwner() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(pieceOwnerKeys()))
+        && (isOwner() || !rqd().diff(rsd()).affectedKeys().hasAny(pieceOwnerKeys()))
         && empSelfOk();
       allow delete: if isOwner();
     }
@@ -885,7 +889,7 @@ service cloud.firestore {
     // Mirror in js/payroll-history.js (payRecordEarlierPayment).
     function psExt(d) { return d.get('paidExternally', false) == true; }
     function psExtOk(id) {
-      let d = request.resource.data;
+      let d = rqd();
       return d.id == id && d.status == 'paid'
         && d.recordedBy == userEmail().split('@')[0]
         && d.advanceDeduction == 0 && d.loanDeduction == 0
@@ -923,28 +927,28 @@ service cloud.firestore {
     // The fulfilment account (Umair) stays refused. A slip with no employeeId is readable by owners and managers only.
     // A person asks for their own slips with where('employeeId','==',myEmployeeId). Mirror in js/hrm.js loadPayrollData.
     function psReadOwn() {
-      let e = resource.data.get('employeeId', '');
+      let e = rsd().get('employeeId', '');
       return signedIn() && !isFulfil() && e is string && e.size() > 0
-        && ( request.auth.token.get('empId', '') == e
+        && ( rtk().get('empId', '') == e
              || empIsMine(get(/databases/$(database)/documents/employees/$(e)).data) );
     }
     match /payslips/{doc} {
       allow read:   if isQaRead() || isOM() || psReadOwn();
       allow create: if (isOwner() || isMustafa())
-        && (!psExt(request.resource.data) || (isOwner() && psExtOk(doc)))
-        && (isOwner() || request.resource.data.get('pieceAdjustment', null) == null);
+        && (!psExt(rqd()) || (isOwner() && psExtOk(doc)))
+        && (isOwner() || rqd().get('pieceAdjustment', null) == null);
       // Phase B (Dec 2026): a PAID ordinary slip is never updated again (the
       // stored slip is judged, so a tx.set over it is refused too). Moving a
       // slip draft -> approved -> paid is unchanged; create is unchanged.
       // Delete (Dec 2026): a PAID slip, ordinary or externally paid, is never
       // deleted by anyone; only a draft or approved slip can be deleted.
       allow update: if (isOwner() || isMustafa())
-        && !psExt(resource.data) && !psExt(request.resource.data)
-        && resource.data.get('status','draft') != 'paid'
-        && pieceAdjOk(request.resource.data, resource.data);
+        && !psExt(rsd()) && !psExt(rqd())
+        && rsd().get('status','draft') != 'paid'
+        && pieceAdjOk(rqd(), rsd());
       allow delete: if (isOwner() || isMustafa())
-        && (!psExt(resource.data) || isOwner())
-        && resource.data.get('status','draft') != 'paid';
+        && (!psExt(rsd()) || isOwner())
+        && rsd().get('status','draft') != 'paid';
     }
 
     // Staff directory (Phase A, Dec 2026). A deliberately SMALL, non-sensitive
@@ -974,7 +978,7 @@ service cloud.firestore {
     // alone it holds 20 (measured in the emulator, tests/rules-emulator-hrm.js).
     // Mirror in js/staff-directory.js (sdEntryFor / sdSync / sdRemove).
     function sdMirrors(id) {
-      let d = request.resource.data;
+      let d = rqd();
       let e = get(/databases/$(database)/documents/employees/$(id)).data;
       return d.keys().hasOnly(['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
         && d.keys().hasAll(['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
@@ -1061,7 +1065,7 @@ service cloud.firestore {
         && pbuyDayMs(s) >= pbuyPktDay(0) - 604800000;       // at most 7 days back
     }
     function pbuyCreateOk(id) {
-      let d  = request.resource.data;
+      let d  = rqd();
       let sd = get(/databases/$(database)/documents/staff_directory/$(d.employeeId)).data;
       let pr = get(/databases/$(database)/documents/shopify_products/$(d.variantId)).data;
       let ld = get(/databases/$(database)/documents/hrm_discounts/current).data.ladder;
@@ -1097,10 +1101,10 @@ service cloud.firestore {
     }
     // VOID: owners only, from recorded or billed, with a reason; from billed it opens a credit of exactly the final price
     function pbuyVoidOk() {
-      let r = resource.data; let n = request.resource.data;
+      let r = rsd(); let n = rqd();
       return isOwner()
         && r.status in ['recorded','billed'] && n.status == 'void'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedByName','voidedAt','voidedFrom','creditAmount','creditOpen','creditSlipId'])
+        && rqd().diff(rsd()).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedByName','voidedAt','voidedFrom','creditAmount','creditOpen','creditSlipId'])
         && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
         && n.voidedBy == pbuyUser() && n.voidedByName is string && n.voidedByName.size() <= 60
         && pbuyNear(n.voidedAt) && n.voidedFrom == r.status
@@ -1112,11 +1116,11 @@ service cloud.firestore {
     // getAfter() -- the document as it will be AFTER this commit -- and must be paid, be the SAME person's, list this purchase and end on or
     // after the purchase's date. (One read per purchase: see the document-access note above.)
     function pbuyBillOk() {
-      let r = resource.data; let n = request.resource.data;
+      let r = rsd(); let n = rqd();
       let s = getAfter(/databases/$(database)/documents/payslips/$(n.billedOnPayslip)).data;
       return (isOwner() || isMustafa())
         && r.status == 'recorded' && n.status == 'billed'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','billedOnPayslip','billedAt'])
+        && rqd().diff(rsd()).affectedKeys().hasOnly(['status','billedOnPayslip','billedAt'])
         && n.billedOnPayslip is string && n.billedOnPayslip.size() >= 1 && n.billedOnPayslip.size() <= 120
         && pbuyNear(n.billedAt)
         && s.status == 'paid' && s.employeeId == r.employeeId
@@ -1125,11 +1129,11 @@ service cloud.firestore {
     }
     // CREDIT APPLIED: a voided-after-billing purchase's credit is used up by a later paid payslip that lists it (creditIds), the same person's
     function pbuyCreditOk() {
-      let r = resource.data; let n = request.resource.data;
+      let r = rsd(); let n = rqd();
       let s = getAfter(/databases/$(database)/documents/payslips/$(n.creditSlipId)).data;
       return (isOwner() || isMustafa())
         && r.status == 'void' && r.creditOpen == true && r.creditAmount is int && r.creditAmount > 0 && n.creditOpen == false
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creditOpen','creditSlipId','creditAppliedAt'])
+        && rqd().diff(rsd()).affectedKeys().hasOnly(['creditOpen','creditSlipId','creditAppliedAt'])
         && n.creditSlipId is string && n.creditSlipId.size() >= 1 && n.creditSlipId.size() <= 120
         && pbuyNear(n.creditAppliedAt)
         && s.status == 'paid' && s.employeeId == r.employeeId
@@ -1137,19 +1141,19 @@ service cloud.firestore {
     }
     // ERP RETURN: a voided purchase whose stock had been deducted is put back in the ERP; once
     function pbuyReturnOk() {
-      let r = resource.data; let n = request.resource.data;
+      let r = rsd(); let n = rqd();
       return (isFulfil() || isOwner())
         && r.status == 'void' && r.erpStockDone == true && r.get('erpReturnDone', false) == false
         && n.erpReturnDone == true
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['erpReturnDone','erpReturnAt','erpReturnBy'])
+        && rqd().diff(rsd()).affectedKeys().hasOnly(['erpReturnDone','erpReturnAt','erpReturnBy'])
         && n.erpReturnBy == pbuyUser() && pbuyNear(n.erpReturnAt);
     }
     // ERP: Umair (or an owner) confirms the stock was deducted in the ERP; once, never on a void
     function pbuyErpOk() {
-      let r = resource.data; let n = request.resource.data;
+      let r = rsd(); let n = rqd();
       return (isFulfil() || isOwner())
         && r.status != 'void' && r.erpStockDone == false && n.erpStockDone == true
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['erpStockDone','erpDoneAt','erpDoneBy'])
+        && rqd().diff(rsd()).affectedKeys().hasOnly(['erpStockDone','erpDoneAt','erpDoneBy'])
         && n.erpDoneBy == pbuyUser() && pbuyNear(n.erpDoneAt);
     }
     match /employee_purchases/{id} {
@@ -1182,7 +1186,7 @@ service cloud.firestore {
     // app (it reads the card first); rules cannot query, so a raw write can still
     // make a tie -- the app resolves it (latest createdAt wins) and flags it.
     function prateCreateOk() {
-      let d = request.resource.data;
+      let d = rqd();
       return d.keys().hasOnly(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
         && d.keys().hasAll(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
         && d.operation == 'cutting' && d.status == 'active'
@@ -1197,11 +1201,11 @@ service cloud.firestore {
         && d.note is string && d.note.size() <= 200;
     }
     function prateVoidOk() {
-      let n = request.resource.data;
+      let n = rqd();
       return isOwner()
-        && resource.data.get('status', '') == 'active' && n.status == 'void'
-        && n.diff(resource.data).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedAt'])
-        && n.diff(resource.data).affectedKeys().hasAll(['status','voidReason','voidedBy','voidedAt'])
+        && rsd().get('status', '') == 'active' && n.status == 'void'
+        && n.diff(rsd()).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedAt'])
+        && n.diff(rsd()).affectedKeys().hasAll(['status','voidReason','voidedBy','voidedAt'])
         && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
         && n.voidedBy == pbuyUser() && pbuyNear(n.voidedAt);
     }
@@ -1234,7 +1238,7 @@ service cloud.firestore {
     // the payroll roles already. A wrong lock is corrected in the Console.
     // Document accesses added by this block: none (no get(), no getAfter()).
     function pieceLockOk(gpId) {
-      let d = request.resource.data;
+      let d = rqd();
       return d.keys().hasOnly(['gpId','slipId','employeeId','qty','paidAt','by'])
         && d.keys().hasAll(['gpId','slipId','employeeId','qty','paidAt','by'])
         && d.gpId == gpId
@@ -1302,7 +1306,7 @@ service cloud.firestore {
         && n.paymentHistory == [];
     }
     function lnCreateOk() {
-      let n = request.resource.data;
+      let n = rqd();
       return (isOwner() || isMustafa())
         && lnCalcCore(n)
         && n.requestedBy == pbuyUser()
@@ -1310,8 +1314,8 @@ service cloud.firestore {
             || (isOwner() && n.status == 'active' && n.approvedAt is int && n.approvedByU == pbuyUser()));
     }
     function lnOwnerUpdateOk() {
-      let d = resource.data;
-      let n = request.resource.data;
+      let d = rsd();
+      let n = rqd();
       return isOwner()
         && (n.get('status', '') != 'pending' || d.get('status', '') == 'pending')
         && (d.get('status', '') != 'pending' || n.get('status', '') == 'pending'
@@ -1321,8 +1325,8 @@ service cloud.firestore {
             || n.get('status', '') == 'removed');
     }
     function lnMustafaUpdateOk() {
-      let d = resource.data;
-      let n = request.resource.data;
+      let d = rsd();
+      let n = rqd();
       let k = n.diff(d).affectedKeys();
       return isMustafa()
         && ((d.status == 'active' && n.status == 'paused' && k.hasOnly(['status']))
@@ -1362,7 +1366,7 @@ service cloud.firestore {
     }
     match /attendance_excuses/{id} {
       allow read:   if isQaRead() || isOM();
-      allow create: if isHrmExcuser() && hrmExcuseOk(request.resource.data, id);
+      allow create: if isHrmExcuser() && hrmExcuseOk(rqd(), id);
       allow update: if false;
       allow delete: if isOwner();
     }
@@ -1411,8 +1415,8 @@ service cloud.firestore {
     }
     match /overtime_approvals/{id} {
       allow read:   if isQaRead() || isOM();
-      allow create: if isHrmExcuser() && hrmOtCreateOk(request.resource.data, id);
-      allow update: if isHrmExcuser() && hrmOtUpdateOk(request.resource.data, resource.data, id);
+      allow create: if isHrmExcuser() && hrmOtCreateOk(rqd(), id);
+      allow update: if isHrmExcuser() && hrmOtUpdateOk(rqd(), rsd(), id);
       allow delete: if isOwner();
     }
     // ── attendance_corrections/{employeeId}_{YYYY-MM-DD} (Manual attendance correction, Dec 2026) ──
@@ -1479,8 +1483,8 @@ service cloud.firestore {
     }
     match /attendance_corrections/{id} {
       allow read:   if isQaRead() || isOM();
-      allow create: if isHrmExcuser() && hcorrCreateOk(request.resource.data, id);
-      allow update: if isHrmExcuser() && hcorrUpdateOk(request.resource.data, resource.data, id);
+      allow create: if isHrmExcuser() && hcorrCreateOk(rqd(), id);
+      allow update: if isHrmExcuser() && hcorrUpdateOk(rqd(), rsd(), id);
       allow delete: if isOwner();
     }
 
@@ -1545,9 +1549,9 @@ service cloud.firestore {
     }
     match /leave_requests/{id} {
       allow read:   if isQaRead() || isOM()
-                    || (signedIn() && resource.data.get('employeeUsername', '') != '' && (resource.data.employeeUsername + '@groovy.op') == userEmail());
-      allow create: if isHrmExcuser() && hleaveCreateOk(request.resource.data);
-      allow update: if isHrmExcuser() && hleaveUpdateOk(request.resource.data, resource.data);
+                    || (signedIn() && rsd().get('employeeUsername', '') != '' && (rsd().employeeUsername + '@groovy.op') == userEmail());
+      allow create: if isHrmExcuser() && hleaveCreateOk(rqd());
+      allow update: if isHrmExcuser() && hleaveUpdateOk(rqd(), rsd());
       allow delete: if isOwner();
     }
 
@@ -1682,8 +1686,8 @@ service cloud.firestore {
     }
     match /employee_exits/{id} {
       allow read:   if isQaRead() || isOM();
-      allow create: if isHrmExcuser() && hexitCreateOk(request.resource.data, id);
-      allow update: if isHrmExcuser() && hexitUpdateOk(request.resource.data, resource.data, id);
+      allow create: if isHrmExcuser() && hexitCreateOk(rqd(), id);
+      allow update: if isHrmExcuser() && hexitUpdateOk(rqd(), rsd(), id);
       allow delete: if isOwner();
     }
 
@@ -1714,19 +1718,19 @@ service cloud.firestore {
     function hnForMe(d) {
     return d.get('forUser', '') == pbuyUser()
     || d.get('forRole', '') == 'all'
-    || (d.get('forRole', '') == 'worker' && request.auth.token.get('role', '') == 'worker')
+    || (d.get('forRole', '') == 'worker' && rtk().get('role', '') == 'worker')
     || (d.get('forRole', '') == 'manager' && isManager())
     || (d.get('forRole', '') == 'owner_manager' && isOM())
-    || (d.get('forRole', '') == 'store' && (isStoreAccounts() || request.auth.token.get('role', '') == 'store'));
+    || (d.get('forRole', '') == 'store' && (isStoreAccounts() || rtk().get('role', '') == 'store'));
     }
     match /hrm_notifications/{doc} {
-    allow read:   if isQaRead() || isOwner() || (signedIn() && hnForMe(resource.data));
-    allow create: if isOwner() || isMustafa() || hnStaff() || (isQa() && qaOwnNotice(request.resource.data));
+    allow read:   if isQaRead() || isOwner() || (signedIn() && hnForMe(rsd()));
+    allow create: if isOwner() || isMustafa() || hnStaff() || (isQa() && qaOwnNotice(rqd()));
     allow update: if isOwner()
-    || (signedIn() && hnForMe(resource.data)
-    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']))
-    || (hnStaff() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['forUser','forRole','readBy']))
-    || (isQa() && qaOwnNotice(resource.data) && qaOwnNotice(request.resource.data));
+    || (signedIn() && hnForMe(rsd())
+    && rqd().diff(rsd()).affectedKeys().hasOnly(['readBy']))
+    || (hnStaff() && !rqd().diff(rsd()).affectedKeys().hasAny(['forUser','forRole','readBy']))
+    || (isQa() && qaOwnNotice(rsd()) && qaOwnNotice(rqd()));
     allow delete: if isOwner();
     }
 
@@ -1751,9 +1755,9 @@ service cloud.firestore {
     // query is provably safe under these rules without needing a composite
     // index or a broader query Firestore would reject.
     match /notes_pages/{doc} {
-      allow read:   if isQaRead() || (signedIn() && (resource.data.visibility=='shared' || resource.data.ownerUid==request.auth.uid));
-      allow create: if signedIn() && request.resource.data.ownerUid==request.auth.uid;
-      allow update, delete: if signedIn() && (resource.data.ownerUid==request.auth.uid || isOwner());
+      allow read:   if isQaRead() || (signedIn() && (rsd().visibility=='shared' || rsd().ownerUid==request.auth.uid));
+      allow create: if signedIn() && rqd().ownerUid==request.auth.uid;
+      allow update, delete: if signedIn() && (rsd().ownerUid==request.auth.uid || isOwner());
     }
 
     // ── User profiles (Sept 2026) ──────────────────────────────────────
@@ -1787,16 +1791,16 @@ service cloud.firestore {
     match /user_profiles/{uid} {
       allow read:   if isQaRead() || (authed());
       allow create: if authed() && uid == request.auth.uid
-                    && request.resource.data.uid == request.auth.uid;
+                    && rqd().uid == request.auth.uid;
       allow update: if authed()
-                    && request.resource.data.uid == uid
+                    && rqd().uid == uid
                     && (
                       uid == request.auth.uid
                       || (
                         (isOwner() || isMustafa())
-                        && request.resource.data.username == resource.data.get('username','')
+                        && rqd().username == rsd().get('username','')
                         && !(isMustafa()
-                             && resource.data.get('username','') in ['afnan','ammar'])
+                             && rsd().get('username','') in ['afnan','ammar'])
                       )
                     );
       allow delete: if isOwner();
@@ -1836,8 +1840,8 @@ service cloud.firestore {
       allow read: if isQaRead() || isOwner() || isMustafa() || (signedIn() && request.auth.uid == uid);
       allow create: if false;
       allow update: if isOwner()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fingerprintAllowed'])
-        && request.resource.data.fingerprintAllowed is bool;
+        && rqd().diff(rsd()).affectedKeys().hasOnly(['fingerprintAllowed'])
+        && rqd().fingerprintAllowed is bool;
       allow delete: if false;
     }
     // Mood Boards (Phase 2 of the Notion+Milanote module, Sept 2026) — the
@@ -1894,19 +1898,19 @@ service cloud.firestore {
       return b.visibility=='shared' || b.ownerUid==request.auth.uid || boardSharedEditor(b) || isOwner();
     }
     function boardSharingUntouched() {
-      return !request.resource.data.diff(resource.data).affectedKeys()
+      return !rqd().diff(rsd()).affectedKeys()
                .hasAny(['sharedWith', 'sharedView', 'sharedComment', 'ownerUid']);
     }
     match /mood_boards/{doc} {
-      allow read:   if isQaRead() || (authed() && canReadBoard(resource.data));
-      allow create: if (signedIn() && request.resource.data.ownerUid==request.auth.uid)
-                    || (isQa() && qaBoardOk(request.resource.data));
-      allow update: if (signedIn() && canEditBoard(resource.data)
-                        && (resource.data.ownerUid==request.auth.uid || isOwner()
+      allow read:   if isQaRead() || (authed() && canReadBoard(rsd()));
+      allow create: if (signedIn() && rqd().ownerUid==request.auth.uid)
+                    || (isQa() && qaBoardOk(rqd()));
+      allow update: if (signedIn() && canEditBoard(rsd())
+                        && (rsd().ownerUid==request.auth.uid || isOwner()
                             || boardSharingUntouched()))
-                    || (isQa() && qaBoardOk(resource.data) && qaBoardOk(request.resource.data));
-      allow delete: if (signedIn() && (resource.data.ownerUid==request.auth.uid || isOwner()))
-                    || (isQa() && qaBoardOk(resource.data));
+                    || (isQa() && qaBoardOk(rsd()) && qaBoardOk(rqd()));
+      allow delete: if (signedIn() && (rsd().ownerUid==request.auth.uid || isOwner()))
+                    || (isQa() && qaBoardOk(rsd()));
 
       // ── Sub-collections (Stage 6) ──
       // Each one checks the PARENT board with a get() rather than a bare
@@ -1943,10 +1947,10 @@ service cloud.firestore {
       // since resolving is a shared housekeeping action, not authorship.
       match /comments/{cdoc} {
         allow read:   if isQaRead() || (canSeeParent());
-        allow create: if canCommentParent() && request.resource.data.byUid==request.auth.uid;
+        allow create: if canCommentParent() && rqd().byUid==request.auth.uid;
         allow update: if canEditParent();
-        allow delete: if (signedIn() && (resource.data.byUid==request.auth.uid || isOwner()))
-                      || (qaOwnsParent() && resource.data.byUid==request.auth.uid);
+        allow delete: if (signedIn() && (rsd().byUid==request.auth.uid || isOwner()))
+                      || (qaOwnsParent() && rsd().byUid==request.auth.uid);
       }
       // The card trash. One document per deleted card, so two people
       // deleting at the same time cannot clobber each other's entry the
@@ -1958,9 +1962,9 @@ service cloud.firestore {
       // mirrored by _boardsTrashCanPurge() in js/boards.js.
       match /trash/{tdoc} {
         allow read:   if isQaRead() || (canSeeParent());
-        allow create: if canEditParent() && request.resource.data.byUid==request.auth.uid;
+        allow create: if canEditParent() && rqd().byUid==request.auth.uid;
         allow update: if false;
-        allow delete: if (signedIn() && (resource.data.byUid==request.auth.uid
+        allow delete: if (signedIn() && (rsd().byUid==request.auth.uid
                                         || parentBoard().ownerUid==request.auth.uid
                                         || isOwner()))
                       || qaOwnsParent();
@@ -1970,7 +1974,7 @@ service cloud.firestore {
       match /activity/{adoc} {
         allow read:   if isQaRead() || (canSeeParent());
         // A commenter's "commented on a card" line belongs in the feed too.
-        allow create: if canCommentParent() && request.resource.data.byUid==request.auth.uid;
+        allow create: if canCommentParent() && rqd().byUid==request.auth.uid;
         allow update, delete: if false;
       }
     }
@@ -1983,21 +1987,21 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProjectDenim()
         && pid.matches('^[0-9]{1,20}$')
-        && request.resource.data.keys().hasOnly(['productId','title','handle','supplier','active','addedAt','addedBy','updatedAt','updatedBy','note'])
-        && request.resource.data.keys().hasAll(['productId','title','supplier','active','addedAt','addedBy','updatedAt','updatedBy'])
-        && request.resource.data.productId == pid
-        && request.resource.data.supplier == 'Babar Enterprise'
-        && request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 200
-        && request.resource.data.get('handle', '') is string && request.resource.data.get('handle', '').size() <= 200
-        && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 500
-        && request.resource.data.active is bool
-        && request.resource.data.addedAt is number && request.resource.data.updatedAt is number
-        && phBy(request.resource.data.addedBy) && phBy(request.resource.data.updatedBy);
+        && rqd().keys().hasOnly(['productId','title','handle','supplier','active','addedAt','addedBy','updatedAt','updatedBy','note'])
+        && rqd().keys().hasAll(['productId','title','supplier','active','addedAt','addedBy','updatedAt','updatedBy'])
+        && rqd().productId == pid
+        && rqd().supplier == 'Babar Enterprise'
+        && rqd().title is string && rqd().title.size() >= 1 && rqd().title.size() <= 200
+        && rqd().get('handle', '') is string && rqd().get('handle', '').size() <= 200
+        && rqd().get('note', '') is string && rqd().get('note', '').size() <= 500
+        && rqd().active is bool
+        && rqd().addedAt is number && rqd().updatedAt is number
+        && phBy(rqd().addedBy) && phBy(rqd().updatedBy);
       allow update: if isProjectDenim()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','handle','active','updatedAt','updatedBy','note'])
-        && request.resource.data.active is bool
-        && request.resource.data.updatedAt is number
-        && phBy(request.resource.data.updatedBy);
+        && rqd().diff(rsd()).affectedKeys().hasOnly(['title','handle','active','updatedAt','updatedBy','note'])
+        && rqd().active is bool
+        && rqd().updatedAt is number
+        && phBy(rqd().updatedBy);
       allow delete: if false;
     }
 
@@ -2038,39 +2042,39 @@ service cloud.firestore {
     match /project_denim_returns/{trackingNumber} {
       allow read: if isQaRead() || signedIn();
       allow create: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber))
-        && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
-        && pdrBaseOk(request.resource.data, trackingNumber)
-        && request.resource.data.rev == 1;
+        && rqd().keys().hasOnly(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
+        && pdrBaseOk(rqd(), trackingNumber)
+        && rqd().rev == 1;
       allow update: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber)) && (
-        ( request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
-          && resource.data.status == 'received' && request.resource.data.status == 'void'
-          && request.resource.data.rev == resource.data.rev + 1
-          && phBy(request.resource.data.voidedBy) && pdrAtOk(request.resource.data.voidedAt)
-          && request.resource.data.voidedByName is string && request.resource.data.voidedByName.size() <= 60
-          && phReasonOk(request.resource.data.voidReason) && request.resource.data.voidReason.size() >= 3 )
+        ( rqd().diff(rsd()).affectedKeys().hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
+          && rsd().status == 'received' && rqd().status == 'void'
+          && rqd().rev == rsd().rev + 1
+          && phBy(rqd().voidedBy) && pdrAtOk(rqd().voidedAt)
+          && rqd().voidedByName is string && rqd().voidedByName.size() <= 60
+          && phReasonOk(rqd().voidReason) && rqd().voidReason.size() >= 3 )
         ||
-        ( resource.data.status == 'void'
-          && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev','priorVoids'])
-          && request.resource.data.keys().hasAll(['priorVoids'])
-          && pdrBaseOk(request.resource.data, trackingNumber)
-          && request.resource.data.rev == resource.data.rev + 1
-          && request.resource.data.priorVoids is list
-          && request.resource.data.priorVoids.size() <= 20
-          && request.resource.data.priorVoids.size() == resource.data.get('priorVoids', []).size() + 1 ) );
+        ( rsd().status == 'void'
+          && rqd().keys().hasOnly(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev','priorVoids'])
+          && rqd().keys().hasAll(['priorVoids'])
+          && pdrBaseOk(rqd(), trackingNumber)
+          && rqd().rev == rsd().rev + 1
+          && rqd().priorVoids is list
+          && rqd().priorVoids.size() <= 20
+          && rqd().priorVoids.size() == rsd().get('priorVoids', []).size() + 1 ) );
       allow delete: if false;
       // The append-only audit trail, written in the same transaction as the receipt it describes.
       match /events/{ev} {
         allow read: if isQaRead() || signedIn();
         allow create: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber))
           && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
-          && request.resource.data.keys().hasOnly(['type','at','by','byName','cn','data'])
-          && request.resource.data.keys().hasAll(['type','at','by','byName','cn','data'])
-          && request.resource.data.type in ['received','received_again','void']
-          && pdrAtOk(request.resource.data.at)
-          && phBy(request.resource.data.by)
-          && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
-          && request.resource.data.cn == trackingNumber
-          && request.resource.data.data is map && request.resource.data.data.keys().size() <= 20
+          && rqd().keys().hasOnly(['type','at','by','byName','cn','data'])
+          && rqd().keys().hasAll(['type','at','by','byName','cn','data'])
+          && rqd().type in ['received','received_again','void']
+          && pdrAtOk(rqd().at)
+          && phBy(rqd().by)
+          && rqd().byName is string && rqd().byName.size() <= 60
+          && rqd().cn == trackingNumber
+          && rqd().data is map && rqd().data.keys().size() <= 20
           && existsAfter(/databases/$(database)/documents/project_denim_returns/$(trackingNumber));
         allow update, delete: if false;
       }
@@ -2106,39 +2110,39 @@ service cloud.firestore {
     match /courier_returns/{trackingNumber} {
       allow read: if isQaRead() || isWhReturns();
       allow create: if isWhReturns()
-        && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
-        && wrtBaseOk(request.resource.data, trackingNumber)
-        && request.resource.data.rev == 1;
+        && rqd().keys().hasOnly(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
+        && wrtBaseOk(rqd(), trackingNumber)
+        && rqd().rev == 1;
       allow update: if isWhReturns() && (
-        ( request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
-          && resource.data.status == 'received' && request.resource.data.status == 'void'
-          && request.resource.data.rev == resource.data.rev + 1
-          && phBy(request.resource.data.voidedBy) && pdrAtOk(request.resource.data.voidedAt)
-          && request.resource.data.voidedByName is string && request.resource.data.voidedByName.size() <= 60
-          && phReasonOk(request.resource.data.voidReason) && request.resource.data.voidReason.size() >= 3 )
+        ( rqd().diff(rsd()).affectedKeys().hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
+          && rsd().status == 'received' && rqd().status == 'void'
+          && rqd().rev == rsd().rev + 1
+          && phBy(rqd().voidedBy) && pdrAtOk(rqd().voidedAt)
+          && rqd().voidedByName is string && rqd().voidedByName.size() <= 60
+          && phReasonOk(rqd().voidReason) && rqd().voidReason.size() >= 3 )
         ||
-        ( resource.data.status == 'void'
-          && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev','priorVoids'])
-          && request.resource.data.keys().hasAll(['priorVoids'])
-          && wrtBaseOk(request.resource.data, trackingNumber)
-          && request.resource.data.rev == resource.data.rev + 1
-          && request.resource.data.priorVoids is list
-          && request.resource.data.priorVoids.size() <= 20
-          && request.resource.data.priorVoids.size() == resource.data.get('priorVoids', []).size() + 1 ) );
+        ( rsd().status == 'void'
+          && rqd().keys().hasOnly(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev','priorVoids'])
+          && rqd().keys().hasAll(['priorVoids'])
+          && wrtBaseOk(rqd(), trackingNumber)
+          && rqd().rev == rsd().rev + 1
+          && rqd().priorVoids is list
+          && rqd().priorVoids.size() <= 20
+          && rqd().priorVoids.size() == rsd().get('priorVoids', []).size() + 1 ) );
       allow delete: if false;
       // The append-only audit trail, written in the same transaction as the receipt it describes.
       match /events/{ev} {
         allow read: if isQaRead() || isWhReturns();
         allow create: if isWhReturns()
           && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
-          && request.resource.data.keys().hasOnly(['type','at','by','byName','cn','data'])
-          && request.resource.data.keys().hasAll(['type','at','by','byName','cn','data'])
-          && request.resource.data.type in ['received','received_again','void']
-          && pdrAtOk(request.resource.data.at)
-          && phBy(request.resource.data.by)
-          && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
-          && request.resource.data.cn == trackingNumber
-          && request.resource.data.data is map && request.resource.data.data.keys().size() <= 20
+          && rqd().keys().hasOnly(['type','at','by','byName','cn','data'])
+          && rqd().keys().hasAll(['type','at','by','byName','cn','data'])
+          && rqd().type in ['received','received_again','void']
+          && pdrAtOk(rqd().at)
+          && phBy(rqd().by)
+          && rqd().byName is string && rqd().byName.size() <= 60
+          && rqd().cn == trackingNumber
+          && rqd().data is map && rqd().data.keys().size() <= 20
           && existsAfter(/databases/$(database)/documents/courier_returns/$(trackingNumber));
         allow update, delete: if false;
       }
@@ -2154,18 +2158,18 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create, update: if isProjectDenim()
         && sid == 'main'
-        && request.resource.data.keys().hasOnly(['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
-        && request.resource.data.keys().hasAll(['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
-        && pdsNum(request.resource.data.manufacturing, 0, 100000)
-        && pdsNum(request.resource.data.trims, 0, 10000)
-        && pdsNum(request.resource.data.rto, 0, 10000)
-        && pdsNum(request.resource.data.marketing, 0, 10000)
-        && pdsNum(request.resource.data.polybag, 0, 10000)
-        && pdsNum(request.resource.data.taxCod, 0, 100)
-        && pdsNum(request.resource.data.taxOnline, 0, 100)
-        && pdsNum(request.resource.data.babarPct, 0, 100)
-        && request.resource.data.updatedAt is number
-        && phBy(request.resource.data.updatedBy);
+        && rqd().keys().hasOnly(['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
+        && rqd().keys().hasAll(['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
+        && pdsNum(rqd().manufacturing, 0, 100000)
+        && pdsNum(rqd().trims, 0, 10000)
+        && pdsNum(rqd().rto, 0, 10000)
+        && pdsNum(rqd().marketing, 0, 10000)
+        && pdsNum(rqd().polybag, 0, 10000)
+        && pdsNum(rqd().taxCod, 0, 100)
+        && pdsNum(rqd().taxOnline, 0, 100)
+        && pdsNum(rqd().babarPct, 0, 100)
+        && rqd().updatedAt is number
+        && phBy(rqd().updatedBy);
       allow delete: if false;
     }
     // END project_denim_settings
@@ -2235,9 +2239,9 @@ service cloud.firestore {
     match /creators/{id} {
       allow read: if isQaRead() || (isMarketing());
       allow create, update: if isMarketing()
-        && request.resource.data.ig_handle is string
-        && request.resource.data.status in ['active','do_not_use','blacklisted']
-        && getAfter(creatorHandlePath(request.resource.data.ig_handle)).data.creatorId == id;
+        && rqd().ig_handle is string
+        && rqd().status in ['active','do_not_use','blacklisted']
+        && getAfter(creatorHandlePath(rqd().ig_handle)).data.creatorId == id;
       // Owners and the Content Ops lead. The app refuses a creator that any
       // dispatch or Paid PR still names (mktCreatorDeleteBlock).
       allow delete: if isMarketing();
@@ -2249,12 +2253,12 @@ service cloud.firestore {
     match /creator_handles/{handle} {
       allow read: if isQaRead() || (isMarketing());
       allow create: if isMarketing()
-        && request.resource.data.handle == handle
-        && request.resource.data.creatorId is string;
+        && rqd().handle == handle
+        && rqd().creatorId is string;
       allow update: if false;
       allow delete: if isMarketing()
-        && (!existsAfter(/databases/$(database)/documents/creators/$(resource.data.creatorId))
-            || getAfter(/databases/$(database)/documents/creators/$(resource.data.creatorId)).data.ig_handle != handle);
+        && (!existsAfter(/databases/$(database)/documents/creators/$(rsd().creatorId))
+            || getAfter(/databases/$(database)/documents/creators/$(rsd().creatorId)).data.ig_handle != handle);
     }
     // Dispatches (M2). A paid_pr dispatch is created only by a Paid PR
     // approval (M3). 'on_hold_stock' (Sept 2026) is a state OUTSIDE the
@@ -2270,26 +2274,26 @@ service cloud.firestore {
       // as part of approving the request it belongs to — the request must
       // be approved and name this dispatch once the batch lands.
       allow create: if isMarketing()
-        && request.resource.data.creator_id is string
-        && exists(/databases/$(database)/documents/creators/$(request.resource.data.creator_id))
-        && request.resource.data.status in ['','confirmed','in_transit','shipped','content_received','on_hold_stock']
-        && (request.resource.data.type == 'organic'
-            || (request.resource.data.type == 'paid_pr'
+        && rqd().creator_id is string
+        && exists(/databases/$(database)/documents/creators/$(rqd().creator_id))
+        && rqd().status in ['','confirmed','in_transit','shipped','content_received','on_hold_stock']
+        && (rqd().type == 'organic'
+            || (rqd().type == 'paid_pr'
                 && isPaidPRApprover()
-                && request.resource.data.paid_pr_request_id is string
-                && getAfter(paidPRPath(request.resource.data.paid_pr_request_id)).data.status == 'approved'
-                && getAfter(paidPRPath(request.resource.data.paid_pr_request_id)).data.dispatch_id == id
-                && getAfter(paidPRPath(request.resource.data.paid_pr_request_id)).data.creator_id == request.resource.data.creator_id));
+                && rqd().paid_pr_request_id is string
+                && getAfter(paidPRPath(rqd().paid_pr_request_id)).data.status == 'approved'
+                && getAfter(paidPRPath(rqd().paid_pr_request_id)).data.dispatch_id == id
+                && getAfter(paidPRPath(rqd().paid_pr_request_id)).data.creator_id == rqd().creator_id));
       allow update: if isMarketing()
-        && request.resource.data.type == resource.data.type
-        && request.resource.data.creator_id == resource.data.creator_id
-        && request.resource.data.get('paid_pr_request_id', null) == resource.data.get('paid_pr_request_id', null)
+        && rqd().type == rsd().type
+        && rqd().creator_id == rsd().creator_id
+        && rqd().get('paid_pr_request_id', null) == rsd().get('paid_pr_request_id', null)
         // The code link is written only by netlify/functions/marketing-discounts.js
         // (Admin SDK); a browser can never attach, detach or fake one.
-        && request.resource.data.get('has_discount_code', false) == resource.data.get('has_discount_code', false)
-        && request.resource.data.get('discount_code_id', null) == resource.data.get('discount_code_id', null)
-        && request.resource.data.get('code_lock_at', null) == resource.data.get('code_lock_at', null)
-        && request.resource.data.status in ['','confirmed','in_transit','shipped','content_received','on_hold_stock'];
+        && rqd().get('has_discount_code', false) == rsd().get('has_discount_code', false)
+        && rqd().get('discount_code_id', null) == rsd().get('discount_code_id', null)
+        && rqd().get('code_lock_at', null) == rsd().get('code_lock_at', null)
+        && rqd().status in ['','confirmed','in_transit','shipped','content_received','on_hold_stock'];
       // Anyone in Marketing may remove an ORGANIC dispatch logged in error
       // (Sept 2026 — widened from owners-only so the lead can tidy the log).
       // Two shapes can never be deleted by anyone, because another record
@@ -2298,9 +2302,9 @@ service cloud.firestore {
       // discount_codes/{id} points at and the nightly rollup counts against.
       // Mirrored by mktDispatchDeleteBlock() in js/marketing.js.
       allow delete: if isMarketing()
-        && resource.data.type == 'organic'
-        && resource.data.get('has_discount_code', false) == false
-        && resource.data.get('discount_code_id', null) == null;
+        && rsd().type == 'organic'
+        && rsd().get('has_discount_code', false) == false
+        && rsd().get('discount_code_id', null) == null;
     }
     // Paid PR requests (M3). Three kinds of write, each limited to the
     // fields it owns (the lists match MKT_PR_EDIT_FIELDS /
@@ -2316,43 +2320,43 @@ service cloud.firestore {
     match /paid_pr_requests/{id} {
       allow read: if isQaRead() || (isMarketing());
       allow create: if isMarketing()
-        && request.resource.data.status == 'pending'
-        && request.resource.data.requested_by_user_id == request.auth.uid
-        && request.resource.data.creator_id is string
-        && (request.resource.data.creator_id == ''
-            || exists(/databases/$(database)/documents/creators/$(request.resource.data.creator_id)))
-        && request.resource.data.proposed_amount_pkr is number
-        && request.resource.data.proposed_amount_pkr >= 0
-        && request.resource.data.decided_by_user_id == null
-        && request.resource.data.dispatch_id == null;
+        && rqd().status == 'pending'
+        && rqd().requested_by_user_id == request.auth.uid
+        && rqd().creator_id is string
+        && (rqd().creator_id == ''
+            || exists(/databases/$(database)/documents/creators/$(rqd().creator_id)))
+        && rqd().proposed_amount_pkr is number
+        && rqd().proposed_amount_pkr >= 0
+        && rqd().decided_by_user_id == null
+        && rqd().dispatch_id == null;
       allow update: if
         (isMarketing()
-          && resource.data.status == 'pending'
-          && request.resource.data.status == 'pending'
-          && request.resource.data.proposed_amount_pkr is number
-          && request.resource.data.proposed_amount_pkr >= 0
-          && request.resource.data.diff(resource.data).affectedKeys()
+          && rsd().status == 'pending'
+          && rqd().status == 'pending'
+          && rqd().proposed_amount_pkr is number
+          && rqd().proposed_amount_pkr >= 0
+          && rqd().diff(rsd()).affectedKeys()
                .hasOnly(['deliverable','proposed_amount_pkr','timeline','rationale','updated_at','updated_by_user_id']))
         || (isPaidPRApprover()
-          && resource.data.status == 'pending'
-          && request.resource.data.status in ['approved','rejected']
-          && request.resource.data.decided_by_user_id == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys()
+          && rsd().status == 'pending'
+          && rqd().status in ['approved','rejected']
+          && rqd().decided_by_user_id == request.auth.uid
+          && rqd().diff(rsd()).affectedKeys()
                .hasOnly(['status','decided_by_user_id','decided_at','rejection_reason','dispatch_id','updated_at'])
-          && ((request.resource.data.status == 'approved'
-               && request.resource.data.dispatch_id is string)
-              || (request.resource.data.status == 'rejected'
-               && request.resource.data.rejection_reason is string
-               && request.resource.data.rejection_reason.size() > 0)))
+          && ((rqd().status == 'approved'
+               && rqd().dispatch_id is string)
+              || (rqd().status == 'rejected'
+               && rqd().rejection_reason is string
+               && rqd().rejection_reason.size() > 0)))
         || (isMarketing()
-          && resource.data.status == 'approved'
-          && request.resource.data.status == 'approved'
-          && request.resource.data.payment_status in ['unpaid','paid']
-          && request.resource.data.diff(resource.data).affectedKeys()
+          && rsd().status == 'approved'
+          && rqd().status == 'approved'
+          && rqd().payment_status in ['unpaid','paid']
+          && rqd().diff(rsd()).affectedKeys()
                .hasOnly(['payment_status','payment_method','payment_reference','payment_date','payment_logged_by_user_id','payment_logged_at','updated_at']));
-      allow delete: if resource.data.status == 'pending'
+      allow delete: if rsd().status == 'pending'
         && (isOwner()
-            || (isMarketing() && resource.data.requested_by_user_id == request.auth.uid));
+            || (isMarketing() && rsd().requested_by_user_id == request.auth.uid));
     }
     // Discount codes (M4). Created and counted ONLY server-side — the Shopify
     // secret lives there, and a redemption count is not something a browser
@@ -2389,12 +2393,12 @@ service cloud.firestore {
     match /articles/{code} {
       allow read: if isQaRead() || (signedIn());
       allow create: if isPatternAdmin()
-        && request.resource.data.code == code
-        && request.resource.data.category is string
-        && request.resource.data.name is string;
+        && rqd().code == code
+        && rqd().category is string
+        && rqd().name is string;
       allow update: if isPatternAdmin()
-        && request.resource.data.code == resource.data.code
-        && request.resource.data.category == resource.data.category;
+        && rqd().code == rsd().code
+        && rqd().category == rsd().category;
       allow delete: if isOwner();
     }
     // shopify_articles/{CODE}: the Pattern Hub's per-article liveness rollup
@@ -2437,23 +2441,23 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create, update: if signedIn()
         && code.matches('^[A-Z0-9][A-Z0-9._-]{1,39}$')
-        && request.resource.data.keys().hasOnly(['code','type','season','ignoredUntil','ignoreForever','ignoredAt','ignoredBy','updatedAt','updatedBy'])
-        && request.resource.data.keys().hasAll(['code','updatedAt','updatedBy'])
-        && request.resource.data.code == code
-        && request.resource.data.updatedBy == userEmail().split('@')[0]
-        && request.resource.data.updatedAt is number
-        && (request.resource.data.get('ignoredBy', null) == null
-            || request.resource.data.ignoredBy == userEmail().split('@')[0])
-        && (request.resource.data.get('ignoredAt', null) == null
-            || request.resource.data.ignoredAt is number)
-        && request.resource.data.get('ignoreForever', false) is bool
-        && (request.resource.data.get('ignoredUntil', null) == null
-            || (request.resource.data.ignoredUntil is string
-                && request.resource.data.ignoredUntil.matches('^20[0-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')))
-        && (request.resource.data.get('type', null) == null
-            || request.resource.data.type in ['top','bottom','other'])
-        && (request.resource.data.get('season', null) == null
-            || request.resource.data.season in ['winter','summer','all']);
+        && rqd().keys().hasOnly(['code','type','season','ignoredUntil','ignoreForever','ignoredAt','ignoredBy','updatedAt','updatedBy'])
+        && rqd().keys().hasAll(['code','updatedAt','updatedBy'])
+        && rqd().code == code
+        && rqd().updatedBy == userEmail().split('@')[0]
+        && rqd().updatedAt is number
+        && (rqd().get('ignoredBy', null) == null
+            || rqd().ignoredBy == userEmail().split('@')[0])
+        && (rqd().get('ignoredAt', null) == null
+            || rqd().ignoredAt is number)
+        && rqd().get('ignoreForever', false) is bool
+        && (rqd().get('ignoredUntil', null) == null
+            || (rqd().ignoredUntil is string
+                && rqd().ignoredUntil.matches('^20[0-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')))
+        && (rqd().get('type', null) == null
+            || rqd().type in ['top','bottom','other'])
+        && (rqd().get('season', null) == null
+            || rqd().season in ['winter','summer','all']);
       allow delete: if false;
     }
     // ── Pattern Hub — M2: blocks and the hook rack ──
@@ -2463,12 +2467,12 @@ service cloud.firestore {
     match /patterns/{id} {
       allow read: if isQaRead() || (signedIn());
       allow create: if isPatternAdmin()
-        && request.resource.data.code is string
-        && request.resource.data.name is string
-        && request.resource.data.category is string;
+        && rqd().code is string
+        && rqd().name is string
+        && rqd().category is string;
       allow update: if isPatternAdmin()
-        && request.resource.data.code == resource.data.code
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && rqd().code == rsd().code
+        && rqd().createdAt == rsd().createdAt;
       allow delete: if isOwner();
 
       // A revision is the record of a physical correction. APPEND-ONLY,
@@ -2488,9 +2492,9 @@ service cloud.firestore {
       allow read: if isQaRead() || (signedIn());
       allow create: if isPatternAdmin();
       allow update: if (isPatternAdmin() || isPatternCutting())
-        && request.resource.data.diff(resource.data).affectedKeys()
+        && rqd().diff(rsd()).affectedKeys()
              .hasOnly(['status','ackBy','ackAt','ackNote'])
-        && request.resource.data.status == 'acknowledged';
+        && rqd().status == 'acknowledged';
       allow delete: if false;
     }
     // pattern_slots/{H-S}: the lock that makes a rack slot exclusive —
@@ -2535,17 +2539,17 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOps()
         && id.matches('^DRAFT-[0-9A-Z]+-[0-9A-Z]{4}$')
-        && request.resource.data.keys().hasOnly(['id','status','rev','entryDevice','createdBy','createdByName','createdAt','updatedAt','updatedBy','po'])
-        && request.resource.data.get('id', '') == id
-        && request.resource.data.get('status', '') == 'draft'
-        && request.resource.data.get('rev', 0) == 1
-        && request.resource.data.get('entryDevice', '') == 'pc'
-        && phBy(request.resource.data.get('createdBy', ''))
-        && phBy(request.resource.data.get('updatedBy', ''))
-        && request.resource.data.get('createdAt', null) is number
-        && request.resource.data.get('updatedAt', null) is number
-        && request.resource.data.get('po', null) is map;
-      allow update: if isProdOps() && phDraftStep(resource.data, request.resource.data);
+        && rqd().keys().hasOnly(['id','status','rev','entryDevice','createdBy','createdByName','createdAt','updatedAt','updatedBy','po'])
+        && rqd().get('id', '') == id
+        && rqd().get('status', '') == 'draft'
+        && rqd().get('rev', 0) == 1
+        && rqd().get('entryDevice', '') == 'pc'
+        && phBy(rqd().get('createdBy', ''))
+        && phBy(rqd().get('updatedBy', ''))
+        && rqd().get('createdAt', null) is number
+        && rqd().get('updatedAt', null) is number
+        && rqd().get('po', null) is map;
+      allow update: if isProdOps() && phDraftStep(rsd(), rqd());
       allow delete: if false;
     }
     // Draft transitions (r = stored, d = written). 'abandoned' is TERMINAL: the first
@@ -2605,16 +2609,16 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOps()
         && id.matches('^PO-[0-9]{3,}$')
-        && request.resource.data.keys().hasOnly(['poId','status','rev','plannedCutDate','masterId','masterName','plannedFabric','rollsChecklist','note','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
-        && request.resource.data.get('poId', '') == id
-        && request.resource.data.get('status', '') == 'open'
-        && request.resource.data.get('rev', 0) == 1
-        && phBy(request.resource.data.get('createdBy', ''))
-        && phBy(request.resource.data.get('updatedBy', ''))
-        && request.resource.data.get('createdAt', null) is number
-        && request.resource.data.get('updatedAt', null) is number
-        && phJobShapeOk(request.resource.data);
-      allow update: if isProdOps() && phJobStep(resource.data, request.resource.data);
+        && rqd().keys().hasOnly(['poId','status','rev','plannedCutDate','masterId','masterName','plannedFabric','rollsChecklist','note','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
+        && rqd().get('poId', '') == id
+        && rqd().get('status', '') == 'open'
+        && rqd().get('rev', 0) == 1
+        && phBy(rqd().get('createdBy', ''))
+        && phBy(rqd().get('updatedBy', ''))
+        && rqd().get('createdAt', null) is number
+        && rqd().get('updatedAt', null) is number
+        && phJobShapeOk(rqd());
+      allow update: if isProdOps() && phJobStep(rsd(), rqd());
       allow delete: if false;
     }
     function phJobShapeOk(d) {
@@ -2679,22 +2683,22 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOpsManager()
         && id.matches('^CM-[0-9]{3,}$')
-        && request.resource.data.keys().hasOnly(['id','name','nameKey','kind','active','aliases','notes','createdAt','createdBy','createdByName','updatedAt','updatedBy','retiredAt','retiredBy','retiredReason'])
-        && request.resource.data.get('id', '') == id
-        && request.resource.data.get('active', false) == true
-        && request.resource.data.get('kind', '') in ['inhouse','outsource','unset']
-        && phMasterShapeOk(request.resource.data)
-        && phBy(request.resource.data.get('createdBy', ''))
-        && phBy(request.resource.data.get('updatedBy', ''))
-        && request.resource.data.get('createdAt', null) is number
-        && request.resource.data.get('updatedAt', null) is number;
+        && rqd().keys().hasOnly(['id','name','nameKey','kind','active','aliases','notes','createdAt','createdBy','createdByName','updatedAt','updatedBy','retiredAt','retiredBy','retiredReason'])
+        && rqd().get('id', '') == id
+        && rqd().get('active', false) == true
+        && rqd().get('kind', '') in ['inhouse','outsource','unset']
+        && phMasterShapeOk(rqd())
+        && phBy(rqd().get('createdBy', ''))
+        && phBy(rqd().get('updatedBy', ''))
+        && rqd().get('createdAt', null) is number
+        && rqd().get('updatedAt', null) is number;
       allow update: if isProdOpsManager()
-        && request.resource.data.diff(resource.data).affectedKeys()
+        && rqd().diff(rsd()).affectedKeys()
              .hasOnly(['name','nameKey','kind','active','aliases','notes','retiredAt','retiredBy','retiredReason','updatedAt','updatedBy'])
-        && request.resource.data.get('kind', '') in ['inhouse','outsource','unset']
-        && phMasterShapeOk(request.resource.data)
-        && phBy(request.resource.data.get('updatedBy', ''))
-        && request.resource.data.get('updatedAt', null) is number;
+        && rqd().get('kind', '') in ['inhouse','outsource','unset']
+        && phMasterShapeOk(rqd())
+        && phBy(rqd().get('updatedBy', ''))
+        && rqd().get('updatedAt', null) is number;
       allow delete: if false;
     }
     function phMasterShapeOk(d) {
@@ -2709,21 +2713,21 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOpsManager()
         && code.matches('^[A-Z0-9][A-Z0-9._-]{1,39}$')
-        && request.resource.data.keys().hasOnly(['code','unit','grossPerPiece','tolerancePct','sizes','sizeModel','reason','rev','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
-        && request.resource.data.get('code', '') == code
-        && request.resource.data.get('rev', 0) == 1
-        && phStandardShapeOk(request.resource.data)
-        && phBy(request.resource.data.get('createdBy', ''))
-        && phBy(request.resource.data.get('updatedBy', ''))
-        && request.resource.data.get('createdAt', null) is number
-        && request.resource.data.get('updatedAt', null) is number;
+        && rqd().keys().hasOnly(['code','unit','grossPerPiece','tolerancePct','sizes','sizeModel','reason','rev','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
+        && rqd().get('code', '') == code
+        && rqd().get('rev', 0) == 1
+        && phStandardShapeOk(rqd())
+        && phBy(rqd().get('createdBy', ''))
+        && phBy(rqd().get('updatedBy', ''))
+        && rqd().get('createdAt', null) is number
+        && rqd().get('updatedAt', null) is number;
       allow update: if isProdOpsManager()
-        && request.resource.data.diff(resource.data).affectedKeys()
+        && rqd().diff(rsd()).affectedKeys()
              .hasOnly(['unit','grossPerPiece','tolerancePct','sizes','sizeModel','reason','rev','updatedAt','updatedBy'])
-        && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1
-        && phStandardShapeOk(request.resource.data)
-        && phBy(request.resource.data.get('updatedBy', ''))
-        && request.resource.data.get('updatedAt', null) is number;
+        && rqd().get('rev', 0) == rsd().get('rev', 0) + 1
+        && phStandardShapeOk(rqd())
+        && phBy(rqd().get('updatedBy', ''))
+        && rqd().get('updatedAt', null) is number;
       allow delete: if false;
     }
     function phStandardShapeOk(d) {
@@ -2743,39 +2747,39 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOpsManager()
         && code.matches('^[A-Z0-9][A-Z0-9._-]{1,39}$')
-        && request.resource.data.keys().hasOnly(['code','rev','placements','pantones','embroidery','notes','reason','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
-        && request.resource.data.get('code', '') == code
-        && request.resource.data.get('rev', 0) == 1
-        && phInstrShapeOk(request.resource.data)
-        && phBy(request.resource.data.get('createdBy', ''))
-        && phBy(request.resource.data.get('updatedBy', ''))
-        && request.resource.data.get('createdAt', null) is number
-        && request.resource.data.get('updatedAt', null) is number;
+        && rqd().keys().hasOnly(['code','rev','placements','pantones','embroidery','notes','reason','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
+        && rqd().get('code', '') == code
+        && rqd().get('rev', 0) == 1
+        && phInstrShapeOk(rqd())
+        && phBy(rqd().get('createdBy', ''))
+        && phBy(rqd().get('updatedBy', ''))
+        && rqd().get('createdAt', null) is number
+        && rqd().get('updatedAt', null) is number;
       allow update: if isProdOpsManager()
-        && request.resource.data.diff(resource.data).affectedKeys()
+        && rqd().diff(rsd()).affectedKeys()
              .hasOnly(['placements','pantones','embroidery','notes','reason','rev','updatedAt','updatedBy'])
-        && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1
-        && phInstrShapeOk(request.resource.data)
-        && request.resource.data.get('reason', '') is string
-        && request.resource.data.get('reason', '').size() >= 1
-        && phBy(request.resource.data.get('updatedBy', ''))
-        && request.resource.data.get('updatedAt', null) is number;
+        && rqd().get('rev', 0) == rsd().get('rev', 0) + 1
+        && phInstrShapeOk(rqd())
+        && rqd().get('reason', '') is string
+        && rqd().get('reason', '').size() >= 1
+        && phBy(rqd().get('updatedBy', ''))
+        && rqd().get('updatedAt', null) is number;
       allow delete: if false;
 
       // Append-only: one full snapshot per revision, id = the revision number, written with the save.
       match /revisions/{n} {
         allow read: if isQaRead() || signedIn();
         allow create: if isProdOpsManager()
-          && request.resource.data.keys().hasOnly(['code','rev','placements','pantones','embroidery','notes','reason','at','by','byName'])
-          && request.resource.data.get('code', '') == code
-          && request.resource.data.get('rev', 0) is int
-          && n == string(request.resource.data.get('rev', 0))
-          && request.resource.data.get('rev', 0) >= 1
+          && rqd().keys().hasOnly(['code','rev','placements','pantones','embroidery','notes','reason','at','by','byName'])
+          && rqd().get('code', '') == code
+          && rqd().get('rev', 0) is int
+          && n == string(rqd().get('rev', 0))
+          && rqd().get('rev', 0) >= 1
           && existsAfter(/databases/$(database)/documents/ph_article_instructions/$(code))
-          && getAfter(/databases/$(database)/documents/ph_article_instructions/$(code)).data.get('rev', 0) == request.resource.data.get('rev', 0)
-          && phInstrShapeOk(request.resource.data)
-          && phBy(request.resource.data.get('by', ''))
-          && request.resource.data.get('at', null) is number;
+          && getAfter(/databases/$(database)/documents/ph_article_instructions/$(code)).data.get('rev', 0) == rqd().get('rev', 0)
+          && phInstrShapeOk(rqd())
+          && phBy(rqd().get('by', ''))
+          && rqd().get('at', null) is number;
         allow update, delete: if false;
       }
     }
@@ -2822,24 +2826,24 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOpsManager()
         && id.matches('^PO-[0-9]{3,}$')
-        && request.resource.data.keys().hasOnly(['poId','rev','marks','noteCount','lastNote','lastNoteBy','lastNoteAt','createdAt','createdBy','updatedAt','updatedBy','updatedByName'])
-        && request.resource.data.get('poId', '') == id
-        && request.resource.data.get('rev', 0) == 1
-        && request.resource.data.get('noteCount', 9) <= 1
-        && (request.resource.data.get('lastNoteAt', 0) == 0 || phMarkAtOk(request.resource.data.get('lastNoteAt', 0)))
-        && phMarksDocOk(request.resource.data)
-        && phBy(request.resource.data.get('createdBy', ''))
-        && phMarkAtOk(request.resource.data.get('createdAt', null))
+        && rqd().keys().hasOnly(['poId','rev','marks','noteCount','lastNote','lastNoteBy','lastNoteAt','createdAt','createdBy','updatedAt','updatedBy','updatedByName'])
+        && rqd().get('poId', '') == id
+        && rqd().get('rev', 0) == 1
+        && rqd().get('noteCount', 9) <= 1
+        && (rqd().get('lastNoteAt', 0) == 0 || phMarkAtOk(rqd().get('lastNoteAt', 0)))
+        && phMarksDocOk(rqd())
+        && phBy(rqd().get('createdBy', ''))
+        && phMarkAtOk(rqd().get('createdAt', null))
         && exists(/databases/$(database)/documents/pos/$(id));
       allow update: if isProdOpsManager()
-        && request.resource.data.diff(resource.data).affectedKeys()
+        && rqd().diff(rsd()).affectedKeys()
              .hasOnly(['marks','rev','noteCount','lastNote','lastNoteBy','lastNoteAt','updatedAt','updatedBy','updatedByName'])
-        && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1
-        && (request.resource.data.get('noteCount', -1) == resource.data.get('noteCount', 0)
-            || request.resource.data.get('noteCount', -1) == resource.data.get('noteCount', 0) + 1)
-        && (request.resource.data.get('lastNoteAt', 0) == resource.data.get('lastNoteAt', 0)
-            || phMarkAtOk(request.resource.data.get('lastNoteAt', 0)))
-        && phMarksDocOk(request.resource.data);
+        && rqd().get('rev', 0) == rsd().get('rev', 0) + 1
+        && (rqd().get('noteCount', -1) == rsd().get('noteCount', 0)
+            || rqd().get('noteCount', -1) == rsd().get('noteCount', 0) + 1)
+        && (rqd().get('lastNoteAt', 0) == rsd().get('lastNoteAt', 0)
+            || phMarkAtOk(rqd().get('lastNoteAt', 0)))
+        && phMarksDocOk(rqd());
       allow delete: if false;
 
       // Append-only comments: id = 13-digit ms + '-' + 4 chars (like a history row), never edited or deleted.
@@ -2847,16 +2851,16 @@ service cloud.firestore {
         allow read: if isQaRead() || signedIn();
         allow create: if isProdOpsManager()
           && row.matches('^[0-9]{13}-[A-Za-z0-9]{4}$')
-          && request.resource.data.keys().hasOnly(['poId','seq','at','by','byName','text'])
-          && request.resource.data.get('poId', '') == id
-          && request.resource.data.get('seq', 0) is int
-          && request.resource.data.get('seq', 0) >= 1
-          && phMarkTextOk(request.resource.data.get('text', null), 500)
-          && request.resource.data.get('byName', '') is string && request.resource.data.get('byName', '').size() <= 60
-          && phBy(request.resource.data.get('by', ''))
-          && phMarkAtOk(request.resource.data.get('at', null))
+          && rqd().keys().hasOnly(['poId','seq','at','by','byName','text'])
+          && rqd().get('poId', '') == id
+          && rqd().get('seq', 0) is int
+          && rqd().get('seq', 0) >= 1
+          && phMarkTextOk(rqd().get('text', null), 500)
+          && rqd().get('byName', '') is string && rqd().get('byName', '').size() <= 60
+          && phBy(rqd().get('by', ''))
+          && phMarkAtOk(rqd().get('at', null))
           && existsAfter(/databases/$(database)/documents/po_marks/$(id))
-          && getAfter(/databases/$(database)/documents/po_marks/$(id)).data.get('noteCount', 0) == request.resource.data.get('seq', 0);
+          && getAfter(/databases/$(database)/documents/po_marks/$(id)).data.get('noteCount', 0) == rqd().get('seq', 0);
         allow update, delete: if false;
       }
     }
@@ -3009,8 +3013,8 @@ service cloud.firestore {
     }
     match /po_qc_recon/{id} {
       allow read: if isQaRead() || signedIn();
-      allow create: if isQcOps() && phqcReconCreateOk(request.resource.data, id);
-      allow update: if isQcOps() && phqcReconUpdateOk(request.resource.data, resource.data, id);
+      allow create: if isQcOps() && phqcReconCreateOk(rqd(), id);
+      allow update: if isQcOps() && phqcReconUpdateOk(rqd(), rsd(), id);
       allow delete: if false;
     }
     // po_qc_lots/{PO-nnn}-{13-digit ms}-{4 chars}: append-only. The id carries the PO id (bound to the row's poId), and the
@@ -3053,8 +3057,8 @@ service cloud.firestore {
     }
     match /po_qc_lots/{row} {
       allow read: if isQaRead() || signedIn();
-      allow create: if isQcOps() && phqcLotCreateOk(request.resource.data, row);
-      allow update: if isQcOps() && phqcLotVoidOk(request.resource.data, resource.data);
+      allow create: if isQcOps() && phqcLotCreateOk(rqd(), row);
+      allow update: if isQcOps() && phqcLotVoidOk(rqd(), rsd());
       allow delete: if false;
     }
     // Faizan's rows in a PO's append-only history: ONLY the QC row types, under the same shape as every history row. A
@@ -3062,13 +3066,13 @@ service cloud.firestore {
     // the Production Ops team keeps writing every type through that block. Mirror: js/ph-write.js PHQC_FLOOR_HIST_TYPES.
     match /pos/{doc}/history/{row} {
       allow create: if isQcFloor()
-                    && request.resource.data.get('type', '') in ['qc_lot_added','qc_lot_voided','qc_cut_locked','qc_closed','qc_receiving_started']
+                    && rqd().get('type', '') in ['qc_lot_added','qc_lot_voided','qc_cut_locked','qc_closed','qc_receiving_started']
                     && row.matches('^[0-9]{13}-[A-Za-z0-9]{4}$')
-                    && request.resource.data.keys().hasOnly(['at','by','byName','type','from','to','reason','data'])
-                    && request.resource.data.get('at', null) is number
-                    && phBy(request.resource.data.get('by', ''))
-                    && request.resource.data.get('data', {}) is map
-                    && phHistoryShapeOk(request.resource.data)
+                    && rqd().keys().hasOnly(['at','by','byName','type','from','to','reason','data'])
+                    && rqd().get('at', null) is number
+                    && phBy(rqd().get('by', ''))
+                    && rqd().get('data', {}) is map
+                    && phHistoryShapeOk(rqd())
                     && existsAfter(/databases/$(database)/documents/pos/$(doc));
     }
 
@@ -3082,28 +3086,28 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOpsManager() && (
            (doc == 'main'
-              && phSettingsOk(request.resource.data)
-              && request.resource.data.get('rev', 0) == 1
-              && (request.resource.data.get('pcOnlyHard', false) == false || isOwner()))
+              && phSettingsOk(rqd())
+              && rqd().get('rev', 0) == 1
+              && (rqd().get('pcOnlyHard', false) == false || isOwner()))
         || (doc == 'counters'
-              && request.resource.data.keys().hasOnly(['cutting_masters','updatedAt','updatedBy'])
-              && request.resource.data.get('cutting_masters', 0) is number
-              && request.resource.data.get('cutting_masters', 0) >= 1
-              && request.resource.data.get('cutting_masters', 0) <= 50
-              && request.resource.data.get('updatedAt', null) is number
-              && phBy(request.resource.data.get('updatedBy', ''))));
+              && rqd().keys().hasOnly(['cutting_masters','updatedAt','updatedBy'])
+              && rqd().get('cutting_masters', 0) is number
+              && rqd().get('cutting_masters', 0) >= 1
+              && rqd().get('cutting_masters', 0) <= 50
+              && rqd().get('updatedAt', null) is number
+              && phBy(rqd().get('updatedBy', ''))));
       allow update: if isProdOpsManager() && (
            (doc == 'main'
-              && phSettingsOk(request.resource.data)
-              && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1
-              && (request.resource.data.get('pcOnlyHard', false) == resource.data.get('pcOnlyHard', false) || isOwner()))
+              && phSettingsOk(rqd())
+              && rqd().get('rev', 0) == rsd().get('rev', 0) + 1
+              && (rqd().get('pcOnlyHard', false) == rsd().get('pcOnlyHard', false) || isOwner()))
         || (doc == 'counters'
-              && request.resource.data.keys().hasOnly(['cutting_masters','updatedAt','updatedBy'])
-              && request.resource.data.get('cutting_masters', 0) is number
-              && request.resource.data.get('cutting_masters', 0) > resource.data.get('cutting_masters', 0)
-              && request.resource.data.get('cutting_masters', 0) <= resource.data.get('cutting_masters', 0) + 50
-              && request.resource.data.get('updatedAt', null) is number
-              && phBy(request.resource.data.get('updatedBy', ''))));
+              && rqd().keys().hasOnly(['cutting_masters','updatedAt','updatedBy'])
+              && rqd().get('cutting_masters', 0) is number
+              && rqd().get('cutting_masters', 0) > rsd().get('cutting_masters', 0)
+              && rqd().get('cutting_masters', 0) <= rsd().get('cutting_masters', 0) + 50
+              && rqd().get('updatedAt', null) is number
+              && phBy(rqd().get('updatedBy', ''))));
       allow delete: if false;
     }
     // skipDays: the rules language has no loop, so the ELEMENTS of this list (day strings,
@@ -3159,42 +3163,42 @@ service cloud.firestore {
     // array-contains uid, OR adminUid == uid.
     match /board_lists/{id} {
       allow read: if isQaRead() || (isBoardUser()
-        && ( (resource.data.kind == 'shared' && request.auth.uid in resource.data.memberUids)
-             || request.auth.uid == resource.data.adminUid ));
+        && ( (rsd().kind == 'shared' && request.auth.uid in rsd().memberUids)
+             || request.auth.uid == rsd().adminUid ));
       allow create: if isBoardUser()
-        && request.resource.data.adminUid == request.auth.uid
+        && rqd().adminUid == request.auth.uid
         && ( isQa()
-             ? ( request.resource.data.get('qa', false) == true
-                 && request.resource.data.get('memberUids', []) == [request.auth.uid] )
-             : request.resource.data.get('qa', false) != true );
+             ? ( rqd().get('qa', false) == true
+                 && rqd().get('memberUids', []) == [request.auth.uid] )
+             : rqd().get('qa', false) != true );
       allow update: if isBoardUser()
-        && (request.auth.uid == resource.data.adminUid || isBoardOwner())
-        && tbQaSame(request.resource.data, resource.data)
+        && (request.auth.uid == rsd().adminUid || isBoardOwner())
+        && tbQaSame(rqd(), rsd())
         && ( !isQa()
-             || ( resource.data.get('qa', false) == true
-                  && request.resource.data.adminUid == request.auth.uid
-                  && request.resource.data.get('memberUids', []) == [request.auth.uid] ) );
+             || ( rsd().get('qa', false) == true
+                  && rqd().adminUid == request.auth.uid
+                  && rqd().get('memberUids', []) == [request.auth.uid] ) );
       allow delete: if isBoardUser()
-        && (request.auth.uid == resource.data.adminUid || isBoardOwner())
-        && ( !isQa() || resource.data.get('qa', false) == true );
+        && (request.auth.uid == rsd().adminUid || isBoardOwner())
+        && ( !isQa() || rsd().get('qa', false) == true );
     }
 
     // board_items/{id}: the whole product. Query as: visibility=='shared',
     // OR ownerUid == uid.
     match /board_items/{id} {
       allow read: if isQaRead() || (isBoardUser()
-        && (resource.data.visibility == 'shared' || request.auth.uid == resource.data.ownerUid));
+        && (rsd().visibility == 'shared' || request.auth.uid == rsd().ownerUid));
 
       // The creator owns it and is on it. Both halves matter: an item
       // nobody is assigned to would never appear on any calendar.
       allow create: if isBoardUser()
-        && request.resource.data.ownerUid == request.auth.uid
-        && request.auth.uid in request.resource.data.assigneeUids
+        && rqd().ownerUid == request.auth.uid
+        && request.auth.uid in rqd().assigneeUids
         && ( isQa()
-             ? ( request.resource.data.get('qa', false) == true
-                 && request.resource.data.assigneeUids == [request.auth.uid]
-                 && tbQaList(request.resource.data.get('listId', null)) )
-             : request.resource.data.get('qa', false) != true );
+             ? ( rqd().get('qa', false) == true
+                 && rqd().assigneeUids == [request.auth.uid]
+                 && tbQaList(rqd().get('listId', null)) )
+             : rqd().get('qa', false) != true );
 
       // THE LOCK IS THE POINT OF THE WHOLE PRODUCT, and it is enforced
       // here rather than in the UI: on a locked item only the locker (or a
@@ -3203,38 +3207,38 @@ service cloud.firestore {
       // assignees -- stays open to the people doing the work. Locked is not
       // frozen; it means one person moves the date. See tbLockOk() above.
       allow update: if isBoardUser()
-        && ( request.auth.uid in resource.data.assigneeUids
-             || request.auth.uid == resource.data.ownerUid
-             || tbListAdmin(resource.data.get('listId', null))
+        && ( request.auth.uid in rsd().assigneeUids
+             || request.auth.uid == rsd().ownerUid
+             || tbListAdmin(rsd().get('listId', null))
              || isBoardOwner() )
         && tbLockOk()
-        && tbQaSame(request.resource.data, resource.data)
+        && tbQaSame(rqd(), rsd())
         && ( !isQa()
-             || ( resource.data.ownerUid == request.auth.uid
-                  && resource.data.get('qa', false) == true
-                  && request.resource.data.ownerUid == request.auth.uid
-                  && request.resource.data.assigneeUids == [request.auth.uid]
-                  && tbQaList(request.resource.data.get('listId', null)) ) );
+             || ( rsd().ownerUid == request.auth.uid
+                  && rsd().get('qa', false) == true
+                  && rqd().ownerUid == request.auth.uid
+                  && rqd().assigneeUids == [request.auth.uid]
+                  && tbQaList(rqd().get('listId', null)) ) );
 
       allow delete: if isBoardUser()
-        && (request.auth.uid == resource.data.ownerUid || isBoardOwner())
-        && ( resource.data.get('locked', false) != true
-             || request.auth.uid == resource.data.get('lockedBy', '')
+        && (request.auth.uid == rsd().ownerUid || isBoardOwner())
+        && ( rsd().get('locked', false) != true
+             || request.auth.uid == rsd().get('lockedBy', '')
              || isBoardOwner() )
         && ( !isQa()
-             || ( resource.data.get('qa', false) == true
-                  && tbQaList(resource.data.get('listId', null)) ) );
+             || ( rsd().get('qa', false) == true
+                  && tbQaList(rsd().get('listId', null)) ) );
 
       // Comments: readable exactly as far as the item is. Editing and
       // deleting are your own only; a Board owner may delete one for
       // moderation, matching the fabricin/loans pattern elsewhere here.
       match /comments/{c} {
         allow read:   if isQaRead() || (isBoardUser() && tbCanReadItem(id));
-        allow create: if isBoardUser() && request.resource.data.authorUid == request.auth.uid
+        allow create: if isBoardUser() && rqd().authorUid == request.auth.uid
                       && ( !isQa() || tbOwnsItem(id) );
-        allow update: if isBoardUser() && resource.data.authorUid == request.auth.uid
+        allow update: if isBoardUser() && rsd().authorUid == request.auth.uid
                       && ( !isQa() || tbOwnsItem(id) );
-        allow delete: if isBoardUser() && (resource.data.authorUid == request.auth.uid || isBoardOwner())
+        allow delete: if isBoardUser() && (rsd().authorUid == request.auth.uid || isBoardOwner())
                       && ( !isQa() || tbOwnsItem(id) );
       }
 
@@ -3244,7 +3248,7 @@ service cloud.firestore {
       // inconveniences.
       match /activity/{a} {
         allow read:   if isQaRead() || (isBoardUser() && tbCanReadItem(id));
-        allow create: if isBoardUser() && request.resource.data.byUid == request.auth.uid
+        allow create: if isBoardUser() && rqd().byUid == request.auth.uid
                       && ( !isQa() || tbOwnsItem(id) );
         allow update, delete: if false;
       }
@@ -3302,7 +3306,7 @@ service cloud.firestore {
     function isMasterAccounts() {
       return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'];
     }
-    function maUser() { return request.auth.token.email.split('@')[0]; }
+    function maUser() { return rtk().email.split('@')[0]; }
     // A real month (01–12) and day (01–31) — security F4: '2026-00-01'
     // passed the old pattern and sorted outside every month and quarter.
     // Whether 30 February exists is the client's maIsDay: a pattern cannot
@@ -3475,7 +3479,7 @@ service cloud.firestore {
     // A statement is TYPED — never one the nightly rollup derives: kind
     // 'statement', TCS or Bykea, derived false, numbered CS-27-0001.
     function maStatementCreateOk(docId) {
-      let d = request.resource.data;
+      let d = rqd();
       return maDocCreateOk('cpr', docId, ['posted'])
         && docId.matches('^CS-[0-9]{2}-[0-9]{4,}$')
         && d.get('kind', null) == 'statement'
@@ -3497,8 +3501,8 @@ service cloud.firestore {
     // locked quarter, never on a void document. maDisputePatch in
     // js/ma-core.js builds exactly this.
     function maDisputeOk() {
-      let o = resource.data;
-      let n = request.resource.data;
+      let o = rsd();
+      let n = rqd();
       let x = n.get('dispute', null);
       let h = o.get('disputes', []);
       return isMasterAccounts()
@@ -3545,9 +3549,9 @@ service cloud.firestore {
     // writes reads the same collection document, so 40 CPRs cost one read.
     // maClaimFor / maClaimRelease / maClaimLive in js/ma-core.js.
     function maClaimOk(docId) {
-      let n = request.resource.data;
+      let n = rqd();
       let c = n.get('collection', null);
-      let was = resource == null ? null : resource.data.get('collection', null);
+      let was = resource == null ? null : rsd().get('collection', null);
       return isMasterAccounts()
         && n.keys().hasOnly(['doc','collection','at','by','releasedAt'])
         && n.get('doc', null) == docId
@@ -3570,7 +3574,7 @@ service cloud.firestore {
     // refresh; the rest of its claims are the page's (the rules cannot
     // loop, and one read per statement would cost 40).
     function maClClaimedOk(docId) {
-      let ids = request.resource.data.refs.cprNos;
+      let ids = rqd().refs.cprNos;
       return ids.size() == 0
         || (existsAfter(/databases/$(database)/documents/ma_claims/$(ids[0]))
           && getAfter(/databases/$(database)/documents/ma_claims/$(ids[0])).data.get('collection', null) == docId);
@@ -3602,7 +3606,7 @@ service cloud.firestore {
     // holder, which a journal can already do (journals need no
     // confirmation). Codes, amounts and signs ARE checked (maShapeOk).
     function maDocCreateOk(dt, docId, statuses) {
-      let d = request.resource.data;
+      let d = rqd();
       return isMasterAccounts()
         && d.by == maUser()
         && d.dt == dt
@@ -3637,8 +3641,8 @@ service cloud.firestore {
     // transaction), so it cannot be dated 0; and `historical`, derived from
     // the date and goLive, may only move to what those two say.
     function maEditOk(dt, editable) {
-      let o = resource.data;
-      let n = request.resource.data;
+      let o = rsd();
+      let n = rqd();
       let derived = ['rev','edits','month','quarter','fy','historical','difference','bookBalance','flags','reviewedAt','reviewedBy'];
       let figures = ['date','amount','tax','party','account','holder','from','to','owner','lines','counted','net'];
       let k = n.diff(o).affectedKeys();
@@ -3673,8 +3677,8 @@ service cloud.firestore {
         && !maLocked(o.quarter) && !maLocked(n.quarter);
     }
     function maVoidOk() {
-      let o = resource.data;
-      let n = request.resource.data;
+      let o = rsd();
+      let n = rqd();
       return isMasterAccounts()
         && o.status != 'void' && n.status == 'void'
         && n.voidedBy == maUser()
@@ -3683,8 +3687,8 @@ service cloud.firestore {
         && !maLocked(o.quarter);
     }
     function maConfirmOk() {
-      let o = resource.data;
-      let n = request.resource.data;
+      let o = rsd();
+      let n = rqd();
       return isMasterAccounts()
         && o.status == 'pending' && n.status == 'posted'
         && n.diff(o).affectedKeys().hasOnly(['status','confirmedBy','confirmedAt','confirmedFor','confirmVia'])
@@ -3698,16 +3702,16 @@ service cloud.firestore {
     // own name, and never inside a locked quarter (security F3b: review and
     // un-review both change a closed quarter's record).
     function maReviewOk() {
-      let n = request.resource.data;
+      let n = rqd();
       return isMasterAccounts()
-        && n.diff(resource.data).affectedKeys().hasOnly(['reviewedAt','reviewedBy'])
+        && n.diff(rsd()).affectedKeys().hasOnly(['reviewedAt','reviewedBy'])
         && n.reviewedBy == maUser()
-        && !maLocked(resource.data.quarter);
+        && !maLocked(rsd().quarter);
     }
     // A close is reopened by an owner with a reason — from locked only.
     function maReopenOk() {
-      let o = resource.data;
-      let n = request.resource.data;
+      let o = rsd();
+      let n = rqd();
       return isMasterAccounts()
         && o.get('reopenedAt', null) == null
         && n.diff(o).affectedKeys().hasOnly(['reopenedAt','reopenedBy','reopenReason'])
@@ -3722,8 +3726,8 @@ service cloud.firestore {
     // (`relockAudit`: absent before this write, present after, a `relock`
     // of this quarter by this owner). Built by maCloseRelock (js/ma-core.js).
     function maRelockOk(q) {
-      let o = resource.data;
-      let n = request.resource.data;
+      let o = rsd();
+      let n = rqd();
       let a = /databases/$(database)/documents/ma_audit/$(n.relockAudit);
       return isMasterAccounts()
         && !(o.get('locked', false) == true && o.get('reopenedAt', null) == null)
@@ -3788,10 +3792,10 @@ service cloud.firestore {
     match /ma_cpr/{docId} {
       allow read:   if isMasterAccounts();
       allow create: if maStatementCreateOk(docId);
-      allow update: if resource.data.get('derived', null) == false
+      allow update: if rsd().get('derived', null) == false
                       ? (maEditOk('cpr', ['date','ref','lines','amount','net','grossCod','fees','taxes','tax','parcels','note','tags','attachments'])
                          || maVoidOk() || maReviewOk())
-                      : (resource.data.get('derived', false) == true && (maReviewOk() || maDisputeOk()));
+                      : (rsd().get('derived', false) == true && (maReviewOk() || maDisputeOk()));
       allow delete: if false;
     }
     // A collection: the cash counted against one or several statements
@@ -3820,10 +3824,10 @@ service cloud.firestore {
       allow read: if isMasterAccounts();
       allow create: if isMasterAccounts()
         && q.matches('^[0-9]{4}-Q[1-4]$')
-        && request.resource.data.quarter == q
-        && request.resource.data.locked == true
-        && request.resource.data.closedBy == maUser()
-        && request.resource.data.get('reopenedAt', null) == null;
+        && rqd().quarter == q
+        && rqd().locked == true
+        && rqd().closedBy == maUser()
+        && rqd().get('reopenedAt', null) == null;
       allow update: if maReopenOk() || maRelockOk(q);
       allow delete: if false;
     }
@@ -3836,9 +3840,9 @@ service cloud.firestore {
     match /ma_audit/{id} {
       allow read: if isMasterAccounts();
       allow create: if isMasterAccounts()
-        && request.resource.data.by == maUser()
-        && request.resource.data.at is number
-        && math.abs(request.resource.data.at - request.time.toMillis()) <= 300000;
+        && rqd().by == maUser()
+        && rqd().at is number
+        && math.abs(rqd().at - request.time.toMillis()) <= 300000;
       allow update, delete: if false;
     }
     // One row per nightly backup, written by ma-backup (Admin SDK) only.
@@ -3893,14 +3897,14 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isGpManager()
         && key.matches('^[a-z0-9_]{1,60}$')
-        && gpPartyShapeOk(request.resource.data, key)
-        && request.resource.data.rev == 1
-        && phBy(request.resource.data.createdBy) && gpNear(request.resource.data.createdAt);
+        && gpPartyShapeOk(rqd(), key)
+        && rqd().rev == 1
+        && phBy(rqd().createdBy) && gpNear(rqd().createdAt);
       allow update: if isGpManager()
-        && gpPartyShapeOk(request.resource.data, key)
-        && request.resource.data.createdBy == resource.data.createdBy
-        && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.rev == resource.data.rev + 1;
+        && gpPartyShapeOk(rqd(), key)
+        && rqd().createdBy == rsd().createdBy
+        && rqd().createdAt == rsd().createdAt
+        && rqd().rev == rsd().rev + 1;
       allow delete: if false;
     }
     // END gp_parties
@@ -3928,9 +3932,9 @@ service cloud.firestore {
     }
     match /gp_settings/{doc} {
       allow read: if isQaRead() || signedIn();
-      allow create: if isGpSettings() && doc == 'main' && gpSettingsShapeOk(request.resource.data) && request.resource.data.rev == 1;
-      allow update: if isGpSettings() && doc == 'main' && gpSettingsShapeOk(request.resource.data)
-        && request.resource.data.rev == resource.data.rev + 1;
+      allow create: if isGpSettings() && doc == 'main' && gpSettingsShapeOk(rqd()) && rqd().rev == 1;
+      allow update: if isGpSettings() && doc == 'main' && gpSettingsShapeOk(rqd())
+        && rqd().rev == rsd().rev + 1;
       allow delete: if false;
     }
     // END gp_settings
@@ -4005,8 +4009,8 @@ service cloud.firestore {
         && getAfter(rp).data.status == n.get('returnStatus', null);
     }
     function gpPassUpdateOk(id) {
-      let n = request.resource.data;
-      let o = resource.data;
+      let n = rqd();
+      let o = rsd();
       let aff = n.diff(o).affectedKeys();
       return n.id == o.id && (
         // the four people who manage passes (never Arfat, never a role)
@@ -4038,7 +4042,7 @@ service cloud.firestore {
       );
     }
     function gpPassDeleteOk() {
-      return isOwner() || (isMustafa() && resource.data.get('gpType', '') == 'fabric' && !('gpReason' in resource.data));
+      return isOwner() || (isMustafa() && rsd().get('gpType', '') == 'fabric' && !('gpReason' in rsd()));
     }
     function gpRetCreateOk(d, id) {
       let pp = /databases/$(database)/documents/gatepasses/$(d.gpNum);
@@ -4056,8 +4060,8 @@ service cloud.firestore {
         && exists(pp) && existsAfter(pp) && getAfter(pp).data.returnedQty == d.cumulative;
     }
     function gpRetUpdateOk() {
-      let n = request.resource.data;
-      let o = resource.data;
+      let n = rqd();
+      let o = rsd();
       let aff = n.diff(o).affectedKeys();
       return isOwner() && n.id == o.id && n.gpNum == o.gpNum
         && aff.hasOnly(['voided','rev','log','returnedQty','cumulative','shortage','status','date','notes','updatedAt','updatedBy'])
@@ -4083,8 +4087,8 @@ service cloud.firestore {
         && (d.get('reviewedBy', '') == '') && (d.get('reviewedAt', 0) == 0);
     }
     function gpReqDecideOk() {
-      let n = request.resource.data;
-      let o = resource.data;
+      let n = rqd();
+      let o = rsd();
       return o.get('status', '') == 'pending' && n.status in ['approved','rejected']
         && n.diff(o).affectedKeys().hasOnly(['status','reviewedBy','reviewedByName','reviewedAt','reviewNote','outcome'])
         && phBy(n.reviewedBy)
@@ -4110,7 +4114,7 @@ service cloud.firestore {
     //   (the "n of m seen" count).
     // Known gap, by design: createdAt/readAt are client clocks.
     // =====================================================================================================================
-    function anApproved() { return signedIn() && request.auth.token.get('role', '') != ''; }
+    function anApproved() { return signedIn() && rtk().get('role', '') != ''; }
     function anReader() { return isOM() || anApproved(); }
     function anFieldsOk(d) {
       return d.title is string && d.title.size() >= 1 && d.title.size() <= 120
@@ -4137,20 +4141,20 @@ service cloud.firestore {
     }
     match /announcements/{id} {
       allow read: if isQaRead() || anReader();
-      allow create: if isPatternAdmin() && anCreateOk(request.resource.data);
-      allow update: if isPatternAdmin() && anEditOk(resource.data, request.resource.data);
+      allow create: if isPatternAdmin() && anCreateOk(rqd());
+      allow update: if isPatternAdmin() && anEditOk(rsd(), rqd());
       allow delete: if false;
     }
     match /announcement_reads/{rid} {
       allow read: if isQaRead() || isOM()
-        || (anApproved() && resource.data.username == userEmail().split('@')[0]);
+        || (anApproved() && rsd().username == userEmail().split('@')[0]);
       allow create: if anReader()
-        && request.resource.data.keys().hasOnly(['announcementId','username','readAt'])
-        && request.resource.data.keys().hasAll(['announcementId','username','readAt'])
-        && request.resource.data.announcementId is string && request.resource.data.announcementId.size() >= 1
-        && request.resource.data.username == userEmail().split('@')[0]
-        && request.resource.data.readAt is int
-        && rid == request.resource.data.announcementId + '_' + request.resource.data.username;
+        && rqd().keys().hasOnly(['announcementId','username','readAt'])
+        && rqd().keys().hasAll(['announcementId','username','readAt'])
+        && rqd().announcementId is string && rqd().announcementId.size() >= 1
+        && rqd().username == userEmail().split('@')[0]
+        && rqd().readAt is int
+        && rid == rqd().announcementId + '_' + rqd().username;
       allow update, delete: if false;
     }
 
@@ -4170,11 +4174,11 @@ service cloud.firestore {
     // Known gap, by design: createdAt/at are client clocks (a rule cannot require request.time and keep the app's offline-safe write).
     // =====================================================================================================================
     function krGrade() {
-      return get(/databases/$(database)/documents/employees/$(request.auth.token.get('empId', 'none'))).data.get('paygrade', '');
+      return get(/databases/$(database)/documents/employees/$(rtk().get('empId', 'none'))).data.get('paygrade', '');
     }
     function krStaff() {
       return isOwner()
-        || (isManager() && request.auth.token.get('empId', '') != '' && krGrade() in ['P4', 'P5']);
+        || (isManager() && rtk().get('empId', '') != '' && krGrade() in ['P4', 'P5']);
     }
     function krCreateOk(d) {
       return d.keys().hasOnly(['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
@@ -4205,8 +4209,8 @@ service cloud.firestore {
     }
     match /kiosk_requests/{id} {
       allow read: if isQaRead() || krStaff();
-      allow create: if krStaff() && krCreateOk(request.resource.data);
-      allow update: if krStaff() && krMoveOk(resource.data, request.resource.data);
+      allow create: if krStaff() && krCreateOk(rqd());
+      allow update: if krStaff() && krMoveOk(rsd(), rqd());
       allow delete: if false;
     }
 
@@ -4293,8 +4297,8 @@ service cloud.firestore {
     }
     match /job_openings/{id} {
       allow read: if isQaRead() || isOM();
-      allow create: if isOwner() && joCreateOk(request.resource.data);
-      allow update: if isOwner() && joUpdateOk(resource.data, request.resource.data);
+      allow create: if isOwner() && joCreateOk(rqd());
+      allow update: if isOwner() && joUpdateOk(rsd(), rqd());
       allow delete: if false;
     }
 
@@ -4333,8 +4337,8 @@ service cloud.firestore {
     }
     match /job_applicants/{id} {
       allow read: if isQaRead() || isOM();
-      allow create: if isOM() && jaCreateOk(request.resource.data);
-      allow update: if isOM() && jaUpdateOk(resource.data, request.resource.data);
+      allow create: if isOM() && jaCreateOk(rqd());
+      allow update: if isOM() && jaUpdateOk(rsd(), rqd());
       allow delete: if false;
     }
 
@@ -4371,8 +4375,8 @@ service cloud.firestore {
     }
     match /interviews/{id} {
       allow read: if isQaRead() || isOM();
-      allow create: if isOM() && ivCreateOk(request.resource.data);
-      allow update: if isOM() && ivUpdateOk(resource.data, request.resource.data);
+      allow create: if isOM() && ivCreateOk(rqd());
+      allow update: if isOM() && ivUpdateOk(rsd(), rqd());
       allow delete: if false;
     }
 
@@ -4398,12 +4402,12 @@ service cloud.firestore {
     }
     match /onboarding_tasks/{id} {
       allow read: if isQaRead() || isOM();
-      allow create: if (id == 'template' && isOwner() && obTemplateOk(request.resource.data) && request.resource.data.rev == 1)
-        || (id != 'template' && isOM() && obHireOk(id, request.resource.data) && request.resource.data.rev == 1 && request.resource.data.startedBy == pbuyUser());
-      allow update: if (id == 'template' && isOwner() && obTemplateOk(request.resource.data) && request.resource.data.rev == resource.data.rev + 1)
-        || (id != 'template' && isOM() && obHireOk(id, request.resource.data) && request.resource.data.rev == resource.data.rev + 1
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items','updatedAt','rev'])
-            && request.resource.data.items.size() == resource.data.items.size());
+      allow create: if (id == 'template' && isOwner() && obTemplateOk(rqd()) && rqd().rev == 1)
+        || (id != 'template' && isOM() && obHireOk(id, rqd()) && rqd().rev == 1 && rqd().startedBy == pbuyUser());
+      allow update: if (id == 'template' && isOwner() && obTemplateOk(rqd()) && rqd().rev == rsd().rev + 1)
+        || (id != 'template' && isOM() && obHireOk(id, rqd()) && rqd().rev == rsd().rev + 1
+            && rqd().diff(rsd()).affectedKeys().hasOnly(['items','updatedAt','rev'])
+            && rqd().items.size() == rsd().items.size());
       allow delete: if false;
     }
 
@@ -4461,9 +4465,9 @@ service cloud.firestore {
     }
     match /shift_requests/{id} {
       allow read: if isQaRead() || isOM()
-        || (signedIn() && request.auth.token.get('empId', '') != '' && request.auth.token.get('empId', '') == resource.data.employeeId);
-      allow create: if isHrmExcuser() && srqCreateOk(request.resource.data);
-      allow update: if isHrmExcuser() && srqMoveOk(resource.data, request.resource.data);
+        || (signedIn() && rtk().get('empId', '') != '' && rtk().get('empId', '') == rsd().employeeId);
+      allow create: if isHrmExcuser() && srqCreateOk(rqd());
+      allow update: if isHrmExcuser() && srqMoveOk(rsd(), rqd());
       allow delete: if false;
     }
   }

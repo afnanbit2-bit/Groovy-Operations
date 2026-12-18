@@ -271,8 +271,8 @@ module.exports=async function(){
   {const R=read('firestore.rules').replace(/\r/g,'');
     const RR=[
       ['rules: delete allowed',"allow delete: if false;\n    }\n    // END project_denim_settings","allow delete: if isProjectDenim();\n    }\n    // END project_denim_settings",'rules: the settings block exists, any signed-in user reads, only isProjectDenim() writes the doc id main, no delete, updatedBy bound to the caller'],
-      ['rules: a bound widened',"pdsNum(request.resource.data.babarPct, 0, 100)","pdsNum(request.resource.data.babarPct, 0, 1000)",'rules: every number bound equals PD_STMT_BOUNDS'],
-      ['rules: a field dropped from hasOnly',"'babarPct','updatedAt','updatedBy'])\n        && request.resource.data.keys().hasAll","'updatedAt','updatedBy'])\n        && request.resource.data.keys().hasAll",'rules: the field allow-list equals PD_STMT_FIELDS (hasOnly and hasAll)']
+      ['rules: a bound widened',"pdsNum(rqd().babarPct, 0, 100)","pdsNum(rqd().babarPct, 0, 1000)",'rules: every number bound equals PD_STMT_BOUNDS'],
+      ['rules: a field dropped from hasOnly',"'babarPct','updatedAt','updatedBy'])\n        && rqd().keys().hasAll","'updatedAt','updatedBy'])\n        && rqd().keys().hasAll",'rules: the field allow-list equals PD_STMT_FIELDS (hasOnly and hasAll)']
     ];
     for(const [label,from,to,expect] of RR){
       if(R.indexOf(from)<0){s.ok('revert target exists: '+label,false);continue;}

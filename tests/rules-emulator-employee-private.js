@@ -39,11 +39,11 @@ function withStep1(rules) {
   return rules.replace(marker, proposedBlock() + '\n' + marker);
 }
 function withStep2(rules) {
-  const a = '&& (isOwner() || (!request.resource.data.keys().hasAny(pieceOwnerKeys()) && !empIsMine(request.resource.data)));';
-  const b = '&& (isOwner() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(pieceOwnerKeys()))\n        && empSelfOk();';
+  const a = '&& (isOwner() || (!rqd().keys().hasAny(pieceOwnerKeys()) && !empIsMine(rqd())));';
+  const b = '&& (isOwner() || !rqd().diff(rsd()).affectedKeys().hasAny(pieceOwnerKeys()))\n        && empSelfOk();';
   if (rules.indexOf(a) < 0 || rules.indexOf(b) < 0) throw new Error('step 2 lines not found in firestore.rules');
-  return rules.replace(a, '&& !request.resource.data.keys().hasAny(privKeys()) && (isOwner() || !empIsMine(request.resource.data));')
-    .replace(b, '&& !request.resource.data.diff(resource.data).affectedKeys().hasAny(privKeys())\n        && empSelfOk();');
+  return rules.replace(a, '&& !rqd().keys().hasAny(privKeys()) && (isOwner() || !empIsMine(rqd()));')
+    .replace(b, '&& !rqd().diff(rsd()).affectedKeys().hasAny(privKeys())\n        && empSelfOk();');
 }
 
 (async () => {
