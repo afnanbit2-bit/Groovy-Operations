@@ -134,7 +134,7 @@ async function checks(){
   s.ok('no innerHTML / insertAdjacentHTML / document.write / browser dialogs / debug output',!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\b(alert|confirm|prompt)\(|console\./.test(SRC));
   s.ok('every top-level name is prefixed pdv2rs / _pdv2rs / PDV2RS',(SRC.match(/^(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)||[]).every(l=>/\s(_?pdv2rs|PDV2RS)/i.test(l)),(SRC.match(/^(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)||[]).filter(l=>!/\s(_?pdv2rs|PDV2RS)/i.test(l)).join(','));
   const idx=read('index.html'),sw=read('sw.js'),css=read('css/main.css');
-  s.ok('script tag after pdv2-parcels.js and before project-denim.js, and precached',/pdv2-parcels\.js[^>]*><\/script>\s*(?:<script src="\/js\/pdv2-money\.js[^>]*><\/script>\s*)?<script src="\/js\/pdv2-restock\.js[^>]*><\/script>\s*<script src="\/js\/project-denim\.js/.test(idx)&&/'\/js\/pdv2-restock\.js'/.test(sw));
+  s.ok('script tag after pdv2-parcels.js and before project-denim.js, and precached',/pdv2-parcels\.js[^>]*><\/script>\s*(?:<script src="\/js\/pdv2-money\.js[^>]*><\/script>\s*)?<script src="\/js\/pdv2-restock\.js[^>]*><\/script>(?:\s*<script src="\/js\/pdv2-[a-z]+\.js[^>]*><\/script>)*\s*<script src="\/js\/project-denim\.js/.test(idx)&&/'\/js\/pdv2-restock\.js'/.test(sw));
   s.ok('the CSS respects reduced motion and uses tokens only in the restock rules',/@media \(prefers-reduced-motion:reduce\)\{\.pdv2-rs-ln\{animation:none\}\}/.test(css)&&!/\.pdv2rs[^{]*\{[^}]*#[0-9a-fA-F]{3,8}\b/.test(css));
   return s;
 }

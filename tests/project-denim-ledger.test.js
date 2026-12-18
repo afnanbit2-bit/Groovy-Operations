@@ -144,7 +144,7 @@ async function checks(){
   s.ok('every top-level name is prefixed pdv2lg / _pdv2lg / PDV2LG',(SRC.match(/^(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)||[]).every(l=>/\s(pdv2lg|_pdv2lg|PDV2LG)/.test(l)));
   s.ok('only project_denim_payments is written; project_denim_intake only read; no deleteDoc, no write to the settings or returns',/setDoc\(doc\(db,PDV2LG_COLLECTION/.test(q)&&/updateDoc\(doc\(db,PDV2LG_COLLECTION/.test(q)&&!/deleteDoc|runTransaction|writeBatch/.test(q)&&(q.match(/\b(setDoc|updateDoc|addDoc)\(/g)||[]).length===2);
   s.ok('amount and voidedAt are never patched on an existing row (no spread of the form into updateDoc)',/updateDoc\(doc\(db,PDV2LG_COLLECTION,id\),v\.patch\)/.test(q));
-  s.ok('script tag after pdv2-parcels.js, before project-denim.js, precached',/pdv2-parcels\.js[^>]*><\/script>\s*<script src="\/js\/pdv2-ledger\.js[^>]*><\/script>/.test(read('index.html'))&&/'\/js\/pdv2-ledger\.js'/.test(read('sw.js')));
+  s.ok('script tag after pdv2-parcels.js, before project-denim.js, precached',/pdv2-parcels\.js[^>]*><\/script>(?:\s*<script src="\/js\/pdv2-[a-z]+\.js[^>]*><\/script>)*\s*<script src="\/js\/pdv2-ledger\.js[^>]*><\/script>/.test(read('index.html'))&&/'\/js\/pdv2-ledger\.js'/.test(read('sw.js')));
   s.ok('the Babar login is a stub: nobody is a partner yet',E.R('pdv2lgIsPartner("babar")')===false&&E.R('pdv2lgIsPartner("afnan")')===false&&/function isDenimPartner\(\) \{ return false; \}/.test(RULES));
   return s;
 }

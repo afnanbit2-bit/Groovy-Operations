@@ -74,6 +74,7 @@ function mkEnv(o){
   const dom=domkit.install(a.ctx);const _clk=dom.click.bind(dom);dom.click=n=>n?_clk(n):null;
   a.ctx.console={warn(){},log(){},error(){}};
   require('vm').runInContext(read('js/pdv2-ui.js'),a.ctx,{filename:'pdv2-ui.js'});
+  ['pdv2-restock','pdv2-ledger','pdv2-costs'].forEach(f=>require('vm').runInContext(read('js/'+f+'.js'),a.ctx,{filename:f+'.js'})); // the page's own nav and statement call into these
   require('vm').runInContext(src,a.ctx,{filename:'project-denim.js'});
   a.run("_pdView='stock'"); // Stage 2 opens on the Parcels view; these Stage 1 checks look at the stock view (tests/project-denim-parcels.test.js holds the parcels)
   return{a,dom,store,log,R:c=>a.run(c),text:()=>dom.main.textContent,
