@@ -21,7 +21,7 @@ const path=require('path');
 const REPO=path.join(__dirname,'..');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,getDoc,getDocs,deleteDoc,updateDoc,collection,query,where,runTransaction,addDoc}=dep('firebase/firestore');
+const {doc,setDoc,getDoc,getDocs,deleteDoc,updateDoc,collection,query,where,orderBy,runTransaction,addDoc}=dep('firebase/firestore');
 
 let pass=0,fail=0;
 const T_ONLY=process.env.T_ONLY?new RegExp(process.env.T_ONLY,'i'):null;
@@ -896,6 +896,21 @@ const QA={uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op',u:'claude'
     await assertFails(deleteDoc(doc(as(MGR_P4),'hrm_notifications','n1')));
     await assertFails(deleteDoc(doc(as(WORKER),'hrm_notifications','n1')));
     await assertSucceeds(deleteDoc(doc(as(AFNAN),'hrm_notifications','n1')));
+  });
+  // The query shapes js/hrm.js _hrmLoadNotifs issues (one per forUser / forRole value, never combined with orderBy).
+  await t('hrm_notifications: constrained bell queries are allowed (worker, manager); the old unfiltered orderBy query is refused',async()=>{
+    await reset();await seed('hrm_notifications/n1',NOTE());await seed('hrm_notifications/all',NOTE({id:'all',forUser:'',forRole:'all'}));
+    await seed('hrm_notifications/wk',NOTE({id:'wk',forUser:'',forRole:'worker'}));await seed('hrm_notifications/mg',NOTE({id:'mg',forUser:'',forRole:'manager'}));
+    await seed('hrm_notifications/om',NOTE({id:'om',forUser:'',forRole:'owner_manager'}));
+    const q=(w,f,v)=>getDocs(query(collection(as(w),'hrm_notifications'),where(f,'==',v)));
+    await assertSucceeds(q(WORKER,'forUser','emp-a'));await assertSucceeds(q(WORKER,'forRole','all'));await assertSucceeds(q(WORKER,'forRole','worker'));
+    for(const m of [MGR_P4,MGR_P3]){
+      await assertSucceeds(q(m,'forUser',m.u));await assertSucceeds(q(m,'forRole','all'));await assertSucceeds(q(m,'forRole','manager'));await assertSucceeds(q(m,'forRole','owner_manager'));
+    }
+    await assertFails(getDocs(query(collection(as(WORKER),'hrm_notifications'),orderBy('createdAt','desc'))));
+    await assertFails(getDocs(query(collection(as(MGR_P4),'hrm_notifications'),orderBy('createdAt','desc'))));
+    await assertFails(q(WORKER,'forRole','manager'));await assertFails(q(WORKER,'forRole','owner_manager'));await assertFails(q(MGR_P4,'forRole','worker'));
+    await assertSucceeds(getDocs(query(collection(as(AFNAN),'hrm_notifications'),orderBy('createdAt','desc'))));
   });
   await t('payslips: a paid payslip cannot be deleted, even by an owner; an unpaid one can',async()=>{
     await reset();await seed('payslips/p1',{status:'paid',employeeId:'e1'});await seed('payslips/p2',{status:'draft',employeeId:'e1'});
