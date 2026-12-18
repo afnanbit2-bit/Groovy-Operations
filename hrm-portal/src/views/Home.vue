@@ -21,9 +21,10 @@ import { useFeature, useToast } from '@/composables'
 import { kioskAllowed } from '@/logic/kiosk'
 import { audienceKind } from '@/logic/announcements'
 import { LEAVE_TYPE_INFO } from '@/logic/leave'
-import { whenText, stamp } from '@/logic/dates'
+import { whenText, stamp, clock12 } from '@/logic/dates'
 import { DEFAULT_FILTERS } from '@/logic/reports'
 import { pkr, slipPeriod, slipStatus } from '@/logic/payslip'
+import { isActiveEmployee } from '@/logic/active'
 
 const session = useSession()
 const router = useRouter()
@@ -45,7 +46,7 @@ const kioskOk = computed(() => kioskOn.value && kioskAllowed(role.value, me.grad
 const clock = ref('')
 let timer: ReturnType<typeof setInterval> | undefined
 function tick() {
-  clock.value = new Date(Date.now() + 5 * 3600000).toISOString().slice(11, 16)
+  clock.value = clock12(Date.now())
 }
 onMounted(() => {
   tick()
@@ -71,7 +72,7 @@ const dash = '-'
 const leaveWaiting = computed(() => (lv.status === 'ready' && lv.state === 'on' ? lv.rows.filter((r) => r.status === 'pending').length : null))
 const attWaiting = computed(() => (rq.attStatus === 'ready' ? rq.att.filter((r) => r.status === 'waiting').length : null))
 const kioskOpen = computed(() => (k.status === 'ready' ? k.rows.filter((r) => r.status === 'Open').length : null))
-const people = computed(() => (lv.status === 'ready' && lv.people.length ? lv.people.length : null))
+const people = computed(() => (lv.status === 'ready' && lv.people.length ? lv.people.filter(isActiveEmployee).length : null))
 // Reports card (owner / manager): three reports with their figure, worked out from the data this login may read. A report that cannot be worked
 // out (feed unreadable) still shows its tile, without a figure. Worker sessions never create the store's data.
 const reportsStore = useReportsStore()
@@ -124,7 +125,7 @@ async function gotIt(id?: string) {
         <h2 data-testid="home-greeting">{{ greet }}</h2>
         <div class="sub"><span>{{ sub }}</span><GradeSprite v-if="me.grade" :grade="me.grade" :size="26" /><span class="pill blue" data-testid="home-role">Viewing as {{ role }}</span></div>
       </div>
-      <div class="sa-clk"><b>{{ clock || '--:--' }}</b>Live time</div>
+      <div class="sa-clk"><b>{{ clock || '-:-- --' }}</b>Live time</div>
     </div>
 
     <div v-for="n in a.banners" :key="n._id" class="bn red ag-hb" role="alert" data-testid="important-banner">

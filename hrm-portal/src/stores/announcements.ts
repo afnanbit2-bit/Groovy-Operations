@@ -12,6 +12,7 @@ import type { EmployeeRecord } from '@/data/types'
 import * as N from '@/logic/announcements'
 import { todayKarachi } from '@/logic/leave'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 
 const fail = (message: string): Done => ({ ok: false, message })
 
@@ -46,8 +47,8 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
         const sd = await store.value.list<{ department?: string; grade?: string; active?: boolean }>('Staff Directory').catch(() => [])
         // join dates come from the employee list, which only owners and managers can read (a worker gets no anniversaries card)
         const emps = await store.value.list<EmployeeRecord>('Employee').catch(() => [])
-        roster.value = emps.map((e) => ({ name: e.employee_name, department: e.department || '', joinDate: e.date_of_joining || '', active: String(e.status || 'active').toLowerCase() !== 'inactive' }))
-        staff.value = sd.map((s) => ({ department: s.department || '', grade: s.grade ? Number(String(s.grade).replace(/\D/g, '')) || null : null, active: s.active !== false }))
+        roster.value = emps.map((e) => ({ name: e.employee_name, department: e.department || '', joinDate: e.date_of_joining || '', active: isActiveEmployee(e) }))
+        staff.value = sd.map((s) => ({ department: s.department || '', grade: s.grade ? Number(String(s.grade).replace(/\D/g, '')) || null : null, active: isActiveEmployee(s) }))
       }
       status.value = 'ready'
     } catch (e) {

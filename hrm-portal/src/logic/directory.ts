@@ -6,6 +6,7 @@
 import type { EmployeeRecord, ProfileRecord, PublicPerson } from '@/data/types'
 import { gradeNumber } from './grade'
 import { sanitizeAsk, sanitizeBanner } from './profile'
+import { isActiveEmployee } from './active'
 
 export function profileToPublic(p: ProfileRecord, e?: EmployeeRecord | null): PublicPerson {
   return {
@@ -33,10 +34,11 @@ export function buildDirectory(profiles: ProfileRecord[], employees: EmployeeRec
   for (const p of profiles) {
     const e = p.username ? byUser.get(p.username.toLowerCase()) : undefined
     if (e) used.add(e.name)
+    if (e && !isActiveEmployee(e)) continue // an archived record's profile is not a current teammate
     out.push(profileToPublic(p, e))
   }
   for (const e of employees || []) {
-    if (used.has(e.name) || String(e.status || 'active').toLowerCase() === 'inactive') continue
+    if (used.has(e.name) || !isActiveEmployee(e)) continue
     out.push({
       id: e.name,
       empId: e.name,

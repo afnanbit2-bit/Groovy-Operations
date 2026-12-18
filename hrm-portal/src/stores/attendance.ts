@@ -16,6 +16,8 @@ import * as C from '@/logic/corrections'
 import * as S from '@/logic/shifts'
 import { addDays, slipGuard, todayKarachi } from '@/logic/leave'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
+import { countsOn } from '@/logic/policyStart'
 type Rec = Record<string, any>
 
 const fail = (message: string, extra: Partial<Done> = {}): Done => ({ ok: false, message, ...extra })
@@ -151,7 +153,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
       unread = true
     }
     if (date === today.value) await loadLive()
-    const rows = A.dailyRows({ employees: people.value.filter((p) => p.status !== 'inactive'), policies: rawPolicy.value, date, day, live: live.value, corrMap: corr.map, leave: lv.map, excuses: exc.map, today: today.value })
+    const rows = A.dailyRows({ employees: people.value.filter(isActiveEmployee), policies: rawPolicy.value, date, day, live: live.value, corrMap: corr.map, leave: lv.map, excuses: exc.map, today: today.value })
     const punchLog: DayBundle['punchLog'] = []
     if (day)
       for (const [k, m] of Object.entries(day)) {
@@ -209,13 +211,14 @@ export const useAttendanceStore = defineStore('attendance', () => {
     const pol = S.shiftPolicy(rawPolicy.value)
     if (S.activeOn(pol, r.end))
       for (const d of range.days) {
+        if (!countsOn(rawPolicy.value, d, 'early')) continue
         const day = (await Promise.resolve(data[d])) || null
         if (!day) continue
         const cd = Object.keys(corr.map).length ? C.applyDay(day as any, d, corr.map, people.value) : { data: day as any, flags: {} as Rec }
         const pbu = A.punchesByUser(cd.data)
         for (const e of people.value) {
           const k40 = String(e.k40UserId == null ? '' : e.k40UserId).trim()
-          if (!k40 || e.status === 'inactive' || !pbu[k40]) continue
+          if (!k40 || !isActiveEmployee(e) || !pbu[k40]) continue
           const fl = (cd.flags as Rec)[k40]
           if (fl && (fl.unpaid || fl.noJudge)) continue
           const ex = S.excusedOf(exc.map, e._id, d)

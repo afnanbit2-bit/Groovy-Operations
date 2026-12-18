@@ -13,6 +13,7 @@ import * as E from '@/logic/employees'
 import { ppolPolicy, ppolGradeFor } from '@/logic/ppol'
 import { fail, ok, refused, useActor, logActivity } from './p6'
 import type { Done } from './leave'
+import { isActiveEmployee } from '@/logic/active'
 
 export interface Emp { _id: string; name?: string; username?: string; designation?: string; department?: string; basicSalary?: number; joinDate?: string; k40UserId?: string | number; shiftStart?: string; shiftEnd?: string
   phone?: string; cnic?: string; bankAccount?: string; status?: string; address?: string; notes?: string; payCycle?: string; payType?: string; onPayroll?: boolean; paygrade?: string
@@ -84,7 +85,7 @@ export const useEmployeesStore = defineStore('employees', () => {
   const today = computed(() => todayKarachi())
   const provisional = computed(() => E.provisionalJoinDateValue(rows.value))
   const isProvisional = (e: Emp) => E.isProvisionalJoinDate(e, provisional.value, rows.value)
-  const archived = (e: Emp) => e.status === 'inactive'
+  const archived = (e: Emp) => !isActiveEmployee(e)
 
   /** The grade notice of an edit: the same target the main app computes (paygrade from the salary bands). */
   function gradeTarget(base: Emp | null, over: Record<string, unknown>) {
