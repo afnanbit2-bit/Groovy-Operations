@@ -9,7 +9,7 @@ export const GRADE_BANDS = [
   { name: 'Grade P3', lo: 3, hi: 3 },
   { name: 'Grades P4 and P5', lo: 4, hi: 5 },
 ] as const
-export const WHO_POSTS = 'Who can post: owners and managers.'
+export const WHO_POSTS = 'Who can post: the owners (Afnan and Ammar) and Mustafa, who is HR for now. Other managers can read and see who has read.'
 
 export interface Announcement {
   _id?: string

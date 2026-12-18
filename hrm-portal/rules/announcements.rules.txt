@@ -2,13 +2,13 @@
     // PROPOSED, NOT PUBLISHED. HRM portal Phase 2: announcements and announcement_reads.  Do not paste into firestore.rules without Ammar.
     //
     // Paste INSIDE `match /databases/{database}/documents { ... }`. Uses the helpers that file already has:
-    // signedIn(), isOM(), isQaRead(), userEmail().
+    // signedIn(), isOM(), isOwner(), isMustafa(), isQaRead(), userEmail().
     //
     // Read announcements: an owner or manager, or an APPROVED sign-in (a custom claim `role` is set by the sign-up approval).
     //   A sign-in with no claim (unapproved) and an anonymous caller read nothing. QA reads, per the repo-wide rule.
-    // Post / edit / pin / expire / repost: isOM() only (afnan, ammar, mustafa, arfat). Nobody else can write an announcement,
-    //   including a worker with a role claim. OPEN QUESTION for Ammar: "HR" who are not owners or managers cannot post under this rule.
-    //   Letting them needs a claim or an email list (hrm excusers are afnan, ammar, mustafa today).
+    // Post / edit / pin / expire / repost: the owners (afnan, ammar) and Mustafa only (anPoster()). DECIDED (Ammar, 18 Dec 2026): "HR" for posting
+    //   is Mustafa for now. Arfat (also a manager) and every worker cannot post or edit, with or without a role claim. Arfat still READS.
+    //   When HR becomes someone else, change anPoster() (an email list or a claim).
     // Delete: nobody (expire it instead).
     // announcement_reads/{announcementId}_{loginName}: one marker per person per notice. The document id MUST be that pair and the
     //   `username` field MUST be the caller's own login name (the email local part), so nobody can mark a notice read for somebody else
@@ -18,6 +18,7 @@
     // =====================================================================================================================
     function anApproved() { return signedIn() && request.auth.token.get('role', '') != ''; }
     function anReader() { return isOM() || anApproved(); }
+    function anPoster() { return isOwner() || isMustafa(); }
     function anFieldsOk(d) {
       return d.title is string && d.title.size() >= 1 && d.title.size() <= 120
         && d.body is string && d.body.size() >= 1 && d.body.size() <= 1000
@@ -43,8 +44,8 @@
     }
     match /announcements/{id} {
       allow read: if isQaRead() || anReader();
-      allow create: if isOM() && anCreateOk(request.resource.data);
-      allow update: if isOM() && anEditOk(resource.data, request.resource.data);
+      allow create: if anPoster() && anCreateOk(request.resource.data);
+      allow update: if anPoster() && anEditOk(resource.data, request.resource.data);
       allow delete: if false;
     }
     match /announcement_reads/{rid} {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Announcements (mock screens-g). Everyone reads the feed; owners and managers post, edit, pin, expire and repost, and see how many have read.
+// Announcements (mock screens-g). Everyone reads the feed; owners and Mustafa post, edit, pin, expire and repost; owners and managers see how many have read.
 // A worker writes exactly one thing here: their own "Got it" marker. Needs the `announcements` flag AND the proposed rules
 // (rules/announcements.rules.txt); until then this says so and reads and writes nothing.
 import { computed, onMounted, ref } from 'vue'
@@ -64,8 +64,8 @@ async function gotIt(id: string | undefined) {
     <template v-else>
       <div class="bn blue" role="status"><span>{{ WHO_POSTS }}</span></div>
       <div class="ag-top">
-        <button v-if="a.poster" class="btn pri" type="button" data-testid="ann-new" @click="openNew">New announcement</button>
-        <span v-else class="ag-meta">Notices from the office. Important ones also show at the top of Home until you tap Got it.</span>
+        <button v-if="a.canPost" class="btn pri" type="button" data-testid="ann-new" @click="openNew">New announcement</button>
+        <span v-else class="ag-meta">{{ a.poster ? 'Notices from the office. You can read them and see who has read; only the owners and Mustafa post.' : 'Notices from the office. Important ones also show at the top of Home until you tap Got it.' }}</span>
         <span class="sp" />
       </div>
       <div v-if="a.poster" class="krow" role="tablist" aria-label="Announcement views">
@@ -88,7 +88,7 @@ async function gotIt(id: string | undefined) {
                   <template v-else><span class="pill amber">Not read yet</span><button class="btn out sm" type="button" data-testid="got-it" @click="gotIt(n._id)">Got it</button></template>
                 </div>
                 <div v-else class="ag-seen"><div class="prog"><i :style="{ width: pct(n) + '%' }" /></div><span>{{ a.seen(n._id) }} of {{ audienceSize(n.audience, a.staff) }} seen</span></div>
-                <div v-if="a.poster" class="ag-act">
+                <div v-if="a.canPost" class="ag-act">
                   <button v-if="isExpired(n, a.today)" class="btn out sm" type="button" data-act="repost" @click="act(n._id, 'repost')">Repost for 14 days</button>
                   <template v-else>
                     <button class="btn out sm" type="button" data-act="edit" @click="openEdit(n)">Edit</button>
@@ -98,7 +98,7 @@ async function gotIt(id: string | undefined) {
                 </div>
               </article>
             </div>
-            <div v-else class="emp"><b>{{ tab === 'expired' ? 'Nothing has expired' : 'No notices right now' }}</b><p>{{ a.poster ? 'Use New announcement to post one.' : 'New notices from the office will show here.' }}</p></div>
+            <div v-else class="emp"><b>{{ tab === 'expired' ? 'Nothing has expired' : 'No notices right now' }}</b><p>{{ a.canPost ? 'Use New announcement to post one.' : a.poster ? 'Nothing is posted right now.' : 'New notices from the office will show here.' }}</p></div>
           </div></div>
         </div>
         <div class="ag-col">

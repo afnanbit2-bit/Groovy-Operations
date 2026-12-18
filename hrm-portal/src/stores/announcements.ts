@@ -7,6 +7,7 @@ import { isDenied } from '@/data/types'
 import { storedRow } from '@/data/registry'
 import { useSession } from '@/auth/session'
 import { useMeStore } from './me'
+import { useActor } from './p6'
 import type { EmployeeRecord } from '@/data/types'
 import * as N from '@/logic/announcements'
 import { todayKarachi } from '@/logic/leave'
@@ -24,7 +25,11 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
   const roster = ref<Array<{ name: string; department: string; joinDate: string; active: boolean }>>([])
   const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
   const today = ref(todayKarachi())
+  const actor = useActor()
+  /** Staff view: every notice, and the seen counts. */
   const poster = computed(() => session.role.value !== 'worker')
+  /** Ammar, 18 Dec 2026: only the owners and Mustafa post, edit, pin, expire and repost (rules: anPoster()). Arfat, a manager, reads only. */
+  const canPost = computed(() => actor.isOm.value)
   const username = computed(() => session.username.value || '')
   const who = computed(() => ({ department: me.employee?.department || me.profile?.department || '', grade: me.grade }))
   const readIds = computed(() => N.readSet(reads.value))
@@ -75,6 +80,7 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
   }
 
   async function post(input: N.PostInput, editId?: string): Promise<Done> {
+    if (!canPost.value) return fail('Only the owners and Mustafa can post announcements.')
     const v = N.validatePost(input, today.value, departments.value)
     if (!v.ok) return fail(v.error)
     try {
@@ -95,6 +101,7 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
     }
   }
   async function change(id: string, how: 'pin' | 'expire' | 'repost'): Promise<Done> {
+    if (!canPost.value) return fail('Only the owners and Mustafa can change announcements.')
     const prev = list.value.find((n) => n._id === id)
     if (!prev) return fail('That notice could not be found. Refresh the page.')
     const d = how === 'pin' ? N.togglePin(prev) : how === 'expire' ? N.expireNow(prev) : N.repost(prev, today.value)
@@ -107,5 +114,5 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
     }
   }
 
-  return { list, reads, staff, roster, anniversaries, birthdays, status, today, poster, who, departments, active, expired, banners, hasRead, seen, load, markRead, post, change }
+  return { list, reads, staff, roster, anniversaries, birthdays, status, today, poster, canPost, who, departments, active, expired, banners, hasRead, seen, load, markRead, post, change }
 })
