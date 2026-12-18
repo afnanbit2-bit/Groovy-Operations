@@ -137,6 +137,7 @@ fragment `login — the sign-in screen and the fingerprint lock`.
 - **FINGERPRINT SIGN-IN (passkeys) — 26 Sept, REVERSES "not built".**
   Afnan tried the lock and reported "it does not log in by fingerprint":
   he wanted a fingerprint button ON the login screen. He chose "both":
+  - **Two hosts, one rpId (Related Origin Requests).** rpId is FIXED to `groovyoperations.netlify.app`; `https://ops.groovypakistan.com` is a related origin (`RELATED_ORIGIN_HOSTS` in passkey.js + `/.well-known/webauthn`, keep identical). Origin stays the real page origin. Previews keep their own rpId.
   - `netlify/functions/passkey.js` is the boundary. `register-options` /
     `register` (caller's verified ID token) store `passkeys/{credentialId}`
     = the PUBLIC key (SPKI), alg, rpId, uid **from the token**, signCount.
@@ -356,3 +357,7 @@ the Inventory page opens on a 39-row low-stock list before the inventory;
 Observer Tower opens on twelve zero tiles; the bug FAB passes over content
 while scrolling. **Still only a phone can say:** the keyboard, the
 fingerprint dialog and real data volumes.
+
+## Sign-up switch (17 Dec 2026)
+
+Employee sign-up is OFF until the Netlify env `SIGNUP_ENABLED` is `1` or `true` (`signupEnabled()` in `netlify/lib/signup-server.js`). `signup-request` and `signup-activate` answer 503 `Sign-up is not open yet.` while off; `signup-admin` ignores the switch (its list reply carries `signupEnabled`). The public `signup-status` function (GET, `{open}`) feeds `js/auth.js` (region AUTH-GATE): the two login links and both forms start `hidden` and open only on a 200 with `open === true`; any failure keeps them closed, and `#signup` / `#activate` show "Sign-up is not open yet. Ask HR.". Setup and rollback: `docs/auth/netlify-setup.md` section 6. Tests: `signup-flow`, `signup-ui`, `signup-live-test`.

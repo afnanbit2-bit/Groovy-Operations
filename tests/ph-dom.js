@@ -65,6 +65,7 @@ function install(ctx,opts){
     return null;
   }
   doc.createElement=mk;
+  doc.createElementNS=(ns,tag)=>mk(tag);
   doc.createTextNode=text;
   doc.body=body;
   doc.getElementById=id=>find(body,id);

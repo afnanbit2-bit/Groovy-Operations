@@ -11,7 +11,7 @@
      hshiftPolicy(policies)              normalise hrm_policies/main with a per-key fallback to the decided defaults (nothing has
                                          to be written for the defaults to apply)
      hshiftMatchDept(text)               which fixed department a free-text value is (trimmed, case-insensitive), or null
-     hshiftResolve(emp,dateStr,policies) {start,end,graceLate,graceEarly,workDay,isHoliday,source,template}
+     hshiftResolve(emp,dateStr,policies,requests) {start,end,graceLate,graceEarly,workDay,isHoliday,source,template}   (requests: optional approved shift requests; source 'request' when one decides the day)
      resolveShift(emp,dateStr)            the same, reading the loaded policies
      hshiftLateCutoff(emp,dateStr,pol)    'HH:MM' (start + late grace) or null when nobody can be late
      hshiftLateCount(policies,dateStr)    how many lates make one absent day
@@ -106,7 +106,7 @@ function _hshiftNormTpl(raw,def,invalid,key){
 /* ───────────── Phase 3: overtime policy (normalised with a per-key fallback, like everything else here) ─────────────
    overtimeActive (default false) with overtimeFrom (a day; BLANK = overtime is not in force: nothing is switched on without a date),
    otThresholdMinutes 30 (the last punch-out must be MORE than this after the shift end), otRoundMinutes 15 (counted minutes are rounded
-   DOWN to this block), otDailyCapMinutes 180 (kept as a setting; since 16 Dec 2026 NO overtime counts without approval, so it no longer pays anything by itself), otMultiplier 1 (a setting, never a
+   DOWN to this block), otDailyCapMinutes 180 (ENFORCED since 18 Dec 2026: a day never counts, and an approval never pays, more than the cap; since 16 Dec 2026 NO overtime counts without approval), otMultiplier 1 (a setting, never a
    constant: the legal rate is not verified), otMinGrade 'P3' (no overtime at or above this grade), otCountFrom 'shiftEnd' | 'afterThreshold',
    lunchMinutes 60 (unpaid-for-the-rate lunch used when the person has no department template), managerialExemptFromDeductions false. */
 const HSHIFT_OT_DEFAULTS={active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P3',countFrom:'shiftEnd',lunchMinutes:60,managerialExempt:false};
@@ -234,11 +234,100 @@ function hshiftMatchDept(text){
   return null;
 }
 
+/* ───────────── Shift requests (approved ones change a person's shift for the days they cover) ─────────────
+   Firestore shift_requests/{auto id}: {employeeId,shift,fromDate,toDate,reason,status,requestedBy,createdAt,decidedBy,decidedAt,decisionNote}.
+   `shift` is a template KEY (HSHIFT_TEMPLATE_ORDER). fromDate/toDate are inclusive Asia/Karachi days. Only status 'approved' ever counts.
+   Everything here is pure: the approved list is an optional input and undefined or empty changes nothing anywhere. */
+function _hshiftReqId(r){const v=r?(r.employeeId!=null?r.employeeId:r.empId):null;return v==null?'':String(v);}
+// Is this an approved request with a usable person and range? (the shift key is checked separately so an unknown one can be flagged)
+function _hshiftReqUsable(r){
+  return !!r&&typeof r==='object'&&r.status==='approved'&&_hshiftReqId(r)!==''&&_hshiftIsDay(r.fromDate)&&_hshiftIsDay(r.toDate)&&r.toDate>=r.fromDate;
+}
+function _hshiftReqKnown(r){return typeof r.shift==='string'&&HSHIFT_TEMPLATE_ORDER.indexOf(r.shift)>=0;}
+// True when a is decided later than b (decidedAt, then createdAt, then id), so overlapping requests have ONE winner.
+function _hshiftReqLater(a,b){
+  const n=x=>(typeof x==='number'&&isFinite(x)?x:0);
+  if(n(a.decidedAt)!==n(b.decidedAt))return n(a.decidedAt)>n(b.decidedAt);
+  if(n(a.createdAt)!==n(b.createdAt))return n(a.createdAt)>n(b.createdAt);
+  return String(a._id||'')>String(b._id||'');
+}
+// The requests of ONE person, found without scanning the whole list for every person and day (a payroll window asks for every person and every day).
+// Cached per list; rebuilt when the list's length changes.
+const _hshiftReqIdx=typeof WeakMap==='function'?new WeakMap():null;
+function _hshiftReqByEmp(requests){
+  const hit=_hshiftReqIdx&&_hshiftReqIdx.get(requests);
+  if(hit&&hit.n===requests.length)return hit.m;
+  const m=Object.create(null);
+  for(let i=0;i<requests.length;i++){
+    const r=requests[i];
+    if(!r||typeof r!=='object')continue;
+    const id=_hshiftReqId(r);
+    if(id!=='')(m[id]||(m[id]=[])).push(r);
+  }
+  if(_hshiftReqIdx)_hshiftReqIdx.set(requests,{n:requests.length,m});
+  return m;
+}
+// The approved request that decides `empId`'s shift on `dateStr`, or null. A request with an unknown shift key is ignored here (see hshiftRequestIssues).
+function hshiftRequestFor(requests,empId,dateStr){
+  if(!Array.isArray(requests)||!requests.length||empId==null||!_hshiftIsDay(dateStr))return null;
+  const mine=_hshiftReqByEmp(requests)[String(empId)];
+  if(!mine)return null;
+  let best=null;
+  for(let i=0;i<mine.length;i++){
+    const r=mine[i];
+    if(r.status!=='approved'||dateStr<r.fromDate||dateStr>r.toDate)continue;   // cheap checks first: this runs for every person and day of a payroll window
+    if(!_hshiftReqUsable(r)||!_hshiftReqKnown(r))continue;
+    if(!best||_hshiftReqLater(r,best))best=r;
+  }
+  return best;
+}
+// What is wrong with the approved requests: [{id,employeeId,kind:'unknown_shift'|'bad_dates'|'overlap',other?}] (the engine ignores the first two and lets the later decision win on an overlap).
+function hshiftRequestIssues(requests){
+  const out=[],ok=[];
+  (Array.isArray(requests)?requests:[]).forEach(r=>{
+    if(!r||typeof r!=='object'||r.status!=='approved')return;
+    if(_hshiftReqId(r)===''||!_hshiftIsDay(r.fromDate)||!_hshiftIsDay(r.toDate)||r.toDate<r.fromDate){out.push({id:String(r._id||''),employeeId:_hshiftReqId(r),kind:'bad_dates'});return;}
+    if(!_hshiftReqKnown(r)){out.push({id:String(r._id||''),employeeId:_hshiftReqId(r),kind:'unknown_shift'});return;}
+    ok.push(r);
+  });
+  for(let i=0;i<ok.length;i++)for(let j=i+1;j<ok.length;j++){
+    const a=ok[i],b=ok[j];
+    if(_hshiftReqId(a)===_hshiftReqId(b)&&a.fromDate<=b.toDate&&b.fromDate<=a.toDate){
+      const w=_hshiftReqLater(a,b)?a:b,l=w===a?b:a;
+      out.push({id:String(l._id||''),employeeId:_hshiftReqId(l),kind:'overlap',other:String(w._id||'')});
+    }
+  }
+  return out;
+}
+// Session copy of the approved requests read by hshiftLoadShiftRequests: the DEFAULT for the on-screen helpers (daily view, late cutoff on a punch,
+// correction preview) when no list is passed. The money paths (_computeAttendanceRange) always pass their own list.
+let _hshiftSrList=[];
+const _hshiftSrStore={};
+function hshiftSetLoadedRequests(rows){_hshiftSrList=Array.isArray(rows)?rows.slice():[];}
+// Read the APPROVED requests of a range. Never throws: {rows,unread,denied}. rows = approved requests whose days touch the range.
+//   denied: the server refused the read (permission-denied), meaning the rules are not published yet, so no request can exist: rows [] and NOT unread.
+//   unread: any other failure, or an answer from the device copy (it may be old): rows [] and the caller must not trust the result.
+async function hshiftLoadShiftRequests(startDay,endDay){
+  try{
+    if(typeof getDocs!=='function'||typeof collection!=='function'||typeof query!=='function'||typeof where!=='function')return{rows:[],unread:true,denied:false};
+    const snap=await getDocs(query(collection(db,'shift_requests'),where('status','==','approved')));
+    if(snap.metadata&&snap.metadata.fromCache)return{rows:[],unread:true,denied:false};
+    const rows=snap.docs.map(d=>Object.assign({_id:d.id},d.data())).filter(r=>_hshiftIsDay(r.fromDate)&&_hshiftIsDay(r.toDate)&&r.fromDate<=endDay&&r.toDate>=startDay);
+    Object.keys(_hshiftSrStore).forEach(k=>{const o=_hshiftSrStore[k];if(o.fromDate<=endDay&&o.toDate>=startDay)delete _hshiftSrStore[k];});   // a request no longer approved leaves the session copy
+    rows.forEach(r=>{_hshiftSrStore[r._id]=r;});
+    hshiftSetLoadedRequests(Object.keys(_hshiftSrStore).map(k=>_hshiftSrStore[k]));
+    return{rows,unread:false,denied:false};
+  }catch(e){
+    if(e&&e.code==='permission-denied')return{rows:[],unread:false,denied:true};
+    return{rows:[],unread:true,denied:false};
+  }
+}
+
 /* The shift of `emp` on `dateStr`. `policies` may be raw hrm_policies/main or an already normalised policy.
    Returns {start,end,graceLate,graceEarly,workDay,isHoliday,source,template}. start/end are 'HH:MM' (off, the old rule: whatever
    was stored, trimmed, and an invalid format later means no cutoff). source: 'employee' when the person's own start or end is used,
    else 'department' when a template supplied a value, else 'default'. */
-function hshiftResolve(emp,dateStr,policies){
+function hshiftResolve(emp,dateStr,policies,requests){
   const pol=policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(policies);
   const e=emp||{};
   const dow=_hshiftDow(dateStr);
@@ -251,6 +340,21 @@ function hshiftResolve(emp,dateStr,policies){
       workDay:dow!==0,isHoliday:false,
       source:(ownStart||ownEnd)?'employee':'default',
       template:null
+    };
+  }
+  // Shift requests: an APPROVED request covering this day for this person beats everything below, for that day only (highest priority).
+  const rq=hshiftRequestFor(requests===undefined?_hshiftSrList:requests,e._id||e.id,dateStr);
+  if(rq){
+    const rt=pol.templates[rq.shift];
+    const holR=hshiftHolidayOf(pol,dateStr);
+    return{
+      start:rt.start,end:rt.end,
+      graceLate:rt.graceLate,graceEarly:rt.graceEarly,
+      workDay:dow>=0?rt.workDays.indexOf(dow)>=0:true,
+      isHoliday:!!holR,
+      source:'request',
+      template:rq.shift,
+      requestId:String(rq._id||'')
     };
   }
   const dept=hshiftMatchDept(e.department);
@@ -286,11 +390,11 @@ function resolveShift(emp,dateStr){return hshiftResolve(emp,dateStr,_hshiftLoade
 
 /* 'HH:MM' after which a first IN is late, or null when nobody can be late (the lateCutoffActive switch is off, or the start is not
    an HH:MM time). Same arithmetic as the old _attLateCutoffFor, including its wrap past midnight. */
-function hshiftLateCutoff(emp,dateStr,policies){
+function hshiftLateCutoff(emp,dateStr,policies,requests){
   const pol=policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(policies);
   if(!pol.lateCutoffActive)return null;
-  const sh=hshiftResolve(emp,dateStr,pol);
-  if(sh.isHoliday)return null;                // a public holiday: nobody is late
+  const sh=hshiftResolve(emp,dateStr,pol,requests);
+  if(sh.isHoliday||!sh.workDay)return null;   // a public holiday or a day off (Sunday): nobody is late (18 Dec 2026, Ammar)
   const start=sh.start;
   if(!/^\d{2}:\d{2}$/.test(start))return null;
   const grace=sh.graceLate;
@@ -378,11 +482,11 @@ function hshiftPunchShape(punches){
 /* The facts of one person's day. `excused` = {early:bool,missingOut:bool}. `ended` (default true) = the shift on this day is over;
    a day that is not over cannot be a missing punch-out or an early leave. Returns {judged,workDay,hasOut,last,earlyMinutes,early,
    earlyExcused,missingOut,missingOutExcused,end}; `early`/`missingOut` are the COUNTED ones (an excused day is false there). */
-function hshiftDayFacts(emp,dateStr,punches,policies,excused,ended){
+function hshiftDayFacts(emp,dateStr,punches,policies,excused,ended,requests){
   const pol=policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(hshiftPoliciesFor(policies));
   const none={judged:false,workDay:true,hasOut:false,last:'',end:'',earlyMinutes:0,early:false,earlyExcused:false,missingOut:false,missingOutExcused:false};
   if(!hshiftActiveOn(pol,dateStr))return none;
-  const sh=hshiftResolve(emp,dateStr,pol);
+  const sh=hshiftResolve(emp,dateStr,pol,requests);
   if(!sh.workDay||sh.isHoliday)return Object.assign({},none,{workDay:false});
   const shape=hshiftPunchShape(punches);
   if(!shape.n||ended===false||!_hshiftTimeOk(sh.end))return Object.assign({},none,{hasOut:shape.hasOut,last:shape.last,end:sh.end});
@@ -471,7 +575,7 @@ function hshiftEarlyMissingEq(att,policies,dayForCount){
    7:31 pm is overtime, Cutting). The minutes are counted from the shift end (otCountFrom 'shiftEnd': a 7:45 pm exit is 45 minutes) or only the time
    after the threshold ('afterThreshold': 15 minutes), never from before the person's first punch (someone who arrives after the shift ended is paid
    from their arrival), then rounded DOWN to otRoundMinutes. 16 Dec 2026 (Ammar): NO overtime is paid without approval. Every counted minute, on any day, waits ("pending") until an
-   approver says how much to pay (nothing counts by itself; otDailyCapMinutes no longer pays anything). A day that is not a work day of the shift (Sunday; a holiday from Phase 4) counts the whole time between the first
+   approver says how much to pay (nothing counts by itself; since 18 Dec 2026 a day never counts more than otDailyCapMinutes). A day that is not a work day of the shift (Sunday; a holiday from Phase 4) counts the whole time between the first
    and the last punch and always waits for approval. The punch-out is read with hshiftPunchShape, the SAME interpretation early leave uses: a day with
    no punch-out (even an excused one) is never paid, and a day that is not over yet (today) is never judged.
 
@@ -527,9 +631,9 @@ function hshiftPaidMinutes(sh,pol){
 }
 /* One person's day. `punches` = the sorted list _attPunchesByUser builds; `ended` (default true) = the day is over. Returns
    {on,eligible,reason,kind,minutes,autoMinutes,pendingMinutes,needsApproval,first,last,end,paidMin}.
-   minutes = the rounded minutes before the cap; autoMinutes = what counts without approval (always 0 since 16 Dec 2026); pendingMinutes = minutes - autoMinutes.
+   minutes = the rounded minutes, held at otDailyCapMinutes (since 18 Dec 2026); autoMinutes = what counts without approval (always 0 since 16 Dec 2026); pendingMinutes = minutes - autoMinutes.
    reason says why nothing is counted: off | piece | no_grade | grade | no_punch | not_over | no_punch_out | no_shift_end | within_threshold | none. */
-function hshiftComputeOt(emp,dateStr,punches,policies,ended){
+function hshiftComputeOt(emp,dateStr,punches,policies,ended,requests){
   const pol=_hshiftNormPol(policies);
   const r={on:false,eligible:false,reason:'off',kind:'weekday',minutes:0,autoMinutes:0,pendingMinutes:0,needsApproval:false,first:'',last:'',end:'',paidMin:0};
   if(!hshiftOtActiveOn(pol,dateStr))return r;
@@ -537,7 +641,7 @@ function hshiftComputeOt(emp,dateStr,punches,policies,ended){
   const el=hshiftOtEligible(emp,pol);
   if(!el.eligible){r.reason=el.reason;return r;}
   r.eligible=true;
-  const sh=hshiftResolve(emp,dateStr,pol);
+  const sh=hshiftResolve(emp,dateStr,pol,requests);
   const shape=hshiftPunchShape(punches);
   r.kind=sh.isHoliday?'holiday':(sh.workDay?'weekday':'sunday');
   r.first=shape.first;r.last=shape.last;r.end=sh.end;r.paidMin=hshiftPaidMinutes(sh,pol);
@@ -552,7 +656,8 @@ function hshiftComputeOt(emp,dateStr,punches,policies,ended){
     if(lastMin-endMin<=o.thresholdMinutes){r.reason='within_threshold';return r;}
     counted=lastMin-Math.max(o.countFrom==='afterThreshold'?endMin+o.thresholdMinutes:endMin,firstMin);
   }else counted=lastMin-firstMin;
-  const minutes=Math.max(0,Math.floor(counted/o.roundMinutes)*o.roundMinutes);
+  // 18 Dec 2026 (Ammar): the daily cap is enforced, a day never counts more than otDailyCapMinutes (any kind of day)
+  const minutes=Math.max(0,Math.min(Math.floor(counted/o.roundMinutes)*o.roundMinutes,o.dailyCapMinutes));
   if(!minutes){r.reason='none';return r;}
   r.reason='';
   r.minutes=minutes;
@@ -599,16 +704,18 @@ function hshiftOtSummary(emp,otDays,approvals,policies,opts){
   let total=0,rate0=null;
   (Array.isArray(otDays)?otDays:[]).forEach(x=>{
     if(!x||!_hshiftIsDay(x.d)||!(x.m>0))return;
+    const cm=Math.min(x.m,o.dailyCapMinutes);              // 18 Dec 2026: a day never pays above the daily cap, whatever was stored or approved
+    if(!(cm>0))return;
     const rate=x.p>0&&wd>0?basic*60/(wd*x.p):0;
     const ap=approvals&&approvals[(emp&&(emp._id||emp.id))+'|'+x.d];
     let paid=0,status;
     if(ap&&ap.status==='rejected'){status='rejected';}
-    else if(ap&&ap.status==='approved'){paid=Math.max(0,Math.min(Math.floor(Number(ap.approvedMinutes)||0),x.m));status='approved';}
+    else if(ap&&ap.status==='approved'){paid=Math.max(0,Math.min(Math.floor(Number(ap.approvedMinutes)||0),cm));status='approved';}
     else{status='pending';}
-    if(status==='pending'){out.pendingMinutes+=x.m-paid;out.pendingDays++;}
+    if(status==='pending'){out.pendingMinutes+=cm-paid;out.pendingDays++;}
     if(opts.unread)paid=0;
     if(paid>0){out.minutes+=paid;total+=paid/60*rate*o.multiplier;if(rate0===null)rate0=rate;}
-    out.days.push({d:x.d,computed:x.m,paid,status,kind:x.k,rate:Math.round(rate*100)/100});
+    out.days.push({d:x.d,computed:cm,paid,status,kind:x.k,rate:Math.round(rate*100)/100});
   });
   out.pay=Math.round(total);
   out.hourlyRate=rate0===null?0:Math.round(rate0*100)/100;
@@ -1073,10 +1180,13 @@ function hshiftEnsureDayExcuses(dateStr){
   const pol=hshiftPolicy(_hshiftLoadedPolicies());
   if(!hshiftActiveOn(pol,dateStr)||_hshiftDayLoaded[dateStr])return;
   _hshiftDayLoaded[dateStr]=true;
+  const repaint=()=>{if(typeof attendanceDate!=='undefined'&&attendanceDate===dateStr&&typeof document!=='undefined'&&document.getElementById('att-grid-wrap')&&typeof _renderAttendanceDailyContent==='function')_renderAttendanceDailyContent();};
   hshiftLoadExcuses(dateStr,dateStr).then(r=>{
     if(r.unread){_hshiftDayLoaded[dateStr]=false;return;}     // try again on the next paint; nothing is charged from this view anyway
-    if(typeof attendanceDate!=='undefined'&&attendanceDate===dateStr&&typeof document!=='undefined'&&document.getElementById('att-grid-wrap')&&typeof _renderAttendanceDailyContent==='function')_renderAttendanceDailyContent();
+    repaint();
   });
+  // approved shift requests for the day change what this view judges (the session copy is what hshiftResolve reads here)
+  hshiftLoadShiftRequests(dateStr,dateStr).then(r=>{if(!r.unread&&!r.denied)repaint();});
 }
 // Phase 4: a public holiday is said in words with a glyph (a diamond), never by colour alone. Every name is escaped.
 function hshiftHolidayChip(name){
@@ -1138,5 +1248,6 @@ if(typeof module!=='undefined'&&module.exports){
     HSHIFT_MIN_STAY_MIN,HSHIFT_EXCUSE_KINDS,HSHIFT_EXCUSE_REASONS,HSHIFT_EXCUSE_USERS,HSHIFT_EXCUSE_UNDO_USERS,HSHIFT_POLICY_KEYS,
     hshiftPunchShape,hshiftDayFacts,hshiftDeductsOn,hshiftTallyNew,hshiftTallyDay,hshiftPoliciesFor,hshiftEarlyMissingEq,
     HSHIFT_OT_DEFAULTS,HSHIFT_OT_USERS,HSHIFT_OT_KINDS,hshiftGradeRank,hshiftOtActiveOn,hshiftOtEligible,hshiftExemptFromDeductions,hshiftOtNoGrade,hshiftPaidMinutes,hshiftComputeOt,hshiftOtFor,hshiftOtTallyDay,hshiftOtApprovalMap,hshiftOtSummary,hshiftOtSig,hshiftOtHM,hshiftOtApprovalId,hshiftOtApprovalBuild,hshiftOtApprovalRow,hshiftLoadOtApprovals,
-    hshiftExcuseId,hshiftExcuseBuild,hshiftExcuseMap,hshiftExcusedOf,hshiftLoadExcuses,hshiftExcuseRow,hshiftOutListHTML,hshiftDayFactsFor,hshiftFactChips,hshiftDayOutBlockHTML,hshiftReportNote,hshiftEnsureDayExcuses};
+    hshiftExcuseId,hshiftExcuseBuild,hshiftExcuseMap,hshiftExcusedOf,hshiftLoadExcuses,hshiftExcuseRow,hshiftOutListHTML,hshiftDayFactsFor,hshiftFactChips,hshiftDayOutBlockHTML,hshiftReportNote,hshiftEnsureDayExcuses,
+    hshiftRequestFor,hshiftRequestIssues,hshiftSetLoadedRequests,hshiftLoadShiftRequests};
 }

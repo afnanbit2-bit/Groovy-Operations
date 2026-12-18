@@ -1,0 +1,135 @@
+// Org chart tree from `reportsTo`. NO hierarchy is invented: a person is on the chart only if they have a valid `reportsTo` (a
+// person in the list) or someone reports to them. With no such link at all, `hasHierarchy` is false and the screen shows
+// "Hierarchy not set up yet" (Ammar builds the master hierarchy with us later). Layout is d3-hierarchy `tree` (ISC), cards are HTML.
+import { hierarchy, tree, type HierarchyNode } from 'd3-hierarchy'
+import type { PublicPerson } from '@/data/types'
+
+export const NODE_W = 184
+export const NODE_H = 60
+const GAP_X = 24
+const GAP_Y = 40
+
+export interface OrgNode {
+  person: PublicPerson
+  x: number // left edge, px
+  y: number // top edge, px
+  depth: number
+}
+export interface OrgLink {
+  from: string
+  to: string
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+export interface OrgLayout {
+  hasHierarchy: boolean
+  nodes: OrgNode[]
+  links: OrgLink[]
+  width: number
+  height: number
+  /** Ids that had a `reportsTo` that points nowhere, or that closed a loop; they are left off the chart, not guessed. */
+  skipped: string[]
+}
+
+interface Item {
+  p: PublicPerson | null // null = the virtual root joining several top people
+  kids: Item[]
+}
+
+export function buildOrg(people: PublicPerson[]): OrgLayout {
+  const empty: OrgLayout = { hasHierarchy: false, nodes: [], links: [], width: 0, height: 0, skipped: [] }
+  const byId = new Map<string, PublicPerson>()
+  for (const p of people) if (!byId.has(p.id)) byId.set(p.id, p)
+  // A `reportsTo` may be an Employee doc id, a uid or a username; all resolve to the one person.
+  const alias = new Map<string, string>()
+  for (const p of byId.values()) {
+    for (const a of [p.id, p.empId, p.username.toLowerCase()]) if (a && !alias.has(a)) alias.set(a, p.id)
+  }
+  const resolve = (r: string) => alias.get(r) ?? alias.get(r.toLowerCase())
+  const skipped: string[] = []
+
+  // Resolve each parent once. A missing parent, a self-parent or a loop is dropped (and reported), never repaired.
+  const parentOf = new Map<string, string>()
+  for (const p of byId.values()) {
+    const r = p.reportsTo
+    if (!r) continue
+    const par = resolve(r)
+    if (!par || par === p.id) {
+      skipped.push(p.id)
+      continue
+    }
+    parentOf.set(p.id, par)
+  }
+  for (const id of [...parentOf.keys()]) {
+    const seen = new Set<string>([id])
+    let cur = parentOf.get(id)
+    while (cur) {
+      if (seen.has(cur)) {
+        parentOf.delete(id)
+        skipped.push(id)
+        break
+      }
+      seen.add(cur)
+      cur = parentOf.get(cur)
+    }
+  }
+  if (!parentOf.size) return { ...empty, skipped }
+
+  const items = new Map<string, Item>()
+  const onChart = new Set<string>()
+  for (const [c, par] of parentOf) {
+    onChart.add(c)
+    onChart.add(par)
+  }
+  for (const id of onChart) items.set(id, { p: byId.get(id)!, kids: [] })
+  const roots: Item[] = []
+  // Stable order: the order people came in.
+  for (const id of byId.keys()) {
+    if (!onChart.has(id)) continue
+    const par = parentOf.get(id)
+    if (par) items.get(par)!.kids.push(items.get(id)!)
+    else roots.push(items.get(id)!)
+  }
+  const top: Item = roots.length === 1 ? roots[0] : { p: null, kids: roots }
+
+  const h: HierarchyNode<Item> = hierarchy(top, (d) => d.kids)
+  const layout = tree<Item>().nodeSize([NODE_W + GAP_X, NODE_H + GAP_Y]).separation((a, b) => (a.parent === b.parent ? 1 : 1.25))
+  layout(h)
+  const all = h.descendants().filter((n) => n.data.p)
+  let minX = Infinity
+  let maxX = -Infinity
+  for (const n of all) {
+    minX = Math.min(minX, n.x!)
+    maxX = Math.max(maxX, n.x!)
+  }
+  const yOff = top.p ? 0 : 1 // the virtual root takes row 0; start the real top row at y = 0
+  const nodes: OrgNode[] = all.map((n) => ({
+    person: n.data.p!,
+    x: n.x! - minX,
+    y: (n.depth - yOff) * (NODE_H + GAP_Y),
+    depth: n.depth - yOff,
+  }))
+  const pos = new Map(nodes.map((n) => [n.person.id, n]))
+  const links: OrgLink[] = []
+  for (const n of nodes) {
+    const par = parentOf.get(n.person.id)
+    const pn = par ? pos.get(par) : null
+    if (pn) links.push({ from: pn.person.id, to: n.person.id, x1: pn.x + NODE_W / 2, y1: pn.y + NODE_H, x2: n.x + NODE_W / 2, y2: n.y })
+  }
+  return {
+    hasHierarchy: true,
+    nodes,
+    links,
+    width: maxX - minX + NODE_W,
+    height: Math.max(...nodes.map((n) => n.y)) + NODE_H,
+    skipped,
+  }
+}
+
+/** Elbow path between a link's two ends, as in the mock (vertical, horizontal at mid-height, vertical). */
+export function linkPath(l: OrgLink): string {
+  const m = (l.y1 + l.y2) / 2
+  return `M${l.x1} ${l.y1}V${m}H${l.x2}V${l.y2}`
+}

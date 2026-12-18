@@ -116,7 +116,10 @@ function mkEnv(o){
   const a=harness.loadApp({files:[],session:o.session===undefined?AFNAN:o.session,currentPage:'project-denim',globals:Object.assign({},api,o.globals||{})});
   const dom=domkit.install(a.ctx);const _clk=dom.click.bind(dom);dom.click=n=>n?_clk(n):null;
   a.ctx.console={warn(){},log(){},error(){}};
+  require('vm').runInContext(read('js/pdv2-ui.js'),a.ctx,{filename:'pdv2-ui.js'});
+  require('vm').runInContext(read('js/pdv2-overview.js'),a.ctx,{filename:'pdv2-overview.js'});
   require('vm').runInContext(src,a.ctx,{filename:'project-denim.js'});
+  a.run("_pdView="+JSON.stringify(o.view||'parcels'));
   const E={a,dom,store,log,R:c=>a.run(c),text:()=>dom.main.textContent,
     rows:()=>dom.byClass(dom.main,'pd-prow'),
     tile:label=>dom.all(dom.main,n=>n.tagName==='BUTTON'&&dom.byClass(n,'pd-tile-l').some(x=>x.textContent===label))[0],
@@ -262,9 +265,6 @@ async function checks(src){
   // access
   {const E=mkEnv({src,session:{u:'arfat',name:'Arfat',role:'manager'}});await E.page();
     o['audience: a refused account reads nothing for parcels']=!E.log.reads.shopify_line_items&&!E.log.reads.postex_orders&&!E.log.reads.shopify_orders;}
-  // stage strip
-  {const E=mkEnv({src});await E.page();
-    o['coming next: every planned stage is built (Stage 5), so no Coming next strip is drawn']=E.dom.byClass(E.dom.main,'pd-stages').length===0;}
   // chunking: many live orders -> `in` queries of at most 30 refs
   {const S=fixture(function(S,h){for(let i=0;i<40;i++){const id=3000+i;h.line(id,1,{sku:'GD017-28',product_title:'Classic Straight Leg | Raw Black'});h.order(id,6000+i,{created_at:'2026-12-0'+(1+i%7)+'T10:00:00+05:00'});}});
     const E=mkEnv({src,store:S});await E.page();
@@ -298,7 +298,7 @@ module.exports=async function(){
   s.ok('no new script file: the board lives in js/project-denim.js (already tagged and precached)',/\/js\/project-denim\.js\?v=/.test(idx)&&/'\/js\/project-denim\.js'/.test(sw)&&!/project-denim-parcels\.js/.test(idx));
   const CSS=read('css/main.css').replace(/\r/g,'');
   const cssBlk=(/\/\* project-denim START[\s\S]*?project-denim END \*\//.exec(CSS)||[''])[0];
-  s.ok('the parcel CSS is inside the project-denim block, tokens only, .pd- selectors only',/\.pd-prow-btn/.test(cssBlk)&&!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(cssBlk)&&cssBlk.split('\n').filter(l=>/\{/.test(l)&&!/^\s*@media|^\/\*/.test(l)).every(l=>/^\s*\.pd-/.test(l)));
+  s.ok('the parcel CSS is inside the project-denim block, tokens only, .pd- / .pdv2- selectors only',/\.pd-prow-btn/.test(cssBlk)&&!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(cssBlk)&&cssBlk.split('\n').filter(l=>/\{/.test(l)&&!/^\s*@media|^\/\*|^@keyframes pdv2-/.test(l)).every(l=>/^\s*\.pd(v2)?-/.test(l)));
 
   s.section('guard reverts (each must fail a named check)');
   const REV=[

@@ -535,7 +535,7 @@ window.acctExportStatement=function(from,to){
   if(from<'1900-01-01')from=acctEntries.length?acctEntries[acctEntries.length-1].date:_acctToday();
   if(to>'9999-01-01')to=_acctToday();
   const b0=_acctBalances(_acctAddDays(from,-1)),b1=_acctBalances(to);
-  const summary=[['Groovy Operations — Store Accounts statement'],['Period',from+' to '+to],['Generated',new Date().toLocaleString('en-PK')],['By',(session&&session.name)||''],[],
+  const summary=[['GRVY Operations — Store Accounts statement'],['Period',from+' to '+to],['Generated',new Date().toLocaleString('en-PK')],['By',(session&&session.name)||''],[],
     ['Account','Opening','Closing']].concat(ACCT_ACCOUNTS.map(a=>[a.label,b0[a.key],b1[a.key]]),[['Vendor payables',Object.values(b0.payables).reduce((s,v)=>s+Math.max(0,v),0),Object.values(b1.payables).reduce((s,v)=>s+Math.max(0,v),0)],['Owed to runners',Object.values(_acctRunnerOwed(_acctAddDays(from,-1))).reduce((s,r)=>s+r.owed,0),Object.values(_acctRunnerOwed(to)).reduce((s,r)=>s+r.owed,0)],[],
     ['Payables by vendor as of '+to,'Balance']]).concat(acctVendors.filter(v=>(b1.payables[v._id]||0)!==0).map(v=>[v.name,Math.round(b1.payables[v._id]||0)]));
   const ok=_acctXlsx([['Summary',summary]].concat(ACCT_ACCOUNTS.map(a=>[a.short+' book',_acctBookRows(a.key,from,to)]),[['All entries',_acctAllRows(from,to)]]),'Groovy-Cash-Statement-'+from+'_'+to);

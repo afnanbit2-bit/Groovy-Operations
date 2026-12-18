@@ -640,8 +640,23 @@ service cloud.firestore {
         || !(empIsMine(resource.data) || empIsMine(request.resource.data))
         || !request.resource.data.diff(resource.data).affectedKeys().hasAny(empSelfKeys());
     }
+    // READ (17 Dec 2026, Ammar approved): an employee record carries salary, CNIC, phone and bank details, and employee
+    // self sign-up multiplies the signed-in accounts, so the old "any signed-in user" read is closed. Who may read now:
+    //   - QA (isQaRead, unchanged: it still reads everything);
+    //   - owners and managers (isOM(): the same four people who read payroll_runs);
+    //   - a person reading THEIR OWN record, by either link the app has: the record's username is the part of their
+    //     email before the @ (empIsMine, exactly js/hrm.js allEmployees.find(e => e.username === session.u)), or the
+    //     record's id equals the empId claim the sign-up function sets on a new account (Admin SDK only, never the client).
+    // The fulfilment account (Umair) stays refused outright, as since Phase D. RULES ARE NOT FILTERS: a person must ask
+    // for their own record with where('username','==',me) or getDoc(id); a whole-collection read is refused for them.
+    // The empId claim can only be proven on a get by id; a list query cannot (the doc id is not a field). Mirror in
+    // js/hrm.js loadHRMData. tests/rules-emulator-employees.js.
+    function empReadOwn(id) {
+      return signedIn() && !isFulfil()
+        && ( empIsMine(resource.data) || request.auth.token.get('empId', '') == id );
+    }
     match /employees/{doc} {
-      allow read:   if isQaRead() || (signedIn() && !isFulfil());
+      allow read:   if isQaRead() || isOM() || empReadOwn(doc);
       allow create: if isOM()
         && (isOwner() || (!request.resource.data.keys().hasAny(pieceOwnerKeys()) && !empIsMine(request.resource.data)));
       allow update: if isOM()
@@ -651,8 +666,7 @@ service cloud.firestore {
     }
 
     // Payroll. payroll_runs (a WHOLE MONTH for every employee) stays owners only (_canProcessPayroll). payslips: owners + Mustafa write (Sept 2026 grant, _canManagePayslips
-    // in js/hrm.js), deliberately narrower than payroll_runs. Payslip read is open to all signed-in (worker dashboard 'Last month payslip' cue); tighten to per-employee
-    // self-read once the auth email is denormalised onto each payslip.
+    // in js/hrm.js), deliberately narrower than payroll_runs. Payslip read (since 17 Dec 2026): owners, managers and the slip's own person (psReadOwn below).
     match /payroll_runs/{doc} {
       allow read:  if isQaRead() || (isOM());
       allow write: if isOwner();
@@ -678,21 +692,36 @@ service cloud.firestore {
     function pieceAdjOk(d, old) {
       return isOwner() || d.get('pieceAdjustment', null) == old.get('pieceAdjustment', null);
     }
+    // READ (17 Dec 2026, Ammar approved): a payslip is salary data, so the old "any signed-in user" read is closed. Who
+    // may read now: QA (unchanged), owners and managers (isOM(), who read payroll_runs) and the slip's OWN person. A slip
+    // names its person only by employeeId (there is no username on it), so own is proved through the employee record:
+    // the empId claim equals employeeId (sign-up accounts), or that employee record's username is the caller's
+    // (empIsMine, the same link as the employees rule; one get(), only reached when the claim does not match).
+    // The fulfilment account (Umair) stays refused. A slip with no employeeId is readable by owners and managers only.
+    // A person asks for their own slips with where('employeeId','==',myEmployeeId). Mirror in js/hrm.js loadPayrollData.
+    function psReadOwn() {
+      let e = resource.data.get('employeeId', '');
+      return signedIn() && !isFulfil() && e is string && e.size() > 0
+        && ( request.auth.token.get('empId', '') == e
+             || empIsMine(get(/databases/$(database)/documents/employees/$(e)).data) );
+    }
     match /payslips/{doc} {
-      allow read:   if isQaRead() || (signedIn() && !isFulfil());
+      allow read:   if isQaRead() || isOM() || psReadOwn();
       allow create: if (isOwner() || isMustafa())
         && (!psExt(request.resource.data) || (isOwner() && psExtOk(doc)))
         && (isOwner() || request.resource.data.get('pieceAdjustment', null) == null);
       // Phase B (Dec 2026): a PAID ordinary slip is never updated again (the
       // stored slip is judged, so a tx.set over it is refused too). Moving a
-      // slip draft -> approved -> paid is unchanged; create and delete are
-      // unchanged (an owner or Mustafa may still delete a paid ordinary slip).
+      // slip draft -> approved -> paid is unchanged; create is unchanged.
+      // Delete (Dec 2026): a PAID slip, ordinary or externally paid, is never
+      // deleted by anyone; only a draft or approved slip can be deleted.
       allow update: if (isOwner() || isMustafa())
         && !psExt(resource.data) && !psExt(request.resource.data)
         && resource.data.get('status','draft') != 'paid'
         && pieceAdjOk(request.resource.data, resource.data);
       allow delete: if (isOwner() || isMustafa())
-        && (!psExt(resource.data) || isOwner());
+        && (!psExt(resource.data) || isOwner())
+        && resource.data.get('status','draft') != 'paid';
     }
 
     // Staff directory (Phase A, Dec 2026): a deliberately SMALL, non-sensitive mirror of the employee record (name, department, designation, grade, active) so Umair can pick a name without reading
@@ -1116,7 +1145,7 @@ service cloud.firestore {
         && d.halfDay is bool && (!d.halfDay || d.from == d.to)
         && d.dates is list && d.dates.size() >= 1 && d.dates.size() <= 60
         && d.dates[0] >= d.from && d.dates[d.dates.size() - 1] <= d.to
-        && d.days is number && d.days == (d.halfDay ? 0.5 : d.dates.size())
+        && d.days is number && d.days == (d.halfDay ? 0.5 : float(d.dates.size()))
         && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
         && d.requestedBy is string && d.requestedBy.size() >= 1 && d.requestedBy.size() <= 64
         && d.requestedByName is string && d.requestedByName.size() <= 60
@@ -1346,6 +1375,16 @@ service cloud.firestore {
                       )
                     );
       allow delete: if isOwner();
+    }
+    // Employee self sign-up (Dec 2026). Both collections are written ONLY by the Netlify functions signup-request, signup-admin and signup-activate (Admin SDK, bypass rules).
+    // signup_requests: nobody reads or writes it (CNIC fragment, mobile, HR match flags); deliberately no read rule. user_accounts: a person reads only their OWN doc; no client writes.
+    // signup_throttle and signup_usernames have no match block: denied to everyone.
+    match /signup_requests/{id} {
+      allow write: if false;
+    }
+    match /user_accounts/{uid} {
+      allow read:  if isQaRead() || (authed() && request.auth.uid == uid);
+      allow write: if false;
     }
     // Mood Boards (Sept 2026; docs/claude/mood-boards.md, js/boards.js): same TEAM/PRIVATE pattern as notes_pages ('shared' readable by any signed-in user, 'personal' only by the owner). Stage 6:
     // `sharedWith` is a list of AUTH EMAILS a PRIVATE board is shared with (rules read request.auth.token.email), guarded with `in resource.data` so older boards still evaluate. UPDATE on a 'shared' (TEAM)
@@ -2803,12 +2842,13 @@ service cloud.firestore {
     // A DERIVED document (PostEx's days, opening, receipts) is the nightly rollup's (Admin SDK): an owner may only review it or open / resolve a dispute on it, never its figures, status, sig,
     // edits or flags, and never void it. A dispute: `dispute` and its history `disputes` are the only keys that move; opened by the caller with a reason, stamped NOW, ONLY when none is open
     // (review S7); resolved by the caller; each open / resolve appends exactly ONE row to `disputes`, earlier rows untouched. Never in a locked quarter or on a void document (maDisputePatch).
+    // The one row this write appends to `disputes` (index h.size()); call it only after the list / size guard in maDisputeOk (no map-or-null ternary: the Console compiler rejects one).
+    function maDisputeRow(n, h) { return n.disputes[h.size()]; }
     function maDisputeOk() {
       let o = resource.data;
       let n = request.resource.data;
       let x = n.get('dispute', null);
       let h = o.get('disputes', []);
-      let row = n.get('disputes', []) is list && n.get('disputes', []).size() == h.size() + 1 ? n.disputes[h.size()] : null;
       return isMasterAccounts()
         && o.get('derived', false) == true
         && o.status != 'void'
@@ -2818,16 +2858,17 @@ service cloud.firestore {
         && maText(x.get('reason', null))
         && h is list
         && (h.size() == 0 || n.disputes[0:h.size()] == h)
-        && row is map
-        && row.keys().hasOnly(['state','reason','note','by','at'])
-        && row.get('state', null) == x.state
-        && row.get('by', null) == maUser()
+        && n.get('disputes', []) is list && n.disputes.size() == h.size() + 1
+        && maDisputeRow(n, h) is map
+        && maDisputeRow(n, h).keys().hasOnly(['state','reason','note','by','at'])
+        && maDisputeRow(n, h).get('state', null) == x.state
+        && maDisputeRow(n, h).get('by', null) == maUser()
         && (x.state == 'open'
           ? !(o.get('dispute', null) is map && o.dispute.get('state', null) == 'open')
             && x.keys().hasOnly(['state','reason','by','at'])
             && x.get('by', null) == maUser()
             && x.get('at', null) is number && math.abs(x.at - request.time.toMillis()) <= 300000
-            && row.get('at', null) == x.at && row.get('reason', null) == x.reason
+            && maDisputeRow(n, h).get('at', null) == x.at && maDisputeRow(n, h).get('reason', null) == x.reason
           : o.get('dispute', null) is map && o.dispute.get('state', null) == 'open'
             && x.keys().hasOnly(['state','reason','by','at','resolvedBy','resolvedAt','note'])
             && x.get('by', null) == o.dispute.get('by', null)
@@ -2835,7 +2876,7 @@ service cloud.firestore {
             && x.reason == o.dispute.get('reason', null)
             && x.get('resolvedBy', null) == maUser()
             && x.get('resolvedAt', null) is number && math.abs(x.resolvedAt - request.time.toMillis()) <= 300000
-            && row.get('at', null) == x.resolvedAt && row.get('note', '') == x.get('note', ''))
+            && maDisputeRow(n, h).get('at', null) == x.resolvedAt && maDisputeRow(n, h).get('note', '') == x.get('note', ''))
         && !maLocked(o.quarter);
     }
     // CLAIMS (review S2): one live collection per CPR, held HERE and not only in the page (two tabs could each record the same CPR). The claim's id IS the covered document's id; it names the

@@ -1,0 +1,85 @@
+// Display model of ONE stored payslip (payslips/{id}, built by js/payroll-core.js:917-940) for the worker's "Payslip History" screen
+// (mock: portal-mock/screens-c.js PAYSLIPS). Display only: nothing is recalculated here; every figure is the stored one. The pay
+// calculation, the PDF and every status change stay in the main app.
+export interface SlipRecord {
+  name: string
+  employee: string
+  employee_name?: string
+  designation?: string
+  department?: string
+  month?: string
+  cycle?: string
+  start_date?: string
+  end_date?: string
+  period_label?: string
+  pay_day?: string
+  pay_type?: string
+  status?: string
+  basic_salary?: number
+  working_days?: number
+  present_days?: number
+  late_days?: number
+  late_absent_equivalent?: number
+  absent_days?: number
+  daily_rate?: number
+  absent_deduction?: number
+  gross_pay?: number
+  advance_deduction?: number
+  loan_deduction?: number
+  purchase_deduction?: number
+  other_deductions?: number
+  other_note?: string
+  total_deduction?: number
+  net_pay?: number
+  paid_on?: string
+  paid_via?: string
+  paid_by?: string
+  piece_pay?: number
+  overtime_pay?: number
+  /** stored deductionDetail (only the balances after this slip are read, for the PDF) */
+  deduction_detail?: { advance?: { balanceAfter?: number }; loan?: { balanceAfter?: number } }
+}
+const n = (x: unknown) => (typeof x === 'number' && isFinite(x) ? x : 0)
+
+export const SLIP_STATUS: Record<string, { label: string; theme: string }> = {
+  draft: { label: 'Draft', theme: 'amber' },
+  approved: { label: 'Approved', theme: 'blue' },
+  paid: { label: 'Paid', theme: 'green' },
+}
+export function slipStatus(s: string | undefined) {
+  return SLIP_STATUS[String(s || 'draft')] ?? { label: String(s || 'Draft'), theme: 'gray' }
+}
+export function slipPeriod(r: SlipRecord): string {
+  return r.period_label || (r.start_date && r.end_date ? `${r.start_date} to ${r.end_date}` : r.month || r.name)
+}
+/** Newest first by period end (or month), the order of the mock's list. */
+export function sortSlips(rows: SlipRecord[]): SlipRecord[] {
+  const k = (r: SlipRecord) => r.end_date || (r.month ? r.month + '-31' : '') || ''
+  return rows.slice().sort((a, b) => (k(a) < k(b) ? 1 : k(a) > k(b) ? -1 : 0))
+}
+export interface SlipView {
+  gross: number
+  deductions: number
+  net: number
+  lines: Array<{ label: string; sub?: string; amount: number; neg?: boolean }>
+  time: Array<{ label: string; value: number }>
+}
+/** The stored figures, arranged like the mock's slip: earnings, time, deductions, net. */
+export function slipView(r: SlipRecord): SlipView {
+  const lines: SlipView['lines'] = []
+  const piece = r.pay_type === 'piece'
+  lines.push({ label: 'Basic salary', sub: piece ? 'Paid by piece' : undefined, amount: piece ? 0 : n(r.basic_salary) })
+  if (n(r.overtime_pay)) lines.push({ label: 'Overtime', amount: n(r.overtime_pay) })
+  if (n(r.piece_pay)) lines.push({ label: 'Piece earnings', amount: n(r.piece_pay) })
+  const ded: SlipView['lines'] = []
+  if (n(r.absent_deduction)) ded.push({ label: `Absent ${n(r.absent_days)} day${n(r.absent_days) === 1 ? '' : 's'}`, sub: r.daily_rate ? `at ${Math.round(n(r.daily_rate)).toLocaleString('en-PK')} a day` : undefined, amount: n(r.absent_deduction), neg: true })
+  if (n(r.advance_deduction)) ded.push({ label: 'Advance', amount: n(r.advance_deduction), neg: true })
+  if (n(r.loan_deduction)) ded.push({ label: 'Loan', amount: n(r.loan_deduction), neg: true })
+  if (n(r.purchase_deduction)) ded.push({ label: 'Purchases', amount: n(r.purchase_deduction), neg: true })
+  if (n(r.other_deductions)) ded.push({ label: 'Other', sub: r.other_note || undefined, amount: n(r.other_deductions), neg: true })
+  return {
+    gross: n(r.gross_pay), deductions: n(r.total_deduction), net: n(r.net_pay), lines: [...lines, ...ded],
+    time: [{ label: 'Present', value: n(r.present_days) }, { label: 'Late', value: n(r.late_days) }, { label: 'Late to absent', value: n(r.late_absent_equivalent) }, { label: 'Absent', value: n(r.absent_days) }],
+  }
+}
+export const pkr = (v: number) => 'PKR ' + Math.round(v).toLocaleString('en-PK')

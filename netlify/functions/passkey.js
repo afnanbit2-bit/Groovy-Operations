@@ -39,6 +39,12 @@ const CHALLENGE_TTL_MS = 2 * 60 * 1000;
 // is bound to the host it was made on, so previews are allowed as origins
 // (each with its own rpId) — they simply get their own passkeys.
 const SITE_HOST = "groovyoperations.netlify.app";
+// WebAuthn Related Origin Requests: these hosts share the passkeys made on
+// SITE_HOST. The rpId is FIXED to SITE_HOST for all of them (the browser
+// accepts it because SITE_HOST/.well-known/webauthn lists the others — the
+// file at the repo root; keep the two lists identical). The origin stays the
+// page's real origin, so clientData.origin is still checked exactly.
+const RELATED_ORIGIN_HOSTS = ["ops.groovypakistan.com"];
 
 function getAdmin() {
   if (!admin.apps.length) {
@@ -76,7 +82,10 @@ function originInfo(origin, reqHost, env) {
   const h = u.hostname.toLowerCase();
   const e = env || {};
   const own = [String(reqHost || "").toLowerCase(), _hostOf(e.URL), _hostOf(e.DEPLOY_PRIME_URL), _hostOf(e.DEPLOY_URL)].filter(Boolean);
-  if (h === SITE_HOST || /^[a-z0-9-]+--groovyoperations\.netlify\.app$/.test(h) || own.includes(h)) {
+  if (h === SITE_HOST || RELATED_ORIGIN_HOSTS.includes(h)) {
+    return { origin: "https://" + h, rpId: SITE_HOST };
+  }
+  if (/^[a-z0-9-]+--groovyoperations\.netlify\.app$/.test(h) || own.includes(h)) {
     return { origin: "https://" + h, rpId: h };
   }
   return null;
@@ -149,6 +158,22 @@ async function takeChallenge(db, id, type) {
 async function uidFromToken(app, idToken) {
   if (!idToken) return null;
   try { return await app.auth().verifyIdToken(idToken); } catch { return null; }
+}
+
+async function empIdFor(db, uid, email) {
+  try {
+    const acct = await db.collection("user_accounts").doc(uid).get();
+    if (acct.exists) {
+      const id = acct.data().employeeId;
+      if (typeof id === "string" && id) return id;
+    }
+    const local = String(email || "").toLowerCase().split("@")[0];
+    if (local && /^[a-z0-9._]{1,40}$/.test(local)) {
+      const q = await db.collection("employees").where("username", "==", local).limit(2).get();
+      if (q.docs.length === 1) return q.docs[0].id;
+    }
+  } catch { /* no claim */ }
+  return "";
 }
 
 exports.handler = async function (event) {
@@ -237,7 +262,13 @@ exports.handler = async function (event) {
       try { user = await app.auth().getUser(k.uid); } catch { return json(404, { error: "That account no longer exists." }); }
       if (user.disabled) return json(403, { error: "That account is disabled." });
       await snap.ref.update({ signCount: count, lastUsedAt: Date.now() });
-      const token = await app.auth().createCustomToken(k.uid);
+      // Developer claim `empId` (17 Dec 2026): the employee this login belongs to, so a passkey sign-in keeps the
+      // own-record reads in firestore.rules (employees by id, payslips by employeeId), exactly like a password sign-in.
+      // From the account's own user_accounts doc (sign-up accounts), else the ONE employee whose username is the
+      // email's local part (the seven original logins). Nothing found, or any error: no claim, as before.
+      // Only empId is added: never a role, and verification above is untouched.
+      const empId = await empIdFor(db, k.uid, user.email);
+      const token = empId ? await app.auth().createCustomToken(k.uid, { empId }) : await app.auth().createCustomToken(k.uid);
       return json(200, { token, email: String(user.email || "").toLowerCase() });
     }
 
@@ -257,4 +288,4 @@ exports.handler = async function (event) {
   }
 };
 
-exports._test = { originInfo, parseAuthData, checkCeremony, verifySignature, b64u, fromB64u, sha256, SITE_HOST };
+exports._test = { originInfo, parseAuthData, checkCeremony, verifySignature, b64u, fromB64u, sha256, SITE_HOST, RELATED_ORIGIN_HOSTS };

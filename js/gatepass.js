@@ -2601,7 +2601,7 @@ window.generateJobSheetPDF=function(jobId){
   const W=210,M=14;let y=18;
   // Header
   pdf.setFillColor(17,17,17);pdf.rect(0,0,W,28,'F');
-  pdf.setTextColor(255,255,255);pdf.setFontSize(16);pdf.setFont(undefined,'bold');pdf.text('Groovy Operations',M,12);
+  pdf.setTextColor(255,255,255);pdf.setFontSize(16);pdf.setFont(undefined,'bold');pdf.text('GRVY Operations',M,12);
   pdf.setFontSize(10);pdf.setFont(undefined,'normal');pdf.setTextColor(200,200,200);pdf.text('Vendor Job Sheet — '+meta.label,M,20);
   pdf.setFontSize(14);pdf.setFont(undefined,'bold');pdf.setTextColor(255,255,255);pdf.text(j.poNumber||'—',W-M,12,{align:'right'});
   pdf.setFontSize(9);pdf.setFont(undefined,'normal');pdf.setTextColor(200,200,200);pdf.text(`Issued: ${new Date().toLocaleDateString('en-GB')}`,W-M,20,{align:'right'});
@@ -2657,7 +2657,7 @@ window.generateJobSheetPDF=function(jobId){
   });
   // Footer
   pdf.setTextColor(107,114,128);pdf.setFontSize(8);pdf.setFont(undefined,'normal');
-  pdf.text(`Groovy Operations · Job Sheet · ${j.poNumber||''} · Generated ${new Date().toLocaleDateString('en-GB')}`,W/2,288,{align:'center'});
+  pdf.text(`GRVY Operations · Job Sheet · ${j.poNumber||''} · Generated ${new Date().toLocaleDateString('en-GB')}`,W/2,288,{align:'center'});
   pdf.save(`JobSheet-${j.poNumber||j._id}.pdf`);showToast('Job sheet downloaded ✓');
 };
 

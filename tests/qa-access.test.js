@@ -87,9 +87,9 @@ module.exports=async function(){
     a.run('buildNav()');
     const sb=a.el('sidebar').innerHTML;
     const ids=(sb.match(/showPage\('([a-z-]+)'\)/g)||[]).map(x=>x.slice(10,-2));
-    for(const id of ['tb-dash','attendance','hrm-employees','hrm-payroll','hrm-advances','hrm-loans','hrm-policy','gatepass','fulfillment','activity'])
+    for(const id of ['tb-dash','gatepass','fulfillment','activity'])
       s.ok('the sidebar offers '+id,ids.indexOf(id)>-1);
-    s.ok('Leave and Exits are offered too (view only)',ids.indexOf('hrm-leave')>-1&&ids.indexOf('hrm-exits')>-1);
+    s.ok('QA sees the single HRM link to the portal (18 Dec 2026: the HRM sub-links are gone from the nav)',/id="nav-hrm-link" onclick="window\.openHRMPortal\(\)"/.test(sb)&&!ids.some(i=>i==='attendance'||i.startsWith('hrm-')));
     s.ok('no bug tracker in the sidebar',ids.indexOf('bug-tracker')<0);
     s.ok('no Master Accounts in the sidebar (afnan/ammar by username only)',!/Master Accounts/.test(sb)&&!ids.some(i=>i.startsWith('ma-')));
     a.run('renderPage=function(id){globalThis.__got=id;}');

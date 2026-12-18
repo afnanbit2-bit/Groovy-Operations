@@ -17,6 +17,7 @@
 const crypto=require('crypto');
 const fs=require('fs');
 const path=require('path');
+const J2=JSON.stringify;
 const Module=require('module');
 const {loadApp,suite,ROOT}=require('./harness');
 
@@ -33,7 +34,11 @@ function makeAdmin(state){
     async delete(){delete state.docs[col+'/'+id];}
   });
   const db={
-    collection:col=>({doc:id=>ref(col,id||('c'+(++auto)))}),
+    collection:col=>({doc:id=>ref(col,id||('c'+(++auto))),
+      // where(field,'==',v).limit(n).get(): enough for the empId lookup by username
+      where:(f,op,v)=>({limit:()=>({async get(){
+        const docs=Object.keys(state.docs).filter(k=>k.startsWith(col+'/')&&state.docs[k][f]===v).map(k=>({id:k.slice(col.length+1),data:()=>JSON.parse(JSON.stringify(state.docs[k]))}));
+        return{docs,size:docs.length};}})})}),
     async runTransaction(fn){const dels=[];const out=await fn({get:r=>r.get(),delete:r=>dels.push(r)});for(const r of dels)await r.delete();return out;}
   };
   return{
@@ -42,7 +47,7 @@ function makeAdmin(state){
     auth:()=>({
       verifyIdToken:async t=>{if(!state.tokens[t])throw new Error('bad');return state.tokens[t];},
       getUser:async uid=>{const u=state.users[uid];if(!u)throw new Error('nf');return u;},
-      createCustomToken:async uid=>{state.minted.push(uid);return 'custom:'+uid;}
+      createCustomToken:async(uid,claims)=>{state.minted.push(uid);(state.mintedClaims=state.mintedClaims||[]).push(claims===undefined?null:claims);return 'custom:'+uid;}
     })
   };
 }
@@ -154,6 +159,32 @@ module.exports=async function(){
     }
 
     {
+      s.section('the empId developer claim on a passkey sign-in (17 Dec 2026)');
+      const run=async(pre)=>{
+        const st=fresh();pre&&pre(st);const fn=loadFn(st);const ph=phone('ec');
+        await setup(fn,ph);
+        const li=await signIn(fn,ph);
+        return{st,li,claims:(st.mintedClaims||[])[0]};
+      };
+      // a sign-up account: user_accounts/{uid}.employeeId
+      let o=await run(st=>{st.docs['user_accounts/u-afnan']={username:'afnan2',role:'worker',employeeId:'E-SIGNUP',status:'active'};});
+      s.eq('a sign-up account gets empId from its user_accounts doc',J2(o.claims),J2({empId:'E-SIGNUP'}));
+      s.eq('the token is still minted for the SAME uid, sign-in unchanged',o.li.body.token,'custom:u-afnan');
+      s.ok('only empId is added: no role, no email, nothing else',Object.keys(o.claims||{}).join()==='empId');
+      // an original login: the one employee whose username is the email's local part
+      o=await run(st=>{st.docs['employees/E-AF']={name:'Afnan',username:'afnan'};st.docs['employees/E-OTHER']={name:'X',username:'someoneelse'};});
+      s.eq('an original login gets empId of the employee linked by username',J2(o.claims),J2({empId:'E-AF'}));
+      o=await run(st=>{st.docs['employees/E-1']={username:'afnan'};st.docs['employees/E-2']={username:'afnan'};});
+      s.eq('two employees with that username: no claim (never guess)',o.claims,null);
+      o=await run(null);
+      s.eq('no linked employee: no claim, sign-in still works',J2([o.li.status,o.claims]),J2([200,null]));
+      o=await run(st=>{st.docs['user_accounts/u-afnan']={employeeId:''};});
+      s.eq('an empty employeeId in user_accounts is ignored',o.claims,null);
+      const src=fs.readFileSync(path.join(ROOT,'netlify','functions','passkey.js'),'utf8');
+      s.ok('the claim list holds only empId (no role or other claim is minted)',/createCustomToken\(k\.uid, \{ empId \}\)/.test(src)&&!/createCustomToken\([^)]*role/.test(src));
+    }
+
+    {
       const st=fresh();const fn=loadFn(st);const ph=phone('ec');
       await setup(fn,ph);
       s.section('the signature counter: a copied key');
@@ -209,11 +240,48 @@ module.exports=async function(){
     }
 
     {
+      s.section('related origin: a key made on the old host works from ops.groovypakistan.com');
+      const NEWO='https://ops.groovypakistan.com';
+      const st=fresh();const fn=loadFn(st);const ph=phone('ec');
+      await setup(fn,ph);
+      s.eq('a key registered on the old host is stored with the old host as rpId',st.docs['passkeys/'+ph.id].rpId,HOST);
+      const o1=await call(fn,{action:'login-options'},NEWO);
+      s.eq('the new host gets the old host\'s rpId in the challenge',o1.body.rpId,HOST);
+      const l1=await call(fn,{action:'login',challengeId:o1.body.challengeId,assertion:ph.assert(o1.body,{origin:NEWO})},NEWO);
+      s.eq('… and the old key signs in from the new host',l1.status,200);
+      const o2=await call(fn,{action:'login-options'},NEWO);
+      const l2=await call(fn,{action:'login',challengeId:o2.body.challengeId,assertion:ph.assert(o2.body,{origin:NEWO,rpId:'ops.groovypakistan.com'})},NEWO);
+      s.ok('… a signature scoped to the new host\'s own rpId is refused',l2.status===401&&/rpId/.test(l2.body.error));
+      const o3=await call(fn,{action:'login-options'},NEWO);
+      const l3=await call(fn,{action:'login',challengeId:o3.body.challengeId,assertion:ph.assert(o3.body)},NEWO);
+      s.ok('… a signature claiming the OLD origin on a request from the new host is refused',l3.status===401&&/origin/.test(l3.body.error));
+      const ro=await call(fn,{action:'register-options',idToken:'t_afnan'},NEWO);
+      s.eq('registering on the new host uses the old host\'s rpId',ro.body.rpId,HOST);
+      const ph2=phone('ec');
+      const rg=await call(fn,{action:'register',idToken:'t_afnan',challengeId:ro.body.challengeId,credential:ph2.register(ro.body,{origin:NEWO})},NEWO);
+      s.eq('… and the new key is stored with that rpId',rg.status===200&&st.docs['passkeys/'+ph2.id].rpId,HOST);
+      const ro2=await call(fn,{action:'register-options',idToken:'t_afnan'},'https://evil.test');
+      s.eq('an origin outside the allow-list is still refused',ro2.status,403);
+    }
+
+    {
       s.section('which sites may use it (recording 5: set-up never stuck)');
       const oi=require(path.join(ROOT,'netlify/functions/passkey.js'))._test.originInfo;
       s.eq('the site itself',(oi('https://'+HOST)||{}).rpId,HOST);
       s.eq('the host this request was served on (a custom domain)',(oi('https://ops.example.pk','ops.example.pk')||{}).rpId,'ops.example.pk');
       s.eq('Netlify\'s own URL',(oi('https://ops.example.pk','',{URL:'https://ops.example.pk'})||{}).rpId,'ops.example.pk');
+      const NEW='ops.groovypakistan.com';
+      const ni=oi('https://'+NEW,NEW)||{};
+      s.eq('related origin: the new host keeps its OWN origin',ni.origin,'https://'+NEW);
+      s.eq('… but the rpId is FIXED to the old host (related origin requests)',ni.rpId,HOST);
+      s.eq('… same with no Host header or env',(oi('https://'+NEW)||{}).rpId,HOST);
+      s.eq('the old host is unchanged (origin)',(oi('https://'+HOST)||{}).origin,'https://'+HOST);
+      s.eq('a deploy preview keeps its own rpId (it cannot use related origins)',(oi('https://deploy-preview-1--groovyoperations.netlify.app')||{}).rpId,'deploy-preview-1--groovyoperations.netlify.app');
+      s.eq('a lookalike of the new host is refused',oi('https://'+NEW+'.evil.test'),null);
+      s.eq('… and a sibling subdomain of the new domain',oi('https://evil.groovypakistan.com'),null);
+      s.eq('… and the bare parent domain',oi('https://groovypakistan.com'),null);
+      s.eq('… and plain http on the new host',oi('http://'+NEW,NEW),null);
+      s.eq('… and a port on the new host',oi('https://'+NEW+':8443',NEW),null);
       s.eq('a foreign page is still refused',oi('https://evil.test','ops.example.pk',{URL:'https://ops.example.pk'}),null);
       s.eq('… and a lookalike',oi('https://ops.example.pk.evil.test','ops.example.pk'),null);
       s.eq('… and plain http on our own host',oi('http://ops.example.pk','ops.example.pk'),null);

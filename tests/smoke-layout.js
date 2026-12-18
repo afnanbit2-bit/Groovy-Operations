@@ -1342,6 +1342,7 @@ async function _pdFragment(o){
     getDoc:async r=>({exists:()=>!!S[r.path],data:()=>Object.assign({},S[r.path])}),navigator:{onLine:true}}});
   const dom=domkit.install(app.ctx);
   app.ctx.console={warn(){},log(){},error(){}};
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/pdv2-ui.js'),'utf8'),app.ctx,{filename:'pdv2-ui.js'});
   vm.runInContext(fs.readFileSync(path.join(ROOT,'js/project-denim.js'),'utf8'),app.ctx,{filename:'project-denim.js'});
   app.run('pdPktDay=function(){return "2026-12-07"}');
   app.run("_pdView='stock'"); // stage 2 opens on Parcels; this fragment measures the stock view
@@ -2076,13 +2077,11 @@ const FRAGMENTS={
   // login copy and report every control on it as covered.
   'login — the sign-in screen and the fingerprint lock':()=>{
     const idx=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
-    const login=idx.slice(idx.indexOf('<div id="scr-login">'),idx.indexOf('<!-- ══ APP LOCK'))
-      .replace('<div id="scr-login">','<div id="scr-login" style="display:flex;position:relative;height:auto">')
+    const login=idx.slice(idx.indexOf('<div id="scr-login"'),idx.indexOf('<!-- ══ APP LOCK'))
+      .replace(/<div id="scr-login"([^>]*)>/,'<div id="scr-login"$1 style="display:flex;position:relative;height:auto">')
       
       .replace('id="login-finger" onclick="window.loginWithFingerprint()" hidden','id="login-finger" onclick="window.loginWithFingerprint()"')
-      .replace('title="Use a saved password" hidden','title="Use a saved password"')
-      .replace('<button type="button" class="login-theme" id="login-theme-btn" onclick="window.loginCycleTheme()" aria-label="Change theme" title="Theme"></button>',
-        '<button type="button" class="login-theme" id="login-theme-btn" onclick="window.loginCycleTheme()" aria-label="Change theme"><span>Auto</span></button>');
+      .replace('title="Use a saved password" hidden','title="Use a saved password"');
     const lockAt=idx.indexOf('<div class="login-box lock-box">');
     const lock=idx.slice(lockAt,idx.indexOf('<!-- ══ APP ══ -->'));
     const lockBox=lock.slice(0,lock.lastIndexOf('</div>'))

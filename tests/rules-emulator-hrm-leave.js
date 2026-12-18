@@ -73,6 +73,9 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   for(const ty of ['annual','casual','sick','unpaid'])
     await t('type '+ty+' is accepted',async()=>{await reset();await seedEmp();await assertSucceeds(put(AFNAN,build(AFNAN,{type:ty})));});
   await t('a half day is accepted (one day, days 0.5)',async()=>{await reset();await assertSucceeds(put(AFNAN,build(AFNAN,{from:'2026-12-14',to:'2026-12-14',halfDay:true})));});
+  // Console compile fix (18 Dec 2026): the days check is d.days == (d.halfDay ? 0.5 : float(d.dates.size())) -- both branches float, the Console refuses int vs float.
+  await t('a one-day full leave (days 1) is accepted after the float() fix',async()=>{await reset();await assertSucceeds(put(AFNAN,build(AFNAN,{from:'2026-12-14',to:'2026-12-14'})));});
+  await t('a half day with days 1 is refused (halfDay true needs exactly 0.5)',async()=>{await reset();await seedEmp();const d=Object.assign({},build(AFNAN,{from:'2026-12-14',to:'2026-12-14',halfDay:true}),{days:1});await assertFails(put(AFNAN,d));});
 
   console.log('the shape');
   const lie=(over,del)=>async()=>{await reset();await seedEmp();const d=Object.assign({},build(MUSTAFA),over||{});(del||[]).forEach(k=>delete d[k]);await assertFails(put(MUSTAFA,d));};

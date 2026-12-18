@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v438';
+const CACHE_VERSION = 'v458';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -124,12 +124,16 @@ const PRECACHE_URLS = [
   '/js/qc-live.js',
   '/js/qc-write.js',
   '/js/qc-datacheck.js',
+  '/js/pdv2-ui.js',
+  '/js/pdv2-overview.js',
   '/js/project-denim.js',
   '/js/warehouse-returns.js',
   '/assets/icons/icon-192.png',
   '/assets/icons/icon-512.png',
   '/assets/icons/icon-maskable-v3-512.png',
-  '/assets/icons/apple-touch-icon-180.png'
+  '/assets/icons/apple-touch-icon-180.png',
+  '/assets/auth-tile-192.png',
+  '/assets/fonts/inter-latin-wght-normal-5.3.2.woff2'
 ];
 
 // Hostnames that must always hit the live network untouched — Firebase
@@ -173,6 +177,13 @@ function isCloudinaryAsset(url) {
 function isPrivateCloudinary(url) {
   const seg = url.pathname.split('/');
   return seg.indexOf('authenticated') >= 0 || seg.indexOf('private') >= 0 || seg.indexOf('ma') >= 0;
+}
+
+// The HRM portal (hrm-portal/, built into /hrm/) is a separate app on this origin. Its index.html must always be
+// revalidated and its assets are hashed and immutable (netlify.toml), so this worker must neither serve nor store
+// any of it: cache-first on /hrm/ would keep an old portal index alive after a deploy. It is not precached.
+function isHrmPortal(url) {
+  return url.origin === self.location.origin && (url.pathname === '/hrm' || url.pathname.startsWith('/hrm/'));
 }
 
 function isStaticAsset(url) {
@@ -335,6 +346,7 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  if (isHrmPortal(url)) return; // the HRM portal at /hrm/: straight to the network, never cached here
   if (isBypassed(url)) return; // never intercept Firebase/Firestore/Cloudinary
 
   if (isCloudinaryAsset(url)) {

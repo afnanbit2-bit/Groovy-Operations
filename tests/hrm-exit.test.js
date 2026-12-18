@@ -209,7 +209,7 @@ module.exports=async function(){
     s.ok('the audit list is append-only in the rules (prefix equal, one row added, rev + 1)',/d\.audit\[0:n\] == r\.audit/.test(rules)&&/d\.audit\.size\(\) == n \+ 1/.test(rules)&&/d\.rev == r\.rev \+ 1/.test(rules));
     s.ok('hrm-exit.js loads right after hrm-leave.js and before staff-directory.js',idx.indexOf('hrm-leave.js')<idx.indexOf('hrm-exit.js')&&idx.indexOf('hrm-exit.js')<idx.indexOf('staff-directory.js'));
     s.ok('it is precached and the cache version moved past the branch (v420)',/'\/js\/hrm-exit\.js'/.test(sw)&&Number((sw.match(/CACHE_VERSION = 'v(\d+)'/)||[])[1])>420);
-    s.ok('the Exits page is in the HRM sidebar, the phone HRM sheet, the group map, the page title list and the router, each behind hexitCanManage',/hexitCanManage\(\)\)hrmSubItems\.push\(\{id:'hrm-exits'/.test(sh)&&/pageId:'hrm-exits'/.test(sh)&&/'hrm-exits':'hrm'/.test(sh)&&/'hrm-exits':'HRM Exits'/.test(sh)&&/id==='hrm-exits'/.test(sh)&&/page==='hrm-exits'/.test(read('js/embellishments.js')));
+    s.ok('the Exits page is in the group map, the page title list and the router, each behind hexitCanManage',/'hrm-exits':'hrm'/.test(sh)&&/'hrm-exits':'HRM Exits'/.test(sh)&&/id==='hrm-exits'/.test(sh)&&/page==='hrm-exits'/.test(read('js/embellishments.js')));
     s.ok('a person who is not one of the three has no Exits entry in the sidebar',(()=>{const x=A({session:ARFAT});return x.F.hexitCanManage()===false;})());
   }
 

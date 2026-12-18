@@ -1,0 +1,171 @@
+// Phase 7 screens over the dev fixtures: Payroll (strip, tabs, due list, runs, history, period sheet), the payslip dialog (approve, unapprove, mark paid), access (worker refused, Arfat refused)
+// and the write switch OFF state. A call log on the fake adapter proves what each action wrote.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { devFixtureAdapter } from '@/data/devFixtures'
+import type { FakeAdapter } from '@/data/fakeAdapter'
+import { usePayrollStore } from '@/stores/payroll'
+import { boot, flushPromises } from './helpers'
+import { __setSessionForTest } from '@/auth/session'
+import * as R from '@/logic/reports'
+import { findItem, itemAllowed } from '@/nav'
+
+const q = (s: string) => document.querySelector<HTMLElement>(s)
+const qa = (s: string) => [...document.querySelectorAll<HTMLElement>(s)]
+const W = (f: FakeAdapter) => f.calls.filter((c) => c.op === 'set' || c.op === 'add' || c.op === 'update')
+async function settle(n = 6) {
+  for (let i = 0; i < n; i++) await flushPromises()
+  await new Promise((r) => setTimeout(r, 30))
+  await flushPromises()
+}
+const click = async (sel: string) => { q(sel)!.click(); await settle() }
+const set = async (sel: string, v: string) => { const e = q(sel) as HTMLInputElement; e.value = v; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); await settle() }
+const fx = () => devFixtureAdapter({ p6: true })
+let errors: string[] = []
+beforeEach(() => {
+  errors = []
+  vi.spyOn(console, 'error').mockImplementation((...a) => void errors.push(a.map(String).join(' ')))
+  vi.spyOn(console, 'warn').mockImplementation((...a) => void errors.push('warn: ' + a.map(String).join(' ')))
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe('payroll access', () => {
+  it('a worker is sent home and never reads the payslips collection', async () => {
+    const f = fx()
+    await boot({ role: 'worker', path: '/payroll', adapter: f })
+    await settle()
+    expect(q('[data-testid=payroll]')).toBeNull()
+    expect(f.calls.some((c) => c.collection === 'payslips' && !(c.where || []).some((w) => w.field === 'employeeId'))).toBe(false)
+  })
+  it('the nav allows Payroll for an owner and a manager but not a worker', () => {
+    const item = findItem('payroll')!
+    expect(itemAllowed(item, 'owner', null)).toBe(true)
+    expect(itemAllowed(item, 'manager', null)).toBe(true)
+    expect(itemAllowed(item, 'worker', null)).toBe(false)
+  })
+  it('a manager who is not Afnan, Ammar or Mustafa (Arfat) gets the restricted card, not the payslips', async () => {
+    const f = fx()
+    const { router } = await boot({ role: 'manager', path: '/home', adapter: f })
+    __setSessionForTest({ status: 'signedIn', uid: 'u-arfat', username: 'arfat', email: 'arfat@groovy.op', name: 'Arfat', title: 'Manager', role: 'manager', rawRole: 'manager', source: 'claim', dev: false } as never)
+    f.calls.length = 0
+    await router.push('/payroll')
+    await settle()
+    expect(q('[data-testid=payroll-denied]')).toBeTruthy()
+    expect(f.calls.some((c) => c.collection === 'payslips')).toBe(false)
+  })
+})
+
+describe('payroll screen (owner)', () => {
+  it('shows the strip, the five tabs and the due list with a chip per payslip', async () => {
+    await boot({ role: 'owner', path: '/payroll', adapter: fx() })
+    await settle()
+    expect(q('[data-testid=payroll]')).toBeTruthy()
+    expect(q('[data-testid=strip]')!.textContent).toMatch(/paid through/)
+    expect(qa('.tabs .tab').map((t) => t.dataset.tab)).toEqual(['due', 'staff', 'runs', 'history', 'sheet'])
+    expect(q('[data-due=EMP-0043]')!.textContent).toMatch(/Approved/)
+    expect(q('[data-due=EMP-0046]')!.textContent).toMatch(/Draft/)
+    expect(errors).toEqual([])
+  })
+  it('the runs tab groups the four November payslips and opens the period sheet with totals that add up', async () => {
+    await boot({ role: 'owner', path: '/payroll?tab=runs', adapter: fx() })
+    await settle()
+    const row = qa('[data-run]').find((r) => /November 2026/.test(r.textContent || ''))!
+    expect(row.textContent).toMatch(/Partly paid/)
+    ;(row.querySelector('[data-act=open-run]') as HTMLElement).click()
+    await settle()
+    const rows = qa('[data-reg]')
+    expect(rows.length).toBeGreaterThanOrEqual(4)
+    const s = usePayrollStore()
+    const total = s.slips.filter((x) => x.periodStart === '2026-11-01' && x.cycle === 'monthly').reduce((a, x) => a + x.netPayable, 0)
+    expect(q('[data-testid=sheet-totals]')!.textContent).toContain(Math.round(total).toLocaleString('en-PK'))
+    expect(errors).toEqual([])
+  })
+  it('history filters by status and opens a slip', async () => {
+    await boot({ role: 'owner', path: '/payroll?tab=history', adapter: fx() })
+    await settle()
+    await set('#hf-s', 'paid')
+    expect(qa('[data-slip]').every((r) => /Paid/.test(r.textContent || ''))).toBe(true)
+    qa('[data-slip]')[0].click()
+    await settle()
+    expect(q('[data-testid=slip-detail]')).toBeTruthy()
+  })
+  it('Reports: the payroll register tile opens the Payroll period sheet', () => {
+    expect(R.findReport('reg')!.link).toBe('/payroll?tab=sheet')
+  })
+})
+
+describe('payslip dialog: approve, unapprove and mark paid', () => {
+  it('Mark paid takes the loan from the balance, in one transaction, and the slip turns paid', async () => {
+    const f = fx()
+    await boot({ role: 'owner', path: '/payroll?tab=history', adapter: f })
+    await settle()
+    qa('[data-slip]').find((r) => /Hira Siddiqui/.test(r.textContent || '') && /Approved/.test(r.textContent || ''))!.click()
+    await settle()
+    expect((q('[data-act=approve]') as HTMLButtonElement).disabled).toBe(true)
+    expect(q('[data-testid=draft-chip]')!.textContent).toBe('Approved and locked')
+    await click('[data-act=markpaid]')
+    await set('#pf-by', '   ')
+    await click('[data-act=paynow]')
+    expect(q('[data-testid=slip-error]')!.textContent).toMatch(/who handed the money over/i)
+    expect(W(f).filter((c) => c.collection === 'payslips')).toEqual([])
+    await set('#pf-by', 'Afnan')
+    await click('[data-act=paynow]')
+    expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0043')).toMatchObject({ status: 'paid', handedOverBy: 'Afnan' })
+    expect(f.peek('employees', 'EMP-0043')!.loanBalance).toBe(48000)
+    expect(f.peek('loans', 'ln1')).toMatchObject({ remainingBalance: 48000 })
+    expect(f.calls.filter((c) => c.op === 'transact').length).toBe(1)
+    expect(q('[data-testid=slip-state]')!.textContent).toBe('Paid')
+    expect(errors).toEqual([])
+  })
+  it('Unapprove sets an approved payslip back to a draft, Approve approves it again', async () => {
+    const f = fx()
+    await boot({ role: 'owner', path: '/payroll?tab=history', adapter: f })
+    await settle()
+    qa('[data-slip]').find((r) => /Omar Farooq/.test(r.textContent || '') && /Approved/.test(r.textContent || ''))!.click()
+    await settle()
+    await click('[data-act=unapprove]')
+    expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0044')).toMatchObject({ status: 'draft', rev: 3 })
+    expect(q('[data-act=approve]')).toBeTruthy()
+    await click('[data-act=approve]')
+    expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0044')).toMatchObject({ status: 'approved', rev: 4 })
+  })
+  it('Pay selected pays the approved ones and skips the rest', async () => {
+    const f = fx()
+    await boot({ role: 'owner', path: '/payroll', adapter: f })
+    await settle()
+    await click('[data-testid=select-approved]')
+    await click('[data-testid=pay-selected]')
+    await set('#bp-by', 'Afnan')
+    await click('[data-testid=bulk-go]')
+    expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0043')!.status).toBe('paid')
+    expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0044')!.status).toBe('paid')
+    expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0046')!.status).toBe('draft')
+    expect(errors).toEqual([])
+  })
+  it('a due person with no payslip gets a sentence, not a button that guesses', async () => {
+    await boot({ role: 'owner', path: '/payroll', adapter: fx() })
+    await settle()
+    const s = usePayrollStore()
+    const none = s.due.find((r) => !r.slip)
+    if (!none) return
+    ;(q(`[data-due=${none.empId}] [data-act=open]`) as HTMLElement).click()
+    await settle()
+    expect(q('[data-testid=no-slip]')!.textContent).toMatch(/save the first draft/)
+    expect(q('[data-testid=draft-bar]')!.dataset.state).toBe('none')
+  })
+})
+
+describe('write switch off', () => {
+  it('with the flag off the buttons are disabled with the sentence, and nothing is written', async () => {
+    const f = fx()
+    const flags = await import('@/config/flags')
+    const spy = vi.spyOn(flags, 'featureOn').mockImplementation((k) => k !== 'payrollWrite')
+    await boot({ role: 'owner', path: '/payroll?tab=history', adapter: f })
+    await settle()
+    qa('[data-slip]').find((r) => /Hira Siddiqui/.test(r.textContent || ''))!.click()
+    await settle()
+    expect((q('[data-act=markpaid]') as HTMLButtonElement).disabled).toBe(true)
+    expect(q('[data-testid=switch-off]')!.textContent).toMatch(/VITE_PAYROLL_WRITE/)
+    expect(W(f)).toEqual([])
+    spy.mockRestore()
+  })
+})

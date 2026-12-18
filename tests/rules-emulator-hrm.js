@@ -321,9 +321,13 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   for(const w of OTHERS.concat(['anon']))
     await t((w.u||'signed-out')+' cannot create, update or delete an employee',async()=>{await reset();await seedEmp();
       await assertFails(setDoc(doc(as(w),'employees','n2'),EMP()));await assertFails(updateDoc(doc(as(w),'employees',ID),{phone:'x'}));await assertFails(deleteDoc(doc(as(w),'employees',ID)));});
-  await t('any signed-in user still READS employees (worker widget) and QA reads; signed-out does not; QA cannot write',async()=>{await reset();await seedEmp();
-    // Phase D (Dec 2026): the fulfilment account (Umair) no longer reads employees (salary, CNIC, bank): the one intended narrowing
-    for(const w of [WORKER,UZAIB,RAEES,MUSTAFA,ARFAT,AFNAN,QA]){await assertSucceeds(getDoc(doc(as(w),'employees',ID)));await assertSucceeds(getDocs(collection(as(w),'employees')));}
+  await t('employees READ: owners, managers and QA read; a worker only his OWN record (get, not list); signed-out does not; QA cannot write',async()=>{await reset();await seedEmp();
+    // Phase D (Dec 2026): the fulfilment account (Umair) no longer reads employees (salary, CNIC, bank).
+    // 17 Dec 2026: the read is narrowed to owners, managers, QA and the person's own record (tests/rules-emulator-employees.js has every case);
+    // WORKER (emp-a) owns the seeded record by username, UZAIB and RAEES do not, and nobody outside owners / managers / QA may list.
+    for(const w of [MUSTAFA,ARFAT,AFNAN,QA]){await assertSucceeds(getDoc(doc(as(w),'employees',ID)));await assertSucceeds(getDocs(collection(as(w),'employees')));}
+    await assertSucceeds(getDoc(doc(as(WORKER),'employees',ID)));await assertFails(getDocs(collection(as(WORKER),'employees')));
+    for(const w of [UZAIB,RAEES]){await assertFails(getDoc(doc(as(w),'employees',ID)));await assertFails(getDocs(collection(as(w),'employees')));}
     await assertFails(getDoc(doc(as(UMAIR),'employees',ID)));await assertFails(getDocs(collection(as(UMAIR),'employees')));
     await assertFails(getDoc(doc(as('anon'),'employees',ID)));
     await assertFails(setDoc(doc(as(QA),'employees','n3'),EMP()));await assertFails(updateDoc(doc(as(QA),'employees',ID),{phone:'x'}));await assertFails(deleteDoc(doc(as(QA),'employees',ID)));});
@@ -331,13 +335,17 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   /* ═══ 3 · payslips ═══ */
   console.log('3 · payslips — ordinary slips behave exactly as before');
   for(const w of [AFNAN,AMMAR,MUSTAFA])
-    await t(w.u+' creates, updates and deletes an ORDINARY payslip',async()=>{await reset();await assertSucceeds(setDoc(doc(as(w),'payslips','s1'),SLIP('s1')));await assertSucceeds(updateDoc(doc(as(w),'payslips','s1'),{status:'paid',paidVia:'cash'}));await assertSucceeds(deleteDoc(doc(as(w),'payslips','s1')));});
+    await t(w.u+' creates, updates and (while unpaid) deletes an ORDINARY payslip; once paid it can no longer be deleted',async()=>{await reset();await assertSucceeds(setDoc(doc(as(w),'payslips','s1'),SLIP('s1')));await assertSucceeds(updateDoc(doc(as(w),'payslips','s1'),{status:'approved'}));await assertSucceeds(deleteDoc(doc(as(w),'payslips','s1')));
+      await assertSucceeds(setDoc(doc(as(w),'payslips','s2'),SLIP('s2')));await assertSucceeds(updateDoc(doc(as(w),'payslips','s2'),{status:'paid',paidVia:'cash'}));await assertFails(deleteDoc(doc(as(w),'payslips','s2')));if(!await read('payslips/s2'))throw new Error('paid slip was deleted');});
   for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,'anon'])
     await t((w.u||'signed-out')+' cannot create, update or delete an ordinary payslip',async()=>{await reset();await seed('payslips/s1',SLIP('s1'));
       await assertFails(setDoc(doc(as(w),'payslips','s2'),SLIP('s2')));await assertFails(updateDoc(doc(as(w),'payslips','s1'),{status:'paid'}));await assertFails(deleteDoc(doc(as(w),'payslips','s1')));});
-  await t('any signed-in user still reads payslips; QA reads; signed-out does not; QA cannot write',async()=>{await reset();await seed('payslips/s1',SLIP('s1'));
-    // Phase D (Dec 2026): Umair no longer reads payslips (the one intended narrowing); everyone else who could still can
-    for(const w of [WORKER,UZAIB,RAEES,ARFAT,MUSTAFA,AFNAN,QA]){await assertSucceeds(getDoc(doc(as(w),'payslips','s1')));await assertSucceeds(getDocs(collection(as(w),'payslips')));}
+  await t('payslips READ: owners, managers and QA read; a worker only his OWN slip (get, not list); signed-out does not; QA cannot write',async()=>{await reset();await seed('payslips/s1',SLIP('s1'));await seedEmp();
+    // Phase D (Dec 2026): Umair no longer reads payslips. 17 Dec 2026: the read is narrowed to owners, managers, QA and the slip's own person
+    // (s1 names employee e1, whose username is WORKER's); UZAIB and RAEES read none, and nobody outside owners / managers / QA may list.
+    for(const w of [ARFAT,MUSTAFA,AFNAN,QA]){await assertSucceeds(getDoc(doc(as(w),'payslips','s1')));await assertSucceeds(getDocs(collection(as(w),'payslips')));}
+    await assertSucceeds(getDoc(doc(as(WORKER),'payslips','s1')));await assertFails(getDocs(collection(as(WORKER),'payslips')));
+    for(const w of [UZAIB,RAEES]){await assertFails(getDoc(doc(as(w),'payslips','s1')));await assertFails(getDocs(collection(as(w),'payslips')));}
     await assertFails(getDoc(doc(as(UMAIR),'payslips','s1')));await assertFails(getDocs(collection(as(UMAIR),'payslips')));
     await assertFails(getDoc(doc(as('anon'),'payslips','s1')));
     await assertFails(setDoc(doc(as(QA),'payslips','s9'),SLIP('s9')));await assertFails(updateDoc(doc(as(QA),'payslips','s1'),{status:'paid'}));await assertFails(deleteDoc(doc(as(QA),'payslips','s1')));});
@@ -386,13 +394,22 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   await t('nobody can turn an ORDINARY slip into an external one by update (owner or Mustafa)',async()=>{await reset();await seed('payslips/s1',SLIP('s1'));
     for(const w of [AFNAN,MUSTAFA])await assertFails(updateDoc(doc(as(w),'payslips','s1'),{paidExternally:true,recordedBy:w.u}));});
   for(const w of OWNERS)
-    await t(w.u+' DELETES an externally paid slip (a mistaken record)',async()=>{await reset();await seedExt();await assertSucceeds(deleteDoc(doc(as(w),'payslips','x1')));if(await read('payslips/x1'))throw new Error('still there');});
+    await t(w.u+' cannot delete an externally paid slip either (it is paid; Dec 2026 rule: a paid slip is never deleted)',async()=>{await reset();await seedExt();await assertFails(deleteDoc(doc(as(w),'payslips','x1')));if(!await read('payslips/x1'))throw new Error('was deleted');});
   for(const w of [MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
     await t((w.u||'signed-out')+' cannot delete an externally paid slip',async()=>{await reset();await seedExt();await assertFails(deleteDoc(doc(as(w),'payslips','x1')));if(!await read('payslips/x1'))throw new Error('was deleted');});
-  await t('Mustafa can still delete an ORDINARY paid slip (unchanged)',async()=>{await reset();await seed('payslips/s1',SLIP('s1',{status:'paid'}));await assertSucceeds(deleteDoc(doc(as(MUSTAFA),'payslips','s1')));});
-  await t('a slip whose id is recorded is re-created only after an owner deleted it (delete then create)',async()=>{await reset();await seedExt();
-    await assertFails(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan',{notes:'again'})));await assertSucceeds(deleteDoc(doc(as(AFNAN),'payslips','x1')));
-    await assertSucceeds(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan',{notes:'again'})));});
+  // Paid slips are never deletable (owner request, 18 Dec 2026): owner, Mustafa, manager, worker, QA and signed-out are all refused,
+  // for a draft/approved slip the owner and Mustafa still can.
+  for(const st of ['draft','approved'])for(const w of [AFNAN,AMMAR,MUSTAFA])
+    await t(w.u+' can delete a '+st+' ordinary slip',async()=>{await reset();await seed('payslips/s1',SLIP('s1',{status:st}));await assertSucceeds(deleteDoc(doc(as(w),'payslips','s1')));if(await read('payslips/s1'))throw new Error('still there');});
+  for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
+    await t((w.u||'signed-out')+' cannot delete a PAID ordinary slip',async()=>{await reset();await seed('payslips/s1',SLIP('s1',{status:'paid'}));await assertFails(deleteDoc(doc(as(w),'payslips','s1')));if(!await read('payslips/s1'))throw new Error('paid slip was deleted');});
+  await t('a PAID ordinary slip cannot be deleted inside a batch or a transaction either (the legacy payroll-run rewrite path)',async()=>{await reset();await seed('payslips/s1',SLIP('s1',{status:'paid'}));
+    for(const w of [AFNAN,MUSTAFA]){const db=as(w);const b=writeBatch(db);b.delete(doc(db,'payslips','s1'));await assertFails(b.commit());
+      await assertFails(runTransaction(db,async tx=>{await tx.get(doc(db,'payslips','s1'));tx.delete(doc(db,'payslips','s1'));}));}
+    if(!await read('payslips/s1'))throw new Error('paid slip was deleted');});
+  await t('a recorded earlier-payment slip id cannot be re-created: the paid slip cannot be deleted, so a second create is a refused overwrite',async()=>{await reset();await seedExt();
+    await assertFails(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan',{notes:'again'})));await assertFails(deleteDoc(doc(as(AFNAN),'payslips','x1')));
+    await assertFails(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan',{notes:'again'})));});
 
   /* ═══ 3d · Phase B — a PAID ordinary slip is never updated again ═══ */
   console.log('3d · payslips — Phase B: individual slips move draft -> approved -> paid, and a paid ordinary slip is frozen');
@@ -428,11 +445,11 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       const db=as(w);await assertFails(runTransaction(db,async tx=>{await tx.get(doc(db,'payslips','i1'));tx.update(doc(db,'payslips','i1'),{otherNote:'tx'});}));
       const b=writeBatch(db);b.update(doc(db,'payslips','i1'),{otherNote:'batch'});await assertFails(b.commit());
       if((await read('payslips/i1')).otherNote!=='Sample note')throw new Error('changed');});
-    await t(w.u+': a legacy paid ordinary slip (no createdVia, old shape) is frozen too; create of a NEW slip and delete of a paid ordinary slip are unchanged',async()=>{await reset();
+    await t(w.u+': a legacy paid ordinary slip (no createdVia, old shape) is frozen too; create of a NEW slip is unchanged and a paid ordinary slip cannot be deleted',async()=>{await reset();
       await seed('payslips/s1',SLIP('s1',{status:'paid',paidVia:'cash'}));
       await assertFails(updateDoc(doc(as(w),'payslips','s1'),{notes:'x'}));await assertFails(updateDoc(doc(as(w),'payslips','s1'),{status:'paid',paidVia:'bank'}));
       await assertSucceeds(setDoc(doc(as(w),'payslips','s2'),SLIP('s2',{status:'paid'})));          // create of a paid ordinary slip: unchanged
-      await assertSucceeds(deleteDoc(doc(as(w),'payslips','s1')));await assertSucceeds(deleteDoc(doc(as(w),'payslips','s2')));});
+      await assertFails(deleteDoc(doc(as(w),'payslips','s1')));await assertFails(deleteDoc(doc(as(w),'payslips','s2')));if(!await read('payslips/s1')||!await read('payslips/s2'))throw new Error('a paid slip was deleted');});
   }
   await t('an ordinary slip with NO status field is treated as a draft (get default): update allowed; once it is paid it is frozen',async()=>{await reset();
     const d=SLIP('s1');delete d.status;await seed('payslips/s1',d);
@@ -446,10 +463,10 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   await t('QA is refused every write on an individual slip (create, approve, pay, delete) but reads it',async()=>{await reset();await seed('payslips/i1',INDIV('i1'));
     await assertSucceeds(getDoc(doc(as(QA),'payslips','i1')));await assertFails(setDoc(doc(as(QA),'payslips','i2'),INDIV('i2')));
     await assertFails(updateDoc(doc(as(QA),'payslips','i1'),APPROVED()));await assertFails(updateDoc(doc(as(QA),'payslips','i1'),PAID()));await assertFails(deleteDoc(doc(as(QA),'payslips','i1')));});
-  await t('external slips are unchanged by Phase B: an owner still creates one, nobody updates it, an owner deletes it, Mustafa cannot create or delete it',async()=>{await reset();
+  await t('external slips are unchanged by Phase B: an owner still creates one, nobody updates it, nobody deletes it (it is paid), Mustafa cannot create it',async()=>{await reset();
     await assertSucceeds(setDoc(doc(as(AFNAN),'payslips','x1'),EXT('x1','afnan')));await assertFails(setDoc(doc(as(MUSTAFA),'payslips','x2'),EXT('x2','mustafa')));
     for(const w of [AFNAN,AMMAR,MUSTAFA])await assertFails(updateDoc(doc(as(w),'payslips','x1'),{notes:'e'}));
-    await assertFails(deleteDoc(doc(as(MUSTAFA),'payslips','x1')));await assertSucceeds(deleteDoc(doc(as(AFNAN),'payslips','x1')));});
+    await assertFails(deleteDoc(doc(as(MUSTAFA),'payslips','x1')));await assertFails(deleteDoc(doc(as(AFNAN),'payslips','x1')));});
   await t('an owner can still turn nothing into an external slip: an individual draft cannot be marked paidExternally by update (owner or Mustafa)',async()=>{await reset();await seed('payslips/i1',INDIV('i1'));
     for(const w of [AFNAN,MUSTAFA])await assertFails(updateDoc(doc(as(w),'payslips','i1'),{paidExternally:true,recordedBy:w.u}));});
 
@@ -554,7 +571,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
         await assertFails(setDoc(doc(as(w),'payslips',d.id),Object.assign({},d,{notes:'rewrite',recordedBy:w.u})));
         if((await read('payslips/'+d.id)).notes!==d.notes)throw new Error('changed');});
     for(const w of OWNERS)
-      await t(w.u+' DELETES the app-built earlier-payment slip',async()=>{const d=await seedApp();await assertSucceeds(deleteDoc(doc(as(w),'payslips',d.id)));if(await read('payslips/'+d.id))throw new Error('still there');});
+      await t(w.u+' cannot delete the app-built earlier-payment slip (it is paid)',async()=>{const d=await seedApp();await assertFails(deleteDoc(doc(as(w),'payslips',d.id)));if(!await read('payslips/'+d.id))throw new Error('was deleted');});
     for(const w of [MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
       await t((w.u||'signed-out')+' cannot delete the app-built earlier-payment slip',async()=>{const d=await seedApp();await assertFails(deleteDoc(doc(as(w),'payslips',d.id)));if(!await read('payslips/'+d.id))throw new Error('was deleted');});
     // 11 Nov payments: one outside payment can cover two consecutive 15-day periods, so the owner records TWO slips for one person.
@@ -872,13 +889,18 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       const o=await cells(envO,w,coll,id,mk,upd),n=await cells(env,w,coll,id,mk,upd);nCells+=5;
       const fulfil=w===UMAIR;                                                          // Phase D: Umair's get and list of employees and payslips narrowed (create / update / delete untouched)
       if(fulfil){const a=o.split(','),b=n.split(',');if(a[0]!=='ok'||a[1]!=='ok'||b[0]!=='no'||b[1]!=='no'||a.slice(2).join()!==b.slice(2).join())diffs.push(coll+'/'+id+' umair (Phase D intended read narrowing): old['+o+'] new['+n+']');continue;}
+      // 17 Dec 2026: get and list narrowed for the three people who are not an owner, a manager, QA or Umair. WORKER owns the seeded employee e1
+      // (username emp-a) so its get stays ok; the payslip cell seeds no employee, so its own-slip proof has nothing to read and it is refused here
+      // (the own-slip case itself is asserted above and in tests/rules-emulator-employees.js). Create / update / delete are untouched.
+      if(w===WORKER||w===UZAIB||w===RAEES){const a=o.split(','),b=n.split(',');const wantGet=(w===WORKER&&coll==='employees')?a[0]:'no';
+        if(b[0]!==wantGet||b[1]!=='no'||a.slice(2).join()!==b.slice(2).join())diffs.push(coll+'/'+id+' '+label(w)+' (17 Dec read narrowing): old['+o+'] new['+n+']');continue;}
       const intended=coll==='employees'&&(w===MUSTAFA||w===ARFAT);                    // delete narrowed to owners
       const frozen=coll==='payslips'&&id==='s2'&&(w===AFNAN||w===AMMAR||w===MUSTAFA);  // Phase B: a PAID ordinary slip is no longer updatable
       if(intended){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,ok,no')diffs.push(coll+' '+label(w)+' (intended change): old['+o+'] new['+n+']');}
       else if(frozen){if(o!=='ok,ok,ok,ok,ok'||n!=='ok,ok,ok,no,ok')diffs.push(coll+'/'+id+' '+label(w)+' (Phase B intended change): old['+o+'] new['+n+']');}
       else if(o!==n)diffs.push(coll+'/'+id+' as '+label(w)+': old['+o+'] new['+n+']');
     }
-    await t('zero unintended differences across '+nCells+' (persona × path × operation) cells for employees and ordinary payslips (the intended changes: employees delete, paid ordinary payslip update, Umair\'s get / list of both - Phase D)',async()=>{if(diffs.length)throw new Error(diffs.length+' differ: '+diffs.join(' ;; '));});
+    await t('zero unintended differences across '+nCells+' (persona × path × operation) cells for employees and ordinary payslips (the intended changes: employees delete, paid ordinary payslip update, Umair\'s get / list of both - Phase D, and the 17 Dec read narrowing for a worker, Uzaib and Raees)',async()=>{if(diffs.length)throw new Error(diffs.length+' differ: '+diffs.join(' ;; '));});
     await t('the old rules had NO staff_directory block (default deny) — and had NO external-slip rule: Mustafa could create one',async()=>{
       await envO.clearFirestore();
       await assertFails(getDoc(doc(asE(envO,AFNAN),'staff_directory','e1')));
@@ -1526,16 +1548,20 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   await t('D: Umair\'s other reads are unchanged: pos, gate passes, fulfilment reports, warehouse sales, notifications, profiles (all still readable)',async()=>{await dWorld();
     for(const [c,i] of [['pos','PO-001'],['gatepasses','g1'],['fulfillment_reports','2026-12-01'],['wh_sales','SO0001'],['hrm_notifications','n1'],['user_profiles','u1'],['store_items','s1']]){
       await seed(c+'/'+i,{x:1,forUser:'umair'});await assertSucceeds(getDoc(doc(as(UMAIR),c,i)));}});
-  await t('D: employees and payslips are still readable by everyone who could read them before: owners, Mustafa, Arfat, Uzaib, Raees, a worker, QA (and not by a signed-out caller)',async()=>{await dWorld();
+  await t('D: employees and payslips are readable by owners, Mustafa, Arfat and QA (all), a worker (only his own record and slip), and nobody else (17 Dec 2026 narrowing; not a signed-out caller)',async()=>{await dWorld();
     await seed('payslips/PS1',SLIP('PS1'));
-    for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,UZAIB,RAEES,WORKER,QA]){
+    for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,QA]){
       await assertSucceeds(getDoc(doc(as(w),'employees','e1')));await assertSucceeds(getDocs(collection(as(w),'employees')));
       await assertSucceeds(getDoc(doc(as(w),'payslips','PS1')));await assertSucceeds(getDocs(collection(as(w),'payslips')));}
+    await assertSucceeds(getDoc(doc(as(WORKER),'employees','e1')));await assertSucceeds(getDoc(doc(as(WORKER),'payslips','PS1')));
+    await assertFails(getDocs(collection(as(WORKER),'employees')));await assertFails(getDocs(collection(as(WORKER),'payslips')));
+    for(const w of [UZAIB,RAEES]){await assertFails(getDoc(doc(as(w),'employees','e1')));await assertFails(getDoc(doc(as(w),'payslips','PS1')));
+      await assertFails(getDocs(collection(as(w),'employees')));await assertFails(getDocs(collection(as(w),'payslips')));}
     await assertFails(getDoc(doc(as('anon'),'employees','e1')));await assertFails(getDoc(doc(as('anon'),'payslips','PS1')));});
-  await t('D: a sign-in whose token carries NO email claim (a custom-token / passkey sign-in may) still reads employees and payslips: the narrowing is Umair\'s alone (isFulfil() reads the email with get(), because it is used negated)',async()=>{await dWorld();
+  await t('D: a sign-in whose token carries NO email claim and no empId claim (a custom-token / passkey sign-in may) no longer reads employees or payslips (17 Dec 2026: before it did; it can prove no "own"), and still reads no purchase or directory entry',async()=>{await dWorld();
     await seed('payslips/PS1',SLIP('PS1'));const noMail=env.authenticatedContext('someone-else-uid',{}).firestore();
-    await assertSucceeds(getDoc(doc(noMail,'employees','e1')));await assertSucceeds(getDocs(collection(noMail,'employees')));
-    await assertSucceeds(getDoc(doc(noMail,'payslips','PS1')));await assertSucceeds(getDocs(collection(noMail,'payslips')));
+    await assertFails(getDoc(doc(noMail,'employees','e1')));await assertFails(getDocs(collection(noMail,'employees')));
+    await assertFails(getDoc(doc(noMail,'payslips','PS1')));await assertFails(getDocs(collection(noMail,'payslips')));
     await assertFails(getDoc(doc(noMail,'employee_purchases',PA)));await assertFails(getDoc(doc(noMail,'staff_directory','e1')));});
   await t('D: employees writes are unchanged for Umair: he still cannot create, update or delete an employee, nor write a payslip',async()=>{await dWorld();
     await assertFails(setDoc(doc(as(UMAIR),'employees','x1'),EMP()));await assertFails(updateDoc(doc(as(UMAIR),'employees','e1'),{phone:'x'}));await assertFails(deleteDoc(doc(as(UMAIR),'employees','e1')));
@@ -1808,6 +1834,11 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
           // the ONE intended narrowing: Umair's get and list; create / update / delete answers are untouched
           const o=res.old.split(','),n=res.new.split(',');
           if(o[0]!=='ok'||o[1]!=='ok'||n[0]!=='no'||n[1]!=='no'||o.slice(2).join()!==n.slice(2).join())diffsD.push(lab+' (read narrowed for Umair): old['+res.old+'] new['+res.new+']');
+        } else if((l.full==='/employees/{doc}'||l.full==='/payslips/{doc}')&&w!=='anon'&&![AFNAN,AMMAR,MUSTAFA,ARFAT,QA].includes(w)){
+          // 17 Dec 2026: a person who is not an owner, a manager or QA may read only their OWN record / slip: never a list, never a get the old rules refused;
+          // create / update / delete answers are untouched
+          const o=res.old.split(','),n=res.new.split(',');
+          if(n[1]!=='no'||(n[0]==='ok'&&o[0]!=='ok')||o.slice(2).join()!==n.slice(2).join())diffsD.push(lab+' (17 Dec read narrowing): old['+res.old+'] new['+res.new+']');
         } else if(l.full==='/staff_directory/{empId}'&&w===MUSTAFA){
           if(res.old!=='no,no,no,no,no'||res.new!=='ok,ok,no,no,no')diffsD.push(lab+' (Mustafa gains the directory read): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new[ok,ok,no,no,no]');
         } else if(laterExpected(l.full,w)){
@@ -1815,7 +1846,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
           if(res.old!==x.old||res.new!==x.new)diffsD.push(lab+' (a later intended change, see laterExpected): old['+res.old+'] new['+res.new+'] want old['+x.old+'] new['+x.new+']');
         } else if(res.old!==res.new)diffsD.push(lab+': old['+res.old+'] new['+res.new+']');
       }}
-    await t('D: zero unintended differences across '+nD+' (persona × path × operation) cells over '+leafPaths.length+' rule paths: only employee_purchases (new), Umair\'s employees + payslips reads (narrowed), Mustafa\'s staff_directory read (widened) and the LATER intended changes listed in laterExpected (pos, Gate Pass Publish B, new collections) differ',async()=>{
+    await t('D: zero unintended differences across '+nD+' (persona × path × operation) cells over '+leafPaths.length+' rule paths: only employee_purchases (new), Umair\'s employees + payslips reads (narrowed), every non-owner / non-manager / non-QA persona\'s employees + payslips reads (narrowed to own, 17 Dec 2026), Mustafa\'s staff_directory read (widened) and the LATER intended changes listed in laterExpected (pos, Gate Pass Publish B, new collections) differ',async()=>{
       if(!leafPaths.some(l=>l.full==='/employee_purchases/{id}'))throw new Error('the parser did not find employee_purchases');
       if(diffsD.length)throw new Error(diffsD.length+' differ: '+diffsD.slice(0,6).join(' ;; '));});
     await t('D: the Phase C rules had no employee_purchases block (default deny to everyone, owners included) and let Umair read employees and payslips',async()=>{
@@ -1978,8 +2009,9 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await assertFails(deleteDoc(doc(as(MUSTAFA),'employees','e1')));await assertSucceeds(deleteDoc(doc(as(AFNAN),'employees','e1')));});
   for(const w of [UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
     await t('E: '+enm(w)+' still cannot write an employee at all (no new way in)',async()=>{await reset();await seed('employees/e1',PEMP());await assertFails(updateDoc(doc(as(w),'employees','e1'),{cutMasterAlias:'Master B'}));await assertFails(updateDoc(doc(as(w),'employees','e1'),{designation:'x'}));await assertFails(setDoc(doc(as(w),'employees','n9'),PEMP()));});
-  await t('E: employees reads are as before: Umair refused (Phase D), everyone else signed in reads, QA reads',async()=>{await reset();await seed('employees/e1',PEMP());
-    await assertFails(getDoc(doc(as(UMAIR),'employees','e1')));for(const w of [AFNAN,MUSTAFA,ARFAT,UZAIB,RAEES,WORKER,QA])await assertSucceeds(getDoc(doc(as(w),'employees','e1')));});
+  await t('E: employees reads: Umair refused (Phase D), owners / managers / QA read, Uzaib and Raees do not (17 Dec 2026)',async()=>{await reset();await seed('employees/e1',PEMP());
+    await assertFails(getDoc(doc(as(UMAIR),'employees','e1')));for(const w of [AFNAN,MUSTAFA,ARFAT,QA])await assertSucceeds(getDoc(doc(as(w),'employees','e1')));
+    for(const w of [UZAIB,RAEES])await assertFails(getDoc(doc(as(w),'employees','e1')));});   // 17 Dec 2026: the read is narrowed (own record only); tests/rules-emulator-employees.js
 
   /* ── 7d · payslips: the owner-only piece adjustment ── */
   console.log('7d · payslips — pieceAdjustment is an owner\'s; Mustafa saves, recalculates and pays a piece slip with the adjustment left as it is');
@@ -2015,8 +2047,9 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   for(const w of [ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'])
     await t('E: '+enm(w)+' still cannot create or update a payslip, adjustment or not',async()=>{await reset();await seed('payslips/w1',PSLIP('w1'));
       await assertFails(updateDoc(doc(as(w),'payslips','w1'),{pieceAdjustment:ADJ()}));await assertFails(updateDoc(doc(as(w),'payslips','w1'),{note:'x'}));await assertFails(setDoc(doc(as(w),'payslips','w9'),PSLIP('w9')));});
-  await t('E: payslips reads are as before: Umair refused, everyone else signed in and QA read',async()=>{await reset();await seed('payslips/w1',PSLIP('w1',{pieceAdjustment:ADJ()}));
-    await assertFails(getDoc(doc(as(UMAIR),'payslips','w1')));for(const w of [AFNAN,MUSTAFA,ARFAT,UZAIB,RAEES,WORKER,QA])await assertSucceeds(getDoc(doc(as(w),'payslips','w1')));});
+  await t('E: payslips reads: Umair refused, owners / managers / QA read, Uzaib and Raees do not (17 Dec 2026)',async()=>{await reset();await seed('payslips/w1',PSLIP('w1',{pieceAdjustment:ADJ()}));
+    await assertFails(getDoc(doc(as(UMAIR),'payslips','w1')));for(const w of [AFNAN,MUSTAFA,ARFAT,QA])await assertSucceeds(getDoc(doc(as(w),'payslips','w1')));
+    for(const w of [UZAIB,RAEES])await assertFails(getDoc(doc(as(w),'payslips','w1')));});   // 17 Dec 2026: the read is narrowed (own slip only)
 
   /* ── 7e · the mark-paid commit of a piece slip (the shape plan section 6.2 gives E3; E3's own writer is replayed below when it exists) ── */
   console.log('7e · the paid commit: the slip turns paid and one lock per pass is created, in ONE commit (assumed E3 shape, plan 6.2)');
@@ -2283,7 +2316,10 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
           const o=res.old.split(','),n=res.new.split(',');
           const managerWrote=(w===MUSTAFA)||(w===ARFAT&&isEmp);                 // Mustafa writes payslips and employees; Arfat employees only
           const wantOld=managerWrote?'ok,ok':(E_OWN.includes(w)?'ok,ok':'no,no'),wantNew=managerWrote?'no,no':(E_OWN.includes(w)?'ok,ok':'no,no');
-          if(o.slice(0,5).join()!==n.slice(0,5).join())diffsE.push(lab+' (the ordinary cells changed): old['+o.slice(0,5).join()+'] new['+n.slice(0,5).join()+']');
+          // 17 Dec 2026: for anyone who is not an owner, a manager or QA the get / list cells narrow to "own record only" (never a list, never a get the old rules refused)
+          const readNarrowed=w!=='anon'&&![AFNAN,AMMAR,MUSTAFA,ARFAT,QA].includes(w);
+          if(readNarrowed){if(n[1]!=='no'||(n[0]==='ok'&&o[0]!=='ok')||o.slice(2,5).join()!==n.slice(2,5).join())diffsE.push(lab+' (17 Dec read narrowing): old['+o.slice(0,5).join()+'] new['+n.slice(0,5).join()+']');}
+          else if(o.slice(0,5).join()!==n.slice(0,5).join())diffsE.push(lab+' (the ordinary cells changed): old['+o.slice(0,5).join()+'] new['+n.slice(0,5).join()+']');
           if(o.slice(5).join()!==wantOld||n.slice(5).join()!==wantNew)diffsE.push(lab+' (owner-key create/update): old['+o.slice(5).join()+'] new['+n.slice(5).join()+'] want old['+wantOld+'] new['+wantNew+']');
         } else if(laterExpected(l.full,w)){
           const x=laterExpected(l.full,w);

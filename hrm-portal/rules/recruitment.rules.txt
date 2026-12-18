@@ -1,0 +1,197 @@
+    // =====================================================================================================================
+    // PROPOSED, NOT PUBLISHED. HRM portal Phase 5: recruitment (job_openings, job_applicants, interviews, onboarding_tasks).
+    // Do not paste this into firestore.rules without Ammar.
+    //
+    // Paste INSIDE `match /databases/{database}/documents { ... }`, next to the other collection blocks. It uses the helpers that
+    // file already has: signedIn(), isOwner(), isOM(), isQaRead(), userEmail().
+    //
+    // Who: OWNERS (afnan, ammar) and MANAGERS (mustafa, arfat), decided by e-mail like the rest of the file (isOM). A worker, an unapproved
+    // sign-in, an anonymous caller and QA (read only) get nothing or read-only. Candidate personal data (phone, last six CNIC digits, notes)
+    // is therefore never readable by a worker.
+    //   job_openings     read isOM. create, update isOwner (Post a job, Put on hold, Close, Reopen).
+    //   job_applicants   read, create, update isOM. Update touches only stage, stageAt, notes, docs, updatedAt, rev; notes are append only.
+    //   interviews       read, create, update isOM. Update is the feedback only.
+    //   onboarding_tasks read, create, update isOM; the joining checklist template (document id `template`) is owner only.
+    // Delete: nobody, on any of the four (an opening is Closed, a candidate is Rejected, a checklist stays).
+    // Every update must raise `rev` by exactly one, so a stale screen cannot overwrite a newer change: it is refused and the screen says so.
+    // Known gaps, by design: createdAt, updatedAt and doneAt are client clocks (a rule cannot require request.time and keep an offline-safe
+    // write); a rule cannot loop over `items`, so a checklist's step labels and `done` flags are checked for count and size only, not one by
+    // one; the CNIC is limited to six digits here, which is how the screen stores it ("Ending 482913").
+    // =====================================================================================================================
+    function rcEmail() { return userEmail().split('@')[0]; }
+    function rcDate(s) { return s is string && (s.size() == 0 || s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
+    function rcStrs(l, n) { return l is list && l.size() <= n; }
+
+    // ---- job_openings
+    function joKeys() {
+      return ['ref','title','dept','desig','reportsTo','location','employmentType','workplaceType','vacancies','shift','issueDate','closeDate','urgent','description',
+        'responsibilities','education','expMin','expMax','mustSkills','niceSkills','languages','machines','physical','docsNeeded','questions','salaryMin','salaryMax',
+        'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev'];
+    }
+    function joShapeOk(d) {
+      return d.keys().hasOnly(joKeys()) && d.keys().hasAll(joKeys())
+        && d.ref is string && d.ref.size() >= 4 && d.ref.size() <= 12
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 120
+        && d.dept is string && d.dept.size() <= 60
+        && d.desig is string && d.desig.size() <= 120
+        && d.reportsTo is string && d.reportsTo.size() <= 80
+        && d.location in ['Karachi factory','Office','Remote']
+        && d.employmentType in ['Full time','Part time','Contract','Piece rate']
+        && d.workplaceType == 'On site'
+        && d.vacancies is int && d.vacancies >= 1 && d.vacancies <= 999
+        && d.shift is string && d.shift.size() <= 60
+        && rcDate(d.issueDate) && rcDate(d.closeDate)
+        && (d.issueDate.size() == 0 || d.closeDate.size() == 0 || d.closeDate >= d.issueDate)
+        && d.urgent is bool
+        && d.description is string && d.description.size() <= 4000
+        && rcStrs(d.responsibilities, 8) && rcStrs(d.mustSkills, 20) && rcStrs(d.niceSkills, 20) && rcStrs(d.languages, 8) && rcStrs(d.machines, 8)
+        && rcStrs(d.docsNeeded, 8) && rcStrs(d.benefits, 10) && rcStrs(d.sources, 8) && rcStrs(d.rounds, 5)
+        && d.questions is list && d.questions.size() <= 5
+        && d.education in ['No formal education','Primary','Matric','Intermediate','Bachelor','Master']
+        && d.expMin is int && d.expMin >= 0 && d.expMax is int && d.expMax >= d.expMin
+        && d.physical is string && d.physical.size() <= 200
+        && d.salaryMin is int && d.salaryMin >= 0 && d.salaryMax is int && d.salaryMax >= d.salaryMin && d.salaryMax <= 10000000
+        && d.payType in ['Fixed salary','Piece rate']
+        && d.overtime is bool
+        && d.probationMonths in [0,1,2,3,6]
+        && d.reviewer is string && d.reviewer.size() <= 80
+        && d.autoReject is bool
+        && d.status in ['Draft','Open','On hold','Closed']
+        && rcDate(d.posted)
+        && d.createdBy is string && d.createdBy.size() <= 64 && d.createdByName is string && d.createdByName.size() <= 80
+        && d.createdAt is int && d.updatedAt is int && d.rev is int
+        // a published opening is complete: a department and a salary range
+        && (d.status == 'Draft' || (d.dept.size() >= 1 && d.salaryMin >= 1 && d.posted != ''));
+    }
+    function joCreateOk(d) {
+      return joShapeOk(d) && d.rev == 1 && d.status in ['Draft','Open'] && d.createdBy == rcEmail();
+    }
+    // the moves the screen offers: Draft to Open; Open to On hold or Closed; On hold to Open or Closed; Closed to Open
+    function joMoveOk(o, n) {
+      return (o.status == 'Draft' && n.status in ['Draft','Open'])
+        || (o.status == 'Open' && n.status in ['On hold','Closed'])
+        || (o.status == 'On hold' && n.status in ['Open','Closed'])
+        || (o.status == 'Closed' && n.status == 'Open');
+    }
+    function joUpdateOk(o, n) {
+      return joShapeOk(n) && n.rev == o.rev + 1
+        && !n.diff(o).affectedKeys().hasAny(['ref','createdBy','createdByName','createdAt'])
+        && joMoveOk(o, n)
+        // only a draft can be edited; a published opening changes status (and the stamps) and nothing else
+        && (o.status == 'Draft' || n.diff(o).affectedKeys().hasOnly(['status','posted','updatedAt','rev']));
+    }
+    match /job_openings/{id} {
+      allow read: if isQaRead() || isOM();
+      allow create: if isOwner() && joCreateOk(request.resource.data);
+      allow update: if isOwner() && joUpdateOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
+
+    // ---- job_applicants
+    function jaKeys() {
+      return ['ref','fullName','opening','stage','stageAt','source','phone','cnicLast6','expectedSalary','applied','docs','notes','createdBy','createdAt','updatedAt','rev'];
+    }
+    function jaShapeOk(d) {
+      return d.keys().hasOnly(jaKeys()) && d.keys().hasAll(jaKeys())
+        && d.ref is string && d.ref.size() >= 4 && d.ref.size() <= 12
+        && d.fullName is string && d.fullName.size() >= 1 && d.fullName.size() <= 80
+        && d.opening is string && d.opening.size() >= 1 && d.opening.size() <= 64
+        && d.stage in ['Applied','Screening','Interview','Offer','Hired','Rejected']
+        && d.stageAt is int
+        && d.source in ['Walk-in','Referral','Rozee','LinkedIn','Instagram']
+        && d.phone is string && d.phone.size() <= 20
+        && d.cnicLast6 is string && (d.cnicLast6.size() == 0 || d.cnicLast6.matches('^[0-9]{6}$'))
+        && d.expectedSalary is int && d.expectedSalary >= 0 && d.expectedSalary <= 10000000
+        && d.applied is string && d.applied.size() == 10
+        && rcStrs(d.docs, 8)
+        && d.notes is list && d.notes.size() >= 1 && d.notes.size() <= 200
+        && d.createdBy is string && d.createdBy.size() <= 64
+        && d.createdAt is int && d.updatedAt is int && d.rev is int;
+    }
+    function jaCreateOk(d) {
+      return jaShapeOk(d) && d.rev == 1 && d.stage == 'Applied' && d.notes.size() == 1 && d.createdBy == rcEmail()
+        // the opening it is for exists and is open
+        && get(/databases/$(database)/documents/job_openings/$(d.opening)).data.status == 'Open';
+    }
+    function jaUpdateOk(o, n) {
+      return jaShapeOk(n) && n.rev == o.rev + 1
+        && n.diff(o).affectedKeys().hasOnly(['stage','stageAt','notes','docs','updatedAt','rev'])
+        // notes are append only: the old ones stay where they were, at most two new ones (a stage move and a note)
+        && n.notes.size() >= o.notes.size() && n.notes.size() <= o.notes.size() + 2
+        && n.notes[0:o.notes.size()] == o.notes;
+    }
+    match /job_applicants/{id} {
+      allow read: if isQaRead() || isOM();
+      allow create: if isOM() && jaCreateOk(request.resource.data);
+      allow update: if isOM() && jaUpdateOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
+
+    // ---- interviews
+    function ivKeys() {
+      return ['ref','applicant','opening','round','interviewer','mode','date','time','status','rating','recommendation','feedback','createdBy','createdAt','doneAt','rev'];
+    }
+    function ivShapeOk(d) {
+      return d.keys().hasOnly(ivKeys()) && d.keys().hasAll(ivKeys())
+        && d.ref is string && d.ref.size() >= 4 && d.ref.size() <= 12
+        && d.applicant is string && d.applicant.size() >= 1 && d.applicant.size() <= 64
+        && d.opening is string && d.opening.size() <= 64
+        && d.round in ['Round 1','Round 2','Final']
+        && d.interviewer is string && d.interviewer.size() >= 1 && d.interviewer.size() <= 80
+        && d.mode in ['In person','Phone']
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
+        && d.status in ['Scheduled','Done']
+        && d.rating is int && d.rating >= 0 && d.rating <= 5
+        && d.recommendation in ['','Hire','No hire']
+        && d.feedback is string && d.feedback.size() <= 1000
+        && d.createdBy is string && d.createdBy.size() <= 64
+        && d.createdAt is int && d.doneAt is int && d.rev is int
+        && (d.status == 'Scheduled' ? (d.rating == 0 && d.recommendation == '' && d.feedback == '' && d.doneAt == 0)
+                                    : (d.rating >= 1 && d.recommendation in ['Hire','No hire'] && d.doneAt > 0));
+    }
+    function ivCreateOk(d) {
+      return ivShapeOk(d) && d.rev == 1 && d.status == 'Scheduled' && d.createdBy == rcEmail();
+    }
+    // feedback: Scheduled to Done, or Done to Done (updating the feedback); nothing else about the booking changes
+    function ivUpdateOk(o, n) {
+      return ivShapeOk(n) && n.rev == o.rev + 1 && n.status == 'Done'
+        && n.diff(o).affectedKeys().hasOnly(['status','rating','recommendation','feedback','doneAt','rev'])
+        && (o.status == 'Scheduled' || n.doneAt == o.doneAt);
+    }
+    match /interviews/{id} {
+      allow read: if isQaRead() || isOM();
+      allow create: if isOM() && ivCreateOk(request.resource.data);
+      allow update: if isOM() && ivUpdateOk(resource.data, request.resource.data);
+      allow delete: if false;
+    }
+
+    // ---- onboarding_tasks: one checklist per new hire (document id = the employee id), and `template`
+    function obHireOk(id, d) {
+      return d.keys().hasOnly(['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
+        && d.keys().hasAll(['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
+        && d.kind == 'hire' && d.employee == id
+        && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 80
+        && d.designation is string && d.designation.size() <= 80
+        && d.joined is string && (d.joined.size() == 0 || d.joined.size() == 10)
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 40
+        && d.startedBy is string && d.startedBy.size() <= 64
+        && d.startedAt is int && d.updatedAt is int && d.rev is int;
+    }
+    function obTemplateOk(d) {
+      return d.keys().hasOnly(['kind','items','updatedBy','updatedAt','rev'])
+        && d.keys().hasAll(['kind','items','updatedBy','updatedAt','rev'])
+        && d.kind == 'template'
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 40
+        && d.updatedBy is string && d.updatedBy.size() <= 64
+        && d.updatedAt is int && d.rev is int;
+    }
+    match /onboarding_tasks/{id} {
+      allow read: if isQaRead() || isOM();
+      allow create: if (id == 'template' && isOwner() && obTemplateOk(request.resource.data) && request.resource.data.rev == 1)
+        || (id != 'template' && isOM() && obHireOk(id, request.resource.data) && request.resource.data.rev == 1 && request.resource.data.startedBy == rcEmail());
+      allow update: if (id == 'template' && isOwner() && obTemplateOk(request.resource.data) && request.resource.data.rev == resource.data.rev + 1)
+        || (id != 'template' && isOM() && obHireOk(id, request.resource.data) && request.resource.data.rev == resource.data.rev + 1
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['items','updatedAt','rev'])
+            && request.resource.data.items.size() == resource.data.items.size());
+      allow delete: if false;
+    }

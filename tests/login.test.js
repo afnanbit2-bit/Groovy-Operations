@@ -131,6 +131,10 @@ module.exports=async function(){
     const lastGet=rec.gets[rec.gets.length-1].publicKey;
     s.eq('the unlock asks for THIS phone\'s credential only',lastGet.allowCredentials.length,1);
     s.eq('… verified',lastGet.userVerification,'required');
+    s.eq('a record without rpId (old / no server) unlocks with no rpId override',lastGet.rpId,undefined);
+    run(`(function(){var a=_lockAll();a['uid-afnan'].rpId='groovyoperations.netlify.app';_authStore(_LOCK_KEY,JSON.stringify(a))})()`);
+    await run('window.lockUnlock()');
+    s.eq('a record made under a fixed rpId unlocks with that rpId',rec.gets[rec.gets.length-1].publicKey.rpId,'groovyoperations.netlify.app');
     getResult.v={response:{authenticatorData:ad(0x05)}};
     await run('window.lockUnlock()');
     s.eq('a verified fingerprint opens the app, once',run('__unlocked'),1);
@@ -166,7 +170,7 @@ module.exports=async function(){
   // ── the markup a password manager needs ───────────────────────────────
   {
     const html=require('fs').readFileSync(require('path').join(__dirname,'..','index.html'),'utf8');
-    const login=html.slice(html.indexOf('<div id="scr-login">'),html.indexOf('<!-- ══ APP LOCK'));
+    const login=html.slice(html.indexOf('<div id="scr-login"'),html.indexOf('<!-- ══ APP LOCK'));
     s.section('the login is a real form a password manager can save and fill');
     s.ok('a <form> that submits to doLogin',/<form[^>]*id="login-form"[^>]*onsubmit="[^"]*doLogin/.test(login));
     s.ok('username field: autocomplete=username',/id="l-user"[^>]*autocomplete="username"/.test(login));
@@ -345,7 +349,7 @@ module.exports=async function(){
     s.section('coming back from an update reload is one continuous screen');
     s.ok('the <head> script marks the return before anything paints',/sessionStorage\.getItem\('gv-ptr'\)[^\n]*ptr-return/.test(head));
     const css=fs.readFileSync(path.join(__dirname,'..','css','main.css'),'utf8');
-    s.ok('… and the entrance animation is skipped for it',/html\.ptr-return #scr-login \.login-box,html\.ptr-return #scr-login \.login-box>\*\{animation:none!important\}/.test(css));
+    s.ok('… and the entrance animation is skipped for it',/html\.ptr-return #scr-login \.au-screen,html\.ptr-return #scr-login \.au-form>\*\{animation:none!important\}/.test(css));
     s.ok('the fingerprint row is decided from the remembered answer at load, not popped in later',
       /let _lockCapable=_authRead\('groovy-bio-capable'\)==='1';/.test(fs.readFileSync(path.join(__dirname,'..','js','auth.js'),'utf8')));
   }
@@ -513,8 +517,8 @@ module.exports=async function(){
     s.ok('html.gv-login stops the page behind it scrolling',/html\.gv-login,html\.gv-login body\{[^}]*overflow:hidden/.test(css));
     s.ok('the class is set on load and removed when the app starts',
       /classList\.add\('gv-login'\)/.test(auth)&&/async function startApp\(\)\{[^]*?classList\.remove\('gv-login'\)/.test(auth));
-    s.ok('on a phone the card is NOT stretched (a stretched card squashed Sign in to 22px with the keyboard open)',
-      /#scr-login,#scr-lock\{align-items:flex-start\}/.test(css)&&/\.login-box>\*\{flex-shrink:0\}/.test(css));
+    s.ok('on a phone the lock card is NOT stretched (a stretched card squashed Sign in to 22px with the keyboard open)',
+      /#scr-lock\{align-items:flex-start\}/.test(css)&&/\.login-box>\*\{flex-shrink:0\}/.test(css));
   }
 
   return s;

@@ -2481,7 +2481,7 @@ window.generatePOPdf=function(fbKey){
   const W=210,M=14;let y=18;
   // Header
   pdf.setFillColor(26,26,46);pdf.rect(0,0,W,28,'F');
-  pdf.setTextColor(255,255,255);pdf.setFontSize(16);pdf.setFont(undefined,'bold');pdf.text('Groovy Operations',M,12);
+  pdf.setTextColor(255,255,255);pdf.setFontSize(16);pdf.setFont(undefined,'bold');pdf.text('GRVY Operations',M,12);
   pdf.setFontSize(10);pdf.setFont(undefined,'normal');pdf.setTextColor(200,200,200);pdf.text('Production Order',M,20);
   pdf.setFontSize(18);pdf.setFont(undefined,'bold');pdf.setTextColor(233,69,96);pdf.text(po.id,W-M,12,{align:'right'});
   pdf.setFontSize(9);pdf.setFont(undefined,'normal');pdf.setTextColor(200,200,200);pdf.text(`Created: ${po.createdAt||'—'} by ${po.createdBy||'—'}`,W-M,20,{align:'right'});
@@ -2553,7 +2553,7 @@ window.generatePOPdf=function(fbKey){
 
   // Footer
   pdf.setTextColor(107,114,128);pdf.setFontSize(8);pdf.setFont(undefined,'normal');
-  pdf.text(`Groovy Operations · PO ${po.id} · Generated ${new Date().toLocaleDateString('en-GB')}`,W/2,288,{align:'center'});
+  pdf.text(`GRVY Operations · PO ${po.id} · Generated ${new Date().toLocaleDateString('en-GB')}`,W/2,288,{align:'center'});
   pdf.save(`${po.id}.pdf`);showToast('PDF downloaded ✓');
 };
 

@@ -103,8 +103,10 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   for(const w of [RAEES,ZOHAIB,UMAIR,QA])
     await t(w.u+' (not owner / manager) cannot write employees',async()=>{await reset();await seed('employees/o1',EMP('emp-x'));
       await assertFails(updateDoc(doc(as(w),'employees','o1'),{phone:'1'}));await assertFails(setDoc(doc(as(w),'employees','n1'),EMP('emp-n')));await assertFails(deleteDoc(doc(as(w),'employees','o1')));});
-  await t('read is unchanged: workers and managers read, Umair does not',async()=>{await reset();await seed('employees/o1',EMP('emp-x'));
-    for(const w of [ZOHAIB,RAEES,MUSTAFA,QA])await assertSucceeds(getDoc(doc(as(w),'employees','o1')));await assertFails(getDoc(doc(as(UMAIR),'employees','o1')));});
+  // 17 Dec 2026: the read is narrowed (tests/rules-emulator-employees.js covers every case); here only that managers and QA still read any record
+  // (o1 has no username of its own, so a worker no longer reads it) and Umair still does not.
+  await t('read: managers and QA read any record, a worker no longer reads a record that is not his, Umair does not',async()=>{await reset();await seed('employees/o1',EMP('emp-x'));
+    for(const w of [MUSTAFA,ARFAT,QA])await assertSucceeds(getDoc(doc(as(w),'employees','o1')));for(const w of [ZOHAIB,RAEES,UMAIR])await assertFails(getDoc(doc(as(w),'employees','o1')));});
 
   console.log('\n'+pass+' passed, '+fail+' failed');
   await env.cleanup();

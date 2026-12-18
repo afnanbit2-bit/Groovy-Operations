@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>GRVY HRM</title>
+<!-- Bootstrap for the server-side gate (README, "Server-side gate"). The edge function serves THIS page without a
+     cookie and nothing else under /hrm/. It finds the signed-in person's Firebase ID token (same origin, same Auth
+     storage as the main app), trades it for the hrm_gate cookie through the hrm-session function, and sends the
+     person on to where they were going. It holds no data and no secret. Plain script: the portal bundle is not
+     loadable without the cookie. Firebase config and SDK version are the main app's (tests/hrm-portal-wiring). -->
+<style>
+  html{color-scheme:light dark;background:#fff}
+  @media (prefers-color-scheme:dark){html{background:#101010}}
+  body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font:14px/1.5 system-ui,sans-serif;background:#fff;color:#1f1f1f}
+  @media (prefers-color-scheme:dark){body{background:#101010;color:#ececec}}
+  .au-tile{display:block;width:56px;height:56px;border-radius:22%;user-select:none}
+  h1{margin:0;font-size:20px;font-weight:600}
+  p{margin:0;max-width:34ch;text-align:center;opacity:.8}
+  a,button{font:inherit;color:inherit}
+  button{height:32px;padding:0 14px;border-radius:8px;border:1px solid currentColor;background:transparent;cursor:pointer}
+  [hidden]{display:none}
+</style>
+</head>
+<body>
+<!-- The sign-in page's tile (index.html .au-tile). Same-origin path on purpose: /hrm/* is gated and this page has no cookie yet. -->
+<img class="au-tile" src="/assets/auth-tile-192.png" alt="" width="56" height="56" draggable="false">
+<h1 id="t" hidden></h1>
+<p id="m">Checking your access</p>
+<button id="b" type="button" hidden></button>
+<script type="module">
+import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js'
+import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js'
+
+const config = {
+  apiKey: 'AIzaSyAcIrudpSPLbZMmoWMyTM1l8Z7GnxwelFw',
+  authDomain: 'groovy-gatepass.firebaseapp.com',
+  projectId: 'groovy-gatepass',
+  storageBucket: 'groovy-gatepass.appspot.com',
+  messagingSenderId: '986200726255',
+  appId: '1:986200726255:web:3a263cea3e7456d73c591a',
+  databaseURL: 'https://groovy-gatepass-default-rtdb.firebaseio.com',
+}
+const $ = (id) => document.getElementById(id)
+const RELOAD_KEY = 'hrm-enter-at'
+
+// Only ever a path inside the portal: anything else (another origin, protocol-relative, backslashes) becomes /hrm/.
+function safeNext() {
+  const n = new URLSearchParams(location.search).get('next') || ''
+  if (!/^\/hrm(\/[A-Za-z0-9._~%!$&'()*+,;=:@\/-]*)?(\?[A-Za-z0-9._~%!$&'()*+,;=:@\/?-]*)?$/.test(n)) return '/hrm/'
+  if (n.startsWith('/hrm/enter.html') || n.includes('//') || n.includes('..')) return '/hrm/'
+  return n
+}
+function show(title, text, btn) {
+  $('t').textContent = title; $('t').hidden = !title
+  $('m').textContent = text
+  if (btn) { $('b').textContent = btn.label; $('b').onclick = btn.go; $('b').hidden = false } else $('b').hidden = true
+}
+const toApp = { label: 'Back to GRVY Ops', go: () => location.assign('/') }
+
+async function trade(user, force) {
+  const token = await user.getIdToken(force)
+  return fetch('/.netlify/functions/hrm-session', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, credentials: 'same-origin', cache: 'no-store' })
+}
+
+async function enter(user) {
+  try {
+    const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0)
+    if (last && Date.now() - last < 15000) {
+      show('Could not open the portal', 'Your browser did not keep the sign-in cookie. Check that cookies are allowed, then try again.', { label: 'Try again', go: () => { sessionStorage.removeItem(RELOAD_KEY); location.reload() } })
+      return
+    }
+    let res = await trade(user, false)
+    if (res.status === 401) res = await trade(user, true)
+    if (res.status === 200) {
+      sessionStorage.setItem(RELOAD_KEY, String(Date.now()))
+      location.replace(safeNext())
+      return
+    }
+    if (res.status === 403 || res.status === 503) { show('Not available yet', 'The HR portal is not open to your role yet. You will be told when it is.', toApp); return }
+    if (res.status === 429) { show('Please wait', 'Too many tries. Wait a minute and try again.', { label: 'Try again', go: () => location.reload() }); return }
+    show('Could not check your access', 'Something went wrong. Try again in a moment.', { label: 'Try again', go: () => location.reload() })
+  } catch (e) {
+    show('Could not check your access', 'Check your connection and try again.', { label: 'Try again', go: () => location.reload() })
+  }
+}
+
+const app = getApps().length ? getApp() : initializeApp(config)
+onAuthStateChanged(getAuth(app), (user) => {
+  if (!user) { location.replace('/'); return } // not signed in: the main app's sign-in
+  enter(user)
+}, () => show('Could not check your access', 'Try again in a moment.', { label: 'Try again', go: () => location.reload() }))
+</script>
+</body>
+</html>

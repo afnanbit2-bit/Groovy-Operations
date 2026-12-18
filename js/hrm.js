@@ -42,6 +42,23 @@ async function seedHRMPoliciesIfEmpty(){
   }catch(e){console.warn('seedHRMPolicies failed:',e.message);return false;}
 }
 
+// Who reads EVERY employee record and payslip: owners and managers (the QA harness signs in with role 'owner' and reads everything,
+// read-only). Everyone else is allowed only their OWN record and slips by firestore.rules (17 Dec 2026), and rules are not filters,
+// so for them the whole-collection reads below must be narrowed to their own, or the rules refuse the read outright.
+function _hrmReadsAll(){return !!(session&&(session.role==='owner'||session.role==='manager'));}
+// This person's own employee record(s), in the shape of a snapshot ({docs:[...]}): by id when the session carries an empId (a sign-up
+// account), else by where('username','==',session.u), the same link as allEmployees.find(e=>e.username===session.u).
+async function _hrmReadOwnEmployees(){
+  if(session&&session.empId){
+    try{const sn=await getDoc(doc(db,'employees',String(session.empId)));if(sn.exists())return{docs:[sn]};}catch(e){}
+  }
+  return getDocs(query(collection(db,'employees'),where('username','==',String((session&&session.u)||''))));
+}
+// This person's own payslips: where('employeeId','==',their employee id), which the rules can prove. No id yet -> null (nothing to ask).
+function _hrmOwnSlipsQuery(){
+  const me=(session&&session.employee)||allEmployees.find(e=>e&&((session&&session.empId&&e._id===String(session.empId))||e.username===(session&&session.u)))||null;
+  return me&&me._id?query(collection(db,'payslips'),where('employeeId','==',me._id)):null;
+}
 let hrmEmployeesLoadError=null;   // F4 (Phase D review): why the employees read failed on the last loadHRMData (null = it worked)
 async function loadHRMData(){
   try{
@@ -51,7 +68,7 @@ async function loadHRMData(){
     // A refused read leaves allEmployees as it was and hrmDataLoaded FALSE (never "loaded, and empty"): the failure is recorded, not hidden.
     let empErr=null;
     const[empSnap,polSnap,incSnap]=await Promise.all([
-      getDocs(collection(db,'employees')).catch(e=>{empErr=e||new Error('read failed');return null;}),
+      (_hrmReadsAll()?getDocs(collection(db,'employees')):_hrmReadOwnEmployees()).catch(e=>{empErr=e||new Error('read failed');return null;}),
       getDoc(doc(db,'hrm_policies','main')),
       getDocs(collection(db,'increment_logs')).catch(()=>({docs:[]}))
     ]);
@@ -60,14 +77,16 @@ async function loadHRMData(){
     else if(empErr)console.warn('loadHRMData: employees not read ('+hrmEmployeesLoadError+') - the rest of the HRM data still loads');
     hrmPolicies=polSnap.exists()?polSnap.data():{...HRM_DEFAULT_POLICIES};
     allIncrementLogs=incSnap.docs.map(d=>({...d.data(),_id:d.id}));
-    hrmDataLoaded=!!empSnap;
+    // A WORKER whose own-record read was refused or failed (e.g. a fingerprint sign-in token with no email claim) is still marked loaded: renderMyWork
+    // re-runs loadHRMData whenever a worker's hrmDataLoaded is false, so leaving it false would loop forever. Nothing a worker sees needs more than his own record.
+    hrmDataLoaded=!!empSnap||(!!empErr&&!_hrmReadsAll()&&!!session&&session.role==='worker');
     // Background-load payroll data (used by worker payslip cue + owner Pending Payroll KPI)
     if(typeof loadPayrollData==='function'&&!payrollDataLoaded){loadPayrollData().then(()=>{ if(currentPage==='dashboard'||currentPage==='my-work'||currentPage==='me'){const m=document.getElementById('main-content');if(m&&typeof renderPage==='function')renderPage(currentPage);} });}
     // Background-load Session 4 data (HRM notifications, advances, loans, policy log)
     if(typeof loadHRMSession4Data==='function'&&!hrmS4DataLoaded){loadHRMSession4Data().then(()=>{ if(currentPage==='dashboard'||currentPage==='my-work'||currentPage==='me'){const m=document.getElementById('main-content');if(m&&typeof renderPage==='function')renderPage(currentPage);} });}
     // Attach paygrade/employee record onto session if not yet attached
     if(session&&!session.employee){
-      const me=allEmployees.find(x=>x.username===session.u);
+      const me=allEmployees.find(x=>x.username===session.u)||(session.empId?allEmployees.find(x=>x._id===String(session.empId)):null);
       if(me){session.employee=me;session.paygrade=me.paygrade;session.k40UserId=me.k40UserId||'';}
     }
   }catch(e){console.warn('loadHRMData failed:',e.message);}
@@ -132,7 +151,7 @@ async function getMyMonthSummary(k40UserId){
       } else if(!isSunday&&!isHoliday){
         // Absent only counts on working days (Mon–Sat); Sundays and public holidays are off
         const lv=leaveByDay&&leaveByDay[date];
-        if(lv){if(!lv.paid)absent++;else if(lv.half)absent+=0.5;}    // approved leave: paid is not an absence (half = 0.5), unpaid stays one
+        if(lv){if(!lv.paid)absent+=lv.half?0.5:1;else if(lv.half)absent+=0.5;}    // approved leave: paid is not an absence (half = 0.5); unpaid costs the day (a half day costs half, 18 Dec 2026)
         else absent++;
       }
     }
@@ -1114,9 +1133,9 @@ window.hrmSubmitIncrement=async function(empId,suggestedPct){
 // Resolve an employee's effective late cutoff on a day = (shift start) + late grace. The shift comes from resolveShift in
 // js/hrm-shifts.js (the one place that decides it). Returns "HH:MM" or null when the global lateCutoffActive toggle is OFF.
 // `dateStr` is the day of the punch ('YYYY-MM-DD'); it only matters once Shift Templates are switched on (shiftTemplatesFrom).
-function _attLateCutoffFor(emp,dateStr){
+function _attLateCutoffFor(emp,dateStr,requests){
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
-  if(typeof hshiftLateCutoff==='function')return hshiftLateCutoff(emp,dateStr,policies);
+  if(typeof hshiftLateCutoff==='function')return hshiftLateCutoff(emp,dateStr,policies,requests);
   // Only used when js/hrm-shifts.js did not load: exactly what the app did before shift templates existed.
   if(policies.lateCutoffActive===false)return null;
   const start=String((emp&&emp.shiftStart)||policies.defaultShiftStart||HRM_DEFAULT_POLICIES.defaultShiftStart).trim();
@@ -1129,9 +1148,9 @@ function _attLateCutoffFor(emp,dateStr){
   const mm=String(total%60).padStart(2,'0');
   return`${hh}:${mm}`;
 }
-function _isLatePunch(p,emp,dateStr){
+function _isLatePunch(p,emp,dateStr,requests){
   if(!p||!p.time)return false;
-  const cut=_attLateCutoffFor(emp,dateStr);
+  const cut=_attLateCutoffFor(emp,dateStr,requests);
   return!!(cut&&p.time>cut);
 }
 function _attDateLabel(iso){
@@ -1817,7 +1836,7 @@ async function _renderAttendanceMonthly(){
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.late}</td>
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.lateAbsentEquiv}</td>
           ${showEm?`<td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.early||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.missingOut||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.emq.earlyEq+r.emq.missingOutEq}</td>`:''}
-          <td style="padding:10px;text-align:center;color:var(--accent-urgent)">${r.s.absent}${Array.isArray(r.s.leaveDays)&&r.s.leaveDays.length&&typeof hleaveChipHTML==='function'?hleaveChipHTML(r.s.leaveDays.map(x=>x.d+' '+x.t+(x.paid?'':' (unpaid)')+(x.worked?' (worked)':'')).join(', '),'leave '+r.s.leaveDays.length):''}</td>
+          <td style="padding:10px;text-align:center;color:var(--accent-urgent)">${r.s.absent}${Array.isArray(r.s.leaveDays)&&r.s.leaveDays.length&&typeof hleaveChipHTML==='function'?hleaveChipHTML(r.s.leaveDays.map(x=>x.d+' '+x.t+(x.half?' (half day)':'')+(x.paid?'':' (unpaid)')+(x.worked?' (worked)':'')).join(', '),'leave '+r.s.leaveDays.length):''}</td>
           <td style="padding:10px;text-align:center">${_hrmFmtPKR(r.deduction)}</td>
           <td style="padding:10px;text-align:center;font-weight:700">${_hrmFmtPKR(r.netEst)}</td>
         </tr>`;
@@ -1886,6 +1905,19 @@ async function _computeAttendanceRange(startDay,endDay,opts){
     }else leaveMap=lr.map;
   }
   const hasLeave=Object.keys(leaveMap).length>0;
+  // Shift requests: an APPROVED request changes a person's shift for the days it covers, so late, early leave, missing punch-out and overtime in this range use it
+  // (only while templates are in force). Read once for the range and PASSED to every shift call below, never taken from a session copy. A read that failed FAILS
+  // CLOSED like the corrections above: no override is applied, every day is recorded as unread (failedDays) and shiftRequestsUnread says why. A server refusal
+  // (the rules are not published yet, so no request can exist) is not a failure: nothing is read and nothing changes.
+  let srq=[],shiftRequestsUnread=false;
+  if(tallyOn&&typeof hshiftLoadShiftRequests==='function'){
+    const sr=await hshiftLoadShiftRequests(startDay,lastDay);
+    if(sr.unread){
+      shiftRequestsUnread=true;
+      days.forEach(d=>{if(failedDays.indexOf(d)<0)failedDays.push(d);});
+      failedDays.sort();
+    }else srq=sr.rows;
+  }
   if(tallyOn){
     const ex=await hshiftLoadExcuses(startDay,lastDay);
     excuseMap=ex.map;excusesUnread=ex.unread;
@@ -1961,19 +1993,19 @@ async function _computeAttendanceRange(startDay,endDay,opts){
         // on approved leave the day is not judged either (a half-day leave person arriving at noon is not late); it is listed as worked on leave
         const judge=!(fl&&fl.noJudge)&&!lv;
         if(lv&&!(fl&&fl.unpaid))(byEmp[e._id].leaveDays=byEmp[e._id].leaveDays||[]).push({d:date,t:lv.type,paid:lv.paid,half:lv.half,worked:true});
-        if(judge&&u&&u.firstIn&&_isLatePunch(u.firstIn,e,date))byEmp[e._id].late++;
+        if(judge&&u&&u.firstIn&&_isLatePunch(u.firstIn,e,date,srq))byEmp[e._id].late++;
         // a day still going on (today) cannot be a missing punch-out or an early leave
-        if(tallyOn&&judge)hshiftTallyDay(byEmp[e._id],hshiftDayFacts(e,date,u?u.punches:[],spol,hshiftExcusedOf(excuseMap,e._id,date),date<noPunchBefore),date,spol);
-        if(otOn&&judge)hshiftOtTallyDay(byEmp[e._id],hshiftComputeOt(e,date,u?u.punches:[],spol,date<noPunchBefore),date);
+        if(tallyOn&&judge)hshiftTallyDay(byEmp[e._id],hshiftDayFacts(e,date,u?u.punches:[],spol,hshiftExcusedOf(excuseMap,e._id,date),date<noPunchBefore,srq),date,spol);
+        if(otOn&&judge)hshiftOtTallyDay(byEmp[e._id],hshiftComputeOt(e,date,u?u.punches:[],spol,date<noPunchBefore,srq),date);
       } else if(!isSunday&&!isHoliday){
         // Absent only on working days (Mon–Sat). Sundays and public holidays are off and not counted.
         if(lv){
-          // Leave management: approved leave on a day with no punch. PAID leave is not an absence (a half day leaves 0.5 absent); UNPAID leave stays an absence,
+          // Leave management: approved leave on a day with no punch. PAID leave is not an absence (a half day leaves 0.5 absent); UNPAID leave stays an absence (a half day is half an absence, 18 Dec 2026),
           // so the existing absence path deducts it once, at the same daily rate as any absent day.
           const b=byEmp[e._id];
           (b.leaveDays=b.leaveDays||[]).push({d:date,t:lv.type,paid:lv.paid,half:lv.half});
           if(lv.paid){b.leavePaid=(b.leavePaid||0)+(lv.half?0.5:1);if(lv.half)b.absent+=0.5;}
-          else{b.leaveUnpaid=(b.leaveUnpaid||0)+(lv.half?0.5:1);b.absent++;}
+          else{b.leaveUnpaid=(b.leaveUnpaid||0)+(lv.half?0.5:1);b.absent+=lv.half?0.5:1;}
         }else byEmp[e._id].absent++;
       }
     });
@@ -1983,6 +2015,7 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   const res={byEmp,startDay,endDay:lastDay,days,noPunchDays,failedDays,trackedCount,excusesUnread};
   if(leaveUnread)res.leaveUnread=true;                   // only present when true (and only while leave is switched on)
   if(correctionsUnread)res.correctionsUnread=true;      // only present when true: with no corrections the result is exactly what it always was
+  if(shiftRequestsUnread)res.shiftRequestsUnread=true;  // only present when true (and only while templates are in force)
   return res;
 }
 
@@ -2007,6 +2040,7 @@ async function _computeMonthlyAttendance(monthKey){
   Object.defineProperty(result,'excusesUnread',{value:!!r.excusesUnread,enumerable:false,writable:true});
   Object.defineProperty(result,'correctionsUnread',{value:!!r.correctionsUnread,enumerable:false,writable:true});
   Object.defineProperty(result,'leaveUnread',{value:!!r.leaveUnread,enumerable:false,writable:true});
+  Object.defineProperty(result,'shiftRequestsUnread',{value:!!r.shiftRequestsUnread,enumerable:false,writable:true});
   // a past month is cached for the session — but never one with a day that could not be read (it would keep the outage)
   if(!isCurrent&&!r.failedDays.length&&!r.excusesUnread)monthlyAttendanceCache[monthKey]=result;
   return result;
@@ -2099,9 +2133,12 @@ let payslipsLoadError=null,payslipsFromCache=false;
 async function loadPayrollData(){
   try{
     let _slipsErr=null;
+    // Owners and managers read every payslip; anyone else only their own (rules), so their read is narrowed to their employee id.
+    const _slipsQ=_hrmReadsAll()?collection(db,'payslips'):_hrmOwnSlipsQuery();
+    if(!_slipsQ)return;   // not an owner/manager and their own record is not loaded yet: nothing to ask, and payrollDataLoaded stays false so the next load asks again
     const[runsSnap,slipsSnap]=await Promise.all([
       getDocs(query(collection(db,'payroll_runs'),orderBy('month','desc'))).catch(()=>({docs:[]})),
-      getDocs(collection(db,'payslips')).catch(e=>{_slipsErr=(e&&e.message)||String(e||'read failed');return{docs:[]};})
+      getDocs(_slipsQ).catch(e=>{_slipsErr=(e&&e.message)||String(e||'read failed');return{docs:[]};})
     ]);
     allPayrollRuns=runsSnap.docs.map(d=>({...d.data(),_id:d.id}));
     allPayslips=slipsSnap.docs.map(d=>({...d.data(),_id:d.id}));
@@ -3850,7 +3887,7 @@ window.exportPayrollExcel=function(){
   // a monthly sheet is exactly what it always was; another cycle says so in its title and in a line under it, because there
   // "Basic" is the pay for that period and "Days"/"Daily Rate" are the monthly working days and the monthly day rate
   const data=[
-    [`Groovy Operations — Salary Sheet ${monthLabel}${nonMonthly?` (${HRM_PAY_CYCLES[per.cycle].label})`:''}`],
+    [`GRVY Operations — Salary Sheet ${monthLabel}${nonMonthly?` (${HRM_PAY_CYCLES[per.cycle].label})`:''}`],
     nonMonthly?[`${HRM_PAY_CYCLES[per.cycle].label} cycle, ${monthLabel}. "Basic" is this period's pay (${_payBasicNote(per.cycle)}); "Days" and "Daily Rate" are per month (a day costs the monthly basic over the working days).`]:[],
     header
   ];
@@ -3898,7 +3935,7 @@ window.exportPayrollPDF=function(){
   const pdf=new jsPDF({unit:'mm',format:'a4',orientation:'landscape'});
   const monthLabel=per.label;
   pdf.setFont('helvetica','bold');pdf.setFontSize(14);
-  pdf.text('Groovy Operations — Salary Sheet',14,14);
+  pdf.text('GRVY Operations — Salary Sheet',14,14);
   pdf.setFont('helvetica','normal');pdf.setFontSize(10);
   pdf.text(nonMonthly?`${monthLabel} (${HRM_PAY_CYCLES[per.cycle].label})`:monthLabel,14,20);
   pdf.text(`Prepared by: ${session.name}`,14,25);
@@ -5106,14 +5143,14 @@ const POLICY_DEFS=[
   {key:'otThresholdMinutes',label:'Overtime Threshold (minutes)',desc:'The last punch-out must be MORE than this long after the shift ends before any overtime counts (30 means 7:30 pm is nothing and 7:31 pm is overtime for a 7:00 pm shift)',type:'number',min:0,max:240,def:30},
   {key:'otCountFrom',label:'Count Overtime From',desc:'shiftEnd counts the minutes from the shift end once the threshold is passed. afterThreshold counts only the time after the threshold. Not decided yet: shiftEnd until it is',type:'select',options:['shiftEnd','afterThreshold'],optionLabels:{shiftEnd:'From the shift end',afterThreshold:'Only after the threshold'},def:'shiftEnd'},
   {key:'otRoundMinutes',label:'Round Overtime Down To (minutes)',desc:'Counted overtime is rounded DOWN to blocks of this many minutes (15 means 14 minutes counts as 0 and 31 as 30)',type:'number',min:1,max:60,def:15},
-  {key:'otDailyCapMinutes',label:'Daily Overtime Cap (minutes)',desc:'No overtime is paid without approval, whatever the amount: Afnan, Ammar or Mustafa must approve it. This cap no longer pays anything by itself',type:'number',min:0,max:720,def:180},
+  {key:'otDailyCapMinutes',label:'Daily Overtime Cap (minutes)',desc:'No overtime is paid without approval, whatever the amount: Afnan, Ammar or Mustafa must approve it. A day never counts or pays more than this cap (enforced from 18 Dec 2026; 0 = no overtime counts)',type:'number',min:0,max:720,def:180},
   {key:'otMultiplier',label:'Overtime Rate Multiplier',desc:'1 pays overtime at the person\'s own hourly rate. 1.5 or 2 pays more. Please confirm the overtime rate rules that apply to Groovy before switching overtime on, then set this',type:'number',decimal:true,step:0.05,min:0.5,max:5,def:1},
   {key:'otMinGrade',label:'No Overtime From Grade',desc:'People at this grade or higher do not earn overtime. People with no grade set cannot earn it either until a grade is set (they are listed below)',type:'select',options:['P1','P2','P3','P4','P5'],def:'P3'},
   {key:'lunchMinutes',label:'Lunch Minutes (overtime rate)',desc:'Taken off the shift length to get paid hours for the hourly rate when the person has no department shift. People in a department use that department\'s lunch minutes',type:'number',min:0,max:240,def:60},
   {key:'managerialExemptFromDeductions',label:'Higher Grades Exempt From Attendance Deductions',desc:'When ON, people at or above the grade above are not charged for lates, early leaves or missing punch-outs (absences still count). Not decided yet: OFF until it is. Used once Shift Templates are on',type:'toggle',def:false},
   // Leave management (Dec 2026, js/hrm-leave.js). Everything is OFF until leaveActive is ON. The yearly days are NOT legal numbers: 0 = not set, and the owners
   // must confirm each with the accountant before leave is switched on. A paid type whose days are 0 cannot be requested or approved.
-  {key:'leaveActive',label:'Leave Active',desc:'When OFF, nothing changes: no leave can be entered and attendance and payroll are exactly as before. When ON (from the date below), approved leave is not an absence: paid leave costs no deduction, unpaid leave is deducted like any absence',type:'toggle',def:false},
+  {key:'leaveActive',label:'Leave Active',desc:'When OFF, nothing changes: no leave can be entered and attendance and payroll are exactly as before. When ON (from the date below), approved leave is not an absence: paid leave costs no deduction, unpaid leave is deducted like any absence (half a day for an unpaid half day)',type:'toggle',def:false},
   {key:'leaveFrom',label:'Leave Starts On',desc:'Leave counts only for days on or after this date. Leave blank to count from the start once switched on',type:'date',blank:true,def:''},
   {key:'leaveDaysAnnual',label:'Annual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per calendar year. 0 = not set (annual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
   {key:'leaveDaysCasual',label:'Casual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per calendar year. 0 = not set (casual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
