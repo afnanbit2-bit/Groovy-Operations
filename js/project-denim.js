@@ -32,7 +32,6 @@ const PD_TITLES=[
   'Relaxed Wide Leg | Garda','Relaxed Wide Leg | Ash Fade','Super Baggy | Nightfall','Super Baggy | Stone Blue','Super Baggy | Black Gold'
 ];
 const PD_SKU_FROM=16,PD_SKU_TO=33; // the term sheet's GD016-GD033
-const PD_STAGES=[]; // nothing is planned after Stage 5 (the statement)
 
 function _pdSessionU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
 function pdCanSee(u){return _PD_USERS.indexOf(u===undefined?_pdSessionU():(typeof u==='string'?u:''))>-1;}
@@ -1576,7 +1575,7 @@ function _pdBuild(){
   const root=_pdEl('div','pd-wrap');
   const head=_pdEl('div','pd-head');
   const ht=_pdEl('div','pd-head-t');
-  ht.appendChild(_pdEl('h1','pd-h1','Project Denim'));
+  const h1=_pdEl('h1','pd-h1','Project Denim');ht.appendChild(h1);
   ht.appendChild(_pdEl('div','pd-sub','Supplier: '+PD_SUPPLIER));
   const st=_pdEl('div','pd-sub');
   if(_pd.snap.state==='ok')st.textContent='Stock as of '+(_pd.snap.day||'')+' ('+pdAgeWords(_pd.snap.ms)+')';
@@ -1594,11 +1593,9 @@ function _pdBuild(){
   else if(_pd.snap.state==='none')root.appendChild(_pdAlert('No stock snapshot',_pd.snap.err+' Stock is shown as unavailable.',pdLoadSnapshot));
   if(_pd.reg.state==='error'){root.appendChild(_pdAlert('The Project Denim registry could not be read',_pd.reg.err,pdLoadRegistry));}
   const loading=_pd.reg.state==='loading'||_pd.reg.state==='idle';
-  if(loading){const s=_pdEl('div','pd-skels');for(let i=0;i<3;i++)s.appendChild(_pdEl('div','gv-skel pd-skel'));root.appendChild(s);}
+  if(loading)root.appendChild(pdv2Skel(3));
   const active=_pd.reg.rows.filter(r=>r.active!==false);
-  const tabs=_pdEl('div','pd-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Project Denim view');
-  [['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']].forEach(t=>{const b=_pdEl('button','pd-tab'+(_pdView===t[0]?' on':''),t[1]);b.setAttribute('type','button');b.setAttribute('aria-pressed',_pdView===t[0]?'true':'false');b.addEventListener('click',()=>pdSetView(t[0]));tabs.appendChild(b);});
-  root.appendChild(tabs);
+  root.appendChild(pdv2Nav({items:[['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']],active:_pdView,onPick:pdSetView,label:'Project Denim view',title:'Project Denim',watch:h1}));
   if(_pdView==='parcels')root.appendChild(_pdParcelsSection());
   if(_pdView==='payments')root.appendChild(_pdPaymentsSection());
   if(_pdView==='statement')root.appendChild(_pdStatementSection());
@@ -1623,12 +1620,6 @@ function _pdBuild(){
     root.appendChild(grid);
   }
   if(_pd.importOpen)root.appendChild(_pdImportPanel());
-  if(PD_STAGES.length){
-    const strip=_pdEl('div','pd-stages');
-    strip.appendChild(_pdEl('span','pd-stages-l','Coming next:'));
-    PD_STAGES.forEach(s=>strip.appendChild(_pdEl('span','pd-stage',s)));
-    root.appendChild(strip);
-  }
   return root;
 }
 /* ── Stage 5 (Dec 2026): the Babar revenue-share STATEMENT. Derived and read-only: it computes from the parcels Stages 2-4 already loaded and NEVER pays, posts or writes
