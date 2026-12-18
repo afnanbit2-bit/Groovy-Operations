@@ -19,7 +19,7 @@ const {suite}=harness;
 const J=v=>JSON.stringify(v);
 const ROOT=path.join(__dirname,'..');
 const SRC=fs.readFileSync(path.join(ROOT,'js/shopify.js'),'utf8');
-const RULES=fs.readFileSync(path.join(ROOT,'firestore.rules'),'utf8').replace(/\r/g,'');
+const RULES=require('./rules-expand')(fs.readFileSync(path.join(ROOT,'firestore.rules'),'utf8')).replace(/\r/g,'');
 function load(src){
   const store={};
   const a=harness.loadApp({files:[],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},
@@ -200,7 +200,7 @@ module.exports=async function(){
   await brk('no audit verb on a type',"field==='type'?'Article type set':'Article season set'","'Article changed'",K('audit: logActivity'));
   await brk('row name not escaped','<strong>${_siEsc(a.name)}</strong><div class="si-ax-note" style="margin:0">${_siEsc(a.code)}${hint}','<strong>${a.name}</strong><div class="si-ax-note" style="margin:0">${_siEsc(a.code)}${hint}',K('escaping: a hostile'));
   await brk('tab missing',"  {id:'typeseason',parent:'articles',label:'Type &amp; season',render:()=>_siTsSectionHtml()},\n","",K('Type & season is a sub-view'));
-  await brk('rules: type enum widened',"rqd().type in ['top','bottom','other']","rqd().type is string",K('vocab: the types'),true);
+  await brk('rules: type enum widened',"request.resource.data.type in ['top','bottom','other']","request.resource.data.type is string",K('vocab: the types'),true);
   await brk('rules: delete allowed','allow delete: if false;\n    }\n    // ── Pattern Hub','allow delete: if signedIn();\n    }\n    // ── Pattern Hub',K('rules: the block is unchanged'),true);
   s.ok('breaks run: '+broken,broken>=30);
   return s;

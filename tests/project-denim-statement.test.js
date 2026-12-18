@@ -202,7 +202,7 @@ async function checks(src,rules){
     o['source: the polybag is charged once per order (a split over the order\'s Babar units), not per line']=/pdStmtSplit\(_pdPaise\(set\.polybag\),units\)/.test(code);
     o['source: the courier receipt decides sold (CPR number AND settled), never delivery or an amount']=/if\(!\(y\.settle\|\|\(y\.c1&&y\.c2\)\)\)return\{sold:false,kind:'notsettled'\}/.test(code)&&!/deliveryDay/.test(code.slice(code.indexOf('function pdStmtSold'),code.indexOf('function pdStmtMonths')));}
   // rules text
-  {const R=rules||read('firestore.rules').replace(/\r/g,'');
+  {const R=rules||require('./rules-expand')(read('firestore.rules')).replace(/\r/g,'');
     const i=R.indexOf('match /project_denim_settings/{sid}'),blk=i>-1?R.slice(i,R.indexOf('// END project_denim_settings',i)):'';
     const list=(/hasOnly\(\[([^\]]*)\]\)/.exec(blk)||['',''])[1].split(',').map(x=>x.replace(/['\s]/g,'')).filter(Boolean);
     const E=await env({src});
@@ -268,11 +268,11 @@ module.exports=async function(){
     s.ok('revert "'+label+'" fails "'+expect+'"',failed.indexOf(expect)>-1,'failed: '+failed.slice(0,3).join(' | '));
   }
   // rules reverts: each weakened rule must fail a named check
-  {const R=read('firestore.rules').replace(/\r/g,'');
+  {const R=require('./rules-expand')(read('firestore.rules')).replace(/\r/g,'');
     const RR=[
       ['rules: delete allowed',"allow delete: if false;\n    }\n    // END project_denim_settings","allow delete: if isProjectDenim();\n    }\n    // END project_denim_settings",'rules: the settings block exists, any signed-in user reads, only isProjectDenim() writes the doc id main, no delete, updatedBy bound to the caller'],
-      ['rules: a bound widened',"pdsNum(rqd().babarPct, 0, 100)","pdsNum(rqd().babarPct, 0, 1000)",'rules: every number bound equals PD_STMT_BOUNDS'],
-      ['rules: a field dropped from hasOnly',"'babarPct','updatedAt','updatedBy'])\n        && rqd().keys().hasAll","'updatedAt','updatedBy'])\n        && rqd().keys().hasAll",'rules: the field allow-list equals PD_STMT_FIELDS (hasOnly and hasAll)']
+      ['rules: a bound widened',"pdsNum(request.resource.data.babarPct, 0, 100)","pdsNum(request.resource.data.babarPct, 0, 1000)",'rules: every number bound equals PD_STMT_BOUNDS'],
+      ['rules: a field dropped from hasOnly',"'babarPct','updatedAt','updatedBy'])\n        && request.resource.data.keys().hasAll","'updatedAt','updatedBy'])\n        && request.resource.data.keys().hasAll",'rules: the field allow-list equals PD_STMT_FIELDS (hasOnly and hasAll)']
     ];
     for(const [label,from,to,expect] of RR){
       if(R.indexOf(from)<0){s.ok('revert target exists: '+label,false);continue;}

@@ -56,6 +56,13 @@ service cloud.firestore {
     function rtk() { return request.auth.token; }
     // strB: a string whose size is within [lo, hi]. nearMs: a number within n ms of the server clock.
     function strB(v, lo, hi) { return v is string && v.size() >= lo && v.size() <= hi; }
+    function kOnly(m, l) { return m.keys().hasOnly(l); }
+    function kAll(m, l) { return m.keys().hasAll(l); }
+    function phStampsOk() { return phBy(rqg('createdBy', '')) && phBy(rqg('updatedBy', '')) && rqg('createdAt', null) is number && rqg('updatedAt', null) is number; }
+    function phUpdStampOk() { return phBy(rqg('updatedBy', '')) && rqg('updatedAt', null) is number; }
+    function dk(a, b) { return a.diff(b).affectedKeys(); }
+    function rqg(k, dflt) { return rqd().get(k, dflt); }
+    function rsg(k, dflt) { return rsd().get(k, dflt); }
     function nearMs(v, n) { return math.abs(v - request.time.toMillis()) <= n; }
     function userEmail() { return rtk().email; }
     function isOwner() {
@@ -143,7 +150,7 @@ service cloud.firestore {
       return isBoardOwner()
         || ( wasLocked
              && ( request.auth.uid == r.get('lockedBy', '')
-                  || !d.diff(r).affectedKeys().hasAny(['date','dueAt','locked','lockedBy']) ) )
+                  || !dk(d, r).hasAny(['date','dueAt','locked','lockedBy']) ) )
         || ( !wasLocked
              && ( d.get('locked', false) != true
                   || d.get('lockedBy', null) == request.auth.uid ) );
@@ -206,9 +213,9 @@ service cloud.firestore {
     // QC Department Phase 0: the QC stamps a flow:2 PO gets AFTER it is live (receiving started, reconciliation closed, reopened).
     // Nobody may write them before the PO is live. Once live they are written through the existing QC path (pofGeneralOk).
     function pofQcStamps() { return ['qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; }
-    function pofAff() { return rqd().diff(rsd()).affectedKeys(); }
+    function pofAff() { return dk(rqd(), rsd()); }
     function pofIsLive(d) { return d.get('cutEntry', {}).get('committedAt', null) != null || d.get('cutAt', null) != null; }
-    function pofFlowSame() { return rqd().get('flow', null) == rsd().get('flow', null); }
+    function pofFlowSame() { return rqg('flow', null) == rsg('flow', null); }
     function pofDraftOk(d, id) {
       return d.get('flow', null) == 2
         && d.get('poStatus', '') == 'reserved'
@@ -219,41 +226,41 @@ service cloud.firestore {
     }
     // Kashif saving what he typed: only the entry keys, and (the first save of a draft) the move to in progress.
     function pofEntryOk() {
-      return rsd().get('flow', null) == 2
+      return rsg('flow', null) == 2
         && !pofIsLive(rsd()) && !pofIsLive(rqd())
         && pofAff().hasOnly(['cutEntry','entryStartedAt','entryStartedBy','poStatus','currentStage','releasedAt'])
-        && rqd().get('cutEntry', null) is map
-        && rqd().cutEntry.get('rev', null) == rsd().get('cutEntry', {}).get('rev', 0) + 1
+        && rqg('cutEntry', null) is map
+        && rqd().cutEntry.get('rev', null) == rsg('cutEntry', {}).get('rev', 0) + 1
         && rqd().cutEntry.get('updatedBy', '') == 'uzaib'
         && !rqd().cutEntry.keys().hasAny(['committedAt','committedBy','passId','committedRev'])
         && (!pofAff().hasAny(['entryStartedAt','entryStartedBy'])
-            || (rsd().get('entryStartedAt', null) == null
-                && rqd().get('entryStartedAt', null) is number
-                && rqd().get('entryStartedBy', '') == 'uzaib'))
+            || (rsg('entryStartedAt', null) == null
+                && rqg('entryStartedAt', null) is number
+                && rqg('entryStartedBy', '') == 'uzaib'))
         && (!pofAff().hasAny(['poStatus','currentStage'])
-            || (rsd().get('poStatus', '') == 'reserved' && rsd().get('currentStage', null) == null
-                && rqd().get('poStatus', '') == 'in_production'
-                && rqd().get('currentStage', '') == 'cutting'));
+            || (rsg('poStatus', '') == 'reserved' && rsg('currentStage', null) == null
+                && rqg('poStatus', '') == 'in_production'
+                && rqg('currentStage', '') == 'cutting'));
     }
     // Kashif making the PO live: from in progress, in the one commit that also mints the gate pass.
     function pofLiveOk() {
-      return rsd().get('flow', null) == 2
+      return rsg('flow', null) == 2
         && !pofIsLive(rsd())
-        && rsd().get('poStatus', '') == 'in_production'
-        && rsd().get('currentStage', '') == 'cutting'
-        && rsd().get('entryStartedAt', null) != null
-        && rqd().get('cutEntry', {}).get('committedAt', null) is number
-        && rqd().get('cutEntry', {}).get('committedBy', '') == 'uzaib'
-        && rqd().get('liveBy', '') == 'uzaib'
-        && rqd().get('liveAt', null) is number
+        && rsg('poStatus', '') == 'in_production'
+        && rsg('currentStage', '') == 'cutting'
+        && rsg('entryStartedAt', null) != null
+        && rqg('cutEntry', {}).get('committedAt', null) is number
+        && rqg('cutEntry', {}).get('committedBy', '') == 'uzaib'
+        && rqg('liveBy', '') == 'uzaib'
+        && rqg('liveAt', null) is number
         // QC Department Phase 5: make-live lands the PO straight at 'qc' and nowhere else (js/po-entry.js poeMakeLive passes
         // nextStage:'qc'). Phase 0 also accepted 'bundling' for an older cached client; that is gone. A made-live PO that is
         // ALREADY stored at 'bundling' (made live before Phase 1) is not judged here (this clause needs !pofIsLive): its heal to
         // 'qc' by the QC people goes through pofGeneralOk.
-        && rqd().get('currentStage', '') == 'qc'
+        && rqg('currentStage', '') == 'qc'
         && pofAff().hasOnly(pofCutKeys().concat(['cutEntry','cutOverride']))
-        && rqd().cutEntry.diff(rsd().cutEntry).affectedKeys().hasOnly(['committedAt','committedBy','passId','committedRev'])
-        && rqd().get('stages', {}).diff(rsd().get('stages', {})).affectedKeys().hasOnly(['cutting']);
+        && dk(rqd().cutEntry, rsd().cutEntry).hasOnly(['committedAt','committedBy','passId','committedRev'])
+        && rqg('stages', {}).diff(rsg('stages', {})).affectedKeys().hasOnly(['cutting']);
     }
     // Kashif cutting a LEGACY PO (no `flow` key) with the classic "Mark Cutting Done" button. uzaib is the only account with
     // stages:['cutting'] (js/auth.js), and js/pos.js markCuttingDone -> poCutCommit -> poCutTxPlan writes the PO with exactly this
@@ -264,28 +271,28 @@ service cloud.firestore {
     // Only for a PO that is waiting to be cut: the same gate js/pos.js poCutLiveCheck applies (in production or no status, at cutting,
     // cutting not done), and not yet cut (no cutAt). A legacy PO that already has a cut, or one at any other stage, is not his.
     function pofLegacyCutOk() {
-      return rsd().get('flow', null) == null
-        && rsd().get('currentStage', '') == 'cutting'
-        && rsd().get('poStatus', '') in ['', 'in_production']
-        && rsd().get('cutAt', null) == null
-        && rsd().get('stages', {}).get('cutting', {}).get('done', false) != true
-        && rqd().get('currentStage', '') == 'bundling'
+      return rsg('flow', null) == null
+        && rsg('currentStage', '') == 'cutting'
+        && rsg('poStatus', '') in ['', 'in_production']
+        && rsg('cutAt', null) == null
+        && rsg('stages', {}).get('cutting', {}).get('done', false) != true
+        && rqg('currentStage', '') == 'bundling'
         && pofAff().hasOnly(['currentStage','cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','totalWeight','avgPerUnit','stages','totalRoll','fabricConsumed','fabricConsumeFailed','cutOverride'])
         && pofAff().hasAll(['currentStage','cutQty','cutBySize','cutAt','bundleIds','stages'])
-        && rqd().get('stages', {}).diff(rsd().get('stages', {})).affectedKeys().hasOnly(['cutting'])
-        && rqd().get('stages', {}).get('cutting', {}).get('done', false) == true
-        && rqd().get('stages', {}).get('cutting', {}).diff(rsd().get('stages', {}).get('cutting', {})).affectedKeys().hasOnly(['done','doneAt','doneBy'])
+        && rqg('stages', {}).diff(rsg('stages', {})).affectedKeys().hasOnly(['cutting'])
+        && rqg('stages', {}).get('cutting', {}).get('done', false) == true
+        && rqg('stages', {}).get('cutting', {}).diff(rsg('stages', {}).get('cutting', {})).affectedKeys().hasOnly(['done','doneAt','doneBy'])
         && (!pofAff().hasAny(['cutOverride'])
-            || rqd().get('cutOverride', {}).diff(rsd().get('cutOverride', {})).affectedKeys().hasOnly(['usedAt','actualTotal','pct']));
+            || rqg('cutOverride', {}).diff(rsg('cutOverride', {})).affectedKeys().hasOnly(['usedAt','actualTotal','pct']));
     }
     // Everybody else (the old rule was "any signed-in user"; Kashif is the one person taken out of it).
     function pofGeneralOk() {
       return signedIn() && !pofKashif()
         && !pofAff().hasAny(pofEntryKeys())
-        && (rsd().get('flow', null) != 2
+        && (rsg('flow', null) != 2
             || pofIsLive(rsd())
             || (!pofAff().hasAny(pofCutKeys()) && !pofAff().hasAny(['poStatus','releasedAt']) && !pofAff().hasAny(pofQcStamps()))
-            || (isProdOpsManager() && rqd().get('poStatus', '') == 'cancelled'
+            || (isProdOpsManager() && rqg('poStatus', '') == 'cancelled'
                 && !pofAff().hasAny(['cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','cutMaster','liveAt','liveBy'])));
     }
     // Project Denim (Dec 2026): afnan, ammar, mustafa by email, never by role (Arfat shares Mustafa's role).
@@ -303,10 +310,10 @@ service cloud.firestore {
     // more than two days wrong has its history rows refused.) Callers check `is number` and
     // `data is map` first; the default arguments keep an absent optional field passing.
     function phHistoryShapeOk(d) {
-      return d.get('byName', '') is string && d.get('byName', '').size() <= 60
-        && d.get('from', '') is string && d.get('from', '').size() <= 80
-        && d.get('to', '') is string && d.get('to', '').size() <= 80
-        && d.get('reason', '') is string && d.get('reason', '').size() <= 500
+      return strB(d.get('byName', ''), 0, 60)
+        && strB(d.get('from', ''), 0, 80)
+        && strB(d.get('to', ''), 0, 80)
+        && strB(d.get('reason', ''), 0, 500)
         && d.get('data', {}) is map && d.get('data', {}).keys().size() <= 40
         && d.get('at', 0) is number && d.get('at', 0) > 0
         && math.floor(d.get('at', 0)) == d.get('at', 0)
@@ -339,12 +346,12 @@ service cloud.firestore {
         allow read:   if isQaRead() || signedIn();
         allow create: if isProdOps()
                       && row.matches('^[0-9]{13}-[A-Za-z0-9]{4}$')
-                      && rqd().keys().hasOnly(['at','by','byName','type','from','to','reason','data'])
-                      && rqd().get('at', null) is number
-                      && phBy(rqd().get('by', ''))
-                      && rqd().get('type', '') is string
-                      && rqd().get('type', '').matches('^[a-z][a-z_]{1,39}$')
-                      && rqd().get('data', {}) is map
+                      && kOnly(rqd(), ['at','by','byName','type','from','to','reason','data'])
+                      && rqg('at', null) is number
+                      && phBy(rqg('by', ''))
+                      && rqg('type', '') is string
+                      && rqg('type', '').matches('^[a-z][a-z_]{1,39}$')
+                      && rqg('data', {}) is map
                       && phHistoryShapeOk(rqd())
                       && existsAfter(/databases/$(database)/documents/pos/$(doc));
         allow update, delete: if false;
@@ -415,7 +422,7 @@ service cloud.firestore {
     function ctrNoRegress() {
       let d = rqd();
       let r = rsd();
-      return d.keys().hasAll(r.keys())
+      return kAll(d, r.keys())
         && d.get('pos', 0) >= r.get('pos', 0)
         && d.get('gatepasses', 0) >= r.get('gatepasses', 0)
         && d.get('returns', 0) >= r.get('returns', 0)
@@ -447,7 +454,7 @@ service cloud.firestore {
     // Anyone signed in reads it; only afnan, ammar and mustafa write (js/fulfillment.js FULFILL_SETTINGS_USERS).
     match /fulfillment_settings/{doc} {
       allow read: if isQaRead() || signedIn();
-      allow write: if signedIn() && doc == 'rows' && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op'];
+      allow write: if doc == 'rows' && isProdOpsManager();
     }
     // PostEx courier sync — written only by the Netlify function (Admin SDK);
     // clients read-only.
@@ -478,7 +485,7 @@ service cloud.firestore {
       allow read:   if isQaRead() || signedIn();
       allow create: if isStoreOps();
       allow update: if isStoreOps()
-        && rqd().diff(rsd()).affectedKeys().hasOnly(['itemCode','_id']);
+        && dk(rqd(), rsd()).hasOnly(['itemCode','_id']);
       allow delete: if isOwner();
     }
     match /store_notifications/{doc}  { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
@@ -525,7 +532,7 @@ service cloud.firestore {
     function acctControl() {
       let r = rsd();
       let d = rqd();
-      let keys = d.diff(r).affectedKeys();
+      let keys = dk(d, r);
       return isStoreAccounts()
         && keys.hasOnly(['status','voidedAt','voidedBy','voidReason','confirmedAt','confirmedBy','stockPosted','stockError','stockTx','vendorBillAmount'])
         && (((d.status == r.status || (r.status == 'pending' && d.status == 'posted'))
@@ -537,7 +544,7 @@ service cloud.firestore {
     }
     function acctReview() {
       return isOwner()
-        && rqd().diff(rsd()).affectedKeys().hasOnly(['needsReview','reviewFlags','reviewedAt','reviewedBy']);
+        && dk(rqd(), rsd()).hasOnly(['needsReview','reviewFlags','reviewedAt','reviewedBy']);
     }
     function acctOwnEdit() {
       let r = rsd();
@@ -556,10 +563,10 @@ service cloud.firestore {
         && d.edits[n].by == d.editedBy
         && d.edits[n].reason is string && d.edits[n].reason.size() > 0
         && d.edits[n].fields is list
-        && d.diff(r).affectedKeys().difference(['edits','editedAt','editedBy','needsReview','reviewFlags','month','vendorName'].toSet()).hasAll(d.edits[n].fields)
-        && d.diff(r).affectedKeys().difference(['edits','editedAt','editedBy','needsReview','reviewFlags','month','vendorName'].toSet()).hasOnly(d.edits[n].fields)
+        && dk(d, r).difference(['edits','editedAt','editedBy','needsReview','reviewFlags','month','vendorName'].toSet()).hasAll(d.edits[n].fields)
+        && dk(d, r).difference(['edits','editedAt','editedBy','needsReview','reviewFlags','month','vendorName'].toSet()).hasOnly(d.edits[n].fields)
         && d.needsReview == true && d.reviewFlags is list && 'edited' in d.reviewFlags
-        && d.diff(r).affectedKeys().hasOnly(['date','month','amount','vendorId','vendorName','payee','person','account','toAccount','via','source','floatId','category','ref','note','photo','lines','expense','edits','editedAt','editedBy','needsReview','reviewFlags']);
+        && dk(d, r).hasOnly(['date','month','amount','vendorId','vendorName','payee','person','account','toAccount','via','source','floatId','category','ref','note','photo','lines','expense','edits','editedAt','editedBy','needsReview','reviewFlags']);
     }
     // A warehouse confirmation (src 'wh', js/store-accounts.js _acctWhEntry)
     // is held to its sale: the sale exists, still puts money in hand (paid,
@@ -584,7 +591,7 @@ service cloud.firestore {
     match /acct_entries/{doc} {
       allow read: if isQaRead() || (signedIn());
       allow create: if isStoreAccounts()
-        && (rqd().get('src', '') != 'wh' || whConfValid(doc));
+        && (rqg('src', '') != 'wh' || whConfValid(doc));
       allow update: if isAcctSuper() || acctControl() || acctReview() || acctOwnEdit();
       allow delete: if isAcctSuper();
     }
@@ -595,8 +602,8 @@ service cloud.firestore {
     // The three fields mirror _ACCT_CAT_FIELDS in js/store-accounts.js.
     match /acct_settings/{doc} {
       allow read: if isQaRead() || (signedIn());
-      allow create: if isOwner() || (isStoreAccounts() && rqd().keys().hasOnly(['categories','updatedAt','updatedBy']));
-      allow update: if isOwner() || (isStoreAccounts() && rqd().diff(rsd()).affectedKeys().hasOnly(['categories','updatedAt','updatedBy']));
+      allow create: if isOwner() || (isStoreAccounts() && kOnly(rqd(), ['categories','updatedAt','updatedBy']));
+      allow update: if isOwner() || (isStoreAccounts() && dk(rqd(), rsd()).hasOnly(['categories','updatedAt','updatedBy']));
       allow delete: if isOwner();
     }
     match /acct_closes/{doc}      { allow read: if isQaRead() || (signedIn()); allow create: if isOwner(); allow update: if false; allow delete: if isAcctSuper(); }
@@ -652,33 +659,33 @@ service cloud.firestore {
         && whSaleValid(rqd(), orderNo);
       allow update: if (isWhSales()
           && rsd().status == 'active' && rqd().status == 'void'
-          && rqd().diff(rsd()).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
+          && dk(rqd(), rsd()).hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
           && rqd().voidedBy is string && rqd().voidedBy + '@groovy.op' == userEmail())
         || (isOwner()
-          && rqd().diff(rsd()).affectedKeys().hasOnly(['needsReview','reviewedAt','reviewedBy','reviewedByName'])
+          && dk(rqd(), rsd()).hasOnly(['needsReview','reviewedAt','reviewedBy','reviewedByName'])
           && rqd().reviewedBy is string && rqd().reviewedBy + '@groovy.op' == userEmail())
         || (isWhSales()
           && rsd().status == 'void'
           && whSaleValid(rqd(), orderNo)
           && rqd().priorVoids is list
-          && rqd().priorVoids.size() == rsd().get('priorVoids', []).size() + 1)
+          && rqd().priorVoids.size() == rsg('priorVoids', []).size() + 1)
         || (isWhSales()
           && rsd().status == 'active' && rqd().status == 'active'
           && rsd().terms == 'later'
-          && rqd().diff(rsd()).affectedKeys().hasOnly(['collectedAt','collectedBy','collectedByName','collectedVia','collectedDate'])
-          && ((rsd().get('collectedAt', null) == null
-               && rqd().get('collectedAt', null) is number
+          && dk(rqd(), rsd()).hasOnly(['collectedAt','collectedBy','collectedByName','collectedVia','collectedDate'])
+          && ((rsg('collectedAt', null) == null
+               && rqg('collectedAt', null) is number
                && rqd().collectedVia in ['cash','bank']
                && rqd().collectedDate is string
                && rqd().collectedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
                && rqd().collectedDate >= rsd().date
                && rqd().collectedBy is string
                && rqd().collectedBy + '@groovy.op' == userEmail())
-              || (rsd().get('collectedAt', null) != null
-                  && rqd().get('collectedAt', null) == null
-                  && rqd().get('collectedBy', null) == null
-                  && rqd().get('collectedVia', null) == null
-                  && rqd().get('collectedDate', null) == null)));
+              || (rsg('collectedAt', null) != null
+                  && rqg('collectedAt', null) == null
+                  && rqg('collectedBy', null) == null
+                  && rqg('collectedVia', null) == null
+                  && rqg('collectedDate', null) == null)));
       allow delete: if isAcctSuper();
     }
     // Legacy Store Cash Ledger — read-only history. Kept so the owner-only
@@ -699,7 +706,7 @@ service cloud.firestore {
     // figures. Delete: owners (nothing deletes one).
     function isQcWorker() { return signedIn() && userEmail() == 'haris@groovy.op'; }
     function billingNotApproval() {
-      return !rqd().diff(rsd()).affectedKeys().hasAny(['status','approvedBy','approvedAt','notes']);
+      return !dk(rqd(), rsd()).hasAny(['status','approvedBy','approvedAt','notes']);
     }
     match /qc_reports/{doc} {
       allow read:   if isQaRead() || signedIn();
@@ -711,7 +718,7 @@ service cloud.firestore {
       allow create: if isOM()
         || (isQcWorker()
             && rqd().status in ['ready','pending_qc']
-            && rqd().get('approvedBy', null) == null);
+            && rqg('approvedBy', null) == null);
       allow update: if isOM() || (isQcWorker() && billingNotApproval());
       allow delete: if isOwner();
     }
@@ -743,7 +750,7 @@ service cloud.firestore {
     // Holds no person-level data, so every signed-in user reads it (QA through
     // isQaRead). Never deleted.
     function dsLadderShape(l) {
-      return l is map && l.keys().hasOnly(['P1','P2','P3','P4','P5']) && l.keys().hasAll(['P1','P2','P3','P4','P5'])
+      return l is map && kOnly(l, ['P1','P2','P3','P4','P5']) && kAll(l, ['P1','P2','P3','P4','P5'])
         && l.P1 is int && l.P1 >= 0 && l.P1 <= 100
         && l.P2 is int && l.P2 >= 0 && l.P2 <= 100
         && l.P3 is int && l.P3 >= 0 && l.P3 <= 100
@@ -758,8 +765,8 @@ service cloud.firestore {
     function dsOk() {
       let n = rqd();
       return isOwner()
-        && n.keys().hasOnly(['ladder','updatedAt','updatedBy'])
-        && n.keys().hasAll(['ladder','updatedAt','updatedBy'])
+        && kOnly(n, ['ladder','updatedAt','updatedBy'])
+        && kAll(n, ['ladder','updatedAt','updatedBy'])
         && n.updatedAt is int
         && n.updatedBy == userEmail().split('@')[0]
         && dsLadderShape(n.ladder)
@@ -833,7 +840,7 @@ service cloud.firestore {
     function empSelfOk() {
       return isOwner()
         || !(empIsMine(rsd()) || empIsMine(rqd()))
-        || !rqd().diff(rsd()).affectedKeys().hasAny(empSelfKeys());
+        || !dk(rqd(), rsd()).hasAny(empSelfKeys());
     }
     // READ (17 Dec 2026, Ammar approved): an employee record carries salary, CNIC, phone and bank details, and employee
     // self sign-up multiplies the signed-in accounts, so the old "any signed-in user" read is closed. Who may read now:
@@ -855,7 +862,7 @@ service cloud.firestore {
       allow create: if isOM()
         && (isOwner() || (!rqd().keys().hasAny(pieceOwnerKeys()) && !empIsMine(rqd())));
       allow update: if isOM()
-        && (isOwner() || !rqd().diff(rsd()).affectedKeys().hasAny(pieceOwnerKeys()))
+        && (isOwner() || !dk(rqd(), rsd()).hasAny(pieceOwnerKeys()))
         && empSelfOk();
       allow delete: if isOwner();
     }
@@ -930,7 +937,7 @@ service cloud.firestore {
     // The fulfilment account (Umair) stays refused. A slip with no employeeId is readable by owners and managers only.
     // A person asks for their own slips with where('employeeId','==',myEmployeeId). Mirror in js/hrm.js loadPayrollData.
     function psReadOwn() {
-      let e = rsd().get('employeeId', '');
+      let e = rsg('employeeId', '');
       return signedIn() && !isFulfil() && e is string && e.size() > 0
         && ( rtk().get('empId', '') == e
              || empIsMine(get(/databases/$(database)/documents/employees/$(e)).data) );
@@ -939,7 +946,7 @@ service cloud.firestore {
       allow read:   if isQaRead() || isOM() || psReadOwn();
       allow create: if (isOwner() || isMustafa())
         && (!psExt(rqd()) || (isOwner() && psExtOk(doc)))
-        && (isOwner() || rqd().get('pieceAdjustment', null) == null);
+        && (isOwner() || rqg('pieceAdjustment', null) == null);
       // Phase B (Dec 2026): a PAID ordinary slip is never updated again (the
       // stored slip is judged, so a tx.set over it is refused too). Moving a
       // slip draft -> approved -> paid is unchanged; create is unchanged.
@@ -947,11 +954,11 @@ service cloud.firestore {
       // deleted by anyone; only a draft or approved slip can be deleted.
       allow update: if (isOwner() || isMustafa())
         && !psExt(rsd()) && !psExt(rqd())
-        && rsd().get('status','draft') != 'paid'
+        && rsg('status','draft') != 'paid'
         && pieceAdjOk(rqd(), rsd());
       allow delete: if (isOwner() || isMustafa())
         && (!psExt(rsd()) || isOwner())
-        && rsd().get('status','draft') != 'paid';
+        && rsg('status','draft') != 'paid';
     }
 
     // Staff directory (Phase A, Dec 2026). A deliberately SMALL, non-sensitive
@@ -983,8 +990,8 @@ service cloud.firestore {
     function sdMirrors(id) {
       let d = rqd();
       let e = get(/databases/$(database)/documents/employees/$(id)).data;
-      return d.keys().hasOnly(['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
-        && d.keys().hasAll(['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
+      return kOnly(d, ['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
+        && kAll(d, ['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
         && d.employeeId == id
         && d.name == e.get('name', '')
         && d.department == e.get('department', '')
@@ -1073,10 +1080,10 @@ service cloud.firestore {
       let pr = get(/databases/$(database)/documents/shopify_products/$(d.variantId)).data;
       let ld = get(/databases/$(database)/documents/hrm_discounts/current).data.ladder;
       return id.matches('^EP-[0-9]{8}-[A-Za-z0-9]{8}$')
-        && d.keys().hasOnly(['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
+        && kOnly(d, ['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
           'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
           'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'])
-        && d.keys().hasAll(['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
+        && kAll(d, ['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
           'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
           'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'])
         && d.status == 'recorded' && d.billedOnPayslip == '' && d.billedAt == null && d.erpStockDone == false
@@ -1107,7 +1114,7 @@ service cloud.firestore {
       let r = rsd(); let n = rqd();
       return isOwner()
         && r.status in ['recorded','billed'] && n.status == 'void'
-        && rqd().diff(rsd()).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedByName','voidedAt','voidedFrom','creditAmount','creditOpen','creditSlipId'])
+        && dk(rqd(), rsd()).hasOnly(['status','voidReason','voidedBy','voidedByName','voidedAt','voidedFrom','creditAmount','creditOpen','creditSlipId'])
         && strB(n.voidReason, 1, 300)
         && n.voidedBy == pbuyUser() && strB(n.voidedByName, 0, 60)
         && pbuyNear(n.voidedAt) && n.voidedFrom == r.status
@@ -1123,7 +1130,7 @@ service cloud.firestore {
       let s = getAfter(/databases/$(database)/documents/payslips/$(n.billedOnPayslip)).data;
       return (isOwner() || isMustafa())
         && r.status == 'recorded' && n.status == 'billed'
-        && rqd().diff(rsd()).affectedKeys().hasOnly(['status','billedOnPayslip','billedAt'])
+        && dk(rqd(), rsd()).hasOnly(['status','billedOnPayslip','billedAt'])
         && strB(n.billedOnPayslip, 1, 120)
         && pbuyNear(n.billedAt)
         && s.status == 'paid' && s.employeeId == r.employeeId
@@ -1136,7 +1143,7 @@ service cloud.firestore {
       let s = getAfter(/databases/$(database)/documents/payslips/$(n.creditSlipId)).data;
       return (isOwner() || isMustafa())
         && r.status == 'void' && r.creditOpen == true && r.creditAmount is int && r.creditAmount > 0 && n.creditOpen == false
-        && rqd().diff(rsd()).affectedKeys().hasOnly(['creditOpen','creditSlipId','creditAppliedAt'])
+        && dk(rqd(), rsd()).hasOnly(['creditOpen','creditSlipId','creditAppliedAt'])
         && strB(n.creditSlipId, 1, 120)
         && pbuyNear(n.creditAppliedAt)
         && s.status == 'paid' && s.employeeId == r.employeeId
@@ -1148,7 +1155,7 @@ service cloud.firestore {
       return (isFulfil() || isOwner())
         && r.status == 'void' && r.erpStockDone == true && r.get('erpReturnDone', false) == false
         && n.erpReturnDone == true
-        && rqd().diff(rsd()).affectedKeys().hasOnly(['erpReturnDone','erpReturnAt','erpReturnBy'])
+        && dk(rqd(), rsd()).hasOnly(['erpReturnDone','erpReturnAt','erpReturnBy'])
         && n.erpReturnBy == pbuyUser() && pbuyNear(n.erpReturnAt);
     }
     // ERP: Umair (or an owner) confirms the stock was deducted in the ERP; once, never on a void
@@ -1156,7 +1163,7 @@ service cloud.firestore {
       let r = rsd(); let n = rqd();
       return (isFulfil() || isOwner())
         && r.status != 'void' && r.erpStockDone == false && n.erpStockDone == true
-        && rqd().diff(rsd()).affectedKeys().hasOnly(['erpStockDone','erpDoneAt','erpDoneBy'])
+        && dk(rqd(), rsd()).hasOnly(['erpStockDone','erpDoneAt','erpDoneBy'])
         && n.erpDoneBy == pbuyUser() && pbuyNear(n.erpDoneAt);
     }
     match /employee_purchases/{id} {
@@ -1190,8 +1197,8 @@ service cloud.firestore {
     // make a tie -- the app resolves it (latest createdAt wins) and flags it.
     function prateCreateOk() {
       let d = rqd();
-      return d.keys().hasOnly(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
-        && d.keys().hasAll(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
+      return kOnly(d, ['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
+        && kAll(d, ['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
         && d.operation == 'cutting' && d.status == 'active'
         && d.articleCode is string && (d.articleCode == '' || d.articleCode.matches('^[A-Z0-9-]{2,20}$'))
         && d.unit in ['piece','dozen']
@@ -1206,9 +1213,9 @@ service cloud.firestore {
     function prateVoidOk() {
       let n = rqd();
       return isOwner()
-        && rsd().get('status', '') == 'active' && n.status == 'void'
-        && n.diff(rsd()).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedAt'])
-        && n.diff(rsd()).affectedKeys().hasAll(['status','voidReason','voidedBy','voidedAt'])
+        && rsg('status', '') == 'active' && n.status == 'void'
+        && dk(n, rsd()).hasOnly(['status','voidReason','voidedBy','voidedAt'])
+        && dk(n, rsd()).hasAll(['status','voidReason','voidedBy','voidedAt'])
         && strB(n.voidReason, 1, 300)
         && n.voidedBy == pbuyUser() && pbuyNear(n.voidedAt);
     }
@@ -1242,8 +1249,8 @@ service cloud.firestore {
     // Document accesses added by this block: none (no get(), no getAfter()).
     function pieceLockOk(gpId) {
       let d = rqd();
-      return d.keys().hasOnly(['gpId','slipId','employeeId','qty','paidAt','by'])
-        && d.keys().hasAll(['gpId','slipId','employeeId','qty','paidAt','by'])
+      return kOnly(d, ['gpId','slipId','employeeId','qty','paidAt','by'])
+        && kAll(d, ['gpId','slipId','employeeId','qty','paidAt','by'])
         && d.gpId == gpId
         && strB(d.slipId, 1, 200)
         && strB(d.employeeId, 1, 200)
@@ -1330,7 +1337,7 @@ service cloud.firestore {
     function lnMustafaUpdateOk() {
       let d = rsd();
       let n = rqd();
-      let k = n.diff(d).affectedKeys();
+      let k = dk(n, d);
       return isMustafa()
         && ((d.status == 'active' && n.status == 'paused' && k.hasOnly(['status']))
             || (d.status == 'paused' && n.status == 'active' && k.hasOnly(['status']))
@@ -1355,8 +1362,8 @@ service cloud.firestore {
     // tests/hrm-early-out.test.js holds the lists here equal to HSHIFT_EXCUSE_USERS / the key list.
     function isHrmExcuser() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
     function hrmExcuseOk(d, id) {
-      return d.keys().hasOnly(['employeeId','employeeName','date','kind','reason','by','byName','at'])
-        && d.keys().hasAll(['employeeId','employeeName','date','kind','reason','by','byName','at'])
+      return kOnly(d, ['employeeId','employeeName','date','kind','reason','by','byName','at'])
+        && kAll(d, ['employeeId','employeeName','date','kind','reason','by','byName','at'])
         && strB(d.employeeId, 1, 64)
         && strB(d.employeeName, 0, 80)
         && phIsDayStr(d.date)
@@ -1399,16 +1406,16 @@ service cloud.firestore {
         && d.at is number && nearMs(d.at, 300000);
     }
     function hrmOtCreateOk(d, id) {
-      return d.keys().hasOnly(['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
-        && d.keys().hasAll(['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
+      return kOnly(d, ['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
+        && kAll(d, ['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
         && hrmOtCommonOk(d, id)
         && d.edits is list && d.edits.size() == 0;
     }
     function hrmOtUpdateOk(d, r, id) {
       let n = r.edits.size();
-      return d.keys().hasOnly(['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
-        && d.keys().hasAll(['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
-        && d.diff(r).affectedKeys().hasOnly(['status','approvedMinutes','by','byName','at','edits'])
+      return kOnly(d, ['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
+        && kAll(d, ['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
+        && dk(d, r).hasOnly(['status','approvedMinutes','by','byName','at','edits'])
         && hrmOtCommonOk(d, id)
         && n <= 19
         && d.edits is list && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
@@ -1433,8 +1440,8 @@ service cloud.firestore {
     function hcorrTimeOk(t) { return t is string && t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
     function hcorrOpOk(o, act) {
       return o is map
-        && o.keys().hasOnly(['action','from','time','punchType'])
-        && o.keys().hasAll(['action','from','time','punchType'])
+        && kOnly(o, ['action','from','time','punchType'])
+        && kAll(o, ['action','from','time','punchType'])
         && o.action == act
         && hcorrTimeOk(o.time)
         && o.punchType in ['in','out']
@@ -1465,17 +1472,17 @@ service cloud.firestore {
         && d.at is number && nearMs(d.at, 300000);
     }
     function hcorrCreateOk(d, id) {
-      return d.keys().hasOnly(['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
-        && d.keys().hasAll(['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
+      return kOnly(d, ['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
+        && kAll(d, ['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
         && hcorrCommonOk(d, id)
         && d.status == 'active'
         && d.edits is list && d.edits.size() == 0;
     }
     function hcorrUpdateOk(d, r, id) {
       let n = r.edits.size();
-      return d.keys().hasOnly(['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
-        && d.keys().hasAll(['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
-        && d.diff(r).affectedKeys().hasOnly(['type','ops','dayStatus','reason','status','by','byName','at','edits'])
+      return kOnly(d, ['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
+        && kAll(d, ['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
+        && dk(d, r).hasOnly(['type','ops','dayStatus','reason','status','by','byName','at','edits'])
         && hcorrCommonOk(d, id)
         && n <= 18
         && d.edits is list && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
@@ -1522,8 +1529,8 @@ service cloud.firestore {
         && d.rev is number && d.edits is list;
     }
     function hleaveCreateOk(d) {
-      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
-        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+      return kOnly(d, ['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+        && kAll(d, ['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
         && hleaveCommonOk(d)
         && phBy(d.requestedBy)
         && d.status == 'pending'
@@ -1533,9 +1540,9 @@ service cloud.firestore {
     }
     function hleaveUpdateOk(d, r) {
       let n = r.edits.size();
-      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
-        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
-        && d.diff(r).affectedKeys().hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+      return kOnly(d, ['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+        && kAll(d, ['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+        && dk(d, r).hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev','edits'])
         && hleaveCommonOk(d)
         && ((r.status == 'pending' && d.status in ['approved','rejected','cancelled']) || (r.status == 'approved' && d.status == 'cancelled'))
         && phBy(d.decidedBy)
@@ -1552,7 +1559,7 @@ service cloud.firestore {
     }
     match /leave_requests/{id} {
       allow read:   if isQaRead() || isOM()
-                    || (signedIn() && rsd().get('employeeUsername', '') != '' && (rsd().employeeUsername + '@groovy.op') == userEmail());
+                    || (signedIn() && rsg('employeeUsername', '') != '' && (rsd().employeeUsername + '@groovy.op') == userEmail());
       allow create: if isHrmExcuser() && hleaveCreateOk(rqd());
       allow update: if isHrmExcuser() && hleaveUpdateOk(rqd(), rsd());
       allow delete: if isOwner();
@@ -1567,17 +1574,17 @@ service cloud.firestore {
     // tick names the person and a fresh time. Nothing is deleted by the app: only an owner can. READ: owners, managers and QA.
     // The app builds every write (js/hrm-exit.js); tests/hrm-exit.test.js holds the lists here equal to the JS.
     function hexitAuditOk(a) {
-      return a is map && a.keys().hasOnly(['at','by','byName','action','note']) && a.keys().hasAll(['at','by','byName','action','note'])
-        && phBy(a.by) && strB(a.byName, 0, 60)
-        && a.at is number && nearMs(a.at, 300000)
-        && strB(a.action, 1, 40)
-        && strB(a.note, 0, 300);
+      return a is map && kOnly(a, ['at','by','byName','action','note']) && kAll(a, ['at','by','byName','action','note'])
+        && phBy(a.by) && a.byName is string && a.byName.size() <= 60
+        && a.at is number && math.abs(a.at - request.time.toMillis()) <= 300000
+        && a.action is string && a.action.size() >= 1 && a.action.size() <= 40
+        && a.note is string && a.note.size() <= 300;
     }
     function hexitItemOk(it, k) {
-      return it is map && it.keys().hasOnly(['key','label','done','by','byName','at','note']) && it.keys().hasAll(['key','label','done','by','byName','at','note'])
-        && it.key == k && strB(it.label, 0, 60)
-        && it.done is bool && it.by is string && strB(it.byName, 0, 60) && it.at is number
-        && strB(it.note, 0, 200)
+      return it is map && kOnly(it, ['key','label','done','by','byName','at','note']) && kAll(it, ['key','label','done','by','byName','at','note'])
+        && it.key == k && it.label is string && it.label.size() <= 60
+        && it.done is bool && it.by is string && it.byName is string && it.byName.size() <= 60 && it.at is number
+        && it.note is string && it.note.size() <= 200
         && (it.done ? (it.by.size() >= 1 && it.at > 0) : (it.by == '' && it.at == 0 && it.note == ''));
     }
     // the checklist of a new or reopened exit: exactly these six items, none ticked (the labels are the JS HEXIT_CHECK, held equal by tests/hrm-exit.test.js)
@@ -1593,35 +1600,35 @@ service cloud.firestore {
     }
     // a tick (done false -> true, or a changed note) names the writer and a fresh time; an un-tick has no name left to check (the audit row names the writer)
     function hexitItemMoveOk(n, o, k) {
-      return n == o || (hexitItemOk(n, k) && (n.done ? (phBy(n.by) && nearMs(n.at, 300000)) : true));
+      return n == o || (hexitItemOk(n, k) && (n.done ? (phBy(n.by) && math.abs(n.at - request.time.toMillis()) <= 300000) : true));
     }
     function hexitCommonOk(d, id) {
       return d.employeeId is string && d.employeeId == id && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
-        && strB(d.employeeName, 0, 80)
-        && strB(d.employeeUsername, 0, 64)
+        && d.employeeName is string && d.employeeName.size() <= 80
+        && d.employeeUsername is string && d.employeeUsername.size() <= 64
         && d.type in ['resignation','termination','end_of_contract','other']
         && phIsDayStr(d.noticeGivenDate) && phIsDayStr(d.lastWorkingDay) && d.noticeGivenDate <= d.lastWorkingDay
-        && strB(d.reason, 5, 300) && !d.reason.matches(' +')
-        && strB(d.noticeNote, 0, 300)
+        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
+        && d.noticeNote is string && d.noticeNote.size() <= 300
         && d.status in ['draft','notice','clearance','settled','closed','void']
-        && strB(d.voidReason, 0, 300)
+        && d.voidReason is string && d.voidReason.size() <= 300
         && (d.status != 'void' || (d.voidReason.size() >= 10 && !d.voidReason.matches(' +')))
         && (d.status == 'void' || d.voidReason == '')
         && d.settlement is map
         && d.checklist is list && d.checklist.size() == 6
-        && strB(d.createdBy, 1, 64)
-        && strB(d.createdByName, 0, 60)
+        && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 64
+        && d.createdByName is string && d.createdByName.size() <= 60
         && d.createdAt is number && d.updatedAt is number && d.rev is number
         && d.audit is list && d.audit.size() >= 1 && d.audit.size() <= 80;
     }
     function hexitCreateOk(d, id) {
-      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
-        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+      return kOnly(d, ['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+        && kAll(d, ['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
         && hexitCommonOk(d, id)
         && d.checklist == hexitFreshList()
         && d.status == 'draft' && d.settlement.size() == 0
         && phBy(d.createdBy)
-        && d.createdAt > 0 && nearMs(d.createdAt, 300000)
+        && d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
         && d.updatedAt == d.createdAt
         && d.rev == 1 && d.audit.size() == 1 && hexitAuditOk(d.audit[0]);
     }
@@ -1629,19 +1636,19 @@ service cloud.firestore {
     // the preparer is the writer with a fresh time, nobody has approved. APPROVE: only prepared -> approved, only these fields change (state, approvedBy, approvedByName, approvedAt), the
     // approver is the writer with a fresh time, and when the net is above 0 the approver is NOT the preparer: a SECOND person. Moving to settled needs an approved settlement and six ticks.
     function hexitSettlePrepOk(n) {
-      return n is map && n.keys().hasOnly(['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
-        && n.keys().hasAll(['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
+      return n is map && kOnly(n, ['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
+        && kAll(n, ['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
         && n.state == 'prepared' && n.net is number && n.net >= 0 && n.net == math.floor(n.net)
         && n.figures is map && n.warnings is list && n.input is map && n.policy is map
-        && phBy(n.preparedBy) && strB(n.preparedByName, 0, 60)
-        && n.preparedAt is number && nearMs(n.preparedAt, 300000)
+        && phBy(n.preparedBy) && n.preparedByName is string && n.preparedByName.size() <= 60
+        && n.preparedAt is number && math.abs(n.preparedAt - request.time.toMillis()) <= 300000
         && n.approvedBy == '' && n.approvedByName == '' && n.approvedAt == 0;
     }
     function hexitSettleApproveOk(n, o) {
       return o.size() > 0 && o.state == 'prepared' && n.state == 'approved'
-        && n.diff(o).affectedKeys().hasOnly(['state','approvedBy','approvedByName','approvedAt'])
-        && phBy(n.approvedBy) && strB(n.approvedByName, 0, 60)
-        && n.approvedAt is number && nearMs(n.approvedAt, 300000)
+        && dk(n, o).hasOnly(['state','approvedBy','approvedByName','approvedAt'])
+        && phBy(n.approvedBy) && n.approvedByName is string && n.approvedByName.size() <= 60
+        && n.approvedAt is number && math.abs(n.approvedAt - request.time.toMillis()) <= 300000
         && (o.net == 0 || n.approvedBy != o.preparedBy);
     }
     function hexitSettleMoveOk(d, r) {
@@ -1665,9 +1672,9 @@ service cloud.firestore {
     }
     function hexitUpdateOk(d, r, id) {
       let n = r.audit.size();
-      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
-        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
-        && d.diff(r).affectedKeys().hasOnly(['type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','voidReason','checklist','settlement','updatedAt','rev','audit'])
+      return kOnly(d, ['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+        && kAll(d, ['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+        && dk(d, r).hasOnly(['type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','voidReason','checklist','settlement','updatedAt','rev','audit'])
         && hexitCommonOk(d, id)
         && hexitMoveOk(r.status, d.status)
         && ((d.type == r.type && d.noticeGivenDate == r.noticeGivenDate && d.lastWorkingDay == r.lastWorkingDay && d.reason == r.reason && d.noticeNote == r.noticeNote)
@@ -1682,7 +1689,7 @@ service cloud.firestore {
         && (r.status == 'void' ? d.settlement.size() == 0 : (d.settlement == r.settlement || hexitSettleMoveOk(d, r)))
         && (d.status != 'settled' || (r.status == 'clearance' && d.settlement == r.settlement && hexitSettledOk(d)))
         && (d.status != 'closed' || (r.status == 'settled' && d.settlement == r.settlement && d.checklist == r.checklist && hexitSettledOk(d)))
-        && d.updatedAt > 0 && nearMs(d.updatedAt, 300000)
+        && d.updatedAt > 0 && math.abs(d.updatedAt - request.time.toMillis()) <= 300000
         && d.rev == r.rev + 1
         && n <= 79
         && d.audit.size() == n + 1 && d.audit[0:n] == r.audit && hexitAuditOk(d.audit[n]);
@@ -1731,8 +1738,8 @@ service cloud.firestore {
     allow create: if isOwner() || isMustafa() || hnStaff() || (isQa() && qaOwnNotice(rqd()));
     allow update: if isOwner()
     || (signedIn() && hnForMe(rsd())
-    && rqd().diff(rsd()).affectedKeys().hasOnly(['readBy']))
-    || (hnStaff() && !rqd().diff(rsd()).affectedKeys().hasAny(['forUser','forRole','readBy']))
+    && dk(rqd(), rsd()).hasOnly(['readBy']))
+    || (hnStaff() && !dk(rqd(), rsd()).hasAny(['forUser','forRole','readBy']))
     || (isQa() && qaOwnNotice(rsd()) && qaOwnNotice(rqd()));
     allow delete: if isOwner();
     }
@@ -1801,9 +1808,9 @@ service cloud.firestore {
                       uid == request.auth.uid
                       || (
                         (isOwner() || isMustafa())
-                        && rqd().username == rsd().get('username','')
+                        && rqd().username == rsg('username','')
                         && !(isMustafa()
-                             && rsd().get('username','') in ['afnan','ammar'])
+                             && rsg('username','') in ['afnan','ammar'])
                       )
                     );
       allow delete: if isOwner();
@@ -1843,7 +1850,7 @@ service cloud.firestore {
       allow read: if isQaRead() || isOwner() || isMustafa() || (signedIn() && request.auth.uid == uid);
       allow create: if false;
       allow update: if isOwner()
-        && rqd().diff(rsd()).affectedKeys().hasOnly(['fingerprintAllowed'])
+        && dk(rqd(), rsd()).hasOnly(['fingerprintAllowed'])
         && rqd().fingerprintAllowed is bool;
       allow delete: if false;
     }
@@ -1901,7 +1908,7 @@ service cloud.firestore {
       return b.visibility=='shared' || b.ownerUid==request.auth.uid || boardSharedEditor(b) || isOwner();
     }
     function boardSharingUntouched() {
-      return !rqd().diff(rsd()).affectedKeys()
+      return !dk(rqd(), rsd())
                .hasAny(['sharedWith', 'sharedView', 'sharedComment', 'ownerUid']);
     }
     match /mood_boards/{doc} {
@@ -1990,18 +1997,18 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProjectDenim()
         && pid.matches('^[0-9]{1,20}$')
-        && rqd().keys().hasOnly(['productId','title','handle','supplier','active','addedAt','addedBy','updatedAt','updatedBy','note'])
-        && rqd().keys().hasAll(['productId','title','supplier','active','addedAt','addedBy','updatedAt','updatedBy'])
+        && kOnly(rqd(), ['productId','title','handle','supplier','active','addedAt','addedBy','updatedAt','updatedBy','note'])
+        && kAll(rqd(), ['productId','title','supplier','active','addedAt','addedBy','updatedAt','updatedBy'])
         && rqd().productId == pid
         && rqd().supplier == 'Babar Enterprise'
         && rqd().title is string && rqd().title.size() >= 1 && rqd().title.size() <= 200
-        && rqd().get('handle', '') is string && rqd().get('handle', '').size() <= 200
-        && rqd().get('note', '') is string && rqd().get('note', '').size() <= 500
+        && strB(rqg('handle', ''), 0, 200)
+        && strB(rqg('note', ''), 0, 500)
         && rqd().active is bool
         && rqd().addedAt is number && rqd().updatedAt is number
         && phBy(rqd().addedBy) && phBy(rqd().updatedBy);
       allow update: if isProjectDenim()
-        && rqd().diff(rsd()).affectedKeys().hasOnly(['title','handle','active','updatedAt','updatedBy','note'])
+        && dk(rqd(), rsd()).hasOnly(['title','handle','active','updatedAt','updatedBy','note'])
         && rqd().active is bool
         && rqd().updatedAt is number
         && phBy(rqd().updatedBy);
@@ -2026,7 +2033,7 @@ service cloud.firestore {
     function pdrAtOk(v) { return v is number && v > 0 && math.floor(v) == v && nearMs(v, 172800000); }
     function pdrBaseOk(d, id) {
       return id.matches('^[A-Z0-9-]{6,40}$')
-        && d.keys().hasAll(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
+        && kAll(d, ['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
         && d.trackingNumber == id
         && strB(d.orderRef, 0, 60)
         && d.status == 'received'
@@ -2045,11 +2052,11 @@ service cloud.firestore {
     match /project_denim_returns/{trackingNumber} {
       allow read: if isQaRead() || signedIn();
       allow create: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber))
-        && rqd().keys().hasOnly(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
+        && kOnly(rqd(), ['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
         && pdrBaseOk(rqd(), trackingNumber)
         && rqd().rev == 1;
       allow update: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber)) && (
-        ( rqd().diff(rsd()).affectedKeys().hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
+        ( dk(rqd(), rsd()).hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
           && rsd().status == 'received' && rqd().status == 'void'
           && rqd().rev == rsd().rev + 1
           && phBy(rqd().voidedBy) && pdrAtOk(rqd().voidedAt)
@@ -2057,21 +2064,21 @@ service cloud.firestore {
           && phReasonOk(rqd().voidReason) && rqd().voidReason.size() >= 3 )
         ||
         ( rsd().status == 'void'
-          && rqd().keys().hasOnly(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev','priorVoids'])
-          && rqd().keys().hasAll(['priorVoids'])
+          && kOnly(rqd(), ['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev','priorVoids'])
+          && kAll(rqd(), ['priorVoids'])
           && pdrBaseOk(rqd(), trackingNumber)
           && rqd().rev == rsd().rev + 1
           && rqd().priorVoids is list
           && rqd().priorVoids.size() <= 20
-          && rqd().priorVoids.size() == rsd().get('priorVoids', []).size() + 1 ) );
+          && rqd().priorVoids.size() == rsg('priorVoids', []).size() + 1 ) );
       allow delete: if false;
       // The append-only audit trail, written in the same transaction as the receipt it describes.
       match /events/{ev} {
         allow read: if isQaRead() || signedIn();
         allow create: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber))
           && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
-          && rqd().keys().hasOnly(['type','at','by','byName','cn','data'])
-          && rqd().keys().hasAll(['type','at','by','byName','cn','data'])
+          && kOnly(rqd(), ['type','at','by','byName','cn','data'])
+          && kAll(rqd(), ['type','at','by','byName','cn','data'])
           && rqd().type in ['received','received_again','void']
           && pdrAtOk(rqd().at)
           && phBy(rqd().by)
@@ -2095,7 +2102,7 @@ service cloud.firestore {
     function isWhReturns() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op']; }
     function wrtBaseOk(d, id) {
       return id.matches('^[A-Z0-9-]{6,40}$')
-        && d.keys().hasAll(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
+        && kAll(d, ['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
         && d.trackingNumber == id
         && strB(d.orderRef, 0, 60)
         && strB(d.city, 0, 60)
@@ -2113,11 +2120,11 @@ service cloud.firestore {
     match /courier_returns/{trackingNumber} {
       allow read: if isQaRead() || isWhReturns();
       allow create: if isWhReturns()
-        && rqd().keys().hasOnly(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
+        && kOnly(rqd(), ['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
         && wrtBaseOk(rqd(), trackingNumber)
         && rqd().rev == 1;
       allow update: if isWhReturns() && (
-        ( rqd().diff(rsd()).affectedKeys().hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
+        ( dk(rqd(), rsd()).hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])
           && rsd().status == 'received' && rqd().status == 'void'
           && rqd().rev == rsd().rev + 1
           && phBy(rqd().voidedBy) && pdrAtOk(rqd().voidedAt)
@@ -2125,21 +2132,21 @@ service cloud.firestore {
           && phReasonOk(rqd().voidReason) && rqd().voidReason.size() >= 3 )
         ||
         ( rsd().status == 'void'
-          && rqd().keys().hasOnly(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev','priorVoids'])
-          && rqd().keys().hasAll(['priorVoids'])
+          && kOnly(rqd(), ['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev','priorVoids'])
+          && kAll(rqd(), ['priorVoids'])
           && wrtBaseOk(rqd(), trackingNumber)
           && rqd().rev == rsd().rev + 1
           && rqd().priorVoids is list
           && rqd().priorVoids.size() <= 20
-          && rqd().priorVoids.size() == rsd().get('priorVoids', []).size() + 1 ) );
+          && rqd().priorVoids.size() == rsg('priorVoids', []).size() + 1 ) );
       allow delete: if false;
       // The append-only audit trail, written in the same transaction as the receipt it describes.
       match /events/{ev} {
         allow read: if isQaRead() || isWhReturns();
         allow create: if isWhReturns()
           && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
-          && rqd().keys().hasOnly(['type','at','by','byName','cn','data'])
-          && rqd().keys().hasAll(['type','at','by','byName','cn','data'])
+          && kOnly(rqd(), ['type','at','by','byName','cn','data'])
+          && kAll(rqd(), ['type','at','by','byName','cn','data'])
           && rqd().type in ['received','received_again','void']
           && pdrAtOk(rqd().at)
           && phBy(rqd().by)
@@ -2161,8 +2168,8 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create, update: if isProjectDenim()
         && sid == 'main'
-        && rqd().keys().hasOnly(['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
-        && rqd().keys().hasAll(['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
+        && kOnly(rqd(), ['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
+        && kAll(rqd(), ['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
         && pdsNum(rqd().manufacturing, 0, 100000)
         && pdsNum(rqd().trims, 0, 10000)
         && pdsNum(rqd().rto, 0, 10000)
@@ -2290,12 +2297,12 @@ service cloud.firestore {
       allow update: if isMarketing()
         && rqd().type == rsd().type
         && rqd().creator_id == rsd().creator_id
-        && rqd().get('paid_pr_request_id', null) == rsd().get('paid_pr_request_id', null)
+        && rqg('paid_pr_request_id', null) == rsg('paid_pr_request_id', null)
         // The code link is written only by netlify/functions/marketing-discounts.js
         // (Admin SDK); a browser can never attach, detach or fake one.
-        && rqd().get('has_discount_code', false) == rsd().get('has_discount_code', false)
-        && rqd().get('discount_code_id', null) == rsd().get('discount_code_id', null)
-        && rqd().get('code_lock_at', null) == rsd().get('code_lock_at', null)
+        && rqg('has_discount_code', false) == rsg('has_discount_code', false)
+        && rqg('discount_code_id', null) == rsg('discount_code_id', null)
+        && rqg('code_lock_at', null) == rsg('code_lock_at', null)
         && rqd().status in ['','confirmed','in_transit','shipped','content_received','on_hold_stock'];
       // Anyone in Marketing may remove an ORGANIC dispatch logged in error
       // (Sept 2026 — widened from owners-only so the lead can tidy the log).
@@ -2306,8 +2313,8 @@ service cloud.firestore {
       // Mirrored by mktDispatchDeleteBlock() in js/marketing.js.
       allow delete: if isMarketing()
         && rsd().type == 'organic'
-        && rsd().get('has_discount_code', false) == false
-        && rsd().get('discount_code_id', null) == null;
+        && rsg('has_discount_code', false) == false
+        && rsg('discount_code_id', null) == null;
     }
     // Paid PR requests (M3). Three kinds of write, each limited to the
     // fields it owns (the lists match MKT_PR_EDIT_FIELDS /
@@ -2338,13 +2345,13 @@ service cloud.firestore {
           && rqd().status == 'pending'
           && rqd().proposed_amount_pkr is number
           && rqd().proposed_amount_pkr >= 0
-          && rqd().diff(rsd()).affectedKeys()
+          && dk(rqd(), rsd())
                .hasOnly(['deliverable','proposed_amount_pkr','timeline','rationale','updated_at','updated_by_user_id']))
         || (isPaidPRApprover()
           && rsd().status == 'pending'
           && rqd().status in ['approved','rejected']
           && rqd().decided_by_user_id == request.auth.uid
-          && rqd().diff(rsd()).affectedKeys()
+          && dk(rqd(), rsd())
                .hasOnly(['status','decided_by_user_id','decided_at','rejection_reason','dispatch_id','updated_at'])
           && ((rqd().status == 'approved'
                && rqd().dispatch_id is string)
@@ -2355,7 +2362,7 @@ service cloud.firestore {
           && rsd().status == 'approved'
           && rqd().status == 'approved'
           && rqd().payment_status in ['unpaid','paid']
-          && rqd().diff(rsd()).affectedKeys()
+          && dk(rqd(), rsd())
                .hasOnly(['payment_status','payment_method','payment_reference','payment_date','payment_logged_by_user_id','payment_logged_at','updated_at']));
       allow delete: if rsd().status == 'pending'
         && (isOwner()
@@ -2444,22 +2451,22 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create, update: if signedIn()
         && code.matches('^[A-Z0-9][A-Z0-9._-]{1,39}$')
-        && rqd().keys().hasOnly(['code','type','season','ignoredUntil','ignoreForever','ignoredAt','ignoredBy','updatedAt','updatedBy'])
-        && rqd().keys().hasAll(['code','updatedAt','updatedBy'])
+        && kOnly(rqd(), ['code','type','season','ignoredUntil','ignoreForever','ignoredAt','ignoredBy','updatedAt','updatedBy'])
+        && kAll(rqd(), ['code','updatedAt','updatedBy'])
         && rqd().code == code
         && rqd().updatedBy == userEmail().split('@')[0]
         && rqd().updatedAt is number
-        && (rqd().get('ignoredBy', null) == null
+        && (rqg('ignoredBy', null) == null
             || rqd().ignoredBy == userEmail().split('@')[0])
-        && (rqd().get('ignoredAt', null) == null
+        && (rqg('ignoredAt', null) == null
             || rqd().ignoredAt is number)
-        && rqd().get('ignoreForever', false) is bool
-        && (rqd().get('ignoredUntil', null) == null
+        && rqg('ignoreForever', false) is bool
+        && (rqg('ignoredUntil', null) == null
             || (rqd().ignoredUntil is string
                 && rqd().ignoredUntil.matches('^20[0-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')))
-        && (rqd().get('type', null) == null
+        && (rqg('type', null) == null
             || rqd().type in ['top','bottom','other'])
-        && (rqd().get('season', null) == null
+        && (rqg('season', null) == null
             || rqd().season in ['winter','summer','all']);
       allow delete: if false;
     }
@@ -2495,7 +2502,7 @@ service cloud.firestore {
       allow read: if isQaRead() || (signedIn());
       allow create: if isPatternAdmin();
       allow update: if (isPatternAdmin() || isPatternCutting())
-        && rqd().diff(rsd()).affectedKeys()
+        && dk(rqd(), rsd())
              .hasOnly(['status','ackBy','ackAt','ackNote'])
         && rqd().status == 'acknowledged';
       allow delete: if false;
@@ -2542,16 +2549,13 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOps()
         && id.matches('^DRAFT-[0-9A-Z]+-[0-9A-Z]{4}$')
-        && rqd().keys().hasOnly(['id','status','rev','entryDevice','createdBy','createdByName','createdAt','updatedAt','updatedBy','po'])
-        && rqd().get('id', '') == id
-        && rqd().get('status', '') == 'draft'
-        && rqd().get('rev', 0) == 1
-        && rqd().get('entryDevice', '') == 'pc'
-        && phBy(rqd().get('createdBy', ''))
-        && phBy(rqd().get('updatedBy', ''))
-        && rqd().get('createdAt', null) is number
-        && rqd().get('updatedAt', null) is number
-        && rqd().get('po', null) is map;
+        && kOnly(rqd(), ['id','status','rev','entryDevice','createdBy','createdByName','createdAt','updatedAt','updatedBy','po'])
+        && rqg('id', '') == id
+        && rqg('status', '') == 'draft'
+        && rqg('rev', 0) == 1
+        && rqg('entryDevice', '') == 'pc'
+        && phStampsOk()
+        && rqg('po', null) is map;
       allow update: if isProdOps() && phDraftStep(rsd(), rqd());
       allow delete: if false;
     }
@@ -2567,7 +2571,7 @@ service cloud.firestore {
     //                                                        a NEW pos/{poId} that names this draft -- phIssueOk; 'issued' is terminal)
     //   ready -> ready, draft -> issued, anything leaving issued: refused.
     function phDraftStep(r, d) {
-      let k = d.diff(r).affectedKeys();
+      let k = dk(d, r);
       return r.get('status', '') in ['draft', 'ready']
         && d.get('rev', 0) == r.get('rev', 0) + 1
         && phBy(d.get('updatedBy', ''))
@@ -2612,14 +2616,11 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOps()
         && id.matches('^PO-[0-9]{3,}$')
-        && rqd().keys().hasOnly(['poId','status','rev','plannedCutDate','masterId','masterName','plannedFabric','rollsChecklist','note','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
-        && rqd().get('poId', '') == id
-        && rqd().get('status', '') == 'open'
-        && rqd().get('rev', 0) == 1
-        && phBy(rqd().get('createdBy', ''))
-        && phBy(rqd().get('updatedBy', ''))
-        && rqd().get('createdAt', null) is number
-        && rqd().get('updatedAt', null) is number
+        && kOnly(rqd(), ['poId','status','rev','plannedCutDate','masterId','masterName','plannedFabric','rollsChecklist','note','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
+        && rqg('poId', '') == id
+        && rqg('status', '') == 'open'
+        && rqg('rev', 0) == 1
+        && phStampsOk()
         && phJobShapeOk(rqd());
       allow update: if isProdOps() && phJobStep(rsd(), rqd());
       allow delete: if false;
@@ -2654,7 +2655,7 @@ service cloud.firestore {
     // and the caller) when the status BECOMES complete; doneAt (a number) when it becomes done;
     // never on any other step. A stored value stays typed whatever step is next.
     function phJobStep(r, d) {
-      let k = d.diff(r).affectedKeys();
+      let k = dk(d, r);
       let rs = r.get('status', '');
       let ds = d.get('status', '');
       return k.hasOnly(['status','rev','plannedCutDate','masterId','masterName','plannedFabric','rollsChecklist','note','completedAt','completedBy','doneAt','updatedAt','updatedBy'])
@@ -2686,27 +2687,23 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOpsManager()
         && id.matches('^CM-[0-9]{3,}$')
-        && rqd().keys().hasOnly(['id','name','nameKey','kind','active','aliases','notes','createdAt','createdBy','createdByName','updatedAt','updatedBy','retiredAt','retiredBy','retiredReason'])
-        && rqd().get('id', '') == id
-        && rqd().get('active', false) == true
-        && rqd().get('kind', '') in ['inhouse','outsource','unset']
+        && kOnly(rqd(), ['id','name','nameKey','kind','active','aliases','notes','createdAt','createdBy','createdByName','updatedAt','updatedBy','retiredAt','retiredBy','retiredReason'])
+        && rqg('id', '') == id
+        && rqg('active', false) == true
+        && rqg('kind', '') in ['inhouse','outsource','unset']
         && phMasterShapeOk(rqd())
-        && phBy(rqd().get('createdBy', ''))
-        && phBy(rqd().get('updatedBy', ''))
-        && rqd().get('createdAt', null) is number
-        && rqd().get('updatedAt', null) is number;
+        && phStampsOk();
       allow update: if isProdOpsManager()
-        && rqd().diff(rsd()).affectedKeys()
+        && dk(rqd(), rsd())
              .hasOnly(['name','nameKey','kind','active','aliases','notes','retiredAt','retiredBy','retiredReason','updatedAt','updatedBy'])
-        && rqd().get('kind', '') in ['inhouse','outsource','unset']
+        && rqg('kind', '') in ['inhouse','outsource','unset']
         && phMasterShapeOk(rqd())
-        && phBy(rqd().get('updatedBy', ''))
-        && rqd().get('updatedAt', null) is number;
+        && phUpdStampOk();
       allow delete: if false;
     }
     function phMasterShapeOk(d) {
-      return d.get('name', '') is string && d.get('name', '').size() >= 1 && d.get('name', '').size() <= 40
-        && d.get('nameKey', '') is string && d.get('nameKey', '').size() >= 1 && d.get('nameKey', '').size() <= 40
+      return strB(d.get('name', ''), 1, 40)
+        && strB(d.get('nameKey', ''), 1, 40)
         && d.get('aliases', []) is list && d.get('aliases', []).size() <= 20;
     }
 
@@ -2716,21 +2713,17 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOpsManager()
         && code.matches('^[A-Z0-9][A-Z0-9._-]{1,39}$')
-        && rqd().keys().hasOnly(['code','unit','grossPerPiece','tolerancePct','sizes','sizeModel','reason','rev','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
-        && rqd().get('code', '') == code
-        && rqd().get('rev', 0) == 1
+        && kOnly(rqd(), ['code','unit','grossPerPiece','tolerancePct','sizes','sizeModel','reason','rev','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
+        && rqg('code', '') == code
+        && rqg('rev', 0) == 1
         && phStandardShapeOk(rqd())
-        && phBy(rqd().get('createdBy', ''))
-        && phBy(rqd().get('updatedBy', ''))
-        && rqd().get('createdAt', null) is number
-        && rqd().get('updatedAt', null) is number;
+        && phStampsOk();
       allow update: if isProdOpsManager()
-        && rqd().diff(rsd()).affectedKeys()
+        && dk(rqd(), rsd())
              .hasOnly(['unit','grossPerPiece','tolerancePct','sizes','sizeModel','reason','rev','updatedAt','updatedBy'])
-        && rqd().get('rev', 0) == rsd().get('rev', 0) + 1
+        && rqg('rev', 0) == rsg('rev', 0) + 1
         && phStandardShapeOk(rqd())
-        && phBy(rqd().get('updatedBy', ''))
-        && rqd().get('updatedAt', null) is number;
+        && phUpdStampOk();
       allow delete: if false;
     }
     function phStandardShapeOk(d) {
@@ -2750,39 +2743,35 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOpsManager()
         && code.matches('^[A-Z0-9][A-Z0-9._-]{1,39}$')
-        && rqd().keys().hasOnly(['code','rev','placements','pantones','embroidery','notes','reason','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
-        && rqd().get('code', '') == code
-        && rqd().get('rev', 0) == 1
+        && kOnly(rqd(), ['code','rev','placements','pantones','embroidery','notes','reason','createdAt','createdBy','createdByName','updatedAt','updatedBy'])
+        && rqg('code', '') == code
+        && rqg('rev', 0) == 1
         && phInstrShapeOk(rqd())
-        && phBy(rqd().get('createdBy', ''))
-        && phBy(rqd().get('updatedBy', ''))
-        && rqd().get('createdAt', null) is number
-        && rqd().get('updatedAt', null) is number;
+        && phStampsOk();
       allow update: if isProdOpsManager()
-        && rqd().diff(rsd()).affectedKeys()
+        && dk(rqd(), rsd())
              .hasOnly(['placements','pantones','embroidery','notes','reason','rev','updatedAt','updatedBy'])
-        && rqd().get('rev', 0) == rsd().get('rev', 0) + 1
+        && rqg('rev', 0) == rsg('rev', 0) + 1
         && phInstrShapeOk(rqd())
-        && rqd().get('reason', '') is string
-        && rqd().get('reason', '').size() >= 1
-        && phBy(rqd().get('updatedBy', ''))
-        && rqd().get('updatedAt', null) is number;
+        && rqg('reason', '') is string
+        && rqg('reason', '').size() >= 1
+        && phUpdStampOk();
       allow delete: if false;
 
       // Append-only: one full snapshot per revision, id = the revision number, written with the save.
       match /revisions/{n} {
         allow read: if isQaRead() || signedIn();
         allow create: if isProdOpsManager()
-          && rqd().keys().hasOnly(['code','rev','placements','pantones','embroidery','notes','reason','at','by','byName'])
-          && rqd().get('code', '') == code
-          && rqd().get('rev', 0) is int
-          && n == string(rqd().get('rev', 0))
-          && rqd().get('rev', 0) >= 1
+          && kOnly(rqd(), ['code','rev','placements','pantones','embroidery','notes','reason','at','by','byName'])
+          && rqg('code', '') == code
+          && rqg('rev', 0) is int
+          && n == string(rqg('rev', 0))
+          && rqg('rev', 0) >= 1
           && existsAfter(/databases/$(database)/documents/ph_article_instructions/$(code))
-          && getAfter(/databases/$(database)/documents/ph_article_instructions/$(code)).data.get('rev', 0) == rqd().get('rev', 0)
+          && getAfter(/databases/$(database)/documents/ph_article_instructions/$(code)).data.get('rev', 0) == rqg('rev', 0)
           && phInstrShapeOk(rqd())
-          && phBy(rqd().get('by', ''))
-          && rqd().get('at', null) is number;
+          && phBy(rqg('by', ''))
+          && rqg('at', null) is number;
         allow update, delete: if false;
       }
     }
@@ -2794,7 +2783,7 @@ service cloud.firestore {
         && d.get('notes', {}).keys().hasOnly(['en','ur'])
         && d.get('notes', {}).get('en', '') is string && d.get('notes', {}).get('en', '').size() <= 1000
         && d.get('notes', {}).get('ur', '') is string && d.get('notes', {}).get('ur', '').size() <= 1000
-        && d.get('reason', '') is string && d.get('reason', '').size() <= 300;
+        && strB(d.get('reason', ''), 0, 300);
     }
 
     // po_marks/{PO-nnn}: the managers' marks on ONE PO (priority, hold with a reason, a highlight colour, a short custom
@@ -2810,18 +2799,18 @@ service cloud.firestore {
     }
     function phMarkTextOk(v, hi) { return v is string && v.size() >= 1 && v.size() <= hi && !v.matches(' +'); }
     function phMarksShapeOk(m) {
-      return m is map && m.keys().hasOnly(['priority','hold','highlight','label'])
+      return m is map && kOnly(m, ['priority','hold','highlight','label'])
         && (!('priority' in m) || m.priority in ['urgent','high'])
-        && (!('hold' in m) || (m.hold is map && m.hold.keys().hasOnly(['reason']) && phMarkTextOk(m.hold.get('reason', null), 200)))
+        && (!('hold' in m) || (m.hold is map && kOnly(m.hold, ['reason']) && phMarkTextOk(m.hold.get('reason', null), 200)))
         && (!('highlight' in m) || m.highlight in ['amber','red','green','blue','purple','teal'])
         && (!('label' in m) || phMarkTextOk(m.label, 60));
     }
     function phMarksDocOk(d) {
       return phMarksShapeOk(d.get('marks', null))
         && d.get('noteCount', null) is int && d.noteCount >= 0 && d.noteCount <= 100000
-        && (d.get('lastNote', '') is string && d.get('lastNote', '').size() <= 140)
-        && (d.get('lastNoteBy', '') is string && d.get('lastNoteBy', '').size() <= 60)
-        && d.get('updatedByName', '') is string && d.get('updatedByName', '').size() <= 60
+        && (strB(d.get('lastNote', ''), 0, 140))
+        && (strB(d.get('lastNoteBy', ''), 0, 60))
+        && strB(d.get('updatedByName', ''), 0, 60)
         && phBy(d.get('updatedBy', ''))
         && phMarkAtOk(d.get('updatedAt', null));
     }
@@ -2829,23 +2818,23 @@ service cloud.firestore {
       allow read: if isQaRead() || signedIn();
       allow create: if isProdOpsManager()
         && id.matches('^PO-[0-9]{3,}$')
-        && rqd().keys().hasOnly(['poId','rev','marks','noteCount','lastNote','lastNoteBy','lastNoteAt','createdAt','createdBy','updatedAt','updatedBy','updatedByName'])
-        && rqd().get('poId', '') == id
-        && rqd().get('rev', 0) == 1
-        && rqd().get('noteCount', 9) <= 1
-        && (rqd().get('lastNoteAt', 0) == 0 || phMarkAtOk(rqd().get('lastNoteAt', 0)))
+        && kOnly(rqd(), ['poId','rev','marks','noteCount','lastNote','lastNoteBy','lastNoteAt','createdAt','createdBy','updatedAt','updatedBy','updatedByName'])
+        && rqg('poId', '') == id
+        && rqg('rev', 0) == 1
+        && rqg('noteCount', 9) <= 1
+        && (rqg('lastNoteAt', 0) == 0 || phMarkAtOk(rqg('lastNoteAt', 0)))
         && phMarksDocOk(rqd())
-        && phBy(rqd().get('createdBy', ''))
-        && phMarkAtOk(rqd().get('createdAt', null))
+        && phBy(rqg('createdBy', ''))
+        && phMarkAtOk(rqg('createdAt', null))
         && exists(/databases/$(database)/documents/pos/$(id));
       allow update: if isProdOpsManager()
-        && rqd().diff(rsd()).affectedKeys()
+        && dk(rqd(), rsd())
              .hasOnly(['marks','rev','noteCount','lastNote','lastNoteBy','lastNoteAt','updatedAt','updatedBy','updatedByName'])
-        && rqd().get('rev', 0) == rsd().get('rev', 0) + 1
-        && (rqd().get('noteCount', -1) == rsd().get('noteCount', 0)
-            || rqd().get('noteCount', -1) == rsd().get('noteCount', 0) + 1)
-        && (rqd().get('lastNoteAt', 0) == rsd().get('lastNoteAt', 0)
-            || phMarkAtOk(rqd().get('lastNoteAt', 0)))
+        && rqg('rev', 0) == rsg('rev', 0) + 1
+        && (rqg('noteCount', -1) == rsg('noteCount', 0)
+            || rqg('noteCount', -1) == rsg('noteCount', 0) + 1)
+        && (rqg('lastNoteAt', 0) == rsg('lastNoteAt', 0)
+            || phMarkAtOk(rqg('lastNoteAt', 0)))
         && phMarksDocOk(rqd());
       allow delete: if false;
 
@@ -2854,16 +2843,16 @@ service cloud.firestore {
         allow read: if isQaRead() || signedIn();
         allow create: if isProdOpsManager()
           && row.matches('^[0-9]{13}-[A-Za-z0-9]{4}$')
-          && rqd().keys().hasOnly(['poId','seq','at','by','byName','text'])
-          && rqd().get('poId', '') == id
-          && rqd().get('seq', 0) is int
-          && rqd().get('seq', 0) >= 1
-          && phMarkTextOk(rqd().get('text', null), 500)
-          && rqd().get('byName', '') is string && rqd().get('byName', '').size() <= 60
-          && phBy(rqd().get('by', ''))
-          && phMarkAtOk(rqd().get('at', null))
+          && kOnly(rqd(), ['poId','seq','at','by','byName','text'])
+          && rqg('poId', '') == id
+          && rqg('seq', 0) is int
+          && rqg('seq', 0) >= 1
+          && phMarkTextOk(rqg('text', null), 500)
+          && strB(rqg('byName', ''), 0, 60)
+          && phBy(rqg('by', ''))
+          && phMarkAtOk(rqg('at', null))
           && existsAfter(/databases/$(database)/documents/po_marks/$(id))
-          && getAfter(/databases/$(database)/documents/po_marks/$(id)).data.get('noteCount', 0) == rqd().get('seq', 0);
+          && getAfter(/databases/$(database)/documents/po_marks/$(id)).data.get('noteCount', 0) == rqg('seq', 0);
         allow update, delete: if false;
       }
     }
@@ -2905,8 +2894,8 @@ service cloud.firestore {
     // The cut snapshot: exactly these keys, taken by the caller, and EQUAL to the PO's recorded cut (pos.cutQty), with cutting
     // recorded on the PO. A get() of a PO that does not exist fails, so a lock for a missing PO is refused.
     function phqcLockOk(l, id) {
-      return l is map && l.keys().hasOnly(['sizes','total','cutAt','cutBy','lockedAt','lockedBy','source'])
-        && l.keys().hasAll(['sizes','total','cutAt','cutBy','lockedAt','lockedBy','source'])
+      return l is map && kOnly(l, ['sizes','total','cutAt','cutBy','lockedAt','lockedBy','source'])
+        && kAll(l, ['sizes','total','cutAt','cutBy','lockedAt','lockedBy','source'])
         && phqcSizesOk(l.sizes) && l.total is int && l.total > 0
         && strB(l.cutAt, 0, 40) && strB(l.cutBy, 0, 60)
         && phBy(l.lockedBy) && pdrAtOk(l.lockedAt)
@@ -2916,9 +2905,9 @@ service cloud.firestore {
     }
     // One overrides row: the kind, the caller, the time and a reason of at least 5 characters; close_short names a cause.
     function phqcOverrideOk(o, kind) {
-      return o is map && o.keys().hasOnly(['kind','at','by','byName','reason','cause','before','after'])
+      return o is map && kOnly(o, ['kind','at','by','byName','reason','cause','before','after'])
         && o.get('kind', '') == kind && phBy(o.get('by', '')) && pdrAtOk(o.get('at', null))
-        && o.get('byName', '') is string && o.get('byName', '').size() <= 60
+        && strB(o.get('byName', ''), 0, 60)
         && phReasonOk(o.get('reason', null)) && o.get('reason', '').size() >= 5
         && (kind != 'close_short' || o.get('cause', '') in ['cutting_miscount','lost_in_line','damaged_before_qc','other'])
         && (!('before' in o) || o.before is map) && (!('after' in o) || o.after is map);
@@ -2933,8 +2922,8 @@ service cloud.firestore {
       // QC Department Phase 0: tolPct / tolBasis are OPTIONAL (a flow:2 recon created from now on carries both: 2 / 'total' = 2 % of
       // the PO total, none under 40 units; every older recon has neither and keeps its 2 %-per-size rule). Both or neither; 'total'
       // only on a flow:2 PO; never changed after create (no update step lists them).
-      return d.keys().hasOnly(['poId','status','rev','cutLock','lotCount','voidCount','lastLotAt','overrides','legacyIds','closedAt','closedBy','closedByName','closeVerdict','createdAt','createdBy','updatedAt','updatedBy','updatedByName','tolPct','tolBasis'])
-        && d.keys().hasAll(['poId','status','rev','cutLock','lotCount','voidCount','lastLotAt','overrides','legacyIds','closedAt','closedBy','closedByName','closeVerdict','createdAt','createdBy','updatedAt','updatedBy','updatedByName'])
+      return kOnly(d, ['poId','status','rev','cutLock','lotCount','voidCount','lastLotAt','overrides','legacyIds','closedAt','closedBy','closedByName','closeVerdict','createdAt','createdBy','updatedAt','updatedBy','updatedByName','tolPct','tolBasis'])
+        && kAll(d, ['poId','status','rev','cutLock','lotCount','voidCount','lastLotAt','overrides','legacyIds','closedAt','closedBy','closedByName','closeVerdict','createdAt','createdBy','updatedAt','updatedBy','updatedByName'])
         && (('tolPct' in d) == ('tolBasis' in d))
         && (!('tolPct' in d) || (d.tolPct is number && d.tolPct >= 0 && d.tolPct <= 10))
         && (!('tolBasis' in d) || d.tolBasis in ['total','size'])
@@ -3004,7 +2993,7 @@ service cloud.firestore {
         && phqcOneMore(d, r, 'reopen');
     }
     function phqcReconUpdateOk(d, r, id) {
-      let k = d.diff(r).affectedKeys();
+      let k = dk(d, r);
       return d.rev == r.rev + 1 && phqcStampOk(d)
         && (r.status == 'closed' ? phqcReopenStepOk(d, r, k)
            : !(r.status in ['locked','reopened']) ? false
@@ -3031,8 +3020,8 @@ service cloud.firestore {
     function phqcLotCreateOk(d, row) {
       return row.matches('^PO-[0-9]{3,}-[0-9]{13}-[A-Za-z0-9]{4}$')
         // QC Department Phase 0: optional `bundles` [{id,size,qty}], at most 60 (the rules cannot loop the elements; the app cleans them).
-        && d.keys().hasOnly(['poId','seq','sizes','total','day','note','at','by','byName','status','src','bundles'])
-        && d.keys().hasAll(['poId','seq','sizes','total','day','note','at','by','byName','status','src'])
+        && kOnly(d, ['poId','seq','sizes','total','day','note','at','by','byName','status','src','bundles'])
+        && kAll(d, ['poId','seq','sizes','total','day','note','at','by','byName','status','src'])
         && (!('bundles' in d) || (d.bundles is list && d.bundles.size() <= 60))
         && phqcLotIdOk(row, d.poId)
         && d.status == 'live' && d.src in ['qc','legacy'] && (d.src == 'qc' || isProdOpsManager())
@@ -3049,7 +3038,7 @@ service cloud.firestore {
                == get(/databases/$(database)/documents/po_qc_recon/$(d.poId)).data.rev + 1);
     }
     function phqcLotVoidOk(d, r) {
-      return d.diff(r).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidReason'])
+      return dk(d, r).hasOnly(['status','voidedAt','voidedBy','voidReason'])
         && r.status == 'live' && d.status == 'void'
         && phBy(d.get('voidedBy', '')) && pdrAtOk(d.get('voidedAt', null))
         && phReasonOk(d.get('voidReason', null)) && d.get('voidReason', '').size() >= 3
@@ -3069,12 +3058,12 @@ service cloud.firestore {
     // the Production Ops team keeps writing every type through that block. Mirror: js/ph-write.js PHQC_FLOOR_HIST_TYPES.
     match /pos/{doc}/history/{row} {
       allow create: if isQcFloor()
-                    && rqd().get('type', '') in ['qc_lot_added','qc_lot_voided','qc_cut_locked','qc_closed','qc_receiving_started']
+                    && rqg('type', '') in ['qc_lot_added','qc_lot_voided','qc_cut_locked','qc_closed','qc_receiving_started']
                     && row.matches('^[0-9]{13}-[A-Za-z0-9]{4}$')
-                    && rqd().keys().hasOnly(['at','by','byName','type','from','to','reason','data'])
-                    && rqd().get('at', null) is number
-                    && phBy(rqd().get('by', ''))
-                    && rqd().get('data', {}) is map
+                    && kOnly(rqd(), ['at','by','byName','type','from','to','reason','data'])
+                    && rqg('at', null) is number
+                    && phBy(rqg('by', ''))
+                    && rqg('data', {}) is map
                     && phHistoryShapeOk(rqd())
                     && existsAfter(/databases/$(database)/documents/pos/$(doc));
     }
@@ -3090,27 +3079,27 @@ service cloud.firestore {
       allow create: if isProdOpsManager() && (
            (doc == 'main'
               && phSettingsOk(rqd())
-              && rqd().get('rev', 0) == 1
-              && (rqd().get('pcOnlyHard', false) == false || isOwner()))
+              && rqg('rev', 0) == 1
+              && (rqg('pcOnlyHard', false) == false || isOwner()))
         || (doc == 'counters'
-              && rqd().keys().hasOnly(['cutting_masters','updatedAt','updatedBy'])
-              && rqd().get('cutting_masters', 0) is number
-              && rqd().get('cutting_masters', 0) >= 1
-              && rqd().get('cutting_masters', 0) <= 50
-              && rqd().get('updatedAt', null) is number
-              && phBy(rqd().get('updatedBy', ''))));
+              && kOnly(rqd(), ['cutting_masters','updatedAt','updatedBy'])
+              && rqg('cutting_masters', 0) is number
+              && rqg('cutting_masters', 0) >= 1
+              && rqg('cutting_masters', 0) <= 50
+              && rqg('updatedAt', null) is number
+              && phBy(rqg('updatedBy', ''))));
       allow update: if isProdOpsManager() && (
            (doc == 'main'
               && phSettingsOk(rqd())
-              && rqd().get('rev', 0) == rsd().get('rev', 0) + 1
-              && (rqd().get('pcOnlyHard', false) == rsd().get('pcOnlyHard', false) || isOwner()))
+              && rqg('rev', 0) == rsg('rev', 0) + 1
+              && (rqg('pcOnlyHard', false) == rsg('pcOnlyHard', false) || isOwner()))
         || (doc == 'counters'
-              && rqd().keys().hasOnly(['cutting_masters','updatedAt','updatedBy'])
-              && rqd().get('cutting_masters', 0) is number
-              && rqd().get('cutting_masters', 0) > rsd().get('cutting_masters', 0)
-              && rqd().get('cutting_masters', 0) <= rsd().get('cutting_masters', 0) + 50
-              && rqd().get('updatedAt', null) is number
-              && phBy(rqd().get('updatedBy', ''))));
+              && kOnly(rqd(), ['cutting_masters','updatedAt','updatedBy'])
+              && rqg('cutting_masters', 0) is number
+              && rqg('cutting_masters', 0) > rsg('cutting_masters', 0)
+              && rqg('cutting_masters', 0) <= rsg('cutting_masters', 0) + 50
+              && rqg('updatedAt', null) is number
+              && phBy(rqg('updatedBy', ''))));
       allow delete: if false;
     }
     // skipDays: the rules language has no loop, so the ELEMENTS of this list (day strings,
@@ -3129,7 +3118,7 @@ service cloud.firestore {
         && (l.size() < 6 || l[5] in [0,1,2,3,4,5,6]);
     }
     function phSettingsOk(d) {
-      return d.keys().hasOnly(['dailyCapacity','skipDays','offWeekdays','delayTargetDays','stuckDays','grossOverTolPct','grossUnderTolPct','cutGate','pcOnlyHard','rev','updatedAt','updatedBy'])
+      return kOnly(d, ['dailyCapacity','skipDays','offWeekdays','delayTargetDays','stuckDays','grossOverTolPct','grossUnderTolPct','cutGate','pcOnlyHard','rev','updatedAt','updatedBy'])
         && (!('dailyCapacity' in d) || (d.dailyCapacity is number && d.dailyCapacity >= 1 && d.dailyCapacity <= 100000))
         && (!('skipDays' in d) || (d.skipDays is list && d.skipDays.size() <= 5000))
         && (!('offWeekdays' in d) || phWeekdaysOk(d.offWeekdays))
@@ -3171,19 +3160,19 @@ service cloud.firestore {
       allow create: if isBoardUser()
         && rqd().adminUid == request.auth.uid
         && ( isQa()
-             ? ( rqd().get('qa', false) == true
-                 && rqd().get('memberUids', []) == [request.auth.uid] )
-             : rqd().get('qa', false) != true );
+             ? ( rqg('qa', false) == true
+                 && rqg('memberUids', []) == [request.auth.uid] )
+             : rqg('qa', false) != true );
       allow update: if isBoardUser()
         && (request.auth.uid == rsd().adminUid || isBoardOwner())
         && tbQaSame(rqd(), rsd())
         && ( !isQa()
-             || ( rsd().get('qa', false) == true
+             || ( rsg('qa', false) == true
                   && rqd().adminUid == request.auth.uid
-                  && rqd().get('memberUids', []) == [request.auth.uid] ) );
+                  && rqg('memberUids', []) == [request.auth.uid] ) );
       allow delete: if isBoardUser()
         && (request.auth.uid == rsd().adminUid || isBoardOwner())
-        && ( !isQa() || rsd().get('qa', false) == true );
+        && ( !isQa() || rsg('qa', false) == true );
     }
 
     // board_items/{id}: the whole product. Query as: visibility=='shared',
@@ -3198,10 +3187,10 @@ service cloud.firestore {
         && rqd().ownerUid == request.auth.uid
         && request.auth.uid in rqd().assigneeUids
         && ( isQa()
-             ? ( rqd().get('qa', false) == true
+             ? ( rqg('qa', false) == true
                  && rqd().assigneeUids == [request.auth.uid]
-                 && tbQaList(rqd().get('listId', null)) )
-             : rqd().get('qa', false) != true );
+                 && tbQaList(rqg('listId', null)) )
+             : rqg('qa', false) != true );
 
       // THE LOCK IS THE POINT OF THE WHOLE PRODUCT, and it is enforced
       // here rather than in the UI: on a locked item only the locker (or a
@@ -3212,25 +3201,25 @@ service cloud.firestore {
       allow update: if isBoardUser()
         && ( request.auth.uid in rsd().assigneeUids
              || request.auth.uid == rsd().ownerUid
-             || tbListAdmin(rsd().get('listId', null))
+             || tbListAdmin(rsg('listId', null))
              || isBoardOwner() )
         && tbLockOk()
         && tbQaSame(rqd(), rsd())
         && ( !isQa()
              || ( rsd().ownerUid == request.auth.uid
-                  && rsd().get('qa', false) == true
+                  && rsg('qa', false) == true
                   && rqd().ownerUid == request.auth.uid
                   && rqd().assigneeUids == [request.auth.uid]
-                  && tbQaList(rqd().get('listId', null)) ) );
+                  && tbQaList(rqg('listId', null)) ) );
 
       allow delete: if isBoardUser()
         && (request.auth.uid == rsd().ownerUid || isBoardOwner())
-        && ( rsd().get('locked', false) != true
-             || request.auth.uid == rsd().get('lockedBy', '')
+        && ( rsg('locked', false) != true
+             || request.auth.uid == rsg('lockedBy', '')
              || isBoardOwner() )
         && ( !isQa()
-             || ( rsd().get('qa', false) == true
-                  && tbQaList(rsd().get('listId', null)) ) );
+             || ( rsg('qa', false) == true
+                  && tbQaList(rsg('listId', null)) ) );
 
       // Comments: readable exactly as far as the item is. Editing and
       // deleting are your own only; a Board owner may delete one for
@@ -3511,7 +3500,7 @@ service cloud.firestore {
       return isMasterAccounts()
         && o.get('derived', false) == true
         && o.status != 'void'
-        && n.diff(o).affectedKeys().hasOnly(['dispute','disputes'])
+        && dk(n, o).hasOnly(['dispute','disputes'])
         && x is map
         && x.get('state', null) in ['open','resolved']
         && maText(x.get('reason', null))
@@ -3524,12 +3513,12 @@ service cloud.firestore {
         && n.disputes[h.size()].get('by', null) == maUser()
         && (x.state == 'open'
           ? !(o.get('dispute', null) is map && o.dispute.get('state', null) == 'open')
-            && x.keys().hasOnly(['state','reason','by','at'])
+            && kOnly(x, ['state','reason','by','at'])
             && x.get('by', null) == maUser()
             && x.get('at', null) is number && nearMs(x.at, 300000)
             && n.disputes[h.size()].get('at', null) == x.at && n.disputes[h.size()].get('reason', null) == x.reason
           : o.get('dispute', null) is map && o.dispute.get('state', null) == 'open'
-            && x.keys().hasOnly(['state','reason','by','at','resolvedBy','resolvedAt','note'])
+            && kOnly(x, ['state','reason','by','at','resolvedBy','resolvedAt','note'])
             && x.get('by', null) == o.dispute.get('by', null)
             && x.get('at', null) == o.dispute.get('at', null)
             && x.reason == o.dispute.get('reason', null)
@@ -3554,9 +3543,9 @@ service cloud.firestore {
     function maClaimOk(docId) {
       let n = rqd();
       let c = n.get('collection', null);
-      let was = resource == null ? null : rsd().get('collection', null);
+      let was = resource == null ? null : rsg('collection', null);
       return isMasterAccounts()
-        && n.keys().hasOnly(['doc','collection','at','by','releasedAt'])
+        && kOnly(n, ['doc','collection','at','by','releasedAt'])
         && n.get('doc', null) == docId
         && n.get('by', null) == maUser()
         && n.get('at', null) is number && nearMs(n.at, 300000)
@@ -3648,7 +3637,7 @@ service cloud.firestore {
       let n = rqd();
       let derived = ['rev','edits','month','quarter','fy','historical','difference','bookBalance','flags','reviewedAt','reviewedBy'];
       let figures = ['date','amount','tax','party','account','holder','from','to','owner','lines','counted','net'];
-      let k = n.diff(o).affectedKeys();
+      let k = dk(n, o);
       return isMasterAccounts()
         && o.status != 'void'
         && n.status == o.status
@@ -3686,7 +3675,7 @@ service cloud.firestore {
         && o.status != 'void' && n.status == 'void'
         && n.voidedBy == maUser()
         && maText(n.voidReason)
-        && n.diff(o).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
+        && dk(n, o).hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
         && !maLocked(o.quarter);
     }
     function maConfirmOk() {
@@ -3694,7 +3683,7 @@ service cloud.firestore {
       let n = rqd();
       return isMasterAccounts()
         && o.status == 'pending' && n.status == 'posted'
-        && n.diff(o).affectedKeys().hasOnly(['status','confirmedBy','confirmedAt','confirmedFor','confirmVia'])
+        && dk(n, o).hasOnly(['status','confirmedBy','confirmedAt','confirmedFor','confirmVia'])
         && n.confirmedBy == maUser()
         && ( (n.confirmVia == 'app' && o.get('confirmBy', null) == maUser())
           || (n.confirmVia == 'paper' && o.get('confirmPaper', false) == true
@@ -3707,7 +3696,7 @@ service cloud.firestore {
     function maReviewOk() {
       let n = rqd();
       return isMasterAccounts()
-        && n.diff(rsd()).affectedKeys().hasOnly(['reviewedAt','reviewedBy'])
+        && dk(n, rsd()).hasOnly(['reviewedAt','reviewedBy'])
         && n.reviewedBy == maUser()
         && !maLocked(rsd().quarter);
     }
@@ -3717,7 +3706,7 @@ service cloud.firestore {
       let n = rqd();
       return isMasterAccounts()
         && o.get('reopenedAt', null) == null
-        && n.diff(o).affectedKeys().hasOnly(['reopenedAt','reopenedBy','reopenReason'])
+        && dk(n, o).hasOnly(['reopenedAt','reopenedBy','reopenReason'])
         && n.reopenedAt != null
         && n.reopenedBy == maUser()
         && maText(n.reopenReason);
@@ -3734,7 +3723,7 @@ service cloud.firestore {
       let a = /databases/$(database)/documents/ma_audit/$(n.relockAudit);
       return isMasterAccounts()
         && !(o.get('locked', false) == true && o.get('reopenedAt', null) == null)
-        && n.diff(o).affectedKeys().hasOnly(['locked','reopenedAt','reopenedBy','reopenReason','closedBy','closedAt','relockAudit','reopens'])
+        && dk(n, o).hasOnly(['locked','reopenedAt','reopenedBy','reopenReason','closedBy','closedAt','relockAudit','reopens'])
         && n.quarter == q
         && n.locked == true
         && n.get('reopenedAt', null) == null && n.get('reopenedBy', null) == null && n.get('reopenReason', null) == null
@@ -3795,10 +3784,10 @@ service cloud.firestore {
     match /ma_cpr/{docId} {
       allow read:   if isMasterAccounts();
       allow create: if maStatementCreateOk(docId);
-      allow update: if rsd().get('derived', null) == false
+      allow update: if rsg('derived', null) == false
                       ? (maEditOk('cpr', ['date','ref','lines','amount','net','grossCod','fees','taxes','tax','parcels','note','tags','attachments'])
                          || maVoidOk() || maReviewOk())
-                      : (rsd().get('derived', false) == true && (maReviewOk() || maDisputeOk()));
+                      : (rsg('derived', false) == true && (maReviewOk() || maDisputeOk()));
       allow delete: if false;
     }
     // A collection: the cash counted against one or several statements
@@ -3830,7 +3819,7 @@ service cloud.firestore {
         && rqd().quarter == q
         && rqd().locked == true
         && rqd().closedBy == maUser()
-        && rqd().get('reopenedAt', null) == null;
+        && rqg('reopenedAt', null) == null;
       allow update: if maReopenOk() || maRelockOk(q);
       allow delete: if false;
     }
@@ -3881,8 +3870,8 @@ service cloud.firestore {
     function isGpSettings() { return isOwner() || isMustafa(); }
     function gpNear(v) { return v is number && v > 0 && math.floor(v) == v && nearMs(v, 300000); }
     function gpPartyShapeOk(d, id) {
-      return d.keys().hasOnly(['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
-        && d.keys().hasAll(['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
+      return kOnly(d, ['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
+        && kAll(d, ['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
         && d.key == id
         && strB(d.name, 1, 80)
         && d.aliases is list && d.aliases.size() <= 20
@@ -3912,8 +3901,8 @@ service cloud.firestore {
     }
     // END gp_parties
     function gpSettingsShapeOk(d) {
-      return d.keys().hasOnly(['expectedBackDays','backdateDays','pdfOnePageLines','units','purposes','reasonLabels','extraQr','extraGateOut','extraPhotos','extraBarcode','schema','rev','updatedAt','updatedBy','log'])
-        && d.keys().hasAll(['schema','rev','updatedAt','updatedBy','log'])
+      return kOnly(d, ['expectedBackDays','backdateDays','pdfOnePageLines','units','purposes','reasonLabels','extraQr','extraGateOut','extraPhotos','extraBarcode','schema','rev','updatedAt','updatedBy','log'])
+        && kAll(d, ['schema','rev','updatedAt','updatedBy','log'])
         && d.schema == 1
         && d.rev is int && d.rev >= 1
         && gpNear(d.updatedAt) && phBy(d.updatedBy)
@@ -3974,8 +3963,8 @@ service cloud.firestore {
     function gpBoolOk(d, k) { return !(k in d) || d[k] is bool; }
     function gpClockOk(v) { return v is number && nearMs(v, 172800000); }
     function gpPassCreateOk(d, id) {
-      return d.keys().hasOnly(gpPassCreateKeys())
-        && d.keys().hasAll(['id','ts','name','issuer','article','dest','date'])
+      return kOnly(d, gpPassCreateKeys())
+        && kAll(d, ['id','ts','name','issuer','article','dest','date'])
         && id.matches('^GP-[0-9]{3,}$') && d.id == id
         && gpClockOk(d.ts)
         && strB(d.name, 1, 80)
@@ -4014,7 +4003,7 @@ service cloud.firestore {
     function gpPassUpdateOk(id) {
       let n = rqd();
       let o = rsd();
-      let aff = n.diff(o).affectedKeys();
+      let aff = dk(n, o);
       return n.id == o.id && (
         // the four people who manage passes (never Arfat, never a role)
         (isGpManager()
@@ -4031,7 +4020,7 @@ service cloud.firestore {
         || (signedIn() && aff.hasOnly(['cashLedgerId']) && !('cashLedgerId' in o) && 'sale' in o && strB(n.cashLedgerId, 0, 80))
         // anybody signed in, when the extra is on: the gate-out tick (once) and photo additions
         || (signedIn() && aff.hasOnly(['gateOut']) && !('gateOut' in o) && gpExtraOn('extraGateOut')
-            && n.gateOut is map && n.gateOut.keys().hasOnly(['at','by','byName','note']) && n.gateOut.keys().hasAll(['at','by'])
+            && n.gateOut is map && kOnly(n.gateOut, ['at','by','byName','note']) && kAll(n.gateOut, ['at','by'])
             && gpClockOk(n.gateOut.at) && phBy(n.gateOut.by)
             && (!('byName' in n.gateOut) || (strB(n.gateOut.byName, 0, 80)))
             && (!('note' in n.gateOut) || (strB(n.gateOut.note, 0, 300))))
@@ -4045,12 +4034,12 @@ service cloud.firestore {
       );
     }
     function gpPassDeleteOk() {
-      return isOwner() || (isMustafa() && rsd().get('gpType', '') == 'fabric' && !('gpReason' in rsd()));
+      return isOwner() || (isMustafa() && rsg('gpType', '') == 'fabric' && !('gpReason' in rsd()));
     }
     function gpRetCreateOk(d, id) {
       let pp = /databases/$(database)/documents/gatepasses/$(d.gpNum);
-      return d.keys().hasOnly(['id','ts','gpNum','vendor','article','unit','sentQty','returnedQty','cumulative','shortage','status','date','receivedBy','receivedByU','notes','reason','rev','log'])
-        && d.keys().hasAll(['id','ts','gpNum','returnedQty','cumulative','status','receivedBy','date'])
+      return kOnly(d, ['id','ts','gpNum','vendor','article','unit','sentQty','returnedQty','cumulative','shortage','status','date','receivedBy','receivedByU','notes','reason','rev','log'])
+        && kAll(d, ['id','ts','gpNum','returnedQty','cumulative','status','receivedBy','date'])
         && id.matches('^RET-[0-9]{3,}$') && d.id == id
         && gpClockOk(d.ts)
         && d.gpNum is string && d.gpNum.matches('^GP-[0-9]{3,}$')
@@ -4065,7 +4054,7 @@ service cloud.firestore {
     function gpRetUpdateOk() {
       let n = rqd();
       let o = rsd();
-      let aff = n.diff(o).affectedKeys();
+      let aff = dk(n, o);
       return isOwner() && n.id == o.id && n.gpNum == o.gpNum
         && aff.hasOnly(['voided','rev','log','returnedQty','cumulative','shortage','status','date','notes','updatedAt','updatedBy'])
         && (!aff.hasAny(['rev']) || n.rev == o.get('rev', 0) + 1)
@@ -4075,9 +4064,9 @@ service cloud.firestore {
       return o.get('kind', '') == 'edit' || (o.get('kind', '') == '' && o.get('type', '') == 'gp' && o.get('action', '') == 'edit');
     }
     function gpReqCreateOk(d, id) {
-      return d.keys().hasOnly(['id','v','ts','type','action','kind','targetId','targetRev','proposedData','currentData','summary','requestedBy','requestedByName','requestedByRole',
+      return kOnly(d, ['id','v','ts','type','action','kind','targetId','targetRev','proposedData','currentData','summary','requestedBy','requestedByName','requestedByRole',
           'status','reason','reviewedBy','reviewedByName','reviewedAt','reviewNote'])
-        && d.keys().hasAll(['id','ts','type','action','targetId','requestedBy','status','reason'])
+        && kAll(d, ['id','ts','type','action','targetId','requestedBy','status','reason'])
         && d.id == id && d.status == 'pending'
         && phBy(d.requestedBy)
         && gpClockOk(d.ts)
@@ -4093,7 +4082,7 @@ service cloud.firestore {
       let n = rqd();
       let o = rsd();
       return o.get('status', '') == 'pending' && n.status in ['approved','rejected']
-        && n.diff(o).affectedKeys().hasOnly(['status','reviewedBy','reviewedByName','reviewedAt','reviewNote','outcome'])
+        && dk(n, o).hasOnly(['status','reviewedBy','reviewedByName','reviewedAt','reviewNote','outcome'])
         && phBy(n.reviewedBy)
         && ((gpReqIsEdit(o) && isGpManager()) || isOwner());
     }
@@ -4128,8 +4117,8 @@ service cloud.firestore {
         && d.expired is bool;
     }
     function anCreateOk(d) {
-      return d.keys().hasOnly(['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
-        && d.keys().hasAll(['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
+      return kOnly(d, ['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
+        && kAll(d, ['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
         && anFieldsOk(d)
         && d.postedBy == userEmail().split('@')[0]
         && strB(d.postedByName, 0, 60)
@@ -4138,7 +4127,7 @@ service cloud.firestore {
         && d.rev == 1;
     }
     function anEditOk(o, n) {
-      return n.diff(o).affectedKeys().hasOnly(['title','body','audience','pinned','important','expiresOn','expired','rev'])
+      return dk(n, o).hasOnly(['title','body','audience','pinned','important','expiresOn','expired','rev'])
         && anFieldsOk(n)
         && n.rev == o.rev + 1;
     }
@@ -4152,8 +4141,8 @@ service cloud.firestore {
       allow read: if isQaRead() || isOM()
         || (anApproved() && rsd().username == userEmail().split('@')[0]);
       allow create: if anReader()
-        && rqd().keys().hasOnly(['announcementId','username','readAt'])
-        && rqd().keys().hasAll(['announcementId','username','readAt'])
+        && kOnly(rqd(), ['announcementId','username','readAt'])
+        && kAll(rqd(), ['announcementId','username','readAt'])
         && rqd().announcementId is string && rqd().announcementId.size() >= 1
         && rqd().username == userEmail().split('@')[0]
         && rqd().readAt is int
@@ -4184,8 +4173,8 @@ service cloud.firestore {
         || (isManager() && rtk().get('empId', '') != '' && krGrade() in ['P4', 'P5']);
     }
     function krCreateOk(d) {
-      return d.keys().hasOnly(['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
-        && d.keys().hasAll(['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
+      return kOnly(d, ['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
+        && kAll(d, ['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
         && strB(d.employeeId, 1, 64)
         && strB(d.employeeName, 1, 80)
         && d.machineId is string && d.machineId.size() == 4
@@ -4202,7 +4191,7 @@ service cloud.firestore {
         && d.history is list && d.history.size() == 1;
     }
     function krMoveOk(o, n) {
-      return n.diff(o).affectedKeys().hasOnly(['status','seenAt','doneAt','rev','history'])
+      return dk(n, o).hasOnly(['status','seenAt','doneAt','rev','history'])
         && n.rev == o.rev + 1
         && n.history is list && n.history.size() == o.history.size() + 1
         && n.seenAt is int && n.doneAt is int
@@ -4247,7 +4236,7 @@ service cloud.firestore {
         'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev'];
     }
     function joShapeOk(d) {
-      return d.keys().hasOnly(joKeys()) && d.keys().hasAll(joKeys())
+      return kOnly(d, joKeys()) && kAll(d, joKeys())
         && strB(d.ref, 4, 12)
         && strB(d.title, 1, 120)
         && strB(d.dept, 0, 60)
@@ -4293,10 +4282,10 @@ service cloud.firestore {
     }
     function joUpdateOk(o, n) {
       return joShapeOk(n) && n.rev == o.rev + 1
-        && !n.diff(o).affectedKeys().hasAny(['ref','createdBy','createdByName','createdAt'])
+        && !dk(n, o).hasAny(['ref','createdBy','createdByName','createdAt'])
         && joMoveOk(o, n)
         // only a draft can be edited; a published opening changes status (and the stamps) and nothing else
-        && (o.status == 'Draft' || n.diff(o).affectedKeys().hasOnly(['status','posted','updatedAt','rev']));
+        && (o.status == 'Draft' || dk(n, o).hasOnly(['status','posted','updatedAt','rev']));
     }
     match /job_openings/{id} {
       allow read: if isQaRead() || isOM();
@@ -4310,7 +4299,7 @@ service cloud.firestore {
       return ['ref','fullName','opening','stage','stageAt','source','phone','cnicLast6','expectedSalary','applied','docs','notes','createdBy','createdAt','updatedAt','rev'];
     }
     function jaShapeOk(d) {
-      return d.keys().hasOnly(jaKeys()) && d.keys().hasAll(jaKeys())
+      return kOnly(d, jaKeys()) && kAll(d, jaKeys())
         && strB(d.ref, 4, 12)
         && strB(d.fullName, 1, 80)
         && strB(d.opening, 1, 64)
@@ -4333,7 +4322,7 @@ service cloud.firestore {
     }
     function jaUpdateOk(o, n) {
       return jaShapeOk(n) && n.rev == o.rev + 1
-        && n.diff(o).affectedKeys().hasOnly(['stage','stageAt','notes','docs','updatedAt','rev'])
+        && dk(n, o).hasOnly(['stage','stageAt','notes','docs','updatedAt','rev'])
         // notes are append only: the old ones stay where they were, at most two new ones (a stage move and a note)
         && n.notes.size() >= o.notes.size() && n.notes.size() <= o.notes.size() + 2
         && n.notes[0:o.notes.size()] == o.notes;
@@ -4350,7 +4339,7 @@ service cloud.firestore {
       return ['ref','applicant','opening','round','interviewer','mode','date','time','status','rating','recommendation','feedback','createdBy','createdAt','doneAt','rev'];
     }
     function ivShapeOk(d) {
-      return d.keys().hasOnly(ivKeys()) && d.keys().hasAll(ivKeys())
+      return kOnly(d, ivKeys()) && kAll(d, ivKeys())
         && strB(d.ref, 4, 12)
         && strB(d.applicant, 1, 64)
         && strB(d.opening, 0, 64)
@@ -4373,7 +4362,7 @@ service cloud.firestore {
     // feedback: Scheduled to Done, or Done to Done (updating the feedback); nothing else about the booking changes
     function ivUpdateOk(o, n) {
       return ivShapeOk(n) && n.rev == o.rev + 1 && n.status == 'Done'
-        && n.diff(o).affectedKeys().hasOnly(['status','rating','recommendation','feedback','doneAt','rev'])
+        && dk(n, o).hasOnly(['status','rating','recommendation','feedback','doneAt','rev'])
         && (o.status == 'Scheduled' || n.doneAt == o.doneAt);
     }
     match /interviews/{id} {
@@ -4385,8 +4374,8 @@ service cloud.firestore {
 
     // ---- onboarding_tasks: one checklist per new hire (document id = the employee id), and `template`
     function obHireOk(id, d) {
-      return d.keys().hasOnly(['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
-        && d.keys().hasAll(['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
+      return kOnly(d, ['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
+        && kAll(d, ['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
         && d.kind == 'hire' && d.employee == id
         && strB(d.employeeName, 1, 80)
         && strB(d.designation, 0, 80)
@@ -4396,8 +4385,8 @@ service cloud.firestore {
         && d.startedAt is int && d.updatedAt is int && d.rev is int;
     }
     function obTemplateOk(d) {
-      return d.keys().hasOnly(['kind','items','updatedBy','updatedAt','rev'])
-        && d.keys().hasAll(['kind','items','updatedBy','updatedAt','rev'])
+      return kOnly(d, ['kind','items','updatedBy','updatedAt','rev'])
+        && kAll(d, ['kind','items','updatedBy','updatedAt','rev'])
         && d.kind == 'template'
         && d.items is list && d.items.size() >= 1 && d.items.size() <= 40
         && strB(d.updatedBy, 0, 64)
@@ -4409,7 +4398,7 @@ service cloud.firestore {
         || (id != 'template' && isOM() && obHireOk(id, rqd()) && rqd().rev == 1 && rqd().startedBy == pbuyUser());
       allow update: if (id == 'template' && isOwner() && obTemplateOk(rqd()) && rqd().rev == rsd().rev + 1)
         || (id != 'template' && isOM() && obHireOk(id, rqd()) && rqd().rev == rsd().rev + 1
-            && rqd().diff(rsd()).affectedKeys().hasOnly(['items','updatedAt','rev'])
+            && dk(rqd(), rsd()).hasOnly(['items','updatedAt','rev'])
             && rqd().items.size() == rsd().items.size());
       allow delete: if false;
     }
@@ -4444,7 +4433,7 @@ service cloud.firestore {
       return ['employeeId','employeeName','department','shift','fromDate','toDate','reason','status','requestedBy','requestedByName','createdAt','decidedBy','decidedByName','decidedAt','decisionNote'];
     }
     function srqCreateOk(d) {
-      return d.keys().hasOnly(srqKeys()) && d.keys().hasAll(srqKeys())
+      return kOnly(d, srqKeys()) && kAll(d, srqKeys())
         && strB(d.employeeId, 1, 64)
         && strB(d.employeeName, 1, 80)
         && strB(d.department, 0, 60)
@@ -4458,7 +4447,7 @@ service cloud.firestore {
         && d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.decisionNote == '';
     }
     function srqMoveOk(o, n) {
-      return n.diff(o).affectedKeys().hasOnly(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
+      return dk(n, o).hasOnly(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
         && ((o.status == 'waiting' && n.status in ['approved','rejected','cancelled'])
             || (o.status == 'approved' && n.status == 'cancelled'))
         && phBy(n.decidedBy)

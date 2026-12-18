@@ -10,6 +10,11 @@
    ───────────────────────────────────────────────────────────────────────── */
 'use strict';
 const fs=require('fs');
+/* firestore.rules uses short helper calls to stay under the compiled-size cap (see tests/rules-expand.js). Tests that assert on
+   the literal rule text read the rules as a string; hand them the expanded long form so their assertions are unchanged.
+   A Buffer read (the md5 allow-list in ph-mod-classic) stays byte-exact. */
+{const _rf=fs.readFileSync,_ex=require('./rules-expand');
+ fs.readFileSync=function(p){const r=_rf.apply(this,arguments);return(typeof r==='string'&&/firestore\.rules$/.test(String(p)))?_ex(r):r;};}
 const path=require('path');
 
 const only=process.argv.slice(2).filter(a=>!a.startsWith('-'));

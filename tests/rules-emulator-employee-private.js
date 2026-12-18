@@ -40,10 +40,10 @@ function withStep1(rules) {
 }
 function withStep2(rules) {
   const a = '&& (isOwner() || (!rqd().keys().hasAny(pieceOwnerKeys()) && !empIsMine(rqd())));';
-  const b = '&& (isOwner() || !rqd().diff(rsd()).affectedKeys().hasAny(pieceOwnerKeys()))\n        && empSelfOk();';
+  const b = '&& (isOwner() || !dk(rqd(), rsd()).hasAny(pieceOwnerKeys()))\n        && empSelfOk();';
   if (rules.indexOf(a) < 0 || rules.indexOf(b) < 0) throw new Error('step 2 lines not found in firestore.rules');
   return rules.replace(a, '&& !rqd().keys().hasAny(privKeys()) && (isOwner() || !empIsMine(rqd()));')
-    .replace(b, '&& !rqd().diff(rsd()).affectedKeys().hasAny(privKeys())\n        && empSelfOk();');
+    .replace(b, '&& !dk(rqd(), rsd()).hasAny(privKeys())\n        && empSelfOk();');
 }
 
 (async () => {
