@@ -589,7 +589,7 @@ function _pdMaybeParcels(force){
   if(force||_pdPar.state==='idle'||_pdPar.state==='error'||stale)pdLoadParcels();
 }
 function pdSetView(v){
-  _pdView=v==='stock'?'stock':v==='restock'&&pdv2rsCanSee()?'restock':v==='overview'?'overview':v==='returns'?'returns':v==='payments'?'payments':v==='statement'?'statement':v==='ledger'?'ledger':v==='costs'?'costs':'parcels';
+  _pdView=v==='stock'?'stock':v==='restock'&&pdv2rsCanSee()?'restock':v==='overview'?'overview':v==='returns'?'returns':v==='payments'?'payments':v==='statement'?'statement':v==='ledger'?'ledger':v==='costs'?'costs':v==='supplied'&&typeof pdv2inCanImport==='function'&&pdv2inCanImport()?'supplied':'parcels';
   if(_pdView==='statement'&&(_pdSt.set.state==='idle'||_pdSt.set.state==='error'))pdLoadStmtSettings();
   if(typeof _pdv2lgMaybeLoad==='function')_pdv2lgMaybeLoad();
   if(typeof _pdv2csMaybeLoad==='function')_pdv2csMaybeLoad();
@@ -1630,7 +1630,7 @@ function _pdBuild(){
   const loading=_pd.reg.state==='loading'||_pd.reg.state==='idle';
   if(loading)root.appendChild(pdv2Skel(3));
   const active=_pd.reg.rows.filter(r=>r.active!==false);
-  root.appendChild(pdv2Nav({items:[['overview','Overview'],['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['ledger','Ledger','ledger'],['costs','Costs','costs'],['stock','Stock and products']].concat(pdv2rsCanSee()?[['restock','Restock']]:[]),active:_pdView,onPick:pdSetView,label:'Project Denim view'}));
+  root.appendChild(pdv2Nav({items:[['overview','Overview'],['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['ledger','Ledger','ledger'],['costs','Costs','costs'],['stock','Stock and products']].concat(pdv2rsCanSee()?[['restock','Restock']]:[]).concat(typeof pdv2inCanImport==='function'&&pdv2inCanImport()?[['supplied','Supplied','delivered']]:[]),active:_pdView,onPick:pdSetView,label:'Project Denim view'}));
   if(_pdView==='overview')root.appendChild(pdv2ovSection());
   if(_pdView==='restock')root.appendChild(pdv2rsSection());
   if(_pdView==='parcels')root.appendChild(_pdParcelsSection());
@@ -1639,6 +1639,7 @@ function _pdBuild(){
   if(_pdView==='returns')root.appendChild(_pdReturnsSection());
   if(_pdView==='ledger')root.appendChild(pdv2lgSection());
   if(_pdView==='costs')root.appendChild(pdv2csSection());
+  if(_pdView==='supplied'&&typeof pdv2inSection==='function')root.appendChild(pdv2inSection());
   if(_pd.reg.state==='ok'&&_pdView==='stock'){
     if(_pd.reg.fromCache)root.appendChild(_pdEl('div','pd-note','Showing this device\'s saved copy of the registry (no server answer).'));
     const byId={};(_pd.cat.products||[]).forEach(p=>{byId[p.productId]=p;});

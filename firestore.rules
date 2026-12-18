@@ -2219,10 +2219,35 @@ service cloud.firestore {
     }
     // END project_denim_cost_proposals
 
-    // project_denim_intake: the units-supplied rows the Phase 10 Excel import will append. READ ONLY for now (the Overview ROI shows "Awaiting units supplied" while it is empty); Phase 10 adds its own create rule.
+    // project_denim_intake/{ts-rand}: ONE document per units-supplied IMPORT BATCH (Phase 10 Excel import). Created 'posted' by an owner (qty = the batch total, rows embedded); the ONLY change ever allowed is
+    // posted -> void (owner, with a reason). Never edited, never deleted. The rules cannot loop over `rows`, so they bound its size and rowCount; the app builds qty from the rows (js/pdv2-intake.js).
+    // Mirror: PDV2IN_FIELDS / PDV2IN_VOID_KEYS (tests/project-denim-intake.test.js holds them equal to these lists).
     match /project_denim_intake/{iid} {
       allow read: if isQaRead() || isDenimReader();
-      allow write: if false;
+      allow create: if isDenimOwner()
+        && iid.matches('^[0-9]{13}-[a-z0-9]{4}$')
+        && request.resource.data.keys().hasOnly(['qty','rowCount','fileName','hash','dupOf','rows','by','byName','at','status'])
+        && request.resource.data.keys().hasAll(['qty','rowCount','fileName','hash','dupOf','rows','by','byName','at','status'])
+        && request.resource.data.qty is int && request.resource.data.qty >= 1 && request.resource.data.qty <= 150000000
+        && request.resource.data.rows is list && request.resource.data.rows.size() >= 1 && request.resource.data.rows.size() <= 1500
+        && request.resource.data.rowCount is int && request.resource.data.rowCount == request.resource.data.rows.size()
+        && request.resource.data.fileName is string && request.resource.data.fileName.size() <= 120
+        && request.resource.data.hash is string && request.resource.data.hash.size() >= 3 && request.resource.data.hash.size() <= 40
+        && request.resource.data.dupOf is string && request.resource.data.dupOf.size() <= 40
+        && phBy(request.resource.data.by)
+        && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
+        && pdrAtOk(request.resource.data.at)
+        && request.resource.data.status == 'posted';
+      allow update: if isDenimOwner()
+        && resource.data.status == 'posted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
+        && request.resource.data.keys().hasAll(['status','voidedAt','voidedBy','voidedByName','voidReason'])
+        && request.resource.data.status == 'void'
+        && phBy(request.resource.data.voidedBy)
+        && request.resource.data.voidedByName is string && request.resource.data.voidedByName.size() <= 60
+        && pdrAtOk(request.resource.data.voidedAt)
+        && phReasonOk(request.resource.data.voidReason) && request.resource.data.voidReason.size() >= 3;
+      allow delete: if false;
     }
     // END project_denim_intake
 

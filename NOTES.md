@@ -443,3 +443,8 @@
 - Gotcha: a section must not reload on 'error' inside paint (infinite loop); retry by button only.
 - Owner: republish firestore.rules from repo file. Emulator denim: 147 passed.
 - Next: Phase 6 isDenimPartner/pdv2lgIsPartner; Phase 10 intake rows + create rule; month close snapshots if wanted.
+
+
+## Denim v2 Phase 10 (units supplied import)
+- Done: js/pdv2-intake.js (batch doc w/ embedded rows, top-level qty feeds Phase 5), Supplied tab (owner-only), rules block project_denim_intake (needs Console republish), tests project-denim-intake (64) + emulator (155), CSS block pdv2-intake, cache v462.
+- Gotcha: Phase 6 roles: swap pdv2inCanImport() to pdv2rl* when js/pdv2-roles.js lands. Excel columns unknown: tolerant mapper + template.

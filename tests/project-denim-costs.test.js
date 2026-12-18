@@ -137,7 +137,7 @@ async function checks(){
   s.ok('every top-level name is prefixed pdv2cs / _pdv2cs / PDV2CS',(SRC.match(/^(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)||[]).every(l=>/\s(pdv2cs|_pdv2cs|PDV2CS)/.test(l)));
   s.ok('writes only through writeBatch, only under project_denim_cost_proposals, never deleteDoc, never the settings document',/writeBatch\(db\)/.test(q)&&!/deleteDoc|setDoc\(|addDoc\(|runTransaction/.test(q)&&!/PD_STMT_COLLECTION|project_denim_settings/.test(q)&&(q.match(/wb\.(set|update)\(/g)||[]).length===4);
   s.ok('the statement code keeps one settings path: pdStmtBuild only asks pdv2csStmtSetAt, and pdSaveStmtSettings is unchanged',/typeof pdv2csStmtSetAt==='function'\?pdv2csStmtSetAt\(set0\):null/.test(read('js/project-denim.js')));
-  s.ok('script tag and precache',/pdv2-ledger\.js[^>]*><\/script>\s*<script src="\/js\/pdv2-costs\.js[^>]*><\/script>\s*<script src="\/js\/project-denim\.js/.test(read('index.html'))&&/'\/js\/pdv2-costs\.js'/.test(read('sw.js')));
+  s.ok('script tag and precache',/pdv2-ledger\.js[^>]*><\/script>\s*<script src="\/js\/pdv2-costs\.js[^>]*><\/script>(?:\s*<script src="\/js\/pdv2-[a-z]+\.js[^>]*><\/script>)*\s*<script src="\/js\/project-denim\.js/.test(read('index.html'))&&/'\/js\/pdv2-costs\.js'/.test(read('sw.js')));
   return s;
 }
 module.exports=async function(){return checks();};

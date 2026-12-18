@@ -6731,6 +6731,23 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
 .pdv2-cs-item{background:none;padding:0;min-height:44px;justify-content:flex-start;text-align:left;color:var(--text);font-weight:600;font-size:15px}
 .pdv2-costs .pd-h3,.pdv2-ledger .pd-h3{margin:18px 0 10px}
 /* project-denim END */
+/* pdv2-intake START (Dec 2026, Project Denim v2 phase 10): the Supplied tab (units supplied Excel import). Tokens only; .pdv2in- selectors. */
+.pdv2in-wiz{margin:0 0 16px}
+.pdv2in-file{display:block;width:100%;max-width:100%;min-height:44px;padding:10px 0;font:400 15px/20px var(--pdv2-ff);color:var(--text)}
+.pdv2in-map{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0}
+.pdv2in-tw{max-width:100%;overflow-x:auto;margin:8px 0 14px;border-radius:12px;background:var(--surface);box-shadow:var(--pdv2-sh)}
+.pdv2in-t{width:100%;border-collapse:collapse;font:400 14px/20px var(--pdv2-ff);color:var(--text)}
+.pdv2in-t th{position:sticky;top:0;text-align:left;font:600 12px/16px var(--pdv2-ff);color:var(--muted);padding:10px 12px;background:var(--pdv2-fill);white-space:nowrap}
+.pdv2in-t td{padding:9px 12px;border-top:1px solid var(--border);vertical-align:top;overflow-wrap:anywhere}
+.pdv2in-t td.num,.pdv2in-t th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pdv2in-t tr.bad td:first-child{box-shadow:inset 3px 0 0 var(--pdv2-red)}
+.pdv2in-t tr.warn td:first-child{box-shadow:inset 3px 0 0 var(--pdv2-orange)}
+.pdv2in-t tr.tot td{font-weight:700;background:var(--pdv2-fill)}
+.pdv2in-prev td{white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.pdv2in-ack{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;font:400 15px/20px var(--pdv2-ff);color:var(--text)}
+.pdv2in-ack input{width:22px;height:22px;flex:none;margin-top:0}
+.pdv2in-rev .pd-h3,.pdv2in .pd-h3{margin:16px 0 4px}
+/* pdv2-intake END */
 /* project-denim-shell START (Dec 2026): Project Denim full screen (the Home bar exists only while the full screen is on: pdv2FsMount adds it, pdv2FsLeave removes it). Same pattern as the Inventory Intelligence takeover above (z 120/121: above .topbar 100, below #bug-report-fab 500, the sheet 301 and the toasts). These selectors name app elements, so they live outside the .pd- block. Tokens only. */
 /* full screen: the Home bar (in <body>), the takeover of #main-content, and the shell hidden while Denim is open */
 body.pd-fullscreen{overflow:hidden;height:100vh;height:100dvh;min-height:0;overscroll-behavior:none}

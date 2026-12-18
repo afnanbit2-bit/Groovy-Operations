@@ -136,7 +136,7 @@ async function checks(){
   s.ok('no delete, and update only moves the void keys from posted',/allow delete: if false/.test(pb)&&/resource\.data\.status == 'posted'/.test(pb)&&listIn(pb,'affectedKeys\\(\\)')===J(E.R('PDV2LG_VOID_KEYS')).replace(/"/g,'"'));
   s.ok('create is owner-only (afnan, ammar), amount an int >= 1, posted only, by bound to the caller',/allow create: if isDenimOwner\(\)/.test(pb)&&/amount is int/.test(pb)&&/status == 'posted'/.test(pb)&&/phBy\(request\.resource\.data\.by\)/.test(pb)&&/function isDenimOwner\(\)[^}]*'afnan@groovy\.op','ammar@groovy\.op'/.test(RULES));
   s.ok('the amount is never an updatable key',!/affectedKeys\(\)\.hasOnly\([^)]*amount/.test(pb));
-  s.ok('the intake collection is read-only here',/match \/project_denim_intake\/\{iid\}[\s\S]*?allow write: if false/.test(RULES));
+  s.ok('the intake collection still has no delete (Phase 10 holds its own create/void rules in tests/project-denim-intake.test.js)',/match \/project_denim_intake\/\{iid\}[\s\S]*?allow delete: if false/.test(RULES));
 
   s.section('source rules (js/pdv2-ledger.js)');
   const q=quiet(SRC);
