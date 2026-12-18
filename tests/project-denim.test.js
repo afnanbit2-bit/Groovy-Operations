@@ -125,7 +125,7 @@ async function checks(src,only){
     o['stock: a negative stays negative and says oversold (glyph + word)']=!!c0&&/▼ -2/.test(c0.textContent)&&/oversold/.test(c0.textContent);
     o['stock: negative is not added into the units total (6 other sizes x 3 = 18)']=!!c0&&/18 units in stock/.test(c0.textContent.replace(/\s+/g,' '))||(c0&&/18units in stock/.test(c0.textContent));
     o['page: seven waist-size cells in order']=!!c0&&dom0(E,c0).join()==='26,28,30,32,34,36,38';
-    o['header: names the supplier and the snapshot age']=/Supplier: Babar Enterprise/.test(E.text())&&/Stock as of 2026-12-07/.test(E.text());
+    o['header: names the supplier and the snapshot age']=/Supplier: Babar Enterprise/.test(E.text())&&/Stock as of 7 Dec 2026/.test(E.text());
   }
   function dom0(E,card){return E.dom.byClass(card,'pd-cell-sz').map(n=>n.textContent);}
   {const rows=catalog();const E=mkEnv({src,store:rows,fail:{shopify_inventory_snapshots:true}});seedRegistry(E.store,[8000]);await E.page();

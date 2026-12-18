@@ -31,21 +31,13 @@ module.exports=async function(){
   const s=suite('project-denim-shell');
   s.section('tab control');
   {const E=env();let picked=null;
-    const nav=E.a.ctx.pdv2Nav({items:[['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']],active:'statement',onPick:id=>{picked=id;},label:'Project Denim view',title:'Project Denim'});
+    const nav=E.a.ctx.pdv2Nav({items:[['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']],active:'statement',onPick:id=>{picked=id;},label:'Project Denim view',});
     const bs=E.dom.byClass(nav,'pdv2-seg-b');
     s.ok('five buttons in order',bs.map(b=>b.textContent).join('|')==='Parcels|Payments|Statement|Returns|Stock and products');
     s.ok('only the active one is on and aria-pressed',bs.filter(b=>b.classList.contains('on')).length===1&&bs[2].getAttribute('aria-pressed')==='true'&&bs[0].getAttribute('aria-pressed')==='false');
     s.ok('the group is labelled',E.dom.byClass(nav,'pdv2-seg')[0].getAttribute('aria-label')==='Project Denim view'&&E.dom.byClass(nav,'pdv2-seg')[0].getAttribute('role')==='group');
     E.dom.click(bs[3]);s.ok('a tap calls onPick with the id',picked==='returns');
-    s.ok('the small title is present for the collapsed bar',E.dom.byClass(nav,'pdv2-mini')[0].textContent==='Project Denim');}
-  {const E=env();
-    E.a.ctx.document.getElementById('main-content');
-    let cb=null;E.a.ctx.IntersectionObserver=function(f){cb=f;this.observe=()=>{};};
-    const h=E.a.ctx.document.createElement('h1');
-    const nav=E.a.ctx.pdv2Nav({items:[['a','A']],active:'a',watch:h});
-    cb([{isIntersecting:false}]);const on=nav.classList.contains('sc');
-    cb([{isIntersecting:true}]);
-    s.ok('collapses when the large title leaves the view, and expands when it returns',on&&!nav.classList.contains('sc'));}
+    s.ok('every tab has an icon (the phone shows icon over label, the 1024px side list icon + label)',E.dom.all(nav,n=>n.tagName==='SVG').length===5);}
   s.section('page wiring (js/project-denim.js)');
   s.ok('the page builds its tabs with pdv2Nav, and still switches through pdSetView',/pdv2Nav\(\{items:\[\['parcels','Parcels'\],\['payments','Payments'\],\['statement','Statement'\],\['returns','Returns'\],\['stock','Stock and products'\]\],active:_pdView,onPick:pdSetView/.test(PD));
   s.ok('loading skeletons come from pdv2Skel',/pdv2Skel\(3\)/.test(PD));
@@ -72,6 +64,29 @@ module.exports=async function(){
       E.dom.dispatch(g,'pointerup',{});return{el,mid};};
     {const r=drag(40,500);s.ok('a short slow drag follows the finger, then springs back and stays open',r.mid==='translateY(40px)'&&E.dom.byClass(E.a.ctx.document.body,'pdv2-sheet').length===1&&r.el.style.transform==='');C.pdv2SheetClose();}
     {const r=drag(120);s.ok('a drag past 90px closes it',E.dom.byClass(E.a.ctx.document.body,'pdv2-sheet').length===0);}}
+  s.section('full screen (Home bar, takeover classes, every route out)');
+  {const E=env();const C=E.a.ctx,d=C.document,doc=d.documentElement,main=d.getElementById('main-content');
+    C.pdCanSee=()=>true;
+    const on=()=>d.body.classList.contains('pd-fullscreen');
+    C.pdv2FsOnPage();
+    s.ok('on the Denim page the body, html and #main-content carry the full-screen classes',on()&&doc.classList.contains('pd-fullscreen')&&main.classList.contains('pd-takeover'));
+    const bar=d.getElementById('pdv2-bar'),home=d.getElementById('pdv2-home');
+    s.ok('the Home bar is mounted in <body> (not in #main-content), with a button labelled Home and the page title',!!bar&&bar.parentNode===d.body&&!!home&&/Home/.test(home.textContent)&&/Project Denim/.test(bar.textContent)&&E.dom.all(home,n=>n.tagName==='SVG').length===1);
+    C.pdv2FsOnPage();s.ok('entering twice mounts one bar',E.dom.byClass(d.body,'pdv2-bar').length===1);
+    while(main.firstChild)main.removeChild(main.firstChild);
+    s.ok('a re-render of #main-content cannot remove the way out',!!d.getElementById('pdv2-home'));
+    let went=null;C.window.showPage=id=>{went=id;};
+    E.dom.click(home);
+    s.ok('Home takes the full screen down first, then goes to the dashboard, and nothing stays hidden',went==='dashboard'&&!on()&&!doc.classList.contains('pd-fullscreen')&&!main.classList.contains('pd-takeover')&&!d.getElementById('pdv2-bar'));
+    C.pdv2FsOnPage();s.ok('reopening Denim is full screen again',on()&&!!d.getElementById('pdv2-home'));
+    C.currentPage='dashboard';C.pdv2FsOnPage();
+    s.ok('any other page (whatever the route) tears it down',!on()&&!main.classList.contains('pd-takeover')&&!d.getElementById('pdv2-bar'));
+    C.currentPage='project-denim';C.pdCanSee=()=>false;C.pdv2FsOnPage();
+    s.ok('a person outside the audience never gets it',!on()&&!d.getElementById('pdv2-bar'));
+    C.pdCanSee=()=>true;C.currentPage='project-denim';C.pdv2FsOnPage();C.session=null;C.pdv2FsOnPage();
+    s.ok('no signed-in session: it comes down',!on());
+    s.ok('Home with no showPage available still comes down and does not throw',(()=>{C.session={u:'afnan'};C.pdv2FsOnPage();delete C.window.showPage;try{E.dom.click(d.getElementById('pdv2-home'));}catch(e){return false;}return !on();})());}
+  {const w=/window\.showPage=w/.test(UI)&&/__pdv2Fs/.test(UI);s.ok('showPage is wrapped once at load so every route out is covered (Inventory Intelligence pattern)',w);}
   s.section('toast and skeleton');
   {const E=env();const d=E.a.ctx.document,C=E.a.ctx;
     const t=C.pdv2Toast('Saved <b>x</b>');
@@ -84,6 +99,9 @@ module.exports=async function(){
   const blk=(/\/\* project-denim START[\s\S]*?project-denim END \*\//.exec(CSS)||[''])[0];
   s.ok('the pdv2 rules are inside the project-denim block and use tokens only',/\.pdv2-seg-b\.on/.test(blk)&&/\.pdv2-sheet\.on/.test(blk)&&!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(blk));
   s.ok('the phone keeps the segmented control on top: no fixed bottom bar rule for it',!/\.pdv2-(nav|seg)[^{]*\{[^}]*position:fixed/.test(blk)&&/\.pdv2-nav\{position:sticky;top:0/.test(blk));
+  const shell=(/\/\* project-denim-shell START[\s\S]*?project-denim-shell END \*\//.exec(CSS)||[''])[0];
+  s.ok('the full-screen CSS block hides the app top bar, sidebar and phone dock, takes #main-content over, and uses tokens only',/body\.pd-fullscreen \.topbar,body\.pd-fullscreen #sidebar,body\.pd-fullscreen #mob-nav\{display:none!important\}/.test(shell)&&/#main-content\.pd-takeover\{position:fixed/.test(shell)&&!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(shell));
+  s.ok('the Home button is at least 44px and the side list starts at 1024px (not 1440)',/\.pdv2-home\{[^}]*min-height:44px/.test(shell)&&/@media \(min-width:1024px\)\{[\s\S]*?\.pd-wrap\{display:grid/.test(shell)&&!/min-width:1440px/.test(blk));
   const idx=read('index.html'),sw=read('sw.js');
   s.ok('script tag sits before project-denim.js and is precached',/pdv2-ui\.js\?v=[^"]*"><\/script>\s*<script src="\/js\/project-denim\.js/.test(idx)&&/'\/js\/pdv2-ui\.js'/.test(sw));
   s.ok('the page makes no data call of its own in pdv2-ui.js',!/getDocs?|setDoc|updateDoc|writeBatch|runTransaction|fetch\(/.test(UI));

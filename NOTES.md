@@ -223,3 +223,12 @@
 - Sheet/toast have no production caller until P2/P3.
 ### Next
 - P2 Overview with charts (see /mnt/project-files/denim/implementation-plan.md).
+
+## Project Denim v2 Phase 1c (18 Dec 2026, branch denim-v2-phase1b)
+### Done
+- Full-screen Denim + Home bar (pdv2Fs* in js/pdv2-ui.js, showPage wrap, CSS block `project-denim-shell`); icon+label sidebar from 1024px; About toggles; SVG status icons; dates `18 Dec 2026`; v447.
+### Gotchas
+- Bug FAB sets display inline: hiding it needs !important. Shell CSS selectors name app elements, so they sit OUTSIDE the `project-denim START/END` block (a test limits that block to .pd-/.pdv2-).
+- `.pd-ptiles` needs `grid-template-columns:none` at <=700px or the 2-col `.pd-tiles` rule wins and tiles stack.
+### Next
+- P2 Overview + charts; P3 date-range sheet, export, detail sheet.

@@ -192,13 +192,13 @@ const PD_PX_MAP={ // lower-case raw PostEx transactionStatus -> bucket. Raw valu
   'unbooked':'other','cancelled':'other','expired':'other','un-assigned':'other','unassigned':'other' // Unbooked, Cancelled (seen): not dispatched
 };
 const PD_BUCKETS=[
-  {id:'dispatched',label:'Dispatched',glyph:'▸',hint:'with the courier, not yet out for delivery (includes attempted)'},
-  {id:'out',label:'Out for delivery',glyph:'➜',hint:'on its way to the customer (includes attempted)'},
-  {id:'delivered',label:'Delivered',glyph:'✓',hint:'delivered'},
-  {id:'returned',label:'Returned',glyph:'↩',hint:'coming back or returned to us'},
-  {id:'other',label:'Not yet dispatched',glyph:'•',hint:'Unbooked or Cancelled at PostEx: not counted as dispatched'},
-  {id:'unmapped',label:'Unmapped status',glyph:'?',hint:'a PostEx status this page does not know yet'},
-  {id:'norecord',label:'No courier record',glyph:'–',hint:'no PostEx record for this order'}
+  {id:'dispatched',label:'Dispatched',icon:'dispatched',hint:'with the courier, not yet out for delivery (includes attempted)'},
+  {id:'out',label:'Out for delivery',icon:'out',hint:'on its way to the customer (includes attempted)'},
+  {id:'delivered',label:'Delivered',icon:'delivered',hint:'delivered'},
+  {id:'returned',label:'Returned',icon:'returns',hint:'coming back or returned to us'},
+  {id:'other',label:'Not yet dispatched',icon:'other',hint:'Unbooked or Cancelled at PostEx: not counted as dispatched'},
+  {id:'unmapped',label:'Unmapped status',icon:'unmapped',hint:'a PostEx status this page does not know yet'},
+  {id:'norecord',label:'No courier record',icon:'norecord',hint:'no PostEx record for this order'}
 ];
 const PD_PX_PAGE=100,PD_STALE_MS=5*60000;
 function pdSkuNorm(s){return String(s==null?'':s).replace(/\s+/g,'').toUpperCase();}
@@ -335,14 +335,14 @@ function pdFilterParcels(parcels,f){
    Everything is per WHOLE PARCEL: a mixed order's COD and CPR cover the other products too. Babar's share of it is Stage 5 and is NOT computed here. */
 const PD_PAY_OVERDUE_DAYS=10; // default, overridable: a delivered parcel with no CPR this many days after delivery is flagged "overdue" (PostEx pays on a cycle; the real cycle is not verified)
 const PD_PAY=[
-  {id:'notremitted',label:'Not remitted',glyph:'!',hint:'delivered, cash on delivery, no CPR number yet'},
-  {id:'partial',label:'On a CPR, not settled',glyph:'◐',hint:'has a CPR number but PostEx has not marked it settled'},
-  {id:'remitted',label:'Remitted',glyph:'✓',hint:'has a CPR number and PostEx marks it settled'},
-  {id:'returned',label:'Returned',glyph:'↩',hint:'returned; PostEx charges a return fee, which may sit on a CPR'},
-  {id:'nocod',label:'No COD',glyph:'○',hint:'delivered with no cash on delivery (prepaid): nothing to remit'},
-  {id:'notdue',label:'Not delivered yet',glyph:'▸',hint:'not delivered, so nothing can be remitted yet'},
-  {id:'noamount',label:'Amount not on record',glyph:'?',hint:'delivered but PostEx has no COD figure on file'},
-  {id:'unknown',label:'No courier record',glyph:'–',hint:'no PostEx record for this order'}
+  {id:'notremitted',label:'Not remitted',icon:'alert',hint:'delivered, cash on delivery, no CPR number yet'},
+  {id:'partial',label:'On a CPR, not settled',icon:'partial',hint:'has a CPR number but PostEx has not marked it settled'},
+  {id:'remitted',label:'Remitted',icon:'delivered',hint:'has a CPR number and PostEx marks it settled'},
+  {id:'returned',label:'Returned',icon:'returns',hint:'returned; PostEx charges a return fee, which may sit on a CPR'},
+  {id:'nocod',label:'No COD',icon:'circle',hint:'delivered with no cash on delivery (prepaid): nothing to remit'},
+  {id:'notdue',label:'Not delivered yet',icon:'dispatched',hint:'not delivered, so nothing can be remitted yet'},
+  {id:'noamount',label:'Amount not on record',icon:'unmapped',hint:'delivered but PostEx has no COD figure on file'},
+  {id:'unknown',label:'No courier record',icon:'norecord',hint:'no PostEx record for this order'}
 ];
 function pdPayNum(v){
   if(typeof v==='number')return isFinite(v)?v:null;
@@ -941,6 +941,8 @@ function _pdThumb(p){
   else box.textContent=String(p.title||'?').slice(0,1).toUpperCase();
   return box;
 }
+// the small line icon of a status (an SVG, aria-hidden: the word next to it carries the meaning)
+function _pdIconG(name){const g=_pdEl('span','pd-chip-g');g.appendChild(pdv2Icon(name));return g;}
 function _pdTile(num,label,note){
   const t=_pdEl('div','pd-tile');
   t.appendChild(_pdEl('div','pd-tile-n',num==null?'—':num));
@@ -991,7 +993,7 @@ function _pdProductCard(row,prod,stock){
     foot.appendChild(_pdEl('span','pd-confirm-q','Remove from Project Denim? The Shopify product is not touched.'));
     foot.appendChild(_pdBtn('Yes, remove','pd-btn-danger',()=>pdRemove(row.productId),!!_pd.busy));
     foot.appendChild(_pdBtn('Cancel','',()=>pdAskRemove(row.productId)));
-  }else foot.appendChild(_pdBtn('Remove from project','',()=>pdAskRemove(row.productId),!!_pd.busy));
+  }else foot.appendChild(_pdBtn('Remove from project','pd-btn-link',()=>pdAskRemove(row.productId),!!_pd.busy));
   card.appendChild(foot);
   return card;
 }
@@ -1046,7 +1048,7 @@ function _pdBucketOf(id){return PD_BUCKETS.filter(b=>b.id===id)[0]||PD_BUCKETS[P
 function _pdChip(p){
   const b=_pdBucketOf(p.bucket);
   const c=_pdEl('span','pd-chip pd-chip-'+b.id);
-  c.appendChild(_pdEl('span','pd-chip-g',b.glyph));
+  c.appendChild(_pdIconG(b.icon));
   let label=b.label;
   if(p.bucket==='norecord')label=p.sub==='before'?'No courier record - before PostEx history starts':'No PostEx record yet';
   c.appendChild(_pdEl('span','pd-chip-t',label));
@@ -1054,7 +1056,7 @@ function _pdChip(p){
 }
 function _pdTileBtn(b,n,cod,on,onClick,sub){
   const t=_pdEl('button','pd-tile pd-tile-btn pd-st-'+b.id+(on?' on':''));t.setAttribute('type','button');t.setAttribute('aria-pressed',on?'true':'false');
-  const top=_pdEl('div','pd-tile-top');top.appendChild(_pdEl('span','pd-chip-g',b.glyph));top.appendChild(_pdEl('span','pd-tile-l',b.label));t.appendChild(top);
+  const top=_pdEl('div','pd-tile-top');top.appendChild(_pdIconG(b.icon));top.appendChild(_pdEl('span','pd-tile-l',b.label));t.appendChild(top);
   t.appendChild(_pdEl('div','pd-tile-n',n));
   if(b.id!=='norecord')t.appendChild(_pdEl('div','pd-tile-s','COD '+pdMoney(cod)));
   if(sub)t.appendChild(_pdEl('div','pd-tile-s',sub));
@@ -1226,14 +1228,25 @@ function _pdGate(sec){
   if(P.data.empty){sec.appendChild(_pdEl('div','empty','No products are in Project Denim yet, so there are no parcels to track.'));return false;}
   return true;
 }
+// A tab's long explanation lives behind an info button next to its title (collapsed by default; the text stays in the page, hidden, so it is never lost). The open state is kept across repaints.
+let _pdInfoOpen={};
+function _pdSecHead(sec,title){const h=_pdEl('div','pd-sech');h.appendChild(_pdEl('h2','pd-h2',title));sec.appendChild(h);return h;}
+function _pdSecInfo(sec,h,key,text){
+  const id='pd-info-'+key,open=!!_pdInfoOpen[key];
+  const b=_pdEl('button','pd-info'+(open?' on':''));b.setAttribute('type','button');b.setAttribute('aria-expanded',open?'true':'false');b.setAttribute('aria-controls',id);b.setAttribute('aria-label','About this tab');
+  b.appendChild(pdv2Icon('info'));b.appendChild(_pdEl('span','pd-info-t','About'));
+  h.appendChild(b);
+  const p=_pdEl('p','pd-note pd-intro',text);p.id=id;if(!open)p.setAttribute('hidden','');sec.appendChild(p);
+  b.addEventListener('click',()=>{const o=!_pdInfoOpen[key];_pdInfoOpen[key]=o;b.classList.toggle('on',o);b.setAttribute('aria-expanded',o?'true':'false');if(o)p.removeAttribute('hidden');else p.setAttribute('hidden','');});
+}
 function _pdParcelsSection(){
   const sec=_pdEl('section','pd-panel pd-parcels');
-  sec.appendChild(_pdEl('h2','pd-h2','Parcels'));
+  const hd=_pdSecHead(sec,'Parcels');
   if(!_pdGate(sec))return sec;
   const P=_pdPar;
   const d=P.data;
-  sec.appendChild(_pdEl('p','pd-note','Shopify orders with Babar products, joined to PostEx by order number. Orders synced from '+(d.shopFrom?pdDayText(d.shopFrom):'(unknown)')+' · PostEx records start '+(d.pxFrom?pdDayText(d.pxFrom):'(unknown)')+
-    ' · earliest Babar parcel '+(d.stats.earliestOrder?pdDayText(d.stats.earliestOrder):'-')+' · read '+pdAgeWords(P.at)+'.'));
+  _pdSecInfo(sec,hd,'parcels','Shopify orders with Babar products, joined to PostEx by order number. Orders synced from '+(d.shopFrom?pdDayText(d.shopFrom):'(unknown)')+' · PostEx records start '+(d.pxFrom?pdDayText(d.pxFrom):'(unknown)')+
+    ' · earliest Babar parcel '+(d.stats.earliestOrder?pdDayText(d.stats.earliestOrder):'-')+' · read '+pdAgeWords(P.at)+'.');
   if(d.unmatched.lines)sec.appendChild(_pdEl('div','pd-msg err',d.unmatched.lines+' order line(s) could not be matched to a project product (see "Check the numbers").'));
   const T=_pdEl('div','pd-tiles pd-ptiles');T.id='pd-ptiles';_pdTilesInto(T);sec.appendChild(T);
   sec.appendChild(_pdFilterBar());
@@ -1246,16 +1259,16 @@ function _pdParcelsSection(){
 // The received / not-received marker on a returned parcel (and on any parcel that has a receipt). Never says "not received" when the receipts could not be read.
 function _pdRcvChip(p){
   const r=pdReceiptOf(p.cn);
-  const mk=(cls,glyph,text)=>{const c=_pdEl('span','pd-chip pd-chip-rcv '+cls);c.appendChild(_pdEl('span','pd-chip-g',glyph));c.appendChild(_pdEl('span','pd-chip-t',text));return c;};
+  const mk=(cls,icon,text)=>{const c=_pdEl('span','pd-chip pd-chip-rcv '+cls);c.appendChild(_pdIconG(icon));c.appendChild(_pdEl('span','pd-chip-t',text));return c;};
   if(r.kind==='received'){
     const d=r.doc,full=!d.partial;
-    return mk('pd-rcv-yes','✓','Received back '+pdDayText(d.receivedDay)+(full?'':' (partial)')+(p.bucket!=='returned'?' - PostEx: '+(p.raw||'not returned'):''));
+    return mk('pd-rcv-yes','delivered','Received back '+pdDayText(d.receivedDay)+(full?'':' (partial)')+(p.bucket!=='returned'?' - PostEx: '+(p.raw||'not returned'):''));
   }
   if(p.bucket!=='returned')return null;
-  if(r.kind==='unavailable')return mk('pd-rcv-na','?','Receipt status unavailable');
+  if(r.kind==='unavailable')return mk('pd-rcv-na','unmapped','Receipt status unavailable');
   if(r.kind==='pending')return null;
   const days=pdDaysSince(p.pxDay);
-  return mk('pd-rcv-no','○',(r.kind==='void'?'Receipt voided - not received':'Not received yet')+(days==null?'':' · booked '+days+' d ago'));
+  return mk('pd-rcv-no','circle',(r.kind==='void'?'Receipt voided - not received':'Not received yet')+(days==null?'':' · booked '+days+' d ago'));
 }
 function _pdVoidBox(cn){
   const box=_pdEl('div','pd-voidbox');
@@ -1431,9 +1444,9 @@ function _pdRcvList(L){
 }
 function _pdReturnsSection(){
   const sec=_pdEl('section','pd-panel pd-returns');
-  sec.appendChild(_pdEl('h2','pd-h2','Returns: received at the warehouse'));
+  const hd=_pdSecHead(sec,'Returns: received at the warehouse');
+  _pdSecInfo(sec,hd,'returns','PostEx saying "Returned" does not mean the box is here. Scan the CN on the returned box (or pick a parcel from the list) to record that the warehouse has it. Saving needs a connection.');
   if(!_pdGate(sec))return sec;
-  sec.appendChild(_pdEl('p','pd-note','PostEx saying "Returned" does not mean the box is here. Scan the CN on the returned box (or pick a parcel from the list) to record that the warehouse has it. Saving needs a connection.'));
   if(_pdRet.state==='error')sec.appendChild(_pdAlert('Receipt records could not be read',_pdRet.err+' Receipt status is unavailable, so no parcel is shown as received or not received.',pdLoadReturns));
   const L=_pdReceiptLists(),ok=_pdRet.state==='ok';
   const tiles=_pdEl('div','pd-tiles pd-rtiles');
@@ -1455,7 +1468,7 @@ function _pdPayOf(id){return PD_PAY.filter(b=>b.id===id)[0]||PD_PAY[PD_PAY.lengt
 function _pdPayChip(p){
   const st=pdPayState(p,pdPktDay()),b=_pdPayOf(st.id);
   const c=_pdEl('span','pd-chip pd-chip-pay pd-pay-'+b.id);
-  c.appendChild(_pdEl('span','pd-chip-g',b.glyph));
+  c.appendChild(_pdIconG(b.icon));
   c.appendChild(_pdEl('span','pd-chip-t',b.label+(st.overdue?' · overdue':'')));
   return c;
 }
@@ -1479,7 +1492,7 @@ function _pdPayTilesInto(T){
     const g=s.by[b.id];
     if((b.id==='noamount'||b.id==='unknown'||b.id==='nocod')&&!g.n)return;
     const t=_pdEl('button','pd-tile pd-tile-btn pd-pay-'+b.id+(_pdPay.status===b.id?' on':''));t.setAttribute('type','button');t.setAttribute('aria-pressed',_pdPay.status===b.id?'true':'false');
-    const top=_pdEl('div','pd-tile-top');top.appendChild(_pdEl('span','pd-chip-g',b.glyph));top.appendChild(_pdEl('span','pd-tile-l',b.label));t.appendChild(top);
+    const top=_pdEl('div','pd-tile-top');top.appendChild(_pdIconG(b.icon));top.appendChild(_pdEl('span','pd-tile-l',b.label));t.appendChild(top);
     t.appendChild(_pdEl('div','pd-tile-n',g.n));
     if(b.id==='remitted'||b.id==='partial'||b.id==='notremitted')t.appendChild(_pdEl('div','pd-tile-s','expected net '+pdMoney(g.net)+(g.noNet?' + '+g.noNet+' with no amount':'')));
     else if(b.id==='returned')t.appendChild(_pdEl('div','pd-tile-s','return charges '+pdMoney(-g.net)));
@@ -1578,10 +1591,10 @@ function _pdPayFilterBar(){
 }
 function _pdPaymentsSection(){
   const sec=_pdEl('section','pd-panel pd-payments');
-  sec.appendChild(_pdEl('h2','pd-h2','Payments: CPR numbers'));
+  const hd=_pdSecHead(sec,'Payments: CPR numbers');
   if(!_pdGate(sec))return sec;
   const d=_pdPar.data;
-  sec.appendChild(_pdEl('p','pd-note','A parcel counts as remitted when PostEx has given it a CPR (courier payment receipt) number and marks it settled. Amounts are the EXPECTED net per whole parcel (COD - fee - tax), taken from PostEx\'s record; they have not been held against a real CPR PDF, and a mixed parcel\'s money includes the other products. Babar\'s share is not worked out here. Read '+pdAgeWords(_pdPar.at)+'; no extra reads.'));
+  _pdSecInfo(sec,hd,'payments','A parcel counts as remitted when PostEx has given it a CPR (courier payment receipt) number and marks it settled. Amounts are the EXPECTED net per whole parcel (COD - fee - tax), taken from PostEx\'s record; they have not been held against a real CPR PDF, and a mixed parcel\'s money includes the other products. Babar\'s share is not worked out here. Read '+pdAgeWords(_pdPar.at)+'; no extra reads.');
   const s=pdPayStats(d.parcels,pdPktDay());
   sec.appendChild(_pdEl('p','pd-note','Parcels: '+s.total+' = '+PD_PAY.filter(b=>s.by[b.id].n).map(b=>s.by[b.id].n+' '+b.label.toLowerCase()).join(' + ')+'. '+s.cprs+' distinct CPR number(s) among them.'));
   const T=_pdEl('div','pd-tiles pd-paytiles');T.id='pd-paytiles';_pdPayTilesInto(T);sec.appendChild(T);
@@ -1597,10 +1610,9 @@ function _pdBuild(){
   const root=_pdEl('div','pd-wrap');
   const head=_pdEl('div','pd-head');
   const ht=_pdEl('div','pd-head-t');
-  const h1=_pdEl('h1','pd-h1','Project Denim');ht.appendChild(h1);
   const st=_pdEl('div','pd-sub');
   let fresh;
-  if(_pd.snap.state==='ok')fresh='Stock as of '+(_pd.snap.day||'')+' ('+pdAgeWords(_pd.snap.ms)+')';
+  if(_pd.snap.state==='ok')fresh='Stock as of '+(pdDayText(_pd.snap.day)||_pd.snap.day||'')+' ('+pdAgeWords(_pd.snap.ms)+')';
   else if(_pd.snap.state==='loading'||_pd.snap.state==='idle')fresh='Stock: reading…';
   else fresh='Stock: unavailable';
   st.appendChild(_pdEl('span','pd-sub-s','Supplier: '+PD_SUPPLIER));
@@ -1608,8 +1620,8 @@ function _pdBuild(){
   ht.appendChild(st);
   head.appendChild(ht);
   const hb=_pdEl('div','pd-head-b');
-  hb.appendChild(_pdBtn(_pd.importOpen?'Close import':'Import from Shopify','pd-btn-primary',pdToggleImport));
   hb.appendChild(_pdBtn('Refresh','',pdReload));
+  hb.appendChild(_pdBtn(_pd.importOpen?'Close import':'Import from Shopify','pd-btn-primary',pdToggleImport));
   head.appendChild(hb);
   root.appendChild(head);
   if(_pd.msg){const m=_pdEl('div','pd-msg '+_pd.msg.kind,_pd.msg.text);m.setAttribute('role',_pd.msg.kind==='err'?'alert':'status');root.appendChild(m);}
@@ -1619,7 +1631,7 @@ function _pdBuild(){
   const loading=_pd.reg.state==='loading'||_pd.reg.state==='idle';
   if(loading)root.appendChild(pdv2Skel(3));
   const active=_pd.reg.rows.filter(r=>r.active!==false);
-  root.appendChild(pdv2Nav({items:[['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']],active:_pdView,onPick:pdSetView,label:'Project Denim view',title:'Project Denim',watch:h1}));
+  root.appendChild(pdv2Nav({items:[['parcels','Parcels'],['payments','Payments'],['statement','Statement'],['returns','Returns'],['stock','Stock and products']],active:_pdView,onPick:pdSetView,label:'Project Denim view'}));
   if(_pdView==='parcels')root.appendChild(_pdParcelsSection());
   if(_pdView==='payments')root.appendChild(_pdPaymentsSection());
   if(_pdView==='statement')root.appendChild(_pdStatementSection());
@@ -1936,8 +1948,8 @@ function _pdStSettingsCard(){
 }
 function _pdStatementSection(){
   const sec=_pdEl('section','pd-panel pd-statement');
-  sec.appendChild(_pdEl('h2','pd-h2','Statement: what Babar receives'));
-  sec.appendChild(_pdEl('p','pd-note','A unit is SOLD when its parcel is delivered and PostEx has given it a settled courier receipt (CPR); it belongs to the month of the CPR date (the earliest, if there are two). Nothing here pays or posts anything. Figures follow the term sheet\'s Net Pool: Babar receives 1,500 + 40% of the Net Pool per unit. Payment method is a guess from PostEx\'s COD amount (above 0 = COD, otherwise prepaid).'));
+  const hd=_pdSecHead(sec,'Statement: what Babar receives');
+  _pdSecInfo(sec,hd,'statement','A unit is SOLD when its parcel is delivered and PostEx has given it a settled courier receipt (CPR); it belongs to the month of the CPR date (the earliest, if there are two). Nothing here pays or posts anything. Figures follow the term sheet\'s Net Pool: Babar receives 1,500 + 40% of the Net Pool per unit. Payment method is a guess from PostEx\'s COD amount (above 0 = COD, otherwise prepaid).');
   sec.appendChild(_pdStSettingsCard());
   if(!_pdGate(sec))return sec;
   const parcels=_pdPar.data.parcels,month=_pdStMonth(parcels),st=pdStmtBuild({parcels,month,raw:_pdStRaw()});
@@ -2031,6 +2043,7 @@ function pdRenderPage(id){
     m.appendChild(_pdEl('div','empty','Project Denim is restricted to Afnan, Ammar and Mustafa.'));
     return;
   }
+  pdv2FsOnPage(); // full screen first (the page decides), so the first paint already has the whole window
   _pdPaint(); // first paint is synchronous: skeletons, nothing waits on the network
   if(_pd.reg.state==='idle'||_pd.reg.state==='error')pdLoadRegistry();
   if(_pd.cat.state==='idle'||_pd.cat.state==='error')pdLoadCatalog();
