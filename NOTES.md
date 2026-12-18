@@ -38,6 +38,11 @@
 - Only .claude/worktrees is ever untracked; it is not committed.
 - Integration worktree path: /tmp/claude-0/s/603512507986/scratchpad/integ.
 - Nothing yet run on real Firestore or a phone.
+- Local branch `main` is stale (4781a88, sw.js v390); branch M3 work from origin/main (ef18fad, sw.js v437, qc-m2 already merged).
+- po_qc_entries does not exist anywhere in repo yet; design lives in /tmp/claude-0/s/603512507986/scratchpad/qcsim/plan-v2.md (sections 2, 4, 6) and qcdesign2/design.md + owner-decisions.md (still present as of 2026-12-18).
+- Existing void is lots only (phqcLotVoidOk, firestore.rules ~2960; phQcVoidLot in js/ph-qc-write.js).
+- stock_transfers/bstock_items/bstock_cartons rules are `allow write: if signedIn()` (firestore.rules:455-457); tests/qc-m2.test.js:59 pins that and must change on tightening; counters rule must stay untouched.
+- Publish order for M3: (1) additive rules, (2) code, (3) tightening later in a separate release after caches refresh.
 
 ## Done
 - QC Department phases 0-1: 756c65a; phase 2: 8a73790 (merge 7ebdcf9); phase 3: 8dba28e (merge 9af1fb9); phase 4: 5ee739c (merge 8235d43); phase 5: 207b9cb (merge 16a17ab).
@@ -52,6 +57,15 @@
 
 ## Next
 - M3: po_qc_entries + verified stamps + voids; tighten stock_transfers/bstock_* rules.
+- M3 awaiting Afnan decisions A-H:
+  - A: meaning of "verified stamp" (server-bound stamp vs second-person sign-off).
+  - B: void window (own 24h + managers vs managers only).
+  - C: tightening scope/timing (Arfat boxing removed).
+  - D: legacy no-flow POs get no entries (recommended).
+  - E: clock binding (serverTimestamp bridge vs client `at`, 5 min window).
+  - F: entry types in first cut.
+  - G: whether Phase 0-1, Phase 5 and M2 rules are published.
+  - H: poId+at composite index deploy.
 - M4: Rework tab + partial work UI + carton tools.
 - M5: reports, bells, Excel.
 - M6: health checks, cleanup.
