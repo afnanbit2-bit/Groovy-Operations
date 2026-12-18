@@ -25,6 +25,7 @@ export const GATED: Record<string, Gate> = {
   // Phase 3: reads allowed, writes only with the flag on
   hrm_policies: { feature: 'shiftSettingsWrite', also: ['holidaysWrite', 'policyWrite'], scope: 'write' },
   policy_change_log: { feature: 'shiftSettingsWrite', also: ['holidaysWrite', 'policyWrite'], scope: 'write' },
+  hrm_discounts: { feature: 'policyWrite', scope: 'write' },
   overtime_approvals: { feature: 'overtimeWrite', scope: 'write' },
   attendance_corrections: { feature: 'correctionsWrite', scope: 'write' },
   attendance_excuses: { feature: 'correctionsWrite', scope: 'write' },
