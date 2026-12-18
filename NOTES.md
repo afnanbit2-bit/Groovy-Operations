@@ -47,6 +47,7 @@
 - M3: qcEntryCount on the PO must move +1 in the same commit as each entry (rules getAfter); a non-QC-ops saver (Arfat) writes no entry (rules would refuse) so the log can be shorter than the PO arrays; device clock >5 min off refuses the save.
 - M3: a voided disp appends NEGATIVE rows (voidOf, src) to qcDispositions; _qcReworkGroups subtracts them; do not delete them.
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
+- Firestore rules source limit is 262,144 bytes (owner's finding; not confirmed by Firebase). Repo firestore.rules (269,482 B, 40% comments) is over it, so the Console needs a comment-stripped copy; live rules appear to be stripped. Stripped copy tested: 142,239 B, token-identical, compiles in emulator, QC M3 emulator test 64/0 (scratch, not in repo). Any growth of rules needs a size budget check.
 
 ## Done
 - QC Department phases 0-1: 756c65a; phase 2: 8a73790 (merge 7ebdcf9); phase 3: 8dba28e (merge 9af1fb9); phase 4: 5ee739c (merge 8235d43); phase 5: 207b9cb (merge 16a17ab).
@@ -77,3 +78,4 @@
 - M4: Rework tab + partial work UI + carton tools.
 - M5: reports, bells, Excel.
 - M6: health checks, cleanup.
+- Size guard: add a repo size-guard test or strip/generator script only if the owner wants it (open decision).
