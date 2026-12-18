@@ -2251,6 +2251,70 @@ service cloud.firestore {
     }
     // END project_denim_intake
 
+    // ── Project Denim v2 phase 7 (Dec 2026): line comments and the team chat ──
+    // Append-only. Readers = isDenimReader() (owners, mustafa, the Babar master login; the restock role is not in it), plus the read-only QA account. Creators = isDenimReader(). Nothing is ever updated or deleted:
+    // an owner hides a message by ADDING a 'hide' event (kind 'hide', ref = the message id). Author fields are forced to the signed-in user (phBy) and the role is derived from the email, never taken from the client.
+    // Mirror: js/pdv2-chat.js PDV2CH_FIELDS / PDV2CH_PARENT_FIELDS (tests/project-denim-chat.test.js holds them equal to these lists).
+    function pdchMsgOk(d) {
+      return d.keys().hasOnly(['kind','text','by','byName','role','at','ref'])
+        && d.keys().hasAll(['kind','text','by','byName','role','at','ref'])
+        && d.kind in ['msg','hide']
+        && phBy(d.by)
+        && d.byName is string && d.byName.size() <= 60
+        && d.role == (isDenimOwner() ? 'owner' : (isDenimPartner() ? 'partner' : 'accounts'))
+        && pdrAtOk(d.at)
+        && d.text is string
+        && d.ref is string
+        && (d.kind == 'msg'
+              ? (d.text.size() >= 1 && d.text.size() <= 2000 && !d.text.matches('\\s*') && d.ref == '')
+              : (isDenimOwner() && d.text.size() <= 200 && d.ref.matches('^[0-9]{13}-[a-z0-9]{4}$')));
+    }
+    function pdchParentOk(d, tk) {
+      return d.keys().hasOnly(['type','count','lastAt','lastBy','lastByName'])
+        && d.keys().hasAll(['type','count','lastAt','lastBy','lastByName'])
+        && d.type == tk.split('_')[0]
+        && d.count is int && d.count >= 1 && d.count <= 100000
+        && pdrAtOk(d.lastAt)
+        && phBy(d.lastBy)
+        && d.lastByName is string && d.lastByName.size() <= 60;
+    }
+    // project_denim_threads/{type_id}: a small parent (message count for the badge, last poster) written in the same transaction as each message. The messages are the record.
+    match /project_denim_threads/{tk} {
+      allow read: if isQaRead() || isDenimReader();
+      allow create: if isDenimReader()
+        && tk.matches('^(parcel|stmt|pay|prop)_[A-Za-z0-9-]{1,60}$')
+        && pdchParentOk(request.resource.data, tk)
+        && request.resource.data.count == 1;
+      allow update: if isDenimReader()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['count','lastAt','lastBy','lastByName'])
+        && pdchParentOk(request.resource.data, tk)
+        && request.resource.data.count == resource.data.count + 1;
+      allow delete: if false;
+      match /messages/{mid} {
+        allow read: if isQaRead() || isDenimReader();
+        allow create: if isDenimReader()
+          && mid.matches('^[0-9]{13}-[a-z0-9]{4}$')
+          && pdchMsgOk(request.resource.data)
+          && (request.resource.data.kind == 'hide'
+                ? exists(/databases/$(database)/documents/project_denim_threads/$(tk)/messages/$(request.resource.data.ref))
+                : existsAfter(/databases/$(database)/documents/project_denim_threads/$(tk)));
+        allow update, delete: if false;
+      }
+    }
+    // END project_denim_threads
+
+    // project_denim_chat/{ts-rand}: the one team room (Groovy and Babar roles). Same message shape and rules as a thread message.
+    match /project_denim_chat/{mid} {
+      allow read: if isQaRead() || isDenimReader();
+      allow create: if isDenimReader()
+        && mid.matches('^[0-9]{13}-[a-z0-9]{4}$')
+        && pdchMsgOk(request.resource.data)
+        && (request.resource.data.kind == 'msg'
+              || exists(/databases/$(database)/documents/project_denim_chat/$(request.resource.data.ref)));
+      allow update, delete: if false;
+    }
+    // END project_denim_chat
+
     // ── Shopify Inventory Intelligence ──
     // Sales + catalog data from Shopify. Server-side functions (service
     // account) write these; app users only read. Require auth so data

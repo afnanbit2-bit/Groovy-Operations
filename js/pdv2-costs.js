@@ -169,6 +169,7 @@ function _pdv2csProposalNode(p){
       if(pdv2csCanPropose()&&p.proposedBy===_pdSessionU())c.appendChild(_pdBtn('Withdraw','',()=>pdv2csWithdrawSheet(p._id)));
     }
   }
+  if(pdv2chCanUse())c.appendChild(pdv2chBtn('prop',p._id,'the '+_pdv2csMeta(p.key).label+' proposal'));
   const ev=_pdv2cs.events[p._id];
   const hb=_pdBtn(ev&&ev.state==='ok'?'Hide history':'History','',()=>{if(ev&&ev.state==='ok'){delete _pdv2cs.events[p._id];_pdPaint();}else pdv2csLoadEvents(p._id);});c.appendChild(hb);
   if(ev&&ev.state==='loading')c.appendChild(pdv2Skel(1));

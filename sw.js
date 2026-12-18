@@ -132,6 +132,7 @@ const PRECACHE_URLS = [
   '/js/pdv2-costs.js',
   '/js/pdv2-intake.js',
   '/js/project-denim.js',
+  '/js/pdv2-chat.js',
   '/js/warehouse-returns.js',
   '/assets/icons/icon-192.png',
   '/assets/icons/icon-512.png',

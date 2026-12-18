@@ -1111,6 +1111,7 @@ function _pdParcelRow(p){
   b.appendChild(it);
   b.addEventListener('click',()=>pdv2pcDetailOpen(p));
   li.appendChild(b);
+  if(pdv2chCanUse())li.appendChild(pdv2chBtn('parcel',p.cn||p.orderNumber,'parcel '+(p.cn?'CN '+p.cn:'#'+p.orderNumber)));
   return li;
 }
 // The parcels every filter but the status leaves (the tiles and chips count these), and the list with the status too. Memoised on the load and the filters: a repaint of the same state costs nothing.
@@ -1660,6 +1661,7 @@ function _pdBuild(){
     root.appendChild(grid);
   }
   if(_pd.importOpen)root.appendChild(_pdImportPanel());
+  if(pdv2chCanUse())root.appendChild(pdv2chFab());
   return root;
 }
 /* ── Stage 5 (Dec 2026): the Babar revenue-share STATEMENT. Derived and read-only: it computes from the parcels Stages 2-4 already loaded and NEVER pays, posts or writes
@@ -1918,6 +1920,7 @@ function _pdStRowNode(r){
   _pdStKv(g,'PostEx fee (info)',_pdSMoney(r.pxFee));
   li.appendChild(g);
   const fl=_pdEl('div','pd-srow-f');r.flags.forEach(id=>{const n=_pdStFlagNode(id);if(n)fl.appendChild(n);});li.appendChild(fl);
+  if(pdv2chCanUse())li.appendChild(pdv2chBtn('stmt',[r.orderNumber,r.size||'x',r.product],'statement line, order #'+r.orderNumber));
   return li;
 }
 function _pdStSettingsCard(){

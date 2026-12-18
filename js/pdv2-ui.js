@@ -41,6 +41,9 @@ const _pdv2Icons={
   calendar:'M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4',
   download:'M12 4v11 M7 11l5 5 5-5 M5 20h14',
   check:'M5 12.5l4.5 4.5L19 7',
+  chat:'M4 5h16v11H9l-5 4z',
+  comment:'M21 12a8 8 0 01-11.5 7.2L4 20l1-4.6A8 8 0 1121 12z',
+  send:'M12 19V5 M6 11l6-6 6 6',
   print:'M7 9V4h10v5 M7 17H4v-7h16v7h-3 M7 14h10v6H7z'
 };
 function pdv2Icon(name,cls){
@@ -69,7 +72,7 @@ function pdv2Nav(o){
   return nav;
 }
 let _pdv2Sh=null; // the one open sheet: {scrim, el, prev, key, ptr}
-function pdv2SheetOpen(title,bodyNode,wide){
+function pdv2SheetOpen(title,bodyNode,wide,onClose){
   pdv2SheetClose();
   const prev=document.activeElement;
   const scrim=_pdv2El('div','pdv2-scrim');
@@ -83,7 +86,7 @@ function pdv2SheetOpen(title,bodyNode,wide){
   const body=_pdv2El('div','pdv2-shb');if(bodyNode)body.appendChild(bodyNode);
   el.appendChild(grab);el.appendChild(head);el.appendChild(body);
   scrim.addEventListener('click',pdv2SheetClose);
-  const st={scrim,el,prev,key:null,ptr:null};
+  const st={scrim,el,prev,key:null,ptr:null,onClose:typeof onClose==='function'?onClose:null};
   st.key=ev=>{
     if(ev.key==='Escape'){ev.preventDefault();pdv2SheetClose();return;}
     if(ev.key!=='Tab')return;
@@ -117,6 +120,7 @@ function pdv2SheetClose(){
   const st=_pdv2Sh;if(!st)return false;
   _pdv2Sh=null;
   document.removeEventListener('keydown',st.key);
+  if(st.onClose){try{st.onClose();}catch(e){}}
   if(st.scrim.parentNode)st.scrim.parentNode.removeChild(st.scrim);
   if(st.el.parentNode)st.el.parentNode.removeChild(st.el);
   if(st.prev&&typeof st.prev.focus==='function'&&document.body.contains(st.prev))st.prev.focus();

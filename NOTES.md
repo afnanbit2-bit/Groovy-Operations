@@ -448,3 +448,9 @@
 ## Denim v2 Phase 10 (units supplied import)
 - Done: js/pdv2-intake.js (batch doc w/ embedded rows, top-level qty feeds Phase 5), Supplied tab (owner-only), rules block project_denim_intake (needs Console republish), tests project-denim-intake (64) + emulator (155), CSS block pdv2-intake, cache v462.
 - Gotcha: Phase 6 roles: swap pdv2inCanImport() to pdv2rl* when js/pdv2-roles.js lands. Excel columns unknown: tolerant mapper + template.
+
+## Denim v2 Phase 7 (comments + chat)
+- Goal: per-line comment threads + one team chat room. Files: js/pdv2-chat.js (new), js/pdv2-ui.js (sheet onClose + icons), wiring in project-denim.js/pdv2-ledger.js/pdv2-costs.js, css/main.css tail, firestore.rules (new block before Shopify section), tests/project-denim-chat.test.js, rules-emulator-denim.js (THREAD/CHAT).
+- Decisions: `at` ms + pdrAtOk (no serverTimestamp in bootstrap); count badges from one threads read; chat listener only while sheet open; role stub pdv2chRole until Phase 6.
+- Gotcha: fake test DOM has no element.querySelector (badge em kept as b._pdv2chEm); overview/restock read-count tests need the fab to load counts too.
+- Owner: republish firestore.rules. Next: replace pdv2chRole by pdv2rl* after Phase 6 (partner role 'partner' already derived in rules).

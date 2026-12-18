@@ -803,3 +803,6 @@ cannot prove "own" by username (hypothesis, unverified).
 
 ### Project Denim Phase 10: `project_denim_intake` rules (Dec 2026) - NEEDS A CONSOLE REPUBLISH, not published by this session
 `project_denim_intake` is no longer read-only: owners (`isDenimOwner()`) may create a batch document (id `^[0-9]{13}-[a-z0-9]{4}$`, ten fixed keys, `qty` int >= 1, `rows` list 1..1500 with `rowCount` equal, status `posted`, `by` = caller) and may move it posted -> void once (void keys only, reason >= 3 chars); delete never. Rules cannot loop over `rows`, so `qty` = sum of rows is enforced by the app only. Until republished, the Supplied tab shows "This needs the Firestore rules update" and writes nothing. Emulator: `tests/rules-emulator-denim.js` 155 passed, 0 failed (checks the repo file, not the Console).
+
+## Denim v2 Phase 7 rules (Dec 2026) - NEEDS CONSOLE REPUBLISH
+New blocks `project_denim_threads` (+ `messages`) and `project_denim_chat`, with helpers `pdchMsgOk` / `pdchParentOk`, placed before the Shopify Inventory Intelligence section. Append-only; author forced via `phBy`, role derived from the email, `at` via `pdrAtOk`, hide events owners only. Not yet published: until the owner republishes from the repo file, the chat/comment buttons show "needs the Firestore rules update".

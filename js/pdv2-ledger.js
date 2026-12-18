@@ -223,6 +223,7 @@ function _pdv2lgRow(r,canVoid){
   if(r.status==='void')a.appendChild(_pdv2El('span','pdv2-chip warn','Void'));
   else if(canVoid){const b=_pdBtn('Void','pdv2-lg-void',()=>pdv2lgVoidSheet(r._id));b.setAttribute('aria-label','Void the payment of '+_pdv2lgRs(r.amount));a.appendChild(b);}
   li.appendChild(a);
+  if(pdv2chCanUse())li.appendChild(pdv2chBtn('pay',r._id,'the payment of '+_pdv2lgRs(r.amount)));
   return li;
 }
 function pdv2lgAddSheet(){
