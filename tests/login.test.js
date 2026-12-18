@@ -131,6 +131,10 @@ module.exports=async function(){
     const lastGet=rec.gets[rec.gets.length-1].publicKey;
     s.eq('the unlock asks for THIS phone\'s credential only',lastGet.allowCredentials.length,1);
     s.eq('… verified',lastGet.userVerification,'required');
+    s.eq('a record without rpId (old / no server) unlocks with no rpId override',lastGet.rpId,undefined);
+    run(`(function(){var a=_lockAll();a['uid-afnan'].rpId='groovyoperations.netlify.app';_authStore(_LOCK_KEY,JSON.stringify(a))})()`);
+    await run('window.lockUnlock()');
+    s.eq('a record made under a fixed rpId unlocks with that rpId',rec.gets[rec.gets.length-1].publicKey.rpId,'groovyoperations.netlify.app');
     getResult.v={response:{authenticatorData:ad(0x05)}};
     await run('window.lockUnlock()');
     s.eq('a verified fingerprint opens the app, once',run('__unlocked'),1);

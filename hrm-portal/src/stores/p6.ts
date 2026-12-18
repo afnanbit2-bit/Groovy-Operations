@@ -16,6 +16,8 @@ export function useActor() {
   const u = computed(() => {
     const raw = session.username.value || ''
     // the dev simulation has no real logins: dev-owner is afnan, dev-manager is mustafa. A simulated session that names a real login (tests: Arfat) keeps it.
+    // The read-only QA account looks at every page the way an owner would; every write is refused elsewhere (data/readOnly.ts, flags, ScopedStore).
+    if (session.isQa.value) return 'afnan'
     if (session.isDev.value && (!raw || raw.startsWith('dev-'))) return session.role.value === 'owner' ? 'afnan' : session.role.value === 'manager' ? 'mustafa' : 'dev-worker'
     return raw
   })
@@ -23,8 +25,9 @@ export function useActor() {
   const isStaff = computed(() => session.role.value !== 'worker')
   const isOwner = computed(() => isStaff.value && (OWNERS as readonly string[]).includes(u.value))
   const isOm = computed(() => isStaff.value && (OM as readonly string[]).includes(u.value))
-  const on = (k: FeatureKey) => featureOn(k, { dev: session.isDev.value })
-  return { session, u, name, isStaff, isOwner, isOm, on, actor: computed(() => ({ u: u.value, name: name.value })) }
+  const on = (k: FeatureKey) => featureOn(k, { dev: session.isDev.value, readOnly: session.isQa.value })
+  const readOnly = computed(() => session.isQa.value)
+  return { session, u, name, isStaff, isOwner, isOm, readOnly, on, actor: computed(() => ({ u: u.value, name: name.value })) }
 }
 
 export const fail = (message: string): Done => ({ ok: false, message })

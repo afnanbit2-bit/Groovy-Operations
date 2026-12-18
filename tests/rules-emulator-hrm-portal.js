@@ -21,7 +21,7 @@ const path=require('path');
 const REPO=path.join(__dirname,'..');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,getDoc,getDocs,deleteDoc,updateDoc,collection,query,where,runTransaction}=dep('firebase/firestore');
+const {doc,setDoc,getDoc,getDocs,deleteDoc,updateDoc,collection,query,where,runTransaction,addDoc}=dep('firebase/firestore');
 
 let pass=0,fail=0;
 const T_ONLY=process.env.T_ONLY?new RegExp(process.env.T_ONLY,'i'):null;
@@ -709,6 +709,59 @@ function splice(base,snippets){
     await reset();await seed('payroll_runs/r1',{cycle:'monthly',periodStart:'2026-11-01'});
     for(const w of [AFNAN,AMMAR,MGR_P4])await assertSucceeds(rd(w,'payroll_runs/r1'));
     await assertFails(upd(MGR_P4,'payroll_runs/r1',{status:'x'}));
+  });
+
+  // ---- QA (claude@groovy.op): reads every collection the portal reads, writes none. The portal itself refuses every write for QA before any
+  // network call (hrm-portal/src/data/readOnly.ts); this is the second fence, the rules, against the REAL firestore.rules with the four proposals spliced in.
+  // The portal's collections are read from registry.ts so a new one cannot be forgotten. The check is a DIFFERENTIAL: wherever an owner or Mustafa can
+  // read a document, QA must too (list and get); and QA must be refused create, merge-set, update and delete everywhere. ma_* stays refused.
+  const portalCollections=[...new Set([...fs.readFileSync(path.join(REPO,'hrm-portal/src/data/registry.ts'),'utf8').matchAll(/collection:\s*'([a-z_]+)'/g)].map(m=>m[1]))];
+  await t('QA: the registry names the portal collections (guard against an empty list)',async()=>{
+    if(portalCollections.length<28)throw new Error('only '+portalCollections.length+' collections found in registry.ts');
+    for(const c of ['employees','payslips','payroll_runs','loans','advance_requests','job_openings','kiosk_requests','announcements','user_accounts','hrm_policies'])if(!portalCollections.includes(c))throw new Error('missing '+c);
+  });
+  let qaReadable=0;const qaNobody=[];
+  for(const col of portalCollections){
+    await t('QA reads '+col+' wherever an owner or Mustafa can, and writes nothing there',async()=>{
+      await reset();
+      await seed(col+'/q1',{name:'x',status:'active',createdAt:1,username:'someone',employeeId:'e1'});
+      const refs=[];
+      for(const w of [AFNAN,AMMAR,MGR_P4]){
+        let g=true,l=true;
+        try{await assertSucceeds(rd(w,col+'/q1'));}catch(e){g=false;}
+        try{await assertSucceeds(getDocs(collection(as(w),col)));}catch(e){l=false;}
+        refs.push({g,l});
+      }
+      const refGet=refs.some(r=>r.g),refList=refs.some(r=>r.l);
+      if(refGet)await assertSucceeds(rd(QA,col+'/q1'));
+      if(refList)await assertSucceeds(getDocs(collection(as(QA),col)));
+      if(refGet||refList)qaReadable++;else qaNobody.push(col);
+      await assertFails(put(QA,col+'/q-new',{name:'y',status:'active',createdAt:2}));
+      await assertFails(setDoc(doc(as(QA),col,'q1'),{name:'z'},{merge:true}));
+      await assertFails(updateDoc(doc(as(QA),col,'q1'),{name:'z'}));
+      await assertFails(deleteDoc(doc(as(QA),col,'q1')));
+      await assertFails(addDoc(collection(as(QA),col),{name:'w',status:'active'}));
+    });
+  }
+  await t('QA: at least 28 of the portal\'s collections are readable by QA (the rest are refused to every role and are listed)',async()=>{
+    if(qaReadable<28)throw new Error('only '+qaReadable+' readable; nobody can read: '+qaNobody.join(', '));
+    console.log('       QA-readable: '+qaReadable+' of '+portalCollections.length+'; no role can read (no rule yet): '+(qaNobody.join(', ')||'none'));
+  });
+  await t('QA: a transaction that writes (mark paid shape) is refused too',async()=>{
+    await reset();await seed('employees/e1',{name:'x',username:'x',advanceBalance:0});
+    {const db=as(QA);await assertFails(runTransaction(db,async tx=>{tx.update(doc(db,'employees','e1'),{advanceBalance:5});}));}
+  });
+  await t('QA: the Master Accounts family stays refused (ma_*, owner-only by design)',async()=>{
+    await reset();await seed('ma_accounts/m1',{name:'x'});
+    await assertFails(rd(QA,'ma_accounts/m1'));await assertFails(getDocs(collection(as(QA),'ma_accounts')));
+    await assertSucceeds(rd(AFNAN,'ma_accounts/m1'));
+  });
+  await t('QA: every proposed rules file starts each read rule with isQaRead()',async()=>{
+    for(const [name,txt] of [['kiosk',KIOSK],['announcements',ANN],['recruitment',RECRUIT],['user_accounts',USERACC]]){
+      const reads=txt.split('\n').filter(l=>/^\s*allow\s+(read|get|list)\b/.test(l)||/^\s*allow\s+(get|list|read)\s*,/.test(l));
+      if(!reads.length)throw new Error(name+': no read rule found');
+      for(const l of reads)if(!/:\s*if\s+isQaRead\(\)\s*\|\|/.test(l))throw new Error(name+': read rule without isQaRead(): '+l.trim());
+    }
   });
 
   console.log('\n'+pass+' passed, '+fail+' failed');

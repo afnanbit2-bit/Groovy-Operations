@@ -15,12 +15,19 @@
 // MOST restrictive mode (owner).
 
 export const PROJECT_ID = 'groovy-gatepass' // = firebase config projectId in index.html (verified by tests/hrm-gate.test.js)
+// Public Firebase web API key (client config in index.html, verified by tests/hrm-gate.test.js). Not a secret.
+export const WEB_API_KEY = 'AIzaSyAcIrudpSPLbZMmoWMyTM1l8Z7GnxwelFw'
 export const GOOGLE_CERTS_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
 export const COOKIE_NAME = 'hrm_gate'
 export const COOKIE_PATH = '/hrm'
 export const COOKIE_TTL_SECONDS = 3600
 export const MIN_SECRET_LENGTH = 32
-export const ROLES = ['owner', 'manager', 'worker']
+export const ROLES = ['owner', 'manager', 'worker', 'qa']
+// The QA test harness (js/auth.js USER_DEFS / QA_ROLE; firestore.rules isQa()). It sees every portal page, READ-ONLY (the portal
+// refuses every write for it). It is let through in EVERY access mode, but only as this exact verified identity: the same email AND
+// the same Firebase uid that firestore.rules isQa() pins (tests/hrm-gate.test.js checks both against the repo).
+export const QA_EMAIL = 'claude@groovy.op'
+export const QA_UID = '8TKOO3GKhBb0NSEEK15LFTIAshI2'
 export const ACCESS_MODES = ['owner', 'managers', 'all']
 export const ENTER_PATH = '/hrm/enter.html'
 export const SESSION_STATUS_PATH = '/hrm/_session'
@@ -50,9 +57,10 @@ export function parseAccessMode(raw) {
   const v = String(raw == null ? '' : raw).trim().toLowerCase()
   return ACCESS_MODES.includes(v) ? v : 'owner'
 }
-/** Does the switch let this role in? 'unapproved' (or anything unknown, or null) never passes. */
+/** Does the switch let this role in? 'qa' passes in every mode (read-only, pinned identity). 'unapproved' (or anything unknown, or null) never passes. */
 export function roleAllowed(mode, role) {
   if (!ROLES.includes(role)) return false
+  if (role === 'qa') return true // read-only in the portal itself; the identity is pinned in deriveRole
   const m = parseAccessMode(mode)
   if (m === 'all') return true
   if (m === 'managers') return role === 'owner' || role === 'manager'
@@ -61,28 +69,95 @@ export function roleAllowed(mode, role) {
 
 // ------------------------------------------------------------ role derivation
 /**
- * Role from a VERIFIED ID token's claims.
+ * Role from a VERIFIED ID token's claims (synchronous part; no network).
  *  1. custom claim `role` (auth plan A1): owner | manager | worker. Any other value = 'unapproved'.
  *  2. no claim yet: the generated USER_DEFS table (js/auth.js) by the login email. Only owner / manager / worker
- *     rows count; 'store', 'viewer', 'qa' and the other scoped roles are 'unapproved' here (safer reading, DECISIONS.md D6).
- *     Only for password sign-ins, the way every real account in this app signs in.
- *  3. otherwise 'unapproved'.
+ *     rows count, plus the single 'qa' row (claude@groovy.op) which also needs the pinned QA uid (see QA_UID);
+ *     'store', 'viewer' and the other scoped roles are 'unapproved' here (safer reading, DECISIONS.md D6).
+ *     Only for password sign-ins with an email claim.
+ *  3. otherwise 'unapproved'. `reason` says why (a code for the function log: no tokens, no emails). A passkey /
+ *     fingerprint sign-in is a Firebase CUSTOM-token sign-in: its ID token carries no email, so it lands here with
+ *     reason 'needs_lookup' and resolveRole() below asks Firebase who the account is.
  * @param {Record<string, any>} claims
  * @param {{email: string, role: string}[]} userDefs
  */
 export function deriveRole(claims, userDefs) {
   const c = claims || {}
+  const email = typeof c.email === 'string' ? c.email.trim().toLowerCase() : ''
   if (typeof c.role === 'string' && c.role.trim()) {
     const r = c.role.trim().toLowerCase()
-    return { role: ROLES.includes(r) ? r : 'unapproved', source: 'claims' }
+    // 'qa' is never taken on a role claim alone: the verified token must be the pinned QA identity, email AND uid.
+    if (r === 'qa') return email === QA_EMAIL && c.sub === QA_UID ? { role: 'qa', source: 'claims', reason: null } : { role: 'unapproved', source: 'claims', reason: 'claim_qa_unpinned' }
+    return ROLES.includes(r) ? { role: r, source: 'claims', reason: null } : { role: 'unapproved', source: 'claims', reason: 'claim_role_invalid' }
   }
-  const email = typeof c.email === 'string' ? c.email.trim().toLowerCase() : ''
-  const provider = c.firebase && typeof c.firebase === 'object' ? c.firebase.sign_in_provider : undefined
-  if (email && provider === 'password') {
-    const def = (userDefs || []).find((d) => String(d.email).toLowerCase() === email)
-    if (def && ROLES.includes(def.role)) return { role: def.role, source: 'userdefs' }
+  const provider = signInProvider(c)
+  if (provider === 'password' && email) return roleFromTable(email, c.sub, userDefs)
+  if (provider === 'custom' || provider === 'password') return { role: 'unapproved', source: 'none', reason: 'needs_lookup' }
+  return { role: 'unapproved', source: 'none', reason: 'provider_unsupported' }
+}
+
+function signInProvider(c) {
+  return c.firebase && typeof c.firebase === 'object' ? c.firebase.sign_in_provider : undefined
+}
+
+/** The USER_DEFS row for a (verified) email. 'qa' additionally needs the pinned uid. */
+function roleFromTable(email, sub, userDefs) {
+  const e = String(email || '').trim().toLowerCase()
+  const def = (userDefs || []).find((d) => String(d.email).toLowerCase() === e)
+  if (!def) return { role: 'unapproved', source: 'userdefs', reason: 'email_not_in_table' }
+  if (def.role === 'qa') return e === QA_EMAIL && sub === QA_UID ? { role: 'qa', source: 'userdefs', reason: null } : { role: 'unapproved', source: 'userdefs', reason: 'qa_unpinned' }
+  if (ROLES.includes(def.role)) return { role: def.role, source: 'userdefs', reason: null }
+  return { role: 'unapproved', source: 'userdefs', reason: 'table_role_not_portal' }
+}
+
+/**
+ * Full role resolution for hrm-session. Same as deriveRole, plus: a verified token with no usable email claim (the
+ * passkey / fingerprint custom-token sign-in, or a password token without email) is resolved by asking Firebase
+ * (`lookup(idToken)` -> {localId, email}, Identity Toolkit accounts:lookup with the very same ID token). Accepted only
+ * when the lookup succeeds, its localId equals the token's `sub`, and the email is a USER_DEFS row with a portal role
+ * (the pinned qa row keeps its email AND uid pin). A custom-token email claim is never trusted; the lookup decides.
+ * Any failure, timeout or mismatch = 'unapproved' with a reason code. Never throws.
+ */
+export async function resolveRole(claims, userDefs, idToken, lookup) {
+  const d = deriveRole(claims, userDefs)
+  if (d.reason !== 'needs_lookup') return d
+  const c = claims || {}
+  const refuse = (reason) => ({ role: 'unapproved', source: 'lookup', reason })
+  if (typeof lookup !== 'function') return refuse('lookup_unavailable')
+  let r
+  try { r = await lookup(idToken) } catch { return refuse('lookup_failed') }
+  if (!r || typeof r !== 'object') return refuse('lookup_failed')
+  if (typeof r.localId !== 'string' || !r.localId || r.localId !== c.sub) return refuse('lookup_uid_mismatch')
+  if (typeof r.email !== 'string' || !r.email.trim()) return refuse('lookup_no_email')
+  const t = roleFromTable(r.email, c.sub, userDefs)
+  return { ...t, source: 'lookup' }
+}
+
+/**
+ * The production lookup: Identity Toolkit accounts:lookup with the verified ID token and the project's PUBLIC web
+ * API key (the same one index.html ships; not a secret, never logged). Rejects on any non-200, malformed reply or
+ * timeout (4 s). `referer` is sent so a referrer-restricted browser key accepts the server-side call.
+ */
+export function createIdentityLookup({ fetchImpl, apiKey = WEB_API_KEY, timeoutMs = 4000, referer } = {}) {
+  return async function lookup(idToken) {
+    const f = fetchImpl || fetch
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), timeoutMs)
+    try {
+      const headers = { 'Content-Type': 'application/json' }
+      if (referer) headers.Referer = referer
+      const res = await f('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(apiKey), {
+        method: 'POST', headers, body: JSON.stringify({ idToken }), signal: ctl.signal,
+      })
+      if (!res || !res.ok) throw new Error('lookup status')
+      const body = await res.json()
+      const u = body && Array.isArray(body.users) ? body.users[0] : null
+      if (!u || typeof u !== 'object') throw new Error('lookup empty')
+      return { localId: u.localId, email: u.email }
+    } finally {
+      clearTimeout(timer)
+    }
   }
-  return { role: 'unapproved', source: 'none' }
 }
 
 // ------------------------------------------------------- X.509 -> public key
@@ -316,7 +391,8 @@ export async function gateDecision(req) {
   const mode = parseAccessMode(req.access)
   const cookie = parseCookies(get('cookie') || '')[COOKIE_NAME]
   const v = cookie ? await verifyCookie(cookie, req.secret, req.now) : { ok: false, reason: cookie === undefined ? 'no_cookie' : 'malformed' }
-  const allowed = v.ok && roleAllowed(mode, v.payload.role)
+  // A 'qa' cookie is honoured only for the pinned QA uid (belt and braces: only hrm-session signs cookies, and it checked this already).
+  const allowed = v.ok && roleAllowed(mode, v.payload.role) && (v.payload.role !== 'qa' || v.payload.uid === QA_UID)
 
   if (path === SESSION_STATUS_PATH) {
     if (!read) return { action: 'json', status: 405, body: { ok: false } }

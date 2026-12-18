@@ -56,7 +56,7 @@ and by nothing else. Do not read "gated" as "data is safe".
 | `/hrm/enter.html` | `public/enter.html` | The one page served with no cookie. Finds the signed-in person's ID token, calls `hrm-session`, then goes on to where they were headed; a refused role sees "Not available yet"; not signed in goes to `/`. |
 
 Role = custom claim `role` (`owner` / `manager` / `worker`), else, while claims do not exist, the generated USER_DEFS table
-(`netlify/lib/hrm-userdefs.mjs`, from `js/auth.js`; password sign-ins only). Anything else (`store`, `viewer`, `qa`, unknown,
+(`netlify/lib/hrm-userdefs.mjs`, from `js/auth.js`; password sign-ins only). The one extra role is `qa` (the test harness `claude@groovy.op`): it gets a cookie in every `HRM_ACCESS` mode, but only when the verified token is that exact email AND the uid pinned in `firestore.rules` `isQa()`, and the portal then refuses every write for it (DECISIONS.md AB). Anything else (`store`, `viewer`, unknown,
 no email) is `unapproved` and never gets a cookie. A role change takes up to an hour to reach a cookie already issued.
 
 `hrm-session` limits requests to 30 a minute and bad tokens to 10 a minute per IP, **in memory**: it lives in one function
@@ -92,7 +92,7 @@ emulate the gate (it is Netlify's edge); use `?devrole` locally, or `netlify dev
   does not share). Not yet tested with a real account.
 - `useSession()` (`src/auth/session.ts`): `status`, `role` (owner | manager | worker), `rawRole`, `empId`, `name`,
   `isQa`, `source`. Role comes from the ID-token claims (`role`, `empId`, auth plan A1) and falls back to the
-  USER_DEFS lookup by email. Unknown account = worker. `qa` (the harness) is owner-styled, as in the main app.
+  USER_DEFS lookup by email. Unknown account = worker. `qa` (the harness) is owner-styled for viewing, as in the main app, and READ-ONLY: every write is refused before any network call (`src/data/readOnly.ts`, `ScopedStore`, `featureOn`).
 - `src/auth/userDefs.ts` is **generated** from `js/auth.js` (`npm run gen:userdefs`); `tests/userdefs.parity.test.ts`
   fails if they differ. Role is used to show or hide navigation only (the server gate above is separate).
 

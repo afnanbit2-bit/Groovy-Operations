@@ -34,7 +34,7 @@ async function read(id: string | undefined) {
           <div class="krow">
             <button v-if="portalRoute(x.actionUrl)" class="btn out sm" type="button" @click="router.push(portalRoute(x.actionUrl)!)">Open</button>
             <span v-else-if="x.actionUrl" class="muted" style="font-size: 12px">Opens in GRVY Ops.</span>
-            <button v-if="!isRead(x.readBy)" class="btn out sm" type="button" data-act="read" @click="read(x._id)">Mark read</button>
+            <button v-if="!isRead(x.readBy) && !session.isQa.value" class="btn out sm" type="button" data-act="read" @click="read(x._id)">Mark read</button>
           </div>
         </article>
         <div v-if="!n.all.length" class="emp"><b>You are all caught up</b><p>New notices addressed to you show here.</p></div>

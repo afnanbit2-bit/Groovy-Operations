@@ -52,10 +52,10 @@ export const useAttendanceStore = defineStore('attendance', () => {
   const cache = new Map<string, DayData | null>()
 
   const isStaff = computed(() => session.role.value !== 'worker')
-  const actingAs = computed(() => (session.isDev.value ? (session.role.value === 'owner' ? 'afnan' : 'mustafa') : session.username.value || ''))
-  const canCorrect = computed(() => isStaff.value && C.can(actingAs.value))
-  const canExcuse = computed(() => isStaff.value && S.EXCUSE_USERS.includes(actingAs.value as any))
-  const correctionsWriteOn = computed(() => featureOn('correctionsWrite', { dev: session.isDev.value }))
+  const actingAs = computed(() => (session.isDev.value || session.isQa.value ? (session.role.value === 'owner' ? 'afnan' : 'mustafa') : session.username.value || ''))
+  const canCorrect = computed(() => isStaff.value && !session.isQa.value && C.can(actingAs.value))
+  const canExcuse = computed(() => isStaff.value && !session.isQa.value && S.EXCUSE_USERS.includes(actingAs.value as any))
+  const correctionsWriteOn = computed(() => featureOn('correctionsWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
   const policy = computed(() => S.shiftPolicy(rawPolicy.value))
 
   async function loadBase(force = false) {

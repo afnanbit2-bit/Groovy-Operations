@@ -29,7 +29,7 @@ export const useDefsStore = defineStore('policy', () => {
   const log = ref<LogRow[]>([])
   const busy = ref(false)
   const writeOn = computed(() => who.on('policyWrite'))
-  const isOwner = computed(() => who.isOwner.value)
+  const isOwner = computed(() => who.isOwner.value && !who.readOnly.value)
   const isStaff = computed(() => who.isStaff.value)
   const norm = computed(() => ppolPolicy(doc.value))
 

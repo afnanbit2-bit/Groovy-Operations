@@ -61,33 +61,36 @@ async function applyUser(user: User) {
 }
 
 // ---- localhost-only simulation ------------------------------------------------------------------------------
-// ?devrole=owner|manager|worker on localhost / 127.0.0.1 / [::1] (or a Vite dev server) starts a SIMULATED
+// ?devrole=owner|manager|worker|qa on localhost / 127.0.0.1 / [::1] (or a Vite dev server) starts a SIMULATED
 // session so the shell can be developed and tested without a Firebase account. It never activates on a real
 // host, reads no data, and the main app's rules still decide what any real session can read.
 const DEV_KEY = 'hrm-portal-devrole'
 export function devSimulationAllowed(loc: Pick<Location, 'hostname'> = location, dev = import.meta.env.DEV): boolean {
   return !!dev || ['localhost', '127.0.0.1', '[::1]', '::1'].includes(loc.hostname)
 }
-function readDevRole(): PortalRole | null {
+/** The simulated roles: the three portal roles plus the read-only QA test account (shows as an owner, writes nothing). */
+export type DevRole = PortalRole | 'qa'
+const DEV_ROLES: string[] = [...PORTAL_ROLES, 'qa']
+function readDevRole(): DevRole | null {
   if (!devSimulationAllowed()) return null
   try {
     const q = new URLSearchParams(location.search).get('devrole')
-    if (q && (PORTAL_ROLES as string[]).includes(q)) {
+    if (q && DEV_ROLES.includes(q)) {
       sessionStorage.setItem(DEV_KEY, q)
-      return q as PortalRole
+      return q as DevRole
     }
     const s = sessionStorage.getItem(DEV_KEY)
-    if (s && (PORTAL_ROLES as string[]).includes(s)) return s as PortalRole
+    if (s && DEV_ROLES.includes(s)) return s as DevRole
   } catch {
     /* storage blocked: no simulation */
   }
   return null
 }
-function applyDev(role: PortalRole) {
-  const names: Record<PortalRole, string> = { owner: 'Dev Owner', manager: 'Dev Manager', worker: 'Dev Worker' }
+function applyDev(role: DevRole) {
+  const names: Record<DevRole, string> = { owner: 'Dev Owner', manager: 'Dev Manager', worker: 'Dev Worker', qa: 'Dev QA (read only)' }
   Object.assign(state, blank(), {
     status: 'signedIn', uid: `dev-${role}`, email: `dev-${role}@localhost`, username: `dev-${role}`, name: names[role], title: 'Simulated session',
-    rawRole: role, role, source: 'dev' as RoleSource, dev: true,
+    rawRole: role, role: portalRoleFor(role), isQa: role === 'qa', source: 'dev' as RoleSource, dev: true,
   })
 }
 
@@ -150,7 +153,7 @@ export function useSession() {
     source: computed(() => state.source),
     signedIn: computed(() => state.status === 'signedIn'),
     /** Simulated sessions only: switch the role the nav is filtered for. No effect on a real session. */
-    setDevRole(role: PortalRole) {
+    setDevRole(role: DevRole) {
       if (!state.dev) return
       try { sessionStorage.setItem(DEV_KEY, role) } catch { /* ignore */ }
       applyDev(role)

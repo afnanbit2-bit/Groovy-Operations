@@ -33,5 +33,5 @@ export function useIsPhone() {
 /** A Phase 2 feature flag as a computed (always on in the localhost simulation, env-driven in a real build). */
 export function useFeature(key: FeatureKey) {
   const session = useSession()
-  return computed(() => featureOn(key, { dev: session.isDev.value }))
+  return computed(() => featureOn(key, { dev: session.isDev.value, readOnly: session.isQa.value }))
 }
