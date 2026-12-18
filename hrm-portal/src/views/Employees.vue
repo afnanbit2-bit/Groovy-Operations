@@ -109,7 +109,7 @@ async function toggleFp(ev: Event) {
     <template v-else>
       <div v-if="!es.writeOn" class="bn blue" role="status" data-testid="write-off"><span>Saving from here is switched off until the switch is turned on (VITE_EMPLOYEES_WRITE). You can read everything. Change records in GRVY Ops for now.</span></div>
       <div v-if="es.duplicates.length" class="bn amber" role="status" data-testid="dup-banner"><span>{{ es.duplicates.length }} username{{ es.duplicates.length === 1 ? ' is' : 's are' }} on more than one active record: {{ dupText }}. Shown here only. Cleaning them up stays in GRVY Ops, Employees.</span></div>
-      <div v-if="es.accountsState !== 'ready'" class="bn gray" role="status" data-testid="login-unknown"><span>The Login column cannot be read yet: the sign-in accounts collection has no rules on the server. It shows "Not known" until they are published.</span></div>
+      <div v-if="es.canSeeLogin && es.accountsState !== 'ready'" class="bn gray" role="status" data-testid="login-unknown"><span>The Login column cannot be read yet: the sign-in accounts collection has no rules on the server. It shows "Not known" until they are published.</span></div>
       <div class="sb-top" style="flex-wrap: wrap; gap: 8px">
         <input v-model="q" class="inp" type="search" placeholder="Search name, username, K40 ID" aria-label="Search employees" style="max-width: 260px" data-testid="emp-q" />
         <select v-model="dept" class="inp" aria-label="Department" style="max-width: 180px"><option value="">All departments</option><option v-for="d in depts" :key="d" :value="d">{{ d }}</option></select>
@@ -119,7 +119,7 @@ async function toggleFp(ev: Event) {
       </div>
       <div v-if="rows.length" class="tw">
         <table class="kt" data-testid="emp-table" style="min-width: 920px">
-          <thead><tr><th scope="col">Employee</th><th scope="col">Grade</th><th scope="col">Department</th><th scope="col">Designation</th><th scope="col" style="text-align: right">Basic (PKR)</th><th scope="col">Joined</th><th scope="col">K40 ID</th><th scope="col">Shift</th><th scope="col">Login</th></tr></thead>
+          <thead><tr><th scope="col">Employee</th><th scope="col">Grade</th><th scope="col">Department</th><th scope="col">Designation</th><th scope="col" style="text-align: right">Basic (PKR)</th><th scope="col">Joined</th><th scope="col">K40 ID</th><th scope="col">Shift</th><th v-if="es.canSeeLogin" scope="col">Login</th></tr></thead>
           <tbody>
             <tr v-for="e in rows" :key="e._id" :data-emp="e._id" style="cursor: pointer" tabindex="0" @click="openEmp(e)" @keydown.enter="openEmp(e)">
               <td><span class="rc-who"><PAvatar :name="e.name || '?'" :size="28" /><span class="n"><b>{{ e.name }}</b><small v-if="e.status === 'inactive'"><span class="pill gray">Archived</span></small></span></span></td>
@@ -130,7 +130,7 @@ async function toggleFp(ev: Event) {
               <td><span v-if="!e.joinDate || es.isProvisional(e)" class="pill amber" data-testid="join-notset">Not set</span><span v-else>{{ fmtDate(e.joinDate) }}</span></td>
               <td><span v-if="!String(e.k40UserId || '').trim()" class="pill gray">Not tracked</span><span v-else>{{ e.k40UserId }}</span></td>
               <td>{{ shiftTxt(e) }}</td>
-              <td><span class="pill" :class="loginTone(es.loginOf(e))" data-login>{{ es.loginOf(e) }}</span></td>
+              <td v-if="es.canSeeLogin"><span class="pill" :class="loginTone(es.loginOf(e))" data-login>{{ es.loginOf(e) }}</span></td>
             </tr>
           </tbody>
         </table>
@@ -157,7 +157,7 @@ async function toggleFp(ev: Event) {
           <div class="rc-kv"><span>Address</span><span>{{ sel.address || 'Not set' }}</span></div>
           <div class="rc-kv"><span>Bank account</span><span>{{ sel.bankAccount || 'Not set' }}</span></div>
           <div class="rc-kv"><span>K40 ID</span><span>{{ sel.k40UserId || 'Not tracked' }}</span></div>
-          <div class="rc-kv"><span>Fingerprint sign-in</span><span data-testid="fp-view">{{ es.accountsState !== 'ready' ? 'Not known' : es.accountOf(sel) ? (es.accountOf(sel)?.fingerprintAllowed ? 'On' : 'Off') : 'No login' }}</span></div>
+          <div v-if="es.canSeeLogin" class="rc-kv"><span>Fingerprint sign-in</span><span data-testid="fp-view">{{ es.accountsState !== 'ready' ? 'Not known' : es.accountOf(sel) ? (es.accountOf(sel)?.fingerprintAllowed ? 'On' : 'Off') : 'No login' }}</span></div>
           <div class="rc-kv"><span>Join date</span><span>{{ !sel.joinDate || es.isProvisional(sel) ? 'Not set' : fmtDate(sel.joinDate) }}</span></div>
           <div class="rc-kv"><span>Shift</span><span>{{ shiftTxt(sel) }}</span></div>
         </template>
@@ -213,11 +213,10 @@ async function toggleFp(ev: Event) {
         <div class="kf"><label>Grade</label><input class="inp" :value="fe?.paygrade || 'Set from the salary bands'" disabled /><span class="hnt">Set automatically from salary bands</span></div>
         <div class="kf"><label for="ef-op">On payroll</label><label class="chk"><input id="ef-op" v-model="form.f.onPayroll" type="checkbox" /> Pay this person through payroll</label></div>
         <div v-if="es.isOwner" class="kf"><label for="ef-cm">Cutting master name</label><input id="ef-cm" v-model="form.f.cutMasterAlias" class="inp" /><span class="hnt">Piece workers only. Owners only.</span></div>
-        <div class="rc-fsec">Sign-in</div>
-        <div class="rc-full" data-testid="fp-box">
+        <div v-if="es.isOwner" class="rc-fsec">Sign-in</div>
+        <div v-if="es.isOwner" class="rc-full" data-testid="fp-box">
           <label class="chk"><input id="ef-fp" type="checkbox" :checked="fpNow" :disabled="!form.id || !es.isOwner || !es.writeOn || !fe || !es.accountOf(fe)" data-testid="fp-toggle" @change="toggleFp" /> Allow fingerprint sign-in</label>
           <div class="muted" style="font-size: 12.5px; margin-top: 4px">Only on this person's own phone or laptop. Not on shared PCs.</div>
-          <div v-if="form.id && !es.isOwner" class="muted" style="font-size: 12.5px; margin-top: 4px">Only the owner can change this.</div>
           <div v-if="!form.id" class="muted" style="font-size: 12.5px; margin-top: 4px">Off for a new employee. It can be switched on after the record is saved and the person has a login.</div>
           <div v-else-if="fe && es.accountsState === 'ready' && !es.accountOf(fe)" class="muted" style="font-size: 12.5px; margin-top: 4px">This person has no login yet, so there is nothing to switch.</div>
           <div class="muted" style="font-size: 11.5px; margin-top: 4px">Stored as user_accounts.fingerprintAllowed</div>

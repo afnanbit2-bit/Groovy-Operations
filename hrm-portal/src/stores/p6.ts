@@ -13,7 +13,12 @@ export const OM = ['afnan', 'ammar', 'mustafa'] as const
 export function useActor() {
   const session = useSession()
   /** The login name the main app compares (session.u): in the dev simulation owner is afnan and manager is mustafa. */
-  const u = computed(() => (session.isDev.value ? (session.role.value === 'owner' ? 'afnan' : session.role.value === 'manager' ? 'mustafa' : 'dev-worker') : session.username.value || ''))
+  const u = computed(() => {
+    const raw = session.username.value || ''
+    // the dev simulation has no real logins: dev-owner is afnan, dev-manager is mustafa. A simulated session that names a real login (tests: Arfat) keeps it.
+    if (session.isDev.value && (!raw || raw.startsWith('dev-'))) return session.role.value === 'owner' ? 'afnan' : session.role.value === 'manager' ? 'mustafa' : 'dev-worker'
+    return raw
+  })
   const name = computed(() => session.name.value)
   const isStaff = computed(() => session.role.value !== 'worker')
   const isOwner = computed(() => isStaff.value && (OWNERS as readonly string[]).includes(u.value))

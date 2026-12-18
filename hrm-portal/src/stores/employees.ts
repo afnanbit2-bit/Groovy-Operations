@@ -37,6 +37,8 @@ export const useEmployeesStore = defineStore('employees', () => {
   const writeOn = computed(() => who.on('employeesWrite'))
   const canEdit = computed(() => who.isStaff.value)
   const isOwner = computed(() => who.isOwner.value)
+  /** Ammar, 18 Dec 2026: the Login column is read by the owners and Mustafa (rules: user_accounts read). Arfat never reads it, so it is not shown to him. Only owners switch the fingerprint field. */
+  const canSeeLogin = computed(() => who.isOm.value)
 
   async function load(force = false) {
     if (!force && status.value === 'ready') return
@@ -49,6 +51,7 @@ export const useEmployeesStore = defineStore('employees', () => {
       return
     }
     try { policy.value = (await store.value.getRaw<Record<string, unknown>>('Policy', 'main')) || {} } catch { policy.value = {} }
+    if (!canSeeLogin.value) { accounts.value = []; accountsState.value = 'denied'; return }
     try {
       accounts.value = await store.value.listRaw<Account>('User Account', {}, { fresh: true })
       accountsState.value = 'ready'
@@ -175,5 +178,5 @@ export const useEmployeesStore = defineStore('employees', () => {
       return refused(err, 'Not changed')
     }
   }
-  return { status, rows, accounts, accountsState, policy, increments, gradeAck, writeOn, canEdit, isOwner, today, load, loadIncrements, byId, accountOf, loginOf, duplicates, isProvisional, archived, gradeTarget, save, setFingerprint }
+  return { status, rows, accounts, accountsState, policy, increments, gradeAck, writeOn, canEdit, isOwner, canSeeLogin, today, load, loadIncrements, byId, accountOf, loginOf, duplicates, isProvisional, archived, gradeTarget, save, setFingerprint }
 })
