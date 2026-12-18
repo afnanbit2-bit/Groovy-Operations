@@ -22,6 +22,10 @@ import ShiftTimings from '@/views/ShiftTimings.vue'
 import Reports from '@/views/Reports.vue'
 import Overtime from '@/views/Overtime.vue'
 import Holidays from '@/views/Holidays.vue'
+import Openings from '@/views/Openings.vue'
+import Candidates from '@/views/Candidates.vue'
+import Interviews from '@/views/Interviews.vue'
+import Onboarding from '@/views/Onboarding.vue'
 import { findItem, itemAllowed, HOME_ID } from '@/nav'
 import { useSession } from '@/auth/session'
 
@@ -57,6 +61,11 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
       { path: '/holidays', name: 'holidays', component: Holidays, meta: { navId: 'holidays' } },
       { path: '/overtime', name: 'overtime', component: Overtime, meta: { navId: 'overtime' } },
       { path: '/reports', name: 'reports', component: Reports, meta: { navId: 'reports' } },
+      // Phase 5: Recruitment. Owners and managers only (no `worker` flag on these nav items, so the role filter below sends a worker home).
+      { path: '/openings', name: 'openings', component: Openings, meta: { navId: 'openings' } },
+      { path: '/candidates', name: 'candidates', component: Candidates, meta: { navId: 'candidates' } },
+      { path: '/interviews', name: 'interviews', component: Interviews, meta: { navId: 'interviews' } },
+      { path: '/onboarding', name: 'onboarding', component: Onboarding, meta: { navId: 'onboarding' } },
       // Everything not built yet keeps the "Not built yet" stub.
       { path: '/:id', name: 'screen', component: Stub },
     ],
