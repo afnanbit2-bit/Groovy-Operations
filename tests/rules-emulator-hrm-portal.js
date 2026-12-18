@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────────────────
-   tests/rules-emulator-hrm-portal.js — HRM portal Phase 2: the PROPOSED rules for kiosk_requests, announcements and announcement_reads,
+   tests/rules-emulator-hrm-portal.js — HRM portal Phase 2 and 6: the PROPOSED rules for kiosk_requests, announcements, announcement_reads, recruitment and (Phase 6) user_accounts,
    in the REAL Firestore emulator. Nothing here is published: the proposals live in hrm-portal/rules/*.rules.txt. This test splices them
    into a COPY of the repo's real firestore.rules (so signedIn / isOwner / isManager / isOM / isQaRead are the real ones) and checks a
    principal matrix: owner, manager P4, manager P3, manager without the empId claim, worker, another worker, an unapproved sign-in
@@ -21,7 +21,7 @@ const path=require('path');
 const REPO=path.join(__dirname,'..');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,getDoc,getDocs,deleteDoc,collection,query,where}=dep('firebase/firestore');
+const {doc,setDoc,getDoc,getDocs,deleteDoc,updateDoc,collection,query,where}=dep('firebase/firestore');
 
 let pass=0,fail=0;
 const T_ONLY=process.env.T_ONLY?new RegExp(process.env.T_ONLY,'i'):null;
@@ -54,7 +54,8 @@ function splice(base,snippets){
   const KIOSK=fs.readFileSync(path.join(REPO,'hrm-portal/rules/kiosk_requests.rules.txt'),'utf8');
   const ANN=fs.readFileSync(path.join(REPO,'hrm-portal/rules/announcements.rules.txt'),'utf8');
   const RECRUIT=fs.readFileSync(path.join(REPO,'hrm-portal/rules/recruitment.rules.txt'),'utf8');
-  const env=await initializeTestEnvironment({projectId:process.env.EMU_PROJECT||'demo-portal',firestore:Object.assign({rules:splice(BASE,[KIOSK,ANN,RECRUIT])},hostOpt())});
+  const USERACC=fs.readFileSync(path.join(REPO,'hrm-portal/rules/user_accounts.rules.txt'),'utf8');
+  const env=await initializeTestEnvironment({projectId:process.env.EMU_PROJECT||'demo-portal',firestore:Object.assign({rules:splice(BASE,[KIOSK,ANN,RECRUIT,USERACC])},hostOpt())});
   const as=w=>w==='anon'?env.unauthenticatedContext().firestore():env.authenticatedContext(w.uid,Object.assign({email:w.email},w.claims)).firestore();
   const seed=(p,data)=>env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),...p.split('/')),data);});
   const reset=()=>env.clearFirestore();
@@ -570,6 +571,67 @@ function splice(base,snippets){
   await t('onboarding: nobody deletes a checklist or the template',async()=>{
     await reset();await seed('onboarding_tasks/e1',HIRE());await seed('onboarding_tasks/template',TPL());
     for(const w of [AFNAN,AMMAR,MGR_P4])for(const id of ['e1','template'])await assertFails(deleteDoc(doc(as(w),'onboarding_tasks',id)));
+  });
+
+  // =================================================================== Phase 6: user_accounts (proposed) and the real rules the Phase 6 writes meet
+  const UA=(o)=>Object.assign({username:'emp-a',email:'emp-a@groovy.op',role:'worker',status:'active',employeeId:'e1',fingerprintAllowed:false},o||{});
+  await t('user_accounts status quo: the real rules have none, so even an owner is refused',async()=>{
+    const e2=await initializeTestEnvironment({projectId:'demo-portal-base2',firestore:Object.assign({rules:BASE},hostOpt())});
+    const db=e2.authenticatedContext(AFNAN.uid,{email:AFNAN.email}).firestore();
+    await assertFails(getDoc(doc(db,'user_accounts','u-emp-a')));
+    await assertFails(setDoc(doc(db,'user_accounts','u-emp-a'),UA({fingerprintAllowed:true})));
+    await e2.cleanup();
+  });
+  await t('user_accounts: owners and managers read, the person reads their own, another worker and anonymous do not',async()=>{
+    await reset();await seed('user_accounts/u-emp-a',UA());
+    for(const w of [AFNAN,AMMAR,MGR_P4,WORKER])await assertSucceeds(rd(w,'user_accounts/u-emp-a'));
+    await assertFails(rd(OTHER,'user_accounts/u-emp-a'));
+    await assertFails(rd(UNAPPROVED,'user_accounts/u-emp-a'));
+    await assertFails(rd('anon','user_accounts/u-emp-a'));
+  });
+  await t('user_accounts: an owner changes ONLY fingerprintAllowed (true or false); nobody else, nothing else',async()=>{
+    await reset();await seed('user_accounts/u-emp-a',UA());
+    await assertSucceeds(put(AFNAN,'user_accounts/u-emp-a',UA({fingerprintAllowed:true})));
+    await assertSucceeds(put(AMMAR,'user_accounts/u-emp-a',UA({fingerprintAllowed:false})));
+    await assertFails(put(MGR_P4,'user_accounts/u-emp-a',UA({fingerprintAllowed:true})));
+    await assertFails(put(WORKER,'user_accounts/u-emp-a',UA({fingerprintAllowed:true})));
+    await assertFails(put(OTHER,'user_accounts/u-emp-a',UA({fingerprintAllowed:true})));
+    await assertFails(put(AFNAN,'user_accounts/u-emp-a',UA({fingerprintAllowed:'yes'})));
+    await assertFails(put(AFNAN,'user_accounts/u-emp-a',UA({role:'manager'})));
+    await assertFails(put(AFNAN,'user_accounts/u-emp-a',UA({status:'disabled',fingerprintAllowed:true})));
+    await assertFails(put(AFNAN,'user_accounts/u-emp-a',UA({email:'x@y.z'})));
+  });
+  await t('user_accounts: no browser creates or deletes one, not even an owner',async()=>{
+    await reset();
+    await assertFails(put(AFNAN,'user_accounts/u-new',UA()));
+    await seed('user_accounts/u-emp-a',UA());
+    for(const w of [AFNAN,AMMAR,MGR_P4,WORKER])await assertFails(deleteDoc(doc(as(w),'user_accounts','u-emp-a')));
+  });
+  // The real rules, unchanged, for the writes the portal makes (hand-built shapes: the TypeScript builders are not run here).
+  const upd=(w,p,patch)=>updateDoc(doc(as(w),...p.split('/')),patch);
+  await t('real rules: an owner approves an advance (request + balance), a worker may not',async()=>{
+    await reset();await seed('advance_requests/a1',{employeeId:'e1',status:'pending',amount:5000});await seed('employees/e1',{name:'Danish',advanceBalance:0});
+    await assertSucceeds(upd(AFNAN,'advance_requests/a1',{status:'approved',approvedBy:'Afnan',approvedAt:1,paidVia:'cash'}));
+    await assertSucceeds(upd(AFNAN,'employees/e1',{advanceBalance:5000,updatedAt:2}));
+    await assertFails(upd(WORKER,'advance_requests/a1',{status:'paid'}));
+  });
+  await t('real rules: a policy save is a single-key owner update; a manager is refused; the log is owner only',async()=>{
+    await reset();await seed('hrm_policies/main',{workingDaysPerMonth:30,gratuityRule:[]});
+    await assertSucceeds(upd(AFNAN,'hrm_policies/main',{workingDaysPerMonth:26,lastUpdatedBy:'Afnan',lastUpdatedAt:1}));
+    await assertFails(upd(MGR_P4,'hrm_policies/main',{workingDaysPerMonth:27}));
+    await assertSucceeds(put(AFNAN,'policy_change_log/l1',{id:'l1',policyKey:'workingDaysPerMonth',oldValue:30,newValue:26,changedBy:'Afnan',changedAt:1,reason:'x',affectedEmployees:3,notificationsSent:[]}));
+    await assertFails(put(MGR_P4,'policy_change_log/l2',{id:'l2',policyKey:'x'}));
+  });
+  await t('real rules: pay_rates are read by owners and Mustafa only; Arfat and a worker read nothing',async()=>{
+    await reset();await seed('pay_rates/r1',{operation:'cutting',status:'active'});
+    for(const w of [AFNAN,AMMAR,MGR_P4])await assertSucceeds(rd(w,'pay_rates/r1'));
+    for(const w of [MGR_P3,WORKER])await assertFails(rd(w,'pay_rates/r1'));
+    for(const w of [AFNAN,AMMAR,MGR_P4])await assertFails(deleteDoc(doc(as(w),'pay_rates','r1')));
+  });
+  await t('real rules: exits are written only by afnan, ammar and mustafa; Arfat and a worker are refused',async()=>{
+    await reset();
+    for(const w of [MGR_P3,WORKER])await assertFails(put(w,'employee_exits/e1',{employeeId:'e1',status:'draft'}));
+    await assertFails(put(AFNAN,'employee_exits/e1',{employeeId:'e1',status:'draft'}));
   });
 
   console.log('\n'+pass+' passed, '+fail+' failed');
