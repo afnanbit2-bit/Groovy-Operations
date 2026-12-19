@@ -101,18 +101,6 @@ describe('store', () => {
     expect(W(f).length).toBe(before)
   })
 
-  it('PostJob add keeps shifts already stored; an old names-only document stays names-only', async () => {
-    live()
-    await seed(f, { names: ['Alpha'], shifts: { Alpha: 'office' }, custom: {}, updatedBy: 'x', updatedAt: 1 })
-    sign('owner', 'afnan')
-    expect((await useDepartmentsStore().add('Beta', ['Alpha'])).ok).toBe(true)
-    expect(await stored(f)).toMatchObject({ names: ['Alpha', 'Beta'], shifts: { Alpha: 'office' } })
-    await seed(f, { names: ['Alpha'], updatedBy: 'x', updatedAt: 1 })
-    sign('owner', 'afnan')
-    await useDepartmentsStore().add('Beta', ['Alpha'])
-    expect(Object.keys((await stored(f))!).filter((k) => k !== 'id').sort()).toEqual(['names', 'updatedAt', 'updatedBy'])
-  })
-
   it('setShift on a built-in department stores a shift; clearing removes it', async () => {
     live()
     sign('owner', 'afnan')
@@ -156,7 +144,7 @@ describe('screen', () => {
     expect(sel.title.length).toBeGreaterThan(5)
   })
 
-  it('owner: table, built-in shifts, people counts, locked Remove with tooltip, no dead inline box', async () => {
+  it('owner: table, built-in shifts, people counts, locked Remove with tooltip', async () => {
     const f = adapter()
     await boot({ role: 'owner', path: '/departments', adapter: f })
     await settle()

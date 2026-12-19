@@ -314,7 +314,7 @@ module.exports=async function(){
   s.eq('a holiday that is not over (today) is never judged',ot(cut,HOL,IO('09:00','13:00'),polOT,false).reason,'not_over');
   s.eq('no punch: nothing',ot(cut,HOL,[]).reason,'no_punch');
   s.eq('a piece-rate person gets none on a holiday',ot(EMP('p','P',{payType:'piece'}),HOL,IO('09:00','13:00')).reason,'piece');
-  s.eq('a P3 gets none',ot(EMP('g','G',{paygrade:'P3'}),HOL,IO('09:00','13:00')).reason,'grade');
+  s.eq('a P4 gets none',ot(EMP('g','G',{paygrade:'P4'}),HOL,IO('09:00','13:00')).reason,'grade');
   s.eq('a P4 gets none',ot(EMP('g','G',{paygrade:'P4'}),HOL,IO('09:00','13:00')).reason,'grade');
   s.eq('no grade gets none (and is on the no-grade list)',ot(EMP('n','N',{paygrade:''}),HOL,IO('09:00','13:00')).reason,'no_grade');
   s.ok('a P2 is paid for it',ot(EMP('g','G',{paygrade:'P2'}),HOL,IO('09:00','13:00')).minutes===240);
@@ -324,11 +324,11 @@ module.exports=async function(){
   {
     // the range tally and the payslip
     const odays={'2026-12-02':dayOf({101:IO('09:00','17:00')}),[HOL]:dayOf({101:IO('09:00','13:00')})};
-    const emps=[e1,EMP('p1','Piece P',{k40UserId:'101',payType:'piece'}),EMP('g3','Grade P3',{k40UserId:'101',paygrade:'P3'}),EMP('ng','No Grade',{k40UserId:'101',paygrade:''})];
+    const emps=[e1,EMP('p1','Piece P',{k40UserId:'101',payType:'piece'}),EMP('g3','Grade P4',{k40UserId:'101',paygrade:'P4'}),EMP('ng','No Grade',{k40UserId:'101',paygrade:''})];
     const O=mkApp({days:odays,employees:emps,policies:OT});
     const rr=await RANGE(O,'2026-12-01','2026-12-15');
     s.ok('the range tally has the holiday day as overtime (kind holiday, 240, none auto)',J(rr.byEmp.e1.otDays.map(x=>[x.d,x.m,x.a,x.k]))===J([[HOL,240,0,'holiday']]),J(rr.byEmp.e1.otDays));
-    s.ok('  the piece-rate, P3 and no-grade people have none',rr.byEmp.p1.otDays.length===0&&rr.byEmp.g3.otDays.length===0&&rr.byEmp.ng.otDays.length===0);
+    s.ok('  the piece-rate, P4 and no-grade people have none',rr.byEmp.p1.otDays.length===0&&rr.byEmp.g3.otDays.length===0&&rr.byEmp.ng.otDays.length===0);
     s.ok('  presence is unchanged: the holiday punch is a present day',rr.byEmp.e1.present===2,J([rr.byEmp.e1.present,rr.byEmp.e1.absent]));
     // the payslip
     const pay=mkApp({days:odays,employees:[e1],policies:OT,ind:true});
@@ -373,7 +373,7 @@ module.exports=async function(){
   const times=['08:50','09:00','09:31','10:05','10:31','11:00'],outs=['12:00','17:00','18:30','18:59','19:00','19:20','21:30'];
   const gdays={};
   dayList.forEach(d=>{const m={};['101','102','103'].forEach(k=>{const x=rnd();if(x<0.2)return;m[k]=x<0.45?IN_ONLY(times[Math.floor(rnd()*6)]):IO(times[Math.floor(rnd()*6)],outs[Math.floor(rnd()*7)]);});gdays[d]=dayOf(m);});
-  const gemps=[EMP('a','Employee A',{k40UserId:'101'}),EMP('b','Employee B',{k40UserId:'102',department:'Office',paygrade:'P3'}),EMP('c','Employee C',{k40UserId:'103',department:'Ops',shiftStart:'10:00',paygrade:''})];
+  const gemps=[EMP('a','Employee A',{k40UserId:'101'}),EMP('b','Employee B',{k40UserId:'102',department:'Office',paygrade:'P4'}),EMP('c','Employee C',{k40UserId:'103',department:'Ops',shiftStart:'10:00',paygrade:''})];
   const LIST=[{date:'2026-12-02',name:'Day A'},{date:'2026-12-06',name:'Day B'},{date:'2026-12-08',name:'Day C'},{date:'2026-12-11',name:'Day D'}];
   const offPols=[
     ['templates off, list stored',Object.assign({},POLICY,{holidays:LIST})],

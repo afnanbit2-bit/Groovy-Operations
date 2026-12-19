@@ -9,7 +9,7 @@ const TODAY = '2026-12-17' // a Thursday
 const POL = {
   attendanceCountsFrom: '2026-11-01',
   shiftTemplatesActive: true, shiftTemplatesFrom: '2026-11-01', lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: '2026-11-01',
-  defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, overtimeActive: true, overtimeFrom: '2026-11-01', otMinGrade: 'P3', workingDaysPerMonth: 26,
+  defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, overtimeActive: true, overtimeFrom: '2026-11-01', otMinGrade: 'P4', workingDaysPerMonth: 26,
   leaveActive: true, leaveFrom: '2026-01-01', holidays: [],
 }
 const emp = (id: string, name: string, dept: string, grade: string, k40: string, over: Record<string, unknown> = {}) => ({ _id: id, name, department: dept, paygrade: grade, k40UserId: k40, status: 'active', joinDate: '2024-02-01', basicSalary: 40000, shiftStart: '09:00', shiftEnd: '17:00', ...over })

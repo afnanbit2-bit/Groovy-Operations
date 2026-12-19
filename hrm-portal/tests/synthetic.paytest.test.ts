@@ -437,7 +437,7 @@ describe('synthetic payroll: 500 dummy employees', () => {
         const engElig = !!(otSum && otSum.eligible)
         checks++
         if (!grade) { if (engElig) note('R5 person with no grade got overtime', id) }
-        else if (ruleElig !== engElig) note('R5 eligibility (no OT for P3 and above / piece) differs', id, { grade, rule: ruleElig, code: engElig })
+        else if (ruleElig !== engElig) note('R5 eligibility (no OT for P4 and above / piece) differs', id, { grade, rule: ruleElig, code: engElig })
         if (ruleElig) {
           // per-day: engine computed minutes vs rule minutes
           const eDays: any[] = (att && att.otDays) || []

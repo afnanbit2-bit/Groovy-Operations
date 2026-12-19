@@ -118,7 +118,7 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
   const p2 = phase2Fixtures()
   const p6 = phase6Fixtures(employees, !!opts.p6)
   fx.hrm_policies.main = { ...(fx.hrm_policies.main as Record<string, unknown>), ...p6.policy }
-  return new FakeAdapter({ employees, user_profiles: profiles, ...p2, ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests }, payslips: { ...p2.payslips, ...phase7Slips(employees) }, loans: p6.loans, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
+  return new FakeAdapter({ employees, user_profiles: profiles, ...p2, ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests }, payslips: { ...p2.payslips, ...phase7Slips(employees), ...(opts.floor ? floorOtSlip() : {}) }, loans: p6.loans, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
 }
 
 /**
@@ -189,6 +189,12 @@ function phase6Fixtures(employees: Record<string, Record<string, unknown>>, extr
   }
 }
 
+/** Overtime manager: a PAID fortnightly payslip (1st to 15th of this month) for one floor person, so her overtime days in that period show as locked (pay run closed). */
+function floorOtSlip(): Record<string, Record<string, unknown>> {
+  const m = new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 7)
+  return { 'fortnightly_ot_lock_EMP-0102': { employeeId: 'EMP-0102', employeeName: 'Nadia Perveen', month: m, cycle: 'fortnightly', periodStart: m + '-01', periodEnd: m + '-15', periodLabel: 'Fortnight 1', status: 'paid', paidOn: m + '-16', payDay: m + '-16', basicSalary: 15500, workingDays: 13, grossSalary: 15500, netPayable: 15500, totalDeductions: 0 } }
+}
+
 /** Phase 3: shift templates + overtime switched on, one correction, one excuse, one approved overtime day. Relative to today. */
 function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<string, unknown>>> {
   const day = (n: number) => new Date(Date.now() + 5 * 3600000 + n * 86400000).toISOString().slice(0, 10)
@@ -203,6 +209,11 @@ function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<st
     out.attendance_corrections['EMP-0102_' + day(-3)] = { employeeId: 'EMP-0102', employeeName: 'Nadia Perveen', date: day(-3), type: 'day_present', ops: [], dayStatus: 'present', reason: 'The machine was down all morning that day.', status: 'active', by: 'mustafa', byName: 'Mustafa', at: Date.now() - 3 * 86400000, edits: [] }
     out.attendance_excuses['EMP-0103_' + day(-2) + '_missingOut'] = { employeeId: 'EMP-0103', employeeName: 'Rafiq Ahmed', date: day(-2), kind: 'missingOut', reason: 'machine_fault', by: 'mustafa', byName: 'Mustafa', at: Date.now() - 2 * 86400000 }
     out.overtime_approvals['EMP-0105_' + day(-4)] = { employeeId: 'EMP-0105', employeeName: 'Tariq Mehmood', date: day(-4), kind: 'weekday', computedMinutes: 90, approvedMinutes: 75, status: 'approved', by: 'mustafa', byName: 'Mustafa', at: Date.now() - 4 * 86400000, edits: [] }
+    // December 2026 decisions on days the dev feed really computes overtime for (the feed is seeded by date and person), so History and the locked-day view have rows to show.
+    const ap = (emp: string, name: string, date: string, status: string, computed: number, approved: number, by: string) => (out.overtime_approvals[emp + '_' + date] = { employeeId: emp, employeeName: name, date, kind: 'weekday', computedMinutes: computed, approvedMinutes: approved, status, by: by.toLowerCase(), byName: by, at: Date.now() - 86400000, edits: [] })
+    ap('EMP-0102', 'Nadia Perveen', '2026-12-08', 'approved', 45, 45, 'Mustafa')
+    ap('EMP-0103', 'Rafiq Ahmed', '2026-12-09', 'approved', 60, 30, 'Mustafa')
+    ap('EMP-0107', 'Sajid Ali', '2026-12-11', 'rejected', 60, 0, 'Afnan')
   }
   return {
     ...out,
@@ -211,7 +222,7 @@ function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<st
         attendanceCountsFrom: month1, leaveActive: true, leaveFrom: '2026-01-01', leaveDaysAnnual: 14, leaveDaysCasual: 8, leaveDaysSick: 8, holidays: [],
         // earlyLeaveDeductFrom: the real policy leaves it blank until the planned start, 5 Jan 2027 (report only before that); the fixture sets it so deductions show up
         shiftTemplatesActive: true, shiftTemplatesFrom: month1, lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: month1,
-        defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, overtimeActive: true, overtimeFrom: month1, otMinGrade: 'P3', workingDaysPerMonth: 26,
+        defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, overtimeActive: true, overtimeFrom: month1, otMinGrade: 'P4', workingDaysPerMonth: 26,
       },
     },
   }
