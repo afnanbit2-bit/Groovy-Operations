@@ -169,7 +169,7 @@ const byLabel = computed(() => (filters.group === 'grade' ? 'grade' : 'departmen
 const chart = computed(() => {
   const d = def.value,
     r = run.value
-  if (!d || !r || d.id === 'head' || !r.cur.length) return null
+  if (!d || !r || d.id === 'head' || d.id === 'leave' || !r.cur.length) return null // Leave has its own department panels (LeaveDeptPanel), in the leave screens' two colours
   const rl = d.kind === 'snap' ? 'Now' : filters.range === 'custom' ? run.value!.range.text : R.RANGE_LABEL[filters.range]
   if (filters.chart === 'line' && d.kind === 'period') {
     const skip = R.noPunchDaysOf(r.env, r.range.cur)
@@ -192,13 +192,13 @@ const chart = computed(() => {
 })
 const top5 = computed(() => {
   const d = def.value
-  if (!d || d.id === 'head' || !cur.value.length) return null
+  if (!d || d.id === 'head' || d.id === 'leave' || !cur.value.length) return null
   const col = d.cols.find((c) => c.k === sortKey.value.k)
   if (!col || col.t === 'person' || col.t === 'text' || col.t === 'pill' || col.t === 'grade') return null
   const data = cur.value.slice().sort(R.cmpFor(col, sortKey.value.dir)).slice(0, 5)
   return { low: sortKey.value.dir > 0, label: col.label.toLowerCase(), html: CH.rpBars({ title: 'Top 5', fmt: col.t as CH.FmtKey, cats: data.map((x) => ({ label: x.name })), series: [{ name: col.label, color: CH.COL[0], vals: data.map((x) => +x[col.k] || 0) }], stacked: false }, W('top5')) }
 })
-const mix = computed(() => (def.value && def.value.id !== 'head' && cur.value.length ? CH.hdDonut([1, 2, 3, 4, 5].map((g) => ({ label: 'P' + g, v: cur.value.filter((x) => x.grade === g).length, color: CH.COL[g - 1] })), cur.value.length, cur.value.length === 1 ? 'row' : 'rows') : ''))
+const mix = computed(() => (def.value && def.value.id !== 'head' && def.value.id !== 'leave' && cur.value.length ? CH.hdDonut([1, 2, 3, 4, 5].map((g) => ({ label: 'P' + g, v: cur.value.filter((x) => x.grade === g).length, color: CH.COL[g - 1] })), cur.value.length, cur.value.length === 1 ? 'row' : 'rows') : ''))
 
 // headcount dashboard
 const head = computed(() => (def.value?.id === 'head' && run.value && cur.value.length ? R.headModel(cur.value, run.value.env.people, run.value.env.today, filters) : null))
