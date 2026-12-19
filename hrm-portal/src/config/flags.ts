@@ -69,7 +69,7 @@ export const DEV_SIGNUP_KEY = 'hrm-portal-devsignup'
 //   payrollWrite    VITE_PAYROLL_WRITE    Payslip Approve / Unapprove / Mark paid / Pay selected, exactly the main app's pindApprove, pindUnapprove and _payMarkPaidTx.
 export type FeatureKey =
   | 'selfService' | 'kiosk' | 'announcements' | 'shiftSettingsWrite' | 'holidaysWrite' | 'overtimeWrite' | 'correctionsWrite' | 'shiftRequestsWrite' | 'recruitmentWrite'
-  | 'employeesWrite' | 'exitsWrite' | 'advancesWrite' | 'loansWrite' | 'policyWrite' | 'payrollWrite'
+  | 'employeesWrite' | 'exitsWrite' | 'advancesWrite' | 'loansWrite' | 'policyWrite' | 'payrollWrite' | 'pieceRates'
 
 const ENV_NAME: Record<FeatureKey, string> = {
   selfService: 'VITE_SELF_SERVICE',
@@ -87,6 +87,7 @@ const ENV_NAME: Record<FeatureKey, string> = {
   loansWrite: 'VITE_LOANS_WRITE',
   policyWrite: 'VITE_POLICY_WRITE',
   payrollWrite: 'VITE_PAYROLL_WRITE',
+  pieceRates: 'VITE_PIECE_RATES',
 }
 
 /** The keys that switch a WRITE on. The read-only QA account never has any of them on, in any build (the simulation included). */
@@ -95,10 +96,16 @@ export const WRITE_FEATURES: FeatureKey[] = [
   'employeesWrite', 'exitsWrite', 'advancesWrite', 'loansWrite', 'policyWrite', 'payrollWrite',
 ]
 
+/** The ONE switch that is OFF unless the build says so (the owner turned the piece rate engine off, Dec 2026). `pieceRates` hides the Piece Rates nav entry and
+ *  route and says "piece rate off" on payroll for piece people. Turn it back on with VITE_PIECE_RATES=on (any ON word below), or the localhost simulation. */
+export const DEFAULT_OFF_FEATURES: FeatureKey[] = ['pieceRates']
+export const ON_WORDS = ['on', 'live', '1', 'true', 'yes', 'enabled']
 export function featureOn(key: FeatureKey, opts: { dev: boolean; env?: Record<string, string | undefined>; readOnly?: boolean }): boolean {
   if (opts.readOnly && WRITE_FEATURES.includes(key)) return false
   if (opts.dev) return true
   const env = opts.env ?? (import.meta.env as Record<string, string | undefined>)
-  return envOn(env[ENV_NAME[key]])
+  const v = env[ENV_NAME[key]]
+  if (DEFAULT_OFF_FEATURES.includes(key)) return v != null && ON_WORDS.includes(String(v).trim().replace(/^["']|["']$/g, '').trim().toLowerCase())
+  return envOn(v)
 }
 export const FEATURE_ENV = ENV_NAME
