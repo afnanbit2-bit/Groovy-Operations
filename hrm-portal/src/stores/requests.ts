@@ -78,7 +78,7 @@ export const useRequestsStore = defineStore('requests', () => {
 
   /** Approve or reject. Approving is blocked when the day is inside a PAID payslip (the mock's rule); it only marks the request. */
   async function decideAtt(id: string, action: 'approve' | 'reject', note = ''): Promise<Done> {
-    if (!isStaff.value) return fail('Only owners and managers decide requests.')
+    if (!isStaff.value || !['afnan', 'ammar', 'mustafa'].includes(actingAs.value)) return fail('Only Afnan, Ammar and Mustafa decide requests.')
     const prev = att.value.find((r) => r._id === id)
     if (!prev) return fail('That request could not be found. Refresh the page.')
     if (action === 'approve') {
