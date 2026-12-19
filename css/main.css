@@ -6516,7 +6516,7 @@ body.ph-fullscreen.ph-ur .ph-tk-bar{gap:8px}
   .pdv2-nav{margin:0 -24px 14px;padding:8px 24px}
 }
 @media (min-width:1024px){
-  .pdv2-sheet{left:auto;top:12px;right:12px;bottom:12px;width:470px;max-height:none;border-radius:24px;transform:translateX(110%)}
+  .pdv2-sheet{left:auto;top:calc(var(--pdv2-bar-h) + 12px);right:12px;bottom:12px;width:470px;max-height:none;border-radius:24px;transform:translateX(110%)}
   .pdv2-sheet.wide{width:660px}
   .pdv2-grab{display:none}
   .pd-ptiles{grid-auto-columns:minmax(104px,1fr);gap:10px;padding-right:2px;-webkit-mask-image:none;mask-image:none}
