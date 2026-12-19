@@ -5,8 +5,9 @@ import OtRuler from './OtRuler.vue'
 import * as O from '@/logic/overtime'
 import * as S from '@/logic/shifts'
 import { fmtTime12 } from '@/logic/format'
+import { whyOff } from '@/data/offReasons'
 
-const props = defineProps<{ item: O.DayItem; geo: O.RulerGeo; minutes: number; selected: boolean; canApprove: boolean; mult: number; dayLabel: string }>()
+const props = defineProps<{ item: O.DayItem; geo: O.RulerGeo; minutes: number; selected: boolean; canApprove: boolean; writeOff?: boolean; mult: number; dayLabel: string }>()
 const emit = defineEmits<{
   (e: 'update:minutes', v: number): void
   (e: 'select', v: boolean): void
@@ -44,10 +45,10 @@ const kind = computed(() => O.KIND_TEXT[props.item.x.k])
     <div class="otm-act">
       <template v-if="item.locked"><span class="otm-lk" data-testid="ot-locked">Locked, pay run closed</span></template>
       <template v-else-if="waiting && canApprove">
-        <button class="btn pri sm" type="button" :data-ap="item.key" :disabled="minutes <= 0" @click="emit('approve')">Approve</button>
-        <button class="btn out sm" type="button" :data-rj="item.key" @click="emit('reject')">Reject</button>
+        <button class="btn pri sm" type="button" :data-ap="item.key" :disabled="minutes <= 0" :title="whyOff({ off: writeOff })" @click="emit('approve')">Approve</button>
+        <button class="btn out sm" type="button" :data-rj="item.key" :title="whyOff({ off: writeOff })" @click="emit('reject')">Reject</button>
       </template>
-      <button v-else-if="act" class="btn out sm" type="button" :data-undo="item.key" @click="emit('hist')">{{ act.label }}</button>
+      <button v-else-if="act" class="btn out sm" type="button" :data-undo="item.key" :title="whyOff({ off: writeOff })" @click="emit('hist')">{{ act.label }}</button>
     </div>
   </div>
 </template>

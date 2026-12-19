@@ -103,7 +103,6 @@ const clear = () => Object.assign(f, { q: '', dept: '', need: false })
         </button>
       </template>
     </div>
-    <div v-if="!isOwner" class="la-note"><Icon name="lock" :size="16" /><span>Only owners adjust balances. Open a person to see their history.</span></div>
 
     <Dialog v-if="sel" :title="sel.person.name + ' leave'" drawer @close="open = ''">
       <div class="la-stack" data-testid="leave-drawer">
@@ -126,7 +125,6 @@ const clear = () => Object.assign(f, { q: '', dept: '', need: false })
           <button class="btn out" type="button" disabled :title="NEEDS_RULES" data-testid="adjust-balance"><Icon name="pencil" :size="14" />Adjust balance</button>
           <p class="la-hint" style="margin: 6px 0 0">{{ NEEDS_RULES }}: an adjustment needs a stored record and its own rules, and neither exists yet.</p>
         </div>
-        <div v-else class="la-note"><Icon name="lock" :size="16" /><span>Only owners adjust balances.</span></div>
         <div>
           <h3 style="margin: 0 0 6px; font-size: 15px">History</h3>
           <div class="la-hist">

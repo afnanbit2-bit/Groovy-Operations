@@ -66,7 +66,6 @@ const rowsFor = (id: string) => lv.rows.filter((r) => r.employeeId === id)
     <template v-else>
       <NeedsRules v-if="lv.state !== 'on'" title="Leave is not switched on yet" :text="lv.state === 'unknown' ? 'The leave switch could not be read, so nothing is shown or saved.' : 'Leave is off in Policy Engine (Leave Active, or before its start date). Nothing is listed and nothing is saved until an owner turns it on.'" />
       <template v-else>
-        <div v-if="!lv.canDecide" class="la-note" role="status"><Icon name="lock" :size="16" /><span>You can see leave here. Only Afnan, Ammar and Mustafa approve, reject or enter it.</span></div>
         <div class="krow" role="tablist" aria-label="Leave views">
           <button v-for="t in ([['pending', 'Approvals'], ['all', 'All requests'], ['balances', 'Balances'], ['new', 'New request']] as const).filter((x) => x[0] !== 'new' || !session.isQa.value)" :key="t[0]" class="chp" :class="{ on: tab === t[0] }" type="button" role="tab" :aria-selected="tab === t[0]" :data-tab="t[0]" @click="tab = t[0]">
             {{ t[1] }}<i v-if="t[0] === 'pending'" style="font-style: normal; opacity: 0.7"> {{ pending.length }}</i>

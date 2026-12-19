@@ -24,7 +24,6 @@ describe('Holidays: read for everyone', () => {
     await boot({ role, path: '/holidays', adapter: adapter() })
     await settle()
     expect(q('[data-testid="holidays"]')).toBeTruthy()
-    expect(q('[data-testid="effect"]')!.textContent).toBe('Mon-Sat week, Sunday off. Leave and attendance skip these days.')
     expect(qa('[data-tab]').length).toBeGreaterThanOrEqual(2)
     qa('[data-tab="2026"]')[0].click()
     await settle()

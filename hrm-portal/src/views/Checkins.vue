@@ -53,7 +53,6 @@ watch(date, () => void load())
 
 <template>
   <div class="pgw" data-testid="checkins">
-    <div class="bn blue" role="status"><span>Punches come from the K40 sync. They cannot be edited here.</span></div>
     <div class="kfb">
       <select v-model="date" class="inp" aria-label="Date" data-testid="date-filter"><option v-for="d in dates" :key="d.value" :value="d.value">{{ d.label }}</option></select>
       <select v-if="staff" v-model="pid" class="inp" aria-label="Person"><option value="">All people</option><option v-for="p in people" :key="p._id" :value="String(p.k40UserId).trim()">{{ p.name }}</option></select>

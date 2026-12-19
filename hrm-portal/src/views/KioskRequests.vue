@@ -29,7 +29,6 @@ const THEME: Record<string, string> = { Open: 'amber', 'In progress': 'blue', Do
 const allowed = computed(() => kioskAllowed(session.role.value, me.grade))
 const rows = computed(() => k.rows.filter((r) => (chip.value === 'All' || r.status === chip.value) && (!typeF.value || r.type === typeF.value) && (!q.value || r.employeeName.toLowerCase().includes(q.value.toLowerCase()))))
 const count = (s: string) => (s === 'All' ? k.rows.length : k.rows.filter((r) => r.status === s).length)
-const open = computed(() => k.rows.filter((r) => r.status === 'Open').length)
 const sel = ref<KioskRequest | null>(null)
 const busy = ref(false)
 
@@ -106,7 +105,6 @@ async function create() {
       <NeedsRules v-else-if="k.status === 'denied'" title="Kiosk requests are not switched on on the server yet" text="The server refused the read: the kiosk_requests rules are not published (or this login is not allowed). Nothing was loaded or saved." flag="VITE_KIOSK_REQUESTS" />
       <div v-else-if="k.status === 'error'" class="bn red" role="alert"><span>Could not load kiosk requests. Check your connection and try again.</span></div>
       <template v-else>
-        <div class="bn blue" role="status"><span>{{ open }} kiosk request{{ open === 1 ? '' : 's' }} still open. These are for workers with no phone and no GRVY Ops login. The worker is told by their supervisor, not by the app.</span></div>
         <div class="krow" role="group" aria-label="Filter by status">
           <button v-for="s in ['All', ...KIOSK_STATUSES]" :key="s" class="chp" :class="{ on: chip === s }" type="button" :aria-pressed="chip === s" :data-chip="s" @click="chip = s">{{ s }} <i style="font-style: normal; opacity: 0.7">{{ count(s) }}</i></button>
         </div>

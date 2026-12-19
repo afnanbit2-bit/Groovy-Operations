@@ -10,7 +10,7 @@ import Dialog from '@/components/Dialog.vue'
 import Icon from '@/components/Icon.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
-import WriteOff from '@/components/WriteOff.vue'
+import { whyOff } from '@/data/offReasons'
 import { useDepartmentsStore } from '@/stores/departments'
 import { useEmployeesStore } from '@/stores/employees'
 import { useShiftRequestsStore } from '@/stores/shiftRequests'
@@ -47,7 +47,6 @@ const rows = computed(() => D.rowsFor(ds.config, peopleReady.value ? emp.rows : 
 const known = computed(() => rows.value.map((r) => r.name))
 const isOwner = computed(() => session.role.value === 'owner')
 const canWrite = computed(() => ds.canWrite)
-const switchOff = computed(() => isOwner.value && !canWrite.value)
 const standingOf = (name: string): string => { const x = sr.standing[name.trim().replace(/\s+/g, ' ').toLowerCase()]; return x ? SR.standingText(att.rawPolicy, x) : '' }
 const peopleText = (n: number) => `Has ${n} ${n === 1 ? 'person' : 'people'}`
 
@@ -158,10 +157,9 @@ async function confirmRemove() {
       <button class="btn pri sm" type="button" data-testid="dept-create" @click="openCreate"><Icon name="plus" :size="13" />Create department</button>
     </PageActions>
 
-    <div v-if="wantCreate && !isOwner" class="bn gray dp-no" role="status" data-testid="dept-owners-only-box"><span data-testid="dept-owners-only">Only owners can create departments</span><button v-if="ret" class="btn out sm" type="button" data-testid="dept-back" @click="goBack">Back</button></div>
+    <div v-if="wantCreate && !isOwner" class="dp-no" role="status" data-testid="dept-owners-only-box"><span data-testid="dept-owners-only">Only owners can create departments</span><button v-if="ret" class="btn out sm" type="button" data-testid="dept-back" @click="goBack">Back</button></div>
     <div v-if="!isOwner" class="owner-note" role="status">Only owners can create, rename or remove departments. Managers can see this page.</div>
     <div v-else-if="ret" class="dp-back"><button class="btn out sm" type="button" data-testid="dept-back" @click="goBack"><Icon name="back" :size="13" />Back to the job form</button></div>
-    <WriteOff v-if="switchOff" text="Saving departments is switched off until the switch is turned on (VITE_RECRUITMENT_WRITE). Nothing here can be changed yet." />
 
     <div v-if="emp.status === 'loading' || emp.status === 'idle'" class="muted">Loading departments.</div>
     <NeedsRules v-else-if="emp.status === 'denied'" title="This login cannot read the employee list" text="People counts come from the employee list, which the rules let owners and managers read." />
@@ -173,7 +171,7 @@ async function confirmRemove() {
           <div class="dp-n"><b>{{ r.name }}</b></div>
           <div class="dp-s">
             <span class="dp-lbl">Default shift</span>
-            <select class="inp" aria-label="Default shift" :title="shiftTitle(r)" data-shift :value="r.shift" :disabled="!canWrite" @change="pick(r, ($event.target as HTMLSelectElement).value)">
+            <select class="inp" aria-label="Default shift" :title="whyOff({ ownerOnly: !isOwner, off: !canWrite }) || shiftTitle(r)" data-shift :value="r.shift" :disabled="!canWrite" @change="pick(r, ($event.target as HTMLSelectElement).value)">
               <option v-if="!r.shift" value="">Pick a shift</option>
               <option v-for="o in SHIFT_OPTIONS" :key="o.value" :value="o.value">{{ o.text }}</option>
               <option value="custom">{{ r.shift === 'custom' && r.custom ? D.shiftText('custom', r.custom) : 'Custom' }}</option>
