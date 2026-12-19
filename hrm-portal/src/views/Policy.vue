@@ -22,7 +22,7 @@ const err = ref('')
 onMounted(() => void ps.load())
 
 const GROUPS: Array<[string, string[]]> = [
-  ['Attendance and shifts', ['workingDaysPerMonth', 'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'lateCountBeforeAbsent', 'shiftTemplatesActive', 'shiftTemplatesFrom', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'halfDayCountsAs', 'absentDeductionFormula', 'managerialExemptFromDeductions', 'attendanceCountsFrom']],
+  ['Attendance and shifts', ['workingDaysPerMonth', 'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'lateCountBeforeAbsent', 'shiftTemplatesActive', 'shiftTemplatesFrom', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes', 'halfDayCountsAs', 'absentDeductionFormula', 'managerialExemptFromDeductions', 'attendanceCountsFrom']],
   ['Overtime', ['overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otCountFrom', 'otRoundMinutes', 'otDailyCapMinutes', 'otMultiplier', 'otMinGrade', 'lunchMinutes']],
   ['Leave', ['leaveActive', 'leaveFrom', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick']],
   ['Exit', ['exitActive', 'exitNoticeDays', 'leaveEncashOnExit']],

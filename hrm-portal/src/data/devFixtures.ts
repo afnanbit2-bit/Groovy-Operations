@@ -209,6 +209,7 @@ function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<st
     hrm_policies: {
       main: {
         attendanceCountsFrom: month1, leaveActive: true, leaveFrom: '2026-01-01', leaveDaysAnnual: 14, leaveDaysCasual: 8, leaveDaysSick: 8, holidays: [],
+        // earlyLeaveDeductFrom: the real policy leaves it blank until the planned start, 5 Jan 2027 (report only before that); the fixture sets it so deductions show up
         shiftTemplatesActive: true, shiftTemplatesFrom: month1, lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: month1,
         defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, overtimeActive: true, overtimeFrom: month1, otMinGrade: 'P3', workingDaysPerMonth: 26,
       },

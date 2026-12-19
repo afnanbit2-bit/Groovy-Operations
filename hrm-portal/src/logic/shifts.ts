@@ -13,6 +13,8 @@ export const COMPANY_START = '09:00' // HSHIFT_COMPANY_START
 export const COMPANY_END = '17:00'
 export const COMPANY_GRACE = 30
 export const MIN_STAY_MIN = 30 // HSHIFT_MIN_STAY_MIN
+/** Default cap on the minutes one early leave counts (portal-only; the main app has no cap). */
+export const EARLY_MAX_DEFAULT = 120
 export const HOLIDAY_MAX = 60
 export const HOLIDAY_NAME_MAX = 60
 /** HSHIFT_EXCUSE_USERS / HSHIFT_OT_USERS = firestore.rules isHrmExcuser(), by email local part. */
@@ -224,6 +226,8 @@ export interface NormPolicy {
   earlyLeaveCountBeforeAbsent: number
   missingOutCountBeforeAbsent: number
   earlyLeaveDeductFrom: string
+  /** The most early-leave minutes one day can count (30 to 600, default 120). A longer day still counts as ONE early leave, is capped and flagged for review. */
+  earlyLeaveMaxMinutes: number
   invalid: string[]
   rawDefaultStart: string
   rawDefaultEnd: string
@@ -294,6 +298,12 @@ export function shiftPolicy(policies: unknown): NormPolicy {
   }
   const earlyCount = cnt(p.earlyLeaveCountBeforeAbsent, 'earlyLeaveCountBeforeAbsent')
   const missingOutCount = cnt(p.missingOutCountBeforeAbsent, 'missingOutCountBeforeAbsent')
+  let earlyMax = EARLY_MAX_DEFAULT
+  if (p.earlyLeaveMaxMinutes !== undefined && p.earlyLeaveMaxMinutes !== null && p.earlyLeaveMaxMinutes !== '') {
+    const n = Number(p.earlyLeaveMaxMinutes)
+    if (typeof p.earlyLeaveMaxMinutes !== 'boolean' && isFinite(n) && Math.floor(n) === n && n >= 30 && n <= 600) earlyMax = n
+    else invalid.push('earlyLeaveMaxMinutes')
+  }
   return {
     holidays,
     holidayMap,
@@ -306,6 +316,7 @@ export function shiftPolicy(policies: unknown): NormPolicy {
     earlyLeaveCountBeforeAbsent: earlyCount,
     missingOutCountBeforeAbsent: missingOutCount,
     earlyLeaveDeductFrom: isDay(p.earlyLeaveDeductFrom) ? p.earlyLeaveDeductFrom : '',
+    earlyLeaveMaxMinutes: earlyMax,
     invalid,
     rawDefaultStart: p.defaultShiftStart || COMPANY_START,
     rawDefaultEnd: p.defaultShiftEnd || COMPANY_END,
@@ -676,6 +687,8 @@ export interface DayFacts {
   last: string
   end: string
   earlyMinutes: number
+  /** True when the raw early minutes passed earlyLeaveMaxMinutes: the day still counts as one early leave, the minutes are capped, and someone should look at the punches. */
+  needsReview: boolean
   early: boolean
   earlyExcused: boolean
   missingOut: boolean
@@ -685,27 +698,53 @@ export interface Excused {
   early?: boolean
   missingOut?: boolean
 }
-/** hshiftDayFacts */
+/**
+ * Which punch is the person's exit for the day? ('' = none, the day is a missing punch-out.)
+ * Portal rule (the main app takes the last punch as the exit, whatever its type):
+ *  - Any punch typed 'out': the exit is the LAST typed-out punch. A typed 'in' after it means the person came back and never left again: no exit.
+ *  - No punch typed 'out' (the K40 sends almost everything as 'in'): the person must have stayed at least MIN_STAY_MIN between first and last punch, and the
+ *    LAST punch counts as the exit only at or after the midpoint of the shift (9:00 to 5:00 -> 1:00 pm). An earlier last punch is a lunch or chai punch,
+ *    not an exit: that day is a missing punch-out, NOT an early leave. Overnight shifts (end not after start) have no midpoint rule here.
+ */
+export function exitOf(punches: unknown, shiftStart: string, shiftEnd: string): { exit: string } {
+  const list = (Array.isArray(punches) ? punches : []).map((p: Rec) => ({ time: clock(p), type: String((p && p.type) || 'in').toLowerCase() })).filter((p) => p.time)
+  if (!list.length) return { exit: '' }
+  let lastOut = -1
+  list.forEach((p, i) => {
+    if (p.type === 'out') lastOut = i
+  })
+  if (lastOut >= 0) return { exit: lastOut === list.length - 1 ? list[lastOut].time : '' } // anything after the last typed-out punch is an 'in': came back, no final exit
+  const first = list[0].time,
+    last = list[list.length - 1].time
+  if (list.length < 2 || minOf(last) - minOf(first) < MIN_STAY_MIN) return { exit: '' }
+  if (timeOk(shiftStart) && timeOk(shiftEnd) && minOf(shiftEnd) > minOf(shiftStart) && minOf(last) < (minOf(shiftStart) + minOf(shiftEnd)) / 2) return { exit: '' }
+  return { exit: last }
+}
+/** hshiftDayFacts (portal rules: see exitOf and the early-leave cap) */
 export function dayFacts(emp: unknown, dateStr: string, punches: unknown, policies: unknown, excused?: Excused | null, ended?: boolean, requests?: ShiftRequest[] | null): DayFacts {
   const pol = norm(policies)
-  const none: DayFacts = { judged: false, workDay: true, hasOut: false, last: '', end: '', earlyMinutes: 0, early: false, earlyExcused: false, missingOut: false, missingOutExcused: false }
+  const none: DayFacts = { judged: false, workDay: true, hasOut: false, last: '', end: '', earlyMinutes: 0, needsReview: false, early: false, earlyExcused: false, missingOut: false, missingOutExcused: false }
   if (!activeOn(pol, dateStr)) return none
   const sh = resolveShift(emp, dateStr, pol, requests)
   if (!sh.workDay || sh.isHoliday) return { ...none, workDay: false }
   const shape = punchShape(punches)
   if (!shape.n || ended === false || !timeOk(sh.end)) return { ...none, hasOut: shape.hasOut, last: shape.last, end: sh.end }
-  const out: DayFacts = { ...none, judged: true, hasOut: shape.hasOut, last: shape.last, end: sh.end }
-  if (!shape.hasOut) {
+  const ex = exitOf(punches, sh.start, sh.end)
+  const out: DayFacts = { ...none, judged: true, hasOut: ex.exit !== '', last: shape.last, end: sh.end }
+  if (!ex.exit) {
     out.missingOutExcused = !!(excused && excused.missingOut)
     out.missingOut = !out.missingOutExcused
     return out
   }
   const limit = minOf(sh.end) - (Number(sh.graceEarly) || 0)
-  const lastMin = minOf(shape.last)
+  const lastMin = minOf(ex.exit)
+  out.last = ex.exit
   if (lastMin < limit) {
-    out.earlyMinutes = minOf(sh.end) - lastMin
+    const raw = minOf(sh.end) - lastMin
+    out.earlyMinutes = Math.min(raw, pol.earlyLeaveMaxMinutes)
     out.earlyExcused = !!(excused && excused.early)
     out.early = !out.earlyExcused
+    out.needsReview = out.early && raw > pol.earlyLeaveMaxMinutes
   }
   return out
 }

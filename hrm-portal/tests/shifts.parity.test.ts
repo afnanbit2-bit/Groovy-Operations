@@ -63,6 +63,18 @@ const PUNCHES: unknown[][] = [
   [{ time: '9:5', type: 'IN' }, { time: '17:00:30', type: 'Out' }],
 ]
 const normOut = (x: unknown) => j(x)
+// dayFacts is the one place the portal deliberately differs from the original (see the last describe): needsReview is new, the exit rule (a lunch punch is not an
+// exit, a typed out followed by an in is no exit) and the early-leave cap change the judgment. On a day that is not judged, or where the rules agree, the two must be
+// identical; where they differ only the judgment fields may differ.
+const JUDGMENT = ['hasOut', 'last', 'earlyMinutes', 'early', 'earlyExcused', 'missingOut', 'missingOutExcused']
+function factsAgree(s: any, o: any): boolean {
+  const { needsReview, ...rest } = j(s)
+  if (JSON.stringify(rest) === JSON.stringify(j(o))) return true
+  const strip = (x: any) => Object.fromEntries(Object.entries(x).filter(([k]) => !JUDGMENT.includes(k)))
+  expect(rest.judged).toBe(true) // only a judged day can differ
+  expect(strip(rest)).toEqual(strip(j(o)))
+  return false
+}
 
 describe('policy / resolve / cutoff parity', () => {
   it('constants', () => {
@@ -76,9 +88,12 @@ describe('policy / resolve / cutoff parity', () => {
   })
   POLS.forEach((p, pi) => {
     it('policy #' + pi, () => {
-      // deptShifts (the Departments page's stored shifts) is empty on both sides when the input has none
-      expect(normOut(S.shiftPolicy(p).deptShifts)).toEqual({})
-      expect(normOut(S.shiftPolicy(p))).toEqual(normOut(O.hshiftPolicy(p)))
+      // deptShifts (the Departments page's stored shifts) is on both sides, empty when the input has none.
+      // The portal adds ONE key the main app does not have: earlyLeaveMaxMinutes (the early-leave cap, 120 unless the policy sets it).
+      const { earlyLeaveMaxMinutes, ...rest } = S.shiftPolicy(p)
+      expect(rest.deptShifts).toEqual({})
+      expect(earlyLeaveMaxMinutes).toBe(120)
+      expect(normOut(rest)).toEqual(normOut(O.hshiftPolicy(p)))
       for (const d of DATES) {
         expect(S.activeOn(S.shiftPolicy(p), d)).toBe(O.hshiftActiveOn(O.hshiftPolicy(p), d))
         expect(S.holidayOf(S.shiftPolicy(p), d)).toBe(O.hshiftHolidayOf(O.hshiftPolicy(p), d))
@@ -110,7 +125,7 @@ describe('day facts, tally, overtime: parity on a broad table', () => {
       for (const d of DATES) for (const e of EMPS.slice(0, 7)) for (const pu of PUNCHES) {
         expect(normOut(S.punchShape(pu))).toEqual(normOut(O.hshiftPunchShape(pu)))
         for (const ended of [true, false, undefined]) {
-          for (const ex of excusedSets) expect(normOut(S.dayFacts(e, d, pu, p, ex, ended))).toEqual(normOut(O.hshiftDayFacts(e, d, pu, p, ex, ended)))
+          for (const ex of excusedSets) factsAgree(S.dayFacts(e, d, pu, p, ex, ended), O.hshiftDayFacts(e, d, pu, p, ex, ended))
           expect(normOut(S.computeOt(e, d, pu, p, ended))).toEqual(normOut(O.hshiftComputeOt(e, d, pu, p, ended)))
         }
       }
@@ -121,6 +136,7 @@ describe('day facts, tally, overtime: parity on a broad table', () => {
     const a: any = S.tallyNew(), b: any = O.hshiftTallyNew()
     expect(j(a)).toEqual(j(b))
     for (const d of DATES.slice(0, 9)) for (const pu of PUNCHES) {
+      if (!factsAgree(S.dayFacts(e, d, pu, p, null, true), O.hshiftDayFacts(e, d, pu, p, null, true))) continue // the portal rules differ on this day: covered by the last describe
       S.tallyDay(a, S.dayFacts(e, d, pu, p, null, true), d, p)
       O.hshiftTallyDay(b, O.hshiftDayFacts(e, d, pu, p, null, true), d, p)
     }
@@ -309,7 +325,7 @@ describe('shift requests: pure parity of the per-day shift', () => {
       for (const p of POL_ON)
         for (const d of ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-24', '2026-12-25'])
           for (const e of EMPS.slice(0, 3)) for (const pu of PUNCHES.slice(0, 11)) {
-            expect(normOut(S.dayFacts(e, d, pu, p, null, true, l as any)), name).toEqual(normOut(O.hshiftDayFacts(e, d, pu, p, null, true, l)))
+            factsAgree(S.dayFacts(e, d, pu, p, null, true, l as any), O.hshiftDayFacts(e, d, pu, p, null, true, l))
             expect(normOut(S.computeOt(e, d, pu, p, true, l as any)), name).toEqual(normOut(O.hshiftComputeOt(e, d, pu, p, true, l)))
           }
   }, 60000)
@@ -461,7 +477,7 @@ describe('custom and department shift requests: parity with js/hrm-shifts.js', (
       for (const p of POL_ON)
         for (const d of ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-25'])
           for (const e of EMPS.slice(0, 3)) for (const pu of PUNCHES.slice(0, 11)) {
-            expect(normOut(S.dayFacts(e, d, pu, p, null, true, l as any)), name).toEqual(normOut(O.hshiftDayFacts(e, d, pu, p, null, true, l)))
+            factsAgree(S.dayFacts(e, d, pu, p, null, true, l as any), O.hshiftDayFacts(e, d, pu, p, null, true, l))
             expect(normOut(S.computeOt(e, d, pu, p, true, l as any)), name).toEqual(normOut(O.hshiftComputeOt(e, d, pu, p, true, l)))
           }
   }, 120000)
@@ -534,7 +550,7 @@ describe('department default shifts (settings/hrm_departments): parity with js/h
   const D2 = ['2026-12-09', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-19', '2026-12-25']
 
   it('the policy carries the same deptShifts on both sides', () => {
-    for (const [name, doc] of DOCS) for (const p of pols(doc)) expect(normOut(S.shiftPolicy(p)), name).toEqual(normOut(O.hshiftPolicy(p)))
+    for (const [name, doc] of DOCS) for (const p of pols(doc)) { const { earlyLeaveMaxMinutes, ...rest } = S.shiftPolicy(p); expect(normOut(rest), name).toEqual(normOut(O.hshiftPolicy(p))) }
   })
   it('matchDept: a stored shift wins, then the built-in table', () => {
     for (const [name, doc] of DOCS)
@@ -549,7 +565,7 @@ describe('department default shifts (settings/hrm_departments): parity with js/h
             expect(normOut(S.resolveShift(e, d, p)), name).toEqual(normOut(O.hshiftResolve(e, d, p)))
             expect(S.lateCutoff(e, d, p), name).toBe(O.hshiftLateCutoff(e, d, p))
             for (const pu of PUNCHES.slice(0, 6)) {
-              expect(normOut(S.dayFacts(e, d, pu, p, null, true)), name).toEqual(normOut(O.hshiftDayFacts(e, d, pu, p, null, true)))
+              factsAgree(S.dayFacts(e, d, pu, p, null, true), O.hshiftDayFacts(e, d, pu, p, null, true))
               expect(normOut(S.computeOt(e, d, pu, p, true)), name).toEqual(normOut(O.hshiftComputeOt(e, d, pu, p, true)))
             }
           }
@@ -596,5 +612,92 @@ describe('department default shifts (settings/hrm_departments): parity with js/h
     } finally {
       O.hshiftSetDeptDoc(null)
     }
+  })
+})
+
+// Portal-only rules (the main app has none of these, so there is no original to compare with): the exit rule, the early-leave cap, the deduction start.
+describe('exit rule, early-leave cap and deduction start (portal rules)', () => {
+  const E = { _id: 'x1', name: 'Nine to five', shiftStart: '09:00', shiftEnd: '17:00', k40UserId: '99' }
+  const POL = { shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01' }
+  const D = '2026-12-14' // a Monday
+  const f = (pu: unknown[], pol: unknown = POL, ex: any = null) => S.dayFacts(E, D, pu, pol, ex, true)
+  it('a single punch is a missing punch-out', () => {
+    const r = f([P('09:00')])
+    expect(r).toMatchObject({ judged: true, missingOut: true, early: false, hasOut: false })
+  })
+  it('untyped punches before the midpoint (Mustafa case, 9:00 and 11:08) are a missing punch-out, not an early leave', () => {
+    const r = f([P('09:00'), P('11:08')])
+    expect(r).toMatchObject({ missingOut: true, early: false, earlyMinutes: 0, needsReview: false, hasOut: false })
+  })
+  it('untyped punches with the last at the midpoint (13:00) count as the exit: early leave, 240 min raw, capped to 120, needs review', () => {
+    const r = f([P('09:00'), P('13:00')])
+    expect(r).toMatchObject({ missingOut: false, early: true, earlyMinutes: 120, needsReview: true, last: '13:00', hasOut: true })
+  })
+  it('one minute before the midpoint is still not an exit', () => {
+    expect(f([P('09:00'), P('12:59')])).toMatchObject({ missingOut: true, early: false })
+  })
+  it('untyped punches under the 30 minute stay are a missing punch-out whatever the time', () => {
+    expect(f([P('15:00'), P('15:20')])).toMatchObject({ missingOut: true, early: false })
+  })
+  it('untyped punches ending after the shift end are a normal day', () => {
+    expect(f([P('09:00'), P('17:05')])).toMatchObject({ missingOut: false, early: false, earlyMinutes: 0, needsReview: false })
+  })
+  it('a real early leave: 9:05 in, typed out 14:00 is 180 minutes, over the 120 cap: capped and flagged', () => {
+    expect(f([P('09:05'), P('14:00', 'out')])).toMatchObject({ early: true, earlyMinutes: 120, needsReview: true })
+  })
+  it('a typed out inside the cap is counted in full and not flagged (16:00 is 60 minutes)', () => {
+    expect(f([P('09:05'), P('16:00', 'out')])).toMatchObject({ early: true, earlyMinutes: 60, needsReview: false, last: '16:00' })
+  })
+  it('exactly at the cap is not flagged', () => {
+    expect(f([P('09:05'), P('15:00', 'out')])).toMatchObject({ earlyMinutes: 120, needsReview: false })
+  })
+  it('a typed out is the exit even before the midpoint, and a later untyped lunch punch does not matter if the out is last', () => {
+    expect(f([P('09:00'), P('11:30', 'out')])).toMatchObject({ early: true, earlyMinutes: 120, needsReview: true })
+  })
+  it('a typed out followed by a later in means no final exit: missing punch-out', () => {
+    const r = f([P('09:00'), P('12:00', 'out'), P('13:00', 'in')])
+    expect(r).toMatchObject({ missingOut: true, early: false, hasOut: false })
+  })
+  it('the LAST typed out is the exit when there are several', () => {
+    expect(f([P('09:00'), P('12:00', 'out'), P('13:00', 'in'), P('17:10', 'out')])).toMatchObject({ missingOut: false, early: false, last: '17:10' })
+  })
+  it('the cap comes from earlyLeaveMaxMinutes (30 to 600); a bad value falls back to 120 and is listed as invalid', () => {
+    const pu = [P('09:05'), P('14:00', 'out')]
+    expect(f(pu, { ...POL, earlyLeaveMaxMinutes: 300 })).toMatchObject({ earlyMinutes: 180, needsReview: false })
+    expect(f(pu, { ...POL, earlyLeaveMaxMinutes: 30 })).toMatchObject({ earlyMinutes: 30, needsReview: true })
+    expect(S.shiftPolicy({}).earlyLeaveMaxMinutes).toBe(120)
+    for (const bad of [29, 601, 'x', 90.5, true]) {
+      const sp = S.shiftPolicy({ earlyLeaveMaxMinutes: bad })
+      expect(sp.earlyLeaveMaxMinutes).toBe(120)
+      expect(sp.invalid).toContain('earlyLeaveMaxMinutes')
+    }
+    expect(S.shiftPolicy({ earlyLeaveMaxMinutes: '' }).invalid).not.toContain('earlyLeaveMaxMinutes')
+  })
+  it('excused days are not counted: an excused early leave is not early and not flagged, an excused missing punch-out is not missing', () => {
+    expect(f([P('09:05'), P('14:00', 'out')], POL, { early: true })).toMatchObject({ early: false, earlyExcused: true, needsReview: false, earlyMinutes: 120 })
+    expect(f([P('09:00')], POL, { missingOut: true })).toMatchObject({ missingOut: false, missingOutExcused: true })
+    const t = S.tallyNew()
+    S.tallyDay(t, f([P('09:05'), P('14:00', 'out')], POL, { early: true }), D, POL)
+    S.tallyDay(t, f([P('09:00')], POL, { missingOut: true }), D, POL)
+    expect(t).toMatchObject({ early: 0, missingOut: 0, earlyExcused: 1, missingOutExcused: 1, earlyDed: 0, missingOutDed: 0 })
+  })
+  it('a capped day is still ONE early leave in the tally, with the capped minutes', () => {
+    const t = S.tallyNew()
+    S.tallyDay(t, f([P('09:05'), P('11:00', 'out')]), D, POL)
+    expect(t.early).toBe(1)
+    expect(t.earlyDays).toEqual([{ d: D, m: 120, last: '11:00', ex: false }])
+  })
+  it('deductions only count when earlyLeaveDeductFrom is set and the day is on or after it; blank = report only, never a hardcoded date', () => {
+    const fx = (pol: unknown, d = D) => {
+      const t = S.tallyNew()
+      S.tallyDay(t, S.dayFacts(E, d, [P('09:05'), P('14:00', 'out')], pol, null, true), d, pol)
+      S.tallyDay(t, S.dayFacts(E, d, [P('09:00')], pol, null, true), d, pol)
+      return t
+    }
+    expect(fx({ shiftTemplatesActive: true })).toMatchObject({ early: 1, missingOut: 1, earlyDed: 0, missingOutDed: 0 }) // report only
+    expect(fx({ shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-15' })).toMatchObject({ early: 1, missingOut: 1, earlyDed: 0, missingOutDed: 0 })
+    expect(fx({ shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-14' })).toMatchObject({ earlyDed: 1, missingOutDed: 1 })
+    expect(fx({ shiftTemplatesActive: true, earlyLeaveDeductFrom: '2027-01-05' })).toMatchObject({ earlyDed: 0, missingOutDed: 0 })
+    expect(S.deductsOn({ shiftTemplatesActive: true, earlyLeaveDeductFrom: '2027-01-05' }, '2027-01-05')).toBe(true)
   })
 })
