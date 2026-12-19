@@ -308,7 +308,7 @@ export function shiftPolicy(policies: unknown): NormPolicy {
     holidays,
     holidayMap,
     ot: otPolicy(p, invalid),
-    workingDays: typeof p.workingDaysPerMonth === 'number' && isFinite(p.workingDaysPerMonth) && p.workingDaysPerMonth > 0 ? p.workingDaysPerMonth : 30,
+    workingDays: typeof p.workingDaysPerMonth === 'number' && isFinite(p.workingDaysPerMonth) && p.workingDaysPerMonth > 0 ? p.workingDaysPerMonth : 26,
     active: p.shiftTemplatesActive === true,
     from: isDay(from) ? from : '',
     templates,

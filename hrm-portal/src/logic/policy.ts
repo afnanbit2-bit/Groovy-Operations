@@ -2,7 +2,7 @@
 import { payDayNum } from './employees'
 /* Port of the policy definitions and the typed-value check of js/hrm.js (POLICY_DEFS, policyParse). Extracted from the original; tests/hrmPure.parity.test.ts compares them. */
 export const POLICY_DEFS=[
-  {key:'workingDaysPerMonth',label:'Working Days Per Month',desc:'Used for daily rate calculation: salary ÷ working days',type:'number',def:30},
+  {key:'workingDaysPerMonth',label:'Working Days Per Month',desc:'Used for daily rate calculation: salary ÷ working days',type:'number',def:26},
   {key:'defaultShiftStart',label:'Default Shift Start',desc:'Used when an employee has no per-employee Shift Start',type:'time',def:'09:00'},
   {key:'defaultShiftEnd',label:'Default Shift End',desc:'Used when an employee has no per-employee Shift End',type:'time',def:'17:00'},
   {key:'lateGraceMinutes',label:'Late Grace Minutes',desc:'Punch-in after (Shift Start + grace) is marked late',type:'number',def:30},
@@ -17,7 +17,7 @@ export const POLICY_DEFS=[
   {key:'overtimeActive',label:'Overtime Active',desc:'When OFF, nobody earns overtime and every payslip is exactly as before. When ON (with Shift Templates on and a start date below), overtime on approved days is paid as its own line on the payslip',type:'toggle',def:false},
   {key:'overtimeFrom',label:'Overtime Starts On',desc:'Overtime is worked out and paid only for days on or after this date. Leave blank and no overtime is paid',type:'date',blank:true,def:''},
   {key:'otThresholdMinutes',label:'Overtime Threshold (minutes)',desc:'The last punch-out must be MORE than this long after the shift ends before any overtime counts (30 means 7:30 pm is nothing and 7:31 pm is overtime for a 7:00 pm shift)',type:'number',min:0,max:240,def:30},
-  {key:'otCountFrom',label:'Count Overtime From',desc:'shiftEnd counts the minutes from the shift end once the threshold is passed. afterThreshold counts only the time after the threshold. Not decided yet: shiftEnd until it is',type:'select',options:['shiftEnd','afterThreshold'],optionLabels:{shiftEnd:'From the shift end',afterThreshold:'Only after the threshold'},def:'shiftEnd'},
+  {key:'otCountFrom',label:'Count Overtime From',desc:'shiftEnd counts the minutes from the shift end once the threshold is passed. afterThreshold counts only the time after the threshold. Decided: overtime counts from minute 31 (afterThreshold), so 30 minutes after shift end is nothing and the 31st minute onward counts',type:'select',options:['shiftEnd','afterThreshold'],optionLabels:{shiftEnd:'From the shift end',afterThreshold:'Only after the threshold'},def:'shiftEnd'},
   {key:'otRoundMinutes',label:'Round Overtime Down To (minutes)',desc:'Counted overtime is rounded DOWN to blocks of this many minutes (15 means 14 minutes counts as 0 and 31 as 30)',type:'number',min:1,max:60,def:15},
   {key:'otDailyCapMinutes',label:'Daily Overtime Cap (minutes)',desc:'No overtime is paid without approval, whatever the amount: Afnan, Ammar or Mustafa must approve it. A day never counts or pays more than this cap (enforced from 18 Dec 2026; 0 = no overtime counts)',type:'number',min:0,max:720,def:180},
   {key:'otMultiplier',label:'Overtime Rate Multiplier',desc:'1 pays overtime at the person\'s own hourly rate. 1.5 or 2 pays more. Please confirm the overtime rate rules that apply to Groovy before switching overtime on, then set this',type:'number',decimal:true,step:0.05,min:0.5,max:5,def:1},

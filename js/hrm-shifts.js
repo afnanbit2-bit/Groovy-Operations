@@ -196,7 +196,7 @@ function hshiftPolicy(policies){
   return{
     holidays,holidayMap,
     ot:_hshiftOtPolicy(p,invalid),
-    workingDays:(typeof p.workingDaysPerMonth==='number'&&isFinite(p.workingDaysPerMonth)&&p.workingDaysPerMonth>0)?p.workingDaysPerMonth:30,
+    workingDays:(typeof p.workingDaysPerMonth==='number'&&isFinite(p.workingDaysPerMonth)&&p.workingDaysPerMonth>0)?p.workingDaysPerMonth:26,
     active:p.shiftTemplatesActive===true,
     from:_hshiftIsDay(from)?from:'',
     templates,
