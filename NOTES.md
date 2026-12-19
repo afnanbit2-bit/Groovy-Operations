@@ -23,7 +23,7 @@
 - Earlier QC work (see git log): QC writers (M0), data check (M0.5), carton PDF (M0.7), QC Department phases 0-5.
 
 ## Gotchas
-- Rules publish order: Phases 0-1 rules (md5 771fdfa1253cac0e96b1a12a828d95df) BEFORE code; Phase 5 file (md5 ffb828633424bbd9a270a792f1badecd, 3653 lines) only after code is live a few days. Owner has NOT confirmed either published.
+- Rules publish order: Phases 0-1 rules (md5 771fdfa1253cac0e96b1a12a828d95df) BEFORE code; Phase 5 file (md5 ffb828633424bbd9a270a792f1badecd, 3653 lines) only after code is live a few days. Owner has NOT confirmed either published (SUPERSEDED 19 Dec 2026: M3 rules are live, see end of file).
 - 15 known failing tests on main from other sessions:
   - master-accounts-couriers-screens x2
   - shopify-ignore
@@ -47,7 +47,7 @@
 - M3: qcEntryCount on the PO must move +1 in the same commit as each entry (rules getAfter); a non-QC-ops saver (Arfat) writes no entry (rules would refuse) so the log can be shorter than the PO arrays; device clock >5 min off refuses the save.
 - M3: a voided disp appends NEGATIVE rows (voidOf, src) to qcDispositions; _qcReworkGroups subtracts them; do not delete them.
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
-- Firestore rules source limit is 262,144 bytes (owner's finding; not confirmed by Firebase). The 'publish a stripped copy' workaround is OBSOLETE: comments in firestore.rules were trimmed (comments only); after the merge with origin/main the file is 233182 B, 3366 lines, md5 f775239559be345f2fd5a9881fcf8b22; the repo file is publishable as is. Size budget 245,000 B, guarded by tests/rules-size.test.js. Trimmed text keeps anchors tests read (// END <block>, transition tables, // Append-only comments).
+- (SUPERSEDED 19 Dec 2026) The 262,144-byte source limit and 'repo file is publishable as is' were WRONG: the real cap is 256,000 bytes of COMPILED executables, enforced at release creation; publish the crude-stripped text, never the commented file. See the 19 Dec 2026 deploy section below.
 - RESOLVED 18 Dec 2026: the "17 lines missing" was a stale local main. Ammar's lockdown (empReadOwn, psReadOwn, psExtOk, signup_requests, user_accounts, paid payslip never deletable) is in the repo and in firestore.rules now.
 - Console compiler is STRICTER than the emulator (the emulator passes both): ternary branches must have the same type. Fixed 18 Dec: leave days `d.halfDay ? 0.5 : float(d.dates.size())`; maDisputeOk `row` map-or-null ternary replaced by maDisputeRow(n, h) after a list/size guard. Unsure (not changed, published for months): maTrWho / maClWho `... ? h[to] : null` (string vs null), `was = resource == null ? null : ...`.
 
@@ -538,3 +538,19 @@
 - Result: commented 221,480 B / 3,774 lines md5 ced5f0d30f2df51b3dee484aaaa91a5a; stripped publish text 153,509 B / 3,196 lines md5 d202a683208a043a147d25418c7c6fee.
 - Gotchas: three sessions edit rules (ask Ammar to merge rules-compact/atr-rules to main); unverified: Console compiled size (reported cap 256,000), whether Denim 6/7 rules were ever published; empReadOwn/psReadOwn still carry `!isFulfil()` (Umair locked out of own records).
 - Next: owner diffs the stripped v5 against the Console, publishes; rules before code as before.
+
+## Rules deploy 19 Dec 2026: QC M3 LIVE, Denim 6/7 NOT live (branch ccr-04503767-u2ty4l; verified this session)
+- Goal: get QC M3 rules and then Denim 6/7 rules live on Firestore project groovy-gatepass.
+- Decisions: deploy by Firebase CLI from the owner's PC; deploy file = previous live text + ONLY the M3 block (not the full merge).
+- Done: M3 rules LIVE, deployed 19 Dec 2026 09:38:34 UTC. Live text before = md5 4319cc50f8aa735f030e7848bc65cf2a, 140,493 B (= crude strip of origin/claude/atr-rules f761e32). Added only the 43-line M3 block (qcEntryAtOk, qcEntryCreateOk, qcEntryVoidOk, match /po_qc_entries) before the top-level QC `match /pos/{doc}/history/{row}`. Result 143,169 B, 3,024 lines, md5 26d154e6d9d8d7be77268be924bc47ee; live ruleset re-fetched via the Firebase Rules API matched that md5.
+- Done: emulator before deploy on that exact file: qc-m3 64/0, ma 365/0, hrm-leave 97/0.
+- Gotchas: full merge (live + Denim + M3, committed rules 225483f: 221,480 B; stripped 153,509 B md5 d202a683208a043a147d25418c7c6fee) REJECTED at release time: "Total size of compiled executables must be smaller than 256000 bytes (actual: 272411 bytes)".
+- Gotchas: real limit = 256,000 B COMPILED executables, checked when the release is created. Console shows only "unknown error"; CLI prints it with --debug. CLI "409 release already exists" afterwards is only a side effect of its fallback (POST after failed PATCH). Emulator cannot measure compiled size.
+- Gotchas: live ruleset is NOT the repo file: it is origin/claude/atr-rules stripped (+M3 now). Three sessions edit rules; ask Ammar to merge claude/rules-compact and claude/atr-rules into main so the repo is the single source. Ammar's note: Afnan's Claude now owns rules publishing.
+- Gotchas: Denim phase 6/7 rules from main are NOT live.
+- Procedure: see docs/claude/rules-and-credentials.md "Publish procedure (CLI, verified 19 Dec 2026)".
+- Next (a): deploy firestore.indexes.json (composite index po_qc_entries poId + at) before/with the M3 client code.
+- Next (b): M3 CLIENT code (js/qc-write.js etc.) is only on branch ccr-04503767-u2ty4l, not on main, so not on Netlify; needs merge to main (owner's decision).
+- Next (c): shrink compiled size by at least ~17 KB (localise root functions into the match blocks that use them, consolidate repeated checks) or move HRM to a second Firestore database (needs Ammar's agreement); then deploy Denim rules.
+- Next (d): the 25-collection write narrowing (bstock_items, bstock_cartons, stock_transfers etc.) is not live.
+- Next (e): owner's pending decision on removing `!isFulfil()` from empReadOwn/psReadOwn (not in any repo branch; PR 141 has no rules change).
