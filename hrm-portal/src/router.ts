@@ -37,6 +37,12 @@ import PolicyLog from '@/views/PolicyLog.vue'
 import { findItem, itemAllowed, HOME_ID } from '@/nav'
 import { watch } from 'vue'
 import { useSession } from '@/auth/session'
+import { trySwap, onRouted } from '@/versionWatch'
+
+/** Where a full navigation to a router location goes: the Vite base plus the path, e.g. /hrm/leave?x=1. */
+export function fullLoadUrl(fullPath: string, base: string): string {
+  return base.replace(/\/$/, '') + (fullPath.startsWith('/') ? fullPath : '/' + fullPath)
+}
 
 // History mode under /hrm/ (Vite base). Netlify serves /hrm/index.html for any /hrm/* path
 // (netlify.toml redirect, above the main app's catch-all), so deep links and refreshes work.
@@ -91,7 +97,10 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
   })
   // Role filter for deep links. The nav already hides what a role may not see; this stops a typed URL
   // opening a screen the nav hides. Display logic only, the rules remain the real fence.
-  router.beforeEach(async (to) => {
+  router.beforeEach(async (to, from) => {
+    // A newer build is live (src/versionWatch.ts): this navigation is the safe moment, load the target page for real.
+    // `from.name` is unset only for the very first navigation, which is already a fresh load.
+    if (from.name && trySwap(true, fullLoadUrl(to.fullPath, import.meta.env.BASE_URL))) return false
     const navId = (to.meta.navId as string | undefined) ?? (to.name === 'screen' ? String(to.params.id) : undefined)
     if (!navId) return true
     const item = findItem(navId)
@@ -107,5 +116,6 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
     if (!itemAllowed(item, role.value, item.managerMinGrade ? 99 : null)) return { path: '/' + HOME_ID, replace: true }
     return true
   })
+  router.afterEach(() => onRouted())
   return router
 }

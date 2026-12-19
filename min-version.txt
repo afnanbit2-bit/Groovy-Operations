@@ -1,0 +1,3 @@
+# Oldest build an open tab may keep running. 0 = never force. Set to an epoch-seconds value (the leading number of a
+# build id in /version.json) to make every older tab reload at its next safe moment, retrying every 5 s. Normally 0.
+0
