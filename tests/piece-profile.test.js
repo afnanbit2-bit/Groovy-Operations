@@ -41,9 +41,10 @@ const HRM_EDITS=[
 ['form: pay type changed',
 "  line.textContent=piece?_HRM_REF_INCOME_NOTE:'';\n};",
 "  line.textContent=piece?_HRM_REF_INCOME_NOTE:'';\n  if(typeof ppieceProfileSync==='function')ppieceProfileSync(piece,_hrmFormEmpId);\n};"],
+// anchor moved 17 Dec 2026 (699f295 put the 'Employee form checks' block between this function and hrmSaveEmployee)
 ['form: opened',
-"  document.body.appendChild(back);\n}\n\nwindow.hrmSaveEmployee=async function(id){",
-"  document.body.appendChild(back);\n  if(typeof ppieceProfileSync==='function'){const _ps=document.getElementById('ef-paytype');ppieceProfileSync(!!_ps&&_ps.value==='piece',_hrmFormEmpId);}\n}\n\nwindow.hrmSaveEmployee=async function(id){"],
+"  document.body.appendChild(back);\n}\n\n// Employee form checks (Ammar, 17 Dec 2026).",
+"  document.body.appendChild(back);\n  if(typeof ppieceProfileSync==='function'){const _ps=document.getElementById('ef-paytype');ppieceProfileSync(!!_ps&&_ps.value==='piece',_hrmFormEmpId);}\n}\n\n// Employee form checks (Ammar, 17 Dec 2026)."],
 ['save: payload',
 "  data.onPayroll=opEl?opEl.checked!==false:true;\n",
 "  data.onPayroll=opEl?opEl.checked!==false:true;\n  // Phase E: a piece person is paid weekly; only an OWNER's save may carry the cutting master name (js/piece-rates.js, owner-only fields)\n  if(typeof ppieceProfilePayload==='function'){const _pp=ppieceProfilePayload(id);if(_pp&&_pp.error)return showToast(_pp.error,true);if(_pp&&_pp.data)Object.assign(data,_pp.data);}\n"]
