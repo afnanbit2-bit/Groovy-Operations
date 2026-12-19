@@ -1083,6 +1083,15 @@ async function check(name,fn){
       await assertFails(updateDoc(doc(as('afnan'),cprPath(pxDay)),mk()));
     });
   }
+  await check('types: a history row with no `dispute` field, and a `dispute` with no history row, are both refused (absent = the old null branches)',async()=>{
+    await seed(cprPath(pxDay),pxDay);
+    const t=NOW(),row=openRow('afnan','x',t);
+    await assertFails(updateDoc(doc(as('afnan'),cprPath(pxDay)),{disputes:[row]}));
+    await assertFails(updateDoc(doc(as('afnan'),cprPath(pxDay)),{dispute:{state:'open',reason:'x',by:'afnan',at:t}}));
+    await assertFails(updateDoc(doc(as('afnan'),cprPath(pxDay)),{dispute:{state:'open',reason:'x',by:'afnan',at:t},disputes:[row,row]}));
+    await assertFails(updateDoc(doc(as('afnan'),cprPath(pxDay)),{dispute:'open',disputes:[row]}));
+    await assertSucceeds(updateDoc(doc(as('afnan'),cprPath(pxDay)),openRaw('afnan','x',t)));
+  });
   await check('M2: a dispute on a void derived document is refused',async()=>{
     const r=Object.assign({},rc('postex-CPR1004'),{status:'void',voidedAt:T,voidedBy:'ma-rollup',voidReason:'PostEx no longer reports it',sig:'void'});
     await seed(cprPath(r),r);

@@ -1013,7 +1013,7 @@ service cloud.firestore {
         && d.halfDay is bool && (!d.halfDay || d.from == d.to)
         && d.dates is list && d.dates.size() >= 1 && d.dates.size() <= 60
         && d.dates[0] >= d.from && d.dates[d.dates.size() - 1] <= d.to
-        && d.days is number && d.days == (d.halfDay ? 0.5 : d.dates.size())
+        && d.days is number && (d.halfDay ? d.days == 0.5 : d.days == d.dates.size())
         && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
         && d.requestedBy is string && d.requestedBy.size() >= 1 && d.requestedBy.size() <= 64
         && d.requestedByName is string && d.requestedByName.size() <= 60
@@ -2738,19 +2738,21 @@ service cloud.firestore {
     function maDisputeOk() {
       let o = resource.data;
       let n = request.resource.data;
-      let x = n.get('dispute', null);
+      let hasX = n.get('dispute', null) is map;
+      let x = hasX ? n.dispute : {};
       let h = o.get('disputes', []);
-      let row = n.get('disputes', []) is list && n.get('disputes', []).size() == h.size() + 1 ? n.disputes[h.size()] : null;
+      let hasRow = n.get('disputes', []) is list && n.get('disputes', []).size() == h.size() + 1;
+      let row = hasRow ? n.disputes[h.size()] : {};
       return isMasterAccounts()
         && o.get('derived', false) == true
         && o.status != 'void'
         && n.diff(o).affectedKeys().hasOnly(['dispute','disputes'])
-        && x is map
+        && hasX && x is map
         && x.get('state', null) in ['open','resolved']
         && maText(x.get('reason', null))
         && h is list
         && (h.size() == 0 || n.disputes[0:h.size()] == h)
-        && row is map
+        && hasRow && row is map
         && row.keys().hasOnly(['state','reason','note','by','at'])
         && row.get('state', null) == x.state
         && row.get('by', null) == maUser()
