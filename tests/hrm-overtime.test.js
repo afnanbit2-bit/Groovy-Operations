@@ -37,7 +37,8 @@ const ARFAT={uid:'u4',name:'Manager Two',u:'arfat',role:'manager',email:'arfat@g
 const POLICY={workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3,payrollStartDate:'2026-12-01'};
 const ON=Object.assign({},POLICY,{shiftTemplatesActive:true});
 // 18 Dec 2026: the daily cap is now enforced. OT here has it out of the way (720) so the older tests keep testing what they test; OTC (below) has the 180 cap and its own section
-const OT=Object.assign({},ON,{overtimeActive:true,overtimeFrom:'2026-12-01',otDailyCapMinutes:720});
+// 19 Dec 2026: the CODE DEFAULT of otCountFrom is now 'afterThreshold'. OT pins 'shiftEnd' so the older tests keep testing the selectable shiftEnd mode; the default has its own section (OTD)
+const OT=Object.assign({},ON,{overtimeActive:true,overtimeFrom:'2026-12-01',otDailyCapMinutes:720,otCountFrom:'shiftEnd'});
 const EMP=(id,name,extra)=>Object.assign({_id:id,id,name,username:id,designation:'Tester',department:'Cutting',paygrade:'P1',basicSalary:26000,
   status:'active',k40UserId:'',payCycle:'fortnightly',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,joinDate:'2025-01-01'},extra||{});
 const PERIOD={cycle:'fortnightly',periodStart:'2026-12-01',periodEnd:'2026-12-15',month:'2026-12',label:'1–15 Dec 2026'};
@@ -111,9 +112,13 @@ module.exports=async function(){
   s.eq('  and says why',ot(cut,MON,IO('09:00','19:30')).reason,'within_threshold');
   s.eq('7:00 pm is nothing',ot(cut,MON,IO('09:00','19:00')).minutes,0);
   const a31=ot(cut,MON,IO('09:00','19:31'));
-  s.eq('7:31 pm counts from the shift end (default): 31 minutes, rounded DOWN to 30',a31.minutes,30);
+  s.eq('7:31 pm counts from the shift end (shiftEnd pinned): 31 minutes, rounded DOWN to 30',a31.minutes,30);
   s.ok('  it is eligible and on, and ALL of it is pending approval: nothing counts by itself (Ammar, 16 Dec 2026)',a31.on&&a31.eligible&&a31.autoMinutes===0&&a31.pendingMinutes===30&&a31.needsApproval&&a31.kind==='weekday',J(a31));
   const AFT=SH.hshiftPolicy(Object.assign({},OT,{otCountFrom:'afterThreshold'}));
+  const DEF=SH.hshiftPolicy(Object.assign({},OT,{otCountFrom:undefined}));
+  s.eq('DEFAULT (otCountFrom absent): 7:45 pm counts 15 minutes',ot(cut,MON,IO('09:00','19:45'),DEF).minutes,15);
+  s.eq('DEFAULT: 7:31 pm is nothing, 7:30 pm is nothing',ot(cut,MON,IO('09:00','19:31'),DEF).minutes+ot(cut,MON,IO('09:00','19:30'),DEF).minutes,0);
+  s.eq('DEFAULT: absent, empty, null and an invalid value all give afterThreshold',[undefined,'',null,'never',5].map(v=>SH.hshiftPolicy(Object.assign({},OT,{otCountFrom:v})).ot.countFrom).join(),'afterThreshold,afterThreshold,afterThreshold,afterThreshold,afterThreshold');
   s.eq('afterThreshold: 7:31 pm is 1 minute after the threshold = rounds to 0',ot(cut,MON,IO('09:00','19:31'),AFT).minutes,0);
   s.eq('afterThreshold: 7:45 pm is 15 minutes after the threshold = 15',ot(cut,MON,IO('09:00','19:45'),AFT).minutes,15);
   s.eq('shiftEnd: 7:45 pm is 45 minutes',ot(cut,MON,IO('09:00','19:45')).minutes,45);
@@ -277,7 +282,7 @@ module.exports=async function(){
   // ═══════════════ 4. THE POLICY (normalised) ═══════════════
   s.section('the policy keys: defaults, per-key fallback and the bad values named');
   const d0=SH.hshiftPolicy(POLICY);
-  s.ok('defaults: off, no date, 30 / 15 / 180 / 1 / P3 / shiftEnd / 60, not exempt',J(d0.ot)===J({active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P3',countFrom:'shiftEnd',lunchMinutes:60,managerialExempt:false}),J(d0.ot));
+  s.ok('defaults: off, no date, 30 / 15 / 180 / 1 / P3 / afterThreshold / 60, not exempt',J(d0.ot)===J({active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P3',countFrom:'afterThreshold',lunchMinutes:60,managerialExempt:false}),J(d0.ot));
   const bad=SH.hshiftPolicy(Object.assign({},ON,{overtimeActive:'yes',overtimeFrom:'12/01',otThresholdMinutes:-1,otRoundMinutes:0,otDailyCapMinutes:1000,otMultiplier:0,otMinGrade:'P0',otCountFrom:'never',lunchMinutes:'x',managerialExemptFromDeductions:'true'}));
   s.ok('every bad value falls back on its own (and a truthy string is not a switch)',J(bad.ot)===J(d0.ot),J(bad.ot));
   s.ok('and the bad ones are named',['otThresholdMinutes','otRoundMinutes','otDailyCapMinutes','otMultiplier','otMinGrade','otCountFrom','lunchMinutes'].every(k=>bad.invalid.indexOf(k)>=0),J(bad.invalid));
@@ -304,7 +309,7 @@ module.exports=async function(){
     s.ok('the multiplier accepts 1.5 and 2, refuses 0, 6 and 1.234 and text',pp('otMultiplier','1.5').value===1.5&&pp('otMultiplier','2').ok&&!pp('otMultiplier','0').ok&&!pp('otMultiplier','6').ok&&!pp('otMultiplier','1.234').ok&&!pp('otMultiplier','abc').ok&&!pp('otMultiplier','').ok);
     s.ok('the minutes cards accept whole numbers in range only (threshold 0 to 240, round 1 to 60, cap 0 to 720)',pp('otThresholdMinutes','0').ok&&!pp('otThresholdMinutes','241').ok&&!pp('otRoundMinutes','0').ok&&pp('otRoundMinutes','60').ok&&!pp('otDailyCapMinutes','721').ok&&!pp('otDailyCapMinutes','1.5').ok&&!pp('lunchMinutes','-5').ok);
     s.ok('overtimeFrom takes a date or blank',pp('overtimeFrom','2026-12-01').ok&&pp('overtimeFrom','').ok&&!pp('overtimeFrom','12/01/2026').ok);
-    s.ok('the defaults on the cards equal the normaliser defaults',def('otThresholdMinutes').def===30&&def('otRoundMinutes').def===15&&def('otDailyCapMinutes').def===180&&def('otMultiplier').def===1&&def('otMinGrade').def==='P3'&&def('otCountFrom').def==='shiftEnd'&&def('lunchMinutes').def===60&&def('overtimeActive').def===false&&def('managerialExemptFromDeductions').def===false);
+    s.ok('the defaults on the cards equal the normaliser defaults',def('otThresholdMinutes').def===30&&def('otRoundMinutes').def===15&&def('otDailyCapMinutes').def===180&&def('otMultiplier').def===1&&def('otMinGrade').def==='P3'&&def('otCountFrom').def==='afterThreshold'&&def('lunchMinutes').def===60&&def('overtimeActive').def===false&&def('managerialExemptFromDeductions').def===false);
     s.ok('every overtime card is OFF / default for the shipped policy, so nothing changes until an owner flips it',!d0.ot.active&&!d0.ot.managerialExempt);
     // a read-only viewer sees no Save buttons for them
     const m=mkApp({policies:OT,employees:[],session:MUSTAFA,page:'hrm-policy'});

@@ -123,28 +123,31 @@ describe('Recruitment: Issue date', () => {
   })
 })
 
-describe('Overtime: count from minute 31 is the decided rule, the engine default is unchanged', () => {
+describe('Overtime: count from minute 31 is the decided rule and the engine default', () => {
   const base = { shiftTemplatesActive: true, shiftTemplatesFrom: '2026-12-01', overtimeActive: true, overtimeFrom: '2026-12-01' }
-  it('the engine default stays shiftEnd (byte parity with js/hrm-shifts.js); afterThreshold is the decided value and is what a stored policy value switches on', () => {
-    expect(S.shiftPolicy(base).ot.countFrom).toBe('shiftEnd')
+  it('the engine default is afterThreshold (byte parity with js/hrm-shifts.js); shiftEnd stays selectable; a missing or invalid value gives afterThreshold', () => {
+    expect(S.shiftPolicy(base).ot.countFrom).toBe('afterThreshold')
+    expect(S.shiftPolicy({ ...base, otCountFrom: 'shiftEnd' }).ot.countFrom).toBe('shiftEnd')
+    expect(S.shiftPolicy({ ...base, otCountFrom: 'bogus' }).ot.countFrom).toBe('afterThreshold')
     expect(S.shiftPolicy({ ...base, otCountFrom: 'afterThreshold' }).ot.countFrom).toBe(O.OT_COUNT_FROM_DECIDED)
     expect(O.OT_COUNT_FROM_DECIDED).toBe('afterThreshold')
   })
   it('the note says what differs when the value is unset or shiftEnd, and confirms the rule when afterThreshold is stored', () => {
     const none = O.countFromNote(S.shiftPolicy(base), base)
-    expect(none.matches).toBe(false)
+    expect(none.matches).toBe(true) // unset now falls to the decided rule
     expect(none.stored).toBe('not set')
     expect(none.text).toContain('minute 31')
-    expect(none.text).toContain('45 minutes, not 15')
-    expect(none.text).toContain('Only after the threshold')
+    expect(none.text).toContain('counts 15 minutes')
     const se = O.countFromNote(S.shiftPolicy({ ...base, otCountFrom: 'shiftEnd' }), { ...base, otCountFrom: 'shiftEnd' })
     expect(se.matches).toBe(false)
     expect(se.text).toContain('stored as "shiftEnd"')
+    expect(se.text).toContain('45 minutes, not 15')
+    expect(se.text).toContain('Only after the threshold')
     const ok = O.countFromNote(S.shiftPolicy({ ...base, otCountFrom: 'afterThreshold' }), { ...base, otCountFrom: 'afterThreshold' })
     expect(ok.matches).toBe(true)
     expect(ok.text).toContain('first 30 minutes are not paid')
   })
-  it('Overtime and Shift Timings screens show the note (amber while the stored value differs)', async () => {
+  it('Overtime and Shift Timings screens show the note (green on the default; amber only if shiftEnd is stored)', async () => {
     const f = devFixtureAdapter()
     for (const path of ['/overtime', '/shift-timings']) {
       await boot({ role: 'owner', path, adapter: f })
@@ -152,7 +155,7 @@ describe('Overtime: count from minute 31 is the decided rule, the engine default
       const n = q('[data-testid=ot-countfrom]')
       expect(n, path).toBeTruthy()
       expect(n!.textContent).toContain('minute 31')
-      expect(n!.className).toContain('amber')
+      expect(n!.className).toContain('green')
     }
     expect(errors).toEqual([])
   })

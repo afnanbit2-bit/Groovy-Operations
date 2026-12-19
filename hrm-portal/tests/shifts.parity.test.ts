@@ -344,7 +344,7 @@ describe('shift requests: pure parity of the per-day shift', () => {
     const p = { shiftTemplatesActive: true, overtimeActive: true, overtimeFrom: '2026-12-01', shiftTemplates: { stitching: T('08:00', '17:00'), office: T('10:00', '19:00') } }
     const e = { ...(EMPS[0] as any), paygrade: 'P1' } // Stitching, 08:00 to 17:00, 30 minutes of grace
     const l = [rq('a', 'e1', 'office', '2026-12-15', '2026-12-15')]
-    const pu = [P('09:20'), P('17:40', 'out')]
+    const pu = [P('09:20'), P('17:50', 'out')]
     for (const eng of [S as any, null]) {
       const resolve = eng ? (d: string, ls?: any) => eng.resolveShift(e, d, p, ls) : (d: string, ls?: any) => O.hshiftResolve(e, d, p, ls)
       const cutoff = eng ? (d: string, ls?: any) => eng.lateCutoff(e, d, p, ls) : (d: string, ls?: any) => O.hshiftLateCutoff(e, d, p, ls)
@@ -355,7 +355,7 @@ describe('shift requests: pure parity of the per-day shift', () => {
       expect(cutoff('2026-12-16', l)).toBe('08:30') // the day after: unchanged
       expect(resolve('2026-12-15', l)).toMatchObject({ start: '10:00', end: '19:00', source: 'request', template: 'office', requestId: 'a' })
       expect(facts('2026-12-15').early).toBe(false)
-      expect(facts('2026-12-15', l).early).toBe(true) // 5:40 pm is before the 7:00 pm end of the office shift
+      expect(facts('2026-12-15', l).early).toBe(true) // 5:50 pm is before the 7:00 pm end of the office shift
       expect(facts('2026-12-15', l).end).toBe('19:00')
     }
     expect(O.hshiftComputeOt(e, '2026-12-15', pu, p, true).minutes).toBeGreaterThan(0)

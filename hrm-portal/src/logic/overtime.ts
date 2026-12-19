@@ -15,8 +15,8 @@ export function statusText(pol: S.NormPolicy): string {
   return 'Overtime is ON for days from ' + o.from + '. No overtime is paid until it is approved: every day with overtime waits for approval.'
 }
 /** DECIDED (Ammar, 18 Dec 2026): overtime counts from minute 31 after the shift end; the first 30 minutes are unpaid. In the engine that is otCountFrom = 'afterThreshold'.
- *  The ported engine's own default (no stored value) is 'shiftEnd' and stays so, byte for byte with js/hrm-shifts.js: the decided value is a POLICY value an owner stores
- *  (hrm_policies/main.otCountFrom). Until it is stored this screen says so instead of hiding the difference. Nothing here changes how a minute is counted. */
+ *  The engine's own default (no stored or an invalid value) is 'afterThreshold', byte for byte with js/hrm-shifts.js; 'shiftEnd' stays selectable
+ *  (hrm_policies/main.otCountFrom). If a stored value differs from the decided rule this screen says so instead of hiding the difference. Nothing here changes how a minute is counted. */
 export const OT_COUNT_FROM_DECIDED = 'afterThreshold' as const
 export interface CountFromNote {
   matches: boolean
@@ -33,7 +33,7 @@ export function countFromNote(pol: S.NormPolicy, raw: Rec | null | undefined): C
   const t = pol.ot.thresholdMinutes
   if (eff === OT_COUNT_FROM_DECIDED)
     return { matches: true, effective: eff, stored, text: `Overtime is counted from minute ${t + 1} after the shift end (the first ${t} minutes are not paid), as Ammar decided on 18 Dec 2026. A 7:45 pm exit on a 7:00 pm shift counts 15 minutes.` }
-  const why = stored === 'not set' ? `"Count Overtime From" is not set, so the built-in default "shiftEnd" applies` : `"Count Overtime From" is stored as "${stored}"`
+  const why = stored === 'not set' ? `"Count Overtime From" is not set` : `"Count Overtime From" is stored as "${stored}"`
   return {
     matches: false, effective: eff, stored,
     text: `Decided rule (Ammar, 18 Dec 2026): overtime counts from minute ${t + 1} after the shift end, and the first ${t} minutes are not paid. This payroll counts it from the shift end instead: ${why}, so once the threshold is passed the first ${t} minutes are counted too (a 7:45 pm exit on a 7:00 pm shift counts 45 minutes, not 15). An owner switches it in Policy Engine, Overtime, by setting "Count Overtime From" to "Only after the threshold". Until then the approver can lower the approved minutes.`,
