@@ -56,6 +56,24 @@ export class ScopedStore {
   }
 
   /**
+   * EVERY employee record that is the signed-in person: the `empId` claim plus, for an owner or manager (who may list employees), every record
+   * carrying their login name. `resolveEmpId` takes one (limit 1), which is the wrong record when the name exists twice (an old duplicate, a
+   * stale claim) and the payslips hang on the other one. A worker keeps the single resolved id: the rules allow nothing wider.
+   */
+  async resolveEmpIds(): Promise<string[]> {
+    const ids = new Set<string>()
+    if (this.actor.empId) ids.add(this.actor.empId)
+    if (this.actor.role !== 'worker' && this.actor.username) {
+      const rows = await this.adapter.query(doctypeDef('Employee').collection, [{ field: storedField('Employee', 'user_id'), op: '==', value: this.actor.username }])
+      rows.forEach((r) => ids.add(r.id))
+    } else {
+      const one = await this.resolveEmpId()
+      if (one) ids.add(one)
+    }
+    return [...ids]
+  }
+
+  /**
    * Pure-ish planner (the one async step is resolving the empId): turns a list request into the exact query that will be issued, or
    * throws ScopeError. Exposed so tests can assert what a worker can and cannot construct.
    */

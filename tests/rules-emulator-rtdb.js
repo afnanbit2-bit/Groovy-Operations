@@ -31,7 +31,7 @@ const check=(n,c)=>{if(c){pass++;console.log('  ok   '+n);}else{fail++;console.l
   for(const [label,txt] of [['old',oldTxt],['new',newTxt]]){
     const env=await initializeTestEnvironment({projectId:'demo-rtdb-'+label,database:{rules:txt,host:'127.0.0.1',port:9000}});
     await env.withSecurityRulesDisabled(async c=>{await set(ref(c.database(),'attendance/2026-09-29/k1'),{name:'User1'});await set(ref(c.database(),'somewhere-else/x'),{v:1});});
-    const who={owner:env.authenticatedContext('u1',{email:'afnan@groovy.op'}),worker:env.authenticatedContext('u2',{email:'haris@groovy.op'}),qa:env.authenticatedContext('uq',{email:'claude@groovy.op'}),anon:env.unauthenticatedContext()};
+    const who={owner:env.authenticatedContext('u1',{email:'afnan@groovy.op'}),worker:env.authenticatedContext('u2',{email:'haris@groovy.op'}),qa:env.authenticatedContext('uq',{email:'claude@groovy.op'}),babar:env.authenticatedContext('ub',{email:'baberb26@gmail.com'}),takhlique:env.authenticatedContext('ut',{email:'takhlique@baberenterprises.biz'}),denim_accounts:env.authenticatedContext('ua',{email:'accounts@baberenterprises.biz'}),denim_restock:env.authenticatedContext('ur',{email:'ahmed@baberenterprises.biz'}),anon:env.unauthenticatedContext()};
     res[label]={};
     for(const [n,c] of Object.entries(who)){
       let r=true,w=false,o=true,day=true;
@@ -44,7 +44,9 @@ const check=(n,c)=>{if(c){pass++;console.log('  ok   '+n);}else{fail++;console.l
     await env.cleanup();
   }
   console.log('RTDB attendance');
-  check('database.rules.json is byte-identical to origin/main (nothing to republish for RTDB)',oldTxt===newTxt);
+  // Project Denim phase 6 (Dec 2026): the three external Denim logins are the ONLY change; everyone else behaves exactly as before. RTDB rules need a Console republish.
+  check('database.rules.json differs from origin/main only by excluding the four Denim external emails (RTDB republish needed)',oldTxt!==newTxt&&['baberb26@gmail.com','takhlique@baberenterprises.biz','accounts@baberenterprises.biz','ahmed@baberenterprises.biz'].every(e=>newTxt.indexOf(e)>-1));
+  for(const p of ['babar','takhlique','denim_accounts','denim_restock'])check(p+' cannot read attendance (it could before)',res.old[p].read===true&&res.new[p].read===false&&res.new[p].write===false);
   check('QA reads attendance (a day, and a single record)',res.new.qa.read===true&&res.new.qa.leaf===true);
   check('QA cannot write attendance (clients never write RTDB; Admin SDK only)',res.new.qa.write===false);
   for(const p of ['owner','worker','anon'])check('unchanged for '+p+' (read '+res.old[p].read+', write '+res.old[p].write+')',res.old[p].read===res.new[p].read&&res.old[p].write===res.new[p].write&&res.old[p].other===res.new[p].other);

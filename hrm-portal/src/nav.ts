@@ -3,6 +3,8 @@
 // Hidden mock screens (Roster, Shift Assignments, cancelled; public-profile and the like, reached by link) are
 // not in the sidebar and are not listed.
 import type { PortalRole } from '@/auth/roles'
+import { featureOn, type FeatureKey } from '@/config/flags'
+import { useSession } from '@/auth/session'
 
 export interface Workspace {
   id: string
@@ -23,6 +25,8 @@ export interface NavItem {
   workerLabel?: string
   /** Managers see this entry from this grade up. Grade is not in the Phase 0 session, so it stays hidden for managers until it is. */
   managerMinGrade?: number
+  /** Hidden (sidebar and route) while this switch is off (config/flags.ts). */
+  flag?: FeatureKey
 }
 
 export const WORKSPACES: Workspace[] = [
@@ -38,6 +42,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'home', ws: 'people', group: 'Overview', title: 'Home', icon: 'home', worker: true },
   { id: 'reports', ws: 'people', group: 'Overview', title: 'Reports', icon: 'bars' },
   { id: 'employees', ws: 'people', group: 'Employees', title: 'Employees', icon: 'users' },
+  { id: 'departments', ws: 'people', group: 'Employees', title: 'Departments', icon: 'brief' },
   { id: 'my-team', ws: 'people', group: 'Employees', title: 'My Team', icon: 'users', worker: true },
   { id: 'my-profile', ws: 'people', group: 'Employees', title: 'My Profile', icon: 'user', worker: true },
   { id: 'signup-requests', ws: 'people', group: 'Employees', title: 'Sign-up Request', label: 'Sign-up Requests', icon: 'inbox' },
@@ -61,7 +66,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'payslips', ws: 'money', group: 'Payroll', title: 'Payslip History', icon: 'file', worker: true },
   { id: 'advances', ws: 'money', group: 'Advances and loans', title: 'Advances', icon: 'coins', worker: true },
   { id: 'loans', ws: 'money', group: 'Advances and loans', title: 'Loans', icon: 'coins' },
-  { id: 'piece-rates', ws: 'money', group: 'Rates', title: 'Piece Rates', icon: 'list' },
+  { id: 'piece-rates', ws: 'money', group: 'Rates', title: 'Piece Rates', icon: 'list', flag: 'pieceRates' },
   { id: 'policy', ws: 'policy', group: 'Policy', title: 'Policy Engine', icon: 'sliders' },
   { id: 'policy-log', ws: 'policy', group: 'Policy', title: 'Change Log', icon: 'list' },
   { id: 'notifications', ws: 'inbox', group: 'Inbox', title: 'Notifications', icon: 'bell', worker: true },
@@ -74,6 +79,7 @@ export function findItem(id: string): NavItem | undefined {
 }
 
 export function itemAllowed(item: NavItem, role: PortalRole, grade: number | null = null): boolean {
+  if (item.flag && !featureOn(item.flag, { dev: useSession().isDev.value })) return false
   if (role === 'worker') return !!item.worker
   if (role === 'manager' && item.managerMinGrade && (grade == null || grade < item.managerMinGrade)) return false
   return true

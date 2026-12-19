@@ -20,7 +20,6 @@ import * as S from '@/logic/shifts'
 import { addDays } from '@/logic/leave'
 import { fmtDate, fmtTime12 } from '@/logic/format'
 import { isActiveEmployee } from '@/logic/active'
-import { countsOn, countingFrom } from '@/logic/policyStart'
 
 const att = useAttendanceStore()
 const session = useSession()
@@ -111,8 +110,6 @@ const punched = computed(() => day.value?.rows.filter((r) => ['in', 'late', 'out
 const lates = computed(() => day.value?.rows.filter((r) => r.status === 'late') ?? [])
 const noOut = computed(() => day.value?.rows.filter((r) => r.noOut) ?? [])
 const allOff = computed(() => !!day.value?.rows.length && day.value.rows.every((r) => r.status === 'holiday'))
-const dayCounted = computed(() => countsOn(att.rawPolicy, date.value, 'attendance'))
-const countsFromText = computed(() => (countingFrom(att.rawPolicy) ? fmtDate(countingFrom(att.rawPolicy)) : ''))
 const sunday = computed(() => new Date(date.value + 'T00:00:00Z').getUTCDay() === 0)
 const firstLate = (r: A.DailyRow) => r.punches.find((p) => p.time === r.first)
 
@@ -275,8 +272,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         </div>
         <div v-if="day.unread" class="bn red" role="alert"><span>This day could not be read from the K40 feed. It is NOT the same as nobody punching. Try again.</span></div>
         <div v-if="day.correctionsUnread" class="bn amber" role="alert"><span>The corrections for this day could not be read, so corrected days may show as the machine recorded them.</span></div>
-        <div v-if="!dayCounted" class="bn blue" role="status" data-testid="not-counted"><span>{{ countsFromText ? 'Attendance is counted from ' + countsFromText + ' (the policy start date). This day is shown for information only: no one is late or absent, and it is not in any rate.' : 'The policy has no start date for counting attendance yet, so nothing is judged late or absent.' }}</span></div>
-        <div v-else-if="allOff" class="bn blue" role="status"><span>Public holiday: {{ day.rows[0].holiday }}. No one is expected to punch in.</span></div>
+        <div v-if="allOff" class="bn blue" role="status"><span>Public holiday: {{ day.rows[0].holiday }}. No one is expected to punch in.</span></div>
         <div v-else-if="sunday" class="bn blue" role="status"><span>Sunday is the weekly off. No one is expected to punch in.</span></div>
         <div class="kgrid" data-testid="day-stats">
           <div class="kstat"><span class="l">Punched IN</span><span class="v">{{ punched }}</span><span class="s green">of {{ day.totals.tracked }} tracked</span></div>

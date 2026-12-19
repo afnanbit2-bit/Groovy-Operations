@@ -76,7 +76,10 @@ describe('policy / resolve / cutoff parity', () => {
   })
   POLS.forEach((p, pi) => {
     it('policy #' + pi, () => {
-      expect(normOut(S.shiftPolicy(p))).toEqual(normOut(O.hshiftPolicy(p)))
+      // the portal adds ONE key the main app does not have: deptShifts (the Departments page's stored shifts), empty when the input has none
+      const { deptShifts, ...rest } = S.shiftPolicy(p)
+      expect(deptShifts).toEqual({})
+      expect(normOut(rest)).toEqual(normOut(O.hshiftPolicy(p)))
       for (const d of DATES) {
         expect(S.activeOn(S.shiftPolicy(p), d)).toBe(O.hshiftActiveOn(O.hshiftPolicy(p), d))
         expect(S.holidayOf(S.shiftPolicy(p), d)).toBe(O.hshiftHolidayOf(O.hshiftPolicy(p), d))

@@ -18,6 +18,7 @@ import { addDays, slipGuard, todayKarachi } from '@/logic/leave'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
 import { countsOn } from '@/logic/policyStart'
+import { DEPT_DOC_ID } from '@/logic/departments'
 type Rec = Record<string, any>
 
 const fail = (message: string, extra: Partial<Done> = {}): Done => ({ ok: false, message, ...extra })
@@ -81,6 +82,9 @@ export const useAttendanceStore = defineStore('attendance', () => {
       const p = await s.get<Rec>('Policy', 'main').catch(() => null)
       const flat: Rec = {}
       if (p) for (const [k, v] of Object.entries(p)) if (k !== 'name') flat[k] = v
+      // the Departments page's stored shifts ride along with the policy, so every shift resolution (late, early, overtime, requests) sees them. Absent or unreadable = built-in table only.
+      const dd = await s.get<Rec>('Department List', DEPT_DOC_ID).catch(() => null)
+      if (dd) flat.deptShifts = storedRow<Rec>('Department List', dd)
       rawPolicy.value = flat
       const list = await s.list<Rec>('Employee Staff')
       people.value = list.map((r) => storedRow('Employee Staff', r))

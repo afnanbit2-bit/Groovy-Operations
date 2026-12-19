@@ -52,6 +52,11 @@ module.exports=async function(){
       s.ok(u.u+': showPage still rewrites gatepass away from the QA scope',!lands);
       continue;
     }
+    if(u.role==='denim_partner'){   // Dec 2026 (Denim phase 6): the three external Denim logins are confined to the Denim page
+      s.ok(u.u+' (Denim external login, deliberate exception): no Gate Pass item, nothing widened',!side&&!bar&&!sheet&&!meRoute);
+      s.ok(u.u+': showPage does not land on gatepass',!lands);
+      continue;
+    }
     s.ok(u.u+' ('+u.role+'): desktop sidebar has Gate Pass',side);
     s.ok(u.u+' ('+u.role+'): a phone route (bar button, More sheet, or Me page): '+J({bar,sheet,meRoute}),bar||sheet||meRoute);
     s.ok(u.u+' ('+u.role+'): showPage(\'gatepass\') lands on gatepass',lands);
@@ -73,7 +78,7 @@ module.exports=async function(){
   }
 
   s.section('the table, for the record');
-  s.eq('every non-QA account has a desktop item',J(Object.keys(table).filter(k=>!table[k].side&&EXCEPT.indexOf(k)<0)),'[]');
+  s.eq('every non-QA account has a desktop item',J(Object.keys(table).filter(k=>!table[k].side&&EXCEPT.indexOf(k)<0&&table[k].role!=='denim_partner')),'[]');
 
   s.section('one predicate, no per-surface copies: every surface reads _canSeeGatePass');
   const fs=require('fs');

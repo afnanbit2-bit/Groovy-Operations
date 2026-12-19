@@ -38,6 +38,14 @@ const USER_DEFS=[
   // two different people. Sami is not a Board user and is therefore never a
   // mention candidate inside The Board, so the two never appear in one list.
   {u:'saim',   email:'saim@groovy.op',   name:'Saim',   role:'designer', title:'Graphic Designer',  canPO:false,canFabric:false, stages:[]},
+  // Project Denim external logins (Dec 2026, phase 6): people OUTSIDE Groovy. One scoped role, `denim_partner`; WHICH Denim tabs each one gets is js/pdv2-roles.js PDV2RL_TABLE
+  // (babar + takhlique = Babar's master logins, denim_accounts = ledger / payments / statement, denim_restock = Restock only). REAL Babar Enterprise addresses (not @groovy.op); the owner creates
+  // the Auth users in the Console. Changing one: here, PDV2RL_TABLE, firestore.rules (isDenimExternal and the helpers) and database.rules.json in ONE commit. Scoped in showPage like the designer.
+  // None of them sees Groovy's share (js/pdv2-roles.js).
+  {u:'babar',  email:'baberb26@gmail.com',  name:'Babar',  role:'denim_partner', title:'Babar Enterprise',   canPO:false,canFabric:false, stages:[]},
+  {u:'takhlique',email:'takhlique@baberenterprises.biz',name:'Takhlique',role:'denim_partner',title:'Babar Enterprise',canPO:false,canFabric:false,stages:[]},
+  {u:'denim_accounts',email:'accounts@baberenterprises.biz',name:'Accounts',role:'denim_partner',title:'Project Denim accounts',canPO:false,canFabric:false,stages:[]},
+  {u:'denim_restock', email:'ahmed@baberenterprises.biz', name:'Restock', role:'denim_partner',title:'Project Denim restock', canPO:false,canFabric:false,stages:[]},
   // QA (26 Sept 2026). NOT A PERSON: the account Claude Code's test
   // harness signs in as, so a subagent can drive the real platform. A Board
   // MEMBER (never an owner) whose every write is fenced into lists it owns
@@ -124,6 +132,8 @@ function isCsrLead(){ return !!(session && session.role===CSR_LEAD_ROLE); }
 // widening that audience is one name in _CREATIVE_HUB_USERS (js/shared.js)
 // plus its invariants assertion, and it has not been asked for.
 const DESIGNER_ROLE='designer';
+// A Project Denim external login (Babar, accounts, restock): scoped in showPage and buildNav to the Denim page and the chrome pages, nothing else.
+const DENIM_PARTNER_ROLE='denim_partner';
 function isDesigner(){ return !!(session && session.role===DESIGNER_ROLE); }
 
 // == QA (26 Sept 2026) ==
@@ -197,7 +207,7 @@ function isPacking(){ return !!(session && session.role==='packing'); }
 window.doLogin=async function(){
   const uEl=document.getElementById('l-user');
   const pEl=document.getElementById('l-pass');
-  const u=uEl.value.trim().toLowerCase();
+  let u=uEl.value.trim().toLowerCase();
   const p=pEl.value;
   // Empty field validation with inline highlighting
   let valid=true;
@@ -206,7 +216,9 @@ window.doLogin=async function(){
   if(!valid){_loginShake();showToast('Please fill in both fields.',true);return;}
   // The login now paints from static HTML before Firebase has loaded (index.html, STATIC LOGIN). Say so rather than fail silently.
   if(typeof signInWithEmailAndPassword!=='function'||typeof auth==='undefined'){showToast('Still connecting. Please wait a moment and try again.',true);return;}
-  let def=USER_DEFS.find(x=>x.u===u);
+  // The Denim externals sign in with their full email (their username is only a key); an exact, lowercased match on a USER_DEFS email maps to that username.
+  let def=USER_DEFS.find(x=>x.u===u)||USER_DEFS.find(x=>String(x.email||'').toLowerCase()===u);
+  if(def)u=def.u;
   // Not in USER_DEFS: maybe a sign-up account. Only a well-formed username
   // goes on to Firebase; the account is resolved after sign-in (below).
   if(!def&&!_gvSignupUsernameOk(u)){uEl.classList.add('l-error');_loginShake();showToast('Wrong username or password. Try again.',true);return;}
@@ -461,20 +473,22 @@ async function startApp(){
   // The cost of not awaiting is that a chosen display name lands a moment
   // after the first paint. That is a flicker. The alternative was a blank
   // app. Nothing on the critical path may wait on the network.
-  if(typeof profileBootstrap==='function'){try{profileBootstrap();}catch(_){}}
+  // A Project Denim external login reads nothing but its own Denim documents (the rules refuse the staff directory, the notification and marketing collections): none of the three below runs for it.
+  const denimExt=session.role===DENIM_PARTNER_ROLE;
+  if(!denimExt&&typeof profileBootstrap==='function'){try{profileBootstrap();}catch(_){}}
   // Marketing reminders + the lead's bell. Same rule: never awaited.
-  if(typeof mktBootstrap==='function'){try{mktBootstrap();}catch(_){}}
+  if(!denimExt&&typeof mktBootstrap==='function'){try{mktBootstrap();}catch(_){}}
   // Inject the notification bell for everyone (HRM notifs are routed by user/role).
-  if(typeof _ensureNotifBell==='function')_ensureNotifBell();
+  if(!denimExt&&typeof _ensureNotifBell==='function')_ensureNotifBell();
   // Show the bug-report FAB for every signed-in user -- except the QA
   // harness, which the rules refuse bug_reports: a button that can only
   // fail is not one to hand it.
   const qa=isQaSession();
   if(qa&&typeof _gvInstallQaWriteGuard==='function')_gvInstallQaWriteGuard();   // before anything below can write
   const bugFab=document.getElementById('bug-report-fab');
-  if(bugFab)bugFab.style.display=qa?'none':'flex';
+  if(bugFab)bugFab.style.display=(qa||denimExt)?'none':'flex';
   // Background-load bug reports so the dashboard widget can populate
-  if(!qa&&typeof loadBugReports==='function'&&!bugsLoaded)loadBugReports().catch(()=>{});
+  if(!qa&&!denimExt&&typeof loadBugReports==='function'&&!bugsLoaded)loadBugReports().catch(()=>{});
   if(session.role==='owner'){loadStoreNotifications();}
   buildNav();
   if(auth.currentUser){try{await auth.currentUser.getIdToken();}catch(_){}}
@@ -488,7 +502,10 @@ async function startApp(){
   // page, and showPage's designer scope still sends him to the Board.
   const boardHome=(typeof isBoardUser==='function'&&isBoardUser()&&typeof tbRenderPage==='function')
     ?((typeof TB_HOME!=='undefined'&&TB_HOME)||'tb-dash'):null;
-  if(session.role==='store'){
+  if(session.role===DENIM_PARTNER_ROLE){
+    // Project Denim external login: no PO / store data is loaded (the rules would refuse it anyway); the page reads its own partner-safe documents.
+    showPage('project-denim');
+  }else if(session.role==='store'){
     loadStoreData();
     showPage('store-dashboard');
   }else if(session.role==='fulfillment'){
@@ -519,7 +536,7 @@ async function startApp(){
 // as "Csr_lead" (phone sweep, 27 Sept 2026).
 const _ROLE_LABELS={owner:'Owner',manager:'Manager',store:'Store',worker:'Worker',viewer:'Viewer',
   packing:'Packing',fulfillment:'Fulfilment',creator_content_ops_lead:'Content Ops Lead',
-  csr_lead:'CSR Lead',designer:'Designer'};
+  csr_lead:'CSR Lead',designer:'Designer',denim_partner:'Project Denim partner'};
 function _roleLabel(r){return _ROLE_LABELS[r]||String(r||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());}
 function renderUsers(){
   if(session.role!=='owner')return'<div class="empty">Owners only.</div>';

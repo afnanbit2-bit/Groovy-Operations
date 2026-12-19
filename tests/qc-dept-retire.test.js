@@ -87,11 +87,12 @@ module.exports=async function(){
         s.ok(u.u+': no separate QC Ops (Production Ops) entry for the QC floor',u.u!=='faizan'||!/id="nav-prod-ops"/.test(x.side)&&!/data-mob-id="prod-ops"/.test(x.mob));
       }else{
         if(u.u==='claude')s.ok('claude (the QA harness) is owner-styled since 17 Dec 2026, so its navigation is the owner\'s and is held by tests/qa-access.test.js, not the pre-change golden',true);
+        else if(u.role==='denim_partner')s.ok(u.u+' (external Project Denim login, added Dec 2026 after the golden): its navigation is the Denim page only, held by tests/project-denim-roles.test.js and gatepass-nav',true);
         else s.ok(u.u+' ('+u.role+'): navigation is byte-identical to origin/main before this change (sidebar + phone bar + More sheet)',gold[u.u]===digest(x));
         s.ok(u.u+': no QC Department entry',!/qc-dept/.test(x.side+x.mob+x.sheet));
       }
     }
-    s.ok('the golden covers every account that is not in the department',users.filter(u=>ALLOWED.indexOf(u.u)<0).every(u=>typeof gold[u.u]==='string'));
+    s.ok('the golden covers every account that is not in the department',users.filter(u=>ALLOWED.indexOf(u.u)<0&&u.role!=='denim_partner').every(u=>typeof gold[u.u]==='string'));
     s.ok('Arfat (manager, no department) keeps BOTH standalone entries and has no department',has(S.arfat,'qc-disposition')&&has(S.arfat,'bstock')&&!/qc-dept/.test(S.arfat.side));
     s.ok('Sami (csr_lead) keeps QC Disposition and B-Stock and has no department',has(S.sami,'qc-disposition')&&has(S.sami,'bstock')&&!/qc-dept/.test(S.sami.side+S.sami.mob));
     s.ok('Faizan: the QC Department and Gate Pass only (a two-button bar)',/data-mob-id="qc-dept"/.test(S.faizan.mob)&&/data-mob-id="gatepass"/.test(S.faizan.mob)&&/cols-2/.test(S.faizan.b.el('mob-nav').className||'')&&(S.faizan.mob.match(/data-mob-id=/g)||[]).length===2);

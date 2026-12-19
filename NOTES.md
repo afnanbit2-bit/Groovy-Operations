@@ -429,6 +429,14 @@
 ## Next
 - Decide Shift Requests (build or drop the nav entry); owner sets Count Overtime From; payroll thread items.
 
+
+## Denim v2 Phase 3 (18 Dec 2026, branch denim-v2-phase3)
+- Goal: Parcels date-range sheet, Excel export (owner columns, no Groovy share), detail sheet.
+- Files: js/pdv2-parcels.js (new), js/project-denim.js (_pdPf rng/cf/ct, pdSetRange, _pdPcView), js/pdv2-ui.js (icons), css/main.css, index.html, sw.js, tests/project-denim-parcels-v2.test.js.
+- Gotcha: harness shares host Date with the app ctx; a test that sets Date.now must restore it (a frozen clock hung qc-dept-receiving in the full run).
+- Gotcha: parcels carry no PostEx statusHistory, so the timeline shows only dated fields.
+- Done: build, tests, smoke (run5). Next: Phase 4.
+
 ## Shift Requests (18 Dec, branch claude/project-thread-jz73bd)
 ### Goal
 - Build Shift Requests for real; approval changes the shift for those dates (Option 2).
@@ -443,3 +451,90 @@
 - All suites and Playwright pass; draft PR opened.
 ### Next
 - Owner publishes the proposed rules in the Console.
+
+## Denim v2 Phase 8 (Restock tab) - done on branch denim-v2-phase8
+- Goal: Restock + sales projection tab (js/pdv2-restock.js, pdv2rs*), no Firestore/rules change.
+- Decisions: sold = pdStmtSold; pace = sold30/min(30,history days); low < 30d cover; default target 45d (localStorage only); not reusing js/shopify.js (different sold definition).
+- Files: js/pdv2-restock.js, tests/project-denim-restock.test.js, css .pdv2-rs-*, js/pdv2-ui.js (icon), js/project-denim.js (nav + view), index.html, sw.js (v459).
+- Gotchas: CSS test needs every selector line to start .pd-/.pdv2-; script-tag regexes in shell/overview/parcels-v2 tests now tolerate extra pdv2-*.js tags.
+## Denim v2 Phase 4 (18 Dec 2026, branch denim-v2-phase4)
+- Goal: Money tabs restyle + print by Day/Week/Month/Custom.
+- Decisions: Payments/Statement stay separate tabs; print = print-engine variant `denim-report`; babar column sets carry no Groovy/pool/costs.
+- Files: js/pdv2-money.js (new), js/print-engine.js (+denim-report), js/project-denim.js (Payments/Statement markup), js/pdv2-parcels.js (range button/sheet parametric), js/pdv2-ui.js (print icon), css/main.css, index.html, sw.js v459, tests/project-denim-money.test.js.
+- Done: tests project-denim* green; smoke /tmp/denimsmoke/run6.js.
+- Next: Phase 6 reuses the babar audience sets.
+
+
+## Project Denim v2 Phase 5 (branch denim-v2-phase5)
+- Goal: payments ledger, cost proposals + Babar approval, computed RTO, ROI. Files: js/pdv2-ledger.js, js/pdv2-costs.js, tests project-denim-ledger/costs, firestore.rules block after project_denim_settings, rules-emulator-denim.js cases.
+- Decisions: versions = approved proposals (no versions collection); simpler month rule (no snapshots; applies from max(effective, month decided)); partner stub false until Phase 6; read rules use isQaRead() || isDenimReader() (qa-read-guard).
+- Gotcha: a section must not reload on 'error' inside paint (infinite loop); retry by button only.
+- Owner: republish firestore.rules from repo file. Emulator denim: 147 passed.
+- Next: Phase 6 isDenimPartner/pdv2lgIsPartner; Phase 10 intake rows + create rule; month close snapshots if wanted.
+
+
+## Denim v2 Phase 10 (units supplied import)
+- Done: js/pdv2-intake.js (batch doc w/ embedded rows, top-level qty feeds Phase 5), Supplied tab (owner-only), rules block project_denim_intake (needs Console republish), tests project-denim-intake (64) + emulator (155), CSS block pdv2-intake, cache v462.
+- Gotcha: Phase 6 roles: swap pdv2inCanImport() to pdv2rl* when js/pdv2-roles.js lands. Excel columns unknown: tolerant mapper + template.
+
+## Denim v2 Phase 7 (comments + chat)
+- Goal: per-line comment threads + one team chat room. Files: js/pdv2-chat.js (new), js/pdv2-ui.js (sheet onClose + icons), wiring in project-denim.js/pdv2-ledger.js/pdv2-costs.js, css/main.css tail, firestore.rules (new block before Shopify section), tests/project-denim-chat.test.js, rules-emulator-denim.js (THREAD/CHAT).
+- Decisions: `at` ms + pdrAtOk (no serverTimestamp in bootstrap); count badges from one threads read; chat listener only while sheet open; role stub pdv2chRole until Phase 6.
+- Gotcha: fake test DOM has no element.querySelector (badge em kept as b._pdv2chEm); overview/restock read-count tests need the fab to load counts too.
+- Owner: republish firestore.rules. Next: replace pdv2chRole by pdv2rl* after Phase 6 (partner role 'partner' already derived in rules).
+
+## HRM portal: Create new department (18 Dec 2026)
+- Post a job, Department dropdown: last item "+ Create new department" (owners only, same gate as canPost); inline add box from approved mock.
+- Shared list stored in settings/hrm_departments { names, updatedBy, updatedAt }: live rules settings write = isOwner, no shape check, so NO rules change.
+- Files: hrm-portal/src/logic/departments.ts, src/stores/departments.ts, registry 'Department List', gate `settings`, PostJob.vue, phase5.css; merged into recruitment/reports/announcements stores and Employees.vue.
+- Gotcha: portal build output /hrm/ is gitignored; no sw.js bump needed.
+
+## Project Denim v2 Phase 6 (branch denim-v2-phase6)
+- Goal: partner roles (babar/accounts/restock), partner-safe rules, server projection, customer-name capture.
+- Decisions: one role table (js/pdv2-roles.js) mirrored in rules; signedIn() excludes externals; projection docs hold no Groovy share; function dry unless DENIM_LEDGER_WRITE=1.
+- Files: js/pdv2-roles.js, js/pdv2-partner.js, netlify/lib/denim-ledger-core.js, netlify/functions/denim-ledger-*.js, firestore.rules, database.rules.json, auth.js, shared.js, project-denim.js + pdv2-* modules, tests/denim-ledger-core, project-denim-roles, rules-emulator-denim.
+- Gotchas: rules + RTDB rules need Console republish BEFORE logins; names only for orders after flag on; share derivable by subtraction.
+- Next: human checklist in docs/claude/project-denim.md (Phase 6).
+
+## Project Denim v2 Phase 9 (cleanup + verification, branch denim-v2-phase9)
+- Goal: remove leftovers, verify all roles/tabs/viewports, whole suite, docs.
+- Decisions: only tests/CSS/display fixes; no data or rules change. Duplicate range/format helpers left as is (not trivially safe).
+- Removed: _pdv2mnRangeLine (dead), .pdv2-later CSS, stale chat/role stub comments. Role stubs were already gone (only comment text remained).
+- Fixed (Denim-caused suite regressions, tests/CSS only): theboard + qa-access (signedIn()/bug FAB regex now include externals), marketing (decision-rule regex anchored to paid_pr_requests; Denim cost-proposal rule matched first), gatepass-nav + qc-dept-retire (three external logins are deliberate exceptions), signup-core (RESERVED_USERNAMES + babar, denim_accounts, denim_restock in netlify/lib/signup-core.js), ph-mod-classic (rules md5 allow-list + Denim 5-10), css literal #fff in .pdv2-ch-cb em -> var(--pdv2-on-acc) (shopify-takeover / needs-attention / explorer-compare-flow), css tag clash (main.css and pdv2-chat.js both pdv2p7).
+- Display fix: Babar/accounts no longer see Receive / Void / Remove / scan box (returnsWrite / registryWrite gates in project-denim.js); the rules always refused them.
+- Not Denim-caused: invariants 'theme stamped before stylesheet' (index.html comment mentioning css/main.css added by 5bc7174, HRM polish), theboard HRM pages (d025cae, HRM link).
+- Docs: docs/claude/project-denim.md has a BUILT REALITY section at the top of the v2 notes.
+- smoke-layout aborts on 'QC fragment does not contain View only' at the pre-Denim base too (ef18fad): QC M2 35ae423 gave Haris receive rights, fixture stale; not Denim.
+
+## Denim real logins (branch denim-v2-logins, 18 Dec 2026)
+- Goal: replace placeholders with the owner's real Babar Enterprise emails; none of the four sees Groovy's 60% share.
+- Decisions: baberb26@gmail.com (u babar) + takhlique@baberenterprises.biz (u takhlique) = role babar; accounts@baberenterprises.biz (u denim_accounts) = accounts; ahmed@baberenterprises.biz (u denim_restock) = restock (ASSUMED from the 3-login brief). accounts lost `groovyShare` => audience babar everywhere.
+- Gotcha: rules `phBy` binds by = <u>@groovy.op, impossible for externals; added `denimBy()` (externals bound to exact email, staff still phBy) in the Denim blocks.
+- Files: js/pdv2-roles.js, js/auth.js (USER_DEFS + doLogin accepts full email), firestore.rules, database.rules.json, netlify/lib/{signup-core.js,hrm-userdefs.mjs}, hrm-portal/src/auth/userDefs.ts (generated), tests (roles, chat, costs, ledger, intake, ph-mod-classic md5, emulator denim + rtdb), docs.
+- Owner: republish firestore.rules + database.rules.json; create the 4 Auth users in Console (lower-case emails). Pre-existing failures: invariants theme stamp, theboard HRM pages/countdown, qc-dept-retire arfat/raees nav (fails at origin/main too).
+
+## Payroll portal: open slip without save-first (Dec 2026)
+- Decision (Ammar): opening any due employee goes straight to the computed slip, chip "Not saved yet"; no "No payslip yet" dialog.
+- Files: hrm-portal/src/stores/payrollWriter.ts (previewDraft = saveDraft dry run, no write/log), stores/payroll.ts, components/PayslipDialog.vue (preview + Approve saves then approves), components/DraftBar.vue, views/Payroll.vue, logic/payroll.ts (attendanceWarning).
+- Gotcha: zero Present/Late/Absent = full basic by design when attendanceCountsFrom is blank/after period (treatment 'ignored'), or no k40UserId; slip shows an amber warning now.
+
+## HRM portal: instant Mark paid, Payslip History, attendance warning (19 Dec 2026)
+- Slow pay cause (verified in code): after the write, stores/payroll.ts `wrap` awaited `refresh` = getRaw slip + `emps.load(true)` (whole Employee Record collection fresh + Policy + User Account collection); writer awaited the Activity log write; markPaidTx did 4 fresh server reads one after another + sequential per-doc tx.get loops. No browser timing taken.
+- Fix: stores/payroll.ts `pay` flips the slip to Paid at once, runs W.markPaid in background (writer sees the pre-flip list), rolls back + returns `settled` error on refusal; `paidPreflight` (payrollWriter.ts) keeps cheap refusals from flashing Paid. Log not awaited (`logLater`), employees reload in background, reads parallel. Approve/Unapprove: not optimistic (stale-rev/attendance checks stay), but share the lighter refresh. Validation, write switch `live`, owner-only, paid-slip protections untouched.
+- Payslip History empty: `resolveEmpId` was limit 1 / claim-first, so a duplicate employee record or stale empId hid slips. New `ScopedStore.resolveEmpIds` (owner/manager: claim + every record with the login name; worker unchanged), stores/payslips.ts queries each and merges. Cause on prod data NOT verified (hypothesis).
+- attendanceWarning (logic/payroll.ts) silent for treatment 'ignored' (attendance deliberately off).
+- Tests: payroll.instantPay, payroll.attWarning (new); screens, draftbar, qa.readonly updated.
+
+## HRM portal: variable loan installment on the payslip (19 Dec 2026, Ammar: Sylvester)
+- Cause (verified in code): engine (payrollCore.ts pcoreComputeSlip, port of js/payroll-core.js:775-790) treats a loan with employee.loanMonthlyDeduction<=0 and balance>0 as VARIABLE and takes only what the owner TYPES (`loanDeduction` input). Portal had the engine + writer input path (payrollWriter saveDraft `input`, payrollDraft inputOfDraft) but NO box and nothing passed it, so variable loans always took 0. Sylvester's record NOT read (no prod access): that he is variable = hypothesis.
+- Legacy: typed box js/payslip-screen.js:833 (draft/preview, owners), blank = not entered (loanVariable flag kept), 0 = deliberate none, capped min(typed, loanBalance, pay-after-advance) payroll-core.js:790, mark paid allocates to loan records + employee balance js/hrm.js:3366-3385. Fixed installment = employee.loanMonthlyDeduction (set when loan issued) auto.
+- Files: logic/payroll.ts (loanIsVariable/loanTypedText/loanTypedInput), stores/payroll.ts + payrollWriter.ts (input pass-through for previewDraft/saveDraft/recalculate), components/PayslipDialog.vue (Deduct this month box, live in-memory preview, pay-form warning), components/DraftBar.vue (`input` prop). Test: tests/payroll.variableLoan.test.ts.
+- Not ported: policy "suggests X a month" hint (_pslipLegacyHint). No loan fields added.
+
+## Rules reconciliation: atr-rules (rules-compact + attendance_requests) + main + QC M3 (19 Dec 2026, branch ccr-04503767-u2ty4l)
+- Goal: one firestore.rules = live code (rules-compact + attendance_requests) + main's Denim 6/7 + M3; publish the STRIPPED text.
+- Decisions: rules-compact code is the base; main's trimmed comments kept; M3 block re-added (rqd()/rsd() in the match only); my type fixes dropped (Ammar's are type-safe); PR #141 (388764e) has NO firestore.rules change (11 files, none rules), so nothing taken.
+- Evidence: live release 10:24 pm 139,149 B / 2,965 lines == crude strip of rules-compact 5e3ddbe; owner's team says live also has attendance_requests (CLI deploy 19 Dec 07:54 UTC; unverified here).
+- Result: commented 221,480 B / 3,774 lines md5 ced5f0d30f2df51b3dee484aaaa91a5a; stripped publish text 153,509 B / 3,196 lines md5 d202a683208a043a147d25418c7c6fee.
+- Gotchas: three sessions edit rules (ask Ammar to merge rules-compact/atr-rules to main); unverified: Console compiled size (reported cap 256,000), whether Denim 6/7 rules were ever published; empReadOwn/psReadOwn still carry `!isFulfil()` (Umair locked out of own records).
+- Next: owner diffs the stripped v5 against the Console, publishes; rules before code as before.

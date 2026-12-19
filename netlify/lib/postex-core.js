@@ -7,7 +7,7 @@
  * Pulls parcels from the PostEx Merchant API get-all-order endpoint and
  * upserts a normalised, PII-free record per parcel into Firestore
  * `postex_orders/{trackingNumber}`, plus a run summary to
- * `postex_sync_meta/last_run`. NEVER stores customer name/phone/address.
+ * `postex_sync_meta/last_run`. postex_orders NEVER stores customer name/phone/address (still true, Dec 2026). The ONE deliberate exception to the "no customer name" policy is Project Denim (owner decision, plan-v2 s7): the NAME (never phone or address) of a Denim order is captured from the SHOPIFY order by shopify-order-sync into the server-only project_denim_names, then copied into project_denim_ledger by netlify/lib/denim-ledger-core.js. Nothing in this file changes.
  *
  * The PostEx API is slow (a 4-day window can take >6s to respond), so this is
  * meant to run inside a BACKGROUND function (15-min budget). Windows are split

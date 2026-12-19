@@ -28,7 +28,7 @@ export const useShiftsStore = defineStore('shifts', () => {
   const countFrom = computed(() => countFromNote(policy.value, att.rawPolicy))
   const isOwner = computed(() => att.isStaff && !session.isQa.value && S.POLICY_EDITORS.includes(att.actingAs as any))
   const writeOn = computed(() => featureOn('shiftSettingsWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
-  const noShift = computed(() => S.unassigned(att.people.filter(isActiveEmployee) as any))
+  const noShift = computed(() => S.unassigned(att.people.filter(isActiveEmployee) as any, policy.value))
   const overrides = computed(() => att.people.filter((p) => isActiveEmployee(p) && (p.shiftStart || p.shiftEnd)).map((p) => ({ id: p._id, name: p.name, department: p.department, start: p.shiftStart || '', end: p.shiftEnd || '' })))
   async function load(force = false) {
     status.value = 'loading'

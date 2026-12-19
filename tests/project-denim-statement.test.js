@@ -144,14 +144,14 @@ async function checks(src,rules){
     const before=J(E.log.reads);
     E.R("pdSetView('statement')");await E.wait();
     const T=E.text();
-    o['tab: Statement sits third (Parcels | Payments | Statement | Returns | Stock) ']=/\['parcels','Parcels'\],\['payments','Payments'\],\['statement','Statement'\]/.test(src)&&!/PD_STAGES/.test(src);
+    o['tab: Statement sits third (Parcels | Payments | Statement | Returns | Stock) ']=/statement:'Statement'/.test(src)&&/owner:\['overview','parcels','payments','statement'/.test(read('js/pdv2-roles.js'))&&!/PD_STAGES/.test(src);
     o['tab: opens on the latest month with data, with the tiles, per-article list, rows, settings card and the honest notes']=/December 2026/.test(T)&&E.dom.byClass(E.dom.main,'pd-tile-l').some(x=>x.textContent==='Babar receives')&&/Per article/.test(T)&&E.dom.byClass(E.dom.main,'pd-srow').length>=10&&/Statement settings/.test(T)&&/Method \(guess\)/.test(T)&&/not a binding contract/.test(T);
     o['tab: the discount shows "unavailable" (not 0) and says order discounts are not loaded']=/Discount\s*unavailable/.test(T)&&/order discounts are not loaded/.test(T)&&/What the flags mean/.test(T)&&/subsidy amount is not defined|the amount is not defined/.test(T);
     o['tab: the settings card labels every value provisional, with the default and the term sheet page']=PD_KEYS().every(k=>new RegExp('id="pd-st-'+k+'"').test(require('./ph-dom').toHtml(E.dom.main)))&&(T.match(/provisional/g)||[]).length>=8&&/Term sheet p2/.test(T)&&/NOT FINAL/.test(T)&&/18%/.test(T)&&/16%/.test(T);
     o['tab: the PostEx fees are shown as information and say they are NOT deducted']=/PostEx fees on these parcels \(information, NOT deducted/.test(T);
     o['tab: reconciliation, needs attention and excluded lines are printed']=/Reconciliation: all checks hold/.test(T)&&/Needs attention \(\d+\)/.test(T)&&/Excluded from the totals: 3 line/.test(T);
     o['tab: no write and no extra read of the courier / order data when it opens (only the one settings read)']=E.log.writes===0&&writes.length===0&&E.log.reads.shopify_line_items===(JSON.parse(before).shopify_line_items)&&E.log.reads.project_denim_settings===1;
-    o['tab: choosing another month repaints without a read (November has one row)']=(()=>{const n=E.log.reads.postex_orders;E.R('pdStSet("month","2026-11")');return true;})()&&await(async()=>{await E.wait();return E.dom.byClass(E.dom.main,'pd-srow').length===2;})();
+    o['tab: choosing another month repaints without a read (November has one row)']=(()=>{const n=E.log.reads.postex_orders;E.R('pdStSet("month","2026-11")');return true;})()&&await(async()=>{await E.wait();return E.dom.byClass(E.dom.main,'pd-srow').length===1;})();
     // settings save
     E.R('pdStSet("month","2026-12")');await E.wait();
     E.R('pdStFormSet("manufacturing","1400")');
@@ -255,10 +255,10 @@ module.exports=async function(){
     ['settings builder accepts 3 decimals',"if(n===null||n<b[0]||n>b[1]){","if(n===null&&false||n<b[0]||n>b[1]){",'settings builder: exactly the eight numbers + updatedAt + updatedBy; parses text amounts; refuses more than two decimals, text and out-of-range with named problems'],
     ['save writes before validating',"if(!b.ok){_pdSt.msg={kind:'err',text:'Not saved. '+b.problems.join(' ')};_pdPaint();return{ok:false,code:'invalid'};}","",'save: an invalid value is refused with a named problem and nothing is written'],
     ['save ignores being offline',"if(_pdOffline()){_pdSt.msg={kind:'err',text:'Not saved: no connection. Settings need one (nothing was written).'};_pdPaint();return{ok:false,code:'offline'};}","",'save: offline is refused out loud and nothing is written'],
-    ['save open to every account',"if(!pdCanSee()||_pdSt.busy)return{ok:false,code:'forbidden'};","if(_pdSt.busy)return{ok:false,code:'forbidden'};",'audience: a refused account reads no statement data and cannot save settings'],
+    ['save open to every account',"if(!pdv2rlCan('settingsWrite')||_pdSt.busy)return{ok:false,code:'forbidden'};","if(_pdSt.busy)return{ok:false,code:'forbidden'};",'audience: a refused account reads no statement data and cannot save settings'],
     ['a failed settings read hidden',"}catch(e){_pdSt.set={state:'error',raw:null,err:pdErrText(PD_STMT_COLLECTION,e)};}","}catch(e){_pdSt.set={state:'none',raw:null,err:''};}",'settings unreadable: a named alert, the built-in defaults are used, the statement still shows'],
     ['product title put in as markup',"h.appendChild(_pdEl('span','pd-srow-t',r.product+' · '+(r.size||'size ?')+' × '+r.qty));","{const x=document.createElement('span');x.className='pd-srow-t';x.innerHTML=r.product+' × '+r.qty;h.appendChild(x);}",'source: no dialogs and no innerHTML in the Stage 5 code'],
-    ['the Statement tab removed',"['payments','Payments'],['statement','Statement'],","['payments','Payments'],",'tab: Statement sits third (Parcels | Payments | Statement | Returns | Stock) '],
+    ['the Statement tab removed',"statement:'Statement',","",'tab: Statement sits third (Parcels | Payments | Statement | Returns | Stock) '],
     ['PostEx fee deducted',"const costs=_pdHalfUp(manuP+trimsP+rtoP+mktP+taxP+polyP,100);","const costs=_pdHalfUp(manuP+trimsP+rtoP+mktP+taxP+polyP+(o.fee||0),100);",'source: PostEx fees are not deducted (the line maths never reads a fee)']
   ];
   for(const [label,from,to,expect] of REV){

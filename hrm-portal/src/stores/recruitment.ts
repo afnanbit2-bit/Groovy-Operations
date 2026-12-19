@@ -12,7 +12,10 @@ import { featureOn } from '@/config/flags'
 import { todayKarachi } from '@/logic/leave'
 import * as R from '@/logic/recruitment'
 import type { Done } from './leave'
+import { usePending, optimistic } from './p6'
 import { isActiveEmployee } from '@/logic/active'
+import { mergeDepts } from '@/logic/departments'
+import { useDepartmentsStore } from './departments'
 
 const fail = (message: string): Done => ({ ok: false, message })
 export const WRITE_OFF = 'Saving here is switched off until the switch is turned on (VITE_RECRUITMENT_WRITE) and the recruitment rules are published. Nothing was changed.'
@@ -36,6 +39,7 @@ const asDoc = <T>(doctype: string, r: Row): T => {
 export const useRecruitmentStore = defineStore('recruitment', () => {
   const store = useStore()
   const session = useSession()
+  const deptStore = useDepartmentsStore()
   const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
   const openings = ref<R.OpeningDoc[]>([])
   const cands = ref<R.CandidateDoc[]>([])
@@ -49,7 +53,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
   const writeOn = computed(() => featureOn('recruitmentWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
   const today = computed(() => todayKarachi())
   const templateItems = computed<R.TemplateItem[]>(() => (template.value ? template.value.items : R.DEFAULT_TEMPLATE))
-  const departments = computed(() => [...new Set([...Object.keys(R.DEPT_SHIFT), ...people.value.map((p) => p.department).filter(Boolean)])].sort((a, b) => a.localeCompare(b)))
+  const departments = computed(() => mergeDepts(Object.keys(R.DEPT_SHIFT), people.value.map((p) => p.department), deptStore.extras))
   /** People of grade P3 and above: who can interview, review applications and be a manager to report to. */
   const seniors = computed(() => R.interviewerNames(people.value.map((p) => ({ name: p.name, grade: p.grade, status: p.status }))))
   const openingOf = (id: string) => openings.value.find((o) => o._id === id)
@@ -82,6 +86,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
       status.value = isDenied(e) ? 'denied' : 'error'
       return
     }
+    void deptStore.load()
     // The employee list only feeds pickers (departments, interviewers, who to start onboarding for); a refusal leaves the pickers plain.
     try {
       const emps = await s.list<Row>('Employee Staff')
@@ -101,6 +106,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     return null
   }
   const refused = (e: unknown, nothing = 'Not saved') => fail(isDenied(e) ? `${nothing}: the recruitment rules are not published yet, or this login is not allowed.` : `${nothing}: ${(e as Error).message || 'try again'}`)
+  const pendingIds = usePending()
   const put = <T extends { _id?: string }>(arr: T[], doc: T) => {
     const i = arr.findIndex((x) => x._id === doc._id)
     return i >= 0 ? arr.map((x, j) => (j === i ? doc : x)) : [doc, ...arr]
@@ -148,17 +154,25 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
   async function moveOpening(id: string, to: R.OpeningStatus): Promise<Done> {
     const g = gate(true, 'change an opening')
     if (g) return g
-    const prev = await fresh<R.OpeningDoc>('Job Opening', id)
+    const prev = openings.value.find((o) => o._id === id)
     if (!prev) return fail('That opening could not be found. Refresh the page.')
     const m = R.moveOpening(prev, to, ctx())
     if (!m.ok) return fail(m.message)
-    try {
-      await store.value.setStaff('Job Opening', id, stripId(m.data))
-      openings.value = put(openings.value, { ...m.data, _id: id })
-      return { ok: true, message: `Opening is now ${to.toLowerCase()}.` }
-    } catch (e) {
-      return refused(e)
-    }
+    const snap = prev
+    return optimistic({
+      pending: pendingIds, key: id, ok: `Opening is now ${to.toLowerCase()}.`, failWhat: 'Not saved',
+      apply: () => (openings.value = put(openings.value, { ...m.data, _id: id })),
+      rollback: () => (openings.value = put(openings.value, snap)),
+      // the document is re-read INSIDE the background write (the whole document is rewritten: a note or edit someone else made meanwhile must survive); the screen has already moved
+      write: async () => {
+        const cur = await fresh<R.OpeningDoc>('Job Opening', id)
+        if (!cur) throw new Error('That opening could not be found. Refresh the page.')
+        const f = R.moveOpening(cur, to, ctx())
+        if (!f.ok) throw new Error(f.message)
+        await store.value.setStaff('Job Opening', id, stripId(f.data))
+        openings.value = put(openings.value, { ...f.data, _id: id })
+      },
+    })
   }
 
   // ---- candidates (owners and managers)
@@ -181,17 +195,25 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
   async function moveStage(id: string, to: string): Promise<Done> {
     const g = gate(false, '')
     if (g) return g
-    const prev = await fresh<R.CandidateDoc>('Job Applicant', id)
+    const prev = cands.value.find((c) => c._id === id)
     if (!prev) return fail('That candidate could not be found. Refresh the page.')
     const m = R.moveStage(prev, to, ctx())
     if (!m.ok) return fail(m.message)
-    try {
-      await store.value.setStaff('Job Applicant', id, stripId(m.data))
-      cands.value = put(cands.value, { ...m.data, _id: id })
-      return { ok: true, message: `${prev.fullName} moved to ${to}.` }
-    } catch (e) {
-      return refused(e)
-    }
+    const snap = prev
+    return optimistic({
+      pending: pendingIds, key: id, ok: `${prev.fullName} moved to ${to}.`, failWhat: 'Not saved',
+      apply: () => (cands.value = put(cands.value, { ...m.data, _id: id })),
+      rollback: () => (cands.value = put(cands.value, snap)),
+      // re-read INSIDE the background write: a note someone else added meanwhile must survive the whole-document write
+      write: async () => {
+        const cur = await fresh<R.CandidateDoc>('Job Applicant', id)
+        if (!cur) throw new Error('That candidate could not be found. Refresh the page.')
+        const f = R.moveStage(cur, to, ctx())
+        if (!f.ok) throw new Error(f.message)
+        await store.value.setStaff('Job Applicant', id, stripId(f.data))
+        cands.value = put(cands.value, { ...f.data, _id: id })
+      },
+    })
   }
   async function addNote(id: string, text: string): Promise<Done> {
     const g = gate(false, '')
@@ -312,6 +334,6 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
 
   return {
     status, openings, cands, ivs, lists, template, people, isStaff, isOwner, writeOn, today, templateItems, departments, seniors, peopleWithoutList,
-    openingOf, candOf, load, saveOpening, moveOpening, addCandidate, moveStage, addNote, schedule, submitFeedback, startOnboarding, toggle, saveTemplate, addStep, removeStep,
+    pendingIds, openingOf, candOf, load, saveOpening, moveOpening, addCandidate, moveStage, addNote, schedule, submitFeedback, startOnboarding, toggle, saveTemplate, addStep, removeStep,
   }
 })

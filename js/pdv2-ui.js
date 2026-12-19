@@ -22,7 +22,10 @@ const _pdv2Icons={
   payments:'M4 7h15a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z M4 7l11-3v3 M16 13.5h2',
   statement:'M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6',
   returns:'M9 14L4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3',
+  ledger:'M4 5h16v14H4z M4 10h16 M9 10v9',
+  costs:'M12 3v18 M16 7.5c-.8-1-2.2-1.5-4-1.5-2.4 0-3.8 1-3.8 2.6s1.5 2.3 3.8 2.9 3.8 1.2 3.8 2.9-1.5 2.6-3.9 2.6c-2 0-3.3-.5-4.2-1.5',
   stock:'M12 3l9 5-9 5-9-5 9-5z M3 13l9 5 9-5',
+  restock:'M3 17l6-6 4 4 8-8 M15 7h6v6',
   search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4',
   chevron:'M15 5l-7 7 7 7',
   info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 11v5.5 M12 7.6h.01',
@@ -34,7 +37,14 @@ const _pdv2Icons={
   norecord:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8 12h8',
   alert:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7.5v5 M12 16.2h.01',
   partial:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 3a9 9 0 0 1 0 18z',
-  circle:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z'
+  circle:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  calendar:'M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4',
+  download:'M12 4v11 M7 11l5 5 5-5 M5 20h14',
+  check:'M5 12.5l4.5 4.5L19 7',
+  chat:'M4 5h16v11H9l-5 4z',
+  comment:'M21 12a8 8 0 01-11.5 7.2L4 20l1-4.6A8 8 0 1121 12z',
+  send:'M12 19V5 M6 11l6-6 6 6',
+  print:'M7 9V4h10v5 M7 17H4v-7h16v7h-3 M7 14h10v6H7z'
 };
 function pdv2Icon(name,cls){
   const NS='http://www.w3.org/2000/svg';
@@ -49,6 +59,7 @@ function pdv2Nav(o){
   const nav=_pdv2El('div','pdv2-nav');
   const seg=_pdv2El('div','pdv2-seg');
   seg.setAttribute('role','group');seg.setAttribute('aria-label',o.label||'View');
+  let act=null;
   (o.items||[]).forEach(t=>{
     const on=t[0]===o.active;
     const b=_pdv2El('button','pdv2-seg-b'+(on?' on':''));
@@ -57,12 +68,15 @@ function pdv2Nav(o){
     b.setAttribute('type','button');b.setAttribute('aria-pressed',on?'true':'false');
     b.addEventListener('click',()=>{if(typeof o.onPick==='function')o.onPick(t[0]);});
     seg.appendChild(b);
+    if(on)act=b;
   });
   nav.appendChild(seg);
+  // a re-render rebuilds the nav: bring the active tab back into view when the row scrolls (phone, many tabs)
+  if(act)Promise.resolve().then(()=>{try{if(seg.scrollWidth>seg.clientWidth+1&&typeof act.offsetLeft==='number')seg.scrollLeft=Math.max(0,act.offsetLeft-(seg.clientWidth-act.offsetWidth)/2);}catch(e){}});
   return nav;
 }
 let _pdv2Sh=null; // the one open sheet: {scrim, el, prev, key, ptr}
-function pdv2SheetOpen(title,bodyNode,wide){
+function pdv2SheetOpen(title,bodyNode,wide,onClose){
   pdv2SheetClose();
   const prev=document.activeElement;
   const scrim=_pdv2El('div','pdv2-scrim');
@@ -76,7 +90,7 @@ function pdv2SheetOpen(title,bodyNode,wide){
   const body=_pdv2El('div','pdv2-shb');if(bodyNode)body.appendChild(bodyNode);
   el.appendChild(grab);el.appendChild(head);el.appendChild(body);
   scrim.addEventListener('click',pdv2SheetClose);
-  const st={scrim,el,prev,key:null,ptr:null};
+  const st={scrim,el,prev,key:null,ptr:null,onClose:typeof onClose==='function'?onClose:null};
   st.key=ev=>{
     if(ev.key==='Escape'){ev.preventDefault();pdv2SheetClose();return;}
     if(ev.key!=='Tab')return;
@@ -110,6 +124,7 @@ function pdv2SheetClose(){
   const st=_pdv2Sh;if(!st)return false;
   _pdv2Sh=null;
   document.removeEventListener('keydown',st.key);
+  if(st.onClose){try{st.onClose();}catch(e){}}
   if(st.scrim.parentNode)st.scrim.parentNode.removeChild(st.scrim);
   if(st.el.parentNode)st.el.parentNode.removeChild(st.el);
   if(st.prev&&typeof st.prev.focus==='function'&&document.body.contains(st.prev))st.prev.focus();

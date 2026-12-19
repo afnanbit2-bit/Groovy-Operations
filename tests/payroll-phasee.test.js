@@ -152,6 +152,7 @@ function mkW(o){
   loadSrc(o.noHook?fs.readFileSync(HRM_SRC,'utf8'):HOOKED.src,'hrm.js');
   load(CORE);
   load(IND);
+  loadSrc(o.pieceOff?'':'PIND_PIECE_ENGINE_ON=true;','piece-engine-switch');   // js/payroll-individual.js ships the piece rate engine OFF; these tests exercise it ON (o.pieceOff keeps it off)
   load(SCR);
   load(POLSRC);
   load(PBCORE);

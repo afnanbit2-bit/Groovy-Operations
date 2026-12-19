@@ -638,7 +638,8 @@ module.exports=async function(){
   s.ok('a decided request cannot be decided again',/already/.test(dec(Object.assign({},pending,{status:'approved'}),'rejected','x').error||''));
   {
     const keys=a.run('Object.keys('+J(ap.data)+')');
-    const rules=read('firestore.rules');
+    const rulesAll=read('firestore.rules');
+    const rules=rulesAll.slice(rulesAll.indexOf('match /paid_pr_requests/'));
     const m=/request\.resource\.data\.status in \['approved','rejected'\][\s\S]*?hasOnly\(\[([^\]]*)\]\)/.exec(rules);
     const allowed=m?(m[1].match(/'([a-z_]+)'/g)||[]).map(x=>x.replace(/'/g,'')):[];
     s.ok('the decision rule was found',allowed.length>0,J(allowed));

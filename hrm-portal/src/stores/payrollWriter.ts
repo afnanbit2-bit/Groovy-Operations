@@ -57,6 +57,25 @@ function begin(env: PayEnv): Refused | null {
   setPageLists(l.slips, l.emps, env.canProcess, l.policies)
   return null
 }
+function beginDry(env: PayEnv): Refused | null {
+  if (!env.canManage) return refusal('forbidden', 'Owners and Mustafa only.')
+  const l = env.lists()
+  setLoadedPolicies(l.policies)
+  setPageLists(l.slips, l.emps, true, l.policies)
+  return null
+}
+/** A transaction stand-in for a preview: reads the live documents (stored names, `id` not `_id`, like the real one) and drops every write. */
+function dryTx(store: ScopedStore) {
+  return async <T>(body: (tx: DocTx) => Promise<T>): Promise<T> => body({
+    get: async (doctype, id) => {
+      const r = await store.getRaw<Row>(doctype, id)
+      if (!r) return null
+      const { _id, ...rest } = r
+      return { id: _id, ...rest } as never
+    },
+    set: () => {}, update: () => {}, newId: () => '',
+  })
+}
 function fail(e: unknown): Refused {
   if (e && (e as { code?: string }).code && !(e as { pind?: boolean }).pind) {
     const x = e as { code: string; message: string; short?: string }
@@ -153,8 +172,11 @@ async function markPaidTx(env: PayEnv, slipId: string, opts: { paidOn?: string; 
   const empId = mem.employeeId, period = _payDocPeriod(mem)
   if (!period || !empId) throw markErr('invalid', 'This payslip has no employee or pay period.')
   const store = env.store
-  // 1. paid for overlapping days? read from the server now
-  const paid = await fetchPaid(env, empId).catch((e) => { throw markErr('unread-records', (e as Error).message) })
+  // 1. paid for overlapping days? read from the server now. The four server reads are independent, so they go out together (they were four round trips one after the other).
+  const wantPur = !!(mem.deductionDetail && Array.isArray(mem.deductionDetail.order))
+  const reads = await Promise.allSettled([fetchPaid(env, empId), fetchLoans(store, empId), fetchAdvances(store, empId), wantPur ? fetchPurchases(store, empId) : Promise.resolve(null)])
+  if (reads[0].status === 'rejected') throw markErr('unread-records', (reads[0].reason as Error).message)
+  const paid = reads[0].value
   const hit = _payPaidOverlaps(empId, period, paid.filter((x) => x._id !== slipId))
   if (hit.length) { const ls = hit.map((h: Row) => _payDocPeriod(h).label).join(', '); throw markErr('overlap', `${mem.employeeName || 'This employee'} already has a paid payslip for ${ls}, which overlaps ${period.label}.`, `already paid for ${ls}, which overlaps this period`) }
   const ovIds = new Set<string>(_payOverlapSlipIds(empId, period))
@@ -164,19 +186,15 @@ async function markPaidTx(env: PayEnv, slipId: string, opts: { paidOn?: string; 
   })
   ovIds.delete(slipId)
   const carryIds: string[] = pindCarryCandidateIds(empId, period, slipId, paid)
-  let loansRead: Row[], advRead: Row[]
-  try {
-    ;[loansRead, advRead] = await Promise.all([fetchLoans(store, empId), fetchAdvances(store, empId)])
-  } catch (e) {
-    throw markErr('unread-records', `Could not read this employee's loans and advance requests (${(e as Error)?.message || 'read failed'}) — nothing was changed.`)
+  if (reads[1].status === 'rejected' || reads[2].status === 'rejected') {
+    const why = (reads[1].status === 'rejected' ? reads[1].reason : (reads[2] as PromiseRejectedResult).reason) as Error
+    throw markErr('unread-records', `Could not read this employee's loans and advance requests (${why?.message || 'read failed'}) — nothing was changed.`)
   }
+  const loansRead: Row[] = reads[1].value, advRead: Row[] = reads[2].value
   let purPend: { pending: number } | null = null
-  if (mem.deductionDetail && Array.isArray(mem.deductionDetail.order)) {
-    try {
-      purPend = purPending(await fetchPurchases(store, empId), empId, period.periodEnd)
-    } catch (e) {
-      throw markErr('unread-records', (e as Error)?.message || "Could not read this employee's purchases — nothing was changed.")
-    }
+  if (wantPur) {
+    if (reads[3].status === 'rejected') throw markErr('unread-records', (reads[3].reason as Error)?.message || "Could not read this employee's purchases — nothing was changed.")
+    purPend = purPending(reads[3].value as Row[], empId, period.periodEnd)
   }
   const loanIds = loansRead.filter((l) => l.status !== 'removed' && l.status !== 'completed' && _payLeft(l, 'totalAmount') > 0).map((l) => l._id)
   const advIds = advRead.filter((a) => (a.status === 'approved' || a.status === 'paid') && _payLeft(a, 'amount') > 0).map((a) => a._id)
@@ -191,15 +209,9 @@ async function markPaidTx(env: PayEnv, slipId: string, opts: { paidOn?: string; 
     if (live.status !== 'approved') throw markErr('not-approved', 'This payslip is not approved (any more). Reload the page.')
     if (live.employeeId !== empId) throw markErr('invalid', 'This payslip belongs to another employee now. Reload the page.')
     if (opts.skipVariable && live.loanVariable) throw markErr('variable', 'loan installment not entered')
-    const eRaw = await tx.get('Employee Record', empId)
-    const ovSnaps: Array<ReturnType<typeof snapOf>> = []
-    for (const id of ovIds) ovSnaps.push(snapOf(id, (await tx.get('Payslip Record', id)) as Row | null))
-    const carrySnaps: Array<ReturnType<typeof snapOf>> = []
-    for (const id of carryIds) carrySnaps.push(snapOf(id, (await tx.get('Payslip Record', id)) as Row | null))
-    const lSnaps: Array<ReturnType<typeof snapOf>> = []
-    for (const id of loanIds) lSnaps.push(snapOf(id, (await tx.get('Loan', id)) as Row | null))
-    const aSnaps: Array<ReturnType<typeof snapOf>> = []
-    for (const id of advIds) aSnaps.push(snapOf(id, (await tx.get('Advance Request', id)) as Row | null))
+    // every read at once (they were four sequential loops of one round trip per document)
+    const snapsOf = (doctype: string, ids: Iterable<string>) => Promise.all([...ids].map(async (id) => snapOf(id, (await tx.get(doctype, id)) as Row | null)))
+    const [eRaw, ovSnaps, carrySnaps, lSnaps, aSnaps] = await Promise.all([tx.get('Employee Record', empId), snapsOf('Payslip Record', ovIds), snapsOf('Payslip Record', carryIds), snapsOf('Loan', loanIds), snapsOf('Advance Request', advIds)])
     const extRuns = exts.length || PAY_TX_GUARD_FIELDS.some((k) => Array.isArray(live[k]) && live[k].length) ? await txExtRead(tx, live, exts) : []
     const eSnap = eRaw as Row | null
     // decide
@@ -283,20 +295,30 @@ async function markPaidTx(env: PayEnv, slipId: string, opts: { paidOn?: string; 
 
 export type PayOutcome = { ok: true; code: 'ok'; message: string; id: string; slip: Row; result: PaidResult; notes: string[] } | Refused
 /** js/payroll-individual.js _pindPayCore + pindMarkPaid. */
+/** The cheap local checks of mark paid (switch, role, slip known and approved-or-not, paid-on and handed-over-by wording). No read, no write: the store runs it BEFORE the optimistic flip so a plain refusal never flashes "Paid". */
+export function paidPreflight(env: PayEnv, slipId: string, opts: { paidOn?: string; handedOverBy?: string } = {}): Refused | { ok: true; paidOn: string | null; handedOverBy: string | null } {
+  const b = begin(env)
+  if (b) return b
+  const mem = env.lists().slips.find((s) => s._id === slipId)
+  if (!mem) return refusal('missing', 'Payslip not found. Reload the page.')
+  if (mem.status === 'paid') return refusal('already-paid', 'Already paid.')
+  const v = pcoreValidatePaid({ paidOn: opts.paidOn, handedOverBy: opts.handedOverBy }, mem, _payTodayPkt())
+  if (!v.ok) return refusal(v.code, v.message)
+  return { ok: true, paidOn: v.paidOn, handedOverBy: v.handedOverBy }
+}
+/** The activity row is best effort and never changes the result, so it is NOT awaited: the caller gets its answer as soon as the write has landed. */
+function logLater(env: PayEnv, action: string, detail: string) {
+  if (env.log) void Promise.resolve(env.log(action, detail)).catch(() => {})
+}
 export async function markPaid(env: PayEnv, slipId: string, opts: { paidOn?: string; handedOverBy?: string; skipVariable?: boolean } = {}): Promise<PayOutcome> {
   try {
-    const b = begin(env)
-    if (b) return b
-    const mem = env.lists().slips.find((s) => s._id === slipId)
-    if (!mem) return refusal('missing', 'Payslip not found. Reload the page.')
-    if (mem.status === 'paid') return refusal('already-paid', 'Already paid.')
-    const v = pcoreValidatePaid({ paidOn: opts.paidOn, handedOverBy: opts.handedOverBy }, mem, _payTodayPkt())
-    if (!v.ok) return refusal(v.code, v.message)
+    const v = paidPreflight(env, slipId, opts)
+    if (!v.ok) return v
     if (busy.has(slipId)) return refusal('busy', 'This payslip is being paid right now.')
     busy.add(slipId)
     try {
-      const r = await markPaidTx(env, slipId, { paidOn: v.paidOn, handedOverBy: v.handedOverBy, skipVariable: !!opts.skipVariable })
-      if (env.log) await env.log('Payslip paid', `${r.slip.employeeName || slipId} · ${fmtPKR(r.slip.netPayable)}`).catch(() => {})
+      const r = await markPaidTx(env, slipId, { paidOn: v.paidOn ?? undefined, handedOverBy: v.handedOverBy ?? undefined, skipVariable: !!opts.skipVariable })
+      logLater(env, 'Payslip paid', `${r.slip.employeeName || slipId} · ${fmtPKR(r.slip.netPayable)}`)
       return { ok: true, code: 'ok', message: 'Paid.', id: slipId, slip: r.slip, result: r, notes: payResultNotes(r) }
     } catch (e) {
       return fail(e)
@@ -397,7 +419,7 @@ export async function approveSlip(env: PayEnv, slipId: string, opts: { expectedR
       tx.update('Payslip Record', slipId, p)
       return p
     })
-    if (env.log) await env.log('Payslip approved', `${mem.employeeName || slipId} · ${period.label}`).catch(() => {})
+    logLater(env, 'Payslip approved', `${mem.employeeName || slipId} · ${period.label}`)
     return { ok: true, code: 'ok', message: 'Approved.', id: slipId, rev: patch.rev, status: 'approved' }
   } catch (e) {
     return fail(e)
@@ -425,7 +447,7 @@ export async function unapproveSlip(env: PayEnv, slipId: string, opts: { expecte
       return p
     })
     const mem = env.lists().slips.find((s) => s._id === slipId)
-    if (env.log) await env.log('Payslip unapproved', `${(mem && mem.employeeName) || slipId} · ${(mem && (_payDocPeriod(mem) || {}).label) || ''}`).catch(() => {})
+    logLater(env, 'Payslip unapproved', `${(mem && mem.employeeName) || slipId} · ${(mem && (_payDocPeriod(mem) || {}).label) || ''}`)
     return { ok: true, code: 'ok', message: 'Back to a draft.', id: slipId, rev: patch.rev, status: 'draft' }
   } catch (e) {
     return fail(e)
@@ -510,15 +532,15 @@ export async function draftStatus(env: PayEnv, slipId: string): Promise<DraftSta
 }
 
 export type SaveOutcome = { ok: true; code: 'ok'; message: string; id: string; rev: number; status: 'draft'; created: boolean; recalculated: boolean; slip: Row } | Refused
-export interface SaveOpts { expectedRev?: number | null; cycle?: string | null; /** a recalculation: the draft must already exist */ recalc?: boolean }
+export interface SaveOpts { expectedRev?: number | null; cycle?: string | null; /** a recalculation: the draft must already exist */ recalc?: boolean; /** compute only (previewDraft): reads, never writes or logs, needs no write switch and no owner */ dry?: boolean }
 type SaveInput = Record<string, unknown>
 
 /** js/payroll-individual.js _pindSave without `approve`. Creates the draft of the period, or overwrites the existing NON-approved, non-paid draft of the same period (never an approved or paid slip). */
 export async function saveDraft(env: PayEnv, empId: string, periodStart: string, input: SaveInput = {}, opts: SaveOpts = {}): Promise<SaveOutcome> {
   try {
-    const b = begin(env)
+    const b = opts.dry ? beginDry(env) : begin(env)
     if (b) return b
-    if (!env.canProcess) return refusal('forbidden', OWNERS_ONLY_TEXT)
+    if (!opts.dry && !env.canProcess) return refusal('forbidden', OWNERS_ONLY_TEXT)
     const lists = env.lists()
     const emp0 = lists.emps.find((e) => e && e._id === empId)
     if (!emp0) return refusal('missing', 'This employee was not found. Reload the page.')
@@ -565,7 +587,8 @@ export async function saveDraft(env: PayEnv, empId: string, periodStart: string,
     const loanIds = rd.loanRecs.map((l) => l._id as string)
     const user = { u: env.u, name: env.name }
 
-    const out = await env.store.transactStaff(async (tx) => {
+    const run = opts.dry ? dryTx(env.store) : (body: (tx: DocTx) => Promise<{ doc: Row; created: boolean }>) => env.store.transactStaff(body)
+    const out = await run(async (tx) => {
       const tRaw = (await tx.get('Payslip Record', targetId)) as Row | null
       const eRaw = (await tx.get('Employee Record', empId)) as Row | null
       const ovSnaps: Array<ReturnType<typeof snapOf>> = []
@@ -618,12 +641,15 @@ export async function saveDraft(env: PayEnv, empId: string, periodStart: string,
       tx.set('Payslip Record', targetId, clean(d))
       return { doc: d, created: !live }
     })
-    if (env.log) await env.log(out.created ? 'Payslip draft saved' : 'Payslip draft recalculated', `${emp0.name || empId} · ${period.label} · ${fmtPKR(out.doc.netPayable)}`).catch(() => {})
+    if (!opts.dry) logLater(env, out.created ? 'Payslip draft saved' : 'Payslip draft recalculated', `${emp0.name || empId} · ${period.label} · ${fmtPKR(out.doc.netPayable)}`)
     return { ok: true, code: 'ok', message: out.created ? 'Saved as a draft.' : 'Recalculated.', id: targetId, rev: out.doc.rev, status: 'draft', created: out.created, recalculated: !out.created, slip: { ...out.doc, _id: targetId } }
   } catch (e) {
     return fail(e)
   }
 }
+
+/** The slip the next Save draft would store for this person and period, computed in memory: the same checks and figures as saveDraft, but nothing is written, logged or locked. Any payroll viewer may ask. */
+export const previewDraft = (env: PayEnv, empId: string, periodStart: string, input: SaveInput = {}): Promise<SaveOutcome> => saveDraft(env, empId, periodStart, input, { dry: true })
 
 /** Recalculate a stored draft with the inputs as they are now (attendance, policy, balances, loans, purchases). Overwrites only a non-approved, non-paid draft; records `recalculatedAt`. */
 export async function recalculateDraft(env: PayEnv, slipId: string, input: SaveInput = {}, opts: { expectedRev?: number | null } = {}): Promise<SaveOutcome> {

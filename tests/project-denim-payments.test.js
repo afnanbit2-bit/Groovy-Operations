@@ -61,7 +61,7 @@ async function checks(src){
   const o={};src=src||SRC;
   {const E=await env({src});
     const d=E.R('_pdPar.data');
-    o['the Payments tab is second, and the dead PD_STAGES strip is gone']=/\['parcels','Parcels'\],\['payments','Payments'\]/.test(src)&&!/PD_STAGES/.test(src);
+    o['the Payments tab is second, and the dead PD_STAGES strip is gone']=/payments:'Payments'/.test(src)&&/owner:\['overview','parcels','payments'/.test(read('js/pdv2-roles.js'))&&!/PD_STAGES/.test(src);
     o['board still loads with the new fields']=E.R('_pdPar.state')==='ok'&&!!d&&d.parcels.length===33;
     // facts
     const y=n=>PAR(E,n).pay;
@@ -116,7 +116,7 @@ async function checks(src){
     const before=J(E.log.reads);
     E.R("pdSetView('payments')");await E.wait();
     o['payments tab: opens with no extra read and no write']=J(E.log.reads)===before&&E.log.writes===0&&E.R('_pdView')==='payments';
-    o['payments tab: tiles per state with counts, expected net and the overdue note']=!!E.tile('Not remitted')&&/overdue/.test(E.tile('Not remitted').textContent)&&!!E.tile('Remitted')&&/expected net/.test(E.tile('Remitted').textContent)&&!!E.tile('Returned')&&/return charges Rs 115/.test(E.tile('Returned').textContent);
+    o['payments tab: KPI strip (cash received, pending, overdue) and one chip per state with its count']=(()=>{const k=E.dom.byClass(E.dom.main,'pdv2-mn-kpi').map(n=>n.textContent).join('|'),ch=E.dom.byClass(E.dom.main,'pd-fchip').map(n=>n.textContent);return /Cash received/.test(k)&&/expected net/.test(k)&&/Pending/.test(k)&&/Overdue/.test(k)&&ch.some(t=>/^Not remitted\d+$/.test(t))&&ch.some(t=>/^Remitted\d+$/.test(t))&&ch.some(t=>/^Returned\d+$/.test(t));})();
     o['payments tab: the arithmetic line (parcels = sum of states) and the honest note are printed']=/Parcels: 33 = /.test(E.text())&&/not been held against a real CPR PDF/.test(E.text())&&/Babar's share is not worked out here/.test(E.text());
     const groups=E.dom.byClass(E.dom.main,'pd-cprg');
     o['payments tab: by CPR lists one card per number (8)']=groups.length===8;
@@ -129,7 +129,7 @@ async function checks(src){
     // stage 2 board gets the payment chip and detail
     E.R("pdPaySet('status','');pdSetView('parcels')");await E.wait();
     const row=E.rows().filter(r=>/#6001/.test(r.textContent))[0];
-    o['parcel board: a delivered row carries the payment chip; the detail has CPR, expected net and the settle line']=!!row&&/Remitted/.test(row.textContent)&&(()=>{E.R('pdToggleParcel('+J(PAR(E,'6001').orderId)+')');const t=E.text();return /CPR \(receipt 1\)/.test(t)&&/Expected net \(whole parcel\)/.test(t)&&/4,779/.test(t)&&/PostEx settled/.test(t);})();
+    o['parcel board: a delivered row carries the payment chip; the detail has CPR, expected net and the settle line']=!!row&&/Remitted/.test(row.textContent)&&(()=>{E.R('pdv2pcDetailOpen(_pdPar.data.parcels.filter(p=>p.orderId==='+J(PAR(E,'6001').orderId)+')[0])');const t=E.dom.byClass(E.dom.body,'pdv2-sheet')[0].textContent;return /CPR \(receipt 1\)/.test(t)&&/Expected net \(whole parcel\)/.test(t)&&/4,779/.test(t)&&/PostEx settled/.test(t);})();
     o['parcel board: a dispatched row has no payment chip']=!E.rows().some(r=>/#6009/.test(r.textContent)&&/Remitted|Not remitted/.test(r.textContent));
     o['nothing in the payments views wrote anything']=E.log.writes===0;
   }
@@ -141,7 +141,7 @@ async function checks(src){
     o['failed read: the Payments tab shows the alert and no tiles, no list, no zero']=/could not be read/.test(E.text())&&E.dom.byClass(E.dom.main,'pd-paytiles').length===0&&E.dom.byClass(E.dom.main,'pd-paylist').length===0&&!/Not remitted/.test(E.text());}
   // audience
   {const E=P._mkEnv({store:fixture(),src,session:{u:'arfat',name:'Arfat',role:'manager'}});E.a.ctx.pdRenderPage('project-denim');await E.wait();
-    o['audience: Arfat (manager) sees the restricted note and nothing is read']=/restricted to Afnan, Ammar and Mustafa/.test(E.text())&&!E.log.reads.postex_orders&&E.dom.byClass(E.dom.main,'pd-payments').length===0;}
+    o['audience: Arfat (manager) sees the restricted note and nothing is read']=/restricted to the people it was shared with/.test(E.text())&&!E.log.reads.postex_orders&&E.dom.byClass(E.dom.main,'pd-payments').length===0;}
   // parity with ma-core (the page never loads ma-core)
   {const E=P._mkEnv({store:fixture(),src});
     let seed=12345;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;};
@@ -198,7 +198,7 @@ module.exports=async function(){
     ['Stage 2 row loses the payment chip',"if(p.pay&&(p.bucket==='delivered'||p.bucket==='returned'))s.appendChild(_pdPayChip(p));","",'parcel board: a delivered row carries the payment chip; the detail has CPR, expected net and the settle line'],
     ['parcels with no courier record get a pay object',"pxRef:'',pay:null};","pxRef:'',pay:pdPayFromPx({})};",'facts: no courier record = no pay object'],
     ['a parcel with no amount is added as 0 in the stats',"else b.noNet++;","else{b.noNet+=0;}",'stats: a parcel with no amount is counted as such, never added as 0'],
-    ['the Payments tab removed from the tab list',"['payments','Payments'],","",'the Payments tab is second, and the dead PD_STAGES strip is gone']
+    ['the Payments tab removed from the tab list',"payments:'Payments',","",'the Payments tab is second, and the dead PD_STAGES strip is gone']
   ];
   for(const [label,from,to,expect] of REV){
     if(SRC.indexOf(from)<0){s.ok('revert target exists: '+label,false);continue;}

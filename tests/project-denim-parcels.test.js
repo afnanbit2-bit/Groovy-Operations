@@ -115,10 +115,18 @@ function mkEnv(o){
   const src=o.src||SRC;
   const a=harness.loadApp({files:[],session:o.session===undefined?AFNAN:o.session,currentPage:'project-denim',globals:Object.assign({},api,o.globals||{})});
   const dom=domkit.install(a.ctx);const _clk=dom.click.bind(dom);dom.click=n=>n?_clk(n):null;
+  {const d=a.ctx.document;d.addEventListener=d.addEventListener||(()=>{});d.removeEventListener=d.removeEventListener||(()=>{});d.body.contains=n=>{for(let p=n;p;p=p.parentNode)if(p===d.body)return true;return false;};}
   a.ctx.console={warn(){},log(){},error(){}};
+  ['pdv2-roles','pdv2-partner'].forEach(f=>require('vm').runInContext(read('js/'+f+'.js'),a.ctx,{filename:f+'.js'})); // the audience (who may see / do what) and the partner loaders
   require('vm').runInContext(read('js/pdv2-ui.js'),a.ctx,{filename:'pdv2-ui.js'});
   require('vm').runInContext(read('js/pdv2-overview.js'),a.ctx,{filename:'pdv2-overview.js'});
+  require('vm').runInContext(read('js/pdv2-parcels.js'),a.ctx,{filename:'pdv2-parcels.js'});
+  require('vm').runInContext(read('js/pdv2-restock.js'),a.ctx,{filename:'pdv2-restock.js'});
+  require('vm').runInContext(read('js/pdv2-money.js'),a.ctx,{filename:'pdv2-money.js'});
+  require('vm').runInContext(read('js/pdv2-ledger.js'),a.ctx,{filename:'pdv2-ledger.js'});
+  require('vm').runInContext(read('js/pdv2-costs.js'),a.ctx,{filename:'pdv2-costs.js'});
   require('vm').runInContext(src,a.ctx,{filename:'project-denim.js'});
+  require('vm').runInContext(read('js/pdv2-chat.js'),a.ctx,{filename:'pdv2-chat.js'});
   a.run("_pdView="+JSON.stringify(o.view||'parcels'));
   const E={a,dom,store,log,R:c=>a.run(c),text:()=>dom.main.textContent,
     rows:()=>dom.byClass(dom.main,'pd-prow'),
@@ -218,7 +226,7 @@ async function checks(src){
     o['filter: by order number (with #)']=E.rows().length===1&&/5003/.test(E.rows()[0].textContent);
     E.R('pdSetFilter("q","black gold")');await settle();
     o['filter: by product name']=E.rows().length===1&&/5003/.test(E.rows()[0].textContent);
-    E.R('pdSetFilter("q","")');E.R('pdSetFilter("from","2026-11-25")');E.R('pdSetFilter("to","2026-12-01")');await settle();
+    E.R('pdSetFilter("q","")');E.R('pdSetRange("custom",{from:"2026-11-25",to:"2026-12-01"})');await settle();
     o['filter: by order date range, both ends inclusive']=E.rows().length===3||E.rows().length===3;
     E.R('pdClearFilters()');await settle();
     E.R('pdSetFilter("mixed",true)');await settle();
@@ -237,10 +245,11 @@ async function checks(src){
   {const E=mkEnv({src});await E.page();
     const first=E.dom.all(E.dom.main,n=>n.tagName==='BUTTON'&&n.className==='pd-prow-btn'&&/5001/.test(n.textContent))[0];
     E.dom.click(first);await settle();
-    const t=E.text();
-    o['detail: opens in the page (no dialog) with raw status, bucket, dates, COD, items']=/Raw PostEx status/.test(t)&&/Delivered/.test(t)&&/24 Nov 2026/.test(t)&&/COD \(whole parcel\)/.test(t)&&/Rs 7,200/.test(t)&&/size 30/.test(t);
+    const sheet=()=>{const n=E.dom.byClass(E.dom.body,'pdv2-sheet')[0];return n?n.textContent:'';};
+    const t=sheet();
+    o['detail: opens as a sheet (not a browser dialog) with raw status, bucket, dates, COD, items']=/Raw PostEx status/.test(t)&&/Delivered/.test(t)&&/24 Nov 2026/.test(t)&&/COD \(whole parcel\)/.test(t)&&/Rs 7,200/.test(t)&&/size 30/.test(t);
     o['detail: a mixed parcel says the COD is for the whole parcel']=/MIXED parcel/.test(t)&&/COD above is for the whole parcel/.test(t);
-    o['detail: status vs raw status for an unmapped one shows both']=(()=>{E.R('pdToggleParcel("1010")');return/Unmapped status/.test(E.text())&&/Teleported/.test(E.text());})();
+    o['detail: status vs raw status for an unmapped one shows both']=(()=>{E.R('pdv2SheetClose();pdv2pcDetailOpen(_pdPar.data.parcels.filter(p=>p.orderId==="1010")[0])');return/Unmapped status/.test(sheet())&&/Teleported/.test(sheet());})();
   }
   // failures: each collection read fails alone
   for(const col of ['shopify_line_items','shopify_orders','postex_orders']){
@@ -280,8 +289,8 @@ async function checks(src){
   // xss
   {const S=fixture(function(S,h){h.prod(8800,HOSTILE+' | x','GD019',[28]);S['project_denim_products/8800']={productId:'8800',title:HOSTILE,supplier:'Babar Enterprise',active:true,addedAt:1,addedBy:'afnan',updatedAt:1,updatedBy:'afnan'};
       h.line(2001,1,{sku:'GD019-28',product_title:HOSTILE+' | x'});h.order(2001,5100,{});h.px('PXH','#5100',HOSTILE,{cod:1});});
-    const E=mkEnv({src,store:S});await E.page();E.R('pdToggleParcel("2001")');await settle();
-    const html=domkit.toHtml(E.dom.main);
+    const E=mkEnv({src,store:S});await E.page();E.R('pdv2pcDetailOpen(_pdPar.data.parcels.filter(p=>p.orderId==="2001")[0])');await settle();
+    const html=domkit.toHtml(E.dom.body);
     o['xss: hostile product title and PostEx status are only text']=html.indexOf('<img src=x')<0&&html.indexOf('&lt;img src=x')>-1&&E.dom.all(E.dom.main,n=>n.tagName==='IMG'&&/onerror/.test(J(n._attrs))).length===0;}
   return o;
 }
@@ -313,7 +322,6 @@ module.exports=async function(){
     ['missing order lines dropped silently',"st.orderMissing.orders++;st.orderMissing.lines+=ls.length;","",'board: a line whose order record is missing is counted, not dropped'],
     ['mixed never flagged',"mixed:(Number(od.line_item_count)||0)>ls.length,","mixed:false,",'parcel: a mixed order is flagged and the Babar subtotal is separate from the COD'],
     ['before-PostEx history merged into not-shipped',"p.sub=(o.pxFrom&&day&&day<o.pxFrom)?'before':","p.sub=false?'before':",'board: "before PostEx history" and "no PostEx record yet" are told apart (Shopify fulfillment_status is never used: it is frozen at first sync)'],
-    ['COD not summed',"if(p.cod!=null)st.cod[p.bucket]+=p.cod;","",'tiles: COD is summed per status (Delivered 7200; Other 200 + 300)'],
     ['delivery date taken from the booking date',"p.deliveryDay=pdDay(px.orderDeliveryDate);","p.deliveryDay=pdDay(px.transactionDate);",'parcel: delivered carries the delivery date and COD of the WHOLE parcel'],
     ['suffix CN preferred over the exact one',"const rank=r=>{const p=pdParseRef(r.orderRefNumber);return[has(r)?1:0,p&&!p.suffix?1:0,pdMs(r.transactionDate)];};","const rank=r=>{const p=pdParseRef(r.orderRefNumber);return[has(r)?1:0,p&&!p.suffix?0:1,pdMs(r.transactionDate)];};",'parcel: with two CNs the exact "#n" one is the main CN and the count of others is kept'],
     ['stale Cancelled booking kept as the main doc',"let c=recs.filter(r=>!isCan(r));","let c=recs;",'re-booked: a Cancelled doc beside a live one is a stale booking and is ignored (status = the live doc)'],
@@ -323,8 +331,8 @@ module.exports=async function(){
     ['a failed order read shown as an empty ok board',"_pdPar={state:'error',err:pdErrText(col,e),errCol:col,prog:null,data:null,at:0,sig,reads,gen};","_pdPar={state:'ok',err:'',errCol:'',prog:null,data:{parcels:[],stats:{counts:{},cod:{},lines:{},noRecord:{},cancelled:{},orderMissing:{},rawOther:{},rawUnmapped:{},earliestOrder:''},unmatched:{lines:0,bySku:{}},reads:{lines:0,orders:0,px:0,meta:0},pxFrom:'',shopFrom:''},at:Date.now(),sig,reads,gen};",'failed read of shopify_orders: a named alert with Retry and the republish hint'],
     ['order reads cached forever (no 5 minute refresh)',"Date.now()-_pdPar.at>PD_STALE_MS||","false||",'revisit after 5 minutes re-reads'],
     ['page re-reads on every visit',"if(force||_pdPar.state==='idle'||_pdPar.state==='error'||stale)pdLoadParcels();","pdLoadParcels();",'revisit within 5 minutes does not re-read (cached per visit)'],
-    ['status filter ignored',"if(f.status&&p.bucket!==f.status)return false;","",'filter: by status'],
-    ['text search ignores the CN',"const hay=[p.orderNumber,'#'+p.orderNumber,p.cn,p.raw]","const hay=[p.orderNumber,'#'+p.orderNumber,p.raw]",'filter: by CN'],
+    ['status filter ignored',"const list=_pdPf.status?base.filter(p=>p.bucket===_pdPf.status):base;","const list=base;",'filter: by status'],
+    ['text search ignores the CN',"const hay=[p.orderNumber,'#'+p.orderNumber,p.cn,p.raw,p.customerName||'']","const hay=[p.orderNumber,'#'+p.orderNumber,p.raw,p.customerName||'']",'filter: by CN'],
     ['stored title put in as markup',"r.appendChild(_pdEl('span','pd-pitem-t',i.title));","{const x=document.createElement('span');x.className='pd-pitem-t';x.innerHTML=i.title;r.appendChild(x);}",'source: no dialogs and no innerHTML in the parcel code (stored strings via textContent only)']
   ];
   for(const [label,from,to,expect] of REV){

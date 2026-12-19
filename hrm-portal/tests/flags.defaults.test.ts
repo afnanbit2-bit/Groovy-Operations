@@ -1,8 +1,9 @@
 // Every switch is ON by default; only an explicit off word turns one off; the read-only QA account never has a write switch on.
 import { describe, it, expect } from 'vitest'
-import { featureOn, envOn, FEATURE_ENV, WRITE_FEATURES, OFF_WORDS, signupMode, type FeatureKey } from '@/config/flags'
+import { featureOn, envOn, FEATURE_ENV, WRITE_FEATURES, OFF_WORDS, DEFAULT_OFF_FEATURES, signupMode, type FeatureKey } from '@/config/flags'
 
-const ALL = Object.keys(FEATURE_ENV) as FeatureKey[]
+const EVERY = Object.keys(FEATURE_ENV) as FeatureKey[]
+const ALL = EVERY.filter((k) => !DEFAULT_OFF_FEATURES.includes(k)) // the default-off ones (the piece rate engine) have their own test below
 
 describe('switches default ON', () => {
   it('every switch is on with nothing set (real build, not dev)', () => {
@@ -25,12 +26,21 @@ describe('switches default ON', () => {
     const env = { VITE_HOLIDAYS_WRITE: 'off' }
     for (const k of ALL) expect(featureOn(k, { dev: false, env })).toBe(k !== 'holidaysWrite')
   })
-  it('the 15 switch names are the documented ones', () => {
+  it('the 16 switch names are the documented ones', () => {
     expect(Object.values(FEATURE_ENV).sort()).toEqual([
       'VITE_ADVANCES_WRITE', 'VITE_ANNOUNCEMENTS', 'VITE_CORRECTIONS_WRITE', 'VITE_EMPLOYEES_WRITE', 'VITE_EXITS_WRITE', 'VITE_HOLIDAYS_WRITE',
-      'VITE_KIOSK_REQUESTS', 'VITE_LOANS_WRITE', 'VITE_OVERTIME_WRITE', 'VITE_PAYROLL_WRITE', 'VITE_POLICY_WRITE', 'VITE_RECRUITMENT_WRITE',
+      'VITE_KIOSK_REQUESTS', 'VITE_LOANS_WRITE', 'VITE_OVERTIME_WRITE', 'VITE_PAYROLL_WRITE', 'VITE_PIECE_RATES', 'VITE_POLICY_WRITE', 'VITE_RECRUITMENT_WRITE',
       'VITE_SELF_SERVICE', 'VITE_SHIFT_REQUESTS_WRITE', 'VITE_SHIFT_SETTINGS_WRITE',
     ])
+  })
+})
+
+describe('the piece rate engine switch is the one that defaults OFF', () => {
+  it('off with nothing set or any off word; on only with an explicit on word, or in the localhost simulation', () => {
+    expect(DEFAULT_OFF_FEATURES).toEqual(['pieceRates'])
+    for (const v of [undefined, '', 'off', '0', 'false', 'maybe']) expect(featureOn('pieceRates', { dev: false, env: v === undefined ? {} : { VITE_PIECE_RATES: v } })).toBe(false)
+    for (const v of ['on', 'live', '1', 'true', ' ON ', '"on"']) expect(featureOn('pieceRates', { dev: false, env: { VITE_PIECE_RATES: v } })).toBe(true)
+    expect(featureOn('pieceRates', { dev: true, env: {} })).toBe(true)
   })
 })
 

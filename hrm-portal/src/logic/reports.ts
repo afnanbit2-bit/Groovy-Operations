@@ -10,13 +10,13 @@ import { gradeNumber } from './grade'
 import { fmtDate } from './format'
 import type { FmtKey } from './charts'
 import { isActiveEmployee } from './active'
-import { countingFrom } from './policyStart'
+import { addDays } from './holidays'
 type Rec = Record<string, any>
 
 export const r1 = (v: number) => Math.round(v * 10) / 10
 export const RP_CATS: Array<[string, string]> = [['att', 'Attendance'], ['time', 'Time and overtime'], ['leave', 'Leave'], ['money', 'Payroll and money'], ['people', 'People']]
-export type RangeKey = 'this' | 'last' | 'last3'
-export const RANGE_LABEL: Record<RangeKey, string> = { this: 'This month', last: 'Last month', last3: 'Last 3 months' }
+export type RangeKey = 'today' | 'yesterday' | 'days7' | 'this' | 'last' | 'last3'
+export const RANGE_LABEL: Record<RangeKey, string> = { today: 'Today', yesterday: 'Yesterday', days7: 'Last 7 days', this: 'This month', last: 'Last month', last3: 'Last 3 months' }
 
 export interface Filters { range: RangeKey; dept: string; grade: string; q: string; group: 'none' | 'dept' | 'grade'; chart: 'bar' | 'line'; sort: { k: string; dir: 1 | -1 } | null; data?: boolean }
 export const DEFAULT_FILTERS: Filters = { range: 'this', dept: '', grade: '', q: '', group: 'none', chart: 'bar', sort: null }
@@ -65,7 +65,13 @@ const short = (iso: string) => fmtDate(iso).replace(/ \d{4}$/, '')
 export function rangeFor(key: RangeKey, today: string): RangeSpec {
   const mk = today.slice(0, 7)
   let cur: Span, prev: Span | null
-  if (key === 'this') {
+  if (key === 'today' || key === 'yesterday' || key === 'days7') {
+    // day windows: `today` is the Karachi day; the comparison is the same-length window immediately before
+    const n = key === 'days7' ? 7 : 1
+    const end = key === 'yesterday' ? addDays(today, -1) : today
+    cur = { start: addDays(end, 1 - n), end }
+    prev = { start: addDays(end, 1 - 2 * n), end: addDays(end, -n) }
+  } else if (key === 'this') {
     cur = { start: mk + '-01', end: today }
     const pk = shiftMonth(mk, -1),
       dd = Math.min(+today.slice(8, 10), +lastDayOf(pk).slice(8, 10))
@@ -79,8 +85,8 @@ export function rangeFor(key: RangeKey, today: string): RangeSpec {
     cur = { start: shiftMonth(mk, -3) + '-01', end: lastDayOf(shiftMonth(mk, -1)) }
     prev = null // six months of feed reads for a comparison nobody asked for; the mock also has none for this range
   }
-  const rt = (s: Span) => fmtDate(s.start) + ' to ' + fmtDate(s.end)
-  return { cur, prev, text: rt(cur), vs: prev ? 'vs ' + short(prev.start) + ' to ' + fmtDate(prev.end) : '', sub: rt(cur) + (prev ? ', compared with ' + rt(prev) : ', with no earlier period to compare with') }
+  const rt = (s: Span) => (s.start === s.end ? fmtDate(s.start) : fmtDate(s.start) + ' to ' + fmtDate(s.end))
+  return { cur, prev, text: rt(cur), vs: prev ? 'vs ' + (prev.start === prev.end ? fmtDate(prev.end) : short(prev.start) + ' to ' + fmtDate(prev.end)) : '', sub: rt(cur) + (prev ? ', compared with ' + rt(prev) : ', with no earlier period to compare with') }
 }
 /** The calendar months a span touches (what the feed loader needs). */
 export function monthsOf(s: Span): string[] {
@@ -157,15 +163,9 @@ function leaveBits(t: A.Tallied | undefined) {
   return { cas, sick, ann, unp, lv, paidHalfAbs, unpaidAbs, days: todayHit }
 }
 
-/** The start-date note every attendance figure carries: counted only from the policy's attendanceCountsFrom (blank = nothing is counted yet). */
-export function countsFromNote(policies: unknown): string {
-  const from = countingFrom(policies)
-  return from ? 'Attendance is counted from ' + fmtDate(from) + ' (the policy start date). Days before it are not late, not absent and not in any rate.' : 'The policy has no start date for counting attendance yet, so nothing is counted as late or absent.'
-}
 export const REPORTS: ReportDef[] = [
   {
     id: 'att', cat: 'att', title: 'Attendance summary', desc: 'Present, absent, leave and late days for each person and department.', icon: 'uchk', kind: 'period',
-    note: (env) => countsFromNote(env.policies),
     row: (p, t) => {
       if (!p.tracked || !t) return null
       const l = leaveBits(t)
@@ -189,7 +189,7 @@ export const REPORTS: ReportDef[] = [
   },
   {
     id: 'late', cat: 'time', title: 'Late and early leave', desc: 'Who arrives late or leaves early, and the time it adds up to.', icon: 'clock', kind: 'period',
-    note: (env) => countsFromNote(env.policies) + (S.activeOn(S.shiftPolicy(env.policies), env.today) ? '' : ' Department shift templates are off in the policy, so early leaves are not judged and only late marks show. The time column counts early-leave minutes: late minutes are not kept by the attendance count.'),
+    note: (env) => (S.activeOn(S.shiftPolicy(env.policies), env.today) ? '' : 'Department shift templates are off in the policy, so early leaves are not judged and only late marks show. The time column counts early-leave minutes: late minutes are not kept by the attendance count.'),
     row: (p, t, env, span) => {
       if (!p.tracked || !t) return null
       const early = t.early || 0,

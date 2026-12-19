@@ -7,17 +7,20 @@ import { isDenied } from '@/data/types'
 import { storedRow } from '@/data/registry'
 import { useSession } from '@/auth/session'
 import { useMeStore } from './me'
-import { useActor } from './p6'
+import { useActor, usePending, optimistic } from './p6'
 import type { EmployeeRecord } from '@/data/types'
 import * as N from '@/logic/announcements'
 import { todayKarachi } from '@/logic/leave'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
+import { mergeDepts } from '@/logic/departments'
+import { useDepartmentsStore } from './departments'
 
 const fail = (message: string): Done => ({ ok: false, message })
 
 export const useAnnouncementsStore = defineStore('announcements', () => {
   const store = useStore()
+  const deptStore = useDepartmentsStore()
   const session = useSession()
   const me = useMeStore()
   const list = ref<N.Announcement[]>([])
@@ -44,6 +47,7 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
       // a worker reads their own marks (by login name); a poster reads everyone's (seen counts)
       reads.value = (await store.value.list<Record<string, unknown>>('Announcement Read')).map((r) => storedRow<N.AnnouncementRead>('Announcement Read', r))
       if (poster.value) {
+        void deptStore.load()
         const sd = await store.value.list<{ department?: string; grade?: string; active?: boolean }>('Staff Directory').catch(() => [])
         // join dates come from the employee list, which only owners and managers can read (a worker gets no anniversaries card)
         const emps = await store.value.list<EmployeeRecord>('Employee').catch(() => [])
@@ -59,25 +63,25 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
   /** Auto items. Anniversaries from joining dates (owner and manager only). Birthdays: no birth date is stored anywhere yet, so none. */
   const anniversaries = computed(() => N.anniversaries(roster.value, today.value))
   const birthdays = computed(() => N.birthdays([], today.value))
-  const departments = computed(() => [...new Set([...staff.value.map((s) => s.department), ...roster.value.map((s) => s.department)].filter(Boolean))].sort())
+  const departments = computed(() => mergeDepts(staff.value.map((s) => s.department), roster.value.map((s) => s.department), deptStore.extras))
   const active = computed(() => N.visible(list.value, { poster: poster.value, who: who.value, today: today.value, expired: false }))
   const expired = computed(() => N.visible(list.value, { poster: poster.value, who: who.value, today: today.value, expired: true }))
   const banners = computed(() => N.unreadImportant(list.value, readIds.value, who.value, today.value))
   const hasRead = (id?: string) => !!id && readIds.value.has(id)
   const seen = (id?: string) => (id ? N.seenCount(reads.value, id) : 0)
 
-  /** "Got it": writes only the person's OWN read marker, once (an existing marker is never rewritten). */
+  const pendingIds = usePending()
+  /** "Got it": writes only the person's OWN read marker, once (an existing marker is never rewritten). The marker shows at once and goes again if the write is refused. */
   async function markRead(id: string): Promise<Done> {
     if (!username.value) return fail('Your login name is not known, so the read mark cannot be saved.')
     if (hasRead(id)) return { ok: true, message: 'Marked as read.' }
     const r = N.buildRead(id, username.value, Date.now())
-    try {
-      await store.value.setOwnById('Announcement Read', N.readId(id, username.value), r as unknown as Record<string, unknown>)
-      reads.value = [...reads.value, r]
-      return { ok: true, message: 'Marked as read.' }
-    } catch (e) {
-      return fail(isDenied(e) ? 'Not saved: the announcements rules are not published yet.' : 'Not saved: ' + ((e as Error).message || 'try again'))
-    }
+    return optimistic({
+      pending: pendingIds, key: 'read:' + id, ok: 'Marked as read.', failWhat: 'Not saved',
+      apply: () => (reads.value = [...reads.value, r]),
+      rollback: () => (reads.value = reads.value.filter((x) => x !== r)),
+      write: () => store.value.setOwnById('Announcement Read', N.readId(id, username.value), r as unknown as Record<string, unknown>),
+    })
   }
 
   async function post(input: N.PostInput, editId?: string): Promise<Done> {
@@ -106,14 +110,14 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
     const prev = list.value.find((n) => n._id === id)
     if (!prev) return fail('That notice could not be found. Refresh the page.')
     const d = how === 'pin' ? N.togglePin(prev) : how === 'expire' ? N.expireNow(prev) : N.repost(prev, today.value)
-    try {
-      await store.value.setStaff('Announcement', id, d as unknown as Record<string, unknown>)
-      list.value = list.value.map((n) => (n._id === id ? { ...d, _id: id } : n))
-      return { ok: true, message: how === 'pin' ? (d.pinned ? 'Pinned to Home.' : 'Unpinned.') : how === 'expire' ? 'Expired. It has left Home.' : `Reposted until ${d.expiresOn}.` }
-    } catch (e) {
-      return fail(isDenied(e) ? 'Not saved: the announcements rules are not published yet.' : 'Not saved: ' + ((e as Error).message || 'try again'))
-    }
+    return optimistic({
+      pending: pendingIds, key: id, failWhat: 'Not saved',
+      ok: how === 'pin' ? (d.pinned ? 'Pinned to Home.' : 'Unpinned.') : how === 'expire' ? 'Expired. It has left Home.' : `Reposted until ${d.expiresOn}.`,
+      apply: () => (list.value = list.value.map((n) => (n._id === id ? { ...d, _id: id } : n))),
+      rollback: () => (list.value = list.value.map((n) => (n._id === id ? prev : n))),
+      write: () => store.value.setStaff('Announcement', id, d as unknown as Record<string, unknown>),
+    })
   }
 
-  return { list, reads, staff, roster, anniversaries, birthdays, status, today, poster, canPost, who, departments, active, expired, banners, hasRead, seen, load, markRead, post, change }
+  return { list, reads, pendingIds, staff, roster, anniversaries, birthdays, status, today, poster, canPost, who, departments, active, expired, banners, hasRead, seen, load, markRead, post, change }
 })
