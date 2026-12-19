@@ -1,0 +1,237 @@
+{
+ "#svc|/databases/{database}/documents|/activity/{doc}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/announcement_reads/{rid}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/announcements/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/attendance_excuses/{id}": [
+  "allow update: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/attendance_requests/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/board_items/{id}|/activity/{a}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/counters/{doc}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/courier_returns/{trackingNumber}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/courier_returns/{trackingNumber}|/events/{ev}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/creator_handles/{handle}": [
+  "allow update: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/cutting_masters/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/discount_codes/{id}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/employee_purchases/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/fabric_movements/{doc}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/gp_parties/{key}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/gp_settings/{doc}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/hrm_discounts/{doc}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/interviews/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/inventory_article_meta/{code}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/job_applicants/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/job_openings/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/kiosk_requests/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ma_audit/{id}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ma_backups/{id}": [
+  "allow create, update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ma_claims/{docId}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ma_closes/{q}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ma_collection/{docId}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ma_counts/{docId}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ma_cpr/{docId}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ma_journal/{docId}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ma_runs/{id}": [
+  "allow create, update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ma_shares/{token}": [
+  "allow create, update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ma_transfer/{docId}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/mood_boards/{doc}|/activity/{adoc}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/mood_boards/{doc}|/trash/{tdoc}": [
+  "allow update: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/onboarding_tasks/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/pattern_notices/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/patterns/{id}|/revisions/{n}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/pay_rates/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ph_article_instructions/{code}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ph_article_instructions/{code}|/revisions/{n}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ph_settings/{doc}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/ph_standards/{code}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/piece_paid/{gpId}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/po_cut_jobs/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/po_drafts/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/po_marks/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/po_marks/{id}|/notes/{row}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/po_qc_entries/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/po_qc_lots/{row}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/po_qc_recon/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/pos/{doc}|/history/{row}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_chat/{mid}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_cost_proposals/{pid}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_cost_proposals/{pid}|/events/{ev}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_intake/{iid}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_ledger/{lid}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_payments/{pid}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_products/{pid}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_returns/{trackingNumber}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_returns/{trackingNumber}|/events/{ev}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_settings/{sid}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_stock/{sid}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_threads/{tk}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/project_denim_threads/{tk}|/messages/{mid}": [
+  "allow update, delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/returns/{doc}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/shift_requests/{id}": [
+  "allow delete: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/shopify_article_daily/{id}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/shopify_article_summary/{id}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/shopify_articles/{code}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/shopify_inventory_snapshots/{doc}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/shopify_line_items/{doc}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/shopify_orders/{doc}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/shopify_products/{doc}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/shopify_rollup_meta/{id}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/shopify_sync_meta/{doc}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/shopify_weekly_closes/{doc}": [
+  "allow write: if false;"
+ ],
+ "#svc|/databases/{database}/documents|/user_accounts/{uid}": [
+  "allow create: if false;",
+  "allow delete: if false;"
+ ]
+}

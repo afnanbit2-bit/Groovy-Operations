@@ -201,7 +201,7 @@ module.exports=async function(){
   await brk('row name not escaped','<strong>${_siEsc(a.name)}</strong><div class="si-ax-note" style="margin:0">${_siEsc(a.code)}${hint}','<strong>${a.name}</strong><div class="si-ax-note" style="margin:0">${_siEsc(a.code)}${hint}',K('escaping: a hostile'));
   await brk('tab missing',"  {id:'typeseason',parent:'articles',label:'Type &amp; season',render:()=>_siTsSectionHtml()},\n","",K('Type & season is a sub-view'));
   await brk('rules: type enum widened',"request.resource.data.type in ['top','bottom','other']","request.resource.data.type is string",K('vocab: the types'),true);
-  await brk('rules: delete allowed','allow delete: if false;\n    }\n    // -- Pattern Hub','allow delete: if signedIn();\n    }\n    // ── Pattern Hub',K('rules: the block is unchanged'),true);
+  await brk('rules: delete allowed','allow delete: if false;\n    }\n    // END inventory_article_meta','allow delete: if signedIn();\n    }\n    // END inventory_article_meta',K('rules: the block is unchanged'),true);
   s.ok('breaks run: '+broken,broken>=30);
   return s;
 };

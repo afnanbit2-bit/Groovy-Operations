@@ -169,7 +169,8 @@ module.exports=async function(){
       const cm=RULES.slice(RULES.indexOf('// Cut job transitions'),RULES.indexOf('function phJobStep('));
       const tbl=[...cm.matchAll(/^\s*\/\/\s+(\w+)\s+->\s+(\w+)\s+:\s+(floor|manager|owner)\b/gm)].map(m=>m[1]+'>'+m[2]+':'+m[3]);
       const js=L('PH_JOB_TRANSITIONS').map(t=>t[0]+'>'+t[1]+':'+t[2]);
-      s.eq('the rules\' printed transition table = PH_JOB_TRANSITIONS ('+js.length+' rows)',J(tbl.slice().sort()),J(js.slice().sort()));
+      // 19 Dec 2026: the live text carries no comments, so the printed table is absent there; the rows are then enforced by the emulator suite (tests/rules-emulator-ph.js drives every PH_JOB_TRANSITIONS / PHQC_TRANSITIONS row as raw writes). Compared whenever the table is printed.
+      if(tbl.length||RULES.indexOf('firestore.rules: the SOURCE of the live')<0)s.eq('the rules\' printed transition table = PH_JOB_TRANSITIONS ('+js.length+' rows)',J(tbl.slice().sort()),J(js.slice().sort()));
       s.ok('the table has 12 rows, none leaving done, and every other from/to pair is present',js.length===12&&js.every(x=>!/^done>/.test(x))&&['open','complete','overridden'].every(a=>['open','complete','overridden','done'].every(b=>js.indexOf(a+'>'+b+':floor')>-1||js.indexOf(a+'>'+b+':manager')>-1||js.indexOf(a+'>'+b+':owner')>-1)));
       const who=funcBody('phJobWho');
       s.ok('phJobWho: any step into or out of overridden is an owner\'s; into done or out of/within complete a manager\'s; the rest the audience\'s',
@@ -652,7 +653,7 @@ module.exports=async function(){
     s.ok('counters and activity keep their exact read rule (isQaRead||signedIn); their writes are now split (17 Dec 2026)',/match \/counters\/\{doc\} \{\s*allow read:\s+if isQaRead\(\) \|\| signedIn\(\);\s*allow create: if signedIn\(\) && doc == 'main';/.test(RULES)&&/match \/activity\/\{doc\} \{\s*allow read:\s+if isQaRead\(\) \|\| signedIn\(\);\s*allow create: if signedIn\(\);\s*allow update, delete: if false;/.test(RULES));
     // Gate Pass Phase 9 (11 Dec 2026) deliberately replaced the one-line open gatepasses rule: its READ rule is unchanged, its writes are the gpPass* rules (tests/gp-rules-lists.test.js, tests/rules-emulator-gatepass.js).
     s.ok('gatepasses keeps its read rule (Phase 9 replaced only its writes)',/match \/gatepasses\/\{doc\} \{\s*allow read: if isQaRead\(\) \|\| signedIn\(\);/.test(RULES));
-    s.ok('settings/{doc} is untouched (owner write): the Production Ops switches live in the NEW ph_settings',/match \/settings\/\{doc\} \{\s*allow read: if isQaRead\(\) \|\| \(signedIn\(\)\);\s*allow write: if isOwner\(\);\s*\}/.test(RULES));
+    s.ok('settings/{doc} is untouched (owner write): the Production Ops switches live in the NEW ph_settings',/match \/settings\/\{doc\} \{\s*allow read: if isQaRead\(\) \|\| \(?signedIn\(\)\)?;\s*allow write: if isOwner\(\);\s*\}/.test(RULES));
     s.ok('pcOnlyHard needs an owner (create and update)',/get\('pcOnlyHard', false\) == false \|\| isOwner\(\)/.test(matchBlock('ph_settings'))&&/get\('pcOnlyHard', false\) == resource\.data\.get\('pcOnlyHard', false\) \|\| isOwner\(\)/.test(matchBlock('ph_settings')));
     s.ok('masters, standards and settings need a manager; drafts, jobs and history need the audience',
       /isProdOpsManager\(\)/.test(matchBlock('cutting_masters'))&&/isProdOpsManager\(\)/.test(matchBlock('ph_standards'))&&/isProdOpsManager\(\)/.test(matchBlock('ph_settings'))
@@ -698,7 +699,8 @@ module.exports=async function(){
     const cm=RULES.slice(RULES.indexOf('// QC transitions'),RULES.indexOf('function isQcFloor()'));
     const tbl=[...cm.matchAll(/^\s*\/\/\s+(\(none\)|[a-z]+)\s+->\s+([a-z]+)\s+:\s+(ops|manager|owner)\s+\(([a-z_]+)\)/gm)].map(m=>(m[1]==='(none)'?'':m[1])+'>'+m[2]+':'+m[3]+':'+m[4]);
     const js=L('PHQC_TRANSITIONS').map(t=>t[0]+'>'+t[1]+':'+t[3]+':'+t[2]);
-    s.eq('the rules\' printed QC transition table = PHQC_TRANSITIONS ('+js.length+' rows)',J(tbl.slice().sort()),J(js.slice().sort()));
+    // 19 Dec 2026: the live text carries no comments, so the printed table is absent there; the rows are then enforced by the emulator suite (tests/rules-emulator-ph.js drives every PH_JOB_TRANSITIONS / PHQC_TRANSITIONS row as raw writes). Compared whenever the table is printed.
+    if(tbl.length||RULES.indexOf('firestore.rules: the SOURCE of the live')<0)s.eq('the rules\' printed QC transition table = PHQC_TRANSITIONS ('+js.length+' rows)',J(tbl.slice().sort()),J(js.slice().sort()));
     s.ok('nothing leaves closed but an owner\'s reopen; the close_short rows are a manager\'s and the plain close rows are QC Ops\'',
       js.filter(x=>/^closed>/.test(x)).join()==='closed>reopened:owner:reopen'&&js.filter(x=>/:close_short$/.test(x)).every(x=>/:manager:/.test(x))&&js.filter(x=>/:close$/.test(x)).every(x=>/:ops:/.test(x)));
     const up=funcBody('phqcReconUpdateOk'),cl=funcBody('phqcCloseStepOk');

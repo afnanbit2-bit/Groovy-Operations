@@ -356,7 +356,7 @@ module.exports=async function(){
   }
   // the rules-side reverts: each text break must fail its named check (done on a copy of the text)
   const RR=[
-    ['rules: delete opened',"allow delete: if false;\n      // The append-only","allow delete: if isProjectDenim();\n      // The append-only",'rules: no delete anywhere, events are never updated'],
+    ['rules: delete opened',"allow delete: if false;\n    }\n    // END project_denim_returns","allow delete: if isProjectDenim();\n    }\n    // END project_denim_returns",'rules: no delete anywhere, events are never updated'],
     ['rules: receivedBy not bound',"phBy(d.receivedBy) && ","d.receivedBy is string && ",'rules: every stored "who" is bound to the caller (receivedBy, voidedBy, event by)'],
     ['rules: void touches more keys',"hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason'])","hasOnly(['status','rev','voidedAt','voidedBy','voidedByName','voidReason','lines'])",'rules: the void update touches exactly PDR_VOID_KEYS']
   ];

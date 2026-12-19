@@ -114,8 +114,9 @@ const hostOpt = () => ({ host: process.env.FIRESTORE_EMULATOR_HOST ? process.env
   console.log('employees: QA, fulfilment, signed-out');
   await t('QA reads one record and lists the collection (unchanged)', async () => { await seedAll(); await assertSucceeds(getDoc(doc(as(QA), 'employees', 'e-other'))); const s = await assertSucceeds(getDocs(collection(as(QA), 'employees'))); if (s.size !== 7) throw new Error('got ' + s.size); });
   await t('QA still cannot write', async () => { await seedAll(); await assertFails(updateDoc(doc(as(QA), 'employees', 'e-other'), { name: 'x' })); });
-  await t('umair (fulfilment) is refused even his own record (unchanged since Phase D)', async () => { await seedAll(); await assertFails(getDoc(doc(as(UMAIR), 'employees', 'e-umair'))); await assertFails(getDocs(collection(as(UMAIR), 'employees'))); });
-  await t('NEW a sign-up account does not inherit umair\'s refusal (different email)', async () => { await seedAll(); await assertSucceeds(getDoc(doc(as(P('umair.ahmed'), { empId: 'e-umair' }), 'employees', 'e-umair'))); });
+  await t('umair (fulfilment) reads his own record (HRM for all workers, 19 Dec 2026); the unfiltered list is still refused', async () => { await seedAll(); await assertSucceeds(getDoc(doc(as(UMAIR), 'employees', 'e-umair'))); await assertFails(getDocs(collection(as(UMAIR), 'employees'))); });
+  await t('umair (fulfilment) still cannot read someone else\'s employee record', async () => { await seedAll(); await assertFails(getDoc(doc(as(UMAIR), 'employees', 'e-other'))); });
+  await t('NEW a sign-up account reads its own record whatever the email (umair.ahmed is not umair)', async () => { await seedAll(); await assertSucceeds(getDoc(doc(as(P('umair.ahmed'), { empId: 'e-umair' }), 'employees', 'e-umair'))); });
   await t('signed-out reads nothing', async () => { await seedAll(); await assertFails(getDoc(doc(as('anon'), 'employees', 'e-sara'))); await assertFails(getDocs(collection(as('anon'), 'employees'))); });
 
   console.log('payslips: owners and managers read every slip');
@@ -156,7 +157,8 @@ const hostOpt = () => ({ host: process.env.FIRESTORE_EMULATOR_HOST ? process.env
 
   console.log('payslips: QA, fulfilment, signed-out, writes');
   await t('QA reads one slip and lists them (unchanged)', async () => { await seedAll(); await assertSucceeds(getDoc(doc(as(QA), 'payslips', 'ps-other'))); const s = await assertSucceeds(getDocs(collection(as(QA), 'payslips'))); if (s.size !== 6) throw new Error('got ' + s.size); });
-  await t('umair (fulfilment) is refused his own slip (unchanged since Phase D)', async () => { await seedAll(); await assertFails(getDoc(doc(as(UMAIR), 'payslips', 'ps-umair'))); await assertFails(getDocs(collection(as(UMAIR), 'payslips'))); });
+  await t('umair (fulfilment) reads his own slip (HRM for all workers, 19 Dec 2026); the unfiltered list is still refused', async () => { await seedAll(); await assertSucceeds(getDoc(doc(as(UMAIR), 'payslips', 'ps-umair'))); await assertFails(getDocs(collection(as(UMAIR), 'payslips'))); });
+  await t('umair (fulfilment) still cannot read someone else\'s slip', async () => { await seedAll(); await assertFails(getDoc(doc(as(UMAIR), 'payslips', 'ps-other'))); });
   await t('signed-out reads nothing', async () => { await seedAll(); await assertFails(getDoc(doc(as('anon'), 'payslips', 'ps-sara'))); await assertFails(getDocs(collection(as('anon'), 'payslips'))); });
   await t('a worker still cannot write his own slip or record (writes untouched)', async () => {
     await seedAll();

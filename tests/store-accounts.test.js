@@ -2061,7 +2061,7 @@ module.exports=async function(){
     const entries=/match \/acct_entries\/\{doc\} \{([\s\S]*?)\n    \}/.exec(rules);
     s.ok('acct_entries: delete is isAcctSuper() only',entries&&/allow delete: if isAcctSuper\(\);/.test(entries[1]));
     s.ok('acct_entries: the admin edit bypasses the lists, everyone else is held to one of three clauses',entries&&/allow update: if isAcctSuper\(\) \|\| acctControl\(\) \|\| acctReview\(\) \|\| acctOwnEdit\(\);/.test(entries[1]));
-    s.ok('acct_closes: delete is isAcctSuper(), update still never',/match \/acct_closes\/\{doc\}[^\n]*allow update: if false; allow delete: if isAcctSuper\(\);/.test(rules));
+    s.ok('acct_closes: delete is isAcctSuper(), update still never',/match \/acct_closes\/\{doc\}(?![^\n]*allow (?:update|write))[^\n]*allow delete: if isAcctSuper\(\);/.test(rules));
     s.ok('acct_vendors: delete is isAcctSuper()',/match \/acct_vendors\/\{doc\}[^\n]*allow delete: if isAcctSuper\(\);/.test(rules));
     s.ok('the JS list and the rule name the same people',/const _ACCT_SUPER_USERS=\['afnan','ammar'\]/.test(src));
     s.ok('the reset removes exactly entries, meter logs and closes by default',/const _ACCT_RESET_COLS=\['acct_entries','acct_meter_logs','acct_closes'\]/.test(src));

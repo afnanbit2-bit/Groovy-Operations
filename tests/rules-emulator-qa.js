@@ -459,7 +459,7 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   // ── the UID pin: QA is confined by uid even when the token has NO email claim ──
   console.log('\nthe uid pin (a sign-in whose token lacks the email claim)');
   {
-    const PIN=(/request\.auth\.uid == '([A-Za-z0-9]{20,40})'/.exec(NEW_RULES)||[])[1];
+    const PIN=(/(?:request\.auth\.uid|ruid\(\)) == '([A-Za-z0-9]{20,40})'/.exec(NEW_RULES)||[])[1];
     await check('firestore.rules pins a uid in isQa()',async()=>{ if(!PIN) throw new Error('no uid pinned'); });
     const noEmail=envN.authenticatedContext(PIN||'x',{}).firestore();
     const other=envN.authenticatedContext('someone-else-uid',{}).firestore();

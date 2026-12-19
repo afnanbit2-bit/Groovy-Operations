@@ -756,6 +756,42 @@ const QA={uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op',u:'claude'
     for(const b of bads)await assertFails(sqPut(AFNAN,Object.assign(SQ(base),b),'bad'));
     const missing=SQ(base);delete missing.decisionNote;await assertFails(sqPut(AFNAN,missing,'bad'));
   });
+  // 19 Dec 2026: custom shifts and department scope (customStart / customEnd / customLunch / scope keys are optional; shift 'custom' needs the three custom fields)
+  const SQC=(o)=>SQ(Object.assign({shift:'custom',customStart:'08:00',customEnd:'17:00',customLunch:45},sqBy(AFNAN),o||{}));
+  const sqNo=(o,ks)=>{const r=SQC(o);ks.forEach(k=>delete r[k]);return r;};
+  await t('shift_requests: a custom shift 08:00-17:00 with a 45 or 60 minute lunch is accepted',async()=>{
+    await reset();
+    await assertSucceeds(sqPut(AFNAN,SQC(),'c1'));
+    await assertSucceeds(sqPut(AFNAN,SQC({customLunch:60}),'c2'));
+  });
+  await t('shift_requests: a custom shift with a bad lunch, bad times, end not after start, or missing custom fields is refused',async()=>{
+    await reset();
+    for(const bad of [{customLunch:30},{customLunch:0},{customStart:'8:00'},{customEnd:'24:00'},{customStart:'08:60'},{customEnd:'08:00'},{customStart:'17:00',customEnd:'08:00'}])
+      await assertFails(sqPut(AFNAN,SQC(bad),'bad'));
+    await assertFails(sqPut(AFNAN,SQ(Object.assign({shift:'custom'},sqBy(AFNAN))),'bad'));           // custom with no custom keys at all
+    await assertFails(sqPut(AFNAN,sqNo({},['customLunch']),'bad'));                                    // custom without lunch
+  });
+  await t('shift_requests: a non-custom shift may carry the custom keys only when they are empty; unknown shifts stay refused',async()=>{
+    await reset();
+    await assertSucceeds(sqPut(AFNAN,SQ(Object.assign({customStart:'',customEnd:'',customLunch:0},sqBy(AFNAN))),'n1'));
+    for(const bad of [{customStart:'08:00'},{customEnd:'17:00'},{customLunch:45}])await assertFails(sqPut(AFNAN,SQ(Object.assign({},sqBy(AFNAN),bad)),'bad'));
+    await assertFails(sqPut(AFNAN,SQ(Object.assign({shift:'night'},sqBy(AFNAN))),'bad'));
+  });
+  await t('shift_requests: department scope may have empty dates (person scope may not); scope must be person or department',async()=>{
+    await reset();
+    await assertSucceeds(sqPut(AFNAN,SQ(Object.assign({scope:'department',fromDate:'',toDate:''},sqBy(AFNAN))),'d1'));
+    await assertSucceeds(sqPut(AFNAN,SQC({scope:'department',fromDate:'',toDate:''}),'d2'));
+    await assertSucceeds(sqPut(AFNAN,SQ(Object.assign({scope:'department'},sqBy(AFNAN))),'d3'));
+    await assertSucceeds(sqPut(AFNAN,SQ(Object.assign({scope:'person'},sqBy(AFNAN))),'d4'));
+    await assertFails(sqPut(AFNAN,SQ(Object.assign({fromDate:'',toDate:''},sqBy(AFNAN))),'bad'));
+    await assertFails(sqPut(AFNAN,SQ(Object.assign({scope:'person',fromDate:'',toDate:''},sqBy(AFNAN))),'bad'));
+    await assertFails(sqPut(AFNAN,SQ(Object.assign({scope:'zzz'},sqBy(AFNAN))),'bad'));
+  });
+  await t('shift_requests: only an approver creates a custom shift (Arfat is refused, Mustafa may)',async()=>{
+    await reset();await seedPeople();
+    await assertFails(sqPut(MGR_P3,SQC(sqBy(MGR_P3)),'x1'));
+    await assertSucceeds(sqPut(MGR_P4,SQC(sqBy(MGR_P4)),'x2'));
+  });
   await t('shift_requests: a waiting request can only move to approved, rejected or cancelled, and answered ones are final (except an approval can be cancelled)',async()=>{
     await reset();
     await seed('shift_requests/w',SQ());await seed('shift_requests/a',SQ({status:'approved',decidedBy:'afnan',decidedByName:'Afnan',decidedAt:1}));

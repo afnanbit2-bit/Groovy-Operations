@@ -35,16 +35,19 @@ function proposedBlock() {
 }
 function withStep1(rules) {
   // the comment banner was ASCII-fied when the file's comments were trimmed (66f6c38); accept either spelling
-  const marker = ['    // ── Payroll ──\n', '    // -- Payroll --\n'].find(m => rules.indexOf(m) >= 0) || '    // ── Payroll ──\n';
+  // 19 Dec 2026: firestore.rules is now the comment-stripped live text (no banner comments, no indentation), so fall back to the employees block
+  const marker = ['    // ── Payroll ──\n', '    // -- Payroll --\n', 'match /employees/{doc} {\n'].find(m => rules.indexOf(m) >= 0) || '    // ── Payroll ──\n';
   if (rules.indexOf(marker) < 0) throw new Error('splice marker not found in firestore.rules');
   return rules.replace(marker, proposedBlock() + '\n' + marker);
 }
 function withStep2(rules) {
   const a = '&& (isOwner() || (!rqd().keys().hasAny(pieceOwnerKeys()) && !empIsMine(rqd())));';
-  const b = '&& (isOwner() || !dk(rqd(), rsd()).hasAny(pieceOwnerKeys()))\n        && empSelfOk();';
+  const b0 = '&& (isOwner() || !dk(rqd(), rsd()).hasAny(pieceOwnerKeys()))';
+  // the live text is unindented; older commented copies indented this line by 8
+  const b = rules.indexOf(b0 + '\n        && empSelfOk();') >= 0 ? b0 + '\n        && empSelfOk();' : b0 + '\n&& empSelfOk();';
   if (rules.indexOf(a) < 0 || rules.indexOf(b) < 0) throw new Error('step 2 lines not found in firestore.rules');
   return rules.replace(a, '&& !rqd().keys().hasAny(privKeys()) && (isOwner() || !empIsMine(rqd()));')
-    .replace(b, '&& !dk(rqd(), rsd()).hasAny(privKeys())\n        && empSelfOk();');
+    .replace(b, '&& !dk(rqd(), rsd()).hasAny(privKeys())' + b.slice(b0.length));
 }
 
 (async () => {

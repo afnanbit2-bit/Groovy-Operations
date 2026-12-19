@@ -525,7 +525,7 @@ module.exports=async function(){
   s.ok('no real holiday date or Pakistani holiday name is seeded in the code',!/\b(Eid|Independence|Pakistan Day|Quaid|Ashura|Muharram|Iqbal|Labour Day)\b/i.test(shsrc));
   s.ok('the new staff-visible strings use no em dash',(()=>{const added=['Public holiday','Public holidays this month','No dates are filled in','nobody is marked absent or late'];return added.every(k=>{const i=shsrc.indexOf(k);const line=shsrc.slice(i,shsrc.indexOf('\n',i));return !/—/.test(line);});})());
   const rules=fs.readFileSync(path.join(ROOT,'firestore.rules'),'utf8');
-  s.ok('overtime_approvals already allows the holiday kind (no rules change was needed)',/overtime_approvals/.test(rules)&&/'holiday'/.test(rules.slice(rules.indexOf('overtime_approvals'))));
+  s.ok('overtime_approvals already allows the holiday kind (no rules change was needed)',/match \/overtime_approvals\/\{id\}/.test(rules)&&/function hrmOtCommonOk[\s\S]{0,800}d\.kind in \[[^\]]*'holiday'[^\]]*\]/.test(rules));
   s.ok('hrm_policies is still owner-write, so the list needs no rule',/match \/hrm_policies\/\{doc\}[\s\S]{0,400}allow update: if isOwner\(\)/.test(rules));
   return s;
 };

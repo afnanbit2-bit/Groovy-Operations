@@ -333,8 +333,8 @@ module.exports=async function(){
       s.ok('rules break "'+label+'" fails its check',check(mut,mb)===true);
     };
     rbrk('floor user may write (isProdOps)',"allow create: if isProdOpsManager()\n        && id.matches","allow create: if isProdOps()\n        && id.matches",(m,b)=>/isProdOps\(\)/.test(b));
-    rbrk('notes made updatable',"allow update, delete: if false;\n      }\n    }\n","allow update: if isProdOpsManager();\n      }\n    }\n",(m,b)=>!/allow update, delete: if false;/.test(b));
-    rbrk('document delete allowed',"allow delete: if false;\n\n      // Append-only comments","allow delete: if isProdOpsManager();\n\n      // Append-only comments",(m,b)=>!/allow delete: if false;/.test(b));
+    rbrk('notes made updatable',"allow update, delete: if false;\n      }\n      allow delete: if false;\n    }\n    // END po_marks","allow update: if isProdOpsManager();\n      }\n      allow delete: if false;\n    }\n    // END po_marks",(m,b)=>!/allow update, delete: if false;/.test(b));
+    rbrk('document delete allowed',"allow delete: if false;\n    }\n    // END po_marks","allow delete: if isProdOpsManager();\n    }\n    // END po_marks",(m,b)=>!/allow delete: if false;/.test(b));
     rbrk('palette widened',"m.highlight in ['amber','red','green','blue','purple','teal']","m.highlight in ['amber','red','green','blue','purple','teal','pink']",(m)=>!sameSet((/m\.highlight in \[([^\]]*)\]/.exec(m)||[])[1].split(',').map(x=>x.trim().replace(/'/g,'')),CORE.PH_MARK_COLOURS.slice()));
   }
   return s;

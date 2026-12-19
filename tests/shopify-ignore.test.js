@@ -267,7 +267,7 @@ module.exports=async function(){
   await brk('rules: authed() instead of signedIn()','allow create, update: if signedIn()\n        && code.matches','allow create, update: if authed()\n        && code.matches',K('rules: writes need'),true);
   await brk('rules: read without isQaRead','allow read: if isQaRead() || signedIn();\n      allow create, update: if signedIn()\n        && code.matches','allow read: if signedIn();\n      allow create, update: if signedIn()\n        && code.matches',K('rules: read is'),true);
   await brk('rules: updatedBy not bound',"request.resource.data.updatedBy == userEmail().split('@')[0]",'request.resource.data.updatedBy is string',K('rules: updatedBy'),true);
-  await brk('rules: delete allowed','allow delete: if false;\n    }\n    // -- Pattern Hub','allow delete: if signedIn();\n    }\n    // ── Pattern Hub',K('rules: delete'),true);
+  await brk('rules: delete allowed','allow delete: if false;\n    }\n    // END inventory_article_meta','allow delete: if signedIn();\n    }\n    // END inventory_article_meta',K('rules: delete'),true);
   await brk('rules: season enum widened',"request.resource.data.season in ['winter','summer','all']",'request.resource.data.season is string',K('rules: enums'),true);
   await brk('rules: field list gains a field',"'updatedAt','updatedBy'])\n        && request.resource.data.keys().hasAll","'updatedAt','updatedBy','reason'])\n        && request.resource.data.keys().hasAll",K('rules: the block exists'),true);
   s.ok('breaks run: '+broken,broken>=25);

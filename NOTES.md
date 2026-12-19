@@ -15,12 +15,16 @@
 - D1-D19 defaults approved by owner.
 - D1-D19 design docs were at /tmp/claude-0/s/603512507986/scratchpad/qcdesign2/ and qcsim/ — may be gone (scratchpad can be cleared).
 
+- HRM for all workers (19 Dec 2026): `!isFulfil()` removed from empReadOwn/psReadOwn (umair reads only his OWN employee + payslip; employee_private privMine still refuses him); srqCreateOk accepts shift 'custom' (customStart/customEnd HH:MM, customLunch 45|60), optional scope person|department, empty dates only for department scope. Live release 2026-12-19 11:51 UTC.
+
 ## Files touched
 - js/qc-live.js (M1 live sync; verified exists; M3 adds qclWantEntries/qclStopEntries/qclEntriesOf).
 - M3: js/qc-write.js (new), firestore.rules (po_qc_entries block), js/production.js (qcRecord, _qcReworkGroups), js/ph-qc-write.js (phQcAddLot, phQcVoidLot), js/qc-dept.js (entry log card, voidEntry dialog), js/pos.js _PO_LINKS, js/prod-backup.js, firestore.indexes.json, sw.js, index.html, css/main.css, tests/qc-m3.test.js, tests/rules-emulator-qc-m3.js.
 - CLAUDE.md (Session memory rules section added, 921961b).
 - NOTES.md (this file).
 - Earlier QC work (see git log): QC writers (M0), data check (M0.5), carton PDF (M0.7), QC Department phases 0-5.
+
+- 19 Dec 2026: firestore.rules = header + live text byte-exact (crude-strip md5 49f2f7da...); rules-candidates/ deleted; tests/rules-expand.js (expands qin/ruid/kEq/dko/strM/intB/numB, reindents, restores dropped `if false` denies from tests/fixtures/rules-dropped-denies.json only where the block grants no such op, adds block marker comments, idempotent); tests/rules-emulator-employees.js (umair reads own record/slip, others refused), tests/rules-emulator-hrm-portal.js (5 srq custom-shift tests), tests/rules-emulator-employee-private.js + rules-emulator-qa.js (text anchors), tests/ph-mod-classic.test.js (md5 allow-list 0c8c6624...), anchors in hrm-holidays, patterns, ph-data, ph-marks, project-denim-returns, shopify-article-rollup/ignore/typeseason, store-accounts, warehouse-returns.
 
 ## Gotchas
 - Rules publish order: Phases 0-1 rules (md5 771fdfa1253cac0e96b1a12a828d95df) BEFORE code; Phase 5 file (md5 ffb828633424bbd9a270a792f1badecd, 3653 lines) only after code is live a few days. Owner has NOT confirmed either published (SUPERSEDED 19 Dec 2026: M3 rules are live, see end of file).
@@ -65,6 +69,8 @@
 - M3 first cut (branch ccr-04503767-u2ty4l, v438): po_qc_entries (receive + disp), qcEntryCount binding, voids, entry log card, listener. New js/qc-write.js; rules block po_qc_entries (additive). Tests qc-m3 (112) + rules-emulator-qc-m3 (64, real rules engine locally). See docs/claude/qc-department.md "QC M3".
 
 - Rules comment trim + size guard (18 Dec 2026): firestore.rules 269,482 -> 229,695 B, comments only (stripped text byte-identical, token compare 0 diffs, emulator qc-m3 64/0); tests/rules-size.test.js; tests/ph-mod-classic.test.js md5 allow-list gained 2e04fe59... (its convention).
+
+- HRM release 2026-12-19 11:51 UTC published live (md5 412df9cb0300e38d946f69bafbca87a4, 143,636 B); repo firestore.rules now carries the same behaviour edits.
 
 ## Next
 - M3 DECIDED (Afnan, go with recommendations): A server-bound stamp (not a second person), B own 24h + managers, D legacy gets no entries, E client at +-5 min, F receive + disp only.
@@ -539,7 +545,7 @@
 - Gotchas: three sessions edit rules (ask Ammar to merge rules-compact/atr-rules to main); unverified: Console compiled size (reported cap 256,000), whether Denim 6/7 rules were ever published; empReadOwn/psReadOwn still carry `!isFulfil()` (Umair locked out of own records).
 - Next: owner diffs the stripped v5 against the Console, publishes; rules before code as before.
 
-## Rules deploy 19 Dec 2026: QC M3 LIVE, Denim 6/7 NOT live (branch ccr-04503767-u2ty4l; verified this session)
+## Rules deploy 19 Dec 2026: QC M3 LIVE (09:38 UTC); Denim 6/7 LIVE since 12:39:42 UTC (branch ccr-04503767-u2ty4l; verified this session)
 - Goal: get QC M3 rules and then Denim 6/7 rules live on Firestore project groovy-gatepass.
 - Decisions: deploy by Firebase CLI from the owner's PC; deploy file = previous live text + ONLY the M3 block (not the full merge).
 - Done: M3 rules LIVE, deployed 19 Dec 2026 09:38:34 UTC. Live text before = md5 4319cc50f8aa735f030e7848bc65cf2a, 140,493 B (= crude strip of origin/claude/atr-rules f761e32). Added only the 43-line M3 block (qcEntryAtOk, qcEntryCreateOk, qcEntryVoidOk, match /po_qc_entries) before the top-level QC `match /pos/{doc}/history/{row}`. Result 143,169 B, 3,024 lines, md5 26d154e6d9d8d7be77268be924bc47ee; live ruleset re-fetched via the Firebase Rules API matched that md5.
@@ -547,10 +553,10 @@
 - Gotchas: full merge (live + Denim + M3, committed rules 225483f: 221,480 B; stripped 153,509 B md5 d202a683208a043a147d25418c7c6fee) REJECTED at release time: "Total size of compiled executables must be smaller than 256000 bytes (actual: 272411 bytes)".
 - Gotchas: real limit = 256,000 B COMPILED executables, checked when the release is created. Console shows only "unknown error"; CLI prints it with --debug. CLI "409 release already exists" afterwards is only a side effect of its fallback (POST after failed PATCH). Emulator cannot measure compiled size.
 - Gotchas: live ruleset is NOT the repo file: it is origin/claude/atr-rules stripped (+M3 now). Three sessions edit rules; ask Ammar to merge claude/rules-compact and claude/atr-rules into main so the repo is the single source. Ammar's note: Afnan's Claude now owns rules publishing.
-- Gotchas: Denim phase 6/7 rules from main are NOT live.
+- Gotchas: (SUPERSEDED) Denim 6/7 rules went live 12:39:42 UTC, md5 49f2f7da75aecee977c3f710668b76d4, 141,467 B, 3,095 lines (live + Denim, compacted). Repo firestore.rules = header + that text byte-exact (crude strip md5 equal). HRM 11:51 UTC md5 412df9cb0300e38d946f69bafbca87a4. Rollbacks: ROLLBACK-live-hrm-pre-edit-26d154e6.rules, ROLLBACK-live-1151utc-412df9cb.rules, ROLLBACK-live-1239utc-49f2f7da-denim.rules (grvy-rules-deploy, Afnan's PC). Cap tracks compiled size ~ AST nodes (live 18,536; rejected v5 19,963 = 272,411 B): moving helpers does not shrink it; dropping never-granting `if false` allows and helpers qin/ruid/kEq/dko/strM/intB/numB did.
 - Procedure: see docs/claude/rules-and-credentials.md "Publish procedure (CLI, verified 19 Dec 2026)".
 - Next (a): deploy firestore.indexes.json (composite index po_qc_entries poId + at) before/with the M3 client code.
 - Next (b): M3 CLIENT code (js/qc-write.js etc.) is only on branch ccr-04503767-u2ty4l, not on main, so not on Netlify; needs merge to main (owner's decision).
-- Next (c): shrink compiled size by at least ~17 KB (localise root functions into the match blocks that use them, consolidate repeated checks) or move HRM to a second Firestore database (needs Ammar's agreement); then deploy Denim rules.
+- Next (c): DONE (Denim live 12:39:42 UTC). Live is at the compiled cap: new rules must be paid for by removing something.
 - Next (d): the 25-collection write narrowing (bstock_items, bstock_cartons, stock_transfers etc.) is not live.
-- Next (e): owner's pending decision on removing `!isFulfil()` from empReadOwn/psReadOwn (not in any repo branch; PR 141 has no rules change).
+- Next (e): DONE 19 Dec 2026 (see Done): `!isFulfil()` removed from empReadOwn/psReadOwn live and in the repo.

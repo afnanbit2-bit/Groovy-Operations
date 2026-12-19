@@ -351,7 +351,7 @@ module.exports=async function(){
     const rules=fs.readFileSync(path.join(ROOT,'firestore.rules'),'utf8');
     for(const c of ['shopify_article_daily','shopify_article_summary','shopify_rollup_meta']){
       const mm=new RegExp('match /'+c+'/\\{id\\} \\{([\\s\\S]*?)\\n    \\}').exec(rules);
-      s.ok(c+': a match block, read isQaRead() || signedIn(), write false',!!mm&&/allow read: if isQaRead\(\) \|\| \(signedIn\(\)\);/.test(mm[1])&&/allow write: if false;/.test(mm[1]));
+      s.ok(c+': a match block, read isQaRead() || signedIn(), write false',!!mm&&/allow read: if isQaRead\(\) \|\| \(?signedIn\(\)\)?;/.test(mm[1])&&/allow write: if false;/.test(mm[1]));
     }
   }
   return s;

@@ -572,7 +572,7 @@ module.exports=async function(){
   }
   // the rules-side reverts: each text break must fail its named check (done on a copy of the text)
   const RR=[
-    ['delete opened',"allow delete: if false;\n      // The append-only audit trail, written in the same transaction as the receipt it describes.\n      match /events/{ev} {\n        allow read: if isQaRead() || isWhReturns();","allow delete: if isWhReturns();\n      // The append-only audit trail, written in the same transaction as the receipt it describes.\n      match /events/{ev} {\n        allow read: if isQaRead() || isWhReturns();",/allow delete: if false;/],
+    ['delete opened',"allow delete: if false;\n    }\n    // END courier_returns","allow delete: if isWhReturns();\n    }\n    // END courier_returns",/allow delete: if false;/],
     ['read widened to every signed-in user',"allow read: if isQaRead() || isWhReturns();\n      allow create: if isWhReturns()","allow read: if isQaRead() || signedIn();\n      allow create: if isWhReturns()",/allow read: if isQaRead\(\) \|\| isWhReturns\(\);/],
     ['Umair denim path without the courier receipt',"        && existsAfter(/databases/$(database)/documents/courier_returns/$(id))\n","",/existsAfter\(\/databases\/\$\(database\)\/documents\/courier_returns\/\$\(id\)\)/]
   ];
