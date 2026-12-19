@@ -11,15 +11,19 @@ import { fmtDate } from './format'
 import type { FmtKey } from './charts'
 import { isActiveEmployee } from './active'
 import { addDays } from './holidays'
+import { balance, leavePolicy, leaveYearOf, type LeaveRow } from './leave'
 type Rec = Record<string, any>
 
 export const r1 = (v: number) => Math.round(v * 10) / 10
 export const RP_CATS: Array<[string, string]> = [['att', 'Attendance'], ['time', 'Time and overtime'], ['leave', 'Leave'], ['money', 'Payroll and money'], ['people', 'People']]
-export type RangeKey = 'today' | 'yesterday' | 'days7' | 'this' | 'last' | 'last3'
-export const RANGE_LABEL: Record<RangeKey, string> = { today: 'Today', yesterday: 'Yesterday', days7: 'Last 7 days', this: 'This month', last: 'Last month', last3: 'Last 3 months' }
+export type RangeKey = 'today' | 'yesterday' | 'days7' | 'days15' | 'this' | 'last' | 'last3' | 'custom'
+export const RANGE_LABEL: Record<RangeKey, string> = { today: 'Today', yesterday: 'Yesterday', days7: 'Last 7 days', days15: 'Last 15 days', this: 'This month', last: 'Last month', last3: 'Last 3 months', custom: 'Custom' }
+/** The longest Custom range (days). The feed is read a month at a time, so an open-ended range would be an open-ended read. */
+export const CUSTOM_MAX_DAYS = 100
 
-export interface Filters { range: RangeKey; dept: string; grade: string; q: string; group: 'none' | 'dept' | 'grade'; chart: 'bar' | 'line'; sort: { k: string; dir: 1 | -1 } | null; data?: boolean }
-export const DEFAULT_FILTERS: Filters = { range: 'this', dept: '', grade: '', q: '', group: 'none', chart: 'bar', sort: null }
+/** `from` and `to` are the Custom range's days (YYYY-MM-DD); they are read only when range is 'custom'. */
+export interface Filters { range: RangeKey; dept: string; grade: string; q: string; group: 'none' | 'dept' | 'grade'; chart: 'bar' | 'line'; sort: { k: string; dir: 1 | -1 } | null; data?: boolean; from: string; to: string }
+export const DEFAULT_FILTERS: Filters = { range: 'this', dept: '', grade: '', q: '', group: 'none', chart: 'bar', sort: null, from: '', to: '' }
 
 export interface Person { id: string; name: string; dept: string; grade: number | null; basic: number; joined: string; tracked: boolean; emp: Rec }
 export function peopleOf(emps: Rec[]): Person[] {
@@ -60,14 +64,25 @@ function shiftMonth(key: string, d: number): string {
 }
 const lastDayOf = (key: string) => A.monthEndDay(key)
 export interface Span { start: string; end: string }
-export interface RangeSpec { cur: Span; prev: Span | null; text: string; vs: string; sub: string }
+export interface RangeSpec { cur: Span; prev: Span | null; text: string; vs: string; sub: string; /** a Custom range that cannot be run: say why instead of showing numbers */ error?: string }
 const short = (iso: string) => fmtDate(iso).replace(/ \d{4}$/, '')
-export function rangeFor(key: RangeKey, today: string): RangeSpec {
+const isDayStr = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s
+export function rangeFor(key: RangeKey, today: string, custom?: { from?: string; to?: string }): RangeSpec {
   const mk = today.slice(0, 7)
   let cur: Span, prev: Span | null
-  if (key === 'today' || key === 'yesterday' || key === 'days7') {
+  if (key === 'custom') {
+    const f = custom?.from
+    const t = custom?.to
+    const empty = { cur: { start: today, end: today }, prev: null, text: '', vs: '', sub: 'Pick a first and a last day' }
+    if (!isDayStr(f) || !isDayStr(t)) return { ...empty, error: 'Pick a first and a last day for the custom range.' }
+    if (t < f) return { ...empty, error: 'The first day is after the last day.' }
+    if (A.rangeDays(f, t).length > CUSTOM_MAX_DAYS) return { ...empty, error: 'A custom range can be at most ' + CUSTOM_MAX_DAYS + ' days. Pick a shorter one.' }
+    const rt0 = f === t ? fmtDate(f) : fmtDate(f) + ' to ' + fmtDate(t)
+    return { cur: { start: f, end: t }, prev: null, text: rt0, vs: '', sub: rt0 + ', with no earlier period to compare with' }
+  }
+  if (key === 'today' || key === 'yesterday' || key === 'days7' || key === 'days15') {
     // day windows: `today` is the Karachi day; the comparison is the same-length window immediately before
-    const n = key === 'days7' ? 7 : 1
+    const n = key === 'days7' ? 7 : key === 'days15' ? 15 : 1
     const end = key === 'yesterday' ? addDays(today, -1) : today
     cur = { start: addDays(end, 1 - n), end }
     prev = { start: addDays(end, 1 - 2 * n), end: addDays(end, -n) }
@@ -99,6 +114,8 @@ export function monthsOf(s: Span): string[] {
 /** Everything computeRange needs EXCEPT the days, so any sub-range (a day, a week) can be re-tallied from the same loaded feed. */
 export type SpanInput = Omit<A.RangeInput, 'startDay' | 'endDay'>
 export interface Env {
+  /** every leave request (the Leave report's balances), when leave is on and it could be read */
+  leave?: { rows: LeaveRow[]; unread: boolean }
   people: Person[]
   policies: unknown
   input: SpanInput
@@ -146,7 +163,7 @@ const C_DEPT: Col = { k: 'dept', label: 'Department', t: 'text' }
 const C_GRADE: Col = { k: 'grade', label: 'Grade', t: 'grade', align: 'center' }
 
 function leaveBits(t: A.Tallied | undefined) {
-  let cas = 0, sick = 0, ann = 0, unp = 0, paidHalfAbs = 0, unpaidAbs = 0, lv = 0
+  let cas = 0, sick = 0, ann = 0, unp = 0, paidHalfAbs = 0, unpaidAbs = 0, lv = 0, halfPaid = 0
   const todayHit: string[] = []
   for (const d of t?.leaveDays || []) {
     if (d.worked) continue
@@ -156,11 +173,12 @@ function leaveBits(t: A.Tallied | undefined) {
     else if (d.t === 'sick') sick += n
     else if (d.t === 'annual') ann += n
     else unp += n
+    if (d.half && d.paid) halfPaid += 1
     if (!d.paid) unpaidAbs += 1
     else if (d.half) paidHalfAbs += 0.5
     todayHit.push(d.d)
   }
-  return { cas, sick, ann, unp, lv, paidHalfAbs, unpaidAbs, days: todayHit }
+  return { cas, sick, ann, unp, lv, paidHalfAbs, unpaidAbs, halfPaid, days: todayHit }
 }
 
 export const REPORTS: ReportDef[] = [
@@ -236,23 +254,40 @@ export const REPORTS: ReportDef[] = [
     views: [{ label: 'This month', f: { range: 'this' } }, { label: 'By department, last month', f: { range: 'last', group: 'dept' } }, { label: 'Waiting for approval first', f: { range: 'this', sort: { k: 'st', dir: -1 } } }],
   },
   {
-    id: 'leave', cat: 'leave', title: 'Leave balance', desc: 'Casual, sick and annual leave days taken, with who is out today.', icon: 'calx', kind: 'period',
-    note: () => 'This report shows the days taken. A balance needs the yearly leave days set in the policy, so it is not shown here.',
+    id: 'leave', cat: 'leave', title: 'Leave balance', desc: 'Leave days taken in the range, half-days, and what each person has left this leave year.', icon: 'calx', kind: 'period',
+    note: (env) => {
+      const lp = leavePolicy(env.policies)
+      if (!lp.active) return 'Leave is not switched on in the policy, so only the days taken are shown.'
+      if (!env.leave || env.leave.unread) return 'The leave requests could not be read, so what is left is not shown. The days taken are still right.'
+      const unset = (['annual', 'casual', 'sick'] as const).filter((t) => lp.allowance[t] == null)
+      return unset.length ? 'Left shows 0 for ' + unset.join(', ') + ' leave: no yearly allowance is set for it in the policy.' : ''
+    },
     row: (p, t, env) => {
-      if (!p.tracked || !t) return null
+      const lp = leavePolicy(env.policies)
+      const rowsOk = lp.active && !!env.leave && !env.leave.unread
+      if (!rowsOk && (!p.tracked || !t)) return null
       const l = leaveBits(t)
-      if (!l.lv) return null
+      if (!rowsOk && !l.lv) return null
       const o = base(p)
-      o.cas = l.cas; o.sick = l.sick; o.ann = l.ann; o.unp = l.unp; o.t = l.lv
+      o.cas = l.cas; o.sick = l.sick; o.ann = l.ann; o.unp = l.unp; o.t = l.lv; o.hd = l.halfPaid
       o.st = l.days.indexOf(env.today) >= 0 ? P('On leave today', 'blue') : P('At work', 'gray')
+      if (rowsOk) {
+        const b = balance(lp, env.leave!.rows, p.id, leaveYearOf(env.today, lp.yearStart))
+        const left = (x: { allowance: number | null; remaining: number | null }) => (x.allowance == null || x.remaining == null ? 0 : Math.max(0, x.remaining))
+        o.la = left(b.annual); o.lc = left(b.casual); o.ls = left(b.sick)
+        o.none = (['annual', 'casual', 'sick'] as const).filter((k) => b[k].allowance != null && (b[k].remaining ?? 1) <= 0).length ? 1 : 0
+        o.pend = env.leave!.rows.filter((r) => r.employeeId === p.id && r.status === 'pending').length
+      } else {
+        o.la = 0; o.lc = 0; o.ls = 0; o.none = 0; o.pend = 0
+      }
       return o
     },
-    cols: [C_PERSON, C_DEPT, C_GRADE, { k: 'cas', label: 'Casual', t: 'cnt', sum: 'sum' }, { k: 'sick', label: 'Sick', t: 'cnt', sum: 'sum' }, { k: 'ann', label: 'Annual', t: 'cnt', sum: 'sum' }, { k: 'unp', label: 'Unpaid', t: 'cnt', sum: 'sum' }, { k: 't', label: 'Days taken', t: 'int', sum: 'sum' }, { k: 'st', label: 'Today', t: 'pill' }],
-    stats: [{ l: 'Days taken', f: sumF('t'), fmt: 'int', good: 'none' }, { l: 'Casual', f: sumF('cas'), fmt: 'int', good: 'none' }, { l: 'Sick', f: sumF('sick'), fmt: 'int', good: 'down' }, { l: 'Annual', f: sumF('ann'), fmt: 'int', good: 'none' }],
-    cm: { name: 'Leave days taken', f: sumF('t'), fmt: 'int' },
-    cs: [{ name: 'Casual', f: sumF('cas') }, { name: 'Sick', f: sumF('sick') }, { name: 'Annual', f: sumF('ann') }, { name: 'Unpaid', f: sumF('unp') }],
+    cols: [C_PERSON, C_DEPT, C_GRADE, { k: 'ann', label: 'Annual', t: 'dec', sum: 'sum' }, { k: 'cas', label: 'Casual', t: 'dec', sum: 'sum' }, { k: 'sick', label: 'Sick', t: 'dec', sum: 'sum' }, { k: 'hd', label: 'Half-days', t: 'cnt', sum: 'sum' }, { k: 'unp', label: 'Unpaid', t: 'dec', sum: 'sum' }, { k: 't', label: 'Days taken', t: 'dec', sum: 'sum' }, { k: 'la', label: 'Annual left', t: 'dec', sum: 'sum' }, { k: 'lc', label: 'Casual left', t: 'dec', sum: 'sum' }, { k: 'ls', label: 'Sick left', t: 'dec', sum: 'sum' }, { k: 'st', label: 'Today', t: 'pill' }],
+    stats: [{ l: 'Days taken', f: sumF('t'), fmt: 'dec', good: 'none' }, { l: 'Half-days', f: sumF('hd'), fmt: 'int', good: 'none' }, { l: 'None left now', f: sumF('none'), fmt: 'int', good: 'down' }, { l: 'Pending', f: sumF('pend'), fmt: 'int', good: 'none' }],
+    cm: { name: 'Leave days taken', f: sumF('t'), fmt: 'dec' },
+    cs: [{ name: 'Annual', f: sumF('ann') }, { name: 'Casual', f: sumF('cas') }, { name: 'Sick', f: sumF('sick') }, { name: 'Unpaid', f: sumF('unp') }],
     sort: { k: 't', dir: -1 },
-    views: [{ label: 'Sick leave, last 3 months', f: { range: 'last3', sort: { k: 'sick', dir: -1 } } }, { label: 'This month', f: { range: 'this' } }, { label: 'By department, last month', f: { range: 'last', group: 'dept' } }],
+    views: [{ label: 'Sick leave, last 3 months', f: { range: 'last3', sort: { k: 'sick', dir: -1 } } }, { label: 'Last 15 days', f: { range: 'days15' } }, { label: 'By department, last month', f: { range: 'last', group: 'dept' } }],
   },
   {
     id: 'reg', cat: 'money', title: 'Payroll register', desc: 'Gross, deductions and net pay for every person in a pay period.', icon: 'wallet', kind: 'link', owner: true, link: '/payroll?tab=sheet',
@@ -343,7 +378,7 @@ export function activeCount(def: ReportDef, f: Filters): number {
   return n
 }
 export function viewOn(f: Filters, v: View): boolean {
-  const o: Record<string, unknown> = { range: 'this', dept: '', grade: '', q: '', group: 'none' }
+  const o: Record<string, unknown> = { range: 'this', dept: '', grade: '', q: '', group: 'none', from: '', to: '' }
   for (const k of Object.keys(v.f)) if (k !== 'sort') o[k] = (v.f as any)[k]
   for (const k of Object.keys(o)) if ((f as any)[k] !== o[k]) return false
   if (v.f.sort && (!f.sort || f.sort.k !== v.f.sort.k || f.sort.dir !== v.f.sort.dir)) return false

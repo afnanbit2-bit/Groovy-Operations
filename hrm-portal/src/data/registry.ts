@@ -272,7 +272,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'all',
     own: null,
     fields: {
-      leave_active: 'leaveActive', leave_from: 'leaveFrom', leave_days_annual: 'leaveDaysAnnual', leave_days_casual: 'leaveDaysCasual', leave_days_sick: 'leaveDaysSick',
+      leave_active: 'leaveActive', leave_from: 'leaveFrom', leave_year_start: 'leaveYearStart', leave_days_annual: 'leaveDaysAnnual', leave_days_casual: 'leaveDaysCasual', leave_days_sick: 'leaveDaysSick',
       shift_templates_active: 'shiftTemplatesActive', shift_templates_from: 'shiftTemplatesFrom', holidays: 'holidays',
       ...Object.fromEntries(
         [

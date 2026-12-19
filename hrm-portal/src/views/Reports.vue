@@ -12,6 +12,7 @@ import GradeBadge from '@/components/GradeBadge.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import PageActions from '@/components/PageActions.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
+import LeaveDeptPanel from '@/components/LeaveDeptPanel.vue'
 import ReportTile from '@/components/ReportTile.vue'
 import DeltaLine from '@/components/DeltaLine.vue'
 import { useReportsStore, type Run } from '@/stores/reports'
@@ -168,8 +169,8 @@ const byLabel = computed(() => (filters.group === 'grade' ? 'grade' : 'departmen
 const chart = computed(() => {
   const d = def.value,
     r = run.value
-  if (!d || !r || d.id === 'head' || !r.cur.length) return null
-  const rl = d.kind === 'snap' ? 'Now' : R.RANGE_LABEL[filters.range]
+  if (!d || !r || d.id === 'head' || d.id === 'leave' || !r.cur.length) return null // Leave has its own department panels (LeaveDeptPanel), in the leave screens' two colours
+  const rl = d.kind === 'snap' ? 'Now' : filters.range === 'custom' ? run.value!.range.text : R.RANGE_LABEL[filters.range]
   if (filters.chart === 'line' && d.kind === 'period') {
     const skip = R.noPunchDaysOf(r.env, r.range.cur)
     const bk = R.buckets(r.range.cur, skip)
@@ -191,13 +192,13 @@ const chart = computed(() => {
 })
 const top5 = computed(() => {
   const d = def.value
-  if (!d || d.id === 'head' || !cur.value.length) return null
+  if (!d || d.id === 'head' || d.id === 'leave' || !cur.value.length) return null
   const col = d.cols.find((c) => c.k === sortKey.value.k)
   if (!col || col.t === 'person' || col.t === 'text' || col.t === 'pill' || col.t === 'grade') return null
   const data = cur.value.slice().sort(R.cmpFor(col, sortKey.value.dir)).slice(0, 5)
   return { low: sortKey.value.dir > 0, label: col.label.toLowerCase(), html: CH.rpBars({ title: 'Top 5', fmt: col.t as CH.FmtKey, cats: data.map((x) => ({ label: x.name })), series: [{ name: col.label, color: CH.COL[0], vals: data.map((x) => +x[col.k] || 0) }], stacked: false }, W('top5')) }
 })
-const mix = computed(() => (def.value && def.value.id !== 'head' && cur.value.length ? CH.hdDonut([1, 2, 3, 4, 5].map((g) => ({ label: 'P' + g, v: cur.value.filter((x) => x.grade === g).length, color: CH.COL[g - 1] })), cur.value.length, cur.value.length === 1 ? 'row' : 'rows') : ''))
+const mix = computed(() => (def.value && def.value.id !== 'head' && def.value.id !== 'leave' && cur.value.length ? CH.hdDonut([1, 2, 3, 4, 5].map((g) => ({ label: 'P' + g, v: cur.value.filter((x) => x.grade === g).length, color: CH.COL[g - 1] })), cur.value.length, cur.value.length === 1 ? 'row' : 'rows') : ''))
 
 // headcount dashboard
 const head = computed(() => (def.value?.id === 'head' && run.value && cur.value.length ? R.headModel(cur.value, run.value.env.people, run.value.env.today, filters) : null))
@@ -352,6 +353,7 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
           <template v-else>
             <span v-if="def.kind === 'snap'" class="sc-snap"><Icon name="cal" :size="14" />{{ range?.text }}</span>
             <div v-else class="sc-seg" role="group" aria-label="Date range"><button v-for="(l, k) in R.RANGE_LABEL" :key="k" type="button" :data-rpre="k" :class="{ on: filters.range === k }" @click="filters.range = k">{{ l }}</button></div>
+            <template v-if="filters.range === 'custom' && def.kind !== 'snap'"><input v-model="filters.from" class="inp" type="date" aria-label="From" data-rf="from" :max="filters.to || undefined" /><span class="sc-sm">to</span><input v-model="filters.to" class="inp" type="date" aria-label="To" data-rf="to" :min="filters.from || undefined" /></template>
             <select v-model="filters.dept" class="inp" aria-label="Department" data-rf="dept"><option value="">All departments</option><option v-for="d in store.departments" :key="d" :value="d">{{ d }}</option></select>
             <select v-model="filters.grade" class="inp" aria-label="Grade" data-rf="grade"><option v-for="g in GRADES" :key="g[0]" :value="g[0]">{{ g[1] }}</option></select>
             <input v-model="filters.q" class="inp" type="search" data-rf="q" placeholder="Search person" aria-label="Search person or ID" />
@@ -362,6 +364,7 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
         <div id="sc-rb" ref="body" class="sc-rbd">
           <div v-if="loadErr" class="bn red" role="alert"><span>Could not work out this report. Check your connection and try again.</span></div>
           <div v-else-if="!run" class="muted">Loading the report.</div>
+          <div v-else-if="run.range.error" class="la-note warn" role="status" data-testid="range-error"><Icon name="alert" :size="16" /><span>{{ run.range.error }}</span></div>
           <div v-else-if="!cur.length" class="kcard"><div class="kcb"><div class="emp"><b>No one matches these filters.</b><p>Change the filters or reset them to see the report again.</p><button id="sc-clr" class="btn out" type="button" @click="resetFilters">Reset filters</button></div></div></div>
 
           <!-- headcount dashboard -->
@@ -386,7 +389,8 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
           <!-- every other report -->
           <template v-else>
             <div class="sc-sg"><div v-for="s in stats" :key="s.l" class="sc-sc" data-testid="report-stat"><span class="l">{{ s.l }}</span><span class="v">{{ CH.FMT[s.fmt](s.v) }}</span><div class="d"><DeltaLine :stat="s" :vs="range?.vs" /></div></div></div>
-            <div v-if="note" class="bn amber" role="status" data-testid="report-note"><span>{{ note }}</span></div>
+            <div v-if="note" :class="def.id === 'leave' ? 'la-note' : 'bn amber'" role="status" data-testid="report-note"><span>{{ note }}</span></div>
+            <LeaveDeptPanel v-if="def.id === 'leave'" :rows="cur" />
             <div v-for="(w, i) in run?.warnings" :key="i" class="bn amber" role="status" data-testid="report-warning"><span>{{ w }}</span></div>
             <section v-if="chart" class="kcard sc-cc"><div class="kch"><b id="sc-ct">{{ chart.title }}</b>
               <div v-if="def.kind === 'period'" class="sc-seg" role="group" aria-label="Chart type"><button type="button" data-ct="bar" :class="{ on: filters.chart !== 'line' }" @click="filters.chart = 'bar'">Bars</button><button type="button" data-ct="line" :class="{ on: filters.chart === 'line' }" @click="filters.chart = 'line'">Lines</button></div></div>
@@ -431,6 +435,7 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
     <Dialog v-if="drawer && def" title="Filters" drawer @close="drawer = false">
       <div class="sc-dr">
         <div v-if="def.kind !== 'snap'" class="kf"><label>Date range</label><select v-model="filters.range" class="inp" aria-label="Date range"><option v-for="(l, k) in R.RANGE_LABEL" :key="k" :value="k">{{ l }}</option></select></div>
+        <template v-if="filters.range === 'custom' && def.kind !== 'snap'"><div class="kf"><label>From</label><input v-model="filters.from" class="inp" type="date" aria-label="From" data-rf="from" /></div><div class="kf"><label>To</label><input v-model="filters.to" class="inp" type="date" aria-label="To" data-rf="to" /></div></template>
         <div class="kf"><label>Department</label><select v-model="filters.dept" class="inp" aria-label="Department"><option value="">All departments</option><option v-for="d in store.departments" :key="d" :value="d">{{ d }}</option></select></div>
         <div class="kf"><label>Grade</label><select v-model="filters.grade" class="inp" aria-label="Grade"><option v-for="g in GRADES" :key="g[0]" :value="g[0]">{{ g[1] }}</option></select></div>
         <div class="kf"><label>Person</label><input v-model="filters.q" class="inp" type="search" placeholder="Search person" aria-label="Search person or ID" /></div>

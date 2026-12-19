@@ -41,7 +41,7 @@ export const useLeaveStore = defineStore('leave', () => {
   const canDecide = computed(() => isStaff.value && !session.isQa.value && L.leaveCan(actingAs.value))
   const holidayOf = computed(() => L.holidayFn(rawPolicy.value))
   const active = computed(() => state.value === 'on')
-  const year = computed(() => today.value.slice(0, 4))
+  const year = computed(() => L.leaveYearOf(today.value, policy.value.yearStart))
 
   async function load(force = false) {
     if (!force && status.value === 'ready') return
@@ -56,6 +56,7 @@ export const useLeaveStore = defineStore('leave', () => {
       if (p) {
         flat.leaveActive = p.leave_active
         flat.leaveFrom = p.leave_from
+        flat.leaveYearStart = p.leave_year_start
         flat.leaveDaysAnnual = p.leave_days_annual
         flat.leaveDaysCasual = p.leave_days_casual
         flat.leaveDaysSick = p.leave_days_sick
@@ -70,7 +71,9 @@ export const useLeaveStore = defineStore('leave', () => {
       policy.value = L.leavePolicy({})
       state.value = 'unknown' // refused by the rules (a worker) or unreadable: never assumed on
     }
-    if (state.value !== 'on') {
+    // A worker cannot read the policy under today's rules, so the switch is `unknown` for them. Their OWN requests are still readable (the rules let them), so they are loaded:
+    // what they used and what waits is true without the policy. What is LEFT needs the yearly days, which a worker cannot read, so it is not shown for them (LeaveSelf.vue).
+    if (state.value !== 'on' && !(state.value === 'unknown' && !isStaff.value)) {
       rows.value = []
       status.value = 'ready'
       return

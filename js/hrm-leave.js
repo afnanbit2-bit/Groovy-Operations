@@ -38,7 +38,8 @@ const HLEAVE_TYPE_INFO={
 };
 const HLEAVE_STATUSES=['pending','approved','rejected','cancelled'];
 const HLEAVE_REASON_MIN=5,HLEAVE_REASON_MAX=300,HLEAVE_NOTE_MIN=10,HLEAVE_NOTE_MAX=300,HLEAVE_SPAN_MAX=60,HLEAVE_EDITS_MAX=5;
-const HLEAVE_POLICY_KEYS=['leaveActive','leaveFrom','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick'];
+const HLEAVE_POLICY_KEYS=['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick'];
+const HLEAVE_YEAR_START_DEFAULT='01-01';
 
 function hleaveCan(u){return HLEAVE_USERS.indexOf(String(u==null?'':u))>=0;}
 function hleaveCanManage(){return typeof session!=='undefined'&&!!session&&(hleaveCan(session.u)||(typeof isQaSession==='function'&&isQaSession()));}   // QA harness: view only, its writes are refused (17 Dec 2026)
@@ -74,7 +75,32 @@ function hleavePolicy(p){
     const n=Number(raw);
     if(isFinite(n)&&Math.floor(n)===n&&n>=0&&n<=366)allowance[t]=n>0?n:null;else invalid.push(k);
   });
-  return{active:p.leaveActive===true,from:_hleaveIsDay(p.leaveFrom)?p.leaveFrom:'',allowance,invalid};
+  return{active:p.leaveActive===true,from:_hleaveIsDay(p.leaveFrom)?p.leaveFrom:'',yearStart:hleaveYearStartOf(p.leaveYearStart),allowance,invalid};
+}
+/* ───────────── the leave year ─────────────
+   leaveYearStart is "MM-DD" (default "01-01" = the calendar year, exactly as before; a missing or bad value is "01-01"). A leave year runs from the most recent
+   occurrence of MM-DD on or before a day, to the day before the next one. It is named by the calendar year it STARTS in ("2026" with a 04-01 start = 1 Apr 2026 to
+   31 Mar 2027). 02-29 is allowed: in a year that is not a leap year it falls on 28 Feb. */
+function _hleaveLeap(y){return(y%4===0&&y%100!==0)||y%400===0;}
+function _hleaveYsOk(s){
+  if(typeof s!=='string'||!/^\d{2}-\d{2}$/.test(s))return false;
+  const m=+s.slice(0,2),d=+s.slice(3,5);
+  return m>=1&&m<=12&&d>=1&&d<=new Date(Date.UTC(2024,m,0)).getUTCDate();
+}
+function hleaveYearStartOf(v){return _hleaveYsOk(v)?v:HLEAVE_YEAR_START_DEFAULT;}
+// the day the leave year named `year` starts (year = the calendar year it starts in)
+function hleaveYearFrom(year,ys){
+  const y=+year,s=hleaveYearStartOf(ys);
+  const md=s==='02-29'&&!_hleaveLeap(y)?'02-28':s;
+  return String(y).padStart(4,'0')+'-'+md;
+}
+// {from,to} of the leave year named `year`
+function hleaveYearRange(year,ys){return{from:hleaveYearFrom(year,ys),to:_hleaveAdd(hleaveYearFrom(+year+1,ys),-1)};}
+// the leave year (its name, a string) that a day falls in
+function hleaveYearOf(day,ys){
+  if(!_hleaveIsDay(day))return'';
+  const y=+day.slice(0,4);
+  return String(day>=hleaveYearFrom(y,ys)?y:y-1);
 }
 // Is leave in force on this day? Off, or a day before leaveFrom = no.
 function hleaveActiveOn(pol,day){
@@ -112,17 +138,19 @@ function hleaveCountDays(from,to,half,holidayOf){
 /* ───────────── balances (derived, never stored) ───────────── */
 function _hleaveDayShare(r){return r&&r.halfDay===true?0.5:1;}
 // days of one request that fall in `year` (a request over New Year is split by its counted days)
-function hleaveDaysInYear(r,year){
+function hleaveDaysInYear(r,year,ys){
   if(!r||!Array.isArray(r.dates))return 0;
   const y=String(year);
-  return r.dates.filter(d=>typeof d==='string'&&d.slice(0,4)===y).length*_hleaveDayShare(r);
+  if(hleaveYearStartOf(ys)===HLEAVE_YEAR_START_DEFAULT)return r.dates.filter(d=>typeof d==='string'&&d.slice(0,4)===y).length*_hleaveDayShare(r);
+  const w=hleaveYearRange(y,ys);
+  return r.dates.filter(d=>typeof d==='string'&&_hleaveIsDay(d)&&d>=w.from&&d<=w.to).length*_hleaveDayShare(r);
 }
 /* hleaveUsed(requests, empId, type, year, statuses) -> days. `requests` is any list of leave_requests rows. */
-function hleaveUsed(requests,empId,type,year,statuses){
+function hleaveUsed(requests,empId,type,year,statuses,ys){
   let n=0;
   (Array.isArray(requests)?requests:[]).forEach(r=>{
     if(!r||r.employeeId!==empId||r.type!==type||statuses.indexOf(r.status)<0)return;
-    n+=hleaveDaysInYear(r,year);
+    n+=hleaveDaysInYear(r,year,ys);
   });
   return n;
 }
@@ -132,8 +160,8 @@ function hleaveBalance(pol,requests,empId,year){
   const out={};
   HLEAVE_TYPES.forEach(t=>{
     const allow=pol&&pol.allowance?pol.allowance[t]:null;
-    const used=hleaveUsed(requests,empId,t,year,['approved']);
-    const pending=hleaveUsed(requests,empId,t,year,['pending']);
+    const used=hleaveUsed(requests,empId,t,year,['approved'],pol&&pol.yearStart);
+    const pending=hleaveUsed(requests,empId,t,year,['pending'],pol&&pol.yearStart);
     out[t]={allowance:allow,used,pending,remaining:allow==null?null:allow-used-pending};
   });
   return out;
@@ -147,13 +175,13 @@ function _hleaveFits(pol,requests,row,statuses,except){
   const lab=hleaveTypeLabel(row.type);
   if(allow==null)return lab+' has no yearly allowance set yet. The owners must confirm it with the accountant and enter it in Policy Engine before it can be used.';
   const others=(Array.isArray(requests)?requests:[]).filter(r=>r&&r._id!==except);
-  const years={};
-  (row.dates||[]).forEach(d=>{years[d.slice(0,4)]=true;});
+  const years={},pys=pol&&pol.yearStart;
+  (row.dates||[]).forEach(d=>{years[hleaveYearOf(d,pys)]=true;});
   const ys=Object.keys(years);
   for(let i=0;i<ys.length;i++){
     const y=ys[i];
-    const used=hleaveUsed(others,row.employeeId,row.type,y,statuses);
-    const mine=hleaveDaysInYear(row,y);
+    const used=hleaveUsed(others,row.employeeId,row.type,y,statuses,pys);
+    const mine=hleaveDaysInYear(row,y,pys);
     if(used+mine>allow)return lab+' for '+y+': '+(allow-used)+' day(s) left of '+allow+', and this request needs '+mine+'.';
   }
   return'';
@@ -261,8 +289,9 @@ function hleaveRows(){return Object.keys(_hleaveStore).map(k=>_hleaveStore[k]);}
    reaches into the year can start earlier. Never throws: {rows, unread}. A failed read or an answer from the device copy is `unread`. */
 async function hleaveLoadYear(year){
   try{
+    const w=hleaveYearRange(year,hleavePolicy(typeof hrmPolicies!=='undefined'?hrmPolicies:null).yearStart);
     if(typeof getDocs!=='function'||typeof collection!=='function'||typeof query!=='function'||typeof where!=='function')return{rows:[],unread:true};
-    const lo=_hleaveAdd(year+'-01-01',-92),hi=year+'-12-31';
+    const lo=_hleaveAdd(w.from,-92),hi=w.to;
     const snap=await getDocs(query(collection(db,'leave_requests'),where('from','>=',lo),where('from','<=',hi)));
     if(snap.metadata&&snap.metadata.fromCache)return{rows:[],unread:true};
     const rows=snap.docs.map(d=>Object.assign({_id:d.id},d.data()));
@@ -513,7 +542,7 @@ async function hleaveMine(emp){
     if(snap.metadata&&snap.metadata.fromCache)return{active:true,rows:[],balance:null,year:'',unread:true};
     const id=emp._id||emp.id;
     const rows=snap.docs.map(d=>Object.assign({_id:d.id},d.data())).filter(r=>r.employeeId===id).sort((a,b)=>String(b.from).localeCompare(String(a.from)));
-    const year=_hleaveToday().slice(0,4);
+    const year=hleaveYearOf(_hleaveToday(),pol.yearStart);
     return{active:true,rows,balance:hleaveBalance(pol,rows,id,year),year,unread:false};
   }catch(e){return{active:true,rows:[],balance:null,year:'',unread:true};}
 }
@@ -532,7 +561,7 @@ async function hleaveMeAfterRender(){
   HLEAVE_TYPES.forEach(t=>{
     const b=m.balance[t];
     if(hleaveIsPaid(t)&&b.allowance==null&&!b.used&&!b.pending)return;
-    const line=hleaveTypeLabel(t)+': '+(t==='unpaid'||b.allowance==null?(b.used+' used'):(b.remaining+' left of '+b.allowance))+(b.pending?' ('+b.pending+' waiting for approval)':'')+' in '+m.year;
+    const line=hleaveTypeLabel(t)+': '+(t==='unpaid'||b.allowance==null?(b.used+' used'):(b.remaining+' left of '+b.allowance))+(b.pending?' ('+b.pending+' waiting for approval)':'')+' in '+_hleaveYearWords(m.year,pol.yearStart);
     card.appendChild(_hleaveN('div',null,line)).style.cssText='font-size:14px;margin-top:4px';
   });
   const recent=m.rows.filter(r=>r.status==='approved'||r.status==='pending').slice(0,5);
@@ -560,6 +589,13 @@ function _hleaveFmtAt(ms){
 function _hleaveRangeWords(r){return r.from===r.to?r.from:(r.from+' to '+r.to);}
 function _hleaveDaysWords(r){const d=Number(r.days)||0;return d+(d===1?' day':' days')+(r.halfDay?' (half day)':'');}
 
+// "2026" for a calendar leave year, "1 Apr 2026 to 31 Mar 2027" otherwise
+function _hleaveYearWords(year,ys){
+  if(hleaveYearStartOf(ys)===HLEAVE_YEAR_START_DEFAULT)return String(year);
+  const w=hleaveYearRange(year,ys),M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const f=d=>(+d.slice(8,10))+' '+M[+d.slice(5,7)-1]+' '+d.slice(0,4);
+  return f(w.from)+' to '+f(w.to);
+}
 function renderLeavePage(){
   if(!hleaveCanManage())return'<div class="empty">Leave is restricted to Afnan, Ammar and Mustafa.</div>';
   return'<div id="hleave-root"></div>';
@@ -567,7 +603,7 @@ function renderLeavePage(){
 async function hleaveAfterRender(){
   if(!hleaveCanManage())return;
   const u=_hleaveUi;
-  if(!u.year)u.year=_hleaveToday().slice(0,4);
+  if(!u.year)u.year=hleaveYearOf(_hleaveToday(),_hleavePolicyNow().yearStart);
   if(!u.month)u.month=_hleaveToday().slice(0,7);
   if(!u.form.from){u.form.from=_hleaveToday();u.form.to=u.form.from;}
   _hleavePaint();
@@ -601,7 +637,7 @@ function _hleavePaint(){
   // header
   const head=_hleaveN('div','page-head');
   const title=_hleaveN('div','page-title','Leave');
-  const sub=_hleaveN('div','page-sub','Requests, approvals and yearly balances. Calendar year '+u.year+' (Karachi).');
+  const sub=_hleaveN('div','page-sub','Requests, approvals and yearly balances. Leave year '+_hleaveYearWords(u.year,_hleavePolicyNow().yearStart)+' (Karachi).');
   const hl=_hleaveN('div');hl.appendChild(title);hl.appendChild(sub);head.appendChild(hl);
   const yr=_hleaveN('div');yr.style.cssText='display:flex;gap:6px;align-items:center';
   const prev=_hleaveN('button','btn-outline','◀');prev.title='Previous year';prev.addEventListener('click',()=>{u.year=String(+u.year-1);hleaveReload();});
@@ -833,8 +869,8 @@ function _hleavePaintForm(root,pol){
     let txt='Uses '+c.days+(c.days===1?' day':' days')+'.';
     if(c.skipped.length)txt+=' Not counted: '+c.skipped.map(s=>s.d+' ('+s.why+')').join(', ')+'.';
     if(emp1&&hleaveIsPaid(f.type)&&u.rows){
-      const b=hleaveBalance(pol,u.rows,emp1._id,f.from.slice(0,4))[f.type];
-      txt+=b.allowance==null?' Allowance not set.':' '+b.remaining+' of '+b.allowance+' left in '+f.from.slice(0,4)+'.';
+      const fy=hleaveYearOf(f.from,pol.yearStart),b=hleaveBalance(pol,u.rows,emp1._id,fy)[f.type];
+      txt+=b.allowance==null?' Allowance not set.':' '+b.remaining+' of '+b.allowance+' left in '+_hleaveYearWords(fy,pol.yearStart)+'.';
     }
     prev.textContent=txt;
   }
@@ -857,7 +893,7 @@ if(typeof window!=='undefined'){window.hleaveReload=hleaveReload;}
 
 if(typeof module!=='undefined'&&module.exports){
   module.exports={HLEAVE_USERS,HLEAVE_TYPES,HLEAVE_TYPE_INFO,HLEAVE_STATUSES,HLEAVE_POLICY_KEYS,HLEAVE_REASON_MIN,HLEAVE_REASON_MAX,HLEAVE_NOTE_MIN,HLEAVE_NOTE_MAX,HLEAVE_SPAN_MAX,HLEAVE_EDITS_MAX,
-    hleaveCan,hleaveCanManage,hleaveTypeLabel,hleaveIsPaid,hleavePolicy,hleaveActiveOn,hleaveHolidayFn,hleaveCountDays,hleaveDaysInYear,hleaveUsed,hleaveBalance,
+    hleaveCan,hleaveCanManage,hleaveTypeLabel,hleaveIsPaid,hleavePolicy,hleaveActiveOn,hleaveHolidayFn,hleaveCountDays,hleaveYearStartOf,hleaveYearFrom,hleaveYearRange,hleaveYearOf,hleaveDaysInYear,hleaveUsed,hleaveBalance,
     hleaveMap,hleaveLoad,hleaveReadable,hleaveEmpRange,hleaveDayEntry,hleaveEnsureDay,hleaveDayForget,hleaveChipHTML,hleaveEntryWords,
     hleaveCalendarMonth,hleaveMine,hleaveMeAfterRender,
     hleaveValidate,hleaveBuild,hleaveDecideBuild,hleaveLoadYear,hleaveLoadEmp,hleaveSubmit,hleaveDecide,hleaveRows,renderLeavePage,hleaveAfterRender,hleaveReload};

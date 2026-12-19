@@ -10,6 +10,7 @@ import { useSession } from '@/auth/session'
 import { useAttendanceStore } from './attendance'
 import * as S from '@/logic/shifts'
 import * as R from '@/logic/reports'
+import { leavePolicy, type LeaveRow } from '@/logic/leave'
 import { mergeDepts } from '@/logic/departments'
 import { useDepartmentsStore } from './departments'
 
@@ -67,7 +68,7 @@ export const useReportsStore = defineStore('reports', () => {
     savePrefs()
   }
   function saveView(id: string, label: string, f: R.Filters) {
-    const fx: Partial<R.Filters> = { range: f.range, dept: f.dept, grade: f.grade, q: f.q, group: f.group }
+    const fx: Partial<R.Filters> = { range: f.range, dept: f.dept, grade: f.grade, q: f.q, group: f.group, from: f.from, to: f.to }
     if (f.sort) fx.sort = { k: f.sort.k, dir: f.sort.dir }
     ;(prefs.value.vw[id] = prefs.value.vw[id] || []).push({ label, f: fx })
     savePrefs()
@@ -89,7 +90,16 @@ export const useReportsStore = defineStore('reports', () => {
     } catch {
       unread = true
     }
-    const env: R.Env = { people: people.value, policies: att.rawPolicy, input, approvals, approvalsUnread: unread, today: att.today }
+    // the Leave report's balances need every leave request (staff may read them all); only while leave is on
+    let leave: R.Env['leave']
+    if (leavePolicy(att.rawPolicy).active) {
+      try {
+        leave = { rows: (await store.value.list<any>('Leave Application')).map((r) => storedRow<LeaveRow>('Leave Application', r)), unread: false }
+      } catch {
+        leave = { rows: [], unread: true }
+      }
+    }
+    const env: R.Env = { people: people.value, policies: att.rawPolicy, input, approvals, approvalsUnread: unread, today: att.today, leave }
     loaded = { lo: a, hi: b, env }
     return env
   }
@@ -112,7 +122,8 @@ export const useReportsStore = defineStore('reports', () => {
       const range: R.RangeSpec = { cur: { start: '', end: today }, prev: { start: '', end: prevDay }, text: 'As at ' + R.fmtDay(today), vs: 'vs a year ago', sub: 'As at ' + R.fmtDay(today) + ', compared with a year ago (' + R.fmtDay(prevDay) + ')' }
       return { def, range, cur: R.rowsFor(def, env, range.cur, filters), prev: R.rowsFor(def, env, range.prev!, filters), env, filters, warnings: [] }
     }
-    const range = R.rangeFor(filters.range, today)
+    const range = R.rangeFor(filters.range, today, { from: filters.from, to: filters.to })
+    if (range.error) return { def, range, cur: [], prev: null, env: snapEnv(), filters, warnings: [] }
     const env = await envFor(range.prev ? range.prev.start : range.cur.start, range.cur.end)
     return { def, range, cur: R.rowsFor(def, env, range.cur, filters), prev: range.prev ? R.rowsFor(def, env, range.prev, filters) : null, env, filters, warnings: R.factsText(R.spanFacts(env, range.cur)).concat(range.prev ? R.factsText(R.spanFacts(env, range.prev)).filter((t) => t.startsWith('Nobody')).map((t) => 'Earlier period: ' + t) : []) }
   }

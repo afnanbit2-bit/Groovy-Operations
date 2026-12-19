@@ -5,7 +5,8 @@ import { LEAVE_TYPE_INFO, type LeaveRow } from '@/logic/leave'
 import { whenText } from '@/logic/dates'
 
 const props = defineProps<{ row: LeaveRow; showWho?: boolean }>()
-const THEME: Record<string, string> = { pending: 'amber', approved: 'green', rejected: 'red', cancelled: 'gray' }
+// neutral pills: pending is the one orange outline, approved an outline, the rest plain grey (the leave screens use no hue)
+const THEME: Record<string, string> = { pending: 'a', approved: 'o', rejected: 'n', cancelled: 'n' }
 const label = computed(() => props.row.status[0].toUpperCase() + props.row.status.slice(1))
 const span = computed(() => (props.row.to !== props.row.from ? `${whenText(props.row.from)} to ${whenText(props.row.to)}` : whenText(props.row.from)))
 const history = computed(() => {
@@ -21,7 +22,7 @@ const history = computed(() => {
     <div class="hd">
       <b v-if="showWho">{{ row.employeeName }}</b>
       <b v-else>{{ LEAVE_TYPE_INFO[row.type]?.label || row.type }}</b>
-      <span class="pill" :class="THEME[row.status]" :data-status="row.status">{{ label }}</span>
+      <span class="la-pill" :class="THEME[row.status]" :data-status="row.status">{{ label }}</span>
       <span v-if="!LEAVE_TYPE_INFO[row.type]?.paid" class="sb-chip">Unpaid</span>
     </div>
     <div class="sb-kv">
