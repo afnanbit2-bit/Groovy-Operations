@@ -108,10 +108,12 @@ export const usePayrollStore = defineStore('payroll', () => {
       busy.value = false
     }
   }
+  /** Reads only, any payroll viewer: the slip a first Save draft would store, computed in memory. Nothing is written. */
+  const previewDraft = (empId: string, periodStart: string) => W.previewDraft(env(), empId, periodStart)
   const recalculate = (id: string) => wrap([id], () => W.recalculateDraft(env(), id))
   /** Reads only: have the inputs of this stored draft changed since it was calculated? */
   const draftStatus = (id: string) => W.draftStatus(env(), id)
   const paySelected = (ids: string[], d: { paidOn: string; handedOverBy: string }) => wrap(ids, async () => ({ ok: true, results: await W.paySelected(env(), ids, d) }))
 
-  return { status, slips, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, pay, paySelected, saveDraft, recalculate, draftStatus }
+  return { status, slips, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, pay, paySelected, saveDraft, previewDraft, recalculate, draftStatus }
 })

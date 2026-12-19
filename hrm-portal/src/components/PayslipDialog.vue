@@ -1,25 +1,48 @@
 <script setup lang="ts">
 // One payslip for payroll staff: how the pay was worked out (the stored figures), the draft bar (Save draft, Recalculate, Approve; components/DraftBar.vue), then Unapprove and Mark paid.
 // Display of money is the stored slip; the actions are stores/payrollWriter.ts (ports of the main app's writers) and run only with VITE_PAYROLL_WRITE. Piece and overtime payslips are
-// still made and approved in GRVY Ops (the writer says so when asked).
+// still made and approved in GRVY Ops (the writer says so when asked). Opened with no stored slip (`slipId` empty, `empId` + `periodStart` given) it shows the slip computed in memory, chip
+// "Not saved yet": nothing is written on open; Save draft and Approve (owners) are the explicit writes, and Approve saves the draft first when there is none.
 import WriteOff from '@/components/WriteOff.vue'
 import DraftBar from '@/components/DraftBar.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import Dialog from './Dialog.vue'
 import { usePayrollStore } from '@/stores/payroll'
 import { useToast } from '@/composables'
 import { fromStored } from '@/data/registry'
 import { slipView, pkr, type SlipRecord } from '@/logic/payslip'
-import { slipState, STATE_CHIP, fmtPKR } from '@/logic/payroll'
+import { slipState, STATE_CHIP, fmtPKR, attendanceWarning } from '@/logic/payroll'
 import { whenText, stamp } from '@/logic/dates'
 import { SWITCH_OFF_TEXT } from '@/stores/payrollWriter'
 import { printPayslip } from '@/components/printPayslip'
 
-const props = defineProps<{ slipId: string }>()
+const props = defineProps<{ slipId: string; empId?: string; periodStart?: string }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 const ps = usePayrollStore()
 const toast = useToast()
-const s = computed(() => ps.byId(props.slipId))
+/** The stored slip being shown; once a preview is saved, its id. */
+const curId = ref(props.slipId)
+/** No stored slip yet: the slip computed in memory (writer previewDraft), or the plain reason it cannot be computed. */
+const preview = ref<Record<string, any> | null>(null)
+const previewMsg = ref('')
+const loading = ref(false)
+async function loadPreview() {
+  if (curId.value || !props.empId || !props.periodStart) return
+  loading.value = true
+  previewMsg.value = ''
+  const r = await ps.previewDraft(props.empId, props.periodStart)
+  loading.value = false
+  if (r.ok) preview.value = r.slip
+  else { preview.value = null; previewMsg.value = r.message }
+}
+onMounted(() => void loadPreview())
+const stored = computed(() => ps.byId(curId.value))
+const s = computed(() => stored.value || preview.value)
+const unsaved = computed(() => !stored.value && !!preview.value)
+function savedAs(id: string) {
+  curId.value = id
+  preview.value = null
+}
 const rec = computed(() => (s.value ? fromStored<SlipRecord>('Salary Slip', { id: s.value._id, ...s.value }) : null))
 const view = computed(() => (rec.value ? slipView(rec.value) : null))
 const printing = ref(false)
@@ -28,7 +51,8 @@ async function downloadPdf() {
   printing.value = true
   try { await printPayslip(rec.value) } catch { err.value = 'The PDF could not be opened. Allow pop-ups and printing for this site, then try again.' } finally { printing.value = false }
 }
-const chip = computed(() => (s.value ? STATE_CHIP[slipState(s.value)] : STATE_CHIP.draft))
+const chip = computed(() => (unsaved.value ? { label: 'Not saved yet', theme: 'gray' } : s.value ? STATE_CHIP[slipState(s.value)] : STATE_CHIP.draft))
+const attWarn = computed(() => attendanceWarning(s.value))
 const state = computed(() => (s.value ? slipState(s.value) : 'draft'))
 const err = ref('')
 const notes = ref<string[]>([])
@@ -53,9 +77,20 @@ async function act(p: Promise<{ ok: boolean; message: string; notes?: string[] }
     paying.value = false
   } else err.value = r.message
 }
-const approve = () => act(ps.approve(props.slipId, Number(s.value?.rev) || 0))
-const unapprove = () => act(ps.unapprove(props.slipId, Number(s.value?.rev) || 0))
-const pay = () => act(ps.pay(props.slipId, { paidOn: form.value.paidOn, handedOverBy: form.value.by }))
+/** With no stored draft, Approve saves the previewed slip as a draft (owners only; the writer refuses anyone else) and approves that draft in one action. */
+async function approve() {
+  if (unsaved.value) {
+    err.value = ''
+    const r = await ps.saveDraft(String(s.value!.employeeId), String(s.value!.periodStart))
+    if (!r.ok) { err.value = r.message; return }
+    toast('Draft saved')
+    savedAs(r.id)
+    return act(ps.approve(r.id, Number(ps.byId(r.id)?.rev ?? r.rev) || 0))
+  }
+  return act(ps.approve(curId.value, Number(s.value?.rev) || 0))
+}
+const unapprove = () => act(ps.unapprove(curId.value, Number(s.value?.rev) || 0))
+const pay = () => act(ps.pay(curId.value, { paidOn: form.value.paidOn, handedOverBy: form.value.by }))
 function startPay() {
   err.value = ''
   form.value = { paidOn: ps.today, by: '' }
@@ -98,6 +133,7 @@ function startPay() {
       </section>
       <p v-if="s.otherNote" class="muted" style="margin: 0; font-size: 12.5px">Other deduction: {{ s.otherNote }}</p>
       <p v-if="applied" class="muted" style="margin: 0; font-size: 12.5px" data-testid="applied">{{ applied }}</p>
+      <div v-if="attWarn" class="bn amber" role="status" data-testid="att-warning"><span>{{ attWarn }}</span></div>
       <div v-if="notes.length" class="bn amber" role="status" data-testid="pay-notes"><span>{{ notes.join(' ') }}</span></div>
       <div v-if="err" class="bn red" role="alert" data-testid="slip-error"><span>{{ err }}</span></div>
       <div v-if="paying" class="sc-pf" data-testid="pay-form">
@@ -105,7 +141,7 @@ function startPay() {
         <div class="kf"><label for="pf-by">Handed over by</label><input id="pf-by" v-model="form.by" class="inp kin" type="text" maxlength="60" placeholder="Name" /></div>
         <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
       </div>
-      <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="slipId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" @approve="approve" />
+      <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
       <WriteOff v-if="ps.canView && off && state === 'approved'" :text="SWITCH_OFF_TEXT" testid="switch-off" />
     </div>
     <template #footer>
@@ -119,5 +155,10 @@ function startPay() {
       <span style="flex: 1"></span>
       <button class="btn pri" type="button" data-close @click="emit('close')">Close</button>
     </template>
+  </Dialog>
+  <Dialog v-else title="Payslip" @close="emit('close')">
+    <p v-if="loading" class="muted" style="margin: 0" data-testid="slip-loading">Working out the payslip.</p>
+    <div v-else-if="previewMsg" class="bn amber" role="status" data-testid="slip-unavailable"><span>{{ previewMsg }}</span></div>
+    <template #footer><button class="btn pri" type="button" data-close @click="emit('close')">Close</button></template>
   </Dialog>
 </template>

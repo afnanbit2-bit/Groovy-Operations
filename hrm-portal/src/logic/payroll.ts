@@ -42,6 +42,22 @@ export const STATE_CHIP: Record<SlipState | 'none' | 'blocked', { label: string;
   paidout: { label: 'Paid outside the app', theme: 'violet' }, blocked: { label: 'Cannot be paid', theme: 'red' },
 }
 
+/**
+ * Why a time-paid slip with Present, Late, Late to absent and Absent all at 0 may be paying full basic by accident, in plain words; '' when the counts are not all zero or it is a piece slip.
+ * The engine (pcoreComputeSlip) deducts only for counted absences, so zero counts mean full pay whatever the reason; the slip's own `attendance` block says which reason it was.
+ */
+export function attendanceWarning(s: Row | null | undefined): string {
+  if (!s || s.payType === 'piece') return ''
+  const a: Row = s.attendance && typeof s.attendance === 'object' ? s.attendance : {}
+  if (a.treatment === 'piece') return ''
+  if (n(s.presentDays) || n(s.lateDays) || n(s.lateAbsentEquivalent) || n(s.effectiveAbsentDays)) return ''
+  const head = 'No attendance found for this period: Present, Late, Late to absent and Absent are all 0, so the full basic is being paid.'
+  if (a.treatment === 'ignored') return `${head} Attendance is not counted for this period (the attendance start date in the pay policy is blank or later than the period), so absences cannot reduce pay.`
+  if (a.tracked === false) return `${head} This person has no fingerprint (K40) ID on their profile, so no punches can be matched to them.`
+  if (Array.isArray(a.failedDays) && a.failedDays.length) return `${head} Attendance for ${a.failedDays.length} day${a.failedDays.length === 1 ? '' : 's'} could not be read; Recalculate once it can.`
+  return `${head} Check the fingerprint ID and the attendance for these days before approving.`
+}
+
 export const CYCLE_LABEL = (c: string) => (HRM_PAY_CYCLES[c] ? HRM_PAY_CYCLES[c].label : c)
 export const CYCLES = Object.keys(HRM_PAY_CYCLES)
 

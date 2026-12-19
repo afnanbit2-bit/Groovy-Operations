@@ -141,16 +141,19 @@ describe('payslip dialog: approve, unapprove and mark paid', () => {
     expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0046')!.status).toBe('draft')
     expect(errors).toEqual([])
   })
-  it('a due person with no payslip gets a sentence, not a button that guesses', async () => {
-    await boot({ role: 'owner', path: '/payroll', adapter: fx() })
+  it('a due person with no payslip opens straight to the slip (or the reason it cannot be computed), with no save-first step and nothing written', async () => {
+    const f = fx()
+    await boot({ role: 'owner', path: '/payroll', adapter: f })
     await settle()
     const s = usePayrollStore()
     const none = s.due.find((r) => !r.slip)
     if (!none) return
     ;(q(`[data-due=${none.empId}] [data-act=open]`) as HTMLElement).click()
     await settle()
-    expect(q('[data-testid=no-slip]')!.textContent).toMatch(/save the first draft/)
-    expect(q('[data-testid=draft-bar]')!.dataset.state).toBe('none')
+    expect(q('[data-testid=no-slip]')).toBeNull()
+    // the computed slip when it can be worked out, otherwise the plain reason; never the old "save the first draft" step (the computed slip itself is covered in payroll.draftbar.test.ts)
+    expect(q('[data-testid=slip-detail]') || q('[data-testid=slip-unavailable]') || q('[data-testid=slip-loading]')).not.toBeNull()
+    expect(W(f)).toEqual([])
   })
 })
 

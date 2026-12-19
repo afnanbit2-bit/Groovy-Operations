@@ -484,3 +484,8 @@
 - Gotcha: rules `phBy` binds by = <u>@groovy.op, impossible for externals; added `denimBy()` (externals bound to exact email, staff still phBy) in the Denim blocks.
 - Files: js/pdv2-roles.js, js/auth.js (USER_DEFS + doLogin accepts full email), firestore.rules, database.rules.json, netlify/lib/{signup-core.js,hrm-userdefs.mjs}, hrm-portal/src/auth/userDefs.ts (generated), tests (roles, chat, costs, ledger, intake, ph-mod-classic md5, emulator denim + rtdb), docs.
 - Owner: republish firestore.rules + database.rules.json; create the 4 Auth users in Console (lower-case emails). Pre-existing failures: invariants theme stamp, theboard HRM pages/countdown, qc-dept-retire arfat/raees nav (fails at origin/main too).
+
+## Payroll portal: open slip without save-first (Dec 2026)
+- Decision (Ammar): opening any due employee goes straight to the computed slip, chip "Not saved yet"; no "No payslip yet" dialog.
+- Files: hrm-portal/src/stores/payrollWriter.ts (previewDraft = saveDraft dry run, no write/log), stores/payroll.ts, components/PayslipDialog.vue (preview + Approve saves then approves), components/DraftBar.vue, views/Payroll.vue, logic/payroll.ts (attendanceWarning).
+- Gotcha: zero Present/Late/Absent = full basic by design when attendanceCountsFrom is blank/after period (treatment 'ignored'), or no k40UserId; slip shows an amber warning now.

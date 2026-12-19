@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Payroll (Phase 7, mock `payroll`): the "paid through" strip, then Due, All staff, Runs, History and the Period sheet (the payroll register, also opened from Reports). Owners and Mustafa only
 // (the main app's _canViewPayroll). Every figure is a stored payslip figure; what is due comes from the ported engine (logic/payroll.ts). Approve, Unapprove, Mark paid and Pay selected
-// run only with VITE_PAYROLL_WRITE (default ON, =off turns it off). Saving and recalculating a draft is the bar in components/DraftBar.vue (owners only): a person with no payslip yet gets the bar's first Save draft.
+// run only with VITE_PAYROLL_WRITE (default ON, =off turns it off). Saving and recalculating a draft is the bar in components/DraftBar.vue (owners only): a person with no payslip yet opens the slip computed in memory ("Not saved yet"); Save draft and Approve (owners) are the writes.
 import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -9,7 +9,6 @@ import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
 import PayslipDialog from '@/components/PayslipDialog.vue'
-import DraftBar from '@/components/DraftBar.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import { usePayrollStore } from '@/stores/payroll'
 import { useToast } from '@/composables'
@@ -34,7 +33,8 @@ const hf = ref({ person: '', cycle: '', status: '' })
 const limit = ref(20)
 const sheetCycle = ref('')
 const sheetRun = ref(typeof route.query.run === 'string' ? route.query.run : '')
-const noSlip = ref<{ name: string; label: string; empId: string; periodStart: string } | null>(null)
+/** A due person with no stored payslip: the dialog computes it in memory. */
+const openNew = ref<{ empId: string; periodStart: string } | null>(null)
 
 onMounted(() => void ps.load())
 watch(tab, (t) => void router.replace({ query: { ...route.query, tab: t } }))
@@ -64,11 +64,11 @@ function pickCycle() {
 }
 function openDue(r: (typeof ps.due)[number]) {
   if (r.slip) openId.value = r.slip._id
-  else noSlip.value = { name: r.name, label: r.label, empId: r.empId, periodStart: r.periodStart }
+  else openNew.value = { empId: r.empId, periodStart: r.periodStart }
 }
-function draftSaved(id: string) {
-  noSlip.value = null
-  openId.value = id
+function closeSlip() {
+  openId.value = ''
+  openNew.value = null
 }
 function selectApproved() {
   const m: Record<string, boolean> = {}
@@ -213,12 +213,7 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
       </template>
     </template>
 
-    <PayslipDialog v-if="openId" :slip-id="openId" @close="openId = ''" />
-    <Dialog v-if="noSlip" title="No payslip yet" @close="noSlip = null">
-      <p style="margin: 0" data-testid="no-slip">{{ noSlip.name }} has no payslip for {{ noSlip.label }} yet. An owner can save the first draft here; once it is saved it can be approved and paid.</p>
-      <DraftBar v-if="ps.canView" slip-id="" :emp-id="noSlip.empId" :period-start="noSlip.periodStart" @saved="draftSaved" />
-      <template #footer><button class="btn pri" type="button" data-close @click="noSlip = null">Close</button></template>
-    </Dialog>
+    <PayslipDialog v-if="openId || openNew" :slip-id="openId" :emp-id="openNew?.empId" :period-start="openNew?.periodStart" @close="closeSlip" />
     <Dialog v-if="bulk" title="Pay selected" @close="bulk = false">
       <p style="margin: 0 0 10px; font-size: 13px">{{ dueSel.filter((r) => r.state === 'approved').length }} approved payslip{{ dueSel.filter((r) => r.state === 'approved').length === 1 ? '' : 's' }} will be paid.<template v-if="dueSel.some((r) => r.state !== 'approved')"> {{ dueSel.filter((r) => r.state !== 'approved').length }} not approved yet and will be skipped.</template></p>
       <div class="kform"><div class="kf"><label for="bp-on">Paid on</label><input id="bp-on" v-model="bulkForm.paidOn" class="inp kin" type="date" :max="ps.today" /></div><div class="kf"><label for="bp-by">Handed over by</label><input id="bp-by" v-model="bulkForm.by" class="inp kin" type="text" maxlength="60" placeholder="Name" /></div></div>

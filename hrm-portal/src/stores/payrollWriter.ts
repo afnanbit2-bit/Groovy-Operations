@@ -57,6 +57,25 @@ function begin(env: PayEnv): Refused | null {
   setPageLists(l.slips, l.emps, env.canProcess, l.policies)
   return null
 }
+function beginDry(env: PayEnv): Refused | null {
+  if (!env.canManage) return refusal('forbidden', 'Owners and Mustafa only.')
+  const l = env.lists()
+  setLoadedPolicies(l.policies)
+  setPageLists(l.slips, l.emps, true, l.policies)
+  return null
+}
+/** A transaction stand-in for a preview: reads the live documents (stored names, `id` not `_id`, like the real one) and drops every write. */
+function dryTx(store: ScopedStore) {
+  return async <T>(body: (tx: DocTx) => Promise<T>): Promise<T> => body({
+    get: async (doctype, id) => {
+      const r = await store.getRaw<Row>(doctype, id)
+      if (!r) return null
+      const { _id, ...rest } = r
+      return { id: _id, ...rest } as never
+    },
+    set: () => {}, update: () => {}, newId: () => '',
+  })
+}
 function fail(e: unknown): Refused {
   if (e && (e as { code?: string }).code && !(e as { pind?: boolean }).pind) {
     const x = e as { code: string; message: string; short?: string }
@@ -510,15 +529,15 @@ export async function draftStatus(env: PayEnv, slipId: string): Promise<DraftSta
 }
 
 export type SaveOutcome = { ok: true; code: 'ok'; message: string; id: string; rev: number; status: 'draft'; created: boolean; recalculated: boolean; slip: Row } | Refused
-export interface SaveOpts { expectedRev?: number | null; cycle?: string | null; /** a recalculation: the draft must already exist */ recalc?: boolean }
+export interface SaveOpts { expectedRev?: number | null; cycle?: string | null; /** a recalculation: the draft must already exist */ recalc?: boolean; /** compute only (previewDraft): reads, never writes or logs, needs no write switch and no owner */ dry?: boolean }
 type SaveInput = Record<string, unknown>
 
 /** js/payroll-individual.js _pindSave without `approve`. Creates the draft of the period, or overwrites the existing NON-approved, non-paid draft of the same period (never an approved or paid slip). */
 export async function saveDraft(env: PayEnv, empId: string, periodStart: string, input: SaveInput = {}, opts: SaveOpts = {}): Promise<SaveOutcome> {
   try {
-    const b = begin(env)
+    const b = opts.dry ? beginDry(env) : begin(env)
     if (b) return b
-    if (!env.canProcess) return refusal('forbidden', OWNERS_ONLY_TEXT)
+    if (!opts.dry && !env.canProcess) return refusal('forbidden', OWNERS_ONLY_TEXT)
     const lists = env.lists()
     const emp0 = lists.emps.find((e) => e && e._id === empId)
     if (!emp0) return refusal('missing', 'This employee was not found. Reload the page.')
@@ -565,7 +584,8 @@ export async function saveDraft(env: PayEnv, empId: string, periodStart: string,
     const loanIds = rd.loanRecs.map((l) => l._id as string)
     const user = { u: env.u, name: env.name }
 
-    const out = await env.store.transactStaff(async (tx) => {
+    const run = opts.dry ? dryTx(env.store) : (body: (tx: DocTx) => Promise<{ doc: Row; created: boolean }>) => env.store.transactStaff(body)
+    const out = await run(async (tx) => {
       const tRaw = (await tx.get('Payslip Record', targetId)) as Row | null
       const eRaw = (await tx.get('Employee Record', empId)) as Row | null
       const ovSnaps: Array<ReturnType<typeof snapOf>> = []
@@ -618,12 +638,15 @@ export async function saveDraft(env: PayEnv, empId: string, periodStart: string,
       tx.set('Payslip Record', targetId, clean(d))
       return { doc: d, created: !live }
     })
-    if (env.log) await env.log(out.created ? 'Payslip draft saved' : 'Payslip draft recalculated', `${emp0.name || empId} · ${period.label} · ${fmtPKR(out.doc.netPayable)}`).catch(() => {})
+    if (env.log && !opts.dry) await env.log(out.created ? 'Payslip draft saved' : 'Payslip draft recalculated', `${emp0.name || empId} · ${period.label} · ${fmtPKR(out.doc.netPayable)}`).catch(() => {})
     return { ok: true, code: 'ok', message: out.created ? 'Saved as a draft.' : 'Recalculated.', id: targetId, rev: out.doc.rev, status: 'draft', created: out.created, recalculated: !out.created, slip: { ...out.doc, _id: targetId } }
   } catch (e) {
     return fail(e)
   }
 }
+
+/** The slip the next Save draft would store for this person and period, computed in memory: the same checks and figures as saveDraft, but nothing is written, logged or locked. Any payroll viewer may ask. */
+export const previewDraft = (env: PayEnv, empId: string, periodStart: string): Promise<SaveOutcome> => saveDraft(env, empId, periodStart, {}, { dry: true })
 
 /** Recalculate a stored draft with the inputs as they are now (attendance, policy, balances, loans, purchases). Overwrites only a non-approved, non-paid draft; records `recalculatedAt`. */
 export async function recalculateDraft(env: PayEnv, slipId: string, input: SaveInput = {}, opts: { expectedRev?: number | null } = {}): Promise<SaveOutcome> {
