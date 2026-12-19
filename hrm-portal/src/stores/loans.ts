@@ -15,7 +15,7 @@ import { todayKarachi } from '@/logic/leave'
 import * as L from '@/logic/loans'
 import { ppolPolicy } from '@/logic/ppol'
 import { isProvisionalJoinDate } from '@/logic/employees'
-import { fail, ok, refused, useActor, logActivity, notify, money } from './p6'
+import { fail, ok, refused, useActor, logActivity, notify, money, later, usePending, optimistic } from './p6'
 import { useEmployeesStore, type Emp } from './employees'
 import type { Done } from './leave'
 
@@ -33,6 +33,7 @@ export const useLoansStore = defineStore('loans', () => {
   const rows = ref<LoanRow[]>([])
   const policyDoc = ref<Record<string, unknown> | null>(null)
   const busy = ref(false)
+  const pendingIds = usePending()
   const writeOn = computed(() => who.on('loansWrite'))
   const canRequest = computed(() => who.isOm.value && !who.readOnly.value)
   const isOwner = computed(() => who.isOwner.value && !who.readOnly.value)
@@ -110,8 +111,8 @@ export const useLoansStore = defineStore('loans', () => {
         tx.set('Loan', id, data)
       })
       setRow({ ...(data as unknown as LoanRow), _id: id })
-      await notify({ type: 'loan_request', title: 'Loan approval needed', message: `${who.name.value} asked for a loan of ${money(plan.total)} for ${live.name} (${plan.grade}): ${money(plan.installment)}/month for ${plan.months} months.`, forRole: 'owner', relatedTo: id, priority: 'high', actionRequired: true, actionUrl: 'hrm-loans' })
-      await logActivity('Loan requested', `${live.name} · ${money(plan.total)} over ${plan.months} months · ${money(plan.installment)}/month${plan.reasons.length ? ' · not eligible: ' + plan.reasons.map((r: { code: string }) => r.code).join(', ') : ''}`, who.actor.value, who.session.title.value)
+      later(notify({ type: 'loan_request', title: 'Loan approval needed', message: `${who.name.value} asked for a loan of ${money(plan.total)} for ${live.name} (${plan.grade}): ${money(plan.installment)}/month for ${plan.months} months.`, forRole: 'owner', relatedTo: id, priority: 'high', actionRequired: true, actionUrl: 'hrm-loans' }))
+      later(logActivity('Loan requested', `${live.name} · ${money(plan.total)} over ${plan.months} months · ${money(plan.installment)}/month${plan.reasons.length ? ' · not eligible: ' + plan.reasons.map((r: { code: string }) => r.code).join(', ') : ''}`, who.actor.value, who.session.title.value))
       return { ok: true, message: 'Sent to an owner for approval.', plan }
     } catch (e) {
       return refused(e, 'Not saved')
@@ -189,10 +190,10 @@ export const useLoansStore = defineStore('loans', () => {
       setRow({ ...(res.loanDoc as unknown as LoanRow), _id: loanId })
       setEmp(empId, res.empPatch as Partial<Emp>)
       const plan = res.plan
-      await notify({ type: 'loan_added', title: 'New loan added', message: `A loan of ${money(plan.total)} has been recorded. ${money(plan.installment)}/month for ${plan.months} months starting ${(res.loanDoc as unknown as LoanRow).startMonth}.`, forUser: res.emp.username || '', relatedTo: loanId })
+      later(notify({ type: 'loan_added', title: 'New loan added', message: `A loan of ${money(plan.total)} has been recorded. ${money(plan.installment)}/month for ${plan.months} months starting ${(res.loanDoc as unknown as LoanRow).startMonth}.`, forUser: res.emp.username || '', relatedTo: loanId }))
       const rb = (res.loanDoc as unknown as LoanRow).requestedBy
-      if (!direct && rb && rb !== who.u.value) await notify({ type: 'loan_decision', title: 'Loan approved', message: `The loan of ${money(plan.total)} for ${res.emp.name} was approved by ${who.name.value}.`, forUser: rb, relatedTo: loanId })
-      await logActivity('Loan approved', `${res.emp.name} · ${money(plan.total)} over ${plan.months} months · ${money(plan.installment)}/month (${plan.grade})${res.override ? ' · override: ' + res.override.reason : ''}`, who.actor.value, who.session.title.value)
+      if (!direct && rb && rb !== who.u.value) later(notify({ type: 'loan_decision', title: 'Loan approved', message: `The loan of ${money(plan.total)} for ${res.emp.name} was approved by ${who.name.value}.`, forUser: rb, relatedTo: loanId }))
+      later(logActivity('Loan approved', `${res.emp.name} · ${money(plan.total)} over ${plan.months} months · ${money(plan.installment)}/month (${plan.grade})${res.override ? ' · override: ' + res.override.reason : ''}`, who.actor.value, who.session.title.value))
       return ok('Loan approved.')
     } catch (e) {
       return refused(e, 'Not approved')
@@ -206,25 +207,22 @@ export const useLoansStore = defineStore('loans', () => {
     const why = L.plnClean(reason)
     if (!why) return fail('A reason is required to reject a loan.')
     if (why.length > L.PLN_REASON_MAX) return fail(`The reason must be ${L.PLN_REASON_MAX} characters or fewer.`)
-    busy.value = true
-    try {
-      const res = await store.value.transactStaff(async (tx) => {
-        const cur = await tx.get('Loan', id)
-        if (!cur) throw new Error('This loan no longer exists. Reload the page.')
-        if (cur.status !== 'pending') throw new Error(`This loan is ${cur.status || 'no longer pending'}, not pending. Reload the page.`)
-        const patch = { status: 'rejected', rejectedBy: who.u.value, rejectedByName: who.name.value, rejectedAt: Date.now(), rejectReason: why }
-        tx.update('Loan', id, patch)
-        return { ...cur, ...patch } as unknown as LoanRow
-      })
-      setRow({ ...res, _id: id })
-      if (res.requestedBy && res.requestedBy !== who.u.value) await notify({ type: 'loan_decision', title: 'Loan request rejected', message: `The loan request for ${res.employeeName || ''} was rejected by ${who.name.value}: ${why}`, forUser: res.requestedBy, relatedTo: id, priority: 'normal' })
-      await logActivity('Loan rejected', `${res.employeeName || ''} · ${money(res.totalAmount)} · ${why}`, who.actor.value, who.session.title.value)
-      return ok('Loan rejected.')
-    } catch (e) {
-      return refused(e, 'Not rejected')
-    } finally {
-      busy.value = false
-    }
+    const cur = rows.value.find((x) => x._id === id)
+    if (!cur) return fail('This loan no longer exists. Reload the page.')
+    if (cur.status !== 'pending') return fail(`This loan is ${cur.status || 'no longer pending'}, not pending. Reload the page.`)
+    const patch = { status: 'rejected', rejectedBy: who.u.value, rejectedByName: who.name.value, rejectedAt: Date.now(), rejectReason: why }
+    const snap = { ...cur }
+    return optimistic({
+      pending: pendingIds, key: id, ok: 'Loan rejected.', failWhat: 'Not rejected',
+      apply: () => setRow({ ...cur, ...patch } as LoanRow),
+      rollback: () => setRow(snap),
+      // a transaction with no read: the loan's reject fields are not on the single-patch list, the transaction path writes them
+      write: () => store.value.transactStaff(async (tx) => { tx.update('Loan', id, patch) }),
+      after: () => {
+        if (cur.requestedBy && cur.requestedBy !== who.u.value) later(notify({ type: 'loan_decision', title: 'Loan request rejected', message: `The loan request for ${cur.employeeName || ''} was rejected by ${who.name.value}: ${why}`, forUser: cur.requestedBy, relatedTo: id, priority: 'normal' }))
+        later(logActivity('Loan rejected', `${cur.employeeName || ''} · ${money(cur.totalAmount)} · ${why}`, who.actor.value, who.session.title.value))
+      },
+    })
   }
   /** loanPause / loanResume: loan status, then the person's installment (0 on pause, the loan's own figure on resume). */
   async function pauseResume(id: string, pause: boolean): Promise<Done> {
@@ -242,7 +240,7 @@ export const useLoansStore = defineStore('loans', () => {
       })
       setRow({ ...l, status: pause ? 'paused' : 'active' })
       if (emps.byId(l.employeeId)) setEmp(l.employeeId, { loanMonthlyDeduction: ded })
-      await logActivity(pause ? 'Loan paused' : 'Loan resumed', pause ? `${l.employeeName} · ${money(l.remainingBalance)} remaining` : `${l.employeeName} · ${money(l.monthlyDeduction)}/month`, who.actor.value, who.session.title.value)
+      later(logActivity(pause ? 'Loan paused' : 'Loan resumed', pause ? `${l.employeeName} · ${money(l.remainingBalance)} remaining` : `${l.employeeName} · ${money(l.monthlyDeduction)}/month`, who.actor.value, who.session.title.value))
       return ok(pause ? 'Loan paused.' : 'Loan resumed.')
     } catch (e) {
       return refused(e, pause ? 'Pause failed' : 'Resume failed')
@@ -272,7 +270,7 @@ export const useLoansStore = defineStore('loans', () => {
       })
       setRow({ ...l, ...(patch as Partial<LoanRow>) })
       if (effect && emp) setEmp(emp._id, { loanMonthlyDeduction: effect.monthlyAfter })
-      await logActivity('Loan removed', `${l.employeeName} · ${money(l.remainingBalance)} remaining · was ${l.status} · ${reason}`, who.actor.value, who.session.title.value)
+      later(logActivity('Loan removed', `${l.employeeName} · ${money(l.remainingBalance)} remaining · was ${l.status} · ${reason}`, who.actor.value, who.session.title.value))
       return ok('Loan removed. It is kept under All.')
     } catch (e) {
       return refused(e, 'Remove failed')
@@ -280,5 +278,5 @@ export const useLoansStore = defineStore('loans', () => {
       busy.value = false
     }
   }
-  return { status, rows, busy, writeOn, canRequest, isOwner, pol, today, active, outstanding, clearedYtd, completingThisMonth, load, left, mine, preview, request, approve, reject, pauseResume, remove }
+  return { status, rows, busy, pendingIds, writeOn, canRequest, isOwner, pol, today, active, outstanding, clearedYtd, completingThisMonth, load, left, mine, preview, request, approve, reject, pauseResume, remove }
 })

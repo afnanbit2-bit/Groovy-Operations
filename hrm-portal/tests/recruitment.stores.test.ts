@@ -176,7 +176,10 @@ describe('flag ON: the writes', () => {
     const st = useRecruitmentStore()
     await st.load()
     const o = st.openings.find((x) => x.status === 'Open')!
-    expect((await st.moveOpening(o._id!, 'On hold')).ok).toBe(true)
+    const mo = await st.moveOpening(o._id!, 'On hold')
+    expect(mo.ok).toBe(true)
+    expect(st.openingOf(o._id!)!.status).toBe('On hold') // flipped before the write lands
+    await (mo as { settled?: Promise<unknown> }).settled
     expect(W(f)[0].data).toMatchObject({ status: 'On hold', rev: o.rev + 1, ref: o.ref })
     expect(st.openingOf(o._id!)!.status).toBe('On hold')
     expect((await st.moveOpening(o._id!, 'Draft' as R.OpeningStatus)).ok).toBe(false)
@@ -199,7 +202,7 @@ describe('flag ON: the writes', () => {
     expect(d.notes).toHaveLength(1)
     expect(JSON.stringify(d)).not.toMatch(/3520112345671/)
   })
-  it('stage move and note re-read the document first and append to the trail', async () => {
+  it('stage move re-reads the document in the background write and appends to the trail', async () => {
     live()
     sign('manager', 'mustafa')
     const st = useRecruitmentStore()
@@ -208,7 +211,9 @@ describe('flag ON: the writes', () => {
     // someone else added a note after this screen loaded: it must survive
     await f.set('job_applicants', c._id!, { ...(f.peek('job_applicants', c._id!) as object), notes: [...c.notes, { at: 1, by: 'ammar', text: 'Called him.' }], rev: c.rev + 1 }, { merge: false })
     f.calls.length = 0
-    expect((await st.moveStage(c._id!, 'Offer')).ok).toBe(true)
+    const mv = await st.moveStage(c._id!, 'Offer')
+    expect(mv.ok).toBe(true)
+    await (mv as { settled?: Promise<unknown> }).settled
     const w = W(f)[0]
     expect(w.data).toMatchObject({ stage: 'Offer', rev: c.rev + 2 })
     const notes = w.data!.notes as R.Note[]
