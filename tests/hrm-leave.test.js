@@ -622,6 +622,27 @@ module.exports=async function(){
     s.ok('js/shared.js draws the card after the Me page (behind typeof)',/if\(typeof hleaveMeAfterRender==='function'\)setTimeout\(hleaveMeAfterRender,0\)/.test(sh));
   }
 
+  s.section('leave year start (leaveYearStart, MM-DD): default, a non-January start, 29 Feb');
+  {
+    const row2=(o)=>row(Object.assign({status:'approved'},o));
+    s.ok('default: missing, blank, bad and "01-01" are all the calendar year',['',undefined,null,'13-01','04-31','4-1','abc',5,'02-30'].every(v=>HL.hleaveYearStartOf(v)==='01-01')&&HL.hleavePolicy({}).yearStart==='01-01'&&HL.hleavePolicy({leaveYearStart:'04-01'}).yearStart==='04-01');
+    s.ok('default window is 1 Jan to 31 Dec and the year of a day is its calendar year',J(HL.hleaveYearRange(2026))==='{"from":"2026-01-01","to":"2026-12-31"}'&&HL.hleaveYearOf('2026-12-31')==='2026'&&HL.hleaveYearOf('2027-01-01')==='2027');
+    s.ok('a 04-01 start: 1 Apr 2026 to 31 Mar 2027; 31 Mar 2026 is still 2025 and 1 Apr 2026 is 2026',J(HL.hleaveYearRange(2026,'04-01'))==='{"from":"2026-04-01","to":"2027-03-31"}'&&HL.hleaveYearOf('2026-03-31','04-01')==='2025'&&HL.hleaveYearOf('2026-04-01','04-01')==='2026'&&HL.hleaveYearOf('2027-03-31','04-01')==='2026');
+    s.ok('29 Feb start: it is 29 Feb in a leap year and 28 Feb otherwise, and every day belongs to exactly one window',HL.hleaveYearFrom(2028,'02-29')==='2028-02-29'&&HL.hleaveYearFrom(2027,'02-29')==='2027-02-28'&&J(HL.hleaveYearRange(2027,'02-29'))==='{"from":"2027-02-28","to":"2028-02-28"}'&&J(HL.hleaveYearRange(2028,'02-29'))==='{"from":"2028-02-29","to":"2029-02-27"}'&&HL.hleaveYearOf('2028-02-28','02-29')==='2027'&&HL.hleaveYearOf('2028-02-29','02-29')==='2028'&&HL.hleaveYearOf('2029-02-27','02-29')==='2028'&&HL.hleaveYearOf('2029-02-28','02-29')==='2029');
+    const p04=HL.hleavePolicy(Object.assign({},POLICY,{leaveYearStart:'04-01'}));
+    const cross=row2({from:'2027-03-29',to:'2027-04-03',dates:['2027-03-29','2027-03-30','2027-03-31','2027-04-01','2027-04-02','2027-04-03'],days:6});
+    s.ok('with a 04-01 start a request over 31 Mar is split: 3 days in leave year 2026, 3 in 2027',HL.hleaveDaysInYear(cross,2026,'04-01')===3&&HL.hleaveDaysInYear(cross,2027,'04-01')===3&&HL.hleaveBalance(p04,[cross],'e1','2027').annual.used===3&&HL.hleaveBalance(p04,[cross],'e1','2026').annual.remaining===11);
+    s.ok('the same request on the default year is untouched: all 6 days are calendar 2027',HL.hleaveDaysInYear(cross,2027)===6&&HL.hleaveDaysInYear(cross,2026)===0&&HL.hleaveBalance(POL,[cross],'e1','2027').annual.used===6);
+    s.ok('a half day counts 0.5 inside a non-January year',HL.hleaveBalance(p04,[row2({halfDay:true,days:0.5,from:'2026-12-14',to:'2026-12-14',dates:['2026-12-14']})],'e1','2026').annual.used===0.5);
+    const used=[row2({_id:'u1',from:'2026-12-14',to:'2026-12-16'})];
+    s.ok('fit is judged per leave year: 12 days already used in the year to 31 Mar leave only 2 there, but a 1 Apr request has a fresh year',HL.hleaveValidate(IN({from:'2027-03-30',to:'2027-04-02'}),CTX({emp:E1,policy:p04,requests:[row2({_id:'u2',from:'2026-12-01',to:'2026-12-12',dates:['2026-12-01','2026-12-02','2026-12-03','2026-12-04','2026-12-05','2026-12-07','2026-12-08','2026-12-09','2026-12-10','2026-12-11','2026-12-12'],days:11})]})).ok===true&&!HL.hleaveValidate(IN({from:'2027-03-26',to:'2027-03-31'}),CTX({emp:E1,policy:p04,requests:[row2({_id:'u2',from:'2026-12-01',to:'2026-12-12',dates:['2026-12-01','2026-12-02','2026-12-03','2026-12-04','2026-12-05','2026-12-07','2026-12-08','2026-12-09','2026-12-10','2026-12-11','2026-12-12'],days:11})]})).ok);
+    const a=SC.mkApp({leave:true});
+    const defs=a.app.run('POLICY_DEFS');
+    const get=k=>defs.find(x=>x.key==='leaveYearStart'&&x.key===k);
+    s.ok('leaveYearStart is a policy setting (so it saves through the change-log path), default 01-01, and the parser takes only a real MM-DD',!!get('leaveYearStart')&&get('leaveYearStart').def==='01-01'&&HL.HLEAVE_POLICY_KEYS.indexOf('leaveYearStart')>=0&&a.F._policyParse(get('leaveYearStart'),'04-01').value==='04-01'&&a.F._policyParse(get('leaveYearStart'),'02-29').ok&&['13-01','04-31','4-1','','x'].every(v=>!a.F._policyParse(get('leaveYearStart'),v).ok));
+    s.ok('the dead halfDayCountsAs setting is gone from the definitions and the defaults',!defs.some(x=>x.key==='halfDayCountsAs')&&!/halfDayCountsAs/.test(read('js/hrm.js')));
+  }
+
   s.section('PHASE 3 breaks (failing-first proofs)');
   {
     const brk=(label,from,to,test,expectLabel)=>{let r;try{r=test(loadMut(from,to));}catch(e){r=false;}s.ok('break "'+label+'" fails "'+expectLabel+'"',r===false);};
