@@ -245,7 +245,7 @@ window.gpnRecordReturn = function (id) {
 /* ── the page shell ──────────────────────────────────────────────────────────────────────────────────────────────────────── */
 function _gpnTabsHtml() {
   const tab = (id, icon, label, extra) => '<button type="button" class="gp-tab gpn-tab" id="gptab-' + id + '" onclick="window.switchGPTab(\'' + id + '\')">' + gpnIcon(icon, 17) + '<span>' + label + '</span>' + (extra || '') + '</button>';
-  return '<div class="gp-tabs gpn-tabs" role="tablist" aria-label="Gate pass sections">'
+  return '<div class="gp-tabs gpn-tabs" aria-label="Gate pass sections">'
     + tab('out', 'truck', 'Out now', '<span class="gpn-count" id="gpn-count-out"></span>')
     + tab('outward', 'plus', 'New pass')
     + tab('returns', 'return', 'Returns')

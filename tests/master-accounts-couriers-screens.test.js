@@ -374,6 +374,12 @@ module.exports=async function(){
 
   s.section('the Courier statement form — TCS and Bykea are typed, line by line');
   {
+    // Dates are relative to the real clock so the "not late yet" / "90 days after its last parcel" assertions cannot rot:
+    // the last TCS line is 30 days old, so TCS credits it in 60 days (still in the future); the first line is 2 days earlier.
+    const ISO=ms=>new Date(ms).toISOString().slice(0,10);
+    const LAST=Date.now()-30*864e5,FIRST_D=ISO(LAST-2*864e5),LAST_D=ISO(LAST),FORM_D=ISO(LAST+2*864e5);
+    const CREDIT=new Date(Date.parse(LAST_D+'T00:00:00Z')+90*864e5);
+    const CREDIT_TXT=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][CREDIT.getUTCDay()]+' '+CREDIT.getUTCDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][CREDIT.getUTCMonth()];
     const {app,S,db}=mkApp({seed:seedBase(),globals:{prompt:()=>'entered against the wrong month'}});
     await app.run('maLoad()');
     app.run("_maAttachSt={mode:'authenticated'}");
@@ -384,19 +390,19 @@ module.exports=async function(){
     s.eq('only the typed couriers are offered — PostEx is derived and Blue-Ex opens on the opening balance',J(f0['ma-f-courier'].opts.map(o=>o.v).filter(Boolean)),J(['tcs','bykea']));
     s.eq('…and the courier the page named is chosen',f0['ma-f-courier'].value,'tcs');
     // Lines: typed into state, the totals follow
-    app.run("window.maStLineSet(0,'date','2026-09-10');window.maStLineSet(0,'parcels','12');window.maStLineSet(0,'cod','35,000');window.maStLineSet(0,'fee','1750');window.maStLineSet(0,'tax','280')");
-    app.run("window.maStLineAdd();window.maStLineSet(1,'date','2026-09-12');window.maStLineSet(1,'parcels','2');window.maStLineSet(1,'returned',true);window.maStLineSet(1,'fee','200');window.maStLineSet(1,'tax','30')");
+    app.run("window.maStLineSet(0,'date','"+FIRST_D+"');window.maStLineSet(0,'parcels','12');window.maStLineSet(0,'cod','35,000');window.maStLineSet(0,'fee','1750');window.maStLineSet(0,'tax','280')");
+    app.run("window.maStLineAdd();window.maStLineSet(1,'date','"+LAST_D+"');window.maStLineSet(1,'parcels','2');window.maStLineSet(1,'returned',true);window.maStLineSet(1,'fee','200');window.maStLineSet(1,'tax','30')");
     app.run('_maStPaintTotals()');
     const tot=txt(app.el('ma-st-tot').innerHTML);
     s.ok('the totals follow the lines: parcels, COD, fees, tax and the net',/14 parcels/.test(tot)&&/COD ₨35,000/.test(tot)&&/fees ₨1,950/.test(tot)&&/tax ₨310/.test(tot)&&/net ₨32,740/.test(tot),tot);
-    s.ok('…TCS says when its own account is credited: 90 days after its last parcel',/TCS credits its own account about Fri 11 Dec 2026 — 90 days after its last parcel/.test(tot),tot);
+    s.ok('…TCS says when its own account is credited: 90 days after its last parcel',tot.indexOf('TCS credits its own account about '+CREDIT_TXT+' '+CREDIT.getUTCFullYear()+' — 90 days after its last parcel')>-1,tot);
     s.eq('a returned line disables its COD (a return carries none)',app.el('ma-st-cod-1').disabled,true);
     // Refusals, by name
-    set(app,'ma-f-date','2026-09-14');set(app,'ma-f-ref','TCS-SEP-1');
+    set(app,'ma-f-date',FORM_D);set(app,'ma-f-ref','TCS-SEP-1');
     app.run("_maF.stLines=[{date:'',parcels:'',returned:false,cod:'',fee:'',tax:'',memo:''}]");
     await app.run('window.maSaveForm()');
     s.ok('no lines: refused, and it says to add them',/Add the statement’s lines/.test(said(app))&&S.tx.length===0,said(app));
-    app.run("_maF.stLines=[{date:'2026-09-10',parcels:'12',returned:false,cod:'35000',fee:'1750',tax:'280',memo:''},{date:'2026-09-12',parcels:'2',returned:true,cod:'',fee:'200',tax:'30',memo:'<img src=x onerror=alert(1)>'}]");
+    app.run("_maF.stLines=[{date:'"+FIRST_D+"',parcels:'12',returned:false,cod:'35000',fee:'1750',tax:'280',memo:''},{date:'"+LAST_D+"',parcels:'2',returned:true,cod:'',fee:'200',tax:'30',memo:'<img src=x onerror=alert(1)>'}]");
     await app.run('window.maSaveForm()');
     s.ok('attachments on: the statement itself is required, refused by name',/Attach the courier’s statement — attachments are on, so it is required/.test(said(app))&&S.tx.length===0,said(app));
     app.run("_maF.stLines[0].cod='5.000'");
@@ -414,7 +420,7 @@ module.exports=async function(){
     // It is now uncollected, with its expected day
     const h=app.run("_maPageHTML('ma-in')");
     const tcsSec=(h.split('id="ma-cr-tcs"')[1]||'').split('id="ma-cr-bykea"')[0];
-    s.ok('TCS lists it, ticked to collect, expected 90 days after its last line — not late',/maCourierTick\('tcs','CS-27-0001'/.test(tcsSec)&&/Fri 11 Dec/.test(txt(tcsSec))&&!/late/.test(txt(tcsSec)),txt(tcsSec).slice(0,400));
+    s.ok('TCS lists it, ticked to collect, expected 90 days after its last line — not late',/maCourierTick\('tcs','CS-27-0001'/.test(tcsSec)&&txt(tcsSec).indexOf(CREDIT_TXT)>-1&&!/late/.test(txt(tcsSec)),txt(tcsSec).slice(0,400));
     s.ok('…and TCS and Bykea each offer Record statement',(h.match(/maRecordKind\('statement',\{courier:'(tcs|bykea)'\}\)/g)||[]).length===2&&!/maRecordKind\('statement',\{courier:'postex'/.test(h));
     // Its rail
     app.run("window.maOpenDoc('cpr','CS-27-0001')");

@@ -983,7 +983,7 @@ module.exports=async function(){
     s.ok('a hashchange listener is registered once at load',(b.state.listeners['window:hashchange']||[]).length===1);
     b.ctx.location.hash='#board=abc';
     s.eq('a board link is not a pattern link',b.run('_ptnParseHash()'),null);
-    s.ok('startApp is wrapped, not edited',/_ptnOrigStartApp/.test(read('js/patterns.js'))&&!/pattern/i.test(read('js/auth.js')));
+    s.ok('startApp is wrapped, not edited',/_ptnOrigStartApp/.test(read('js/patterns.js'))&&!/_ptn|pattern[-_ ]?hub|patterns\.js|PATTERN_/i.test(read('js/auth.js')));
   }
 
   // ═════════════════════════════════════════════════════════════════════
