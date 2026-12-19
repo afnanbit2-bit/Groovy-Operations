@@ -272,7 +272,11 @@ module.exports=async function(){
   s.eq('no claim: a worker row',G.deriveRole({email:'haris@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'worker');
   s.eq('no claim: raees (store) is a worker (D6 superseded 19 Dec 2026)',G.deriveRole({email:'raees@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'worker');
   s.eq('no claim: umair (fulfillment) is a worker',G.deriveRole({email:'umair@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'worker');
-  s.ok('no claim: every non-owner/manager/qa table role maps to worker',defs.filter(d=>!['owner','manager','qa'].includes(d.role)).every(d=>G.deriveRole({email:d.email,firebase:{sign_in_provider:'password'}},defs).role==='worker'));
+  s.ok('no claim: every non-owner/manager/qa table role EXCEPT the external partner roles maps to worker',defs.filter(d=>!['owner','manager','qa'].includes(d.role)&&d.role!=='denim_partner').every(d=>G.deriveRole({email:d.email,firebase:{sign_in_provider:'password'}},defs).role==='worker'));
+  const denimDefs=defs.filter(d=>d.role==='denim_partner');
+  s.ok('the table holds the external denim_partner logins',denimDefs.length>=1);
+  s.ok('no claim: every denim_partner row is refused (table_role_not_portal), 19 Dec 2026',denimDefs.every(d=>{const r=G.deriveRole({email:d.email,firebase:{sign_in_provider:'password'}},defs);return r.role==='unapproved'&&r.reason==='table_role_not_portal'}));
+  s.eq('a role claim still overrides the table for a denim_partner email',G.deriveRole({role:'worker',email:denimDefs[0].email,firebase:{sign_in_provider:'password'}},defs).role,'worker');
   s.eq('no claim: an owner row stays owner',G.deriveRole({email:'afnan@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'owner');
   s.eq('no claim: an email not in the table stays unapproved',G.deriveRole({email:'nobody@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'unapproved');
   const PW={sign_in_provider:'password'};
@@ -332,6 +336,8 @@ module.exports=async function(){
   s.ok('store role, managers switch -> 403 (worker is not a manager)',res.statusCode===403);
   res=await fn._handle(ev(tokFor('umair@groovy.op')),mkDeps(ENV('all')));
   s.ok('fulfillment role (umair), all -> 200 as worker',res.statusCode===200&&JSON.parse(res.body).role==='worker');
+  res=await fn._handle(ev(tokFor('baberb26@gmail.com')),mkDeps(ENV('all')));
+  s.ok('external denim_partner (babar), all -> 403, no cookie',res.statusCode===403&&!/hrm_gate=[^;\s]/.test(res.headers['Set-Cookie']||''));
   res=await fn._handle(ev(tokFor('stranger@groovy.op')),mkDeps(ENV('all')));
   s.ok('unknown account, all -> 403',res.statusCode===403);
   const qaTok=(extra)=>tokFor('claude@groovy.op',Object.assign({sub:G.QA_UID},extra||{}));
@@ -404,6 +410,8 @@ module.exports=async function(){
   s.ok('email not in USER_DEFS -> refused',pr.role==='unapproved'&&pr.reason==='email_not_in_table');
   pr=await rr(noEmail('u5'),lkOf('raees@groovy.op','u5'));
   s.ok('email of a store role -> worker (lookup path)',pr.role==='worker'&&pr.reason===null);
+  pr=await rr(noEmail('u7'),lkOf('baberb26@gmail.com','u7'));
+  s.ok('email of a denim_partner -> refused (lookup path)',pr.role==='unapproved'&&pr.reason==='table_role_not_portal');
   pr=await rr(noEmail('u6'),undefined);
   s.ok('no lookup function -> refused',pr.role==='unapproved'&&pr.reason==='lookup_unavailable');
   pr=await rr(Object.assign(noEmail('uid-ammar'),{email:'ammar@groovy.op'}),lkOf('stranger@groovy.op','uid-ammar'));

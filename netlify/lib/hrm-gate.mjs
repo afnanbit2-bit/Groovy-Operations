@@ -28,6 +28,9 @@ export const ROLES = ['owner', 'manager', 'worker', 'qa']
 // the same Firebase uid that firestore.rules isQa() pins (tests/hrm-gate.test.js checks both against the repo).
 export const QA_EMAIL = 'claude@groovy.op'
 export const QA_UID = '8TKOO3GKhBb0NSEEK15LFTIAshI2'
+// USER_DEFS roles that belong to people OUTSIDE Groovy (js/auth.js: 'denim_partner'). They get no HRM link (js/shared.js _HRM_EXCLUDED_ROLES)
+// and are never admitted here from the table. A custom `role` claim still overrides the table (unchanged).
+export const EXTERNAL_PARTNER_ROLES = ['denim_partner']
 export const ACCESS_MODES = ['owner', 'managers', 'all']
 export const ENTER_PATH = '/hrm/enter.html'
 export const SESSION_STATUS_PATH = '/hrm/_session'
@@ -110,6 +113,8 @@ function roleFromTable(email, sub, userDefs) {
   if (def.role === 'owner' || def.role === 'manager') return { role: def.role, source: 'userdefs', reason: null }
   // 19 Dec 2026 (Ammar, supersedes D6): every other USER_DEFS login (worker, store, viewer, packing, fulfillment, csr_lead, designer, ...)
   // is a portal WORKER: own records only. 'qa' is handled above; an email not in the table stays refused.
+  // EXCEPT the external partner logins (EXTERNAL_PARTNER_ROLES: Project Denim, outside Groovy, no employee record; Ammar, 19 Dec 2026): refused.
+  if (EXTERNAL_PARTNER_ROLES.includes(def.role)) return { role: 'unapproved', source: 'userdefs', reason: 'table_role_not_portal' }
   if (typeof def.role === 'string' && def.role) return { role: 'worker', source: 'userdefs', reason: null }
   return { role: 'unapproved', source: 'userdefs', reason: 'table_role_not_portal' }
 }
