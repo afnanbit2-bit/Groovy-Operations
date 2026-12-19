@@ -42,6 +42,12 @@ export function checkNewDept(raw: string, existing: string[]): { ok: true; name:
   return { ok: true, name }
 }
 
+/** The `return` query of the Departments page: an in-app path only ('/openings'), never an address on another site. '' = none or refused. */
+export function safeReturn(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  return /^\/(?!\/)[A-Za-z0-9\-_/]*$/.test(raw) ? raw : ''
+}
+
 /** Merge name lists into one, A to Z. The first spelling of a name wins; the same name in another letter case is dropped. */
 export function mergeDepts(...lists: string[][]): string[] {
   const seen = new Map<string, string>()
