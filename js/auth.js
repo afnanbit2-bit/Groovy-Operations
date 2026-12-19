@@ -1696,8 +1696,14 @@ function _loginPaintKey(){
 }
 window.loginFillSaved=async function(){
   try{
+    const t0=Date.now();
     const c=await navigator.credentials.get({password:true,mediation:'required'});
-    if(!c||!c.password)return;          // closing the list is not an error
+    if(!c||!c.password){
+      // Closing the list is not an error. But an answer that comes back at once means the browser had nothing to show
+      // (a new phone, a new address, a deploy preview: no saved account here yet) and the key looked dead.
+      if(Date.now()-t0<900)showToast('No saved accounts on this device yet. Sign in once with Remember me ticked and it will be listed here.',true);
+      return;
+    }
     const uEl=document.getElementById('l-user'),pEl=document.getElementById('l-pass');
     if(uEl)uEl.value=c.id||'';if(pEl)pEl.value=c.password;
     window.doLogin();

@@ -191,6 +191,19 @@ async function part1(browser, base, vp, theme) {
     await shot(page, 'T1-01-key-sheet-owner-' + tag);
   } catch (e) { R('1a', 'owner device key sheet', false, e.message.split('\n')[0]); }
   await page.context().close();
+  // Cold device (a deploy preview, a new phone): nothing saved. The key button is shown (the browser can list saved passwords) and a real
+  // tap must never be silent. "I clicked on the key icon, nothing happens" (Ammar, PR 146 preview). No stub shortcut: a real click.
+  page = await newPage(browser, base, vp, theme, state, {});
+  try {
+    await page.waitForSelector('#pass-fill-btn:not([hidden])', { timeout: 8000 });
+    await page.evaluate(() => { navigator.credentials.get = () => Promise.resolve(null); });   // the browser had nothing to offer, answered at once
+    await page.click('#pass-fill-btn');
+    await page.waitForSelector('#toast.show', { timeout: 3000 });
+    const t = await txt(page, '#toast');
+    R('1a0', 'cold device (nothing saved): tapping the key says why, never silent', /No saved accounts/.test(t), t);
+    await shot(page, 'T1-00-key-cold-' + tag);
+  } catch (e) { R('1a0', 'cold device key tap gives feedback', false, e.message.split('\n')[0]); }
+  await page.context().close();
   page = await newPage(browser, base, vp, theme, state, { saved: acc('mustafa', 'waqas') });
   try {
     await openKeySheet(page);
