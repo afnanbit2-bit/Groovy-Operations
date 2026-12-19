@@ -8,6 +8,7 @@ import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import { useRequestsStore } from '@/stores/requests'
 import { useSession } from '@/auth/session'
+import { useActor } from '@/stores/p6'
 import { useFeature, useToast } from '@/composables'
 import { ATT_FIXES, ATT_NOTE_MAX, ATT_REASONS, attFixText, type AttRequest } from '@/logic/requests'
 import { whenText } from '@/logic/dates'
@@ -15,6 +16,7 @@ import { todayKarachi } from '@/logic/leave'
 
 const rq = useRequestsStore()
 const session = useSession()
+const actor = useActor()
 const toast = useToast()
 const selfOn = useFeature('selfService')
 const corrOn = useFeature('correctionsWrite')
@@ -108,7 +110,7 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
               <td>{{ whenText(r.day) }}</td><td>{{ r.reason }}</td><td>{{ attFixText(r) }}</td>
               <td><span class="pill" :class="THEME[r.status]">{{ LABEL[r.status] }}</span></td>
               <td>
-                <span v-if="r.status === 'waiting' && !session.isQa.value" class="krow">
+                <span v-if="r.status === 'waiting' && !session.isQa.value && actor.isOm.value && r.employeeUsername !== actor.u.value" class="krow">
                   <button class="btn pri sm" type="button" data-act="approve" @click="open(r, 'approve')">Approve</button>
                   <button class="btn out sm" type="button" data-act="reject" @click="open(r, 'reject')">Reject</button>
                 </span>
