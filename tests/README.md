@@ -85,3 +85,5 @@ Every bug in this list was real. They are the shapes to write tests for:
 - **A transient `_`-prefixed field.** Assert it never reaches the write.
 - **Two surfaces that offer the same actions.** Assert they come from one
   list, or they will drift.
+
+`rules-differential.js` (emulator, by hand): loads two rulesets (`OLD_RULES`, `NEW_RULES`) into two emulator projects and asserts identical allow/deny for every path x identity x op, all derived from the rules text. Use it for any behaviour-preserving refactor of `firestore.rules`.
