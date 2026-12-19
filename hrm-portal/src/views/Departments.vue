@@ -2,8 +2,10 @@
 // Departments (mock 4 and 5, shift-custom-plan PR A). One table: every department (the built-in eight, the ones added by hand, and any name only found on people), its default
 // shift, and how many active people it has. Owners create, rename, remove and pick the default shift; managers read. Writes run only with the recruitment switch
 // (VITE_RECRUITMENT_WRITE, the same one Post a job uses for departments) and only for owners. Remove and Rename are blocked while a department has people (their records hold the
-// department name), and for the built-in table. The shift picked here is what logic/shifts.ts resolves for people with no shift of their own.
+// department name), and for the built-in table. Post a job sends owners here with ?create=1&return=/openings: the Create dialog opens on its own, and creating goes back to
+// the job form with ?dept=<new name>; people who cannot create see a notice and a Back button instead. The shift picked here is what logic/shifts.ts resolves for people with no shift of their own.
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Dialog from '@/components/Dialog.vue'
 import Icon from '@/components/Icon.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -25,10 +27,20 @@ const sr = useShiftRequestsStore()
 const att = useAttendanceStore()
 const session = useSession()
 const toast = useToast()
+const route = useRoute()
+const router = useRouter()
+const ret = computed(() => D.safeReturn(route.query.return))
+const wantCreate = computed(() => route.query.create === '1')
 
 onMounted(async () => {
+  // opened from Post a job: decided before the loads, so a reload lands on the dialog too
+  if (wantCreate.value && isOwner.value && canWrite.value) openCreate()
   await Promise.all([ds.load(true), emp.load(), sr.loadApproved(), att.loadBase().catch(() => undefined)])
 })
+/** Back to where the owner came from (the job form keeps its answers). */
+function goBack() {
+  void router.push({ path: ret.value, query: { resume: '1' } })
+}
 
 const peopleReady = computed(() => emp.status === 'ready')
 const rows = computed(() => D.rowsFor(ds.config, peopleReady.value ? emp.rows : []))
@@ -106,6 +118,7 @@ async function saveCreate() {
   if (!res.ok) { cr.err = res.message; return }
   crOpen.value = false
   toast(res.message)
+  if (ret.value) void router.push({ path: ret.value, query: { dept: res.name } })
 }
 
 // ---- rename and remove ----
@@ -145,8 +158,10 @@ async function confirmRemove() {
       <button class="btn pri sm" type="button" data-testid="dept-create" @click="openCreate"><Icon name="plus" :size="13" />Create department</button>
     </PageActions>
 
+    <div v-if="wantCreate && !isOwner" class="bn gray dp-no" role="status" data-testid="dept-owners-only-box"><span data-testid="dept-owners-only">Only owners can create departments</span><button v-if="ret" class="btn out sm" type="button" data-testid="dept-back" @click="goBack">Back</button></div>
     <div v-if="!isOwner" class="owner-note" role="status">Only owners can create, rename or remove departments. Managers can see this page.</div>
-    <WriteOff v-else-if="switchOff" text="Saving departments is switched off until the switch is turned on (VITE_RECRUITMENT_WRITE). Nothing here can be changed yet." />
+    <div v-else-if="ret" class="dp-back"><button class="btn out sm" type="button" data-testid="dept-back" @click="goBack"><Icon name="back" :size="13" />Back to the job form</button></div>
+    <WriteOff v-if="switchOff" text="Saving departments is switched off until the switch is turned on (VITE_RECRUITMENT_WRITE). Nothing here can be changed yet." />
 
     <div v-if="emp.status === 'loading' || emp.status === 'idle'" class="muted">Loading departments.</div>
     <NeedsRules v-else-if="emp.status === 'denied'" title="This login cannot read the employee list" text="People counts come from the employee list, which the rules let owners and managers read." />
@@ -215,6 +230,8 @@ async function confirmRemove() {
 </template>
 
 <style scoped>
+.dp-no { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.dp-back { margin-bottom: 8px; }
 .owner-note { font-size: 12.5px; color: var(--muted); }
 .dp-card { overflow: visible; }
 .dp-h, .dp-r { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 70px minmax(0, 1.1fr); gap: 10px; align-items: center; padding: 0 14px; }

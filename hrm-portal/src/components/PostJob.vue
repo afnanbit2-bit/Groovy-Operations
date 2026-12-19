@@ -3,23 +3,27 @@
 // Pay is a SALARY RANGE (min and max PKR a month), not a grade band. Owners only; the store checks the role and the VITE_RECRUITMENT_WRITE switch again.
 // Nothing leaves the browser until Save draft or Publish; the preview is drawn here from the form, no outside service.
 import { computed, nextTick, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import Icon from './Icon.vue'
 import PostJobPreview from './PostJobPreview.vue'
 import { useRecruitmentStore } from '@/stores/recruitment'
 import { useDepartmentsStore } from '@/stores/departments'
+import { useJobDraftStore } from '@/stores/jobDraft'
 import { useIsPhone, useToast } from '@/composables'
 import * as R from '@/logic/recruitment'
 import { fmtDate } from '@/logic/format'
 
-const props = defineProps<{ initial: R.JobForm; editId: string }>()
+const props = defineProps<{ initial: R.JobForm; editId: string; initialStep?: number }>()
 const emit = defineEmits<{ (e: 'exit'): void; (e: 'saved'): void }>()
 const rs = useRecruitmentStore()
 const ds = useDepartmentsStore()
+const draft = useJobDraftStore()
+const router = useRouter()
 const toast = useToast()
 const phone = useIsPhone()
 const d = reactive<R.JobForm>(JSON.parse(JSON.stringify(props.initial)))
-const step = ref(1)
-const max = ref(1)
+const step = ref(props.initialStep ?? 1)
+const max = ref(step.value)
 const err = ref<R.Errors>({})
 const ptab = ref<'edit' | 'preview'>('edit')
 const busy = ref(false)
@@ -30,42 +34,19 @@ const tagIn = reactive<Record<string, string>>({ must: '', nice: '' })
 const managers = computed(() => rs.seniors)
 const deptOptions = computed(() => rs.departments)
 
-// ---- "Create new department": the last item of the Department dropdown, for the people who can post (owners)
+// ---- "Create new department": the last item of the Department dropdown, for the people who can post (owners). It does not add anything here: the form is kept
+// (sessionStorage) and the Departments page opens with its Create dialog ready; creating there comes back to this form with the new department selected.
 const NEW_DEPT = '__new__'
-const nd = reactive({ open: false, name: '', err: '', done: '' })
-const ndInput = ref<HTMLInputElement | null>(null)
 function onDept(e: Event) {
   const sel = e.target as HTMLSelectElement
   if (sel.value === NEW_DEPT) {
-    sel.value = d.dept // the choice stays as it was until Add
-    nd.open = true
-    nd.err = ''
-    nd.done = ''
-    void nextTick(() => ndInput.value?.focus())
+    sel.value = d.dept // the choice stays as it was if the owner comes back without creating
+    draft.save({ form: JSON.parse(JSON.stringify(d)) as R.JobForm, editId: props.editId, step: step.value })
+    void router.push({ path: '/departments', query: { create: '1', return: '/openings' } })
     return
   }
   d.dept = sel.value
-  nd.open = false
-  nd.done = ''
   onField('dept')
-}
-function cancelNew() {
-  nd.open = false
-  nd.name = ''
-  nd.err = ''
-}
-async function addNew() {
-  const r = await ds.add(nd.name, deptOptions.value)
-  if (!r.ok || !r.name) {
-    nd.err = r.message
-    return
-  }
-  d.dept = r.name
-  clear('dept')
-  nd.open = false
-  nd.name = ''
-  nd.err = ''
-  nd.done = r.message
 }
 const mustN = computed(() => d.qs.filter((q) => q.type === 'yn' && q.must).length)
 const salBad = computed(() => R.num(d.salMin) && R.num(d.salMax) && R.num(d.salMax) < R.num(d.salMin))
@@ -219,11 +200,8 @@ const reviewHire = computed(() => rows([['Channels', d.sources.join(', ') || 'No
           <!-- 1 Job details -->
           <div v-if="step === 1" class="kform">
             <div class="kf rc-full"><label for="pf-title">Job title*</label><input id="pf-title" v-model="d.title" class="inp" type="text" maxlength="120" placeholder="For example, Machine Operator, Stitching" @input="onField('title')" /><span v-if="err.title" class="rc-err" role="alert">{{ err.title }}</span></div>
-            <div class="kf"><label for="pf-dept">Department*</label><select id="pf-dept" :value="d.dept" class="inp" @change="onDept"><option value="">Select department</option><option v-for="x in deptOptions" :key="x" :value="x">{{ x }}</option><option v-if="ds.canAdd" :value="NEW_DEPT" data-testid="pj-dept-new">+ Create new department</option></select><span v-if="err.dept" class="rc-err" role="alert">{{ err.dept }}</span><span v-else-if="nd.done" class="hnt" role="status">{{ nd.done }}</span>
-              <div v-if="nd.open" class="nd" role="group" aria-label="New department" data-testid="pj-dept-box">
-                <div class="kf"><label for="pf-newdept">New department name</label><input id="pf-newdept" ref="ndInput" v-model="nd.name" class="inp" :class="{ bad: nd.err }" type="text" maxlength="40" placeholder="For example, Embroidery" :aria-invalid="nd.err ? 'true' : undefined" @input="nd.err = ''" @keydown.enter.prevent="addNew" @keydown.esc.prevent="cancelNew" /><span v-if="nd.err" class="rc-err" role="alert">{{ nd.err }}</span><span v-else class="hnt">Your choice stays as it is until you add this.</span></div>
-                <div class="nd-row"><button class="btn pri sm" type="button" data-testid="pj-dept-add" @click="addNew">Add</button><button class="btn out sm" type="button" data-testid="pj-dept-cancel" @click="cancelNew">Cancel</button></div>
-              </div></div>
+            <div class="kf"><label for="pf-dept">Department*</label><select id="pf-dept" :value="d.dept" class="inp" @change="onDept"><option value="">Select department</option><option v-for="x in deptOptions" :key="x" :value="x">{{ x }}</option><option v-if="ds.canAdd" :value="NEW_DEPT" data-testid="pj-dept-new">+ Create new department</option></select><span v-if="err.dept" class="rc-err" role="alert">{{ err.dept }}</span>
+</div>
             <div class="kf"><label for="pf-desig">Designation</label><input id="pf-desig" v-model="d.desig" class="inp" type="text" maxlength="80" placeholder="For example, Machine Operator" /></div>
             <div class="kf"><label for="pf-reports">Reports to</label><select id="pf-reports" v-model="d.reports" class="inp"><option value="">Select a manager</option><option v-for="m in managers" :key="m" :value="m">{{ m }}</option></select></div>
             <div class="kf"><label for="pf-loc">Location</label><select id="pf-loc" v-model="d.loc" class="inp"><option v-for="x in R.PJ_LOCS" :key="x">{{ x }}</option></select></div>

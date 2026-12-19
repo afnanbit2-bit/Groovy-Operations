@@ -3,12 +3,14 @@
 // Recruitment is for owners and managers: a worker never gets here (nav, router) and this screen refuses them too. Writes need VITE_RECRUITMENT_WRITE and the proposed rules.
 import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
 import PostJob from '@/components/PostJob.vue'
 import RichText from '@/components/RichText.vue'
 import { useRecruitmentStore, WRITE_OFF } from '@/stores/recruitment'
+import { useJobDraftStore } from '@/stores/jobDraft'
 import { useToast } from '@/composables'
 import * as R from '@/logic/recruitment'
 import { fmtDate } from '@/logic/format'
@@ -21,6 +23,25 @@ const editId = ref('')
 const initial = ref<R.JobForm>(R.newForm())
 const sel = ref<R.OpeningDoc | null>(null)
 const busy = ref(false)
+const initialStep = ref(1)
+
+// Back from the Departments page (?dept=<new name> after creating, ?resume=1 without): the half-filled Post a job form comes back once. A draft with no such query is stale and dropped.
+const route = useRoute()
+const router = useRouter()
+const drafts = useJobDraftStore()
+{
+  const back = typeof route.query.dept === 'string' || route.query.resume === '1'
+  const dr = back ? drafts.take() : null
+  if (!back) drafts.clear()
+  if (dr && rs.isOwner && rs.writeOn) {
+    initial.value = dr.form
+    if (typeof route.query.dept === 'string' && route.query.dept) initial.value.dept = route.query.dept
+    editId.value = dr.editId
+    initialStep.value = dr.step
+    posting.value = true
+  }
+  if (back) void router.replace({ path: route.path, query: {} })
+}
 
 onMounted(() => void rs.load())
 const list = computed(() => rs.openings.filter((o) => !status.value || o.status === status.value))
@@ -39,11 +60,13 @@ watch(
 )
 
 function start() {
+  initialStep.value = 1
   editId.value = ''
   initial.value = R.newForm()
   posting.value = true
 }
 function edit(o: R.OpeningDoc) {
+  initialStep.value = 1
   editId.value = o._id!
   initial.value = R.formFromOpening(o)
   sel.value = null
@@ -64,7 +87,7 @@ const chips = (a: string[]) => a
 
 <template>
   <div v-if="!rs.isStaff" class="pgw" data-testid="recruit-denied"><NeedsRules title="Owners and managers only." text="This screen is for owners and managers. Ask one of them if you need something here." /></div>
-  <PostJob v-else-if="posting && canPost" :key="editId || 'new'" :initial="initial" :edit-id="editId" @exit="posting = false" @saved="saved" />
+  <PostJob v-else-if="posting && canPost" :key="editId || 'new'" :initial="initial" :edit-id="editId" :initial-step="initialStep" @exit="posting = false" @saved="saved" />
   <div v-else class="pgw" data-testid="openings">
     <PageActions><button v-if="canPost && rs.status === 'ready'" class="btn pri" type="button" data-testid="new-opening" @click="start">+ New Opening</button></PageActions>
     <div v-if="rs.status === 'idle' || rs.status === 'loading'" class="muted">Loading openings.</div>
