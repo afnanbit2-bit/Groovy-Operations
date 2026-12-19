@@ -7,8 +7,10 @@
     //
     // What a document is: an ask that a person works another shift for some days, written by an approver on the person's behalf.
     //   {employeeId, employeeName, department, shift, fromDate, toDate, reason, status, requestedBy, requestedByName, createdAt,
-    //    decidedBy, decidedByName, decidedAt, decisionNote}
-    //   shift is a template key; fromDate and toDate are inclusive Asia/Karachi days (YYYY-MM-DD).
+    //    decidedBy, decidedByName, decidedAt, decisionNote}  + OPTIONAL (PR B, custom shifts and department requests): scope, customStart, customEnd, customLunch
+    //   shift is a template key or 'custom' (then customStart and customEnd are HH:MM, end after start, customLunch is 45 or 60; otherwise those are '' / 0).
+    //   scope is 'person' (default) or 'department' (employeeId is then 'dept:<name>'). fromDate and toDate are inclusive Asia/Karachi days (YYYY-MM-DD);
+    //   a department request may leave BOTH empty = standing: it applies from the day it is decided, with no end. A person request always needs both days.
     //   Once APPROVED, the attendance and payroll maths use that shift for those days only (js/hrm-shifts.js hshiftRequestFor, hrm-portal/src/logic/shifts.ts requestFor).
     //
     // Read:   QA (the repo-wide QA-reads-everything rule), owners and managers (afnan, ammar, mustafa, arfat), and the person themselves
@@ -28,12 +30,16 @@
       return ['employeeId','employeeName','department','shift','fromDate','toDate','reason','status','requestedBy','requestedByName','createdAt','decidedBy','decidedByName','decidedAt','decisionNote'];
     }
     function srqCreateOk(d) {
-      return d.keys().hasOnly(srqKeys()) && d.keys().hasAll(srqKeys())
+      return d.keys().hasOnly(srqKeys().concat(['scope','customStart','customEnd','customLunch'])) && d.keys().hasAll(srqKeys())
+        && d.get('scope','person') in ['person','department']
         && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
         && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 80
         && d.department is string && d.department.size() <= 60
-        && d.shift in ['cutting','stitching','quality_check','fulfilment','store_room','cleaning','office']
-        && phIsDayStr(d.fromDate) && phIsDayStr(d.toDate) && d.toDate >= d.fromDate
+        && d.shift in ['cutting','stitching','quality_check','fulfilment','store_room','cleaning','office','custom']
+        && (d.shift == 'custom' ? d.customStart.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') && d.customEnd.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') && d.customEnd > d.customStart && d.customLunch in [45,60]
+            : d.get('customStart','') == '' && d.get('customEnd','') == '' && d.get('customLunch',0) == 0)
+        && (d.fromDate == '' && d.toDate == '' ? d.get('scope','person') == 'department'
+            : phIsDayStr(d.fromDate) && phIsDayStr(d.toDate) && d.toDate >= d.fromDate)
         && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300
         && d.status == 'waiting'
         && phBy(d.requestedBy)
