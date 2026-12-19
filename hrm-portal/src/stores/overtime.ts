@@ -1,6 +1,8 @@
 // Overtime: the month's overtime days waiting for approval, and Approve / Reject (hovtDecideDay). Reads go through ScopedStore (staff only) and
 // the attendance feed; the decision is ONE whole-document write built by otApprovalBuild from a FRESH read of the stored decision
 // (the original runs it in a transaction; the rules refuse a stale edit, see DECISIONS.md). Writes need VITE_OVERTIME_WRITE (default ON, =off turns it off).
+// LOCK: a day inside the period of a PAID payslip of that person is part of a closed pay run: it cannot be decided or changed. The check is made in decide()
+// from a fresh read of the person's payslips (the screen's copy only decides what the buttons look like), and it fails closed when the payslips cannot be read.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
@@ -15,7 +17,6 @@ import * as O from '@/logic/overtime'
 import { useAttendanceStore, type MonthBundle } from './attendance'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
-import { fmtDate } from '@/logic/format'
 type Rec = Record<string, any>
 const fail = (message: string): Done => ({ ok: false, message })
 
@@ -31,14 +32,17 @@ export const useOvertimeStore = defineStore('overtime', () => {
   const canApprove = computed(() => att.isStaff && !session.isQa.value && S.OT_USERS.includes(att.actingAs as any))
   const writeOn = computed(() => featureOn('overtimeWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
   const policy = computed(() => S.shiftPolicy(att.rawPolicy))
-  const statusText = computed(() => O.statusText(policy.value).replace(/\d{4}-\d{2}-\d{2}/g, fmtDate))
-  const countFrom = computed(() => O.countFromNote(policy.value, att.rawPolicy))
+  /** overtime is counted at all: switched on, has a start date and the shift templates are in force (else the screen says why nothing is here) */
+  const running = computed(() => !!(policy.value.ot.active && policy.value.ot.from && policy.value.active))
+  const spans = ref<O.PaidSpans | null>(null)
   const noGrade = computed(() => S.otNoGrade(att.people))
   const list = computed(() => {
     if (!month.value) return []
     const emps = att.people.filter((e) => isActiveEmployee(e) && String(e.k40UserId || '').trim())
     return O.rows(month.value.range.byEmp as any, emps, approvals.value)
   })
+
+  const items = computed(() => list.value.map((r) => O.toItem(r, policy.value, policy.value.workingDays, spans.value, spans.value === null)))
 
   async function load(key = monthKey.value) {
     status.value = 'loading'
@@ -56,9 +60,22 @@ export const useOvertimeStore = defineStore('overtime', () => {
         approvals.value = {}
         unread.value = true
       }
+      try {
+        spans.value = O.paidSpans(await store.value.listRaw<Rec>('Payslip Record', { status: 'paid' }, { fresh: true }))
+      } catch {
+        spans.value = null
+      }
       status.value = 'ready'
     } catch {
       status.value = 'error'
+    }
+  }
+  /** The person's paid periods, read fresh just before a write. null = could not be read. */
+  async function freshSpans(empId: string): Promise<O.PaidSpans | null> {
+    try {
+      return O.paidSpans(await store.value.listRaw<Rec>('Payslip Record', { employeeId: empId }, { fresh: true }))
+    } catch {
+      return null
     }
   }
 
@@ -74,6 +91,9 @@ export const useOvertimeStore = defineStore('overtime', () => {
     if (date >= att.today) return fail('That day is not over yet.')
     const id = S.otApprovalId(empId, date)
     if (pendingIds.value.has(id)) return fail('Already saving.')
+    const sp = await freshSpans(empId)
+    if (!sp) return fail('Could not check whether this day belongs to a closed pay run, so nothing was changed. Try again.')
+    if (O.isLockedDay(sp, empId, date)) return fail('This day is in a pay run that has been paid, so it is locked. Nothing was changed.')
     const key = empId + '|' + date
     const was = approvals.value[key]
     const prev = was ? ({ ...(was as Rec) } as Rec) : null
@@ -92,5 +112,20 @@ export const useOvertimeStore = defineStore('overtime', () => {
       write: () => store.value.setStaff('Overtime Approval', id, b.data as Rec),
     })
   }
-  return { month, approvals, pendingIds, unread, status, monthKey, canApprove, writeOn, policy, statusText, countFrom, noGrade, list, load, decide }
+  /** Decide several days one after the other (each is its own whole-document write). Returns how many were saved and the first refusal. */
+  async function decideMany(days: Array<{ empId: string; date: string; minutes: number | null }>, st: 'approved' | 'rejected'): Promise<{ done: number; failed: number; message: string }> {
+    let done = 0,
+      failed = 0,
+      message = ''
+    for (const d of days) {
+      const r = await decide(d.empId, d.date, st, st === 'approved' ? d.minutes : null)
+      if (r.ok) done++
+      else {
+        failed++
+        message = message || r.message
+      }
+    }
+    return { done, failed, message }
+  }
+  return { month, approvals, pendingIds, unread, status, monthKey, canApprove, writeOn, policy, running, spans, noGrade, list, items, load, decide, decideMany }
 })

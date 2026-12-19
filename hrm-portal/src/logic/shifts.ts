@@ -891,6 +891,14 @@ export function otApprovalMap(rows: OtApproval[]): Record<string, OtApproval> {
   })
   return m
 }
+/** The hourly overtime rate payroll uses for one day: basic * 60 / (working days * paid minutes of that day's shift). 0 when any part is missing.
+ *  otSummary below calls this, so the Overtime screen's rupee figures can never drift from what a payslip pays. */
+export function otDayRate(basic: unknown, paidMin: number, workingDays: number): number {
+  const b = Number(basic) || 0
+  return paidMin > 0 && workingDays > 0 ? (b * 60) / (workingDays * paidMin) : 0
+}
+/** Rupees for `minutes` of overtime at `rate` an hour (unrounded; the multiplier is the policy's). */
+export const otMinutesPay = (minutes: number, rate: number, multiplier: number): number => (minutes / 60) * rate * multiplier
 /** hshiftOtSummary: what a payslip pays for one person's overtime days (fail closed when unread). */
 export function otSummary(emp: unknown, otDays: OtTallyDay[], approvals: Record<string, OtApproval> | null, policies: unknown, opts: { unread?: boolean; workingDays?: number } = {}) {
   const pol = norm(policies)
@@ -911,7 +919,7 @@ export function otSummary(emp: unknown, otDays: OtTallyDay[], approvals: Record<
     if (!x || !isDay(x.d) || !(x.m > 0)) return
     const cm = Math.min(x.m, o.dailyCapMinutes) // 18 Dec 2026: a day never pays above the daily cap, whatever was stored or approved
     if (!(cm > 0)) return
-    const rate = x.p > 0 && wd > 0 ? (basic * 60) / (wd * x.p) : 0
+    const rate = otDayRate(basic, x.p, wd)
     const ap = approvals && approvals[(e._id || e.id) + '|' + x.d]
     let paid = 0,
       status: string
@@ -927,7 +935,7 @@ export function otSummary(emp: unknown, otDays: OtTallyDay[], approvals: Record<
     if (opts.unread) paid = 0
     if (paid > 0) {
       out.minutes += paid
-      total += (paid / 60) * rate * o.multiplier
+      total += otMinutesPay(paid, rate, o.multiplier)
       if (rate0 === null) rate0 = rate
     }
     out.days.push({ d: x.d, computed: cm, paid, status, kind: x.k, rate: Math.round(rate * 100) / 100 })
