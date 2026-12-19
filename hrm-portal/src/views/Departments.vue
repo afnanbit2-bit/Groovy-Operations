@@ -11,18 +11,23 @@ import PageActions from '@/components/PageActions.vue'
 import WriteOff from '@/components/WriteOff.vue'
 import { useDepartmentsStore } from '@/stores/departments'
 import { useEmployeesStore } from '@/stores/employees'
+import { useShiftRequestsStore } from '@/stores/shiftRequests'
+import { useAttendanceStore } from '@/stores/attendance'
 import { useSession } from '@/auth/session'
 import { useToast } from '@/composables'
 import * as D from '@/logic/departments'
 import { TEMPLATE_ORDER } from '@/logic/shifts'
+import * as SR from '@/logic/shiftRequests'
 
 const ds = useDepartmentsStore()
 const emp = useEmployeesStore()
+const sr = useShiftRequestsStore()
+const att = useAttendanceStore()
 const session = useSession()
 const toast = useToast()
 
 onMounted(async () => {
-  await Promise.all([ds.load(true), emp.load()])
+  await Promise.all([ds.load(true), emp.load(), sr.loadApproved(), att.loadBase().catch(() => undefined)])
 })
 
 const peopleReady = computed(() => emp.status === 'ready')
@@ -31,6 +36,7 @@ const known = computed(() => rows.value.map((r) => r.name))
 const isOwner = computed(() => session.role.value === 'owner')
 const canWrite = computed(() => ds.canWrite)
 const switchOff = computed(() => isOwner.value && !canWrite.value)
+const standingOf = (name: string): string => { const x = sr.standing[name.trim().replace(/\s+/g, ' ').toLowerCase()]; return x ? SR.standingText(att.rawPolicy, x) : '' }
 const peopleText = (n: number) => `Has ${n} ${n === 1 ? 'person' : 'people'}`
 
 const SHIFT_OPTIONS = TEMPLATE_ORDER.map((k) => ({ value: k as D.ShiftChoice, text: D.shiftText(k, undefined) }))
@@ -154,6 +160,7 @@ async function confirmRemove() {
             </select>
             <button v-if="canWrite && r.shift === 'custom'" class="btn sm out" type="button" data-edit-custom @click="openCustom(r)">Edit times</button>
             <span v-if="!r.shift" class="pill amber" data-no-shift>{{ D.NO_SHIFT }}</span>
+            <span v-if="standingOf(r.name)" class="pill violet" data-standing :title="'An approved request with no end date. It acts as an open-ended request; the default shift above is not changed.'">{{ standingOf(r.name) }}</span>
           </div>
           <div class="dp-c dp-num"><span class="dp-lbl">People</span><span data-people>{{ r.people }}</span></div>
           <div v-if="canWrite" class="dp-a">

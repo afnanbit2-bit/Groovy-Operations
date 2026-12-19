@@ -484,3 +484,10 @@
 - Gotcha: rules `phBy` binds by = <u>@groovy.op, impossible for externals; added `denimBy()` (externals bound to exact email, staff still phBy) in the Denim blocks.
 - Files: js/pdv2-roles.js, js/auth.js (USER_DEFS + doLogin accepts full email), firestore.rules, database.rules.json, netlify/lib/{signup-core.js,hrm-userdefs.mjs}, hrm-portal/src/auth/userDefs.ts (generated), tests (roles, chat, costs, ledger, intake, ph-mod-classic md5, emulator denim + rtdb), docs.
 - Owner: republish firestore.rules + database.rules.json; create the 4 Auth users in Console (lower-case emails). Pre-existing failures: invariants theme stamp, theboard HRM pages/countdown, qc-dept-retire arfat/raees nav (fails at origin/main too).
+
+## HRM portal PR B: custom shifts + department requests (19 Dec 2026, branch claude/project-thread-iaztwy)
+- Goal: shift_requests gain scope person|department, customStart/End/Lunch (45|60), shift 'custom'; dept request dates optional.
+- Decisions: dept request with dates off stores fromDate='' toDate='' and applies from the Karachi day of decidedAt, no end; standing request is just an open-ended request (does NOT rewrite dept default; Departments page shows read-only note). Dept request stored with employeeId 'dept:<name>'. New rules keys optional (old shape still valid). Latest decided wins across person+dept; overlaps reported only inside one subject.
+- Files: logic/shifts.ts (requestFor 4th arg dept, karachiDay, requestTouches), logic/shiftRequests.ts (buildRequest, previewLine, periodText, standingByDept), stores/shiftRequests.ts, stores/attendance.ts (reader filter), views/ShiftRequests.vue, views/Departments.vue, data/registry.ts, rules/shift_requests.rules.txt, tests/rules-emulator-hrm-portal.js, docs/claude/payroll.md.
+- Rules: /mnt/project-files/hrm/shift-custom-rules/ (firestore.rules +497 bytes, ROLLBACK, DEPLOY.md, emulator test). Needs Console republish by Ammar.
+- Gotcha: main-app js/hrm-shifts.js NOT ported: it ignores custom/dept requests, so main-app payroll differs from portal for those days.

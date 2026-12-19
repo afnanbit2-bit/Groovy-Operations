@@ -350,7 +350,7 @@ export interface Shift {
   template: TemplateKey | null
   /** only when an approved shift request decides the day */
   requestId?: string
-  /** only when a department's custom shift decides the day (the Departments page): its lunch minutes, since there is no template to read them from */
+  /** only when a custom shift decides the day (a department's, from the Departments page, or a request's): its lunch minutes, since there is no template to read them from */
   lunchMinutes?: number
 }
 
@@ -359,8 +359,15 @@ export interface ShiftRequest {
   _id?: string
   employeeId?: string
   empId?: string
-  /** a template key (TEMPLATE_ORDER) */
+  /** a template key (TEMPLATE_ORDER), or 'custom' (then customStart, customEnd and customLunch decide) */
   shift?: string
+  /** 'person' (default, also for old documents) or 'department' (everyone in `department`) */
+  scope?: string
+  department?: string
+  customStart?: string
+  customEnd?: string
+  customLunch?: number
+  /** a person request needs both days; a department request may leave both empty (standing: from the day it was decided, no end) */
   fromDate?: string
   toDate?: string
   status?: string
@@ -372,40 +379,84 @@ const reqId = (r: Rec | null | undefined): string => {
   const v = r ? (r.employeeId != null ? r.employeeId : r.empId) : null
   return v == null ? '' : String(v)
 }
-const reqUsable = (r: Rec | null | undefined): boolean => !!r && typeof r === 'object' && r.status === 'approved' && reqId(r) !== '' && isDay(r.fromDate) && isDay(r.toDate) && r.toDate >= r.fromDate
-const reqKnown = (r: Rec): boolean => typeof r.shift === 'string' && (TEMPLATE_ORDER as readonly string[]).indexOf(r.shift) >= 0
+const isDeptReq = (r: Rec): boolean => r.scope === 'department'
+/** The department a department request is for, in the form people's departments are compared in (matchDept's normText). */
+const reqDept = (r: Rec): string => normText(r.department)
+/** The subject a request is about: one person or one department. Requests overlap only inside one subject. */
+const reqSubject = (r: Rec): string => (isDeptReq(r) ? 'd:' + reqDept(r) : 'p:' + reqId(r))
+/** Karachi has no daylight saving: a fixed +5 hours. */
+export const karachiDay = (ms: number): string => new Date(ms + 5 * 3600000).toISOString().slice(0, 10)
+/** The inclusive days a request covers, or null when it has none that can be used. A department request with no dates is standing: from the day it was decided on. */
+function reqSpan(r: Rec): { from: string; to: string } | null {
+  if (isDeptReq(r)) {
+    if (reqDept(r) === '') return null
+    const hasFrom = isDay(r.fromDate),
+      hasTo = isDay(r.toDate)
+    if (r.fromDate && !hasFrom) return null
+    if (r.toDate && !hasTo) return null
+    let from = hasFrom ? (r.fromDate as string) : ''
+    if (!from) {
+      if (typeof r.decidedAt !== 'number' || !isFinite(r.decidedAt) || r.decidedAt <= 0) return null
+      from = karachiDay(r.decidedAt)
+    }
+    const to = hasTo ? (r.toDate as string) : '9999-12-31'
+    return to >= from ? { from, to } : null
+  }
+  return reqId(r) !== '' && isDay(r.fromDate) && isDay(r.toDate) && r.toDate >= r.fromDate ? { from: r.fromDate as string, to: r.toDate as string } : null
+}
+const reqUsable = (r: Rec | null | undefined): boolean => !!r && typeof r === 'object' && r.status === 'approved' && reqSpan(r) !== null
+/** A request's shift is known: a template key, or custom times that are valid (HH:MM, end after start, lunch 0 to 240 minutes). */
+const reqKnown = (r: Rec): boolean => {
+  if (r.shift === 'custom') return timeOk(r.customStart) && timeOk(r.customEnd) && minOf(r.customEnd) > minOf(r.customStart) && intIn(r.customLunch, 0, 240)
+  return typeof r.shift === 'string' && (TEMPLATE_ORDER as readonly string[]).indexOf(r.shift) >= 0
+}
 function reqLater(a: Rec, b: Rec): boolean {
   const n = (x: unknown) => (typeof x === 'number' && isFinite(x) ? x : 0)
   if (n(a.decidedAt) !== n(b.decidedAt)) return n(a.decidedAt) > n(b.decidedAt)
   if (n(a.createdAt) !== n(b.createdAt)) return n(a.createdAt) > n(b.createdAt)
   return String(a._id || '') > String(b._id || '')
 }
-// The requests of ONE person, found without scanning the whole list for every person and day. Cached per list, rebuilt when its length changes.
+// The requests of ONE person (or one department), found without scanning the whole list for every person and day. Cached per list, rebuilt when its length changes.
 const reqIdx = new WeakMap<object, { n: number; m: Record<string, ShiftRequest[]> }>()
-function reqByEmp(requests: ShiftRequest[]): Record<string, ShiftRequest[]> {
+function reqBySubject(requests: ShiftRequest[]): Record<string, ShiftRequest[]> {
   const hit = reqIdx.get(requests)
   if (hit && hit.n === requests.length) return hit.m
   const m: Record<string, ShiftRequest[]> = Object.create(null)
   for (const r of requests) {
     if (!r || typeof r !== 'object') continue
-    const id = reqId(r)
-    if (id !== '') (m[id] || (m[id] = [])).push(r)
+    const k = isDeptReq(r) ? (reqDept(r) === '' ? '' : reqSubject(r)) : reqId(r) === '' ? '' : reqSubject(r)
+    if (k !== '') (m[k] || (m[k] = [])).push(r)
   }
   reqIdx.set(requests, { n: requests.length, m })
   return m
 }
-/** hshiftRequestFor: the approved request that decides `empId`'s shift on `dateStr` (the one decided latest wins an overlap), or null. */
-export function requestFor(requests: ShiftRequest[] | null | undefined, empId: unknown, dateStr: string): ShiftRequest | null {
-  if (!Array.isArray(requests) || !requests.length || empId == null || !isDay(dateStr)) return null
-  const mine = reqByEmp(requests)[String(empId)]
-  if (!mine) return null
+/** hshiftRequestFor: the approved request that decides `empId`'s shift on `dateStr` (the one decided latest wins an overlap), or null.
+ *  `dept` is the person's department text: a department request matches the person when it names the same department (matchDept compares the same way). */
+export function requestFor(requests: ShiftRequest[] | null | undefined, empId: unknown, dateStr: string, dept?: unknown): ShiftRequest | null {
+  if (!Array.isArray(requests) || !requests.length || !isDay(dateStr)) return null
+  const idx = reqBySubject(requests)
+  const mine = empId == null ? undefined : idx['p:' + String(empId)]
+  const dk = normText(dept)
+  const ours = dk === '' ? undefined : idx['d:' + dk]
+  if (!mine && !ours) return null
   let best: ShiftRequest | null = null
-  for (const r of mine) {
-    if (r.status !== 'approved' || dateStr < (r.fromDate as string) || dateStr > (r.toDate as string)) continue // cheap checks first: this runs for every person and day of a payroll window
-    if (!reqUsable(r) || !reqKnown(r)) continue
-    if (!best || reqLater(r, best)) best = r
+  for (const list of [mine, ours]) {
+    if (!list) continue
+    for (const r of list) {
+      if (r.status !== 'approved') continue
+      if (!isDeptReq(r) && (dateStr < (r.fromDate as string) || dateStr > (r.toDate as string))) continue // cheap checks first: this runs for every person and day of a payroll window
+      if (!reqUsable(r) || !reqKnown(r)) continue
+      const sp = reqSpan(r)!
+      if (dateStr < sp.from || dateStr > sp.to) continue
+      if (!best || reqLater(r, best)) best = r
+    }
   }
   return best
+}
+/** Whether an approved request can matter for [start, end] (a reader's cheap filter; an unusable one is dropped here and flagged by requestIssues). */
+export function requestTouches(r: ShiftRequest, start: string, end: string): boolean {
+  const sp = reqSpan(r)
+  return !!sp && sp.from <= end && sp.to >= start
 }
 export interface RequestIssue {
   id: string
@@ -419,7 +470,7 @@ export function requestIssues(requests: ShiftRequest[] | null | undefined): Requ
     ok: ShiftRequest[] = []
   ;(Array.isArray(requests) ? requests : []).forEach((r) => {
     if (!r || typeof r !== 'object' || r.status !== 'approved') return
-    if (reqId(r) === '' || !isDay(r.fromDate) || !isDay(r.toDate) || (r.toDate as string) < (r.fromDate as string)) {
+    if (!reqUsable(r)) {
       out.push({ id: String(r._id || ''), employeeId: reqId(r), kind: 'bad_dates' })
       return
     }
@@ -433,7 +484,9 @@ export function requestIssues(requests: ShiftRequest[] | null | undefined): Requ
     for (let j = i + 1; j < ok.length; j++) {
       const a = ok[i],
         b = ok[j]
-      if (reqId(a) === reqId(b) && (a.fromDate as string) <= (b.toDate as string) && (b.fromDate as string) <= (a.toDate as string)) {
+      const sa = reqSpan(a)!,
+        sb = reqSpan(b)!
+      if (reqSubject(a) === reqSubject(b) && sa.from <= sb.to && sb.from <= sa.to) {
         const w = reqLater(a, b) ? a : b,
           l = w === a ? b : a
         out.push({ id: String(l._id || ''), employeeId: reqId(l), kind: 'overlap', other: String(w._id || '') })
@@ -461,7 +514,22 @@ export function resolveShift(emp: unknown, dateStr: string, policies: unknown, r
     }
   }
   // an APPROVED shift request covering this day beats everything below, for that day only
-  const rq = requestFor(requests, e._id || e.id, dateStr)
+  const rq = requestFor(requests, e._id || e.id, dateStr, e.department)
+  if (rq && rq.shift === 'custom') {
+    // custom times written on the request win over every template: same shape as a department's custom shift (the policy's grace, Monday to Saturday)
+    return {
+      start: rq.customStart as string,
+      end: rq.customEnd as string,
+      graceLate: pol.graceLate,
+      graceEarly: 0,
+      workDay: d >= 0 ? DEFAULT_TEMPLATES.office.workDays.indexOf(d) >= 0 : true,
+      isHoliday: !!holidayOf(pol, dateStr),
+      source: 'request',
+      template: null,
+      requestId: String(rq._id || ''),
+      lunchMinutes: rq.customLunch as number,
+    }
+  }
   if (rq) {
     const rt = pol.templates[rq.shift as TemplateKey]
     return {

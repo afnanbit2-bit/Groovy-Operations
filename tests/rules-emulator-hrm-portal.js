@@ -721,6 +721,26 @@ function splice(base,snippets){
   const sqPut=(w,data,id)=>setDoc(doc(as(w),'shift_requests',id||'s1'),data);
   const sqDecide=(w,to,extra,id)=>updateDoc(doc(as(w),'shift_requests',id||'s1'),Object.assign({status:to,decidedBy:w.u||'anon',decidedByName:w.u||'anon',decidedAt:NOW(),decisionNote:''},extra||{}));
 
+  // PR B: custom shifts and department requests (optional keys scope, customStart, customEnd, customLunch; shift may be 'custom'; a department request may have no dates)
+  const SQN=(o)=>SQ(Object.assign({scope:'person',customStart:'',customEnd:'',customLunch:0},o||{}));
+  const SQC=(o)=>SQN(Object.assign({shift:'custom',customStart:'08:00',customEnd:'16:00',customLunch:45},o||{}));
+  const SQD=(o)=>SQN(Object.assign({scope:'department',employeeId:'dept:Stitching',employeeName:'Stitching',fromDate:'',toDate:''},o||{}));
+  await t('shift_requests (custom): valid custom, department with and without dates, and the old shape are created; bad time, bad lunch, unknown shift, person without dates are not',async()=>{
+    await reset();
+    await assertSucceeds(sqPut(MGR_P4,SQC(sqBy(MGR_P4)),'c1'));
+    await assertSucceeds(sqPut(MGR_P4,SQD(sqBy(MGR_P4)),'c2'));
+    await assertSucceeds(sqPut(MGR_P4,SQD(Object.assign({fromDate:'2026-12-21',toDate:'2026-12-23'},sqBy(MGR_P4))),'c3'));
+    await assertSucceeds(sqPut(MGR_P4,SQ(sqBy(MGR_P4)),'c4'));
+    await assertFails(sqPut(MGR_P4,SQC(Object.assign({customStart:'8:00'},sqBy(MGR_P4))),'x1'));
+    await assertFails(sqPut(MGR_P4,SQC(Object.assign({customStart:'17:00',customEnd:'09:00'},sqBy(MGR_P4))),'x2'));
+    await assertFails(sqPut(MGR_P4,SQC(Object.assign({customLunch:30},sqBy(MGR_P4))),'x3'));
+    await assertFails(sqPut(MGR_P4,SQN(Object.assign({shift:'night'},sqBy(MGR_P4))),'x4'));
+    await assertFails(sqPut(MGR_P4,SQN(Object.assign({fromDate:'',toDate:''},sqBy(MGR_P4))),'x5'));
+    await assertFails(sqPut(MGR_P4,SQD(Object.assign({fromDate:'2026-12-21'},sqBy(MGR_P4))),'x6'));
+    await assertFails(sqPut(MGR_P4,SQN(Object.assign({shift:'office',customStart:'08:00',customEnd:'16:00',customLunch:45},sqBy(MGR_P4))),'x7'));
+    await assertSucceeds(sqDecide(MGR_P4,'approved',{},'c2'));
+    await assertFails(sqDecide(MGR_P4,'approved',{customStart:'01:00'},'c1'));
+  });
   for(const [w,label] of [[AFNAN,'owner afnan'],[AMMAR,'owner ammar'],[MGR_P4,'Mustafa']]){
     await t('shift_requests: '+label+' can create a well-formed request, read it back, list the collection and answer it',async()=>{
       await reset();
