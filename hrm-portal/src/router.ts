@@ -35,6 +35,7 @@ import PieceRates from '@/views/PieceRates.vue'
 import Policy from '@/views/Policy.vue'
 import PolicyLog from '@/views/PolicyLog.vue'
 import { findItem, itemAllowed, HOME_ID } from '@/nav'
+import { watch } from 'vue'
 import { useSession } from '@/auth/session'
 
 // History mode under /hrm/ (Vite base). Netlify serves /hrm/index.html for any /hrm/* path
@@ -90,12 +91,17 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
   })
   // Role filter for deep links. The nav already hides what a role may not see; this stops a typed URL
   // opening a screen the nav hides. Display logic only, the rules remain the real fence.
-  router.beforeEach((to) => {
+  router.beforeEach(async (to) => {
     const navId = (to.meta.navId as string | undefined) ?? (to.name === 'screen' ? String(to.params.id) : undefined)
     if (!navId) return true
     const item = findItem(navId)
     if (!item) return true // unknown id: the Stub says "not found"
-    const { role } = useSession()
+    const { role, status } = useSession()
+    // A reload or typed URL navigates before Firebase has resolved the session; the role is still the 'worker' default then,
+    // which would bounce every non-worker page to Home. Wait for the session to settle (signed out: let it through, the
+    // sign-in gate in App.vue takes over).
+    if (status.value === 'loading') await new Promise<void>((resolve) => { const stop = watch(status, (s) => { if (s !== 'loading') { stop(); resolve() } }) })
+    if (status.value !== 'signedIn') return true
     // A manager's grade is not known until their employee record has loaded, so a grade-gated screen (Kiosk Requests) opens and says
     // "not for you" itself; the sidebar hides it until the grade is known.
     if (!itemAllowed(item, role.value, item.managerMinGrade ? 99 : null)) return { path: '/' + HOME_ID, replace: true }
