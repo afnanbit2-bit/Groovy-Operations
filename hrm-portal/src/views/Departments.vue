@@ -225,6 +225,7 @@ async function confirmRemove() {
   .dp-c { grid-area: c; }
   .dp-a { grid-area: a; justify-content: flex-start; align-items: center; }
   .dp-lbl, .dp-why { display: inline; }
+  .dp-c { display: flex; gap: 6px; align-items: baseline; }
   .dp-cu { grid-template-columns: 1fr; }
 }
 </style>
