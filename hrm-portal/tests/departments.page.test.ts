@@ -147,6 +147,15 @@ describe('store', () => {
 
 describe('screen', () => {
   const adapter = () => devFixtureAdapter({})
+  it('default shift select carries the full selected text as title (narrow screens truncate it)', async () => {
+    const f = adapter()
+    await boot({ role: 'owner', path: '/departments', adapter: f })
+    await settle()
+    const sel = row('Cutting').querySelector('[data-shift]') as HTMLSelectElement
+    expect(sel.title).toBe(sel.selectedOptions[0].textContent)
+    expect(sel.title.length).toBeGreaterThan(5)
+  })
+
   it('owner: table, built-in shifts, people counts, locked Remove with tooltip, no dead inline box', async () => {
     const f = adapter()
     await boot({ role: 'owner', path: '/departments', adapter: f })
