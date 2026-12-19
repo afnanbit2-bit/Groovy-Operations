@@ -10,6 +10,7 @@ import { useRequestsStore } from '@/stores/requests'
 import { useSession } from '@/auth/session'
 import { useActor } from '@/stores/p6'
 import { useFeature, useToast } from '@/composables'
+import { whyOff } from '@/data/offReasons'
 import { ATT_FIXES, ATT_NOTE_MAX, ATT_REASONS, attFixText, type AttRequest } from '@/logic/requests'
 import { whenText } from '@/logic/dates'
 import { todayKarachi } from '@/logic/leave'
@@ -79,7 +80,7 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
               <div v-if="f.fix && f.fix !== 'Whole day'" class="kf"><label for="ar-time">Time</label><input id="ar-time" v-model="f.time" class="inp" type="time" /></div>
               <div class="kf"><label for="ar-note">Note</label><textarea id="ar-note" v-model="f.note" class="inp ta" rows="3" :maxlength="ATT_NOTE_MAX" placeholder="At least 10 characters" /></div>
               <div v-if="msg" class="sb-errs" role="alert" data-testid="att-msg">{{ msg }}</div>
-              <div class="krow"><button class="btn pri" type="submit" :disabled="busy" data-testid="att-send">Send request</button></div>
+              <div class="krow"><button class="btn pri" type="submit" :disabled="busy" :title="whyOff({ off: !selfOn })" data-testid="att-send">Send request</button></div>
             </form>
           </div>
         </div>

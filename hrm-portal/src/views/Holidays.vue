@@ -6,6 +6,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
+import { whyOff } from '@/data/offReasons'
 import Icon from '@/components/Icon.vue'
 import { useHolidaysStore } from '@/stores/holidays'
 import { useToast } from '@/composables'
@@ -181,7 +182,7 @@ const cells = computed(() => {
             <button class="btn out" type="button" @click="addRow"><Icon name="plus" :size="14" />Add row</button>
             <span style="flex: 1" />
             <button class="btn out" type="button" data-testid="discard" @click="discard">Discard</button>
-            <button class="btn pri" type="button" data-testid="save" :disabled="!!pending.length || busy" @click="save">Save holidays</button>
+            <button class="btn pri" type="button" data-testid="save" :disabled="!!pending.length || busy" :title="whyOff({ off: !hs.writeOn })" @click="save">Save holidays</button>
           </div>
         </div>
       </section>
@@ -217,7 +218,7 @@ const cells = computed(() => {
       <p style="margin: 0 0 10px; font-size: 13px">This will notify all employees. Write why.</p>
       <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="hol-reason">Reason</label><textarea id="hol-reason" v-model="reason" class="inp ta" rows="3" maxlength="300" /></div></div>
       <div v-if="err" class="se-err" role="alert" data-testid="save-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="askReason = false">Back</button><button class="btn pri" type="button" :disabled="busy" data-testid="save-ok" @click="confirmSave">Save holidays</button></template>
+      <template #footer><button class="btn out" type="button" data-close @click="askReason = false">Back</button><button class="btn pri" type="button" :disabled="busy" data-testid="save-ok" :title="whyOff({ off: !hs.writeOn })" @click="confirmSave">Save holidays</button></template>
     </Dialog>
   </div>
 </template>

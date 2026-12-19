@@ -9,6 +9,7 @@ import { useShiftsStore } from '@/stores/shifts'
 import { useAttendanceStore } from '@/stores/attendance'
 import { useSession } from '@/auth/session'
 import { useToast } from '@/composables'
+import { whyOff } from '@/data/offReasons'
 import * as S from '@/logic/shifts'
 import { fmtDate } from '@/logic/format'
 import { isActiveEmployee } from '@/logic/active'
@@ -136,7 +137,7 @@ const rules = computed(() => {
             </div>
             <div style="margin-top: 12px"><span class="muted" style="font-size: 12px">Work days</span><div class="krow" style="gap: 4px 12px; margin-top: 4px"><label v-for="d in DAYS" :key="d[0]" class="chk"><input type="checkbox" :checked="forms[k].days.includes(d[0])" :disabled="!sh.isOwner" @change="toggleDay(k, d[0])" /> {{ d[1] }}</label></div></div>
             <div class="sb-prev" data-prev style="margin-top: 12px">{{ preview(k) }}</div>
-            <div class="krow" style="margin-top: 12px"><button class="btn pri" type="button" :disabled="!sh.isOwner" :data-save="k" @click="ask(k)">Save</button><span class="muted" style="font-size: 12px">{{ countOf(k) }} {{ countOf(k) === 1 ? 'person uses' : 'people use' }} this shift</span></div>
+            <div class="krow" style="margin-top: 12px"><button class="btn pri" type="button" :disabled="!sh.isOwner" :title="whyOff({ ownerOnly: !sh.isOwner, off: !sh.writeOn })" :data-save="k" @click="ask(k)">Save</button><span class="muted" style="font-size: 12px">{{ countOf(k) }} {{ countOf(k) === 1 ? 'person uses' : 'people use' }} this shift</span></div>
           </div>
         </section>
       </div>
@@ -158,7 +159,7 @@ const rules = computed(() => {
       <p style="margin: 0 0 10px; font-size: 13px">This will notify all employees. Write why.</p>
       <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="st-reason">Reason</label><textarea id="st-reason" v-model="reason" class="inp ta" rows="3" maxlength="300" /></div></div>
       <div v-if="err" class="se-err" role="alert" data-testid="save-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="askFor = null">Back</button><button class="btn pri" type="button" :disabled="busy" data-testid="save-ok" @click="confirm">Save shift timings</button></template>
+      <template #footer><button class="btn out" type="button" data-close @click="askFor = null">Back</button><button class="btn pri" type="button" :disabled="busy" data-testid="save-ok" :title="whyOff({ off: !sh.writeOn })" @click="confirm">Save shift timings</button></template>
     </Dialog>
   </div>
 </template>

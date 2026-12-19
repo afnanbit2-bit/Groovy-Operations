@@ -10,6 +10,7 @@ import NeedsRules from '@/components/NeedsRules.vue'
 import { useDefsStore, type PolicyDef } from '@/stores/policy'
 import { POLICY_DEFS } from '@/logic/policy'
 import { useToast } from '@/composables'
+import { whyOff } from '@/data/offReasons'
 import { fmtDate, fmtTime12 } from '@/logic/format'
 
 const ps = useDefsStore()
@@ -87,7 +88,7 @@ async function go() {
                 <select v-else-if="d.type === 'select'" :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :value="val(d)" @change="set(d, ($event.target as HTMLSelectElement).value)"><option v-for="o in d.options" :key="o" :value="o">{{ o }}</option></select>
                 <input v-else :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :type="d.type === 'time' ? 'time' : d.type === 'date' ? 'date' : 'text'" :inputmode="d.type === 'number' ? 'decimal' : undefined" :value="val(d)" @input="set(d, ($event.target as HTMLInputElement).value)" />
               </div>
-              <div v-if="ps.isOwner && changed(d)" class="sc-save on"><button class="btn pri sm" type="button" :data-save="d.key" @click="ask(d)">Save</button><button class="btn out sm" type="button" @click="set(d, saved(d))">Undo</button></div>
+              <div v-if="ps.isOwner && changed(d)" class="sc-save on"><button class="btn pri sm" type="button" :data-save="d.key" :title="whyOff({ off: !ps.writeOn })" @click="ask(d)">Save</button><button class="btn out sm" type="button" @click="set(d, saved(d))">Undo</button></div>
             </div>
           </section>
         </div>
@@ -114,7 +115,7 @@ async function go() {
       <p class="muted" style="margin: 0 0 8px; font-size: 13px">{{ shown(byKey(asking)) }} to {{ val(byKey(asking)) }}. This is logged and everyone is told.</p>
       <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="pol-why">Reason for the change*</label><input id="pol-why" v-model="reason" class="inp" maxlength="300" data-testid="policy-reason" /></div></div>
       <div v-if="err" class="se-err" role="alert" data-testid="dlg-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="asking = ''">Cancel</button><button class="btn pri" type="button" data-testid="policy-go" :disabled="ps.busy" @click="go">Save and log</button></template>
+      <template #footer><button class="btn out" type="button" data-close @click="asking = ''">Cancel</button><button class="btn pri" type="button" data-testid="policy-go" :disabled="ps.busy" :title="whyOff({ off: !ps.writeOn })" @click="go">Save and log</button></template>
     </Dialog>
   </div>
 </template>

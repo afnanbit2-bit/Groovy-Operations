@@ -5,6 +5,7 @@ import { onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
+import { whyOff } from '@/data/offReasons'
 import { usePieceRatesStore } from '@/stores/pieceRates'
 import { useToast } from '@/composables'
 import { fmtDate } from '@/logic/format'
@@ -39,7 +40,7 @@ async function go() {
 <template>
   <div v-if="!rs.canView" class="pgw" data-testid="rates-denied"><NeedsRules title="Owners and Mustafa only." text="The piece rate card is for owners and Mustafa. Ask one of them if you need something here." /></div>
   <div v-else class="pgw" data-testid="piece-rates">
-    <PageActions><button v-if="rs.status === 'ready' && rs.isOwner" class="btn pri" type="button" data-testid="add-rate" @click="show('add')">Add rate</button></PageActions>
+    <PageActions><button v-if="rs.status === 'ready' && rs.isOwner" class="btn pri" type="button" data-testid="add-rate" :title="whyOff({ off: !rs.writeOn })" @click="show('add')">Add rate</button></PageActions>
     <div v-if="rs.status === 'idle' || rs.status === 'loading'" class="muted">Loading the rate card.</div>
     <NeedsRules v-else-if="rs.status === 'denied'" title="This login cannot read piece rates" text="The rules let owners and Mustafa read the rate card. Nothing was loaded." />
     <div v-else-if="rs.status === 'error'" class="bn red" role="alert"><span>Could not load the rate card. Check your connection and try again.</span></div>
@@ -51,7 +52,7 @@ async function go() {
             <td>{{ ppieceRatePaisaText(it.ratePaisa, it.unit) }}</td><td>{{ fmtDate(it.effectiveFrom) }}</td>
             <td><span class="pill" :class="(STATE[it.state] || ['', 'gray'])[1]">{{ (STATE[it.state] || [it.state])[0] }}</span><span v-if="it.tie" class="muted"> same day as another</span></td>
             <td>{{ it.voidReason ? 'Void: ' + it.voidReason : it.note }}</td>
-            <td style="text-align: right"><button v-if="rs.isOwner && it.status === 'active'" class="btn out sm" type="button" data-act="void" style="color: var(--r-fg)" @click="show('void', it.id)">Void</button></td>
+            <td style="text-align: right"><button v-if="rs.isOwner && it.status === 'active'" class="btn out sm" type="button" data-act="void" :title="whyOff({ off: !rs.writeOn })" style="color: var(--r-fg)" @click="show('void', it.id)">Void</button></td>
           </tr>
         </tbody></table></div></div>
       </section>
@@ -67,12 +68,12 @@ async function go() {
         <div class="kf rc-full"><label for="pr-n">Note</label><input id="pr-n" v-model="f.note" class="inp" maxlength="200" /></div>
       </div>
       <div v-if="err" class="se-err" role="alert" data-testid="dlg-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="rate-go" :disabled="rs.busy" @click="go">Add rate</button></template>
+      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="rate-go" :disabled="rs.busy" :title="whyOff({ off: !rs.writeOn })" @click="go">Add rate</button></template>
     </Dialog>
     <Dialog v-if="dlg === 'void'" title="Void rate" @close="dlg = ''">
       <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="pr-w">Reason*</label><input id="pr-w" v-model="why" class="inp" maxlength="200" data-testid="void-reason" /></div></div>
       <div v-if="err" class="se-err" role="alert" data-testid="dlg-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="rate-go" :disabled="rs.busy" style="background: var(--r-fg)" @click="go">Void rate</button></template>
+      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="rate-go" :disabled="rs.busy" :title="whyOff({ off: !rs.writeOn })" style="background: var(--r-fg)" @click="go">Void rate</button></template>
     </Dialog>
   </div>
 </template>

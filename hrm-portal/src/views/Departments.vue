@@ -8,6 +8,7 @@ import Dialog from '@/components/Dialog.vue'
 import Icon from '@/components/Icon.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
+import { whyOff } from '@/data/offReasons'
 import { useDepartmentsStore } from '@/stores/departments'
 import { useEmployeesStore } from '@/stores/employees'
 import { useSession } from '@/auth/session'
@@ -144,7 +145,7 @@ async function confirmRemove() {
           <div class="dp-n"><b>{{ r.name }}</b></div>
           <div class="dp-s">
             <span class="dp-lbl">Default shift</span>
-            <select class="inp" aria-label="Default shift" data-shift :value="r.shift" :disabled="!canWrite" @change="pick(r, ($event.target as HTMLSelectElement).value)">
+            <select class="inp" aria-label="Default shift" data-shift :value="r.shift" :disabled="!canWrite" :title="whyOff({ ownerOnly: !isOwner, off: !canWrite })" @change="pick(r, ($event.target as HTMLSelectElement).value)">
               <option v-if="!r.shift" value="">Pick a shift</option>
               <option v-for="o in SHIFT_OPTIONS" :key="o.value" :value="o.value">{{ o.text }}</option>
               <option value="custom">{{ r.shift === 'custom' && r.custom ? D.shiftText('custom', r.custom) : 'Custom' }}</option>

@@ -10,6 +10,7 @@ import PageActions from '@/components/PageActions.vue'
 import { useRecruitmentStore } from '@/stores/recruitment'
 import { useToast } from '@/composables'
 import * as R from '@/logic/recruitment'
+import { whyOff } from '@/data/offReasons'
 
 const rs = useRecruitmentStore()
 const toast = useToast()
@@ -85,7 +86,7 @@ async function removeStep(i: number) {
                 <span v-if="prog(c).done === prog(c).total" class="pill green" data-pct>Complete</span><span v-else class="pill" :class="prog(c).done ? 'blue' : 'gray'" data-pct>{{ prog(c).pct }}%</span></div>
               <div class="prog" role="progressbar" :aria-valuenow="prog(c).pct" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: prog(c).pct + '%' }" /></div>
               <div class="rc-bd" style="margin: 6px 0 8px" data-count>{{ prog(c).done }} of {{ prog(c).total }} done</div>
-              <div v-for="(it, i) in c.items" :key="i" class="rc-ck" :class="{ done: it.done }"><label class="chk"><input type="checkbox" :checked="it.done" :disabled="!canWrite" :data-task="i" :aria-label="it.label" @change="tick(c, i, $event)" /> {{ it.label }}</label><span class="own">{{ it.owner }}</span></div>
+              <div v-for="(it, i) in c.items" :key="i" class="rc-ck" :class="{ done: it.done }"><label class="chk"><input type="checkbox" :checked="it.done" :disabled="!canWrite" :title="whyOff({ role: !rs.isStaff, off: !rs.writeOn })" :data-task="i" :aria-label="it.label" @change="tick(c, i, $event)" /> {{ it.label }}</label><span class="own">{{ it.owner }}</span></div>
             </div>
           </section>
         </div>

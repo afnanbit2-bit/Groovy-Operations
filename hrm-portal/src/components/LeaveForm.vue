@@ -7,7 +7,7 @@ import { useLeaveStore, type Done } from '@/stores/leave'
 import { LEAVE_TYPES, LEAVE_TYPE_INFO, addDays, validateLeave, type LeaveInput } from '@/logic/leave'
 import { useToast } from '@/composables'
 
-const props = defineProps<{ empId: string; empName: string; submit: (i: LeaveInput) => Promise<Done>; testid?: string }>()
+const props = defineProps<{ empId: string; empName: string; submit: (i: LeaveInput) => Promise<Done>; testid?: string; tip?: string }>()
 const lv = useLeaveStore()
 const toast = useToast()
 const type = ref<string>('')
@@ -73,6 +73,6 @@ async function send() {
     <div v-if="preview" class="sb-prev" data-testid="leave-preview">{{ preview }}</div>
     <div v-if="touched && check.errors.length" class="sb-errs" role="alert" data-testid="leave-errors"><div v-for="e in check.errors" :key="e">{{ e }}</div></div>
     <div v-if="msg" class="sb-errs" role="alert" data-testid="leave-msg">{{ msg }}</div>
-    <div class="krow"><button class="btn pri" type="submit" :disabled="busy" data-testid="leave-send">{{ busy ? 'Sending' : 'Send request' }}</button></div>
+    <div class="krow"><button class="btn pri" type="submit" :disabled="busy" :title="tip" data-testid="leave-send">{{ busy ? 'Sending' : 'Send request' }}</button></div>
   </form>
 </template>

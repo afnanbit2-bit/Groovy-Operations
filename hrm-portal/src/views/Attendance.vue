@@ -19,6 +19,7 @@ import * as S from '@/logic/shifts'
 import { addDays } from '@/logic/leave'
 import { fmtDate, fmtTime12 } from '@/logic/format'
 import { isActiveEmployee } from '@/logic/active'
+import { whyOff } from '@/data/offReasons'
 
 const att = useAttendanceStore()
 const session = useSession()
@@ -346,7 +347,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
           <div v-for="o in outShown" :key="o.empId + o.date + o.kind" class="sb-row">
             <div class="g"><b>{{ o.name }}</b><small>{{ fmtDate(o.date) }} · {{ o.kind === 'missingOut' ? 'No punch-out' : 'Left early' }}{{ o.excused ? ' (excused: ' + (o.reason === 'machine_fault' ? 'Machine fault' : 'Genuine mistake') + ')' : '' }}</small></div>
             <button v-if="o.excused" class="btn sm" type="button" disabled title="The portal never deletes a record. Take an excuse back in GRVY Ops (owners only).">Undo excuse</button>
-            <template v-else><button class="btn sm out" type="button" data-testid="excuse-machine" @click="excuse(o, 'machine_fault')">Machine fault</button><button class="btn sm out" type="button" @click="excuse(o, 'genuine_mistake')">Genuine mistake</button></template>
+            <template v-else><button class="btn sm out" type="button" data-testid="excuse-machine" :title="whyOff({ off: !att.correctionsWriteOn })" @click="excuse(o, 'machine_fault')">Machine fault</button><button class="btn sm out" type="button" :title="whyOff({ off: !att.correctionsWriteOn })" @click="excuse(o, 'genuine_mistake')">Genuine mistake</button></template>
           </div>
           <div v-if="mon.outList.length > 8" style="padding-top: 10px"><button class="btn out sm" type="button" @click="allEx = !allEx">{{ allEx ? 'Show fewer' : 'Show all ' + mon.outList.length }}</button></div>
           <p class="muted" style="font-size: 12px; margin: 10px 0 0">An excuse stops the day counting toward the absent rule. It does not touch the K40 punch.</p>
@@ -370,8 +371,8 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
       <div class="sb-errs" role="alert" data-testid="corr-err">{{ cerr }}</div>
       <template #footer>
         <button class="btn out" type="button" data-close @click="dlg = false">Cancel</button>
-        <button v-if="cexisting" class="btn dng" type="button" :disabled="cbusy" @click="saveCorr('void')">Void correction</button>
-        <button class="btn pri" type="button" :disabled="cbusy" data-testid="corr-save" @click="saveCorr()">Save correction</button>
+        <button v-if="cexisting" class="btn dng" type="button" :disabled="cbusy" :title="whyOff({ off: !att.correctionsWriteOn })" @click="saveCorr('void')">Void correction</button>
+        <button class="btn pri" type="button" :disabled="cbusy" data-testid="corr-save" :title="whyOff({ off: !att.correctionsWriteOn })" @click="saveCorr()">Save correction</button>
       </template>
     </Dialog>
   </div>

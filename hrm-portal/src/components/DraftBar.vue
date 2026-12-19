@@ -5,6 +5,7 @@
 import { computed, ref, watch } from 'vue'
 import { usePayrollStore } from '@/stores/payroll'
 import { OWNERS_ONLY_TEXT } from '@/stores/payrollWriter'
+import { whyOff } from '@/data/offReasons'
 import { stampOf, DRAFT_PART_WORDS, type DraftPart } from '@/logic/payrollDraft'
 import { clock12, stamp } from '@/logic/dates'
 import { useToast } from '@/composables'
@@ -19,6 +20,8 @@ const st = computed<'none' | 'draft' | 'approved' | 'paid'>(() => (!slip.value ?
 const locked = computed(() => st.value === 'approved' || st.value === 'paid')
 const sp = computed(() => stampOf(slip.value))
 const off = computed(() => !ps.writeOn)
+/** the tooltip on a disabled draft button: owners only first, then the switch */
+const offTip = computed(() => (ps.canProcess ? whyOff({ off: off.value }) : OWNERS_ONLY_TEXT))
 const err = ref('')
 const check = ref<{ stamped: boolean; stale: boolean; changed: DraftPart[] } | null>(null)
 const checking = ref(false)
@@ -74,9 +77,9 @@ async function recalc() {
       </template>
       <span v-else class="pill green" data-testid="draft-chip">{{ st === 'paid' ? 'Paid and locked' : 'Approved and locked' }}</span>
       <span class="sp" />
-      <button class="btn out sm" type="button" data-act="d-save" :disabled="ps.busy || off || !ps.canProcess || locked" :title="ps.canProcess ? '' : OWNERS_ONLY_TEXT" @click="save">Save draft</button>
-      <button class="btn out sm" type="button" data-act="d-recalc" :disabled="ps.busy || off || !ps.canProcess || (st !== 'draft' && st !== 'none')" :title="ps.canProcess ? '' : OWNERS_ONLY_TEXT" @click="recalc">Recalculate</button>
-      <button class="btn pri sm" type="button" data-act="approve" :disabled="approveOff" @click="emit('approve')">Approve</button>
+      <button class="btn out sm" type="button" data-act="d-save" :disabled="ps.busy || off || !ps.canProcess || locked" :title="offTip" @click="save">Save draft</button>
+      <button class="btn out sm" type="button" data-act="d-recalc" :disabled="ps.busy || off || !ps.canProcess || (st !== 'draft' && st !== 'none')" :title="offTip" @click="recalc">Recalculate</button>
+      <button class="btn pri sm" type="button" data-act="approve" :disabled="approveOff" :title="st === 'none' ? offTip : whyOff({ off })" @click="emit('approve')">Approve</button>
     </div>
     <div v-if="stale" class="bn amber" role="status" data-testid="draft-stale"><span>{{ upper(changedLong) }} changed after the draft was calculated. {{ ps.canProcess ? 'Press Recalculate before you approve.' : 'An owner needs to recalculate it before it can be approved.' }}</span></div>
     <div v-if="checkErr" class="bn red" role="alert" data-testid="draft-check-error"><span>{{ checkErr }}</span></div>

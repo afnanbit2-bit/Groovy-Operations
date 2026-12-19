@@ -13,6 +13,7 @@ import { useSession } from '@/auth/session'
 import { useFeature } from '@/composables'
 import { LEAVE_TYPE_INFO, type LeaveInput } from '@/logic/leave'
 import { whenText } from '@/logic/dates'
+import { whyOff } from '@/data/offReasons'
 
 const lv = useLeaveStore()
 const session = useSession()
@@ -52,7 +53,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
               <div><span>Unpaid</span><b>{{ bal.unpaid.used }} used</b><span>no limit</span></div>
             </div>
             <div style="height: 12px" />
-            <LeaveForm :emp-id="empId" :emp-name="session.name.value" :submit="send" />
+            <LeaveForm :emp-id="empId" :emp-name="session.name.value" :submit="send" :tip="whyOff({ off: !selfOn })" />
           </div>
         </div>
         <div style="display: flex; flex-direction: column; gap: 12px">

@@ -6,6 +6,7 @@ import { computed, onMounted, ref } from 'vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import { useOvertimeStore } from '@/stores/overtime'
+import { whyOff } from '@/data/offReasons'
 import { useAttendanceStore } from '@/stores/attendance'
 import { useToast } from '@/composables'
 import * as S from '@/logic/shifts'
@@ -76,8 +77,8 @@ const notEligible = computed(() => {
             <span v-else class="pill amber">Waits</span>
             <template v-if="ot.canApprove">
               <label class="muted" style="font-size: 12px; display: flex; align-items: center; gap: 6px">Minutes<input class="inp" style="width: 72px" type="number" min="0" :max="r.x.m" step="1" :value="mins[key(r)] ?? startVal(r)" :aria-label="'Minutes to approve for ' + r.e.name" :data-m="key(r)" @input="mins[key(r)] = Number(($event.target as HTMLInputElement).value)" /></label>
-              <button class="btn pri sm" type="button" :data-ap="key(r)" @click="decide(r, 'approved')">Approve</button>
-              <button class="btn out sm" type="button" :data-rj="key(r)" @click="decide(r, 'rejected')">Reject</button>
+              <button class="btn pri sm" type="button" :data-ap="key(r)" :title="whyOff({ off: !ot.writeOn })" @click="decide(r, 'approved')">Approve</button>
+              <button class="btn out sm" type="button" :data-rj="key(r)" :title="whyOff({ off: !ot.writeOn })" @click="decide(r, 'rejected')">Reject</button>
             </template>
           </div>
           <div v-if="!rows.length" class="emp"><b>Nothing is waiting for approval.</b><p>{{ waiting ? 'Untick "Waiting for approval only" to see the decided ones.' : 'No overtime in this month.' }}</p></div>

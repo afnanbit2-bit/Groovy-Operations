@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
+import { whyOff } from '@/data/offReasons'
 import PAvatar from '@/components/PAvatar.vue'
 import { useAdvancesStore } from '@/stores/advances'
 import { useEmployeesStore } from '@/stores/employees'
@@ -63,8 +64,8 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
 <template>
   <div class="pgw" data-testid="advances-staff">
     <PageActions>
-      <button v-if="as.canClear && as.activeTotal > 0" class="btn out" type="button" data-testid="clear-open" style="color: var(--r-fg)" @click="open('clear')">Clear active advances</button>
-      <button v-if="as.status === 'ready'" class="btn pri" type="button" data-testid="new-advance" @click="open('new')">+ New Advance Request</button>
+      <button v-if="as.canClear && as.activeTotal > 0" class="btn out" type="button" data-testid="clear-open" :title="whyOff({ off: !as.writeOn })" style="color: var(--r-fg)" @click="open('clear')">Clear active advances</button>
+      <button v-if="as.status === 'ready'" class="btn pri" type="button" data-testid="new-advance" :title="whyOff({ off: !as.writeOn })" @click="open('new')">+ New Advance Request</button>
     </PageActions>
     <div v-if="as.status === 'idle' || as.status === 'loading'" class="muted">Loading advances.</div>
     <NeedsRules v-else-if="as.status === 'denied'" title="This login cannot read advances" text="The rules let owners and managers read advance requests. Ask an owner to check your access." />
@@ -89,8 +90,8 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
             <span class="muted" style="font-size: 12.5px">Repayment: {{ planText(a.monthDeductionPlan) }}</span>
             <span style="flex: 1" />
             <template v-if="as.canApprove">
-              <template v-if="a.status === 'pending'"><button class="btn pri sm" type="button" data-act="approve" :disabled="as.busy || as.pendingIds.has(a._id)" @click="open('approve', a._id)">Approve</button><button class="btn out sm" type="button" data-act="reject" :disabled="as.busy || as.pendingIds.has(a._id)" style="color: var(--r-fg)" @click="open('reject', a._id)">Reject</button></template>
-              <button v-else-if="a.status === 'approved'" class="btn pri sm" type="button" data-act="paid" :disabled="as.pendingIds.has(a._id)" @click="doPaid(a._id)">{{ as.pendingIds.has(a._id) ? 'Saving…' : 'Mark Paid' }}</button>
+              <template v-if="a.status === 'pending'"><button class="btn pri sm" type="button" data-act="approve" :disabled="as.busy || as.pendingIds.has(a._id)" :title="whyOff({ off: !as.writeOn })" @click="open('approve', a._id)">Approve</button><button class="btn out sm" type="button" data-act="reject" :disabled="as.busy || as.pendingIds.has(a._id)" :title="whyOff({ off: !as.writeOn })" style="color: var(--r-fg)" @click="open('reject', a._id)">Reject</button></template>
+              <button v-else-if="a.status === 'approved'" class="btn pri sm" type="button" data-act="paid" :disabled="as.pendingIds.has(a._id)" :title="whyOff({ off: !as.writeOn })" @click="doPaid(a._id)">{{ as.pendingIds.has(a._id) ? 'Saving…' : 'Mark Paid' }}</button>
             </template>
             <span v-else-if="a.status === 'pending'" class="muted" style="font-size: 12.5px">Waiting for an owner or Mustafa</span>
           </div>

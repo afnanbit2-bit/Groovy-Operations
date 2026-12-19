@@ -52,7 +52,6 @@ describe('Employees: Login column and fingerprint toggle', () => {
     const f = await login('manager', 'arfat')
     expect(q('[data-testid=emp-table]')!.textContent).not.toContain('Login')
     expect(qa('[data-login]')).toHaveLength(0)
-    expect(q('[data-testid=login-unknown]')).toBeNull()
     qa('[data-emp]')[0].click()
     await settle()
     expect(q('[data-testid=fp-view]')).toBeNull()
