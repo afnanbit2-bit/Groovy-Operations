@@ -509,6 +509,12 @@
 - Rules: poll 30 s visible/focus/visible/page switch; inequality (rollback swaps); swap at page switch or when idle (no edited field, no dialog, no save loader); min forces, retry 5 s.
 - Tests: tests/version-swap.test.js, hrm-portal/tests/versionCheck.test.ts. Docs: docs/claude/pwa-and-vendored.md. CACHE_VERSION v470.
 - Gotcha: running build in main app = first fetch of version.json (a deploy between html load and that fetch is missed until next change).
+## HRM portal: New Loan months snap slider (Option A, 19 Dec 2026)
+- Decision (Afnan, approved mockup tab A): replace the Months text box with a snap slider 1..12; green allowed range, hatched red blocked zones (below fewest, above grade max), live "N months, PKR X a month" from ppolLoanPlan, Use fewest, -/+, native range keys, aria-valuetext in months and rupees.
+- Months stays the stored text: '' (untouched / Use fewest) = fewest allowed, else the slid number as a string. ppolLoanPlan, eligibility/override, payroll engine unchanged. Blocked stop stays selectable (red); existing `problems` message + disabled Approve loan do the refusing (owners cannot override).
+- Files: hrm-portal/src/components/LoanMonthsSlider.vue (new), src/logic/loanMonths.ts (new, pure zone/readout math), src/views/Loans.vue (swap input), tests/loans.monthsSlider.test.ts (new).
+- Gotcha: a grade max above 12 still ends the track at 12; Use fewest is disabled when no month count fits.
+
 # Rules compiled-size refactor (19 Dec 2026, branch denim-rules-compiled)
 ## Goal
 - Console rejects firestore.rules ("unknown error"); hypothesis (unverified): compiled size. Shrink what is inherited, behaviour unchanged.

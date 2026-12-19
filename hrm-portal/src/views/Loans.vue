@@ -9,6 +9,7 @@ import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import GradeBadge from '@/components/GradeBadge.vue'
+import LoanMonthsSlider from '@/components/LoanMonthsSlider.vue'
 import { useLoansStore, isCalculated, type LoanRow } from '@/stores/loans'
 import { useEmployeesStore } from '@/stores/employees'
 import { useActor } from '@/stores/p6'
@@ -35,6 +36,12 @@ const list = computed(() => ls.rows.filter((l) => (tab.value === 'all' ? l.statu
 const cur = computed(() => ls.rows.find((l) => l._id === target.value) || null)
 const people = computed(() => es.rows.filter(isActiveEmployee).sort((a, b) => String(a.name).localeCompare(String(b.name))))
 const plan = computed(() => (dlg.value === 'new' && nf.value.employeeId ? ls.preview(nf.value.employeeId, nf.value.amount, nf.value.months || null) : null))
+// Owners: a soft block (not eligible) keeps Approve loan disabled until an override reason is typed; a hard block always disables it.
+const goDisabled = computed(() => {
+  const p = plan.value?.plan
+  if (ls.busy || p?.problems.length) return true
+  return ls.isOwner && !!p?.reasons.length && !nf.value.override.trim()
+})
 const pct = (l: LoanRow) => (l.totalMonths ? Math.min(100, Math.round(((l.paymentHistory || []).length / l.totalMonths) * 100)) : 0)
 const limits = computed(() => ['P1', 'P2', 'P3', 'P4', 'P5'].map((g) => ({ g, row: (ls.pol.loanTable as Record<string, any>)[g] || {}, disc: (ls.pol.discountLadder as Record<string, number>)?.[g] })))
 const kind = (l: LoanRow) => (isCalculated(l) ? 'calculated loan' : 'legacy loan')
@@ -143,7 +150,7 @@ async function approve(l: LoanRow) {
       <div class="kform" data-testid="loan-form">
         <div class="kf"><label for="nl-emp">Employee*</label><select id="nl-emp" v-model="nf.employeeId" class="inp"><option v-for="e in people" :key="e._id" :value="e._id">{{ e.name }}</option></select></div>
         <div class="kf"><label for="nl-amt">Amount*</label><input id="nl-amt" v-model="nf.amount" class="inp" inputmode="numeric" placeholder="PKR" /></div>
-        <div class="kf"><label for="nl-mo">Months (blank = the fewest the limits allow)</label><input id="nl-mo" v-model="nf.months" class="inp" inputmode="numeric" /></div>
+        <LoanMonthsSlider v-model:months="nf.months" :plan="plan ? plan.plan : null" />
         <div class="kf rc-full"><label for="nl-why">Reason</label><input id="nl-why" v-model="nf.reason" class="inp" maxlength="300" /></div>
       </div>
       <div v-if="plan" class="sc-panel" style="margin-top: 12px" data-testid="loan-plan">
@@ -160,7 +167,7 @@ async function approve(l: LoanRow) {
         <div v-else class="kf"><label for="nl-note">Note for the owner (needed when not eligible)</label><input id="nl-note" v-model="nf.note" class="inp" maxlength="300" data-testid="req-note" /></div>
       </div>
       <div v-if="err" class="se-err" role="alert" data-testid="dlg-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="loan-go" :disabled="ls.busy || !!plan?.plan.problems.length" @click="submitNew">{{ ls.isOwner ? 'Approve loan' : 'Send to an owner for approval' }}</button></template>
+      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="loan-go" :disabled="goDisabled" @click="submitNew">{{ ls.isOwner ? 'Approve loan' : 'Send to an owner for approval' }}</button></template>
     </Dialog>
     <Dialog v-if="dlg === 'approve'" title="Approve loan" @close="dlg = ''">
       <p class="muted" style="margin: 0 0 8px; font-size: 13px">{{ cur?.employeeName }}</p>

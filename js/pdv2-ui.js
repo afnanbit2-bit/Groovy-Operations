@@ -157,9 +157,19 @@ function _pdv2FsMount(){
   const home=_pdv2El('button','pdv2-home');home.id='pdv2-home';home.setAttribute('type','button');
   home.appendChild(pdv2Icon('chevron'));home.appendChild(_pdv2El('span','pdv2-home-t','Home'));
   home.addEventListener('click',pdv2FsExit);
+  const ext=typeof session!=='undefined'&&!!session&&session.role==='denim_partner';   // an external login has no dashboard: showPage sends every page back to Denim, so Home would only flicker
+  if(ext){home.hidden=true;home.style.display='none';}
   bar.appendChild(home);
   bar.appendChild(_pdv2El('h1','pdv2-bar-t','Project Denim'));
+  const acc=_pdv2El('div','pdv2-acct');
+  acc.appendChild(_pdv2El('span','pdv2-acct-n',_pdv2FsWho()));
+  const out=_pdv2El('button','pdv2-out','Log out');out.id='pdv2-out';out.setAttribute('type','button');
+  out.addEventListener('click',pdv2FsLogout);
+  acc.appendChild(out);bar.appendChild(acc);
   document.body.appendChild(bar);
+}
+function _pdv2FsWho(){
+  try{const u=session||{};return String(u.name||u.displayName||(u.email?String(u.email).split('@')[0]:'')||u.u||'');}catch(e){return '';}
 }
 function _pdv2FsClasses(on){
   const b=document.body,h=document.documentElement,m=document.getElementById('main-content');
@@ -185,6 +195,10 @@ function pdv2FsOnPage(){   // after every showPage (and when the page paints)
 function pdv2FsExit(){   // never strands: the full screen comes down FIRST, then the navigation is attempted
   pdv2FsLeave();
   try{if(typeof window.showPage==='function')window.showPage('dashboard');}catch(e){if(typeof console!=='undefined')console.warn('[project-denim] Home navigation failed:',e);}
+}
+function pdv2FsLogout(){   // the full screen comes down FIRST (so the shell and the login screen are not hidden behind it), then the app's own sign-out runs
+  pdv2FsLeave();
+  try{if(typeof window.doLogout==='function')return window.doLogout();}catch(e){if(typeof console!=='undefined')console.warn('[project-denim] sign out failed:',e);}
 }
 (function(){   // wired once at load, like Inventory Intelligence: every route out of the page passes through showPage
   if(typeof window==='undefined')return;
