@@ -12,7 +12,7 @@ import { isDenied } from '@/data/types'
 import { autoId } from '@/data/scope'
 import { todayKarachi } from '@/logic/leave'
 import * as A from '@/logic/advances'
-import { fail, ok, refused, useActor, logActivity, notify, money } from './p6'
+import { fail, ok, refused, useActor, logActivity, notify, money, later, usePending, optimistic } from './p6'
 import { useEmployeesStore } from './employees'
 import type { Done } from './leave'
 
@@ -23,6 +23,8 @@ export const useAdvancesStore = defineStore('advances', () => {
   const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
   const rows = ref<A.AdvRow[]>([])
   const busy = ref(false)
+  /** rows with a write in flight (reject / mark paid): that row only is disabled, never the whole list */
+  const pendingIds = usePending()
   const writeOn = computed(() => who.on('advancesWrite'))
   const canApprove = computed(() => who.isStaff.value && !who.readOnly.value && A.canApproveAdvance(who.u.value))
   const canClear = computed(() => who.isStaff.value && !who.readOnly.value && A.canAutoApprove(who.u.value))
@@ -82,8 +84,7 @@ export const useAdvancesStore = defineStore('advances', () => {
       patchLocal(id, update)
       if (res.newBal != null) emps.rows = emps.rows.map((e) => (e._id === a.employeeId ? { ...e, advanceBalance: res.newBal as number } : e))
       const emp = emps.byId(a.employeeId)
-      await notify({ type: 'advance_approved', title: 'Advance approved', message: `${money(a.amount)} approved. Will be deducted from your next payroll.`, forUser: emp?.username, relatedTo: id })
-      await logActivity('Advance approved', `${a.employeeName} · ${money(a.amount)} via ${via}`, who.actor.value, who.session.title.value)
+      later(notify({ type: 'advance_approved', title: 'Advance approved', message: `${money(a.amount)} approved. Will be deducted from your next payroll.`, forUser: emp?.username, relatedTo: id }), logActivity('Advance approved', `${a.employeeName} · ${money(a.amount)} via ${via}`, who.actor.value, who.session.title.value))
       return ok('Advance approved.')
     } catch (e) {
       return refused(e, 'Approve failed')
@@ -97,38 +98,34 @@ export const useAdvancesStore = defineStore('advances', () => {
     const a = rows.value.find((x) => x._id === id)
     if (!a || a.status !== 'pending') return fail('That request is not pending.')
     if (!reason.trim()) return fail('A reason is required.')
-    busy.value = true
-    try {
-      const update = A.rejectPatch(reason, who.actor.value, Date.now())
-      await store.value.updateStaff('Advance Request', id, update)
-      patchLocal(id, update)
-      const emp = emps.byId(a.employeeId)
-      await notify({ type: 'advance_rejected', title: 'Advance rejected', message: `Your advance request for ${money(a.amount)} was rejected. Reason: ${reason.trim()}`, forUser: emp?.username, relatedTo: id, priority: 'high' })
-      await logActivity('Advance rejected', `${a.employeeName} · ${money(a.amount)} · ${reason.trim()}`, who.actor.value, who.session.title.value)
-      return ok('Advance rejected.')
-    } catch (e) {
-      return refused(e, 'Reject failed')
-    } finally {
-      busy.value = false
-    }
+    const update = A.rejectPatch(reason, who.actor.value, Date.now())
+    const snap = { ...a }
+    return optimistic({
+      pending: pendingIds, key: id, ok: 'Advance rejected.', failWhat: 'Reject failed',
+      apply: () => patchLocal(id, update),
+      rollback: () => rows.value = rows.value.map((x) => (x._id === id ? snap : x)),
+      write: () => store.value.updateStaff('Advance Request', id, update),
+      after: () => {
+        const emp = emps.byId(a.employeeId)
+        later(notify({ type: 'advance_rejected', title: 'Advance rejected', message: `Your advance request for ${money(a.amount)} was rejected. Reason: ${reason.trim()}`, forUser: emp?.username, relatedTo: id, priority: 'high' }),
+          logActivity('Advance rejected', `${a.employeeName} · ${money(a.amount)} · ${reason.trim()}`, who.actor.value, who.session.title.value))
+      },
+    })
   }
   async function markPaid(id: string): Promise<Done> {
     const g = guard(true)
     if (g) return g
     const a = rows.value.find((x) => x._id === id)
     if (!a || a.status !== 'approved') return fail('Only an approved advance can be marked paid.')
-    busy.value = true
-    try {
-      const update = A.paidPatch(today.value, who.actor.value)
-      await store.value.updateStaff('Advance Request', id, update)
-      patchLocal(id, update)
-      await logActivity('Advance paid', `${a.employeeName} · ${money(a.amount)}`, who.actor.value, who.session.title.value)
-      return ok('Marked paid.')
-    } catch (e) {
-      return refused(e, 'Mark paid failed')
-    } finally {
-      busy.value = false
-    }
+    const update = A.paidPatch(today.value, who.actor.value)
+    const snap = { ...a }
+    return optimistic({
+      pending: pendingIds, key: id, ok: 'Marked paid.', failWhat: 'Mark paid failed',
+      apply: () => patchLocal(id, update),
+      rollback: () => rows.value = rows.value.map((x) => (x._id === id ? snap : x)),
+      write: () => store.value.updateStaff('Advance Request', id, update),
+      after: () => later(logActivity('Advance paid', `${a.employeeName} · ${money(a.amount)}`, who.actor.value, who.session.title.value)),
+    })
   }
   /** `shown` = {n,total} the dialog showed when it opened: the figure the owner agreed to must be the figure cleared. */
   async function clearActive(reasonRaw: string, word: string, shown: { n: number; total: number }): Promise<Done> {
@@ -161,7 +158,7 @@ export const useAdvancesStore = defineStore('advances', () => {
         done += chunk.length
         doneTotal += staged.reduce((s, x) => s + x.amount, 0)
       }
-      if (done > 0) await logActivity('Advances cleared', `${done} employee record${done === 1 ? '' : 's'} · ${money(doneTotal)}${failure ? ` · PARTIAL, ${list.length - done} not cleared` : ''} · ${c.reason}`, who.actor.value, who.session.title.value)
+      if (done > 0) later(logActivity('Advances cleared', `${done} employee record${done === 1 ? '' : 's'} · ${money(doneTotal)}${failure ? ` · PARTIAL, ${list.length - done} not cleared` : ''} · ${c.reason}`, who.actor.value, who.session.title.value))
       if (failure) return fail(done ? `Stopped: cleared ${done} of ${list.length} records (${money(doneTotal)} of ${money(shown.total)}); a batch was refused (${failure.message}). Open it again to clear the rest.` : `Nothing was cleared: ${failure.message}`)
       return ok(`Cleared ${done} employee record${done === 1 ? '' : 's'} · ${money(doneTotal)}.`)
     } finally {
@@ -190,12 +187,12 @@ export const useAdvancesStore = defineStore('advances', () => {
       })
       rows.value = [{ ...(b.data as A.AdvRow), _id: id }, ...rows.value]
       if (b.autoApprove) emps.rows = emps.rows.map((e) => (e._id === input.employeeId ? { ...e, advanceBalance: (Number(e.advanceBalance) || 0) + b.data.amount } : e))
-      await logActivity(b.autoApprove ? 'Advance auto-approved' : 'Advance requested', `${emp?.name} · ${money(b.data.amount)}`, who.actor.value, who.session.title.value)
+      later(logActivity(b.autoApprove ? 'Advance auto-approved' : 'Advance requested', `${emp?.name} · ${money(b.data.amount)}`, who.actor.value, who.session.title.value))
       if (!b.autoApprove) {
         const msg = { type: 'advance_request', title: `Advance request: ${emp?.name}`, message: `${who.name.value} requested ${money(b.data.amount)} for ${b.data.reason}.`, relatedTo: id, priority: 'high', actionRequired: true, actionUrl: 'hrm-advances' }
-        await notify({ ...msg, forRole: 'owner' })
-        if (who.u.value !== 'mustafa') await notify({ ...msg, forUser: 'mustafa' })
-      } else await notify({ type: 'advance_approved', title: 'Advance approved', message: `${money(b.data.amount)} approved. Will be deducted from your next payroll.`, forUser: emp?.username, relatedTo: id })
+        later(notify({ ...msg, forRole: 'owner' }))
+        if (who.u.value !== 'mustafa') later(notify({ ...msg, forUser: 'mustafa' }))
+      } else later(notify({ type: 'advance_approved', title: 'Advance approved', message: `${money(b.data.amount)} approved. Will be deducted from your next payroll.`, forUser: emp?.username, relatedTo: id }))
       return ok(b.autoApprove ? 'Advance approved.' : 'Request sent to owners.')
     } catch (e) {
       return refused(e, 'Submit failed')
@@ -203,5 +200,5 @@ export const useAdvancesStore = defineStore('advances', () => {
       busy.value = false
     }
   }
-  return { status, rows, busy, writeOn, canApprove, canClear, today, pending, activeTotal, activeRows, approvedThisMonth, clearedYtd, load, approve, reject, markPaid, clearActive, create }
+  return { status, rows, busy, pendingIds, writeOn, canApprove, canClear, today, pending, activeTotal, activeRows, approvedThisMonth, clearedYtd, load, approve, reject, markPaid, clearActive, create }
 })

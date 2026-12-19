@@ -12,6 +12,7 @@ import { storedRow } from '@/data/registry'
 import { useSession } from '@/auth/session'
 import type { EmployeeRecord } from '@/data/types'
 import * as L from '@/logic/leave'
+import { usePending, optimistic } from './p6'
 
 export type SwitchState = 'loading' | 'on' | 'off' | 'unknown'
 
@@ -142,22 +143,31 @@ export const useLeaveStore = defineStore('leave', () => {
   }
 
   /** hleaveDecide: fresh read of the person's requests, build, payslip guard, ONE write. */
+  const pendingIds = usePending()
   async function decide(id: string, action: L.LeaveAction, note: string, opts: { confirmApproved?: boolean } = {}): Promise<Done> {
     if (!canDecide.value) return fail('Only Afnan, Ammar and Mustafa can decide leave.')
     if (state.value !== 'on' && action === 'approve') return fail('Leave is switched off. An owner turns it on in Policy Engine (Leave Active).')
     const known = rows.value.find((r) => r._id === id)
     if (!known) return fail('That request could not be found. Refresh the page.')
+    // a rejection judges on the rows on screen (nothing else is read); approve / cancel re-read the person's leave records from the server first
     let theirs: L.LeaveRow[]
-    try {
-      theirs = (await store.value.list<Record<string, unknown>>('Leave Application', { employee: known.employeeId }, { fresh: true })).map((r) => storedRow<L.LeaveRow>('Leave Application', r))
-    } catch {
-      return fail('Could not read the leave records from the server. Nothing was changed. Try again when the connection is back.')
-    }
-    const prev = theirs.find((r) => r._id === id)
-    if (!prev) return fail('That request no longer exists.')
-    if (prev.rev !== known.rev || prev.status !== known.status) {
-      rows.value = rows.value.map((r) => (r._id === id ? prev : r))
-      return fail('This request was changed by someone else. The list has been refreshed: look again.')
+    let prev: L.LeaveRow
+    if (action === 'reject') {
+      theirs = rows.value.filter((r) => r.employeeId === known.employeeId)
+      prev = known
+    } else {
+      try {
+        theirs = (await store.value.list<Record<string, unknown>>('Leave Application', { employee: known.employeeId }, { fresh: true })).map((r) => storedRow<L.LeaveRow>('Leave Application', r))
+      } catch {
+        return fail('Could not read the leave records from the server. Nothing was changed. Try again when the connection is back.')
+      }
+      const found = theirs.find((r) => r._id === id)
+      if (!found) return fail('That request no longer exists.')
+      prev = found
+      if (prev.rev !== known.rev || prev.status !== known.status) {
+        rows.value = rows.value.map((r) => (r._id === id ? found : r))
+        return fail('This request was changed by someone else. The list has been refreshed: look again.')
+      }
     }
     const ctx = { emp: emp(prev.employeeId) ?? { username: prev.employeeUsername }, policy: policy.value, requests: theirs }
     const pre = L.decideLeave(prev, action, note, actingAs.value, session.name.value, Date.now(), ctx)
@@ -173,6 +183,16 @@ export const useLeaveStore = defineStore('leave', () => {
       if (g.block) return fail(g.block)
       if (g.needsConfirm && !opts.confirmApproved) return fail(g.text, { needsConfirm: true })
     }
+    if (action === 'reject') {
+      const snap = prev
+      const data = pre.data as unknown as Record<string, unknown>
+      return optimistic({
+        pending: pendingIds, key: id, ok: 'Leave rejected.', failWhat: 'Not saved',
+        apply: () => (rows.value = rows.value.map((r) => (r._id === id ? ({ ...pre.data, _id: id } as L.LeaveRow) : r))),
+        rollback: () => (rows.value = rows.value.map((r) => (r._id === id ? snap : r))),
+        write: () => store.value.setStaff('Leave Application', id, data),
+      })
+    }
     try {
       await store.value.setStaff('Leave Application', id, pre.data as unknown as Record<string, unknown>)
     } catch (e) {
@@ -182,5 +202,5 @@ export const useLeaveStore = defineStore('leave', () => {
     return { ok: true, message: 'Leave ' + { approve: 'approved', reject: 'rejected', cancel: 'cancelled' }[action] + '.' }
   }
 
-  return { policy, state, rows, people, status, error, today, year, isStaff, actingAs, canDecide, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide }
+  return { policy, state, rows, pendingIds, people, status, error, today, year, isStaff, actingAs, canDecide, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide }
 })

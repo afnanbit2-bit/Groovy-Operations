@@ -7,7 +7,7 @@ import { isDenied } from '@/data/types'
 import { storedRow } from '@/data/registry'
 import { useSession } from '@/auth/session'
 import { useMeStore } from './me'
-import { useActor } from './p6'
+import { useActor, usePending, optimistic } from './p6'
 import type { EmployeeRecord } from '@/data/types'
 import * as N from '@/logic/announcements'
 import { todayKarachi } from '@/logic/leave'
@@ -70,18 +70,18 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
   const hasRead = (id?: string) => !!id && readIds.value.has(id)
   const seen = (id?: string) => (id ? N.seenCount(reads.value, id) : 0)
 
-  /** "Got it": writes only the person's OWN read marker, once (an existing marker is never rewritten). */
+  const pendingIds = usePending()
+  /** "Got it": writes only the person's OWN read marker, once (an existing marker is never rewritten). The marker shows at once and goes again if the write is refused. */
   async function markRead(id: string): Promise<Done> {
     if (!username.value) return fail('Your login name is not known, so the read mark cannot be saved.')
     if (hasRead(id)) return { ok: true, message: 'Marked as read.' }
     const r = N.buildRead(id, username.value, Date.now())
-    try {
-      await store.value.setOwnById('Announcement Read', N.readId(id, username.value), r as unknown as Record<string, unknown>)
-      reads.value = [...reads.value, r]
-      return { ok: true, message: 'Marked as read.' }
-    } catch (e) {
-      return fail(isDenied(e) ? 'Not saved: the announcements rules are not published yet.' : 'Not saved: ' + ((e as Error).message || 'try again'))
-    }
+    return optimistic({
+      pending: pendingIds, key: 'read:' + id, ok: 'Marked as read.', failWhat: 'Not saved',
+      apply: () => (reads.value = [...reads.value, r]),
+      rollback: () => (reads.value = reads.value.filter((x) => x !== r)),
+      write: () => store.value.setOwnById('Announcement Read', N.readId(id, username.value), r as unknown as Record<string, unknown>),
+    })
   }
 
   async function post(input: N.PostInput, editId?: string): Promise<Done> {
@@ -110,14 +110,14 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
     const prev = list.value.find((n) => n._id === id)
     if (!prev) return fail('That notice could not be found. Refresh the page.')
     const d = how === 'pin' ? N.togglePin(prev) : how === 'expire' ? N.expireNow(prev) : N.repost(prev, today.value)
-    try {
-      await store.value.setStaff('Announcement', id, d as unknown as Record<string, unknown>)
-      list.value = list.value.map((n) => (n._id === id ? { ...d, _id: id } : n))
-      return { ok: true, message: how === 'pin' ? (d.pinned ? 'Pinned to Home.' : 'Unpinned.') : how === 'expire' ? 'Expired. It has left Home.' : `Reposted until ${d.expiresOn}.` }
-    } catch (e) {
-      return fail(isDenied(e) ? 'Not saved: the announcements rules are not published yet.' : 'Not saved: ' + ((e as Error).message || 'try again'))
-    }
+    return optimistic({
+      pending: pendingIds, key: id, failWhat: 'Not saved',
+      ok: how === 'pin' ? (d.pinned ? 'Pinned to Home.' : 'Unpinned.') : how === 'expire' ? 'Expired. It has left Home.' : `Reposted until ${d.expiresOn}.`,
+      apply: () => (list.value = list.value.map((n) => (n._id === id ? { ...d, _id: id } : n))),
+      rollback: () => (list.value = list.value.map((n) => (n._id === id ? prev : n))),
+      write: () => store.value.setStaff('Announcement', id, d as unknown as Record<string, unknown>),
+    })
   }
 
-  return { list, reads, staff, roster, anniversaries, birthdays, status, today, poster, canPost, who, departments, active, expired, banners, hasRead, seen, load, markRead, post, change }
+  return { list, reads, pendingIds, staff, roster, anniversaries, birthdays, status, today, poster, canPost, who, departments, active, expired, banners, hasRead, seen, load, markRead, post, change }
 })

@@ -317,7 +317,10 @@ describe('loans', () => {
     const s = useLoansStore()
     await s.load()
     expect((await s.reject('ln2', '')).ok).toBe(false)
-    expect((await s.reject('ln2', 'Not this month')).ok).toBe(true)
+    const rj = await s.reject('ln2', 'Not this month')
+    expect(rj.ok).toBe(true)
+    expect(s.rows.find((x) => x._id === 'ln2')!.status).toBe('rejected') // flipped at once
+    expect((await (rj as { settled?: Promise<{ ok: boolean }> }).settled)!.ok).toBe(true)
     expect(f.peek('loans', 'ln2')).toMatchObject({ status: 'rejected' })
   })
   it('the screen shows the grade limits and the staff discount; a worker is sent home', async () => {
