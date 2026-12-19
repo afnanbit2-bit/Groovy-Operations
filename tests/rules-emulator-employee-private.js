@@ -34,7 +34,8 @@ function proposedBlock() {
   return m[1];
 }
 function withStep1(rules) {
-  const marker = '    // ── Payroll ──\n';
+  // the comment banner was ASCII-fied when the file's comments were trimmed (66f6c38); accept either spelling
+  const marker = ['    // ── Payroll ──\n', '    // -- Payroll --\n'].find(m => rules.indexOf(m) >= 0) || '    // ── Payroll ──\n';
   if (rules.indexOf(marker) < 0) throw new Error('splice marker not found in firestore.rules');
   return rules.replace(marker, proposedBlock() + '\n' + marker);
 }

@@ -88,6 +88,8 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   await t('days that do not match the counted dates is refused (days 5 for 3 dates)',lie({days:5}));
   await t('days 0.5 on a full day is refused',lie({days:0.5}));
   await t('a half day over two days is refused',lie({halfDay:true,days:0.5}));
+  await t('a half day with days 1 (the int the compiler-typed ternary compares) is refused',lie({from:'2026-12-14',to:'2026-12-14',dates:['2026-12-14'],halfDay:true,days:1}));
+  await t('a one-day full day with days 1 is accepted, with days 0.5 refused (the half-day ternary branches are unchanged)',async()=>{await reset();await seedEmp();await assertSucceeds(put(AFNAN,build(AFNAN,{from:'2026-12-14',to:'2026-12-14',dates:['2026-12-14'],halfDay:false,days:1})));await lie({from:'2026-12-14',to:'2026-12-14',dates:['2026-12-14'],halfDay:false,days:0.5})();});
   await t('no dates is refused',lie({dates:[],days:0}));
   await t('more than 60 dates is refused',async()=>{const dates=[];for(let i=0;i<61;i++)dates.push('2026-12-14');await lie({dates,days:61,to:'2027-02-28'})();});
   await t('dates outside from..to is refused',lie({dates:['2026-12-13','2026-12-15','2026-12-16'],days:3}));
