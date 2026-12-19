@@ -26,6 +26,8 @@ function runWith(files,env){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gv-runner-'));
   try{
     fs.writeFileSync(path.join(dir,'run.js'),RUNNER);
+    // run.js loads ./rules-expand (rules-compact, 19 Dec 2026): the copied runner needs it beside it
+    fs.writeFileSync(path.join(dir,'rules-expand.js'),fs.readFileSync(path.join(__dirname,'rules-expand.js'),'utf8'));
     Object.keys(files).forEach(f=>fs.writeFileSync(path.join(dir,f),files[f]));
     const r=spawnSync(process.execPath,[path.join(dir,'run.js')],{encoding:'utf8',timeout:60000,env:Object.assign({},process.env,{TEST_SUITE_TIMEOUT_MS:''},env||{})});
     return{code:r.status,out:(r.stdout||'')+(r.stderr||''),signal:r.signal};
