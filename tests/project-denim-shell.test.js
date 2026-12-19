@@ -72,6 +72,9 @@ module.exports=async function(){
     s.ok('on the Denim page the body, html and #main-content carry the full-screen classes',on()&&doc.classList.contains('pd-fullscreen')&&main.classList.contains('pd-takeover'));
     const bar=d.getElementById('pdv2-bar'),home=d.getElementById('pdv2-home');
     s.ok('the Home bar is mounted in <body> (not in #main-content), with a button labelled Home and the page title',!!bar&&bar.parentNode===d.body&&!!home&&/Home/.test(home.textContent)&&/Project Denim/.test(bar.textContent)&&E.dom.all(home,n=>n.tagName==='SVG').length===1);
+    {const out=d.getElementById('pdv2-out');let called=0,wasOn=null;C.window.doLogout=()=>{called++;wasOn=on();return Promise.resolve();};
+      s.ok('the Home bar has a visible Log out button',!!out&&/Log out/.test(out.textContent)&&out.parentNode.parentNode===bar);
+      E.dom.click(out);s.ok('Log out takes the full screen down first, then calls the existing window.doLogout',called===1&&wasOn===false&&!on());C.pdv2FsOnPage();}
     C.pdv2FsOnPage();s.ok('entering twice mounts one bar',E.dom.byClass(d.body,'pdv2-bar').length===1);
     while(main.firstChild)main.removeChild(main.firstChild);
     s.ok('a re-render of #main-content cannot remove the way out',!!d.getElementById('pdv2-home'));
