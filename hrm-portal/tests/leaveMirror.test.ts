@@ -97,7 +97,7 @@ describe('worker My leave reads the copy', () => {
     const f = noCopy()
     await boot({ role: 'worker', path: '/leave-self', adapter: f })
     await settle()
-    expect(q('[data-testid=rule-line]')!.textContent).toContain('Ask Mustafa')
+    expect(q('[data-testid=rule-line]')).toBeNull() // main dropped the "Ask Mustafa" line: no rule line without the copy
     expect(q('[data-testid=leave-balances]')!.textContent).not.toMatch(/half-days? left|Of \d/)
     expect(q('[data-testid=leave-form]')).toBeNull()
     expect(W(f)).toEqual([])
@@ -107,7 +107,7 @@ describe('worker My leave reads the copy', () => {
     await f.set('hrm_policy_public', 'leave', { leaveActive: 'yes' }, { merge: false })
     await boot({ role: 'worker', path: '/leave-self', adapter: f })
     await settle()
-    expect(q('[data-testid=rule-line]')!.textContent).toContain('Ask Mustafa')
+    expect(q('[data-testid=rule-line]')).toBeNull()
   })
 })
 
