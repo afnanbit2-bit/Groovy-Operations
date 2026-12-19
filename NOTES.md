@@ -515,3 +515,9 @@
 - Many tests slice firestore.rules by position (function..match header, function..// END marker); moving functions breaks them. Do not move functions those tests name.
 ## Next
 - Owner republishes; if Console still fails, bisect in a throwaway project.
+
+## Leave allowance (branch claude/project-thread-kijdh2, Dec 2026)
+- leaveYearStart "MM-DD" (default 01-01, bad/missing = 01-01) in js/hrm-leave.js + hrm-portal/src/logic/leave.ts; year named by the calendar year it starts in; 02-29 = 28 Feb in non-leap years.
+- hrm_policies update rule is `isOwner()` with no key allow-list: no rules change needed. Worker cannot read hrm_policies (isOM), so My leave shows used/pending only for workers (no "left").
+- No adjustment record/rules exist: "Adjust balance" is a disabled button ("Needs a rules change").
+- halfDayCountsAs removed (js/hrm.js, policy.ts, payPeriods.ts, Policy.vue). Stored data untouched.

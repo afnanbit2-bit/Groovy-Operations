@@ -26,7 +26,7 @@ onMounted(() => void ps.load())
 // The Leave settings have their own card (components/LeaveRulesCard.vue); the generic cards skip them.
 const LEAVE_KEYS = ['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick']
 const GROUPS: Array<[string, string[]]> = [
-  ['Attendance and shifts', ['workingDaysPerMonth', 'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'lateCountBeforeAbsent', 'shiftTemplatesActive', 'shiftTemplatesFrom', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes', 'halfDayCountsAs', 'absentDeductionFormula', 'managerialExemptFromDeductions', 'attendanceCountsFrom']],
+  ['Attendance and shifts', ['workingDaysPerMonth', 'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'lateCountBeforeAbsent', 'shiftTemplatesActive', 'shiftTemplatesFrom', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes', 'absentDeductionFormula', 'managerialExemptFromDeductions', 'attendanceCountsFrom']],
   ['Overtime', ['overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otCountFrom', 'otRoundMinutes', 'otDailyCapMinutes', 'otMultiplier', 'otMinGrade', 'lunchMinutes']],
   ['Leave', LEAVE_KEYS],
   ['Exit', ['exitActive', 'exitNoticeDays', 'leaveEncashOnExit']],
