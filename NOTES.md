@@ -502,3 +502,9 @@
 - Legacy: typed box js/payslip-screen.js:833 (draft/preview, owners), blank = not entered (loanVariable flag kept), 0 = deliberate none, capped min(typed, loanBalance, pay-after-advance) payroll-core.js:790, mark paid allocates to loan records + employee balance js/hrm.js:3366-3385. Fixed installment = employee.loanMonthlyDeduction (set when loan issued) auto.
 - Files: logic/payroll.ts (loanIsVariable/loanTypedText/loanTypedInput), stores/payroll.ts + payrollWriter.ts (input pass-through for previewDraft/saveDraft/recalculate), components/PayslipDialog.vue (Deduct this month box, live in-memory preview, pay-form warning), components/DraftBar.vue (`input` prop). Test: tests/payroll.variableLoan.test.ts.
 - Not ported: policy "suggests X a month" hint (_pslipLegacyHint). No loan fields added.
+
+## HRM portal: New Loan months snap slider (Option A, 19 Dec 2026)
+- Decision (Afnan, approved mockup tab A): replace the Months text box with a snap slider 1..12; green allowed range, hatched red blocked zones (below fewest, above grade max), live "N months, PKR X a month" from ppolLoanPlan, Use fewest, -/+, native range keys, aria-valuetext in months and rupees.
+- Months stays the stored text: '' (untouched / Use fewest) = fewest allowed, else the slid number as a string. ppolLoanPlan, eligibility/override, payroll engine unchanged. Blocked stop stays selectable (red); existing `problems` message + disabled Approve loan do the refusing (owners cannot override).
+- Files: hrm-portal/src/components/LoanMonthsSlider.vue (new), src/logic/loanMonths.ts (new, pure zone/readout math), src/views/Loans.vue (swap input), tests/loans.monthsSlider.test.ts (new).
+- Gotcha: a grade max above 12 still ends the track at 12; Use fewest is disabled when no month count fits.

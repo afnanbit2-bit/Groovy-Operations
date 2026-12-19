@@ -9,6 +9,7 @@ import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import GradeBadge from '@/components/GradeBadge.vue'
+import LoanMonthsSlider from '@/components/LoanMonthsSlider.vue'
 import { useLoansStore, isCalculated, type LoanRow } from '@/stores/loans'
 import { useEmployeesStore } from '@/stores/employees'
 import { useActor } from '@/stores/p6'
@@ -143,7 +144,7 @@ async function approve(l: LoanRow) {
       <div class="kform" data-testid="loan-form">
         <div class="kf"><label for="nl-emp">Employee*</label><select id="nl-emp" v-model="nf.employeeId" class="inp"><option v-for="e in people" :key="e._id" :value="e._id">{{ e.name }}</option></select></div>
         <div class="kf"><label for="nl-amt">Amount*</label><input id="nl-amt" v-model="nf.amount" class="inp" inputmode="numeric" placeholder="PKR" /></div>
-        <div class="kf"><label for="nl-mo">Months (blank = the fewest the limits allow)</label><input id="nl-mo" v-model="nf.months" class="inp" inputmode="numeric" /></div>
+        <LoanMonthsSlider v-model:months="nf.months" :plan="plan ? plan.plan : null" />
         <div class="kf rc-full"><label for="nl-why">Reason</label><input id="nl-why" v-model="nf.reason" class="inp" maxlength="300" /></div>
       </div>
       <div v-if="plan" class="sc-panel" style="margin-top: 12px" data-testid="loan-plan">
