@@ -4,7 +4,7 @@
   # is served at /hrm/ (see the /hrm/* redirect below). node_modules is removed afterwards so the install is not
   # published with the site (publish is the repo root). A failing portal build fails the deploy on purpose: a
   # silently missing /hrm/ would fall through to the main app's catch-all. Runs on Node 20 (NODE_VERSION below).
-  command = "cd hrm-portal && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"
+  command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"
 
 # Global — every context (production, deploy previews, branch deploys) builds
 # the same way. Scoped to production only, previews ran on a different Node
@@ -125,8 +125,15 @@
   path = "/hrm/*"
 
 # ── Cache control ──────────────────────────────────────────────
-# index.html must always be revalidated so a new deploy's bumped
+# /version.json (generated at build time, scripts/write-version.mjs) is the deploy marker open tabs poll: never cached
+# anywhere. It sits outside /hrm/, so the edge gate does not see it. index.html must always be revalidated so a new deploy's bumped
 # ?v= query strings on the JS/CSS reach the browser immediately.
+[[headers]]
+  for = "/version.json"
+  [headers.values]
+    Content-Type = "application/json"
+    Cache-Control = "no-store, no-cache, max-age=0, must-revalidate"
+
 [[headers]]
   for = "/index.html"
   [headers.values]
