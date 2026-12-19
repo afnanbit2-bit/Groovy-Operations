@@ -270,7 +270,11 @@ module.exports=async function(){
   s.eq('no claim: the table, by email',G.deriveRole({email:'Afnan@Groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'owner');
   s.eq('no claim: a manager row',G.deriveRole({email:'mustafa@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'manager');
   s.eq('no claim: a worker row',G.deriveRole({email:'haris@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'worker');
-  s.eq('no claim: raees (store) is unapproved',G.deriveRole({email:'raees@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'unapproved');
+  s.eq('no claim: raees (store) is a worker (D6 superseded 19 Dec 2026)',G.deriveRole({email:'raees@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'worker');
+  s.eq('no claim: umair (fulfillment) is a worker',G.deriveRole({email:'umair@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'worker');
+  s.ok('no claim: every non-owner/manager/qa table role maps to worker',defs.filter(d=>!['owner','manager','qa'].includes(d.role)).every(d=>G.deriveRole({email:d.email,firebase:{sign_in_provider:'password'}},defs).role==='worker'));
+  s.eq('no claim: an owner row stays owner',G.deriveRole({email:'afnan@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'owner');
+  s.eq('no claim: an email not in the table stays unapproved',G.deriveRole({email:'nobody@groovy.op',firebase:{sign_in_provider:'password'}},defs).role,'unapproved');
   const PW={sign_in_provider:'password'};
   s.eq('no claim: claude@groovy.op with the pinned QA uid is qa',G.deriveRole({email:'claude@groovy.op',sub:G.QA_UID,firebase:PW},defs).role,'qa');
   s.eq('no claim: claude@groovy.op with a DIFFERENT uid is unapproved',G.deriveRole({email:'claude@groovy.op',sub:'uid-other',firebase:PW},defs).role,'unapproved');
@@ -323,7 +327,11 @@ module.exports=async function(){
   res=await fn._handle(ev(tokFor('haris@groovy.op')),mkDeps(ENV('all')));
   s.ok('worker, all -> 200',res.statusCode===200&&JSON.parse(res.body).role==='worker');
   res=await fn._handle(ev(tokFor('raees@groovy.op')),mkDeps(ENV('all')));
-  s.ok('store role (unapproved here), all -> 403',res.statusCode===403);
+  s.ok('store role (worker since 19 Dec 2026), all -> 200 as worker',res.statusCode===200&&JSON.parse(res.body).role==='worker');
+  res=await fn._handle(ev(tokFor('raees@groovy.op')),mkDeps(ENV('managers')));
+  s.ok('store role, managers switch -> 403 (worker is not a manager)',res.statusCode===403);
+  res=await fn._handle(ev(tokFor('umair@groovy.op')),mkDeps(ENV('all')));
+  s.ok('fulfillment role (umair), all -> 200 as worker',res.statusCode===200&&JSON.parse(res.body).role==='worker');
   res=await fn._handle(ev(tokFor('stranger@groovy.op')),mkDeps(ENV('all')));
   s.ok('unknown account, all -> 403',res.statusCode===403);
   const qaTok=(extra)=>tokFor('claude@groovy.op',Object.assign({sub:G.QA_UID},extra||{}));
@@ -395,7 +403,7 @@ module.exports=async function(){
   pr=await rr(noEmail('u4'),lkOf('stranger@groovy.op','u4'));
   s.ok('email not in USER_DEFS -> refused',pr.role==='unapproved'&&pr.reason==='email_not_in_table');
   pr=await rr(noEmail('u5'),lkOf('raees@groovy.op','u5'));
-  s.ok('email of a non-portal role (store) -> refused',pr.role==='unapproved'&&pr.reason==='table_role_not_portal');
+  s.ok('email of a store role -> worker (lookup path)',pr.role==='worker'&&pr.reason===null);
   pr=await rr(noEmail('u6'),undefined);
   s.ok('no lookup function -> refused',pr.role==='unapproved'&&pr.reason==='lookup_unavailable');
   pr=await rr(Object.assign(noEmail('uid-ammar'),{email:'ammar@groovy.op'}),lkOf('stranger@groovy.op','uid-ammar'));

@@ -56,7 +56,7 @@ and by nothing else. Do not read "gated" as "data is safe".
 | `/hrm/enter.html` | `public/enter.html` | The one page served with no cookie. Finds the signed-in person's ID token, calls `hrm-session`, then goes on to where they were headed; a refused role sees "Not available yet"; not signed in goes to `/`. |
 
 Role = custom claim `role` (`owner` / `manager` / `worker`), else, while claims do not exist, the generated USER_DEFS table
-(`netlify/lib/hrm-userdefs.mjs`, from `js/auth.js`; password sign-ins only). The one extra role is `qa` (the test harness `claude@groovy.op`): it gets a cookie in every `HRM_ACCESS` mode, but only when the verified token is that exact email AND the uid pinned in `firestore.rules` `isQa()`, and the portal then refuses every write for it (DECISIONS.md AB). Anything else (`store`, `viewer`, unknown,
+(`netlify/lib/hrm-userdefs.mjs`, from `js/auth.js`; password sign-ins only). The one extra role is `qa` (the test harness `claude@groovy.op`): it gets a cookie in every `HRM_ACCESS` mode, but only when the verified token is that exact email AND the uid pinned in `firestore.rules` `isQa()`, and the portal then refuses every write for it (DECISIONS.md AB). Every other table role (`store`, `viewer`, `packing`, `fulfillment`, `csr_lead`, `designer`, ...) is a portal `worker` (own records only; DECISIONS.md D6 superseded 19 Dec 2026, Ammar). Anything else (an email not in the table, an unknown claim value,
 no email) is `unapproved` and never gets a cookie. A role change takes up to an hour to reach a cookie already issued.
 
 `hrm-session` limits requests to 30 a minute and bad tokens to 10 a minute per IP, **in memory**: it lives in one function

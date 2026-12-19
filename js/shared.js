@@ -916,6 +916,25 @@ function _tbNavItemHTML(on){
   return'<div class="nav-item'+(on?' on':'')+'" id="nav-'+_tbNavHome()+'" onclick="window.showPage(\''+_tbNavHome()+'\')">'
     +_tbNavLabel()+'<span class="tb-navbadge" id="tb-nav-badge"></span></div>';
 }
+// HRM entry (19 Dec 2026): every signed-in user. Desktop sidebar item, appended to each role-scoped sidebar and the main one.
+function _hrmNavHTML(){
+  return session?`
+    <div class="nav-divider"></div>
+    <div class="nav-item" id="nav-hrm-link" onclick="window.openHRMPortal()">HRM</div>`:'';
+}
+function _hrmNavAppend(){
+  const sb=document.getElementById('sidebar');
+  if(sb&&String(sb.innerHTML).indexOf('id="nav-hrm-link"')<0)sb.innerHTML+=_hrmNavHTML();
+}
+// Phone bar for role-scoped roles that have no More sheet: one more button, grid widened to fit.
+function _hrmMobAppend(mob){
+  if(!mob||!session||String(mob.innerHTML).indexOf('id="mobnav-hrm"')>=0)return;
+  mob.innerHTML+=_mobNavBtn('hrm','people','HRM','window.openHRMPortal()');
+  const n=(String(mob.innerHTML).match(/class="mob-nav-btn"/g)||[]).length;
+  mob.className=n<5?'cols-'+n:'';   // cols-2/3/4 exist in main.css; five is the default grid
+  mob.style.gridTemplateColumns=n>5?'repeat('+n+',1fr)':'';
+}
+const _HRM_MORE_ITEM={iconName:'people',label:'HRM',onClick:'window.closeMobSheet();window.openHRMPortal()'};
 function buildNav(){
   _qaNormalizeSession();
   // Creator & Content Operations Lead — The Sales Team ▸ Marketing plus a
@@ -930,6 +949,7 @@ function buildNav(){
       +`<div class="nav-divider"></div><div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory Intel</div>`
       +(_canSeeGatePass()?_gpNavItemHTML():'')
       +(_canSeeCreativeHub()?`<div class="nav-item" id="nav-creative-hub" onclick="window.showPage('creative-hub')">Milanote</div>`:'');
+    _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -941,6 +961,7 @@ function buildNav(){
       +item('fabric-inventory','Fabric Inventory')+item('shopify-intel','Inventory Intel')
       +(_canSeeGatePass()?item('gatepass','Gate Pass'):'')
       +(_canSeeCreativeHub()?item('creative-hub','Milanote'):'');
+    _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -948,6 +969,7 @@ function buildNav(){
   if(session.role==='denim_partner'){
     const sb=document.getElementById('sidebar');
     if(sb)sb.innerHTML='<div class="nav-item on" id="nav-project-denim" onclick="window.showPage(\'project-denim\')">Project Denim</div>';
+    _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -958,6 +980,7 @@ function buildNav(){
     const sb=document.getElementById('sidebar');
     if(sb)sb.innerHTML=(_canSeeTheBoard()?_tbNavItemHTML(true)
       :'<div class="nav-item on">no pages</div>')+(_canSeeGatePass()?_gpNavItemHTML():'');
+    _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -979,6 +1002,7 @@ function buildNav(){
       +(ret?`<div class="nav-item" id="nav-fulfillment-returns" onclick="window.showFulfillTab('returns')">Returns</div>`:'')
       +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`
       +(_canSeeGatePass()?_gpNavItemHTML():'');
+    _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -995,6 +1019,7 @@ function buildNav(){
       <div class="nav-item" id="nav-bstock" onclick="window.showPage('bstock')">B-Stock</div>`)
       +(_canSeeGatePass()?_gpNavItemHTML():'')
       +(!qcdHas&&qcOps?`<div class="nav-item" id="nav-prod-ops" onclick="window.showPage('prod-ops')">QC Ops</div>`:'');
+    _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -1045,7 +1070,8 @@ function buildNav(){
   if(isOwner)mainItems.push({id:'monitor',label:'Monitor'});
   if(isOwner)mainItems.push({id:'users',label:'Users'});
 
-  // HRM: ONE sidebar/phone entry that leaves for the HRM portal (/hrm/), owners + managers only (18 Dec 2026, Afnan).
+  // HRM: ONE sidebar/phone entry that leaves for the HRM portal (/hrm/), shown to EVERY signed-in user (19 Dec 2026, Ammar; was owners + managers only, 18 Dec, Afnan).
+  // Non-owner/manager roles open the portal as a worker and see only their own records (netlify/lib/hrm-gate.mjs).
   // The old in-app pages (attendance, hrm-*) are untouched and still open by hash route / showPage; they just have no nav entry.
   // Printing module nav items (worker-aware; used for mobile bottom nav)
   const printItems=[];
@@ -1100,9 +1126,7 @@ function buildNav(){
       ${printSubItems.map(i=>`<div class="nav-item" id="nav-${i.id}" onclick="window.showPage('${i.id}')" style="padding-left:22px;font-size:13px">${i.label}</div>`).join('')}
     </div>`:'';
 
-  const hrmNav=om?`
-    <div class="nav-divider"></div>
-    <div class="nav-item" id="nav-hrm-link" onclick="window.openHRMPortal()">HRM</div>`:'';
+  const hrmNav=_hrmNavHTML();
 
   const salesNav=_salesTeamNavHTML(_salesTeamGroups());
 
@@ -1173,6 +1197,7 @@ function _renderMobNav(ctx){
                  +_mobNavBtn('fulfillment-log','list','Log',"window.showFulfillTab('log')")
                  +(acc?_mobNavBtn('fulfillment-accounts','money','Accounts',"window.showFulfillTab('accounts')"):'')
                  +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
+    _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
   }
@@ -1207,6 +1232,7 @@ function _renderMobNav(ctx){
     mob.className='cols-3';
     mob.style.gridTemplateColumns='';
     mob.innerHTML=_mobNavBtn('project-denim','list','Project Denim',"window.showPage('project-denim')");
+    _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
   }
@@ -1225,6 +1251,7 @@ function _renderMobNav(ctx){
                  +_mobNavBtn('tb-lists','list','Lists',"window.showPage('tb-lists')")
                  +_mobNavBtn('tb-inbox','tray','Inbox',"window.showPage('tb-inbox')")
                  +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
+    _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
   }
@@ -1240,6 +1267,7 @@ function _renderMobNav(ctx){
                     :_mobNavBtn('packing','box','Packing',"window.showPage('packing')")+_mobNavBtn('bstock','tray','B-Stock',"window.showPage('bstock')"))
                  +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'')
                  +(!qcd&&qcOps?_mobNavBtn('prod-ops','list','QC Ops',"window.showPage('prod-ops')"):'');
+    _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
   }
@@ -1247,14 +1275,15 @@ function _renderMobNav(ctx){
   if(isWorker||isViewer){
     // Workers/viewers: 3-button nav. Haris (QC) gets a QC button in place of
     // Gate Pass so the garment-QC disposition page is reachable on mobile.
-    cols=3;
+    cols=4;   // My Work · (QC|Gate Pass) · Me · HRM (19 Dec 2026)
     const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&session.u==='haris';   // QC Department (phase 2): a fourth button for Haris
     html=_mobNavBtn('my-work','home','My Work',"window.showPage('my-work')")
         +(qcdNav?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")   // Phase 4: one QC button (the department; Disposition is its tab)
           :session&&session.u==='haris'
             ?_mobNavBtn('qc-disposition','list','QC',"window.showPage('qc-disposition')")
             :_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"))
-        +_mobNavBtn('me','user','Me',"window.showPage('me')");
+        +_mobNavBtn('me','user','Me',"window.showPage('me')")
+        +_mobNavBtn('hrm','people','HRM','window.openHRMPortal()');
   } else if(isStore){
     // Store role (Raees): 5-button store-focused
     cols=5;
@@ -1269,7 +1298,7 @@ function _renderMobNav(ctx){
     html=_mobNavBtn('dashboard','home','Home',"window.showPage('dashboard')")
         +_mobNavBtn('po','po','PO','window.openPOSheet()')
         +_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')")
-        +(om?_mobNavBtn('hrm','people','HRM','window.openHRMPortal()'):'')
+        +_mobNavBtn('hrm','people','HRM','window.openHRMPortal()')
         +_mobNavBtn('more','more','More','window.openMoreSheet()');
   }
   mob.className=cols===3?'cols-3':cols===4?'cols-4':'';
@@ -1353,6 +1382,7 @@ window.openCsrMoreSheet=function(){
   const items=[{iconName:'shop',label:'Inventory Intel',pageId:'shopify-intel'}];
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'});
+  items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
 // Umair's phone More sheet (Phase D): Log (a tab of the fulfilment page) and Inventory Intel (units only for this role).
@@ -1363,6 +1393,7 @@ window.openFulfillMoreSheet=function(){
   items.push({iconName:'list',label:'Log',onClick:"window.showFulfillTab('log');window.closeMobSheet()"});
   items.push({iconName:'shop',label:'Inventory',pageId:'shopify-intel'});
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
+  items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
 window.openMobSheet=function(title,items){
@@ -1400,8 +1431,7 @@ window.openPOSheet=function(){
 
 // HRM lives in the portal now: a full same-tab navigation. /hrm/ is gated at the edge; /hrm/enter.html does the session hand-off.
 window.openHRMPortal=function(){
-  const isOM=session&&['owner','manager'].includes(session.role);
-  if(!isOM)return;
+  if(!session)return;   // any signed-in user (19 Dec 2026): the portal gate maps non-owner/manager roles to worker
   window.location.assign('/hrm/');
 };
 
@@ -1410,6 +1440,7 @@ window.openMktMoreSheet=function(){
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(_canSeeTheBoard())items.unshift({label:_tbNavLabel(),pageId:_tbNavHome()});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // no icon — see buildNav()
+  items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
 
@@ -1481,6 +1512,7 @@ window.openStoreMoreSheet=function(){
   );
   if(typeof _canApproveEdits==='function'&&_canApproveEdits())items.push({iconName:'list',label:'Edit Inbox',pageId:'po-edit-inbox'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // staged rollout, no icon — see buildNav()
+  items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
 
