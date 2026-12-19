@@ -101,6 +101,22 @@ describe('advances store', () => {
     expect(f.peek('employees', 'EMP-0043')!.advanceBalance).toBe(before + 12000)
     expect(f.calls.filter((c) => c.op === 'transact')).toHaveLength(1)
   })
+  it('a new request is written without `id` in the payload (it is the doc key, not a registered field)', async () => {
+    const f = p6()
+    await boot({ role: 'owner', path: '/home', adapter: f })
+    const emps = useEmployeesStore()
+    await emps.load()
+    const s = useAdvancesStore()
+    await s.load()
+    const r = await s.create({ employeeId: 'EMP-0043', amount: 5000, reason: 'Medical', plan: 1 })
+    expect(r.ok).toBe(true)
+    const w = f.calls.filter((c) => c.op === 'transact')
+    expect(w).toHaveLength(1)
+    const id = s.rows[0]._id
+    const doc = f.peek('advance_requests', id)!
+    expect(doc).toMatchObject({ employeeId: 'EMP-0043', amount: 5000, reason: 'Medical' })
+    expect('id' in doc).toBe(false)
+  })
   it('approving something not pending is refused and nothing moves', async () => {
     const f = p6()
     await boot({ role: 'owner', path: '/home', adapter: f })

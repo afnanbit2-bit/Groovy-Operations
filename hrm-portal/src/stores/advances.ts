@@ -179,7 +179,9 @@ export const useAdvancesStore = defineStore('advances', () => {
     busy.value = true
     try {
       await store.value.transactStaff(async (tx) => {
-        tx.set('Advance Request', id, b.data as unknown as Record<string, unknown>)
+        // the document id is the doc key, not a stored field (`id` is not registered for Advance Request)
+        const { id: _id, ...data } = b.data as unknown as Record<string, unknown>
+        tx.set('Advance Request', id, data)
         if (b.autoApprove) {
           const e = await tx.get('Employee Record', input.employeeId)
           if (!e) throw new Error('The employee record no longer exists.')
