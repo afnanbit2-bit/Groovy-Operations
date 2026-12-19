@@ -133,7 +133,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
   async function readShiftRequests(start: string, end: string): Promise<{ rows: S.ShiftRequest[]; unread: boolean }> {
     try {
       const list = await store.value.list<Rec>('Shift Request', { status: 'approved' }, { fresh: true })
-      const rows = list.map((r) => storedRow<S.ShiftRequest>('Shift Request', r)).filter((r) => r.fromDate && r.toDate && r.fromDate <= end && r.toDate >= start)
+      const rows = list.map((r) => storedRow<S.ShiftRequest>('Shift Request', r)).filter((r) => S.requestTouches(r, start, end))
       return { rows, unread: false }
     } catch (e) {
       return { rows: [], unread: !isDenied(e) }

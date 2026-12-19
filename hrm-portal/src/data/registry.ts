@@ -315,7 +315,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
     fields: {
-      employee: 'employeeId', employee_name: 'employeeName', department: 'department', shift: 'shift', from_date: 'fromDate', to_date: 'toDate', reason: 'reason', status: 'status',
+      employee: 'employeeId', employee_name: 'employeeName', department: 'department', shift: 'shift', scope: 'scope', custom_start: 'customStart', custom_end: 'customEnd', custom_lunch: 'customLunch', from_date: 'fromDate', to_date: 'toDate', reason: 'reason', status: 'status',
       requested_by: 'requestedBy', requested_by_name: 'requestedByName', created_at: 'createdAt', decided_by: 'decidedBy', decided_by_name: 'decidedByName', decided_at: 'decidedAt', decision_note: 'decisionNote',
     },
     staffAdd: true,

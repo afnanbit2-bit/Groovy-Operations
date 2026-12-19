@@ -87,3 +87,20 @@
 .nd{margin-top:8px;padding:12px;border:1px solid var(--border2);border-radius:10px;background:var(--surface2);display:flex;flex-direction:column;gap:8px}
 .nd .inp{background:var(--surface);width:100%;height:32px}.nd .inp.bad{border-color:var(--r-fg)}
 .nd-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+/* Shift Requests, PR B (mock frames 1 to 3): For toggle, department note, custom shift box with the live line, Set dates switch */
+.seg{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.seg>span{font-size:12px;color:var(--muted)}
+.segb{display:inline-flex;background:var(--surface2);border-radius:9px;padding:2px}
+.segb button{height:28px;padding:0 12px;border:0;background:none;border-radius:7px;font-size:12.5px;font-weight:500;color:var(--text2);cursor:pointer}
+.segb button.on{background:var(--btn-bg);color:var(--btn-fg)}
+.note-box{font-size:12.5px;color:var(--text2);background:var(--surface2);padding:8px 10px;border-radius:8px;line-height:1.45}
+.live{font-size:12.5px;color:var(--g-fg);background:var(--g-bg);padding:8px 10px;border-radius:8px;line-height:1.45}
+.live.bad{color:var(--r-fg);background:var(--r-bg)}
+.cust{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.cust-box{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--border2);border-radius:10px;background:var(--surface2)}
+.cust-box .inp{background:var(--surface)}
+.tg-row{display:flex;align-items:center;gap:10px;min-height:32px}.tg-row span{font-size:13px;font-weight:500}
+.tgl{position:relative;width:34px;height:20px;border-radius:999px;border:0;padding:0;background:var(--border2);flex:none;cursor:pointer}
+.tgl::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .12s}
+.tgl.on{background:var(--btn-bg)}.tgl.on::after{left:16px}
+@media (max-width:760px){.cust{grid-template-columns:1fr}}

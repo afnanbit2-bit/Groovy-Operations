@@ -485,6 +485,13 @@
 - Files: js/pdv2-roles.js, js/auth.js (USER_DEFS + doLogin accepts full email), firestore.rules, database.rules.json, netlify/lib/{signup-core.js,hrm-userdefs.mjs}, hrm-portal/src/auth/userDefs.ts (generated), tests (roles, chat, costs, ledger, intake, ph-mod-classic md5, emulator denim + rtdb), docs.
 - Owner: republish firestore.rules + database.rules.json; create the 4 Auth users in Console (lower-case emails). Pre-existing failures: invariants theme stamp, theboard HRM pages/countdown, qc-dept-retire arfat/raees nav (fails at origin/main too).
 
+## HRM portal PR B: custom shifts + department requests (19 Dec 2026, branch claude/project-thread-iaztwy)
+- Goal: shift_requests gain scope person|department, customStart/End/Lunch (45|60), shift 'custom'; dept request dates optional.
+- Decisions: dept request with dates off stores fromDate='' toDate='' and applies from the Karachi day of decidedAt, no end; standing request is just an open-ended request (does NOT rewrite dept default; Departments page shows read-only note). Dept request stored with employeeId 'dept:<name>'. New rules keys optional (old shape still valid). Latest decided wins across person+dept; overlaps reported only inside one subject.
+- Files: logic/shifts.ts (requestFor 4th arg dept, karachiDay, requestTouches), logic/shiftRequests.ts (buildRequest, previewLine, periodText, standingByDept), stores/shiftRequests.ts, stores/attendance.ts (reader filter), views/ShiftRequests.vue, views/Departments.vue, data/registry.ts, rules/shift_requests.rules.txt, tests/rules-emulator-hrm-portal.js, docs/claude/payroll.md.
+- Rules: /mnt/project-files/hrm/shift-custom-rules/ (firestore.rules +497 bytes, ROLLBACK, DEPLOY.md, emulator test). Needs Console republish by Ammar.
+- Main-app gap CLOSED: js/hrm-shifts.js ported (hshiftRequestFor 4th arg dept, _hshiftReqSpan/Known/Subject, hshiftRequestTouches used by hshiftLoadShiftRequests, custom branch in hshiftResolve, lunchMinutes in hshiftPaidMinutes); sw.js v468; parity test extended (written + random lists). Only js/hrm.js caller (1913) passes the reader's rows, no date filter of its own.
+
 ## Payroll portal: open slip without save-first (Dec 2026)
 - Decision (Ammar): opening any due employee goes straight to the computed slip, chip "Not saved yet"; no "No payslip yet" dialog.
 - Files: hrm-portal/src/stores/payrollWriter.ts (previewDraft = saveDraft dry run, no write/log), stores/payroll.ts, components/PayslipDialog.vue (preview + Approve saves then approves), components/DraftBar.vue, views/Payroll.vue, logic/payroll.ts (attendanceWarning).
@@ -502,6 +509,7 @@
 - Legacy: typed box js/payslip-screen.js:833 (draft/preview, owners), blank = not entered (loanVariable flag kept), 0 = deliberate none, capped min(typed, loanBalance, pay-after-advance) payroll-core.js:790, mark paid allocates to loan records + employee balance js/hrm.js:3366-3385. Fixed installment = employee.loanMonthlyDeduction (set when loan issued) auto.
 - Files: logic/payroll.ts (loanIsVariable/loanTypedText/loanTypedInput), stores/payroll.ts + payrollWriter.ts (input pass-through for previewDraft/saveDraft/recalculate), components/PayslipDialog.vue (Deduct this month box, live in-memory preview, pay-form warning), components/DraftBar.vue (`input` prop). Test: tests/payroll.variableLoan.test.ts.
 - Not ported: policy "suggests X a month" hint (_pslipLegacyHint). No loan fields added.
+- Department defaults PORTED (19 Dec 2026, sw.js v469): js/hrm-shifts.js _hshiftStoredDepts/hshiftSetDeptDoc/hshiftLoadDepartments, hshiftMatchDept(text,pol), custom dept branch in hshiftResolve; js/hrm.js loadHRMData calls hshiftLoadDepartments. Fail-safe to built-in table. Parity: hrm-portal/tests/shifts.parity.test.ts 'department default shifts'. Merged origin/main (conflict in stores/shiftRequests.ts answer(): kept main's optimistic(), added our label/period text).
 
 ## Silent version swap (Dec 2026, replaces the update bars)
 - Removed: shared.js _showUpdateBanner/_swWatchForUpdate (+ index.html call). No bar anywhere; portal never had one on main.
