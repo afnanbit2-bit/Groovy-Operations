@@ -193,19 +193,21 @@ export const REPORTS: ReportDef[] = [
     row: (p, t, env, span) => {
       if (!p.tracked || !t) return null
       const early = t.early || 0,
-        late = t.late || 0
-      if (!(late + early)) return null
+        late = t.late || 0,
+        mo = t.missingOut || 0 // non-excused days with a punch in and no exit
+      if (!(late + early + mo)) return null
       const o = base(p)
       o.lt = late
       o.el = early
+      o.mo = mo
       o.mi = (t.earlyDays || []).filter((x) => !x.ex).reduce((a, x) => a + (x.m || 0), 0)
       o.n = late + early
       const lpd = S.lateCount(env.policies, span.end)
       o.st = late >= lpd ? P('High', 'red') : late >= Math.max(1, lpd - 1) ? P('Watch', 'amber') : P('Low', 'green')
       return o
     },
-    cols: [C_PERSON, C_DEPT, C_GRADE, { k: 'lt', label: 'Late marks', t: 'int', sum: 'sum' }, { k: 'el', label: 'Early leaves', t: 'int', sum: 'sum' }, { k: 'mi', label: 'Early-leave time', t: 'min', sum: 'sum' }, { k: 'st', label: 'Level', t: 'pill' }],
-    stats: [{ l: 'Late marks', f: sumF('lt'), fmt: 'int', good: 'down' }, { l: 'Early leaves', f: sumF('el'), fmt: 'int', good: 'down' }, { l: 'Early-leave time', f: sumF('mi'), fmt: 'min', good: 'down' }, { l: 'People affected', f: count, fmt: 'int', good: 'down' }],
+    cols: [C_PERSON, C_DEPT, C_GRADE, { k: 'lt', label: 'Late marks', t: 'int', sum: 'sum' }, { k: 'el', label: 'Early leaves', t: 'int', sum: 'sum' }, { k: 'mi', label: 'Early-leave time', t: 'min', sum: 'sum' }, { k: 'mo', label: 'Missing punch-outs', t: 'int', sum: 'sum' }, { k: 'st', label: 'Level', t: 'pill' }],
+    stats: [{ l: 'Late marks', f: sumF('lt'), fmt: 'int', good: 'down' }, { l: 'Early leaves', f: sumF('el'), fmt: 'int', good: 'down' }, { l: 'Early-leave time', f: sumF('mi'), fmt: 'min', good: 'down' }, { l: 'Missing punch-outs', f: sumF('mo'), fmt: 'int', good: 'down' }, { l: 'People affected', f: count, fmt: 'int', good: 'down' }],
     cm: { name: 'Late marks and early leaves', f: sumF('n'), fmt: 'int' }, sort: { k: 'lt', dir: -1 },
     views: [{ label: 'Worst this month', f: { range: 'this', sort: { k: 'lt', dir: -1 } } }, { label: 'Worst last month', f: { range: 'last', sort: { k: 'lt', dir: -1 } } }, { label: 'P1 and P2, last 3 months', f: { range: 'last3', grade: '1-2' } }],
   },

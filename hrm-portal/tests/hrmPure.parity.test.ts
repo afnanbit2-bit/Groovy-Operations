@@ -70,10 +70,13 @@ describe('hrm.js pure functions parity', () => {
     }
   })
   it('policy defs and parse', () => {
-    expect(j(PO.POLICY_DEFS)).toEqual(j(O.POLICY_DEFS))
+    // the portal adds earlyLeaveMaxMinutes (the early-leave cap) and a planned-start sentence on earlyLeaveDeductFrom; the main app has neither
+    const own = (ds: any[]) => ds.filter((d) => d.key !== 'earlyLeaveMaxMinutes').map((d) => (d.key === 'earlyLeaveDeductFrom' ? { ...d, desc: d.desc.replace('. Planned start: 5 Jan 2027', '') } : d))
+    expect(j(own(PO.POLICY_DEFS))).toEqual(j(O.POLICY_DEFS))
+    expect(PO.POLICY_DEFS.find((d: any) => d.key === 'earlyLeaveMaxMinutes')).toMatchObject({ min: 30, max: 600, def: 120, type: 'number' })
     expect(PO.POLICY_DEFS.length).toBeGreaterThan(30)
     const raws = ['', ' ', '5', '5.5', '-1', '0', '31', '500', 'true', 'false', 'x', '2026-12-17', '2026-13-40', '1.05', '1.055', 'shiftEnd', '09:00']
-    for (const d of PO.POLICY_DEFS) for (const r of raws) expect(j(PO.policyParse(d, r))).toEqual(j(O._policyParse(O.POLICY_DEFS.find((x: any) => x.key === d.key), r)))
+    for (const d of PO.POLICY_DEFS.filter((x: any) => x.key !== 'earlyLeaveMaxMinutes')) for (const r of raws) expect(j(PO.policyParse(d, r))).toEqual(j(O._policyParse(O.POLICY_DEFS.find((x: any) => x.key === d.key), r)))
   })
   it('keeps ppol available', () => { expect(typeof PP.ppolPolicy).toBe('function') })
 })
