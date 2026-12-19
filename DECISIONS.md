@@ -179,7 +179,7 @@ Same branch (`claude/project-thread-jz73bd`) and the same draft PR #118. Nothing
 | 9 | Monthly early / no punch-out columns always shown (mock). | They are shown only when templates are on. | Attendance monthly |
 | 10 | Request approval flow exists. | The main app has none (P3-4). | n/a |
 | 11 | (not specified) | A K40 punch's `type` is untrusted: a day "has an out" if any punch is typed out OR there are two or more punches and the last is 30+ minutes after the first. Late grace 30 minutes; early leave has no grace. | `dayFacts` |
-| 12 | Overtime eligibility. | Not piece-rate, grade below `otMinGrade` (P3), and a person with NO stored grade is not eligible. | `otEligible` |
+| 12 | Overtime eligibility. | Not piece-rate, grade below `otMinGrade` (P4 since 19 Dec 2026, Ammar; it was P3), and a person with NO stored grade is not eligible. | `otEligible` |
 | 13 | "N lates this month" pill. | Counts the whole month to today, not up to the viewed date. | Daily Late Arrivals card |
 
 ## J. Write paths added in Phase 3 (each runs only against FakeAdapter in tests; nothing was written to production)

@@ -145,7 +145,7 @@ export interface OtPolicy {
   lunchMinutes: number
   managerialExempt: boolean
 }
-export const OT_DEFAULTS: OtPolicy = { active: false, from: '', thresholdMinutes: 30, roundMinutes: 15, dailyCapMinutes: 180, multiplier: 1, minGrade: 'P3', countFrom: 'shiftEnd', lunchMinutes: 60, managerialExempt: false }
+export const OT_DEFAULTS: OtPolicy = { active: false, from: '', thresholdMinutes: 30, roundMinutes: 15, dailyCapMinutes: 180, multiplier: 1, minGrade: 'P4', countFrom: 'shiftEnd', lunchMinutes: 60, managerialExempt: false }
 const OT_COUNT_FROM = ['shiftEnd', 'afterThreshold']
 
 function otPolicy(p: Rec, invalid: string[]): OtPolicy {

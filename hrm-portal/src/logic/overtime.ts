@@ -1,5 +1,5 @@
 // The overtime approval list: a port of js/hrm-overtime.js (hovtStatusText, hovtRows, hovtRowState). Parity: tests/overtime.parity.test.ts.
-// What counts as overtime (30 min, from the shift end, 15 min rounding, never for piece pay or P3 and above) is logic/shifts.ts computeOt.
+// What counts as overtime (30 min, from the shift end, 15 min rounding, never for piece pay or P4 and above) is logic/shifts.ts computeOt.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import * as S from './shifts'
 type Rec = Record<string, any>

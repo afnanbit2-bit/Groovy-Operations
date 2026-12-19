@@ -107,9 +107,9 @@ function _hshiftNormTpl(raw,def,invalid,key){
    overtimeActive (default false) with overtimeFrom (a day; BLANK = overtime is not in force: nothing is switched on without a date),
    otThresholdMinutes 30 (the last punch-out must be MORE than this after the shift end), otRoundMinutes 15 (counted minutes are rounded
    DOWN to this block), otDailyCapMinutes 180 (ENFORCED since 18 Dec 2026: a day never counts, and an approval never pays, more than the cap; since 16 Dec 2026 NO overtime counts without approval), otMultiplier 1 (a setting, never a
-   constant: the legal rate is not verified), otMinGrade 'P3' (no overtime at or above this grade), otCountFrom 'shiftEnd' | 'afterThreshold',
+   constant: the legal rate is not verified), otMinGrade 'P4' (no overtime at or above this grade), otCountFrom 'shiftEnd' | 'afterThreshold',
    lunchMinutes 60 (unpaid-for-the-rate lunch used when the person has no department template), managerialExemptFromDeductions false. */
-const HSHIFT_OT_DEFAULTS={active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P3',countFrom:'shiftEnd',lunchMinutes:60,managerialExempt:false};
+const HSHIFT_OT_DEFAULTS={active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P4',countFrom:'shiftEnd',lunchMinutes:60,managerialExempt:false};
 const HSHIFT_OT_COUNT_FROM=['shiftEnd','afterThreshold'];
 function _hshiftOtPolicy(p,invalid){
   const D=HSHIFT_OT_DEFAULTS;

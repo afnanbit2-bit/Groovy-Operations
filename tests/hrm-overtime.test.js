@@ -8,7 +8,7 @@
      · one day: 7:30 pm is nothing and 7:31 pm is overtime (Cutting, ends 7:00 pm); what each count mode (shiftEnd / afterThreshold) pays; rounding DOWN to
        the block; 16 Dec 2026 (Ammar): ALL overtime is PENDING until approved, the old cap no longer pays by itself; the Office shift; the person's own shift; Sunday work waits for approval too; a day with no
        punch-out (even an excused one) and a day that is not over pay nothing; a person who arrives after the shift ended is paid from arrival
-     · who: piece-rate staff, a grade at or above otMinGrade (P3 out, P2 in) and a person with NO grade earn none; the no-grade list; otMinGrade is a setting
+     · who: piece-rate staff, a grade at or above otMinGrade (P4 out, P3 in) and a person with NO grade earn none; the no-grade list; otMinGrade is a setting
      · the rate: hourly = daily rate / (shift - lunch), per department (Cutting 9 paid hours, Office 7), the department's lunch, the lunchMinutes setting;
        the multiplier; ONE rounding for the whole payslip line
      · approvals: approved minutes (never above the day), rejected pays 0, unread approvals pay NOTHING; the document builder only reduces; history in edits
@@ -188,16 +188,16 @@ module.exports=async function(){
 
   s.section('who: piece-rate staff, grade at or above otMinGrade, no grade');
   const g=(grade,x)=>SH.hshiftOtEligible(EMP('g','G',Object.assign({paygrade:grade},x||{})),pol);
-  s.ok('P1, P2 are eligible',g('P1').eligible&&g('P2').eligible);
-  s.ok('P3 is NOT (the cutoff is "at or above")',!g('P3').eligible&&g('P3').reason==='grade');
-  s.ok('P4 and P5 are not',!g('P4').eligible&&!g('P5').eligible);
+  s.ok('P1, P2 and P3 are eligible (P4 is the cutoff since 19 Dec 2026)',g('P1').eligible&&g('P2').eligible&&g('P3').eligible);
+  s.ok('P4 is NOT (the cutoff is "at or above")',!g('P4').eligible&&g('P4').reason==='grade');
+  s.ok('P5 is not',!g('P5').eligible);
   s.ok('no paygrade is NOT eligible, and the reason is no_grade',!g('').eligible&&g('').reason==='no_grade'&&!g(undefined).eligible);
   s.ok('a grade that is not P1 to P9 ("Senior", "P0", "P10") is no grade',['Senior','P0','P10','3'].every(x=>g(x).reason==='no_grade'));
   s.ok('lower-case and spaced grades read ("p2", " P 2 ")',g('p2').eligible&&g(' P 2 ').eligible);
   s.ok('a piece-rate person is not eligible whatever the grade',!g('P1',{payType:'piece'}).eligible&&g('P1',{payType:'piece'}).reason==='piece');
   const P2pol=SH.hshiftPolicy(Object.assign({},OT,{otMinGrade:'P2'}));
   s.ok('otMinGrade is a setting: P2 out, P1 in',!SH.hshiftOtEligible(EMP('g','G',{paygrade:'P2'}),P2pol).eligible&&SH.hshiftOtEligible(EMP('g','G',{paygrade:'P1'}),P2pol).eligible);
-  s.eq('an ineligible person has no overtime on the day (P3, 8 pm)',ot(EMP('m','M',{paygrade:'P3'}),MON,IO('09:00','20:00')).reason,'grade');
+  s.eq('an ineligible person has no overtime on the day (P4, 8 pm)',ot(EMP('m','M',{paygrade:'P4'}),MON,IO('09:00','20:00')).reason,'grade');
   const ng=SH.hshiftOtNoGrade([EMP('a','Employee A'),EMP('b','Employee B',{paygrade:''}),EMP('c','Employee C',{paygrade:'Senior'}),EMP('d','Employee D',{paygrade:'',payType:'piece'}),EMP('e','Employee E',{paygrade:'',status:'inactive'}),EMP('f','Employee F',{paygrade:'P5'})]);
   s.eq('the no-grade list: active, not piece, no recognised grade',J(ng.map(x=>x.name)),J(['Employee B','Employee C']));
   s.eq('  a junk grade is shown as what it is',ng[1].grade,'Senior');
@@ -252,7 +252,7 @@ module.exports=async function(){
   s.ok('UNREAD approvals (fail closed): nothing is paid, even an approved day, and it says so',sm.minutes===0&&sm.pay===0&&sm.unread===true&&SH.hshiftOtSummary(cut,[OD('2026-12-02',60)],ALLOK(cut,[OD('2026-12-02',60)]),pol,{unread:true}).pay===0);
   s.ok('an approval for another person or another day is not used',SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-03','approved',0),Object.assign(ap('2026-12-02','approved',240),{employeeId:'zz'})]),pol).minutes===0);
   s.ok('an approval with a bad status is ignored',SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-02','pending',240)]),pol).minutes===0);
-  s.ok('an ineligible person: nothing, and the reason',(()=>{const r=SH.hshiftOtSummary(EMP('m','M',{paygrade:'P3'}),dayCut,{},pol);return r.eligible===false&&r.pay===0&&r.reason==='grade';})());
+  s.ok('an ineligible person: nothing, and the reason',(()=>{const r=SH.hshiftOtSummary(EMP('m','M',{paygrade:'P4'}),dayCut,{},pol);return r.eligible===false&&r.pay===0&&r.reason==='grade';})());
   s.ok('hshiftOtSig differs when an approval changes and is equal when not',SH.hshiftOtSig(SH.hshiftOtSummary(cut,capDay,{},pol))!==SH.hshiftOtSig(SH.hshiftOtSummary(cut,capDay,mp([ap('2026-12-02','approved',240)]),pol))&&SH.hshiftOtSig(SH.hshiftOtSummary(cut,capDay,{},pol))===SH.hshiftOtSig(SH.hshiftOtSummary(cut,capDay,{},pol)));
   s.eq('hshiftOtHM words',[0,45,60,75,180].map(SH.hshiftOtHM).join(' | '),'0 min | 45 min | 1 h | 1 h 15 min | 3 h');
 
@@ -277,7 +277,7 @@ module.exports=async function(){
   // ═══════════════ 4. THE POLICY (normalised) ═══════════════
   s.section('the policy keys: defaults, per-key fallback and the bad values named');
   const d0=SH.hshiftPolicy(POLICY);
-  s.ok('defaults: off, no date, 30 / 15 / 180 / 1 / P3 / shiftEnd / 60, not exempt',J(d0.ot)===J({active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P3',countFrom:'shiftEnd',lunchMinutes:60,managerialExempt:false}),J(d0.ot));
+  s.ok('defaults: off, no date, 30 / 15 / 180 / 1 / P4 / shiftEnd / 60, not exempt',J(d0.ot)===J({active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P4',countFrom:'shiftEnd',lunchMinutes:60,managerialExempt:false}),J(d0.ot));
   const bad=SH.hshiftPolicy(Object.assign({},ON,{overtimeActive:'yes',overtimeFrom:'12/01',otThresholdMinutes:-1,otRoundMinutes:0,otDailyCapMinutes:1000,otMultiplier:0,otMinGrade:'P0',otCountFrom:'never',lunchMinutes:'x',managerialExemptFromDeductions:'true'}));
   s.ok('every bad value falls back on its own (and a truthy string is not a switch)',J(bad.ot)===J(d0.ot),J(bad.ot));
   s.ok('and the bad ones are named',['otThresholdMinutes','otRoundMinutes','otDailyCapMinutes','otMultiplier','otMinGrade','otCountFrom','lunchMinutes'].every(k=>bad.invalid.indexOf(k)>=0),J(bad.invalid));
@@ -304,7 +304,7 @@ module.exports=async function(){
     s.ok('the multiplier accepts 1.5 and 2, refuses 0, 6 and 1.234 and text',pp('otMultiplier','1.5').value===1.5&&pp('otMultiplier','2').ok&&!pp('otMultiplier','0').ok&&!pp('otMultiplier','6').ok&&!pp('otMultiplier','1.234').ok&&!pp('otMultiplier','abc').ok&&!pp('otMultiplier','').ok);
     s.ok('the minutes cards accept whole numbers in range only (threshold 0 to 240, round 1 to 60, cap 0 to 720)',pp('otThresholdMinutes','0').ok&&!pp('otThresholdMinutes','241').ok&&!pp('otRoundMinutes','0').ok&&pp('otRoundMinutes','60').ok&&!pp('otDailyCapMinutes','721').ok&&!pp('otDailyCapMinutes','1.5').ok&&!pp('lunchMinutes','-5').ok);
     s.ok('overtimeFrom takes a date or blank',pp('overtimeFrom','2026-12-01').ok&&pp('overtimeFrom','').ok&&!pp('overtimeFrom','12/01/2026').ok);
-    s.ok('the defaults on the cards equal the normaliser defaults',def('otThresholdMinutes').def===30&&def('otRoundMinutes').def===15&&def('otDailyCapMinutes').def===180&&def('otMultiplier').def===1&&def('otMinGrade').def==='P3'&&def('otCountFrom').def==='shiftEnd'&&def('lunchMinutes').def===60&&def('overtimeActive').def===false&&def('managerialExemptFromDeductions').def===false);
+    s.ok('the defaults on the cards equal the normaliser defaults',def('otThresholdMinutes').def===30&&def('otRoundMinutes').def===15&&def('otDailyCapMinutes').def===180&&def('otMultiplier').def===1&&def('otMinGrade').def==='P4'&&def('otCountFrom').def==='shiftEnd'&&def('lunchMinutes').def===60&&def('overtimeActive').def===false&&def('managerialExemptFromDeductions').def===false);
     s.ok('every overtime card is OFF / default for the shipped policy, so nothing changes until an owner flips it',!d0.ot.active&&!d0.ot.managerialExempt);
     // a read-only viewer sees no Save buttons for them
     const m=mkApp({policies:OT,employees:[],session:MUSTAFA,page:'hrm-policy'});
@@ -374,7 +374,7 @@ module.exports=async function(){
   const gdays={};
   dayList.forEach(d=>{const m={};['101','102','103'].forEach(k=>{const x=rnd();if(x<0.15)return;m[k]=x<0.4?IN_ONLY(times[Math.floor(rnd()*5)]):IO(times[Math.floor(rnd()*5)],outs[Math.floor(rnd()*8)]);});gdays[d]=dayOf(m);});
   gdays['2026-12-02']=dayOf({101:IO('09:00','21:30'),102:IO('09:00','21:00'),103:IO('09:00','20:00')});gdays['2026-12-04']=dayOf({101:IO('09:00','19:45'),102:IO('09:00','17:00'),103:IO('09:00','18:30')});
-  const gemps=[EMP('a','Employee A',{k40UserId:'101'}),EMP('b','Employee B',{k40UserId:'102',department:'Office',paygrade:'P3'}),EMP('c','Employee C',{k40UserId:'103',department:'Ops',shiftStart:'10:00',paygrade:''})];
+  const gemps=[EMP('a','Employee A',{k40UserId:'101'}),EMP('b','Employee B',{k40UserId:'102',department:'Office',paygrade:'P4'}),EMP('c','Employee C',{k40UserId:'103',department:'Ops',shiftStart:'10:00',paygrade:''})];
   const MONTHLY={cycle:'monthly',periodStart:'2026-12-01',periodEnd:'2026-12-31',month:'2026-12',label:'December 2026'};
   const pols=[POLICY,ON,Object.assign({},ON,{overtimeActive:true}),Object.assign({},ON,{overtimeActive:true,overtimeFrom:'2027-02-01'}),Object.assign({},ON,{overtimeActive:false,overtimeFrom:'2026-12-01'})];
   let anyOtDay=false;
@@ -429,7 +429,7 @@ module.exports=async function(){
     const base=N.F.pcoreComputeSlip(e,null,POLN,per,{},{today:'2026-12-17',now:1});
     const zero=N.F.pcoreComputeSlip(e,null,POLN,per,{},{today:'2026-12-17',now:1,overtime:SH.hshiftOtSummary(e,[],{},SH.hshiftPolicy(OT))});
     s.ok('an eligible person with no overtime in the period: the payslip is exactly the one without it (no overtime key)',J(base)===J(zero)&&zero.overtimePay===undefined&&zero.overtime===undefined);
-    s.ok('an ineligible person handed a summary: no key, no money',(()=>{const x=N.F.pcoreComputeSlip(EMP('m','M',{paygrade:'P3'}),null,POLN,per,{},{today:'2026-12-17',now:1,overtime:{eligible:false,pay:500,minutes:60}});return J(x)===J(N.F.pcoreComputeSlip(EMP('m','M',{paygrade:'P3'}),null,POLN,per,{},{today:'2026-12-17',now:1}));})());
+    s.ok('an ineligible person handed a summary: no key, no money',(()=>{const x=N.F.pcoreComputeSlip(EMP('m','M',{paygrade:'P4'}),null,POLN,per,{},{today:'2026-12-17',now:1,overtime:{eligible:false,pay:500,minutes:60}});return J(x)===J(N.F.pcoreComputeSlip(EMP('m','M',{paygrade:'P4'}),null,POLN,per,{},{today:'2026-12-17',now:1}));})());
     // with overtime
     const sum=SH.hshiftOtSummary(e,[OD('2026-12-02',60),OD('2026-12-03',30)],ALLOK(e,[OD('2026-12-02',60),OD('2026-12-03',30)]),SH.hshiftPolicy(OT));
     const w=N.F.pcoreComputeSlip(e,null,POLN,per,{},{today:'2026-12-17',now:1,overtime:sum});
@@ -567,7 +567,7 @@ module.exports=async function(){
 
   // who is paid overtime
   {
-    for(const [label,emp,expectOt] of [['a P3 person',EMP('e1','Employee A',{k40UserId:'101',paygrade:'P3'}),false],['a person with no grade',EMP('e1','Employee A',{k40UserId:'101',paygrade:''}),false],['a person not tracked by the clock',EMP('e1','Employee A',{k40UserId:'',paygrade:'P1'}),false],['a P2 person',EMP('e1','Employee A',{k40UserId:'101',paygrade:'P2'}),true]]){
+    for(const [label,emp,expectOt] of [['a P4 person',EMP('e1','Employee A',{k40UserId:'101',paygrade:'P4'}),false],['a person with no grade',EMP('e1','Employee A',{k40UserId:'101',paygrade:''}),false],['a person not tracked by the clock',EMP('e1','Employee A',{k40UserId:'',paygrade:'P1'}),false],['a P2 person',EMP('e1','Employee A',{k40UserId:'101',paygrade:'P2'}),true]]){
       const a=mkApp({days:wdays,employees:[emp],policies:OT,ind:true,approvals:A360()});
       const r1=await save(a);
       s.ok(label+(expectOt?' is paid overtime':' is not (no overtime key at all)'),r1.ok&&(expectOt?r1.slip.overtimePay>0:(r1.slip.overtimePay===undefined&&r1.slip.overtime===undefined)),J(r1.slip&&r1.slip.overtimePay));
@@ -645,13 +645,13 @@ module.exports=async function(){
     s.ok('(c) only the three approvers (afnan, ammar, mustafa) see the buttons: Arfat does not',mkApp({policies:OT,employees:[],session:MUSTAFA}).F.hovtCanApprove()&&!mkApp({policies:OT,employees:[],session:ARFAT}).F.hovtCanApprove()&&J(SH.HSHIFT_OT_USERS)===J(['afnan','ammar','mustafa']));
     // (d) still excluded, even with a full approval on the day
     const pieceE=EMP('e1','Employee A',{k40UserId:'101',payType:'piece',payCycle:'weekly',cutMasterAlias:'Master B',basicSalary:0});
-    const p3=EMP('e1','Employee A',{k40UserId:'101',paygrade:'P3'}),p5=EMP('e1','Employee A',{k40UserId:'101',paygrade:'P5'}),nog=EMP('e1','Employee A',{k40UserId:'101',paygrade:''});
-    for(const [label,e,why] of [['a piece-rate person',pieceE,'piece'],['a P3 person',p3,'grade'],['a P5 person',p5,'grade'],['a person with no grade',nog,'no_grade']]){
+    const p3=EMP('e1','Employee A',{k40UserId:'101',paygrade:'P4'}),p5=EMP('e1','Employee A',{k40UserId:'101',paygrade:'P5'}),nog=EMP('e1','Employee A',{k40UserId:'101',paygrade:''});
+    for(const [label,e,why] of [['a piece-rate person',pieceE,'piece'],['a P4 person',p3,'grade'],['a P5 person',p5,'grade'],['a person with no grade',nog,'no_grade']]){
       const dd=SH.hshiftComputeOt(e,'2026-12-02',P(IO('09:00','19:45')),pol);
       const sm=SH.hshiftOtSummary(e,[OD('2026-12-02',45)],ALLOK(e,[OD('2026-12-02',45)]),pol);
       s.ok('(d) '+label+': no overtime computed ('+why+'), and even a full approval on the day pays 0',!dd.eligible&&dd.minutes===0&&dd.reason===why&&sm.eligible===false&&sm.pay===0&&sm.minutes===0,J([dd.reason,sm.reason,sm.pay]));
     }
-    for(const [label,e] of [['a P3 person',p3],['a person with no grade',nog]]){
+    for(const [label,e] of [['a P4 person',p3],['a person with no grade',nog]]){
       const x=mkApp({days:d45,employees:[e],policies:OT,ind:true,approvals:[APD('2026-12-02','weekday',45,45)]});
       const r=await save(x);
       s.ok('(d) '+label+': the payslip has no overtime key at all, even with an approval stored',r.ok&&r.slip.overtimePay===undefined&&r.slip.overtime===undefined&&r.slip.grossSalary===13000,J(r.slip&&r.slip.overtimePay));
@@ -727,7 +727,7 @@ module.exports=async function(){
     const lateDays={};['2026-12-01','2026-12-02','2026-12-03'].forEach(d=>{lateDays[d]=dayOf({101:IO('09:45','19:00'),102:IO('09:45','19:00')});});
     ['2026-12-04','2026-12-05','2026-12-07'].forEach(d=>{lateDays[d]=dayOf({101:IN_ONLY('09:00'),102:IN_ONLY('09:00')});});
     ['2026-12-08','2026-12-09','2026-12-10'].forEach(d=>{lateDays[d]=dayOf({101:IO('09:00','18:00'),102:IO('09:00','18:00')});});   // 3 early leaves
-    const emps=[EMP('m','Manager P3',{k40UserId:'101',paygrade:'P3'}),EMP('w','Worker P2',{k40UserId:'102',paygrade:'P2'}),EMP('n','Nobody',{k40UserId:'',paygrade:''})];
+    const emps=[EMP('m','Manager P4',{k40UserId:'101',paygrade:'P4'}),EMP('w','Worker P2',{k40UserId:'102',paygrade:'P2'}),EMP('n','Nobody',{k40UserId:'',paygrade:''})];
     const full=Object.assign({},ON,{earlyLeaveDeductFrom:'2026-12-01'});
     const offA=mkApp({days:lateDays,employees:emps,policies:full});
     const onA=mkApp({days:lateDays,employees:emps,policies:Object.assign({},full,{managerialExemptFromDeductions:true})});
@@ -736,16 +736,16 @@ module.exports=async function(){
     const exSum=r=>r.lateAbsentEquivalent+r.earlyAbsentEquivalent+r.missingOutAbsentEquivalent;
     const polOn=Object.assign({},full,{managerialExemptFromDeductions:true});
     const rowOff=offA.F._computeOneRow(emps[0],rOff.byEmp.m,full,P);
-    s.ok('(off) the P3 person is charged for lates, early leaves and missing punch-outs',exSum(rowOff)>0&&rowOff.lateDays===3&&rowOff.earlyLeaves===3&&rowOff.missingOuts===3,J([rowOff.lateAbsentEquivalent,rowOff.earlyAbsentEquivalent,rowOff.missingOutAbsentEquivalent]));
+    s.ok('(off) the P4 person is charged for lates, early leaves and missing punch-outs',exSum(rowOff)>0&&rowOff.lateDays===3&&rowOff.earlyLeaves===3&&rowOff.missingOuts===3,J([rowOff.lateAbsentEquivalent,rowOff.earlyAbsentEquivalent,rowOff.missingOutAbsentEquivalent]));
     const rowOn=onA.F._computeOneRow(emps[0],rOn.byEmp.m,polOn,P);
-    s.ok('(on) the P3 person is charged nothing for lates, early leaves or missing punch-outs: only real absences remain',exSum(rowOn)===0&&rowOn.effectiveAbsentDays===rowOn.actualAbsentDays&&rowOn.absentDeduction<rowOff.absentDeduction,J([rowOn.effectiveAbsentDays,rowOn.actualAbsentDays,rowOn.absentDeduction,rowOff.absentDeduction]));
+    s.ok('(on) the P4 person is charged nothing for lates, early leaves or missing punch-outs: only real absences remain',exSum(rowOn)===0&&rowOn.effectiveAbsentDays===rowOn.actualAbsentDays&&rowOn.absentDeduction<rowOff.absentDeduction,J([rowOn.effectiveAbsentDays,rowOn.actualAbsentDays,rowOn.absentDeduction,rowOff.absentDeduction]));
     s.ok('(on) the counts are still reported on the row (late days, early leaves, missing)',rowOn.lateDays===3&&rowOn.earlyLeaves===3&&rowOn.missingOuts===3);
     const pOn=onA.F._computeOneRow(emps[1],rOn.byEmp.w,polOn,P),pOff=offA.F._computeOneRow(emps[1],rOff.byEmp.w,full,P);
     s.ok('(on) the P2 person is charged exactly as when it is off',J(pOn)===J(pOff)&&exSum(pOn)>0);
     s.eq('(on) a person with no grade is not exempt (no grade, nothing known)',onA.F._computeOneRow(EMP('n','Nobody',{paygrade:''}),{present:5,late:3,absent:0},polOn,P).lateAbsentEquivalent,1);
-    s.ok('(on) real ABSENCES still count for the P3 person',onA.F._computeOneRow(emps[0],{present:5,late:0,absent:2},polOn,P).effectiveAbsentDays===2);
-    s.ok('exempt only while templates are in force: with the switch off the P3 person is charged as always',(()=>{const q=Object.assign({},POLICY,{managerialExemptFromDeductions:true});const x=mkApp({policies:q,employees:[]});return x.F._computeOneRow(emps[0],{present:5,late:3,absent:0},q,P).lateAbsentEquivalent===1;})());
-    s.ok('hshiftExemptFromDeductions: P3 yes, P2 no, no grade no, otMinGrade is the cutoff',SH.hshiftExemptFromDeductions({paygrade:'P3'},Object.assign({},ON,{managerialExemptFromDeductions:true}),MON)&&!SH.hshiftExemptFromDeductions({paygrade:'P2'},Object.assign({},ON,{managerialExemptFromDeductions:true}),MON)&&!SH.hshiftExemptFromDeductions({paygrade:''},Object.assign({},ON,{managerialExemptFromDeductions:true}),MON)&&SH.hshiftExemptFromDeductions({paygrade:'P2'},Object.assign({},ON,{managerialExemptFromDeductions:true,otMinGrade:'P2'}),MON));
+    s.ok('(on) real ABSENCES still count for the P4 person',onA.F._computeOneRow(emps[0],{present:5,late:0,absent:2},polOn,P).effectiveAbsentDays===2);
+    s.ok('exempt only while templates are in force: with the switch off the P4 person is charged as always',(()=>{const q=Object.assign({},POLICY,{managerialExemptFromDeductions:true});const x=mkApp({policies:q,employees:[]});return x.F._computeOneRow(emps[0],{present:5,late:3,absent:0},q,P).lateAbsentEquivalent===1;})());
+    s.ok('hshiftExemptFromDeductions: P4 yes, P2 no, no grade no, otMinGrade is the cutoff',SH.hshiftExemptFromDeductions({paygrade:'P4'},Object.assign({},ON,{managerialExemptFromDeductions:true}),MON)&&!SH.hshiftExemptFromDeductions({paygrade:'P2'},Object.assign({},ON,{managerialExemptFromDeductions:true}),MON)&&!SH.hshiftExemptFromDeductions({paygrade:''},Object.assign({},ON,{managerialExemptFromDeductions:true}),MON)&&SH.hshiftExemptFromDeductions({paygrade:'P2'},Object.assign({},ON,{managerialExemptFromDeductions:true,otMinGrade:'P2'}),MON));
     s.ok('and it needs the setting: off, nobody is exempt',!SH.hshiftExemptFromDeductions({paygrade:'P5'},ON,MON));
     // the monthly table follows
     const tbl=await (async()=>{const m=mkApp({days:lateDays,employees:emps,policies:Object.assign({},full,{managerialExemptFromDeductions:true}),page:'hrm-attendance',globals:{attendanceMonth:'2026-12'},ind:false});
