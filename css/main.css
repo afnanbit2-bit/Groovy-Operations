@@ -7918,6 +7918,8 @@ textarea.qcd-in{min-height:84px;resize:vertical}
 .pd-prow>.pd-prow-btn{padding-right:46px}
 .pd-prow>.pdv2-ch-cb{top:50%;right:0;transform:translateY(-50%)}
 .pd-srow{padding-right:46px}
+/* Denim status tile label: a long single word ('Dispatched') on a runner with wider fonts must wrap inside the 108px top row, never push past it */
+.pd-tile-top .pd-tile-l{min-width:0;overflow-wrap:anywhere}
 /* ph-mod-queue START */
 /* Production Ops ▸ PO Queue (js/ph-mod-queue.js). Tokens only; text >= 12px; every selector is .phq-/phq- prefixed. No motion is used,
    so prefers-reduced-motion has nothing to switch off. A tile's left edge is coloured by delay, and the badge beside it repeats it in words. */
