@@ -273,5 +273,22 @@ async function body(env) {
   const unlisted = takesToken.filter(f => GUARDED.indexOf(f) < 0 && OWNER_EMAIL_ONLY.indexOf(f) < 0);
   s.ok('every function that reads an ID token is either guarded above or owner-email-only and listed here: ' + (unlisted.join(', ') || 'none unlisted'), unlisted.length === 0);
   GUARDED.filter(f => f !== 'act-as.js').forEach(f => s.ok(f + ' uses the shared act-as check', /actas-core|signup-server/.test(fs.readFileSync(path.join(dir, f), 'utf8'))));
+
+  s.section('client: the key sheet on a device with an owner saved lists only the owner (js/actas.js aaOnlyOwners)');
+  const vm = require('vm');
+  const DEFS = [{ u: 'afnan', role: 'owner' }, { u: 'ammar', role: 'owner' }, { u: 'mustafa', role: 'manager' }, { u: 'waqas', role: 'worker' }];
+  const keySheet = saved => {
+    const win = {}, doc = { getElementById: () => null, addEventListener() {}, createElement: () => ({}) };
+    const ctx = { window: win, document: doc, USER_DEFS: DEFS, sessionStorage: { getItem: () => null, removeItem() {}, setItem() {} },
+      _loginAccountRows: () => saved.map(u => ({ u })), console };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'actas.js'), 'utf8'), ctx);
+    return J(win.aaOnlyOwners(saved.map(u => ({ u }))).map(r => r.u));
+  };
+  s.eq('owner + staff saved: only the owner is listed', keySheet(['mustafa', 'afnan', 'waqas']), J(['afnan']));
+  s.eq('two owners saved: both owners, staff hidden', keySheet(['waqas', 'ammar', 'afnan']), J(['ammar', 'afnan']));
+  s.eq('no owner saved: the list is unchanged (no act-as row either)', keySheet(['mustafa', 'waqas']), J(['mustafa', 'waqas']));
+  s.eq('nobody saved: empty', keySheet([]), J([]));
+  const authSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'auth.js'), 'utf8');
+  s.ok('js/auth.js renders the key sheet through aaOnlyOwners', /window\.aaOnlyOwners\(shown\)/.test(authSrc));
   return s;
 }

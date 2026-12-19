@@ -8878,3 +8878,20 @@ textarea.pha-in{width:100%;min-height:72px;font:inherit}
 .pd-prow>.pd-prow-btn{padding-right:46px}
 .pd-prow>.pdv2-ch-cb{top:50%;right:0;transform:translateY(-50%)}
 .pd-srow{padding-right:46px}
+
+/* Owner act-as (js/actas.js): The banner is fixed over everything, so every full-screen page that pins its own bar at top:0 is pushed down by its height. */
+html.aa-on .board-canvas-wrap,html.aa-on .board-present,html.aa-on .board-preview,html.aa-on .board-imgedit{top:30px;height:calc(100vh - 30px);height:calc(100dvh - 30px)}
+html.aa-on body.si-fullscreen .si-tk-bar,html.aa-on body.ph-fullscreen .ph-tk-bar,html.aa-on .pdv2-bar{top:30px}
+html.aa-on #main-content.si-takeover{top:calc(var(--si-tk-bar,52px) + 30px);height:calc(100vh - var(--si-tk-bar,52px) - 30px);height:calc(100dvh - var(--si-tk-bar,52px) - 30px)}
+html.aa-on #main-content.ph-takeover{top:calc(var(--ph-tk-bar,52px) + 30px);height:calc(100vh - var(--ph-tk-bar,52px) - 30px);height:calc(100dvh - var(--ph-tk-bar,52px) - 30px)}
+html.aa-on #main-content.pd-takeover{top:calc(var(--pdv2-bar-h) + 30px)}
+html.aa-on .gpn-drawer{top:30px}
+@media(min-width:601px){
+  html.aa-on body.si-fullscreen .si-tk-rail{top:calc(var(--si-tk-bar) + 30px)}
+  html.aa-on body.ph-fullscreen .ph-tk-rail{top:calc(var(--ph-tk-bar) + 30px)}
+}
+@media(max-width:600px){
+  html.aa-on #main-content.si-takeover,html.aa-on body.si-fullscreen.si-rail-min #main-content.si-takeover{height:calc(100vh - var(--si-tk-bar,52px) - var(--si-tk-dock) - env(safe-area-inset-bottom) - 30px);height:calc(100dvh - var(--si-tk-bar,52px) - var(--si-tk-dock) - env(safe-area-inset-bottom) - 30px)}
+  html.aa-on #main-content.ph-takeover,html.aa-on body.ph-fullscreen.ph-rail-min #main-content.ph-takeover{height:calc(100vh - var(--ph-tk-bar,52px) - var(--ph-tk-dock) - env(safe-area-inset-bottom) - 30px);height:calc(100dvh - var(--ph-tk-bar,52px) - var(--ph-tk-dock) - env(safe-area-inset-bottom) - 30px)}
+  html.aa-on .tb-drawer{top:30px;height:calc(100vh - 30px);height:calc(100dvh - 30px)}
+}

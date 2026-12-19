@@ -484,3 +484,9 @@
 - Gotcha: rules `phBy` binds by = <u>@groovy.op, impossible for externals; added `denimBy()` (externals bound to exact email, staff still phBy) in the Denim blocks.
 - Files: js/pdv2-roles.js, js/auth.js (USER_DEFS + doLogin accepts full email), firestore.rules, database.rules.json, netlify/lib/{signup-core.js,hrm-userdefs.mjs}, hrm-portal/src/auth/userDefs.ts (generated), tests (roles, chat, costs, ledger, intake, ph-mod-classic md5, emulator denim + rtdb), docs.
 - Owner: republish firestore.rules + database.rules.json; create the 4 Auth users in Console (lower-case emails). Pre-existing failures: invariants theme stamp, theboard HRM pages/countdown, qc-dept-retire arfat/raees nav (fails at origin/main too).
+
+## Act-as (owners) — Dec 2026
+- Key sheet: device with a saved owner lists ONLY the owner account(s) + "Sign in as an employee" (js/actas.js aaOnlyOwners, used by js/auth.js _loginRenderAccounts). No owner saved: unchanged, no row.
+- Banner (30px) pushes full-screen takeovers down: block at END of css/main.css under html.aa-on (must stay after the originals: tests do CSS.indexOf of the first `#main-content.si-takeover{`).
+- Browser test: `node tests/e2e/actas.e2e.js` (stub Firebase + stub act-as endpoint); report in /mnt/project-files/hrm/actas-mock/TEST-REPORT.md.
+- Not testable here: real auth_time/custom claims, passkey path, real function. Verify on deploy preview.

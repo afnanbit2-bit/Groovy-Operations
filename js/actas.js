@@ -52,6 +52,13 @@ function _aaOwnerRows(){
     return _loginAccountRows().filter(r=>{const d=USER_DEFS.find(x=>x.u===r.u);return !!d&&d.role==='owner';});
   }catch(_){return[];}
 }
+// The key sheet on a device with an owner saved shows only the owner's own account(s), then the row below.
+// No owner saved: the list comes back unchanged.
+window.aaOnlyOwners=function(rows){
+  const own=_aaOwnerRows();
+  if(!own.length)return rows;
+  return rows.filter(r=>own.some(o=>o.u===r.u));
+};
 window.aaRenderEntry=function(list){
   if(!list||!_aaOwnerRows().length)return;
   const sep=document.createElement('div');sep.className='aa-sep';list.appendChild(sep);

@@ -1643,7 +1643,9 @@ function _loginAvatarEl(r){
 function _loginRenderAccounts(){
   const list=document.getElementById('login-acct-list');if(!list)return;
   list.textContent='';
-  _loginAccountRows().forEach(r=>{
+  let shown=_loginAccountRows();
+  if(typeof window.aaOnlyOwners==='function'){try{shown=window.aaOnlyOwners(shown);}catch(_){}}   // a device with an owner saved lists only the owner's own account(s) (js/actas.js)
+  shown.forEach(r=>{
     const row=document.createElement('button');row.type='button';row.className='login-acct';
     row.appendChild(_loginAvatarEl(r));
     const t=document.createElement('span');t.className='login-acct-t';
