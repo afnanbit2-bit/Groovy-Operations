@@ -5,13 +5,13 @@
 // "Not saved yet": nothing is written on open; Save draft and Approve (owners) are the explicit writes, and Approve saves the draft first when there is none.
 import WriteOff from '@/components/WriteOff.vue'
 import DraftBar from '@/components/DraftBar.vue'
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import Dialog from './Dialog.vue'
 import { usePayrollStore } from '@/stores/payroll'
 import { useToast } from '@/composables'
 import { fromStored } from '@/data/registry'
 import { slipView, pkr, type SlipRecord } from '@/logic/payslip'
-import { slipState, STATE_CHIP, fmtPKR, attendanceWarning } from '@/logic/payroll'
+import { slipState, STATE_CHIP, fmtPKR, attendanceWarning, loanIsVariable, loanTypedText, loanTypedInput } from '@/logic/payroll'
 import { whenText, stamp } from '@/logic/dates'
 import { SWITCH_OFF_TEXT } from '@/stores/payrollWriter'
 import { printPayslip } from '@/components/printPayslip'
@@ -30,19 +30,63 @@ async function loadPreview() {
   if (curId.value || !props.empId || !props.periodStart) return
   loading.value = true
   previewMsg.value = ''
-  const r = await ps.previewDraft(props.empId, props.periodStart)
+  const r = await ps.previewDraft(props.empId, props.periodStart, loanInput.value)
   loading.value = false
   if (r.ok) preview.value = r.slip
   else { preview.value = null; previewMsg.value = r.message }
 }
 onMounted(() => void loadPreview())
 const stored = computed(() => ps.byId(curId.value))
-const s = computed(() => stored.value || preview.value)
+/** The slip worked out with a loan installment typed but not saved yet (in memory; nothing written). */
+const typedSlip = ref<Record<string, any> | null>(null)
+const s = computed(() => typedSlip.value || stored.value || preview.value)
 const unsaved = computed(() => !stored.value && !!preview.value)
 function savedAs(id: string) {
   curId.value = id
   preview.value = null
 }
+
+// ---- the installment of a VARIABLE loan (a loan with no fixed installment): the owner types what is taken from this slip, like the main app's payslip screen ----
+// Only on a slip that can still change (not saved yet, or a draft), only for owners; an approved or paid slip is locked and only shows what was entered.
+const base = computed(() => stored.value || preview.value)
+const loanVar = computed(() => loanIsVariable(base.value))
+const draftOpen = computed(() => !!base.value && (unsaved.value || slipState(base.value) === 'draft'))
+const loanEditable = computed(() => loanVar.value && draftOpen.value && ps.canProcess && ps.writeOn)
+const loanText = ref<string | number>('')
+/** A number input hands v-model a number: the text is always read as a string. */
+const loanStr = computed(() => String(loanText.value ?? ''))
+/** What the box held when the slip was loaded or last saved. */
+const loanBase = ref('')
+const loanDirty = computed(() => loanEditable.value && loanStr.value.trim() !== loanBase.value.trim())
+/** The input every Save draft, Recalculate, Approve and preview carries; {} when there is no variable loan to type for. */
+const loanInput = computed<Record<string, unknown>>(() => (loanEditable.value ? loanTypedInput(loanStr.value) : {}))
+const loanBal = computed(() => Number(base.value?.deductionDetail?.loan?.balanceBefore) || 0)
+const loanTaken = computed(() => Number(s.value?.loanDeduction) || 0)
+const loanTypedNum = computed(() => (loanStr.value.trim() === '' ? NaN : Number(loanStr.value)))
+const loanCapped = computed(() => loanDirty.value && Number.isFinite(loanTypedNum.value) && Math.round(loanTypedNum.value) > loanTaken.value)
+const loanMsg = ref('')
+function resetLoanText() {
+  loanText.value = loanTypedText(base.value)
+  loanBase.value = loanStr.value
+  typedSlip.value = null
+  loanMsg.value = ''
+}
+let loanTimer: ReturnType<typeof setTimeout> | undefined
+let loanSeq = 0
+watch(loanText, () => {
+  if (!loanEditable.value) return
+  clearTimeout(loanTimer)
+  const seq = ++loanSeq
+  loanTimer = setTimeout(async () => {
+    if (!loanDirty.value) { typedSlip.value = null; loanMsg.value = ''; return }
+    const b = base.value
+    const r = await ps.previewDraft(String(b!.employeeId), String(b!.periodStart), loanInput.value)
+    if (seq !== loanSeq) return
+    if (r.ok) { typedSlip.value = r.slip; loanMsg.value = '' } else { typedSlip.value = null; loanMsg.value = r.message }
+  }, 300)
+})
+// a slip that arrives (opened, saved, recalculated, approved) sets the box to what it holds
+watch(() => [base.value?._id, base.value?.updatedAt, base.value?.status] as const, resetLoanText, { immediate: true })
 const rec = computed(() => (s.value ? fromStored<SlipRecord>('Salary Slip', { id: s.value._id, ...s.value }) : null))
 const view = computed(() => (rec.value ? slipView(rec.value) : null))
 const printing = ref(false)
@@ -87,11 +131,19 @@ async function act(p: Promise<Done>) {
 async function approve() {
   if (unsaved.value) {
     err.value = ''
-    const r = await ps.saveDraft(String(s.value!.employeeId), String(s.value!.periodStart))
+    const r = await ps.saveDraft(String(s.value!.employeeId), String(s.value!.periodStart), undefined, loanInput.value)
     if (!r.ok) { err.value = r.message; return }
     toast('Draft saved')
     savedAs(r.id)
     return act(ps.approve(r.id, Number(ps.byId(r.id)?.rev ?? r.rev) || 0))
+  }
+  // a typed installment that is not saved yet: the draft is made again with it first, so the amount approved is the amount shown
+  if (loanDirty.value) {
+    err.value = ''
+    const r = await ps.saveDraft(String(s.value!.employeeId), String(s.value!.periodStart), Number(stored.value?.rev) || 0, loanInput.value)
+    if (!r.ok) { err.value = r.message; return }
+    toast('Draft saved')
+    return act(ps.approve(curId.value, Number(ps.byId(curId.value)?.rev ?? r.rev) || 0))
   }
   return act(ps.approve(curId.value, Number(s.value?.rev) || 0))
 }
@@ -139,15 +191,28 @@ function startPay() {
       </section>
       <p v-if="s.otherNote" class="muted" style="margin: 0; font-size: 12.5px">Other deduction: {{ s.otherNote }}</p>
       <p v-if="applied" class="muted" style="margin: 0; font-size: 12.5px" data-testid="applied">{{ applied }}</p>
+      <section v-if="loanVar" class="sc-sec" data-testid="loan-variable">
+        <div class="sc-st">LOAN INSTALLMENT (NO FIXED AMOUNT)</div>
+        <div v-if="loanEditable" class="kf">
+          <label for="ls-loan">Deduct this month</label>
+          <input id="ls-loan" v-model="loanText" class="inp kin" type="number" inputmode="numeric" step="1" min="0" :max="loanBal || undefined" placeholder="0" data-testid="loan-typed" />
+          <small class="muted">This loan has no fixed installment: type what is taken now. Blank means none entered; 0 means none this month. Loan balance {{ fmtPKR(loanBal) }}.</small>
+        </div>
+        <p v-else class="muted" style="margin: 0; font-size: 12.5px" data-testid="loan-variable-note">Loan installment is variable: {{ loanTaken > 0 ? `${fmtPKR(loanTaken)} entered on this payslip` : 'none was entered' }}.{{ draftOpen && !ps.canProcess ? ' An owner types it.' : '' }}</p>
+        <p v-if="loanCapped" class="muted" style="margin: 0; font-size: 12.5px" data-testid="loan-capped">Only {{ fmtPKR(loanTaken) }} can be taken: no more than the loan balance or the pay that is left after the advance.</p>
+        <p v-if="loanDirty && !loanMsg" class="muted" style="margin: 0; font-size: 12.5px" data-testid="loan-unsaved">Not saved yet: Save draft, Recalculate or Approve keeps {{ loanStr.trim() === '' ? 'none entered' : fmtPKR(loanTaken) }}.</p>
+        <div v-if="loanMsg" class="bn red" role="alert" data-testid="loan-error"><span>{{ loanMsg }}</span></div>
+      </section>
       <div v-if="attWarn" class="bn amber" role="status" data-testid="att-warning"><span>{{ attWarn }}</span></div>
       <div v-if="notes.length" class="bn amber" role="status" data-testid="pay-notes"><span>{{ notes.join(' ') }}</span></div>
       <div v-if="err" class="bn red" role="alert" data-testid="slip-error"><span>{{ err }}</span></div>
       <div v-if="paying" class="sc-pf" data-testid="pay-form">
+        <div v-if="loanVar && !(loanTaken > 0)" class="bn amber" style="grid-column: 1 / -1" role="status" data-testid="pay-loan-none"><span>No loan installment was entered: nothing will be taken from the loan.</span></div>
         <div class="kf"><label for="pf-on">Paid on</label><input id="pf-on" v-model="form.paidOn" class="inp kin" type="date" :max="ps.today" /></div>
         <div class="kf"><label for="pf-by">Handed over by</label><input id="pf-by" v-model="form.by" class="inp kin" type="text" maxlength="60" placeholder="Name" /></div>
         <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
       </div>
-      <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
+      <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" :input="loanInput" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
       <WriteOff v-if="ps.canView && off && state === 'approved'" :text="SWITCH_OFF_TEXT" testid="switch-off" />
     </div>
     <template #footer>

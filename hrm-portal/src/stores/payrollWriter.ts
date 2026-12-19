@@ -649,7 +649,7 @@ export async function saveDraft(env: PayEnv, empId: string, periodStart: string,
 }
 
 /** The slip the next Save draft would store for this person and period, computed in memory: the same checks and figures as saveDraft, but nothing is written, logged or locked. Any payroll viewer may ask. */
-export const previewDraft = (env: PayEnv, empId: string, periodStart: string): Promise<SaveOutcome> => saveDraft(env, empId, periodStart, {}, { dry: true })
+export const previewDraft = (env: PayEnv, empId: string, periodStart: string, input: SaveInput = {}): Promise<SaveOutcome> => saveDraft(env, empId, periodStart, input, { dry: true })
 
 /** Recalculate a stored draft with the inputs as they are now (attendance, policy, balances, loans, purchases). Overwrites only a non-approved, non-paid draft; records `recalculatedAt`. */
 export async function recalculateDraft(env: PayEnv, slipId: string, input: SaveInput = {}, opts: { expectedRev?: number | null } = {}): Promise<SaveOutcome> {

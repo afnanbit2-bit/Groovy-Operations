@@ -496,3 +496,9 @@
 - Payslip History empty: `resolveEmpId` was limit 1 / claim-first, so a duplicate employee record or stale empId hid slips. New `ScopedStore.resolveEmpIds` (owner/manager: claim + every record with the login name; worker unchanged), stores/payslips.ts queries each and merges. Cause on prod data NOT verified (hypothesis).
 - attendanceWarning (logic/payroll.ts) silent for treatment 'ignored' (attendance deliberately off).
 - Tests: payroll.instantPay, payroll.attWarning (new); screens, draftbar, qa.readonly updated.
+
+## HRM portal: variable loan installment on the payslip (19 Dec 2026, Ammar: Sylvester)
+- Cause (verified in code): engine (payrollCore.ts pcoreComputeSlip, port of js/payroll-core.js:775-790) treats a loan with employee.loanMonthlyDeduction<=0 and balance>0 as VARIABLE and takes only what the owner TYPES (`loanDeduction` input). Portal had the engine + writer input path (payrollWriter saveDraft `input`, payrollDraft inputOfDraft) but NO box and nothing passed it, so variable loans always took 0. Sylvester's record NOT read (no prod access): that he is variable = hypothesis.
+- Legacy: typed box js/payslip-screen.js:833 (draft/preview, owners), blank = not entered (loanVariable flag kept), 0 = deliberate none, capped min(typed, loanBalance, pay-after-advance) payroll-core.js:790, mark paid allocates to loan records + employee balance js/hrm.js:3366-3385. Fixed installment = employee.loanMonthlyDeduction (set when loan issued) auto.
+- Files: logic/payroll.ts (loanIsVariable/loanTypedText/loanTypedInput), stores/payroll.ts + payrollWriter.ts (input pass-through for previewDraft/saveDraft/recalculate), components/PayslipDialog.vue (Deduct this month box, live in-memory preview, pay-form warning), components/DraftBar.vue (`input` prop). Test: tests/payroll.variableLoan.test.ts.
+- Not ported: policy "suggests X a month" hint (_pslipLegacyHint). No loan fields added.

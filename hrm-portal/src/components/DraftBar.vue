@@ -10,7 +10,8 @@ import { stampOf, DRAFT_PART_WORDS, type DraftPart } from '@/logic/payrollDraft'
 import { clock12, stamp } from '@/logic/dates'
 import { useToast } from '@/composables'
 
-const props = defineProps<{ slipId: string; empId: string; periodStart: string }>()
+/** `input`: what the owner typed on the slip (the installment of a variable loan); Save draft and Recalculate carry it into the figures. */
+const props = defineProps<{ slipId: string; empId: string; periodStart: string; input?: Record<string, unknown> }>()
 const emit = defineEmits<{ (e: 'saved', id: string): void; (e: 'approve'): void; (e: 'refresh'): void }>()
 const ps = usePayrollStore()
 const toast = useToast()
@@ -49,7 +50,7 @@ watch(() => [props.slipId, st.value, slip.value?.rev, slip.value?.updatedAt], ()
 
 async function save() {
   err.value = ''
-  const r = await ps.saveDraft(props.empId, props.periodStart, slip.value ? Number(slip.value.rev) || 0 : undefined)
+  const r = await ps.saveDraft(props.empId, props.periodStart, slip.value ? Number(slip.value.rev) || 0 : undefined, props.input || {})
   if (!r.ok) { err.value = r.message; return }
   toast(`Draft saved ${clock12(r.slip.updatedAt || Date.now())}`)
   emit('saved', r.id)
@@ -57,7 +58,7 @@ async function save() {
 async function recalc() {
   err.value = ''
   if (st.value === 'none') { emit('refresh'); return }
-  const r = await ps.recalculate(props.slipId)
+  const r = await ps.recalculate(props.slipId, props.input || {})
   if (!r.ok) { err.value = r.message; return }
   toast(`Recalculated ${clock12(r.slip.updatedAt || Date.now())}`)
 }

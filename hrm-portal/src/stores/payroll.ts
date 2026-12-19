@@ -126,10 +126,10 @@ export const usePayrollStore = defineStore('payroll', () => {
     return Promise.resolve({ ok: true, message: 'Marked paid.', settled })
   }
   /** Owners only (the writer refuses anyone else). A first save for a period, or a re-save of the existing draft. */
-  async function saveDraft(empId: string, periodStart: string, expectedRev?: number) {
+  async function saveDraft(empId: string, periodStart: string, expectedRev?: number, input: Row = {}) {
     busy.value = true
     try {
-      const r = await W.saveDraft(env(), empId, periodStart, {}, { expectedRev })
+      const r = await W.saveDraft(env(), empId, periodStart, input, { expectedRev })
       if (r.ok) { await refreshSlips([r.id]); reloadPeople() }
       return r
     } finally {
@@ -137,8 +137,9 @@ export const usePayrollStore = defineStore('payroll', () => {
     }
   }
   /** Reads only, any payroll viewer: the slip a first Save draft would store, computed in memory. Nothing is written. */
-  const previewDraft = (empId: string, periodStart: string) => W.previewDraft(env(), empId, periodStart)
-  const recalculate = (id: string) => wrap([id], () => W.recalculateDraft(env(), id))
+  const previewDraft = (empId: string, periodStart: string, input: Row = {}) => W.previewDraft(env(), empId, periodStart, input)
+  /** `input` = what the owner typed on the slip (the installment of a variable loan, `loanDeduction`); a recalculation keeps the stored typed values unless it is given new ones. */
+  const recalculate = (id: string, input: Row = {}) => wrap([id], () => W.recalculateDraft(env(), id, input))
   /** Reads only: have the inputs of this stored draft changed since it was calculated? */
   const draftStatus = (id: string) => W.draftStatus(env(), id)
   const paySelected = (ids: string[], d: { paidOn: string; handedOverBy: string }) => wrap(ids, async () => ({ ok: true, results: await W.paySelected(env(), ids, d) }))

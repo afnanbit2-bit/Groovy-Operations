@@ -58,6 +58,27 @@ export function attendanceWarning(s: Row | null | undefined): string {
   return `${head} Check the fingerprint ID and the attendance for these days before approving.`
 }
 
+// ---- the installment of a VARIABLE loan, typed on the payslip (js/payslip-screen.js _pslipInputOf / _pslipWriterInput / _pslipVal; the money is payrollCore's readTyped) ----
+/** A loan with no fixed installment (js/payroll-core.js loanVariable): the engine takes nothing for it until the owner types an amount on the slip. Stored as deductionDetail.loan.variable (and loanVariable until entered). */
+export function loanIsVariable(s: Row | null | undefined): boolean {
+  if (!s || s.payType === 'piece') return false
+  const l = s.deductionDetail && s.deductionDetail.loan
+  return !!(s.loanVariable || (l && l.variable === true))
+}
+/** What the box shows for a stored slip: the typed amount, or a deliberate 0 (loan.entered), else blank = "not entered" (_pslipInputOf). */
+export function loanTypedText(s: Row | null | undefined): string {
+  if (!loanIsVariable(s)) return ''
+  const l = (s!.deductionDetail && s!.deductionDetail.loan) || {}
+  return n(s!.loanDeduction) > 0 || l.entered === true ? String(n(s!.loanDeduction)) : ''
+}
+/** The writer input for the box: blank stays '' (NOT entered, the loan keeps its flag), a number is a number, other text is kept so the core flags it (loan-typed-invalid). */
+export function loanTypedInput(text: string): { loanDeduction: string | number } {
+  const t = String(text ?? '').trim()
+  if (t === '') return { loanDeduction: '' }
+  const v = Number(t)
+  return { loanDeduction: Number.isFinite(v) ? v : t }
+}
+
 export const CYCLE_LABEL = (c: string) => (HRM_PAY_CYCLES[c] ? HRM_PAY_CYCLES[c].label : c)
 export const CYCLES = Object.keys(HRM_PAY_CYCLES)
 
