@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Leave requests by workers (mock leave-self). A worker: balances, "Ask for leave" and "Your requests". An owner or manager: the queue of
 // requests workers sent themselves, with a link to Approvals.
-//  - Leave not switched on (or unreadable by a worker under today's rules): "not switched on yet", nothing is written.
+//  - Leave not switched on: "not switched on yet", nothing is written. A worker reads the owner-written copy of the leave rules (hrm_policy_public/leave); without it the days left are not shown ("ask Mustafa").
 //  - Sending needs the `selfService` flag AND rules that let a worker create leave_requests (today's rules do not): see DECISIONS.md.
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -58,7 +58,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
           </div>
         </div>
         <NeedsRules v-if="lv.state === 'off'" title="Leave is not switched on yet" text="Leave requests open when an owner switches leave on in Policy Engine. Until then nothing can be sent here, and nothing is saved. Ask Mustafa, Afnan or Ammar if you need time off." />
-        <NeedsRules v-else-if="lv.state === 'unknown'" title="Your leave days are not shown here yet" text="This login cannot read the leave policy, so the yearly days and what is left cannot be worked out. What you have used and what is waiting is below. Nothing can be sent from here yet." />
+        <NeedsRules v-else-if="lv.state === 'unknown'" title="Your leave days are not shown here yet" text="The yearly days have not been made visible to workers yet, so what is left cannot be worked out. What you have used and what is waiting is below. Nothing can be sent from here yet." />
 
         <div v-if="lv.state === 'on' || lv.state === 'unknown'" class="la-g3" data-testid="leave-balances">
           <div v-for="t in PAID_TYPES" :key="t" class="la-mcard" :class="cardClass(t)" :data-card="t" :style="{ '--c': `var(--la-t-${t})`, '--hz': `var(--la-hz-${t})` }">

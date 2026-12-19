@@ -641,6 +641,24 @@ service cloud.firestore {
       allow update: if isOwner();
       allow delete: if isOwner();
     }
+    // Worker-readable copy of the six leave rules (Dec 2026). hrm_policies is owners/managers only, so a worker could not see their own allowance or days left.
+    // Written by an owner whenever a leave rule is saved (portal Policy and js/hrm.js); no secrets in it. Doc id 'leave' only; exactly these keys.
+    match /hrm_policy_public/{doc} {
+      allow read:   if isQaRead() || signedIn();
+      allow create, update: if isOwner() && doc == 'leave' && hppLeaveOk(request.resource.data);
+      allow delete: if false;
+      function hppLeaveOk(d) {
+        return d.keys().hasOnly(['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','updatedAt'])
+          && d.keys().hasAll(['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','updatedAt'])
+          && d.leaveActive is bool
+          && d.leaveFrom is string && d.leaveFrom.size() <= 10
+          && d.leaveYearStart is string && d.leaveYearStart.size() == 5
+          && d.leaveDaysAnnual is int && d.leaveDaysAnnual >= 0 && d.leaveDaysAnnual <= 366
+          && d.leaveDaysCasual is int && d.leaveDaysCasual >= 0 && d.leaveDaysCasual <= 366
+          && d.leaveDaysSick is int && d.leaveDaysSick >= 0 && d.leaveDaysSick <= 366
+          && d.updatedAt is int;
+      }
+    }
     match /hrm_discounts/{doc} {
       allow read:   if isQaRead() || signedIn();
       allow create: if doc == 'current' && dsOk();

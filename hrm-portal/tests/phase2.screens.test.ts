@@ -75,9 +75,9 @@ describe('Leave (worker)', () => {
     expect(q('[data-testid=leave-errors]')!.textContent).toMatch(/reason/i)
     expect(W(f)).toEqual([])
   })
-  it('leave policy unreadable (a worker under today\'s rules): own used and waiting days are shown, what is LEFT is not, no form, nothing written', async () => {
+  it('no worker copy of the leave rules (not written yet, or the rules not published): own used and waiting days are shown, what is LEFT is not, no form, nothing written', async () => {
     const f = devFixtureAdapter()
-    f.denyRead.add('hrm_policies')
+    f.denyRead.add('hrm_policy_public')
     await boot({ role: 'worker', path: '/leave-self', adapter: f })
     expect(q('[data-testid=needs-rules]')!.textContent).toContain('not shown here yet')
     expect(q('[data-testid=leave-form]')).toBeNull()
@@ -89,7 +89,7 @@ describe('Leave (worker)', () => {
   })
   it('leave switched off in the policy: a worker sees "not switched on yet" and no form', async () => {
     const f = devFixtureAdapter()
-    await f.set('hrm_policies', 'main', { leaveActive: false }, { merge: true })
+    await f.set('hrm_policy_public', 'leave', { leaveActive: false }, { merge: true }) // a worker reads the copy of the rules, not hrm_policies
     await boot({ role: 'worker', path: '/leave-self', adapter: f })
     expect(q('[data-testid=needs-rules]')!.textContent).toContain('not switched on yet')
     expect(q('[data-testid=leave-form]')).toBeNull()

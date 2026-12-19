@@ -1,7 +1,7 @@
 // Leave: the worker's own requests and balances, and the approvers' queue. Reads and writes go only through ScopedStore.
 //  - the switch: hrm_policies/main.leaveActive (+ leaveFrom). OFF, unreadable or a day before leaveFrom = the "not switched on yet" state and NOTHING is written.
-//    A worker cannot read hrm_policies under today's rules (isOM() only), so for a worker the state is `unknown` until a worker-readable
-//    projection exists (recorded in DECISIONS.md). The portal never guesses it is on.
+//    A worker cannot read hrm_policies (isOM() only), so a worker reads the owner-written copy of the six leave rules, hrm_policy_public/leave (logic/leaveMirror.ts). No copy
+//    (not written yet, rules not published, unreadable) = the state is `unknown` and the worker is told to ask. The portal never guesses it is on.
 //  - worker write: buildSelf -> createDoc, only when the `selfService` flag is on (today's rules refuse it).
 //  - approver write: hleaveDecide's checks in the same order, then ONE whole-document write the rules judge (rev + 1, history appended).
 import { computed, ref } from 'vue'
@@ -12,6 +12,7 @@ import { storedRow } from '@/data/registry'
 import { useSession } from '@/auth/session'
 import type { EmployeeRecord } from '@/data/types'
 import * as L from '@/logic/leave'
+import { LEAVE_MIRROR_DOC, leaveMirrorRead } from '@/logic/leaveMirror'
 import { usePending, optimistic } from './p6'
 
 export type SwitchState = 'loading' | 'on' | 'off' | 'unknown'
@@ -51,28 +52,36 @@ export const useLeaveStore = defineStore('leave', () => {
     today.value = L.todayKarachi()
     // 1. the switch
     try {
-      const p = await s.get<Record<string, unknown>>('Policy', 'main')
-      const flat: Record<string, unknown> = {}
-      if (p) {
-        flat.leaveActive = p.leave_active
-        flat.leaveFrom = p.leave_from
-        flat.leaveYearStart = p.leave_year_start
-        flat.leaveDaysAnnual = p.leave_days_annual
-        flat.leaveDaysCasual = p.leave_days_casual
-        flat.leaveDaysSick = p.leave_days_sick
-        flat.shiftTemplatesActive = p.shift_templates_active
-        flat.shiftTemplatesFrom = p.shift_templates_from
-        flat.holidays = p.holidays
+      if (!isStaff.value) {
+        // a worker: the copy only (never hrm_policies, which the rules refuse). The holiday list is not in it, so rawPolicy stays empty (a worker's own request would not skip a public holiday: flagged in the PR, selfService is off today).
+        const copy = leaveMirrorRead(await s.get<Record<string, unknown>>('Policy Public', LEAVE_MIRROR_DOC))
+        rawPolicy.value = {}
+        policy.value = L.leavePolicy(copy || {})
+        state.value = !copy ? 'unknown' : L.leaveActiveOn(policy.value, today.value) ? 'on' : 'off'
+      } else {
+        const p = await s.get<Record<string, unknown>>('Policy', 'main')
+        const flat: Record<string, unknown> = {}
+        if (p) {
+          flat.leaveActive = p.leave_active
+          flat.leaveFrom = p.leave_from
+          flat.leaveYearStart = p.leave_year_start
+          flat.leaveDaysAnnual = p.leave_days_annual
+          flat.leaveDaysCasual = p.leave_days_casual
+          flat.leaveDaysSick = p.leave_days_sick
+          flat.shiftTemplatesActive = p.shift_templates_active
+          flat.shiftTemplatesFrom = p.shift_templates_from
+          flat.holidays = p.holidays
+        }
+        rawPolicy.value = flat
+        policy.value = L.leavePolicy(flat)
+        state.value = L.leaveActiveOn(policy.value, today.value) ? 'on' : 'off'
       }
-      rawPolicy.value = flat
-      policy.value = L.leavePolicy(flat)
-      state.value = L.leaveActiveOn(policy.value, today.value) ? 'on' : 'off'
     } catch {
       policy.value = L.leavePolicy({})
       state.value = 'unknown' // refused by the rules (a worker) or unreadable: never assumed on
     }
-    // A worker cannot read the policy under today's rules, so the switch is `unknown` for them. Their OWN requests are still readable (the rules let them), so they are loaded:
-    // what they used and what waits is true without the policy. What is LEFT needs the yearly days, which a worker cannot read, so it is not shown for them (LeaveSelf.vue).
+    // A worker whose copy of the leave rules is missing has the switch `unknown`. Their OWN requests are still readable (the rules let them), so they are loaded:
+    // what they used and what waits is true without the policy. What is LEFT needs the yearly days, so it is shown only when the copy exists (LeaveSelf.vue).
     if (state.value !== 'on' && !(state.value === 'unknown' && !isStaff.value)) {
       rows.value = []
       status.value = 'ready'

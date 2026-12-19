@@ -270,7 +270,7 @@ export const REPORTS: ReportDef[] = [
       if (!rowsOk && !l.lv) return null
       const o = base(p)
       o.cas = l.cas; o.sick = l.sick; o.ann = l.ann; o.unp = l.unp; o.t = l.lv; o.hd = l.halfPaid
-      o.st = l.days.indexOf(env.today) >= 0 ? P('On leave today', 'blue') : P('At work', 'gray')
+      o.st = l.days.indexOf(env.today) >= 0 ? P('On leave today', 'gray') : P('At work', 'gray')
       if (rowsOk) {
         const b = balance(lp, env.leave!.rows, p.id, leaveYearOf(env.today, lp.yearStart))
         const left = (x: { allowance: number | null; remaining: number | null }) => (x.allowance == null || x.remaining == null ? 0 : Math.max(0, x.remaining))
