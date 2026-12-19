@@ -71,12 +71,12 @@ const PCORE_POLICY_DEFAULTS={
   payDayFortnightlyFirst:15,
   payDayFortnightlySecond:5,
   payDayWeeklyWeekday:2,
-  workingDaysPerMonth:30
+  workingDaysPerMonth:26
 };
 /* The Phase B keys of hrm_policies/main, each checked on its own; a missing, wrong-typed or out-of-range value becomes the
    default (payrollStartDate '2026-11-01'; attendanceCountsFrom '' = never; pay day of the NEXT month 1-28 for monthly and for
    the 16-end half; day 15-28 of the SAME month for the 1-15 half; weekday 0=Sun..6=Sat for weekly). workingDaysPerMonth rides
-   along (a positive number, else 30 — what _computeOneRow already falls back to). Idempotent: pcorePolicy(pcorePolicy(x)) equals
+   along (a positive number, else 26 — what _computeOneRow already falls back to). Idempotent: pcorePolicy(pcorePolicy(x)) equals
    pcorePolicy(x), so a function may normalise whatever it is handed. */
 function pcorePolicy(policies){
   const p=(policies&&typeof policies==='object')?policies:{};

@@ -11,7 +11,8 @@ const SH=require('../js/hrm-shifts.js');
 const NOW=Date.UTC(2026,11,10,8,0,0);          // Thursday 2026-12-10, 13:00 in Pakistan
 const OWNER={uid:'u1',name:'Owner One',u:'afnan',role:'owner',email:'afnan@groovy.op'};
 const POLICY={workingDaysPerMonth:26,defaultShiftStart:'09:00',defaultShiftEnd:'17:00',lateGraceMinutes:30,lateCountBeforeAbsent:3,payrollStartDate:'2026-12-01'};
-const ON=Object.assign({},POLICY,{shiftTemplatesActive:true,earlyLeaveDeductFrom:'2026-12-01',overtimeActive:true,overtimeFrom:'2026-12-01',holidays:[{date:'2026-12-03',name:'Test Holiday'}]});
+// 19 Dec 2026: otCountFrom is pinned to 'shiftEnd' so the golden fixtures (made when that was the code default) keep guarding what they guard; the new default has its own test (payroll-ot-default)
+const ON=Object.assign({},POLICY,{shiftTemplatesActive:true,earlyLeaveDeductFrom:'2026-12-01',overtimeActive:true,overtimeFrom:'2026-12-01',otCountFrom:'shiftEnd',holidays:[{date:'2026-12-03',name:'Test Holiday'}]});
 const EMP=(id,name,extra)=>Object.assign({_id:id,id,name,username:id,designation:'Tester',department:'Cutting',paygrade:'P1',basicSalary:26000,
   status:'active',k40UserId:'',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0},extra||{});
 const PERIOD={cycle:'monthly',periodStart:'2026-12-01',periodEnd:'2026-12-31',month:'2026-12',label:'December 2026'};

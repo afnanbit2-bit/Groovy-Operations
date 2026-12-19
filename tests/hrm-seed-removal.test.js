@@ -152,7 +152,7 @@ module.exports=async function(){
     await x.F.loadHRMData();await settle();
     const p=x.db.get('hrm_policies/main');
     s.ok('hrm_policies/main was written',!!p);
-    s.eq('...with the defaults',p&&p.workingDaysPerMonth,30);
+    s.eq('...with the defaults',p&&p.workingDaysPerMonth,26);
     s.eq('...as exactly one write',J(x.db.log.plain.filter(w=>/^hrm_policies\//.test(w.path))),J([{op:'set',path:'hrm_policies/main'}]));
     s.eq('...and nothing else was written at all',x.db.log.plain.length,1);
     // a second load finds it and writes nothing

@@ -104,16 +104,16 @@ module.exports=async function(){
 
   s.section('late, early leave, missing punch-out and overtime on the new shift');
   const punches=a=>a.map(p=>({time:p[0],type:p[1]}));
-  const oneIn=punches([['09:20','in'],['17:40','out']]);
+  const oneIn=punches([['09:20','in'],['17:50','out']]);
   s.eq('late cutoff: stitching 8:30 am',SH.hshiftLateCutoff(st,MON,pol),'08:30');
   s.eq('late cutoff on a requested Office day: its own start + grace',SH.hshiftLateCutoff(st,MON,pol,list),(()=>{const t=pol.templates.office;const m=Number(t.start.slice(0,2))*60+Number(t.start.slice(3))+t.graceLate;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');})());
   const eastern=pol;
   s.eq('stitching: late after 8:30 am',SH.hshiftLateCutoff(st,MON,eastern),'08:30');
   s.eq('on the Office shift (10:00 start) the same arrival is not late',SH.hshiftLateCutoff(st,MON,eastern,list),'10:30');
-  s.ok('early leave: 5:40 pm is fine on a 5:00 pm end, early on a 7:00 pm end',!SH.hshiftDayFacts(st,MON,oneIn,eastern,null,true).early&&SH.hshiftDayFacts(st,MON,oneIn,eastern,null,true,list).early);
+  s.ok('early leave: 5:50 pm is fine on a 5:00 pm end, early on a 7:00 pm end',!SH.hshiftDayFacts(st,MON,oneIn,eastern,null,true).early&&SH.hshiftDayFacts(st,MON,oneIn,eastern,null,true,list).early);
   s.ok('missing punch-out is judged against the new shift end too',SH.hshiftDayFacts(st,MON,punches([['09:20','in']]),eastern,null,true,list).missingOut&&SH.hshiftDayFacts(st,MON,punches([['09:20','in']]),eastern,null,true,list).end==='19:00');
   const ot=(l)=>SH.hshiftComputeOt(st,MON,oneIn,eastern,true,l);
-  s.ok('overtime: 5:40 pm is 40 minutes past a 5:00 pm end, nothing past a 7:00 pm end',ot().minutes>0&&ot(list).minutes===0,J([ot(),ot(list)]));
+  s.ok('overtime: 5:50 pm is 50 minutes past a 5:00 pm end, nothing past a 7:00 pm end',ot().minutes>0&&ot(list).minutes===0,J([ot(),ot(list)]));
   s.eq('overtime reports the new shift end',ot(list).end,'19:00');
   s.ok('the paid-minutes divisor follows the new shift (its length less its lunch)',ot(list).paidMin===SH.hshiftPaidMinutes(SH.hshiftResolve(st,MON,eastern,list),eastern));
 
