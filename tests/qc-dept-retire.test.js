@@ -7,6 +7,7 @@
      · the PO page, the registry timeline and My Work: a flow:2 PO shows the five-step lifecycle and no stage-work / force-advance button; a legacy PO
        keeps its stage list exactly
      · the five-step board classification (Draft, In progress, Live, QC, Done for 7 days) on a fixture of every case
+   Golden history: arfat + raees re-captured 19 Dec 2026 (arfat: HRM sub-link group -> single portal link, d025cae; raees: store-subnav open height 368px -> 440px, 67969a3; a diff of the nav against 5ee739c^ showed nothing else changed).
    Regenerate the golden ONLY from code you trust: QCR_WRITE_GOLDEN=1 node tests/run.js qc-dept-retire (run on the pre-change tree). */
 'use strict';
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),vm=require('vm');
