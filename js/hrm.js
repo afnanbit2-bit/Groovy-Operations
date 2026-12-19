@@ -75,6 +75,8 @@ async function loadHRMData(){
     if(empSnap)allEmployees=empSnap.docs.map(d=>({...d.data(),_id:d.id}));
     else if(empErr)console.warn('loadHRMData: employees not read ('+hrmEmployeesLoadError+') - the rest of the HRM data still loads');
     hrmPolicies=polSnap.exists()?polSnap.data():{...HRM_DEFAULT_POLICIES};
+    // The Departments page's default shifts (settings/hrm_departments) ride along with the policy. Never throws; unreadable = the built-in department table.
+    if(typeof hshiftLoadDepartments==='function')await hshiftLoadDepartments();
     allIncrementLogs=incSnap.docs.map(d=>({...d.data(),_id:d.id}));
     // A WORKER whose own-record read was refused or failed (e.g. a fingerprint sign-in token with no email claim) is still marked loaded: renderMyWork
     // re-runs loadHRMData whenever a worker's hrmDataLoaded is false, so leaving it false would loop forever. Nothing a worker sees needs more than his own record.
