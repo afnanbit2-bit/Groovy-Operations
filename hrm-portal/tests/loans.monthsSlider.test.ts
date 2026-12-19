@@ -130,6 +130,10 @@ describe('New Loan months slider', () => {
     const p0 = planFor(ls, emp, '20000', null)
     await drag(p0.months!)
     expect(q('[data-testid=loan-problems]')).toBeNull()
+    const ov = q('[data-testid=override]') as HTMLInputElement
+    ov.value = 'Owner agreed'
+    ov.dispatchEvent(new Event('input'))
+    await settle(2)
     expect(go().disabled).toBe(false)
   })
   it('approve sends months as before: null when untouched, the typed number as text when slid', async () => {
@@ -151,5 +155,57 @@ describe('New Loan months slider', () => {
     await drag(7)
     await click('loan-go')
     expect(spy.mock.calls[0][0]).toMatchObject({ months: '7' })
+  })
+})
+
+describe('New Loan: Approve loan follows the soft and hard blocks', () => {
+  const type = async (v: string) => {
+    const ov = q('[data-testid=override]') as HTMLInputElement
+    ov.value = v
+    ov.dispatchEvent(new Event('input'))
+    await settle(2)
+  }
+  async function notEligible() {
+    const r = await openNew('20000')
+    for (const o of qa('#nl-emp option') as HTMLOptionElement[]) {
+      const sel = q('#nl-emp') as HTMLSelectElement
+      sel.value = o.value
+      sel.dispatchEvent(new Event('change'))
+      await settle(2)
+      if (r.ls.preview(o.value, '20000', null)!.plan.reasons.length && !q('[data-testid=loan-problems]')) return o.value
+    }
+    throw new Error('no not-eligible fixture person')
+  }
+  it('eligible: enabled with no override', async () => {
+    await openNew('20000')
+    const sel = q('#nl-emp') as HTMLSelectElement
+    let found = false
+    for (const o of qa('#nl-emp option') as HTMLOptionElement[]) {
+      sel.value = o.value
+      sel.dispatchEvent(new Event('change'))
+      await settle(2)
+      if (q('.bn.green')) { found = true; break }
+    }
+    expect(found).toBe(true)
+    expect(go().disabled).toBe(false)
+  })
+  it('not eligible: disabled with an empty or whitespace reason, enabled once a reason is typed, text stays visible', async () => {
+    await notEligible()
+    expect(q('[data-testid=loan-reasons]')!.textContent).toContain('Not eligible')
+    expect(go().disabled).toBe(true)
+    await type('   ')
+    expect(go().disabled).toBe(true)
+    await type('Owner agreed')
+    expect(go().disabled).toBe(false)
+    expect(q('[data-testid=loan-reasons]')).not.toBeNull()
+    await type('')
+    expect(go().disabled).toBe(true)
+  })
+  it('hard block stays disabled even with a reason', async () => {
+    await openNew('45000')
+    await type('Owner agreed')
+    await drag(1)
+    expect(q('[data-testid=loan-problems]')).not.toBeNull()
+    expect(go().disabled).toBe(true)
   })
 })
