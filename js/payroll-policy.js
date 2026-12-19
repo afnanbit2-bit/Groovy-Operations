@@ -429,7 +429,7 @@ function ppolLoanPlan(emp,amount,months,pol,ctx){
   if(principal!==null&&useMonths!==null)installment=_ppolCeilDiv(total,useMonths);
   if(installment!==null&&L.ok&&installment>cap){
     prob('over-cap','The installment ('+_ppolFmt(installment)+' a month) is more than the '+P.loanTable[L.grade].maxInstallmentPct+'% of basic this grade allows (PKR '+_ppolFmt(cap)+')'
-      +(minMonths!==null&&minMonths<=maxMonths?' — it needs at least '+minMonths+' months.':minMonths!==null?' — even over the longest term ('+maxMonths+' months) it does not fit; lower the amount.':'.'));
+      +(minMonths!==null&&minMonths<=maxMonths?'. It needs at least '+minMonths+' months.':minMonths!==null?'. Even over the longest term ('+maxMonths+' months) it does not fit; lower the amount.':'.'));
   }
 
   // eligibility

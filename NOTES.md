@@ -511,6 +511,12 @@
 - Not ported: policy "suggests X a month" hint (_pslipLegacyHint). No loan fields added.
 - Department defaults PORTED (19 Dec 2026, sw.js v469): js/hrm-shifts.js _hshiftStoredDepts/hshiftSetDeptDoc/hshiftLoadDepartments, hshiftMatchDept(text,pol), custom dept branch in hshiftResolve; js/hrm.js loadHRMData calls hshiftLoadDepartments. Fail-safe to built-in table. Parity: hrm-portal/tests/shifts.parity.test.ts 'department default shifts'. Merged origin/main (conflict in stores/shiftRequests.ts answer(): kept main's optimistic(), added our label/period text).
 
+## HRM portal: New Loan months snap slider (Option A, 19 Dec 2026)
+- Decision (Afnan, approved mockup tab A): replace the Months text box with a snap slider 1..12; green allowed range, hatched red blocked zones (below fewest, above grade max), live "N months, PKR X a month" from ppolLoanPlan, Use fewest, -/+, native range keys, aria-valuetext in months and rupees.
+- Months stays the stored text: '' (untouched / Use fewest) = fewest allowed, else the slid number as a string. ppolLoanPlan, eligibility/override, payroll engine unchanged. Blocked stop stays selectable (red); existing `problems` message + disabled Approve loan do the refusing (owners cannot override).
+- Files: hrm-portal/src/components/LoanMonthsSlider.vue (new), src/logic/loanMonths.ts (new, pure zone/readout math), src/views/Loans.vue (swap input), tests/loans.monthsSlider.test.ts (new).
+- Gotcha: a grade max above 12 still ends the track at 12; Use fewest is disabled when no month count fits.
+
 # Rules compiled-size refactor (19 Dec 2026, branch denim-rules-compiled)
 ## Goal
 - Console rejects firestore.rules ("unknown error"); hypothesis (unverified): compiled size. Shrink what is inherited, behaviour unchanged.
