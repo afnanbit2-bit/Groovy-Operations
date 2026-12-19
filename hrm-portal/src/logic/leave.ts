@@ -49,6 +49,8 @@ export interface LeaveRow {
 export interface LeavePolicy {
   active: boolean
   from: string
+  /** The leave year's first day as "MM-DD" (hrm_policies/main.leaveYearStart; missing or bad = "01-01", the calendar year). */
+  yearStart: string
   allowance: Record<LeaveType, number | null>
   invalid: string[]
 }
@@ -100,7 +102,46 @@ export function leavePolicy(p: unknown): LeavePolicy {
     if (isFinite(n) && Math.floor(n) === n && n >= 0 && n <= 366) allowance[t] = n > 0 ? n : null
     else invalid.push(k)
   }
-  return { active: src.leaveActive === true, from: isDay(src.leaveFrom) ? (src.leaveFrom as string) : '', allowance, invalid }
+  return { active: src.leaveActive === true, from: isDay(src.leaveFrom) ? (src.leaveFrom as string) : '', yearStart: leaveYearStartOf(src.leaveYearStart), allowance, invalid }
+}
+
+// ---- the leave year ---------------------------------------------------------------------------------------------------
+// leaveYearStart is "MM-DD" (default "01-01" = the calendar year, exactly as before). A leave year runs from the most recent occurrence of MM-DD on or before a day,
+// to the day before the next one, and is named by the calendar year it STARTS in ("2026" with 04-01 = 1 Apr 2026 to 31 Mar 2027). 02-29 is allowed: in a year that
+// is not a leap year it falls on 28 Feb.
+export const YEAR_START_DEFAULT = '01-01'
+const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
+/** Is this a real "MM-DD" (02-29 allowed)? */
+export function yearStartOk(s: unknown): s is string {
+  if (typeof s !== 'string' || !/^\d{2}-\d{2}$/.test(s)) return false
+  const m = +s.slice(0, 2)
+  const d = +s.slice(3, 5)
+  return m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(2024, m, 0)).getUTCDate()
+}
+export const leaveYearStartOf = (v: unknown): string => (yearStartOk(v) ? v : YEAR_START_DEFAULT)
+/** The day the leave year named `year` starts. */
+export function leaveYearFrom(year: number | string, ys?: unknown): string {
+  const y = +year
+  const s = leaveYearStartOf(ys)
+  return String(y).padStart(4, '0') + '-' + (s === '02-29' && !isLeap(y) ? '02-28' : s)
+}
+/** The first and last day of the leave year named `year`. */
+export function leaveYearRange(year: number | string, ys?: unknown): { from: string; to: string } {
+  return { from: leaveYearFrom(year, ys), to: addDays(leaveYearFrom(+year + 1, ys), -1) }
+}
+/** The leave year (its name) that a day falls in; '' for a bad day. */
+export function leaveYearOf(day: unknown, ys?: unknown): string {
+  if (!isDay(day)) return ''
+  const y = +day.slice(0, 4)
+  return String(day >= leaveYearFrom(y, ys) ? y : y - 1)
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** "2026" for a calendar leave year, "1 Apr 2026 to 31 Mar 2027" otherwise. */
+export function leaveYearWords(year: number | string, ys?: unknown): string {
+  if (leaveYearStartOf(ys) === YEAR_START_DEFAULT) return String(year)
+  const w = leaveYearRange(year, ys)
+  const f = (d: string) => +d.slice(8, 10) + ' ' + MONTHS[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4)
+  return f(w.from) + ' to ' + f(w.to)
 }
 /** hleaveActiveOn: leave in force on this day? Off, or a day before leaveFrom = no. */
 export function leaveActiveOn(pol: LeavePolicy | null | undefined, day: string): boolean {
@@ -181,17 +222,21 @@ export function countDays(from: unknown, to: unknown, half: boolean, holidayOf?:
 type RowLike = Partial<LeaveRow> & { _id?: string }
 const dayShare = (r: RowLike) => (r && r.halfDay === true ? 0.5 : 1)
 /** hleaveDaysInYear: days of one request that fall in `year` (a request over New Year is split by its counted days). */
-export function daysInYear(r: RowLike | null | undefined, year: number | string): number {
+export function daysInYear(r: RowLike | null | undefined, year: number | string, ys?: unknown): number {
   if (!r || !Array.isArray(r.dates)) return 0
   const y = String(year)
+  if (leaveYearStartOf(ys) !== YEAR_START_DEFAULT) {
+    const w = leaveYearRange(y, ys)
+    return r.dates.filter((d) => typeof d === 'string' && isDay(d) && d >= w.from && d <= w.to).length * dayShare(r)
+  }
   return r.dates.filter((d) => typeof d === 'string' && d.slice(0, 4) === y).length * dayShare(r)
 }
 /** hleaveUsed */
-export function used(requests: RowLike[], empId: string, type: string, year: number | string, statuses: string[]): number {
+export function used(requests: RowLike[], empId: string, type: string, year: number | string, statuses: string[], ys?: unknown): number {
   let n = 0
   ;(Array.isArray(requests) ? requests : []).forEach((r) => {
     if (!r || r.employeeId !== empId || r.type !== type || statuses.indexOf(r.status as string) < 0) return
-    n += daysInYear(r, year)
+    n += daysInYear(r, year, ys)
   })
   return n
 }
@@ -206,8 +251,8 @@ export function balance(pol: LeavePolicy | null, requests: RowLike[], empId: str
   const out = {} as Record<LeaveType, BalanceLine>
   for (const t of LEAVE_TYPES) {
     const allow = pol && pol.allowance ? pol.allowance[t] : null
-    const u = used(requests, empId, t, year, ['approved'])
-    const pending = used(requests, empId, t, year, ['pending'])
+    const u = used(requests, empId, t, year, ['approved'], pol?.yearStart)
+    const pending = used(requests, empId, t, year, ['pending'], pol?.yearStart)
     out[t] = { allowance: allow, used: u, pending, remaining: allow == null ? null : allow - u - pending }
   }
   return out
@@ -222,11 +267,11 @@ export function fits(pol: LeavePolicy | null, requests: RowLike[], row: RowLike,
   const others = (Array.isArray(requests) ? requests : []).filter((r) => r && r._id !== except)
   const years: Record<string, boolean> = {}
   ;(row.dates || []).forEach((d) => {
-    years[d.slice(0, 4)] = true
+    years[leaveYearOf(d, pol?.yearStart)] = true
   })
   for (const y of Object.keys(years)) {
-    const u = used(others, row.employeeId as string, row.type as string, y, statuses)
-    const mine = daysInYear(row, y)
+    const u = used(others, row.employeeId as string, row.type as string, y, statuses, pol?.yearStart)
+    const mine = daysInYear(row, y, pol?.yearStart)
     if (u + mine > allow) return lab + ' for ' + y + ': ' + (allow - u) + ' day(s) left of ' + allow + ', and this request needs ' + mine + '.'
   }
   return ''

@@ -836,7 +836,7 @@ async function _hexitLeaveAvailable(empId,lwd){
     if(!lp.active||lp.allowance.annual==null)return{ok:true,days:0};
     const cur=await hleaveLoadEmp(empId);
     if(cur.unread)return{ok:false};
-    const b=hleaveBalance(lp,cur.rows,empId,lwd.slice(0,4));
+    const b=hleaveBalance(lp,cur.rows,empId,typeof hleaveYearOf==='function'?hleaveYearOf(lwd,lp.yearStart):lwd.slice(0,4));
     return{ok:true,days:Math.max(0,b.annual.remaining==null?0:b.annual.remaining)};
   }catch(e){return{ok:false};}
 }

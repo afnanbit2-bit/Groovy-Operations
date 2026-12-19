@@ -37,7 +37,6 @@ export const HRM_DEFAULT_POLICIES={
   defaultShiftEnd:"17:00",
   lateGraceMinutes:30,
   lateCountBeforeAbsent:3,
-  halfDayCountsAs:"full",
   absentDeductionFormula:"salary_div_workingdays",
   paygrades:{
     P1:{label:"P1",salaryMin:0,     salaryMax:35000,  incrementPercent:8, active:false},
