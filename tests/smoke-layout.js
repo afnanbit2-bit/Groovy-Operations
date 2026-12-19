@@ -1207,6 +1207,9 @@ async function _pcApp(o){
   const rm=app.ctx.document.createElement;
   app.ctx.document.createElement=t=>{const n=rm(t);n.remove=function(){if(this.parentNode)this.parentNode.removeChild(this);};return n;};
   const settle=async n=>{for(let i=0;i<(n||25);i++)await new Promise(r=>setImmediate(r));};
+  // js/payroll-individual.js ships the piece rate engine OFF (owner request, #138); the piece payslip layout is still measured, with the engine switched ON
+  // here exactly as tests/payroll-phasee.test.js does. The flag is a `var`, so the shared scope lets a test set it.
+  app.run("if(typeof PIND_PIECE_ENGINE_ON!=='undefined')PIND_PIECE_ENGINE_ON=true");
   return{app,dom,settle,W:app.ctx.window,F:app.ctx,emps,loans,db};
 }
 // a fragment that measured an EMPTY or wrong page would pass for the wrong reason: throw when what the fragment is about is not in its markup
@@ -1342,8 +1345,8 @@ async function _pdFragment(o){
     getDoc:async r=>({exists:()=>!!S[r.path],data:()=>Object.assign({},S[r.path])}),navigator:{onLine:true}}});
   const dom=domkit.install(app.ctx);
   app.ctx.console={warn(){},log(){},error(){}};
-  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/pdv2-ui.js'),'utf8'),app.ctx,{filename:'pdv2-ui.js'});
-  vm.runInContext(fs.readFileSync(path.join(ROOT,'js/project-denim.js'),'utf8'),app.ctx,{filename:'project-denim.js'});
+  // the real page is the whole pdv2-* family in index.html's order (project-denim.js calls into every one of them, pdCanSee asks pdv2rlCan)
+  ['pdv2-roles','pdv2-partner','pdv2-ui','pdv2-overview','pdv2-parcels','pdv2-money','pdv2-restock','pdv2-ledger','pdv2-costs','pdv2-intake','project-denim','pdv2-chat'].forEach(f=>vm.runInContext(fs.readFileSync(path.join(ROOT,'js/'+f+'.js'),'utf8'),app.ctx,{filename:f+'.js'}));
   app.run('pdPktDay=function(){return "2026-12-07"}');
   app.run("_pdView='stock'"); // stage 2 opens on Parcels; this fragment measures the stock view
   app.ctx.pdRenderPage('project-denim');
@@ -1367,7 +1370,8 @@ async function _pdParcelFragment(o){
   await E.page();
   if(o.open)E.a.run('pdv2pcDetailOpen(_pdPar.data.parcels.filter(p=>p.orderId==="2001")[0])');
   E.dom.walk(E.dom.main,n=>{if(n.tagName==='INPUT'){if(n.checked)n.setAttribute('checked','');if(n.value)n.setAttribute('value',n.value);}});
-  return{html:domkit.toHtml(o.open?E.dom.body:E.dom.main)};
+  // the open detail is a modal sheet: its scrim is MEANT to cover the page behind it (the nav 'Home' control), so it is switched off here and the sheet itself is what is measured
+  return{html:(o.open?'<style>.pdv2-scrim{display:none!important}</style>':'')+domkit.toHtml(o.open?E.dom.body:E.dom.main)};
 }
 // Project Denim stage 4 (Dec 2026): payments and CPR numbers. The REAL js/project-denim.js over the payments test's in-memory Firestore: the state tiles, the By CPR list with one group
 // open (a group that mixes dates, a returned parcel, a parcel on two receipts, a very long CPR number), the By parcel list, and the named alert when the courier records cannot be read.
@@ -1530,7 +1534,7 @@ async function _qcdFragment(o){
   if(o.bundleSearch){const inp=app.ctx.document.getElementById('qcd-search');inp.value='401';dom.dispatch(inp,'input');await new Promise(r=>setTimeout(r,250));}
   const html=domkit.toHtml(dom.main);
   if(o.live&&o.liveNeed)o.liveNeed.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the QC live fragment does not contain "'+x+'"');});
-  const need=o.bundleSearch?['Bundle #401','Sand Linen Shirt']:o.failLots?['po_qc_lots','Retry','unread']:o.user==='haris'?['Disposition','View only','PO-366','Within tolerance']:['Ready to close','Receiving','To receive','Closed last 7 days','Start receiving','Within tolerance: 69 of 70','Not started: under 40, exact match','Short by'].filter(x=>x!=='Short by');
+  const need=o.bundleSearch?['Bundle #401','Sand Linen Shirt']:o.failLots?['po_qc_lots','Retry','unread']:o.user==='haris'?['Disposition','Ready to Barcode','PO-366','Within tolerance']:['Ready to close','Receiving','To receive','Closed last 7 days','Start receiving','Within tolerance: 69 of 70','Not started: under 40, exact match','Short by'].filter(x=>x!=='Short by');
   need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the QC Department fragment does not contain "'+x+'", so it would measure the wrong page');});
   return{html:html};
 }
@@ -1702,7 +1706,7 @@ function _gpnFragment(kind){
 }
 const FRAGMENTS={
   'qc department — Live POs as Faizan: every group, tabs, a long and a hostile name':()=>_qcdFragment({user:'faizan'}),
-  'qc department — Live POs as Haris (view only, two tabs)':()=>_qcdFragment({user:'haris',tab:'live'}),
+  'qc department — Live POs as Haris (equal rights since M2: all five tabs)':()=>_qcdFragment({user:'haris',tab:'live'}),
   'qc department — a PO found by its own cut bundle number shows the matched bundle':()=>_qcdFragment({user:'faizan',bundleSearch:true}),
   'qc department — M1 live indicator: Live':()=>_qcdFragment({user:'faizan',live:'live',liveNeed:['Live']}),
   'qc department — M1 live indicator: Offline with its banner':()=>_qcdFragment({user:'faizan',live:'offline',liveNeed:['Offline - numbers as of','saving needs a connection']}),
@@ -1710,7 +1714,7 @@ const FRAGMENTS={
   'qc department — M1 live indicator: updates waiting, and a conflict line with the live figures':()=>_qcdFragment({user:'haris',tab:'live',live:'conflict',liveNeed:['Live','Only 15 pcs of size S','Dismiss']}),
   'qc department — a failed read is named, received is never shown as 0':()=>_qcdFragment({user:'afnan',failLots:true}),
   'qc department — receiving screen as Faizan: cut data, bundle table, running total, lots (a long hostile name)':()=>_qcdRcvFragment({user:'faizan',hostile:true,need:['Printed cut data','#329','Within tolerance: can close as Ready','Close PO as Ready','Void']}),
-  'qc department — receiving screen as Haris (read only)':()=>_qcdRcvFragment({user:'haris',need:['View only','Running total']}),
+  'qc department — receiving screen as Haris (equal rights since M2: can receive and close)':()=>_qcdRcvFragment({user:'haris',need:['Close PO as Ready','Running total']}),
   'qc department — the Receive sheet (desktop inline, phone bottom sheet)':()=>_qcdRcvFragment({user:'faizan',sheet:'330',need:['Receive pieces','Save receipt','Pieces received']}),
   'qc data check — panel: tiles, suspected losses with a long hostile name, could-not-check list':()=>_qcdcFragment({}),
   'qc data check — a failed read is named and says nothing was compared':()=>_qcdcFragment({fail:true}),
@@ -5831,23 +5835,38 @@ document.querySelectorAll('#main-content *').forEach(el=>{
 // stricter bar would flag every piece of muted helper text in the app and
 // drown the real finding. 2.2 is "a human cannot read this at all".
 function lum(c){
-  // NB: PROBE is a template literal, so a lone backslash is eaten before
-  // the browser ever sees it — \\d here is what reaches the regex as \d.
+  const v=rgbaOf(c);
+  if(!v)return null;
+  if(v.length>3&&v[3]===0)return null;          // fully transparent
+  return lumRgb(v[0],v[1],v[2]);
+}
+// The colour a piece of text really sits on: the ancestors' backgrounds composited, nearest first, until one is opaque. A translucent fill (a
+// 12% grey tint behind a segmented control) is NOT the grey itself: reading its RGB and ignoring its alpha reported 1.2:1 for 14px text on a
+// near-white pill.
+function rgbaOf(c){
   const m=String(c).match(/[\\d.]+/g);
   if(!m||m.length<3)return null;
-  if(m.length>3&&parseFloat(m[3])===0)return null;          // fully transparent
-  const f=v=>{v=parseFloat(v)/255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};
-  return 0.2126*f(m[0])+0.7152*f(m[1])+0.0722*f(m[2]);
+  // color-mix() computes to color(srgb 0.97 0.72 0.42 / 0.15): channels 0-1, not 0-255
+  const k=/^color\\(/.test(String(c))?255:1;
+  return[parseFloat(m[0])*k,parseFloat(m[1])*k,parseFloat(m[2])*k,m.length>3?parseFloat(m[3]):1];
+}
+function lumRgb(r,g,b){
+  const f=v=>{v=v/255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};
+  return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b);
 }
 function bgOf(el){
-  let n=el;
-  while(n&&n!==document.documentElement){
-    const c=getComputedStyle(n).backgroundColor;
-    const l=lum(c);
-    if(l!==null)return l;
+  const layers=[];
+  let n=el,opaque=false;
+  while(n){   // up to and including <html>
+    const c=rgbaOf(getComputedStyle(n).backgroundColor);
+    if(c&&c[3]>0){layers.push(c);if(c[3]>=1){opaque=true;break;}}
     n=n.parentElement;
   }
-  return lum(getComputedStyle(document.body).backgroundColor);
+  if(!opaque)layers.push([255,255,255,1]);   // nothing opaque up the chain: the browser's white canvas
+  // paint from the farthest layer toward the element
+  let r=layers[layers.length-1][0],g=layers[layers.length-1][1],b=layers[layers.length-1][2];
+  for(let i=layers.length-2;i>=0;i--){const L=layers[i],a=L[3];r=L[0]*a+r*(1-a);g=L[1]*a+g*(1-a);b=L[2]*a+b*(1-a);}
+  return lumRgb(r,g,b);
 }
 document.querySelectorAll('#main-content *').forEach(el=>{
   const own=textOfOwn(el);
@@ -5908,6 +5927,9 @@ document.querySelectorAll('#main-content .board-rail').forEach(el=>{
   }
 });
 document.querySelectorAll('#main-content .card, #main-content [class*="-row"], #main-content [class*="-tile"]').forEach(el=>{
+  // a strip that scrolls sideways ON PURPOSE (overflow-x:auto|scroll, e.g. the Denim parcel tiles) is meant to be wider than its box
+  const _ox=getComputedStyle(el).overflowX;
+  if(_ox==='auto'||_ox==='scroll')return;
   if(el.scrollWidth>el.clientWidth+2){
     bad.push({why:'overflows its own box',
       cls:clsOf(el,60),
@@ -6058,7 +6080,10 @@ document.querySelectorAll('#main-content button, #main-content [onclick], #main-
   let scrolledAway=false;
   for(let p=el.parentElement;p&&p!==document.body;p=p.parentElement){
     const ps=getComputedStyle(p),pr=p.getBoundingClientRect();
-    const sy=ps.overflowY==='auto'||ps.overflowY==='scroll';
+    // The Production Ops takeover (#main-content.ph-takeover) IS the scroller in the real app, with a box that stops above the phone dock; the fragments
+    // force it overflow:visible only so the fixed bar above it is still hit-tested. Its box is still the real one, so a control that lies below it
+    // (under the dock) is one scroll away exactly as in the app, not covered.
+    const sy=ps.overflowY==='auto'||ps.overflowY==='scroll'||(p.classList.contains('ph-takeover')&&ps.position==='fixed');
     const sx=ps.overflowX==='auto'||ps.overflowX==='scroll';
     if((sy&&(cy<pr.top||cy>pr.bottom))||(sx&&(cx<pr.left||cx>pr.right))){ scrolledAway=true; break; }
   }
