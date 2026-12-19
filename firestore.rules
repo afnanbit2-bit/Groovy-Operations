@@ -4462,5 +4462,20 @@ service cloud.firestore {
       allow update: if isHrmExcuser() && srqMoveOk(rsd(), rqd());
       allow delete: if false;
     }
+    function atrKeys() { return ['employeeId','employeeName','employeeUsername','day','reason','fix','time','note','status','createdAt','decidedBy','decidedByName','decidedAt','decisionNote']; }
+    match /attendance_requests/{id} {
+    allow read: if isQaRead() || isOM() || psReadOwn();
+    allow create: if signedIn() && rqd().keys().hasOnly(atrKeys()) && rqd().keys().hasAll(atrKeys())
+    && phBy(rqd().employeeUsername) && (rtk().get('empId', '') == rqd().employeeId || empIsMine(get(/databases/$(database)/documents/employees/$(rqd().employeeId)).data))
+    && phIsDayStr(rqd().day) && rqd().reason in ['Machine fault','Forgot to punch','On duty outside'] && rqd().fix in ['IN','OUT','Whole day']
+    && strB(rqd().time, 0, 5) && strB(rqd().note, 10, 300) && strB(rqd().employeeName, 0, 80)
+    && rqd().status == 'waiting' && nearMs(rqd().createdAt, 300000)
+    && rqd().decidedBy == '' && rqd().decidedByName == '' && rqd().decidedAt == 0 && rqd().decisionNote == '';
+    allow update: if isHrmExcuser() && rsd().status == 'waiting' && rqd().status in ['approved','rejected']
+    && dk(rqd(), rsd()).hasOnly(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
+    && phBy(rqd().decidedBy) && rqd().decidedBy != rsd().employeeUsername
+    && strB(rqd().decidedByName, 0, 60) && nearMs(rqd().decidedAt, 300000) && strB(rqd().decisionNote, 0, 300);
+    allow delete: if false;
+    }
   }
 }
