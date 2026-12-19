@@ -35,6 +35,7 @@ export const GATED: Record<string, Gate> = {
   job_applicants: { feature: 'recruitmentWrite', scope: 'write' },
   interviews: { feature: 'recruitmentWrite', scope: 'write' },
   onboarding_tasks: { feature: 'recruitmentWrite', scope: 'write' },
+  settings: { feature: 'recruitmentWrite', scope: 'write' },
   // Phase 6: people records and money. Reads allowed, writes only with the flag on.
   employees: { feature: 'employeesWrite', also: ['exitsWrite', 'advancesWrite', 'loansWrite', 'payrollWrite'], scope: 'write' },
   user_accounts: { feature: 'employeesWrite', scope: 'write' },

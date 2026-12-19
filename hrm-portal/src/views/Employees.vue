@@ -11,6 +11,8 @@ import PageActions from '@/components/PageActions.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import { useEmployeesStore, PAY_CYCLES, type Emp, type FormInput } from '@/stores/employees'
+import { useDepartmentsStore } from '@/stores/departments'
+import { mergeDepts } from '@/logic/departments'
 import { useToast } from '@/composables'
 import { fmtDate, fmtTime12 } from '@/logic/format'
 import { pkr } from '@/logic/payslip'
@@ -20,6 +22,7 @@ import { isActiveEmployee } from '@/logic/active'
 const session = useSession()
 
 const es = useEmployeesStore()
+const deptStore = useDepartmentsStore()
 const toast = useToast()
 const q = ref('')
 const dept = ref('')
@@ -32,9 +35,12 @@ const err = ref('')
 const note = ref('')
 const busy = ref(false)
 const confirmGrade = ref(false)
-onMounted(() => void es.load())
+onMounted(() => {
+  void es.load()
+  void deptStore.load()
+})
 
-const depts = computed(() => [...new Set(es.rows.map((e) => e.department || '').filter(Boolean))].sort())
+const depts = computed(() => mergeDepts(es.rows.map((e) => e.department || ''), deptStore.extras))
 const maskCnic = (c?: string) => String(c || '').replace(/^(\d{5})-(\d{7})-(\d)$/, '$1-*******-$3') || 'Not set'
 const shiftTxt = (e: Emp) => (e.shiftStart && e.shiftEnd ? fmtTime12(e.shiftStart) + ' to ' + fmtTime12(e.shiftEnd) : 'Not set')
 const rows = computed(() =>
