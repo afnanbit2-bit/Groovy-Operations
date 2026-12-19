@@ -366,3 +366,143 @@ describe('shift requests: pure parity of the per-day shift', () => {
     expect(O.hshiftResolve(own, '2026-12-14', p, [rq('a', 'e6', 'cutting', '2026-12-14', '2026-12-14')])).toMatchObject({ source: 'request', template: 'cutting' })
   })
 })
+
+// ---- Custom shifts and department-wide requests (PR B). js/hrm-shifts.js must answer exactly like the portal port.
+describe('custom and department shift requests: parity with js/hrm-shifts.js', () => {
+  const base = { status: 'approved', createdAt: 10, decidedAt: 20, fromDate: '2026-12-14', toDate: '2026-12-16' }
+  const cust = (id: string, employeeId: string, extra: Record<string, unknown> = {}) => ({ _id: id, employeeId, shift: 'custom', customStart: '08:00', customEnd: '16:00', customLunch: 45, ...base, ...extra })
+  const dept = (id: string, department: string, extra: Record<string, unknown> = {}) => ({ _id: id, scope: 'department', employeeId: 'dept:' + department, department, shift: 'office', ...base, ...extra })
+  // 2026-12-19 08:00 Karachi (UTC+5) = 2026-12-19 03:00 UTC
+  const KHI = (day: string, hh: number) => Date.parse(day + 'T00:00:00Z') + (hh - 5) * 3600000
+  const LISTS: Array<[string, unknown[]]> = [
+    ['custom beats the template', [cust('a', 'e1')]],
+    ['custom with 1 hour lunch, early start', [cust('a', 'e1', { customStart: '06:00', customEnd: '14:30', customLunch: 60 })]],
+    ['custom with bad times, end before start, bad lunch', [cust('a', 'e1', { customStart: '25:00' }), cust('b', 'e1', { customEnd: '07:00' }), cust('c', 'e1', { customLunch: 241 }), cust('d', 'e1', { customLunch: '45' }), cust('e', 'e1', { customStart: undefined })]],
+    ['department request with dates', [dept('a', 'Stitching')]],
+    ['department matched like matchDept (case, spaces)', [dept('a', '  office  ', { fromDate: '2026-12-14', toDate: '2026-12-31' }), dept('b', 'CUTTING   DEPT', { shift: 'custom', customStart: '20:00', customEnd: '03:00', customLunch: 45 })]],
+    ['department custom', [dept('a', 'Stitching', { shift: 'custom', customStart: '07:30', customEnd: '15:30', customLunch: 60 })]],
+    ['standing department request, open-ended from the Karachi day decided', [dept('a', 'Stitching', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-15', 9) })]],
+    ['standing: decided just before and just after Karachi midnight', [dept('a', 'Stitching', { fromDate: '', toDate: '', decidedAt: Date.parse('2026-12-14T18:59:59Z') }), dept('b', 'Office', { fromDate: '', toDate: '', decidedAt: Date.parse('2026-12-14T19:00:00Z') })]],
+    ['standing without decidedAt, or with a bad one', [dept('a', 'Stitching', { fromDate: '', toDate: '', decidedAt: undefined }), dept('b', 'Office', { fromDate: '', toDate: '', decidedAt: 0 }), dept('c', 'Cutting Dept', { fromDate: '', toDate: '', decidedAt: 'x' })]],
+    ['department with only one date, or a bad one', [dept('a', 'Stitching', { fromDate: '2026-12-15', toDate: '' }), dept('b', 'Office', { fromDate: '', toDate: '2026-12-20' }), dept('c', 'Cutting Dept', { fromDate: 'x', toDate: '' }), dept('d', 'Stitching', { fromDate: '2026-12-20', toDate: '2026-12-10' })]],
+    ['department with no name', [dept('a', ''), dept('b', '   ')]],
+    ['person and department overlap: latest decided wins', [cust('a', 'e1', { decidedAt: 40 }), dept('b', 'Stitching', { decidedAt: 30 }), dept('c', 'Stitching', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-14', 9), createdAt: 50 })]],
+    ['a later department request beats an earlier person request', [rqT('a', 'e1', 'cutting', 10), dept('b', 'Stitching', { decidedAt: 99 })]],
+    ['two department requests of one department overlap', [dept('a', 'Office', { decidedAt: 20 }), dept('b', 'Office', { fromDate: '2026-12-15', toDate: '2026-12-15', decidedAt: 25, shift: 'custom', customStart: '10:00', customEnd: '18:00', customLunch: 60 })]],
+    ['not approved department and custom requests', [dept('a', 'Stitching', { status: 'waiting' }), cust('b', 'e1', { status: 'rejected' }), dept('c', 'Office', { status: 'cancelled' })]],
+    ['scope written wrongly is a person request', [{ ...cust('a', 'e1'), scope: 'Department' }, { ...cust('b', 'e2'), scope: 'person' }, { ...cust('c', 'e3'), scope: 7 }]],
+    ['a department request never matches a person id', [dept('a', 'Stitching', { employeeId: 'e2' })]],
+  ]
+  function rqT(id: string, employeeId: string, shift: string, decidedAt: number) {
+    return { _id: id, employeeId, shift, ...base, decidedAt }
+  }
+  // a seeded generator: the same table every run
+  function rng(seed: number) {
+    return () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296
+      return seed / 4294967296
+    }
+  }
+  function randomList(r: () => number): unknown[] {
+    const pick = <T,>(a: T[]): T => a[Math.floor(r() * a.length)]
+    const days = ['2026-12-09', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-19', '2026-12-24', '2026-12-25', '2026-12-31', 'x', '']
+    const times = ['06:00', '07:30', '08:00', '09:30', '14:00', '16:00', '19:00', '23:00', '03:00', '25:00', '']
+    const out: unknown[] = []
+    const n = 1 + Math.floor(r() * 6)
+    for (let i = 0; i < n; i++) {
+      const isDept = r() < 0.5
+      const shift = pick(['custom', 'custom', 'office', 'stitching', 'cutting', 'night', ''])
+      const o: Record<string, unknown> = {
+        _id: 'r' + i,
+        shift,
+        status: r() < 0.9 ? 'approved' : pick(['waiting', 'rejected']),
+        createdAt: Math.floor(r() * 5) * 10,
+        decidedAt: r() < 0.9 ? KHI(pick(['2026-12-10', '2026-12-14', '2026-12-15', '2026-12-20']), Math.floor(r() * 24)) : pick([0, undefined, 'x']),
+        fromDate: pick(days),
+        toDate: pick(days),
+      }
+      if (shift === 'custom') Object.assign(o, { customStart: pick(times), customEnd: pick(times), customLunch: pick([45, 60, 0, 240, 241, '45', undefined]) })
+      if (isDept) {
+        const d = pick(['Stitching', ' stitching ', 'Office', 'Cutting Dept', 'Quality Check', 'Nowhere', ''])
+        Object.assign(o, { scope: 'department', department: d, employeeId: 'dept:' + d })
+        if (r() < 0.5) Object.assign(o, { fromDate: '', toDate: '' })
+      } else {
+        Object.assign(o, { employeeId: pick(['e1', 'e2', 'e3', 'e6', 'zz', '']) })
+        if (r() < 0.2) o.scope = 'person'
+      }
+      out.push(o)
+    }
+    return out
+  }
+  const DAYS = [...DATES, '2026-12-16', '2026-12-20', '2027-01-10', '9999-12-31']
+  const POL_ON = POLS.filter((p) => p && typeof p === 'object' && (p as any).shiftTemplatesActive === true)
+  const check = (name: string, l: unknown[]) => {
+    for (const id of ['e1', 'e2', 'e3', 'zz', '', null, undefined])
+      for (const dep of ['Stitching', ' office ', 'Cutting Dept', 'Nowhere', '', null, undefined, 7])
+        for (const d of DAYS) expect(j(S.requestFor(l as any, id, d, dep)), `${name} ${id} ${dep} ${d}`).toEqual(j(O.hshiftRequestFor(l, id, d, dep)))
+    expect(j(S.requestIssues(l as any)), name).toEqual(j(O.hshiftRequestIssues(l)))
+    for (const r of l) for (const [a, b] of [['2026-12-01', '2026-12-31'], ['2026-12-14', '2026-12-14'], ['2026-12-17', '2026-12-18'], ['2027-01-01', '2027-01-31']]) expect(S.requestTouches(r as any, a, b), name).toBe(O.hshiftRequestTouches(r, a, b))
+  }
+  it('requestFor, requestIssues and the reader filter equal the original on the written cases', () => {
+    for (const [name, l] of LISTS) check(name, l)
+  })
+  it('requestFor, requestIssues and the reader filter equal the original on 300 random lists', () => {
+    const r = rng(20261219)
+    for (let i = 0; i < 300; i++) check('random ' + i, randomList(r))
+  }, 120000)
+  it('resolve, late cutoff, day facts, overtime and paid minutes equal the original', () => {
+    for (const [name, l] of LISTS)
+      for (const p of POLS)
+        for (const d of DATES)
+          for (const e of EMPS.slice(0, 7)) {
+            expect(normOut(S.resolveShift(e, d, p, l as any)), name).toEqual(normOut(O.hshiftResolve(e, d, p, l)))
+            expect(S.lateCutoff(e, d, p, l as any), name).toBe(O.hshiftLateCutoff(e, d, p, l))
+          }
+    for (const [name, l] of LISTS)
+      for (const p of POL_ON)
+        for (const d of ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-25'])
+          for (const e of EMPS.slice(0, 3)) for (const pu of PUNCHES.slice(0, 11)) {
+            expect(normOut(S.dayFacts(e, d, pu, p, null, true, l as any)), name).toEqual(normOut(O.hshiftDayFacts(e, d, pu, p, null, true, l)))
+            expect(normOut(S.computeOt(e, d, pu, p, true, l as any)), name).toEqual(normOut(O.hshiftComputeOt(e, d, pu, p, true, l)))
+          }
+  }, 120000)
+  it('resolve and overtime equal the original on random lists', () => {
+    const r = rng(777)
+    for (let i = 0; i < 60; i++) {
+      const l = randomList(r)
+      for (const p of POL_ON)
+        for (const d of ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-25', '2026-12-31'])
+          for (const e of EMPS.slice(0, 7)) {
+            expect(normOut(S.resolveShift(e, d, p, l as any)), 'random ' + i).toEqual(normOut(O.hshiftResolve(e, d, p, l)))
+            for (const pu of PUNCHES.slice(0, 4)) expect(normOut(S.computeOt(e, d, pu, p, true, l as any)), 'random ' + i).toEqual(normOut(O.hshiftComputeOt(e, d, pu, p, true, l)))
+          }
+    }
+  }, 120000)
+  it('what they do: custom times win, a department request reaches everyone in it, no end means open-ended, the latest decided wins', () => {
+    const p = { shiftTemplatesActive: true, overtimeActive: true, overtimeFrom: '2026-12-01', shiftTemplates: { stitching: T('08:00', '17:00'), office: T('10:00', '19:00') } }
+    const stitcher = EMPS[0] as any
+    const l = [dept('d', 'Stitching', { shift: 'custom', customStart: '07:00', customEnd: '15:00', customLunch: 45, fromDate: '', toDate: '', decidedAt: KHI('2026-12-15', 9) })]
+    for (const eng of [{ resolve: (e: any, d: string, ls: any) => S.resolveShift(e, d, p, ls) }, { resolve: (e: any, d: string, ls: any) => O.hshiftResolve(e, d, p, ls) }]) {
+      expect(eng.resolve(stitcher, '2026-12-14', l)).toMatchObject({ source: 'department', start: '08:00' }) // before it was decided
+      expect(eng.resolve(stitcher, '2026-12-15', l)).toMatchObject({ source: 'request', start: '07:00', end: '15:00', template: null, lunchMinutes: 45, requestId: 'd' })
+      expect(eng.resolve(stitcher, '2027-06-01', l)).toMatchObject({ source: 'request', start: '07:00' }) // no end
+      expect(j(eng.resolve(EMPS[1], '2026-12-15', l))).toEqual(j(eng.resolve(EMPS[1], '2026-12-15', undefined))) // another department: untouched
+      const own = [...l, cust('p', 'e1', { decidedAt: KHI('2026-12-16', 9), fromDate: '2026-12-16', toDate: '2026-12-16' })]
+      expect(eng.resolve(stitcher, '2026-12-16', own)).toMatchObject({ start: '08:00', end: '16:00', lunchMinutes: 45, requestId: 'p' }) // decided later
+      expect(eng.resolve(stitcher, '2026-12-17', own)).toMatchObject({ start: '07:00', requestId: 'd' })
+    }
+    // paid minutes use the request's own lunch: 07:00 to 15:00 minus 45 = 435
+    const sh = O.hshiftResolve(stitcher, '2026-12-15', p, l)
+    expect(O.hshiftPaidMinutes(sh, O.hshiftPolicy(p))).toBe(435)
+    expect(S.paidMinutes(S.resolveShift(stitcher, '2026-12-15', p, l as any), S.shiftPolicy(p))).toBe(435)
+  })
+  it('requests without dates are not dropped by the reader filter, and everything legacy is untouched', () => {
+    const standing = dept('d', 'Stitching', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-15', 9) })
+    expect(O.hshiftRequestTouches(standing, '2026-12-01', '2026-12-31')).toBe(true)
+    expect(O.hshiftRequestTouches(standing, '2026-11-01', '2026-12-14')).toBe(false) // before it was decided
+    expect(O.hshiftRequestTouches(standing, '2027-03-01', '2027-03-31')).toBe(true)
+    expect(O.hshiftRequestTouches({ _id: 'x', employeeId: 'e1', shift: 'office', status: 'approved', fromDate: '2026-12-14', toDate: '2026-12-16' }, '2026-12-16', '2026-12-20')).toBe(true)
+    expect(O.hshiftRequestTouches({ _id: 'x', employeeId: 'e1', shift: 'office', status: 'approved', fromDate: '2026-12-14', toDate: '2026-12-16' }, '2026-12-17', '2026-12-20')).toBe(false)
+    expect(O.hshiftRequestTouches({ _id: 'x', employeeId: 'e1', shift: 'office', status: 'approved', fromDate: '', toDate: '' }, '2026-12-01', '2026-12-31')).toBe(false) // a person request needs both days
+  })
+})

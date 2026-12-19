@@ -235,15 +235,46 @@ function hshiftMatchDept(text){
 }
 
 /* ───────────── Shift requests (approved ones change a person's shift for the days they cover) ─────────────
-   Firestore shift_requests/{auto id}: {employeeId,shift,fromDate,toDate,reason,status,requestedBy,createdAt,decidedBy,decidedAt,decisionNote}.
-   `shift` is a template KEY (HSHIFT_TEMPLATE_ORDER). fromDate/toDate are inclusive Asia/Karachi days. Only status 'approved' ever counts.
+   Firestore shift_requests/{auto id}: {employeeId,shift,fromDate,toDate,reason,status,requestedBy,createdAt,decidedBy,decidedAt,decisionNote} plus, since PR B,
+   scope ('person' default | 'department', then employeeId 'dept:<name>' and department), customStart/customEnd/customLunch. A department request with no dates is
+   standing: from the Karachi day it was decided, open-ended. Mirrored by the HRM portal's shifts logic (held equal by a parity test).
+   `shift` is a template KEY (HSHIFT_TEMPLATE_ORDER) or 'custom'. fromDate/toDate are inclusive Asia/Karachi days. Only status 'approved' ever counts.
    Everything here is pure: the approved list is an optional input and undefined or empty changes nothing anywhere. */
 function _hshiftReqId(r){const v=r?(r.employeeId!=null?r.employeeId:r.empId):null;return v==null?'':String(v);}
-// Is this an approved request with a usable person and range? (the shift key is checked separately so an unknown one can be flagged)
-function _hshiftReqUsable(r){
-  return !!r&&typeof r==='object'&&r.status==='approved'&&_hshiftReqId(r)!==''&&_hshiftIsDay(r.fromDate)&&_hshiftIsDay(r.toDate)&&r.toDate>=r.fromDate;
+function _hshiftReqIsDept(r){return r.scope==='department';}
+// The department a department request is for, in the form people's departments are compared in (hshiftMatchDept's _hshiftNormText).
+function _hshiftReqDept(r){return _hshiftNormText(r.department);}
+// The subject a request is about: one person or one department. Requests overlap only inside one subject.
+function _hshiftReqSubject(r){return _hshiftReqIsDept(r)?'d:'+_hshiftReqDept(r):'p:'+_hshiftReqId(r);}
+// Karachi has no daylight saving: a fixed +5 hours.
+function _hshiftKarachiDay(ms){return new Date(ms+5*3600000).toISOString().slice(0,10);}
+// The inclusive days a request covers, or null when it has none that can be used. A department request with no dates is standing:
+// from the Karachi day it was decided on, no end (same as the HRM portal's reqSpan).
+function _hshiftReqSpan(r){
+  if(_hshiftReqIsDept(r)){
+    if(_hshiftReqDept(r)==='')return null;
+    const hasFrom=_hshiftIsDay(r.fromDate),hasTo=_hshiftIsDay(r.toDate);
+    if(r.fromDate&&!hasFrom)return null;
+    if(r.toDate&&!hasTo)return null;
+    let from=hasFrom?r.fromDate:'';
+    if(!from){
+      if(typeof r.decidedAt!=='number'||!isFinite(r.decidedAt)||r.decidedAt<=0)return null;
+      from=_hshiftKarachiDay(r.decidedAt);
+    }
+    const to=hasTo?r.toDate:'9999-12-31';
+    return to>=from?{from,to}:null;
+  }
+  return _hshiftReqId(r)!==''&&_hshiftIsDay(r.fromDate)&&_hshiftIsDay(r.toDate)&&r.toDate>=r.fromDate?{from:r.fromDate,to:r.toDate}:null;
 }
-function _hshiftReqKnown(r){return typeof r.shift==='string'&&HSHIFT_TEMPLATE_ORDER.indexOf(r.shift)>=0;}
+// Is this an approved request with a usable subject and range? (the shift key is checked separately so an unknown one can be flagged)
+function _hshiftReqUsable(r){
+  return !!r&&typeof r==='object'&&r.status==='approved'&&_hshiftReqSpan(r)!==null;
+}
+// A request's shift is known: a template key, or custom times that are valid (HH:MM, end after start, lunch 0 to 240 minutes).
+function _hshiftReqKnown(r){
+  if(r.shift==='custom')return _hshiftTimeOk(r.customStart)&&_hshiftTimeOk(r.customEnd)&&_hshiftMin(r.customEnd)>_hshiftMin(r.customStart)&&_hshiftIntIn(r.customLunch,0,240);
+  return typeof r.shift==='string'&&HSHIFT_TEMPLATE_ORDER.indexOf(r.shift)>=0;
+}
 // True when a is decided later than b (decidedAt, then createdAt, then id), so overlapping requests have ONE winner.
 function _hshiftReqLater(a,b){
   const n=x=>(typeof x==='number'&&isFinite(x)?x:0);
@@ -251,48 +282,65 @@ function _hshiftReqLater(a,b){
   if(n(a.createdAt)!==n(b.createdAt))return n(a.createdAt)>n(b.createdAt);
   return String(a._id||'')>String(b._id||'');
 }
-// The requests of ONE person, found without scanning the whole list for every person and day (a payroll window asks for every person and every day).
+// The requests of ONE person (or one department), found without scanning the whole list for every person and day (a payroll window asks for every person and every day).
 // Cached per list; rebuilt when the list's length changes.
 const _hshiftReqIdx=typeof WeakMap==='function'?new WeakMap():null;
-function _hshiftReqByEmp(requests){
+function _hshiftReqBySubject(requests){
   const hit=_hshiftReqIdx&&_hshiftReqIdx.get(requests);
   if(hit&&hit.n===requests.length)return hit.m;
   const m=Object.create(null);
   for(let i=0;i<requests.length;i++){
     const r=requests[i];
     if(!r||typeof r!=='object')continue;
-    const id=_hshiftReqId(r);
-    if(id!=='')(m[id]||(m[id]=[])).push(r);
+    const k=_hshiftReqIsDept(r)?(_hshiftReqDept(r)===''?'':_hshiftReqSubject(r)):(_hshiftReqId(r)===''?'':_hshiftReqSubject(r));
+    if(k!=='')(m[k]||(m[k]=[])).push(r);
   }
   if(_hshiftReqIdx)_hshiftReqIdx.set(requests,{n:requests.length,m});
   return m;
 }
-// The approved request that decides `empId`'s shift on `dateStr`, or null. A request with an unknown shift key is ignored here (see hshiftRequestIssues).
-function hshiftRequestFor(requests,empId,dateStr){
-  if(!Array.isArray(requests)||!requests.length||empId==null||!_hshiftIsDay(dateStr))return null;
-  const mine=_hshiftReqByEmp(requests)[String(empId)];
-  if(!mine)return null;
+// The approved request that decides `empId`'s shift on `dateStr`, or null (the one decided latest wins an overlap). `dept` is the person's department text:
+// a department request matches the person when it names the same department (hshiftMatchDept compares the same way). A request with an unknown shift key is ignored here (see hshiftRequestIssues).
+function hshiftRequestFor(requests,empId,dateStr,dept){
+  if(!Array.isArray(requests)||!requests.length||!_hshiftIsDay(dateStr))return null;
+  const idx=_hshiftReqBySubject(requests);
+  const mine=empId==null?undefined:idx['p:'+String(empId)];
+  const dk=_hshiftNormText(dept);
+  const ours=dk===''?undefined:idx['d:'+dk];
+  if(!mine&&!ours)return null;
   let best=null;
-  for(let i=0;i<mine.length;i++){
-    const r=mine[i];
-    if(r.status!=='approved'||dateStr<r.fromDate||dateStr>r.toDate)continue;   // cheap checks first: this runs for every person and day of a payroll window
-    if(!_hshiftReqUsable(r)||!_hshiftReqKnown(r))continue;
-    if(!best||_hshiftReqLater(r,best))best=r;
+  const lists=[mine,ours];
+  for(let k=0;k<2;k++){
+    const list=lists[k];
+    if(!list)continue;
+    for(let i=0;i<list.length;i++){
+      const r=list[i];
+      if(r.status!=='approved')continue;
+      if(!_hshiftReqIsDept(r)&&(dateStr<r.fromDate||dateStr>r.toDate))continue;   // cheap checks first: this runs for every person and day of a payroll window
+      if(!_hshiftReqUsable(r)||!_hshiftReqKnown(r))continue;
+      const sp=_hshiftReqSpan(r);
+      if(dateStr<sp.from||dateStr>sp.to)continue;
+      if(!best||_hshiftReqLater(r,best))best=r;
+    }
   }
   return best;
+}
+// Whether an approved request can matter for [start,end] (the reader's cheap filter; an unusable one is dropped here and flagged by hshiftRequestIssues).
+function hshiftRequestTouches(r,start,end){
+  const sp=_hshiftReqSpan(r);
+  return !!sp&&sp.from<=end&&sp.to>=start;
 }
 // What is wrong with the approved requests: [{id,employeeId,kind:'unknown_shift'|'bad_dates'|'overlap',other?}] (the engine ignores the first two and lets the later decision win on an overlap).
 function hshiftRequestIssues(requests){
   const out=[],ok=[];
   (Array.isArray(requests)?requests:[]).forEach(r=>{
     if(!r||typeof r!=='object'||r.status!=='approved')return;
-    if(_hshiftReqId(r)===''||!_hshiftIsDay(r.fromDate)||!_hshiftIsDay(r.toDate)||r.toDate<r.fromDate){out.push({id:String(r._id||''),employeeId:_hshiftReqId(r),kind:'bad_dates'});return;}
+    if(!_hshiftReqUsable(r)){out.push({id:String(r._id||''),employeeId:_hshiftReqId(r),kind:'bad_dates'});return;}
     if(!_hshiftReqKnown(r)){out.push({id:String(r._id||''),employeeId:_hshiftReqId(r),kind:'unknown_shift'});return;}
     ok.push(r);
   });
   for(let i=0;i<ok.length;i++)for(let j=i+1;j<ok.length;j++){
-    const a=ok[i],b=ok[j];
-    if(_hshiftReqId(a)===_hshiftReqId(b)&&a.fromDate<=b.toDate&&b.fromDate<=a.toDate){
+    const a=ok[i],b=ok[j],sa=_hshiftReqSpan(a),sb=_hshiftReqSpan(b);
+    if(_hshiftReqSubject(a)===_hshiftReqSubject(b)&&sa.from<=sb.to&&sb.from<=sa.to){
       const w=_hshiftReqLater(a,b)?a:b,l=w===a?b:a;
       out.push({id:String(l._id||''),employeeId:_hshiftReqId(l),kind:'overlap',other:String(w._id||'')});
     }
@@ -312,8 +360,9 @@ async function hshiftLoadShiftRequests(startDay,endDay){
     if(typeof getDocs!=='function'||typeof collection!=='function'||typeof query!=='function'||typeof where!=='function')return{rows:[],unread:true,denied:false};
     const snap=await getDocs(query(collection(db,'shift_requests'),where('status','==','approved')));
     if(snap.metadata&&snap.metadata.fromCache)return{rows:[],unread:true,denied:false};
-    const rows=snap.docs.map(d=>Object.assign({_id:d.id},d.data())).filter(r=>_hshiftIsDay(r.fromDate)&&_hshiftIsDay(r.toDate)&&r.fromDate<=endDay&&r.toDate>=startDay);
-    Object.keys(_hshiftSrStore).forEach(k=>{const o=_hshiftSrStore[k];if(o.fromDate<=endDay&&o.toDate>=startDay)delete _hshiftSrStore[k];});   // a request no longer approved leaves the session copy
+    // a request without dates (a standing department request) is kept: hshiftRequestTouches works out its days
+    const rows=snap.docs.map(d=>Object.assign({_id:d.id},d.data())).filter(r=>hshiftRequestTouches(r,startDay,endDay));
+    Object.keys(_hshiftSrStore).forEach(k=>{if(hshiftRequestTouches(_hshiftSrStore[k],startDay,endDay))delete _hshiftSrStore[k];});   // a request no longer approved leaves the session copy
     rows.forEach(r=>{_hshiftSrStore[r._id]=r;});
     hshiftSetLoadedRequests(Object.keys(_hshiftSrStore).map(k=>_hshiftSrStore[k]));
     return{rows,unread:false,denied:false};
@@ -343,7 +392,20 @@ function hshiftResolve(emp,dateStr,policies,requests){
     };
   }
   // Shift requests: an APPROVED request covering this day for this person beats everything below, for that day only (highest priority).
-  const rq=hshiftRequestFor(requests===undefined?_hshiftSrList:requests,e._id||e.id,dateStr);
+  const rq=hshiftRequestFor(requests===undefined?_hshiftSrList:requests,e._id||e.id,dateStr,e.department);
+  if(rq&&rq.shift==='custom'){
+    // custom times written on the request win over every template: the policy's grace, Monday to Saturday, and the request's own lunch
+    return{
+      start:rq.customStart,end:rq.customEnd,
+      graceLate:pol.graceLate,graceEarly:0,
+      workDay:dow>=0?HSHIFT_DEFAULT_TEMPLATES.office.workDays.indexOf(dow)>=0:true,
+      isHoliday:!!hshiftHolidayOf(pol,dateStr),
+      source:'request',
+      template:null,
+      requestId:String(rq._id||''),
+      lunchMinutes:rq.customLunch
+    };
+  }
   if(rq){
     const rt=pol.templates[rq.shift];
     const holR=hshiftHolidayOf(pol,dateStr);
@@ -626,7 +688,7 @@ function hshiftOtNoGrade(employees){
 function hshiftPaidMinutes(sh,pol){
   if(!_hshiftTimeOk(sh.start)||!_hshiftTimeOk(sh.end))return 0;
   const tpl=sh.template&&pol.templates[sh.template];
-  const lunch=tpl?tpl.lunchMinutes:pol.ot.lunchMinutes;
+  const lunch=tpl?tpl.lunchMinutes:(sh.lunchMinutes!=null?sh.lunchMinutes:pol.ot.lunchMinutes);   // a custom request carries its own lunch
   return Math.max(0,_hshiftMin(sh.end)-_hshiftMin(sh.start)-lunch);
 }
 /* One person's day. `punches` = the sorted list _attPunchesByUser builds; `ended` (default true) = the day is over. Returns
@@ -1249,5 +1311,5 @@ if(typeof module!=='undefined'&&module.exports){
     hshiftPunchShape,hshiftDayFacts,hshiftDeductsOn,hshiftTallyNew,hshiftTallyDay,hshiftPoliciesFor,hshiftEarlyMissingEq,
     HSHIFT_OT_DEFAULTS,HSHIFT_OT_USERS,HSHIFT_OT_KINDS,hshiftGradeRank,hshiftOtActiveOn,hshiftOtEligible,hshiftExemptFromDeductions,hshiftOtNoGrade,hshiftPaidMinutes,hshiftComputeOt,hshiftOtFor,hshiftOtTallyDay,hshiftOtApprovalMap,hshiftOtSummary,hshiftOtSig,hshiftOtHM,hshiftOtApprovalId,hshiftOtApprovalBuild,hshiftOtApprovalRow,hshiftLoadOtApprovals,
     hshiftExcuseId,hshiftExcuseBuild,hshiftExcuseMap,hshiftExcusedOf,hshiftLoadExcuses,hshiftExcuseRow,hshiftOutListHTML,hshiftDayFactsFor,hshiftFactChips,hshiftDayOutBlockHTML,hshiftReportNote,hshiftEnsureDayExcuses,
-    hshiftRequestFor,hshiftRequestIssues,hshiftSetLoadedRequests,hshiftLoadShiftRequests};
+    hshiftRequestFor,hshiftRequestTouches,hshiftRequestIssues,hshiftSetLoadedRequests,hshiftLoadShiftRequests};
 }
