@@ -10,7 +10,7 @@ export function exitLeaveAvailable(policies: unknown, leaveRows: unknown[], empI
   const b = balance(lp, (Array.isArray(leaveRows) ? leaveRows : []) as any[], empId, leaveYearOf(lastWorkingDay, lp.yearStart))
   return Math.max(0, b.annual.remaining == null ? 0 : b.annual.remaining)
 }
-/** _hexitWorkingDays: the payroll policy's workingDaysPerMonth (a positive number, else 30). */
+/** _hexitWorkingDays: the payroll policy's workingDaysPerMonth (a positive number, else 26). */
 export function exitWorkingDays(policies: unknown): number {
   return pcorePolicy(policies).workingDaysPerMonth
 }

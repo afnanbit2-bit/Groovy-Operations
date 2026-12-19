@@ -258,7 +258,7 @@ export interface MonthRow {
 /** The row maths of _renderAttendanceMonthly. */
 export function monthRows(employees: Rec[], byEmp: Record<string, Tallied>, policies: unknown, monthKey: string): MonthRow[] {
   const pol: Rec = (policies && typeof policies === 'object' ? policies : {}) as Rec
-  const wd = pol.workingDaysPerMonth || 30
+  const wd = pol.workingDaysPerMonth || 26
   const end = monthEndDay(monthKey)
   const latesPerDay = sh.lateCount(policies, end)
   return employees

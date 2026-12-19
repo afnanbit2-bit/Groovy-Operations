@@ -204,7 +204,7 @@ describe('Overtime', () => {
     const r = rows('ot')
     expect(r.map((x) => x.id)).toEqual(['E1'])
     expect(r[0].od).toBe(1)
-    expect(r[0].counted).toBe(1.5) // 17:00 to 18:30, rounded down to 15 minutes
+    expect(r[0].counted).toBe(1) // 17:00 to 18:30, the first 30 minutes are not counted (afterThreshold default), rounded down to 15 minutes
     expect(r[0].h).toBe(0); expect(r[0].pay).toBe(0)
     expect(r[0].st).toEqual({ t: 'Waiting', th: 'amber' })
   })

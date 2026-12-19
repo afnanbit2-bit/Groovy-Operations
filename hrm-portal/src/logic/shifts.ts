@@ -145,7 +145,7 @@ export interface OtPolicy {
   lunchMinutes: number
   managerialExempt: boolean
 }
-export const OT_DEFAULTS: OtPolicy = { active: false, from: '', thresholdMinutes: 30, roundMinutes: 15, dailyCapMinutes: 180, multiplier: 1, minGrade: 'P4', countFrom: 'shiftEnd', lunchMinutes: 60, managerialExempt: false }
+export const OT_DEFAULTS: OtPolicy = { active: false, from: '', thresholdMinutes: 30, roundMinutes: 15, dailyCapMinutes: 180, multiplier: 1, minGrade: 'P4', countFrom: 'afterThreshold', lunchMinutes: 60, managerialExempt: false }
 const OT_COUNT_FROM = ['shiftEnd', 'afterThreshold']
 
 function otPolicy(p: Rec, invalid: string[]): OtPolicy {
@@ -308,7 +308,7 @@ export function shiftPolicy(policies: unknown): NormPolicy {
     holidays,
     holidayMap,
     ot: otPolicy(p, invalid),
-    workingDays: typeof p.workingDaysPerMonth === 'number' && isFinite(p.workingDaysPerMonth) && p.workingDaysPerMonth > 0 ? p.workingDaysPerMonth : 30,
+    workingDays: typeof p.workingDaysPerMonth === 'number' && isFinite(p.workingDaysPerMonth) && p.workingDaysPerMonth > 0 ? p.workingDaysPerMonth : 26,
     active: p.shiftTemplatesActive === true,
     from: isDay(from) ? from : '',
     templates,
