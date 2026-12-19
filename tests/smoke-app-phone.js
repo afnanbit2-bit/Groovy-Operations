@@ -243,7 +243,7 @@ function DRIVE(){
         var q7done=false,pk=[],who=window.__SESSION&&window.__SESSION.u,want=who==='uzaib'?6:who==='faizan'?1:11;
         if(who==='faizan'){
           var mb=[].slice.call(document.querySelectorAll('#mob-nav .mob-nav-btn')).map(function(b){return b.getAttribute('data-mob-id');});
-          if(mb.join()!=='qc-dept,gatepass')pk.push('Faizan\'s phone nav is '+mb.join()+', expected qc-dept,gatepass');   // QC Department phase 4: the department replaces Packing, B-Stock and QC Ops
+          if(mb.join()!=='qc-dept,gatepass,hrm')pk.push('Faizan\'s phone nav is '+mb.join()+', expected qc-dept,gatepass,hrm');   // HRM for every employee (#141) adds the hrm button after the QC Department phase 4 pair; the department replaces Packing, B-Stock and QC Ops
         }
         try{
           window.showPage('prod-ops');await wait(900);

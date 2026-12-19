@@ -177,7 +177,8 @@ module.exports=async function(){
     const ids=(sb.match(/showPage\('([a-z-]+)'\)/g)||[]).map(x=>x.slice(10,-2));
     s.ok('its sidebar leads with the Board',ids[0]==='tb-dash');
     s.ok('and carries Milanote',ids.indexOf('creative-hub')>-1||ids.indexOf('boards')>-1);
-    s.ok('and the HRM pages (Attendance, Employees, Payroll, Advances, Loans, Policy)',['attendance','hrm-employees','hrm-payroll','hrm-advances','hrm-loans','hrm-policy'].every(id=>ids.indexOf(id)>-1));
+    // 19 Dec 2026 (d025cae): the HRM sub-pages left the main app; every non-partner user gets ONE "HRM" item that opens the portal.
+    s.ok('and the single HRM item that opens the portal (not the old in-app HRM pages)',/id="nav-hrm-link"[^>]*onclick="window\.openHRMPortal\(\)"/.test(sb)&&['attendance','hrm-employees','hrm-payroll','hrm-advances','hrm-loans','hrm-policy'].every(id=>ids.indexOf(id)<0));
     s.ok('but never the bug tracker or Master Accounts',ids.indexOf('bug-tracker')<0&&!ids.some(id=>id.startsWith('ma-'))&&!/Master Accounts/.test(sb));
   }
 
@@ -719,7 +720,9 @@ module.exports=async function(){
     const a=loadApp({files:FILES,currentPage:'tb-dash'});
     a.run('session='+J(AMMAR));
     a.run('tbLists=[{id:"l1",title:"Winter Drop 2027",kind:"shared",adminUid:"u-ammar",memberUids:["u-ammar"],color:"moss"}]');
-    a.run('tbConfig={markers:[{label:"launch",date:"2026-10-30"}]}');
+    // the launch marker is 30 days after the board's own "today", so the countdown can never rot
+    const launchDay=new Date(Date.parse(a.run('_tbToday()')+'T00:00:00Z')+30*864e5).toISOString().slice(0,10);
+    a.run('tbConfig={markers:[{label:"launch",date:'+J(launchDay)+'}]}');
     a.run('tbLoaded=true');
 
     // THE STORED-XSS BOUNDARY. A title is typed by one person and drawn
@@ -837,7 +840,7 @@ module.exports=async function(){
     const item=w.filter(x=>x.data&&x.data.title)[0];
     s.eq('the item carries the parsed title',item.data.title,'denim samples');
     s.eq('the lane',item.data.lane,'denim');
-    s.eq('the date',item.data.date,'2026-10-05');
+    s.eq('the date',item.data.date,a.run('_tbToday()').slice(0,4)+'-10-05');   // "oct 5" is read in the board's current year
     s.eq('the priority',item.data.priority,1);
     s.ok('the creator is on it alongside the person named',
       item.data.assigneeUids.indexOf('u-ammar')>-1&&item.data.assigneeUids.indexOf('u-afnan')>-1);
