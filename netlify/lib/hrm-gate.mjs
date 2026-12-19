@@ -28,6 +28,9 @@ export const ROLES = ['owner', 'manager', 'worker', 'qa']
 // the same Firebase uid that firestore.rules isQa() pins (tests/hrm-gate.test.js checks both against the repo).
 export const QA_EMAIL = 'claude@groovy.op'
 export const QA_UID = '8TKOO3GKhBb0NSEEK15LFTIAshI2'
+// USER_DEFS roles that belong to people OUTSIDE Groovy (js/auth.js: 'denim_partner'). They get no HRM link (js/shared.js _HRM_EXCLUDED_ROLES)
+// and are never admitted here from the table. A custom `role` claim still overrides the table (unchanged).
+export const EXTERNAL_PARTNER_ROLES = ['denim_partner']
 export const ACCESS_MODES = ['owner', 'managers', 'all']
 export const ENTER_PATH = '/hrm/enter.html'
 export const SESSION_STATUS_PATH = '/hrm/_session'
@@ -72,8 +75,9 @@ export function roleAllowed(mode, role) {
  * Role from a VERIFIED ID token's claims (synchronous part; no network).
  *  1. custom claim `role` (auth plan A1): owner | manager | worker. Any other value = 'unapproved'.
  *  2. no claim yet: the generated USER_DEFS table (js/auth.js) by the login email. Only owner / manager / worker
- *     rows count, plus the single 'qa' row (claude@groovy.op) which also needs the pinned QA uid (see QA_UID);
- *     'store', 'viewer' and the other scoped roles are 'unapproved' here (safer reading, DECISIONS.md D6).
+ *     rows count: owner / manager keep their role, the single 'qa' row (claude@groovy.op) also needs the pinned QA uid
+ *     (see QA_UID), and EVERY other row (worker, store, viewer, packing, fulfillment, csr_lead, designer ...) is 'worker'
+ *     (own records only; DECISIONS.md D6 superseded 19 Dec 2026). An email not in the table is still 'unapproved'.
  *     Only for password sign-ins with an email claim.
  *  3. otherwise 'unapproved'. `reason` says why (a code for the function log: no tokens, no emails). A passkey /
  *     fingerprint sign-in is a Firebase CUSTOM-token sign-in: its ID token carries no email, so it lands here with
@@ -106,7 +110,12 @@ function roleFromTable(email, sub, userDefs) {
   const def = (userDefs || []).find((d) => String(d.email).toLowerCase() === e)
   if (!def) return { role: 'unapproved', source: 'userdefs', reason: 'email_not_in_table' }
   if (def.role === 'qa') return e === QA_EMAIL && sub === QA_UID ? { role: 'qa', source: 'userdefs', reason: null } : { role: 'unapproved', source: 'userdefs', reason: 'qa_unpinned' }
-  if (ROLES.includes(def.role)) return { role: def.role, source: 'userdefs', reason: null }
+  if (def.role === 'owner' || def.role === 'manager') return { role: def.role, source: 'userdefs', reason: null }
+  // 19 Dec 2026 (Ammar, supersedes D6): every other USER_DEFS login (worker, store, viewer, packing, fulfillment, csr_lead, designer, ...)
+  // is a portal WORKER: own records only. 'qa' is handled above; an email not in the table stays refused.
+  // EXCEPT the external partner logins (EXTERNAL_PARTNER_ROLES: Project Denim, outside Groovy, no employee record; Ammar, 19 Dec 2026): refused.
+  if (EXTERNAL_PARTNER_ROLES.includes(def.role)) return { role: 'unapproved', source: 'userdefs', reason: 'table_role_not_portal' }
+  if (typeof def.role === 'string' && def.role) return { role: 'worker', source: 'userdefs', reason: null }
   return { role: 'unapproved', source: 'userdefs', reason: 'table_role_not_portal' }
 }
 

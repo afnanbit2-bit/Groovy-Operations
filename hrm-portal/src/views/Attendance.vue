@@ -300,7 +300,8 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
             <div v-if="r.corrected || r.noOut || r.early" class="sb-chips">
               <span v-if="r.corrected" class="sb-chip b">corrected</span>
               <span v-if="r.noOut" class="sb-chip a">No punch-out</span>
-              <span v-if="r.early" class="sb-chip sb-orange">Left early {{ r.facts?.earlyMinutes }} min ({{ fmtTime12(r.last) }})</span>
+              <span v-if="r.early" class="sb-chip sb-orange">Left early {{ r.facts?.earlyMinutes }} min ({{ fmtTime12(r.facts?.last || r.last) }})</span>
+              <span v-if="r.early && r.facts?.needsReview" class="sb-chip a">needs review</span>
             </div>
           </div>
         </div></div></section>

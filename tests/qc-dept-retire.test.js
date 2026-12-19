@@ -35,9 +35,12 @@ function sheets(b){
   if(re){b.run(re[1]);out.push(b.el('mob-sheet-items').innerHTML||'');}
   return out.join('|');
 }
+// 19 Dec 2026: every account now has an HRM entry (sidebar item, phone button or More-sheet item). The golden predates it, so the comparison
+// strips exactly those three fragments; everything else stays byte-for-byte.
+const noHrm=x=>String(x).replace(/\s*<div class="nav-divider"><\/div>\s*<div class="nav-item" id="nav-hrm-link"[^>]*>HRM<\/div>/g,'').replace(/<button class="mob-nav-btn" id="mobnav-hrm"[\s\S]*?<\/button>/g,'').replace(/<button class="mob-sheet-item"[^>]*openHRMPortal[\s\S]*?<\/button>/g,'');
 function snap(u){
   const b=bootNav(u);
-  return{side:b.el('sidebar').innerHTML||'',mob:b.el('mob-nav').innerHTML||'',sheet:sheets(b),b};
+  return{side:noHrm(b.el('sidebar').innerHTML||''),mob:noHrm(b.el('mob-nav').innerHTML||''),sheet:noHrm(sheets(b)),b};
 }
 const digest=x=>md5(x.side+'\u0001'+x.mob+'\u0001'+x.sheet);
 const has=(x,page)=>new RegExp("showPage\\('"+page+"'\\)").test(x.side+x.mob+x.sheet);
@@ -95,8 +98,8 @@ module.exports=async function(){
     s.ok('the golden covers every account that is not in the department',users.filter(u=>ALLOWED.indexOf(u.u)<0&&u.role!=='denim_partner').every(u=>typeof gold[u.u]==='string'));
     s.ok('Arfat (manager, no department) keeps BOTH standalone entries and has no department',has(S.arfat,'qc-disposition')&&has(S.arfat,'bstock')&&!/qc-dept/.test(S.arfat.side));
     s.ok('Sami (csr_lead) keeps QC Disposition and B-Stock and has no department',has(S.sami,'qc-disposition')&&has(S.sami,'bstock')&&!/qc-dept/.test(S.sami.side+S.sami.mob));
-    s.ok('Faizan: the QC Department and Gate Pass only (a two-button bar)',/data-mob-id="qc-dept"/.test(S.faizan.mob)&&/data-mob-id="gatepass"/.test(S.faizan.mob)&&/cols-2/.test(S.faizan.b.el('mob-nav').className||'')&&(S.faizan.mob.match(/data-mob-id=/g)||[]).length===2);
-    s.ok('Haris: My Work, QC Dept, Me (one QC button, three columns)',/data-mob-id="my-work"/.test(S.haris.mob)&&/data-mob-id="qc-dept"/.test(S.haris.mob)&&/data-mob-id="me"/.test(S.haris.mob)&&!/data-mob-id="qc-disposition"/.test(S.haris.mob)&&(S.haris.mob.match(/data-mob-id=/g)||[]).length===3&&/cols-3/.test(S.haris.b.el('mob-nav').className||''));
+    s.ok('Faizan: the QC Department and Gate Pass only (a two-button bar)',/data-mob-id="qc-dept"/.test(S.faizan.mob)&&/data-mob-id="gatepass"/.test(S.faizan.mob)&&/cols-3/.test(S.faizan.b.el('mob-nav').className||'')&&/mobnav-hrm/.test(S.faizan.b.el('mob-nav').innerHTML||'')&&(S.faizan.mob.match(/data-mob-id=/g)||[]).length===2);
+    s.ok('Haris: My Work, QC Dept, Me (one QC button, three columns)',/data-mob-id="my-work"/.test(S.haris.mob)&&/data-mob-id="qc-dept"/.test(S.haris.mob)&&/data-mob-id="me"/.test(S.haris.mob)&&!/data-mob-id="qc-disposition"/.test(S.haris.mob)&&(S.haris.mob.match(/data-mob-id=/g)||[]).length===3&&/cols-4/.test(S.haris.b.el('mob-nav').className||'')&&/mobnav-hrm/.test(S.haris.b.el('mob-nav').innerHTML||''));
     s.ok('owner / manager keep Gate Pass, the department, and (More sheet) the department entry',/nav-gatepass|showPage\('gatepass'\)/.test(S.afnan.side+S.afnan.mob)&&/showPage\('qc-dept'\)/.test(S.afnan.sheet));
     const fq=harness.loadApp({files:NAVFILES,currentPage:'dashboard',globals:{localStorage:LS}});
     fq.run('phCanQc=function(){return true;}');fq.run('session='+J(Object.assign({uid:'u'},users.find(x=>x.u==='faizan'))));fq.run('buildNav()');
