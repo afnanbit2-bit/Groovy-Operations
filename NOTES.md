@@ -502,3 +502,10 @@
 - Legacy: typed box js/payslip-screen.js:833 (draft/preview, owners), blank = not entered (loanVariable flag kept), 0 = deliberate none, capped min(typed, loanBalance, pay-after-advance) payroll-core.js:790, mark paid allocates to loan records + employee balance js/hrm.js:3366-3385. Fixed installment = employee.loanMonthlyDeduction (set when loan issued) auto.
 - Files: logic/payroll.ts (loanIsVariable/loanTypedText/loanTypedInput), stores/payroll.ts + payrollWriter.ts (input pass-through for previewDraft/saveDraft/recalculate), components/PayslipDialog.vue (Deduct this month box, live in-memory preview, pay-form warning), components/DraftBar.vue (`input` prop). Test: tests/payroll.variableLoan.test.ts.
 - Not ported: policy "suggests X a month" hint (_pslipLegacyHint). No loan fields added.
+
+## Silent version swap (Dec 2026, replaces the update bars)
+- Removed: shared.js _showUpdateBanner/_swWatchForUpdate (+ index.html call). No bar anywhere; portal never had one on main.
+- Added: scripts/write-version.mjs (netlify build step 1) -> /version.json {build,min}; min-version.txt; netlify.toml no-store header; sw.js bypass; shared.js `_gvUpd*` (pure `_gvUpdDecide`); portal src/versionWatch.ts + logic/versionCheck.ts + vite define __APP_BUILD__.
+- Rules: poll 30 s visible/focus/visible/page switch; inequality (rollback swaps); swap at page switch or when idle (no edited field, no dialog, no save loader); min forces, retry 5 s.
+- Tests: tests/version-swap.test.js, hrm-portal/tests/versionCheck.test.ts. Docs: docs/claude/pwa-and-vendored.md. CACHE_VERSION v470.
+- Gotcha: running build in main app = first fetch of version.json (a deploy between html load and that fetch is missed until next change).
