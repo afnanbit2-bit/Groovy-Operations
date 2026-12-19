@@ -7,6 +7,7 @@
 // password directly. Admin SDK writes bypass Firestore/Auth rules by
 // design, which is exactly why this only runs server-side, gated here.
 const admin = require("firebase-admin");
+const actas = require("../lib/actas-core.js");
 
 const OWNER_EMAILS = ["afnan@groovy.op", "ammar@groovy.op"]; // mirrors firestore.rules isOwner()
 
@@ -75,6 +76,8 @@ exports.handler = async function (event) {
   } catch {
     return json(401, { error: "Could not verify caller identity — sign in again and retry." });
   }
+  // Never from an owner's act-as session (netlify/lib/actas-core.js).
+  { const blocked = actas.actAsRefusal(caller); if (blocked) return json(blocked.status, { error: blocked.error }); }
   const callerEmail = String(caller.email || "").toLowerCase();
   const target = String(targetEmail).toLowerCase();
   const callerIsOwner = OWNER_EMAILS.includes(callerEmail);

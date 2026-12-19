@@ -679,7 +679,7 @@ async function logActivity(action,detail=''){
   // Monitor tiers people by matching a.user against USER_DEFS, and a rename
   // would silently drop someone into "Everyone else". Rows written before
   // this have no `u` and Monitor still falls back to matching by name.
-  try{await addDoc(collection(db,'activity'),{user:session.name,u:session.u,role:session.title,action,detail,ts:Date.now(),date:new Date().toLocaleDateString('en-GB')});}catch(e){}
+  try{await addDoc(collection(db,'activity'),{user:session.name,u:session.u,role:session.title,action,detail,ts:Date.now(),date:new Date().toLocaleDateString('en-GB'),...(window.aaActor?window.aaActor():{})});}catch(e){}   // actedBy while an owner is acting as this person (js/actas.js)
 }
 
 // `opts.floor` (optional, Oct 2026): never hand out a number at or below it.

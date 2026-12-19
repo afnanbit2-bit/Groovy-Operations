@@ -419,7 +419,10 @@ function _authSiOwnerCheck(uid){
     _authSiClear();
   }catch(_){}
 }
-window.doLogout=function(){return _authLeave(async()=>{
+window.doLogout=function(){
+  // Acting as someone (js/actas.js): Sign out is Exit, which also writes the end of the log first.
+  if(window.aaIsActing&&window.aaIsActing()&&!(window.aaLeaving&&window.aaLeaving()))return window.aaExit();
+  return _authLeave(async()=>{
   // Master Accounts: an owner's sign-out takes the books off this device
   // first (js/master-accounts.js); while another tab holds them, nothing is
   // signed out and it says so.
@@ -436,6 +439,7 @@ window.doLogout=function(){return _authLeave(async()=>{
   _authSiStart();_authSiTell();await _authSiClear();   // Inventory Intel's saved copy (bounded, never blocks)
   await signOut(auth);session=null;sessionStorage.clear();
   try{sessionStorage.setItem('gv-no-auto-fp','1');}catch(_){}   // signing out on purpose: may be switching account
+  try{if(window.aaMarkEnded)window.aaMarkEnded();}catch(_){}      // an acting session ended: the sign-in says so
   location.reload();
 });};
 
@@ -459,6 +463,7 @@ async function startApp(){
   sessionStorage.setItem('u',session.u);
   try{window.__gvSignOutStarted=false;}catch(_){}   // a fresh sign-in: saving the copy is allowed again
   _authSiOwnerCheck(session.uid);   // a different account than last time on this device: its saved Inventory Intel copy goes
+  try{if(window.aaInit)window.aaInit();}catch(_){}   // owner act-as: the amber banner while the token says so (js/actas.js); never awaited
   // Whatever name and photo this person chose on their Profile.
   //
   // NEVER AWAIT THIS. It was awaited when Profiles shipped, so that
@@ -563,6 +568,7 @@ function renderUsers(){
 // the CURRENT password (Firebase's own rule for a sensitive change), then
 // sets the new one via the client SDK. No admin/server step needed.
 window.openChangePasswordModal=function(){
+  if(window.aaBlock&&window.aaBlock())return;   // acting as someone (js/actas.js): nothing that could lock them out
   document.getElementById('cp-modal-back')?.remove();
   const back=document.createElement('div');
   back.className='hrm-modal-back';back.id='cp-modal-back';
@@ -586,6 +592,7 @@ window.closeChangePasswordModal=function(){
   document.getElementById('cp-modal-back')?.remove();
 };
 window.submitChangePassword=async function(){
+  if(window.aaBlock&&window.aaBlock())return;
   const cur=document.getElementById('cp-current').value;
   const next=document.getElementById('cp-new').value;
   const confirm=document.getElementById('cp-confirm').value;
@@ -665,6 +672,7 @@ function _genPassword(){
   return Array.from(bytes,b=>chars[b%chars.length]).join('');
 }
 window.openOwnerResetModal=function(username){
+  if(window.aaBlock&&window.aaBlock())return;
   const target=USER_DEFS.find(x=>x.u===username);
   if(!target)return;
   document.getElementById('or-modal-back')?.remove();
@@ -696,6 +704,7 @@ window.closeOwnerResetModal=function(){
   document.getElementById('or-modal-back')?.remove();
 };
 window.submitOwnerReset=async function(username){
+  if(window.aaBlock&&window.aaBlock())return;
   const target=USER_DEFS.find(x=>x.u===username);
   const newPassword=document.getElementById('or-new').value;
   const errEl=document.getElementById('or-error');
@@ -1412,6 +1421,7 @@ async function _passkeyCall(body){
 }
 let _lockLastErr='';
 window.lockEnable=async function(opts){
+  if(window.aaBlock&&window.aaBlock())return false;   // adding a passkey while acting is refused (here and on the server)
   _lockLastErr='';
   if(!session){showToast('Sign in first.',true);return false;}
   if(!(await lockAvailable())){showToast('This phone or browser cannot do a fingerprint lock.',true);return false;}
@@ -1468,6 +1478,7 @@ window.lockEnable=async function(opts){
 };
 window.lockDisable=function(opts){
   if(!session)return;
+  if(window.aaBlock&&window.aaBlock())return;
   _passkeyErrSave(session.u,null);
   const all=_lockAll();delete all[session.uid];
   _authStore(_LOCK_KEY,JSON.stringify(all));
@@ -1481,6 +1492,22 @@ window.lockDisable=function(opts){
 };
 
 // ── The login screen: sign in with the fingerprint ──
+// The passkey ceremony, shared by the sign-in below and the owner's "Confirm it's you" sheet (js/actas.js):
+// a challenge from the server, the phone's fingerprint check, and the server's verdict {token,email}. It signs
+// nobody in; the caller does that with signInWithCustomToken. `onStage(label)` is told what the person is waiting for.
+async function _loginPasskeyAssert(rec,discoverable,onStage){
+  const say=typeof onStage==='function'?onStage:()=>{};
+  const opt=await _passkeyCall({action:'login-options'});
+  say(discoverable?'Waiting for your passkey…':'Waiting for your fingerprint…');
+  const pk={challenge:_b64uDec(opt.challenge),rpId:opt.rpId,userVerification:'required',timeout:120000};
+  if(rec)pk.allowCredentials=[{type:'public-key',id:_b64uDec(rec.id),transports:['internal','hybrid']}];
+  const a=await navigator.credentials.get({publicKey:pk});
+  if(!a||!a.response)throw new Error('no answer from the phone');
+  say('Signing you in…');
+  return _passkeyCall({action:'login',challengeId:opt.challengeId,assertion:{
+    id:_b64u(a.rawId),clientDataJSON:_b64u(a.response.clientDataJSON),
+    authenticatorData:_b64u(a.response.authenticatorData),signature:_b64u(a.response.signature)}});
+}
 window.loginWithFingerprint=async function(pick,opts){
   const auto=!!(opts&&opts.auto);
   const uEl=document.getElementById('l-user');
@@ -1500,16 +1527,7 @@ window.loginWithFingerprint=async function(pick,opts){
   if(btn){btn.disabled=true;btn.classList.add('busy');}
   loginInProgress=true;
   try{
-    const opt=await _passkeyCall({action:'login-options'});
-    _loginSetBusy(true,discoverable?'Waiting for your passkey…':'Waiting for your fingerprint…');
-    const pk={challenge:_b64uDec(opt.challenge),rpId:opt.rpId,userVerification:'required',timeout:120000};
-    if(rec)pk.allowCredentials=[{type:'public-key',id:_b64uDec(rec.id),transports:['internal','hybrid']}];
-    const a=await navigator.credentials.get({publicKey:pk});
-    if(!a||!a.response)throw new Error('no answer from the phone');
-    _loginSetBusy(true,'Signing you in…');
-    const res=await _passkeyCall({action:'login',challengeId:opt.challengeId,assertion:{
-      id:_b64u(a.rawId),clientDataJSON:_b64u(a.response.clientDataJSON),
-      authenticatorData:_b64u(a.response.authenticatorData),signature:_b64u(a.response.signature)}});
+    const res=await _loginPasskeyAssert(rec,discoverable,label=>_loginSetBusy(true,label));
     if(typeof setPersistence==='function'&&typeof browserLocalPersistence!=='undefined'){
       try{await setPersistence(auth,browserLocalPersistence);}catch(_){}
     }
@@ -1625,7 +1643,9 @@ function _loginAvatarEl(r){
 function _loginRenderAccounts(){
   const list=document.getElementById('login-acct-list');if(!list)return;
   list.textContent='';
-  _loginAccountRows().forEach(r=>{
+  let shown=_loginAccountRows();
+  if(typeof window.aaOnlyOwners==='function'){try{shown=window.aaOnlyOwners(shown);}catch(_){}}   // a device with an owner saved lists only the owner's own account(s) (js/actas.js)
+  shown.forEach(r=>{
     const row=document.createElement('button');row.type='button';row.className='login-acct';
     row.appendChild(_loginAvatarEl(r));
     const t=document.createElement('span');t.className='login-acct-t';
@@ -1640,6 +1660,7 @@ function _loginRenderAccounts(){
     row.onclick=()=>window.loginPickAccount(r.u);
     list.appendChild(row);
   });
+  if(typeof window.aaRenderEntry==='function'){try{window.aaRenderEntry(list);}catch(_){}}   // owners only: "Sign in as an employee"
   const all=document.getElementById('login-acct-all');
   if(all)all.hidden=!(typeof window.PasswordCredential==='function'&&navigator.credentials&&navigator.credentials.get);
 }
@@ -1675,8 +1696,14 @@ function _loginPaintKey(){
 }
 window.loginFillSaved=async function(){
   try{
+    const t0=Date.now();
     const c=await navigator.credentials.get({password:true,mediation:'required'});
-    if(!c||!c.password)return;          // closing the list is not an error
+    if(!c||!c.password){
+      // Closing the list is not an error. But an answer that comes back at once means the browser had nothing to show
+      // (a new phone, a new address, a deploy preview: no saved account here yet) and the key looked dead.
+      if(Date.now()-t0<900)showToast('No saved accounts on this device yet. Sign in once with Remember me ticked and it will be listed here.',true);
+      return;
+    }
     const uEl=document.getElementById('l-user'),pEl=document.getElementById('l-pass');
     if(uEl)uEl.value=c.id||'';if(pEl)pEl.value=c.password;
     window.doLogin();
