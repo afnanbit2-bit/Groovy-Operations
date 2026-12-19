@@ -60,7 +60,16 @@ function makeDevice(S,user,label,opts){
       const n0=st.toasts.length;
       let err=null;
       let hung=false;
-      try{await Promise.race([app.run(expr),new Promise(r=>setTimeout(()=>{hung=true;r();},60))]);}catch(e){err=e;}
+      /* "NO ANSWER" = a write was parked by the offline fake (st.parked rises: it returns a promise that never settles, like the real SDK's
+         queued write). That is detected from the fake's own signal, not from a wall-clock timeout: a 60 ms timer fired on a loaded machine while
+         a healthy save was still working through its event-loop ticks (60 concurrent saves in the stress scenario), losing acknowledged saves.
+         The long timer is only a safety net for a save that never settles for any other reason. */
+      const parked0=d.st.parked||0;let over=false,safety=null;
+      try{await Promise.race([app.run(expr),new Promise(r=>{
+        const poll=()=>{if(over)return;if((d.st.parked||0)>parked0){hung=true;r();}else setImmediate(poll);};poll();
+        safety=setTimeout(()=>{hung=true;r();},30000);
+      })]);}catch(e){err=e;}
+      over=true;clearTimeout(safety);
       const t=st.toasts.slice(n0).join(' | ');
       const already=!err&&!hung&&/^Already saved|Already saved:/.test(t);
       const ok=!err&&!hung&&(/✓/.test(t)||already);
