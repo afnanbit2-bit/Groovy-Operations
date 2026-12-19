@@ -61,7 +61,7 @@ async function checks(src){
   const o={};src=src||SRC;
   {const E=await env({src});
     const d=E.R('_pdPar.data');
-    o['the Payments tab is second, and the dead PD_STAGES strip is gone']=/\['parcels','Parcels'\],\['payments','Payments'\]/.test(src)&&!/PD_STAGES/.test(src);
+    o['the Payments tab is second, and the dead PD_STAGES strip is gone']=/payments:'Payments'/.test(src)&&/owner:\['overview','parcels','payments'/.test(read('js/pdv2-roles.js'))&&!/PD_STAGES/.test(src);
     o['board still loads with the new fields']=E.R('_pdPar.state')==='ok'&&!!d&&d.parcels.length===33;
     // facts
     const y=n=>PAR(E,n).pay;
@@ -141,7 +141,7 @@ async function checks(src){
     o['failed read: the Payments tab shows the alert and no tiles, no list, no zero']=/could not be read/.test(E.text())&&E.dom.byClass(E.dom.main,'pd-paytiles').length===0&&E.dom.byClass(E.dom.main,'pd-paylist').length===0&&!/Not remitted/.test(E.text());}
   // audience
   {const E=P._mkEnv({store:fixture(),src,session:{u:'arfat',name:'Arfat',role:'manager'}});E.a.ctx.pdRenderPage('project-denim');await E.wait();
-    o['audience: Arfat (manager) sees the restricted note and nothing is read']=/restricted to Afnan, Ammar and Mustafa/.test(E.text())&&!E.log.reads.postex_orders&&E.dom.byClass(E.dom.main,'pd-payments').length===0;}
+    o['audience: Arfat (manager) sees the restricted note and nothing is read']=/restricted to the people it was shared with/.test(E.text())&&!E.log.reads.postex_orders&&E.dom.byClass(E.dom.main,'pd-payments').length===0;}
   // parity with ma-core (the page never loads ma-core)
   {const E=P._mkEnv({store:fixture(),src});
     let seed=12345;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;};
@@ -198,7 +198,7 @@ module.exports=async function(){
     ['Stage 2 row loses the payment chip',"if(p.pay&&(p.bucket==='delivered'||p.bucket==='returned'))s.appendChild(_pdPayChip(p));","",'parcel board: a delivered row carries the payment chip; the detail has CPR, expected net and the settle line'],
     ['parcels with no courier record get a pay object',"pxRef:'',pay:null};","pxRef:'',pay:pdPayFromPx({})};",'facts: no courier record = no pay object'],
     ['a parcel with no amount is added as 0 in the stats',"else b.noNet++;","else{b.noNet+=0;}",'stats: a parcel with no amount is counted as such, never added as 0'],
-    ['the Payments tab removed from the tab list',"['payments','Payments'],","",'the Payments tab is second, and the dead PD_STAGES strip is gone']
+    ['the Payments tab removed from the tab list',"payments:'Payments',","",'the Payments tab is second, and the dead PD_STAGES strip is gone']
   ];
   for(const [label,from,to,expect] of REV){
     if(SRC.indexOf(from)<0){s.ok('revert target exists: '+label,false);continue;}

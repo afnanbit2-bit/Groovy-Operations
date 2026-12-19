@@ -73,6 +73,7 @@ function mkEnv(o){
   const a=harness.loadApp({files:[],session:o.session===undefined?USERS.afnan:o.session,currentPage:'project-denim',globals:Object.assign({},api,o.globals||{})});
   const dom=domkit.install(a.ctx);const _clk=dom.click.bind(dom);dom.click=n=>n?_clk(n):null;
   a.ctx.console={warn(){},log(){},error(){}};
+  ['pdv2-roles','pdv2-partner'].forEach(f=>require('vm').runInContext(read('js/'+f+'.js'),a.ctx,{filename:f+'.js'})); // the audience (who may see / do what) and the partner loaders
   require('vm').runInContext(read('js/pdv2-ui.js'),a.ctx,{filename:'pdv2-ui.js'});
   ['pdv2-restock','pdv2-ledger','pdv2-costs','pdv2-chat'].forEach(f=>require('vm').runInContext(read('js/'+f+'.js'),a.ctx,{filename:f+'.js'})); // the page's own nav and statement call into these
   require('vm').runInContext(src,a.ctx,{filename:'project-denim.js'});
@@ -208,8 +209,8 @@ module.exports=async function(){
   const E=mkEnv({});
   const fn=/function isProjectDenim\(\)[^\n]*/.exec(RULES);
   const emails=fn?[...fn[0].matchAll(/'([a-z]+)@groovy\.op'/g)].map(m=>m[1]):['(missing)'];
-  s.ok('JS audience = isProjectDenim() emails',J(emails.slice().sort())===J(E.R('_PD_USERS').slice().sort()));
-  s.ok('audience is exactly afnan, ammar, mustafa (by username; no role)',J(E.R('_PD_USERS'))===J(['afnan','ammar','mustafa']));
+  s.ok('JS audience (owner + manager rows of PDV2RL_TABLE) = isProjectDenim() emails',J(emails.slice().sort())===J(E.R('PDV2RL_TABLE.filter(r=>r.role==="owner"||r.role==="manager").map(r=>r.u)').slice().sort()));
+  s.ok('internal audience is exactly afnan, ammar, mustafa (by username; no role); the external logins are separate (tests/project-denim-roles.test.js)',J(E.R('PDV2RL_TABLE.filter(r=>r.role==="owner"||r.role==="manager").map(r=>r.u)').slice().sort())===J(['afnan','ammar','mustafa']));
   s.ok('the rules block exists',blk.length>200);
   const create=/allow create:[\s\S]*?;\n/.exec(blk)||[''];const upd=/allow update:[\s\S]*?;\n/.exec(blk)||[''];
   const hasOnly=/keys\(\)\.hasOnly\(\[([^\]]*)\]\)/.exec(create[0]);
@@ -238,8 +239,7 @@ module.exports=async function(){
 
   s.section('guard reverts (each must fail a named check)');
   const REV=[
-    ['audience widened to arfat',"const _PD_USERS=['afnan','ammar','mustafa'];","const _PD_USERS=['afnan','ammar','mustafa','arfat'];",'audience: arfat is refused'],
-    ['pdCanSee not failing closed',"return _PD_USERS.indexOf(u===undefined?_pdSessionU():(typeof u==='string'?u:''))>-1;","return true;",'audience: raees is refused'],
+    ['pdCanSee not failing closed',"return pdv2rlCan('see',u);","return true;",'audience: raees is refused'],
     ['dash no longer a separator',"\\s+-\\s+","\\s+Q\\s+",'matcher: odd spacing, case and a dash instead of the pipe'],
     ['caps not excluded',"/\\bcaps?\\b/i.test(String(p&&p.productType||''))||","false||",'matcher: caps are refused'],
     ['no snapshot shown as zero stock',"if(!data||typeof data!=='object'||!data.items||typeof data.items!=='object')return null;","if(!data||typeof data!=='object'||!data.items||typeof data.items!=='object')return{byInv:{},byVar:{}};",'no snapshot at all: says so and shows unavailable'],

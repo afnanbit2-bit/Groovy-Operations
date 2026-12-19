@@ -48,7 +48,7 @@ async function checks(){
   s.ok('oldest first; the hide event marks its target hidden and is not a message; stray rows are dropped',f.length===2&&f[0].text==='a'&&f[1].hidden===true&&f[1].hiddenBy==='Afnan'&&f[0].hidden===false);
   s.ok('unread counts only newer than lastSeen, never my own, never hidden',call('pdv2chUnread',f,0,'afnan')===1&&call('pdv2chUnread',f,1000,'afnan')===0&&call('pdv2chUnread',[{at:5,by:'ammar',hidden:false},{at:6,by:'afnan',hidden:false},{at:7,by:'ammar',hidden:true}],0,'afnan')===1);
   s.ok('time is Asia/Karachi: 09:05 UTC reads 14:05',/14:05/.test(call('pdv2chTime',Date.UTC(2026,11,18,9,5)))&&call('pdv2chTime','x')==='');
-  s.ok('role stub: afnan and ammar owner, mustafa accounts, anyone else none',call('pdv2chRole','afnan')==='owner'&&call('pdv2chRole','ammar')==='owner'&&call('pdv2chRole','mustafa')==='accounts'&&call('pdv2chRole','arfat')===''&&call('pdv2chRole','')==='');
+  s.ok('role mapping via the roles module: afnan and ammar owner, mustafa accounts, anyone else none',call('pdv2chRole','afnan')==='owner'&&call('pdv2chRole','ammar')==='owner'&&call('pdv2chRole','mustafa')==='accounts'&&call('pdv2chRole','arfat')===''&&call('pdv2chRole','')==='');
 
   s.section('source rules (js/pdv2-chat.js)');
   const code=quiet(SRC);
@@ -75,7 +75,7 @@ async function checks(){
   s.ok('message field list in the rules equals PDV2CH_FIELDS (and hasAll the same)',fields&&J(fields)===J(Array.from(jsF))&&/hasAll\(\['kind','text','by','byName','role','at','ref'\]\)/.test(fn));
   s.ok('parent field list equals PDV2CH_PARENT_FIELDS',pf&&J(pf)===J(Array.from(jsP)));
   s.ok('no message can be updated or deleted, in threads or in the chat; no parent delete',/match \/messages\/\{mid\}[\s\S]*allow update, delete: if false/.test(th)&&/allow update, delete: if false/.test(ch)&&/allow delete: if false/.test(th));
-  s.ok('author is forced to the signed-in user, the role derived from the email, and createdAt checked against the server clock',/phBy\(d\.by\)/.test(fn)&&/d\.role == \(isDenimOwner\(\) \? 'owner' : \(isDenimPartner\(\) \? 'partner' : 'accounts'\)\)/.test(fn)&&/pdrAtOk\(d\.at\)/.test(fn));
+  s.ok('author is forced to the signed-in user, the role derived from the email, and createdAt checked against the server clock',/denimBy\(d\.by\)/.test(fn)&&/d\.role == \(isDenimOwner\(\) \? 'owner' : \(isDenimPartner\(\) \? 'partner' : 'accounts'\)\)/.test(fn)&&/pdrAtOk\(d\.at\)/.test(fn));
   s.ok('size limits: text 1..2000 and not blank for msg, <=200 for hide; name <=60',/d\.text\.size\(\) >= 1 && d\.text\.size\(\) <= 2000/.test(fn)&&/d\.text\.size\(\) <= 200/.test(fn)&&/d\.byName\.size\(\) <= 60/.test(fn));
   s.ok('hide is owners only, needs a real message id and that message must exist',/isDenimOwner\(\) && d\.text\.size\(\) <= 200 && d\.ref\.matches/.test(fn)&&/exists\(\/databases\/\$\(database\)\/documents\/project_denim_threads\/\$\(tk\)\/messages\//.test(th)&&/exists\(\/databases\/\$\(database\)\/documents\/project_denim_chat\//.test(ch));
   s.ok('read and create for the Denim roles only (isDenimReader; the restock role is not in it), QA may read',(th.match(/allow read: if isQaRead\(\) \|\| isDenimReader\(\)/g)||[]).length===2&&/allow read: if isQaRead\(\) \|\| isDenimReader\(\)/.test(ch)&&/allow create: if isDenimReader\(\)/.test(ch)&&!/signedIn\(\)/.test(th+ch));

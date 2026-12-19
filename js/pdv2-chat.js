@@ -6,7 +6,7 @@
    Badge counts: ONE read of project_denim_threads per page visit (one document per thread that has comments, NOT one read per row); refreshed locally after a post. A thread's messages are read only when it is opened.
    Chat: a realtime listener ONLY while the chat sheet is open (unsubscribed on close), the newest 50 with "Load earlier"; the unread dot is a throttled one-off read of the newest 10 messages against a per-user
    lastSeen kept in localStorage (no writes). Rendering is textContent only.
-   Roles: pdv2chRole() answers owner / accounts / '' from the signed-in username until Phase 6's role module exists. The rules force the stored role to match the signed-in email. */
+   Roles: pdv2chRole() maps the role module's (js/pdv2-roles.js) answer to the stored chat role: owner / partner (Babar) / accounts / ''. The rules force the stored role to match the signed-in email. */
 const PDV2CH_THREADS='project_denim_threads',PDV2CH_CHAT='project_denim_chat';
 const PDV2CH_TYPES=['parcel','stmt','pay','prop'];
 const PDV2CH_FIELDS=['kind','text','by','byName','role','at','ref'];
@@ -18,10 +18,8 @@ const PDV2CH_ROLE_WORDS={owner:'Owner',accounts:'Accounts',partner:'Babar'};
 
 /* ── pure helpers ─────────────────────────────────────────────────────────── */
 function pdv2chRole(u){
-  const n=u===undefined?_pdSessionU():String(u||'');
-  if(n==='afnan'||n==='ammar')return 'owner';
-  if(n==='mustafa')return 'accounts';
-  return '';
+  const r=pdv2rlRole(u);
+  return r==='owner'?'owner':r==='babar'?'partner':r==='manager'||r==='accounts'?'accounts':'';
 }
 function pdv2chCanUse(){return pdv2chRole()!=='';}
 function pdv2chIsOwner(){return pdv2chRole()==='owner';}

@@ -134,7 +134,6 @@ function pdv2mnFilterWords(f){
   if(f.flagged)w.push('Gaps and checks only');
   return w;
 }
-function _pdv2mnRangeLine(range){return range.label+(range.kind==='month'||range.kind==='day'?'':'')+(range.kind==='custom'||range.kind==='week'?'':'');}
 // The Payments report: one row per CPR number dated in the range. {audience, kind, title, lines, figures, cols, rows, total, empty, notes, name}; null for an unknown audience.
 function pdv2mnPayReport(parcels,today,range,audience,f){
   const cols=PDV2MN_PAY_COLS[audience];if(!cols)return null;
@@ -254,7 +253,7 @@ function pdv2mnMonthBar(months,cur,onPick){
 
 /* ── render: the article table of the Statement ───────────────────────────────────────────────────────────────────── */
 function pdv2mnArticleTable(perArticle,totals){
-  const cols=PDV2MN_ST_COLS.owner,w=_pdv2El('div','pdv2-mn-tw');w.setAttribute('tabindex','0');w.setAttribute('role','region');w.setAttribute('aria-label','Per article');
+  const cols=PDV2MN_ST_COLS[pdv2rlAudience()],w=_pdv2El('div','pdv2-mn-tw');w.setAttribute('tabindex','0');w.setAttribute('role','region');w.setAttribute('aria-label','Per article');
   const t=_pdv2El('table','pdv2-mn-tbl'),hr=_pdv2El('tr');
   cols.forEach(c=>hr.appendChild(_pdv2El('th',c.t==='s'?'':'r',c.h)));t.appendChild(hr);
   const add=(a,cls)=>{const tr=_pdv2El('tr',cls||'');cols.forEach(c=>{const v=c.get(a),td=_pdv2El(c.t==='s'?'th':'td',(c.t==='s'?'':'r')+(c.t==='rs'&&v<0?' neg':''),pdv2mnFmt(v,c.t));if(c.t==='s')td.setAttribute('scope','row');tr.appendChild(td);});t.appendChild(tr);};
@@ -310,7 +309,7 @@ function pdv2mnPrintOpen(what){
       s.value=_pdv2mnP.month;s.addEventListener('change',()=>{_pdv2mnP.month=s.value;paint(false);});l.appendChild(s);ctl.appendChild(l);
     }else{const row=_pdv2El('div','pdv2-pc-drow');row.appendChild(field('From','pdv2-mn-from','date','from'));row.appendChild(field('To','pdv2-mn-to','date','to'));ctl.appendChild(row);}
     body.appendChild(ctl);
-    const r=pdv2mnPrintRangeNow(),m=pdv2mnPrintModel('owner');
+    const r=pdv2mnPrintRangeNow(),m=pdv2mnPrintModel(pdv2rlAudience());
     if(r.error||!m){const e=_pdv2El('div','pdv2-pc-err',r.error||'Nothing to print.');e.setAttribute('role','alert');body.appendChild(e);}
     else body.appendChild(pdv2mnPreview(m));
     const go=_pdv2El('button','pd-btn pd-btn-primary pdv2-mn-go');go.id='pdv2-mn-go';go.setAttribute('type','button');
@@ -340,7 +339,7 @@ function pdv2mnPreview(m){
   return w;
 }
 function pdv2mnPrintRun(){
-  const m=pdv2mnPrintModel('owner');if(!m)return false;
+  const m=pdv2mnPrintModel(pdv2rlAudience());if(!m)return false;
   if(typeof window==='undefined'||typeof window.printDocument!=='function'){pdv2Toast('The print engine is not loaded yet, retry in a moment.',3600);return false;}
   const who=typeof session!=='undefined'&&session&&session.name?session.name:'';
   window.printDocument({type:'denim-report',data:pdv2mnPrintData(m,pdPktDay(),who),filename:m.name});

@@ -460,3 +460,27 @@
 - Shared list stored in settings/hrm_departments { names, updatedBy, updatedAt }: live rules settings write = isOwner, no shape check, so NO rules change.
 - Files: hrm-portal/src/logic/departments.ts, src/stores/departments.ts, registry 'Department List', gate `settings`, PostJob.vue, phase5.css; merged into recruitment/reports/announcements stores and Employees.vue.
 - Gotcha: portal build output /hrm/ is gitignored; no sw.js bump needed.
+
+## Project Denim v2 Phase 6 (branch denim-v2-phase6)
+- Goal: partner roles (babar/accounts/restock), partner-safe rules, server projection, customer-name capture.
+- Decisions: one role table (js/pdv2-roles.js) mirrored in rules; signedIn() excludes externals; projection docs hold no Groovy share; function dry unless DENIM_LEDGER_WRITE=1.
+- Files: js/pdv2-roles.js, js/pdv2-partner.js, netlify/lib/denim-ledger-core.js, netlify/functions/denim-ledger-*.js, firestore.rules, database.rules.json, auth.js, shared.js, project-denim.js + pdv2-* modules, tests/denim-ledger-core, project-denim-roles, rules-emulator-denim.
+- Gotchas: rules + RTDB rules need Console republish BEFORE logins; names only for orders after flag on; share derivable by subtraction.
+- Next: human checklist in docs/claude/project-denim.md (Phase 6).
+
+## Project Denim v2 Phase 9 (cleanup + verification, branch denim-v2-phase9)
+- Goal: remove leftovers, verify all roles/tabs/viewports, whole suite, docs.
+- Decisions: only tests/CSS/display fixes; no data or rules change. Duplicate range/format helpers left as is (not trivially safe).
+- Removed: _pdv2mnRangeLine (dead), .pdv2-later CSS, stale chat/role stub comments. Role stubs were already gone (only comment text remained).
+- Fixed (Denim-caused suite regressions, tests/CSS only): theboard + qa-access (signedIn()/bug FAB regex now include externals), marketing (decision-rule regex anchored to paid_pr_requests; Denim cost-proposal rule matched first), gatepass-nav + qc-dept-retire (three external logins are deliberate exceptions), signup-core (RESERVED_USERNAMES + babar, denim_accounts, denim_restock in netlify/lib/signup-core.js), ph-mod-classic (rules md5 allow-list + Denim 5-10), css literal #fff in .pdv2-ch-cb em -> var(--pdv2-on-acc) (shopify-takeover / needs-attention / explorer-compare-flow), css tag clash (main.css and pdv2-chat.js both pdv2p7).
+- Display fix: Babar/accounts no longer see Receive / Void / Remove / scan box (returnsWrite / registryWrite gates in project-denim.js); the rules always refused them.
+- Not Denim-caused: invariants 'theme stamped before stylesheet' (index.html comment mentioning css/main.css added by 5bc7174, HRM polish), theboard HRM pages (d025cae, HRM link).
+- Docs: docs/claude/project-denim.md has a BUILT REALITY section at the top of the v2 notes.
+- smoke-layout aborts on 'QC fragment does not contain View only' at the pre-Denim base too (ef18fad): QC M2 35ae423 gave Haris receive rights, fixture stale; not Denim.
+
+## Denim real logins (branch denim-v2-logins, 18 Dec 2026)
+- Goal: replace placeholders with the owner's real Babar Enterprise emails; none of the four sees Groovy's 60% share.
+- Decisions: baberb26@gmail.com (u babar) + takhlique@baberenterprises.biz (u takhlique) = role babar; accounts@baberenterprises.biz (u denim_accounts) = accounts; ahmed@baberenterprises.biz (u denim_restock) = restock (ASSUMED from the 3-login brief). accounts lost `groovyShare` => audience babar everywhere.
+- Gotcha: rules `phBy` binds by = <u>@groovy.op, impossible for externals; added `denimBy()` (externals bound to exact email, staff still phBy) in the Denim blocks.
+- Files: js/pdv2-roles.js, js/auth.js (USER_DEFS + doLogin accepts full email), firestore.rules, database.rules.json, netlify/lib/{signup-core.js,hrm-userdefs.mjs}, hrm-portal/src/auth/userDefs.ts (generated), tests (roles, chat, costs, ledger, intake, ph-mod-classic md5, emulator denim + rtdb), docs.
+- Owner: republish firestore.rules + database.rules.json; create the 4 Auth users in Console (lower-case emails). Pre-existing failures: invariants theme stamp, theboard HRM pages/countdown, qc-dept-retire arfat/raees nav (fails at origin/main too).

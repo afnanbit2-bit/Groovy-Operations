@@ -16,8 +16,8 @@ const PDV2CS_DECISION_KEYS=['status','decidedBy','decidedAt','decisionComment'];
 const PDV2CS_EVENT_FIELDS=['type','at','by','byName','pid','text'];
 const PDV2CS_EVENT_TYPES=['proposed','approved','rejected','withdrawn','comment'];
 const PDV2CS_STATUS_TEXT={pending:'Pending approval',approved:'Approved',rejected:'Rejected',withdrawn:'Withdrawn'};
-function pdv2csCanPropose(u){return pdv2lgIsOwner(u);}
-function pdv2csCanDecide(u){return pdv2lgIsPartner(u);}
+function pdv2csCanPropose(u){return pdv2rlCan('costPropose',u);}
+function pdv2csCanDecide(u){return pdv2rlCan('costDecide',u);}
 function pdv2csMonthStart(day){return/^\d{4}-\d{2}-\d{2}$/.test(String(day||''))?day.slice(0,7)+'-01':'';}
 function pdv2csAmountOk(key,n){
   const b=PD_STMT_BOUNDS[key];return!!b&&typeof n==='number'&&isFinite(n)&&n>=b[0]&&n<=b[1]&&Math.round(n*100)===n*100;
@@ -84,7 +84,7 @@ function pdv2csStmtSetAt(baseSet){
 function pdv2csSig(){return _pdv2csApproved().map(p=>p._id+':'+p.decidedAt).sort().join(',');}
 function pdv2csErrText(e){return e&&e.code==='permission-denied'?PDV2LG_RULES_MSG:pdErrText(PDV2CS_COLLECTION,e);}
 async function pdv2csLoad(){
-  if(!pdCanSee())return;
+  if(!pdv2rlTabOk('costs'))return;
   _pdv2cs.props.state='loading';
   try{
     const snap=await _pdRace(_pdRetry(()=>getDocs(collection(db,PDV2CS_COLLECTION))),PD_READ_MS*2);
@@ -94,7 +94,7 @@ async function pdv2csLoad(){
   }catch(e){_pdv2cs.props={state:'error',rows:[],err:pdv2csErrText(e),denied:!!(e&&e.code==='permission-denied')};}
   _pdPaint();
 }
-function _pdv2csMaybeLoad(){if(pdCanSee()&&(_pdv2cs.props.state==='idle'||_pdv2cs.props.state==='error'))pdv2csLoad();}
+function _pdv2csMaybeLoad(){if(pdv2rlTabOk('costs')&&(_pdv2cs.props.state==='idle'||_pdv2cs.props.state==='error'))pdv2csLoad();}
 function _pdv2csBase(){return pdStmtSettings(_pdStRaw()).v;}
 function pdv2csNow(key,day){return pdv2csSetAt(day||pdPktDay(),_pdv2csBase(),_pdv2csApproved())[key];}
 function _pdv2csEv(type,pid,user,name,now,text){return{type,at:now,by:user,byName:String(name||user).slice(0,60),pid,text:String(text||'').slice(0,500)};}
@@ -212,7 +212,7 @@ function pdv2csWithdrawSheet(id){
   });
   pdv2SheetOpen('Withdraw proposal',form);
 }
-// Babar's sheet: built now, reachable only when pdv2lgIsPartner() is true (Phase 6).
+// Babar's sheet: reachable only for the role that may decide (pdv2rlCan 'costDecide' = the Babar master login).
 function pdv2csDecideSheet(id){
   const p=_pdv2cs.props.rows.filter(r=>r._id===id)[0];if(!p||!pdv2csCanDecide())return;
   const form=_pdv2El('form','pdv2-form');form.setAttribute('novalidate','');

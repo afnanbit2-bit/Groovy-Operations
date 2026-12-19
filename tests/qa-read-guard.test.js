@@ -64,9 +64,9 @@ module.exports=async function(){
     s.ok('it is QA and only for get / list',!!h&&/isQa\(\)/.test(h[1])&&/request\.method in \['get', 'list'\]/.test(h[1]));
     const q=/function isQa\(\)\s*\{([^}]*)\}/.exec(src);
     s.ok('isQa() is bound to the account\'s email',!!q&&/claude@groovy\.op/.test(q[1]));
-    s.ok('signedIn() still EXCLUDES QA (no second gate, writes stay fenced)',/function signedIn\(\)\s*\{\s*return request\.auth != null && !isQa\(\);\s*\}/.test(src));
+    s.ok('signedIn() still EXCLUDES QA (no second gate, writes stay fenced), and now also the Denim external logins',/function signedIn\(\)\s*\{\s*return request\.auth != null && !isQa\(\) && !isDenimExternal\(\);\s*\}/.test(src));
     const uses=[...src.matchAll(/request\.auth != null/g)].length;
-    s.eq('request.auth != null appears only in signedIn(), authed() and isQa()',uses,3);
+    s.eq('request.auth != null appears only in signedIn(), authed(), isQa() and isDenimExternal()',uses,4);
   }
 
   s.section('every read rule admits QA');

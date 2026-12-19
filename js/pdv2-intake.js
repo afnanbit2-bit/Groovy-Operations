@@ -273,7 +273,7 @@ function pdv2inReportSheets(v,fileName){
 }
 /* ── state, load, write ────────────────────────────────────────────────────── */
 let _pdv2in={load:{state:'idle',rows:[],bad:0,err:'',denied:false},busy:false,msg:null,wiz:null,gen:0};
-function pdv2inCanImport(){return typeof pdv2lgIsOwner==='function'&&pdv2lgIsOwner();} // TODO Phase 6: switch to pdv2rl* once js/pdv2-roles.js lands
+function pdv2inCanImport(){return pdv2rlCan('intakeImport');}
 function pdv2inErrText(e){return e&&e.code==='permission-denied'?PDV2IN_RULES_MSG:pdErrText(PDV2IN_COLLECTION,e);}
 function _pdv2inSyncLedger(){
   if(_pdv2in.load.state==='ok')_pdv2lg.intake={state:'ok',units:pdv2inUnitsSupplied(_pdv2in.load.rows),err:''};

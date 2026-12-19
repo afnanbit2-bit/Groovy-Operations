@@ -65,11 +65,11 @@ function pdv2rsProjection(stock,rate,days){
   for(let d=0;d<=days;d++)out.push(Math.max(0,s-r*d));
   return out;
 }
-// o = {products:[{productId,title,cells:[{label,variantId,sku,stock:number|null}]}], parcels, today, target}.
+// o = {products:[{productId,title,cells:[{label,variantId,sku,stock:number|null}]}], parcels | events, today, target}. `events` (the server-computed sold events of the partner stock summary, same shape as pdv2rsSoldEvents) wins over `parcels`.
 // Returns {rows,history,summary,unmatched}. Never throws on odd data. A sold item that matches no variant is counted in `unmatched` and never added to a row.
 function pdv2rsBuild(o){
   const today=o&&o.today,target=_pdv2rsNum(o&&o.target)>0?_pdv2rsNum(o.target):PDV2RS_TARGET_DEFAULT;
-  const events=pdv2rsSoldEvents(o&&o.parcels),hist=pdv2rsHistoryDays(events,today);
+  const events=Array.isArray(o&&o.events)?o.events:pdv2rsSoldEvents(o&&o.parcels),hist=pdv2rsHistoryDays(events,today);
   const bySku={},bySize={},rows=[];
   ((o&&o.products)||[]).forEach(p=>{
     (p.cells||[]).forEach(c=>{
@@ -121,8 +121,6 @@ function pdv2rsTargetSet(n){
   try{localStorage.setItem(PDV2RS_TARGET_KEY,String(n));}catch(e){}
   _pdv2rs.sig='';_pdPaint();
 }
-// Who may open this tab. Owners and the existing Denim audience now; Phase 6 narrows it to the restock login and Babar's master login here, in one place.
-function pdv2rsCanSee(){return typeof pdCanSee==='function'&&pdCanSee();}
 /* ── render half ─────────────────────────────────────────────────────────────────────────────────────────────────── */
 let _pdv2rs={sig:'',node:null,model:null,all:false,timer:0};
 const _pdv2rsWord={ok:'OK',low:'Low',out:'Out',unknown:'No stock data'};
@@ -275,7 +273,7 @@ function _pdv2rsModel(){
   (_pd.cat.products||[]).forEach(p=>{byId[p.productId]=p;});
   const stock=_pd.snap.state==='ok'&&_pd.snap.stock?_pd.snap.stock:null;
   const products=active.map(r=>byId[String(r.productId)]).filter(Boolean).map(p=>({productId:p.productId,title:p.title,cells:pdCells(p,stock)}));
-  return{stockOk:!!stock,m:pdv2rsBuild({products,parcels:_pdPar.data.parcels,today:pdPktDay(),target:pdv2rsTargetGet()})};
+  return{stockOk:!!stock,m:pdv2rsBuild({products,parcels:_pdPar.data.parcels,events:_pdPar.data.events,today:pdPktDay(),target:pdv2rsTargetGet()})};
 }
 function pdv2rsSection(){
   const sec=_pdEl('section','pd-panel pd-restock');

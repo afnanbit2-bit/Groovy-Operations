@@ -142,7 +142,7 @@ async function checks(){
     s.ok('void: ONE updateDoc touching only the void keys; units back to 115; the batch stays listed',vr.ok&&w.updates.length===1&&J(Object.keys(w.updates[0][1]))===J(E1.R('PDV2IN_VOID_KEYS'))&&E1.R('pdv2inUnitsSupplied(_pdv2in.load.rows)')===115&&E1.R('_pdv2in.load.rows.length')===2);
     s.ok('a void batch cannot be voided again; no deleteDoc exists in the module',!(await E1.R('pdv2inVoid('+J(id)+',"again")')).ok&&!/deleteDoc/.test(SRC));}
   {const E2=mk({session:MU});await E2.page();await E2.wait();
-    s.ok('Mustafa (reader): even if the view is forced there is no chooser, only the owner-only note; he cannot import',/Only Afnan or Ammar can import/.test(E2.text())&&E2.dom.all(E2.dom.main,n=>n.tagName==='INPUT').length===0&&E2.R('pdv2inCanImport()')===false&&(await E2.R('pdv2inConfirm("x",{},{})')).code==='forbidden');}
+    s.ok('Mustafa (reader): even if the view is forced he is not on the Supplied tab, there is no chooser; he cannot import',E2.R('pdv2rlTabOk("supplied")')===false&&E2.dom.all(E2.dom.main,n=>n.tagName==='INPUT').length===0&&E2.R('pdv2inCanImport()')===false&&(await E2.R('pdv2inConfirm("x",{},{})')).code==='forbidden');}
   {const {w,g}=mkW({setDoc:async()=>{const e=new Error('denied');e.code='permission-denied';throw e;}});const E3=mk({globals:g});await E3.page();await E3.wait();
     E3.a.ctx.__f=fileOf('s.xlsx',book([['S',GOOD]]));await E3.R('pdv2inPick(__f)');E3.R('pdv2inCheck()');
     const r=await E3.R('pdv2inDoConfirm()');
@@ -163,7 +163,7 @@ async function checks(){
   const listIn=(blk,key)=>{const m=new RegExp(key+'\\.hasOnly\\((\\[[^\\]]*\\])\\)').exec(blk);return m?m[1].replace(/'/g,'"'):'';};
   s.ok('create keys == PDV2IN_FIELDS',JSON.parse(listIn(pb,'keys\\(\\)')).slice().sort().join()===JSON.parse(F).slice().sort().join());
   s.ok('no delete; update only moves the void keys from posted',/allow delete: if false/.test(pb)&&/resource\.data\.status == 'posted'/.test(pb)&&listIn(pb,'affectedKeys\\(\\)')===J(E.R('PDV2IN_VOID_KEYS'))&&!/affectedKeys\(\)\.hasOnly\([^)]*(qty|rows)/.test(pb));
-  s.ok('create is owner-only, qty an int >= 1, rows a list of 1..1500 with rowCount equal, posted only, by bound to the caller',/allow create: if isDenimOwner\(\)/.test(pb)&&/qty is int && request\.resource\.data\.qty >= 1/.test(pb)&&/rows\.size\(\) <= 1500/.test(pb)&&/rowCount == request\.resource\.data\.rows\.size\(\)/.test(pb)&&/status == 'posted'/.test(pb)&&/phBy\(request\.resource\.data\.by\)/.test(pb)&&E.R('PDV2IN_MAX_ROWS')===1500);
+  s.ok('create is owner-only, qty an int >= 1, rows a list of 1..1500 with rowCount equal, posted only, by bound to the caller',/allow create: if isDenimOwner\(\)/.test(pb)&&/qty is int && request\.resource\.data\.qty >= 1/.test(pb)&&/rows\.size\(\) <= 1500/.test(pb)&&/rowCount == request\.resource\.data\.rows\.size\(\)/.test(pb)&&/status == 'posted'/.test(pb)&&/denimBy\(request\.resource\.data\.by\)/.test(pb)&&E.R('PDV2IN_MAX_ROWS')===1500);
   s.ok('read: the QA account and the Denim readers, nobody else',/allow read: if isQaRead\(\) \|\| isDenimReader\(\)/.test(pb));
 
   s.section('source rules (js/pdv2-intake.js)');

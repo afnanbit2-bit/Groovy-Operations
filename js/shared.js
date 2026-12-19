@@ -881,7 +881,7 @@ const _CREATIVE_HUB_USERS=['afnan','ammar','sami','mustafa','abbas','daniyal','c
    refuse it every write, and its showPage scope is the Board and Mood Boards). ONE predicate, read by every sidebar and every phone surface
    below, so desktop and phone cannot drift apart again. NAVIGATION ONLY: no permission is widened (firestore.rules decides who may create or
    manage a pass; the page's own gates, _gpCanForceDelete and friends, are unchanged). tests/gatepass-nav.test.js drives every USER_DEFS account. */
-const _GATEPASS_NAV_EXCLUDED_ROLES=[];   // 17 Dec 2026: the QA harness sees every page now, so nobody is excluded
+const _GATEPASS_NAV_EXCLUDED_ROLES=['denim_partner'];   // 17 Dec 2026: the QA harness sees every page now; the Project Denim external logins (outside Groovy, Dec 2026) see no Gate Pass
 function _canSeeGatePass(){
   return !!(typeof session!=='undefined'&&session&&_GATEPASS_NAV_EXCLUDED_ROLES.indexOf(session.role)<0);
 }
@@ -941,6 +941,13 @@ function buildNav(){
       +item('fabric-inventory','Fabric Inventory')+item('shopify-intel','Inventory Intel')
       +(_canSeeGatePass()?item('gatepass','Gate Pass'):'')
       +(_canSeeCreativeHub()?item('creative-hub','Milanote'):'');
+    _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
+    return;
+  }
+  // Project Denim external login (Babar / accounts / restock): ONE sidebar item and a one-button phone bar; the tabs inside the page are PDV2RL_TABS (js/pdv2-roles.js).
+  if(session.role==='denim_partner'){
+    const sb=document.getElementById('sidebar');
+    if(sb)sb.innerHTML='<div class="nav-item on" id="nav-project-denim" onclick="window.showPage(\'project-denim\')">Project Denim</div>';
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
   }
@@ -1193,6 +1200,13 @@ function _renderMobNav(ctx){
                  +_mobNavBtn('bstock','tray','B-Stock',"window.showPage('bstock')")
                  +_mobNavBtn('fabric-inventory','box','Fabric',"window.showPage('fabric-inventory')")
                  +_mobNavBtn('more','more','More','window.openCsrMoreSheet()');
+    _updateMobNavActive(currentPage);
+    return;
+  }
+  if(session&&session.role==='denim_partner'){
+    mob.className='cols-3';
+    mob.style.gridTemplateColumns='';
+    mob.innerHTML=_mobNavBtn('project-denim','list','Project Denim',"window.showPage('project-denim')");
     _updateMobNavActive(currentPage);
     return;
   }
@@ -1518,6 +1532,8 @@ window.showPage=async function(id){
   // for someone ON the hub list (_canSeeCreativeHub), never for the role.
   if(session&&session.role==='creator_content_ops_lead'&&!String(id).startsWith('mkt-')&&!String(id).startsWith('tb-')&&id!=='shopify-intel'&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0
      &&!(_CREATIVE_HUB_PAGES.indexOf(id)>-1&&_canSeeCreativeHub()))id='mkt-creators';
+  // Project Denim external login: the Denim page and the profile page, nothing else (same rewrite-the-id shape as the scopes above).
+  if(session&&session.role==='denim_partner'&&id!=='project-denim'&&id!=='profile')id='project-denim';
   // Designer (Saim): the board and the chrome pages, nothing else. Same
   // rewrite-the-id shape as the scopes above.
   if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0)id='tb-dash';

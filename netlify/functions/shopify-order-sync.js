@@ -1,5 +1,6 @@
 const admin = require("firebase-admin");
 const status = require("../lib/shopify-order-status.js");
+const denim = require("../lib/denim-ledger-core.js");
 
 const SHOPIFY_API_VERSION = "2026-04";
 const PAGE_SIZE = 50;
@@ -150,6 +151,12 @@ exports.handler = async function () {
             }
           );
 
+          // Project Denim customer NAME (plan-v2 decision 1): ONLY with DENIM_LEDGER_WRITE=1, ONLY for an order with a Denim SKU, name only, into the server-only
+          // project_denim_names (no client rule). Additive: a new document keyed by the order id. See netlify/lib/denim-ledger-core.js.
+          if (process.env.DENIM_LEDGER_WRITE === "1") {
+            const nd = denim.nameDocFor(order, (li) => { const pr = productMap.get(String(li.variant_id)); return (pr && pr.sku) || li.sku || ""; }, Date.now());
+            if (nd) writer.set(db.collection("project_denim_names").doc(String(order.id)), nd);
+          }
           const byLine = status.refundsByLine(order);
           for (const li of order.line_items || []) {
             const product = productMap.get(String(li.variant_id));

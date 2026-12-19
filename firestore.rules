@@ -39,7 +39,15 @@ service cloud.firestore {
         && (request.auth.token.get('email', '') == 'claude@groovy.op'
             || request.auth.uid == '8TKOO3GKhBb0NSEEK15LFTIAshI2');
     }
-    function signedIn() { return request.auth != null && !isQa(); }
+    // PROJECT DENIM EXTERNAL LOGINS (Phase 6, Dec 2026): Babar's master login, the accounts login and the restock login are PEOPLE OUTSIDE GROOVY. Like QA they are
+    // excluded from signedIn(), so every collection the app opens to "any signed-in user" (shopify_orders, postex_orders, payslips, ...) stays shut to them; they are
+    // granted back ONLY the project_denim_* documents below. get('email','') so a token with no email claim is simply not one of them (and not signedIn-excluded either:
+    // such a token cannot be a Denim login). The list is the single table PDV2RL_TABLE in js/pdv2-roles.js (tests/project-denim-roles.test.js holds the two equal).
+    function isDenimExternal() {
+      return request.auth != null
+        && request.auth.token.get('email', '') in ['baberb26@gmail.com','takhlique@baberenterprises.biz','accounts@baberenterprises.biz','ahmed@baberenterprises.biz'];
+    }
+    function signedIn() { return request.auth != null && !isQa() && !isDenimExternal(); }
     function authed() { return request.auth != null; }
     // QA READS EVERYTHING (29 Sept 2026, Afnan's decision). Every read rule
     // below is 'isQaRead() || <its own condition>', so the harness can read
@@ -1769,7 +1777,7 @@ service cloud.firestore {
     // every avatar and name from it) and keeps its OWN row -- the admin
     // half below is owners/Mustafa only, and signedIn() excludes QA.
     match /user_profiles/{uid} {
-      allow read:   if isQaRead() || (authed());
+      allow read:   if isQaRead() || (authed() && !isDenimExternal());
       allow create: if authed() && uid == request.auth.uid
                     && request.resource.data.uid == request.auth.uid;
       allow update: if authed()
@@ -1943,7 +1951,7 @@ service cloud.firestore {
     // named in isProjectDenim() add products and switch them off (active:false). No delete. A later update can never
     // rewrite addedAt / addedBy / productId / supplier (affectedKeys list). Mirror: PD_PRODUCT_FIELDS in js/project-denim.js.
     match /project_denim_products/{pid} {
-      allow read: if isQaRead() || signedIn();
+      allow read: if isQaRead() || signedIn() || isDenimStockReader();
       allow create: if isProjectDenim()
         && pid.matches('^[0-9]{1,20}$')
         && request.resource.data.keys().hasOnly(['productId','title','handle','supplier','active','addedAt','addedBy','updatedAt','updatedBy','note'])
@@ -1999,7 +2007,7 @@ service cloud.firestore {
         && d.rev is int;
     }
     match /project_denim_returns/{trackingNumber} {
-      allow read: if isQaRead() || signedIn();
+      allow read: if isQaRead() || signedIn() || isDenimPartner();
       allow create: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber))
         && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
         && pdrBaseOk(request.resource.data, trackingNumber)
@@ -2023,7 +2031,7 @@ service cloud.firestore {
       allow delete: if false;
       // The append-only audit trail, written in the same transaction as the receipt it describes.
       match /events/{ev} {
-        allow read: if isQaRead() || signedIn();
+        allow read: if isQaRead() || signedIn() || isDenimPartner();
         allow create: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber))
           && ev.matches('^[0-9]{13}-[a-z0-9]{4}$')
           && request.resource.data.keys().hasOnly(['type','at','by','byName','cn','data'])
@@ -2114,7 +2122,7 @@ service cloud.firestore {
     // defaults when this document is missing. Mirror: PD_STMT_FIELDS / PD_STMT_BOUNDS in js/project-denim.js (tests/project-denim-statement.test.js holds them equal).
     function pdsNum(v, lo, hi) { return v is number && v >= lo && v <= hi; }
     match /project_denim_settings/{sid} {
-      allow read: if isQaRead() || signedIn();
+      allow read: if isQaRead() || signedIn() || isDenimReader();
       allow create, update: if isProjectDenim()
         && sid == 'main'
         && request.resource.data.keys().hasOnly(['manufacturing','trims','rto','marketing','polybag','taxCod','taxOnline','babarPct','updatedAt','updatedBy'])
@@ -2134,18 +2142,29 @@ service cloud.firestore {
     // END project_denim_settings
 
     // ── Project Denim v2 phase 5 (Dec 2026): payments ledger, cost proposals, units-supplied read ──
-    // Roles (plan-v2 section 2): isDenimOwner = afnan + ammar (add / void payments, propose cost changes); mustafa reads only. isDenimPartner() is the Babar master login:
-    // TODO Phase 6 returns his exact email; until it does it is false for everyone, so nobody can decide a proposal yet. Reads: isQaRead() || isDenimReader() (owners, mustafa, partner; the QA read-only account by the repo-wide rule tests/qa-read-guard).
-    // Everything below is append-only: no delete anywhere; amounts and proposal terms are never updated, only the named void / decision fields move, once, from their first state.
-    // Mirror: js/pdv2-ledger.js PDV2LG_FIELDS / js/pdv2-costs.js PDV2CS_FIELDS (tests/project-denim-ledger.test.js and project-denim-costs.test.js hold them equal to these lists).
+    // Roles (plan-v2 section 2), real since Phase 6. isDenimOwner = afnan + ammar (add / void payments, propose cost changes); mustafa reads only. isDenimPartner() is the Babar master login (decides
+    // cost proposals, comments; reads everything partner-safe). isDenimAccounts() is the accounts login (reads the money tabs, ADDS payments, never voids or decides). isDenimRestock() reads the
+    // registry and the stock summary only. isDenimReader() = who reads the money documents (internal three + Babar + accounts); isDenimStockReader() adds the restock login.
+    // Reads: isQaRead() || the helper (the QA read-only account by the repo-wide rule tests/qa-read-guard). External logins are NOT signedIn(), so a rule that still says signedIn() refuses them.
+    // Mirror: PDV2RL_TABLE in js/pdv2-roles.js; tests/project-denim-roles.test.js holds the email lists equal.
     function isDenimOwner() { return isProjectDenim() && userEmail() in ['afnan@groovy.op','ammar@groovy.op']; }
-    function isDenimPartner() { return false; }
-    function isDenimReader() { return isProjectDenim() || isDenimPartner(); }
+    function isDenimPartner() { return isDenimExternal() && userEmail() in ['baberb26@gmail.com','takhlique@baberenterprises.biz']; }
+    function isDenimAccounts() { return isDenimExternal() && userEmail() == 'accounts@baberenterprises.biz'; }
+    function isDenimRestock() { return isDenimExternal() && userEmail() == 'ahmed@baberenterprises.biz'; }
+    function isDenimReader() { return isProjectDenim() || isDenimPartner() || isDenimAccounts(); }
+    function isDenimStockReader() { return isDenimReader() || isDenimRestock(); }
+    // `by` fields of the Denim documents: staff are <username>@groovy.op (phBy); the externals sign in with Babar Enterprise's own addresses, so their username (the PDV2RL_TABLE key) is bound to the exact email here.
+    // An external can only ever write as its own username; a groovy.op account can never write as an external one.
+    function denimBy(u) {
+      return u is string && (isDenimExternal()
+        ? ((u == 'babar' && userEmail() == 'baberb26@gmail.com') || (u == 'takhlique' && userEmail() == 'takhlique@baberenterprises.biz') || (u == 'denim_accounts' && userEmail() == 'accounts@baberenterprises.biz'))
+        : phBy(u));
+    }
     function pdpAmtOk(k, v) { return v is number && v >= 0 && v <= (k in ['taxCod','taxOnline','babarPct'] ? 100 : (k == 'manufacturing' ? 100000 : 10000)); }
     // project_denim_payments/{ts-rand}: one row per payment made to Babar. A row is created 'posted'; the only change ever allowed is posted -> void (owner, with a reason). Amount is whole rupees.
     match /project_denim_payments/{pid} {
       allow read: if isQaRead() || isDenimReader();
-      allow create: if isDenimOwner()
+      allow create: if (isDenimOwner() || isDenimAccounts())
         && pid.matches('^[0-9]{13}-[a-z0-9]{4}$')
         && request.resource.data.keys().hasOnly(['amount','paidOn','method','reference','note','by','byName','at','status'])
         && request.resource.data.keys().hasAll(['amount','paidOn','method','reference','note','by','byName','at','status'])
@@ -2154,7 +2173,7 @@ service cloud.firestore {
         && request.resource.data.method in ['bank','cash','other']
         && request.resource.data.reference is string && request.resource.data.reference.size() <= 60
         && request.resource.data.note is string && request.resource.data.note.size() <= 200
-        && phBy(request.resource.data.by)
+        && denimBy(request.resource.data.by)
         && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
         && pdrAtOk(request.resource.data.at)
         && request.resource.data.status == 'posted';
@@ -2163,7 +2182,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
         && request.resource.data.keys().hasAll(['status','voidedAt','voidedBy','voidedByName','voidReason'])
         && request.resource.data.status == 'void'
-        && phBy(request.resource.data.voidedBy)
+        && denimBy(request.resource.data.voidedBy)
         && request.resource.data.voidedByName is string && request.resource.data.voidedByName.size() <= 60
         && pdrAtOk(request.resource.data.voidedAt)
         && phReasonOk(request.resource.data.voidReason) && request.resource.data.voidReason.size() >= 3;
@@ -2185,19 +2204,19 @@ service cloud.firestore {
         && pdpAmtOk(request.resource.data.key, request.resource.data.fromAmount)
         && phIsDayStr(request.resource.data.effectiveFrom)
         && phReasonOk(request.resource.data.reason) && request.resource.data.reason.size() >= 3
-        && phBy(request.resource.data.proposedBy)
+        && denimBy(request.resource.data.proposedBy)
         && request.resource.data.proposedByName is string && request.resource.data.proposedByName.size() <= 60
         && pdrAtOk(request.resource.data.at)
         && request.resource.data.status == 'pending';
       allow update: if resource.data.status == 'pending'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedBy','decidedAt','decisionComment'])
         && request.resource.data.keys().hasAll(['status','decidedBy','decidedAt','decisionComment'])
-        && phBy(request.resource.data.decidedBy)
+        && denimBy(request.resource.data.decidedBy)
         && pdrAtOk(request.resource.data.decidedAt)
         && request.resource.data.decisionComment is string && request.resource.data.decisionComment.size() <= 500
         && ( ( isDenimPartner() && request.resource.data.status in ['approved','rejected']
                && (request.resource.data.status == 'approved' || request.resource.data.decisionComment.size() >= 3) )
-          || ( isDenimOwner() && phBy(resource.data.proposedBy) && request.resource.data.status == 'withdrawn' ) );
+          || ( isDenimOwner() && denimBy(resource.data.proposedBy) && request.resource.data.status == 'withdrawn' ) );
       allow delete: if false;
       // The append-only audit trail (proposed, approved, rejected, withdrawn, comment), written in the same batch as the change it describes.
       match /events/{ev} {
@@ -2209,7 +2228,7 @@ service cloud.firestore {
           && request.resource.data.type in ['proposed','approved','rejected','withdrawn','comment']
           && (request.resource.data.type in ['proposed','withdrawn'] ? isDenimOwner() : (request.resource.data.type in ['approved','rejected'] ? isDenimPartner() : true))
           && pdrAtOk(request.resource.data.at)
-          && phBy(request.resource.data.by)
+          && denimBy(request.resource.data.by)
           && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
           && request.resource.data.pid == pid
           && request.resource.data.text is string && request.resource.data.text.size() <= 500
@@ -2234,7 +2253,7 @@ service cloud.firestore {
         && request.resource.data.fileName is string && request.resource.data.fileName.size() <= 120
         && request.resource.data.hash is string && request.resource.data.hash.size() >= 3 && request.resource.data.hash.size() <= 40
         && request.resource.data.dupOf is string && request.resource.data.dupOf.size() <= 40
-        && phBy(request.resource.data.by)
+        && denimBy(request.resource.data.by)
         && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
         && pdrAtOk(request.resource.data.at)
         && request.resource.data.status == 'posted';
@@ -2243,7 +2262,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidedByName','voidReason'])
         && request.resource.data.keys().hasAll(['status','voidedAt','voidedBy','voidedByName','voidReason'])
         && request.resource.data.status == 'void'
-        && phBy(request.resource.data.voidedBy)
+        && denimBy(request.resource.data.voidedBy)
         && request.resource.data.voidedByName is string && request.resource.data.voidedByName.size() <= 60
         && pdrAtOk(request.resource.data.voidedAt)
         && phReasonOk(request.resource.data.voidReason) && request.resource.data.voidReason.size() >= 3;
@@ -2259,7 +2278,7 @@ service cloud.firestore {
       return d.keys().hasOnly(['kind','text','by','byName','role','at','ref'])
         && d.keys().hasAll(['kind','text','by','byName','role','at','ref'])
         && d.kind in ['msg','hide']
-        && phBy(d.by)
+        && denimBy(d.by)
         && d.byName is string && d.byName.size() <= 60
         && d.role == (isDenimOwner() ? 'owner' : (isDenimPartner() ? 'partner' : 'accounts'))
         && pdrAtOk(d.at)
@@ -2275,7 +2294,7 @@ service cloud.firestore {
         && d.type == tk.split('_')[0]
         && d.count is int && d.count >= 1 && d.count <= 100000
         && pdrAtOk(d.lastAt)
-        && phBy(d.lastBy)
+        && denimBy(d.lastBy)
         && d.lastByName is string && d.lastByName.size() <= 60;
     }
     // project_denim_threads/{type_id}: a small parent (message count for the badge, last poster) written in the same transaction as each message. The messages are the record.
@@ -2314,6 +2333,23 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     // END project_denim_chat
+    // ── Project Denim v2 phase 6 (Dec 2026): the PARTNER-SAFE projection, written ONLY by the Netlify function netlify/functions/denim-ledger-sync-background.js (admin SDK, which bypasses rules) ──
+    // project_denim_ledger/{orderId-or-CN}: one parcel mirror per Babar order: the same fields the app's parcel loader builds (units, lines, COD, courier money, CPR numbers and dates, status) plus customerName.
+    // It NEVER carries Groovy's revenue share or any cost, and no phone / address. Read by the internal three, Babar and accounts (NOT restock: it names customers). No client write, ever.
+    match /project_denim_ledger/{lid} {
+      allow read: if isQaRead() || isDenimReader();
+      allow write: if false;
+    }
+    // END project_denim_ledger
+    // project_denim_stock/main: one summary document: the registry products' variants and stock now, the sold-unit events (no customer, no money) and the run's counts. Read by everyone who may open a Denim tab,
+    // restock login included. No client write, ever.
+    match /project_denim_stock/{sid} {
+      allow read: if isQaRead() || isDenimStockReader();
+      allow write: if false;
+    }
+    // END project_denim_stock
+    // project_denim_names/{orderId} (customer NAME captured by shopify-order-sync for an order with a Denim SKU; name only, tombstoned when redacted) has NO match block ON PURPOSE: a collection with no
+    // match block is denied to every client, QA included (the QA harness has no business with customer names). Only the admin SDK (netlify functions) touches it; the ledger function copies the name across.
 
     // ── Shopify Inventory Intelligence ──
     // Sales + catalog data from Shopify. Server-side functions (service

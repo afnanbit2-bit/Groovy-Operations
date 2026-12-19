@@ -4,7 +4,7 @@
    (PDV2PC_EXPORT, keyed by AUDIENCE: only `owner` exists; a later partner-facing export adds its own key and reuses the mapping) and the status timeline. RENDER half: the range
    button and sheet, the export preview sheet and the parcel detail sheet, built on pdv2SheetOpen / pdv2Toast (js/pdv2-ui.js) and the page helpers of js/project-denim.js, which is loaded
    after this file and only called at click time.
-   The export NEVER carries Groovy's revenue share: no column of PDV2PC_EXPORT may name it (a test holds that). The timeline lists only what the parcel record carries (dates PostEx
+   The export NEVER carries Groovy's revenue share: no column of PDV2PC_EXPORT may name it (a test holds that). `babar` (Babar and accounts) is the reduced sheet: CN, units, customer name, total. The timeline lists only what the parcel record carries (dates PostEx
    gave, the CPR dates, the warehouse receipt); a step without a date says so and nothing is invented. */
 
 /* ── pure: date range ─────────────────────────────────────────────────────────────────────────────────────────────── */
@@ -95,8 +95,20 @@ const PDV2PC_EXPORT={
     {h:'Payment',get:(p,c)=>c.pay(p)},
     {h:'CPR no.',get:p=>p.pay?[p.pay.c1,p.pay.c2].filter(Boolean).join(' + '):''},
     {h:'CPR date',get:p=>p.pay?[p.pay.d1,p.pay.d2].filter(Boolean).join(' + '):''}
+  ],
+  // The partner / accounts sheet (plan-v2 section 2): CN, units in the CN, customer name, total. Nothing else, and never Groovy's share.
+  babar:[
+    {h:'CN',get:p=>p.cn||''},
+    {h:'Order #',get:p=>'#'+p.orderNumber},
+    {h:'Order date',get:p=>p.day||''},
+    {h:'Status',get:(p,c)=>c.bucket(p)},
+    {h:'Units in CN',get:p=>p.babarQty},
+    {h:'Customer name',get:p=>p.customerName||'not captured'},
+    {h:'Total (Rs)',get:p=>pdv2pcTotal(p)}
   ]
 };
+// The parcel's total as the partner sees it: the courier COD when PostEx has one, else the Shopify order total. Whole parcel (a mixed parcel's total covers its other lines too). '' when neither exists.
+function pdv2pcTotal(p){const v=p.cod!=null?p.cod:(Number(p.total)>0?Number(p.total):null);return v===null?'':v;}
 // {audience, head:[..], rows:[[..]]} with one row per parcel in `list`, in the order given; null for an audience that has no column set.
 function pdv2pcExport(list,audience,ctx){
   const cols=PDV2PC_EXPORT[audience];if(!cols)return null;
@@ -205,7 +217,7 @@ function pdv2pcExportButton(){
 // Builds the export for exactly the rows the list shows (every filter, the whole list, not just the first page) and opens the preview.
 function pdv2pcExportOpen(){
   const v=_pdPcView();if(!v)return false;
-  const x=pdv2pcExport(v.list,'owner',pdv2pcExportCtx());
+  const x=pdv2pcExport(v.list,pdv2rlAudience(),pdv2pcExportCtx());
   const words=pdv2pcFilterWords({range:v.range,status:_pdPf.status?_pdBucketOf(_pdPf.status).label:'',q:String(_pdPf.q||'').trim(),mixed:_pdPf.mixed});
   _pdv2pcX={x,words,name:'Denim-parcels-'+pdPktDay()+'.xlsx'};
   const n=x.rows.length,box=_pdv2El('div','pdv2-pc-xs');
@@ -297,4 +309,33 @@ function pdv2pcDetailOpen(p){
   // everything else the old inline detail carried
   const more=_pdv2El('details','pdv2-pc-more');more.appendChild(_pdv2El('summary','','All details'));more.appendChild(_pdDetailNode(p));box.appendChild(more);
   pdv2SheetOpen('#'+p.orderNumber+(p.day?' · '+pdv2pcDayText(p.day):''),box);
+}
+
+/* ── render: the reduced parcel view of the partner and accounts logins (CN, units in the CN, customer name, total; plan-v2 section 2) ─────────────────────────────────────────────────────── */
+function pdv2pcReducedRow(p){
+  const li=_pdv2El('li','pd-prow pd-st-'+p.bucket);
+  const b=_pdv2El('button','pd-prow-btn');b.setAttribute('type','button');b.setAttribute('aria-haspopup','dialog');
+  const a=_pdv2El('div','pd-pr-a');a.appendChild(_pdv2El('span','pd-pr-cn',p.cn?'CN '+p.cn:'no CN yet'));a.appendChild(_pdv2El('span','pd-pr-sub',p.babarQty+' unit'+(p.babarQty===1?'':'s')+' in this CN'));b.appendChild(a);
+  const c=_pdv2El('div','pd-pr-b');c.appendChild(_pdv2El('span','pd-pr-no',p.customerName||'name not captured'));c.appendChild(_pdv2El('span','pd-pr-sub',pdv2pcDayText(p.day)));b.appendChild(c);
+  const s=_pdv2El('div','pd-pr-c');s.appendChild(_pdChip(p));b.appendChild(s);
+  const t=pdv2pcTotal(p),m=_pdv2El('div','pd-pr-d');m.appendChild(_pdv2El('span','pd-pr-cod',t===''?'Total -':'Total '+pdMoney(t)));b.appendChild(m);
+  b.addEventListener('click',()=>pdv2pcReducedDetail(p));
+  li.appendChild(b);
+  if(typeof pdv2chCanUse==='function'&&pdv2chCanUse())li.appendChild(pdv2chBtn('parcel',p.cn||p.orderNumber,'parcel '+(p.cn?'CN '+p.cn:'#'+p.orderNumber)));   // Babar and accounts may comment too (same thread as the owners')
+  return li;
+}
+function pdv2pcReducedDetail(p){
+  const box=_pdv2El('div','pdv2-pc-ds');
+  const chips=_pdv2El('div','pdv2-pc-chips');chips.appendChild(_pdChip(p));box.appendChild(chips);
+  const card=_pdv2El('div','pdv2-pc-card');
+  _pdv2pcKv(card,'CN',p.cn||'no CN yet');_pdv2pcKv(card,'Order',pdv2pcDayText(p.day)?'#'+p.orderNumber+' · '+pdv2pcDayText(p.day):'#'+p.orderNumber);
+  _pdv2pcKv(card,'Units in this CN',p.babarQty);_pdv2pcKv(card,'Customer name',p.customerName||'not captured');
+  const t=pdv2pcTotal(p);_pdv2pcKv(card,'Total',t===''?'not on record':pdMoney(t));
+  box.appendChild(card);
+  box.appendChild(_pdv2pcH('Units'));
+  const L=_pdv2El('div','pdv2-pc-card');
+  p.items.forEach(i=>{const r=_pdv2El('div','pdv2-pc-line');r.appendChild(_pdv2El('span','pdv2-pc-line-t',i.title));r.appendChild(_pdv2El('span','pdv2-pc-line-m',(i.size?'size '+i.size:'size ?')+' × '+i.qty));L.appendChild(r);});
+  if(p.mixed)L.appendChild(_pdv2El('div','pdv2-pc-mixed','Mixed parcel: the order has other lines, so the total covers the whole parcel.'));
+  box.appendChild(L);
+  pdv2SheetOpen('CN '+(p.cn||'-'),box);
 }
