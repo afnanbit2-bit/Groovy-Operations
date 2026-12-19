@@ -8,7 +8,7 @@ import NeedsRules from '@/components/NeedsRules.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import { useAnnouncementsStore } from '@/stores/announcements'
 import { useFeature, useToast } from '@/composables'
-import { BODY_MAX, TITLE_MAX, WHO_POSTS, audienceKind, audienceOptions, audienceSize, isExpired, whenText as occ, type Announcement } from '@/logic/announcements'
+import { BODY_MAX, TITLE_MAX, audienceKind, audienceOptions, audienceSize, isExpired, whenText as occ, type Announcement } from '@/logic/announcements'
 import { addDays } from '@/logic/leave'
 import { whenText, stamp } from '@/logic/dates'
 
@@ -62,7 +62,6 @@ async function gotIt(id: string | undefined) {
     <NeedsRules v-else-if="a.status === 'denied'" title="Announcements are not switched on on the server yet" text="The server refused the read: the announcements rules are not published (or this login is not allowed). Nothing was loaded or saved." flag="VITE_ANNOUNCEMENTS" />
     <div v-else-if="a.status === 'error'" class="bn red" role="alert"><span>Could not load announcements. Check your connection and try again.</span></div>
     <template v-else>
-      <div class="bn blue" role="status"><span>{{ WHO_POSTS }}</span></div>
       <div class="ag-top">
         <button v-if="a.canPost" class="btn pri" type="button" data-testid="ann-new" @click="openNew">New announcement</button>
         <span v-else class="ag-meta">{{ a.poster ? 'Notices from the office. You can read them and see who has read; only the owners and Mustafa post.' : 'Notices from the office. Important ones also show at the top of Home until you tap Got it.' }}</span>
