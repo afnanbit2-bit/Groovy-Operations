@@ -37,7 +37,9 @@ describe('identity: role qa is an owner-shaped viewer that is flagged read-only'
     expect(resolveIdentity('afnan@groovy.op', null).isQa).toBe(false)
   })
   it('every screen is in the QA navigation, payroll, employees, recruitment and reports included', () => {
-    for (const it of NAV_ITEMS) expect(itemAllowed(it, 'owner', it.managerMinGrade ? 99 : null), it.id).toBe(true)
+    for (const it of NAV_ITEMS.filter((i) => !i.flag)) expect(itemAllowed(it, 'owner', it.managerMinGrade ? 99 : null), it.id).toBe(true)
+    // piece-rates carries the pieceRates switch (default OFF): in the nav list but hidden until VITE_PIECE_RATES is on
+    expect(itemAllowed(NAV_ITEMS.find((i) => i.id === 'piece-rates')!, 'owner')).toBe(false)
     for (const id of ['payroll', 'employees', 'openings', 'candidates', 'reports', 'loans', 'piece-rates', 'policy']) expect(NAV_ITEMS.some((i) => i.id === id), id).toBe(true)
   })
 })

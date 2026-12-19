@@ -10,7 +10,6 @@ import { gradeNumber } from './grade'
 import { fmtDate } from './format'
 import type { FmtKey } from './charts'
 import { isActiveEmployee } from './active'
-import { countingFrom } from './policyStart'
 import { addDays } from './holidays'
 type Rec = Record<string, any>
 
@@ -164,15 +163,9 @@ function leaveBits(t: A.Tallied | undefined) {
   return { cas, sick, ann, unp, lv, paidHalfAbs, unpaidAbs, days: todayHit }
 }
 
-/** The start-date note every attendance figure carries: counted only from the policy's attendanceCountsFrom (blank = nothing is counted yet). */
-export function countsFromNote(policies: unknown): string {
-  const from = countingFrom(policies)
-  return from ? 'Attendance is counted from ' + fmtDate(from) + ' (the policy start date). Days before it are not late, not absent and not in any rate.' : 'The policy has no start date for counting attendance yet, so nothing is counted as late or absent.'
-}
 export const REPORTS: ReportDef[] = [
   {
     id: 'att', cat: 'att', title: 'Attendance summary', desc: 'Present, absent, leave and late days for each person and department.', icon: 'uchk', kind: 'period',
-    note: (env) => countsFromNote(env.policies),
     row: (p, t) => {
       if (!p.tracked || !t) return null
       const l = leaveBits(t)
@@ -196,7 +189,7 @@ export const REPORTS: ReportDef[] = [
   },
   {
     id: 'late', cat: 'time', title: 'Late and early leave', desc: 'Who arrives late or leaves early, and the time it adds up to.', icon: 'clock', kind: 'period',
-    note: (env) => countsFromNote(env.policies) + (S.activeOn(S.shiftPolicy(env.policies), env.today) ? '' : ' Department shift templates are off in the policy, so early leaves are not judged and only late marks show. The time column counts early-leave minutes: late minutes are not kept by the attendance count.'),
+    note: (env) => (S.activeOn(S.shiftPolicy(env.policies), env.today) ? '' : 'Department shift templates are off in the policy, so early leaves are not judged and only late marks show. The time column counts early-leave minutes: late minutes are not kept by the attendance count.'),
     row: (p, t, env, span) => {
       if (!p.tracked || !t) return null
       const early = t.early || 0,

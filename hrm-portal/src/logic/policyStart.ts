@@ -60,7 +60,3 @@ export function countsOn(policies: unknown, day: string, kind: CountKind): boole
   return activeOn(sp, day) && (!sp.earlyLeaveDeductFrom || day >= sp.earlyLeaveDeductFrom)
 }
 
-/** The first day anything is counted (the latest of the dates that apply), or '' when attendance is never counted. For a note on screen, not for maths. */
-export function countingFrom(policies: unknown): string {
-  return pcorePolicy(policies).attendanceCountsFrom
-}

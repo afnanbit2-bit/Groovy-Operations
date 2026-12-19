@@ -53,12 +53,3 @@ describe('Employees', () => {
     expect(document.body.textContent).toContain('Rashid Mehmood')
   })
 })
-
-describe('Attendance before the policy start', () => {
-  it('the daily screen says days before the start are not counted', async () => {
-    await boot({ role: 'owner', path: '/attendance' })
-    await settle()
-    // the fixtures start counting at the first of this month, so today is counted: no banner
-    expect(q('[data-testid=not-counted]')).toBeNull()
-  })
-})

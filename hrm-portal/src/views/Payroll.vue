@@ -12,7 +12,7 @@ import PayslipDialog from '@/components/PayslipDialog.vue'
 import DraftBar from '@/components/DraftBar.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import { usePayrollStore } from '@/stores/payroll'
-import { useToast } from '@/composables'
+import { useFeature, useToast } from '@/composables'
 import { pkr } from '@/logic/payslip'
 import { whenText } from '@/logic/dates'
 import { CYCLES, CYCLE_LABEL, RUN_CHIP, STATE_CHIP, registerCsv, registerRows, registerTotals, slipState } from '@/logic/payroll'
@@ -24,6 +24,7 @@ const ps = usePayrollStore()
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const pieceOn = useFeature('pieceRates')
 const tab = ref<Tab>(TABS.some((t) => t[0] === route.query.tab) ? (route.query.tab as Tab) : 'due')
 const openId = ref('')
 const selected = ref<Record<string, boolean>>({})
@@ -140,7 +141,7 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
             <tr v-for="r in ps.staff" :key="r.empId" :data-staff="r.empId">
               <td><span class="sc-who"><PAvatar :name="r.name" :size="26" /><span class="sc-wn"><b>{{ r.name }}</b><small class="muted">{{ r.department }}</small></span></span></td>
               <td>{{ CYCLE_LABEL(r.cycle) }}</td>
-              <td>{{ r.payType === 'piece' ? 'Piece rate' : 'Fixed salary' }}</td>
+              <td>{{ r.payType === 'piece' ? 'Piece rate' : 'Fixed salary' }}<span v-if="r.payType === 'piece' && !pieceOn" class="pill red" data-testid="piece-off" title="The piece rate engine is switched off: no piece pay is calculated and no piece payslip is made.">Piece rate off</span></td>
               <td><span v-if="r.reason" class="sc-no">{{ r.reason }}</span><span v-else class="pill green">Yes</span></td>
               <td>{{ r.paidThrough ? whenText(r.paidThrough) : 'Not paid yet' }}</td>
               <td style="text-align: center">{{ r.reason ? '-' : r.gaps }}</td>

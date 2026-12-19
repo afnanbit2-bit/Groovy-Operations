@@ -1015,6 +1015,11 @@ const PIND_PIECE_TEXT={
   'piece-already-paid':'A gate pass on this payslip was already paid on another payslip. Nothing was paid.',
   'piece-core-missing':'Piece pay could not be checked (js/piece-core.js is not loaded). Reload the page. Nothing was paid.'
 };
+/* THE PIECE RATE ENGINE SWITCH (owner, Dec 2026: OFF). While false no piece payslip is calculated, saved, approved or paid: pindPieceRead (every preview, save and
+   approve) and the mark-paid extension refuse with 'piece-off' and the words below, so a piece person never gets a wrong or zero payslip silently. Nothing is
+   deleted: rates, gate passes, piece_paid locks and old payslips stay as they are. Turn it back on by setting this to true (and bump sw.js CACHE_VERSION). */
+var PIND_PIECE_ENGINE_ON=false;
+const PIND_PIECE_OFF_TEXT='Piece rate is switched off, so no piece pay is calculated. Nothing was changed.';
 function _pindPieceOwner(){return typeof _canProcessPayroll==='function'&&!!_canProcessPayroll();}
 function _pindPieceReady(){
   return typeof ppieceEarnings==='function'&&typeof ppieceAliasMap==='function'&&typeof ppieceKey==='function'&&typeof ppieceDayOf==='function'
@@ -1064,6 +1069,7 @@ function _pindCanon(v){
 
 /* Everything a piece payslip is made from, read from the SERVER now. Throws 'unread' (nothing else is judged on a guess). */
 async function pindPieceRead(empId){
+  if(!PIND_PIECE_ENGINE_ON)throw _pindErr('piece-off',PIND_PIECE_OFF_TEXT);
   if(!_pindPieceReady())throw _pindErr('piece-core-missing',PIND_PIECE_TEXT['piece-core-missing'].replace(' Nothing was paid.',' Nothing was changed.'));
   const [passRows,rates,emps,pos,empLocks]=await Promise.all([
     _pindSrvRows(query(collection(db,'gatepasses'),where('gpType','==','fabric')),'the fabric gate passes'),
@@ -1262,6 +1268,7 @@ const PIND_PIECE_EXT={
   },
   check(live,snaps,ctx){
     const refuse=(code,message,short)=>({code,message:message||PIND_PIECE_TEXT[code]||code,short:short||message||PIND_PIECE_TEXT[code]||code});
+    if(!PIND_PIECE_ENGINE_ON)return refuse('piece-off',PIND_PIECE_OFF_TEXT.replace('Nothing was changed.','Nothing was paid.'),'piece rate is switched off');
     if(!_pindPieceReady())return refuse('piece-core-missing');
     const ex=snaps.employees[live.employeeId];
     if(!ex||!ex.exists())return refuse('passes-changed','This payslip\'s employee record is gone. Nothing was paid.');
