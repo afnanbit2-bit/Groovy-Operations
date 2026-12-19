@@ -89,7 +89,7 @@ describe('balances follow the leave year', () => {
 })
 
 describe('the setting', () => {
-  const def = POLICY_DEFS.find((d: { key: string }) => d.key === 'leaveYearStart')
+  const def = POLICY_DEFS.find((d: { key: string }) => d.key === 'leaveYearStart')!
   it('is declared, defaults to 01-01 and is checked as a real MM-DD', () => {
     expect(def.def).toBe('01-01')
     for (const v of ['04-01', '02-29', '12-31']) expect(policyParse(def, v)).toEqual({ ok: true, value: v })
