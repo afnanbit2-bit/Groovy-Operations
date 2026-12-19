@@ -75,13 +75,24 @@ describe('Leave (worker)', () => {
     expect(q('[data-testid=leave-errors]')!.textContent).toMatch(/reason/i)
     expect(W(f)).toEqual([])
   })
-  it('leave switch unreadable (a worker under today\'s rules): "not switched on yet", nothing written', async () => {
+  it('leave policy unreadable (a worker under today\'s rules): own used and waiting days are shown, what is LEFT is not, no form, nothing written', async () => {
     const f = devFixtureAdapter()
     f.denyRead.add('hrm_policies')
     await boot({ role: 'worker', path: '/leave-self', adapter: f })
+    expect(q('[data-testid=needs-rules]')!.textContent).toContain('not shown here yet')
+    expect(q('[data-testid=leave-form]')).toBeNull()
+    const cards = q('[data-testid=leave-balances]')!.textContent!
+    expect(cards).toMatch(/Used/)
+    expect(cards).not.toMatch(/half-days? left|Of \d/)
+    expect(document.querySelectorAll('[data-leave]')).toHaveLength(2) // only this worker's own requests
+    expect(W(f)).toEqual([])
+  })
+  it('leave switched off in the policy: a worker sees "not switched on yet" and no form', async () => {
+    const f = devFixtureAdapter()
+    await f.set('hrm_policies', 'main', { leaveActive: false }, { merge: true })
+    await boot({ role: 'worker', path: '/leave-self', adapter: f })
     expect(q('[data-testid=needs-rules]')!.textContent).toContain('not switched on yet')
     expect(q('[data-testid=leave-form]')).toBeNull()
-    expect(W(f)).toEqual([])
   })
   it('real build, self-service flag off: the form explains and the send is refused before any write', async () => {
     stubSwitchesOff() // every switch is ON by default; this test simulates a build with them set to off

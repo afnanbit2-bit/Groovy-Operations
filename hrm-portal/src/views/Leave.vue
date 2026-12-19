@@ -4,8 +4,10 @@
 // (firestore.rules isHrmExcuser): anyone else sees the queue read-only. The Calendar tab is not built (it is a Phase 3 view over attendance).
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
+import Icon from '@/components/Icon.vue'
 import LeaveCard from '@/components/LeaveCard.vue'
 import LeaveForm from '@/components/LeaveForm.vue'
+import LeaveBalances from '@/components/LeaveBalances.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import { useLeaveStore } from '@/stores/leave'
 import { useSession } from '@/auth/session'
@@ -64,7 +66,7 @@ const rowsFor = (id: string) => lv.rows.filter((r) => r.employeeId === id)
     <template v-else>
       <NeedsRules v-if="lv.state !== 'on'" title="Leave is not switched on yet" :text="lv.state === 'unknown' ? 'The leave switch could not be read, so nothing is shown or saved.' : 'Leave is off in Policy Engine (Leave Active, or before its start date). Nothing is listed and nothing is saved until an owner turns it on.'" />
       <template v-else>
-        <div v-if="!lv.canDecide" class="bn blue" role="status"><span>You can see leave here. Only Afnan, Ammar and Mustafa approve, reject or enter it.</span></div>
+        <div v-if="!lv.canDecide" class="la-note" role="status"><Icon name="lock" :size="16" /><span>You can see leave here. Only Afnan, Ammar and Mustafa approve, reject or enter it.</span></div>
         <div class="krow" role="tablist" aria-label="Leave views">
           <button v-for="t in ([['pending', 'Approvals'], ['all', 'All requests'], ['balances', 'Balances'], ['new', 'New request']] as const).filter((x) => x[0] !== 'new' || !session.isQa.value)" :key="t[0]" class="chp" :class="{ on: tab === t[0] }" type="button" role="tab" :aria-selected="tab === t[0]" :data-tab="t[0]" @click="tab = t[0]">
             {{ t[1] }}<i v-if="t[0] === 'pending'" style="font-style: normal; opacity: 0.7"> {{ pending.length }}</i>
@@ -95,21 +97,7 @@ const rowsFor = (id: string) => lv.rows.filter((r) => r.employeeId === id)
           </div>
         </template>
 
-        <div v-else-if="tab === 'balances'" class="tw" data-testid="leave-balances">
-          <table class="kt" style="min-width: 560px">
-            <thead><tr><th scope="col">Person</th><th scope="col">Annual left</th><th scope="col">Casual left</th><th scope="col">Sick left</th><th scope="col">Unpaid used</th></tr></thead>
-            <tbody>
-              <tr v-for="p in people" :key="p.name">
-                <td><b>{{ p.employee_name }}</b></td>
-                <td>{{ lv.balanceFor(p.name).annual.remaining ?? '-' }}</td>
-                <td>{{ lv.balanceFor(p.name).casual.remaining ?? '-' }}</td>
-                <td>{{ lv.balanceFor(p.name).sick.remaining ?? '-' }}</td>
-                <td>{{ lv.balanceFor(p.name).unpaid.used }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p class="muted" style="font-size: 12px">Year {{ lv.year }}. Remaining = allowance, minus approved, minus pending.</p>
-        </div>
+        <LeaveBalances v-else-if="tab === 'balances'" :people="people" />
 
         <div v-else class="kcard" data-testid="leave-new" style="max-width: 680px">
           <div class="kch"><b>New request</b></div>

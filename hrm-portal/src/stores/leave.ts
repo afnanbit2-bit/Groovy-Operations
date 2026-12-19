@@ -71,7 +71,9 @@ export const useLeaveStore = defineStore('leave', () => {
       policy.value = L.leavePolicy({})
       state.value = 'unknown' // refused by the rules (a worker) or unreadable: never assumed on
     }
-    if (state.value !== 'on') {
+    // A worker cannot read the policy under today's rules, so the switch is `unknown` for them. Their OWN requests are still readable (the rules let them), so they are loaded:
+    // what they used and what waits is true without the policy. What is LEFT needs the yearly days, which a worker cannot read, so it is not shown for them (LeaveSelf.vue).
+    if (state.value !== 'on' && !(state.value === 'unknown' && !isStaff.value)) {
       rows.value = []
       status.value = 'ready'
       return
