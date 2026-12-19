@@ -27,6 +27,7 @@
 //
 // NOT COVERED: see the list at the bottom of TARGETS.
 const admin = require("firebase-admin");
+const actas = require("../lib/actas-core.js");
 
 const ALLOWED_EMAILS = ["afnan@groovy.op", "ammar@groovy.op"];
 const KASHIF_EMAIL = "uzaib@groovy.op"; // the login that kept its old name
@@ -170,6 +171,8 @@ exports.handler = async function (event) {
   } catch {
     return json(401, { error: "Could not verify caller identity — sign in again and retry." });
   }
+  // Never from an owner's act-as session (netlify/lib/actas-core.js).
+  { const blocked = actas.actAsRefusal(caller); if (blocked) return json(blocked.status, { error: blocked.error }); }
   const callerEmail = String(caller.email || "").toLowerCase();
   if (!ALLOWED_EMAILS.includes(callerEmail)) {
     return json(403, { error: "Only the owners can run this." });

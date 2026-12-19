@@ -330,6 +330,8 @@ module.exports=async function(){
   s.ok('worker, managers switch -> 403, no cookie',res.statusCode===403&&!/hrm_gate=[^;\s]/.test(res.headers['Set-Cookie']||''));
   res=await fn._handle(ev(tokFor('haris@groovy.op')),mkDeps(ENV('all')));
   s.ok('worker, all -> 200',res.statusCode===200&&JSON.parse(res.body).role==='worker');
+  res=await fn._handle(ev(tokFor('haris@groovy.op',{actAs:'uid-owner',actAsExp:(NOW+1800)*1000,actId:'L1'})),mkDeps(ENV('all')));
+  s.ok('an owner\'s act-as token (worker, all) -> 403 and NO cookie: the cookie would outlive the 30 minutes',res.statusCode===403&&!/hrm_gate=[^;\s]/.test(res.headers['Set-Cookie']||''));
   res=await fn._handle(ev(tokFor('raees@groovy.op')),mkDeps(ENV('all')));
   s.ok('store role (worker since 19 Dec 2026), all -> 200 as worker',res.statusCode===200&&JSON.parse(res.body).role==='worker');
   res=await fn._handle(ev(tokFor('raees@groovy.op')),mkDeps(ENV('managers')));

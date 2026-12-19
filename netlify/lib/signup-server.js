@@ -6,6 +6,7 @@
 'use strict';
 const crypto = require('crypto');
 const core = require('./signup-core.js');
+const actas = require('./actas-core.js');
 
 function getAdmin() {
   const admin = require('firebase-admin');   // not cached here: tests swap the module
@@ -53,7 +54,7 @@ async function verifyOwner(admin, idToken) {
   if (!email && t.uid) {
     try { email = String((await admin.auth().getUser(t.uid)).email || '').toLowerCase(); } catch (_) { return null; }
   }
-  if (core.OWNER_EMAILS.indexOf(email) < 0 || t.actAs) return null;
+  if (core.OWNER_EMAILS.indexOf(email) < 0 || actas.isActing(t)) return null;
   return { email, uid: t.uid };
 }
 
