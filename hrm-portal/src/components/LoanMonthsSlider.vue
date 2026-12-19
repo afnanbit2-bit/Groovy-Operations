@@ -2,7 +2,7 @@
 // Months picker for New Loan: a snap slider of whole months (1 to 12). Green = the months the grade limits allow, hatched red = blocked
 // (below the fewest, above the grade's longest). A blocked stop stays selectable and shows red; the plan's own message and the disabled
 // Approve button do the refusing. `months` stays the stored text: '' = untouched = the fewest the limits allow (ppolLoanPlan decides).
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { pkr } from '@/logic/payslip'
 import { LM_TRACK_MAX, loanMonthsView, loanMonthsText } from '@/logic/loanMonths'
 
@@ -14,7 +14,53 @@ const text = computed(() => loanMonthsText(v.value.value, props.plan?.installmen
 const spoken = computed(() => text.value.replace('PKR ', '') .replace(' a month', ' rupees a month') + (v.value.blocked ? ', blocked by the grade limits' : ''))
 const ticks = Array.from({ length: LM_TRACK_MAX }, (_, i) => i + 1)
 const set = (n: number) => emit('update:months', String(Math.min(LM_TRACK_MAX, Math.max(1, n))))
-const onInput = (e: Event) => set(Number((e.target as HTMLInputElement).value))
+const range$ = ref<HTMLInputElement | null>(null)
+// Touch guard. A native range input applies its value on touch-down, so a vertical swipe that starts on the track would change the month
+// (a money risk). While a touch is down, the native `input` event is ignored and the shown value restored; our own pointer tracking decides:
+// moved 8px+ vertically = page scroll, nothing changes; moved 8px+ horizontally = a drag, the value follows the finger; barely moved = a tap, selects on release.
+// Mouse, pen and keyboard keep the native behaviour untouched.
+const LM_SLOP = 8
+const LM_THUMB_HALF = 14
+let touch: { id: number; x: number; y: number; mode: 'pending' | 'drag' | 'scroll' } | null = null
+const fromX = (x: number) => {
+  const r = range$.value!.getBoundingClientRect()
+  const f = Math.min(1, Math.max(0, (x - r.left - LM_THUMB_HALF) / Math.max(1, r.width - 2 * LM_THUMB_HALF)))
+  return Math.round(f * (LM_TRACK_MAX - 1)) + 1
+}
+const restore = () => { if (range$.value) range$.value.value = String(v.value.value) }
+const onInput = (e: Event) => {
+  if (touch) return restore()
+  set(Number((e.target as HTMLInputElement).value))
+}
+const onDown = (e: PointerEvent) => {
+  if (e.pointerType !== 'touch') return
+  touch = { id: e.pointerId, x: e.clientX, y: e.clientY, mode: 'pending' }
+  restore()
+}
+const onMove = (e: PointerEvent) => {
+  if (!touch || e.pointerId !== touch.id || touch.mode === 'scroll') return
+  if (touch.mode === 'pending') {
+    const dx = Math.abs(e.clientX - touch.x), dy = Math.abs(e.clientY - touch.y)
+    if (Math.max(dx, dy) < LM_SLOP) return restore()
+    if (dy > dx) { touch.mode = 'scroll'; return restore() }
+    touch.mode = 'drag'
+  }
+  set(fromX(e.clientX))
+}
+const onUp = (e: PointerEvent) => {
+  if (!touch || e.pointerId !== touch.id) return
+  const t = touch
+  touch = null
+  if (t.mode === 'pending') set(fromX(e.clientX))
+  else if (t.mode === 'scroll') restore()
+}
+const onCancel = (e: PointerEvent) => {
+  if (!touch || e.pointerId !== touch.id) return
+  touch = null
+  restore()
+}
+// Swallow the mouse events a browser synthesizes after a touch (they would hit the native input again).
+const onTouchEnd = (e: TouchEvent) => { if (e.cancelable) e.preventDefault() }
 const range = computed(() => (!v.value.allowed ? 'No month count fits these limits. Lower the amount.' : v.value.lo === v.value.hi ? `Only ${v.value.lo} months is allowed.` : `Allowed: ${v.value.lo} to ${v.value.hi} months (hatched = blocked by grade limits). Fewest allowed: ${v.value.lo}.`))
 </script>
 
@@ -28,7 +74,7 @@ const range = computed(() => (!v.value.allowed ? 'No month count fits these limi
         <i class="zo" :style="{ width: v.pct.ok + '%' }" data-zone="allowed" />
         <i class="zb" :style="{ width: v.pct.blockedHigh + '%' }" data-zone="blocked-high" />
       </div>
-      <input id="nl-mo" type="range" min="1" :max="LM_TRACK_MAX" step="1" :value="v.value" :aria-valuetext="spoken" data-testid="loan-months-range" @input="onInput" />
+      <input id="nl-mo" ref="range$" type="range" min="1" :max="LM_TRACK_MAX" step="1" :value="v.value" :aria-valuetext="spoken" data-testid="loan-months-range" @input="onInput" @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onCancel" @touchend="onTouchEnd" />
     </div>
     <div class="lms-ticks" aria-hidden="true"><span v-for="t in ticks" :key="t" :class="{ x: !v.allowed || t < v.lo || t > v.hi }">{{ t }}</span></div>
     <div class="lms-hint" data-testid="loan-months-hint">{{ range }}</div>
