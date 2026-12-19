@@ -169,7 +169,6 @@ describe('write switch off', () => {
     qa('[data-slip]').find((r) => /Hira Siddiqui/.test(r.textContent || ''))!.click()
     await settle()
     expect((q('[data-act=markpaid]') as HTMLButtonElement).disabled).toBe(true)
-    expect(q('[data-testid=switch-off]')!.textContent).toMatch(/VITE_PAYROLL_WRITE/)
     expect(W(f)).toEqual([])
     spy.mockRestore()
   })

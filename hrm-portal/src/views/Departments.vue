@@ -8,7 +8,6 @@ import Dialog from '@/components/Dialog.vue'
 import Icon from '@/components/Icon.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
-import WriteOff from '@/components/WriteOff.vue'
 import { useDepartmentsStore } from '@/stores/departments'
 import { useEmployeesStore } from '@/stores/employees'
 import { useSession } from '@/auth/session'
@@ -30,7 +29,6 @@ const rows = computed(() => D.rowsFor(ds.config, peopleReady.value ? emp.rows : 
 const known = computed(() => rows.value.map((r) => r.name))
 const isOwner = computed(() => session.role.value === 'owner')
 const canWrite = computed(() => ds.canWrite)
-const switchOff = computed(() => isOwner.value && !canWrite.value)
 const peopleText = (n: number) => `Has ${n} ${n === 1 ? 'person' : 'people'}`
 
 const SHIFT_OPTIONS = TEMPLATE_ORDER.map((k) => ({ value: k as D.ShiftChoice, text: D.shiftText(k, undefined) }))
@@ -135,7 +133,6 @@ async function confirmRemove() {
     </PageActions>
 
     <div v-if="!isOwner" class="owner-note" role="status">Only owners can create, rename or remove departments. Managers can see this page.</div>
-    <WriteOff v-else-if="switchOff" text="Saving departments is switched off until the switch is turned on (VITE_RECRUITMENT_WRITE). Nothing here can be changed yet." />
 
     <div v-if="emp.status === 'loading' || emp.status === 'idle'" class="muted">Loading departments.</div>
     <NeedsRules v-else-if="emp.status === 'denied'" title="This login cannot read the employee list" text="People counts come from the employee list, which the rules let owners and managers read." />

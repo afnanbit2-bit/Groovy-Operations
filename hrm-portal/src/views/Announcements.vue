@@ -62,9 +62,8 @@ async function gotIt(id: string | undefined) {
     <NeedsRules v-else-if="a.status === 'denied'" title="Announcements are not switched on on the server yet" text="The server refused the read: the announcements rules are not published (or this login is not allowed). Nothing was loaded or saved." flag="VITE_ANNOUNCEMENTS" />
     <div v-else-if="a.status === 'error'" class="bn red" role="alert"><span>Could not load announcements. Check your connection and try again.</span></div>
     <template v-else>
-      <div class="ag-top">
+      <div v-if="a.canPost" class="ag-top">
         <button v-if="a.canPost" class="btn pri" type="button" data-testid="ann-new" @click="openNew">New announcement</button>
-        <span v-else class="ag-meta">{{ a.poster ? 'Notices from the office. You can read them and see who has read; only the owners and Mustafa post.' : 'Notices from the office. Important ones also show at the top of Home until you tap Got it.' }}</span>
         <span class="sp" />
       </div>
       <div v-if="a.poster" class="krow" role="tablist" aria-label="Announcement views">

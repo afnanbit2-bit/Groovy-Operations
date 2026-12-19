@@ -31,9 +31,8 @@ describe('buildRequest: the validation texts', () => {
     expect('data' in build({ why: 'x'.repeat(300) })).toBe(true)
     expect(build({ why: 'x'.repeat(301) })).toEqual({ error: 'The reason must be 5 to 300 characters (now 301).' })
   })
-  it('the texts use no em dash and no 24-hour times', () => {
-    for (const t of [R.BANNER, R.VIEW_ONLY_TEXT]) expect(t).not.toMatch(/\u2014|\u2013/)
-    expect(R.BANNER).toBe('Approving a request changes this person\u2019s shift for those dates only. Late, early leave and overtime then use the new shift.')
+  it('the text uses no em dash and no 24-hour times', () => {
+    expect(R.VIEW_ONLY_TEXT).not.toMatch(/\u2014|\u2013/)
   })
 })
 

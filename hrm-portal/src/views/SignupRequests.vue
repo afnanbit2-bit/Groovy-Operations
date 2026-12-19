@@ -65,7 +65,6 @@ async function add(v: AddRequestInput) {
     </div>
     <div v-else-if="s.status !== 'ready'" class="muted">Loading sign-up requests.</div>
     <template v-else>
-      <div class="bn blue" role="status"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg><span>{{ s.pending }} sign-up request{{ s.pending === 1 ? '' : 's' }} waiting for the owner. Only the owner approves. The reply to the worker is always generic.</span></div>
       <div class="krow" role="group" aria-label="Filter by status">
         <button v-for="k in ['All', ...SIGNUP_STATUSES]" :key="k" class="chp" :class="{ on: s.chip === k }" type="button" :aria-pressed="s.chip === k" :data-chip="k" @click="s.chip = k as never">{{ k }} <i style="font-style: normal; opacity: 0.7">{{ count(k) }}</i></button>
       </div>

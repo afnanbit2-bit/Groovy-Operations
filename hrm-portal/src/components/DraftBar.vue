@@ -3,9 +3,8 @@
 // stores/payrollWriter.ts (saveDraft, recalculateDraft, draftStatus and the stale check inside approve); this file only shows it. Owners save and recalculate; Mustafa approves; every
 // write follows VITE_PAYROLL_WRITE (SWITCH_OFF_TEXT) and the read-only QA account writes nothing. With no slip yet (`slipId` empty) the dialog shows an unsaved preview: Save draft stores it, Recalculate re-reads it, and Approve (owners) saves and approves in one step.
 import { computed, ref, watch } from 'vue'
-import WriteOff from '@/components/WriteOff.vue'
 import { usePayrollStore } from '@/stores/payroll'
-import { SWITCH_OFF_TEXT, OWNERS_ONLY_TEXT } from '@/stores/payrollWriter'
+import { OWNERS_ONLY_TEXT } from '@/stores/payrollWriter'
 import { stampOf, DRAFT_PART_WORDS, type DraftPart } from '@/logic/payrollDraft'
 import { clock12, stamp } from '@/logic/dates'
 import { useToast } from '@/composables'
@@ -86,7 +85,6 @@ async function recalc() {
     <p v-else-if="st === 'draft' && check && !check.stamped" class="muted" style="margin: 0; font-size: 12.5px" data-testid="draft-unstamped">This draft was made in GRVY Ops, so the portal cannot tell whether anything changed since. Recalculate it here if you are unsure.</p>
     <p v-else-if="locked" class="muted" style="margin: 0; font-size: 12.5px" data-testid="draft-locked">{{ st === 'paid' ? 'Paid. It cannot be changed.' : `Locked${slip?.approvedAt ? ' on ' + stamp(slip.approvedAt) : ''}${slip?.approvedByName ? ' by ' + slip.approvedByName : ''}. To change it, Unapprove it first; only a draft is recalculated.` }}</p>
     <p v-if="!ps.canProcess && !locked" class="muted" style="margin: 0; font-size: 12.5px" data-testid="draft-owners-only">{{ OWNERS_ONLY_TEXT }}</p>
-    <WriteOff v-if="off && !locked" :text="SWITCH_OFF_TEXT" testid="switch-off" />
   </div>
 </template>
 

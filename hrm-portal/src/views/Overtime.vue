@@ -2,7 +2,6 @@
 // Overtime (mock overtime). The month's overtime days that wait for Mustafa, Ammar or Afnan, with Approve / Reject, and the people who cannot earn
 // overtime. The maths is the main app's (logic/shifts.ts computeOt, a tested port): THE CODE is what is live, see DECISIONS.md "Phase 3" for where
 // it differs from the decided rule. Approve / Reject write overtime_approvals as hovtDecideDay does, only with VITE_OVERTIME_WRITE (default ON, =off turns it off).
-import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -60,9 +59,8 @@ const notEligible = computed(() => {
     <div v-else-if="ot.status === 'error'" class="bn red" role="alert"><span>Could not load overtime. Check your connection and try again.</span></div>
     <template v-else>
       <section class="kcard"><div class="kch"><b>Overtime to approve</b></div><div class="kcb">
-        <div class="bn" :class="ot.policy.ot.active && ot.policy.ot.from && ot.policy.active ? 'blue' : 'amber'" role="status" data-testid="ot-status" style="margin-bottom: 10px"><span>{{ ot.statusText }} Afnan, Ammar or Mustafa can approve a day for the minutes it computed or fewer, or reject it.</span></div>
-        <div class="bn" :class="ot.countFrom.matches ? 'green' : 'amber'" role="status" data-testid="ot-countfrom" style="margin-bottom: 10px"><span>{{ ot.countFrom.text }}</span></div>
-        <WriteOff v-if="!ot.writeOn && ot.canApprove" text="Approving from here is switched off until the switch is turned on (VITE_OVERTIME_WRITE). Approve in GRVY Ops, Policy Engine, for now." style="margin-bottom: 10px" />
+        <div v-if="!(ot.policy.ot.active && ot.policy.ot.from && ot.policy.active)" class="bn amber" role="status" data-testid="ot-status" style="margin-bottom: 10px"><span>{{ ot.statusText }}</span></div>
+        <div v-if="!ot.countFrom.matches" class="bn amber" role="status" data-testid="ot-countfrom" style="margin-bottom: 10px"><span>{{ ot.countFrom.text }}</span></div>
         <div v-if="ot.unread" class="bn red" role="alert" style="margin-bottom: 10px"><span>Overtime approvals could not be read, so no overtime is paid until they can be.</span></div>
         <div class="kfb" style="margin-bottom: 8px">
           <select class="inp" aria-label="Month" data-testid="ot-month" :value="ot.monthKey" @change="ot.load(($event.target as HTMLSelectElement).value)"><option v-for="m in months" :key="m.v" :value="m.v">{{ m.l }}</option></select>

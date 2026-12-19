@@ -131,7 +131,6 @@ const rows = computed(() => preview.value?.plan.rows ?? [])
 const total = computed(() => rows.value.length + (preview.value?.plan.unchanged ?? 0))
 const deptOf = (id: string) => String(emps.rows.find((e) => e && e._id === id)?.department ?? '')
 const hist = computed(() => ps.log.filter((l) => (BAND_KEYS as readonly string[]).includes(l.policyKey)).slice(0, 8))
-const needsEmp = computed(() => ps.isOwner && ps.writeOn && !ps.regradeOn)
 </script>
 
 <template>
@@ -139,9 +138,6 @@ const needsEmp = computed(() => ps.isOwner && ps.writeOn && !ps.regradeOn)
     <div class="kch"><b>Grade bands</b></div>
     <div class="kcb">
       <p class="muted" style="margin: 0 0 8px; font-size: 12.5px">Grade P1 to P5 comes from basic salary. Preview first, then apply.</p>
-      <div v-if="!ps.isOwner" class="bn blue" role="status" data-testid="bands-ro"><span>Read only. Only an owner can change grade bands.</span></div>
-      <div v-else-if="!ps.writeOn" class="bn blue" role="status" data-testid="bands-off"><span>Changing grade bands is switched off until the switch is turned on (VITE_POLICY_WRITE). You can read everything. Use GRVY Ops, Policy Engine, for now.</span></div>
-      <div v-else-if="needsEmp" class="bn blue" role="status" data-testid="bands-emp-off"><span>You can preview. Applying moves people, so it also needs the employees switch turned on (VITE_EMPLOYEES_WRITE).</span></div>
       <div class="tw"><table class="kt" style="min-width: 520px">
         <thead><tr><th scope="col">Grade</th><th scope="col" style="text-align: right">Salary min</th><th scope="col" style="text-align: right">Salary max</th><th scope="col" style="text-align: right">Increment %</th><th scope="col">Active</th></tr></thead>
         <tbody>

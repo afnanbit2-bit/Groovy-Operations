@@ -288,7 +288,6 @@ const reviewHire = computed(() => rows([['Channels', d.sources.join(', ') || 'No
           <!-- 5 Review -->
           <div v-else>
             <div v-if="nErr" class="bn red" role="status" data-testid="pj-fix"><Icon name="info" :size="16" /><span><b>{{ nErr }}{{ nErr === 1 ? ' thing needs' : ' things need' }} fixing</b> before you can publish. Use Edit on the section that has the problem.</span></div>
-            <div v-else class="bn green" role="status" data-testid="pj-ok"><Icon name="info" :size="16" /><span>Everything required is filled in. Check the preview, then publish.</span></div>
             <div style="height: 12px" />
             <template v-for="(sec, i) in [{ n: 1, t: 'Job details', r: reviewJob }, { n: 2, t: 'Requirements', r: reviewReq }, { n: 3, t: 'Pay and benefits', r: reviewPay }, { n: 4, t: 'Hiring process', r: reviewHire }]" :key="i">
               <section class="kcard rc-rv" :data-review="sec.n" style="margin-bottom: 12px"><div class="kch"><b>{{ sec.t }}</b><span class="krow"><button class="btn out sm" type="button" :data-edit="sec.n" @click="goto(sec.n)">Edit</button></span></div>

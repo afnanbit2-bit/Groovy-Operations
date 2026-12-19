@@ -19,7 +19,6 @@ const session = useSession()
 const actor = useActor()
 const toast = useToast()
 const selfOn = useFeature('selfService')
-const corrOn = useFeature('correctionsWrite')
 const worker = computed(() => session.role.value === 'worker')
 const f = ref({ day: '', reason: '', fix: '', time: '', note: '' })
 const msg = ref('')
@@ -73,7 +72,6 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
         <div class="kcard">
           <div class="kch"><b>New attendance request</b></div>
           <div class="kcb">
-            <div v-if="!selfOn" class="bn blue" role="status" data-testid="self-off" style="margin-bottom: 12px"><span>Sending needs new rules published first. Ask Mustafa or Afnan to correct the day for you.</span></div>
             <form class="kform" style="grid-template-columns: 1fr" @submit.prevent="send">
               <div class="kf"><label for="ar-day">Day</label><input id="ar-day" v-model="f.day" class="inp" type="date" :max="today" /></div>
               <div class="kf"><label for="ar-why">What happened</label><select id="ar-why" v-model="f.reason" class="inp"><option value="">Pick one</option><option v-for="r in ATT_REASONS" :key="r" :value="r">{{ r }}</option></select></div>
@@ -99,7 +97,6 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
     </template>
 
     <template v-else>
-      <div class="bn blue" role="status" data-testid="att-approve-note"><span>{{ corrOn ? 'Approving makes the correction for that day, with the request as its reason, and then marks the request.' : 'Approving marks the request only: the correction switch is off, so make the correction itself on the Attendance screen.' }}</span></div>
       <div class="tw" data-testid="att-queue">
         <table class="kt" style="min-width: 720px">
           <thead><tr><th scope="col">Person</th><th scope="col">Day</th><th scope="col">What happened</th><th scope="col">Fix</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>

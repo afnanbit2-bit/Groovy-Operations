@@ -147,7 +147,6 @@ describe('Openings', () => {
     await settle()
     expect(qa('[data-testid="openings-table"] tbody tr')).toHaveLength(5)
     expect(q('[data-testid="new-opening"]')).toBeNull()
-    expect(document.body.textContent).toContain('Only owners post and change openings')
     await click(qa('[data-testid="openings-table"] tbody tr')[0])
     expect(q('[data-testid="opening-drawer"]')).toBeTruthy()
     expect(qa('[data-move]')).toHaveLength(0)
@@ -188,7 +187,6 @@ describe('Openings', () => {
     await click('[data-testid="pj-next"]')
     expect(q('[data-testid="pj-form"]')!.textContent).toContain('Interview rounds')
     await click('[data-testid="pj-next"]')
-    expect(q('[data-testid="pj-ok"]')).toBeTruthy()
     expect(q('[data-review="3"]')!.textContent).toContain('PKR 50,000 to PKR 60,000 a month')
     const before = f.calls.filter((c) => c.op === 'set' || c.op === 'add').length
     await click('[data-testid="pj-publish"]')
@@ -478,7 +476,6 @@ describe('flag off in a real-looking state', () => {
     const w = mount(Candidates, { global: { plugins: [createPinia()] } })
     await settle()
     expect(w.findAll('[data-testid="cand-table"] tbody tr')).toHaveLength(8)
-    expect(w.find('[data-testid="write-off"]').text()).toContain('VITE_RECRUITMENT_WRITE')
     expect(w.find('[data-testid="add-candidate"]').exists()).toBe(false)
     w.unmount()
   })

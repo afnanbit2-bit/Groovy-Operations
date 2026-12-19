@@ -3,7 +3,6 @@
 // Display of money is the stored slip; the actions are stores/payrollWriter.ts (ports of the main app's writers) and run only with VITE_PAYROLL_WRITE. Piece and overtime payslips are
 // still made and approved in GRVY Ops (the writer says so when asked). Opened with no stored slip (`slipId` empty, `empId` + `periodStart` given) it shows the slip computed in memory, chip
 // "Not saved yet": nothing is written on open; Save draft and Approve (owners) are the explicit writes, and Approve saves the draft first when there is none.
-import WriteOff from '@/components/WriteOff.vue'
 import DraftBar from '@/components/DraftBar.vue'
 import { computed, ref, onMounted, watch } from 'vue'
 import Dialog from './Dialog.vue'
@@ -13,7 +12,6 @@ import { fromStored } from '@/data/registry'
 import { slipView, pkr, type SlipRecord } from '@/logic/payslip'
 import { slipState, STATE_CHIP, fmtPKR, attendanceWarning, loanIsVariable, loanTypedText, loanTypedInput } from '@/logic/payroll'
 import { whenText, stamp } from '@/logic/dates'
-import { SWITCH_OFF_TEXT } from '@/stores/payrollWriter'
 import { printPayslip } from '@/components/printPayslip'
 
 const props = defineProps<{ slipId: string; empId?: string; periodStart?: string }>()
@@ -213,7 +211,6 @@ function startPay() {
         <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
       </div>
       <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" :input="loanInput" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
-      <WriteOff v-if="ps.canView && off && state === 'approved'" :text="SWITCH_OFF_TEXT" testid="switch-off" />
     </div>
     <template #footer>
       <template v-if="ps.canView">

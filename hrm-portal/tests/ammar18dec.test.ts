@@ -77,7 +77,6 @@ describe('Announcements: who posts', () => {
     expect(q('[data-testid=ann-feed]')).toBeTruthy()
     expect(q('[data-testid=ann-new]')).toBeNull()
     expect(qa('[data-act]')).toHaveLength(0)
-    expect(document.body.textContent).toContain('only the owners and Mustafa post')
   })
   it('a worker cannot post either', async () => {
     await open('worker')

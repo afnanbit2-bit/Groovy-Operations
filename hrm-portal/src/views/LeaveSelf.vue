@@ -52,7 +52,6 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
               <div><span>Unpaid</span><b>{{ bal.unpaid.used }} used</b><span>no limit</span></div>
             </div>
             <div style="height: 12px" />
-            <div v-if="!selfOn" class="bn blue" role="status" data-testid="self-off" style="margin-bottom: 12px"><span>Sending your own request needs new rules published first, so the button will say so. Ask Mustafa, Afnan or Ammar to enter it for you.</span></div>
             <LeaveForm :emp-id="empId" :emp-name="session.name.value" :submit="send" />
           </div>
         </div>
@@ -67,7 +66,6 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
     </template>
 
     <template v-else>
-      <div class="bn blue" role="status"><span>Today workers cannot send leave requests themselves. They ask Mustafa, Afnan or Ammar, who enter it for them on the Leave screen. This screen lists what a worker has sent once the new rules are published.</span></div>
       <NeedsRules v-if="lv.state !== 'on'" title="Leave is not switched on yet" text="Leave is off in Policy Engine, so there is no queue and nothing is saved." />
       <div v-else class="kcard">
         <div class="kch"><b>Queue entry: requests sent by workers</b></div>
