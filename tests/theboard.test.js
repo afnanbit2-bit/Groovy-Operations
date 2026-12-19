@@ -1632,7 +1632,7 @@ module.exports=async function(){
     s.ok('a missing function says it is not deployed',/not on this site yet/.test(c.run('_tbSeedState.error')));
     // A member calling it directly does nothing at all.
     let called=0;
-    const m=mk(DANIYAL,async()=>{called++;return{ok:true,status:200,json:async()=>({})};});
+    const m=mk(DANIYAL,async(u)=>{if(/version\.json/.test(String(u)))return{ok:false,status:404,text:async()=>''};called++;return{ok:true,status:200,json:async()=>({})};}); // shared.js's silent update poll also uses fetch
     await m.run('window.tbRunSeed(false)');
     s.eq('a member cannot call it',called,0);
     // The summary, pure.

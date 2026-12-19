@@ -6,7 +6,7 @@
        the main app's own requests.
    W2  No portal file is in PRECACHE_URLS.
    W3  netlify.toml: the /hrm/* rewrite sits ABOVE the /* catch-all; /hrm/index.html is revalidated; hashed
-       assets are immutable; publish is still "." and the build command touches only hrm-portal.
+       assets are immutable; publish is still "." and the build command touches only hrm-portal (after the version-marker step, scripts/write-version.mjs).
    W4  The portal's Firebase config is the one in index.html (same project, same keys), and its pinned versions
        are the ones the plan names.
    W5  The portal's build output is not committed, and no main-app script mentions the portal.
@@ -61,7 +61,7 @@ module.exports=async function(){
   s.ok('/hrm/assets/* is immutable',/for = "\/hrm\/assets\/\*"\s*\n\s*\[headers\.values\]\s*\n\s*Cache-Control = "public, max-age=31536000, immutable"/.test(toml));
   s.ok('publish is still the repo root',/\[build\]\s*\n(?:\s*#.*\n)*\s*publish = "\."/.test(toml));
   const cmd=/^\s*command = "([^"]+)"/m.exec(toml);
-  s.ok('the build command builds only hrm-portal',!!cmd&&/^cd hrm-portal && /.test(cmd[1])&&/npm run build/.test(cmd[1]),cmd&&cmd[1]);
+  s.ok('the build command builds only hrm-portal',!!cmd&&/^(node scripts\/write-version\.mjs && )?cd hrm-portal && /.test(cmd[1])&&/npm run build/.test(cmd[1]),cmd&&cmd[1]);
   s.ok('… and removes its node_modules so the install is not published',!!cmd&&/rm -rf node_modules$/.test(cmd[1]));
 
   s.section('W4 the portal uses the main app\'s Firebase project and the pinned stack');
