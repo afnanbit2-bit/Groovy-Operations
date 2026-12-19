@@ -1,4 +1,6 @@
-const ADODB = require('node-adodb');
+// Only needed when the sync actually runs; tests require() this file for the pure helpers
+// without node-adodb (Windows-only) being installed.
+const ADODB = require.main === module ? require('node-adodb') : null;
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
@@ -26,6 +28,23 @@ function karachiDate(d) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit'
   }).format(dt);
+}
+
+// ZKTeco punch state (CHECKINOUT.CHECKTYPE) -> what the portal stores.
+//   Device codes (letter / number): I or 0 check-in, O or 1 check-out, 2 break-out,
+//   3 break-in, 4 overtime-in, 5 overtime-out. Many K40s send blank or 0 for every punch.
+//   `type` stays strictly 'in' | 'out' because every existing reader (portal, js/hrm-*.js)
+//   only understands those two. It is 'out' ONLY for an explicit out state (O, 1, 2, 5);
+//   blank, unknown, I, 0, 3, 4 stay 'in' exactly as before, so nothing existing changes.
+//   `state` is NEW and optional: the raw device value as a trimmed string ('' if blank),
+//   so the exact device state is kept and a reader can use it later (e.g. 4 vs 0).
+//   The record key (date/userId/timestamp) does not use type or state, so ids and
+//   dedupe are unchanged. NOTE: CHECKTYPE can arrive as a number, so never call
+//   string methods on it directly.
+function punchFromCheckType(raw) {
+  const state = raw === null || raw === undefined ? '' : String(raw).trim();
+  const type = ['O', '1', '2', '5'].includes(state.toUpperCase()) ? 'out' : 'in';
+  return { type, state };
 }
 
 function getLastSync() {
@@ -120,9 +139,9 @@ async function sync() {
       const time = dt.toTimeString().slice(0, 5);
       const userId = String(row.USERID);
       const name = row.NAME || `User${userId}`;
-      const type = (row.CHECKTYPE || 'I').toUpperCase() === 'O' ? 'out' : 'in';
+      const { type, state } = punchFromCheckType(row.CHECKTYPE);
       const tsStr = fmtTs(row.CHECKTIME);
-      const record = { userId, name, date, time, type, timestamp: tsStr, synced: true };
+      const record = { userId, name, date, time, type, state, timestamp: tsStr, synced: true };
       await pushToFirebase(date, userId, tsStr, record);
       // Live presence reflects current state only — don't let yesterday's last
       // punch overwrite today's status when historical records are replayed.
@@ -144,6 +163,10 @@ async function sync() {
   }
 }
 
-sync();
-setInterval(sync, 60000);
-console.log('Groovy Attendance Sync running. Press Ctrl+C to stop.');
+if (require.main === module) {
+  sync();
+  setInterval(sync, 60000);
+  console.log('Groovy Attendance Sync running. Press Ctrl+C to stop.');
+}
+
+module.exports = { punchFromCheckType, karachiDate, fmtTs };

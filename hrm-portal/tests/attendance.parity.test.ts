@@ -65,6 +65,10 @@ function makeData(seed: number) {
   }
   return data
 }
+// The portal judges early leave and missing punch-out by its own rules (exit rule and early-leave cap, tested in shifts.parity.test.ts), so those tally fields are
+// left out when the two engines are compared; everything else (lates, absences, leave, corrections, overtime) must still be identical.
+const JUDGED = ['early', 'earlyExcused', 'earlyDed', 'earlyDays', 'missingOut', 'missingOutExcused', 'missingOutDed', 'missingOutDays']
+const sameRules = (byEmp: any) => Object.fromEntries(Object.entries(j(byEmp) || {}).map(([k, v]: [string, any]) => [k, Object.fromEntries(Object.entries(v || {}).filter(([f]) => !JUDGED.includes(f)))]))
 const R = 'The machine was down all morning today.'
 const CORRS = [
   { employeeId: 'a', date: '2026-12-02', type: 'add_punch', ops: [{ action: 'add', from: '', time: '17:00', punchType: 'out' }], dayStatus: 'none' },
@@ -150,7 +154,7 @@ describe('computeRange equals the original _computeAttendanceRange', () => {
     for (const seed of [1, 2, 3, 4])
       it(`${pk} seed ${seed}`, async () => {
         const { orig, mine } = await run(pk, seed)
-        expect(j(mine.byEmp)).toEqual(j(orig.byEmp))
+        expect(sameRules(mine.byEmp)).toEqual(sameRules(orig.byEmp))
         expect(mine.noPunchDays).toEqual(orig.noPunchDays)
         expect(mine.failedDays).toEqual(orig.failedDays)
         expect(mine.days).toEqual(orig.days)
@@ -171,7 +175,7 @@ describe('computeRange equals the original _computeAttendanceRange', () => {
   })
   it('with no corrections', async () => {
     const { orig, mine } = await run('templates', 7, { corr: false })
-    expect(j(mine.byEmp)).toEqual(j(orig.byEmp))
+    expect(sameRules(mine.byEmp)).toEqual(sameRules(orig.byEmp))
   })
   it('an unreadable day is reported as failed, not as a day nobody punched', async () => {
     const { orig, mine } = await run('templates', 5, { unreadDay: '2026-12-09' })
@@ -191,7 +195,7 @@ describe('shift requests: computeRange equals the original with approved request
     for (const seed of [1, 2, 3])
       it(`${pk} seed ${seed}`, async () => {
         const { orig, mine } = await run(pk, seed, { requests: REQUESTS })
-        expect(j(mine.byEmp)).toEqual(j(orig.byEmp))
+        expect(sameRules(mine.byEmp)).toEqual(sameRules(orig.byEmp))
         expect(mine.failedDays).toEqual(orig.failedDays)
         expect(mine.noPunchDays).toEqual(orig.noPunchDays)
         expect(!!mine.shiftRequestsUnread).toBe(!!orig.shiftRequestsUnread)
@@ -233,7 +237,7 @@ describe('shift requests: computeRange equals the original with approved request
       expect(orig.failedDays).toEqual(orig.days)
       expect(mine.failedDays).toEqual(orig.failedDays)
       expect(j(orig.byEmp)).toEqual(j(none.byEmp))
-      expect(j(mine.byEmp)).toEqual(j(orig.byEmp))
+      expect(sameRules(mine.byEmp)).toEqual(sameRules(orig.byEmp))
     }
   })
   it('a server refusal (rules not published) means no request exists: nothing changes and nothing is unread', async () => {
@@ -242,7 +246,7 @@ describe('shift requests: computeRange equals the original with approved request
     expect(orig.shiftRequestsUnread).toBeUndefined()
     expect(orig.failedDays).toEqual(none.failedDays)
     expect(j(orig.byEmp)).toEqual(j(none.byEmp))
-    expect(j(mine.byEmp)).toEqual(j(orig.byEmp))
+    expect(sameRules(mine.byEmp)).toEqual(sameRules(orig.byEmp))
   })
   it('a failed read with templates off is not even attempted: nothing is unread', async () => {
     const { orig, mine } = await run('off', 2, { requests: REQUESTS, srFail: 'unread' })

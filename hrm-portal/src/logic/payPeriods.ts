@@ -10,7 +10,7 @@ let _loadedPolicies = null
 /** The page's loaded hrm_policies/main (hrm.js `hrmPolicies`). Call it once the policy document is read; null falls back to the shipped defaults. */
 export function setLoadedPolicies(p) { _loadedPolicies = p && typeof p === 'object' ? p : null }
 export function getLoadedPolicies() { return _loadedPolicies }
-const HSHIFT_POLICY_KEYS = ['shiftTemplatesActive', 'shiftTemplatesFrom', 'shiftTemplates', 'lateCountBeforeAbsent', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive',
+const HSHIFT_POLICY_KEYS = ['shiftTemplatesActive', 'shiftTemplatesFrom', 'shiftTemplates', 'lateCountBeforeAbsent', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes', 'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive',
   'holidays', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes', 'otMultiplier', 'otMinGrade', 'otCountFrom', 'lunchMinutes', 'managerialExemptFromDeductions', 'workingDaysPerMonth']
 // hshiftPoliciesFor
 export function hshiftPoliciesFor(policies) {
