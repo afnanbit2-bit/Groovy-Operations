@@ -6812,6 +6812,15 @@ html.pd-fullscreen{overflow:hidden;overscroll-behavior:none}
 body.pd-fullscreen .topbar,body.pd-fullscreen #sidebar,body.pd-fullscreen #mob-nav{display:none!important}
 .pdv2-bar{display:flex;position:fixed;top:0;left:0;right:0;z-index:121;box-sizing:border-box;height:var(--pdv2-bar-h);padding:env(safe-area-inset-top,0px) max(10px,env(safe-area-inset-right,0px)) 0 max(4px,env(safe-area-inset-left,0px));align-items:center;background:color-mix(in srgb,var(--surface) 84%,transparent);-webkit-backdrop-filter:saturate(180%) blur(22px);backdrop-filter:saturate(180%) blur(22px);border-bottom:.5px solid var(--border);font-family:var(--pdv2-ff)}
 .pdv2-home{display:inline-flex;align-items:center;gap:0;min-width:44px;min-height:44px;padding:0 12px 0 2px;border:0;border-radius:12px;background:none;color:var(--pdv2-acc);font:400 17px/22px var(--pdv2-ff);letter-spacing:-.3px;cursor:pointer;transition:opacity .2s,background .2s}
+.pdv2-acct{margin-left:auto;display:flex;align-items:center;gap:4px;min-width:0;position:relative;z-index:1}
+.pdv2-acct-n{max-width:84px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:400 13px/18px var(--pdv2-ff);color:var(--text-muted,var(--pdv2-acc))}
+.pdv2-out{min-width:44px;min-height:44px;padding:0 10px;border:0;border-radius:12px;background:none;color:var(--pdv2-acc);font:600 15px/22px var(--pdv2-ff);letter-spacing:-.2px;cursor:pointer;white-space:nowrap;transition:opacity .2s,background .2s}
+.pdv2-out:hover{background:var(--pdv2-tint)}
+.pdv2-out:active{opacity:.45}
+.pdv2-out:focus-visible{outline:2px solid var(--pdv2-acc);outline-offset:1px}
+.pdv2-acct-n{display:none}   /* phones: the title and Log out need the width */
+@media (min-width:481px){.pdv2-acct-n{display:block;max-width:84px}}
+@media (min-width:601px){.pdv2-acct-n{max-width:200px;font-size:15px}}
 .pdv2-home:hover{background:var(--pdv2-tint)}
 .pdv2-home:active{opacity:.45}
 .pdv2-home:focus-visible{outline:2px solid var(--pdv2-acc);outline-offset:1px}
