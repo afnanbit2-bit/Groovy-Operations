@@ -159,9 +159,7 @@ describe('Late and early leave', () => {
     const e = env()
     e.policies = { ...POL, shiftTemplatesActive: false }
     expect(R.findReport('late')!.note!(e)).toContain('templates are off')
-    expect(R.findReport('late')!.note!(env())).toBe(R.countsFromNote(POL)) // templates on: only the start-date note
-    expect(R.countsFromNote(POL)).toContain('counted from 1 Nov 2026')
-    expect(R.countsFromNote({})).toContain('no start date')
+    expect(R.findReport('late')!.note!(env())).toBe('') // templates on: no note
   })
 })
 

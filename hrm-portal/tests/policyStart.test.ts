@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { resolve } from 'node:path'
 import { isActiveEmployee, activeEmployees } from '@/logic/active'
-import { countsOn, policyStarts, countingFrom } from '@/logic/policyStart'
+import { countsOn, policyStarts } from '@/logic/policyStart'
 import { pcoreAttendanceWindow } from '@/logic/payrollCore'
 import * as S from '@/logic/shifts'
 import * as L from '@/logic/leave'
@@ -62,7 +62,6 @@ describe('policy start dates: the helper agrees with the originals', () => {
   it('attendanceCountsFrom is cleaned exactly like payroll-core pcorePolicy', () => {
     for (const p of POLS) {
       expect(policyStarts(p).attendanceCountsFrom).toBe(OP.pcorePolicy(p).attendanceCountsFrom)
-      expect(countingFrom(p)).toBe(OP.pcorePolicy(p).attendanceCountsFrom)
     }
   })
   it('templates, overtime and leave follow hshiftActiveOn, hshiftOtActiveOn and hleaveActiveOn on every date', () => {
