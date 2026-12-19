@@ -57,23 +57,6 @@ export const useDepartmentsStore = defineStore('departments', () => {
     }
   }
 
-  /** Add one name. `known` is every department the picker shows now (the duplicate check runs against it). Returns the saved spelling in `name`. */
-  async function add(raw: string, known: string[]): Promise<Done & { name?: string }> {
-    if (!canAdd.value) return fail(session.role.value !== 'owner' ? 'Only owners can create a department.' : OFF)
-    const v = D.checkNewDept(raw, known)
-    if (!v.ok) return fail(v.error)
-    try {
-      // read again first, so a department added on another screen a minute ago is kept, not overwritten
-      const cur = await readLive()
-      const again = D.checkNewDept(v.name, [...known, ...cur.names])
-      if (!again.ok) return fail(again.error)
-      await put({ ...cur, names: [...cur.names, v.name] })
-      return { ok: true, message: `${v.name} was added and selected.`, name: v.name }
-    } catch (e) {
-      return fail(isDenied(e) ? 'Not saved: this login is not allowed to save departments.' : `Not saved: ${(e as Error).message || 'try again'}`)
-    }
-  }
-
   // ---- the Departments page ----
   const msgOf = (e: unknown): Done => fail(isDenied(e) ? 'Not saved: this login is not allowed to save departments.' : `Not saved: ${(e as Error).message || 'try again'}`)
   const refuse = (): Done | null => (canAdd.value ? null : fail(session.role.value !== 'owner' ? 'Only owners can change departments.' : OFF))
@@ -166,5 +149,5 @@ export const useDepartmentsStore = defineStore('departments', () => {
     }
   }
 
-  return { extras, shifts, custom, config, loaded, canAdd, canWrite: canAdd, load, add, create, setShift, rename, remove }
+  return { extras, shifts, custom, config, loaded, canAdd, canWrite: canAdd, load, create, setShift, rename, remove }
 })
