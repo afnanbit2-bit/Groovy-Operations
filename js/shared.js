@@ -487,46 +487,90 @@ const IL_PER=15,IL_MAX_PAGES=1000;   // effectively uncapped — page through al
 let _toastTimer=null;
 function showToast(msg,isErr=false){const t=document.getElementById('toast');t.textContent=msg;t.className='toast show'+(isErr?' err':'');clearTimeout(_toastTimer);_toastTimer=setTimeout(()=>t.className='toast',Math.min(9000,Math.max(3200,String(msg==null?'':msg).length*60)));}
 
-// ── Service worker update banner ──
-// sw.js always calls self.skipWaiting() on install, so a new SW takes
-// control of every open tab on its own — but the HTML/JS already loaded
-// into memory doesn't retroactively change until the page actually
-// reloads. Without this, someone who leaves a tab open indefinitely can
-// sit on stale code silently, with no sign a newer version even shipped.
-// This shows a persistent bottom bar the moment an update is detected,
-// with an explicit "Refresh now" button — never an automatic reload,
-// since that could wipe an in-progress form (a PO, a gate pass, …).
-//
-// index.html only (the main app) — color-backfill.html and
-// pantone-importer.html are standalone tool pages that don't load
-// shared.js, so they keep silent-update-on-next-visit as before.
-//
-// Scope: this fixes staleness for HTML/CSS/JS content. It does NOT force
-// an already-installed home-screen/desktop icon image to refresh — that's
-// a WebAPK/OS-level artifact outside any web page's control. The browser
-// checks and may silently re-mint it in the background over time; the
-// only guaranteed-immediate fix for the icon specifically is to uninstall
-// and reinstall the app.
-function _swWatchForUpdate(registration){
-  if(!registration)return;
-  registration.addEventListener('updatefound',()=>{
-    const installing=registration.installing;
-    if(!installing)return;
-    installing.addEventListener('statechange',()=>{
-      if(installing.state==='installed'&&navigator.serviceWorker.controller){
-        _showUpdateBanner();
-      }
-    });
-  });
+// ── Silent version swap (no bar, no banner, no button) ──
+// Netlify serves /version.json = {"build":"<id>","min":"<id|number>"}, written at build time by scripts/write-version.mjs
+// (never cached: netlify.toml headers, and sw.js passes it straight to the network). The tab remembers the build it first
+// saw (= the build it is running) and compares every later answer by INEQUALITY, so a Netlify rollback (older version.json)
+// swaps too. Polled every 30 s while visible, on visible, on focus and on navigation. Offline / non-ok / non-JSON = no
+// information, never an update. A different build: registration.update(), wait for the new worker to be active (so the
+// reload cannot be answered from the old precache), then reload at the first SAFE moment: the next page switch (the
+// page is being left anyway), or at once when the page is idle (no field edited, no dialog, no save loader). Never over
+// half-typed data. Running build below `min`: same rules, retried every 5 s. Pure decision: _gvUpdDecide (tests/version-swap.test.js).
+//   gv-upd-pure:start
+function _gvUpdParse(text){
+  let j;try{j=JSON.parse(text);}catch(e){return null;}
+  if(!j||typeof j!=='object'||typeof j.build!=='string'||!/^[\w.-]{1,64}$/.test(j.build))return null;
+  const m=(typeof j.min==='string'||typeof j.min==='number')?String(j.min).trim():'';
+  return{build:j.build,min:/^[\w.-]{0,64}$/.test(m)?m:''};
 }
-function _showUpdateBanner(){
-  if(document.getElementById('sw-update-banner'))return;
-  const bar=document.createElement('div');
-  bar.id='sw-update-banner';
-  bar.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:2000;background:#111;color:#fff;padding:12px 16px;display:flex;align-items:center;justify-content:center;gap:14px;font-size:14px;box-shadow:0 -2px 12px rgba(0,0,0,.25);flex-wrap:wrap;text-align:center';
-  bar.innerHTML=`<span>A new version of Groovy Ops is available.</span><button onclick="location.reload()" style="background:var(--surface);color:var(--text);border:none;padding:7px 16px;border-radius:7px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;flex-shrink:0">Refresh now</button>`;
-  document.body.appendChild(bar);
+function _gvUpdLead(id){const m=/^(\d+)/.exec(String(id||''));return m?Number(m[1]):NaN;}
+function _gvUpdForced(running,min){
+  const lo=_gvUpdLead(running),hi=_gvUpdLead(min);
+  return !!min&&hi>0&&lo<hi;
 }
+function _gvUpdDecide(c){
+  const s=c.served;
+  if(!s||!c.running||s.build===c.running)return{pending:false,forced:false,swap:false};
+  const safe=!c.dirty&&!c.dialog&&!c.busy;
+  return{pending:true,forced:_gvUpdForced(c.running,s.min),swap:c.ready!==false&&(!!c.navigating||safe)};
+}
+//   gv-upd-pure:end
+let _gvUpdRunning=null,_gvUpdServed=null,_gvUpdDirty=false,_gvUpdSwReady=false,_gvUpdSwAsked=false,_gvUpdFlight=false,_gvUpdForceTimer=null;
+const _GV_UPD_FIELD='input,textarea,select,[contenteditable=""],[contenteditable="true"]';
+function _gvUpdDialogOpen(){
+  const q=document.querySelectorAll('[role="dialog"],.hrm-modal-back,.ma-modal-back,.modal.open');
+  for(let i=0;i<q.length;i++)if(q[i].getClientRects().length>0)return true;
+  return false;
+}
+function _gvUpdCtx(navigating){
+  return{running:_gvUpdRunning,served:_gvUpdServed,dirty:_gvUpdDirty,dialog:_gvUpdDialogOpen(),busy:(typeof _gvBufCount==='number'&&_gvBufCount>0),navigating:!!navigating,ready:_gvUpdSwReady};
+}
+function _gvUpdTry(navigating){
+  const d=_gvUpdDecide(_gvUpdCtx(navigating));
+  if(d.forced&&!_gvUpdForceTimer)_gvUpdForceTimer=setInterval(()=>_gvUpdTry(false),5000);
+  if(d.swap&&navigator.onLine!==false){try{location.reload();}catch(e){}return true;}
+  return false;
+}
+// Ask the browser for the new worker and mark ready once it is active (or when there is none to wait for).
+function _gvUpdPrepare(){
+  if(_gvUpdSwAsked||!('serviceWorker' in navigator)){if(!('serviceWorker' in navigator))_gvUpdSwReady=true;return;}
+  _gvUpdSwAsked=true;
+  const done=()=>{_gvUpdSwReady=true;_gvUpdTry(false);};
+  navigator.serviceWorker.getRegistration().then(reg=>{
+    if(!reg)return done();
+    const watch=w=>{if(!w)return false;if(w.state==='activated'){done();return true;}w.addEventListener('statechange',()=>{if(w.state==='activated')done();});return true;};
+    return Promise.resolve(reg.update()).then(()=>{if(!watch(reg.installing||reg.waiting))done();},done);
+  }).catch(done);
+  setTimeout(()=>{if(!_gvUpdSwReady)done();},15000); // a stuck install must not block the swap for ever
+}
+function _gvUpdPoll(){
+  if(_gvUpdFlight||navigator.onLine===false)return;
+  _gvUpdFlight=true;
+  fetch('/version.json',{cache:'no-store',credentials:'same-origin'})
+    .then(r=>r.ok?r.text():null)
+    .then(t=>{
+      const v=t==null?null:_gvUpdParse(t);
+      if(!v)return;
+      if(_gvUpdRunning==null){_gvUpdRunning=v.build;return;}
+      _gvUpdServed=v;
+      if(v.build!==_gvUpdRunning){_gvUpdPrepare();_gvUpdTry(false);}
+      else{_gvUpdSwAsked=false;_gvUpdSwReady=false;}
+    })
+    .catch(()=>{})
+    .then(()=>{_gvUpdFlight=false;});
+}
+function _gvUpdStart(){
+  if(typeof document==='undefined'||_gvUpdStart.done)return;
+  _gvUpdStart.done=true;
+  const mark=e=>{if(e.target&&e.target.matches&&e.target.matches(_GV_UPD_FIELD))_gvUpdDirty=true;};
+  document.addEventListener('input',mark,true);
+  document.addEventListener('change',mark,true);
+  setInterval(()=>{if(document.visibilityState==='visible')_gvUpdPoll();},30000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){_gvUpdPoll();_gvUpdTry(false);}});
+  window.addEventListener('focus',()=>{_gvUpdPoll();_gvUpdTry(false);});
+  _gvUpdPoll();
+}
+_gvUpdStart();
 
 // ════════════════════════════════════════════════════════════════════════
 //  Global loading system — one set of loaders for every section:
@@ -1554,6 +1598,8 @@ window._hrmNotifAction=function(url){
 // reachable from the chrome rather than the sidebar belongs here.
 const _CHROME_PAGES=['profile','bug-tracker'];
 window.showPage=async function(id){
+  if(_gvUpdTry(true))return; // a newer build is waiting: the page switch is the safe moment to load it
+  _gvUpdDirty=false;_gvUpdPoll();
   _qaNormalizeSession();
   // Fulfilment account is scoped to Daily Performance — ignore any nav to
   // other pages (e.g. the topbar logo's dashboard link) EXCEPT the chrome

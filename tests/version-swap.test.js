@@ -1,0 +1,60 @@
+/* Silent version swap (js/shared.js _gvUpd* pure functions, scripts/write-version.mjs). The real functions are sliced
+   out of shared.js between the gv-upd-pure markers and run against plain values; no browser, no network. */
+'use strict';
+const fs=require('fs'),path=require('path'),vm=require('vm');
+const {suite}=require('./harness');
+
+const src=fs.readFileSync(path.join(__dirname,'..','js','shared.js'),'utf8');
+const a=src.indexOf('//   gv-upd-pure:start'),b=src.indexOf('//   gv-upd-pure:end');
+const sb={};
+vm.runInNewContext(src.slice(a,b)+';this.api={_gvUpdParse,_gvUpdForced,_gvUpdDecide};',sb);
+const {_gvUpdParse:parse,_gvUpdForced:forced,_gvUpdDecide:decide}=sb.api;
+const A='1760000000-aaaaaaa',B='1760000500-bbbbbbb';
+const sv=(build,min)=>({build,min:min||'0'});
+const idle={dirty:false,dialog:false,busy:false};
+const j=o=>JSON.parse(JSON.stringify(o));
+
+module.exports=async function(){
+  const s0=suite('silent version swap');const s=Object.create(s0);s.eq=(n,g,e)=>s0.eq(n,JSON.stringify(g),JSON.stringify(e));
+  s.section('parse');
+  s.eq('marker',j(parse('{"build":"1-abc","min":"0"}')),{build:'1-abc',min:'0'});
+  s.eq('numeric min',parse('{"build":"x","min":5}').min,'5');
+  ['','not json','<html></html>','{}','{"build":""}','{"build":7}','null','[]','{"build":"a b"}'].forEach(t=>s.eq('garbage is no information: '+JSON.stringify(t),parse(t),null));
+  s.section('min forcing');
+  s.eq('blank never forces',forced(A,''),false);
+  s.eq('0 never forces',forced(A,'0'),false);
+  s.eq('older than min forces',forced(A,'1760000001'),true);
+  s.eq('newer than min does not',forced(B,'1760000001'),false);
+  s.eq('id without a number is never forced',forced('dev','1760000001'),false);
+  s.section('decide');
+  const d=(c)=>j(decide(c));
+  s.eq('same build is a no-op',d({running:A,served:sv(A),...idle}),{pending:false,forced:false,swap:false});
+  s.eq('offline / 403 / garbage (served null) is a no-op',d({running:A,served:null,...idle}).pending,false);
+  s.eq('unknown running build is a no-op',d({running:null,served:sv(B),...idle}).pending,false);
+  s.eq('different build is pending and swaps at once when idle',d({running:A,served:sv(B),...idle}),{pending:true,forced:false,swap:true});
+  s.eq('dirty form blocks',d({running:A,served:sv(B),...idle,dirty:true}),{pending:true,forced:false,swap:false});
+  s.eq('open dialog blocks',d({running:A,served:sv(B),...idle,dialog:true}).swap,false);
+  s.eq('save loader blocks',d({running:A,served:sv(B),...idle,busy:true}).swap,false);
+  s.eq('navigation swaps even when dirty, in a dialog and busy',d({running:A,served:sv(B),dirty:true,dialog:true,busy:true,navigating:true}).swap,true);
+  s.eq('navigation without a new build does nothing',d({running:A,served:sv(A),...idle,navigating:true}).swap,false);
+  s.eq('min forces under the same safety rules',d({running:A,served:sv(B,'1760000100'),...idle}),{pending:true,forced:true,swap:true});
+  s.eq('forced but dirty still waits',d({running:A,served:sv(B,'1760000100'),...idle,dirty:true}).swap,false);
+  s.eq('rollback (older build served) swaps',d({running:B,served:sv(A),...idle}).swap,true);
+  s.eq('after the swap the running id equals the served id: no loop',d({running:A,served:sv(A),...idle}).pending,false);
+  s.eq('worker not active yet blocks every swap',d({running:A,served:sv(B),...idle,navigating:true,ready:false}).swap,false);
+  s.section('write-version.mjs');
+  const {makeVersion}=await import('../scripts/write-version.mjs');
+  s.eq('sha + seconds',makeVersion({COMMIT_REF:'0123456789abcdef'},'0',1760000000999),{build:'1760000000-0123456',min:'0'});
+  s.eq('no commit: seconds only',makeVersion({},'',1760000000000),{build:'1760000000',min:'0'});
+  s.eq('min from the first non-comment line',makeVersion({},'# c\n\n1760000100\n',1),{build:'0',min:'1760000100'});
+  s.eq('junk min falls back to 0',makeVersion({},'a b c',1).min,'0');
+  s.section('wiring');
+  const sw=fs.readFileSync(path.join(__dirname,'..','sw.js'),'utf8');
+  s.ok('sw.js passes /version.json to the network',/pathname === '\/version\.json'\) return;/.test(sw));
+  const toml=fs.readFileSync(path.join(__dirname,'..','netlify.toml'),'utf8');
+  s.ok('netlify.toml: version.json is no-store',/for = "\/version\.json"[\s\S]{0,120}no-store/.test(toml));
+  s.ok('netlify.toml: build writes version.json first',/command = "node scripts\/write-version\.mjs && cd hrm-portal/.test(toml));
+  s.ok('version.json is gitignored, not committed',/^\/version\.json$/m.test(fs.readFileSync(path.join(__dirname,'..','.gitignore'),'utf8')));
+  s.ok('no update bar left in shared.js',src.indexOf('_showUpdateBanner')<0&&src.indexOf('sw-update-banner')<0);
+  return s0;
+};
