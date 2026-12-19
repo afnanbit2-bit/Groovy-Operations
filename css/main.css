@@ -389,6 +389,65 @@ img{-webkit-user-drag:none}
 .login-acct-foot [hidden]{display:none}
 @media (min-width:561px){.login-sheet{align-items:center}.login-sheet-card{border-radius:24px;margin:16px}}
 @media (prefers-reduced-motion:reduce){.login-sheet,.login-sheet-card{transition:none}}
+/* ── Owner act-as (Dec 2026; Ammar's approved mockup) ───────────────────────
+   js/actas.js. Amber #FF7A1A is used nowhere else in the app, on purpose: a
+   screen in this colour is somebody else's session. */
+.aa-ro input{color:var(--au-dim)}
+.aa-chip{position:absolute;right:calc(14px*var(--au-s));font-size:12px;font-weight:700;color:var(--au-ring);border:1px solid var(--au-hair);border-radius:999px;padding:3px 10px;background:var(--soft)}
+.aa-sel{flex:1;min-width:0;height:100%;background:transparent;border:0;color:inherit;font:inherit;padding:0 calc(70px*var(--au-s)) 0 calc(48px*var(--au-s));outline:0;appearance:none}
+.aa-sel[hidden]{display:none}
+.aa-sel+.aa-chip{pointer-events:none}
+#aa-pass{padding-right:calc(56px*var(--au-s))}
+#aa-confirm .au-fld{margin-bottom:6px}
+#aa-confirm .login-input{margin-bottom:6px}
+.aa-err{margin:2px 4px 8px;font-size:14px;font-weight:600;color:var(--au-hint)}
+.aa-err[hidden]{display:none}
+#aa-confirm .btn-login,#aa-confirm .btn-login-alt{margin-top:10px}
+.login-sheet-card p.aa-cap{text-align:center;font-size:14px;margin:6px 0 2px}
+.login-sheet-card.aa-wide{max-width:480px;height:min(92%,780px);display:flex;flex-direction:column}
+.aa-search{display:flex;align-items:center;position:relative;margin:4px 0 8px;flex:none;background:var(--au-field);border:1.5px solid var(--au-line);border-radius:999px;color:var(--text)}
+.aa-search svg{position:absolute;left:18px}
+.aa-search input{width:100%;height:48px;padding:0 16px 0 48px;border:0;background:transparent;color:inherit;font:inherit;font-size:15px;outline:none;border-radius:999px}
+.aa-search input::placeholder{color:var(--au-ph)}
+.login-acct-list.aa-list{flex:1;min-height:0;max-height:none}
+.aa-row{min-height:60px;padding-top:4px;padding-bottom:4px}
+.aa-row .login-acct-h,.aa-row .login-acct-n{line-height:1.25}
+.aa-user{color:var(--au-ring);opacity:.85}
+.aa-grade{font-style:normal;margin-left:8px;font-size:11px;font-weight:800;letter-spacing:.04em;line-height:1;padding:4px 8px;border-radius:999px;background:var(--soft);border:1px solid var(--au-bar-off);color:var(--au-ring)}
+.aa-row[disabled]{opacity:.5;cursor:default}
+.aa-why{font-size:12px;font-weight:700;color:var(--text);margin-top:2px}
+.aa-empty{padding:18px 8px;text-align:center;color:var(--muted);font-size:15px}
+.aa-entry .login-acct-av{background:rgba(174,176,255,.12);border-color:rgba(174,176,255,.45);color:var(--au-ring)}
+.aa-entry .login-acct-h{color:var(--au-ring);font-weight:600}
+.aa-entry .aa-chev{flex-shrink:0;display:flex;color:var(--muted)}
+.aa-sep{height:1px;background:var(--border);margin:6px 10px}
+.aa-sure-av{display:flex;justify-content:center;margin:6px 0 14px}
+.aa-sure-av .login-acct-av{width:72px;height:72px}
+.aa-sure-av .login-acct-ini{font-size:28px;color:var(--text)}
+.login-sheet-card .aa-c{text-align:center}
+.login-sheet-card p.aa-small{font-size:14px}
+.login-sheet-card .login-sheet-t.aa-c{font-size:22px}
+.aa-pair{display:grid;grid-template-columns:1fr;gap:10px;margin-top:6px}
+.aa-pair .btn-login,.aa-pair .btn-login-alt{margin:0}
+@media (min-width:561px){.aa-pair{grid-template-columns:1fr 1.5fr}}
+/* After Exit or expiry: the note above the sign-in form (frame 8). */
+.aa-endnote{display:flex;align-items:flex-start;gap:12px;margin:0 0 18px;padding:14px 16px;border-radius:20px;background:rgba(255,122,26,.10);border:1px solid rgba(255,122,26,.55);font-size:15px;line-height:1.4;font-weight:600;color:var(--au-white)}
+.aa-endnote svg{flex:none;margin-top:1px;color:#FF7A1A}
+/* The banner: thin, above the whole app, on every page while acting (frame 6). */
+#aa-banner{position:fixed;top:0;left:0;right:0;z-index:10000;box-sizing:border-box;display:flex;align-items:center;gap:10px;height:30px;padding:0 14px;background:#FF7A1A;color:#1b0c00;border-bottom:1px solid #B84D00;font-size:13px}
+#aa-banner[hidden]{display:none}
+#aa-banner .aa-ic{display:flex;flex:none}#aa-banner .aa-ic svg{width:16px;height:16px}
+#aa-banner .aa-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#aa-banner .aa-t b{font-weight:800}
+#aa-banner .aa-time{display:flex;align-items:center;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#aa-banner .aa-time svg{width:14px;height:14px}
+#aa-banner .aa-time b{font-weight:800}
+#aa-banner .aa-exit{position:relative;min-height:22px;padding:0 12px;border-radius:999px;border:0;background:#1b0c00;color:#ffb067;font:inherit;font-weight:800;font-size:12px;cursor:pointer}
+#aa-banner .aa-exit::after{content:"";position:absolute;inset:-11px -6px}
+html.aa-on #scr-app{padding-top:30px;box-sizing:border-box}
+html.aa-on .topbar{top:30px}
+@media (max-width:560px){#aa-banner{gap:8px;padding:0 10px;font-size:12px}}
+
 /* The phone's top bar: logo, bell, avatar — nothing that wraps or falls
    off the edge. "Change password" wrapped onto two lines and pushed Sign
    out off the screen; both live on the Profile card (the avatar). */

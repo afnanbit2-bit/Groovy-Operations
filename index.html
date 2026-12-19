@@ -55,7 +55,7 @@
 </script>
 <!-- flatpickr's base sheet FIRST, so css/main.css restyles it to the app's tokens (The Board, P1). -->
 <link rel="stylesheet" href="/assets/vendor/flatpickr-4.6.13.min.css">
-<link rel="stylesheet" href="/css/main.css?v=20261218pdv2p9css">
+<link rel="stylesheet" href="/css/main.css?v=20261219aa1css">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#000000">
 <script>try{if(window.__gvThemeDark)document.querySelector('meta[name="theme-color"]').setAttribute('content','#0E0E10');}catch(e){}</script>
@@ -190,6 +190,40 @@ if('serviceWorker' in navigator){
       </div>
     </div>
   </div>
+  <!-- Owner act-as ("Sign in as an employee", Dec 2026; Ammar's approved mockup). Three sheets, shown only from the key
+       sheet's last row, which js/actas.js adds on a device that has an owner saved. Nothing here stores a password:
+       the field is cleared the moment it is used. The owner is always re-checked on the server (netlify/functions/act-as.js). -->
+  <div class="login-sheet" id="aa-confirm" hidden onclick="if(event.target===this)window.aaCancel()">
+    <div class="login-sheet-card" role="dialog" aria-labelledby="aa-confirm-t">
+      <div class="login-sheet-grab" aria-hidden="true"></div>
+      <div class="login-sheet-t" id="aa-confirm-t">Confirm it’s you</div>
+      <p>Signing in as someone else needs your own password first.</p>
+      <div class="au-fld"><label class="login-field-label" for="aa-owner">Your username</label><div class="login-input aa-ro"><svg class="login-ico" aria-hidden="true"><use href="#au-i-user"/></svg><input id="aa-owner" readonly tabindex="-1"><select id="aa-owner-sel" class="aa-sel" aria-label="Your username" hidden></select><span class="aa-chip">Owner</span></div></div>
+      <div class="au-fld"><label class="login-field-label" for="aa-pass">Password</label><div class="login-input"><svg class="login-ico" aria-hidden="true"><use href="#au-i-lock"/></svg><input id="aa-pass" type="password" name="aa-confirm-pass" placeholder="Your password" autocomplete="off" autocapitalize="none" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();window.aaConfirmPassword()}"><button type="button" class="login-eye" id="aa-eye" onclick="window.aaTogglePass()" aria-label="Show password"><svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+        <p class="aa-err" id="aa-err" role="alert" hidden></p></div>
+      <button type="button" class="btn-login" id="aa-confirm-btn" onclick="window.aaConfirmPassword()"><span id="aa-confirm-lbl">Confirm</span><svg class="login-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      <button type="button" class="btn-login-alt" id="aa-pk-btn" onclick="window.aaConfirmPasskey()" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 5.5A8 8 0 0120 12v1.5"/><path d="M4 9.5A8 8 0 004 13c0 2 .5 3.6 1.3 5"/><path d="M8.3 20.3A11 11 0 017 13a5 5 0 0110 0v1"/><path d="M12 13c0 3.2.9 5.8 2.4 7.8"/><path d="M16.9 17.2c.3 1.3.7 2.4 1.3 3.3"/><path d="M9.6 9.2A3 3 0 0115 11"/></svg><span>Use passkey instead</span></button>
+      <p class="aa-cap">Needed every time. Nothing is stored.</p>
+    </div>
+  </div>
+  <div class="login-sheet" id="aa-pick" hidden onclick="if(event.target===this)window.aaCancel()">
+    <div class="login-sheet-card aa-wide" role="dialog" aria-labelledby="aa-pick-t">
+      <div class="login-sheet-grab" aria-hidden="true"></div>
+      <div class="login-sheet-t" id="aa-pick-t">Sign in as an employee</div>
+      <div class="aa-search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg><input id="aa-q" type="search" placeholder="Search name or department" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Search name or department" oninput="window.aaFilter()"></div>
+      <div class="login-acct-list aa-list" id="aa-list"></div>
+    </div>
+  </div>
+  <div class="login-sheet" id="aa-sure" hidden onclick="if(event.target===this)window.aaCancel()">
+    <div class="login-sheet-card" role="dialog" aria-labelledby="aa-sure-t">
+      <div class="login-sheet-grab" aria-hidden="true"></div>
+      <div class="aa-sure-av" id="aa-sure-av" aria-hidden="true"></div>
+      <div class="login-sheet-t aa-c" id="aa-sure-t"></div>
+      <p class="aa-c"><b id="aa-sure-n"></b><br><span id="aa-sure-d"></span></p>
+      <p class="aa-c aa-small">You will see and do everything as <span id="aa-sure-f"></span>. Everything you do is real and recorded. Session ends after 30 minutes.</p>
+      <div class="aa-pair"><button type="button" class="btn-login-alt" onclick="window.aaBack()"><span>Cancel</span></button><button type="button" class="btn-login" id="aa-sure-go" onclick="window.aaStart()"><span id="aa-sure-lbl"></span></button></div>
+    </div>
+  </div>
   <!-- Forgot password: a sheet OVER the screen, not a box pushed into the
        form — the box shoved everything up (Afnan's recording, 27 Sept). -->
   <div class="login-sheet" id="login-help" hidden onclick="if(event.target===this)window.loginForgot(false)">
@@ -304,9 +338,10 @@ window.__vendorFallback=function(url){
 <script src="/assets/vendor/flatpickr-4.6.13.min.js" onerror="window.__vendorFallback&&window.__vendorFallback('https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js')"></script>
 <script src="/js/diagnostics.js?v=20260917type"></script>
 <script src="/js/env.js?v=20260929qa"></script>
-<script src="/js/shared.js?v=20261218pdv2r6"></script>
+<script src="/js/shared.js?v=20261219aa1"></script>
 <script src="/js/print-engine.js?v=20261217m07f"></script>
-<script src="/js/auth.js?v=20261218pdv2r6"></script>
+<script src="/js/auth.js?v=20261219aa1"></script>
+<script src="/js/actas.js?v=20261219aa1"></script>
 <script src="/js/pos.js?v=20261217qa1p"></script>
 <script src="/js/po-print.js?v=20261216pf2b"></script>
 <script src="/js/por-core.js?v=20261214pf2a"></script>

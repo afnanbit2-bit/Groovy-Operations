@@ -33,6 +33,7 @@
 // backwards (a cloned key); the Firebase user exists and is not disabled.
 const crypto = require("crypto");
 const admin = require("firebase-admin");
+const actas = require("../lib/actas-core.js");
 
 const CHALLENGE_TTL_MS = 2 * 60 * 1000;
 // The deployed site. A preview deploy lives on its own host, and a passkey
@@ -160,6 +161,13 @@ async function uidFromToken(app, idToken) {
   try { return await app.auth().verifyIdToken(idToken); } catch { return null; }
 }
 
+// Adding or removing a passkey changes who can sign in as this account: never from an owner's act-as session
+// (netlify/lib/actas-core.js). Returns a ready 403 response, or null.
+function refuseActAs(caller) {
+  const r = actas.actAsRefusal(caller);
+  return r ? json(r.status, { error: r.error }) : null;
+}
+
 async function empIdFor(db, uid, email) {
   try {
     const acct = await db.collection("user_accounts").doc(uid).get();
@@ -193,6 +201,7 @@ exports.handler = async function (event) {
     if (action === "register-options") {
       const caller = await uidFromToken(app, body.idToken);
       if (!caller) return json(401, { error: "Sign in again first." });
+      { const blocked = refuseActAs(caller); if (blocked) return blocked; }
       const c = await newChallenge(db, { type: "reg", uid: caller.uid, rpId: info.rpId });
       return json(200, Object.assign(c, { rpId: info.rpId, userId: b64u(Buffer.from(caller.uid, "utf8")) }));
     }
@@ -200,6 +209,7 @@ exports.handler = async function (event) {
     if (action === "register") {
       const caller = await uidFromToken(app, body.idToken);
       if (!caller) return json(401, { error: "Sign in again first." });
+      { const blocked = refuseActAs(caller); if (blocked) return blocked; }
       const c = await takeChallenge(db, body.challengeId, "reg");
       if (!c || c.uid !== caller.uid || c.rpId !== info.rpId) return json(400, { error: "That set-up expired. Try again." });
       const cred = body.credential || {};
@@ -275,6 +285,7 @@ exports.handler = async function (event) {
     if (action === "remove") {
       const caller = await uidFromToken(app, body.idToken);
       if (!caller) return json(401, { error: "Sign in again first." });
+      { const blocked = refuseActAs(caller); if (blocked) return blocked; }
       const ref = db.collection("passkeys").doc(String(body.id || "x"));
       const snap = await ref.get();
       if (snap.exists && snap.data().uid !== caller.uid) return json(403, { error: "That key is not yours." });
