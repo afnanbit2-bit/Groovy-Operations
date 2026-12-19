@@ -139,7 +139,7 @@ Nothing was invoked against the network or Firebase. **A real deploy preview can
    - Sign out from the portal: cookie gone.
 7. **Merge** (your decision): `gh pr ready 118` then merge in GitHub. Before merging re-read `CACHE_VERSION` on both sides (branch `v438`; `origin/main` was `v437` at last fetch); if main moved, bump past both. Rollback: revert the merge commit; or revert only `bb4c94c` to go back to Node 18.
 8. **Open to managers** (optional): `HRM_ACCESS=managers`, redeploy (env changes need one). Rollback: set back to `owner`.
-9. **Open to workers: ONLY after the Firestore rules lockdown from the sign-up thread is live**: `HRM_ACCESS=all`, redeploy. Rollback: `owner`, redeploy. Store, viewer, QA and similar accounts stay refused until their claim is `worker`.
+9. **Open to workers: ONLY after the Firestore rules lockdown from the sign-up thread is live**: `HRM_ACCESS=all`, redeploy. Rollback: `owner`, redeploy. Store, viewer, fulfilment and every other role-scoped login now map to `worker` (own records only; DECISIONS.md D6 superseded 19 Dec 2026, Ammar); QA stays the pinned read-only identity.
 
 ## 7. Known issues and limits
 
