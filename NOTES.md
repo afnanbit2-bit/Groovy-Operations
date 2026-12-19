@@ -487,7 +487,7 @@
 
 ## Act-as (owners) — Dec 2026
 - Key sheet: device with a saved owner lists ONLY the owner account(s) + "Sign in as an employee" (js/actas.js aaOnlyOwners, used by js/auth.js _loginRenderAccounts). No owner saved: unchanged, no row.
-- Banner (30px) pushes full-screen takeovers down: block at END of css/main.css under html.aa-on (must stay after the originals: tests do CSS.indexOf of the first `#main-content.si-takeover{`).
+- Banner (30px) pushes full-screen takeovers down: html.aa-on block sits just BEFORE the first ph-mod-* START block in css/main.css (after the si/ph-takeover originals, which tests locate by CSS.indexOf; the ph-mod-* tests need those blocks to be the trailing run, so nothing may follow them).
 - Browser test: `node tests/e2e/actas.e2e.js` (stub Firebase + stub act-as endpoint); report in /mnt/project-files/hrm/actas-mock/TEST-REPORT.md.
 - Not testable here: real auth_time/custom claims, passkey path, real function. Verify on deploy preview.
 
