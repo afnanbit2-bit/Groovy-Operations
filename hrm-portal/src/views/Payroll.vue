@@ -2,7 +2,6 @@
 // Payroll (Phase 7, mock `payroll`): the "paid through" strip, then Due, All staff, Runs, History and the Period sheet (the payroll register, also opened from Reports). Owners and Mustafa only
 // (the main app's _canViewPayroll). Every figure is a stored payslip figure; what is due comes from the ported engine (logic/payroll.ts). Approve, Unapprove, Mark paid and Pay selected
 // run only with VITE_PAYROLL_WRITE (default ON, =off turns it off). Saving and recalculating a draft is the bar in components/DraftBar.vue (owners only): a person with no payslip yet opens the slip computed in memory ("Not saved yet"); Save draft and Approve (owners) are the writes.
-import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Dialog from '@/components/Dialog.vue'
@@ -15,7 +14,6 @@ import { useFeature, useToast } from '@/composables'
 import { pkr } from '@/logic/payslip'
 import { whenText } from '@/logic/dates'
 import { CYCLES, CYCLE_LABEL, RUN_CHIP, STATE_CHIP, registerCsv, registerRows, registerTotals, slipState } from '@/logic/payroll'
-import { SWITCH_OFF_TEXT } from '@/stores/payrollWriter'
 
 type Tab = 'due' | 'staff' | 'runs' | 'history' | 'sheet'
 const TABS: Array<[Tab, string]> = [['due', 'Due'], ['staff', 'All staff'], ['runs', 'Runs'], ['history', 'History'], ['sheet', 'Period sheet']]
@@ -108,7 +106,6 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
         <div class="sc-sl"><b>{{ ps.strip.n }} of {{ ps.strip.m }} paid through {{ ps.strip.refDay ? whenText(ps.strip.refDay) : '-' }}</b><small>Judged at {{ whenText(ps.today) }}</small></div>
         <div class="prog" role="progressbar" :aria-valuenow="stripPct" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: stripPct + '%' }" /></div>
       </div>
-      <WriteOff v-if="!ps.writeOn" :text="SWITCH_OFF_TEXT" />
       <div class="tabs" role="tablist">
         <button v-for="t in TABS" :key="t[0]" class="tab" :class="{ on: tab === t[0] }" role="tab" type="button" :data-tab="t[0]" :aria-selected="tab === t[0]" @click="tab = t[0]">{{ t[1] }}<template v-if="t[0] === 'due'"> ({{ ps.due.length }})</template></button>
       </div>

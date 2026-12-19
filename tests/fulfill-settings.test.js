@@ -508,7 +508,7 @@ const REVERTS=[
   ['id pattern at load',{mutFul:x=>mut(x,"!/^[A-Za-z0-9_-]{1,40}$/.test(r.id)||","")}],
   ['new-day rev refusal',{mutFul:x=>mut(x,"if(_fulfillCfg().rev!==_fulfillEntryRev)return","if(false)return")}],
   ['rename-back clears alias',{mutFul:x=>mut(x,"for(const k of Object.keys(m))if(fulfillKey(k)===nk)delete m[k];","")}],
-  ['colour determinism',{mutFul:x=>mut(x,"return _FULFILL_COURIER_PALETTE[h%_FULFILL_COURIER_PALETTE.length];","return _FULFILL_COURIER_PALETTE[Math.floor(Math.random()*8)];")}],
+  ['colour determinism',{mutFul:x=>mut(x,"return _FULFILL_COURIER_PALETTE[h%_FULFILL_COURIER_PALETTE.length];","return _FULFILL_COURIER_PALETTE[(globalThis.__fulfillMutTick=(globalThis.__fulfillMutTick|0)+1)%_FULFILL_COURIER_PALETTE.length];")}],
   ['import canon from settings',{mutFul:x=>mut(x,"cfg.dispatched.concat(cfg.returns).forEach(r=>{if(r.active)map[fulfillKey(r.brand)]=r.brand;});","")}],
   ['permission message',{mutFul:x=>mut(x,"showToast('Settings are not published yet — ask an owner to republish firestore.rules.',true)","showToast('Save failed',true)")}],
   ['save gate',{mutFul:x=>mut(x,"window.fulfillSetSave=async function(){\n  if(!_fulfillCanSettings())return showToast('Not allowed.',true);","window.fulfillSetSave=async function(){")}]

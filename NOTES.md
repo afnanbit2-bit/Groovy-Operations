@@ -542,7 +542,17 @@
 ## Next
 - Owner republishes; if Console still fails, bisect in a throwaway project.
 
----
+# HRM portal: remove blue/green info notices (19 Dec 2026)
+## Goal
+- Owner (Ammar): no blue/green/gray info banners anywhere in hrm-portal/src. Red errors and amber warnings stay.
+## Decisions
+- WriteOff.vue deleted with all 16 uses; READ_ONLY_TEXT stays (stores, password). BANNER const in logic/shiftRequests.ts deleted.
+- Overtime/ShiftTimings: the OT count-from line and Overtime status line show only when amber (problem). Shift templates OFF amber stays.
+- Counts kept: Notifications "N unread" (neutral text), Attendance late-to-absent legend and holiday name (neutral text); Kiosk Open and Sign-up Pending counts already on their chips.
+- Kept and listed for owner: Loans "Eligible." green result, Payroll bulk-result blue/red message, Employees gray login-unknown note, Departments neutral owner-note.
+## Done
+- Tests updated (removed notice assertions); vitest, vue-tsc, build, hrm-portal-wiring pass. Local commit only; HOLD: nothing pushed.
+
 # Overtime manager redesign (19 Dec 2026, branch claude/project-thread-zzaktv)
 
 ## Goal

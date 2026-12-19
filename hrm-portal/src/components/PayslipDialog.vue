@@ -3,7 +3,6 @@
 // Display of money is the stored slip; the actions are stores/payrollWriter.ts (ports of the main app's writers) and run only with VITE_PAYROLL_WRITE. Piece and overtime payslips are
 // still made and approved in GRVY Ops (the writer says so when asked). Opened with no stored slip (`slipId` empty, `empId` + `periodStart` given) it shows the slip computed in memory, chip
 // "Not saved yet": nothing is written on open; Save draft and Approve (owners) are the explicit writes, and Approve saves the draft first when there is none.
-import WriteOff from '@/components/WriteOff.vue'
 import DraftBar from '@/components/DraftBar.vue'
 import { computed, ref, onMounted, watch } from 'vue'
 import Dialog from './Dialog.vue'
@@ -13,8 +12,8 @@ import { fromStored } from '@/data/registry'
 import { slipView, pkr, type SlipRecord } from '@/logic/payslip'
 import { slipState, STATE_CHIP, fmtPKR, attendanceWarning, loanIsVariable, loanTypedText, loanTypedInput } from '@/logic/payroll'
 import { whenText, stamp } from '@/logic/dates'
-import { SWITCH_OFF_TEXT } from '@/stores/payrollWriter'
 import { printPayslip } from '@/components/printPayslip'
+import { whyOff } from '@/data/offReasons'
 
 const props = defineProps<{ slipId: string; empId?: string; periodStart?: string }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
@@ -110,6 +109,7 @@ const applied = computed(() => {
 })
 const purchases = computed(() => (s.value?.deductionDetail?.purchases?.items as Array<{ id: string; finalPrice: number }> | undefined) || [])
 const off = computed(() => !ps.writeOn)
+const offTip = computed(() => whyOff({ off: off.value }))
 
 type Done = { ok: boolean; message: string; notes?: string[]; settled?: Promise<Done> }
 async function act(p: Promise<Done>) {
@@ -210,16 +210,15 @@ function startPay() {
         <div v-if="loanVar && !(loanTaken > 0)" class="bn amber" style="grid-column: 1 / -1" role="status" data-testid="pay-loan-none"><span>No loan installment was entered: nothing will be taken from the loan.</span></div>
         <div class="kf"><label for="pf-on">Paid on</label><input id="pf-on" v-model="form.paidOn" class="inp kin" type="date" :max="ps.today" /></div>
         <div class="kf"><label for="pf-by">Handed over by</label><input id="pf-by" v-model="form.by" class="inp kin" type="text" maxlength="60" placeholder="Name" /></div>
-        <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
+        <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off" :title="offTip" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
       </div>
       <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" :input="loanInput" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
-      <WriteOff v-if="ps.canView && off && state === 'approved'" :text="SWITCH_OFF_TEXT" testid="switch-off" />
     </div>
     <template #footer>
       <template v-if="ps.canView">
         <template v-if="state === 'approved'">
-          <button class="btn" type="button" data-act="unapprove" :disabled="ps.busy || off" @click="unapprove">Unapprove</button>
-          <button class="btn pri" type="button" data-act="markpaid" :disabled="ps.busy || off || paying" @click="startPay">Mark paid</button>
+          <button class="btn" type="button" data-act="unapprove" :disabled="ps.busy || off" :title="offTip" @click="unapprove">Unapprove</button>
+          <button class="btn pri" type="button" data-act="markpaid" :disabled="ps.busy || off || paying" :title="offTip" @click="startPay">Mark paid</button>
         </template>
       </template>
       <button class="btn out" type="button" :disabled="printing" title="Opens the print dialog; choose Save as PDF" data-testid="slip-pdf" @click="downloadPdf">Download PDF</button>

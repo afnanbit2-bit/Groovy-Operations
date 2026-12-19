@@ -99,8 +99,6 @@ const hist = computed(() => ps.log.filter((l) => (LOAN_KEYS as readonly string[]
     <div class="kch"><b>Loan table and rules</b></div>
     <div class="kcb">
       <p class="muted" style="margin: 0 0 8px; font-size: 12.5px">What each grade may borrow, and how loans behave.</p>
-      <div v-if="!ps.isOwner" class="bn blue" role="status" data-testid="loans-ro"><span>Read only. Only an owner can change loan limits and rules.</span></div>
-      <div v-else-if="!ps.writeOn" class="bn blue" role="status" data-testid="loans-off"><span>Changing loan limits and rules is switched off until the switch is turned on (VITE_POLICY_WRITE). You can read everything. Use GRVY Ops, Policy Engine, for now.</span></div>
 
       <h4 style="margin: 8px 0 6px">Limits per grade</h4>
       <div class="tw"><table class="kt" style="min-width: 560px" data-testid="loan-table">

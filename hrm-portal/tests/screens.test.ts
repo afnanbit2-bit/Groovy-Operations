@@ -235,7 +235,6 @@ describe('Sign-up Requests', () => {
   it('lists requests with status chips, flags and filters', async () => {
     const { wrapper } = await boot({ role: 'owner', path: '/signup-requests', signup: fake('owner') })
     expect(wrapper.findAll('tr[data-row]').length).toBe(8)
-    expect(text(wrapper.get('[data-testid=signup-requests]'))).toContain('5 sign-up requests waiting for the owner')
     await wrapper.get('[data-chip=Rejected]').trigger('click')
     expect(wrapper.findAll('tr[data-row]').length).toBe(1)
     await wrapper.get('[data-chip=All]').trigger('click')

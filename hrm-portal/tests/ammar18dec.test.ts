@@ -52,7 +52,6 @@ describe('Employees: Login column and fingerprint toggle', () => {
     const f = await login('manager', 'arfat')
     expect(q('[data-testid=emp-table]')!.textContent).not.toContain('Login')
     expect(qa('[data-login]')).toHaveLength(0)
-    expect(q('[data-testid=login-unknown]')).toBeNull()
     qa('[data-emp]')[0].click()
     await settle()
     expect(q('[data-testid=fp-view]')).toBeNull()
@@ -77,7 +76,6 @@ describe('Announcements: who posts', () => {
     expect(q('[data-testid=ann-feed]')).toBeTruthy()
     expect(q('[data-testid=ann-new]')).toBeNull()
     expect(qa('[data-act]')).toHaveLength(0)
-    expect(document.body.textContent).toContain('only the owners and Mustafa post')
   })
   it('a worker cannot post either', async () => {
     await open('worker')

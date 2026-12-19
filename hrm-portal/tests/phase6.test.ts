@@ -414,7 +414,6 @@ describe('policy', () => {
     expect(errors).toEqual([])
     await boot({ role: 'manager', path: '/policy', adapter: p6() })
     await settle()
-    expect(q('[data-testid=policy-ro]')).toBeTruthy()
     expect(q('[data-pcard=workingDaysPerMonth] input')).toBeNull()
     const w = await boot({ role: 'worker', path: '/policy', adapter: p6() })
     await settle()

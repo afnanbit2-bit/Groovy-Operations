@@ -3,12 +3,12 @@
 // calendar) and History (decided days, Undo). The maths is the main app's (logic/shifts.ts computeOt, a tested port) and the rupee rate is the SAME function payroll's
 // otSummary uses (S.otDayRate); logic/overtime.ts has the screen's own pure parts. Approve / Reject write overtime_approvals exactly as before (stores/overtime.ts decide,
 // reduce-only, VITE_OVERTIME_WRITE); a day inside a PAID payslip's period is locked, in the store as well as here. See DECISIONS.md "Overtime manager".
-import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import OtDayRow from '@/components/OtDayRow.vue'
 import { useOvertimeStore } from '@/stores/overtime'
+import { whyOff } from '@/data/offReasons'
 import { useAttendanceStore } from '@/stores/attendance'
 import { useToast } from '@/composables'
 import * as S from '@/logic/shifts'
@@ -176,7 +176,6 @@ const rule = computed(() => {
     <NeedsRules v-else-if="att.baseStatus === 'denied'" title="This login cannot read overtime" text="The rules let owners and managers read the people list and overtime approvals." />
     <div v-else-if="ot.status === 'error'" class="bn red" role="alert"><span>Could not load overtime. Check your connection and try again.</span></div>
     <template v-else>
-      <WriteOff v-if="!ot.writeOn && ot.canApprove" text="Approving from here is switched off until the switch is turned on (VITE_OVERTIME_WRITE). Approve in GRVY Ops, Policy Engine, for now." />
       <div v-if="ot.unread" class="bn red" role="alert"><span>Overtime approvals could not be read, so no overtime is paid until they can be.</span></div>
 
       <section class="otm-sum" data-testid="ot-summary" aria-label="Overtime in rupees">
@@ -230,7 +229,7 @@ const rule = computed(() => {
                 <span class="otm-spark" aria-hidden="true"><i v-for="i in spark(g)" :key="i.key" :class="i.state" :style="{ height: Math.max(12, (i.computed / ot.policy.ot.dailyCapMinutes) * 100) + '%' }" /></span>
                 <span class="otm-amt wt"><b>{{ O.rs(sumPkr(waitingOf(g))) }}</b><small>{{ S.otHM(sumMin(waitingOf(g))) }}</small></span>
               </button>
-              <button v-if="ot.canApprove && waitingOf(g).some(selectable)" class="btn pri sm" type="button" :data-pa="g.e._id" :disabled="busy" @click="decideSet(waitingOf(g), 'approved')">Approve all</button>
+              <button v-if="ot.canApprove && waitingOf(g).some(selectable)" class="btn pri sm" type="button" :data-pa="g.e._id" :disabled="busy" :title="whyOff({ off: !ot.writeOn })" @click="decideSet(waitingOf(g), 'approved')">Approve all</button>
             </div>
             <div v-if="open[g.e._id]" class="otm-dd">
               <div class="otm-cap">
@@ -239,7 +238,7 @@ const rule = computed(() => {
                 <span><s style="background: var(--otm-or); border-color: var(--otm-or)" />Approved. Click or drag the bar, or use the arrow keys.</span>
               </div>
               <OtDayRow
-                v-for="i in waitingOf(g)" :key="i.key" :item="i" :geo="geoOf(i)" :minutes="draft(i)" :selected="!!sel[i.key]" :can-approve="ot.canApprove" :mult="mult" :day-label="dayLabel(i.x.d)"
+                v-for="i in waitingOf(g)" :key="i.key" :item="i" :geo="geoOf(i)" :minutes="draft(i)" :selected="!!sel[i.key]" :can-approve="ot.canApprove" :write-off="!ot.writeOn" :mult="mult" :day-label="dayLabel(i.x.d)"
                 @update:minutes="mins[i.key] = $event" @select="sel[i.key] = $event" @approve="decideOne(i, 'approved')" @reject="decideOne(i, 'rejected')"
               />
               <div class="otm-more"><button type="button" @click="goPerson(g.e._id)">See {{ String(g.e.name).split(' ')[0] }}'s whole month</button></div>
@@ -276,7 +275,7 @@ const rule = computed(() => {
             </div>
             <div class="otm-dd">
               <OtDayRow
-                v-for="i in personItems" :key="i.key" :item="i" :geo="geoOf(i)" :minutes="draft(i)" :selected="!!sel[i.key]" :can-approve="ot.canApprove" :mult="mult" :day-label="dayLabel(i.x.d)"
+                v-for="i in personItems" :key="i.key" :item="i" :geo="geoOf(i)" :minutes="draft(i)" :selected="!!sel[i.key]" :can-approve="ot.canApprove" :write-off="!ot.writeOn" :mult="mult" :day-label="dayLabel(i.x.d)"
                 @update:minutes="mins[i.key] = $event" @select="sel[i.key] = $event" @approve="decideOne(i, 'approved')" @reject="decideOne(i, 'rejected')" @hist="histDo(i)"
               />
               <div v-if="!personItems.length" class="otm-empty" style="border: 0">No overtime this month.</div>
@@ -317,8 +316,8 @@ const rule = computed(() => {
 
       <div v-if="selected.length && ot.canApprove" class="otm-bulk" role="region" aria-label="Selected days" data-testid="ot-bulk">
         <span><b>{{ selected.length }} day{{ selected.length === 1 ? '' : 's' }}</b> selected, {{ O.rs(selPkr) }}</span>
-        <button class="btn sm" type="button" data-ba :disabled="busy" @click="decideSet(selected, 'approved')">Approve</button>
-        <button class="btn sm gh" type="button" data-br :disabled="busy" @click="decideSet(selected, 'rejected')">Reject</button>
+        <button class="btn sm" type="button" data-ba :disabled="busy" :title="whyOff({ off: !ot.writeOn })" @click="decideSet(selected, 'approved')">Approve</button>
+        <button class="btn sm gh" type="button" data-br :disabled="busy" :title="whyOff({ off: !ot.writeOn })" @click="decideSet(selected, 'rejected')">Reject</button>
         <button class="btn sm gh" type="button" data-bc @click="clearAll()">Clear</button>
       </div>
 
