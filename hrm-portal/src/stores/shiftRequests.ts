@@ -13,27 +13,43 @@ import { fail, logActivity, notify, ok, refused, later, usePending, optimistic, 
 import { useAttendanceStore } from './attendance'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
-import { fmtDate } from '@/logic/format'
+import { rowsFor } from '@/logic/departments'
+import { useDepartmentsStore } from './departments'
 
 export const useShiftRequestsStore = defineStore('shiftRequests', () => {
   const store = useStore()
   const who = useActor()
   const att = useAttendanceStore()
+  const deptStore = useDepartmentsStore()
   const rows = ref<R.ShiftReq[]>([])
   const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
   const canAnswer = computed(() => who.isStaff.value && !who.readOnly.value && R.canAnswer(who.u.value))
   const writeOn = computed(() => who.on('shiftRequestsWrite'))
   const people = computed(() => att.people.filter(isActiveEmployee))
+  /** Every department the dialog offers (the Departments page's list: built-in, added by hand, and names found on people). */
+  const departments = computed(() => rowsFor(deptStore.config, people.value).map((r) => r.name))
+  /** The standing request in force for each department (read-only note on the Departments page). */
+  const standing = computed(() => R.standingByDept(rows.value))
 
   async function load() {
     status.value = 'loading'
     try {
-      await att.loadBase()
+      await Promise.all([att.loadBase(), deptStore.load()])
       const list = await store.value.list<Record<string, unknown>>('Shift Request', {}, { fresh: true })
       rows.value = list.map((r) => storedRow<R.ShiftReq>('Shift Request', r)).sort(R.byNewest)
       status.value = 'ready'
     } catch (e) {
       status.value = isDenied(e) ? 'denied' : 'error'
+    }
+  }
+
+  /** Only the approved requests, for the Departments page's standing note. A refusal or a network problem leaves it empty; nothing is shown that was not read. */
+  async function loadApproved() {
+    try {
+      const list = await store.value.list<Record<string, unknown>>('Shift Request', { status: 'approved' }, { fresh: true })
+      rows.value = list.map((r) => storedRow<R.ShiftReq>('Shift Request', r)).sort(R.byNewest)
+    } catch {
+      rows.value = []
     }
   }
 
@@ -48,7 +64,7 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
   async function create(input: R.ReqInput): Promise<Done> {
     const g = gate()
     if (g) return g
-    const b = R.buildRequest(input, people.value, who.u.value, who.name.value, Date.now())
+    const b = R.buildRequest(input, people.value, who.u.value, who.name.value, Date.now(), departments.value)
     if ('error' in b) return fail(b.error)
     try {
       const id = await store.value.addStaff('Shift Request', () => b.data as unknown as Record<string, unknown>)
@@ -75,7 +91,7 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
     const lab = R.TEMPLATE_WORD(done.shift)
     const r = optimistic({
       pending: pendingIds, key: id, failWhat: 'Not saved',
-      ok: action === 'approve' ? `Approved. ${name} is on ${lab} for those dates.` : `Rejected. ${name} stays on the usual shift.`,
+      ok: action === 'approve' ? `Approved. ${name} is on ${lab} ${R.isStanding(done) ? 'from now on' : 'for those dates'}.` : `Rejected. ${name} stays on the usual shift.`,
       apply: () => (rows.value = rows.value.map((x) => (x._id === id ? done : x))),
       rollback: () => (rows.value = rows.value.map((x) => (x._id === id ? snap : x))),
       // the server's copy is checked INSIDE the background write: a request someone else already answered cannot be answered twice (the row then goes back)
@@ -87,7 +103,7 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
       },
       after: () => {
         const emp = att.people.find((p) => p._id === done.employeeId)
-        later(logActivity(action === 'approve' ? 'Shift request approved' : 'Shift request rejected', `${done.employeeName}: ${R.shiftLabel(att.rawPolicy, done.shift)}, ${fmtDate(done.fromDate)} to ${fmtDate(done.toDate)}`, who.actor.value, who.session.role.value))
+        later(logActivity(action === 'approve' ? 'Shift request approved' : 'Shift request rejected', `${done.employeeName}: ${R.shiftLabel(att.rawPolicy, done.shift, done)}, ${R.periodText(done, 'approved').from} to ${R.periodText(done, 'approved').to}`, who.actor.value, who.session.role.value))
         if (emp?.username) later(notify({ ...R.noticeFor(done, verb, att.rawPolicy), forUser: String(emp.username), relatedTo: id }))
       },
     })
@@ -95,5 +111,5 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
     return r
   }
 
-  return { rows, status, pendingIds, canAnswer, writeOn, people, load, create, answer }
+  return { rows, status, pendingIds, canAnswer, writeOn, people, departments, standing, load, loadApproved, create, answer }
 })
