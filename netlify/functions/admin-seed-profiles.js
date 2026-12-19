@@ -16,6 +16,7 @@
 // cannot reach it. Keep the two lists in step with isOwner()/isMustafa() in
 // firestore.rules and _PROFILE_ADMINS in js/profile.js.
 const admin = require("firebase-admin");
+const actas = require("../lib/actas-core.js");
 
 const OWNER_EMAILS = ["afnan@groovy.op", "ammar@groovy.op"];
 const SEED_ADMIN_EMAILS = ["mustafa@groovy.op"];
@@ -58,6 +59,8 @@ exports.handler = async function (event) {
   } catch {
     return json(401, { error: "Could not verify caller identity — sign in again and retry." });
   }
+  // Never from an owner's act-as session (netlify/lib/actas-core.js).
+  { const blocked = actas.actAsRefusal(caller); if (blocked) return json(blocked.status, { error: blocked.error }); }
   const callerEmail = String(caller.email || "").toLowerCase();
   if (!OWNER_EMAILS.includes(callerEmail) && !SEED_ADMIN_EMAILS.includes(callerEmail)) {
     return json(403, { error: "You are not allowed to sync accounts." });

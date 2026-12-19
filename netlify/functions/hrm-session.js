@@ -11,6 +11,7 @@
 // Rate limit: in memory, per client IP. It lives in one function instance and resets on a cold start: it slows
 // hammering, it is not a hard limit.
 // The shared logic is an ES module; this CommonJS function loads it with a dynamic import (esbuild bundles it).
+const actas = require('../lib/actas-core.js')
 let libPromise = null
 function lib() {
   if (!libPromise) libPromise = Promise.all([import('../lib/hrm-gate.mjs'), import('../lib/hrm-userdefs.mjs')]).then(([g, u]) => ({ g, users: u.HRM_USER_ROLES }))
@@ -80,6 +81,9 @@ async function handle(event, deps) {
     deps.failLimiter.hit(ip, deps.now * 1000)
     return refuse(401, { error: 'unauthorized' }, 'token_' + v.reason)
   }
+
+  // An owner's act-as session never gets the portal cookie: the cookie outlives the 30-minute session (netlify/lib/actas-core.js).
+  if (actas.isActing(v.claims)) return refuse(403, { error: 'not_available' }, 'acting', null, { 'Set-Cookie': g.buildClearCookie() })
 
   // A passkey / fingerprint sign-in is a custom-token sign-in whose ID token has no email: Firebase is asked who it is.
   const host = header(event, 'host')

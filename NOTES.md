@@ -485,6 +485,12 @@
 - Files: js/pdv2-roles.js, js/auth.js (USER_DEFS + doLogin accepts full email), firestore.rules, database.rules.json, netlify/lib/{signup-core.js,hrm-userdefs.mjs}, hrm-portal/src/auth/userDefs.ts (generated), tests (roles, chat, costs, ledger, intake, ph-mod-classic md5, emulator denim + rtdb), docs.
 - Owner: republish firestore.rules + database.rules.json; create the 4 Auth users in Console (lower-case emails). Pre-existing failures: invariants theme stamp, theboard HRM pages/countdown, qc-dept-retire arfat/raees nav (fails at origin/main too).
 
+## Act-as (owners) — Dec 2026
+- Key sheet: device with a saved owner lists ONLY the owner account(s) + "Sign in as an employee" (js/actas.js aaOnlyOwners, used by js/auth.js _loginRenderAccounts). No owner saved: unchanged, no row.
+- Banner (30px) pushes full-screen takeovers down: html.aa-on block sits just BEFORE the first ph-mod-* START block in css/main.css (after the si/ph-takeover originals, which tests locate by CSS.indexOf; the ph-mod-* tests need those blocks to be the trailing run, so nothing may follow them).
+- Browser test: `node tests/e2e/actas.e2e.js` (stub Firebase + stub act-as endpoint); report in /mnt/project-files/hrm/actas-mock/TEST-REPORT.md.
+- Not testable here: real auth_time/custom claims, passkey path, real function. Verify on deploy preview.
+
 ## HRM portal PR B: custom shifts + department requests (19 Dec 2026, branch claude/project-thread-iaztwy)
 - Goal: shift_requests gain scope person|department, customStart/End/Lunch (45|60), shift 'custom'; dept request dates optional.
 - Decisions: dept request with dates off stores fromDate='' toDate='' and applies from the Karachi day of decidedAt, no end; standing request is just an open-ended request (does NOT rewrite dept default; Departments page shows read-only note). Dept request stored with employeeId 'dept:<name>'. New rules keys optional (old shape still valid). Latest decided wins across person+dept; overlaps reported only inside one subject.
