@@ -2,7 +2,6 @@
 // Attendance (mock attendance). Tabs Daily and Monthly, the K40 sync pill, and the "Correct a day" dialog. Staff read the whole day from the
 // K40 feed (read-only); a worker reads ONLY their own punches. The numbers come from logic/attendance.ts (a tested port of the main app's maths).
 // The portal never writes attendance: a correction is a separate overlay record, and saving one needs VITE_CORRECTIONS_WRITE.
-import WriteOff from '@/components/WriteOff.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Dialog from '@/components/Dialog.vue'
@@ -20,6 +19,7 @@ import * as S from '@/logic/shifts'
 import { addDays } from '@/logic/leave'
 import { fmtDate, fmtTime12 } from '@/logic/format'
 import { isActiveEmployee } from '@/logic/active'
+import { whyOff } from '@/data/offReasons'
 
 const att = useAttendanceStore()
 const session = useSession()
@@ -110,7 +110,6 @@ const punched = computed(() => day.value?.rows.filter((r) => ['in', 'late', 'out
 const lates = computed(() => day.value?.rows.filter((r) => r.status === 'late') ?? [])
 const noOut = computed(() => day.value?.rows.filter((r) => r.noOut) ?? [])
 const allOff = computed(() => !!day.value?.rows.length && day.value.rows.every((r) => r.status === 'holiday'))
-const sunday = computed(() => new Date(date.value + 'T00:00:00Z').getUTCDay() === 0)
 const firstLate = (r: A.DailyRow) => r.punches.find((p) => p.time === r.first)
 
 // ---- monthly presentation ----
@@ -272,8 +271,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         </div>
         <div v-if="day.unread" class="bn red" role="alert"><span>This day could not be read from the K40 feed. It is NOT the same as nobody punching. Try again.</span></div>
         <div v-if="day.correctionsUnread" class="bn amber" role="alert"><span>The corrections for this day could not be read, so corrected days may show as the machine recorded them.</span></div>
-        <div v-if="allOff" class="bn blue" role="status"><span>Public holiday: {{ day.rows[0].holiday }}. No one is expected to punch in.</span></div>
-        <div v-else-if="sunday" class="bn blue" role="status"><span>Sunday is the weekly off. No one is expected to punch in.</span></div>
+        <p v-if="allOff" class="muted" data-testid="day-holiday" style="margin: 0; font-size: 12.5px">Public holiday: {{ day.rows[0].holiday }}</p>
         <div class="kgrid" data-testid="day-stats">
           <div class="kstat"><span class="l">Punched IN</span><span class="v">{{ punched }}</span><span class="s green">of {{ day.totals.tracked }} tracked</span></div>
           <div class="kstat"><span class="l">Absent</span><span class="v">{{ day.totals.absent }}</span><span class="s" :class="day.totals.absent ? 'red' : ''">{{ day.totals.absent ? 'not punched' : 'nobody' }}</span></div>
@@ -329,7 +327,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         <div class="kfb"><select v-model="month" class="inp" aria-label="Month" data-testid="month-select"><option v-for="m in months" :key="m" :value="m">{{ ymLabel(m) }}</option></select><span class="sp" /></div>
         <div v-if="mon.range.failedDays.length" class="bn red" role="alert"><span>{{ mon.range.failedDays.length }} day(s) could not be read ({{ mon.range.failedDays.slice(0, 4).join(', ') }}{{ mon.range.failedDays.length > 4 ? ', ...' : '' }}). Their numbers are missing, not zero.</span></div>
         <div v-else-if="mon.range.noPunchDays.length" class="bn amber" role="status"><span>Nobody punched on {{ mon.range.noPunchDays.slice(0, 5).map(fmtDate).join(', ') }}{{ mon.range.noPunchDays.length > 5 ? ', ...' : '' }}. If those were working days, check the K40 sync.</span></div>
-        <div class="bn blue" role="status"><span>Late to Absent rule: {{ S.lateCount(att.rawPolicy, mon.today > mon.range.endDay ? mon.range.endDay : mon.range.endDay) }} lates count as 1 absent. <template v-if="showEm">Early leaves and missing punch-outs follow their own counts ({{ pol.earlyLeaveCountBeforeAbsent }} and {{ pol.missingOutCountBeforeAbsent }} = 1 absent). </template>Red row: more than 3 absent. Amber row: close to the late limit.</span></div>
+        <p class="muted" data-testid="late-rule" style="margin: 0; font-size: 12.5px">Late to Absent rule: {{ S.lateCount(att.rawPolicy, mon.today > mon.range.endDay ? mon.range.endDay : mon.range.endDay) }} lates count as 1 absent. <template v-if="showEm">Early leaves and missing punch-outs follow their own counts ({{ pol.earlyLeaveCountBeforeAbsent }} and {{ pol.missingOutCountBeforeAbsent }} = 1 absent). </template>Red row: more than 3 absent. Amber row: close to the late limit.</p>
         <div class="tw"><table class="kt" :style="{ minWidth: showEm ? '1100px' : '860px' }" data-testid="month-table">
           <thead><tr><th scope="col">Employee</th><th scope="col">Grade</th><th class="r" scope="col">Present</th><th class="r" scope="col">Late</th><th class="r" scope="col">Late to Absent</th><th class="r" scope="col">Absent</th><template v-if="showEm"><th class="r" scope="col">Early leaves</th><th class="r" scope="col">No punch-out</th><th class="r" scope="col">Early + no punch-out to Absent</th></template><th class="r" scope="col">Deduction PKR</th><th class="r" scope="col">Net Est.</th></tr></thead>
           <tbody>
@@ -349,7 +347,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
           <div v-for="o in outShown" :key="o.empId + o.date + o.kind" class="sb-row">
             <div class="g"><b>{{ o.name }}</b><small>{{ fmtDate(o.date) }} · {{ o.kind === 'missingOut' ? 'No punch-out' : 'Left early' }}{{ o.excused ? ' (excused: ' + (o.reason === 'machine_fault' ? 'Machine fault' : 'Genuine mistake') + ')' : '' }}</small></div>
             <button v-if="o.excused" class="btn sm" type="button" disabled title="The portal never deletes a record. Take an excuse back in GRVY Ops (owners only).">Undo excuse</button>
-            <template v-else><button class="btn sm out" type="button" data-testid="excuse-machine" @click="excuse(o, 'machine_fault')">Machine fault</button><button class="btn sm out" type="button" @click="excuse(o, 'genuine_mistake')">Genuine mistake</button></template>
+            <template v-else><button class="btn sm out" type="button" data-testid="excuse-machine" :title="whyOff({ off: !att.correctionsWriteOn })" @click="excuse(o, 'machine_fault')">Machine fault</button><button class="btn sm out" type="button" :title="whyOff({ off: !att.correctionsWriteOn })" @click="excuse(o, 'genuine_mistake')">Genuine mistake</button></template>
           </div>
           <div v-if="mon.outList.length > 8" style="padding-top: 10px"><button class="btn out sm" type="button" @click="allEx = !allEx">{{ allEx ? 'Show fewer' : 'Show all ' + mon.outList.length }}</button></div>
           <p class="muted" style="font-size: 12px; margin: 10px 0 0">An excuse stops the day counting toward the absent rule. It does not touch the K40 punch.</p>
@@ -366,7 +364,6 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         <template v-if="cs.what === 'add' || cs.what === 'fix'"><div class="kf"><label for="sbc-k">Which punch</label><select id="sbc-k" v-model="cs.punch" class="inp"><option>IN</option><option>OUT</option></select></div><div class="kf"><label for="sbc-t">{{ cs.what === 'add' ? 'Add at' : 'Correct time' }}</label><input id="sbc-t" v-model="cs.time" class="inp" type="time" /></div></template>
         <div class="kf" style="grid-column: 1 / -1"><label for="sbc-r">Reason (10 to 300 characters)</label><textarea id="sbc-r" v-model="cs.reason" class="inp ta" rows="3" maxlength="300" placeholder="What happened and who confirmed it" /><div class="sb-cnt">{{ cs.reason.length }} / 300</div></div>
       </div>
-      <WriteOff v-if="!att.correctionsWriteOn" text="Saving a correction from here is switched off until the switch is turned on. Nothing is written. Make the correction in GRVY Ops for now." testid="corr-off" style="margin-top: 10px" />
       <div v-if="cguard?.block" class="bn red" role="alert" style="margin-top: 10px"><span>{{ cguard.block }}</span></div>
       <div v-else-if="cguard?.needsConfirm" style="margin-top: 10px"><div class="bn amber" role="status"><span>{{ cguard.text }}</span></div><label class="krow" style="margin-top: 8px; font-size: 13px"><input v-model="cs.ack" type="checkbox" /> I understand</label></div>
       <div v-if="cexisting" class="sb-box" style="margin-top: 12px"><b style="font-size: 13px">Existing correction</b><span class="t2" style="font-size: 13px">{{ C.TYPE_LABELS[cexisting.type as C.CorrType] }}</span><span class="muted" style="font-size: 12px">Reason: {{ cexisting.reason }}</span><div class="muted" style="font-size: 12px">History: {{ hist(cexisting) }} earlier change(s)</div></div>
@@ -374,8 +371,8 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
       <div class="sb-errs" role="alert" data-testid="corr-err">{{ cerr }}</div>
       <template #footer>
         <button class="btn out" type="button" data-close @click="dlg = false">Cancel</button>
-        <button v-if="cexisting" class="btn dng" type="button" :disabled="cbusy" @click="saveCorr('void')">Void correction</button>
-        <button class="btn pri" type="button" :disabled="cbusy" data-testid="corr-save" @click="saveCorr()">Save correction</button>
+        <button v-if="cexisting" class="btn dng" type="button" :disabled="cbusy" :title="whyOff({ off: !att.correctionsWriteOn })" @click="saveCorr('void')">Void correction</button>
+        <button class="btn pri" type="button" :disabled="cbusy" data-testid="corr-save" :title="whyOff({ off: !att.correctionsWriteOn })" @click="saveCorr()">Save correction</button>
       </template>
     </Dialog>
   </div>

@@ -4,7 +4,6 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { boot, flushPromises, __unmountPrevious } from './helpers'
 import { NAV_ITEMS } from '@/nav'
 import { devFixtureAdapter } from '@/data/devFixtures'
-import { READ_ONLY_TEXT } from '@/data/readOnly'
 import type { FakeAdapter } from '@/data/fakeAdapter'
 
 const WRITE_WORDS = /^(save|approve|reject|post|add|new|send|submit|start|mark|pay|close|schedule|update password|edit profile|got it|void|pause|resume|remove|confirm|create|publish|repost|pin|unpin|delete|decide|record|enter|apply|unapprove|clear|request|generate|invite|regenerate|upload|move|tick|finish|hire|offer|cancel request|expire)\b/i
@@ -17,7 +16,7 @@ describe('QA on every screen', () => {
     __unmountPrevious()
     vi.restoreAllMocks()
   })
-  it.each(ROUTES)('%s opens, says read only, offers no write control, writes nothing', async (path) => {
+  it.each(ROUTES)('%s opens, offers no write control, writes nothing', async (path) => {
     const adapter = devFixtureAdapter({ hierarchy: true, floor: true, holidays: true, p6: true }) as FakeAdapter
     const errors: unknown[] = []
     vi.spyOn(console, 'error').mockImplementation((...a) => void errors.push(a))
@@ -28,8 +27,6 @@ describe('QA on every screen', () => {
     await new Promise((r) => setTimeout(r, 25))
     await flushPromises()
     expect(router.currentRoute.value.path, 'QA is not bounced to another page').toBe(path)
-    expect(wrapper.find('[data-testid="qa-readonly"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="qa-readonly"]').text()).toBe(READ_ONLY_TEXT)
     const offered = wrapper
       .findAll('button, a.btn, input[type="submit"]')
       .filter((b) => b.attributes('disabled') === undefined && !(b.element as HTMLElement).closest('.sbf, [role="menu"], aside'))

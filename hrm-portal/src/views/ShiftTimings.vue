@@ -2,7 +2,6 @@
 // Shift Timings (mock shift-timings). Department defaults (seven templates), who has none, who has a personal shift, and the rules in plain words.
 // Reads hrm_policies/main always. SAVE writes it exactly as the main app does (stores/shifts.ts) and only runs with VITE_SHIFT_SETTINGS_WRITE
 // (default ON, =off turns it off); owners only (Afnan, Ammar). Managers read.
-import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -10,6 +9,7 @@ import { useShiftsStore } from '@/stores/shifts'
 import { useAttendanceStore } from '@/stores/attendance'
 import { useSession } from '@/auth/session'
 import { useToast } from '@/composables'
+import { whyOff } from '@/data/offReasons'
 import * as S from '@/logic/shifts'
 import { fmtDate } from '@/logic/format'
 import { isActiveEmployee } from '@/logic/active'
@@ -116,11 +116,8 @@ const rules = computed(() => {
     <NeedsRules v-else-if="att.baseStatus === 'denied'" title="This login cannot read the shift settings" text="The rules let owners and managers read hrm_policies." />
     <div v-else-if="sh.status === 'error'" class="bn red" role="alert"><span>Could not load the shift timings. Check your connection and try again.</span></div>
     <template v-else>
-      <div v-if="pol.active" class="bn green" role="status" data-testid="tpl-on"><span>Shift templates are ON{{ pol.from ? ' from ' + fmtDate(pol.from) : '' }}. Attendance, lates and overtime read these times.</span></div>
-      <div v-else class="bn amber" role="status" data-testid="tpl-off"><span>Shift templates are OFF. Everyone follows the old fixed times, so the timings below are shown but not used until the switch is on in GRVY Ops, Policy Engine.</span></div>
-      <div class="bn" :class="sh.countFrom.matches ? 'green' : 'amber'" role="status" data-testid="ot-countfrom"><span>{{ sh.countFrom.text }}</span></div>
-      <div v-if="!sh.isOwner" class="bn gray" role="status"><span>Only owners change shift timings. You can read them here.</span></div>
-      <WriteOff v-else-if="!sh.writeOn" text="Saving from here is switched off until the switch is turned on (VITE_SHIFT_SETTINGS_WRITE). Change timings in GRVY Ops, Policy Engine, for now." />
+      <div v-if="!pol.active" class="bn amber" role="status" data-testid="tpl-off"><span>Shift templates are OFF. Everyone follows the old fixed times, so the timings below are shown but not used until the switch is on in GRVY Ops, Policy Engine.</span></div>
+      <div v-if="!sh.countFrom.matches" class="bn amber" role="status" data-testid="ot-countfrom"><span>{{ sh.countFrom.text }}</span></div>
       <div v-if="pol.invalid.length" class="bn amber" role="status"><span>{{ pol.invalid.length }} saved setting(s) could not be read and use the decided default: {{ pol.invalid.slice(0, 3).join(', ') }}.</span></div>
 
       <div class="kcols2">
@@ -140,7 +137,7 @@ const rules = computed(() => {
             </div>
             <div style="margin-top: 12px"><span class="muted" style="font-size: 12px">Work days</span><div class="krow" style="gap: 4px 12px; margin-top: 4px"><label v-for="d in DAYS" :key="d[0]" class="chk"><input type="checkbox" :checked="forms[k].days.includes(d[0])" :disabled="!sh.isOwner" @change="toggleDay(k, d[0])" /> {{ d[1] }}</label></div></div>
             <div class="sb-prev" data-prev style="margin-top: 12px">{{ preview(k) }}</div>
-            <div class="krow" style="margin-top: 12px"><button class="btn pri" type="button" :disabled="!sh.isOwner" :data-save="k" @click="ask(k)">Save</button><span class="muted" style="font-size: 12px">{{ countOf(k) }} {{ countOf(k) === 1 ? 'person uses' : 'people use' }} this shift</span></div>
+            <div class="krow" style="margin-top: 12px"><button class="btn pri" type="button" :disabled="!sh.isOwner" :title="whyOff({ ownerOnly: !sh.isOwner, off: !sh.writeOn })" :data-save="k" @click="ask(k)">Save</button><span class="muted" style="font-size: 12px">{{ countOf(k) }} {{ countOf(k) === 1 ? 'person uses' : 'people use' }} this shift</span></div>
           </div>
         </section>
       </div>
@@ -162,7 +159,7 @@ const rules = computed(() => {
       <p style="margin: 0 0 10px; font-size: 13px">This will notify all employees. Write why.</p>
       <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="st-reason">Reason</label><textarea id="st-reason" v-model="reason" class="inp ta" rows="3" maxlength="300" /></div></div>
       <div v-if="err" class="se-err" role="alert" data-testid="save-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="askFor = null">Back</button><button class="btn pri" type="button" :disabled="busy" data-testid="save-ok" @click="confirm">Save shift timings</button></template>
+      <template #footer><button class="btn out" type="button" data-close @click="askFor = null">Back</button><button class="btn pri" type="button" :disabled="busy" data-testid="save-ok" :title="whyOff({ off: !sh.writeOn })" @click="confirm">Save shift timings</button></template>
     </Dialog>
   </div>
 </template>

@@ -17,6 +17,7 @@ import { useSession } from '@/auth/session'
 import { useFeature } from '@/composables'
 import { LEAVE_TYPE_INFO, type LeaveInput } from '@/logic/leave'
 import { whenText } from '@/logic/dates'
+import { whyOff } from '@/data/offReasons'
 
 const lv = useLeaveStore()
 const session = useSession()
@@ -53,7 +54,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
         <div class="la-hero">
           <div style="display: flex; gap: 12px; align-items: center; margin-bottom: 12px"><LeaveAv :name="session.name.value" :size="44" /><div><div class="la-eyebrow">My leave</div><h2>{{ session.name.value }}</h2></div></div>
           <div style="display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap">
-            <div class="la-note" style="flex: 1 1 320px"><Icon name="info" :size="16" /><span data-testid="rule-line">{{ known ? ruleLine(lv.policy) : 'Your yearly days are not shown here yet. Ask Mustafa, Afnan or Ammar how many you have left.' }}</span></div>
+            <span v-if="known" class="la-hint" style="flex: 1 1 320px; margin: 0" data-testid="rule-line">{{ ruleLine(lv.policy) }}</span><span v-else style="flex: 1 1 320px" />
             <a v-if="lv.state === 'on'" class="btn pri" href="#ask-leave" style="height: 42px; padding: 0 20px; font-size: 14px" data-testid="request-leave" @click.prevent="toForm"><Icon name="plus" :size="14" />Request leave</a>
           </div>
         </div>
@@ -79,8 +80,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
         <div v-if="lv.state === 'on'" id="ask-leave" ref="formCard" class="la-card" tabindex="-1">
           <h3>Ask for leave</h3>
           <p class="la-hint">Mustafa, Afnan or Ammar will approve it.</p>
-          <div v-if="!selfOn" class="la-note" role="status" data-testid="self-off" style="margin-bottom: 12px"><Icon name="info" :size="16" /><span>Sending your own request needs new rules published first, so the button will say so. Ask Mustafa, Afnan or Ammar to enter it for you.</span></div>
-          <LeaveForm :emp-id="empId" :emp-name="session.name.value" :submit="send" />
+          <LeaveForm :emp-id="empId" :emp-name="session.name.value" :submit="send" :tip="whyOff({ off: !selfOn })" />
         </div>
 
         <div v-if="lv.state === 'on' || lv.state === 'unknown'" class="la-card">
@@ -103,7 +103,6 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
     </template>
 
     <template v-else>
-      <div class="la-note" role="status"><Icon name="info" :size="16" /><span>Today workers cannot send leave requests themselves. They ask Mustafa, Afnan or Ammar, who enter it for them on the Leave screen. This screen lists what a worker has sent once the new rules are published.</span></div>
       <NeedsRules v-if="lv.state !== 'on'" title="Leave is not switched on yet" text="Leave is off in Policy Engine, so there is no queue and nothing is saved." />
       <div v-else class="kcard">
         <div class="kch"><b>Queue entry: requests sent by workers</b></div>

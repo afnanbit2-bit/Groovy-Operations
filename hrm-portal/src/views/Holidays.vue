@@ -2,11 +2,11 @@
 // Holidays (mock `holidays`). The list is hrm_policies/main.holidays, the same field the leave and attendance maths read. Everyone reads it; owners (Afnan, Ammar)
 // can suggest a year from the `date-holidays` package, confirm or shift the moon-dependent days, add by hand and save. SAVE runs only with VITE_HOLIDAYS_WRITE
 // (default ON, =off turns it off). A worker sees the list without edit controls; on today's rules a worker cannot read hrm_policies, so a real worker session gets the "needs rules" state.
-import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
+import { whyOff } from '@/data/offReasons'
 import Icon from '@/components/Icon.vue'
 import { useHolidaysStore } from '@/stores/holidays'
 import { useToast } from '@/composables'
@@ -140,10 +140,7 @@ const cells = computed(() => {
     <NeedsRules v-else-if="hs.status === 'denied'" title="This login cannot read the holiday list" text="The holiday list lives in the policy document, which the rules let owners and managers read. Showing it to everyone needs a rules change first." />
     <div v-else-if="hs.status === 'error'" class="bn red" role="alert"><span>Could not load the holidays. Check your connection and try again.</span></div>
     <template v-else>
-      <div class="bn blue" role="status" data-testid="effect"><span>Mon-Sat week, Sunday off. Leave and attendance skip these days.</span></div>
       <div v-if="!hs.templatesOn" class="bn amber" role="status" data-testid="templates-off"><span>Shift templates are OFF, so the saved holidays are not applied yet: they only count on the days the department shift templates are in force (Shift Timings).</span></div>
-      <div v-if="!canEdit && hs.isStaff" class="bn gray" role="status"><span>Only owners change the holiday list. You can read it here.</span></div>
-      <WriteOff v-else-if="canEdit && !hs.writeOn" text="Saving from here is switched off until the switch is turned on (VITE_HOLIDAYS_WRITE). You can suggest and check a list; change the saved holidays in GRVY Ops, Policy Engine, for now." />
 
       <div class="sb-top">
         <div style="flex: 1; min-width: 0">
@@ -157,7 +154,6 @@ const cells = computed(() => {
       <section v-if="draft && canEdit" class="kcard" data-testid="draft">
         <div class="kch"><b>Draft holiday list for {{ draft.year }}</b></div>
         <div class="kcb">
-          <div class="bn blue" role="status"><span>Proposed from the date-holidays package. Eid, Ashura and Mawlid depend on moon sighting, so HR confirms them. Nothing is applied until you press Save.</span></div>
           <div style="margin-top: 10px">
             <div v-for="r in draft.rows" :key="r.id" class="sb-hol" :data-row="r.id" :data-moon="r.moon ? '1' : '0'">
               <input class="inp" :value="r.name" aria-label="Holiday name" placeholder="Holiday name" maxlength="80" @input="rename(r.id, ($event.target as HTMLInputElement).value)" />
@@ -186,7 +182,7 @@ const cells = computed(() => {
             <button class="btn out" type="button" @click="addRow"><Icon name="plus" :size="14" />Add row</button>
             <span style="flex: 1" />
             <button class="btn out" type="button" data-testid="discard" @click="discard">Discard</button>
-            <button class="btn pri" type="button" data-testid="save" :disabled="!!pending.length || busy" @click="save">Save holidays</button>
+            <button class="btn pri" type="button" data-testid="save" :disabled="!!pending.length || busy" :title="whyOff({ off: !hs.writeOn })" @click="save">Save holidays</button>
           </div>
         </div>
       </section>
@@ -222,7 +218,7 @@ const cells = computed(() => {
       <p style="margin: 0 0 10px; font-size: 13px">This will notify all employees. Write why.</p>
       <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="hol-reason">Reason</label><textarea id="hol-reason" v-model="reason" class="inp ta" rows="3" maxlength="300" /></div></div>
       <div v-if="err" class="se-err" role="alert" data-testid="save-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="askReason = false">Back</button><button class="btn pri" type="button" :disabled="busy" data-testid="save-ok" @click="confirmSave">Save holidays</button></template>
+      <template #footer><button class="btn out" type="button" data-close @click="askReason = false">Back</button><button class="btn pri" type="button" :disabled="busy" data-testid="save-ok" :title="whyOff({ off: !hs.writeOn })" @click="confirmSave">Save holidays</button></template>
     </Dialog>
   </div>
 </template>

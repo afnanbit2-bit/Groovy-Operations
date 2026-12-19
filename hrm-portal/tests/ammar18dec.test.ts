@@ -52,7 +52,6 @@ describe('Employees: Login column and fingerprint toggle', () => {
     const f = await login('manager', 'arfat')
     expect(q('[data-testid=emp-table]')!.textContent).not.toContain('Login')
     expect(qa('[data-login]')).toHaveLength(0)
-    expect(q('[data-testid=login-unknown]')).toBeNull()
     qa('[data-emp]')[0].click()
     await settle()
     expect(q('[data-testid=fp-view]')).toBeNull()
@@ -77,7 +76,6 @@ describe('Announcements: who posts', () => {
     expect(q('[data-testid=ann-feed]')).toBeTruthy()
     expect(q('[data-testid=ann-new]')).toBeNull()
     expect(qa('[data-act]')).toHaveLength(0)
-    expect(document.body.textContent).toContain('only the owners and Mustafa post')
   })
   it('a worker cannot post either', async () => {
     await open('worker')
@@ -147,14 +145,11 @@ describe('Overtime: count from minute 31 is the decided rule and the engine defa
     expect(ok.matches).toBe(true)
     expect(ok.text).toContain('first 30 minutes are not paid')
   })
-  it('Shift Timings shows the count-from note (green on the default, amber only while shiftEnd is stored); the Overtime screen carries no banner', async () => {
+  it('Shift Timings shows the count-from note (no notice on the default, amber only while shiftEnd is stored); the Overtime screen carries no banner', async () => {
     const f = devFixtureAdapter()
     await boot({ role: 'owner', path: '/shift-timings', adapter: f })
     await settle()
-    const n = q('[data-testid=ot-countfrom]')
-    expect(n).toBeTruthy()
-    expect(n!.textContent).toContain('minute 31')
-    expect(n!.className).toContain('green')
+    expect(q('[data-testid=ot-countfrom]')).toBeFalsy()
     await boot({ role: 'owner', path: '/overtime', adapter: f })
     await settle()
     expect(q('[data-testid=ot-countfrom]')).toBeFalsy()

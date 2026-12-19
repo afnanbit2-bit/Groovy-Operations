@@ -2,11 +2,11 @@
 // Loans (mock `loans`): four tiles, tabs, a card per loan (Approve / Reject / Pause / Resume / Remove / payment history), New Loan with the calculated plan and reasons, and the grade limits table.
 // The limits are the main app's own (P1-P5 table, 30 day cool-off, staff discount ladder: logic/ppol.ts). Owners and Mustafa start a loan; only owners approve, reject and remove.
 // Writes run only with VITE_LOANS_WRITE (default ON, =off turns it off). See stores/loans.ts.
-import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
+import { whyOff } from '@/data/offReasons'
 import PAvatar from '@/components/PAvatar.vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import LoanMonthsSlider from '@/components/LoanMonthsSlider.vue'
@@ -89,13 +89,11 @@ async function approve(l: LoanRow) {
 <template>
   <div v-if="!who.isStaff.value" class="pgw" data-testid="loans-denied"><NeedsRules title="Owners and managers only." text="Loans are managed by Afnan, Ammar and Mustafa." /></div>
   <div v-else class="pgw" data-testid="loans">
-    <PageActions><button v-if="ls.status === 'ready' && ls.canRequest" class="btn pri" type="button" data-testid="new-loan" @click="show('new')">New Loan</button></PageActions>
+    <PageActions><button v-if="ls.status === 'ready' && ls.canRequest" class="btn pri" type="button" data-testid="new-loan" :title="whyOff({ off: !ls.writeOn })" @click="show('new')">New Loan</button></PageActions>
     <div v-if="ls.status === 'idle' || ls.status === 'loading'" class="muted">Loading loans.</div>
     <NeedsRules v-else-if="ls.status === 'denied'" title="This login cannot read loans" text="The rules let owners and managers read loans. Ask an owner to check your access." />
     <div v-else-if="ls.status === 'error'" class="bn red" role="alert"><span>Could not load the loans. Check your connection and try again.</span></div>
     <template v-else>
-      <WriteOff v-if="!ls.writeOn" text="Starting, approving, pausing and removing from here is switched off until the switch is turned on (VITE_LOANS_WRITE). You can read everything. Use GRVY Ops, Loans, for now." />
-      <div v-if="!ls.isOwner" class="bn blue" role="status"><span>You can start a loan, but an owner approves it.</span></div>
       <div class="kgrid" data-testid="stats">
         <div class="kstat"><span class="l">Active Loans</span><span class="v">{{ ls.active.length }}</span><span class="s">Being deducted now</span></div>
         <div class="kstat"><span class="l">Total Outstanding</span><span class="v" data-testid="outstanding">{{ pkr(ls.outstanding) }}</span><span class="s">Active and paused</span></div>
@@ -124,12 +122,12 @@ async function approve(l: LoanRow) {
           <div class="f">
             <button class="btn out sm" type="button" data-act="history" @click="open[l._id] = !open[l._id]">View Payment History</button>
             <template v-if="l.status === 'pending'">
-              <template v-if="ls.isOwner"><button class="btn pri sm" type="button" data-act="approve" :disabled="ls.busy" @click="approve(l)">Approve loan</button><button class="btn out sm" type="button" data-act="reject" style="color: var(--r-fg)" @click="show('reject', l._id)">Reject</button></template>
+              <template v-if="ls.isOwner"><button class="btn pri sm" type="button" data-act="approve" :disabled="ls.busy" :title="whyOff({ off: !ls.writeOn })" @click="approve(l)">Approve loan</button><button class="btn out sm" type="button" data-act="reject" :title="whyOff({ off: !ls.writeOn })" style="color: var(--r-fg)" @click="show('reject', l._id)">Reject</button></template>
               <span v-else class="muted" style="font-size: 12.5px">Waiting for an owner</span>
             </template>
-            <button v-if="ls.canRequest && l.status === 'active'" class="btn out sm" type="button" data-act="pause" :disabled="ls.busy" @click="pause(l, true)">Pause</button>
-            <button v-if="ls.canRequest && l.status === 'paused'" class="btn out sm" type="button" data-act="resume" :disabled="ls.busy" @click="pause(l, false)">Resume</button>
-            <button v-if="ls.isOwner && l.status !== 'pending' && l.status !== 'removed' && l.status !== 'rejected'" class="btn out sm" type="button" data-act="remove" style="color: var(--r-fg)" @click="show('remove', l._id)">Remove Loan</button>
+            <button v-if="ls.canRequest && l.status === 'active'" class="btn out sm" type="button" data-act="pause" :disabled="ls.busy" :title="whyOff({ off: !ls.writeOn })" @click="pause(l, true)">Pause</button>
+            <button v-if="ls.canRequest && l.status === 'paused'" class="btn out sm" type="button" data-act="resume" :disabled="ls.busy" :title="whyOff({ off: !ls.writeOn })" @click="pause(l, false)">Resume</button>
+            <button v-if="ls.isOwner && l.status !== 'pending' && l.status !== 'removed' && l.status !== 'rejected'" class="btn out sm" type="button" data-act="remove" :title="whyOff({ off: !ls.writeOn })" style="color: var(--r-fg)" @click="show('remove', l._id)">Remove Loan</button>
           </div>
           <div v-if="open[l._id]" class="tw"><table class="kt" style="min-width: 360px"><thead><tr><th scope="col">Period</th><th scope="col" style="text-align: right">Deducted</th><th scope="col" style="text-align: right">Remaining</th></tr></thead><tbody><tr v-for="(h, i) in hist(l)" :key="i"><td>{{ h.period }}</td><td style="text-align: right">{{ h.ded }}</td><td style="text-align: right">{{ h.rem }}</td></tr><tr v-if="!hist(l).length"><td colspan="3" class="muted">No deductions yet.</td></tr></tbody></table></div>
         </article>
@@ -167,7 +165,7 @@ async function approve(l: LoanRow) {
         <div v-else class="kf"><label for="nl-note">Note for the owner (needed when not eligible)</label><input id="nl-note" v-model="nf.note" class="inp" maxlength="300" data-testid="req-note" /></div>
       </div>
       <div v-if="err" class="se-err" role="alert" data-testid="dlg-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="loan-go" :disabled="goDisabled" @click="submitNew">{{ ls.isOwner ? 'Approve loan' : 'Send to an owner for approval' }}</button></template>
+      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="loan-go" :disabled="goDisabled" :title="whyOff({ off: !ls.writeOn })" @click="submitNew">{{ ls.isOwner ? 'Approve loan' : 'Send to an owner for approval' }}</button></template>
     </Dialog>
     <Dialog v-if="dlg === 'approve'" title="Approve loan" @close="dlg = ''">
       <p class="muted" style="margin: 0 0 8px; font-size: 13px">{{ cur?.employeeName }}</p>
@@ -179,7 +177,7 @@ async function approve(l: LoanRow) {
       <p class="muted" style="margin: 0 0 8px; font-size: 13px">{{ cur?.employeeName }}, {{ pkr(cur?.remainingBalance || cur?.totalAmount || 0) }}. {{ dlg === 'remove' ? 'The record is kept, not deleted. It stays visible under Removed with your reason.' : '' }}</p>
       <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="ln-why">Reason*</label><textarea id="ln-why" v-model="text" class="inp ta" rows="2" maxlength="300" /></div></div>
       <div v-if="err" class="se-err" role="alert" data-testid="dlg-error">{{ err }}</div>
-      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="reason-go" :disabled="ls.busy" style="background: var(--r-fg)" @click="run(dlg === 'reject' ? ls.reject(target, text) : ls.remove(target, text))">{{ dlg === 'reject' ? 'Reject' : 'Remove loan' }}</button></template>
+      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="reason-go" :disabled="ls.busy" :title="whyOff({ off: !ls.writeOn })" style="background: var(--r-fg)" @click="run(dlg === 'reject' ? ls.reject(target, text) : ls.remove(target, text))">{{ dlg === 'reject' ? 'Reject' : 'Remove loan' }}</button></template>
     </Dialog>
   </div>
 </template>

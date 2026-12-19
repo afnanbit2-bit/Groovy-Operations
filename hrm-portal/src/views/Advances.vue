@@ -37,7 +37,6 @@ async function send() {
 <template>
   <div class="pgw" data-testid="advances">
     <template v-if="worker">
-      <div class="bn blue" role="status"><span>Ask for an advance and follow where it stands. An owner approves and pays it.</span></div>
       <div v-if="!selfOn" class="bn amber" role="status" data-testid="self-off"><span>Asking here needs new rules published first. Until then ask Mustafa, Afnan or Ammar to enter it for you.</span></div>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 24px; align-items: start">
         <div class="kcard">
