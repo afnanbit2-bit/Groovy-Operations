@@ -277,7 +277,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
       ...Object.fromEntries(
         [
           'leaveActive', 'leaveFrom', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick',
-          'shiftTemplatesActive', 'shiftTemplatesFrom', 'shiftTemplates', 'lateCountBeforeAbsent', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom',
+          'shiftTemplatesActive', 'shiftTemplatesFrom', 'shiftTemplates', 'lateCountBeforeAbsent', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes',
           'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes',
           'otMultiplier', 'otMinGrade', 'otCountFrom', 'lunchMinutes', 'managerialExemptFromDeductions', 'workingDaysPerMonth', 'lastUpdatedBy', 'lastUpdatedAt',
         ]

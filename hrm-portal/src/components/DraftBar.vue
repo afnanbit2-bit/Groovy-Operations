@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The payroll draft bar (mock screen 2, "Payroll draft"): Save draft, Recalculate and Approve for one person's slip, with the state in plain words. The logic is stores/payroll.ts over
 // stores/payrollWriter.ts (saveDraft, recalculateDraft, draftStatus and the stale check inside approve); this file only shows it. Owners save and recalculate; Mustafa approves; every
-// write follows VITE_PAYROLL_WRITE (SWITCH_OFF_TEXT) and the read-only QA account writes nothing. With no slip yet (`slipId` empty) the bar offers the first Save draft for empId + periodStart.
+// write follows VITE_PAYROLL_WRITE (SWITCH_OFF_TEXT) and the read-only QA account writes nothing. With no slip yet (`slipId` empty) the dialog shows an unsaved preview: Save draft stores it, Recalculate re-reads it, and Approve (owners) saves and approves in one step.
 import { computed, ref, watch } from 'vue'
 import WriteOff from '@/components/WriteOff.vue'
 import { usePayrollStore } from '@/stores/payroll'
@@ -10,8 +10,9 @@ import { stampOf, DRAFT_PART_WORDS, type DraftPart } from '@/logic/payrollDraft'
 import { clock12, stamp } from '@/logic/dates'
 import { useToast } from '@/composables'
 
-const props = defineProps<{ slipId: string; empId: string; periodStart: string }>()
-const emit = defineEmits<{ (e: 'saved', id: string): void; (e: 'approve'): void }>()
+/** `input`: what the owner typed on the slip (the installment of a variable loan); Save draft and Recalculate carry it into the figures. */
+const props = defineProps<{ slipId: string; empId: string; periodStart: string; input?: Record<string, unknown> }>()
+const emit = defineEmits<{ (e: 'saved', id: string): void; (e: 'approve'): void; (e: 'refresh'): void }>()
 const ps = usePayrollStore()
 const toast = useToast()
 const slip = computed(() => (props.slipId ? ps.byId(props.slipId) : null))
@@ -31,7 +32,7 @@ const upper = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 const stale = computed(() => !!check.value?.stale)
 /** A draft the portal stamped must be known to be current before Approve is offered; a draft made in GRVY Ops carries no stamp and is not judged here. */
 const mustVerify = computed(() => st.value === 'draft' && !!sp.value)
-const approveOff = computed(() => ps.busy || off.value || st.value !== 'draft' || (mustVerify.value && (checking.value || !check.value || stale.value)))
+const approveOff = computed(() => ps.busy || off.value || (st.value === 'none' ? !ps.canProcess : st.value !== 'draft') || (mustVerify.value && (checking.value || !check.value || stale.value)))
 
 async function refreshStatus() {
   check.value = null
@@ -49,14 +50,15 @@ watch(() => [props.slipId, st.value, slip.value?.rev, slip.value?.updatedAt], ()
 
 async function save() {
   err.value = ''
-  const r = await ps.saveDraft(props.empId, props.periodStart, slip.value ? Number(slip.value.rev) || 0 : undefined)
+  const r = await ps.saveDraft(props.empId, props.periodStart, slip.value ? Number(slip.value.rev) || 0 : undefined, props.input || {})
   if (!r.ok) { err.value = r.message; return }
   toast(`Draft saved ${clock12(r.slip.updatedAt || Date.now())}`)
   emit('saved', r.id)
 }
 async function recalc() {
   err.value = ''
-  const r = await ps.recalculate(props.slipId)
+  if (st.value === 'none') { emit('refresh'); return }
+  const r = await ps.recalculate(props.slipId, props.input || {})
   if (!r.ok) { err.value = r.message; return }
   toast(`Recalculated ${clock12(r.slip.updatedAt || Date.now())}`)
 }
@@ -65,7 +67,7 @@ async function recalc() {
 <template>
   <div class="sc-draft" data-testid="draft-bar" :data-state="st">
     <div class="sc-top" style="margin: 0">
-      <span v-if="st === 'none'" class="pill gray" data-testid="draft-chip">No draft</span>
+      <span v-if="st === 'none'" class="pill gray" data-testid="draft-chip">Not saved yet</span>
       <template v-else-if="st === 'draft'">
         <span class="pill blue" data-testid="draft-chip"><template v-if="sp">Draft saved {{ clock12(sp.calculatedAt) }}</template><template v-else>Draft made in GRVY Ops</template></span>
         <span v-if="stale && sp" class="pill amber" data-testid="draft-stale-chip">{{ sp.recalculatedAt ? 'Recalculated' : 'Calculated' }} {{ clock12(sp.recalculatedAt || sp.calculatedAt) }}, {{ changedShort }} changed since</span>
@@ -74,13 +76,13 @@ async function recalc() {
       <span v-else class="pill green" data-testid="draft-chip">{{ st === 'paid' ? 'Paid and locked' : 'Approved and locked' }}</span>
       <span class="sp" />
       <button class="btn out sm" type="button" data-act="d-save" :disabled="ps.busy || off || !ps.canProcess || locked" :title="ps.canProcess ? '' : OWNERS_ONLY_TEXT" @click="save">Save draft</button>
-      <button class="btn out sm" type="button" data-act="d-recalc" :disabled="ps.busy || off || !ps.canProcess || st !== 'draft'" :title="ps.canProcess ? '' : OWNERS_ONLY_TEXT" @click="recalc">Recalculate</button>
+      <button class="btn out sm" type="button" data-act="d-recalc" :disabled="ps.busy || off || !ps.canProcess || (st !== 'draft' && st !== 'none')" :title="ps.canProcess ? '' : OWNERS_ONLY_TEXT" @click="recalc">Recalculate</button>
       <button class="btn pri sm" type="button" data-act="approve" :disabled="approveOff" @click="emit('approve')">Approve</button>
     </div>
     <div v-if="stale" class="bn amber" role="status" data-testid="draft-stale"><span>{{ upper(changedLong) }} changed after the draft was calculated. {{ ps.canProcess ? 'Press Recalculate before you approve.' : 'An owner needs to recalculate it before it can be approved.' }}</span></div>
     <div v-if="checkErr" class="bn red" role="alert" data-testid="draft-check-error"><span>{{ checkErr }}</span></div>
     <div v-if="err" class="bn red" role="alert" data-testid="draft-error"><span>{{ err }}</span></div>
-    <p v-if="st === 'none'" class="muted" style="margin: 0; font-size: 12.5px" data-testid="draft-note">Nothing is saved yet. Approve stays off until a draft exists and is up to date.</p>
+    <p v-if="st === 'none'" class="muted" style="margin: 0; font-size: 12.5px" data-testid="draft-note">Calculated just now and not saved. {{ ps.canProcess ? 'Approve saves it as a draft and approves it in one step.' : 'An owner saves and approves it.' }}</p>
     <p v-else-if="st === 'draft' && check && !check.stamped" class="muted" style="margin: 0; font-size: 12.5px" data-testid="draft-unstamped">This draft was made in GRVY Ops, so the portal cannot tell whether anything changed since. Recalculate it here if you are unsure.</p>
     <p v-else-if="locked" class="muted" style="margin: 0; font-size: 12.5px" data-testid="draft-locked">{{ st === 'paid' ? 'Paid. It cannot be changed.' : `Locked${slip?.approvedAt ? ' on ' + stamp(slip.approvedAt) : ''}${slip?.approvedByName ? ' by ' + slip.approvedByName : ''}. To change it, Unapprove it first; only a draft is recalculated.` }}</p>
     <p v-if="!ps.canProcess && !locked" class="muted" style="margin: 0; font-size: 12.5px" data-testid="draft-owners-only">{{ OWNERS_ONLY_TEXT }}</p>

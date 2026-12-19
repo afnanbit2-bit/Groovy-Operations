@@ -34,8 +34,6 @@ service cloud.firestore {
     }
     // Pattern Hub (Sept 2026). Owners + Mustafa, by person -- never
     function isPatternAdmin() { return isOwner() || isMustafa(); }
-    // Cutting (Uzaib) reads the Pattern Hub and acknowledges a revision
-    function isPatternCutting() { return signedIn() && userEmail() == 'uzaib@groovy.op'; }
     // The Board (Sept 2026). Mirrors BOARD_USERS / BOARD_OWNERS in
     function isBoardUser() {
       return authed() && userEmail() in
@@ -44,52 +42,12 @@ service cloud.firestore {
     function isBoardOwner() {
       return signedIn() && userEmail() in ['ammar@groovy.op','afnan@groovy.op'];
     }
-    // Is the caller the admin of this list? Used by the item update rule so
-    function tbListAdmin(listId) {
-      return listId is string
-        && exists(/databases/$(database)/documents/board_lists/$(listId))
-        && get(/databases/$(database)/documents/board_lists/$(listId)).data.adminUid == request.auth.uid;
-    }
-    // QA fences. A QA list is one the harness admins ALONE and that carries
-    function tbQaList(listId) {
-      return listId is string
-        && exists(/databases/$(database)/documents/board_lists/$(listId))
-        && get(/databases/$(database)/documents/board_lists/$(listId)).data.adminUid == request.auth.uid
-        && get(/databases/$(database)/documents/board_lists/$(listId)).data.get('qa', false) == true;
-    }
     function tbQaSame(d, r) { return d.get('qa', false) == r.get('qa', false); }
-    // Does the caller own this item? QA's comments and activity rows go
-    // only on items it owns.
-    function tbOwnsItem(itemId) {
-      return exists(/databases/$(database)/documents/board_items/$(itemId))
-        && get(/databases/$(database)/documents/board_items/$(itemId)).data.ownerUid == request.auth.uid;
-    }
-    // Can the caller read the parent item? A comment or an activity row on
-    function tbCanReadItem(itemId) {
-      return exists(/databases/$(database)/documents/board_items/$(itemId))
-        && ( get(/databases/$(database)/documents/board_items/$(itemId)).data.visibility == 'shared'
-             || get(/databases/$(database)/documents/board_items/$(itemId)).data.ownerUid == request.auth.uid );
-    }
-    // THE LOCK (26 Sept 2026, session 2 -- run in the emulator,
-    function tbLockOk() {
-      let r = resource.data;
-      let d = request.resource.data;
-      let wasLocked = r.get('locked', false) == true;
-      return isBoardOwner()
-        || ( wasLocked
-             && ( request.auth.uid == r.get('lockedBy', '')
-                  || !d.diff(r).affectedKeys().hasAny(['date','dueAt','locked','lockedBy']) ) )
-        || ( !wasLocked
-             && ( d.get('locked', false) != true
-                  || d.get('lockedBy', null) == request.auth.uid ) );
-    }
     // Store Accounts (Sept 2026): Raees enters, owners enter and administer.
     // Mirror in js/store-accounts.js _acctCanEntry().
     function isStoreAccounts() { return isOwner() || (signedIn() && userEmail() == 'raees@groovy.op'); }
     // Store Accounts correction tools (23 Sept 2026; Ammar added 25 Sept):
     function isAcctSuper() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op']; }
-    // Warehouse sales ("accounts level 2", Sept 2026): Umair records the
-    function isWhSales() { return isOwner() || (signedIn() && userEmail() == 'umair@groovy.op'); }
     // Payroll Phase D (Dec 2026): the FULFILMENT account (Umair, the warehouse
     function isFulfil() { return signedIn() && request.auth.token.get('email', '') == 'umair@groovy.op'; }
 
@@ -97,63 +55,7 @@ service cloud.firestore {
     function isProdOps() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','uzaib@groovy.op']; }
     function isProdOpsManager() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
 
-    // -- PO flow redesign, Phase 4 (flow:2 purchase orders; DRAFT, needs a Console republish) ----
-    function pofKashif() { return signedIn() && request.auth.token.get('email', '') == 'uzaib@groovy.op'; }
-    // Written only by Kashif, only on a flow:2 PO that is not live yet (and never by anyone else, live or not).
-    function pofEntryKeys() { return ['cutEntry','entryStartedAt','entryStartedBy']; }
-    // What the make-live commit writes besides cutEntry.committed* (poCutTxPlan + poeMakeLive's extraPo). Nobody else may
-    function pofCutKeys() { return ['currentStage','stages','cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','totalWeight','avgPerUnit','totalRoll','fabricConsumed','fabricConsumeFailed','cutMaster','liveAt','liveBy']; }
-    // Keys a brand-new draft may not carry.
-    function pofNotOnDraft() { return ['currentStage','cutEntry','entryStartedAt','entryStartedBy','releasedAt','cutAt','cutQty','cutBySize','cutBy','cutDate','bundleIds','cutMaster','liveAt','liveBy','qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; }
-    // QC Department Phase 0: the QC stamps a flow:2 PO gets AFTER it is live (receiving started, reconciliation closed, reopened).
-    // Nobody may write them before the PO is live. Once live they are written through the existing QC path (pofGeneralOk).
-    function pofQcStamps() { return ['qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; }
     function pofAff() { return request.resource.data.diff(resource.data).affectedKeys(); }
-    function pofIsLive(d) { return d.get('cutEntry', {}).get('committedAt', null) != null || d.get('cutAt', null) != null; }
-    function pofFlowSame() { return request.resource.data.get('flow', null) == resource.data.get('flow', null); }
-    function pofDraftOk(d, id) {
-      return d.get('flow', null) == 2
-        && d.get('poStatus', '') == 'reserved'
-        && d.get('id', '') == id
-        && id.matches('^PO-[0-9]{3,}$')
-        && d.get('currentStage', null) == null
-        && !d.keys().hasAny(pofNotOnDraft());
-    }
-    // Kashif saving what he typed: only the entry keys, and (the first save of a draft) the move to in progress.
-    function pofEntryOk() {
-      return resource.data.get('flow', null) == 2
-        && !pofIsLive(resource.data) && !pofIsLive(request.resource.data)
-        && pofAff().hasOnly(['cutEntry','entryStartedAt','entryStartedBy','poStatus','currentStage','releasedAt'])
-        && request.resource.data.get('cutEntry', null) is map
-        && request.resource.data.cutEntry.get('rev', null) == resource.data.get('cutEntry', {}).get('rev', 0) + 1
-        && request.resource.data.cutEntry.get('updatedBy', '') == 'uzaib'
-        && !request.resource.data.cutEntry.keys().hasAny(['committedAt','committedBy','passId','committedRev'])
-        && (!pofAff().hasAny(['entryStartedAt','entryStartedBy'])
-            || (resource.data.get('entryStartedAt', null) == null
-                && request.resource.data.get('entryStartedAt', null) is number
-                && request.resource.data.get('entryStartedBy', '') == 'uzaib'))
-        && (!pofAff().hasAny(['poStatus','currentStage'])
-            || (resource.data.get('poStatus', '') == 'reserved' && resource.data.get('currentStage', null) == null
-                && request.resource.data.get('poStatus', '') == 'in_production'
-                && request.resource.data.get('currentStage', '') == 'cutting'));
-    }
-    // Kashif making the PO live: from in progress, in the one commit that also mints the gate pass.
-    function pofLiveOk() {
-      return resource.data.get('flow', null) == 2
-        && !pofIsLive(resource.data)
-        && resource.data.get('poStatus', '') == 'in_production'
-        && resource.data.get('currentStage', '') == 'cutting'
-        && resource.data.get('entryStartedAt', null) != null
-        && request.resource.data.get('cutEntry', {}).get('committedAt', null) is number
-        && request.resource.data.get('cutEntry', {}).get('committedBy', '') == 'uzaib'
-        && request.resource.data.get('liveBy', '') == 'uzaib'
-        && request.resource.data.get('liveAt', null) is number
-        // QC Department Phase 5: make-live lands the PO straight at 'qc' and nowhere else (js/po-entry.js poeMakeLive passes
-        && request.resource.data.get('currentStage', '') == 'qc'
-        && pofAff().hasOnly(pofCutKeys().concat(['cutEntry','cutOverride']))
-        && request.resource.data.cutEntry.diff(resource.data.cutEntry).affectedKeys().hasOnly(['committedAt','committedBy','passId','committedRev'])
-        && request.resource.data.get('stages', {}).diff(resource.data.get('stages', {})).affectedKeys().hasOnly(['cutting']);
-    }
     // Kashif cutting a LEGACY PO (no `flow` key) with the classic "Mark Cutting Done" button. uzaib is the only account with
     function pofLegacyCutOk() {
       return resource.data.get('flow', null) == null
@@ -169,16 +71,6 @@ service cloud.firestore {
         && request.resource.data.get('stages', {}).get('cutting', {}).diff(resource.data.get('stages', {}).get('cutting', {})).affectedKeys().hasOnly(['done','doneAt','doneBy'])
         && (!pofAff().hasAny(['cutOverride'])
             || request.resource.data.get('cutOverride', {}).diff(resource.data.get('cutOverride', {})).affectedKeys().hasOnly(['usedAt','actualTotal','pct']));
-    }
-    // Everybody else (the old rule was "any signed-in user"; Kashif is the one person taken out of it).
-    function pofGeneralOk() {
-      return signedIn() && !pofKashif()
-        && !pofAff().hasAny(pofEntryKeys())
-        && (resource.data.get('flow', null) != 2
-            || pofIsLive(resource.data)
-            || (!pofAff().hasAny(pofCutKeys()) && !pofAff().hasAny(['poStatus','releasedAt']) && !pofAff().hasAny(pofQcStamps()))
-            || (isProdOpsManager() && request.resource.data.get('poStatus', '') == 'cancelled'
-                && !pofAff().hasAny(['cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','cutMaster','liveAt','liveBy'])));
     }
     // Project Denim (Dec 2026): afnan, ammar, mustafa by email, never by role (Arfat shares Mustafa's role).
     // Mirror: js/project-denim.js _PD_USERS; tests/project-denim.test.js fails if they differ.
@@ -226,6 +118,83 @@ service cloud.firestore {
                       && existsAfter(/databases/$(database)/documents/pos/$(doc));
         allow update, delete: if false;
       }
+      // -- PO flow redesign, Phase 4 (flow:2 purchase orders; DRAFT, needs a Console republish) ----
+      function pofKashif() { return signedIn() && request.auth.token.get('email', '') == 'uzaib@groovy.op'; }
+
+      // Written only by Kashif, only on a flow:2 PO that is not live yet (and never by anyone else, live or not).
+      function pofEntryKeys() { return ['cutEntry','entryStartedAt','entryStartedBy']; }
+
+      // What the make-live commit writes besides cutEntry.committed* (poCutTxPlan + poeMakeLive's extraPo). Nobody else may
+      function pofCutKeys() { return ['currentStage','stages','cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','totalWeight','avgPerUnit','totalRoll','fabricConsumed','fabricConsumeFailed','cutMaster','liveAt','liveBy']; }
+
+      // Keys a brand-new draft may not carry.
+      function pofNotOnDraft() { return ['currentStage','cutEntry','entryStartedAt','entryStartedBy','releasedAt','cutAt','cutQty','cutBySize','cutBy','cutDate','bundleIds','cutMaster','liveAt','liveBy','qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; }
+
+      // QC Department Phase 0: the QC stamps a flow:2 PO gets AFTER it is live (receiving started, reconciliation closed, reopened).
+      // Nobody may write them before the PO is live. Once live they are written through the existing QC path (pofGeneralOk).
+      function pofQcStamps() { return ['qcStartedAt','qcStartedBy','qcReopenedAt','qcReopenedBy','qcReconClosedAt','qcReconClosedBy']; }
+
+      function pofIsLive(d) { return d.get('cutEntry', {}).get('committedAt', null) != null || d.get('cutAt', null) != null; }
+
+      function pofFlowSame() { return request.resource.data.get('flow', null) == resource.data.get('flow', null); }
+
+      function pofDraftOk(d, id) {
+        return d.get('flow', null) == 2
+          && d.get('poStatus', '') == 'reserved'
+          && d.get('id', '') == id
+          && id.matches('^PO-[0-9]{3,}$')
+          && d.get('currentStage', null) == null
+          && !d.keys().hasAny(pofNotOnDraft());
+      }
+
+      // Kashif saving what he typed: only the entry keys, and (the first save of a draft) the move to in progress.
+      function pofEntryOk() {
+        return resource.data.get('flow', null) == 2
+          && !pofIsLive(resource.data) && !pofIsLive(request.resource.data)
+          && pofAff().hasOnly(['cutEntry','entryStartedAt','entryStartedBy','poStatus','currentStage','releasedAt'])
+          && request.resource.data.get('cutEntry', null) is map
+          && request.resource.data.cutEntry.get('rev', null) == resource.data.get('cutEntry', {}).get('rev', 0) + 1
+          && request.resource.data.cutEntry.get('updatedBy', '') == 'uzaib'
+          && !request.resource.data.cutEntry.keys().hasAny(['committedAt','committedBy','passId','committedRev'])
+          && (!pofAff().hasAny(['entryStartedAt','entryStartedBy'])
+              || (resource.data.get('entryStartedAt', null) == null
+                  && request.resource.data.get('entryStartedAt', null) is number
+                  && request.resource.data.get('entryStartedBy', '') == 'uzaib'))
+          && (!pofAff().hasAny(['poStatus','currentStage'])
+              || (resource.data.get('poStatus', '') == 'reserved' && resource.data.get('currentStage', null) == null
+                  && request.resource.data.get('poStatus', '') == 'in_production'
+                  && request.resource.data.get('currentStage', '') == 'cutting'));
+      }
+
+      // Kashif making the PO live: from in progress, in the one commit that also mints the gate pass.
+      function pofLiveOk() {
+        return resource.data.get('flow', null) == 2
+          && !pofIsLive(resource.data)
+          && resource.data.get('poStatus', '') == 'in_production'
+          && resource.data.get('currentStage', '') == 'cutting'
+          && resource.data.get('entryStartedAt', null) != null
+          && request.resource.data.get('cutEntry', {}).get('committedAt', null) is number
+          && request.resource.data.get('cutEntry', {}).get('committedBy', '') == 'uzaib'
+          && request.resource.data.get('liveBy', '') == 'uzaib'
+          && request.resource.data.get('liveAt', null) is number
+          // QC Department Phase 5: make-live lands the PO straight at 'qc' and nowhere else (js/po-entry.js poeMakeLive passes
+          && request.resource.data.get('currentStage', '') == 'qc'
+          && pofAff().hasOnly(pofCutKeys().concat(['cutEntry','cutOverride']))
+          && request.resource.data.cutEntry.diff(resource.data.cutEntry).affectedKeys().hasOnly(['committedAt','committedBy','passId','committedRev'])
+          && request.resource.data.get('stages', {}).diff(resource.data.get('stages', {})).affectedKeys().hasOnly(['cutting']);
+      }
+
+      // Everybody else (the old rule was "any signed-in user"; Kashif is the one person taken out of it).
+      function pofGeneralOk() {
+        return signedIn() && !pofKashif()
+          && !pofAff().hasAny(pofEntryKeys())
+          && (resource.data.get('flow', null) != 2
+              || pofIsLive(resource.data)
+              || (!pofAff().hasAny(pofCutKeys()) && !pofAff().hasAny(['poStatus','releasedAt']) && !pofAff().hasAny(pofQcStamps()))
+              || (isProdOpsManager() && request.resource.data.get('poStatus', '') == 'cancelled'
+                  && !pofAff().hasAny(['cutQty','cutBySize','cutBy','cutAt','cutDate','bundleIds','cutMaster','liveAt','liveBy'])));
+      }
+
     }
     match /bundles/{doc}              { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     // Gate Pass Phase 9 ("Publish B", Dec 2026): gatepasses, returns and gatepass_edit_requests are no longer "any signed-in user may write".
@@ -235,12 +204,132 @@ service cloud.firestore {
       allow create: if signedIn() && gpPassCreateOk(request.resource.data, doc);
       allow update: if gpPassUpdateOk(doc);
       allow delete: if gpPassDeleteOk();
+      function gpPassCreateKeys() {
+        return ['id','ts','name','issuer','issuerU','article','articleName','articleCode','spec','dest','date','time','purpose','gpReason','willComeBack','expectedBack','expectReturn',
+          'gpType','boras','items','assetItems','totalUnits','totalBundles','totalWeight','totalLength','fabricUnit','fabricQty','fabricUsed','rollsCount','rollCodes','fabricType',
+          'fabricGsm','fabricColor','inventoryKey','sourceVendor','sale','poId','fabrics','fabricCount','sizeBreakdown','cutQty','plannedQty','avgConsumption','consumptionUnit',
+          'cutMaster','partialRolls','partialCount','ribType','ribGsm','ribColor','ribRollCodes','ribRolls','ribWeight','ribPct','qtyUnit','tripId','partyId','vehicleNo',
+          'carrierName','receiverName','notes','regIncomplete','regLabels'];
+      }
+
+      function gpPassUpdateKeys() {
+        return gpPassCreateKeys().concat(['rev','log','voided','returnedQty','returnStatus','closedAt','closedShort','closedBy','closedByName','closeReason','trackedAt','trackedBy',
+          'trackedByName','reopenedAt','reopenedBy','reopenedByName','reopenReason','updatedAt','updatedBy','editedAt','editedBy','cancelled','cashLedgerId','gateOut','photos']);
+      }
+
+      function gpListOk(d, k, m) { return !(k in d) || (d[k] is list && d[k].size() <= m); }
+
+      function gpBoolOk(d, k) { return !(k in d) || d[k] is bool; }
+
+      function gpPassCreateOk(d, id) {
+        return d.keys().hasOnly(gpPassCreateKeys())
+          && d.keys().hasAll(['id','ts','name','issuer','article','dest','date'])
+          && id.matches('^GP-[0-9]{3,}$') && d.id == id
+          && gpClockOk(d.ts)
+          && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+          && d.issuer is string && d.issuer.size() >= 1 && d.issuer.size() <= 80
+          && (!('issuerU' in d) || phBy(d.issuerU))
+          && d.article is string && d.article.size() >= 1 && d.article.size() <= 400
+          && d.dest is string && d.dest.size() >= 1 && d.dest.size() <= 300
+          && phIsDayStr(d.date)
+          && gpStrOk(d,'spec',400) && gpStrOk(d,'purpose',400) && gpStrOk(d,'poId',80) && gpStrOk(d,'qtyUnit',12)
+          && gpStrOk(d,'tripId',80) && gpStrOk(d,'partyId',80) && gpStrOk(d,'vehicleNo',30) && gpStrOk(d,'carrierName',80) && gpStrOk(d,'receiverName',80) && gpStrOk(d,'notes',500)
+          && (!('gpType' in d) || d.gpType in ['fabric','item','garments'])
+          && gpBoolOk(d,'willComeBack') && gpBoolOk(d,'expectReturn')
+          && gpNumOk(d,'totalUnits') && gpNumOk(d,'fabricQty') && gpNumOk(d,'totalWeight') && gpNumOk(d,'rollsCount')
+          && gpListOk(d,'items',200) && gpListOk(d,'assetItems',200) && gpListOk(d,'rollCodes',800) && gpListOk(d,'fabrics',40)
+          && (!('sale' in d) || d.sale is map);
+      }
+
+      function gpExtraOn(k) {
+        let p = /databases/$(database)/documents/gp_settings/main;
+        return exists(p) && get(p).data.get(k, false) == true;
+      }
+
+      // The id the NEXT return gets: counters/main.returns AFTER this commit, formatted like _gpRetIdFor in js/gatepass.js (RET-001 ... RET-1000).
+      function gpRetIdAfter() {
+        let n = getAfter(/databases/$(database)/documents/counters/main).data.returns;
+        return 'RET-' + (n < 10 ? '00' : (n < 100 ? '0' : '')) + string(n);
+      }
+
+      function gpReturnBound(passId, n) {
+        let rp = /databases/$(database)/documents/returns/$(gpRetIdAfter());
+        return !exists(rp) && existsAfter(rp)
+          && getAfter(rp).data.gpNum == passId
+          && getAfter(rp).data.cumulative == n.returnedQty
+          && getAfter(rp).data.status == n.get('returnStatus', null);
+      }
+
+      function gpPassUpdateOk(id) {
+        let n = request.resource.data;
+        let o = resource.data;
+        let aff = n.diff(o).affectedKeys();
+        return n.id == o.id && (
+          // the four people who manage passes (never Arfat, never a role)
+          (isGpManager()
+            && aff.hasOnly(gpPassUpdateKeys())
+            && !aff.hasAny(['id','ts','gpType','sale','rollCodes','fabrics','inventoryKey'])
+            && (!aff.hasAny(['voided']) || isOwner())
+            && (!aff.hasAny(['gateOut']) || isOwner() || !('gateOut' in o))
+            && (!aff.hasAny(['rev']) || n.rev == o.get('rev', 0) + 1)
+            && (!aff.hasAny(['log']) || gpAppendOk(n, o, 'log')))
+          // anybody signed in: the bookkeeping of a return recorded in this same commit
+          || (signedIn() && aff.hasAll(['returnedQty']) && aff.hasOnly(['returnedQty','returnStatus','expectReturn','closedAt'])
+              && n.returnedQty is number && gpReturnBound(id, n))
+          // anybody signed in: the Store Accounts entry id of a sale pass, once
+          || (signedIn() && aff.hasOnly(['cashLedgerId']) && !('cashLedgerId' in o) && 'sale' in o && n.cashLedgerId is string && n.cashLedgerId.size() <= 80)
+          // anybody signed in, when the extra is on: the gate-out tick (once) and photo additions
+          || (signedIn() && aff.hasOnly(['gateOut']) && !('gateOut' in o) && gpExtraOn('extraGateOut')
+              && n.gateOut is map && n.gateOut.keys().hasOnly(['at','by','byName','note']) && n.gateOut.keys().hasAll(['at','by'])
+              && gpClockOk(n.gateOut.at) && phBy(n.gateOut.by)
+              && (!('byName' in n.gateOut) || (n.gateOut.byName is string && n.gateOut.byName.size() <= 80))
+              && (!('note' in n.gateOut) || (n.gateOut.note is string && n.gateOut.note.size() <= 300)))
+          || (signedIn() && aff.hasOnly(['photos']) && gpExtraOn('extraPhotos')
+              && n.photos is list && n.photos.size() >= 1 && n.photos.size() <= 6 && n.photos.size() == o.get('photos', []).size() + 1
+              && n.photos[n.photos.size() - 1] is map
+              && n.photos[n.photos.size() - 1].keys().hasOnly(['url','at','by']) && n.photos[n.photos.size() - 1].keys().hasAll(['url','at','by'])
+              && n.photos[n.photos.size() - 1].url is string && n.photos[n.photos.size() - 1].url.size() <= 600
+              && n.photos[n.photos.size() - 1].url.matches('^https://res[.]cloudinary[.]com/.+')
+              && gpClockOk(n.photos[n.photos.size() - 1].at) && phBy(n.photos[n.photos.size() - 1].by))
+        );
+      }
+
+      function gpPassDeleteOk() {
+        return isOwner() || (isMustafa() && resource.data.get('gpType', '') == 'fabric' && !('gpReason' in resource.data));
+      }
+
     }
     match /returns/{doc} {
       allow read: if isQaRead() || signedIn();
       allow create: if signedIn() && gpRetCreateOk(request.resource.data, doc);
       allow update: if gpRetUpdateOk();
       allow delete: if false;
+      function gpRetCreateOk(d, id) {
+        let pp = /databases/$(database)/documents/gatepasses/$(d.gpNum);
+        return d.keys().hasOnly(['id','ts','gpNum','vendor','article','unit','sentQty','returnedQty','cumulative','shortage','status','date','receivedBy','receivedByU','notes','reason','rev','log'])
+          && d.keys().hasAll(['id','ts','gpNum','returnedQty','cumulative','status','receivedBy','date'])
+          && id.matches('^RET-[0-9]{3,}$') && d.id == id
+          && gpClockOk(d.ts)
+          && d.gpNum is string && d.gpNum.matches('^GP-[0-9]{3,}$')
+          && d.returnedQty is number && d.returnedQty > 0 && d.cumulative is number
+          && d.status is string && d.status.size() <= 40
+          && d.receivedBy is string && d.receivedBy.size() >= 1 && d.receivedBy.size() <= 80
+          && (!('receivedByU' in d) || phBy(d.receivedByU))
+          && gpStrOk(d,'vendor',300) && gpStrOk(d,'article',400) && gpStrOk(d,'unit',12) && gpStrOk(d,'notes',500) && gpStrOk(d,'reason',300) && gpStrOk(d,'date',20)
+          && gpNumOk(d,'sentQty') && gpNumOk(d,'shortage')
+          && exists(pp) && existsAfter(pp) && getAfter(pp).data.returnedQty == d.cumulative;
+      }
+
+      function gpRetUpdateOk() {
+        let n = request.resource.data;
+        let o = resource.data;
+        let aff = n.diff(o).affectedKeys();
+        return isOwner() && n.id == o.id && n.gpNum == o.gpNum
+          && aff.hasOnly(['voided','rev','log','returnedQty','cumulative','shortage','status','date','notes','updatedAt','updatedBy'])
+          && (!aff.hasAny(['rev']) || n.rev == o.get('rev', 0) + 1)
+          && (!aff.hasAny(['log']) || gpAppendOk(n, o, 'log'));
+      }
+
     }
     // Fabric: any signed-in user may read, add (receipts) and update (QC,
     match /fabricin/{doc} {
@@ -268,6 +357,35 @@ service cloud.firestore {
       allow create: if signedIn() && gpReqCreateOk(request.resource.data, doc);
       allow update: if gpReqDecideOk();
       allow delete: if isOwner();
+      function gpReqIsEdit(o) {
+        return o.get('kind', '') == 'edit' || (o.get('kind', '') == '' && o.get('type', '') == 'gp' && o.get('action', '') == 'edit');
+      }
+
+      function gpReqCreateOk(d, id) {
+        return d.keys().hasOnly(['id','v','ts','type','action','kind','targetId','targetRev','proposedData','currentData','summary','requestedBy','requestedByName','requestedByRole',
+            'status','reason','reviewedBy','reviewedByName','reviewedAt','reviewNote'])
+          && d.keys().hasAll(['id','ts','type','action','targetId','requestedBy','status','reason'])
+          && d.id == id && d.status == 'pending'
+          && phBy(d.requestedBy)
+          && gpClockOk(d.ts)
+          && d.type in ['gp','return','fabric'] && d.action in ['edit','delete']
+          && d.targetId is string && d.targetId.size() >= 1 && d.targetId.size() <= 80
+          && d.reason is string && d.reason.size() <= 500
+          && (!('proposedData' in d) || d.proposedData == null || d.proposedData is map)
+          && (!('currentData' in d) || d.currentData == null || d.currentData is map)
+          && gpStrOk(d,'summary',600) && gpStrOk(d,'requestedByName',80) && gpStrOk(d,'requestedByRole',30) && gpStrOk(d,'kind',30)
+          && (d.get('reviewedBy', '') == '') && (d.get('reviewedAt', 0) == 0);
+      }
+
+      function gpReqDecideOk() {
+        let n = request.resource.data;
+        let o = resource.data;
+        return o.get('status', '') == 'pending' && n.status in ['approved','rejected']
+          && n.diff(o).affectedKeys().hasOnly(['status','reviewedBy','reviewedByName','reviewedAt','reviewNote','outcome'])
+          && phBy(n.reviewedBy)
+          && ((gpReqIsEdit(o) && isGpManager()) || isOwner());
+      }
+
     }
     // Audit log (17 Dec 2026): CREATE-ONLY. The app only ever addDoc()s a row (js/shared.js logActivity); nothing
     // updates or deletes one, so no signed-in user may rewrite or erase the trail (owners use the Console).
@@ -276,25 +394,26 @@ service cloud.firestore {
       allow create: if signedIn();
       allow update, delete: if false;
     }
-    // Counters (17 Dec 2026): the one document `main`, written inside transactions by many roles (PO / gate pass / return /
-    function ctrNoRegress() {
-      let d = request.resource.data;
-      let r = resource.data;
-      return d.keys().hasAll(r.keys())
-        && d.get('pos', 0) >= r.get('pos', 0)
-        && d.get('gatepasses', 0) >= r.get('gatepasses', 0)
-        && d.get('returns', 0) >= r.get('returns', 0)
-        && d.get('bundles', 0) >= r.get('bundles', 0)
-        && d.get('patterns', 0) >= r.get('patterns', 0)
-        && d.get('fabricin', 0) >= r.get('fabricin', 0)
-        && d.get('stock_transfer', 0) >= r.get('stock_transfer', 0)
-        && d.get('bstock_carton', 0) >= r.get('bstock_carton', 0);
-    }
     match /counters/{doc} {
       allow read:   if isQaRead() || signedIn();
       allow create: if signedIn() && doc == 'main';
       allow update: if signedIn() && doc == 'main' && ctrNoRegress();
       allow delete: if false;
+      // Counters (17 Dec 2026): the one document `main`, written inside transactions by many roles (PO / gate pass / return /
+      function ctrNoRegress() {
+        let d = request.resource.data;
+        let r = resource.data;
+        return d.keys().hasAll(r.keys())
+          && d.get('pos', 0) >= r.get('pos', 0)
+          && d.get('gatepasses', 0) >= r.get('gatepasses', 0)
+          && d.get('returns', 0) >= r.get('returns', 0)
+          && d.get('bundles', 0) >= r.get('bundles', 0)
+          && d.get('patterns', 0) >= r.get('patterns', 0)
+          && d.get('fabricin', 0) >= r.get('fabricin', 0)
+          && d.get('stock_transfer', 0) >= r.get('stock_transfer', 0)
+          && d.get('bstock_carton', 0) >= r.get('bstock_carton', 0);
+      }
+
     }
     // Custom products added from the New PO form (name + assigned code),
     match /products/{doc}             { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
@@ -342,49 +461,6 @@ service cloud.firestore {
     match /po_edit_requests/{doc}     { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     match /po_shortfalls/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
 
-    // -- Store Accounts (Sept 2026 -- replaces the Store Cash Ledger) --
-    function acctClosed(month) {
-      return month is string && exists(/databases/$(database)/documents/acct_closes/$(month));
-    }
-    function acctControl() {
-      let r = resource.data;
-      let d = request.resource.data;
-      let keys = d.diff(r).affectedKeys();
-      return isStoreAccounts()
-        && keys.hasOnly(['status','voidedAt','voidedBy','voidReason','confirmedAt','confirmedBy','stockPosted','stockError','stockTx','vendorBillAmount'])
-        && (((d.status == r.status || (r.status == 'pending' && d.status == 'posted'))
-              && !keys.hasAny(['voidedAt','voidedBy','voidReason']))
-            || (r.status in ['posted','pending'] && d.status == 'void'
-                && d.voidedBy is string && d.voidedBy + '@groovy.op' == userEmail()
-                && (r.get('reviewedAt', null) == null || isOwner())
-                && !acctClosed(r.month)));
-    }
-    function acctReview() {
-      return isOwner()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['needsReview','reviewFlags','reviewedAt','reviewedBy']);
-    }
-    function acctOwnEdit() {
-      let r = resource.data;
-      let d = request.resource.data;
-      let n = r.get('edits', []).size();
-      return isStoreAccounts()
-        && r.by is string && r.by + '@groovy.op' == userEmail()
-        && r.status == 'posted' && d.status == 'posted'
-        && r.get('reviewedAt', null) == null && d.get('reviewedAt', null) == null
-        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.month == d.date[0:7]
-        && !acctClosed(r.month) && !acctClosed(d.month)
-        && d.amount is number
-        && d.edits is list && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
-        && d.editedBy is string && d.editedBy + '@groovy.op' == userEmail()
-        && d.edits[n].keys().hasOnly(['at','by','byName','reason','fields','before','after'])
-        && d.edits[n].by == d.editedBy
-        && d.edits[n].reason is string && d.edits[n].reason.size() > 0
-        && d.edits[n].fields is list
-        && d.diff(r).affectedKeys().difference(['edits','editedAt','editedBy','needsReview','reviewFlags','month','vendorName'].toSet()).hasAll(d.edits[n].fields)
-        && d.diff(r).affectedKeys().difference(['edits','editedAt','editedBy','needsReview','reviewFlags','month','vendorName'].toSet()).hasOnly(d.edits[n].fields)
-        && d.needsReview == true && d.reviewFlags is list && 'edited' in d.reviewFlags
-        && d.diff(r).affectedKeys().hasOnly(['date','month','amount','vendorId','vendorName','payee','person','account','toAccount','via','source','floatId','category','ref','note','photo','lines','expense','edits','editedAt','editedBy','needsReview','reviewFlags']);
-    }
     // A warehouse confirmation (src 'wh', js/store-accounts.js _acctWhEntry)
     function whConfValid(id) {
       let d = request.resource.data;
@@ -406,6 +482,53 @@ service cloud.firestore {
         && (request.resource.data.get('src', '') != 'wh' || whConfValid(doc));
       allow update: if isAcctSuper() || acctControl() || acctReview() || acctOwnEdit();
       allow delete: if isAcctSuper();
+      // -- Store Accounts (Sept 2026 -- replaces the Store Cash Ledger) --
+      function acctClosed(month) {
+        return month is string && exists(/databases/$(database)/documents/acct_closes/$(month));
+      }
+
+      function acctControl() {
+        let r = resource.data;
+        let d = request.resource.data;
+        let keys = d.diff(r).affectedKeys();
+        return isStoreAccounts()
+          && keys.hasOnly(['status','voidedAt','voidedBy','voidReason','confirmedAt','confirmedBy','stockPosted','stockError','stockTx','vendorBillAmount'])
+          && (((d.status == r.status || (r.status == 'pending' && d.status == 'posted'))
+                && !keys.hasAny(['voidedAt','voidedBy','voidReason']))
+              || (r.status in ['posted','pending'] && d.status == 'void'
+                  && d.voidedBy is string && d.voidedBy + '@groovy.op' == userEmail()
+                  && (r.get('reviewedAt', null) == null || isOwner())
+                  && !acctClosed(r.month)));
+      }
+
+      function acctReview() {
+        return isOwner()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['needsReview','reviewFlags','reviewedAt','reviewedBy']);
+      }
+
+      function acctOwnEdit() {
+        let r = resource.data;
+        let d = request.resource.data;
+        let n = r.get('edits', []).size();
+        return isStoreAccounts()
+          && r.by is string && r.by + '@groovy.op' == userEmail()
+          && r.status == 'posted' && d.status == 'posted'
+          && r.get('reviewedAt', null) == null && d.get('reviewedAt', null) == null
+          && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.month == d.date[0:7]
+          && !acctClosed(r.month) && !acctClosed(d.month)
+          && d.amount is number
+          && d.edits is list && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
+          && d.editedBy is string && d.editedBy + '@groovy.op' == userEmail()
+          && d.edits[n].keys().hasOnly(['at','by','byName','reason','fields','before','after'])
+          && d.edits[n].by == d.editedBy
+          && d.edits[n].reason is string && d.edits[n].reason.size() > 0
+          && d.edits[n].fields is list
+          && d.diff(r).affectedKeys().difference(['edits','editedAt','editedBy','needsReview','reviewFlags','month','vendorName'].toSet()).hasAll(d.edits[n].fields)
+          && d.diff(r).affectedKeys().difference(['edits','editedAt','editedBy','needsReview','reviewFlags','month','vendorName'].toSet()).hasOnly(d.edits[n].fields)
+          && d.needsReview == true && d.reviewFlags is list && 'edited' in d.reviewFlags
+          && d.diff(r).affectedKeys().hasOnly(['date','month','amount','vendorId','vendorName','payee','person','account','toAccount','via','source','floatId','category','ref','note','photo','lines','expense','edits','editedAt','editedBy','needsReview','reviewFlags']);
+      }
+
     }
     match /acct_vendors/{doc}     { allow read: if isQaRead() || (signedIn()); allow create, update: if isStoreAccounts(); allow delete: if isAcctSuper(); }
     match /acct_meter_logs/{doc}  { allow read: if isQaRead() || (signedIn()); allow write: if isStoreAccounts(); }
@@ -471,6 +594,9 @@ service cloud.firestore {
                   && request.resource.data.get('collectedVia', null) == null
                   && request.resource.data.get('collectedDate', null) == null)));
       allow delete: if isAcctSuper();
+      // Warehouse sales ("accounts level 2", Sept 2026): Umair records the
+      function isWhSales() { return isOwner() || (signedIn() && userEmail() == 'umair@groovy.op'); }
+
     }
     // Legacy Store Cash Ledger -- read-only history. Kept so the owner-only
     // one-time import in js/store-accounts.js can read it.
@@ -486,9 +612,6 @@ service cloud.firestore {
     match /printing_jobs/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     // QC reports and printing billing (17 Dec 2026). Written by owners, managers and Haris (the QC worker) --
     function isQcWorker() { return signedIn() && userEmail() == 'haris@groovy.op'; }
-    function billingNotApproval() {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status','approvedBy','approvedAt','notes']);
-    }
     match /qc_reports/{doc} {
       allow read:   if isQaRead() || signedIn();
       allow create, update: if isOM() || isQcWorker();
@@ -502,6 +625,10 @@ service cloud.firestore {
             && request.resource.data.get('approvedBy', null) == null);
       allow update: if isOM() || (isQcWorker() && billingNotApproval());
       allow delete: if isOwner();
+      function billingNotApproval() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status','approvedBy','approvedAt','notes']);
+      }
+
     }
     match /sla_events/{doc}           { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     match /communication_notes/{doc}  { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
@@ -514,64 +641,47 @@ service cloud.firestore {
       allow update: if isOwner();
       allow delete: if isOwner();
     }
-    // Phase C (Dec 2026): the discount ladder, mirrored for Phase D's recorder
-    function dsLadderShape(l) {
-      return l is map && l.keys().hasOnly(['P1','P2','P3','P4','P5']) && l.keys().hasAll(['P1','P2','P3','P4','P5'])
-        && l.P1 is int && l.P1 >= 0 && l.P1 <= 100
-        && l.P2 is int && l.P2 >= 0 && l.P2 <= 100
-        && l.P3 is int && l.P3 >= 0 && l.P3 <= 100
-        && l.P4 is int && l.P4 >= 0 && l.P4 <= 100
-        && l.P5 is int && l.P5 >= 0 && l.P5 <= 100;
-    }
-    function dsMirrorsPolicy(l) {
-      let pl = getAfter(/databases/$(database)/documents/hrm_policies/main).data.get('discountLadder', {});
-      return l.P1 == pl.get('P1', 10) && l.P2 == pl.get('P2', 15) && l.P3 == pl.get('P3', 20)
-        && l.P4 == pl.get('P4', 25) && l.P5 == pl.get('P5', 25);
-    }
-    function dsOk() {
-      let n = request.resource.data;
-      return isOwner()
-        && n.keys().hasOnly(['ladder','updatedAt','updatedBy'])
-        && n.keys().hasAll(['ladder','updatedAt','updatedBy'])
-        && n.updatedAt is int
-        && n.updatedBy == userEmail().split('@')[0]
-        && dsLadderShape(n.ladder)
-        && dsMirrorsPolicy(n.ladder);
-    }
     match /hrm_discounts/{doc} {
       allow read:   if isQaRead() || signedIn();
       allow create: if doc == 'current' && dsOk();
       allow update: if doc == 'current' && dsOk();
       allow delete: if false;
+      // Phase C (Dec 2026): the discount ladder, mirrored for Phase D's recorder
+      function dsLadderShape(l) {
+        return l is map && l.keys().hasOnly(['P1','P2','P3','P4','P5']) && l.keys().hasAll(['P1','P2','P3','P4','P5'])
+          && l.P1 is int && l.P1 >= 0 && l.P1 <= 100
+          && l.P2 is int && l.P2 >= 0 && l.P2 <= 100
+          && l.P3 is int && l.P3 >= 0 && l.P3 <= 100
+          && l.P4 is int && l.P4 >= 0 && l.P4 <= 100
+          && l.P5 is int && l.P5 >= 0 && l.P5 <= 100;
+      }
+
+      function dsMirrorsPolicy(l) {
+        let pl = getAfter(/databases/$(database)/documents/hrm_policies/main).data.get('discountLadder', {});
+        return l.P1 == pl.get('P1', 10) && l.P2 == pl.get('P2', 15) && l.P3 == pl.get('P3', 20)
+          && l.P4 == pl.get('P4', 25) && l.P5 == pl.get('P5', 25);
+      }
+
+      function dsOk() {
+        let n = request.resource.data;
+        return isOwner()
+          && n.keys().hasOnly(['ladder','updatedAt','updatedBy'])
+          && n.keys().hasAll(['ladder','updatedAt','updatedBy'])
+          && n.updatedAt is int
+          && n.updatedBy == userEmail().split('@')[0]
+          && dsLadderShape(n.ladder)
+          && dsMirrorsPolicy(n.ladder);
+      }
+
     }
     match /increment_logs/{doc} {
       allow read:  if isQaRead() || (isOM());
       allow write: if isOwner();   // only owners record increments
     }
 
-    // Employees: any signed-in user can read (workers need to see their
-    function pieceOwnerKeys() {
-      return ['cutMasterAlias','referenceIncome','referenceIncomeBasis','referenceIncomeWeeks',
-        'referenceIncomeFromSlips','referenceIncomeSetAt','referenceIncomeSetBy','referenceIncomeNote'];
-    }
     // Own record (17 Dec 2026): a manager who is not an owner (Mustafa, Arfat) may not touch pay, grade, bank, CNIC, status or
     function empMe() { return userEmail().split('@')[0].lower(); }
     function empIsMine(d) { return d.get('username', '') is string && d.get('username', '').lower().trim() == empMe(); }
-    function empSelfKeys() {
-      return ['username','basicSalary','paygrade','paygradeBasis','paygradeFrom','paygradeSetAt','paygradeSetBy',
-        'payType','payCycle','onPayroll','bankAccount','cnic','status','deactivatedReason','deactivatedAt','exitDate',
-        'advanceBalance','advanceClears','loanBalance','loanMonthlyDeduction','purchasingDeduction'];
-    }
-    function empSelfOk() {
-      return isOwner()
-        || !(empIsMine(resource.data) || empIsMine(request.resource.data))
-        || !request.resource.data.diff(resource.data).affectedKeys().hasAny(empSelfKeys());
-    }
-    // READ (17 Dec 2026, Ammar approved): an employee record carries salary, CNIC, phone and bank details, and employee
-    function empReadOwn(id) {
-      return signedIn() && !isFulfil()
-        && ( empIsMine(resource.data) || request.auth.token.get('empId', '') == id );
-    }
     match /employees/{doc} {
       allow read:   if isQaRead() || isOM() || empReadOwn(doc);
       allow create: if isOM()
@@ -580,28 +690,36 @@ service cloud.firestore {
         && (isOwner() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(pieceOwnerKeys()))
         && empSelfOk();
       allow delete: if isOwner();
+      // Employees: any signed-in user can read (workers need to see their
+      function pieceOwnerKeys() {
+        return ['cutMasterAlias','referenceIncome','referenceIncomeBasis','referenceIncomeWeeks',
+          'referenceIncomeFromSlips','referenceIncomeSetAt','referenceIncomeSetBy','referenceIncomeNote'];
+      }
+
+      function empSelfKeys() {
+        return ['username','basicSalary','paygrade','paygradeBasis','paygradeFrom','paygradeSetAt','paygradeSetBy',
+          'payType','payCycle','onPayroll','bankAccount','cnic','status','deactivatedReason','deactivatedAt','exitDate',
+          'advanceBalance','advanceClears','loanBalance','loanMonthlyDeduction','purchasingDeduction'];
+      }
+
+      function empSelfOk() {
+        return isOwner()
+          || !(empIsMine(resource.data) || empIsMine(request.resource.data))
+          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(empSelfKeys());
+      }
+
+      // READ (17 Dec 2026, Ammar approved): an employee record carries salary, CNIC, phone and bank details, and employee
+      function empReadOwn(id) {
+        return signedIn() && !isFulfil()
+          && ( empIsMine(resource.data) || request.auth.token.get('empId', '') == id );
+      }
+
     }
 
     // -- Payroll --
     match /payroll_runs/{doc} {
       allow read:  if isQaRead() || (isOM());
       allow write: if isOwner();
-    }
-    //
-    function psExt(d) { return d.get('paidExternally', false) == true; }
-    function psExtOk(id) {
-      let d = request.resource.data;
-      return d.id == id && d.status == 'paid'
-        && d.recordedBy == userEmail().split('@')[0]
-        && d.advanceDeduction == 0 && d.loanDeduction == 0
-        && d.grossSalary is int && d.totalDeductions is int && d.netPayable is int
-        && d.netPayable >= 0
-        && d.netPayable == d.grossSalary - d.totalDeductions
-        && d.paidOn is string && d.paidOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
-    }
-    // Phase D (Dec 2026): READ is narrowed by exactly one person: the
-    function pieceAdjOk(d, old) {
-      return isOwner() || d.get('pieceAdjustment', null) == old.get('pieceAdjustment', null);
     }
     // READ (17 Dec 2026, Ammar approved): a payslip is salary data, so the old "any signed-in user" read is closed. Who
     function psReadOwn() {
@@ -623,23 +741,27 @@ service cloud.firestore {
       allow delete: if (isOwner() || isMustafa())
         && (!psExt(resource.data) || isOwner())
         && resource.data.get('status','draft') != 'paid';
+      //
+      function psExt(d) { return d.get('paidExternally', false) == true; }
+
+      function psExtOk(id) {
+        let d = request.resource.data;
+        return d.id == id && d.status == 'paid'
+          && d.recordedBy == userEmail().split('@')[0]
+          && d.advanceDeduction == 0 && d.loanDeduction == 0
+          && d.grossSalary is int && d.totalDeductions is int && d.netPayable is int
+          && d.netPayable >= 0
+          && d.netPayable == d.grossSalary - d.totalDeductions
+          && d.paidOn is string && d.paidOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      }
+
+      // Phase D (Dec 2026): READ is narrowed by exactly one person: the
+      function pieceAdjOk(d, old) {
+        return isOwner() || d.get('pieceAdjustment', null) == old.get('pieceAdjustment', null);
+      }
+
     }
 
-    // Staff directory (Phase A, Dec 2026). A deliberately SMALL, non-sensitive
-    function sdMirrors(id) {
-      let d = request.resource.data;
-      let e = get(/databases/$(database)/documents/employees/$(id)).data;
-      return d.keys().hasOnly(['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
-        && d.keys().hasAll(['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
-        && d.employeeId == id
-        && d.name == e.get('name', '')
-        && d.department == e.get('department', '')
-        && d.designation == e.get('designation', '')
-        && d.grade == e.get('paygrade', '')
-        && d.active == (e.get('status', 'active') != 'inactive')
-        && d.updatedAt is int
-        && d.updatedBy == userEmail().split('@')[0];
-    }
     match /staff_directory/{empId} {
       // Phase D (Dec 2026): Mustafa reads it too (decision D5) -- he records and
       allow read: if isQaRead() || isOwner() || isMustafa() || isFulfil();
@@ -648,172 +770,200 @@ service cloud.firestore {
         && sdMirrors(empId);
       allow delete: if isOwner()
         && !existsAfter(/databases/$(database)/documents/employees/$(empId));
+      // Staff directory (Phase A, Dec 2026). A deliberately SMALL, non-sensitive
+      function sdMirrors(id) {
+        let d = request.resource.data;
+        let e = get(/databases/$(database)/documents/employees/$(id)).data;
+        return d.keys().hasOnly(['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
+          && d.keys().hasAll(['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
+          && d.employeeId == id
+          && d.name == e.get('name', '')
+          && d.department == e.get('department', '')
+          && d.designation == e.get('designation', '')
+          && d.grade == e.get('paygrade', '')
+          && d.active == (e.get('status', 'active') != 'inactive')
+          && d.updatedAt is int
+          && d.updatedBy == userEmail().split('@')[0];
+      }
+
     }
 
-    // -- Employee purchases (Payroll Phase D, Dec 2026) ----
-    function pbuyUser() { return userEmail().split('@')[0]; }
     // an int of milliseconds within 5 minutes of the server's clock
     function pbuyNear(ms) { return ms is int && math.abs(ms - request.time.toMillis()) <= 300000; }
-    // the start (UTC midnight, in ms) of the Pakistan day (UTC+5, no DST) that it is `ahead` ms from now
-    function pbuyPktDay(ahead) {
-      let m = request.time.toMillis() + 18000000 + ahead;
-      return m - m % 86400000;
-    }
     // the start (UTC midnight, in ms) of the day 'YYYY-MM-DD'; an error (= the write is refused) when it is not a real day
     function pbuyDayMs(s) {
       let p = s.split('-');
       return timestamp.date(int(p[0]), int(p[1]), int(p[2])).toMillis();
-    }
-    function pbuyDateOk(s) {
-      return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && pbuyDayMs(s) <= pbuyPktDay(300000)               // not in the future (5 minutes of clock slack)
-        && pbuyDayMs(s) >= pbuyPktDay(0) - 604800000;       // at most 7 days back
-    }
-    function pbuyCreateOk(id) {
-      let d  = request.resource.data;
-      let sd = get(/databases/$(database)/documents/staff_directory/$(d.employeeId)).data;
-      let pr = get(/databases/$(database)/documents/shopify_products/$(d.variantId)).data;
-      let ld = get(/databases/$(database)/documents/hrm_discounts/current).data.ladder;
-      return id.matches('^EP-[0-9]{8}-[A-Za-z0-9]{8}$')
-        && d.keys().hasOnly(['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
-          'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
-          'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'])
-        && d.keys().hasAll(['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
-          'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
-          'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'])
-        && d.status == 'recorded' && d.billedOnPayslip == '' && d.billedAt == null && d.erpStockDone == false
-        && d.employeeId is string && d.employeeId.matches('^[A-Za-z0-9_-]{1,64}$')
-        && sd.active == true && d.employeeName == sd.name && d.grade == sd.grade
-        && d.grade in ['P1','P2','P3','P4','P5'] && d.discountPct is int && d.discountPct == ld[d.grade]
-        && d.variantId is string && d.variantId.matches('^[0-9]{1,24}$')
-        && pr.get('status', '') == 'active'
-        && d.sku == pr.get('sku', '') && d.productTitle == pr.get('product_title', '')
-        && d.color == pr.get('color', '') && d.size == pr.get('size', '')
-        && pr.price is number && pr.price > 0 && math.floor(pr.price) == pr.price
-        && d.unitPrice is int && d.unitPrice == math.floor(pr.price)
-        && d.qty is int && d.qty >= 1 && d.qty <= 50
-        && d.listTotal is int && d.listTotal == d.unitPrice * d.qty
-        && d.discount is int && d.discount == math.floor((d.listTotal * d.discountPct + 50) / 100)
-        && d.finalPrice is int && d.finalPrice == d.listTotal - d.discount
-        && pbuyDateOk(d.date)
-        && pbuyNear(d.createdAt)
-        && d.enteredBy == pbuyUser() && d.enteredByName is string && d.enteredByName.size() <= 60
-        && d.articleName is string && d.articleName.size() >= 1 && d.articleName.size() <= 200
-        && d.note is string && d.note.size() <= 200
-        && (d.stockAtEntry == null || d.stockAtEntry is int)
-        && d.snapshotDay is string && d.snapshotDay.size() <= 10
-        && d.stockWarn in ['','zero','negative','stale','missing','unread'];
-    }
-    // VOID: owners only, from recorded or billed, with a reason; from billed it opens a credit of exactly the final price
-    function pbuyVoidOk() {
-      let r = resource.data; let n = request.resource.data;
-      return isOwner()
-        && r.status in ['recorded','billed'] && n.status == 'void'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedByName','voidedAt','voidedFrom','creditAmount','creditOpen','creditSlipId'])
-        && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
-        && n.voidedBy == pbuyUser() && n.voidedByName is string && n.voidedByName.size() <= 60
-        && pbuyNear(n.voidedAt) && n.voidedFrom == r.status
-        && n.creditAmount is int && n.creditAmount == (r.status == 'billed' ? r.finalPrice : 0)
-        && (n.creditOpen == (r.status == 'billed') || (r.finalPrice == 0 && n.creditOpen == false))
-        && n.creditSlipId == '';
-    }
-    // BILLING: set by marking a payslip paid, in the same commit. Owners and Mustafa (who may pay a payslip). The payslip is read ONCE with
-    function pbuyBillOk() {
-      let r = resource.data; let n = request.resource.data;
-      let s = getAfter(/databases/$(database)/documents/payslips/$(n.billedOnPayslip)).data;
-      return (isOwner() || isMustafa())
-        && r.status == 'recorded' && n.status == 'billed'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','billedOnPayslip','billedAt'])
-        && n.billedOnPayslip is string && n.billedOnPayslip.size() >= 1 && n.billedOnPayslip.size() <= 120
-        && pbuyNear(n.billedAt)
-        && s.status == 'paid' && s.employeeId == r.employeeId
-        && resource.id in s.purchaseIds
-        && s.periodEnd >= r.date;
-    }
-    // CREDIT APPLIED: a voided-after-billing purchase's credit is used up by a later paid payslip that lists it (creditIds), the same person's
-    function pbuyCreditOk() {
-      let r = resource.data; let n = request.resource.data;
-      let s = getAfter(/databases/$(database)/documents/payslips/$(n.creditSlipId)).data;
-      return (isOwner() || isMustafa())
-        && r.status == 'void' && r.creditOpen == true && r.creditAmount is int && r.creditAmount > 0 && n.creditOpen == false
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creditOpen','creditSlipId','creditAppliedAt'])
-        && n.creditSlipId is string && n.creditSlipId.size() >= 1 && n.creditSlipId.size() <= 120
-        && pbuyNear(n.creditAppliedAt)
-        && s.status == 'paid' && s.employeeId == r.employeeId
-        && resource.id in s.creditIds;
-    }
-    // ERP RETURN: a voided purchase whose stock had been deducted is put back in the ERP; once
-    function pbuyReturnOk() {
-      let r = resource.data; let n = request.resource.data;
-      return (isFulfil() || isOwner())
-        && r.status == 'void' && r.erpStockDone == true && r.get('erpReturnDone', false) == false
-        && n.erpReturnDone == true
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['erpReturnDone','erpReturnAt','erpReturnBy'])
-        && n.erpReturnBy == pbuyUser() && pbuyNear(n.erpReturnAt);
-    }
-    // ERP: Umair (or an owner) confirms the stock was deducted in the ERP; once, never on a void
-    function pbuyErpOk() {
-      let r = resource.data; let n = request.resource.data;
-      return (isFulfil() || isOwner())
-        && r.status != 'void' && r.erpStockDone == false && n.erpStockDone == true
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['erpStockDone','erpDoneAt','erpDoneBy'])
-        && n.erpDoneBy == pbuyUser() && pbuyNear(n.erpDoneAt);
     }
     match /employee_purchases/{id} {
       allow read:   if isQaRead() || isOwner() || isMustafa() || isFulfil();
       allow create: if (isOwner() || isMustafa() || isFulfil()) && pbuyCreateOk(id);
       allow update: if pbuyErpOk() || pbuyVoidOk() || pbuyBillOk() || pbuyCreditOk() || pbuyReturnOk();
       allow delete: if false;
+      // -- Employee purchases (Payroll Phase D, Dec 2026) ----
+      function pbuyUser() { return userEmail().split('@')[0]; }
+
+      // the start (UTC midnight, in ms) of the Pakistan day (UTC+5, no DST) that it is `ahead` ms from now
+      function pbuyPktDay(ahead) {
+        let m = request.time.toMillis() + 18000000 + ahead;
+        return m - m % 86400000;
+      }
+
+      function pbuyDateOk(s) {
+        return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && pbuyDayMs(s) <= pbuyPktDay(300000)               // not in the future (5 minutes of clock slack)
+          && pbuyDayMs(s) >= pbuyPktDay(0) - 604800000;       // at most 7 days back
+      }
+
+      function pbuyCreateOk(idArg) {
+        let d  = request.resource.data;
+        let sd = get(/databases/$(database)/documents/staff_directory/$(d.employeeId)).data;
+        let pr = get(/databases/$(database)/documents/shopify_products/$(d.variantId)).data;
+        let ld = get(/databases/$(database)/documents/hrm_discounts/current).data.ladder;
+        return idArg.matches('^EP-[0-9]{8}-[A-Za-z0-9]{8}$')
+          && d.keys().hasOnly(['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
+            'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
+            'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'])
+          && d.keys().hasAll(['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
+            'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
+            'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'])
+          && d.status == 'recorded' && d.billedOnPayslip == '' && d.billedAt == null && d.erpStockDone == false
+          && d.employeeId is string && d.employeeId.matches('^[A-Za-z0-9_-]{1,64}$')
+          && sd.active == true && d.employeeName == sd.name && d.grade == sd.grade
+          && d.grade in ['P1','P2','P3','P4','P5'] && d.discountPct is int && d.discountPct == ld[d.grade]
+          && d.variantId is string && d.variantId.matches('^[0-9]{1,24}$')
+          && pr.get('status', '') == 'active'
+          && d.sku == pr.get('sku', '') && d.productTitle == pr.get('product_title', '')
+          && d.color == pr.get('color', '') && d.size == pr.get('size', '')
+          && pr.price is number && pr.price > 0 && math.floor(pr.price) == pr.price
+          && d.unitPrice is int && d.unitPrice == math.floor(pr.price)
+          && d.qty is int && d.qty >= 1 && d.qty <= 50
+          && d.listTotal is int && d.listTotal == d.unitPrice * d.qty
+          && d.discount is int && d.discount == math.floor((d.listTotal * d.discountPct + 50) / 100)
+          && d.finalPrice is int && d.finalPrice == d.listTotal - d.discount
+          && pbuyDateOk(d.date)
+          && pbuyNear(d.createdAt)
+          && d.enteredBy == pbuyUser() && d.enteredByName is string && d.enteredByName.size() <= 60
+          && d.articleName is string && d.articleName.size() >= 1 && d.articleName.size() <= 200
+          && d.note is string && d.note.size() <= 200
+          && (d.stockAtEntry == null || d.stockAtEntry is int)
+          && d.snapshotDay is string && d.snapshotDay.size() <= 10
+          && d.stockWarn in ['','zero','negative','stale','missing','unread'];
+      }
+
+      // VOID: owners only, from recorded or billed, with a reason; from billed it opens a credit of exactly the final price
+      function pbuyVoidOk() {
+        let r = resource.data; let n = request.resource.data;
+        return isOwner()
+          && r.status in ['recorded','billed'] && n.status == 'void'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedByName','voidedAt','voidedFrom','creditAmount','creditOpen','creditSlipId'])
+          && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
+          && n.voidedBy == pbuyUser() && n.voidedByName is string && n.voidedByName.size() <= 60
+          && pbuyNear(n.voidedAt) && n.voidedFrom == r.status
+          && n.creditAmount is int && n.creditAmount == (r.status == 'billed' ? r.finalPrice : 0)
+          && (n.creditOpen == (r.status == 'billed') || (r.finalPrice == 0 && n.creditOpen == false))
+          && n.creditSlipId == '';
+      }
+
+      // BILLING: set by marking a payslip paid, in the same commit. Owners and Mustafa (who may pay a payslip). The payslip is read ONCE with
+      function pbuyBillOk() {
+        let r = resource.data; let n = request.resource.data;
+        let s = getAfter(/databases/$(database)/documents/payslips/$(n.billedOnPayslip)).data;
+        return (isOwner() || isMustafa())
+          && r.status == 'recorded' && n.status == 'billed'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','billedOnPayslip','billedAt'])
+          && n.billedOnPayslip is string && n.billedOnPayslip.size() >= 1 && n.billedOnPayslip.size() <= 120
+          && pbuyNear(n.billedAt)
+          && s.status == 'paid' && s.employeeId == r.employeeId
+          && resource.id in s.purchaseIds
+          && s.periodEnd >= r.date;
+      }
+
+      // CREDIT APPLIED: a voided-after-billing purchase's credit is used up by a later paid payslip that lists it (creditIds), the same person's
+      function pbuyCreditOk() {
+        let r = resource.data; let n = request.resource.data;
+        let s = getAfter(/databases/$(database)/documents/payslips/$(n.creditSlipId)).data;
+        return (isOwner() || isMustafa())
+          && r.status == 'void' && r.creditOpen == true && r.creditAmount is int && r.creditAmount > 0 && n.creditOpen == false
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creditOpen','creditSlipId','creditAppliedAt'])
+          && n.creditSlipId is string && n.creditSlipId.size() >= 1 && n.creditSlipId.size() <= 120
+          && pbuyNear(n.creditAppliedAt)
+          && s.status == 'paid' && s.employeeId == r.employeeId
+          && resource.id in s.creditIds;
+      }
+
+      // ERP RETURN: a voided purchase whose stock had been deducted is put back in the ERP; once
+      function pbuyReturnOk() {
+        let r = resource.data; let n = request.resource.data;
+        return (isFulfil() || isOwner())
+          && r.status == 'void' && r.erpStockDone == true && r.get('erpReturnDone', false) == false
+          && n.erpReturnDone == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['erpReturnDone','erpReturnAt','erpReturnBy'])
+          && n.erpReturnBy == pbuyUser() && pbuyNear(n.erpReturnAt);
+      }
+
+      // ERP: Umair (or an owner) confirms the stock was deducted in the ERP; once, never on a void
+      function pbuyErpOk() {
+        let r = resource.data; let n = request.resource.data;
+        return (isFulfil() || isOwner())
+          && r.status != 'void' && r.erpStockDone == false && n.erpStockDone == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['erpStockDone','erpDoneAt','erpDoneBy'])
+          && n.erpDoneBy == pbuyUser() && pbuyNear(n.erpDoneAt);
+      }
+
     }
 
     // -- Piece pay (Payroll Phase E, Dec 2026) ----
     function prateUser() { return userEmail().split('@')[0]; }
-    function prateCreateOk() {
-      let d = request.resource.data;
-      return d.keys().hasOnly(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
-        && d.keys().hasAll(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
-        && d.operation == 'cutting' && d.status == 'active'
-        && d.articleCode is string && (d.articleCode == '' || d.articleCode.matches('^[A-Z0-9-]{2,20}$'))
-        && d.unit in ['piece','dozen']
-        && d.ratePaisa is int && d.ratePaisa >= 1 && d.ratePaisa <= 10000000
-        && d.effectiveFrom is string && d.effectiveFrom.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && pbuyDayMs(d.effectiveFrom) > 0
-        && pbuyNear(d.createdAt)
-        && d.createdBy == prateUser()
-        && d.createdByName is string && d.createdByName.size() <= 60
-        && d.note is string && d.note.size() <= 200;
-    }
-    function prateVoidOk() {
-      let n = request.resource.data;
-      return isOwner()
-        && resource.data.get('status', '') == 'active' && n.status == 'void'
-        && n.diff(resource.data).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedAt'])
-        && n.diff(resource.data).affectedKeys().hasAll(['status','voidReason','voidedBy','voidedAt'])
-        && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
-        && n.voidedBy == prateUser() && pbuyNear(n.voidedAt);
-    }
     match /pay_rates/{id} {
       allow read:   if isQaRead() || isOwner() || isMustafa();
       allow create: if isOwner() && prateCreateOk();
       allow update: if prateVoidOk();
       allow delete: if false;
-    }
-    // piece_paid/{gpId} -- one LOCK per gate pass that has been paid, the
-    function pieceLockOk(gpId) {
-      let d = request.resource.data;
-      return d.keys().hasOnly(['gpId','slipId','employeeId','qty','paidAt','by'])
-        && d.keys().hasAll(['gpId','slipId','employeeId','qty','paidAt','by'])
-        && d.gpId == gpId
-        && d.slipId is string && d.slipId.size() >= 1 && d.slipId.size() <= 200
-        && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 200
-        && d.qty is int && d.qty >= 0 && d.qty <= 1000000
-        && pbuyNear(d.paidAt)
-        && d.by == prateUser();
+      function prateCreateOk() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
+          && d.keys().hasAll(['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
+          && d.operation == 'cutting' && d.status == 'active'
+          && d.articleCode is string && (d.articleCode == '' || d.articleCode.matches('^[A-Z0-9-]{2,20}$'))
+          && d.unit in ['piece','dozen']
+          && d.ratePaisa is int && d.ratePaisa >= 1 && d.ratePaisa <= 10000000
+          && d.effectiveFrom is string && d.effectiveFrom.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && pbuyDayMs(d.effectiveFrom) > 0
+          && pbuyNear(d.createdAt)
+          && d.createdBy == prateUser()
+          && d.createdByName is string && d.createdByName.size() <= 60
+          && d.note is string && d.note.size() <= 200;
+      }
+
+      function prateVoidOk() {
+        let n = request.resource.data;
+        return isOwner()
+          && resource.data.get('status', '') == 'active' && n.status == 'void'
+          && n.diff(resource.data).affectedKeys().hasOnly(['status','voidReason','voidedBy','voidedAt'])
+          && n.diff(resource.data).affectedKeys().hasAll(['status','voidReason','voidedBy','voidedAt'])
+          && n.voidReason is string && n.voidReason.size() >= 1 && n.voidReason.size() <= 300
+          && n.voidedBy == prateUser() && pbuyNear(n.voidedAt);
+      }
+
     }
     match /piece_paid/{gpId} {
       allow read:   if isQaRead() || isOwner() || isMustafa();
       allow create: if (isOwner() || isMustafa()) && pieceLockOk(gpId);
       allow update, delete: if false;
+      // piece_paid/{gpId} -- one LOCK per gate pass that has been paid, the
+      function pieceLockOk(gpIdArg) {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['gpId','slipId','employeeId','qty','paidAt','by'])
+          && d.keys().hasAll(['gpId','slipId','employeeId','qty','paidAt','by'])
+          && d.gpId == gpIdArg
+          && d.slipId is string && d.slipId.size() >= 1 && d.slipId.size() <= 200
+          && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 200
+          && d.qty is int && d.qty >= 0 && d.qty <= 1000000
+          && pbuyNear(d.paidAt)
+          && d.by == prateUser();
+      }
+
     }
 
     // -- Session 4: Advances / Loans / Policy log / Notifications --
@@ -821,57 +971,62 @@ service cloud.firestore {
       allow read:  if isQaRead() || (isOM());
       allow write: if isOM();
     }
-    // Loans have no separate pending->approved step (loanSubmit in js/hrm.js
-    function lnWho() { return userEmail().split('@')[0]; }
-    // The calculated shape (everything but who is asking / approving).
-    function lnCalcCore(n) {
-      return n.employeeId is string && n.employeeId.size() > 0
-        && n.calcInstallment is int && n.calcInstallment > 0
-        && n.calcMonths is int && n.calcMonths >= 1 && n.calcMonths <= 60
-        && n.gradeAtApproval in ['P1','P2','P3','P4','P5']
-        && n.principal is int && n.principal > 0
-        && n.interestAmount is int && n.interestAmount >= 0
-        && n.totalAmount is int && n.totalAmount > 0
-        && n.totalAmount == n.principal + n.interestAmount
-        && n.monthlyDeduction == n.calcInstallment
-        && n.remainingBalance == n.totalAmount
-        && n.paymentHistory == [];
-    }
-    function lnCreateOk() {
-      let n = request.resource.data;
-      return (isOwner() || isMustafa())
-        && lnCalcCore(n)
-        && n.requestedBy == lnWho()
-        && ((n.status == 'pending' && n.get('approvedAt', null) == null)
-            || (isOwner() && n.status == 'active' && n.approvedAt is int && n.approvedByU == lnWho()));
-    }
-    function lnOwnerUpdateOk() {
-      let d = resource.data;
-      let n = request.resource.data;
-      return isOwner()
-        && (n.get('status', '') != 'pending' || d.get('status', '') == 'pending')
-        && (d.get('status', '') != 'pending' || n.get('status', '') == 'pending'
-            || (n.get('status', '') == 'active' && lnCalcCore(n) && n.approvedAt is int && n.approvedByU == lnWho()
-                && n.get('requestedBy', null) == d.get('requestedBy', null))
-            || (n.get('status', '') == 'rejected' && n.rejectedAt is int && n.rejectedBy == lnWho())
-            || n.get('status', '') == 'removed');
-    }
-    function lnMustafaUpdateOk() {
-      let d = resource.data;
-      let n = request.resource.data;
-      let k = n.diff(d).affectedKeys();
-      return isMustafa()
-        && ((d.status == 'active' && n.status == 'paused' && k.hasOnly(['status']))
-            || (d.status == 'paused' && n.status == 'active' && k.hasOnly(['status']))
-            || (d.status == 'active' && n.status == 'active' && k.hasOnly(['remainingBalance','paymentHistory']))
-            || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
-                && n.remainingBalance == 0 && n.completedAt is int));
-    }
     match /loans/{doc} {
       allow read:   if isQaRead() || (isOM());
       allow create: if lnCreateOk();
       allow update: if lnOwnerUpdateOk() || lnMustafaUpdateOk();
       allow delete: if isOwner();
+      // Loans have no separate pending->approved step (loanSubmit in js/hrm.js
+      function lnWho() { return userEmail().split('@')[0]; }
+
+      // The calculated shape (everything but who is asking / approving).
+      function lnCalcCore(n) {
+        return n.employeeId is string && n.employeeId.size() > 0
+          && n.calcInstallment is int && n.calcInstallment > 0
+          && n.calcMonths is int && n.calcMonths >= 1 && n.calcMonths <= 60
+          && n.gradeAtApproval in ['P1','P2','P3','P4','P5']
+          && n.principal is int && n.principal > 0
+          && n.interestAmount is int && n.interestAmount >= 0
+          && n.totalAmount is int && n.totalAmount > 0
+          && n.totalAmount == n.principal + n.interestAmount
+          && n.monthlyDeduction == n.calcInstallment
+          && n.remainingBalance == n.totalAmount
+          && n.paymentHistory == [];
+      }
+
+      function lnCreateOk() {
+        let n = request.resource.data;
+        return (isOwner() || isMustafa())
+          && lnCalcCore(n)
+          && n.requestedBy == lnWho()
+          && ((n.status == 'pending' && n.get('approvedAt', null) == null)
+              || (isOwner() && n.status == 'active' && n.approvedAt is int && n.approvedByU == lnWho()));
+      }
+
+      function lnOwnerUpdateOk() {
+        let d = resource.data;
+        let n = request.resource.data;
+        return isOwner()
+          && (n.get('status', '') != 'pending' || d.get('status', '') == 'pending')
+          && (d.get('status', '') != 'pending' || n.get('status', '') == 'pending'
+              || (n.get('status', '') == 'active' && lnCalcCore(n) && n.approvedAt is int && n.approvedByU == lnWho()
+                  && n.get('requestedBy', null) == d.get('requestedBy', null))
+              || (n.get('status', '') == 'rejected' && n.rejectedAt is int && n.rejectedBy == lnWho())
+              || n.get('status', '') == 'removed');
+      }
+
+      function lnMustafaUpdateOk() {
+        let d = resource.data;
+        let n = request.resource.data;
+        let k = n.diff(d).affectedKeys();
+        return isMustafa()
+          && ((d.status == 'active' && n.status == 'paused' && k.hasOnly(['status']))
+              || (d.status == 'paused' && n.status == 'active' && k.hasOnly(['status']))
+              || (d.status == 'active' && n.status == 'active' && k.hasOnly(['remainingBalance','paymentHistory']))
+              || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
+                  && n.remainingBalance == 0 && n.completedAt is int));
+      }
+
     }
     match /policy_change_log/{doc} {
       allow read:  if isQaRead() || (isOM());
@@ -1013,7 +1168,7 @@ service cloud.firestore {
         && d.halfDay is bool && (!d.halfDay || d.from == d.to)
         && d.dates is list && d.dates.size() >= 1 && d.dates.size() <= 60
         && d.dates[0] >= d.from && d.dates[d.dates.size() - 1] <= d.to
-        && d.days is number && d.days == (d.halfDay ? 0.5 : d.dates.size())
+        && d.days is number && (d.halfDay ? d.days == 0.5 : d.days == d.dates.size())
         && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
         && d.requestedBy is string && d.requestedBy.size() >= 1 && d.requestedBy.size() <= 64
         && d.requestedByName is string && d.requestedByName.size() <= 60
@@ -1025,179 +1180,194 @@ service cloud.firestore {
         && d.note is string && d.note.size() <= 300
         && d.rev is number && d.edits is list;
     }
-    function hleaveCreateOk(d) {
-      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
-        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
-        && hleaveCommonOk(d)
-        && phBy(d.requestedBy)
-        && d.status == 'pending'
-        && d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
-        && d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.note == ''
-        && d.rev == 1 && d.edits.size() == 0;
-    }
-    function hleaveUpdateOk(d, r) {
-      let n = r.edits.size();
-      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
-        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
-        && d.diff(r).affectedKeys().hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev','edits'])
-        && hleaveCommonOk(d)
-        && ((r.status == 'pending' && d.status in ['approved','rejected','cancelled']) || (r.status == 'approved' && d.status == 'cancelled'))
-        && phBy(d.decidedBy)
-        && d.decidedAt > 0 && math.abs(d.decidedAt - request.time.toMillis()) <= 300000
-        && (d.status == 'approved' || (d.note.size() >= 10 && !d.note.matches(' +')))
-        && (d.status != 'approved' || (d.decidedBy != d.employeeUsername
-            && d.decidedBy != get(/databases/$(database)/documents/employees/$(d.employeeId)).data.get('username', '')))
-        && d.rev == r.rev + 1
-        && n <= 4
-        && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
-        && d.edits[n].keys().hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev'])
-        && d.edits[n].status == r.status && d.edits[n].decidedBy == r.decidedBy && d.edits[n].decidedByName == r.decidedByName
-        && d.edits[n].decidedAt == r.decidedAt && d.edits[n].note == r.note && d.edits[n].rev == r.rev;
-    }
     match /leave_requests/{id} {
       allow read:   if isQaRead() || isOM()
                     || (signedIn() && resource.data.get('employeeUsername', '') != '' && (resource.data.employeeUsername + '@groovy.op') == userEmail());
       allow create: if isHrmExcuser() && hleaveCreateOk(request.resource.data);
       allow update: if isHrmExcuser() && hleaveUpdateOk(request.resource.data, resource.data);
       allow delete: if isOwner();
+      function hleaveCreateOk(d) {
+        return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+          && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+          && hleaveCommonOk(d)
+          && phBy(d.requestedBy)
+          && d.status == 'pending'
+          && d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
+          && d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.note == ''
+          && d.rev == 1 && d.edits.size() == 0;
+      }
+
+      function hleaveUpdateOk(d, r) {
+        let n = r.edits.size();
+        return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+          && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+          && d.diff(r).affectedKeys().hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev','edits'])
+          && hleaveCommonOk(d)
+          && ((r.status == 'pending' && d.status in ['approved','rejected','cancelled']) || (r.status == 'approved' && d.status == 'cancelled'))
+          && phBy(d.decidedBy)
+          && d.decidedAt > 0 && math.abs(d.decidedAt - request.time.toMillis()) <= 300000
+          && (d.status == 'approved' || (d.note.size() >= 10 && !d.note.matches(' +')))
+          && (d.status != 'approved' || (d.decidedBy != d.employeeUsername
+              && d.decidedBy != get(/databases/$(database)/documents/employees/$(d.employeeId)).data.get('username', '')))
+          && d.rev == r.rev + 1
+          && n <= 4
+          && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
+          && d.edits[n].keys().hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev'])
+          && d.edits[n].status == r.status && d.edits[n].decidedBy == r.decidedBy && d.edits[n].decidedByName == r.decidedByName
+          && d.edits[n].decidedAt == r.decidedAt && d.edits[n].note == r.note && d.edits[n].rev == r.rev;
+      }
+
     }
 
-    // -- employee_exits/{employeeId} (Employee exit, Dec 2026, js/hrm-exit.js) --
-    function hexitAuditOk(a) {
-      return a is map && a.keys().hasOnly(['at','by','byName','action','note']) && a.keys().hasAll(['at','by','byName','action','note'])
-        && phBy(a.by) && a.byName is string && a.byName.size() <= 60
-        && a.at is number && math.abs(a.at - request.time.toMillis()) <= 300000
-        && a.action is string && a.action.size() >= 1 && a.action.size() <= 40
-        && a.note is string && a.note.size() <= 300;
-    }
-    function hexitItemOk(it, k) {
-      return it is map && it.keys().hasOnly(['key','label','done','by','byName','at','note']) && it.keys().hasAll(['key','label','done','by','byName','at','note'])
-        && it.key == k && it.label is string && it.label.size() <= 60
-        && it.done is bool && it.by is string && it.byName is string && it.byName.size() <= 60 && it.at is number
-        && it.note is string && it.note.size() <= 200
-        && (it.done ? (it.by.size() >= 1 && it.at > 0) : (it.by == '' && it.at == 0 && it.note == ''));
-    }
-    // the checklist of a new or reopened exit: exactly these six items, none ticked (the labels are the JS HEXIT_CHECK, held equal by tests/hrm-exit.test.js)
-    function hexitFreshList() {
-      return [
-        {'key':'loans','label':'Loans cleared','done':false,'by':'','byName':'','at':0,'note':''},
-        {'key':'advances','label':'Advances cleared','done':false,'by':'','byName':'','at':0,'note':''},
-        {'key':'store','label':'Store items returned','done':false,'by':'','byName':'','at':0,'note':''},
-        {'key':'idcard','label':'ID card returned','done':false,'by':'','byName':'','at':0,'note':''},
-        {'key':'keys','label':'Keys / locker returned','done':false,'by':'','byName':'','at':0,'note':''},
-        {'key':'other','label':'Other (write what in the note)','done':false,'by':'','byName':'','at':0,'note':''}
-      ];
-    }
-    // a tick (done false -> true, or a changed note) names the writer and a fresh time; an un-tick has no name left to check (the audit row names the writer)
-    function hexitItemMoveOk(n, o, k) {
-      return n == o || (hexitItemOk(n, k) && (n.done ? (phBy(n.by) && math.abs(n.at - request.time.toMillis()) <= 300000) : true));
-    }
-    function hexitCommonOk(d, id) {
-      return d.employeeId is string && d.employeeId == id && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
-        && d.employeeName is string && d.employeeName.size() <= 80
-        && d.employeeUsername is string && d.employeeUsername.size() <= 64
-        && d.type in ['resignation','termination','end_of_contract','other']
-        && phIsDayStr(d.noticeGivenDate) && phIsDayStr(d.lastWorkingDay) && d.noticeGivenDate <= d.lastWorkingDay
-        && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
-        && d.noticeNote is string && d.noticeNote.size() <= 300
-        && d.status in ['draft','notice','clearance','settled','closed','void']
-        && d.voidReason is string && d.voidReason.size() <= 300
-        && (d.status != 'void' || (d.voidReason.size() >= 10 && !d.voidReason.matches(' +')))
-        && (d.status == 'void' || d.voidReason == '')
-        && d.settlement is map
-        && d.checklist is list && d.checklist.size() == 6
-        && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 64
-        && d.createdByName is string && d.createdByName.size() <= 60
-        && d.createdAt is number && d.updatedAt is number && d.rev is number
-        && d.audit is list && d.audit.size() >= 1 && d.audit.size() <= 80;
-    }
-    function hexitCreateOk(d, id) {
-      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
-        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
-        && hexitCommonOk(d, id)
-        && d.checklist == hexitFreshList()
-        && d.status == 'draft' && d.settlement.size() == 0
-        && phBy(d.createdBy)
-        && d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
-        && d.updatedAt == d.createdAt
-        && d.rev == 1 && d.audit.size() == 1 && hexitAuditOk(d.audit[0]);
-    }
-    // The final settlement snapshot (js/hrm-exit.js hexitPrepareBuild / hexitApproveBuild). PREPARE (while in clearance, and only until it is approved): state 'prepared', a whole net of 0 or more,
-    function hexitSettlePrepOk(n) {
-      return n is map && n.keys().hasOnly(['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
-        && n.keys().hasAll(['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
-        && n.state == 'prepared' && n.net is number && n.net >= 0 && n.net == math.floor(n.net)
-        && n.figures is map && n.warnings is list && n.input is map && n.policy is map
-        && phBy(n.preparedBy) && n.preparedByName is string && n.preparedByName.size() <= 60
-        && n.preparedAt is number && math.abs(n.preparedAt - request.time.toMillis()) <= 300000
-        && n.approvedBy == '' && n.approvedByName == '' && n.approvedAt == 0;
-    }
-    function hexitSettleApproveOk(n, o) {
-      return o.size() > 0 && o.state == 'prepared' && n.state == 'approved'
-        && n.diff(o).affectedKeys().hasOnly(['state','approvedBy','approvedByName','approvedAt'])
-        && phBy(n.approvedBy) && n.approvedByName is string && n.approvedByName.size() <= 60
-        && n.approvedAt is number && math.abs(n.approvedAt - request.time.toMillis()) <= 300000
-        && (o.net == 0 || n.approvedBy != o.preparedBy);
-    }
-    function hexitSettleMoveOk(d, r) {
-      return (r.status == 'void' && d.status == 'draft' && d.settlement.size() == 0)
-        || (r.status == 'clearance' && d.status == 'clearance'
-            && ((r.settlement.size() == 0 || r.settlement.state == 'prepared') && hexitSettlePrepOk(d.settlement)
-                || hexitSettleApproveOk(d.settlement, r.settlement)));
-    }
-    function hexitSettledOk(d) {
-      return d.settlement.size() > 0 && d.settlement.state == 'approved'
-        && d.checklist[0].done && d.checklist[1].done && d.checklist[2].done && d.checklist[3].done && d.checklist[4].done && d.checklist[5].done;
-    }
-    function hexitMoveOk(a, b) {
-      return (a == b && a in ['draft','notice','clearance'])
-        || (a == 'draft' && b in ['notice','void'])
-        || (a == 'notice' && b in ['clearance','void'])
-        || (a == 'clearance' && b in ['settled','void'])
-        || (a == 'settled' && b in ['closed','void'])
-        || (a == 'closed' && b == 'void')
-        || (a == 'void' && b == 'draft');
-    }
-    function hexitUpdateOk(d, r, id) {
-      let n = r.audit.size();
-      return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
-        && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
-        && d.diff(r).affectedKeys().hasOnly(['type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','voidReason','checklist','settlement','updatedAt','rev','audit'])
-        && hexitCommonOk(d, id)
-        && hexitMoveOk(r.status, d.status)
-        && ((d.type == r.type && d.noticeGivenDate == r.noticeGivenDate && d.lastWorkingDay == r.lastWorkingDay && d.reason == r.reason && d.noticeNote == r.noticeNote)
-            || (r.status in ['draft','notice'] && d.status == r.status)
-            || (r.status == 'void' && d.status == 'draft'))
-        && (r.status == 'void'
-            ? d.checklist == hexitFreshList()
-            : (d.checklist == r.checklist
-               || (r.status in ['notice','clearance'] && d.status == r.status
-                   && hexitItemMoveOk(d.checklist[0], r.checklist[0], 'loans') && hexitItemMoveOk(d.checklist[1], r.checklist[1], 'advances') && hexitItemMoveOk(d.checklist[2], r.checklist[2], 'store')
-                   && hexitItemMoveOk(d.checklist[3], r.checklist[3], 'idcard') && hexitItemMoveOk(d.checklist[4], r.checklist[4], 'keys') && hexitItemMoveOk(d.checklist[5], r.checklist[5], 'other'))))
-        && (r.status == 'void' ? d.settlement.size() == 0 : (d.settlement == r.settlement || hexitSettleMoveOk(d, r)))
-        && (d.status != 'settled' || (r.status == 'clearance' && d.settlement == r.settlement && hexitSettledOk(d)))
-        && (d.status != 'closed' || (r.status == 'settled' && d.settlement == r.settlement && d.checklist == r.checklist && hexitSettledOk(d)))
-        && d.updatedAt > 0 && math.abs(d.updatedAt - request.time.toMillis()) <= 300000
-        && d.rev == r.rev + 1
-        && n <= 79
-        && d.audit.size() == n + 1 && d.audit[0:n] == r.audit && hexitAuditOk(d.audit[n]);
-    }
     match /employee_exits/{id} {
       allow read:   if isQaRead() || isOM();
       allow create: if isHrmExcuser() && hexitCreateOk(request.resource.data, id);
       allow update: if isHrmExcuser() && hexitUpdateOk(request.resource.data, resource.data, id);
       allow delete: if isOwner();
+      // -- employee_exits/{employeeId} (Employee exit, Dec 2026, js/hrm-exit.js) --
+      function hexitAuditOk(a) {
+        return a is map && a.keys().hasOnly(['at','by','byName','action','note']) && a.keys().hasAll(['at','by','byName','action','note'])
+          && phBy(a.by) && a.byName is string && a.byName.size() <= 60
+          && a.at is number && math.abs(a.at - request.time.toMillis()) <= 300000
+          && a.action is string && a.action.size() >= 1 && a.action.size() <= 40
+          && a.note is string && a.note.size() <= 300;
+      }
+
+      function hexitItemOk(it, k) {
+        return it is map && it.keys().hasOnly(['key','label','done','by','byName','at','note']) && it.keys().hasAll(['key','label','done','by','byName','at','note'])
+          && it.key == k && it.label is string && it.label.size() <= 60
+          && it.done is bool && it.by is string && it.byName is string && it.byName.size() <= 60 && it.at is number
+          && it.note is string && it.note.size() <= 200
+          && (it.done ? (it.by.size() >= 1 && it.at > 0) : (it.by == '' && it.at == 0 && it.note == ''));
+      }
+
+      // the checklist of a new or reopened exit: exactly these six items, none ticked (the labels are the JS HEXIT_CHECK, held equal by tests/hrm-exit.test.js)
+      function hexitFreshList() {
+        return [
+          {'key':'loans','label':'Loans cleared','done':false,'by':'','byName':'','at':0,'note':''},
+          {'key':'advances','label':'Advances cleared','done':false,'by':'','byName':'','at':0,'note':''},
+          {'key':'store','label':'Store items returned','done':false,'by':'','byName':'','at':0,'note':''},
+          {'key':'idcard','label':'ID card returned','done':false,'by':'','byName':'','at':0,'note':''},
+          {'key':'keys','label':'Keys / locker returned','done':false,'by':'','byName':'','at':0,'note':''},
+          {'key':'other','label':'Other (write what in the note)','done':false,'by':'','byName':'','at':0,'note':''}
+        ];
+      }
+
+      // a tick (done false -> true, or a changed note) names the writer and a fresh time; an un-tick has no name left to check (the audit row names the writer)
+      function hexitItemMoveOk(n, o, k) {
+        return n == o || (hexitItemOk(n, k) && (n.done ? (phBy(n.by) && math.abs(n.at - request.time.toMillis()) <= 300000) : true));
+      }
+
+      function hexitCommonOk(d, idArg) {
+        return d.employeeId is string && d.employeeId == idArg && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+          && d.employeeName is string && d.employeeName.size() <= 80
+          && d.employeeUsername is string && d.employeeUsername.size() <= 64
+          && d.type in ['resignation','termination','end_of_contract','other']
+          && phIsDayStr(d.noticeGivenDate) && phIsDayStr(d.lastWorkingDay) && d.noticeGivenDate <= d.lastWorkingDay
+          && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
+          && d.noticeNote is string && d.noticeNote.size() <= 300
+          && d.status in ['draft','notice','clearance','settled','closed','void']
+          && d.voidReason is string && d.voidReason.size() <= 300
+          && (d.status != 'void' || (d.voidReason.size() >= 10 && !d.voidReason.matches(' +')))
+          && (d.status == 'void' || d.voidReason == '')
+          && d.settlement is map
+          && d.checklist is list && d.checklist.size() == 6
+          && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 64
+          && d.createdByName is string && d.createdByName.size() <= 60
+          && d.createdAt is number && d.updatedAt is number && d.rev is number
+          && d.audit is list && d.audit.size() >= 1 && d.audit.size() <= 80;
+      }
+
+      function hexitCreateOk(d, idArg) {
+        return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+          && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+          && hexitCommonOk(d, idArg)
+          && d.checklist == hexitFreshList()
+          && d.status == 'draft' && d.settlement.size() == 0
+          && phBy(d.createdBy)
+          && d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
+          && d.updatedAt == d.createdAt
+          && d.rev == 1 && d.audit.size() == 1 && hexitAuditOk(d.audit[0]);
+      }
+
+      // The final settlement snapshot (js/hrm-exit.js hexitPrepareBuild / hexitApproveBuild). PREPARE (while in clearance, and only until it is approved): state 'prepared', a whole net of 0 or more,
+      function hexitSettlePrepOk(n) {
+        return n is map && n.keys().hasOnly(['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
+          && n.keys().hasAll(['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
+          && n.state == 'prepared' && n.net is number && n.net >= 0 && n.net == math.floor(n.net)
+          && n.figures is map && n.warnings is list && n.input is map && n.policy is map
+          && phBy(n.preparedBy) && n.preparedByName is string && n.preparedByName.size() <= 60
+          && n.preparedAt is number && math.abs(n.preparedAt - request.time.toMillis()) <= 300000
+          && n.approvedBy == '' && n.approvedByName == '' && n.approvedAt == 0;
+      }
+
+      function hexitSettleApproveOk(n, o) {
+        return o.size() > 0 && o.state == 'prepared' && n.state == 'approved'
+          && n.diff(o).affectedKeys().hasOnly(['state','approvedBy','approvedByName','approvedAt'])
+          && phBy(n.approvedBy) && n.approvedByName is string && n.approvedByName.size() <= 60
+          && n.approvedAt is number && math.abs(n.approvedAt - request.time.toMillis()) <= 300000
+          && (o.net == 0 || n.approvedBy != o.preparedBy);
+      }
+
+      function hexitSettleMoveOk(d, r) {
+        return (r.status == 'void' && d.status == 'draft' && d.settlement.size() == 0)
+          || (r.status == 'clearance' && d.status == 'clearance'
+              && ((r.settlement.size() == 0 || r.settlement.state == 'prepared') && hexitSettlePrepOk(d.settlement)
+                  || hexitSettleApproveOk(d.settlement, r.settlement)));
+      }
+
+      function hexitSettledOk(d) {
+        return d.settlement.size() > 0 && d.settlement.state == 'approved'
+          && d.checklist[0].done && d.checklist[1].done && d.checklist[2].done && d.checklist[3].done && d.checklist[4].done && d.checklist[5].done;
+      }
+
+      function hexitMoveOk(a, b) {
+        return (a == b && a in ['draft','notice','clearance'])
+          || (a == 'draft' && b in ['notice','void'])
+          || (a == 'notice' && b in ['clearance','void'])
+          || (a == 'clearance' && b in ['settled','void'])
+          || (a == 'settled' && b in ['closed','void'])
+          || (a == 'closed' && b == 'void')
+          || (a == 'void' && b == 'draft');
+      }
+
+      function hexitUpdateOk(d, r, idArg) {
+        let n = r.audit.size();
+        return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+          && d.keys().hasAll(['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
+          && d.diff(r).affectedKeys().hasOnly(['type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','voidReason','checklist','settlement','updatedAt','rev','audit'])
+          && hexitCommonOk(d, idArg)
+          && hexitMoveOk(r.status, d.status)
+          && ((d.type == r.type && d.noticeGivenDate == r.noticeGivenDate && d.lastWorkingDay == r.lastWorkingDay && d.reason == r.reason && d.noticeNote == r.noticeNote)
+              || (r.status in ['draft','notice'] && d.status == r.status)
+              || (r.status == 'void' && d.status == 'draft'))
+          && (r.status == 'void'
+              ? d.checklist == hexitFreshList()
+              : (d.checklist == r.checklist
+                 || (r.status in ['notice','clearance'] && d.status == r.status
+                     && hexitItemMoveOk(d.checklist[0], r.checklist[0], 'loans') && hexitItemMoveOk(d.checklist[1], r.checklist[1], 'advances') && hexitItemMoveOk(d.checklist[2], r.checklist[2], 'store')
+                     && hexitItemMoveOk(d.checklist[3], r.checklist[3], 'idcard') && hexitItemMoveOk(d.checklist[4], r.checklist[4], 'keys') && hexitItemMoveOk(d.checklist[5], r.checklist[5], 'other'))))
+          && (r.status == 'void' ? d.settlement.size() == 0 : (d.settlement == r.settlement || hexitSettleMoveOk(d, r)))
+          && (d.status != 'settled' || (r.status == 'clearance' && d.settlement == r.settlement && hexitSettledOk(d)))
+          && (d.status != 'closed' || (r.status == 'settled' && d.settlement == r.settlement && d.checklist == r.checklist && hexitSettledOk(d)))
+          && d.updatedAt > 0 && math.abs(d.updatedAt - request.time.toMillis()) <= 300000
+          && d.rev == r.rev + 1
+          && n <= 79
+          && d.audit.size() == n + 1 && d.audit[0:n] == r.audit && hexitAuditOk(d.audit[n]);
+      }
+
     }
 
-    // Notifications: any signed-in user reads (so workers see their
-    function qaOwnNotice(d) {
-      return d.get('forUser', '') == 'claude' && d.get('forRole', '') == '';
-    }
     match /hrm_notifications/{doc} {
       allow read:   if isQaRead() || signedIn();
       allow create: if signedIn() || (isQa() && qaOwnNotice(request.resource.data));
       allow update: if signedIn() || (isQa() && qaOwnNotice(resource.data) && qaOwnNotice(request.resource.data));
       allow delete: if signedIn();
+      // Notifications: any signed-in user reads (so workers see their
+      function qaOwnNotice(d) {
+        return d.get('forUser', '') == 'claude' && d.get('forRole', '') == '';
+      }
+
     }
 
     // -- Bug Tracker --
@@ -1237,28 +1407,6 @@ service cloud.firestore {
     match /user_accounts/{uid} {
       allow read:  if isQaRead() || (authed() && request.auth.uid == uid);
       allow write: if false;
-    }
-    // Mood Boards (Phase 2 of the Notion+Milanote module, Sept 2026) -- the
-    function boardShared(b)  { return 'sharedWith' in b && userEmail() in b.sharedWith; }
-    function boardListed(b, f) { return f in b && userEmail() in b[f]; }
-    function boardSharedEditor(b) {
-      return boardShared(b) && !boardListed(b, 'sharedView') && !boardListed(b, 'sharedComment');
-    }
-    function boardSharedCommenter(b) {
-      return boardShared(b) && boardListed(b, 'sharedComment') && !boardListed(b, 'sharedView');
-    }
-    function canReadBoard(b) { return b.visibility=='shared' || b.ownerUid==request.auth.uid || boardShared(b); }
-    // THE QA HARNESS reads what any member reads (TEAM boards, its own)
-    function qaBoardOk(b) {
-      return b.visibility == 'personal' && b.ownerUid == request.auth.uid
-        && b.get('sharedWith', []).size() == 0;
-    }
-    function canEditBoard(b) {
-      return b.visibility=='shared' || b.ownerUid==request.auth.uid || boardSharedEditor(b) || isOwner();
-    }
-    function boardSharingUntouched() {
-      return !request.resource.data.diff(resource.data).affectedKeys()
-               .hasAny(['sharedWith', 'sharedView', 'sharedComment', 'ownerUid']);
     }
     match /mood_boards/{doc} {
       allow read:   if isQaRead() || (authed() && canReadBoard(resource.data));
@@ -1317,6 +1465,36 @@ service cloud.firestore {
         allow create: if canCommentParent() && request.resource.data.byUid==request.auth.uid;
         allow update, delete: if false;
       }
+      // Mood Boards (Phase 2 of the Notion+Milanote module, Sept 2026) -- the
+      function boardShared(b)  { return 'sharedWith' in b && userEmail() in b.sharedWith; }
+
+      function boardListed(b, f) { return f in b && userEmail() in b[f]; }
+
+      function boardSharedEditor(b) {
+        return boardShared(b) && !boardListed(b, 'sharedView') && !boardListed(b, 'sharedComment');
+      }
+
+      function boardSharedCommenter(b) {
+        return boardShared(b) && boardListed(b, 'sharedComment') && !boardListed(b, 'sharedView');
+      }
+
+      function canReadBoard(b) { return b.visibility=='shared' || b.ownerUid==request.auth.uid || boardShared(b); }
+
+      // THE QA HARNESS reads what any member reads (TEAM boards, its own)
+      function qaBoardOk(b) {
+        return b.visibility == 'personal' && b.ownerUid == request.auth.uid
+          && b.get('sharedWith', []).size() == 0;
+      }
+
+      function canEditBoard(b) {
+        return b.visibility=='shared' || b.ownerUid==request.auth.uid || boardSharedEditor(b) || isOwner();
+      }
+
+      function boardSharingUntouched() {
+        return !request.resource.data.diff(resource.data).affectedKeys()
+                 .hasAny(['sharedWith', 'sharedView', 'sharedComment', 'ownerUid']);
+      }
+
     }
 
     // project_denim_products/{shopifyProductId}: the registry of which Shopify products belong to Project Denim (Babar
@@ -1349,25 +1527,26 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/courier_returns/$(id)).data.get('denim', false) == true;
     }
     function pdrAtOk(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 172800000; }
-    function pdrBaseOk(d, id) {
-      return id.matches('^[A-Z0-9-]{6,40}$')
-        && d.keys().hasAll(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
-        && d.trackingNumber == id
-        && d.orderRef is string && d.orderRef.size() <= 60
-        && d.status == 'received'
-        && pdrAtOk(d.receivedAt) && phIsDayStr(d.receivedDay)
-        && phBy(d.receivedBy) && d.receivedByName is string && d.receivedByName.size() <= 60
-        && d.method in ['scan','manual']
-        && d.lines is list && d.lines.size() <= 40
-        && d.partial is bool
-        && d.productIds is list && d.productIds.size() <= 40
-        && d.snap is map && d.snap.keys().size() <= 8
-        && d.unmatched is bool && d.statusMismatch is bool
-        && (d.unmatched ? d.lines.size() == 0 : d.lines.size() >= 1)
-        && d.note is string && d.note.size() <= 500 && (!d.unmatched || d.note.size() >= 3)
-        && d.rev is int;
-    }
     match /project_denim_returns/{trackingNumber} {
+      function pdrBaseOk(d, id) {
+        return id.matches('^[A-Z0-9-]{6,40}$')
+          && d.keys().hasAll(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
+          && d.trackingNumber == id
+          && d.orderRef is string && d.orderRef.size() <= 60
+          && d.status == 'received'
+          && pdrAtOk(d.receivedAt) && phIsDayStr(d.receivedDay)
+          && phBy(d.receivedBy) && d.receivedByName is string && d.receivedByName.size() <= 60
+          && d.method in ['scan','manual']
+          && d.lines is list && d.lines.size() <= 40
+          && d.partial is bool
+          && d.productIds is list && d.productIds.size() <= 40
+          && d.snap is map && d.snap.keys().size() <= 8
+          && d.unmatched is bool && d.statusMismatch is bool
+          && (d.unmatched ? d.lines.size() == 0 : d.lines.size() >= 1)
+          && d.note is string && d.note.size() <= 500 && (!d.unmatched || d.note.size() >= 3)
+          && d.rev is int;
+      }
+
       allow read: if isQaRead() || signedIn() || isDenimPartner();
       allow create: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber))
         && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','status','receivedAt','receivedDay','receivedBy','receivedByName','method','lines','partial','productIds','snap','unmatched','statusMismatch','note','rev'])
@@ -1409,26 +1588,28 @@ service cloud.firestore {
     }
     // END project_denim_returns
 
-    // courier_returns/{trackingNumber} (Warehouse returns, Dec 2026): the warehouse receipt of ANY returned courier parcel (Project Denim or not). The id IS the courier CN (PostEx
-    function isWhReturns() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op']; }
-    function wrtBaseOk(d, id) {
-      return id.matches('^[A-Z0-9-]{6,40}$')
-        && d.keys().hasAll(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
-        && d.trackingNumber == id
-        && d.orderRef is string && d.orderRef.size() <= 60
-        && d.city is string && d.city.size() <= 60
-        && d.status == 'received'
-        && pdrAtOk(d.receivedAt) && phIsDayStr(d.receivedDay)
-        && phBy(d.receivedBy) && d.receivedByName is string && d.receivedByName.size() <= 60
-        && d.method in ['scan','manual']
-        && d.condition in ['ok','damaged']
-        && d.denim is bool && d.unmatched is bool && d.statusMismatch is bool
-        && !(d.denim && d.unmatched)
-        && d.note is string && d.note.size() <= 500 && (!d.unmatched || d.note.size() >= 3)
-        && d.snap is map && d.snap.keys().size() <= 8
-        && d.rev is int;
-    }
     match /courier_returns/{trackingNumber} {
+      // courier_returns/{trackingNumber} (Warehouse returns, Dec 2026): the warehouse receipt of ANY returned courier parcel (Project Denim or not). The id IS the courier CN (PostEx
+      function isWhReturns() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op']; }
+
+      function wrtBaseOk(d, id) {
+        return id.matches('^[A-Z0-9-]{6,40}$')
+          && d.keys().hasAll(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
+          && d.trackingNumber == id
+          && d.orderRef is string && d.orderRef.size() <= 60
+          && d.city is string && d.city.size() <= 60
+          && d.status == 'received'
+          && pdrAtOk(d.receivedAt) && phIsDayStr(d.receivedDay)
+          && phBy(d.receivedBy) && d.receivedByName is string && d.receivedByName.size() <= 60
+          && d.method in ['scan','manual']
+          && d.condition in ['ok','damaged']
+          && d.denim is bool && d.unmatched is bool && d.statusMismatch is bool
+          && !(d.denim && d.unmatched)
+          && d.note is string && d.note.size() <= 500 && (!d.unmatched || d.note.size() >= 3)
+          && d.snap is map && d.snap.keys().size() <= 8
+          && d.rev is int;
+      }
+
       allow read: if isQaRead() || isWhReturns();
       allow create: if isWhReturns()
         && request.resource.data.keys().hasOnly(['trackingNumber','orderRef','city','status','receivedAt','receivedDay','receivedBy','receivedByName','method','condition','denim','unmatched','statusMismatch','note','snap','rev'])
@@ -1470,9 +1651,10 @@ service cloud.firestore {
     }
     // END courier_returns
 
-    // project_denim_settings/main (Project Denim stage 5, Dec 2026): the constants of the Babar revenue-share STATEMENT (manufacturing, trims, RTO freight, marketing, courier polybag, the two
-    function pdsNum(v, lo, hi) { return v is number && v >= lo && v <= hi; }
     match /project_denim_settings/{sid} {
+      // project_denim_settings/main (Project Denim stage 5, Dec 2026): the constants of the Babar revenue-share STATEMENT (manufacturing, trims, RTO freight, marketing, courier polybag, the two
+      function pdsNum(v, lo, hi) { return v is number && v >= lo && v <= hi; }
+
       allow read: if isQaRead() || signedIn() || isDenimReader();
       allow create, update: if isProjectDenim()
         && sid == 'main'
@@ -1506,7 +1688,6 @@ service cloud.firestore {
         ? ((u == 'babar' && userEmail() == 'baberb26@gmail.com') || (u == 'takhlique' && userEmail() == 'takhlique@baberenterprises.biz') || (u == 'denim_accounts' && userEmail() == 'accounts@baberenterprises.biz'))
         : phBy(u));
     }
-    function pdpAmtOk(k, v) { return v is number && v >= 0 && v <= (k in ['taxCod','taxOnline','babarPct'] ? 100 : (k == 'manufacturing' ? 100000 : 10000)); }
     // project_denim_payments/{ts-rand}: one row per payment made to Babar. A row is created 'posted'; the only change ever allowed is posted -> void (owner, with a reason). Amount is whole rupees.
     match /project_denim_payments/{pid} {
       allow read: if isQaRead() || isDenimReader();
@@ -1538,6 +1719,8 @@ service cloud.firestore {
 
     // project_denim_cost_proposals/{ts-rand}: an owner proposes a change to ONE statement constant (the eight keys of project_denim_settings/main, which stays cost version 1 and is never edited by this).
     match /project_denim_cost_proposals/{pid} {
+      function pdpAmtOk(k, v) { return v is number && v >= 0 && v <= (k in ['taxCod','taxOnline','babarPct'] ? 100 : (k == 'manufacturing' ? 100000 : 10000)); }
+
       allow read: if isQaRead() || isDenimReader();
       allow create: if isDenimOwner()
         && pid.matches('^[0-9]{13}-[a-z0-9]{4}$')
@@ -1718,17 +1901,6 @@ service cloud.firestore {
     function isPaidPRApprover() {
       return signedIn() && userEmail() in ['ammar@groovy.op'];
     }
-    // Scoring settings -- the accounts whose USER_DEFS entry carries
-    function isScoringAdmin() {
-      return signedIn() && userEmail() in ['ammar@groovy.op'];
-    }
-    function paidPRPath(id) {
-      return /databases/$(database)/documents/paid_pr_requests/$(id);
-    }
-    function creatorHandlePath(h) {
-      return /databases/$(database)/documents/creator_handles/$(h);
-    }
-
     // A creator can only be written if the handle lock for its ig_handle
     match /creators/{id} {
       allow read: if isQaRead() || (isMarketing());
@@ -1739,6 +1911,10 @@ service cloud.firestore {
       // Owners and the Content Ops lead. The app refuses a creator that any
       // dispatch or Paid PR still names (mktCreatorDeleteBlock).
       allow delete: if isMarketing();
+      function creatorHandlePath(h) {
+        return /databases/$(database)/documents/creator_handles/$(h);
+      }
+
     }
     // One document per handle, naming the creator that owns it. Never
     match /creator_handles/{handle} {
@@ -1781,6 +1957,10 @@ service cloud.firestore {
         && resource.data.type == 'organic'
         && resource.data.get('has_discount_code', false) == false
         && resource.data.get('discount_code_id', null) == null;
+      function paidPRPath(idArg) {
+        return /databases/$(database)/documents/paid_pr_requests/$(idArg);
+      }
+
     }
     // Paid PR requests (M3). Three kinds of write, each limited to the
     match /paid_pr_requests/{id} {
@@ -1839,6 +2019,11 @@ service cloud.firestore {
     match /scoring_config/{doc} {
       allow read: if isQaRead() || (isMarketing());
       allow write: if isScoringAdmin();
+      // Scoring settings -- the accounts whose USER_DEFS entry carries
+      function isScoringAdmin() {
+        return signedIn() && userEmail() in ['ammar@groovy.op'];
+      }
+
     }
     // -- Pattern Hub -- M0: the article registry (PATTERN_HUB_PLAN.md) --
     match /tac_categories/{prefix} {
@@ -1926,6 +2111,9 @@ service cloud.firestore {
              .hasOnly(['status','ackBy','ackAt','ackNote'])
         && request.resource.data.status == 'acknowledged';
       allow delete: if false;
+      // Cutting (Uzaib) reads the Pattern Hub and acknowledges a revision
+      function isPatternCutting() { return signedIn() && userEmail() == 'uzaib@groovy.op'; }
+
     }
     // pattern_slots/{H-S}: the lock that makes a rack slot exclusive --
     match /pattern_slots/{key} {
@@ -2100,13 +2288,13 @@ service cloud.firestore {
         && phBy(request.resource.data.get('updatedBy', ''))
         && request.resource.data.get('updatedAt', null) is number;
       allow delete: if false;
-    }
-    function phMasterShapeOk(d) {
-      return d.get('name', '') is string && d.get('name', '').size() >= 1 && d.get('name', '').size() <= 40
-        && d.get('nameKey', '') is string && d.get('nameKey', '').size() >= 1 && d.get('nameKey', '').size() <= 40
-        && d.get('aliases', []) is list && d.get('aliases', []).size() <= 20;
-    }
+      function phMasterShapeOk(d) {
+        return d.get('name', '') is string && d.get('name', '').size() >= 1 && d.get('name', '').size() <= 40
+          && d.get('nameKey', '') is string && d.get('nameKey', '').size() >= 1 && d.get('nameKey', '').size() <= 40
+          && d.get('aliases', []) is list && d.get('aliases', []).size() <= 20;
+      }
 
+    }
     // ph_standards/{CODE}: the gross standard of one article (id = article code).
     // Managers only; no delete. Holds the CURRENT standard (rev counts the saves).
     match /ph_standards/{code} {
@@ -2129,15 +2317,15 @@ service cloud.firestore {
         && phBy(request.resource.data.get('updatedBy', ''))
         && request.resource.data.get('updatedAt', null) is number;
       allow delete: if false;
-    }
-    function phStandardShapeOk(d) {
-      return d.get('unit', '') in ['kg','m']
-        && d.get('grossPerPiece', 0) is number && d.get('grossPerPiece', 0) > 0
-        && (d.get('tolerancePct', null) == null || (d.tolerancePct is number && d.tolerancePct >= 0 && d.tolerancePct <= 100))
-        && (d.get('sizes', null) == null || d.sizes is map)
-        && (d.get('sizeModel', null) == null || d.sizeModel in ['alpha','waist','free']);
-    }
+      function phStandardShapeOk(d) {
+        return d.get('unit', '') in ['kg','m']
+          && d.get('grossPerPiece', 0) is number && d.get('grossPerPiece', 0) > 0
+          && (d.get('tolerancePct', null) == null || (d.tolerancePct is number && d.tolerancePct >= 0 && d.tolerancePct <= 100))
+          && (d.get('sizes', null) == null || d.sizes is map)
+          && (d.get('sizeModel', null) == null || d.sizeModel in ['alpha','waist','free']);
+      }
 
+    }
     // ph_article_instructions/{CODE}: the standing product instructions of one article (id = article code):
     match /ph_article_instructions/{code} {
       allow read: if isQaRead() || signedIn();
@@ -2178,18 +2366,18 @@ service cloud.firestore {
           && request.resource.data.get('at', null) is number;
         allow update, delete: if false;
       }
-    }
-    function phInstrShapeOk(d) {
-      return d.get('placements', []) is list && d.get('placements', []).size() <= 12
-        && d.get('pantones', []) is list && d.get('pantones', []).size() <= 16
-        && d.get('embroidery', []) is list && d.get('embroidery', []).size() <= 16
-        && d.get('notes', {}) is map
-        && d.get('notes', {}).keys().hasOnly(['en','ur'])
-        && d.get('notes', {}).get('en', '') is string && d.get('notes', {}).get('en', '').size() <= 1000
-        && d.get('notes', {}).get('ur', '') is string && d.get('notes', {}).get('ur', '').size() <= 1000
-        && d.get('reason', '') is string && d.get('reason', '').size() <= 300;
-    }
+      function phInstrShapeOk(d) {
+        return d.get('placements', []) is list && d.get('placements', []).size() <= 12
+          && d.get('pantones', []) is list && d.get('pantones', []).size() <= 16
+          && d.get('embroidery', []) is list && d.get('embroidery', []).size() <= 16
+          && d.get('notes', {}) is map
+          && d.get('notes', {}).keys().hasOnly(['en','ur'])
+          && d.get('notes', {}).get('en', '') is string && d.get('notes', {}).get('en', '').size() <= 1000
+          && d.get('notes', {}).get('ur', '') is string && d.get('notes', {}).get('ur', '').size() <= 1000
+          && d.get('reason', '') is string && d.get('reason', '').size() <= 300;
+      }
 
+    }
     // po_marks/{PO-nnn}: the managers' marks on ONE PO (priority, hold with a reason, a highlight colour, a short custom
     function phMarkAtOk(v) {
       return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 172800000;
@@ -2604,6 +2792,49 @@ service cloud.firestore {
                       && ( !isQa() || tbOwnsItem(id) );
         allow update, delete: if false;
       }
+      // Is the caller the admin of this list? Used by the item update rule so
+      function tbListAdmin(listId) {
+        return listId is string
+          && exists(/databases/$(database)/documents/board_lists/$(listId))
+          && get(/databases/$(database)/documents/board_lists/$(listId)).data.adminUid == request.auth.uid;
+      }
+
+      // QA fences. A QA list is one the harness admins ALONE and that carries
+      function tbQaList(listId) {
+        return listId is string
+          && exists(/databases/$(database)/documents/board_lists/$(listId))
+          && get(/databases/$(database)/documents/board_lists/$(listId)).data.adminUid == request.auth.uid
+          && get(/databases/$(database)/documents/board_lists/$(listId)).data.get('qa', false) == true;
+      }
+
+      // Does the caller own this item? QA's comments and activity rows go
+      // only on items it owns.
+      function tbOwnsItem(itemId) {
+        return exists(/databases/$(database)/documents/board_items/$(itemId))
+          && get(/databases/$(database)/documents/board_items/$(itemId)).data.ownerUid == request.auth.uid;
+      }
+
+      // Can the caller read the parent item? A comment or an activity row on
+      function tbCanReadItem(itemId) {
+        return exists(/databases/$(database)/documents/board_items/$(itemId))
+          && ( get(/databases/$(database)/documents/board_items/$(itemId)).data.visibility == 'shared'
+               || get(/databases/$(database)/documents/board_items/$(itemId)).data.ownerUid == request.auth.uid );
+      }
+
+      // THE LOCK (26 Sept 2026, session 2 -- run in the emulator,
+      function tbLockOk() {
+        let r = resource.data;
+        let d = request.resource.data;
+        let wasLocked = r.get('locked', false) == true;
+        return isBoardOwner()
+          || ( wasLocked
+               && ( request.auth.uid == r.get('lockedBy', '')
+                    || !d.diff(r).affectedKeys().hasAny(['date','dueAt','locked','lockedBy']) ) )
+          || ( !wasLocked
+               && ( d.get('locked', false) != true
+                    || d.get('lockedBy', null) == request.auth.uid ) );
+      }
+
     }
     // NOTE: The Board writes its notifications into hrm_notifications
 
@@ -2724,33 +2955,25 @@ service cloud.firestore {
         ? !k.hasAny(['holder','amount','date'])
         : maClWho(n.get('holder', ''), n.by) == null;
     }
-    // A statement is TYPED -- never one the nightly rollup derives: kind
-    // 'statement', TCS or Bykea, derived false, numbered CS-27-0001.
-    function maStatementCreateOk(docId) {
-      let d = request.resource.data;
-      return maDocCreateOk('cpr', docId, ['posted'])
-        && docId.matches('^CS-[0-9]{2}-[0-9]{4,}$')
-        && d.get('kind', null) == 'statement'
-        && d.get('courier', null) in ['tcs','bykea']
-        && d.get('derived', null) == false;
-    }
     // A DERIVED document (PostEx's days, opening and receipts) is the
     function maDisputeOk() {
       let o = resource.data;
       let n = request.resource.data;
-      let x = n.get('dispute', null);
+      let hasX = n.get('dispute', null) is map;
+      let x = hasX ? n.dispute : {};
       let h = o.get('disputes', []);
-      let row = n.get('disputes', []) is list && n.get('disputes', []).size() == h.size() + 1 ? n.disputes[h.size()] : null;
+      let hasRow = n.get('disputes', []) is list && n.get('disputes', []).size() == h.size() + 1;
+      let row = hasRow ? n.disputes[h.size()] : {};
       return isMasterAccounts()
         && o.get('derived', false) == true
         && o.status != 'void'
         && n.diff(o).affectedKeys().hasOnly(['dispute','disputes'])
-        && x is map
+        && hasX && x is map
         && x.get('state', null) in ['open','resolved']
         && maText(x.get('reason', null))
         && h is list
         && (h.size() == 0 || n.disputes[0:h.size()] == h)
-        && row is map
+        && hasRow && row is map
         && row.keys().hasOnly(['state','reason','note','by','at'])
         && row.get('state', null) == x.state
         && row.get('by', null) == maUser()
@@ -2769,34 +2992,6 @@ service cloud.firestore {
             && x.get('resolvedAt', null) is number && math.abs(x.resolvedAt - request.time.toMillis()) <= 300000
             && row.get('at', null) == x.resolvedAt && row.get('note', '') == x.get('note', ''))
         && !maLocked(o.quarter);
-    }
-    // CLAIMS (review S2): one live collection per CPR, held HERE and not only
-    function maClaimOk(docId) {
-      let n = request.resource.data;
-      let c = n.get('collection', null);
-      let was = resource == null ? null : resource.data.get('collection', null);
-      return isMasterAccounts()
-        && n.keys().hasOnly(['doc','collection','at','by','releasedAt'])
-        && n.get('doc', null) == docId
-        && n.get('by', null) == maUser()
-        && n.get('at', null) is number && math.abs(n.at - request.time.toMillis()) <= 300000
-        && (c == null
-          ? was is string
-            && n.get('releasedAt', null) == n.at
-            && getAfter(/databases/$(database)/documents/ma_collection/$(was)).data.get('status', null) == 'void'
-          : c is string && c.matches('^CL-[0-9]{2}-[0-9]{4,}$')
-            && !n.keys().hasAny(['releasedAt'])
-            && getAfter(/databases/$(database)/documents/ma_collection/$(c)).data.get('status', null) in ['posted','pending']
-            && docId in getAfter(/databases/$(database)/documents/ma_collection/$(c)).data.refs.cprNos
-            && (was == null
-              || getAfter(/databases/$(database)/documents/ma_collection/$(was)).data.get('status', null) == 'void'));
-    }
-    // A new collection claims what it covers in the same write: its FIRST
-    function maClClaimedOk(docId) {
-      let ids = request.resource.data.refs.cprNos;
-      return ids.size() == 0
-        || (existsAfter(/databases/$(database)/documents/ma_claims/$(ids[0]))
-          && getAfter(/databases/$(database)/documents/ma_claims/$(ids[0])).data.get('collection', null) == docId);
     }
     // The day the books went live: ma_settings/main's goLive when it is a
     function maGoLive() {
@@ -2889,39 +3084,6 @@ service cloud.firestore {
         && n.reviewedBy == maUser()
         && !maLocked(resource.data.quarter);
     }
-    // A close is reopened by an owner with a reason -- from locked only.
-    function maReopenOk() {
-      let o = resource.data;
-      let n = request.resource.data;
-      return isMasterAccounts()
-        && o.get('reopenedAt', null) == null
-        && n.diff(o).affectedKeys().hasOnly(['reopenedAt','reopenedBy','reopenReason'])
-        && n.reopenedAt != null
-        && n.reopenedBy == maUser()
-        && maText(n.reopenReason);
-    }
-    // RE-LOCK (security F3b): a quarter that is not locked now -- reopened,
-    function maRelockOk(q) {
-      let o = resource.data;
-      let n = request.resource.data;
-      let a = /databases/$(database)/documents/ma_audit/$(n.relockAudit);
-      return isMasterAccounts()
-        && !(o.get('locked', false) == true && o.get('reopenedAt', null) == null)
-        && n.diff(o).affectedKeys().hasOnly(['locked','reopenedAt','reopenedBy','reopenReason','closedBy','closedAt','relockAudit','reopens'])
-        && n.quarter == q
-        && n.locked == true
-        && n.get('reopenedAt', null) == null && n.get('reopenedBy', null) == null && n.get('reopenReason', null) == null
-        && n.closedBy == maUser()
-        && n.closedAt is number
-        && n.reopens == o.get('reopens', []).concat(o.get('reopenedAt', null) == null ? [] : [{'at': o.reopenedAt, 'by': o.reopenedBy, 'reason': o.reopenReason}])
-        && n.relockAudit is string
-        && !exists(a) && existsAfter(a)
-        && getAfter(a).data.action == 'relock'
-        && getAfter(a).data.by == maUser()
-        && getAfter(a).data.target.dt == 'close'
-        && getAfter(a).data.target.id == q;
-    }
-
     // Masters and settings: owner read/write, never deleted.
     match /ma_accounts/{id}    { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
     match /ma_sv_accounts/{id} { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
@@ -2965,6 +3127,17 @@ service cloud.firestore {
                          || maVoidOk() || maReviewOk())
                       : (resource.data.get('derived', false) == true && (maReviewOk() || maDisputeOk()));
       allow delete: if false;
+      // A statement is TYPED -- never one the nightly rollup derives: kind
+      // 'statement', TCS or Bykea, derived false, numbered CS-27-0001.
+      function maStatementCreateOk(docIdArg) {
+        let d = request.resource.data;
+        return maDocCreateOk('cpr', docIdArg, ['posted'])
+          && docIdArg.matches('^CS-[0-9]{2}-[0-9]{4,}$')
+          && d.get('kind', null) == 'statement'
+          && d.get('courier', null) in ['tcs','bykea']
+          && d.get('derived', null) == false;
+      }
+
     }
     // A collection: the cash counted against one or several statements
     match /ma_collection/{docId} {
@@ -2974,12 +3147,42 @@ service cloud.firestore {
       allow update: if maEditOk('collection', ['date','holder','amount','collectedBy','note','tags','attachments'])
                     || maVoidOk() || maConfirmOk() || maReviewOk();
       allow delete: if false;
+      // A new collection claims what it covers in the same write: its FIRST
+      function maClClaimedOk(docIdArg) {
+        let ids = request.resource.data.refs.cprNos;
+        return ids.size() == 0
+          || (existsAfter(/databases/$(database)/documents/ma_claims/$(ids[0]))
+            && getAfter(/databases/$(database)/documents/ma_claims/$(ids[0])).data.get('collection', null) == docIdArg);
+      }
+
     }
     // A statement's claim -- the collection that covers it (review S2).
     match /ma_claims/{docId} {
       allow read: if isMasterAccounts();
       allow create, update: if maClaimOk(docId);
       allow delete: if false;
+      // CLAIMS (review S2): one live collection per CPR, held HERE and not only
+      function maClaimOk(docIdArg) {
+        let n = request.resource.data;
+        let c = n.get('collection', null);
+        let was = resource == null ? null : resource.data.get('collection', null);
+        return isMasterAccounts()
+          && n.keys().hasOnly(['doc','collection','at','by','releasedAt'])
+          && n.get('doc', null) == docIdArg
+          && n.get('by', null) == maUser()
+          && n.get('at', null) is number && math.abs(n.at - request.time.toMillis()) <= 300000
+          && (c == null
+            ? was is string
+              && n.get('releasedAt', null) == n.at
+              && getAfter(/databases/$(database)/documents/ma_collection/$(was)).data.get('status', null) == 'void'
+            : c is string && c.matches('^CL-[0-9]{2}-[0-9]{4,}$')
+              && !n.keys().hasAny(['releasedAt'])
+              && getAfter(/databases/$(database)/documents/ma_collection/$(c)).data.get('status', null) in ['posted','pending']
+              && docIdArg in getAfter(/databases/$(database)/documents/ma_collection/$(c)).data.refs.cprNos
+              && (was == null
+                || getAfter(/databases/$(database)/documents/ma_collection/$(was)).data.get('status', null) == 'void'));
+      }
+
     }
 
     // Quarter closes: born LOCKED (a close born unlocked could never be
@@ -2993,6 +3196,40 @@ service cloud.firestore {
         && request.resource.data.get('reopenedAt', null) == null;
       allow update: if maReopenOk() || maRelockOk(q);
       allow delete: if false;
+      // A close is reopened by an owner with a reason -- from locked only.
+      function maReopenOk() {
+        let o = resource.data;
+        let n = request.resource.data;
+        return isMasterAccounts()
+          && o.get('reopenedAt', null) == null
+          && n.diff(o).affectedKeys().hasOnly(['reopenedAt','reopenedBy','reopenReason'])
+          && n.reopenedAt != null
+          && n.reopenedBy == maUser()
+          && maText(n.reopenReason);
+      }
+
+      // RE-LOCK (security F3b): a quarter that is not locked now -- reopened,
+      function maRelockOk(qArg) {
+        let o = resource.data;
+        let n = request.resource.data;
+        let a = /databases/$(database)/documents/ma_audit/$(n.relockAudit);
+        return isMasterAccounts()
+          && !(o.get('locked', false) == true && o.get('reopenedAt', null) == null)
+          && n.diff(o).affectedKeys().hasOnly(['locked','reopenedAt','reopenedBy','reopenReason','closedBy','closedAt','relockAudit','reopens'])
+          && n.quarter == qArg
+          && n.locked == true
+          && n.get('reopenedAt', null) == null && n.get('reopenedBy', null) == null && n.get('reopenReason', null) == null
+          && n.closedBy == maUser()
+          && n.closedAt is number
+          && n.reopens == o.get('reopens', []).concat(o.get('reopenedAt', null) == null ? [] : [{'at': o.reopenedAt, 'by': o.reopenedBy, 'reason': o.reopenReason}])
+          && n.relockAudit is string
+          && !exists(a) && existsAfter(a)
+          && getAfter(a).data.action == 'relock'
+          && getAfter(a).data.by == maUser()
+          && getAfter(a).data.target.dt == 'close'
+          && getAfter(a).data.target.id == qArg;
+      }
+
     }
 
     // The audit trail is append-only, and a row is written NOW: its `at`
@@ -3022,25 +3259,25 @@ service cloud.firestore {
     }
     // ====
     function isGpManager() { return signedIn() && userEmail() in ['abbas@groovy.op','mustafa@groovy.op','afnan@groovy.op','ammar@groovy.op']; }
-    function isGpSettings() { return isOwner() || isMustafa(); }
     function gpNear(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 300000; }
-    function gpPartyShapeOk(d, id) {
-      return d.keys().hasOnly(['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
-        && d.keys().hasAll(['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
-        && d.key == id
-        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
-        && d.aliases is list && d.aliases.size() <= 20
-        && d.contact is string && d.contact.size() <= 80
-        && d.phone is string && d.phone.size() <= 30
-        && d.address is string && d.address.size() <= 200
-        && d.processTypes is list && d.processTypes.size() <= 12
-        && d.notes is string && d.notes.size() <= 500
-        && (d.expectedBackDays == null || (d.expectedBackDays is int && d.expectedBackDays >= 1 && d.expectedBackDays <= 365))
-        && d.active is bool
-        && phBy(d.updatedBy) && gpNear(d.updatedAt)
-        && d.rev is int;
-    }
     match /gp_parties/{key} {
+      function gpPartyShapeOk(d, id) {
+        return d.keys().hasOnly(['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
+          && d.keys().hasAll(['key','name','aliases','contact','phone','address','processTypes','notes','expectedBackDays','active','createdBy','createdAt','updatedBy','updatedAt','rev'])
+          && d.key == id
+          && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+          && d.aliases is list && d.aliases.size() <= 20
+          && d.contact is string && d.contact.size() <= 80
+          && d.phone is string && d.phone.size() <= 30
+          && d.address is string && d.address.size() <= 200
+          && d.processTypes is list && d.processTypes.size() <= 12
+          && d.notes is string && d.notes.size() <= 500
+          && (d.expectedBackDays == null || (d.expectedBackDays is int && d.expectedBackDays >= 1 && d.expectedBackDays <= 365))
+          && d.active is bool
+          && phBy(d.updatedBy) && gpNear(d.updatedAt)
+          && d.rev is int;
+      }
+
       allow read: if isQaRead() || signedIn();
       allow create: if isGpManager()
         && key.matches('^[a-z0-9_]{1,60}$')
@@ -3055,29 +3292,32 @@ service cloud.firestore {
       allow delete: if false;
     }
     // END gp_parties
-    function gpSettingsShapeOk(d) {
-      return d.keys().hasOnly(['expectedBackDays','backdateDays','pdfOnePageLines','units','purposes','reasonLabels','extraQr','extraGateOut','extraPhotos','extraBarcode','schema','rev','updatedAt','updatedBy','log'])
-        && d.keys().hasAll(['schema','rev','updatedAt','updatedBy','log'])
-        && d.schema == 1
-        && d.rev is int && d.rev >= 1
-        && gpNear(d.updatedAt) && phBy(d.updatedBy)
-        && (!('expectedBackDays' in d) || (d.expectedBackDays is int && d.expectedBackDays >= 1 && d.expectedBackDays <= 365))
-        && (!('backdateDays' in d) || (d.backdateDays is int && d.backdateDays >= 0 && d.backdateDays <= 365))
-        && (!('pdfOnePageLines' in d) || (d.pdfOnePageLines is int && d.pdfOnePageLines >= 1 && d.pdfOnePageLines <= 50))
-        && (!('units' in d) || (d.units is list && d.units.size() >= 1 && d.units.size() <= 8))
-        && (!('purposes' in d) || (d.purposes is list && d.purposes.size() >= 1 && d.purposes.size() <= 20))
-        && (!('reasonLabels' in d) || (d.reasonLabels is map && d.reasonLabels.keys().size() == 4))
-        && (!('extraQr' in d) || d.extraQr is bool)
-        && (!('extraGateOut' in d) || d.extraGateOut is bool)
-        && (!('extraPhotos' in d) || d.extraPhotos is bool)
-        && (!('extraBarcode' in d) || d.extraBarcode is bool)
-        && d.log is list && d.log.size() >= 1 && d.log.size() <= 30
-        && d.log[0] is map
-        && d.log[0].by == d.updatedBy && d.log[0].rev == d.rev
-        && d.log[0].reason is string && d.log[0].reason.size() >= 3 && d.log[0].reason.size() <= 500 && !d.log[0].reason.matches(' +')
-        && d.log[0].fields is list;
-    }
     match /gp_settings/{doc} {
+      function isGpSettings() { return isOwner() || isMustafa(); }
+
+      function gpSettingsShapeOk(d) {
+        return d.keys().hasOnly(['expectedBackDays','backdateDays','pdfOnePageLines','units','purposes','reasonLabels','extraQr','extraGateOut','extraPhotos','extraBarcode','schema','rev','updatedAt','updatedBy','log'])
+          && d.keys().hasAll(['schema','rev','updatedAt','updatedBy','log'])
+          && d.schema == 1
+          && d.rev is int && d.rev >= 1
+          && gpNear(d.updatedAt) && phBy(d.updatedBy)
+          && (!('expectedBackDays' in d) || (d.expectedBackDays is int && d.expectedBackDays >= 1 && d.expectedBackDays <= 365))
+          && (!('backdateDays' in d) || (d.backdateDays is int && d.backdateDays >= 0 && d.backdateDays <= 365))
+          && (!('pdfOnePageLines' in d) || (d.pdfOnePageLines is int && d.pdfOnePageLines >= 1 && d.pdfOnePageLines <= 50))
+          && (!('units' in d) || (d.units is list && d.units.size() >= 1 && d.units.size() <= 8))
+          && (!('purposes' in d) || (d.purposes is list && d.purposes.size() >= 1 && d.purposes.size() <= 20))
+          && (!('reasonLabels' in d) || (d.reasonLabels is map && d.reasonLabels.keys().size() == 4))
+          && (!('extraQr' in d) || d.extraQr is bool)
+          && (!('extraGateOut' in d) || d.extraGateOut is bool)
+          && (!('extraPhotos' in d) || d.extraPhotos is bool)
+          && (!('extraBarcode' in d) || d.extraBarcode is bool)
+          && d.log is list && d.log.size() >= 1 && d.log.size() <= 30
+          && d.log[0] is map
+          && d.log[0].by == d.updatedBy && d.log[0].rev == d.rev
+          && d.log[0].reason is string && d.log[0].reason.size() >= 3 && d.log[0].reason.size() <= 500 && !d.log[0].reason.matches(' +')
+          && d.log[0].fields is list;
+      }
+
       allow read: if isQaRead() || signedIn();
       allow create: if isGpSettings() && doc == 'main' && gpSettingsShapeOk(request.resource.data) && request.resource.data.rev == 1;
       allow update: if isGpSettings() && doc == 'main' && gpSettingsShapeOk(request.resource.data)
@@ -3085,146 +3325,41 @@ service cloud.firestore {
       allow delete: if false;
     }
     // END gp_settings
-    function gpPassCreateKeys() {
-      return ['id','ts','name','issuer','issuerU','article','articleName','articleCode','spec','dest','date','time','purpose','gpReason','willComeBack','expectedBack','expectReturn',
-        'gpType','boras','items','assetItems','totalUnits','totalBundles','totalWeight','totalLength','fabricUnit','fabricQty','fabricUsed','rollsCount','rollCodes','fabricType',
-        'fabricGsm','fabricColor','inventoryKey','sourceVendor','sale','poId','fabrics','fabricCount','sizeBreakdown','cutQty','plannedQty','avgConsumption','consumptionUnit',
-        'cutMaster','partialRolls','partialCount','ribType','ribGsm','ribColor','ribRollCodes','ribRolls','ribWeight','ribPct','qtyUnit','tripId','partyId','vehicleNo',
-        'carrierName','receiverName','notes','regIncomplete','regLabels'];
-    }
-    function gpPassUpdateKeys() {
-      return gpPassCreateKeys().concat(['rev','log','voided','returnedQty','returnStatus','closedAt','closedShort','closedBy','closedByName','closeReason','trackedAt','trackedBy',
-        'trackedByName','reopenedAt','reopenedBy','reopenedByName','reopenReason','updatedAt','updatedBy','editedAt','editedBy','cancelled','cashLedgerId','gateOut','photos']);
-    }
     function gpStrOk(d, k, m) { return !(k in d) || (d[k] is string && d[k].size() <= m); }
-    function gpListOk(d, k, m) { return !(k in d) || (d[k] is list && d[k].size() <= m); }
     function gpNumOk(d, k) { return !(k in d) || d[k] is number; }
-    function gpBoolOk(d, k) { return !(k in d) || d[k] is bool; }
     function gpClockOk(v) { return v is number && math.abs(v - request.time.toMillis()) <= 172800000; }
-    function gpPassCreateOk(d, id) {
-      return d.keys().hasOnly(gpPassCreateKeys())
-        && d.keys().hasAll(['id','ts','name','issuer','article','dest','date'])
-        && id.matches('^GP-[0-9]{3,}$') && d.id == id
-        && gpClockOk(d.ts)
-        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
-        && d.issuer is string && d.issuer.size() >= 1 && d.issuer.size() <= 80
-        && (!('issuerU' in d) || phBy(d.issuerU))
-        && d.article is string && d.article.size() >= 1 && d.article.size() <= 400
-        && d.dest is string && d.dest.size() >= 1 && d.dest.size() <= 300
-        && phIsDayStr(d.date)
-        && gpStrOk(d,'spec',400) && gpStrOk(d,'purpose',400) && gpStrOk(d,'poId',80) && gpStrOk(d,'qtyUnit',12)
-        && gpStrOk(d,'tripId',80) && gpStrOk(d,'partyId',80) && gpStrOk(d,'vehicleNo',30) && gpStrOk(d,'carrierName',80) && gpStrOk(d,'receiverName',80) && gpStrOk(d,'notes',500)
-        && (!('gpType' in d) || d.gpType in ['fabric','item','garments'])
-        && gpBoolOk(d,'willComeBack') && gpBoolOk(d,'expectReturn')
-        && gpNumOk(d,'totalUnits') && gpNumOk(d,'fabricQty') && gpNumOk(d,'totalWeight') && gpNumOk(d,'rollsCount')
-        && gpListOk(d,'items',200) && gpListOk(d,'assetItems',200) && gpListOk(d,'rollCodes',800) && gpListOk(d,'fabrics',40)
-        && (!('sale' in d) || d.sale is map);
-    }
     function gpAppendOk(n, o, k) {
       return n[k] is list && n[k].size() >= 1 && n[k].size() >= o.get(k, []).size() && n[k].size() <= o.get(k, []).size() + 1 && phBy(n[k][n[k].size() - 1].by);
     }
-    function gpExtraOn(k) {
-      let p = /databases/$(database)/documents/gp_settings/main;
-      return exists(p) && get(p).data.get(k, false) == true;
-    }
-    // The id the NEXT return gets: counters/main.returns AFTER this commit, formatted like _gpRetIdFor in js/gatepass.js (RET-001 ... RET-1000).
-    function gpRetIdAfter() {
-      let n = getAfter(/databases/$(database)/documents/counters/main).data.returns;
-      return 'RET-' + (n < 10 ? '00' : (n < 100 ? '0' : '')) + string(n);
-    }
-    function gpReturnBound(passId, n) {
-      let rp = /databases/$(database)/documents/returns/$(gpRetIdAfter());
-      return !exists(rp) && existsAfter(rp)
-        && getAfter(rp).data.gpNum == passId
-        && getAfter(rp).data.cumulative == n.returnedQty
-        && getAfter(rp).data.status == n.get('returnStatus', null);
-    }
-    function gpPassUpdateOk(id) {
-      let n = request.resource.data;
-      let o = resource.data;
-      let aff = n.diff(o).affectedKeys();
-      return n.id == o.id && (
-        // the four people who manage passes (never Arfat, never a role)
-        (isGpManager()
-          && aff.hasOnly(gpPassUpdateKeys())
-          && !aff.hasAny(['id','ts','gpType','sale','rollCodes','fabrics','inventoryKey'])
-          && (!aff.hasAny(['voided']) || isOwner())
-          && (!aff.hasAny(['gateOut']) || isOwner() || !('gateOut' in o))
-          && (!aff.hasAny(['rev']) || n.rev == o.get('rev', 0) + 1)
-          && (!aff.hasAny(['log']) || gpAppendOk(n, o, 'log')))
-        // anybody signed in: the bookkeeping of a return recorded in this same commit
-        || (signedIn() && aff.hasAll(['returnedQty']) && aff.hasOnly(['returnedQty','returnStatus','expectReturn','closedAt'])
-            && n.returnedQty is number && gpReturnBound(id, n))
-        // anybody signed in: the Store Accounts entry id of a sale pass, once
-        || (signedIn() && aff.hasOnly(['cashLedgerId']) && !('cashLedgerId' in o) && 'sale' in o && n.cashLedgerId is string && n.cashLedgerId.size() <= 80)
-        // anybody signed in, when the extra is on: the gate-out tick (once) and photo additions
-        || (signedIn() && aff.hasOnly(['gateOut']) && !('gateOut' in o) && gpExtraOn('extraGateOut')
-            && n.gateOut is map && n.gateOut.keys().hasOnly(['at','by','byName','note']) && n.gateOut.keys().hasAll(['at','by'])
-            && gpClockOk(n.gateOut.at) && phBy(n.gateOut.by)
-            && (!('byName' in n.gateOut) || (n.gateOut.byName is string && n.gateOut.byName.size() <= 80))
-            && (!('note' in n.gateOut) || (n.gateOut.note is string && n.gateOut.note.size() <= 300)))
-        || (signedIn() && aff.hasOnly(['photos']) && gpExtraOn('extraPhotos')
-            && n.photos is list && n.photos.size() >= 1 && n.photos.size() <= 6 && n.photos.size() == o.get('photos', []).size() + 1
-            && n.photos[n.photos.size() - 1] is map
-            && n.photos[n.photos.size() - 1].keys().hasOnly(['url','at','by']) && n.photos[n.photos.size() - 1].keys().hasAll(['url','at','by'])
-            && n.photos[n.photos.size() - 1].url is string && n.photos[n.photos.size() - 1].url.size() <= 600
-            && n.photos[n.photos.size() - 1].url.matches('^https://res[.]cloudinary[.]com/.+')
-            && gpClockOk(n.photos[n.photos.size() - 1].at) && phBy(n.photos[n.photos.size() - 1].by))
-      );
-    }
-    function gpPassDeleteOk() {
-      return isOwner() || (isMustafa() && resource.data.get('gpType', '') == 'fabric' && !('gpReason' in resource.data));
-    }
-    function gpRetCreateOk(d, id) {
-      let pp = /databases/$(database)/documents/gatepasses/$(d.gpNum);
-      return d.keys().hasOnly(['id','ts','gpNum','vendor','article','unit','sentQty','returnedQty','cumulative','shortage','status','date','receivedBy','receivedByU','notes','reason','rev','log'])
-        && d.keys().hasAll(['id','ts','gpNum','returnedQty','cumulative','status','receivedBy','date'])
-        && id.matches('^RET-[0-9]{3,}$') && d.id == id
-        && gpClockOk(d.ts)
-        && d.gpNum is string && d.gpNum.matches('^GP-[0-9]{3,}$')
-        && d.returnedQty is number && d.returnedQty > 0 && d.cumulative is number
-        && d.status is string && d.status.size() <= 40
-        && d.receivedBy is string && d.receivedBy.size() >= 1 && d.receivedBy.size() <= 80
-        && (!('receivedByU' in d) || phBy(d.receivedByU))
-        && gpStrOk(d,'vendor',300) && gpStrOk(d,'article',400) && gpStrOk(d,'unit',12) && gpStrOk(d,'notes',500) && gpStrOk(d,'reason',300) && gpStrOk(d,'date',20)
-        && gpNumOk(d,'sentQty') && gpNumOk(d,'shortage')
-        && exists(pp) && existsAfter(pp) && getAfter(pp).data.returnedQty == d.cumulative;
-    }
-    function gpRetUpdateOk() {
-      let n = request.resource.data;
-      let o = resource.data;
-      let aff = n.diff(o).affectedKeys();
-      return isOwner() && n.id == o.id && n.gpNum == o.gpNum
-        && aff.hasOnly(['voided','rev','log','returnedQty','cumulative','shortage','status','date','notes','updatedAt','updatedBy'])
-        && (!aff.hasAny(['rev']) || n.rev == o.get('rev', 0) + 1)
-        && (!aff.hasAny(['log']) || gpAppendOk(n, o, 'log'));
-    }
-    function gpReqIsEdit(o) {
-      return o.get('kind', '') == 'edit' || (o.get('kind', '') == '' && o.get('type', '') == 'gp' && o.get('action', '') == 'edit');
-    }
-    function gpReqCreateOk(d, id) {
-      return d.keys().hasOnly(['id','v','ts','type','action','kind','targetId','targetRev','proposedData','currentData','summary','requestedBy','requestedByName','requestedByRole',
-          'status','reason','reviewedBy','reviewedByName','reviewedAt','reviewNote'])
-        && d.keys().hasAll(['id','ts','type','action','targetId','requestedBy','status','reason'])
-        && d.id == id && d.status == 'pending'
-        && phBy(d.requestedBy)
-        && gpClockOk(d.ts)
-        && d.type in ['gp','return','fabric'] && d.action in ['edit','delete']
-        && d.targetId is string && d.targetId.size() >= 1 && d.targetId.size() <= 80
-        && d.reason is string && d.reason.size() <= 500
-        && (!('proposedData' in d) || d.proposedData == null || d.proposedData is map)
-        && (!('currentData' in d) || d.currentData == null || d.currentData is map)
-        && gpStrOk(d,'summary',600) && gpStrOk(d,'requestedByName',80) && gpStrOk(d,'requestedByRole',30) && gpStrOk(d,'kind',30)
-        && (d.get('reviewedBy', '') == '') && (d.get('reviewedAt', 0) == 0);
-    }
-    function gpReqDecideOk() {
-      let n = request.resource.data;
-      let o = resource.data;
-      return o.get('status', '') == 'pending' && n.status in ['approved','rejected']
-        && n.diff(o).affectedKeys().hasOnly(['status','reviewedBy','reviewedByName','reviewedAt','reviewNote','outcome'])
-        && phBy(n.reviewedBy)
-        && ((gpReqIsEdit(o) && isGpManager()) || isOwner());
-    }
     // END Gate Pass Phase 9
+
+    match /attendance_requests/{id} {
+      allow read: if isQaRead() || isOM() || psReadOwn();
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(atrKeys()) && request.resource.data.keys().hasAll(atrKeys())
+        && phBy(request.resource.data.employeeUsername)
+        && (request.auth.token.get('empId', '') == request.resource.data.employeeId
+            || empIsMine(get(/databases/$(database)/documents/employees/$(request.resource.data.employeeId)).data))
+        && phIsDayStr(request.resource.data.day)
+        && request.resource.data.reason in ['Machine fault','Forgot to punch','On duty outside']
+        && request.resource.data.fix in ['IN','OUT','Whole day']
+        && request.resource.data.time is string && request.resource.data.time.size() <= 5
+        && request.resource.data.note is string && request.resource.data.note.size() >= 10 && request.resource.data.note.size() <= 300
+        && request.resource.data.employeeName is string && request.resource.data.employeeName.size() <= 80
+        && request.resource.data.status == 'waiting'
+        && math.abs(request.resource.data.createdAt - request.time.toMillis()) <= 300000
+        && request.resource.data.decidedBy == '' && request.resource.data.decidedByName == ''
+        && request.resource.data.decidedAt == 0 && request.resource.data.decisionNote == '';
+      allow update: if isHrmExcuser() && resource.data.status == 'waiting'
+        && request.resource.data.status in ['approved','rejected']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
+        && phBy(request.resource.data.decidedBy) && request.resource.data.decidedBy != resource.data.employeeUsername
+        && request.resource.data.decidedByName is string && request.resource.data.decidedByName.size() <= 60
+        && math.abs(request.resource.data.decidedAt - request.time.toMillis()) <= 300000
+        && request.resource.data.decisionNote is string && request.resource.data.decisionNote.size() <= 300;
+      allow delete: if false;
+      // Attendance requests (HRM portal): staff file their own, an HRM approver decides.
+      function atrKeys() { return ['employeeId','employeeName','employeeUsername','day','reason','fix','time','note','status','createdAt','decidedBy','decidedByName','decidedAt','decisionNote']; }
+
+    }
   }
 }

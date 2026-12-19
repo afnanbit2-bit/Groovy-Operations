@@ -490,3 +490,34 @@
 - Banner (30px) pushes full-screen takeovers down: block at END of css/main.css under html.aa-on (must stay after the originals: tests do CSS.indexOf of the first `#main-content.si-takeover{`).
 - Browser test: `node tests/e2e/actas.e2e.js` (stub Firebase + stub act-as endpoint); report in /mnt/project-files/hrm/actas-mock/TEST-REPORT.md.
 - Not testable here: real auth_time/custom claims, passkey path, real function. Verify on deploy preview.
+
+## Payroll portal: open slip without save-first (Dec 2026)
+- Decision (Ammar): opening any due employee goes straight to the computed slip, chip "Not saved yet"; no "No payslip yet" dialog.
+- Files: hrm-portal/src/stores/payrollWriter.ts (previewDraft = saveDraft dry run, no write/log), stores/payroll.ts, components/PayslipDialog.vue (preview + Approve saves then approves), components/DraftBar.vue, views/Payroll.vue, logic/payroll.ts (attendanceWarning).
+- Gotcha: zero Present/Late/Absent = full basic by design when attendanceCountsFrom is blank/after period (treatment 'ignored'), or no k40UserId; slip shows an amber warning now.
+
+## HRM portal: instant Mark paid, Payslip History, attendance warning (19 Dec 2026)
+- Slow pay cause (verified in code): after the write, stores/payroll.ts `wrap` awaited `refresh` = getRaw slip + `emps.load(true)` (whole Employee Record collection fresh + Policy + User Account collection); writer awaited the Activity log write; markPaidTx did 4 fresh server reads one after another + sequential per-doc tx.get loops. No browser timing taken.
+- Fix: stores/payroll.ts `pay` flips the slip to Paid at once, runs W.markPaid in background (writer sees the pre-flip list), rolls back + returns `settled` error on refusal; `paidPreflight` (payrollWriter.ts) keeps cheap refusals from flashing Paid. Log not awaited (`logLater`), employees reload in background, reads parallel. Approve/Unapprove: not optimistic (stale-rev/attendance checks stay), but share the lighter refresh. Validation, write switch `live`, owner-only, paid-slip protections untouched.
+- Payslip History empty: `resolveEmpId` was limit 1 / claim-first, so a duplicate employee record or stale empId hid slips. New `ScopedStore.resolveEmpIds` (owner/manager: claim + every record with the login name; worker unchanged), stores/payslips.ts queries each and merges. Cause on prod data NOT verified (hypothesis).
+- attendanceWarning (logic/payroll.ts) silent for treatment 'ignored' (attendance deliberately off).
+- Tests: payroll.instantPay, payroll.attWarning (new); screens, draftbar, qa.readonly updated.
+
+## HRM portal: variable loan installment on the payslip (19 Dec 2026, Ammar: Sylvester)
+- Cause (verified in code): engine (payrollCore.ts pcoreComputeSlip, port of js/payroll-core.js:775-790) treats a loan with employee.loanMonthlyDeduction<=0 and balance>0 as VARIABLE and takes only what the owner TYPES (`loanDeduction` input). Portal had the engine + writer input path (payrollWriter saveDraft `input`, payrollDraft inputOfDraft) but NO box and nothing passed it, so variable loans always took 0. Sylvester's record NOT read (no prod access): that he is variable = hypothesis.
+- Legacy: typed box js/payslip-screen.js:833 (draft/preview, owners), blank = not entered (loanVariable flag kept), 0 = deliberate none, capped min(typed, loanBalance, pay-after-advance) payroll-core.js:790, mark paid allocates to loan records + employee balance js/hrm.js:3366-3385. Fixed installment = employee.loanMonthlyDeduction (set when loan issued) auto.
+- Files: logic/payroll.ts (loanIsVariable/loanTypedText/loanTypedInput), stores/payroll.ts + payrollWriter.ts (input pass-through for previewDraft/saveDraft/recalculate), components/PayslipDialog.vue (Deduct this month box, live in-memory preview, pay-form warning), components/DraftBar.vue (`input` prop). Test: tests/payroll.variableLoan.test.ts.
+- Not ported: policy "suggests X a month" hint (_pslipLegacyHint). No loan fields added.
+
+# Rules compiled-size refactor (19 Dec 2026, branch denim-rules-compiled)
+## Goal
+- Console rejects firestore.rules ("unknown error"); hypothesis (unverified): compiled size. Shrink what is inherited, behaviour unchanged.
+## Decisions
+- Move service-scope helpers used by ONE top-level match (transitive) into that match; keep ones named in rules-text tests at root (110 moved, 130 stay).
+- Params shadowing a host wildcard renamed *Arg.
+## Files touched
+- firestore.rules (moves), tests/ph-mod-classic.test.js (md5 allow-list f30a3d30...), tests/rules-differential.js (new), docs/claude/rules-and-credentials.md, tests/README.md
+## Gotchas
+- Many tests slice firestore.rules by position (function..match header, function..// END marker); moving functions breaks them. Do not move functions those tests name.
+## Next
+- Owner republishes; if Console still fails, bisect in a throwaway project.

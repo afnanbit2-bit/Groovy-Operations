@@ -204,7 +204,9 @@ async function checks(src,rules){
   o['failed read: a quiet note "Ignore list could not be read" with Retry on Overview, Needs Attention and the Explorer']=(()=>{const n=FR('_siMetaNote()');return/Ignore list could not be read/.test(n)&&/_siMetaRetry/.test(n)&&/Ignore list could not be read/.test(FR('_siOverviewAttnTiles()'))&&/Ignore list could not be read/.test(FR('_siNaListHtml()'))&&/Ignore list could not be read/.test(FR('_siArticleExplorerSection()'));})();
   o['no note when the read worked']=BR('_siMetaNote()')==='';
   o['escaping: a hostile ignoredBy / name never reaches the Ignored tab as markup']=(()=>{
-    FR('_siMetaState="ok";_siProducts=_siProducts.map(p=>p.sku==="R9-M"?Object.assign({},p,{product_title:"<img src=x onerror=alert(1)>"}):p);_siAxCache=null;_siMeta=new Map([["R9",{code:"R9",ignoreForever:false,ignoredUntil:"2026-12-01",ignoredBy:"<b>x</b>",ignoredAt:1}]]);_siIgVer++;');
+    // FR runs on the real clock (only R pins _siNow), so the "ignored until" date is derived from now: always in the future, never rots.
+    const FUT=new Date(Date.now()+400*864e5).toISOString().slice(0,10);
+    FR('_siMetaState="ok";_siProducts=_siProducts.map(p=>p.sku==="R9-M"?Object.assign({},p,{product_title:"<img src=x onerror=alert(1)>"}):p);_siAxCache=null;_siMeta=new Map([["R9",{code:"R9",ignoreForever:false,ignoredUntil:"'+FUT+'",ignoredBy:"<b>x</b>",ignoredAt:1}]]);_siIgVer++;');
     const h=FR('_siIgnoredSectionHtml()'),chip=FR('_siIgChipHtml("R9")');return!/<img/i.test(h)&&!/<b>x/.test(h)&&/&lt;img/.test(h)&&/&lt;b&gt;x/.test(h)&&!/<img/i.test(chip);})();
   o['escaping: the code in the Ignore/Restore buttons is escaped']=(()=>{const h=FR('_siIgBtnHtml("A\\"><b>")');return!/data-code="A"><b>/.test(h)&&/&quot;&gt;&lt;b&gt;/.test(h);})();
   const hits2=[];SRC_LINES(src).forEach(l=>{if(!/^\s*\/\//.test(l)&&/(idx|_siAxIndex\(\))\.list\b/.test(l))hits2.push(l.replace(/\s/g,''));});
