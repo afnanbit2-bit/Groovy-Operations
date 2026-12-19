@@ -38,6 +38,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'home', ws: 'people', group: 'Overview', title: 'Home', icon: 'home', worker: true },
   { id: 'reports', ws: 'people', group: 'Overview', title: 'Reports', icon: 'bars' },
   { id: 'employees', ws: 'people', group: 'Employees', title: 'Employees', icon: 'users' },
+  { id: 'departments', ws: 'people', group: 'Employees', title: 'Departments', icon: 'brief' },
   { id: 'my-team', ws: 'people', group: 'Employees', title: 'My Team', icon: 'users', worker: true },
   { id: 'my-profile', ws: 'people', group: 'Employees', title: 'My Profile', icon: 'user', worker: true },
   { id: 'signup-requests', ws: 'people', group: 'Employees', title: 'Sign-up Request', label: 'Sign-up Requests', icon: 'inbox' },

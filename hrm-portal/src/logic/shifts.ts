@@ -229,6 +229,41 @@ export interface NormPolicy {
   rawDefaultEnd: string
   graceLate: number
   lateCutoffActive: boolean
+  /** The Departments page's stored shifts (settings/hrm_departments), keyed by normalised department name. Empty = only the built-in table applies. */
+  deptShifts: Record<string, StoredDept>
+}
+
+/** One department's stored default shift: a template key, or 'custom' with its own times. */
+export interface StoredDept {
+  label: string
+  template: TemplateKey | 'custom'
+  custom?: { start: string; end: string; lunchMinutes: number }
+}
+/** What matchDept finds: a built-in or stored department and the shift it uses. */
+export interface DeptMatch {
+  key: string
+  label: string
+  template: TemplateKey | 'custom'
+  custom?: { start: string; end: string; lunchMinutes: number }
+}
+
+/** Read the stored department map ({names, shifts, custom}) into StoredDept entries. A broken entry is dropped, so the built-in table or the default applies. */
+function storedDepts(raw: unknown): Record<string, StoredDept> {
+  const out: Record<string, StoredDept> = Object.create(null)
+  const r: Rec = raw && typeof raw === 'object' ? (raw as Rec) : {}
+  const shifts: Rec = r.shifts && typeof r.shifts === 'object' && !Array.isArray(r.shifts) ? r.shifts : {}
+  const custom: Rec = r.custom && typeof r.custom === 'object' && !Array.isArray(r.custom) ? r.custom : {}
+  for (const label of Object.keys(shifts)) {
+    const v = shifts[label]
+    const k = normText(label)
+    if (!k) continue
+    if (typeof v === 'string' && (TEMPLATE_ORDER as readonly string[]).includes(v)) out[k] = { label, template: v as TemplateKey }
+    else if (v === 'custom') {
+      const c: Rec = custom[label] && typeof custom[label] === 'object' ? custom[label] : {}
+      if (timeOk(c.start) && timeOk(c.end) && intIn(c.lunchMinutes, 0, 240)) out[k] = { label, template: 'custom', custom: { start: c.start, end: c.end, lunchMinutes: c.lunchMinutes } }
+    }
+  }
+  return out
 }
 
 /** hshiftPolicy: normalise hrm_policies/main with a per-key fallback to the decided defaults. */
@@ -276,6 +311,7 @@ export function shiftPolicy(policies: unknown): NormPolicy {
     rawDefaultEnd: p.defaultShiftEnd || COMPANY_END,
     graceLate: Math.max(0, Number(p.lateGraceMinutes != null ? p.lateGraceMinutes : COMPANY_GRACE) || 0),
     lateCutoffActive: p.lateCutoffActive !== false,
+    deptShifts: storedDepts(p.deptShifts),
   }
 }
 const isNorm = (p: any): p is NormPolicy => !!(p && p.templates && p.rawDefaultStart !== undefined)
@@ -293,10 +329,12 @@ export function holidayOf(pol: NormPolicy | null | undefined, dateStr: string): 
   return Object.prototype.hasOwnProperty.call(pol.holidayMap, dateStr) ? pol.holidayMap[dateStr] : ''
 }
 const normText = (s: unknown) => String(s == null ? '' : s).trim().replace(/\s+/g, ' ').toLowerCase()
-/** hshiftMatchDept */
-export function matchDept(text: unknown): (typeof DEPARTMENTS)[number] | null {
+/** hshiftMatchDept, with the Departments page in front: a stored shift for the name wins, then the built-in table. `pol` is optional; without it only the built-in table applies. */
+export function matchDept(text: unknown, pol?: NormPolicy | null): DeptMatch | null {
   const t = normText(text)
   if (!t) return null
+  const st = pol && pol.deptShifts ? pol.deptShifts[t] : undefined
+  if (st) return { key: t, label: st.label, template: st.template, custom: st.custom }
   for (const d of DEPARTMENTS) if (normText(d.label) === t) return d
   return null
 }
@@ -312,6 +350,8 @@ export interface Shift {
   template: TemplateKey | null
   /** only when an approved shift request decides the day */
   requestId?: string
+  /** only when a department's custom shift decides the day (the Departments page): its lunch minutes, since there is no template to read them from */
+  lunchMinutes?: number
 }
 
 // ---- Shift requests (js/hrm-shifts.js: hshiftRequestFor, hshiftRequestIssues). An APPROVED request covering a day changes that person's shift for that day only.
@@ -436,8 +476,13 @@ export function resolveShift(emp: unknown, dateStr: string, policies: unknown, r
       requestId: String(rq._id || ''),
     }
   }
-  const dept = matchDept(e.department)
-  const t = dept ? pol.templates[dept.template] : null
+  const dept = matchDept(e.department, pol)
+  const custom = dept && dept.template === 'custom' ? dept.custom! : null
+  const t: Template | null = custom
+    ? { ...DEFAULT_TEMPLATES.office, label: dept!.label, start: custom.start, end: custom.end, lunchMinutes: custom.lunchMinutes, graceLate: pol.graceLate }
+    : dept
+      ? pol.templates[dept.template as TemplateKey]
+      : null
   const ownStart = String(e.shiftStart || '').trim(),
     ownEnd = String(e.shiftEnd || '').trim()
   const useOwnStart = timeOk(ownStart),
@@ -471,7 +516,8 @@ export function resolveShift(emp: unknown, dateStr: string, policies: unknown, r
     workDay: d >= 0 ? workDays.indexOf(d) >= 0 : true,
     isHoliday: !!hn,
     source,
-    template: dept ? dept.template : null,
+    template: dept && !custom ? (dept.template as TemplateKey) : null,
+    ...(custom && source === 'department' ? { lunchMinutes: custom.lunchMinutes } : {}),
   }
 }
 
@@ -516,13 +562,13 @@ export function minutesBetween(start: string, end: string): number {
 }
 
 /** hshiftUnassigned: active people who fall back to the company default. */
-export function unassigned(employees: unknown[]): Array<{ id: string; name: string; department: string; reason: string }> {
+export function unassigned(employees: unknown[], pol?: NormPolicy | null): Array<{ id: string; name: string; department: string; reason: string }> {
   const out: Array<{ id: string; name: string; department: string; reason: string }> = []
   ;(employees || []).forEach((x) => {
     const e: Rec = x as Rec
     if (!e || e.status === 'inactive') return
     if (String(e.shiftStart || '').trim() || String(e.shiftEnd || '').trim()) return
-    if (matchDept(e.department)) return
+    if (matchDept(e.department, pol)) return
     const dep = String(e.department == null ? '' : e.department).trim()
     out.push({ id: e._id || e.id || '', name: e.name || '', department: dep, reason: dep ? 'Department "' + dep + '" is not on the list' : 'No department' })
   })
@@ -691,7 +737,7 @@ export function otNoGrade(employees: unknown[]): Array<{ id: string; name: strin
 export function paidMinutes(sh: Shift, pol: NormPolicy): number {
   if (!timeOk(sh.start) || !timeOk(sh.end)) return 0
   const t = sh.template && pol.templates[sh.template]
-  const lunch = t ? t.lunchMinutes : pol.ot.lunchMinutes
+  const lunch = t ? t.lunchMinutes : sh.lunchMinutes != null ? sh.lunchMinutes : pol.ot.lunchMinutes
   return Math.max(0, minOf(sh.end) - minOf(sh.start) - lunch)
 }
 export interface OtDay {

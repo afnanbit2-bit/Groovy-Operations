@@ -380,14 +380,14 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: Object.fromEntries(['kind', 'employee', 'employeeName', 'designation', 'joined', 'items', 'startedBy', 'startedAt', 'updatedBy', 'updatedAt', 'rev'].map((k) => [k, k])),
     staffSet: true,
   },
-  // settings/hrm_departments: the department names added by hand on Post a job, one shared list. Live rules: settings read any signed-in user, write isOwner (the same
+  // settings/hrm_departments: the department names added by hand (Post a job, the Departments page) and each department's default shift (shifts, custom), one shared document. Live rules: settings read any signed-in user, write isOwner (the same
   // people who post jobs), no shape check, so no rules change. The portal reads and writes this one document only.
   'Department List': {
     doctype: 'Department List',
     collection: 'settings',
     scope: 'all',
     own: null,
-    fields: identity(['names', 'updatedBy', 'updatedAt']),
+    fields: identity(['names', 'shifts', 'custom', 'updatedBy', 'updatedAt']),
     staffSet: true,
   },
   // ---- Phase 6: people records and money. Stored names (identity); staff screens only. Writes go through the Phase 6 stores behind their flags (config/flags.ts). ----

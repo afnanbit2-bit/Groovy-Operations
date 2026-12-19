@@ -61,7 +61,7 @@ const preview = (k: S.TemplateKey) => {
   return `Currently ${S.time12(f.start)} to ${S.time12(f.end)}. Late after ${hm((S.minOf(f.start) + (num(f.graceLate) || 0)) % 1440)}.` + (num(f.graceEarly) ? ` Early leave counts before ${hm(early)}.` : ` Leaving before ${S.time12(f.end)} counts as an early leave.`)
 }
 const deptsOf = (k: S.TemplateKey) => S.DEPARTMENTS.filter((d) => d.template === k).map((d) => d.label)
-const countOf = (k: S.TemplateKey) => att.people.filter((p) => isActiveEmployee(p) && S.matchDept(p.department)?.template === k).length
+const countOf = (k: S.TemplateKey) => att.people.filter((p) => isActiveEmployee(p) && S.matchDept(p.department, sh.policy)?.template === k).length
 const toggleDay = (k: string, d: number) => {
   const f = forms[k]
   f.days = f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d]

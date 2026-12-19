@@ -19,6 +19,7 @@ import Notifications from '@/views/Notifications.vue'
 import Attendance from '@/views/Attendance.vue'
 import Checkins from '@/views/Checkins.vue'
 import ShiftTimings from '@/views/ShiftTimings.vue'
+import Departments from '@/views/Departments.vue'
 import Reports from '@/views/Reports.vue'
 import Overtime from '@/views/Overtime.vue'
 import Holidays from '@/views/Holidays.vue'
@@ -75,6 +76,7 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
       { path: '/onboarding', name: 'onboarding', component: Onboarding, meta: { navId: 'onboarding' } },
       // Phase 6: people records and money. Owners and managers only (the worker keeps Advances: their own requests).
       { path: '/employees', name: 'employees', component: Employees, meta: { navId: 'employees' } },
+      { path: '/departments', name: 'departments', component: Departments, meta: { navId: 'departments' } },
       { path: '/exits', name: 'exits', component: Exits, meta: { navId: 'exits' } },
       { path: '/loans', name: 'loans', component: Loans, meta: { navId: 'loans' } },
       { path: '/piece-rates', name: 'piece-rates', component: PieceRates, meta: { navId: 'piece-rates' } },
