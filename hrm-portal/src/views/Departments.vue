@@ -11,18 +11,23 @@ import PageActions from '@/components/PageActions.vue'
 import WriteOff from '@/components/WriteOff.vue'
 import { useDepartmentsStore } from '@/stores/departments'
 import { useEmployeesStore } from '@/stores/employees'
+import { useShiftRequestsStore } from '@/stores/shiftRequests'
+import { useAttendanceStore } from '@/stores/attendance'
 import { useSession } from '@/auth/session'
 import { useToast } from '@/composables'
 import * as D from '@/logic/departments'
 import { TEMPLATE_ORDER } from '@/logic/shifts'
+import * as SR from '@/logic/shiftRequests'
 
 const ds = useDepartmentsStore()
 const emp = useEmployeesStore()
+const sr = useShiftRequestsStore()
+const att = useAttendanceStore()
 const session = useSession()
 const toast = useToast()
 
 onMounted(async () => {
-  await Promise.all([ds.load(true), emp.load()])
+  await Promise.all([ds.load(true), emp.load(), sr.loadApproved(), att.loadBase().catch(() => undefined)])
 })
 
 const peopleReady = computed(() => emp.status === 'ready')
@@ -31,8 +36,14 @@ const known = computed(() => rows.value.map((r) => r.name))
 const isOwner = computed(() => session.role.value === 'owner')
 const canWrite = computed(() => ds.canWrite)
 const switchOff = computed(() => isOwner.value && !canWrite.value)
+const standingOf = (name: string): string => { const x = sr.standing[name.trim().replace(/\s+/g, ' ').toLowerCase()]; return x ? SR.standingText(att.rawPolicy, x) : '' }
 const peopleText = (n: number) => `Has ${n} ${n === 1 ? 'person' : 'people'}`
 
+/** Full text of the selected shift, for the select's tooltip (the box itself truncates on narrow screens). */
+function shiftTitle(r: D.DeptRow): string {
+  if (!r.shift) return 'Pick a shift'
+  return r.shift === 'custom' && r.custom ? D.shiftText('custom', r.custom) : (SHIFT_OPTIONS.find((o) => o.value === r.shift)?.text ?? String(r.shift))
+}
 const SHIFT_OPTIONS = TEMPLATE_ORDER.map((k) => ({ value: k as D.ShiftChoice, text: D.shiftText(k, undefined) }))
 
 /** Why Rename / Remove is off for a row, or '' when it is on. */
@@ -147,13 +158,14 @@ async function confirmRemove() {
           <div class="dp-n"><b>{{ r.name }}</b></div>
           <div class="dp-s">
             <span class="dp-lbl">Default shift</span>
-            <select class="inp" aria-label="Default shift" data-shift :value="r.shift" :disabled="!canWrite" @change="pick(r, ($event.target as HTMLSelectElement).value)">
+            <select class="inp" aria-label="Default shift" :title="shiftTitle(r)" data-shift :value="r.shift" :disabled="!canWrite" @change="pick(r, ($event.target as HTMLSelectElement).value)">
               <option v-if="!r.shift" value="">Pick a shift</option>
               <option v-for="o in SHIFT_OPTIONS" :key="o.value" :value="o.value">{{ o.text }}</option>
               <option value="custom">{{ r.shift === 'custom' && r.custom ? D.shiftText('custom', r.custom) : 'Custom' }}</option>
             </select>
             <button v-if="canWrite && r.shift === 'custom'" class="btn sm out" type="button" data-edit-custom @click="openCustom(r)">Edit times</button>
             <span v-if="!r.shift" class="pill amber" data-no-shift>{{ D.NO_SHIFT }}</span>
+            <span v-if="standingOf(r.name)" class="pill violet" data-standing :title="'An approved request with no end date. It acts as an open-ended request; the default shift above is not changed.'">{{ standingOf(r.name) }}</span>
           </div>
           <div class="dp-c dp-num"><span class="dp-lbl">People</span><span data-people>{{ r.people }}</span></div>
           <div v-if="canWrite" class="dp-a">
@@ -211,7 +223,7 @@ async function confirmRemove() {
 .dp-r:last-child { border-bottom: 0; }
 .dp-num { text-align: right; }
 .dp-s { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.dp-s .inp { height: 28px; max-width: 300px; font-size: 12.5px; padding: 0 6px; }
+.dp-s .inp { height: 28px; max-width: 300px; min-width: 0; font-size: 12.5px; padding: 0 6px; text-overflow: ellipsis; }
 .dp-a { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 .dp-lbl, .dp-why { display: none; color: var(--muted); font-size: 11.5px; }
 .dp-cu { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -225,6 +237,7 @@ async function confirmRemove() {
   .dp-c { grid-area: c; }
   .dp-a { grid-area: a; justify-content: flex-start; align-items: center; }
   .dp-lbl, .dp-why { display: inline; }
+  .dp-s .inp { flex: 1 1 100%; width: 100%; max-width: none; }
   .dp-c { display: flex; gap: 6px; align-items: baseline; }
   .dp-cu { grid-template-columns: 1fr; }
 }
