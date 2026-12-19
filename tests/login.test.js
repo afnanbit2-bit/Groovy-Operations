@@ -377,10 +377,14 @@ module.exports=async function(){
   {
     const {app,run}=boot();
     s.section('the recording: closing the saved-password list was an error');
-    run(`navigator.credentials.get=async function(){return null}`);
+    // Closing the list takes a person a moment; an answer that comes back at once means the browser had nothing to show.
+    run(`navigator.credentials.get=async function(){await new Promise(r=>setTimeout(r,1000));return null}`);
     const n=app.state.toasts.length;
     await run('window.loginFillSaved()');
     s.eq('closing the list shows nothing (no red toast)',app.state.toasts.length,n);
+    run(`navigator.credentials.get=async function(){return null}`);
+    await run('window.loginFillSaved()');
+    s.eq('an answer at once (nothing saved here) says so, never a dead key',app.state.toasts.length,n+1);
   }
   {
     const {app,rec,run}=boot();
