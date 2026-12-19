@@ -11,6 +11,8 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import { makeRouter } from './router'
 import { initSession } from './auth/session'
+import { startVersionWatch } from './versionWatch'
 
 initSession()
 createApp(App).use(createPinia()).use(makeRouter()).mount('#app')
+startVersionWatch()

@@ -354,6 +354,7 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  if (url.origin === self.location.origin && url.pathname === '/version.json') return; // the deploy marker: always the network, never cached (js/shared.js, silent version swap)
   if (isHrmPortal(url)) return; // the HRM portal at /hrm/: straight to the network, never cached here
   if (isBypassed(url)) return; // never intercept Firebase/Firestore/Cloudinary
 

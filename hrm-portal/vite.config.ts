@@ -1,12 +1,24 @@
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
+import { readFileSync } from 'node:fs'
+
+// The build id written by scripts/write-version.mjs (first step of the Netlify build command) into <repo root>/version.json.
+// Embedded so the running portal knows its own build; 'dev' (no file, dev server, tests) disables the version watch.
+function appBuild(): string {
+  try {
+    return String(JSON.parse(readFileSync(fileURLToPath(new URL('../version.json', import.meta.url)), 'utf8')).build || 'dev')
+  } catch {
+    return 'dev'
+  }
+}
 
 // The portal is served at /hrm/ on the SAME origin as the main app (same origin = shared Firebase sign-in).
 // It builds into <repo root>/hrm/ (gitignored). The main app has no build step and is not touched.
 export default defineConfig({
   base: '/hrm/',
   plugins: [vue()],
+  define: { __APP_BUILD__: JSON.stringify(appBuild()) },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {
     outDir: '../hrm',

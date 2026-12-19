@@ -511,6 +511,12 @@
 - Not ported: policy "suggests X a month" hint (_pslipLegacyHint). No loan fields added.
 - Department defaults PORTED (19 Dec 2026, sw.js v469): js/hrm-shifts.js _hshiftStoredDepts/hshiftSetDeptDoc/hshiftLoadDepartments, hshiftMatchDept(text,pol), custom dept branch in hshiftResolve; js/hrm.js loadHRMData calls hshiftLoadDepartments. Fail-safe to built-in table. Parity: hrm-portal/tests/shifts.parity.test.ts 'department default shifts'. Merged origin/main (conflict in stores/shiftRequests.ts answer(): kept main's optimistic(), added our label/period text).
 
+## Silent version swap (Dec 2026, replaces the update bars)
+- Removed: shared.js _showUpdateBanner/_swWatchForUpdate (+ index.html call). No bar anywhere; portal never had one on main.
+- Added: scripts/write-version.mjs (netlify build step 1) -> /version.json {build,min}; min-version.txt; netlify.toml no-store header; sw.js bypass; shared.js `_gvUpd*` (pure `_gvUpdDecide`); portal src/versionWatch.ts + logic/versionCheck.ts + vite define __APP_BUILD__.
+- Rules: poll 30 s visible/focus/visible/page switch; inequality (rollback swaps); swap at page switch or when idle (no edited field, no dialog, no save loader); min forces, retry 5 s.
+- Tests: tests/version-swap.test.js, hrm-portal/tests/versionCheck.test.ts. Docs: docs/claude/pwa-and-vendored.md. CACHE_VERSION v470.
+- Gotcha: running build in main app = first fetch of version.json (a deploy between html load and that fetch is missed until next change).
 ## HRM portal: New Loan months snap slider (Option A, 19 Dec 2026)
 - Decision (Afnan, approved mockup tab A): replace the Months text box with a snap slider 1..12; green allowed range, hatched red blocked zones (below fewest, above grade max), live "N months, PKR X a month" from ppolLoanPlan, Use fewest, -/+, native range keys, aria-valuetext in months and rupees.
 - Months stays the stored text: '' (untouched / Use fewest) = fewest allowed, else the slid number as a string. ppolLoanPlan, eligibility/override, payroll engine unchanged. Blocked stop stays selectable (red); existing `problems` message + disabled Approve loan do the refusing (owners cannot override).

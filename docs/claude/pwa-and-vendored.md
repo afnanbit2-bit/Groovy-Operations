@@ -61,20 +61,16 @@ this on every PR: fetch, merge, bump past both, re-run, merge promptly. **Before
 before merging it, `git fetch` and compare against the CURRENT
 `origin/main`**, not the commit the branch started from.
 
-### Update banner (Sept 2026) — content updates, NOT the home-screen icon
+### Silent version swap (Dec 2026) — no bar, no banner, no button
 
-`_swWatchForUpdate(registration)` / `_showUpdateBanner()` (`js/shared.js`),
-wired from `index.html`'s registration call — `index.html` only, the main
-app; `color-backfill.html`/`pantone-importer.html` don't load `shared.js`
-and keep silent-update-on-next-visit. Since `sw.js` always calls
-`self.skipWaiting()`, a new SW takes control of every open tab on its own —
-but the HTML/JS already loaded into memory doesn't retroactively change
-until the page reloads. Without this, someone with the tab open all day
-sits on stale code with zero indication a new version even shipped.
-Detects a genuine update (not first install — checks
-`navigator.serviceWorker.controller` already exists) and shows a
-persistent bottom bar with an explicit **Refresh now** button. Never an
-automatic reload — that could wipe an in-progress form.
+Open tabs of the main app AND the HRM portal pick up a new Netlify build on their own. The old "A new version of Groovy Ops is available / Refresh now" bar (`_showUpdateBanner`) is gone, and so is any portal bar.
+
+- **Marker:** `/version.json` = `{"build":"<epoch seconds>-<short sha>","min":"<0 | epoch seconds>"}`, written at deploy time by `scripts/write-version.mjs` (first step of the `netlify.toml` build command; gitignored, never committed). `min` comes from `min-version.txt` (0 = never force). `netlify.toml` serves it `no-store`; `sw.js` passes it straight to the network; it sits outside `/hrm/`, so the edge gate does not touch it.
+- **Running build:** main app = the first `/version.json` it fetches; portal = `__APP_BUILD__`, embedded by `hrm-portal/vite.config.ts` from the same file ('dev' = watch off).
+- **Polling:** every 30 s while visible, on visible, on focus, on page switch. Offline / non-ok / non-JSON / missing = no information, never an update. Compared by INEQUALITY, so a Netlify rollback (older `version.json`) swaps too; after the swap running = served, no loop.
+- **Swap:** main app (`js/shared.js` `_gvUpd*`): `registration.update()`, wait for the new worker to be active (else the reload is answered from the old precache), then `location.reload()` at the first safe moment. Portal (`hrm-portal/src/versionWatch.ts`): prefetch `/hrm/index.html`, then reload. Safe = a page switch (`showPage` / `router.beforeEach`, the page is being left anyway), or idle: no field edited since the page loaded (capture-phase `input`/`change`), no `[role=dialog]`/modal, no save loader (`_gvBufCount`). A tab with half-typed data is never reloaded; it swaps on its next navigation. Running build below `min`: same rules, retried every 5 s.
+- **Decision logic (pure):** `_gvUpdDecide` (sliced out of `shared.js` between the `gv-upd-pure` markers) tested by `tests/version-swap.test.js`; portal twin `hrm-portal/src/logic/versionCheck.ts` tested by `tests/versionCheck.test.ts`. Keep the two in step.
+- **Not covered:** a deploy with no `version.json` (local static server) simply never swaps. Standalone tool pages (`color-backfill.html`, `pantone-importer.html`) do not load `shared.js` and still update on next visit.
 
 **This does not, and cannot, force an already-installed home-screen/
 desktop icon to refresh.** Once a PWA is installed, that icon is a
