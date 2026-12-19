@@ -325,7 +325,12 @@ describe('synthetic payroll: 500 dummy employees', () => {
     expect(moved, 'people whose attendance numbers moved because of an approved request').toBeGreaterThan(20)
     const still = specs.filter((sp) => !asked.has(sp.emp._id) && JSON.stringify(a[sp.emp._id]) !== JSON.stringify(b[sp.emp._id])).length
     expect(still, 'people with no request must not move').toBe(0)
-    const mism = [...st.att.mismatches, ...st.ot.mismatches, ...st.slip.mismatches].filter((m) => m.scenario.startsWith('S4'))
+    // The portal deliberately judges early leave and missing punch-out differently from the main app (exit rule, early-leave cap: see shifts.parity.test.ts).
+    // So those tally fields may differ, and so may the slip of a person whose tally differs; every other field, and every other person's slip, must be identical.
+    const JUDGED = /^(early|earlyExcused|earlyDed|earlyDays|missingOut|missingOutExcused|missingOutDed|missingOutDays)\b/
+    const s4 = (m: { scenario: string }) => m.scenario.startsWith('S4')
+    const judgedIds = new Set(st.att.mismatches.filter((m) => s4(m) && JUDGED.test(m.field)).map((m) => m.id))
+    const mism = [...st.att.mismatches.filter((m) => !JUDGED.test(m.field)), ...st.ot.mismatches, ...st.slip.mismatches.filter((m) => !judgedIds.has(m.id))].filter(s4)
     expect(mism.slice(0, 5)).toEqual([])
   })
   it('the comparer can see a difference (sanity: one changed leaf is reported)', () => {

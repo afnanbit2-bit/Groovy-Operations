@@ -508,3 +508,16 @@
 - Months stays the stored text: '' (untouched / Use fewest) = fewest allowed, else the slid number as a string. ppolLoanPlan, eligibility/override, payroll engine unchanged. Blocked stop stays selectable (red); existing `problems` message + disabled Approve loan do the refusing (owners cannot override).
 - Files: hrm-portal/src/components/LoanMonthsSlider.vue (new), src/logic/loanMonths.ts (new, pure zone/readout math), src/views/Loans.vue (swap input), tests/loans.monthsSlider.test.ts (new).
 - Gotcha: a grade max above 12 still ends the track at 12; Use fewest is disabled when no month count fits.
+
+# Rules compiled-size refactor (19 Dec 2026, branch denim-rules-compiled)
+## Goal
+- Console rejects firestore.rules ("unknown error"); hypothesis (unverified): compiled size. Shrink what is inherited, behaviour unchanged.
+## Decisions
+- Move service-scope helpers used by ONE top-level match (transitive) into that match; keep ones named in rules-text tests at root (110 moved, 130 stay).
+- Params shadowing a host wildcard renamed *Arg.
+## Files touched
+- firestore.rules (moves), tests/ph-mod-classic.test.js (md5 allow-list f30a3d30...), tests/rules-differential.js (new), docs/claude/rules-and-credentials.md, tests/README.md
+## Gotchas
+- Many tests slice firestore.rules by position (function..match header, function..// END marker); moving functions breaks them. Do not move functions those tests name.
+## Next
+- Owner republishes; if Console still fails, bisect in a throwaway project.

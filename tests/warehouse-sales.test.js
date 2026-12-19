@@ -548,10 +548,10 @@ module.exports=async function(){
     };
     const u=nav(UMAIR);
     s.ok('the sidebar has Accounts',/id="nav-fulfillment-accounts"/.test(u.side)&&/showFulfillTab\('accounts'\)/.test(u.side));
-    s.ok('the phone bar has the four buttons and Gate Pass',(u.mob.match(/class="mob-nav-btn"/g)||[]).length===5&&/fulfillment-accounts/.test(u.mob));
-    s.eq('in the default five-column grid',u.cls,'');
+    s.ok('the phone bar has the four buttons, Gate Pass and HRM (19 Dec 2026)',(u.mob.match(/class="mob-nav-btn"/g)||[]).length===6&&/mobnav-hrm/.test(u.mob)&&/fulfillment-accounts/.test(u.mob));
+    s.eq('six buttons: class empty, the inline grid carries the columns',u.cls,'');
     const other=nav({uid:'z',u:'zed',name:'Zed',role:'fulfillment',email:'zed@groovy.op'});
-    s.ok('a fulfilment account that is not umair keeps three buttons plus Gate Pass and no Accounts',(other.mob.match(/class="mob-nav-btn"/g)||[]).length===4&&other.cls==='cols-4'&&!/accounts/.test(other.side));
+    s.ok('a fulfilment account that is not umair keeps three buttons plus Gate Pass and no Accounts',(other.mob.match(/class="mob-nav-btn"/g)||[]).length===5&&other.cls===''&&!/accounts/.test(other.side));
     // the showPage scope is untouched: Umair still reaches one page
     const a=harness.loadApp({files:NAV,currentPage:'fulfillment',globals:{localStorage:LS}});
     a.run('session='+J(UMAIR));

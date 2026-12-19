@@ -173,6 +173,24 @@ describe('Late and early leave', () => {
     expect(r[0].lt).toBe(1)
     expect(r[0].st).toEqual({ t: 'Low', th: 'green' }) // 1 late of 3 allowed
   })
+  it('has a Missing punch-outs column between Early-leave time and Level, counts non-excused missing punch-outs, and includes people who only have those', () => {
+    const def = R.findReport('late')!
+    expect(def.cols.map((c) => c.label).slice(-3)).toEqual(['Early-leave time', 'Missing punch-outs', 'Level'])
+    const e = env()
+    const data = e.input.data as Record<string, any>
+    put(data, '2026-12-08', '1', ['09:00', 'in']) // E1: in, never out
+    put(data, '2026-12-09', '1', ['09:00', 'in'], ['11:08', 'in']) // E1: untyped, before the midpoint: also a missing punch-out
+    const r = R.rowsFor(def, e, rangeOf('this').cur, F())
+    const e1 = r.find((x) => x.id === 'E1')!
+    expect(e1.mo).toBe(2)
+    expect(e1.el).toBe(0)
+    expect(e1.lt).toBe(0)
+    expect(r.find((x) => x.id === 'E2')!.mo).toBe(0)
+    expect(R.totalOf(def.cols.find((c) => c.k === 'mo')!, r)).toBe(2)
+    expect(R.statsOf(def, r, null).find((s) => s.l === 'Missing punch-outs')!.v).toBe(2)
+    // the CSV is built from these columns, so the header carries it
+    expect(toCsv(def.cols.map((c) => c.label), [def.cols.map((c) => e1[c.k] ?? '')]).split('\r\n')[0]).toContain('Missing punch-outs')
+  })
   it('says so when templates are off (early leaves are not judged)', () => {
     const e = env()
     e.policies = { ...POL, shiftTemplatesActive: false }

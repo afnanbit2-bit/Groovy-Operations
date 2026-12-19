@@ -109,7 +109,9 @@ module.exports=async function(){
   s.section('the reference copy of the month-keyed screens');
   try{
     if(GIT){
-      const lines=GIT.split('\n');
+      // b99769d renamed the user-visible 'Groovy Operations' to 'GRVY Operations' in the fixture (so the monthly output still equals what the live
+      // code writes). The git copy predates that, so the one renamed string is normalised on the git side; any other drift still fails.
+      const lines=GIT.replace(/Groovy Operations/g,'GRVY Operations').split('\n');
       const block=(start,end)=>{const i=lines.findIndex(l=>l.startsWith(start));let j=i+1;while(j<lines.length&&lines[j]!==end)j++;return lines.slice(i,j+1).join('\n');};
       const want=[
         block('window.exportPayrollExcel=function(){','};').replace('window.exportPayrollExcel=','window.__pre_exportPayrollExcel='),

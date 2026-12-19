@@ -48,9 +48,9 @@ function deviceApi(S,name){
     query:(c,...cons)=>({path:c.path,isCol:true,wheres:(c.wheres||[]).concat(cons.filter(x=>x&&x.__w).map(x=>x.__w)),lim:(cons.find(x=>x&&x.__l!==undefined)||{}).__l||c.lim,ord:(cons.find(x=>x&&x.__o)||{}).__o}),
     getDoc:async r=>{await tick();if(!st.cacheOnly)off();count(r.path.split('/')[0],1);return snap(r.path);},
     getDocs:async q=>{await tick();if(!st.cacheOnly)off();const keys=S.query(q);count(q.path,Math.max(1,keys.length));return{docs:keys.map(snap),size:keys.length,empty:!keys.length,metadata:{fromCache:!!st.cacheOnly}};},
-    setDoc:async(r,d,o)=>{await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:o&&o.merge?'update':'set',path:r.path,data:clone(d)}]);return new Promise(()=>{});}
+    setDoc:async(r,d,o)=>{await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:o&&o.merge?'update':'set',path:r.path,data:clone(d)}]);st.parked=(st.parked||0)+1;return new Promise(()=>{});}
       S.apply({op:o&&o.merge?'update':'set',path:r.path,data:d});st.writes++;S.commits++;S.notify([r.path]);},
-    updateDoc:async(r,d)=>{await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:'update',path:r.path,data:clone(d)}]);return new Promise(()=>{});}
+    updateDoc:async(r,d)=>{await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:'update',path:r.path,data:clone(d)}]);st.parked=(st.parked||0)+1;return new Promise(()=>{});}
       if(!S.docs.has(r.path))throw new Error('No document to update: '+r.path);S.apply({op:'update',path:r.path,data:d});st.writes++;S.commits++;S.notify([r.path]);},
     deleteDoc:async r=>{await tick();refuse([r]);S.apply({op:'delete',path:r.path});S.notify([r.path]);},
     runTransaction:async(db,fn)=>{
