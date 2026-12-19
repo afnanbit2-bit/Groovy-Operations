@@ -26,7 +26,7 @@ async function read(id: string | undefined) {
     <NeedsRules v-else-if="n.status === 'denied'" title="Notifications could not be read" text="The server refused the request. Sign out and in again." />
     <div v-else-if="n.status === 'error'" class="bn red" role="alert"><span>Could not load notifications. Check your connection and try again.</span></div>
     <template v-else>
-      <div class="bn blue" role="status"><span>{{ n.unread.length }} unread. You only see notices addressed to you.</span></div>
+      <p class="muted" data-testid="unread-count" style="margin: 0 0 8px; font-size: 12.5px">{{ n.unread.length }} unread</p>
       <div class="sb-list">
         <article v-for="x in n.all" :key="x._id" class="sb-req" :data-nid="x._id" :style="isRead(x.readBy) ? 'opacity: 0.75' : ''">
           <div class="hd"><b>{{ x.title }}</b><span v-if="x.actionRequired && !isRead(x.readBy)" class="pill amber">Action needed</span><span v-if="!isRead(x.readBy)" class="pill blue" data-testid="unread">New</span><span class="muted" style="font-size: 12px; margin-left: auto">{{ timeAgo(x.createdAt) }}</span></div>

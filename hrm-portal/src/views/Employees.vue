@@ -3,11 +3,11 @@
 // "Allow fingerprint sign-in" switch (user_accounts.fingerprintAllowed, default off). Owners and managers only. SAVE runs only with VITE_EMPLOYEES_WRITE (default ON, =off turns it off).
 // Not built here, on purpose (DECISIONS.md P6-4): delete, duplicate cleanup, rebuilding the staff directory, adding an increment. Archived (inactive) people and
 // duplicate usernames are SHOWN, never changed.
-import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PageActions from '@/components/PageActions.vue'
+import { whyOff } from '@/data/offReasons'
 import PAvatar from '@/components/PAvatar.vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import { useEmployeesStore, PAY_CYCLES, type Emp, type FormInput } from '@/stores/employees'
@@ -113,14 +113,12 @@ async function toggleFp(ev: Event) {
 <template>
   <div v-if="!es.canEdit" class="pgw" data-testid="emp-denied"><NeedsRules title="Owners and managers only." text="This screen is for owners and managers. Ask one of them if you need something changed on your record." /></div>
   <div v-else class="pgw" data-testid="employees">
-    <PageActions><button v-if="es.status === 'ready' && !session.isQa.value" class="btn pri" type="button" data-testid="add-employee" @click="openForm()">Add Employee</button></PageActions>
+    <PageActions><button v-if="es.status === 'ready' && !session.isQa.value" class="btn pri" type="button" data-testid="add-employee" :title="whyOff({ off: !es.writeOn })" @click="openForm()">Add Employee</button></PageActions>
     <div v-if="es.status === 'idle' || es.status === 'loading'" class="muted">Loading employees.</div>
     <NeedsRules v-else-if="es.status === 'denied'" title="This login cannot read the employee list" text="The rules let owners and managers read employee records. Ask an owner to check your access." />
     <div v-else-if="es.status === 'error'" class="bn red" role="alert"><span>Could not load the employees. Check your connection and try again.</span></div>
     <template v-else>
-      <WriteOff v-if="!es.writeOn" text="Saving from here is switched off until the switch is turned on (VITE_EMPLOYEES_WRITE). You can read everything. Change records in GRVY Ops for now." />
       <div v-if="es.duplicates.length" class="bn amber" role="status" data-testid="dup-banner"><span>{{ es.duplicates.length }} username{{ es.duplicates.length === 1 ? ' is' : 's are' }} on more than one active record: {{ dupText }}. Shown here only. Cleaning them up stays in GRVY Ops, Employees.</span></div>
-      <div v-if="es.canSeeLogin && es.accountsState !== 'ready'" class="bn gray" role="status" data-testid="login-unknown"><span>The Login column cannot be read yet: the sign-in accounts collection has no rules on the server. It shows "Not known" until they are published.</span></div>
       <div class="sb-top" style="flex-wrap: wrap; gap: 8px">
         <input v-model="q" class="inp" type="search" placeholder="Search name, username, K40 ID" aria-label="Search employees" style="max-width: 260px" data-testid="emp-q" />
         <select v-model="dept" class="inp" aria-label="Department" style="max-width: 180px"><option value="">All departments</option><option v-for="d in depts" :key="d" :value="d">{{ d }}</option></select>
@@ -153,7 +151,7 @@ async function toggleFp(ev: Event) {
       <div class="rc-dh" data-testid="emp-drawer">
         <PAvatar :name="sel.name || '?'" :size="48" />
         <div class="n"><div class="nl"><b>{{ sel.name }}</b><GradeBadge :grade="sel.paygrade" :size="26" /><span class="pill" :class="!isActiveEmployee(sel) ? 'gray' : 'green'">{{ !isActiveEmployee(sel) ? 'Archived' : 'Active' }}</span></div><span class="muted">{{ sel.designation }}, {{ sel.department }}</span></div>
-        <button class="btn out sm" type="button" data-testid="edit-employee" @click="openForm(sel)">Edit</button>
+        <button class="btn out sm" type="button" data-testid="edit-employee" :title="whyOff({ off: !es.writeOn })" @click="openForm(sel)">Edit</button>
       </div>
       <div class="tabs" role="tablist">
         <button v-for="t in [['overview', 'Overview'], ['pay', 'Pay'], ['inc', 'Increments'], ['notes', 'Notes']] as const" :key="t[0]" class="tab" :class="{ on: tab === t[0] }" role="tab" type="button" :data-tab="t[0]" :aria-selected="tab === t[0]" @click="setTab(t[0])">{{ t[1] }}<span v-if="t[0] === 'inc' && es.increments[sel._id]" class="tc">{{ es.increments[sel._id].length }}</span></button>
@@ -226,7 +224,7 @@ async function toggleFp(ev: Event) {
         <div v-if="es.isOwner" class="kf"><label for="ef-cm">Cutting master name</label><input id="ef-cm" v-model="form.f.cutMasterAlias" class="inp" /><span class="hnt">Piece workers only. Owners only.</span></div>
         <div v-if="es.isOwner" class="rc-fsec">Sign-in</div>
         <div v-if="es.isOwner" class="rc-full" data-testid="fp-box">
-          <label class="chk"><input id="ef-fp" type="checkbox" :checked="fpNow" :disabled="!form.id || !es.isOwner || !es.writeOn || !fe || !es.accountOf(fe)" data-testid="fp-toggle" @change="toggleFp" /> Allow fingerprint sign-in</label>
+          <label class="chk"><input id="ef-fp" type="checkbox" :checked="fpNow" :disabled="!form.id || !es.isOwner || !es.writeOn || !fe || !es.accountOf(fe)" data-testid="fp-toggle" :title="whyOff({ ownerOnly: !es.isOwner, off: !es.writeOn })" @change="toggleFp" /> Allow fingerprint sign-in</label>
           <div class="muted" style="font-size: 12.5px; margin-top: 4px">Only on this person's own phone or laptop. Not on shared PCs.</div>
           <div v-if="!form.id" class="muted" style="font-size: 12.5px; margin-top: 4px">Off for a new employee. It can be switched on after the record is saved and the person has a login.</div>
           <div v-else-if="fe && es.accountsState === 'ready' && !es.accountOf(fe)" class="muted" style="font-size: 12.5px; margin-top: 4px">This person has no login yet, so there is nothing to switch.</div>
@@ -236,7 +234,7 @@ async function toggleFp(ev: Event) {
       </div>
       <template #footer>
         <button class="btn out" type="button" data-close @click="form = null">Cancel</button>
-        <button class="btn pri" type="button" :disabled="busy" data-testid="emp-save" @click="save">{{ confirmGrade ? 'Confirm and save' : form.id ? 'Save changes' : 'Save employee' }}</button>
+        <button class="btn pri" type="button" :disabled="busy" data-testid="emp-save" :title="whyOff({ off: !es.writeOn })" @click="save">{{ confirmGrade ? 'Confirm and save' : form.id ? 'Save changes' : 'Save employee' }}</button>
       </template>
     </Dialog>
   </div>

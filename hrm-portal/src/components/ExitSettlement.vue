@@ -11,7 +11,7 @@ import { pkr } from '@/logic/payslip'
 import { fmtDate } from '@/logic/format'
 import { buildExitStatementHtml } from '@/logic/exitStatementHtml'
 import { printHtmlInFrame } from '@/components/printPayslip'
-import WriteOff from '@/components/WriteOff.vue'
+import { whyOff } from '@/data/offReasons'
 
 const props = defineProps<{ row: ExitRow }>()
 const xs = useExitsStore()
@@ -24,6 +24,8 @@ const saved = computed(() => (st.value && st.value.figures && typeof st.value.fi
 const approved = computed(() => saved.value?.state === 'approved')
 const editable = computed(() => props.row.status === 'clearance' && !approved.value && xs.pol.active)
 const can = computed(() => editable.value && xs.writeOn && !who.readOnly.value && xs.canManage)
+/** why Save and Approve cannot act on an open settlement: the role first, then the switch (a locked settlement needs no reason) */
+const offTip = computed(() => (editable.value ? whyOff({ role: !xs.canManage || who.readOnly.value, off: !xs.writeOn }) : undefined))
 
 const payFrom = ref('')
 const other = ref('')
@@ -119,7 +121,6 @@ const d = (v?: string) => (v ? fmtDate(v) : '-')
 <template>
   <section class="sc-panel" data-testid="settle-panel">
     <div class="r"><b>Settlement</b><span class="pill amber" data-testid="settle-state">Settlement {{ label }}</span></div>
-    <WriteOff v-if="!xs.writeOn" text="Saving and approving a settlement is switched off until the switch is turned on (VITE_EXITS_WRITE). The figures below are a preview." />
     <div v-if="conflicts.length" class="bn red" role="alert" data-testid="settle-conflict"><span><b>A payslip overlaps the last pay period.</b> The {{ conflicts[0].status }} payslip covers {{ d(conflicts[0].start) }} to {{ d(conflicts[0].end) }}, and this settlement pays from {{ d(payFrom) }} to {{ d(row.lastWorkingDay) }}. Those days would be paid twice. Start the settlement the day after the payslip, or deal with the payslip first.</span></div>
     <div class="kform" style="grid-template-columns: 1fr 1fr">
       <div class="kf"><label :for="'sp-' + row._id">First day not yet paid</label><input :id="'sp-' + row._id" v-model="payFrom" class="inp" type="date" :disabled="!editable" data-testid="settle-payfrom" /></div>
@@ -147,8 +148,8 @@ const d = (v?: string) => (v ? fmtDate(v) : '-')
     <div v-if="err" class="se-err" role="alert" data-testid="settle-err">{{ err }}</div>
     <p v-if="hint" class="muted" style="font-size: 12.5px; margin: 8px 0 0" data-testid="settle-msg">{{ hint }}</p>
     <div class="f">
-      <button class="btn out sm" type="button" data-testid="settle-save" :disabled="xs.busy || !can || !valid" @click="save">Save draft</button>
-      <button class="btn pri sm" type="button" data-testid="settle-approve" :disabled="xs.busy || !canApprove" @click="approve">Approve</button>
+      <button class="btn out sm" type="button" data-testid="settle-save" :disabled="xs.busy || !can || !valid" :title="offTip" @click="save">Save draft</button>
+      <button class="btn pri sm" type="button" data-testid="settle-approve" :disabled="xs.busy || !canApprove" :title="offTip" @click="approve">Approve</button>
       <button class="btn out sm" type="button" data-testid="settle-print" :disabled="!f" @click="print">Print statement</button>
     </div>
   </section>

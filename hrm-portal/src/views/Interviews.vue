@@ -1,14 +1,13 @@
 <script setup lang="ts">
 // Interviews (mock screens-a: INTERVIEWS): Upcoming, Week calendar and Done tabs, "Schedule interview", and a feedback dialog (rating 1 to 5, hire or no hire, a few words).
 // Times are shown in plain 12-hour words ("3:00 pm"). Owners and managers only.
-import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import PageActions from '@/components/PageActions.vue'
 import ScheduleDialog from '@/components/ScheduleDialog.vue'
-import { useRecruitmentStore, WRITE_OFF } from '@/stores/recruitment'
+import { useRecruitmentStore } from '@/stores/recruitment'
 import { useToast } from '@/composables'
 import * as R from '@/logic/recruitment'
 import { fmtDate, fmtTime12 } from '@/logic/format'
@@ -72,7 +71,6 @@ async function submit() {
     <NeedsRules v-else-if="rs.status === 'denied'" title="Recruitment is not switched on on the server yet" text="The server refused the read: the recruitment collections have no published rules yet, or this login is not allowed. Nothing was loaded or saved." flag="VITE_RECRUITMENT_WRITE" />
     <div v-else-if="rs.status === 'error'" class="bn red" role="alert"><span>Could not load the interviews. Check your connection and try again.</span></div>
     <template v-else>
-      <WriteOff v-if="!rs.writeOn" :text="WRITE_OFF" />
       <div class="tabs" role="tablist">
         <button class="tab" :class="{ on: tab === 'upcoming' }" role="tab" :aria-selected="tab === 'upcoming'" type="button" data-tab="upcoming" @click="tab = 'upcoming'">Upcoming<span class="tc">{{ upcoming.length }}</span></button>
         <button class="tab" :class="{ on: tab === 'week' }" role="tab" :aria-selected="tab === 'week'" type="button" data-tab="week" @click="tab = 'week'">Week calendar</button>

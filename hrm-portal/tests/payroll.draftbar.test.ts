@@ -253,7 +253,6 @@ describe('draft bar: write switch off', () => {
     const spy = vi.spyOn(flags, 'featureOn').mockImplementation((k) => k !== 'payrollWrite')
     await openDan('owner', f)
     for (const a of ['d-save', 'd-recalc', 'approve']) expect(btn(`[data-act=${a}]`).disabled).toBe(true)
-    expect(txt('[data-testid=switch-off]')).toMatch(/VITE_PAYROLL_WRITE/)
     expect(W(f)).toEqual([])
     spy.mockRestore()
   })

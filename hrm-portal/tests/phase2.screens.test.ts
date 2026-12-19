@@ -98,7 +98,6 @@ describe('Leave (worker)', () => {
     stubSwitchesOff() // every switch is ON by default; this test simulates a build with them set to off
     const f = devFixtureAdapter()
     await bootReal('worker', '/leave-self', f)
-    expect(q('[data-testid=self-off]')).toBeTruthy()
     await click('[data-type=casual]')
     await setv('#lf-from', day(12))
     await setv('#lf-reason', 'Cousin wedding out of town')
@@ -322,6 +321,5 @@ describe('Notifications and Home', () => {
     expect(router.currentRoute.value.path).toBe('/home')
     await boot({ role: 'owner', path: '/shift-requests' })
     expect(q('[data-testid=shift-requests]')).toBeTruthy()
-    expect(q('[data-testid=sr-banner]')!.textContent).toContain('changes this person')
   })
 })

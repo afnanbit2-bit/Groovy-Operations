@@ -86,9 +86,7 @@ async function create() {
     <NeedsRules v-else-if="st.status === 'denied'" title="Shift requests are not switched on on the server yet" text="The server refused the read: the shift_requests rules are not published (or this login is not allowed). Nothing was loaded or saved." flag="VITE_SHIFT_REQUESTS_WRITE" />
     <div v-else-if="st.status === 'error'" class="bn red" role="alert"><span>Could not load shift requests. Check your connection and try again.</span></div>
     <template v-else>
-      <div class="bn blue" role="status" data-testid="sr-banner"><span>{{ R.BANNER }}</span></div>
-      <div v-if="!st.canAnswer" class="bn blue" role="status" data-testid="sr-viewonly"><span>{{ R.VIEW_ONLY_TEXT }}</span></div>
-      <div v-else-if="!st.writeOn" class="bn amber" role="status" data-testid="sr-off"><span>Answering and adding shift requests is switched off in this build. You can look at them here.</span></div>
+      <div v-if="st.canAnswer && !st.writeOn" class="bn amber" role="status" data-testid="sr-off"><span>Answering and adding shift requests is switched off in this build. You can look at them here.</span></div>
       <div v-if="unusable.length" class="bn amber" role="alert" data-testid="sr-unusable"><span>{{ unusable.length }} approved request{{ unusable.length === 1 ? '' : 's' }} cannot be used because the shift or the days are not valid ({{ [...new Set(unusable.map((i) => nameOf(i.id)))].join(', ') }}). The usual shift applies for those days.</span></div>
       <div v-if="overlaps.length" class="bn amber" role="status" data-testid="sr-overlap"><span>{{ overlaps.length }} approved request{{ overlaps.length === 1 ? '' : 's' }} cover{{ overlaps.length === 1 ? 's' : '' }} the same days as a later one. For those days the request answered last is used.</span></div>
       <div class="tabs" role="tablist">

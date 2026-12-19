@@ -2,15 +2,15 @@
 // Onboarding checklists (mock screens-a: ONBOARDING): progress by person with a tickable joining checklist, and the joining checklist template (owners edit it).
 // The last five steps are the sign-up onboarding tasks: sign-up approved, activation code handed over, account activated, profile photo added, policies read. Each step names who
 // ticks it off; owners and managers can tick any step. The "Exit clearance" tab (Phase 6) is the mock's: the six clearance items and who checks each, plus a local example leaver. The real exit checklists are on the Exits screen.
-import WriteOff from '@/components/WriteOff.vue'
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import PageActions from '@/components/PageActions.vue'
-import { useRecruitmentStore, WRITE_OFF } from '@/stores/recruitment'
+import { useRecruitmentStore } from '@/stores/recruitment'
 import { useToast } from '@/composables'
 import * as R from '@/logic/recruitment'
+import { whyOff } from '@/data/offReasons'
 
 const rs = useRecruitmentStore()
 const toast = useToast()
@@ -72,7 +72,6 @@ async function removeStep(i: number) {
     <NeedsRules v-else-if="rs.status === 'denied'" title="Recruitment is not switched on on the server yet" text="The server refused the read: the recruitment collections have no published rules yet, or this login is not allowed. Nothing was loaded or saved." flag="VITE_RECRUITMENT_WRITE" />
     <div v-else-if="rs.status === 'error'" class="bn red" role="alert"><span>Could not load the checklists. Check your connection and try again.</span></div>
     <template v-else>
-      <WriteOff v-if="!rs.writeOn" :text="WRITE_OFF" />
       <div class="tabs" role="tablist">
         <button class="tab" :class="{ on: tab === 'people' }" role="tab" :aria-selected="tab === 'people'" type="button" data-tab="people" @click="tab = 'people'">Progress by person<span class="tc">{{ lists.length }}</span></button>
         <button class="tab" :class="{ on: tab === 'join' }" role="tab" :aria-selected="tab === 'join'" type="button" data-tab="join" @click="tab = 'join'">Joining checklist</button>
@@ -87,7 +86,7 @@ async function removeStep(i: number) {
                 <span v-if="prog(c).done === prog(c).total" class="pill green" data-pct>Complete</span><span v-else class="pill" :class="prog(c).done ? 'blue' : 'gray'" data-pct>{{ prog(c).pct }}%</span></div>
               <div class="prog" role="progressbar" :aria-valuenow="prog(c).pct" aria-valuemin="0" aria-valuemax="100"><i :style="{ width: prog(c).pct + '%' }" /></div>
               <div class="rc-bd" style="margin: 6px 0 8px" data-count>{{ prog(c).done }} of {{ prog(c).total }} done</div>
-              <div v-for="(it, i) in c.items" :key="i" class="rc-ck" :class="{ done: it.done }"><label class="chk"><input type="checkbox" :checked="it.done" :disabled="!canWrite" :data-task="i" :aria-label="it.label" @change="tick(c, i, $event)" /> {{ it.label }}</label><span class="own">{{ it.owner }}</span></div>
+              <div v-for="(it, i) in c.items" :key="i" class="rc-ck" :class="{ done: it.done }"><label class="chk"><input type="checkbox" :checked="it.done" :disabled="!canWrite" :title="whyOff({ role: !rs.isStaff, off: !rs.writeOn })" :data-task="i" :aria-label="it.label" @change="tick(c, i, $event)" /> {{ it.label }}</label><span class="own">{{ it.owner }}</span></div>
             </div>
           </section>
         </div>

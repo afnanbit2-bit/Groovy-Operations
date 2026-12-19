@@ -2,6 +2,7 @@
 // Grade bands editor (payroll extras, screen 4). P1 to P5 from basic salary: "up to" for P1 to P4 (each next "from" is that plus 1), annual increment percent and Active.
 // Preview first (who would change grade), then Apply with a reason. A preview that no longer matches the bands is refused. Owner only, and only with the switches on.
 import { computed, ref, watch } from 'vue'
+import { whyOff } from '@/data/offReasons'
 import { useDefsStore } from '@/stores/policy'
 import { useEmployeesStore } from '@/stores/employees'
 import { useToast } from '@/composables'
@@ -131,7 +132,6 @@ const rows = computed(() => preview.value?.plan.rows ?? [])
 const total = computed(() => rows.value.length + (preview.value?.plan.unchanged ?? 0))
 const deptOf = (id: string) => String(emps.rows.find((e) => e && e._id === id)?.department ?? '')
 const hist = computed(() => ps.log.filter((l) => (BAND_KEYS as readonly string[]).includes(l.policyKey)).slice(0, 8))
-const needsEmp = computed(() => ps.isOwner && ps.writeOn && !ps.regradeOn)
 </script>
 
 <template>
@@ -139,9 +139,6 @@ const needsEmp = computed(() => ps.isOwner && ps.writeOn && !ps.regradeOn)
     <div class="kch"><b>Grade bands</b></div>
     <div class="kcb">
       <p class="muted" style="margin: 0 0 8px; font-size: 12.5px">Grade P1 to P5 comes from basic salary. Preview first, then apply.</p>
-      <div v-if="!ps.isOwner" class="bn blue" role="status" data-testid="bands-ro"><span>Read only. Only an owner can change grade bands.</span></div>
-      <div v-else-if="!ps.writeOn" class="bn blue" role="status" data-testid="bands-off"><span>Changing grade bands is switched off until the switch is turned on (VITE_POLICY_WRITE). You can read everything. Use GRVY Ops, Policy Engine, for now.</span></div>
-      <div v-else-if="needsEmp" class="bn blue" role="status" data-testid="bands-emp-off"><span>You can preview. Applying moves people, so it also needs the employees switch turned on (VITE_EMPLOYEES_WRITE).</span></div>
       <div class="tw"><table class="kt" style="min-width: 520px">
         <thead><tr><th scope="col">Grade</th><th scope="col" style="text-align: right">Salary min</th><th scope="col" style="text-align: right">Salary max</th><th scope="col" style="text-align: right">Increment %</th><th scope="col">Active</th></tr></thead>
         <tbody>
@@ -181,7 +178,7 @@ const needsEmp = computed(() => ps.isOwner && ps.writeOn && !ps.regradeOn)
         </div>
 
         <div class="kform" style="grid-template-columns: 1fr; margin-top: 12px"><div class="kf"><label for="gb-reason">Reason (required, saved in the change history)*</label><textarea id="gb-reason" v-model="reason" class="inp" rows="2" maxlength="300" placeholder="Why are the bands changing?" data-testid="bands-reason" /></div></div>
-        <div style="display: flex; gap: 10px; align-items: center; margin-top: 8px"><button class="btn pri" type="button" data-testid="bands-apply" :disabled="busy || !ps.regradeOn" @click="apply">Apply</button><span v-if="msg" :class="msgKind === 'err' ? 'se-err' : 'muted'" :role="msgKind === 'err' ? 'alert' : 'status'" data-testid="bands-msg">{{ msg }}</span></div>
+        <div style="display: flex; gap: 10px; align-items: center; margin-top: 8px"><button class="btn pri" type="button" data-testid="bands-apply" :disabled="busy || !ps.regradeOn" :title="whyOff({ off: !ps.regradeOn })" @click="apply">Apply</button><span v-if="msg" :class="msgKind === 'err' ? 'se-err' : 'muted'" :role="msgKind === 'err' ? 'alert' : 'status'" data-testid="bands-msg">{{ msg }}</span></div>
       </template>
 
       <h4 style="margin: 16px 0 6px">Change history</h4>

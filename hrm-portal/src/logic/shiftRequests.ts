@@ -15,7 +15,6 @@ export const REQUEST_SHIFTS: readonly S.TemplateKey[] = S.TEMPLATE_ORDER.filter(
 export const WHY_MIN = 5
 export const WHY_MAX = 300
 export const NOTE_MAX = 200
-export const BANNER = 'Approving a request changes this person\u2019s shift for those dates only. Late, early leave and overtime then use the new shift.'
 export const VIEW_ONLY_TEXT = 'Only Afnan, Ammar and Mustafa answer shift requests. You can look at them here.'
 
 export const CUSTOM = 'custom'
