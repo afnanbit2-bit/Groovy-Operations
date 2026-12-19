@@ -535,3 +535,28 @@
 - hrm_policies update rule is `isOwner()` with no key allow-list: no rules change needed. Worker cannot read hrm_policies (isOM), so My leave shows used/pending only for workers (no "left").
 - No adjustment record/rules exist: "Adjust balance" is a disabled button ("Needs a rules change").
 - halfDayCountsAs removed (js/hrm.js, policy.ts, payPeriods.ts, Policy.vue). Stored data untouched.
+---
+# Overtime manager redesign (19 Dec 2026, branch claude/project-thread-zzaktv)
+
+## Goal
+- Rebuild hrm-portal Overtime screen per approved mock (/mnt/project-files/hrm/ot-manager-mock); P4 OT cutoff default.
+
+## Decisions
+- Rupees via S.otDayRate (same fn otSummary uses). Policy working days.
+- Lock = paid payslip period for that person; decide() re-reads payslips fresh and fails closed. Rules untouched.
+- Undo = restore previous decision from edits[]; no "back to waiting" (rules/delete).
+- Orange only for waiting; --otm-ort darker orange for light-theme text (4.5:1).
+
+## Files touched
+- hrm-portal: views/Overtime.vue, components/OtDayRow.vue, OtRuler.vue, stores/overtime.ts, logic/overtime.ts, logic/shifts.ts (otDayRate, otMinutesPay), styles/portal.css (otm-), data/devFixtures.ts (paid slip + 3 Dec decisions), tests/overtime.manager.test.ts (+ phase3.screens, ammar18dec edits).
+- P4 default: logic/shifts.ts, logic/policy.ts, js/hrm-shifts.js, js/hrm.js (POLICY_DEFS), tests, DECISIONS.md, sw.js v473.
+
+## Gotchas
+- otMinGrade also drives managerialExemptFromDeductions.
+- Dev fixtures: Dec 2026 approvals use absolute dates (dev feed is seeded by date+person).
+
+## Done
+- Build, vitest, screenshots, flow test: /mnt/project-files/hrm/ot-manager-build/TEST-REPORT.md
+
+## Next
+- Owner review; PR by main session; re-fetch origin/main (other thread edits shifts.ts ~311).

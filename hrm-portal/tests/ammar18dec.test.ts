@@ -144,16 +144,17 @@ describe('Overtime: count from minute 31 is the decided rule, the engine default
     expect(ok.matches).toBe(true)
     expect(ok.text).toContain('first 30 minutes are not paid')
   })
-  it('Overtime and Shift Timings screens show the note (amber while the stored value differs)', async () => {
+  it('Shift Timings shows the count-from note (amber while the stored value differs); the Overtime screen carries no banner', async () => {
     const f = devFixtureAdapter()
-    for (const path of ['/overtime', '/shift-timings']) {
-      await boot({ role: 'owner', path, adapter: f })
-      await settle()
-      const n = q('[data-testid=ot-countfrom]')
-      expect(n, path).toBeTruthy()
-      expect(n!.textContent).toContain('minute 31')
-      expect(n!.className).toContain('amber')
-    }
+    await boot({ role: 'owner', path: '/shift-timings', adapter: f })
+    await settle()
+    const n = q('[data-testid=ot-countfrom]')
+    expect(n).toBeTruthy()
+    expect(n!.textContent).toContain('minute 31')
+    expect(n!.className).toContain('amber')
+    await boot({ role: 'owner', path: '/overtime', adapter: f })
+    await settle()
+    expect(q('[data-testid=ot-countfrom]')).toBeFalsy()
     expect(errors).toEqual([])
   })
 })
