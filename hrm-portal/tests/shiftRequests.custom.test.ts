@@ -89,7 +89,7 @@ describe('previewLine: the numbers come from the policy, not from the screen', (
   })
 })
 
-const POL = { shiftTemplatesActive: true, overtimeActive: true, overtimeFrom: '2026-12-01' }
+const POL = { shiftTemplatesActive: true, overtimeActive: true, overtimeFrom: '2026-12-01', otCountFrom: 'shiftEnd' }
 const apr = (id: string, extra: Record<string, unknown>) => ({ _id: id, status: 'approved', createdAt: 10, decidedAt: 20, reason: 'x', ...extra })
 const cust8 = { shift: 'custom', customStart: '08:00', customEnd: '16:00', customLunch: 45 }
 const person = (id: string, empId: string, from: string, to: string, extra: Record<string, unknown> = {}) => apr(id, { scope: 'person', employeeId: empId, fromDate: from, toDate: to, ...cust8, ...extra })

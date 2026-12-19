@@ -39,10 +39,10 @@ describe('18 Dec 2026: daily overtime cap enforced (port = original)', () => {
   it('values: 300 -> 180, 165 stays, a Sunday of 4 h -> 180, cap 0 -> nothing, cap 720 keeps it', () => {
     const m = (day: string, out: string, extra = {}) => S.computeOt(EMP, day, IO('09:00', out), { ...BASE, ...extra }, true).minutes
     expect(m(MON, '23:59')).toBe(180)
-    expect(m(MON, '21:45')).toBe(165)
+    expect(m(MON, '22:15')).toBe(165)
     expect(m(SUN, '13:00')).toBe(180)
     expect(m(MON, '23:00', { otDailyCapMinutes: 0 })).toBe(0)
-    expect(m(MON, '23:00', { otDailyCapMinutes: 720 })).toBe(240)
+    expect(m(MON, '23:00', { otDailyCapMinutes: 720 })).toBe(210)
   })
   it('summary: a stored 300-minute day approved for 300 pays 180 minutes; approval 240 pays 180; pending shows 180', () => {
     const days = [{ d: '2026-12-02', m: 300, a: 0, k: 'weekday', p: 540, first: '09:00', last: '23:59', end: '19:00' }]

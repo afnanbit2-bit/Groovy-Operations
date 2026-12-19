@@ -154,5 +154,10 @@ export const ICONS: Record<string, string> = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  minus: '<path d="M5 12h14"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  alert: '<path d="M12 3 2 20h20z"/><path d="M12 10v5M12 18h.01"/>',
+  half: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
+  dl: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   dot: '<circle cx="12" cy="12" r="2"/>',
 }

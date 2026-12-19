@@ -45,7 +45,7 @@ module.exports=async function(){
   // ═════════════════════════ 1. POLICY ═════════════════════════
   s.section('pcorePolicy: the shipped defaults, valid values kept, out-of-range -> default');
   try{
-    const D='{"payrollStartDate":"2026-11-01","attendanceCountsFrom":"","payDayMonthly":5,"payDayFortnightlyFirst":15,"payDayFortnightlySecond":5,"payDayWeeklyWeekday":2,"workingDaysPerMonth":30}';
+    const D='{"payrollStartDate":"2026-11-01","attendanceCountsFrom":"","payDayMonthly":5,"payDayFortnightlyFirst":15,"payDayFortnightlySecond":5,"payDayWeeklyWeekday":2,"workingDaysPerMonth":26}';
     s.eq('null -> the defaults (start 2026-11-01, counts-from blank, pay days 5/15/5/Tue, 30 working days)',J(F.pcorePolicy(null)),D);
     s.eq('undefined -> the defaults',J(F.pcorePolicy(undefined)),D);
     s.eq('{} -> the defaults',J(F.pcorePolicy({})),D);
@@ -68,7 +68,7 @@ module.exports=async function(){
     s.eq('weekday 0 (Sunday) is valid',F.pcorePolicy({payDayWeeklyWeekday:0}).payDayWeeklyWeekday,0);
     s.eq('payrollStartDate: a non-day -> the default',[F.pcorePolicy({payrollStartDate:'2026-02-30'}).payrollStartDate,F.pcorePolicy({payrollStartDate:'soon'}).payrollStartDate,F.pcorePolicy({payrollStartDate:''}).payrollStartDate,F.pcorePolicy({payrollStartDate:20261101}).payrollStartDate].join(),'2026-11-01,2026-11-01,2026-11-01,2026-11-01');
     s.eq('attendanceCountsFrom: a non-day -> blank (never)',[F.pcorePolicy({attendanceCountsFrom:'2026-13-01'}).attendanceCountsFrom,F.pcorePolicy({attendanceCountsFrom:null}).attendanceCountsFrom,F.pcorePolicy({attendanceCountsFrom:5}).attendanceCountsFrom].join('|'),'||');
-    s.eq('workingDaysPerMonth: 0, negative, text -> 30',[F.pcorePolicy({workingDaysPerMonth:0}).workingDaysPerMonth,F.pcorePolicy({workingDaysPerMonth:-4}).workingDaysPerMonth,F.pcorePolicy({workingDaysPerMonth:'26'}).workingDaysPerMonth].join(),'30,30,30');
+    s.eq('workingDaysPerMonth: 0, negative, text -> 26',[F.pcorePolicy({workingDaysPerMonth:0}).workingDaysPerMonth,F.pcorePolicy({workingDaysPerMonth:-4}).workingDaysPerMonth,F.pcorePolicy({workingDaysPerMonth:'26'}).workingDaysPerMonth].join(),'26,26,26');
     s.eq('idempotent: normalising twice changes nothing',J(F.pcorePolicy(F.pcorePolicy(v))),J(v));
     s.eq('the defaults are idempotent too',J(F.pcorePolicy(F.pcorePolicy(null))),D);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
@@ -393,8 +393,8 @@ module.exports=async function(){
     const e2=EMP({payCycle:'fortnightly',basicSalary:25001,advanceBalance:700,loanBalance:3000,loanMonthlyDeduction:1001,purchasingDeduction:999});
     const a=F.pcoreComputeSlip(e2,{present:9,late:7,absent:2},{attendanceCountsFrom:'2026-01-01'},periods.fortnightly,{},{today:'2027-01-20'});
     const b=F._computeOneRow(e2,{present:9,late:7,absent:2},{},periods.fortnightly);
-    s.ok('the shipped working days (30) match too, including a late->absent conversion and half rupees',MONEY.every(k=>a[k]===b[k]),MONEY.filter(k=>a[k]!==b[k]).join());
-    s.eq('...absent = 2 + floor(7/3)=2 -> 4 days x (25001/30) = 3333',a.absentDeduction,3333);
+    s.ok('the shipped working days (26) match too, including a late->absent conversion and half rupees',MONEY.every(k=>a[k]===b[k]),MONEY.filter(k=>a[k]!==b[k]).join());
+    s.eq('...absent = 2 + floor(7/3)=2 -> 4 days x (25001/26) = 3846',a.absentDeduction,3846);
     // ignored attendance: the same slip, but attendance not counted -> no absences deducted even when att is handed over
     const ig=F.pcoreComputeSlip(EMP({payCycle:'monthly'}),{present:3,late:0,absent:9},POL,periods.monthly,{},{today:'2027-01-20'});
     s.eq('attendance NOT counted (blank countsFrom): the device absences are ignored even if handed over',[ig.absentDeduction,ig.presentDays,ig.actualAbsentDays,ig.grossSalary].join(),'0,0,0,26000');

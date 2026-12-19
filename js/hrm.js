@@ -5,12 +5,11 @@
    Code is byte-identical to the original single-file index.html. */
 
 const HRM_DEFAULT_POLICIES={
-  workingDaysPerMonth:30,
+  workingDaysPerMonth:26,
   defaultShiftStart:"09:00",
   defaultShiftEnd:"17:00",
   lateGraceMinutes:30,
   lateCountBeforeAbsent:3,
-  halfDayCountsAs:"full",
   absentDeductionFormula:"salary_div_workingdays",
   paygrades:{
     P1:{label:"P1",salaryMin:0,     salaryMax:35000,  incrementPercent:8, active:false},
@@ -218,7 +217,7 @@ function _hrmFlatPurchasingRetired(){
 function _hrmEstSalary(emp,monthSummary){
   if(!emp||!emp.basicSalary)return 0;
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
-  const wd=policies.workingDaysPerMonth||30;
+  const wd=policies.workingDaysPerMonth||26;
   const dailyRate=emp.basicSalary/wd;
   const absent=monthSummary?monthSummary.absent:0;
   const advance=emp.advanceBalance||0;
@@ -1791,7 +1790,7 @@ async function _renderAttendanceMonthly(){
   const summary=await _computeMonthlyAttendance(attendanceMonth);
   _attMonthSummary=summary;
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
-  const wd=policies.workingDaysPerMonth||30;
+  const wd=policies.workingDaysPerMonth||26;
   const latesPerDay=_attLatesPerDay(policies,_attMonthEndDay(attendanceMonth));
   const rows=allEmployees.slice().filter(e=>e.status!=='inactive'&&String(e.k40UserId||'').trim()).map(e=>{
     const s=summary.byEmp[e._id]||{present:0,late:0,absent:0};
@@ -2329,7 +2328,7 @@ function _payPaidOverlaps(employeeId,period,slips){
 // `period` is optional: without one the row is a full MONTH, as before.
 function _computeOneRow(emp,att,policies,period){
   const cycle=period?_payCycleOf(period.cycle):'monthly';
-  const wd=(policies&&policies.workingDaysPerMonth)||30;
+  const wd=(policies&&policies.workingDaysPerMonth)||26;
   const present=att?(att.present||0):0;
   const late=att?(att.late||0):0;
   const actualAbsent=att?(att.absent||0):0;
@@ -5129,7 +5128,7 @@ window.loanRemoveConfirm=async function(){
 // ───────────────────────────────────────────────────────────
 
 const POLICY_DEFS=[
-  {key:'workingDaysPerMonth',label:'Working Days Per Month',desc:'Used for daily rate calculation: salary ÷ working days',type:'number',def:30},
+  {key:'workingDaysPerMonth',label:'Working Days Per Month',desc:'Used for daily rate calculation: salary ÷ working days',type:'number',def:26},
   {key:'defaultShiftStart',label:'Default Shift Start',desc:'Used when an employee has no per-employee Shift Start',type:'time',def:'09:00'},
   {key:'defaultShiftEnd',label:'Default Shift End',desc:'Used when an employee has no per-employee Shift End',type:'time',def:'17:00'},
   {key:'lateGraceMinutes',label:'Late Grace Minutes',desc:'Punch-in after (Shift Start + grace) is marked late',type:'number',def:30},
@@ -5143,7 +5142,7 @@ const POLICY_DEFS=[
   {key:'overtimeActive',label:'Overtime Active',desc:'When OFF, nobody earns overtime and every payslip is exactly as before. When ON (with Shift Templates on and a start date below), overtime on approved days is paid as its own line on the payslip',type:'toggle',def:false},
   {key:'overtimeFrom',label:'Overtime Starts On',desc:'Overtime is worked out and paid only for days on or after this date. Leave blank and no overtime is paid',type:'date',blank:true,def:''},
   {key:'otThresholdMinutes',label:'Overtime Threshold (minutes)',desc:'The last punch-out must be MORE than this long after the shift ends before any overtime counts (30 means 7:30 pm is nothing and 7:31 pm is overtime for a 7:00 pm shift)',type:'number',min:0,max:240,def:30},
-  {key:'otCountFrom',label:'Count Overtime From',desc:'shiftEnd counts the minutes from the shift end once the threshold is passed. afterThreshold counts only the time after the threshold. Not decided yet: shiftEnd until it is',type:'select',options:['shiftEnd','afterThreshold'],optionLabels:{shiftEnd:'From the shift end',afterThreshold:'Only after the threshold'},def:'shiftEnd'},
+  {key:'otCountFrom',label:'Count Overtime From',desc:'afterThreshold (the default) counts only the time after the threshold: 30 minutes after shift end is nothing and the 31st minute onward counts. shiftEnd counts the minutes from the shift end once the threshold is passed.',type:'select',options:['shiftEnd','afterThreshold'],optionLabels:{shiftEnd:'From the shift end',afterThreshold:'Only after the threshold'},def:'afterThreshold'},
   {key:'otRoundMinutes',label:'Round Overtime Down To (minutes)',desc:'Counted overtime is rounded DOWN to blocks of this many minutes (15 means 14 minutes counts as 0 and 31 as 30)',type:'number',min:1,max:60,def:15},
   {key:'otDailyCapMinutes',label:'Daily Overtime Cap (minutes)',desc:'No overtime is paid without approval, whatever the amount: Afnan, Ammar or Mustafa must approve it. A day never counts or pays more than this cap (enforced from 18 Dec 2026; 0 = no overtime counts)',type:'number',min:0,max:720,def:180},
   {key:'otMultiplier',label:'Overtime Rate Multiplier',desc:'1 pays overtime at the person\'s own hourly rate. 1.5 or 2 pays more. Please confirm the overtime rate rules that apply to Groovy before switching overtime on, then set this',type:'number',decimal:true,step:0.05,min:0.5,max:5,def:1},
@@ -5154,14 +5153,14 @@ const POLICY_DEFS=[
   // must confirm each with the accountant before leave is switched on. A paid type whose days are 0 cannot be requested or approved.
   {key:'leaveActive',label:'Leave Active',desc:'When OFF, nothing changes: no leave can be entered and attendance and payroll are exactly as before. When ON (from the date below), approved leave is not an absence: paid leave costs no deduction, unpaid leave is deducted like any absence (half a day for an unpaid half day)',type:'toggle',def:false},
   {key:'leaveFrom',label:'Leave Starts On',desc:'Leave counts only for days on or after this date. Leave blank to count from the start once switched on',type:'date',blank:true,def:''},
-  {key:'leaveDaysAnnual',label:'Annual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per calendar year. 0 = not set (annual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
-  {key:'leaveDaysCasual',label:'Casual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per calendar year. 0 = not set (casual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
-  {key:'leaveDaysSick',label:'Sick Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per calendar year. 0 = not set (sick leave then cannot be requested)',type:'number',min:0,max:366,def:0},
+  {key:'leaveYearStart',label:'Leave Year Starts On',desc:'The day each leave year begins, as month and day (MM-DD). 01-01 = the calendar year. A leave year runs from this day to the day before the next one, and every yearly allowance below restarts on it. Changing it moves which days count against which year; no leave request is changed',type:'monthday',def:'01-01'},
+  {key:'leaveDaysAnnual',label:'Annual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per leave year. 0 = not set (annual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
+  {key:'leaveDaysCasual',label:'Casual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per leave year. 0 = not set (casual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
+  {key:'leaveDaysSick',label:'Sick Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per leave year. 0 = not set (sick leave then cannot be requested)',type:'number',min:0,max:366,def:0},
   // Employee exit (Dec 2026, js/hrm-exit.js). Everything is OFF until exitActive is ON. The notice period is NOT a legal number: 0 = not set.
   {key:'exitActive',label:'Employee Exit Active',desc:'When OFF, nothing changes: no exit can be started and payroll, payslips and attendance are exactly as before. When ON, the Exits page under HRM tracks resignation, termination and end of contract with a clearance checklist, an audit trail, a final settlement (printed statement), a Close exit action that makes the person inactive, and a payroll guard that refuses payslips after the last working day',type:'toggle',def:false},
   {key:'exitNoticeDays',label:'Notice Days On Exit',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Whole days between the day notice is given and the last working day. 0 = not set (no notice rule is applied). A shorter notice needs a written note on the exit',type:'number',min:0,max:365,def:0},
   {key:'leaveEncashOnExit',label:'Leave Paid Out On Exit',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. When OFF (default) unused leave is never paid in a final settlement. When ON, the unused ANNUAL leave days (from Leave) are paid at the daily rate. Needs the Annual Leave Days Per Year to be set',type:'toggle',def:false},
-  {key:'halfDayCountsAs',label:'Half Day Counts As',desc:'When an employee leaves early',type:'select',options:['full','half','none'],def:'full'},
   {key:'absentDeductionFormula',label:'Absent Deduction Method',desc:'Formula for calculating absent-day deduction',type:'select',options:['salary_div_workingdays','fixed_amount'],def:'salary_div_workingdays'},
   {key:'autoIncrementActive',label:'Auto-Increment Active',desc:'When ON, system auto-applies paygrade increments on anniversaries',type:'toggle',def:false},
   {key:'lateCutoffActive',label:'Late Cutoff Active',desc:'When OFF, no one is ever marked late',type:'toggle',def:true},
@@ -5210,6 +5209,7 @@ function renderPolicyEnginePage(){
     let input='';
     if(d.type==='number')input=`<input type="number" id="pol-${d.key}" value="${v}"${d.min!=null?` min="${d.min}"`:''}${d.max!=null?` max="${d.max}"`:''}${d.step!=null?` step="${d.step}"`:''} ${canEdit?'':'disabled'} class="pol-ctl" style="width:80px;text-align:center">`;
     else if(d.type==='time')input=`<input type="time" id="pol-${d.key}" value="${v}" ${canEdit?'':'disabled'} class="pol-ctl">`;
+    else if(d.type==='monthday')input=`<input type="text" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" maxlength="5" placeholder="MM-DD" ${canEdit?'':'disabled'} class="pol-ctl" style="width:80px;text-align:center">`;
     else if(d.type==='date')input=`<input type="date" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" ${canEdit?'':'disabled'} class="pol-ctl">`;
     else if(d.type==='select')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} class="pol-ctl">${d.options.map(o=>`<option value="${o}" ${o===v?'selected':''}>${d.optionLabels&&d.optionLabels[o]?d.optionLabels[o]:o}</option>`).join('')}</select>`;
     else if(d.type==='toggle')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} class="pol-ctl" style="background:${v?'var(--accent-success-soft)':'var(--surface-2)'};color:${v?'var(--accent-success)':'var(--muted)'}"><option value="true" ${v?'selected':''}>ON</option><option value="false" ${!v?'selected':''}>OFF</option></select>`;
@@ -5323,6 +5323,12 @@ function _policyParse(def,raw){
       if(String(raw==null?'':raw).trim()===''||!Number.isInteger(n)||n<lo||n>hi)return{ok:false,error:`${def.label} must be a whole number from ${def.min} to ${def.max}.`};
     }
     return{ok:true,value:n};
+  }
+  if(def.type==='monthday'){
+    const t=String(raw==null?'':raw).trim();
+    const m=/^(\d{2})-(\d{2})$/.exec(t);
+    if(!m||+m[1]<1||+m[1]>12||+m[2]<1||+m[2]>new Date(Date.UTC(2024,+m[1],0)).getUTCDate())return{ok:false,error:`${def.label}: "${t}" is not a real month and day (use MM-DD, for example 04-01).`};
+    return{ok:true,value:t};
   }
   if(def.type==='toggle')return{ok:true,value:raw==='true'};
   return{ok:true,value:raw};

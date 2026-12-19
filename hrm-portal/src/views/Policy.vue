@@ -7,6 +7,8 @@ import Dialog from '@/components/Dialog.vue'
 import GradeBandsEditor from '@/components/GradeBandsEditor.vue'
 import LoanTableEditor from '@/components/LoanTableEditor.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
+import LeaveRulesCard from '@/components/LeaveRulesCard.vue'
+import Icon from '@/components/Icon.vue'
 import { useDefsStore, type PolicyDef } from '@/stores/policy'
 import { POLICY_DEFS } from '@/logic/policy'
 import { useToast } from '@/composables'
@@ -21,10 +23,12 @@ const reason = ref('')
 const err = ref('')
 onMounted(() => void ps.load())
 
+// The Leave settings have their own card (components/LeaveRulesCard.vue); the generic cards skip them.
+const LEAVE_KEYS = ['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick']
 const GROUPS: Array<[string, string[]]> = [
-  ['Attendance and shifts', ['workingDaysPerMonth', 'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'lateCountBeforeAbsent', 'shiftTemplatesActive', 'shiftTemplatesFrom', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes', 'halfDayCountsAs', 'absentDeductionFormula', 'managerialExemptFromDeductions', 'attendanceCountsFrom']],
+  ['Attendance and shifts', ['workingDaysPerMonth', 'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'lateCountBeforeAbsent', 'shiftTemplatesActive', 'shiftTemplatesFrom', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes', 'absentDeductionFormula', 'managerialExemptFromDeductions', 'attendanceCountsFrom']],
   ['Overtime', ['overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otCountFrom', 'otRoundMinutes', 'otDailyCapMinutes', 'otMultiplier', 'otMinGrade', 'lunchMinutes']],
-  ['Leave', ['leaveActive', 'leaveFrom', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick']],
+  ['Leave', LEAVE_KEYS],
   ['Exit', ['exitActive', 'exitNoticeDays', 'leaveEncashOnExit']],
   ['Pay days', ['payrollStartDate', 'payDayMonthly', 'payDayFortnightlyFirst', 'payDayFortnightlySecond', 'payDayWeeklyWeekday', 'autoIncrementActive']],
 ]
@@ -77,6 +81,8 @@ async function go() {
     <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load the policy. Check your connection and try again.</span></div>
     <template v-else>
       <template v-for="g in groups" :key="g.title">
+        <LeaveRulesCard v-if="g.title === 'Leave'" style="margin-top: 8px" />
+        <template v-else>
         <h3 class="rc-sec" style="margin: 8px 0 0">{{ g.title }}</h3>
         <div class="sc-pol">
           <section v-for="d in g.defs" :key="d.key" class="kcard" :data-pcard="d.key">
@@ -92,6 +98,7 @@ async function go() {
             </div>
           </section>
         </div>
+        </template>
       </template>
 
       <h3 class="rc-sec" style="margin: 16px 0 0">Pay rules</h3>

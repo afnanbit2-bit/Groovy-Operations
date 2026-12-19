@@ -551,8 +551,16 @@
 - Counts kept: Notifications "N unread" (neutral text), Attendance late-to-absent legend and holiday name (neutral text); Kiosk Open and Sign-up Pending counts already on their chips.
 - Kept and listed for owner: Loans "Eligible." green result, Payroll bulk-result blue/red message, Employees gray login-unknown note, Departments neutral owner-note.
 ## Done
+- Round 6 merge of main (leave availability): dropped Leave.vue canDecide note, LeaveSelf self-off/queue notes and rule-line banner (now plain text; send button tooltip via whyOff), LeaveBalances owner-only lock notes, Policy read-only/WriteOff note. Data notes (unpaid docked, half-days) kept.
 - Tests updated (removed notice assertions); vitest, vue-tsc, build, hrm-portal-wiring pass. Local commit only; HOLD: nothing pushed.
 
+
+## Leave allowance (branch claude/project-thread-kijdh2, Dec 2026)
+- leaveYearStart "MM-DD" (default 01-01, bad/missing = 01-01) in js/hrm-leave.js + hrm-portal/src/logic/leave.ts; year named by the calendar year it starts in; 02-29 = 28 Feb in non-leap years.
+- hrm_policies update rule is `isOwner()` with no key allow-list: no rules change needed. Worker cannot read hrm_policies (isOM), so My leave shows used/pending only for workers (no "left").
+- No adjustment record/rules exist: "Adjust balance" is a disabled button ("Needs a rules change").
+- halfDayCountsAs removed (js/hrm.js, policy.ts, payPeriods.ts, Policy.vue). Stored data untouched.
+---
 # Overtime manager redesign (19 Dec 2026, branch claude/project-thread-zzaktv)
 
 ## Goal

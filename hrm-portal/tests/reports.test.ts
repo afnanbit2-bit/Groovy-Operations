@@ -78,7 +78,7 @@ describe('ranges', () => {
     expect(R.monthsOf(R.rangeFor('days7', '2027-01-03').cur)).toEqual(['2026-12', '2027-01'])
   })
   it('the range toggle lists six options, day windows first, and a one-day span tallies without error', () => {
-    expect(Object.values(R.RANGE_LABEL)).toEqual(['Today', 'Yesterday', 'Last 7 days', 'This month', 'Last month', 'Last 3 months'])
+    expect(Object.values(R.RANGE_LABEL)).toEqual(['Today', 'Yesterday', 'Last 7 days', 'Last 15 days', 'This month', 'Last month', 'Last 3 months', 'Custom'])
     expect(R.DEFAULT_FILTERS.range).toBe('this')
     expect(() => R.rowsFor(R.findReport('late')!, env(), rangeOf('today').cur, F())).not.toThrow()
   })
@@ -204,7 +204,7 @@ describe('Overtime', () => {
     const r = rows('ot')
     expect(r.map((x) => x.id)).toEqual(['E1'])
     expect(r[0].od).toBe(1)
-    expect(r[0].counted).toBe(1.5) // 17:00 to 18:30, rounded down to 15 minutes
+    expect(r[0].counted).toBe(1) // 17:00 to 18:30, the first 30 minutes are not counted (afterThreshold default), rounded down to 15 minutes
     expect(r[0].h).toBe(0); expect(r[0].pay).toBe(0)
     expect(r[0].st).toEqual({ t: 'Waiting', th: 'amber' })
   })
@@ -240,6 +240,79 @@ describe('Leave', () => {
     expect(r).toHaveLength(1)
     expect(r[0]).toMatchObject({ id: 'E2', cas: 1, sick: 1, ann: 0, t: 2 })
     expect(r[0].st).toEqual({ t: 'On leave today', th: 'blue' })
+  })
+})
+
+describe('Last 15 days and Custom ranges', () => {
+  it('Last 15 days is the 15 days to today, compared with the 15 before', () => {
+    const r = rangeOf('days15')
+    expect(r.cur).toEqual({ start: '2026-12-03', end: '2026-12-17' })
+    expect(r.prev).toEqual({ start: '2026-11-18', end: '2026-12-02' })
+  })
+  it('Custom runs from the first to the last day with no comparison', () => {
+    const r = R.rangeFor('custom', TODAY, { from: '2026-12-08', to: '2026-12-12' })
+    expect(r.cur).toEqual({ start: '2026-12-08', end: '2026-12-12' })
+    expect(r.prev).toBeNull()
+    expect(r.error).toBeUndefined()
+    expect(R.rangeFor('custom', TODAY, { from: '2026-12-08', to: '2026-12-08' }).text).toBe('8 Dec 2026')
+  })
+  it('Custom says why it cannot run: missing, backwards, a bad day, or longer than the cap', () => {
+    expect(R.rangeFor('custom', TODAY, {}).error).toMatch(/first and a last day/)
+    expect(R.rangeFor('custom', TODAY, { from: '2026-12-12', to: '2026-12-08' }).error).toMatch(/after the last day/)
+    expect(R.rangeFor('custom', TODAY, { from: '2026-02-30', to: '2026-12-08' }).error).toMatch(/first and a last day/)
+    expect(R.rangeFor('custom', TODAY, { from: '2026-01-01', to: '2026-12-08' }).error).toMatch(/at most 100 days/)
+  })
+  it('the other ranges are the same as before', () => {
+    expect(rangeOf('days7').cur).toEqual({ start: '2026-12-11', end: '2026-12-17' })
+    expect(rangeOf('this').cur).toEqual({ start: '2026-12-01', end: '2026-12-17' })
+  })
+})
+
+describe('Leave report: half-days and what is left', () => {
+  const LP = { ...POL, leaveDaysAnnual: 7, leaveDaysCasual: 7, leaveDaysSick: 7 }
+  const lrow = (o: Record<string, unknown>) => ({ _id: 'x', employeeId: 'E2', type: 'casual', status: 'approved', halfDay: false, dates: [] as string[], ...o })
+  function lenv(rowsIn: any[], unread = false): R.Env {
+    const e = env()
+    e.policies = LP
+    e.input.policies = LP
+    e.input.leave = { E2: { '2026-12-10': { id: 'L1', type: 'casual', paid: true, half: true }, '2026-12-11': { id: 'L2', type: 'sick', paid: true, half: true } } } as any
+    delete (e.input.data['2026-12-11'] as any)['2']
+    e.leave = { rows: rowsIn as any, unread }
+    return e
+  }
+  const run = (e: R.Env) => R.rowsFor(R.findReport('leave')!, e, rangeOf('this').cur, F())
+  it('lists every active person with their balance when leave is on, half-days counted once each', () => {
+    const e = lenv([lrow({ _id: 'a', halfDay: true, dates: ['2026-12-10'] }), lrow({ _id: 'b', type: 'sick', halfDay: true, dates: ['2026-12-11'] }), lrow({ _id: 'c', type: 'annual', status: 'pending', dates: ['2026-12-21', '2026-12-22'] })])
+    const r = run(e)
+    expect(r.map((x) => x.id).sort()).toEqual(['E1', 'E2', 'E3', 'E5'])
+    const b = r.find((x) => x.id === 'E2')!
+    expect(b).toMatchObject({ cas: 0.5, sick: 0.5, hd: 2, t: 1, lc: 6.5, ls: 6.5, la: 5, pend: 1 })
+    expect(r.find((x) => x.id === 'E1')).toMatchObject({ t: 0, hd: 0, la: 7, lc: 7, ls: 7, none: 0 })
+  })
+  it('pending days count against what is left and are counted as pending requests', () => {
+    const r = run(lenv([lrow({ _id: 'c', employeeId: 'E1', type: 'annual', status: 'pending', dates: ['2026-12-21', '2026-12-22'] })]))
+    expect(r.find((x) => x.id === 'E1')).toMatchObject({ la: 5, pend: 1 })
+  })
+  it('flags a person with none left in a paid type', () => {
+    const used = lrow({ _id: 'u', employeeId: 'E3', type: 'sick', dates: ['2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05', '2026-03-06', '2026-03-09', '2026-03-10'] })
+    const r = run(lenv([used]))
+    expect(r.find((x) => x.id === 'E3')).toMatchObject({ ls: 0, none: 1 })
+    expect(R.statsOf(R.findReport('leave')!, r, null).find((s) => s.l === 'None left now')!.v).toBe(1)
+  })
+  it('the balance follows the leave year start', () => {
+    const e = lenv([lrow({ _id: 'u', employeeId: 'E3', type: 'sick', dates: ['2026-03-02', '2026-03-03'] })])
+    e.policies = { ...LP, leaveYearStart: '04-01' }
+    expect(run(e).find((x) => x.id === 'E3')).toMatchObject({ ls: 7 })
+    e.policies = { ...LP, leaveYearStart: '01-01' }
+    expect(run(e).find((x) => x.id === 'E3')).toMatchObject({ ls: 5 })
+  })
+  it('with the requests unreadable it falls back to the days taken and says so', () => {
+    const e = lenv([], true)
+    expect(run(e).map((x) => x.id)).toEqual(['E2'])
+    expect(R.findReport('leave')!.note!(e)).toMatch(/could not be read/)
+  })
+  it('exports the new columns', () => {
+    expect(R.findReport('leave')!.cols.map((c) => c.label)).toEqual(['Person', 'Department', 'Grade', 'Annual', 'Casual', 'Sick', 'Half-days', 'Unpaid', 'Days taken', 'Annual left', 'Casual left', 'Sick left', 'Today'])
   })
 })
 

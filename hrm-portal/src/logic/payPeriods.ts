@@ -32,12 +32,11 @@ export function _attLatesPerDay(policies, dateStr) {
   return sh.lateCount(hshiftPoliciesFor(pol), dateStr)
 }
 export const HRM_DEFAULT_POLICIES={
-  workingDaysPerMonth:30,
+  workingDaysPerMonth:26,
   defaultShiftStart:"09:00",
   defaultShiftEnd:"17:00",
   lateGraceMinutes:30,
   lateCountBeforeAbsent:3,
-  halfDayCountsAs:"full",
   absentDeductionFormula:"salary_div_workingdays",
   paygrades:{
     P1:{label:"P1",salaryMin:0,     salaryMax:35000,  incrementPercent:8, active:false},
@@ -161,7 +160,7 @@ export function _payPaidOverlaps(employeeId,period,slips){
 }
 export function _computeOneRow(emp,att,policies,period){
   const cycle=period?_payCycleOf(period.cycle):'monthly';
-  const wd=(policies&&policies.workingDaysPerMonth)||30;
+  const wd=(policies&&policies.workingDaysPerMonth)||26;
   const present=att?(att.present||0):0;
   const late=att?(att.late||0):0;
   const actualAbsent=att?(att.absent||0):0;
