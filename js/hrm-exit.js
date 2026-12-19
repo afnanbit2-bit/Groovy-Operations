@@ -643,7 +643,7 @@ function _hexitMonthLast(y,m){return new Date(Date.UTC(y,m,0)).getUTCDate();}
 /* calendar days payFrom..to inclusive, each calendar month counting at most `wd` (so a full 31-day month is `wd` days and pays the basic exactly) */
 function hexitCountPayDays(from,to,wd){
   if(!_hexitIsDay(from)||!_hexitIsDay(to)||to<from)return 0;
-  const cap=Math.max(1,Math.floor(Number(wd))||30);
+  const cap=Math.max(1,Math.floor(Number(wd))||26);
   let total=0,cur=from;
   for(let guard=0;cur<=to&&guard<1200;guard++){
     const y=+cur.slice(0,4),m=+cur.slice(5,7);
@@ -671,7 +671,7 @@ function _hexitHalf(v){const n=Number(v);return isFinite(n)?Math.round(n*2)/2:Na
 function hexitSettle(inp){
   const o=inp&&typeof inp==='object'?inp:{};
   const errors=[],warnings=[];
-  const basic=Number(o.basic),wd=Math.max(1,Math.floor(Number(o.workingDays))||30);
+  const basic=Number(o.basic),wd=Math.max(1,Math.floor(Number(o.workingDays))||26);
   if(!isFinite(basic)||basic<=0)errors.push('There is no basic salary on the employee record, so the pending salary cannot be worked out.');
   if(!_hexitIsDay(o.lastWorkingDay))errors.push('The last working day is not a real day.');
   if(!_hexitIsDay(o.payFrom))errors.push('Pick the first day that is not yet paid.');
@@ -843,7 +843,7 @@ async function _hexitLeaveAvailable(empId,lwd){
 function _hexitWorkingDays(){
   const p=typeof hrmPolicies!=='undefined'&&hrmPolicies?hrmPolicies:null;
   if(typeof pcorePolicy==='function')return pcorePolicy(p).workingDaysPerMonth;
-  return p&&typeof p.workingDaysPerMonth==='number'&&p.workingDaysPerMonth>0?p.workingDaysPerMonth:30;
+  return p&&typeof p.workingDaysPerMonth==='number'&&p.workingDaysPerMonth>0?p.workingDaysPerMonth:26;
 }
 async function _hexitSlipsOf(empId){
   if(typeof hcorrFetchSlips!=='function')return{unread:true,slips:[]};

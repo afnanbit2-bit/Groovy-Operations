@@ -204,6 +204,8 @@ describe('the write path refuses a locked day', () => {
     expect(W().filter((c) => c.collection === 'overtime_approvals')).toEqual([])
   })
   it('Undo from History restores the previous decision through the same write', async () => {
+    // pinned: this tests Undo, not the default; with shiftEnd the fixture day has the 30 minutes the test approves
+    await f.set('hrm_policies', 'main', { otCountFrom: 'shiftEnd' }, { merge: true })
     const o = useOvertimeStore()
     await o.load()
     const free = o.items.find((i) => i.e._id === 'EMP-0108' && !i.locked && i.state === 'pending')!

@@ -218,6 +218,9 @@ describe('golden fixtures: the ported core equals each earlier merged payroll-co
         if (f.flavour === 'preot' && c.ctx.overtime) delete c.ctx.overtime
         // the fixtures predate the manual-correction, leave and shift-timing keys of the attendance tally: judge them on the tally they knew
         if (c.att) { for (const k of ['corrDays', 'leaveDays', 'early', 'missingOut', 'earlyDed', 'missingOutDed', 'excusesUnread']) delete c.att[k] }
+        // the fixtures predate the 26 fallback of workingDaysPerMonth (Dec 2026; they fall back to 30): judge them with the value stored, as they knew it. The 26 fallback is held in payroll.wdDefault.test.ts
+        if (!c.pol || typeof c.pol !== 'object' || Array.isArray(c.pol)) c.pol = { workingDaysPerMonth: 30 }
+        else if (!(typeof c.pol.workingDaysPerMonth === 'number' && isFinite(c.pol.workingDaysPerMonth) && c.pol.workingDaysPerMonth > 0)) c.pol.workingDaysPerMonth = 30
         c.loaded = LOADED[i % 2]
         const a = ser(runSlip(O, true, c)), b = ser(runSlip(G, false, c))
         if (a !== b) throw new Error(f.name + ' case ' + i + ' differs\n' + JSON.stringify(c).slice(0, 1200) + '\n' + firstDiff(a, b))

@@ -393,7 +393,7 @@ module.exports=async function(){
     const odd=row(E({basicSalary:25001}),{absent:1},per('fortnightly'));
     s.eq('odd basic: daily 961.58 not rounded before use; pay 12501, deduction 962',[odd.basicSalary,odd.absentDeduction,odd.grossSalary].join(','),'12501,962,11539');
     s.eq('the daily rate shown is rounded, the deduction is not built from it',odd.dailyRate,962);
-    s.eq('30 working days (the code default) when the policy has none',F._computeOneRow(E({}),{absent:3},{},per('monthly')).dailyRate,867);
+    s.eq('26 working days (the code default, was 30) when the policy has none',F._computeOneRow(E({}),{absent:3},{},per('monthly')).dailyRate,1000);
     s.eq('a zero basic pays nothing and breaks nothing',row(E({basicSalary:0}),{absent:2},per('weekly')).netPayable,0);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
