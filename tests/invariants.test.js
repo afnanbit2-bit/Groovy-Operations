@@ -571,7 +571,8 @@ module.exports=function(){
     const css=read('css/main.css');
     s.ok('there is a dark token block',/html\[data-theme="dark"\]\{/.test(css));
     s.ok('the theme is stamped before the stylesheet loads',
-      read('index.html').indexOf("setAttribute('data-theme'")<read('index.html').indexOf('css/main.css'));
+      (()=>{const h=read('index.html'),link=/<link[^>]+rel="stylesheet"[^>]+href="\/css\/main\.css/.exec(h);   // the real <link>, not a comment that names the file
+        return !!link&&h.indexOf("setAttribute('data-theme'")>-1&&h.indexOf("setAttribute('data-theme'")<link.index;})());
     s.ok('no filter on html or body',
       !/(^|\})\s*(html|body)[^{}]*\{[^{}]*filter:/.test(css.replace(/\n/g,'')));
     s.ok('diagnostics.js still uses literal colours, not tokens',
