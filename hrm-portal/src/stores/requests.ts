@@ -1,6 +1,7 @@
 // Attendance requests (worker asks, approver answers) and the worker's advance requests. All writes sit behind the `selfService`
 // flag: today's firestore.rules refuse a worker's create on advance_requests (isOM() only) and have no match block for
 // attendance_requests. See DECISIONS.md "Phase 2 write paths". Approving or paying an advance is Phase 6 (main app transaction): not here.
+import { usePending, optimistic } from './p6'
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'
@@ -77,8 +78,9 @@ export const useRequestsStore = defineStore('requests', () => {
   }
 
   /** Approve or reject. Approving is blocked when the day is inside a PAID payslip (the mock's rule); it only marks the request. */
+  const pendingIds = usePending()
   async function decideAtt(id: string, action: 'approve' | 'reject', note = ''): Promise<Done> {
-    if (!isStaff.value) return fail('Only owners and managers decide requests.')
+    if (!isStaff.value || !['afnan', 'ammar', 'mustafa'].includes(actingAs.value)) return fail('Only Afnan, Ammar and Mustafa decide requests.')
     const prev = att.value.find((r) => r._id === id)
     if (!prev) return fail('That request could not be found. Refresh the page.')
     if (action === 'approve') {
@@ -107,6 +109,15 @@ export const useRequestsStore = defineStore('requests', () => {
         corrected = true
       }
     }
+    if (action === 'reject') {
+      const data = d.data as unknown as Record<string, unknown>
+      return optimistic({
+        pending: pendingIds, key: id, ok: 'Rejected. Nothing was changed.', failWhat: 'it',
+        apply: () => (att.value = att.value.map((r) => (r._id === id ? { ...d.data, _id: id } : r))),
+        rollback: () => (att.value = att.value.map((r) => (r._id === id ? prev : r))),
+        write: () => store.value.setStaff('Attendance Request', id, data),
+      })
+    }
     try {
       await store.value.setStaff('Attendance Request', id, d.data as unknown as Record<string, unknown>)
       att.value = att.value.map((r) => (r._id === id ? { ...d.data, _id: id } : r))
@@ -132,5 +143,5 @@ export const useRequestsStore = defineStore('requests', () => {
     }
   }
 
-  return { att, adv, attStatus, advStatus, isStaff, loadAtt, loadAdv, sendAtt, decideAtt, sendAdvance }
+  return { att, adv, pendingIds, attStatus, advStatus, isStaff, loadAtt, loadAdv, sendAtt, decideAtt, sendAdvance }
 })

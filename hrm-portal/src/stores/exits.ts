@@ -78,7 +78,7 @@ export const useExitsStore = defineStore('exits', () => {
       if (b.error || !b.data) return fail(b.error || 'Not saved.')
       await store.value.setStaff('Employee Exit', empId, b.data)
       setRow({ ...(b.data as unknown as ExitRow), _id: empId })
-      await after('Exit started', `${emp.name} (${X.hexitTypeLabel(b.data.type)}, last working day ${b.data.lastWorkingDay}) (${String(b.data.reason).slice(0, 100)})`, 'Employee exit started', empId)
+      void after('Exit started', `${emp.name} (${X.hexitTypeLabel(b.data.type)}, last working day ${b.data.lastWorkingDay}) (${String(b.data.reason).slice(0, 100)})`, 'Employee exit started', empId)
       return ok('Exit saved as a draft.')
     } catch (e) {
       return refused(e)
@@ -120,7 +120,7 @@ export const useExitsStore = defineStore('exits', () => {
       const bt = built as unknown as { data: Record<string, any>; empPatch?: Record<string, unknown> }
       setRow({ ...(bt.data as ExitRow), _id: id })
       if (bt.empPatch) emps.rows = emps.rows.map((e) => (e._id === prev.employeeId ? { ...e, ...(bt.empPatch as Partial<Emp>) } : e))
-      await after(what.title, what.words(prev, bt.data), what.notifyTitle || what.title, id, what.priority)
+      void after(what.title, what.words(prev, bt.data), what.notifyTitle || what.title, id, what.priority)
       return ok(what.done)
     } catch (e) {
       return refused(e)

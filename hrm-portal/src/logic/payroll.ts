@@ -42,6 +42,43 @@ export const STATE_CHIP: Record<SlipState | 'none' | 'blocked', { label: string;
   paidout: { label: 'Paid outside the app', theme: 'violet' }, blocked: { label: 'Cannot be paid', theme: 'red' },
 }
 
+/**
+ * Why a time-paid slip with Present, Late, Late to absent and Absent all at 0 may be paying full basic by accident, in plain words; '' when the counts are not all zero or it is a piece slip.
+ * ALSO '' when attendance is deliberately not counted for the period (treatment 'ignored': the attendance start date is blank or later than the period, the owner's "attendance off" decision):
+ * zeros are expected there. It is only for the case where attendance should count but nothing was found. The slip's own `attendance` block says which reason it was.
+ */
+export function attendanceWarning(s: Row | null | undefined): string {
+  if (!s || s.payType === 'piece') return ''
+  const a: Row = s.attendance && typeof s.attendance === 'object' ? s.attendance : {}
+  if (a.treatment === 'piece' || a.treatment === 'ignored') return ''
+  if (n(s.presentDays) || n(s.lateDays) || n(s.lateAbsentEquivalent) || n(s.effectiveAbsentDays)) return ''
+  const head = 'No attendance found for this period: Present, Late, Late to absent and Absent are all 0, so the full basic is being paid.'
+  if (a.tracked === false) return `${head} This person has no fingerprint (K40) ID on their profile, so no punches can be matched to them.`
+  if (Array.isArray(a.failedDays) && a.failedDays.length) return `${head} Attendance for ${a.failedDays.length} day${a.failedDays.length === 1 ? '' : 's'} could not be read; Recalculate once it can.`
+  return `${head} Check the fingerprint ID and the attendance for these days before approving.`
+}
+
+// ---- the installment of a VARIABLE loan, typed on the payslip (js/payslip-screen.js _pslipInputOf / _pslipWriterInput / _pslipVal; the money is payrollCore's readTyped) ----
+/** A loan with no fixed installment (js/payroll-core.js loanVariable): the engine takes nothing for it until the owner types an amount on the slip. Stored as deductionDetail.loan.variable (and loanVariable until entered). */
+export function loanIsVariable(s: Row | null | undefined): boolean {
+  if (!s || s.payType === 'piece') return false
+  const l = s.deductionDetail && s.deductionDetail.loan
+  return !!(s.loanVariable || (l && l.variable === true))
+}
+/** What the box shows for a stored slip: the typed amount, or a deliberate 0 (loan.entered), else blank = "not entered" (_pslipInputOf). */
+export function loanTypedText(s: Row | null | undefined): string {
+  if (!loanIsVariable(s)) return ''
+  const l = (s!.deductionDetail && s!.deductionDetail.loan) || {}
+  return n(s!.loanDeduction) > 0 || l.entered === true ? String(n(s!.loanDeduction)) : ''
+}
+/** The writer input for the box: blank stays '' (NOT entered, the loan keeps its flag), a number is a number, other text is kept so the core flags it (loan-typed-invalid). */
+export function loanTypedInput(text: string): { loanDeduction: string | number } {
+  const t = String(text ?? '').trim()
+  if (t === '') return { loanDeduction: '' }
+  const v = Number(t)
+  return { loanDeduction: Number.isFinite(v) ? v : t }
+}
+
 export const CYCLE_LABEL = (c: string) => (HRM_PAY_CYCLES[c] ? HRM_PAY_CYCLES[c].label : c)
 export const CYCLES = Object.keys(HRM_PAY_CYCLES)
 

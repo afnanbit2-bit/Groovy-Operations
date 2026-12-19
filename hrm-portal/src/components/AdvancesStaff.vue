@@ -91,8 +91,8 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
             <span class="muted" style="font-size: 12.5px">Repayment: {{ planText(a.monthDeductionPlan) }}</span>
             <span style="flex: 1" />
             <template v-if="as.canApprove">
-              <template v-if="a.status === 'pending'"><button class="btn pri sm" type="button" data-act="approve" :disabled="as.busy" @click="open('approve', a._id)">Approve</button><button class="btn out sm" type="button" data-act="reject" :disabled="as.busy" style="color: var(--r-fg)" @click="open('reject', a._id)">Reject</button></template>
-              <button v-else-if="a.status === 'approved'" class="btn pri sm" type="button" data-act="paid" :disabled="as.busy" @click="doPaid(a._id)">Mark Paid</button>
+              <template v-if="a.status === 'pending'"><button class="btn pri sm" type="button" data-act="approve" :disabled="as.busy || as.pendingIds.has(a._id)" @click="open('approve', a._id)">Approve</button><button class="btn out sm" type="button" data-act="reject" :disabled="as.busy || as.pendingIds.has(a._id)" style="color: var(--r-fg)" @click="open('reject', a._id)">Reject</button></template>
+              <button v-else-if="a.status === 'approved'" class="btn pri sm" type="button" data-act="paid" :disabled="as.pendingIds.has(a._id)" @click="doPaid(a._id)">{{ as.pendingIds.has(a._id) ? 'Saving…' : 'Mark Paid' }}</button>
             </template>
             <span v-else-if="a.status === 'pending'" class="muted" style="font-size: 12.5px">Waiting for an owner or Mustafa</span>
           </div>

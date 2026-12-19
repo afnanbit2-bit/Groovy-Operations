@@ -64,6 +64,24 @@ describe('ranges', () => {
     expect(r.prev).toBeNull()
     expect(r.sub).toContain('no earlier period')
   })
+  it('today, yesterday and last 7 days are day windows compared with the same-length window just before', () => {
+    expect(rangeOf('today')).toMatchObject({ cur: { start: '2026-12-17', end: '2026-12-17' }, prev: { start: '2026-12-16', end: '2026-12-16' }, text: '17 Dec 2026', vs: 'vs 16 Dec 2026' })
+    expect(rangeOf('yesterday')).toMatchObject({ cur: { start: '2026-12-16', end: '2026-12-16' }, prev: { start: '2026-12-15', end: '2026-12-15' } })
+    const w = rangeOf('days7')
+    expect(w.cur).toEqual({ start: '2026-12-11', end: '2026-12-17' })
+    expect(w.prev).toEqual({ start: '2026-12-04', end: '2026-12-10' })
+    expect(w.vs).toBe('vs 4 Dec to 10 Dec 2026')
+  })
+  it('day windows cross month and year boundaries (Karachi day passed in as today)', () => {
+    expect(R.rangeFor('yesterday', '2027-01-01').cur).toEqual({ start: '2026-12-31', end: '2026-12-31' })
+    expect(R.rangeFor('days7', '2027-01-03')).toMatchObject({ cur: { start: '2026-12-28', end: '2027-01-03' }, prev: { start: '2026-12-21', end: '2026-12-27' } })
+    expect(R.monthsOf(R.rangeFor('days7', '2027-01-03').cur)).toEqual(['2026-12', '2027-01'])
+  })
+  it('the range toggle lists six options, day windows first, and a one-day span tallies without error', () => {
+    expect(Object.values(R.RANGE_LABEL)).toEqual(['Today', 'Yesterday', 'Last 7 days', 'This month', 'Last month', 'Last 3 months'])
+    expect(R.DEFAULT_FILTERS.range).toBe('this')
+    expect(() => R.rowsFor(R.findReport('late')!, env(), rangeOf('today').cur, F())).not.toThrow()
+  })
   it('the day-of-month is capped by the shorter earlier month', () => {
     expect(R.rangeFor('this', '2026-03-31').prev).toEqual({ start: '2026-02-01', end: '2026-02-28' })
     expect(R.rangeFor('this', '2026-01-05').cur.start).toBe('2026-01-01')

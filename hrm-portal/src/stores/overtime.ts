@@ -5,6 +5,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'
+import { usePending, optimistic } from './p6'
 import { isDenied } from '@/data/types'
 import { storedRow } from '@/data/registry'
 import { useSession } from '@/auth/session'
@@ -61,7 +62,7 @@ export const useOvertimeStore = defineStore('overtime', () => {
     }
   }
 
-  const busy = new Set<string>()
+  const pendingIds = usePending()
   /** hovtDecideDay */
   async function decide(empId: string, date: string, st: 'approved' | 'rejected', minutes: number | null): Promise<Done> {
     if (!canApprove.value) return fail('Only Afnan, Ammar and Mustafa can approve overtime.')
@@ -72,22 +73,24 @@ export const useOvertimeStore = defineStore('overtime', () => {
     if (!x) return fail('There is no overtime on that day.')
     if (date >= att.today) return fail('That day is not over yet.')
     const id = S.otApprovalId(empId, date)
-    if (busy.has(id)) return fail('Already saving.')
-    busy.add(id)
-    try {
-      const sn = await store.value.get<Rec>('Overtime Approval', id)
-      const prev = sn ? (storedRow<any>('Overtime Approval', sn) as Rec) : null
-      if (prev) delete prev._id
-      const b = S.otApprovalBuild(emp, date, x.k, x.m, st, minutes == null ? x.m : minutes, att.actingAs, session.name.value, Date.now(), prev)
-      if ('error' in b) return fail(b.error)
-      await store.value.setStaff('Overtime Approval', id, b.data as Rec)
-      approvals.value = { ...approvals.value, [empId + '|' + date]: { _id: id, ...b.data } }
-      return { ok: true, message: st === 'approved' ? 'Overtime approved' : 'Overtime rejected' }
-    } catch (e) {
-      return fail(isDenied(e) ? 'Not saved: the rules do not allow it yet (firestore.rules needs publishing).' : 'Not saved: ' + ((e as Error).message || 'try again'))
-    } finally {
-      busy.delete(id)
-    }
+    if (pendingIds.value.has(id)) return fail('Already saving.')
+    const key = empId + '|' + date
+    const was = approvals.value[key]
+    const prev = was ? ({ ...(was as Rec) } as Rec) : null
+    if (prev) delete prev._id
+    const b = S.otApprovalBuild(emp, date, x.k, x.m, st, minutes == null ? x.m : minutes, att.actingAs, session.name.value, Date.now(), prev)
+    if ('error' in b) return fail(b.error)
+    return optimistic({
+      pending: pendingIds, key: id, ok: st === 'approved' ? 'Overtime approved' : 'Overtime rejected', failWhat: 'Not saved',
+      apply: () => (approvals.value = { ...approvals.value, [key]: { _id: id, ...b.data } }),
+      rollback: () => {
+        const next = { ...approvals.value }
+        if (was) next[key] = was
+        else delete next[key]
+        approvals.value = next
+      },
+      write: () => store.value.setStaff('Overtime Approval', id, b.data as Rec),
+    })
   }
-  return { month, approvals, unread, status, monthKey, canApprove, writeOn, policy, statusText, countFrom, noGrade, list, load, decide }
+  return { month, approvals, pendingIds, unread, status, monthKey, canApprove, writeOn, policy, statusText, countFrom, noGrade, list, load, decide }
 })
