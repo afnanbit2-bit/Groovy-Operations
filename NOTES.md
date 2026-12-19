@@ -489,3 +489,10 @@
 - Decision (Ammar): opening any due employee goes straight to the computed slip, chip "Not saved yet"; no "No payslip yet" dialog.
 - Files: hrm-portal/src/stores/payrollWriter.ts (previewDraft = saveDraft dry run, no write/log), stores/payroll.ts, components/PayslipDialog.vue (preview + Approve saves then approves), components/DraftBar.vue, views/Payroll.vue, logic/payroll.ts (attendanceWarning).
 - Gotcha: zero Present/Late/Absent = full basic by design when attendanceCountsFrom is blank/after period (treatment 'ignored'), or no k40UserId; slip shows an amber warning now.
+
+## HRM portal: instant Mark paid, Payslip History, attendance warning (19 Dec 2026)
+- Slow pay cause (verified in code): after the write, stores/payroll.ts `wrap` awaited `refresh` = getRaw slip + `emps.load(true)` (whole Employee Record collection fresh + Policy + User Account collection); writer awaited the Activity log write; markPaidTx did 4 fresh server reads one after another + sequential per-doc tx.get loops. No browser timing taken.
+- Fix: stores/payroll.ts `pay` flips the slip to Paid at once, runs W.markPaid in background (writer sees the pre-flip list), rolls back + returns `settled` error on refusal; `paidPreflight` (payrollWriter.ts) keeps cheap refusals from flashing Paid. Log not awaited (`logLater`), employees reload in background, reads parallel. Approve/Unapprove: not optimistic (stale-rev/attendance checks stay), but share the lighter refresh. Validation, write switch `live`, owner-only, paid-slip protections untouched.
+- Payslip History empty: `resolveEmpId` was limit 1 / claim-first, so a duplicate employee record or stale empId hid slips. New `ScopedStore.resolveEmpIds` (owner/manager: claim + every record with the login name; worker unchanged), stores/payslips.ts queries each and merges. Cause on prod data NOT verified (hypothesis).
+- attendanceWarning (logic/payroll.ts) silent for treatment 'ignored' (attendance deliberately off).
+- Tests: payroll.instantPay, payroll.attWarning (new); screens, draftbar, qa.readonly updated.

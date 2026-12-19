@@ -109,7 +109,9 @@ describe('payslip dialog: approve, unapprove and mark paid', () => {
     expect(W(f).filter((c) => c.collection === 'payslips')).toEqual([])
     await set('#pf-by', 'Afnan')
     await click('[data-act=paynow]')
-    expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0043')).toMatchObject({ status: 'paid', handedOverBy: 'Afnan' })
+    expect(q('[data-testid=slip-state]')!.textContent).toBe('Paid') // instant: the slip shows Paid before the write has landed
+    await vi.waitFor(() => expect(f.peek('payslips', 'monthly_2026-11-01_EMP-0043')).toMatchObject({ status: 'paid', handedOverBy: 'Afnan' }))
+    await settle()
     expect(f.peek('employees', 'EMP-0043')!.loanBalance).toBe(48000)
     expect(f.peek('loans', 'ln1')).toMatchObject({ remainingBalance: 48000 })
     expect(f.calls.filter((c) => c.op === 'transact').length).toBe(1)

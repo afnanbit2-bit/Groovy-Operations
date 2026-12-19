@@ -77,7 +77,7 @@ describe('layer 1: the read-only adapter refuses before the inner adapter is tou
 })
 
 describe('layer 2: ScopedStore refuses every write method for a read-only actor, on the first line', () => {
-  const READS = ['list', 'getOwn', 'get', 'listRange', 'listRaw', 'getRaw', 'planList', 'resolveEmpId']
+  const READS = ['list', 'getOwn', 'get', 'listRange', 'listRaw', 'getRaw', 'planList', 'resolveEmpId', 'resolveEmpIds']
   const proto = Object.getOwnPropertyNames(ScopedStore.prototype).filter((n) => n !== 'constructor')
   const WRITES = proto.filter((n) => !READS.includes(n) && !['isStaff', 'refuseIfReadOnly', 'plan', 'planQuery'].includes(n))
   it('the write entry points are exactly the known set (a new method forces a decision here)', () => {

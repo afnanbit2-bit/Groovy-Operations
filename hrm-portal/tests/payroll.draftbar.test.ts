@@ -271,11 +271,11 @@ describe('draft bar: copy', () => {
 })
 
 describe('attendance warning on the slip', () => {
-  it('names the reason when Present, Late, Late to absent and Absent are all 0 (attendance not counted for the period)', async () => {
+  it('no warning when attendance is deliberately not counted for the period (attendanceCountsFrom blank): zeros are expected', async () => {
     const f = fx()
     Object.assign(f.peek('hrm_policies', 'main')!, { attendanceCountsFrom: '' })
     await openDan('owner', f)
-    expect(txt('[data-testid=att-warning]')).toMatch(/No attendance found for this period.*not counted/)
+    expect(q('[data-testid=att-warning]')).toBeNull()
   })
   it('no warning when attendance was counted and there are days', async () => {
     const f = fx()

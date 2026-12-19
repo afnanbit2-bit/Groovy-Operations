@@ -67,7 +67,8 @@ const applied = computed(() => {
 const purchases = computed(() => (s.value?.deductionDetail?.purchases?.items as Array<{ id: string; finalPrice: number }> | undefined) || [])
 const off = computed(() => !ps.writeOn)
 
-async function act(p: Promise<{ ok: boolean; message: string; notes?: string[] }>) {
+type Done = { ok: boolean; message: string; notes?: string[]; settled?: Promise<Done> }
+async function act(p: Promise<Done>) {
   err.value = ''
   notes.value = []
   const r = await p
@@ -75,6 +76,11 @@ async function act(p: Promise<{ ok: boolean; message: string; notes?: string[] }
     toast(r.message)
     notes.value = r.notes || []
     paying.value = false
+    // An instant action (Mark paid) answers before its write has landed: if the write is refused, the store has already put the slip back, so say why.
+    void r.settled?.then((d) => {
+      if (d.ok) notes.value = d.notes || []
+      else { err.value = d.message; toast('Not saved: ' + d.message) }
+    })
   } else err.value = r.message
 }
 /** With no stored draft, Approve saves the previewed slip as a draft (owners only; the writer refuses anyone else) and approves that draft in one action. */
