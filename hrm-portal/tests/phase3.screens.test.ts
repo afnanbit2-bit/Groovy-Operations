@@ -63,11 +63,14 @@ describe('Check-ins, Shift Timings, Overtime', () => {
     expect(document.body.textContent).toContain('Rules in force')
     expect(errors).toEqual([])
   })
-  it('overtime: month select, the waiting list with Approve / Reject', async () => {
+  it('overtime: the rupee summary, the three tabs and the one rule line (no info banners)', async () => {
     await boot({ role: 'owner', path: '/overtime', adapter: adapter() })
     await settle()
     expect(q('[data-testid="overtime"]')).toBeTruthy()
-    expect(document.body.textContent).toContain('Overtime to approve')
+    expect(q('[data-testid="ot-summary"]')).toBeTruthy()
+    expect(qa('[data-tab]').map((b) => b.textContent)).toEqual(['To approve', 'By person', 'History'])
+    expect(q('[data-testid="ot-rule"]')!.textContent).toContain('Grade P4 and above')
+    expect(q('.bn.blue,.bn.green,[data-testid="ot-status"],[data-testid="ot-countfrom"]')).toBeFalsy()
     expect(errors).toEqual([])
   })
 })

@@ -179,7 +179,7 @@ Same branch (`claude/project-thread-jz73bd`) and the same draft PR #118. Nothing
 | 9 | Monthly early / no punch-out columns always shown (mock). | They are shown only when templates are on. | Attendance monthly |
 | 10 | Request approval flow exists. | The main app has none (P3-4). | n/a |
 | 11 | (not specified) | A K40 punch's `type` is untrusted: a day "has an out" if any punch is typed out OR there are two or more punches and the last is 30+ minutes after the first. Late grace 30 minutes; early leave has no grace. | `dayFacts` |
-| 12 | Overtime eligibility. | Not piece-rate, grade below `otMinGrade` (P3), and a person with NO stored grade is not eligible. | `otEligible` |
+| 12 | Overtime eligibility. | Not piece-rate, grade below `otMinGrade` (P4 since 19 Dec 2026, Ammar; it was P3), and a person with NO stored grade is not eligible. | `otEligible` |
 | 13 | "N lates this month" pill. | Counts the whole month to today, not up to the viewed date. | Daily Late Arrivals card |
 
 ## J. Write paths added in Phase 3 (each runs only against FakeAdapter in tests; nothing was written to production)
@@ -531,3 +531,12 @@ Branch `claude/project-thread-jz73bd`. Touches Afnan's HRM/payroll code (both en
 | AG-10 | UI: Inbox and All requests tabs, optional note (200 max), New request dialog on a person's behalf (Why 5 to 300). Mock validation texts kept; two extra texts added ("Pick a person.", "Pick a shift."). No cancel button, although engine and rules support `cancelled`. | Brief and mock. |
 | AG-11 | Performance: per-employee WeakMap index of the request list (rebuilt on length change), cheap checks first. 46,500 resolves went from 22 s to 1.2 s. | Found in the synthetic test. |
 | AG-12 | Proposed rules `hrm-portal/rules/shift_requests.rules.txt`, NOT published, `firestore.rules` untouched. Needs a Console republish by the owner. `tests/invariants.test.js` accepts a collection that has a proposed rules file. | Rule: never edit or publish rules from a session. |
+
+## AH. Overtime manager (19 Dec 2026, owner: "the logic is perfect", rebrand to the portal's own look)
+- **Screen**: To approve (one card per person, a time ruler per day, bulk bar), By person (month calendar), History. Week / 15 days / Month toggle, department filter, name search. Rupees everywhere: waiting, approved (goes to payroll), and a split bar.
+- **Rupees** use `otDayRate` in `logic/shifts.ts` (basic x 60 / (policy working days x that day's paid minutes)), the SAME function `otSummary` (payroll) calls, so the screen and a payslip cannot drift. Policy working days, never a fixed 26 or 30.
+- **No info banners** on the screen: the rule is one muted footer line built from the policy values; the "no grade set" list is a collapsed footer item. The count-from note stays on Shift Timings.
+- **Colours**: the portal's neutral palette plus the orange (`--otm-or`) only for "waiting" and the minutes selected on a waiting day. Light-theme orange TEXT uses `--otm-ort`, the same orange darkened to 4.5:1 (the light orange is 4.1:1 on white).
+- **Pay-run lock**: a day inside the period of a PAID payslip of that person cannot be decided or changed. The screen decides how buttons look; `decide()` re-reads that person's payslips fresh before every write and refuses (fails closed when they cannot be read). Limit: it keys on payslips with `status: 'paid'` and a readable period (`cycle` + `periodStart/End`, or `month`); a person with no paid payslip, or a legacy payslip with neither, locks nothing. Firestore rules do NOT enforce it (rules untouched): a hand-written client could still write.
+- **Undo**: documents cannot return to "waiting" (rules know approved/rejected only; delete is owner-only and the portal has no delete). History's button restores the PREVIOUS decision from `edits[]`; a day decided once offers the opposite decision instead (Approved -> Reject, Rejected -> Approve).
+- **P4 rule** (Ammar, 19 Dec 2026): the code default `otMinGrade` is now P4 (P1-P3 earn overtime). Live `hrm_policies/main.otMinGrade` was already P4. The same setting drives `managerialExemptFromDeductions`, so P3 is no longer exempt by default either.
