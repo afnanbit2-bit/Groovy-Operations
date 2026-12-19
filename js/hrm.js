@@ -4245,18 +4245,40 @@ function _populateOwnerPayrollKPI(){
 // HRM Session 4 — Advances + Loans + Policy Engine + Notifications
 // ───────────────────────────────────────────────────────────
 
+// hrm_notifications reads are locked (firestore.rules hnForMe): a list must PROVE it stays inside what the rule allows.
+// Owners and QA may read everything; anyone else asks only for rows naming them (forUser == login name) and the forRole
+// values that cover their role (the same set _myHRMNotifs matches). One query each, so a refused one drops only itself.
+// Pure: no query is built here. Sorting is client-side (no composite index).
+function _hrmNotifPlan(sess){
+  if(!sess)return{full:false,user:'',roles:[]};
+  if(sess.role==='owner'||sess.role==='qa')return{full:true,user:'',roles:[]};
+  const roles=['all'];
+  if(sess.role==='manager')roles.push('manager','owner_manager');
+  else if(['worker','store'].includes(sess.role))roles.push(sess.role);
+  return{full:false,user:sess.u||'',roles:roles};
+}
+async function _hrmLoadNotifs(){
+  const col=collection(db,'hrm_notifications'),plan=_hrmNotifPlan(session);
+  const qs=plan.full?[query(col,orderBy('createdAt','desc'))]
+    :(plan.user?[query(col,where('forUser','==',plan.user))]:[]).concat(plan.roles.map(r=>query(col,where('forRole','==',r))));
+  const snaps=await Promise.all(qs.map(q=>getDocs(q).catch(()=>({docs:[]}))));
+  const byId=new Map();
+  snaps.forEach(sn=>sn.docs.forEach(d=>byId.set(d.id,{...d.data(),_id:d.id})));
+  return[...byId.values()].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+}
+
 async function loadHRMSession4Data(){
   try{
     const[advSnap,loanSnap,polSnap,notifSnap]=await Promise.all([
       getDocs(query(collection(db,'advance_requests'),orderBy('requestedAt','desc'))).catch(()=>({docs:[]})),
       getDocs(query(collection(db,'loans'),orderBy('approvedAt','desc'))).catch(()=>({docs:[]})),
       getDocs(query(collection(db,'policy_change_log'),orderBy('changedAt','desc'))).catch(()=>({docs:[]})),
-      getDocs(query(collection(db,'hrm_notifications'),orderBy('createdAt','desc'))).catch(()=>({docs:[]}))
+      _hrmLoadNotifs()
     ]);
     allAdvances=advSnap.docs.map(d=>({...d.data(),_id:d.id}));
     allLoans=loanSnap.docs.map(d=>({...d.data(),_id:d.id}));
     allPolicyChanges=polSnap.docs.map(d=>({...d.data(),_id:d.id}));
-    allHRMNotifs=notifSnap.docs.map(d=>({...d.data(),_id:d.id}));
+    allHRMNotifs=notifSnap;
     hrmS4DataLoaded=true;
     // Async housekeeping (non-blocking)
     if(typeof _scheduleIncrementDueChecks==='function')_scheduleIncrementDueChecks().catch(()=>{});

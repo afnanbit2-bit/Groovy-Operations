@@ -19,7 +19,7 @@ const {suite}=harness;
 const J=v=>JSON.stringify(v);
 const ROOT=path.join(__dirname,'..');
 const SRC=fs.readFileSync(path.join(ROOT,'js/shopify.js'),'utf8');
-const RULES=fs.readFileSync(path.join(ROOT,'firestore.rules'),'utf8').replace(/\r/g,'');
+const RULES=require('./rules-expand')(fs.readFileSync(path.join(ROOT,'firestore.rules'),'utf8')).replace(/\r/g,'');
 function load(src){
   const store={};
   const a=harness.loadApp({files:[],session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner'},

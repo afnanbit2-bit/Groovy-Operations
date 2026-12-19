@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────────────────
    tests/rules-emulator-signup.js: Employee sign-up (Dec 2026): the signup_requests and user_accounts rules, in the REAL Firestore emulator.
 
-   signup_requests: no client reads or writes it (Admin SDK only). user_accounts/{uid}: a signed-in person reads ONLY their own doc; nobody writes.
+   signup_requests: no client reads or writes it (Admin SDK only). user_accounts/{uid}: a signed-in person reads their own doc (owners and Mustafa also read, portal Login column); only an owner can switch fingerprintAllowed.
    signup_throttle and signup_usernames have no match block: denied to everyone.
 
    Not a *.test.js on purpose (needs firebase-tools, the emulator and Java; CI installs nothing). Run by hand whenever those rules change:
@@ -55,8 +55,10 @@ const hostOpt = () => ({ host: process.env.FIRESTORE_EMULATOR_HOST ? process.env
   console.log('user_accounts: own read only, no writes');
   await t('a person reads their own doc', async () => { await reset(); await seed('user_accounts/' + WORKER.uid, ACCT); await assertSucceeds(getDoc(doc(as(WORKER), 'user_accounts', WORKER.uid))); });
   await t('a person cannot read another person\'s doc', async () => { await reset(); await seed('user_accounts/' + WORKER.uid, ACCT); await assertFails(getDoc(doc(as(OTHER), 'user_accounts', WORKER.uid))); });
+  // Portal Phase 6 (decided 18 Dec 2026): owners and Mustafa read the Login column; Arfat (manager, not Mustafa) does not.
   for (const w of [AFNAN, AMMAR, MUSTAFA])
-    await t(label(w) + ' (owner / manager) cannot read someone else\'s doc either', async () => { await reset(); await seed('user_accounts/' + WORKER.uid, ACCT); await assertFails(getDoc(doc(as(w), 'user_accounts', WORKER.uid))); });
+    await t(label(w) + ' (owner / Mustafa) can read someone else\'s doc (the portal Login column)', async () => { await reset(); await seed('user_accounts/' + WORKER.uid, ACCT); await assertSucceeds(getDoc(doc(as(w), 'user_accounts', WORKER.uid))); });
+  await t('arfat (manager, not Mustafa) cannot read someone else\'s doc', async () => { await reset(); await seed('user_accounts/' + WORKER.uid, ACCT); await assertFails(getDoc(doc(as(P('arfat')), 'user_accounts', WORKER.uid))); });
   await t('signed-out cannot read', async () => { await reset(); await seed('user_accounts/' + WORKER.uid, ACCT); await assertFails(getDoc(doc(as('anon'), 'user_accounts', WORKER.uid))); });
   await t('nobody can list the collection', async () => { await reset(); await seed('user_accounts/' + WORKER.uid, ACCT); await assertFails(getDocs(collection(as(WORKER), 'user_accounts'))); });
   await t('a person querying for their own username is still refused (no list)', async () => { await reset(); await seed('user_accounts/' + WORKER.uid, ACCT); await assertFails(getDocs(query(collection(as(WORKER), 'user_accounts'), where('username', '==', 'sara.khan')))); });
