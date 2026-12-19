@@ -9,11 +9,10 @@ import { useStore } from '@/data/provider'
 import { isDenied } from '@/data/types'
 import { storedRow } from '@/data/registry'
 import * as R from '@/logic/shiftRequests'
-import { fail, logActivity, notify, ok, refused, useActor } from './p6'
+import { fail, logActivity, notify, ok, refused, later, usePending, optimistic, useActor } from './p6'
 import { useAttendanceStore } from './attendance'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
-import { fmtDate } from '@/logic/format'
 import { rowsFor } from '@/logic/departments'
 import { useDepartmentsStore } from './departments'
 
@@ -76,38 +75,41 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
     }
   }
 
-  const busy = new Set<string>()
-  /** Approve or reject a waiting request, with an optional note. */
+  const pendingIds = usePending()
+  /** Approve or reject a waiting request, with an optional note. Judged on the rows on screen; the row flips at once and rolls back if the write is refused. */
   async function answer(id: string, action: 'approve' | 'reject', note = ''): Promise<Done> {
     const g = gate()
     if (g) return g
-    if (busy.has(id)) return fail('Already saving.')
-    busy.add(id)
-    try {
-      // judge on the server's copy, not the one on screen: a request someone else already answered cannot be answered twice
-      const cur = await store.value.get<Record<string, unknown>>('Shift Request', id).catch(() => null)
-      const prev = cur ? storedRow<R.ShiftReq>('Shift Request', cur) : null
-      const d = R.decide(prev, action, who.u.value, who.name.value, Date.now(), note)
-      if ('error' in d) return fail(d.error)
-      try {
-        await store.value.updateStaff('Shift Request', id, d.patch as unknown as Record<string, unknown>)
-      } catch (e) {
-        return refused(e)
-      }
-      const done: R.ShiftReq = { ...(prev as R.ShiftReq), ...d.patch, _id: id }
-      rows.value = rows.value.map((r) => (r._id === id ? done : r))
-      const emp = att.people.find((p) => p._id === done.employeeId)
-      const verb = action === 'approve' ? 'approved' : 'rejected'
-      await logActivity(action === 'approve' ? 'Shift request approved' : 'Shift request rejected', `${done.employeeName}: ${R.shiftLabel(att.rawPolicy, done.shift, done)}, ${R.periodText(done, 'approved').from} to ${R.periodText(done, 'approved').to}`, who.actor.value, who.session.role.value)
-      const n = R.noticeFor(done, verb, att.rawPolicy)
-      if (emp?.username) await notify({ ...n, forUser: String(emp.username), relatedTo: id })
-      const name = done.employeeName
-      const lab = R.TEMPLATE_WORD(done.shift)
-      return ok(action === 'approve' ? `Approved. ${name} is on ${lab} ${R.isStanding(done) ? 'from now on' : 'for those dates'}.${R.overlapNote(rows.value, id)}` : `Rejected. ${name} stays on the usual shift.`)
-    } finally {
-      busy.delete(id)
-    }
+    if (pendingIds.value.has(id)) return fail('Already saving.')
+    const prev = rows.value.find((r) => r._id === id) || null
+    const d = R.decide(prev, action, who.u.value, who.name.value, Date.now(), note)
+    if ('error' in d) return fail(d.error)
+    const done: R.ShiftReq = { ...(prev as R.ShiftReq), ...d.patch, _id: id }
+    const snap = prev as R.ShiftReq
+    const verb = action === 'approve' ? 'approved' : 'rejected'
+    const name = done.employeeName
+    const lab = R.TEMPLATE_WORD(done.shift)
+    const r = optimistic({
+      pending: pendingIds, key: id, failWhat: 'Not saved',
+      ok: action === 'approve' ? `Approved. ${name} is on ${lab} ${R.isStanding(done) ? 'from now on' : 'for those dates'}.` : `Rejected. ${name} stays on the usual shift.`,
+      apply: () => (rows.value = rows.value.map((x) => (x._id === id ? done : x))),
+      rollback: () => (rows.value = rows.value.map((x) => (x._id === id ? snap : x))),
+      // the server's copy is checked INSIDE the background write: a request someone else already answered cannot be answered twice (the row then goes back)
+      write: async () => {
+        const cur = await store.value.get<Record<string, unknown>>('Shift Request', id).catch(() => null)
+        const sd = R.decide(cur ? storedRow<R.ShiftReq>('Shift Request', cur) : null, action, who.u.value, who.name.value, Date.now(), note)
+        if ('error' in sd) throw new Error(sd.error)
+        await store.value.updateStaff('Shift Request', id, sd.patch as unknown as Record<string, unknown>)
+      },
+      after: () => {
+        const emp = att.people.find((p) => p._id === done.employeeId)
+        later(logActivity(action === 'approve' ? 'Shift request approved' : 'Shift request rejected', `${done.employeeName}: ${R.shiftLabel(att.rawPolicy, done.shift, done)}, ${R.periodText(done, 'approved').from} to ${R.periodText(done, 'approved').to}`, who.actor.value, who.session.role.value))
+        if (emp?.username) later(notify({ ...R.noticeFor(done, verb, att.rawPolicy), forUser: String(emp.username), relatedTo: id }))
+      },
+    })
+    if (r.ok && action === 'approve') r.message += R.overlapNote(rows.value, id)
+    return r
   }
 
-  return { rows, status, canAnswer, writeOn, people, departments, standing, load, loadApproved, create, answer }
+  return { rows, status, pendingIds, canAnswer, writeOn, people, departments, standing, load, loadApproved, create, answer }
 })

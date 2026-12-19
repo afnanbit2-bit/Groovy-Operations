@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { devFixtureAdapter } from '@/data/devFixtures'
 import { useExitsStore } from '@/stores/exits'
+import { flushPromises } from '@vue/test-utils'
 import { boot } from './helpers'
 
 const p6 = () => devFixtureAdapter({ p6: true })
@@ -19,6 +20,7 @@ async function toClearance(f: ReturnType<typeof p6>) {
   await s.load()
   await s.start('EMP-0043', input)
   for (const to of ['notice', 'clearance']) expect((await s.move('EMP-0043', to, '')).ok).toBe(true)
+  await flushPromises() // the activity row and notices are fire-and-forget
   return s
 }
 
@@ -27,13 +29,16 @@ describe('exit settlement store actions', () => {
     const f = p6()
     const s = await toClearance(f)
     const before = f.peek('employee_exits', 'EMP-0043')!
+    await flushPromises()
     const writes = W(f).length
     const pv = await s.preview('EMP-0043', { payFrom: '2026-12-01' })
     expect(pv.ok).toBe(true)
     expect(pv.settlement).toMatchObject({ state: 'prepared' })
+    await flushPromises()
     expect(W(f).length).toBe(writes)
     const r = await s.prepare('EMP-0043', { payFrom: '2026-12-01' }, before.rev as number)
     expect(r.ok).toBe(true)
+    await flushPromises()
     const d: any = f.peek('employee_exits', 'EMP-0043')!
     expect(d.settlement).toMatchObject({ state: 'prepared', preparedBy: 'afnan', approvedBy: '' })
     expect(d.rev).toBe((before.rev as number) + 1)
@@ -41,6 +46,7 @@ describe('exit settlement store actions', () => {
     expect(Number.isInteger(d.settlement.net) && d.settlement.net >= 0).toBe(true)
     // the same person cannot approve a settlement that pays something (second person rule), nothing is written
     if (d.settlement.net > 0) {
+      await flushPromises()
       const w2 = W(f).length
       const ap = await s.approve('EMP-0043', '')
       expect(ap.ok).toBe(false)
@@ -55,6 +61,7 @@ describe('exit settlement store actions', () => {
     await s.load()
     expect((await s.prepare('NOPE', { payFrom: '2026-12-01' })).ok).toBe(false)
     await s.start('EMP-0043', input)
+    await flushPromises() // start's activity row and notices are fire-and-forget
     const w = W(f).length
     const r = await s.prepare('EMP-0043', { payFrom: '2026-12-01' })
     expect(r.ok).toBe(false)

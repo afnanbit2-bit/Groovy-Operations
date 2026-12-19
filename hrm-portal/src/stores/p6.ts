@@ -1,10 +1,11 @@
 // Shared helpers of the Phase 6 stores (people records and money): who is acting, the refusal wording, and the two best-effort follow-ups every main-app write ends with
 // (an activity row, js/shared.js logActivity; a bell notification, js/hrm.js _hrmNotify). A failed follow-up never changes the result of a write that landed.
-import { computed } from 'vue'
+import { computed, ref, type Ref } from 'vue'
 import { useSession } from '@/auth/session'
 import { useStore } from '@/data/provider'
 import { isDenied } from '@/data/types'
 import { featureOn, type FeatureKey } from '@/config/flags'
+import { useToast } from '@/composables'
 import type { Done } from './leave'
 
 export const OWNERS = ['afnan', 'ammar'] as const
@@ -60,3 +61,50 @@ export async function notify(n: { type: string; title: string; message: string; 
   }
 }
 export const money = (n: unknown) => 'PKR ' + (Math.round(Number(n) || 0)).toLocaleString('en-PK')
+
+/** Fire-and-forget follow-up (notify, logActivity): never awaited, never throws, never blocks the UI. */
+export function later(...jobs: Array<Promise<unknown> | (() => Promise<unknown> | void)>): void {
+  for (const j of jobs) {
+    try {
+      const p = typeof j === 'function' ? j() : j
+      if (p && typeof (p as Promise<unknown>).catch === 'function') (p as Promise<unknown>).catch(() => {})
+    } catch {
+      /* the write stands */
+    }
+  }
+}
+
+/** Per-row "saving" marker: rows whose write is in flight (spinner/disabled on that row only, never the whole list). */
+export function usePending(): Ref<Set<string>> {
+  return ref(new Set<string>())
+}
+
+export type Settled = Done & { settled: Promise<Done> }
+/**
+ * Optimistic status flip. Validate against local rows BEFORE calling (return fail() yourself), then:
+ *   1. `apply()` flips the local row at once and `key` joins `pending`;
+ *   2. `write()` is fired without being awaited; the caller gets `{ok:true,message:ok}` right away (the success toast shows at once);
+ *   3. on rejection `rollback()` restores the snapshot and an error toast shows; `settled` resolves with the real outcome;
+ *   4. `after()` (notify, logActivity) runs fire-and-forget once the write was acked, errors swallowed.
+ * A second call for a key that is still pending is refused ("Already saving."). Never refetch after a write.
+ */
+export function optimistic(o: { pending: Ref<Set<string>>; key: string; apply: () => void; rollback: () => void; write: () => Promise<unknown>; ok: string; failWhat: string; after?: () => void }): Settled | Done {
+  if (o.pending.value.has(o.key)) return fail('Already saving.')
+  o.pending.value.add(o.key)
+  o.apply()
+  const settled = (async (): Promise<Done> => {
+    try {
+      await o.write()
+      o.pending.value.delete(o.key)
+      if (o.after) later(o.after)
+      return ok(o.ok)
+    } catch (e) {
+      o.pending.value.delete(o.key)
+      o.rollback()
+      const r = refused(e, o.failWhat)
+      useToast()(r.message)
+      return r
+    }
+  })()
+  return Object.assign(ok(o.ok), { settled })
+}

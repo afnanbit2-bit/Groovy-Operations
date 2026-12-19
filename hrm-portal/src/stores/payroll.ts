@@ -77,18 +77,20 @@ export const usePayrollStore = defineStore('payroll', () => {
       today: () => todayKarachi(), stored: (d, r) => storedRow(d, r) as Row,
     }),
   })
-  async function refresh(ids: string[]) {
-    for (const id of ids) {
-      const fresh = await store.value.getRaw<Row>('Payslip Record', id).catch(() => null)
-      if (fresh) slips.value = slips.value.some((s) => s._id === id) ? slips.value.map((s) => (s._id === id ? fresh : s)) : [fresh, ...slips.value]
-    }
-    await emps.load(true)
+  const putSlip = (id: string, row: Row) => { slips.value = slips.value.some((s) => s._id === id) ? slips.value.map((s) => (s._id === id ? row : s)) : [row, ...slips.value] }
+  /** One read per slip, all at once (the ids of a bulk pay used to be read one after the other). */
+  async function refreshSlips(ids: string[]) {
+    const rows = await Promise.all(ids.map((id) => store.value.getRaw<Row>('Payslip Record', id).catch(() => null)))
+    rows.forEach((fresh, i) => { if (fresh) putSlip(ids[i], fresh) })
   }
+  /** The employees (balances moved by a pay), the policy and the logins: a full collection read. Never on the critical path: the answer of a write does not wait for it. */
+  const reloadPeople = () => void emps.load(true).catch(() => {})
   async function wrap<T extends { ok: boolean }>(ids: string[], run: () => Promise<T>): Promise<T> {
     busy.value = true
     try {
       const r = await run()
-      await refresh(ids)
+      await refreshSlips(ids)
+      reloadPeople()
       return r
     } finally {
       busy.value = false
@@ -96,22 +98,51 @@ export const usePayrollStore = defineStore('payroll', () => {
   }
   const approve = (id: string, expectedRev?: number) => wrap([id], () => W.approveSlip(env(), id, { expectedRev }))
   const unapprove = (id: string, expectedRev?: number) => wrap([id], () => W.unapproveSlip(env(), id, { expectedRev }))
-  const pay = (id: string, d: { paidOn: string; handedOverBy: string }) => wrap([id], () => W.markPaid(env(), id, d))
+  type Paid = { ok: boolean; message: string; notes?: string[] }
+  /**
+   * Mark paid, instantly: the cheap checks run first (a plain refusal never flashes "Paid"), then the slip turns Paid in the list at once and the answer
+   * returns with `settled`, the real write running in the background (stale-rev, overlap, loan and advance checks all still run inside it). If it is
+   * refused or fails, the slip goes back exactly as it was and `settled` carries the reason.
+   */
+  function pay(id: string, d: { paidOn: string; handedOverBy: string }): Promise<Paid & { settled?: Promise<Paid> }> {
+    const v = W.paidPreflight(env(), id, d)
+    if (!v.ok) return Promise.resolve({ ok: false, message: v.message })
+    const before = byId(id)
+    if (!before) return Promise.resolve({ ok: false, message: 'Payslip not found. Reload the page.' })
+    putSlip(id, { ...before, status: 'paid', paidOn: v.paidOn || today.value, paidBy: who.name.value, paidAt: Date.now(), ...(v.handedOverBy !== null ? { handedOverBy: v.handedOverBy } : {}) })
+    // The writer judges the slip as it was BEFORE the flip (it refuses a slip that already shows paid), so it is handed the list with this one slip put back.
+    const e0 = env()
+    const writerEnv: W.PayEnv = { ...e0, lists: () => { const l = e0.lists(); return { ...l, slips: l.slips.map((s) => (s._id === id ? before : s)) } } }
+    const settled = W.markPaid(writerEnv, id, d).then(
+      async (r): Promise<Paid> => {
+        if (!r.ok) { putSlip(id, before); return { ok: false, message: r.message } }
+        putSlip(id, { ...byId(id), ...r.slip, _id: id })
+        void refreshSlips([id]).catch(() => {})
+        reloadPeople()
+        return { ok: true, message: r.message, notes: r.notes }
+      },
+      (e): Paid => { putSlip(id, before); return { ok: false, message: (e as Error)?.message || 'The payment could not be saved. Nothing was changed.' } },
+    )
+    return Promise.resolve({ ok: true, message: 'Marked paid.', settled })
+  }
   /** Owners only (the writer refuses anyone else). A first save for a period, or a re-save of the existing draft. */
-  async function saveDraft(empId: string, periodStart: string, expectedRev?: number) {
+  async function saveDraft(empId: string, periodStart: string, expectedRev?: number, input: Row = {}) {
     busy.value = true
     try {
-      const r = await W.saveDraft(env(), empId, periodStart, {}, { expectedRev })
-      if (r.ok) await refresh([r.id])
+      const r = await W.saveDraft(env(), empId, periodStart, input, { expectedRev })
+      if (r.ok) { await refreshSlips([r.id]); reloadPeople() }
       return r
     } finally {
       busy.value = false
     }
   }
-  const recalculate = (id: string) => wrap([id], () => W.recalculateDraft(env(), id))
+  /** Reads only, any payroll viewer: the slip a first Save draft would store, computed in memory. Nothing is written. */
+  const previewDraft = (empId: string, periodStart: string, input: Row = {}) => W.previewDraft(env(), empId, periodStart, input)
+  /** `input` = what the owner typed on the slip (the installment of a variable loan, `loanDeduction`); a recalculation keeps the stored typed values unless it is given new ones. */
+  const recalculate = (id: string, input: Row = {}) => wrap([id], () => W.recalculateDraft(env(), id, input))
   /** Reads only: have the inputs of this stored draft changed since it was calculated? */
   const draftStatus = (id: string) => W.draftStatus(env(), id)
   const paySelected = (ids: string[], d: { paidOn: string; handedOverBy: string }) => wrap(ids, async () => ({ ok: true, results: await W.paySelected(env(), ids, d) }))
 
-  return { status, slips, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, pay, paySelected, saveDraft, recalculate, draftStatus }
+  return { status, slips, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, pay, paySelected, saveDraft, previewDraft, recalculate, draftStatus }
 })

@@ -10,7 +10,7 @@
    What it does
      hshiftPolicy(policies)              normalise hrm_policies/main with a per-key fallback to the decided defaults (nothing has
                                          to be written for the defaults to apply)
-     hshiftMatchDept(text)               which fixed department a free-text value is (trimmed, case-insensitive), or null
+     hshiftMatchDept(text,pol)           which department a free-text value is (trimmed, case-insensitive): a stored default from the Departments page (pol.deptShifts), else the fixed table, or null
      hshiftResolve(emp,dateStr,policies,requests) {start,end,graceLate,graceEarly,workDay,isHoliday,source,template}   (requests: optional approved shift requests; source 'request' when one decides the day)
      resolveShift(emp,dateStr)            the same, reading the loaded policies
      hshiftLateCutoff(emp,dateStr,pol)    'HH:MM' (start + late grace) or null when nobody can be late
@@ -170,6 +170,37 @@ function _hshiftHolidayList(raw,bad){
   return out;
 }
 
+/* ───────────── Department defaults from the Departments page (settings/hrm_departments {names, shifts?, custom?}) ─────────────
+   shifts: {dept name: template key | 'custom'}, custom: {dept name: {start,end,lunchMinutes}}. Mirrors the portal's storedDepts/matchDept (held equal by a parity test).
+   Fail safe: a missing or malformed doc, or a broken entry, is dropped and the built-in table (HSHIFT_DEPARTMENTS) applies. Nothing here throws. */
+let _hshiftDeptDoc=null;
+function hshiftSetDeptDoc(doc){_hshiftDeptDoc=doc&&typeof doc==='object'&&!Array.isArray(doc)?doc:null;}
+async function hshiftLoadDepartments(){
+  try{
+    if(typeof getDoc!=='function'||typeof doc!=='function'||typeof db==='undefined')return false;
+    const snap=await getDoc(doc(db,'settings','hrm_departments'));
+    hshiftSetDeptDoc(snap&&snap.exists()?snap.data():null);
+    return true;
+  }catch(e){return false;}   // unreadable = built-in table only
+}
+function _hshiftStoredDepts(raw){
+  const out=Object.create(null);
+  const r=raw&&typeof raw==='object'?raw:{};
+  const shifts=r.shifts&&typeof r.shifts==='object'&&!Array.isArray(r.shifts)?r.shifts:{};
+  const custom=r.custom&&typeof r.custom==='object'?r.custom:{};
+  Object.keys(shifts).forEach(label=>{
+    const v=shifts[label];
+    const k=_hshiftNormText(label);
+    if(!k)return;
+    if(typeof v==='string'&&HSHIFT_TEMPLATE_ORDER.indexOf(v)>=0)out[k]={label:label,template:v};
+    else if(v==='custom'){
+      const c=custom[label]&&typeof custom[label]==='object'?custom[label]:{};
+      if(_hshiftTimeOk(c.start)&&_hshiftTimeOk(c.end)&&_hshiftIntIn(c.lunchMinutes,0,240))out[k]={label:label,template:'custom',custom:{start:c.start,end:c.end,lunchMinutes:c.lunchMinutes}};
+    }
+  });
+  return out;
+}
+
 function hshiftPolicy(policies){
   const p=policies&&typeof policies==='object'?policies:{};
   const invalid=[];
@@ -209,7 +240,9 @@ function hshiftPolicy(policies){
     rawDefaultStart:p.defaultShiftStart||HSHIFT_COMPANY_START,
     rawDefaultEnd:p.defaultShiftEnd||HSHIFT_COMPANY_END,
     graceLate:Math.max(0,Number(p.lateGraceMinutes!=null?p.lateGraceMinutes:HSHIFT_COMPANY_GRACE)||0),
-    lateCutoffActive:p.lateCutoffActive!==false
+    lateCutoffActive:p.lateCutoffActive!==false,
+    // the Departments page's stored default shifts (settings/hrm_departments): the policy's own copy wins, else the one the page loaded. Empty = the built-in table only.
+    deptShifts:_hshiftStoredDepts(p.deptShifts!==undefined?p.deptShifts:_hshiftDeptDoc)
   };
 }
 
@@ -227,9 +260,11 @@ function hshiftHolidayOf(pol,dateStr){
 }
 
 function _hshiftNormText(s){return String(s==null?'':s).trim().replace(/\s+/g,' ').toLowerCase();}
-function hshiftMatchDept(text){
+function hshiftMatchDept(text,pol){
   const t=_hshiftNormText(text);
   if(!t)return null;
+  const st=pol&&pol.deptShifts?pol.deptShifts[t]:undefined;   // a stored default for the name wins, then the built-in table
+  if(st)return{key:t,label:st.label,template:st.template,custom:st.custom};
   for(let i=0;i<HSHIFT_DEPARTMENTS.length;i++)if(_hshiftNormText(HSHIFT_DEPARTMENTS[i].label)===t)return HSHIFT_DEPARTMENTS[i];
   return null;
 }
@@ -419,8 +454,9 @@ function hshiftResolve(emp,dateStr,policies,requests){
       requestId:String(rq._id||'')
     };
   }
-  const dept=hshiftMatchDept(e.department);
-  const tpl=dept?pol.templates[dept.template]:null;
+  const dept=hshiftMatchDept(e.department,pol);
+  const cust=dept&&dept.template==='custom'?dept.custom:null;   // a custom default from the Departments page: its own times and lunch, office days, the policy's grace
+  const tpl=cust?Object.assign({},HSHIFT_DEFAULT_TEMPLATES.office,{label:dept.label,start:cust.start,end:cust.end,lunchMinutes:cust.lunchMinutes,graceLate:pol.graceLate}):(dept?pol.templates[dept.template]:null);
   const ownStart=String(e.shiftStart||'').trim(),ownEnd=String(e.shiftEnd||'').trim();
   const useOwnStart=_hshiftTimeOk(ownStart),useOwnEnd=_hshiftTimeOk(ownEnd);
   let start,end,from='default';
@@ -441,7 +477,8 @@ function hshiftResolve(emp,dateStr,policies,requests){
     workDay:dow>=0?workDays.indexOf(dow)>=0:true,
     isHoliday:!!holName,                   // Phase 4: a day on the holiday list (workDay still says what the weekday says; the name is hshiftHolidayOf)
     source,
-    template:dept?dept.template:null
+    template:dept&&!cust?dept.template:null,
+    ...(cust&&source==='department'?{lunchMinutes:cust.lunchMinutes}:{})
   };
 }
 
@@ -489,10 +526,11 @@ function hshiftHolidaysIn(policies,fromDay,toDay){
    Returns [{id,name,department,reason}] sorted by name. A person with their own shift is assigned. */
 function hshiftUnassigned(employees,policies){
   const out=[];
+  const pol=policies&&policies.templates&&policies.rawDefaultStart!==undefined?policies:hshiftPolicy(policies);
   (employees||[]).forEach(e=>{
     if(!e||e.status==='inactive')return;
     if(String(e.shiftStart||'').trim()||String(e.shiftEnd||'').trim())return;
-    if(hshiftMatchDept(e.department))return;
+    if(hshiftMatchDept(e.department,pol))return;
     const dep=String(e.department==null?'':e.department).trim();
     out.push({id:e._id||e.id||'',name:e.name||'',department:dep,reason:dep?'Department "'+dep+'" is not on the list':'No department'});
   });
@@ -1305,7 +1343,7 @@ function hshiftDeptSelectHTML(stored,id,esc){
 
 if(typeof module!=='undefined'&&module.exports){
   module.exports={HSHIFT_DEPARTMENTS,HSHIFT_TEMPLATE_ORDER,HSHIFT_DEFAULT_TEMPLATES,HSHIFT_COMPANY_START,HSHIFT_COMPANY_END,HSHIFT_COMPANY_GRACE,
-    hshiftPolicy,hshiftActiveOn,hshiftMatchDept,hshiftResolve,resolveShift,hshiftLateCutoff,hshiftLateCount,hshiftUnassigned,
+    hshiftPolicy,hshiftSetDeptDoc,hshiftLoadDepartments,hshiftActiveOn,hshiftMatchDept,hshiftResolve,resolveShift,hshiftLateCutoff,hshiftLateCount,hshiftUnassigned,
     hshiftValidateTemplates,hshiftTime12,hshiftSectionHTML,hshiftDeptSelectHTML,HSHIFT_HOLIDAY_MAX,HSHIFT_HOLIDAY_NAME_MAX,hshiftHolidayOf,hshiftHolidayOn,hshiftHolidaysIn,hshiftValidateHolidays,hshiftHolidaySummary,hshiftDayWords,
     HSHIFT_MIN_STAY_MIN,HSHIFT_EXCUSE_KINDS,HSHIFT_EXCUSE_REASONS,HSHIFT_EXCUSE_USERS,HSHIFT_EXCUSE_UNDO_USERS,HSHIFT_POLICY_KEYS,
     hshiftPunchShape,hshiftDayFacts,hshiftDeductsOn,hshiftTallyNew,hshiftTallyDay,hshiftPoliciesFor,hshiftEarlyMissingEq,

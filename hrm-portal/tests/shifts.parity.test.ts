@@ -76,10 +76,9 @@ describe('policy / resolve / cutoff parity', () => {
   })
   POLS.forEach((p, pi) => {
     it('policy #' + pi, () => {
-      // the portal adds ONE key the main app does not have: deptShifts (the Departments page's stored shifts), empty when the input has none
-      const { deptShifts, ...rest } = S.shiftPolicy(p)
-      expect(deptShifts).toEqual({})
-      expect(normOut(rest)).toEqual(normOut(O.hshiftPolicy(p)))
+      // deptShifts (the Departments page's stored shifts) is empty on both sides when the input has none
+      expect(normOut(S.shiftPolicy(p).deptShifts)).toEqual({})
+      expect(normOut(S.shiftPolicy(p))).toEqual(normOut(O.hshiftPolicy(p)))
       for (const d of DATES) {
         expect(S.activeOn(S.shiftPolicy(p), d)).toBe(O.hshiftActiveOn(O.hshiftPolicy(p), d))
         expect(S.holidayOf(S.shiftPolicy(p), d)).toBe(O.hshiftHolidayOf(O.hshiftPolicy(p), d))
@@ -504,5 +503,98 @@ describe('custom and department shift requests: parity with js/hrm-shifts.js', (
     expect(O.hshiftRequestTouches({ _id: 'x', employeeId: 'e1', shift: 'office', status: 'approved', fromDate: '2026-12-14', toDate: '2026-12-16' }, '2026-12-16', '2026-12-20')).toBe(true)
     expect(O.hshiftRequestTouches({ _id: 'x', employeeId: 'e1', shift: 'office', status: 'approved', fromDate: '2026-12-14', toDate: '2026-12-16' }, '2026-12-17', '2026-12-20')).toBe(false)
     expect(O.hshiftRequestTouches({ _id: 'x', employeeId: 'e1', shift: 'office', status: 'approved', fromDate: '', toDate: '' }, '2026-12-01', '2026-12-31')).toBe(false) // a person request needs both days
+  })
+})
+
+describe('department default shifts (settings/hrm_departments): parity with js/hrm-shifts.js', () => {
+  const DOCS: Array<[string, unknown]> = [
+    ['legacy names only', { names: ['Stitching', 'Cutting', 'Brand Team'], updatedBy: 'afnan' }],
+    ['template defaults', { names: ['Stitching', 'Quality Check'], shifts: { Stitching: 'office', 'Quality Check': 'cutting', 'Brand Team': 'fulfilment' } }],
+    ['custom default', { names: ['Brand Team'], shifts: { 'Brand Team': 'custom', Stitching: 'custom' }, custom: { 'Brand Team': { start: '11:00', end: '19:00', lunchMinutes: 45 }, Stitching: { start: '06:00', end: '14:00', lunchMinutes: 30 } } }],
+    ['case and spacing', { names: [], shifts: { '  BRAND   team ': 'custom', STITCHING: 'store_room', OFFICE: 'cleaning' }, custom: { '  BRAND   team ': { start: '12:00', end: '20:00', lunchMinutes: 0 } } }],
+    ['broken entries dropped', { names: [], shifts: { 'Brand Team': 'custom', Stitching: 'bogus', Office: 7, '': 'office', Cutting: 'custom' }, custom: { 'Brand Team': { start: '25:00', end: '19:00', lunchMinutes: 45 }, Cutting: { start: '08:00', end: '16:00', lunchMinutes: 241 } } }],
+    ['shifts is an array', { shifts: ['office'], custom: 'x' }],
+    ['not an object', 'junk'],
+    ['null', null],
+    ['empty', {}],
+  ]
+  const DEPT_EMPS: Record<string, unknown>[] = [
+    { _id: 'e1', name: 'Stitcher', department: 'Stitching', k40UserId: '11', paygrade: 'L2', basicSalary: 30000 },
+    { _id: 'e2', name: 'Brand', department: 'brand team', k40UserId: '12', paygrade: 'P2', basicSalary: 50000 },
+    { _id: 'e3', name: 'Brand caps', department: '  BRAND  TEAM ', k40UserId: '13', paygrade: 'P3', basicSalary: 60000 },
+    { _id: 'e4', name: 'QC', department: 'Quality Check', k40UserId: '14', paygrade: 'P1', basicSalary: 40000 },
+    { _id: 'e5', name: 'Own times', department: 'Brand Team', shiftStart: '07:00', shiftEnd: '15:00', k40UserId: '15' },
+    { _id: 'e6', name: 'Nobody', department: '', k40UserId: '16' },
+    { _id: 'e7', name: 'Cutting', department: 'Cutting', k40UserId: '17' },
+    { _id: 'e8', name: 'Elsewhere', department: 'Elsewhere', k40UserId: '18' },
+  ]
+  const base = { shiftTemplatesActive: true, overtimeActive: true, overtimeFrom: '2026-12-01', shiftTemplates: { stitching: T('08:00', '17:00'), office: T('10:00', '19:00', { workDays: [1, 2, 3, 4, 5] }) } }
+  const pols = (doc: unknown): unknown[] => [{ ...base, deptShifts: doc }, { ...base, shiftTemplatesFrom: '2026-12-10', deptShifts: doc }, { shiftTemplatesActive: false, deptShifts: doc }, { deptShifts: doc }]
+  const KHI = (day: string, hh: number) => Date.parse(day + 'T00:00:00Z') + (hh - 5) * 3600000
+  const D2 = ['2026-12-09', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-19', '2026-12-25']
+
+  it('the policy carries the same deptShifts on both sides', () => {
+    for (const [name, doc] of DOCS) for (const p of pols(doc)) expect(normOut(S.shiftPolicy(p)), name).toEqual(normOut(O.hshiftPolicy(p)))
+  })
+  it('matchDept: a stored shift wins, then the built-in table', () => {
+    for (const [name, doc] of DOCS)
+      for (const t of ['Stitching', ' stitching ', 'Brand Team', 'BRAND TEAM', 'brand  team', 'Quality Check', 'Cutting', 'Cutting Dept', 'Office', 'Nowhere', '', null, undefined, 4])
+        expect(j(S.matchDept(t, S.shiftPolicy({ deptShifts: doc }))), name + ' ' + String(t)).toEqual(j(O.hshiftMatchDept(t, O.hshiftPolicy({ deptShifts: doc }))))
+  })
+  it('resolve, late cutoff, day facts, overtime, paid minutes and unassigned equal the original', () => {
+    for (const [name, doc] of DOCS)
+      for (const p of pols(doc)) {
+        for (const d of D2)
+          for (const e of DEPT_EMPS) {
+            expect(normOut(S.resolveShift(e, d, p)), name).toEqual(normOut(O.hshiftResolve(e, d, p)))
+            expect(S.lateCutoff(e, d, p), name).toBe(O.hshiftLateCutoff(e, d, p))
+            for (const pu of PUNCHES.slice(0, 6)) {
+              expect(normOut(S.dayFacts(e, d, pu, p, null, true)), name).toEqual(normOut(O.hshiftDayFacts(e, d, pu, p, null, true)))
+              expect(normOut(S.computeOt(e, d, pu, p, true)), name).toEqual(normOut(O.hshiftComputeOt(e, d, pu, p, true)))
+            }
+          }
+        expect(normOut(S.unassigned(DEPT_EMPS as any, S.shiftPolicy(p)))).toEqual(normOut(O.hshiftUnassigned(DEPT_EMPS, p)))
+      }
+  }, 120000)
+  it('with a request the request still wins; without dates nothing else changes', () => {
+    const p = { ...base, deptShifts: DOCS[2][1] }
+    const l = [{ _id: 'r1', employeeId: 'e2', shift: 'cutting', status: 'approved', fromDate: '2026-12-15', toDate: '2026-12-15', decidedAt: KHI('2026-12-14', 9) }]
+    for (const d of D2) for (const e of DEPT_EMPS) expect(normOut(S.resolveShift(e, d, p, l as any))).toEqual(normOut(O.hshiftResolve(e, d, p, l)))
+    expect(O.hshiftResolve(DEPT_EMPS[1], '2026-12-15', p, l)).toMatchObject({ source: 'request', template: 'cutting' })
+  })
+  it('what a stored default does', () => {
+    const tpl = O.hshiftResolve(DEPT_EMPS[0], '2026-12-15', { ...base, deptShifts: DOCS[1][1] })
+    expect(tpl).toMatchObject({ source: 'department', start: '10:00', end: '19:00', template: 'office' })
+    const cus = O.hshiftResolve(DEPT_EMPS[2], '2026-12-15', { ...base, deptShifts: DOCS[2][1] })
+    expect(cus).toMatchObject({ source: 'department', start: '11:00', end: '19:00', template: null, lunchMinutes: 45, graceLate: 30, graceEarly: 0, workDay: true })
+    expect(O.hshiftResolve(DEPT_EMPS[2], '2026-12-13', { ...base, deptShifts: DOCS[2][1] }).workDay).toBe(false) // Sunday off
+    expect(O.hshiftPaidMinutes(cus, O.hshiftPolicy(base))).toBe(435) // 11:00 to 19:00 minus 45
+    // the person's own times still beat the department's, and their lunch is not the department's
+    expect(O.hshiftResolve(DEPT_EMPS[4], '2026-12-15', { ...base, deptShifts: DOCS[2][1] })).toMatchObject({ source: 'employee', start: '07:00', end: '15:00' })
+    expect(O.hshiftResolve(DEPT_EMPS[4], '2026-12-15', { ...base, deptShifts: DOCS[2][1] }).lunchMinutes).toBeUndefined()
+  })
+  it('legacy docs and templates-off days are byte-identical to no doc at all', () => {
+    for (const p0 of [base, { shiftTemplatesActive: false }, {}])
+      for (const d of D2) for (const e of DEPT_EMPS) {
+        const none = j(O.hshiftResolve(e, d, p0))
+        expect(j(O.hshiftResolve(e, d, { ...p0, deptShifts: DOCS[0][1] }))).toEqual(none)
+        expect(j(O.hshiftResolve(e, d, { ...p0, deptShifts: 'junk' }))).toEqual(none)
+      }
+    for (const e of DEPT_EMPS) for (const d of D2) expect(j(O.hshiftResolve(e, d, { shiftTemplatesActive: false, deptShifts: DOCS[2][1] }))).toEqual(j(O.hshiftResolve(e, d, { shiftTemplatesActive: false })))
+  })
+  it('the page-level doc (hshiftSetDeptDoc) is read when the policy carries none, and never throws', () => {
+    const p = { ...base }
+    const want = (e: any, d: string) => j(S.resolveShift(e, d, { ...p, deptShifts: DOCS[2][1] }))
+    try {
+      O.hshiftSetDeptDoc(DOCS[2][1])
+      for (const e of DEPT_EMPS) for (const d of D2) expect(j(O.hshiftResolve(e, d, p))).toEqual(want(e, d))
+      // a policy that carries its own doc wins over the page-level one
+      expect(j(O.hshiftResolve(DEPT_EMPS[1], '2026-12-15', { ...p, deptShifts: DOCS[0][1] }))).toEqual(j(S.resolveShift(DEPT_EMPS[1], '2026-12-15', p)))
+      for (const bad of ['junk', null, undefined, 5, [], { shifts: 'x' }]) expect(() => O.hshiftSetDeptDoc(bad)).not.toThrow()
+      O.hshiftSetDeptDoc('junk')
+      for (const e of DEPT_EMPS) expect(j(O.hshiftResolve(e, '2026-12-15', p))).toEqual(j(S.resolveShift(e, '2026-12-15', p)))
+    } finally {
+      O.hshiftSetDeptDoc(null)
+    }
   })
 })

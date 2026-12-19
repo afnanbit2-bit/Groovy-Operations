@@ -3226,5 +3226,33 @@ service cloud.firestore {
         && ((gpReqIsEdit(o) && isGpManager()) || isOwner());
     }
     // END Gate Pass Phase 9
+
+    // Attendance requests (HRM portal): staff file their own, an HRM approver decides.
+    function atrKeys() { return ['employeeId','employeeName','employeeUsername','day','reason','fix','time','note','status','createdAt','decidedBy','decidedByName','decidedAt','decisionNote']; }
+    match /attendance_requests/{id} {
+      allow read: if isQaRead() || isOM() || psReadOwn();
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(atrKeys()) && request.resource.data.keys().hasAll(atrKeys())
+        && phBy(request.resource.data.employeeUsername)
+        && (request.auth.token.get('empId', '') == request.resource.data.employeeId
+            || empIsMine(get(/databases/$(database)/documents/employees/$(request.resource.data.employeeId)).data))
+        && phIsDayStr(request.resource.data.day)
+        && request.resource.data.reason in ['Machine fault','Forgot to punch','On duty outside']
+        && request.resource.data.fix in ['IN','OUT','Whole day']
+        && request.resource.data.time is string && request.resource.data.time.size() <= 5
+        && request.resource.data.note is string && request.resource.data.note.size() >= 10 && request.resource.data.note.size() <= 300
+        && request.resource.data.employeeName is string && request.resource.data.employeeName.size() <= 80
+        && request.resource.data.status == 'waiting'
+        && math.abs(request.resource.data.createdAt - request.time.toMillis()) <= 300000
+        && request.resource.data.decidedBy == '' && request.resource.data.decidedByName == ''
+        && request.resource.data.decidedAt == 0 && request.resource.data.decisionNote == '';
+      allow update: if isHrmExcuser() && resource.data.status == 'waiting'
+        && request.resource.data.status in ['approved','rejected']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
+        && phBy(request.resource.data.decidedBy) && request.resource.data.decidedBy != resource.data.employeeUsername
+        && request.resource.data.decidedByName is string && request.resource.data.decidedByName.size() <= 60
+        && math.abs(request.resource.data.decidedAt - request.time.toMillis()) <= 300000
+        && request.resource.data.decisionNote is string && request.resource.data.decisionNote.size() <= 300;
+      allow delete: if false;
+    }
   }
 }

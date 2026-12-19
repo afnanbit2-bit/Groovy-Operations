@@ -50,15 +50,20 @@ beforeEach(() => {
 })
 afterEach(() => { __setAttendanceSourceForTest(null); vi.restoreAllMocks() })
 
-describe('draft bar: no draft yet', () => {
-  it('shows "No draft" with Approve and Recalculate off, and the first Save draft writes the stamped draft and opens it', async () => {
+describe('draft bar: no draft yet (an unsaved preview)', () => {
+  it('opens the computed slip as "Not saved yet" with nothing written; Save draft writes the stamped draft', async () => {
     const f = fx()
+    f.calls.length = 0
     await openDan('owner', f)
+    expect(W(f)).toEqual([])
+    expect(f.peek('payslips', DAN)).toBeUndefined()
     expect(q('[data-testid=draft-bar]')!.dataset.state).toBe('none')
-    expect(txt('[data-testid=draft-chip]')).toBe('No draft')
-    expect(txt('[data-testid=draft-note]')).toMatch(/Approve stays off until a draft exists/)
-    expect(btn('[data-act=approve]').disabled).toBe(true)
-    expect(btn('[data-act=d-recalc]').disabled).toBe(true)
+    expect(q('[data-testid=no-slip]')).toBeNull()
+    expect(txt('[data-testid=slip-state]')).toBe('Not saved yet')
+    expect(txt('[data-testid=draft-chip]')).toBe('Not saved yet')
+    expect(txt('[data-testid=draft-note]')).toMatch(/Approve saves it as a draft and approves it in one step/)
+    expect(btn('[data-act=approve]').disabled).toBe(false)
+    expect(btn('[data-act=d-recalc]').disabled).toBe(false)
     expect(btn('[data-act=d-save]').disabled).toBe(false)
     f.calls.length = 0
     await click('[data-act=d-save]')
@@ -66,24 +71,48 @@ describe('draft bar: no draft yet', () => {
     expect(s).toMatchObject({ status: 'draft', employeeId: 'EMP-0046', createdVia: 'individual', rev: 1 })
     expect(stampOf(s)!.recalculatedAt).toBeNull()
     expect(f.calls.filter((c) => c.op === 'transact').length).toBe(1)
-    // the payslip dialog is open on the new draft: saved chip in 12-hour time, Approve on
     expect(q('[data-testid=slip-detail]')).toBeTruthy()
     expect(txt('[data-testid=draft-chip]')).toMatch(/^Draft saved \d{1,2}:\d{2} (AM|PM)$/)
     expect(btn('[data-act=approve]').disabled).toBe(false)
     expect(errors).toEqual([])
   })
-  it('a piece-rate person is refused in plain words, nothing written', async () => {
+  it('Recalculate on the preview re-reads and still writes nothing', async () => {
+    const f = fx()
+    await openDan('owner', f)
+    f.calls.length = 0
+    await click('[data-act=d-recalc]')
+    expect(W(f)).toEqual([])
+    expect(txt('[data-testid=slip-state]')).toBe('Not saved yet')
+  })
+  it('Approve with no draft saves the draft and approves it in one action', async () => {
+    const f = fx()
+    await openDan('owner', f)
+    await click('[data-act=approve]')
+    expect(f.peek('payslips', DAN)).toMatchObject({ status: 'approved', employeeId: 'EMP-0046' })
+    expect(txt('[data-testid=draft-chip]')).toBe('Approved and locked')
+    expect(errors).toEqual([])
+  })
+  it('Mustafa sees the computed slip, can not save or approve it, and nothing is written', async () => {
+    const f = fx()
+    f.calls.length = 0
+    await openDan('manager', f)
+    expect(q('[data-testid=slip-detail]')).toBeTruthy()
+    expect(txt('[data-testid=slip-state]')).toBe('Not saved yet')
+    expect(btn('[data-act=d-save]').disabled).toBe(true)
+    expect(btn('[data-act=approve]').disabled).toBe(true)
+    expect(W(f)).toEqual([])
+  })
+  it('a piece-rate person shows the plain reason in the dialog, nothing written', async () => {
     const f = fx()
     await boot({ role: 'owner', path: '/payroll', adapter: f })
     await settle()
     const s = usePayrollStore()
     const piece = s.due.find((r) => !r.slip && r.payType === 'piece')
     if (!piece) throw new Error('fixture has no piece-rate person due')
+    f.calls.length = 0
     ;(q(`[data-due=${piece.empId}] [data-act=open]`) as HTMLElement).click()
     await settle()
-    f.calls.length = 0
-    await click('[data-act=d-save]')
-    expect(txt('[data-testid=draft-error]')).toMatch(/GRVY Ops/)
+    expect(txt('[data-testid=slip-unavailable]')).toMatch(/GRVY Ops/)
     expect(W(f)).toEqual([])
   })
 })
@@ -238,5 +267,19 @@ describe('draft bar: copy', () => {
     const t = txt('[data-testid=draft-bar]')
     expect(t).not.toMatch(/[\u2014\u2013]/)
     expect(t).not.toMatch(/\b(1[3-9]|2[0-3]):\d{2}\b/)
+  })
+})
+
+describe('attendance warning on the slip', () => {
+  it('no warning when attendance is deliberately not counted for the period (attendanceCountsFrom blank): zeros are expected', async () => {
+    const f = fx()
+    Object.assign(f.peek('hrm_policies', 'main')!, { attendanceCountsFrom: '' })
+    await openDan('owner', f)
+    expect(q('[data-testid=att-warning]')).toBeNull()
+  })
+  it('no warning when attendance was counted and there are days', async () => {
+    const f = fx()
+    await openDan('owner', f)
+    expect(q('[data-testid=att-warning]')).toBeNull()
   })
 })

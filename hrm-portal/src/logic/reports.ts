@@ -10,12 +10,13 @@ import { gradeNumber } from './grade'
 import { fmtDate } from './format'
 import type { FmtKey } from './charts'
 import { isActiveEmployee } from './active'
+import { addDays } from './holidays'
 type Rec = Record<string, any>
 
 export const r1 = (v: number) => Math.round(v * 10) / 10
 export const RP_CATS: Array<[string, string]> = [['att', 'Attendance'], ['time', 'Time and overtime'], ['leave', 'Leave'], ['money', 'Payroll and money'], ['people', 'People']]
-export type RangeKey = 'this' | 'last' | 'last3'
-export const RANGE_LABEL: Record<RangeKey, string> = { this: 'This month', last: 'Last month', last3: 'Last 3 months' }
+export type RangeKey = 'today' | 'yesterday' | 'days7' | 'this' | 'last' | 'last3'
+export const RANGE_LABEL: Record<RangeKey, string> = { today: 'Today', yesterday: 'Yesterday', days7: 'Last 7 days', this: 'This month', last: 'Last month', last3: 'Last 3 months' }
 
 export interface Filters { range: RangeKey; dept: string; grade: string; q: string; group: 'none' | 'dept' | 'grade'; chart: 'bar' | 'line'; sort: { k: string; dir: 1 | -1 } | null; data?: boolean }
 export const DEFAULT_FILTERS: Filters = { range: 'this', dept: '', grade: '', q: '', group: 'none', chart: 'bar', sort: null }
@@ -64,7 +65,13 @@ const short = (iso: string) => fmtDate(iso).replace(/ \d{4}$/, '')
 export function rangeFor(key: RangeKey, today: string): RangeSpec {
   const mk = today.slice(0, 7)
   let cur: Span, prev: Span | null
-  if (key === 'this') {
+  if (key === 'today' || key === 'yesterday' || key === 'days7') {
+    // day windows: `today` is the Karachi day; the comparison is the same-length window immediately before
+    const n = key === 'days7' ? 7 : 1
+    const end = key === 'yesterday' ? addDays(today, -1) : today
+    cur = { start: addDays(end, 1 - n), end }
+    prev = { start: addDays(end, 1 - 2 * n), end: addDays(end, -n) }
+  } else if (key === 'this') {
     cur = { start: mk + '-01', end: today }
     const pk = shiftMonth(mk, -1),
       dd = Math.min(+today.slice(8, 10), +lastDayOf(pk).slice(8, 10))
@@ -78,8 +85,8 @@ export function rangeFor(key: RangeKey, today: string): RangeSpec {
     cur = { start: shiftMonth(mk, -3) + '-01', end: lastDayOf(shiftMonth(mk, -1)) }
     prev = null // six months of feed reads for a comparison nobody asked for; the mock also has none for this range
   }
-  const rt = (s: Span) => fmtDate(s.start) + ' to ' + fmtDate(s.end)
-  return { cur, prev, text: rt(cur), vs: prev ? 'vs ' + short(prev.start) + ' to ' + fmtDate(prev.end) : '', sub: rt(cur) + (prev ? ', compared with ' + rt(prev) : ', with no earlier period to compare with') }
+  const rt = (s: Span) => (s.start === s.end ? fmtDate(s.start) : fmtDate(s.start) + ' to ' + fmtDate(s.end))
+  return { cur, prev, text: rt(cur), vs: prev ? 'vs ' + (prev.start === prev.end ? fmtDate(prev.end) : short(prev.start) + ' to ' + fmtDate(prev.end)) : '', sub: rt(cur) + (prev ? ', compared with ' + rt(prev) : ', with no earlier period to compare with') }
 }
 /** The calendar months a span touches (what the feed loader needs). */
 export function monthsOf(s: Span): string[] {
