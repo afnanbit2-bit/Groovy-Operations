@@ -29,7 +29,7 @@ describe('HttpSignupApi (the real client)', () => {
     expect(calls[0].url).toBe(SIGNUP_ENDPOINT)
     expect(calls[0].init.method).toBe('POST')
     expect((calls[0].init.headers as Record<string, string>).Authorization).toBe('Bearer TOK')
-    expect(JSON.parse(String(calls[0].init.body))).toEqual({ action: 'reject', id: 'SR-1', reason: 'no' })
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ action: 'reject', requestId: 'SR-1', id: 'SR-1', reason: 'no' })
   })
   it('no token: nothing is sent', async () => {
     let sent = false
