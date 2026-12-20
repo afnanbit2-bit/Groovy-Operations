@@ -29,6 +29,14 @@ afterEach(() => {
 const live = () => vi.stubEnv('VITE_RECRUITMENT_WRITE', 'live')
 const form = (o: Partial<R.JobForm> = {}): R.JobForm => ({ ...R.newForm(), title: 'Store Keeper', dept: 'Store Room', vac: '1', grade: 'Grade 2', salMin: '35000', salMax: '42000', skills: ['Stock counts'], ...o })
 
+// A draft can only be left over from before (the form now always saves open), so the tests put one in the store the way the old form did.
+async function seedDraft(o: Partial<R.JobForm> = { salMin: '', salMax: '' }): Promise<string> {
+  const doc = R.buildOpening(form(o), 'Draft', { now: Date.parse('2026-12-18T10:00:00+05:00'), today: '2026-12-18', by: 'afnan', byName: 'Afnan' }, 'OP-008')
+  await f.set('job_openings', 'dr1', doc as unknown as Record<string, unknown>, { merge: false })
+  f.calls.length = 0
+  return 'dr1'
+}
+
 describe('reads', () => {
   it('an owner loads all four collections and the employee list for the pickers', async () => {
     sign('owner', 'afnan', true)
@@ -135,7 +143,7 @@ describe('flag ON: the writes', () => {
     expect(st.openings[0]._id).toBe(r.id)
     expect(st.openings[0].status).toBe('Open')
   })
-  it('an invalid form writes nothing; no salary range saves a draft (the live rules refuse an open request without one)', async () => {
+  it('an invalid form writes nothing; a blank salary saves an OPEN request the live rules accept', async () => {
     live()
     sign('owner', 'afnan')
     const st = useRecruitmentStore()
@@ -144,24 +152,25 @@ describe('flag ON: the writes', () => {
     expect(await st.saveRequest(form({ salMax: '' }))).toMatchObject({ ok: false })
     expect(W(f)).toEqual([])
     const d = await st.saveRequest(form({ salMin: '', salMax: '' }))
-    expect(d).toMatchObject({ ok: true, status: 'Draft' })
-    expect(d.message).toMatch(/draft.*salary range/i)
-    expect(W(f)[0].data).toMatchObject({ status: 'Draft', posted: '', salaryMin: 0 })
+    expect(d).toMatchObject({ ok: true, status: 'Open', message: 'Hiring request saved. It is open and in the list.' })
+    expect(W(f)[0].data).toMatchObject({ status: 'Open', salaryMin: 0, salaryMax: 0 })
+    expect(W(f)[0].data!.posted).not.toBe('')
+    expect(openingRuleCheck(null, W(f)[0].data as Record<string, unknown>)).toBe('')
+    expect(await st.saveRequest(form({ salMin: '50000', salMax: '40000' }))).toMatchObject({ ok: false, message: 'Fix the highlighted fields.' })
   })
   it('a draft is saved, edited and opened as the SAME document (rev counts up, ref kept)', async () => {
     live()
     sign('owner', 'afnan')
+    const did = await seedDraft()
     const st = useRecruitmentStore()
     await st.load()
-    const d = await st.saveRequest(form({ salMin: '', salMax: '' }))
-    // the status menu cannot open it as it stands
-    expect((await st.moveOpening(d.id!, 'Open')).message).toMatch(/no salary range/)
+    const d = { id: did }
     const e = await st.saveRequest(form(), d.id)
     expect(e).toMatchObject({ ok: true, status: 'Open' })
     const w = W(f)
-    expect(w).toHaveLength(2)
-    expect(w[1]).toMatchObject({ op: 'set', collection: 'job_openings', id: d.id })
-    expect(w[1].data).toMatchObject({ ref: 'OP-008', status: 'Open', rev: 2, salaryMin: 35000 })
+    expect(w).toHaveLength(1)
+    expect(w[0]).toMatchObject({ op: 'set', collection: 'job_openings', id: d.id })
+    expect(w[0].data).toMatchObject({ ref: 'OP-008', status: 'Open', rev: 2, salaryMin: 35000 })
     // an open request cannot be re-edited as a draft
     expect((await st.saveRequest(form({ title: 'Changed' }), d.id)).message).toMatch(/Only a draft/)
     expect(st.openings.filter((o) => o._id === d.id)).toHaveLength(1)
@@ -440,8 +449,9 @@ describe('where it is posted: channels (the live rules are enforced by the simul
     expect(r11).toMatchObject({ ok: false })
     expect(r11.message).toMatch(/up to 10 channels/)
     expect(W(f)).toHaveLength(n)
-    const d = await st.saveRequest(form({ salMin: '', salMax: '' }))
-    expect((await st.addChannel(d.id!, ch(), st.openingOf(d.id!)!.rev)).message).toMatch(/draft cannot be posted/)
+    const did = await seedDraft()
+    await st.load(true)
+    expect((await st.addChannel(did, ch(), st.openingOf(did)!.rev)).message).toMatch(/draft cannot be posted/)
   })
   it('an invalid channel writes nothing', async () => {
     const st = await setup()

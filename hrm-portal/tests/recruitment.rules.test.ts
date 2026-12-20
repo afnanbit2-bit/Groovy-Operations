@@ -1,5 +1,6 @@
 // Keeps the PROPOSED rules (rules/recruitment.rules.txt) and the code in step: the key lists the rules demand must be exactly the keys the
 // builders write and the registry maps. The rules themselves are proven against the emulator (tests/rules-emulator-hrm-portal.js).
+import { openingRuleCheck } from '@/data/openingRules'
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -29,6 +30,15 @@ describe('proposed recruitment rules match the code', () => {
     for (const k of ['sources', 'rounds', 'questions', 'autoReject', 'reviewer', 'channels']) expect(Object.keys(opening), k).not.toContain(k)
     expect(rules).toContain("d.status in ['Draft','Open','On hold','Closed','Filled']")
     expect(rules).toContain('Draft>Open|Open>(On hold|Closed|Filled)|On hold>(Open|Closed|Filled)|Closed>(Open|Filled)|Filled>Open')
+  })
+  it('a request that is not a draft needs a department and a posted date, not a salary; the repo rules and openingRuleCheck agree', () => {
+    expect(rules).toContain("(d.status == 'Draft' || (d.dept.size() >= 1 && d.posted != ''))")
+    expect(rules).not.toContain('d.salaryMin >= 1')
+    const base = { ...opening, status: 'Open', rev: 1, channels: [] } as Record<string, unknown>
+    for (const [lo, hi] of [[0, 0], [0, 40000], [10000000, 10000000]]) expect(openingRuleCheck(null, { ...base, salaryMin: lo, salaryMax: hi }), `${lo}-${hi}`).toBe('')
+    expect(openingRuleCheck(null, { ...base, salaryMin: 50000, salaryMax: 40000 })).toBe('salary')
+    expect(openingRuleCheck(null, { ...base, salaryMin: 0, salaryMax: 10000001 })).toBe('salary')
+    expect(openingRuleCheck(null, { ...base, salaryMin: -1, salaryMax: 5 })).toBe('salary')
   })
   it('applicant keys', () => {
     expect(sorted(keysOf('jaKeys'))).toEqual(sorted(Object.keys(cand)))

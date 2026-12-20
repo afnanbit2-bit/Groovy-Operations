@@ -37,8 +37,7 @@ describe('hiring request validation', () => {
     expect(R.validateAll(good({ salMin: '', salMax: '30000' })).salMin).toMatch(/minimum too/)
     expect(R.validateAll(good({ salMin: '50000', salMax: '40000' })).salMax).toBe('Maximum must be at least the minimum.')
     expect(R.validateAll(good({ salMin: '40,000', salMax: '55,000' }))).toEqual({})
-    expect(R.hasSalary(good())).toBe(true)
-    expect(R.hasSalary(good({ salMin: '', salMax: '' }))).toBe(false)
+    expect(R.validateAll(good({ salMin: '', salMax: '' }))).toEqual({})
   })
   it('needed by is optional but must be a real date; notes are capped', () => {
     expect(R.validateAll(good({ needed: '2027-01-05' }))).toEqual({})
@@ -109,11 +108,9 @@ describe('buildOpening and the status moves', () => {
     expect(R.moveOpening(open, 'Draft', ctx)).toMatchObject({ ok: false })
     expect(R.moveOpening({ ...open, status: 'On hold' }, 'Closed', ctx)).toMatchObject({ ok: true })
   })
-  it('a draft that is incomplete, or has no salary, cannot be marked open', () => {
+  it('a draft that is incomplete cannot be marked open; a blank salary does not stop it', () => {
     const noSal = R.buildOpening(good({ salMin: '', salMax: '' }), 'Draft', ctx, 'OP-001')
-    const r = R.moveOpening(noSal, 'Open', ctx)
-    expect(r.ok).toBe(false)
-    expect((r as { message: string }).message).toMatch(/no salary range/)
+    expect(R.moveOpening(noSal, 'Open', ctx)).toMatchObject({ ok: true, data: { status: 'Open', salaryMin: 0 } })
     const bad = R.buildOpening(good({ title: '' }), 'Draft', ctx, 'OP-001')
     expect((R.moveOpening(bad, 'Open', ctx) as { message: string }).message).toMatch(/Edit draft/)
     expect(R.moveOpening(R.buildOpening(good(), 'Draft', ctx, 'OP-002'), 'Open', ctx)).toMatchObject({ ok: true, data: { status: 'Open', posted: '2026-12-18' } })

@@ -71,8 +71,8 @@
         && rcDate(d.posted)
         && d.createdBy is string && d.createdBy.size() <= 64 && d.createdByName is string && d.createdByName.size() <= 80
         && d.createdAt is int && d.updatedAt is int && d.rev is int
-        // a request that is not a draft is complete: a department and a salary range
-        && (d.status == 'Draft' || (d.dept.size() >= 1 && d.salaryMin >= 1 && d.posted != ''));
+        // a request that is not a draft is complete: a department and a posted date (the salary is optional: blank saves as 0 to 0)
+        && (d.status == 'Draft' || (d.dept.size() >= 1 && d.posted != ''));
     }
     function joCreateOk(d) {
       return joShapeOk(d) && d.rev == 1 && d.status in ['Draft','Open'] && d.createdBy == rcEmail();

@@ -122,14 +122,14 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
   }
 
   // ---- hiring requests (owners)
-  /** Create a request, or save a draft again (`editId`). A request with a salary range is saved open; one without is saved as a draft, because the live rules refuse an open one with no salary. */
+  /** Create a request, or save a draft again (`editId`). A new request is saved open (the salary is optional); editing a draft saves it open too. */
   async function saveRequest(form: R.JobForm, editId = ''): Promise<Done & { id?: string; status?: R.OpeningStatus }> {
     const g = gate(true, 'make hiring requests')
     if (g) return g
     if (Object.keys(R.validateAll(form)).length) return fail('Fix the highlighted fields.')
-    const as: R.OpeningStatus = R.hasSalary(form) ? 'Open' : 'Draft'
+    const as: R.OpeningStatus = 'Open'
     const c = ctx()
-    const said = as === 'Open' ? 'Hiring request saved. It is open and in the list.' : 'Saved as a draft: a request needs a salary range before it can be opened. Add one, then save again.'
+    const said = 'Hiring request saved. It is open and in the list.'
     try {
       if (editId) {
         const prev = await fresh<R.OpeningDoc>('Job Opening', editId)

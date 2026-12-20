@@ -185,9 +185,6 @@ export function validateAll(d: JobForm): Errors {
   if (d.notes.length > LIMITS.requestNotes) e.notes = `Keep the notes under ${LIMITS.requestNotes} characters.`
   return e
 }
-/** The live rules refuse an opening that is not a draft without a salary range, so a request with none is saved as a draft. */
-export const hasSalary = (d: Pick<JobForm, 'salMin' | 'salMax'>) => num(d.salMin) >= 1 && num(d.salMax) >= 1
-
 export const salaryText = (min: unknown, max: unknown) => {
   const a = num(min)
   const b = num(max)
@@ -290,7 +287,6 @@ export function formFromOpening(o: OpeningDoc): JobForm {
 /** Why a draft cannot be opened yet ('' when it can). */
 export function openBlocker(o: OpeningDoc): string {
   if (Object.keys(validateAll(formFromOpening(o))).length) return 'This draft is not complete. Press Edit draft, fix the highlighted fields, then mark it open.'
-  if (!(o.salaryMin >= 1 && o.salaryMax >= 1)) return 'This draft has no salary range. Press Edit draft, add one, then mark it open.'
   return ''
 }
 

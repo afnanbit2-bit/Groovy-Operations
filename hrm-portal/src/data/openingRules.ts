@@ -42,7 +42,7 @@ function shapeOk(d: Doc): string {
   if (!str(d.reviewer ?? '', 0, 80) || typeof (d.autoReject ?? false) !== 'boolean') return 'reviewer or autoReject'
   if (!['Draft', 'Open', 'On hold', 'Closed', 'Filled'].includes(String(d.status))) return 'status'
   if (!str(d.createdBy, 0, 64) || !str(d.createdByName, 0, 80) || !int(d.createdAt, -Infinity) || !int(d.updatedAt, -Infinity) || !int(d.rev, -Infinity)) return 'stamps'
-  if (d.status !== 'Draft' && !(String(d.dept).length >= 1 && (d.salaryMin as number) >= 1 && d.posted !== '')) return 'a request that is not a draft needs a department, a salary range and a posted date'
+  if (d.status !== 'Draft' && !(String(d.dept).length >= 1 && d.posted !== '')) return 'a request that is not a draft needs a department and a posted date'
   return ''
 }
 const MOVES = /^(Draft>Open|Open>(On hold|Closed|Filled)|On hold>(Open|Closed|Filled)|Closed>(Open|Filled)|Filled>Open)$/
