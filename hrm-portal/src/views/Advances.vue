@@ -6,7 +6,7 @@ import AdvancesStaff from '@/components/AdvancesStaff.vue'
 import { useRequestsStore } from '@/stores/requests'
 import { useSession } from '@/auth/session'
 import { useFeature, useToast } from '@/composables'
-import { ADVANCE_PLANS, ADVANCE_REASON_MAX, planText } from '@/logic/requests'
+import { ADVANCE_REASON_MAX, planText } from '@/logic/requests'
 import { pkr } from '@/logic/payslip'
 
 const rq = useRequestsStore()
@@ -14,7 +14,7 @@ const session = useSession()
 const toast = useToast()
 const selfOn = useFeature('selfService')
 const worker = computed(() => session.role.value === 'worker')
-const f = ref({ amount: '', plan: 1, reason: '' })
+const f = ref({ amount: '', reason: '' })
 const msg = ref('')
 const busy = ref(false)
 const THEME: Record<string, string> = { pending: 'amber', approved: 'blue', paid: 'green', cleared: 'gray', rejected: 'red' }
@@ -25,11 +25,11 @@ onMounted(() => {
 async function send() {
   msg.value = ''
   busy.value = true
-  const r = await rq.sendAdvance({ amount: f.value.amount === '' ? NaN : Number(f.value.amount), reason: f.value.reason, plan: f.value.plan }, selfOn.value)
+  const r = await rq.sendAdvance({ amount: f.value.amount === '' ? NaN : Number(f.value.amount), reason: f.value.reason }, selfOn.value)
   busy.value = false
   if (r.ok) {
     toast(r.message)
-    f.value = { amount: '', plan: 1, reason: '' }
+    f.value = { amount: '', reason: '' }
   } else msg.value = r.message
 }
 </script>
@@ -44,7 +44,6 @@ async function send() {
           <div class="kcb">
             <form class="kform" style="grid-template-columns: 1fr" @submit.prevent="send">
               <div class="kf"><label for="adv-amt">Amount (PKR)</label><input id="adv-amt" v-model="f.amount" class="inp" type="number" min="1" inputmode="numeric" /></div>
-              <div class="kf"><label for="adv-plan">Repayment plan</label><select id="adv-plan" v-model.number="f.plan" class="inp"><option v-for="p in ADVANCE_PLANS" :key="p" :value="p">{{ planText(p) }}</option></select></div>
               <div class="kf"><label for="adv-why">Reason</label><textarea id="adv-why" v-model="f.reason" class="inp ta" rows="3" :maxlength="ADVANCE_REASON_MAX" /></div>
               <div v-if="msg" class="sb-errs" role="alert" data-testid="adv-msg">{{ msg }}</div>
               <div class="krow"><button class="btn pri" type="submit" :disabled="busy" data-testid="adv-send">Send request</button></div>

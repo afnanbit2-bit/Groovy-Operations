@@ -61,15 +61,18 @@ export const useAdvancesStore = defineStore('advances', () => {
     rows.value = rows.value.map((a) => (a._id === id ? { ...a, ...p } : a))
   }
 
-  async function approve(id: string, via: string): Promise<Done> {
+  async function approve(id: string, via: string, planIn?: unknown): Promise<Done> {
     const g = guard(true)
     if (g) return g
     const a = rows.value.find((x) => x._id === id)
     if (!a || a.status !== 'pending') return fail('That request is not pending.')
     if (!via.trim()) return fail('Write how it is paid (cash, bank or easypaisa).')
+    // the split is chosen here, by an owner or manager (a worker's request always arrives as plan 1); not chosen = the request keeps the plan it has
+    const plan = planIn === undefined ? undefined : A.planChoice(planIn)
+    if (plan === null) return fail('Pick a repayment plan.')
     busy.value = true
     try {
-      const update = A.approvePatch(via, who.actor.value, Date.now())
+      const update = A.approvePatch(via, who.actor.value, Date.now(), plan)
       const res = await store.value.transactStaff(async (tx) => {
         const r = await tx.get('Advance Request', id)
         if (!r) throw new Error('This advance request no longer exists. Reload the page.')

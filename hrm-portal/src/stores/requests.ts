@@ -128,7 +128,7 @@ export const useRequestsStore = defineStore('requests', () => {
     }
   }
 
-  async function sendAdvance(input: { amount: unknown; reason: unknown; plan: unknown }, flagOn: boolean): Promise<Done> {
+  async function sendAdvance(input: { amount: unknown; reason: unknown; plan?: unknown }, flagOn: boolean): Promise<Done> {
     if (!flagOn) return fail('Asking for an advance here needs new rules published first. Ask Mustafa, Afnan or Ammar to enter it for you.')
     const who = await me()
     if (!who) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')

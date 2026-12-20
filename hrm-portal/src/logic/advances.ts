@@ -50,7 +50,9 @@ export function buildRequest(emp: AdvEmp | null | undefined, input: NewAdvanceIn
   }
 }
 /** advApprove: the request patch, and the employee's new balance read INSIDE the transaction. */
-export const approvePatch = (via: string, actor: AdvActor, now: number) => ({ status: 'approved' as const, approvedBy: actor.name, approvedAt: now, paidVia: via.trim().toLowerCase() })
+export const approvePatch = (via: string, actor: AdvActor, now: number, plan?: number) => ({ status: 'approved' as const, approvedBy: actor.name, approvedAt: now, paidVia: via.trim().toLowerCase(), ...(plan === undefined ? {} : { monthDeductionPlan: plan }) })
+/** the repayment plan an owner or manager chose while approving (a worker's request always arrives as plan 1): one of ADVANCE_PLANS, else null */
+export const planChoice = (v: unknown): number | null => { const n = Number(v); return (ADVANCE_PLANS as readonly number[]).includes(n) ? n : null }
 export const approveBalance = (liveBalance: unknown, amount: unknown) => (Number(liveBalance) || 0) + (Number(amount) || 0)
 /** advReject */
 export const rejectPatch = (reason: string, actor: AdvActor, now: number) => ({ status: 'rejected' as const, rejectionReason: reason.trim(), approvedBy: actor.name, approvedAt: now })
