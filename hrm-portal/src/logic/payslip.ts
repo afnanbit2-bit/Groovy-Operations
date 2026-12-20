@@ -36,6 +36,10 @@ export interface SlipRecord {
   paid_by?: string
   piece_pay?: number
   overtime_pay?: number
+  /** stored pieceAdjustment (an owner's signed correction on a piece payslip; gross = piece earnings + amount) */
+  piece_adjustment?: { amount?: number; reason?: string } | null
+  /** stored attendance block: only the unpaid days an owner typed (js/payroll-core.js:736 manualDays, manualDeduction) are read */
+  attendance?: { manualDays?: number; manualDeduction?: number } | null
   /** stored deductionDetail (only the balances after this slip are read, for the PDF) */
   deduction_detail?: { advance?: { balanceAfter?: number }; loan?: { balanceAfter?: number } }
 }
@@ -64,6 +68,12 @@ export interface SlipView {
   lines: Array<{ label: string; sub?: string; amount: number; neg?: boolean }>
   time: Array<{ label: string; value: number }>
 }
+/** Unpaid days an owner typed on the payslip (js/hrm.js:4002-4003 'Unpaid days (N)'): they reduce the earnings like absence does, they are NOT in totalDeductions. */
+export function slipUnpaid(r: SlipRecord): { days: number; amount: number } {
+  return { days: n(r.attendance?.manualDays), amount: n(r.attendance?.manualDeduction) }
+}
+/** A piece payslip's owner adjustment, signed (gross = piece earnings + this). 0 when none. */
+export const slipPieceAdj = (r: SlipRecord): number => n(r.piece_adjustment?.amount)
 /** The stored figures, arranged like the mock's slip: earnings, time, deductions, net. */
 export function slipView(r: SlipRecord): SlipView {
   const lines: SlipView['lines'] = []
@@ -71,8 +81,12 @@ export function slipView(r: SlipRecord): SlipView {
   lines.push({ label: 'Basic salary', sub: piece ? 'Paid by piece' : undefined, amount: piece ? 0 : n(r.basic_salary) })
   if (n(r.overtime_pay)) lines.push({ label: 'Overtime', amount: n(r.overtime_pay) })
   if (n(r.piece_pay)) lines.push({ label: 'Piece earnings', amount: n(r.piece_pay) })
+  const adj = slipPieceAdj(r)
+  if (adj) lines.push({ label: 'Piece adjustment', sub: r.piece_adjustment?.reason || undefined, amount: Math.abs(adj), neg: adj < 0 })
   const ded: SlipView['lines'] = []
   if (n(r.absent_deduction)) ded.push({ label: `Absent ${n(r.absent_days)} day${n(r.absent_days) === 1 ? '' : 's'}`, sub: r.daily_rate ? `at ${Math.round(n(r.daily_rate)).toLocaleString('en-PK')} a day` : undefined, amount: n(r.absent_deduction), neg: true })
+  const up = slipUnpaid(r)
+  if (up.amount > 0) ded.push({ label: `Unpaid days (${up.days})`, amount: up.amount, neg: true })
   if (n(r.advance_deduction)) ded.push({ label: 'Advance', amount: n(r.advance_deduction), neg: true })
   if (n(r.loan_deduction)) ded.push({ label: 'Loan', amount: n(r.loan_deduction), neg: true })
   if (n(r.purchase_deduction)) ded.push({ label: 'Purchases', amount: n(r.purchase_deduction), neg: true })
