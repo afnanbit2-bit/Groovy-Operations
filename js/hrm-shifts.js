@@ -1328,6 +1328,13 @@ function hshiftHolidayChip(name){
 function hshiftHolidayBannerHTML(name){
   return`<div style="margin-bottom:12px;padding:10px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);font-size:14px"><span style="font-weight:700">&#9670; Public holiday: ${_hshiftEsc(name)}</span><span style="color:var(--muted)"> &middot; nobody is marked absent or late today, and nothing is deducted. Anyone who worked has overtime to approve.</span></div>`;
 }
+// Weekly off (Sunday by default): said in words with the same glyph. Nobody is absent or late.
+function hshiftWeeklyOffChip(){
+  return`<span style="display:inline-block;background:var(--surface-2);color:var(--text);border:1px solid var(--border);font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px">&#9670; Weekly off</span>`;
+}
+function hshiftWeeklyOffBannerHTML(){
+  return`<div style="margin-bottom:12px;padding:10px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);font-size:14px"><span style="font-weight:700">&#9670; Weekly off</span><span style="color:var(--muted)"> &middot; nobody is marked absent or late today, and nothing is deducted. Anyone who worked has overtime to approve.</span></div>`;
+}
 // A line above the monthly table naming the month's holidays ('' when there are none in force).
 function hshiftHolidayMonthNote(monthKey){
   const m=/^(\d{4})-(\d{2})$/.exec(String(monthKey||''));
