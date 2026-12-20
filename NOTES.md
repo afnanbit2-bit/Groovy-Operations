@@ -611,3 +611,9 @@
 
 ## Next
 - Afnan's Claude publishes the delivery rules BEFORE merge; then owner clicks "Update worker copy" once.
+
+
+## Working Days Per Month validation (Ammar-approved)
+- Decision: workingDaysPerMonth def gets min:1,max:31,errorText 'Enter a whole number from 1 to 31'; existing integer min/max branch of policyParse/_policyParse reused (errorText optional override). Save is per key, so a refused save writes nothing.
+- Files: js/hrm.js (def + _policyParse), hrm-portal/src/logic/policy.ts (same), hrm-portal/src/views/Policy.vue (inline error + Save disabled for number fields), tests/hrm-policy-save.test.js, hrm-portal/tests/policy.workingDays.test.ts, sw.js v482.
+- Gotcha: stored 0/NaN still read as 26 (`||26`, pcorePolicy); stored negatives via `||26` readers are not corrected (untouched, no migration).

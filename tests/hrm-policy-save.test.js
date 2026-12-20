@@ -81,5 +81,23 @@ module.exports=async function(){
     s.ok('one log row: key, old, new, trimmed reason',logs.length===1&&logs[0].policyKey==='lateGraceMinutes'&&logs[0].oldValue===30&&logs[0].newValue===40&&logs[0].reason==='new grace',J(logs[0]));
     s.ok('the "Policy saved" toast shows',x.toasts.indexOf('Policy saved ✓')>=0,J(x.toasts));
   }
+  s.section('Working Days Per Month: whole number 1 to 31 only');
+  for(const v of ['1','26','31']){
+    const x=mkApp(()=>'ok');x.show();
+    x.app.el('pol-workingDaysPerMonth').value=v;
+    await x.W().policySave('workingDaysPerMonth');await settle();
+    s.ok(v+' is accepted and written',x.doc().workingDaysPerMonth===Number(v)&&x.rows()===(v==='26'?0:1),J(x.doc().workingDaysPerMonth));
+  }
+  for(const v of ['0','32','26.5','','abc','-5','  ']){
+    const x=mkApp(()=>'because');x.show();
+    x.app.el('pol-lateGraceMinutes').value='45';           // another typed field must not be saved or lost
+    x.app.el('pol-workingDaysPerMonth').value=v;
+    const before=J(x.doc());
+    await x.W().policySave('workingDaysPerMonth');await settle();
+    s.ok(JSON.stringify(v)+' is refused with the plain message',x.toasts.indexOf('Enter a whole number from 1 to 31')>=0,J(x.toasts));
+    s.ok(JSON.stringify(v)+': nothing written (document unchanged, 0 log rows)',J(x.doc())===before&&x.rows()===0);
+    s.ok(JSON.stringify(v)+': the other typed field is still in its box',x.app.el('pol-lateGraceMinutes').value==='45');
+  }
+  s.ok('the error text has no dash',!/[\u2014\u2013]/.test('Enter a whole number from 1 to 31'));
   return s;
 };

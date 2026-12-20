@@ -2,7 +2,7 @@
 import { payDayNum } from './employees'
 /* Port of the policy definitions and the typed-value check of js/hrm.js (POLICY_DEFS, policyParse). Extracted from the original; tests/hrmPure.parity.test.ts compares them. */
 export const POLICY_DEFS=[
-  {key:'workingDaysPerMonth',label:'Working Days Per Month',desc:'Used for daily rate calculation: salary ÷ working days',type:'number',def:26},
+  {key:'workingDaysPerMonth',label:'Working Days Per Month',desc:'Used for daily rate calculation: salary ÷ working days',type:'number',min:1,max:31,errorText:'Enter a whole number from 1 to 31',def:26},
   {key:'defaultShiftStart',label:'Default Shift Start',desc:'Used when an employee has no per-employee Shift Start',type:'time',def:'09:00'},
   {key:'defaultShiftEnd',label:'Default Shift End',desc:'Used when an employee has no per-employee Shift End',type:'time',def:'17:00'},
   {key:'lateGraceMinutes',label:'Late Grace Minutes',desc:'Punch-in after (Shift Start + grace) is marked late',type:'number',def:30},
@@ -65,7 +65,7 @@ export function policyParse(def,raw){
     }
     if(def.min!=null||def.max!=null){
       const lo=def.min!=null?def.min:-Infinity,hi=def.max!=null?def.max:Infinity;
-      if(String(raw==null?'':raw).trim()===''||!Number.isInteger(n)||n<lo||n>hi)return{ok:false,error:`${def.label} must be a whole number from ${def.min} to ${def.max}.`};
+      if(String(raw==null?'':raw).trim()===''||!Number.isInteger(n)||n<lo||n>hi)return{ok:false,error:def.errorText||`${def.label} must be a whole number from ${def.min} to ${def.max}.`};
     }
     return{ok:true,value:n};
   }

@@ -10,7 +10,7 @@ import NeedsRules from '@/components/NeedsRules.vue'
 import LeaveRulesCard from '@/components/LeaveRulesCard.vue'
 import Icon from '@/components/Icon.vue'
 import { useDefsStore, type PolicyDef } from '@/stores/policy'
-import { POLICY_DEFS } from '@/logic/policy'
+import { POLICY_DEFS, policyParse } from '@/logic/policy'
 import { useToast } from '@/composables'
 import { whyOff } from '@/data/offReasons'
 import { fmtDate, fmtTime12 } from '@/logic/format'
@@ -46,6 +46,12 @@ const saved = (d: PolicyDef) => {
 }
 const val = (d: PolicyDef) => (drafts.value[d.key] !== undefined ? drafts.value[d.key] : saved(d))
 const changed = (d: PolicyDef) => val(d) !== saved(d)
+/** A typed number that the save check would refuse (same policyParse as the save), shown under the box while it is typed. */
+const fieldErr = (d: PolicyDef) => {
+  if (d.type !== 'number' || !changed(d)) return ''
+  const r = policyParse(d, val(d))
+  return r.ok ? '' : r.error || 'Not a valid value.'
+}
 const shown = (d: PolicyDef) => {
   const v = saved(d)
   if (d.type === 'toggle') return v === 'true' ? 'On' : 'Off'
@@ -92,9 +98,10 @@ async function go() {
               <div v-if="ps.isOwner" class="kf">
                 <select v-if="d.type === 'toggle'" :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :value="val(d)" @change="set(d, ($event.target as HTMLSelectElement).value)"><option value="true">On</option><option value="false">Off</option></select>
                 <select v-else-if="d.type === 'select'" :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :value="val(d)" @change="set(d, ($event.target as HTMLSelectElement).value)"><option v-for="o in d.options" :key="o" :value="o">{{ o }}</option></select>
-                <input v-else :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :type="d.type === 'time' ? 'time' : d.type === 'date' ? 'date' : 'text'" :inputmode="d.type === 'number' ? 'decimal' : undefined" :value="val(d)" @input="set(d, ($event.target as HTMLInputElement).value)" />
+                <input v-else :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :type="d.type === 'time' ? 'time' : d.type === 'date' ? 'date' : 'text'" :inputmode="d.type === 'number' ? 'decimal' : undefined" :value="val(d)" @input="set(d, ($event.target as HTMLInputElement).value)" :aria-invalid="fieldErr(d) ? 'true' : undefined" :aria-describedby="fieldErr(d) ? 'perr-' + d.key : undefined" />
               </div>
-              <div v-if="ps.isOwner && changed(d)" class="sc-save on"><button class="btn pri sm" type="button" :data-save="d.key" :title="whyOff({ off: !ps.writeOn })" @click="ask(d)">Save</button><button class="btn out sm" type="button" @click="set(d, saved(d))">Undo</button></div>
+              <div v-if="ps.isOwner && fieldErr(d)" :id="'perr-' + d.key" class="se-err" role="alert" :data-err="d.key">{{ fieldErr(d) }}</div>
+              <div v-if="ps.isOwner && changed(d)" class="sc-save on"><button class="btn pri sm" type="button" :data-save="d.key" :title="whyOff({ off: !ps.writeOn })" :disabled="!!fieldErr(d)" @click="ask(d)">Save</button><button class="btn out sm" type="button" @click="set(d, saved(d))">Undo</button></div>
             </div>
           </section>
         </div>
