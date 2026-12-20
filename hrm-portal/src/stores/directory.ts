@@ -17,15 +17,29 @@ export const useDirectoryStore = defineStore('directory', () => {
   const status = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const error = ref('')
   let forKey = ''
+  let inflight: Promise<void> | null = null
 
   const people = computed(() => buildDirectory(profiles.value, employees.value))
   const org = computed(() => buildOrg(people.value))
 
-  async function load(force = false) {
-    const s = store.value
-    const key = `${s.actor.uid}|${s.actor.role}`
-    if (!force && status.value !== 'idle' && forKey === key) return
+  /** One load at a time (a second caller waits for it); a load that ended in 'error' is retried by the next call. */
+  async function load(force = false): Promise<void> {
+    const key = `${store.value.actor.uid}|${store.value.actor.role}`
+    if (!force && forKey === key) {
+      if (inflight) return inflight
+      if (status.value === 'ready') return
+    }
     forKey = key
+    const run = doLoad()
+    inflight = run
+    try {
+      await run
+    } finally {
+      if (inflight === run) inflight = null
+    }
+  }
+  async function doLoad() {
+    const s = store.value
     status.value = 'loading'
     error.value = ''
     try {

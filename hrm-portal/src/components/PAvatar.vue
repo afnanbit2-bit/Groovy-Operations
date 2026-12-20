@@ -13,7 +13,11 @@ const initials = computed(() => {
   const p = (props.name || '?').split(' ')
   return ((p[0] || '?')[0] + (p[1] ? p[1][0] : '')).toUpperCase()
 })
-const safePhoto = computed(() => (/^https:\/\/res\.cloudinary\.com\/|^blob:/.test(props.photo) ? props.photo : ''))
+const safePhoto = computed(() => {
+  if (!/^https:\/\/res\.cloudinary\.com\/|^blob:/.test(props.photo)) return ''
+  // Safe inside url('...'): quotes, brackets, backslashes, spaces and control characters cannot end the url early.
+  return props.photo.replace(/['"()\\\s\u0000-\u001f]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'))
+})
 </script>
 
 <template>

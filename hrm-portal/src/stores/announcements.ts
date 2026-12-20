@@ -94,8 +94,10 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
     if (!v.ok) return fail(v.error)
     try {
       if (editId) {
-        const prev = list.value.find((n) => n._id === editId)
-        if (!prev) return fail('That notice could not be found. Refresh the page.')
+        // Built from a fresh read of the stored notice (a pin or expire by someone else since this page loaded is kept), never from the page's copy.
+        const raw = await store.value.get<Record<string, unknown>>('Announcement', editId)
+        if (!raw) return fail('That notice could not be found. Refresh the page.')
+        const prev = { ...storedRow<N.Announcement>('Announcement', raw), _id: editId }
         const d = N.applyEdit(prev, v)
         await store.value.setStaff('Announcement', editId, d as unknown as Record<string, unknown>)
         list.value = list.value.map((n) => (n._id === editId ? { ...d, _id: editId } : n))

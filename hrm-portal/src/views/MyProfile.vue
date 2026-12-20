@@ -74,7 +74,7 @@ async function onSave(v: Parameters<typeof me.saveProfile>[0]) {
 
 <template>
   <div class="pg" data-testid="my-profile">
-    <div v-if="me.status === 'error'" class="bn red" role="alert"><span>{{ me.error }}</span></div>
+    <div v-if="me.status === 'error'" class="bn red" role="alert"><span>{{ me.error }}</span><button class="btn out sm" type="button" data-testid="profile-retry" style="margin-left: auto" @click="me.load()">Try again</button></div>
     <ProfileHero
       :name="name"
       :role="role"

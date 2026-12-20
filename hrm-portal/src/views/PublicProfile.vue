@@ -35,6 +35,7 @@ const facts = computed<Array<[string, string]>>(() => {
 <template>
   <div class="pg" data-testid="public-profile">
     <div v-if="dir.status === 'loading' || dir.status === 'idle'" class="muted">Loading.</div>
+    <div v-else-if="dir.status === 'error'" class="bn red" role="alert" data-testid="profile-error"><span>{{ dir.error }}</span><button class="btn out sm" type="button" data-testid="profile-retry" style="margin-left: auto" @click="dir.load()">Try again</button></div>
     <div v-else-if="!person" class="kcard" data-testid="profile-missing">
       <div class="kcb">
         <div class="emp">

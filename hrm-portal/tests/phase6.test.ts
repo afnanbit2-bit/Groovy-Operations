@@ -294,6 +294,7 @@ describe('exits', () => {
     qa('[data-tab=exit]')[0].click()
     await settle()
     expect(qa('[data-testid=exit-template] tbody tr')).toHaveLength(6)
+    expect(q('[data-testid=exit-preview]')!.textContent).toBe('Preview only, not saved')
     const before = W(f).length
     ;(q('[data-exit="0"]') as HTMLInputElement).click()
     await settle()

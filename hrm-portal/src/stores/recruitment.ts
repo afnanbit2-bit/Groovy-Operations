@@ -123,6 +123,16 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     const raw = await store.value.get<Row>(doctype, id).catch(() => null)
     return raw ? asDoc<T>(doctype, raw) : null
   }
+  /** A read of the stored document that THROWS when it cannot be read (so a failed read is never taken for "missing"). */
+  async function strict<T>(doctype: string, id: string): Promise<T | null> {
+    const raw = await store.value.get<Row>(doctype, id)
+    return raw ? asDoc<T>(doctype, raw) : null
+  }
+  /** The next reference, from the stored collection read again just now plus what this page holds, so two people adding at once do not both take the same number. A failed read refuses (throws). */
+  async function mintRef(prefix: string, doctype: string, held: Array<{ ref?: string }>): Promise<string> {
+    const live = await store.value.list<Row>(doctype)
+    return R.nextRef(prefix, [...held.map((x) => String(x.ref || '')), ...live.map((r) => String(storedRow<{ ref?: string }>(doctype, r).ref || ''))])
+  }
 
   // ---- hiring requests (owners)
   /** Create a request, or save a draft again (`editId`). A new request is saved open (the salary is optional); editing a draft saves it open too. */
@@ -143,7 +153,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
         openings.value = put(openings.value, { ...doc, _id: editId })
         return { ok: true, message: said, id: editId, status: as }
       }
-      const ref = R.nextRef('OP', openings.value.map((o) => o.ref))
+      const ref = await mintRef('OP', 'Job Opening', openings.value)
       let made: R.OpeningDoc | null = null
       const id = await store.value.addStaff('Job Opening', () => (made = R.buildOpening(form, as, c, ref)) as unknown as Record<string, unknown>)
       openings.value = put(openings.value, { ...(made as unknown as R.OpeningDoc), _id: id })
@@ -222,7 +232,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     if (bad) return fail(bad)
     const c = ctx()
     try {
-      const ref = R.nextRef('CA', cands.value.map((x) => x.ref))
+      const ref = await mintRef('CA', 'Job Applicant', cands.value)
       let made: R.CandidateDoc | null = null
       const id = await store.value.addStaff('Job Applicant', () => (made = R.buildCandidate(input, c, ref)) as unknown as Record<string, unknown>)
       cands.value = put(cands.value, { ...(made as unknown as R.CandidateDoc), _id: id })
@@ -280,7 +290,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     const c = ctx()
     let id = ''
     try {
-      const ref = R.nextRef('IV', ivs.value.map((x) => x.ref))
+      const ref = await mintRef('IV', 'Interview', ivs.value)
       let made: R.InterviewDoc | null = null
       id = await store.value.addStaff('Interview', () => (made = R.buildInterview(input, cand!, c, ref)) as unknown as Record<string, unknown>)
       ivs.value = put(ivs.value, { ...(made as unknown as R.InterviewDoc), _id: id })
@@ -324,6 +334,12 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     if (lists.value.some((l) => l._id === personId)) return fail(`${p.name} already has a checklist.`)
     const doc = R.buildChecklist({ id: p.id, name: p.name, designation: p.designation, joined: p.joined }, templateItems.value, ctx())
     try {
+      // The page's list can be old: read the stored checklist just before writing and never overwrite one that exists (setStaff replaces the whole document).
+      const live = await strict<R.ChecklistDoc>('Onboarding Task', p.id)
+      if (live) {
+        lists.value = put(lists.value, { ...live, _id: p.id })
+        return fail(`${p.name} already has a checklist.`)
+      }
       await store.value.setStaff('Onboarding Task', p.id, doc as unknown as Record<string, unknown>)
       lists.value = put(lists.value, { ...doc, _id: p.id })
       return { ok: true, message: `Checklist started for ${p.name}.` }
@@ -340,6 +356,12 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     if (!m.ok) return fail(m.message)
     if (m.data === prev) return { ok: true, message: '' }
     try {
+      // Read-modify-write without a transaction (this doctype is not transaction-enabled): read again right before the write and refuse if someone changed it meanwhile.
+      const again = await strict<R.ChecklistDoc>('Onboarding Task', personId)
+      if (!again || again.rev !== prev.rev) {
+        if (again) lists.value = put(lists.value, { ...again, _id: personId })
+        return fail('Not saved: this checklist was changed by someone else just now. It is refreshed, try again.')
+      }
       await store.value.setStaff('Onboarding Task', personId, stripId(m.data))
       lists.value = put(lists.value, { ...m.data, _id: personId })
       return { ok: true, message: '' }

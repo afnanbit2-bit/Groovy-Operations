@@ -259,6 +259,20 @@ describe('Reports store', () => {
     expect(stored.vw.att[0]).toMatchObject({ label: 'My view', f: { dept: 'Stitching' } })
     expect(r.homePick().map((d) => d.id)).toEqual(['att', 'late', 'ot'])
   })
+  it('run() while init() is still loading waits for it and sees the people (no empty data)', async () => {
+    sign('owner', 'afnan')
+    localStorage.clear()
+    const r = useReportsStore()
+    for (const m of ['get', 'query'] as const) {
+      const orig = (f[m] as (...a: unknown[]) => Promise<unknown>).bind(f)
+      ;(f as unknown as Record<string, unknown>)[m] = async (...a: unknown[]) => { await new Promise((res) => setTimeout(res, 25)); return orig(...a) } // slow reads, so init is really still loading
+    }
+    const first = r.init() // the screen's own init, still in flight
+    const run = await r.run(r.list.find((d) => d.id === 'head')!, (await import('@/logic/reports')).DEFAULT_FILTERS)
+    expect(run.cur.length).toBe(7 + 15)
+    await first
+    expect(r.status).toBe('ready')
+  })
   it('a manager does not get the owner-only reports', async () => {
     sign('manager', 'mustafa')
     const r = useReportsStore()
