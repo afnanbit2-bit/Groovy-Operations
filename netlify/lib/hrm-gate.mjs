@@ -308,11 +308,23 @@ export function secretUsable(secret) {
   return typeof secret === 'string' && secret.length >= MIN_SECRET_LENGTH
 }
 
-/** value = base64url(JSON payload) + '.' + base64url(HMAC-SHA256(secret, first part)). Payload: {v,uid,role,iat,exp} (seconds). */
-export async function signCookie({ uid, role, now, ttl }, secret) {
+/**
+ * value = base64url(JSON payload) + '.' + base64url(HMAC-SHA256(secret, first part)). Payload: {v,uid,role,iat,exp} (seconds).
+ * `acting` ({id, untilSec}) is for an owner's act-as session (20 Dec 2026, DECISIONS D6b): exp is then min(normal TTL, untilSec)
+ * and the signed payload carries acting:true + actId. An untilSec that is not in the future throws: no cookie is ever signed past it.
+ */
+export async function signCookie({ uid, role, now, ttl, acting }, secret) {
   if (!secretUsable(secret)) throw new Error('no usable cookie secret')
   const iat = now
-  const payload = { v: 1, uid, role, iat, exp: iat + (ttl || COOKIE_TTL_SECONDS) }
+  let exp = iat + (ttl || COOKIE_TTL_SECONDS)
+  const payload = { v: 1, uid, role, iat, exp }
+  if (acting) {
+    if (typeof acting.untilSec !== 'number' || !Number.isFinite(acting.untilSec) || !(acting.untilSec > iat)) throw new Error('acting session already ended')
+    if (typeof acting.id !== 'string' || !acting.id) throw new Error('acting session has no id')
+    payload.exp = exp = Math.min(exp, Math.floor(acting.untilSec))
+    payload.acting = true
+    payload.actId = acting.id
+  }
   const body = b64urlEncode(enc.encode(JSON.stringify(payload)))
   const sig = await crypto.subtle.sign('HMAC', await hmacKey(secret), enc.encode(body))
   return { value: body + '.' + b64urlEncode(sig), payload }

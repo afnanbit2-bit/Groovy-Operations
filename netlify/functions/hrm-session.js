@@ -82,8 +82,19 @@ async function handle(event, deps) {
     return refuse(401, { error: 'unauthorized' }, 'token_' + v.reason)
   }
 
-  // An owner's act-as session never gets the portal cookie: the cookie outlives the 30-minute session (netlify/lib/actas-core.js).
-  if (actas.isActing(v.claims)) return refuse(403, { error: 'not_available' }, 'acting', null, { 'Set-Cookie': g.buildClearCookie() })
+  // An owner's act-as session ("Sign in as an employee") may open the portal as that employee (Ammar, 20 Dec 2026, DECISIONS D6b), but
+  // only for the life of the act-as token: actAsExp must be a number in the future, and the cookie below expires no later than it.
+  // Anything else about an acting token (missing / expired / non-numeric expiry, no actAs / actId) is refused as before.
+  const acting = actas.isActing(v.claims)
+  let actingCap = null
+  if (acting) {
+    const c = v.claims
+    const exp = c.actAsExp
+    const okAct = typeof exp === 'number' && Number.isFinite(exp) && exp > deps.now * 1000 &&
+      typeof c.actAs === 'string' && c.actAs && typeof c.actId === 'string' && c.actId
+    if (!okAct) return refuse(403, { error: 'not_available' }, 'acting', null, { 'Set-Cookie': g.buildClearCookie() })
+    actingCap = { id: c.actId, untilSec: Math.floor(exp / 1000) }
+  }
 
   // A passkey / fingerprint sign-in is a custom-token sign-in whose ID token has no email: Firebase is asked who it is.
   const host = header(event, 'host')
@@ -97,8 +108,14 @@ async function handle(event, deps) {
     const code = role === 'unapproved' ? 'role_' + (resolved.reason || 'unapproved') : 'mode_denied'
     return refuse(403, { error: 'not_available' }, code, 'provider=' + provider + ' mode=' + mode + (role === 'unapproved' ? '' : ' role=' + role), { 'Set-Cookie': g.buildClearCookie() })
   }
-  const { value, payload } = await g.signCookie({ uid: v.claims.sub, role, now: deps.now }, secret)
-  return json(200, { ok: true, role, exp: payload.exp }, { 'Set-Cookie': g.buildSetCookie(value) })
+  let signed
+  try {
+    signed = await g.signCookie({ uid: v.claims.sub, role, now: deps.now, acting: actingCap || undefined }, secret)
+  } catch {
+    return refuse(403, { error: 'not_available' }, 'acting_ended', null, { 'Set-Cookie': g.buildClearCookie() }) // only an acting session can throw here
+  }
+  // Max-Age follows exp, so a short acting cookie also leaves the browser when the act-as session ends.
+  return json(200, { ok: true, role, exp: signed.payload.exp }, { 'Set-Cookie': g.buildSetCookie(signed.value, signed.payload.exp - signed.payload.iat) })
 }
 
 function defaultDeps() {
