@@ -5499,6 +5499,20 @@ a.ma-btn{text-decoration:none}
   #scr-login .au-send.done .au-okmark{stroke-dashoffset:0}
   #scr-login .au-ic .au-tick{transform:none!important}
 }
+/* "Human Resources" label + animated orange icon (HRM entry, every role). Flat #D97757 via currentColor. */
+.hrl-label{display:inline-flex;align-items:center;gap:.4em;white-space:nowrap}
+.hrl-ico{width:1.2em;height:1.2em;flex:none;color:#D97757;overflow:visible;position:relative;top:-.16em}
+.hrl-ico .hand{animation:hrl-hand 3s ease-in-out infinite}
+.hrl-ico .pc{animation:hrl-rise 3s ease-in-out infinite}
+.hrl-ico .pl{animation:hrl-rise 3s ease-in-out .18s infinite}
+.hrl-ico .pr{animation:hrl-rise 3s ease-in-out .36s infinite}
+@keyframes hrl-hand{0%,100%{transform:translateY(0)}50%{transform:translateY(2px)}}
+@keyframes hrl-rise{0%,100%{transform:translateY(1.6px)}50%{transform:translateY(-2px)}}
+@media (prefers-reduced-motion:reduce){.hrl-ico .hand,.hrl-ico .pc,.hrl-ico .pl,.hrl-ico .pr{animation:none}}
+/* phone bar: five columns at 360px, so the label wraps ("Human / Resources" + icon) instead of overflowing */
+#mobnav-hrm{padding-left:0;padding-right:0}
+.mob-nav-btn .hrl-label{display:block;white-space:normal;text-align:center;line-height:1.15;font-size:9.5px;max-width:100%}
+.mob-nav-btn .hrl-ico{display:inline-block;vertical-align:middle;margin-left:.2em;top:0}
 /* ── Inventory Intel ▸ Needs Attention (Oct 2026) ─────────────────────────────────────────
    A RED tab built from tokens. The one rule: literal ink only on literal fills. --count-accent (a literal red) deliberately does NOT
    invert and carries literal white (4.83:1 on both themes' light chips, the Trash/comment-badge precedent); red TEXT on a surface or on the
@@ -8046,20 +8060,6 @@ html.aa-on .gpn-drawer{top:30px}
   html.aa-on #main-content.ph-takeover,html.aa-on body.ph-fullscreen.ph-rail-min #main-content.ph-takeover{height:calc(100vh - var(--ph-tk-bar,52px) - var(--ph-tk-dock) - env(safe-area-inset-bottom) - 30px);height:calc(100dvh - var(--ph-tk-bar,52px) - var(--ph-tk-dock) - env(safe-area-inset-bottom) - 30px)}
   html.aa-on .tb-drawer{top:30px;height:calc(100vh - 30px);height:calc(100dvh - 30px)}
 }
-/* "Human Resources" label + animated orange icon (HRM entry, every role). Flat #D97757 via currentColor. */
-.hrl-label{display:inline-flex;align-items:center;gap:.4em;white-space:nowrap}
-.hrl-ico{width:1.2em;height:1.2em;flex:none;color:#D97757;overflow:visible;position:relative;top:-.16em}
-.hrl-ico .hand{animation:hrl-hand 3s ease-in-out infinite}
-.hrl-ico .pc{animation:hrl-rise 3s ease-in-out infinite}
-.hrl-ico .pl{animation:hrl-rise 3s ease-in-out .18s infinite}
-.hrl-ico .pr{animation:hrl-rise 3s ease-in-out .36s infinite}
-@keyframes hrl-hand{0%,100%{transform:translateY(0)}50%{transform:translateY(2px)}}
-@keyframes hrl-rise{0%,100%{transform:translateY(1.6px)}50%{transform:translateY(-2px)}}
-@media (prefers-reduced-motion:reduce){.hrl-ico .hand,.hrl-ico .pc,.hrl-ico .pl,.hrl-ico .pr{animation:none}}
-/* phone bar: five columns at 360px, so the label wraps ("Human / Resources" + icon) instead of overflowing */
-#mobnav-hrm{padding-left:0;padding-right:0}
-.mob-nav-btn .hrl-label{display:block;white-space:normal;text-align:center;line-height:1.15;font-size:9.5px;max-width:100%}
-.mob-nav-btn .hrl-ico{display:inline-block;vertical-align:middle;margin-left:.2em;top:0}
 
 /* ph-mod-queue START */
 /* Production Ops ▸ PO Queue (js/ph-mod-queue.js). Tokens only; text >= 12px; every selector is .phq-/phq- prefixed. No motion is used,
