@@ -40,10 +40,14 @@ export const useDepartmentsStore = defineStore('departments', () => {
     if (att.baseStatus !== 'ready') return // loadBase reads the document itself
     att.rawPolicy = { ...att.rawPolicy, deptShifts: { names: c.names, shifts: c.shifts, custom: c.custom } }
   }
-  /** The stored document now (a read that fails is an error when `strict`, an empty document otherwise). */
-  async function readLive(strict = false): Promise<D.DeptConfig> {
-    const raw = strict ? await store.value.get<Record<string, unknown>>('Department List', D.DEPT_DOC_ID) : await store.value.get<Record<string, unknown>>('Department List', D.DEPT_DOC_ID).catch(() => null)
-    return toCfg(raw)
+  /** The stored document now. A read that fails is an error, never an empty document: every write path builds on it, so an empty answer would wipe names, shifts and custom times. */
+  async function readLive(): Promise<D.DeptConfig> {
+    try {
+      return toCfg(await store.value.get<Record<string, unknown>>('Department List', D.DEPT_DOC_ID))
+    } catch (e) {
+      if (isDenied(e)) throw e
+      throw new Error('could not read the current departments, nothing was changed')
+    }
   }
   /** Write names + shifts + custom. The old names-only shape is kept while there are no shifts at all. */
   async function put(c: D.DeptConfig) {
@@ -58,7 +62,7 @@ export const useDepartmentsStore = defineStore('departments', () => {
     if (session.role.value === 'worker' || (loaded.value && !force)) return
     loaded.value = true
     try {
-      apply(await readLive(true))
+      apply(await readLive())
     } catch {
       // a refusal or a network problem leaves the pickers with the departments they already have
       loaded.value = false
