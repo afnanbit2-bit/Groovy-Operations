@@ -619,3 +619,7 @@
 - Gotcha: stored 0/NaN still read as 26 (`||26`, pcorePolicy); stored negatives via `||26` readers are not corrected (untouched, no migration).
 
 - 20 Dec 2026: goldens updated for Sunday/holiday OT cap 360 (PR 166): tests/fixtures/hrm-corr-golden.json (3 Dec 180->300, 6 Dec 180->240 OT minutes only), tests/hrm-holidays.test.js (615->360 + raised-cap proof).
+## "Human Resources" label + animated icon (all roles)
+- Decision: visible "HRM" -> "Human Resources" + orange #D97757 animated icon (mockup-exact SVG/CSS); ids, routes, code names unchanged.
+- Files: js/shared.js (_HRL_LABEL used by sidebar link, phone-bar btn, _HRM_MORE_ITEM), css/main.css (.hrl-*), hrm-portal/src/components/HrIcon.vue (new), Shell.vue (3 labels + 2 aria), styles/shell.css (.hr-label, .tb .ttl, .chip.top), index.html + public/enter.html titles, tests/qc-dept-retire.test.js (noHrm regex), sw.js v485.
+- Gotcha: phone bar label wraps ("Human / Resources" + icon, 9.5px) to fit 5 cols at 360px; portal top bar .ttl min-width:11em keeps label whole, crumb ellipsises, .chip.top width:100% so chip shrinks. /hrm/ is gitignored (built on Netlify).

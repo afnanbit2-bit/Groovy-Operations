@@ -963,6 +963,8 @@ function _tbNavItemHTML(on){
 // HRM entry (19 Dec 2026): every signed-in user EXCEPT the external partner logins (Project Denim, role denim_partner: people outside Groovy have
 // no employee record; Ammar, 19 Dec 2026). ONE predicate for the sidebar item, the phone-bar buttons, the More-sheet entries and openHRMPortal.
 const _HRM_EXCLUDED_ROLES=['denim_partner'];
+// Visible label for the HRM entry: "Human Resources" plus a small animated orange icon (css/main.css .hrl-*). Markup only; every render path inserts it as HTML.
+const _HRL_LABEL='<span class="hrl-label">Human Resources<svg class="hrl-ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><g class="pc"><circle cx="12" cy="4.6" r="2.1"/><path d="M8.6 11.2a3.4 3.4 0 0 1 6.8 0z"/></g><g class="pl"><circle cx="5.2" cy="7.4" r="1.6"/><path d="M2.3 12.6a2.9 2.9 0 0 1 5.8 0z"/></g><g class="pr"><circle cx="18.8" cy="7.4" r="1.6"/><path d="M15.9 12.6a2.9 2.9 0 0 1 5.8 0z"/></g><g class="hand"><rect x="1" y="15.2" width="3.6" height="7.6" rx="1"/><path d="M5.8 16.2h4.2l2.6-.9c1.6-.5 3.4-.2 3.4 1.2 0 .7-.5 1.2-1.2 1.4l-2.9.6h4.9l3.6-2.6c1.1-.8 2.4.5 1.5 1.5l-4.4 4.9c-.6.7-1.5 1-2.4 1H5.8z"/></g></g></svg></span>';
 function _canSeeHRM(){
   return !!(typeof session!=='undefined'&&session&&_HRM_EXCLUDED_ROLES.indexOf(session.role)<0);
 }
@@ -970,7 +972,7 @@ function _canSeeHRM(){
 function _hrmNavHTML(){
   return _canSeeHRM()?`
     <div class="nav-divider"></div>
-    <div class="nav-item" id="nav-hrm-link" onclick="window.openHRMPortal()">HRM</div>`:'';
+    <div class="nav-item" id="nav-hrm-link" onclick="window.openHRMPortal()">${_HRL_LABEL}</div>`:'';
 }
 function _hrmNavAppend(){
   const sb=document.getElementById('sidebar');
@@ -979,12 +981,12 @@ function _hrmNavAppend(){
 // Phone bar for role-scoped roles that have no More sheet: one more button, grid widened to fit.
 function _hrmMobAppend(mob){
   if(!mob||!_canSeeHRM()||String(mob.innerHTML).indexOf('id="mobnav-hrm"')>=0)return;
-  mob.innerHTML+=_mobNavBtn('hrm','people','HRM','window.openHRMPortal()');
+  mob.innerHTML+=_mobNavBtn('hrm','people',_HRL_LABEL,'window.openHRMPortal()');
   const n=(String(mob.innerHTML).match(/class="mob-nav-btn"/g)||[]).length;
   mob.className=n<5?'cols-'+n:'';   // cols-2/3/4 exist in main.css; five is the default grid
   mob.style.gridTemplateColumns=n>5?'repeat('+n+',1fr)':'';
 }
-const _HRM_MORE_ITEM={iconName:'people',label:'HRM',onClick:'window.closeMobSheet();window.openHRMPortal()'};
+const _HRM_MORE_ITEM={iconName:'people',label:_HRL_LABEL,onClick:'window.closeMobSheet();window.openHRMPortal()'};
 function buildNav(){
   _qaNormalizeSession();
   // Creator & Content Operations Lead — The Sales Team ▸ Marketing plus a
@@ -1331,7 +1333,7 @@ function _renderMobNav(ctx){
             ?_mobNavBtn('qc-disposition','list','QC',"window.showPage('qc-disposition')")
             :_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"))
         +_mobNavBtn('me','user','Me',"window.showPage('me')")
-        +_mobNavBtn('hrm','people','HRM','window.openHRMPortal()');
+        +_mobNavBtn('hrm','people',_HRL_LABEL,'window.openHRMPortal()');
   } else if(isStore){
     // Store role (Raees): 5-button store-focused
     cols=5;
@@ -1346,7 +1348,7 @@ function _renderMobNav(ctx){
     html=_mobNavBtn('dashboard','home','Home',"window.showPage('dashboard')")
         +_mobNavBtn('po','po','PO','window.openPOSheet()')
         +_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')")
-        +_mobNavBtn('hrm','people','HRM','window.openHRMPortal()')
+        +_mobNavBtn('hrm','people',_HRL_LABEL,'window.openHRMPortal()')
         +_mobNavBtn('more','more','More','window.openMoreSheet()');
   }
   mob.className=cols===3?'cols-3':cols===4?'cols-4':'';
