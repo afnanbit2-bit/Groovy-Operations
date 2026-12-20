@@ -46,13 +46,24 @@ export const useReportsStore = defineStore('reports', () => {
   const people = computed(() => R.peopleOf(att.people))
   const departments = computed(() => mergeDepts(R.deptList(people.value.map((p) => ({ dept: p.dept }) as R.Row)), deptStore.extras))
 
-  async function init() {
-    if (status.value === 'ready' || status.value === 'loading') return
-    status.value = 'loading'
-    loadPrefs()
-    void deptStore.load()
-    await att.loadBase()
-    status.value = att.baseStatus === 'denied' ? 'denied' : att.baseStatus === 'ready' ? 'ready' : 'error'
+  let initing: Promise<void> | null = null
+  /** One init at a time: a second caller (run() while the screen's own init is loading) waits for it instead of going on with empty data. */
+  function init(): Promise<void> {
+    if (status.value === 'ready') return Promise.resolve()
+    if (initing) return initing
+    const p = (async () => {
+      status.value = 'loading'
+      loadPrefs()
+      void deptStore.load()
+      await att.loadBase()
+      status.value = att.baseStatus === 'denied' ? 'denied' : att.baseStatus === 'ready' ? 'ready' : 'error'
+    })()
+    initing = p
+    void p.then(
+      () => { if (initing === p) initing = null },
+      () => { if (initing === p) initing = null },
+    )
+    return p
   }
 
   // ---- favourites, recent, saved views ----
@@ -120,6 +131,7 @@ export const useReportsStore = defineStore('reports', () => {
   /** Drop what was loaded (a reload, or a changed account). */
   function reset() {
     loaded = null
+    initing = null
     status.value = 'idle'
   }
   function snapEnv(): R.Env {

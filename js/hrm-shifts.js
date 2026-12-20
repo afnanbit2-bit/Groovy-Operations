@@ -106,10 +106,12 @@ function _hshiftNormTpl(raw,def,invalid,key){
 /* ───────────── Phase 3: overtime policy (normalised with a per-key fallback, like everything else here) ─────────────
    overtimeActive (default false) with overtimeFrom (a day; BLANK = overtime is not in force: nothing is switched on without a date),
    otThresholdMinutes 30 (the last punch-out must be MORE than this after the shift end), otRoundMinutes 15 (counted minutes are rounded
-   DOWN to this block), otDailyCapMinutes 180 (ENFORCED since 18 Dec 2026: a day never counts, and an approval never pays, more than the cap; since 16 Dec 2026 NO overtime counts without approval), otMultiplier 1 (a setting, never a
+   DOWN to this block), otDailyCapMinutes 180 (ENFORCED since 18 Dec 2026: a weekday never counts, and an approval never pays, more than the cap), otOffDayCapMinutes 360 (the same cap for a Sunday or public holiday, since 20 Dec 2026; since 16 Dec 2026 NO overtime counts without approval), otMultiplier 1 (a setting, never a
    constant: the legal rate is not verified), otMinGrade 'P4' (no overtime at or above this grade), otCountFrom 'afterThreshold' (built-in default) | 'shiftEnd',
    lunchMinutes 60 (unpaid-for-the-rate lunch used when the person has no department template), managerialExemptFromDeductions false. */
-const HSHIFT_OT_DEFAULTS={active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P4',countFrom:'afterThreshold',lunchMinutes:60,managerialExempt:false};
+const HSHIFT_OT_DEFAULTS={active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,offDayCapMinutes:360,multiplier:1,minGrade:'P4',countFrom:'afterThreshold',lunchMinutes:60,managerialExempt:false};
+// The daily cap for a day of this kind: weekday = dailyCapMinutes, sunday and holiday = offDayCapMinutes.
+function hshiftOtCapFor(o,kind){return kind==='weekday'?o.dailyCapMinutes:o.offDayCapMinutes;}
 const HSHIFT_OT_COUNT_FROM=['shiftEnd','afterThreshold'];
 function _hshiftOtPolicy(p,invalid){
   const D=HSHIFT_OT_DEFAULTS;
@@ -138,6 +140,7 @@ function _hshiftOtPolicy(p,invalid){
     thresholdMinutes:num(p.otThresholdMinutes,'otThresholdMinutes',0,240,D.thresholdMinutes),
     roundMinutes:num(p.otRoundMinutes,'otRoundMinutes',1,60,D.roundMinutes),
     dailyCapMinutes:num(p.otDailyCapMinutes,'otDailyCapMinutes',0,720,D.dailyCapMinutes),
+    offDayCapMinutes:num(p.otOffDayCapMinutes,'otOffDayCapMinutes',0,720,D.offDayCapMinutes),
     multiplier:mult,minGrade,countFrom,
     lunchMinutes:num(p.lunchMinutes,'lunchMinutes',0,240,D.lunchMinutes),
     managerialExempt:p.managerialExemptFromDeductions===true
@@ -635,7 +638,7 @@ function hshiftTallyDay(t,facts,dateStr,policies){
 // keys). Any shift key missing from it is taken from the policies the page has loaded, so a payslip is judged by the same switch the
 // attendance views are. A policy that carries the key itself wins.
 const HSHIFT_POLICY_KEYS=['shiftTemplatesActive','shiftTemplatesFrom','shiftTemplates','lateCountBeforeAbsent','earlyLeaveCountBeforeAbsent','missingOutCountBeforeAbsent','earlyLeaveDeductFrom','defaultShiftStart','defaultShiftEnd','lateGraceMinutes','lateCutoffActive',
-  'holidays','overtimeActive','overtimeFrom','otThresholdMinutes','otRoundMinutes','otDailyCapMinutes','otMultiplier','otMinGrade','otCountFrom','lunchMinutes','managerialExemptFromDeductions','workingDaysPerMonth'];
+  'holidays','overtimeActive','overtimeFrom','otThresholdMinutes','otRoundMinutes','otDailyCapMinutes','otOffDayCapMinutes','otMultiplier','otMinGrade','otCountFrom','lunchMinutes','managerialExemptFromDeductions','workingDaysPerMonth'];
 function hshiftPoliciesFor(policies){
   const p=policies&&typeof policies==='object'?policies:{};
   if(p.templates&&p.rawDefaultStart!==undefined)return p;
@@ -675,7 +678,7 @@ function hshiftEarlyMissingEq(att,policies,dayForCount){
    7:31 pm is overtime, Cutting). The minutes are counted only from the time after the threshold (otCountFrom 'afterThreshold', the default: a 7:45 pm exit is 15 minutes) or from the
    shift end ('shiftEnd', selectable: 45 minutes), never from before the person's first punch (someone who arrives after the shift ended is paid
    from their arrival), then rounded DOWN to otRoundMinutes. 16 Dec 2026 (Ammar): NO overtime is paid without approval. Every counted minute, on any day, waits ("pending") until an
-   approver says how much to pay (nothing counts by itself; since 18 Dec 2026 a day never counts more than otDailyCapMinutes). A day that is not a work day of the shift (Sunday; a holiday from Phase 4) counts the whole time between the first
+   approver says how much to pay (nothing counts by itself; since 18 Dec 2026 a day never counts more than its cap: otDailyCapMinutes on a weekday, otOffDayCapMinutes on a Sunday or holiday). A day that is not a work day of the shift (Sunday; a holiday from Phase 4) counts the whole time between the first
    and the last punch and always waits for approval. The punch-out is read with hshiftPunchShape, the SAME interpretation early leave uses: a day with
    no punch-out (even an excused one) is never paid, and a day that is not over yet (today) is never judged.
 
@@ -731,7 +734,7 @@ function hshiftPaidMinutes(sh,pol){
 }
 /* One person's day. `punches` = the sorted list _attPunchesByUser builds; `ended` (default true) = the day is over. Returns
    {on,eligible,reason,kind,minutes,autoMinutes,pendingMinutes,needsApproval,first,last,end,paidMin}.
-   minutes = the rounded minutes, held at otDailyCapMinutes (since 18 Dec 2026); autoMinutes = what counts without approval (always 0 since 16 Dec 2026); pendingMinutes = minutes - autoMinutes.
+   minutes = the rounded minutes, held at its day cap (otDailyCapMinutes weekday, otOffDayCapMinutes Sunday/holiday); autoMinutes = what counts without approval (always 0 since 16 Dec 2026); pendingMinutes = minutes - autoMinutes.
    reason says why nothing is counted: off | piece | no_grade | grade | no_punch | not_over | no_punch_out | no_shift_end | within_threshold | none. */
 function hshiftComputeOt(emp,dateStr,punches,policies,ended,requests){
   const pol=_hshiftNormPol(policies);
@@ -756,8 +759,8 @@ function hshiftComputeOt(emp,dateStr,punches,policies,ended,requests){
     if(lastMin-endMin<=o.thresholdMinutes){r.reason='within_threshold';return r;}
     counted=lastMin-Math.max(o.countFrom==='afterThreshold'?endMin+o.thresholdMinutes:endMin,firstMin);
   }else counted=lastMin-firstMin;
-  // 18 Dec 2026 (Ammar): the daily cap is enforced, a day never counts more than otDailyCapMinutes (any kind of day)
-  const minutes=Math.max(0,Math.min(Math.floor(counted/o.roundMinutes)*o.roundMinutes,o.dailyCapMinutes));
+  // the daily cap is enforced: weekday otDailyCapMinutes (18 Dec 2026), Sunday and holiday otOffDayCapMinutes (20 Dec 2026, Ammar)
+  const minutes=Math.max(0,Math.min(Math.floor(counted/o.roundMinutes)*o.roundMinutes,hshiftOtCapFor(o,r.kind)));
   if(!minutes){r.reason='none';return r;}
   r.reason='';
   r.minutes=minutes;
@@ -804,7 +807,7 @@ function hshiftOtSummary(emp,otDays,approvals,policies,opts){
   let total=0,rate0=null;
   (Array.isArray(otDays)?otDays:[]).forEach(x=>{
     if(!x||!_hshiftIsDay(x.d)||!(x.m>0))return;
-    const cm=Math.min(x.m,o.dailyCapMinutes);              // 18 Dec 2026: a day never pays above the daily cap, whatever was stored or approved
+    const cm=Math.min(x.m,hshiftOtCapFor(o,x.k));              // a day never pays above its cap (weekday or Sunday/holiday), whatever was stored or approved
     if(!(cm>0))return;
     const rate=x.p>0&&wd>0?basic*60/(wd*x.p):0;
     const ap=approvals&&approvals[(emp&&(emp._id||emp.id))+'|'+x.d];

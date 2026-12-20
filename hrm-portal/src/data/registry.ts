@@ -301,7 +301,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
         [
           'leaveActive', 'leaveFrom', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveApprovers',
           'shiftTemplatesActive', 'shiftTemplatesFrom', 'shiftTemplates', 'lateCountBeforeAbsent', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes',
-          'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes',
+          'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes', 'otOffDayCapMinutes',
           'otMultiplier', 'otMinGrade', 'otCountFrom', 'lunchMinutes', 'managerialExemptFromDeductions', 'workingDaysPerMonth', 'lastUpdatedBy', 'lastUpdatedAt',
         ]
           .concat(POLICY_KEYS, ['paygrades', 'loanTable', 'loanRules', 'deductionOrder', 'discountLadder', 'gratuityRule', 'autoIncrementActive', 'exitActive', 'exitNoticeDays', 'leaveEncashOnExit', 'regradeLastRunAt', 'regradeLastRunBy'])
@@ -391,7 +391,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'own',
     own: null,
     fields: Object.fromEntries(
-      ['ref', 'title', 'dept', 'desig', 'reportsTo', 'location', 'employmentType', 'workplaceType', 'vacancies', 'shift', 'issueDate', 'closeDate', 'urgent', 'description', 'responsibilities', 'education', 'expMin', 'expMax', 'mustSkills', 'niceSkills', 'languages', 'machines', 'physical', 'docsNeeded', 'questions', 'salaryMin', 'salaryMax', 'payType', 'overtime', 'benefits', 'probationMonths', 'sources', 'reviewer', 'rounds', 'autoReject', 'status', 'posted', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'rev'].map((k) => [k, k]),
+      ['ref', 'title', 'dept', 'desig', 'reportsTo', 'location', 'employmentType', 'workplaceType', 'vacancies', 'shift', 'issueDate', 'closeDate', 'urgent', 'description', 'responsibilities', 'education', 'expMin', 'expMax', 'mustSkills', 'niceSkills', 'languages', 'machines', 'physical', 'docsNeeded', 'questions', 'salaryMin', 'salaryMax', 'payType', 'overtime', 'benefits', 'probationMonths', 'sources', 'reviewer', 'rounds', 'autoReject', 'status', 'posted', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'rev', 'channels', 'grade', 'notes', 'neededBy'].map((k) => [k, k]),
     ),
     staffSet: true,
     staffAdd: true,
@@ -423,7 +423,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: Object.fromEntries(['kind', 'employee', 'employeeName', 'designation', 'joined', 'items', 'startedBy', 'startedAt', 'updatedBy', 'updatedAt', 'rev'].map((k) => [k, k])),
     staffSet: true,
   },
-  // settings/hrm_departments: the department names added by hand (Post a job, the Departments page) and each department's default shift (shifts, custom), one shared document. Live rules: settings read any signed-in user, write isOwner (the same
+  // settings/hrm_departments: the department names added by hand (the hiring request form, the Departments page) and each department's default shift (shifts, custom), one shared document. Live rules: settings read any signed-in user, write isOwner (the same
   // people who post jobs), no shape check, so no rules change. The portal reads and writes this one document only.
   'Department List': {
     doctype: 'Department List',

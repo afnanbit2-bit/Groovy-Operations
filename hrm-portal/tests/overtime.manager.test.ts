@@ -140,10 +140,10 @@ describe('the time ruler', () => {
     expect(O.nudgeMinutes(10, -1, geo, 90)).toBe(0)
     expect(O.nudgeMinutes(0, -1, geo, 90)).toBe(0)
   })
-  it('a Sunday or holiday starts at the first punch and has no hatch', () => {
+  it('a Sunday or holiday starts at the first punch and has no hatch, on the Sunday cap (360) scale', () => {
     const g = O.rulerGeo(day('2026-12-06', 120, { k: 'sunday', first: '10:00', last: '12:00' }), pol)
     expect(g.hatch).toBe(0)
-    expect(g.outPct).toBeCloseTo((120 / 180) * 100, 6)
+    expect(g.outPct).toBeCloseTo((120 / 360) * 100, 6)
   })
 })
 

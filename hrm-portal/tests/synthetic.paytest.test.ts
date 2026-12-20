@@ -484,7 +484,7 @@ describe('synthetic payroll: 500 dummy employees', () => {
     results.stats = { att: sc(st.att), ot: sc(st.ot), slip: sc(st.slip), loan: sc(st.loan), disc: sc(st.disc) }
     results.slipCases = slipRows.length
     const otStat: Record<string, any> = {}
-    for (const sk of Object.keys(SCEN)) { const o = { dayApproved: 0, dayRejected: 0, dayPending: 0, personsEligible: 0, personsPaid: 0, totalPay: 0, daysOver180: 0 }; slipRows.filter((x) => x.scenario === sk).forEach((x) => { if (x.otSum && x.otSum.eligible) { o.personsEligible++; if (x.otSum.pay > 0) o.personsPaid++; o.totalPay += x.otSum.pay; (x.otSum.days || []).forEach((d: any) => { if (d.status === 'approved') o.dayApproved++; else if (d.status === 'rejected') o.dayRejected++; else o.dayPending++; if (d.computed > 180) o.daysOver180++ }) } }); otStat[sk] = o }
+    for (const sk of Object.keys(SCEN)) { const o = { dayApproved: 0, dayRejected: 0, dayPending: 0, personsEligible: 0, personsPaid: 0, totalPay: 0, daysOver180: 0 }; slipRows.filter((x) => x.scenario === sk).forEach((x) => { if (x.otSum && x.otSum.eligible) { o.personsEligible++; if (x.otSum.pay > 0) o.personsPaid++; o.totalPay += x.otSum.pay; (x.otSum.days || []).forEach((d: any) => { if (d.status === 'approved') o.dayApproved++; else if (d.status === 'rejected') o.dayRejected++; else o.dayPending++; if (d.computed > (d.kind === 'weekday' ? 180 : 360)) o.daysOver180++ }) } }); otStat[sk] = o }
     results.otStat = otStat
     results.fieldNames = Object.fromEntries(Object.entries(results.fieldNames).map(([k, v]: any) => [k, [...v].sort()]))
     // spans of what the slips actually contained
@@ -516,6 +516,6 @@ describe('synthetic payroll: 500 dummy employees', () => {
       if (sk.startsWith('S2') || sk.startsWith('S3')) expect(out[sk].capDaysSeen, sk + ' exercised days that go over the cap').toBeGreaterThan(0)
     }
     const exercised = Object.keys(SCEN).reduce((a, sk) => a + (results.otStat[sk] ? results.otStat[sk].daysOver180 : 0), 0)
-    expect(exercised, 'days over 180 computed minutes by the (old) uncapped reading must now be 0').toBe(0)
+    expect(exercised, 'days over their cap (180 weekday, 360 Sunday or holiday) by the (old) uncapped reading must now be 0').toBe(0)
   })
 })

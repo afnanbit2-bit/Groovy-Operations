@@ -199,7 +199,7 @@ async function toggleFp(ev: Event) {
     <Dialog v-if="form" :title="form.id ? 'Edit ' + (fe?.name || '') : 'Add Employee'" @close="form = null">
       <div class="kform" data-testid="emp-form">
         <div class="kf"><label for="ef-name">Full name*</label><input id="ef-name" v-model="form.f.name" class="inp" /></div>
-        <div class="kf"><label for="ef-un">Username*</label><input id="ef-un" v-model="form.f.username" class="inp" placeholder="first.last" /><span class="hnt">Used to sign in</span></div>
+        <div class="kf"><label for="ef-un">Username*</label><input id="ef-un" v-model="form.f.username" class="inp" placeholder="first.last" :disabled="!!(form.id && form.f.username)" /><span class="hnt">{{ form.id && form.f.username ? 'Used to sign in, cannot be changed' : 'Used to sign in. 3 to 30 characters: lowercase letters, digits, dot, underscore' }}</span></div>
         <div class="kf"><label for="ef-ds">Designation</label><input id="ef-ds" v-model="form.f.designation" class="inp" /></div>
         <div class="kf"><label for="ef-dp">Department</label><input id="ef-dp" v-model="form.f.department" class="inp" list="ef-depts" /><datalist id="ef-depts"><option v-for="d in depts" :key="d" :value="d" /></datalist></div>
         <div class="kf"><label for="ef-bs">Basic salary (monthly)</label><input id="ef-bs" v-model="form.f.salary" class="inp" inputmode="numeric" /><span class="hnt">In PKR</span></div>

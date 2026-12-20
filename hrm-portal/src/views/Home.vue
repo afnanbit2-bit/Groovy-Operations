@@ -58,7 +58,6 @@ function tick() {
 onMounted(() => {
   tick()
   timer = setInterval(tick, 20000)
-  void me.load()
   void notes.load()
   void lv.load()
   void ps.load()
@@ -67,6 +66,7 @@ onMounted(() => {
   if (annOn.value) void a.load()
   // An owner opening Home brings the worker-readable birthdays copy up to date if it is missing or different (silent when the rules do not allow it).
   if (staff.value) void bday.load().then(() => bday.backfill())
+  // me.load() is shared: this waits for the one load, then the grade is known and the kiosk count can be decided.
   void me.load().then(async () => {
     if (kioskOk.value) await k.load()
   })

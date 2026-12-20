@@ -81,6 +81,12 @@ export async function runGate(deps: GateDeps): Promise<GateStatus> {
   return set('error')
 }
 
+/** The "Try again" button on the error screen: show the checking screen, then run the same decision again. It is runGate itself, so the reload guard (no second reload within the window) still stops a loop. */
+export async function retryGate(deps: GateDeps): Promise<GateStatus> {
+  set('checking')
+  return runGate(deps)
+}
+
 /** Keep the cookie alive while the portal stays open (it lasts 1 hour). Silent: no reload. */
 export async function refreshGate(deps: GateDeps): Promise<void> {
   if (deps.dev && (deps.devAllowed ?? devSimulationAllowed(deps.location ?? location))) return

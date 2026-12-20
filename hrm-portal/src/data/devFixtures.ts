@@ -2,6 +2,7 @@
 // is ever shipped as data: the module is only used when `session.dev` is true, which `devSimulationAllowed` limits to localhost.
 // `?devhier=none` removes every reportsTo so the "Hierarchy not set up yet" state can be shown.
 import { FakeAdapter } from './fakeAdapter'
+import { openingRuleCheck } from './openingRules'
 import * as R from '@/logic/recruitment'
 
 interface P {
@@ -166,7 +167,10 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
   const p6 = phase6Fixtures(employees, !!opts.p6)
   const cd = opts.cards ? cardsFixtures() : null
   fx.hrm_policies.main = { ...(fx.hrm_policies.main as Record<string, unknown>), ...p6.policy }
-  return new FakeAdapter({ employees, user_profiles: profiles, hrm_public: { ...pub, ...(cd ? { birthdays: cd.birthdays } : {}) }, ...p2, ...(cd ? { leave_requests: { ...p2.leave_requests, ...cd.leave_requests } } : {}), ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests, ...(cd ? cd.advance_requests : {}) }, payslips: { ...p2.payslips, ...phase7Slips(employees), ...(opts.floor ? floorOtSlip() : {}) }, loans: { ...p6.loans, ...(cd ? cd.loans : {}) }, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
+  const fake = new FakeAdapter({ employees, user_profiles: profiles, hrm_public: { ...pub, ...(cd ? { birthdays: cd.birthdays } : {}) }, ...p2, ...(cd ? { leave_requests: { ...p2.leave_requests, ...cd.leave_requests } } : {}), ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests, ...(cd ? cd.advance_requests : {}) }, payslips: { ...p2.payslips, ...phase7Slips(employees), ...(opts.floor ? floorOtSlip() : {}) }, loans: { ...p6.loans, ...(cd ? cd.loans : {}) }, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
+  // the same shape rules the live Firestore rules apply to job_openings: a screen cannot pass here and be refused there
+  fake.writeRules.set('job_openings', openingRuleCheck)
+  return fake
 }
 
 /**
@@ -331,18 +335,25 @@ function phase5Fixtures(): Record<string, Record<string, Record<string, unknown>
   const at = (n: number) => Date.now() + n * 86400000
   const ctx = (n: number): R.Ctx => ({ now: at(n), today: day(n), by: 'dev-owner', byName: 'Imran Sheikh' })
   const form = (o: Partial<R.JobForm>): R.JobForm => ({ ...R.newForm(), ...o })
-  const opening = (id: string, ref: string, status: R.OpeningStatus, ago: number, o: Partial<R.JobForm>) => [id, R.buildOpening(form(o), status, ctx(-ago), ref) as unknown as Record<string, unknown>] as const
-  const stitching = form({
-    title: 'Machine Operator, Stitching', dept: 'Stitching', desig: 'Machine Operator', reports: 'Bilal Khan', vac: '4', shift: R.DEPT_SHIFT.Stitching, issue: day(3), close: day(14), urgent: true,
-    desc: 'We are growing the stitching floor for our winter knitwear orders.\nYou will **run single needle and overlock machines** on knit tops.\n- Piece rate with a fixed minimum\n- Work from a marked sample\n- Keep your station clean',
-    resp: ['Stitch knit tops to the approved sample', 'Check your own work before it moves on', 'Report machine faults to the supervisor', 'Keep your target sheet up to date'],
-    expMin: '1', expMax: '4', must: ['Overlock', 'Single needle', 'Reading a target sheet'], nice: ['Flatlock', 'Knit fabric'], langs: ['Urdu', 'Punjabi'], machines: ['Single needle', 'Overlock'],
-    phys: 'Can sit and work steadily for a full shift.', docs: ['CNIC copy', 'Experience letter', 'Photo'],
-    qs: [{ t: 'Have you worked on an overlock machine?', type: 'yn', must: true }, { t: 'Can you join within 15 days?', type: 'yn', must: false }, { t: 'Which machine did you use last?', type: 'txt', must: false }],
-    salMin: '40000', salMax: '55000', payType: 'Piece rate', ot: true, benefits: ['Lunch', 'Chai', 'Transport', 'Annual increment'], sources: ['Walk-in', 'Referral', 'Rozee', 'WhatsApp'], reviewer: 'Bilal Khan',
-    rounds: ['HR screen', 'Trade test', 'Manager interview'], auto: true,
+  const opening = (id: string, ref: string, status: R.OpeningStatus, ago: number, o: Partial<R.JobForm>, extra: Partial<R.OpeningDoc> = {}) => [id, { ...R.buildOpening(form(o), status, ctx(-ago), ref), ...extra } as unknown as Record<string, unknown>] as const
+  /** A channel row, built by the same logic the Add channel dialog uses. */
+  const ch = (channel: string, ago: number, link: string, responses: number, by: string, status: R.ChannelStatus = 'Live', name = '', note = ''): R.Channel =>
+    R.buildChannel({ channel, name, postedOn: day(-ago), link, responses: String(responses), status, note }, by, day(0))
+  /** An old document has none of the three real fields (grade, notes, neededBy): strip them from a built one. */
+  const legacy = (e: readonly [string, Record<string, unknown>]) => { const d = { ...e[1] }; delete d.grade; delete d.notes; delete d.neededBy; return [e[0], d] as const }
+  /** An OLD-wizard document (what the 5 step Post a job form wrote): the old keys stay on it, so the screens prove they still read it. */
+  const old = (o: Partial<R.OpeningDoc>): Partial<R.OpeningDoc> => ({
+    reportsTo: 'Bilal Khan', urgent: false, responsibilities: ['Keep the station clean'], niceSkills: [], languages: ['Urdu'], machines: [], docsNeeded: ['CNIC copy'], benefits: ['Lunch'], payType: 'Fixed salary', overtime: false,
+    sources: ['Walk-in', 'Rozee'], rounds: ['HR screen', 'Trade test'], reviewer: 'Bilal Khan', autoReject: false, questions: [], ...o,
   })
-  const plain = (title: string, dept: string, vac: string, a: string, b: string, desc: string): R.JobForm => form({ title, dept, desig: title, vac, salMin: a, salMax: b, desc, shift: R.DEPT_SHIFT[dept], reports: 'Bilal Khan', reviewer: 'Bilal Khan' })
+  const stitching = form({ title: 'Machine Operator, Stitching', dept: 'Stitching', vac: '4', expMin: '1', expMax: '4', skills: ['Overlock', 'Single needle', 'Reading a target sheet'], salMin: '40000', salMax: '55000', notes: 'We are growing the stitching floor for our winter knitwear orders.' })
+  const stitchingOld = old({
+    desig: 'Machine Operator', description: 'Stitch winter knitwear on the new line.', shift: R.DEPT_SHIFT.Stitching, issueDate: day(-23), closeDate: day(14), urgent: true, niceSkills: ['Flatlock', 'Knit fabric'], languages: ['Urdu', 'Punjabi'], machines: ['Single needle', 'Overlock'],
+    physical: 'Can sit and work steadily for a full shift.', docsNeeded: ['CNIC copy', 'Experience letter', 'Photo'], payType: 'Piece rate', overtime: true, benefits: ['Lunch', 'Chai', 'Transport', 'Annual increment'],
+    sources: ['Walk-in', 'Referral', 'Rozee', 'WhatsApp'], rounds: ['HR screen', 'Trade test', 'Manager interview'], autoReject: true,
+    questions: [{ t: 'Have you worked on an overlock machine?', type: 'yn', must: true }, { t: 'Which machine did you use last?', type: 'txt', must: false }],
+  })
+  const plain = (title: string, dept: string, vac: string, a: string, b: string, notes: string, o: Partial<R.JobForm> = {}): Partial<R.JobForm> => ({ title, dept, vac, salMin: a, salMax: b, notes, ...o })
   const cand = (id: string, ref: string, name: string, opening: string, stage: R.Stage, source: string, phone: string, cnic: string, exp: number, ago: number, docs: string[], notes: Array<[number, string]>) =>
     [id, { ...R.buildCandidate({ name, opening, phone, source, expected: String(exp), cnicLast6: cnic, docs }, ctx(-ago), ref), stage, stageAt: at(-Math.max(0, ago - 2)), notes: notes.map(([n, text]) => ({ at: at(-n), by: 'dev-owner', text })) }] as const
   const iv = (id: string, ref: string, applicant: string, opening: string, round: string, who: string, mode: string, off: number, time: string, done?: [number, 'Hire' | 'No hire', string]) =>
@@ -353,11 +364,16 @@ function phase5Fixtures(): Record<string, Record<string, Record<string, unknown>
   const o = (...e: ReadonlyArray<readonly [string, Record<string, unknown>]>) => Object.fromEntries(e)
   return {
     job_openings: o(
-      opening('op1', 'OP-001', 'Open', 23, stitching),
-      opening('op2', 'OP-002', 'Open', 16, plain('QC Checker', 'Quality Check', '2', '35000', '45000', 'Check finished garments against the approved sample and log defects.')),
-      opening('op3', 'OP-003', 'On hold', 14, plain('Listing Executive', 'E-Commerce', '1', '50000', '65000', 'Write product listings and upload photos to the web store.')),
-      opening('op4', 'OP-004', 'Open', 9, plain('Packer', 'Fulfilment', '3', '28000', '32000', 'Pack and label parcels for dispatch. Weekly pay.')),
-      opening('op5', 'OP-005', 'Closed', 66, plain('Cleaner', 'Cleaning', '1', '25000', '27000', 'Daily cleaning of the stitching and cutting floors.')),
+      legacy(opening('op1', 'OP-001', 'Open', 23, stitching, stitchingOld)),
+      opening('op2', 'OP-002', 'Open', 16, plain('QC Checker', 'Quality Check', '2', '35000', '45000', 'Check finished garments against the approved sample and log defects.', { grade: 'Grade 3', skills: ['Defect logging', 'Reading a sample'], needed: day(12) }), { channels: [ch('LinkedIn', 14, 'https://www.linkedin.com/jobs/view/0000011', 12, 'Afnan'), ch('Rozee', 14, 'https://www.rozee.pk/job/0000012', 7, 'Afnan')] }),
+      opening('op3', 'OP-003', 'On hold', 14, plain('Listing Executive', 'E-Commerce', '1', '50000', '65000', 'Write product listings and upload photos to the web store.', { grade: 'Grade 4', expMin: '2', expMax: '4', skills: ['Shopify', 'Product photography'] }), { channels: [ch('Facebook group', 10, 'https://www.facebook.com/groups/0000013/posts/0000014', 21, 'Mustafa')] }),
+      opening('op4', 'OP-004', 'Open', 9, plain('Packer', 'Fulfilment', '3', '28000', '32000', 'Pack and label parcels for dispatch. Weekly pay. Replacing two people who left in November.', { grade: 'Grade 2', expMin: '0', expMax: '1', skills: ['Packing', 'Labelling'], needed: day(9) }), {
+        channels: [ch('LinkedIn', 8, 'https://www.linkedin.com/jobs/view/0000001', 14, 'Afnan'), ch('Rozee', 8, 'https://www.rozee.pk/job/0000002', 9, 'Afnan'), ch('Facebook group', 6, 'https://www.facebook.com/groups/0000003/posts/0000004', 7, 'Mustafa'),
+          ch('HR group', 0, '', 0, '', 'Not posted yet'), ch('Other', 4, '', 3, 'Mustafa', 'Closed', 'WhatsApp broadcast', 'Sent to the stitching leads to forward.')],
+      }),
+      legacy(opening('op5', 'OP-005', 'Closed', 66, plain('Cleaner', 'Cleaning', '1', '25000', '27000', 'Daily cleaning of the stitching and cutting floors.'), old({ closeDate: day(-40), issueDate: day(-66), description: 'Daily cleaning of the stitching and cutting floors.', sources: ['Walk-in'], rounds: ['HR screen'], reviewer: '' }))),
+      opening('op6', 'OP-006', 'Filled', 30, plain('QC Inspector', 'Quality Check', '1', '45000', '55000', 'Final inspection before dispatch.', { grade: 'Grade 4', expMin: '3', expMax: '6', skills: ['AQL inspection'] }), { channels: [ch('LinkedIn', 28, 'https://www.linkedin.com/jobs/view/0000021', 12, 'Afnan'), ch('Rozee', 28, 'https://www.rozee.pk/job/0000022', 7, 'Afnan')] }),
+      opening('op7', 'OP-007', 'Open', 2, plain('Embroidery Operator', 'Embroidery', '2', '36000', '46000', 'Run the embroidery heads on the new line.', { grade: 'Grade 3', expMin: '1', expMax: '3', skills: ['Embroidery handling'], needed: day(20) })),
     ),
     job_applicants: o(
       cand('ca1', 'CA-001', 'Hassan Raza', 'op1', 'Screening', 'Walk-in', '0312-4455012', '482913', 38000, 5, ['CNIC copy', 'Experience letter'], [[5, 'Walked in with a friend of Hira Siddiqui. Has 3 years on overlock.'], [2, 'Phone screen done. Can join in 10 days.']]),

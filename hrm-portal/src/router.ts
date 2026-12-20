@@ -5,7 +5,7 @@ import MyProfile from '@/views/MyProfile.vue'
 import MyTeam from '@/views/MyTeam.vue'
 import PublicProfile from '@/views/PublicProfile.vue'
 import SignupRequests from '@/views/SignupRequests.vue'
-import SignupRequest from '@/views/SignupRequest.vue'
+import SignupRequest from '@/views/SignupRequestGuarded.vue'
 import Leave from '@/views/Leave.vue'
 import LeaveSelf from '@/views/LeaveSelf.vue'
 import AttRequests from '@/views/AttRequests.vue'
@@ -93,6 +93,8 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
       { path: '/payroll', name: 'payroll', component: Payroll, meta: { navId: 'payroll' } },
       // Anything else (Roster and Shift Assignments were cancelled) is "Page not found".
       { path: '/:id', name: 'screen', component: Stub },
+      // A longer unknown path (/a/b/c) says the same, instead of Vue Router's "no match" warning and a blank page.
+      { path: '/:pathMatch(.*)*', name: 'not-found', component: Stub },
     ],
   })
   // Role filter for deep links. The nav already hides what a role may not see; this stops a typed URL

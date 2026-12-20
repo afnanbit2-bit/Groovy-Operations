@@ -235,3 +235,24 @@ describe('screen', () => {
     expect(q('[data-testid="departments"]')).toBeNull()
   })
 })
+
+describe('store: a failed read never wipes the stored document', () => {
+  it('create, setShift, rename and remove refuse when the live read fails', async () => {
+    vi.stubEnv('VITE_RECRUITMENT_WRITE', 'live')
+    const f = devFixtureAdapter({})
+    __setAdapterForTest(f)
+    await seed(f, { names: ['Alpha', 'Beta'], shifts: { Alpha: 'office' }, custom: {}, updatedBy: 'x', updatedAt: 1 })
+    setActivePinia(createPinia())
+    __setSessionForTest({ status: 'signedIn', uid: 'u-o', username: 'afnan', email: 'a@groovy.op', name: 'a', title: '', role: 'owner', rawRole: 'owner', empId: null, source: 'claims', dev: false })
+    const st = useDepartmentsStore()
+    const get = vi.spyOn(f, 'get').mockRejectedValue(new Error('network down'))
+    const before = W(f).length
+    for (const r of [await st.create('Gamma', '', undefined, ['Alpha', 'Beta']), await st.setShift('Alpha', 'office'), await st.rename('Beta', 'Delta', [], ['Alpha', 'Beta']), await st.remove('Beta', [])]) {
+      expect(r.ok).toBe(false)
+      expect((r as { message: string }).message).toMatch(/nothing was changed/)
+    }
+    expect(W(f).length).toBe(before)
+    get.mockRestore()
+    expect(await stored(f)).toMatchObject({ names: ['Alpha', 'Beta'], shifts: { Alpha: 'office' } })
+  })
+})

@@ -83,6 +83,59 @@ export interface SignupApi {
   regenerate(input: { id: string }): Promise<ApprovalResult>
 }
 
+const SERVER_STATUS: Record<string, SignupStatus> = { pending: 'Pending', approved: 'Approved', activating: 'Approved', activated: 'Activated', rejected: 'Rejected', expired: 'Expired' }
+const pad2 = (n: number) => String(n).padStart(2, '0')
+function dmy(v: unknown): string {
+  if (typeof v === 'string') return v
+  if (typeof v !== 'number' || !isFinite(v)) return ''
+  const d = new Date(v)
+  return `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()}`
+}
+const str = (v: unknown) => (v == null ? '' : String(v))
+
+/**
+ * One request as the screens need it, from EITHER shape: the portal shape (fake API, mock) or the real server view
+ * (netlify/functions/signup-admin.js `view()`: lowercase status, `flags` an OBJECT, `matchedEmployees` instead of `candidates`,
+ * ms timestamps, null username/role). Never throws and never returns a missing array, so a half-filled record cannot blank the screen.
+ */
+export function normalizeRequest(raw: unknown): SignupRequest {
+  const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const fl = v.flags
+  const flagObj = fl && typeof fl === 'object' && !Array.isArray(fl) ? (fl as Record<string, unknown>) : {}
+  let candidates: MatchRecord[]
+  if (Array.isArray(v.candidates)) candidates = v.candidates.filter((c) => c && typeof c === 'object').map((c) => {
+    const x = c as Partial<MatchRecord>
+    return { employeeId: str(x.employeeId), name: str(x.name), machineId: str(x.machineId), cnicLast6: str(x.cnicLast6), mobileOnFile: str(x.mobileOnFile), department: str(x.department), grade: Number(x.grade) || 0, hasLogin: !!x.hasLogin }
+  })
+  else candidates = (Array.isArray(v.matchedEmployees) ? v.matchedEmployees : []).filter((m) => m && typeof m === 'object').map((m) => {
+    const x = m as Record<string, unknown>
+    return { employeeId: str(x.id), name: str(x.name), machineId: str(x.k40UserId), cnicLast6: '', mobileOnFile: str(x.sendTo), department: '', grade: 0, hasLogin: !!flagObj.alreadyHasLogin }
+  })
+  let flags: SignupFlag[]
+  if (Array.isArray(fl)) flags = fl.filter((f): f is SignupFlag => SIGNUP_FLAGS.includes(f as SignupFlag))
+  else {
+    flags = []
+    if (flagObj.ambiguous) flags.push('Ambiguous match')
+    if (flagObj.alreadyHasLogin) flags.push('Already has a login')
+    if (flagObj.nameDiffers) flags.push('Name differs')
+  }
+  const raws = str(v.status)
+  let status: SignupStatus = SIGNUP_STATUSES.includes(raws as SignupStatus) ? (raws as SignupStatus) : SERVER_STATUS[raws.toLowerCase()] || 'Pending'
+  if (status === 'Approved' && v.expired === true && v.used !== true) status = 'Expired'
+  const empId = str(v.employeeId)
+  let pick = typeof v.pick === 'number' ? v.pick : -1
+  if (typeof v.pick !== 'number' && empId) pick = candidates.findIndex((c) => c.employeeId === empId)
+  else if (typeof v.pick !== 'number' && candidates.length === 1 && status === 'Pending') pick = -1
+  const role = str(v.role)
+  return {
+    id: str(v.id), name: str(v.name), machineId: str(v.machineId), cnicLast6: str(v.cnicLast6), mobile: str(v.mobile),
+    status, requested: dmy(v.requested ?? v.createdAt), candidates, flags, pick: pick < candidates.length ? pick : -1,
+    role: (SIGNUP_ROLES as string[]).includes(role) ? (role as SignupRole) : (SIGNUP_ROLES.find((x) => x.toLowerCase() === role.toLowerCase()) ?? ''),
+    username: str(v.username), decidedBy: str(v.decidedBy), decidedOn: dmy(v.decidedOn ?? v.decidedAt), rejectReason: str(v.rejectReason),
+    wrongTries: Number(v.wrongTries) || (v.locked === true ? MAX_WRONG_TRIES : 0),
+  }
+}
+
 export class SignupApiError extends Error {
   constructor(
     message: string,
@@ -133,21 +186,29 @@ export class HttpSignupApi implements SignupApi {
   }
 
   async list() {
-    return (await this.call<{ requests: SignupRequest[] }>('list')).requests
+    const res = await this.call<{ requests?: unknown }>('list')
+    return (Array.isArray(res?.requests) ? res.requests : []).map(normalizeRequest)
   }
   async add(input: AddRequestInput) {
-    return (await this.call<{ request: SignupRequest }>('add', { ...input })).request
+    return normalizeRequest((await this.call<{ request: unknown }>('add', { ...input })).request)
   }
   async usernameAvailable(username: string, forRequestId?: string) {
     return (await this.call<{ available: boolean }>('username-available', { username, id: forRequestId })).available === true
   }
-  approve(input: { id: string; employeeId: string; role: SignupRole; username: string }) {
-    return this.call<ApprovalResult>('approve', input)
+  async approve(input: { id: string; employeeId: string; role: SignupRole; username: string }) {
+    return this.issued(await this.call<Record<string, unknown>>('approve', { requestId: input.id, ...input }), input.id)
   }
   async reject(input: { id: string; reason: string }) {
-    return (await this.call<{ request: SignupRequest }>('reject', input)).request
+    return normalizeRequest((await this.call<{ request: unknown }>('reject', { requestId: input.id, ...input })).request ?? { id: input.id, status: 'rejected', rejectReason: input.reason })
   }
-  regenerate(input: { id: string }) {
-    return this.call<ApprovalResult>('regenerate', input)
+  async regenerate(input: { id: string }) {
+    return this.issued(await this.call<Record<string, unknown>>('regenerate', { requestId: input.id, ...input }), input.id)
+  }
+
+  /** approve/regenerate reply with {code, username, expiresAt, sendTo}; the request itself is read back with a list call. */
+  private async issued(res: Record<string, unknown>, id: string): Promise<ApprovalResult> {
+    if (res && typeof res.code === 'string' && res.request) return { ...(res as unknown as ApprovalResult), request: normalizeRequest(res.request) }
+    const request = (await this.list()).find((r) => r.id === id) ?? normalizeRequest({ id, status: 'approved', username: res?.username })
+    return { request, code: str(res?.code), username: str(res?.username) || request.username, expiresAt: str(res?.expiresAt), numberOnFile: str(res?.sendTo) }
   }
 }

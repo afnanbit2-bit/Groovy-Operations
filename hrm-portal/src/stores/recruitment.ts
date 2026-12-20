@@ -123,53 +123,61 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     const raw = await store.value.get<Row>(doctype, id).catch(() => null)
     return raw ? asDoc<T>(doctype, raw) : null
   }
+  /** A read of the stored document that THROWS when it cannot be read (so a failed read is never taken for "missing"). */
+  async function strict<T>(doctype: string, id: string): Promise<T | null> {
+    const raw = await store.value.get<Row>(doctype, id)
+    return raw ? asDoc<T>(doctype, raw) : null
+  }
+  /** The next reference, from the stored collection read again just now plus what this page holds, so two people adding at once do not both take the same number. A failed read refuses (throws). */
+  async function mintRef(prefix: string, doctype: string, held: Array<{ ref?: string }>): Promise<string> {
+    const live = await store.value.list<Row>(doctype)
+    return R.nextRef(prefix, [...held.map((x) => String(x.ref || '')), ...live.map((r) => String(storedRow<{ ref?: string }>(doctype, r).ref || ''))])
+  }
 
-  // ---- openings (owners)
-  /** Save as a draft or publish. `editId` is the draft being edited. */
-  async function saveOpening(form: R.JobForm, as: 'Draft' | 'Open', editId = ''): Promise<Done & { id?: string }> {
-    const g = gate(true, 'post openings')
+  // ---- hiring requests (owners)
+  /** Create a request, or save a draft again (`editId`). A new request is saved open (the salary is optional); editing a draft saves it open too. */
+  async function saveRequest(form: R.JobForm, editId = ''): Promise<Done & { id?: string; status?: R.OpeningStatus }> {
+    const g = gate(true, 'make hiring requests')
     if (g) return g
-    if (as === 'Draft' && !form.title.trim()) return fail('Add a job title before saving a draft.')
-    if (as === 'Open') {
-      const a = R.validateAll(form)
-      if (a.first) return fail('Fix the highlighted fields before publishing.')
-    }
+    if (Object.keys(R.validateAll(form)).length) return fail('Fix the highlighted fields.')
+    const as: R.OpeningStatus = 'Open'
     const c = ctx()
+    const said = 'Hiring request saved. It is open and in the list.'
     try {
       if (editId) {
         const prev = await fresh<R.OpeningDoc>('Job Opening', editId)
-        if (!prev) return fail('That opening could not be found. Refresh the page.')
-        if (prev.status !== 'Draft') return fail('Only a draft can be edited. Use Put on hold or Close for a published opening.')
+        if (!prev) return fail('That request could not be found. Refresh the page.')
+        if (prev.status !== 'Draft') return fail('Only a draft can be edited. Use the status menu for a request that is open.')
         const doc = R.buildOpening(form, as, c, prev.ref, prev)
         await store.value.setStaff('Job Opening', editId, doc as unknown as Record<string, unknown>)
         openings.value = put(openings.value, { ...doc, _id: editId })
-        return { ok: true, message: as === 'Open' ? 'Opening published. It is live in the list.' : 'Draft saved. Find it in Openings with status Draft.', id: editId }
+        return { ok: true, message: said, id: editId, status: as }
       }
-      const ref = R.nextRef('OP', openings.value.map((o) => o.ref))
+      const ref = await mintRef('OP', 'Job Opening', openings.value)
       let made: R.OpeningDoc | null = null
       const id = await store.value.addStaff('Job Opening', () => (made = R.buildOpening(form, as, c, ref)) as unknown as Record<string, unknown>)
       openings.value = put(openings.value, { ...(made as unknown as R.OpeningDoc), _id: id })
-      return { ok: true, message: as === 'Open' ? 'Opening published. It is live in the list.' : 'Draft saved. Find it in Openings with status Draft.', id }
+      return { ok: true, message: said, id, status: as }
     } catch (e) {
       return refused(e)
     }
   }
   async function moveOpening(id: string, to: R.OpeningStatus): Promise<Done> {
-    const g = gate(true, 'change an opening')
+    const g = gate(true, 'change a hiring request')
     if (g) return g
     const prev = openings.value.find((o) => o._id === id)
-    if (!prev) return fail('That opening could not be found. Refresh the page.')
+    if (!prev) return fail('That request could not be found. Refresh the page.')
     const m = R.moveOpening(prev, to, ctx())
     if (!m.ok) return fail(m.message)
     const snap = prev
     return optimistic({
-      pending: pendingIds, key: id, ok: `Opening is now ${to.toLowerCase()}.`, failWhat: 'Not saved',
+      pending: pendingIds, key: id, ok: `Request is now ${to.toLowerCase()}.`, failWhat: 'Not saved',
       apply: () => (openings.value = put(openings.value, { ...m.data, _id: id })),
       rollback: () => (openings.value = put(openings.value, snap)),
       // the document is re-read INSIDE the background write (the whole document is rewritten: a note or edit someone else made meanwhile must survive); the screen has already moved
       write: async () => {
         const cur = await fresh<R.OpeningDoc>('Job Opening', id)
-        if (!cur) throw new Error('That opening could not be found. Refresh the page.')
+        if (!cur) throw new Error('That request could not be found. Refresh the page.')
         const f = R.moveOpening(cur, to, ctx())
         if (!f.ok) throw new Error(f.message)
         await store.value.setStaff('Job Opening', id, stripId(f.data))
@@ -177,6 +185,44 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
       },
     })
   }
+
+  // ---- where it is posted (owners). The rules refuse channels on a create or a draft save, so they are always added by an update of a request that exists.
+  // Each change re-reads the document, refuses if it moved on since the screen showed it (`seenRev`), then writes the whole document with rev + 1.
+  async function changeChannels(id: string, seenRev: number, build: (cur: R.OpeningDoc, c: R.Ctx) => { ok: true; data: R.OpeningDoc } | { ok: false; message: string }, said: string): Promise<Done & { conflict?: boolean }> {
+    const g = gate(true, 'change where a request is posted')
+    if (g) return g
+    if (!openingOf(id)) return fail('That request could not be found. Refresh the page.')
+    if (pendingIds.value.has(id)) return fail('Still saving the last change. Try again in a moment.')
+    const reloaded = (why: string) => `${why} It has been reloaded: check it and try again.`
+    try {
+      const cur = await fresh<R.OpeningDoc>('Job Opening', id)
+      if (!cur) return fail('That request could not be found. Refresh the page.')
+      if (cur.rev !== seenRev) {
+        openings.value = put(openings.value, cur)
+        return { ...fail(reloaded('Someone else changed this request while you were looking at it.')), conflict: true }
+      }
+      const m = build(cur, ctx())
+      if (!m.ok) return fail(m.message)
+      try {
+        await store.value.setStaff('Job Opening', id, stripId(m.data))
+      } catch (e) {
+        // a write that lost the race against another save is refused by the rev rule: show what is there now
+        const now = await fresh<R.OpeningDoc>('Job Opening', id)
+        if (now && now.rev !== seenRev) {
+          openings.value = put(openings.value, now)
+          return { ...fail(reloaded('Someone else changed this request at the same moment.')), conflict: true }
+        }
+        throw e
+      }
+      openings.value = put(openings.value, { ...m.data, _id: id })
+      return { ok: true, message: said }
+    } catch (e) {
+      return refused(e)
+    }
+  }
+  const addChannel = (id: string, input: R.ChannelInput, seenRev: number) => changeChannels(id, seenRev, (cur, c) => R.addChannel(cur, input, c), 'Channel added.')
+  const editChannel = (id: string, index: number, input: R.ChannelInput, seenRev: number) => changeChannels(id, seenRev, (cur, c) => R.editChannel(cur, index, input, c), 'Channel saved.')
+  const removeChannel = (id: string, index: number, seenRev: number) => changeChannels(id, seenRev, (cur, c) => R.removeChannel(cur, index, c), 'Channel removed.')
 
   // ---- candidates (owners and managers)
   async function addCandidate(input: R.CandidateInput): Promise<Done & { id?: string }> {
@@ -186,7 +232,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     if (bad) return fail(bad)
     const c = ctx()
     try {
-      const ref = R.nextRef('CA', cands.value.map((x) => x.ref))
+      const ref = await mintRef('CA', 'Job Applicant', cands.value)
       let made: R.CandidateDoc | null = null
       const id = await store.value.addStaff('Job Applicant', () => (made = R.buildCandidate(input, c, ref)) as unknown as Record<string, unknown>)
       cands.value = put(cands.value, { ...(made as unknown as R.CandidateDoc), _id: id })
@@ -244,7 +290,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     const c = ctx()
     let id = ''
     try {
-      const ref = R.nextRef('IV', ivs.value.map((x) => x.ref))
+      const ref = await mintRef('IV', 'Interview', ivs.value)
       let made: R.InterviewDoc | null = null
       id = await store.value.addStaff('Interview', () => (made = R.buildInterview(input, cand!, c, ref)) as unknown as Record<string, unknown>)
       ivs.value = put(ivs.value, { ...(made as unknown as R.InterviewDoc), _id: id })
@@ -288,6 +334,12 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     if (lists.value.some((l) => l._id === personId)) return fail(`${p.name} already has a checklist.`)
     const doc = R.buildChecklist({ id: p.id, name: p.name, designation: p.designation, joined: p.joined }, templateItems.value, ctx())
     try {
+      // The page's list can be old: read the stored checklist just before writing and never overwrite one that exists (setStaff replaces the whole document).
+      const live = await strict<R.ChecklistDoc>('Onboarding Task', p.id)
+      if (live) {
+        lists.value = put(lists.value, { ...live, _id: p.id })
+        return fail(`${p.name} already has a checklist.`)
+      }
       await store.value.setStaff('Onboarding Task', p.id, doc as unknown as Record<string, unknown>)
       lists.value = put(lists.value, { ...doc, _id: p.id })
       return { ok: true, message: `Checklist started for ${p.name}.` }
@@ -304,6 +356,12 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     if (!m.ok) return fail(m.message)
     if (m.data === prev) return { ok: true, message: '' }
     try {
+      // Read-modify-write without a transaction (this doctype is not transaction-enabled): read again right before the write and refuse if someone changed it meanwhile.
+      const again = await strict<R.ChecklistDoc>('Onboarding Task', personId)
+      if (!again || again.rev !== prev.rev) {
+        if (again) lists.value = put(lists.value, { ...again, _id: personId })
+        return fail('Not saved: this checklist was changed by someone else just now. It is refreshed, try again.')
+      }
       await store.value.setStaff('Onboarding Task', personId, stripId(m.data))
       lists.value = put(lists.value, { ...m.data, _id: personId })
       return { ok: true, message: '' }
@@ -337,6 +395,6 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
 
   return {
     status, openings, cands, ivs, lists, template, people, isStaff, isOwner, writeOn, today, templateItems, departments, seniors, peopleWithoutList,
-    pendingIds, openingOf, candOf, load, saveOpening, moveOpening, addCandidate, moveStage, addNote, schedule, submitFeedback, startOnboarding, toggle, saveTemplate, addStep, removeStep,
+    pendingIds, openingOf, candOf, load, saveRequest, moveOpening, addChannel, editChannel, removeChannel, addCandidate, moveStage, addNote, schedule, submitFeedback, startOnboarding, toggle, saveTemplate, addStep, removeStep,
   }
 })
