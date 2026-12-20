@@ -12,6 +12,7 @@ import { useStore } from '@/data/provider'
 import { isDenied } from '@/data/types'
 import { autoId } from '@/data/scope'
 import { todayKarachi } from '@/logic/leave'
+import { karachiDay } from '@/logic/shifts'
 import * as L from '@/logic/loans'
 import { ppolPolicy } from '@/logic/ppol'
 import { isProvisionalJoinDate } from '@/logic/employees'
@@ -23,6 +24,7 @@ export interface LoanRow { _id: string; employeeId: string; employeeName?: strin
   gradeAtApproval?: string; monthlyDeduction?: number; totalMonths?: number; startMonth?: string; endMonth?: string; approvedAt?: number | null; requestedBy?: string; requestedByName?: string; requestedAt?: number; requestNote?: string
   paymentHistory?: Array<{ month?: string; amount?: number; deducted?: number; remaining?: number; remainingBalance?: number; date?: string }>; eligibility?: { ok: boolean; reasons: Array<{ code: string; text: string }> }; override?: { reason: string; byName: string } | null
   rejectReason?: string; removeReason?: string; removedFromStatus?: string; createdVia?: string; completedAt?: number }
+type ApproveInput = { loanId?: string; employeeId?: string; amount?: unknown; months?: unknown; reason?: string; expect?: Record<string, unknown> | null; override?: string }
 export const isCalculated = (l: LoanRow) => !L.ppolIsLegacy(l)
 
 export const useLoansStore = defineStore('loans', () => {
@@ -38,11 +40,14 @@ export const useLoansStore = defineStore('loans', () => {
   const canRequest = computed(() => who.isOm.value && !who.readOnly.value)
   const isOwner = computed(() => who.isOwner.value && !who.readOnly.value)
   const pol = computed(() => ppolPolicy(policyDoc.value))
-  const today = computed(() => todayKarachi())
+  /** `today` is re-read on every load (and the writes below call todayKarachi() at the moment they run), so a page left open across midnight never judges by yesterday */
+  const dayTick = ref(0)
+  const today = computed(() => (dayTick.value, todayKarachi()))
 
   async function load(force = false) {
     if (!force && status.value === 'ready') return
     status.value = 'loading'
+    dayTick.value++
     try {
       await emps.load(force)
       rows.value = (await store.value.listRaw<LoanRow>('Loan', {}, { fresh: true })).sort((a, b) => (b.approvedAt || b.requestedAt || 0) - (a.approvedAt || a.requestedAt || 0))
@@ -55,7 +60,7 @@ export const useLoansStore = defineStore('loans', () => {
   const left = (l: LoanRow) => L.plnLeft(l)
   const active = computed(() => rows.value.filter((l) => l.status === 'active'))
   const outstanding = computed(() => rows.value.filter((l) => l.status === 'active' || l.status === 'paused').reduce((s, l) => s + left(l), 0))
-  const clearedYtd = computed(() => rows.value.filter((l) => l.status === 'completed' && (l.completedAt ? new Date(l.completedAt).toISOString().slice(0, 4) === today.value.slice(0, 4) : false)).reduce((s, l) => s + (Number(l.totalAmount) || 0), 0))
+  const clearedYtd = computed(() => rows.value.filter((l) => l.status === 'completed' && (l.completedAt ? karachiDay(l.completedAt).slice(0, 4) === today.value.slice(0, 4) : false)).reduce((s, l) => s + (Number(l.totalAmount) || 0), 0))
   const completingThisMonth = computed(() => active.value.filter((l) => (l.totalMonths || 0) > 0 && l.endMonth === today.value.slice(0, 7)).length)
   const mine = (empId: string) => rows.value.filter((l) => l.employeeId === empId && l.status !== 'removed' && l.status !== 'rejected')
 
@@ -63,7 +68,7 @@ export const useLoansStore = defineStore('loans', () => {
   function preview(empId: string, amount: unknown, months: unknown, selfId = '') {
     const emp = emps.byId(empId)
     if (!emp) return null
-    return L.plnCompute({ emp, loans: rows.value.filter((l) => l.employeeId === empId), policy: policyDoc.value, principal: amount, months, today: today.value, selfId, provisional: isProvisionalJoinDate(emp, undefined, emps.rows) })
+    return L.plnCompute({ emp, loans: rows.value.filter((l) => l.employeeId === empId), policy: policyDoc.value, principal: amount, months, today: todayKarachi(), selfId, provisional: isProvisionalJoinDate(emp, undefined, emps.rows) })
   }
   const guard = (owners: boolean): Done | null => {
     if (!who.isStaff.value || !(owners ? isOwner.value : canRequest.value)) return fail(owners ? 'Only the owners (Afnan and Ammar) can do this.' : 'Owners and Mustafa only.')
@@ -94,7 +99,7 @@ export const useLoansStore = defineStore('loans', () => {
       const loans = await otherLoans(empId)
       const polNow = (await store.value.getRaw<Record<string, unknown>>('Policy', 'main')) || null
       const prov = isProvisionalJoinDate(live, undefined, emps.rows)
-      const c = L.plnCompute({ emp: live, loans, policy: polNow, principal: input.amount, months: input.months, today: today.value, selfId: '', provisional: prov })
+      const c = L.plnCompute({ emp: live, loans, policy: polNow, principal: input.amount, months: input.months, today: todayKarachi(), selfId: '', provisional: prov })
       const plan = c.plan
       if (plan.problems.length) return fail(plan.problems.map((p: { text: string }) => p.text).join(' '))
       if (plan.reasons.length && !note) return fail('This person is not eligible: ' + plan.reasons.map((r: { text: string }) => r.text).join(' ') + ' Write a note for the owner who decides.')
@@ -104,7 +109,7 @@ export const useLoansStore = defineStore('loans', () => {
         const e = await tx.get('Employee Record', empId)
         if (!e) throw new Error('This employee no longer exists. Reload the page.')
         if (e.status === 'inactive') throw new Error('This person is not an active employee.')
-        const c2 = L.plnCompute({ emp: { ...e, _id: empId }, loans, policy: polNow, principal: input.amount, months: input.months, today: today.value, selfId: '', provisional: prov })
+        const c2 = L.plnCompute({ emp: { ...e, _id: empId }, loans, policy: polNow, principal: input.amount, months: input.months, today: todayKarachi(), selfId: '', provisional: prov })
         if (c2.plan.problems.length) throw new Error(c2.plan.problems.map((p: { text: string }) => p.text).join(' '))
         const mv = L.plnMoved(L.plnFigures(plan), c2.plan)
         if (mv) throw new Error(`The figures changed while the request was being sent: ${mv}. Reload the page and look at the figures again.`)
@@ -122,9 +127,18 @@ export const useLoansStore = defineStore('loans', () => {
   }
 
   /** plnApprove (loanId) and plnCreateApproved (direct: input). One transaction either way. */
-  async function approve(o: { loanId?: string; employeeId?: string; amount?: unknown; months?: unknown; reason?: string; expect?: Record<string, unknown> | null; override?: string }): Promise<Done> {
+  async function approve(o: ApproveInput): Promise<Done> {
     const g = guard(true)
     if (g) return g
+    // busy goes up BEFORE the first await (the loan is read below), so a second tap cannot start a second approval
+    busy.value = true
+    try {
+      return await approveOne(o)
+    } finally {
+      busy.value = false
+    }
+  }
+  async function approveOne(o: ApproveInput): Promise<Done> {
     const direct = !o.loanId
     const loanId = o.loanId || autoId()
     let empId = o.employeeId || ''
@@ -141,12 +155,11 @@ export const useLoansStore = defineStore('loans', () => {
     const months = direct ? o.months : loan!.calcMonths
     const expect = direct ? o.expect || null : { installment: loan!.calcInstallment, total: loan!.totalAmount, months: loan!.calcMonths, grade: loan!.gradeAtApproval }
     const override = o.override ? { reason: o.override } : null
-    busy.value = true
     try {
       const others0 = (await otherLoans(empId)).filter((l) => l._id !== loanId)
       const polNow = (await store.value.getRaw<Record<string, unknown>>('Policy', 'main')) || null
       const judge = (emp: Emp, loans: LoanRow[], policy: Record<string, unknown> | null) =>
-        L.plnJudge({ emp, loans, policy, principal, months, today: today.value, selfId: loanId, expect, direct, override, actor: who.actor.value, provisional: isProvisionalJoinDate(emp, undefined, emps.rows) })
+        L.plnJudge({ emp, loans, policy, principal, months, today: todayKarachi(), selfId: loanId, expect, direct, override, actor: who.actor.value, provisional: isProvisionalJoinDate(emp, undefined, emps.rows) })
       const live0 = await store.value.getRaw<Emp>('Employee Record', empId)
       if (!live0) return fail('This employee no longer exists. Reload the page.')
       if (live0.status === 'inactive') return fail('This person is not an active employee.')
@@ -175,7 +188,7 @@ export const useLoansStore = defineStore('loans', () => {
         const d = judge(emp2, others, p ? (p as Record<string, unknown>) : polNow)
         if (!d.ok) throw new Error(d.message)
         const now = Date.now()
-        const { approval, empPatch } = L.plnApprovalPatch(d, emp2, today.value, who.actor.value, now)
+        const { approval, empPatch } = L.plnApprovalPatch(d, emp2, todayKarachi(), who.actor.value, now)
         let loanDoc: Record<string, unknown>
         if (direct) {
           loanDoc = { id: loanId, employeeId: empId, employeeName: emp2.name || '', reason: L.plnClean(o.reason), paidVia: '', paidOn: '', remainingBalance: d.plan.total, paymentHistory: [], notes: '', requestedBy: who.u.value, requestedByName: who.name.value, requestedAt: now, createdVia: 'policy', ...approval }
@@ -197,8 +210,6 @@ export const useLoansStore = defineStore('loans', () => {
       return ok('Loan approved.')
     } catch (e) {
       return refused(e, 'Not approved')
-    } finally {
-      busy.value = false
     }
   }
   async function reject(id: string, reason: string): Promise<Done> {
@@ -216,8 +227,13 @@ export const useLoansStore = defineStore('loans', () => {
       pending: pendingIds, key: id, ok: 'Loan rejected.', failWhat: 'Not rejected',
       apply: () => setRow({ ...cur, ...patch } as LoanRow),
       rollback: () => setRow(snap),
-      // a transaction with no read: the loan's reject fields are not on the single-patch list, the transaction path writes them
-      write: () => store.value.transactStaff(async (tx) => { tx.update('Loan', id, patch) }),
+      // the loan is re-read inside the transaction: a request someone else already approved or rejected is never overwritten
+      write: () => store.value.transactStaff(async (tx) => {
+        const live = await tx.get('Loan', id)
+        if (!live) throw new Error('This loan no longer exists. Reload the page.')
+        if (live.status !== 'pending') throw new Error(`This loan is ${live.status || 'no longer pending'}, not pending. Nothing was changed. Reload the page.`)
+        tx.update('Loan', id, patch)
+      }),
       after: () => {
         if (cur.requestedBy && cur.requestedBy !== who.u.value) later(notify({ type: 'loan_decision', title: 'Loan request rejected', message: `The loan request for ${cur.employeeName || ''} was rejected by ${who.name.value}: ${why}`, forUser: cur.requestedBy, relatedTo: id, priority: 'normal' }))
         later(logActivity('Loan rejected', `${cur.employeeName || ''} · ${money(cur.totalAmount)} · ${why}`, who.actor.value, who.session.title.value))
@@ -231,15 +247,23 @@ export const useLoansStore = defineStore('loans', () => {
     const l = rows.value.find((x) => x._id === id)
     if (!l) return fail('Loan not found.')
     if (l.status === 'removed') return fail('This loan was removed.')
+    const from = pause ? 'active' : 'paused'
+    if (l.status !== from) return fail(`This loan is ${l.status || 'not ' + from}, so it cannot be ${pause ? 'paused' : 'resumed'}. Reload the page.`)
     busy.value = true
     try {
-      const ded = pause ? 0 : Number(l.monthlyDeduction) || 0
-      await store.value.transactStaff(async (tx) => {
+      // the loan and the person are re-read inside the transaction and the move is judged against the LIVE copies
+      const res = await store.value.transactStaff(async (tx) => {
+        const live = await tx.get('Loan', id)
+        if (!live) throw new Error('This loan no longer exists. Reload the page.')
+        if (live.status !== from) throw new Error(`This loan is ${live.status || 'no longer ' + from}, so it cannot be ${pause ? 'paused' : 'resumed'}. Nothing was changed. Reload the page.`)
+        const emp = await tx.get('Employee Record', l.employeeId)
+        const ded = pause ? 0 : Number(live.monthlyDeduction) || 0
         tx.update('Loan', id, { status: pause ? 'paused' : 'active' })
-        if (emps.byId(l.employeeId)) tx.update('Employee Record', l.employeeId, { loanMonthlyDeduction: ded, updatedAt: Date.now() })
+        if (emp) tx.update('Employee Record', l.employeeId, { loanMonthlyDeduction: ded, updatedAt: Date.now() })
+        return { ded, hasEmp: !!emp }
       })
       setRow({ ...l, status: pause ? 'paused' : 'active' })
-      if (emps.byId(l.employeeId)) setEmp(l.employeeId, { loanMonthlyDeduction: ded })
+      if (res.hasEmp) setEmp(l.employeeId, { loanMonthlyDeduction: res.ded })
       later(logActivity(pause ? 'Loan paused' : 'Loan resumed', pause ? `${l.employeeName} · ${money(l.remainingBalance)} remaining` : `${l.employeeName} · ${money(l.monthlyDeduction)}/month`, who.actor.value, who.session.title.value))
       return ok(pause ? 'Loan paused.' : 'Loan resumed.')
     } catch (e) {
@@ -260,17 +284,30 @@ export const useLoansStore = defineStore('loans', () => {
     busy.value = true
     try {
       const now = Date.now()
-      const emp = emps.byId(l.employeeId)
-      const effect = L.loanRemoveEffect(l, emp, rows.value)
-      const patch: Record<string, unknown> = { status: 'removed', removedAt: now, removedBy: who.u.value, removedByName: who.name.value, removeReason: reason, removedFromStatus: l.status }
-      if (effect) patch.removedEmployeeEffect = effect
-      await store.value.transactStaff(async (tx) => {
+      // the loan, the person and the person's other loans are re-read inside the transaction: the status being removed is the LIVE one
+      const res = await store.value.transactStaff(async (tx) => {
+        const live = await tx.get('Loan', id)
+        if (!live) throw new Error('This loan no longer exists. Reload the page.')
+        if (live.status === 'removed') throw new Error('This loan is already removed. Nothing was changed. Reload the page.')
+        const liveLoan = { ...(live as unknown as LoanRow), _id: id }
+        const emp = await tx.get('Employee Record', liveLoan.employeeId)
+        const others: LoanRow[] = []
+        for (const x of rows.value) {
+          if (x._id === id || x.employeeId !== liveLoan.employeeId) continue
+          const o = await tx.get('Loan', x._id)
+          if (o) others.push({ ...(o as unknown as LoanRow), _id: x._id })
+        }
+        const empLive = emp ? ({ ...(emp as unknown as Emp), _id: liveLoan.employeeId }) : null
+        const effect = L.loanRemoveEffect(liveLoan, empLive, [liveLoan, ...others])
+        const patch: Record<string, unknown> = { status: 'removed', removedAt: now, removedBy: who.u.value, removedByName: who.name.value, removeReason: reason, removedFromStatus: liveLoan.status }
+        if (effect) patch.removedEmployeeEffect = effect
         tx.update('Loan', id, patch)
-        if (effect && emp) tx.update('Employee Record', emp._id, { loanMonthlyDeduction: effect.monthlyAfter, updatedAt: now })
+        if (effect && empLive) tx.update('Employee Record', empLive._id, { loanMonthlyDeduction: effect.monthlyAfter, updatedAt: now })
+        return { patch, effect, empId: empLive?._id || '', was: liveLoan.status }
       })
-      setRow({ ...l, ...(patch as Partial<LoanRow>) })
-      if (effect && emp) setEmp(emp._id, { loanMonthlyDeduction: effect.monthlyAfter })
-      later(logActivity('Loan removed', `${l.employeeName} · ${money(l.remainingBalance)} remaining · was ${l.status} · ${reason}`, who.actor.value, who.session.title.value))
+      setRow({ ...l, ...(res.patch as Partial<LoanRow>) })
+      if (res.effect && res.empId) setEmp(res.empId, { loanMonthlyDeduction: res.effect.monthlyAfter })
+      later(logActivity('Loan removed', `${l.employeeName} · ${money(l.remainingBalance)} remaining · was ${res.was} · ${reason}`, who.actor.value, who.session.title.value))
       return ok('Loan removed. It is kept under All.')
     } catch (e) {
       return refused(e, 'Remove failed')

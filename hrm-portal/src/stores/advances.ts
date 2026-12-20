@@ -1,8 +1,8 @@
 // Advances, the owner/manager side (Phase 6): approve, reject, mark paid, clear active advances, new request. Mirrors js/hrm.js 4431-4760 step for step; every write runs only with
 // VITE_ADVANCES_WRITE (default ON, =off turns it off; the gate refuses it too). The worker's own request/list is stores/requests.ts (Phase 2, `selfService`).
 //   approve   ONE transaction: re-read the request (must still be pending) and the employee, update the request, add the amount to the balance it just read
-//   reject    update the request (single patch)
-//   paid      update the request (status paid, paidOn today, paidBy)
+//   reject    ONE transaction: re-read the request (must still be pending), update it
+//   paid      ONE transaction: re-read the request (must still be approved), status paid, paidOn today, paidBy
 //   clear     owners only, reason + typing CLEAR, in chunks of 500, each chunk ONE transaction of updates; stops at the first refused chunk
 //   new       owners are auto-approved and the balance moves in the same transaction; a manager's request is pending and the owners and Mustafa are told
 import { computed, ref } from 'vue'
@@ -28,11 +28,14 @@ export const useAdvancesStore = defineStore('advances', () => {
   const writeOn = computed(() => who.on('advancesWrite'))
   const canApprove = computed(() => who.isStaff.value && !who.readOnly.value && A.canApproveAdvance(who.u.value))
   const canClear = computed(() => who.isStaff.value && !who.readOnly.value && A.canAutoApprove(who.u.value))
-  const today = computed(() => todayKarachi())
+  /** `today` is re-read on every load (and the writes below call todayKarachi() at the moment they run), so a page left open across midnight never judges by yesterday */
+  const dayTick = ref(0)
+  const today = computed(() => (dayTick.value, todayKarachi()))
 
   async function load(force = false) {
     if (!force && status.value === 'ready') return
     status.value = 'loading'
+    dayTick.value++
     try {
       await emps.load(force)
       rows.value = (await store.value.listRaw<A.AdvRow>('Advance Request', {}, { fresh: true })).sort((a, b) => (b.requestedAt || 0) - (a.requestedAt || 0))
@@ -104,7 +107,12 @@ export const useAdvancesStore = defineStore('advances', () => {
       pending: pendingIds, key: id, ok: 'Advance rejected.', failWhat: 'Reject failed',
       apply: () => patchLocal(id, update),
       rollback: () => rows.value = rows.value.map((x) => (x._id === id ? snap : x)),
-      write: () => store.value.updateStaff('Advance Request', id, update),
+      write: () => store.value.transactStaff(async (tx) => {
+        const r = await tx.get('Advance Request', id)
+        if (!r) throw new Error('This advance request no longer exists. Reload the page.')
+        if (r.status !== 'pending') throw new Error(`Already decided (${r.status || 'handled'}${r.approvedBy ? ' by ' + r.approvedBy : ''}), nothing was changed. Reload the page.`)
+        tx.update('Advance Request', id, update)
+      }),
       after: () => {
         const emp = emps.byId(a.employeeId)
         later(notify({ type: 'advance_rejected', title: 'Advance rejected', message: `Your advance request for ${money(a.amount)} was rejected. Reason: ${reason.trim()}`, forUser: emp?.username, relatedTo: id, priority: 'high' }),
@@ -117,13 +125,18 @@ export const useAdvancesStore = defineStore('advances', () => {
     if (g) return g
     const a = rows.value.find((x) => x._id === id)
     if (!a || a.status !== 'approved') return fail('Only an approved advance can be marked paid.')
-    const update = A.paidPatch(today.value, who.actor.value)
+    const update = A.paidPatch(todayKarachi(), who.actor.value)
     const snap = { ...a }
     return optimistic({
       pending: pendingIds, key: id, ok: 'Marked paid.', failWhat: 'Mark paid failed',
       apply: () => patchLocal(id, update),
       rollback: () => rows.value = rows.value.map((x) => (x._id === id ? snap : x)),
-      write: () => store.value.updateStaff('Advance Request', id, update),
+      write: () => store.value.transactStaff(async (tx) => {
+        const r = await tx.get('Advance Request', id)
+        if (!r) throw new Error('This advance request no longer exists. Reload the page.')
+        if (r.status !== 'approved') throw new Error(`Already decided (${r.status || 'handled'}), only an approved advance can be marked paid. Nothing was changed. Reload the page.`)
+        tx.update('Advance Request', id, update)
+      }),
       after: () => later(logActivity('Advance paid', `${a.employeeName} · ${money(a.amount)}`, who.actor.value, who.session.title.value)),
     })
   }
@@ -140,25 +153,39 @@ export const useAdvancesStore = defineStore('advances', () => {
     const now = Date.now()
     let done = 0
     let doneTotal = 0
+    let skipped = 0
     let failure: Error | null = null
     try {
       for (let i = 0; i < list.length; i += A.CLEAR_BATCH) {
         const chunk = list.slice(i, i + A.CLEAR_BATCH)
-        const staged = chunk.map((e) => ({ e, ...A.clearPatch(e, who.actor.value, c.reason, now) }))
+        let staged: Array<{ id: string; amount: number }> = []
         try {
-          await store.value.transactStaff(async (tx) => {
-            for (const s of staged) tx.update('Employee Record', s.e._id, s.patch)
+          // each employee is re-read INSIDE the transaction: the patch and the logged amount come from the live balance, never from the list on screen
+          staged = await store.value.transactStaff(async (tx) => {
+            const out: Array<{ id: string; amount: number }> = []
+            const writes: Array<{ id: string; patch: Record<string, unknown> }> = []
+            for (const e of chunk) {
+              const live = await tx.get('Employee Record', e._id)
+              if (!live) continue
+              const cp = A.clearPatch({ ...(live as unknown as A.AdvEmp), _id: e._id }, who.actor.value, c.reason, now)
+              if (!(cp.amount > 0)) continue
+              out.push({ id: e._id, amount: cp.amount })
+              writes.push({ id: e._id, patch: cp.patch })
+            }
+            for (const w of writes) tx.update('Employee Record', w.id, w.patch)
+            return out
           })
         } catch (err) {
           failure = err as Error
           break
         }
-        const ids = new Set(staged.map((s) => s.e._id))
+        const ids = new Set(staged.map((s) => s.id))
         emps.rows = emps.rows.map((e) => (ids.has(e._id) ? { ...e, advanceBalance: 0, updatedAt: now } : e))
-        done += chunk.length
+        done += staged.length
         doneTotal += staged.reduce((s, x) => s + x.amount, 0)
+        skipped += chunk.length - staged.length
       }
-      if (done > 0) later(logActivity('Advances cleared', `${done} employee record${done === 1 ? '' : 's'} · ${money(doneTotal)}${failure ? ` · PARTIAL, ${list.length - done} not cleared` : ''} · ${c.reason}`, who.actor.value, who.session.title.value))
+      if (done > 0) later(logActivity('Advances cleared', `${done} employee record${done === 1 ? '' : 's'} · ${money(doneTotal)}${failure ? ` · PARTIAL, ${list.length - done - skipped} not cleared` : ''} · ${c.reason}`, who.actor.value, who.session.title.value))
       if (failure) return fail(done ? `Stopped: cleared ${done} of ${list.length} records (${money(doneTotal)} of ${money(shown.total)}); a batch was refused (${failure.message}). Open it again to clear the rest.` : `Nothing was cleared: ${failure.message}`)
       return ok(`Cleared ${done} employee record${done === 1 ? '' : 's'} · ${money(doneTotal)}.`)
     } finally {

@@ -54,6 +54,8 @@ function show(d: typeof dlg.value, id = '') {
   if (d === 'new') nf.value = { employeeId: people.value[0]?._id || '', amount: '', months: '', reason: '', note: '', override: '' }
   dlg.value = d
 }
+/** the refusals an override reason cannot fix (the loan itself changed or cannot be approved): no override box, only Close */
+const approveFinal = computed(() => /legacy|moved|not pending|no longer|changed/i.test(err.value))
 async function run(p: Promise<{ ok: boolean; message: string }>) {
   const r = await p
   if (r.ok) {
@@ -170,8 +172,8 @@ async function approve(l: LoanRow) {
     <Dialog v-if="dlg === 'approve'" title="Approve loan" @close="dlg = ''">
       <p class="muted" style="margin: 0 0 8px; font-size: 13px">{{ cur?.employeeName }}</p>
       <div class="bn amber" role="alert"><span>{{ err }}</span></div>
-      <div v-if="!/legacy|moved|not-pending|no longer/i.test(err)" class="kform" style="grid-template-columns: 1fr; margin-top: 10px"><div class="kf"><label for="ap-ov">Override reason (owners only)</label><input id="ap-ov" v-model="text" class="inp" maxlength="300" data-testid="approve-override" /></div></div>
-      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Close</button><button v-if="!/legacy|moved|not-pending|no longer/i.test(err)" class="btn pri" type="button" data-testid="approve-override-go" :disabled="ls.busy || !text.trim()" @click="run(ls.approve({ loanId: target, override: text }))">Approve with this reason</button></template>
+      <div v-if="!approveFinal" class="kform" style="grid-template-columns: 1fr; margin-top: 10px"><div class="kf"><label for="ap-ov">Override reason (owners only)</label><input id="ap-ov" v-model="text" class="inp" maxlength="300" data-testid="approve-override" /></div></div>
+      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Close</button><button v-if="!approveFinal" class="btn pri" type="button" data-testid="approve-override-go" :disabled="ls.busy || !text.trim()" @click="run(ls.approve({ loanId: target, override: text }))">Approve with this reason</button></template>
     </Dialog>
     <Dialog v-if="dlg === 'reject' || dlg === 'remove'" :title="dlg === 'reject' ? 'Reject loan' : 'Remove loan'" @close="dlg = ''">
       <p class="muted" style="margin: 0 0 8px; font-size: 13px">{{ cur?.employeeName }}, {{ pkr(cur?.remainingBalance || cur?.totalAmount || 0) }}. {{ dlg === 'remove' ? 'The record is kept, not deleted. It stays visible under Removed with your reason.' : '' }}</p>
