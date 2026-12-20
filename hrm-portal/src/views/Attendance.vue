@@ -93,7 +93,7 @@ watch([tab, off, month], () => void load())
 // ---- daily presentation ----
 const stDesc = (r: A.DailyRow) => {
   switch (r.status) {
-    case 'holiday': return { t: 'Public holiday: ' + r.holiday, th: 'gray', sub: '', pulse: false }
+    case 'holiday': return { t: r.holiday ? 'Public holiday: ' + r.holiday : 'Weekly off', th: 'gray', sub: '', pulse: false }
     case 'leave': return { t: 'On leave', th: 'blue', sub: r.leave ? r.leave.type.charAt(0).toUpperCase() + r.leave.type.slice(1) : '', pulse: false }
     case 'present': return { t: 'Present', th: 'green', sub: 'machine down', pulse: false }
     case 'unpaid': return { t: 'Unpaid day', th: 'amber', sub: '', pulse: false }
@@ -271,7 +271,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         </div>
         <div v-if="day.unread" class="bn red" role="alert"><span>This day could not be read from the K40 feed. It is NOT the same as nobody punching. Try again.</span></div>
         <div v-if="day.correctionsUnread" class="bn amber" role="alert"><span>The corrections for this day could not be read, so corrected days may show as the machine recorded them.</span></div>
-        <p v-if="allOff" class="muted" data-testid="day-holiday" style="margin: 0; font-size: 12.5px">Public holiday: {{ day.rows[0].holiday }}</p>
+        <p v-if="allOff" class="muted" data-testid="day-holiday" style="margin: 0; font-size: 12.5px">{{ day.rows[0].holiday ? 'Public holiday: ' + day.rows[0].holiday : 'Weekly off' }}. Nobody is marked absent or late today.</p>
         <div class="kgrid" data-testid="day-stats">
           <div class="kstat"><span class="l">Punched IN</span><span class="v">{{ punched }}</span><span class="s green">of {{ day.totals.tracked }} tracked</span></div>
           <div class="kstat"><span class="l">Absent</span><span class="v">{{ day.totals.absent }}</span><span class="s" :class="day.totals.absent ? 'red' : ''">{{ day.totals.absent ? 'not punched' : 'nobody' }}</span></div>
