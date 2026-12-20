@@ -10,14 +10,14 @@ import CodeDialog from '@/components/CodeDialog.vue'
 import ConfirmReasonDialogs from '@/components/ConfirmReasonDialogs.vue'
 import { useSession } from '@/auth/session'
 import { useSignupStore } from '@/stores/signup'
-import { MAX_WRONG_TRIES, SignupApiError, type ApprovalResult, type SignupRole } from '@/api/signup'
+import { MAX_WRONG_TRIES, SignupApiError, roleLabel, suggestRole, type ApprovalResult, type SignupRole } from '@/api/signup'
 import { useToast } from '@/composables'
 
 const route = useRoute()
 const s = useSignupStore()
 const session = useSession()
 const toast = useToast()
-const blocked = computed(() => session.role.value === 'worker')
+const blocked = computed(() => session.role.value !== 'owner')
 const owner = computed(() => session.role.value === 'owner')
 const r = computed(() => s.byId(String(route.params.rid)))
 const pick = ref(-1)
@@ -39,7 +39,7 @@ const pend = computed(() => r.value?.status === 'Pending')
 const rec = computed(() => (r.value && pick.value >= 0 ? r.value.candidates[pick.value] : null))
 const shown = computed(() => (r.value && !pend.value && r.value.pick >= 0 ? r.value.candidates[r.value.pick] : rec.value))
 const amb = computed(() => (r.value?.candidates.length || 0) > 1)
-const sugRole = computed<SignupRole>(() => (!shown.value ? 'Worker' : shown.value.grade >= 4 ? 'Manager' : shown.value.grade === 3 ? 'Supervisor' : 'Worker'))
+const sugRole = computed<SignupRole>(() => suggestRole(shown.value?.department ?? ''))
 const hasLogin = computed(() => !!shown.value?.hasLogin)
 const canApprove = computed(() => owner.value && pend.value && !!rec.value && !hasLogin.value)
 const locked = computed(() => !!r.value && r.value.status === 'Approved' && r.value.wrongTries >= MAX_WRONG_TRIES)
@@ -50,11 +50,12 @@ const hint = computed(() => {
   if (!rec.value) return amb.value ? 'Pick one record in Match detail to enable Approve.' : 'No active employee record fits. Reject this request or add a new one with the right values.'
   return 'Approve asks for the role and a username. Approval is done by the owner.'
 })
+const mid = (x: string) => x.trim().replace(/^0+(?=\d)/, '') // machine IDs match without leading zeros, as on the server
 const norm = (x: string) => x.replace(/\s+/g, '').toLowerCase()
 function cls(c: { name: string; machineId: string; cnicLast6: string; mobileOnFile: string; department: string } | undefined, k: 'name' | 'machineId' | 'cnicLast6' | 'mobileOnFile', i: number) {
   if (!c || !r.value) return ''
   const typed = { name: r.value.name, machineId: r.value.machineId, cnicLast6: r.value.cnicLast6, mobileOnFile: r.value.mobile }[k]
-  const same = norm(c[k]) === norm(typed)
+  const same = k === 'machineId' ? mid(c[k]) === mid(typed) : norm(c[k]) === norm(typed)
   return same ? 'ok' : k === 'machineId' || k === 'cnicLast6' ? 'bad' : 'warn'
 }
 const deptCls = (i: number) => (i > 0 && r.value && r.value.candidates[i] && r.value.candidates[i].department !== r.value.candidates[0].department ? 'warn' : '')
@@ -115,7 +116,7 @@ function codeClosed() {
 
 <template>
   <div v-if="blocked" class="pgw" data-testid="signup-blocked">
-    <div class="kcard"><div class="kcb"><div class="emp"><b>Owners and managers only.</b><p>This screen is for owners and managers. Ask one of them if you need something here.</p></div></div></div>
+    <div class="kcard"><div class="kcb"><div class="emp"><b>Owner only.</b><p>Sign-up requests are handled by the owner. Ask the owner if you need something here.</p></div></div></div>
   </div>
   <div v-else class="pgw" data-testid="signup-request">
     <div class="se-bar"><router-link class="btn out sm" to="/signup-requests"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>Back to Sign-up Requests</router-link></div>
@@ -148,8 +149,8 @@ function codeClosed() {
               <div class="kf"><label>Matched employee</label><span v-if="shown" data-testid="matched">{{ shown.employeeId }} {{ shown.name }}</span><span v-else class="muted">{{ amb && pend ? 'Pick a record in Match detail' : 'No active record fits' }}</span></div>
               <div class="kf"><label for="m-d">Department</label><input id="m-d" class="inp kin" :value="shown?.department || ''" placeholder="None" disabled /></div>
               <div class="kf"><label for="m-g">Grade</label><input id="m-g" class="inp kin" :value="shown ? 'P' + shown.grade : ''" placeholder="None" disabled /></div>
-              <div class="kf"><label for="m-s">Suggested role</label><input id="m-s" class="inp kin" :value="shown ? sugRole : ''" placeholder="None" disabled /><span class="hnt">From department and grade.</span></div>
-              <div class="kf"><label for="m-r">Role</label><select id="m-r" class="inp kin" disabled><option>{{ r.role || sugRole }}</option></select><span v-if="owner && pend" class="hnt">The owner chooses the role and username in the Approve dialog.</span></div>
+              <div class="kf"><label for="m-s">Suggested role</label><input id="m-s" class="inp kin" :value="shown ? roleLabel(sugRole) : ''" placeholder="None" disabled /><span class="hnt">From the department.</span></div>
+              <div class="kf"><label for="m-r">Role</label><select id="m-r" class="inp kin" disabled><option>{{ roleLabel(r.role || sugRole) }}</option></select><span v-if="owner && pend" class="hnt">The owner chooses the role and username in the Approve dialog.</span></div>
               <div class="kf"><label>Status</label><div style="min-height: 32px; display: flex; align-items: center"><span class="pill se-dot" :class="THEME[r.status]">{{ r.status }}</span></div></div>
             </div>
           </div></section>

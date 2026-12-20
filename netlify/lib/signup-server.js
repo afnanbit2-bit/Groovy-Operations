@@ -95,7 +95,30 @@ function signupEnabled() {
   const v = String(process.env.SIGNUP_ENABLED == null ? '' : process.env.SIGNUP_ENABLED).trim().toLowerCase();
   return v === '1' || v === 'true';
 }
+// ── Matching a cleaned request to employees (signup-request and the owner's `add`) ──
+// `clean` = {name, machineId, cnicLast6, mobile} after the core.clean* functions. The machine id is compared through
+// core.normMachineId on both sides: `employees.k40UserId` is text or a number and may carry leading zeros ('007'), the
+// typed id may too, and all of those are one id. Firestore equality needs the exact stored spelling, so every spelling
+// is asked for (core.machineIdQueryValues) and the hits are confirmed with core.machineIdEquals. Stored data is not rewritten.
+function personKeyFor(clean, pep) {
+  return core.keyHash('person', core.normMachineId(clean.machineId) + ':' + clean.cnicLast6, pep);
+}
+async function matchFor(db, clean) {
+  const cands = new Map();
+  for (const v of core.machineIdQueryValues(clean.machineId)) {
+    const snap = await db.collection('employees').where('k40UserId', '==', v).get();
+    snap.docs.forEach(d => { if (core.machineIdEquals(d.data().k40UserId, clean.machineId)) cands.set(d.id, { id: d.id, data: d.data() }); });
+  }
+  const list = Array.from(cands.values());
+  const haveLogin = new Set();
+  for (const c of list) {
+    const a = await db.collection('user_accounts').where('employeeId', '==', c.id).get();
+    if (a.size > 0) haveLogin.add(c.id);
+  }
+  return core.matchFlags({ name: clean.name, cnicLast6: clean.cnicLast6, mobile: clean.mobile }, list, haveLogin);
+}
+
 const CLOSED_MSG = 'Sign-up is not open yet.';
 const closed = () => json(503, { ok: false, error: CLOSED_MSG });
 
-module.exports = { signupEnabled, closed, CLOSED_MSG, getAdmin, json, parseBody, pepper, verifyOwner, throttleHit, throttleOver, throttleBump, THROTTLE };
+module.exports = { signupEnabled, closed, CLOSED_MSG, getAdmin, json, parseBody, pepper, verifyOwner, personKeyFor, matchFor, throttleHit, throttleOver, throttleBump, THROTTLE };

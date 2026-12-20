@@ -22,7 +22,7 @@ function add() {
   const v = a.value
   const n = v.name.trim()
   if (!n) return (local.value = 'Enter the full name.')
-  if (!/^\d{4}$/.test(v.machineId.trim())) return (local.value = 'Machine ID is 4 digits.')
+  if (!/^\d{1,6}$/.test(v.machineId.trim())) return (local.value = 'Machine ID is 1 to 6 digits.')
   if (!/^\d{6}$/.test(v.cnicLast6.trim())) return (local.value = 'CNIC last 6 digits must be exactly 6 digits.')
   if (!v.mobile.trim()) return (local.value = 'Enter a mobile number.')
   local.value = ''
@@ -54,7 +54,7 @@ function add() {
   <Dialog v-else title="Add Sign-up Request" @close="emit('close')">
     <div class="kform">
       <div class="kf"><label for="se-an">Full name</label><input id="se-an" v-model="a.name" class="inp kin" type="text" placeholder="As the worker gave it" /></div>
-      <div class="kf"><label for="se-am">Machine ID</label><input id="se-am" v-model="a.machineId" class="inp kin" type="text" placeholder="4 digits, for example 0412" /></div>
+      <div class="kf"><label for="se-am">Machine ID</label><input id="se-am" v-model="a.machineId" class="inp kin" type="text" placeholder="1 to 6 digits, for example 412" /></div>
       <div class="kf"><label for="se-ac">CNIC last 6 digits</label><input id="se-ac" v-model="a.cnicLast6" class="inp kin" type="text" placeholder="6 digits" /></div>
       <div class="kf"><label for="se-ap">Mobile</label><input id="se-ap" v-model="a.mobile" class="inp kin" type="text" placeholder="03xx xxxxxxx" /></div>
     </div>

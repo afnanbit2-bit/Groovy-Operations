@@ -19,7 +19,7 @@ const adding = ref(false)
 const addErr = ref('')
 const busy = ref(false)
 const toast = useToast()
-const blocked = computed(() => session.role.value === 'worker')
+const blocked = computed(() => session.role.value !== 'owner')
 const THEME: Record<string, string> = { Pending: 'amber', Approved: 'green', Rejected: 'red', Activated: 'blue', Expired: 'gray' }
 const FTHEME: Record<string, string> = { 'Ambiguous match': 'amber', 'Already has a login': 'blue', 'Name differs': 'violet' }
 const count = (k: string) => (k === 'All' ? s.requests.length : s.requests.filter((r) => r.status === k).length)
@@ -44,7 +44,7 @@ async function add(v: AddRequestInput) {
 
 <template>
   <div v-if="blocked" class="pgw" data-testid="signup-blocked">
-    <div class="kcard"><div class="kcb"><div class="emp"><span class="ei"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 20px; height: 20px"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg></span><b>Owners and managers only.</b><p>This screen is for owners and managers. Ask one of them if you need something here.</p></div></div></div>
+    <div class="kcard"><div class="kcb"><div class="emp"><span class="ei"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 20px; height: 20px"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg></span><b>Owner only.</b><p>Sign-up requests are handled by the owner. Ask the owner if you need something here.</p></div></div></div>
   </div>
 
   <div v-else class="pgw" data-testid="signup-requests">

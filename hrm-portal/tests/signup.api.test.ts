@@ -40,7 +40,7 @@ describe('HttpSignupApi (the real client)', () => {
   it('404 means not deployed; 403 means owner only; other errors carry the server message', async () => {
     const mk = (r: Response) => new HttpSignupApi(async () => 't', (async () => r) as never)
     await expect(mk(resp(404, {})).list()).rejects.toMatchObject({ kind: 'not-deployed' })
-    await expect(mk(resp(403, {})).approve({ id: 'a', employeeId: 'e', role: 'Worker', username: 'abc' })).rejects.toMatchObject({ kind: 'forbidden' })
+    await expect(mk(resp(403, {})).approve({ id: 'a', employeeId: 'e', role: 'worker', username: 'abc' })).rejects.toMatchObject({ kind: 'forbidden' })
     await expect(mk(resp(409, { error: 'That username is not available.' })).regenerate({ id: 'a' })).rejects.toThrow('That username is not available.')
     const net = new HttpSignupApi(async () => 't', (async () => { throw new Error('x') }) as never)
     await expect(net.list()).rejects.toMatchObject({ kind: 'network' })
@@ -58,7 +58,7 @@ describe('FakeSignupApi behaves like the server must', () => {
   it('only the owner can approve, reject or regenerate', async () => {
     for (const role of ['manager', 'worker'] as const) {
       const api = new FakeSignupApi(role)
-      await expect(api.approve({ id: 'SR-004', employeeId: 'EMP-0235', role: 'Manager', username: 'worker.e' })).rejects.toMatchObject({ kind: 'forbidden' })
+      await expect(api.approve({ id: 'SR-004', employeeId: 'EMP-0235', role: 'store', username: 'worker.e' })).rejects.toMatchObject({ kind: 'forbidden' })
       await expect(api.reject({ id: 'SR-004', reason: 'x' })).rejects.toBeInstanceOf(SignupApiError)
       await expect(api.regenerate({ id: 'SR-005' })).rejects.toBeInstanceOf(SignupApiError)
     }
@@ -66,14 +66,14 @@ describe('FakeSignupApi behaves like the server must', () => {
   })
   it('owner approval returns the code once, the number ON FILE, and refuses a taken username or a login that exists', async () => {
     const api = new FakeSignupApi('owner')
-    await expect(api.approve({ id: 'SR-004', employeeId: 'EMP-0235', role: 'Manager', username: 'Ammar' })).rejects.toThrow(/not available/)
-    await expect(api.approve({ id: 'SR-002', employeeId: 'EMP-0232', role: 'Worker', username: 'worker.b' })).rejects.toThrow(/already has an account/)
-    const r = await api.approve({ id: 'SR-004', employeeId: 'EMP-0235', role: 'Manager', username: 'worker.e' })
+    await expect(api.approve({ id: 'SR-004', employeeId: 'EMP-0235', role: 'store', username: 'Ammar' })).rejects.toThrow(/not available/)
+    await expect(api.approve({ id: 'SR-002', employeeId: 'EMP-0232', role: 'worker', username: 'worker.b' })).rejects.toThrow(/already has an account/)
+    const r = await api.approve({ id: 'SR-004', employeeId: 'EMP-0235', role: 'store', username: 'worker.e' })
     expect(r.code).toMatch(CODE_RE)
     expect(r.numberOnFile).toBe('0304 5000004')
     expect(r.request.status).toBe('Approved')
     expect((await api.list()).find((x) => x.id === 'SR-004')).not.toHaveProperty('code')
-    await expect(api.approve({ id: 'SR-004', employeeId: 'EMP-0235', role: 'Manager', username: 'worker.e2' })).rejects.toThrow(/pending/)
+    await expect(api.approve({ id: 'SR-004', employeeId: 'EMP-0235', role: 'store', username: 'worker.e2' })).rejects.toThrow(/pending/)
   })
   it('regenerate issues a new code and resets the lock', async () => {
     const api = new FakeSignupApi('owner')

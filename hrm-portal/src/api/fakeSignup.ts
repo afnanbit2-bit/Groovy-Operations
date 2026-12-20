@@ -29,10 +29,11 @@ const DIR: MatchRecord[] = [
 const TAKEN = ['ammar', 'afnan', 'mustafa', 'admin', 'test.worker']
 
 const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase()
-const fits = (r: MatchRecord, t: { machineId: string; cnicLast6: string }) => r.machineId === t.machineId && r.cnicLast6 === t.cnicLast6
+const mid = (v: string) => v.trim().replace(/^0+(?=\d)/, '') // machine IDs compare without leading zeros, as the server does
+const fits = (r: MatchRecord, t: { machineId: string; cnicLast6: string }) => mid(r.machineId) === mid(t.machineId) && r.cnicLast6 === t.cnicLast6
 
 function build(id: string, t: AddRequestInput, status: SignupStatus, requested: string, x: Partial<SignupRequest> = {}): SignupRequest {
-  const candidates = DIR.filter((d) => d.machineId === t.machineId || d.cnicLast6 === t.cnicLast6)
+  const candidates = DIR.filter((d) => mid(d.machineId) === mid(t.machineId) || d.cnicLast6 === t.cnicLast6)
   const flags: SignupFlag[] = []
   if (candidates.length > 1) flags.push('Ambiguous match')
   if (candidates.some((r) => r.hasLogin)) flags.push('Already has a login')
@@ -56,10 +57,10 @@ export class FakeSignupApi implements SignupApi {
       build('SR-002', T('Worker B', '0388', '245781', '0301 2000001'), 'Pending', '17-12-2026'),
       build('SR-003', T('Worker C', '0457', '318842', '0302 3000002'), 'Pending', '16-12-2026'),
       build('SR-004', T('Worker E', '0299', '517264', '0304 5000004'), 'Pending', '16-12-2026'),
-      build('SR-005', T('Worker D', '0301', '402913', '0303 4999999'), 'Approved', '15-12-2026', { ...O, decidedOn: '16-12-2026', username: 'worker.d', role: 'Supervisor' }),
+      build('SR-005', T('Worker D', '0301', '402913', '0303 4999999'), 'Approved', '15-12-2026', { ...O, decidedOn: '16-12-2026', username: 'worker.d', role: 'store' }),
       build('SR-008', T('Worker H', '0420', '999999', '0307 8000007'), 'Rejected', '11-12-2026', { ...O, decidedOn: '11-12-2026', rejectReason: 'CNIC digits do not match the record.' }),
       build('SR-011', T('Worker K', '0451', '273820', '0310 2200010'), 'Pending', '14-12-2026'),
-      build('SR-014', T('Worker N', '0366', '495042', '0313 4400012'), 'Approved', '16-12-2026', { ...O, decidedOn: '16-12-2026', username: 'worker.n', role: 'Supervisor', wrongTries: MAX_WRONG_TRIES }),
+      build('SR-014', T('Worker N', '0366', '495042', '0313 4400012'), 'Approved', '16-12-2026', { ...O, decidedOn: '16-12-2026', username: 'worker.n', role: 'store', wrongTries: MAX_WRONG_TRIES }),
     ]
   }
 
@@ -84,12 +85,12 @@ export class FakeSignupApi implements SignupApi {
 
   async list() {
     this.calls.push('list')
-    if (this.role === 'worker') throw new SignupApiError('Only owners and managers can see this.', 403, 'forbidden')
+    this.owner()
     return this.list_.map((r) => ({ ...r }))
   }
   async add(input: AddRequestInput) {
     this.calls.push('add')
-    if (this.role === 'worker') throw new SignupApiError('Only owners and managers can do that.', 403, 'forbidden')
+    this.owner()
     this.seq++
     const r = build('SR-' + String(this.seq).padStart(3, '0'), input, 'Pending', '17-12-2026')
     this.list_.unshift(r)
@@ -97,6 +98,7 @@ export class FakeSignupApi implements SignupApi {
   }
   async usernameAvailable(username: string, forId?: string) {
     this.calls.push('username-available')
+    this.owner()
     const used = [...TAKEN, ...this.list_.filter((r) => r.id !== forId && r.username).map((r) => r.username)]
     return checkUsername(username, used).ok
   }

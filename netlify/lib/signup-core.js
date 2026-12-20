@@ -108,6 +108,26 @@ function cleanMachineId(v) {
   const s = String(v == null ? '' : v).trim();
   return /^[0-9]{1,6}$/.test(s) ? s : null;
 }
+// Machine ID comparison key: trimmed text with leading zeros stripped ('007', '7' and the number 7 are one id; '0' and
+// '000' stay '0'). Used on BOTH sides of every match (what was typed and what `employees.k40UserId` holds, which is text or
+// a number and may carry leading zeros). Stored data is never rewritten, only compared through this.
+function normMachineId(v) {
+  const s = String(v == null ? '' : v).trim();
+  return /^[0-9]+$/.test(s) ? s.replace(/^0+(?=[0-9])/, '') : s;
+}
+function machineIdEquals(a, b) {
+  const x = normMachineId(a);
+  return x !== '' && x === normMachineId(b);
+}
+// Every stored spelling a Firestore equality query has to ask for to find an id: the number, the plain text and the text
+// left-padded with zeros up to the 6-digit maximum (signup-request accepts 1 to 6 digits).
+function machineIdQueryValues(v) {
+  const n = normMachineId(v);
+  if (!/^[0-9]+$/.test(n)) return [];
+  const out = [n, Number(n)];
+  for (let w = n.length + 1; w <= 6; w++) out.push(n.padStart(w, '0'));
+  return out;
+}
 function cleanCnicLast6(v) {
   const s = String(v == null ? '' : v).trim();
   return /^[0-9]{6}$/.test(s) ? s : null;
@@ -215,6 +235,6 @@ module.exports = {
   CODE_DIGITS, CODE_SYMBOLS, CODE_RE, CODE_TTL_MS,
   maskPhone, sendToHint, usernameLink,
   generateCode, normaliseCode, lookupHash, verifyHash, newSalt, safeEqualHex, keyHash,
-  cleanName, cleanMachineId, cleanCnicLast6, normalisePhone, usernameError,
+  cleanName, cleanMachineId, normMachineId, machineIdEquals, machineIdQueryValues, cleanCnicLast6, normalisePhone, usernameError,
   digitsOnly, nameDiffers, isActiveEmployee, matchFlags, buildClaims, clientIp
 };
