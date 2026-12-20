@@ -13,7 +13,7 @@ import { shiftPolicy } from '@/logic/shifts'
 import * as A from '@/logic/attendance'
 import * as C from '@/logic/corrections'
 import * as S from '@/logic/shifts'
-import { addDays } from '@/logic/leave'
+import { addDays, autoFromDay, autoOn, leavePolicy } from '@/logic/leave'
 import type { AttendanceSource, DayData } from '@/data/attendanceSource'
 
 type Row = Record<string, any>
@@ -162,10 +162,17 @@ export function freshSpanReader(deps: {
   today: () => string
   stored: (doctype: string, row: Row) => Row
   shiftRequests?: (start: string, end: string) => Promise<{ rows: S.ShiftRequest[]; unread: boolean }>
+  /** every document of a collection (leave rules v2: all leave requests and reversals, to work out what an absence comes off) */
+  listAll?: (doctype: string) => Promise<Row[]>
 }): SpanReader {
-  return async (start, end) => {
+  return async (start0, end) => {
     const today = deps.today()
     const policies = deps.rawPolicies() || {}
+    // leave rules v2: while auto-deduction is in force the whole leave year up to the range is read too (same rule as the attendance store); otherwise start0 = start and nothing differs
+    const lpol = leavePolicy(policies)
+    const autoWanted = !!deps.listAll && autoOn(lpol, end > today ? today : end)
+    const from = autoWanted ? autoFromDay(lpol, start0) : start0
+    const start = from < start0 ? from : start0
     const days = A.rangeDays(start, end, today)
     const failed: string[] = []
     const data: Record<string, DayData | null> = {}
@@ -179,6 +186,14 @@ export function freshSpanReader(deps: {
     const lv = leaveOn ? await safe(async () => A.leaveMap((await deps.listRange('Leave Application', 'from_date', addDays(start, -92), end)).map((r) => deps.stored('Leave Application', r)), start, end), {} as Row) : { v: {} as Row, unread: false }
     // approved shift requests (only while templates are in force, like the main app): a server refusal means the rules are not published, so none can exist
     const sr = S.activeOn(S.shiftPolicy(policies), end) && deps.shiftRequests ? await deps.shiftRequests(start, end) : { rows: [], unread: false }
-    return { employees: deps.people(), policies, data, failed, today, corrMap: corr.v, corrUnread: corr.unread, leave: lv.v, leaveUnread: lv.unread, excuses: exc.v, excusesUnread: exc.unread, shiftRequests: sr.rows, shiftRequestsUnread: sr.unread }
+    let auto: A.RangeInput['auto']
+    let autoUnread = false
+    if (autoWanted) {
+      const rows = await safe(async () => (await deps.listAll!('Leave Application')).map((r) => deps.stored('Leave Application', r)), [] as Row[])
+      const adj = await safe(async () => (await deps.listAll!('Leave Adjustment')).map((r) => deps.stored('Leave Adjustment', r)), [] as Row[])
+      autoUnread = rows.unread || adj.unread
+      if (!autoUnread) auto = { rows: rows.v, adjustments: adj.v, from }
+    }
+    return { employees: deps.people(), policies, data, failed, today, corrMap: corr.v, corrUnread: corr.unread, leave: lv.v, leaveUnread: lv.unread || autoUnread, excuses: exc.v, excusesUnread: exc.unread, shiftRequests: sr.rows, shiftRequestsUnread: sr.unread, ...(auto ? { auto } : {}) }
   }
 }

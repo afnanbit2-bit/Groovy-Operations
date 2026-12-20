@@ -11,7 +11,7 @@ import { fmtDate } from './format'
 import type { FmtKey } from './charts'
 import { isActiveEmployee } from './active'
 import { addDays } from './holidays'
-import { balance, leavePolicy, leaveYearOf, type LeaveRow } from './leave'
+import { balance, leavePolicy, leaveYearOf, type Absence, type AdjustmentLike, type LeaveRow } from './leave'
 type Rec = Record<string, any>
 
 export const r1 = (v: number) => Math.round(v * 10) / 10
@@ -115,7 +115,7 @@ export function monthsOf(s: Span): string[] {
 export type SpanInput = Omit<A.RangeInput, 'startDay' | 'endDay'>
 export interface Env {
   /** every leave request (the Leave report's balances), when leave is on and it could be read */
-  leave?: { rows: LeaveRow[]; unread: boolean }
+  leave?: { rows: LeaveRow[]; unread: boolean; auto?: { absences: Record<string, Absence[]>; adjustments: AdjustmentLike[] }; autoUnread?: boolean }
   people: Person[]
   policies: unknown
   input: SpanInput
@@ -163,7 +163,7 @@ const C_DEPT: Col = { k: 'dept', label: 'Department', t: 'text' }
 const C_GRADE: Col = { k: 'grade', label: 'Grade', t: 'grade', align: 'center' }
 
 function leaveBits(t: A.Tallied | undefined) {
-  let cas = 0, sick = 0, ann = 0, unp = 0, paidHalfAbs = 0, unpaidAbs = 0, lv = 0, halfPaid = 0
+  let cas = 0, sick = 0, ann = 0, au = 0, paidHalfAbs = 0, lv = 0, halfPaid = 0
   const todayHit: string[] = []
   for (const d of t?.leaveDays || []) {
     if (d.worked) continue
@@ -172,13 +172,11 @@ function leaveBits(t: A.Tallied | undefined) {
     if (d.t === 'casual') cas += n
     else if (d.t === 'sick') sick += n
     else if (d.t === 'annual') ann += n
-    else unp += n
-    if (d.half && d.paid) halfPaid += 1
-    if (!d.paid) unpaidAbs += 1
-    else if (d.half) paidHalfAbs += 0.5
+    if (d.auto) au += n
+    else if (d.half) { halfPaid += 1; paidHalfAbs += 0.5 }
     todayHit.push(d.d)
   }
-  return { cas, sick, ann, unp, lv, paidHalfAbs, unpaidAbs, halfPaid, days: todayHit }
+  return { cas, sick, ann, au, lv, paidHalfAbs, halfPaid, days: todayHit }
 }
 
 export const REPORTS: ReportDef[] = [
@@ -188,8 +186,8 @@ export const REPORTS: ReportDef[] = [
       if (!p.tracked || !t) return null
       const l = leaveBits(t)
       const o = base(p)
-      // unpaid leave is counted in the tally's `absent` as well as in leave: show it once, as leave
-      o.ab = Math.max(0, (t.absent || 0) - l.unpaidAbs - l.paidHalfAbs)
+      // the other half of an approved half-day is counted in the tally's `absent` as well as in leave: show it once, as leave (days taken automatically are already out of `absent`)
+      o.ab = Math.max(0, (t.absent || 0) - l.paidHalfAbs)
       o.lv = l.lv
       o.lt = t.late || 0
       o.pr = t.present || 0
@@ -259,6 +257,7 @@ export const REPORTS: ReportDef[] = [
       const lp = leavePolicy(env.policies)
       if (!lp.active) return 'Leave is not switched on in the policy, so only the days taken are shown.'
       if (!env.leave || env.leave.unread) return 'The leave requests could not be read, so what is left is not shown. The days taken are still right.'
+      if (env.leave.autoUnread) return 'The attendance days could not be read, so the days taken automatically are not taken off what is left. Treat Left as too high.'
       const unset = (['annual', 'casual', 'sick'] as const).filter((t) => lp.allowance[t] == null)
       return unset.length ? 'Left shows 0 for ' + unset.join(', ') + ' leave: no yearly allowance is set for it in the policy.' : ''
     },
@@ -269,10 +268,10 @@ export const REPORTS: ReportDef[] = [
       const l = leaveBits(t)
       if (!rowsOk && !l.lv) return null
       const o = base(p)
-      o.cas = l.cas; o.sick = l.sick; o.ann = l.ann; o.unp = l.unp; o.t = l.lv; o.hd = l.halfPaid
+      o.cas = l.cas; o.sick = l.sick; o.ann = l.ann; o.au = l.au; o.t = l.lv; o.hd = l.halfPaid
       o.st = l.days.indexOf(env.today) >= 0 ? P('On leave today', 'gray') : P('At work', 'gray')
       if (rowsOk) {
-        const b = balance(lp, env.leave!.rows, p.id, leaveYearOf(env.today, lp.yearStart))
+        const b = balance(lp, env.leave!.rows, p.id, leaveYearOf(env.today, lp.yearStart), env.leave!.auto && !env.leave!.autoUnread ? { absences: env.leave!.auto.absences[p.id] || [], adjustments: env.leave!.auto.adjustments } : undefined)
         const left = (x: { allowance: number | null; remaining: number | null }) => (x.allowance == null || x.remaining == null ? 0 : Math.max(0, x.remaining))
         o.la = left(b.annual); o.lc = left(b.casual); o.ls = left(b.sick)
         o.none = (['annual', 'casual', 'sick'] as const).filter((k) => b[k].allowance != null && (b[k].remaining ?? 1) <= 0).length ? 1 : 0
@@ -282,10 +281,10 @@ export const REPORTS: ReportDef[] = [
       }
       return o
     },
-    cols: [C_PERSON, C_DEPT, C_GRADE, { k: 'ann', label: 'Annual', t: 'dec', sum: 'sum' }, { k: 'cas', label: 'Casual', t: 'dec', sum: 'sum' }, { k: 'sick', label: 'Sick', t: 'dec', sum: 'sum' }, { k: 'hd', label: 'Half-days', t: 'cnt', sum: 'sum' }, { k: 'unp', label: 'Unpaid', t: 'dec', sum: 'sum' }, { k: 't', label: 'Days taken', t: 'dec', sum: 'sum' }, { k: 'la', label: 'Annual left', t: 'dec', sum: 'sum' }, { k: 'lc', label: 'Casual left', t: 'dec', sum: 'sum' }, { k: 'ls', label: 'Sick left', t: 'dec', sum: 'sum' }, { k: 'st', label: 'Today', t: 'pill' }],
+    cols: [C_PERSON, C_DEPT, C_GRADE, { k: 'ann', label: 'Annual', t: 'dec', sum: 'sum' }, { k: 'cas', label: 'Casual', t: 'dec', sum: 'sum' }, { k: 'sick', label: 'Sick', t: 'dec', sum: 'sum' }, { k: 'hd', label: 'Half-days', t: 'cnt', sum: 'sum' }, { k: 'au', label: 'Taken automatically', t: 'dec', sum: 'sum' }, { k: 't', label: 'Days taken', t: 'dec', sum: 'sum' }, { k: 'la', label: 'Annual left', t: 'dec', sum: 'sum' }, { k: 'lc', label: 'Casual left', t: 'dec', sum: 'sum' }, { k: 'ls', label: 'Sick left', t: 'dec', sum: 'sum' }, { k: 'st', label: 'Today', t: 'pill' }],
     stats: [{ l: 'Days taken', f: sumF('t'), fmt: 'dec', good: 'none' }, { l: 'Half-days', f: sumF('hd'), fmt: 'int', good: 'none' }, { l: 'None left now', f: sumF('none'), fmt: 'int', good: 'down' }, { l: 'Pending', f: sumF('pend'), fmt: 'int', good: 'none' }],
     cm: { name: 'Leave days taken', f: sumF('t'), fmt: 'dec' },
-    cs: [{ name: 'Annual', f: sumF('ann') }, { name: 'Casual', f: sumF('cas') }, { name: 'Sick', f: sumF('sick') }, { name: 'Unpaid', f: sumF('unp') }],
+    cs: [{ name: 'Annual', f: sumF('ann') }, { name: 'Casual', f: sumF('cas') }, { name: 'Sick', f: sumF('sick') }, { name: 'Taken automatically', f: sumF('au') }],
     sort: { k: 't', dir: -1 },
     views: [{ label: 'Sick leave, last 3 months', f: { range: 'last3', sort: { k: 'sick', dir: -1 } } }, { label: 'Last 15 days', f: { range: 'days15' } }, { label: 'By department, last month', f: { range: 'last', group: 'dept' } }],
   },

@@ -21,7 +21,7 @@ describe('registry maps Frappe-style doctypes to our collections and fields', ()
       Employee: 'employees', 'User Profile': 'user_profiles', 'User Account': 'user_accounts', 'Salary Slip': 'payslips', 'Leave Application': 'leave_requests',
       'Advance Request': 'advance_requests', 'Attendance Request': 'attendance_requests', 'Kiosk Request': 'kiosk_requests', 'Shift Request': 'shift_requests', Announcement: 'announcements',
       'Announcement Read': 'announcement_reads', Notification: 'hrm_notifications', 'Staff Directory': 'staff_directory', Policy: 'hrm_policies',
-      'Employee Staff': 'employees', 'Attendance Correction': 'attendance_corrections', 'Attendance Excuse': 'attendance_excuses', 'Overtime Approval': 'overtime_approvals', 'Policy Change Log': 'policy_change_log',
+      'Employee Staff': 'employees', 'Attendance Correction': 'attendance_corrections', 'Attendance Excuse': 'attendance_excuses', 'Leave Adjustment': 'leave_adjustments', 'Overtime Approval': 'overtime_approvals', 'Policy Change Log': 'policy_change_log',
       'Job Opening': 'job_openings', 'Job Applicant': 'job_applicants', Interview: 'interviews', 'Onboarding Task': 'onboarding_tasks', 'Department List': 'settings',
       'Employee Record': 'employees', 'Increment Log': 'increment_logs', Loan: 'loans', 'Employee Exit': 'employee_exits', 'Pay Rate': 'pay_rates', Activity: 'activity',
       'Payslip Record': 'payslips', 'Payroll Run': 'payroll_runs', 'Employee Purchase': 'employee_purchases', 'Piece Paid': 'piece_paid', 'Gate Pass': 'gatepasses', 'Purchase Order': 'pos', 'Discount Ladder': 'hrm_discounts', 'Policy Public': 'hrm_policy_public',

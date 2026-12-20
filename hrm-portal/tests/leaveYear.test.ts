@@ -78,7 +78,7 @@ describe('balances follow the leave year', () => {
     const nine = row({ _id: 'x', dates: ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-07'] })
     const ask = { employeeId: 'e1', type: 'annual', halfDay: false, dates: ['2027-03-31', '2027-04-01', '2027-04-02', '2027-04-03'] }
     expect(L.fits(p, [nine] as never, ask as never, ['approved', 'pending'], null)).toBe('')
-    expect(L.fits(p, [nine] as never, { ...ask, dates: ['2027-03-26', '2027-03-27', '2027-03-29', '2027-03-30', '2027-03-31'] } as never, ['approved', 'pending'], null)).toMatch(/left of 7/)
+    expect(L.fits(p, [nine] as never, { ...ask, dates: ['2027-03-26', '2027-03-27', '2027-03-29', '2027-03-30', '2027-03-31'] } as never, ['approved', 'pending'], null)).toMatch(/Annual leave for 2026: 1 day\(s\) left/)
   })
   it('the final settlement reads the leave year of the last working day', () => {
     const rows = [row({ dates: ['2027-03-29', '2027-03-30'] })]

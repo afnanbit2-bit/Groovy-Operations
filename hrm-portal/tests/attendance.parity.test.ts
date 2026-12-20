@@ -4,10 +4,11 @@ import { resolve } from 'node:path'
 import * as A from '@/logic/attendance'
 import * as C from '@/logic/corrections'
 import * as S from '@/logic/shifts'
+import { autoFromDay, leavePolicy } from '@/logic/leave'
 
 // The ORIGINAL js/hrm.js `_computeAttendanceRange` (loaded through the main app's own test harness, over its in-memory Firestore + RTDB) against the
 // pure port `computeRange`, on the same synthetic month: Sundays, a public holiday, midnight punches, split punches, missing punch-outs, corrections of
-// every type, approved leave (paid, unpaid, half), excuses, joiners, people with no K40 id, an unreadable day.
+// every type, approved leave (full and half), leave rules v2 (what an absence with no request comes off, reversals, a window that starts before the range), excuses, joiners, people with no K40 id, an unreadable day.
 const req = createRequire(resolve(__dirname, '../../tests/harness.js'))
 const { loadApp } = req('./harness.js')
 const { makeDb, makeRtdb, fixedDate } = req('./hrm-fake-db.js')
@@ -80,11 +81,21 @@ const CORRS = [
 ].map((c) => ({ reason: R, status: 'active', by: 'afnan', byName: 'Owner One', at: 1, edits: [], employeeName: c.employeeId, ...c }))
 const LEAVES = [
   { employeeId: 'a', type: 'annual', dates: ['2026-12-07', '2026-12-08'], halfDay: false, status: 'approved', from: '2026-12-07' },
-  { employeeId: 'c', type: 'unpaid', dates: ['2026-12-09'], halfDay: false, status: 'approved', from: '2026-12-09' },
+  { employeeId: 'c', type: 'annual', dates: ['2026-12-09'], halfDay: false, status: 'approved', from: '2026-12-09' },
   { employeeId: 'c', type: 'casual', dates: ['2026-12-11'], halfDay: true, status: 'approved', from: '2026-12-11' },
-  { employeeId: 'a', type: 'unpaid', dates: ['2026-12-10'], halfDay: true, status: 'approved', from: '2026-12-10' }, // 18 Dec 2026: an unpaid half day docks half (0.5), parity with js/hrm.js
+  { employeeId: 'a', type: 'casual', dates: ['2026-12-10'], halfDay: true, status: 'approved', from: '2026-12-10' }, // a half day on a public holiday of the policies that list it
   { employeeId: 'm', type: 'sick', dates: ['2026-12-14', '2026-12-15'], halfDay: false, status: 'pending', from: '2026-12-14' },
   { employeeId: 'g', type: 'sick', dates: ['2026-12-14'], halfDay: false, status: 'approved', from: '2026-12-14' },
+]
+// reversals (leave_adjustments): the day goes back on the type it came off; a reversal for a day that was no absence changes nothing
+const ADJ = [
+  { employeeId: 'a', date: '2026-12-02', type: 'annual', days: 1, reason: 'approved on the paper register', by: 'mustafa', createdAt: 5 },
+  { employeeId: 'a', date: '2026-12-03', type: 'annual', days: 1, reason: 'approved on the paper register', by: 'mustafa', createdAt: 5 },
+  { employeeId: 'c', date: '2026-12-11', type: 'annual', days: 1, reason: 'approved on the paper register', by: 'afnan', createdAt: 5 },
+  { employeeId: 'g', date: '2026-12-09', type: 'casual', days: 1, reason: 'approved on the paper register', by: 'afnan', createdAt: 5 },
+  { employeeId: 'a', date: '2026-12-12', type: 'annual', days: 1, reason: 'the machine feed was empty that day, approved on the paper register', by: 'mustafa', createdAt: 5 }, // nobody has data on the 12th: every tracked person is absent
+  { employeeId: 'h', date: '2026-12-12', type: 'annual', days: 1, reason: 'the machine feed was empty that day, approved on the paper register', by: 'mustafa', createdAt: 5 },
+  { employeeId: 'm', date: '2026-12-13', type: 'annual', days: 1, reason: 'a Sunday: no absence to reverse', by: 'afnan', createdAt: 5 },
 ]
 const EXCUSES = [{ employeeId: 'a', date: '2026-12-02', kind: 'missingOut', reason: 'machine_fault' }, { employeeId: 'c', date: '2026-12-08', kind: 'early', reason: 'genuine_mistake' }]
 const holidays = [{ date: '2026-12-10', name: 'Test Holiday' }]
@@ -94,8 +105,14 @@ const POLICIES: Record<string, unknown> = {
   templates: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays },
   templatesFromMid: { ...BASE, shiftTemplatesActive: true, shiftTemplatesFrom: '2026-12-08', earlyLeaveDeductFrom: '2026-12-08', holidays, lateCountBeforeAbsent: 2 },
   otOn: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays, overtimeActive: true, overtimeFrom: '2026-12-01', managerialExemptFromDeductions: true },
-  leaveOn: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays, leaveActive: true, leaveFrom: '2026-12-01' },
-  leaveOnTemplatesOff: { ...BASE, leaveActive: true, leaveFrom: '2026-12-08' },
+  // leave on with auto-deduct OFF: approved leave only (the behaviour before leave rules v2)
+  leaveOn: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays, leaveActive: true, leaveFrom: '2026-12-01', leaveAutoDeduct: false },
+  leaveOnTemplatesOff: { ...BASE, leaveActive: true, leaveFrom: '2026-12-08', leaveAutoDeduct: false },
+  // leave rules v2: an absence with no request comes off Annual, then Casual (small allowances so both run out inside the month)
+  leaveAuto: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays, leaveActive: true, leaveFrom: '2026-12-01', leaveDaysAnnual: 2, leaveDaysCasual: 1, leaveDaysSick: 3 },
+  leaveAutoTemplatesOff: { ...BASE, leaveActive: true, leaveFrom: '2026-12-08', leaveDaysAnnual: 3, leaveDaysCasual: 2, leaveDaysSick: 3, leaveHalfDayValue: 1 },
+  // leave opened before the range: the days from 20 Nov to 30 Nov (nobody punched in the dummy feed) use the allowance first
+  leaveAutoEarly: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays, leaveActive: true, leaveFrom: '2026-11-25', leaveDaysAnnual: 4, leaveDaysCasual: 3, leaveDaysSick: 3 },
 }
 
 // Shift requests (22 Dec 2026 design): every kind of request, so both engines see the same days. `decidedAt` decides an overlap (the later one wins).
@@ -124,6 +141,7 @@ async function run(policyKey: string, seed: number, o: { corr?: boolean; unreadD
   EMPS.forEach((e) => (seedDocs['employees/' + e._id] = j(e)))
   if (o.corr !== false) CORRS.forEach((c) => (seedDocs['attendance_corrections/' + c.employeeId + '_' + c.date] = j(c)))
   LEAVES.forEach((l, i) => (seedDocs['leave_requests/L' + i] = j(l)))
+  ADJ.forEach((x) => (seedDocs['leave_adjustments/' + x.employeeId + '_' + x.date] = j(x)))
   EXCUSES.forEach((x) => (seedDocs['attendance_excuses/' + x.employeeId + '_' + x.date + '_' + x.kind] = j({ by: 'mustafa', byName: 'M', at: 1, employeeName: 'x', ...x })))
   ;(o.requests || []).forEach((r) => (seedDocs['shift_requests/' + r._id] = j(r)))
   const db = makeDb(seedDocs, {})
@@ -143,6 +161,8 @@ async function run(policyKey: string, seed: number, o: { corr?: boolean; unreadD
     employees: j(EMPS), policies, data: data as any, failed, startDay: '2026-12-01', endDay: '2026-12-16', today: '2026-12-17',
     corrMap: C.map(corrRows), corrUnread: !!o.unreadCorr, leave: A.leaveMap(LEAVES.map((l, i) => ({ ...l, _id: 'L' + i }))), leaveUnread: false,
     excuses: S.excuseMap(EXCUSES), excusesUnread: false,
+    // leave rules v2: the whole leave year's requests and the reversals (what the store reads when auto-deduction is in force)
+    auto: { rows: LEAVES.map((l, i) => ({ ...l, _id: 'L' + i })) as any, adjustments: ADJ as any, from: autoFromDay(leavePolicy(policies as any), '2026-12-17') },
     // what the portal's store hands over: the APPROVED requests that touch the range; a failure other than a server refusal is unread, a refusal means none exist
     shiftRequests: o.srFail ? [] : (o.requests || []).filter((r) => r.status === 'approved' && inRange(r)), shiftRequestsUnread: o.srFail === 'unread',
   })
@@ -167,11 +187,26 @@ describe('computeRange equals the original _computeAttendanceRange', () => {
     const a = orig.byEmp.a, c = orig.byEmp.c
     expect(a.corrDays.length).toBeGreaterThan(0)
     expect(a.leaveDays?.length).toBeGreaterThan(0)
-    expect(Object.values(orig.byEmp).some((x: any) => (x.leavePaid || 0) + (x.leaveUnpaid || 0) > 0)).toBe(true)
+    expect(Object.values(orig.byEmp).some((x: any) => (x.leavePaid || 0) > 0)).toBe(true)
     expect(c.corrDays.length).toBeGreaterThan(0)
     expect(Object.values(orig.byEmp).some((x: any) => x.late > 0)).toBe(true)
     expect(Object.values(orig.byEmp).some((x: any) => x.absent > 0)).toBe(true)
     expect(Object.values(orig.byEmp).some((x: any) => x.missingOut > 0 || x.earlyExcused > 0 || x.missingOutExcused > 0)).toBe(true)
+  })
+  it('leave rules v2 is not vacuous: days come off Annual then Casual, some are cut, some reversed, and none of it exists with auto-deduct off', async () => {
+    for (const pk of ['leaveAuto', 'leaveAutoEarly']) {
+      const { orig } = await run(pk, 1)
+      const all = Object.values(orig.byEmp) as any[]
+      expect(all.some((x) => x.leaveAuto > 0), pk).toBe(true)
+      expect(all.some((x) => (x.autoCut || []).length > 0), pk).toBe(true)
+      expect(all.some((x) => (x.leaveDays || []).some((d: any) => d.auto && d.t === 'casual')), pk).toBe(true)
+    }
+    expect(((await run('leaveAuto', 1)).orig.byEmp.a.autoReversed || []).length).toBeGreaterThan(0)
+    for (const x of Object.values((await run('leaveOn', 1)).orig.byEmp) as any[]) {
+      expect(x.leaveAuto).toBeUndefined()
+      expect(x.autoCut).toBeUndefined()
+      expect(x.autoReversed).toBeUndefined()
+    }
   })
   it('with no corrections', async () => {
     const { orig, mine } = await run('templates', 7, { corr: false })

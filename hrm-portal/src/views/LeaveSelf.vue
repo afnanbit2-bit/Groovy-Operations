@@ -10,8 +10,10 @@ import LeaveCard from '@/components/LeaveCard.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import Icon from '@/components/Icon.vue'
 import LeaveAv from '@/components/LeaveAv.vue'
-import LeaveRing from '@/components/LeaveRing.vue'
-import { PAID_TYPES, TYPE_NAME, halfDaysFromDays, halfDaysOf, nf, plural, ruleLine } from '@/logic/leaveBoard'
+import LeaveCells from '@/components/LeaveCells.vue'
+import LeaveWords from '@/components/LeaveWords.vue'
+import { PAID_TYPES, TYPE_NAME, halfDaysOf, nf, plural } from '@/logic/leaveBoard'
+import { autoReason, dayWords } from '@/logic/leaveWords'
 import { useLeaveStore } from '@/stores/leave'
 import { useSession } from '@/auth/session'
 import { useFeature } from '@/composables'
@@ -32,6 +34,13 @@ const halvesBy = computed(() => ({ annual: halfDaysOf(mine.value, empId.value, '
 const waiting = computed(() => mine.value.filter((r) => r.status === 'pending'))
 const history = computed(() => mine.value.filter((r) => r.status !== 'pending'))
 const cardClass = (t: (typeof PAID_TYPES)[number]) => (known.value && bal.value[t].allowance != null ? ((bal.value[t].remaining ?? 0) <= 0 ? 'zero' : (bal.value[t].remaining ?? 0) <= 1 ? 'low' : '') : '')
+const events = computed(() => lv.autoEvents(empId.value))
+const autoLive = computed(() => lv.autoWanted)
+const left = (t: 'annual' | 'casual' | 'sick') => (bal.value[t].allowance == null ? 0 : Math.max(0, bal.value[t].remaining ?? 0))
+const finished = computed(() => autoLive.value && lv.policy.allowance.annual != null && lv.policy.allowance.casual != null && left('annual') <= 0 && left('casual') <= 0)
+const annualDone = computed(() => autoLive.value && !finished.value && lv.policy.allowance.annual != null && left('annual') <= 0)
+const reversedN = computed(() => events.value.filter((e) => e.reversed).length)
+const upcoming = computed(() => lv.state === 'upcoming')
 const spanText = (r: { from: string; to: string }) => (r.to !== r.from ? `${whenText(r.from)} to ${whenText(r.to)}` : whenText(r.from))
 const formCard = ref<HTMLElement | null>(null)
 const toForm = () => formCard.value?.scrollIntoView({ block: 'start' }) ?? undefined
@@ -52,35 +61,60 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
     <template v-else-if="worker">
       <div class="la-stack" data-testid="my-leave">
         <div class="la-hero">
-          <div style="display: flex; gap: 12px; align-items: center; margin-bottom: 12px"><LeaveAv :name="session.name.value" :size="44" /><div><div class="la-eyebrow">My leave</div><h2>{{ session.name.value }}</h2></div></div>
+          <div style="display: flex; gap: 12px; align-items: center; margin-bottom: 12px"><LeaveAv :name="session.name.value" :size="44" /><div><div class="la-eyebrow">Leave</div><h2>My leave</h2></div></div>
           <div style="display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap">
-            <span v-if="known" class="la-hint" style="flex: 1 1 320px; margin: 0" data-testid="rule-line">{{ ruleLine(lv.policy) }}</span><span v-else style="flex: 1 1 320px" />
+            <span v-if="upcoming || known" class="la-hint" style="flex: 1 1 320px; margin: 0" data-testid="rule-line">{{ upcoming ? 'How leave works at GRVY. Your days left show here when leave opens.' : 'Your days left for ' + lv.year + ', and how leave works at GRVY.' }}</span><span v-else style="flex: 1 1 320px" />
             <a v-if="lv.state === 'on'" class="btn pri" href="#ask-leave" style="height: 42px; padding: 0 20px; font-size: 14px" data-testid="request-leave" @click.prevent="toForm"><Icon name="plus" :size="14" />Request leave</a>
           </div>
         </div>
         <NeedsRules v-if="lv.state === 'off'" title="Leave is not switched on yet" text="Leave requests open when an owner switches leave on in Policy Engine. Until then nothing can be sent here, and nothing is saved. Ask Mustafa, Afnan or Ammar if you need time off." />
         <NeedsRules v-else-if="lv.state === 'unknown'" title="Your leave days are not shown here yet" text="The yearly days have not been made visible to workers yet, so what is left cannot be worked out. What you have used and what is waiting is below. Nothing can be sent from here yet." />
+        <div v-else-if="upcoming" class="la-opens" role="status" data-testid="leave-opens"><Icon name="cal" :size="18" /><div><b>Leave opens on {{ dayWords(lv.policy.from) }}</b><div class="la-sub" style="margin: 2px 0 0">You can read the rules below. Your days left will show here from that day.</div></div></div>
 
-        <div v-if="lv.state === 'on' || lv.state === 'unknown'" class="la-g3" data-testid="leave-balances">
-          <div v-for="t in PAID_TYPES" :key="t" class="la-mcard" :class="cardClass(t)" :data-card="t" :style="{ '--c': `var(--la-t-${t})`, '--hz': `var(--la-hz-${t})` }">
-            <LeaveRing v-if="known" :line="bal[t]" />
-            <div class="tx">
-              <span class="nm la-tag"><i />{{ TYPE_NAME[t] }} leave</span>
-              <span v-if="known" class="hl la-num">{{ nf(halfDaysFromDays(bal[t].remaining ?? 0)) }} half-day{{ halfDaysFromDays(bal[t].remaining ?? 0) === 1 ? '' : 's' }} left</span>
-              <span v-if="known" class="sm la-num">{{ bal[t].remaining ?? 0 }} left · Used {{ nf(bal[t].used) }} · Waiting {{ nf(bal[t].pending) }} · Of {{ nf(bal[t].allowance ?? 0) }} days</span>
-              <span v-else class="sm la-num">Used {{ nf(bal[t].used) }} · Waiting {{ nf(bal[t].pending) }}</span>
-              <span v-if="halvesBy[t]" class="sm la-num">{{ halvesBy[t] }} half-day{{ halvesBy[t] === 1 ? '' : 's' }} taken so far</span>
-              <span v-if="known && bal[t].allowance != null && (bal[t].remaining ?? 0) <= 0" class="la-pill r" style="height: auto; padding: 5px 9px; white-space: normal"><Icon name="alert" :size="13" /> None left this year</span>
-              <span v-else-if="known && bal[t].allowance != null && (bal[t].remaining ?? 0) <= 1" class="la-pill a" style="height: auto; padding: 5px 9px; white-space: normal"><Icon name="alert" :size="13" /> Running low</span>
+        <LeaveWords v-if="lv.state === 'on' || upcoming" :pol="lv.policy" :today="lv.today" />
+
+        <div v-if="lv.state === 'on' || lv.state === 'unknown'" class="la-card" data-testid="leave-balances">
+          <h3>Your days left</h3>
+          <p class="la-hint">Leave year {{ lv.year }}. Each square is a half-day. Solid: requested. Striped: taken automatically.</p>
+          <div v-if="finished" class="la-note warn" role="alert" data-testid="leave-finished" style="margin-bottom: 12px"><Icon name="alert" :size="16" /><span>Both leave types are finished. The next absence is cut from pay.</span></div>
+          <div v-else-if="annualDone" class="la-note" role="status" style="margin-bottom: 12px"><Icon name="info" :size="16" /><span>Annual is finished. The next absence comes off Casual.</span></div>
+          <div v-else-if="known && !lv.policy.autoDeduct" class="la-note" role="status" style="margin-bottom: 12px"><Icon name="info" :size="16" /><span>Leave is used only when you send a request. An absence without one is cut from pay.</span></div>
+          <div v-if="known && lv.autoWanted && lv.autoStatus === 'unread'" class="la-note warn" role="status" data-testid="auto-unread" style="margin-bottom: 12px"><Icon name="alert" :size="16" /><span>Your attendance days could not be read just now, so days taken automatically are not counted below. Try again in a moment.</span></div>
+          <div class="la-g3">
+            <div v-for="t in PAID_TYPES" :key="t" class="la-tile" :class="cardClass(t)" :data-card="t" :style="{ '--c': `var(--la-t-${t})`, '--hz': `var(--la-hz-${t})` }">
+              <div class="tn"><span class="la-sw" /> {{ TYPE_NAME[t] }}</div>
+              <template v-if="known">
+                <div class="big la-num">{{ nf(left(t)) }}<small>{{ bal[t].allowance == null ? 'not available' : 'left of ' + nf(bal[t].allowance ?? 0) }}</small></div>
+                <LeaveCells v-if="bal[t].allowance != null" :line="bal[t]" :type="t" />
+                <div class="eq">{{ nf(bal[t].used) }} requested, {{ nf(bal[t].auto) }} taken automatically{{ bal[t].pending ? ', ' + nf(bal[t].pending) + ' waiting' : '' }}<template v-if="bal[t].allowance != null && left(t) <= 0">. <b>All used.</b></template></div>
+                <div v-if="halvesBy[t]" class="eq">{{ halvesBy[t] }} half-day{{ halvesBy[t] === 1 ? '' : 's' }} taken so far</div>
+              </template>
+              <div v-else class="eq">Used {{ nf(bal[t].used) }} · Waiting {{ nf(bal[t].pending) }}</div>
             </div>
           </div>
         </div>
-        <div v-if="(lv.state === 'on' || lv.state === 'unknown') && bal.unpaid.used" class="la-note"><Icon name="coins" :size="16" /><span>Unpaid leave this leave year: {{ plural(bal.unpaid.used, 'day') }}. Pay is docked for each unpaid day, 0.5 for a half-day.</span></div>
 
         <div v-if="lv.state === 'on'" id="ask-leave" ref="formCard" class="la-card" tabindex="-1">
           <h3>Ask for leave</h3>
           <p class="la-hint">Mustafa, Afnan or Ammar will approve it.</p>
           <LeaveForm :emp-id="empId" :emp-name="session.name.value" :submit="send" :tip="whyOff({ off: !selfOn })" />
+        </div>
+
+        <div v-if="known && lv.autoWanted" class="la-card" data-testid="auto-days">
+          <div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start">
+            <div><h3>Days taken automatically</h3><p class="la-hint">You were absent and no request was sent. Newest first. An approver can reverse a day taken by mistake.</p></div>
+            <span class="la-pill n">{{ events.length - reversedN }} {{ events.length - reversedN === 1 ? 'absence' : 'absences' }}{{ reversedN ? ', ' + reversedN + ' reversed' : '' }}</span>
+          </div>
+          <div class="la-takes">
+            <div v-for="e in events" :key="e.d" class="la-hr" :data-auto="e.d" :class="{ rev: e.reversed }">
+              <span class="la-tag" :style="e.taken[0] ? { '--c': `var(--la-t-${e.taken[0].type})`, '--hz': `var(--la-hz-${e.taken[0].type})` } : {}"><i v-if="e.taken[0]" /><b>{{ dayWords(e.d) }}</b></span>
+              <span v-if="e.reversed" class="la-pill n">Reversed</span>
+              <span v-else-if="e.taken[0]" class="la-pill auto">Came off {{ TYPE_NAME[e.taken[0].type] }}</span>
+              <span v-else class="la-pill r">Cut from pay</span>
+              <small style="grid-column: 1 / -1">{{ autoReason(e, lv.policy) }}</small>
+            </div>
+            <div v-if="!events.length" class="la-empty" style="padding: 22px 0 8px"><b>Nothing taken automatically</b>Days appear here if you are absent and no request was sent.</div>
+          </div>
         </div>
 
         <div v-if="lv.state === 'on' || lv.state === 'unknown'" class="la-card">
@@ -94,7 +128,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
         <div v-if="lv.state === 'on' || lv.state === 'unknown'" class="la-card">
           <h3>History</h3><p class="la-hint">Newest first.</p>
           <div v-for="r in history" :key="r._id" class="la-reqrow" :data-leave="r._id">
-            <div class="m"><b class="la-tag" :style="{ '--c': `var(--la-t-${r.type})`, '--hz': `var(--la-hz-${r.type})` }"><i />{{ LEAVE_TYPE_INFO[r.type].label }} · {{ spanText(r) }}</b><small>{{ r.halfDay ? 'Half day (0.5)' : plural(r.days, 'day') }}</small></div>
+            <div class="m"><b class="la-tag" :style="{ '--c': `var(--la-t-${r.type})`, '--hz': `var(--la-hz-${r.type})` }"><i />{{ LEAVE_TYPE_INFO[r.type]?.label || r.type }} · {{ spanText(r) }}</b><small>{{ r.halfDay ? 'Half day (0.5)' : plural(r.days, 'day') }}</small></div>
             <span class="la-pill" :class="r.status === 'approved' ? 'o' : 'n'">{{ r.status === 'approved' ? 'Approved' : r.status === 'rejected' ? 'Declined' : 'Cancelled' }}</span>
           </div>
           <div v-if="!history.length" class="la-empty" style="padding: 22px 0 8px"><b>No leave taken yet</b>Approved days will show here.</div>
