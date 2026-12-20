@@ -319,7 +319,10 @@ module.exports=async function(){
   s.ok('Tuesday holiday, 9:00 am to 1:00 pm: 240 minutes, kind holiday, none counts by itself, all of it needs approval',h1.minutes===240&&h1.kind==='holiday'&&h1.autoMinutes===0&&h1.pendingMinutes===240&&h1.needsApproval&&h1.eligible,J(h1));
   s.ok('the same hours on an ordinary Wednesday are NOT overtime (shift is 9 to 7)',ot(cut,NORMAL,IO('09:00','13:00')).minutes===0);
   const h2=ot(cut,HOL,IO('09:00','19:20'));
-  s.ok('a holiday counts the whole time, not the part after the shift end: 9:00 to 7:20 pm = 620 minutes, rounded down to 615 (a weekday would be nothing)',h2.minutes===615&&h2.kind==='holiday'&&h2.autoMinutes===0,J(h2));
+  // updated 20 Dec 2026: Sunday and holiday OT cap 360 (PR 166): 620 minutes (615 rounded) is now held at the 360 cap; the uncapped 615 is proven with the cap raised
+  s.ok('a holiday counts the whole time, not the part after the shift end: 9:00 to 7:20 pm = 620 minutes, held at the 6 hour holiday cap of 360 (a weekday would be nothing)',h2.minutes===360&&h2.kind==='holiday'&&h2.autoMinutes===0,J(h2));
+  const h2u=ot(cut,HOL,IO('09:00','19:20'),SH.hshiftPolicy(Object.assign({},OT,{otOffDayCapMinutes:720})));
+  s.ok('with the holiday cap raised out of the way the whole 620 minutes, rounded down to 615, is counted',h2u.minutes===615&&h2u.kind==='holiday'&&h2u.autoMinutes===0,J(h2u));
   s.eq('the minutes are rounded DOWN to 15 (9:00 to 10:20 = 80 -> 75)',ot(cut,HOL,IO('09:00','10:20')).minutes,75);
   s.ok('a holiday that is also a Sunday is a holiday (kind holiday, approval)',(()=>{const x=ot(cut,SUNHOL,IO('09:00','13:00'));return x.kind==='holiday'&&x.needsApproval&&x.minutes===240;})());
   s.eq('an IN with no OUT on a holiday pays nothing',ot(cut,HOL,IN_ONLY('09:00')).reason,'no_punch_out');

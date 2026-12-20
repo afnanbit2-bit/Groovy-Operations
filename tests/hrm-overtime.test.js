@@ -143,7 +143,23 @@ module.exports=async function(){
   s.ok('a weekday that computes 300 counts 180 (and needs approval for those 180)',ot(cut,MON,IO('09:00','23:59'),OTC).minutes===180&&ot(cut,MON,IO('09:00','23:59'),OTC).pendingMinutes===180,J(wk300));
   s.eq('exactly 180 is untouched, 165 is untouched',ot(cut,MON,IO('09:00','22:00'),OTC).minutes+':'+ot(cut,MON,IO('09:00','21:45'),OTC).minutes,'180:165');
   s.eq('one block over (10:15 pm = 195) is held at 180',ot(cut,MON,IO('09:00','22:15'),OTC).minutes,180);
-  s.eq('a Sunday of 4 hours (240) counts 180',ot(cut,SUN,IO('09:00','13:00'),OTC).minutes,180);
+  s.eq('a Sunday of 4 hours (240) counts 240 (the Sunday cap is otOffDayCapMinutes, default 360)',ot(cut,SUN,IO('09:00','13:00'),OTC).minutes,240);
+  // ── 20 Dec 2026 (Ammar): Sunday and holiday overtime is capped at 6 hours (otOffDayCapMinutes), weekdays keep otDailyCapMinutes ──
+  s.section('the Sunday and holiday cap (otOffDayCapMinutes, default 360)');
+  s.eq('Sunday 9am-7pm = 600 counts 360',ot(cut,SUN,IO('09:00','19:00'),OTC).minutes,360);
+  s.ok('and the 360 wait for approval',ot(cut,SUN,IO('09:00','19:00'),OTC).pendingMinutes===360&&ot(cut,SUN,IO('09:00','19:00'),OTC).autoMinutes===0);
+  s.eq('a weekday of 10 hours is still held at 180',ot(cut,MON,IO('09:00','23:59'),OTC).minutes,180);
+  s.eq('Sunday setting 120 holds a Sunday at 120, and does not touch a weekday',ot(cut,SUN,IO('09:00','19:00'),SH.hshiftPolicy(Object.assign({},OT,{otOffDayCapMinutes:120}))).minutes+':'+ot(cut,MON,IO('09:00','23:59'),SH.hshiftPolicy(Object.assign({},OT,{otOffDayCapMinutes:120,otDailyCapMinutes:180}))).minutes,'120:180');
+  s.eq('Sunday cap 0 = nothing counts on a Sunday',ot(cut,SUN,IO('09:00','19:00'),SH.hshiftPolicy(Object.assign({},OT,{otOffDayCapMinutes:0}))).minutes,0);
+  s.eq('the shipped default (no otOffDayCapMinutes written) is 360',SH.hshiftPolicy(ON).ot.offDayCapMinutes,360);
+  s.eq('otOffDayCapMinutes 720 is accepted, 721 and a string fall back to 360 and are named',SH.hshiftPolicy(Object.assign({},OT,{otOffDayCapMinutes:720})).ot.offDayCapMinutes+':'+SH.hshiftPolicy(Object.assign({},OT,{otOffDayCapMinutes:721})).ot.offDayCapMinutes+':'+SH.hshiftPolicy(Object.assign({},OT,{otOffDayCapMinutes:'x'})).invalid.indexOf('otOffDayCapMinutes'),'720:360:'+SH.hshiftPolicy(Object.assign({},OT,{otOffDayCapMinutes:'x'})).invalid.indexOf('otOffDayCapMinutes'));
+  {
+    const sd=[OD('2026-12-06',600,0,'sunday',540),OD('2026-12-02',300,0,'weekday',540)];
+    const sm=SH.hshiftOtSummary(cut,sd,ALLOK(cut,sd),OTC);
+    s.eq('a stored 600-minute Sunday approved in full pays 360 and a stored 300-minute weekday pays 180 (approved minutes above the cap do not pay)',sm.minutes,540);
+    const hd=[OD('2026-12-06',600,0,'holiday',540)];
+    s.eq('a holiday of 600 pays at most 360',SH.hshiftOtSummary(cut,hd,ALLOK(cut,hd),OTC).minutes,360);
+  }
   s.eq('afterThreshold counts from minute 31 and is capped too: 11 pm = 210 -> 180',ot(cut,MON,IO('09:00','23:00'),SH.hshiftPolicy(Object.assign({},OT,{otDailyCapMinutes:180,otCountFrom:'afterThreshold'}))).minutes,180);
   s.eq('a smaller cap (120) holds a 4-hour day at 120',ot(cut,MON,IO('09:00','23:00'),SH.hshiftPolicy(Object.assign({},OT,{otDailyCapMinutes:120}))).minutes,120);
   s.eq('the shipped default policy (no otDailyCapMinutes written) caps at 180',ot(cut,MON,IO('09:00','23:00'),SH.hshiftPolicy(Object.assign({},ON,{overtimeActive:true,overtimeFrom:'2026-12-01'}))).minutes,180);
@@ -282,10 +298,10 @@ module.exports=async function(){
   // ═══════════════ 4. THE POLICY (normalised) ═══════════════
   s.section('the policy keys: defaults, per-key fallback and the bad values named');
   const d0=SH.hshiftPolicy(POLICY);
-  s.ok('defaults: off, no date, 30 / 15 / 180 / 1 / P4 / afterThreshold / 60, not exempt',J(d0.ot)===J({active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,multiplier:1,minGrade:'P4',countFrom:'afterThreshold',lunchMinutes:60,managerialExempt:false}),J(d0.ot));
-  const bad=SH.hshiftPolicy(Object.assign({},ON,{overtimeActive:'yes',overtimeFrom:'12/01',otThresholdMinutes:-1,otRoundMinutes:0,otDailyCapMinutes:1000,otMultiplier:0,otMinGrade:'P0',otCountFrom:'never',lunchMinutes:'x',managerialExemptFromDeductions:'true'}));
+  s.ok('defaults: off, no date, 30 / 15 / 180 / 1 / P4 / afterThreshold / 60, not exempt',J(d0.ot)===J({active:false,from:'',thresholdMinutes:30,roundMinutes:15,dailyCapMinutes:180,offDayCapMinutes:360,multiplier:1,minGrade:'P4',countFrom:'afterThreshold',lunchMinutes:60,managerialExempt:false}),J(d0.ot));
+  const bad=SH.hshiftPolicy(Object.assign({},ON,{overtimeActive:'yes',overtimeFrom:'12/01',otThresholdMinutes:-1,otRoundMinutes:0,otDailyCapMinutes:1000,otOffDayCapMinutes:1000,otMultiplier:0,otMinGrade:'P0',otCountFrom:'never',lunchMinutes:'x',managerialExemptFromDeductions:'true'}));
   s.ok('every bad value falls back on its own (and a truthy string is not a switch)',J(bad.ot)===J(d0.ot),J(bad.ot));
-  s.ok('and the bad ones are named',['otThresholdMinutes','otRoundMinutes','otDailyCapMinutes','otMultiplier','otMinGrade','otCountFrom','lunchMinutes'].every(k=>bad.invalid.indexOf(k)>=0),J(bad.invalid));
+  s.ok('and the bad ones are named',['otThresholdMinutes','otRoundMinutes','otDailyCapMinutes','otOffDayCapMinutes','otMultiplier','otMinGrade','otCountFrom','lunchMinutes'].every(k=>bad.invalid.indexOf(k)>=0),J(bad.invalid));
   const goodp=SH.hshiftPolicy(Object.assign({},OT,{otThresholdMinutes:20,otRoundMinutes:5,otDailyCapMinutes:120,otMultiplier:1.25,otMinGrade:'P4',otCountFrom:'afterThreshold',lunchMinutes:30,managerialExemptFromDeductions:true}));
   s.ok('valid values are read',goodp.ot.thresholdMinutes===20&&goodp.ot.roundMinutes===5&&goodp.ot.dailyCapMinutes===120&&goodp.ot.multiplier===1.25&&goodp.ot.minGrade==='P4'&&goodp.ot.countFrom==='afterThreshold'&&goodp.ot.lunchMinutes===30&&goodp.ot.managerialExempt===true);
   s.eq('a multiplier is kept to two decimals',SH.hshiftPolicy(Object.assign({},OT,{otMultiplier:1.236})).ot.multiplier,1.24);
@@ -296,7 +312,7 @@ module.exports=async function(){
   // the Policy Engine cards in hrm.js
   {
     const a=mkApp({policies:OT,employees:[cut,EMP('n','No Grade',{paygrade:''}),EMP('p','Piece P',{paygrade:'',payType:'piece'})],page:'hrm-policy'});
-    const defs=a.app.run('POLICY_DEFS');const keys=['overtimeActive','overtimeFrom','otThresholdMinutes','otCountFrom','otRoundMinutes','otDailyCapMinutes','otMultiplier','otMinGrade','lunchMinutes','managerialExemptFromDeductions'];
+    const defs=a.app.run('POLICY_DEFS');const keys=['overtimeActive','overtimeFrom','otThresholdMinutes','otCountFrom','otRoundMinutes','otDailyCapMinutes','otOffDayCapMinutes','otMultiplier','otMinGrade','lunchMinutes','managerialExemptFromDeductions'];
     s.ok('every overtime key has a Policy Engine card',keys.every(k=>defs.some(d=>d.key===k)));
     const html=a.F.renderPolicyEnginePage();
     s.ok('the page draws every card (an input per key)',keys.every(k=>html.indexOf('id="pol-'+k+'"')>0));

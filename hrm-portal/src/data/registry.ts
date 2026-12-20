@@ -289,7 +289,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
         [
           'leaveActive', 'leaveFrom', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick',
           'shiftTemplatesActive', 'shiftTemplatesFrom', 'shiftTemplates', 'lateCountBeforeAbsent', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes',
-          'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes',
+          'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes', 'otOffDayCapMinutes',
           'otMultiplier', 'otMinGrade', 'otCountFrom', 'lunchMinutes', 'managerialExemptFromDeductions', 'workingDaysPerMonth', 'lastUpdatedBy', 'lastUpdatedAt',
         ]
           .concat(POLICY_KEYS, ['paygrades', 'loanTable', 'loanRules', 'deductionOrder', 'discountLadder', 'gratuityRule', 'autoIncrementActive', 'exitActive', 'exitNoticeDays', 'leaveEncashOnExit', 'regradeLastRunAt', 'regradeLastRunBy'])

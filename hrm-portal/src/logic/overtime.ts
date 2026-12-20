@@ -106,7 +106,7 @@ export function isLockedDay(spans: PaidSpans | null, empId: string, date: string
 
 export function toItem(r: OtRow, pol: S.NormPolicy, workingDays: number, spans: PaidSpans | null, lockUnknown: boolean): DayItem {
   const st = rowState(r).key
-  const computed = Math.max(0, Math.min(r.x.m, pol.ot.dailyCapMinutes))
+  const computed = Math.max(0, Math.min(r.x.m, S.otCapFor(pol.ot, r.x.k)))
   const minutes = st === 'approved' ? Math.max(0, Math.min(Math.floor(Number(r.ap!.approvedMinutes) || 0), computed)) : st === 'rejected' ? 0 : computed
   // When the payslips could not be read a decided day cannot be shown to be open, so it is treated as locked (fail closed); a waiting day is not paid by any closed run.
   const locked = isLockedDay(spans, r.e._id, r.x.d) || (lockUnknown && st !== 'pending')
@@ -160,7 +160,7 @@ export function rulerGeo(x: S.OtTallyDay, pol: S.NormPolicy): RulerGeo {
   const o = pol.ot
   const weekday = x.k === 'weekday'
   const hatch = weekday && o.countFrom === 'afterThreshold' ? o.thresholdMinutes : 0
-  const span = Math.max(1, hatch + o.dailyCapMinutes)
+  const span = Math.max(1, hatch + S.otCapFor(o, x.k))
   const origin = hm2min(weekday ? x.end : x.first)
   const out = hm2min(x.last)
   const outPct = isFinite(origin) && isFinite(out) ? Math.max(0, Math.min(100, ((out - origin) / span) * 100)) : 100

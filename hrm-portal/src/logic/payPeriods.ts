@@ -11,7 +11,7 @@ let _loadedPolicies = null
 export function setLoadedPolicies(p) { _loadedPolicies = p && typeof p === 'object' ? p : null }
 export function getLoadedPolicies() { return _loadedPolicies }
 const HSHIFT_POLICY_KEYS = ['shiftTemplatesActive', 'shiftTemplatesFrom', 'shiftTemplates', 'lateCountBeforeAbsent', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes', 'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive',
-  'holidays', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes', 'otMultiplier', 'otMinGrade', 'otCountFrom', 'lunchMinutes', 'managerialExemptFromDeductions', 'workingDaysPerMonth']
+  'holidays', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes', 'otOffDayCapMinutes', 'otMultiplier', 'otMinGrade', 'otCountFrom', 'lunchMinutes', 'managerialExemptFromDeductions', 'workingDaysPerMonth']
 // hshiftPoliciesFor
 export function hshiftPoliciesFor(policies) {
   const p = policies && typeof policies === 'object' ? policies : {}
