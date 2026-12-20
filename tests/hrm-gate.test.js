@@ -330,8 +330,55 @@ module.exports=async function(){
   s.ok('worker, managers switch -> 403, no cookie',res.statusCode===403&&!/hrm_gate=[^;\s]/.test(res.headers['Set-Cookie']||''));
   res=await fn._handle(ev(tokFor('haris@groovy.op')),mkDeps(ENV('all')));
   s.ok('worker, all -> 200',res.statusCode===200&&JSON.parse(res.body).role==='worker');
-  res=await fn._handle(ev(tokFor('haris@groovy.op',{actAs:'uid-owner',actAsExp:(NOW+1800)*1000,actId:'L1'})),mkDeps(ENV('all')));
-  s.ok('an owner\'s act-as token (worker, all) -> 403 and NO cookie: the cookie would outlive the 30 minutes',res.statusCode===403&&!/hrm_gate=[^;\s]/.test(res.headers['Set-Cookie']||''));
+  // --- Owner act-as (D6b, 20 Dec 2026): the token is a custom-token sign-in for the TARGET uid, no email claim: role by accounts:lookup.
+  const actTok=(email,extra)=>tokFor(undefined,Object.assign({sub:'uid-'+email,email:undefined,firebase:{sign_in_provider:'custom'},actAs:'uid-owner',actAsExp:(NOW+1800)*1000,actId:'L1'},extra||{}));
+  const actDeps=(email,access)=>mkDeps(ENV(access),{lookup:async()=>({localId:'uid-'+email,email})});
+  const noCkA=r=>!/hrm_gate=[^;\s]/.test(r.headers['Set-Cookie']||'');
+  const cookieOf=async(r)=>{const m=/hrm_gate=([^;]+)/.exec(r.headers['Set-Cookie']||'');return m?await G.verifyCookie(m[1],SECRET,NOW+1):null};
+  res=await fn._handle(ev(actTok('haris@groovy.op')),actDeps('haris@groovy.op','all'));
+  vc=await cookieOf(res);
+  s.ok('act-as worker token (valid actAsExp, all) -> 200 as worker',res.statusCode===200&&JSON.parse(res.body).role==='worker');
+  s.ok('… cookie exp <= actAsExp (NOW+1800), not the 1 hour',vc&&vc.ok&&vc.payload.exp<=NOW+1800&&vc.payload.exp===NOW+1800);
+  s.ok('… signed payload carries acting:true and actId, uid is the target',vc.payload.acting===true&&vc.payload.actId==='L1'&&vc.payload.uid==='uid-haris@groovy.op');
+  s.ok('… Max-Age matches the shortened exp',/Max-Age=1800;/.test(res.headers['Set-Cookie']));
+  res=await fn._handle(ev(actTok('haris@groovy.op',{actAsExp:(NOW+7200)*1000})),actDeps('haris@groovy.op','all'));
+  vc=await cookieOf(res);
+  s.ok('a far-future actAsExp is still capped by the normal 1 hour TTL',res.statusCode===200&&vc.payload.exp===NOW+3600);
+  s.ok('… and the cookie is rejected after actAsExp (verifyCookie expired)',(await G.verifyCookie((/hrm_gate=([^;]+)/.exec((await fn._handle(ev(actTok('haris@groovy.op')),actDeps('haris@groovy.op','all'))).headers['Set-Cookie']))[1],SECRET,NOW+1800)).reason==='expired');
+  {
+    const r=await fn._handle(ev(actTok('haris@groovy.op')),actDeps('haris@groovy.op','all'));
+    const val=/hrm_gate=([^;]+)/.exec(r.headers['Set-Cookie'])[1];
+    const gd=(now,access)=>G.gateDecision({url:'https://site.test/hrm/leave',method:'GET',get:n=>({cookie:'hrm_gate='+val,'sec-fetch-mode':'navigate','sec-fetch-dest':'document'})[n.toLowerCase()]||null,secret:SECRET,access:access||'all',now});
+    s.eq('edge logic: acting cookie serves before actAsExp',(await gd(NOW+1799)).action,'next');
+    s.eq('edge logic: acting cookie redirects to enter at actAsExp',(await gd(NOW+1800)).action,'redirect');
+    s.eq('edge logic: acting cookie redirects after actAsExp',(await gd(NOW+2500)).action,'redirect');
+    s.eq('edge logic: HRM_ACCESS=owner still blocks the acting worker cookie',(await gd(NOW+10,'owner')).action,'redirect');
+  }
+  for(const [label,extra] of [['missing actAsExp',{actAsExp:undefined}],['expired actAsExp',{actAsExp:(NOW-1)*1000}],['actAsExp == now',{actAsExp:NOW*1000}],['string actAsExp',{actAsExp:String((NOW+1800)*1000)}],['NaN-like actAsExp',{actAsExp:'soon'}],['null actAsExp',{actAsExp:null}],['missing actId',{actId:undefined}],['missing actAs',{actAs:undefined}]]){
+    res=await fn._handle(ev(actTok('haris@groovy.op',extra)),actDeps('haris@groovy.op','all'));
+    s.ok('act-as token with '+label+' -> 403, no cookie',res.statusCode===403&&noCkA(res));
+  }
+  res=await fn._handle(ev(actTok('haris@groovy.op')),actDeps('haris@groovy.op','owner'));
+  s.ok('HRM_ACCESS=owner still refuses an acting worker (403, no cookie)',res.statusCode===403&&noCkA(res));
+  res=await fn._handle(ev(actTok('haris@groovy.op')),actDeps('haris@groovy.op','managers'));
+  s.ok('HRM_ACCESS=managers still refuses an acting worker',res.statusCode===403&&noCkA(res));
+  res=await fn._handle(ev(actTok('baberb26@gmail.com')),actDeps('baberb26@gmail.com','all'));
+  s.ok('acting as a denim_partner target -> 403, no cookie',res.statusCode===403&&noCkA(res));
+  res=await fn._handle(ev(actTok('afnan@groovy.op')),actDeps('afnan@groovy.op','all'));
+  vc=await cookieOf(res);
+  s.ok('acting as an owner target keeps owner (never more, never less), cookie still capped',res.statusCode===200&&vc.payload.role==='owner'&&vc.payload.exp===NOW+1800);
+  res=await fn._handle(ev(actTok('mustafa@groovy.op')),actDeps('mustafa@groovy.op','all'));
+  vc=await cookieOf(res);
+  s.ok('acting as a manager target is manager only',res.statusCode===200&&vc.payload.role==='manager');
+  res=await fn._handle(ev(actTok('haris@groovy.op')),mkDeps(ENV('all'),{lookup:async()=>({localId:'uid-someone-else',email:'afnan@groovy.op'})}));
+  s.ok('acting token whose lookup names another uid (cannot borrow the owner role) -> 403, no cookie',res.statusCode===403&&noCkA(res));
+  res=await fn._handle(ev(actTok('haris@groovy.op')),mkDeps(ENV('all'),{lookup:async()=>{throw new Error('down')}}));
+  s.ok('acting token with the lookup down -> 403, no cookie (fails closed)',res.statusCode===403&&noCkA(res));
+  res=await fn._handle(ev(actTok('haris@groovy.op',{role:'owner'})),actDeps('haris@groovy.op','all'));
+  vc=await cookieOf(res);
+  s.ok('claim role path is the normal one (a role claim on the target would count as for a normal sign-in)',res.statusCode===200&&vc.payload.role==='owner');
+  s.ok('signCookie refuses an acting session whose end is not in the future',await G.signCookie({uid:'u',role:'worker',now:NOW,acting:{id:'x',untilSec:NOW}},SECRET).then(()=>false,()=>true));
+  s.ok('signCookie without acting is unchanged (1 hour, no acting field)',await G.signCookie({uid:'u',role:'worker',now:NOW},SECRET).then(r=>r.payload.exp===NOW+3600&&!('acting' in r.payload)));
   res=await fn._handle(ev(tokFor('raees@groovy.op')),mkDeps(ENV('all')));
   s.ok('store role (worker since 19 Dec 2026), all -> 200 as worker',res.statusCode===200&&JSON.parse(res.body).role==='worker');
   res=await fn._handle(ev(tokFor('raees@groovy.op')),mkDeps(ENV('managers')));

@@ -1585,6 +1585,12 @@ function _attendanceSubscribeLive(){
   _attLiveUnsub=true;
 }
 
+// True when `dateStr` is a weekly off for this person: the resolved shift says it is not a work day (Sunday by default).
+function _attIsWeeklyOff(emp,dateStr){
+  if(typeof hshiftResolve==='function'&&typeof _hshiftLoadedPolicies==='function')return hshiftResolve(emp,dateStr,_hshiftLoadedPolicies()).workDay===false;
+  return new Date(dateStr+'T00:00:00').getDay()===0;
+}
+
 function _renderAttendanceDailyContent(){
   const punchesByUser=_attPunchesByUser(dailyAttendanceData);
   const today=_payTodayPkt();
@@ -1601,24 +1607,27 @@ function _renderAttendanceDailyContent(){
     const data=punchesByUser[k40];
     // Manual attendance correction: a day-level correction (present: machine down; unpaid) and whether any punch here was added or fixed by hand
     const cf=dailyCorrFlags&&dailyCorrFlags[k40]||null;
+    // Weekly off: the resolved shift says this is not a work day (Sunday by default; a custom shift may differ). Never absent or late.
+    const weeklyOff=!holName&&_attIsWeeklyOff(emp,attendanceDate);
+    const offDay=!!holName||weeklyOff;
     let status='absent';
     if(data&&data.firstIn){
       status='in';
-      if(_isLatePunch(data.firstIn,emp,attendanceDate))status='late';
+      if(!offDay&&_isLatePunch(data.firstIn,emp,attendanceDate))status='late';
       // If today and live data says they punched out, show 'out'
       if(isToday&&liveAttendanceData[k40]&&liveAttendanceData[k40].status==='out')status='out';
     }
     if(cf&&cf.unpaid)status='unpaid';
     else if(cf&&cf.present){if(status==='absent')status='present';else if(cf.noJudge&&status==='late')status='in';}
-    if(status==='absent'&&holName)status='holiday';      // nobody is absent on a public holiday
+    if(status==='absent'&&offDay)status='holiday';      // nobody is absent on a public holiday or a weekly off (the card says which)
     // Leave management: a day with no punch on approved leave is "on leave", not absent (unpaid leave is still deducted by payroll like an absence)
     const lv=status==='absent'&&typeof hleaveDayEntry==='function'?hleaveDayEntry(emp._id,attendanceDate):null;
     if(lv)status='leave';
-    if(status==='absent'||(status==='unpaid'&&!holName))totalAbsent++;
+    if(status==='absent'||(status==='unpaid'&&!offDay))totalAbsent++;
     else if(status!=='holiday'&&status!=='unpaid'){totalIn++; if(status==='late')totalLate++;}
     // Shift timings Phase 2: this day's early leave / missing punch-out (null unless department shift templates are in force)
     const facts=cf&&(cf.unpaid||cf.noJudge)?null:(typeof hshiftDayFactsFor==='function'?hshiftDayFactsFor(emp,attendanceDate,data&&data.punches):null);
-    const row={emp,data,status,facts,holiday:holName};
+    const row={emp,data,status,facts,holiday:holName,weeklyOff};
     if(lv)row.leave=lv;
     if(cf||(data&&data.punches&&data.punches.some(p=>p&&p.corrected)))row.corrected=cf?'a day-level correction':'a punch was added or fixed by hand';
     return row;
@@ -1636,7 +1645,7 @@ function _renderAttendanceDailyContent(){
   // Render staff grid
   const wrap=document.getElementById('att-grid-wrap');
   if(wrap){
-    const holBanner=holName?(typeof hshiftHolidayBannerHTML==='function'?hshiftHolidayBannerHTML(holName):''):'';
+    const holBanner=holName?(typeof hshiftHolidayBannerHTML==='function'?hshiftHolidayBannerHTML(holName):''):(rows.length&&rows.every(r=>r.weeklyOff)&&typeof hshiftWeeklyOffBannerHTML==='function'?hshiftWeeklyOffBannerHTML():'');
     wrap.innerHTML=holBanner+(rows.length?`<div class="attendance-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">${rows.map(r=>_attEmpCardHTML(r)).join('')}</div>`:'<div class="empty">No employees configured.</div>');
   }
 
@@ -1691,7 +1700,7 @@ function _attEmpCardHTML(row){
   if(status==='holiday'){
     return`<div class="card" style="padding:14px;border-left:3px solid var(--border);opacity:0.75">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0"><div style="font-weight:600;font-size:15px">${_hrmEsc(emp.name)}</div><div style="font-size:12px;color:var(--muted)">${_hrmEsc(emp.designation||'—')}</div></div>${pgBadge}</div>
-      <div style="margin-top:10px;font-size:14px;color:var(--muted)">${typeof hshiftHolidayChip==='function'?hshiftHolidayChip(row.holiday):'Public holiday'}</div>
+      <div style="margin-top:10px;font-size:14px;color:var(--muted)">${row.holiday?(typeof hshiftHolidayChip==='function'?hshiftHolidayChip(row.holiday):'Public holiday'):(typeof hshiftWeeklyOffChip==='function'?hshiftWeeklyOffChip():'Weekly off')}</div>
     </div>`;
   }
   if(status==='absent'){
@@ -5288,6 +5297,11 @@ async function _persistPolicyChange(key,oldValue,newValue,reason,opts){
   await updateDoc(doc(db,'hrm_policies','main'),{[key]:newValue,lastUpdatedBy:session.name,lastUpdatedAt:Date.now()});
   if(!hrmPolicies)hrmPolicies={};
   hrmPolicies[key]=newValue;
+  // Worker copy of the six leave rules (hrm_policy_public/leave): a worker cannot read hrm_policies. Best effort, BEFORE the log rows: the save above has stood, so a failure is only a notice.
+  if(typeof HLEAVE_POLICY_KEYS!=='undefined'&&HLEAVE_POLICY_KEYS.indexOf(key)>=0&&typeof hleaveMirror==='function'){
+    try{await setDoc(doc(db,'hrm_policy_public','leave'),hleaveMirror(hrmPolicies,Date.now()));}
+    catch(e){showToast('Saved, but the copy workers read for their leave days could not be updated ('+(e&&e.message?e.message:'refused')+'). Workers will not see their days left until a leave rule is saved again.',true);}
+  }
   // Log
   const logRef=doc(collection(db,'policy_change_log'));
   const logData={id:logRef.id,policyKey:key,oldValue,newValue,changedBy:session.name,changedAt:Date.now(),reason:reason||'',affectedEmployees:affected,notificationsSent:[]};

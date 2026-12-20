@@ -59,6 +59,12 @@ Role = custom claim `role` (`owner` / `manager` / `worker`), else, while claims 
 (`netlify/lib/hrm-userdefs.mjs`, from `js/auth.js`; password sign-ins only). The one extra role is `qa` (the test harness `claude@groovy.op`): it gets a cookie in every `HRM_ACCESS` mode, but only when the verified token is that exact email AND the uid pinned in `firestore.rules` `isQa()`, and the portal then refuses every write for it (DECISIONS.md AB). Every other table role (`store`, `viewer`, `packing`, `fulfillment`, `csr_lead`, `designer`, ...) is a portal `worker` (own records only; DECISIONS.md D6 superseded 19 Dec 2026, Ammar), except the external partner roles (`denim_partner`, Project Denim, people outside Groovy), which get no HRM link and are refused at the gate (`table_role_not_portal`). Anything else (an email not in the table, an unknown claim value,
 no email) is `unapproved` and never gets a cookie. A role change takes up to an hour to reach a cookie already issued.
 
+**Owner act-as (20 Dec 2026, DECISIONS D6b).** An owner who uses "Sign in as an employee" can open the portal as that employee. `hrm-session`
+accepts the acting ID token only if `actAsExp` is a number in the future (and `actAs`, `actId` are present); the cookie it signs carries
+`acting: true` + `actId` and expires no later than `actAsExp` (so the portal's silent 1-hour refresh can never extend it past the 30-minute
+session). The role is the target's own, resolved the normal way, and `HRM_ACCESS` and the denim_partner refusal apply unchanged. There is no
+"Viewing as" banner: the portal has no shared notice component to reuse (the QA read-only notice is per-page text), so none was added.
+
 `hrm-session` limits requests to 30 a minute and bad tokens to 10 a minute per IP, **in memory**: it lives in one function
 instance and resets when the instance recycles, so it slows hammering and is not a hard limit.
 
@@ -140,6 +146,7 @@ is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file,
 
 - Data access goes through `src/data/` (registry shim, `ScopedStore`, adapters). Screens never import Firebase directly.
 - Dev simulation (localhost only): `?devrole=owner|manager|worker`, `?devhier=none`, `?devsignup=fake`. These use in-memory fixtures and never touch Firestore.
+- `?devmirror=off` (localhost simulation only) leaves out the worker copy of the leave rules (`hrm_policy_public/leave`): a worker then sees the "ask Mustafa" fallback on My leave, and an owner sees "Update worker copy" on the Policy Leave card. By default the fixtures include the copy.
 - Sign-up Requests is ON by default (`VITE_SIGNUP_BACKEND=off` turns it off); it calls `/.netlify/functions/signup-admin`.
 - Tests: `npx -y -p node@20 -- node ./node_modules/vitest/vitest.mjs run`.
 

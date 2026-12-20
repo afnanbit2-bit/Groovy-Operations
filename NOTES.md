@@ -585,6 +585,33 @@
 
 ## Next
 - Owner review; PR by main session; re-fetch origin/main (other thread edits shifts.ts ~311).
+---
+# Worker leave allowance copy (19 Dec 2026, branch claude/leave-worker-allowance, from origin/main after PR 151)
+
+## Goal
+- Worker My leave shows yearly days + days left. Workers cannot read hrm_policies (isOM), so an owner-written copy `hrm_policy_public/leave` is read instead. Also: report pill "On leave today" neutral grey.
+
+## Decisions
+- No existing worker-readable policy projection fits (hrm_discounts/current is ladder-only, exact keys): NEW collection hrm_policy_public, doc `leave`, keys leaveActive/leaveFrom/leaveYearStart/leaveDaysAnnual/Casual/Sick/updatedAt.
+- Rules: read isQaRead() || signedIn(); create/update isOwner() && doc=='leave' && hppLeaveOk (exact keys+types); delete false.
+- Copy is rewritten WHOLE from the saved policy by Policy save (portal stores/policy.ts persist, legacy js/hrm.js _persistPolicyChange) for any of the six keys; best effort, before the log rows; failure = notice only.
+- "No change" re-saves write nothing, so owners get an "Update worker copy" button on the Leave card when the copy is missing/stale (stores/policy.ts syncLeaveMirror, mirrorStale). That is the one-time step.
+- Worker store reads ONLY the copy (never hrm_policies). Missing / wrong-shape copy = state unknown = "ask Mustafa" message.
+
+## Files touched
+- firestore.rules (new block after hrm_policies; repo file is the commented one, NOT the deploy source), tests/ph-mod-classic.test.js (md5 2edbd6df... allow-listed), tests/rules-emulator-leave-mirror.js (by hand, emulator), tests/hrm-leave.test.js (new section).
+- js/hrm-leave.js hleaveMirror; js/hrm.js; sw.js v481.
+- hrm-portal: logic/leaveMirror.ts (new), stores/policy.ts, stores/leave.ts, components/LeaveRulesCard.vue, views/LeaveSelf.vue, data/registry.ts ('Policy Public'), data/gate.ts, data/devFixtures.ts (`?devmirror=off`), logic/reports.ts (pill gray), tests/leaveMirror.test.ts (new), phase2.screens, data.scope, reports tests.
+- Delivery: /mnt/project-files/hrm/leave-worker-rules/{firestore.rules,ROLLBACK-firestore.rules}, DEPLOY section in firestore-rules-publish-guide-for-afnan.md.
+
+## Gotchas
+- Worker copy has no holiday list: a worker's own request would not skip public holidays (selfService off + no worker create rule today).
+- Dev fixtures cannot show an "On leave today" pill (leaveBits needs attendance feed days); pill theme is pinned by vitest.
+- Repo firestore.rules != live (live is compacted); never publish the repo file.
+
+## Next
+- Afnan's Claude publishes the delivery rules BEFORE merge; then owner clicks "Update worker copy" once.
+
 
 ## Working Days Per Month validation (Ammar-approved)
 - Decision: workingDaysPerMonth def gets min:1,max:31,errorText 'Enter a whole number from 1 to 31'; existing integer min/max branch of policyParse/_policyParse reused (errorText optional override). Save is per key, so a refused save writes nothing.

@@ -6,16 +6,19 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import { useShiftsStore } from '@/stores/shifts'
+import { useDepartmentsStore } from '@/stores/departments'
 import { useAttendanceStore } from '@/stores/attendance'
 import { useSession } from '@/auth/session'
 import { useToast } from '@/composables'
 import { whyOff } from '@/data/offReasons'
 import * as S from '@/logic/shifts'
+import * as D from '@/logic/departments'
 import { fmtDate } from '@/logic/format'
 import { isActiveEmployee } from '@/logic/active'
 
 const sh = useShiftsStore()
 const att = useAttendanceStore()
+const ds = useDepartmentsStore()
 const session = useSession()
 const toast = useToast()
 const DAYS: Array<[number, string]> = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']]
@@ -33,7 +36,7 @@ function fill() {
   }
 }
 onMounted(async () => {
-  await sh.load()
+  await Promise.all([sh.load(), ds.load(true)])
   fill()
 })
 watch(() => att.rawPolicy, fill)
@@ -60,7 +63,9 @@ const preview = (k: S.TemplateKey) => {
   const hm = (m: number) => S.time12(String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'))
   return `Currently ${S.time12(f.start)} to ${S.time12(f.end)}. Late after ${hm((S.minOf(f.start) + (num(f.graceLate) || 0)) % 1440)}.` + (num(f.graceEarly) ? ` Early leave counts before ${hm(early)}.` : ` Leaving before ${S.time12(f.end)} counts as an early leave.`)
 }
-const deptsOf = (k: S.TemplateKey) => S.DEPARTMENTS.filter((d) => d.template === k).map((d) => d.label)
+// Built-in departments plus every stored one, under the template it really uses (stores/departments.ts holds the Departments page's document; a change there shows here at once).
+const groups = computed(() => D.shiftGroups(ds.config))
+const deptsOf = (k: S.TemplateKey) => groups.value.byTemplate[k]
 const countOf = (k: S.TemplateKey) => att.people.filter((p) => isActiveEmployee(p) && S.matchDept(p.department, sh.policy)?.template === k).length
 const toggleDay = (k: string, d: number) => {
   const f = forms[k]
@@ -122,7 +127,7 @@ const rules = computed(() => {
 
       <div class="kcols2">
         <section v-for="k in S.TEMPLATE_ORDER" :key="k" class="kcard" :data-tpl="k">
-          <div class="kch"><b>{{ S.TEMPLATE_LABELS[k] }} ({{ deptsOf(k).join(', ') }})</b></div>
+          <div class="kch"><b>{{ S.TEMPLATE_LABELS[k] }} (<span :data-testid="'tpl-depts-' + k">{{ deptsOf(k).length ? deptsOf(k).join(', ') : 'no departments' }}</span>)</b></div>
           <div v-if="forms[k]" class="kcb">
             <div class="kform">
               <div class="kf"><label :for="k + '-s'">Start</label><input :id="k + '-s'" v-model="forms[k].start" class="inp" type="time" :disabled="!sh.isOwner" /></div>
@@ -142,6 +147,14 @@ const rules = computed(() => {
         </section>
       </div>
 
+      <section class="kcard" data-testid="tpl-custom"><div class="kch"><b>Custom ({{ groups.custom.length }})</b></div><div class="kcb">
+        <div v-for="c in groups.custom" :key="c.name" class="sb-row" :data-custom-dept="c.name"><div class="g"><b>{{ c.name }}</b><small>{{ S.time12(c.start) }} to {{ S.time12(c.end) }}, {{ c.lunchMinutes }} minutes lunch</small></div></div>
+        <div v-if="!groups.custom.length" class="muted" style="font-size: 12.5px">No department has its own custom times. Set one on the Departments page.</div>
+      </div></section>
+      <section class="kcard" data-testid="tpl-default"><div class="kch"><b>Uses default ({{ groups.useDefault.length }})</b></div><div class="kcb">
+        <div v-for="n in groups.useDefault" :key="n" class="sb-row" :data-default-dept="n"><div class="g"><b>{{ n }}</b><small>No shift set: {{ S.time12(pol.rawDefaultStart) }} to {{ S.time12(pol.rawDefaultEnd) }} (Policy default)</small></div></div>
+        <div v-if="!groups.useDefault.length" class="muted" style="font-size: 12.5px">Every department has a shift.</div>
+      </div></section>
       <section class="kcard"><div class="kch"><b>No shift assigned ({{ sh.noShift.length }})</b></div><div class="kcb" data-testid="no-shift">
         <div v-for="p in sh.noShift" :key="p.id" class="sb-row"><div class="g"><b>{{ p.name }}</b><small>{{ p.department || 'No department' }}: {{ p.reason }}</small></div></div>
         <div v-if="!sh.noShift.length" class="emp"><b>Everyone has a department shift</b></div>
