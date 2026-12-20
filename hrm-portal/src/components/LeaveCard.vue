@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One leave request as a card (mock leaveCard): who, type, dates, days, reason, status, history. Actions come through the slot.
 import { computed } from 'vue'
-import { LEAVE_TYPE_INFO, type LeaveRow } from '@/logic/leave'
+import { LEAVE_TYPE_INFO, todayKarachi, type LeaveRow } from '@/logic/leave'
 import { whenText } from '@/logic/dates'
 
 const props = defineProps<{ row: LeaveRow; showWho?: boolean }>()
@@ -11,7 +11,7 @@ const label = computed(() => props.row.status[0].toUpperCase() + props.row.statu
 const span = computed(() => (props.row.to !== props.row.from ? `${whenText(props.row.from)} to ${whenText(props.row.to)}` : whenText(props.row.from)))
 const history = computed(() => {
   const r = props.row
-  const out = [`Sent ${whenText(new Date(r.createdAt).toISOString().slice(0, 10))} by ${r.requestedByName || r.requestedBy}${r.onBehalf ? ' for them' : ''}`]
+  const out = [`Sent ${whenText(todayKarachi(r.createdAt))} by ${r.requestedByName || r.requestedBy}${r.onBehalf ? ' for them' : ''}`]
   for (const e of r.edits || []) out.push(`${e.status[0].toUpperCase() + e.status.slice(1)} by ${e.decidedByName || e.decidedBy}${e.note ? ': ' + e.note : ''}`)
   return out
 })
