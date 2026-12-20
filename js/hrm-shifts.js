@@ -995,17 +995,40 @@ function hshiftHolidaySummary(oldList,newList){
 function _hshiftEsc(s){return typeof _hrmEsc==='function'?_hrmEsc(s):String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const HSHIFT_DAY_LABELS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 
+/* Where every department sits on the Policy Engine card: the built-in table plus the Departments page's stored names and shifts (settings/hrm_departments, already loaded as _hshiftDeptDoc), under the template each really uses (matchDept: a stored shift wins).
+   Custom = own times; useDefault = no shift. Mirrors the portal's shiftGroups (logic/departments.ts). */
+function hshiftDeptGroups(pol,docRaw){
+  const out={byTemplate:{},custom:[],useDefault:[]};
+  HSHIFT_TEMPLATE_ORDER.forEach(k=>{out.byTemplate[k]=[];});
+  const seen=Object.create(null),labels=[];
+  const add=l=>{const k=_hshiftNormText(l);if(!k||seen[k])return;seen[k]=1;labels.push(String(l).trim().replace(/\s+/g,' '));};
+  HSHIFT_DEPARTMENTS.forEach(d=>add(d.label));
+  const names=docRaw&&Array.isArray(docRaw.names)?docRaw.names:[];
+  names.forEach(n=>{if(typeof n==='string')add(n);});
+  const st=pol&&pol.deptShifts?pol.deptShifts:{};
+  Object.keys(st).forEach(k=>add(st[k].label));
+  labels.sort((a,b)=>a.localeCompare(b));
+  labels.forEach(l=>{
+    const m=hshiftMatchDept(l,pol);
+    if(!m)out.useDefault.push(l);
+    else if(m.template==='custom')out.custom.push({name:l,start:m.custom.start,end:m.custom.end,lunchMinutes:m.custom.lunchMinutes});
+    else out.byTemplate[m.template].push(l);
+  });
+  return out;
+}
+
 function hshiftSectionHTML(){
   const pol=hshiftPolicy(_hshiftLoadedPolicies());
+  const grp=hshiftDeptGroups(pol,_hshiftDeptDoc);
   const canEdit=typeof _canEditPolicy==='function'?_canEditPolicy():false;
   const dis=canEdit?'':'disabled';
   const inp='style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600"';
   const num='style="width:70px;padding:6px;text-align:center;border:1px solid var(--border);border-radius:6px;font-weight:600"';
   const cards=HSHIFT_TEMPLATE_ORDER.map(k=>{
     const t=pol.templates[k];
-    const depts=HSHIFT_DEPARTMENTS.filter(d=>d.template===k).map(d=>d.label).join(', ');
+    const depts=grp.byTemplate[k].join(', ')||'no departments';
     const id=f=>`hs-${k}-${f}`;
-    const cut=hshiftLateCutoff({department:depts.split(', ')[0]},'',Object.assign({},pol,{active:true,from:''}));
+    const cut=grp.byTemplate[k].length?hshiftLateCutoff({department:grp.byTemplate[k][0]},'',Object.assign({},pol,{active:true,from:''})):null;
     const days=[1,2,3,4,5,6,0].map(d=>`<label style="display:inline-flex;align-items:center;gap:3px;margin-right:8px;font-size:13px"><input type="checkbox" id="${id('d'+d)}" ${t.workDays.indexOf(d)>=0?'checked':''} ${dis}> ${HSHIFT_DAY_LABELS[d]}</label>`).join('');
     const fld=(label,html)=>`<div style="display:flex;flex-direction:column;gap:3px;font-size:13px"><span style="color:var(--muted)">${label}</span>${html}</div>`;
     return`<div class="card" style="padding:14px;margin-bottom:10px">
@@ -1026,6 +1049,14 @@ function hshiftSectionHTML(){
       <div style="margin-top:6px;font-size:13px;color:var(--muted)">Currently ${hshiftTime12(t.start)} to ${hshiftTime12(t.end)}.${cut?` Late after ${hshiftTime12(cut)}.`:''}</div>
     </div>`;
   }).join('');
+  const cuCard=`<div class="card" style="padding:14px;margin-bottom:10px" id="hs-custom-card">
+    <div style="font-weight:600;font-size:15px">Custom (${grp.custom.length})</div>
+    ${grp.custom.length?grp.custom.map(c=>`<div style="padding:4px 0;border-bottom:1px solid var(--border);font-size:14px">${_hshiftEsc(c.name)} <span style="color:var(--muted);font-size:13px">&middot; ${_hshiftEsc(hshiftTime12(c.start))} to ${_hshiftEsc(hshiftTime12(c.end))}, ${c.lunchMinutes} minutes lunch</span></div>`).join(''):'<div style="font-size:13px;color:var(--muted);margin-top:4px">No department has its own custom times.</div>'}
+  </div>`;
+  const dfCard=`<div class="card" style="padding:14px;margin-bottom:10px" id="hs-default-card">
+    <div style="font-weight:600;font-size:15px">Uses default (${grp.useDefault.length})</div>
+    ${grp.useDefault.length?grp.useDefault.map(n=>`<div style="padding:4px 0;border-bottom:1px solid var(--border);font-size:14px">${_hshiftEsc(n)} <span style="color:var(--muted);font-size:13px">&middot; no shift set, company default</span></div>`).join(''):'<div style="font-size:13px;color:var(--muted);margin-top:4px">Every department has a shift.</div>'}
+  </div>`;
   const un=hshiftUnassigned(typeof allEmployees!=='undefined'?allEmployees:[],pol);
   const shown=un.slice(0,60);
   const unCard=`<div class="card" style="padding:14px;margin-bottom:10px">
@@ -1040,6 +1071,8 @@ function hshiftSectionHTML(){
   <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${status} Switch them on with "Shift Templates Active" above. Breaks are paid and not tracked. Sunday is off.</div>
   ${cards}
   ${canEdit?`<div style="margin-bottom:10px"><button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.hshiftSaveTemplates()">Save shift timings</button></div>`:''}
+  ${cuCard}
+  ${dfCard}
   ${unCard}
   ${hshiftHolidayCardHTML()}
   ${typeof hshiftOutCardHTML==='function'?hshiftOutCardHTML():''}`;
@@ -1295,6 +1328,13 @@ function hshiftHolidayChip(name){
 function hshiftHolidayBannerHTML(name){
   return`<div style="margin-bottom:12px;padding:10px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);font-size:14px"><span style="font-weight:700">&#9670; Public holiday: ${_hshiftEsc(name)}</span><span style="color:var(--muted)"> &middot; nobody is marked absent or late today, and nothing is deducted. Anyone who worked has overtime to approve.</span></div>`;
 }
+// Weekly off (Sunday by default): said in words with the same glyph. Nobody is absent or late.
+function hshiftWeeklyOffChip(){
+  return`<span style="display:inline-block;background:var(--surface-2);color:var(--text);border:1px solid var(--border);font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px">&#9670; Weekly off</span>`;
+}
+function hshiftWeeklyOffBannerHTML(){
+  return`<div style="margin-bottom:12px;padding:10px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);font-size:14px"><span style="font-weight:700">&#9670; Weekly off</span><span style="color:var(--muted)"> &middot; nobody is marked absent or late today, and nothing is deducted. Anyone who worked has overtime to approve.</span></div>`;
+}
 // A line above the monthly table naming the month's holidays ('' when there are none in force).
 function hshiftHolidayMonthNote(monthKey){
   const m=/^(\d{4})-(\d{2})$/.exec(String(monthKey||''));
@@ -1343,7 +1383,7 @@ function hshiftDeptSelectHTML(stored,id,esc){
 
 if(typeof module!=='undefined'&&module.exports){
   module.exports={HSHIFT_DEPARTMENTS,HSHIFT_TEMPLATE_ORDER,HSHIFT_DEFAULT_TEMPLATES,HSHIFT_COMPANY_START,HSHIFT_COMPANY_END,HSHIFT_COMPANY_GRACE,
-    hshiftPolicy,hshiftSetDeptDoc,hshiftLoadDepartments,hshiftActiveOn,hshiftMatchDept,hshiftResolve,resolveShift,hshiftLateCutoff,hshiftLateCount,hshiftUnassigned,
+    hshiftPolicy,hshiftDeptGroups,hshiftSetDeptDoc,hshiftLoadDepartments,hshiftActiveOn,hshiftMatchDept,hshiftResolve,resolveShift,hshiftLateCutoff,hshiftLateCount,hshiftUnassigned,
     hshiftValidateTemplates,hshiftTime12,hshiftSectionHTML,hshiftDeptSelectHTML,HSHIFT_HOLIDAY_MAX,HSHIFT_HOLIDAY_NAME_MAX,hshiftHolidayOf,hshiftHolidayOn,hshiftHolidaysIn,hshiftValidateHolidays,hshiftHolidaySummary,hshiftDayWords,
     HSHIFT_MIN_STAY_MIN,HSHIFT_EXCUSE_KINDS,HSHIFT_EXCUSE_REASONS,HSHIFT_EXCUSE_USERS,HSHIFT_EXCUSE_UNDO_USERS,HSHIFT_POLICY_KEYS,
     hshiftPunchShape,hshiftDayFacts,hshiftDeductsOn,hshiftTallyNew,hshiftTallyDay,hshiftPoliciesFor,hshiftEarlyMissingEq,

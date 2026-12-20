@@ -292,6 +292,8 @@ export interface DailyRow {
   lateMinutes: number
   punches: PunchRec[]
   holiday: string
+  /** the resolved shift says this is not a work day (Sunday by default) and it is not a named holiday: shown as a weekly off */
+  weeklyOff: boolean
   noOut: boolean
   early: boolean
   facts: sh.DayFacts | null
@@ -313,7 +315,7 @@ export interface DailyInput {
 /**
  * One day, one row per tracked, active person: the status logic of _renderAttendanceDailyContent, ported as the code has it.
  *  - 'out' only when the day is TODAY and the live feed says out (a past day never shows OUT; the mock shows OUT for past days: flagged, DECISIONS.md P3-2).
- *  - a no-punch day is 'absent' even on a Sunday; only a named public holiday (templates in force) makes it 'holiday'.
+ *  - a no-punch day on a public holiday (templates in force) or a weekly off (the resolved shift says it is not a work day: Sunday by default) is 'holiday' (the row's `weeklyOff` says which), never absent and never late.
  *  - approved leave on a no-punch day = 'leave'.
  */
 export function dailyRows(inp: DailyInput): DailyRow[] {
@@ -335,11 +337,13 @@ export function dailyRows(inp: DailyInput): DailyRow[] {
     const k40 = String(e.k40UserId == null ? '' : e.k40UserId).trim()
     if (!k40) continue
     const u = pbu[k40]
+    const weeklyOff = !holName && sh.resolveShift(e, inp.date, inp.policies, srq).workDay === false
+    const offDay = !!holName || weeklyOff
     const cf = cd.flags[k40] || null
     let status: DayStatus = 'absent'
     if (u && u.firstIn) {
       status = 'in'
-      if (lateOn && sh.isLatePunch(u.firstIn, e, inp.date, spol, srq)) status = 'late'
+      if (lateOn && !offDay && sh.isLatePunch(u.firstIn, e, inp.date, spol, srq)) status = 'late'
       if (isToday && inp.live && inp.live[k40] && inp.live[k40].status === 'out') status = 'out'
     }
     if (cf && cf.unpaid) status = 'unpaid'
@@ -347,7 +351,7 @@ export function dailyRows(inp: DailyInput): DailyRow[] {
       if (status === 'absent') status = 'present'
       else if (cf.noJudge && status === 'late') status = 'in'
     }
-    if (status === 'absent' && holName) status = 'holiday'
+    if (status === 'absent' && offDay) status = 'holiday'
     const lv = status === 'absent' && leaveActiveOn(lpol, inp.date) ? inp.leave?.[e._id]?.[inp.date] || null : null
     if (lv) status = 'leave'
     // before the policy start nothing is absent, on leave or a holiday for the counts: the day is shown, never judged
@@ -362,6 +366,7 @@ export function dailyRows(inp: DailyInput): DailyRow[] {
       lateMinutes: status === 'late' && u?.firstIn?.time ? sh.lateMinutes(u.firstIn.time, e, inp.date, spol, srq) : 0,
       punches: u?.punches || [],
       holiday: holName,
+      weeklyOff,
       noOut: !!facts?.missingOut,
       early: !!facts?.early,
       facts,
@@ -379,7 +384,7 @@ export function dailyTotals(rows: DailyRow[]): { in: number; late: number; absen
     late = 0,
     absent = 0
   for (const r of rows) {
-    if (r.status === 'absent' || (r.status === 'unpaid' && !r.holiday)) absent++
+    if (r.status === 'absent' || (r.status === 'unpaid' && !r.holiday && !r.weeklyOff)) absent++
     else if (r.status !== 'holiday' && r.status !== 'unpaid' && r.status !== 'untracked') {
       tin++
       if (r.status === 'late') late++

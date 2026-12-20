@@ -297,6 +297,18 @@ module.exports=async function(){
     s.ok('a day before shiftTemplatesFrom: absent 2, no banner',beforeFrom.absent==='2'&&!/Public holiday/.test(beforeFrom.html));
     const hostileName=dv(Object.assign({},ON,{holidays:[{date:HOL,name:'<img src=x onerror=1>'}]}),HOL,{});
     s.ok('a hostile holiday name is escaped on the banner and the cards',!/<img/.test(hostileName.html)&&/&lt;img/.test(hostileName.html));
+    // Weekly off: Sunday 2026-12-20 is never absent or late, with templates on or off; Saturday 2026-12-19 still is
+    const SUN='2026-12-20',SAT='2026-12-19';
+    [['templates on',ON],['templates off',POLICY]].forEach(([lbl,pol])=>{
+      const sn=dv(pol,SUN,{});
+      s.ok('Sunday, nobody punched ('+lbl+'): 0 absent, 0 late, weekly off banner and cards, no "Not punched"',sn.absent==='0'&&sn.late==='0'&&sn.inn==='0'&&/Weekly off/.test(sn.html)&&(sn.html.match(/Weekly off/g)||[]).length===3&&!/Not punched/.test(sn.html)&&!/Public holiday/.test(sn.html),sn.absent+' '+sn.html.slice(0,200));
+      const sp=dv(pol,SUN,dayOf({102:IN_ONLY('11:00')}));
+      s.ok('Sunday, one person punched at 11:00 ('+lbl+'): counted IN, not late, nobody absent',sp.inn==='1'&&sp.late==='0'&&sp.absent==='0'&&!/LATE/.test(sp.html),sp.inn+sp.late+sp.absent);
+      const st=dv(pol,SAT,{});
+      s.ok('Saturday, nobody punched ('+lbl+'): both absent, no weekly off banner',st.absent==='2'&&!/Weekly off/.test(st.html)&&/Not punched/.test(st.html));
+    });
+    const sunHol=dv(HON,SUNHOL,{});
+    s.ok('a holiday that is also a Sunday is shown as the holiday, not the weekly off',sunHol.absent==='0'&&/Public holiday: Sunday Test Day/.test(sunHol.html)&&!/Weekly off/.test(sunHol.html));
   }
 
   // ═══════════════ 7. OVERTIME ═══════════════

@@ -138,7 +138,7 @@ async function gotIt(id?: string) {
     <div class="sa-greet">
       <div>
         <h2 data-testid="home-greeting">{{ greet }}</h2>
-        <div class="sub"><span>{{ sub }}</span><GradeSprite v-if="me.grade" :grade="me.grade" :size="26" /><span class="pill blue" data-testid="home-role">Viewing as {{ role }}</span></div>
+        <div class="sub"><span>{{ sub }}</span><GradeSprite v-if="me.grade" :grade="me.grade" :size="26" /></div>
       </div>
       <div class="sa-clk"><b>{{ clock || '-:-- --' }}</b>Live time</div>
     </div>
