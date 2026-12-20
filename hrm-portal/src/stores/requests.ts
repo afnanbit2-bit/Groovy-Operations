@@ -101,6 +101,9 @@ export const useRequestsStore = defineStore('requests', () => {
       const ca = useAttendanceStore()
       if (ca.correctionsWriteOn) {
         await ca.loadBase()
+        // saving would REPLACE a correction already standing on this day (another person's fix, maybe a different punch): refuse and let them change it on the Attendance screen
+        const standing = await ca.correctionOf(prev.employeeId, prev.day)
+        if (standing && standing.status === 'active') return fail('This day already has a correction. Approving this request would replace it. Change it on the Attendance screen (Corrections) instead. The request was not changed.')
         const input = A.requestToCorrection(prev, note)
         const res = await ca.saveCorrection(prev.employeeId, prev.day, input)
         if (!res.ok) {

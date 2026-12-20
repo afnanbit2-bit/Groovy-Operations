@@ -5,6 +5,7 @@
 import * as S from './shifts'
 import { fmtDate } from './format'
 import { stamp } from './dates'
+import { addDays } from './leave'
 
 export const REQ_STATUSES = ['waiting', 'approved', 'rejected', 'cancelled'] as const
 export type ReqStatus = (typeof REQ_STATUSES)[number]
@@ -191,6 +192,15 @@ export function periodText(r: Pick<ShiftReq, 'scope' | 'fromDate' | 'toDate' | '
 /** "Hamza Qureshi" or "All 26 people in Stitching". */
 export const appliesText = (r: Pick<ShiftReq, 'scope' | 'employeeName' | 'department'>, count?: number): string =>
   isDeptRequest(r) ? (count != null ? `All ${count} ${count === 1 ? 'person' : 'people'} in ${r.department}` : `Everyone in ${r.department}`) : r.employeeName
+
+/** The days of the past a request would change, for the payslip check: its first day to the earlier of its last day and `today` (a future day cannot be on a payslip yet). A standing department request starts the day it is decided, so it reaches back nowhere. At most a year of days. */
+export function guardDays(r: Pick<ShiftReq, 'fromDate' | 'toDate'>, today: string): string[] {
+  const from = r.fromDate || today
+  const to = r.toDate && r.toDate < today ? r.toDate : today
+  const out: string[] = []
+  for (let d = from, n = 0; d <= to && n < 400; d = addDays(d, 1), n++) out.push(d)
+  return out
+}
 
 export interface DecisionPatch {
   status: ReqStatus
