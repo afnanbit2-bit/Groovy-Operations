@@ -189,7 +189,7 @@ describe('the form (mock frame 2) and creating a request', () => {
     expect(txt('[data-testid="hr-no-channels"]')).toContain('Not posted anywhere yet.')
     // stored with no channels and none of the old keys
     const stored = f.peek('job_openings', String(router.currentRoute.value.query.id)) as Record<string, unknown>
-    expect(stored).toMatchObject({ title: 'Store Keeper', physical: 'Grade 4', status: 'Open', rev: 1, ref: 'OP-008' })
+    expect(stored).toMatchObject({ title: 'Store Keeper', grade: 4, notes: 'Replacing Ali, internal only.', neededBy: '2027-01-05', physical: '', description: '', closeDate: '', status: 'Open', rev: 1, ref: 'OP-008' })
     for (const k of ['channels', 'sources', 'rounds', 'questions', 'autoReject', 'reviewer']) expect(Object.keys(stored), k).not.toContain(k)
     await back()
     expect(rows()).toHaveLength(8)
@@ -278,15 +278,15 @@ describe('the detail (mock frames 3 and 5)', () => {
     expect(txt('[data-testid="ch-total"]')).toBe('4 of 5 channels in use 33 responses so far, 2 candidates')
     expect(errors).toEqual([])
   })
-  it('a legacy (old wizard) request reads: grade not set, skills must plus nice, description as notes, closing date as needed by', async () => {
+  it('a legacy (old wizard) request reads: grade, notes and needed by not set (never read from physical, description or closeDate), skills must plus nice', async () => {
     await boot({ role: 'owner', path: '/openings', adapter: devFixtureAdapter() })
     await settle()
     await openDetail('Machine Operator, Stitching')
     const facts = txt('[data-testid="hr-facts"]')
     expect(facts).toContain('Grade / level Not set')
     expect(facts).toContain('Skills wanted Overlock, Single needle, Reading a target sheet, Flatlock, Knit fabric')
-    expect(facts).toContain('Notes We are growing the stitching floor')
-    expect(facts).toMatch(/Needed by \d{1,2} \w{3} 2026|Needed by \d{1,2} \w{3} 2027/)
+    expect(facts).toContain('Notes None')
+    expect(facts).toContain('Needed by Not set')
     expect(facts).toContain('PKR 40,000 to PKR 55,000')
     expect(txt('[data-testid="ad-text"]')).not.toContain('Level:')
     expect(txt('[data-testid="hr-no-channels"]')).toBeTruthy()

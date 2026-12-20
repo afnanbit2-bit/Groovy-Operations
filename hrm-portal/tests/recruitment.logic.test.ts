@@ -6,12 +6,17 @@ const ctx: R.Ctx = { now: Date.parse('2026-12-18T10:00:00+05:00'), today: '2026-
 const good = (over: Partial<R.JobForm> = {}): R.JobForm => ({ ...R.newForm(), title: 'Packer', dept: 'Fulfilment', vac: '3', salMin: '28000', salMax: '32000', ...over })
 const chIn = (over: Partial<R.ChannelInput> = {}): R.ChannelInput => ({ ...R.newChannelInput('2026-12-18'), channel: 'LinkedIn', postedOn: '2026-12-17', link: 'https://linkedin.com/jobs/view/1', responses: '14', ...over })
 /** A document in the shape the OLD Post a job wizard wrote. */
-const legacy = (over: Partial<R.OpeningDoc> = {}): R.OpeningDoc =>
-  ({
+const legacy = (over: Partial<R.OpeningDoc> = {}): R.OpeningDoc => {
+  const d = {
     ...R.buildOpening(good(), 'Open', ctx, 'OP-001'), desig: 'Machine Operator', reportsTo: 'Bilal Khan', shift: 'Stitching, 9:00 am to 7:00 pm', issueDate: '2026-12-01', closeDate: '2026-12-30', urgent: true,
     description: 'We are growing the stitching floor.', responsibilities: ['Stitch'], mustSkills: ['Overlock'], niceSkills: ['Flatlock'], physical: 'Can sit for a full shift.', languages: ['Urdu'], machines: ['Overlock'],
-    sources: ['Walk-in'], rounds: ['HR screen'], reviewer: 'Bilal Khan', autoReject: true, questions: [{ t: 'Can you join in 15 days?', type: 'yn', must: true }], ...over,
-  }) as R.OpeningDoc
+    sources: ['Walk-in'], rounds: ['HR screen'], reviewer: 'Bilal Khan', autoReject: true, questions: [{ t: 'Can you join in 15 days?', type: 'yn', must: true }],
+  } as R.OpeningDoc
+  delete d.grade
+  delete d.notes
+  delete d.neededBy
+  return Object.assign(d, over)
+}
 
 describe('hiring request validation', () => {
   it('title, department, openings', () => {
@@ -79,17 +84,29 @@ describe('text helpers', () => {
 })
 
 describe('buildOpening and the status moves', () => {
-  it('a new request carries the stored shape: grade in physical, notes in description, needed by in closeDate, no old-wizard keys, no channels', () => {
+  it('a new request carries the stored shape: grade (integer), notes and neededBy in their own fields, physical/description/closeDate empty, no old-wizard keys, no channels', () => {
     const o = R.buildOpening(good({ grade: 'Grade 4', notes: 'Replacing two people.', needed: '2027-01-05', skills: ['Overlock', ' Flatlock ', ''] }), 'Open', ctx, 'OP-001')
-    expect(o).toMatchObject({ ref: 'OP-001', title: 'Packer', dept: 'Fulfilment', vacancies: 3, salaryMin: 28000, salaryMax: 32000, status: 'Open', posted: '2026-12-18', createdBy: 'afnan', rev: 1, workplaceType: 'On site', physical: 'Grade 4', description: 'Replacing two people.', closeDate: '2027-01-05', mustSkills: ['Overlock', 'Flatlock'], niceSkills: [] })
-    for (const k of ['sources', 'rounds', 'questions', 'autoReject', 'reviewer', 'channels', 'grade']) expect(Object.keys(o), k).not.toContain(k)
-    expect(R.GRADE_CARRIER).toBe('physical')
+    expect(o).toMatchObject({ ref: 'OP-001', title: 'Packer', dept: 'Fulfilment', vacancies: 3, salaryMin: 28000, salaryMax: 32000, status: 'Open', posted: '2026-12-18', createdBy: 'afnan', rev: 1, workplaceType: 'On site', physical: '', description: '', closeDate: '', grade: 4, notes: 'Replacing two people.', neededBy: '2027-01-05', mustSkills: ['Overlock', 'Flatlock'], niceSkills: [] })
+    for (const k of ['sources', 'rounds', 'questions', 'autoReject', 'reviewer', 'channels']) expect(Object.keys(o), k).not.toContain(k)
+    expect((R as Record<string, unknown>).GRADE_CARRIER).toBeUndefined()
   })
   it('a draft is not posted; saving a draft again keeps its ref, creator and date', () => {
     const d = R.buildOpening(good(), 'Draft', ctx, 'OP-002')
     expect(d.posted).toBe('')
     const again = R.buildOpening(good({ title: 'Packer, night' }), 'Open', { ...ctx, now: ctx.now + 1000, by: 'ammar', byName: 'Ammar' }, 'OP-999', d)
     expect(again).toMatchObject({ ref: 'OP-002', createdBy: 'afnan', createdAt: d.createdAt, rev: 2, status: 'Open', posted: '2026-12-18', title: 'Packer, night' })
+  })
+  it('grade 1..5 round-trips as an integer; notes and needed by in their own fields', () => {
+    for (const g of R.GRADES) {
+      const o = R.buildOpening(good({ grade: g, notes: ' n ', needed: '2027-01-05' }), 'Open', ctx, 'OP-001')
+      expect(o.grade).toBe(R.GRADES.indexOf(g) + 1)
+      expect(Number.isInteger(o.grade)).toBe(true)
+      expect(R.gradeOf(o)).toBe(g)
+      expect(o).toMatchObject({ notes: 'n', neededBy: '2027-01-05', physical: '', description: '', closeDate: '' })
+    }
+    expect(R.gradeNum('nonsense')).toBe(3)
+    const blank = R.buildOpening(good({ needed: '', notes: '' }), 'Open', ctx, 'OP-001')
+    expect(blank).toMatchObject({ notes: '', neededBy: '' })
   })
   it('the form round-trips through the stored document', () => {
     const f = good({ grade: 'Grade 2', skills: ['Overlock'], needed: '2027-01-05', notes: 'Night shift', expMin: '1', expMax: '3' })
@@ -118,12 +135,12 @@ describe('buildOpening and the status moves', () => {
 })
 
 describe('legacy documents (old wizard shape) still read', () => {
-  it('level, skills, notes and needed-by are read from the old fields', () => {
+  it('a document with no grade, notes or neededBy reads empty (nothing is taken from physical, description or closeDate)', () => {
     const o = legacy()
     expect(R.gradeOf(o)).toBe('')
     expect(R.skillsOf(o)).toEqual(['Overlock', 'Flatlock'])
-    expect(R.notesOf(o)).toBe('We are growing the stitching floor.')
-    expect(R.neededOf(o)).toBe('2026-12-30')
+    expect(R.notesOf(o)).toBe('')
+    expect(R.neededOf(o)).toBe('')
     expect(R.channelsOf(o)).toEqual([])
     expect(R.postedChips(o)).toEqual([])
     expect(R.totalResponses(o)).toBe(0)
@@ -136,11 +153,17 @@ describe('legacy documents (old wizard shape) still read', () => {
   })
   it('an old draft loads into the new form', () => {
     const f = R.formFromOpening(legacy({ status: 'Draft' }))
-    expect(f).toMatchObject({ title: 'Packer', dept: 'Fulfilment', grade: 'Grade 3', skills: ['Overlock', 'Flatlock'], needed: '2026-12-30', notes: 'We are growing the stitching floor.' })
+    expect(f).toMatchObject({ title: 'Packer', dept: 'Fulfilment', grade: 'Grade 3', skills: ['Overlock', 'Flatlock'], needed: '', notes: '' })
   })
-  it('an old document with a grade-looking physical text is read as that grade', () => {
-    expect(R.gradeOf(legacy({ physical: 'Grade 5' }))).toBe('Grade 5')
-    expect(R.gradeOf(legacy({ physical: 'Grade 9' }))).toBe('')
+  it('a grade-looking physical text is NOT read as a grade; only the integer 1..5 in `grade` counts', () => {
+    expect(R.gradeOf(legacy({ physical: 'Grade 5' }))).toBe('')
+    expect(R.gradeOf(legacy({ grade: 5 }))).toBe('Grade 5')
+    for (const g of [0, 6, 2.5, '3' as unknown as number, null as unknown as number]) expect(R.gradeOf(legacy({ grade: g })), String(g)).toBe('')
+  })
+  it('saving an old draft again keeps its description, physical and closeDate text and adds the new fields', () => {
+    const o = legacy({ status: 'Draft', posted: '' })
+    const n = R.buildOpening({ ...R.formFromOpening(o), grade: 'Grade 2', notes: 'N', needed: '2027-02-01' }, 'Draft', ctx, 'OP-009', o)
+    expect(n).toMatchObject({ description: 'We are growing the stitching floor.', physical: 'Can sit for a full shift.', closeDate: '2026-12-30', grade: 2, notes: 'N', neededBy: '2027-02-01' })
   })
 })
 
@@ -236,7 +259,7 @@ describe('ad text', () => {
     const t = R.adText(legacy(), false)
     expect(t).not.toContain('Level:')
     expect(t).toContain('Skills: Overlock, Flatlock')
-    expect(t).toContain('Needed by: 30 Dec 2026')
+    expect(t).not.toContain('Needed by')
     expect(t).not.toContain('growing the stitching floor')
     expect(R.adText(R.buildOpening(good({ skills: [], needed: '' }), 'Open', ctx, 'OP-001'), false)).not.toMatch(/Skills|Needed by/)
   })

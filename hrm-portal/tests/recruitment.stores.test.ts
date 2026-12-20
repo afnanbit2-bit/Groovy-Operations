@@ -138,7 +138,7 @@ describe('flag ON: the writes', () => {
     const w = W(f)
     expect(w).toHaveLength(1)
     expect(w[0].collection).toBe('job_openings')
-    expect(w[0].data).toMatchObject({ ref: 'OP-008', title: 'Store Keeper', dept: 'Store Room', status: 'Open', salaryMin: 35000, salaryMax: 42000, vacancies: 1, rev: 1, createdBy: 'afnan', physical: 'Grade 2', description: 'Replacing Ali.', closeDate: '2027-01-05', mustSkills: ['Stock counts'] })
+    expect(w[0].data).toMatchObject({ ref: 'OP-008', title: 'Store Keeper', dept: 'Store Room', status: 'Open', salaryMin: 35000, salaryMax: 42000, vacancies: 1, rev: 1, createdBy: 'afnan', physical: '', description: '', closeDate: '', grade: 2, notes: 'Replacing Ali.', neededBy: '2027-01-05', mustSkills: ['Stock counts'] })
     for (const k of ['_id', 'channels', 'sources', 'rounds', 'questions', 'autoReject', 'reviewer']) expect(Object.keys(w[0].data!), k).not.toContain(k)
     expect(st.openings[0]._id).toBe(r.id)
     expect(st.openings[0].status).toBe('Open')

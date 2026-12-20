@@ -31,9 +31,11 @@ export const DEPT_SHIFT: Record<string, string> = {
   'Customer Support': 'Evening, 12:00 pm to 9:00 pm',
   'E-Commerce': 'General, 10:00 am to 7:00 pm',
 }
-/** Hiring request levels. Stored as the string 'Grade N' (see GRADE_CARRIER below). */
+/** Hiring request levels. The form and the screens say 'Grade N'; the document stores the integer N (1..5) in `grade`. */
 export const GRADES = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5'] as const
 export const DEFAULT_GRADE = 'Grade 3'
+/** 'Grade 4' -> 4 (the stored integer); anything else falls back to the default level. */
+export const gradeNum = (g: string): number => { const n = GRADES.indexOf(g as (typeof GRADES)[number]) + 1; return n || 3 }
 /** Where a request is posted (the rules accept exactly these five). */
 export const CHANNEL_KINDS = ['LinkedIn', 'Rozee', 'Facebook group', 'HR group', 'Other'] as const
 export const CHANNEL_STATUSES = ['Live', 'Not posted yet', 'Closed'] as const
@@ -65,10 +67,11 @@ export const num = (v: unknown): number => {
 // ---------------------------------------------------------------------------------------------------------------------------
 // Hiring request: the form (strings, as typed) and the stored document (collection job_openings, LIVE rules 20 Dec 2026)
 // ---------------------------------------------------------------------------------------------------------------------------
-// The rules accept only the keys they list, so three fields of the approved form ride in keys that already exist (the document keeps one shape, old and new):
-//   Grade / level  -> `physical` as 'Grade 3' (the old "physical requirements" box is gone from the form; GRADE_CARRIER below is the one place to change)
-//   Notes          -> `description` (internal, never put in the ad text)
-//   Needed by      -> `closeDate`
+// Three fields of the approved form have their own keys on the document (rules: optional, so old documents without them still pass):
+//   Grade / level  -> `grade`, integer 1..5 (the form shows 'Grade 1' to 'Grade 5')
+//   Notes          -> `notes`, internal, max 1000 chars, never put in the ad text
+//   Needed by      -> `neededBy`, 'YYYY-MM-DD' or ''
+//   `physical`, `description` and `closeDate` keep their normal meaning; a new request writes them empty.
 //   Skills wanted  -> `mustSkills` (`niceSkills` is written empty; an old document's nice skills are listed after the must-have ones)
 export interface Channel {
   channel: string
@@ -124,6 +127,10 @@ export interface OpeningDoc {
   languages: string[]
   machines: string[]
   physical: string
+  /** Optional: an old document has none of the next three. */
+  grade?: number
+  notes?: string
+  neededBy?: string
   docsNeeded: string[]
   salaryMin: number
   salaryMax: number
@@ -214,15 +221,14 @@ export function nextRef(prefix: string, existing: string[]): string {
 }
 
 const list = (a: string[], max = 50, len = 200) => a.map(trim).filter(Boolean).map((x) => x.slice(0, len)).slice(0, max)
-export const GRADE_CARRIER = 'physical' as const
-/** The level of a request: 'Grade 3', or '' for an old document (whose `physical` holds free text) or one with none. */
-export const gradeOf = (o: Pick<OpeningDoc, 'physical'>): string => ((GRADES as readonly string[]).includes(o.physical) ? o.physical : '')
+/** The level of a request: 'Grade 3', or '' for an old document or one with none. */
+export const gradeOf = (o: Pick<OpeningDoc, 'grade'>): string => (Number.isInteger(o.grade) && o.grade! >= 1 && o.grade! <= 5 ? `Grade ${o.grade}` : '')
 /** Skills wanted, one list: must-have first, then an old document's nice-to-have. */
 export const skillsOf = (o: Pick<OpeningDoc, 'mustSkills' | 'niceSkills'>): string[] => [...new Set([...(o.mustSkills || []), ...(o.niceSkills || [])])]
-/** Notes (internal). An old document's description lands here too. */
-export const notesOf = (o: Pick<OpeningDoc, 'description'>): string => o.description || ''
-/** 'Needed by' date; an old document's closing date. */
-export const neededOf = (o: Pick<OpeningDoc, 'closeDate'>): string => o.closeDate || ''
+/** Notes (internal); '' for an old document. */
+export const notesOf = (o: Pick<OpeningDoc, 'notes'>): string => (typeof o.notes === 'string' ? o.notes : '')
+/** 'Needed by' date; '' for an old document. */
+export const neededOf = (o: Pick<OpeningDoc, 'neededBy'>): string => (typeof o.neededBy === 'string' ? o.neededBy : '')
 
 export interface Ctx {
   now: number
@@ -231,7 +237,7 @@ export interface Ctx {
   byName: string
 }
 
-/** The stored document for a request. `prev` is set when an existing draft is saved again (its old-wizard keys are not carried: they are optional). */
+/** The stored document for a request. `prev` is set when an existing draft is saved again (its old-wizard keys are not carried: they are optional; its description, physical and closeDate text is kept as it was). */
 export function buildOpening(d: JobForm, status: OpeningStatus, ctx: Ctx, ref: string, prev?: OpeningDoc | null): OpeningDoc {
   const title = trim(d.title)
   const posted = status === 'Draft' ? prev?.posted || '' : prev?.posted || ctx.today
@@ -247,9 +253,9 @@ export function buildOpening(d: JobForm, status: OpeningStatus, ctx: Ctx, ref: s
     vacancies: Math.min(999, Math.max(1, parseInt(d.vac, 10) || 1)),
     shift: '',
     issueDate: '',
-    closeDate: d.needed || '',
+    closeDate: prev?.closeDate || '',
     urgent: false,
-    description: d.notes.trim(),
+    description: prev?.description || '',
     responsibilities: [],
     education: 'Matric',
     expMin: Math.max(0, Math.round(num(d.expMin))),
@@ -258,7 +264,10 @@ export function buildOpening(d: JobForm, status: OpeningStatus, ctx: Ctx, ref: s
     niceSkills: [],
     languages: [],
     machines: [],
-    physical: (GRADES as readonly string[]).includes(d.grade) ? d.grade : '',
+    physical: prev?.physical || '',
+    grade: gradeNum(d.grade),
+    notes: d.notes.trim(),
+    neededBy: d.needed || '',
     docsNeeded: [],
     salaryMin: Math.max(0, Math.round(num(d.salMin))),
     salaryMax: Math.max(0, Math.round(num(d.salMax))),

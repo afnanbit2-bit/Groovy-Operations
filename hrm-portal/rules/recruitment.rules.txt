@@ -28,7 +28,7 @@
     function joKeys() {
       return ['ref','title','dept','desig','reportsTo','location','employmentType','workplaceType','vacancies','shift','issueDate','closeDate','urgent','description',
         'responsibilities','education','expMin','expMax','mustSkills','niceSkills','languages','machines','physical','docsNeeded','questions','salaryMin','salaryMax',
-        'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev','channels'];
+        'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev','channels','grade','notes','neededBy'];
     }
     function joChOk(c) {
       return c.keys().hasOnly(['channel','name','postedOn','link','responses','postedBy','status','note'])
@@ -39,6 +39,7 @@
       return l is list && l.size() <= 10 && (l.size() < 1 || joChOk(l[0]) && (l.size() < 2 || joChOk(l[1]) && (l.size() < 3 || joChOk(l[2]) && (l.size() < 4 || joChOk(l[3]) && (l.size() < 5 || joChOk(l[4])
         && (l.size() < 6 || joChOk(l[5]) && (l.size() < 7 || joChOk(l[6]) && (l.size() < 8 || joChOk(l[7]) && (l.size() < 9 || joChOk(l[8]) && (l.size() < 10 || joChOk(l[9])))))))))));
     }
+    function joSal(a, b) { return (a == null || (a is int && a >= 0 && a <= 10000000)) && (b == null || (b is int && b >= 0 && b <= 10000000 && (a == null || b == 0 || b >= a))); }
     function joShapeOk(d) {
       return d.keys().hasOnly(joKeys()) && d.get('channels',[]) == []
         && d.ref is string && d.ref.size() >= 4 && d.ref.size() <= 12
@@ -53,6 +54,10 @@
         && d.shift is string && d.shift.size() <= 60
         && rcDate(d.issueDate) && rcDate(d.closeDate)
         && (d.issueDate.size() == 0 || d.closeDate.size() == 0 || d.closeDate >= d.issueDate)
+        // grade (1..5), notes (internal, up to 1000 chars) and neededBy are optional: an old document has none of them
+        && d.get('grade',1) is int && d.get('grade',1) >= 1 && d.get('grade',1) <= 5
+        && d.get('notes','') is string && d.get('notes','').size() <= 1000
+        && rcDate(d.get('neededBy','')) && (d.get('neededBy','').size() == 0 || d.issueDate.size() == 0 || d.get('neededBy','') >= d.issueDate)
         && d.urgent is bool
         && d.description is string && d.description.size() <= 4000
         && rcStrs(d.responsibilities, 8) && rcStrs(d.mustSkills, 20) && rcStrs(d.niceSkills, 20) && rcStrs(d.languages, 8) && rcStrs(d.machines, 8)
@@ -61,7 +66,7 @@
         && d.education in ['No formal education','Primary','Matric','Intermediate','Bachelor','Master']
         && d.expMin is int && d.expMin >= 0 && d.expMax is int && d.expMax >= d.expMin
         && d.physical is string && d.physical.size() <= 200
-        && d.salaryMin is int && d.salaryMin >= 0 && d.salaryMax is int && d.salaryMax >= d.salaryMin && d.salaryMax <= 10000000
+        && joSal(d.get('salaryMin',0), d.get('salaryMax',0))
         && d.payType in ['Fixed salary','Piece rate']
         && d.overtime is bool
         && d.probationMonths in [0,1,2,3,6]
@@ -71,7 +76,7 @@
         && rcDate(d.posted)
         && d.createdBy is string && d.createdBy.size() <= 64 && d.createdByName is string && d.createdByName.size() <= 80
         && d.createdAt is int && d.updatedAt is int && d.rev is int
-        // a request that is not a draft is complete: a department and a posted date (the salary is optional: blank saves as 0 to 0)
+        // a request that is not a draft is complete: a department and a posted date (the salary is optional: absent, null or 0 saves)
         && (d.status == 'Draft' || (d.dept.size() >= 1 && d.posted != ''));
     }
     function joCreateOk(d) {

@@ -57,3 +57,41 @@ describe('proposed recruitment rules match the code', () => {
     }
   })
 })
+
+describe('openingRuleCheck: grade, notes, neededBy (mirrors the repo rules)', () => {
+  const base = (o: Record<string, unknown> = {}): Record<string, unknown> => ({ ...R.buildOpening(R.newForm(), 'Draft', { now: 1, today: '2026-12-20', by: 'afnan', byName: 'Afnan' }, 'OP-001'), title: 'T', ...o })
+  const ok = (o: Record<string, unknown>) => openingRuleCheck(null, base(o))
+  it('absent is fine (old documents); the rules text names the three keys and bounds', () => {
+    const d = base()
+    for (const k of ['grade', 'notes', 'neededBy']) delete d[k]
+    expect(openingRuleCheck(null, d)).toBe('')
+    for (const t of ["'grade','notes','neededBy'", "d.get('grade',1) <= 5", "d.get('notes','').size() <= 1000", "rcDate(d.get('neededBy',''))"]) expect(rules, t).toContain(t)
+  })
+  it('grade: integers 1..5 only', () => {
+    for (const g of [1, 2, 3, 4, 5]) expect(ok({ grade: g }), String(g)).toBe('')
+    for (const g of [0, 6, -1, 3.5, '3', null, true, [3]]) expect(ok({ grade: g }), String(g)).toBe('grade')
+  })
+  it('notes: up to 1000 characters, a string', () => {
+    expect(ok({ notes: '' })).toBe('')
+    expect(ok({ notes: 'x'.repeat(1000) })).toBe('')
+    expect(ok({ notes: 'x'.repeat(1001) })).toBe('notes')
+    expect(ok({ notes: 5 })).toBe('notes')
+  })
+  it('neededBy: empty or a real YYYY-MM-DD, not before issueDate', () => {
+    for (const v of ['', '2027-01-05']) expect(ok({ neededBy: v }), v).toBe('')
+    for (const v of ['5-1-2027', '2027/01/05', 'soon', 20270105, null]) expect(ok({ neededBy: v }), String(v)).toBe('neededBy')
+    expect(ok({ issueDate: '2026-12-20', neededBy: '2026-12-19' })).toBe('neededBy')
+    expect(ok({ issueDate: '2026-12-20', neededBy: '2026-12-20' })).toBe('')
+  })
+  it('an unknown key is still refused; a published request cannot change the three fields', () => {
+    expect(ok({ gradeLevel: 3 })).toMatch(/unknown key/)
+    const pub = base({ status: 'Open', dept: 'Packing', posted: '2026-12-20', grade: 3, notes: 'a', neededBy: '2027-01-01' })
+    const next = (o: Record<string, unknown>) => ({ ...pub, rev: 2, updatedAt: 5, ...o })
+    expect(openingRuleCheck(pub, next({ status: 'On hold' }))).toBe('')
+    for (const o of [{ grade: 4 }, { notes: 'b' }, { neededBy: '2027-02-02' }]) expect(openingRuleCheck(pub, next(o)), JSON.stringify(o)).not.toBe('')
+  })
+  it('a draft can change them', () => {
+    const d = base({ grade: 2 })
+    expect(openingRuleCheck(d, { ...d, rev: 2, grade: 4, notes: 'x', neededBy: '2027-03-01' })).toBe('')
+  })
+})

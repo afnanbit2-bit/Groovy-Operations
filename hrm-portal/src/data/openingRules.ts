@@ -2,7 +2,7 @@
 // ?devrole and the tests) runs every opening write through it, so a screen cannot pass here and then be refused by the real rules. Returns '' when the write is allowed, otherwise why not.
 type Doc = Record<string, unknown>
 
-const KEYS = ['ref', 'title', 'dept', 'desig', 'reportsTo', 'location', 'employmentType', 'workplaceType', 'vacancies', 'shift', 'issueDate', 'closeDate', 'urgent', 'description', 'responsibilities', 'education', 'expMin', 'expMax', 'mustSkills', 'niceSkills', 'languages', 'machines', 'physical', 'docsNeeded', 'questions', 'salaryMin', 'salaryMax', 'payType', 'overtime', 'benefits', 'probationMonths', 'sources', 'reviewer', 'rounds', 'autoReject', 'status', 'posted', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'rev', 'channels']
+const KEYS = ['ref', 'title', 'dept', 'desig', 'reportsTo', 'location', 'employmentType', 'workplaceType', 'vacancies', 'shift', 'issueDate', 'closeDate', 'urgent', 'description', 'responsibilities', 'education', 'expMin', 'expMax', 'mustSkills', 'niceSkills', 'languages', 'machines', 'physical', 'docsNeeded', 'questions', 'salaryMin', 'salaryMax', 'payType', 'overtime', 'benefits', 'probationMonths', 'sources', 'reviewer', 'rounds', 'autoReject', 'status', 'posted', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'rev', 'channels', 'grade', 'notes', 'neededBy']
 const CH_KEYS = ['channel', 'name', 'postedOn', 'link', 'responses', 'postedBy', 'status', 'note']
 const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/
 const str = (v: unknown, lo: number, hi: number) => typeof v === 'string' && v.length >= lo && v.length <= hi
@@ -37,7 +37,12 @@ function shapeOk(d: Doc): string {
   if (!Array.isArray(d.questions ?? []) || (d.questions as unknown[] | undefined ?? []).length > 5) return 'questions'
   if (!['No formal education', 'Primary', 'Matric', 'Intermediate', 'Bachelor', 'Master'].includes(String(d.education))) return 'education'
   if (!int(d.expMin, 0) || !int(d.expMax, 0) || (d.expMax as number) < (d.expMin as number) || !str(d.physical, 0, 200)) return 'experience or physical'
-  if (!int(d.salaryMin, 0) || !int(d.salaryMax, 0) || (d.salaryMax as number) < (d.salaryMin as number) || (d.salaryMax as number) > 10000000) return 'salary'
+  const sMin = d.salaryMin ?? null, sMax = d.salaryMax ?? null
+  if ((sMin !== null && !int(sMin, 0, 10000000)) || (sMax !== null && (!int(sMax, 0, 10000000) || (sMin !== null && sMax !== 0 && (sMax as number) < (sMin as number))))) return 'salary'
+  if (d.grade !== undefined && !int(d.grade, 1, 5)) return 'grade'
+  if (d.notes !== undefined && !str(d.notes, 0, 1000)) return 'notes'
+  const nb = d.neededBy === undefined ? '' : d.neededBy
+  if (!day(nb) || (nb !== '' && d.issueDate && String(nb) < String(d.issueDate))) return 'neededBy'
   if (!['Fixed salary', 'Piece rate'].includes(String(d.payType)) || typeof d.overtime !== 'boolean' || ![0, 1, 2, 3, 6].includes(d.probationMonths as number)) return 'pay type, overtime or probation'
   if (!str(d.reviewer ?? '', 0, 80) || typeof (d.autoReject ?? false) !== 'boolean') return 'reviewer or autoReject'
   if (!['Draft', 'Open', 'On hold', 'Closed', 'Filled'].includes(String(d.status))) return 'status'
