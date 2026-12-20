@@ -166,14 +166,35 @@ describe('department requests', () => {
   })
 })
 
-describe('overlap: the one decided last wins, person or department', () => {
-  it('a later person request beats an earlier department request, and the other way round', () => {
-    const d = deptReq('d', 'Stitching', '2026-12-22', '2026-12-24', { decidedAt: 100 })
-    const p = person('p', 'e1', '2026-12-23', '2026-12-23', { decidedAt: 200, customStart: '10:00', customEnd: '18:00' })
-    expect(S.resolveShift(E('e1'), '2026-12-23', POL, [d, p] as S.ShiftRequest[])).toMatchObject({ start: '10:00', requestId: 'p' })
-    expect(S.resolveShift(E('e2'), '2026-12-23', POL, [d, p] as S.ShiftRequest[])).toMatchObject({ start: '08:00', requestId: 'd' }) // the person request is for e1 only
-    const p2 = { ...p, decidedAt: 50 }
-    expect(S.resolveShift(E('e1'), '2026-12-23', POL, [d, p2] as S.ShiftRequest[])).toMatchObject({ start: '08:00', requestId: 'd' })
+describe('overlap: the person\'s own request beats the department\'s; within one scope the one decided last wins', () => {
+  // OWNER RULE 20 Dec 2026. CHANGED from "the one decided last wins, person or department": scope now decides first, decision order only inside a scope.
+  const d = (id: string, at: number, extra: Record<string, unknown> = {}) => deptReq(id, 'Stitching', '2026-12-22', '2026-12-24', { decidedAt: at, customStart: '07:00', customEnd: '15:00', ...extra })
+  const p = (id: string, emp: string, at: number, start = '10:00') => person(id, emp, '2026-12-23', '2026-12-23', { decidedAt: at, customStart: start, customEnd: '18:00' })
+  const at = (l: unknown[], emp = 'e1') => S.resolveShift(E(emp), '2026-12-23', POL, l as S.ShiftRequest[])
+  it('person decided AFTER the department: the person wins (unchanged)', () => {
+    const l = [d('d', 100), p('p', 'e1', 200)]
+    expect(at(l)).toMatchObject({ start: '10:00', requestId: 'p' })
+    expect(at(l, 'e2')).toMatchObject({ start: '07:00', requestId: 'd' }) // the person request is for e1 only
+  })
+  it('person decided BEFORE the department: the person STILL wins (this assertion changed: the department used to win here)', () => {
+    const l = [d('d', 100), p('p', 'e1', 50)]
+    expect(at(l)).toMatchObject({ start: '10:00', requestId: 'p' })
+    expect(at(l.slice().reverse())).toMatchObject({ start: '10:00', requestId: 'p' }) // list order does not matter
+    expect(at(l, 'e2')).toMatchObject({ requestId: 'd' })
+  })
+  it('two person requests for one person: the later decision wins', () => {
+    const l = [p('a', 'e1', 10, '09:00'), p('b', 'e1', 20, '11:00')]
+    expect(at(l)).toMatchObject({ start: '11:00', requestId: 'b' })
+    expect(at(l.slice().reverse())).toMatchObject({ start: '11:00', requestId: 'b' })
+  })
+  it('two department requests for one department: the later decision wins', () => {
+    const l = [d('a', 10, { customStart: '06:00' }), d('b', 20, { customStart: '08:30' })]
+    expect(at(l)).toMatchObject({ start: '08:30', requestId: 'b' })
+    expect(at(l.slice().reverse())).toMatchObject({ start: '08:30', requestId: 'b' })
+  })
+  it('a person request that does not cover the day does not hide the department one', () => {
+    const l = [d('d', 100), person('p', 'e1', '2026-12-30', '2026-12-30', { decidedAt: 500 })]
+    expect(at(l)).toMatchObject({ requestId: 'd' })
   })
   it('two department requests for one department overlap (reported); different departments do not', () => {
     const a = deptReq('a', 'Stitching', '2026-12-22', '2026-12-24', { decidedAt: 1 })

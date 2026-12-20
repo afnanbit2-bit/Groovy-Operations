@@ -97,6 +97,21 @@ module.exports=async function(){
   s.eq('the loser is reported',J(SH.hshiftRequestIssues(two)),J([{id:'a',employeeId:'e1',kind:'overlap',other:'b'}]));
   s.eq('a tie on decidedAt goes to createdAt',SH.hshiftResolve(st,MON,pol,[rq('a','e1','office',MON,MON,{createdAt:5}),rq('b','e1','cutting',MON,MON,{createdAt:6})]).template,'cutting');
 
+  s.section('person beats department (owner rule 20 Dec); inside one scope the later decision wins');
+  {
+    const dq=(id,dept,shift,extra)=>Object.assign({_id:id,scope:'department',employeeId:'dept:'+dept,department:dept,shift,fromDate:MON,toDate:MON,status:'approved',createdAt:100,decidedAt:200},extra||{});
+    const who=(l,emp)=>{const r=SH.hshiftRequestFor(l,emp||'e1',MON,'Stitching');return r?r._id:null;};
+    const pOld=rq('p','e1','cutting',MON,MON,{decidedAt:10}), pNew=rq('p','e1','cutting',MON,MON,{decidedAt:90}), dOld=dq('d','Stitching','office',{decidedAt:10}), dNew=dq('d','Stitching','office',{decidedAt:90});
+    s.eq('person OLDER than the department: the person still wins',who([pOld,dNew]),'p');
+    s.eq('person NEWER than the department: the person wins',who([pNew,dOld]),'p');
+    s.eq('list order does not matter',who([dNew,pOld]),'p');
+    s.eq('a colleague without a request gets the department one',who([pOld,dNew],'e2'),'d');
+    s.eq('resolve uses the person request even when the department one was decided later',SH.hshiftResolve(Object.assign({},st,{department:'Stitching'}),MON,pol,[pOld,dNew]).template,'cutting');
+    s.eq('two requests of one person: the later decision',who([rq('a','e1','office',MON,MON,{decidedAt:10}),rq('b','e1','cutting',MON,MON,{decidedAt:30})]),'b');
+    s.eq('two requests of one department: the later decision',who([dq('a','Stitching','office',{decidedAt:10}),dq('b','Stitching','cutting',{decidedAt:30})],'e2'),'b');
+    s.eq('a person request that does not cover the day does not hide the department one',who([rq('q','e1','cutting','2026-12-30','2026-12-30',{decidedAt:999}),dNew]),'d');
+  }
+
   s.section('templates must be in force that day');
   s.eq('switch off: the shift is what it always was',SH.hshiftResolve(st,MON,SH.hshiftPolicy(POLICY),list).source,'default');
   s.eq('before shiftTemplatesFrom: not applied (the old rule: employee, else the company default)',SH.hshiftResolve(st,MON,SH.hshiftPolicy(Object.assign({},ON,{shiftTemplatesFrom:'2026-12-15'})),list).source,'default');
