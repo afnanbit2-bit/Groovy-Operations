@@ -7,6 +7,8 @@
 // TARGET's uid carrying the developer claims `actAs` (the owner's uid),
 // `actAsExp` (epoch ms, 30 minutes after start) and `actId` (the log document).
 // Nothing that could lock the real person out may run on such a token.
+// Portal exception (20 Dec 2026, DECISIONS D6b): hrm-session may issue the hrm_gate cookie for an acting token, but
+// only with a valid numeric actAsExp in the future and a cookie whose exp is capped at actAsExp.
 'use strict';
 const OWNER_EMAILS = require('./signup-core.js').OWNER_EMAILS;   // afnan@ and ammar@groovy.op, one list for the repo's functions
 
