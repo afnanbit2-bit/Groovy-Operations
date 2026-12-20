@@ -102,7 +102,7 @@ async function gotIt(id: string | undefined) {
         <div class="ag-col">
           <div class="kcard"><div class="kch"><b>Birthdays</b><span class="pill gray">Auto</span></div><div class="kcb">
             <div v-for="b in a.birthdays" :key="b.name" class="ag-rec"><PAvatar :name="b.name" :size="32" /><div class="w"><b>{{ b.name }}</b><small>{{ b.department }}</small></div><span class="pill" :class="occ(b.iso, a.today) === 'Today' ? 'green' : 'gray'">{{ occ(b.iso, a.today) }}</span></div>
-            <div v-if="!a.birthdays.length" class="ag-hint" data-testid="no-birthdays">No birth dates are stored yet, so there are no birthdays to show.</div>
+            <div v-if="!a.birthdays.length" class="ag-hint" data-testid="no-birthdays">No birthdays to show yet. Add a date of birth on the Employees screen.</div>
           </div></div>
           <div class="kcard"><div class="kch"><b>Work anniversaries</b><span class="pill gray">Auto</span></div><div class="kcb">
             <div v-for="b in a.anniversaries" :key="b.name" class="ag-rec"><PAvatar :name="b.name" :size="32" /><div class="w"><b>{{ b.name }}</b><small>{{ b.department }}, {{ b.years }} {{ b.years === 1 ? 'year' : 'years' }} with us</small></div><span class="pill" :class="occ(b.iso, a.today) === 'Today' ? 'green' : 'gray'">{{ occ(b.iso, a.today) }}</span></div>

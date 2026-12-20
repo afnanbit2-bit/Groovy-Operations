@@ -113,7 +113,35 @@ export function rememberDevP6() {
   }
 }
 
-export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; holidays?: boolean; p6?: boolean } = {}): FakeAdapter {
+/** `?devcards=1` (localhost simulation only) gives the dev worker a loan, an approved advance, an approved leave and a birthdays copy, so the Home cards show their "with data" state. */
+export function devCards(): boolean {
+  try {
+    return new URLSearchParams(location.search).get('devcards') === '1' || sessionStorage.getItem('hrm-portal-devcards') === '1'
+  } catch {
+    return false
+  }
+}
+export function rememberDevCards() {
+  try {
+    if (new URLSearchParams(location.search).get('devcards') === '1') sessionStorage.setItem('hrm-portal-devcards', '1')
+  } catch {
+    /* ignore */
+  }
+}
+function cardsFixtures() {
+  const now = Date.now()
+  const iso = (n: number) => new Date(now + 5 * 3600000 + n * 86400000).toISOString().slice(0, 10)
+  const md = (n: number) => ({ day: +iso(n).slice(8, 10), month: +iso(n).slice(5, 7) })
+  const a = iso(9), b = iso(10)
+  return {
+    loans: { cardsLoan: { employeeId: 'EMP-0042', employeeName: 'Sara Ahmed', status: 'active', totalAmount: 60000, remainingBalance: 42000, monthlyDeduction: 6000, totalMonths: 10, startMonth: iso(-60).slice(0, 7), endMonth: iso(210).slice(0, 7), paymentHistory: [{ month: iso(-60).slice(0, 7), amount: 6000, remaining: 54000 }, { month: iso(-30).slice(0, 7), amount: 6000, remaining: 48000 }, { month: iso(0).slice(0, 7), amount: 6000, remaining: 42000 }], approvedAt: now - 70 * 86400000 } },
+    advance_requests: { cardsAdv: { employeeId: 'EMP-0042', employeeName: 'Sara Ahmed', amount: 15000, reason: 'School fees.', requestedBy: 'dev-worker', requestedAt: now - 25 * 86400000, status: 'approved', approvedBy: 'afnan', approvedAt: now - 24 * 86400000, rejectionReason: '', paidVia: '', paidOn: '', paidBy: '', notes: '', monthDeductionPlan: 1, remainingBalance: 15000 } },
+    leave_requests: { cardsLeave: { employeeId: 'EMP-0042', employeeName: 'Sara Ahmed', employeeUsername: 'dev-worker', type: 'casual', from: a, to: b, halfDay: false, days: 2, dates: [a, b], reason: 'Family visit.', status: 'approved', requestedBy: 'dev-worker', requestedByName: 'Sara Ahmed', onBehalf: false, createdAt: now - 3 * 86400000, decidedBy: 'mustafa', decidedByName: 'Bilal Khan', decidedAt: now - 2 * 86400000, note: '', rev: 1, edits: [] } },
+    birthdays: { items: [{ name: 'Sana Malik', ...md(0), department: 'Stitching' }, { name: 'Bilal Ahmed', ...md(3), department: 'Packing' }, { name: 'Hira Noor', ...md(9), department: 'Merchandising' }, { name: 'Omar Farooq', ...md(15), department: 'Cutting' }, { name: 'Zainab Ali', ...md(23), department: 'Finishing' }], updatedAt: now, updatedBy: 'Afnan' },
+  }
+}
+
+export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; holidays?: boolean; p6?: boolean; cards?: boolean } = {}): FakeAdapter {
   const hier = opts.hierarchy !== false
   const employees: Record<string, Record<string, unknown>> = {}
   const profiles: Record<string, Record<string, unknown>> = {}
@@ -136,8 +164,9 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
   const pub: Record<string, Record<string, unknown>> = opts.holidays ? { holidays: { holidays: DEV_HOLIDAYS.map((h) => ({ ...h })), updatedAt: 1, updatedBy: 'Afnan' } } : {}
   const p2 = phase2Fixtures()
   const p6 = phase6Fixtures(employees, !!opts.p6)
+  const cd = opts.cards ? cardsFixtures() : null
   fx.hrm_policies.main = { ...(fx.hrm_policies.main as Record<string, unknown>), ...p6.policy }
-  return new FakeAdapter({ employees, user_profiles: profiles, hrm_public: pub, ...p2, ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests }, payslips: { ...p2.payslips, ...phase7Slips(employees), ...(opts.floor ? floorOtSlip() : {}) }, loans: p6.loans, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
+  return new FakeAdapter({ employees, user_profiles: profiles, hrm_public: { ...pub, ...(cd ? { birthdays: cd.birthdays } : {}) }, ...p2, ...(cd ? { leave_requests: { ...p2.leave_requests, ...cd.leave_requests } } : {}), ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests, ...(cd ? cd.advance_requests : {}) }, payslips: { ...p2.payslips, ...phase7Slips(employees), ...(opts.floor ? floorOtSlip() : {}) }, loans: { ...p6.loans, ...(cd ? cd.loans : {}) }, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
 }
 
 /**

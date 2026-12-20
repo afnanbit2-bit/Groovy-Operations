@@ -23,7 +23,7 @@ export const GATED: Record<string, Gate> = {
   leave_requests: { feature: 'selfService', scope: 'worker-write' },
   advance_requests: { feature: 'selfService', scope: 'worker', staffWrite: 'advancesWrite', staffWriteAlso: ['payrollWrite'] },
   // Phase 3: reads allowed, writes only with the flag on
-  hrm_public: { feature: 'holidaysWrite', scope: 'write' },
+  hrm_public: { feature: 'holidaysWrite', also: ['employeesWrite'], scope: 'write' },
   hrm_policies: { feature: 'shiftSettingsWrite', also: ['holidaysWrite', 'policyWrite'], scope: 'write' },
   policy_change_log: { feature: 'shiftSettingsWrite', also: ['holidaysWrite', 'policyWrite'], scope: 'write' },
   hrm_discounts: { feature: 'policyWrite', scope: 'write' },

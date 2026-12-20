@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { buildAttRequest, decideAttRequest, buildAdvanceRequest, attFixText, type AttRequest } from '@/logic/requests'
 import { buildKioskRequest, moveKiosk, kioskAllowed, findByMachineId, stationDetails, KIOSK_NEXT, KIOSK_STATUSES, type KioskRequest } from '@/logic/kiosk'
 import * as N from '@/logic/announcements'
+import { upcoming as upcomingBirthdays } from '@/logic/birthdays'
 import * as NT from '@/logic/notifications'
 import { slipView, sortSlips } from '@/logic/payslip'
 
@@ -135,11 +136,11 @@ describe('announcements: audience, expiry, read tracking', () => {
       expect(N.validatePost({ title: 'Hi', body: 'There', audience: 'Everyone', expiresOn: '2026-12-20', ...bad }, '2026-12-17', []).ok).toBe(false)
     }
   })
-  it('anniversaries come from joining dates, soonest first; birthdays are empty without a birth date', () => {
+  it('anniversaries come from joining dates, soonest first; birthdays are empty without a stored date', () => {
     const out = N.anniversaries([{ name: 'A', department: 'X', joinDate: '2020-12-20' }, { name: 'B', department: 'X', joinDate: '2022-12-18' }, { name: 'C', department: 'X', joinDate: '2026-12-18' }, { name: 'D', department: 'X', joinDate: '2021-12-01', active: false }], '2026-12-17')
     expect(out.map((o) => o.name)).toEqual(['B', 'A'])
     expect(out[0].years).toBe(4)
-    expect(N.birthdays([], '2026-12-17')).toEqual([])
+    expect(upcomingBirthdays([], '2026-12-17')).toEqual([])
   })
 })
 
