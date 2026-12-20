@@ -139,7 +139,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
       absent_days: 'effectiveAbsentDays', daily_rate: 'dailyRate', absent_deduction: 'absentDeduction', gross_pay: 'grossSalary', advance_deduction: 'advanceDeduction',
       loan_deduction: 'loanDeduction', purchase_deduction: 'purchasingDeduction', other_deductions: 'otherDeductions', other_note: 'otherNote',
       total_deduction: 'totalDeductions', net_pay: 'netPayable', paid_on: 'paidOn', paid_via: 'paidVia', paid_by: 'paidBy', deduction_detail: 'deductionDetail',
-      manual_adjustments: 'manualAdjustments', piece_adjustment: 'pieceAdjustment', piece_pay: 'pieceGross', overtime_pay: 'overtimePay',
+      manual_adjustments: 'manualAdjustments', piece_adjustment: 'pieceAdjustment', piece_pay: 'pieceGross', overtime_pay: 'overtimePay', attendance: 'attendance',
     },
   },
   // leave_requests: js/hrm-leave.js header (document), firestore.rules:1519 (worker read = employeeUsername + '@groovy.op' == email, so the
@@ -243,6 +243,8 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: { type: 'type', title: 'title', message: 'message', for_user: 'forUser', for_role: 'forRole', related_to: 'relatedTo', created_at: 'createdAt', read_by: 'readBy', priority: 'priority', action_required: 'actionRequired', action_url: 'actionUrl' },
     selfUpdate: ['readBy'],
     staffAdd: true, // the shift-timings save tells everyone (the main app's _hrmNotify)
+    // a worker's own advance request tells the owners and Mustafa (the rules let any signed-in user create here); createDoc, never addStaff, so a worker can send it. The unread list starts empty.
+    create: { keys: ['type', 'title', 'message', 'forUser', 'forRole', 'relatedTo', 'createdAt', 'readBy', 'priority', 'actionRequired', 'actionUrl'], initial: { readBy: [] } },
   },
   // staff_directory: firestore.rules:961 (name, department, designation, grade, active; read today owners + Mustafa + fulfilment).
   'Staff Directory': {

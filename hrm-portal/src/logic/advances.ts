@@ -1,9 +1,9 @@
 // Advances (js/hrm.js 4431-4760): who may do what, and the exact documents and patches each action writes. Pure: the store runs them inside a transaction.
 // hrm.js has no module.exports, so these are written from the original's text (cited per function) and tests/advances.test.ts checks every field.
+import { ADVANCE_PLANS } from './requests' // ONE list of repayment plans for the worker's form and the staff form (js/hrm.js:4575-4578)
 export const ADV_APPROVERS = ['afnan', 'ammar', 'mustafa'] as const // _canApproveAdvances: approve, reject, mark paid
 export const ADV_OWNERS = ['afnan', 'ammar'] as const // _canApproveHRMOps: auto-approve own entries, clear active advances
 export const ADV_REASON_MAX = 300 // _HRM_REASON_MAX
-export const ADV_PLANS = [1, 2, 3, 6] as const // the "Split over N months" choices of the form
 export type AdvStatus = 'pending' | 'approved' | 'rejected' | 'paid'
 export interface AdvActor { u: string; name: string }
 export interface AdvEmp { _id: string; name?: string; username?: string; advanceBalance?: number; advanceClears?: unknown[]; status?: string }
@@ -20,8 +20,8 @@ export const advanceRows = (emps: AdvEmp[]) => emps.filter((e) => (Number(e.adva
 export const activeAdvancesTotal = (emps: AdvEmp[]) => advanceRows(emps).reduce((s, e) => s + (Number(e.advanceBalance) || 0), 0)
 
 export function advanceMonthBucket(ms: unknown): string {
-  // _advanceMonthBucket: 'YYYY-MM' of a timestamp (Karachi is not applied by the original either).
-  const d = new Date(Number(ms) || 0)
+  // _advanceMonthBucket: 'YYYY-MM' of a timestamp. The original slices UTC; the portal buckets by the Karachi calendar month (UTC+5), so an advance approved on the 1st before 05:00 PKT counts in the month the office lives in.
+  const d = new Date((Number(ms) || 0) + 5 * 3600000)
   return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 7)
 }
 
@@ -33,6 +33,7 @@ export function buildRequest(emp: AdvEmp | null | undefined, input: NewAdvanceIn
   const plan = Number(input.plan || 1)
   const notes = String(input.notes == null ? '' : input.notes).trim()
   if (!input.employeeId || !amount || !reason) return { ok: false, error: 'Employee, amount and reason are required.' }
+  if (!(ADVANCE_PLANS as readonly number[]).includes(plan)) return { ok: false, error: 'Pick a repayment plan.' }
   if (!emp) return { ok: false, error: 'That employee could not be found.' }
   if (!isFinite(amount) || amount <= 0) return { ok: false, error: 'The amount must be more than 0.' }
   const autoApprove = canAutoApprove(actor.u)
@@ -69,4 +70,4 @@ export function clearCheck(reasonRaw: unknown, word: unknown): { ok: true; reaso
   if (String(word == null ? '' : word).trim() !== 'CLEAR') return { ok: false, error: 'Type CLEAR in capital letters to confirm.' }
   return { ok: true, reason }
 }
-export const CLEAR_BATCH = 500 // Firestore batch limit; the portal clears in chunks of this size, one transaction-free batch each, as the original does
+export const CLEAR_BATCH = 500 // Firestore batch limit; the portal clears in chunks of this size, one transaction per chunk (each person re-read inside it)

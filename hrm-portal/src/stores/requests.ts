@@ -1,7 +1,7 @@
 // Attendance requests (worker asks, approver answers) and the worker's advance requests. All writes sit behind the `selfService`
 // flag: today's firestore.rules refuse a worker's create on advance_requests (isOM() only) and have no match block for
 // attendance_requests. See DECISIONS.md "Phase 2 write paths". Approving or paying an advance is Phase 6 (main app transaction): not here.
-import { usePending, optimistic } from './p6'
+import { usePending, optimistic, later, money } from './p6'
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'
@@ -137,6 +137,9 @@ export const useRequestsStore = defineStore('requests', () => {
     try {
       const id = await store.value.createDoc('Advance Request', b.data as unknown as Record<string, unknown>)
       adv.value = [{ ...b.data, _id: id }, ...adv.value]
+      // like stores/advances.ts create: the owners and Mustafa are told (best effort, after the write; createDoc so a worker can send it)
+      const msg = { type: 'advance_request', title: `Advance request: ${who.name}`, message: `${who.name} requested ${money(b.data.amount)} for ${b.data.reason}.`, relatedTo: id, createdAt: Date.now(), readBy: [] as string[], priority: 'high', actionRequired: true, actionUrl: 'hrm-advances' }
+      for (const to of [{ forRole: 'owner', forUser: '' }, { forRole: '', forUser: 'mustafa' }]) later(store.value.createDoc('Notification', { ...msg, ...to }))
       return { ok: true, message: 'Request sent to an owner.' }
     } catch (e) {
       return refused(e, 'it')
