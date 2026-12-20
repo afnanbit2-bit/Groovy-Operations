@@ -11,6 +11,7 @@ import { useSession } from '@/auth/session'
 import { featureOn } from '@/config/flags'
 import * as D from '@/logic/departments'
 import type { Done } from './leave'
+import { useAttendanceStore } from './attendance'
 
 const fail = (message: string): Done => ({ ok: false, message })
 const OFF = 'Saving here is switched off until the switch is turned on (VITE_RECRUITMENT_WRITE). Nothing was changed.'
@@ -31,6 +32,13 @@ export const useDepartmentsStore = defineStore('departments', () => {
     extras.value = c.names
     shifts.value = c.shifts
     custom.value = c.custom
+    syncShiftPolicy(c)
+  }
+  /** Keep the attendance store's copy of the stored shifts (rawPolicy.deptShifts) equal to this one, so Shift Timings, late and overtime see a change at once, with no reload. */
+  function syncShiftPolicy(c: D.DeptConfig) {
+    const att = useAttendanceStore()
+    if (att.baseStatus !== 'ready') return // loadBase reads the document itself
+    att.rawPolicy = { ...att.rawPolicy, deptShifts: { names: c.names, shifts: c.shifts, custom: c.custom } }
   }
   /** The stored document now (a read that fails is an error when `strict`, an empty document otherwise). */
   async function readLive(strict = false): Promise<D.DeptConfig> {
