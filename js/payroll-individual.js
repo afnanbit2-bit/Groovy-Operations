@@ -138,6 +138,15 @@ async function _pindFetchLoans(empId){
   return snap.docs.map(d=>({...d.data(),_id:d.id}));
 }
 
+/* Advance repayment plans: this employee's advance requests from the SERVER (pcoreComputeSlip's ctx.advances). Same 'unread' rule as the loans. */
+async function _pindFetchAdvances(empId){
+  let snap;
+  try{snap=await getDocs(query(collection(db,'advance_requests'),where('employeeId','==',empId)));}
+  catch(e){throw _pindErr('unread',"Could not read this person's advance requests ("+((e&&e.message)||'read failed')+') — nothing was changed.');}
+  if(snap&&snap.metadata&&snap.metadata.fromCache)throw _pindErr('unread',"Could not read this person's advance requests (offline?) — nothing was changed. Try again once you're connected.");
+  return snap.docs.map(d=>({...d.data(),_id:d.id}));
+}
+
 /* Phase D: this employee's purchases as the SERVER has them now (a single-field query, the same way payslips and loans are read). A payslip
    itemises these, so it must never be made from a list the page holds (a purchase voided or billed on another device). A failed read or an
    offline cached answer is 'unread'. Returns the records ({...data,_id}). */
@@ -330,6 +339,7 @@ async function _pindSave(empId,periodStart,input,opts){
   const ref=doc(db,'payslips',targetId),empRef=doc(db,'employees',empId);
   const loanRecs=await _pindFetchLoans(empId);                    // throws 'unread'; never the page's (possibly stale) allLoans
   const loanIds=loanRecs.map(l=>l._id);
+  const advRecs=await _pindFetchAdvances(empId);
   const user={u:session.u,name:session.name};
   const dedCtx=_pindDedCtx(slips,period,empId);                   // {} until js/payroll-policy.js is loaded
   // Phase D: the person's purchases from the SERVER (never the page's list); throws 'unread' / 'purchases-invalid' / 'too-many-purchases'
@@ -383,7 +393,7 @@ async function _pindSave(empId,periodStart,input,opts){
     const eLive=Object.assign({},emp0,eSnap.data(),{_id:empId});
     if(piece){const why=pindPieceTxCheck(piece,pieceCur,eLive);if(why)throw _pindErr('stale',why);}      // Phase E: anything that moved since the read
     const now=Date.now();
-    const r=pcoreComputeSlip(eLive,att,pol,period,input,Object.assign({today,loans,user,now,rev:liveRev+1,
+    const r=pcoreComputeSlip(eLive,att,pol,period,input,Object.assign({today,loans,advances:advRecs,user,now,rev:liveRev+1,
       existing:live?Object.assign({},live,{_id:targetId}):null,slipId:targetId,failedDays},dedCtx,purPlan?{purchases:purPlan.ctx}:{},
       piece?{piece:Object.assign({},piece.ctx,{adjustment:adjRes.adjustment})}:{},otSum?{overtime:otSum}:{}));
     if(r.problems&&r.problems.length)throw _pindErr(r.problems[0].code,r.problems[0].message);

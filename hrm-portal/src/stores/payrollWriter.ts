@@ -490,9 +490,10 @@ async function readDraftInputs(env: PayEnv, emp0: Row, period: Row, slips: Row[]
     for (let d = win.countedFrom, i = 0; d && d <= win.countedTo && i < 400; d = _payAddDays(d, 1), i++) failedDays.push(d)
   }
   const loanRecs = await fetchLoans(env.store, empId)
+  const advRecs = await fetchAdvances(env.store, empId) // the repayment plans (pcore _pcoreAdvanceDeferred)
   const dedCtx = _pindDedCtx(slips, period, empId)
   const purPlan = pindPurActive(dedCtx) ? pindPurPlan(await fetchPurchases(env.store, empId), empId, period.periodEnd) : null
-  return { pol, win, att, failedDays, loanRecs, dedCtx, purPlan }
+  return { pol, win, att, failedDays, loanRecs, advRecs, dedCtx, purPlan }
 }
 const inputsFor = (emp: Row, env: PayEnv, r: { win: Row; att: Row | null; failedDays: string[]; dedCtx: Row; purPlan: Row | null }, loans: Row[]): DraftInputs => ({
   emp, rawPolicies: env.lists().policies, win: r.win, att: r.att, failedDays: r.failedDays, loans: loans.map(noId), carryIn: r.dedCtx.carryIn, purchasesCtx: r.purPlan ? r.purPlan.ctx : null,
@@ -635,7 +636,7 @@ export async function saveDraft(env: PayEnv, empId: string, periodStart: string,
       if (!payNow.ok) throw _pindErr('not-payable', `${emp0.name || 'This person'} cannot be paid here: ${(PIND_NOT_PAYABLE as Record<string, string>)[payNow.reason] || payNow.reason}.`)
       const now = nowOf(env)
       const r = pc.pcoreComputeSlip(eLive, rd.att, pol, period, typed, {
-        today, loans, user, now, rev: liveRev + 1, existing: live ? { ...live, _id: targetId } : null, slipId: targetId, failedDays: rd.failedDays,
+        today, loans, advances: rd.advRecs, user, now, rev: liveRev + 1, existing: live ? { ...live, _id: targetId } : null, slipId: targetId, failedDays: rd.failedDays,
         ...rd.dedCtx, ...(rd.purPlan ? { purchases: rd.purPlan.ctx } : {}),
       })
       if (r.problems && r.problems.length) throw _pindErr(r.problems[0].code, r.problems[0].message)
