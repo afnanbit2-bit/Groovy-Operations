@@ -53,7 +53,14 @@ export function timeAgo(ts: number, now = Date.now()): string {
 }
 /** actionUrl in the main app is a page id of GRVY Ops (e.g. 'hrm-leave'); the portal maps the ones it has built, else it links nowhere. */
 const URL_MAP: Record<string, string> = { 'hrm-leave': '/leave', 'hrm-advances': '/advances', 'hrm-payslips': '/payslips' }
-export function portalRoute(actionUrl: string): string | null {
-  return URL_MAP[actionUrl] ?? null
+/** Pages a worker may open (nav `worker: true`); the worker's own leave screen replaces the managers' Leave. */
+const WORKER_PAGES = new Set(['/leave-self', '/advances', '/payslips'])
+/** Where a notice's link goes for this role: managers and owners open the page itself; a worker gets their own screen where there is one (hrm-leave -> /leave-self) and Home for a page they cannot open. Null = the portal has no such page. */
+export function portalRoute(actionUrl: string, role: string = 'owner'): string | null {
+  const to = URL_MAP[actionUrl]
+  if (!to) return null
+  if (role !== 'worker') return to
+  if (to === '/leave') return '/leave-self'
+  return WORKER_PAGES.has(to) ? to : '/home'
 }
 export const PRIORITY_THEME: Record<string, string> = { high: 'hi', normal: 'md', low: 'lo' }

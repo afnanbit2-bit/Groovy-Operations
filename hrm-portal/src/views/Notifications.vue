@@ -32,7 +32,7 @@ async function read(id: string | undefined) {
           <div class="hd"><b>{{ x.title }}</b><span v-if="x.actionRequired && !isRead(x.readBy)" class="pill amber">Action needed</span><span v-if="!isRead(x.readBy)" class="pill blue" data-testid="unread">New</span><span class="muted" style="font-size: 12px; margin-left: auto">{{ timeAgo(x.createdAt) }}</span></div>
           <p>{{ x.message }}</p>
           <div class="krow">
-            <button v-if="portalRoute(x.actionUrl)" class="btn out sm" type="button" @click="router.push(portalRoute(x.actionUrl)!)">Open</button>
+            <button v-if="portalRoute(x.actionUrl, session.role.value)" class="btn out sm" type="button" @click="router.push(portalRoute(x.actionUrl, session.role.value)!)">Open</button>
             <span v-else-if="x.actionUrl" class="muted" style="font-size: 12px">Opens in GRVY Ops.</span>
             <button v-if="!isRead(x.readBy) && !session.isQa.value" class="btn out sm" type="button" data-act="read" @click="read(x._id)">Mark read</button>
           </div>
