@@ -62,6 +62,13 @@ function step(t: 'annual' | 'casual' | 'sick', by: number) {
 function setMonth(m: number) {
   draft.value = { ...draft.value, month: m, day: Math.min(draft.value.day, daysInMonthMax(m)) }
 }
+const mirrorBusy = ref(false)
+async function syncMirror() {
+  mirrorBusy.value = true
+  const r = await ps.syncLeaveMirror()
+  mirrorBusy.value = false
+  toast(r.message)
+}
 async function save() {
   if (busy.value) return
   const changes: Array<[string, string]> = []
@@ -104,6 +111,12 @@ async function save() {
         <p class="la-sub">Yearly paid days for each type and how half-days are counted. Everyone who can open Policy sees this. Only owners change it.</p>
       </div>
       <button v-if="canEdit && !editing" class="btn pri" type="button" data-testid="leave-edit" :disabled="!ps.writeOn" :title="ps.writeOn ? '' : 'Saving from here is switched off'" @click="start"><Icon name="pencil" :size="14" />Edit leave rules</button>
+    </div>
+
+    <div v-if="ps.mirrorNotice || (ps.mirrorStale && canEdit)" class="la-note" role="status" data-testid="mirror-notice" style="flex-wrap: wrap">
+      <Icon name="info" :size="16" />
+      <span style="flex: 1 1 220px">{{ ps.mirrorNotice || 'Workers cannot see their leave days yet. Update the copy they read so My leave shows days left.' }}</span>
+      <button v-if="canEdit" class="btn out sm" type="button" data-testid="mirror-sync" :disabled="!ps.writeOn || mirrorBusy" @click="syncMirror">Update worker copy</button>
     </div>
 
     <div class="la-card">
