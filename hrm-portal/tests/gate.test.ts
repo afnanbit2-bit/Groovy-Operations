@@ -147,3 +147,23 @@ describe('App with the gate', () => {
     expect(w.find('[data-testid=gate]').exists()).toBe(true)
   })
 })
+
+describe('gate error screen', () => {
+  it('offers Try again, which runs the gate again; a still-failing gate keeps the reload guard', async () => {
+    const { boot } = await import('./helpers')
+    await boot({ role: 'owner', path: '/home' })
+    __setGateForTest('error')
+    await flushPromises()
+    const btn = document.querySelector<HTMLElement>('[data-testid="gate-retry"]')
+    expect(btn?.textContent).toBe('Try again')
+    expect(document.querySelector('[data-testid="back-to-ops"]')).not.toBeNull()
+    btn!.click()
+    for (let i = 0; i < 5; i++) await flushPromises()
+    expect(useGate().state.status).toBe('ok') // the dev simulation passes the gate
+    // the guard: a reload less than 20 s ago still ends in 'error' (no second reload)
+    const { d, reload } = deps({ storage: { getItem: () => String(1_000_000 - 1000), setItem: vi.fn() }, routes: { ['GET ' + STATUS_URL]: () => json(200, { ok: false }) } })
+    const { retryGate } = await import('@/auth/gate')
+    expect(await retryGate(d)).toBe('error')
+    expect(reload).not.toHaveBeenCalled()
+  })
+})

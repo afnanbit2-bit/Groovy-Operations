@@ -2,7 +2,7 @@
 import { watch, onBeforeUnmount } from 'vue'
 import { useSession, getIdToken } from '@/auth/session'
 import { redirectToSignIn, goToMainApp } from '@/auth/leave'
-import { useGate, runGate, refreshGate, type GateDeps } from '@/auth/gate'
+import { useGate, runGate, refreshGate, retryGate, type GateDeps } from '@/auth/gate'
 import Shell from '@/components/Shell.vue'
 
 const session = useSession()
@@ -43,7 +43,8 @@ onBeforeUnmount(() => timer && clearInterval(timer))
   <div v-else-if="session.status.value === 'signedIn' && gate.state.status === 'error'" class="gate" role="status" data-testid="gate-error">
     <div class="gmark">G</div>
     <p>Could not check your access just now. Check your connection and try again.</p>
-    <button type="button" class="gbtn" @click="goToMainApp({ fade: false })">Back to GRVY Ops</button>
+    <button type="button" class="gbtn" data-testid="gate-retry" @click="void retryGate(deps())">Try again</button>
+    <button type="button" class="gbtn" data-testid="back-to-ops" @click="goToMainApp({ fade: false })">Back to GRVY Ops</button>
   </div>
   <div v-else class="gate" role="status" data-testid="gate">
     <div class="gmark">G</div>
