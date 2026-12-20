@@ -131,7 +131,7 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
 
   console.log('phase 2: the final settlement');
   const E2={_id:'e1',name:'Employee A',username:'emp-a',status:'active',joinDate:'2024-01-15',basicSalary:30000,loanBalance:5000,advanceBalance:2000};
-  const prep=(w,prev,input,o)=>{const b=HX.hexitPrepareBuild(prev,Object.assign({payFrom:'2026-12-01'},input||{}),w.u,w.name,Date.now(),Object.assign({policy:POL,emp:E2,workingDays:30,leaveAvailable:0,slips:[]},o||{}));if(b.error)throw new Error('builder: '+b.error);return b.data;};
+  const prep=(w,prev,input,o)=>{const b=HX.hexitPrepareBuild(prev,Object.assign({payFrom:'2026-12-01'},input||{}),w.u,w.name,Date.now(),Object.assign({policy:POL,emp:E2,workingDays:30,holidays:[],slips:[]},o||{}));if(b.error)throw new Error('builder: '+b.error);return b.data;};
   const appr=(w,prev,note)=>{const b=HX.hexitApproveBuild(prev,note||'',w.u,w.name,Date.now(),{policy:POL});if(b.error)throw new Error('builder: '+b.error);return b.data;};
   const ticked=(d,by)=>Object.assign({},d,{checklist:d.checklist.map(c=>Object.assign({},c,{done:true,by:by||'afnan',byName:'A',at:Date.now(),note:c.key==='loans'||c.key==='advances'||c.key==='other'?'Recovered from the settlement':''}))});
   const atClear=async(w)=>{const p=await at('clearance',w);return p;};

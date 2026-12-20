@@ -30,7 +30,6 @@ const offTip = computed(() => (editable.value ? whyOff({ role: !xs.canManage || 
 const payFrom = ref('')
 const other = ref('')
 const otherNote = ref('')
-const encash = ref('')
 const msg = ref('')
 const err = ref('')
 const pv = ref<{ ok: boolean; message: string; settlement?: Record<string, any> } | null>(null)
@@ -43,10 +42,9 @@ function fromSaved() {
   payFrom.value = i.payFrom || ''
   other.value = i.otherDeduction ? String(i.otherDeduction) : ''
   otherNote.value = i.otherNote || ''
-  encash.value = xs.pol.leaveEncash && i.encashDays !== undefined ? String(i.encashDays) : ''
   return true
 }
-const input = () => ({ payFrom: payFrom.value, otherDeduction: other.value, otherNote: otherNote.value, encashDays: encash.value })
+const input = () => ({ payFrom: payFrom.value, otherDeduction: other.value, otherNote: otherNote.value })
 async function refresh() {
   const n = ++seq
   const r = await xs.preview(props.row._id, input())
@@ -64,7 +62,7 @@ onMounted(async () => {
   await loadSlips()
   await refresh()
 })
-watch([payFrom, other, otherNote, encash], () => void refresh())
+watch([payFrom, other, otherNote], () => void refresh())
 
 const conflicts = computed(() => (payFrom.value ? X.hexitSlipConflicts(slips.value, payFrom.value, props.row.lastWorkingDay) : []))
 /** the figures on screen: the live preview while it is valid, else what was saved */
@@ -74,7 +72,7 @@ const needReason = computed(() => Number(other.value) > 0 && otherNote.value.tri
 const dirty = computed(() => {
   const i = saved.value?.input
   if (!i) return true
-  return i.payFrom !== payFrom.value || Number(i.otherDeduction || 0) !== Math.round(Number(other.value) || 0) || (i.otherNote || '') !== otherNote.value.trim() || (xs.pol.leaveEncash && encash.value !== '' && Number(i.encashDays) !== Number(encash.value))
+  return i.payFrom !== payFrom.value || Number(i.otherDeduction || 0) !== Math.round(Number(other.value) || 0) || (i.otherNote || '') !== otherNote.value.trim()
 })
 const valid = computed(() => !!pv.value?.ok && !conflicts.value.length && !needReason.value)
 const net = computed(() => Number(f.value?.net || 0))
@@ -124,12 +122,10 @@ const d = (v?: string) => (v ? fmtDate(v) : '-')
     <div v-if="conflicts.length" class="bn red" role="alert" data-testid="settle-conflict"><span><b>A payslip overlaps the last pay period.</b> The {{ conflicts[0].status }} payslip covers {{ d(conflicts[0].start) }} to {{ d(conflicts[0].end) }}, and this settlement pays from {{ d(payFrom) }} to {{ d(row.lastWorkingDay) }}. Those days would be paid twice. Start the settlement the day after the payslip, or deal with the payslip first.</span></div>
     <div class="kform" style="grid-template-columns: 1fr 1fr">
       <div class="kf"><label :for="'sp-' + row._id">First day not yet paid</label><input :id="'sp-' + row._id" v-model="payFrom" class="inp" type="date" :disabled="!editable" data-testid="settle-payfrom" /></div>
-      <div v-if="xs.pol.leaveEncash" class="kf"><label :for="'sl-' + row._id">Leave days to pay out</label><input :id="'sl-' + row._id" v-model="encash" class="inp" type="number" min="0" step="0.5" :disabled="!editable" data-testid="settle-encash" /></div>
     </div>
     <div v-if="bad" class="bn amber" role="status" data-testid="settle-error"><span>{{ bad }}</span></div>
     <template v-if="f">
       <div class="r" data-testid="settle-pending"><span>Pending salary<small class="muted" style="display: block">Days counted {{ d(f.payFrom) }} to {{ d(f.payTo) }}: <b data-testid="settle-days">{{ f.payableDays }}</b> days at {{ pkr(f.dailyRate) }} a day</small></span><span>{{ pkr(f.pendingSalary) }}</span></div>
-      <div v-if="f.leave?.enabled" class="r" data-testid="settle-leave"><span>Leave encashment<small class="muted" style="display: block">Annual leave {{ f.leave.days }} of {{ f.leave.availableDays }} days x {{ pkr(f.dailyRate) }} daily rate</small></span><span>{{ pkr(f.leave.amount) }}</span></div>
       <div class="r" data-testid="settle-gratuity"><span>Gratuity<small class="muted" style="display: block"><template v-if="f.gratuity?.amount > 0">{{ f.gratuity.years }} completed years, row for {{ f.gratuity.minYears }} years in the gratuity table: {{ f.gratuity.daysPerYear }} days of pay per year</template><template v-else>{{ f.gratuity?.note }}</template></small></span><span>{{ pkr(f.gratuity?.amount || 0) }}</span></div>
       <div class="r"><b>Total due to employee</b><b data-testid="settle-gross">{{ pkr(f.gross) }}</b></div>
       <p style="margin: 10px 0 4px"><b>Deductions, taken in this order</b></p>

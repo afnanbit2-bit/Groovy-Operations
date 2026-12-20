@@ -454,7 +454,7 @@ function reqBySubject(requests: ShiftRequest[]): Record<string, ShiftRequest[]> 
   reqIdx.set(requests, { n: requests.length, m })
   return m
 }
-/** hshiftRequestFor: the approved request that decides `empId`'s shift on `dateStr` (the one decided latest wins an overlap), or null.
+/** hshiftRequestFor: the approved request that decides `empId`'s shift on `dateStr` (the person's own request beats the department's; within one scope the one decided latest wins an overlap), or null.
  *  `dept` is the person's department text: a department request matches the person when it names the same department (matchDept compares the same way). */
 export function requestFor(requests: ShiftRequest[] | null | undefined, empId: unknown, dateStr: string, dept?: unknown): ShiftRequest | null {
   if (!Array.isArray(requests) || !requests.length || !isDay(dateStr)) return null
@@ -463,9 +463,10 @@ export function requestFor(requests: ShiftRequest[] | null | undefined, empId: u
   const dk = normText(dept)
   const ours = dk === '' ? undefined : idx['d:' + dk]
   if (!mine && !ours) return null
-  let best: ShiftRequest | null = null
+  // owner rule (20 Dec): the person's OWN approved request beats the department's whatever the decision order; within one scope the one decided latest wins
   for (const list of [mine, ours]) {
     if (!list) continue
+    let best: ShiftRequest | null = null
     for (const r of list) {
       if (r.status !== 'approved') continue
       if (!isDeptReq(r) && r.fromDate && (dateStr < (r.fromDate as string) || dateStr > (r.toDate as string))) continue // cheap checks first: this runs for every person and day of a payroll window
@@ -474,8 +475,9 @@ export function requestFor(requests: ShiftRequest[] | null | undefined, empId: u
       if (dateStr < sp.from || dateStr > sp.to) continue
       if (!best || reqLater(r, best)) best = r
     }
+    if (best) return best
   }
-  return best
+  return null
 }
 /** Whether an approved request can matter for [start, end] (a reader's cheap filter; an unusable one is dropped here and flagged by requestIssues). */
 export function requestTouches(r: ShiftRequest, start: string, end: string): boolean {
