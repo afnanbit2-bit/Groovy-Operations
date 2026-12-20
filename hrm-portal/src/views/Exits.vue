@@ -152,8 +152,7 @@ async function saveGrat() {
         <div class="kcb">
           <div class="rc-kv"><span>Employee Exit Active</span><b>{{ xs.pol.active ? 'On' : 'Off' }}</b></div>
           <div class="rc-kv"><span>Notice days on exit</span><b>{{ xs.pol.noticeDays || 'Not set' }}</b></div>
-          <div class="rc-kv"><span>Unused leave paid out</span><b>{{ xs.pol.leaveEncash ? 'Yes' : 'No' }}</b></div>
-          <p class="muted" style="font-size: 12.5px">The first three are policy cards on the Policy Engine screen. The gratuity table is below. No figure is built in: with an empty table no gratuity is paid.</p>
+          <p class="muted" style="font-size: 12.5px">The first two are policy cards on the Policy Engine screen. The gratuity table is below. No figure is built in: with an empty table no gratuity is paid.</p>
           <div v-if="ps.gratuityBad" class="bn red" role="alert"><span>The saved gratuity table has a bad row, so none of it is used.</span></div>
           <div class="kform" style="grid-template-columns: 1fr">
             <div class="kf"><label for="gr-t">Gratuity table (one row per line: years of service, days of pay per year)</label><textarea id="gr-t" v-model="grat" class="inp ta" rows="4" :disabled="!ps.isOwner" data-testid="gratuity" placeholder="5,15" /></div>

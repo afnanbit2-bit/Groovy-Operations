@@ -4,7 +4,6 @@ import { runInNewContext } from 'node:vm'
 import { resolve } from 'node:path'
 import * as L from '@/logic/leave'
 import { POLICY_DEFS, policyParse } from '@/logic/policy'
-import { exitLeaveAvailable } from '@/logic/exitSettle'
 
 // The leave year start (hrm_policies/main.leaveYearStart, "MM-DD"): the portal's functions against the ORIGINALS in js/hrm-leave.js.
 const root = resolve(__dirname, '../..')
@@ -80,11 +79,12 @@ describe('balances follow the leave year', () => {
     expect(L.fits(p, [nine] as never, ask as never, ['approved', 'pending'], null)).toBe('')
     expect(L.fits(p, [nine] as never, { ...ask, dates: ['2027-03-26', '2027-03-27', '2027-03-29', '2027-03-30', '2027-03-31'] } as never, ['approved', 'pending'], null)).toMatch(/left of 7/)
   })
-  it('the final settlement reads the leave year of the last working day', () => {
+  it('the balance for the leave year of a given day (the settlement no longer pays leave out; this is the same year rule)', () => {
     const rows = [row({ dates: ['2027-03-29', '2027-03-30'] })]
-    expect(exitLeaveAvailable({ leaveActive: true, leaveDaysAnnual: 14, leaveYearStart: '04-01' }, rows, 'e1', '2027-03-31')).toBe(12)
-    expect(exitLeaveAvailable({ leaveActive: true, leaveDaysAnnual: 14, leaveYearStart: '04-01' }, rows, 'e1', '2027-04-02')).toBe(14)
-    expect(exitLeaveAvailable({ leaveActive: true, leaveDaysAnnual: 14 }, rows, 'e1', '2027-04-02')).toBe(12)
+    const rem = (pol: Record<string, unknown>, day: string) => L.balance(L.leavePolicy(pol), rows as never, 'e1', L.leaveYearOf(day, L.leavePolicy(pol).yearStart)).annual.remaining
+    expect(rem({ leaveActive: true, leaveDaysAnnual: 14, leaveYearStart: '04-01' }, '2027-03-31')).toBe(12)
+    expect(rem({ leaveActive: true, leaveDaysAnnual: 14, leaveYearStart: '04-01' }, '2027-04-02')).toBe(14)
+    expect(rem({ leaveActive: true, leaveDaysAnnual: 14 }, '2027-04-02')).toBe(12)
   })
 })
 

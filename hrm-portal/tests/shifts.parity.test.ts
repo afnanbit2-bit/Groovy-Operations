@@ -405,9 +405,11 @@ describe('custom and department shift requests: parity with js/hrm-shifts.js', (
     ['standing person: just before and just after Karachi midnight', [cust('a', 'e1', { fromDate: '', toDate: '', decidedAt: Date.parse('2026-12-14T18:59:59Z') }), cust('b', 'e2', { fromDate: '', toDate: '', decidedAt: Date.parse('2026-12-14T19:00:00Z') })]],
     ['standing person without decidedAt, or with a bad one, or with one date only', [cust('a', 'e1', { fromDate: '', toDate: '', decidedAt: undefined }), cust('b', 'e2', { fromDate: '', toDate: '', decidedAt: 0 }), cust('c', 'e3', { fromDate: '', toDate: '', decidedAt: 'x' }), cust('d', 'e1', { fromDate: '2026-12-15', toDate: '' }), cust('e', 'e2', { fromDate: '', toDate: '2026-12-20', decidedAt: 5 })]],
     ['two standing person requests: the later decision wins; a dated one and a standing one overlap', [cust('a', 'e1', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-14', 9) }), rqT('b', 'e1', 'office', KHI('2026-12-16', 9)), cust('c', 'e1', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-20', 9) }), cust('d', 'e2', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-14', 9) }), dept('e', 'Stitching', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-17', 9) })]],
-    ['person and department overlap: latest decided wins', [cust('a', 'e1', { decidedAt: 40 }), dept('b', 'Stitching', { decidedAt: 30 }), dept('c', 'Stitching', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-14', 9), createdAt: 50 })]],
-    ['a later department request beats an earlier person request', [rqT('a', 'e1', 'cutting', 10), dept('b', 'Stitching', { decidedAt: 99 })]],
+    ['person and department overlap: the person wins (scope first, then latest decided inside a scope)', [cust('a', 'e1', { decidedAt: 40 }), dept('b', 'Stitching', { decidedAt: 30 }), dept('c', 'Stitching', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-14', 9), createdAt: 50 })]],
+    ['a later department request does NOT beat an earlier person request (the person wins)', [rqT('a', 'e1', 'cutting', 10), dept('b', 'Stitching', { decidedAt: 99 })]],
     ['two department requests of one department overlap', [dept('a', 'Office', { decidedAt: 20 }), dept('b', 'Office', { fromDate: '2026-12-15', toDate: '2026-12-15', decidedAt: 25, shift: 'custom', customStart: '10:00', customEnd: '18:00', customLunch: 60 })]],
+    ['person older than department, person newer than department (two people)', [cust('a', 'e1', { decidedAt: 10 }), dept('b', 'Stitching', { decidedAt: 50 }), cust('c', 'e2', { decidedAt: 90 }), dept('d', 'Stitching', { decidedAt: 50, customStart: '07:00' })]],
+    ['two persons for one person and two departments for one department', [cust('a', 'e1', { decidedAt: 10 }), cust('b', 'e1', { decidedAt: 30, customStart: '09:00' }), dept('c', 'Office', { decidedAt: 20 }), dept('d', 'Office', { decidedAt: 25, customStart: '07:00' })]],
     ['not approved department and custom requests', [dept('a', 'Stitching', { status: 'waiting' }), cust('b', 'e1', { status: 'rejected' }), dept('c', 'Office', { status: 'cancelled' })]],
     ['scope written wrongly is a person request', [{ ...cust('a', 'e1'), scope: 'Department' }, { ...cust('b', 'e2'), scope: 'person' }, { ...cust('c', 'e3'), scope: 7 }]],
     ['a department request never matches a person id', [dept('a', 'Stitching', { employeeId: 'e2' })]],
@@ -464,6 +466,21 @@ describe('custom and department shift requests: parity with js/hrm-shifts.js', (
   }
   it('requestFor, requestIssues and the reader filter equal the original on the written cases', () => {
     for (const [name, l] of LISTS) check(name, l)
+  })
+  it('OWNER RULE 20 Dec: the person\'s own request beats the department\'s whatever the decision order; inside one scope the later decision wins (both engines)', () => {
+    const one = (l: any[], emp: string) => [S.requestFor(l as any, emp, '2026-12-15', 'Stitching')?._id ?? null, O.hshiftRequestFor(l, emp, '2026-12-15', 'Stitching')?._id ?? null]
+    const dOld = dept('d', 'Stitching', { decidedAt: 10 }), dNew = dept('d', 'Stitching', { decidedAt: 90 })
+    const pOld = cust('p', 'e1', { decidedAt: 10 }), pNew = cust('p', 'e1', { decidedAt: 90 })
+    // person older than department, person newer than department: the person wins either way, in either list order
+    for (const l of [[pOld, dNew], [dNew, pOld], [pNew, dOld], [dOld, pNew]]) expect(one(l, 'e1')).toEqual(['p', 'p'])
+    // another person of the department only gets the department's request
+    expect(one([pOld, dNew], 'e2')).toEqual(['d', 'd'])
+    // two persons for one person: the later decision; two departments: the later decision (list order does not matter)
+    const p1 = cust('p1', 'e1', { decidedAt: 10 }), p2 = cust('p2', 'e1', { decidedAt: 30 }), d1 = dept('d1', 'Stitching', { decidedAt: 20 }), d2 = dept('d2', 'Stitching', { decidedAt: 25 })
+    for (const l of [[p1, p2], [p2, p1]]) expect(one(l, 'e1')).toEqual(['p2', 'p2'])
+    for (const l of [[d1, d2], [d2, d1]]) expect(one(l, 'e1')).toEqual(['d2', 'd2'])
+    // a person request that does not cover the day does not hide the department one
+    expect(one([cust('q', 'e1', { decidedAt: 99, fromDate: '2026-12-30', toDate: '2026-12-30' }), d1], 'e1')).toEqual(['d1', 'd1'])
   })
   it('requestFor, requestIssues and the reader filter equal the original on 300 random lists', () => {
     const r = rng(20261219)

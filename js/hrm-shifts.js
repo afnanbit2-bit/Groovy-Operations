@@ -342,7 +342,7 @@ function _hshiftReqBySubject(requests){
   if(_hshiftReqIdx)_hshiftReqIdx.set(requests,{n:requests.length,m});
   return m;
 }
-// The approved request that decides `empId`'s shift on `dateStr`, or null (the one decided latest wins an overlap). `dept` is the person's department text:
+// The approved request that decides `empId`'s shift on `dateStr`, or null (the person's own request beats the department's; within one scope the one decided latest wins an overlap). `dept` is the person's department text:
 // a department request matches the person when it names the same department (hshiftMatchDept compares the same way). A request with an unknown shift key is ignored here (see hshiftRequestIssues).
 function hshiftRequestFor(requests,empId,dateStr,dept){
   if(!Array.isArray(requests)||!requests.length||!_hshiftIsDay(dateStr))return null;
@@ -351,11 +351,12 @@ function hshiftRequestFor(requests,empId,dateStr,dept){
   const dk=_hshiftNormText(dept);
   const ours=dk===''?undefined:idx['d:'+dk];
   if(!mine&&!ours)return null;
-  let best=null;
+  // owner rule (20 Dec): the person's OWN approved request beats the department's whatever the decision order; within one scope the one decided latest wins
   const lists=[mine,ours];
   for(let k=0;k<2;k++){
     const list=lists[k];
     if(!list)continue;
+    let best=null;
     for(let i=0;i<list.length;i++){
       const r=list[i];
       if(r.status!=='approved')continue;
@@ -365,8 +366,9 @@ function hshiftRequestFor(requests,empId,dateStr,dept){
       if(dateStr<sp.from||dateStr>sp.to)continue;
       if(!best||_hshiftReqLater(r,best))best=r;
     }
+    if(best)return best;
   }
-  return best;
+  return null;
 }
 // Whether an approved request can matter for [start,end] (the reader's cheap filter; an unusable one is dropped here and flagged by hshiftRequestIssues).
 function hshiftRequestTouches(r,start,end){

@@ -6,14 +6,14 @@
 //           Close also updates the employee (inactive, exitDate, reason) in the SAME transaction
 //   after   an activity row and a bell notice to the other two approvers (best effort)
 // Phase 7 (logic only, no screen yet): preparing / previewing / approving the final settlement (a `settlement` map on the same document, the main app's hexitPrepare / hexitApprove),
-// and the payroll guard. Slips and leave are read fresh from the server first and a failed read refuses (fail closed). NOT here: the printed statement.
+// and the payroll guard. Slips are read fresh from the server first and a failed read refuses (fail closed). NOT here: the printed statement.
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'
 import { isDenied } from '@/data/types'
 import { todayKarachi } from '@/logic/leave'
 import * as X from '@/logic/exits'
-import { exitLeaveAvailable, exitWorkingDays } from '@/logic/exitSettle'
+import { exitHolidays, exitWorkingDays } from '@/logic/exitSettle'
 import { fail, ok, refused, useActor, logActivity, notify } from './p6'
 import { useEmployeesStore, type Emp } from './employees'
 import type { Done } from './leave'
@@ -141,7 +141,7 @@ export const useExitsStore = defineStore('exits', () => {
     mutate(id, (p, c) => X.hexitCloseBuild(p, note, who.u.value, who.name.value, Date.now(), c), { title: 'Exit closed', words: (p) => `${p.employeeName} closed and made inactive (last working day ${p.lastWorkingDay})`, notifyTitle: 'Exit closed', priority: 'high', done: 'Exit closed. The person is now inactive.' }, rev)
 
   // ---- Phase 7: the final settlement ------------------------------------------------------------------------------------
-  /** _hexitSettleEnrich: the person's payslips (any status; read from the server) and unused annual leave. null = fine; a Done = refused (nothing was changed). */
+  /** _hexitSettleEnrich: the person's payslips (any status; read from the server) and the public holidays. null = fine; a Done = refused (nothing was changed). */
   async function settleEnrich(prev: ExitRow, ctx: Record<string, any>): Promise<Done | null> {
     let slips: unknown[]
     try {
@@ -151,15 +151,7 @@ export const useExitsStore = defineStore('exits', () => {
     }
     ctx.slips = slips
     ctx.workingDays = exitWorkingDays(emps.policy)
-    ctx.leaveAvailable = 0
-    if (ctx.policy.leaveEncash) {
-      try {
-        const lv = await store.value.listRaw<Record<string, any>>('Leave Application', { employee: prev.employeeId }, { fresh: true })
-        ctx.leaveAvailable = exitLeaveAvailable(emps.policy, lv, prev.employeeId, prev.lastWorkingDay)
-      } catch {
-        return fail('Could not read the leave records, so unused leave cannot be worked out. Nothing was changed. Try again when the connection is back.')
-      }
-    }
+    ctx.holidays = exitHolidays(emps.policy)
     return null
   }
   /** hexitSuggestPayFrom: the day after the latest PAID payslip ('' on a read failure). */
