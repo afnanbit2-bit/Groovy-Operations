@@ -239,7 +239,7 @@ describe('Leave', () => {
     const r = R.rowsFor(R.findReport('leave')!, e, rangeOf('this').cur, F())
     expect(r).toHaveLength(1)
     expect(r[0]).toMatchObject({ id: 'E2', cas: 1, sick: 1, ann: 0, t: 2 })
-    expect(r[0].st).toEqual({ t: 'On leave today', th: 'blue' })
+    expect(r[0].st).toEqual({ t: 'On leave today', th: 'gray' })
   })
 })
 

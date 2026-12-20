@@ -53,6 +53,14 @@ export function devFloor(): boolean {
   }
 }
 /** `?devholidays=1` (localhost simulation only) seeds a saved 2026 list in the shape the main app stores: [{date, name}], the mock's own list. */
+/** `?devmirror=off` (localhost simulation only, read once when the in-memory data is built): the worker copy of the leave rules does not exist yet. */
+export function devMirrorOff(): boolean {
+  try {
+    return new URLSearchParams(location.search).get('devmirror') === 'off'
+  } catch {
+    return false
+  }
+}
 export function devHolidays(): boolean {
   try {
     return new URLSearchParams(location.search).get('devholidays') === '1' || sessionStorage.getItem('hrm-portal-devholidays') === '1'
@@ -217,6 +225,8 @@ function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<st
   }
   return {
     ...out,
+    // The worker copy of the leave rules, as the Policy save writes it. `?devmirror=off` (localhost simulation) leaves it out: a worker then sees the "ask Mustafa" fallback and an owner sees the one-click fix.
+    ...(devMirrorOff() ? {} : { hrm_policy_public: { leave: { leaveActive: true, leaveFrom: '2026-01-01', leaveYearStart: '01-01', leaveDaysAnnual: 14, leaveDaysCasual: 8, leaveDaysSick: 8, updatedAt: Date.now() - 86400000 } } }),
     hrm_policies: {
       main: {
         attendanceCountsFrom: month1, leaveActive: true, leaveFrom: '2026-01-01', leaveDaysAnnual: 14, leaveDaysCasual: 8, leaveDaysSick: 8, holidays: [],
