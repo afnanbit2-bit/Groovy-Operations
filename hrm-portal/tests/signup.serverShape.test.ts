@@ -43,7 +43,7 @@ describe('server view is mapped to the screen shape', () => {
 })
 
 describe('detail screen with a server-shaped request', () => {
-  for (const role of ['owner', 'manager'] as const) {
+  for (const role of ['owner'] as const) {
     it(`${role}: list and detail render, no black screen, no console errors`, async () => {
       const signup = { mode: 'live' as const, api: okApi([SERVER_VIEW]) }
       await boot({ role, path: '/signup-requests', signup })

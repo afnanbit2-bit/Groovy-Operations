@@ -13,11 +13,36 @@ export const SIGNUP_ENDPOINT = '/.netlify/functions/signup-admin'
 
 export type SignupStatus = 'Pending' | 'Approved' | 'Rejected' | 'Activated' | 'Expired'
 export type SignupFlag = 'Ambiguous match' | 'Already has a login' | 'Name differs'
-export type SignupRole = 'Worker' | 'Supervisor' | 'Manager'
+/** The roles the SERVER lets an approval give (netlify/lib/signup-core.js ROLE_TEMPLATES, in that order). Owner, manager and scoped lead roles are never given by a sign-up. */
+export type SignupRole = 'worker' | 'viewer' | 'store' | 'packing' | 'fulfillment'
 
 export const SIGNUP_STATUSES: SignupStatus[] = ['Pending', 'Approved', 'Rejected', 'Activated', 'Expired']
 export const SIGNUP_FLAGS: SignupFlag[] = ['Ambiguous match', 'Already has a login', 'Name differs']
-export const SIGNUP_ROLES: SignupRole[] = ['Worker', 'Supervisor', 'Manager']
+/** THE one place role values meet their English labels (labels are the server's ROLE_TEMPLATES labels). The Approve dialog lists exactly these. */
+export const SIGNUP_ROLE_OPTIONS: { value: SignupRole; label: string }[] = [
+  { value: 'worker', label: 'Worker' },
+  { value: 'viewer', label: 'Viewer' },
+  { value: 'store', label: 'Store' },
+  { value: 'packing', label: 'Packing' },
+  { value: 'fulfillment', label: 'Fulfilment' },
+]
+export const SIGNUP_ROLES: SignupRole[] = SIGNUP_ROLE_OPTIONS.map((o) => o.value)
+export const DEFAULT_SIGNUP_ROLE: SignupRole = 'worker'
+export const roleLabel = (r: string): string => SIGNUP_ROLE_OPTIONS.find((o) => o.value === r)?.label ?? ''
+/** Role value from a server or legacy value: the value itself, or its label, in any case. Anything else (an old 'Supervisor') is ''. */
+export function parseRole(v: unknown): SignupRole | '' {
+  const x = str(v).trim().toLowerCase()
+  return SIGNUP_ROLE_OPTIONS.find((o) => o.value === x || o.label.toLowerCase() === x)?.value ?? ''
+}
+/** Starting choice in the Approve dialog from the department on the matched record; the owner can change it. */
+export function suggestRole(department: string): SignupRole {
+  const d = department.toLowerCase()
+  if (d.includes('fulfil')) return 'fulfillment'
+  if (d.includes('pack')) return 'packing'
+  if (d.includes('store') || d.includes('warehouse')) return 'store'
+  return DEFAULT_SIGNUP_ROLE
+}
+export const CALL_TIMEOUT_MS = 20000
 export const CODE_VALID_HOURS = 48
 export const MAX_WRONG_TRIES = 5
 /** Complete activation code, canonical form (auth-plan.md section 20): HR-dddd-cc. */
@@ -126,11 +151,10 @@ export function normalizeRequest(raw: unknown): SignupRequest {
   let pick = typeof v.pick === 'number' ? v.pick : -1
   if (typeof v.pick !== 'number' && empId) pick = candidates.findIndex((c) => c.employeeId === empId)
   else if (typeof v.pick !== 'number' && candidates.length === 1 && status === 'Pending') pick = -1
-  const role = str(v.role)
   return {
     id: str(v.id), name: str(v.name), machineId: str(v.machineId), cnicLast6: str(v.cnicLast6), mobile: str(v.mobile),
     status, requested: dmy(v.requested ?? v.createdAt), candidates, flags, pick: pick < candidates.length ? pick : -1,
-    role: (SIGNUP_ROLES as string[]).includes(role) ? (role as SignupRole) : (SIGNUP_ROLES.find((x) => x.toLowerCase() === role.toLowerCase()) ?? ''),
+    role: parseRole(v.role),
     username: str(v.username), decidedBy: str(v.decidedBy), decidedOn: dmy(v.decidedOn ?? v.decidedAt), rejectReason: str(v.rejectReason),
     wrongTries: Number(v.wrongTries) || (v.locked === true ? MAX_WRONG_TRIES : 0),
   }
@@ -160,15 +184,21 @@ export class HttpSignupApi implements SignupApi {
     const token = await this.getToken()
     if (!token) throw new SignupApiError('Not signed in.', 401, 'forbidden')
     let res: Response
+    // A call that never answers must not leave a screen waiting for ever (the username check blocks Approve while it runs).
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null
+    const timer = ctl ? setTimeout(() => ctl.abort(), CALL_TIMEOUT_MS) : null
     try {
       res = await this.fetchFn(this.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ action, ...body }),
         credentials: 'same-origin',
+        signal: ctl?.signal,
       })
     } catch {
-      throw new SignupApiError('Could not reach the server.', 0, 'network')
+      throw new SignupApiError(ctl?.signal.aborted ? 'The server took too long to answer.' : 'Could not reach the server.', 0, 'network')
+    } finally {
+      if (timer) clearTimeout(timer)
     }
     if (res.status === 404 || res.status === 405) throw new SignupApiError('The sign-up service is not deployed yet.', res.status, 'not-deployed')
     if (res.status === 401 || res.status === 403) throw new SignupApiError('Only the owner can do that.', res.status, 'forbidden')
@@ -193,7 +223,7 @@ export class HttpSignupApi implements SignupApi {
     return normalizeRequest((await this.call<{ request: unknown }>('add', { ...input })).request)
   }
   async usernameAvailable(username: string, forRequestId?: string) {
-    return (await this.call<{ available: boolean }>('username-available', { username, id: forRequestId })).available === true
+    return (await this.call<{ available?: unknown }>('username-available', { username, id: forRequestId })).available === true
   }
   async approve(input: { id: string; employeeId: string; role: SignupRole; username: string }) {
     return this.issued(await this.call<Record<string, unknown>>('approve', { requestId: input.id, ...input }), input.id)

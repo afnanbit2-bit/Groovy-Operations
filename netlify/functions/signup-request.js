@@ -47,25 +47,14 @@ exports.handler = async function (event) {
     }
 
     // One person (machine id + CNIC) may have a few open requests, no more.
-    const personKey = core.keyHash('person', machineId + ':' + cnicLast6, pep);
+    const clean = { name, machineId, cnicLast6, mobile };
+    const personKey = srv.personKeyFor(clean, pep);
     const open = await db.collection('signup_requests')
       .where('personKey', '==', personKey).where('status', '==', 'pending').get();
     if (open.size >= PENDING_LIMIT) return srv.json(200, RECEIVED);   // same reply, nothing written
 
-    // The match, kept on the server. Machine id is stored as text or as a
-    // number in `employees`, so both are asked.
-    const cands = new Map();
-    for (const v of [machineId, Number(machineId)]) {
-      const snap = await db.collection('employees').where('k40UserId', '==', v).get();
-      snap.docs.forEach(d => cands.set(d.id, { id: d.id, data: d.data() }));
-    }
-    const list = Array.from(cands.values());
-    const haveLogin = new Set();
-    for (const c of list) {
-      const a = await db.collection('user_accounts').where('employeeId', '==', c.id).get();
-      if (a.size > 0) haveLogin.add(c.id);
-    }
-    const flags = core.matchFlags({ name, cnicLast6, mobile }, list, haveLogin);
+    // The match, kept on the server (machine id compared with leading zeros stripped, see signup-server matchFor).
+    const flags = await srv.matchFor(db, clean);
 
     await db.collection('signup_requests').add({
       name, machineId, cnicLast6, mobile,          // kept for HR to verify; never logged, never returned

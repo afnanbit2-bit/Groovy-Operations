@@ -281,11 +281,11 @@ describe('Sign-up Requests', () => {
     expect(text(wrapper.get('[data-testid=signup-request]'))).toContain('Approved')
     expect(document.body.textContent).not.toContain(code) // never shown again
   })
-  it('manager: can open the request but Approve and Reject are disabled; the buttons are display only', async () => {
-    const { wrapper } = await boot({ role: 'manager', path: '/signup-request/SR-004', signup: fake('manager') })
-    expect((wrapper.get('[data-testid=approve]').element as HTMLButtonElement).disabled).toBe(true)
-    expect((wrapper.get('[data-testid=reject]').element as HTMLButtonElement).disabled).toBe(true)
-    expect(wrapper.get('[data-testid=hint]').text()).toBe('Only the owner approves sign-ups.')
+  it('manager: the detail deep link goes Home (owner-only page) and nothing is requested', async () => {
+    const api = new FakeSignupApi('manager')
+    const { router } = await boot({ role: 'manager', path: '/signup-request/SR-004', signup: { mode: 'fake', api } })
+    expect(router.currentRoute.value.path).toBe('/home')
+    expect(api.calls).toEqual([])
   })
   it('ambiguous match: Approve stays disabled until a record is picked, and an existing login blocks it', async () => {
     const { wrapper } = await boot({ role: 'owner', path: '/signup-request/SR-001', signup: fake('owner') })

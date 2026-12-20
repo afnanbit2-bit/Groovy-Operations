@@ -7,6 +7,10 @@
 //   approve     {requestId, employeeId, username, role}: maps the request to
 //               an employee, reserves the username, issues the activation
 //               code. Creates NO Auth user yet (signup-activate does).
+//   add         {name, machineId, cnicLast6, mobile}: the owner enters a request by hand (same checks and match as the public
+//               form; no per-IP throttle). Replies {request} in the list shape.
+//   username-available  {username, id?}: {available, reason?}. The same rules approve applies (format, reserved, Auth,
+//               other employees' username, reserved names); `id` = the request being approved, whose own reservation is ignored.
 //   reject      {requestId, reason}
 //   regenerate  {requestId}: a new code for an approved request (expired,
 //               locked, or lost); the old code dies.
@@ -86,6 +90,8 @@ exports.handler = async function (event) {
     switch (body.action) {
       case 'list': return await doList(db);
       case 'approve': return await doApprove(admin, db, body, owner, now, pep);
+      case 'add': return await doAdd(db, body, owner, now, pep);
+      case 'username-available': return await doUsernameAvailable(admin, db, body);
       case 'reject': return await doReject(db, body, owner, now);
       case 'regenerate': return await doRegenerate(db, body, owner, now, pep);
       default: return fail(400, 'Unknown action.');
@@ -96,29 +102,77 @@ exports.handler = async function (event) {
   }
 };
 
+// One stored request as the list shows it: view() plus the matched employees (masked send-to) and the approved employee's hint.
+async function enrich(db, id, data, names) {
+  const v = view(id, data);
+  v.matchedEmployees = [];
+  for (const eid of (v.flags.matchedEmployeeIds || []).slice(0, 5)) {
+    if (!(eid in names)) {
+      const e = await db.collection('employees').doc(eid).get();
+      names[eid] = e.exists ? { id: eid, name: e.data().name || '', k40UserId: e.data().k40UserId == null ? '' : String(e.data().k40UserId), sendTo: core.sendToHint(e.data()) } : null;
+    }
+    if (names[eid]) v.matchedEmployees.push(names[eid]);
+  }
+  // the number on file for the APPROVED employee (masked), the only 'send to' hint; never the typed mobile
+  v.sendTo = '';
+  if (v.employeeId) {
+    const e = await db.collection('employees').doc(v.employeeId).get();
+    v.sendTo = e.exists ? core.sendToHint(e.data()) : '';
+  }
+  return v;
+}
+
 async function doList(db) {
   const snap = await db.collection(COLL).orderBy('createdAt', 'desc').limit(100).get();
   const names = {};
   const out = [];
-  for (const d of snap.docs) {
-    const v = view(d.id, d.data());
-    v.matchedEmployees = [];
-    for (const eid of (v.flags.matchedEmployeeIds || []).slice(0, 5)) {
-      if (!(eid in names)) {
-        const e = await db.collection('employees').doc(eid).get();
-        names[eid] = e.exists ? { id: eid, name: e.data().name || '', k40UserId: e.data().k40UserId == null ? '' : String(e.data().k40UserId), sendTo: core.sendToHint(e.data()) } : null;
-      }
-      if (names[eid]) v.matchedEmployees.push(names[eid]);
-    }
-    // the number on file for the APPROVED employee (masked), the only 'send to' hint; never the typed mobile
-    v.sendTo = '';
-    if (v.employeeId) {
-      const e = await db.collection('employees').doc(v.employeeId).get();
-      v.sendTo = e.exists ? core.sendToHint(e.data()) : '';
-    }
-    out.push(v);
-  }
+  for (const d of snap.docs) out.push(await enrich(db, d.id, d.data(), names));
   return srv.json(200, { ok: true, signupEnabled: srv.signupEnabled(), requests: out, roles: Object.keys(core.ROLE_TEMPLATES), defaultRole: core.DEFAULT_ROLE });
+}
+
+const PENDING_LIMIT = 3;       // open requests per machine id + CNIC, as signup-request
+
+async function doAdd(db, body, owner, now, pep) {
+  const name = core.cleanName(body.name);
+  const machineId = core.cleanMachineId(body.machineId);
+  const cnicLast6 = core.cleanCnicLast6(body.cnicLast6);
+  const mobile = core.normalisePhone(body.mobile);
+  if (!name) return fail(400, 'Enter the full name (2 to 80 characters).');
+  if (!machineId) return fail(400, 'Machine ID is 1 to 6 digits.');
+  if (!cnicLast6) return fail(400, 'CNIC last 6 is 6 digits.');
+  if (!mobile) return fail(400, 'Enter a Pakistani mobile number, for example 0300 1234567.');
+  const clean = { name, machineId, cnicLast6, mobile };
+  const personKey = srv.personKeyFor(clean, pep);
+  const open = await db.collection(COLL).where('personKey', '==', personKey).where('status', '==', 'pending').get();
+  if (open.size >= PENDING_LIMIT) return fail(409, 'That person already has open requests. Decide those first.');
+  const flags = await srv.matchFor(db, clean);
+  const doc = { name, machineId, cnicLast6, mobile, status: 'pending', createdAt: now, personKey, ipKey: null, flags, addedBy: owner.email };
+  const ref = await db.collection(COLL).add(doc);
+  return srv.json(200, { ok: true, request: await enrich(db, ref.id, doc, {}) });
+}
+
+// Why a username cannot be given, or '' when it is free: Auth (unique ignoring case, the address is username@groovy.op) and
+// any OTHER employee's `username` field. `employeeId` is the employee being approved, whose own field is allowed.
+async function usernameTaken(admin, db, username, employeeId) {
+  try {
+    await admin.auth().getUserByEmail(username + '@groovy.op');
+    return true;
+  } catch (e) {
+    if (!e || e.code !== 'auth/user-not-found') throw e;
+  }
+  const allEmps = await db.collection('employees').get();
+  return allEmps.docs.some(d => d.id !== employeeId && String(d.data().username || '').trim().toLowerCase() === username);
+}
+
+async function doUsernameAvailable(admin, db, body) {
+  const username = typeof body.username === 'string' ? body.username : '';
+  const forId = typeof body.id === 'string' ? body.id : '';
+  const uErr = core.usernameError(username);
+  if (uErr) return srv.json(200, { ok: true, available: false, reason: uErr });
+  if (await usernameTaken(admin, db, username, '')) return srv.json(200, { ok: true, available: false, reason: 'That username is taken.' });
+  const res = await db.collection(NAMES).doc(username).get();   // reserved by another approved request (its own does not count)
+  if (res.exists && !(forId && res.data().requestId === forId)) return srv.json(200, { ok: true, available: false, reason: 'That username is taken.' });
+  return srv.json(200, { ok: true, available: true });
 }
 
 async function doApprove(admin, db, body, owner, now, pep) {
@@ -159,17 +213,7 @@ async function doApprove(admin, db, body, owner, now, pep) {
   // Username: unique ignoring case against Auth, the people already in
   // USER_DEFS (reserved list, checked in usernameError), other employees'
   // username field, and every other reserved name.
-  const email = username + '@groovy.op';
-  try {
-    await admin.auth().getUserByEmail(email);
-    return fail(409, 'That username is taken.');
-  } catch (e) {
-    if (!e || e.code !== 'auth/user-not-found') throw e;
-  }
-  const allEmps = await db.collection('employees').get();
-  if (allEmps.docs.some(d => d.id !== employeeId && String(d.data().username || '').trim().toLowerCase() === username)) {
-    return fail(409, 'That username is taken.');
-  }
+  if (await usernameTaken(admin, db, username, employeeId)) return fail(409, 'That username is taken.');
 
   const issued = await issueCode(db, pep, now);
   const nameRef = db.collection(NAMES).doc(username);

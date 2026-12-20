@@ -4,24 +4,26 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import Dialog from './Dialog.vue'
 import { checkUsername } from '@/logic/username'
-import { SIGNUP_ROLES, type SignupRole } from '@/api/signup'
+import { SIGNUP_ROLE_OPTIONS, roleLabel, type SignupRole } from '@/api/signup'
 
 const props = defineProps<{ name: string; requestId: string; suggested: SignupRole; availability: (u: string, id: string) => Promise<boolean>; busy?: boolean; error?: string }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'approve', v: { role: SignupRole; username: string }): void }>()
 
 const role = ref<SignupRole>(props.suggested)
 const username = ref('')
-const avail = ref<'idle' | 'checking' | 'yes' | 'no'>('idle')
+const avail = ref<'idle' | 'checking' | 'yes' | 'no' | 'error'>('idle')
+const checkErr = ref('')
 let seq = 0
 let timer: ReturnType<typeof setTimeout> | null = null
 onBeforeUnmount(() => timer && clearTimeout(timer))
 
 const local = computed(() => checkUsername(username.value.trim()))
-const msg = computed(() => local.value.msg || (avail.value === 'no' ? 'That username is taken' : ''))
+const msg = computed(() => local.value.msg || (avail.value === 'no' ? 'That username is taken' : avail.value === 'error' ? checkErr.value : ''))
 const good = computed(() => local.value.ok && avail.value === 'yes')
 
 watch(username, (v) => {
   avail.value = 'idle'
+  checkErr.value = ''
   if (timer) clearTimeout(timer)
   const t = v.trim()
   if (!checkUsername(t).ok) return
@@ -31,8 +33,12 @@ watch(username, (v) => {
     try {
       const ok = await props.availability(t, props.requestId)
       if (mine === seq) avail.value = ok ? 'yes' : 'no'
-    } catch {
-      if (mine === seq) avail.value = 'idle'
+    } catch (e) {
+      // Never leave the check pending: say why it failed. Approve stays off until a check succeeds (edit the name to try again).
+      if (mine === seq) {
+        avail.value = 'error'
+        checkErr.value = `Could not check the username${e instanceof Error && e.message ? ': ' + e.message.replace(/\.$/, '') : ''}. Change a letter to try again.`
+      }
     }
   }, 200)
 })
@@ -46,8 +52,8 @@ function go() {
     <div class="kform" style="grid-template-columns: 1fr">
       <div class="kf">
         <label for="se-arole">Role</label>
-        <select id="se-arole" v-model="role" class="inp kin"><option v-for="r in SIGNUP_ROLES" :key="r" :value="r">{{ r }}</option></select>
-        <span class="hnt">Suggested from department and grade: {{ suggested }}.</span>
+        <select id="se-arole" v-model="role" class="inp kin"><option v-for="o in SIGNUP_ROLE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option></select>
+        <span class="hnt">Suggested from the department: {{ roleLabel(suggested) }}.</span>
       </div>
       <div class="kf">
         <label for="se-un">Username</label>

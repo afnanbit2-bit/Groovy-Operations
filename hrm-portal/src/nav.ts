@@ -25,6 +25,8 @@ export interface NavItem {
   workerLabel?: string
   /** Managers see this entry from this grade up. Grade is not in the Phase 0 session, so it stays hidden for managers until it is. */
   managerMinGrade?: number
+  /** Owner only: hidden from managers and workers (sidebar and route). The server function behind it is owner-only too. */
+  ownerOnly?: boolean
   /** Hidden (sidebar and route) while this switch is off (config/flags.ts). */
   flag?: FeatureKey
 }
@@ -45,7 +47,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'departments', ws: 'people', group: 'Employees', title: 'Departments', icon: 'brief' },
   { id: 'my-team', ws: 'people', group: 'Employees', title: 'My Team', icon: 'users', worker: true },
   { id: 'my-profile', ws: 'people', group: 'Employees', title: 'My Profile', icon: 'user', worker: true },
-  { id: 'signup-requests', ws: 'people', group: 'Employees', title: 'Sign-up Request', label: 'Sign-up Requests', icon: 'inbox' },
+  { id: 'signup-requests', ws: 'people', group: 'Employees', title: 'Sign-up Request', label: 'Sign-up Requests', icon: 'inbox', ownerOnly: true },
   { id: 'kiosk-requests', ws: 'people', group: 'Employees', title: 'Kiosk Requests', icon: 'inbox', managerMinGrade: 4 },
   { id: 'announcements', ws: 'people', group: 'Employees', title: 'Announcements', icon: 'bell', worker: true },
   { id: 'openings', ws: 'people', group: 'Recruitment', title: 'Hiring requests', icon: 'brief' },
@@ -80,6 +82,7 @@ export function findItem(id: string): NavItem | undefined {
 
 export function itemAllowed(item: NavItem, role: PortalRole, grade: number | null = null): boolean {
   if (item.flag && !featureOn(item.flag, { dev: useSession().isDev.value })) return false
+  if (item.ownerOnly && role !== 'owner') return false
   if (role === 'worker') return !!item.worker
   if (role === 'manager' && item.managerMinGrade && (grade == null || grade < item.managerMinGrade)) return false
   return true
