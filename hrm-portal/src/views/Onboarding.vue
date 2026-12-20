@@ -96,7 +96,8 @@ async function removeStep(i: number) {
           <div class="kch"><b>Exit clearance template</b></div>
           <div class="kcb">
             <div class="tw"><table class="kt" style="min-width: 420px"><thead><tr><th scope="col">Item</th><th scope="col">Checked by</th><th scope="col">Final payslip</th></tr></thead><tbody><tr v-for="x in EXIT_ITEMS" :key="x[0]"><td>{{ x[0] }}</td><td>{{ x[1] }}</td><td>{{ x[2] }}</td></tr></tbody></table></div>
-            <div class="rc-sec" style="margin-top: 16px">Example, a leaver in progress</div>
+            <div class="rc-sec" style="margin-top: 16px">Example leaver <span class="pill gray" data-testid="exit-preview">Preview only, not saved</span></div>
+            <p class="muted" style="font-size: 12.5px; margin: 4px 0 0">These ticks are not saved anywhere and this is not a real person. Use the Exits screen for a real leaver.</p>
             <div class="rc-pr" style="margin-top: 8px"><PAvatar name="Allah Ditta" :size="32" /><span class="n"><b>Allah Ditta</b><small>Cleaner, last day 31 Dec 2026</small></span></div>
             <div v-for="(x, i) in EXIT_ITEMS" :key="x[0]" class="rc-ck" :class="{ done: exitTicks[i] }"><label class="chk"><input v-model="exitTicks[i]" type="checkbox" :data-exit="i" :aria-label="x[0]" /> {{ x[0] }}</label><span class="own">{{ x[1] }}</span></div>
           </div>
