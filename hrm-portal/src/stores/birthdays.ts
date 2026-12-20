@@ -52,7 +52,12 @@ export const useBirthdaysStore = defineStore('birthdays', () => {
     }
   }
   /** An owner opened Home or Announcements: make the copy match the employee list (missing, or different). Reads the employee list itself. Silent on any refusal. */
-  async function backfill() {
+  let running: Promise<void> | null = null
+  function backfill(): Promise<void> {
+    // Home and Announcements may both ask at once: one run serves both
+    return (running ||= backfillOnce().finally(() => (running = null)))
+  }
+  async function backfillOnce() {
     if (!canWrite.value) return
     try {
       await emps.load()

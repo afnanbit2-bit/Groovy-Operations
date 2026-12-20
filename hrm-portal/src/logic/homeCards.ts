@@ -4,9 +4,11 @@ import { plnLeft } from './loans'
 import type { LoanRow } from '@/stores/loans'
 import type { AdvanceRequest } from './requests'
 import type { LeaveRow, LeavePolicy } from './leave'
-import { LEAVE_TYPE_INFO, balance } from './leave'
+import { balance } from './leave'
 import { PAID_TYPES, TYPE_NAME, type PaidType } from './leaveBoard'
 
+/** "Rs 42,000", as in the approved mock. */
+export const rs = (n: number): string => 'Rs ' + Math.round(Number(n) || 0).toLocaleString('en-US')
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 /** "19 Dec" from a stored time in ms (Karachi day). */
@@ -74,5 +76,5 @@ export function leaveCard(policy: LeavePolicy, rows: LeaveRow[], empId: string, 
   const nx = rows.filter((r) => r.employeeId === empId && r.status === 'approved' && r.to >= today).sort((x, y) => (x.from < y.from ? -1 : x.from > y.from ? 1 : 0))[0]
   const span = nx ? (nx.to !== nx.from ? `${wdDayMon(nx.from)} to ${wdDayMon(nx.to)}` : wdDayMon(nx.from)) : ''
   const days = nx ? (nx.days === 0.5 ? 'half day' : `${nx.days} ${nx.days === 1 ? 'day' : 'days'}`) : ''
-  return { lines, next: nx ? { text: `${span}, ${LEAVE_TYPE_INFO[nx.type]?.label ?? nx.type} (${days})` } : null }
+  return { lines, next: nx ? { text: `${span}, ${TYPE_NAME[nx.type] ?? nx.type} (${days})` } : null }
 }

@@ -10,8 +10,7 @@ import { useRequestsStore } from '@/stores/requests'
 import { useLeaveStore } from '@/stores/leave'
 import { useBirthdaysStore } from '@/stores/birthdays'
 import { useFeature } from '@/composables'
-import { pkr } from '@/logic/payslip'
-import { advanceCard, leaveCard, loanCard } from '@/logic/homeCards'
+import { advanceCard, leaveCard, loanCard, rs } from '@/logic/homeCards'
 import { leaveYearWords } from '@/logic/leave'
 import { upcoming } from '@/logic/birthdays'
 import { todayKarachi } from '@/logic/leave'
@@ -54,12 +53,12 @@ const todayN = computed(() => bdays.value.filter((b) => b.today).length)
         <div class="kch"><Icon name="loan" :size="16" /><b>My loan</b><span v-if="loan.kind === 'loan'" class="pill" :class="loan.paused ? 'gray' : 'wh-pill-a'">{{ loan.paused ? 'Paused' : 'Active' }}</span><span v-else-if="loan.kind === 'pending'" class="pill wh-pill-a">Waiting</span><span v-else class="pill gray">None</span></div>
         <div class="kcb">
           <template v-if="loan.kind === 'loan'">
-            <div><div class="sa-big wh-num" data-testid="loan-left">{{ pkr(loan.left) }}</div><div class="sa-bd">Balance remaining, of {{ pkr(loan.total) }}</div></div>
+            <div><div class="sa-big wh-num" data-testid="loan-left">{{ rs(loan.left) }}</div><div class="sa-bd">Balance remaining, of {{ rs(loan.total) }}</div></div>
             <div><div class="wh-bar" role="img" :aria-label="loan.pct + ' percent repaid'"><i :style="{ width: loan.pct + '%' }" /></div><div class="wh-cap"><span>{{ loan.paid }}<template v-if="loan.months"> of {{ loan.months }}</template> months paid</span><span>{{ loan.pct }}%</span></div></div>
-            <div><div class="wh-kv"><span>Monthly deduction</span><b class="wh-num">{{ loan.monthly > 0 ? pkr(loan.monthly) : 'Not fixed' }}</b></div><div class="wh-kv"><span>Months left</span><b class="wh-num">{{ loan.monthsLeft ?? '-' }}</b></div></div>
+            <div><div class="wh-kv"><span>Monthly deduction</span><b class="wh-num">{{ loan.monthly > 0 ? rs(loan.monthly) : 'Not fixed' }}</b></div><div class="wh-kv"><span>Months left</span><b class="wh-num">{{ loan.monthsLeft ?? '-' }}</b></div></div>
           </template>
           <template v-else-if="loan.kind === 'pending'">
-            <div><div class="sa-big wh-num">{{ pkr(loan.amount) }}</div><div class="sa-bd">Requested. It is waiting for approval.</div></div>
+            <div><div class="sa-big wh-num">{{ rs(loan.amount) }}</div><div class="sa-bd">Requested. It is waiting for approval.</div></div>
           </template>
           <div v-else class="wh-emp"><span class="ico"><Icon name="loan" :size="16" /></span><b>No active loan</b><p>If you take a loan, its balance and deductions will show here.</p></div>
           <span class="wh-go">Open My loan<Icon name="arrow" :size="14" /></span>
@@ -74,12 +73,12 @@ const todayN = computed(() => bdays.value.filter((b) => b.today).length)
         <div class="kch"><Icon name="coins" :size="16" /><b>My advances</b><span v-if="adv.pendingCount" class="pill wh-pill-a">{{ adv.pendingCount }} waiting</span><span v-else-if="adv.none" class="pill gray">None</span></div>
         <div class="kcb">
           <template v-if="!adv.none">
-            <div><div class="sa-big wh-num" data-testid="adv-to-deduct">{{ pkr(adv.toDeduct) }}</div><div class="sa-bd">Approved, still to be deducted</div></div>
+            <div><div class="sa-big wh-num" data-testid="adv-to-deduct">{{ rs(adv.toDeduct) }}</div><div class="sa-bd">Approved, still to be deducted</div></div>
             <div>
-              <div class="wh-kv"><span>Next deduction</span><b class="wh-num">{{ adv.nextDeduction > 0 ? pkr(adv.nextDeduction) + ', next payroll' : 'None due' }}</b></div>
-              <div class="wh-kv"><span>Pending requests</span><b class="wh-num">{{ adv.pendingCount }}<template v-if="adv.pendingCount"> ({{ pkr(adv.pendingAmount) }})</template></b></div>
+              <div class="wh-kv"><span>Next deduction</span><b class="wh-num">{{ adv.nextDeduction > 0 ? rs(adv.nextDeduction) + ', next payroll' : 'None due' }}</b></div>
+              <div class="wh-kv"><span>Pending requests</span><b class="wh-num">{{ adv.pendingCount }}<template v-if="adv.pendingCount"> ({{ rs(adv.pendingAmount) }})</template></b></div>
             </div>
-            <div v-if="adv.latest" class="wh-next">Latest request<b>{{ pkr(adv.latest.amount) }}, {{ adv.latest.day }}: {{ adv.latest.text }}</b></div>
+            <div v-if="adv.latest" class="wh-next">Latest request<b>{{ rs(adv.latest.amount) }}, {{ adv.latest.day }}: {{ adv.latest.text }}</b></div>
           </template>
           <div v-else class="wh-emp"><span class="ico"><Icon name="coins" :size="16" /></span><b>No advances yet</b><p>Ask for an advance and its status will show here. Approved advances are taken in full from your next pay.</p></div>
           <span class="wh-go">Open My advances<Icon name="arrow" :size="14" /></span>
