@@ -9,6 +9,7 @@ import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'
 import { isDenied } from '@/data/types'
 import { todayKarachi } from '@/logic/leave'
+import { employeeUsernameError, employeeSalaryError } from '@/logic/employeeIdentity'
 import * as E from '@/logic/employees'
 import { ppolPolicy, ppolGradeFor } from '@/logic/ppol'
 import { fail, ok, refused, useActor, logActivity } from './p6'
@@ -110,6 +111,8 @@ export const useEmployeesStore = defineStore('employees', () => {
     const data: Record<string, unknown> = { ...toData(f), updatedAt: Date.now() }
     if (!data.name || !data.username) return fail('Name and username are required.')
     const base = id ? byId(id) : null
+    const idErr = employeeUsernameError(String(data.username), String(base?.username || ''), rows.value.filter((x) => x._id !== id)) || employeeSalaryError(f.salary, base?.basicSalary, !base)
+    if (idErr) return fail(idErr)
     const err = E.hrmEmployeeFormError(data, f.salary, base, rows.value.filter((x) => x._id !== id), todayKarachi())
     if (err) return fail(err)
     // Date of birth (optional). It travels in the write only when it changed, so every other save is exactly what it was before this field existed.
