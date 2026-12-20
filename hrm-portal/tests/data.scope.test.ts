@@ -24,7 +24,7 @@ describe('registry maps Frappe-style doctypes to our collections and fields', ()
       'Employee Staff': 'employees', 'Attendance Correction': 'attendance_corrections', 'Attendance Excuse': 'attendance_excuses', 'Overtime Approval': 'overtime_approvals', 'Policy Change Log': 'policy_change_log',
       'Job Opening': 'job_openings', 'Job Applicant': 'job_applicants', Interview: 'interviews', 'Onboarding Task': 'onboarding_tasks', 'Department List': 'settings',
       'Employee Record': 'employees', 'Increment Log': 'increment_logs', Loan: 'loans', 'Employee Exit': 'employee_exits', 'Pay Rate': 'pay_rates', Activity: 'activity',
-      'Payslip Record': 'payslips', 'Payroll Run': 'payroll_runs', 'Employee Purchase': 'employee_purchases', 'Piece Paid': 'piece_paid', 'Gate Pass': 'gatepasses', 'Purchase Order': 'pos', 'Discount Ladder': 'hrm_discounts',
+      'Payslip Record': 'payslips', 'Payroll Run': 'payroll_runs', 'Employee Purchase': 'employee_purchases', 'Piece Paid': 'piece_paid', 'Gate Pass': 'gatepasses', 'Purchase Order': 'pos', 'Discount Ladder': 'hrm_discounts', 'Policy Public': 'hrm_policy_public',
     })
   })
   it('translates stored fields to portal names and drops what is not registered (no CNIC, no salary)', () => {

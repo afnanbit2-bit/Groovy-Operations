@@ -265,6 +265,15 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     staffSet: true,
     staffTx: true,
   },
+  // hrm_policy_public/leave: the worker-readable copy of the six leave rules (rules: read signedIn, write an owner only, exact keys). Written by the Policy save (stores/policy.ts), read by a worker's My leave (stores/leave.ts).
+  'Policy Public': {
+    doctype: 'Policy Public',
+    collection: 'hrm_policy_public',
+    scope: 'all',
+    own: null,
+    fields: identity(['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'updatedAt']),
+    staffSet: true,
+  },
   // hrm_policies/main: the policy document (firestore.rules:723, read isOM() only today).
   // hrm_policies/main: the policy document (firestore.rules, read isOM(); update isOwner, i.e. afnan/ammar). Phase 3 adds the shift / late / overtime keys under
   // their STORED names (identity), so logic/shifts.ts `shiftPolicy` can read the result exactly as the main app reads its own copy of the document.

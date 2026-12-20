@@ -643,6 +643,50 @@ module.exports=async function(){
     s.ok('the dead halfDayCountsAs setting is gone from the definitions and the defaults',!defs.some(x=>x.key==='halfDayCountsAs')&&!/halfDayCountsAs/.test(read('js/hrm.js')));
   }
 
+  s.section('the worker-readable copy of the leave rules (hrm_policy_public/leave): the document, the save path, the rules text');
+  {
+    const KEYS=['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick'];
+    const m=HL.hleaveMirror({leaveActive:true,leaveFrom:'2026-12-18',leaveYearStart:'04-01',leaveDaysAnnual:7,leaveDaysCasual:7,leaveDaysSick:7,holidays:[{date:'2026-12-25'}],paygrades:{P1:{}}},5);
+    s.ok('the copy is exactly the six leave keys plus updatedAt, nothing else from the policy',J(Object.keys(m).sort())===J(KEYS.concat(['updatedAt']).sort())&&J(HL.HLEAVE_POLICY_KEYS)===J(KEYS)&&m.leaveDaysAnnual===7&&m.leaveYearStart==='04-01'&&m.updatedAt===5);
+    const d=HL.hleaveMirror({},9);
+    s.ok('a missing or bad value is what hleavePolicy already reads it as (off, no start day, 01-01, 0 days = not set)',J(d)===J({leaveActive:false,leaveFrom:'',leaveYearStart:'01-01',leaveDaysAnnual:0,leaveDaysCasual:0,leaveDaysSick:0,updatedAt:9})&&HL.hleaveMirror(null,1).leaveDaysSick===0);
+    const b=HL.hleaveMirror({leaveActive:'true',leaveFrom:'soon',leaveYearStart:'13-40',leaveDaysAnnual:7.5,leaveDaysCasual:999,leaveDaysSick:''},1);
+    s.ok('a bad value never reaches the copy: non-boolean switch, bad date, bad MM-DD, fractional, over 366, blank',b.leaveActive===false&&b.leaveFrom===''&&b.leaveYearStart==='01-01'&&b.leaveDaysAnnual===0&&b.leaveDaysCasual===0&&b.leaveDaysSick===0);
+    s.ok('hleavePolicy gives the same answer from the copy as from the policy document',J(HL.hleavePolicy(HL.hleaveMirror(POLICY,1)))===J(HL.hleavePolicy(POLICY)));
+
+    // the save path: js/hrm.js _persistPolicyChange over the fake Firestore
+    const run=async(key,val,o)=>{
+      const a=SC.mkApp(Object.assign({leave:true,policies:{leaveActive:true,leaveDaysAnnual:7,leaveDaysCasual:7,leaveDaysSick:7}},o||{}));
+      let err=null;
+      try{await a.F._persistPolicyChange(key,a.F.hrmPolicies[key],val,'test reason');}catch(e){err=e;}
+      return{a,err};
+    };
+    const r1=await run('leaveDaysCasual',9);
+    const cp=r1.a.db.get('hrm_policy_public/leave');
+    s.ok('saving a leave key writes the copy from the policy AS SAVED (casual 9, annual and sick untouched)',!r1.err&&!!cp&&cp.leaveDaysCasual===9&&cp.leaveDaysAnnual===7&&cp.leaveDaysSick===7&&cp.leaveActive===true&&J(Object.keys(cp).sort())===J(KEYS.concat(['updatedAt']).sort()));
+    const paths=r1.a.db.log.plain.map(w=>w.path);
+    s.ok('the copy is written after the policy and before the log row (a failed log never leaves workers on the old days)',paths.indexOf('hrm_policies/main')>=0&&paths.indexOf('hrm_policy_public/leave')>paths.indexOf('hrm_policies/main')&&paths.findIndex(x=>/^policy_change_log\//.test(x))>paths.indexOf('hrm_policy_public/leave'));
+    const r2=await run('workingDaysPerMonth',27);
+    s.ok('a key that is not one of the six never writes the copy',!r2.err&&!r2.a.db.log.plain.some(w=>/^hrm_policy_public\//.test(w.path))&&r2.a.db.get('hrm_policy_public/leave')==null);
+    const r3=await run('leaveFrom','2027-01-01',{allow:(op,path)=>!/^hrm_policy_public\//.test(path)});
+    s.ok('a refused copy write never blocks the save: the policy and the log row stand, a plain toast says the copy was not updated',!r3.err&&r3.a.db.get('hrm_policies/main').leaveFrom==='2027-01-01'&&r3.a.db.log.plain.some(w=>/^policy_change_log\//.test(w.path))&&r3.a.db.get('hrm_policy_public/leave')==null&&/copy workers read/.test(J(r3.a.toasts)));
+    const hr=read('js/hrm.js');
+    s.ok('the write sits in a guard on the six keys and behind typeof, inside try/catch',/HLEAVE_POLICY_KEYS\.indexOf\(key\)>=0&&typeof hleaveMirror==='function'\)\{\s*try\{await setDoc\(doc\(db,'hrm_policy_public','leave'\),hleaveMirror\(hrmPolicies,Date\.now\(\)\)\);\}\s*catch/.test(hr));
+
+    // the rules text (the repo file; the delivery file is checked against it by hand, see the publish guide)
+    const rules=read('firestore.rules');
+    const blk=/match \/hrm_policy_public\/\{doc\} \{[\s\S]*?\n    }\n/.exec(rules);
+    s.ok('the rules have the hrm_policy_public block',!!blk);
+    const bl=blk?blk[0]:'';
+    s.ok('read: QA first, then any signed-in HRM user (no isOM, workers can read)',/allow read:\s+if isQaRead\(\) \|\| signedIn\(\);/.test(bl)&&!/isOM\(\)/.test(bl));
+    s.ok('write: owners only, the one doc id leave, the shape check; delete is never allowed',/allow create, update: if isOwner\(\) && doc == 'leave' && hppLeaveOk\(request\.resource\.data\);/.test(bl)&&/allow delete: if false;/.test(bl));
+    const only=/hasOnly\(\[([^\]]*)\]\)/.exec(bl),all=/hasAll\(\[([^\]]*)\]\)/.exec(bl);
+    const lst=x=>(x[1].match(/'(\w+)'/g)||[]).map(y=>y.replace(/'/g,''));
+    s.ok('the rules key list equals the six policy keys plus updatedAt, in hasOnly and hasAll',!!only&&!!all&&J(lst(only))===J(KEYS.concat(['updatedAt']))&&J(lst(all))===J(KEYS.concat(['updatedAt'])));
+    s.ok('the rules types and limits equal hleaveMirror (bool, day string, MM-DD string, whole days 0..366, updatedAt int)',/d\.leaveActive is bool/.test(bl)&&/d\.leaveFrom is string && d\.leaveFrom\.size\(\) <= 10/.test(bl)&&/d\.leaveYearStart is string && d\.leaveYearStart\.size\(\) == 5/.test(bl)&&['Annual','Casual','Sick'].every(t=>new RegExp('d\\.leaveDays'+t+' is int && d\\.leaveDays'+t+' >= 0 && d\\.leaveDays'+t+' <= 366').test(bl))&&/d\.updatedAt is int/.test(bl));
+    s.ok('hrm_policies itself is unchanged: workers still cannot read it',/match \/hrm_policies\/\{doc\} \{\s*allow read:\s+if isQaRead\(\) \|\| \(isOM\(\)\);/.test(rules));
+  }
+
   s.section('PHASE 3 breaks (failing-first proofs)');
   {
     const brk=(label,from,to,test,expectLabel)=>{let r;try{r=test(loadMut(from,to));}catch(e){r=false;}s.ok('break "'+label+'" fails "'+expectLabel+'"',r===false);};
