@@ -65,8 +65,8 @@
 .segb button{height:28px;padding:0 12px;border:0;background:none;border-radius:7px;font-size:12.5px;font-weight:500;color:var(--text2);cursor:pointer}
 .segb button.on{background:var(--btn-bg);color:var(--btn-fg)}
 .note-box{font-size:12.5px;color:var(--text2);background:var(--surface2);padding:8px 10px;border-radius:8px;line-height:1.45}
-.live{font-size:12.5px;color:var(--g-fg);background:var(--g-bg);padding:8px 10px;border-radius:8px;line-height:1.45}
-.live.bad{color:var(--r-fg);background:var(--r-bg)}
+.live{font-size:12.5px;color:var(--text2);background:var(--surface);border:1px solid var(--border2);padding:8px 10px;border-radius:8px;line-height:1.45}
+.live.bad{color:var(--r-fg);background:var(--r-bg);border-color:transparent}
 .cust{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .cust-box{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--border2);border-radius:10px;background:var(--surface2)}
 .cust-box .inp{background:var(--surface)}

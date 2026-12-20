@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Shift Requests (mock screens-b 'shift-requests'). Owners and managers only: a worker's shift change goes through the Kiosk (the router sends a worker Home).
 // Inbox and All requests, a card for each request, Approve / Reject with an optional note, and "New request" on a person's behalf. An approved request
-// changes that person's shift for those dates only, and the late, early leave and overtime maths then use it (logic/shifts.ts requestFor). Afnan, Ammar and
+// changes that person's shift for those dates only (or, with no dates, from the day it is decided), and the late, early leave and overtime maths then use it (logic/shifts.ts requestFor). Afnan, Ammar and
 // Mustafa answer; Arfat and the read-only QA account only look. Writes need VITE_SHIFT_REQUESTS_WRITE (default on) and the proposed rules (rules/shift_requests.rules.txt).
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
@@ -51,7 +51,8 @@ const err = ref('')
 const shiftOptions = computed(() => R.REQUEST_SHIFTS.map((k) => ({ value: k, label: R.shiftLabel(att.rawPolicy, k) })))
 const isCustom = computed(() => f.value.shift === R.CUSTOM)
 const isDept = computed(() => f.value.scope === 'department')
-const showDates = computed(() => !isDept.value || f.value.dates)
+const showDates = computed(() => f.value.dates)
+const whoText = computed(() => (isDept.value ? 'the department' : 'this person'))
 /** 15-minute steps from 5:00 am to 11:45 pm, stored as HH:MM and shown on the 12-hour clock. */
 const TIMES = Array.from({ length: 72 }, (_, i) => 300 + i * 15).map((m) => {
   const v = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
@@ -106,7 +107,7 @@ async function create() {
           <div class="sb-kv">
             <span v-if="R.isDeptRequest(r)">Applies to: <b>{{ R.appliesText(r, D.peopleIn(r.department, st.people)) }}</b></span>
             <span v-else>Department: <b>{{ r.department || 'Not set' }}</b></span>
-            <span v-if="!R.isDeptRequest(r)">Current shift: <b>{{ R.currentShiftLabel(att.rawPolicy, emp(r.employeeId) || { department: r.department }, r.fromDate) }}</b></span>
+            <span v-if="!R.isDeptRequest(r)">Current shift: <b>{{ R.currentShiftLabel(att.rawPolicy, emp(r.employeeId) || { department: r.department }, r.fromDate || todayKarachi()) }}</b></span>
             <span>Asked for: <b>{{ R.shiftLabel(att.rawPolicy, r.shift, r) }}</b></span>
             <span>From: <b>{{ R.periodText(r, r.status).from }}</b></span>
             <span>To: <b>{{ R.periodText(r, r.status).to }}</b></span>
@@ -151,14 +152,14 @@ async function create() {
           <div v-if="badTimes" class="live bad" role="alert" data-testid="sr-preview">End time must be after the start time.</div>
           <div v-else class="live" data-testid="sr-preview"><b>{{ preview }}</b><br /><span style="opacity: 0.85">{{ R.previewNote(att.rawPolicy) }}</span></div>
         </div>
-        <div v-if="isDept" class="kf" style="grid-column: 1 / -1"><label>Dates</label>
-          <div class="tg-row"><button type="button" class="tgl" :class="{ on: f.dates }" role="switch" :aria-checked="f.dates" aria-label="Set dates" data-testid="sr-dates" @click="f.dates = !f.dates" /><span>Set dates</span><span v-if="!f.dates" class="muted" style="font-size: 12px">Optional</span></div>
+        <div class="kf" style="grid-column: 1 / -1"><label>Dates</label>
+          <div class="tg-row"><button type="button" class="tgl" :class="{ on: f.dates }" role="switch" :aria-checked="f.dates" aria-label="Set dates" data-testid="sr-dates" @click="f.dates = !f.dates; err = ''" /><span>Set dates</span><span v-if="!f.dates" class="muted" style="font-size: 12px">Optional</span></div>
         </div>
         <template v-if="showDates">
           <div class="kf"><label for="sr-f">From</label><input id="sr-f" v-model="f.from" class="inp" type="date" /></div>
           <div class="kf"><label for="sr-t">To</label><input id="sr-t" v-model="f.to" class="inp" type="date" /></div>
         </template>
-        <div v-else class="kf" style="grid-column: 1 / -1"><div class="note-box" data-testid="sr-standing-note">No end date: once approved, this applies to the department from the day it is decided, until another request replaces it. It does not change the department's default shift.</div></div>
+        <div v-else class="kf" style="grid-column: 1 / -1"><div class="note-box" data-testid="sr-standing-note">No end date: once approved, this applies to {{ whoText }} from the day it is decided, until another request replaces it. It does not change {{ isDept ? "the department's default shift" : "this person's usual shift" }}.</div></div>
         <div class="kf" style="grid-column: 1 / -1"><label for="sr-n">Why (5 to 300 characters)</label><textarea id="sr-n" v-model="f.why" class="inp ta" rows="3" /></div>
       </div>
       <div v-if="err" class="se-err" role="alert" data-testid="sr-error">{{ err }}</div>

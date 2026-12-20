@@ -46,11 +46,17 @@ describe('buildRequest: scope, custom times, dates', () => {
     expect(build({ shift: 'nope' })).toEqual({ error: 'Pick a shift.' })
     expect(data({ customStart: '08:00', customEnd: '09:00', customLunch: 45 })).toMatchObject({ customStart: '', customEnd: '', customLunch: 0 })
   })
-  it('a person request still needs both days', () => {
+  it('a person request with dates on still needs both days', () => {
     const DAYS = 'Pick a From day, and a To day that is the same or later.'
     expect(build({ from: '', to: '' })).toEqual({ error: DAYS })
     expect(build({ ...cust, from: '2026-12-22', to: '2026-12-21' })).toEqual({ error: DAYS })
-    expect(build({ dates: false, from: '', to: '' })).toEqual({ error: DAYS }) // "dates off" is a department-only option
+  })
+  it('a person request with dates off stores no dates (standing), for a template and for a custom shift', () => {
+    expect(data({ dates: false, from: '2026-12-21', to: '2026-12-23' })).toMatchObject({ scope: 'person', employeeId: 'e1', shift: 'office', fromDate: '', toDate: '' })
+    expect(data({ ...cust, dates: false, from: '', to: '' })).toMatchObject({ scope: 'person', shift: 'custom', customStart: '08:00', fromDate: '', toDate: '' })
+    expect(build({ dates: false, empId: 'nobody' })).toEqual({ error: 'Pick a person.' })
+    expect(build({ ...cust, dates: false, customEnd: '07:00' })).toEqual({ error: 'The end time must be after the start time.' })
+    expect(build({ dates: true, from: '2026-12-23', to: '2026-12-21' })).toEqual({ error: 'Pick a From day, and a To day that is the same or later.' }) // ticked: From after To is still refused
   })
 
   const dept = { scope: 'department', department: 'Stitching', empId: '', dates: true }
@@ -221,10 +227,40 @@ describe('golden: template requests are unchanged', () => {
     expect(S.requestFor(l, 'e1', '2026-12-22')!._id).toBe('a')
     expect(S.requestFor(l, 'e3', '2026-12-22')).toBeNull()
   })
-  it('a person request with no dates is still unusable', () => {
-    const l = [apr('a', { scope: 'person', employeeId: 'e1', shift: 'cutting', fromDate: '', toDate: '' })] as S.ShiftRequest[]
-    expect(S.requestFor(l, 'e1', '2026-12-22')).toBeNull()
-    expect(S.requestIssues(l).map((i) => i.kind)).toEqual(['bad_dates'])
+  it('a person request with no dates is standing: from the Karachi day it was decided, no end', () => {
+    const decidedAt = Date.parse('2026-12-21T10:00:00+05:00')
+    const l = [apr('a', { scope: 'person', employeeId: 'e1', shift: 'cutting', fromDate: '', toDate: '', decidedAt })] as S.ShiftRequest[]
+    expect(S.requestFor(l, 'e1', '2026-12-20')).toBeNull()
+    expect(S.requestFor(l, 'e1', '2026-12-21')!._id).toBe('a')
+    expect(S.requestFor(l, 'e1', '2031-01-01')!._id).toBe('a')
+    expect(S.requestFor(l, 'e3', '2026-12-22')).toBeNull()
+    expect(S.requestIssues(l)).toEqual([])
+  })
+  it('a person request with no dates and no decision time, or with one date only, is unusable', () => {
+    const none = [apr('a', { scope: 'person', employeeId: 'e1', shift: 'cutting', fromDate: '', toDate: '', decidedAt: 0 })] as S.ShiftRequest[]
+    expect(S.requestFor(none, 'e1', '2026-12-22')).toBeNull()
+    expect(S.requestIssues(none).map((i) => i.kind)).toEqual(['bad_dates'])
+    const half = [apr('b', { scope: 'person', employeeId: 'e1', shift: 'cutting', fromDate: '2026-12-20', toDate: '', decidedAt: 1 })] as S.ShiftRequest[]
+    expect(S.requestFor(half, 'e1', '2026-12-22')).toBeNull()
+  })
+  it('a later standing person request replaces the earlier one; a later dated one wins its days, then the standing one is back', () => {
+    const d1 = Date.parse('2026-12-21T10:00:00+05:00'), d2 = Date.parse('2026-12-24T10:00:00+05:00'), d3 = Date.parse('2026-12-26T10:00:00+05:00')
+    const l = [
+      apr('s1', { employeeId: 'e1', shift: 'cutting', fromDate: '', toDate: '', decidedAt: d1 }),
+      apr('s2', { employeeId: 'e1', shift: 'office', fromDate: '', toDate: '', decidedAt: d2 }),
+      apr('x', { employeeId: 'e1', shift: 'stitching', fromDate: '2026-12-28', toDate: '2026-12-29', decidedAt: d3 }),
+    ] as S.ShiftRequest[]
+    expect(S.requestFor(l, 'e1', '2026-12-22')!._id).toBe('s1')
+    expect(S.requestFor(l, 'e1', '2026-12-25')!._id).toBe('s2')
+    expect(S.requestFor(l, 'e1', '2026-12-28')!._id).toBe('x')
+    expect(S.requestFor(l, 'e1', '2026-12-30')!._id).toBe('s2')
+    expect(S.requestIssues(l).filter((i) => i.kind === 'overlap').length).toBe(3)
+  })
+  it('a standing person request beats the person\'s own override and the department default, and drives the maths', () => {
+    const l = [apr('s', { employeeId: 'e1', shift: 'custom', customStart: '08:00', customEnd: '16:00', customLunch: 45, fromDate: '', toDate: '', decidedAt: Date.parse('2026-12-21T10:00:00+05:00') })] as S.ShiftRequest[]
+    expect(S.resolveShift({ ...E('e1'), shiftStart: '10:00', shiftEnd: '18:00' }, '2026-12-23', POL, l)).toMatchObject({ start: '08:00', end: '16:00', source: 'request', requestId: 's' })
+    expect(S.lateCutoff(E('e1'), '2026-12-23', POL, l)).toBe('08:30')
+    expect(S.lateCutoff(E('e1'), '2026-12-20', POL, l)).not.toBe('08:30')
   })
 })
 
@@ -241,6 +277,14 @@ describe('words', () => {
     const d = data({ scope: 'department', department: 'Stitching', dates: false, ...cust }) as R.ShiftReq
     expect(R.isStanding(d)).toBe(true)
     expect(R.isStanding(data())).toBe(false)
+    const p = data({ dates: false, ...cust }) as R.ShiftReq
+    expect(R.isStanding(p)).toBe(true)
+    expect(R.isDeptRequest(p)).toBe(false)
+    expect(R.periodText(p, 'waiting')).toEqual({ from: 'On approval', to: 'No end date' })
+    expect(R.periodText({ ...p, decidedAt: Date.parse('2026-12-21T10:00:00+05:00') }, 'approved')).toEqual({ from: '21 Dec 2026', to: 'No end date' })
+    expect(R.noticeFor({ ...p, _id: 'x' }, 'approved', POL).message).toBe('You are on the Custom shift (8:00 am to 4:00 pm) from now on.')
+    // a standing PERSON request is never the department's standing note
+    expect(R.standingByDept([{ ...p, status: 'approved', decidedAt: 5 }])).toEqual({})
     expect(R.periodText(d, 'waiting')).toEqual({ from: 'On approval', to: 'No end date' })
     expect(R.periodText({ ...d, decidedAt: Date.parse('2026-12-21T10:00:00+05:00') }, 'approved')).toEqual({ from: '21 Dec 2026', to: 'No end date' })
   })

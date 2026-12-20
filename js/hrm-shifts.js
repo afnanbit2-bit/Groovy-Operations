@@ -274,7 +274,7 @@ function hshiftMatchDept(text,pol){
 
 /* ───────────── Shift requests (approved ones change a person's shift for the days they cover) ─────────────
    Firestore shift_requests/{auto id}: {employeeId,shift,fromDate,toDate,reason,status,requestedBy,createdAt,decidedBy,decidedAt,decisionNote} plus, since PR B,
-   scope ('person' default | 'department', then employeeId 'dept:<name>' and department), customStart/customEnd/customLunch. A department request with no dates is
+   scope ('person' default | 'department', then employeeId 'dept:<name>' and department), customStart/customEnd/customLunch. A request (department or person) with no dates is
    standing: from the Karachi day it was decided, open-ended. Mirrored by the HRM portal's shifts logic (held equal by a parity test).
    `shift` is a template KEY (HSHIFT_TEMPLATE_ORDER) or 'custom'. fromDate/toDate are inclusive Asia/Karachi days. Only status 'approved' ever counts.
    Everything here is pure: the approved list is an optional input and undefined or empty changes nothing anywhere. */
@@ -286,7 +286,7 @@ function _hshiftReqDept(r){return _hshiftNormText(r.department);}
 function _hshiftReqSubject(r){return _hshiftReqIsDept(r)?'d:'+_hshiftReqDept(r):'p:'+_hshiftReqId(r);}
 // Karachi has no daylight saving: a fixed +5 hours.
 function _hshiftKarachiDay(ms){return new Date(ms+5*3600000).toISOString().slice(0,10);}
-// The inclusive days a request covers, or null when it has none that can be used. A department request with no dates is standing:
+// The inclusive days a request covers, or null when it has none that can be used. A request (department or person) with no dates is standing:
 // from the Karachi day it was decided on, no end (same as the HRM portal's reqSpan).
 function _hshiftReqSpan(r){
   if(_hshiftReqIsDept(r)){
@@ -302,7 +302,13 @@ function _hshiftReqSpan(r){
     const to=hasTo?r.toDate:'9999-12-31';
     return to>=from?{from,to}:null;
   }
-  return _hshiftReqId(r)!==''&&_hshiftIsDay(r.fromDate)&&_hshiftIsDay(r.toDate)&&r.toDate>=r.fromDate?{from:r.fromDate,to:r.toDate}:null;
+  if(_hshiftReqId(r)==='')return null;
+  if(!r.fromDate&&!r.toDate){
+    // a person request with no dates is standing too: from the Karachi day it was decided on, no end
+    if(typeof r.decidedAt!=='number'||!isFinite(r.decidedAt)||r.decidedAt<=0)return null;
+    return {from:_hshiftKarachiDay(r.decidedAt),to:'9999-12-31'};
+  }
+  return _hshiftIsDay(r.fromDate)&&_hshiftIsDay(r.toDate)&&r.toDate>=r.fromDate?{from:r.fromDate,to:r.toDate}:null;
 }
 // Is this an approved request with a usable subject and range? (the shift key is checked separately so an unknown one can be flagged)
 function _hshiftReqUsable(r){
@@ -353,7 +359,7 @@ function hshiftRequestFor(requests,empId,dateStr,dept){
     for(let i=0;i<list.length;i++){
       const r=list[i];
       if(r.status!=='approved')continue;
-      if(!_hshiftReqIsDept(r)&&(dateStr<r.fromDate||dateStr>r.toDate))continue;   // cheap checks first: this runs for every person and day of a payroll window
+      if(!_hshiftReqIsDept(r)&&r.fromDate&&(dateStr<r.fromDate||dateStr>r.toDate))continue;   // cheap checks first: this runs for every person and day of a payroll window
       if(!_hshiftReqUsable(r)||!_hshiftReqKnown(r))continue;
       const sp=_hshiftReqSpan(r);
       if(dateStr<sp.from||dateStr>sp.to)continue;
