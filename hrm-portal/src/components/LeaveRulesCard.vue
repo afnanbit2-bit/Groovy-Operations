@@ -251,7 +251,7 @@ async function save() {
 
     <div class="la-card" data-testid="rules-approvers">
       <h3>Who approves leave</h3>
-      <p class="la-hint">{{ editing ? 'Anyone listed can approve and reject leave, and reverse auto-deducted absences. At least one person is needed.' : 'Anyone listed can approve and reject leave, and reverse auto-deducted absences.' }}</p>
+      <p class="la-hint">{{ editing ? 'Anyone listed sees the approvals. Only Ammar, Afnan and Mustafa can save a decision or reverse an auto-deducted absence. At least one person is needed.' : 'Anyone listed sees the approvals. Only Ammar, Afnan and Mustafa can save a decision or reverse an auto-deducted absence.' }}</p>
       <div class="la-chips">
         <span v-for="a in shown.appr" :key="a" class="la-chip" :data-approver="a">{{ nameOf(a) }}<button v-if="editing" type="button" :aria-label="'Remove ' + nameOf(a)" :disabled="lastOne" @click="removeApprover(a)"><Icon name="x" :size="12" /></button></span>
         <button v-if="editing" class="btn out sm" type="button" data-testid="appr-add" :disabled="draft.appr.length >= APPROVERS_MAX" @click="pick = !pick"><Icon name="plus" :size="13" />Add person</button>

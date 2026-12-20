@@ -9,7 +9,7 @@ import LeaveAv from './LeaveAv.vue'
 import LeaveCells from './LeaveCells.vue'
 import { useLeaveStore } from '@/stores/leave'
 import { useToast } from '@/composables'
-import { LEAVE_TYPE_INFO, type LeaveRow } from '@/logic/leave'
+import { ASK_REVERSE, LEAVE_TYPE_INFO, type LeaveRow } from '@/logic/leave'
 import { PAID_TYPES, TYPE_NAME, boardFilter, boardRows, boardStats, nf, plural, type BoardRow } from '@/logic/leaveBoard'
 import { autoReason, dayShort } from '@/logic/leaveWords'
 import { whenText } from '@/logic/dates'
@@ -163,6 +163,7 @@ async function doReverse(empId: string) {
                 <div class="row"><button class="btn out" type="button" @click="rv.date = ''">Cancel</button><button class="btn pri" type="button" data-testid="reverse-go" :disabled="rv.busy" @click="doReverse(r.person.id)">{{ rv.confirm ? 'Reverse anyway' : 'Reverse this absence' }}</button></div>
               </div>
             </div>
+            <div v-if="lv.askAnother" class="la-hint" data-testid="reverse-ask" style="margin: 8px 0 0">{{ ASK_REVERSE }}</div>
             <div v-if="lv.notListed" class="la-hint" style="margin: 8px 0 0">You are not on the list of people who approve leave, so days cannot be reversed from here.</div>
             <div class="la-ev" data-testid="requested-leave">
               <div class="top"><b>Requested leave</b><span class="la-pill o">{{ waiting(r.person.id) ? waiting(r.person.id) + ' pending' : 'Approved' }}</span></div>

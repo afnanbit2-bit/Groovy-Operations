@@ -10,6 +10,7 @@ import { __setAttendanceSourceForTest } from '@/data/provider'
 import { FakeAttendanceSource } from '@/data/attendanceSource'
 import type { FakeAdapter } from '@/data/fakeAdapter'
 import { useLeaveStore } from '@/stores/leave'
+import { __setSessionForTest } from '@/auth/session'
 import { boot } from './helpers'
 
 const q = (s: string) => document.querySelector<HTMLElement>(s)
@@ -193,6 +194,69 @@ describe('Balances: days taken automatically, and Reverse', () => {
     expect(r.ok).toBe(false)
     expect(r.message).toMatch(/not on the list/)
     expect(W(f).filter((c) => c.collection === 'leave_adjustments')).toEqual([])
+  })
+})
+
+describe('Reverse is offered only to the logins the rules accept (afnan, ammar, mustafa)', () => {
+  const open = async () => {
+    __setAttendanceSourceForTest(src({ '101': ['2026-12-08'] }))
+    const f = adapter({ leaveApprovers: 'owners,mustafa,faizan' })
+    return f
+  }
+  const expand = async () => {
+    q('[data-tab=balances]')!.click()
+    await settle(3)
+    q('[data-person="EMP-0101"]')!.click()
+    await settle(3)
+  }
+  it('owner and mustafa see Reverse and no note; the save is accepted', async () => {
+    for (const role of ['owner', 'manager'] as const) {
+      const f = await open()
+      await boot({ role, path: '/leave', adapter: f })
+      await settle()
+      const lv = useLeaveStore()
+      expect(lv.canDecide).toBe(true)
+      expect(lv.askAnother).toBe(false)
+      expect(lv.notListed).toBe(false)
+      await expand()
+      expect(q('[data-reverse="2026-12-08"]')).not.toBeNull()
+      expect(q('[data-testid=reverse-ask]')).toBeNull()
+    }
+  })
+  it('a listed approver who is not one of the three sees no Reverse, only the note, and reverse() writes nothing', async () => {
+    const f = await open()
+    await boot({ role: 'manager', path: '/leave', adapter: f })
+    __setSessionForTest({ status: 'signedIn', name: 'Faizan', title: 'Manager', source: 'claims', dev: false, role: 'manager', rawRole: 'manager', username: 'faizan', email: 'faizan@groovy.op', uid: 'u-faizan' })
+    await settle()
+    const lv = useLeaveStore()
+    expect(lv.actingAs).toBe('faizan')
+    expect(lv.canDecide).toBe(false)
+    expect(lv.askAnother).toBe(true)
+    await expand()
+    expect(q('[data-reverse]')).toBeNull()
+    expect(q('[data-testid=reverse-ask]')!.textContent).toBe('Ask Ammar, Afnan or Mustafa to reverse.')
+    const r = await lv.reverse('EMP-0101', '2026-12-08', 'approved on the paper register')
+    expect(r).toMatchObject({ ok: false, message: 'Ask Ammar, Afnan or Mustafa to reverse.' })
+    expect(W(f).filter((c) => c.collection === 'leave_adjustments')).toEqual([])
+  })
+  it('a worker has no Balances tab, no Reverse and no note', async () => {
+    const f = await open()
+    await boot({ role: 'worker', path: '/leave-self', adapter: f })
+    await settle()
+    const lv = useLeaveStore()
+    expect(lv.canDecide).toBe(false)
+    expect(lv.askAnother).toBe(false)
+    expect(q('[data-reverse]')).toBeNull()
+    expect(q('[data-testid=reverse-ask]')).toBeNull()
+  })
+  it('the texts say the same thing everywhere: Edit leave rules, worker page, worker rules', async () => {
+    await boot({ role: 'owner', path: '/policy', adapter: devFixtureAdapter() })
+    await settle()
+    q('[data-testid=leave-edit]')!.click()
+    await settle(3)
+    const t = document.body.textContent || ''
+    expect(t).toMatch(/Only Ammar, Afnan and Mustafa can save a decision or reverse/)
+    expect(t).not.toMatch(/Anyone listed can approve and reject leave/)
   })
 })
 

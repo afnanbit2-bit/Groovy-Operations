@@ -56,6 +56,8 @@ export const useLeaveStore = defineStore('leave', () => {
   const canDecide = computed(() => isStaff.value && !session.isQa.value && L.leaveApprover(policy.value, actingAs.value))
   /** the login is rules-allowed to save a decision but an owner took them off the approvers list: said plainly on the screens */
   const notListed = computed(() => isStaff.value && !session.isQa.value && L.leaveCan(actingAs.value) && !L.approverListed(policy.value, actingAs.value))
+  /** listed as an approver but not one of the three logins the rules accept: sees no Reverse button, only a note */
+  const askAnother = computed(() => isStaff.value && !session.isQa.value && L.approverListed(policy.value, actingAs.value) && !L.leaveCan(actingAs.value))
   const holidayOf = computed(() => L.holidayFn(rawPolicy.value))
   const active = computed(() => state.value === 'on')
   const year = computed(() => L.leaveYearOf(today.value, policy.value.yearStart))
@@ -321,7 +323,7 @@ export const useLeaveStore = defineStore('leave', () => {
    * reversal). One stored record (leave_adjustments, id = person + date, create-only) and an activity line. A day inside a PAID payslip is locked; inside an approved one it asks first.
    */
   async function reverse(empId: string, date: string, reason: string, opts: { confirmApproved?: boolean } = {}): Promise<Done> {
-    if (!canDecide.value) return fail(notListed.value ? 'You are not on the list of people who approve leave. An owner can add you in Policy.' : 'Only an approver can reverse a day.')
+    if (!canDecide.value) return fail(notListed.value ? 'You are not on the list of people who approve leave. An owner can add you in Policy.' : askAnother.value ? L.ASK_REVERSE : 'Only an approver can reverse a day.')
     const why = String(reason || '').trim()
     if (why.length < 5) return fail('Write why (at least 5 characters). It is kept with the reversal.')
     if (why.length > 300) return fail('Keep the reason under 300 characters.')
@@ -355,5 +357,5 @@ export const useLeaveStore = defineStore('leave', () => {
     return { ok: true, message: 'Reversed. The day is back on ' + L.LEAVE_TYPE_INFO[type as L.LeaveType].label + '.' }
   }
 
-  return { policy, state, rows, pendingIds, people, status, error, readFault, today, year, isStaff, actingAs, canDecide, notListed, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide, adjustments, absences, autoStatus, autoWanted, autoEvents, loadAuto, copyHolidays, reverse, loadSlips, lockOf }
+  return { policy, state, rows, pendingIds, people, status, error, readFault, today, year, isStaff, actingAs, canDecide, notListed, askAnother, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide, adjustments, absences, autoStatus, autoWanted, autoEvents, loadAuto, copyHolidays, reverse, loadSlips, lockOf }
 })

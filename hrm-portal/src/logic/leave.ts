@@ -73,6 +73,8 @@ export interface LeavePolicy {
   invalid: string[]
 }
 
+/** shown to a listed approver the Firestore rules will not accept (leave_adjustments and leave decisions are create/update only for afnan, ammar, mustafa) */
+export const ASK_REVERSE = 'Ask Ammar, Afnan or Mustafa to reverse.'
 export const NOT_LISTED = 'You are not on the list of people who approve leave. An owner can add you in Policy, Leave.'
 /** hleaveCan */
 export function leaveCan(u: unknown): boolean {

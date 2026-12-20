@@ -102,7 +102,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
 
         <div v-if="known && lv.autoWanted" class="la-card" data-testid="auto-days">
           <div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start">
-            <div><h3>Days taken automatically</h3><p class="la-hint">You were absent and no request was sent. Newest first. An approver can reverse a day taken by mistake.</p></div>
+            <div><h3>Days taken automatically</h3><p class="la-hint">You were absent and no request was sent. Newest first. Ammar, Afnan or Mustafa can reverse a day taken by mistake.</p></div>
             <span class="la-pill n">{{ events.length - reversedN }} {{ events.length - reversedN === 1 ? 'absence' : 'absences' }}{{ reversedN ? ', ' + reversedN + ' reversed' : '' }}</span>
           </div>
           <div class="la-takes">
