@@ -8,6 +8,8 @@ import Icon from '@/components/Icon.vue'
 import GradeSprite from '@/components/GradeSprite.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import ReportTile from '@/components/ReportTile.vue'
+import WorkerHomeCards from '@/components/WorkerHomeCards.vue'
+import { useBirthdaysStore } from '@/stores/birthdays'
 import { useReportsStore, type Run } from '@/stores/reports'
 import { useSession } from '@/auth/session'
 import { useMeStore } from '@/stores/me'
@@ -38,6 +40,7 @@ const k = useKioskStore()
 const att = useAttendanceStore()
 const a = useAnnouncementsStore()
 const notes = useNotificationsStore()
+const bday = useBirthdaysStore()
 const annOn = useFeature('announcements')
 const selfOn = useFeature('selfService')
 const kioskOn = useFeature('kiosk')
@@ -60,6 +63,8 @@ onMounted(() => {
   if (staff.value) void rq.loadAtt(selfOn.value)
   if (staff.value) void loadStaffIn()
   if (annOn.value) void a.load()
+  // An owner opening Home brings the worker-readable birthdays copy up to date if it is missing or different (silent when the rules do not allow it).
+  if (staff.value) void bday.load().then(() => bday.backfill())
   void me.load().then(async () => {
     if (kioskOk.value) await k.load()
   })
@@ -156,7 +161,7 @@ async function gotIt(id?: string) {
       <div class="sa-kpi" style="cursor: pointer" data-testid="kpi-staff-in" @click="router.push('/attendance')"><span class="l"><Icon name="clock" :size="14" />Staff IN today</span><span class="v">{{ staffIn ? staffIn.in : dash }}</span><span class="s">{{ staffIn ? `of ${staffIn.tracked} tracked` : 'Open Attendance' }}</span></div>
     </div>
 
-    <template v-else>
+    <WorkerHomeCards v-else>
       <div class="sa-wgrid" data-testid="worker-cards">
         <section class="kcard"><div class="kch"><b>Annual leave</b></div><div class="kcb"><div class="sa-big">{{ annualLeft == null ? dash : annualLeft + ' days' }}</div><div class="sa-bd">{{ annualLeft == null ? 'Shown once leave is switched on for you.' : 'Left this year.' }}</div></div></section>
         <section class="kcard"><div class="kch"><b>My requests</b></div><div class="kcb"><div class="sa-big">{{ show(myPending) }}</div><div class="sa-bd">{{ myPending == null ? 'Shown once leave is switched on for you.' : 'Leave requests waiting.' }}</div></div></section>
@@ -168,7 +173,7 @@ async function gotIt(id?: string) {
           <div v-else class="sa-bd">{{ ps.status === 'ready' ? 'No payslips yet.' : ps.status === 'unlinked' ? 'Your login is not linked to an employee record yet.' : dash }}</div>
         </div>
       </section>
-    </template>
+    </WorkerHomeCards>
 
     <section class="kcard" data-testid="home-announcements">
       <div class="kch"><b>Announcements</b><button class="btn out sm" type="button" @click="router.push('/announcements')">View all</button></div>

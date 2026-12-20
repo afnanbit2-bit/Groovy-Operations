@@ -145,17 +145,3 @@ export function anniversaries(people: Array<{ name: string; department: string; 
   }
   return out.sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0)).slice(0, limit)
 }
-/** Birthdays need a birth date, which no staff record holds today (verified: no dob/birth field in js/ or the rules), so this takes whatever is passed. */
-export function birthdays(people: Array<{ name: string; department: string; birthDate?: string }>, today: string, limit = 6): Occasion[] {
-  const y = +today.slice(0, 4)
-  const out: Occasion[] = []
-  for (const p of people) {
-    if (!isDay(p.birthDate)) continue
-    let d = `${y}-${p.birthDate.slice(5)}`
-    if (!isDay(d)) d = `${y}-${p.birthDate.slice(5, 7)}-28`
-    if (d < today) d = `${y + 1}-${p.birthDate.slice(5)}`
-    if (!isDay(d)) d = `${y + 1}-${p.birthDate.slice(5, 7)}-28`
-    out.push({ name: p.name, department: p.department, iso: d, years: 0 })
-  }
-  return out.sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0)).slice(0, limit)
-}

@@ -15,12 +15,15 @@ import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
 import { mergeDepts } from '@/logic/departments'
 import { useDepartmentsStore } from './departments'
+import { useBirthdaysStore } from './birthdays'
+import { upcoming } from '@/logic/birthdays'
 
 const fail = (message: string): Done => ({ ok: false, message })
 
 export const useAnnouncementsStore = defineStore('announcements', () => {
   const store = useStore()
   const deptStore = useDepartmentsStore()
+  const bday = useBirthdaysStore()
   const session = useSession()
   const me = useMeStore()
   const list = ref<N.Announcement[]>([])
@@ -48,6 +51,7 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
       reads.value = (await store.value.list<Record<string, unknown>>('Announcement Read')).map((r) => storedRow<N.AnnouncementRead>('Announcement Read', r))
       if (poster.value) {
         void deptStore.load()
+        void bday.load().then(() => bday.backfill()) // staff read the shared copy; an owner also brings it up to date
         const sd = await store.value.list<{ department?: string; grade?: string; active?: boolean }>('Staff Directory').catch(() => [])
         // join dates come from the employee list, which only owners and managers can read (a worker gets no anniversaries card)
         const emps = await store.value.list<EmployeeRecord>('Employee').catch(() => [])
@@ -60,9 +64,9 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
     }
   }
 
-  /** Auto items. Anniversaries from joining dates (owner and manager only). Birthdays: no birth date is stored anywhere yet, so none. */
+  /** Auto items. Anniversaries from joining dates (owner and manager only). Birthdays from the shared birthdays copy (day and month only), the next six. */
   const anniversaries = computed(() => N.anniversaries(roster.value, today.value))
-  const birthdays = computed(() => N.birthdays([], today.value))
+  const birthdays = computed(() => upcoming(bday.items, today.value, 6, 366).map((b) => ({ name: b.name, department: b.department, iso: b.iso, years: 0 })))
   const departments = computed(() => mergeDepts(staff.value.map((s) => s.department), roster.value.map((s) => s.department), deptStore.extras))
   const active = computed(() => N.visible(list.value, { poster: poster.value, who: who.value, today: today.value, expired: false }))
   const expired = computed(() => N.visible(list.value, { poster: poster.value, who: who.value, today: today.value, expired: true }))
