@@ -5297,6 +5297,11 @@ async function _persistPolicyChange(key,oldValue,newValue,reason,opts){
   await updateDoc(doc(db,'hrm_policies','main'),{[key]:newValue,lastUpdatedBy:session.name,lastUpdatedAt:Date.now()});
   if(!hrmPolicies)hrmPolicies={};
   hrmPolicies[key]=newValue;
+  // Worker copy of the six leave rules (hrm_policy_public/leave): a worker cannot read hrm_policies. Best effort, BEFORE the log rows: the save above has stood, so a failure is only a notice.
+  if(typeof HLEAVE_POLICY_KEYS!=='undefined'&&HLEAVE_POLICY_KEYS.indexOf(key)>=0&&typeof hleaveMirror==='function'){
+    try{await setDoc(doc(db,'hrm_policy_public','leave'),hleaveMirror(hrmPolicies,Date.now()));}
+    catch(e){showToast('Saved, but the copy workers read for their leave days could not be updated ('+(e&&e.message?e.message:'refused')+'). Workers will not see their days left until a leave rule is saved again.',true);}
+  }
   // Log
   const logRef=doc(collection(db,'policy_change_log'));
   const logData={id:logRef.id,policyKey:key,oldValue,newValue,changedBy:session.name,changedAt:Date.now(),reason:reason||'',affectedEmployees:affected,notificationsSent:[]};

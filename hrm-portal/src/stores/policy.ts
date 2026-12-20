@@ -15,6 +15,7 @@ import { isDenied } from '@/data/types'
 import { POLICY_DEFS, policyParse } from '@/logic/policy'
 import { hexitGratuityParse, hexitPolicy } from '@/logic/exits'
 import { ppolPolicy } from '@/logic/ppol'
+import { LEAVE_MIRROR_DOC, leaveMirrorOf, leaveMirrorSame, touchesLeaveMirror } from '@/logic/leaveMirror'
 import {
   ppeApplyCheck, ppeBandExtras, ppeBandsFromInputs, ppeFail, ppeLogRow, ppeRegradePreview, ppeRegradeReplan, ppeRegradeTxCheck, ppeRegradeWrites, ppeSaveCheck, ppeSaveDecide, ppeSaveMessage, ppeSdEntry, ppeSdProblem, ppeSdValidId,
   type PpeFail, type PpePreview,
@@ -54,6 +55,13 @@ export const useDefsStore = defineStore('policy', () => {
   const doc = ref<Record<string, unknown>>({})
   const log = ref<LogRow[]>([])
   const busy = ref(false)
+  /** The worker copy of the leave rules (hrm_policy_public/leave) as stored; null = none, or this login could not read it (then `mirrorKnown` is false and nothing is claimed). */
+  const mirror = ref<Record<string, unknown> | null>(null)
+  const mirrorKnown = ref(false)
+  /** A plain notice (not an error: the policy save stood) when the last write of the worker copy failed. */
+  const mirrorNotice = ref('')
+  /** The copy workers read is missing or says something else than the policy. Owners get a one-click fix on the Leave card. */
+  const mirrorStale = computed(() => status.value === 'ready' && mirrorKnown.value && !leaveMirrorSame(mirror.value, doc.value))
   const writeOn = computed(() => who.on('policyWrite'))
   const isOwner = computed(() => who.isOwner.value && !who.readOnly.value)
   const isStaff = computed(() => who.isStaff.value)
@@ -66,6 +74,13 @@ export const useDefsStore = defineStore('policy', () => {
       await emps.load(force)
       doc.value = (await store.value.getRaw<Record<string, unknown>>('Policy', 'main')) || {}
       log.value = (await store.value.listRaw<LogRow>('Policy Change Log', {}, { fresh: true })).sort((a, b) => (b.changedAt || 0) - (a.changedAt || 0))
+      try {
+        mirror.value = await store.value.getRaw<Record<string, unknown>>('Policy Public', LEAVE_MIRROR_DOC)
+        mirrorKnown.value = true
+      } catch {
+        mirror.value = null
+        mirrorKnown.value = false // rules not published yet, or no connection: nothing is claimed about the copy
+      }
       status.value = 'ready'
     } catch (e) {
       status.value = isDenied(e) ? 'denied' : 'error'
@@ -83,6 +98,7 @@ export const useDefsStore = defineStore('policy', () => {
 
   /** _persistPolicyChange. Returns the first failure that matters; a failed log or notice after the save is reported but the save stands. */
   async function persist(key: string, oldValue: unknown, newValue: unknown, reason: string, summary = ''): Promise<Done> {
+    if (touchesLeaveMirror(key)) mirrorNotice.value = ''
     const now = Date.now()
     const by = who.name.value
     const affected = emps.rows.filter(isActiveEmployee).length
@@ -92,6 +108,7 @@ export const useDefsStore = defineStore('policy', () => {
       return refused(e, 'Save failed')
     }
     doc.value = { ...doc.value, [key]: newValue, lastUpdatedBy: by, lastUpdatedAt: now }
+    if (touchesLeaveMirror(key)) mirrorNotice.value = await writeLeaveMirror() // before the log rows: a failed log must not leave workers on the old days
     try {
       const logId = await store.value.addStaff('Policy Change Log', (id) => ({ id, policyKey: key, oldValue, newValue, changedBy: by, changedAt: now, reason: reason || '', affectedEmployees: affected, notificationsSent: [] }))
       log.value = [{ _id: logId, policyKey: key, oldValue, newValue, changedBy: by, changedAt: now, reason, affectedEmployees: affected }, ...log.value]
@@ -101,6 +118,25 @@ export const useDefsStore = defineStore('policy', () => {
       return { ok: true, message: 'Saved, but the policy log or the notice could not be written (' + ((e as Error).message || 'refused') + '). Tell Afnan.' }
     }
     return ok('Policy saved.')
+  }
+  /** The worker-readable copy of the six leave rules (hrm_policy_public/leave), rebuilt from the policy as it is now. Best effort after a save: the real save has already stood, so a failure here is only a notice. Returns '' or the notice. */
+  async function writeLeaveMirror(): Promise<string> {
+    const data = leaveMirrorOf(doc.value, Date.now())
+    try {
+      await store.value.setStaff('Policy Public', LEAVE_MIRROR_DOC, data as unknown as Record<string, unknown>)
+      mirror.value = { ...data }
+      mirrorKnown.value = true
+      return ''
+    } catch (e) {
+      return 'The policy was saved, but the copy workers read for their leave days could not be updated' + (isDenied(e) ? ' (the new rules are not published yet)' : '') + '. Workers will not see their days left until an owner updates it.'
+    }
+  }
+  /** The one-click version for an owner: write the worker copy from the stored policy without changing any rule (the first time, and after a failed write). */
+  async function syncLeaveMirror(): Promise<Done> {
+    if (!isOwner.value) return fail('Owners only.')
+    if (!writeOn.value) return fail('Saving here needs the switch turned on first (VITE_POLICY_WRITE). Nothing was changed.')
+    mirrorNotice.value = await writeLeaveMirror()
+    return mirrorNotice.value ? fail(mirrorNotice.value) : ok('Workers can now see their leave days.')
   }
   const guard = (): Done | null => {
     if (!isOwner.value) return fail('Owners only.')
@@ -292,5 +328,5 @@ export const useDefsStore = defineStore('policy', () => {
       busy.value = false
     }
   }
-  return { status, doc, log, busy, writeOn, regradeOn, isOwner, isStaff, norm, gratuityRows, gratuityBad, load, valueOf, saveCard, saveGratuity, persist, saveEngine, saveEngineKey, regradePreview, bandsPreview, regradeApply }
+  return { status, doc, log, busy, mirror, mirrorKnown, mirrorNotice, mirrorStale, syncLeaveMirror, writeOn, regradeOn, isOwner, isStaff, norm, gratuityRows, gratuityBad, load, valueOf, saveCard, saveGratuity, persist, saveEngine, saveEngineKey, regradePreview, bandsPreview, regradeApply }
 })

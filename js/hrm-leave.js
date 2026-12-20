@@ -77,6 +77,16 @@ function hleavePolicy(p){
   });
   return{active:p.leaveActive===true,from:_hleaveIsDay(p.leaveFrom)?p.leaveFrom:'',yearStart:hleaveYearStartOf(p.leaveYearStart),allowance,invalid};
 }
+/* ───────────── the worker-readable copy ─────────────
+   hrm_policies is owners/managers only, so a worker cannot read their own allowance. hrm_policy_public/leave holds ONLY the six leave keys + updatedAt (firestore.rules
+   hppLeaveOk: exactly these keys and types, written by an owner). js/hrm.js writes it after a save of any of the six keys (best effort: the real save never waits on it).
+   hleaveMirror(policy, now) -> the document: a missing or bad value becomes what hleavePolicy already reads it as (off, no start day, 01-01, 0 days = not set).
+   The new HRM portal builds the same document; its own test pins both. */
+function hleaveMirror(p,now){
+  p=p&&typeof p==='object'?p:{};
+  const days=v=>{const n=Number(v);return v!==''&&v!=null&&isFinite(n)&&Math.floor(n)===n&&n>=0&&n<=366?n:0;};
+  return{leaveActive:p.leaveActive===true,leaveFrom:_hleaveIsDay(p.leaveFrom)?p.leaveFrom:'',leaveYearStart:hleaveYearStartOf(p.leaveYearStart),leaveDaysAnnual:days(p.leaveDaysAnnual),leaveDaysCasual:days(p.leaveDaysCasual),leaveDaysSick:days(p.leaveDaysSick),updatedAt:now};
+}
 /* ───────────── the leave year ─────────────
    leaveYearStart is "MM-DD" (default "01-01" = the calendar year, exactly as before; a missing or bad value is "01-01"). A leave year runs from the most recent
    occurrence of MM-DD on or before a day, to the day before the next one. It is named by the calendar year it STARTS in ("2026" with a 04-01 start = 1 Apr 2026 to
@@ -893,7 +903,7 @@ if(typeof window!=='undefined'){window.hleaveReload=hleaveReload;}
 
 if(typeof module!=='undefined'&&module.exports){
   module.exports={HLEAVE_USERS,HLEAVE_TYPES,HLEAVE_TYPE_INFO,HLEAVE_STATUSES,HLEAVE_POLICY_KEYS,HLEAVE_REASON_MIN,HLEAVE_REASON_MAX,HLEAVE_NOTE_MIN,HLEAVE_NOTE_MAX,HLEAVE_SPAN_MAX,HLEAVE_EDITS_MAX,
-    hleaveCan,hleaveCanManage,hleaveTypeLabel,hleaveIsPaid,hleavePolicy,hleaveActiveOn,hleaveHolidayFn,hleaveCountDays,hleaveYearStartOf,hleaveYearFrom,hleaveYearRange,hleaveYearOf,hleaveDaysInYear,hleaveUsed,hleaveBalance,
+    hleaveCan,hleaveCanManage,hleaveTypeLabel,hleaveIsPaid,hleavePolicy,hleaveMirror,hleaveActiveOn,hleaveHolidayFn,hleaveCountDays,hleaveYearStartOf,hleaveYearFrom,hleaveYearRange,hleaveYearOf,hleaveDaysInYear,hleaveUsed,hleaveBalance,
     hleaveMap,hleaveLoad,hleaveReadable,hleaveEmpRange,hleaveDayEntry,hleaveEnsureDay,hleaveDayForget,hleaveChipHTML,hleaveEntryWords,
     hleaveCalendarMonth,hleaveMine,hleaveMeAfterRender,
     hleaveValidate,hleaveBuild,hleaveDecideBuild,hleaveLoadYear,hleaveLoadEmp,hleaveSubmit,hleaveDecide,hleaveRows,renderLeavePage,hleaveAfterRender,hleaveReload};
