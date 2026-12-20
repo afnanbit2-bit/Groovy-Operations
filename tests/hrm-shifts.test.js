@@ -435,5 +435,16 @@ module.exports=async function(){
     SH.hshiftSetDeptDoc(doc);
     try{const h=SH.hshiftSectionHTML();return h.indexOf('Custom (1)')>=0&&h.indexOf('Pressing')>=0&&h.indexOf('Uses default (2)')>=0&&h.indexOf('Embroidery')>=0;}finally{SH.hshiftSetDeptDoc(null);}})());
 
+  s.section('a person request with no dates is standing (from the Karachi day it was decided, no end)');
+  s.ok('standing person request: not before the decision day, then open-ended, only for that person; a later one replaces it; one date only is unusable',(()=>{
+    const rq=(id,emp,shift,decidedAt,o)=>Object.assign({_id:id,employeeId:emp,shift,status:'approved',fromDate:'',toDate:'',decidedAt,createdAt:1},o||{});
+    const d1=Date.parse('2026-12-21T10:00:00+05:00'),d2=Date.parse('2026-12-24T10:00:00+05:00');
+    const l=[rq('a','e1','office',d1),rq('b','e1','cutting',d2)];
+    const f=(id,day,ls)=>{const r=SH.hshiftRequestFor(ls||l,id,day,'');return r?r._id:null;};
+    const half=[rq('h','e1','office',d1,{fromDate:'2026-12-20'})];
+    return f('e1','2026-12-20')===null&&f('e1','2026-12-21')==='a'&&f('e1','2026-12-25')==='b'&&f('e1','2031-01-01')==='b'&&f('e2','2026-12-25')===null
+      &&f('e1','2026-12-22',half)===null&&SH.hshiftRequestTouches(l[0],'2027-03-01','2027-03-31')===true&&SH.hshiftRequestTouches(l[0],'2026-11-01','2026-12-20')===false
+      &&SH.hshiftRequestIssues([rq('x','e1','office',0)]).map(i=>i.kind).join()==='bad_dates';})());
+
   return s;
 };

@@ -86,6 +86,61 @@ describe('New request: custom shift', () => {
   })
 })
 
+describe('New request: one person, dates optional', () => {
+  it('the Set dates switch shows for a person too; off hides From and To and shows the standing note', async () => {
+    await open()
+    expect(q('[data-testid=sr-dates]')).toBeTruthy()
+    expect(q('#sr-f')).toBeTruthy()
+    q('[data-testid=sr-send]')!.click()
+    await settle()
+    expect(q('[data-testid=sr-error]')).toBeTruthy()
+    q('[data-testid=sr-dates]')!.click()
+    await settle()
+    expect(q('[data-testid=sr-error]')).toBeNull() // the old message goes when the switch changes
+    expect(q('#sr-f')).toBeNull()
+    expect(q('#sr-t')).toBeNull()
+    const note = q('[data-testid=sr-standing-note]')!
+    expect(note.textContent).toContain('applies to this person from the day it is decided')
+    expect(note.textContent).toContain("It does not change this person's usual shift")
+    expect(note.classList.contains('note-box')).toBe(true)
+    q('[data-testid=sr-dates]')!.click()
+    await settle()
+    expect(q('#sr-f')).toBeTruthy()
+  })
+  it('a standing custom request for one person is stored with no dates and shows Standing, On approval and No end date', async () => {
+    const a = await open()
+    set(q('#sr-p'), 'EMP-0046')
+    set(q('#sr-s'), 'custom')
+    await settle()
+    set(q('#sr-cs'), '08:00')
+    set(q('#sr-ce'), '16:00')
+    q('[data-testid=sr-dates]')!.click()
+    await settle()
+    set(q('#sr-n'), 'Permanent early hours for this person.')
+    await settle()
+    q('[data-testid=sr-send]')!.click()
+    await settle()
+    expect(adds(a)).toHaveLength(1)
+    expect(adds(a)[0].data).toMatchObject({ scope: 'person', employeeId: 'EMP-0046', shift: 'custom', fromDate: '', toDate: '', status: 'waiting' })
+    const card = qa('[data-req]')[0]
+    expect(card.querySelector('[data-pill=standing]')!.textContent).toBe('Standing')
+    expect(card.querySelector('[data-pill=dept]')).toBeNull()
+    expect(card.textContent).toContain('From: On approval')
+    expect(card.textContent).toContain('To: No end date')
+  })
+  it('with the switch on, From after To is refused and nothing is saved', async () => {
+    const a = await open()
+    set(q('#sr-f'), '2026-12-23')
+    set(q('#sr-t'), '2026-12-21')
+    set(q('#sr-n'), 'Covering the delivery desk.')
+    await settle()
+    q('[data-testid=sr-send]')!.click()
+    await settle()
+    expect(q('[data-testid=sr-error]')!.textContent).toBe('Pick a From day, and a To day that is the same or later.')
+    expect(adds(a)).toHaveLength(0)
+  })
+})
+
 describe('New request: whole department', () => {
   it('the toggle swaps Person for Department with the people count, and Set dates controls From and To', async () => {
     await open()
