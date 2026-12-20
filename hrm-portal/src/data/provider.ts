@@ -5,7 +5,7 @@ import { useSession } from '@/auth/session'
 import { FirestoreAdapter } from './firestoreAdapter'
 import { gateAdapter } from './gate'
 import { readOnlyAdapter } from './readOnly'
-import { devFixtureAdapter, devFloor, devHolidays, devP6, rememberDevFloor, rememberDevHolidays, rememberDevP6 } from './devFixtures'
+import { devCards, devFixtureAdapter, devFloor, devHolidays, devP6, rememberDevCards, rememberDevFloor, rememberDevHolidays, rememberDevP6 } from './devFixtures'
 import { devAttendanceSource } from './devAttendance'
 import { RtdbAttendanceSource, type AttendanceSource } from './attendanceSource'
 import { ScopedStore } from './scope'
@@ -53,7 +53,8 @@ export function useStore() {
       rememberDevFloor()
       rememberDevHolidays()
       rememberDevP6()
-      adapter = devAdapter ||= devFixtureAdapter({ hierarchy: devHierarchy(), floor: devFloor(), holidays: devHolidays(), p6: devP6() })
+      rememberDevCards()
+      adapter = devAdapter ||= devFixtureAdapter({ hierarchy: devHierarchy(), floor: devFloor(), holidays: devHolidays(), p6: devP6(), cards: devCards() })
     } else adapter = gateAdapter((realAdapter ||= new FirestoreAdapter()), () => a.role)
     // The QA account never writes: the wrapper sits on whichever adapter was chosen (real, simulated or injected).
     if (a.readOnly) adapter = readOnlyAdapter(adapter)
