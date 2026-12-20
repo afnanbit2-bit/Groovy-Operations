@@ -86,3 +86,26 @@ describe('the owner or manager sets the split while approving', () => {
     expect(f.peek('advance_requests', 'ad1')).toMatchObject({ status: 'approved', monthDeductionPlan: 4 })
   })
 })
+
+describe('a worker sees only their own advance requests', () => {
+  it('the query is filtered by their employee id, other people\'s requests never arrive, and the plan shown is the one an owner set', async () => {
+    const f = p6()
+    await boot({ role: 'worker', path: '/advances', adapter: f })
+    await settle()
+    const qs = f.calls.filter((c) => c.collection === 'advance_requests' && (c.op as string) === 'query')
+    expect(qs.length).toBeGreaterThan(0)
+    for (const c of qs) expect(JSON.stringify(c)).toMatch(/employeeId/)
+    const rq = useRequestsStore()
+    expect(rq.advStatus).toBe('ready')
+    expect(rq.adv.length).toBeGreaterThan(0)
+    expect(new Set(rq.adv.map((a) => a.employeeId))).toEqual(new Set(['EMP-0042']))
+  })
+  it('refused by the rules: the calm denied state, no list', async () => {
+    const f = p6()
+    f.denyRead.add('advance_requests')
+    await boot({ role: 'worker', path: '/advances', adapter: f })
+    await settle()
+    expect(q('[data-testid=adv-denied]')).not.toBeNull()
+    expect(q('[data-testid=adv-denied]')!.textContent).not.toMatch(/\u2014/)
+  })
+})

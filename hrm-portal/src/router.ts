@@ -81,7 +81,7 @@ export function makeRouter(history: RouterHistory = createWebHistory(import.meta
       { path: '/candidates', name: 'candidates', component: Candidates, meta: { navId: 'candidates' } },
       { path: '/interviews', name: 'interviews', component: Interviews, meta: { navId: 'interviews' } },
       { path: '/onboarding', name: 'onboarding', component: Onboarding, meta: { navId: 'onboarding' } },
-      // Phase 6: people records and money. Owners and managers only (the worker keeps Advances: their own requests).
+      // Phase 6: people records and money. Owners and managers only (a worker keeps Advances and My loan: their own records).
       { path: '/employees', name: 'employees', component: Employees, meta: { navId: 'employees' } },
       { path: '/departments', name: 'departments', component: Departments, meta: { navId: 'departments' } },
       { path: '/exits', name: 'exits', component: Exits, meta: { navId: 'exits' } },

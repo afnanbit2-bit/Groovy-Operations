@@ -10,6 +10,7 @@ import { whyOff } from '@/data/offReasons'
 import PAvatar from '@/components/PAvatar.vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import LoanMonthsSlider from '@/components/LoanMonthsSlider.vue'
+import LoansSelf from '@/components/LoansSelf.vue'
 import { useLoansStore, isCalculated, type LoanRow } from '@/stores/loans'
 import { useEmployeesStore } from '@/stores/employees'
 import { useActor } from '@/stores/p6'
@@ -28,7 +29,7 @@ const text = ref('')
 const err = ref('')
 const open = ref<Record<string, boolean>>({})
 const nf = ref({ employeeId: '', amount: '', months: '', reason: '', note: '', override: '' })
-onMounted(() => void ls.load())
+onMounted(() => { if (who.isStaff.value) void ls.load() })
 
 const THEME: Record<string, [string, string]> = { active: ['Active', 'green'], pending: ['Pending', 'amber'], completed: ['Completed', 'gray'], paused: ['Paused', 'violet'], rejected: ['Rejected', 'red'], removed: ['Removed', 'gray'] }
 const count = (s: string) => ls.rows.filter((l) => l.status === s).length
@@ -89,7 +90,7 @@ async function approve(l: LoanRow) {
 </script>
 
 <template>
-  <div v-if="!who.isStaff.value" class="pgw" data-testid="loans-denied"><NeedsRules title="Owners and managers only." text="Loans are managed by Afnan, Ammar and Mustafa." /></div>
+  <LoansSelf v-if="!who.isStaff.value" />
   <div v-else class="pgw" data-testid="loans">
     <PageActions><button v-if="ls.status === 'ready' && ls.canRequest" class="btn pri" type="button" data-testid="new-loan" :title="whyOff({ off: !ls.writeOn })" @click="show('new')">New Loan</button></PageActions>
     <div v-if="ls.status === 'idle' || ls.status === 'loading'" class="muted">Loading loans.</div>

@@ -57,6 +57,18 @@ export const useLoansStore = defineStore('loans', () => {
       status.value = isDenied(e) ? 'denied' : 'error'
     }
   }
+  /** A worker's own loans (the query is planned by the store layer: employeeId == their employee id; the rules patch lets a login read only those). Staff never use it. */
+  const myStatus = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
+  const myRows = ref<LoanRow[]>([])
+  async function loadMine() {
+    myStatus.value = 'loading'
+    try {
+      myRows.value = (await store.value.listRaw<LoanRow>('Loan', {}, { fresh: true })).filter((l) => l.status !== 'removed').sort((a, b) => (b.approvedAt || b.requestedAt || 0) - (a.approvedAt || a.requestedAt || 0))
+      myStatus.value = 'ready'
+    } catch (e) {
+      myStatus.value = isDenied(e) ? 'denied' : 'error'
+    }
+  }
   const left = (l: LoanRow) => L.plnLeft(l)
   const active = computed(() => rows.value.filter((l) => l.status === 'active'))
   const outstanding = computed(() => rows.value.filter((l) => l.status === 'active' || l.status === 'paused').reduce((s, l) => s + left(l), 0))
@@ -315,5 +327,5 @@ export const useLoansStore = defineStore('loans', () => {
       busy.value = false
     }
   }
-  return { status, rows, busy, pendingIds, writeOn, canRequest, isOwner, pol, today, active, outstanding, clearedYtd, completingThisMonth, load, left, mine, preview, request, approve, reject, pauseResume, remove }
+  return { status, rows, busy, pendingIds, writeOn, canRequest, isOwner, pol, today, active, outstanding, clearedYtd, completingThisMonth, myStatus, myRows, loadMine, load, left, mine, preview, request, approve, reject, pauseResume, remove }
 })

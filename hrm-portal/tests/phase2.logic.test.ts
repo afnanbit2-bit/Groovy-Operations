@@ -44,8 +44,9 @@ describe('advance request', () => {
     expect(r.data.approvedBy).toBe('')
   })
   it.each([['zero', 0], ['negative', -5], ['text', 'lots'], ['a fraction', 10.5]])('refuses an amount that is %s', (_n, amount) => expect('error' in buildAdvanceRequest(me, { amount, reason: 'x ok', plan: 1 }, 1)).toBe(true))
-  it('refuses a plan outside the list and an empty reason', () => {
-    expect('error' in buildAdvanceRequest(me, { amount: 100, reason: 'ok reason', plan: 5 }, 1)).toBe(true)
+  it('ignores any plan (a worker always asks for full deduction, plan 1) and refuses an empty reason', () => {
+    const r = buildAdvanceRequest(me, { amount: 100, reason: 'ok reason', plan: 5 }, 1)
+    expect('error' in r ? 0 : r.data.monthDeductionPlan).toBe(1)
     expect('error' in buildAdvanceRequest(me, { amount: 100, reason: '  ', plan: 1 }, 1)).toBe(true)
   })
 })

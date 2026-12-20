@@ -53,7 +53,7 @@ async function send() {
         <div class="sb-list">
           <h3 style="margin: 4px 0 0; font-size: 14px">My requests</h3>
           <div v-if="rq.advStatus === 'loading' || rq.advStatus === 'idle'" class="muted">Loading.</div>
-          <div v-else-if="rq.advStatus === 'denied'" class="emp" data-testid="adv-denied"><b>Your advances cannot be listed here yet</b><p>The server only lets owners and managers read advances today. Ask HR where yours stands.</p></div>
+          <div v-else-if="rq.advStatus === 'denied'" class="emp" data-testid="adv-denied"><b>Your advances cannot be shown here yet</b><p>This needs a rules update first. Ask HR where yours stands.</p></div>
           <template v-else>
             <article v-for="a in rq.adv" :key="a._id" class="sb-req">
               <div class="hd"><b>{{ pkr(a.amount) }}</b><span class="pill" :class="THEME[a.status]">{{ a.status[0].toUpperCase() + a.status.slice(1) }}</span></div>
