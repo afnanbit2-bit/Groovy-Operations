@@ -10,6 +10,7 @@ import { useMeStore } from '@/stores/me'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useSession } from '@/auth/session'
 import { goToMainApp } from '@/auth/leave'
+import HrIcon from '@/components/HrIcon.vue'
 import { useIsPhone, toastText } from '@/composables'
 import { findItem, firstItem, groupsFor, itemLabel, visibleWorkspaces, WORKSPACES, HOME_ID } from '@/nav'
 
@@ -92,7 +93,7 @@ watch(role, () => {
   <div class="app" :class="{ phone, drawer }" data-testid="shell">
     <header v-if="phone" class="tb">
       <button class="ib" type="button" aria-label="Open menu" data-testid="menu-btn" @click.stop="drawer = !drawer"><Icon name="menu" :size="18" /></button>
-      <span class="ttl">HRM<span class="crumb"> / {{ title }}</span></span>
+      <span class="ttl"><span class="hr-label">Human Resources<HrIcon /></span><span class="crumb"> / {{ title }}</span></span>
       <router-link class="ib" to="/notifications" aria-label="Notifications" data-testid="bell"><Icon name="bell" :size="18" /><span v-if="hasUnread" class="dot" data-testid="bell-dot" /></router-link>
       <ProfileChip :open="chipOpen" top @toggle="toggleChip" @close="closeMenus" />
     </header>
@@ -114,18 +115,18 @@ watch(role, () => {
       ><Icon :name="w.icon" /></button>
     </div>
 
-    <aside class="sidebar" aria-label="HRM navigation" data-testid="sidebar">
+    <aside class="sidebar" aria-label="Human Resources navigation" data-testid="sidebar">
       <div class="sbh">
         <button class="sw" :class="{ open: swOpen }" type="button" aria-haspopup="menu" :aria-expanded="swOpen" data-testid="switcher" @click.stop="toggleSw">
           <span class="logo"><Icon :name="ws.icon" /></span>
-          <span class="t"><b>HRM</b><small>{{ ws.label }}</small></span>
+          <span class="t"><span class="hr-label"><b>Human Resources</b><HrIcon style="width:1.3em;height:1.3em" /></span><small>{{ ws.label }}</small></span>
           <Icon name="cd" :size="14" />
         </button>
         <div v-if="swOpen" class="pop down" role="menu" data-testid="switcher-menu" @click.stop>
           <button class="mi pin" role="menuitem" type="button" data-testid="back-to-ops-switcher" @click="leave">
             <Icon name="back" /><span class="grow">Back to GRVY Ops<small>Return to the main app</small></span>
           </button>
-          <div class="mlab">HRM workspaces</div>
+          <div class="mlab">Human Resources workspaces</div>
           <button v-for="w in spaces" :key="w.id" class="mi" role="menuitem" type="button" @click="openWs(w.id)">
             <Icon :name="w.icon" /><span class="grow">{{ w.label }}</span><span v-if="w.id === wsId" class="ck"><Icon name="check" /></span>
           </button>
