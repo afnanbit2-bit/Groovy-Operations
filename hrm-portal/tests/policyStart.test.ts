@@ -74,12 +74,12 @@ describe('policy start dates: the helper agrees with the originals', () => {
       }
     }
   })
-  it('early leaves and missing punch-outs need templates in force (hshiftActiveOn), the policy start and earlyLeaveDeductFrom when set', () => {
+  it('early leaves and missing punch-outs need templates in force (hshiftActiveOn) and the policy start; earlyLeaveDeductFrom only moves the deduction, not the listing', () => {
     for (const p of POLS) {
       const op = OS.hshiftPolicy(p)
       const from = OP.pcorePolicy(p).attendanceCountsFrom
       for (const d of DAYS) {
-        const want = !!from && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= from && !!OS.hshiftActiveOn(op, d) && (!op.earlyLeaveDeductFrom || d >= op.earlyLeaveDeductFrom)
+        const want = !!from && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= from && !!OS.hshiftActiveOn(op, d)
         expect(countsOn(p, d, 'early')).toBe(want)
       }
     }
