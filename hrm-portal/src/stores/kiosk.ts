@@ -9,6 +9,8 @@ import { useSession } from '@/auth/session'
 import * as K from '@/logic/kiosk'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
+import * as S from '@/logic/shifts'
+import { useAttendanceStore } from './attendance'
 
 const fail = (message: string): Done => ({ ok: false, message })
 
@@ -22,10 +24,13 @@ export interface Worker {
 export const useKioskStore = defineStore('kiosk', () => {
   const store = useStore()
   const session = useSession()
+  const att = useAttendanceStore()
   const rows = ref<K.KioskRequest[]>([])
   const workers = ref<Worker[]>([])
   const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
   const actingAs = computed(() => session.username.value || '')
+  /** the shifts a "Shift change" can ask for, from the policy's templates as loaded (the attendance base) */
+  const shiftOptions = computed(() => K.kioskShiftOptions(S.shiftPolicy(att.rawPolicy).templates))
 
   async function load() {
     status.value = 'loading'
@@ -39,6 +44,7 @@ export const useKioskStore = defineStore('kiosk', () => {
   }
   /** Workers who have no phone and no GRVY Ops login: active employees with no login name and a machine (K40) id. */
   async function loadWorkers() {
+    await att.loadBase().catch(() => undefined) // the shift templates the "Shift change" options are built from
     try {
       const emps = await store.value.list<EmployeeRecord>('Employee')
       workers.value = emps
@@ -51,7 +57,8 @@ export const useKioskStore = defineStore('kiosk', () => {
   }
 
   async function create(input: K.KioskInput): Promise<Done & { id?: string }> {
-    const b = K.buildKioskRequest(input, actingAs.value, session.name.value, Date.now())
+    if (input.type === 'Shift change' && att.baseStatus !== 'ready') return fail('Could not read the shift timings, so the shifts to choose from are not known. Nothing was sent. Try again when the connection is back.')
+    const b = K.buildKioskRequest(input, actingAs.value, session.name.value, Date.now(), shiftOptions.value)
     if ('error' in b) return fail(b.error)
     try {
       const id = await store.value.createDoc('Kiosk Request', b.data as unknown as Record<string, unknown>)
@@ -77,5 +84,5 @@ export const useKioskStore = defineStore('kiosk', () => {
     }
   }
 
-  return { rows, workers, status, actingAs, load, loadWorkers, create, move }
+  return { rows, workers, status, actingAs, shiftOptions, load, loadWorkers, create, move }
 })

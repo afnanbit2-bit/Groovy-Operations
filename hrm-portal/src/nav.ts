@@ -65,7 +65,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'payroll', ws: 'money', group: 'Payroll', title: 'Payroll', icon: 'wallet' },
   { id: 'payslips', ws: 'money', group: 'Payroll', title: 'Payslip History', icon: 'file', worker: true },
   { id: 'advances', ws: 'money', group: 'Advances and loans', title: 'Advances', icon: 'coins', worker: true },
-  { id: 'loans', ws: 'money', group: 'Advances and loans', title: 'Loans', icon: 'coins' },
+  { id: 'loans', ws: 'money', group: 'Advances and loans', title: 'Loans', icon: 'coins', worker: true, workerLabel: 'My loan' },
   { id: 'piece-rates', ws: 'money', group: 'Rates', title: 'Piece Rates', icon: 'list', flag: 'pieceRates' },
   { id: 'policy', ws: 'policy', group: 'Policy', title: 'Policy Engine', icon: 'sliders' },
   { id: 'policy-log', ws: 'policy', group: 'Policy', title: 'Change Log', icon: 'list' },

@@ -13,6 +13,7 @@ import { pc, pi, pp } from '@/logic/payAny'
 import { isProvisionalJoinDate } from '@/logic/employees'
 import { useActor, logActivity } from './p6'
 import { useEmployeesStore } from './employees'
+import { useExitsStore } from './exits'
 import * as W from './payrollWriter'
 
 type Row = Record<string, any>
@@ -26,7 +27,11 @@ export const usePayrollStore = defineStore('payroll', () => {
   const slips = ref<Row[]>([])
   const legacyRuns = ref<Row[]>([])
   const busy = ref(false)
-  const today = computed(() => todayKarachi())
+  /** `today` is re-read on every load; the writes run on todayKarachi() at the moment they run (a page left open across midnight never pays "yesterday") */
+  const dayTick = ref(0)
+  const today = computed(() => (dayTick.value, todayKarachi()))
+  /** true when the old payroll runs could not be read: the Runs list is then missing legacy runs, and the screen says so */
+  const legacyRunsFailed = ref(false)
   const writeOn = computed(() => who.on('payrollWrite'))
   /** The main app's _canViewPayroll / _canManagePayslips: afnan, ammar, mustafa. Arfat (a manager) has no payroll access there either. */
   const canView = computed(() => who.isOm.value)
@@ -37,13 +42,15 @@ export const usePayrollStore = defineStore('payroll', () => {
     if (!canView.value) return
     if (!force && (status.value === 'ready' || status.value === 'loading')) return
     status.value = 'loading'
+    dayTick.value++
     try {
       await emps.load(force)
       if (emps.status === 'denied') { status.value = 'denied'; return }
       if (emps.status !== 'ready') { status.value = 'error'; return }
       pp.setLoadedPolicies(emps.policy)
       slips.value = await store.value.listRaw<Row>('Payslip Record', {}, { fresh: true })
-      legacyRuns.value = await store.value.listRaw<Row>('Payroll Run', {}, { fresh: true }).catch(() => [])
+      legacyRunsFailed.value = false
+      legacyRuns.value = await store.value.listRaw<Row>('Payroll Run', {}, { fresh: true }).catch(() => { legacyRunsFailed.value = true; return [] as Row[] })
       status.value = 'ready'
     } catch (e) {
       status.value = isDenied(e) ? 'denied' : 'error'
@@ -70,6 +77,8 @@ export const usePayrollStore = defineStore('payroll', () => {
   const env = (): W.PayEnv => ({
     store: store.value, u: who.u.value, name: who.name.value, canManage: who.isOm.value, canProcess: who.isOwner.value, writeOn: writeOn.value,
     lists: () => ({ slips: slips.value, emps: empRows.value, policies: emps.policy as Row }),
+    // js/payroll-individual.js:286 hexitPayrollGuard: a person with an exit is not paid after the last working day (Save and Recalculate; the main app checks nothing more on approve or pay)
+    exitGuard: (empId, period) => useExitsStore().payrollGuard(empId, period as { periodStart: string; periodEnd: string }),
     log: (action, detail) => logActivity(action, detail, who.actor.value, who.session.title.value),
     // Save, recalculate and the stale check read the attendance fresh from the read-only feed (never a cached day).
     readSpan: freshSpanReader({
@@ -109,7 +118,7 @@ export const usePayrollStore = defineStore('payroll', () => {
     if (!v.ok) return Promise.resolve({ ok: false, message: v.message })
     const before = byId(id)
     if (!before) return Promise.resolve({ ok: false, message: 'Payslip not found. Reload the page.' })
-    putSlip(id, { ...before, status: 'paid', paidOn: v.paidOn || today.value, paidBy: who.name.value, paidAt: Date.now(), ...(v.handedOverBy !== null ? { handedOverBy: v.handedOverBy } : {}) })
+    putSlip(id, { ...before, status: 'paid', paidOn: v.paidOn || todayKarachi(), paidBy: who.name.value, paidAt: Date.now(), ...(v.handedOverBy !== null ? { handedOverBy: v.handedOverBy } : {}) })
     // The writer judges the slip as it was BEFORE the flip (it refuses a slip that already shows paid), so it is handed the list with this one slip put back.
     const e0 = env()
     const writerEnv: W.PayEnv = { ...e0, lists: () => { const l = e0.lists(); return { ...l, slips: l.slips.map((s) => (s._id === id ? before : s)) } } }
@@ -144,5 +153,5 @@ export const usePayrollStore = defineStore('payroll', () => {
   const draftStatus = (id: string) => W.draftStatus(env(), id)
   const paySelected = (ids: string[], d: { paidOn: string; handedOverBy: string }) => wrap(ids, async () => ({ ok: true, results: await W.paySelected(env(), ids, d) }))
 
-  return { status, slips, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, pay, paySelected, saveDraft, previewDraft, recalculate, draftStatus }
+  return { status, slips, legacyRunsFailed, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, pay, paySelected, saveDraft, previewDraft, recalculate, draftStatus }
 })

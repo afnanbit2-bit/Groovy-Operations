@@ -14,7 +14,7 @@ import type { DayData, LiveRec, PunchRec, SyncMeta } from '@/data/attendanceSour
 import * as A from '@/logic/attendance'
 import * as C from '@/logic/corrections'
 import * as S from '@/logic/shifts'
-import { addDays, autoFromDay, autoOn, dow, isDay, leavePolicy, slipGuard, todayKarachi } from '@/logic/leave'
+import { addDays, autoFromDay, autoOn, dow, isDay, leaveActiveOn, leavePolicy, slipGuard, todayKarachi } from '@/logic/leave'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
 import { countsOn } from '@/logic/policyStart'
@@ -31,6 +31,10 @@ export interface DayBundle {
   /** the day could not be read from the feed: never shown as "nobody punched" */
   unread: boolean
   correctionsUnread: boolean
+  /** the approved leave could not be read: an absent day may really be an approved leave day, so nothing here is judged on leave */
+  leaveUnread: boolean
+  /** the approved shift requests could not be read: late/early are judged on the usual shift only */
+  shiftRequestsUnread: boolean
 }
 export interface MonthBundle {
   monthKey: string
@@ -79,11 +83,12 @@ export const useAttendanceStore = defineStore('attendance', () => {
       return
     }
     try {
-      const p = await s.get<Rec>('Policy', 'main').catch(() => null)
+      // a read that FAILS is an error (never an empty policy, which would judge every day against nothing); a document that is simply not there is a legitimate empty policy
+      const p = await s.get<Rec>('Policy', 'main')
       const flat: Rec = {}
       if (p) for (const [k, v] of Object.entries(p)) if (k !== 'name') flat[k] = v
-      // the Departments page's stored shifts ride along with the policy, so every shift resolution (late, early, overtime, requests) sees them. Absent or unreadable = built-in table only.
-      const dd = await s.get<Rec>('Department List', DEPT_DOC_ID).catch(() => null)
+      // the Departments page's stored shifts ride along with the policy, so every shift resolution (late, early, overtime, requests) sees them. Absent = built-in table only; unreadable = the whole load fails (a department shift would be silently ignored).
+      const dd = await s.get<Rec>('Department List', DEPT_DOC_ID)
       if (dd) flat.deptShifts = storedRow<Rec>('Department List', dd)
       rawPolicy.value = flat
       const list = await s.list<Rec>('Employee Staff')
@@ -170,6 +175,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
 
   // ---- the daily view ----
   async function loadDay(date: string): Promise<DayBundle> {
+    today.value = todayKarachi() // a page left open across midnight must not judge by yesterday
     await loadBase()
     const [corr, exc, lv, srq] = await Promise.all([readCorrections(date, date), readExcuses(date, date), readLeave(date, date), readShiftRequests(date, date)])
     let day: DayData | null = null
@@ -188,12 +194,13 @@ export const useAttendanceStore = defineStore('attendance', () => {
         for (const [key, p] of Object.entries(m || {})) punchLog.push({ ...(p as PunchRec), key, empName: e ? e.name : 'User' + k, k40: k })
       }
     punchLog.sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')))
-    return { date, rows, totals: A.dailyTotals(rows), punchLog, unread, correctionsUnread: corr.unread }
+    return { date, rows, totals: A.dailyTotals(rows), punchLog, unread, correctionsUnread: corr.unread, leaveUnread: lv.unread, shiftRequestsUnread: srq.unread }
   }
 
   // ---- the monthly view ----
   /** Everything computeRange needs for [start, end] except the days to tally, so Reports can re-tally any sub-range from one load. Staff only. */
   async function loadSpanInput(start: string, end: string): Promise<Omit<A.RangeInput, 'startDay' | 'endDay'>> {
+    today.value = todayKarachi()
     await loadBase()
     const au = await readAuto(start, end)
     const days = A.rangeDays(au.from, end, today.value)
@@ -213,6 +220,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
     return { employees: people.value, policies: rawPolicy.value, data, failed, today: today.value, corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread || au.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread, ...(au.auto ? { auto: au.auto } : {}) }
   }
   async function loadMonth(monthKey: string): Promise<MonthBundle> {
+    today.value = todayKarachi()
     await loadBase()
     const r = A.monthRange(monthKey, today.value)
     const au = await readAuto(r.start, r.end)
@@ -250,6 +258,8 @@ export const useAttendanceStore = defineStore('attendance', () => {
           if (!k40 || !isActiveEmployee(e) || !pbu[k40]) continue
           const fl = (cd.flags as Rec)[k40]
           if (fl && (fl.unpaid || fl.noJudge)) continue
+          // a day on approved leave is never judged (the tally skips it the same way), so it cannot be listed to excuse
+          if (!lv.unread && leaveActiveOn(leavePolicy(rawPolicy.value), d) && lv.map[e._id]?.[d]) continue
           const ex = S.excusedOf(exc.map, e._id, d)
           const f = S.dayFacts(e, d, pbu[k40].punches, pol, ex, d < today.value, srq.unread ? [] : srq.rows)
           if (f.missingOut || f.missingOutExcused) outList.push({ empId: e._id, name: e.name, date: d, kind: 'missingOut', excused: f.missingOutExcused, reason: exc.map[S.excuseId(e._id, d, 'missingOut')]?.reason || '' })
@@ -305,6 +315,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
 
   // ---- a worker's own days (the only reads a worker makes: attendance/{date}/{their own device id}) ----
   async function loadOwn(count = 10): Promise<Array<{ date: string; punches: PunchRec[]; first: string; last: string; hours: string }>> {
+    today.value = todayKarachi()
     await loadBase()
     const me = people.value[0]
     const k40 = me ? String(me.k40UserId == null ? '' : me.k40UserId).trim() : ''
@@ -328,6 +339,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
 
   /** A worker's OWN punches on one day (the only read a worker screen makes). */
   async function ownDay(date: string): Promise<Array<PunchRec & { key: string }>> {
+    today.value = todayKarachi()
     await loadBase()
     const me = people.value[0]
     const k40 = me ? String(me.k40UserId == null ? '' : me.k40UserId).trim() : ''
@@ -402,11 +414,15 @@ export const useAttendanceStore = defineStore('attendance', () => {
     const emp = people.value.find((e) => e._id === empId)
     const b = S.excuseBuild(emp, date, kind, reasonKey, actingAs.value, session.name.value, Date.now())
     if ('error' in b) return fail(b.error)
+    if (busy.has(b.id)) return fail('This day is already being excused.')
+    busy.add(b.id)
     try {
       await store.value.setStaff('Attendance Excuse', b.id, b.data)
       return { ok: true, message: 'Excused.' }
     } catch (e) {
       return refused(e)
+    } finally {
+      busy.delete(b.id)
     }
   }
   /** The payslip check shared with the request screen (a paid payslip blocks, an approved one needs a confirm). */

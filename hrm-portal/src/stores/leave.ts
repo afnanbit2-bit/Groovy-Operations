@@ -40,6 +40,8 @@ export const useLeaveStore = defineStore('leave', () => {
   const people = ref<EmployeeRecord[]>([])
   const status = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const error = ref('')
+  /** a read failed for a reason other than the rules (a connection fault): the screens say so instead of "not switched on" / "Pick a person" */
+  const readFault = ref(false)
   const today = ref(L.todayKarachi())
   const adjustments = ref<AdjustmentLike[]>([])
   /** each person's absences with no request this leave year (staff: everyone; a worker: themselves) */
@@ -63,6 +65,7 @@ export const useLeaveStore = defineStore('leave', () => {
     const s = store.value
     status.value = 'loading'
     error.value = ''
+    readFault.value = false
     today.value = L.todayKarachi()
     // 1. the switch
     try {
@@ -95,8 +98,9 @@ export const useLeaveStore = defineStore('leave', () => {
         policy.value = L.leavePolicy(flat)
         state.value = L.leaveActiveOn(policy.value, today.value) ? 'on' : 'off'
       }
-    } catch {
+    } catch (e) {
       policy.value = L.leavePolicy({})
+      readFault.value = !isDenied(e)
       state.value = 'unknown' // refused by the rules (a worker) or unreadable: never assumed on
     }
     // A worker whose copy of the leave rules is missing has the switch `unknown`. Their OWN requests are still readable (the rules let them), so they are loaded:
@@ -117,7 +121,17 @@ export const useLeaveStore = defineStore('leave', () => {
         if (mine) mapped = mapped.filter((r) => r.employeeId === mine)
       }
       rows.value = mapped.sort((a, b) => String(b.from).localeCompare(String(a.from)))
-      if (isStaff.value) people.value = await s.list<EmployeeRecord>('Employee').catch(() => [])
+      if (isStaff.value) {
+        try {
+          people.value = await s.list<EmployeeRecord>('Employee')
+        } catch (e) {
+          people.value = []
+          if (!isDenied(e)) {
+            readFault.value = true
+            throw e // a connection fault: the whole screen says so, not "Pick a person."
+          }
+        }
+      }
       status.value = 'ready'
       void loadAuto(true)
     } catch {
@@ -185,7 +199,7 @@ export const useLeaveStore = defineStore('leave', () => {
 
   /** The worker's OWN request (mock leave-self). Writes nothing unless leave is on and the caller has the selfService flag. */
   async function submitSelf(input: L.LeaveInput, flagOn: boolean): Promise<Done> {
-    if (state.value !== 'on') return fail('Leave is not switched on yet. Nothing was sent.')
+    if (state.value !== 'on') return fail(readFault.value ? 'Could not read the leave settings or the people list (connection problem). Nothing was saved. Try again when the connection is back.' : 'Leave is not switched on yet. Nothing was sent.')
     if (!flagOn) return fail('Sending your own request needs new rules published first. Ask Mustafa, Afnan or Ammar to enter it for you.')
     const id = await myEmpId()
     const me = { _id: id || '', name: session.name.value, username: session.username.value || '' }
@@ -207,8 +221,8 @@ export const useLeaveStore = defineStore('leave', () => {
   async function submitOnBehalf(empId: string, input: L.LeaveInput): Promise<Done> {
     if (!canDecide.value) return fail('Only Afnan, Ammar and Mustafa can enter leave.')
     const e = emp(empId)
-    if (!e) return fail('Pick a person.')
-    if (state.value !== 'on') return fail('Leave is not switched on yet. Nothing was saved.')
+    if (!e) return fail(readFault.value ? 'Could not read the leave settings or the people list (connection problem). Nothing was saved. Try again when the connection is back.' : 'Pick a person.')
+    if (state.value !== 'on') return fail(readFault.value ? 'Could not read the leave settings or the people list (connection problem). Nothing was saved. Try again when the connection is back.' : 'Leave is not switched on yet. Nothing was saved.')
     let theirs: L.LeaveRow[]
     try {
       theirs = (await store.value.list<Record<string, unknown>>('Leave Application', { employee: empId }, { fresh: true })).map((r) => storedRow<L.LeaveRow>('Leave Application', r))
@@ -235,13 +249,10 @@ export const useLeaveStore = defineStore('leave', () => {
     if (state.value !== 'on' && action === 'approve') return fail('Leave is switched off. An owner turns it on in Policy Engine (Leave Active).')
     const known = rows.value.find((r) => r._id === id)
     if (!known) return fail('That request could not be found. Refresh the page.')
-    // a rejection judges on the rows on screen (nothing else is read); approve / cancel re-read the person's leave records from the server first
+    // every decision (reject included) re-reads the person's leave records from the server first and refuses a request that moved since the screen loaded
     let theirs: L.LeaveRow[]
     let prev: L.LeaveRow
-    if (action === 'reject') {
-      theirs = rows.value.filter((r) => r.employeeId === known.employeeId)
-      prev = known
-    } else {
+    {
       try {
         theirs = (await store.value.list<Record<string, unknown>>('Leave Application', { employee: known.employeeId }, { fresh: true })).map((r) => storedRow<L.LeaveRow>('Leave Application', r))
       } catch {
@@ -344,5 +355,5 @@ export const useLeaveStore = defineStore('leave', () => {
     return { ok: true, message: 'Reversed. The day is back on ' + L.LEAVE_TYPE_INFO[type as L.LeaveType].label + '.' }
   }
 
-  return { policy, state, rows, pendingIds, people, status, error, today, year, isStaff, actingAs, canDecide, notListed, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide, adjustments, absences, autoStatus, autoWanted, autoEvents, loadAuto, copyHolidays, reverse, loadSlips, lockOf }
+  return { policy, state, rows, pendingIds, people, status, error, readFault, today, year, isStaff, actingAs, canDecide, notListed, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide, adjustments, absences, autoStatus, autoWanted, autoEvents, loadAuto, copyHolidays, reverse, loadSlips, lockOf }
 })

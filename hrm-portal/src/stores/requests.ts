@@ -1,7 +1,7 @@
 // Attendance requests (worker asks, approver answers) and the worker's advance requests. All writes sit behind the `selfService`
 // flag: today's firestore.rules refuse a worker's create on advance_requests (isOM() only) and have no match block for
 // attendance_requests. See DECISIONS.md "Phase 2 write paths". Approving or paying an advance is Phase 6 (main app transaction): not here.
-import { usePending, optimistic } from './p6'
+import { usePending, optimistic, later, money } from './p6'
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'
@@ -101,6 +101,9 @@ export const useRequestsStore = defineStore('requests', () => {
       const ca = useAttendanceStore()
       if (ca.correctionsWriteOn) {
         await ca.loadBase()
+        // saving would REPLACE a correction already standing on this day (another person's fix, maybe a different punch): refuse and let them change it on the Attendance screen
+        const standing = await ca.correctionOf(prev.employeeId, prev.day)
+        if (standing && standing.status === 'active') return fail('This day already has a correction. Approving this request would replace it. Change it on the Attendance screen (Corrections) instead. The request was not changed.')
         const input = A.requestToCorrection(prev, note)
         const res = await ca.saveCorrection(prev.employeeId, prev.day, input)
         if (!res.ok) {
@@ -128,7 +131,7 @@ export const useRequestsStore = defineStore('requests', () => {
     }
   }
 
-  async function sendAdvance(input: { amount: unknown; reason: unknown; plan: unknown }, flagOn: boolean): Promise<Done> {
+  async function sendAdvance(input: { amount: unknown; reason: unknown; plan?: unknown }, flagOn: boolean): Promise<Done> {
     if (!flagOn) return fail('Asking for an advance here needs new rules published first. Ask Mustafa, Afnan or Ammar to enter it for you.')
     const who = await me()
     if (!who) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
@@ -137,6 +140,9 @@ export const useRequestsStore = defineStore('requests', () => {
     try {
       const id = await store.value.createDoc('Advance Request', b.data as unknown as Record<string, unknown>)
       adv.value = [{ ...b.data, _id: id }, ...adv.value]
+      // like stores/advances.ts create: the owners and Mustafa are told (best effort, after the write; createDoc so a worker can send it)
+      const msg = { type: 'advance_request', title: `Advance request: ${who.name}`, message: `${who.name} requested ${money(b.data.amount)} for ${b.data.reason}.`, relatedTo: id, createdAt: Date.now(), readBy: [] as string[], priority: 'high', actionRequired: true, actionUrl: 'hrm-advances' }
+      for (const to of [{ forRole: 'owner', forUser: '' }, { forRole: '', forUser: 'mustafa' }]) later(store.value.createDoc('Notification', { ...msg, ...to }))
       return { ok: true, message: 'Request sent to an owner.' }
     } catch (e) {
       return refused(e, 'it')

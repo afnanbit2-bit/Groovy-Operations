@@ -19,7 +19,7 @@
 //   footer         print-engine 2230-2240 (computer-generated disclaimer) + hrm.js 4114-4117 (signature line, fallback only, not carried over)
 //   filename       hrm.js 4023 `Payslip-<name with spaces -> '-'>-<_payFileKey>.pdf` (js/hrm.js 2247: month for monthly, else `<cycle>-<start>`)
 // The legacy engine draws NO draft marker; `draft` here is NEW, so the drawing layer can print a DRAFT / مسودہ watermark on an unapproved slip.
-import type { SlipRecord } from '@/logic/payslip'
+import { slipPieceAdj, slipUnpaid, type SlipRecord } from '@/logic/payslip'
 
 export interface Bi { en: string; ur: string }
 
@@ -42,6 +42,8 @@ export const PAYSLIP_LABELS = {
   overtime: { en: 'Overtime', ur: 'اوور ٹائم' },
   pieceEarnings: { en: 'Piece earnings', ur: 'پیس ورک کی آمدنی' },
   absentDed: { en: 'Absent Deduction', ur: 'غیر حاضری کی کٹوتی' },
+  unpaidDays: { en: 'Unpaid days', ur: 'بلا تنخواہ دن' },
+  pieceAdj: { en: 'Piece adjustment', ur: 'پیس ورک ایڈجسٹمنٹ' },
   advanceDed: { en: 'Advance Deduction', ur: 'ایڈوانس کی کٹوتی' },
   loanDed: { en: 'Loan Deduction', ur: 'قرض کی کٹوتی' },
   otherDed: { en: 'Other / Purchasing', ur: 'دیگر / خریداری' },
@@ -113,6 +115,8 @@ export function slipFileKey(s: SlipRecord): string {
   return `${cycle}-${s.start_date || s.month || s.name}`
 }
 const row = (label: Bi, amount: number, note?: string): DocRow => ({ label, amount, text: fmtPlain(amount), ...(note ? { note } : {}) })
+/** a row that may be negative: the printed figure carries its minus sign */
+const signed = (label: Bi, amount: number, note?: string): DocRow => ({ ...row(label, amount, note), text: (amount < 0 ? '-' : '') + fmtPlain(Math.abs(amount)) })
 
 export function buildPayslipDoc(inp: PayslipDocInput): PayslipDoc {
   const s = inp.slip, e = inp.employee || {}, L = PAYSLIP_LABELS
@@ -125,11 +129,19 @@ export function buildPayslipDoc(inp: PayslipDocInput): PayslipDoc {
   if (n(s.overtime_pay) > 0) earn.push(row(L.overtime, n(s.overtime_pay)))
   if (n(s.piece_pay) > 0) earn.push(row(L.pieceEarnings, n(s.piece_pay)))
 
-  const ded: DocRow[] = []
+  // Absence and unpaid days are already taken off the gross (js/payroll-core.js:736-740), and totalDeductions never holds them (:850). They are printed as
+  // reductions of the EARNINGS, so the earnings rows add up to Gross Pay and the deduction rows add up to Total Deductions. (The legacy print, js/hrm.js 4050-4056,
+  // lists absence among the deductions while its total leaves it out, so its rows do not add up; this is the one deliberate difference, and it also adds the unpaid
+  // days and the piece adjustment the legacy earnings list omits.)
+  const adj = slipPieceAdj(s)
+  if (adj) earn.push(signed(L.pieceAdj, adj, (s.piece_adjustment && s.piece_adjustment.reason) || undefined))
   if (n(s.absent_deduction)) {
     const d = n(s.absent_days), r = n(s.daily_rate)
-    ded.push(row({ en: `${L.absentDed.en} (${d} days × ${fmtPKR(r)})`, ur: `${L.absentDed.ur} (${d} دن × ${fmtPKR(r)})` }, n(s.absent_deduction)))
+    earn.push(signed({ en: `${L.absentDed.en} (${d} days × ${fmtPKR(r)})`, ur: `${L.absentDed.ur} (${d} دن × ${fmtPKR(r)})` }, -n(s.absent_deduction)))
   }
+  const up = slipUnpaid(s)
+  if (up.amount > 0) earn.push(signed({ en: `${L.unpaidDays.en} (${up.days})`, ur: `${L.unpaidDays.ur} (${up.days})` }, -up.amount))
+  const ded: DocRow[] = []
   if (n(s.advance_deduction)) ded.push(row(L.advanceDed, n(s.advance_deduction)))
   if (n(s.loan_deduction)) ded.push(row(L.loanDed, n(s.loan_deduction)))
   const other = n(s.purchase_deduction) + n(s.other_deductions)

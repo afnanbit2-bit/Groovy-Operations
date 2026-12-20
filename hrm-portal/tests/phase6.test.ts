@@ -323,15 +323,16 @@ describe('loans', () => {
     expect((await (rj as { settled?: Promise<{ ok: boolean }> }).settled)!.ok).toBe(true)
     expect(f.peek('loans', 'ln2')).toMatchObject({ status: 'rejected' })
   })
-  it('the screen shows the grade limits and the staff discount; a worker is sent home', async () => {
+  it('the screen shows the grade limits and the staff discount; a worker gets their own loan only', async () => {
     await boot({ role: 'owner', path: '/loans', adapter: p6() })
     await settle()
     expect(q('[data-testid=limits]')!.textContent).toContain('P5')
     expect(qa('[data-loan]').length).toBeGreaterThan(0)
     expect(errors).toEqual([])
-    const w = await boot({ role: 'worker', path: '/loans', adapter: p6() })
+    await boot({ role: 'worker', path: '/loans', adapter: p6() })
     await settle()
-    expect(w.router.currentRoute.value.path).toBe('/home')
+    expect(q('[data-testid=loans-self]')).toBeTruthy()
+    expect(q('[data-testid=loans]')).toBeNull()
   })
 })
 

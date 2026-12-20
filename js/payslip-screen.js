@@ -285,6 +285,7 @@ async function _pslipLoadOt(st){
 function _pslipCompute(st){
   const ded=_pslipDedCtx(st);
   const ctx=Object.assign({today:_pslipToday(),loans:(Array.isArray(allLoans)?allLoans:[]).filter(l=>l&&l.employeeId===st.empId),
+    advances:(typeof allAdvances!=='undefined'&&Array.isArray(allAdvances)?allAdvances:[]).filter(a=>a&&a.employeeId===st.empId),
     user:{u:session.u,name:session.name},now:Date.now(),rev:((st.slip&&Number(st.slip.rev))||0)+1,existing:st.slip||null,failedDays:st.failedDays},ded,_pslipPurCtx(st,ded),_pslipPieceCtx(st),_pslipOtCtx(st));
   const emp=Object.assign({},st.emp,{provisional:_isProvisionalJoinDate(st.emp)});
   return pcoreComputeSlip(emp,st.att,_pslipPolicy(),st.period,st.input,ctx);

@@ -25,6 +25,7 @@ const target = ref('')
 const text = ref('')
 const word = ref('')
 const nf = ref({ employeeId: '', amount: '', plan: 1, reason: '', notes: '' })
+const apPlan = ref(1)
 const shown = ref({ n: 0, total: 0 })
 const err = ref('')
 onMounted(() => void as.load())
@@ -38,6 +39,7 @@ const ago = (ms: number) => (ms ? fmtDate(new Date(ms + 5 * 3600000).toISOString
 function open(d: typeof dlg.value, id = '') {
   target.value = id
   text.value = d === 'approve' ? 'cash' : ''
+  apPlan.value = d === 'approve' ? (as.rows.find((a) => a._id === id)?.monthDeductionPlan || 1) : 1
   word.value = ''
   err.value = ''
   if (d === 'new') nf.value = { employeeId: es.rows.find(isActiveEmployee)?._id || '', amount: '', plan: 1, reason: '', notes: '' }
@@ -51,7 +53,7 @@ async function run(p: Promise<{ ok: boolean; message: string }>) {
     dlg.value = ''
   } else err.value = r.message
 }
-const doApprove = () => run(as.approve(target.value, text.value))
+const doApprove = () => run(as.approve(target.value, text.value, apPlan.value))
 const doReject = () => run(as.reject(target.value, text.value))
 const doPaid = async (id: string) => {
   const r = await as.markPaid(id)
@@ -102,7 +104,8 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
 
     <Dialog v-if="dlg === 'approve'" title="Approve advance" @close="dlg = ''">
       <p class="muted" style="margin: 0 0 10px; font-size: 13px">{{ cur?.employeeName }}, {{ pkr(cur?.amount || 0) }}. The amount is added to their advance balance and taken from payroll.</p>
-      <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="adv-via">Payment method</label><select id="adv-via" v-model="text" class="inp"><option value="cash">Cash</option><option value="bank">Bank</option><option value="easypaisa">Easypaisa</option></select></div></div>
+      <div class="kform" style="grid-template-columns: 1fr"><div class="kf"><label for="adv-via">Payment method</label><select id="adv-via" v-model="text" class="inp"><option value="cash">Cash</option><option value="bank">Bank</option><option value="easypaisa">Easypaisa</option></select></div>
+        <div class="kf"><label for="adv-ap-plan">Repayment plan</label><select id="adv-ap-plan" v-model.number="apPlan" class="inp" data-testid="approve-plan"><option v-for="p in ADVANCE_PLANS" :key="p" :value="p">{{ planText(p) }}</option></select></div></div>
       <div v-if="err" class="se-err" role="alert" data-testid="dlg-error">{{ err }}</div>
       <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="approve-go" :disabled="as.busy" @click="doApprove">Approve</button></template>
     </Dialog>
