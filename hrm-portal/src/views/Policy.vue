@@ -29,7 +29,7 @@ const GROUPS: Array<[string, string[]]> = [
   ['Attendance and shifts', ['workingDaysPerMonth', 'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'lateCountBeforeAbsent', 'shiftTemplatesActive', 'shiftTemplatesFrom', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes', 'absentDeductionFormula', 'managerialExemptFromDeductions', 'attendanceCountsFrom']],
   ['Overtime', ['overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otCountFrom', 'otRoundMinutes', 'otDailyCapMinutes', 'otOffDayCapMinutes', 'otMultiplier', 'otMinGrade', 'lunchMinutes']],
   ['Leave', LEAVE_KEYS],
-  ['Exit', ['exitActive', 'exitNoticeDays', 'leaveEncashOnExit']],
+  ['Exit', ['exitActive', 'exitNoticeDays']],
   ['Pay days', ['payrollStartDate', 'payDayMonthly', 'payDayFortnightlyFirst', 'payDayFortnightlySecond', 'payDayWeeklyWeekday', 'autoIncrementActive']],
 ]
 const byKey = (k: string) => POLICY_DEFS.find((d: PolicyDef) => d.key === k) as PolicyDef

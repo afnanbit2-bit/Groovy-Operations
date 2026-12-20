@@ -57,17 +57,17 @@ describe('exit settlement panel', () => {
     expect(txt('[data-testid=settle-gratuity]')).toContain('4 completed years, row for 4 years in the gratuity table: 25 days of pay per year')
     expect(txt('[data-testid=settle-adv]')).toContain('1. Advance owed')
     expect(txt('[data-testid=settle-loan]')).toContain('2. Loan balance')
-    const want = hexitSettle({ basic: Number(f.peek('employees', 'EMP-0043')!.basicSalary), workingDays: 26, payFrom: '2026-12-01', lastWorkingDay: '2026-12-30', advanceBalance: 12000, loanBalance: 54000, joinDate: '2022-03-14', leave: { on: false }, gratuity: [{ minYears: 4, daysPerYear: 25 }] })
+    const want = hexitSettle({ basic: Number(f.peek('employees', 'EMP-0043')!.basicSalary), workingDays: 26, payFrom: '2026-12-01', lastWorkingDay: '2026-12-30', advanceBalance: 12000, loanBalance: 54000, joinDate: '2022-03-14', gratuity: [{ minYears: 4, daysPerYear: 25 }] })
     expect(txt('[data-testid=settle-net]')).toContain(Math.round(want.figures.net).toLocaleString('en-PK'))
     expect(txt('[data-testid=settle-state]')).toBe('Settlement not started')
     expect(errors).toEqual([])
   })
-  it('with leave encashment on: the leave row and the days-to-pay field appear', async () => {
+  it('NO leave encashment: even with a stored leaveEncashOnExit true there is no leave row and no days-to-pay field', async () => {
     const f = p6()
     await policy(f, { leaveEncashOnExit: true })
     await open(f)
-    expect(q('[data-testid=settle-leave]')).toBeTruthy()
-    expect(q('[data-testid=settle-encash]')).toBeTruthy()
+    expect(q('[data-testid=settle-leave]')).toBeNull()
+    expect(q('[data-testid=settle-encash]')).toBeNull()
   })
   it('a payslip that overlaps the pay days shows the banner and turns Save and Approve off', async () => {
     const f = p6()
@@ -142,7 +142,7 @@ describe('exit settlement panel', () => {
 })
 
 describe('exit statement page', () => {
-  const figures = hexitSettle({ basic: 60000, workingDays: 30, payFrom: '2026-12-01', lastWorkingDay: '2026-12-14', advanceBalance: 2000, loanBalance: 0, otherDeduction: 100, otherNote: 'Lost key', joinDate: '2022-09-03', leave: { on: false }, gratuity: [] }).figures
+  const figures = hexitSettle({ basic: 60000, workingDays: 30, payFrom: '2026-12-01', lastWorkingDay: '2026-12-14', advanceBalance: 2000, loanBalance: 0, otherDeduction: 100, otherNote: 'Lost key', joinDate: '2022-09-03', gratuity: [] }).figures
   const base = { employeeName: 'Demo Employee 07', typeLabel: 'Resignation', lastWorkingDay: '2026-12-14', figures, state: 'prepared' }
   it('is marked DRAFT until approved, then not', () => {
     expect(buildExitStatementHtml(base)).toContain('data-draft="1"')
