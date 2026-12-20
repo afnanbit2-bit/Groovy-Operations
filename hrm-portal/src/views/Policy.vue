@@ -13,7 +13,7 @@ import { useDefsStore, type PolicyDef } from '@/stores/policy'
 import { POLICY_DEFS, policyParse } from '@/logic/policy'
 import { useToast } from '@/composables'
 import { whyOff } from '@/data/offReasons'
-import { fmtDate, fmtTime12 } from '@/logic/format'
+import { fmtDate, fmtTime12, karachiWhen } from '@/logic/format'
 
 const ps = useDefsStore()
 const toast = useToast()
@@ -118,7 +118,7 @@ async function go() {
       <h3 class="rc-sec" style="margin: 16px 0 0">Recent Policy Changes</h3>
       <section class="kcard"><div class="kcb">
         <div class="tw"><table class="kt" style="min-width: 520px" data-testid="log-table"><thead><tr><th scope="col">When</th><th scope="col">Policy</th><th scope="col">Change</th><th scope="col">By</th></tr></thead><tbody>
-          <tr v-for="l in ps.log.slice(0, 5)" :key="l._id"><td>{{ fmtDate(new Date(l.changedAt).toISOString().slice(0, 10)) }}</td><td>{{ l.policyKey }}</td><td>{{ JSON.stringify(l.oldValue) }} to {{ JSON.stringify(l.newValue) }}</td><td>{{ l.changedBy }}</td></tr>
+          <tr v-for="l in ps.log.slice(0, 5)" :key="l._id"><td>{{ karachiWhen(l.changedAt) }}</td><td>{{ l.policyKey }}</td><td>{{ JSON.stringify(l.oldValue) }} to {{ JSON.stringify(l.newValue) }}</td><td>{{ l.changedBy }}</td></tr>
           <tr v-if="!ps.log.length"><td colspan="4" class="muted">No changes yet.</td></tr>
         </tbody></table></div>
         <p style="margin: 8px 0 0"><RouterLink to="/policy-log">See the full change log</RouterLink></p>

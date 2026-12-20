@@ -3,13 +3,11 @@
 import { onMounted } from 'vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import { useDefsStore } from '@/stores/policy'
-import { fmtDate, fmtTime12 } from '@/logic/format'
+import { karachiWhen } from '@/logic/format'
 
 const ps = useDefsStore()
 onMounted(() => void ps.load())
 const show = (v: unknown) => (typeof v === 'string' ? v || '(blank)' : JSON.stringify(v))
-const day = (t: number) => new Date(t + 5 * 3600000).toISOString().slice(0, 10)
-const time = (t: number) => fmtTime12(new Date(t + 5 * 3600000).toISOString().slice(11, 16))
 </script>
 
 <template>
@@ -21,7 +19,7 @@ const time = (t: number) => fmtTime12(new Date(t + 5 * 3600000).toISOString().sl
     <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load the log. Check your connection and try again.</span></div>
     <section v-else class="kcard"><div class="kcb">
       <div class="tw"><table class="kt" style="min-width: 640px" data-testid="log-table"><thead><tr><th scope="col">When</th><th scope="col">Policy</th><th scope="col">Change</th><th scope="col">Reason</th><th scope="col">By</th><th scope="col" style="text-align: right">People</th></tr></thead><tbody>
-        <tr v-for="l in ps.log" :key="l._id"><td>{{ fmtDate(day(l.changedAt)) }}, {{ time(l.changedAt) }}</td><td>{{ l.policyKey }}</td><td>{{ show(l.oldValue) }} to {{ show(l.newValue) }}</td><td>{{ l.reason }}</td><td>{{ l.changedBy }}</td><td style="text-align: right">{{ l.affectedEmployees }}</td></tr>
+        <tr v-for="l in ps.log" :key="l._id"><td>{{ karachiWhen(l.changedAt, true) }}</td><td>{{ l.policyKey }}</td><td>{{ show(l.oldValue) }} to {{ show(l.newValue) }}</td><td>{{ l.reason }}</td><td>{{ l.changedBy }}</td><td style="text-align: right">{{ l.affectedEmployees }}</td></tr>
         <tr v-if="!ps.log.length"><td colspan="6" class="muted">No changes yet.</td></tr>
       </tbody></table></div>
     </div></section>
