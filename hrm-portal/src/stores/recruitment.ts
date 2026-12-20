@@ -51,7 +51,9 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
   const isStaff = computed(() => session.role.value !== 'worker')
   const isOwner = computed(() => session.role.value === 'owner')
   const writeOn = computed(() => featureOn('recruitmentWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
-  const today = computed(() => todayKarachi())
+  /** `today` is re-read on every load, and the writes below call todayKarachi() at the moment they run, so a page left open across midnight never judges by yesterday */
+  const dayTick = ref(0)
+  const today = computed(() => (dayTick.value, todayKarachi()))
   const templateItems = computed<R.TemplateItem[]>(() => (template.value ? template.value.items : R.DEFAULT_TEMPLATE))
   const departments = computed(() => mergeDepts(Object.keys(R.DEPT_SHIFT), people.value.map((p) => p.department), deptStore.extras))
   /** People of grade P3 and above: who can interview, review applications and be a manager to report to. */
@@ -67,6 +69,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     if (!isStaff.value) return
     if (!force && (status.value === 'ready' || status.value === 'loading')) return
     status.value = 'loading'
+    dayTick.value++
     const s = store.value
     try {
       const [o, c, i, t] = await Promise.all([
@@ -272,7 +275,7 @@ export const useRecruitmentStore = defineStore('recruitment', () => {
     const g = gate(false, '')
     if (g) return g
     const cand = await fresh<R.CandidateDoc>('Job Applicant', input.applicant)
-    const bad = R.validateSchedule(input, cand || undefined, today.value)
+    const bad = R.validateSchedule(input, cand || undefined, todayKarachi())
     if (bad) return fail(bad)
     const c = ctx()
     let id = ''

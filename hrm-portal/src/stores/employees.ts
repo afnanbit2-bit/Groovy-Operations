@@ -44,6 +44,7 @@ export const useEmployeesStore = defineStore('employees', () => {
   async function load(force = false) {
     if (!force && status.value === 'ready') return
     status.value = 'loading'
+    dayTick.value++
     try {
       rows.value = await store.value.listRaw<Emp>('Employee Record', {}, { fresh: true })
       status.value = 'ready'
@@ -82,7 +83,9 @@ export const useEmployeesStore = defineStore('employees', () => {
     return a.status === 'disabled' || a.status === 'suspended' ? 'Disabled' : 'Active'
   }
   const duplicates = computed(() => E.hrmFindDuplicateEmployees(rows.value))
-  const today = computed(() => todayKarachi())
+  /** `today` is re-read on every load, and the writes below call todayKarachi() at the moment they run, so a page left open across midnight never judges by yesterday */
+  const dayTick = ref(0)
+  const today = computed(() => (dayTick.value, todayKarachi()))
   const provisional = computed(() => E.provisionalJoinDateValue(rows.value))
   const isProvisional = (e: Emp) => E.isProvisionalJoinDate(e, provisional.value, rows.value)
   const archived = (e: Emp) => !isActiveEmployee(e)
@@ -105,7 +108,7 @@ export const useEmployeesStore = defineStore('employees', () => {
     const data: Record<string, unknown> = { ...toData(f), updatedAt: Date.now() }
     if (!data.name || !data.username) return fail('Name and username are required.')
     const base = id ? byId(id) : null
-    const err = E.hrmEmployeeFormError(data, f.salary, base, rows.value.filter((x) => x._id !== id), today.value)
+    const err = E.hrmEmployeeFormError(data, f.salary, base, rows.value.filter((x) => x._id !== id), todayKarachi())
     if (err) return fail(err)
     data.payCycle = cycleOf(f.payCycle)
     data.payType = f.payType === 'piece' ? 'piece' : 'fixed'

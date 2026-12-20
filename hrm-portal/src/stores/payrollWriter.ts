@@ -389,6 +389,9 @@ export async function approveSlip(env: PayEnv, slipId: string, opts: { expectedR
       const e = (await tx.get('Employee Record', empId)) as Row | null
       if (!sn) throw _pindErr('missing', 'This payslip no longer exists. Reload the page.')
       if (!e) throw _pindErr('missing', 'This employee record no longer exists. Reload the page.')
+      // the person as they are NOW: someone taken off payroll or made inactive since the page loaded is not approved
+      const payNow = pcorePayable({ ...emp0, ...e })
+      if (!payNow.ok) throw _pindErr('not-payable', `${emp0.name || 'This person'} cannot be paid here: ${(PIND_NOT_PAYABLE as Record<string, string>)[payNow.reason] || payNow.reason}.`)
       const live = sn
       if (live.status === 'paid') throw _pindErr('already-paid', 'This payslip is already paid.')
       if (live.status === 'approved') throw _pindErr('not-draft', 'This payslip is already approved.')
@@ -487,9 +490,10 @@ async function readDraftInputs(env: PayEnv, emp0: Row, period: Row, slips: Row[]
     for (let d = win.countedFrom, i = 0; d && d <= win.countedTo && i < 400; d = _payAddDays(d, 1), i++) failedDays.push(d)
   }
   const loanRecs = await fetchLoans(env.store, empId)
+  const advRecs = await fetchAdvances(env.store, empId) // the repayment plans (pcore _pcoreAdvanceDeferred)
   const dedCtx = _pindDedCtx(slips, period, empId)
   const purPlan = pindPurActive(dedCtx) ? pindPurPlan(await fetchPurchases(env.store, empId), empId, period.periodEnd) : null
-  return { pol, win, att, failedDays, loanRecs, dedCtx, purPlan }
+  return { pol, win, att, failedDays, loanRecs, advRecs, dedCtx, purPlan }
 }
 const inputsFor = (emp: Row, env: PayEnv, r: { win: Row; att: Row | null; failedDays: string[]; dedCtx: Row; purPlan: Row | null }, loans: Row[]): DraftInputs => ({
   emp, rawPolicies: env.lists().policies, win: r.win, att: r.att, failedDays: r.failedDays, loans: loans.map(noId), carryIn: r.dedCtx.carryIn, purchasesCtx: r.purPlan ? r.purPlan.ctx : null,
@@ -628,9 +632,11 @@ export async function saveDraft(env: PayEnv, empId: string, periodStart: string,
         throw _pindErr('stale', 'This payslip was changed by someone else while you were saving. Reload it and try again.')
       // the money comes from the employee record AS IT IS NOW (the balances may have moved since the page loaded)
       const eLive: Row = { ...emp0, ...noId(eRaw), _id: empId }
+      const payNow = pcorePayable(eLive)
+      if (!payNow.ok) throw _pindErr('not-payable', `${emp0.name || 'This person'} cannot be paid here: ${(PIND_NOT_PAYABLE as Record<string, string>)[payNow.reason] || payNow.reason}.`)
       const now = nowOf(env)
       const r = pc.pcoreComputeSlip(eLive, rd.att, pol, period, typed, {
-        today, loans, user, now, rev: liveRev + 1, existing: live ? { ...live, _id: targetId } : null, slipId: targetId, failedDays: rd.failedDays,
+        today, loans, advances: rd.advRecs, user, now, rev: liveRev + 1, existing: live ? { ...live, _id: targetId } : null, slipId: targetId, failedDays: rd.failedDays,
         ...rd.dedCtx, ...(rd.purPlan ? { purchases: rd.purPlan.ctx } : {}),
       })
       if (r.problems && r.problems.length) throw _pindErr(r.problems[0].code, r.problems[0].message)

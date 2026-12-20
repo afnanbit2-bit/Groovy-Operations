@@ -96,7 +96,14 @@ export const useOvertimeStore = defineStore('overtime', () => {
     if (O.isLockedDay(sp, empId, date)) return fail('This day is in a pay run that has been paid, so it is locked. Nothing was changed.')
     const key = empId + '|' + date
     const was = approvals.value[key]
-    const prev = was ? ({ ...(was as Rec) } as Rec) : null
+    // the decision is built from the STORED approval (fresh read), not the screen's copy: someone may have decided this day since the page loaded
+    let prev: Rec | null
+    try {
+      const sn = await store.value.get<Rec>('Overtime Approval', id)
+      prev = sn ? ({ ...storedRow<any>('Overtime Approval', sn) } as Rec) : null
+    } catch {
+      return fail('Could not read the saved approval for this day, so nothing was changed. Try again when the connection is back.')
+    }
     if (prev) delete prev._id
     const b = S.otApprovalBuild(emp, date, x.k, x.m, st, minutes == null ? x.m : minutes, att.actingAs, session.name.value, Date.now(), prev)
     if ('error' in b) return fail(b.error)
