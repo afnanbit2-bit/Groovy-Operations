@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────────────────
    tests/rules-emulator-leave-mirror.js — hrm_policy_public/leave (Dec 2026), in the REAL Firestore emulator.
 
-   The worker-readable copy of the six leave rules. READ: any signed-in HRM user (a worker too), QA read-only. WRITE: afnan and ammar only, doc id `leave` only, exactly the six keys
+   The worker-readable copy of the leave rules (v2: ten keys). READ: any signed-in HRM user (a worker too), QA read-only. WRITE: afnan and ammar only, doc id `leave` only, exactly the ten keys
    plus updatedAt with their types; nobody deletes. hrm_policies itself must STILL be closed to a worker. Documents are built by js/hrm-leave.js hleaveMirror, the same builder
    js/hrm.js and the portal use. Not a *.test.js on purpose (needs firebase-tools, the emulator and Java). Run by hand whenever these rules change:
 
@@ -11,7 +11,7 @@
        /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore \
        --project demo-leavemirror "node tests/rules-emulator-leave-mirror.js"
 
-   Environment: RULES_FILE=<path> tests another ruleset (the delivery file in /mnt/project-files/hrm/leave-worker-rules/, or the rollback file: then the allow tests must FAIL).
+   Environment: RULES_FILE=<path> tests another ruleset (the delivery file in /mnt/project-files/hrm/leave-v2-rules/, or its ROLLBACK file: then the new-key tests must FAIL).
    All names are invented.
    ───────────────────────────────────────────────────────────────────────── */
 const fs=require('fs');
@@ -72,6 +72,14 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   await bad('days must not be negative',d=>{d.leaveDaysSick=-1;});
   await bad('days must be at most 366',d=>{d.leaveDaysAnnual=367;});
   await bad('days must be numbers, not strings',d=>{d.leaveDaysAnnual='7';});
+  await bad('leaveHalfDayValue must be 0.5 or 1',d=>{d.leaveHalfDayValue=0.75;});
+  await bad('leaveHalfDayMonthlyCap must be a whole number 0..31',d=>{d.leaveHalfDayMonthlyCap=32;});
+  await bad('leaveHalfDayMonthlyCap must not be fractional',d=>{d.leaveHalfDayMonthlyCap=1.5;});
+  await bad('leaveAutoDeduct must be a boolean',d=>{d.leaveAutoDeduct='yes';});
+  await bad('leaveHolidays must be a list',d=>{d.leaveHolidays='2026-12-25';});
+  await bad('leaveHolidays over 60 entries is refused',d=>{d.leaveHolidays=Array.from({length:61},(_,i)=>'2026-01-'+String(i%28+1).padStart(2,'0'));});
+  await bad('the old six-key copy (no new keys) is refused: workers must press Update worker copy again',d=>{['leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveHolidays'].forEach(k=>delete d[k]);});
+  await t('a half-day value of 1 and a cap of 0 are accepted',()=>assertSucceeds(setDoc(ref(AFNAN,P_),Object.assign(GOOD(),{leaveHalfDayValue:1,leaveHalfDayMonthlyCap:0}))));
   await bad('updatedAt must be a number',d=>{d.updatedAt='now';});
   await t('a blank start day and 0 days (nothing set) is accepted',()=>assertSucceeds(setDoc(ref(AFNAN,P_),HL.hleaveMirror({},1))));
   await t('a one-key update is judged on the WHOLE resulting document: a valid result passes, an invalid one is refused',async()=>{

@@ -82,6 +82,7 @@ function mkApp(o){
   (o.excuses||[]).forEach(x=>{seed['attendance_excuses/'+SH.hshiftExcuseId(x.employeeId,x.date,x.kind)]=Object.assign({reason:'machine_fault',by:'mustafa',byName:'Manager One',at:1,employeeName:'x'},x);});
   (o.corrections||[]).forEach(c=>{seed['attendance_corrections/'+c.employeeId+'_'+c.date]=clone(c);});
   (o.leaveRequests||[]).forEach((r,i)=>{seed['leave_requests/'+(r._id||('lv'+i))]=clone(r);});
+  (o.leaveAdjustments||[]).forEach(a=>{seed['leave_adjustments/'+a.employeeId+'_'+a.date]=clone(a);});
   (o.exits||[]).forEach(x=>{seed['employee_exits/'+(x._id||x.employeeId)]=clone(x);});
   (o.approvals||[]).forEach(a=>{seed['overtime_approvals/'+a.employeeId+'_'+a.date]=clone(a);});
   (o.payslips||[]).forEach((p,i)=>{seed['payslips/'+(p._id||('ps'+i))]=clone(p);});
