@@ -10,6 +10,7 @@ import { whyOff } from '@/data/offReasons'
 import PAvatar from '@/components/PAvatar.vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import LoanMonthsSlider from '@/components/LoanMonthsSlider.vue'
+import LoansSelf from '@/components/LoansSelf.vue'
 import { useLoansStore, isCalculated, type LoanRow } from '@/stores/loans'
 import { useEmployeesStore } from '@/stores/employees'
 import { useActor } from '@/stores/p6'
@@ -28,7 +29,7 @@ const text = ref('')
 const err = ref('')
 const open = ref<Record<string, boolean>>({})
 const nf = ref({ employeeId: '', amount: '', months: '', reason: '', note: '', override: '' })
-onMounted(() => void ls.load())
+onMounted(() => { if (who.isStaff.value) void ls.load() })
 
 const THEME: Record<string, [string, string]> = { active: ['Active', 'green'], pending: ['Pending', 'amber'], completed: ['Completed', 'gray'], paused: ['Paused', 'violet'], rejected: ['Rejected', 'red'], removed: ['Removed', 'gray'] }
 const count = (s: string) => ls.rows.filter((l) => l.status === s).length
@@ -54,6 +55,8 @@ function show(d: typeof dlg.value, id = '') {
   if (d === 'new') nf.value = { employeeId: people.value[0]?._id || '', amount: '', months: '', reason: '', note: '', override: '' }
   dlg.value = d
 }
+/** the refusals an override reason cannot fix (the loan itself changed or cannot be approved): no override box, only Close */
+const approveFinal = computed(() => /legacy|moved|not pending|no longer|changed/i.test(err.value))
 async function run(p: Promise<{ ok: boolean; message: string }>) {
   const r = await p
   if (r.ok) {
@@ -87,7 +90,7 @@ async function approve(l: LoanRow) {
 </script>
 
 <template>
-  <div v-if="!who.isStaff.value" class="pgw" data-testid="loans-denied"><NeedsRules title="Owners and managers only." text="Loans are managed by Afnan, Ammar and Mustafa." /></div>
+  <LoansSelf v-if="!who.isStaff.value" />
   <div v-else class="pgw" data-testid="loans">
     <PageActions><button v-if="ls.status === 'ready' && ls.canRequest" class="btn pri" type="button" data-testid="new-loan" :title="whyOff({ off: !ls.writeOn })" @click="show('new')">New Loan</button></PageActions>
     <div v-if="ls.status === 'idle' || ls.status === 'loading'" class="muted">Loading loans.</div>
@@ -170,8 +173,8 @@ async function approve(l: LoanRow) {
     <Dialog v-if="dlg === 'approve'" title="Approve loan" @close="dlg = ''">
       <p class="muted" style="margin: 0 0 8px; font-size: 13px">{{ cur?.employeeName }}</p>
       <div class="bn amber" role="alert"><span>{{ err }}</span></div>
-      <div v-if="!/legacy|moved|not-pending|no longer/i.test(err)" class="kform" style="grid-template-columns: 1fr; margin-top: 10px"><div class="kf"><label for="ap-ov">Override reason (owners only)</label><input id="ap-ov" v-model="text" class="inp" maxlength="300" data-testid="approve-override" /></div></div>
-      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Close</button><button v-if="!/legacy|moved|not-pending|no longer/i.test(err)" class="btn pri" type="button" data-testid="approve-override-go" :disabled="ls.busy || !text.trim()" @click="run(ls.approve({ loanId: target, override: text }))">Approve with this reason</button></template>
+      <div v-if="!approveFinal" class="kform" style="grid-template-columns: 1fr; margin-top: 10px"><div class="kf"><label for="ap-ov">Override reason (owners only)</label><input id="ap-ov" v-model="text" class="inp" maxlength="300" data-testid="approve-override" /></div></div>
+      <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Close</button><button v-if="!approveFinal" class="btn pri" type="button" data-testid="approve-override-go" :disabled="ls.busy || !text.trim()" @click="run(ls.approve({ loanId: target, override: text }))">Approve with this reason</button></template>
     </Dialog>
     <Dialog v-if="dlg === 'reject' || dlg === 'remove'" :title="dlg === 'reject' ? 'Reject loan' : 'Remove loan'" @close="dlg = ''">
       <p class="muted" style="margin: 0 0 8px; font-size: 13px">{{ cur?.employeeName }}, {{ pkr(cur?.remainingBalance || cur?.totalAmount || 0) }}. {{ dlg === 'remove' ? 'The record is kept, not deleted. It stays visible under Removed with your reason.' : '' }}</p>

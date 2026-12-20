@@ -12,7 +12,7 @@ import { useKioskStore } from '@/stores/kiosk'
 import { useMeStore } from '@/stores/me'
 import { useSession } from '@/auth/session'
 import { useFeature, useToast } from '@/composables'
-import { DETAIL_FIELDS, KIOSK_DENY, KIOSK_NEXT, KIOSK_STATUSES, KIOSK_TYPES, defaultTo, kioskAllowed, kioskRef, mid4, type KioskRequest, type KioskType } from '@/logic/kiosk'
+import { detailFields, KIOSK_DENY, KIOSK_NEXT, KIOSK_STATUSES, KIOSK_TYPES, defaultTo, kioskAllowed, kioskRef, mid4, type KioskRequest, type KioskType } from '@/logic/kiosk'
 import { time12 } from '@/logic/requests'
 import { stamp, whenText } from '@/logic/dates'
 
@@ -162,7 +162,7 @@ async function create() {
         </div>
         <div class="kf"><label for="kn-t">Request type</label><select id="kn-t" v-model="type" class="inp"><option v-for="t in KIOSK_TYPES" :key="t" :value="t">{{ t }}</option></select></div>
         <div class="kf"><label for="kn-to">Send to</label><select id="kn-to" v-model="sentTo" class="inp"><option>HR</option><option>Accounts</option></select></div>
-        <div v-for="f in DETAIL_FIELDS[type as KioskType]" :key="f.label" class="kf">
+        <div v-for="f in detailFields(k.shiftOptions)[type as KioskType]" :key="f.label" class="kf">
           <label :for="'kd-' + f.label">{{ f.label }}</label>
           <select v-if="f.kind === 'select'" :id="'kd-' + f.label" v-model="values[f.label]" class="inp"><option value="">Pick one</option><option v-for="o in f.options" :key="o" :value="o">{{ o }}</option></select>
           <input v-else :id="'kd-' + f.label" v-model="values[f.label]" class="inp" :type="f.kind === 'text' ? 'text' : f.kind" maxlength="300" />

@@ -55,6 +55,16 @@ export const useShiftsStore = defineStore('shifts', () => {
     if (!reason || !reason.trim()) return fail('Write the reason. It is kept in the policy log.')
     const now = Date.now()
     const by = session.name.value
+    // confirm the stored value is still the one this screen showed: a save from a stale page must not overwrite someone else's change
+    try {
+      const cur = await store.value.get<Record<string, unknown>>('Policy', 'main')
+      if (JSON.stringify((cur && cur.shiftTemplates) ?? null) !== JSON.stringify(att.rawPolicy.shiftTemplates ?? null)) {
+        await att.loadBase(true)
+        return fail('The shift timings were changed by someone else while this page was open. The page now shows the saved ones: look again and redo your change. Nothing was saved.')
+      }
+    } catch {
+      return fail('Could not re-read the saved shift timings, so it cannot be checked that nobody changed them meanwhile. Nothing was saved. Try again when the connection is back.')
+    }
     try {
       await store.value.updateStaff('Policy', 'main', { shiftTemplates: p.newStore, lastUpdatedBy: by, lastUpdatedAt: now })
     } catch (e) {

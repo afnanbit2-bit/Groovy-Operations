@@ -6,6 +6,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'
+import { slipGuard, todayKarachi } from '@/logic/leave'
 import { isDenied } from '@/data/types'
 import { storedRow } from '@/data/registry'
 import * as R from '@/logic/shiftRequests'
@@ -75,6 +76,24 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
     }
   }
 
+  /** '' when no day this request touches is inside a PAID payslip of anyone it applies to; else the refusal. Fails closed when the payslips cannot be read. */
+  async function paidGuard(req: R.ShiftReq): Promise<string> {
+    const days = R.guardDays(req, todayKarachi())
+    if (!days.length) return ''
+    const dept = String(req.department ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+    const ids = R.isDeptRequest(req) ? att.people.filter((p) => isActiveEmployee(p) && dept && String(p.department ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === dept).map((p) => p._id as string) : [req.employeeId]
+    try {
+      const lists = await Promise.all(ids.map((eid) => store.value.list<Record<string, unknown>>('Salary Slip', { employee: eid }, { fresh: true })))
+      for (let i = 0; i < ids.length; i++) {
+        const g = slipGuard(ids[i], days, lists[i].map((s) => ({ employeeId: s.employee as string, status: s.status as string, periodStart: s.start_date as string, periodEnd: s.end_date as string, month: s.month as string })))
+        if (g.block) return g.block.replace('so leave on it cannot be changed', 'so the shift on it cannot be changed')
+      }
+      return ''
+    } catch {
+      return 'Could not read the payslips, so it cannot be checked that these days are not already paid. Nothing was changed. Try again when the connection is back.'
+    }
+  }
+
   const pendingIds = usePending()
   /** Approve or reject a waiting request, with an optional note. Judged on the rows on screen; the row flips at once and rolls back if the write is refused. */
   async function answer(id: string, action: 'approve' | 'reject', note = ''): Promise<Done> {
@@ -84,6 +103,11 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
     const prev = rows.value.find((r) => r._id === id) || null
     const d = R.decide(prev, action, who.u.value, who.name.value, Date.now(), note)
     if ('error' in d) return fail(d.error)
+    // a paid payslip is final: an approval that changes the shift of a day inside one is refused (the same check corrections, leave and overtime make, from a fresh read of the payslips)
+    if (action === 'approve') {
+      const g = await paidGuard(prev as R.ShiftReq)
+      if (g) return fail(g)
+    }
     const done: R.ShiftReq = { ...(prev as R.ShiftReq), ...d.patch, _id: id }
     const snap = prev as R.ShiftReq
     const verb = action === 'approve' ? 'approved' : 'rejected'

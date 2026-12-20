@@ -3,6 +3,7 @@
 //   payResultNotes / payAppliedText   js/hrm.js _payResultNotes, _payAppliedText (the sentences, kept word for word)
 //   runStatus                         js/hrm.js _payRunStatus (paid / partial / processed) with the draft and approved states the individual flow has
 import { pp, pc, pi } from './payAny'
+import { csvCell } from './csv'
 const { _hrmFmtPKR } = pi
 const { _payAddDays, _payDocPeriod, _payCycleOf, HRM_PAY_CYCLES } = pp
 const { pcorePayable, pcorePersonPlan, pcoreStripCounts, pcorePrevMonthEnd } = pc
@@ -132,11 +133,6 @@ export function registerRows(slips: Row[]): RegisterRow[] {
 export function registerTotals(rows: RegisterRow[]) {
   const sum = (f: (r: RegisterRow) => number) => rows.reduce((a, r) => a + f(r), 0)
   return { count: rows.length, gross: sum((r) => r.gross), ded: sum((r) => r.ded), net: sum((r) => r.net), advance: sum((r) => r.advance), loan: sum((r) => r.loan), purchases: sum((r) => r.purchases), other: sum((r) => r.other) }
-}
-const csvCell = (v: unknown) => {
-  let s = String(v ?? '')
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s   // a spreadsheet must not run a name as a formula
-  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
 }
 export function registerCsv(rows: RegisterRow[]): string {
   const head = ['No', 'Employee', 'Department', 'Grade', 'Basic', 'Working days', 'Present', 'Absent', 'Gross', 'Advance', 'Loan', 'Purchases', 'Other', 'Total deductions', 'Net', 'Status']

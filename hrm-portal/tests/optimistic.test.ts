@@ -63,9 +63,10 @@ describe('advances Mark Paid', () => {
     const s = useAdvancesStore()
     await s.load()
     const id = s.rows.find((a) => a.status === 'approved')!._id
-    const real = f.update.bind(f)
+    // Mark paid is one transaction now (the request is re-read inside it), so the commit is what is held back
+    const real = f.transact.bind(f)
     let release!: () => void
-    f.update = (...a: Parameters<typeof real>) => new Promise((res, rej) => (release = () => real(...a).then(res, rej)))
+    f.transact = ((...a: Parameters<typeof real>) => new Promise<unknown>((res, rej) => (release = () => void (real(...a) as Promise<unknown>).then(res, rej)))) as typeof f.transact
     const r = await s.markPaid(id)
     expect(r).toMatchObject({ ok: true, message: 'Marked paid.' })
     expect(s.rows.find((a) => a._id === id)!.status).toBe('paid')
@@ -83,7 +84,7 @@ describe('advances Mark Paid', () => {
     const s = useAdvancesStore()
     await s.load()
     const id = s.rows.find((a) => a.status === 'approved')!._id
-    f.update = () => Promise.reject(new Error('permission-denied'))
+    f.transact = () => Promise.reject(new Error('permission-denied'))
     const r = (await s.markPaid(id)) as { settled?: Promise<{ ok: boolean }> }
     await r.settled
     expect(s.rows.find((a) => a._id === id)!.status).toBe('approved')

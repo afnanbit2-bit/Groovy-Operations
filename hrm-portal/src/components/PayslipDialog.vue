@@ -107,6 +107,16 @@ const applied = computed(() => {
   const a = s.value?.applied
   return a && (a.advance > 0 || a.loan > 0) ? `Taken from balances: ${[a.advance > 0 ? 'advance ' + fmtPKR(a.advance) : '', a.loan > 0 ? 'loan ' + fmtPKR(a.loan) : ''].filter(Boolean).join(' and ')}.` : ''
 })
+/** What the person still owes, read from the employee record: shown on a payslip that is not paid yet, so whoever opens a due pay sees the loan and the advance that are pending (read only). */
+const owing = computed(() => {
+  if (!s.value || state.value === 'paid' || state.value === 'paidout') return null
+  const e = ps.empRows.find((x) => x._id === s.value!.employeeId)
+  const n = (v: unknown) => Math.max(0, Math.round(Number(v) || 0))
+  const loan = n(e ? e.loanBalance : s.value.deductionDetail?.loan?.balanceBefore)
+  const adv = n(e ? e.advanceBalance : s.value.deductionDetail?.advance?.balanceBefore)
+  const monthly = n(e ? e.loanMonthlyDeduction : 0)
+  return loan > 0 || adv > 0 ? { loan, adv, monthly } : null
+})
 const purchases = computed(() => (s.value?.deductionDetail?.purchases?.items as Array<{ id: string; finalPrice: number }> | undefined) || [])
 const off = computed(() => !ps.writeOn)
 const offTip = computed(() => whyOff({ off: off.value }))
@@ -181,6 +191,11 @@ function startPay() {
       </table>
       <div class="sc-net"><span><small>NET PAYABLE</small></span><b>{{ pkr(view.net) }}</b></div>
       <div v-if="!piece" class="sb-bal"><div v-for="t in view.time" :key="t.label"><span>{{ t.label }}</span><b>{{ t.value }}</b></div></div>
+      <div v-if="owing" class="sb-bal" data-testid="owing">
+        <div v-if="owing.loan > 0"><span>Loan balance pending</span><b data-testid="owing-loan">{{ fmtPKR(owing.loan) }}</b></div>
+        <div v-if="owing.loan > 0"><span>Monthly installment</span><b data-testid="owing-monthly">{{ owing.monthly > 0 ? fmtPKR(owing.monthly) : 'Not fixed' }}</b></div>
+        <div v-if="owing.adv > 0"><span>Advance balance pending</span><b data-testid="owing-adv">{{ fmtPKR(owing.adv) }}</b></div>
+      </div>
       <section v-if="piece && lines.length" class="sc-sec" data-testid="piece-lines">
         <div class="sc-st">PIECE LINES</div>
         <div v-for="(l, i) in lines" :key="i" class="sc-ln"><span><b>{{ l.articleCode || 'Any article' }}</b><small>{{ l.qty }} pieces at {{ (Number(l.ratePaisa) / 100).toFixed(2) }} each, {{ (l.passes || []).length }} gate pass{{ (l.passes || []).length === 1 ? '' : 'es' }}</small></span><span class="a">{{ pkr(l.amount) }}</span></div>

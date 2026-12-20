@@ -19,12 +19,14 @@ export const usePieceRatesStore = defineStore('pieceRates', () => {
   const writeOn = computed(() => who.on('policyWrite'))
   const isOwner = computed(() => who.isOwner.value && !who.readOnly.value)
   const canView = computed(() => who.isStaff.value && (who.isOwner.value || who.u.value === 'mustafa'))
-  const today = computed(() => todayKarachi())
+  const dayTick = ref(0)
+  const today = computed(() => (dayTick.value, todayKarachi())) // re-read on every load; the writes call todayKarachi() when they run
   const view = computed(() => P.ppieceRatesView(rows.value, today.value))
 
   async function load(force = false) {
     if (!force && status.value === 'ready') return
     status.value = 'loading'
+    dayTick.value++
     try {
       rows.value = (await store.value.listRaw<Record<string, any>>('Pay Rate', {}, { fresh: true })).map((r) => ({ ...r, id: r._id }))
       status.value = 'ready'

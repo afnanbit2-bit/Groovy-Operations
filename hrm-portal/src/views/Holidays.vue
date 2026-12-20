@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Holidays (mock `holidays`). The list is hrm_policies/main.holidays, the same field the leave and attendance maths read. Everyone reads it; owners (Afnan, Ammar)
 // can suggest a year from the `date-holidays` package, confirm or shift the moon-dependent days, add by hand and save. SAVE runs only with VITE_HOLIDAYS_WRITE
-// (default ON, =off turns it off). A worker sees the list without edit controls; on today's rules a worker cannot read hrm_policies, so a real worker session gets the "needs rules" state.
+// (default ON, =off turns it off). A worker sees the list without edit controls, read from the shared copy hrm_public/holidays (see stores/holidays.ts); until the worker-read rules are published a real worker session gets the "needs rules" state.
 import { computed, onMounted, ref, watch } from 'vue'
 import Dialog from '@/components/Dialog.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -137,10 +137,10 @@ const cells = computed(() => {
     </PageActions>
 
     <div v-if="hs.status === 'loading' || hs.status === 'idle'" class="muted">Loading holidays.</div>
-    <NeedsRules v-else-if="hs.status === 'denied'" title="This login cannot read the holiday list" text="The holiday list lives in the policy document, which the rules let owners and managers read. Showing it to everyone needs a rules change first." />
+    <NeedsRules v-else-if="hs.status === 'denied'" title="This login cannot read the holiday list" text="The list is shared from hrm_public/holidays, which needs the worker-read rules published first. Ask an owner to check your access." />
     <div v-else-if="hs.status === 'error'" class="bn red" role="alert"><span>Could not load the holidays. Check your connection and try again.</span></div>
     <template v-else>
-      <div v-if="!hs.templatesOn" class="bn amber" role="status" data-testid="templates-off"><span>Shift templates are OFF, so the saved holidays are not applied yet: they only count on the days the department shift templates are in force (Shift Timings).</span></div>
+      <div v-if="hs.isStaff && !hs.templatesOn" class="bn amber" role="status" data-testid="templates-off"><span>Shift templates are OFF, so the saved holidays are not applied yet: they only count on the days the department shift templates are in force (Shift Timings).</span></div>
 
       <div class="sb-top">
         <div style="flex: 1; min-width: 0">
@@ -198,7 +198,7 @@ const cells = computed(() => {
             <td>{{ H.whenLabel(h.date, hs.today) }}</td>
           </tr>
         </tbody></table></div>
-        <section v-else class="kcard"><div class="kcb"><div class="emp"><b>No holidays for {{ year }} yet</b><p>{{ canEdit ? 'Press "Suggest holidays for ' + year + '" to propose the public holidays. You confirm the moon dates before anything is saved.' : 'HR has not set them yet.' }}</p></div></div></section>
+        <section v-else class="kcard"><div class="kcb"><div class="emp"><b>No holidays for {{ year }} yet</b><p>{{ canEdit ? 'Press "Suggest holidays for ' + year + '" to propose the public holidays. You confirm the moon dates before anything is saved.' : (hs.shared ? 'HR has not set them yet.' : 'HR has not shared the list yet.') }}</p></div></div></section>
       </template>
       <section v-else class="kcard" data-testid="calendar"><div class="kch"><b>{{ calTitle }}</b><span class="krow" style="gap: 6px"><button class="btn out sm" type="button" data-testid="cal-prev" @click="moveMonth(-1)">Previous</button><button class="btn out sm" type="button" data-testid="cal-next" @click="moveMonth(1)">Next</button></span></div>
         <div class="kcb"><div class="hol-cal" role="grid" :aria-label="calTitle">

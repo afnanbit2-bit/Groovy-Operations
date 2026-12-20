@@ -148,6 +148,7 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
       </template>
 
       <template v-else-if="tab === 'runs'">
+        <div v-if="ps.legacyRunsFailed" class="bn amber" role="alert" data-testid="legacy-runs-failed"><span>The older payroll runs could not be read, so this list may be missing some runs. Reload to try again.</span></div>
         <div class="tw"><table class="kt" style="min-width: 760px">
           <thead><tr><th scope="col">Period</th><th scope="col">Cycle</th><th scope="col" style="text-align: right">People</th><th scope="col" style="text-align: right">Gross</th><th scope="col" style="text-align: right">Deductions</th><th scope="col" style="text-align: right">Net</th><th scope="col">Status</th><th scope="col" /></tr></thead>
           <tbody>

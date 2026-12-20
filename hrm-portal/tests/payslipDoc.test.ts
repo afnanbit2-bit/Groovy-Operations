@@ -12,7 +12,7 @@ function toRecord(d: any, i: number): SlipRecord {
     start_date: d.periodStart, end_date: d.periodEnd, period_label: d.periodLabel, status: d.status, pay_type: d.payType, basic_salary: d.basicSalary, present_days: d.presentDays,
     late_days: d.lateDays, late_absent_equivalent: d.lateAbsentEquivalent, absent_days: d.actualAbsentDays, daily_rate: d.dailyRate, absent_deduction: d.absentDeduction,
     gross_pay: d.grossSalary, advance_deduction: d.advanceDeduction, loan_deduction: d.loanDeduction, purchase_deduction: d.purchasingDeduction, other_deductions: d.otherDeductions,
-    other_note: d.otherNote, total_deduction: d.totalDeductions, net_pay: d.netPayable, piece_pay: d.piecePay, overtime_pay: d.overtimePay,
+    other_note: d.otherNote, total_deduction: d.totalDeductions, net_pay: d.netPayable, piece_pay: d.piecePay, overtime_pay: d.overtimePay, attendance: d.attendance, piece_adjustment: d.pieceAdjustment,
   }
 }
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
@@ -33,15 +33,38 @@ describe('payslipDoc parity', () => {
       expect(doc.earnings.gross).toBe(v.gross || sum(doc.earnings.rows.map((x) => x.amount)))
       // every non-basic earnings line and the sum of deduction lines match slipView's lines
       const vEarn = sum(v.lines.filter((l) => !l.neg).map((l) => l.amount)), vDed = sum(v.lines.filter((l) => l.neg).map((l) => l.amount))
-      expect(sum(doc.earnings.rows.map((x) => x.amount))).toBe(vEarn)
-      expect(sum(doc.deductions.rows.map((x) => x.amount))).toBe(vDed)
+      // absence and unpaid days are printed as reductions of the earnings (they are not in Total Deductions): earnings rows = positive lines minus them
+      const reduction = (rec.absent_deduction || 0) + Math.max(0, rec.attendance?.manualDeduction || 0) + Math.max(0, -(rec.piece_adjustment?.amount || 0)) // (the fuzz also throws negative figures at it; an unpaid-days figure counts only when > 0)
+      expect(sum(doc.earnings.rows.map((x) => x.amount))).toBe(vEarn - reduction)
+      expect(sum(doc.deductions.rows.map((x) => x.amount))).toBe(vDed - reduction)
+      // the printed rows add up to the printed totals
+      if (Number.isFinite(rec.total_deduction)) expect(sum(doc.deductions.rows.map((x) => x.amount))).toBe(doc.deductions.total) // (a refused draft in the fuzz carries NaN totals)
       // zero rows: only the Basic row and the lone "None" placeholder may be 0
       for (const x of doc.deductions.rows) if (!x.placeholder) expect(x.amount).not.toBe(0)
       for (const x of doc.earnings.rows.slice(1)) expect(x.amount).not.toBe(0)
+      expect(doc.deductions.rows.every((x) => x.placeholder || x.text === fmtPlain(x.amount))).toBe(true)
       expect(doc.deductions.rows.length).toBeGreaterThan(0)
       expect(doc.deductions.rows.every((x) => x.text === fmtPlain(x.amount))).toBe(true)
     }
     expect(built).toBeGreaterThan(100)
+  })
+  it('unpaid days and the piece adjustment are shown, and the printed rows add up to the printed totals (absence is a reduction of the earnings)', () => {
+    const fixed: SlipRecord = { name: 's', employee: 'e', employee_name: 'Ali Raza', basic_salary: 30000, absent_days: 2, daily_rate: 1000, absent_deduction: 2000, attendance: { manualDays: 3, manualDeduction: 3000 }, overtime_pay: 500, gross_pay: 25500, advance_deduction: 1000, other_deductions: 500, total_deduction: 1500, net_pay: 24000, status: 'approved', month: '2026-12' }
+    const d = buildPayslipDoc({ slip: fixed })
+    expect(d.earnings.rows.map((x) => [x.label.en, x.amount, x.text])).toEqual([
+      ['Basic Salary', 30000, '30,000'], ['Overtime', 500, '500'], ['Absent Deduction (2 days × PKR 1,000)', -2000, '-2,000'], ['Unpaid days (3)', -3000, '-3,000'],
+    ])
+    expect(sum(d.earnings.rows.map((x) => x.amount))).toBe(d.earnings.gross)
+    expect(sum(d.deductions.rows.map((x) => x.amount))).toBe(d.deductions.total)
+    expect(d.deductions.rows.map((x) => x.label.en)).not.toContain('Absent Deduction')
+    const v = slipView(fixed)
+    expect(v.lines.map((l) => l.label)).toContain('Unpaid days (3)')
+    const piece: SlipRecord = { name: 'p', employee: 'e', pay_type: 'piece', piece_pay: 10000, piece_adjustment: { amount: -400, reason: 'Re-stitch' }, gross_pay: 9600, total_deduction: 0, net_pay: 9600, status: 'paid', month: '2026-12' }
+    const pd = buildPayslipDoc({ slip: piece })
+    expect(pd.earnings.rows.map((x) => [x.label.en, x.amount, x.text])).toEqual([['Basic Salary (paid by piece)', 0, '0'], ['Piece earnings', 10000, '10,000'], ['Piece adjustment', -400, '-400']])
+    expect(sum(pd.earnings.rows.map((x) => x.amount))).toBe(pd.earnings.gross)
+    expect(slipView(piece).lines.find((l) => l.label === 'Piece adjustment')).toMatchObject({ amount: 400, neg: true })
+    expect(slipView({ ...piece, piece_adjustment: { amount: 250 } }).lines.find((l) => l.label === 'Piece adjustment')).toMatchObject({ amount: 250 })
   })
   it('legacy figures: Other / Purchasing joins purchasing and other, None when empty', () => {
     const base: SlipRecord = { name: 's', employee: 'e', employee_name: 'Ali Raza', basic_salary: 30000, gross_pay: 30000, total_deduction: 1500, net_pay: 28500, purchase_deduction: 1000, other_deductions: 500, status: 'approved', month: '2026-12' }

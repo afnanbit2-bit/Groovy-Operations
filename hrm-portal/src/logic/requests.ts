@@ -112,15 +112,15 @@ export interface AdvanceRequest {
   remainingBalance: number
 }
 
-/** js/hrm.js advSubmitRequest, for a person asking for THEMSELVES: amount, reason and plan, status always pending (a worker is never auto-approved). */
+/** js/hrm.js advSubmitRequest, for a person asking for THEMSELVES: amount and reason (the plan is always 1, see below), status always pending (a worker is never auto-approved). */
 export function buildAdvanceRequest(emp: { id: string; name: string; username: string }, input: { amount?: unknown; reason?: unknown; plan?: unknown; notes?: unknown }, at: number): { data: Omit<AdvanceRequest, '_id'> } | { error: string } {
   const amount = Number(input.amount)
   if (!isFinite(amount) || amount <= 0 || Math.floor(amount) !== amount) return { error: 'Enter the amount as a whole number of rupees.' }
   const reason = clean(input.reason)
   if (!reason) return { error: 'A reason is required.' }
   if (reason.length > ADVANCE_REASON_MAX) return { error: `The reason can be at most ${ADVANCE_REASON_MAX} characters.` }
-  const plan = Number(input.plan ?? 1)
-  if ((ADVANCE_PLANS as readonly number[]).indexOf(plan) < 0) return { error: 'Pick a repayment plan.' }
+  // owner decision, 20 Dec 2026: a worker's request is ALWAYS full deduction next month (plan 1); whatever `plan` was sent is ignored. Only an owner or manager sets a split, when approving or creating the request.
+  const plan = 1
   const notes = clean(input.notes).slice(0, ADVANCE_REASON_MAX)
   return {
     data: {

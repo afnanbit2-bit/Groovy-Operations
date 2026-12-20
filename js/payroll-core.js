@@ -522,6 +522,22 @@ function _pcoreDedPolicy(ctx){
   return dp;
 }
 // A whole number >= 0 from anything (negative, text, NaN = 0).
+/* Advance repayment plan (owner decision, 20 Dec 2026). A request carries monthDeductionPlan (1 = all next period, 2/3/4/6 = split, set by an
+   owner or manager). `ctx.advances` = the person's advance_requests; none, or all plan 1 / no plan = no change at all. Each ACTIVE request (the same
+   targets markPaid repays: approved or paid, money left, after the last clear) is due ceil(amount / plan) per period (prorated for a non-monthly cycle),
+   or what it has left if that is less (the last period takes the remainder). What the plan puts off is `deferred`; the employee's advance is due
+   advanceBalance - deferred, never below 0. Balance that no request backs (older advances) stays fully due. */
+function _pcoreAdvanceDeferred(emp,advances,empId,cycle){
+  if(!Array.isArray(advances)||!advances.length)return 0;
+  let out=0;
+  _payAdvanceTargets(advances,empId,_payClearedAt(emp)).forEach(a=>{
+    const plan=Math.floor(Number(a.monthDeductionPlan)||1);
+    if(plan<=1)return;
+    const left=Math.round(Number(a.remainingBalance)||0),per=_payProrate(Math.ceil((Number(a.amount)||0)/plan),cycle);
+    if(per>0&&left>per)out+=left-per;
+  });
+  return out;
+}
 function _pcoreInt0(v){const n=Math.round(Number(v));return isFinite(n)&&n>0?n:0;}
 /* Phase D: the itemised purchases a caller hands over (ctx.purchases = {items,credits[,itemsTotal,creditsTotal]}), checked and cut down
    to the fields a payslip stores. Returns null when ctx.purchases is not an object (the branch is then not taken at all) or
@@ -776,7 +792,7 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   if(!dpol){
     const available=Math.max(0,grossSalary-purchasingDeduction-otherDeductions);
     advanceBefore=Math.max(0,Math.round(emp.advanceBalance||0));
-    advanceDeduction=Math.min(advanceBefore,available);
+    advanceDeduction=Math.min(Math.max(0,advanceBefore-_pcoreAdvanceDeferred(emp,ctx.advances,empId,cycle)),available);
     loanBefore=Math.max(0,Math.round(emp.loanBalance||0));
     loanMonthly=Math.max(0,Math.round(emp.loanMonthlyDeduction||0));
     loanVariable=loanBefore>0&&loanMonthly<=0;
@@ -799,6 +815,7 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     const carryLoan=_pcoreInt0(carry.loan),carryPur=_pcoreInt0(carry.purchases);
     const available=Math.max(0,grossSalary-otherDeductions);
     advanceBefore=Math.max(0,Math.round(emp.advanceBalance||0));
+    const advDeferred=_pcoreAdvanceDeferred(emp,ctx.advances,empId,cycle);
     loanBefore=Math.max(0,Math.round(emp.loanBalance||0));
     const side=_pcoreLoanSide(emp,ctx.loans,empId);
     loanMonthly=side.monthly;
@@ -838,13 +855,13 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
           waitingItems:purIn.waitingItems,waitingCredits:purIn.waitingCredits};
       }
     }
-    const alloc=ppolAllocate(available,{advance:{due:advanceBefore},loan:{due:loanDue},purchases:{due:purDue}},dpol);
+    const alloc=ppolAllocate(available,{advance:{due:Math.max(0,advanceBefore-advDeferred)},loan:{due:loanDue},purchases:{due:purDue}},dpol);
     advanceDeduction=alloc.advance.taken;
     loanDeduction=alloc.loan.taken;
     purchasingDeduction=alloc.purchases.taken;
     // a paused loan asks for nothing now, but what an earlier payslip left unpaid is not forgiven: it waits for the resume
     const loanShort=side.pausedOnly?Math.min(carryLoan,loanBefore):alloc.loan.short;
-    ded={order:alloc.order,side,flatKept,flatDue,carryLoan,carryPur,carryFrom:String(carry.fromSlipId||''),loanDue,purDue,
+    ded={order:alloc.order,advDeferred,side,flatKept,flatDue,carryLoan,carryPur,carryFrom:String(carry.fromSlipId||''),loanDue,purDue,
       advance:alloc.advance,loan:Object.assign({},alloc.loan,{short:loanShort}),purchases:alloc.purchases,pur:purOut};
   }
   const totalDeductions=advanceDeduction+loanDeduction+purchasingDeduction+otherDeductions;
@@ -892,7 +909,7 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     // Phase C snapshot: the order used, and per line what was scheduled, carried in, due, taken and left unpaid (`short`, which the
     // next payslip picks up through ppolCarryIn). `flags` names every line that is short, so a screen can say it in words.
     deductionDetail.order=ded.order.slice();
-    deductionDetail.advance.due=ded.advance.due;deductionDetail.advance.short=ded.advance.short;
+    deductionDetail.advance.due=ded.advance.due;deductionDetail.advance.short=ded.advance.short;if(ded.advDeferred>0)deductionDetail.advance.deferred=ded.advDeferred;
     Object.assign(deductionDetail.loan,{scheduled:loanScheduled,carriedIn:ded.carryLoan,due:ded.loanDue,short:ded.loan.short,
       calc:ded.side.calc,source:ded.side.source});
     if(ded.side.pausedOnly)deductionDetail.loan.paused=true;

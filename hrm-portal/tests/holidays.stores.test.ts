@@ -46,7 +46,7 @@ describe('save', () => {
     expect(W(f)).toEqual([])
     expect(f.calls.some((c) => c.op === 'get' && c.collection === 'hrm_policies')).toBe(true)
   })
-  it('flag ON, owner: exactly three writes in the main app order, in the main app shape', async () => {
+  it('flag ON, owner: the main app writes in the main app order and shape, plus the shared copy right after the policy', async () => {
     vi.stubEnv('VITE_HOLIDAYS_WRITE', 'live')
     sign('owner', 'afnan')
     const st = useHolidaysStore()
@@ -57,6 +57,12 @@ describe('save', () => {
     const r = await st.save(d, 'New office holidays.')
     expect(r.ok).toBe(true)
     const w = W(f)
+    const copy = w.filter((c) => c.collection === 'hrm_public')
+    expect(copy).toHaveLength(1)
+    expect(copy[0]).toMatchObject({ op: 'set', id: 'holidays' })
+    expect(Object.keys(copy[0].data!).sort()).toEqual(['holidays', 'updatedAt', 'updatedBy'])
+    expect(copy[0].data!.holidays).toEqual(w[0].data!.holidays)
+    w.splice(w.indexOf(copy[0]), 1) // the rest is the main app's three writes, untouched
     expect(w.map((c) => [c.op, c.collection])).toEqual([['update', 'hrm_policies'], ['set', 'policy_change_log'], ['set', 'hrm_notifications']])
     expect(w[0].id).toBe('main')
     expect(Object.keys(w[0].data!).sort()).toEqual(['holidays', 'lastUpdatedAt', 'lastUpdatedBy'])
@@ -134,8 +140,8 @@ describe('one source for the leave maths and the attendance maths', () => {
 })
 
 describe('worker read', () => {
-  it('today\'s rules (hrm_policies is isOM read): a worker gets the denied state and no broad read', async () => {
-    f.denyRead.add('hrm_policies')
+  it('today\'s rules (no hrm_public block yet): a worker gets the denied state and nothing is written', async () => {
+    f.denyRead.add('hrm_public')
     sign('worker', 'sara')
     const st = useHolidaysStore()
     await st.load()
@@ -143,7 +149,7 @@ describe('worker read', () => {
     expect(st.list).toEqual([])
     expect(W(f)).toEqual([])
   })
-  it('if a rule ever lets a worker read the policy, the list shows and nothing can be written', async () => {
+  it('a worker reads the shared copy, never the policy, and nothing can be written', async () => {
     f = devFixtureAdapter({ floor: true, holidays: true })
     __setAdapterForTest(f)
     sign('worker', 'sara')
@@ -152,6 +158,51 @@ describe('worker read', () => {
     expect(st.status).toBe('ready')
     expect(st.list).toHaveLength(10)
     expect(st.isOwner).toBe(false)
+    expect(f.calls.some((c) => c.collection === 'hrm_policies')).toBe(false)
+    expect(f.calls.some((c) => c.collection === 'hrm_public' && c.op === 'get')).toBe(true)
+  })
+  it('a copy that does not exist yet is an empty list the screen can explain, not a failure', async () => {
+    sign('worker', 'sara')
+    const st = useHolidaysStore()
+    await st.load()
+    expect(st.status).toBe('ready')
+    expect(st.shared).toBe(false)
+    expect(st.list).toEqual([])
+  })
+})
+
+describe('the shared copy (hrm_public/holidays)', () => {
+  it('an owner opening the screen backfills a missing copy from the policy list; an equal copy is left alone', async () => {
+    vi.stubEnv('VITE_HOLIDAYS_WRITE', 'live')
+    f = devFixtureAdapter({ floor: true })
+    ;(f.peek('hrm_policies', 'main') as Record<string, unknown>).holidays = [{ date: '2026-12-25', name: 'Quaid-e-Azam Day' }]
+    __setAdapterForTest(f)
+    sign('owner', 'afnan')
+    await useHolidaysStore().load()
+    const w = W(f).filter((c) => c.collection === 'hrm_public')
+    expect(w).toHaveLength(1)
+    expect(w[0].data!.holidays).toEqual([{ date: '2026-12-25', name: 'Quaid-e-Azam Day' }])
+    f.calls.length = 0
+    await useHolidaysStore().load(true)
+    expect(W(f)).toEqual([])
+  })
+  it('a manager opening the screen writes nothing', async () => {
+    vi.stubEnv('VITE_HOLIDAYS_WRITE', 'live')
+    sign('manager', 'mustafa')
+    await useHolidaysStore().load()
+    expect(W(f)).toEqual([])
+  })
+  it('the copy refused (rules not published): the policy save still lands and the message says why workers cannot see it', async () => {
+    vi.stubEnv('VITE_HOLIDAYS_WRITE', 'live')
+    sign('owner', 'afnan')
+    f.denyWrite.add('hrm_public')
+    const st = useHolidaysStore()
+    await st.load()
+    const r = await st.save(draftWith([[inMonth(20), 'Test Day']]), 'A fine reason')
+    expect(r.ok).toBe(true)
+    expect(r.message).toMatch(/worker-read rules/)
+    expect(st.list).toEqual([{ date: inMonth(20), name: 'Test Day' }])
+    expect(W(f).some((c) => c.collection === 'policy_change_log')).toBe(true)
   })
 })
 

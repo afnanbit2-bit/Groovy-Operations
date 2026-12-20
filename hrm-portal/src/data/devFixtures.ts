@@ -123,10 +123,12 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
       employees[f.id] = { name: f.name, username: f.name.toLowerCase().replace(/\s+/g, '.'), designation: f.dept + ' operator', department: f.dept, joinDate: f.join || '2024-02-01', k40UserId: f.k40, paygrade: f.grade, status: 'active', basicSalary: f.basic, advanceBalance: f.id === 'EMP-0103' ? 5000 : 0, loanMonthlyDeduction: 0, ...(f.pay ? { payType: f.pay } : {}) }
   const fx = phase3Fixtures(!!opts.floor)
   if (opts.holidays) (fx.hrm_policies.main as Record<string, unknown>).holidays = DEV_HOLIDAYS.map((h) => ({ ...h }))
+  // the copy a worker reads (hrm_public/holidays), as an owner's save or opening the screen leaves it
+  const pub: Record<string, Record<string, unknown>> = opts.holidays ? { holidays: { holidays: DEV_HOLIDAYS.map((h) => ({ ...h })), updatedAt: 1, updatedBy: 'Afnan' } } : {}
   const p2 = phase2Fixtures()
   const p6 = phase6Fixtures(employees, !!opts.p6)
   fx.hrm_policies.main = { ...(fx.hrm_policies.main as Record<string, unknown>), ...p6.policy }
-  return new FakeAdapter({ employees, user_profiles: profiles, ...p2, ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests }, payslips: { ...p2.payslips, ...phase7Slips(employees), ...(opts.floor ? floorOtSlip() : {}) }, loans: p6.loans, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
+  return new FakeAdapter({ employees, user_profiles: profiles, hrm_public: pub, ...p2, ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests }, payslips: { ...p2.payslips, ...phase7Slips(employees), ...(opts.floor ? floorOtSlip() : {}) }, loans: p6.loans, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
 }
 
 /**
