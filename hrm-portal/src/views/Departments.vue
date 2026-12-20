@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Departments (mock 4 and 5, shift-custom-plan PR A). One table: every department (the built-in eight, the ones added by hand, and any name only found on people), its default
 // shift, and how many active people it has. Owners create, rename, remove and pick the default shift; managers read. Writes run only with the recruitment switch
-// (VITE_RECRUITMENT_WRITE, the same one Post a job uses for departments) and only for owners. Remove and Rename are blocked while a department has people (their records hold the
-// department name), and for the built-in table. Post a job sends owners here with ?create=1&return=/openings: the Create dialog opens on its own, and creating goes back to
+// (VITE_RECRUITMENT_WRITE, the same one the hiring request form uses for departments) and only for owners. Remove and Rename are blocked while a department has people (their records hold the
+// department name), and for the built-in table. The hiring request form sends owners here with ?create=1&return=/openings: the Create dialog opens on its own, and creating goes back to
 // the job form with ?dept=<new name>; people who cannot create see a notice and a Back button instead. The shift picked here is what logic/shifts.ts resolves for people with no shift of their own.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -33,7 +33,7 @@ const ret = computed(() => D.safeReturn(route.query.return))
 const wantCreate = computed(() => route.query.create === '1')
 
 onMounted(async () => {
-  // opened from Post a job: decided before the loads, so a reload lands on the dialog too
+  // opened from the hiring request form: decided before the loads, so a reload lands on the dialog too
   if (wantCreate.value && isOwner.value && canWrite.value) openCreate()
   await Promise.all([ds.load(true), emp.load(), sr.loadApproved(), att.loadBase().catch(() => undefined)])
 })

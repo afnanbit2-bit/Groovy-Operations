@@ -61,7 +61,7 @@ export function mergeDepts(...lists: string[][]): string[] {
 /** The names a stored document holds; anything that is not a list of text is ignored. */
 export const namesOf = (d: { names?: unknown } | null | undefined): string[] => (Array.isArray(d?.names) ? d!.names.filter((x): x is string => typeof x === 'string') : [])
 
-/** Without `extra` the document keeps its old shape (names only), so Post a job writes exactly what it always did. */
+/** Without `extra` the document keeps its old shape (names only), so the hiring request form writes exactly what it always did. */
 export const buildDeptDoc = (names: string[], by: string, now: number, extra?: { shifts: Record<string, ShiftChoice>; custom: Record<string, CustomShift> }): DeptDoc =>
   extra ? { names: mergeDepts(names), shifts: extra.shifts, custom: extra.custom, updatedBy: by, updatedAt: now } : { names: mergeDepts(names), updatedBy: by, updatedAt: now }
 

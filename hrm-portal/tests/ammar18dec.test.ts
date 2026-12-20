@@ -1,4 +1,4 @@
-// Ammar's answers, 18 Dec 2026: Mustafa reads the Login column, announcements are posted by the owners and Mustafa only, job openings carry an ISSUE date,
+// Ammar's answers, 18 Dec 2026: Mustafa reads the Login column, announcements are posted by the owners and Mustafa only, job openings carried an ISSUE date (replaced on 20 Dec by Needed by),
 // and overtime counts from minute 31 (shown on the screens; the stored policy value is a staged manual step, the engine is unchanged).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { devFixtureAdapter } from '@/data/devFixtures'
@@ -97,27 +97,29 @@ describe('Announcements: who posts', () => {
   })
 })
 
-describe('Recruitment: Issue date', () => {
-  it('the form says Issue date, never Start date, and a closing date before it is refused with the new words', async () => {
+describe('Recruitment: dates (superseded by the approved hiring request form, 20 Dec)', () => {
+  it('the new form has no issue, closing or start date; Needed by is optional and a bad date is refused', async () => {
     await boot({ role: 'owner', path: '/openings', adapter: devFixtureAdapter() })
     await settle()
     ;(q('[data-testid="new-opening"]') as HTMLElement).click()
     await settle()
-    expect(q('label[for=pf-issue]')!.textContent).toBe('Issue date')
+    expect(q('label[for=hr-needed]')!.textContent).toBe('Needed by')
+    expect(q('#pf-issue')).toBeNull()
     expect(q('#pf-start')).toBeNull()
-    expect(q('[data-testid="post-job"]')!.textContent).not.toMatch(/start date/i)
-    expect(R.validateStep(1, { ...R.newForm(), title: 'T', dept: 'Cutting', vac: '1', issue: '2027-01-04', close: '2026-12-31' }).close).toBe('Closing date must be on or after the issue date.')
+    expect(q('[data-testid="hr-form"]')!.textContent).not.toMatch(/start date|issue date|closing date/i)
+    expect(R.validateAll({ ...R.newForm(), title: 'T', dept: 'Cutting', vac: '1' })).toEqual({})
+    expect(R.validateAll({ ...R.newForm(), title: 'T', dept: 'Cutting', vac: '1', needed: '2027-02-30' }).needed).toBe('Pick a real date.')
   })
-  it('the dev openings all satisfy closing date on or after issue date, and store issueDate (no startDate)', async () => {
+  it('the dev requests never store a startDate; old-wizard ones keep issueDate and closeDate in order, new ones carry only Needed by', async () => {
     const f = devFixtureAdapter()
-    for (const id of ['op1', 'op2', 'op3', 'op4', 'op5']) {
+    for (const id of ['op1', 'op2', 'op3', 'op4', 'op5', 'op6', 'op7']) {
       const d = f.peek('job_openings', id) as Record<string, string>
       expect(d, id).toBeTruthy()
       expect('startDate' in d).toBe(false)
-      expect('issueDate' in d).toBe(true)
       if (d.issueDate && d.closeDate) expect(d.closeDate >= d.issueDate).toBe(true)
     }
     expect((f.peek('job_openings', 'op1') as Record<string, string>).issueDate).not.toBe('')
+    expect((f.peek('job_openings', 'op4') as Record<string, string>).issueDate).toBe('')
   })
 })
 

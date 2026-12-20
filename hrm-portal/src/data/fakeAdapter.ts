@@ -21,6 +21,8 @@ export class FakeAdapter implements DataAdapter {
   denyRead = new Set<string>()
   /** Collections whose WRITES this fake refuses. */
   denyWrite = new Set<string>()
+  /** Per collection: a function that says why a write is refused ('' = allowed). Lets the simulation enforce the same shape rules as the live Firestore rules. */
+  writeRules = new Map<string, (existing: Record<string, unknown> | null, next: Record<string, unknown>) => string>()
   private seq = 0
 
   constructor(seed: Record<string, Record<string, Record<string, unknown>>> = {}) {
@@ -66,12 +68,17 @@ export class FakeAdapter implements DataAdapter {
     this.calls.push({ op: 'set', collection, id, data })
     if (this.denyWrite.has(collection)) throw new DeniedError()
     const m = this.col(collection)
-    m.set(id, opts.merge ? { ...(m.get(id) || {}), ...data } : { ...data })
+    const next = opts.merge ? { ...(m.get(id) || {}), ...data } : { ...data }
+    const why = this.writeRules.get(collection)?.(m.get(id) ?? null, next)
+    if (why) throw new DeniedError(why)
+    m.set(id, next)
   }
 
   async add(collection: string, data: Record<string, unknown>): Promise<string> {
     this.calls.push({ op: 'add', collection, data })
     if (this.denyWrite.has(collection)) throw new DeniedError()
+    const why = this.writeRules.get(collection)?.(null, data)
+    if (why) throw new DeniedError(why)
     const id = `fake-${collection}-${++this.seq}`
     this.col(collection).set(id, { ...data })
     return id
