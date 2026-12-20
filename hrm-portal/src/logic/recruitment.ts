@@ -13,9 +13,9 @@ import { gradeRank } from './shifts'
 export const STAGES = ['Applied', 'Screening', 'Interview', 'Offer', 'Hired', 'Rejected'] as const
 export type Stage = (typeof STAGES)[number]
 export const STAGE_THEME: Record<string, string> = { Applied: 'gray', Screening: 'blue', Interview: 'violet', Offer: 'amber', Hired: 'green', Rejected: 'red' }
-export const OPENING_STATUSES = ['Open', 'On hold', 'Closed', 'Draft'] as const
+export const OPENING_STATUSES = ['Open', 'Filled', 'On hold', 'Closed', 'Draft'] as const
 export type OpeningStatus = (typeof OPENING_STATUSES)[number]
-export const OP_THEME: Record<string, string> = { Open: 'green', 'On hold': 'amber', Closed: 'gray', Draft: 'blue' }
+export const OP_THEME: Record<string, string> = { Open: 'green', Filled: 'blue', 'On hold': 'amber', Closed: 'gray', Draft: 'violet' }
 export const SOURCES = ['Walk-in', 'Referral', 'Rozee', 'LinkedIn', 'Instagram'] as const
 export const ROUNDS = ['Round 1', 'Round 2', 'Final'] as const
 export const MODES = ['In person', 'Phone'] as const
@@ -31,23 +31,18 @@ export const DEPT_SHIFT: Record<string, string> = {
   'Customer Support': 'Evening, 12:00 pm to 9:00 pm',
   'E-Commerce': 'General, 10:00 am to 7:00 pm',
 }
-export const SHIFT_LIST = ['General, 9:00 am to 6:00 pm', 'Stitching, 9:00 am to 7:00 pm', 'General, 10:00 am to 7:00 pm', 'Morning, 7:00 am to 4:00 pm', 'Evening, 12:00 pm to 9:00 pm']
-export const PJ_STEPS = ['Job details', 'Requirements', 'Pay and benefits', 'Hiring process', 'Review'] as const
-export const PJ_LOCS = ['Karachi factory', 'Office', 'Remote']
-export const PJ_EMP = ['Full time', 'Part time', 'Contract', 'Piece rate']
-export const PJ_EDU = ['No formal education', 'Primary', 'Matric', 'Intermediate', 'Bachelor', 'Master']
-export const PJ_LANGS = ['Urdu', 'English', 'Sindhi', 'Pashto', 'Punjabi', 'Balochi']
-export const PJ_MACH = ['Single needle', 'Overlock', 'Flatlock', 'Cutting', 'Embroidery handling', 'QC']
-export const PJ_DOCS = ['CNIC copy', 'Experience letter', 'Photo', 'Educational certificate']
-export const PJ_BEN = ['Staff discount', 'Lunch', 'Chai', 'Transport', 'Medical', 'Annual increment']
-export const PJ_SRC = ['Walk-in', 'Referral', 'Rozee', 'LinkedIn', 'Instagram', 'WhatsApp']
-export const PJ_ROUNDS = ['HR screen', 'Trade test', 'Manager interview', 'Final interview']
-export const PJ_PAY = ['Fixed salary', 'Piece rate']
-export const PJ_PROBATION = [0, 1, 2, 3, 6]
+/** Hiring request levels. Stored as the string 'Grade N' (see GRADE_CARRIER below). */
+export const GRADES = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5'] as const
+export const DEFAULT_GRADE = 'Grade 3'
+/** Where a request is posted (the rules accept exactly these five). */
+export const CHANNEL_KINDS = ['LinkedIn', 'Rozee', 'Facebook group', 'HR group', 'Other'] as const
+export const CHANNEL_STATUSES = ['Live', 'Not posted yet', 'Closed'] as const
+export type ChannelStatus = (typeof CHANNEL_STATUSES)[number]
+export const CH_THEME: Record<string, string> = { Live: 'green', 'Not posted yet': 'amber', Closed: 'gray' }
 export const CAND_DOCS = ['CNIC copy', 'Experience letter', 'Photo', 'Educational certificate', 'CV', 'Degree', 'Bank details', 'Portfolio link']
 
 // Limits (the proposed rules enforce the same numbers).
-export const LIMITS = { title: 120, name: 80, note: 500, notes: 200, feedback: 1000, desc: 4000, resp: 8, questions: 5, rounds: 5, tags: 20, template: 40, step: 80 }
+export const LIMITS = { title: 120, name: 80, note: 500, notes: 200, feedback: 1000, requestNotes: 1000, tags: 20, skill: 40, template: 40, step: 80, channels: 10, chName: 60, chLink: 300, chNote: 200, chBy: 60, maxResponses: 10000000 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0')
 const trim = (s: unknown) => String(s == null ? '' : s).trim()
@@ -68,56 +63,41 @@ export const num = (v: unknown): number => {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// Job opening: the form (strings, as typed) and the stored document
+// Hiring request: the form (strings, as typed) and the stored document (collection job_openings, LIVE rules 20 Dec 2026)
 // ---------------------------------------------------------------------------------------------------------------------------
-export interface Question {
-  t: string
-  type: 'yn' | 'txt'
-  must: boolean
+// The rules accept only the keys they list, so three fields of the approved form ride in keys that already exist (the document keeps one shape, old and new):
+//   Grade / level  -> `physical` as 'Grade 3' (the old "physical requirements" box is gone from the form; GRADE_CARRIER below is the one place to change)
+//   Notes          -> `description` (internal, never put in the ad text)
+//   Needed by      -> `closeDate`
+//   Skills wanted  -> `mustSkills` (`niceSkills` is written empty; an old document's nice skills are listed after the must-have ones)
+export interface Channel {
+  channel: string
+  /** The place's own name, only for 'Other' ('' for the rest). */
+  name: string
+  /** 'YYYY-MM-DD'. The rules require a date on every row; a row that is 'Not posted yet' stores the day it was added and shows 'Not yet'. */
+  postedOn: string
+  link: string
+  responses: number
+  postedBy: string
+  status: ChannelStatus
+  note: string
 }
 export interface JobForm {
   title: string
   dept: string
-  desig: string
-  reports: string
-  loc: string
-  emp: string
-  wp: string
   vac: string
-  shift: string
-  issue: string
-  close: string
-  urgent: boolean
-  desc: string
-  resp: string[]
-  edu: string
+  grade: string
   expMin: string
   expMax: string
-  must: string[]
-  nice: string[]
-  langs: string[]
-  machines: string[]
-  phys: string
-  docs: string[]
-  qs: Question[]
+  skills: string[]
   salMin: string
   salMax: string
-  payType: string
-  ot: boolean
-  benefits: string[]
-  probation: string
-  sources: string[]
-  reviewer: string
-  rounds: string[]
-  auto: boolean
+  needed: string
+  notes: string
 }
 
 export function newForm(): JobForm {
-  return {
-    title: '', dept: '', desig: '', reports: '', loc: 'Karachi factory', emp: 'Full time', wp: 'On site', vac: '1', shift: '', issue: '', close: '', urgent: false,
-    desc: '', resp: [''], edu: 'Matric', expMin: '0', expMax: '2', must: [], nice: [], langs: ['Urdu'], machines: [], phys: '', docs: ['CNIC copy'], qs: [],
-    salMin: '', salMax: '', payType: 'Fixed salary', ot: false, benefits: [], probation: '3', sources: ['Walk-in'], reviewer: '', rounds: ['HR screen'], auto: false,
-  }
+  return { title: '', dept: '', vac: '1', grade: DEFAULT_GRADE, expMin: '0', expMax: '2', skills: [], salMin: '', salMax: '', needed: '', notes: '' }
 }
 
 export interface OpeningDoc {
@@ -145,17 +125,12 @@ export interface OpeningDoc {
   machines: string[]
   physical: string
   docsNeeded: string[]
-  questions: Question[]
   salaryMin: number
   salaryMax: number
   payType: string
   overtime: boolean
   benefits: string[]
   probationMonths: number
-  sources: string[]
-  reviewer: string
-  rounds: string[]
-  autoReject: boolean
   status: OpeningStatus
   posted: string
   createdBy: string
@@ -163,52 +138,55 @@ export interface OpeningDoc {
   createdAt: number
   updatedAt: number
   rev: number
+  /** Absent on a request that has not been posted anywhere. At most 10. */
+  channels?: Channel[]
+  // Left over from the old Post a job wizard. Optional in the rules; new requests never write them, an old document keeps them (and a status or channel save must send them back unchanged).
+  sources?: string[]
+  rounds?: string[]
+  questions?: Array<{ t: string; type: string; must: boolean }>
+  autoReject?: boolean
+  reviewer?: string
   /** The Firestore document id (added by the store, never stored). */
   _id?: string
 }
 
 export type Errors = Record<string, string>
 
-export function validateStep(step: number, d: JobForm): Errors {
+const isoDay = (s: string) => {
+  if (!ISO.test(s)) return false
+  const d = new Date(s + 'T00:00:00Z')
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+}
+export const isDay = isoDay
+
+/** Every rule of the form, keyed by field. Salary is optional, but a half-filled range is not. */
+export function validateAll(d: JobForm): Errors {
   const e: Errors = {}
-  if (step === 1) {
-    if (!trim(d.title)) e.title = 'Job title is required.'
-    else if (trim(d.title).length > LIMITS.title) e.title = `Keep the job title under ${LIMITS.title} characters.`
-    if (!d.dept) e.dept = 'Pick a department.'
-    if (!(parseInt(d.vac, 10) >= 1)) e.vac = 'Enter at least 1 vacancy.'
-    else if (parseInt(d.vac, 10) > 999) e.vac = 'Enter 999 vacancies or fewer.'
-    if (d.issue && d.close && d.close < d.issue) e.close = 'Closing date must be on or after the issue date.'
-    if (d.desc.length > LIMITS.desc) e.desc = `Keep the description under ${LIMITS.desc} characters.`
+  if (!trim(d.title)) e.title = 'Role title is required.'
+  else if (trim(d.title).length > LIMITS.title) e.title = `Keep the role title under ${LIMITS.title} characters.`
+  if (!d.dept) e.dept = 'Pick a department.'
+  if (!(parseInt(d.vac, 10) >= 1)) e.vac = 'Enter at least 1 opening.'
+  else if (parseInt(d.vac, 10) > 999) e.vac = 'Enter 999 openings or fewer.'
+  if (d.grade && !(GRADES as readonly string[]).includes(d.grade)) e.grade = 'Pick Grade 1 to Grade 5.'
+  const a = num(d.expMin)
+  const b = num(d.expMax)
+  if (a < 0 || b < 0) e.expMax = 'Years cannot be negative.'
+  else if (b < a) e.expMax = 'Maximum years must be at least the minimum.'
+  if (d.skills.length > LIMITS.tags) e.skills = `Up to ${LIMITS.tags} skills.`
+  const lo = num(d.salMin)
+  const hi = num(d.salMax)
+  if (lo || hi) {
+    if (!lo) e.salMin = 'Enter the minimum too, or clear the range.'
+    else if (!hi) e.salMax = 'Enter the maximum too, or clear the range.'
+    else if (hi < lo) e.salMax = 'Maximum must be at least the minimum.'
+    else if (hi > 10000000) e.salMax = 'Enter a salary under PKR 10,000,000.'
   }
-  if (step === 2) {
-    const a = num(d.expMin)
-    const b = num(d.expMax)
-    if (b < a) e.expMax = 'Maximum years must be at least the minimum.'
-    d.qs.forEach((q, i) => {
-      if (!trim(q.t)) e['q' + i] = 'Write the question or remove it.'
-    })
-  }
-  if (step === 3) {
-    const a = num(d.salMin)
-    const b = num(d.salMax)
-    if (!a) e.salMin = 'Enter the minimum monthly salary.'
-    if (!b) e.salMax = 'Enter the maximum monthly salary.'
-    else if (a && b < a) e.salMax = 'Maximum must be at least the minimum.'
-  }
+  if (d.needed && !isoDay(d.needed)) e.needed = 'Pick a real date.'
+  if (d.notes.length > LIMITS.requestNotes) e.notes = `Keep the notes under ${LIMITS.requestNotes} characters.`
   return e
 }
-export function validateAll(d: JobForm): { err: Errors; first: number } {
-  const all: Errors = {}
-  let first = 0
-  for (let i = 1; i <= 4; i++) {
-    const e = validateStep(i, d)
-    for (const k of Object.keys(e)) {
-      all[k] = e[k]
-      if (!first) first = i
-    }
-  }
-  return { err: all, first }
-}
+/** The live rules refuse an opening that is not a draft without a salary range, so a request with none is saved as a draft. */
+export const hasSalary = (d: Pick<JobForm, 'salMin' | 'salMax'>) => num(d.salMin) >= 1 && num(d.salMax) >= 1
 
 export const salaryText = (min: unknown, max: unknown) => {
   const a = num(min)
@@ -227,46 +205,6 @@ export function expText(min: unknown, max: unknown): string {
   if (a === b) return a + (a === 1 ? ' year' : ' years')
   return `${a} to ${b} years`
 }
-export const probationText = (m: unknown) => (+(m as number) ? `${m} months`.replace('1 months', '1 month') : 'None')
-export const shiftOf = (d: { shift: string; dept: string }) => d.shift || (d.dept ? DEPT_SHIFT[d.dept] || 'Not set' : 'Not set')
-
-/** The description box: `**bold**` and `- bullet` lines, as the mock. Returned as data so a screen never needs v-html. */
-export interface RichPart {
-  t: string
-  b: boolean
-}
-export type RichBlock = { kind: 'p'; parts: RichPart[] } | { kind: 'ul'; items: RichPart[][] }
-function inline(x: string): RichPart[] {
-  const out: RichPart[] = []
-  const re = /\*\*(.+?)\*\*/g
-  let last = 0
-  let m: RegExpExecArray | null
-  while ((m = re.exec(x))) {
-    if (m.index > last) out.push({ t: x.slice(last, m.index), b: false })
-    out.push({ t: m[1], b: true })
-    last = m.index + m[0].length
-  }
-  if (last < x.length) out.push({ t: x.slice(last), b: false })
-  return out
-}
-export function richBlocks(text: string): RichBlock[] {
-  const out: RichBlock[] = []
-  let list: RichPart[][] | null = null
-  for (const line of String(text || '').split('\n')) {
-    const m = /^\s*[-*]\s+(.*)$/.exec(line)
-    if (m) {
-      if (!list) {
-        list = []
-        out.push({ kind: 'ul', items: list })
-      }
-      list.push(inline(m[1]))
-    } else {
-      list = null
-      if (line.trim()) out.push({ kind: 'p', parts: inline(line) })
-    }
-  }
-  return out
-}
 
 /** The next reference number, 'OP-001' style, from the references already on file. */
 export function nextRef(prefix: string, existing: string[]): string {
@@ -278,7 +216,16 @@ export function nextRef(prefix: string, existing: string[]): string {
   return `${prefix}-${String(max + 1).padStart(3, '0')}`
 }
 
-const list = (a: string[], max = 50) => a.map(trim).filter(Boolean).slice(0, max)
+const list = (a: string[], max = 50, len = 200) => a.map(trim).filter(Boolean).map((x) => x.slice(0, len)).slice(0, max)
+export const GRADE_CARRIER = 'physical' as const
+/** The level of a request: 'Grade 3', or '' for an old document (whose `physical` holds free text) or one with none. */
+export const gradeOf = (o: Pick<OpeningDoc, 'physical'>): string => ((GRADES as readonly string[]).includes(o.physical) ? o.physical : '')
+/** Skills wanted, one list: must-have first, then an old document's nice-to-have. */
+export const skillsOf = (o: Pick<OpeningDoc, 'mustSkills' | 'niceSkills'>): string[] => [...new Set([...(o.mustSkills || []), ...(o.niceSkills || [])])]
+/** Notes (internal). An old document's description lands here too. */
+export const notesOf = (o: Pick<OpeningDoc, 'description'>): string => o.description || ''
+/** 'Needed by' date; an old document's closing date. */
+export const neededOf = (o: Pick<OpeningDoc, 'closeDate'>): string => o.closeDate || ''
 
 export interface Ctx {
   now: number
@@ -287,7 +234,7 @@ export interface Ctx {
   byName: string
 }
 
-/** The stored document for an opening. `prev` is set when an existing draft is saved again. */
+/** The stored document for a request. `prev` is set when an existing draft is saved again (its old-wizard keys are not carried: they are optional). */
 export function buildOpening(d: JobForm, status: OpeningStatus, ctx: Ctx, ref: string, prev?: OpeningDoc | null): OpeningDoc {
   const title = trim(d.title)
   const posted = status === 'Draft' ? prev?.posted || '' : prev?.posted || ctx.today
@@ -295,38 +242,33 @@ export function buildOpening(d: JobForm, status: OpeningStatus, ctx: Ctx, ref: s
     ref: prev?.ref || ref,
     title,
     dept: d.dept || '',
-    desig: trim(d.desig) || title,
-    reportsTo: d.reports || '',
-    location: d.loc,
-    employmentType: d.emp,
+    desig: title,
+    reportsTo: '',
+    location: 'Karachi factory',
+    employmentType: 'Full time',
     workplaceType: 'On site',
     vacancies: Math.min(999, Math.max(1, parseInt(d.vac, 10) || 1)),
-    shift: d.shift || '',
-    issueDate: d.issue || '',
-    closeDate: d.close || '',
-    urgent: !!d.urgent,
-    description: d.desc,
-    responsibilities: list(d.resp, LIMITS.resp),
-    education: d.edu,
+    shift: '',
+    issueDate: '',
+    closeDate: d.needed || '',
+    urgent: false,
+    description: d.notes.trim(),
+    responsibilities: [],
+    education: 'Matric',
     expMin: Math.max(0, Math.round(num(d.expMin))),
     expMax: Math.max(0, Math.round(num(d.expMax))),
-    mustSkills: list(d.must, LIMITS.tags),
-    niceSkills: list(d.nice, LIMITS.tags),
-    languages: list(d.langs, 8),
-    machines: list(d.machines, 8),
-    physical: trim(d.phys).slice(0, 200),
-    docsNeeded: list(d.docs, 8),
-    questions: d.qs.slice(0, LIMITS.questions).map((q) => ({ t: trim(q.t), type: q.type === 'txt' ? 'txt' : 'yn', must: q.type === 'yn' && !!q.must })),
+    mustSkills: list(d.skills, LIMITS.tags, LIMITS.skill),
+    niceSkills: [],
+    languages: [],
+    machines: [],
+    physical: (GRADES as readonly string[]).includes(d.grade) ? d.grade : '',
+    docsNeeded: [],
     salaryMin: Math.max(0, Math.round(num(d.salMin))),
     salaryMax: Math.max(0, Math.round(num(d.salMax))),
-    payType: d.payType,
-    overtime: !!d.ot,
-    benefits: list(d.benefits, 10),
-    probationMonths: PJ_PROBATION.includes(+d.probation) ? +d.probation : 0,
-    sources: list(d.sources, 8),
-    reviewer: d.reviewer || '',
-    rounds: list(d.rounds, LIMITS.rounds),
-    autoReject: !!d.auto,
+    payType: 'Fixed salary',
+    overtime: false,
+    benefits: [],
+    probationMonths: 0,
     status,
     posted,
     createdBy: prev?.createdBy || ctx.by,
@@ -337,29 +279,140 @@ export function buildOpening(d: JobForm, status: OpeningStatus, ctx: Ctx, ref: s
   }
 }
 
-/** A stored opening back into the form (editing a draft). */
+/** A stored request back into the form (editing a draft). An old-wizard draft loads too. */
 export function formFromOpening(o: OpeningDoc): JobForm {
   return {
-    title: o.title, dept: o.dept, desig: o.desig === o.title ? '' : o.desig, reports: o.reportsTo, loc: o.location, emp: o.employmentType, wp: 'On site', vac: String(o.vacancies),
-    shift: o.shift, issue: o.issueDate, close: o.closeDate, urgent: o.urgent, desc: o.description, resp: o.responsibilities.length ? [...o.responsibilities] : [''],
-    edu: o.education, expMin: String(o.expMin), expMax: String(o.expMax), must: [...o.mustSkills], nice: [...o.niceSkills], langs: [...o.languages], machines: [...o.machines],
-    phys: o.physical, docs: [...o.docsNeeded], qs: o.questions.map((q) => ({ ...q })), salMin: o.salaryMin ? String(o.salaryMin) : '', salMax: o.salaryMax ? String(o.salaryMax) : '',
-    payType: o.payType, ot: o.overtime, benefits: [...o.benefits], probation: String(o.probationMonths), sources: [...o.sources], reviewer: o.reviewer, rounds: [...o.rounds], auto: o.autoReject,
+    title: o.title, dept: o.dept, vac: String(o.vacancies), grade: gradeOf(o) || DEFAULT_GRADE, expMin: String(o.expMin), expMax: String(o.expMax), skills: skillsOf(o),
+    salMin: o.salaryMin ? String(o.salaryMin) : '', salMax: o.salaryMax ? String(o.salaryMax) : '', needed: neededOf(o), notes: notesOf(o),
   }
 }
 
-/** The form fields of a stored opening, for the validators (a published opening must pass them all). */
-export const openingComplete = (o: OpeningDoc) => validateAll(formFromOpening(o))
+/** Why a draft cannot be opened yet ('' when it can). */
+export function openBlocker(o: OpeningDoc): string {
+  if (Object.keys(validateAll(formFromOpening(o))).length) return 'This draft is not complete. Press Edit draft, fix the highlighted fields, then mark it open.'
+  if (!(o.salaryMin >= 1 && o.salaryMax >= 1)) return 'This draft has no salary range. Press Edit draft, add one, then mark it open.'
+  return ''
+}
 
-/** Status buttons in the detail drawer: which moves exist from which status (the mock's Publish / Reopen, Put on hold, Close). */
-export const STATUS_MOVES: Record<string, OpeningStatus[]> = { Draft: ['Open'], Open: ['On hold', 'Closed'], 'On hold': ['Open', 'Closed'], Closed: ['Open'] }
+/** Status moves, exactly the ones the live rules accept (joMoveOk): a request that is filled can only be reopened. */
+export const STATUS_MOVES: Record<string, OpeningStatus[]> = {
+  Draft: ['Open'],
+  Open: ['Filled', 'On hold', 'Closed'],
+  'On hold': ['Open', 'Filled', 'Closed'],
+  Closed: ['Open', 'Filled'],
+  Filled: ['Open'],
+}
 export function moveOpening(o: OpeningDoc, to: OpeningStatus, ctx: Ctx): { ok: true; data: OpeningDoc } | { ok: false; message: string } {
-  if (!(STATUS_MOVES[o.status] || []).includes(to)) return { ok: false, message: `An opening that is ${o.status.toLowerCase()} cannot be set to ${to.toLowerCase()}.` }
-  if (to === 'Open' && o.status === 'Draft') {
-    const a = openingComplete(o)
-    if (a.first) return { ok: false, message: 'This draft is not complete. Press Edit draft, fix the highlighted fields, then publish.' }
+  if (!(STATUS_MOVES[o.status] || []).includes(to)) return { ok: false, message: `A request that is ${o.status.toLowerCase()} cannot be set to ${to.toLowerCase()}.` }
+  if (o.status === 'Draft' && to === 'Open') {
+    const why = openBlocker(o)
+    if (why) return { ok: false, message: why }
   }
   return { ok: true, data: { ...o, status: to, posted: o.posted || (to === 'Open' ? ctx.today : ''), updatedAt: ctx.now, rev: o.rev + 1 } }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Where it is posted: channels
+// ---------------------------------------------------------------------------------------------------------------------------
+export interface ChannelInput {
+  channel: string
+  name: string
+  postedOn: string
+  link: string
+  responses: string
+  status: string
+  note: string
+}
+export function newChannelInput(today: string): ChannelInput {
+  return { channel: 'LinkedIn', name: '', postedOn: today, link: '', responses: '0', status: 'Live', note: '' }
+}
+export function channelInputOf(c: Channel): ChannelInput {
+  return { channel: c.channel, name: c.name || '', postedOn: c.postedOn, link: c.link, responses: String(c.responses), status: c.status, note: c.note || '' }
+}
+export const channelLabel = (c: Pick<Channel, 'channel' | 'name'>) => (c.channel === 'Other' && c.name ? c.name : c.channel)
+export function validateChannel(i: ChannelInput): Errors {
+  const e: Errors = {}
+  if (!(CHANNEL_KINDS as readonly string[]).includes(i.channel)) e.channel = 'Pick where it is posted.'
+  if (i.channel === 'Other') {
+    if (!trim(i.name)) e.name = 'Name the place, for example WhatsApp broadcast.'
+    else if (trim(i.name).length > LIMITS.chName) e.name = `Keep the name under ${LIMITS.chName} characters.`
+  }
+  if (!(CHANNEL_STATUSES as readonly string[]).includes(i.status)) e.status = 'Pick a status.'
+  if (i.status === 'Not posted yet') {
+    if (i.postedOn && !isoDay(i.postedOn)) e.postedOn = 'Pick a real date or clear it.'
+  } else if (!isoDay(i.postedOn)) e.postedOn = 'Pick the date it was posted.'
+  const l = trim(i.link)
+  if (l && !/^https?:\/\/\S+$/i.test(l)) e.link = 'The link must start with http:// or https://.'
+  else if (l.length > LIMITS.chLink) e.link = `Keep the link under ${LIMITS.chLink} characters.`
+  const r = trim(i.responses)
+  if (!/^\d+$/.test(r)) e.responses = 'Enter the responses as a whole number, 0 or more.'
+  else if (+r > LIMITS.maxResponses) e.responses = 'That number is too large.'
+  if (i.note.length > LIMITS.chNote) e.note = `Keep the note under ${LIMITS.chNote} characters.`
+  return e
+}
+export function buildChannel(i: ChannelInput, by: string, today: string): Channel {
+  const other = i.channel === 'Other'
+  return {
+    channel: i.channel,
+    name: other ? trim(i.name) : '',
+    postedOn: isoDay(i.postedOn) ? i.postedOn : today,
+    link: trim(i.link),
+    responses: Math.max(0, parseInt(trim(i.responses), 10) || 0),
+    postedBy: i.status === 'Not posted yet' ? '' : by.trim().slice(0, LIMITS.chBy),
+    status: i.status as ChannelStatus,
+    note: i.note.trim(),
+  }
+}
+export const channelsOf = (o: Pick<OpeningDoc, 'channels'>): Channel[] => (Array.isArray(o.channels) ? o.channels : [])
+/** Chips in the list: every row that was posted (live or closed). */
+export const postedChips = (o: Pick<OpeningDoc, 'channels'>): Channel[] => channelsOf(o).filter((c) => c.status !== 'Not posted yet')
+export const totalResponses = (o: Pick<OpeningDoc, 'channels'>): number => channelsOf(o).reduce((a, c) => a + (c.responses || 0), 0)
+export const channelsInUse = (o: Pick<OpeningDoc, 'channels'>): number => postedChips(o).length
+
+type Change = { ok: true; data: OpeningDoc } | { ok: false; message: string }
+function stamp(o: OpeningDoc, channels: Channel[], ctx: Ctx): OpeningDoc {
+  return { ...o, channels, updatedAt: ctx.now, rev: o.rev + 1 }
+}
+const channelGate = (o: OpeningDoc): string => (o.status === 'Draft' ? 'A draft cannot be posted anywhere yet. Mark it open first.' : '')
+export function addChannel(o: OpeningDoc, i: ChannelInput, ctx: Ctx): Change {
+  const g = channelGate(o)
+  if (g) return { ok: false, message: g }
+  if (channelsOf(o).length >= LIMITS.channels) return { ok: false, message: `A request can list up to ${LIMITS.channels} channels. Remove one first.` }
+  if (Object.keys(validateChannel(i)).length) return { ok: false, message: 'Fix the highlighted fields.' }
+  return { ok: true, data: stamp(o, [...channelsOf(o), buildChannel(i, ctx.byName || ctx.by, ctx.today)], ctx) }
+}
+export function editChannel(o: OpeningDoc, index: number, i: ChannelInput, ctx: Ctx): Change {
+  const g = channelGate(o)
+  if (g) return { ok: false, message: g }
+  const cur = channelsOf(o)
+  if (!cur[index]) return { ok: false, message: 'That channel is not on this request any more. It has been reloaded.' }
+  if (Object.keys(validateChannel(i)).length) return { ok: false, message: 'Fix the highlighted fields.' }
+  const built = buildChannel(i, cur[index].postedBy || ctx.byName || ctx.by, ctx.today)
+  if (i.status === 'Not posted yet') built.postedBy = ''
+  return { ok: true, data: stamp(o, cur.map((c, k) => (k === index ? built : c)), ctx) }
+}
+export function removeChannel(o: OpeningDoc, index: number, ctx: Ctx): Change {
+  const g = channelGate(o)
+  if (g) return { ok: false, message: g }
+  const cur = channelsOf(o)
+  if (!cur[index]) return { ok: false, message: 'That channel is not on this request any more. It has been reloaded.' }
+  return { ok: true, data: stamp(o, cur.filter((_, k) => k !== index), ctx) }
+}
+
+/** The plain text ad. Salary only when asked; Notes never. Lines with nothing to say are left out. */
+export function adText(o: OpeningDoc, withSalary: boolean): string {
+  const t = [`Hiring: ${o.title}`]
+  if (o.dept) t.push(`Department: ${o.dept}`)
+  t.push(`Openings: ${o.vacancies}`)
+  const g = gradeOf(o)
+  if (g) t.push(`Level: ${g}`)
+  t.push(`Experience: ${expText(o.expMin, o.expMax)}`)
+  const sk = skillsOf(o)
+  if (sk.length) t.push(`Skills: ${sk.join(', ')}`)
+  if (withSalary && (o.salaryMin || o.salaryMax)) t.push(`Salary: ${pkr(o.salaryMin)} to ${pkr(o.salaryMax).replace('PKR ', '')} a month`)
+  const n = neededOf(o)
+  if (n) t.push(`Needed by: ${fmtDate(n)}`)
+  return t.join('\n')
 }
 
 export const openingLabel = (o: Pick<OpeningDoc, 'ref' | 'title'>) => o.title || o.ref
@@ -412,7 +465,7 @@ export function validateCandidate(i: CandidateInput, openOpenings: string[]): st
   const name = trim(i.name)
   if (!name) return 'Full name is required.'
   if (name.length > LIMITS.name) return `Keep the name under ${LIMITS.name} characters.`
-  if (!i.opening || !openOpenings.includes(i.opening)) return 'Pick one of the open openings.'
+  if (!i.opening || !openOpenings.includes(i.opening)) return 'Pick one of the open hiring requests.'
   if (!phoneOk(i.phone)) return 'Enter the phone number with digits only, for example 0300-1234567.'
   if (trim(i.cnicLast6) && !/^\d{6}$/.test(trim(i.cnicLast6))) return 'Enter only the last 6 digits of the CNIC. The full number is not kept here.'
   if (trim(i.expected) && !(num(i.expected) >= 0 && num(i.expected) <= 10000000)) return 'Expected salary must be a number in PKR.'

@@ -1,5 +1,5 @@
 // The shared list of departments and their default shifts. ONE document, settings/hrm_departments { names, shifts?, custom? }, read by every owner and manager
-// screen that offers a department (Post a job, Employees, Reports, Announcements, Departments). Only owners write it (live rules: settings write isOwner), behind the same
+// screen that offers a department (the hiring request form, Employees, Reports, Announcements, Departments). Only owners write it (live rules: settings write isOwner), behind the same
 // switch as the rest of recruitment (VITE_RECRUITMENT_WRITE) and never in the QA read-only session. Nothing else in the settings collection is touched.
 // Every write reads the document again first and keeps the parts it does not change (names, shifts, custom), so an older writer's data is never dropped.
 import { computed, ref } from 'vue'

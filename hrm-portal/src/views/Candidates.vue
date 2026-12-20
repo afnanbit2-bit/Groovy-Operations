@@ -147,7 +147,7 @@ async function saveNew() {
     <Dialog v-if="adding" title="Add Candidate" @close="adding = false">
       <div class="kform" data-testid="cand-form">
         <div class="kf rc-full"><label for="sa-an">Full name*</label><input id="sa-an" v-model="nf.name" class="inp" type="text" maxlength="80" /></div>
-        <div class="kf rc-full"><label for="sa-ao">Opening</label><select id="sa-ao" v-model="nf.opening" class="inp"><option v-for="o in openOnes" :key="o._id" :value="o._id">{{ o.title }}</option></select><span v-if="!openOnes.length" class="rc-err">No opening is open. Publish one first.</span></div>
+        <div class="kf rc-full"><label for="sa-ao">Opening</label><select id="sa-ao" v-model="nf.opening" class="inp"><option v-for="o in openOnes" :key="o._id" :value="o._id">{{ o.title }}</option></select><span v-if="!openOnes.length" class="rc-err">No hiring request is open. Mark one open first.</span></div>
         <div class="kf"><label for="sa-ap">Phone</label><input id="sa-ap" v-model="nf.phone" class="inp" type="tel" maxlength="20" placeholder="0300-1234567" /></div>
         <div class="kf"><label for="sa-as">Source</label><select id="sa-as" v-model="nf.source" class="inp"><option v-for="s in R.SOURCES" :key="s">{{ s }}</option></select></div>
         <div class="kf"><label for="sa-ae">Expected salary (PKR)</label><input id="sa-ae" v-model="nf.expected" class="inp" type="number" min="0" /></div>

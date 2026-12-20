@@ -23,8 +23,12 @@ describe('proposed recruitment rules match the code', () => {
   const hire = R.buildChecklist({ id: 'EMP-1', name: 'Hira', designation: 'Packer', joined: '2026-12-01' }, R.DEFAULT_TEMPLATE, ctx)
 
   it('job opening keys', () => {
-    expect(sorted(keysOf('joKeys'))).toEqual(sorted(Object.keys(opening)))
-    expect(sorted(Object.keys(REGISTRY['Job Opening'].fields))).toEqual(sorted(Object.keys(opening)))
+    // the rules list every key (the old-wizard ones are optional now and `channels` is new); the registry maps the same list, so an old document is rewritten whole without losing a key
+    expect(sorted(keysOf('joKeys'))).toEqual(sorted(Object.keys(REGISTRY['Job Opening'].fields)))
+    for (const k of Object.keys(opening)) expect(keysOf('joKeys'), k).toContain(k)
+    for (const k of ['sources', 'rounds', 'questions', 'autoReject', 'reviewer', 'channels']) expect(Object.keys(opening), k).not.toContain(k)
+    expect(rules).toContain("d.status in ['Draft','Open','On hold','Closed','Filled']")
+    expect(rules).toContain('Draft>Open|Open>(On hold|Closed|Filled)|On hold>(Open|Closed|Filled)|Closed>(Open|Filled)|Filled>Open')
   })
   it('applicant keys', () => {
     expect(sorted(keysOf('jaKeys'))).toEqual(sorted(Object.keys(cand)))

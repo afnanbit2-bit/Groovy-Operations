@@ -1,33 +1,53 @@
-// Recruitment logic (Phase 5): pure functions, no Firestore, no clock.
+// Recruitment logic: pure functions, no Firestore, no clock. The hiring request (form, stored document, channels, ad text) comes first.
 import { describe, it, expect } from 'vitest'
 import * as R from '@/logic/recruitment'
 
 const ctx: R.Ctx = { now: Date.parse('2026-12-18T10:00:00+05:00'), today: '2026-12-18', by: 'afnan', byName: 'Afnan' }
 const good = (over: Partial<R.JobForm> = {}): R.JobForm => ({ ...R.newForm(), title: 'Packer', dept: 'Fulfilment', vac: '3', salMin: '28000', salMax: '32000', ...over })
+const chIn = (over: Partial<R.ChannelInput> = {}): R.ChannelInput => ({ ...R.newChannelInput('2026-12-18'), channel: 'LinkedIn', postedOn: '2026-12-17', link: 'https://linkedin.com/jobs/view/1', responses: '14', ...over })
+/** A document in the shape the OLD Post a job wizard wrote. */
+const legacy = (over: Partial<R.OpeningDoc> = {}): R.OpeningDoc =>
+  ({
+    ...R.buildOpening(good(), 'Open', ctx, 'OP-001'), desig: 'Machine Operator', reportsTo: 'Bilal Khan', shift: 'Stitching, 9:00 am to 7:00 pm', issueDate: '2026-12-01', closeDate: '2026-12-30', urgent: true,
+    description: 'We are growing the stitching floor.', responsibilities: ['Stitch'], mustSkills: ['Overlock'], niceSkills: ['Flatlock'], physical: 'Can sit for a full shift.', languages: ['Urdu'], machines: ['Overlock'],
+    sources: ['Walk-in'], rounds: ['HR screen'], reviewer: 'Bilal Khan', autoReject: true, questions: [{ t: 'Can you join in 15 days?', type: 'yn', must: true }], ...over,
+  }) as R.OpeningDoc
 
-describe('Post a job validation (the mock rules)', () => {
-  it('step 1: title, department, vacancies, dates', () => {
-    expect(R.validateStep(1, R.newForm())).toEqual({ title: 'Job title is required.', dept: 'Pick a department.' })
-    expect(R.validateStep(1, good({ vac: '0' })).vac).toBe('Enter at least 1 vacancy.')
-    expect(R.validateStep(1, good({ vac: '1000' })).vac).toBe('Enter 999 vacancies or fewer.')
-    expect(R.validateStep(1, good({ issue: '2027-01-10', close: '2027-01-02' })).close).toBe('Closing date must be on or after the issue date.')
-    expect(R.validateStep(1, good({ issue: '2027-01-10', close: '2027-01-10' }))).toEqual({})
+describe('hiring request validation', () => {
+  it('title, department, openings', () => {
+    expect(R.validateAll(R.newForm())).toEqual({ title: 'Role title is required.', dept: 'Pick a department.' })
+    expect(R.validateAll(good({ vac: '0' })).vac).toBe('Enter at least 1 opening.')
+    expect(R.validateAll(good({ vac: '1000' })).vac).toBe('Enter 999 openings or fewer.')
+    expect(R.validateAll(good({ title: 'x'.repeat(121) })).title).toMatch(/under 120/)
+    expect(R.validateAll(good())).toEqual({})
   })
-  it('step 2: experience range and empty questions', () => {
-    expect(R.validateStep(2, good({ expMin: '3', expMax: '1' })).expMax).toBe('Maximum years must be at least the minimum.')
-    expect(R.validateStep(2, good({ qs: [{ t: ' ', type: 'yn', must: false }] })).q0).toBe('Write the question or remove it.')
-    expect(R.validateStep(2, good())).toEqual({})
+  it('grade is Grade 1 to Grade 5, or none', () => {
+    expect(R.GRADES).toEqual(['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5'])
+    expect(R.validateAll(good({ grade: 'Grade 6' })).grade).toBe('Pick Grade 1 to Grade 5.')
+    expect(R.validateAll(good({ grade: '' }))).toEqual({})
+    expect(R.newForm().grade).toBe('Grade 3')
   })
-  it('step 3: a salary RANGE, both ends required, max not below min (no grade band anywhere)', () => {
-    expect(R.validateStep(3, good({ salMin: '', salMax: '' }))).toEqual({ salMin: 'Enter the minimum monthly salary.', salMax: 'Enter the maximum monthly salary.' })
-    expect(R.validateStep(3, good({ salMin: '50000', salMax: '40000' })).salMax).toBe('Maximum must be at least the minimum.')
-    expect(R.validateStep(3, good({ salMin: '40,000', salMax: '55,000' }))).toEqual({})
-    expect(JSON.stringify(R.newForm())).not.toMatch(/grade/i)
+  it('experience range', () => {
+    expect(R.validateAll(good({ expMin: '3', expMax: '1' })).expMax).toBe('Maximum years must be at least the minimum.')
+    expect(R.validateAll(good({ expMin: '2', expMax: '5' }))).toEqual({})
   })
-  it('validateAll reports the first step with a problem', () => {
-    expect(R.validateAll(good()).first).toBe(0)
-    expect(R.validateAll(good({ title: '', salMax: '' })).first).toBe(1)
-    expect(R.validateAll(good({ salMax: '' })).first).toBe(3)
+  it('salary is optional, but a half-filled or backwards range is not', () => {
+    expect(R.validateAll(good({ salMin: '', salMax: '' }))).toEqual({})
+    expect(R.validateAll(good({ salMin: '30000', salMax: '' })).salMax).toMatch(/maximum too/)
+    expect(R.validateAll(good({ salMin: '', salMax: '30000' })).salMin).toMatch(/minimum too/)
+    expect(R.validateAll(good({ salMin: '50000', salMax: '40000' })).salMax).toBe('Maximum must be at least the minimum.')
+    expect(R.validateAll(good({ salMin: '40,000', salMax: '55,000' }))).toEqual({})
+    expect(R.hasSalary(good())).toBe(true)
+    expect(R.hasSalary(good({ salMin: '', salMax: '' }))).toBe(false)
+  })
+  it('needed by is optional but must be a real date; notes are capped', () => {
+    expect(R.validateAll(good({ needed: '2027-01-05' }))).toEqual({})
+    expect(R.validateAll(good({ needed: '2027-02-31' })).needed).toBe('Pick a real date.')
+    expect(R.validateAll(good({ needed: '5 Jan' })).needed).toBe('Pick a real date.')
+    expect(R.validateAll(good({ notes: 'x'.repeat(1001) })).notes).toMatch(/under 1000/)
+  })
+  it('the form has no wizard fields left', () => {
+    expect(Object.keys(R.newForm()).sort()).toEqual(['dept', 'expMax', 'expMin', 'grade', 'needed', 'notes', 'salMax', 'salMin', 'skills', 'title', 'vac'])
   })
 })
 
@@ -39,25 +59,9 @@ describe('text helpers', () => {
     expect(R.expText(0, 0)).toBe('No experience needed')
     expect(R.expText(1, 1)).toBe('1 year')
     expect(R.expText(1, 4)).toBe('1 to 4 years')
-    expect(R.probationText(1)).toBe('1 month')
-    expect(R.probationText(3)).toBe('3 months')
-    expect(R.probationText(0)).toBe('None')
   })
-  it('shift falls back to the department default', () => {
-    expect(R.shiftOf({ shift: '', dept: 'Stitching' })).toBe('Stitching, 9:00 am to 7:00 pm')
-    expect(R.shiftOf({ shift: 'Morning, 7:00 am to 4:00 pm', dept: 'Stitching' })).toBe('Morning, 7:00 am to 4:00 pm')
-    expect(R.shiftOf({ shift: '', dept: '' })).toBe('Not set')
-  })
-  it('richBlocks: bold and bullets as data, markup typed by a person stays text', () => {
-    const b = R.richBlocks('Run **overlock** machines\n- Piece rate\n- Clean station\n\n<script>alert(1)</script>')
-    expect(b).toEqual([
-      { kind: 'p', parts: [{ t: 'Run ', b: false }, { t: 'overlock', b: true }, { t: ' machines', b: false }] },
-      { kind: 'ul', items: [[{ t: 'Piece rate', b: false }], [{ t: 'Clean station', b: false }]] },
-      { kind: 'p', parts: [{ t: '<script>alert(1)</script>', b: false }] },
-    ])
-  })
-  it('no em dash and no machine-sounding copy in the lists', () => {
-    const text = JSON.stringify([R.STAGES, R.PJ_STEPS, R.DEFAULT_TEMPLATE, R.DEPT_SHIFT, R.SHIFT_LIST, R.PJ_BEN, R.PJ_ROUNDS])
+  it('no em dash in the lists, the status words or the channel lists', () => {
+    const text = JSON.stringify([R.STAGES, R.DEFAULT_TEMPLATE, R.DEPT_SHIFT, R.GRADES, R.CHANNEL_KINDS, R.CHANNEL_STATUSES, R.OPENING_STATUSES])
     expect(text).not.toMatch(/\u2014|\u2013/)
   })
   it('times are 12-hour words and a day name', () => {
@@ -76,40 +80,168 @@ describe('text helpers', () => {
 })
 
 describe('buildOpening and the status moves', () => {
-  it('a published opening carries the stored shape and today as posted; a draft is not posted', () => {
-    const o = R.buildOpening(good(), 'Open', ctx, 'OP-001')
-    expect(o).toMatchObject({ ref: 'OP-001', title: 'Packer', dept: 'Fulfilment', vacancies: 3, salaryMin: 28000, salaryMax: 32000, status: 'Open', posted: '2026-12-18', createdBy: 'afnan', rev: 1, workplaceType: 'On site' })
-    expect(Object.keys(o)).not.toContain('grade')
+  it('a new request carries the stored shape: grade in physical, notes in description, needed by in closeDate, no old-wizard keys, no channels', () => {
+    const o = R.buildOpening(good({ grade: 'Grade 4', notes: 'Replacing two people.', needed: '2027-01-05', skills: ['Overlock', ' Flatlock ', ''] }), 'Open', ctx, 'OP-001')
+    expect(o).toMatchObject({ ref: 'OP-001', title: 'Packer', dept: 'Fulfilment', vacancies: 3, salaryMin: 28000, salaryMax: 32000, status: 'Open', posted: '2026-12-18', createdBy: 'afnan', rev: 1, workplaceType: 'On site', physical: 'Grade 4', description: 'Replacing two people.', closeDate: '2027-01-05', mustSkills: ['Overlock', 'Flatlock'], niceSkills: [] })
+    for (const k of ['sources', 'rounds', 'questions', 'autoReject', 'reviewer', 'channels', 'grade']) expect(Object.keys(o), k).not.toContain(k)
+    expect(R.GRADE_CARRIER).toBe('physical')
+  })
+  it('a draft is not posted; saving a draft again keeps its ref, creator and date', () => {
     const d = R.buildOpening(good(), 'Draft', ctx, 'OP-002')
     expect(d.posted).toBe('')
-    expect(R.buildOpening(good({ desig: '' }), 'Open', ctx, 'OP-003').desig).toBe('Packer')
-  })
-  it('saving an existing draft keeps its ref, creator and date and counts the revision', () => {
-    const first = R.buildOpening(good(), 'Draft', ctx, 'OP-002')
-    const again = R.buildOpening(good({ title: 'Packer, night' }), 'Open', { ...ctx, now: ctx.now + 1000, by: 'ammar', byName: 'Ammar' }, 'OP-999', first)
-    expect(again).toMatchObject({ ref: 'OP-002', createdBy: 'afnan', createdAt: first.createdAt, rev: 2, status: 'Open', posted: '2026-12-18', title: 'Packer, night' })
+    const again = R.buildOpening(good({ title: 'Packer, night' }), 'Open', { ...ctx, now: ctx.now + 1000, by: 'ammar', byName: 'Ammar' }, 'OP-999', d)
+    expect(again).toMatchObject({ ref: 'OP-002', createdBy: 'afnan', createdAt: d.createdAt, rev: 2, status: 'Open', posted: '2026-12-18', title: 'Packer, night' })
   })
   it('the form round-trips through the stored document', () => {
-    const f = good({ resp: ['Pack', 'Label', ''], must: ['Overlock'], qs: [{ t: 'Can you join in 15 days?', type: 'yn', must: true }], probation: '6', ot: true })
-    const back = R.formFromOpening(R.buildOpening(f, 'Draft', ctx, 'OP-001'))
-    expect(back).toMatchObject({ title: 'Packer', dept: 'Fulfilment', vac: '3', salMin: '28000', salMax: '32000', must: ['Overlock'], probation: '6', ot: true })
-    expect(back.resp).toEqual(['Pack', 'Label'])
-    expect(back.qs).toEqual([{ t: 'Can you join in 15 days?', type: 'yn', must: true }])
+    const f = good({ grade: 'Grade 2', skills: ['Overlock'], needed: '2027-01-05', notes: 'Night shift', expMin: '1', expMax: '3' })
+    expect(R.formFromOpening(R.buildOpening(f, 'Draft', ctx, 'OP-001'))).toEqual(f)
   })
-  it('status moves: only the ones the mock offers', () => {
+  it('status moves are exactly the ones the live rules accept, including Filled', () => {
+    expect(R.OPENING_STATUSES).toEqual(['Open', 'Filled', 'On hold', 'Closed', 'Draft'])
+    expect(R.STATUS_MOVES).toEqual({ Draft: ['Open'], Open: ['Filled', 'On hold', 'Closed'], 'On hold': ['Open', 'Filled', 'Closed'], Closed: ['Open', 'Filled'], Filled: ['Open'] })
     const open = R.buildOpening(good(), 'Open', ctx, 'OP-001')
+    expect(R.moveOpening(open, 'Filled', ctx)).toMatchObject({ ok: true, data: { status: 'Filled', rev: 2 } })
+    expect(R.moveOpening({ ...open, status: 'Filled' }, 'Open', ctx)).toMatchObject({ ok: true, data: { status: 'Open' } })
+    expect(R.moveOpening({ ...open, status: 'Filled' }, 'Closed', ctx)).toMatchObject({ ok: false })
+    expect(R.moveOpening({ ...open, status: 'Filled' }, 'On hold', ctx)).toMatchObject({ ok: false })
+    expect(R.moveOpening({ ...open, status: 'Closed' }, 'Filled', ctx)).toMatchObject({ ok: true })
     expect(R.moveOpening(open, 'On hold', ctx)).toMatchObject({ ok: true, data: { status: 'On hold', rev: 2 } })
-    expect(R.moveOpening({ ...open, status: 'Closed' }, 'Open', ctx)).toMatchObject({ ok: true })
     expect(R.moveOpening(open, 'Draft', ctx)).toMatchObject({ ok: false })
-    expect(R.moveOpening({ ...open, status: 'Closed' }, 'On hold', ctx)).toMatchObject({ ok: false })
+    expect(R.moveOpening({ ...open, status: 'On hold' }, 'Closed', ctx)).toMatchObject({ ok: true })
   })
-  it('a draft that is not complete cannot be published from the drawer', () => {
-    const draft = R.buildOpening(good({ salMax: '' }), 'Draft', ctx, 'OP-001')
-    const r = R.moveOpening(draft, 'Open', ctx)
+  it('a draft that is incomplete, or has no salary, cannot be marked open', () => {
+    const noSal = R.buildOpening(good({ salMin: '', salMax: '' }), 'Draft', ctx, 'OP-001')
+    const r = R.moveOpening(noSal, 'Open', ctx)
     expect(r.ok).toBe(false)
-    expect((r as { message: string }).message).toMatch(/Edit draft/)
-    const ok = R.moveOpening(R.buildOpening(good(), 'Draft', ctx, 'OP-002'), 'Open', ctx)
-    expect(ok).toMatchObject({ ok: true, data: { status: 'Open', posted: '2026-12-18' } })
+    expect((r as { message: string }).message).toMatch(/no salary range/)
+    const bad = R.buildOpening(good({ title: '' }), 'Draft', ctx, 'OP-001')
+    expect((R.moveOpening(bad, 'Open', ctx) as { message: string }).message).toMatch(/Edit draft/)
+    expect(R.moveOpening(R.buildOpening(good(), 'Draft', ctx, 'OP-002'), 'Open', ctx)).toMatchObject({ ok: true, data: { status: 'Open', posted: '2026-12-18' } })
+  })
+})
+
+describe('legacy documents (old wizard shape) still read', () => {
+  it('level, skills, notes and needed-by are read from the old fields', () => {
+    const o = legacy()
+    expect(R.gradeOf(o)).toBe('')
+    expect(R.skillsOf(o)).toEqual(['Overlock', 'Flatlock'])
+    expect(R.notesOf(o)).toBe('We are growing the stitching floor.')
+    expect(R.neededOf(o)).toBe('2026-12-30')
+    expect(R.channelsOf(o)).toEqual([])
+    expect(R.postedChips(o)).toEqual([])
+    expect(R.totalResponses(o)).toBe(0)
+  })
+  it('a status move keeps every old key as it was', () => {
+    const o = legacy()
+    const m = R.moveOpening(o, 'Filled', ctx)
+    expect(m.ok).toBe(true)
+    if (m.ok) expect(m.data).toMatchObject({ sources: ['Walk-in'], rounds: ['HR screen'], reviewer: 'Bilal Khan', autoReject: true, urgent: true, issueDate: '2026-12-01', questions: [{ t: 'Can you join in 15 days?', type: 'yn', must: true }] })
+  })
+  it('an old draft loads into the new form', () => {
+    const f = R.formFromOpening(legacy({ status: 'Draft' }))
+    expect(f).toMatchObject({ title: 'Packer', dept: 'Fulfilment', grade: 'Grade 3', skills: ['Overlock', 'Flatlock'], needed: '2026-12-30', notes: 'We are growing the stitching floor.' })
+  })
+  it('an old document with a grade-looking physical text is read as that grade', () => {
+    expect(R.gradeOf(legacy({ physical: 'Grade 5' }))).toBe('Grade 5')
+    expect(R.gradeOf(legacy({ physical: 'Grade 9' }))).toBe('')
+  })
+})
+
+describe('channels', () => {
+  const base = () => R.buildOpening(good(), 'Open', ctx, 'OP-001')
+  it('validation: kind, Other needs a name, date, http(s) link, responses 0 or more, lengths', () => {
+    expect(R.validateChannel(chIn())).toEqual({})
+    expect(R.validateChannel(chIn({ channel: 'Twitter' })).channel).toBeTruthy()
+    expect(R.validateChannel(chIn({ channel: 'Other', name: ' ' })).name).toMatch(/Name the place/)
+    expect(R.validateChannel(chIn({ channel: 'Other', name: 'x'.repeat(61) })).name).toMatch(/under 60/)
+    expect(R.validateChannel(chIn({ channel: 'Other', name: 'WhatsApp broadcast', link: '' }))).toEqual({})
+    expect(R.validateChannel(chIn({ postedOn: '' })).postedOn).toBeTruthy()
+    expect(R.validateChannel(chIn({ postedOn: '2026-13-01' })).postedOn).toBeTruthy()
+    expect(R.validateChannel(chIn({ status: 'Not posted yet', postedOn: '' }))).toEqual({})
+    expect(R.validateChannel(chIn({ link: 'linkedin.com/jobs/1' })).link).toBe('The link must start with http:// or https://.')
+    expect(R.validateChannel(chIn({ link: 'ftp://x.y' })).link).toBeTruthy()
+    expect(R.validateChannel(chIn({ link: 'https://a.pk/' + 'x'.repeat(300) })).link).toMatch(/under 300/)
+    expect(R.validateChannel(chIn({ link: '' }))).toEqual({})
+    expect(R.validateChannel(chIn({ responses: '-1' })).responses).toBeTruthy()
+    expect(R.validateChannel(chIn({ responses: '2.5' })).responses).toBeTruthy()
+    expect(R.validateChannel(chIn({ responses: '' })).responses).toBeTruthy()
+    expect(R.validateChannel(chIn({ responses: '0' }))).toEqual({})
+    expect(R.validateChannel(chIn({ note: 'x'.repeat(201) })).note).toMatch(/under 200/)
+    expect(R.validateChannel(chIn({ status: 'Maybe' })).status).toBeTruthy()
+  })
+  it('buildChannel stores all eight keys, the name only for Other, and a day for a row not posted yet', () => {
+    expect(R.buildChannel(chIn(), 'Afnan', '2026-12-18')).toEqual({ channel: 'LinkedIn', name: '', postedOn: '2026-12-17', link: 'https://linkedin.com/jobs/view/1', responses: 14, postedBy: 'Afnan', status: 'Live', note: '' })
+    expect(R.buildChannel(chIn({ channel: 'Other', name: ' WhatsApp broadcast ' }), 'Afnan', '2026-12-18').name).toBe('WhatsApp broadcast')
+    expect(R.buildChannel(chIn({ name: 'ignored' }), 'Afnan', '2026-12-18').name).toBe('')
+    const np = R.buildChannel(chIn({ status: 'Not posted yet', postedOn: '', responses: '0', link: '' }), 'Afnan', '2026-12-18')
+    expect(np).toMatchObject({ postedOn: '2026-12-18', postedBy: '', status: 'Not posted yet' })
+  })
+  it('add, edit and remove each write the whole document with rev + 1 and keep everything else', () => {
+    const o = base()
+    const a = R.addChannel(o, chIn(), ctx)
+    expect(a.ok).toBe(true)
+    if (!a.ok) return
+    expect(a.data).toMatchObject({ rev: 2, updatedAt: ctx.now, title: 'Packer', status: 'Open' })
+    expect(a.data.channels).toHaveLength(1)
+    const b = R.addChannel(a.data, chIn({ channel: 'Rozee', responses: '9' }), ctx)
+    expect(b.ok && b.data.channels!.map((c) => c.channel)).toEqual(['LinkedIn', 'Rozee'])
+    expect(b.ok && b.data.rev).toBe(3)
+    if (!b.ok) return
+    const e = R.editChannel(b.data, 0, chIn({ responses: '20', status: 'Closed' }), ctx)
+    expect(e.ok && e.data.channels![0]).toMatchObject({ responses: 20, status: 'Closed', postedBy: 'Afnan' })
+    expect(e.ok && e.data.channels![1].channel).toBe('Rozee')
+    const rm = R.removeChannel(b.data, 0, ctx)
+    expect(rm.ok && rm.data.channels!.map((c) => c.channel)).toEqual(['Rozee'])
+    expect(R.removeChannel(b.data, 5, ctx)).toMatchObject({ ok: false })
+    expect(R.editChannel(b.data, 5, chIn(), ctx)).toMatchObject({ ok: false })
+    expect(R.addChannel(base(), chIn({ link: 'nope' }), ctx)).toMatchObject({ ok: false })
+  })
+  it('an 11th channel is refused, and a draft cannot be posted anywhere', () => {
+    let o = base()
+    for (let i = 0; i < 10; i++) {
+      const r = R.addChannel(o, chIn({ channel: 'Facebook group' }), ctx)
+      expect(r.ok).toBe(true)
+      if (r.ok) o = r.data
+    }
+    expect(R.channelsOf(o)).toHaveLength(10)
+    const r11 = R.addChannel(o, chIn(), ctx)
+    expect(r11).toMatchObject({ ok: false })
+    expect((r11 as { message: string }).message).toMatch(/up to 10 channels/)
+    expect(R.addChannel({ ...base(), status: 'Draft' }, chIn(), ctx)).toMatchObject({ ok: false })
+  })
+  it('chips skip rows not posted yet; totals add every row; in-use counts the posted ones', () => {
+    let o = base()
+    for (const i of [chIn({ responses: '14' }), chIn({ channel: 'Rozee', responses: '9' }), chIn({ channel: 'HR group', status: 'Not posted yet', responses: '0', postedOn: '' }), chIn({ channel: 'Other', name: 'WhatsApp', status: 'Closed', responses: '3' })]) {
+      const r = R.addChannel(o, i, ctx)
+      if (r.ok) o = r.data
+    }
+    expect(R.postedChips(o).map((c) => c.channel)).toEqual(['LinkedIn', 'Rozee', 'Other'])
+    expect(R.totalResponses(o)).toBe(26)
+    expect(R.channelsInUse(o)).toBe(3)
+    expect(R.channelLabel(R.channelsOf(o)[3])).toBe('WhatsApp')
+    expect(R.channelLabel(R.channelsOf(o)[0])).toBe('LinkedIn')
+  })
+})
+
+describe('ad text', () => {
+  const o = () => R.buildOpening(good({ title: 'Machine Operator, Stitching', dept: 'Stitching', vac: '4', grade: 'Grade 3', expMin: '2', expMax: '5', skills: ['Overlock', 'Flatlock', 'Single needle'], salMin: '38000', salMax: '48000', needed: '2027-01-05', notes: 'SECRET internal note' }), 'Open', ctx, 'OP-001')
+  it('matches the approved mock, salary off', () => {
+    expect(R.adText(o(), false)).toBe('Hiring: Machine Operator, Stitching\nDepartment: Stitching\nOpenings: 4\nLevel: Grade 3\nExperience: 2 to 5 years\nSkills: Overlock, Flatlock, Single needle\nNeeded by: 5 Jan 2027')
+  })
+  it('adds the salary line only when asked, and never the notes', () => {
+    expect(R.adText(o(), true)).toContain('Salary: PKR 38,000 to 48,000 a month')
+    expect(R.adText(o(), true).indexOf('Salary')).toBeLessThan(R.adText(o(), true).indexOf('Needed by'))
+    expect(R.adText(o(), false)).not.toContain('Salary')
+    expect(R.adText(o(), true)).not.toContain('SECRET')
+    expect(R.adText(o(), true)).not.toMatch(/\u2014|\u2013/)
+  })
+  it('leaves out lines with nothing to say, and reads an old document', () => {
+    const t = R.adText(legacy(), false)
+    expect(t).not.toContain('Level:')
+    expect(t).toContain('Skills: Overlock, Flatlock')
+    expect(t).toContain('Needed by: 30 Dec 2026')
+    expect(t).not.toContain('growing the stitching floor')
+    expect(R.adText(R.buildOpening(good({ skills: [], needed: '' }), 'Open', ctx, 'OP-001'), false)).not.toMatch(/Skills|Needed by/)
   })
 })
 
@@ -119,7 +251,7 @@ describe('candidates', () => {
     const open = ['op1']
     expect(R.validateCandidate(input(), open)).toBe('')
     expect(R.validateCandidate(input({ name: ' ' }), open)).toMatch(/name is required/)
-    expect(R.validateCandidate(input({ opening: 'op9' }), open)).toMatch(/open openings/)
+    expect(R.validateCandidate(input({ opening: 'op9' }), open)).toMatch(/open hiring requests/)
     expect(R.validateCandidate(input({ phone: 'abc' }), open)).toMatch(/phone/)
     expect(R.validateCandidate(input({ cnicLast6: '3520112345671' }), open)).toMatch(/last 6 digits/)
     expect(R.validateCandidate(input({ cnicLast6: '12345' }), open)).toMatch(/last 6 digits/)

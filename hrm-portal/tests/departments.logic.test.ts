@@ -1,4 +1,4 @@
-// Create new department (Post a job): the pure name rules and the merge into one list.
+// Create new department (hiring request form): the pure name rules and the merge into one list.
 import { describe, it, expect } from 'vitest'
 import * as D from '@/logic/departments'
 

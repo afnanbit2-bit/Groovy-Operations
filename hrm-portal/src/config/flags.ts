@@ -51,8 +51,8 @@ export const DEV_SIGNUP_KEY = 'hrm-portal-devsignup'
 //
 // Phase 5 WRITE flag. Recruitment uses four NEW collections (job_openings, job_applicants, interviews, onboarding_tasks) with no rules in firestore.rules today (proposed:
 // hrm-portal/rules/recruitment.rules.txt). Reads are always attempted (a refusal shows the "needs rules" state); every write is refused until the switch is on.
-//   recruitmentWrite    VITE_RECRUITMENT_WRITE      Post a job, add candidates, move stages, notes, interviews, feedback, onboarding ticks. Owners (afnan, ammar) post and
-//                                                       change openings; owners and managers (mustafa, arfat) do everything else, as the proposed rules say.
+//   recruitmentWrite    VITE_RECRUITMENT_WRITE      hiring requests, add candidates, move stages, notes, interviews, feedback, onboarding ticks. Owners (afnan, ammar) make requests and
+//                                                       change them; owners and managers (mustafa, arfat) do everything else, as the proposed rules say.
 //
 // Phase 6 WRITE flags (people records and money). Reads of employees, advance_requests, loans, employee_exits, pay_rates and the policy are always attempted; writes are
 // refused by the gate AND hidden by the screens while the switch is off. Every one writes exactly what the main app writes (see DECISIONS.md P6).
