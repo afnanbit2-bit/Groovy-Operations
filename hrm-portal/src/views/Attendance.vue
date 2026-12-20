@@ -124,7 +124,7 @@ async function excuse(o: MonthBundle['outList'][number], reason: string) {
 
 // ---- the "Correct a day" dialog ----
 const dlg = ref(false)
-const cs = ref({ pid: '', iso: '', what: 'add' as 'add' | 'fix' | 'present' | 'unpaid', punch: 'OUT' as 'IN' | 'OUT', time: '19:00', reason: '', ack: false })
+const cs = ref({ pid: '', iso: '', what: 'add' as 'add' | 'fix' | 'present' | 'unpaid', punch: 'OUT' as 'IN' | 'OUT', time: '19:00', from: '', reason: '', ack: false })
 const cerr = ref('')
 const cbusy = ref(false)
 const cpunches = ref('')
@@ -132,7 +132,7 @@ const cexisting = ref<Record<string, any> | null>(null) // eslint-disable-line @
 const cguard = ref<{ block: string; needsConfirm: boolean; text: string } | null>(null)
 const people = computed(() => att.people.filter((p) => isActiveEmployee(p) && String(p.k40UserId || '').trim()).sort((a, b) => String(a.name).localeCompare(String(b.name))))
 function openCorr(pid?: string, iso?: string) {
-  cs.value = { pid: pid || people.value[0]?._id || '', iso: iso || addDays(att.today, -1), what: 'add', punch: 'OUT', time: '19:00', reason: '', ack: false }
+  cs.value = { pid: pid || people.value[0]?._id || '', iso: iso || addDays(att.today, -1), what: 'add', punch: 'OUT', time: '19:00', from: '', reason: '', ack: false }
   cerr.value = ''
   dlg.value = true
   void refreshCorr()
@@ -143,10 +143,12 @@ async function refreshCorr() {
   cpunches.value = ''
   cexisting.value = null
   cguard.value = null
+  rawList.value = []
   if (!e || !iso) return
   try {
     const m = await useAttendanceSource().getPerson(iso, String(e.k40UserId).trim())
     const list = (Object.values(m || {}) as Array<{ time?: string; type?: string; timestamp?: string }>).sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
+    rawList.value = list // the "Which punch is wrong" choices follow the person and the day picked
     cpunches.value = list.length ? list.map((p) => `${String(p.type || 'in').toUpperCase()} ${fmtTime12(p.time)}`).join(', ') : 'No punches from the K40 on this day.'
   } catch {
     cpunches.value = 'The K40 punches for this day could not be read.'
@@ -166,21 +168,26 @@ function input(): C.CorrInput {
   let ops: C.CorrOp[] = []
   if (cs.value.what === 'add') ops = [{ action: 'add', from: '', time: cs.value.time, punchType: type }]
   if (cs.value.what === 'fix') {
-    const from = fromTime(type)
+    const from = cs.value.from || fromTime(type)
     ops = [{ action: 'replace', from, time: cs.value.time, punchType: type }]
   }
   return { type: t, ops, reason: cs.value.reason }
 }
-/** The machine punch to replace: the first punch of that type for the day (from the punches line). */
+/** The day's machine punches, earliest first: the "Which punch is wrong" list (the K40 types every punch as IN, so the person picks by time, not by type). */
 const rawList = ref<Array<{ time?: string; type?: string }>>([])
+const punchChoices = computed(() => rawList.value.map((p) => String(p.time || '').slice(0, 5)).filter((t) => /^\d{2}:\d{2}$/.test(t)).sort())
+// a sensible default: fixing an OUT starts on the last punch of the day, fixing an IN on the first
+watch([() => cs.value.what, () => cs.value.punch, punchChoices], () => {
+  if (cs.value.what !== 'fix') return
+  const list = punchChoices.value
+  if (!list.length) cs.value.from = ''
+  else if (!list.includes(cs.value.from)) cs.value.from = cs.value.punch === 'OUT' ? list[list.length - 1] : list[0]
+})
+/** Falls back to the first punch of that type when nothing is picked. */
 function fromTime(type: string) {
   return rawList.value.find((p) => String(p.type || 'in').toLowerCase() === type)?.time || ''
 }
 watch(() => [cs.value.pid, cs.value.iso], () => void refreshCorr())
-watch(dlg, async (o) => {
-  if (!o) return
-  await refreshWithRaw()
-})
 async function refreshWithRaw() {
   const e = att.people.find((p) => p._id === cs.value.pid)
   rawList.value = []
@@ -234,7 +241,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
 
     <div v-if="status === 'loading'" class="muted">Loading attendance.</div>
     <NeedsRules v-else-if="att.baseStatus === 'denied'" title="This login cannot read attendance yet" text="The rules do not let this account read the people list the attendance screens need." />
-    <div v-else-if="status === 'error'" class="bn red" role="alert"><span>Could not load attendance. Check your connection and try again.</span></div>
+    <div v-else-if="status === 'error'" class="bn red" role="alert"><span>Could not load attendance. Check your connection and try again.</span><button class="btn out sm" type="button" data-testid="att-retry" style="margin-left: auto" @click="load()">Try again</button></div>
 
     <!-- a worker: only their own punches -->
     <template v-else-if="!staff">
@@ -271,6 +278,8 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         </div>
         <div v-if="day.unread" class="bn red" role="alert"><span>This day could not be read from the K40 feed. It is NOT the same as nobody punching. Try again.</span></div>
         <div v-if="day.correctionsUnread" class="bn amber" role="alert"><span>The corrections for this day could not be read, so corrected days may show as the machine recorded them.</span></div>
+        <div v-if="day.leaveUnread" class="bn gray" role="status" data-testid="day-leave-unread"><span>Approved leave could not be read for this day, so someone shown as not punched may be on leave. Try again before relying on the Not punched count.</span></div>
+        <div v-if="day.shiftRequestsUnread" class="bn gray" role="status" data-testid="day-srq-unread"><span>Approved shift requests could not be read for this day, so late and early are judged on the usual shift only. Try again.</span></div>
         <p v-if="allOff" class="muted" data-testid="day-holiday" style="margin: 0; font-size: 12.5px">{{ day.rows[0].holiday ? 'Public holiday: ' + day.rows[0].holiday : 'Weekly off' }}. Nobody is marked absent or late today.</p>
         <div class="kgrid" data-testid="day-stats">
           <div class="kstat"><span class="l">Punched IN</span><span class="v">{{ punched }}</span><span class="s green">of {{ day.totals.tracked }} tracked</span></div>
@@ -361,7 +370,8 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         <div class="kf"><label for="sbc-d">Day</label><input id="sbc-d" v-model="cs.iso" class="inp" type="date" :max="att.today" /></div>
         <div class="kf"><label>Machine punches (read only)</label><div class="inp" style="display: flex; align-items: center; height: auto; min-height: 32px; padding: 6px 10px; color: var(--text2)" data-testid="corr-punches">{{ cpunches }}</div></div>
         <div class="kf" style="grid-column: 1 / -1"><label for="sbc-w">What</label><select id="sbc-w" v-model="cs.what" class="inp"><option value="add">Add a missing punch (IN or OUT) at</option><option value="fix">Fix a wrong time</option><option value="present">Whole day present (machine down)</option><option value="unpaid">Unpaid day</option></select></div>
-        <template v-if="cs.what === 'add' || cs.what === 'fix'"><div class="kf"><label for="sbc-k">Which punch</label><select id="sbc-k" v-model="cs.punch" class="inp"><option>IN</option><option>OUT</option></select></div><div class="kf"><label for="sbc-t">{{ cs.what === 'add' ? 'Add at' : 'Correct time' }}</label><input id="sbc-t" v-model="cs.time" class="inp" type="time" /></div></template>
+        <div v-if="cs.what === 'fix'" class="kf" style="grid-column: 1 / -1"><label for="sbc-f">Which punch is wrong</label><select id="sbc-f" v-model="cs.from" class="inp" data-testid="corr-from"><option v-if="!punchChoices.length" value="">No machine punches on this day</option><option v-for="t in punchChoices" :key="t" :value="t">{{ fmtTime12(t) }}</option></select></div>
+        <template v-if="cs.what === 'add' || cs.what === 'fix'"><div class="kf"><label for="sbc-k">{{ cs.what === 'fix' ? 'Right punch type' : 'Which punch' }}</label><select id="sbc-k" v-model="cs.punch" class="inp"><option>IN</option><option>OUT</option></select></div><div class="kf"><label for="sbc-t">{{ cs.what === 'add' ? 'Add at' : 'Correct time' }}</label><input id="sbc-t" v-model="cs.time" class="inp" type="time" /></div></template>
         <div class="kf" style="grid-column: 1 / -1"><label for="sbc-r">Reason (10 to 300 characters)</label><textarea id="sbc-r" v-model="cs.reason" class="inp ta" rows="3" maxlength="300" placeholder="What happened and who confirmed it" /><div class="sb-cnt">{{ cs.reason.length }} / 300</div></div>
       </div>
       <div v-if="cguard?.block" class="bn red" role="alert" style="margin-top: 10px"><span>{{ cguard.block }}</span></div>

@@ -2,7 +2,7 @@
 // The kiosk station (mock kiosk-station): the touch screen a worker uses at the gate, on a supervisor's signed-in session. The worker types
 // their 4 digit machine ID, confirms their name, and either checks a leave balance (read only) or logs one request. Same flag and rules as
 // Kiosk Requests: the request is written to kiosk_requests with via = 'kiosk'.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import NeedsRules from '@/components/NeedsRules.vue'
 import PAvatar from '@/components/PAvatar.vue'
@@ -11,7 +11,7 @@ import { useLeaveStore } from '@/stores/leave'
 import { useMeStore } from '@/stores/me'
 import { useSession } from '@/auth/session'
 import { useFeature } from '@/composables'
-import { KIOSK_DENY, findByMachineId, kioskAllowed, kioskRef, mid4, stationDetails } from '@/logic/kiosk'
+import { KIOSK_DENY, KIOSK_IDLE_MS, KIOSK_LEAVE_TYPES, kioskAllowed, kioskRef, lookupByMachineId, mid4, stationDetails } from '@/logic/kiosk'
 
 const k = useKioskStore()
 const lv = useLeaveStore()
@@ -40,6 +40,14 @@ onMounted(async () => {
 function reset() {
   Object.assign(s, { step: 'home', act: '', id: '', who: null, v: {}, ref: '', bad: '', err: '' })
 }
+// a worker who walks away must not leave their name, balance or half-typed request on the screen: 25 seconds without a touch goes back to the home step
+let idle: ReturnType<typeof setTimeout> | null = null
+function touched() {
+  if (idle) clearTimeout(idle)
+  idle = s.step === 'home' ? null : setTimeout(() => (reset(), (idle = null)), KIOSK_IDLE_MS)
+}
+watch(() => s.step, touched) // a step change (also the first touch on the home step) starts the clock
+onBeforeUnmount(() => idle && clearTimeout(idle))
 function key(c: string) {
   s.bad = ''
   if (c === 'clr') s.id = ''
@@ -47,9 +55,10 @@ function key(c: string) {
   else if (s.id.length < 4) s.id += c
 }
 function nextId() {
-  const w = findByMachineId(k.workers, s.id)
-  if (!w) return (s.bad = 'This ID is not on the list. Check the number or ask your supervisor.')
-  s.who = w
+  const r = lookupByMachineId(k.workers, s.id)
+  if (!r) return (s.bad = 'This ID is not on the list. Check the number or ask your supervisor.')
+  if ('error' in r) return (s.bad = r.error)
+  s.who = r.worker
   s.step = 'who'
 }
 function yes() {
@@ -73,7 +82,7 @@ async function finish() {
   <div v-if="me.status === 'idle' || me.status === 'loading'" class="pgw muted">Loading.</div>
   <div v-else-if="!allowed" class="pgw"><NeedsRules title="Not for your role" :text="KIOSK_DENY" /></div>
   <div v-else-if="!on" class="pgw"><NeedsRules title="Kiosk requests are not switched on yet" text="The station saves into kiosk_requests, whose rules still have to be published." flag="VITE_KIOSK_REQUESTS" /></div>
-  <div v-else class="pgw" style="padding: 0" data-testid="kiosk-station">
+  <div v-else class="pgw" style="padding: 0" data-testid="kiosk-station" @pointerdown="touched" @keydown="touched" @input="touched">
     <div class="kr-st">
       <template v-if="s.step === 'home'">
         <div><h2>What do you need today?</h2><p class="kr-sub">Touch one button.</p></div>
@@ -106,6 +115,7 @@ async function finish() {
           <template v-if="s.act === 'leave'">
             <label class="kr-lab" for="sk-from">First day</label><input id="sk-from" v-model="s.v.from" class="kr-in" type="date" />
             <label class="kr-lab" for="sk-to">Last day</label><input id="sk-to" v-model="s.v.to" class="kr-in" type="date" />
+            <label class="kr-lab" for="sk-lt">Kind of leave</label><select id="sk-lt" v-model="s.v.ltype" class="kr-in" data-testid="station-ltype"><option value="">Pick one</option><option v-for="t in KIOSK_LEAVE_TYPES" :key="t" :value="t">{{ t }}</option></select>
             <label class="kr-lab" for="sk-why">Why</label><input id="sk-why" v-model="s.v.why" class="kr-in" type="text" maxlength="300" />
           </template>
           <template v-else-if="s.act === 'adv'"><label class="kr-lab" for="sk-amt">How much (PKR)</label><input id="sk-amt" v-model="s.v.amt" class="kr-in" inputmode="numeric" /></template>
