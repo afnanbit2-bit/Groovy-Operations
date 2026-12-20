@@ -117,7 +117,7 @@ describe('Holidays: owner suggests, confirms, saves', () => {
     q('[data-testid="save-ok"]')!.click()
     await settle(8)
     const w = (f as any).calls.filter((c: any) => c.op === 'update' || c.op === 'set')
-    expect(w.map((c: any) => c.collection)).toEqual(['hrm_policies', 'policy_change_log', 'hrm_notifications'])
+    expect(w.map((c: any) => c.collection)).toEqual(['hrm_policies', 'hrm_public', 'policy_change_log', 'hrm_notifications']) // the shared copy a worker reads follows the policy write
     const saved = w[0].data.holidays as Array<{ date: string; name: string }>
     expect(saved.filter((h) => h.date.startsWith('2026'))).toHaveLength(10) // other years untouched
     expect(saved.filter((h) => h.date.startsWith('2027')).length).toBeGreaterThanOrEqual(11)
@@ -148,5 +148,30 @@ describe('Home', () => {
     await boot({ role: 'worker', path: '/', adapter: adapter() })
     await settle()
     expect(qa('.sa-sc button').map((b) => b.textContent!.trim())).not.toContain('Open holidays')
+  })
+})
+
+describe('Holidays: a worker reads the shared copy', () => {
+  it('rules not published (copy refused): the calm needs-rules card, no list, no templates notice', async () => {
+    const f = adapter()
+    f.denyRead.add('hrm_public')
+    await boot({ role: 'worker', path: '/holidays', adapter: f })
+    await settle()
+    expect(q('[data-testid="needs-rules"]')!.textContent).toMatch(/cannot read the holiday list/)
+    expect(q('[data-testid="holiday-table"]')).toBeNull()
+  })
+  it('copy published: the list shows and the owner-only shift-templates notice does not', async () => {
+    await boot({ role: 'worker', path: '/holidays', adapter: adapter() })
+    await settle()
+    expect(q('[data-testid="needs-rules"]')).toBeNull()
+    expect(q('[data-testid="templates-off"]')).toBeNull()
+    expect(qa('[data-tab]').length).toBeGreaterThanOrEqual(1)
+  })
+  it('the list is not read from the policy any more', async () => {
+    const f = adapter()
+    f.denyRead.add('hrm_policies')
+    await boot({ role: 'worker', path: '/holidays', adapter: f })
+    await settle()
+    expect(q('[data-testid="needs-rules"]')).toBeNull()
   })
 })

@@ -1,7 +1,8 @@
 // Holidays (Phase 4). ONE list: hrm_policies/main.holidays, the same field the leave maths (stores/leave.ts holidayOf) and the attendance maths (stores/attendance.ts,
 // logic/attendance.ts via shiftPolicy) read. For an owner/manager the policy comes from the attendance store's `rawPolicy` (so there is no second in-memory copy);
-// a worker reads the document directly, which today's rules refuse (hrm_policies is isOM read), so a worker sees the honest "needs rules" state live and the
-// list in the dev simulation.
+// a worker cannot read it (hrm_policies is isOM read), so a worker reads a small copy, hrm_public/holidays {holidays, updatedAt, updatedBy}, which every signed-in login may read once the
+// worker-read rules patch is published; until then the worker sees the honest "needs rules" state. Owners write the copy right after the policy save and backfill it when they open the
+// screen and it is missing or different (the main app's Policy Engine does not write it). A copy that fails to write never undoes the policy save.
 // SAVE mirrors the main app's hshiftSaveHolidays -> _persistPolicyChange('holidays', ...) step for step and runs only with VITE_HOLIDAYS_WRITE (default ON, =off turns it off; the gate
 // refuses it too). Owners only (afnan/ammar: firestore.rules hrm_policies update isOwner, js/hrm-shifts.js _canEditPolicy):
 //   1. update hrm_policies/main  { holidays: [{date,name}], lastUpdatedBy, lastUpdatedAt }
@@ -28,6 +29,8 @@ export const useHolidaysStore = defineStore('holidays', () => {
   const att = useAttendanceStore()
   const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
   const workerRaw = ref<Record<string, unknown>>({})
+  /** a worker: false = the shared copy does not exist yet (nobody has opened or saved the holidays as an owner since it was introduced) */
+  const shared = ref(true)
   const isStaff = computed(() => session.role.value !== 'worker')
   const isOwner = computed(() => isStaff.value && !session.isQa.value && (POLICY_EDITORS as readonly string[]).includes(att.actingAs))
   const writeOn = computed(() => featureOn('holidaysWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
@@ -45,17 +48,37 @@ export const useHolidaysStore = defineStore('holidays', () => {
     if (isStaff.value) {
       await att.loadBase(force)
       status.value = att.baseStatus === 'ready' ? 'ready' : att.baseStatus === 'denied' ? 'denied' : 'error'
+      if (status.value === 'ready' && isOwner.value && writeOn.value) await backfill()
       return
     }
     try {
-      const p = await store.value.get<Record<string, unknown>>('Policy', 'main')
-      const flat: Record<string, unknown> = {}
-      if (p) for (const [k, v] of Object.entries(p)) if (k !== 'name') flat[k] = v
-      workerRaw.value = flat
+      const p = await store.value.get<Record<string, unknown>>('Public Holidays', 'holidays')
+      shared.value = !!p
+      workerRaw.value = { holidays: p && Array.isArray(p.holidays) ? p.holidays : [] }
       status.value = 'ready'
     } catch (e) {
       status.value = isDenied(e) ? 'denied' : 'error'
     }
+  }
+
+  /** Write the shared copy from the list. Owners only. Never throws: false when the rules do not allow it (yet). */
+  async function writeShared(list: H.Holiday[], by: string, now: number): Promise<boolean> {
+    try {
+      await store.value.setStaff('Public Holidays', 'holidays', { holidays: list, updatedAt: now, updatedBy: by })
+      return true
+    } catch {
+      return false
+    }
+  }
+  /** An owner opened the screen: make the shared copy match the policy list (missing, or different because the main app saved the list). */
+  async function backfill() {
+    try {
+      const have = await store.value.get<Record<string, unknown>>('Public Holidays', 'holidays')
+      if (have ? JSON.stringify(have.holidays) === JSON.stringify(list.value) : !list.value.length) return // equal already, or nothing to share yet
+    } catch {
+      return // the rules for the copy are not published yet: nothing to do
+    }
+    await writeShared(list.value, session.name.value, Date.now())
   }
 
   /** Ask the package for a year and build a draft with the saved rows of that year kept. Never writes. */
@@ -78,6 +101,7 @@ export const useHolidaysStore = defineStore('holidays', () => {
     } catch (e) {
       return fail(isDenied(e) ? 'Not saved: the rules do not allow it (only Afnan and Ammar can change policy).' : 'Not saved: ' + ((e as Error).message || 'try again'))
     }
+    const mirrored = await writeShared(plan.newList, by, now)
     const affected = att.people.filter(isActiveEmployee).length
     // The one shared in-memory policy now holds the new list; the leave store re-reads on its next load.
     att.rawPolicy = { ...att.rawPolicy, holidays: plan.newList, lastUpdatedBy: by, lastUpdatedAt: now }
@@ -89,7 +113,8 @@ export const useHolidaysStore = defineStore('holidays', () => {
     } catch (e) {
       return { ok: true, message: 'Holidays saved, but the policy log or the notification could not be written (' + ((e as Error).message || 'refused') + '). Tell Afnan.' }
     }
+    if (!mirrored) return { ok: true, message: 'Holidays saved. Workers cannot see the list until the worker-read rules are published; open Holidays again after that.' }
     return { ok: true, message: 'Holidays saved. Everyone is told.' }
   }
-  return { status, isStaff, isOwner, writeOn, list, templatesOn, today, next, load, suggest, save }
+  return { status, shared, isStaff, isOwner, writeOn, list, templatesOn, today, next, load, suggest, save }
 })

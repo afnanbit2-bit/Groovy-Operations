@@ -290,6 +290,16 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     staffUpdate: ['shiftTemplates', 'holidays', 'lastUpdatedBy', 'lastUpdatedAt', 'gratuityRule', ...POLICY_KEYS],
     staffTx: true,
   },
+  // hrm_public/holidays: a small copy of the holiday list that EVERY signed-in login may read (hrm_policies is owner/manager read). The Holidays screen writes it with the policy save (owners) and
+  // backfills it when an owner opens the screen; a worker reads this instead of the policy. Rules (rules patch worker-read-rules): read signedIn(), write isOM().
+  'Public Holidays': {
+    doctype: 'Public Holidays',
+    collection: 'hrm_public',
+    scope: 'all',
+    own: null,
+    fields: identity(['holidays', 'updatedAt', 'updatedBy']),
+    staffSet: true,
+  },
   // Phase 3 (all four: owner/manager read only; the portal writes them exactly as the main app does, behind the write flags in config/flags.ts).
   // attendance_corrections/{empId}_{date}: js/hrm-corrections.js. Rules: read isOM, create/update afnan/ammar/mustafa, never delete.
   'Attendance Correction': {
