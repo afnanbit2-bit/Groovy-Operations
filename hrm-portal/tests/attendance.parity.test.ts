@@ -288,7 +288,7 @@ describe('month rows + daily rows', () => {
     expect(A.monthEndDay('2026-02')).toBe('2026-02-28')
     expect(A.monthEndDay('x')).toBe('')
   })
-  it('daily statuses: out only today, absent on a Sunday, holiday only when named, leave on a no-punch day', () => {
+  it('daily statuses: out only today, weekly off (not absent) on a Sunday, holiday only when named, leave on a no-punch day', () => {
     const emps = [EMP('a', 'Aa', { k40UserId: '1' }), EMP('b', 'Bb', { k40UserId: '2' }), EMP('c', 'Cc', { k40UserId: '3' })]
     const day = { '1': { p: { time: '09:05', type: 'in', timestamp: 't1' }, q: { time: '17:00', type: 'out', timestamp: 't2' } }, '2': { p: { time: '11:00', type: 'in', timestamp: 't1' } } }
     const live = { '1': { status: 'out' }, '2': { status: 'in' } }
@@ -298,7 +298,14 @@ describe('month rows + daily rows', () => {
     const past = A.dailyRows({ employees: emps, policies: pol, date: '2026-12-16', day: day as any, live, today: '2026-12-17' })
     expect(past.find((r) => r.e._id === 'a')!.status).toBe('in')
     const sun = A.dailyRows({ employees: emps, policies: pol, date: '2026-12-13', day: null, today: '2026-12-17' })
-    expect(sun.every((r) => r.status === 'absent')).toBe(true)
+    expect(sun.every((r) => r.status === 'holiday' && r.weeklyOff && !r.holiday)).toBe(true)
+    expect(A.dailyTotals(sun)).toEqual({ in: 0, late: 0, absent: 0, tracked: 3 })
+    const sunPunch = A.dailyRows({ employees: emps, policies: pol, date: '2026-12-13', day: { '2': { p: { time: '11:00', type: 'in', timestamp: 't1' } } } as any, today: '2026-12-17' })
+    expect(sunPunch.some((r) => r.status === 'late' || r.status === 'absent')).toBe(false)
+    expect(sunPunch.find((r) => r.e._id === 'b')!.status).toBe('in')
+    expect(A.dailyTotals(sunPunch)).toEqual({ in: 1, late: 0, absent: 0, tracked: 3 })
+    const sat = A.dailyRows({ employees: emps, policies: pol, date: '2026-12-12', day: null, today: '2026-12-17' })
+    expect(sat.every((r) => r.status === 'absent' && !r.weeklyOff)).toBe(true)
     const hol = A.dailyRows({ employees: emps, policies: pol, date: '2026-12-10', day: null, today: '2026-12-17' })
     expect(hol.every((r) => r.status === 'holiday')).toBe(true)
     const lv = A.dailyRows({ employees: emps, policies: { ...pol, leaveActive: true }, date: '2026-12-16', day: null, leave: { c: { '2026-12-16': { id: 'x', type: 'sick', paid: true, half: false } } }, today: '2026-12-17' })
