@@ -137,3 +137,25 @@ export function rowsFor(cfg: DeptConfig, employees: ReadonlyArray<{ department?:
     return { name, shift, custom: st === 'custom' ? lookup(cfg.custom, name) : undefined, people: peopleIn(name, employees), builtIn: !!built, stored: cfg.names.some((x) => key(x) === key(name)), fromDefault: !st && !!built }
   })
 }
+
+export interface ShiftGroups {
+  /** every department using each template, built-in or stored, A to Z */
+  byTemplate: Record<TemplateKey, string[]>
+  /** departments with their own times */
+  custom: Array<{ name: string; start: string; end: string; lunchMinutes: number }>
+  /** departments with no shift: people follow the Policy default */
+  useDefault: string[]
+}
+
+/** The per-template view of the Policy area's Shift Timings: where each department really sits (a stored shift beats the built-in table, as matchDept does). People-only names are not listed (the "No shift assigned" card has them). */
+export function shiftGroups(cfg: DeptConfig): ShiftGroups {
+  const byTemplate = Object.fromEntries(TEMPLATE_ORDER.map((k) => [k, [] as string[]])) as unknown as Record<TemplateKey, string[]>
+  const custom: ShiftGroups['custom'] = []
+  const useDefault: string[] = []
+  for (const r of rowsFor(cfg, [])) {
+    if (r.shift === 'custom' && r.custom) custom.push({ name: r.name, ...r.custom })
+    else if (r.shift && r.shift !== 'custom') byTemplate[r.shift].push(r.name)
+    else useDefault.push(r.name)
+  }
+  return { byTemplate, custom, useDefault }
+}
