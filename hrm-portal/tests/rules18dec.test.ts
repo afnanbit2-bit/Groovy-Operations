@@ -32,15 +32,15 @@ describe('18 Dec 2026: daily overtime cap enforced (port = original)', () => {
       const a = S.computeOt(EMP, day, IO(first, out), pol, true)
       const b = O.hshiftComputeOt(EMP, day, IO(first, out), pol, true)
       expect(j(a)).toEqual(j(b))
-      const cap = (extra.otDailyCapMinutes as number | undefined) ?? 180
+      const cap = day === SUN ? 360 : ((extra.otDailyCapMinutes as number | undefined) ?? 180) // Sunday: otOffDayCapMinutes default 360 (20 Dec 2026)
       expect(a.minutes).toBeLessThanOrEqual(cap)
     })
   }
-  it('values: 300 -> 180, 165 stays, a Sunday of 4 h -> 180, cap 0 -> nothing, cap 720 keeps it', () => {
+  it('values: 300 -> 180, 165 stays, a Sunday of 4 h -> 240 (own cap, 20 Dec 2026), cap 0 -> nothing, cap 720 keeps it', () => {
     const m = (day: string, out: string, extra = {}) => S.computeOt(EMP, day, IO('09:00', out), { ...BASE, ...extra }, true).minutes
     expect(m(MON, '23:59')).toBe(180)
     expect(m(MON, '22:15')).toBe(165)
-    expect(m(SUN, '13:00')).toBe(180)
+    expect(m(SUN, '13:00')).toBe(240)
     expect(m(MON, '23:00', { otDailyCapMinutes: 0 })).toBe(0)
     expect(m(MON, '23:00', { otDailyCapMinutes: 720 })).toBe(210)
   })

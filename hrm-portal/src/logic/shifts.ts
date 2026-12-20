@@ -139,13 +139,19 @@ export interface OtPolicy {
   thresholdMinutes: number
   roundMinutes: number
   dailyCapMinutes: number
+  /** cap for a Sunday or public holiday (kind sunday / holiday); weekdays use dailyCapMinutes */
+  offDayCapMinutes: number
   multiplier: number
   minGrade: string
   countFrom: 'shiftEnd' | 'afterThreshold'
   lunchMinutes: number
   managerialExempt: boolean
 }
-export const OT_DEFAULTS: OtPolicy = { active: false, from: '', thresholdMinutes: 30, roundMinutes: 15, dailyCapMinutes: 180, multiplier: 1, minGrade: 'P4', countFrom: 'afterThreshold', lunchMinutes: 60, managerialExempt: false }
+export const OT_DEFAULTS: OtPolicy = { active: false, from: '', thresholdMinutes: 30, roundMinutes: 15, dailyCapMinutes: 180, offDayCapMinutes: 360, multiplier: 1, minGrade: 'P4', countFrom: 'afterThreshold', lunchMinutes: 60, managerialExempt: false }
+/** The daily overtime cap for a day of this kind: weekday = dailyCapMinutes, sunday and holiday = offDayCapMinutes. */
+export function otCapFor(o: OtPolicy, kind: string): number {
+  return kind === 'weekday' ? o.dailyCapMinutes : o.offDayCapMinutes
+}
 const OT_COUNT_FROM = ['shiftEnd', 'afterThreshold']
 
 function otPolicy(p: Rec, invalid: string[]): OtPolicy {
@@ -179,6 +185,7 @@ function otPolicy(p: Rec, invalid: string[]): OtPolicy {
     thresholdMinutes: num(p.otThresholdMinutes, 'otThresholdMinutes', 0, 240, D.thresholdMinutes),
     roundMinutes: num(p.otRoundMinutes, 'otRoundMinutes', 1, 60, D.roundMinutes),
     dailyCapMinutes: num(p.otDailyCapMinutes, 'otDailyCapMinutes', 0, 720, D.dailyCapMinutes),
+    offDayCapMinutes: num(p.otOffDayCapMinutes, 'otOffDayCapMinutes', 0, 720, D.offDayCapMinutes),
     multiplier: mult,
     minGrade,
     countFrom,
@@ -908,8 +915,8 @@ export function computeOt(emp: unknown, dateStr: string, punches: unknown, polic
     }
     counted = lastMin - Math.max(o.countFrom === 'afterThreshold' ? endMin + o.thresholdMinutes : endMin, firstMin)
   } else counted = lastMin - firstMin
-  // 18 Dec 2026 (Ammar): the daily cap is enforced, a day never counts more than otDailyCapMinutes (any kind of day)
-  const minutes = Math.max(0, Math.min(Math.floor(counted / o.roundMinutes) * o.roundMinutes, o.dailyCapMinutes))
+  // the daily cap is enforced: weekday otDailyCapMinutes (18 Dec 2026), Sunday and holiday otOffDayCapMinutes (20 Dec 2026, Ammar)
+  const minutes = Math.max(0, Math.min(Math.floor(counted / o.roundMinutes) * o.roundMinutes, otCapFor(o, r.kind)))
   if (!minutes) {
     r.reason = 'none'
     return r
@@ -985,7 +992,7 @@ export function otSummary(emp: unknown, otDays: OtTallyDay[], approvals: Record<
     rate0: number | null = null
   ;(Array.isArray(otDays) ? otDays : []).forEach((x) => {
     if (!x || !isDay(x.d) || !(x.m > 0)) return
-    const cm = Math.min(x.m, o.dailyCapMinutes) // 18 Dec 2026: a day never pays above the daily cap, whatever was stored or approved
+    const cm = Math.min(x.m, otCapFor(o, x.k)) // a day never pays above its cap (weekday or Sunday/holiday), whatever was stored or approved
     if (!(cm > 0)) return
     const rate = otDayRate(basic, x.p, wd)
     const ap = approvals && approvals[(e._id || e.id) + '|' + x.d]

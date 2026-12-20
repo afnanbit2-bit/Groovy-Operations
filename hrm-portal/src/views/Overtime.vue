@@ -165,8 +165,9 @@ const notEligible = computed(() => {
 const rule = computed(() => {
   const o = ot.policy.ot
   const from = o.countFrom === 'afterThreshold' ? `from minute ${o.thresholdMinutes + 1} after the shift end` : `from the shift end, once the last punch-out is more than ${o.thresholdMinutes} minutes after it`
-  const cap = o.dailyCapMinutes % 60 ? o.dailyCapMinutes + ' minutes' : o.dailyCapMinutes / 60 + (o.dailyCapMinutes === 60 ? ' hour' : ' hours')
-  return `Overtime counts ${from}, rounded down to ${o.roundMinutes} minutes, up to ${cap} a day, at the person's own hourly rate (basic salary divided by ${ot.policy.workingDays} working days and by the paid shift hours). Grade ${o.minGrade} and above, and piece-rate workers, do not earn overtime. Approved minutes can only be lowered. Once a pay run is paid, its days are locked.`
+  const hrs = (m: number) => (m % 60 ? m + ' minutes' : m / 60 + (m === 60 ? ' hour' : ' hours'))
+  const cap = o.offDayCapMinutes === o.dailyCapMinutes ? hrs(o.dailyCapMinutes) + ' a day' : `${hrs(o.dailyCapMinutes)} on weekdays and ${hrs(o.offDayCapMinutes)} on Sundays and holidays`
+  return `Overtime counts ${from}, rounded down to ${o.roundMinutes} minutes, up to ${cap}, at the person's own hourly rate (basic salary divided by ${ot.policy.workingDays} working days and by the paid shift hours). Grade ${o.minGrade} and above, and piece-rate workers, do not earn overtime. Approved minutes can only be lowered. Once a pay run is paid, its days are locked.`
 })
 </script>
 
@@ -226,7 +227,7 @@ const rule = computed(() => {
                 <i class="otm-chev" />
                 <span class="otm-av" aria-hidden="true">{{ O.initials(g.e.name) }}</span>
                 <span class="otm-who"><b>{{ g.e.name }}</b><GradeBadge :grade="g.e.paygrade" :size="18" /><span class="otm-sub">{{ g.e.department || 'No department' }}, {{ waitingOf(g).length }} day{{ waitingOf(g).length === 1 ? '' : 's' }} waiting</span></span>
-                <span class="otm-spark" aria-hidden="true"><i v-for="i in spark(g)" :key="i.key" :class="i.state" :style="{ height: Math.max(12, (i.computed / ot.policy.ot.dailyCapMinutes) * 100) + '%' }" /></span>
+                <span class="otm-spark" aria-hidden="true"><i v-for="i in spark(g)" :key="i.key" :class="i.state" :style="{ height: Math.max(12, (i.computed / (S.otCapFor(ot.policy.ot, i.x.k) || 1)) * 100) + '%' }" /></span>
                 <span class="otm-amt wt"><b>{{ O.rs(sumPkr(waitingOf(g))) }}</b><small>{{ S.otHM(sumMin(waitingOf(g))) }}</small></span>
               </button>
               <button v-if="ot.canApprove && waitingOf(g).some(selectable)" class="btn pri sm" type="button" :data-pa="g.e._id" :disabled="busy" :title="whyOff({ off: !ot.writeOn })" @click="decideSet(waitingOf(g), 'approved')">Approve all</button>
@@ -263,7 +264,7 @@ const rule = computed(() => {
                 <div v-if="!c" class="bl" />
                 <button v-else-if="c.item" type="button" class="c" :class="c.item.state" :data-cal="c.date" :aria-label="dayLabel(c.date) + ', ' + S.otHM(c.item.state === 'approved' ? c.item.minutes : c.item.computed) + ', ' + (c.item.state === 'pending' ? 'waiting' : c.item.state)" @click="jump(c.date)">
                   <b>{{ c.day }}</b><br />{{ S.otHM(c.item.state === 'approved' ? c.item.minutes : c.item.computed) }}
-                  <i><u :style="{ width: ((c.item.state === 'approved' ? c.item.minutes : c.item.computed) / ot.policy.ot.dailyCapMinutes) * 100 + '%' }" /></i>
+                  <i><u :style="{ width: ((c.item.state === 'approved' ? c.item.minutes : c.item.computed) / (S.otCapFor(ot.policy.ot, c.item.x.k) || 1)) * 100 + '%' }" /></i>
                 </button>
                 <div v-else><b>{{ c.day }}</b></div>
               </template>
@@ -288,7 +289,7 @@ const rule = computed(() => {
               <button class="otm-hbtn" type="button" :data-pp="g.e._id" @click="goPerson(g.e._id)">
                 <span class="otm-av" aria-hidden="true">{{ O.initials(g.e.name) }}</span>
                 <span class="otm-who"><b>{{ g.e.name }}</b><GradeBadge :grade="g.e.paygrade" :size="18" /><span class="otm-sub">{{ g.e.department || 'No department' }}, {{ g.items.length }} overtime day{{ g.items.length === 1 ? '' : 's' }}</span></span>
-                <span class="otm-spark" aria-hidden="true"><i v-for="i in spark(g)" :key="i.key" :class="i.state" :style="{ height: Math.max(12, (i.computed / ot.policy.ot.dailyCapMinutes) * 100) + '%' }" /></span>
+                <span class="otm-spark" aria-hidden="true"><i v-for="i in spark(g)" :key="i.key" :class="i.state" :style="{ height: Math.max(12, (i.computed / (S.otCapFor(ot.policy.ot, i.x.k) || 1)) * 100) + '%' }" /></span>
                 <span class="otm-amt"><b>{{ O.rs(O.totals(g.items, mins, mult).approvedPkr) }}</b><small>approved</small></span>
                 <span class="otm-amt wt"><b>{{ O.rs(O.totals(g.items, mins, mult).waitingPkr) }}</b><small>waiting</small></span>
               </button>
