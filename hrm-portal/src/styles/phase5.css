@@ -78,7 +78,7 @@
 
 /* Hiring requests (approved mock hrm/hiring-request-mock): list rows, posted-on chips, detail, channel rows, ad text. Colours are the existing tokens. */
 .hr-list{overflow:hidden}
-.hr-lh,.hr-lr{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 76px 92px minmax(0,2.1fr) 84px minmax(0,1.1fr);gap:10px;align-items:center;padding:0 14px}
+.hr-lh,.hr-lr{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 76px 92px minmax(0,1.9fr) 84px minmax(150px,1.2fr);gap:10px;align-items:center;padding:0 14px}
 .hr-lh{height:34px;font-size:12px;color:var(--muted);background:var(--side);border-bottom:1px solid var(--border)}
 .hr-lr{min-height:52px;border-bottom:1px solid var(--border);font-size:13px;padding-top:8px;padding-bottom:8px;cursor:pointer}
 .hr-lr:last-child{border-bottom:0}.hr-lr:hover{background:var(--hover)}.hr-lr:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
