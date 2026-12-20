@@ -1,7 +1,8 @@
 // Kiosk requests (mock: portal-mock/screens-f.js). A supervisor logs a request for a worker who has no phone and no GRVY Ops login, or
 // the worker taps it in at the kiosk and the supervisor confirms. NEW collection `kiosk_requests` (owner and managers P4+ only);
 // document shape and rules: rules/kiosk_requests.rules.txt (PROPOSED, not published).
-import { isDay, clean } from './leave'
+import { isDay, clean, LEAVE_TYPES } from './leave'
+import * as S from './shifts'
 
 export const KIOSK_TYPES = ['Leave', 'Advance', 'Attendance correction', 'Shift change', 'Document (salary slip copy)', 'Other'] as const
 export type KioskType = (typeof KIOSK_TYPES)[number]
@@ -9,10 +10,16 @@ export const KIOSK_STATUSES = ['Open', 'In progress', 'Done'] as const
 export type KioskStatus = (typeof KIOSK_STATUSES)[number]
 export const KIOSK_SENT_TO = ['HR', 'Accounts'] as const
 export const KIOSK_VIA = ['supervisor', 'kiosk'] as const
-export const KIOSK_SHIFTS = ['Morning, 6:00 to 14:00', 'General, 9:00 to 18:00', 'Evening, 14:00 to 22:00']
-export const KIOSK_LEAVE_TYPES = ['Casual', 'Annual', 'Sick']
+/** The shifts a kiosk "Shift change" can ask for: the shift templates the policy holds right now ("Stitching, 9:00 am to 6:00 pm"), never a fixed list. Cleaning is not offered (as for shift requests). */
+export function kioskShiftOptions(templates: Record<string, { start: string; end: string }> = S.shiftPolicy({}).templates): string[] {
+  return S.TEMPLATE_ORDER.filter((k) => k !== 'cleaning' && templates[k]).map((k) => `${S.TEMPLATE_LABELS[k]}, ${S.time12(templates[k].start)} to ${S.time12(templates[k].end)}`)
+}
+/** The leave types the kiosk offers: the leave module's own list without unpaid (a kiosk request is for a paid leave type), capitalised as the supervisor form shows them. */
+export const KIOSK_LEAVE_TYPES: string[] = LEAVE_TYPES.filter((t) => t !== 'unpaid').map((t) => t.charAt(0).toUpperCase() + t.slice(1))
 export const KIOSK_DENY = 'Kiosk requests are for Afnan, Ammar and managers at P4 and above.'
 export const DETAIL_MAX = 300
+/** How long the station waits without a touch before it goes back to the home step. */
+export const KIOSK_IDLE_MS = 25000
 
 export interface KioskDetail {
   label: string
@@ -51,18 +58,20 @@ export function kioskAllowed(role: string, grade: number | null): boolean {
 export const defaultTo = (type: string): 'HR' | 'Accounts' => (type === 'Advance' ? 'Accounts' : 'HR')
 /** The 4-digit machine ID shown on the kiosk (zero padded, last four digits). */
 export const mid4 = (k40: string) => ('0000' + String(k40 || '')).slice(-4)
+export const KIOSK_AMBIGUOUS = 'This ID matches more than one person, so the kiosk cannot tell who you are. Ask your supervisor to log the request for you.'
 /** The short reference the kiosk shows after sending. */
 export const kioskRef = (id: string) => 'KR-' + id.replace(/[^A-Za-z0-9]/g, '').slice(-5).toUpperCase()
 
 /** The labelled fields each request type needs (mock dynFields). */
-export const DETAIL_FIELDS: Record<KioskType, Array<{ label: string; kind: 'date' | 'time' | 'text' | 'number' | 'select'; options?: string[] }>> = {
+export type KioskField = { label: string; kind: 'date' | 'time' | 'text' | 'number' | 'select'; options?: string[] }
+export const detailFields = (shifts: string[] = kioskShiftOptions()): Record<KioskType, KioskField[]> => ({
   Leave: [{ label: 'From', kind: 'date' }, { label: 'To', kind: 'date' }, { label: 'Leave type', kind: 'select', options: KIOSK_LEAVE_TYPES }, { label: 'Reason', kind: 'text' }],
   Advance: [{ label: 'Amount (PKR)', kind: 'number' }, { label: 'Reason', kind: 'text' }],
   'Attendance correction': [{ label: 'Date', kind: 'date' }, { label: 'Punch time', kind: 'time' }, { label: 'Reason', kind: 'text' }],
-  'Shift change': [{ label: 'From date', kind: 'date' }, { label: 'New shift', kind: 'select', options: KIOSK_SHIFTS }, { label: 'Reason', kind: 'text' }],
+  'Shift change': [{ label: 'From date', kind: 'date' }, { label: 'New shift', kind: 'select', options: shifts }, { label: 'Reason', kind: 'text' }],
   'Document (salary slip copy)': [{ label: 'Month', kind: 'text' }, { label: 'Copies', kind: 'select', options: ['1', '2', '3'] }],
   Other: [{ label: 'Details', kind: 'text' }],
-}
+})
 
 export interface KioskInput {
   worker: { id: string; name: string; machineId: string; department: string } | null
@@ -72,12 +81,12 @@ export interface KioskInput {
   confirmedInPerson: boolean
   via: 'supervisor' | 'kiosk'
 }
-export function buildKioskRequest(input: KioskInput, by: string, byName: string, at: number): { data: Omit<KioskRequest, '_id'> } | { error: string } {
+export function buildKioskRequest(input: KioskInput, by: string, byName: string, at: number, shifts?: string[]): { data: Omit<KioskRequest, '_id'> } | { error: string } {
   if (!input.worker) return { error: 'Pick the worker.' }
   if ((KIOSK_TYPES as readonly string[]).indexOf(input.type) < 0) return { error: 'Pick the request type.' }
   const type = input.type as KioskType
   const details: KioskDetail[] = []
-  for (const f of DETAIL_FIELDS[type]) {
+  for (const f of detailFields(shifts)[type]) {
     const v = clean(input.values[f.label])
     if (!v) return { error: 'Fill in every detail for this request type.' }
     if (v.length > DETAIL_MAX) return { error: `${f.label} can be at most ${DETAIL_MAX} characters.` }
@@ -126,15 +135,23 @@ export function moveKiosk(prev: KioskRequest, to: string, by: string, byName: st
 }
 
 /** The kiosk station: the worker types their 4-digit ID; the match is against workers who have NO login (no username). */
-export function findByMachineId<T extends { machineId: string }>(people: T[], id: string): T | null {
+export function lookupByMachineId<T extends { machineId: string }>(people: T[], id: string): { worker: T } | { error: string } | null {
   const v = clean(id)
   if (!/^\d{4}$/.test(v)) return null
-  return people.find((p) => mid4(p.machineId) === v) ?? null
+  const hits = people.filter((p) => mid4(p.machineId) === v)
+  if (!hits.length) return null
+  // machine ids longer than 4 digits share their last four: two people behind one ID is refused, never settled by taking the first
+  return hits.length > 1 ? { error: KIOSK_AMBIGUOUS } : { worker: hits[0] }
+}
+/** The one person behind a 4-digit ID, or null when there is none or more than one. */
+export function findByMachineId<T extends { machineId: string }>(people: T[], id: string): T | null {
+  const r = lookupByMachineId(people, id)
+  return r && 'worker' in r ? r.worker : null
 }
 
 /** Station finish: the request the kiosk logs. */
 export function stationDetails(act: 'leave' | 'adv' | 'fix' | 'slip', v: Record<string, string>): { type: KioskType; values: Record<string, string>; sentTo: 'HR' | 'Accounts' } {
-  if (act === 'leave') return { type: 'Leave', values: { From: v.from, To: v.to, 'Leave type': 'Casual', Reason: v.why }, sentTo: 'HR' }
+  if (act === 'leave') return { type: 'Leave', values: { From: v.from, To: v.to, 'Leave type': v.ltype || '', Reason: v.why }, sentTo: 'HR' }
   if (act === 'adv') return { type: 'Advance', values: { 'Amount (PKR)': String(v.amt || '').replace(/\D/g, ''), Reason: 'Asked at the kiosk' }, sentTo: 'Accounts' }
   if (act === 'fix') return { type: 'Attendance correction', values: { Date: v.day, 'Punch time': 'Not given', Reason: v.what }, sentTo: 'HR' }
   return { type: 'Document (salary slip copy)', values: { Month: v.mon, Copies: '1' }, sentTo: 'HR' }
