@@ -421,5 +421,19 @@ module.exports=async function(){
   s.ok('every late check in js/hrm.js goes through _attLateCutoffFor (no other `.time>` late compare)',(()=>{
     const hs=fsrc.match(/p\.time>cut/g)||[];return hs.length===1&&(fsrc.match(/function _attLateCutoffFor/g)||[]).length===1;})());
 
+  s.section('Policy Engine card: stored departments under the template they use');
+  s.ok('hshiftDeptGroups: stored template, custom, none, and a built-in moved by a stored shift',(()=>{
+    const doc={names:['Embroidery','Pressing','Packing'],shifts:{Embroidery:'office',Pressing:'custom',Cutting:'office'},custom:{Pressing:{start:'07:00',end:'15:00',lunchMinutes:30}}};
+    const g=SH.hshiftDeptGroups(SH.hshiftPolicy({deptShifts:doc}),doc);
+    return g.byTemplate.office.indexOf('Embroidery')>=0&&g.byTemplate.office.indexOf('Cutting')>=0&&g.byTemplate.cutting.length===0
+      &&g.custom.length===1&&g.custom[0].name==='Pressing'&&g.custom[0].start==='07:00'&&g.useDefault.length===1&&g.useDefault[0]==='Packing';})());
+  s.ok('hshiftDeptGroups: no stored doc = the built-in table only',(()=>{
+    const g=SH.hshiftDeptGroups(SH.hshiftPolicy({}),null);
+    return g.byTemplate.cutting.join()==='Cutting'&&g.byTemplate.office.join()==='Customer Support,E-Commerce'&&!g.custom.length&&!g.useDefault.length;})());
+  s.ok('the section shows the Custom and Uses default cards with the stored departments',(()=>{
+    const doc={names:['Embroidery','Packing'],shifts:{Pressing:'custom'},custom:{Pressing:{start:'07:00',end:'15:00',lunchMinutes:30}}};
+    SH.hshiftSetDeptDoc(doc);
+    try{const h=SH.hshiftSectionHTML();return h.indexOf('Custom (1)')>=0&&h.indexOf('Pressing')>=0&&h.indexOf('Uses default (2)')>=0&&h.indexOf('Embroidery')>=0;}finally{SH.hshiftSetDeptDoc(null);}})());
+
   return s;
 };
