@@ -40,7 +40,7 @@ export interface ShiftReq {
   customEnd?: string
   /** 45 or 60 when shift is custom, else 0 */
   customLunch?: number
-  /** both '' for a standing department request (applies from the day it is decided, no end) */
+  /** both '' for a standing request, person or department (applies from the day it is decided, no end) */
   fromDate: string
   toDate: string
   reason: string
@@ -63,7 +63,7 @@ export interface ReqInput {
   customStart?: unknown
   customEnd?: unknown
   customLunch?: unknown
-  /** department scope only: false = no dates (standing). A person request always needs both days. */
+  /** false = no dates (standing, both scopes); anything else = both days are needed */
   dates?: unknown
   from: unknown
   to: unknown
@@ -148,7 +148,7 @@ export function buildRequest(input: ReqInput, people: ReqPerson[], by: string, b
   }
   let from = '',
     to = ''
-  if (scope === 'person' || input.dates !== false) {
+  if (input.dates !== false) {
     from = String(input.from ?? '')
     to = String(input.to ?? '')
     if (!S.isDay(from) || !S.isDay(to) || to < from) return { error: DAYS_ERR }
@@ -182,11 +182,11 @@ export function buildRequest(input: ReqInput, people: ReqPerson[], by: string, b
 const normDept = (s: unknown): string => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
 
 export const isDeptRequest = (r: Pick<ShiftReq, 'scope'>): boolean => r.scope === 'department'
-/** A department request with no dates: it stays in force from the day it is decided, with no end. */
-export const isStanding = (r: Pick<ShiftReq, 'scope' | 'fromDate' | 'toDate'>): boolean => isDeptRequest(r) && !r.fromDate && !r.toDate
+/** A request (person or department) with no dates: it stays in force from the day it is decided, with no end. */
+export const isStanding = (r: Pick<ShiftReq, 'fromDate' | 'toDate'>): boolean => !r.fromDate && !r.toDate
 /** What the From and To cells say. Standing: "On approval" until decided, then the Karachi day it was decided; the To is "No end date". */
 export function periodText(r: Pick<ShiftReq, 'scope' | 'fromDate' | 'toDate' | 'decidedAt'>, status: ReqStatus): { from: string; to: string } {
-  if (isDeptRequest(r) && !r.fromDate) return { from: status === 'approved' && r.decidedAt ? fmtDate(S.karachiDay(r.decidedAt)) : 'On approval', to: r.toDate ? fmtDate(r.toDate) : 'No end date' }
+  if (!r.fromDate) return { from: status === 'approved' && r.decidedAt ? fmtDate(S.karachiDay(r.decidedAt)) : 'On approval', to: r.toDate ? fmtDate(r.toDate) : 'No end date' }
   return { from: fmtDate(r.fromDate), to: r.toDate ? fmtDate(r.toDate) : 'No end date' }
 }
 /** "Hamza Qureshi" or "All 26 people in Stitching". */
@@ -238,13 +238,13 @@ export const byNewest = (a: ShiftReq, b: ShiftReq): number => (b.createdAt || 0)
 
 /** The notice the person gets (hrm_notifications, like an advance decision). */
 export function noticeFor(r: ShiftReq, status: 'approved' | 'rejected', policies: unknown): { type: string; title: string; message: string; priority: string } {
-  const days = !r.fromDate ? 'from now on' : r.fromDate === r.toDate ? fmtDate(r.fromDate) : r.toDate ? `${fmtDate(r.fromDate)} to ${fmtDate(r.toDate)}` : `${fmtDate(r.fromDate)} onwards`
+  const days = !r.fromDate ? 'from now on' : r.fromDate === r.toDate ? 'for ' + fmtDate(r.fromDate) : r.toDate ? `for ${fmtDate(r.fromDate)} to ${fmtDate(r.toDate)}` : `from ${fmtDate(r.fromDate)} onwards`
   if (status === 'approved') {
     const t = r.shift === CUSTOM ? { start: r.customStart || '', end: r.customEnd || '' } : S.shiftPolicy(policies).templates[r.shift as S.TemplateKey]
     const times = t && S.timeOk(t.start) && S.timeOk(t.end) ? ` (${S.time12(t.start)} to ${S.time12(t.end)})` : ''
-    return { type: 'shift_request_approved', title: 'Shift change approved', message: `You are on the ${TEMPLATE_WORD(r.shift)} shift${times} for ${days}.`, priority: 'normal' }
+    return { type: 'shift_request_approved', title: 'Shift change approved', message: `You are on the ${TEMPLATE_WORD(r.shift)} shift${times} ${days}.`, priority: 'normal' }
   }
-  return { type: 'shift_request_rejected', title: 'Shift change not approved', message: `Your shift change request for ${days} was not approved. You stay on your usual shift.${r.decisionNote ? ' Note: ' + r.decisionNote : ''}`, priority: 'high' }
+  return { type: 'shift_request_rejected', title: 'Shift change not approved', message: `Your shift change request ${days} was not approved. You stay on your usual shift.${r.decisionNote ? ' Note: ' + r.decisionNote : ''}`, priority: 'high' }
 }
 
 /** "Stitching" from a template key. */
@@ -260,7 +260,7 @@ export function overlapNote(all: ShiftReq[], id: string): string {
 export function standingByDept(rows: readonly ShiftReq[]): Record<string, ShiftReq> {
   const out: Record<string, ShiftReq> = {}
   for (const r of rows) {
-    if (r.status !== 'approved' || !isStanding(r) || !(r.decidedAt > 0)) continue
+    if (r.status !== 'approved' || !isDeptRequest(r) || !isStanding(r) || !(r.decidedAt > 0)) continue
     const k = normDept(r.department)
     const cur = out[k]
     if (k && (!cur || r.decidedAt > cur.decidedAt)) out[k] = r

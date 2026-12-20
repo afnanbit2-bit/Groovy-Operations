@@ -401,6 +401,10 @@ describe('custom and department shift requests: parity with js/hrm-shifts.js', (
     ['standing without decidedAt, or with a bad one', [dept('a', 'Stitching', { fromDate: '', toDate: '', decidedAt: undefined }), dept('b', 'Office', { fromDate: '', toDate: '', decidedAt: 0 }), dept('c', 'Cutting Dept', { fromDate: '', toDate: '', decidedAt: 'x' })]],
     ['department with only one date, or a bad one', [dept('a', 'Stitching', { fromDate: '2026-12-15', toDate: '' }), dept('b', 'Office', { fromDate: '', toDate: '2026-12-20' }), dept('c', 'Cutting Dept', { fromDate: 'x', toDate: '' }), dept('d', 'Stitching', { fromDate: '2026-12-20', toDate: '2026-12-10' })]],
     ['department with no name', [dept('a', ''), dept('b', '   ')]],
+    ['standing person request, open-ended from the Karachi day decided', [cust('a', 'e1', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-15', 9) })]],
+    ['standing person: just before and just after Karachi midnight', [cust('a', 'e1', { fromDate: '', toDate: '', decidedAt: Date.parse('2026-12-14T18:59:59Z') }), cust('b', 'e2', { fromDate: '', toDate: '', decidedAt: Date.parse('2026-12-14T19:00:00Z') })]],
+    ['standing person without decidedAt, or with a bad one, or with one date only', [cust('a', 'e1', { fromDate: '', toDate: '', decidedAt: undefined }), cust('b', 'e2', { fromDate: '', toDate: '', decidedAt: 0 }), cust('c', 'e3', { fromDate: '', toDate: '', decidedAt: 'x' }), cust('d', 'e1', { fromDate: '2026-12-15', toDate: '' }), cust('e', 'e2', { fromDate: '', toDate: '2026-12-20', decidedAt: 5 })]],
+    ['two standing person requests: the later decision wins; a dated one and a standing one overlap', [cust('a', 'e1', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-14', 9) }), rqT('b', 'e1', 'office', KHI('2026-12-16', 9)), cust('c', 'e1', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-20', 9) }), cust('d', 'e2', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-14', 9) }), dept('e', 'Stitching', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-17', 9) })]],
     ['person and department overlap: latest decided wins', [cust('a', 'e1', { decidedAt: 40 }), dept('b', 'Stitching', { decidedAt: 30 }), dept('c', 'Stitching', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-14', 9), createdAt: 50 })]],
     ['a later department request beats an earlier person request', [rqT('a', 'e1', 'cutting', 10), dept('b', 'Stitching', { decidedAt: 99 })]],
     ['two department requests of one department overlap', [dept('a', 'Office', { decidedAt: 20 }), dept('b', 'Office', { fromDate: '2026-12-15', toDate: '2026-12-15', decidedAt: 25, shift: 'custom', customStart: '10:00', customEnd: '18:00', customLunch: 60 })]],
@@ -511,6 +515,21 @@ describe('custom and department shift requests: parity with js/hrm-shifts.js', (
     expect(O.hshiftPaidMinutes(sh, O.hshiftPolicy(p))).toBe(435)
     expect(S.paidMinutes(S.resolveShift(stitcher, '2026-12-15', p, l as any), S.shiftPolicy(p))).toBe(435)
   })
+  it('a standing person request: custom times win from the Karachi day decided, no end, only for that person, equal in both engines', () => {
+    const p = { shiftTemplatesActive: true, overtimeActive: true, overtimeFrom: '2026-12-01', shiftTemplates: { stitching: T('08:00', '17:00'), office: T('10:00', '19:00') } }
+    const e1 = EMPS[0] as any
+    const l = [cust('s', 'e1', { customStart: '07:00', customEnd: '15:00', customLunch: 45, fromDate: '', toDate: '', decidedAt: KHI('2026-12-15', 9) })]
+    for (const eng of [{ resolve: (e: any, d: string, ls: any) => S.resolveShift(e, d, p, ls) }, { resolve: (e: any, d: string, ls: any) => O.hshiftResolve(e, d, p, ls) }]) {
+      expect(eng.resolve(e1, '2026-12-14', l).source).not.toBe('request')
+      expect(eng.resolve(e1, '2026-12-15', l)).toMatchObject({ source: 'request', start: '07:00', end: '15:00', lunchMinutes: 45, requestId: 's' })
+      expect(eng.resolve(e1, '2030-06-01', l)).toMatchObject({ source: 'request', start: '07:00' })
+      expect(eng.resolve({ ...e1, shiftStart: '11:00', shiftEnd: '19:00' }, '2026-12-16', l)).toMatchObject({ source: 'request', start: '07:00' }) // beats the person's own times
+      expect(j(eng.resolve(EMPS[1], '2026-12-16', l))).toEqual(j(eng.resolve(EMPS[1], '2026-12-16', undefined)))
+      const later = [...l, cust('t', 'e1', { customStart: '09:00', customEnd: '17:00', customLunch: 60, fromDate: '', toDate: '', decidedAt: KHI('2026-12-18', 9) })]
+      expect(eng.resolve(e1, '2026-12-17', later)).toMatchObject({ start: '07:00', requestId: 's' })
+      expect(eng.resolve(e1, '2026-12-18', later)).toMatchObject({ start: '09:00', requestId: 't' }) // the later standing request replaces it
+    }
+  })
   it('requests without dates are not dropped by the reader filter, and everything legacy is untouched', () => {
     const standing = dept('d', 'Stitching', { fromDate: '', toDate: '', decidedAt: KHI('2026-12-15', 9) })
     expect(O.hshiftRequestTouches(standing, '2026-12-01', '2026-12-31')).toBe(true)
@@ -518,7 +537,13 @@ describe('custom and department shift requests: parity with js/hrm-shifts.js', (
     expect(O.hshiftRequestTouches(standing, '2027-03-01', '2027-03-31')).toBe(true)
     expect(O.hshiftRequestTouches({ _id: 'x', employeeId: 'e1', shift: 'office', status: 'approved', fromDate: '2026-12-14', toDate: '2026-12-16' }, '2026-12-16', '2026-12-20')).toBe(true)
     expect(O.hshiftRequestTouches({ _id: 'x', employeeId: 'e1', shift: 'office', status: 'approved', fromDate: '2026-12-14', toDate: '2026-12-16' }, '2026-12-17', '2026-12-20')).toBe(false)
-    expect(O.hshiftRequestTouches({ _id: 'x', employeeId: 'e1', shift: 'office', status: 'approved', fromDate: '', toDate: '' }, '2026-12-01', '2026-12-31')).toBe(false) // a person request needs both days
+    // a person request with no dates and no decision time has no days; once decided it is standing, like a department one
+    expect(O.hshiftRequestTouches({ _id: 'x', employeeId: 'e1', shift: 'office', status: 'approved', fromDate: '', toDate: '' }, '2026-12-01', '2026-12-31')).toBe(false)
+    const sp = { _id: 'x', employeeId: 'e1', shift: 'office', status: 'approved', fromDate: '', toDate: '', decidedAt: KHI('2026-12-15', 9) }
+    expect(O.hshiftRequestTouches(sp, '2026-12-01', '2026-12-31')).toBe(true)
+    expect(O.hshiftRequestTouches(sp, '2026-11-01', '2026-12-14')).toBe(false)
+    expect(O.hshiftRequestTouches(sp, '2027-03-01', '2027-03-31')).toBe(true)
+    for (const x of [sp, { ...sp, fromDate: '2026-12-15' }, { ...sp, toDate: '2026-12-20' }, { ...sp, decidedAt: 0 }]) for (const [a2, b2] of [['2026-11-01', '2026-12-14'], ['2026-12-15', '2026-12-15'], ['2027-03-01', '2027-03-31']]) expect(S.requestTouches(x as any, a2, b2)).toBe(O.hshiftRequestTouches(x, a2, b2))
   })
 })
 

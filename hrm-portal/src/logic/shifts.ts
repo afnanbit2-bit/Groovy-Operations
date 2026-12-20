@@ -385,7 +385,7 @@ export interface ShiftRequest {
   customStart?: string
   customEnd?: string
   customLunch?: number
-  /** a person request needs both days; a department request may leave both empty (standing: from the day it was decided, no end) */
+  /** both days, or both empty (standing: from the day it was decided, no end); a department request may also give only a From */
   fromDate?: string
   toDate?: string
   status?: string
@@ -404,7 +404,7 @@ const reqDept = (r: Rec): string => normText(r.department)
 const reqSubject = (r: Rec): string => (isDeptReq(r) ? 'd:' + reqDept(r) : 'p:' + reqId(r))
 /** Karachi has no daylight saving: a fixed +5 hours. */
 export const karachiDay = (ms: number): string => new Date(ms + 5 * 3600000).toISOString().slice(0, 10)
-/** The inclusive days a request covers, or null when it has none that can be used. A department request with no dates is standing: from the day it was decided on. */
+/** The inclusive days a request covers, or null when it has none that can be used. A request (department or person) with no dates is standing: from the day it was decided on. */
 function reqSpan(r: Rec): { from: string; to: string } | null {
   if (isDeptReq(r)) {
     if (reqDept(r) === '') return null
@@ -420,7 +420,13 @@ function reqSpan(r: Rec): { from: string; to: string } | null {
     const to = hasTo ? (r.toDate as string) : '9999-12-31'
     return to >= from ? { from, to } : null
   }
-  return reqId(r) !== '' && isDay(r.fromDate) && isDay(r.toDate) && r.toDate >= r.fromDate ? { from: r.fromDate as string, to: r.toDate as string } : null
+  if (reqId(r) === '') return null
+  if (!r.fromDate && !r.toDate) {
+    // a person request with no dates is standing too: from the Karachi day it was decided on, no end
+    if (typeof r.decidedAt !== 'number' || !isFinite(r.decidedAt) || r.decidedAt <= 0) return null
+    return { from: karachiDay(r.decidedAt), to: '9999-12-31' }
+  }
+  return isDay(r.fromDate) && isDay(r.toDate) && r.toDate >= r.fromDate ? { from: r.fromDate as string, to: r.toDate as string } : null
 }
 const reqUsable = (r: Rec | null | undefined): boolean => !!r && typeof r === 'object' && r.status === 'approved' && reqSpan(r) !== null
 /** A request's shift is known: a template key, or custom times that are valid (HH:MM, end after start, lunch 0 to 240 minutes). */
@@ -462,7 +468,7 @@ export function requestFor(requests: ShiftRequest[] | null | undefined, empId: u
     if (!list) continue
     for (const r of list) {
       if (r.status !== 'approved') continue
-      if (!isDeptReq(r) && (dateStr < (r.fromDate as string) || dateStr > (r.toDate as string))) continue // cheap checks first: this runs for every person and day of a payroll window
+      if (!isDeptReq(r) && r.fromDate && (dateStr < (r.fromDate as string) || dateStr > (r.toDate as string))) continue // cheap checks first: this runs for every person and day of a payroll window
       if (!reqUsable(r) || !reqKnown(r)) continue
       const sp = reqSpan(r)!
       if (dateStr < sp.from || dateStr > sp.to) continue
