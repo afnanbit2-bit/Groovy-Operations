@@ -31,6 +31,7 @@ svg.ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-wid
 .sw:hover,.sw.open{background:var(--hover)}
 .logo{width:28px;height:28px;border-radius:6px;flex:none;background:linear-gradient(145deg,#2d6a4f,#14804d);color:#fff;display:grid;place-items:center}
 .sw .t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2}
+.hr-label{display:inline-flex;align-items:center;gap:.4em;white-space:nowrap}
 .sw .t b{font-weight:600;font-size:13px}.sw .t small{font-size:11px;color:var(--muted)}
 .nav{flex:1;min-height:0;overflow:auto;padding:4px 8px 8px;display:flex;flex-direction:column;gap:2px}
 .glab{font-size:11px;color:var(--muted);padding:10px 8px 3px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -49,7 +50,7 @@ svg.ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-wid
 .chip .nl{display:flex;align-items:center;gap:6px;min-width:0}
 .chip .nl b{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip .s1{font-size:11.5px;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.chip.top{width:auto;max-width:150px;padding:3px 6px 3px 4px;gap:7px}
+.chip.top{width:100%;max-width:150px;padding:3px 6px 3px 4px;gap:7px}
 .main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
 .ph{min-height:48px;flex:none;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;padding:6px 16px}
 .ptitle{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
@@ -94,7 +95,9 @@ svg.ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-wid
 
 /* phone top bar and drawer */
 .tb{height:48px;flex:none;display:flex;align-items:center;gap:6px;padding:0 6px 0 4px;border-bottom:1px solid var(--border);background:var(--side);position:relative;z-index:6}
-.tb .ttl{flex:1;min-width:0;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb .ttl{flex:1;min-width:11em;display:flex;align-items:center;font-weight:600;font-size:14px;white-space:nowrap}
+.tb .ttl .hr-label{flex:none}
+.tb .ttl .crumb{margin-left:.35em;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20}
 @media (max-width:760px){
   .app{flex-direction:column}

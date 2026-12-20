@@ -66,14 +66,14 @@ function setTab(t: typeof tab.value) {
   if (t === 'inc' && sel.value) void es.loadIncrements(sel.value._id)
 }
 function blank(): FormInput {
-  return { name: '', username: '', designation: '', department: '', salary: '', joinDate: es.today, k40UserId: '', shiftStart: '09:00', shiftEnd: '18:00', phone: '', cnic: '', bankAccount: '', status: 'active', address: '', notes: '', payCycle: 'monthly', payType: 'fixed', onPayroll: true, cutMasterAlias: '' }
+  return { name: '', username: '', designation: '', department: '', salary: '', joinDate: es.today, k40UserId: '', shiftStart: '09:00', shiftEnd: '18:00', phone: '', cnic: '', bankAccount: '', status: 'active', address: '', notes: '', payCycle: 'monthly', payType: 'fixed', onPayroll: true, cutMasterAlias: '', dateOfBirth: '' }
 }
 function openForm(e?: Emp) {
   err.value = ''
   confirmGrade.value = false
   es.gradeAck = ''
   form.value = e
-    ? { id: e._id, f: { name: e.name || '', username: e.username || '', designation: e.designation || '', department: e.department || '', salary: String(e.basicSalary ?? ''), joinDate: e.joinDate || '', k40UserId: String(e.k40UserId ?? ''), shiftStart: e.shiftStart || '', shiftEnd: e.shiftEnd || '', phone: e.phone || '', cnic: e.cnic || '', bankAccount: e.bankAccount || '', status: e.status || 'active', address: e.address || '', notes: e.notes || '', payCycle: e.payCycle || 'monthly', payType: e.payType || 'fixed', onPayroll: e.onPayroll !== false, cutMasterAlias: e.cutMasterAlias || '' } }
+    ? { id: e._id, f: { name: e.name || '', username: e.username || '', designation: e.designation || '', department: e.department || '', salary: String(e.basicSalary ?? ''), joinDate: e.joinDate || '', k40UserId: String(e.k40UserId ?? ''), shiftStart: e.shiftStart || '', shiftEnd: e.shiftEnd || '', phone: e.phone || '', cnic: e.cnic || '', bankAccount: e.bankAccount || '', status: e.status || 'active', address: e.address || '', notes: e.notes || '', payCycle: e.payCycle || 'monthly', payType: e.payType || 'fixed', onPayroll: e.onPayroll !== false, cutMasterAlias: e.cutMasterAlias || '', dateOfBirth: e.dateOfBirth || '' } }
     : { id: '', f: blank() }
 }
 const fe = computed(() => (form.value && form.value.id ? es.byId(form.value.id) : null))
@@ -205,6 +205,7 @@ async function toggleFp(ev: Event) {
         <div class="kf"><label for="ef-bs">Basic salary (monthly)</label><input id="ef-bs" v-model="form.f.salary" class="inp" inputmode="numeric" /><span class="hnt">In PKR</span></div>
         <div class="kf"><label for="ef-jd">Join date</label><input id="ef-jd" v-model="form.f.joinDate" class="inp" type="date" /></div>
         <div v-if="gradeNote" class="rc-full bn amber" role="status" data-testid="grade-note"><span>{{ gradeNote }}</span></div>
+        <div class="kf"><label for="ef-dob">Date of birth</label><input id="ef-dob" v-model="form.f.dateOfBirth" class="inp" type="date" data-testid="ef-dob" /><span class="hnt">Optional. Only owners and managers see it. Workers see just the day and month of a birthday.</span></div>
         <div class="kf"><label for="ef-k4">K40 user ID</label><input id="ef-k4" v-model="form.f.k40UserId" class="inp" placeholder="Leave empty if not tracked" /><span class="hnt">Machine ID on the attendance device</span></div>
         <div class="kf"><label for="ef-ph">Phone</label><input id="ef-ph" v-model="form.f.phone" class="inp" placeholder="0300-1234567" /></div>
         <div class="kf"><label for="ef-ss">Shift start</label><input id="ef-ss" v-model="form.f.shiftStart" class="inp" type="time" /></div>

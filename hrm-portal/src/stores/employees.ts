@@ -14,14 +14,16 @@ import { ppolPolicy, ppolGradeFor } from '@/logic/ppol'
 import { fail, ok, refused, useActor, logActivity } from './p6'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
+import { dobError } from '@/logic/birthdays'
+import { useBirthdaysStore } from './birthdays'
 
 export interface Emp { _id: string; name?: string; username?: string; designation?: string; department?: string; basicSalary?: number; joinDate?: string; k40UserId?: string | number; shiftStart?: string; shiftEnd?: string
   phone?: string; cnic?: string; bankAccount?: string; status?: string; address?: string; notes?: string; payCycle?: string; payType?: string; onPayroll?: boolean; paygrade?: string
-  loanMonthlyDeduction?: number; advanceBalance?: number; loanBalance?: number; cutMasterAlias?: string; referenceIncome?: number; createdAt?: number; updatedAt?: number }
+  loanMonthlyDeduction?: number; advanceBalance?: number; loanBalance?: number; cutMasterAlias?: string; dateOfBirth?: string; referenceIncome?: number; createdAt?: number; updatedAt?: number }
 export interface Account { _id: string; username?: string; email?: string; employeeId?: string; status?: string; role?: string; fingerprintAllowed?: boolean }
 export interface Increment { _id: string; employeeId: string; oldSalary: number; newSalary: number; incrementAmount: number; incrementPercent: number; reason: string; approvedBy: string; approvedAt: number; effectiveFrom: string; type: string; wasOverridden?: boolean }
 export interface FormInput { name: string; username: string; designation: string; department: string; salary: string; joinDate: string; k40UserId: string; shiftStart: string; shiftEnd: string; phone: string; cnic: string; bankAccount: string
-  status: string; address: string; notes: string; payCycle: string; payType: string; onPayroll: boolean; cutMasterAlias: string }
+  status: string; address: string; notes: string; payCycle: string; payType: string; onPayroll: boolean; cutMasterAlias: string; dateOfBirth?: string }
 export const PAY_CYCLES: Record<string, string> = { monthly: 'Monthly', fortnightly: 'Every 15 days', weekly: 'Weekly' }
 const cycleOf = (x: unknown) => (typeof x === 'string' && x.trim().toLowerCase() in PAY_CYCLES ? x.trim().toLowerCase() : 'monthly')
 
@@ -110,6 +112,12 @@ export const useEmployeesStore = defineStore('employees', () => {
     const base = id ? byId(id) : null
     const err = E.hrmEmployeeFormError(data, f.salary, base, rows.value.filter((x) => x._id !== id), todayKarachi())
     if (err) return fail(err)
+    // Date of birth (optional). It travels in the write only when it changed, so every other save is exactly what it was before this field existed.
+    const dob = String(f.dateOfBirth || '').trim()
+    const dobErr = dobError(dob, todayKarachi())
+    if (dobErr) return fail(dobErr)
+    const dobChanged = dob !== String(base?.dateOfBirth || '').trim()
+    if (dobChanged && (id || dob)) data.dateOfBirth = dob
     data.payCycle = cycleOf(f.payCycle)
     data.payType = f.payType === 'piece' ? 'piece' : 'fixed'
     data.onPayroll = f.onPayroll !== false
@@ -143,9 +151,23 @@ export const useEmployeesStore = defineStore('employees', () => {
       Object.assign(data, { loanMonthlyDeduction: 0, purchasingDeduction: 0, advanceBalance: 0, loanBalance: 0, createdBy: who.name.value, createdAt: now })
     }
     void hasPayEdit
+    let dobSkipped = false
+    /** A refusal of the date of birth must not lose the rest of the save: try once more without it and say so. */
+    const withoutDob = async (run: (d: Record<string, unknown>) => Promise<unknown>) => {
+      try {
+        await run(data)
+      } catch (e) {
+        if (!('dateOfBirth' in data) || !isDenied(e)) throw e
+        const { dateOfBirth: _skip, ...rest } = data
+        void _skip
+        await run(rest)
+        delete data.dateOfBirth
+        dobSkipped = true
+      }
+    }
     try {
       if (id) {
-        await store.value.updateStaff('Employee Record', id, data)
+        await withoutDob((d) => store.value.updateStaff('Employee Record', id, d))
         rows.value = rows.value.map((e) => (e._id === id ? { ...e, ...data } : e))
         gradeAck.value = ''
         const role = who.session.title.value
@@ -158,14 +180,26 @@ export const useEmployeesStore = defineStore('employees', () => {
           if ((base.status || 'active') !== data.status) lines.push(['Employee status changed', `${data.name} (${id}): status ${base.status || 'active'} to ${data.status}`])
           for (const [a, d] of lines) await logActivity(a, d, who.actor.value, role)
         }
-        return ok('Employee updated.')
+        return ok('Employee updated.' + (await finish(base, data, dobSkipped)))
       }
-      const newId = await store.value.addStaff('Employee Record', (nid) => ({ ...data, id: nid }))
+      let newId = ''
+      await withoutDob(async (d) => (newId = await store.value.addStaff('Employee Record', (nid) => ({ ...d, id: nid }))))
       rows.value = [...rows.value, { ...(data as unknown as Emp), _id: newId }]
-      return ok('Employee created.')
+      return ok('Employee created.' + (await finish(null, data, dobSkipped)))
     } catch (e) {
       return refused(e, 'Save failed')
     }
+  }
+  /** After a save: keep the worker-readable birthdays copy in step (owners only, only when the name, date of birth, department or status changed) and word the date-of-birth refusal. */
+  async function finish(base: Emp | null, data: Record<string, unknown>, dobSkipped: boolean): Promise<string> {
+    let note = dobSkipped ? ' The date of birth was not saved: the rules do not allow it yet. Everything else was saved.' : ''
+    const was = (k: string) => String((base as unknown as Record<string, unknown> | null)?.[k] ?? '').trim()
+    const moved = base ? ['name', 'department', 'status', 'dateOfBirth'].some((k) => k in data && String(data[k] ?? '').trim() !== was(k)) : !!data.dateOfBirth
+    if (moved && isOwner.value) {
+      const bs = useBirthdaysStore()
+      if (bs.canWrite && !(await bs.write(rows.value))) note += ' The birthday list workers see could not be updated yet.'
+    }
+    return note
   }
   /** The owner-only switch. One field on user_accounts/{uid}; refused for anyone else, and when there is no login to switch. */
   async function setFingerprint(e: Emp, allowed: boolean): Promise<Done> {

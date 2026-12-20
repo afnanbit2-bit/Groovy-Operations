@@ -1,0 +1,48 @@
+/* Worker Home cards (My loan, My advances, My leave, Upcoming birthdays). Portal tokens only, plus the ONE orange accent from leave.css (--la-accent*). Mock: worker-home-cards. */
+.wh-grid3{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:14px;align-items:stretch}
+.phone .wh-grid3{grid-template-columns:1fr}
+.wh-pair{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:14px;align-items:start}
+.phone .wh-pair{grid-template-columns:1fr}
+.wh-side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.wh-side>*{margin:0}
+.wh-card{display:flex;flex-direction:column;min-width:0}
+.wh-card .kch{display:flex;align-items:center;gap:8px}
+.wh-card .kch>svg{color:var(--muted);flex:none}
+.wh-card .kch b{flex:1;min-width:0}
+.wh-card .kcb{flex:1;display:flex;flex-direction:column;gap:10px}
+a.wh-link{color:inherit;text-decoration:none;cursor:pointer}
+a.wh-link:hover{border-color:var(--border2);box-shadow:var(--shadow-sm)}
+a.wh-link:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.wh-num{font-variant-numeric:tabular-nums}
+.wh-pill-a{background:var(--la-accent-soft);color:var(--la-accent-ink);box-shadow:inset 0 0 0 1px var(--la-accent)}
+.wh-pill-o{box-shadow:inset 0 0 0 1px var(--border2);color:var(--text2)}
+.wh-go{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:500;color:var(--text2);margin-top:auto}
+a.wh-link:hover .wh-go{color:var(--text)}
+.wh-bar{height:6px;border-radius:999px;background:var(--la-off);overflow:hidden}
+.wh-bar i{display:block;height:100%;background:var(--la-accent);border-radius:999px}
+.wh-cap{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:4px}
+.wh-kv{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:7px 0;border-top:1px solid var(--border)}
+.wh-kv span{color:var(--text2)}
+.wh-kv b{font-weight:600;text-align:right}
+.wh-lvs{display:flex;flex-direction:column;gap:9px}
+.wh-lv{display:grid;grid-template-columns:56px 1fr auto;gap:10px;align-items:center;font-size:13px}
+.wh-lv span{color:var(--text2)}
+.wh-lv b{font-weight:600}
+.wh-next{border-radius:8px;background:var(--surface2);padding:9px 10px;font-size:12.5px;color:var(--text2)}
+.wh-next b{display:block;color:var(--text);font-size:13px;margin-top:2px}
+.wh-emp{display:flex;flex-direction:column;gap:4px;padding:6px 0 2px}
+.wh-emp b{font-size:14px}
+.wh-emp p{margin:0;font-size:12.5px;color:var(--text2);line-height:1.5}
+.wh-emp .ico{width:32px;height:32px;border-radius:999px;background:var(--surface2);color:var(--muted);display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+.wh-deny{opacity:.72;background:var(--side,var(--surface2))}
+.wh-deny .kch b{color:var(--text2)}
+.wh-deny .kcb{flex:none;padding:12px 14px;font-size:12.5px;color:var(--muted);flex-direction:row;align-items:center;gap:8px}
+.wh-wait .kcb{flex:none;min-height:56px}
+.wh-bd{display:flex;flex-direction:column}
+.wh-bdr{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--border);font-size:13px;min-width:0}
+.wh-bdr:first-child{border-top:0;padding-top:0}
+.wh-av{width:28px;height:28px;border-radius:999px;background:var(--surface2);color:var(--text2);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;flex:none}
+.wh-bdr.t .wh-av{background:var(--la-accent-soft);color:var(--la-accent-ink);box-shadow:inset 0 0 0 1px var(--la-accent)}
+.wh-bdr .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.wh-bdr .dt{color:var(--muted);white-space:nowrap}
+.wh-bdr.t .dt{color:var(--la-accent-ink);font-weight:600}
