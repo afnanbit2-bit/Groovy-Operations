@@ -371,7 +371,7 @@ module.exports=async function(H){
     if(J(a.run('gpxFlags()'))!==J({qr:false,gateOut:true,photos:false,barcode:false}))throw new Error('flags: '+J(a.run('gpxFlags()')));});
   // ===================================================================== Z. source invariants: every key a real writer sets is in the rules' create list
   await t('Z: every key the app\'s pass builders write is in the rules\' create list (gatepass.js form, fabric.js issue, the Stage 7 fields)',async()=>{
-    const rules=fs.readFileSync(path.join(REPO,'firestore.rules'),'utf8');
+    const rules=require('./rules-expand')(fs.readFileSync(path.join(REPO,'firestore.rules'),'utf8'));   // sp('a,b') etc. expanded back to the long form
     const m=/function gpPassCreateKeys\(\) \{\s*return \[([\s\S]*?)\];/.exec(rules);if(!m)throw new Error('gpPassCreateKeys not found');
     const allowed=new Set(m[1].match(/'([A-Za-z0-9_]+)'/g).map(x=>x.slice(1,-1)));
     const topKeys=(src)=>{const out=[];let depth=0,cur='',q='';for(const c of src){if(q){cur+=c;if(c===q)q='';continue;}if(c==="'"||c==='"'||c==='`'){q=c;cur+=c;continue;}

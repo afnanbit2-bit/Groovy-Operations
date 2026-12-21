@@ -23,7 +23,25 @@ const FOLDED={
   kEq:(a)=>a[0]+'.keys().hasOnly('+a[1]+')\n&& '+a[0]+'.keys().hasAll('+a[1]+')',
   dko:(a)=>'dk(rqd(), rsd()).hasOnly('+a[0]+')',
   qin:()=>'isQaRead() || signedIn()',
-  ruid:()=>'request.auth.uid'
+  ruid:()=>'request.auth.uid',
+  /* Rules diet (Dec 2026, docs/claude/rules-and-credentials.md): sp('a,b') is the list ['a','b'] (a helper over String.split), and the
+     helpers below are each exactly the one expression written here (the definitions in firestore.rules say the same). */
+  sp:(a)=>'['+a[0].slice(1,-1).split(',').map(x=>"'"+x+"'").join(',')+']',
+  nul:(a)=>a[0]+'.get('+a[1]+', null) == null',
+  rqNul:(a)=>'rqg('+a[0]+', null) == null',
+  rqNum:(a)=>'rqg('+a[0]+', null) is number',
+  gInt:(a)=>a[0]+'.get('+a[1]+', null) is int',
+  gNum:(a)=>a[0]+'.get('+a[1]+', null) is number',
+  szB:(a)=>a[0]+'.size() >= '+a[1]+' && '+a[0]+'.size() <= '+a[2],
+  dkOnly:(a)=>'dk('+a[0]+', '+a[1]+').hasOnly('+a[2]+')',
+  rqOnly:(a)=>'kOnly(rqd(), '+a[0]+')',
+  revInc:(a)=>a[0]+'.rev == '+a[1]+'.rev + 1',
+  stIn:(a)=>a[0]+'.status in '+a[1],
+  signedEmailIn:(a)=>'signedIn() && userEmail() in '+a[0],
+  emUser:()=>"userEmail().split('@')[0]",
+  rqVoid:()=>"rqd().status == 'void'",
+  lsM:(a)=>a[0]+' is list && '+a[0]+'.size() <= '+a[1],
+  dateStr:(a)=>a[0]+" is string && "+a[0]+".matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')"
 };
 function expandFolded(src){
   const re=new RegExp('(?<![\\w.])(?<!function )('+Object.keys(FOLDED).join('|')+')\\(','g');

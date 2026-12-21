@@ -69,7 +69,8 @@ async function t(name,fn){try{await fn();pass++;console.log('  ok   '+name);}cat
   const MGR=[AFNAN,AMMAR,MUSTAFA];
 
   console.log('lists in the rules equal the lists in this test');
-  const listOf=n=>{const m=rulesText.match(new RegExp('function '+n+'\\(\\) \\{ return \\[([^\\]]*)\\]'));return m?m[1].split(',').map(x=>x.trim().replace(/'/g,'')):null;};
+  const rulesExpanded=require('./rules-expand')(rulesText);   // the rules write string lists as sp('a,b'); the text assertions read the expanded form
+  const listOf=n=>{const m=rulesExpanded.match(new RegExp('function '+n+'\\(\\) \\{ return \\[([^\\]]*)\\]'));return m?m[1].split(',').map(x=>x.trim().replace(/'/g,'')):null;};
   await t('pofEntryKeys / pofCutKeys / pofNotOnDraft are exactly the test table',async()=>{
     const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     if(!eq(listOf('pofEntryKeys'),ENTRY_KEYS))throw new Error('pofEntryKeys differ: '+listOf('pofEntryKeys'));
