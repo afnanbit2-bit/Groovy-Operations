@@ -70,7 +70,7 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
     await t(w.u+' enters leave: the document the app builds is accepted',async()=>{await reset();await seedEmp();const d=build(w);await assertSucceeds(put(w,d));const s=await read('leave_requests/r1');if(!s||s.status!=='pending'||s.rev!==1)throw new Error('not stored as written');});
   for(const w of [ARFAT,UMAIR,WORKER,QA,'anon'])
     await t((w.u||'signed-out')+' cannot enter leave',async()=>{await reset();await seedEmp();const d=Object.assign({},build(MUSTAFA),{requestedBy:w.u||'x'});await assertFails(put(w,d));});
-  for(const ty of ['annual','casual','sick','unpaid'])
+  for(const ty of ['annual','casual','sick'])
     await t('type '+ty+' is accepted',async()=>{await reset();await seedEmp();await assertSucceeds(put(AFNAN,build(AFNAN,{type:ty})));});
   await t('a half day is accepted (one day, days 0.5)',async()=>{await reset();await assertSucceeds(put(AFNAN,build(AFNAN,{from:'2026-12-14',to:'2026-12-14',halfDay:true})));});
 

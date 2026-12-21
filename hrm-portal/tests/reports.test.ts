@@ -135,13 +135,29 @@ describe('Attendance summary', () => {
       expect(x.pr).toBe(t.present); expect(x.lt).toBe(t.late)
     }
   })
-  it('unpaid leave and a paid half day are shown as leave, not also as absent', () => {
+  it('an approved full day and an approved half day are shown as leave, not also as absent', () => {
     const e = env()
-    e.input.leave = { E1: { '2026-12-02': { id: 'a', type: 'unpaid', paid: false, half: false }, '2026-12-03': { id: 'b', type: 'casual', paid: true, half: true } } } as any
+    e.input.leave = { E1: { '2026-12-02': { id: 'a', type: 'annual', paid: true, half: false }, '2026-12-03': { id: 'b', type: 'casual', paid: true, half: true } } } as any
     delete (e.input.data['2026-12-02'] as any)['1']
     delete (e.input.data['2026-12-03'] as any)['1']
     const r = R.rowsFor(R.findReport('att')!, e, { start: '2026-12-01', end: TODAY }, F()).find((x) => x.id === 'E1')!
     expect(r.lv).toBe(1.5); expect(r.ab).toBe(0); expect(r.pr).toBe(13)
+  })
+  it('leave rules v2: an absence with no request is leave (taken automatically), not an absence, until Annual and Casual run out; the Leave report shows it and takes it off what is left', () => {
+    const e = env()
+    const pol = { ...(POL as object), leaveActive: true, leaveFrom: '2026-12-01', leaveDaysAnnual: 1, leaveDaysCasual: 1, leaveDaysSick: 7 }
+    e.policies = pol as any
+    e.input = { ...e.input, policies: pol as any, auto: { rows: [], adjustments: [], from: '2026-12-01' } }
+    for (const d of ['2026-12-02', '2026-12-03', '2026-12-07']) delete (e.input.data[d] as any)['1']
+    e.leave = { rows: [], unread: false, auto: { absences: { E1: [{ d: '2026-12-02', n: 1 }, { d: '2026-12-03', n: 1 }, { d: '2026-12-07', n: 1 }] }, adjustments: [] } }
+    const att = R.rowsFor(R.findReport('att')!, e, { start: '2026-12-01', end: TODAY }, F()).find((x) => x.id === 'E1')!
+    expect(att.lv).toBe(2); expect(att.ab).toBe(1)
+    const lv = R.rowsFor(R.findReport('leave')!, e, { start: '2026-12-01', end: TODAY }, F()).find((x) => x.id === 'E1')!
+    expect(lv.au).toBe(2); expect(lv.ann).toBe(1); expect(lv.cas).toBe(1); expect(lv.t).toBe(2)
+    expect(lv.la).toBe(0); expect(lv.lc).toBe(0); expect(lv.none).toBe(1)
+    // the same person with the attendance read failing: the report says the balances are too high
+    const bad = { ...e, leave: { ...e.leave!, autoUnread: true } }
+    expect(R.findReport('leave')!.note!(bad)).toMatch(/too high/)
   })
   it('stats, totals and the rate', () => {
     const def = R.findReport('att')!
@@ -312,7 +328,7 @@ describe('Leave report: half-days and what is left', () => {
     expect(R.findReport('leave')!.note!(e)).toMatch(/could not be read/)
   })
   it('exports the new columns', () => {
-    expect(R.findReport('leave')!.cols.map((c) => c.label)).toEqual(['Person', 'Department', 'Grade', 'Annual', 'Casual', 'Sick', 'Half-days', 'Unpaid', 'Days taken', 'Annual left', 'Casual left', 'Sick left', 'Today'])
+    expect(R.findReport('leave')!.cols.map((c) => c.label)).toEqual(['Person', 'Department', 'Grade', 'Annual', 'Casual', 'Sick', 'Half-days', 'Taken automatically', 'Days taken', 'Annual left', 'Casual left', 'Sick left', 'Today'])
   })
 })
 

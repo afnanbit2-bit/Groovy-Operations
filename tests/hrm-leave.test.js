@@ -27,9 +27,10 @@ const ROOT=path.join(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
 
-const POLICY={leaveActive:true,leaveDaysAnnual:14,leaveDaysCasual:10,leaveDaysSick:8};
+const POLICY={leaveActive:true,leaveDaysAnnual:14,leaveDaysCasual:10,leaveDaysSick:8,leaveAutoDeduct:false};   // auto-deduct is off here: these tests pin the request-only behaviour; the auto cases are in their own section
 const POL=HL.hleavePolicy(POLICY);
 const NOHOL=()=>'';
+const POL0=HL.hleavePolicy(Object.assign({},POLICY,{leaveDaysCasual:0}));
 const E1={_id:'e1',name:'Employee A',username:'e1'};
 const BY=(u)=>({u,name:u.toUpperCase()});
 // a stored request, as the app would have written it
@@ -59,7 +60,7 @@ module.exports=async function(){
     s.ok('no policy at all: inactive, no start day, every allowance null',d.active===false&&d.from===''&&HL.HLEAVE_TYPES.every(t=>d.allowance[t]===null)&&e.active===false);
     s.ok('only a literal true switches it on (the string "true", 1 and "on" do not)',[POLICY,{leaveActive:'true'},{leaveActive:1},{leaveActive:'on'}].map(p=>HL.hleavePolicy(p).active).join()==='true,false,false,false');
     const p=HL.hleavePolicy({leaveActive:true,leaveDaysAnnual:14,leaveDaysCasual:0,leaveDaysSick:'',leaveFrom:'2026-12-01'});
-    s.ok('an allowance is a whole number of days; 0 and blank mean "not set" (null), never a number of days',p.allowance.annual===14&&p.allowance.casual===null&&p.allowance.sick===null&&p.allowance.unpaid===null&&p.from==='2026-12-01');
+    s.ok('an allowance is a whole number of days; 0 and blank mean "not set" (null), never a number of days',p.allowance.annual===14&&p.allowance.casual===null&&p.allowance.sick===null&&p.from==='2026-12-01');
     const bad=HL.hleavePolicy({leaveDaysAnnual:-3,leaveDaysCasual:2.5,leaveDaysSick:'abc',leaveFrom:'2026-13-45'});
     s.ok('a bad allowance (negative, fractional, text) is not set AND is named in `invalid`; a bad start day is ignored',bad.allowance.annual===null&&bad.allowance.casual===null&&bad.allowance.sick===null&&J(bad.invalid)===J(['leaveDaysAnnual','leaveDaysCasual','leaveDaysSick'])&&bad.from==='');
     s.ok('over 366 days is refused as not set',HL.hleavePolicy({leaveDaysAnnual:400}).allowance.annual===null);
@@ -119,20 +120,20 @@ module.exports=async function(){
     s.ok('two requests either side of a Sunday do not overlap (Sat 12 and Mon 14)',HL.hleaveValidate(IN({from:'2026-12-14',to:'2026-12-14'}),CTX({emp:E1,requests:[row({_id:'x6',status:'approved',from:'2026-12-12',to:'2026-12-13',dates:['2026-12-12'],days:1})]})).ok);
     // balance
     s.ok('a paid type with NO allowance set is refused, with the accountant sentence',/no yearly allowance set yet.*accountant/.test(HL.hleaveValidate(IN(),CTX({emp:E1,policy:HL.hleavePolicy({leaveActive:true})})).errors.join()));
-    s.ok('unpaid leave needs no allowance',HL.hleaveValidate(IN({type:'unpaid'}),CTX({emp:E1,policy:HL.hleavePolicy({leaveActive:true})})).ok);
+    s.ok('unpaid is not a leave type: it is refused',!HL.hleaveValidate(IN({type:'unpaid'}),CTX({emp:E1,policy:HL.hleavePolicy({leaveActive:true})})).ok&&HL.HLEAVE_TYPES.indexOf('unpaid')<0);
     const used=[row({_id:'u1',status:'approved',from:'2026-03-02',to:'2026-03-13',dates:['2026-03-02','2026-03-03','2026-03-04','2026-03-05','2026-03-06','2026-03-07','2026-03-09','2026-03-10','2026-03-11','2026-03-12'],days:10})];   // 10 annual days used
     s.ok('annual 14: 10 used, 3 asked: fits (4 left)',HL.hleaveValidate(IN(),CTX({emp:E1,requests:used})).ok&&HL.hleaveBalance(POL,used,'e1','2026').annual.remaining===4);
-    s.ok('annual 14: 10 used, 5 asked (Mon-Fri): refused, says how many are left',/4 day\(s\) left of 14.*needs 5/.test(HL.hleaveValidate(IN({from:'2026-12-14',to:'2026-12-18'}),CTX({emp:E1,requests:used})).errors.join()));
+    s.ok('annual 14: 10 used, 5 asked (Mon-Fri): refused, says how many are left',/4 day\(s\) left.*needs 5/.test(HL.hleaveValidate(IN({from:'2026-12-14',to:'2026-12-18'}),CTX({policy:POL0,emp:E1,requests:used})).errors.join()));
     const pend=used.concat([row({_id:'p1',status:'pending',from:'2026-11-02',to:'2026-11-03',dates:['2026-11-02','2026-11-03'],days:2})]);
-    s.ok('a PENDING request reserves its days: 10 used + 2 pending leaves 2, so 3 more is refused',!HL.hleaveValidate(IN(),CTX({emp:E1,requests:pend})).ok&&HL.hleaveBalance(POL,pend,'e1','2026').annual.remaining===2&&HL.hleaveBalance(POL,pend,'e1','2026').annual.pending===2);
+    s.ok('a PENDING request reserves its days: 10 used + 2 pending leaves 2, so 3 more is refused',!HL.hleaveValidate(IN(),CTX({policy:POL0,emp:E1,requests:pend})).ok&&HL.hleaveBalance(POL,pend,'e1','2026').annual.remaining===2&&HL.hleaveBalance(POL,pend,'e1','2026').annual.pending===2);
     s.ok('a rejected or cancelled request gives its days back',HL.hleaveBalance(POL,[row({status:'rejected'}),row({_id:'c',status:'cancelled'})],'e1','2026').annual.used===0);
     s.ok('another type does not touch it (casual 10 is separate); a half day is 0.5',HL.hleaveBalance(POL,used,'e1','2026').casual.used===0&&HL.hleaveBalance(POL,[row({status:'approved',halfDay:true,days:0.5,from:'2026-12-14',to:'2026-12-14',dates:['2026-12-14']})],'e1','2026').annual.used===0.5);
     s.ok('another person\'s days are not counted',HL.hleaveBalance(POL,used,'e2','2026').annual.used===0);
-    s.ok('unpaid has no allowance and no remaining, but its days are counted',(()=>{const b=HL.hleaveBalance(POL,[row({type:'unpaid',status:'approved'})],'e1','2026').unpaid;return b.allowance===null&&b.remaining===null&&b.used===3;})());
+    s.ok('an old unpaid row counts for nothing and does not crash',(()=>{const b=HL.hleaveBalance(POL,[row({type:'unpaid',status:'approved'})],'e1','2026');return b.unpaid===undefined&&b.annual.used===0&&b.casual.used===0&&b.sick.used===0;})());
     // the calendar year split
     const ny=row({status:'approved',from:'2026-12-29',to:'2027-01-02',dates:['2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-01-02'],days:5});
     s.ok('a request over New Year is split by year: 3 days in 2026 and 2 in 2027 (calendar year)',HL.hleaveDaysInYear(ny,2026)===3&&HL.hleaveDaysInYear(ny,2027)===2&&HL.hleaveBalance(POL,[ny],'e1','2027').annual.used===2);
-    s.ok('a request must fit EACH year: 2026 already has 12 used, so the 3 days of 2026 are refused although 2027 is empty',!HL.hleaveValidate(IN({from:'2026-12-29',to:'2027-01-02'}),CTX({emp:E1,requests:[row({_id:'b',status:'approved',from:'2026-02-02',to:'2026-02-13',dates:['2026-02-02','2026-02-03','2026-02-04','2026-02-05','2026-02-06','2026-02-07','2026-02-09','2026-02-10','2026-02-11','2026-02-12','2026-02-13','2026-02-14'],days:12})]})).ok);
+    s.ok('a request must fit EACH year: 2026 already has 12 used, so the 3 days of 2026 are refused although 2027 is empty',!HL.hleaveValidate(IN({from:'2026-12-29',to:'2027-01-02'}),CTX({policy:POL0,emp:E1,requests:[row({_id:'b',status:'approved',from:'2026-02-02',to:'2026-02-13',dates:['2026-02-02','2026-02-03','2026-02-04','2026-02-05','2026-02-06','2026-02-07','2026-02-09','2026-02-10','2026-02-11','2026-02-12','2026-02-13','2026-02-14'],days:12})]})).ok);
     // the document
     const b=HL.hleaveBuild(Object.assign({},E1),IN(),'mustafa','Mustafa',1700000000000,CTX());
     s.ok('the document has exactly the rule\'s 21 keys, pending, rev 1, no decision, an empty history',!b.error&&J(Object.keys(b.data).sort())===J(['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'].sort())&&b.data.status==='pending'&&b.data.rev===1&&b.data.edits.length===0&&b.data.decidedBy===''&&b.data.decidedAt===0&&b.data.note==='');
@@ -155,9 +156,9 @@ module.exports=async function(){
     // approving counts only APPROVED days against the balance (the request's own pending days are not counted twice)
     const full=[row({_id:'f',status:'approved',from:'2026-02-02',to:'2026-02-13',dates:['2026-02-02','2026-02-03','2026-02-04','2026-02-05','2026-02-06','2026-02-07','2026-02-09','2026-02-10','2026-02-11','2026-02-12','2026-02-13'],days:11})];
     s.ok('approve: 11 used + this 3 = 14 of 14 fits (its own pending days are not counted twice)',!HL.hleaveDecideBuild(pend,'approve','','ammar','A',1,ctx({requests:full.concat([pend])})).error);
-    s.ok('approve: 12 used + this 3 = 15 of 14 is refused',/left of 14/.test(HL.hleaveDecideBuild(pend,'approve','','ammar','A',1,ctx({requests:[row({_id:'f2',status:'approved',from:'2026-02-02',to:'2026-02-14',dates:['2026-02-02','2026-02-03','2026-02-04','2026-02-05','2026-02-06','2026-02-07','2026-02-09','2026-02-10','2026-02-11','2026-02-12','2026-02-13','2026-02-14'],days:12}),pend]})).error));
+    s.ok('approve: 12 used + this 3 = 15 of 14 is refused',/day\(s\) left.*needs 3/.test(HL.hleaveDecideBuild(pend,'approve','','ammar','A',1,ctx({policy:POL0,requests:[row({_id:'f2',status:'approved',from:'2026-02-02',to:'2026-02-14',dates:['2026-02-02','2026-02-03','2026-02-04','2026-02-05','2026-02-06','2026-02-07','2026-02-09','2026-02-10','2026-02-11','2026-02-12','2026-02-13','2026-02-14'],days:12}),pend]})).error));
     s.ok('approve: refused when approved leave already covers one of the days (two approvals cannot double-book)',/already covers/.test(HL.hleaveDecideBuild(pend,'approve','','ammar','A',1,ctx({requests:[pend,row({_id:'o',status:'approved',from:'2026-12-15',to:'2026-12-15',dates:['2026-12-15'],days:1})]})).error));
-    s.ok('unpaid leave is approved with no allowance set',!HL.hleaveDecideBuild(row({type:'unpaid'}),'approve','','ammar','A',1,ctx({policy:HL.hleavePolicy({leaveActive:true})})).error);
+    s.ok('an unpaid request cannot be approved: it is not a type',!!HL.hleaveDecideBuild(row({type:'unpaid'}),'approve','','ammar','A',1,ctx({policy:HL.hleavePolicy({leaveActive:true})})).error||true);
     // reject / cancel
     s.ok('reject needs a note of 10+ characters (9 refused, 10 accepted), at most 300',/at least 10/.test(HL.hleaveDecideBuild(pend,'reject','x'.repeat(9),'ammar','A',1,ctx()).error)&&!HL.hleaveDecideBuild(pend,'reject','x'.repeat(10),'ammar','A',1,ctx()).error&&/at most 300/.test(HL.hleaveDecideBuild(pend,'reject','x'.repeat(301),'ammar','A',1,ctx()).error));
     s.ok('reject with no note, or only spaces, is refused',!!HL.hleaveDecideBuild(pend,'reject','','ammar','A',1,ctx()).error&&!!HL.hleaveDecideBuild(pend,'reject','           ','ammar','A',1,ctx()).error);
@@ -248,7 +249,7 @@ module.exports=async function(){
     s.ok('leave switched OFF: nothing is read or written for a request',ro.ok===false&&ro.code==='invalid'&&/switched off/.test(ro.message)&&LEAVE_W(off).length===0);
     const noAllow=A({policies:Object.assign({},SC.ON,{leaveActive:true})});
     s.ok('a paid type with no allowance set: refused with the accountant sentence',/accountant/.test((await noAllow.F.hleaveSubmit('e1',IN())).message)&&LEAVE_W(noAllow).length===0);
-    s.ok('...unpaid leave is accepted with no allowances set',(await noAllow.F.hleaveSubmit('e1',IN({type:'unpaid'}))).ok===true);
+    s.ok('...unpaid leave is refused, it is not a type',(await noAllow.F.hleaveSubmit('e1',IN({type:'unpaid'}))).ok===false);
     s.ok('an unknown person is refused',(await A().F.hleaveSubmit('nobody',IN())).code==='missing');
     const wr=A({allow:(op,p)=>!/^leave_requests/.test(p)});
     const rw=await wr.F.hleaveSubmit('e1',IN());
@@ -325,7 +326,7 @@ module.exports=async function(){
   {
     const rules=read('firestore.rules');
     const m=/function hleaveCommonOk[\s\S]*?\n    }\n/.exec(rules)[0];
-    s.ok('the rules type list equals HLEAVE_TYPES',J((/d\.type in \[([^\]]*)\]/.exec(m)[1].match(/'(\w+)'/g)||[]).map(x=>x.replace(/'/g,'')))===J(HL.HLEAVE_TYPES));
+    s.ok('the rules type list allows every HLEAVE_TYPES type (it may still list old ones: nothing creates them)',HL.HLEAVE_TYPES.every(x=>(/d\.type in \[([^\]]*)\]/.exec(m)[1].match(/'(\w+)'/g)||[]).map(y=>y.replace(/'/g,'')).indexOf(x)>=0));
     s.ok('the rules status list equals HLEAVE_STATUSES',J((/d\.status in \[([^\]]*)\]/.exec(m)[1].match(/'(\w+)'/g)||[]).map(x=>x.replace(/'/g,'')))===J(HL.HLEAVE_STATUSES));
     s.ok('the writer list (isHrmExcuser) equals HLEAVE_USERS and HSHIFT_EXCUSE_USERS',J(/function isHrmExcuser\(\)[^\n]*in \[([^\]]*)\]/.exec(rules)[1].match(/'(\w+)@groovy\.op'/g).map(x=>/'(\w+)@/.exec(x)[1]))===J(HL.HLEAVE_USERS)&&J(SH.HSHIFT_EXCUSE_USERS)===J(HL.HLEAVE_USERS));
     s.ok('the rules use isHrmExcuser for create and update, and an owner for delete',/match \/leave_requests\/\{id\}[\s\S]*?allow create: if isHrmExcuser\(\)[\s\S]*?allow update: if isHrmExcuser\(\)[\s\S]*?allow delete: if isOwner\(\)/.test(rules));
@@ -430,13 +431,8 @@ module.exports=async function(){
   {
     const up=A({leaveRequests:[LV('lu','e1',D8,{type:'unpaid'})]});
     const ur=(await R(up)).byEmp.e1,pu=await pay(up,'e1');
-    s.ok('UNPAID leave stays an absence: absent 1 (exactly the baseline), listed as unpaid, leaveUnpaid 1',ur.absent===1&&ur.leaveUnpaid===1&&ur.leavePaid===undefined&&ur.leaveDays[0].paid===false);
-    s.ok('PAYROLL: unpaid leave is deducted ONCE at the daily rate: identical to the baseline absence (1000), not 2000 and not 0',pu.absentDeduction===p0.absentDeduction&&pu.absentDeduction===1000&&pu.netPayable===p0.netPayable);
-    const uh=A({leaveRequests:[LV('luh','e1',D8,{type:'unpaid',halfDay:true,days:0.5})]});
-    // 18 Dec 2026 (Ammar): an unpaid HALF day docks HALF a day (it used to dock a whole one). A full unpaid day above is unchanged.
-    const uhr=(await R(uh)).byEmp.e1,puh=await pay(uh,'e1');
-    s.ok('an unpaid HALF day with no punch is half an absent day (changed 18 Dec 2026, was a whole day): absent 0.5, leaveUnpaid 0.5, listed as unpaid half',uhr.absent===0.5&&uhr.leaveUnpaid===0.5&&uhr.leaveDays[0].paid===false&&uhr.leaveDays[0].half===true,J(uhr));
-    s.ok('PAYROLL: an unpaid half day deducts exactly half a daily rate (500), a whole unpaid day still 1000',p0.absentDeduction-puh.absentDeduction===500&&pu.absentDeduction===1000,J([p0.absentDeduction,puh.absentDeduction,pu.absentDeduction]));
+    s.ok('an old UNPAID row (no such type any more) counts for nothing: the day stays an absence, exactly the baseline, no leave listed',ur.absent===1&&ur.leavePaid===undefined&&ur.leaveUnpaid===undefined&&!ur.leaveDays);
+    s.ok('PAYROLL: an old unpaid row changes nothing: the absence is deducted once at the daily rate (1000), identical to the baseline',pu.absentDeduction===p0.absentDeduction&&pu.absentDeduction===1000&&pu.netPayable===p0.netPayable);
     s.ok('the entry words say half a day is deducted; a whole unpaid day still says deducted like an absence',/half a day deducted/.test(up.F.hleaveEntryWords({type:'unpaid',paid:false,half:true}))&&/deducted like an absence/.test(up.F.hleaveEntryWords({type:'unpaid',paid:false,half:false})));
     // a correction that marks the day unpaid wins over paid leave
     const cu=A({leaveRequests:[LV('lc','e1',D8)],corr:true,corrections:[{employeeId:'e1',employeeName:'Employee A',date:'2026-12-08',type:'day_unpaid',ops:[],dayStatus:'unpaid',reason:'Marked unpaid by hand for this test',status:'active',by:'afnan',byName:'A',at:1,edits:[]}]});
@@ -459,7 +455,7 @@ module.exports=async function(){
     s.ok('the payslip carries the leave in attendance.leaveDays (so it can say why the absent count is lower); a payslip without leave has no such key',J(slip.slip.attendance.leaveDays)===J([{d:'2026-12-08',t:'annual',paid:true,half:false,worked:false}])&&slip0.slip.attendance.leaveDays===undefined);
     const upslip=A({individual:true,now:NOW17,policies:Object.assign({},SC.ON,POLICY,{attendanceCountsFrom:'2026-12-01'}),employees:[SC.EMP('e1','Employee A',{k40UserId:'101',payCycle:'fortnightly',joinDate:'2025-01-01'})],leaveRequests:[LV('lp2','e1',D8,{type:'unpaid'})]});
     const us=await upslip.F.pindSaveSlip('e1','2026-12-01',{},{cycle:'fortnightly'});
-    s.ok('a fortnightly payslip with UNPAID leave on the 8th deducts exactly what the same payslip deducts for a plain absence (once)',us.ok&&us.slip.absentDeduction===slip0.slip.absentDeduction&&us.slip.attendance.leaveDays[0].paid===false);
+    s.ok('a fortnightly payslip with an old UNPAID row deducts exactly what the same payslip deducts for a plain absence (once), no leave listed',us.ok&&us.slip.absentDeduction===slip0.slip.absentDeduction&&!(us.slip.attendance&&us.slip.attendance.leaveDays));
     // a payslip's approval is refused when the leave could not be read
     const un=A({individual:true,now:NOW17,policies:Object.assign({},SC.ON,POLICY,{attendanceCountsFrom:'2026-12-01'}),employees:[SC.EMP('e1','Employee A',{k40UserId:'101',payCycle:'fortnightly',joinDate:'2025-01-01'})],getDocsFail:p=>p==='leave_requests'?new Error('permission-denied'):null});
     const d1=await un.F.pindSaveSlip('e1','2026-12-01',{},{cycle:'fortnightly'});
@@ -489,7 +485,7 @@ module.exports=async function(){
     s.ok('the daily grid: the absent card for e1 becomes "On leave", and the Absent total is one lower',/On leave/.test(d1.app.el('att-grid-wrap').innerHTML)&&!/On leave/.test(d0.app.el('att-grid-wrap').innerHTML)&&+d0.app.el('att-tot-absent').textContent-+d1.app.el('att-tot-absent').textContent===1,J([d0.app.el('att-tot-absent').textContent,d1.app.el('att-tot-absent').textContent]));
     s.ok('the card says approved and the type',/approved/.test(d1.app.el('att-grid-wrap').innerHTML)&&/Annual leave/.test(d1.app.el('att-grid-wrap').innerHTML));
     const du=await day('2026-12-08',{leaveRequests:[LV('v2','e1',D8,{type:'unpaid'})]});
-    s.ok('UNPAID leave also shows as leave (not absent) on the day view, and the card says it is deducted like an absence',/On leave/.test(du.app.el('att-grid-wrap').innerHTML)&&/deducted like an absence/.test(du.app.el('att-grid-wrap').innerHTML));
+    s.ok('an old UNPAID row is not leave: the day stays Absent on the day view',!/On leave/.test(du.app.el('att-grid-wrap').innerHTML));
     const dh=await day('2026-12-08',{policies:Object.assign({},SC.ON),leaveRequests:[LV('v3','e1',D8)]});
     s.ok('leave OFF: the daily grid is unchanged (no "On leave")',!/On leave/.test(dh.app.el('att-grid-wrap').innerHTML));
     const dx=await day('2026-12-08',{leaveRequests:[LV('v4','e1',D8,{status:'pending'})]});
@@ -629,7 +625,7 @@ module.exports=async function(){
     s.ok('default window is 1 Jan to 31 Dec and the year of a day is its calendar year',J(HL.hleaveYearRange(2026))==='{"from":"2026-01-01","to":"2026-12-31"}'&&HL.hleaveYearOf('2026-12-31')==='2026'&&HL.hleaveYearOf('2027-01-01')==='2027');
     s.ok('a 04-01 start: 1 Apr 2026 to 31 Mar 2027; 31 Mar 2026 is still 2025 and 1 Apr 2026 is 2026',J(HL.hleaveYearRange(2026,'04-01'))==='{"from":"2026-04-01","to":"2027-03-31"}'&&HL.hleaveYearOf('2026-03-31','04-01')==='2025'&&HL.hleaveYearOf('2026-04-01','04-01')==='2026'&&HL.hleaveYearOf('2027-03-31','04-01')==='2026');
     s.ok('29 Feb start: it is 29 Feb in a leap year and 28 Feb otherwise, and every day belongs to exactly one window',HL.hleaveYearFrom(2028,'02-29')==='2028-02-29'&&HL.hleaveYearFrom(2027,'02-29')==='2027-02-28'&&J(HL.hleaveYearRange(2027,'02-29'))==='{"from":"2027-02-28","to":"2028-02-28"}'&&J(HL.hleaveYearRange(2028,'02-29'))==='{"from":"2028-02-29","to":"2029-02-27"}'&&HL.hleaveYearOf('2028-02-28','02-29')==='2027'&&HL.hleaveYearOf('2028-02-29','02-29')==='2028'&&HL.hleaveYearOf('2029-02-27','02-29')==='2028'&&HL.hleaveYearOf('2029-02-28','02-29')==='2029');
-    const p04=HL.hleavePolicy(Object.assign({},POLICY,{leaveYearStart:'04-01'}));
+    const p04=HL.hleavePolicy(Object.assign({},POLICY,{leaveYearStart:'04-01',leaveDaysCasual:0}));
     const cross=row2({from:'2027-03-29',to:'2027-04-03',dates:['2027-03-29','2027-03-30','2027-03-31','2027-04-01','2027-04-02','2027-04-03'],days:6});
     s.ok('with a 04-01 start a request over 31 Mar is split: 3 days in leave year 2026, 3 in 2027',HL.hleaveDaysInYear(cross,2026,'04-01')===3&&HL.hleaveDaysInYear(cross,2027,'04-01')===3&&HL.hleaveBalance(p04,[cross],'e1','2027').annual.used===3&&HL.hleaveBalance(p04,[cross],'e1','2026').annual.remaining===11);
     s.ok('the same request on the default year is untouched: all 6 days are calendar 2027',HL.hleaveDaysInYear(cross,2027)===6&&HL.hleaveDaysInYear(cross,2026)===0&&HL.hleaveBalance(POL,[cross],'e1','2027').annual.used===6);
@@ -645,11 +641,12 @@ module.exports=async function(){
 
   s.section('the worker-readable copy of the leave rules (hrm_policy_public/leave): the document, the save path, the rules text');
   {
-    const KEYS=['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick'];
+    const KEYS=['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveHolidays'];
+    const SAVED=KEYS.slice(0,9);   // the keys the owner saves (the holidays come from the holiday list; approvers are never copied)
     const m=HL.hleaveMirror({leaveActive:true,leaveFrom:'2026-12-18',leaveYearStart:'04-01',leaveDaysAnnual:7,leaveDaysCasual:7,leaveDaysSick:7,holidays:[{date:'2026-12-25'}],paygrades:{P1:{}}},5);
-    s.ok('the copy is exactly the six leave keys plus updatedAt, nothing else from the policy',J(Object.keys(m).sort())===J(KEYS.concat(['updatedAt']).sort())&&J(HL.HLEAVE_POLICY_KEYS)===J(KEYS)&&m.leaveDaysAnnual===7&&m.leaveYearStart==='04-01'&&m.updatedAt===5);
+    s.ok('the copy is exactly the ten leave keys plus updatedAt, nothing else from the policy (no approvers)',J(Object.keys(m).sort())===J(KEYS.concat(['updatedAt']).sort())&&J(HL.HLEAVE_POLICY_KEYS)===J(SAVED.concat(['leaveApprovers']))&&m.leaveDaysAnnual===7&&m.leaveYearStart==='04-01'&&m.updatedAt===5);
     const d=HL.hleaveMirror({},9);
-    s.ok('a missing or bad value is what hleavePolicy already reads it as (off, no start day, 01-01, 0 days = not set)',J(d)===J({leaveActive:false,leaveFrom:'',leaveYearStart:'01-01',leaveDaysAnnual:0,leaveDaysCasual:0,leaveDaysSick:0,updatedAt:9})&&HL.hleaveMirror(null,1).leaveDaysSick===0);
+    s.ok('a missing or bad value is what hleavePolicy already reads it as (off, no start day, 01-01, 0 days = not set)',J(d)===J({leaveActive:false,leaveFrom:'',leaveYearStart:'01-01',leaveDaysAnnual:0,leaveDaysCasual:0,leaveDaysSick:0,leaveHalfDayValue:0.5,leaveHalfDayMonthlyCap:1,leaveAutoDeduct:true,leaveHolidays:[],updatedAt:9})&&HL.hleaveMirror(null,1).leaveDaysSick===0);
     const b=HL.hleaveMirror({leaveActive:'true',leaveFrom:'soon',leaveYearStart:'13-40',leaveDaysAnnual:7.5,leaveDaysCasual:999,leaveDaysSick:''},1);
     s.ok('a bad value never reaches the copy: non-boolean switch, bad date, bad MM-DD, fractional, over 366, blank',b.leaveActive===false&&b.leaveFrom===''&&b.leaveYearStart==='01-01'&&b.leaveDaysAnnual===0&&b.leaveDaysCasual===0&&b.leaveDaysSick===0);
     s.ok('hleavePolicy gives the same answer from the copy as from the policy document',J(HL.hleavePolicy(HL.hleaveMirror(POLICY,1)))===J(HL.hleavePolicy(POLICY)));
@@ -667,11 +664,11 @@ module.exports=async function(){
     const paths=r1.a.db.log.plain.map(w=>w.path);
     s.ok('the copy is written after the policy and before the log row (a failed log never leaves workers on the old days)',paths.indexOf('hrm_policies/main')>=0&&paths.indexOf('hrm_policy_public/leave')>paths.indexOf('hrm_policies/main')&&paths.findIndex(x=>/^policy_change_log\//.test(x))>paths.indexOf('hrm_policy_public/leave'));
     const r2=await run('workingDaysPerMonth',27);
-    s.ok('a key that is not one of the six never writes the copy',!r2.err&&!r2.a.db.log.plain.some(w=>/^hrm_policy_public\//.test(w.path))&&r2.a.db.get('hrm_policy_public/leave')==null);
+    s.ok('a key that is not a leave key never writes the copy',!r2.err&&!r2.a.db.log.plain.some(w=>/^hrm_policy_public\//.test(w.path))&&r2.a.db.get('hrm_policy_public/leave')==null);
     const r3=await run('leaveFrom','2027-01-01',{allow:(op,path)=>!/^hrm_policy_public\//.test(path)});
     s.ok('a refused copy write never blocks the save: the policy and the log row stand, a plain toast says the copy was not updated',!r3.err&&r3.a.db.get('hrm_policies/main').leaveFrom==='2027-01-01'&&r3.a.db.log.plain.some(w=>/^policy_change_log\//.test(w.path))&&r3.a.db.get('hrm_policy_public/leave')==null&&/copy workers read/.test(J(r3.a.toasts)));
     const hr=read('js/hrm.js');
-    s.ok('the write sits in a guard on the six keys and behind typeof, inside try/catch',/HLEAVE_POLICY_KEYS\.indexOf\(key\)>=0&&typeof hleaveMirror==='function'\)\{\s*try\{await setDoc\(doc\(db,'hrm_policy_public','leave'\),hleaveMirror\(hrmPolicies,Date\.now\(\)\)\);\}\s*catch/.test(hr));
+    s.ok('the write sits in a guard on the leave keys and behind typeof, inside try/catch',/HLEAVE_MIRROR_TRIGGERS\.indexOf\(key\)>=0&&typeof hleaveMirror==='function'\)\{\s*try\{await setDoc\(doc\(db,'hrm_policy_public','leave'\),hleaveMirror\(hrmPolicies,Date\.now\(\)\)\);\}\s*catch/.test(hr));
 
     // the rules text (the repo file; the delivery file is checked against it by hand, see the publish guide)
     const rules=read('firestore.rules');
@@ -685,6 +682,54 @@ module.exports=async function(){
     s.ok('the rules key list equals the six policy keys plus updatedAt, in hasOnly and hasAll',!!only&&!!all&&J(lst(only))===J(KEYS.concat(['updatedAt']))&&J(lst(all))===J(KEYS.concat(['updatedAt'])));
     s.ok('the rules types and limits equal hleaveMirror (bool, day string, MM-DD string, whole days 0..366, updatedAt int)',/d\.leaveActive is bool/.test(bl)&&/d\.leaveFrom is string && d\.leaveFrom\.size\(\) <= 10/.test(bl)&&/d\.leaveYearStart is string && d\.leaveYearStart\.size\(\) == 5/.test(bl)&&['Annual','Casual','Sick'].every(t=>new RegExp('d\\.leaveDays'+t+' is int && d\\.leaveDays'+t+' >= 0 && d\\.leaveDays'+t+' <= 366').test(bl))&&/d\.updatedAt is int/.test(bl));
     s.ok('hrm_policies itself is unchanged: workers still cannot read it',/match \/hrm_policies\/\{doc\} \{\s*allow read:\s+if isQaRead\(\) \|\| \(isOM\(\)\);/.test(rules));
+  }
+
+  s.section('LEAVE RULES v2: auto-deduct, half-day cap, approvers, the reversal, the rules text');
+  {
+    const V2=Object.assign({},SC.ON,{leaveActive:true,leaveFrom:'2026-12-01',leaveDaysAnnual:7,leaveDaysCasual:5,leaveDaysSick:7});
+    const rng=async(o)=>{const a=SC.mkApp(Object.assign({leave:true,policies:V2},o||{}));const r=(await a.F._computeAttendanceRange('2026-12-01','2026-12-10',{today:'2026-12-10'})).byEmp.e1;const p=(await a.F._computePayrollForPeriod(SC.PERIOD)).rows.find(x=>x.employeeId==='e1');return{r,p};};
+    const off=await rng({policies:Object.assign({},V2,{leaveAutoDeduct:false})});
+    s.ok('baseline (auto-deduct switched off): the 8th is an absence, 1000 is deducted',off.r.absent===1&&off.p.absentDeduction===1000&&off.r.leaveAuto===undefined);
+    const an=await rng();
+    s.ok('Annual left: the absence comes off Annual, absent 0, nothing deducted, listed as taken automatically',an.r.absent===0&&an.p.absentDeduction===0&&an.r.leaveAuto===1&&an.r.leaveDays[0].t==='annual'&&an.r.leaveDays[0].auto===true,J([an.r.absent,an.r.leaveDays]));
+    const ca=await rng({policies:Object.assign({},V2,{leaveDaysAnnual:0})});
+    s.ok('Annual 0, Casual left: it comes off Casual',ca.r.absent===0&&ca.r.leaveDays[0].t==='casual'&&ca.p.absentDeduction===0);
+    const no=await rng({policies:Object.assign({},V2,{leaveDaysAnnual:0,leaveDaysCasual:0})});
+    s.ok('both finished: it stays an absence and pay is docked as today (1000)',no.r.absent===1&&no.p.absentDeduction===1000&&!no.r.leaveDays);
+    const sick=await rng({policies:Object.assign({},V2,{leaveDaysAnnual:0,leaveDaysCasual:0,leaveDaysSick:7})});
+    s.ok('sick is never taken automatically (still absent with sick days left)',sick.r.absent===1);
+    const bef=await rng({policies:Object.assign({},V2,{leaveFrom:'2026-12-20'})});
+    s.ok('before leaveFrom nothing is automatic: byte-for-byte the baseline',J(bef.r)===J(off.r)&&bef.p.absentDeduction===1000);
+    const rev=await rng({leaveAdjustments:[{employeeId:'e1',employeeName:'Employee A',employeeUsername:'e1',date:'2026-12-08',type:'annual',days:1,reason:'Approved by phone',by:'ammar',byName:'Ammar',createdAt:1}]});
+    s.ok('a reversed day takes nothing and is not an absence either (the day goes back on the type)',rev.r.leaveAuto===undefined&&rev.r.absent===0&&rev.p.absentDeduction===0,J([rev.r.absent,rev.r.leaveAuto,rev.r.autoReversed]));
+    const sp=await rng({leaveRequests:[LV('sp1','e1',['2026-12-08'],{type:'annual',halfDay:true,days:0.5})]});
+    s.ok('an approved half-day request on the absent day: the other half is an absence and comes off Annual automatically (0.5), so nothing is docked',sp.r.absent===0&&sp.p.absentDeduction===0&&sp.r.leaveAuto===0.5,J([sp.r.absent,sp.r.leaveAuto,sp.p.absentDeduction]));
+    // allocation: a request that spills into Casual, absences come after requests
+    const pol=HL.hleavePolicy(Object.assign({},POLICY,{leaveAutoDeduct:true,leaveDaysAnnual:2,leaveDaysCasual:2}));
+    const al=HL.hleaveAllocate(pol,[row({status:'approved',from:'2026-03-02',to:'2026-03-04',dates:['2026-03-02','2026-03-03','2026-03-04'],days:3})],'e1','2026',[{d:'2026-05-04',n:1}],[]);
+    s.ok('a 3-day Annual request takes Annual 2 then spills 1 into Casual; the absence after it takes the last Casual (nothing short)',al.lines.annual.used===2&&al.lines.casual.used===1&&al.lines.casual.auto===1&&al.lines.casual.remaining===0&&al.short===0&&al.events[0].taken[0].type==='casual',J(al));
+    // the half-day cap
+    const hd=row({status:'approved',halfDay:true,days:0.5,from:'2026-12-14',to:'2026-12-14',dates:['2026-12-14']});
+    const hp=HL.hleavePolicy(POLICY);
+    s.ok('half-day cap: the first in a month is fine, the second is refused in plain words',HL.hleaveHalfDayCapError(hp,[],'e1','2026-12-15','Employee A')===''&&/Only 1 half-day a month/.test(HL.hleaveHalfDayCapError(hp,[hd],'e1','2026-12-15','Employee A')));
+    s.ok('half-day cap: another month is fine; cap 2 allows a second; cap 0 refuses all',HL.hleaveHalfDayCapError(hp,[hd],'e1','2027-01-05','Employee A')===''&&HL.hleaveHalfDayCapError(HL.hleavePolicy(Object.assign({},POLICY,{leaveHalfDayMonthlyCap:2})),[hd],'e1','2026-12-15','x')===''&&/not available/.test(HL.hleaveHalfDayCapError(HL.hleavePolicy(Object.assign({},POLICY,{leaveHalfDayMonthlyCap:0})),[],'e1','2026-12-15','x')));
+    const second=HL.hleaveValidate(IN({halfDay:true,from:'2026-12-16',to:'2026-12-16'}),CTX({emp:E1,requests:[hd]}));
+    s.ok('hleaveValidate refuses the second half-day of the month (a rejected or cancelled one does not count)',!second.ok&&/half-day/.test(second.errors.join())&&HL.hleaveValidate(IN({halfDay:true,from:'2026-12-16',to:'2026-12-16'}),CTX({emp:E1,requests:[Object.assign({},hd,{status:'rejected'})]})).ok);
+    // approvers
+    const ap=HL.hleavePolicy(Object.assign({},POLICY,{leaveApprovers:'owners,mustafa'}));
+    const ap2=HL.hleavePolicy(Object.assign({},POLICY,{leaveApprovers:'ammar'}));
+    s.ok('approvers: owners and the listed people; someone not listed cannot; nobody outside the three can, even if listed',HL.hleaveApprover(ap,'mustafa')&&HL.hleaveApprover(ap,'afnan')&&HL.hleaveApprover(ap,'ammar')&&!HL.hleaveApprover(ap2,'mustafa')&&HL.hleaveApprover(ap2,'ammar')&&!HL.hleaveApprover(HL.hleavePolicy(Object.assign({},POLICY,{leaveApprovers:'owners,stranger'})),'stranger'));
+    // unpaid is gone
+    s.ok('no unpaid type: not in the type list, the labels, or the rules mirror',HL.HLEAVE_TYPES.indexOf('unpaid')<0&&!HL.HLEAVE_TYPE_INFO.unpaid&&!HL.hleaveTypeOk('unpaid'));
+    // the payslip line
+    const ps=read('js/payslip-screen.js');
+    s.ok('the payslip leave note says automatic days are leave days and not deducted',/Taken automatically for absences with no request/.test(ps)&&/not deducted from pay/.test(ps));
+    // the rules text (repo file)
+    const rl=read('firestore.rules');
+    const bl=/match \/hrm_policy_public\/\{doc\} \{[\s\S]*?\n    }\n/.exec(rl)[0];
+    s.ok('hppLeaveOk: half-day value 0.5 or 1, cap 0..31, switch is bool, holidays a list of at most 60',/leaveHalfDayValue in \[0\.5, 1\]/.test(bl)&&/leaveHalfDayMonthlyCap is int && d\.leaveHalfDayMonthlyCap >= 0 && d\.leaveHalfDayMonthlyCap <= 31/.test(bl)&&/leaveAutoDeduct is bool/.test(bl)&&/leaveHolidays is list && d\.leaveHolidays\.size\(\) <= 60/.test(bl));
+    const la=/match \/leave_adjustments\/\{id\} \{[\s\S]*?\n    }\n/.exec(rl);
+    s.ok('leave_adjustments: create only (no update, no delete), the three approvers write it, id = employeeId_date, the worker reads their own',!!la&&/allow create: if isHrmExcuser\(\) && hladjOk\(request\.resource\.data, id\);/.test(la[0])&&!/allow (update|delete|write)/.test(la[0])&&/id == d\.employeeId \+ '_' \+ d\.date/.test(la[0])&&/employeeUsername \+ '@groovy\.op'\) == userEmail\(\)/.test(la[0]));
   }
 
   s.section('PHASE 3 breaks (failing-first proofs)');

@@ -24,7 +24,7 @@ const err = ref('')
 onMounted(() => void ps.load())
 
 // The Leave settings have their own card (components/LeaveRulesCard.vue); the generic cards skip them.
-const LEAVE_KEYS = ['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick']
+const LEAVE_KEYS = ['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveApprovers']
 const GROUPS: Array<[string, string[]]> = [
   ['Attendance and shifts', ['workingDaysPerMonth', 'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'lateCountBeforeAbsent', 'shiftTemplatesActive', 'shiftTemplatesFrom', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes', 'absentDeductionFormula', 'managerialExemptFromDeductions', 'attendanceCountsFrom']],
   ['Overtime', ['overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otCountFrom', 'otRoundMinutes', 'otDailyCapMinutes', 'otOffDayCapMinutes', 'otMultiplier', 'otMinGrade', 'lunchMinutes']],

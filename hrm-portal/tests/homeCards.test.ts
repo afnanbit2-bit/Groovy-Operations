@@ -78,7 +78,7 @@ describe('leaveCard', () => {
 })
 
 // ---- the real Home ------------------------------------------------------------------------------------------------------
-const LEAVE_COPY = { leaveActive: true, leaveFrom: '2020-01-01', leaveYearStart: '01-01', leaveDaysAnnual: 20, leaveDaysCasual: 10, leaveDaysSick: 10, updatedAt: 1 }
+const LEAVE_COPY = { leaveActive: true, leaveFrom: '2020-01-01', leaveYearStart: '01-01', leaveDaysAnnual: 20, leaveDaysCasual: 10, leaveDaysSick: 10, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: false, leaveHolidays: [], updatedAt: 1 }
 async function withData(): Promise<FakeAdapter> {
   const f = devFixtureAdapter({ p6: true })
   await f.set('loans', 'mine', { employeeId: 'EMP-0042', employeeName: 'Sara Ahmed', status: 'active', totalAmount: 60000, remainingBalance: 42000, monthlyDeduction: 6000, totalMonths: 10, startMonth: '2026-09', endMonth: '2027-06', paymentHistory: [{ month: '2026-10', amount: 6000, remaining: 54000 }, { month: '2026-11', amount: 6000, remaining: 48000 }, { month: '2026-12', amount: 6000, remaining: 42000 }], approvedAt: 5 }, { merge: false })
@@ -137,7 +137,7 @@ describe('worker Home, with data', () => {
     await settle()
     expect(q('[data-testid=worker-cards]')).not.toBeNull()
     expect(document.body.textContent).toMatch(/Last Payslip/)
-    expect(document.body.textContent).toMatch(/Annual leave/)
+    expect(q('[data-testid=home-leave]')).not.toBeNull() // the leave tiles are now one card that knows about automatic days
   })
 })
 describe('worker Home, empty', () => {

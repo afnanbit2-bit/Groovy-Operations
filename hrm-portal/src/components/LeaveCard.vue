@@ -23,7 +23,6 @@ const history = computed(() => {
       <b v-if="showWho">{{ row.employeeName }}</b>
       <b v-else>{{ LEAVE_TYPE_INFO[row.type]?.label || row.type }}</b>
       <span class="la-pill" :class="THEME[row.status]" :data-status="row.status">{{ label }}</span>
-      <span v-if="!LEAVE_TYPE_INFO[row.type]?.paid" class="sb-chip">Unpaid</span>
     </div>
     <div class="sb-kv">
       <span v-if="showWho"><b>{{ LEAVE_TYPE_INFO[row.type]?.label || row.type }}</b></span>

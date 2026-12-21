@@ -233,7 +233,7 @@ export function _computeOneRow(emp,att,policies,period){
   // Manual attendance correction: the days of this period that were corrected by hand (the key exists only when there are some)
   if(att&&Array.isArray(att.corrDays)&&att.corrDays.length)row.correctedDays=att.corrDays.map(x=>x.d);
   // Leave management: the days of this period on approved leave (the key exists only when there are some; paid leave is already out of `actualAbsentDays`)
-  if(att&&Array.isArray(att.leaveDays)&&att.leaveDays.length)row.leaveDays=att.leaveDays.map(x=>({d:x.d,t:x.t,paid:!!x.paid,half:!!x.half,worked:!!x.worked}));
+  if(att&&Array.isArray(att.leaveDays)&&att.leaveDays.length)row.leaveDays=att.leaveDays.map(x=>({d:x.d,t:x.t,paid:!!x.paid,half:!!x.half,worked:!!x.worked,...(x.auto?{auto:true}:{})}));
   return row;
 }
 export function _payPlain(x){const n=Number(x);return isFinite(n)&&n>0?n:0;}

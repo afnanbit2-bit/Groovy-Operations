@@ -14,8 +14,8 @@ export const KIOSK_VIA = ['supervisor', 'kiosk'] as const
 export function kioskShiftOptions(templates: Record<string, { start: string; end: string }> = S.shiftPolicy({}).templates): string[] {
   return S.TEMPLATE_ORDER.filter((k) => k !== 'cleaning' && templates[k]).map((k) => `${S.TEMPLATE_LABELS[k]}, ${S.time12(templates[k].start)} to ${S.time12(templates[k].end)}`)
 }
-/** The leave types the kiosk offers: the leave module's own list without unpaid (a kiosk request is for a paid leave type), capitalised as the supervisor form shows them. */
-export const KIOSK_LEAVE_TYPES: string[] = LEAVE_TYPES.filter((t) => t !== 'unpaid').map((t) => t.charAt(0).toUpperCase() + t.slice(1))
+/** The leave types the kiosk offers: the leave module's own list, capitalised as the supervisor form shows them. */
+export const KIOSK_LEAVE_TYPES: string[] = LEAVE_TYPES.map((t) => t.charAt(0).toUpperCase() + t.slice(1))
 export const KIOSK_DENY = 'Kiosk requests are for Afnan, Ammar and managers at P4 and above.'
 export const DETAIL_MAX = 300
 /** How long the station waits without a touch before it goes back to the home step. */

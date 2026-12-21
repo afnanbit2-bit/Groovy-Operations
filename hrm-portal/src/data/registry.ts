@@ -162,6 +162,17 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     },
     staffSet: true,
   },
+  // leave_adjustments/{employeeId_date}: an approver reversed an auto-deducted absence (leave rules v2). One document per person and day, created once, never edited or deleted by the app.
+  'Leave Adjustment': {
+    doctype: 'Leave Adjustment',
+    collection: 'leave_adjustments',
+    scope: 'own',
+    own: { kind: 'field', field: 'employeeUsername', by: 'username' },
+    fields: {
+      employee: 'employeeId', employee_name: 'employeeName', employee_username: 'employeeUsername', date: 'date', leave_type: 'type', days: 'days', reason: 'reason', by: 'by', by_name: 'byName', created_at: 'createdAt',
+    },
+    staffSet: true,
+  },
   // advance_requests: js/hrm.js:4562 (advSubmitRequest builds the document). Rules today: read and write isOM() only.
   'Advance Request': {
     doctype: 'Advance Request',
@@ -265,13 +276,13 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     staffSet: true,
     staffTx: true,
   },
-  // hrm_policy_public/leave: the worker-readable copy of the six leave rules (rules: read signedIn, write an owner only, exact keys). Written by the Policy save (stores/policy.ts), read by a worker's My leave (stores/leave.ts).
+  // hrm_policy_public/leave: the worker-readable copy of the leave rules (ten keys since leave rules v2) (rules: read signedIn, write an owner only, exact keys). Written by the Policy save (stores/policy.ts), read by a worker's My leave (stores/leave.ts).
   'Policy Public': {
     doctype: 'Policy Public',
     collection: 'hrm_policy_public',
     scope: 'all',
     own: null,
-    fields: identity(['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'updatedAt']),
+    fields: identity(['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveHolidays', 'updatedAt']),
     staffSet: true,
   },
   // hrm_policies/main: the policy document (firestore.rules:723, read isOM() only today).
@@ -284,10 +295,11 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     own: null,
     fields: {
       leave_active: 'leaveActive', leave_from: 'leaveFrom', leave_year_start: 'leaveYearStart', leave_days_annual: 'leaveDaysAnnual', leave_days_casual: 'leaveDaysCasual', leave_days_sick: 'leaveDaysSick',
+      leave_half_day_value: 'leaveHalfDayValue', leave_half_day_monthly_cap: 'leaveHalfDayMonthlyCap', leave_auto_deduct: 'leaveAutoDeduct', leave_approvers: 'leaveApprovers',
       shift_templates_active: 'shiftTemplatesActive', shift_templates_from: 'shiftTemplatesFrom', holidays: 'holidays',
       ...Object.fromEntries(
         [
-          'leaveActive', 'leaveFrom', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick',
+          'leaveActive', 'leaveFrom', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveApprovers',
           'shiftTemplatesActive', 'shiftTemplatesFrom', 'shiftTemplates', 'lateCountBeforeAbsent', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes',
           'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes', 'otOffDayCapMinutes',
           'otMultiplier', 'otMinGrade', 'otCountFrom', 'lunchMinutes', 'managerialExemptFromDeductions', 'workingDaysPerMonth', 'lastUpdatedBy', 'lastUpdatedAt',

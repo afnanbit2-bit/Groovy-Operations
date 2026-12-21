@@ -1,7 +1,10 @@
 // Leave: the worker's own requests and balances, and the approvers' queue. Reads and writes go only through ScopedStore.
-//  - the switch: hrm_policies/main.leaveActive (+ leaveFrom). OFF, unreadable or a day before leaveFrom = the "not switched on yet" state and NOTHING is written.
-//    A worker cannot read hrm_policies (isOM() only), so a worker reads the owner-written copy of the six leave rules, hrm_policy_public/leave (logic/leaveMirror.ts). No copy
+//  - the switch: hrm_policies/main.leaveActive (+ leaveFrom). OFF or unreadable = the "not switched on yet" state and NOTHING is written. A day before leaveFrom, with leave on, is
+//    `upcoming` for a worker: the rules are shown ("Leave opens on 1 Jan 2027"), no days left and no form.
+//    A worker cannot read hrm_policies (isOM() only), so a worker reads the owner-written copy of the leave rules, hrm_policy_public/leave (logic/leaveMirror.ts). No copy
 //    (not written yet, rules not published, unreadable) = the state is `unknown` and the worker is told to ask. The portal never guesses it is on.
+//  - leave rules v2: what an absence with no request comes off (Annual, then Casual) is DERIVED here from the person's absences (the attendance feed), their requests and the reversals
+//    (leave_adjustments) by logic/leave.ts allocate: the same function payroll uses. Nothing about it is stored except a reversal.
 //  - worker write: buildSelf -> createDoc, only when the `selfService` flag is on (today's rules refuse it).
 //  - approver write: hleaveDecide's checks in the same order, then ONE whole-document write the rules judge (rev + 1, history appended).
 import { computed, ref } from 'vue'
@@ -12,10 +15,13 @@ import { storedRow } from '@/data/registry'
 import { useSession } from '@/auth/session'
 import type { EmployeeRecord } from '@/data/types'
 import * as L from '@/logic/leave'
-import { LEAVE_MIRROR_DOC, leaveMirrorRead } from '@/logic/leaveMirror'
+import { LEAVE_MIRROR_DOC, leaveMirrorHolidays, leaveMirrorRead } from '@/logic/leaveMirror'
+import { useAttendanceStore } from './attendance'
+import { logActivity } from './p6'
 import { usePending, optimistic } from './p6'
+import type { Absence, AdjustmentLike, AutoEvent } from '@/logic/leave'
 
-export type SwitchState = 'loading' | 'on' | 'off' | 'unknown'
+export type SwitchState = 'loading' | 'on' | 'off' | 'unknown' | 'upcoming'
 
 export interface Done {
   ok: boolean
@@ -37,11 +43,21 @@ export const useLeaveStore = defineStore('leave', () => {
   /** a read failed for a reason other than the rules (a connection fault): the screens say so instead of "not switched on" / "Pick a person" */
   const readFault = ref(false)
   const today = ref(L.todayKarachi())
+  const adjustments = ref<AdjustmentLike[]>([])
+  /** each person's absences with no request this leave year (staff: everyone; a worker: themselves) */
+  const absences = ref<Record<string, Absence[]>>({})
+  const autoStatus = ref<'idle' | 'loading' | 'ready' | 'unread'>('idle')
+  /** a worker's copy of the public-holiday dates (hrm_policy_public/leave.leaveHolidays) */
+  const copyHolidays = ref<string[]>([])
 
   const isStaff = computed(() => session.role.value !== 'worker')
   /** The login name an approval is made under. A simulated session has no real one: it acts as the matching approver. */
   const actingAs = computed(() => (session.isDev.value || session.isQa.value ? (session.role.value === 'owner' ? 'afnan' : 'mustafa') : session.username.value || ''))
-  const canDecide = computed(() => isStaff.value && !session.isQa.value && L.leaveCan(actingAs.value))
+  const canDecide = computed(() => isStaff.value && !session.isQa.value && L.leaveApprover(policy.value, actingAs.value))
+  /** the login is rules-allowed to save a decision but an owner took them off the approvers list: said plainly on the screens */
+  const notListed = computed(() => isStaff.value && !session.isQa.value && L.leaveCan(actingAs.value) && !L.approverListed(policy.value, actingAs.value))
+  /** listed as an approver but not one of the three logins the rules accept: sees no Reverse button, only a note */
+  const askAnother = computed(() => isStaff.value && !session.isQa.value && L.approverListed(policy.value, actingAs.value) && !L.leaveCan(actingAs.value))
   const holidayOf = computed(() => L.holidayFn(rawPolicy.value))
   const active = computed(() => state.value === 'on')
   const year = computed(() => L.leaveYearOf(today.value, policy.value.yearStart))
@@ -60,7 +76,8 @@ export const useLeaveStore = defineStore('leave', () => {
         const copy = leaveMirrorRead(await s.get<Record<string, unknown>>('Policy Public', LEAVE_MIRROR_DOC))
         rawPolicy.value = {}
         policy.value = L.leavePolicy(copy || {})
-        state.value = !copy ? 'unknown' : L.leaveActiveOn(policy.value, today.value) ? 'on' : 'off'
+        copyHolidays.value = leaveMirrorHolidays(copy)
+        state.value = !copy ? 'unknown' : L.leaveActiveOn(policy.value, today.value) ? 'on' : policy.value.active && policy.value.from && today.value < policy.value.from ? 'upcoming' : 'off'
       } else {
         const p = await s.get<Record<string, unknown>>('Policy', 'main')
         const flat: Record<string, unknown> = {}
@@ -71,6 +88,10 @@ export const useLeaveStore = defineStore('leave', () => {
           flat.leaveDaysAnnual = p.leave_days_annual
           flat.leaveDaysCasual = p.leave_days_casual
           flat.leaveDaysSick = p.leave_days_sick
+          flat.leaveHalfDayValue = p.leave_half_day_value
+          flat.leaveHalfDayMonthlyCap = p.leave_half_day_monthly_cap
+          flat.leaveAutoDeduct = p.leave_auto_deduct
+          flat.leaveApprovers = p.leave_approvers
           flat.shiftTemplatesActive = p.shift_templates_active
           flat.shiftTemplatesFrom = p.shift_templates_from
           flat.holidays = p.holidays
@@ -91,6 +112,7 @@ export const useLeaveStore = defineStore('leave', () => {
       status.value = 'ready'
       return
     }
+    autoStatus.value = 'idle'
     // 2. the requests (a worker: own, by login name; an approver: all) and, for an approver, the people
     try {
       const list = await s.list<Record<string, unknown>>('Leave Application')
@@ -113,6 +135,7 @@ export const useLeaveStore = defineStore('leave', () => {
         }
       }
       status.value = 'ready'
+      void loadAuto(true)
     } catch {
       status.value = 'error'
       error.value = 'Could not load the leave requests. Check your connection and try again.'
@@ -120,7 +143,56 @@ export const useLeaveStore = defineStore('leave', () => {
   }
 
   const myEmpId = async () => store.value.resolveEmpId()
-  const balanceFor = (empId: string, y: string = year.value) => L.balance(policy.value, rows.value, empId, y)
+  const autoWanted = computed(() => state.value === 'on' && L.autoOn(policy.value, today.value))
+  /**
+   * What each absence this leave year came off, worked out from the attendance feed (staff: everyone; a worker: their own punches). Runs in the background after the requests load; the
+   * screens show the figures without it until it is `ready`, and say so when it is `unread`. Never writes anything.
+   */
+  async function loadAuto(force = false) {
+    if (!autoWanted.value) {
+      absences.value = {}
+      adjustments.value = []
+      autoStatus.value = 'ready'
+      return
+    }
+    if (!force && (autoStatus.value === 'ready' || autoStatus.value === 'loading')) return
+    autoStatus.value = 'loading'
+    try {
+      adjustments.value = (await store.value.list<Record<string, unknown>>('Leave Adjustment')).map((r) => storedRow<AdjustmentLike>('Leave Adjustment', r))
+      const from = L.autoFromDay(policy.value, today.value)
+      const end = L.addDays(today.value, -1)
+      const att = useAttendanceStore()
+      if (end < from) {
+        absences.value = {}
+        autoStatus.value = 'ready'
+      } else if (isStaff.value) {
+        const r = await att.loadAbsences(from, end)
+        absences.value = r.byEmp
+        autoStatus.value = r.unread ? 'unread' : 'ready'
+      } else {
+        const id = await myEmpId()
+        const approved: Record<string, { half: boolean }> = {}
+        for (const r of rows.value) if (r.status === 'approved' && L.leaveTypeOk(r.type)) for (const d of r.dates || []) approved[d] = { half: r.halfDay === true }
+        const r = id ? await att.loadOwnAbsences(from, end, copyHolidays.value, approved) : null
+        absences.value = id && r ? { [id]: r.list } : {}
+        autoStatus.value = r && r.unread ? 'unread' : 'ready'
+      }
+    } catch {
+      autoStatus.value = 'unread'
+    }
+  }
+  const autoFor = (empId: string) => (autoStatus.value === 'ready' && autoWanted.value ? { absences: absences.value[empId] || [], adjustments: adjustments.value } : undefined)
+  const balanceFor = (empId: string, y: string = year.value) => L.balance(policy.value, rows.value, empId, y, autoFor(empId))
+  /** The days taken automatically this leave year for one person (newest first), with their reversals. */
+  const autoEvents = (empId: string, y: string = year.value): AutoEvent[] => (autoFor(empId) ? L.allocate(policy.value, rows.value, empId, y, absences.value[empId] || [], adjustments.value).events.slice().reverse() : [])
+
+  /** The auto context a check needs, or a refusal text when auto-deduct is in force but the absences could not be read (the check would be a guess). */
+  async function autoCtx(empId: string): Promise<{ absences: Absence[]; adjustments: AdjustmentLike[] } | { refuse: string } | undefined> {
+    if (!autoWanted.value) return undefined
+    if (autoStatus.value !== 'ready') await loadAuto(true)
+    const a = autoFor(empId)
+    return a || { refuse: 'Could not read the attendance days, so the days that come off automatically cannot be checked. Nothing was saved. Try again when the connection is back.' }
+  }
 
   function emp(id: string): L.EmpLike | null {
     const e = people.value.find((p) => p.name === id)
@@ -134,7 +206,9 @@ export const useLeaveStore = defineStore('leave', () => {
     const id = await myEmpId()
     const me = { _id: id || '', name: session.name.value, username: session.username.value || '' }
     if (!id || !me.username) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
-    const b = L.buildSelf(me, input, session.name.value, Date.now(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: rows.value.filter((r) => r.employeeId === id) })
+    const au = await autoCtx(id)
+    if (au && 'refuse' in au) return fail(au.refuse)
+    const b = L.buildSelf(me, input, session.name.value, Date.now(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: rows.value.filter((r) => r.employeeId === id), ...(au || {}) })
     if ('error' in b) return fail(b.error)
     try {
       const newId = await store.value.createDoc('Leave Application', b.data as unknown as Record<string, unknown>)
@@ -157,7 +231,9 @@ export const useLeaveStore = defineStore('leave', () => {
     } catch {
       return fail("Could not read this person's leave from the server, so overlap and balance cannot be checked. Nothing was saved. Try again when the connection is back.")
     }
-    const b = L.buildLeave(e, input, actingAs.value, session.name.value, Date.now(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: theirs })
+    const au = await autoCtx(empId)
+    if (au && 'refuse' in au) return fail(au.refuse)
+    const b = L.buildLeave(e, input, actingAs.value, session.name.value, Date.now(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: theirs, ...(au || {}) })
     if ('error' in b) return fail(b.error)
     try {
       const newId = await store.value.createDoc('Leave Application', b.data as unknown as Record<string, unknown>)
@@ -192,7 +268,9 @@ export const useLeaveStore = defineStore('leave', () => {
         return fail('This request was changed by someone else. The list has been refreshed: look again.')
       }
     }
-    const ctx = { emp: emp(prev.employeeId) ?? { username: prev.employeeUsername }, policy: policy.value, requests: theirs }
+    const au = action === 'approve' ? await autoCtx(prev.employeeId) : undefined
+    if (au && 'refuse' in au) return fail(au.refuse)
+    const ctx = { emp: emp(prev.employeeId) ?? { username: prev.employeeUsername }, policy: policy.value, requests: theirs, ...(au || {}) }
     const pre = L.decideLeave(prev, action, note, actingAs.value, session.name.value, Date.now(), ctx)
     if ('error' in pre) return fail(pre.error)
     if (action === 'approve' || (action === 'cancel' && prev.status === 'approved')) {
@@ -225,5 +303,59 @@ export const useLeaveStore = defineStore('leave', () => {
     return { ok: true, message: 'Leave ' + { approve: 'approved', reject: 'rejected', cancel: 'cancelled' }[action] + '.' }
   }
 
-  return { policy, state, rows, pendingIds, people, status, error, readFault, today, year, isStaff, actingAs, canDecide, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide }
+  /** each person's payslips (read when their row is opened), so a day inside a closed pay run shows as locked before anyone tries to reverse it */
+  const slipsBy = ref<Record<string, L.SlipLike[]>>({})
+  async function loadSlips(empId: string) {
+    try {
+      const slips = await store.value.list<Record<string, unknown>>('Salary Slip', { employee: empId }, { fresh: true })
+      slipsBy.value = { ...slipsBy.value, [empId]: slips.map((x) => ({ employeeId: x.employee as string, status: x.status as string, periodStart: x.start_date as string, periodEnd: x.end_date as string, month: x.month as string })) }
+    } catch {
+      /* unread: lockOf says nothing, and reverse() reads them again and refuses if it cannot */
+    }
+  }
+  /** '' = free, 'paid' = inside a paid pay run (locked), 'approved' = inside an approved, not yet paid one (asks first) */
+  const lockOf = (empId: string, date: string): '' | 'paid' | 'approved' => {
+    const g = L.slipGuard(empId, [date], slipsBy.value[empId] || [])
+    return g.block ? 'paid' : g.needsConfirm ? 'approved' : ''
+  }
+  /**
+   * Reverse a day taken automatically: an approver found the absence was approved. A reason of 5+ characters is required. The day goes back on the type it came off (stored on the
+   * reversal). One stored record (leave_adjustments, id = person + date, create-only) and an activity line. A day inside a PAID payslip is locked; inside an approved one it asks first.
+   */
+  async function reverse(empId: string, date: string, reason: string, opts: { confirmApproved?: boolean } = {}): Promise<Done> {
+    if (!canDecide.value) return fail(notListed.value ? 'You are not on the list of people who approve leave. An owner can add you in Policy.' : askAnother.value ? L.ASK_REVERSE : 'Only an approver can reverse a day.')
+    const why = String(reason || '').trim()
+    if (why.length < 5) return fail('Write why (at least 5 characters). It is kept with the reversal.')
+    if (why.length > 300) return fail('Keep the reason under 300 characters.')
+    if (state.value !== 'on' || !autoWanted.value) return fail('Nothing is taken automatically right now.')
+    await loadAuto(true)
+    if (autoStatus.value !== 'ready') return fail('Could not read the attendance days. Nothing was changed. Try again when the connection is back.')
+    const ev = autoEvents(empId).find((x) => x.d === date)
+    if (!ev) return fail('That day is not one that was taken automatically.')
+    if (ev.reversed) return fail('That day was already reversed.')
+    const type = ev.taken[0]?.type
+    if (!type) return fail('Nothing came off that day (both kinds of leave were finished), so there is nothing to put back.')
+    const e = emp(empId)
+    if (!e) return fail('Pick a person.')
+    let slips: Array<Record<string, unknown>>
+    try {
+      slips = await store.value.list<Record<string, unknown>>('Salary Slip', { employee: empId }, { fresh: true })
+    } catch {
+      return fail("Could not read this person's payslips, so it cannot be checked that this day is not already paid. Nothing was changed. Try again when the connection is back.")
+    }
+    const g = L.slipGuard(empId, [date], slips.map((s) => ({ employeeId: s.employee as string, status: s.status as string, periodStart: s.start_date as string, periodEnd: s.end_date as string, month: s.month as string })))
+    if (g.block) return fail('This day is inside a closed pay run (a paid payslip), so it is locked and cannot be reversed. Nothing was changed.')
+    if (g.needsConfirm && !opts.confirmApproved) return fail('This day is inside an approved payslip that is not paid yet. The payslip keeps its old figures until it is recalculated and approved again. Reverse anyway?', { needsConfirm: true })
+    const doc: AdjustmentLike = { employeeId: empId, employeeName: e.name, employeeUsername: e.username, date, type, days: ev.taken.reduce((a, t) => a + t.days, 0), reason: why, by: actingAs.value, byName: session.name.value, createdAt: Date.now() }
+    try {
+      await store.value.setStaff('Leave Adjustment', empId + '_' + date, doc as unknown as Record<string, unknown>)
+    } catch (err) {
+      return fail(isDenied(err) ? 'Not saved: the rules do not allow it yet (they need publishing in the Firebase Console).' : 'Not saved: ' + ((err as Error).message || 'try again'))
+    }
+    adjustments.value = [...adjustments.value.filter((a) => !(a.employeeId === empId && a.date === date)), doc]
+    void logActivity('Leave reversed', (e.name || empId) + ' · ' + date + ' · back on ' + type + ' · ' + why, { u: actingAs.value, name: session.name.value }, session.role.value)
+    return { ok: true, message: 'Reversed. The day is back on ' + L.LEAVE_TYPE_INFO[type as L.LeaveType].label + '.' }
+  }
+
+  return { policy, state, rows, pendingIds, people, status, error, readFault, today, year, isStaff, actingAs, canDecide, notListed, askAnother, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide, adjustments, absences, autoStatus, autoWanted, autoEvents, loadAuto, copyHolidays, reverse, loadSlips, lockOf }
 })

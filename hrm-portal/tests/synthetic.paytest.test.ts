@@ -60,9 +60,9 @@ const SCEN: Record<string, any> = {
   // S1: what a policy document with nothing switched on does (the shipped defaults).
   S1_defaults: { ...BASE },
   // S2: every switch ON, every other value left at the CODE default (otCountFrom 'shiftEnd').
-  S2_on_codeDefaults: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays: [{ date: HOLIDAY, name: 'Test Holiday' }], overtimeActive: true, overtimeFrom: '2026-12-01', leaveActive: true, leaveFrom: '2026-12-01' },
+  S2_on_codeDefaults: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays: [{ date: HOLIDAY, name: 'Test Holiday' }], overtimeActive: true, overtimeFrom: '2026-12-01', leaveActive: true, leaveFrom: '2026-12-01', leaveAutoDeduct: false },
   // S3: S2 plus Ammar's 18 Dec answer: otCountFrom 'afterThreshold' (minute 31).
-  S3_on_decided: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays: [{ date: HOLIDAY, name: 'Test Holiday' }], overtimeActive: true, overtimeFrom: '2026-12-01', leaveActive: true, leaveFrom: '2026-12-01', otCountFrom: 'afterThreshold' },
+  S3_on_decided: { ...BASE, shiftTemplatesActive: true, earlyLeaveDeductFrom: '2026-12-01', holidays: [{ date: HOLIDAY, name: 'Test Holiday' }], overtimeActive: true, overtimeFrom: '2026-12-01', leaveActive: true, leaveFrom: '2026-12-01', leaveAutoDeduct: false, otCountFrom: 'afterThreshold' },
 }
 
 // S4: S3 with approved shift requests laid over the same people (portal against original, slip included; kept out of the rules check, which judges the shipped shifts).
@@ -128,7 +128,7 @@ export function generate(seed: number): Spec[] {
       for (let k = 0; k < n; k++) { const d = '2026-12-' + String(day0 + k).padStart(2, '0'); if (dowOf(d) !== 0 && d !== HOLIDAY) dates.push(d) }
       if (dates.length) {
         const half = dates.length === 1 && r.chance(0.35)
-        leave.push({ employeeId: id, type: r.pick(['annual', 'sick', 'unpaid', 'casual']), dates, halfDay: half, status: r.pick(['approved', 'approved', 'approved', 'pending']), from: dates[0] })
+        leave.push({ employeeId: id, type: r.pick(['annual', 'sick', 'casual']), dates, halfDay: half, status: r.pick(['approved', 'approved', 'approved', 'pending']), from: dates[0] })
         if (leave[0].status === 'approved') dates.forEach((d) => leaveDays.add(d))
         if (leave[0].status === 'pending') { /* pending leave is not applied: the day is judged on the punches */ }
       }
@@ -361,7 +361,7 @@ describe('synthetic payroll: 500 dummy employees', () => {
     for (const sk of Object.keys(SCEN)) {
       const rows = slipRows.filter((x) => x.scenario === sk)
       const tally: Record<string, { n: number; ids: string[]; example?: any }> = {}
-      let unpaidHalfSeen = 0, capDaysSeen = 0, sundayLatesSeen = 0
+      let capDaysSeen = 0, sundayLatesSeen = 0
       const note = (key: string, id: string, ex?: any) => { const t = (tally[key] = tally[key] || { n: 0, ids: [] }); t.n++; if (t.ids.length < 8) t.ids.push(id); if (ex && !t.example) t.example = ex }
       let checks = 0
       let specIdx = -1
@@ -387,7 +387,7 @@ describe('synthetic payroll: 500 dummy employees', () => {
           const lv = leaveMap[d]
           if (!pl) {
             if (nonWork) continue
-            if (lv) { const unpaid = lv.type === 'unpaid'; absentFull += unpaid ? (lv.halfDay ? 0.5 : 1) : (lv.halfDay ? 0.5 : 0); continue }
+            if (lv) { absentFull += lv.halfDay ? 0.5 : 0; continue }
             absentFull++
             continue
           }
@@ -475,12 +475,8 @@ describe('synthetic payroll: 500 dummy employees', () => {
         const quirk = days.filter((d) => sp.punches[d] && sp.punches[d].length === 2 && sp.punches[d].every((p) => p.type === 'in')).length
         if (quirk) note('INFO two in-taps 30+ min apart are read as punched out (rule: a missing punch-out)', id, { days: quirk })
         if (sp.exitDate) note('INFO person who exited mid month: the slip engine charges absences after the exit day (the exit guard sits outside the engine)', id, { exit: sp.exitDate, absentDays: slip.actualAbsentDays })
-        const unpaidHalf = sp.leave.some((l) => l.status === 'approved' && l.type === 'unpaid' && l.halfDay && l.dates.some((d: string) => d >= per.periodStart && d <= per.periodEnd))
-        if (unpaidHalf) {   // 18 Dec 2026: fixed, an unpaid half day docks half. The reference above counts 0.5; the R0 check against the slip is the proof. Counted here as a case seen.
-          unpaidHalfSeen++
-        }
       }
-      out[sk] = { checks, tally, unpaidHalfSeen, capDaysSeen, sundayLatesSeen }
+      out[sk] = { checks, tally, capDaysSeen, sundayLatesSeen }
     }
     results.rules = out
     // gather: how many dummy fields did each stage see
@@ -518,7 +514,6 @@ describe('synthetic payroll: 500 dummy employees', () => {
       expect(keys.filter((k) => /^R4 weekday/.test(k) && sk === 'S3_on_decided'), sk + ' S3 overtime minutes').toEqual([])
       if (sk !== 'S0_shipped_blank_countsFrom') expect(out[sk].sundayLatesSeen, sk + ' exercised Sunday arrivals after start+30').toBeGreaterThan(0)
       if (sk.startsWith('S2') || sk.startsWith('S3')) expect(out[sk].capDaysSeen, sk + ' exercised days that go over the cap').toBeGreaterThan(0)
-      if (sk !== 'S0_shipped_blank_countsFrom') expect(out[sk].unpaidHalfSeen, sk + ' exercised unpaid half days').toBeGreaterThan(0)
     }
     const exercised = Object.keys(SCEN).reduce((a, sk) => a + (results.otStat[sk] ? results.otStat[sk].daysOver180 : 0), 0)
     expect(exercised, 'days over their cap (180 weekday, 360 Sunday or holiday) by the (old) uncapped reading must now be 0').toBe(0)

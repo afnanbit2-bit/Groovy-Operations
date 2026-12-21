@@ -36,7 +36,7 @@ onMounted(async () => {
 const waiting = (s: string) => s === 'idle' || s === 'loading'
 const loan = computed(() => (ls.myStatus === 'ready' ? loanCard(ls.myRows) : null))
 const adv = computed(() => (rq.advStatus === 'ready' ? advanceCard(rq.adv) : null))
-const leave = computed(() => (lv.state === 'on' && lv.status === 'ready' && myEmp.value ? leaveCard(lv.policy, lv.rows, myEmp.value, lv.year, todayKarachi()) : null))
+const leave = computed(() => (lv.state === 'on' && lv.status === 'ready' && myEmp.value ? leaveCard(lv.policy, lv.rows, myEmp.value, lv.year, todayKarachi(), lv.balanceFor(myEmp.value)) : null))
 const leaveWaiting = computed(() => lv.status === 'idle' || lv.status === 'loading' || (lv.state === 'on' && !myEmp.value))
 const bdays = computed(() => upcoming(bs.items, todayKarachi()))
 const todayN = computed(() => bdays.value.filter((b) => b.today).length)

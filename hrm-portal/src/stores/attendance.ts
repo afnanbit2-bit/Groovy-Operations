@@ -14,7 +14,7 @@ import type { DayData, LiveRec, PunchRec, SyncMeta } from '@/data/attendanceSour
 import * as A from '@/logic/attendance'
 import * as C from '@/logic/corrections'
 import * as S from '@/logic/shifts'
-import { addDays, leaveActiveOn, leavePolicy, slipGuard, todayKarachi } from '@/logic/leave'
+import { addDays, autoFromDay, autoOn, dow, isDay, leaveActiveOn, leavePolicy, slipGuard, todayKarachi } from '@/logic/leave'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
 import { countsOn } from '@/logic/policyStart'
@@ -153,6 +153,19 @@ export const useAttendanceStore = defineStore('attendance', () => {
       return { map: {}, unread: true }
     }
   }
+  /** Leave rules v2: while auto-deduction is in force, the first day to read (the start of the leave year that holds `start`, or leaveFrom) and every leave request and reversal. `from` = start and no `auto` when it is off. */
+  async function readAuto(start: string, end: string): Promise<{ from: string; auto?: A.RangeInput['auto']; unread: boolean }> {
+    const lpol = leavePolicy(rawPolicy.value)
+    const last = end > today.value ? today.value : end
+    if (!autoOn(lpol, last)) return { from: start, unread: false }
+    const from = autoFromDay(lpol, start)
+    try {
+      const [rows, adj] = await Promise.all([store.value.list<Rec>('Leave Application', undefined, { fresh: true }), store.value.list<Rec>('Leave Adjustment', undefined, { fresh: true })])
+      return { from: from < start ? from : start, auto: { rows: rows.map((r) => storedRow('Leave Application', r)), adjustments: adj.map((r) => storedRow('Leave Adjustment', r)), from }, unread: false }
+    } catch {
+      return { from: from < start ? from : start, unread: true }
+    }
+  }
   async function readDay(date: string, fresh = false): Promise<DayData | null> {
     if (!fresh && date !== today.value && cache.has(date)) return cache.get(date) ?? null
     const d = await useAttendanceSource().getDay(date)
@@ -189,7 +202,8 @@ export const useAttendanceStore = defineStore('attendance', () => {
   async function loadSpanInput(start: string, end: string): Promise<Omit<A.RangeInput, 'startDay' | 'endDay'>> {
     today.value = todayKarachi()
     await loadBase()
-    const days = A.rangeDays(start, end, today.value)
+    const au = await readAuto(start, end)
+    const days = A.rangeDays(au.from, end, today.value)
     const failed: string[] = []
     const data: Record<string, DayData | null> = {}
     await Promise.all(
@@ -202,14 +216,15 @@ export const useAttendanceStore = defineStore('attendance', () => {
         }
       }),
     )
-    const [corr, exc, lv, srq] = await Promise.all([readCorrections(start, end), readExcuses(start, end), readLeave(start, end), readShiftRequests(start, end)])
-    return { employees: people.value, policies: rawPolicy.value, data, failed, today: today.value, corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread }
+    const [corr, exc, lv, srq] = await Promise.all([readCorrections(au.from, end), readExcuses(start, end), readLeave(au.from, end), readShiftRequests(start, end)])
+    return { employees: people.value, policies: rawPolicy.value, data, failed, today: today.value, corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread || au.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread, ...(au.auto ? { auto: au.auto } : {}) }
   }
   async function loadMonth(monthKey: string): Promise<MonthBundle> {
     today.value = todayKarachi()
     await loadBase()
     const r = A.monthRange(monthKey, today.value)
-    const days = A.rangeDays(r.start, r.end, today.value)
+    const au = await readAuto(r.start, r.end)
+    const days = A.rangeDays(au.from, r.end, today.value)
     const failed: string[] = []
     const data: Record<string, DayData | null> = {}
     await Promise.all(
@@ -222,10 +237,10 @@ export const useAttendanceStore = defineStore('attendance', () => {
         }
       }),
     )
-    const [corr, exc, lv, srq] = await Promise.all([readCorrections(r.start, r.end), readExcuses(r.start, r.end), readLeave(r.start, r.end), readShiftRequests(r.start, r.end)])
+    const [corr, exc, lv, srq] = await Promise.all([readCorrections(au.from, r.end), readExcuses(r.start, r.end), readLeave(au.from, r.end), readShiftRequests(r.start, r.end)])
     const range = A.computeRange({
       employees: people.value, policies: rawPolicy.value, data, failed, startDay: r.start, endDay: r.end, today: today.value,
-      corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread,
+      corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread || au.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread, ...(au.auto ? { auto: au.auto } : {}),
     })
     const rows = A.monthRows(people.value, range.byEmp, rawPolicy.value, monthKey)
     // the list of days that can be excused: every missing punch-out / early leave, from the same day facts the tally used
@@ -252,6 +267,50 @@ export const useAttendanceStore = defineStore('attendance', () => {
         }
       }
     return { monthKey, range, rows, outList, today: today.value }
+  }
+
+  /**
+   * Every person's absences with no request from `start` to `end` (days before today), for the leave balances. Staff only. `unread` = some day, correction or leave read failed,
+   * so the figures cannot be trusted (the caller says so and does not show a made-up number).
+   */
+  async function loadAbsences(start: string, end: string): Promise<{ byEmp: Record<string, A.Absence[]>; unread: boolean }> {
+    const span = await loadSpanInput(start, end)
+    const r = A.computeRange({ ...span, auto: undefined, startDay: start, endDay: end, collectAbsences: true })
+    const byEmp: Record<string, A.Absence[]> = {}
+    for (const e of people.value) byEmp[e._id] = r.byEmp[e._id]?.absentDays || []
+    return { byEmp, unread: r.failedDays.length > 0 || !!r.leaveUnread || !!r.correctionsUnread }
+  }
+  /**
+   * A worker's OWN absences (a worker can read only their own punches, so this is worked out from them): a working day (not a Sunday, not on the holiday list the owner's copy carries)
+   * with no punch and no approved leave, from `start` to `end`. Corrections an approver made by hand are not readable by a worker, so on such a day this can differ from payroll:
+   * the approvers' screens and the payslip are the record. Returns null when the person has no clock number (nothing is counted for them).
+   */
+  async function loadOwnAbsences(start: string, end: string, holidays: string[], approved: Record<string, { half: boolean }>): Promise<{ list: A.Absence[]; unread: boolean } | null> {
+    await loadBase()
+    const me = people.value[0]
+    const k40 = me ? String(me.k40UserId == null ? '' : me.k40UserId).trim() : ''
+    if (!k40) return null
+    const join = me && typeof me.joinDate === 'string' && isDay(me.joinDate) ? me.joinDate : ''
+    const hol = new Set(holidays)
+    const days = A.rangeDays(start, end, today.value).filter((d) => dow(d) !== 0 && !hol.has(d) && (!join || d >= join))
+    const list: A.Absence[] = []
+    let unread = false
+    for (let i = 0; i < days.length; i += 12) {
+      await Promise.all(
+        days.slice(i, i + 12).map(async (d) => {
+          try {
+            const m = await useAttendanceSource().getPerson(d, k40)
+            if (m && Object.keys(m).length) return
+            const lv = approved[d]
+            if (!lv) list.push({ d, n: 1 })
+            else if (lv.half) list.push({ d, n: 0.5 })
+          } catch {
+            unread = true
+          }
+        }),
+      )
+    }
+    return { list: list.sort((a, b) => a.d.localeCompare(b.d)), unread }
   }
 
   // ---- a worker's own days (the only reads a worker makes: attendance/{date}/{their own device id}) ----
@@ -371,5 +430,5 @@ export const useAttendanceStore = defineStore('attendance', () => {
     return slipGuard(empId, dates, await slips(empId))
   }
 
-  return { people, rawPolicy, policy, baseStatus, baseError, today, meta, metaStatus, live, isStaff, actingAs, canCorrect, canExcuse, correctionsWriteOn, loadBase, loadMeta, loadLive, loadDay, loadMonth, loadSpanInput, loadOwn, ownDay, saveCorrection, correctionOf, excuse, slipCheck, cache }
+  return { people, rawPolicy, policy, baseStatus, baseError, today, meta, metaStatus, live, isStaff, actingAs, canCorrect, canExcuse, correctionsWriteOn, loadBase, loadMeta, loadAbsences, loadOwnAbsences, loadLive, loadDay, loadMonth, loadSpanInput, loadOwn, ownDay, saveCorrection, correctionOf, excuse, slipCheck, cache }
 })

@@ -54,6 +54,15 @@ export function devFloor(): boolean {
   }
 }
 /** `?devholidays=1` (localhost simulation only) seeds a saved 2026 list in the shape the main app stores: [{date, name}], the mock's own list. */
+/** `?devleave=upcoming` (localhost simulation only): leave is switched on but opens 10 days from today, so the "Leave opens on" state can be seen. Otherwise leave opened on 1 Jan 2026. */
+function devLeaveFrom(): string {
+  try {
+    if (new URLSearchParams(location.search).get('devleave') === 'upcoming') return new Date(Date.now() + 5 * 3600000 + 10 * 86400000).toISOString().slice(0, 10)
+  } catch {
+    /* no location: the default */
+  }
+  return '2026-01-01'
+}
 /** `?devmirror=off` (localhost simulation only, read once when the in-memory data is built): the worker copy of the leave rules does not exist yet. */
 export function devMirrorOff(): boolean {
   try {
@@ -261,10 +270,10 @@ function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<st
   return {
     ...out,
     // The worker copy of the leave rules, as the Policy save writes it. `?devmirror=off` (localhost simulation) leaves it out: a worker then sees the "ask Mustafa" fallback and an owner sees the one-click fix.
-    ...(devMirrorOff() ? {} : { hrm_policy_public: { leave: { leaveActive: true, leaveFrom: '2026-01-01', leaveYearStart: '01-01', leaveDaysAnnual: 14, leaveDaysCasual: 8, leaveDaysSick: 8, updatedAt: Date.now() - 86400000 } } }),
+    ...(devMirrorOff() ? {} : { hrm_policy_public: { leave: { leaveActive: true, leaveFrom: devLeaveFrom(), leaveYearStart: '01-01', leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveHolidays: [], updatedAt: Date.now() - 86400000 } } }),
     hrm_policies: {
       main: {
-        attendanceCountsFrom: month1, leaveActive: true, leaveFrom: '2026-01-01', leaveDaysAnnual: 14, leaveDaysCasual: 8, leaveDaysSick: 8, holidays: [],
+        attendanceCountsFrom: month1, leaveActive: true, leaveFrom: devLeaveFrom(), leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveApprovers: 'owners,mustafa', holidays: [],
         // earlyLeaveDeductFrom: the real policy leaves it blank until the planned start, 5 Jan 2027 (report only before that); the fixture sets it so deductions show up
         shiftTemplatesActive: true, shiftTemplatesFrom: month1, lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: month1,
         defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, overtimeActive: true, overtimeFrom: month1, otMinGrade: 'P4', workingDaysPerMonth: 26,

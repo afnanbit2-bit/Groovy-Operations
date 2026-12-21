@@ -9,7 +9,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { DayData, PunchRec } from '@/data/attendanceSource'
 import { applyDay as corrApplyDay } from './corrections'
-import { addDays, dow, isDay, leaveActiveOn, leaveIsPaid, leavePolicy } from './leave'
+import { addDays, autoOn, deriveAuto, dow, isDay, leaveActiveOn, leavePolicy, leaveTypeOk, type Absence, type AdjustmentLike, type LeaveRow } from './leave'
+export type { Absence } from './leave'
 import * as sh from './shifts'
 import { countsOn } from './policyStart'
 import { isActiveEmployee } from './active'
@@ -35,19 +36,20 @@ export function punchesByUser(dayData: DayData | Rec | null | undefined): Record
 export interface LeaveDay {
   id: string
   type: string
+  /** always true: every leave type GRVY has is paid (there is no unpaid leave); kept because payslips store it */
   paid: boolean
   half: boolean
 }
-/** hleaveMap: rows -> {empId: {day: {id,type,paid,half}}}, approved only, limited to the range. */
+/** hleaveMap: rows -> {empId: {day: {id,type,paid,half}}}, approved only, limited to the range. A row of a type GRVY does not have (an old 'unpaid' one) covers nothing. */
 export function leaveMap(rows: Rec[], startDay?: string, endDay?: string): Record<string, Record<string, LeaveDay>> {
   const m: Record<string, Record<string, LeaveDay>> = {}
   ;(Array.isArray(rows) ? rows : []).forEach((r) => {
-    if (!r || r.status !== 'approved' || !r.employeeId || !Array.isArray(r.dates)) return
+    if (!r || r.status !== 'approved' || !r.employeeId || !Array.isArray(r.dates) || !leaveTypeOk(r.type)) return
     r.dates.forEach((d: unknown) => {
       if (typeof d !== 'string' || (startDay && d < startDay) || (endDay && d > endDay)) return
       const prev = m[r.employeeId] && m[r.employeeId][d]
       if (prev && !prev.half) return
-      ;(m[r.employeeId] = m[r.employeeId] || {})[d] = { id: r._id || '', type: r.type, paid: leaveIsPaid(r.type), half: r.halfDay === true }
+      ;(m[r.employeeId] = m[r.employeeId] || {})[d] = { id: r._id || '', type: r.type, paid: true, half: r.halfDay === true }
     })
   })
   return m
@@ -85,6 +87,13 @@ export interface RangeInput {
   corrUnread?: boolean
   leave?: Record<string, Record<string, LeaveDay>>
   leaveUnread?: boolean
+  /**
+   * Auto-deduction (leave rules v2): an absence with no request comes off Annual, then Casual instead of being docked. Needs the person's WHOLE leave year (so `data`, `leave`
+   * and `corrMap` must cover `from`..endDay, `from` = leave.autoFromDay) and every leave request (any status) and reversal. Absent = no auto-deduction, exactly as before.
+   */
+  auto?: { rows: Rec[]; adjustments: Rec[]; from: string }
+  /** keep each person's absent days (with no request) in `absentDays`: what the leave balances are built from */
+  collectAbsences?: boolean
   excuses?: Record<string, Rec>
   excusesUnread?: boolean
   /** the APPROVED shift requests that touch the range (an approved request changes a person's shift for its days) */
@@ -104,7 +113,14 @@ export interface Tallied extends sh.Tally {
   corrDays?: Array<{ d: string; t: string }>
   leaveDays?: Array<Rec>
   leavePaid?: number
-  leaveUnpaid?: number
+  /** days of absence taken from leave automatically inside the range (also listed in leaveDays with auto: true) */
+  leaveAuto?: number
+  /** days an approver reversed (absences that turned out to be approved): not an absence, nothing taken */
+  autoReversed?: Array<{ d: string; n: number }>
+  /** the part of an absence that no leave covered (it stays absent and is docked) */
+  autoCut?: Array<{ d: string; n: number }>
+  /** this person's absences with no request, only when collectAbsences is set */
+  absentDays?: Absence[]
   excusesUnread?: boolean
 }
 export interface RangeResult {
@@ -143,12 +159,19 @@ export function computeRange(inp: RangeInput): RangeResult {
   const tallyOn = sh.activeOn(spol, lastDay)
   const otOn = !!(tallyOn && sh.otActiveOn(spol, lastDay))
   // Only days on or after the live policy start (attendanceCountsFrom, as payroll reads it) are counted: a day before it is neither late nor absent nor in any rate.
-  const days = rangeDays(inp.startDay, inp.endDay, inp.today).filter((d) => countsOn(inp.policies, d, 'attendance'))
+  const lpol = leavePolicy(inp.policies)
+  // Auto-deduction only exists while leave is in force from leaveFrom with the switch on, and only when the caller loaded the whole leave year (inp.auto): otherwise nothing below differs from before.
+  const auto = inp.auto && autoOn(lpol, lastDay) ? inp.auto : null
+  const loopFrom = auto && auto.from < inp.startDay ? auto.from : inp.startDay
+  // the days of the range count only from the policy start (as before); the days before the range (auto-deduction's leave year) are all walked: an absence there used leave whether or not pay was docked for it
+  const allDays = rangeDays(loopFrom, inp.endDay, inp.today).filter((d) => d < inp.startDay || countsOn(inp.policies, d, 'attendance'))
+  const days = allDays.filter((d) => d >= inp.startDay)
   const failed = (inp.failed || []).slice()
+  // a day BEFORE the range that could not be read may have been an absence: the figures are then unknown, so every day of the range is recorded as unread (fails closed)
+  if (auto && failed.some((d) => d < inp.startDay)) days.forEach((d) => failed.indexOf(d) < 0 && failed.push(d))
   const corrUnread = !!inp.corrUnread
   if (corrUnread) days.forEach((d) => failed.indexOf(d) < 0 && failed.push(d))
   const leaveUnread = !!inp.leaveUnread
-  const lpol = leavePolicy(inp.policies)
   if (leaveUnread && leaveActiveOn(lpol, lastDay)) days.forEach((d) => failed.indexOf(d) < 0 && failed.push(d))
   // shift requests (js/hrm.js _computeAttendanceRange): a failed read FAILS CLOSED, only while templates are in force; the list is then empty
   const srqUnread = !!inp.shiftRequestsUnread && tallyOn
@@ -178,7 +201,18 @@ export function computeRange(inp: RangeInput): RangeResult {
     joinFrom[e._id] = typeof e.joinDate === 'string' && isDay(e.joinDate) && !isProvisionalJoinDate(e, seed) ? e.joinDate : ''
   })
 
-  days.forEach((date) => {
+  // the days before the range (auto-deduction only) are walked with the same rules into a scratch tally, so their absences are known and nothing else counts them
+  const scratch: Record<string, Tallied> = {}
+  const absAll: Record<string, Absence[]> = {}
+  const keep = !!auto || !!inp.collectAbsences
+  emps.forEach((e) => {
+    scratch[e._id] = { present: 0, late: 0, absent: 0 } as Tallied
+    if (tallyOn) Object.assign(scratch[e._id], sh.tallyNew())
+    if (otOn) scratch[e._id].otDays = []
+  })
+  allDays.forEach((date) => {
+    const inWin = date >= inp.startDay
+    const T = inWin ? byEmp : scratch
     const isSunday = dow(date) === 0
     const isHoliday = !!(tallyOn && sh.holidayOf(spol, date))
     const lateOn = countsOn(inp.policies, date, 'late')
@@ -197,7 +231,7 @@ export function computeRange(inp: RangeInput): RangeResult {
       const hasAnyPunch = !!(u && Array.isArray(u.punches) && u.punches.length > 0)
       const fl = dayFlags[k40] || null
       const lv = hasLeave && lmap[e._id] && lmap[e._id][date] && leaveActiveOn(lpol, date) ? lmap[e._id][date] : null
-      const b = byEmp[e._id]
+      const b = T[e._id]
       if (fl || (hasCorr && hasAnyPunch && u.punches.some((p) => p && p.corrected))) (b.corrDays = b.corrDays || []).push({ d: date, t: fl ? fl.type : 'punch' })
       if (fl && fl.unpaid) {
         if (hasAnyPunch) anyPunch = true
@@ -206,25 +240,49 @@ export function computeRange(inp: RangeInput): RangeResult {
         anyPunch = true
         b.present++
         const judge = !(fl && fl.noJudge) && !lv
-        if (lv && !(fl && fl.unpaid)) (b.leaveDays = b.leaveDays || []).push({ d: date, t: lv.type, paid: lv.paid, half: lv.half, worked: true })
+        if (lv && !(fl && fl.unpaid) && inWin) (b.leaveDays = b.leaveDays || []).push({ d: date, t: lv.type, paid: lv.paid, half: lv.half, worked: true })
         if (judge && u && u.firstIn && lateOn && sh.isLatePunch(u.firstIn, e, date, spol, srq)) b.late++
         if (tallyOn && judge && earlyOn) sh.tallyDay(b, sh.dayFacts(e, date, u ? u.punches : [], spol, sh.excusedOf(excuses, e._id, date), date < noPunchBefore, srq), date, spol)
         if (otOn && judge) sh.otTallyDay(b, sh.computeOt(e, date, u ? u.punches : [], spol, date < noPunchBefore, srq), date)
       } else if (!isSunday && !isHoliday) {
         if (lv) {
-          ;(b.leaveDays = b.leaveDays || []).push({ d: date, t: lv.type, paid: lv.paid, half: lv.half })
-          if (lv.paid) {
-            b.leavePaid = (b.leavePaid || 0) + (lv.half ? 0.5 : 1)
-            if (lv.half) b.absent += 0.5
-          } else {
-            b.leaveUnpaid = (b.leaveUnpaid || 0) + (lv.half ? 0.5 : 1)
-            b.absent += lv.half ? 0.5 : 1
+          if (inWin) (b.leaveDays = b.leaveDays || []).push({ d: date, t: lv.type, paid: lv.paid, half: lv.half })
+          b.leavePaid = (b.leavePaid || 0) + (lv.half ? 0.5 : 1)
+          if (lv.half) {
+            b.absent += 0.5
+            if (keep) (absAll[e._id] = absAll[e._id] || []).push({ d: date, n: 0.5 })
           }
-        } else b.absent++
+        } else {
+          b.absent++
+          if (keep) (absAll[e._id] = absAll[e._id] || []).push({ d: date, n: 1 })
+        }
       }
     })
-    if (trackedCount && !anyPunch && !isSunday && !isHoliday && date < noPunchBefore && !failedSet.has(date)) noPunchDays.push(date)
+    if (inWin && trackedCount && !anyPunch && !isSunday && !isHoliday && date < noPunchBefore && !failedSet.has(date)) noPunchDays.push(date)
   })
+  if (auto) {
+    const rowsBy: Record<string, LeaveRow[]> = {}
+    for (const r of auto.rows as unknown as LeaveRow[]) if (r && r.employeeId) (rowsBy[r.employeeId] = rowsBy[r.employeeId] || []).push(r)
+    emps.forEach((e) => {
+      const abs = absAll[e._id]
+      if (!abs || !abs.length) return
+      const b = byEmp[e._id]
+      for (const ev of deriveAuto(lpol, rowsBy[e._id] || [], e._id, abs, auto.adjustments as unknown as AdjustmentLike[])) {
+        if (ev.d < inp.startDay || ev.d > lastDay) continue
+        if (ev.reversed) {
+          b.absent -= ev.n
+          ;(b.autoReversed = b.autoReversed || []).push({ d: ev.d, n: ev.n })
+          continue
+        }
+        const covered = ev.taken.reduce((n, x) => n + x.days, 0)
+        b.absent -= covered
+        if (covered) b.leaveAuto = (b.leaveAuto || 0) + covered
+        for (const x of ev.taken) (b.leaveDays = b.leaveDays || []).push({ d: ev.d, t: x.type, paid: true, half: x.days === 0.5, auto: true })
+        if (ev.cut > 0) (b.autoCut = b.autoCut || []).push({ d: ev.d, n: ev.cut })
+      }
+    })
+  }
+  if (inp.collectAbsences) emps.forEach((e) => (byEmp[e._id].absentDays = (absAll[e._id] || []).filter((a) => a.d >= inp.startDay)))
   const res: RangeResult = { byEmp, startDay: inp.startDay, endDay: lastDay, days, noPunchDays, failedDays: failed, trackedCount, excusesUnread }
   if (leaveUnread) res.leaveUnread = true
   if (corrUnread) res.correctionsUnread = true

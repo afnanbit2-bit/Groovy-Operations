@@ -648,15 +648,40 @@ service cloud.firestore {
       allow create, update: if isOwner() && doc == 'leave' && hppLeaveOk(request.resource.data);
       allow delete: if false;
       function hppLeaveOk(d) {
-        return d.keys().hasOnly(['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','updatedAt'])
-          && d.keys().hasAll(['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','updatedAt'])
+        // Leave rules v2 (Dec 2026): + half-day value and monthly cap, the auto-deduct switch and the holiday dates the worker view needs
+        return d.keys().hasOnly(['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveHolidays','updatedAt'])
+          && d.keys().hasAll(['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveHolidays','updatedAt'])
           && d.leaveActive is bool
           && d.leaveFrom is string && d.leaveFrom.size() <= 10
           && d.leaveYearStart is string && d.leaveYearStart.size() == 5
           && d.leaveDaysAnnual is int && d.leaveDaysAnnual >= 0 && d.leaveDaysAnnual <= 366
           && d.leaveDaysCasual is int && d.leaveDaysCasual >= 0 && d.leaveDaysCasual <= 366
           && d.leaveDaysSick is int && d.leaveDaysSick >= 0 && d.leaveDaysSick <= 366
+          && d.leaveHalfDayValue in [0.5, 1]
+          && d.leaveHalfDayMonthlyCap is int && d.leaveHalfDayMonthlyCap >= 0 && d.leaveHalfDayMonthlyCap <= 31
+          && d.leaveAutoDeduct is bool
+          && d.leaveHolidays is list && d.leaveHolidays.size() <= 60
           && d.updatedAt is int;
+      }
+    }
+    // Leave rules v2 (Dec 2026): a reversed auto-deducted absence. Create-only (never edited or deleted), id = employeeId_date, the three HRM approvers write it,
+    // staff and the worker's own login read it. Who counts as an approver is a UI setting; these rules only ever let afnan, ammar and mustafa write.
+    match /leave_adjustments/{id} {
+      allow read:   if isQaRead() || isOM()
+                    || (signedIn() && resource.data.get('employeeUsername', '') != '' && (resource.data.employeeUsername + '@groovy.op') == userEmail());
+      allow create: if isHrmExcuser() && hladjOk(request.resource.data, id);
+      function hladjOk(d, id) {
+        return d.keys().hasOnly(['employeeId','employeeName','employeeUsername','date','type','days','reason','by','byName','createdAt'])
+          && d.keys().hasAll(['employeeId','employeeName','employeeUsername','date','type','days','reason','by','byName','createdAt'])
+          && d.employeeId is string && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
+          && d.date is string && phIsDayStr(d.date) && id == d.employeeId + '_' + d.date
+          && d.employeeName is string && d.employeeName.size() <= 80
+          && d.employeeUsername is string && d.employeeUsername.size() <= 64
+          && d.type in ['annual','casual']
+          && d.days is number && d.days > 0 && d.days <= 1
+          && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300
+          && phBy(d.by) && d.byName is string && d.byName.size() <= 60
+          && d.createdAt is number && math.abs(d.createdAt - request.time.toMillis()) <= 300000;
       }
     }
     match /hrm_discounts/{doc} {

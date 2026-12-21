@@ -1846,7 +1846,7 @@ async function _renderAttendanceMonthly(){
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.late}</td>
           <td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.lateAbsentEquiv}</td>
           ${showEm?`<td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.early||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.missingOut||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.emq.earlyEq+r.emq.missingOutEq}</td>`:''}
-          <td style="padding:10px;text-align:center;color:var(--accent-urgent)">${r.s.absent}${Array.isArray(r.s.leaveDays)&&r.s.leaveDays.length&&typeof hleaveChipHTML==='function'?hleaveChipHTML(r.s.leaveDays.map(x=>x.d+' '+x.t+(x.half?' (half day)':'')+(x.paid?'':' (unpaid)')+(x.worked?' (worked)':'')).join(', '),'leave '+r.s.leaveDays.length):''}</td>
+          <td style="padding:10px;text-align:center;color:var(--accent-urgent)">${r.s.absent}${Array.isArray(r.s.leaveDays)&&r.s.leaveDays.length&&typeof hleaveChipHTML==='function'?hleaveChipHTML(r.s.leaveDays.map(x=>x.d+' '+x.t+(x.half?' (half day)':'')+(x.auto?' (taken automatically)':'')+(x.worked?' (worked)':'')).join(', '),'leave '+r.s.leaveDays.length):''}</td>
           <td style="padding:10px;text-align:center">${_hrmFmtPKR(r.deduction)}</td>
           <td style="padding:10px;text-align:center;font-weight:700">${_hrmFmtPKR(r.netEst)}</td>
         </tr>`;
@@ -1880,21 +1880,29 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   const otOn=!!(tallyOn&&typeof hshiftComputeOt==='function'&&hshiftOtActiveOn(spol,lastDay));
   let excuseMap={},excusesUnread=false;
 
+  // Leave rules v2: while leave is in force with auto-deduct on (from leaveFrom), an absence with no request comes off Annual, then Casual instead of being docked. That needs the
+  // person's WHOLE leave year, so the days from the start of that leave year up to the range are read and walked too (into a scratch tally: they count for nothing else).
+  // With leave off, or auto-deduct off, or before leaveFrom, autoOn is false and nothing below differs from before.
+  const lpol=typeof hleavePolicy==='function'&&typeof hleaveActiveOn==='function'?hleavePolicy(hrmPolicies||HRM_DEFAULT_POLICIES):null;
+  const autoOn=!!(lpol&&typeof hleaveAutoOn==='function'&&typeof hleaveDeriveAuto==='function'&&typeof hleaveLoadAutoCtx==='function'&&hleaveAutoOn(lpol,lastDay));
+  const loopFrom=autoOn&&hleaveAutoFromDay(lpol,startDay)<startDay?hleaveAutoFromDay(lpol,startDay):startDay;
   // Read each day in parallel via .get (one network call per day)
-  const days=[];
+  const days=[],allDays=[];
   if(!isNaN(_payDayNum(startDay))&&!isNaN(_payDayNum(lastDay))){
-    for(let d=startDay,n=0;d<=lastDay&&n<400;d=_payAddDays(d,1),n++)days.push(d);
+    for(let d=loopFrom,n=0;d<=lastDay&&n<400;d=_payAddDays(d,1),n++){allDays.push(d);if(d>=startDay)days.push(d);}
   }
   // A day whose read FAILED looks exactly like a day nobody punched (the snapshot is null either way), so the failures are
   // recorded: the payroll page says "could not be read" instead of blaming a holiday, and the result is never cached.
   const failedDays=[];
-  const snaps=await Promise.all(days.map(date=>rtdbGet(rtdbRef(rtdb,`attendance/${date}`)).catch(()=>{failedDays.push(date);return null;})));
+  const snaps=await Promise.all(allDays.map(date=>rtdbGet(rtdbRef(rtdb,`attendance/${date}`)).catch(()=>{failedDays.push(date);return null;})));
+  // a day BEFORE the range that could not be read may have been an absence: the figures are then unknown, so every day of the range is recorded as unread (fails closed)
+  if(autoOn&&failedDays.some(d=>d<startDay))days.forEach(d=>{if(failedDays.indexOf(d)<0)failedDays.push(d);});
   failedDays.sort();
   // Manual attendance correction: the range's corrections, read once (one range query). A read that failed FAILS CLOSED: every day of the range is recorded
   // as unread (failedDays, which already keeps a payslip from being approved and a past month from being cached) and correctionsUnread says why.
   let corrMap={},correctionsUnread=false;
   if(typeof hcorrLoad==='function'){
-    const cr=await hcorrLoad(startDay,lastDay);
+    const cr=await hcorrLoad(loopFrom,lastDay);
     if(cr.unread){
       correctionsUnread=true;
       days.forEach(d=>{if(failedDays.indexOf(d)<0)failedDays.push(d);});
@@ -1905,14 +1913,22 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   // Leave management: the range's APPROVED leave, read once, and only while leave is switched on (leaveActive, from leaveFrom). A read that failed FAILS CLOSED like the
   // corrections above: every day is recorded as unread (so no payslip is approved on it) and leaveUnread says why. With leave off nothing is read and nothing changes.
   let leaveMap={},leaveUnread=false;
-  const lpol=typeof hleavePolicy==='function'&&typeof hleaveActiveOn==='function'?hleavePolicy(hrmPolicies||HRM_DEFAULT_POLICIES):null;
+  let autoCtx=null;
   if(lpol&&typeof hleaveLoad==='function'&&hleaveActiveOn(lpol,lastDay)){
-    const lr=await hleaveLoad(startDay,lastDay);
+    const lr=await hleaveLoad(loopFrom,lastDay);
     if(lr.unread){
       leaveUnread=true;
       days.forEach(d=>{if(failedDays.indexOf(d)<0)failedDays.push(d);});
       failedDays.sort();
     }else leaveMap=lr.map;
+  }
+  if(autoOn&&!leaveUnread){
+    const ac=await hleaveLoadAutoCtx(loopFrom);   // every request (any status) and every reversal of the leave year, not only the range
+    if(ac.unread){
+      leaveUnread=true;
+      days.forEach(d=>{if(failedDays.indexOf(d)<0)failedDays.push(d);});
+      failedDays.sort();
+    }else autoCtx=ac;
   }
   const hasLeave=Object.keys(leaveMap).length>0;
   // Shift requests: an APPROVED request changes a person's shift for the days it covers, so late, early leave, missing punch-out and overtime in this range use it
@@ -1964,8 +1980,13 @@ async function _computeAttendanceRange(startDay,endDay,opts){
   const _seed=_provisionalJoinDateValue();
   const joinFrom={};
   allEmployees.forEach(e=>{joinFrom[e._id]=(typeof e.joinDate==='string'&&!_payBadDay(e.joinDate)&&!_isProvisionalJoinDate(e,_seed))?e.joinDate:'';});
+  // the days before the range (auto-deduction only) are walked with the same rules into a scratch tally, so their absences are known and nothing else counts them
+  const scratch={},absAll={};
+  allEmployees.forEach(e=>{scratch[e._id]={present:0,late:0,absent:0};if(tallyOn)Object.assign(scratch[e._id],hshiftTallyNew());if(otOn)scratch[e._id].otDays=[];});
   snaps.forEach((snap,idx)=>{
-    const date=days[idx];
+    const date=allDays[idx];
+    const inWin=date>=startDay;
+    const T=inWin?byEmp:scratch;
     const isSunday=_payDow(date)===0; // 0=Sun ... 6=Sat
     // Shift timings Phase 4: a public holiday (only while templates are in force that day) is treated like Sunday: nobody is absent
     const isHoliday=!!(tallyOn&&typeof hshiftHolidayOf==='function'&&hshiftHolidayOf(spol,date));
@@ -1990,38 +2011,59 @@ async function _computeAttendanceRange(startDay,endDay,opts){
       const lv=hasLeave&&leaveMap[e._id]&&leaveMap[e._id][date]&&hleaveActiveOn(lpol,date)?leaveMap[e._id][date]:null;
       if(fl||(hasCorr&&hasAnyPunch&&u.punches.some(p=>p&&p.corrected))){
         // Manual attendance correction (only a day with a correction gets here): the day is tallied once, exactly as a real day would be, and listed in corrDays.
-        (byEmp[e._id].corrDays=byEmp[e._id].corrDays||[]).push({d:date,t:fl?fl.type:'punch'});
+        (T[e._id].corrDays=T[e._id].corrDays||[]).push({d:date,t:fl?fl.type:'punch'});
       }
       if(fl&&fl.unpaid){
         // an unpaid day: an absence on a working day, whatever the machine recorded; no late, early leave or overtime is judged from it
         if(hasAnyPunch)anyPunch=true;
-        if(!isSunday&&!isHoliday)byEmp[e._id].absent++;
+        if(!isSunday&&!isHoliday)T[e._id].absent++;
       } else if(hasAnyPunch||(fl&&fl.present)){
         anyPunch=true;
-        byEmp[e._id].present++;
+        T[e._id].present++;
         // machine down (a present day with no times given): the day counts present and nothing is judged late, early or overtime
         // on approved leave the day is not judged either (a half-day leave person arriving at noon is not late); it is listed as worked on leave
         const judge=!(fl&&fl.noJudge)&&!lv;
-        if(lv&&!(fl&&fl.unpaid))(byEmp[e._id].leaveDays=byEmp[e._id].leaveDays||[]).push({d:date,t:lv.type,paid:lv.paid,half:lv.half,worked:true});
-        if(judge&&u&&u.firstIn&&_isLatePunch(u.firstIn,e,date,srq))byEmp[e._id].late++;
+        if(lv&&!(fl&&fl.unpaid)&&inWin)(T[e._id].leaveDays=T[e._id].leaveDays||[]).push({d:date,t:lv.type,paid:lv.paid,half:lv.half,worked:true});
+        if(judge&&u&&u.firstIn&&_isLatePunch(u.firstIn,e,date,srq))T[e._id].late++;
         // a day still going on (today) cannot be a missing punch-out or an early leave
-        if(tallyOn&&judge)hshiftTallyDay(byEmp[e._id],hshiftDayFacts(e,date,u?u.punches:[],spol,hshiftExcusedOf(excuseMap,e._id,date),date<noPunchBefore,srq),date,spol);
-        if(otOn&&judge)hshiftOtTallyDay(byEmp[e._id],hshiftComputeOt(e,date,u?u.punches:[],spol,date<noPunchBefore,srq),date);
+        if(tallyOn&&judge)hshiftTallyDay(T[e._id],hshiftDayFacts(e,date,u?u.punches:[],spol,hshiftExcusedOf(excuseMap,e._id,date),date<noPunchBefore,srq),date,spol);
+        if(otOn&&judge)hshiftOtTallyDay(T[e._id],hshiftComputeOt(e,date,u?u.punches:[],spol,date<noPunchBefore,srq),date);
       } else if(!isSunday&&!isHoliday){
         // Absent only on working days (Mon–Sat). Sundays and public holidays are off and not counted.
         if(lv){
-          // Leave management: approved leave on a day with no punch. PAID leave is not an absence (a half day leaves 0.5 absent); UNPAID leave stays an absence (a half day is half an absence, 18 Dec 2026),
-          // so the existing absence path deducts it once, at the same daily rate as any absent day.
-          const b=byEmp[e._id];
-          (b.leaveDays=b.leaveDays||[]).push({d:date,t:lv.type,paid:lv.paid,half:lv.half});
-          if(lv.paid){b.leavePaid=(b.leavePaid||0)+(lv.half?0.5:1);if(lv.half)b.absent+=0.5;}
-          else{b.leaveUnpaid=(b.leaveUnpaid||0)+(lv.half?0.5:1);b.absent+=lv.half?0.5:1;}
-        }else byEmp[e._id].absent++;
+          // Leave management: approved leave on a day with no punch is not an absence (a half day leaves 0.5 absent).
+          const b=T[e._id];
+          if(inWin)(b.leaveDays=b.leaveDays||[]).push({d:date,t:lv.type,paid:lv.paid,half:lv.half});
+          b.leavePaid=(b.leavePaid||0)+(lv.half?0.5:1);
+          if(lv.half){b.absent+=0.5;if(autoOn||opts.collectAbsences)(absAll[e._id]=absAll[e._id]||[]).push({d:date,n:0.5});}
+        }else{
+          T[e._id].absent++;
+          if(autoOn||opts.collectAbsences)(absAll[e._id]=absAll[e._id]||[]).push({d:date,n:1});
+        }
       }
     });
     // a day that could not be read is reported as that (failedDays), not as a day nobody punched
-    if(trackedCount&&!anyPunch&&!isSunday&&!isHoliday&&date<noPunchBefore&&!failedSet.has(date))noPunchDays.push(date);
+    if(inWin&&trackedCount&&!anyPunch&&!isSunday&&!isHoliday&&date<noPunchBefore&&!failedSet.has(date))noPunchDays.push(date);
   });
+  if(autoCtx){
+    const rowsBy={};
+    autoCtx.rows.forEach(r=>{if(r&&r.employeeId)(rowsBy[r.employeeId]=rowsBy[r.employeeId]||[]).push(r);});
+    allEmployees.forEach(e=>{
+      const abs=absAll[e._id];
+      if(!abs||!abs.length)return;
+      const b=byEmp[e._id];
+      hleaveDeriveAuto(lpol,rowsBy[e._id]||[],e._id,abs,autoCtx.adjustments).forEach(ev=>{
+        if(ev.d<startDay||ev.d>lastDay)return;
+        if(ev.reversed){b.absent-=ev.n;(b.autoReversed=b.autoReversed||[]).push({d:ev.d,n:ev.n});return;}
+        const covered=ev.taken.reduce((n,x)=>n+x.days,0);
+        b.absent-=covered;
+        if(covered)b.leaveAuto=(b.leaveAuto||0)+covered;
+        ev.taken.forEach(x=>(b.leaveDays=b.leaveDays||[]).push({d:ev.d,t:x.type,paid:true,half:x.days===0.5,auto:true}));
+        if(ev.cut>0)(b.autoCut=b.autoCut||[]).push({d:ev.d,n:ev.cut});
+      });
+    });
+  }
+  if(opts.collectAbsences)allEmployees.forEach(e=>{byEmp[e._id].absentDays=(absAll[e._id]||[]).filter(a=>a.d>=startDay);});
   const res={byEmp,startDay,endDay:lastDay,days,noPunchDays,failedDays,trackedCount,excusesUnread};
   if(leaveUnread)res.leaveUnread=true;                   // only present when true (and only while leave is switched on)
   if(correctionsUnread)res.correctionsUnread=true;      // only present when true: with no corrections the result is exactly what it always was
@@ -2410,7 +2452,7 @@ function _computeOneRow(emp,att,policies,period){
   // Manual attendance correction: the days of this period that were corrected by hand (the key exists only when there are some)
   if(att&&Array.isArray(att.corrDays)&&att.corrDays.length)row.correctedDays=att.corrDays.map(x=>x.d);
   // Leave management: the days of this period on approved leave (the key exists only when there are some; paid leave is already out of `actualAbsentDays`)
-  if(att&&Array.isArray(att.leaveDays)&&att.leaveDays.length)row.leaveDays=att.leaveDays.map(x=>({d:x.d,t:x.t,paid:!!x.paid,half:!!x.half,worked:!!x.worked}));
+  if(att&&Array.isArray(att.leaveDays)&&att.leaveDays.length)row.leaveDays=att.leaveDays.map(x=>({d:x.d,t:x.t,paid:!!x.paid,half:!!x.half,worked:!!x.worked,...(x.auto?{auto:true}:{})}));
   return row;
 }
 
@@ -5161,12 +5203,16 @@ const POLICY_DEFS=[
   {key:'managerialExemptFromDeductions',label:'Higher Grades Exempt From Attendance Deductions',desc:'When ON, people at or above the grade above are not charged for lates, early leaves or missing punch-outs (absences still count). Not decided yet: OFF until it is. Used once Shift Templates are on',type:'toggle',def:false},
   // Leave management (Dec 2026, js/hrm-leave.js). Everything is OFF until leaveActive is ON. The yearly days are NOT legal numbers: 0 = not set, and the owners
   // must confirm each with the accountant before leave is switched on. A paid type whose days are 0 cannot be requested or approved.
-  {key:'leaveActive',label:'Leave Active',desc:'When OFF, nothing changes: no leave can be entered and attendance and payroll are exactly as before. When ON (from the date below), approved leave is not an absence: paid leave costs no deduction, unpaid leave is deducted like any absence (half a day for an unpaid half day)',type:'toggle',def:false},
+  {key:'leaveActive',label:'Leave Active',desc:'When OFF, nothing changes: no leave can be entered and attendance and payroll are exactly as before. When ON (from the date below), approved leave is not an absence and costs no deduction; an absence with no request is taken from leave first (see Auto-Deduct below). There is no unpaid leave',type:'toggle',def:false},
   {key:'leaveFrom',label:'Leave Starts On',desc:'Leave counts only for days on or after this date. Leave blank to count from the start once switched on',type:'date',blank:true,def:''},
   {key:'leaveYearStart',label:'Leave Year Starts On',desc:'The day each leave year begins, as month and day (MM-DD). 01-01 = the calendar year. A leave year runs from this day to the day before the next one, and every yearly allowance below restarts on it. Changing it moves which days count against which year; no leave request is changed',type:'monthday',def:'01-01'},
   {key:'leaveDaysAnnual',label:'Annual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per leave year. 0 = not set (annual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
   {key:'leaveDaysCasual',label:'Casual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per leave year. 0 = not set (casual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
   {key:'leaveDaysSick',label:'Sick Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per leave year. 0 = not set (sick leave then cannot be requested)',type:'number',min:0,max:366,def:0},
+  {key:'leaveHalfDayValue',label:'A Half-Day Counts As (days)',desc:'What a half-day takes from the yearly days of its type: 0.5 (half a day) or 1 (a full day)',type:'select',options:['0.5','1'],def:'0.5'},
+  {key:'leaveHalfDayMonthlyCap',label:'Half-Days A Month (per person)',desc:'The most half-day requests one person can have in one calendar month. A second one in the same month is refused. 0 = no half-days',type:'number',min:0,max:31,errorText:'Enter a whole number from 0 to 31',def:1},
+  {key:'leaveAutoDeduct',label:'Auto-Deduct Absences From Leave',desc:'When ON (and leave is in force), a working day with no punch and no request takes 1 day from Annual, then Casual, instead of being docked from pay. When both are used up the day stays an absence. Sick leave is never taken automatically. Late and short days are never taken',type:'toggle',def:true},
+  {key:'leaveApprovers',label:'Who Approves Leave',desc:'A comma-separated list: owners, and login names (for example owners,mustafa). They see the approvals. The Firestore rules let only afnan, ammar and mustafa save a decision or reverse an auto-deducted absence',type:'text',def:'owners,mustafa'},
   // Employee exit (Dec 2026, js/hrm-exit.js). Everything is OFF until exitActive is ON. The notice period is NOT a legal number: 0 = not set.
   {key:'exitActive',label:'Employee Exit Active',desc:'When OFF, nothing changes: no exit can be started and payroll, payslips and attendance are exactly as before. When ON, the Exits page under HRM tracks resignation, termination and end of contract with a clearance checklist, an audit trail, a final settlement (printed statement), a Close exit action that makes the person inactive, and a payroll guard that refuses payslips after the last working day',type:'toggle',def:false},
   {key:'exitNoticeDays',label:'Notice Days On Exit',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Whole days between the day notice is given and the last working day. 0 = not set (no notice rule is applied). A shorter notice needs a written note on the exit',type:'number',min:0,max:365,def:0},
@@ -5219,6 +5265,7 @@ function renderPolicyEnginePage(){
     if(d.type==='number')input=`<input type="number" id="pol-${d.key}" value="${v}"${d.min!=null?` min="${d.min}"`:''}${d.max!=null?` max="${d.max}"`:''}${d.step!=null?` step="${d.step}"`:''} ${canEdit?'':'disabled'} class="pol-ctl" style="width:80px;text-align:center">`;
     else if(d.type==='time')input=`<input type="time" id="pol-${d.key}" value="${v}" ${canEdit?'':'disabled'} class="pol-ctl">`;
     else if(d.type==='monthday')input=`<input type="text" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" maxlength="5" placeholder="MM-DD" ${canEdit?'':'disabled'} class="pol-ctl" style="width:80px;text-align:center">`;
+    else if(d.type==='text')input=`<input type="text" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" maxlength="400" ${canEdit?'':'disabled'} class="pol-ctl" style="width:220px">`;
     else if(d.type==='date')input=`<input type="date" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" ${canEdit?'':'disabled'} class="pol-ctl">`;
     else if(d.type==='select')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} class="pol-ctl">${d.options.map(o=>`<option value="${o}" ${o===v?'selected':''}>${d.optionLabels&&d.optionLabels[o]?d.optionLabels[o]:o}</option>`).join('')}</select>`;
     else if(d.type==='toggle')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} class="pol-ctl" style="background:${v?'var(--accent-success-soft)':'var(--surface-2)'};color:${v?'var(--accent-success)':'var(--muted)'}"><option value="true" ${v?'selected':''}>ON</option><option value="false" ${!v?'selected':''}>OFF</option></select>`;
@@ -5297,8 +5344,8 @@ async function _persistPolicyChange(key,oldValue,newValue,reason,opts){
   await updateDoc(doc(db,'hrm_policies','main'),{[key]:newValue,lastUpdatedBy:session.name,lastUpdatedAt:Date.now()});
   if(!hrmPolicies)hrmPolicies={};
   hrmPolicies[key]=newValue;
-  // Worker copy of the six leave rules (hrm_policy_public/leave): a worker cannot read hrm_policies. Best effort, BEFORE the log rows: the save above has stood, so a failure is only a notice.
-  if(typeof HLEAVE_POLICY_KEYS!=='undefined'&&HLEAVE_POLICY_KEYS.indexOf(key)>=0&&typeof hleaveMirror==='function'){
+  // Worker copy of the leave rules (hrm_policy_public/leave): a worker cannot read hrm_policies. Best effort, BEFORE the log rows: the save above has stood, so a failure is only a notice.
+  if(typeof HLEAVE_MIRROR_TRIGGERS!=='undefined'&&HLEAVE_MIRROR_TRIGGERS.indexOf(key)>=0&&typeof hleaveMirror==='function'){
     try{await setDoc(doc(db,'hrm_policy_public','leave'),hleaveMirror(hrmPolicies,Date.now()));}
     catch(e){showToast('Saved, but the copy workers read for their leave days could not be updated ('+(e&&e.message?e.message:'refused')+'). Workers will not see their days left until a leave rule is saved again.',true);}
   }

@@ -10,7 +10,7 @@ import { useSession } from '@/auth/session'
 import { useAttendanceStore } from './attendance'
 import * as S from '@/logic/shifts'
 import * as R from '@/logic/reports'
-import { leavePolicy, type LeaveRow } from '@/logic/leave'
+import { addDays, autoFromDay, autoOn, leavePolicy, type AdjustmentLike, type Absence, type LeaveRow } from '@/logic/leave'
 import { mergeDepts } from '@/logic/departments'
 import { useDepartmentsStore } from './departments'
 
@@ -106,6 +106,20 @@ export const useReportsStore = defineStore('reports', () => {
     if (leavePolicy(att.rawPolicy).active) {
       try {
         leave = { rows: (await store.value.list<any>('Leave Application')).map((r) => storedRow<LeaveRow>('Leave Application', r)), unread: false }
+        // what an absence with no request came off (leave rules v2): the same function payroll uses; unread = the balances are shown without it and the note says so
+        const lp = leavePolicy(att.rawPolicy)
+        if (autoOn(lp, att.today)) {
+          try {
+            const adjustments = (await store.value.list<any>('Leave Adjustment')).map((r) => storedRow<AdjustmentLike>('Leave Adjustment', r))
+            const from = autoFromDay(lp, att.today)
+            const end = addDays(att.today, -1)
+            const got = end < from ? { byEmp: {} as Record<string, Absence[]>, unread: false } : await att.loadAbsences(from, end)
+            leave.auto = { absences: got.byEmp, adjustments }
+            if (got.unread) leave.autoUnread = true
+          } catch {
+            leave.autoUnread = true
+          }
+        }
       } catch {
         leave = { rows: [], unread: true }
       }

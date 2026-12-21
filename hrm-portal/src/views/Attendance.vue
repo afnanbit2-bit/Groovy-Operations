@@ -346,7 +346,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
               <td><GradeBadge :grade="r.e.paygrade" :size="20" /></td>
               <td class="r">{{ r.s.present }}<span v-if="r.s.corrDays?.length" class="sb-chip b" style="margin-left: 4px">{{ r.s.corrDays.length }} corrected</span></td>
               <td class="r">{{ r.s.late }}</td><td class="r">{{ r.lateAbsentEquiv }}</td>
-              <td class="r">{{ r.s.absent }}<span v-if="(r.s.leavePaid || 0) + (r.s.leaveUnpaid || 0)" class="sb-chip" style="margin-left: 4px">{{ (r.s.leavePaid || 0) + (r.s.leaveUnpaid || 0) }} leave</span></td>
+              <td class="r">{{ r.s.absent }}<span v-if="r.s.leavePaid" class="sb-chip" style="margin-left: 4px">{{ r.s.leavePaid }} leave</span><span v-if="r.s.leaveAuto" class="sb-chip" style="margin-left: 4px">{{ r.s.leaveAuto }} taken automatically</span></td>
               <template v-if="showEm"><td class="r">{{ r.s.early ?? 0 }}</td><td class="r">{{ r.s.missingOut ?? 0 }}</td><td class="r">{{ r.emq.earlyEq + r.emq.missingOutEq }}</td></template>
               <td class="r">{{ fmtN(r.deduction) }}</td><td class="r">{{ fmtN(r.netEst) }}</td>
             </tr>

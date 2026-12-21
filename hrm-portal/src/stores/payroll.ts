@@ -83,7 +83,7 @@ export const usePayrollStore = defineStore('payroll', () => {
     // Save, recalculate and the stale check read the attendance fresh from the read-only feed (never a cached day).
     readSpan: freshSpanReader({
       source: () => useAttendanceSource(), listRange: (d, f, a, b) => store.value.listRange<Row>(d, f, a, b), people: () => empRows.value, rawPolicies: () => emps.policy as Row,
-      today: () => todayKarachi(), stored: (d, r) => storedRow(d, r) as Row,
+      today: () => todayKarachi(), stored: (d, r) => storedRow(d, r) as Row, listAll: (d) => store.value.list<Row>(d),
     }),
   })
   const putSlip = (id: string, row: Row) => { slips.value = slips.value.some((s) => s._id === id) ? slips.value.map((s) => (s._id === id ? row : s)) : [row, ...slips.value] }

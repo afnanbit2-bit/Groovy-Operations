@@ -11,7 +11,7 @@
 
    DATA. leave_requests/{auto id}: one document per request.
      employeeId, employeeName, employeeUsername   who the leave is for (the username lets a worker read their OWN requests, firestore.rules)
-     type        annual | casual | sick (PAID) | unpaid
+     type        annual | casual | sick (all PAID: GRVY has NO unpaid leave since 20 Dec 2026; an old document that says 'unpaid' is ignored: it covers nothing)
      from, to    Karachi days (YYYY-MM-DD), from <= to, at most 60 days apart
      halfDay     true = half a day (only when from == to)
      dates       the days that count: every day from..to that is NOT a Sunday and NOT a public holiday (holidays only while shift templates are in force that day, the
@@ -29,22 +29,31 @@
    enough. Nobody can approve their own request (the app AND the rules check it). */
 
 const HLEAVE_USERS=['afnan','ammar','mustafa'];
-const HLEAVE_TYPES=['annual','casual','sick','unpaid'];
+const HLEAVE_TYPES=['annual','casual','sick'];
 const HLEAVE_TYPE_INFO={
-  annual:{label:'Annual leave',paid:true,key:'leaveDaysAnnual'},
-  casual:{label:'Casual leave',paid:true,key:'leaveDaysCasual'},
-  sick:{label:'Sick leave',paid:true,key:'leaveDaysSick'},
-  unpaid:{label:'Unpaid leave',paid:false,key:''}
+  annual:{label:'Annual leave',key:'leaveDaysAnnual'},
+  casual:{label:'Casual leave',key:'leaveDaysCasual'},
+  sick:{label:'Sick leave',key:'leaveDaysSick'}
 };
+/* Leave rules v2 (20 Dec 2026, Ammar): an absence with no request comes off Annual, then Casual (HLEAVE_AUTO_ORDER, fixed; Sick only by request). A request takes its own
+   type first and, if that runs short, the next type in HLEAVE_SPILL. Half-days: leaveHalfDayValue (0.5 or 1) against the type, at most leaveHalfDayMonthlyCap a month. */
+const HLEAVE_AUTO_ORDER=['annual','casual'];
+const HLEAVE_SPILL={annual:['annual','casual'],casual:['casual'],sick:['sick']};
+const HLEAVE_APPROVERS_DEFAULT=['owners','mustafa'];
+const HLEAVE_OWNER_LOGINS=['afnan','ammar'];
+const HLEAVE_APPROVERS_MAX=20,HLEAVE_HALF_CAP_MAX=31;
+const HLEAVE_NOT_LISTED='You are not on the list of people who approve leave. An owner can add you in Policy, Leave.';
 const HLEAVE_STATUSES=['pending','approved','rejected','cancelled'];
 const HLEAVE_REASON_MIN=5,HLEAVE_REASON_MAX=300,HLEAVE_NOTE_MIN=10,HLEAVE_NOTE_MAX=300,HLEAVE_SPAN_MAX=60,HLEAVE_EDITS_MAX=5;
-const HLEAVE_POLICY_KEYS=['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick'];
+const HLEAVE_POLICY_KEYS=['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveApprovers'];
+// Saving one of these rebuilds the worker copy: the leave keys (not the approvers, workers do not read them) and what decides which days are holidays
+const HLEAVE_MIRROR_TRIGGERS=HLEAVE_POLICY_KEYS.filter(k=>k!=='leaveApprovers').concat(['holidays','shiftTemplatesActive','shiftTemplatesFrom']);
 const HLEAVE_YEAR_START_DEFAULT='01-01';
 
 function hleaveCan(u){return HLEAVE_USERS.indexOf(String(u==null?'':u))>=0;}
 function hleaveCanManage(){return typeof session!=='undefined'&&!!session&&(hleaveCan(session.u)||(typeof isQaSession==='function'&&isQaSession()));}   // QA harness: view only, its writes are refused (17 Dec 2026)
 function hleaveTypeLabel(t){return HLEAVE_TYPE_INFO[t]?HLEAVE_TYPE_INFO[t].label:String(t||'');}
-function hleaveIsPaid(t){return !!(HLEAVE_TYPE_INFO[t]&&HLEAVE_TYPE_INFO[t].paid);}
+function hleaveTypeOk(t){return HLEAVE_TYPES.indexOf(t)>=0;}   // an old 'unpaid' document is not a type GRVY has
 
 /* ───────────── days (Karachi calendar days as plain YYYY-MM-DD text; no device clock, no time zone maths) ───────────── */
 function _hleaveIsDay(s){
@@ -61,31 +70,58 @@ function _hleaveEsc(s){return typeof _hrmEsc==='function'?_hrmEsc(s):String(s==n
 function _hleaveClean(s){return typeof s==='string'?s.replace(/\s+/g,' ').trim():'';}
 
 /* ───────────── the policy ─────────────
-   hleavePolicy(hrm_policies/main) -> {active, from, allowance:{annual,casual,sick,unpaid}, invalid}. An allowance is null ("not set") when the key is missing, blank, 0 or
-   not a whole number from 0 to 366 (a bad one is also named in `invalid`). Unpaid leave has no allowance. */
+   hleavePolicy(hrm_policies/main) -> {active, from, yearStart, allowance:{annual,casual,sick}, halfDayValue, halfDayMonthlyCap, autoDeduct, approvers, invalid}. An allowance is null
+   ("not set") when the key is missing, blank, 0 or not a whole number from 0 to 366 (a bad one is also named in `invalid`). */
 function hleavePolicy(p){
   p=p&&typeof p==='object'?p:{};
   const invalid=[],allowance={};
   HLEAVE_TYPES.forEach(t=>{
     allowance[t]=null;
     const k=HLEAVE_TYPE_INFO[t].key;
-    if(!k)return;
     const raw=p[k];
     if(raw===undefined||raw===null||raw==='')return;
     const n=Number(raw);
     if(isFinite(n)&&Math.floor(n)===n&&n>=0&&n<=366)allowance[t]=n>0?n:null;else invalid.push(k);
   });
-  return{active:p.leaveActive===true,from:_hleaveIsDay(p.leaveFrom)?p.leaveFrom:'',yearStart:hleaveYearStartOf(p.leaveYearStart),allowance,invalid};
+  let cap=1;
+  if(p.leaveHalfDayMonthlyCap!==undefined&&p.leaveHalfDayMonthlyCap!==null&&p.leaveHalfDayMonthlyCap!==''){
+    const n=Number(p.leaveHalfDayMonthlyCap);
+    if(isFinite(n)&&Math.floor(n)===n&&n>=0&&n<=HLEAVE_HALF_CAP_MAX)cap=n;else invalid.push('leaveHalfDayMonthlyCap');
+  }
+  return{active:p.leaveActive===true,from:_hleaveIsDay(p.leaveFrom)?p.leaveFrom:'',yearStart:hleaveYearStartOf(p.leaveYearStart),allowance,
+    halfDayValue:Number(p.leaveHalfDayValue)===1?1:0.5,halfDayMonthlyCap:cap,autoDeduct:p.leaveAutoDeduct!==false,approvers:hleaveApproversOf(p.leaveApprovers),invalid};
 }
+/* The approvers list as stored: a comma-separated string, or a list (max 20, no repeats, 'owners' or a login name); anything else = the default. */
+function hleaveApproversOf(v){
+  const list=typeof v==='string'?v.split(','):v;
+  if(!Array.isArray(list))return HLEAVE_APPROVERS_DEFAULT.slice();
+  const out=[];
+  list.forEach(x=>{const t=typeof x==='string'?x.trim().toLowerCase():'';if(t&&t.length<=64&&out.indexOf(t)<0&&out.length<HLEAVE_APPROVERS_MAX)out.push(t);});
+  return out.length?out:HLEAVE_APPROVERS_DEFAULT.slice();
+}
+// Is this login on the approvers list? ('owners' covers afnan and ammar.) The Firestore rules still only let afnan, ammar and mustafa SAVE a decision (hleaveCan).
+function hleaveApproverListed(pol,u){
+  const name=String(u==null?'':u).toLowerCase();
+  const list=pol&&Array.isArray(pol.approvers)?pol.approvers:HLEAVE_APPROVERS_DEFAULT;
+  return list.indexOf(name)>=0||(list.indexOf('owners')>=0&&HLEAVE_OWNER_LOGINS.indexOf(name)>=0);
+}
+function hleaveApprover(pol,u){return hleaveCan(u)&&hleaveApproverListed(pol,u);}
 /* ───────────── the worker-readable copy ─────────────
-   hrm_policies is owners/managers only, so a worker cannot read their own allowance. hrm_policy_public/leave holds ONLY the six leave keys + updatedAt (firestore.rules
-   hppLeaveOk: exactly these keys and types, written by an owner). js/hrm.js writes it after a save of any of the six keys (best effort: the real save never waits on it).
-   hleaveMirror(policy, now) -> the document: a missing or bad value becomes what hleavePolicy already reads it as (off, no start day, 01-01, 0 days = not set).
+   hrm_policies is owners/managers only, so a worker cannot read their own allowance. hrm_policy_public/leave holds ONLY the ten leave keys + updatedAt (firestore.rules
+   hppOk: exactly these keys and types, written by an owner). js/hrm.js writes it after a save of any of them or of the holiday list (best effort: the real save never waits on it).
+   hleaveMirror(policy, now) -> the document: a missing or bad value becomes what hleavePolicy already reads it as (off, no start day, 01-01, 0 days = not set, half-day 0.5, 1 a month, auto-deduct on).
    The new HRM portal builds the same document; its own test pins both. */
 function hleaveMirror(p,now){
   p=p&&typeof p==='object'?p:{};
   const days=v=>{const n=Number(v);return v!==''&&v!=null&&isFinite(n)&&Math.floor(n)===n&&n>=0&&n<=366?n:0;};
-  return{leaveActive:p.leaveActive===true,leaveFrom:_hleaveIsDay(p.leaveFrom)?p.leaveFrom:'',leaveYearStart:hleaveYearStartOf(p.leaveYearStart),leaveDaysAnnual:days(p.leaveDaysAnnual),leaveDaysCasual:days(p.leaveDaysCasual),leaveDaysSick:days(p.leaveDaysSick),updatedAt:now};
+  const cap=v=>{const n=Number(v);return v!==''&&v!=null&&isFinite(n)&&Math.floor(n)===n&&n>=0&&n<=HLEAVE_HALF_CAP_MAX?n:1;};
+  return{leaveActive:p.leaveActive===true,leaveFrom:_hleaveIsDay(p.leaveFrom)?p.leaveFrom:'',leaveYearStart:hleaveYearStartOf(p.leaveYearStart),leaveDaysAnnual:days(p.leaveDaysAnnual),leaveDaysCasual:days(p.leaveDaysCasual),leaveDaysSick:days(p.leaveDaysSick),
+    leaveHalfDayValue:Number(p.leaveHalfDayValue)===1?1:0.5,leaveHalfDayMonthlyCap:cap(p.leaveHalfDayMonthlyCap),leaveAutoDeduct:p.leaveAutoDeduct!==false,leaveHolidays:hleaveHolidayDates(p).slice(0,60),updatedAt:now};
+}
+/* The public-holiday dates in force right now (templates in force, from their start day), sorted: the worker copy carries them so a worker's own list of automatic days never counts a holiday. */
+function hleaveHolidayDates(p){
+  if(typeof hshiftPolicy!=='function'||typeof hshiftHolidayOf!=='function')return[];
+  try{const sp=hshiftPolicy(p||{});return(sp.holidays||[]).map(h=>h.date).filter(d=>hshiftHolidayOf(sp,d)).sort();}catch(e){return[];}
 }
 /* ───────────── the leave year ─────────────
    leaveYearStart is "MM-DD" (default "01-01" = the calendar year, exactly as before; a missing or bad value is "01-01"). A leave year runs from the most recent
@@ -146,53 +182,121 @@ function hleaveCountDays(from,to,half,holidayOf){
 }
 
 /* ───────────── balances (derived, never stored) ───────────── */
-function _hleaveDayShare(r){return r&&r.halfDay===true?0.5:1;}
-// days of one request that fall in `year` (a request over New Year is split by its counted days)
-function hleaveDaysInYear(r,year,ys){
+function _hleaveDayShare(r,hv){return r&&r.halfDay===true?(hv||0.5):1;}
+// days of one request that fall in `year` (a request over New Year is split by its counted days). A half-day counts `hv` (0.5 or 1).
+function hleaveDaysInYear(r,year,ys,hv){
   if(!r||!Array.isArray(r.dates))return 0;
   const y=String(year);
-  if(hleaveYearStartOf(ys)===HLEAVE_YEAR_START_DEFAULT)return r.dates.filter(d=>typeof d==='string'&&d.slice(0,4)===y).length*_hleaveDayShare(r);
+  if(hleaveYearStartOf(ys)===HLEAVE_YEAR_START_DEFAULT)return r.dates.filter(d=>typeof d==='string'&&d.slice(0,4)===y).length*_hleaveDayShare(r,hv);
   const w=hleaveYearRange(y,ys);
-  return r.dates.filter(d=>typeof d==='string'&&_hleaveIsDay(d)&&d>=w.from&&d<=w.to).length*_hleaveDayShare(r);
+  return r.dates.filter(d=>typeof d==='string'&&_hleaveIsDay(d)&&d>=w.from&&d<=w.to).length*_hleaveDayShare(r,hv);
 }
-/* hleaveUsed(requests, empId, type, year, statuses) -> days. `requests` is any list of leave_requests rows. */
-function hleaveUsed(requests,empId,type,year,statuses,ys){
+/* hleaveUsed(requests, empId, type, year, statuses) -> the raw days of requests of one type (no spill-over). `requests` is any list of leave_requests rows. */
+function hleaveUsed(requests,empId,type,year,statuses,ys,hv){
   let n=0;
   (Array.isArray(requests)?requests:[]).forEach(r=>{
     if(!r||r.employeeId!==empId||r.type!==type||statuses.indexOf(r.status)<0)return;
-    n+=hleaveDaysInYear(r,year,ys);
+    n+=hleaveDaysInYear(r,year,ys,hv);
   });
   return n;
 }
-/* hleaveBalance(pol, requests, empId, year) -> {annual:{allowance,used,pending,remaining}, ...}. allowance/remaining are null when not set. Unpaid has no allowance
-   and no remaining (used and pending are still counted). remaining = allowance - used - pending. */
-function hleaveBalance(pol,requests,empId,year){
-  const out={};
+/* hleaveAllocate(pol, requests, empId, year, absences, adjustments) -> {lines:{type:{allowance,used,pending,auto,remaining}}, events, short}
+   The ONE function that decides what comes off what, for one person and one leave year (the TypeScript twin is `allocate` in the portal logic leave module; a parity test pins both).
+   1. Requests first: approved, then pending. A request takes its own type first and, if that runs short, the next type in HLEAVE_SPILL. Single-type chains go first so the
+      order of requests cannot change the total.
+   2. Then absences with no request, in date order (autoDeduct on): the first type in HLEAVE_AUTO_ORDER with days left; a half-day absence takes 0.5; what nothing covers is `cut`.
+   3. A day an approver reversed takes nothing and is not an absence either (it was approved). Sick leave is never taken automatically.
+   `absences` = [{d, n}] (n = 1, or 0.5); `adjustments` = leave_adjustments rows. Nothing is stored: the same inputs always give the same answer. */
+function hleaveAllocate(pol,requests,empId,year,absences,adjustments){
+  absences=Array.isArray(absences)?absences:[];adjustments=Array.isArray(adjustments)?adjustments:[];
+  const ys=pol&&pol.yearStart,hv=pol&&pol.halfDayValue?pol.halfDayValue:0.5;
+  const rem={},usedBy={},pendBy={},autoBy={};
+  HLEAVE_TYPES.forEach(t=>{rem[t]=pol&&pol.allowance&&pol.allowance[t]!=null?pol.allowance[t]:0;usedBy[t]=0;pendBy[t]=0;autoBy[t]=0;});
+  let short=0;
+  const mine=(Array.isArray(requests)?requests:[]).filter(r=>r&&r.employeeId===empId&&hleaveTypeOk(r.type))
+    .sort((a,b)=>HLEAVE_SPILL[a.type].length-HLEAVE_SPILL[b.type].length||String(a.from||'').localeCompare(String(b.from||''))||(Number(a.createdAt)||0)-(Number(b.createdAt)||0)||String(a._id||'').localeCompare(String(b._id||'')));
+  ['approved','pending'].forEach(status=>{
+    const bucket=status==='approved'?usedBy:pendBy;
+    mine.forEach(r=>{
+      if(r.status!==status)return;
+      let amt=hleaveDaysInYear(r,year,ys,hv);
+      HLEAVE_SPILL[r.type].forEach(t=>{const take=Math.min(Math.max(rem[t],0),amt);rem[t]-=take;bucket[t]+=take;amt-=take;});
+      if(amt>0){short+=amt;rem[r.type]-=amt;bucket[r.type]+=amt;}
+    });
+  });
+  const events=[];
+  if(pol&&pol.autoDeduct&&absences.length){
+    const w=hleaveYearRange(year,ys);
+    const rev={};
+    adjustments.forEach(a=>{if(a&&a.employeeId===empId&&typeof a.date==='string')rev[a.date]=a;});
+    absences.filter(a=>a&&_hleaveIsDay(a.d)&&a.d>=w.from&&a.d<=w.to&&(!pol.from||a.d>=pol.from)).sort((a,b)=>a.d.localeCompare(b.d)).forEach(a=>{
+      const adj=rev[a.d];
+      if(adj){
+        const back=hleaveTypeOk(adj.type)?adj.type:(HLEAVE_AUTO_ORDER.find(t=>rem[t]>=a.n)||'');
+        events.push({d:a.d,n:a.n,taken:[],cut:0,reversed:true,reversedBy:String(adj.byName||adj.by||''),reason:String(adj.reason||''),backOn:back});
+        return;
+      }
+      let left=a.n;const taken=[];
+      HLEAVE_AUTO_ORDER.forEach(t=>{
+        if(left<=0)return;
+        const take=Math.min(Math.max(rem[t],0),left);
+        if(take>0){rem[t]-=take;autoBy[t]+=take;left-=take;taken.push({type:t,days:take});}
+      });
+      events.push({d:a.d,n:a.n,taken,cut:left,reversed:false});
+    });
+  }
+  const lines={};
   HLEAVE_TYPES.forEach(t=>{
     const allow=pol&&pol.allowance?pol.allowance[t]:null;
-    const used=hleaveUsed(requests,empId,t,year,['approved'],pol&&pol.yearStart);
-    const pending=hleaveUsed(requests,empId,t,year,['pending'],pol&&pol.yearStart);
-    out[t]={allowance:allow,used,pending,remaining:allow==null?null:allow-used-pending};
+    lines[t]={allowance:allow,used:usedBy[t],pending:pendBy[t],auto:autoBy[t],remaining:allow==null?null:allow-usedBy[t]-pendBy[t]-autoBy[t]};
   });
-  return out;
+  return{lines,events,short};
 }
+/* hleaveBalance(pol, requests, empId, year, auto) -> {annual:{allowance,used,pending,auto,remaining}, ...}. allowance/remaining are null when not set.
+   remaining = allowance - used - pending - taken automatically. `auto` = {absences, adjustments} when auto-deduction is wanted in the figures. */
+function hleaveBalance(pol,requests,empId,year,auto){
+  return hleaveAllocate(pol,requests,empId,year,auto&&auto.absences,auto&&auto.adjustments).lines;
+}
+/* What auto-deduction does to a list of absences, over every leave year they touch: the events (taken / cut / reversed) in date order. [] unless leave is on and autoDeduct is on. */
+function hleaveDeriveAuto(pol,requests,empId,absences,adjustments){
+  if(!pol||!pol.active||!pol.autoDeduct||!Array.isArray(absences)||!absences.length)return[];
+  const years={};
+  absences.forEach(a=>{years[hleaveYearOf(a.d,pol.yearStart)]=true;});
+  let out=[];
+  Object.keys(years).sort().forEach(y=>{if(y)out=out.concat(hleaveAllocate(pol,requests,empId,y,absences,adjustments).events);});
+  return out.sort((a,b)=>a.d.localeCompare(b.d));
+}
+// The first day an absence can be taken from leave: the later of leaveFrom and the start of the leave year that holds `startDay`.
+function hleaveAutoFromDay(pol,startDay){
+  const y=hleaveYearOf(startDay,pol&&pol.yearStart);
+  const ys=y?hleaveYearFrom(y,pol&&pol.yearStart):startDay;
+  return pol&&pol.from&&pol.from>ys?pol.from:ys;
+}
+// Is auto-deduction in force on this day? (leave on, from leaveFrom, and the switch on.) Before that nothing changes anywhere.
+function hleaveAutoOn(pol,day){return!!pol&&pol.autoDeduct&&hleaveActiveOn(pol,day);}
 
-/* Does the request's own days fit the balance? `statuses` = which other requests count against it ('approved' and 'pending' when making one, 'approved' when approving).
-   `except` = the request's own id (never counted against itself). Returns '' or the reason it does not fit. */
-function _hleaveFits(pol,requests,row,statuses,except){
-  if(!hleaveIsPaid(row.type))return'';
+/* Does the request's own days fit what is left? `statuses` = which other requests count against it ('approved' and 'pending' when making one, 'approved' when approving).
+   `except` = the request's own id (never counted against itself). `auto` = {absences, adjustments} (days already taken automatically are not available).
+   Returns '' or the reason it does not fit. */
+function _hleaveFits(pol,requests,row,statuses,except,auto){
+  if(!hleaveTypeOk(row.type))return'';
   const allow=pol&&pol.allowance?pol.allowance[row.type]:null;
   const lab=hleaveTypeLabel(row.type);
   if(allow==null)return lab+' has no yearly allowance set yet. The owners must confirm it with the accountant and enter it in Policy Engine before it can be used.';
-  const others=(Array.isArray(requests)?requests:[]).filter(r=>r&&r._id!==except);
-  const years={},pys=pol&&pol.yearStart;
+  const others=(Array.isArray(requests)?requests:[]).filter(r=>r&&r._id!==except&&statuses.indexOf(r.status)>=0);
+  const years={},pys=pol&&pol.yearStart,hv=pol&&pol.halfDayValue?pol.halfDayValue:0.5;
   (row.dates||[]).forEach(d=>{years[hleaveYearOf(d,pys)]=true;});
   const ys=Object.keys(years);
   for(let i=0;i<ys.length;i++){
     const y=ys[i];
-    const used=hleaveUsed(others,row.employeeId,row.type,y,statuses,pys);
-    const mine=hleaveDaysInYear(row,y,pys);
-    if(used+mine>allow)return lab+' for '+y+': '+(allow-used)+' day(s) left of '+allow+', and this request needs '+mine+'.';
+    const before=hleaveAllocate(pol,others,row.employeeId,y,auto&&auto.absences,auto&&auto.adjustments);
+    const after=hleaveAllocate(pol,others.concat([Object.assign({},row,{_id:'__new__',status:'pending',createdAt:Number.MAX_SAFE_INTEGER})]),row.employeeId,y,auto&&auto.absences,auto&&auto.adjustments);
+    if(after.short>before.short+1e-9){
+      const mine=hleaveDaysInYear(row,y,pys,hv),chain=HLEAVE_SPILL[row.type];
+      const left=chain.reduce((n,t)=>n+Math.max(0,before.lines[t].remaining==null?0:before.lines[t].remaining),0);
+      if(chain.length>1)return lab+' for '+y+': '+left+' day(s) left in '+chain.map(t=>HLEAVE_TYPE_INFO[t].label.replace(' leave','')).join(' and ')+' together, and this request needs '+mine+'.';
+      return lab+' for '+y+': '+left+' day(s) left of '+allow+', and this request needs '+mine+'.';
+    }
   }
   return'';
 }
@@ -207,7 +311,17 @@ function _hleaveOverlap(requests,empId,dates,except){
 
 /* ───────────── the document: validate and build ───────────── */
 
-/* hleaveValidate(input, ctx): input = {type, from, to, halfDay, reason}; ctx = {emp, policy (hleavePolicy), holidayOf, today, requests (this person's, any status)}.
+const _HLEAVE_MONTH_NAMES=['January','February','March','April','May','June','July','August','September','October','November','December'];
+/* The half-day limit: one person may have at most `halfDayMonthlyCap` half-day requests (pending or approved) in a calendar month. '' = fine, else the plain refusal. */
+function hleaveHalfDayCapError(pol,requests,empId,day,name){
+  const cap=pol?pol.halfDayMonthlyCap:1;
+  if(cap<=0)return'Half-days are not available. Ask for a full day.';
+  const ym=String(day).slice(0,7);
+  const have=(Array.isArray(requests)?requests:[]).filter(r=>r&&r.employeeId===empId&&r.halfDay===true&&(r.status==='pending'||r.status==='approved')&&String(r.from||'').slice(0,7)===ym);
+  if(have.length<cap)return'';
+  return'Only '+cap+(cap===1?' half-day':' half-days')+' a month. '+name+' already has '+have.length+' in '+(_HLEAVE_MONTH_NAMES[+ym.slice(5,7)-1]||ym)+' ('+have.map(r=>r.from).join(', ')+'). Pick a day in another month, or ask for a full day.';
+}
+/* hleaveValidate(input, ctx): input = {type, from, to, halfDay, reason}; ctx = {emp, policy (hleavePolicy), holidayOf, today, requests (this person's, any status), absences, adjustments (this person's, for auto-deduction)}.
    Strict: every problem is listed. Returns {ok, errors, value:{type,from,to,halfDay,days,dates,reason,skipped}}. */
 function hleaveValidate(input,ctx){
   const errors=[];
@@ -216,7 +330,7 @@ function hleaveValidate(input,ctx){
   const pol=ctx.policy||hleavePolicy({});
   if(!ctx.emp||!(ctx.emp._id||ctx.emp.id))errors.push('Pick a person.');
   if(!pol.active)errors.push('Leave is switched off. An owner turns it on in Policy Engine (Leave Active).');
-  if(HLEAVE_TYPES.indexOf(o.type)<0)errors.push('Pick the type of leave.');
+  if(!hleaveTypeOk(o.type))errors.push('Pick the type of leave.');
   const reason=_hleaveClean(o.reason);
   if(reason.length<HLEAVE_REASON_MIN)errors.push('Write the reason (at least '+HLEAVE_REASON_MIN+' characters).');
   else if(reason.length>HLEAVE_REASON_MAX)errors.push('The reason can be at most '+HLEAVE_REASON_MAX+' characters.');
@@ -234,8 +348,13 @@ function hleaveValidate(input,ctx){
     const hit=_hleaveOverlap(ctx.requests,eid,c.dates,null);
     if(hit)errors.push((ctx.emp.name||'This person')+' already has '+hit.status+' leave ('+hit.from+(hit.to!==hit.from?' to '+hit.to:'')+') on one of those days.');
     else{
-      const fit=_hleaveFits(pol,ctx.requests,{employeeId:eid,type:o.type,halfDay:half,dates:c.dates},['approved','pending'],null);
-      if(fit)errors.push(fit);
+      const cap=half?hleaveHalfDayCapError(pol,ctx.requests,eid,c.dates[0],ctx.emp.name||'This person'):'';
+      if(cap)errors.push(cap);
+      else{
+        const auto=hleaveAutoOn(pol,c.dates[0])?{absences:ctx.absences||[],adjustments:ctx.adjustments||[]}:undefined;
+        const fit=_hleaveFits(pol,ctx.requests,{employeeId:eid,type:o.type,halfDay:half,dates:c.dates},['approved','pending'],null,auto);
+        if(fit)errors.push(fit);
+      }
     }
   }
   return{ok:errors.length===0,errors,value};
@@ -245,6 +364,7 @@ function hleaveValidate(input,ctx){
 function hleaveBuild(emp,input,by,byName,at,ctx){
   ctx=Object.assign({},ctx||{},{emp});
   if(!hleaveCan(by))return{error:'Only Afnan, Ammar and Mustafa can enter leave.'};
+  if(!hleaveApproverListed(ctx.policy,by))return{error:HLEAVE_NOT_LISTED};
   const v=hleaveValidate(input,ctx);
   if(!v.ok)return{error:v.errors[0],errors:v.errors};
   const x=v.value;
@@ -258,13 +378,14 @@ function hleaveBuild(emp,input,by,byName,at,ctx){
 function _hleaveOld(r){return{status:r.status,decidedBy:r.decidedBy,decidedByName:r.decidedByName,decidedAt:r.decidedAt,note:r.note,rev:r.rev};}
 
 /* hleaveDecideBuild(prev, action, note, by, byName, at, ctx): action = 'approve' | 'reject' | 'cancel'. `ctx` = {emp, policy, requests (this person's, any status)}.
-   approve: pending only; never your own request; a paid type must fit the balance (approved days only count against it) and have an allowance set.
+   approve: pending only; never your own request; the type must fit the balance (approved days only count against it) and have an allowance set.
    reject: pending only, a note of 10+ characters. cancel: pending or approved, a note of 10+ characters. The OLD decision state is appended to `edits`.
    Returns {data} or {error}. */
 function hleaveDecideBuild(prev,action,note,by,byName,at,ctx){
   ctx=ctx||{};
   if(!prev||typeof prev!=='object'||HLEAVE_STATUSES.indexOf(prev.status)<0)return{error:'There is nothing to decide.'};
   if(!hleaveCan(by))return{error:'Only Afnan, Ammar and Mustafa can decide leave.'};
+  if(!hleaveApproverListed(ctx.policy,by))return{error:HLEAVE_NOT_LISTED};
   const n=_hleaveClean(note);
   const to={approve:'approved',reject:'rejected',cancel:'cancelled'}[action];
   if(!to)return{error:'Unknown action.'};
@@ -273,7 +394,8 @@ function hleaveDecideBuild(prev,action,note,by,byName,at,ctx){
     if(String(prev.employeeUsername||'')===String(by)||(ctx.emp&&String(ctx.emp.username||'')===String(by)))return{error:'You cannot approve your own leave request. Another approver must.'};
     const pol=ctx.policy||hleavePolicy({});
     if(!pol.active)return{error:'Leave is switched off. An owner turns it on in Policy Engine (Leave Active).'};
-    const fit=_hleaveFits(pol,ctx.requests,prev,['approved'],prev._id);
+    const auto=hleaveAutoOn(pol,(prev.dates&&prev.dates[0])||prev.from)?{absences:ctx.absences||[],adjustments:ctx.adjustments||[]}:undefined;
+    const fit=_hleaveFits(pol,ctx.requests,prev,['approved'],prev._id,auto);
     if(fit)return{error:fit};
     const hit=_hleaveOverlap((ctx.requests||[]).filter(r=>r&&r.status==='approved'),prev.employeeId,prev.dates,prev._id);
     if(hit)return{error:'Approved leave ('+hit.from+(hit.to!==hit.from?' to '+hit.to:'')+') already covers one of those days.'};
@@ -436,8 +558,9 @@ async function hleaveDecide(id,action,note,opts){
 /* ───────────── phase 2: what attendance and payroll read ─────────────
    js/hrm.js calls these behind `typeof`. Only APPROVED requests count; a pending, rejected or cancelled one changes nothing anywhere.
    The meaning on a day, for a person with approved leave on it:
-     no punch, PAID leave     not absent (nothing is deducted); a half day leaves 0.5 absent
-     no punch, UNPAID leave   absent, as before (the existing absence path deducts it); a half day is half an absence (18 Dec 2026); listed as unpaid leave
+     no punch, leave          not absent (nothing is deducted); a half day leaves 0.5 absent
+     no punch, NO request     an absence. With leaveAutoDeduct on (and leave in force) the day is taken from Annual, then Casual (0.5 for the open half of a half day); what
+                              nothing covers stays an absence and is docked. A day an approver reversed is neither (leave_adjustments). All derived by hleaveDeriveAuto
      punched                  present as before; nothing is judged late / early / overtime on that day (the person was on leave); listed as "worked on leave"
      a correction marked the day unpaid   the correction wins (it is the more specific, hand-made decision) and the leave is not credited
    Sundays and holidays never reach here (the counted dates exclude them, and attendance already excuses them). Leave is only read while leaveActive is ON and
@@ -447,12 +570,12 @@ async function hleaveDecide(id,action,note,opts){
 function hleaveMap(rows,startDay,endDay){
   const m={};
   (Array.isArray(rows)?rows:[]).forEach(r=>{
-    if(!r||r.status!=='approved'||!r.employeeId||!Array.isArray(r.dates))return;
+    if(!r||r.status!=='approved'||!r.employeeId||!Array.isArray(r.dates)||!hleaveTypeOk(r.type))return;   // an old 'unpaid' row covers nothing
     r.dates.forEach(d=>{
       if(typeof d!=='string'||(startDay&&d<startDay)||(endDay&&d>endDay))return;
       const prev=m[r.employeeId]&&m[r.employeeId][d];
       if(prev&&!prev.half)return;                                  // two approved requests cannot overlap (checked), but a whole day beats a half
-      (m[r.employeeId]=m[r.employeeId]||{})[d]={id:r._id||'',type:r.type,paid:hleaveIsPaid(r.type),half:r.halfDay===true};
+      (m[r.employeeId]=m[r.employeeId]||{})[d]={id:r._id||'',type:r.type,paid:true,half:r.halfDay===true};
     });
   });
   return m;
@@ -469,6 +592,21 @@ async function hleaveLoad(startDay,endDay){
     rows.forEach(r=>{_hleaveStore[r._id]=r;});
     return{map:hleaveMap(rows,startDay,endDay),rows,unread:false};
   }catch(e){return{map:{},rows:[],unread:true};}
+}
+/* What auto-deduction needs beyond the approved days of the range: EVERY request (any status, including future ones: they reserve days) that can touch the leave year, and every
+   reversal (leave_adjustments) from `from` on. Two queries, never throws: {rows, adjustments, unread}. A failed read, or an answer from the device copy, is `unread`: the caller fails closed. */
+async function hleaveLoadAutoCtx(from){
+  try{
+    if(typeof getDocs!=='function'||typeof collection!=='function'||typeof query!=='function'||typeof where!=='function')return{rows:[],adjustments:[],unread:true};
+    const [rq,ad]=await Promise.all([
+      getDocs(query(collection(db,'leave_requests'),where('from','>=',_hleaveAdd(from,-92)))),
+      getDocs(query(collection(db,'leave_adjustments'),where('date','>=',from)))
+    ]);
+    if((rq.metadata&&rq.metadata.fromCache)||(ad.metadata&&ad.metadata.fromCache))return{rows:[],adjustments:[],unread:true};
+    const rows=rq.docs.map(d=>Object.assign({_id:d.id},d.data()));
+    rows.forEach(r=>{_hleaveStore[r._id]=r;});
+    return{rows,adjustments:ad.docs.map(d=>Object.assign({_id:d.id},d.data())),unread:false};
+  }catch(e){return{rows:[],adjustments:[],unread:true};}
 }
 // Should the readers ask at all for a range ending on `endDay`? (on, and the start day not after it)
 function hleaveReadable(policies,endDay){return hleaveActiveOn(hleavePolicy(policies),endDay);}
@@ -570,8 +708,8 @@ async function hleaveMeAfterRender(){
   const pol=_hleavePolicyNow();
   HLEAVE_TYPES.forEach(t=>{
     const b=m.balance[t];
-    if(hleaveIsPaid(t)&&b.allowance==null&&!b.used&&!b.pending)return;
-    const line=hleaveTypeLabel(t)+': '+(t==='unpaid'||b.allowance==null?(b.used+' used'):(b.remaining+' left of '+b.allowance))+(b.pending?' ('+b.pending+' waiting for approval)':'')+' in '+_hleaveYearWords(m.year,pol.yearStart);
+    if(b.allowance==null&&!b.used&&!b.pending&&!b.auto)return;
+    const line=hleaveTypeLabel(t)+': '+(b.allowance==null?(b.used+' used'):(b.remaining+' left of '+b.allowance))+(b.pending?' ('+b.pending+' waiting for approval)':'')+(b.auto?' ('+b.auto+' taken automatically for absences)':'')+' in '+_hleaveYearWords(m.year,pol.yearStart);
     card.appendChild(_hleaveN('div',null,line)).style.cssText='font-size:14px;margin-top:4px';
   });
   const recent=m.rows.filter(r=>r.status==='approved'||r.status==='pending').slice(0,5);
@@ -664,9 +802,9 @@ function _hleavePaint(){
     const b=_hleaveN('div','card','Leave counts from '+pol.from+'. Attendance and payroll are unchanged for earlier days.');
     b.style.cssText='padding:10px;margin-bottom:12px';root.appendChild(b);
   }
-  const unset=HLEAVE_TYPES.filter(t=>hleaveIsPaid(t)&&pol.allowance[t]==null).map(hleaveTypeLabel);
+  const unset=HLEAVE_TYPES.filter(t=>pol.allowance[t]==null).map(hleaveTypeLabel);
   if(unset.length){
-    const b=_hleaveN('div','card','Yearly allowance not set (to be confirmed with the accountant, then entered in Policy Engine): '+unset.join(', ')+'. A paid type with no allowance cannot be requested or approved.');
+    const b=_hleaveN('div','card','Yearly allowance not set (to be confirmed with the accountant, then entered in Policy Engine): '+unset.join(', ')+'. A type with no allowance cannot be requested or approved.');
     b.style.cssText='padding:10px;margin-bottom:12px;border-left:3px solid var(--accent-warning)';root.appendChild(b);
   }
   if(u.unread){
@@ -800,7 +938,7 @@ function _hleavePaintBalances(root,pol){
     tr.appendChild(_hleaveN('td',null,e.name||'')).style.cssText='padding:8px';
     HLEAVE_TYPES.forEach(ty=>{
       const b=bal[ty];
-      const txt=ty==='unpaid'?(b.used+' used'+(b.pending?', '+b.pending+' pending':'')):(b.allowance==null?(b.used+' used, allowance not set'+(b.pending?', '+b.pending+' pending':'')):(b.remaining+' left ('+b.used+' used'+(b.pending?', '+b.pending+' pending':'')+')'));
+      const txt=(b.allowance==null?(b.used+' used, allowance not set'+(b.pending?', '+b.pending+' pending':'')):(b.remaining+' left ('+b.used+' used'+(b.pending?', '+b.pending+' pending':'')+(b.auto?', '+b.auto+' automatic':'')+')'));
       tr.appendChild(_hleaveN('td',null,txt)).style.cssText='padding:8px;text-align:center';
     });
     tb.appendChild(tr);
@@ -855,7 +993,7 @@ function _hleavePaintForm(root,pol){
   emp.addEventListener('change',()=>{f.empId=emp.value;_hleavePaint();});
   row.appendChild(_hleaveField('Person',emp));
   const ty=_hleaveN('select');
-  HLEAVE_TYPES.forEach(t=>{const o=_hleaveN('option',null,hleaveTypeLabel(t)+(hleaveIsPaid(t)?'':' (not paid)'));o.value=t;if(t===f.type)o.selected=true;ty.appendChild(o);});
+  HLEAVE_TYPES.forEach(t=>{const o=_hleaveN('option',null,hleaveTypeLabel(t));o.value=t;if(t===f.type)o.selected=true;ty.appendChild(o);});
   ty.addEventListener('change',()=>{f.type=ty.value;_hleavePaint();});
   row.appendChild(_hleaveField('Type',ty));
   const from=_hleaveN('input');from.type='date';from.value=f.from;from.addEventListener('change',()=>{f.from=from.value;if(f.half||!f.to||f.to<f.from)f.to=f.from;_hleavePaint();});
@@ -878,7 +1016,7 @@ function _hleavePaintForm(root,pol){
   else{
     let txt='Uses '+c.days+(c.days===1?' day':' days')+'.';
     if(c.skipped.length)txt+=' Not counted: '+c.skipped.map(s=>s.d+' ('+s.why+')').join(', ')+'.';
-    if(emp1&&hleaveIsPaid(f.type)&&u.rows){
+    if(emp1&&hleaveTypeOk(f.type)&&u.rows){
       const fy=hleaveYearOf(f.from,pol.yearStart),b=hleaveBalance(pol,u.rows,emp1._id,fy)[f.type];
       txt+=b.allowance==null?' Allowance not set.':' '+b.remaining+' of '+b.allowance+' left in '+_hleaveYearWords(fy,pol.yearStart)+'.';
     }
@@ -902,9 +1040,9 @@ function _hleavePaintForm(root,pol){
 if(typeof window!=='undefined'){window.hleaveReload=hleaveReload;}
 
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={HLEAVE_USERS,HLEAVE_TYPES,HLEAVE_TYPE_INFO,HLEAVE_STATUSES,HLEAVE_POLICY_KEYS,HLEAVE_REASON_MIN,HLEAVE_REASON_MAX,HLEAVE_NOTE_MIN,HLEAVE_NOTE_MAX,HLEAVE_SPAN_MAX,HLEAVE_EDITS_MAX,
-    hleaveCan,hleaveCanManage,hleaveTypeLabel,hleaveIsPaid,hleavePolicy,hleaveMirror,hleaveActiveOn,hleaveHolidayFn,hleaveCountDays,hleaveYearStartOf,hleaveYearFrom,hleaveYearRange,hleaveYearOf,hleaveDaysInYear,hleaveUsed,hleaveBalance,
-    hleaveMap,hleaveLoad,hleaveReadable,hleaveEmpRange,hleaveDayEntry,hleaveEnsureDay,hleaveDayForget,hleaveChipHTML,hleaveEntryWords,
+  module.exports={HLEAVE_USERS,HLEAVE_TYPES,HLEAVE_TYPE_INFO,HLEAVE_STATUSES,HLEAVE_POLICY_KEYS,HLEAVE_MIRROR_TRIGGERS,HLEAVE_REASON_MIN,HLEAVE_REASON_MAX,HLEAVE_NOTE_MIN,HLEAVE_NOTE_MAX,HLEAVE_SPAN_MAX,HLEAVE_EDITS_MAX,
+    hleaveCan,hleaveCanManage,hleaveTypeLabel,hleaveTypeOk,hleaveApproversOf,hleaveApproverListed,hleaveApprover,hleaveAllocate,hleaveDeriveAuto,hleaveAutoFromDay,hleaveAutoOn,hleaveHalfDayCapError,hleavePolicy,hleaveMirror,hleaveHolidayDates,hleaveActiveOn,hleaveHolidayFn,hleaveCountDays,hleaveYearStartOf,hleaveYearFrom,hleaveYearRange,hleaveYearOf,hleaveDaysInYear,hleaveUsed,hleaveBalance,
+    hleaveMap,hleaveLoad,hleaveLoadAutoCtx,hleaveReadable,hleaveEmpRange,hleaveDayEntry,hleaveEnsureDay,hleaveDayForget,hleaveChipHTML,hleaveEntryWords,
     hleaveCalendarMonth,hleaveMine,hleaveMeAfterRender,
     hleaveValidate,hleaveBuild,hleaveDecideBuild,hleaveLoadYear,hleaveLoadEmp,hleaveSubmit,hleaveDecide,hleaveRows,renderLeavePage,hleaveAfterRender,hleaveReload};
 }

@@ -226,17 +226,17 @@ describe("Ammar's rules of 18 Dec through the draft path", () => {
     if (!r.ok) throw new Error('save')
     expect(r.slip.lateDays).toBe(1)
   })
-  it('an unpaid half-day leave docks half a day (0.5), a full one a whole day', async () => {
+  it('an approved half-day leave covers half the day, so the other half is a 0.5 absence; a full day of leave docks nothing', async () => {
     const mk = async (half: boolean) => {
-      const f = new FakeAdapter(seed({ hrm_policies: { main: { ...POL, leaveActive: true } }, leave_applications: { l1: { employeeId: 'e1', status: 'approved', type: 'unpaid', from_date: '2026-11-03', to_date: '2026-11-03', half, paid: false, days: half ? 0.5 : 1 } } }))
+      const f = new FakeAdapter(seed({ hrm_policies: { main: { ...POL, leaveActive: true, leaveAutoDeduct: false } }, leave_applications: { l1: { employeeId: 'e1', status: 'approved', type: 'annual', from_date: '2026-11-03', to_date: '2026-11-03', half, paid: true, days: half ? 0.5 : 1 } } }))
       fake = f; src = new FakeAttendanceSource({ [MON]: day('101') })
-      return saveDraft(env({ readSpan: async () => ({ employees: rowsOf('employees'), policies: { ...POL, leaveActive: true }, data: { [MON]: { '101': { a: punch('101', '09:00', 'in'), b: punch('101', '17:00', 'out') } } as never }, failed: [], today: TODAY, leave: { e1: { '2026-11-03': { type: 'unpaid', paid: false, half } } } as never }) }), 'e1', NOV)
+      return saveDraft(env({ readSpan: async () => ({ employees: rowsOf('employees'), policies: { ...POL, leaveActive: true, leaveAutoDeduct: false }, data: { [MON]: { '101': { a: punch('101', '09:00', 'in'), b: punch('101', '17:00', 'out') } } as never }, failed: [], today: TODAY, leave: { e1: { '2026-11-03': { type: 'annual', paid: true, half } } } as never }) }), 'e1', NOV)
     }
     const h = await mk(true), f = await mk(false)
     if (!h.ok || !f.ok) throw new Error('save')
-    expect(h.slip.attendance).toMatchObject({ leaveDays: [{ d: '2026-11-03', paid: false, half: true }] })
-    expect(f.slip.effectiveAbsentDays - h.slip.effectiveAbsentDays).toBeCloseTo(0.5, 5)
-    expect(h.slip.absentDeduction).toBeLessThan(f.slip.absentDeduction)
+    expect(h.slip.attendance).toMatchObject({ leaveDays: [{ d: '2026-11-03', paid: true, half: true }] })
+    expect(h.slip.effectiveAbsentDays - f.slip.effectiveAbsentDays).toBeCloseTo(0.5, 5)
+    expect(h.slip.absentDeduction).toBeGreaterThan(f.slip.absentDeduction)
   })
   it('overtime: the daily cap is 3h, it counts from minute 31, and the hourly rate is basic / 26 / paid hours', () => {
     const E = { _id: 'c', name: 'C', department: 'Cutting', paygrade: 'P1', basicSalary: 26000, status: 'active' }
