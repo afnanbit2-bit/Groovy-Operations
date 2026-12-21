@@ -65,7 +65,12 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 - Bump `CACHE_VERSION` in `sw.js` on every change to a served file. On merge, read it on BOTH sides (a clean merge can hide identical numbers with different bytes), bump past both, and fetch `origin/main` again before pushing.
 - New `/js/*.js` file = a `<script src>` in `index.html` + an entry in `PRECACHE_URLS` in `sw.js` + a version bump.
 - Classic scripts share one lexical scope: prefix all globals per module; never name a `window.X=` handler after a top-level function.
-- Firestore rules: when asked for "the rules", paste the COMPLETE current `firestore.rules` (read the file fresh, never from memory); publish from the repo file, not a local copy. A change to `firestore.rules` needs a Console republish.
+- Firestore rules: when asked for "the rules", paste the COMPLETE current `firestore.rules` (read the file fresh, never from memory); publish from the repo file, not a local copy. A change to `firestore.rules` is released by Firebase CLI, never the Console editor (it shows only "unknown error" for the 256,000 B compiled-size cap).
+- **Rules publishing (both sessions).** Afnan's and Ammar's sessions may both publish `firestore.rules` to `groovy-gatepass`; follow docs/claude/rules-publish-protocol.md every time:
+  1. Before publishing, fetch the LIVE ruleset and compare its md5 with the last row of the LIVE LEDGER in that doc; if it differs, STOP (someone else published).
+  2. The base of a candidate is always the live text, never `main`'s or a branch's file; keep every live `match` block; save a rollback copy; stay under 256,000 B compiled.
+  3. Take the soft lock line in `NOTES.md` (`PUBLISHING: <who> since <UTC>, base md5 <md5>`); a fresh lock by the other session means ask the owner.
+  4. Additive rules go out BEFORE the code, tightening AFTER. Afterwards re-fetch, verify the md5, add a ledger row, update the repo `firestore.rules` and `NOTES.md`, and tell the owner.
 - The Stop hook complains about untracked `.claude/worktrees`; leave that directory alone.
 - Never create a pull request unless asked.
 - End commit messages with the attribution trailers given in the session system-reminder; do not add a model identifier elsewhere.
@@ -97,6 +102,7 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 | Warehouse returns, courier settings, WhatsApp share | docs/claude/warehouse-fulfilment.md | js/warehouse-returns.js, js/fulfillment.js |
 | Login, fingerprint lock, phone sweep | docs/claude/login-and-phone.md | js/auth.js login, passkeys, phone UI |
 | QA account / debug access | docs/claude/qa-access.md | claude@groovy.op, QA rules |
+| Rules PUBLISH protocol + live ledger (both sessions) | docs/claude/rules-publish-protocol.md | before ANY `firestore.rules` publish |
 | Credentials, RTDB rules, Firestore rules publish history | docs/claude/rules-and-credentials.md | publishing rules, secrets, password reset |
 | Monitor page, Diagnostics | docs/claude/monitor-and-diagnostics.md | js/activity.js, js/diagnostics.js |
 | Tests, CI, branch workflow, running locally | docs/claude/testing-and-ci.md | writing/running tests, smoke suites |

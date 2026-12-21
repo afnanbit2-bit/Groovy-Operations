@@ -568,3 +568,9 @@
 - Files touched: firestore.rules (header says "candidate AB, NOT DEPLOYED, live = 49f2f7da"), rules-candidates/diet-*.rules, tests/rules-expand.js (expands sp + 15 helpers), tests/rules-emulator-poflow.js and tests/rules-emulator-gatepass-b.js (text assertions read the expanded text), tests/ph-mod-classic.test.js (file md5 in allow-list), docs/claude/rules-and-credentials.md ("Rules diet" section: proofs, procedure, fallback AB -> A -> B-only).
 - Gotchas: the production compiler is stricter than the emulator and the real compiled size is unmeasured (both hypotheses, see docs); main is NOT a superset of live (its leave-v2 rules are not in this file); a rules change that adds a list-reading test must read it through tests/rules-expand.js; hrm-excuse flaked once (5-minute `nearMs` clock window under load), 3 reruns on AB and 1 on live passed 54/0.
 - Next: owner approves a deploy (AB first, fallback A, then B-only; rollback file ROLLBACK-live-1239utc-49f2f7da-denim.rules on the PC), smoke test, then record the measured compiled size and drop "NOT DEPLOYED" from the header.
+
+
+## LIVE LEDGER / lock (Firestore rules publishing, both sessions)
+- Protocol and the ledger table: `docs/claude/rules-publish-protocol.md` (read before ANY rules publish).
+- Soft lock: add one line below before publishing, remove it after (stale after 2 hours): `PUBLISHING: <who> since <UTC time>, base md5 <md5>`
+- Current lock: none.
