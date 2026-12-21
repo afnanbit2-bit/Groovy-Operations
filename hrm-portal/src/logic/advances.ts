@@ -10,6 +10,7 @@ export interface AdvEmp { _id: string; name?: string; username?: string; advance
 export interface AdvRow {
   _id: string; id?: string; employeeId: string; employeeName: string; amount: number; reason: string; requestedBy: string; requestedAt: number; status: AdvStatus
   approvedBy: string; approvedAt: number; rejectionReason: string; paidVia: string; paidOn: string; paidBy: string; notes: string; monthDeductionPlan: number; remainingBalance: number
+  repaidAt?: number; editedAt?: number; editedBy?: string; editedByName?: string
 }
 export const canApproveAdvance = (u: string) => (ADV_APPROVERS as readonly string[]).includes(u)
 export const canAutoApprove = (u: string) => (ADV_OWNERS as readonly string[]).includes(u)
@@ -73,3 +74,43 @@ export function clearCheck(reasonRaw: unknown, word: unknown): { ok: true; reaso
   return { ok: true, reason }
 }
 export const CLEAR_BATCH = 500 // Firestore batch limit; the portal clears in chunks of this size, one transaction per chunk (each person re-read inside it)
+
+// ---- Edit (21 Dec 2026, Ammar: the owners and Mustafa correct a request). Not in js/hrm.js: the main app has no advance edit. ----
+/** What may still be changed. 'full' = a pending request (nothing has moved yet): amount, plan, reason, notes. 'terms' = approved or paid out and still owing: the plan (it only
+ *  sets what the NEXT pay periods take), the reason and the notes; the amount is locked because it is already in the person's advance balance and payroll may have taken part
+ *  of it. null = rejected or fully repaid: history, never edited. */
+export type AdvEditKind = 'full' | 'terms' | null
+export function advEditKind(a: { status?: unknown; amount?: unknown; remainingBalance?: unknown; repaidAt?: unknown } | null | undefined): AdvEditKind {
+  if (!a) return null
+  if (a.status === 'pending') return 'full'
+  if (a.status !== 'approved' && a.status !== 'paid') return null
+  if (a.repaidAt) return null
+  // a record written without remainingBalance owes its amount (js/hrm.js _payLeft)
+  const left = Math.round(Number(a.remainingBalance === undefined || a.remainingBalance === null ? a.amount : a.remainingBalance))
+  return isFinite(left) && left > 0 ? 'terms' : null
+}
+export interface AdvEditInput { amount: unknown; reason: unknown; plan: unknown; notes: unknown }
+/** The patch an edit writes, judged against the LIVE request (the store calls it inside the transaction). Only keys that really change are written. */
+export function editPatch(live: Parameters<typeof advEditKind>[0] & { reason?: unknown; notes?: unknown; monthDeductionPlan?: unknown }, input: AdvEditInput, actor: AdvActor, now: number): { ok: true; patch: Record<string, unknown>; kind: 'full' | 'terms' } | { ok: false; error: string } {
+  const kind = advEditKind(live)
+  if (!kind) return { ok: false, error: `This advance is ${String(live?.status || 'closed')}${live?.status === 'paid' || live?.status === 'approved' ? ' and fully repaid' : ''}, so it can no longer be edited.` }
+  const reason = String(input.reason == null ? '' : input.reason).trim()
+  const notes = String(input.notes == null ? '' : input.notes).trim()
+  const plan = planChoice(input.plan)
+  if (!reason) return { ok: false, error: 'A reason is required.' }
+  if (reason.length > ADV_REASON_MAX) return { ok: false, error: `The reason must be ${ADV_REASON_MAX} characters or fewer.` }
+  if (plan === null) return { ok: false, error: 'Pick a repayment plan.' }
+  const patch: Record<string, unknown> = {}
+  if (kind === 'full') {
+    const amount = Number(input.amount)
+    if (!isFinite(amount) || amount <= 0) return { ok: false, error: 'The amount must be more than 0.' }
+    if (amount !== Number(live!.amount)) { patch.amount = amount; patch.remainingBalance = amount }
+  } else if (input.amount !== undefined && input.amount !== null && String(input.amount).trim() !== '' && Number(input.amount) !== Number(live!.amount)) {
+    return { ok: false, error: 'The amount cannot be changed after approval: it is already in the advance balance. Change the plan, the reason or the notes only.' }
+  }
+  if (reason !== String(live!.reason ?? '')) patch.reason = reason
+  if (notes !== String(live!.notes ?? '')) patch.notes = notes
+  if (plan !== (Math.floor(Number(live!.monthDeductionPlan)) || 1)) patch.monthDeductionPlan = plan
+  if (!Object.keys(patch).length) return { ok: false, error: 'Nothing was changed.' }
+  return { ok: true, kind, patch: { ...patch, editedAt: now, editedBy: actor.u, editedByName: actor.name } }
+}

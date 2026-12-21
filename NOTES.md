@@ -648,6 +648,30 @@
 - Gotcha: phone bar label wraps ("Human / Resources" + icon, 9.5px) to fit 5 cols at 360px; portal top bar .ttl min-width:11em keeps label whole, crumb ellipsises, .chip.top width:100% so chip shrinks. /hrm/ is gitignored (built on Netlify).
 
 
+## HRM portal: Loans and Advances approve + Edit (21 Dec 2026, Ammar; branch claude/happy-lewin-dc1568)
+### Goal
+- Ammar: "approve not working in HRM for Manager, maybe owner as well" + "edit button and rights for manager" in Loans and Advances.
+### Decisions
+- Root cause found (verified, code + SDK): stores/advances.ts create() staged tx.set BEFORE tx.get; Firestore refuses a read after a write, so an OWNER's New Advance (approved on the spot) failed every time. Fake adapter did not enforce the order, so tests were green. Fixed: read first; FakeAdapter.transact now throws the SDK's error on a read after a staged write.
+- Manager approve of a pending advance: live rules ALLOW it for mustafa and arfat (verified with the Rules API test endpoint on live md5 9c24dd5c); portal code path reads before writes; no defect found. Known refusals that look like "not working": Arfat has no Approve (ADV_APPROVERS = afnan, ammar, mustafa), Mustafa on his OWN advance (rules empSelfOk), loans approve is owners only (18 Dec decision + rules lnOwnerUpdateOk). Not changed; asked Ammar.
+- Edit = owners + Mustafa (same people as approve/request). Arfat not included (asked).
+- Advance edit lock: pending = amount, plan, reason, notes (no balance touched); approved/paid and still owing = plan, reason, notes (amount locked, it is in advanceBalance); rejected or repaid = no edit.
+- Loan edit lock: pending calculated = amount + months re-planned by plnCompute (stays pending, owner still approves) + reason + note; active/paused/pending-legacy = reason + notes only; completed/rejected/removed = no edit. Never touches employees, remainingBalance of an approved loan, paymentHistory.
+- New stored fields on advance_requests and loans: editedAt, editedBy, editedByName (registry).
+- Repo firestore.rules NOT edited (it is not the live text; protocol). Proposed change: hrm-portal/rules/loans_manager_edit.rules.txt.
+### Files touched
+- hrm-portal/src: stores/advances.ts (create read-first, edit, editKind), logic/advances.ts (advEditKind, editPatch), stores/loans.ts (edit, editKind), logic/loanEdit.ts (new), components/AdvancesStaff.vue + views/Loans.vue (Edit button, New form reused, reason/notes/"Edited by" on loan cards), data/registry.ts (edited* fields), data/fakeAdapter.ts (reads before writes).
+- hrm-portal/tests/loansAdvancesEdit.test.ts (new, 16), hrm-portal/rules/loans_manager_edit.rules.txt (new, proposal).
+- No main-app served file changed: sw.js CACHE_VERSION not bumped (sw.js ignores /hrm/).
+### Gotchas
+- RULES NEEDED for Mustafa's LOAN edit only (one more alternative in lnMustafaUpdateOk, +502 B source; compiled headroom unknown, 20 Dec publish was 400 B over before a trim). Until published his loan Edit is refused ("rules do not allow it yet"). Owner loan edit and every advance edit work on today's live rules.
+- Node 26 here: vitest needs `NODE_OPTIONS=--no-experimental-webstorage` (Node's own localStorage shadows jsdom's; 7+ suites fail without it).
+- Live rules read: firebase-tools in scratchpad, `projects:list` refreshes the token, then Rules API GET release; `:test` evaluates a text with no release. Live 21 Dec = 9c24dd5c (ledger last row).
+### Done
+- Vitest 4,013 (105 files), vue-tsc, build, repo suites hrm-gate 278, hrm-portal-wiring 44, invariants 891, version-swap 39. Rules emulator suite not run (no Java); candidate checked with the Rules API test endpoint (38 cases as expected).
+### Next
+- Ammar decides: publish the loans rule (then merge), Arfat yes/no, Mustafa approving loans yes/no. If manager approve of an advance still fails after this deploy, get the exact message on screen.
+
 ## LIVE LEDGER / lock (Firestore rules publishing, both sessions)
 - Protocol and the ledger table: `docs/claude/rules-publish-protocol.md` (read before ANY rules publish).
 - Soft lock: add one line below before publishing, remove it after (stale after 2 hours): `PUBLISHING: <who> since <UTC time>, base md5 <md5>`

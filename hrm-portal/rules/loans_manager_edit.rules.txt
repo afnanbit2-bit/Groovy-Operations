@@ -1,0 +1,39 @@
+    // =====================================================================================================================
+    // PROPOSED, NOT PUBLISHED (21 Dec 2026). HRM portal: Mustafa edits a loan (Loans screen, Edit). Do not publish without Ammar.
+    // Follow docs/claude/rules-publish-protocol.md: the base is the LIVE text (md5 9c24dd5c6b95a706da7cd5ac7b405ef3 when this was written), never the repo file.
+    //
+    // What needs it: stores/loans.ts edit() by Mustafa. NOTHING else does:
+    //   - an OWNER's loan edit already passes lnOwnerUpdateOk (pending stays pending, or an approved loan keeps its status);
+    //   - every ADVANCE edit already passes `match /advance_requests { allow write: if isOM(); }` and writes no employee record.
+    // Until it is live, Mustafa's loan Edit is refused by the rules and the portal says so ("the rules do not allow it yet"). Nothing is half-written.
+    //
+    // The change: ONE more alternative at the end of lnMustafaUpdateOk(), in the live (compacted) text. It lets Mustafa, stamped as the editor
+    // (editedBy == his login), keep the status and change
+    //   (a) on a pending, active or paused loan: reason, notes, requestNote only;
+    //   (b) on a PENDING loan: also the calculated figures, which must still pass lnCalcCore (total = principal + interest, monthlyDeduction = calcInstallment,
+    //       remainingBalance = totalAmount, paymentHistory == []). status, approvedAt, requestedBy and employeeId are outside the allowed keys, so he cannot approve,
+    //       re-own or move the loan. An owner still approves, and approval re-judges the figures.
+    // Never: an active loan's amount, installment, balance or paymentHistory; a completed, rejected or removed loan; Arfat.
+    //
+    // REPLACE this ending of lnMustafaUpdateOk():
+    //
+    //   || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
+    //   && n.remainingBalance == 0 && n.completedAt is int));
+    //   }
+    //
+    // WITH:
+
+    || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
+    && n.remainingBalance == 0 && n.completedAt is int)
+    || (n.get('editedBy', '') == pbuyUser() && d.status == n.status
+    && ((d.status in ['pending','active','paused'] && k.hasOnly(['reason','notes','requestNote','editedAt','editedBy','editedByName']))
+    || (d.status == 'pending' && lnCalcCore(n) && k.hasOnly(['reason','requestNote','eligibility','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind','remainingBalance','editedAt','editedBy','editedByName'])))));
+    }
+
+    // Size: +502 bytes of source on live (143,733 -> 144,235). COMPILED headroom is unknown: the 20 Dec leave-v2 publish was first refused at 256,400 B (400 over) and had to
+    // be trimmed, so this addition may need a saving elsewhere. Prove the size before the release (protocol step f).
+    // Checked 21 Dec 2026 with the Rules API test endpoint (projects/groovy-gatepass:test, evaluates a text, creates no ruleset and no release) on live + this change:
+    //   allowed: Mustafa pending figures / pending reason / active reason+notes / paused reason; his pause, resume and payroll payment as before; an owner approving an edited request.
+    //   denied:  figures that fail lnCalcCore; an edit that also approves; an active loan's monthlyDeduction, remainingBalance or paymentHistory; a completed loan;
+    //            an edit stamped with another login; a changed employeeId; Arfat.
+    // On the live text alone the four "allowed" Mustafa edits are DENIED, which is why this is needed.
