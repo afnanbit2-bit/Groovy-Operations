@@ -651,4 +651,5 @@
 ## LIVE LEDGER / lock (Firestore rules publishing, both sessions)
 - Protocol and the ledger table: `docs/claude/rules-publish-protocol.md` (read before ANY rules publish).
 - Soft lock: add one line below before publishing, remove it after (stale after 2 hours): `PUBLISHING: <who> since <UTC time>, base md5 <md5>`
-- PUBLISHING: Ammar's Claude since 2026-12-21T14:25Z, base md5 9c24dd5c6b95a706da7cd5ac7b405ef3
+- Current lock: none.
+- 21 Dec 2026 14:26Z, Ammar's Claude: publish of the loans rule for Mustafa (approve + edit, +719 B source on live 9c24dd5c) REFUSED at release: compiled 256,960 B, 960 over the cap. Nothing released; live is still 9c24dd5c (re-fetched). Unreleased ruleset d7f302db left behind. Files: Ammar's Mac ~/rules-deploy-21dec/loans-mustafa.
