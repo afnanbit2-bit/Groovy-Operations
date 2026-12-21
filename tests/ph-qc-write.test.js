@@ -462,7 +462,7 @@ module.exports=async function(){
   {
     const m=mk({});
     s.eq('PHQC_CLOSE_POS_FIELDS = the classic five + the two additive keys',J(m.run('PHQC_CLOSE_POS_FIELDS.slice()')),J(['currentStage','stages.qc.done','stages.qc.doneAt','stages.qc.doneBy','stages.qc.notes','qcReconClosedAt','qcReconClosedBy']));
-    s.eq('PHQC_WRITE_ROOTS',J(m.run('PHQC_WRITE_ROOTS.slice()')),J(['pos','po_qc_recon','po_qc_lots','hrm_notifications']));
+    s.eq('PHQC_WRITE_ROOTS',J(m.run('PHQC_WRITE_ROOTS.slice()')),J(['pos','po_qc_recon','po_qc_lots','po_qc_entries','hrm_notifications']));  // QC M3 (18 Dec 2026), deliberate: po_qc_entries joins
     const src=read(Q).replace(/\/\*[\s\S]*?\*\//g,'').replace(/^\s*\/\/.*$/gm,'');
     const cols=Array.from(new Set((src.match(/doc\(db,\s*'[a-z_]+'/g)||[]).map(x=>/'([a-z_]+)'/.exec(x)[1]))).sort();
     // R1 (16 Oct 2026), a deliberate change: the close now READS bundles (the classic Final QC check); it never writes one

@@ -29,13 +29,13 @@
    the PO's lots are read FRESH before the transaction and must be exactly what the reconciliation counts (else 'stale'); every
    stored "who" is the signed-in person; the client checks are a convenience and firestore.rules is the boundary.
 
-   Writes: pos/{id} (packingReceipts, and the close fields only), po_qc_recon, po_qc_lots, pos/{id}/history, hrm_notifications.
+   Writes: pos/{id} (packingReceipts, and the close fields only), po_qc_recon, po_qc_lots, po_qc_entries (QC M3: the audit entry of a flow:2 lot, and its void), pos/{id}/history, hrm_notifications.
    Reads, never writes: bundles (the close's classic check, PHQC_READ_ROOTS). Never a delete. After each commit one activity row
    (logActivity through _phLog, ids and numbers only, no typed reason). Loaded after js/ph-issue.js. Globals are phQc / _phQcw prefixed (one lexical scope with every classic script).
    ───────────────────────────────────────────────────────────────────────── */
 
 // Every collection this file may write (tests/ph-qc-write.test.js and tests/ph-integration.test.js hold the source to it).
-const PHQC_WRITE_ROOTS=Object.freeze(['pos','po_qc_recon','po_qc_lots','hrm_notifications']);
+const PHQC_WRITE_ROOTS=Object.freeze(['pos','po_qc_recon','po_qc_lots','po_qc_entries','hrm_notifications']);
 // The pos fields the close writes (the classic completeQC fields, then the two additive ones).
 const PHQC_CLOSE_POS_FIELDS=Object.freeze(['currentStage','stages.qc.done','stages.qc.doneAt','stages.qc.doneBy','stages.qc.notes','qcReconClosedAt','qcReconClosedBy']);
 const PHQC_BELL_MANAGERS=Object.freeze(['afnan','ammar','mustafa']);
@@ -241,6 +241,14 @@ async function _phQcwAddLotOnce(poId,input,opts){
         tx.set(doc(db,'po_qc_lots',lot.id),lot.data);
         // QC Department Phase 1: the first lot of a flow:2 PO is "receiving started" too (and a PO still at 'bundling' is healed to 'qc').
         const ppatch={packingReceipts:receipts};
+        // QC M3: a flow:2 save by QC ops also writes ONE entry document (js/qc-write.js), bound to qcEntryCount + 1 on the PO; its id is the lot's (same ms + rand)
+        if(typeof qcwLogs==='function'&&qcwLogs(po,a.u)){
+          const eid=qcwLotEntryId(lot.id);
+          const eb=eid?qcwBuild(poId,po,{u:a.u,name:a.name,now:now},{type:'receive',id:eid,lotId:lot.id,sizes:ls.sizes,total:ls.total}):{error:'bad lot id'};
+          if(eb.error)throw _phRefuse('invalid',eb.error);
+          ppatch.qcEntryCount=qcwNextCount(po);
+          tx.set(doc(db,'po_qc_entries',eid),eb.data);
+        }
         if(po.flow===2){
           if(typeof po.qcStartedAt!=='number'){ppatch.qcStartedAt=now;ppatch.qcStartedBy=a.u;}
           if(po.currentStage==='bundling')ppatch.currentStage='qc';
@@ -311,6 +319,12 @@ async function phQcVoidLot(lotId,reason,opts){
         const ps=await tx.get(pref);
         if(!ps||!ps.exists())throw _phRefuse('missing','PO '+poId+' does not exist.');
         const po=ps.data()||{};
+        // QC M3: the lot's entry document (flow:2 lots saved since M3) is voided in this same transaction
+        let eref=null;
+        if(po.flow===2&&typeof qcwLotEntryId==='function'){
+          const eid=qcwLotEntryId(lotId);
+          if(eid){const es=await tx.get(doc(db,'po_qc_entries',eid));if(es&&typeof es.exists==='function'&&es.exists()&&(es.data()||{}).status==='live')eref=doc(db,'po_qc_entries',eid);}
+        }
         // QC M0: never take received below what QC has already sorted or transferred (the screens clamp a negative to 0 and hide it)
         let overridden=false;
         if(L.src!=='legacy'&&_phIsObj(L.sizes)){
@@ -328,6 +342,7 @@ async function phQcVoidLot(lotId,reason,opts){
         const rpatch={voidCount:(typeof r.voidCount==='number'?r.voidCount:0)+1,rev:r.rev+1,updatedAt:now,updatedBy:a.u,updatedByName:_phStr(a.name||a.u,60)};
         tx.update(lref,lpatch);
         tx.update(rref,rpatch);
+        if(eref)tx.update(eref,{status:'void',voidedAt:now,voidedBy:a.u,voidReason:why});
         let receipts=null;
         if(L.src!=='legacy'&&_phIsObj(L.sizes)){
           receipts=(Array.isArray(po.packingReceipts)?po.packingReceipts:[]).concat(_phQcwMirror(lotId,L.sizes,-1,ctx));

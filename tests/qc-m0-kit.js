@@ -22,7 +22,7 @@ const USERS={
   haris:{uid:'u5',u:'haris',name:'Haris',role:'worker',stages:['qc'],email:'haris@groovy.op'},
   arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'}
 };
-const FILES=['js/pos.js','js/production.js','js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js'];
+const FILES=['js/pos.js','js/production.js','js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/qc-write.js'];
 /* one clock for the whole simulated factory: Date.now() moves 1 s per call unless frozen (the same-millisecond scenarios) */
 const CLOCK={t:Date.UTC(2026,11,17,4,0,0),frozen:false};
 class SimDate extends Date{constructor(...a){if(a.length===0)super(CLOCK.t);else super(...a);}static now(){if(!CLOCK.frozen)CLOCK.t+=1000;return CLOCK.t;}}
@@ -36,7 +36,7 @@ function makeDevice(S,user,label,opts){
     console:{log(){},warn(){},error(){},info(){}},isPacking:()=>USERS[user].role==='packing',
     auth:{currentUser:{getIdToken:async()=>{}}}
   })});
-  FILES.concat(opts.extraFiles||[]).forEach(f=>{let src=fs.readFileSync(path.join(REPO,f),'utf8');
+  FILES.concat(opts.extraFiles||[]).filter(f=>(opts.skip||[]).indexOf(f)<0).forEach(f=>{let src=fs.readFileSync(path.join(REPO,f),'utf8');
     ((opts.mut||{})[f]||[]).forEach(([x,y])=>{if(src.indexOf(x)<0)throw new Error('mutation target missing in '+f+': '+x);src=src.split(x).join(y);});
     vm.runInContext(src,app.ctx,{filename:f});});
   installMint(app);

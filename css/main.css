@@ -7890,6 +7890,11 @@ textarea.gpp-input{min-height:72px;resize:vertical}
 .qcd-void td{color:var(--muted)}
 .qcd-void td:not(.qcd-tdact){text-decoration:line-through}
 .qcd-lh{margin-bottom:6px}
+.qcd-entries{padding:14px}
+.qcd-erow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px;color:var(--text)}
+.qcd-etime{font-weight:600;min-width:48px}
+.qcd-ewho{color:var(--muted)}
+.qcd-erow.qcd-void .qcd-etime,.qcd-erow.qcd-void .qcd-ewho,.qcd-erow.qcd-void .qcd-ewhat{color:var(--muted);text-decoration:line-through}
 .qcd-big{font-size:26px;font-weight:700;color:var(--text);margin:4px 0 8px}
 .qcd-mathbox{border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:10px 12px;margin:12px 0}
 .qcd-mrow{display:flex;justify-content:space-between;gap:12px;padding:3px 0;color:var(--text);font-size:14px}

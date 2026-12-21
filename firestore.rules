@@ -2677,6 +2677,57 @@ service cloud.firestore {
       allow update: if isQcOps() && phqcLotVoidOk(request.resource.data, resource.data);
       allow delete: if false;
     }
+    // po_qc_entries/{PO-nnn}-{R|D}-{13-digit ms}-{4 chars} (QC M3): the immutable AUDIT LOG of the QC saves of a NEW-STYLE (flow:2)
+    // PO. One entry per receive ('receive', the lot) and per disposition save ('disp'). The PO document stays the ledger; this is the
+    // bound record of WHO did WHAT and WHEN. "Verified stamp" = the server-bound stamp on the entry: `by` is the caller (phBy),
+    // `byUid` is the caller's uid, `at` is within 5 minutes of the server clock; it is NOT a second person's sign-off.
+    // An entry can only be written in the SAME commit that moves the PO's qcEntryCount up by exactly one, so the count on the PO
+    // equals the number of entry documents (a void does not change the count). Only QC ops write; nobody deletes. A void changes only
+    // status / voidedAt / voidedBy / voidReason (own entry within 24 hours, or a manager), like phqcLotVoidOk.
+    // No entry for a legacy PO (no flow key): the shape demands flow == 2 and the PO rule is unchanged.
+    function qcEntryAtOk(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 300000; }
+    function qcEntryCreateOk(d, id) {
+      return d.keys().hasOnly(['poId','type','status','flow','by','byName','byUid','at','day','month','dev','total','code','article','cutMaster','firstRecvAt','sizes','lotId','size','buckets'])
+        && d.keys().hasAll(['poId','type','status','flow','by','byName','byUid','at','day','month','dev','total'])
+        && d.poId is string && d.poId.matches('^PO-[0-9]{3,}$')
+        && d.type in ['receive','disp']
+        && id.matches('^' + d.poId + '-' + (d.type == 'receive' ? 'R' : 'D') + '-[0-9]{13}-[A-Za-z0-9]{4}$')
+        && d.status == 'live' && d.flow == 2
+        && phBy(d.by) && d.byUid == request.auth.uid
+        && d.byName is string && d.byName.size() <= 60
+        && qcEntryAtOk(d.at)
+        && phIsDayStr(d.day) && d.month is string && d.month.matches('^[0-9]{4}-[0-9]{2}$')
+        && d.dev is string && d.dev.size() <= 60
+        && d.total is int && d.total >= 1 && d.total <= 100000
+        && (!('code' in d) || (d.code is string && d.code.size() <= 60))
+        && (!('article' in d) || (d.article is string && d.article.size() <= 120))
+        && (!('cutMaster' in d) || (d.cutMaster is string && d.cutMaster.size() <= 60))
+        && (!('firstRecvAt' in d) || (d.firstRecvAt is number && d.firstRecvAt >= 0))
+        && (d.type == 'receive'
+            ? (d.keys().hasAll(['sizes','lotId']) && !d.keys().hasAny(['size','buckets'])
+               && phqcSizesOk(d.sizes)
+               && d.lotId is string && phqcLotIdOk(d.lotId, d.poId) && id == d.poId + '-R' + d.lotId.replace(d.poId, ''))
+            : (d.keys().hasAll(['size','buckets']) && !d.keys().hasAny(['sizes','lotId'])
+               && d.size is string && d.size.size() >= 1 && d.size.size() <= 10
+               && d.buckets is map && d.buckets.keys().size() >= 1 && d.buckets.keys().size() <= 5))
+        && existsAfter(/databases/$(database)/documents/pos/$(d.poId))
+        && get(/databases/$(database)/documents/pos/$(d.poId)).data.get('flow', null) == 2
+        && getAfter(/databases/$(database)/documents/pos/$(d.poId)).data.get('qcEntryCount', 0)
+           == get(/databases/$(database)/documents/pos/$(d.poId)).data.get('qcEntryCount', 0) + 1;
+    }
+    function qcEntryVoidOk(d, r) {
+      return d.diff(r).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidReason'])
+        && r.status == 'live' && d.status == 'void'
+        && phBy(d.get('voidedBy', '')) && qcEntryAtOk(d.get('voidedAt', null))
+        && phReasonOk(d.get('voidReason', null)) && d.get('voidReason', '').size() >= 3
+        && (isProdOpsManager() || (phBy(r.by) && request.time.toMillis() - r.at <= 86400000));
+    }
+    match /po_qc_entries/{id} {
+      allow read: if isQaRead() || signedIn();
+      allow create: if isQcOps() && qcEntryCreateOk(request.resource.data, id);
+      allow update: if isQcOps() && qcEntryVoidOk(request.resource.data, resource.data);
+      allow delete: if false;
+    }
     // Faizan's rows in a PO's append-only history: ONLY the QC row types, under the same shape as every history row. A
     match /pos/{doc}/history/{row} {
       allow create: if isQcFloor()
