@@ -651,4 +651,4 @@
 ## LIVE LEDGER / lock (Firestore rules publishing, both sessions)
 - Protocol and the ledger table: `docs/claude/rules-publish-protocol.md` (read before ANY rules publish).
 - Soft lock: add one line below before publishing, remove it after (stale after 2 hours): `PUBLISHING: <who> since <UTC time>, base md5 <md5>`
-- Current lock: none.
+- PUBLISHING: Ammar's Claude since 2026-12-21T14:25Z, base md5 9c24dd5c6b95a706da7cd5ac7b405ef3
