@@ -561,13 +561,23 @@
 - Next (d): the 25-collection write narrowing (bstock_items, bstock_cartons, stock_transfers etc.) is not live.
 - Next (e): DONE 19 Dec 2026 (see Done): `!isFulfil()` removed from empReadOwn/psReadOwn live and in the repo.
 
-## Rules diet (21 Dec 2026, branch ccr-04503767-u2ty4l): candidate AB built and proven, NOT DEPLOYED
+## Rules diet (21 Dec 2026, branch ccr-04503767-u2ty4l): candidate AB built and proven, NOT DEPLOYED (SUPERSEDED by the REBASED section below: this one is on the old live 49f2f7da, do not deploy)
 - Goal: free compiled-size headroom under the 256,000 B cap (live 49f2f7da = 18,536 AST nodes, at the cap) with behaviour-equivalent changes only. Owner approved the diet, NOT a publish.
 - Decisions: tier A (`sp('a,b')` for 332 string lists; 5 lists written with `', '` stay literal for the text-matching unit tests) + tier B (15 pure helpers, `hexit*` untouched). NOT applied: block merging, thinning validation (owner decisions), dead blocks `store_cash_floats`/`store_cash_snapshots` (12 nodes; removes access, so not equivalent).
 - Result: A 16,780 nodes (md5 22863c7f..., 138,636 B), AB 16,342 (md5 48cc8810..., 136,984 B; -2,194 = -11.84%), B-only 18,098 (md5 5e381f41..., 139,815 B). Repo `firestore.rules` = header + AB (file md5 581ff94a24d1e174849d2b3556387d22). Deploy files: `rules-candidates/diet-AB.rules`, `diet-A.rules`, `diet-B.rules`.
 - Files touched: firestore.rules (header says "candidate AB, NOT DEPLOYED, live = 49f2f7da"), rules-candidates/diet-*.rules, tests/rules-expand.js (expands sp + 15 helpers), tests/rules-emulator-poflow.js and tests/rules-emulator-gatepass-b.js (text assertions read the expanded text), tests/ph-mod-classic.test.js (file md5 in allow-list), docs/claude/rules-and-credentials.md ("Rules diet" section: proofs, procedure, fallback AB -> A -> B-only).
 - Gotchas: the production compiler is stricter than the emulator and the real compiled size is unmeasured (both hypotheses, see docs); main is NOT a superset of live (its leave-v2 rules are not in this file); a rules change that adds a list-reading test must read it through tests/rules-expand.js; hrm-excuse flaked once (5-minute `nearMs` clock window under load), 3 reruns on AB and 1 on live passed 54/0.
 - Next: owner approves a deploy (AB first, fallback A, then B-only; rollback file ROLLBACK-live-1239utc-49f2f7da-denim.rules on the PC), smoke test, then record the measured compiled size and drop "NOT DEPLOYED" from the header.
+
+
+## Rules diet REBASED on live 9c24dd5c (21 Dec 2026): AB / A / B, NOT DEPLOYED
+- Goal: the diet on the live text Ammar published 20 Dec 14:43:51 UTC (md5 9c24dd5c6b95a706da7cd5ac7b405ef3, 143,733 B, 18,916 nodes). Old diet (48cc8810) is stale and would delete his rules.
+- Live changes (verified by diff): hrm_policy_public, hrm_public, leave_adjustments blocks, qom()/qdn() helpers, anApproved() = signedIn(), joSal/joCh* reshaped, signup_requests write block removed.
+- Result: AB 16,696 nodes (md5 426a09c0..., 139,201 B, -2,220 = -11.74%), A 17,130 (1a17f2e2..., 140,844 B), B-only 18,482 (f2ade2b9..., 142,090 B). Repo firestore.rules = header + AB. Files: rules-candidates/diet-AB/A/B.rules; live copy rules-candidates/live-1443utc-9c24dd5c.rules.
+- Proofs: inlining checker EQUIVALENT (168 paths / 416 allows) live vs A, AB, B; scope lint 0; 333 lists round trip; emulator identity probe 1,501/1,501; emulator suites and failing sets equal to live; details in docs/claude/rules-and-credentials.md "Rules diet REBASED".
+- Files touched: firestore.rules, rules-candidates/*, tests/rules-expand.js (+qom, +qdn), tests/ph-mod-classic.test.js (md5 allow-list), tools/rules/* (node counter, checker, scope lint, diet transforms, README), docs/claude/rules-publish-protocol.md (rule f points to tools/rules/), docs/claude/rules-and-credentials.md.
+- Gotchas: live baseline fails 5 hrm-portal cases (anApproved = signedIn(), joSal), 1 ph, 8 qc cases: same on AB, not the diet's doing; branch tests predate Ammar's 20 Dec rules; the old linear size model is falsified (live at 18,916 nodes was accepted).
+- Next: owner approves deploy: fetch live, md5 must be 9c24dd5c (else STOP), AB -> A -> B-only; rollback file LIVE-1443utc-20dec-9c24dd5c.rules on the PC; smoke test; record compiled size; drop "NOT DEPLOYED" from the header.
 
 
 ## LIVE LEDGER / lock (Firestore rules publishing, both sessions)

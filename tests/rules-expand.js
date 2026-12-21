@@ -23,6 +23,8 @@ const FOLDED={
   kEq:(a)=>a[0]+'.keys().hasOnly('+a[1]+')\n&& '+a[0]+'.keys().hasAll('+a[1]+')',
   dko:(a)=>'dk(rqd(), rsd()).hasOnly('+a[0]+')',
   qin:()=>'isQaRead() || signedIn()',
+  qom:()=>'isQaRead() || isOM()',                 /* 20 Dec 2026 (leave rules v2, live 9c24dd5c): the helpers Ammar added */
+  qdn:()=>'isQaRead() || isDenimReader()',
   ruid:()=>'request.auth.uid',
   /* Rules diet (Dec 2026, docs/claude/rules-and-credentials.md): sp('a,b') is the list ['a','b'] (a helper over String.split), and the
      helpers below are each exactly the one expression written here (the definitions in firestore.rules say the same). */
