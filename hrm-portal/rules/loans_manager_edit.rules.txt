@@ -25,6 +25,8 @@
 
     || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
     && n.remainingBalance == 0 && n.completedAt is int)
+    || (d.status == 'pending' && n.status == 'active' && lnCalcCore(n) && n.approvedAt is int && n.approvedByU == pbuyUser()
+    && n.get('requestedBy', null) == d.get('requestedBy', null) && n.get('override', null) == null)
     || (n.get('editedBy', '') == pbuyUser() && d.status == n.status
     && ((d.status in ['pending','active','paused'] && k.hasOnly(['reason','notes','requestNote','editedAt','editedBy','editedByName']))
     || (d.status == 'pending' && lnCalcCore(n) && k.hasOnly(['reason','requestNote','eligibility','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind','remainingBalance','editedAt','editedBy','editedByName'])))));
@@ -37,3 +39,8 @@
     //   denied:  figures that fail lnCalcCore; an edit that also approves; an active loan's monthlyDeduction, remainingBalance or paymentHistory; a completed loan;
     //            an edit stamped with another login; a changed employeeId; Arfat.
     // On the live text alone the four "allowed" Mustafa edits are DENIED, which is why this is needed.
+    //
+    // 21 Dec 2026, later: Ammar decided Mustafa also APPROVES a pending loan. The second alternative above (pending -> active, figures pass lnCalcCore, stamped with his
+    // login, same requester, NO override) is that rule. His own loan stays refused by the employees rule (empSelfOk: loanBalance on his own record).
+    // PUBLISH ATTEMPT 21 Dec 14:26Z with BOTH alternatives (candidate md5 707c67398bfd10891b2da43505744102, 144,452 B source): REFUSED at release, compiled 256,960 B,
+    // 960 over the 256,000 cap. Nothing was released. To publish this, about 1 KB compiled must be saved elsewhere in the ruleset first (owner's call).

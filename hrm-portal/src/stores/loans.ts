@@ -1,6 +1,7 @@
 // Loans (Phase 6). The business rules are the main app's own (logic/loans.ts + logic/ppol.ts, parity-tested against js/loans-policy.js); the writes mirror js/loans-policy.js and js/hrm.js:
 //   request          owners + Mustafa: ONE transaction re-reads the person and writes the pending loan (plnRequest)
-//   approve / direct owners only: ONE transaction re-reads the loan, the person, the policy and the person's other loans, judges, then writes loan + employees.loanBalance/loanMonthlyDeduction
+//   approve          owners + Mustafa (a pending request; the override for a not-eligible person and approving on the spot stay owners only)
+//   approve / direct ONE transaction re-reads the loan, the person, the policy and the person's other loans, judges, then writes loan + employees.loanBalance/loanMonthlyDeduction
 //   reject           owners only, a reason, one transaction
 //   set installment  owners only, a legacy loan's own monthlyDeduction (+ the person's figure while active)
 //   pause / resume   owners + Mustafa: loan status + employees.loanMonthlyDeduction (0 / the loan's monthlyDeduction)
@@ -143,8 +144,11 @@ export const useLoansStore = defineStore('loans', () => {
 
   /** plnApprove (loanId) and plnCreateApproved (direct: input). One transaction either way. */
   async function approve(o: ApproveInput): Promise<Done> {
-    const g = guard(true)
+    // 21 Dec 2026 (Ammar): Mustafa approves a PENDING loan too. Still owners only: approving on the spot (no request) and approving someone who is not eligible (override).
+    // His own loan is refused by the rules (the approval writes his own employee record), as with advances.
+    const g = guard(!o.loanId)
     if (g) return g
+    if (!isOwner.value) o = { loanId: o.loanId }
     // busy goes up BEFORE the first await (the loan is read below), so a second tap cannot start a second approval
     busy.value = true
     try {

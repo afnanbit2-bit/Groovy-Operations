@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Loans (mock `loans`): four tiles, tabs, a card per loan (Approve / Reject / Pause / Resume / Edit / Remove / payment history), New Loan with the calculated plan and reasons, and the grade limits table.
-// The limits are the main app's own (P1-P5 table, 30 day cool-off, staff discount ladder: logic/ppol.ts). Owners and Mustafa start a loan; only owners approve, reject and remove.
+// The limits are the main app's own (P1-P5 table, 30 day cool-off, staff discount ladder: logic/ppol.ts). Owners and Mustafa start a loan and approve a pending one (21 Dec 2026); only owners reject, remove, override eligibility and approve on the spot.
 // Writes run only with VITE_LOANS_WRITE (default ON, =off turns it off). See stores/loans.ts.
 import { computed, onMounted, ref } from 'vue'
 import Dialog from '@/components/Dialog.vue'
@@ -60,7 +60,7 @@ function show(d: typeof dlg.value, id = '') {
   dlg.value = d
 }
 /** the refusals an override reason cannot fix (the loan itself changed or cannot be approved): no override box, only Close */
-const approveFinal = computed(() => /legacy|moved|not pending|no longer|changed/i.test(err.value))
+const approveFinal = computed(() => !ls.isOwner || /legacy|moved|not pending|no longer|changed/i.test(err.value))
 async function run(p: Promise<{ ok: boolean; message: string }>) {
   const r = await p
   if (r.ok) {
@@ -133,8 +133,8 @@ async function approve(l: LoanRow) {
           <div class="f">
             <button class="btn out sm" type="button" data-act="history" @click="open[l._id] = !open[l._id]">View Payment History</button>
             <template v-if="l.status === 'pending'">
-              <template v-if="ls.isOwner"><button class="btn pri sm" type="button" data-act="approve" :disabled="ls.busy" :title="whyOff({ off: !ls.writeOn })" @click="approve(l)">Approve loan</button><button class="btn out sm" type="button" data-act="reject" :title="whyOff({ off: !ls.writeOn })" style="color: var(--r-fg)" @click="show('reject', l._id)">Reject</button></template>
-              <span v-else class="muted" style="font-size: 12.5px">Waiting for an owner</span>
+              <template v-if="ls.canRequest"><button class="btn pri sm" type="button" data-act="approve" :disabled="ls.busy" :title="whyOff({ off: !ls.writeOn })" @click="approve(l)">Approve loan</button><button v-if="ls.isOwner" class="btn out sm" type="button" data-act="reject" :title="whyOff({ off: !ls.writeOn })" style="color: var(--r-fg)" @click="show('reject', l._id)">Reject</button></template>
+              <span v-else class="muted" style="font-size: 12.5px">Waiting for an owner or Mustafa</span>
             </template>
             <button v-if="ls.canRequest && l.status === 'active'" class="btn out sm" type="button" data-act="pause" :disabled="ls.busy" :title="whyOff({ off: !ls.writeOn })" @click="pause(l, true)">Pause</button>
             <button v-if="ls.canRequest && l.status === 'paused'" class="btn out sm" type="button" data-act="resume" :disabled="ls.busy" :title="whyOff({ off: !ls.writeOn })" @click="pause(l, false)">Resume</button>

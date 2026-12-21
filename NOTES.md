@@ -669,8 +669,12 @@
 - Live rules read: firebase-tools in scratchpad, `projects:list` refreshes the token, then Rules API GET release; `:test` evaluates a text with no release. Live 21 Dec = 9c24dd5c (ledger last row).
 ### Done
 - Vitest 4,013 (105 files), vue-tsc, build, repo suites hrm-gate 278, hrm-portal-wiring 44, invariants 891, version-swap 39. Rules emulator suite not run (no Java); candidate checked with the Rules API test endpoint (38 cases as expected).
+### Ammar's answers, 21 Dec 2026 (later)
+- Arfat: no Approve, no Edit (no change). Live rules still allow him on advance_requests (isOM); only the client list keeps him out.
+- REVERSED the 18 Dec "loans owners-only" decision: Mustafa approves a PENDING loan (stores/loans.ts approve, Loans.vue). Still owners only: reject, remove, override for a not-eligible person, approve on the spot. His own loan: refused by the employees rule (empSelfOk), as advances.
+- Rules publish attempted 14:26Z (approve + edit for Mustafa in lnMustafaUpdateOk, candidate 707c6739, tested 46 cases with the Rules API): REFUSED, compiled 256,960 B (960 over). Live unchanged 9c24dd5c. Lock taken and released on main (9caf0d4 + next). STOPPED: branch NOT merged to main.
 ### Next
-- Ammar decides: publish the loans rule (then merge), Arfat yes/no, Mustafa approving loans yes/no. If manager approve of an advance still fails after this deploy, get the exact message on screen.
+- Owner decides how to free about 1 KB compiled (or which half to drop), then publish, then merge this branch. If manager approve of an advance still fails after this deploy, get the exact message on screen.
 
 ## LIVE LEDGER / lock (Firestore rules publishing, both sessions)
 - Protocol and the ledger table: `docs/claude/rules-publish-protocol.md` (read before ANY rules publish).
