@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // My loan (worker). Two tabs. "My loan": the person's own loan(s), read only: status, what is left, the monthly deduction and the months left. "Apply for loan": ONE figure ("You can ask for Rs X"),
-// the months to pay it back over, what comes off the pay each month, a reason and Send. The figure and the months come from the staff plan (logic/loanOffer.ts); nothing about how they are worked out is
-// shown, and a person who cannot borrow right now sees "No loan available right now" with no reason. The query is the store layer's own-records plan (employeeId == this person); the rules patch
+// the months to pay it back over, what comes off the pay each month, a reason and Send. The figure and the months come from the person's own loan_limits document (logic/loanOffer.ts); nothing about how they
+// are worked out is shown, and a person who cannot borrow right now sees "No loan available right now" with no reason. A request already waiting shows as pending, with Cancel request. The query is the store layer's own-records plan (employeeId == this person); the rules patch
 // (worker-read-rules) is what lets a login read its own loans. Refused or not published yet = a calm card, never a broken page.
 import { computed, onMounted, ref, watch } from 'vue'
 import NeedsRules from '@/components/NeedsRules.vue'
@@ -17,7 +17,8 @@ const months = ref(0)
 const reason = ref('')
 const sending = ref(false)
 const err = ref('')
-const sent = ref<{ amount: number; months: number; cut: number | null } | null>(null)
+const sent = ref(false)
+const cancelling = ref(false)
 onMounted(() => void Promise.all([ls.loadMine(), ls.loadOffer()]))
 const THEME: Record<string, [string, string]> = { active: ['Active', 'green'], pending: ['Waiting for approval', 'amber'], completed: ['Completed', 'gray'], paused: ['Paused', 'violet'], rejected: ['Not approved', 'red'] }
 const rows = computed(() => ls.myRows)
@@ -26,6 +27,9 @@ const monthsLeft = (l: LoanRow) => ((l.monthlyDeduction || 0) > 0 && l.status !=
 const done = (l: LoanRow) => (l.paymentHistory || []).length
 
 const offer = computed(() => ls.offer)
+const req = computed(() => ls.myRequest)
+const waiting = computed(() => (req.value && req.value.status === 'pending' ? req.value : null))
+const notApproved = computed(() => (req.value && req.value.status === 'rejected' ? req.value : null))
 const cut = computed(() => (months.value ? ls.monthlyCut(months.value) : null))
 const reasonReady = computed(() => reasonOk(reason.value))
 const loadingOffer = computed(() => ls.offerStatus === 'idle' || ls.offerStatus === 'loading')
@@ -35,13 +39,21 @@ async function send() {
   if (sending.value || !offer.value || !reasonReady.value) return
   err.value = ''
   sending.value = true
-  const was = { amount: offer.value.amount, months: months.value, cut: cut.value }
   const r = await ls.requestMine({ months: months.value, reason: reason.value })
   sending.value = false
   if (r.ok) {
-    sent.value = was
+    sent.value = true
     reason.value = ''
   } else err.value = r.message
+}
+async function cancel() {
+  if (cancelling.value) return
+  err.value = ''
+  cancelling.value = true
+  const r = await ls.cancelMine()
+  cancelling.value = false
+  if (r.ok) sent.value = false
+  else err.value = r.message
 }
 </script>
 
@@ -57,8 +69,16 @@ async function send() {
       <NeedsRules v-else-if="ls.myStatus === 'denied'" title="Your loan cannot be shown here yet" text="Loans for your own login need a rules update first. Ask HR where your loan stands." />
       <div v-else-if="ls.myStatus === 'error'" class="bn red" role="alert"><span>Could not load your loan. Check your connection and try again.</span></div>
       <template v-else>
-        <div v-if="sent" class="bn green" role="status" data-testid="loan-sent-note"><span><b>Your loan request is with HR.</b> HR will review it.</span></div>
+        <div v-if="sent && waiting" class="bn green" role="status" data-testid="loan-sent-note"><span><b>Your loan request is with HR.</b> HR will review it.</span></div>
         <div class="sc-list" data-testid="my-loans">
+          <article v-if="waiting" class="sc-ac" data-testid="my-loan-request">
+            <div class="h"><b>Loan request</b><span class="sp" /><span class="pill amber" data-testid="my-loan-status">Waiting for approval</span></div>
+            <div><span class="muted" style="font-size: 11px; letter-spacing: 0.1em; font-weight: 700">REQUESTED</span><div class="sc-big">{{ pkr(waiting.totalAmount || 0) }}</div></div>
+            <div class="sc-g2">
+              <span><small>Monthly deduction</small><span>{{ pkr(waiting.monthlyDeduction || 0) }}</span></span>
+              <span><small>Months</small><span>{{ waiting.totalMonths || '-' }}</span></span>
+            </div>
+          </article>
           <article v-for="l in rows" :key="l._id" class="sc-ac" :data-loan="l._id">
             <div class="h"><b>Loan</b><span class="sp" /><span class="pill" :class="(THEME[l.status] || ['', 'gray'])[1]" data-testid="my-loan-status">{{ (THEME[l.status] || [l.status])[0] }}</span></div>
             <div><span class="muted" style="font-size: 11px; letter-spacing: 0.1em; font-weight: 700">{{ l.status === 'pending' ? 'REQUESTED' : 'REMAINING' }}</span><div class="sc-big" data-testid="my-loan-left">{{ pkr(l.status === 'pending' ? l.totalAmount || 0 : left(l)) }}</div></div>
@@ -69,24 +89,26 @@ async function send() {
               <span><small>Ends</small>{{ l.endMonth || '-' }}</span>
             </div>
           </article>
-          <section v-if="!rows.length" class="kcard"><div class="kcb"><div class="emp"><b>No loan</b><p>You have no loan right now.</p><button class="btn pri" type="button" data-testid="empty-apply" @click="tab = 'apply'">Apply for loan</button></div></div></section>
+          <section v-if="!rows.length && !waiting" class="kcard"><div class="kcb"><div class="emp"><b>No loan</b><p>You have no loan right now.</p><button class="btn pri" type="button" data-testid="empty-apply" @click="tab = 'apply'">Apply for loan</button></div></div></section>
         </div>
       </template>
     </template>
 
     <template v-else>
       <div v-if="loadingOffer" class="muted">Loading.</div>
-      <section v-else-if="sent" class="kcard" role="status" data-testid="loan-sent">
+      <section v-else-if="waiting" class="kcard" role="status" data-testid="loan-pending">
         <div class="kcb ls-sent">
-          <b style="font-size: 15px">Request sent.</b>
+          <b style="font-size: 15px">{{ sent ? 'Request sent.' : 'Your request is waiting.' }}</b>
           <span class="muted">HR will review it.</span>
-          <div class="ls-prev" data-testid="loan-sent-summary">{{ pkr(sent.amount) }} over {{ sent.months }} {{ sent.months === 1 ? 'month' : 'months' }}<template v-if="sent.cut != null">, {{ pkr(sent.cut) }} a month</template>.</div>
-          <button class="btn" type="button" data-testid="back-my" @click="tab = 'my'">Back to My loan</button>
+          <div class="ls-prev" data-testid="loan-pending-summary">{{ pkr(waiting.principal || 0) }} over {{ waiting.totalMonths }} {{ waiting.totalMonths === 1 ? 'month' : 'months' }}, {{ pkr(waiting.monthlyDeduction || 0) }} a month.</div>
+          <div v-if="err" class="sb-errs" role="alert" data-testid="loan-err">{{ err }}</div>
+          <div class="ls-acts"><button class="btn" type="button" data-testid="back-my" @click="tab = 'my'">Back to My loan</button><button class="btn" type="button" :disabled="cancelling" data-testid="loan-cancel" @click="cancel">Cancel request</button></div>
         </div>
       </section>
       <section v-else-if="!offer" class="kcard" role="status" data-testid="loan-none"><div class="kcb"><div class="emp"><b>No loan available right now</b></div></div></section>
       <section v-else class="kcard" aria-label="Apply for loan" data-testid="loan-apply">
         <form class="kcb ls-form" @submit.prevent="send">
+          <div v-if="notApproved" class="bn amber" role="status" data-testid="loan-not-approved"><span><b>Your last request was not approved.</b><template v-if="notApproved.rejectReason"> {{ notApproved.rejectReason }}</template></span></div>
           <div><span class="ls-lbl">You can ask for</span><div class="ls-big" data-testid="loan-offer">{{ pkr(offer.amount) }}</div></div>
           <div class="kf">
             <span id="ls-ml" class="ls-lbl">Pay it back over</span>
@@ -123,5 +145,6 @@ async function send() {
 .ls-need { font-size: 12.5px; flex: 1; min-width: 0 }
 .ls-sent { display: flex; flex-direction: column; gap: 8px; align-items: flex-start }
 .ls-sent .ls-prev { width: 100% }
+.ls-acts { display: flex; gap: 8px; flex-wrap: wrap }
 @media (max-width: 520px) { .ls-tabs { align-self: stretch } .ls-tabs button { flex: 1; padding: 0 6px } .ls-chips { grid-template-columns: repeat(3, minmax(0, 1fr)) } }
 </style>

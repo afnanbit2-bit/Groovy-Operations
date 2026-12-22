@@ -20,10 +20,10 @@ describe('registry maps Frappe-style doctypes to our collections and fields', ()
     expect(Object.fromEntries(Object.values(REGISTRY).map((d) => [d.doctype, d.collection]))).toEqual({
       Employee: 'employees', 'User Profile': 'user_profiles', 'User Account': 'user_accounts', 'Salary Slip': 'payslips', 'Leave Application': 'leave_requests',
       'Advance Request': 'advance_requests', 'Attendance Request': 'attendance_requests', 'Kiosk Request': 'kiosk_requests', 'Shift Request': 'shift_requests', Announcement: 'announcements',
-      'Announcement Read': 'announcement_reads', Notification: 'hrm_notifications', 'Staff Directory': 'staff_directory', Policy: 'hrm_policies', 'Public Holidays': 'hrm_public', 'Public Birthdays': 'hrm_public', 'Public Loan Terms': 'hrm_public', 'Public Shifts': 'hrm_public',
+      'Announcement Read': 'announcement_reads', Notification: 'hrm_notifications', 'Staff Directory': 'staff_directory', Policy: 'hrm_policies', 'Public Holidays': 'hrm_public', 'Public Birthdays': 'hrm_public', 'Public Shifts': 'hrm_public',
       'Employee Staff': 'employees', 'Attendance Correction': 'attendance_corrections', 'Attendance Excuse': 'attendance_excuses', 'Leave Adjustment': 'leave_adjustments', 'Overtime Approval': 'overtime_approvals', 'Policy Change Log': 'policy_change_log',
       'Job Opening': 'job_openings', 'Job Applicant': 'job_applicants', Interview: 'interviews', 'Onboarding Task': 'onboarding_tasks', 'Department List': 'settings',
-      'Employee Record': 'employees', 'Increment Log': 'increment_logs', Loan: 'loans', 'Employee Exit': 'employee_exits', 'Pay Rate': 'pay_rates', Activity: 'activity',
+      'Employee Record': 'employees', 'Increment Log': 'increment_logs', Loan: 'loans', 'Loan Limit': 'loan_limits', 'Loan Request': 'loan_requests', 'Employee Exit': 'employee_exits', 'Pay Rate': 'pay_rates', Activity: 'activity',
       'Payslip Record': 'payslips', 'Payroll Run': 'payroll_runs', 'Employee Purchase': 'employee_purchases', 'Piece Paid': 'piece_paid', 'Gate Pass': 'gatepasses', 'Purchase Order': 'pos', 'Discount Ladder': 'hrm_discounts', 'Policy Public': 'hrm_policy_public',
     })
   })

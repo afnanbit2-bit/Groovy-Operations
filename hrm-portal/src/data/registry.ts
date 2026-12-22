@@ -41,6 +41,11 @@ export interface DoctypeDef {
    * start with. `staffOnly` = a worker may never create it.
    */
   create?: { keys: string[]; ownerField?: string; ownerUsername?: string; requestedBy?: string; initial?: Record<string, unknown>; staffOnly?: boolean }
+  /**
+   * A worker's ONE document whose id IS their employee id (loan_requests/{employeeId}): `createOwnDoc` writes it (keys whitelisted, `requestedBy` = their login name, `initial` values held) and
+   * `deleteOwnDoc` removes it. Workers have no update. Staff never use these.
+   */
+  ownIdDoc?: { keys: string[]; requestedBy: string; initial: Record<string, unknown> }
   /** Whole-document `set` by an owner/manager (a decision builds the full document the rules judge). Workers never. */
   staffSet?: boolean
   /** Fields (stored names) an owner/manager may patch with `updateStaff` (hrm_policies/main: only the shift settings, the holidays and their stamp). */
@@ -471,27 +476,34 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
     fields: identity(['id', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedByU', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia', 'requestNote', 'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'policySnapshot', 'rejectedBy', 'rejectedByName', 'rejectedAt', 'rejectReason', 'removedAt', 'removedBy', 'removedByName', 'removeReason', 'removedFromStatus', 'removedEmployeeEffect', 'installmentSetBy', 'installmentSetByName', 'installmentSetAt', 'installmentSuggested', 'completedAt', 'loanType', 'amount', 'installment', 'editedAt', 'editedBy', 'editedByName']),
-    // A worker's own request (Apply for loan): a pending loan for their own employee id, in their own name. Today's rules let only owners and Mustafa create loans, so the send needs the rule in
-    // hrm-portal/rules/loan_self_request.rules.txt published first; until then it is refused and shown as "needs rules published".
-    create: {
-      keys: ['employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia',
-        'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind'],
-      ownerField: 'employeeId', requestedBy: 'requestedBy',
-      initial: { status: 'pending', approvedBy: '', approvedAt: null, override: null, paymentHistory: [] },
-    },
     staffAdd: true,
     staffUpdate: ['status'],
     staffTx: true,
   },
-  // hrm_public/loanTerms: the grade bands and loan limits a worker's Apply for loan needs (hrm_policies is owner/manager read). Written by the Policy save and backfilled when staff open Loans.
-  // Rules: hrm_public is read signedIn, write isOM, any document id: no new rule bytes.
-  'Public Loan Terms': {
-    doctype: 'Public Loan Terms',
-    collection: 'hrm_public',
-    scope: 'all',
-    own: null,
-    fields: identity(['paygrades', 'loanTable', 'loanRules', 'updatedAt', 'updatedBy']),
+  // loan_limits/{employeeId}: what one person may borrow (the staff ppolLoanLimits output), written by an owner or manager (on a loan or grade policy save, and filled in when staff open Loans), read by that
+  // worker and staff. Shape and rules: hrm-portal/rules/loan-requests-shape.md. The doc id is the employee id, so a worker reads their own with get.
+  'Loan Limit': {
+    doctype: 'Loan Limit',
+    collection: 'loan_limits',
+    scope: 'own',
+    own: { kind: 'docId', fallbackField: 'employeeId' },
+    fields: identity(['employeeId', 'grade', 'ok', 'maxAmount', 'maxMonths', 'cap', 'interestPct', 'basisAmount', 'basisKind', 'updatedAt', 'updatedBy']),
     staffSet: true,
+  },
+  // loan_requests/{employeeId}: a worker's ONE loan request (the doc id is their employee id). The worker creates and may delete it, never update it; HR approves or rejects. Nothing a worker writes lands in `loans`.
+  'Loan Request': {
+    doctype: 'Loan Request',
+    collection: 'loan_requests',
+    scope: 'own',
+    own: { kind: 'docId', fallbackField: 'requestedBy' },
+    fields: identity(['id', 'employeeId', 'employeeName', 'requestNote', 'reason', 'startMonth', 'endMonth', 'paidVia', 'paidOn', 'notes', 'approvedBy', 'approvedAt', 'override', 'status', 'remainingBalance', 'paymentHistory', 'eligibility', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia',
+      'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'rejectedBy', 'rejectedAt', 'rejectReason']),
+    ownIdDoc: {
+      keys: ['id', 'requestNote', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia',
+        'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind'],
+      requestedBy: 'requestedBy',
+      initial: { status: 'pending', approvedBy: '', approvedAt: null, override: null, paymentHistory: [], createdVia: 'policy' },
+    },
   },
   // employee_exits/{employeeId}: js/hrm-exit.js. Rules: read isOM, create/update afnan/ammar/mustafa.
   'Employee Exit': {

@@ -37,6 +37,8 @@ export interface DataAdapter {
   set(collection: string, id: string, data: Record<string, unknown>, opts: { merge: boolean }): Promise<void>
   /** Create a document with an auto id and return the id. */
   add(collection: string, data: Record<string, unknown>): Promise<string>
+  /** Delete one document (a worker's own loan request; the rules decide who). */
+  remove(collection: string, id: string): Promise<void>
   /** Partial update of an EXISTING document (fails if it does not exist), like updateDoc. */
   update(collection: string, id: string, patch: Record<string, unknown>): Promise<void>
   /** Phase 6: ONE Firestore transaction (the main app's runTransaction): reads inside it are re-read on a conflict, the staged writes commit together or not at all. */
