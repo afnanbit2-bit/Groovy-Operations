@@ -54,6 +54,7 @@ export interface DoctypeDef {
 }
 
 import { POLICY_DEFS } from '@/logic/policy'
+import { SHIFT_MIRROR_KEYS } from '@/logic/shiftMirror'
 /** Every key the Policy Engine cards write (js/hrm.js POLICY_DEFS), by stored name: one key per save, as `_persistPolicyChange` does. */
 const POLICY_KEYS: string[] = POLICY_DEFS.map((d: { key: string }) => d.key)
 const identity = (keys: string[]) => Object.fromEntries(keys.map((k) => [k, k]))
@@ -319,6 +320,16 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'all',
     own: null,
     fields: identity(['holidays', 'updatedAt', 'updatedBy']),
+    staffSet: true,
+  },
+  // hrm_public/shifts: the shift rules one person's own day is judged by (logic/shiftMirror.ts), readable by every signed-in login (hrm_policies is owner/manager read). Owners and managers write it with every
+  // policy save that touches a shift rule and backfill it when they open the staff Attendance or the Policy screen. Rules: read signedIn(), write isOM() (the existing hrm_public block).
+  'Public Shifts': {
+    doctype: 'Public Shifts',
+    collection: 'hrm_public',
+    scope: 'all',
+    own: null,
+    fields: identity([...SHIFT_MIRROR_KEYS, 'updatedAt', 'updatedBy']),
     staffSet: true,
   },
   // hrm_public/birthdays: the day and month (never the year) of each active person's birthday, for the worker Home card and the Announcements auto block. Owners write it when an

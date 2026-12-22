@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // Attendance (mock attendance). Tabs Daily and Monthly, the K40 sync pill, and the "Correct a day" dialog. Staff read the whole day from the
-// K40 feed (read-only); a worker reads ONLY their own punches. The numbers come from logic/attendance.ts (a tested port of the main app's maths).
+// K40 feed (read-only); a worker gets their own screen (WorkerAttendance.vue), which reads ONLY their own punches. The numbers come from logic/attendance.ts (a tested port of the main app's maths).
 // The portal never writes attendance: a correction is a separate overlay record, and saving one needs VITE_CORRECTIONS_WRITE.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import Dialog from '@/components/Dialog.vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
+import WorkerAttendance from './WorkerAttendance.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import PageActions from '@/components/PageActions.vue'
 import { useAttendanceStore, type DayBundle, type MonthBundle } from '@/stores/attendance'
@@ -24,7 +24,6 @@ import { whyOff } from '@/data/offReasons'
 const att = useAttendanceStore()
 const session = useSession()
 const toast = useToast()
-const router = useRouter()
 const staff = computed(() => session.role.value !== 'worker')
 const tab = ref<'daily' | 'monthly'>('daily')
 const off = ref(0)
@@ -34,7 +33,6 @@ const day = ref<DayBundle | null>(null)
 const mon = ref<MonthBundle | null>(null)
 const monthForLates = ref<MonthBundle | null>(null)
 const status = ref<'loading' | 'ready' | 'error'>('loading')
-const own = ref<Awaited<ReturnType<typeof att.loadOwn>>>([])
 const allEx = ref(false)
 const now = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | null = null
@@ -70,9 +68,7 @@ async function load() {
     }
     if (!month.value) month.value = att.today.slice(0, 7)
     void att.loadMeta()
-    if (!staff.value) {
-      own.value = await att.loadOwn(10)
-    } else if (tab.value === 'daily') {
+    if (tab.value === 'daily') {
       day.value = await att.loadDay(date.value)
       void att.loadMonth(date.value.slice(0, 7)).then((m) => (monthForLates.value = m)).catch(() => undefined)
     } else {
@@ -84,7 +80,7 @@ async function load() {
   }
 }
 onMounted(() => {
-  void load()
+  if (staff.value) void load() // a worker's screen is WorkerAttendance, which loads its own month
   timer = setInterval(() => (now.value = Date.now()), 30000)
 })
 onBeforeUnmount(() => timer && clearInterval(timer))
@@ -236,24 +232,13 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
 </script>
 
 <template>
-  <div class="pgw" data-testid="attendance">
-    <PageActions><button v-if="staff" class="btn pri" type="button" data-testid="open-corr" @click="openCorr()">Corrections</button><button v-else class="btn pri" type="button" @click="router.push('/att-requests')">Ask for a correction</button></PageActions>
+  <WorkerAttendance v-if="!staff" />
+  <div v-else class="pgw" data-testid="attendance">
+    <PageActions><button class="btn pri" type="button" data-testid="open-corr" @click="openCorr()">Corrections</button></PageActions>
 
     <div v-if="status === 'loading'" class="muted">Loading attendance.</div>
     <NeedsRules v-else-if="att.baseStatus === 'denied'" title="This login cannot read attendance yet" text="The rules do not let this account read the people list the attendance screens need." />
     <div v-else-if="status === 'error'" class="bn red" role="alert"><span>Could not load attendance. Check your connection and try again.</span><button class="btn out sm" type="button" data-testid="att-retry" style="margin-left: auto" @click="load()">Try again</button></div>
-
-    <!-- a worker: only their own punches -->
-    <template v-else-if="!staff">
-      <p class="sb-sub">Your own days. Late and absent are worked out by HR from your shift, which this login cannot see.</p>
-      <div class="kgrid">
-        <div class="kstat"><span class="l">Days punched</span><span class="v">{{ own.filter((d) => d.punches.length).length }}</span><span class="s">of the last 10 days</span></div>
-        <div class="kstat"><span class="l">Days without a punch</span><span class="v">{{ own.filter((d) => !d.punches.length).length }}</span><span class="s">includes Sundays and holidays</span></div>
-      </div>
-      <section class="kcard"><div class="kch"><b>Last 10 days</b></div><div class="kcb" data-testid="own-days">
-        <div v-for="d in own" :key="d.date" class="sb-row"><div class="g"><b>{{ fmtDate(d.date) }}</b><small>{{ d.first ? 'In ' + fmtTime12(d.first) + (d.last ? ', out ' + fmtTime12(d.last) : '') : 'No punches' }}{{ d.hours ? ' · ' + d.hours : '' }}</small></div><span class="pill" :class="d.punches.length ? 'green' : 'gray'">{{ d.punches.length ? 'Punched' : 'No punch' }}</span></div>
-      </div></section>
-    </template>
 
     <template v-else>
       <div class="sb-top">
