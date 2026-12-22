@@ -80,6 +80,7 @@ export const useReportsStore = defineStore('reports', () => {
   }
   function saveView(id: string, label: string, f: R.Filters) {
     const fx: Partial<R.Filters> = { range: f.range, dept: f.dept, grade: f.grade, q: f.q, group: f.group, from: f.from, to: f.to }
+    if (f.pid) fx.pid = f.pid // a picked person is saved by employee id (q keeps their name for old readers)
     if (f.sort) fx.sort = { k: f.sort.k, dir: f.sort.dir }
     ;(prefs.value.vw[id] = prefs.value.vw[id] || []).push({ label, f: fx })
     savePrefs()

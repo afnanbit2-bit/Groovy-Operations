@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Modal or right-hand drawer, from the mock's kit.modal / kit.drawer: scrim, header with a close button, body, optional footer.
-// Esc and a click on the scrim close it. Focus moves into the dialog and returns to what had it.
+// Esc (focus not in a type-ahead) and a click on the scrim close it. Focus moves into the dialog and returns to what had it.
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
 
@@ -11,9 +11,10 @@ let prev: Element | null = null
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') {
-    // an open type-ahead list inside the dialog takes the first Escape (it closes the list, not the dialog)
+    // While focus is in a type-ahead (role=combobox) Escape belongs to it, never to the dialog: the first one closes its list, the next clears its text.
+    // The dialog closes by its own Close / Done button, or by Escape when focus is anywhere else in it.
     const t = e.target as HTMLElement | null
-    if (t?.getAttribute?.('role') === 'combobox' && t.getAttribute('aria-expanded') === 'true') return
+    if (t?.getAttribute?.('role') === 'combobox') return
     e.stopPropagation()
     emit('close')
   }

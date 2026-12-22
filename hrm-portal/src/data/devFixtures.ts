@@ -293,6 +293,8 @@ function floorOtSlip(): Record<string, Record<string, unknown>> {
 function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<string, unknown>>> {
   const day = (n: number) => new Date(Date.now() + 5 * 3600000 + n * 86400000).toISOString().slice(0, 10)
   const month1 = day(0).slice(0, 8) + '01'
+  // `?devfloor=twins` only: counting starts on the 1st of the month BEFORE last, so the Monthly tab has late marks and offences for last month and for the month before it (to test the last-month and older-month links)
+  const start1 = devTwins() ? new Date(Date.UTC(+month1.slice(0, 4), +month1.slice(5, 7) - 3, 1)).toISOString().slice(0, 10) : month1
   const out: Record<string, Record<string, Record<string, unknown>>> = {
     attendance_corrections: {},
     attendance_excuses: {},
@@ -315,9 +317,9 @@ function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<st
     ...(devMirrorOff() ? {} : { hrm_policy_public: { leave: { leaveActive: true, leaveFrom: devLeaveFrom(), leaveYearStart: '01-01', leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveAnnualAfterMonths: 12, leaveHolidays: [], updatedAt: Date.now() - 86400000 } } }),
     hrm_policies: {
       main: {
-        attendanceCountsFrom: month1, leaveActive: true, leaveFrom: devLeaveFrom(), leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveAnnualAfterMonths: 12, leaveApprovers: 'owners,mustafa', holidays: [],
+        attendanceCountsFrom: start1, leaveActive: true, leaveFrom: devLeaveFrom(), leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveAnnualAfterMonths: 12, leaveApprovers: 'owners,mustafa', holidays: [],
         // earlyLeaveDeductFrom: the real policy leaves it blank until the planned start, 5 Jan 2027 (report only before that); the fixture sets it so deductions show up
-        shiftTemplatesActive: true, shiftTemplatesFrom: month1, lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: devDeductLater() ? '2027-01-05' : month1,
+        shiftTemplatesActive: true, shiftTemplatesFrom: start1, lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: devDeductLater() ? '2027-01-05' : start1,
         defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, overtimeActive: true, overtimeFrom: month1, otMinGrade: 'P4', workingDaysPerMonth: 26,
       },
     },
