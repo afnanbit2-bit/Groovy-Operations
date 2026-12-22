@@ -202,11 +202,11 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
     fields: {
-      employee: 'employeeId', employee_name: 'employeeName', employee_username: 'employeeUsername', day: 'day', reason: 'reason', fix: 'fix', time: 'time', note: 'note',
+      employee: 'employeeId', employee_name: 'employeeName', employee_username: 'employeeUsername', day: 'day', reason: 'reason', fix: 'fix', time: 'time', out_time: 'outTime', note: 'note',
       status: 'status', created_at: 'createdAt', decided_by: 'decidedBy', decided_by_name: 'decidedByName', decided_at: 'decidedAt', decision_note: 'decisionNote',
     },
     create: {
-      keys: ['employeeId', 'employeeName', 'employeeUsername', 'day', 'reason', 'fix', 'time', 'note', 'status', 'createdAt', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote'],
+      keys: ['employeeId', 'employeeName', 'employeeUsername', 'day', 'reason', 'fix', 'time', 'outTime', 'note', 'status', 'createdAt', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote'],
       ownerField: 'employeeId', ownerUsername: 'employeeUsername',
       initial: { status: 'waiting', decidedBy: '', decidedByName: '', decidedAt: 0, decisionNote: '' },
     },
