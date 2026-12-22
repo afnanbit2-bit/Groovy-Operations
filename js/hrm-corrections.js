@@ -387,7 +387,7 @@ async function hcorrSave(empId,date,input,opts){
     if(g.state==='approved'&&!opts.confirmApproved)return no('approved-slip',hcorrSlipText(g),{needsConfirm:true,slipState:g.state});
     {
       let built=null;
-      await runTransaction(db,async tx=>{
+      await runTransaction(hdb,async tx=>{
         const ref=doc(db,'attendance_corrections',id);
         const sn=await tx.get(ref);
         const prev=sn.exists()?Object.assign({},sn.data()):null;

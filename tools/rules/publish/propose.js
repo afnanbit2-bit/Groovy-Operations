@@ -6,12 +6,13 @@
 
      node tools/rules/publish/propose.js <id> --who "Afnan's Claude" --what "one line" \
           [--edits edits.json] [--transform diet] [--session afnan|ammar] [--pin] [--allow-removed "<paths>|ALL"]
-          [--expires-min 180] [--override-lock "reason"] [--mode check] [--live file.rules] [--max-nodes N]
+          [--database hrm] [--expires-min 180] [--override-lock "reason"] [--mode check] [--live file.rules] [--max-nodes N]
 
      <id>          <yyyymmdd>-<hhmm>utc-<who>-<word>, letters digits . _ - only (the request file name)
      --edits       JSON file: [{"old_text":"...","new_text":"...","label":"..."}]. Each old_text must occur exactly
                    once in live (crude-stripped text: no indentation, no // comment lines).
      --transform   diet = sp() string lists + the service-scope helpers, proven equivalent on the spot
+     --database    target database; default (default). A named one uses live/<db>/LATEST.rules and LEDGER-<db>.md of the log branch
      --pin         publish ONLY if the result is byte-identical to this preview (stops when live has moved)
      --live        preview on this file instead of live/LATEST.rules of origin/rules-live-log
    Exit 0 = request file written. Any other exit = nothing written; the message says why. */
@@ -33,6 +34,8 @@ if (fs.existsSync(dest)) die(dest + ' already exists: a request is acted on once
 
 const req = { mode, who: opt.who || '', what_changed: opt.what || '' };
 if (opt.session) req.session = opt.session;
+if (opt.database && opt.database !== '(default)') req.database = opt.database;
+const DBN = req.database || '(default)', LDIR = DBN === '(default)' ? 'live' : 'live/' + DBN, LEDG = DBN === '(default)' ? 'LEDGER.md' : 'LEDGER-' + DBN + '.md';
 if (opt['allow-removed']) req.allow_removed_blocks = opt['allow-removed'];
 if (opt['override-lock']) req.override_lock = opt['override-lock'];
 if (opt['max-nodes']) req.max_nodes = opt['max-nodes'];
@@ -47,11 +50,11 @@ const git = a => { try { return cp.execFileSync('git', a, { cwd: root, encoding:
 let liveFile = opt.live, meta = { source: 'file', note: 'the file ' + opt.live + ' given to propose.js' };
 if (!liveFile) {
   if (git(['fetch', '--no-tags', 'origin', 'rules-live-log']) === null) die('could not fetch origin/rules-live-log (use --live <file>)');
-  const text = git(['show', 'FETCH_HEAD:live/LATEST.rules']); let m = {}; try { m = JSON.parse(git(['show', 'FETCH_HEAD:live/LATEST.json'])); } catch (e) { /* none */ }
-  if (text === null) die('live/LATEST.rules is not on origin/rules-live-log yet: run a fetch request first');
+  const text = git(['show', 'FETCH_HEAD:' + LDIR + '/LATEST.rules']); let m = {}; try { m = JSON.parse(git(['show', 'FETCH_HEAD:' + LDIR + '/LATEST.json'])); } catch (e) { /* none */ }
+  if (text === null) die(LDIR + '/LATEST.rules is not on origin/rules-live-log yet: run a fetch request first');
   liveFile = path.join(tmp, 'live.rules'); fs.writeFileSync(liveFile, text);
   meta = { source: 'log-branch', note: 'NOT fetched now: the copy on branch rules-live-log, last seen live at ' + (m.seenAt || 'an unknown time'), rulesetName: m.rulesetName || null, updateTime: m.releasedAt || null };
-  const led = git(['show', 'FETCH_HEAD:LEDGER.md']); if (led !== null) fs.writeFileSync(path.join(tmp, 'LEDGER.md'), led);
+  const led = git(['show', 'FETCH_HEAD:' + LEDG]); if (led !== null) fs.writeFileSync(path.join(tmp, 'LEDGER.md'), led);
 }
 fs.writeFileSync(path.join(tmp, 'live.json'), JSON.stringify(meta));
 fs.writeFileSync(path.join(tmp, 'request.json'), JSON.stringify(R.normalize(R.idOf(id + '.json'), JSON.stringify(req))));

@@ -490,7 +490,7 @@ async function phistRecordEarlier(input){
     const freshList=eSnapAll.docs.map(d=>({...d.data(),_id:d.id}));
     const freshMe=freshList.find(e=>e._id===empId)||mem;
     const twinIds=freshList.filter(e=>e._id!==empId&&_phistUname(freshMe)&&_phistUname(e)===_phistUname(freshMe)).map(e=>e._id);
-    const done=await runTransaction(db,async tx=>{
+    const done=await runTransaction(hdb,async tx=>{
       // ── every read first ──
       const eSnap=await tx.get(doc(db,'employees',empId));
       if(!eSnap.exists())throw _phistErr('missing','This employee no longer exists. Reload the page.');

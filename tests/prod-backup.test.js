@@ -665,7 +665,7 @@ module.exports=async function(){
     s.ok('a stored note is NEVER put into markup (a hostile one stays text)',html.indexOf('<img')<0&&html.indexOf('onerror')<0);
     const note=t.app.el('pb-last').textContent;
     s.ok('…it is painted with textContent, as text',note.indexOf('<img src=x onerror=alert(1)>')>-1);
-    s.ok('…and says INCOMPLETE with what could not be read',/INCOMPLETE \(could not read bundles\)/.test(note)&&/1,234 documents in 11 collections/.test(note)&&/10 Oct 2026, 09:05/.test(note));
+    s.ok('…and says INCOMPLETE with what could not be read',/INCOMPLETE \(could not read bundles\)/.test(note)&&/1,234 documents in 11 collections/.test(note)&&note.indexOf((()=>{const d=new Date(Date.UTC(2026,9,10,9,5)),q=n=>String(n).padStart(2,'0');return d.getDate()+' Oct '+d.getFullYear()+', '+q(d.getHours())+':'+q(d.getMinutes());})())>-1);
     t.app.run('window.pbClose()');
     s.eq('Close removes the modal',t.app.bodyCount('pb-back'),0);
     t.app.run('window.pbOpen();window.pbOpen()');

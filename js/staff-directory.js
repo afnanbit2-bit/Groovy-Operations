@@ -219,7 +219,7 @@ async function sdRebuild(opts){
     for(let i=0;i<ops.length;i+=SD_BATCH_MAX){
       const part=ops.slice(i,i+SD_BATCH_MAX);
       try{
-        const batch=writeBatch(db);
+        const batch=writeBatch(hdb);
         part.forEach(o=>{
           const ref=doc(db,'staff_directory',o.id);
           if(o.op==='set')batch.set(ref,o.entry);else batch.delete(ref);

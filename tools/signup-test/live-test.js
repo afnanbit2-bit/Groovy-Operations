@@ -55,6 +55,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { hrmFirestore, HRM_COLLECTIONS, HRM_DB_ID } = require('../../netlify/lib/hrm-firestore.js');
 
 const REPO = path.join(__dirname, '..', '..');
 const MARKER_NAME = 'ZZ TEST WORKER (delete me)';
@@ -169,7 +170,10 @@ function endpoints(ctx, cfg) {
     signIn: ah ? `http://${ah}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${cfg.apiKey}`
                : `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${cfg.apiKey}`,
     docs: fh ? `http://${fh}/v1/projects/${cfg.projectId}/databases/(default)/documents`
-             : `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents`
+             : `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents`,
+    // The HRM database (second-database plan): employees, payslips ... are read here when HRM_DB=1.
+    hrmDocs: fh ? `http://${fh}/v1/projects/${cfg.projectId}/databases/${HRM_DB_ID}/documents`
+                : `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/${HRM_DB_ID}/documents`
   };
 }
 
@@ -184,8 +188,10 @@ async function fsRest(ctx, ep, idToken, method, tail, body) {
   const st = (j && (j.error && j.error.status || (Array.isArray(j) && j[0] && j[0].error && j[0].error.status))) || '';
   return { status, errStatus: st, empty: Array.isArray(j) ? j.every(x => !x.document) : null };
 }
-const fsGet = (ctx, ep, tok, p) => fsRest(ctx, ep, tok, 'GET', '/' + p);
-const fsList = (ctx, ep, tok, coll) => fsRest(ctx, ep, tok, 'POST', ':runQuery', { structuredQuery: { from: [{ collectionId: coll }], limit: 1 } });
+// With HRM_DB=1 the HRM collections are in the named database, so those reads go to its endpoint; otherwise nothing changes.
+const epFor = (ctx, ep, coll) => (ctx.env.HRM_DB === '1' && HRM_COLLECTIONS.indexOf(String(coll).split('/')[0]) >= 0) ? Object.assign({}, ep, { docs: ep.hrmDocs }) : ep;
+const fsGet = (ctx, ep, tok, p) => fsRest(ctx, epFor(ctx, ep, p), tok, 'GET', '/' + p);
+const fsList = (ctx, ep, tok, coll) => fsRest(ctx, epFor(ctx, ep, coll), tok, 'POST', ':runQuery', { structuredQuery: { from: [{ collectionId: coll }], limit: 1 } });
 
 // ── step 5: what the new account can and cannot read ─────────────────────
 async function verifyAccess(ctx, ep, o) {
@@ -362,6 +368,7 @@ async function runFlow(opts, ctx) {
 // else. A dry run unless apply is true AND confirm equals the project.
 async function cleanup(ctx, o) {
   const admin = ctx.admin, db = admin.firestore(), auth = admin.auth();
+  const hdb = hrmFirestore(admin);   // employees: the hrm database when HRM_DB=1, else the default (as before)
   const out = { requests: [], accounts: [], authUsers: [], usernames: [], employees: [], done: { requests: 0, accounts: 0, authUsers: 0, usernames: 0, employees: 0 }, applied: false };
   const reqSnap = await db.collection('signup_requests').where('name', '==', MARKER_NAME).get();
   const reqs = reqSnap.docs.map(d => Object.assign({ id: d.id }, d.data()));
@@ -390,7 +397,7 @@ async function cleanup(ctx, o) {
   for (const n of names) { const s = await db.collection('signup_usernames').doc(n).get(); if (s.exists) out.usernames.push(n); }
   for (const r of reqs) {
     if (!r.employeeId || !names.has(r.username)) continue;
-    const e = await db.collection('employees').doc(r.employeeId).get();
+    const e = await hdb.collection('employees').doc(r.employeeId).get();
     if (e.exists && String(e.data().username || '').trim().toLowerCase() === r.username) out.employees.push({ id: r.employeeId, clear: 'username' });
   }
 
@@ -400,7 +407,7 @@ async function cleanup(ctx, o) {
 
   for (const u of out.authUsers) { try { await auth.deleteUser(u.uid); out.done.authUsers++; } catch (e) { if (!e || e.code !== 'auth/user-not-found') throw e; } }
   for (const a of out.accounts) { await db.collection('user_accounts').doc(a.uid).delete(); out.done.accounts++; }
-  for (const e of out.employees) { await db.collection('employees').doc(e.id).update({ username: admin.firestore.FieldValue.delete() }); out.done.employees++; }
+  for (const e of out.employees) { await hdb.collection('employees').doc(e.id).update({ username: admin.firestore.FieldValue.delete() }); out.done.employees++; }
   for (const n of out.usernames) { await db.collection('signup_usernames').doc(n).delete(); out.done.usernames++; }
   for (const r of out.requests) { await db.collection('signup_requests').doc(r.id).delete(); out.done.requests++; }
   out.applied = true;
@@ -558,6 +565,7 @@ async function tierEmulator(report) {
   process.env.FIREBASE_SERVICE_ACCOUNT = 'self-test-pepper-source-not-a-real-account';   // only the pepper derives from it
   if (!admin.apps.length) admin.initializeApp({ projectId: project });
   const db = admin.firestore(), auth = admin.auth();
+  const hdb = hrmFirestore(admin);   // seeds employees/payslips where the functions will look for them
   const handlers = {};
   for (const n of ['signup-request', 'signup-admin', 'signup-activate']) handlers[n] = require('../../netlify/functions/' + n + '.js').handler;
   const ipRef = { n: 1 };
@@ -568,13 +576,14 @@ async function tierEmulator(report) {
   const cfg = { apiKey: 'fake-key', projectId: project };
   const wipe = async () => {
     await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${project}/databases/(default)/documents`, { method: 'DELETE' });
+    if (process.env.HRM_DB === '1') await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${project}/databases/${HRM_DB_ID}/documents`, { method: 'DELETE' });
     await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/emulator/v1/projects/${project}/accounts`, { method: 'DELETE' });
   };
   try {
     await wipe();
-    await db.collection('employees').doc('E-LIVE-1').set({ name: 'Sara Khan', cnic: '42101-1234567-8', phone: '0300 1234567', k40UserId: '7', status: 'active', basicSalary: 40000 });
-    await db.collection('employees').doc('E-LIVE-2').set({ name: 'Ali Raza', cnic: '35201-7654321-1', phone: '0321 7654321', k40UserId: '9', status: 'active', username: 'ali.raza', basicSalary: 52000 });
-    await db.collection('payslips').doc('P1').set({ employeeId: 'E-LIVE-2', basicSalary: 52000 });
+    await hdb.collection('employees').doc('E-LIVE-1').set({ name: 'Sara Khan', cnic: '42101-1234567-8', phone: '0300 1234567', k40UserId: '7', status: 'active', basicSalary: 40000 });
+    await hdb.collection('employees').doc('E-LIVE-2').set({ name: 'Ali Raza', cnic: '35201-7654321-1', phone: '0321 7654321', k40UserId: '9', status: 'active', username: 'ali.raza', basicSalary: 52000 });
+    await hdb.collection('payslips').doc('P1').set({ employeeId: 'E-LIVE-2', basicSalary: 52000 });
     await auth.createUser({ uid: 'owner-afnan', email: 'afnan@groovy.op', password: 'owner-pass-for-emulator-only-1' });
     const ownerSign = await realFetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'afnan@groovy.op', password: 'owner-pass-for-emulator-only-1', returnSecureToken: true }) });
     const ownerTok = (await ownerSign.json()).idToken;
@@ -587,7 +596,7 @@ async function tierEmulator(report) {
     report('emulator A: full flow passes against the REAL firestore.rules', r.ok, r.checks.map(c => (c.ok ? 'ok ' : 'NO ') + c.name).filter(x => x.slice(0, 2) === 'NO').join('; '));
     report('emulator A: 12 checks ran, 12 passed, none skipped', r.checks.length === 12 && r.checks.every(c => c.ok === true), r.checks.length + ' checks');
     const acct = (await db.collection('user_accounts').where('username', '==', 'zz.test.4821').get()).docs[0];
-    report('emulator A: Auth user, user_accounts doc and employee username link all exist', !!acct && (await auth.getUserByEmail('zz.test.4821@groovy.op')).uid === acct.id && (await db.collection('employees').doc('E-LIVE-1').get()).data().username === 'zz.test.4821');
+    report('emulator A: Auth user, user_accounts doc and employee username link all exist', !!acct && (await auth.getUserByEmail('zz.test.4821@groovy.op')).uid === acct.id && (await hdb.collection('employees').doc('E-LIVE-1').get()).data().username === 'zz.test.4821');
     const txt = ctx.lines.join('\n'), stA = loadState(sf);
     report('emulator A: output and state hold no password, owner token, code, CNIC', txt.indexOf(stA.password) < 0 && txt.indexOf(ownerTok) < 0 && !/HR-\d{4}-/.test(txt) && txt.indexOf('345678') < 0 && !/HR-\d{4}-/.test(JSON.stringify(stA)));
     const reqCount = (await db.collection('signup_requests').get()).size;
@@ -613,13 +622,13 @@ async function tierEmulator(report) {
     const done = await cleanup(cl, { project, apply: true, confirm: project, stateFile: sf });
     report('emulator cleanup: apply deletes exactly the marker objects (1/1/1/1/1)', done.applied && JSON.stringify(done.done) === JSON.stringify({ requests: 1, accounts: 1, authUsers: 1, usernames: 1, employees: 1 }), JSON.stringify(done.done));
     let gone = false; try { await auth.getUserByEmail('zz.test.4821@groovy.op'); } catch (e) { gone = e.code === 'auth/user-not-found'; }
-    const emp1 = (await db.collection('employees').doc('E-LIVE-1').get()).data();
+    const emp1 = (await hdb.collection('employees').doc('E-LIVE-1').get()).data();
     report('emulator cleanup: Auth user gone, account gone, request gone, reservation gone, employee username cleared (other fields kept)',
       gone && !(await db.collection('user_accounts').doc(acct.id).get()).exists && !(await db.collection('signup_usernames').doc('zz.test.4821').get()).exists && !('username' in emp1) && emp1.basicSalary === 40000 && emp1.name === 'Sara Khan');
     report('emulator cleanup: bystanders untouched (other request, other reservation, look-alike Auth user and account, a real user, the other employee)',
       (await db.collection('signup_requests').where('name', '==', 'Real Person').get()).size === 1 && (await db.collection('signup_usernames').doc('some.other').get()).exists
       && !!(await auth.getUserByEmail('zz.test.bystander@groovy.op')) && (await db.collection('user_accounts').doc('bystander').get()).exists
-      && !!(await auth.getUserByEmail('real.user@groovy.op')) && (await db.collection('employees').doc('E-LIVE-2').get()).data().username === 'ali.raza');
+      && !!(await auth.getUserByEmail('real.user@groovy.op')) && (await hdb.collection('employees').doc('E-LIVE-2').get()).data().username === 'ali.raza');
     const again = await cleanup(cl, { project, apply: true, confirm: project, stateFile: sf });
     report('emulator cleanup: second apply is a no-op', again.requests.length === 0 && again.authUsers.length === 0 && again.employees.length === 0);
     report('emulator cleanup: the state file lost its password and step marks', !('password' in loadState(sf)) && !!loadState(sf).cleanedAt);

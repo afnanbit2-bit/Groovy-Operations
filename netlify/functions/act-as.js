@@ -19,6 +19,7 @@
 'use strict';
 const core = require('../lib/actas-core.js');
 const srv = require('../lib/signup-server.js');
+const { hrmFirestore } = require('../lib/hrm-firestore.js');
 
 const LOG = 'actas_log';
 const ERR = (status, error, code) => srv.json(status, Object.assign({ ok: false, error }, code ? { code } : {}));
@@ -52,7 +53,7 @@ async function verifyFreshOwner(admin, idToken, nowMs) {
 }
 
 async function doList(admin, db) {
-  const snap = await db.collection('employees').select('name', 'department', 'designation', 'paygrade', 'username', 'status').get();
+  const snap = await hrmFirestore(admin).collection('employees').select('name', 'department', 'designation', 'paygrade', 'username', 'status').get();
   const emps = [];
   snap.docs.forEach(d => {
     const e = d.data() || {};
@@ -77,7 +78,7 @@ async function doList(admin, db) {
 async function doStart(admin, db, owner, body, event, nowMs) {
   const employeeId = typeof body.employeeId === 'string' ? body.employeeId : '';
   if (!employeeId || employeeId.indexOf('/') >= 0 || employeeId.length > 80) return ERR(400, 'Choose an employee.');
-  const empSnap = await db.collection('employees').doc(employeeId).get();
+  const empSnap = await hrmFirestore(admin).collection('employees').doc(employeeId).get();
   if (!empSnap.exists) return ERR(404, 'No login yet.');
   const emp = empSnap.data() || {};
   if (String(emp.status || 'active').toLowerCase() === 'inactive') return ERR(404, 'No login yet.');

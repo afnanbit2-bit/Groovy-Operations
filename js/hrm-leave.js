@@ -556,7 +556,7 @@ async function hleaveDecide(id,action,note,opts){
         if(g.needsConfirm&&!opts.confirmApproved)return _hleaveNo('approved-slip',g.text,{needsConfirm:true});
       }
       let built=null;
-      await runTransaction(db,async tx=>{
+      await runTransaction(hdb,async tx=>{
         const ref=doc(db,'leave_requests',id);
         const sn=await tx.get(ref);
         if(!sn.exists())throw Object.assign(new Error('That request no longer exists.'),{hleaveCode:'missing'});

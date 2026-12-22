@@ -129,7 +129,7 @@ async function hovtDecideDay(empId,date,status){
   _hovtBusy[id]=true;
   try{
     let row=null;
-    await runTransaction(db,async tx=>{
+    await runTransaction(hdb,async tx=>{
       const ref=doc(db,'overtime_approvals',id);
       const sn=await tx.get(ref);
       const prev=sn.exists()?sn.data():null;

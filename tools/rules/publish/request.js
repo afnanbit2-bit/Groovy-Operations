@@ -6,7 +6,8 @@
    PATCH (the normal way: applied to whatever is live when the run releases)
      {"mode":"publish","who":"Afnan's Claude","what_changed":"...","session":"afnan",
       "patch":{"edits":[{"old_text":"...","new_text":"...","label":"..."}],"transform":["diet"]},
-      "pin_result_md5":"","max_nodes":"","allow_removed_blocks":"","override_lock":"","expires_at":"2026-12-22T14:00:00Z"}
+      "pin_result_md5":"","max_nodes":"","allow_removed_blocks":"","override_lock":"","expires_at":"2026-12-22T14:00:00Z",
+      "database":"hrm-db"}      <- optional; absent = "(default)", exactly the behaviour before named databases
 
    SNAPSHOT (a finished file; only for a rollback or a rewrite. It needs the live md5 it was built on and STOPS when
    live has moved)
@@ -20,7 +21,9 @@ const fs = require('fs'), path = require('path');
 const L = require('./lib');
 
 const STR = ['mode', 'candidate_ref', 'candidate_path', 'expected_live_md5', 'expected_candidate_md5', 'who', 'what_changed', 'allow_removed_blocks',
-  'session', 'pin_result_md5', 'max_nodes', 'override_lock', 'expires_at'];
+  'session', 'pin_result_md5', 'max_nodes', 'override_lock', 'expires_at', 'database'];
+// "(default)" or a named database id (Firestore: lowercase letters, digits, hyphens, 4-63 chars, starts with a letter)
+const DB = /^(\(default\)|[a-z][a-z0-9-]{2,61}[a-z0-9])$/;
 const MD5 = /^[0-9a-f]{32}$/;
 
 function idOf(file) {
@@ -44,6 +47,8 @@ function normalize(id, text) {
     r[k] = j[k].trim();
   }
   if (['fetch', 'check', 'publish'].indexOf(r.mode) < 0) throw new Error('mode must be fetch, check or publish');
+  if (!r.database) r.database = '(default)';
+  if (!DB.test(r.database)) throw new Error('database must be (default) or a database id such as hrm');
   r.patch = null;
   if (j.patch !== undefined) { try { r.patch = L.validatePatch(j.patch); } catch (e) { throw new Error('patch: ' + e.message); } }
   const snapshot = !!(r.candidate_ref || r.candidate_path);
@@ -72,7 +77,7 @@ function normalize(id, text) {
 function build(file, text, ref, sha) {
   const r = normalize(idOf(file), text);
   if (!/^[0-9a-f]{40}$/.test(sha || '')) throw new Error('the commit sha of the request file is missing');
-  return { ref, inputs: { mode: r.mode, request_id: r.id, request_sha: sha } };
+  return { ref, inputs: { mode: r.mode, request_id: r.id, request_sha: sha, database: r.database } };
 }
 
 module.exports = { build, normalize, idOf, STR };

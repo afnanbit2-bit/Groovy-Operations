@@ -54,6 +54,18 @@ A single patch needs no lock: the workflow re-applies it. Take the lock when you
 3. Approve a run without reading its preview.
 4. Take the other session's fresh lock away.
 
+## Named databases (`hrm`): same flow, one more key (added 23 Dec 2026, not yet used live)
+The HRM data moves to a second Firestore database in the same project (plan: `/Users/ammarshah/groovy-project-files/hrm/second-db/PLAN.md`). Its rules are the file `firestore.hrm.rules`; `firebase.json` lists both databases. The publish flow is unchanged and is chosen by ONE optional request key:
+- `"database": "<id>"` in the request file (also `--database <id>` in `propose.js`, and the workflow input `database`). Absent or `(default)` = exactly the behaviour before; nothing else in the flow changes for `firestore.rules`.
+- Release name used: `projects/groovy-gatepass/releases/cloud.firestore/database/<id>` (the CLI's name for `firebase deploy --only firestore:<id>`). Hypothesis, unverified against Google: no named database has been released to yet. The first `fetch` request for the new database shows it.
+- BASE and LEDGER per database: log branch files `live/<id>/LATEST.rules` + `LATEST.json` and `LEDGER-<id>.md` (the default keeps `live/LATEST.rules` and `LEDGER.md`). **A new ledger section for `hrm` is needed**: it starts empty; the first row is written by the first publish. Rollback copies stay in `live/ROLLBACK-live-*.rules` (md5 in the name tells them apart).
+- FIRST release of a database that has no rules yet: live is the EMPTY text (md5 `d41d8cd98f00b204e9800998ecf8427e`). A patch cannot apply to an empty text, so the first publish is a SNAPSHOT of `firestore.hrm.rules` from `main` (`candidate_ref` = the commit, `candidate_path` = `firestore.hrm.rules`, `expected_live_md5` = the empty md5, `expected_candidate_md5` = crude-strip md5, `database` = `<id>`). The tool then CREATES the release (`POST .../releases`) instead of PATCHing it. This is the one place a snapshot of a new file is right: there is nothing to race. Every later change is a patch.
+- The protocol rules apply per database: fetch live of THAT database and compare with the last row of ITS ledger; soft lock and approval are shared (one `NOTES.md` lock line, one `rules-publish` Environment).
+- Rulesets are project-wide objects, only releases are per database. So the post-release `RACE SUSPECT` check can warn about a ruleset another run created for the other database in the same minutes. Read the name and the run list before worrying.
+- The 256,000 B compiled cap is per ruleset, so `hrm` has its own budget. The node ceiling (`RULES_MAX_NODES`) is checked per request on that database's text.
+- **Database id: Firestore requires 4 to 63 characters (verified 23 Dec 2026, firebase.google.com/docs/firestore/manage-databases). `hrm` is 3 characters and cannot be created. The tool refuses ids that Firestore would refuse. Pick the id before anything is created (e.g. `hrm-db` or `grvy-hrm`) and change it in `firebase.json`, the client/function handles and the request files.**
+- Additive-before-code order, tightening-after, pins: unchanged. Removing the moved HRM blocks from `firestore.rules` later is a pinned tightening request on the DEFAULT database, after the cutover is stable; it needs `allow_removed_blocks` naming each removed path.
+
 ## LIVE LEDGER until 22 Dec 2026 (newest last)
 Older releases are not in this ledger. Rows below were verified from the 19 and 20 Dec 2026 session notes in `docs/claude/rules-and-credentials.md` and the owner's PC files (sources as relayed; not re-fetched from Firebase when this table was written).
 

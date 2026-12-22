@@ -1,8 +1,16 @@
 {
-  "firestore": {
-    "rules": "firestore.rules",
-    "indexes": "firestore.indexes.json"
-  },
+  "firestore": [
+    {
+      "database": "(default)",
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
+    },
+    {
+      "database": "hrm-db",
+      "rules": "firestore.hrm.rules",
+      "indexes": "firestore.hrm.indexes.json"
+    }
+  ],
   "emulators": {
     "auth": {
       "port": 9099

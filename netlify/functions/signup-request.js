@@ -15,6 +15,7 @@
 'use strict';
 const core = require('../lib/signup-core.js');
 const srv = require('../lib/signup-server.js');
+const { hrmFirestore } = require('../lib/hrm-firestore.js');
 
 const HOUR = 60 * 60 * 1000;
 const IP_LIMIT = 5;            // requests per IP per hour
@@ -38,6 +39,7 @@ exports.handler = async function (event) {
   try {
     const admin = srv.getAdmin();
     const db = admin.firestore();
+    const hdb = hrmFirestore(admin);   // employees live here when HRM_DB=1
     const now = Date.now();
     const pep = srv.pepper();
 
@@ -56,7 +58,7 @@ exports.handler = async function (event) {
     // number in `employees`, so both are asked.
     const cands = new Map();
     for (const v of [machineId, Number(machineId)]) {
-      const snap = await db.collection('employees').where('k40UserId', '==', v).get();
+      const snap = await hdb.collection('employees').where('k40UserId', '==', v).get();
       snap.docs.forEach(d => cands.set(d.id, { id: d.id, data: d.data() }));
     }
     const list = Array.from(cands.values());

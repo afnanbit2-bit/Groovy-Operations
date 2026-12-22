@@ -36,7 +36,7 @@ if (!safeRef(main) || !safeRef(logBranch)) die('bad branch name');
 let req;
 try {
   const manual = {};
-  for (const k of ['candidate_ref', 'candidate_path', 'expected_live_md5', 'expected_candidate_md5', 'who', 'what_changed', 'allow_removed_blocks']) {
+  for (const k of ['candidate_ref', 'candidate_path', 'expected_live_md5', 'expected_candidate_md5', 'who', 'what_changed', 'allow_removed_blocks', 'database']) {
     const v = (env['INPUT_' + k.toUpperCase()] || '').trim(); if (v) manual[k] = v;
   }
   if (sha || (id && mode !== 'fetch' && !manual.candidate_ref && !manual.candidate_path)) {
@@ -48,6 +48,7 @@ try {
     if (text === null) die('rules-publish-requests/' + id + '.json is not in ' + at);
     req = R.normalize(id, text);
     req.source = 'rules-publish-requests/' + id + '.json @ ' + git(['rev-parse', 'FETCH_HEAD']).trim();
+    { const inDb = (env.INPUT_DATABASE || '').trim(); if (inDb && inDb !== req.database) die('the run was started for database ' + inDb + ' but the request file says ' + req.database); }
     if (req.mode !== mode) die('the request file says mode ' + req.mode + ', the run was started as ' + mode);
   } else {
     req = R.normalize(id || 'manual', JSON.stringify(Object.assign({ mode }, manual)));
@@ -79,21 +80,24 @@ if (haveLog && req.mode === 'publish') {
   let st = null; try { st = done && JSON.parse(done).status; } catch (e) { /* unreadable = not published */ }
   if (st === 'published') die('request ' + req.id + ' was already published (runs/' + req.id + '/result.json on ' + logBranch + '). Send a new request file with a new id.');
 }
-const ledger = haveLog ? tryGit(['show', 'FETCH_HEAD:LEDGER.md']) : null;
+// per database: the default keeps live/LATEST.rules + LEDGER.md (unchanged); a named one uses live/<db>/ and LEDGER-<db>.md
+const DB = req.database || '(default)';
+const latestDir = DB === '(default)' ? 'live' : 'live/' + DB, ledgerFile = DB === '(default)' ? 'LEDGER.md' : 'LEDGER-' + DB + '.md';
+const ledger = haveLog ? tryGit(['show', 'FETCH_HEAD:' + ledgerFile]) : null;
 if (ledger !== null) fs.writeFileSync(path.join(W, 'LEDGER.md'), ledger);
 const fresh = (env.FRESH_LIVE_DIR || '').trim();
 let live = null;
 if (fresh && fs.existsSync(path.join(fresh, 'result.json'))) {
   try {
     const r = JSON.parse(fs.readFileSync(path.join(fresh, 'result.json'), 'utf8'));
-    if (r.status === 'fetched' && r.live && /^ROLLBACK-live-[0-9a-z-]+\.rules$/.test(r.live.file)) {
+    if (r.status === 'fetched' && (r.database || '(default)') === DB && r.live && /^ROLLBACK-live-[0-9a-z-]+\.rules$/.test(r.live.file)) {
       const text = fs.readFileSync(path.join(fresh, r.live.file), 'utf8');
       if (L.md5(text) === r.live.md5) live = { text, meta: { source: 'api', note: 'fetched from Google by this run (read-only key)', rulesetName: r.live.rulesetName, updateTime: r.live.updateTime, seenAt: r.endedAt } };
     }
   } catch (e) { console.log('the copy of the read job could not be used: ' + e.message); }
 }
 if (!live && haveLog) {
-  const text = tryGit(['show', 'FETCH_HEAD:live/LATEST.rules']), meta = tryGit(['show', 'FETCH_HEAD:live/LATEST.json']);
+  const text = tryGit(['show', 'FETCH_HEAD:' + latestDir + '/LATEST.rules']), meta = tryGit(['show', 'FETCH_HEAD:' + latestDir + '/LATEST.json']);
   if (text !== null) {
     let m = {}; try { m = JSON.parse(meta); } catch (e) { /* no meta */ }
     live = { text, meta: { source: 'log-branch', note: 'NOT fetched now: the copy on branch ' + logBranch + ', last seen live at ' + (m.seenAt || 'an unknown time'), rulesetName: m.rulesetName || null, updateTime: m.releasedAt || null, seenAt: m.seenAt || null } };

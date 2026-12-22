@@ -352,7 +352,7 @@ async function _pindSave(empId,periodStart,input,opts){
   const ot=isPiece?null:await pindOtPrepare(emp0,period,today);
   if(approve&&ot&&ot.unread)return _pindNo('ot-unread',PIND_OT_UNREAD_TEXT);
 
-  const out=await runTransaction(db,async tx=>{
+  const out=await runTransaction(hdb,async tx=>{
     const tSnap=await tx.get(ref);
     const eSnap=await tx.get(empRef);
     const ovSnaps=[];for(const id of ovIds)ovSnaps.push(await tx.get(doc(db,'payslips',id)));
@@ -452,7 +452,7 @@ async function _pindApprove(slipId,opts){
   // Shift timings Phase 3: what overtime pays NOW (null when it is not in force); a stored draft is approved only when it holds exactly that
   const otNow=mem.payType==='piece'?null:await pindOtPrepare(emp0,period,_payTodayPkt());
   if(otNow&&otNow.unread)throw _pindErr('ot-unread',PIND_OT_UNREAD_TEXT);
-  const patch=await runTransaction(db,async tx=>{
+  const patch=await runTransaction(hdb,async tx=>{
     const sn=await tx.get(ref);
     const eSnap=await tx.get(empRef);
     const pieceCur=piece?await pindPieceTxRead(tx,piece):null;
@@ -520,7 +520,7 @@ async function _pindUnapprove(slipId,opts){
   if(!_pindCanManage())return _pindNo('forbidden','Owners and Mustafa only.');
   if(_pindOffline())return _pindNo('offline','You are offline. A payslip can only be changed with a connection.');
   const ref=doc(db,'payslips',slipId);
-  const patch=await runTransaction(db,async tx=>{
+  const patch=await runTransaction(hdb,async tx=>{
     const sn=await tx.get(ref);
     if(!sn.exists())throw _pindErr('missing','This payslip no longer exists. Reload the page.');
     const live=sn.data();
@@ -1219,10 +1219,13 @@ function pindPieceAdjustment(input,stored,now){
 // Inside the transaction: re-read the exact ids the plan was made from. All reads (they must come before any write).
 async function pindPieceTxRead(tx,piece){
   const cur={passes:{},locks:{},rates:{},pos:{}};
-  for(const id of piece.cand){const sn=await tx.get(doc(db,'gatepasses',id));cur.passes[id]=sn.exists()?_pindPassSig(_pindPassRow(sn.data(),sn.id)):'-';}
+  // gatepasses and pos are NOT HRM collections: with the second database on, this transaction runs on `hdb` and cannot read them (one Firestore
+  // transaction cannot span two databases). So they are read with a plain getDoc, fresh on every attempt (the callback re-runs on a conflict).
+  // The non-transactional read is intentional (cross-database); what is done with the values below is unchanged.
+  for(const id of piece.cand){const sn=await getDoc(doc(db,'gatepasses',id));cur.passes[id]=sn.exists()?_pindPassSig(_pindPassRow(sn.data(),sn.id)):'-';}
   for(const id of piece.cand){const sn=await tx.get(doc(db,'piece_paid',id));cur.locks[id]=sn.exists()?1:0;}
   for(const id of piece.rateIds){const sn=await tx.get(doc(db,'pay_rates',id));cur.rates[id]=sn.exists()?_pindRateSig(sn.data()):'-';}
-  for(const k of piece.poKeys){const sn=await tx.get(doc(db,'pos',k));cur.pos[k]=sn.exists()&&String((sn.data()||{}).poStatus==null?'':sn.data().poStatus).trim()==='cancelled'?1:0;}
+  for(const k of piece.poKeys){const sn=await getDoc(doc(db,'pos',k));cur.pos[k]=sn.exists()&&String((sn.data()||{}).poStatus==null?'':sn.data().poStatus).trim()==='cancelled'?1:0;}
   return cur;
 }
 // '' when the transaction saw exactly what the plan saw, else the sentence for 'stale'.
