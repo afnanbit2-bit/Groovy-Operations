@@ -28,6 +28,14 @@ export const RANGE_KEYS = Object.keys(RANGE_LABEL) as RangeKey[]
 export function rangeFromQuery(v: unknown): RangeKey | null {
   return typeof v === 'string' && (RANGE_KEYS as string[]).includes(v) ? (v as RangeKey) : null
 }
+/** The `q` query value of a report link (/reports?r=att&q=Name) as the Search person text; anything but a string is ignored. */
+export function searchFromQuery(v: unknown): string {
+  return typeof v === 'string' ? v.trim().slice(0, 80) : ''
+}
+/** Where a person's name in Attendance goes: the attendance report, that month, Search person filled with their name. */
+export function personReportLocation(name: string, range: RangeKey = 'this'): { path: string; query: { r: string; range: RangeKey; q: string } } {
+  return { path: '/reports', query: { r: 'att', range, q: name } }
+}
 export const DEFAULT_FILTERS: Filters = { range: 'this', dept: '', grade: '', q: '', group: 'none', chart: 'bar', sort: null, from: '', to: '' }
 
 export interface Person { id: string; name: string; dept: string; grade: number | null; basic: number; joined: string; tracked: boolean; emp: Rec }

@@ -30,6 +30,8 @@ const toast = useToast()
 const openId = computed(() => (typeof route.query.r === 'string' ? route.query.r : ''))
 const def = computed(() => store.list.find((d) => d.id === openId.value) || null)
 // A report that is a screen of its own (the payroll register) is opened there, also from a typed /reports?r=reg.
+// A link followed while Reports is already open (another person from the same report) changes only the query, not the report.
+watch(() => [route.query.range, route.query.q], () => { if (def.value) Object.assign(filters, startFilters()) })
 watch(def, (d) => { if (d?.link) void router.replace(d.link) }, { immediate: true })
 const loadErr = ref(false)
 
@@ -67,8 +69,8 @@ function fav(id: string) {
 }
 
 // ---------------- report view ----------------
-/** The filters a report opens with: the defaults, plus the link's `range` (/reports?r=att&range=today) when it is a valid range key. */
-const startFilters = (): R.Filters => ({ ...R.DEFAULT_FILTERS, range: R.rangeFromQuery(route.query.range) ?? R.DEFAULT_FILTERS.range })
+/** The filters a report opens with: the defaults, plus the link's `range` (/reports?r=att&range=today) when it is a valid range key, and `q` (Search person). */
+const startFilters = (): R.Filters => ({ ...R.DEFAULT_FILTERS, range: R.rangeFromQuery(route.query.range) ?? R.DEFAULT_FILTERS.range, q: R.searchFromQuery(route.query.q) })
 const filters = reactive<R.Filters>(startFilters())
 const run = shallowRef<Run | null>(null)
 const busy = ref(false)

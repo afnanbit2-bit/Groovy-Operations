@@ -346,3 +346,8 @@ button.sb-cell{cursor:pointer}button.sb-cell:hover span{filter:brightness(.93)}
 .hol-c.today{outline:2px solid var(--focus);outline-offset:-2px}
 .hol-c small{font-size:11px;line-height:1.2;overflow-wrap:anywhere}
 @media (max-width:759px){.hol-c{min-height:52px;padding:3px 4px}.hol-c small{font-size:10px}}
+/* A person's name that opens their report: plain text look, pointer and a visible keyboard focus (PersonLink.vue). */
+.sb-nl{all:unset;box-sizing:border-box;cursor:pointer;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-nl:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:3px}
+.sb-nl:hover b{text-decoration:underline}
+.phone .sb-nl{min-height:24px}
