@@ -14,6 +14,7 @@ import { whyOff } from '@/data/offReasons'
 import { ATT_FIXES, ATT_NOTE_MAX, ATT_REASONS, attFixText, attNoteText, type AttRequest } from '@/logic/requests'
 import { whenText } from '@/logic/dates'
 import { todayKarachi } from '@/logic/leave'
+import { staffLabel } from '@/logic/staffLabel'
 
 const rq = useRequestsStore()
 const session = useSession()
@@ -94,7 +95,7 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
             <div class="hd"><b>{{ whenText(r.day) }}</b><span class="pill" :class="THEME[r.status]">{{ LABEL[r.status] }}</span></div>
             <div class="sb-kv"><span>{{ r.reason }}</span><span>{{ attFixText(r) }}</span></div>
             <p>{{ attNoteText(r) }}</p>
-            <div v-if="r.decisionNote" class="hist">{{ r.decidedByName }}: {{ r.decisionNote }}</div>
+            <div v-if="r.decisionNote" class="hist">{{ staffLabel(r.decidedByName, !worker) }}: {{ r.decisionNote }}</div>
           </article>
           <div v-if="!mine.length" class="emp"><b>No requests yet</b><p>What you send shows here with its status.</p></div>
         </div>
