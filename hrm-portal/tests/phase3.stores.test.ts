@@ -49,7 +49,7 @@ describe('Shift Timings save', () => {
     expect(W(f)).toEqual([])
     expect(f.calls.some((c) => c.op === 'get' && c.collection === 'hrm_policies')).toBe(true)
   })
-  it('flag ON, owner: exactly three writes in the main app order (policy patch, change log, notification)', async () => {
+  it('flag ON, owner: exactly the writes in the main app order (policy patch, worker copy of the shift rules, change log, notification)', async () => {
     vi.stubEnv('VITE_SHIFT_SETTINGS_WRITE', 'live')
     sign('owner', 'afnan')
     const st = useShiftsStore()
@@ -60,8 +60,8 @@ describe('Shift Timings save', () => {
     expect(W(f)).toEqual([])
     const r = await st.save(inp, 'Summer hours for cutting.')
     expect(r.ok).toBe(true)
-    const w = W(f)
-    expect(w.map((c) => [c.op, c.collection])).toEqual([['update', 'hrm_policies'], ['set', 'policy_change_log'], ['set', 'hrm_notifications']])
+    expect(W(f).map((c) => [c.op, c.collection])).toEqual([['update', 'hrm_policies'], ['set', 'hrm_public'], ['set', 'policy_change_log'], ['set', 'hrm_notifications']]) // the worker copy of the shift rules (hrm_public/shifts) follows the policy patch
+    const w = W(f).filter((c) => c.collection !== 'hrm_public')
     expect(Object.keys(w[0].data!).sort()).toEqual(['lastUpdatedAt', 'lastUpdatedBy', 'shiftTemplates'])
     expect((w[0].data!.shiftTemplates as any).cutting.start).toBe('08:30')
     expect((w[0].data!.shiftTemplates as any).cutting.label).toBeUndefined()

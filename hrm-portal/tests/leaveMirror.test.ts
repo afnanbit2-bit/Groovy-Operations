@@ -211,7 +211,7 @@ describe('the owner\'s one-click update (the one-time step after the rules are p
     expect(f.peek('hrm_policy_public', 'leave')).toMatchObject({ leaveActive: true, leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true })
     expect(JSON.stringify(f.peek('hrm_policies', 'main'))).toBe(before)
     expect(q('[data-testid=mirror-notice]')).toBeNull()
-    expect(W(f).map((c) => c.collection)).toEqual(['hrm_policy_public'])
+    expect(W(f).filter((c) => c.id !== 'shifts').map((c) => c.collection)).toEqual(['hrm_policy_public']) // (opening Policy also backfills the worker copy of the shift rules, hrm_public/shifts)
   })
   it('a current copy shows no notice', async () => {
     const f = devFixtureAdapter()
