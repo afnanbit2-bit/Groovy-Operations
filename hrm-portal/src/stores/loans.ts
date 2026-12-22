@@ -148,7 +148,12 @@ export const useLoansStore = defineStore('loans', () => {
     // His own loan is refused by the rules (the approval writes his own employee record), as with advances.
     const g = guard(!o.loanId)
     if (g) return g
-    if (!isOwner.value) o = { loanId: o.loanId }
+    if (!isOwner.value) {
+      o = { loanId: o.loanId }
+      // 22 Dec 2026: an approver who changed the request cannot also sign it off (the rules refuse it too: approve needs editedBy to be someone else)
+      const row = rows.value.find((x) => x._id === o.loanId)
+      if (row && (row as unknown as { editedBy?: string }).editedBy === who.u.value) return fail('You changed this request, so another approver must approve it.')
+    }
     // busy goes up BEFORE the first await (the loan is read below), so a second tap cannot start a second approval
     busy.value = true
     try {
@@ -268,6 +273,8 @@ export const useLoansStore = defineStore('loans', () => {
     if (!l) return fail('This loan no longer exists. Reload the page.')
     const kind = LE.loanEditKind(l)
     if (!kind) return fail(`This loan is ${l.status || 'closed'}, so it can no longer be edited.`)
+    // 22 Dec 2026: nobody edits their own loan (owners are exempt, as with their own employee record)
+    if (!isOwner.value && String(emps.byId(l.employeeId)?.username || '').toLowerCase() === who.u.value) return fail('You cannot edit your own loan. Ask an owner.')
     const t0 = LE.loanTextPatch(l as unknown as Record<string, unknown>, input)
     if (!t0.ok) return fail(t0.error)
     const figures = kind === 'figures' && LE.loanFiguresChanged(l, input.amount, input.months)

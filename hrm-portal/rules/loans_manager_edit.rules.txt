@@ -15,32 +15,20 @@
     //       re-own or move the loan. An owner still approves, and approval re-judges the figures.
     // Never: an active loan's amount, installment, balance or paymentHistory; a completed, rejected or removed loan; Arfat.
     //
-    // REPLACE this ending of lnMustafaUpdateOk():
+    // REPLACE this ending of lnMustafaUpdateOk() (22 Dec 2026 version, built by ~/rules-deploy-22dec/loans-att/build.js on the LIVE text):
     //
-    //   || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
-    //   && n.remainingBalance == 0 && n.completedAt is int));
+    //   || (d.status == 'active' && n.status == 'completed' && ...completedAt is int));
     //   }
     //
-    // WITH:
-
-    || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
-    && n.remainingBalance == 0 && n.completedAt is int)
-    || (d.status == 'pending' && n.status == 'active' && lnCalcCore(n) && n.approvedAt is int && n.approvedByU == pbuyUser()
-    && n.get('requestedBy', null) == d.get('requestedBy', null) && n.get('override', null) == null)
-    || (n.get('editedBy', '') == pbuyUser() && d.status == n.status
-    && ((d.status in ['pending','active','paused'] && k.hasOnly(['reason','notes','requestNote','editedAt','editedBy','editedByName']))
-    || (d.status == 'pending' && lnCalcCore(n) && k.hasOnly(['reason','requestNote','eligibility','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind','remainingBalance','editedAt','editedBy','editedByName'])))));
-    }
-
-    // Size: +502 bytes of source on live (143,733 -> 144,235). COMPILED headroom is unknown: the 20 Dec leave-v2 publish was first refused at 256,400 B (400 over) and had to
-    // be trimmed, so this addition may need a saving elsewhere. Prove the size before the release (protocol step f).
-    // Checked 21 Dec 2026 with the Rules API test endpoint (projects/groovy-gatepass:test, evaluates a text, creates no ruleset and no release) on live + this change:
-    //   allowed: Mustafa pending figures / pending reason / active reason+notes / paused reason; his pause, resume and payroll payment as before; an owner approving an edited request.
-    //   denied:  figures that fail lnCalcCore; an edit that also approves; an active loan's monthlyDeduction, remainingBalance or paymentHistory; a completed loan;
-    //            an edit stamped with another login; a changed employeeId; Arfat.
-    // On the live text alone the four "allowed" Mustafa edits are DENIED, which is why this is needed.
-    //
-    // 21 Dec 2026, later: Ammar decided Mustafa also APPROVES a pending loan. The second alternative above (pending -> active, figures pass lnCalcCore, stamped with his
-    // login, same requester, NO override) is that rule. His own loan stays refused by the employees rule (empSelfOk: loanBalance on his own record).
-    // PUBLISH ATTEMPT 21 Dec 14:26Z with BOTH alternatives (candidate md5 707c67398bfd10891b2da43505744102, 144,452 B source): REFUSED at release, compiled 256,960 B,
-    // 960 over the 256,000 cap. Nothing was released. To publish this, about 1 KB compiled must be saved elsewhere in the ruleset first (owner's call).
+    // WITH the same ending plus two alternatives:
+    //   (1) Mustafa APPROVES a pending loan: stamped with his login, override null, and the write may touch ONLY the approval keys
+    //       (status, approvedBy, approvedByU, approvedAt, startMonth, endMonth, policySnapshot, eligibility, override, gradeAtApproval, basisAmount, basisKind).
+    //       So no figure, reason or note can change in the same write. And `editedBy != his login`: he cannot sign off a request he last edited.
+    //   (2) Mustafa EDITS (stamped editedBy == his login, status unchanged): reason / notes / requestNote on a pending, active or paused loan;
+    //       on a PENDING loan also the calculated figures, which must pass lnCalcCore.
+    // His own loan: approving writes his own employee record (loanBalance), which empSelfOk refuses, so the whole transaction fails (tested).
+    // The portal also refuses him editing his own loan. At rules level a pending-figure edit of his own loan is possible, as is creating
+    // his own pending request (live today); an owner still approves it.
+    // Arfat: denied everywhere (isMustafa()).
+    // Compiled size: the same release also rewrites every single-level document path as dp('coll', id) (function dp added after ruid()), which expands back
+    // to the live text byte for byte (proof.js). That pays for this addition and the attendance rules.
