@@ -11,14 +11,15 @@ const emit = defineEmits<{ (e: 'close'): void; (e: 'approve', v: { role: SignupR
 
 const role = ref<SignupRole>(props.suggested)
 const username = ref('')
-const avail = ref<'idle' | 'checking' | 'yes' | 'no'>('idle')
+const avail = ref<'idle' | 'checking' | 'yes' | 'no' | 'err'>('idle')
 let seq = 0
 let timer: ReturnType<typeof setTimeout> | null = null
 onBeforeUnmount(() => timer && clearTimeout(timer))
 
 const local = computed(() => checkUsername(username.value.trim()))
-const msg = computed(() => local.value.msg || (avail.value === 'no' ? 'That username is taken' : ''))
-const good = computed(() => local.value.ok && avail.value === 'yes')
+const msg = computed(() => local.value.msg || (avail.value === 'no' ? 'That username is taken' : avail.value === 'err' ? 'Could not check the username. Try again.' : ''))
+// A failed check must not block: the server re-validates on approve. Only a known "taken" or a check in flight blocks.
+const good = computed(() => local.value.ok && avail.value !== 'no' && avail.value !== 'checking')
 
 watch(username, (v) => {
   avail.value = 'idle'
@@ -32,7 +33,7 @@ watch(username, (v) => {
       const ok = await props.availability(t, props.requestId)
       if (mine === seq) avail.value = ok ? 'yes' : 'no'
     } catch {
-      if (mine === seq) avail.value = 'idle'
+      if (mine === seq) avail.value = 'err'
     }
   }, 200)
 })
@@ -56,7 +57,7 @@ function go() {
     </div>
     <div class="se-uh">
       <div id="se-uerr" class="se-err" role="alert" aria-live="polite" data-testid="username-error">{{ msg }}</div>
-      <div id="se-uok" class="se-ok" aria-live="polite" data-testid="username-ok">{{ good ? 'Username is available.' : avail === 'checking' ? 'Checking.' : '' }}</div>
+      <div id="se-uok" class="se-ok" aria-live="polite" data-testid="username-ok">{{ avail === 'yes' && local.ok ? 'Username is available.' : avail === 'checking' ? 'Checking.' : '' }}</div>
       <p class="se-note">Cannot be changed after approval.</p>
       <p class="se-note">3 to 20 characters. Lowercase letters, digits, dot and underscore only. On activation the worker sees the username read-only, then chooses a password.</p>
       <p v-if="error" class="se-err" role="alert" data-testid="approve-error">{{ error }}</p>

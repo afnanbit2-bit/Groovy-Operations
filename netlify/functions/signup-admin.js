@@ -86,6 +86,7 @@ exports.handler = async function (event) {
     switch (body.action) {
       case 'list': return await doList(db);
       case 'approve': return await doApprove(admin, db, body, owner, now, pep);
+      case 'username-available': return await doUsernameAvailable(admin, db, body);
       case 'reject': return await doReject(db, body, owner, now);
       case 'regenerate': return await doRegenerate(db, body, owner, now, pep);
       default: return fail(400, 'Unknown action.');
@@ -136,6 +137,39 @@ async function doList(db) {
     out.push(v);
   }
   return srv.json(200, { ok: true, signupEnabled: srv.signupEnabled(), requests: out, roles: Object.keys(core.ROLE_TEMPLATES), defaultRole: core.DEFAULT_ROLE });
+}
+
+// Advisory pre-check for the approve dialog (owner only, read only). Mirrors doApprove's username rules: usernameError,
+// an Auth user, another employee's `username`, a NAMES reservation. Anything tied to THIS request (its own reservation,
+// its matched employees' pre-filled usernames) is not counted as taken. Approve re-validates and stays the authority.
+// The reply never says who holds a name.
+async function doUsernameAvailable(admin, db, body) {
+  const username = typeof body.username === 'string' ? body.username.trim() : '';
+  const id = typeof body.id === 'string' ? body.id : '';
+  if (core.usernameError(username)) return srv.json(200, { ok: true, available: false, reason: 'invalid' });
+  let mine = new Set();
+  if (id) {
+    const r = await db.collection(COLL).doc(id).get();
+    if (r.exists) {
+      const d = r.data();
+      mine = new Set(((d.flags && d.flags.matchedEmployeeIds) || []).concat(d.employeeId ? [d.employeeId] : []));
+    }
+  }
+  const taken = () => srv.json(200, { ok: true, available: false, reason: 'taken' });
+  try {
+    await admin.auth().getUserByEmail(username + '@groovy.op');
+    return taken();
+  } catch (e) {
+    if (!e || e.code !== 'auth/user-not-found') throw e;
+  }
+  const allEmps = await db.collection('employees').get();
+  if (allEmps.docs.some(d => !mine.has(d.id) && String(d.data().username || '').trim().toLowerCase() === username)) return taken();
+  const n = await db.collection(NAMES).doc(username).get();
+  if (n.exists) {
+    const v = n.data() || {};
+    if (v.requestId !== id && !mine.has(v.employeeId)) return taken();
+  }
+  return srv.json(200, { ok: true, available: true });
 }
 
 async function doApprove(admin, db, body, owner, now, pep) {
