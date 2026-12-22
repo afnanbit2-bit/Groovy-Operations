@@ -20,7 +20,7 @@ import { FakeSignupApi } from '@/api/fakeSignup'
 import { resolveIdentity } from '@/auth/session'
 import { itemAllowed, NAV_ITEMS } from '@/nav'
 
-const WRITE_OPS = ['set', 'add', 'update', 'transact']
+const WRITE_OPS = ['set', 'add', 'update', 'remove', 'transact']
 const writesOf = (f: FakeAdapter) => f.calls.filter((c) => WRITE_OPS.includes(c.op))
 const qa: Actor = { role: 'owner', uid: 'qa-uid', username: 'claude', empId: null, email: 'claude@groovy.op', readOnly: true }
 const owner: Actor = { role: 'owner', uid: 'u9', username: 'afnan', empId: null }
@@ -45,7 +45,7 @@ describe('identity: role qa is an owner-shaped viewer that is flagged read-only'
 })
 
 describe('layer 1: the read-only adapter refuses before the inner adapter is touched', () => {
-  it('reads pass through; set, add, update and transact refuse with a plain message and the inner adapter sees nothing', async () => {
+  it('reads pass through; set, add, update, remove and transact refuse with a plain message and the inner adapter sees nothing', async () => {
     const inner = new FakeAdapter(seed())
     const ro = readOnlyAdapter(inner)
     expect(await ro.get('employees', 'EMP-1')).toMatchObject({ name: 'Sara' })
@@ -55,6 +55,7 @@ describe('layer 1: the read-only adapter refuses before the inner adapter is tou
       () => ro.set('employees', 'EMP-1', { a: 1 }, { merge: true }),
       () => ro.add('employees', { a: 1 }),
       () => ro.update('employees', 'EMP-1', { a: 1 }),
+      () => ro.remove('loan_requests', 'EMP-1'),
       () => ro.transact(async (tx) => tx.set('employees', 'x', {})),
     ]
     for (const t of tries) {
@@ -74,7 +75,7 @@ describe('layer 1: the read-only adapter refuses before the inner adapter is tou
   })
   it('covers every method the DataAdapter interface has: a new method must be added to the wrapper', () => {
     const wrapped = Object.keys(Object.getOwnPropertyDescriptors(readOnlyAdapter(new FakeAdapter()))).sort()
-    expect(wrapped).toEqual(['add', 'get', 'kind', 'query', 'set', 'transact', 'update'])
+    expect(wrapped).toEqual(['add', 'get', 'kind', 'query', 'remove', 'set', 'transact', 'update'])
   })
 })
 
@@ -83,14 +84,16 @@ describe('layer 2: ScopedStore refuses every write method for a read-only actor,
   const proto = Object.getOwnPropertyNames(ScopedStore.prototype).filter((n) => n !== 'constructor')
   const WRITES = proto.filter((n) => !READS.includes(n) && !['isStaff', 'refuseIfReadOnly', 'plan', 'planQuery'].includes(n))
   it('the write entry points are exactly the known set (a new method forces a decision here)', () => {
-    expect(WRITES.sort()).toEqual(['addStaff', 'createDoc', 'saveOwn', 'setOwnById', 'setStaff', 'transactStaff', 'updateSelf', 'updateStaff'])
+    expect(WRITES.sort()).toEqual(['addStaff', 'createDoc', 'createOwnDoc', 'deleteOwnDoc', 'saveOwn', 'setOwnById', 'setStaff', 'transactStaff', 'updateSelf', 'updateStaff'])
   })
-  it.each(['saveOwn', 'createDoc', 'setStaff', 'updateStaff', 'addStaff', 'updateSelf', 'setOwnById', 'transactStaff'])('%s refuses before the adapter is called, even with perfectly valid arguments', async (m) => {
+  it.each(['saveOwn', 'createDoc', 'createOwnDoc', 'deleteOwnDoc', 'setStaff', 'updateStaff', 'addStaff', 'updateSelf', 'setOwnById', 'transactStaff'])('%s refuses before the adapter is called, even with perfectly valid arguments', async (m) => {
     const f = new FakeAdapter(seed())
     const s = new ScopedStore(f, qa) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>
     const args: Record<string, unknown[]> = {
       saveOwn: ['User Profile', { about: 'x' }],
       createDoc: ['Announcement', { title: 'x' }],
+      createOwnDoc: ['Loan Request', { id: 'req-EMP-1', employeeId: 'EMP-1' }],
+      deleteOwnDoc: ['Loan Request'],
       setStaff: ['Announcement', 'a1', { title: 'x' }],
       updateStaff: ['Policy', 'main', { shiftTemplates: {} }],
       addStaff: ['Policy Change Log', () => ({ a: 1 })],

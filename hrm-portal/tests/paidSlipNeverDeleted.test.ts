@@ -18,9 +18,16 @@ describe('no portal code path deletes a payslip', () => {
   it('scans a real source tree', () => {
     expect(files.length).toBeGreaterThan(20)
   })
-  it('no deleteDoc import or call anywhere in hrm-portal/src', () => {
-    const hits = files.filter((f) => /\bdeleteDoc\b/.test(strip(readFileSync(f, 'utf8'))))
-    expect(hits).toEqual([])
+  it('no deleteDoc import or call anywhere in hrm-portal/src except the Firestore adapter\'s one remove()', () => {
+    const hits = files.filter((f) => /\bdeleteDoc\b/.test(strip(readFileSync(f, 'utf8')))).map((f) => f.slice(root.length + 1))
+    expect(hits).toEqual(['hrm-portal/src/data/firestoreAdapter.ts'])
+  })
+  it('that remove() deletes loan_requests and nothing else (a worker withdrawing their own loan request), and is called only by ScopedStore.deleteOwnDoc', () => {
+    const a = strip(readFileSync(resolve(root, 'hrm-portal/src/data/firestoreAdapter.ts'), 'utf8'))
+    expect(a.match(/\bdeleteDoc\s*\(/g)).toHaveLength(1)
+    expect(a).toMatch(/if \(col !== 'loan_requests'\) throw/)
+    const callers = files.filter((f) => /\.remove\(\s*(?:def\.collection|['"])/.test(strip(readFileSync(f, 'utf8')))).map((f) => f.slice(root.length + 1))
+    expect(callers).toEqual(['hrm-portal/src/data/scope.ts'])
   })
   it('no batch / transaction delete of a document', () => {
     const hits = files.filter((f) => {

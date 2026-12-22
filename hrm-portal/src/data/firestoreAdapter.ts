@@ -1,6 +1,6 @@
 // The real DataAdapter (Firestore). Writes only ever come through ScopedStore (and the gate in gate.ts for collections whose rules are not published). Firestore is initialised the same way index.html does it (persistent local cache, multi-tab manager) so the
 // main app and the portal do not fight over one IndexedDB (index.html:336).
-import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, collection, query, where as fsWhere, limit as fsLimit, runTransaction, type Firestore } from 'firebase/firestore'
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where as fsWhere, limit as fsLimit, runTransaction, type Firestore } from 'firebase/firestore'
 import { getFirebaseApp } from '@/auth/firebase'
 import type { DataAdapter, QueryOpts, RawDoc, Tx, Where } from './types'
 
@@ -40,6 +40,12 @@ export class FirestoreAdapter implements DataAdapter {
   async add(col: string, data: Record<string, unknown>): Promise<string> {
     const ref = await addDoc(collection(getDb(), col), data)
     return ref.id
+  }
+
+  /** The ONE delete the portal has: a worker withdrawing their own loan request. Any other collection is refused here, so nothing else (a payslip above all) can ever be deleted through the portal. */
+  async remove(col: string, id: string): Promise<void> {
+    if (col !== 'loan_requests') throw new Error(`The portal does not delete ${col} documents.`)
+    await deleteDoc(doc(getDb(), col, id))
   }
 
   async update(col: string, id: string, patch: Record<string, unknown>): Promise<void> {

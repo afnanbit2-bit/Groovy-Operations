@@ -20,8 +20,7 @@ import * as L from '@/logic/loans'
 import * as LE from '@/logic/loanEdit'
 import { ppolPolicy } from '@/logic/ppol'
 import { isProvisionalJoinDate } from '@/logic/employees'
-import { LOAN_TERMS_DOC, loanOffer, loanOfferPlan, loanMonthlyCut, reasonOk, type LoanOffer, type LoanOfferInput } from '@/logic/loanOffer'
-import { backfillLoanTerms } from './loanTerms'
+import { loanOffer, loanMonthlyCut, loanRequestDoc, reasonOk, type LoanLimitDoc, type LoanOffer, type LoanOfferInput } from '@/logic/loanOffer'
 import { fail, ok, refused, useActor, logActivity, notify, money, later, usePending, optimistic } from './p6'
 import { useEmployeesStore, type Emp } from './employees'
 import type { Done } from './leave'
@@ -31,6 +30,7 @@ export interface LoanRow { _id: string; employeeId: string; employeeName?: strin
   paymentHistory?: Array<{ month?: string; amount?: number; deducted?: number; remaining?: number; remainingBalance?: number; date?: string }>; eligibility?: { ok: boolean; reasons: Array<{ code: string; text: string }> }; override?: { reason: string; byName: string } | null
   rejectReason?: string; removeReason?: string; notes?: string; editedByName?: string; removedFromStatus?: string; createdVia?: string; completedAt?: number }
 type ApproveInput = { loanId?: string; employeeId?: string; amount?: unknown; months?: unknown; reason?: string; expect?: Record<string, unknown> | null; override?: string }
+export interface LoanRequestRow extends LoanRow { requestedAt?: number; rejectedBy?: string; rejectedAt?: number; rejectReason?: string; principal?: number }
 export const isCalculated = (l: LoanRow) => !L.ppolIsLegacy(l)
 
 export const useLoansStore = defineStore('loans', () => {
@@ -59,7 +59,6 @@ export const useLoansStore = defineStore('loans', () => {
       rows.value = (await store.value.listRaw<LoanRow>('Loan', {}, { fresh: true })).sort((a, b) => (b.approvedAt || b.requestedAt || 0) - (a.approvedAt || a.requestedAt || 0))
       policyDoc.value = emps.policy
       status.value = emps.status === 'ready' ? 'ready' : emps.status === 'denied' ? 'denied' : 'error'
-      if (status.value === 'ready' && isOwner.value && writeOn.value) await backfillLoanTerms(store.value, policyDoc.value, who.name.value) // the copy a worker's Apply for loan reads
     } catch (e) {
       status.value = isDenied(e) ? 'denied' : 'error'
     }
@@ -78,32 +77,41 @@ export const useLoansStore = defineStore('loans', () => {
   }
 
   // ---- Apply for loan (worker) ----
-  // The offer is worked out from the worker's OWN employee record, their own loans and the terms copy (hrm_public/loanTerms), through the staff plan (logic/loanOffer.ts). Anything missing or refused = no offer.
+  // The offer comes from the worker's OWN loan_limits/{employee id} (refreshed by the loans thread), their own employee record (loanBalance) and their own loans (logic/loanOffer.ts).
+  // Anything missing, unreadable or ok:false = no offer. The request is ONE document, loan_requests/{employee id}: the worker creates it and may withdraw it; HR decides.
   const offerStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const offerInput = ref<LoanOfferInput | null>(null)
+  const myRequest = ref<LoanRequestRow | null>(null)
   const offer = computed<LoanOffer | null>(() => (offerInput.value ? loanOffer(offerInput.value) : null))
   const monthlyCut = (months: number): number | null => (offerInput.value && offer.value ? loanMonthlyCut(offerInput.value, offer.value, months) : null)
-  async function readOfferInput(): Promise<LoanOfferInput | null> {
+  interface OfferRead { input: LoanOfferInput; empId: string; empName: string; request: LoanRequestRow | null }
+  async function readOffer(): Promise<OfferRead | null> {
     const empId = await store.value.resolveEmpId()
     if (!empId) return null
     const emp = await store.value.getRaw<Record<string, unknown>>('Employee Staff', empId)
-    if (!emp || emp.status === 'inactive') return null
-    let terms: Record<string, unknown> | null = null
-    try { terms = await store.value.getRaw<Record<string, unknown>>('Public Loan Terms', LOAN_TERMS_DOC) } catch { terms = null }
+    if (!emp) return null
+    let limit: LoanLimitDoc | null = null
+    try { limit = await store.value.getRaw<LoanLimitDoc>('Loan Limit', empId) } catch { limit = null } // unreadable = no loan, no reason
+    let req: LoanRequestRow | null = null
+    try { req = await store.value.getRaw<LoanRequestRow>('Loan Request', empId) } catch { req = null }
     const loans = (await store.value.listRaw<LoanRow>('Loan', {}, { fresh: true })) as unknown as Array<Record<string, unknown>>
-    return { emp: { ...emp, _id: empId }, terms, loans, today: todayKarachi() }
+    const inactive = String(emp.status || '').trim().toLowerCase() === 'inactive'
+    return { input: { limit: inactive ? null : limit, balance: Number(emp.loanBalance) || 0, loans }, empId, empName: String(emp.name || ''), request: req }
   }
   async function loadOffer() {
     offerStatus.value = 'loading'
     try {
-      offerInput.value = await readOfferInput()
+      const r = await readOffer()
+      offerInput.value = r ? r.input : null
+      myRequest.value = r ? r.request : null
       offerStatus.value = 'ready'
     } catch {
       offerInput.value = null
+      myRequest.value = null
       offerStatus.value = 'error' // a refusal or no connection: the same calm "No loan available right now"
     }
   }
-  /** The worker's own request: ONE pending loan for their own employee id, with the figures the staff plan gives, in the same shape staff requests write (plnRequestDoc). */
+  /** The worker's own request: loan_requests/{own employee id} with the offered figure, the chosen months and a reason. Everything in it is what the rules compare with loan_limits. */
   async function requestMine(input: { months: number; reason: string }): Promise<Done> {
     if (who.isStaff.value) return fail('This is for workers.')
     if (!who.on('selfService')) return fail('Sending your own loan request needs new rules published first. Ask HR.')
@@ -112,22 +120,38 @@ export const useLoansStore = defineStore('loans', () => {
     if (reason.length > L.PLN_REASON_MAX) return fail(`The reason must be ${L.PLN_REASON_MAX} characters or fewer.`)
     busy.value = true
     try {
-      const i = await readOfferInput() // fresh: a loan sent from another tab, or a changed policy, must not slip through
-      const o = i ? loanOffer(i) : null
-      if (!i || !o || !o.months.includes(input.months)) return fail('No loan available right now.')
-      const plan = loanOfferPlan(i, o.amount, input.months)
-      if (plan.problems.length || plan.reasons.length) return fail('No loan available right now.')
-      const data = L.plnRequestDoc('', i.emp as never, plan, { reason }, who.actor.value, Date.now()) as Record<string, unknown>
-      delete data.id // the document id is the id (createDoc adds the document and returns it)
-      const id = await store.value.createDoc('Loan', data)
-      const row = { ...(data as unknown as LoanRow), _id: id }
-      myRows.value = [row, ...myRows.value]
-      offerInput.value = { ...i, loans: [...i.loans, row as unknown as Record<string, unknown>] }
-      const msg = { type: 'loan_request', title: 'Loan approval needed', message: `${who.name.value} asked for a loan of ${money(plan.total)}: ${money(plan.installment)}/month for ${plan.months} months.`, relatedTo: id, createdAt: Date.now(), readBy: [] as string[], priority: 'high', actionRequired: true, actionUrl: 'hrm-loans' }
+      const r = await readOffer() // fresh: a request sent from another tab, or a changed limit, must not slip through
+      if (!r) return fail('No loan available right now.')
+      if (r.request && r.request.status === 'pending') {
+        myRequest.value = r.request
+        return fail('You already have a request waiting for HR.')
+      }
+      const o = loanOffer(r.input)
+      if (!o || !r.input.limit || !o.months.includes(input.months)) return fail('No loan available right now.')
+      if (r.request) await store.value.deleteOwnDoc('Loan Request') // an answered (not approved) request must go before a new one can be made: the worker may not update it
+      const data = loanRequestDoc({ empId: r.empId, empName: r.empName, limit: r.input.limit, offer: o, months: input.months, reason, user: who.u.value, userName: who.name.value, now: Date.now() })
+      const id = await store.value.createOwnDoc('Loan Request', data)
+      myRequest.value = { ...(data as unknown as LoanRequestRow), _id: id }
+      offerInput.value = r.input
+      const msg = { type: 'loan_request', title: 'Loan approval needed', message: `${who.name.value} asked for a loan of ${money(Number(data.totalAmount))}: ${money(Number(data.monthlyDeduction))}/month for ${input.months} months.`, relatedTo: id, createdAt: Date.now(), readBy: [] as string[], priority: 'high', actionRequired: true, actionUrl: 'hrm-loans' }
       for (const to of [{ forRole: 'owner', forUser: '' }, { forRole: '', forUser: 'mustafa' }]) later(store.value.createDoc('Notification', { ...msg, ...to }))
       return { ok: true, message: 'HR will review it.' }
     } catch (e) {
       return refused(e, 'Not sent')
+    } finally {
+      busy.value = false
+    }
+  }
+  /** The worker withdraws their own request (the rules let them delete it, never change it). */
+  async function cancelMine(): Promise<Done> {
+    if (who.isStaff.value) return fail('This is for workers.')
+    busy.value = true
+    try {
+      await store.value.deleteOwnDoc('Loan Request')
+      myRequest.value = null
+      return { ok: true, message: 'Request cancelled.' }
+    } catch (e) {
+      return refused(e, 'Not cancelled')
     } finally {
       busy.value = false
     }
@@ -463,5 +487,5 @@ export const useLoansStore = defineStore('loans', () => {
       busy.value = false
     }
   }
-  return { status, rows, busy, pendingIds, writeOn, canRequest, isOwner, pol, today, active, outstanding, clearedYtd, completingThisMonth, myStatus, myRows, loadMine, offerStatus, offer, offerInput, monthlyCut, loadOffer, requestMine, load, left, mine, preview, request, approve, reject, pauseResume, remove, edit, editKind }
+  return { status, rows, busy, pendingIds, writeOn, canRequest, isOwner, pol, today, active, outstanding, clearedYtd, completingThisMonth, myStatus, myRows, loadMine, offerStatus, offer, offerInput, myRequest, monthlyCut, loadOffer, requestMine, cancelMine, load, left, mine, preview, request, approve, reject, pauseResume, remove, edit, editKind }
 })

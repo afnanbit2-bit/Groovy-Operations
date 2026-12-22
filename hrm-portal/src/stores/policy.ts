@@ -23,7 +23,6 @@ import {
   type PpeFail, type PpePreview,
 } from '@/logic/ppolEdit'
 import { fail, ok, refused, useActor, logActivity, notify } from './p6'
-import { writeLoanTerms } from './loanTerms'
 import { useEmployeesStore } from './employees'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
@@ -229,7 +228,6 @@ export const useDefsStore = defineStore('policy', () => {
       // committed: memory, then the bell and the activity row (each best effort; none can undo the save)
       doc.value = { ...doc.value, ...res.patch }
       if (res.written.some((w) => touchesShiftMirror(w.key))) await shiftMirror.write(doc.value)
-      if (res.written.some((w) => w.key === 'loanTable' || w.key === 'loanRules')) await writeLoanTerms(store.value, doc.value, who.name.value) // the copy a worker's Apply for loan reads
       log.value = [...res.logs.map((l) => ({ ...(l.data as unknown as LogRow), _id: l.id })), ...log.value]
       for (const w of res.written) {
         await notify({ type: 'policy_change', title: 'Policy updated', message: ppeSaveMessage(w.key, w.old, w.value, chk.why), forRole: 'all', relatedTo: res.logs.find((l) => l.data.policyKey === w.key)?.id || '', priority: 'normal' })
@@ -310,7 +308,6 @@ export const useDefsStore = defineStore('policy', () => {
       })
       // 5. committed. Memory, the staff directory, the bell and the activity row follow; none of them can undo the grades.
       doc.value = { ...doc.value, ...w.policyPatch }
-      if ('paygrades' in w.policyPatch) await writeLoanTerms(store.value, doc.value, who.name.value) // the copy a worker's Apply for loan reads
       log.value = [...w.logs.map((l) => ({ ...(l.data as unknown as LogRow), _id: l.id })), ...log.value]
       for (const p of w.empPatches) {
         const row = emps.rows.find((x) => x && x._id === p.id)
