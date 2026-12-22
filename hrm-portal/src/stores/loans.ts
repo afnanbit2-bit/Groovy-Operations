@@ -34,6 +34,11 @@ type ApproveInput = { loanId?: string; employeeId?: string; amount?: unknown; mo
 export interface LoanRequestRow extends LoanRow { requestedAt?: number; rejectedBy?: string; rejectedAt?: number; rejectReason?: string; principal?: number }
 export const isCalculated = (l: LoanRow) => !L.ppolIsLegacy(l)
 
+/** Worker-facing refusal: a worker is told to ask HR, never a person's name. */
+function workerRefused(e: unknown, what: string) {
+  return isDenied(e) ? fail(`${what}: you do not have permission for this change. Tell HR.`) : refused(e, what)
+}
+
 export const useLoansStore = defineStore('loans', () => {
   const store = useStore()
   const who = useActor()
@@ -139,7 +144,7 @@ export const useLoansStore = defineStore('loans', () => {
       for (const to of [{ forRole: 'owner', forUser: '' }, { forRole: '', forUser: 'mustafa' }]) later(store.value.createDoc('Notification', { ...msg, ...to }))
       return { ok: true, message: 'HR will review it.' }
     } catch (e) {
-      return refused(e, 'Not sent')
+      return workerRefused(e, 'Not sent')
     } finally {
       busy.value = false
     }
@@ -153,7 +158,7 @@ export const useLoansStore = defineStore('loans', () => {
       myRequest.value = null
       return { ok: true, message: 'Request cancelled.' }
     } catch (e) {
-      return refused(e, 'Not cancelled')
+      return workerRefused(e, 'Not cancelled')
     } finally {
       busy.value = false
     }

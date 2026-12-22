@@ -391,7 +391,7 @@ describe('the screen', () => {
     await typeReason()
     await send()
     expect(q('[data-testid=loan-pending]')).toBeNull()
-    expect(q('[data-testid=loan-err]')!.textContent).toMatch(/Not sent: the rules do not allow it yet/)
+    expect(q('[data-testid=loan-err]')!.textContent).toMatch(/Not sent: you do not have permission for this change\. Tell HR\./)
     expect(stores(f).get('loan_requests')!.size).toBe(0)
   })
   it('a request already waiting is shown as pending with Cancel request, and no form', async () => {
