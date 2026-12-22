@@ -53,7 +53,7 @@ export const useAdvancesStore = defineStore('advances', () => {
     rows.value.filter((a) => a.status === 'paid' && A.advanceMonthBucket(a.paidOn ? new Date(a.paidOn).getTime() : a.approvedAt).startsWith(today.value.slice(0, 4))).reduce((s, a) => s + (a.amount || 0), 0),
   )
   const guard = (needs: boolean, owners = false): Done | null => {
-    if (!who.isStaff.value || (owners ? !canClear.value : !canApprove.value)) return fail(owners ? 'Owners only.' : 'Not allowed: advance approvals are for the owners and Mustafa.')
+    if (!who.isStaff.value || (owners ? !canClear.value : !canApprove.value)) return fail(owners ? 'Owners only.' : 'Not allowed: advance approvals are for HR.')
     if (!writeOn.value) return fail('This needs the switch turned on first (VITE_ADVANCES_WRITE). Nothing was changed. Use GRVY Ops, HRM, Advances, for now.')
     void needs
     return null

@@ -242,13 +242,13 @@ export const useLeaveStore = defineStore('leave', () => {
       rows.value = [{ ...b.data, _id: newId } as L.LeaveRow, ...rows.value]
       return { ok: true, message: 'Request sent. It now waits for approval.' }
     } catch (e) {
-      return fail(isDenied(e) ? 'Could not save. You do not have permission for this change. Tell Ammar or Afnan.' : 'Not saved: ' + ((e as Error).message || 'try again'))
+      return fail(isDenied(e) ? 'Could not save. You do not have permission for this change. Tell HR.' : 'Not saved: ' + ((e as Error).message || 'try again'))
     }
   }
 
   /** An approver enters leave for a person (mock "New request" tab). The approver check is the original's (afnan, ammar, mustafa). */
   async function submitOnBehalf(empId: string, input: L.LeaveInput): Promise<Done> {
-    if (!canDecide.value) return fail('Only Afnan, Ammar and Mustafa can enter leave.')
+    if (!canDecide.value) return fail('Only HR can enter leave.')
     const e = emp(empId)
     if (!e) return fail(readFault.value ? 'Could not read the leave settings or the people list (connection problem). Nothing was saved. Try again when the connection is back.' : 'Pick a person.')
     if (state.value !== 'on') return fail(readFault.value ? 'Could not read the leave settings or the people list (connection problem). Nothing was saved. Try again when the connection is back.' : 'Leave is not switched on yet. Nothing was saved.')
@@ -268,14 +268,14 @@ export const useLeaveStore = defineStore('leave', () => {
       rows.value = [{ ...b.data, _id: newId } as L.LeaveRow, ...rows.value]
       return { ok: true, message: 'Leave request saved. It is pending until an approver decides.' }
     } catch (err) {
-      return fail(isDenied(err) ? 'Could not save. You do not have permission for this change. Tell Ammar or Afnan.' : 'Not saved: ' + ((err as Error).message || 'try again'))
+      return fail(isDenied(err) ? 'Could not save. You do not have permission for this change. Tell HR.' : 'Not saved: ' + ((err as Error).message || 'try again'))
     }
   }
 
   /** hleaveDecide: fresh read of the person's requests, build, payslip guard, ONE write. */
   const pendingIds = usePending()
   async function decide(id: string, action: L.LeaveAction, note: string, opts: { confirmApproved?: boolean } = {}): Promise<Done> {
-    if (!canDecide.value) return fail('Only Afnan, Ammar and Mustafa can decide leave.')
+    if (!canDecide.value) return fail('Only HR can decide leave.')
     if (state.value !== 'on' && action === 'approve') return fail('Leave is switched off. An owner turns it on in Policy Engine (Leave Active).')
     const known = rows.value.find((r) => r._id === id)
     if (!known) return fail('That request could not be found. Refresh the page.')
@@ -380,7 +380,7 @@ export const useLeaveStore = defineStore('leave', () => {
     try {
       await store.value.setStaff('Leave Adjustment', empId + '_' + date, doc as unknown as Record<string, unknown>)
     } catch (err) {
-      return fail(isDenied(err) ? 'Could not save. You do not have permission for this change. Tell Ammar or Afnan.' : 'Not saved: ' + ((err as Error).message || 'try again'))
+      return fail(isDenied(err) ? 'Could not save. You do not have permission for this change. Tell HR.' : 'Not saved: ' + ((err as Error).message || 'try again'))
     }
     adjustments.value = [...adjustments.value.filter((a) => !(a.employeeId === empId && a.date === date)), doc]
     void logActivity('Leave reversed', (e.name || empId) + ' · ' + date + ' · back on ' + type + ' · ' + why, { u: actingAs.value, name: session.name.value }, session.role.value)

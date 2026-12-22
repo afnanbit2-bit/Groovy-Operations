@@ -208,7 +208,7 @@ export const useEmployeesStore = defineStore('employees', () => {
   }
   /** After a save: keep the worker-readable birthdays copy in step (owners only, only when the name, date of birth, department or status changed) and word the date-of-birth refusal. */
   async function finish(base: Emp | null, data: Record<string, unknown>, dobSkipped: boolean): Promise<string> {
-    let note = dobSkipped ? ' The date of birth was not saved: you do not have permission for that change. Tell Ammar or Afnan. Everything else was saved.' : ''
+    let note = dobSkipped ? ' The date of birth was not saved: you do not have permission for that change. Tell HR. Everything else was saved.' : ''
     const was = (k: string) => String((base as unknown as Record<string, unknown> | null)?.[k] ?? '').trim()
     const moved = base ? ['name', 'department', 'status', 'dateOfBirth'].some((k) => k in data && String(data[k] ?? '').trim() !== was(k)) : !!data.dateOfBirth
     if (moved && isOwner.value) {

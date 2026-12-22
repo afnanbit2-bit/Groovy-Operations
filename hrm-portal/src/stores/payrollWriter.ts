@@ -81,7 +81,7 @@ function fail(e: unknown): Refused {
     const x = e as { code: string; message: string; short?: string }
     return refusal(x.code, x.message, { short: x.short })
   }
-  if (isDenied(e)) return refusal('refused', 'Could not save. You do not have permission for this change. Tell Ammar or Afnan. Nothing was changed.')
+  if (isDenied(e)) return refusal('refused', 'Could not save. You do not have permission for this change. Tell HR. Nothing was changed.')
   return _pindFail(e) as Refused
 }
 const stamp = (id: string, d: Row): Row => ({ ...d, _id: id })
