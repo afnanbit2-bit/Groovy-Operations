@@ -34,6 +34,29 @@ describe('server view is mapped to the screen shape', () => {
     expect(r.flags).toEqual(['Ambiguous match', 'Name differs'])
     expect(r.candidates.map((c) => c.employeeId)).toEqual(['e1', 'e2'])
   })
+  it('a pending request with exactly one candidate starts with that candidate chosen', () => {
+    const r = normalizeRequest({ ...SERVER_VIEW, matchedEmployees: [{ id: 'e1', name: 'A', k40UserId: '78', sendTo: '', cnicMatches: true, department: 'Stitching', hasLogin: false }] })
+    expect(r.pick).toBe(0)
+  })
+  it('zero candidates stays unpicked; two stay unpicked (HR chooses)', () => {
+    expect(normalizeRequest({ ...SERVER_VIEW, matchedEmployees: [] }).pick).toBe(-1)
+    const two = normalizeRequest({ ...SERVER_VIEW, matchedEmployees: [{ id: 'e1', name: 'A', k40UserId: '78' }, { id: 'e2', name: 'B', k40UserId: '78' }] })
+    expect(two.pick).toBe(-1)
+  })
+  it('the CNIC row reads as a match when the server says so, and carries department and per-employee login', () => {
+    const r = normalizeRequest({ ...SERVER_VIEW, matchedEmployees: [{ id: 'e1', name: 'A', k40UserId: '78', sendTo: '', cnicMatches: true, department: 'Stitching', hasLogin: false }] })
+    expect(r.candidates[0].cnicLast6).toBe(SERVER_VIEW.cnicLast6)
+    expect(r.candidates[0].department).toBe('Stitching')
+    expect(r.candidates[0].hasLogin).toBe(false)
+  })
+  it('no cnicMatches means no fake digits (still shown as a mismatch)', () => {
+    const r = normalizeRequest({ ...SERVER_VIEW, matchedEmployees: [{ id: 'e1', name: 'A', k40UserId: '78', cnicMatches: false }] })
+    expect(r.candidates[0].cnicLast6).toBe('')
+  })
+  it('a stale true on the flag does not mark an employee the server says has no login', () => {
+    const r = normalizeRequest({ ...SERVER_VIEW, flags: { alreadyHasLogin: true }, matchedEmployees: [{ id: 'e1', name: 'A', k40UserId: '78', hasLogin: false }] })
+    expect(r.candidates[0].hasLogin).toBe(false)
+  })
   it('garbage never throws', () => {
     for (const x of [null, undefined, 5, 'x', [], { flags: 7, candidates: 'x', status: 9 }]) {
       const r = normalizeRequest(x)

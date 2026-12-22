@@ -660,3 +660,9 @@
 - Files touched: hrm-portal/src/logic/{leave,leaveBoard,leaveWords,leaveMirror,reports,attendance,homeCards,policy}.ts, stores/leave.ts, components/{LeaveRulesCard,LeaveBalances,LeaveForm,LeaveWords,WorkerHomeCards}.vue, views/{LeaveSelf,Home,KioskStation,Reports,Policy}.vue, data/{registry,devFixtures}.ts; js/hrm-leave.js, js/hrm.js; firestore.rules; sw.js v496; tests/{leaveAnnual12m,payroll.leaveAnnual12m}.test.ts, hrm-leave, ph-mod-classic (md5), rules-emulator-leave-v2.
 - Gotchas: rules `hppOk` has an EXACT key list, so rules go live BEFORE code and the owner presses Update worker copy again. A worker's screens cannot see the batch-seed join date (own record only).
 - Rules file: /mnt/project-files/hrm/leave-annual-rules/ (+ROLLBACK, byte-identical to leave-v2-rules/firestore.rules). Guide: DEPLOY section appended.
+
+## Sign-up unblock + password rule + weak-password gate (Dec 2026)
+- alreadyHasLogin = user_accounts doc OR employee.username in legacy USER_DEFS (netlify/lib/legacy-logins.js, drift-tested). Pre-filled username alone is not a login.
+- signup-admin list recomputes the flag live and returns per employee cnicMatches/department/hasLogin; portal preselects a sole candidate.
+- Password rule everywhere: 12+ chars and 3 of 4 types (class check last). Four copies: js/auth.js, netlify/lib/password-policy.js, hrm-portal/src/logic/password.ts + tests.
+- doLogin gate: weak typed password opens the forced change-password modal (no dismiss, Sign out only); QA and act-as exempt; passkeys out of scope. sw.js v497.

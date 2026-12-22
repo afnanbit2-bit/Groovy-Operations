@@ -53,7 +53,7 @@ async function submit() {
       <div class="field"><label for="p0">Current password</label><input id="p0" v-model="f.current" class="inp" type="password" autocomplete="current-password" placeholder="Current password" /></div>
       <div class="field"><label for="p1">New password</label><input id="p1" v-model="f.next" class="inp" type="password" autocomplete="new-password" placeholder="New password" /></div>
       <div class="field"><label for="p2">Confirm new password</label><input id="p2" v-model="f.confirm" class="inp" type="password" autocomplete="new-password" placeholder="Confirm new password" /></div>
-      <p class="tag" style="margin: 0">At least 12 characters. Pasting is fine.</p>
+      <p class="tag" style="margin: 0">At least 12 characters, with 3 of: capital letter, small letter, number, symbol. Pasting is fine.</p>
       <p v-if="err" class="se-err" role="alert" data-testid="pw-error">{{ err }}</p>
       <p v-if="ok" class="se-ok" role="status" data-testid="pw-ok">Password changed. Use your new password next time you sign in.</p>
       <div><button class="btn pri" type="submit" :disabled="busy" data-testid="pw-submit">{{ busy ? 'Changing' : 'Update password' }}</button></div>

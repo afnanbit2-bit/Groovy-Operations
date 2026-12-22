@@ -37,7 +37,7 @@ function boot(accounts,opts){
 }
 const acct=(o)=>Object.assign({username:'newbie',role:'worker',employeeId:'E-7',k40Id:'4021',status:'active'},o||{});
 async function login(b,user){
-  b.app.el('l-user').value=user;b.app.el('l-pass').value='pw-for-test';b.app.el('l-remember').checked=false;
+  b.app.el('l-user').value=user;b.app.el('l-pass').value='Zq7!mRw2#xLp';b.app.el('l-remember').checked=false;
   await b.run('window.doLogin()');
 }
 

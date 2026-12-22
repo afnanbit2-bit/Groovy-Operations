@@ -39,22 +39,29 @@ module.exports = async function () {
     s.eq('phone ' + JSON.stringify(p), authNormPhone(p), core.normalisePhone(p) || '');
 
   s.section('strength rules');
+  // rules = [12 characters, 3 of 4 types, not too common, no name or username]
   const e0 = authPwEval('');
-  s.eq('empty: score 0, no rule met', e0.score + ':' + e0.rules.join(), '0:false,false,false');
+  s.eq('empty: score 0, no rule met', e0.score + ':' + e0.rules.join(), '0:false,false,false,false');
   const e1 = authPwEval('short1!');
   s.eq('short: rule 1 false, label Too short', e1.rules[0] + ':' + e1.label, 'false:Too short');
   const bad = authPwEval('password12345');
-  s.ok('a common password fails rule 2', bad.rules[1] === false && bad.score === 1);
-  s.ok('the company name fails rule 3', authPwEval('MyGroovyPass#2026x').rules[2] === false);
-  s.ok('a server-forced bad flag fails rule 3', authPwEval('Tr1cky-Horse-Battery', true).rules[2] === false);
+  s.ok('a common password fails rule 3', bad.rules[2] === false && bad.score === 1);
+  s.ok('the company name fails rule 4', authPwEval('MyGroovyPass#2026x').rules[3] === false);
+  s.ok('a server-forced bad flag fails rule 4', authPwEval('Tr1cky-Horse-Battery', true).rules[3] === false);
   const good = authPwEval('Tr1cky-Horse-Battery');
-  s.ok('a long mixed password meets all three and scores 4', good.rules.every(Boolean) && good.score === 4);
+  s.ok('a long mixed password meets all four and scores 4', good.rules.every(Boolean) && good.score === 4);
   const mid = authPwEval('abcdkxpqzwrt');
-  s.ok('a 12 letter password scores Okay at most', mid.score <= 2 && mid.rules[0]);
+  s.ok('a 12 letter password scores Weak: it fails the 3 of 4 types rule only', mid.score === 1 && mid.rules[0] && !mid.rules[1] && mid.rules[2] && mid.rules[3]);
+  s.ok('lower + digit + symbol meets the types rule', authPwEval('kjhgfd7sapo#').rules[1] === true);
+  s.ok('lower + digit alone does not', authPwEval('kjhgfd7sapo2').rules[1] === false);
   let agree = true;
-  for (const p of ['Tr1cky-Horse-Battery', 'password12345', 'qwertyuiop1234', 'aaaaaaaaaaaa', 'Zx9#Lm2$Qp7!', 'short'])
-    if (authPwEval(p).rules[1] !== (p.length >= 12 && checkNewPassword(p, {}) === null)) agree = false;
-  s.ok('rule 2 agrees with the shared policy', agree);
+  for (const p of ['Tr1cky-Horse-Battery', 'password12345', 'qwertyuiop1234', 'aaaaaaaaaaaa', 'Zx9#Lm2$Qp7!', 'short', 'abcdkxpqzwrt']) {
+    const e = checkNewPassword(p, {});
+    const common = p.length >= 12 && (e === null || /^Use at least 3 of/.test(e));
+    if (authPwEval(p).rules[2] !== common) agree = false;
+  }
+  s.ok('rule 3 agrees with the shared policy', agree);
+  s.ok('the activation checklist lists four rules, the types rule second', (read('index.html').match(/id="au-act-rules"[^]*?<\/ul>/) || [''])[0].split('<li>').length === 5 && /<li>[^]*?12 characters or more[^]*?<li>[^]*?3 of 4: capital, small, number, symbol/.test(read('index.html')));
 
   s.section('the sign-up switch on the login screen (hidden by default, shown only when open)');
   {

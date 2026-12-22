@@ -208,7 +208,7 @@ window.doLogin=async function(){
   const uEl=document.getElementById('l-user');
   const pEl=document.getElementById('l-pass');
   let u=uEl.value.trim().toLowerCase();
-  const p=pEl.value;
+  let p=pEl.value;
   // Empty field validation with inline highlighting
   let valid=true;
   if(!u){uEl.classList.add('l-error');valid=false;}else{uEl.classList.remove('l-error');}
@@ -228,6 +228,7 @@ window.doLogin=async function(){
   _loginBusy(btn,true);_loginSetBusy(true);
   uEl.disabled=true;pEl.disabled=true;
   loginInProgress=true;
+  let gateChanged=false;
   try{
     // Remember me = STAY SIGNED IN. Local persistence survives closing the
     // app; session persistence ends with the tab. Set BEFORE signing in so
@@ -240,6 +241,22 @@ window.doLogin=async function(){
     if(!def){
       def=await _gvLoadAccountDef(cred.user);
       if(!def){try{await signOut(auth);}catch(_){}session=null;const er=new Error('no active account');er.code='auth/invalid-credential';throw er;}
+    }
+    if(window.authLoginNeedsPasswordChange(p,{username:def.u,name:def.name,role:def.role,qa:def.role===QA_ROLE})){
+      // Weak password: not into the app until it is changed. A reload while the modal is open must not restore this sign-in,
+      // so the keep-signed-in flags are cleared first (doLogin sets them properly below once the gate is passed).
+      _authStore('groovy-keep-signed-in','0');_authStore('groovy_remembered_user',null);
+      const np=await authForcePasswordChange(def,p);
+      p='';pEl.value='';
+      if(np===null){   // signed out from the modal: back to a clean login screen
+        loginInProgress=false;
+        uEl.disabled=false;pEl.disabled=false;
+        _loginBusy(btn,false);_loginSetBusy(false);
+        showToast('You were signed out. Sign in again with a new password when you are ready.');
+        return;
+      }
+      p=np;
+      gateChanged=true;
     }
     session=_gvSessionFrom(def,cred.user.uid);
     window._loginFailCount=0;
@@ -256,6 +273,7 @@ window.doLogin=async function(){
     {const lab=document.getElementById('login-btn-label');if(lab)lab.textContent='Signed in';}
     setTimeout(()=>_loginLeave(()=>startApp()),260);
     logActivity('Login',`${def.name} signed in`);
+    if(gateChanged)logActivity('Password changed',`${def.name} changed their password at sign-in (it was too weak)`);
     // NO tick box (Afnan, 27 Sept): a password sign-in on a phone that can
     // check a fingerprint, with no key for this person yet, sets one up
     // straight away — the phone asks, once. From then on the login screen
@@ -569,28 +587,34 @@ function renderUsers(){
 // sets the new one via the client SDK. No admin/server step needed.
 window.openChangePasswordModal=function(){
   if(window.aaBlock&&window.aaBlock())return;   // acting as someone (js/actas.js): nothing that could lock them out
+  const forced=_authForced;   // set only by the weak-password sign-in gate (authForcePasswordChange); null for the normal Profile / header button
+  const who=forced?forced.who:session;
   document.getElementById('cp-modal-back')?.remove();
   const back=document.createElement('div');
   back.className='hrm-modal-back';back.id='cp-modal-back';
-  back.onclick=ev=>{ if(ev.target===back)window.closeChangePasswordModal(); };
+  if(!forced)back.onclick=ev=>{ if(ev.target===back)window.closeChangePasswordModal(); };   // forced: no backdrop, Escape or Cancel exit; Sign out is the only other way out
   back.innerHTML=`<div class="hrm-modal" onclick="event.stopPropagation()" style="max-width:400px">
     <h3>Change password</h3>
-    <div class="sub">Signed in as ${session.name} (@${session.u})</div>
+    <div class="sub">Signed in as ${who.name} (@${who.u})</div>
+    ${forced?'<div id="cp-reason" style="font-size:13px;line-height:1.5;margin-bottom:12px">Your password is too weak. Choose a new one to continue.</div>':''}
     <div class="field" style="margin-bottom:12px"><label>Current password</label><input id="cp-current" type="password" autocomplete="current-password"></div>
-    <div class="field" style="margin-bottom:12px"><label>New password</label><input id="cp-new" type="password" autocomplete="new-password" placeholder="At least 12 characters"></div>
+    <div class="field" style="margin-bottom:12px"><label>New password</label><input id="cp-new" type="password" autocomplete="new-password" placeholder="12+ characters, 3 of 4 types"></div>
     <div class="field" style="margin-bottom:14px"><label>Confirm new password</label><input id="cp-confirm" type="password" autocomplete="new-password"></div>
     <div id="cp-error" style="display:none;color:var(--accent-urgent);font-size:13px;margin-bottom:12px;line-height:1.5"></div>
     <div style="display:flex;gap:10px">
-      <button class="btn-outline" style="flex:1" onclick="window.closeChangePasswordModal()">Cancel</button>
+      ${forced?'<button class="btn-outline" style="flex:1" onclick="window.authForcedSignOut()">Sign out</button>':'<button class="btn-outline" style="flex:1" onclick="window.closeChangePasswordModal()">Cancel</button>'}
       <button class="btn-primary" id="cp-submit-btn" style="flex:1;margin-top:0" onclick="window.submitChangePassword()">Change password</button>
     </div>
   </div>`;
   document.body.appendChild(back);
-  document.getElementById('cp-current')?.focus();
+  // The person just typed this password at sign-in; it is put in the field from memory only (never stored) and cleared once used.
+  if(forced&&forced.current){const c=document.getElementById('cp-current');if(c)c.value=forced.current;}
+  document.getElementById(forced?'cp-new':'cp-current')?.focus();
 };
 window.closeChangePasswordModal=function(){
   document.getElementById('cp-modal-back')?.remove();
 };
+let _authForced=null;   // {who,current,resolve} while the weak-password sign-in gate is open
 window.submitChangePassword=async function(){
   if(window.aaBlock&&window.aaBlock())return;
   const cur=document.getElementById('cp-current').value;
@@ -600,16 +624,18 @@ window.submitChangePassword=async function(){
   const showErr=msg=>{errEl.textContent=msg;errEl.style.display='block';};
   errEl.style.display='none';
   if(!cur||!next||!confirm){showErr('Fill in all three fields.');return;}
-  {const pe=window.authCheckNewPassword(next,{username:session.u,name:session.name});if(pe){showErr(pe);return;}}
+  const who=_authForced?_authForced.who:session;
+  {const pe=window.authCheckNewPassword(next,{username:who.u,name:who.name});if(pe){showErr(pe);return;}}
   if(next!==confirm){showErr('New password and confirmation do not match.');return;}
   if(next===cur){showErr('New password must be different from your current one.');return;}
   const btn=document.getElementById('cp-submit-btn');
   btn.disabled=true;btn.textContent='Changing…';
   try{
-    const cred=EmailAuthProvider.credential(session.email,cur);
+    const cred=EmailAuthProvider.credential(who.email,cur);
     await reauthenticateWithCredential(auth.currentUser,cred);
     await updatePassword(auth.currentUser,next);
     window.closeChangePasswordModal();
+    if(_authForced){const f=_authForced;_authForced=null;f.current=null;f.resolve(next);return;}   // sign-in gate: doLogin carries on into the app and logs it
     showToast('Password changed. Use your new password next time you sign in.');
     logActivity('Password changed',`${session.name} changed their password`).catch(()=>{});
   }catch(e){
@@ -623,7 +649,7 @@ window.submitChangePassword=async function(){
 
 // ── New-password policy (A0, Dec 2026) ──
 // Applies to NEW or CHANGED passwords only; existing passwords keep working.
-// 12+ characters, no composition rules, paste allowed, plus the checks below.
+// 12+ characters with at least 3 of 4 character types (capital, small, number, symbol), paste allowed, plus the checks below.
 // Returns null when the password is fine, otherwise a short error string.
 // ctx = {username, name}. The same logic is copied into
 // netlify/functions/admin-reset-password.js (bundled separately, cannot import
@@ -653,7 +679,35 @@ window.authCheckNewPassword=function(password,ctx){
   };
   const s0=stepOf(p[0],p[1]);
   if(s0!==0){let seq=true;for(let i=1;i<p.length-1;i++){if(stepOf(p[i],p[i+1])!==s0){seq=false;break;}}if(seq)return'Do not use a simple sequence like 123456 or abcdef.';}
+  // character classes: at least 3 of capital, small, number, symbol (any non-alphanumeric). Checked last so every older message stays first.
+  {const k=(/[A-Z]/.test(p)?1:0)+(/[a-z]/.test(p)?1:0)+(/[0-9]/.test(p)?1:0)+(/[^A-Za-z0-9]/.test(p)?1:0);if(k<3)return'Use at least 3 of: capital letter, small letter, number, symbol.';}
   return null;
+};
+
+// ── Weak-password sign-in gate (Dec 2026) ──
+// A password sign-in whose typed password fails today's policy (the staff set short ones in the Firebase Console before
+// the policy existed) must change it before entering the app. Pure, so tests/auth-password-policy.test.js can run it.
+// ctx = {username,name,role,qa}. The QA account is exempt (its password lives in Ammar's shell). Passkey / fingerprint
+// sign-ins never see a password, so they are out of scope here. js/actas.js has its own sign-in and never calls this.
+window.authLoginNeedsPasswordChange=function(p,ctx){
+  const c=ctx||{};
+  if(c.qa===true||c.role==='qa')return false;
+  return !!window.authCheckNewPassword(p,{username:c.username,name:c.name});
+};
+// Opens the forced change-password modal and resolves with the NEW password once it is changed, or null if the person
+// signed out. Reuses the normal modal; the current password is prefilled from the typed one and cleared after use.
+function authForcePasswordChange(def,current){
+  return new Promise(resolve=>{
+    _authForced={who:{u:def.u,name:def.name,email:def.email},current,resolve};
+    window.openChangePasswordModal();
+  });
+}
+window.authForcedSignOut=async function(){
+  const f=_authForced;if(!f)return;
+  _authForced=null;f.current=null;
+  document.getElementById('cp-modal-back')?.remove();
+  try{await signOut(auth);}catch(_){}
+  f.resolve(null);
 };
 
 // ── Owner password reset (locked-out teammate) ──
@@ -685,7 +739,7 @@ window.openOwnerResetModal=function(username){
     <div class="sub">For ${target.name} (@${target.u}) — this sets it immediately, no email involved.</div>
     <div class="field" style="margin-bottom:8px"><label>New password</label>
       <div style="display:flex;gap:8px">
-        <input id="or-new" type="text" autocomplete="off" placeholder="At least 12 characters" style="flex:1">
+        <input id="or-new" type="text" autocomplete="off" placeholder="12+ characters, 3 of 4 types" style="flex:1">
         <button type="button" class="btn-outline" style="flex-shrink:0;padding:0 12px" onclick="document.getElementById('or-new').value=window._genPassword_()">Generate</button>
       </div>
     </div>
@@ -1081,17 +1135,20 @@ function authNormPhone(v){
 function authPwEval(p,serverBad){
   p=String(p==null?'':p);
   const n=p.length;
-  if(!n)return{score:0,label:_AUTH_PW_LABELS[0],rules:[false,false,false]};
+  if(!n)return{score:0,label:_AUTH_PW_LABELS[0],rules:[false,false,false,false]};
   const low=p.toLowerCase();
   const lenOk=n>=12;
-  const common=lenOk&&typeof authCheckNewPassword==='function'?authCheckNewPassword(p,{})===null:false;
-  const nameOk=low.indexOf('groovy')<0&&low.indexOf('grvy')<0&&!serverBad;
-  const rules=[lenOk,common,nameOk];
-  const all=rules[0]&&rules[1]&&rules[2];
   const cc=(/[a-z]/.test(p)?1:0)+(/[A-Z]/.test(p)?1:0)+(/[0-9]/.test(p)?1:0)+(/[^A-Za-z0-9]/.test(p)?1:0);
+  const classOk=cc>=3;
+  // 'Not too common' stands for every older check; the class check is the policy's last one, so its message alone means those passed.
+  const pe=lenOk&&typeof authCheckNewPassword==='function'?authCheckNewPassword(p,{}):'x';
+  const common=lenOk&&(pe===null||/^Use at least 3 of/.test(pe));
+  const nameOk=low.indexOf('groovy')<0&&low.indexOf('grvy')<0&&!serverBad;
+  const rules=[lenOk,classOk,common,nameOk];
+  const all=rules.every(Boolean);
   if(!lenOk)return{score:1,label:'Too short',rules};
   let sc;
-  if(!all)sc=1;else if(n>=20||(n>=16&&cc>=3))sc=4;else if(n>=14||cc>=3)sc=3;else sc=2;
+  if(!all)sc=1;else if(n>=20||(n>=16&&cc>=4))sc=4;else if(n>=14||cc>=4)sc=3;else sc=2;
   return{score:sc,label:_AUTH_PW_LABELS[sc],rules};
 }
 // AUTH-PURE END

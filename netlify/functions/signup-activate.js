@@ -84,7 +84,9 @@ exports.handler = async function (event) {
     // ONE account per employee: refuse when the employee already has a login, or another request for them is being
     // activated or is activated. Same generic reply as a wrong code (a public caller learns nothing).
     const hasAcct = await db.collection('user_accounts').where('employeeId', '==', req.employeeId).get();
-    if (hasAcct.size > 0) return await failed(null);
+    // Only a user_accounts doc or a legacy USER_DEFS username counts as a login; a pre-filled username alone does not.
+    const empForLogin = await db.collection('employees').doc(req.employeeId).get();
+    if (hasAcct.size > 0 || core.employeeHasLogin(req.employeeId, empForLogin.exists ? empForLogin.data() : null, null)) return await failed(null);
     for (const st of ['activating', 'activated']) {
       const o = await db.collection(COLL).where('employeeId', '==', req.employeeId).where('status', '==', st).get();
       if (o.docs.some(d => d.id !== reqRef.id)) return await failed(null);

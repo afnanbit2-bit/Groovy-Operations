@@ -8,6 +8,7 @@
 // logs, and nothing returns a personal value it was given.
 'use strict';
 const crypto = require('crypto');
+const { isLegacyLoginUsername } = require('./legacy-logins');
 
 // Mirrors firestore.rules isOwner() and admin-reset-password.js OWNER_EMAILS.
 const OWNER_EMAILS = ['afnan@groovy.op', 'ammar@groovy.op'];
@@ -151,6 +152,13 @@ function phoneSame(empPhone, mobileCanon) {
   const d = digitsOnly(empPhone);
   return d.length >= 10 && d.slice(-10) === mobileCanon.slice(-10);
 }
+// Does this employee already have a login? True only when (1) a user_accounts doc carries their id, or (2) their
+// `username` is one of the legacy USER_DEFS logins. A pre-filled `username` with neither is NOT a login (25 live
+// employees carry one without any account), so it must never block sign-up, approval or activation.
+function employeeHasLogin(empId, empData, accountEmployeeIds) {
+  if (accountEmployeeIds && accountEmployeeIds.has(empId)) return true;
+  return isLegacyLoginUsername(empData && empData.username);
+}
 // candidates: [{id, data}] employees whose machine id equals the request's.
 // accountEmployeeIds: a Set of employee ids that already have a login.
 // Returns ONLY the flags HR sees. Primary identity = machine id + CNIC last 6;
@@ -165,7 +173,7 @@ function matchFlags(req, candidates, accountEmployeeIds) {
   return {
     matchedEmployeeIds: ids,
     ambiguous: ids.length > 1,
-    alreadyHasLogin: chosen.some(c => has.has(c.id) || !!String(c.data.username || '').trim()),
+    alreadyHasLogin: chosen.some(c => employeeHasLogin(c.id, c.data, has)),
     nameDiffers: chosen.length > 0 && chosen.every(c => nameDiffers(req.name, c.data.name)),
     phoneDiffers: chosen.length > 0 && full.length === 0
   };
@@ -216,5 +224,5 @@ module.exports = {
   maskPhone, sendToHint, usernameLink,
   generateCode, normaliseCode, lookupHash, verifyHash, newSalt, safeEqualHex, keyHash,
   cleanName, cleanMachineId, cleanCnicLast6, normalisePhone, usernameError,
-  digitsOnly, nameDiffers, isActiveEmployee, matchFlags, buildClaims, clientIp
+  digitsOnly, nameDiffers, isActiveEmployee, matchFlags, employeeHasLogin, buildClaims, clientIp
 };
