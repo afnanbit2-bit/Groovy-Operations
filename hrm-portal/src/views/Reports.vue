@@ -32,7 +32,7 @@ const openId = computed(() => (typeof route.query.r === 'string' ? route.query.r
 const def = computed(() => store.list.find((d) => d.id === openId.value) || null)
 // A report that is a screen of its own (the payroll register) is opened there, also from a typed /reports?r=reg.
 // A link followed while Reports is already open (another person from the same report) changes only the query, not the report.
-watch(() => [route.query.range, route.query.q, route.query.pid], () => { if (def.value) { Object.assign(filters, startFilters()); resolvePid() } })
+watch(() => [route.query.range, route.query.q, route.query.pid, route.query.from, route.query.to], () => { if (def.value) { Object.assign(filters, startFilters()); resolvePid() } })
 watch(def, (d) => { if (d?.link) void router.replace(d.link) }, { immediate: true })
 const loadErr = ref(false)
 
@@ -70,14 +70,14 @@ function fav(id: string) {
 }
 
 // ---------------- report view ----------------
-/** The filters a report opens with: the defaults, plus the link's `range` (/reports?r=att&range=today) when it is a valid range key, `q` (Search person text) and `pid` (one employee id; checked against the people list by resolvePid). */
-const startFilters = (): R.Filters => ({ ...R.DEFAULT_FILTERS, range: R.rangeFromQuery(route.query.range) ?? R.DEFAULT_FILTERS.range, q: R.searchFromQuery(route.query.q), pid: R.pidFromQuery(route.query.pid) })
-/** A `pid` from a link is only kept when it is someone in the loaded people list: their name fills the field; an unknown id is dropped and the full report shows. */
+/** The filters a report opens with: the defaults, plus the link's period (`range`, and `from` + `to` for Custom, validated; an invalid Custom period is ignored), `q` (Search person text) and `pid` (one employee id; checked against the people list by resolvePid). */
+function startFilters(): R.Filters {
+  const rl = R.rangeLinkFromQuery(route.query)
+  return { ...R.DEFAULT_FILTERS, range: rl.range, from: rl.from ?? '', to: rl.to ?? '', q: R.searchFromQuery(route.query.q), pid: R.pidFromQuery(route.query.pid) }
+}
+/** A `pid` from a link or a saved view is only kept when it is someone in the loaded people list: their name fills the field; an unknown id is dropped (the text, if any, stays as a name search). */
 function resolvePid() {
-  if (!filters.pid || store.status !== 'ready') return
-  const p = store.people.find((x) => x.id === filters.pid)
-  if (p) filters.q = p.name
-  else filters.pid = ''
+  if (store.status === 'ready') R.resolvePid(filters, store.people)
 }
 const filters = reactive<R.Filters>(startFilters())
 const run = shallowRef<Run | null>(null)
@@ -149,6 +149,7 @@ function resetFilters() {
 }
 function applyView(v: { f: Partial<R.Filters> }) {
   R.applyView(filters, v)
+  resolvePid() // a saved person view: the field shows that person's current name; an unknown id is dropped
 }
 
 // table

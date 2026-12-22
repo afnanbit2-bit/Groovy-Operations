@@ -21,7 +21,7 @@ export function devAttendanceSource(): FakeAttendanceSource {
   const nowMin = Math.floor(((Date.now() + 5 * 3600000) % ONE) / 60000)
   const today = karachi(0)
   const k40s = K40S()
-  for (let back = 70; back >= 0; back--) {
+  for (let back = devTwins() ? 130 : 70; back >= 0; back--) { // twins: four months of feed, for the older-month links
     const date = karachi(-back)
     const dow = new Date(date + 'T00:00:00Z').getUTCDay()
     if (dow === 0) continue // Sunday: nobody punches

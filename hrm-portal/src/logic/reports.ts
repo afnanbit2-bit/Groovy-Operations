@@ -36,9 +36,31 @@ export function searchFromQuery(v: unknown): string {
 export function pidFromQuery(v: unknown): string {
   return typeof v === 'string' ? v.trim().slice(0, 80) : ''
 }
-/** Where a person's name in Attendance goes: the attendance report, that month, filtered to that employee id (never to a name, so two people called Ali stay apart). */
-export function personReportLocation(id: string, range: RangeKey = 'this'): { path: string; query: { r: string; range: RangeKey; pid: string } } {
-  return { path: '/reports', query: { r: 'att', range, pid: id } }
+/** A report period a link can open: a named range, or Custom with its first and last day (YYYY-MM-DD). */
+export interface RangeLink { range: RangeKey; from?: string; to?: string }
+/** The Reports range of a whole calendar month (YYYY-MM), by the Karachi `today`: this month = This month, the month before = Last month, ANY other month = Custom from its 1st to its last day. A bad month falls back to This month. */
+export function monthRangeLink(ym: string, today: string): RangeLink {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) return { range: 'this' }
+  const mk = today.slice(0, 7)
+  if (ym === mk) return { range: 'this' }
+  if (ym === shiftMonth(mk, -1)) return { range: 'last' }
+  return { range: 'custom', from: ym + '-01', to: lastDayOf(ym) }
+}
+/** Where a person's name in Attendance goes: the attendance report for a period, filtered to that employee id (never to a name, so two people called Ali stay apart). `from` and `to` are in the link only for Custom. */
+export function personReportLocation(id: string, r: RangeKey | RangeLink = 'this'): { path: string; query: { r: string; range: RangeKey; pid: string; from?: string; to?: string } } {
+  const l: RangeLink = typeof r === 'string' ? { range: r } : r
+  const query: { r: string; range: RangeKey; pid: string; from?: string; to?: string } = { r: 'att', range: l.range, pid: id }
+  if (l.range === 'custom' && l.from && l.to) { query.from = l.from; query.to = l.to }
+  return { path: '/reports', query }
+}
+/** The period a report link asks for (`range`, and `from` + `to` for Custom). Custom needs two real days, the first not after the last, within CUSTOM_MAX_DAYS; otherwise the whole period is ignored and the default (This month) is used. Dates are plain YYYY-MM-DD strings, no time zones involved. */
+export function rangeLinkFromQuery(q: { range?: unknown; from?: unknown; to?: unknown }): RangeLink {
+  const range = rangeFromQuery(q.range) ?? DEFAULT_FILTERS.range
+  if (range !== 'custom') return { range }
+  const f = typeof q.from === 'string' ? q.from.trim() : ''
+  const t = typeof q.to === 'string' ? q.to.trim() : ''
+  if (!isDayStr(f) || !isDayStr(t) || t < f || A.rangeDays(f, t).length > CUSTOM_MAX_DAYS) return { range: DEFAULT_FILTERS.range }
+  return { range, from: f, to: t }
 }
 export const DEFAULT_FILTERS: Filters = { range: 'this', dept: '', grade: '', q: '', pid: '', group: 'none', chart: 'bar', sort: null, from: '', to: '' }
 
@@ -424,6 +446,7 @@ export function activeCount(def: ReportDef, f: Filters): number {
 export function viewOn(f: Filters, v: View): boolean {
   const o: Record<string, unknown> = { range: 'this', dept: '', grade: '', q: '', pid: '', group: 'none', from: '', to: '' }
   for (const k of Object.keys(v.f)) if (k !== 'sort') o[k] = (v.f as any)[k]
+  if (v.f.pid) delete o.q // a person view is the id; the name text beside it may differ if the person was renamed
   for (const k of Object.keys(o)) if ((f as any)[k] !== o[k]) return false
   if (v.f.sort && (!f.sort || f.sort.k !== v.f.sort.k || f.sort.dir !== v.f.sort.dir)) return false
   return true
@@ -431,6 +454,7 @@ export function viewOn(f: Filters, v: View): boolean {
 export function applyView(f: Filters, v: { f: Partial<Filters> }): void {
   const keep = f.chart
   Object.assign(f, DEFAULT_FILTERS, { chart: keep }, v.f)
+  if (typeof f.pid !== 'string') f.pid = '' // a saved view is untrusted text from storage
 }
 
 /** Buckets for the over-time chart: a bar per working day up to 31 days, else per week. Sundays and days with no punch at all are left out. */
@@ -505,4 +529,13 @@ export function factsText(f: SpanFacts): string[] {
   if (f.correctionsUnread) out.push('The attendance corrections could not be read, so corrected days may show as the machine recorded them.')
   if (f.leaveUnread) out.push('Approved leave could not be read, so leave days may show as absent.')
   return out
+}
+
+/** Settles a picked person against the loaded people: a known `pid` fills `q` with that person's current name; an unknown one (left, archived, or a stale link / saved view) is dropped and `q` is left as it was (text search). Returns true when it changed anything. */
+export function resolvePid(f: Pick<Filters, 'q' | 'pid'>, people: Person[]): boolean {
+  if (!f.pid) return false
+  const p = people.find((x) => x.id === f.pid)
+  if (p) { if (f.q === p.name) return false; f.q = p.name; return true }
+  f.pid = ''
+  return true
 }
