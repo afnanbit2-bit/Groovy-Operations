@@ -46,12 +46,26 @@ export const FLOOR: Array<{ id: string; name: string; dept: string; grade: strin
   { id: 'EMP-0114', name: 'Mehwish Tariq', dept: 'Office', grade: 'P2', k40: '114', basic: 45000 },
   { id: 'EMP-0115', name: 'Kashif Mir', dept: 'Office', grade: 'P4', k40: '115', basic: 98000 },
 ]
-export function devFloor(): boolean {
+/** `?devfloor=twins` (localhost simulation only): the floor people PLUS four more: two who share a first name with someone already there (Sajid Raza / Sajid Ali, Nadia Khan / Nadia Perveen), to test that a picked person is told apart by employee id, and two A names (Abbas Tanveer, Abdullah Farooq) for the type-ahead. */
+export const FLOOR_TWINS: typeof FLOOR = [
+  { id: 'EMP-0116', name: 'Sajid Raza', dept: 'Cutting', grade: 'P2', k40: '116', basic: 41000 },
+  { id: 'EMP-0117', name: 'Nadia Khan', dept: 'Stitching', grade: 'P1', k40: '117', basic: 31000 },
+  { id: 'EMP-0118', name: 'Abbas Tanveer', dept: 'Cutting', grade: 'P2', k40: '118', basic: 39000 },
+  { id: 'EMP-0119', name: 'Abdullah Farooq', dept: 'Stitching', grade: 'P3', k40: '119', basic: 47000 },
+]
+const devFloorVal = (): string => {
   try {
-    return new URLSearchParams(location.search).get('devfloor') === '1' || sessionStorage.getItem('hrm-portal-devfloor') === '1'
+    return new URLSearchParams(location.search).get('devfloor') || sessionStorage.getItem('hrm-portal-devfloor') || ''
   } catch {
-    return false
+    return ''
   }
+}
+export function devFloor(): boolean {
+  const v = devFloorVal()
+  return v === '1' || v === 'twins'
+}
+export function devTwins(): boolean {
+  return devFloorVal() === 'twins'
 }
 /** `?devholidays=1` (localhost simulation only) seeds a saved 2026 list in the shape the main app stores: [{date, name}], the mock's own list. */
 /** `?devleave=upcoming` (localhost simulation only): leave is switched on but opens 10 days from today, so the "Leave opens on" state can be seen. Otherwise leave opened on 1 Jan 2026. */
@@ -100,7 +114,8 @@ export const DEV_HOLIDAYS = [
 ]
 export function rememberDevFloor() {
   try {
-    if (new URLSearchParams(location.search).get('devfloor') === '1') sessionStorage.setItem('hrm-portal-devfloor', '1')
+    const v = new URLSearchParams(location.search).get('devfloor')
+    if (v === '1' || v === 'twins') sessionStorage.setItem('hrm-portal-devfloor', v)
   } catch {
     /* ignore */
   }
@@ -165,7 +180,7 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
     profiles[uid] = { uid, username: p.user, displayName: p.name, jobTitle: p.title, department: p.dept, about: p.about || '', askMe: p.ask || [], ...(p.banner ? { banner: p.banner } : {}), ...(hier ? { empId: p.id, ...(p.boss ? { reportsTo: p.boss } : {}) } : {}) }
   })
   if (opts.floor)
-    for (const f of FLOOR)
+    for (const f of devTwins() ? [...FLOOR, ...FLOOR_TWINS] : FLOOR)
       employees[f.id] = { name: f.name, username: f.name.toLowerCase().replace(/\s+/g, '.'), designation: f.dept + ' operator', department: f.dept, joinDate: f.join || '2024-02-01', k40UserId: f.k40, paygrade: f.grade, status: 'active', basicSalary: f.basic, advanceBalance: f.id === 'EMP-0103' ? 5000 : 0, loanMonthlyDeduction: 0, ...(f.pay ? { payType: f.pay } : {}) }
   if (devServiceNew()) {
     const ago = (n: number) => new Date(Date.now() + 5 * 3600000 - n * 86400000).toISOString().slice(0, 10)
