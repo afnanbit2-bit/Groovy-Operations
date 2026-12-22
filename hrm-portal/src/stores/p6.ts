@@ -34,7 +34,7 @@ export function useActor() {
 export const fail = (message: string): Done => ({ ok: false, message })
 export const ok = (message: string): Done => ({ ok: true, message })
 export function refused(e: unknown, what = 'Not saved'): Done {
-  if (isDenied(e)) return fail('Could not save. You do not have permission for this change. Tell Ammar or Afnan.')
+  if (isDenied(e)) return fail(`${what}: you do not have permission for this change. Tell Ammar or Afnan.`)
   const m = (e as Error)?.message || 'try again'
   return fail(`${what}: ${m}`)
 }
