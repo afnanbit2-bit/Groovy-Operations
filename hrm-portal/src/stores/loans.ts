@@ -177,7 +177,7 @@ export const useLoansStore = defineStore('loans', () => {
     return L.plnCompute({ emp, loans: rows.value.filter((l) => l.employeeId === empId), policy: policyDoc.value, principal: amount, months, today: todayKarachi(), selfId, provisional: isProvisionalJoinDate(emp, undefined, emps.rows) })
   }
   const guard = (owners: boolean): Done | null => {
-    if (!who.isStaff.value || !(owners ? isOwner.value : canRequest.value)) return fail(owners ? 'Only the owners (Afnan and Ammar) can do this.' : 'Owners and Mustafa only.')
+    if (!who.isStaff.value || !(owners ? isOwner.value : canRequest.value)) return fail(owners ? 'Only HR can do this.' : 'Only HR can do this.')
     if (!writeOn.value) return fail('This needs the switch turned on first (VITE_LOANS_WRITE). Nothing was changed. Use GRVY Ops, HRM, Loans, for now.')
     return null
   }

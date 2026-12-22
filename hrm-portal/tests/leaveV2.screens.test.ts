@@ -238,9 +238,9 @@ describe('Reverse is offered only to the logins the rules accept (afnan, ammar, 
     expect(lv.askAnother).toBe(true)
     await expand()
     expect(q('[data-reverse]')).toBeNull()
-    expect(q('[data-testid=reverse-ask]')!.textContent).toBe('Ask Ammar, Afnan or Mustafa to reverse.')
+    expect(q('[data-testid=reverse-ask]')!.textContent).toBe('Ask HR to reverse.')
     const r = await lv.reverse('EMP-0101', '2026-12-08', 'approved on the paper register')
-    expect(r).toMatchObject({ ok: false, message: 'Ask Ammar, Afnan or Mustafa to reverse.' })
+    expect(r).toMatchObject({ ok: false, message: 'Ask HR to reverse.' })
     expect(W(f).filter((c) => c.collection === 'leave_adjustments')).toEqual([])
   })
   it('a worker has no Balances tab, no Reverse and no note', async () => {

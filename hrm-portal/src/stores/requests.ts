@@ -15,7 +15,7 @@ import type { Done } from './leave'
 import { ensureServerClock, serverNow } from '@/lib/serverClock'
 
 const fail = (message: string): Done => ({ ok: false, message })
-const refused = (e: unknown, _what: string) => (isDenied(e) ? fail('Could not save. You do not have permission for this change. Tell Ammar or Afnan.') : fail('Not saved: ' + ((e as Error).message || 'try again')))
+const refused = (e: unknown, _what: string) => (isDenied(e) ? fail('Could not save. You do not have permission for this change. Tell HR.') : fail('Not saved: ' + ((e as Error).message || 'try again')))
 
 export const useRequestsStore = defineStore('requests', () => {
   const store = useStore()
@@ -82,7 +82,7 @@ export const useRequestsStore = defineStore('requests', () => {
   /** Approve or reject. Approving is blocked when the day is inside a PAID payslip (the mock's rule); it only marks the request. */
   const pendingIds = usePending()
   async function decideAtt(id: string, action: 'approve' | 'reject', note = ''): Promise<Done> {
-    if (!isStaff.value || !['afnan', 'ammar', 'mustafa'].includes(actingAs.value)) return fail('Only Afnan, Ammar and Mustafa decide requests.')
+    if (!isStaff.value || !['afnan', 'ammar', 'mustafa'].includes(actingAs.value)) return fail('Only HR decides requests.')
     const prev = att.value.find((r) => r._id === id)
     if (!prev) return fail('That request could not be found. Refresh the page.')
     if (action === 'approve') {

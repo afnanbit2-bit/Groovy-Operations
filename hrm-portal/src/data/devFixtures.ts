@@ -408,7 +408,7 @@ function phase2Fixtures(): Record<string, Record<string, Record<string, unknown>
     ),
     announcement_reads: {},
     hrm_notifications: o(
-      ['nt1', { type: 'leave', title: 'Leave request received', message: 'Your leave request is waiting for Mustafa.', forUser: 'dev-worker', forRole: '', relatedTo: 'lv1', createdAt: at(5), readBy: [], priority: 'normal', actionRequired: false, actionUrl: 'hrm-leave' }],
+      ['nt1', { type: 'leave', title: 'Leave request received', message: 'Your leave request is waiting for HR.', forUser: 'dev-worker', forRole: '', relatedTo: 'lv1', createdAt: at(5), readBy: [], priority: 'normal', actionRequired: false, actionUrl: 'hrm-leave' }],
       ['nt2', { type: 'leave', title: 'New leave request', message: 'Sara Ahmed asked for 2 days of casual leave.', forUser: '', forRole: 'owner_manager', relatedTo: 'lv1', createdAt: at(5), readBy: [], priority: 'high', actionRequired: true, actionUrl: 'hrm-leave' }],
     ),
     staff_directory: o(...PEOPLE.map((p) => [p.id, { employeeId: p.id, name: p.name, department: p.dept, designation: p.title, grade: p.grade, active: true }] as const)),
