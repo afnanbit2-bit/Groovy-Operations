@@ -1,0 +1,63 @@
+'use strict';
+/* Google auth + Firebase Rules REST client for the rules publisher. Plain node 20 (global fetch, crypto), no npm
+   dependencies. The two base URLs can be pointed at a local mock (tools/rules/publish/test/mock-rules-api.js). */
+const crypto = require('crypto');
+
+const b64u = b => Buffer.from(b).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+
+/* Service-account key JSON -> short-lived access token (RFC 7523 JWT bearer grant, RS256). */
+async function accessToken(saJson, opts) {
+  let sa;
+  try { sa = typeof saJson === 'string' ? JSON.parse(saJson) : saJson; } catch (e) { throw new Error('the service-account secret is not valid JSON (paste the whole key file)'); }
+  if (!sa || !sa.client_email || !sa.private_key) throw new Error('the service-account secret has no client_email / private_key');
+  const tokenUrl = (opts && opts.tokenUrl) || 'https://oauth2.googleapis.com/token';
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = b64u(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 600 }));
+  const sig = b64u(crypto.createSign('RSA-SHA256').update(head + '.' + claim).sign(sa.private_key));
+  const r = await fetch(tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + head + '.' + claim + '.' + sig });
+  const text = await r.text();
+  let j = null; try { j = JSON.parse(text); } catch (e) { /* below */ }
+  if (!r.ok || !j || !j.access_token) throw new Error('Google refused the service-account key (HTTP ' + r.status + '): ' + text.slice(0, 300));
+  return { token: j.access_token, email: sa.client_email, projectId: sa.project_id || null };
+}
+
+class ApiError extends Error {
+  constructor(step, status, body) { super(step + ' failed: HTTP ' + status + ' ' + String(body).slice(0, 500)); this.step = step; this.status = status; this.body = body; }
+}
+
+function rulesClient(token, project, opts) {
+  const base = ((opts && opts.apiBase) || 'https://firebaserules.googleapis.com').replace(/\/+$/, '') + '/v1/';
+  async function call(step, method, path, body) {
+    const r = await fetch(base + path, { method, headers: Object.assign({ authorization: 'Bearer ' + token }, opts && opts.userProject ? { 'x-goog-user-project': opts.userProject } : {}, body ? { 'content-type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+    const text = await r.text();
+    if (!r.ok) throw new ApiError(step, r.status, text);
+    try { return text ? JSON.parse(text) : {}; } catch (e) { throw new ApiError(step, r.status, 'not JSON: ' + text.slice(0, 200)); }
+  }
+  const P = 'projects/' + project;
+  const REL = P + '/releases/cloud.firestore';
+  return {
+    releaseName: REL,
+    getRelease: () => call('get release', 'GET', REL),
+    getRuleset: name => call('get ruleset', 'GET', name),
+    /* Compile only, nothing stored (what the CLI does before a deploy). Needs firebaserules.rulesets.test. */
+    test: content => call('compile test', 'POST', P + ':test', { source: { files: [{ name: 'firestore.rules', content }] } }),
+    createRuleset: content => call('create ruleset', 'POST', P + '/rulesets', { source: { files: [{ name: 'firestore.rules', content }] } }),
+    /* Same body as firebase-tools' updateRelease. PATCH only: never creates a release. */
+    patchRelease: rulesetName => call('update release', 'PATCH', REL, { release: { name: REL, rulesetName } }),
+    deleteRuleset: name => call('delete ruleset', 'DELETE', name),
+  };
+}
+
+/* The live Firestore ruleset: {rulesetName, updateTime, content}. A multi-file ruleset is refused (never seen here). */
+async function fetchLive(api) {
+  const rel = await api.getRelease();
+  if (!rel.rulesetName) throw new Error('the release names no ruleset');
+  const rs = await api.getRuleset(rel.rulesetName);
+  const files = (rs.source && rs.source.files) || [];
+  if (files.length !== 1) throw new Error('the live ruleset has ' + files.length + ' files; this tool handles exactly one');
+  return { rulesetName: rel.rulesetName, updateTime: rel.updateTime || rel.createTime || null, content: files[0].content, fileName: files[0].name };
+}
+
+module.exports = { accessToken, rulesClient, fetchLive, ApiError };

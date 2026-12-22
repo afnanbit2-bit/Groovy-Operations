@@ -680,3 +680,4 @@
 - Protocol and the ledger table: `docs/claude/rules-publish-protocol.md` (read before ANY rules publish).
 - Soft lock: add one line below before publishing, remove it after (stale after 2 hours): `PUBLISHING: <who> since <UTC time>, base md5 <md5>`
 - Current lock: none.
+- 21 Dec 2026 14:26Z, Ammar's Claude: publish of the loans rule for Mustafa (approve + edit, +719 B source on live 9c24dd5c) REFUSED at release: compiled 256,960 B, 960 over the cap. Nothing released; live is still 9c24dd5c (re-fetched). Unreleased ruleset d7f302db left behind. Files: Ammar's Mac ~/rules-deploy-21dec/loans-mustafa.

@@ -9,6 +9,14 @@ Project `groovy-gatepass`. Afnan's session (HRM / operations / QC) and Ammar's s
 4. Deploy: `npx -y firebase-tools@latest deploy --only firestore:rules --project groovy-gatepass --debug` (`--debug` prints the compiled-size error).
 5. The PC folder `grvy-rules-deploy` holds `fetch-live-rules.js` (fetches the live ruleset through the Firebase Rules API, releases/cloud.firestore -> rulesets) and all rollback files. Those scripts are not in the repo. On that PC Avast re-signs HTTPS: gcloud needs a CA bundle with the Avast root.
 
+## Publishing from GitHub (no PC)
+A GitHub Actions workflow (`.github/workflows/publish-firestore-rules.yml`, tool in `tools/rules/publish/`) can fetch live, check a candidate and publish it with no PC involved. It follows the rules below (live md5 must equal the last ledger row, rollback copy saved, block check, crude strip, re-fetch and verify). The Google key exists only as the Environment secret `FIREBASE_RULES_SA_KEY` of the GitHub Environment `rules-publish`.
+- Who: Afnan and Ammar Shah have identical access (owner decision). Both are required reviewers on `rules-publish` (either one can approve), both may request publishes, and "Prevent self-review" stays OFF so the requester may approve their own run.
+- Request: a session adds ONE new file `rules-publish-requests/<id>.json` on `main` and pushes, or an owner uses "Run workflow" in GitHub. Fields, examples and exit codes: `tools/rules/publish/README.md`.
+- Approval: a publish waits for a reviewer. They get a GitHub notification and tap Review deployments, then Approve, in the GitHub mobile app or browser. Reject publishes nothing. Read the run title (mode, who, what) before approving.
+- Results: git branch `rules-live-log` (`runs/<id>/result.json`, `live/LATEST.rules`, `live/ROLLBACK-live-*.rules`, `LEDGER.md`); read with plain git. Copy each published row of its `LEDGER.md` into the LIVE LEDGER below.
+- One-time owner setup (Google key, Environment, reviewers, secret): docs/claude/rules-publish-setup.md. Until that is done, runs cannot reach Google.
+
 ## Before ANY publish (all of a to h)
 a. Fetch the LIVE ruleset text (Rules API / `fetch-live-rules.js`). Compute its md5.
 b. Compare with the LAST row of the LIVE LEDGER below. If different: STOP. Someone else published. Find out who, take the live text as the new base, add the row they missed. Never publish over it.

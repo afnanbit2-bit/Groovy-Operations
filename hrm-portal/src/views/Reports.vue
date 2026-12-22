@@ -67,7 +67,9 @@ function fav(id: string) {
 }
 
 // ---------------- report view ----------------
-const filters = reactive<R.Filters>({ ...R.DEFAULT_FILTERS })
+/** The filters a report opens with: the defaults, plus the link's `range` (/reports?r=att&range=today) when it is a valid range key. */
+const startFilters = (): R.Filters => ({ ...R.DEFAULT_FILTERS, range: R.rangeFromQuery(route.query.range) ?? R.DEFAULT_FILTERS.range })
+const filters = reactive<R.Filters>(startFilters())
 const run = shallowRef<Run | null>(null)
 const busy = ref(false)
 const showData = ref(false)
@@ -99,7 +101,7 @@ watch(filters, () => {
 }, { deep: true })
 watch(def, (d) => {
   run.value = null
-  Object.assign(filters, R.DEFAULT_FILTERS)
+  Object.assign(filters, startFilters())
   showData.value = false
   if (d) void refresh()
   else void loadTiles()

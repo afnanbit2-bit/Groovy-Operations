@@ -23,6 +23,11 @@ export const CUSTOM_MAX_DAYS = 100
 
 /** `from` and `to` are the Custom range's days (YYYY-MM-DD); they are read only when range is 'custom'. */
 export interface Filters { range: RangeKey; dept: string; grade: string; q: string; group: 'none' | 'dept' | 'grade'; chart: 'bar' | 'line'; sort: { k: string; dir: 1 | -1 } | null; data?: boolean; from: string; to: string }
+export const RANGE_KEYS = Object.keys(RANGE_LABEL) as RangeKey[]
+/** The `range` query value of a report link (/reports?r=att&range=today) as a range key; anything else is ignored. */
+export function rangeFromQuery(v: unknown): RangeKey | null {
+  return typeof v === 'string' && (RANGE_KEYS as string[]).includes(v) ? (v as RangeKey) : null
+}
 export const DEFAULT_FILTERS: Filters = { range: 'this', dept: '', grade: '', q: '', group: 'none', chart: 'bar', sort: null, from: '', to: '' }
 
 export interface Person { id: string; name: string; dept: string; grade: number | null; basic: number; joined: string; tracked: boolean; emp: Rec }

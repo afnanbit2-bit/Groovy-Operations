@@ -12,6 +12,10 @@ import { __setAdapterForTest } from '@/data/provider'
 import { devFixtureAdapter } from '@/data/devFixtures'
 import type { FakeAdapter } from '@/data/fakeAdapter'
 import { boot, __unmountPrevious, stubSwitchesOff } from './helpers'
+// the clock is pinned (Date only): day(12) must stay inside the 2026 leave year, whatever day the suite runs
+vi.useFakeTimers({ toFake: ['Date'] })
+vi.setSystemTime(new Date('2026-12-10T07:00:00Z'))
+
 afterEach(() => vi.unstubAllEnvs())
 
 const W = (f: FakeAdapter) => f.calls.filter((c) => c.op === 'set' || c.op === 'add' || c.op === 'update')

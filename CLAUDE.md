@@ -103,6 +103,7 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 | Login, fingerprint lock, phone sweep | docs/claude/login-and-phone.md | js/auth.js login, passkeys, phone UI |
 | QA account / debug access | docs/claude/qa-access.md | claude@groovy.op, QA rules |
 | Rules PUBLISH protocol + live ledger (both sessions) | docs/claude/rules-publish-protocol.md | before ANY `firestore.rules` publish |
+| Rules publish from GitHub: owner setup (key, Environment) | docs/claude/rules-publish-setup.md | setting up or debugging the publish workflow |
 | Credentials, RTDB rules, Firestore rules publish history | docs/claude/rules-and-credentials.md | publishing rules, secrets, password reset |
 | Monitor page, Diagnostics | docs/claude/monitor-and-diagnostics.md | js/activity.js, js/diagnostics.js |
 | Tests, CI, branch workflow, running locally | docs/claude/testing-and-ci.md | writing/running tests, smoke suites |

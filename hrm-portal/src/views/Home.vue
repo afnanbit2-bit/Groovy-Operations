@@ -30,6 +30,7 @@ import { whenText, stamp, clock12 } from '@/logic/dates'
 import { DEFAULT_FILTERS } from '@/logic/reports'
 import { pkr, slipPeriod, slipStatus } from '@/logic/payslip'
 import { isActiveEmployee } from '@/logic/active'
+import { outCount } from '@/logic/attendance'
 
 const session = useSession()
 const router = useRouter()
@@ -79,14 +80,14 @@ const greet = computed(() => {
 })
 const sub = computed(() => me.employee?.designation || (role.value === 'owner' ? 'Owner' : role.value === 'manager' ? 'Manager' : 'Team member'))
 const dash = '-'
-// Staff IN today: the same count the Attendance screen shows for today. A day that cannot be read stays a dash, never "nobody".
-const staffIn = ref<{ in: number; tracked: number } | null>(null)
+// Staff IN today and Out today (people who have punched out) come from the one loadDay fetch. Staff IN is the same count the Attendance screen shows for today. A day that cannot be read stays a dash, never "nobody".
+const staffIn = ref<{ in: number; tracked: number; out: number } | null>(null)
 async function loadStaffIn() {
   try {
     await att.loadBase()
     if (att.baseStatus !== 'ready') return
     const d = await att.loadDay(att.today)
-    if (!d.unread) staffIn.value = { in: d.totals.in, tracked: d.totals.tracked }
+    if (!d.unread) staffIn.value = { in: d.totals.in, tracked: d.totals.tracked, out: outCount(d.rows) }
   } catch {
     staffIn.value = null
   }
@@ -111,6 +112,11 @@ onMounted(async () => {
     }
   }
 })
+/** Staff IN today and Out today open the Attendance summary report on its Today range. */
+function openAttToday() {
+  reportsStore.opened('att')
+  void router.push({ path: '/reports', query: { r: 'att', range: 'today' } })
+}
 function openHomeReport(id: string) {
   reportsStore.opened(id)
   void router.push({ path: '/reports', query: { r: id } })
@@ -160,11 +166,12 @@ async function gotIt(id?: string) {
     </div>
 
     <div v-if="staff" class="sa-kpis" data-testid="kpis">
-      <div class="sa-kpi"><span class="l"><Icon name="users" :size="14" />People</span><span class="v">{{ show(people) }}</span><span class="s">Employees on file</span></div>
+      <div class="sa-kpi go" tabindex="0" role="link" data-testid="kpi-people" @click="router.push('/employees')" @keydown.enter="router.push('/employees')"><span class="l"><Icon name="users" :size="14" />People</span><span class="v">{{ show(people) }}</span><span class="s">Employees on file</span></div>
       <div class="sa-kpi" style="cursor: pointer" @click="router.push('/leave')"><span class="l"><Icon name="calx" :size="14" />Leave waiting</span><span class="v">{{ show(leaveWaiting) }}</span><span class="s" :class="leaveWaiting ? 'amber' : ''">{{ lv.state === 'on' ? 'Needs a decision' : 'Leave is not switched on' }}</span></div>
       <div class="sa-kpi" style="cursor: pointer" @click="router.push('/att-requests')"><span class="l"><Icon name="uchk" :size="14" />Attendance requests</span><span class="v">{{ show(attWaiting) }}</span><span class="s">Waiting for an answer</span></div>
       <div class="sa-kpi" :style="kioskOk ? 'cursor: pointer' : ''" @click="kioskOk && router.push('/kiosk-requests')"><span class="l"><Icon name="inbox" :size="14" />Kiosk open</span><span class="v">{{ show(kioskOpen) }}</span><span class="s">{{ kioskOk ? 'Still open' : 'Not switched on' }}</span></div>
-      <div class="sa-kpi" style="cursor: pointer" data-testid="kpi-staff-in" @click="router.push('/attendance')"><span class="l"><Icon name="clock" :size="14" />Staff IN today</span><span class="v">{{ staffIn ? staffIn.in : dash }}</span><span class="s">{{ staffIn ? `of ${staffIn.tracked} tracked` : 'Open Attendance' }}</span></div>
+      <div class="sa-kpi go" tabindex="0" role="link" data-testid="kpi-staff-in" @click="openAttToday" @keydown.enter="openAttToday"><span class="l"><Icon name="clock" :size="14" />Staff IN today</span><span class="v">{{ staffIn ? staffIn.in : dash }}</span><span class="s">{{ staffIn ? `of ${staffIn.tracked} tracked` : 'Open Attendance' }}</span></div>
+      <div class="sa-kpi go" tabindex="0" role="link" data-testid="kpi-out-today" @click="openAttToday" @keydown.enter="openAttToday"><span class="l"><Icon name="out" :size="14" />Out today</span><span class="v">{{ staffIn ? staffIn.out : dash }}</span><span class="s">{{ staffIn ? 'punched out' : 'Open Attendance' }}</span></div>
     </div>
 
     <WorkerHomeCards v-else>

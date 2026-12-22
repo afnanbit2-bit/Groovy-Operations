@@ -3,7 +3,7 @@
 //  - Balances: days taken automatically, Reverse (reason required, one stored record, a log line), a day inside a PAID payslip is locked
 //  - worker My leave: the rules in plain words, English and Urdu, the days taken automatically, the finished warning, the "Leave opens on" state before leaveFrom
 //  - requests: a second half-day in a month is refused, there is no unpaid type anywhere
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { devFixtureAdapter } from '@/data/devFixtures'
 import { __setAttendanceSourceForTest } from '@/data/provider'
@@ -12,6 +12,10 @@ import type { FakeAdapter } from '@/data/fakeAdapter'
 import { useLeaveStore } from '@/stores/leave'
 import { __setSessionForTest } from '@/auth/session'
 import { boot } from './helpers'
+// the clock is pinned (Date only; timers stay real): the fixtures below are written for Sun 20 Dec 2026, not for whatever day the suite runs
+vi.useFakeTimers({ toFake: ['Date'] })
+vi.setSystemTime(new Date('2026-12-20T07:00:00Z'))
+
 
 const q = (s: string) => document.querySelector<HTMLElement>(s)
 const qa = (s: string) => [...document.querySelectorAll<HTMLElement>(s)]
