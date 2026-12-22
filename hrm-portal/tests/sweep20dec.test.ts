@@ -290,7 +290,7 @@ describe('7. decisions are built from a fresh read', () => {
     const r = await s.save(input, 'Moving cutting earlier')
     expect(r.ok).toBe(false)
     expect(r.message).toMatch(/changed by someone else/)
-    expect(W(f)).toEqual([])
+    expect(W(f).filter((c) => !(c.collection === 'hrm_public' && c.id === 'shifts'))).toEqual([]) // re-reading the moved policy refreshes the worker copy of the shift rules, nothing else
   })
 })
 

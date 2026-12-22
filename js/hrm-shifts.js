@@ -1145,6 +1145,16 @@ function _hshiftReadForm(){
   return out;
 }
 
+// Worker copy of the shift rules (hrm_public/shifts): a worker cannot read hrm_policies, so their own Attendance reads this. Same key list as the HRM portal's shift mirror (a test holds them equal).
+const HSHIFT_MIRROR_KEYS=['shiftTemplates','shiftTemplatesActive','shiftTemplatesFrom','defaultShiftStart','defaultShiftEnd','lateGraceMinutes','lateCountBeforeAbsent','earlyLeaveCountBeforeAbsent','missingOutCountBeforeAbsent','earlyLeaveDeductFrom','earlyLeaveMaxMinutes','lateCutoffActive','attendanceCountsFrom'];
+function hshiftMirror(p,now,by){
+  p=p&&typeof p==='object'?p:{};
+  const o={};
+  HSHIFT_MIRROR_KEYS.forEach(k=>{if(p[k]!==undefined)o[k]=p[k];});
+  o.updatedAt=now;o.updatedBy=String(by||'').slice(0,60);
+  return o;
+}
+
 if(typeof window!=='undefined'){
   window.hshiftSaveTemplates=async function(){
     if(typeof _canEditPolicy!=='function'||!_canEditPolicy())return showToast('Owners only.',true);

@@ -423,7 +423,7 @@ describe('who may save', () => {
     const lpv = L.api.ppeRegradePreview(null, 'first-run')
     const save = await s.saveEngineKey('loanRules', { oneActive: false, coolOffDays: 1, interestPct: 0 }, 'Why')
     const reg = await s.regradeApply({ plan: lpv.plan, polNew: null, reason: 'Why', trigger: 'first-run' })
-    const writes = f.calls.filter((c) => ['set', 'add', 'update'].includes(c.op))
+    const writes = f.calls.filter((c) => ['set', 'add', 'update'].includes(c.op) && !(c.collection === 'hrm_public' && c.id === 'shifts')) // opening Policy as an owner or manager backfills the worker copy of the shift rules: not a policy write
     const tx = f.calls.filter((c) => c.op === 'transact')
     return { pv, save, reg, writes, tx, f, world }
   }

@@ -5350,6 +5350,11 @@ async function _persistPolicyChange(key,oldValue,newValue,reason,opts){
     try{await setDoc(doc(db,'hrm_policy_public','leave'),hleaveMirror(hrmPolicies,Date.now()));}
     catch(e){showToast('Saved, but the copy workers read for their leave days could not be updated ('+(e&&e.message?e.message:'refused')+'). Workers will not see their days left until a leave rule is saved again.',true);}
   }
+  // Worker copy of the shift rules (hrm_public/shifts), for a worker's own Attendance. Best effort, same as the leave copy.
+  if(typeof HSHIFT_MIRROR_KEYS!=='undefined'&&HSHIFT_MIRROR_KEYS.indexOf(key)>=0&&typeof hshiftMirror==='function'){
+    try{await setDoc(doc(db,'hrm_public','shifts'),hshiftMirror(hrmPolicies,Date.now(),session.name));}
+    catch(e){showToast('Saved, but the copy workers read for their own attendance could not be updated ('+(e&&e.message?e.message:'refused')+').',true);}
+  }
   // Log
   const logRef=doc(collection(db,'policy_change_log'));
   const logData={id:logRef.id,policyKey:key,oldValue,newValue,changedBy:session.name,changedAt:Date.now(),reason:reason||'',affectedEmployees:affected,notificationsSent:[]};
