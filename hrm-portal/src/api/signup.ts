@@ -109,7 +109,9 @@ export function normalizeRequest(raw: unknown): SignupRequest {
   })
   else candidates = (Array.isArray(v.matchedEmployees) ? v.matchedEmployees : []).filter((m) => m && typeof m === 'object').map((m) => {
     const x = m as Record<string, unknown>
-    return { employeeId: str(x.id), name: str(x.name), machineId: str(x.k40UserId), cnicLast6: '', mobileOnFile: str(x.sendTo), department: '', grade: 0, hasLogin: !!flagObj.alreadyHasLogin }
+    // The server matched on machine ID + CNIC last 6 before listing this employee and says whether the CNIC tail still agrees
+    // (`cnicMatches`; the CNIC itself never leaves the server). When it does, show the request's own typed digits so the row reads as a match.
+    return { employeeId: str(x.id), name: str(x.name), machineId: str(x.k40UserId), cnicLast6: x.cnicMatches === true ? str(v.cnicLast6) : '', mobileOnFile: str(x.sendTo), department: str(x.department), grade: 0, hasLogin: typeof x.hasLogin === 'boolean' ? x.hasLogin : !!flagObj.alreadyHasLogin }
   })
   let flags: SignupFlag[]
   if (Array.isArray(fl)) flags = fl.filter((f): f is SignupFlag => SIGNUP_FLAGS.includes(f as SignupFlag))
@@ -125,7 +127,8 @@ export function normalizeRequest(raw: unknown): SignupRequest {
   const empId = str(v.employeeId)
   let pick = typeof v.pick === 'number' ? v.pick : -1
   if (typeof v.pick !== 'number' && empId) pick = candidates.findIndex((c) => c.employeeId === empId)
-  else if (typeof v.pick !== 'number' && candidates.length === 1 && status === 'Pending') pick = -1
+  // A pending request with exactly one candidate starts with that candidate chosen; HR can still see and change it. Zero candidates stays -1.
+  else if (typeof v.pick !== 'number' && candidates.length === 1 && status === 'Pending') pick = 0
   const role = str(v.role)
   return {
     id: str(v.id), name: str(v.name), machineId: str(v.machineId), cnicLast6: str(v.cnicLast6), mobile: str(v.mobile),

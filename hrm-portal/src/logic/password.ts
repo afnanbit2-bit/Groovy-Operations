@@ -1,4 +1,4 @@
-// New-password policy. Port of js/auth.js `authCheckNewPassword` (auth plan A0, Dec 2026): 12+ characters, no composition rules,
+// New-password policy. Port of js/auth.js `authCheckNewPassword` (auth plan A0, Dec 2026): 12+ characters with at least 3 of 4 character types,
 // paste allowed, plus the checks below. Returns null when fine, else a short message. The main app holds a second copy in
 // netlify/functions/admin-reset-password.js and a table test (tests/auth-password-policy.test.js); tests/password.parity.test.ts
 // runs this port and the original on the same inputs. Firebase still has the last word (auth/weak-password).
@@ -52,5 +52,8 @@ export function checkNewPassword(password: unknown, ctx?: PasswordCtx): string |
     }
     if (seq) return 'Do not use a simple sequence like 123456 or abcdef.'
   }
+  // character classes: at least 3 of capital, small, number, symbol (any non-alphanumeric). Checked last so every older message stays first.
+  const k = (/[A-Z]/.test(p) ? 1 : 0) + (/[a-z]/.test(p) ? 1 : 0) + (/[0-9]/.test(p) ? 1 : 0) + (/[^A-Za-z0-9]/.test(p) ? 1 : 0)
+  if (k < 3) return 'Use at least 3 of: capital letter, small letter, number, symbol.'
   return null
 }

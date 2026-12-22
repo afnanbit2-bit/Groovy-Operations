@@ -29,6 +29,8 @@ function checkNewPassword(password, ctx) {
   };
   const s0=stepOf(p[0],p[1]);
   if(s0!==0){let seq=true;for(let i=1;i<p.length-1;i++){if(stepOf(p[i],p[i+1])!==s0){seq=false;break;}}if(seq)return'Do not use a simple sequence like 123456 or abcdef.';}
+  // character classes: at least 3 of capital, small, number, symbol (any non-alphanumeric). Checked last so every older message stays first.
+  {const k=(/[A-Z]/.test(p)?1:0)+(/[a-z]/.test(p)?1:0)+(/[0-9]/.test(p)?1:0)+(/[^A-Za-z0-9]/.test(p)?1:0);if(k<3)return'Use at least 3 of: capital letter, small letter, number, symbol.';}
   return null;
 }
 

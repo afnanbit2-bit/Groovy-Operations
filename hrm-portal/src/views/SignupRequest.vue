@@ -47,7 +47,7 @@ const hint = computed(() => {
   if (!pend.value) return ''
   if (!owner.value) return 'Only the owner approves sign-ups.'
   if (hasLogin.value) return 'This employee already has an account.'
-  if (!rec.value) return amb.value ? 'Pick one record in Match detail to enable Approve.' : 'No active employee record fits. Reject this request or add a new one with the right values.'
+  if (!rec.value) return amb.value ? 'Pick one record in Match detail to enable Approve.' : 'No active employee record has this machine ID and CNIC. Reject this request, or fix the employee record and ask the worker to send it again.'
   return 'Approve asks for the role and a username. Approval is done by the owner.'
 })
 const norm = (x: string) => x.replace(/\s+/g, '').toLowerCase()
@@ -145,7 +145,7 @@ function codeClosed() {
           </div></section>
           <section class="kcard"><div class="kch"><b>Match</b></div><div class="kcb">
             <div class="kform">
-              <div class="kf"><label>Matched employee</label><span v-if="shown" data-testid="matched">{{ shown.employeeId }} {{ shown.name }}</span><span v-else class="muted">{{ amb && pend ? 'Pick a record in Match detail' : 'No active record fits' }}</span></div>
+              <div class="kf"><label>Matched employee</label><span v-if="shown" data-testid="matched">{{ shown.employeeId }} {{ shown.name }}</span><span v-else class="muted">{{ amb && pend ? 'Pick a record in Match detail' : 'No active record has this machine ID and CNIC' }}</span></div>
               <div class="kf"><label for="m-d">Department</label><input id="m-d" class="inp kin" :value="shown?.department || ''" placeholder="None" disabled /></div>
               <div class="kf"><label for="m-g">Grade</label><input id="m-g" class="inp kin" :value="shown ? 'P' + shown.grade : ''" placeholder="None" disabled /></div>
               <div class="kf"><label for="m-s">Suggested role</label><input id="m-s" class="inp kin" :value="shown ? sugRole : ''" placeholder="None" disabled /><span class="hnt">From department and grade.</span></div>
@@ -199,7 +199,7 @@ function codeClosed() {
             <p v-else class="se-note">Rejected on {{ fmtDmy(r.decidedOn) }} by {{ r.decidedBy }}. Reason: {{ r.rejectReason || 'none given' }}</p>
             <p class="se-note" style="margin-top: 10px">The reply to the worker is always generic, whatever the match result. It never says whether a record was found.</p>
             <p v-if="r.status !== 'Activated' && r.status !== 'Rejected'" class="se-note" style="margin-top: 6px">Until the code is used, this person has no access to anything.</p>
-            <p class="se-note" style="margin-top: 6px">On activation the worker sees the username read-only, then chooses a password. The password needs 12 or more characters.</p>
+            <p class="se-note" style="margin-top: 6px">On activation the worker sees the username read-only, then chooses a password. The password needs 12 or more characters, with at least 3 of: capital letter, small letter, number, symbol.</p>
           </div></section>
         </div>
       </div>

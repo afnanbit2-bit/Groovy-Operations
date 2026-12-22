@@ -80,7 +80,7 @@ module.exports=async function(){
   // ── signing in ────────────────────────────────────────────────────────
   for(const keep of [true,false]){
     const {app,ls,rec,run}=boot({ls:{groovy_remembered_user:'ammar'}});
-    app.el('l-user').value='Afnan ';app.el('l-pass').value='s3cret-PASS';
+    app.el('l-user').value='Afnan ';app.el('l-pass').value='Zs3cret-PASS-9x!';
     app.el('l-remember').checked=keep;
     await run('window.doLogin()');
     s.section('sign in with Remember me '+(keep?'TICKED':'UNTICKED'));
@@ -90,7 +90,7 @@ module.exports=async function(){
     s.eq('remembered username',ls.m.groovy_remembered_user||null,keep?'afnan':null);
     s.eq(keep?'the phone\'s password manager is OFFERED the password':'nothing is offered to a password manager on a shared device',rec.stored.length,keep?1:0);
     if(keep)s.eq('… under the username, which is what the login field takes',rec.stored[0]&&rec.stored[0].id,'afnan');
-    s.ok('the password is NOWHERE in app storage',!JSON.stringify(ls.m).includes('s3cret-PASS'));
+    s.ok('the password is NOWHERE in app storage',!JSON.stringify(ls.m).includes('Zs3cret-PASS-9x!'));
     s.eq('the app does NOT cut straight in: the login fades first',run('__started'),0);
     await new Promise(r=>setTimeout(r,560));
     s.eq('the app started, after the fade',run('__started'),1);
@@ -201,7 +201,7 @@ module.exports=async function(){
     if(pre==='key')run(`_authStore('groovy-passkey',JSON.stringify({afnan:{id:'AQIDBAUGBwgJCgsMDQ4PEA',name:'Afnan'}}))`);
     if(pre==='declined')run(`_fpDeclineSave('afnan',true)`);
     if(pre==='lockonly')run(`_authStore('groovy-applock',JSON.stringify({'uid-afnan':{id:'AQID',u:'afnan'}}))`);
-    app.el('l-user').value='afnan';app.el('l-pass').value='pw';
+    app.el('l-user').value='afnan';app.el('l-pass').value='Zq7!mRw2#xLp';
     app.el('l-remember').checked=keep;
     await run('window.doLogin()');
     await new Promise(r=>setTimeout(r,20));
@@ -388,7 +388,7 @@ module.exports=async function(){
   }
   {
     const {app,rec,run}=boot();
-    app.el('l-user').value='afnan';app.el('l-pass').value='pw9';app.el('l-remember').checked=true;
+    app.el('l-user').value='afnan';app.el('l-pass').value='Zq7!mRw2#xLp';app.el('l-remember').checked=true;
     await run('window.doLogin()');
     s.section('the saved account shows your picture in the phone\'s list');
     s.eq('first saved with the name',rec.stored[0]&&rec.stored[0].name,'Afnan');
@@ -409,7 +409,7 @@ module.exports=async function(){
   }
   {
     const {app,run}=boot();
-    app.el('l-user').value='afnan';app.el('l-pass').value='pw';app.el('l-remember').checked=true;
+    app.el('l-user').value='afnan';app.el('l-pass').value='Zq7!mRw2#xLp';app.el('l-remember').checked=true;
     await run('window.doLogin()');
     s.section('a password sign-in ends on a beat, not a cut');
     s.ok('the button turns to "Signed in"',app.el('login-btn').classList.contains('ok'));

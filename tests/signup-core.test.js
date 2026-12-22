@@ -89,6 +89,9 @@ module.exports = async function () {
     const auth = fs.readFileSync(path.join(__dirname, '..', 'js', 'auth.js'), 'utf8');
     const defs = [...auth.slice(auth.indexOf('const USER_DEFS=['), auth.indexOf('];', auth.indexOf('const USER_DEFS=['))).matchAll(/\{u:'([a-z0-9._]+)'/g)].map(m => m[1]);
     s.ok('USER_DEFS was read (16 accounts)', defs.length >= 16, defs.length + ' found');
+    const legacy = require('../netlify/lib/legacy-logins.js').LEGACY_LOGIN_USERNAMES;
+    s.eq('legacy-logins.js lists exactly the USER_DEFS usernames (no drift)', J(legacy.slice().sort()), J(defs.slice().sort()));
+    s.eq('every legacy login username is also reserved', legacy.filter(u => core.RESERVED_USERNAMES.indexOf(u) < 0).join(',') || 'none', 'none');
     s.eq('every USER_DEFS username is reserved here', defs.filter(u => core.RESERVED_USERNAMES.indexOf(u) < 0).join(',') || 'none', 'none');
   }
 
@@ -132,7 +135,20 @@ module.exports = async function () {
     f = core.matchFlags(rq, [emp('E1')], new Set(['E1']));
     s.ok('already has a login (account)', f.alreadyHasLogin === true);
     f = core.matchFlags(rq, [emp('E1', { username: 'sara' })], new Set());
-    s.ok('already has a login (employee.username)', f.alreadyHasLogin === true);
+    s.ok('a pre-filled employee.username with NO account and no legacy login is NOT a login (allowed)', f.alreadyHasLogin === false);
+    f = core.matchFlags(rq, [emp('E1', { username: 'uzaib' })], new Set());
+    s.ok('a legacy USER_DEFS username on the employee is a login (blocked)', f.alreadyHasLogin === true);
+    f = core.matchFlags(rq, [emp('E1', { username: '  Uzaib ' })], new Set());
+    s.ok('the legacy check ignores case and spaces', f.alreadyHasLogin === true);
+    f = core.matchFlags(rq, [emp('E1', { username: 'sara' })], new Set(['E1']));
+    s.ok('a user_accounts doc blocks even with an unrelated pre-filled username', f.alreadyHasLogin === true);
+    f = core.matchFlags(rq, [emp('E1', { username: 'sara' }), emp('E2', { username: 'uzaib' })], new Set());
+    s.ok('with two candidates, one legacy login flags the request', f.alreadyHasLogin === true);
+    s.eq('employeeHasLogin: pre-filled only', core.employeeHasLogin('E1', { username: 'sara' }, new Set()), false);
+    s.eq('employeeHasLogin: no username at all', core.employeeHasLogin('E1', {}, null), false);
+    s.eq('employeeHasLogin: null employee', core.employeeHasLogin('E1', null, null), false);
+    s.eq('employeeHasLogin: account', core.employeeHasLogin('E1', {}, new Set(['E1'])), true);
+    s.eq('employeeHasLogin: legacy', core.employeeHasLogin('E1', { username: 'afnan' }, null), true);
     f = core.matchFlags(Object.assign({}, rq, { name: 'Zeeshan Ali' }), [emp('E1')], new Set());
     s.ok('name differs', f.nameDiffers === true);
     f = core.matchFlags(Object.assign({}, rq, { name: 'khan sara' }), [emp('E1')], new Set());

@@ -98,18 +98,35 @@ exports.handler = async function (event) {
 
 async function doList(db) {
   const snap = await db.collection(COLL).orderBy('createdAt', 'desc').limit(100).get();
-  const names = {};
+  const emps = {};       // employee id -> { data, hasAcct } read once per list
   const out = [];
   for (const d of snap.docs) {
     const v = view(d.id, d.data());
     v.matchedEmployees = [];
+    const tail = String(v.cnicLast6 || '');
     for (const eid of (v.flags.matchedEmployeeIds || []).slice(0, 5)) {
-      if (!(eid in names)) {
+      if (!(eid in emps)) {
         const e = await db.collection('employees').doc(eid).get();
-        names[eid] = e.exists ? { id: eid, name: e.data().name || '', k40UserId: e.data().k40UserId == null ? '' : String(e.data().k40UserId), sendTo: core.sendToHint(e.data()) } : null;
+        const a = e.exists ? await db.collection('user_accounts').where('employeeId', '==', eid).get() : null;
+        emps[eid] = e.exists ? { data: e.data(), hasAcct: a.size > 0 } : null;
       }
-      if (names[eid]) v.matchedEmployees.push(names[eid]);
+      const x = emps[eid];
+      if (!x) continue;
+      const e = x.data;
+      v.matchedEmployees.push({
+        id: eid, name: e.name || '', k40UserId: e.k40UserId == null ? '' : String(e.k40UserId), sendTo: core.sendToHint(e),
+        department: String(e.department || ''),
+        // The server already matched on machine id + CNIC last 6 before listing the employee; this only says the CNIC
+        // tail still agrees with the request. The CNIC itself is never returned.
+        cnicMatches: !!tail && core.digitsOnly(e.cnic).slice(-6) === tail,
+        // Live: a user_accounts doc, or a legacy USER_DEFS username. A pre-filled username alone is not a login.
+        hasLogin: core.employeeHasLogin(eid, e, x.hasAcct ? new Set([eid]) : null)
+      });
     }
+    // The stored flags were computed at submit time (older requests used a wrong rule), so alreadyHasLogin is
+    // recomputed here from current data rather than trusted.
+    if (v.matchedEmployees.length) v.flags = Object.assign({}, v.flags, { alreadyHasLogin: v.matchedEmployees.some(m => m.hasLogin) });
+    else v.flags = Object.assign({}, v.flags, { alreadyHasLogin: false });
     // the number on file for the APPROVED employee (masked), the only 'send to' hint; never the typed mobile
     v.sendTo = '';
     if (v.employeeId) {
@@ -145,7 +162,8 @@ async function doApprove(admin, db, body, owner, now, pep) {
   // ONE login per employee (17 Dec 2026): refused when the employee already has a user_accounts doc, or another request
   // for them is approved (code open), being activated, or already activated.
   const hasAcct = await db.collection('user_accounts').where('employeeId', '==', employeeId).get();
-  if (hasAcct.size > 0) return fail(409, 'That employee already has a login.');
+  // A pre-filled employee `username` with no account is NOT a login; only a user_accounts doc or a legacy USER_DEFS username is.
+  if (core.employeeHasLogin(employeeId, emp, hasAcct.size > 0 ? new Set([employeeId]) : null)) return fail(409, 'That employee already has a login.');
   for (const st of ['approved', 'activating', 'activated']) {
     const others = await db.collection(COLL).where('employeeId', '==', employeeId).where('status', '==', st).get();
     if (others.docs.some(d => d.id !== requestId && (st !== 'approved' || !d.data().used))) {
@@ -154,6 +172,8 @@ async function doApprove(admin, db, body, owner, now, pep) {
         : 'That employee already has a login (or one being created).');
     }
   }
+  // linkState: 'set' (empty) or 'same' lets activation link the record; a DIFFERENT pre-filled username ('conflict')
+  // is never overwritten (activation keeps today's rule, see signup-activate.js) and the login links by employee id.
   const linkState = core.usernameLink(emp, username);
 
   // Username: unique ignoring case against Auth, the people already in

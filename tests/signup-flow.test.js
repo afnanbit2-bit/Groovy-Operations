@@ -69,7 +69,10 @@ async function body(s, restores) {
   await req({ name: 'Sara Khan', machineId: '7', cnicLast6: '345678', mobile: '0311 5555555' }, '10.0.2.2');
   s.ok('a phone that differs is flagged, employee still surfaced', reqDocs().some(d => d.mobile === '03115555555' && d.flags.phoneDiffers === true && d.flags.matchedEmployeeIds[0] === 'E1'));
   await req({ name: 'Ali Raza', machineId: '9', cnicLast6: '543211', mobile: '0321 7654321' }, '10.0.2.3');
-  s.ok('an employee that already has a username is flagged alreadyHasLogin', reqDocs().some(d => d.machineId === '9' && d.flags.alreadyHasLogin === true));
+  s.ok('an employee with only a pre-filled username (no account, not a legacy login) is NOT flagged alreadyHasLogin', reqDocs().some(d => d.machineId === '9' && d.flags.alreadyHasLogin === false && d.flags.matchedEmployeeIds[0] === 'E3'));
+  env.seed('employees', 'E3L', { name: 'Legacy Person', cnic: '22222-2222222-2', phone: '0300 2222222', k40UserId: '88', username: 'Uzaib' });
+  await req({ name: 'Legacy Person', machineId: '88', cnicLast6: '222222', mobile: '0300 2222222' }, '10.0.2.9');
+  s.ok('an employee whose username is a legacy USER_DEFS login IS flagged alreadyHasLogin', reqDocs().some(d => d.machineId === '88' && d.flags.alreadyHasLogin === true));
   env.seed('employees', 'E4', { name: 'Twin A', cnic: '11111-1111111-1', phone: '0300 1111111', k40UserId: '55' });
   env.seed('employees', 'E5', { name: 'Twin B', cnic: '11111-1111111-1', phone: '0300 1111111', k40UserId: 55 });
   await req({ name: 'Twin A', machineId: '55', cnicLast6: '111111', mobile: '0300 1111111' }, '10.0.2.4');
@@ -362,6 +365,29 @@ async function body(s, restores) {
     s.ok('(c) neither account exists', !env.users['person.25@groovy.op'] && !env.users['person.26@groovy.op']);
     const y1 = await act({ username: 'person.25', code: a25.body.code, password: STRONG }, '70.1.0.6');
     s.eq('(c) the right code with its own username works and builds ITS username and employee', J([y1.code, y1.body.username, env.cols.user_accounts[Object.keys(env.cols.user_accounts).find(k => env.cols.user_accounts[k].username === 'person.25')].employeeId]), J([200, 'person.25', 'E25']));
+    // a pre-filled non-legacy username without an account does not block approval or activation; a legacy one does
+    emp('E29', { username: 'prefilled.only' }); emp('E30', { username: 'Uzaib' });
+    const r29 = await mkReq('29', '70.0.1.1'), r30 = await mkReq('30', '70.0.1.2');
+    // the stored flags of a request submitted before the fix are stale: the list recomputes them from current data
+    env.cols.signup_requests[r29.id].flags = Object.assign({}, env.cols.signup_requests[r29.id].flags, { alreadyHasLogin: true });
+    const lst29 = await adm('afnan', { action: 'list' });
+    const v29 = lst29.body.requests.find(x => x.id === r29.id), v30 = lst29.body.requests.find(x => x.id === r30.id);
+    s.eq('list recomputes alreadyHasLogin: a stale true for a pre-filled username is now false', v29.flags.alreadyHasLogin, false);
+    s.eq('list recomputes alreadyHasLogin: a legacy username is true', v30.flags.alreadyHasLogin, true);
+    s.eq('list carries per employee cnicMatches (tick), department and hasLogin', J([v29.matchedEmployees[0].cnicMatches, v29.matchedEmployees[0].hasLogin, v30.matchedEmployees[0].hasLogin, typeof v29.matchedEmployees[0].department]), J([true, false, true, 'string']));
+    s.ok('list never returns a CNIC', !/40000-0000000-0|4000000000000/.test(JSON.stringify(lst29.body)));
+    const ap29 = await adm('afnan', { action: 'approve', requestId: r29.id, employeeId: 'E29', username: 'person.29', role: 'worker' });
+    s.eq('approve is allowed for a pre-filled non-legacy username with no account', ap29.code, 200);
+    const ap30 = await adm('afnan', { action: 'approve', requestId: r30.id, employeeId: 'E30', username: 'person.30', role: 'worker' });
+    s.eq('approve refuses an employee whose username is a legacy login', J([ap30.code, ap30.body.error]), J([409, 'That employee already has a login.']));
+    const ok29 = await act({ code: ap29.body.code, password: STRONG }, '70.1.0.8');
+    s.eq('activation works for the pre-filled username (different one is never overwritten, login links by employee id)', J([ok29.code, env.cols.employees.E29.username, env.cols.signup_requests[r29.id].usernameLink]), J([200, 'prefilled.only', 'conflict']));
+    // forced: an approved request whose employee carries a legacy username is refused at activation, generically
+    const r31 = await mkReq('31', '70.0.1.3'); emp('E31');
+    const ap31 = await adm('afnan', { action: 'approve', requestId: r31.id, employeeId: 'E31', username: 'person.31', role: 'worker' });
+    env.cols.employees.E31.username = 'afnan';
+    const rej31 = await act({ code: ap31.body.code, password: STRONG }, '70.1.0.9');
+    s.eq('activation refuses (generic) when the employee turns out to hold a legacy login', J([rej31.code, !!env.users['person.31@groovy.op']]), J([400, false]));
     // another employee holding the username at activation time refuses (the link would hand over their record)
     emp('E27');
     const a27 = await adm('afnan', { action: 'approve', requestId: (await mkReq('27', '70.0.0.9')).id, employeeId: 'E27', username: 'person.27', role: 'worker' });
