@@ -16,6 +16,7 @@ import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
 import { rowsFor } from '@/logic/departments'
 import { useDepartmentsStore } from './departments'
+import { ensureServerClock, serverNow } from '@/lib/serverClock'
 
 export const useShiftRequestsStore = defineStore('shiftRequests', () => {
   const store = useStore()
@@ -65,7 +66,8 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
   async function create(input: R.ReqInput): Promise<Done> {
     const g = gate()
     if (g) return g
-    const b = R.buildRequest(input, people.value, who.u.value, who.name.value, Date.now(), departments.value)
+    await ensureServerClock()
+    const b = R.buildRequest(input, people.value, who.u.value, who.name.value, serverNow(), departments.value)
     if ('error' in b) return fail(b.error)
     try {
       const id = await store.value.addStaff('Shift Request', () => b.data as unknown as Record<string, unknown>)
@@ -101,7 +103,8 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
     if (g) return g
     if (pendingIds.value.has(id)) return fail('Already saving.')
     const prev = rows.value.find((r) => r._id === id) || null
-    const d = R.decide(prev, action, who.u.value, who.name.value, Date.now(), note)
+    await ensureServerClock()
+    const d = R.decide(prev, action, who.u.value, who.name.value, serverNow(), note)
     if ('error' in d) return fail(d.error)
     // a paid payslip is final: an approval that changes the shift of a day inside one is refused (the same check corrections, leave and overtime make, from a fresh read of the payslips)
     if (action === 'approve') {
@@ -121,7 +124,7 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
       // the server's copy is checked INSIDE the background write: a request someone else already answered cannot be answered twice (the row then goes back)
       write: async () => {
         const cur = await store.value.get<Record<string, unknown>>('Shift Request', id).catch(() => null)
-        const sd = R.decide(cur ? storedRow<R.ShiftReq>('Shift Request', cur) : null, action, who.u.value, who.name.value, Date.now(), note)
+        const sd = R.decide(cur ? storedRow<R.ShiftReq>('Shift Request', cur) : null, action, who.u.value, who.name.value, serverNow(), note)
         if ('error' in sd) throw new Error(sd.error)
         await store.value.updateStaff('Shift Request', id, sd.patch as unknown as Record<string, unknown>)
       },

@@ -182,7 +182,7 @@ module.exports=async function(){
     const un=A({globals:{getDoc:async()=>({exists:()=>false,data:()=>undefined,metadata:{fromCache:true}})}});
     s.ok('a read answered from the device copy FAILS CLOSED: unread, nothing saved',(await un.F.hexitStart('e1',IN())).code==='unread'&&EXIT_W(un).length===0);
     const refused=A({allow:(op,p)=>!/^employee_exits/.test(p)});const rf=await refused.F.hexitStart('e1',IN());
-    s.ok('a write the rules refuse is reported as "rules need publishing", not as success',rf.ok===false&&rf.code==='refused'&&/publishing/.test(rf.message));
+    s.ok('a write the rules refuse is reported as a plain permission message, not as success',rf.ok===false&&rf.code==='refused'&&/do not have permission/.test(rf.message));
     const lo=A({exits:[row()]});
     const all=await lo.F.hexitLoadAll();
     s.ok('hexitLoadAll reads every exit from the server; from the device copy it says unread',all.unread===false&&all.rows.length===1&&(()=>{lo.db.fail.fromCache=true;return true;})());
@@ -673,7 +673,7 @@ module.exports=async function(){
     // mutated source, run against the fake Firestore with the globals the module needs
     const runMutG=(from,to,g)=>{const src=read('js/hrm-exit.js');if(src.indexOf(from)<0)throw new Error('mutation target not found: '+from.slice(0,50));const sb=Object.assign({module:{exports:{}},console},g);vm.runInNewContext(src.replace(from,to),sb,{filename:'hrm-exit.mut.js'});return sb.module.exports;};
     const mkG=()=>{const a=SC.mkApp({exit:true,policies:Object.assign({},SC.ON,POLICY,{workingDaysPerMonth:30}),employees:[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000})],exits:[settledRow()]});
-      return{a,g:Object.assign({},a.db.api,{session:{uid:'u1',name:'Owner One',u:'afnan',role:'owner',email:'afnan@groovy.op'},hrmPolicies:Object.assign({},SC.ON,POLICY),allEmployees:[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000})],db:{}})};};
+      return{a,g:Object.assign({},a.db.api,{hrmEnsureServerClock:async()=>0,hrmServerNow:()=>Date.now(),session:{uid:'u1',name:'Owner One',u:'afnan',role:'owner',email:'afnan@groovy.op'},hrmPolicies:Object.assign({},SC.ON,POLICY),allEmployees:[SC.EMP('e1','Employee A',{joinDate:'2024-03-01',basicSalary:30000})],db:{}})};};
     {const {a,g}=mkG();const Mx=runMutG("tx.update(doc(db,'employees',p.employeeId),b.empPatch);","/* removed */",g);const x=await Mx.hexitClose('e1','');
       s.ok('the SAME-transaction employee write: undone, the exit closes and the person stays ACTIVE (the real code makes them inactive)',x.ok===true&&a.db.docs.get('employee_exits/e1').data.status==='closed'&&a.db.docs.get('employees/e1').data.status==='active');}
     {const {a,g}=mkG();const Mx=runMutG("tx.update(doc(db,'employees',p.employeeId),b.empPatch);","/* removed */",g);void Mx;

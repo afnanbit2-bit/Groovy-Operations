@@ -112,6 +112,7 @@ function hovtPaint(){
 
 /* Approve or reject one day. ONE transaction: the stored decision is read inside it, a changed one gets its old state appended to `edits`. */
 async function hovtDecideDay(empId,date,status){
+  await hrmEnsureServerClock();
   if(!hovtCanApprove())return typeof showToast==='function'?showToast('Only Afnan, Ammar and Mustafa can approve overtime.',true):null;
   const emp=(typeof allEmployees!=='undefined'?allEmployees:[]).find(e=>e&&e._id===empId);
   if(!emp)return showToast('This person was not found. Reload the page.',true);
@@ -132,7 +133,7 @@ async function hovtDecideDay(empId,date,status){
       const ref=doc(db,'overtime_approvals',id);
       const sn=await tx.get(ref);
       const prev=sn.exists()?sn.data():null;
-      const b=hshiftOtApprovalBuild(emp,date,x.k,x.m,status,minutes,session.u,session.name,Date.now(),prev);
+      const b=hshiftOtApprovalBuild(emp,date,x.k,x.m,status,minutes,session.u,session.name,hrmServerNow(),prev);
       if(b.error)throw Object.assign(new Error(b.error),{hovt:true});
       tx.set(ref,b.data);
       row=Object.assign({_id:id},b.data);
@@ -143,7 +144,7 @@ async function hovtDecideDay(empId,date,status){
     showToast(status==='approved'?'Overtime approved':'Overtime rejected');
     hovtPaint();
   }catch(e){
-    showToast(e&&e.hovt?e.message:(/permission|insufficient/i.test(String(e&&e.message))?'Not saved: the rules do not allow it yet (firestore.rules needs publishing).':'Not saved: '+((e&&e.message)||'try again')),true);
+    showToast(e&&e.hovt?e.message:(/permission|insufficient/i.test(String(e&&e.message))?'Could not save. You do not have permission for this change. Tell Ammar or Afnan.':'Not saved: '+((e&&e.message)||'try again')),true);
   }finally{delete _hovtBusy[id];}
 }
 

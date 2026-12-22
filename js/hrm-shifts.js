@@ -1230,7 +1230,8 @@ function _hshiftRefreshViews(){
 async function _hshiftDoExcuse(empId,date,kind,reasonKey){
   if(!hshiftCanExcuse())return typeof showToast==='function'?showToast('Only Afnan, Ammar and Mustafa can excuse a day.',true):null;
   const emp=(typeof allEmployees!=='undefined'?allEmployees:[]).find(e=>e&&e._id===empId);
-  const b=hshiftExcuseBuild(emp,date,kind,reasonKey,session.u,session.name,Date.now());
+  await hrmEnsureServerClock();
+  const b=hshiftExcuseBuild(emp,date,kind,reasonKey,session.u,session.name,hrmServerNow());
   if(b.error)return showToast(b.error,true);
   if(typeof _payTodayPkt==='function'&&date>_payTodayPkt())return showToast('That day has not happened yet.',true);
   if(hshiftExcuseRow(empId,date,kind))return showToast('That day is already excused.');
@@ -1244,7 +1245,7 @@ async function _hshiftDoExcuse(empId,date,kind,reasonKey){
     showToast('Day excused');
     _hshiftRefreshViews();
   }catch(e){
-    showToast(/permission|insufficient/i.test(String(e&&e.message))?'Not saved: the rules do not allow it yet (firestore.rules needs publishing).':'Not saved: '+((e&&e.message)||'try again'),true);
+    showToast(/permission|insufficient/i.test(String(e&&e.message))?'Could not save. You do not have permission for this change. Tell Ammar or Afnan.':'Not saved: '+((e&&e.message)||'try again'),true);
   }finally{delete _hshiftBusy[b.id];}
 }
 // Owners only: take an excuse back (the day counts again). Logged.

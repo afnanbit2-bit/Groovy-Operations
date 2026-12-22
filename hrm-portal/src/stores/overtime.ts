@@ -17,6 +17,7 @@ import * as O from '@/logic/overtime'
 import { useAttendanceStore, type MonthBundle } from './attendance'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
+import { ensureServerClock, serverNow } from '@/lib/serverClock'
 type Rec = Record<string, any>
 const fail = (message: string): Done => ({ ok: false, message })
 
@@ -105,7 +106,8 @@ export const useOvertimeStore = defineStore('overtime', () => {
       return fail('Could not read the saved approval for this day, so nothing was changed. Try again when the connection is back.')
     }
     if (prev) delete prev._id
-    const b = S.otApprovalBuild(emp, date, x.k, x.m, st, minutes == null ? x.m : minutes, att.actingAs, session.name.value, Date.now(), prev)
+    await ensureServerClock()
+    const b = S.otApprovalBuild(emp, date, x.k, x.m, st, minutes == null ? x.m : minutes, att.actingAs, session.name.value, serverNow(), prev)
     if ('error' in b) return fail(b.error)
     return optimistic({
       pending: pendingIds, key: id, ok: st === 'approved' ? 'Overtime approved' : 'Overtime rejected', failWhat: 'Not saved',
