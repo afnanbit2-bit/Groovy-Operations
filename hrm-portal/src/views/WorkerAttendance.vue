@@ -125,6 +125,7 @@ const pips = (n: number, limit: number) => Array.from({ length: limit }, (_, i) 
 .wa-row .cost { font-size: 12.5px; color: var(--text2); flex: 1; min-width: 140px; }
 .wa-tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .wa-tag.amber { background: var(--a-bg); color: var(--a-fg); }
+.wa-tag.muted { background: var(--surface2); color: var(--text2); border: 1px solid var(--border2); }
 .wa-tag.red { background: var(--r-bg); color: var(--r-fg); border: 1px solid color-mix(in srgb, var(--r-fg) 55%, transparent); font-weight: 600; }
 .wa-more { width: 100%; border: 0; border-top: 1px solid var(--border); background: transparent; min-height: 44px; color: var(--text2); font-size: 13px; cursor: pointer; }
 .wa-more:hover { background: var(--surface2); }
