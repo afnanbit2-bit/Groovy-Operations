@@ -23,6 +23,9 @@ export const APPROVERS_DEFAULT: readonly string[] = ['owners', 'mustafa']
 export const OWNER_LOGINS = ['afnan', 'ammar'] as const
 export const APPROVERS_MAX = 20
 export const HALF_CAP_MAX = 31
+/** Annual leave starts after this many months of continuous service (leaveAnnualAfterMonths: whole number 0 to 36; 0 = from day one; missing or bad = 12). */
+export const ANNUAL_AFTER_DEFAULT = 12
+export const ANNUAL_AFTER_MAX = 36
 export const REASON_MIN = 5
 export const REASON_MAX = 300
 export const NOTE_MIN = 10
@@ -70,6 +73,8 @@ export interface LeavePolicy {
   autoDeduct: boolean
   /** Who approves: 'owners' (afnan, ammar) and/or login names (leaveApprovers, a comma-separated list; default owners + mustafa). */
   approvers: string[]
+  /** Months of continuous service (from the join date) before Annual leave starts; 0 = from day one. Casual and Sick are always from day one. */
+  annualAfter: number
   invalid: string[]
 }
 
@@ -129,10 +134,17 @@ export function leavePolicy(p: unknown): LeavePolicy {
     if (isFinite(n) && Math.floor(n) === n && n >= 0 && n <= HALF_CAP_MAX) cap = n
     else invalid.push('leaveHalfDayMonthlyCap')
   }
+  let annualAfter = ANNUAL_AFTER_DEFAULT
+  const aaRaw = src.leaveAnnualAfterMonths
+  if (aaRaw !== undefined && aaRaw !== null && aaRaw !== '') {
+    const n = Number(aaRaw)
+    if (isFinite(n) && Math.floor(n) === n && n >= 0 && n <= ANNUAL_AFTER_MAX) annualAfter = n
+    else invalid.push('leaveAnnualAfterMonths')
+  }
   const hv = Number(src.leaveHalfDayValue)
   return {
     active: src.leaveActive === true, from: isDay(src.leaveFrom) ? (src.leaveFrom as string) : '', yearStart: leaveYearStartOf(src.leaveYearStart), allowance,
-    halfDayValue: hv === 1 ? 1 : 0.5, halfDayMonthlyCap: cap, autoDeduct: src.leaveAutoDeduct !== false, approvers: approversOf(src.leaveApprovers), invalid,
+    halfDayValue: hv === 1 ? 1 : 0.5, halfDayMonthlyCap: cap, autoDeduct: src.leaveAutoDeduct !== false, approvers: approversOf(src.leaveApprovers), annualAfter, invalid,
   }
 }
 /** The approvers list as stored: a comma-separated string, or a list (max 20, no repeats, 'owners' or a login name); anything else = the default. */
@@ -201,6 +213,36 @@ export function leaveActiveOn(pol: LeavePolicy | null | undefined, day: string):
   if (!pol.from) return true
   return isDay(day) && day >= pol.from
 }
+
+// ---- Annual leave starts after N months of continuous service ----------------------------------------------------------
+/** A day plus whole calendar months; the day of the month is kept, or clamped to the last day of a shorter month (31 Aug + 6 = 28 Feb). */
+export function addMonths(day: string, n: number): string {
+  const y = +day.slice(0, 4)
+  const m0 = +day.slice(5, 7) - 1 + n
+  const ty = y + Math.floor(m0 / 12)
+  const tm = ((m0 % 12) + 12) % 12
+  const last = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate()
+  return String(ty).padStart(4, '0') + '-' + String(tm + 1).padStart(2, '0') + '-' + String(Math.min(+day.slice(8, 10), last)).padStart(2, '0')
+}
+/**
+ * The day Annual leave starts for one person: join date + leaveAnnualAfterMonths. '' = no wait (the rule is 0 months, leave is off, or there is no usable join date:
+ * a blank or invalid one counts as ELIGIBLE so nobody loses Annual to a data gap). `join` must already be the usable join date (no batch-seed placeholder).
+ */
+export function annualStart(pol: LeavePolicy | null | undefined, join: unknown): string {
+  if (!pol || !pol.active || !pol.annualAfter || !isDay(join)) return ''
+  return addMonths(join, pol.annualAfter)
+}
+/** Can this person use Annual leave on this leave day? Judged on the leave date, never on the day the request is made. */
+export function annualOpenOn(pol: LeavePolicy | null | undefined, join: unknown, day: string): boolean {
+  const s = annualStart(pol, join)
+  return !s || day >= s
+}
+/** "3 Mar 2027" */
+export const dayText = (d: string) => +d.slice(8, 10) + ' ' + MONTHS[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4)
+/** "after 12 months" / "after 1 month" */
+export const monthsWords = (n: number) => n + (n === 1 ? ' month' : ' months')
+/** The plain line for a person whose Annual leave has not started. */
+export const annualStartLine = (pol: LeavePolicy | null | undefined, start: string) => 'Annual leave starts on ' + dayText(start) + ', after ' + monthsWords(pol ? pol.annualAfter : ANNUAL_AFTER_DEFAULT) + ' of service.'
 
 /**
  * hleaveHolidayFn (with hshiftPolicy / hshiftHolidayOf, js/hrm-shifts.js:173-229): a public holiday only counts while department shift
@@ -343,11 +385,11 @@ export interface Allocation {
  * The ONE function that decides what comes off what, for one person and one leave year. Everything else (balances, the worker list, payroll, reports) reads it.
  *  1. Requests first: approved ones, then pending (they reserve their days). A request takes its own type first and, if that runs short, the next type in SPILL
  *     (an Annual request that runs past Annual takes the rest from Casual). Single-type chains go first so the order of requests cannot change the total.
- *  2. Then absences with no request, in date order (autoDeduct on): the first type in AUTO_ORDER with days left; a half-day absence takes 0.5; what nothing covers is `cut`.
+ *  2. Then absences with no request, in date order (autoDeduct on): the first type in AUTO_ORDER with days left (Annual is skipped on a day before the person's Annual start, see annualStart); a half-day absence takes 0.5; what nothing covers is `cut`.
  *  3. A day an approver reversed takes nothing and is not an absence either (it was approved). Sick leave is never taken automatically.
  * Nothing is stored: the same inputs always give the same answer.
  */
-export function allocate(pol: LeavePolicy | null, requests: RowLike[], empId: string, year: number | string, absences: Absence[] = [], adjustments: AdjustmentLike[] = []): Allocation {
+export function allocate(pol: LeavePolicy | null, requests: RowLike[], empId: string, year: number | string, absences: Absence[] = [], adjustments: AdjustmentLike[] = [], join = ''): Allocation {
   const ys = pol?.yearStart
   const hv = pol?.halfDayValue ?? 0.5
   const rem = {} as Record<LeaveType, number>
@@ -388,14 +430,15 @@ export function allocate(pol: LeavePolicy | null, requests: RowLike[], empId: st
     const list = absences.filter((a) => a && isDay(a.d) && a.d >= w.from && a.d <= w.to && (!pol.from || a.d >= pol.from)).sort((a, b) => a.d.localeCompare(b.d))
     for (const a of list) {
       const adj = rev.get(a.d)
+      const order = AUTO_ORDER.filter((t) => t !== 'annual' || annualOpenOn(pol, join, a.d))
       if (adj) {
-        const back = leaveTypeOk(adj.type) ? adj.type : AUTO_ORDER.find((t) => rem[t] >= a.n) || ''
+      const back = leaveTypeOk(adj.type) ? adj.type : order.find((t) => rem[t] >= a.n) || ''
         events.push({ d: a.d, n: a.n, taken: [], cut: 0, reversed: true, reversedBy: String(adj.byName || adj.by || ''), reason: String(adj.reason || ''), backOn: back })
         continue
       }
       let left = a.n
       const taken: AutoEvent['taken'] = []
-      for (const t of AUTO_ORDER) {
+      for (const t of order) {
         if (left <= 0) break
         const take = Math.min(Math.max(rem[t], 0), left)
         if (take > 0) {
@@ -425,16 +468,16 @@ export function used(requests: RowLike[], empId: string, type: string, year: num
   return n
 }
 /** hleaveBalance: remaining = allowance - used - pending - taken automatically. `auto` carries the person's absences (and reversals) when auto-deduct is wanted in the figures. */
-export function balance(pol: LeavePolicy | null, requests: RowLike[], empId: string, year: number | string, auto?: { absences: Absence[]; adjustments: AdjustmentLike[] }): Record<LeaveType, BalanceLine> {
-  return allocate(pol, requests, empId, year, auto?.absences, auto?.adjustments).lines
+export function balance(pol: LeavePolicy | null, requests: RowLike[], empId: string, year: number | string, auto?: { absences: Absence[]; adjustments: AdjustmentLike[] }, join = ''): Record<LeaveType, BalanceLine> {
+  return allocate(pol, requests, empId, year, auto?.absences, auto?.adjustments, join).lines
 }
 /** What auto-deduction does to a list of absences, over every leave year they touch: the events (taken / cut / reversed) in date order. */
-export function deriveAuto(pol: LeavePolicy | null, requests: RowLike[], empId: string, absences: Absence[], adjustments: AdjustmentLike[] = []): AutoEvent[] {
+export function deriveAuto(pol: LeavePolicy | null, requests: RowLike[], empId: string, absences: Absence[], adjustments: AdjustmentLike[] = [], join = ''): AutoEvent[] {
   if (!pol || !pol.active || !pol.autoDeduct || !absences.length) return []
   const years = new Set<string>()
   for (const a of absences) years.add(leaveYearOf(a.d, pol.yearStart))
   const out: AutoEvent[] = []
-  for (const y of Array.from(years).sort()) if (y) out.push(...allocate(pol, requests, empId, y, absences, adjustments).events)
+  for (const y of Array.from(years).sort()) if (y) out.push(...allocate(pol, requests, empId, y, absences, adjustments, join).events)
   return out.sort((a, b) => a.d.localeCompare(b.d))
 }
 /** The first day an absence can be taken from leave: the later of leaveFrom and the start of the leave year that holds `startDay`. */
@@ -449,9 +492,11 @@ export function autoOn(pol: LeavePolicy | null | undefined, day: string): boolea
 }
 
 /** _hleaveFits: do the request's own days fit what is left? Returns '' or the reason it does not. `auto` = the person's absences so far (days already taken automatically are not available). */
-export function fits(pol: LeavePolicy | null, requests: RowLike[], row: RowLike, statuses: string[], except: string | null, auto?: { absences: Absence[]; adjustments: AdjustmentLike[] }): string {
+export function fits(pol: LeavePolicy | null, requests: RowLike[], row: RowLike, statuses: string[], except: string | null, auto?: { absences: Absence[]; adjustments: AdjustmentLike[] }, join = ''): string {
   if (!leaveTypeOk(row.type)) return ''
   const type = row.type as LeaveType
+  const aStart = type === 'annual' ? annualStart(pol, join) : ''
+  if (aStart && (row.dates || []).some((d) => d < aStart)) return annualStartLine(pol, aStart) + ' Pick Casual or Sick leave, or a day from that date.'
   const allow = pol && pol.allowance ? pol.allowance[type] : null
   const lab = leaveTypeLabel(type)
   if (allow == null) return lab + ' has no yearly allowance set yet. The owners must confirm it with the accountant and enter it in Policy Engine before it can be used.'
@@ -462,8 +507,8 @@ export function fits(pol: LeavePolicy | null, requests: RowLike[], row: RowLike,
   })
   const hv = pol?.halfDayValue ?? 0.5
   for (const y of Object.keys(years)) {
-    const before = allocate(pol, others, row.employeeId as string, y, auto?.absences, auto?.adjustments)
-    const after = allocate(pol, others.concat([{ ...row, _id: '__new__', status: 'pending', createdAt: Number.MAX_SAFE_INTEGER } as RowLike]), row.employeeId as string, y, auto?.absences, auto?.adjustments)
+    const before = allocate(pol, others, row.employeeId as string, y, auto?.absences, auto?.adjustments, join)
+    const after = allocate(pol, others.concat([{ ...row, _id: '__new__', status: 'pending', createdAt: Number.MAX_SAFE_INTEGER } as RowLike]), row.employeeId as string, y, auto?.absences, auto?.adjustments, join)
     if (after.short > before.short + 1e-9) {
       const mine = daysInYear(row, y, pol?.yearStart, hv)
       const chain = SPILL[type]
@@ -510,6 +555,8 @@ export interface ValidateCtx {
   /** this person's absences with no request, and the reversals, when auto-deduct is on (days already taken automatically are not available to a new request) */
   absences?: Absence[]
   adjustments?: AdjustmentLike[]
+  /** the person's usable join date ('' = unknown, which counts as eligible for Annual) */
+  join?: string
 }
 export interface Validated {
   ok: boolean
@@ -556,7 +603,7 @@ export function validateLeave(input: LeaveInput | null | undefined, ctx: Validat
       if (cap) errors.push(cap)
       else {
         const auto = autoOn(pol, c.dates[0]) ? { absences: ctx.absences || [], adjustments: ctx.adjustments || [] } : undefined
-        const fit = fits(pol, ctx.requests || [], { employeeId: eid, type: o.type as LeaveType, halfDay: half, dates: c.dates }, ['approved', 'pending'], null, auto)
+        const fit = fits(pol, ctx.requests || [], { employeeId: eid, type: o.type as LeaveType, halfDay: half, dates: c.dates }, ['approved', 'pending'], null, auto, ctx.join || '')
         if (fit) errors.push(fit)
       }
     }
@@ -609,6 +656,7 @@ const oldState = (r: LeaveRow) => ({ status: r.status, decidedBy: r.decidedBy, d
 export type LeaveAction = 'approve' | 'reject' | 'cancel'
 export interface DecideCtx {
   emp?: EmpLike | null
+  join?: string
   policy?: LeavePolicy
   requests?: RowLike[]
   absences?: Absence[]
@@ -631,7 +679,7 @@ export function decideLeave(prev: LeaveRow | null | undefined, action: string, n
     const pol = ctx.policy || leavePolicy({})
     if (!pol.active) return { error: 'Leave is switched off. An owner turns it on in Policy Engine (Leave Active).' }
     const auto = autoOn(pol, (prev.dates && prev.dates[0]) || prev.from) ? { absences: ctx.absences || [], adjustments: ctx.adjustments || [] } : undefined
-    const fit = fits(pol, ctx.requests || [], prev, ['approved'], prev._id ?? null, auto)
+    const fit = fits(pol, ctx.requests || [], prev, ['approved'], prev._id ?? null, auto, ctx.join || '')
     if (fit) return { error: fit }
     const hit = overlap((ctx.requests || []).filter((r) => r && r.status === 'approved'), prev.employeeId, prev.dates, prev._id ?? null)
     if (hit) return { error: 'Approved leave (' + hit.from + (hit.to !== hit.from ? ' to ' + hit.to : '') + ') already covers one of those days.' }

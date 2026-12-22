@@ -1,6 +1,6 @@
 // The leave rules in plain words, for the worker (My leave and Home). Built from the LIVE settings (the worker-readable copy hrm_policy_public/leave), never typed numbers.
 // English, and Urdu (a DRAFT from the approved mock, not yet reviewed by a native speaker: flagged in the PR). Pure: no store, no clock beyond the day passed in.
-import { AUTO_ORDER, leaveYearRange, leaveYearOf, type LeavePolicy, type LeaveType } from './leave'
+import { AUTO_ORDER, annualStart, leaveYearRange, leaveYearOf, type LeavePolicy, type LeaveType } from './leave'
 
 export type Lang = 'en' | 'ur'
 export interface RuleRow {
@@ -18,6 +18,8 @@ export interface RuleWords {
   perYear: string
   tn: Record<LeaveType, string>
   tx: Record<LeaveType, string>
+  /** When Annual leave has not started for this person: the one line with their start date (the Annual tile is then not shown); '' otherwise. */
+  annualLine: string
   rows: RuleRow[]
 }
 
@@ -44,11 +46,14 @@ export function yearOfWords(pol: LeavePolicy, today: string): { from: string; to
   return leaveYearRange(leaveYearOf(base, pol.yearStart), pol.yearStart)
 }
 
-export function ruleWords(pol: LeavePolicy, lang: Lang, today: string): RuleWords {
+export function ruleWords(pol: LeavePolicy, lang: Lang, today: string, join = ''): RuleWords {
   const A = pol.allowance
   const y = yearOfWords(pol, today)
   const auto = pol.autoDeduct
-  const names = AUTO_ORDER.map((t) => (lang === 'ur' ? URDU_TYPE[t] : EN_TYPE[t]))
+  const aStart = annualStart(pol, join)
+  const held = !!aStart && today < aStart && !!A.annual
+  const am = pol.annualAfter
+  const names = AUTO_ORDER.filter((t) => t !== 'annual' || !held).map((t) => (lang === 'ur' ? URDU_TYPE[t] : EN_TYPE[t]))
   const cap = pol.halfDayMonthlyCap
   const full = pol.halfDayValue === 1
   if (lang === 'en') {
@@ -60,12 +65,24 @@ export function ruleWords(pol: LeavePolicy, lang: Lang, today: string): RuleWord
       rulesH: 'The rules',
       perYear: 'days a year',
       tn: { annual: 'Annual leave', casual: 'Casual leave', sick: 'Sick leave' },
+      annualLine: held ? 'Annual leave starts on ' + dayWords(aStart) + ', after ' + am + (am === 1 ? ' month' : ' months') + ' of service.' : '',
       tx: {
         annual: A.annual ? 'For rest, travel and time with family.' : 'Not available.',
         casual: A.casual ? 'For small things that come up, like a family errand or a bank visit.' : 'Not available.',
         sick: A.sick ? 'For when you are ill. Only by request, it is never taken for you.' : 'Not available.',
       },
       rows: [
+        ...(A.annual && am > 0
+          ? [
+              {
+                ico: 'cal',
+                h: 'When Annual leave starts',
+                p: held
+                  ? ['Annual leave starts after ' + am + (am === 1 ? ' month' : ' months') + ' of continuous service. Yours starts on ' + dayWords(aStart) + '.', 'Casual and Sick leave are available from your first day.' + (auto ? ' Until Annual starts, an absence with no request comes off Casual first.' : '')]
+                  : ['Annual leave starts after ' + am + (am === 1 ? ' month' : ' months') + ' of continuous service. You have passed this, so Annual leave is open to you. Casual and Sick leave are available from your first day.'],
+              },
+            ]
+          : []),
         { ico: 'half', h: 'Half-days', p: [cap ? 'A half-day counts as ' + (full ? '1 full day' : 'half a day') + '. You can take ' + (cap === 1 ? 'only 1 half-day a month' : cap + ' half-days a month') + '.' : 'Half-days are not available.'] },
         { ico: 'coins', h: 'No unpaid leave', p: ['GRVY has no unpaid leave. When your paid days are finished, a day off is an absence.'] },
         {
@@ -73,7 +90,7 @@ export function ruleWords(pol: LeavePolicy, lang: Lang, today: string): RuleWord
           h: 'If you are absent and sent no request',
           p: auto
             ? [
-                'You do not need to do anything. 1 day comes off ' + names[0] + '. When ' + names[0] + ' is finished, it comes off ' + names[1] + '. When both are finished, the day is an absence and the pay for that day is cut.',
+                'You do not need to do anything. 1 day comes off ' + names[0] + '. ' + (names[1] ? 'When ' + names[0] + ' is finished, it comes off ' + names[1] + '. When both are finished' : 'When ' + names[0] + ' is finished') + ', the day is an absence and the pay for that day is cut.',
                 'Sick leave is only by request. If you send a request first and it is approved, the days come off the type you chose.',
                 'If an absence was taken by mistake, ask HR. They can reverse it and the day goes back to your leave.',
               ]
@@ -92,12 +109,24 @@ export function ruleWords(pol: LeavePolicy, lang: Lang, today: string): RuleWord
     rulesH: 'اصول',
     perYear: 'دن ہر سال',
     tn: URDU_TYPE,
+    annualLine: held ? 'سالانہ چھٹی ' + dayWords(aStart, 'ur') + ' سے شروع ہوگی، ' + am + ' مہینے کی ملازمت کے بعد۔' : '',
     tx: {
       annual: A.annual ? 'آرام، سفر اور گھر والوں کے ساتھ وقت کے لیے۔' : 'دستیاب نہیں۔',
       casual: A.casual ? 'چھوٹے اچانک کاموں کے لیے، جیسے گھر کا کوئی کام یا بینک جانا۔' : 'دستیاب نہیں۔',
       sick: A.sick ? 'بیماری کے لیے۔ صرف آپ کی درخواست پر، یہ خود بخود نہیں کٹتی۔' : 'دستیاب نہیں۔',
     },
     rows: [
+      ...(A.annual && am > 0
+        ? [
+            {
+              ico: 'cal',
+              h: 'سالانہ چھٹی کب شروع ہوتی ہے',
+              p: held
+                ? ['سالانہ چھٹی ' + am + ' مہینے مسلسل ملازمت کے بعد شروع ہوتی ہے۔ آپ کی سالانہ چھٹی ' + dayWords(aStart, 'ur') + ' سے شروع ہوگی۔', 'اتفاقیہ اور بیماری کی چھٹی پہلے دن سے ملتی ہے۔' + (auto ? ' جب تک سالانہ چھٹی شروع نہیں ہوتی، درخواست کے بغیر غیر حاضری پہلے اتفاقیہ چھٹی میں سے کٹتی ہے۔' : '')]
+                : ['سالانہ چھٹی ' + am + ' مہینے مسلسل ملازمت کے بعد شروع ہوتی ہے۔ آپ یہ مدت پوری کر چکے ہیں، اس لیے سالانہ چھٹی آپ کے لیے کھلی ہے۔ اتفاقیہ اور بیماری کی چھٹی پہلے دن سے ملتی ہے۔'],
+            },
+          ]
+        : []),
       { ico: 'half', h: 'آدھے دن کی چھٹی', p: [cap ? 'آدھے دن کی چھٹی ' + (full ? 'پورا 1 دن' : 'آدھا دن') + ' گنی جاتی ہے۔ ایک مہینے میں ' + (cap === 1 ? 'صرف 1' : cap) + ' آدھے دن کی چھٹی لی جا سکتی ہے۔' : 'آدھے دن کی چھٹی دستیاب نہیں۔'] },
       { ico: 'coins', h: 'بغیر تنخواہ چھٹی نہیں', p: ['GRVY میں بغیر تنخواہ کی چھٹی نہیں ہوتی۔ جب آپ کی چھٹیاں ختم ہو جائیں تو چھٹی کا دن غیر حاضری شمار ہوتا ہے۔'] },
       {
@@ -105,7 +134,7 @@ export function ruleWords(pol: LeavePolicy, lang: Lang, today: string): RuleWord
         h: 'اگر آپ غیر حاضر ہوں اور درخواست نہ دی ہو',
         p: auto
           ? [
-              'آپ کو کچھ کرنے کی ضرورت نہیں۔ ہر ایسے دن کے بدلے 1 دن ' + names[0] + ' میں سے کٹتا ہے۔ ' + names[0] + ' ختم ہو جائے تو ' + names[1] + ' میں سے کٹتا ہے۔ دونوں ختم ہو جائیں تو وہ دن غیر حاضری شمار ہوتا ہے اور اس دن کی تنخواہ کٹتی ہے۔',
+              'آپ کو کچھ کرنے کی ضرورت نہیں۔ ہر ایسے دن کے بدلے 1 دن ' + names[0] + ' میں سے کٹتا ہے۔ ' + (names[1] ? names[0] + ' ختم ہو جائے تو ' + names[1] + ' میں سے کٹتا ہے۔ دونوں ختم ہو جائیں تو' : names[0] + ' ختم ہو جائے تو') + ' وہ دن غیر حاضری شمار ہوتا ہے اور اس دن کی تنخواہ کٹتی ہے۔',
               'بیماری کی چھٹی صرف درخواست پر ملتی ہے۔ اگر آپ پہلے درخواست دیں اور وہ منظور ہو جائے تو دن اسی چھٹی میں سے کٹتے ہیں جو آپ نے چُنی۔',
               'اگر کوئی غیر حاضری غلطی سے لگ گئی ہو تو اپنے منظور کنندہ سے کہیں۔ وہ اسے واپس کر سکتے ہیں اور دن آپ کی چھٹی میں واپس آ جاتا ہے۔',
             ]
@@ -118,8 +147,8 @@ export function ruleWords(pol: LeavePolicy, lang: Lang, today: string): RuleWord
 }
 
 /** The one-line rule for Home: "No unpaid leave. If you are absent without a request, 1 day comes off Annual, then Casual." */
-export function homeRule(pol: LeavePolicy): string {
-  return pol.autoDeduct ? 'No unpaid leave. If you are absent without a request, 1 day comes off Annual, then Casual.' : 'No unpaid leave. An absence without a request is cut from pay.'
+export function homeRule(pol: LeavePolicy, annualHeld = false): string {
+  return pol.autoDeduct ? 'No unpaid leave. If you are absent without a request, 1 day comes off ' + (annualHeld ? 'Casual.' : 'Annual, then Casual.') : 'No unpaid leave. An absence without a request is cut from pay.'
 }
 
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']

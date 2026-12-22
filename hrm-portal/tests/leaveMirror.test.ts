@@ -33,13 +33,13 @@ afterEach(() => {
 })
 
 describe('logic/leaveMirror', () => {
-  it('copies exactly the ten keys plus updatedAt, with the leave maths\' own defaults for a missing or bad value', () => {
+  it('copies exactly the eleven keys plus updatedAt, with the leave maths\' own defaults for a missing or bad value', () => {
     expect(leaveMirrorOf({ leaveActive: true, leaveFrom: '2026-12-18', leaveYearStart: '01-01', leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 1, leaveHalfDayMonthlyCap: 2, leaveAutoDeduct: false, leaveApprovers: 'owners,sara', holidays: [{ date: '2026-12-25', name: 'Quaid-e-Azam Day' }], shiftTemplatesActive: true, paygrades: {} }, 5)).toEqual({
-      leaveActive: true, leaveFrom: '2026-12-18', leaveYearStart: '01-01', leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 1, leaveHalfDayMonthlyCap: 2, leaveAutoDeduct: false, leaveHolidays: ['2026-12-25'], updatedAt: 5,
+      leaveActive: true, leaveFrom: '2026-12-18', leaveYearStart: '01-01', leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 1, leaveHalfDayMonthlyCap: 2, leaveAutoDeduct: false, leaveAnnualAfterMonths: 12, leaveHolidays: ['2026-12-25'], updatedAt: 5,
     })
     // the approvers list is NOT copied: a worker has no use for it
     expect(leaveMirrorOf({ leaveApprovers: 'owners' }, 1)).not.toHaveProperty('leaveApprovers')
-    expect(leaveMirrorOf({}, 9)).toEqual({ leaveActive: false, leaveFrom: '', leaveYearStart: '01-01', leaveDaysAnnual: 0, leaveDaysCasual: 0, leaveDaysSick: 0, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveHolidays: [], updatedAt: 9 })
+    expect(leaveMirrorOf({}, 9)).toEqual({ leaveActive: false, leaveFrom: '', leaveYearStart: '01-01', leaveDaysAnnual: 0, leaveDaysCasual: 0, leaveDaysSick: 0, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveAnnualAfterMonths: 12, leaveHolidays: [], updatedAt: 9 })
     expect(leaveMirrorOf(null, 1).leaveDaysAnnual).toBe(0)
     const bad = leaveMirrorOf({ leaveActive: 'true', leaveFrom: 'soon', leaveYearStart: '13-40', leaveDaysAnnual: 7.5, leaveDaysCasual: 999, leaveDaysSick: '', leaveHalfDayValue: 0.75, leaveHalfDayMonthlyCap: 40, leaveAutoDeduct: 'maybe' }, 1)
     expect(bad).toMatchObject({ leaveActive: false, leaveFrom: '', leaveYearStart: '01-01', leaveDaysAnnual: 0, leaveDaysCasual: 0, leaveDaysSick: 0, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true })
@@ -59,7 +59,21 @@ describe('logic/leaveMirror', () => {
     // a copy written before leave rules v2 is still read, with the defaults
     expect(leavePolicy(leaveMirrorRead({ leaveActive: true, leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7 }))).toMatchObject({ halfDayValue: 0.5, halfDayMonthlyCap: 1, autoDeduct: true })
   })
-  it('leaveMirrorSame compares the ten keys only, and a missing or older copy is never the same', () => {
+  it('the 12-month rule: the copy carries leaveAnnualAfterMonths (bad = 12); a copy without the key reads as 12; one with it is read as written', () => {
+    expect(leaveMirrorOf({ leaveAnnualAfterMonths: 6 }, 1).leaveAnnualAfterMonths).toBe(6)
+    expect(leaveMirrorOf({ leaveAnnualAfterMonths: 0 }, 1).leaveAnnualAfterMonths).toBe(0)
+    for (const bad of [37, -1, 1.5, 'x', '', null, undefined]) expect(leaveMirrorOf({ leaveAnnualAfterMonths: bad }, 1).leaveAnnualAfterMonths).toBe(12)
+    const base = { leaveActive: true, leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7 }
+    expect(leavePolicy(leaveMirrorRead(base)).annualAfter).toBe(12) // key absent (rules not yet published, or an old copy)
+    expect(leavePolicy(leaveMirrorRead({ ...base, leaveAnnualAfterMonths: 3 })).annualAfter).toBe(3) // key present
+    expect(leavePolicy(leaveMirrorRead({ ...base, leaveAnnualAfterMonths: 0 })).annualAfter).toBe(0)
+    // an old copy without the key is stale, so the owner is asked to press Update worker copy again
+    const p = { leaveActive: true, leaveDaysAnnual: 7 }
+    const old = { ...leaveMirrorOf(p, 1) } as Record<string, unknown>
+    delete old.leaveAnnualAfterMonths
+    expect(leaveMirrorSame(old, p)).toBe(false)
+  })
+  it('leaveMirrorSame compares the eleven keys only, and a missing or older copy is never the same', () => {
     const p = { leaveActive: true, leaveDaysAnnual: 7 }
     const c = leaveMirrorOf(p, 1)
     expect(leaveMirrorSame(c as unknown as Record<string, unknown>, p)).toBe(true)
@@ -85,6 +99,7 @@ describe('parity with the main app builder', () => {
       { leaveActive: 'true', leaveFrom: 'soon', leaveYearStart: '13-40', leaveDaysAnnual: 7.5, leaveDaysCasual: 999, leaveDaysSick: '' },
       { leaveActive: false, leaveFrom: '2026-02-30', leaveYearStart: '02-29', leaveDaysAnnual: '7', leaveDaysCasual: -1, leaveDaysSick: null },
       { leaveDaysAnnual: undefined, leaveYearStart: 5, holidays: [{ date: '2026-12-25' }], paygrades: { P1: {} } },
+      { leaveActive: true, leaveAnnualAfterMonths: 0 }, { leaveActive: true, leaveAnnualAfterMonths: 36 }, { leaveAnnualAfterMonths: 37 }, { leaveAnnualAfterMonths: '6' }, { leaveAnnualAfterMonths: 2.5 }, { leaveAnnualAfterMonths: '' }, { leaveAnnualAfterMonths: null },
     ]
     for (const c of cases) expect(JSON.parse(JSON.stringify(leaveMirrorOf(c as Record<string, unknown>, 7)))).toEqual(JSON.parse(JSON.stringify(O.hleaveMirror(c, 7))))
   })
@@ -132,7 +147,7 @@ describe('the Policy save writes the copy', () => {
     const w = W(f).filter((c) => c.collection === 'hrm_policy_public')
     expect(w).toHaveLength(1)
     expect(w[0].id).toBe('leave')
-    expect(Object.keys(w[0].data!).sort()).toEqual(['leaveActive', 'leaveAutoDeduct', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveFrom', 'leaveHalfDayMonthlyCap', 'leaveHalfDayValue', 'leaveHolidays', 'leaveYearStart', 'updatedAt'])
+    expect(Object.keys(w[0].data!).sort()).toEqual(['leaveActive', 'leaveAnnualAfterMonths', 'leaveAutoDeduct', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveFrom', 'leaveHalfDayMonthlyCap', 'leaveHalfDayValue', 'leaveHolidays', 'leaveYearStart', 'updatedAt'])
     expect(w[0].data).toMatchObject({ leaveActive: true, leaveDaysAnnual: 7, leaveDaysCasual: 9, leaveDaysSick: 7, leaveYearStart: '01-01', leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveHolidays: [] })
     expect(typeof w[0].data!.updatedAt).toBe('number')
     expect(f.peek('hrm_policy_public', 'leave')).toMatchObject({ leaveDaysCasual: 9 })

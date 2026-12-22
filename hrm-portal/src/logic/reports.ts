@@ -11,7 +11,7 @@ import { fmtDate } from './format'
 import type { FmtKey } from './charts'
 import { isActiveEmployee } from './active'
 import { addDays } from './holidays'
-import { balance, leavePolicy, leaveYearOf, type Absence, type AdjustmentLike, type LeaveRow } from './leave'
+import { annualStart, balance, leavePolicy, leaveYearOf, type Absence, type AdjustmentLike, type LeaveRow } from './leave'
 type Rec = Record<string, any>
 
 export const r1 = (v: number) => Math.round(v * 10) / 10
@@ -276,11 +276,17 @@ export const REPORTS: ReportDef[] = [
       o.cas = l.cas; o.sick = l.sick; o.ann = l.ann; o.au = l.au; o.t = l.lv; o.hd = l.halfPaid
       o.st = l.days.indexOf(env.today) >= 0 ? P('On leave today', 'gray') : P('At work', 'gray')
       if (rowsOk) {
-        const b = balance(lp, env.leave!.rows, p.id, leaveYearOf(env.today, lp.yearStart), env.leave!.auto && !env.leave!.autoUnread ? { absences: env.leave!.auto.absences[p.id] || [], adjustments: env.leave!.auto.adjustments } : undefined)
+        const b = balance(lp, env.leave!.rows, p.id, leaveYearOf(env.today, lp.yearStart), env.leave!.auto && !env.leave!.autoUnread ? { absences: env.leave!.auto.absences[p.id] || [], adjustments: env.leave!.auto.adjustments } : undefined, p.joined)
         const left = (x: { allowance: number | null; remaining: number | null }) => (x.allowance == null || x.remaining == null ? 0 : Math.max(0, x.remaining))
         o.la = left(b.annual); o.lc = left(b.casual); o.ls = left(b.sick)
         o.none = (['annual', 'casual', 'sick'] as const).filter((k) => b[k].allowance != null && (b[k].remaining ?? 1) <= 0).length ? 1 : 0
         o.pend = env.leave!.rows.filter((r) => r.employeeId === p.id && r.status === 'pending').length
+        // Annual has not started for this person: no Annual figure at all (null shows as a dash), and it is not counted as "none left"
+        const aFrom = annualStart(lp, p.joined)
+        if (aFrom && env.today < aFrom) {
+          o.ann = null; o.la = null
+          o.none = (['casual', 'sick'] as const).filter((k) => b[k].allowance != null && (b[k].remaining ?? 1) <= 0).length ? 1 : 0
+        }
       } else {
         o.la = 0; o.lc = 0; o.ls = 0; o.none = 0; o.pend = 0
       }

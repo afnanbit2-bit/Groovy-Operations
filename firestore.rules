@@ -649,8 +649,9 @@ service cloud.firestore {
       allow delete: if false;
       function hppLeaveOk(d) {
         // Leave rules v2 (Dec 2026): + half-day value and monthly cap, the auto-deduct switch and the holiday dates the worker view needs
-        return d.keys().hasOnly(['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveHolidays','updatedAt'])
-          && d.keys().hasAll(['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveHolidays','updatedAt'])
+        // Annual after N months (Dec 2026): + leaveAnnualAfterMonths, whole months 0..36 (a copy without it is read as 12)
+        return d.keys().hasOnly(['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveAnnualAfterMonths','leaveHolidays','updatedAt'])
+          && d.keys().hasAll(['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveAnnualAfterMonths','leaveHolidays','updatedAt'])
           && d.leaveActive is bool
           && d.leaveFrom is string && d.leaveFrom.size() <= 10
           && d.leaveYearStart is string && d.leaveYearStart.size() == 5
@@ -660,6 +661,7 @@ service cloud.firestore {
           && d.leaveHalfDayValue in [0.5, 1]
           && d.leaveHalfDayMonthlyCap is int && d.leaveHalfDayMonthlyCap >= 0 && d.leaveHalfDayMonthlyCap <= 31
           && d.leaveAutoDeduct is bool
+          && d.leaveAnnualAfterMonths is int && d.leaveAnnualAfterMonths >= 0 && d.leaveAnnualAfterMonths <= 36
           && d.leaveHolidays is list && d.leaveHolidays.size() <= 60
           && d.updatedAt is int;
       }
