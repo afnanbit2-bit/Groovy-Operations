@@ -1,0 +1,30 @@
+{
+  "tool": "rules-publish",
+  "version": 1,
+  "mode": "fetch",
+  "project": "groovy-gatepass",
+  "status": "fetched",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2026-12-22T09:01:57.563Z",
+  "who": "",
+  "what": "",
+  "warnings": [],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 9c24dd5c6b95a706da7cd5ac7b405ef3, 143,733 B, projects/groovy-gatepass/rulesets/8ed0746a-8df9-4a0f-bc2a-4118d43de10f, released 2026-12-20T14:43:51.574428Z",
+    "rollback copy saved: ROLLBACK-live-20261222-0901utc-9c24dd5c.rules"
+  ],
+  "expectedLiveMd5": "9c24dd5c6b95a706da7cd5ac7b405ef3",
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "9c24dd5c6b95a706da7cd5ac7b405ef3",
+    "bytes": 143733,
+    "rulesetName": "projects/groovy-gatepass/rulesets/8ed0746a-8df9-4a0f-bc2a-4118d43de10f",
+    "updateTime": "2026-12-20T14:43:51.574428Z",
+    "file": "ROLLBACK-live-20261222-0901utc-9c24dd5c.rules",
+    "nodes": null
+  },
+  "message": "live md5 9c24dd5c6b95a706da7cd5ac7b405ef3 (143,733 B)",
+  "endedAt": "2026-12-22T09:01:58.412Z"
+}
