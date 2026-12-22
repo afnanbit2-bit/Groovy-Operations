@@ -1,0 +1,30 @@
+{
+  "tool": "rules-publish",
+  "version": 1,
+  "mode": "publish",
+  "project": "groovy-gatepass",
+  "status": "stopped",
+  "stop": "LIVE_MD5_MISMATCH",
+  "exit": 10,
+  "startedAt": "2026-12-22T09:55:11.901Z",
+  "who": "Afnan via Claude session",
+  "what": "Rules diet AB: sp() string lists + 15 helpers; live 9c24dd5c -> 16,696 nodes; behaviour identical",
+  "warnings": [],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 6cd1f06b54fec280e486e66db336715d, 142,622 B, projects/groovy-gatepass/rulesets/8a0378c4-cca2-4d18-b911-57152aa63fd1, released 2026-12-22T09:09:11.585596Z",
+    "rollback copy saved: ROLLBACK-live-20261222-0955utc-6cd1f06b.rules"
+  ],
+  "expectedLiveMd5": "9c24dd5c6b95a706da7cd5ac7b405ef3",
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "6cd1f06b54fec280e486e66db336715d",
+    "bytes": 142622,
+    "rulesetName": "projects/groovy-gatepass/rulesets/8a0378c4-cca2-4d18-b911-57152aa63fd1",
+    "updateTime": "2026-12-22T09:09:11.585596Z",
+    "file": "ROLLBACK-live-20261222-0955utc-6cd1f06b.rules",
+    "nodes": null
+  },
+  "message": "Live is 6cd1f06b54fec280e486e66db336715d, expected 9c24dd5c6b95a706da7cd5ac7b405ef3. Someone else published. Take the saved live text as the new base, add the missed ledger row, rebuild the candidate. Nothing was changed.",
+  "endedAt": "2026-12-22T09:55:12.616Z"
+}

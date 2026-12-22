@@ -21,6 +21,7 @@ function qin() { return isQaRead() || signedIn(); }
 function qom() { return isQaRead() || isOM(); }
 function qdn() { return isQaRead() || isDenimReader(); }
 function ruid() { return request.auth.uid; }
+function dp(c, id) { return /databases/$(database)/documents/$(c)/$(id); }
 function isQaRead() { return isQa() && request.method in ['get', 'list']; }
 function rqd() { return request.resource.data; }
 function rsd() { return resource.data; }
@@ -56,24 +57,24 @@ return signedIn() && userEmail() in ['ammar@groovy.op','afnan@groovy.op'];
 }
 function tbListAdmin(listId) {
 return listId is string
-&& exists(/databases/$(database)/documents/board_lists/$(listId))
-&& get(/databases/$(database)/documents/board_lists/$(listId)).data.adminUid == ruid();
+&& exists(dp('board_lists', listId))
+&& get(dp('board_lists', listId)).data.adminUid == ruid();
 }
 function tbQaList(listId) {
 return listId is string
-&& exists(/databases/$(database)/documents/board_lists/$(listId))
-&& get(/databases/$(database)/documents/board_lists/$(listId)).data.adminUid == ruid()
-&& get(/databases/$(database)/documents/board_lists/$(listId)).data.get('qa', false) == true;
+&& exists(dp('board_lists', listId))
+&& get(dp('board_lists', listId)).data.adminUid == ruid()
+&& get(dp('board_lists', listId)).data.get('qa', false) == true;
 }
 function tbQaSame(d, r) { return d.get('qa', false) == r.get('qa', false); }
 function tbOwnsItem(itemId) {
-return exists(/databases/$(database)/documents/board_items/$(itemId))
-&& get(/databases/$(database)/documents/board_items/$(itemId)).data.ownerUid == ruid();
+return exists(dp('board_items', itemId))
+&& get(dp('board_items', itemId)).data.ownerUid == ruid();
 }
 function tbCanReadItem(itemId) {
-return exists(/databases/$(database)/documents/board_items/$(itemId))
-&& ( get(/databases/$(database)/documents/board_items/$(itemId)).data.visibility == 'shared'
-|| get(/databases/$(database)/documents/board_items/$(itemId)).data.ownerUid == ruid() );
+return exists(dp('board_items', itemId))
+&& ( get(dp('board_items', itemId)).data.visibility == 'shared'
+|| get(dp('board_items', itemId)).data.ownerUid == ruid() );
 }
 function tbLockOk() {
 let r = rsd();
@@ -199,7 +200,7 @@ allow create: if isProdOps()
 && rqg('type', '').matches('^[a-z][a-z_]{1,39}$')
 && rqg('data', {}) is map
 && phHistoryShapeOk(rqd())
-&& existsAfter(/databases/$(database)/documents/pos/$(doc));
+&& existsAfter(dp('pos', doc));
 }
 }
 match /bundles/{doc}              { allow read: if qin(); allow write: if signedIn(); }
@@ -293,7 +294,7 @@ match /po_issue_requests/{doc}    { allow read: if qin(); allow write: if signed
 match /po_edit_requests/{doc}     { allow read: if qin(); allow write: if signedIn(); }
 match /po_shortfalls/{doc}        { allow read: if qin(); allow write: if signedIn(); }
 function acctClosed(month) {
-return month is string && exists(/databases/$(database)/documents/acct_closes/$(month));
+return month is string && exists(dp('acct_closes', month));
 }
 function acctControl() {
 let r = rsd();
@@ -336,7 +337,7 @@ return isStoreAccounts()
 }
 function whConfValid(id) {
 let d = rqd();
-let sale = get(/databases/$(database)/documents/wh_sales/$(d.whOrder)).data;
+let sale = get(dp('wh_sales', d.whOrder)).data;
 return id.matches('^whs_.+')
 && d.type == 'cash_in' && d.status == 'posted'
 && d.whOrder is string && d.whOrder.matches('^[A-Z0-9][A-Z0-9._-]{1,39}$')
@@ -547,7 +548,7 @@ function psReadOwn() {
 let e = rsg('employeeId', '');
 return signedIn() && e is string && e.size() > 0
 && ( rtk().get('empId', '') == e
-|| empIsMine(get(/databases/$(database)/documents/employees/$(e)).data) );
+|| empIsMine(get(dp('employees', e)).data) );
 }
 match /payslips/{doc} {
 allow read:   if qom() || psReadOwn();
@@ -564,7 +565,7 @@ allow delete: if (isOwner() || isMustafa())
 }
 function sdMirrors(id) {
 let d = rqd();
-let e = get(/databases/$(database)/documents/employees/$(id)).data;
+let e = get(dp('employees', id)).data;
 return kEq(d, ['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
 && d.employeeId == id
 && d.name == e.get('name', '')
@@ -581,7 +582,7 @@ allow create, update: if isOM()
 && empId.matches('^[A-Za-z0-9_-]{1,64}$')
 && sdMirrors(empId);
 allow delete: if isOwner()
-&& !existsAfter(/databases/$(database)/documents/employees/$(empId));
+&& !existsAfter(dp('employees', empId));
 }
 function pbuyUser() { return userEmail().split('@')[0]; }
 function pbuyNear(ms) { return ms is int && nearMs(ms, 300000); }
@@ -600,8 +601,8 @@ return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
 }
 function pbuyCreateOk(id) {
 let d  = rqd();
-let sd = get(/databases/$(database)/documents/staff_directory/$(d.employeeId)).data;
-let pr = get(/databases/$(database)/documents/shopify_products/$(d.variantId)).data;
+let sd = get(dp('staff_directory', d.employeeId)).data;
+let pr = get(dp('shopify_products', d.variantId)).data;
 let ld = get(/databases/$(database)/documents/hrm_discounts/current).data.ladder;
 return id.matches('^EP-[0-9]{8}-[A-Za-z0-9]{8}$')
 && kEq(d, ['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
@@ -644,7 +645,7 @@ return isOwner()
 }
 function pbuyBillOk() {
 let r = rsd(); let n = rqd();
-let s = getAfter(/databases/$(database)/documents/payslips/$(n.billedOnPayslip)).data;
+let s = getAfter(dp('payslips', n.billedOnPayslip)).data;
 return (isOwner() || isMustafa())
 && r.status == 'recorded' && n.status == 'billed'
 && dko(['status','billedOnPayslip','billedAt'])
@@ -656,7 +657,7 @@ return (isOwner() || isMustafa())
 }
 function pbuyCreditOk() {
 let r = rsd(); let n = rqd();
-let s = getAfter(/databases/$(database)/documents/payslips/$(n.creditSlipId)).data;
+let s = getAfter(dp('payslips', n.creditSlipId)).data;
 return (isOwner() || isMustafa())
 && r.status == 'void' && r.creditOpen == true && r.creditAmount is int && r.creditAmount > 0 && n.creditOpen == false
 && dko(['creditOpen','creditSlipId','creditAppliedAt'])
@@ -776,7 +777,13 @@ return isMustafa()
 || (d.status == 'paused' && n.status == 'active' && k.hasOnly(['status']))
 || (d.status == 'active' && n.status == 'active' && k.hasOnly(['remainingBalance','paymentHistory']))
 || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
-&& n.remainingBalance == 0 && n.completedAt is int));
+&& n.remainingBalance == 0 && n.completedAt is int)
+|| (!empIsMine(get(dp('employees', d.employeeId)).data) && ((d.status == 'pending' && n.status == 'active' && n.approvedAt is int && n.approvedByU == pbuyUser() && n.get('editedBy', '') != pbuyUser()
+&& n.get('override', null) == null
+&& k.hasOnly(['status','approvedBy','approvedByU','approvedAt','startMonth','endMonth','policySnapshot','eligibility','override','gradeAtApproval','basisAmount','basisKind']))
+|| (n.get('editedBy', '') == pbuyUser() && d.status == n.status
+&& (k.hasOnly(['reason','notes','requestNote','editedAt','editedBy','editedByName']) && d.status in ['pending','active','paused']
+|| d.status == 'pending' && lnCalcCore(n) && k.hasOnly(['reason','requestNote','eligibility','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind','remainingBalance','editedAt','editedBy','editedByName']))))));
 }
 match /loans/{doc} {
 allow read:   if qom() || psReadOwn();
@@ -942,7 +949,7 @@ return kEq(d, ['employeeId','employeeName','employeeUsername','type','from','to'
 && d.decidedAt > 0 && nearMs(d.decidedAt, 300000)
 && (d.status == 'approved' || (d.note.size() >= 10 && !d.note.matches(' +')))
 && (d.status != 'approved' || (d.decidedBy != d.employeeUsername
-&& d.decidedBy != get(/databases/$(database)/documents/employees/$(d.employeeId)).data.get('username', '')))
+&& d.decidedBy != get(dp('employees', d.employeeId)).data.get('username', '')))
 && d.rev == r.rev + 1
 && n <= 4
 && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
@@ -1175,7 +1182,7 @@ allow update: if (signedIn() && canEditBoard(rsd())
 allow delete: if (signedIn() && (rsd().ownerUid==ruid() || isOwner()))
 || (isQa() && qaBoardOk(rsd()));
 function parentBoard() {
-return get(/databases/$(database)/documents/mood_boards/$(doc)).data;
+return get(dp('mood_boards', doc)).data;
 }
 function canSeeParent() { return authed() && canReadBoard(parentBoard()); }
 function qaOwnsParent() { return isQa() && qaBoardOk(parentBoard()); }
@@ -1232,8 +1239,8 @@ allow update: if isProjectDenim()
 }
 function wrtDenimViaCourier(id) {
 return isFulfil()
-&& existsAfter(/databases/$(database)/documents/courier_returns/$(id))
-&& getAfter(/databases/$(database)/documents/courier_returns/$(id)).data.get('denim', false) == true;
+&& existsAfter(dp('courier_returns', id))
+&& getAfter(dp('courier_returns', id)).data.get('denim', false) == true;
 }
 function pdrAtOk(v) { return v is number && v > 0 && math.floor(v) == v && nearMs(v, 172800000); }
 function pdrBaseOk(d, id) {
@@ -1287,7 +1294,7 @@ allow create: if (isProjectDenim() || wrtDenimViaCourier(trackingNumber))
 && strM(rqd().byName, 60)
 && rqd().cn == trackingNumber
 && rqd().data is map && rqd().data.keys().size() <= 20
-&& existsAfter(/databases/$(database)/documents/project_denim_returns/$(trackingNumber));
+&& existsAfter(dp('project_denim_returns', trackingNumber));
 }
 }
 function isWhReturns() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op']; }
@@ -1341,7 +1348,7 @@ allow create: if isWhReturns()
 && strM(rqd().byName, 60)
 && rqd().cn == trackingNumber
 && rqd().data is map && rqd().data.keys().size() <= 20
-&& existsAfter(/databases/$(database)/documents/courier_returns/$(trackingNumber));
+&& existsAfter(dp('courier_returns', trackingNumber));
 }
 }
 function pdsNum(v, lo, hi) { return v is number && v >= lo && v <= hi; }
@@ -1432,7 +1439,7 @@ allow create: if (isDenimOwner() || isDenimPartner())
 && strM(rqd().byName, 60)
 && rqd().pid == pid
 && strM(rqd().text, 500)
-&& existsAfter(/databases/$(database)/documents/project_denim_cost_proposals/$(pid));
+&& existsAfter(dp('project_denim_cost_proposals', pid));
 }
 }
 match /project_denim_intake/{iid} {
@@ -1498,7 +1505,7 @@ allow create: if isDenimReader()
 && pdchMsgOk(rqd())
 && (rqd().kind == 'hide'
 ? exists(/databases/$(database)/documents/project_denim_threads/$(tk)/messages/$(rqd().ref))
-: existsAfter(/databases/$(database)/documents/project_denim_threads/$(tk)));
+: existsAfter(dp('project_denim_threads', tk)));
 }
 }
 match /project_denim_chat/{mid} {
@@ -1507,7 +1514,7 @@ allow create: if isDenimReader()
 && mid.matches('^[0-9]{13}-[a-z0-9]{4}$')
 && pdchMsgOk(rqd())
 && (rqd().kind == 'msg'
-|| exists(/databases/$(database)/documents/project_denim_chat/$(rqd().ref)));
+|| exists(dp('project_denim_chat', rqd().ref)));
 }
 match /project_denim_ledger/{lid} {
 allow read: if qdn();
@@ -1544,10 +1551,10 @@ function isScoringAdmin() {
 return signedIn() && userEmail() in ['ammar@groovy.op'];
 }
 function paidPRPath(id) {
-return /databases/$(database)/documents/paid_pr_requests/$(id);
+return dp('paid_pr_requests', id);
 }
 function creatorHandlePath(h) {
-return /databases/$(database)/documents/creator_handles/$(h);
+return dp('creator_handles', h);
 }
 match /creators/{id} {
 allow read: if isQaRead() || (isMarketing());
@@ -1563,14 +1570,14 @@ allow create: if isMarketing()
 && rqd().handle == handle
 && rqd().creatorId is string;
 allow delete: if isMarketing()
-&& (!existsAfter(/databases/$(database)/documents/creators/$(rsd().creatorId))
-|| getAfter(/databases/$(database)/documents/creators/$(rsd().creatorId)).data.ig_handle != handle);
+&& (!existsAfter(dp('creators', rsd().creatorId))
+|| getAfter(dp('creators', rsd().creatorId)).data.ig_handle != handle);
 }
 match /dispatches/{id} {
 allow read: if isQaRead() || (isMarketing());
 allow create: if isMarketing()
 && rqd().creator_id is string
-&& exists(/databases/$(database)/documents/creators/$(rqd().creator_id))
+&& exists(dp('creators', rqd().creator_id))
 && rqd().status in ['','confirmed','in_transit','shipped','content_received','on_hold_stock']
 && (rqd().type == 'organic'
 || (rqd().type == 'paid_pr'
@@ -1599,7 +1606,7 @@ allow create: if isMarketing()
 && rqd().requested_by_user_id == ruid()
 && rqd().creator_id is string
 && (rqd().creator_id == ''
-|| exists(/databases/$(database)/documents/creators/$(rqd().creator_id)))
+|| exists(dp('creators', rqd().creator_id)))
 && rqd().proposed_amount_pkr is number
 && rqd().proposed_amount_pkr >= 0
 && rqd().decided_by_user_id == null
@@ -1773,10 +1780,10 @@ return r.get('status', '') in ['draft', 'ready']
 function phIssueOk(d) {
 return d.get('poId', '') is string
 && d.get('poId', '').matches('^PO-[0-9]{3,}$')
-&& !exists(/databases/$(database)/documents/pos/$(d.get('poId', '')))
-&& existsAfter(/databases/$(database)/documents/pos/$(d.get('poId', '')))
-&& getAfter(/databases/$(database)/documents/pos/$(d.get('poId', ''))).data.get('fromDraftId', '') == d.get('id', '')
-&& getAfter(/databases/$(database)/documents/pos/$(d.get('poId', ''))).data.get('issuedBy', '') == d.get('issuedBy', '');
+&& !exists(dp('pos', d.get('poId', '')))
+&& existsAfter(dp('pos', d.get('poId', '')))
+&& getAfter(dp('pos', d.get('poId', ''))).data.get('fromDraftId', '') == d.get('id', '')
+&& getAfter(dp('pos', d.get('poId', ''))).data.get('issuedBy', '') == d.get('issuedBy', '');
 }
 match /po_cut_jobs/{id} {
 allow read: if qin();
@@ -1895,8 +1902,8 @@ allow create: if isProdOpsManager()
 && rqg('rev', 0) is int
 && n == string(rqg('rev', 0))
 && rqg('rev', 0) >= 1
-&& existsAfter(/databases/$(database)/documents/ph_article_instructions/$(code))
-&& getAfter(/databases/$(database)/documents/ph_article_instructions/$(code)).data.get('rev', 0) == rqg('rev', 0)
+&& existsAfter(dp('ph_article_instructions', code))
+&& getAfter(dp('ph_article_instructions', code)).data.get('rev', 0) == rqg('rev', 0)
 && phInstrShapeOk(rqd())
 && phBy(rqg('by', ''))
 && rqg('at', null) is number;
@@ -1944,7 +1951,7 @@ allow create: if isProdOpsManager()
 && phMarksDocOk(rqd())
 && phBy(rqg('createdBy', ''))
 && phMarkAtOk(rqg('createdAt', null))
-&& exists(/databases/$(database)/documents/pos/$(id));
+&& exists(dp('pos', id));
 allow update: if isProdOpsManager()
 && dk(rqd(), rsd())
 .hasOnly(['marks','rev','noteCount','lastNote','lastNoteBy','lastNoteAt','updatedAt','updatedBy','updatedByName'])
@@ -1966,8 +1973,8 @@ allow create: if isProdOpsManager()
 && strB(rqg('byName', ''), 0, 60)
 && phBy(rqg('by', ''))
 && phMarkAtOk(rqg('at', null))
-&& existsAfter(/databases/$(database)/documents/po_marks/$(id))
-&& getAfter(/databases/$(database)/documents/po_marks/$(id)).data.get('noteCount', 0) == rqg('seq', 0);
+&& existsAfter(dp('po_marks', id))
+&& getAfter(dp('po_marks', id)).data.get('noteCount', 0) == rqg('seq', 0);
 }
 }
 function isQcFloor() { return signedIn() && userEmail() in ['faizan@groovy.op', 'haris@groovy.op']; }
@@ -1979,8 +1986,8 @@ return l is map && kEq(l, ['sizes','total','cutAt','cutBy','lockedAt','lockedBy'
 && strB(l.cutAt, 0, 40) && strB(l.cutBy, 0, 60)
 && phBy(l.lockedBy) && pdrAtOk(l.lockedAt)
 && l.source in ['first_lot','manual','relock']
-&& l.sizes == get(/databases/$(database)/documents/pos/$(id)).data.get('cutQty', null)
-&& get(/databases/$(database)/documents/pos/$(id)).data.get('stages', {}).get('cutting', {}).get('done', false) == true;
+&& l.sizes == get(dp('pos', id)).data.get('cutQty', null)
+&& get(dp('pos', id)).data.get('stages', {}).get('cutting', {}).get('done', false) == true;
 }
 function phqcOverrideOk(o, kind) {
 return o is map && kOnly(o, ['kind','at','by','byName','reason','cause','before','after'])
@@ -2001,7 +2008,7 @@ return kOnly(d, ['poId','status','rev','cutLock','lotCount','voidCount','lastLot
 && (('tolPct' in d) == ('tolBasis' in d))
 && (!('tolPct' in d) || (numB(d.tolPct, 0, 10)))
 && (!('tolBasis' in d) || d.tolBasis in ['total','size'])
-&& (!('tolBasis' in d) || d.tolBasis != 'total' || get(/databases/$(database)/documents/pos/$(id)).data.get('flow', null) == 2)
+&& (!('tolBasis' in d) || d.tolBasis != 'total' || get(dp('pos', id)).data.get('flow', null) == 2)
 && d.poId == id
 && d.rev is int
 && intB(d.lotCount, 0, 100000)
@@ -2091,12 +2098,12 @@ return row.matches('^PO-[0-9]{3,}-[0-9]{13}-[A-Za-z0-9]{4}$')
 && phIsDayStr(d.day) && strB(d.note, 0, 200)
 && strB(d.byName, 0, 60)
 && phBy(d.by) && pdrAtOk(d.at)
-&& existsAfter(/databases/$(database)/documents/po_qc_recon/$(d.poId))
-&& getAfter(/databases/$(database)/documents/po_qc_recon/$(d.poId)).data.lotCount == d.seq
-&& getAfter(/databases/$(database)/documents/po_qc_recon/$(d.poId)).data.status in ['locked','reopened']
-&& (!exists(/databases/$(database)/documents/po_qc_recon/$(d.poId))
-|| getAfter(/databases/$(database)/documents/po_qc_recon/$(d.poId)).data.rev
-== get(/databases/$(database)/documents/po_qc_recon/$(d.poId)).data.rev + 1);
+&& existsAfter(dp('po_qc_recon', d.poId))
+&& getAfter(dp('po_qc_recon', d.poId)).data.lotCount == d.seq
+&& getAfter(dp('po_qc_recon', d.poId)).data.status in ['locked','reopened']
+&& (!exists(dp('po_qc_recon', d.poId))
+|| getAfter(dp('po_qc_recon', d.poId)).data.rev
+== get(dp('po_qc_recon', d.poId)).data.rev + 1);
 }
 function phqcLotVoidOk(d, r) {
 return dk(d, r).hasOnly(['status','voidedAt','voidedBy','voidReason'])
@@ -2104,9 +2111,9 @@ return dk(d, r).hasOnly(['status','voidedAt','voidedBy','voidReason'])
 && phBy(d.get('voidedBy', '')) && pdrAtOk(d.get('voidedAt', null))
 && phReasonOk(d.get('voidReason', null)) && d.get('voidReason', '').size() >= 3
 && (isProdOpsManager() || (phBy(r.by) && request.time.toMillis() - r.at <= 86400000))
-&& get(/databases/$(database)/documents/po_qc_recon/$(r.poId)).data.status in ['locked','reopened']
-&& getAfter(/databases/$(database)/documents/po_qc_recon/$(r.poId)).data.voidCount
-== get(/databases/$(database)/documents/po_qc_recon/$(r.poId)).data.voidCount + 1;
+&& get(dp('po_qc_recon', r.poId)).data.status in ['locked','reopened']
+&& getAfter(dp('po_qc_recon', r.poId)).data.voidCount
+== get(dp('po_qc_recon', r.poId)).data.voidCount + 1;
 }
 match /po_qc_lots/{row} {
 allow read: if qin();
@@ -2138,10 +2145,10 @@ return kOnly(d, ['poId','type','status','flow','by','byName','byUid','at','day',
 : (kAll(d, ['size','buckets']) && !d.keys().hasAny(['sizes','lotId'])
 && d.size is string && d.size.size() >= 1 && d.size.size() <= 10
 && d.buckets is map && d.buckets.keys().size() >= 1 && d.buckets.keys().size() <= 5))
-&& existsAfter(/databases/$(database)/documents/pos/$(d.poId))
-&& get(/databases/$(database)/documents/pos/$(d.poId)).data.get('flow', null) == 2
-&& getAfter(/databases/$(database)/documents/pos/$(d.poId)).data.get('qcEntryCount', 0)
-== get(/databases/$(database)/documents/pos/$(d.poId)).data.get('qcEntryCount', 0) + 1;
+&& existsAfter(dp('pos', d.poId))
+&& get(dp('pos', d.poId)).data.get('flow', null) == 2
+&& getAfter(dp('pos', d.poId)).data.get('qcEntryCount', 0)
+== get(dp('pos', d.poId)).data.get('qcEntryCount', 0) + 1;
 }
 function qcEntryVoidOk(d, r) {
 return d.diff(r).affectedKeys().hasOnly(['status','voidedAt','voidedBy','voidReason'])
@@ -2164,7 +2171,7 @@ allow create: if isQcFloor()
 && phBy(rqg('by', ''))
 && rqg('data', {}) is map
 && phHistoryShapeOk(rqd())
-&& existsAfter(/databases/$(database)/documents/pos/$(doc));
+&& existsAfter(dp('pos', doc));
 }
 match /ph_settings/{doc} {
 allow read: if qin();
@@ -2334,9 +2341,9 @@ function maCountOk(d) {
 return d.difference == d.counted - d.bookBalance && d.amount == math.abs(d.difference);
 }
 function maLocked(q) {
-return exists(/databases/$(database)/documents/ma_closes/$(q))
-&& get(/databases/$(database)/documents/ma_closes/$(q)).data.get('locked', false) == true
-&& get(/databases/$(database)/documents/ma_closes/$(q)).data.get('reopenedAt', null) == null;
+return exists(dp('ma_closes', q))
+&& get(dp('ma_closes', q)).data.get('locked', false) == true
+&& get(dp('ma_closes', q)).data.get('reopenedAt', null) == null;
 }
 function maText(s) { return s is string && s.trim().size() > 0; }
 function maCodeOk(c) { return c is string && c.matches('^[1-9][0-9]{3}$'); }
@@ -2440,19 +2447,19 @@ return isMasterAccounts()
 && (c == null
 ? was is string
 && n.get('releasedAt', null) == n.at
-&& getAfter(/databases/$(database)/documents/ma_collection/$(was)).data.get('status', null) == 'void'
+&& getAfter(dp('ma_collection', was)).data.get('status', null) == 'void'
 : c is string && c.matches('^CL-[0-9]{2}-[0-9]{4,}$')
 && !n.keys().hasAny(['releasedAt'])
-&& getAfter(/databases/$(database)/documents/ma_collection/$(c)).data.get('status', null) in ['posted','pending']
-&& docId in getAfter(/databases/$(database)/documents/ma_collection/$(c)).data.refs.cprNos
+&& getAfter(dp('ma_collection', c)).data.get('status', null) in ['posted','pending']
+&& docId in getAfter(dp('ma_collection', c)).data.refs.cprNos
 && (was == null
-|| getAfter(/databases/$(database)/documents/ma_collection/$(was)).data.get('status', null) == 'void'));
+|| getAfter(dp('ma_collection', was)).data.get('status', null) == 'void'));
 }
 function maClClaimedOk(docId) {
 let ids = rqd().refs.cprNos;
 return ids.size() == 0
-|| (existsAfter(/databases/$(database)/documents/ma_claims/$(ids[0]))
-&& getAfter(/databases/$(database)/documents/ma_claims/$(ids[0])).data.get('collection', null) == docId);
+|| (existsAfter(dp('ma_claims', ids[0]))
+&& getAfter(dp('ma_claims', ids[0])).data.get('collection', null) == docId);
 }
 function maGoLive() {
 let p = /databases/$(database)/documents/ma_settings/main;
@@ -2553,7 +2560,7 @@ return isMasterAccounts()
 function maRelockOk(q) {
 let o = rsd();
 let n = rqd();
-let a = /databases/$(database)/documents/ma_audit/$(n.relockAudit);
+let a = dp('ma_audit', n.relockAudit);
 return isMasterAccounts()
 && !(o.get('locked', false) == true && o.get('reopenedAt', null) == null)
 && dk(n, o).hasOnly(['locked','reopenedAt','reopenedBy','reopenReason','closedBy','closedAt','relockAudit','reopens'])
@@ -2747,7 +2754,7 @@ let n = getAfter(/databases/$(database)/documents/counters/main).data.returns;
 return 'RET-' + (n < 10 ? '00' : (n < 100 ? '0' : '')) + string(n);
 }
 function gpReturnBound(passId, n) {
-let rp = /databases/$(database)/documents/returns/$(gpRetIdAfter());
+let rp = dp('returns', gpRetIdAfter());
 return !exists(rp) && existsAfter(rp)
 && getAfter(rp).data.gpNum == passId
 && getAfter(rp).data.cumulative == n.returnedQty
@@ -2786,7 +2793,7 @@ function gpPassDeleteOk() {
 return isOwner() || (isMustafa() && rsg('gpType', '') == 'fabric' && !('gpReason' in rsd()));
 }
 function gpRetCreateOk(d, id) {
-let pp = /databases/$(database)/documents/gatepasses/$(d.gpNum);
+let pp = dp('gatepasses', d.gpNum);
 return kOnly(d, ['id','ts','gpNum','vendor','article','unit','sentQty','returnedQty','cumulative','shortage','status','date','receivedBy','receivedByU','notes','reason','rev','log'])
 && kAll(d, ['id','ts','gpNum','returnedQty','cumulative','status','receivedBy','date'])
 && id.matches('^RET-[0-9]{3,}$') && d.id == id
@@ -2875,7 +2882,7 @@ allow create: if anReader()
 && rid == rqd().announcementId + '_' + rqd().username;
 }
 function krGrade() {
-return get(/databases/$(database)/documents/employees/$(rtk().get('empId', 'none'))).data.get('paygrade', '');
+return get(dp('employees', rtk().get('empId', 'none'))).data.get('paygrade', '');
 }
 function krStaff() {
 return isOwner()
@@ -3004,7 +3011,7 @@ return kOnly(d, jaKeys()) && kAll(d, jaKeys())
 }
 function jaCreateOk(d) {
 return jaShapeOk(d) && d.rev == 1 && d.stage == 'Applied' && d.notes.size() == 1 && d.createdBy == pbuyUser()
-&& get(/databases/$(database)/documents/job_openings/$(d.opening)).data.status == 'Open';
+&& get(dp('job_openings', d.opening)).data.status == 'Open';
 }
 function jaUpdateOk(o, n) {
 return jaShapeOk(n) && n.rev == o.rev + 1
@@ -3116,10 +3123,11 @@ allow update: if isHrmExcuser() && srqMoveOk(rsd(), rqd());
 function atrKeys() { return ['employeeId','employeeName','employeeUsername','day','reason','fix','time','note','status','createdAt','decidedBy','decidedByName','decidedAt','decisionNote']; }
 match /attendance_requests/{id} {
 allow read: if qom() || psReadOwn();
-allow create: if signedIn() && kOnly(rqd(), atrKeys()) && kAll(rqd(), atrKeys())
-&& phBy(rqd().employeeUsername) && (rtk().get('empId', '') == rqd().employeeId || empIsMine(get(/databases/$(database)/documents/employees/$(rqd().employeeId)).data))
+allow create: if signedIn() && kOnly(rqd(), atrKeys().concat(['outTime'])) && kAll(rqd(), atrKeys())
+&& phBy(rqd().employeeUsername) && (rtk().get('empId', '') == rqd().employeeId || empIsMine(get(dp('employees', rqd().employeeId)).data))
 && phIsDayStr(rqd().day) && rqd().reason in ['Machine fault','Forgot to punch','On duty outside'] && rqd().fix in ['IN','OUT','Whole day']
 && strB(rqd().time, 0, 5) && strB(rqd().note, 10, 300) && strB(rqd().employeeName, 0, 80)
+&& (!('outTime' in rqd()) || rqd().outTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))
 && rqd().status == 'waiting' && nearMs(rqd().createdAt, 300000)
 && rqd().decidedBy == '' && rqd().decidedByName == '' && rqd().decidedAt == 0 && rqd().decisionNote == '';
 allow update: if isHrmExcuser() && rsd().status == 'waiting' && rqd().status in ['approved','rejected']
