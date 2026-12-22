@@ -690,3 +690,10 @@
 - Files touched: hrm-portal/src/logic/{leave,leaveBoard,leaveWords,leaveMirror,reports,attendance,homeCards,policy}.ts, stores/leave.ts, components/{LeaveRulesCard,LeaveBalances,LeaveForm,LeaveWords,WorkerHomeCards}.vue, views/{LeaveSelf,Home,KioskStation,Reports,Policy}.vue, data/{registry,devFixtures}.ts; js/hrm-leave.js, js/hrm.js; firestore.rules; sw.js v496; tests/{leaveAnnual12m,payroll.leaveAnnual12m}.test.ts, hrm-leave, ph-mod-classic (md5), rules-emulator-leave-v2.
 - Gotchas: rules `hppOk` has an EXACT key list, so rules go live BEFORE code and the owner presses Update worker copy again. A worker's screens cannot see the batch-seed join date (own record only).
 - Rules file: /mnt/project-files/hrm/leave-annual-rules/ (+ROLLBACK, byte-identical to leave-v2-rules/firestore.rules). Guide: DEPLOY section appended.
+
+## HRM portal: Attendance name link + Reports person type-ahead (PR 180, Ammar request)
+- Goal: Attendance names open Reports > Attendance, that person, This month; Search person becomes a type-ahead; filter by employee id.
+- Decisions: new Filters.pid (exact id filter, wins over q text); q kept for free text; link = /reports?r=att&range=this&pid=<id>; unknown pid dropped; suggestions come from store.people (no new reads).
+- Files: hrm-portal/src/components/PersonCombobox.vue (new), PersonLink.vue (id prop), logic/reports.ts (pid, suggestPeople, pidFromQuery, personReportLocation(id)), views/Reports.vue, views/Attendance.vue, components/Dialog.vue (Escape skips an open combobox), styles/phase2.css (.pc-*), data/devFixtures.ts + devAttendance.ts (?devfloor=twins), tests/reports.personFilter.test.ts, tests/attendance.nameLink.test.ts.
+- Gotcha: inside the Filters drawer the 2nd Escape (list already closed) closes the drawer; the field is cleared with the x.
+- Gotcha: daily links always open This month, even for a day viewed in last month.
