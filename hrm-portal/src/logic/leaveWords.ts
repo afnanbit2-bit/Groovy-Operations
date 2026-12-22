@@ -75,7 +75,7 @@ export function ruleWords(pol: LeavePolicy, lang: Lang, today: string): RuleWord
             ? [
                 'You do not need to do anything. 1 day comes off ' + names[0] + '. When ' + names[0] + ' is finished, it comes off ' + names[1] + '. When both are finished, the day is an absence and the pay for that day is cut.',
                 'Sick leave is only by request. If you send a request first and it is approved, the days come off the type you chose.',
-                'If an absence was taken by mistake, ask Ammar, Afnan or Mustafa. They can reverse it and the day goes back to your leave.',
+                'If an absence was taken by mistake, ask HR. They can reverse it and the day goes back to your leave.',
               ]
             : ['The day is an absence and the pay for that day is cut. No leave day is used.', 'If you send a request first and it is approved, the days come off the type you chose.'],
         },

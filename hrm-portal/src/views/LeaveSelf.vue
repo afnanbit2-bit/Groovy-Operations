@@ -67,7 +67,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
             <a v-if="lv.state === 'on'" class="btn pri" href="#ask-leave" style="height: 42px; padding: 0 20px; font-size: 14px" data-testid="request-leave" @click.prevent="toForm"><Icon name="plus" :size="14" />Request leave</a>
           </div>
         </div>
-        <NeedsRules v-if="lv.state === 'off'" title="Leave is not switched on yet" text="Leave requests open when an owner switches leave on in Policy Engine. Until then nothing can be sent here, and nothing is saved. Ask Mustafa, Afnan or Ammar if you need time off." />
+        <NeedsRules v-if="lv.state === 'off'" title="Leave is not switched on yet" text="Leave requests open when an owner switches leave on in Policy Engine. Until then nothing can be sent here, and nothing is saved. Ask HR if you need time off." />
         <NeedsRules v-else-if="lv.state === 'unknown'" title="Your leave days are not shown here yet" text="The yearly days have not been made visible to workers yet, so what is left cannot be worked out. What you have used and what is waiting is below. Nothing can be sent from here yet." />
         <div v-else-if="upcoming" class="la-opens" role="status" data-testid="leave-opens"><Icon name="cal" :size="18" /><div><b>Leave opens on {{ dayWords(lv.policy.from) }}</b><div class="la-sub" style="margin: 2px 0 0">You can read the rules below. Your days left will show here from that day.</div></div></div>
 
@@ -96,13 +96,13 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
 
         <div v-if="lv.state === 'on'" id="ask-leave" ref="formCard" class="la-card" tabindex="-1">
           <h3>Ask for leave</h3>
-          <p class="la-hint">Mustafa, Afnan or Ammar will approve it.</p>
+          <p class="la-hint">HR will approve it.</p>
           <LeaveForm :emp-id="empId" :emp-name="session.name.value" :submit="send" :tip="whyOff({ off: !selfOn })" />
         </div>
 
         <div v-if="known && lv.autoWanted" class="la-card" data-testid="auto-days">
           <div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start">
-            <div><h3>Days taken automatically</h3><p class="la-hint">You were absent and no request was sent. Newest first. Ammar, Afnan or Mustafa can reverse a day taken by mistake.</p></div>
+            <div><h3>Days taken automatically</h3><p class="la-hint">You were absent and no request was sent. Newest first. HR can reverse a day taken by mistake.</p></div>
             <span class="la-pill n">{{ events.length - reversedN }} {{ events.length - reversedN === 1 ? 'absence' : 'absences' }}{{ reversedN ? ', ' + reversedN + ' reversed' : '' }}</span>
           </div>
           <div class="la-takes">
