@@ -351,3 +351,21 @@ button.sb-cell{cursor:pointer}button.sb-cell:hover span{filter:brightness(.93)}
 .sb-nl:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:3px}
 .sb-nl:hover b{text-decoration:underline}
 .phone .sb-nl{min-height:24px}
+/* Reports person type-ahead (PersonCombobox.vue; approved mock report-person-typeahead-mock). Portal tokens plus the leave accent (the one orange). */
+.pc{position:relative;width:220px;flex:none}.pc.inline{width:100%}
+.pc-box{position:relative;display:flex;align-items:center}
+.pc-si{position:absolute;left:9px;color:var(--muted);pointer-events:none}
+.sc-fb .pc input.inp,.pc input.inp{width:100%;padding-left:28px;padding-right:30px}
+.pc.has input.inp{background:var(--surface);border-color:var(--la-accent);font-weight:500}
+.pc-x{position:absolute;right:4px;width:24px;height:24px;border-radius:6px;border:0;background:none;color:var(--muted);display:grid;place-items:center;padding:0;cursor:pointer}
+.pc-x:hover{background:var(--surface2);color:var(--text)}.pc-x:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.pc-pop{position:absolute;top:calc(100% + 4px);left:0;width:340px;max-width:calc(100vw - 24px);max-height:292px;overflow:auto;background:var(--surface);border-radius:10px;box-shadow:var(--pop-shadow);padding:4px;z-index:30}
+.pc.inline .pc-pop{position:static;width:100%;max-width:none;max-height:236px;margin-top:6px;box-shadow:inset 0 0 0 1px var(--border2)}
+.pc-opt{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:8px;cursor:pointer;min-width:0}
+.pc-opt.on{background:var(--la-accent-soft);box-shadow:inset 0 0 0 1px var(--la-accent)}
+.pc-nm{flex:1;min-width:0}.pc-n{display:block;font-weight:400;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pc-n mark{background:none;color:var(--text);font-weight:700}
+.pc-nm>span{display:block;font-size:12px;color:var(--muted)}
+.pc-empty{padding:14px 10px;color:var(--text2);font-size:13px;display:flex;gap:10px;align-items:center}.pc-empty small{display:block;color:var(--muted);font-size:12px}
+.pc-ei{width:28px;height:28px;border-radius:999px;background:var(--surface2);display:grid;place-items:center;color:var(--muted);flex:none}
+.pc-hint{padding:6px 10px 4px;font-size:11px;color:var(--faint);display:flex;gap:10px}.pc-hint kbd{font:inherit;font-size:10.5px;padding:0 4px;border-radius:4px;box-shadow:inset 0 0 0 1px var(--border2);color:var(--text2)}
+@media (pointer:coarse){.pc-hint{display:none}.pc-opt{padding:10px 8px}}

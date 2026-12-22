@@ -11,6 +11,9 @@ let prev: Element | null = null
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') {
+    // an open type-ahead list inside the dialog takes the first Escape (it closes the list, not the dialog)
+    const t = e.target as HTMLElement | null
+    if (t?.getAttribute?.('role') === 'combobox' && t.getAttribute('aria-expanded') === 'true') return
     e.stopPropagation()
     emit('close')
   }

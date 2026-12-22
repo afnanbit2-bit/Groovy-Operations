@@ -294,7 +294,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         <div v-if="view === 'list'" class="sb-lvw" data-testid="day-list">
           <div class="sb-lv h"><span>Employee</span><span>Status</span><span class="x">Hours</span><span class="x">Attendance Date</span><span class="x">Notes</span></div>
           <div v-for="r in day.rows" :key="r.e._id" class="sb-lv">
-            <span><PersonLink :name="r.e.name" /> <GradeBadge :grade="r.e.paygrade" :size="18" /><small class="muted" style="display: block; font-size: 11.5px">{{ r.e.designation }}</small></span>
+            <span><PersonLink :id="String(r.e._id)" :name="r.e.name" /> <GradeBadge :grade="r.e.paygrade" :size="18" /><small class="muted" style="display: block; font-size: 11.5px">{{ r.e.designation }}</small></span>
             <span><span class="pill" :class="stDesc(r).th">{{ stDesc(r).t }}</span></span>
             <span class="x">{{ hoursOf(r) }}</span>
             <span class="x">{{ fmtDate(date) }}</span>
@@ -304,7 +304,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         </div>
         <section v-else class="kcard"><div class="kch"><b>Staff Presence</b></div><div class="kcb"><div class="sb-pgrid" data-testid="presence">
           <div v-for="r in day.rows" :key="r.e._id" class="sb-pc">
-            <div class="nm"><PAvatar :name="r.e.name" :size="28" /><span style="min-width: 0; display: flex; flex-direction: column"><span style="display: flex; align-items: center; gap: 6px; min-width: 0"><PersonLink :name="r.e.name" /><GradeBadge :grade="r.e.paygrade" :size="18" /></span><small>{{ r.e.designation }}</small></span></div>
+            <div class="nm"><PAvatar :name="r.e.name" :size="28" /><span style="min-width: 0; display: flex; flex-direction: column"><span style="display: flex; align-items: center; gap: 6px; min-width: 0"><PersonLink :id="String(r.e._id)" :name="r.e.name" /><GradeBadge :grade="r.e.paygrade" :size="18" /></span><small>{{ r.e.designation }}</small></span></div>
             <span class="sb-st"><i v-if="stDesc(r).pulse" class="sb-dot" /><span class="pill" :class="stDesc(r).th">{{ stDesc(r).t }}</span><small v-if="stDesc(r).sub" class="muted" style="font-weight: 400">{{ stDesc(r).sub }}</small></span>
             <small v-if="hoursOf(r)">Hours: {{ hoursOf(r) }}</small>
             <div v-if="r.corrected || r.noOut || r.early" class="sb-chips">
@@ -326,11 +326,11 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
 
         <section class="kcard"><div class="kch"><b>Late Arrivals</b></div><div class="kcb" data-testid="late-card">
           <div v-if="!lates.length" class="emp"><b>No late arrivals</b><p>Everyone who punched in was inside the grace time.</p></div>
-          <div v-for="r in lates" :key="r.e._id" class="sb-row"><div class="g"><PersonLink :name="r.e.name" /> <GradeBadge :grade="r.e.paygrade" :size="18" /><small>Arrived {{ fmtTime12(r.first) }}</small></div><div style="text-align: right"><div style="color: var(--a-fg); font-weight: 600; font-size: 13px">Late by {{ r.lateMinutes }} mins</div></div><span v-if="monthForLates" class="pill" :class="monthLates(r.e._id) >= latesPerDay ? 'red' : 'amber'">{{ monthLates(r.e._id) }} lates this month{{ monthLates(r.e._id) >= latesPerDay ? ' · Absent triggered' : '' }}</span></div>
+          <div v-for="r in lates" :key="r.e._id" class="sb-row"><div class="g"><PersonLink :id="String(r.e._id)" :name="r.e.name" /> <GradeBadge :grade="r.e.paygrade" :size="18" /><small>Arrived {{ fmtTime12(r.first) }}</small></div><div style="text-align: right"><div style="color: var(--a-fg); font-weight: 600; font-size: 13px">Late by {{ r.lateMinutes }} mins</div></div><span v-if="monthForLates" class="pill" :class="monthLates(r.e._id) >= latesPerDay ? 'red' : 'amber'">{{ monthLates(r.e._id) }} lates this month{{ monthLates(r.e._id) >= latesPerDay ? ' · Absent triggered' : '' }}</span></div>
         </div></section>
         <section class="kcard"><div class="kch"><b>No punch-out</b></div><div class="kcb" data-testid="noout-card">
           <div v-if="!noOut.length" class="emp"><b>Nobody is missing a punch-out</b><p>Everyone who punched in also punched out.</p></div>
-          <div v-for="r in noOut" :key="r.e._id" class="sb-row"><div class="g"><PersonLink :name="r.e.name" /> <GradeBadge :grade="r.e.paygrade" :size="18" /><small>In at {{ fmtTime12(r.first) }}, no OUT punch on this day</small></div><span class="sb-chip a">counts toward {{ pol.missingOutCountBeforeAbsent }} = 1 absent</span></div>
+          <div v-for="r in noOut" :key="r.e._id" class="sb-row"><div class="g"><PersonLink :id="String(r.e._id)" :name="r.e.name" /> <GradeBadge :grade="r.e.paygrade" :size="18" /><small>In at {{ fmtTime12(r.first) }}, no OUT punch on this day</small></div><span class="sb-chip a">counts toward {{ pol.missingOutCountBeforeAbsent }} = 1 absent</span></div>
         </div></section>
       </template>
 
@@ -345,7 +345,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
           <tbody>
             <tr v-if="!mon.rows.length"><td colspan="11" style="height: auto; position: static"><div class="emp"><b>No tracked staff</b><p>Nobody has a K40 device id yet.</p></div></td></tr>
             <tr v-for="r in mon.rows" :key="r.e._id" :class="r.tone === 'red' ? 'sb-pen' : r.tone === 'amber' ? 'sb-amb' : ''">
-              <td><span class="sc-who"><PAvatar :name="r.e.name" :size="24" /><span class="sc-wn"><PersonLink :name="r.e.name" :range="monthRange" /></span></span></td>
+              <td><span class="sc-who"><PAvatar :name="r.e.name" :size="24" /><span class="sc-wn"><PersonLink :id="String(r.e._id)" :name="r.e.name" :range="monthRange" /></span></span></td>
               <td><GradeBadge :grade="r.e.paygrade" :size="20" /></td>
               <td class="r">{{ r.s.present }}<span v-if="r.s.corrDays?.length" class="sb-chip b" style="margin-left: 4px">{{ r.s.corrDays.length }} corrected</span></td>
               <td class="r">{{ r.s.late }}</td><td class="r">{{ r.lateAbsentEquiv }}</td>
@@ -357,7 +357,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
         <section class="kcard"><div class="kch"><b>Missing punch-outs and early leaves</b></div><div class="kcb" data-testid="out-card">
           <div v-if="!mon.outList.length" class="emp"><b>Nothing to excuse</b><p>No missing punch-outs or early leaves in {{ ymLabel(month) }}{{ S.activeOn(att.policy, mon.range.endDay) ? '' : '. Department shift templates are not switched on yet, so these are not tracked.' }}.</p></div>
           <div v-for="o in outShown" :key="o.empId + o.date + o.kind" class="sb-row">
-            <div class="g"><PersonLink :name="o.name" :range="monthRange" /><small>{{ fmtDate(o.date) }} · {{ o.kind === 'missingOut' ? 'No punch-out' : 'Left early' }}{{ o.excused ? ' (excused: ' + (o.reason === 'machine_fault' ? 'Machine fault' : 'Genuine mistake') + ')' : '' }}</small></div>
+            <div class="g"><PersonLink :id="String(o.empId)" :name="o.name" :range="monthRange" /><small>{{ fmtDate(o.date) }} · {{ o.kind === 'missingOut' ? 'No punch-out' : 'Left early' }}{{ o.excused ? ' (excused: ' + (o.reason === 'machine_fault' ? 'Machine fault' : 'Genuine mistake') + ')' : '' }}</small></div>
             <button v-if="o.excused" class="btn sm" type="button" disabled title="The portal never deletes a record. Take an excuse back in GRVY Ops (owners only).">Undo excuse</button>
             <template v-else><button class="btn sm out" type="button" data-testid="excuse-machine" :title="whyOff({ off: !att.correctionsWriteOn })" @click="excuse(o, 'machine_fault')">Machine fault</button><button class="btn sm out" type="button" :title="whyOff({ off: !att.correctionsWriteOn })" @click="excuse(o, 'genuine_mistake')">Genuine mistake</button></template>
           </div>

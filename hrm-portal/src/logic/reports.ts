@@ -22,7 +22,7 @@ export const RANGE_LABEL: Record<RangeKey, string> = { today: 'Today', yesterday
 export const CUSTOM_MAX_DAYS = 100
 
 /** `from` and `to` are the Custom range's days (YYYY-MM-DD); they are read only when range is 'custom'. */
-export interface Filters { range: RangeKey; dept: string; grade: string; q: string; group: 'none' | 'dept' | 'grade'; chart: 'bar' | 'line'; sort: { k: string; dir: 1 | -1 } | null; data?: boolean; from: string; to: string }
+export interface Filters { range: RangeKey; dept: string; grade: string; q: string; /** the employee id picked from the person type-ahead ('' = none): filters rows by id, exactly */ pid: string; group: 'none' | 'dept' | 'grade'; chart: 'bar' | 'line'; sort: { k: string; dir: 1 | -1 } | null; data?: boolean; from: string; to: string }
 export const RANGE_KEYS = Object.keys(RANGE_LABEL) as RangeKey[]
 /** The `range` query value of a report link (/reports?r=att&range=today) as a range key; anything else is ignored. */
 export function rangeFromQuery(v: unknown): RangeKey | null {
@@ -32,11 +32,15 @@ export function rangeFromQuery(v: unknown): RangeKey | null {
 export function searchFromQuery(v: unknown): string {
   return typeof v === 'string' ? v.trim().slice(0, 80) : ''
 }
-/** Where a person's name in Attendance goes: the attendance report, that month, Search person filled with their name. */
-export function personReportLocation(name: string, range: RangeKey = 'this'): { path: string; query: { r: string; range: RangeKey; q: string } } {
-  return { path: '/reports', query: { r: 'att', range, q: name } }
+/** The `pid` query value of a report link (/reports?r=att&pid=<employee id>) as an employee id; anything but a string is ignored. */
+export function pidFromQuery(v: unknown): string {
+  return typeof v === 'string' ? v.trim().slice(0, 80) : ''
 }
-export const DEFAULT_FILTERS: Filters = { range: 'this', dept: '', grade: '', q: '', group: 'none', chart: 'bar', sort: null, from: '', to: '' }
+/** Where a person's name in Attendance goes: the attendance report, that month, filtered to that employee id (never to a name, so two people called Ali stay apart). */
+export function personReportLocation(id: string, range: RangeKey = 'this'): { path: string; query: { r: string; range: RangeKey; pid: string } } {
+  return { path: '/reports', query: { r: 'att', range, pid: id } }
+}
+export const DEFAULT_FILTERS: Filters = { range: 'this', dept: '', grade: '', q: '', pid: '', group: 'none', chart: 'bar', sort: null, from: '', to: '' }
 
 export interface Person { id: string; name: string; dept: string; grade: number | null; basic: number; joined: string; tracked: boolean; emp: Rec }
 export function peopleOf(emps: Rec[]): Person[] {
@@ -54,18 +58,40 @@ export function peopleOf(emps: Rec[]): Person[] {
       emp: e,
     }))
 }
-/** rpPred: department, grade ('1-2', '3-5' or one number) and a name / id search. */
-export function pass(p: Person, f: Pick<Filters, 'dept' | 'grade' | 'q'>): boolean {
+/** What the row filters read. `pid` is optional so older callers (and tests) that only know the text search keep working. */
+export type PersonFilter = Pick<Filters, 'dept' | 'grade' | 'q'> & Partial<Pick<Filters, 'pid'>>
+/** rpPred: department, grade ('1-2', '3-5' or one number) and either one picked employee id (exact) or a name / id text search. */
+export function pass(p: Person, f: PersonFilter): boolean {
   if (f.dept && p.dept !== f.dept) return false
   if (f.grade) {
     const g = p.grade || 0
     if (f.grade === '1-2') { if (g > 2 || g < 1) return false } else if (f.grade === '3-5') { if (g < 3) return false } else if (g !== +f.grade) return false
   }
-  if (f.q) {
+  if (f.pid) {
+    if (p.id !== f.pid) return false
+  } else if (f.q) {
     const q = f.q.toLowerCase()
     if (p.name.toLowerCase().indexOf(q) < 0 && p.id.toLowerCase().indexOf(q) < 0) return false
   }
   return true
+}
+
+/** One line of the person type-ahead: the person and the matched letters of the name (start, len; len 0 = matched by employee id, nothing to bold). */
+export interface Suggestion { person: Person; start: number; len: number; rank: 0 | 1 | 2 }
+/** Names starting with the text first, then names with a WORD starting with it, then employee ids starting with it; each group A to Z. At most `limit`. */
+export function suggestPeople(people: Person[], text: string, limit = 40): Suggestion[] {
+  const q = text.trim().toLowerCase()
+  if (!q) return []
+  const out: Suggestion[] = []
+  for (const person of people) {
+    const n = person.name.toLowerCase()
+    if (n.startsWith(q)) { out.push({ person, start: 0, len: q.length, rank: 0 }); continue }
+    let at = -1
+    for (let i = n.indexOf(q); i >= 0; i = n.indexOf(q, i + 1)) if (/\s/.test(n[i - 1] || '')) { at = i; break }
+    if (at >= 0) out.push({ person, start: at, len: q.length, rank: 1 })
+    else if (person.id.toLowerCase().startsWith(q)) out.push({ person, start: 0, len: 0, rank: 2 })
+  }
+  return out.sort((a, b) => a.rank - b.rank || a.person.name.localeCompare(b.person.name)).slice(0, limit)
 }
 
 // ---------------- ranges ----------------
@@ -351,7 +377,7 @@ export function tallySpan(env: Env, span: Span): Record<string, A.Tallied> {
   if (span.end < span.start) return {}
   return A.computeRange({ ...env.input, startDay: span.start, endDay: span.end }).byEmp
 }
-export function rowsFor(def: ReportDef, env: Env, span: Span, f: Pick<Filters, 'dept' | 'grade' | 'q'>): Row[] {
+export function rowsFor(def: ReportDef, env: Env, span: Span, f: PersonFilter): Row[] {
   if (def.kind === 'link' || !def.row) return []
   const by = def.kind === 'period' ? tallySpan(env, span) : {}
   const out: Row[] = []
@@ -390,13 +416,13 @@ export function activeCount(def: ReportDef, f: Filters): number {
   let n = 0
   if (f.dept) n++
   if (f.grade) n++
-  if (f.q) n++
+  if (f.q || f.pid) n++
   if (f.group !== 'none' && !def.nogroup) n++
   if (f.range !== 'this' && def.kind !== 'snap') n++
   return n
 }
 export function viewOn(f: Filters, v: View): boolean {
-  const o: Record<string, unknown> = { range: 'this', dept: '', grade: '', q: '', group: 'none', from: '', to: '' }
+  const o: Record<string, unknown> = { range: 'this', dept: '', grade: '', q: '', pid: '', group: 'none', from: '', to: '' }
   for (const k of Object.keys(v.f)) if (k !== 'sort') o[k] = (v.f as any)[k]
   for (const k of Object.keys(o)) if ((f as any)[k] !== o[k]) return false
   if (v.f.sort && (!f.sort || f.sort.k !== v.f.sort.k || f.sort.dir !== v.f.sort.dir)) return false
@@ -429,7 +455,7 @@ export interface HeadModel {
   joiners: number[]; monLabels: string[]; joinTotal: number
 }
 const MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-export function headModel(rows: Row[], people: Person[], today: string, f: Pick<Filters, 'dept' | 'grade' | 'q'>): HeadModel {
+export function headModel(rows: Row[], people: Person[], today: string, f: PersonFilter): HeadModel {
   const depts = deptList(rows)
   const grid: Record<string, number[]> = {}, dsum: Record<string, number> = {}, dcount: Record<string, number> = {}, dtot: Record<string, number> = {}
   const gtot = [0, 0, 0, 0, 0]
