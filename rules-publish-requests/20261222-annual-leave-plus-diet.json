@@ -1,0 +1,23 @@
+{
+ "mode": "publish",
+ "who": "Afnan via Claude session (edits authored by Ammar, merged in 7673981)",
+ "what_changed": "Ammar's annual-leave rule (PR #175: leaveAnnualAfterMonths, 4 lines, +6 nodes) plus rules diet (behaviour identical, ~-12% nodes)",
+ "session": "afnan",
+ "patch": {
+  "edits": [
+   {
+    "label": "hppOk key list",
+    "old_text": "'leaveAutoDeduct','leaveHolidays','updatedAt'])\n&& d.leaveActive is bool",
+    "new_text": "'leaveAutoDeduct','leaveAnnualAfterMonths','leaveHolidays','updatedAt'])\n&& d.leaveActive is bool"
+   },
+   {
+    "label": "hppOk annual after months 0..36",
+    "old_text": "&& d.leaveAutoDeduct is bool\n&& d.leaveHolidays is list",
+    "new_text": "&& d.leaveAutoDeduct is bool && intB(d.leaveAnnualAfterMonths, 0, 36)\n&& d.leaveHolidays is list"
+   }
+  ],
+  "transform": [
+   "diet"
+  ]
+ }
+}

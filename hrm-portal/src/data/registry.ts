@@ -183,7 +183,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: {
       employee: 'employeeId', employee_name: 'employeeName', amount: 'amount', reason: 'reason', requested_by: 'requestedBy', requested_at: 'requestedAt', status: 'status',
       approved_by: 'approvedBy', approved_at: 'approvedAt', rejection_reason: 'rejectionReason', notes: 'notes', repayment_months: 'monthDeductionPlan', remaining_balance: 'remainingBalance', repaid_at: 'repaidAt',
-      paid_via: 'paidVia', paid_on: 'paidOn', paid_by: 'paidBy',
+      paid_via: 'paidVia', paid_on: 'paidOn', paid_by: 'paidBy', edited_at: 'editedAt', edited_by: 'editedBy', edited_by_name: 'editedByName',
     },
     create: {
       keys: ['id', 'employeeId', 'employeeName', 'amount', 'reason', 'requestedBy', 'requestedAt', 'status', 'approvedBy', 'approvedAt', 'rejectionReason', 'paidVia', 'paidOn', 'paidBy', 'notes', 'monthDeductionPlan', 'remainingBalance'],
@@ -470,7 +470,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'loans',
     scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
-    fields: identity(['id', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedByU', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia', 'requestNote', 'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'policySnapshot', 'rejectedBy', 'rejectedByName', 'rejectedAt', 'rejectReason', 'removedAt', 'removedBy', 'removedByName', 'removeReason', 'removedFromStatus', 'removedEmployeeEffect', 'installmentSetBy', 'installmentSetByName', 'installmentSetAt', 'installmentSuggested', 'completedAt', 'loanType', 'amount', 'installment']),
+    fields: identity(['id', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedByU', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia', 'requestNote', 'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'policySnapshot', 'rejectedBy', 'rejectedByName', 'rejectedAt', 'rejectReason', 'removedAt', 'removedBy', 'removedByName', 'removeReason', 'removedFromStatus', 'removedEmployeeEffect', 'installmentSetBy', 'installmentSetByName', 'installmentSetAt', 'installmentSuggested', 'completedAt', 'loanType', 'amount', 'installment', 'editedAt', 'editedBy', 'editedByName']),
     // A worker's own request (Apply for loan): a pending loan for their own employee id, in their own name. Today's rules let only owners and Mustafa create loans, so the send needs the rule in
     // hrm-portal/rules/loan_self_request.rules.txt published first; until then it is refused and shown as "needs rules published".
     create: {

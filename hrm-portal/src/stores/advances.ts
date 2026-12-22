@@ -4,6 +4,7 @@
 //   reject    ONE transaction: re-read the request (must still be pending), update it
 //   paid      ONE transaction: re-read the request (must still be approved), status paid, paidOn today, paidBy
 //   clear     owners only, reason + typing CLEAR, in chunks of 500, each chunk ONE transaction of updates; stops at the first refused chunk
+//   edit      owners and Mustafa, ONE transaction: a pending request (amount, plan, reason, notes); after approval only plan, reason, notes; never a rejected or repaid one
 //   new       owners are auto-approved and the balance moves in the same transaction; a manager's request is pending and the owners and Mustafa are told
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
@@ -143,6 +144,37 @@ export const useAdvancesStore = defineStore('advances', () => {
       after: () => later(logActivity('Advance paid', `${a.employeeName} · ${money(a.amount)}`, who.actor.value, who.session.title.value)),
     })
   }
+  /** Edit (owners and Mustafa). ONE transaction: the request is re-read and judged again there, so what may change is decided on the LIVE record (a request approved or repaid
+   *  meanwhile is not rewritten). A pending request has moved no money, so no balance is touched; after approval the amount is locked (logic/advances.ts advEditKind). */
+  const editKind = (a: A.AdvRow) => A.advEditKind(a)
+  async function edit(id: string, input: A.AdvEditInput): Promise<Done> {
+    const g = guard(true)
+    if (g) return g
+    const a = rows.value.find((x) => x._id === id)
+    if (!a) return fail('That request no longer exists. Reload the page.')
+    const pre = A.editPatch(a, input, who.actor.value, Date.now())
+    if (!pre.ok) return fail(pre.error)
+    busy.value = true
+    try {
+      const patch = await store.value.transactStaff(async (tx) => {
+        const r = await tx.get('Advance Request', id)
+        if (!r) throw new Error('This advance request no longer exists. Reload the page.')
+        const live = A.editPatch(r as unknown as A.AdvRow, input, who.actor.value, Date.now())
+        if (!live.ok) throw new Error(live.error + ' Reload the page.')
+        if (live.kind !== pre.kind) throw new Error(`This request is now ${r.status}. Nothing was changed. Reload the page.`)
+        tx.update('Advance Request', id, live.patch)
+        return live.patch
+      })
+      patchLocal(id, patch as Partial<A.AdvRow>)
+      const was = [patch.amount !== undefined ? `${money(a.amount)} → ${money(patch.amount)}` : '', patch.monthDeductionPlan !== undefined ? `plan ${a.monthDeductionPlan || 1} → ${patch.monthDeductionPlan}` : '', patch.reason !== undefined ? 'reason' : '', patch.notes !== undefined ? 'notes' : ''].filter(Boolean).join(' · ')
+      later(logActivity('Advance edited', `${a.employeeName} · ${a.status} · ${was}`, who.actor.value, who.session.title.value))
+      return ok('Advance updated.')
+    } catch (e) {
+      return refused(e, 'Not saved')
+    } finally {
+      busy.value = false
+    }
+  }
   /** `shown` = {n,total} the dialog showed when it opened: the figure the owner agreed to must be the figure cleared. */
   async function clearActive(reasonRaw: string, word: string, shown: { n: number; total: number }): Promise<Done> {
     const g = guard(true, true)
@@ -205,18 +237,21 @@ export const useAdvancesStore = defineStore('advances', () => {
     if (!b.ok) return fail(b.error)
     busy.value = true
     try {
-      await store.value.transactStaff(async (tx) => {
+      const newBal = await store.value.transactStaff(async (tx) => {
         // the document id is the doc key, not a stored field (`id` is not registered for Advance Request)
         const { id: _id, ...data } = b.data as unknown as Record<string, unknown>
+        // Firestore refuses a read once a write is staged ("all reads before all writes"), so the person is read FIRST. With the set first, an owner's
+        // on-the-spot approval failed on every try in the live app (21 Dec 2026); the in-memory adapter now refuses that order too.
+        const e = b.autoApprove ? await tx.get('Employee Record', input.employeeId) : null
+        if (b.autoApprove && !e) throw new Error('The employee record no longer exists.')
         tx.set('Advance Request', id, data)
-        if (b.autoApprove) {
-          const e = await tx.get('Employee Record', input.employeeId)
-          if (!e) throw new Error('The employee record no longer exists.')
-          tx.update('Employee Record', input.employeeId, { advanceBalance: (Number(e.advanceBalance) || 0) + b.data.amount, updatedAt: Date.now() })
-        }
+        if (!e) return null
+        const bal = A.approveBalance(e.advanceBalance, b.data.amount)
+        tx.update('Employee Record', input.employeeId, { advanceBalance: bal, updatedAt: Date.now() })
+        return bal
       })
       rows.value = [{ ...(b.data as A.AdvRow), _id: id }, ...rows.value]
-      if (b.autoApprove) emps.rows = emps.rows.map((e) => (e._id === input.employeeId ? { ...e, advanceBalance: (Number(e.advanceBalance) || 0) + b.data.amount } : e))
+      if (newBal != null) emps.rows = emps.rows.map((e) => (e._id === input.employeeId ? { ...e, advanceBalance: newBal } : e))
       later(logActivity(b.autoApprove ? 'Advance auto-approved' : 'Advance requested', `${emp?.name} · ${money(b.data.amount)}`, who.actor.value, who.session.title.value))
       if (!b.autoApprove) {
         const msg = { type: 'advance_request', title: `Advance request: ${emp?.name}`, message: `${who.name.value} requested ${money(b.data.amount)} for ${b.data.reason}.`, relatedTo: id, priority: 'high', actionRequired: true, actionUrl: 'hrm-advances' }
@@ -230,5 +265,5 @@ export const useAdvancesStore = defineStore('advances', () => {
       busy.value = false
     }
   }
-  return { status, rows, busy, pendingIds, writeOn, canApprove, canClear, today, pending, activeTotal, activeRows, approvedThisMonth, clearedYtd, load, approve, reject, markPaid, clearActive, create }
+  return { status, rows, busy, pendingIds, writeOn, canApprove, canClear, today, pending, activeTotal, activeRows, approvedThisMonth, clearedYtd, load, approve, reject, markPaid, clearActive, create, edit, editKind }
 })

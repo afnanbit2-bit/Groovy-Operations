@@ -1,9 +1,12 @@
 // Loans (Phase 6). The business rules are the main app's own (logic/loans.ts + logic/ppol.ts, parity-tested against js/loans-policy.js); the writes mirror js/loans-policy.js and js/hrm.js:
 //   request          owners + Mustafa: ONE transaction re-reads the person and writes the pending loan (plnRequest)
-//   approve / direct owners only: ONE transaction re-reads the loan, the person, the policy and the person's other loans, judges, then writes loan + employees.loanBalance/loanMonthlyDeduction
+//   approve          owners + Mustafa (a pending request; the override for a not-eligible person and approving on the spot stay owners only)
+//   approve / direct ONE transaction re-reads the loan, the person, the policy and the person's other loans, judges, then writes loan + employees.loanBalance/loanMonthlyDeduction
 //   reject           owners only, a reason, one transaction
 //   set installment  owners only, a legacy loan's own monthlyDeduction (+ the person's figure while active)
 //   pause / resume   owners + Mustafa: loan status + employees.loanMonthlyDeduction (0 / the loan's monthlyDeduction)
+//   edit             owners + Mustafa, ONE transaction: a pending request's amount / months (plan worked out again, as a request) and its reason / note; an active or
+//                    paused loan's reason and notes only (figures, balance and payment history are locked); never a completed, rejected or removed one
 //   remove           owners only, a reason; keeps the record; puts the person's installment back (loanRemoveEffect)
 // Every write runs only with VITE_LOANS_WRITE (default ON, =off turns it off; the gate refuses it too).
 import { computed, ref } from 'vue'
@@ -14,6 +17,7 @@ import { autoId } from '@/data/scope'
 import { todayKarachi } from '@/logic/leave'
 import { karachiDay } from '@/logic/shifts'
 import * as L from '@/logic/loans'
+import * as LE from '@/logic/loanEdit'
 import { ppolPolicy } from '@/logic/ppol'
 import { isProvisionalJoinDate } from '@/logic/employees'
 import { LOAN_TERMS_DOC, loanOffer, loanOfferPlan, loanMonthlyCut, reasonOk, type LoanOffer, type LoanOfferInput } from '@/logic/loanOffer'
@@ -25,7 +29,7 @@ import type { Done } from './leave'
 export interface LoanRow { _id: string; employeeId: string; employeeName?: string; status: string; reason?: string; remainingBalance?: number; totalAmount?: number; principal?: number; calcMonths?: number; calcInstallment?: number
   gradeAtApproval?: string; monthlyDeduction?: number; totalMonths?: number; startMonth?: string; endMonth?: string; approvedAt?: number | null; requestedBy?: string; requestedByName?: string; requestedAt?: number; requestNote?: string
   paymentHistory?: Array<{ month?: string; amount?: number; deducted?: number; remaining?: number; remainingBalance?: number; date?: string }>; eligibility?: { ok: boolean; reasons: Array<{ code: string; text: string }> }; override?: { reason: string; byName: string } | null
-  rejectReason?: string; removeReason?: string; removedFromStatus?: string; createdVia?: string; completedAt?: number }
+  rejectReason?: string; removeReason?: string; notes?: string; editedByName?: string; removedFromStatus?: string; createdVia?: string; completedAt?: number }
 type ApproveInput = { loanId?: string; employeeId?: string; amount?: unknown; months?: unknown; reason?: string; expect?: Record<string, unknown> | null; override?: string }
 export const isCalculated = (l: LoanRow) => !L.ppolIsLegacy(l)
 
@@ -199,8 +203,16 @@ export const useLoansStore = defineStore('loans', () => {
 
   /** plnApprove (loanId) and plnCreateApproved (direct: input). One transaction either way. */
   async function approve(o: ApproveInput): Promise<Done> {
-    const g = guard(true)
+    // 21 Dec 2026 (Ammar): Mustafa approves a PENDING loan too. Still owners only: approving on the spot (no request) and approving someone who is not eligible (override).
+    // His own loan is refused by the rules (the approval writes his own employee record), as with advances.
+    const g = guard(!o.loanId)
     if (g) return g
+    if (!isOwner.value) {
+      o = { loanId: o.loanId }
+      // 22 Dec 2026: an approver who changed the request cannot also sign it off (the rules refuse it too: approve needs editedBy to be someone else)
+      const row = rows.value.find((x) => x._id === o.loanId)
+      if (row && (row as unknown as { editedBy?: string }).editedBy === who.u.value) return fail('You changed this request, so another approver must approve it.')
+    }
     // busy goes up BEFORE the first await (the loan is read below), so a second tap cannot start a second approval
     busy.value = true
     try {
@@ -311,6 +323,71 @@ export const useLoansStore = defineStore('loans', () => {
       },
     })
   }
+  /** Edit. What may change is decided by logic/loanEdit.ts and judged again on the LIVE loan inside the transaction. Figures change only while the request is pending. */
+  const editKind = (l: LoanRow) => LE.loanEditKind(l)
+  async function edit(id: string, input: { amount?: unknown; months?: unknown; reason?: unknown; note?: unknown }): Promise<Done> {
+    const g = guard(false)
+    if (g) return g
+    const l = rows.value.find((x) => x._id === id)
+    if (!l) return fail('This loan no longer exists. Reload the page.')
+    const kind = LE.loanEditKind(l)
+    if (!kind) return fail(`This loan is ${l.status || 'closed'}, so it can no longer be edited.`)
+    // 22 Dec 2026: nobody edits their own loan (owners are exempt, as with their own employee record)
+    if (!isOwner.value && String(emps.byId(l.employeeId)?.username || '').toLowerCase() === who.u.value) return fail('You cannot edit your own loan. Ask an owner.')
+    const t0 = LE.loanTextPatch(l as unknown as Record<string, unknown>, input)
+    if (!t0.ok) return fail(t0.error)
+    const figures = kind === 'figures' && LE.loanFiguresChanged(l, input.amount, input.months)
+    if (!figures && !Object.keys(t0.patch).length) return fail('Nothing was changed.')
+    busy.value = true
+    try {
+      const empId = l.employeeId
+      let loans: LoanRow[] = [], polNow: Record<string, unknown> | null = null, prov = false, plan0: any = null
+      if (figures) {
+        const live = await store.value.getRaw<Emp>('Employee Record', empId)
+        if (!live) return fail('This employee no longer exists. Reload the page.')
+        if (live.status === 'inactive') return fail('This person is not an active employee.')
+        loans = (await otherLoans(empId)).filter((x) => x._id !== id)
+        polNow = (await store.value.getRaw<Record<string, unknown>>('Policy', 'main')) || null
+        prov = isProvisionalJoinDate(live, undefined, emps.rows)
+        plan0 = L.plnCompute({ emp: live, loans, policy: polNow, principal: input.amount, months: input.months, today: todayKarachi(), selfId: id, provisional: prov }).plan
+        if (plan0.problems.length) return fail(plan0.problems.map((p: { text: string }) => p.text).join(' '))
+        // as a new request: someone who cannot approve must leave a note for the owner when the person is not eligible
+        if (plan0.reasons.length && !isOwner.value && !L.plnClean(input.note)) return fail('This person is not eligible: ' + plan0.reasons.map((r: { text: string }) => r.text).join(' ') + ' Write a note for the owner who decides.')
+      }
+      const now = Date.now()
+      const patch = await store.value.transactStaff(async (tx) => {
+        const cur = await tx.get('Loan', id)
+        if (!cur) throw new Error('This loan no longer exists. Reload the page.')
+        if (cur.status !== l.status) throw new Error(`This loan is now ${cur.status || 'changed'}. Nothing was changed. Reload the page.`)
+        const t = LE.loanTextPatch(cur, input)
+        if (!t.ok) throw new Error(t.error)
+        const p: Record<string, unknown> = { ...t.patch }
+        if (figures) {
+          if (LE.loanEditKind(cur as unknown as LoanRow) !== 'figures') throw new Error('This request can no longer have its amount changed. Reload the page.')
+          const e = await tx.get('Employee Record', empId)
+          if (!e) throw new Error('This employee no longer exists. Reload the page.')
+          if (e.status === 'inactive') throw new Error('This person is not an active employee.')
+          const c2 = L.plnCompute({ emp: { ...e, _id: empId }, loans, policy: polNow, principal: input.amount, months: input.months, today: todayKarachi(), selfId: id, provisional: prov })
+          if (c2.plan.problems.length) throw new Error(c2.plan.problems.map((x: { text: string }) => x.text).join(' '))
+          const mv = L.plnMoved(L.plnFigures(plan0), c2.plan)
+          if (mv) throw new Error(`The figures changed while this was being saved: ${mv}. Reload the page and look at the figures again.`)
+          Object.assign(p, L.plnCalcFields(c2.plan), { remainingBalance: c2.plan.total, eligibility: L.plnEligibility(c2.plan) })
+        }
+        if (!Object.keys(p).length) throw new Error('Nothing was changed.')
+        Object.assign(p, { editedAt: now, editedBy: who.u.value, editedByName: who.name.value })
+        tx.update('Loan', id, p)
+        return p
+      })
+      setRow({ ...l, ...(patch as Partial<LoanRow>) })
+      const what = figures ? `${money(l.totalAmount)} over ${l.calcMonths} months → ${money(patch.totalAmount)} over ${patch.calcMonths} months · ${money(patch.monthlyDeduction)}/month` : Object.keys(t0.patch).join(', ')
+      later(logActivity('Loan edited', `${l.employeeName || ''} · ${l.status} · ${what}`, who.actor.value, who.session.title.value))
+      return ok('Loan updated.')
+    } catch (e) {
+      return refused(e, 'Not saved')
+    } finally {
+      busy.value = false
+    }
+  }
   /** loanPause / loanResume: loan status, then the person's installment (0 on pause, the loan's own figure on resume). */
   async function pauseResume(id: string, pause: boolean): Promise<Done> {
     const g = guard(false)
@@ -386,5 +463,5 @@ export const useLoansStore = defineStore('loans', () => {
       busy.value = false
     }
   }
-  return { status, rows, busy, pendingIds, writeOn, canRequest, isOwner, pol, today, active, outstanding, clearedYtd, completingThisMonth, myStatus, myRows, loadMine, offerStatus, offer, offerInput, monthlyCut, loadOffer, requestMine, load, left, mine, preview, request, approve, reject, pauseResume, remove }
+  return { status, rows, busy, pendingIds, writeOn, canRequest, isOwner, pol, today, active, outstanding, clearedYtd, completingThisMonth, myStatus, myRows, loadMine, offerStatus, offer, offerInput, monthlyCut, loadOffer, requestMine, load, left, mine, preview, request, approve, reject, pauseResume, remove, edit, editKind }
 })

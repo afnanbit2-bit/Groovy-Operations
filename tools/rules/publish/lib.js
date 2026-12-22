@@ -148,4 +148,131 @@ function ledgerRow(r) {
   return '| ' + s.date + ' ' + s.time + ' | ' + cell(r.who) + ' | ' + r.md5 + ' | ' + num(r.bytes) + ' | ' + cell(r.what) + ' | ' + cell(r.rollbackFile) + ' |';
 }
 
-module.exports = { md5, bytes, crudeStrip, codeOnly, matchBlocks, compareBlocks, sanity, classifyApiError, messageOf, utcStamp, rollbackName, ledgerRow, num };
+/* ── v2: patches, lock, expiry, diff ── */
+
+/* How often `needle` occurs in `hay` (overlapping occurrences counted), and where the first one is. */
+function occurrences(hay, needle) {
+  let n = 0, first = -1, i = hay.indexOf(needle);
+  while (i >= 0) { if (first < 0) first = i; n++; i = hay.indexOf(needle, i + 1); }
+  return { n, first };
+}
+const brief = s => { const t = String(s).replace(/\s+/g, ' ').trim(); return t.length > 70 ? t.slice(0, 67) + '...' : t; };
+
+class PatchError extends Error { constructor(code, message, extra) { super(message); this.code = code; Object.assign(this, extra || {}); } }
+
+/* The EDIT kind of a patch. Every old_text must occur EXACTLY ONCE in the base (the crude-stripped live text of the
+   moment). All anchors are located in the ORIGINAL base first and then replaced together, so no edit can match text
+   another edit wrote and the order of the list does not matter. Throws PatchError CONFLICT (anchor missing or
+   ambiguous: live is not what the author saw) or BAD_PATCH (the edit list itself is wrong). When EVERY edit is
+   already in the text, the text is returned unchanged with alreadyApplied (a request sent twice changes nothing). */
+function applyEdits(base, edits) {
+  const spans = [], conflicts = [];
+  edits.forEach((e, i) => {
+    const tag = '#' + (i + 1) + (e.label ? ' (' + e.label + ')' : '') + ' "' + brief(e.old_text) + '"';
+    const o = occurrences(base, e.old_text);
+    // an insertion keeps its anchor (old_text is part of new_text): if the text around the anchor already IS new_text,
+    // applying it again would insert the same lines a second time
+    let inPlace = false;
+    if (o.n === 1) {
+      for (let k = e.new_text.indexOf(e.old_text); k >= 0 && !inPlace; k = e.new_text.indexOf(e.old_text, k + 1)) inPlace = o.first - k >= 0 && base.substr(o.first - k, e.new_text.length) === e.new_text;
+      if (!inPlace) { spans.push({ i, start: o.first, end: o.first + e.old_text.length, e, tag }); return; }
+    }
+    const already = inPlace || (o.n === 0 && e.new_text.length >= 12 && occurrences(base, e.new_text).n === 1);
+    conflicts.push({ index: i + 1, label: e.label || null, anchor: brief(e.old_text), found: o.n, alreadyApplied: already,
+      text: 'anchor ' + tag + (inPlace ? ' found, but' : o.n === 0 ? ' not found' : ' is ambiguous (' + o.n + ' places)') + (already ? ' [its new_text is already there: this edit looks already applied]' : '') });
+  });
+  if (conflicts.length && conflicts.length === edits.length && conflicts.every(c => c.alreadyApplied)) return { text: base, applied: [], alreadyApplied: true };
+  if (conflicts.length) throw new PatchError('CONFLICT', conflicts.map(c => c.text).join('; '), { conflicts });
+  spans.sort((a, b) => a.start - b.start);
+  for (let k = 1; k < spans.length; k++) if (spans[k].start < spans[k - 1].end) throw new PatchError('BAD_PATCH', 'edits ' + spans[k - 1].tag + ' and ' + spans[k].tag + ' overlap: merge them into one edit');
+  let out = '', at = 0;
+  for (const s of spans) { out += base.slice(at, s.start) + s.e.new_text; at = s.end; }
+  out += base.slice(at);
+  return { text: out, applied: spans.map(s => ({ index: s.i + 1, label: s.e.label || null, line: base.slice(0, s.start).split('\n').length, removedBytes: bytes(s.e.old_text), addedBytes: bytes(s.e.new_text) })) };
+}
+
+/* Shape of a patch object: {edits:[{old_text,new_text,label?}], transform:[name]}. Returns the normalised patch. */
+const TRANSFORMS = ['diet'];
+function validatePatch(p) {
+  const bad = m => { throw new PatchError('BAD_PATCH', m); };
+  if (!p || typeof p !== 'object' || Array.isArray(p)) bad('patch must be an object');
+  for (const k of Object.keys(p)) if (k !== 'edits' && k !== 'transform') bad('unknown patch key: ' + k);
+  const edits = p.edits === undefined ? [] : p.edits, transform = p.transform === undefined ? [] : p.transform;
+  if (!Array.isArray(edits) || !Array.isArray(transform)) bad('patch.edits and patch.transform must be lists');
+  if (!edits.length && !transform.length) bad('the patch is empty: give edits and/or transform');
+  if (edits.length > 60) bad('more than 60 edits');
+  const out = [];
+  edits.forEach((e, i) => {
+    const t = 'edit #' + (i + 1) + ': ';
+    if (!e || typeof e !== 'object' || Array.isArray(e)) bad(t + 'must be an object');
+    for (const k of Object.keys(e)) if (['old_text', 'new_text', 'label'].indexOf(k) < 0) bad(t + 'unknown key ' + k);
+    if (typeof e.old_text !== 'string' || typeof e.new_text !== 'string') bad(t + 'old_text and new_text must be strings');
+    if (!e.old_text.trim()) bad(t + 'old_text is empty (an insertion needs an anchor: repeat the anchor in new_text)');
+    if (e.old_text.length > 30000 || e.new_text.length > 60000) bad(t + 'too long');
+    if (e.old_text === e.new_text) bad(t + 'old_text equals new_text');
+    if (/\r/.test(e.old_text + e.new_text)) bad(t + 'contains CR characters: use LF line ends');
+    if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(e.old_text + e.new_text)) bad(t + 'contains control characters');
+    if (e.label !== undefined && (typeof e.label !== 'string' || !/^[A-Za-z0-9 ._:\/-]{0,80}$/.test(e.label))) bad(t + 'label: letters, digits, space . _ : / - only, at most 80');
+    out.push({ old_text: e.old_text, new_text: e.new_text, label: e.label || '' });
+  });
+  transform.forEach(n => { if (TRANSFORMS.indexOf(n) < 0) bad('unknown transform: ' + String(n).slice(0, 40) + ' (known: ' + TRANSFORMS.join(', ') + ')'); });
+  if (new Set(transform).size !== transform.length) bad('a transform is named twice');
+  return { edits: out, transform: transform.slice() };
+}
+
+/* Soft lock (protocol rule h). A lock line in NOTES.md on main:  PUBLISHING: <who> since <UTC time>, base md5 <md5> ...
+   The owner of a line is the session named in <who> (afnan / ammar). A line is fresh for `staleMin` minutes. A fresh
+   line of ANOTHER session (or of nobody we can name, or with a time we cannot read) blocks the publish. */
+function sessionOf(text) {
+  const a = /afnan/i.test(text || ''), b = /ammar/i.test(text || '');
+  return a && !b ? 'afnan' : b && !a ? 'ammar' : 'unknown';
+}
+function lockCheck(notesText, session, now, staleMin) {
+  const max = staleMin || 120, locks = [];
+  for (const line of String(notesText || '').split('\n')) {
+    const m = /^\s*(?:[-*]\s*)?PUBLISHING:\s*(.+)$/.exec(line);
+    if (!m) continue;
+    const body = m[1], cut = body.search(/\bsince\b/i);
+    const who = (cut >= 0 ? body.slice(0, cut) : body.split(',')[0]).trim();
+    const t = /(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(cut >= 0 ? body.slice(cut) : '');
+    const since = t ? new Date(t[1] + 'T' + t[2] + ':' + t[3] + ':' + (t[4] || '00') + 'Z') : null;
+    const ageMin = since && !isNaN(since) ? Math.round((now.getTime() - since.getTime()) / 60000) : null;
+    const owner = sessionOf(who);
+    const fresh = ageMin === null || (ageMin < max && ageMin > -24 * 60);
+    locks.push({ who: cell(who).slice(0, 80), owner, since: since && !isNaN(since) ? since.toISOString() : null, ageMin, fresh, mine: owner !== 'unknown' && owner === session });
+  }
+  return { locks, blocking: locks.filter(l => l.fresh && !l.mine) };
+}
+
+/* A strict UTC instant: 2026-12-22T12:00:00Z (seconds optional). null when it is not one. */
+function parseInstant(s) {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(:\d{2})?(?:\.\d+)?Z$/.exec(String(s || '').trim());
+  if (!m) return null;
+  const d = new Date(m[1] + 'T' + m[2] + (m[3] || ':00') + 'Z');
+  return isNaN(d) ? null : d;
+}
+
+/* Line diff of two texts (LCS on the part between the common head and tail). {added, removed, text}: `text` is a
+   plain -/+ listing with line numbers of the OLD text, cut at maxLines. Texts too different to align cheaply are
+   reported by counts only. */
+function lineDiff(a, b, maxLines) {
+  const A = a.split('\n'), B = b.split('\n');
+  let h = 0; while (h < A.length && h < B.length && A[h] === B[h]) h++;
+  let t = 0; while (t < A.length - h && t < B.length - h && A[A.length - 1 - t] === B[B.length - 1 - t]) t++;
+  const x = A.slice(h, A.length - t), y = B.slice(h, B.length - t), n = x.length, m = y.length, out = [];
+  let added = 0, removed = 0;
+  if (n * m > 30e6) return { added: m, removed: n, text: '(the texts differ too much for a line listing: ' + n + ' lines replaced by ' + m + ')\n', truncated: true };
+  const W = m + 1, T = new Uint16Array((n + 1) * W);
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) T[i * W + j] = x[i] === y[j] ? T[(i + 1) * W + j + 1] + 1 : Math.max(T[(i + 1) * W + j], T[i * W + j + 1]);
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && x[i] === y[j]) { i++; j++; }
+    else if (i < n && (j === m || T[(i + 1) * W + j] >= T[i * W + j + 1])) { out.push('-' + String(h + i + 1).padStart(5) + ' ' + x[i]); removed++; i++; }
+    else { out.push('+' + String(h + i + 1).padStart(5) + ' ' + y[j]); added++; j++; }
+  }
+  const cap = maxLines || 0, cutAt = cap && out.length > cap;
+  return { added, removed, text: (cutAt ? out.slice(0, cap).concat('... ' + (out.length - cap) + ' more changed lines (full listing: preview.diff)') : out).join('\n') + (out.length ? '\n' : ''), truncated: !!cutAt };
+}
+
+module.exports = { md5, bytes, crudeStrip, codeOnly, matchBlocks, compareBlocks, sanity, classifyApiError, messageOf, utcStamp, rollbackName, ledgerRow, num, cell,
+  occurrences, brief, PatchError, applyEdits, validatePatch, TRANSFORMS, sessionOf, lockCheck, parseInstant, lineDiff };

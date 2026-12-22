@@ -47,6 +47,8 @@ function rulesClient(token, project, opts) {
     /* Same body as firebase-tools' updateRelease. PATCH only: never creates a release. */
     patchRelease: rulesetName => call('update release', 'PATCH', REL, { release: { name: REL, rulesetName } }),
     deleteRuleset: name => call('delete ruleset', 'DELETE', name),
+    /* Names and creation times (no content) of the rulesets created after an instant. Needs firebaserules.rulesets.list. */
+    listRulesets: sinceIso => call('list rulesets', 'GET', P + '/rulesets?pageSize=50&filter=' + encodeURIComponent('create_time > date("' + String(sinceIso).replace(/[^0-9A-Za-z:.+-]/g, '') + '")')),
   };
 }
 

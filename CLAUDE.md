@@ -65,7 +65,7 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 - Bump `CACHE_VERSION` in `sw.js` on every change to a served file. On merge, read it on BOTH sides (a clean merge can hide identical numbers with different bytes), bump past both, and fetch `origin/main` again before pushing.
 - New `/js/*.js` file = a `<script src>` in `index.html` + an entry in `PRECACHE_URLS` in `sw.js` + a version bump.
 - Classic scripts share one lexical scope: prefix all globals per module; never name a `window.X=` handler after a top-level function.
-- Firestore rules: when asked for "the rules", paste the COMPLETE current `firestore.rules` (read the file fresh, never from memory); publish from the repo file, not a local copy. A change to `firestore.rules` is released by Firebase CLI, never the Console editor (it shows only "unknown error" for the 256,000 B compiled-size cap).
+- Firestore rules: when asked for "the rules", paste the COMPLETE current `firestore.rules` (read the file fresh, never from memory). EVERY publish of `firestore.rules`, by either session, goes through the GitHub workflow `publish-firestore-rules` as a PATCH request (`node tools/rules/publish/propose.js ...`, then push the one request file); never `firebase deploy` from a computer, never the Console editor. Approving a run approves the patch: it is applied to whatever is live at release time. Protocol: docs/claude/rules-publish-protocol.md.
 - **Rules publishing (both sessions).** Afnan's and Ammar's sessions may both publish `firestore.rules` to `groovy-gatepass`; follow docs/claude/rules-publish-protocol.md every time:
   1. Before publishing, fetch the LIVE ruleset and compare its md5 with the last row of the LIVE LEDGER in that doc; if it differs, STOP (someone else published).
   2. The base of a candidate is always the live text, never `main`'s or a branch's file; keep every live `match` block; save a rollback copy; stay under 256,000 B compiled.
@@ -105,5 +105,6 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 | Rules PUBLISH protocol + live ledger (both sessions) | docs/claude/rules-publish-protocol.md | before ANY `firestore.rules` publish |
 | Rules publish from GitHub: owner setup (key, Environment) | docs/claude/rules-publish-setup.md | setting up or debugging the publish workflow |
 | Credentials, RTDB rules, Firestore rules publish history | docs/claude/rules-and-credentials.md | publishing rules, secrets, password reset |
+| Firestore rules publishing (patch requests, approval, ledger) | docs/claude/rules-publish-protocol.md, tools/rules/publish/README.md | any change to live Firestore rules |
 | Monitor page, Diagnostics | docs/claude/monitor-and-diagnostics.md | js/activity.js, js/diagnostics.js |
 | Tests, CI, branch workflow, running locally | docs/claude/testing-and-ci.md | writing/running tests, smoke suites |

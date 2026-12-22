@@ -1,21 +1,22 @@
-# Groovy Operations: publish Firestore rules WITHOUT the owner's PC.
+# Groovy Operations: publish Firestore rules WITHOUT the owner's PC. EVERY publish of firestore.rules goes through here.
 #
 # Implements docs/claude/rules-publish-protocol.md for project groovy-gatepass. The tool is
 # tools/rules/publish/publish.js (plain node, no npm install). Setup and use: tools/rules/publish/README.md.
 #
-# Three modes:
-#   fetch    read the live ruleset, save it on the log branch. Changes nothing.
-#   check    fetch + every check on a candidate (expected live md5, strip, block list, compile). Changes nothing.
-#   publish  check + release + re-fetch + verify + ledger row. Needs the owner's approval (Environment rules-publish).
+# A request is a PATCH (edits with exactly-once anchors and/or a proven transform), not a finished file. It is
+# applied to whatever is live WHEN THE RELEASE RUNS, so a publish by the other session in between does not kill it.
 #
-# Two ways to start it:
-#   1. A session pushes rules-publish-requests/<id>.json to main  -> job `relay` dispatches the run.
-#   2. Anyone with write access uses "Run workflow" (GitHub web / mobile app) or the REST dispatch call.
+#   relay    a request file pushed to main  -> dispatches this workflow (no key)
+#   read     optional: fetches the live text with the READ-ONLY key (Environment vars.RULES_READ_ENV, no approval)
+#   preview  NO key at all: applies the patch to the live text, runs every check, writes "will publish <md5>" and the
+#            changed lines to the run summary. This is what the reviewer reads.
+#   notify   optional: pings the owner's phone (secret RULES_NOTIFY_URL) that an approval is waiting
+#   publish  Environment rules-publish = the owner's approval. Fetches live AGAIN, applies the SAME patch, runs every
+#            check again, releases, re-fetches and verifies. The only job that holds the write key.
+#   record   writes the result, the rollback copies and the LEDGER row to branch rules-live-log (no key)
 #
-# Where the Google key is: ONLY in the Environment secret FIREBASE_RULES_SA_KEY. It is given to one step, the one
-# that runs publish.js. The job that holds it has a read-only GITHUB_TOKEN; the job that can push (record) has no key.
-#
-# Results: branch rules-live-log (runs/<id>/result.json, live/LATEST.rules, live/ROLLBACK-live-*.rules, LEDGER.md).
+# Modes: fetch (read live only) · check (preview only, changes nothing) · publish.
+# Start it: push rules-publish-requests/<id>.json to main, or "Run workflow" (GitHub web / mobile app).
 name: publish-firestore-rules
 run-name: "rules ${{ inputs.mode || 'request' }} ${{ inputs.request_id || '' }}"
 
@@ -23,41 +24,45 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "fetch = read live only · check = test a candidate, change nothing · publish = release it"
+        description: "fetch = read live only · check = preview, change nothing · publish = preview, approval, release"
         type: choice
         options: [fetch, check, publish]
         default: fetch
         required: true
+      request_id:
+        description: "Name of the request file rules-publish-requests/<id>.json on main (a patch needs one); also names the result folder"
+        type: string
+        default: ""
+      request_sha:
+        description: "Commit that holds the request file (set by the relay; empty = tip of main)"
+        type: string
+        default: ""
       candidate_ref:
-        description: "Branch or full commit sha that holds the candidate (check, publish)"
+        description: "SNAPSHOT only (rollback): branch or full sha that holds the finished file"
         type: string
         default: ""
       candidate_path:
-        description: "Path of the candidate file on that ref, e.g. rules-candidates/x.rules (check, publish)"
+        description: "SNAPSHOT only: path of the file on that ref"
         type: string
         default: ""
       expected_live_md5:
-        description: "md5 of live = last LIVE LEDGER row. The run STOPS if live is anything else (check, publish)"
+        description: "SNAPSHOT only: md5 of live it was built on. The run STOPS if live is anything else"
         type: string
         default: ""
       expected_candidate_md5:
-        description: "md5 of the crude-stripped candidate that was verified (required for publish)"
+        description: "SNAPSHOT only: md5 of the crude-stripped file that was verified"
         type: string
         default: ""
       who:
-        description: "Ledger: who publishes (e.g. Afnan's Claude)"
+        description: "SNAPSHOT only. Ledger: who publishes"
         type: string
         default: ""
       what_changed:
-        description: "Ledger: what changed"
+        description: "SNAPSHOT only. Ledger: what changed"
         type: string
         default: ""
       allow_removed_blocks:
-        description: "Match paths removed ON PURPOSE, comma separated; ALL for a rollback to an older text"
-        type: string
-        default: ""
-      request_id:
-        description: "Name of the result folder on the log branch (default run-<run id>)"
+        description: "SNAPSHOT only: match paths removed ON PURPOSE, comma separated; ALL for a rollback"
         type: string
         default: ""
   push:
@@ -69,6 +74,10 @@ permissions: {}
 env:
   PROJECT_ID: groovy-gatepass
   LOG_BRANCH: rules-live-log
+  # AST node ceiling (19,046 nodes is live and accepted; 19,963 was refused). A request can only lower it.
+  MAX_NODES: ${{ vars.RULES_MAX_NODES || '19500' }}
+  # A request that sets no expires_at dies this many minutes after its preview.
+  APPROVAL_MINUTES: ${{ vars.RULES_APPROVAL_MINUTES || '120' }}
 
 jobs:
   # A request file pushed to main becomes a workflow_dispatch of THIS workflow. No Google key here.
@@ -99,7 +108,7 @@ jobs:
           while IFS= read -r f; do
             case "$f" in rules-publish-requests/*.json) ;; *) continue ;; esac
             [ -f "$f" ] || continue
-            if node tools/rules/publish/request.js "$f" "$RUN_REF" > "$RUNNER_TEMP/dispatch.json"; then
+            if node tools/rules/publish/request.js "$f" "$RUN_REF" "$AFTER" > "$RUNNER_TEMP/dispatch.json"; then
               gh api -X POST "repos/$REPO/actions/workflows/publish-firestore-rules.yml/dispatches" --input "$RUNNER_TEMP/dispatch.json"
               echo "dispatched $f on $RUN_REF" | tee -a "$GITHUB_STEP_SUMMARY"
               n=$((n+1))
@@ -111,15 +120,158 @@ jobs:
           echo "$n dispatched, $bad refused"
           [ "$bad" -eq 0 ]
 
-  # The only job that sees the Google key. Read-only repository token. One at a time (a hard lock on top of the
-  # protocol's soft lock); a publish waits here for the owner's approval.
-  run:
-    if: github.event_name == 'workflow_dispatch'
+  # Fresh live text for the preview, with the READ-ONLY key (SETUP Part 3: Environment named in vars.RULES_READ_ENV,
+  # no reviewers, role Firebase Rules Viewer). Skipped when that Environment is not set up: the preview then uses the
+  # copy on the log branch and says how old it is. A plain `fetch` without it runs in rules-publish (needs approval).
+  read:
+    if: github.event_name == 'workflow_dispatch' && (vars.RULES_READ_ENV != '' || inputs.mode == 'fetch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ vars.RULES_READ_ENV || 'rules-publish' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Fetch the live ruleset (changes nothing)
+        env:
+          FIREBASE_RULES_SA_KEY: ${{ secrets.FIREBASE_RULES_SA_KEY }}
+          MODE: fetch
+          OUT_DIR: ${{ runner.temp }}/read-out
+        run: node tools/rules/publish/publish.js
+      - name: Summary
+        if: always() && inputs.mode == 'fetch'
+        run: |
+          if [ -f "$RUNNER_TEMP/read-out/summary.md" ]; then cat "$RUNNER_TEMP/read-out/summary.md" >> "$GITHUB_STEP_SUMMARY"; else echo "The tool did not run." >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rules-read-out
+          path: ${{ runner.temp }}/read-out
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # What the reviewer approves. NO secret of any kind in this job: it works on text files.
+  preview:
+    needs: read
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.mode != 'fetch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.pv.outputs.go }}
+      result_md5: ${{ steps.pv.outputs.result_md5 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Self-test the publisher (no credentials, local mock of the Rules API)
+        run: |
+          set -euo pipefail
+          node tools/rules/publish/test/unit.test.js
+          node tools/rules/publish/test/patch.unit.test.js
+          node tools/rules/publish/test/e2e.test.js
+          node tools/rules/publish/test/patch.e2e.test.js
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: rules-read-out
+          path: ${{ runner.temp }}/read-out
+      # The request and the candidate are DATA: read with git show, parsed as JSON, never executed.
+      - name: Read the request, the live text, the ledger and the lock lines
+        env:
+          WORK_DIR: ${{ runner.temp }}/work
+          FRESH_LIVE_DIR: ${{ runner.temp }}/read-out
+          REQUEST_ID: ${{ inputs.request_id }}
+          REQUEST_SHA: ${{ inputs.request_sha }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          INPUT_CANDIDATE_PATH: ${{ inputs.candidate_path }}
+          INPUT_EXPECTED_LIVE_MD5: ${{ inputs.expected_live_md5 }}
+          INPUT_EXPECTED_CANDIDATE_MD5: ${{ inputs.expected_candidate_md5 }}
+          INPUT_WHO: ${{ inputs.who }}
+          INPUT_WHAT_CHANGED: ${{ inputs.what_changed }}
+          INPUT_ALLOW_REMOVED_BLOCKS: ${{ inputs.allow_removed_blocks }}
+        run: node tools/rules/publish/resolve.js
+      - name: Apply the patch to the live text and run every check (changes nothing)
+        id: pv
+        env:
+          MODE: ${{ inputs.mode }}
+          PHASE: preview
+          OUT_DIR: ${{ runner.temp }}/preview-out
+          REQUEST_FILE: ${{ runner.temp }}/work/request.json
+          CANDIDATE_FILE: ${{ runner.temp }}/work/candidate.rules
+          CANDIDATE_META_FILE: ${{ runner.temp }}/work/candidate.json
+          LIVE_FILE: ${{ runner.temp }}/work/live.rules
+          LIVE_META_FILE: ${{ runner.temp }}/work/live.json
+          LEDGER_FILE: ${{ runner.temp }}/work/LEDGER.md
+          LOCK_FILE: ${{ runner.temp }}/work/NOTES.md
+        run: |
+          set -uo pipefail
+          [ -f "$LIVE_FILE" ] || { echo "No live text to preview on: run a fetch first, or set up the read-only key (SETUP Part 3)." | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          [ -f "$CANDIDATE_FILE" ] || unset CANDIDATE_FILE
+          node tools/rules/publish/publish.js; code=$?
+          if [ "$code" -eq 0 ] && [ -f "$OUT_DIR/preview.json" ]; then
+            echo "go=yes" >> "$GITHUB_OUTPUT"
+            echo "result_md5=$(node -p 'require(process.argv[1]).resultMd5' "$OUT_DIR/preview.json")" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=no" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$code"
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/preview-out/summary.md" ]; then cat "$RUNNER_TEMP/preview-out/summary.md" >> "$GITHUB_STEP_SUMMARY"; else echo "No preview was computed (see the log)." >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rules-preview-out
+          path: ${{ runner.temp }}/preview-out
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # Optional phone ping "an approval is waiting" (ntfy.sh or any webhook that takes a text body). Its only secret is
+  # the webhook address; no checkout, no Google key. Without the secret it does nothing.
+  notify:
+    needs: preview
+    if: ${{ !cancelled() && inputs.mode == 'publish' && needs.preview.outputs.go == 'yes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Tell the owner that an approval is waiting
+        env:
+          NOTIFY_URL: ${{ secrets.RULES_NOTIFY_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          RESULT_MD5: ${{ needs.preview.outputs.result_md5 }}
+        run: |
+          set -euo pipefail
+          [ -n "${NOTIFY_URL:-}" ] || { echo "RULES_NOTIFY_URL is not set: no ping sent (GitHub's own review notification still goes out)."; exit 0; }
+          case "$REQUEST_ID$RESULT_MD5" in *[!A-Za-z0-9._-]*) echo "unexpected characters"; exit 0 ;; esac
+          curl -fsS -m 20 -H "Title: Firestore rules: approval waiting" -H "Click: $RUN_URL" -H "Priority: high" \
+            --data-binary "Request $REQUEST_ID will publish $RESULT_MD5. Open the run, Review deployments, Approve. $RUN_URL" \
+            "$NOTIFY_URL" > /dev/null 2>&1 || echo "the ping could not be sent (not fatal)"
+
+  # The ONLY job that sees the write key, and only after the owner (or Ammar) approved. Read-only repository token.
+  # It trusts nothing computed before the approval: it fetches live itself and applies the request again.
+  # No concurrency group by default: a job that waits for approval could hold the group and block every later request
+  # (see README "Serialising"). Two releases at the same instant are handled by the tool (re-read before the update,
+  # re-apply when live moved, list of foreign rulesets afterwards). vars.RULES_SERIALIZE = 1 turns the group on.
+  publish:
+    needs: preview
+    if: ${{ !cancelled() && inputs.mode == 'publish' && needs.preview.result == 'success' && needs.preview.outputs.go == 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: ${{ inputs.mode == 'publish' && 'rules-publish' || vars.RULES_READ_ENV || 'rules-publish' }}
+    environment: rules-publish
     concurrency:
-      group: firestore-rules-live
+      group: ${{ vars.RULES_SERIALIZE == '1' && 'firestore-rules-live' || format('firestore-rules-run-{0}', github.run_id) }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -128,68 +280,63 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-
-      - name: Self-test the publisher (no credentials, local mock of the Rules API)
-        run: |
-          set -euo pipefail
-          node tools/rules/publish/test/unit.test.js
-          node tools/rules/publish/test/e2e.test.js
-
-      # The candidate is DATA: read with git show, never executed. Its tools/ folder is not used.
-      - name: Get the candidate
-        if: inputs.mode != 'fetch'
+      - uses: actions/download-artifact@v4
+        with:
+          name: rules-preview-out
+          path: ${{ runner.temp }}/preview-out
+      - name: Read the request, the ledger and the lock lines again (fresh)
         env:
-          CANDIDATE_REF: ${{ inputs.candidate_ref }}
-          CANDIDATE_PATH: ${{ inputs.candidate_path }}
-        run: |
-          set -euo pipefail
-          case "$CANDIDATE_REF$CANDIDATE_PATH" in *[!A-Za-z0-9._/-]*|*..*) echo "bad candidate_ref or candidate_path"; exit 1 ;; esac
-          [ -n "$CANDIDATE_REF" ] && [ -n "$CANDIDATE_PATH" ] || { echo "candidate_ref and candidate_path are required"; exit 1; }
-          git fetch --no-tags --depth=1 origin -- "$CANDIDATE_REF"
-          echo "candidate commit: $(git rev-parse FETCH_HEAD)"
-          git show "FETCH_HEAD:$CANDIDATE_PATH" > "$RUNNER_TEMP/candidate.rules"
-          # the protocol's own pipeline, as the cross-check of lib.js
-          SHELL_MD5="$( (grep -v '^\s*//' "$RUNNER_TEMP/candidate.rules" | sed 's/^[ \t]*//' | grep -v '^$' || true) | md5sum | cut -d' ' -f1)"
-          echo "shell-strip md5: $SHELL_MD5"
-          {
-            echo "CANDIDATE_FILE=$RUNNER_TEMP/candidate.rules"
-            echo "CANDIDATE_SOURCE=$CANDIDATE_PATH @ $(git rev-parse FETCH_HEAD)"
-            echo "SHELL_STRIP_MD5=$SHELL_MD5"
-          } >> "$GITHUB_ENV"
-
-      - name: Fetch live, check, publish, verify
+          WORK_DIR: ${{ runner.temp }}/work
+          REQUEST_ID: ${{ inputs.request_id }}
+          REQUEST_SHA: ${{ inputs.request_sha }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          INPUT_CANDIDATE_PATH: ${{ inputs.candidate_path }}
+          INPUT_EXPECTED_LIVE_MD5: ${{ inputs.expected_live_md5 }}
+          INPUT_EXPECTED_CANDIDATE_MD5: ${{ inputs.expected_candidate_md5 }}
+          INPUT_WHO: ${{ inputs.who }}
+          INPUT_WHAT_CHANGED: ${{ inputs.what_changed }}
+          INPUT_ALLOW_REMOVED_BLOCKS: ${{ inputs.allow_removed_blocks }}
+        run: node tools/rules/publish/resolve.js
+      - name: Fetch live, apply the patch again, check, release, verify
         env:
           FIREBASE_RULES_SA_KEY: ${{ secrets.FIREBASE_RULES_SA_KEY }}
-          MODE: ${{ inputs.mode }}
-          EXPECTED_LIVE_MD5: ${{ inputs.expected_live_md5 }}
-          EXPECTED_CANDIDATE_MD5: ${{ inputs.expected_candidate_md5 }}
-          ALLOW_REMOVED_BLOCKS: ${{ inputs.allow_removed_blocks }}
-          WHO: ${{ inputs.who }}
-          WHAT: ${{ inputs.what_changed }}
-          OUT_DIR: ${{ runner.temp }}/rules-publish-out
-          AST_TOOL: ${{ github.workspace }}/tools/rules/ast.js
-        run: node tools/rules/publish/publish.js
-
+          MODE: publish
+          PHASE: release
+          REQUIRE_PREVIEW: "1"
+          OUT_DIR: ${{ runner.temp }}/publish-out
+          PREVIEW_FILE: ${{ runner.temp }}/preview-out/preview.json
+          REQUEST_FILE: ${{ runner.temp }}/work/request.json
+          CANDIDATE_FILE: ${{ runner.temp }}/work/candidate.rules
+          CANDIDATE_META_FILE: ${{ runner.temp }}/work/candidate.json
+          LEDGER_FILE: ${{ runner.temp }}/work/LEDGER.md
+          LOCK_FILE: ${{ runner.temp }}/work/NOTES.md
+        run: |
+          [ -f "$CANDIDATE_FILE" ] || unset CANDIDATE_FILE
+          node tools/rules/publish/publish.js
       - name: Summary
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/rules-publish-out/summary.md" ]; then cat "$RUNNER_TEMP/rules-publish-out/summary.md" >> "$GITHUB_STEP_SUMMARY"; else echo "The tool did not run." >> "$GITHUB_STEP_SUMMARY"; fi
-
-      - name: Keep the result files (live text = rollback copy, stripped candidate, result.json)
+          if [ -f "$RUNNER_TEMP/publish-out/summary.md" ]; then cat "$RUNNER_TEMP/publish-out/summary.md" >> "$GITHUB_STEP_SUMMARY"; else echo "The release tool did not run." >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Keep the result files (live text = rollback copy, published text, result.json)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: rules-publish-out
-          path: ${{ runner.temp }}/rules-publish-out
+          path: ${{ runner.temp }}/publish-out
           if-no-files-found: ignore
           retention-days: 90
 
-  # Writes the result to the log branch so sessions can read it with plain git. No Google key in this job.
+  # Writes the result, the rollback copies and the LEDGER row to the log branch, where sessions read them with plain
+  # git. No Google key in this job; its token can write the repository, so it runs none of the request's content.
   record:
-    needs: run
-    if: always() && github.event_name == 'workflow_dispatch' && needs.run.result != 'skipped'
+    needs: [read, preview, publish]
+    if: always() && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: firestore-rules-log
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -202,15 +349,26 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
+          name: rules-read-out
+          path: ${{ runner.temp }}/read-out
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: rules-preview-out
+          path: ${{ runner.temp }}/preview-out
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
           name: rules-publish-out
-          path: ${{ runner.temp }}/rules-publish-out
+          path: ${{ runner.temp }}/publish-out
       - name: Record on the log branch
         env:
           GH_TOKEN: ${{ github.token }}
           OUT_DIR: ${{ runner.temp }}/rules-publish-out
+          OUT_DIRS: ${{ runner.temp }}/read-out:${{ runner.temp }}/preview-out:${{ runner.temp }}/publish-out
           REQUEST_ID: ${{ inputs.request_id || format('run-{0}', github.run_id) }}
           MODE: ${{ inputs.mode }}
-          RUN_RESULT: ${{ needs.run.result }}
+          RUN_RESULT: ${{ inputs.mode == 'fetch' && needs.read.result || inputs.mode == 'check' && needs.preview.result || needs.publish.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
