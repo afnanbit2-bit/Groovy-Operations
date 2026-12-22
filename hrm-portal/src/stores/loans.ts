@@ -16,6 +16,8 @@ import { karachiDay } from '@/logic/shifts'
 import * as L from '@/logic/loans'
 import { ppolPolicy } from '@/logic/ppol'
 import { isProvisionalJoinDate } from '@/logic/employees'
+import { LOAN_TERMS_DOC, loanOffer, loanOfferPlan, loanMonthlyCut, reasonOk, type LoanOffer, type LoanOfferInput } from '@/logic/loanOffer'
+import { backfillLoanTerms } from './loanTerms'
 import { fail, ok, refused, useActor, logActivity, notify, money, later, usePending, optimistic } from './p6'
 import { useEmployeesStore, type Emp } from './employees'
 import type { Done } from './leave'
@@ -53,6 +55,7 @@ export const useLoansStore = defineStore('loans', () => {
       rows.value = (await store.value.listRaw<LoanRow>('Loan', {}, { fresh: true })).sort((a, b) => (b.approvedAt || b.requestedAt || 0) - (a.approvedAt || a.requestedAt || 0))
       policyDoc.value = emps.policy
       status.value = emps.status === 'ready' ? 'ready' : emps.status === 'denied' ? 'denied' : 'error'
+      if (status.value === 'ready' && isOwner.value && writeOn.value) await backfillLoanTerms(store.value, policyDoc.value, who.name.value) // the copy a worker's Apply for loan reads
     } catch (e) {
       status.value = isDenied(e) ? 'denied' : 'error'
     }
@@ -67,6 +70,62 @@ export const useLoansStore = defineStore('loans', () => {
       myStatus.value = 'ready'
     } catch (e) {
       myStatus.value = isDenied(e) ? 'denied' : 'error'
+    }
+  }
+
+  // ---- Apply for loan (worker) ----
+  // The offer is worked out from the worker's OWN employee record, their own loans and the terms copy (hrm_public/loanTerms), through the staff plan (logic/loanOffer.ts). Anything missing or refused = no offer.
+  const offerStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const offerInput = ref<LoanOfferInput | null>(null)
+  const offer = computed<LoanOffer | null>(() => (offerInput.value ? loanOffer(offerInput.value) : null))
+  const monthlyCut = (months: number): number | null => (offerInput.value && offer.value ? loanMonthlyCut(offerInput.value, offer.value, months) : null)
+  async function readOfferInput(): Promise<LoanOfferInput | null> {
+    const empId = await store.value.resolveEmpId()
+    if (!empId) return null
+    const emp = await store.value.getRaw<Record<string, unknown>>('Employee Staff', empId)
+    if (!emp || emp.status === 'inactive') return null
+    let terms: Record<string, unknown> | null = null
+    try { terms = await store.value.getRaw<Record<string, unknown>>('Public Loan Terms', LOAN_TERMS_DOC) } catch { terms = null }
+    const loans = (await store.value.listRaw<LoanRow>('Loan', {}, { fresh: true })) as unknown as Array<Record<string, unknown>>
+    return { emp: { ...emp, _id: empId }, terms, loans, today: todayKarachi() }
+  }
+  async function loadOffer() {
+    offerStatus.value = 'loading'
+    try {
+      offerInput.value = await readOfferInput()
+      offerStatus.value = 'ready'
+    } catch {
+      offerInput.value = null
+      offerStatus.value = 'error' // a refusal or no connection: the same calm "No loan available right now"
+    }
+  }
+  /** The worker's own request: ONE pending loan for their own employee id, with the figures the staff plan gives, in the same shape staff requests write (plnRequestDoc). */
+  async function requestMine(input: { months: number; reason: string }): Promise<Done> {
+    if (who.isStaff.value) return fail('This is for workers.')
+    if (!who.on('selfService')) return fail('Sending your own loan request needs new rules published first. Ask HR.')
+    if (!reasonOk(input.reason)) return fail('Write a short reason (at least 5 characters).')
+    const reason = L.plnClean(input.reason)
+    if (reason.length > L.PLN_REASON_MAX) return fail(`The reason must be ${L.PLN_REASON_MAX} characters or fewer.`)
+    busy.value = true
+    try {
+      const i = await readOfferInput() // fresh: a loan sent from another tab, or a changed policy, must not slip through
+      const o = i ? loanOffer(i) : null
+      if (!i || !o || !o.months.includes(input.months)) return fail('No loan available right now.')
+      const plan = loanOfferPlan(i, o.amount, input.months)
+      if (plan.problems.length || plan.reasons.length) return fail('No loan available right now.')
+      const data = L.plnRequestDoc('', i.emp as never, plan, { reason }, who.actor.value, Date.now()) as Record<string, unknown>
+      delete data.id // the document id is the id (createDoc adds the document and returns it)
+      const id = await store.value.createDoc('Loan', data)
+      const row = { ...(data as unknown as LoanRow), _id: id }
+      myRows.value = [row, ...myRows.value]
+      offerInput.value = { ...i, loans: [...i.loans, row as unknown as Record<string, unknown>] }
+      const msg = { type: 'loan_request', title: 'Loan approval needed', message: `${who.name.value} asked for a loan of ${money(plan.total)}: ${money(plan.installment)}/month for ${plan.months} months.`, relatedTo: id, createdAt: Date.now(), readBy: [] as string[], priority: 'high', actionRequired: true, actionUrl: 'hrm-loans' }
+      for (const to of [{ forRole: 'owner', forUser: '' }, { forRole: '', forUser: 'mustafa' }]) later(store.value.createDoc('Notification', { ...msg, ...to }))
+      return { ok: true, message: 'HR will review it.' }
+    } catch (e) {
+      return refused(e, 'Not sent')
+    } finally {
+      busy.value = false
     }
   }
   const left = (l: LoanRow) => L.plnLeft(l)
@@ -327,5 +386,5 @@ export const useLoansStore = defineStore('loans', () => {
       busy.value = false
     }
   }
-  return { status, rows, busy, pendingIds, writeOn, canRequest, isOwner, pol, today, active, outstanding, clearedYtd, completingThisMonth, myStatus, myRows, loadMine, load, left, mine, preview, request, approve, reject, pauseResume, remove }
+  return { status, rows, busy, pendingIds, writeOn, canRequest, isOwner, pol, today, active, outstanding, clearedYtd, completingThisMonth, myStatus, myRows, loadMine, offerStatus, offer, offerInput, monthlyCut, loadOffer, requestMine, load, left, mine, preview, request, approve, reject, pauseResume, remove }
 })
