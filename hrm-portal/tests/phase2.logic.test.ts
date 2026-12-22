@@ -22,7 +22,13 @@ describe('attendance request state machine', () => {
   it.each([
     ['a future day', { day: '2026-12-20' }], ['a short note', { note: 'short' }], ['an unknown reason', { reason: 'Bored' }], ['no time for IN/OUT', { time: '' }],
   ])('refuses %s', (_n, patch) => expect('error' in att(patch)).toBe(true))
-  it('whole day needs no time', () => expect('data' in att({ fix: 'Whole day', time: '' })).toBe(true))
+  it('whole day needs both an In and an Out time', () => {
+    expect('error' in att({ fix: 'Whole day', time: '' , outTime: '18:00' })).toBe(true)
+    expect('error' in att({ fix: 'Whole day', time: '09:00', outTime: '' })).toBe(true)
+    expect('error' in att({ fix: 'Whole day', time: '09:00', outTime: '09:00' })).toBe(true)
+    const r = att({ fix: 'Whole day', time: '09:00', outTime: '18:00' })
+    expect('data' in r && r.data.time === '09:00' && r.data.note.startsWith('In 09:00, Out 18:00. ')).toBe(true)
+  })
   it('waiting -> approved | rejected, then final; nobody decides their own', () => {
     const r = att()
     if ('error' in r) throw new Error(r.error)
