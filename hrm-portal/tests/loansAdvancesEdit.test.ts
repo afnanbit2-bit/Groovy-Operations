@@ -211,7 +211,8 @@ describe('loan edit', () => {
   })
   it('the PROPOSED rule (rules/loans_manager_edit.rules.txt) allows exactly the keys Mustafa\'s edit writes', async () => {
     const lists = [...readFileSync(resolve(__dirname, '../rules/loans_manager_edit.rules.txt'), 'utf8').split('// WITH:')[1].matchAll(/k\.hasOnly\(\[([^\]]*)\]\)/g)].map((m) => m[1].split(',').map((x) => x.trim().replace(/'/g, '')))
-    const [, text, figures] = lists // [0] is the unchanged "completed" line
+    const text = lists.find((l) => l.includes('requestNote') && !l.includes('principal'))!
+    const figures = lists.find((l) => l.includes('principal'))!
     const f = p6()
     await boot({ role: 'manager', path: '/home', adapter: f })
     const s = useLoansStore()
