@@ -75,7 +75,7 @@ describe('HRM second database routing', () => {
     await a.get('hrm_notifications', 'n1')
     await a.get('settings', 's')
     expect(calls.map((c) => `${c.op}:${c.path.split('/')[0]}:${c.db}`)).toEqual([
-      'get:employees:hrm', 'add:loan_requests:hrm', 'update:payslips:hrm', 'delete:loan_requests:hrm', 'get:hrm_notifications:(default)', 'get:settings:(default)',
+      'get:employees:hrm-db', 'add:loan_requests:hrm-db', 'update:payslips:hrm-db', 'delete:loan_requests:hrm-db', 'get:hrm_notifications:(default)', 'get:settings:(default)',
     ])
   })
 
@@ -94,7 +94,7 @@ describe('HRM second database routing', () => {
     localStorage.setItem('gv_hrm_db', '1')
     calls.length = 0
     await a.transact(async (tx) => { await tx.get('employees', 'e1'); tx.update('loans', 'l1', {}) })
-    expect(calls.map((c) => c.db)).toEqual(['hrm', 'hrm'])
+    expect(calls.map((c) => c.db)).toEqual(['hrm-db', 'hrm-db'])
 
     calls.length = 0
     await expect(a.transact(async (tx) => { await tx.get('gatepasses', 'g1') })).rejects.toBeInstanceOf(CrossDbTransactionError)
