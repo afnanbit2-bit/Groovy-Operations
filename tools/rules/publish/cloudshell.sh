@@ -5,13 +5,19 @@
 #   bash tools/rules/publish/cloudshell.sh fetch
 #   bash tools/rules/publish/cloudshell.sh check   <candidate ref> <candidate path> <expected live md5>
 #   bash tools/rules/publish/cloudshell.sh publish <candidate ref> <candidate path> <expected live md5> <candidate md5> "<who>" "<what changed>" [blocks removed on purpose]
+#   bash tools/rules/publish/cloudshell.sh request <request id>      a PATCH request file rules-publish-requests/<id>.json that is on main
 #
 # Run it from a clone of the repo. Result files (the live text = rollback copy included) stay in ~/grvy-rules-out/.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-MODE="${1:?fetch | check | publish}"; REF="${2:-}"; FILE="${3:-}"
+MODE="${1:?fetch | check | publish | request}"; REF="${2:-}"; FILE="${3:-}"
 OUT="$HOME/grvy-rules-out/$(date -u +%Y%m%d-%H%M%S)-$MODE"; mkdir -p "$OUT"
-if [ "$MODE" != fetch ]; then
+if [ "$MODE" = request ]; then
+  # the request file is read from the tip of main and validated by resolve.js; live is fetched by the tool itself
+  WORK_DIR="$OUT/work" REQUEST_ID="$REF" REQUEST_SHA="" INPUT_MODE=publish node tools/rules/publish/resolve.js
+  export REQUEST_FILE="$OUT/work/request.json" LEDGER_FILE="$OUT/work/LEDGER.md" LOCK_FILE="$OUT/work/NOTES.md"
+  MODE=publish; set -- publish
+elif [ "$MODE" != fetch ]; then
   case "$REF$FILE" in *[!A-Za-z0-9._/-]*|*..*) echo "bad ref or path"; exit 1 ;; esac
   git fetch -q --no-tags --depth=1 origin "$REF"
   git show "FETCH_HEAD:$FILE" > "$OUT/candidate.rules"
