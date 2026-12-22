@@ -202,7 +202,7 @@ export const useLeaveStore = defineStore('leave', () => {
   /** The worker's OWN request (mock leave-self). Writes nothing unless leave is on and the caller has the selfService flag. */
   async function submitSelf(input: L.LeaveInput, flagOn: boolean): Promise<Done> {
     if (state.value !== 'on') return fail(readFault.value ? 'Could not read the leave settings or the people list (connection problem). Nothing was saved. Try again when the connection is back.' : 'Leave is not switched on yet. Nothing was sent.')
-    if (!flagOn) return fail('Sending your own request needs new rules published first. Ask Mustafa, Afnan or Ammar to enter it for you.')
+    if (!flagOn) return fail('Sending your own request needs new rules published first. Ask HR to enter it for you.')
     const id = await myEmpId()
     const me = { _id: id || '', name: session.name.value, username: session.username.value || '' }
     if (!id || !me.username) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
