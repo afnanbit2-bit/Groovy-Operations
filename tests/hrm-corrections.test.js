@@ -521,7 +521,7 @@ module.exports=async function(){
     // the rules refuse (not published): the message says what to do
     const nr=A({allow:(op,pth)=>String(pth).indexOf('attendance_corrections')<0});
     const rr=await nr.F.hcorrSave('e1','2026-12-04',OUT19());
-    s.ok('rules not published (a permission refusal): ok:false, code refused, the message says to publish firestore.rules, nothing stored',rr.ok===false&&rr.code==='refused'&&/firestore\.rules/.test(rr.message)&&!nr.db.docs.has('attendance_corrections/e1_2026-12-04'),J([rr.code,rr.message]));
+    s.ok('rules not published (a permission refusal): ok:false, code refused, the message says you have no permission and to tell Ammar or Afnan, nothing stored',rr.ok===false&&rr.code==='refused'&&/do not have permission/.test(rr.message)&&!/firestore|rules/i.test(rr.message)&&!nr.db.docs.has('attendance_corrections/e1_2026-12-04'),J([rr.code,rr.message]));
     // a second save while one is running
     const bz=A();
     const p1=bz.F.hcorrSave('e1','2026-12-04',OUT19());

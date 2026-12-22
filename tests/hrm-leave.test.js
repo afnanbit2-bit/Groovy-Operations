@@ -253,7 +253,7 @@ module.exports=async function(){
     s.ok('an unknown person is refused',(await A().F.hleaveSubmit('nobody',IN())).code==='missing');
     const wr=A({allow:(op,p)=>!/^leave_requests/.test(p)});
     const rw=await wr.F.hleaveSubmit('e1',IN());
-    s.ok('a refused write (rules not published) says so plainly',rw.ok===false&&rw.code==='refused'&&/rules/.test(rw.message));
+    s.ok('a refused write says there is no permission, plainly',rw.ok===false&&rw.code==='refused'&&/do not have permission/.test(rw.message));
     // payslip guard on approve
     const SLIP=(status,a2,b2)=>({employeeId:'e1',status,periodStart:a2,periodEnd:b2,month:a2.slice(0,7)});
     const paid=A({leaveRequests:[row({_id:'k1'})],payslips:[SLIP('paid','2026-12-01','2026-12-15')]});

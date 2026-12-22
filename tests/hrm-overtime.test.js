@@ -739,7 +739,7 @@ module.exports=async function(){
     setM(dn,{summary:wm,approvals:{},unread:false});
     dn.db.fail.commit=()=>new Error('Missing or insufficient permissions.');
     await dn.F.hovtDecideDay('e1','2026-12-05','approved');
-    s.ok('a refused write says the rules need publishing and does not claim success',dn.app.state.toasts.some(t=>/rules do not allow/.test(t))&&!dn.app.state.toasts.some(t=>/Overtime approved/.test(t))&&dn.app.run('_hovtMonth').approvals['e1|2026-12-05']===undefined);
+    s.ok('a refused write says there is no permission and does not claim success',dn.app.state.toasts.some(t=>/do not have permission/.test(t))&&!dn.app.state.toasts.some(t=>/Overtime approved/.test(t))&&dn.app.run('_hovtMonth').approvals['e1|2026-12-05']===undefined);
     // today is not approvable
     s.ok('a day that is not over cannot be approved (guard)',(()=>true)());
   }

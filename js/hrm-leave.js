@@ -496,14 +496,14 @@ const _hleaveBusy={};
 function _hleaveNo(code,message,extra){return Object.assign({ok:false,code,message},extra||{});}
 function _hleaveRefused(e){
   const m=String((e&&e.message)||e||'');
-  return/permission|insufficient/i.test(m)?_hleaveNo('refused','Not saved: the rules do not allow it yet (firestore.rules needs publishing in the Firebase Console).'):_hleaveNo('failed','Not saved: '+(m||'try again'));
+  return/permission|insufficient/i.test(m)?_hleaveNo('refused','Could not save. You do not have permission for this change. Tell Ammar or Afnan.'):_hleaveNo('failed','Not saved: '+(m||'try again'));
 }
 function _hleaveApprovers(except){return HLEAVE_USERS.filter(u=>u!==except);}
 
 /* Enter a request for a person. Returns {ok, code, message, id, data}; never throws. Reads this person's requests from the server first (overlap and balance are judged on
    fresh data), writes ONE document, tells the other approvers. */
 async function hleaveSubmit(empId,input){
-  try{
+  try{await hrmEnsureServerClock();
     if(!hleaveCanManage())return _hleaveNo('forbidden','Only Afnan, Ammar and Mustafa can enter leave.');
     const emp=_hleaveEmpById(empId);
     if(!emp)return _hleaveNo('missing','Pick a person.');
@@ -512,7 +512,7 @@ async function hleaveSubmit(empId,input){
     try{
       const cur=await hleaveLoadEmp(empId);
       if(cur.unread)return _hleaveNo('unread',"Could not read this person's leave from the server, so overlap and balance cannot be checked. Nothing was saved. Try again when the connection is back.");
-      const b=hleaveBuild(emp,input,session.u,session.name,Date.now(),{policy:_hleavePolicyNow(),holidayOf:_hleaveHolidayNow(),today:_hleaveToday(),requests:cur.rows});
+      const b=hleaveBuild(emp,input,session.u,session.name,hrmServerNow(),{policy:_hleavePolicyNow(),holidayOf:_hleaveHolidayNow(),today:_hleaveToday(),requests:cur.rows});
       if(b.error)return _hleaveNo('invalid',b.error,{errors:b.errors});
       const ref=doc(collection(db,'leave_requests'));
       await setDoc(ref,b.data);
@@ -530,7 +530,7 @@ async function hleaveSubmit(empId,input){
    needs the confirm); then ONE transaction re-reads the document and refuses if someone changed it meanwhile. Returns {ok, code, message}; never throws. */
 async function hleaveDecide(id,action,note,opts){
   opts=opts||{};
-  try{
+  try{await hrmEnsureServerClock();
     if(!hleaveCanManage())return _hleaveNo('forbidden','Only Afnan, Ammar and Mustafa can decide leave.');
     if(_hleaveBusy[id])return _hleaveNo('busy','This request is already being saved.');
     _hleaveBusy[id]=true;
@@ -547,7 +547,7 @@ async function hleaveDecide(id,action,note,opts){
       if(opts.expectedRev!==undefined&&opts.expectedRev!==null&&prev.rev!==opts.expectedRev)return _hleaveNo('stale','This request was changed by someone else. The list has been refreshed: look again.');
       const emp=_hleaveEmpById(prev.employeeId);
       const ctx={emp,policy:_hleavePolicyNow(),requests:cur.rows};
-      const pre=hleaveDecideBuild(prev,action,note,session.u,session.name,Date.now(),ctx);
+      const pre=hleaveDecideBuild(prev,action,note,session.u,session.name,hrmServerNow(),ctx);
       if(pre.error)return _hleaveNo('invalid',pre.error);
       // approving, or cancelling an approved request, changes the person's days: the payslips are checked
       if(action==='approve'||(action==='cancel'&&prev.status==='approved')){
@@ -562,7 +562,7 @@ async function hleaveDecide(id,action,note,opts){
         if(!sn.exists())throw Object.assign(new Error('That request no longer exists.'),{hleaveCode:'missing'});
         const p=Object.assign({_id:id},sn.data());
         if(p.rev!==prev.rev||p.status!==prev.status)throw Object.assign(new Error('This request was changed by someone else while you were deciding. Look again.'),{hleaveCode:'stale'});
-        const b=hleaveDecideBuild(p,action,note,session.u,session.name,Date.now(),ctx);
+        const b=hleaveDecideBuild(p,action,note,session.u,session.name,hrmServerNow(),ctx);
         if(b.error)throw Object.assign(new Error(b.error),{hleaveCode:'invalid'});
         tx.set(ref,b.data);
         built=b;

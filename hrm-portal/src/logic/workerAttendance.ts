@@ -2,8 +2,9 @@
 // NOTHING is re-implemented here. Every judgement is the staff engine's own, called the way the staff Daily and Monthly views call it, so the worker never sees a number payroll disagrees with:
 //   a day (late, no punch-out, early leave, day off, leave)  -> logic/attendance.ts dailyRows  (-> shifts.ts resolveShift, isLatePunch, dayFacts, exitOf)
 //   the month counters                                        -> logic/attendance.ts computeRange (the tally payroll and the staff Late/Early report read), and shifts.ts deductsOn for when early leave / no punch-out start costing pay
-// The portal's rules are used where the main app differs (early leave and missing punch-out counts: shifts.ts exitOf). What the worker's login cannot read (HR excuses, a department-wide shift request,
-// HR's own corrections) is listed in the store (stores/attendance.ts loadOwnMonth). With no readable shift rules (hrm_public/shifts missing) nothing is judged: every day shows its hours only.
+// The portal's rules are used where the main app differs (early leave and missing punch-out counts: shifts.ts exitOf). HR's excuses (shifts.ts excuseMap / excusedOf) and HR's own corrections
+// (corrections.ts map) are passed in exactly as the staff screens pass them, so an excused day never counts and a corrected day is judged on the corrected punches. What the worker's login cannot read
+// (a department-wide shift request, and those two until the rules let a worker read their own) is listed in the store (stores/attendance.ts loadOwnMonth). With no readable shift rules (hrm_public/shifts missing) nothing is judged: every day shows its hours only.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import * as A from './attendance'
 import * as C from './corrections'
@@ -15,11 +16,11 @@ import { requestToCorrection, type AttRequest } from './requests'
 import type { DayData, PunchRec } from '@/data/attendanceSource'
 type Rec = Record<string, any>
 
-export type DayKind = 'normal' | 'late' | 'early' | 'noout' | 'nopunch' | 'off' | 'leave' | 'pending'
+export type DayKind = 'normal' | 'late' | 'early' | 'noout' | 'nopunch' | 'off' | 'leave' | 'pending' | 'excused'
 export interface DayTag {
   text: string
-  /** red = the day needs HR; amber = it counts, but is a softer thing */
-  tone: 'red' | 'amber'
+  /** red = the day needs HR; amber = it counts, but is a softer thing; muted = HR already dealt with it (excused / corrected), no bar */
+  tone: 'red' | 'amber' | 'muted'
 }
 export interface WorkerDay {
   date: string
@@ -94,9 +95,15 @@ export interface WorkerInput {
   punches: Record<string, PunchRec[]>
   shiftRequests?: S.ShiftRequest[]
   leave?: Record<string, Record<string, A.LeaveDay>>
+  /** HR's corrections of this person, corrections.ts map(rows); absent = none */
   corrMap?: Record<string, Rec>
+  /** HR's excuses of this person, shifts.ts excuseMap(rows); absent = none */
+  excuses?: Record<string, Rec>
   today: string
 }
+
+export const EXCUSED_NOTE = 'HR excused this day'
+export const CORRECTED_NOTE = 'HR corrected this day'
 
 /** The person's day as the shape every staff function takes: attendance/{date}/{k40}/{pushId}. */
 function dayData(k40: string, list: PunchRec[] | undefined): DayData | null {
@@ -129,10 +136,11 @@ export function workerMonth(inp: WorkerInput): WorkerMonth {
   const pol = S.shiftPolicy(inp.policy)
   const srq = inp.shiftRequests || []
   const corrMap = inp.corrMap || {}
+  const excuses = inp.excuses || {}
   const data: Record<string, DayData | null> = {}
   dates.forEach((d) => (data[d] = dayData(k40, inp.punches[d])))
   // the month tally: the engine payroll and the staff Monthly view read
-  const range = A.computeRange({ employees: [me], policies: inp.policy, data, corrMap, leave: inp.leave, shiftRequests: srq, startDay: monthStart, endDay: today, today })
+  const range = A.computeRange({ employees: [me], policies: inp.policy, data, corrMap, excuses, leave: inp.leave, shiftRequests: srq, startDay: monthStart, endDay: today, today })
   const t = range.byEmp[me._id]
   const lateLimit = S.lateCount(inp.policy, today)
   const earlyLimit = pol.earlyLeaveCountBeforeAbsent
@@ -161,7 +169,7 @@ export function workerMonth(inp: WorkerInput): WorkerMonth {
     if (S.deductsOn(inp.policy, d)) return `Counts as ${what}. ${lim} cost a day.`
     return from ? `Counts toward ${lim} from ${fmtDate(from)}.` : 'Noted, not counted for pay yet.'
   }
-  const rowsOf = (d: string) => A.dailyRows({ employees: [me], policies: inp.policy, date: d, day: data[d], corrMap, leave: inp.leave, shiftRequests: srq, today })[0]
+  const rowsOf = (d: string) => A.dailyRows({ employees: [me], policies: inp.policy, date: d, day: data[d], corrMap, excuses, leave: inp.leave, shiftRequests: srq, today })[0]
   for (const d of dates) {
     const r = rowsOf(d)
     if (!r) {
@@ -177,6 +185,7 @@ export function workerMonth(inp: WorkerInput): WorkerMonth {
     const hasPunch = r.punches.length > 0
     if (!hasPunch) {
       if (r.status === 'present') base.days.push({ date: d, kind: 'normal', bar: '', line: 'Marked present by HR', hours: '', tags: [], cost: '', problem: false })
+      else if (r.status === 'unpaid') base.days.push({ date: d, kind: 'normal', bar: '', line: 'Marked unpaid by HR', hours: '', tags: [{ text: CORRECTED_NOTE, tone: 'muted' }], cost: '', problem: false })
       else if (r.status === 'untracked') base.days.push({ date: d, kind: 'normal', bar: '', line: 'Not counted', hours: '', tags: [], cost: '', problem: false })
       else if (isToday) base.days.push({ date: d, kind: 'pending', bar: '', line: 'Not punched in yet', hours: 'Today', tags: [], cost: '', problem: false })
       else base.days.push({ date: d, kind: 'nopunch', bar: 'red', line: 'In --, Out --', hours: 'No hours', tags: [{ text: 'No punch', tone: 'red' }], cost: 'Nothing was punched this day.', problem: true })
@@ -186,13 +195,23 @@ export function workerMonth(inp: WorkerInput): WorkerMonth {
     const judged = !!r.facts?.judged
     const exit = judged ? (r.facts!.hasOut ? r.facts!.last : '') : shape.hasOut ? shape.last : ''
     const f = r.first
+    const note: DayTag[] = []
+    if (r.facts?.missingOutExcused || r.facts?.earlyExcused) note.push({ text: EXCUSED_NOTE, tone: 'muted' })
+    if (r.corrected) note.push({ text: CORRECTED_NOTE, tone: 'muted' })
     if (!exit) {
+      if (r.facts?.missingOutExcused) {
+        // HR excused the missing punch-out: it is not counted, so no red bar and no banner
+        const tags: DayTag[] = r.status === 'late' ? [{ text: `Late by ${r.lateMinutes} min`, tone: 'amber' }] : []
+        base.days.push({ date: d, kind: 'excused', bar: tags.length ? 'amber' : '', line: `In ${fmtTime12(f)}, Out --`, hours: '', tags: [...tags, ...note], cost: tags.length ? cost('late', d) : '', problem: tags.length > 0 })
+        continue
+      }
       if (isToday) {
-        base.days.push({ date: d, kind: r.status === 'late' ? 'late' : 'pending', bar: '', line: `In ${fmtTime12(f)}, still at work`, hours: 'Today', tags: r.status === 'late' ? [{ text: `Late by ${r.lateMinutes} min`, tone: 'amber' }] : [], cost: '', problem: false })
+        base.days.push({ date: d, kind: r.status === 'late' ? 'late' : 'pending', bar: '', line: `In ${fmtTime12(f)}, still at work`, hours: 'Today', tags: [...(r.status === 'late' ? [{ text: `Late by ${r.lateMinutes} min`, tone: 'amber' as const }] : []), ...note], cost: '', problem: false })
         continue
       }
       const tags: DayTag[] = [{ text: 'No punch-out', tone: 'red' }]
       if (r.status === 'late') tags.push({ text: `Late by ${r.lateMinutes} min`, tone: 'amber' })
+      tags.push(...note)
       base.days.push({ date: d, kind: 'noout', bar: 'red', line: `In ${fmtTime12(f)}, Out --`, hours: 'No hours', tags, cost: cost('noout', d), problem: true })
       continue
     }
@@ -206,7 +225,8 @@ export function workerMonth(inp: WorkerInput): WorkerMonth {
       tags.push({ text: `Left ${r.facts?.earlyMinutes ?? 0} min early`, tone: 'amber' })
       costs.push(cost('early', d))
     }
-    base.days.push({ date: d, kind: r.status === 'late' ? 'late' : r.early ? 'early' : 'normal', bar: tags.length ? 'amber' : '', line: `${fmtTime12(f)} to ${fmtTime12(exit)}`, hours: S.otHM(S.minutesBetween(f, exit)), tags, cost: costs.join(' '), problem: tags.length > 0 })
+    const counts = tags.length > 0
+    base.days.push({ date: d, kind: r.status === 'late' ? 'late' : r.early ? 'early' : r.facts?.earlyExcused ? 'excused' : 'normal', bar: counts ? 'amber' : '', line: `${fmtTime12(f)} to ${fmtTime12(exit)}`, hours: S.otHM(S.minutesBetween(f, exit)), tags: [...tags, ...note], cost: costs.join(' '), problem: counts })
   }
   base.missingOutDays = base.days.filter((x) => x.kind === 'noout' && x.date < today).map((x) => x.date)
   const monthRows = base.days.filter((x) => x.date >= monthStart)

@@ -59,7 +59,47 @@ function _hrmOwnSlipsQuery(){
   return me&&me._id?query(collection(db,'payslips'),where('employeeId','==',me._id)):null;
 }
 let hrmEmployeesLoadError=null;   // F4 (Phase D review): why the employees read failed on the last loadHRMData (null = it worked)
+/* Server clock for HRM writes (22 Dec 2026). Firestore rules refuse a write whose integer client timestamp (at, createdAt, decidedAt, ...) is not
+   within 5 minutes of server time (nearMs). Factory PCs drift, so every such stamp is built from hrmServerNow(), never Date.now().
+   The offset comes from the Date header of a same-origin HEAD (1 s resolution, fine against 5 minutes), less half the round trip; the smallest
+   round trip of the samples wins. A failure is silent and leaves the offset as it was (0 if never synced). */
+let _hrmClockOffset=0,_hrmClockRtt=Infinity,_hrmClockAt=0,_hrmClockBusy=null;
+function hrmServerNow(){return Date.now()+_hrmClockOffset;}
+function hrmClockOffsetFromResponse(dateHeader,sentAt,recvAt){
+  const t=Date.parse(dateHeader||'');
+  if(!isFinite(t)||!isFinite(sentAt)||!isFinite(recvAt)||recvAt<sentAt)return null;
+  const rtt=recvAt-sentAt;
+  return{offset:t+rtt/2-recvAt,rtt};
+}
+async function hrmSyncServerClock(){
+  if(_hrmClockBusy)return _hrmClockBusy;
+  _hrmClockBusy=(async()=>{
+    try{
+      if(typeof fetch!=='function')return _hrmClockOffset;
+      const sent=Date.now();
+      const r=await fetch('/version.json',{method:'HEAD',cache:'no-store',credentials:'same-origin'});
+      const recv=Date.now();
+      const o=hrmClockOffsetFromResponse(r&&r.headers&&r.headers.get?r.headers.get('Date'):'',sent,recv);
+      if(o){
+        // first answer always taken; a later one only when its round trip was shorter, or the last good one is older than 10 minutes
+        if(!_hrmClockAt||o.rtt<=_hrmClockRtt||Date.now()-_hrmClockAt>600000){_hrmClockOffset=o.offset;_hrmClockRtt=o.rtt;}
+        _hrmClockAt=Date.now();
+      }
+    }catch(e){/* silent: the offset stays as it was */}
+    finally{_hrmClockBusy=null;}
+    return _hrmClockOffset;
+  })();
+  return _hrmClockBusy;
+}
+/* Call at the top of every save handler (awaited), before any record is built. Cheap: it only fetches when never synced or older than 10 minutes. */
+async function hrmEnsureServerClock(){
+  if(!_hrmClockAt||Date.now()-_hrmClockAt>600000)await hrmSyncServerClock();
+  return _hrmClockOffset;
+}
+function hrmClockReset(){_hrmClockOffset=0;_hrmClockRtt=Infinity;_hrmClockAt=0;_hrmClockBusy=null;}
+
 async function loadHRMData(){
+  hrmEnsureServerClock();   // fire and forget: stamps are built from hrmServerNow()
   try{
     await seedHRMPoliciesIfEmpty();
     // F4: the employees read is CAUGHT on its own. Since Phase D the rules refuse it to the fulfilment account (Umair: salary data), and one

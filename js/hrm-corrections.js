@@ -366,7 +366,7 @@ function _hcorrErr(code,message){const e=new Error(message);e.hcorrCode=code;ret
 async function hcorrSave(empId,date,input,opts){
   opts=opts||{};
   const no=(code,message,extra)=>Object.assign({ok:false,code,message},extra||{});
-  try{
+  try{await hrmEnsureServerClock();
     if(!hcorrCanCorrect())return no('forbidden','Only Afnan, Ammar and Mustafa can correct attendance.');
     const emp=(typeof allEmployees!=='undefined'?allEmployees:[]).find(e=>e&&(e._id===empId||e.id===empId));
     if(!emp)return no('missing','Pick a person.');
@@ -375,7 +375,7 @@ async function hcorrSave(empId,date,input,opts){
     const voiding=opts.mode==='void';
     // refuse a bad input BEFORE reading anything (the same builders run again inside the transaction)
     const today=typeof _payTodayPkt==='function'?_payTodayPkt():'';
-    if(!voiding){const pre=hcorrBuild(emp,date,input,session.u,session.name,Date.now(),null,{today});if(pre.error)return no('invalid',pre.error,{errors:pre.errors});}
+    if(!voiding){const pre=hcorrBuild(emp,date,input,session.u,session.name,hrmServerNow(),null,{today});if(pre.error)return no('invalid',pre.error,{errors:pre.errors});}
     else{const r=typeof opts.voidReason==='string'?opts.voidReason.replace(/\s+/g,' ').trim():'';if(r.length<HCORR_REASON_MIN)return no('invalid','Write why it is voided (at least '+HCORR_REASON_MIN+' characters).');}
     if(_hcorrBusy[id])return no('busy','This day is already being saved.');
     _hcorrBusy[id]=true;   // taken BEFORE the first await: a second click while the payslips are being read must not start a second save
@@ -395,7 +395,7 @@ async function hcorrSave(empId,date,input,opts){
           const have=prev?(Array.isArray(prev.edits)?prev.edits.length:0):-1;
           if(have!==opts.expectedEdits)throw _hcorrErr('stale','This day was changed by someone else while you were editing it. Reopen it and try again.');
         }
-        const now=Date.now();
+        const now=hrmServerNow();
         const b=voiding?hcorrVoidBuild(prev,opts.voidReason,session.u,session.name,now):hcorrBuild(emp,date,input,session.u,session.name,now,prev,{today});
         if(b.error)throw _hcorrErr('invalid',b.error);
         tx.set(ref,b.data);
@@ -412,7 +412,7 @@ async function hcorrSave(empId,date,input,opts){
   }catch(e){
     if(e&&e.hcorrCode)return no(e.hcorrCode,e.message);
     const m=String((e&&e.message)||e||'');
-    return no(/permission|insufficient/i.test(m)?'refused':'failed',/permission|insufficient/i.test(m)?'Not saved: the rules do not allow it yet (firestore.rules needs publishing in the Firebase Console).':'Not saved: '+(m||'try again'));
+    return no(/permission|insufficient/i.test(m)?'refused':'failed',/permission|insufficient/i.test(m)?"Could not save. You do not have permission for this change. Tell Ammar or Afnan. (If it keeps happening, check that this device's date and time are correct: the server refuses a save stamped more than 5 minutes off.)":'Not saved: '+(m||'try again'));
   }
 }
 

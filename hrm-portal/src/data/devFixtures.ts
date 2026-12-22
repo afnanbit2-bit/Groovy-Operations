@@ -114,6 +114,14 @@ export function devMirrorOff(): boolean {
     return false
   }
 }
+/** `?devatt=hr` (localhost simulation only): HR excused two of the worker Sara's days (an In with no Out, an early leave) and corrected two others (a day with no punch, a wrong In time); her late day stays (the dates match devAttendance.ts saraDay). */
+export function devAttHr(): boolean {
+  try {
+    return new URLSearchParams(location.search).get('devatt') === 'hr'
+  } catch {
+    return false
+  }
+}
 export function devHolidays(): boolean {
   try {
     return new URLSearchParams(location.search).get('devholidays') === '1' || sessionStorage.getItem('hrm-portal-devholidays') === '1'
@@ -332,6 +340,13 @@ function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<st
     attendance_excuses: {},
     overtime_approvals: {},
     policy_change_log: {},
+  }
+  if (devAttHr()) {
+    const hr = { employeeId: 'EMP-0042', employeeName: 'Sara Ahmed', by: 'mustafa', byName: 'Mustafa', at: Date.now() - 86400000 }
+    out.attendance_excuses['EMP-0042_' + day(-5) + '_missingOut'] = { ...hr, date: day(-5), kind: 'missingOut', reason: 'machine_fault' }
+    out.attendance_excuses['EMP-0042_' + day(-8) + '_early'] = { ...hr, date: day(-8), kind: 'early', reason: 'machine_fault' }
+    out.attendance_corrections['EMP-0042_' + day(-6)] = { ...hr, date: day(-6), type: 'add_punch', ops: [{ action: 'add', from: '', time: '09:00', punchType: 'in' }, { action: 'add', from: '', time: '18:00', punchType: 'out' }], dayStatus: 'none', reason: 'The machine was down that day.', status: 'active', edits: [] }
+    out.attendance_corrections['EMP-0042_' + day(-4)] = { ...hr, date: day(-4), type: 'fix_time', ops: [{ action: 'replace', from: '09:02', time: '09:00', punchType: 'in' }], dayStatus: 'none', reason: 'The machine read the wrong time.', status: 'active', edits: [] }
   }
   if (floor) {
     out.attendance_corrections['EMP-0102_' + day(-3)] = { employeeId: 'EMP-0102', employeeName: 'Nadia Perveen', date: day(-3), type: 'day_present', ops: [], dayStatus: 'present', reason: 'The machine was down all morning that day.', status: 'active', by: 'mustafa', byName: 'Mustafa', at: Date.now() - 3 * 86400000, edits: [] }

@@ -19,9 +19,10 @@ import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
 import { countsOn } from '@/logic/policyStart'
 import { DEPT_DOC_ID } from '@/logic/departments'
+import { ensureServerClock, serverNow } from '@/lib/serverClock'
 import { SHIFT_MIRROR_DOC, shiftMirrorRead } from '@/logic/shiftMirror'
 import { LEAVE_MIRROR_DOC, leaveMirrorRead } from '@/logic/leaveMirror'
-import { workerMonth, type WorkerMonth } from '@/logic/workerAttendance'
+import { workerMonth, WINDOW_DAYS, type WorkerMonth } from '@/logic/workerAttendance'
 import { correctionsFromRequests } from '@/logic/workerAttendance'
 import type { AttRequest } from '@/logic/requests'
 import { useShiftMirror } from './shiftMirror'
@@ -354,8 +355,9 @@ export const useAttendanceStore = defineStore('attendance', () => {
   /**
    * A worker's own month, judged by the staff engine (logic/workerAttendance.ts). Reads ONLY what this login may read: their own employee record, their own punches, hrm_public/shifts and
    * hrm_public/holidays, the leave copy hrm_policy_public/leave, settings/hrm_departments, and their own approved shift requests, approved leave and attendance requests.
-   * NOT readable by a worker, so not applied: HR excuses (attendance_excuses), a department-wide shift request (shift_requests with scope department) and HR's corrections other than the ones an approved
-   * request of this person made (attendance_corrections). A missing or unreadable hrm_public/shifts means the shift cannot be resolved: every day then shows its hours only (WorkerMonth.judged false).
+   * Also their own HR excuses (attendance_excuses) and HR's corrections (attendance_corrections), both pinned to their own id (needs the own-read rule, rules/worker_excuses.rules.txt: until it is published
+   * the read is refused and the screen falls back to the corrections an approved request of theirs made, and no excuses).
+   * NOT readable by a worker, so not applied: a department-wide shift request (shift_requests with scope department). A missing or unreadable hrm_public/shifts means the shift cannot be resolved: every day then shows its hours only (WorkerMonth.judged false).
    */
   async function loadOwnMonth(): Promise<WorkerMonth | null> {
     today.value = todayKarachi()
@@ -379,6 +381,14 @@ export const useAttendanceStore = defineStore('attendance', () => {
       s.list<Rec>('Shift Request', { status: 'approved' }, { fresh: true }).then((l) => l.map((r) => storedRow<S.ShiftRequest>('Shift Request', r))).catch(() => [] as S.ShiftRequest[]),
       s.list<Rec>('Attendance Request').then((l) => l.map((r) => storedRow<AttRequest>('Attendance Request', r))).catch(() => [] as AttRequest[]),
     ])
+    // HR's own corrections and excuses of THIS person (never anyone else's: the query is pinned to their id and the rules read-own). Unreadable (rules not published yet) = the screen behaves as it did before:
+    // only the corrections an approved request of theirs made, and no excuses.
+    const first = addDays(today.value, 1 - WINDOW_DAYS)
+    const inWindow = (r: Rec) => typeof r.date === 'string' && r.date >= first && r.date <= today.value
+    const [corr, exc] = await Promise.all([
+      s.list<Rec>('Attendance Correction', { employeeId: me._id }, { fresh: true }).then((l) => C.map(l.map((r) => storedRow<Rec>('Attendance Correction', r)).filter(inWindow))).catch(() => null),
+      s.list<Rec>('Attendance Excuse', { employeeId: me._id }, { fresh: true }).then((l) => S.excuseMap(l.map((r) => storedRow<Rec>('Attendance Excuse', r)).filter(inWindow))).catch(() => null),
+    ])
     let leave: ReturnType<typeof A.leaveMap> = {}
     if (policy && policy.leaveActive) {
       try {
@@ -390,7 +400,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
     }
     const punches: Record<string, PunchRec[]> = {}
     days.forEach((d) => (punches[d.date] = d.punches))
-    return workerMonth({ me, policy, punches, shiftRequests: srq, leave, corrMap: correctionsFromRequests(me, reqs), today: today.value })
+    return workerMonth({ me, policy, punches, shiftRequests: srq, leave, corrMap: corr || correctionsFromRequests(me, reqs), excuses: exc || {}, today: today.value })
   }
 
   /** A worker's OWN punches on one day (the only read a worker screen makes). */
@@ -406,7 +416,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
 
   // ---- writes: corrections and excuses (flag VITE_CORRECTIONS_WRITE, default ON, =off turns it off) ----
   const busy = new Set<string>()
-  const refused = (e: unknown) => (isDenied(e) ? fail('Not saved: the rules do not allow it yet (firestore.rules needs publishing in the Firebase Console).') : fail('Not saved: ' + ((e as Error).message || 'try again')))
+  const refused = (e: unknown) => (isDenied(e) ? fail('Could not save. You do not have permission for this change. Tell Ammar or Afnan.') : fail('Not saved: ' + ((e as Error).message || 'try again')))
   async function slips(empId: string) {
     const rows = await store.value.list<Record<string, unknown>>('Salary Slip', { employee: empId }, { fresh: true })
     return rows.map((s) => ({ employeeId: s.employee as string, status: s.status as string, periodStart: s.start_date as string, periodEnd: s.end_date as string, month: s.month as string }))
@@ -418,9 +428,10 @@ export const useAttendanceStore = defineStore('attendance', () => {
     const emp = people.value.find((e) => e._id === empId)
     if (!emp) return fail('Pick a person.')
     const id = C.corrId(empId, date)
+    await ensureServerClock()
     const voiding = opts.mode === 'void'
     if (!voiding) {
-      const pre = C.build(emp, date, input, actingAs.value, session.name.value, Date.now(), null, { today: today.value })
+      const pre = C.build(emp, date, input, actingAs.value, session.name.value, serverNow(), null, { today: today.value })
       if ('error' in pre) return fail(pre.error)
     } else if ((opts.voidReason || '').replace(/\s+/g, ' ').trim().length < C.REASON_MIN) return fail('Write why it is voided (at least ' + C.REASON_MIN + ' characters).')
     if (busy.has(id)) return fail('This day is already being saved.')
@@ -442,7 +453,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
         const have = prev ? (Array.isArray(prev.edits) ? prev.edits.length : 0) : -1
         if (have !== opts.expectedEdits) return fail('This day was changed by someone else while you were editing it. Reopen it and try again.')
       }
-      const now = Date.now()
+      const now = serverNow()
       const b = voiding ? C.voidBuild(prev, opts.voidReason, actingAs.value, session.name.value, now) : C.build(emp, date, input, actingAs.value, session.name.value, now, prev, { today: today.value })
       if ('error' in b) return fail(b.error)
       await store.value.setStaff('Attendance Correction', id, b.data as Rec)
@@ -468,7 +479,8 @@ export const useAttendanceStore = defineStore('attendance', () => {
     if (!canExcuse.value) return fail('Only Afnan, Ammar and Mustafa can excuse a day.')
     if (!correctionsWriteOn.value) return fail('Excusing a day here needs the switch turned on first (VITE_CORRECTIONS_WRITE). Nothing was changed.')
     const emp = people.value.find((e) => e._id === empId)
-    const b = S.excuseBuild(emp, date, kind, reasonKey, actingAs.value, session.name.value, Date.now())
+    await ensureServerClock()
+    const b = S.excuseBuild(emp, date, kind, reasonKey, actingAs.value, session.name.value, serverNow())
     if ('error' in b) return fail(b.error)
     if (busy.has(b.id)) return fail('This day is already being excused.')
     busy.add(b.id)

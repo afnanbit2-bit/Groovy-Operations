@@ -18,6 +18,7 @@ import { fail, ok, refused, useActor, logActivity, notify } from './p6'
 import { useEmployeesStore, type Emp } from './employees'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
+import { ensureServerClock, serverNow } from '@/lib/serverClock'
 
 export interface ExitRow { _id: string; employeeId: string; employeeName: string; type: string; status: string; noticeGivenDate: string; lastWorkingDay: string; reason: string; noticeNote?: string
   checklist: Array<{ key: string; label: string; done: boolean; by: string; byName: string; at: number; note: string }>; settlement?: { state?: string; figures?: Record<string, any> }; voidReason?: string
@@ -73,11 +74,12 @@ export const useExitsStore = defineStore('exits', () => {
     if (g) return g
     const emp = emps.byId(empId)
     if (!emp) return fail('Pick a person.')
+    await ensureServerClock()
     busy.value = true
     try {
       const cur = await store.value.getRaw<ExitRow>('Employee Exit', empId)
       if (cur && cur.status === 'void') return fail('This person has a void exit. Open it and use "Reopen" instead of starting another.')
-      const b: { data?: Record<string, any>; error?: string } = X.hexitBuild(emp, input, who.u.value, who.name.value, Date.now(), { policy: pol.value, today: todayKarachi(), existing: cur })
+      const b: { data?: Record<string, any>; error?: string } = X.hexitBuild(emp, input, who.u.value, who.name.value, serverNow(), { policy: pol.value, today: todayKarachi(), existing: cur })
       if (b.error || !b.data) return fail(b.error || 'Not saved.')
       await store.value.setStaff('Employee Exit', empId, b.data)
       setRow({ ...(b.data as unknown as ExitRow), _id: empId })
@@ -93,6 +95,7 @@ export const useExitsStore = defineStore('exits', () => {
   async function mutate(id: string, build: (p: ExitRow, ctx: Record<string, unknown>) => { data?: Record<string, any>; error?: string; empPatch?: Record<string, unknown> }, what: { title: string; words: (p: ExitRow, d: Record<string, any>) => string; notifyTitle?: string; priority?: string; done: string }, expectedRev?: number, enrich?: (p: ExitRow, ctx: Record<string, any>) => Promise<Done | null>): Promise<Done> {
     const g = guard()
     if (g) return g
+    await ensureServerClock()
     busy.value = true
     try {
       const prev = await store.value.getRaw<ExitRow>('Employee Exit', id)
@@ -132,13 +135,13 @@ export const useExitsStore = defineStore('exits', () => {
     }
   }
   const edit = (id: string, input: Record<string, unknown>, rev?: number) =>
-    mutate(id, (p, c) => X.hexitEditBuild(p, input, who.u.value, who.name.value, Date.now(), c), { title: 'Exit edited', words: (p, d) => `${p.employeeName}, last working day ${d.lastWorkingDay}`, done: 'Details saved.' }, rev)
+    mutate(id, (p, c) => X.hexitEditBuild(p, input, who.u.value, who.name.value, serverNow(), c), { title: 'Exit edited', words: (p, d) => `${p.employeeName}, last working day ${d.lastWorkingDay}`, done: 'Details saved.' }, rev)
   const move = (id: string, to: string, note: string, rev?: number) =>
-    mutate(id, (p, c) => X.hexitStatusBuild(p, to, note, who.u.value, who.name.value, Date.now(), c), { title: 'Exit ' + to, words: (p) => `${p.employeeName} moved to ${X.hexitStatusLabel(to)}`, notifyTitle: 'Exit ' + X.hexitStatusLabel(to).toLowerCase(), priority: to === 'void' ? 'high' : 'normal', done: 'Exit moved to ' + X.hexitStatusLabel(to) + '.' }, rev)
+    mutate(id, (p, c) => X.hexitStatusBuild(p, to, note, who.u.value, who.name.value, serverNow(), c), { title: 'Exit ' + to, words: (p) => `${p.employeeName} moved to ${X.hexitStatusLabel(to)}`, notifyTitle: 'Exit ' + X.hexitStatusLabel(to).toLowerCase(), priority: to === 'void' ? 'high' : 'normal', done: 'Exit moved to ' + X.hexitStatusLabel(to) + '.' }, rev)
   const tick = (id: string, key: string, done: boolean, note: string, rev?: number) =>
-    mutate(id, (p, c) => X.hexitTickBuild(p, key, done, note, who.u.value, who.name.value, Date.now(), c), { title: 'Exit checklist', words: (p) => `${p.employeeName}: ${key}${done ? ' cleared' : ' un-ticked'}`, done: done ? 'Ticked.' : 'Un-ticked.' }, rev)
+    mutate(id, (p, c) => X.hexitTickBuild(p, key, done, note, who.u.value, who.name.value, serverNow(), c), { title: 'Exit checklist', words: (p) => `${p.employeeName}: ${key}${done ? ' cleared' : ' un-ticked'}`, done: done ? 'Ticked.' : 'Un-ticked.' }, rev)
   const close = (id: string, note: string, rev?: number) =>
-    mutate(id, (p, c) => X.hexitCloseBuild(p, note, who.u.value, who.name.value, Date.now(), c), { title: 'Exit closed', words: (p) => `${p.employeeName} closed and made inactive (last working day ${p.lastWorkingDay})`, notifyTitle: 'Exit closed', priority: 'high', done: 'Exit closed. The person is now inactive.' }, rev)
+    mutate(id, (p, c) => X.hexitCloseBuild(p, note, who.u.value, who.name.value, serverNow(), c), { title: 'Exit closed', words: (p) => `${p.employeeName} closed and made inactive (last working day ${p.lastWorkingDay})`, notifyTitle: 'Exit closed', priority: 'high', done: 'Exit closed. The person is now inactive.' }, rev)
 
   // ---- Phase 7: the final settlement ------------------------------------------------------------------------------------
   /** _hexitSettleEnrich: the person's payslips (any status; read from the server) and the public holidays. null = fine; a Done = refused (nothing was changed). */
@@ -168,13 +171,14 @@ export const useExitsStore = defineStore('exits', () => {
   /** hexitPreview: the same checks and reads as a save, and NO write. Needs no write switch (it changes nothing). */
   async function preview(id: string, input: Record<string, unknown>): Promise<Done & { settlement?: Record<string, any>; warnings?: string[] }> {
     if (!canManage.value) return fail('Only Afnan, Ammar and Mustafa can prepare a settlement.')
+    await ensureServerClock()
     try {
       const prev = await store.value.getRaw<ExitRow>('Employee Exit', id)
       if (!prev) return fail('Could not read the exit from the server.')
       const ctx: Record<string, any> = { emp: emps.byId(prev.employeeId), policy: pol.value, today: todayKarachi() }
       const e = await settleEnrich(prev, ctx)
       if (e) return e
-      const b: any = X.hexitPrepareBuild(prev, input, who.u.value, who.name.value, Date.now(), ctx)
+      const b: any = X.hexitPrepareBuild(prev, input, who.u.value, who.name.value, serverNow(), ctx)
       if (b.error) return fail(b.error)
       return { ...ok('Preview ready.'), settlement: b.settlement, warnings: b.warnings }
     } catch (e) {
@@ -182,9 +186,9 @@ export const useExitsStore = defineStore('exits', () => {
     }
   }
   const prepare = (id: string, input: Record<string, unknown>, rev?: number) =>
-    mutate(id, (p, c) => X.hexitPrepareBuild(p, input, who.u.value, who.name.value, Date.now(), c), { title: 'Exit settlement prepared', words: (p, d) => `${p.employeeName}, net ${d.settlement.net}`, notifyTitle: 'Settlement needs approval', priority: 'high', done: 'Settlement saved. A second person must approve it.' }, rev, settleEnrich)
+    mutate(id, (p, c) => X.hexitPrepareBuild(p, input, who.u.value, who.name.value, serverNow(), c), { title: 'Exit settlement prepared', words: (p, d) => `${p.employeeName}, net ${d.settlement.net}`, notifyTitle: 'Settlement needs approval', priority: 'high', done: 'Settlement saved. A second person must approve it.' }, rev, settleEnrich)
   const approve = (id: string, note: string, rev?: number) =>
-    mutate(id, (p, c) => X.hexitApproveBuild(p, note, who.u.value, who.name.value, Date.now(), c), { title: 'Exit settlement approved', words: (p, d) => `${p.employeeName}, net ${d.settlement.net}`, done: 'Settlement approved.' }, rev)
+    mutate(id, (p, c) => X.hexitApproveBuild(p, note, who.u.value, who.name.value, serverNow(), c), { title: 'Exit settlement approved', words: (p, d) => `${p.employeeName}, net ${d.settlement.net}`, done: 'Settlement approved.' }, rev)
   /** hexitPayrollGuard: null when the person may be paid for the period; {code,message} when not. Switch off = null. The exit unreadable = refused (fail closed). */
   async function payrollGuard(empId: string, period: { periodStart: string; periodEnd: string }): Promise<{ code: string; message: string } | null> {
     if (!pol.value.active) return null

@@ -12,9 +12,10 @@ import * as A from '@/logic/requests'
 import { slipGuard, todayKarachi } from '@/logic/leave'
 import { useAttendanceStore } from './attendance'
 import type { Done } from './leave'
+import { ensureServerClock, serverNow } from '@/lib/serverClock'
 
 const fail = (message: string): Done => ({ ok: false, message })
-const refused = (e: unknown, what: string) => (isDenied(e) ? fail(`Not saved: the rules do not allow ${what} yet (they need publishing in the Firebase Console).`) : fail('Not saved: ' + ((e as Error).message || 'try again')))
+const refused = (e: unknown, _what: string) => (isDenied(e) ? fail('Could not save. You do not have permission for this change. Tell Ammar or Afnan.') : fail('Not saved: ' + ((e as Error).message || 'try again')))
 
 export const useRequestsStore = defineStore('requests', () => {
   const store = useStore()
@@ -66,7 +67,8 @@ export const useRequestsStore = defineStore('requests', () => {
     if (!flagOn) return fail('Sending a request needs new rules published first. Ask HR to correct the day for you.')
     const who = await me()
     if (!who) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
-    const b = A.buildAttRequest(who, input, todayKarachi(), Date.now())
+    await ensureServerClock()
+    const b = A.buildAttRequest(who, input, todayKarachi(), serverNow())
     if ('error' in b) return fail(b.error)
     try {
       const id = await store.value.createDoc('Attendance Request', b.data as unknown as Record<string, unknown>)
@@ -92,7 +94,8 @@ export const useRequestsStore = defineStore('requests', () => {
         return fail("Could not read this person's payslips, so it cannot be checked that the day is not already paid. Nothing was changed.")
       }
     }
-    const d = A.decideAttRequest(prev, action, actingAs.value, session.name.value, Date.now(), note)
+    await ensureServerClock()
+    const d = A.decideAttRequest(prev, action, actingAs.value, session.name.value, serverNow(), note)
     if ('error' in d) return fail(d.error)
     // Approving MAKES the correction when the corrections switch is on (the main app has no request flow: a correction is made directly by Afnan,
     // Ammar or Mustafa, so the approval is exactly that correction, with the request as its reason). With the switch off it only marks the request.
