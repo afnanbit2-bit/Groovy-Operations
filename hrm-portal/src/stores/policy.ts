@@ -16,11 +16,14 @@ import { POLICY_DEFS, policyParse } from '@/logic/policy'
 import { hexitGratuityParse, hexitPolicy } from '@/logic/exits'
 import { ppolPolicy } from '@/logic/ppol'
 import { LEAVE_MIRROR_DOC, leaveMirrorOf, leaveMirrorSame, touchesLeaveMirror } from '@/logic/leaveMirror'
+import { touchesShiftMirror } from '@/logic/shiftMirror'
+import { useShiftMirror } from './shiftMirror'
 import {
   ppeApplyCheck, ppeBandExtras, ppeBandsFromInputs, ppeFail, ppeLogRow, ppeRegradePreview, ppeRegradeReplan, ppeRegradeTxCheck, ppeRegradeWrites, ppeSaveCheck, ppeSaveDecide, ppeSaveMessage, ppeSdEntry, ppeSdProblem, ppeSdValidId,
   type PpeFail, type PpePreview,
 } from '@/logic/ppolEdit'
 import { fail, ok, refused, useActor, logActivity, notify } from './p6'
+import { writeLoanTerms } from './loanTerms'
 import { useEmployeesStore } from './employees'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
@@ -51,6 +54,7 @@ export const useDefsStore = defineStore('policy', () => {
   const store = useStore()
   const who = useActor()
   const emps = useEmployeesStore()
+  const shiftMirror = useShiftMirror()
   const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
   const doc = ref<Record<string, unknown>>({})
   const log = ref<LogRow[]>([])
@@ -73,6 +77,7 @@ export const useDefsStore = defineStore('policy', () => {
     try {
       await emps.load(force)
       doc.value = (await store.value.getRaw<Record<string, unknown>>('Policy', 'main')) || {}
+      void shiftMirror.backfill(doc.value) // an owner or manager opening Policy: the worker copy of the shift rules is made or brought up to date
       log.value = (await store.value.listRaw<LogRow>('Policy Change Log', {}, { fresh: true })).sort((a, b) => (b.changedAt || 0) - (a.changedAt || 0))
       try {
         mirror.value = await store.value.getRaw<Record<string, unknown>>('Policy Public', LEAVE_MIRROR_DOC)
@@ -109,6 +114,7 @@ export const useDefsStore = defineStore('policy', () => {
     }
     doc.value = { ...doc.value, [key]: newValue, lastUpdatedBy: by, lastUpdatedAt: now }
     if (touchesLeaveMirror(key)) mirrorNotice.value = await writeLeaveMirror() // before the log rows: a failed log must not leave workers on the old days
+    if (touchesShiftMirror(key)) await shiftMirror.write(doc.value) // the worker copy of the shift rules (hrm_public/shifts); best effort, the save has stood
     try {
       const logId = await store.value.addStaff('Policy Change Log', (id) => ({ id, policyKey: key, oldValue, newValue, changedBy: by, changedAt: now, reason: reason || '', affectedEmployees: affected, notificationsSent: [] }))
       log.value = [{ _id: logId, policyKey: key, oldValue, newValue, changedBy: by, changedAt: now, reason, affectedEmployees: affected }, ...log.value]
@@ -222,6 +228,8 @@ export const useDefsStore = defineStore('policy', () => {
       })
       // committed: memory, then the bell and the activity row (each best effort; none can undo the save)
       doc.value = { ...doc.value, ...res.patch }
+      if (res.written.some((w) => touchesShiftMirror(w.key))) await shiftMirror.write(doc.value)
+      if (res.written.some((w) => w.key === 'loanTable' || w.key === 'loanRules')) await writeLoanTerms(store.value, doc.value, who.name.value) // the copy a worker's Apply for loan reads
       log.value = [...res.logs.map((l) => ({ ...(l.data as unknown as LogRow), _id: l.id })), ...log.value]
       for (const w of res.written) {
         await notify({ type: 'policy_change', title: 'Policy updated', message: ppeSaveMessage(w.key, w.old, w.value, chk.why), forRole: 'all', relatedTo: res.logs.find((l) => l.data.policyKey === w.key)?.id || '', priority: 'normal' })
@@ -302,6 +310,7 @@ export const useDefsStore = defineStore('policy', () => {
       })
       // 5. committed. Memory, the staff directory, the bell and the activity row follow; none of them can undo the grades.
       doc.value = { ...doc.value, ...w.policyPatch }
+      if ('paygrades' in w.policyPatch) await writeLoanTerms(store.value, doc.value, who.name.value) // the copy a worker's Apply for loan reads
       log.value = [...w.logs.map((l) => ({ ...(l.data as unknown as LogRow), _id: l.id })), ...log.value]
       for (const p of w.empPatches) {
         const row = emps.rows.find((x) => x && x._id === p.id)

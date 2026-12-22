@@ -20,6 +20,12 @@ import { isActiveEmployee } from '@/logic/active'
 import { countsOn } from '@/logic/policyStart'
 import { DEPT_DOC_ID } from '@/logic/departments'
 import { ensureServerClock, serverNow } from '@/lib/serverClock'
+import { SHIFT_MIRROR_DOC, shiftMirrorRead } from '@/logic/shiftMirror'
+import { LEAVE_MIRROR_DOC, leaveMirrorRead } from '@/logic/leaveMirror'
+import { workerMonth, type WorkerMonth } from '@/logic/workerAttendance'
+import { correctionsFromRequests } from '@/logic/workerAttendance'
+import type { AttRequest } from '@/logic/requests'
+import { useShiftMirror } from './shiftMirror'
 type Rec = Record<string, any>
 
 const fail = (message: string, extra: Partial<Done> = {}): Done => ({ ok: false, message, ...extra })
@@ -49,6 +55,7 @@ export interface MonthBundle {
 export const useAttendanceStore = defineStore('attendance', () => {
   const store = useStore()
   const session = useSession()
+  const shiftMirror = useShiftMirror()
   const people = ref<Rec[]>([])
   const rawPolicy = ref<Rec>({})
   const baseStatus = ref<'idle' | 'loading' | 'ready' | 'error' | 'denied'>('idle')
@@ -92,6 +99,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
       const dd = await s.get<Rec>('Department List', DEPT_DOC_ID)
       if (dd) flat.deptShifts = storedRow<Rec>('Department List', dd)
       rawPolicy.value = flat
+      void shiftMirror.backfill(flat) // an owner or manager opening the staff Attendance: make or refresh the copy a worker's own Attendance reads (hrm_public/shifts)
       const list = await s.list<Rec>('Employee Staff')
       people.value = list.map((r) => storedRow('Employee Staff', r))
       baseStatus.value = 'ready'
@@ -321,21 +329,69 @@ export const useAttendanceStore = defineStore('attendance', () => {
     const me = people.value[0]
     const k40 = me ? String(me.k40UserId == null ? '' : me.k40UserId).trim() : ''
     if (!k40) return []
+    const dates = Array.from({ length: count }, (_, i) => addDays(today.value, -i))
     const out: Array<{ date: string; punches: PunchRec[]; first: string; last: string; hours: string }> = []
-    for (let i = 0; i < count; i++) {
-      const date = addDays(today.value, -i)
-      let m = null
-      try {
-        m = await useAttendanceSource().getPerson(date, k40)
-      } catch {
-        m = null
-      }
-      const punches = (Object.values(m || {}) as PunchRec[]).sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
-      const first = punches[0]?.time || ''
-      const last = punches.length > 1 ? punches[punches.length - 1].time || '' : ''
-      out.push({ date, punches, first, last, hours: first && last ? S.otHM(S.minutesBetween(first, last)) : '' })
+    for (let i = 0; i < dates.length; i += 8) {
+      // eight days at a time: a month of one-by-one reads is slow on a phone
+      const part = await Promise.all(
+        dates.slice(i, i + 8).map(async (date) => {
+          let m = null
+          try {
+            m = await useAttendanceSource().getPerson(date, k40)
+          } catch {
+            m = null
+          }
+          const punches = (Object.values(m || {}) as PunchRec[]).sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
+          const first = punches[0]?.time || ''
+          const last = punches.length > 1 ? punches[punches.length - 1].time || '' : ''
+          return { date, punches, first, last, hours: first && last ? S.otHM(S.minutesBetween(first, last)) : '' }
+        }),
+      )
+      out.push(...part)
     }
     return out
+  }
+
+  /**
+   * A worker's own month, judged by the staff engine (logic/workerAttendance.ts). Reads ONLY what this login may read: their own employee record, their own punches, hrm_public/shifts and
+   * hrm_public/holidays, the leave copy hrm_policy_public/leave, settings/hrm_departments, and their own approved shift requests, approved leave and attendance requests.
+   * NOT readable by a worker, so not applied: HR excuses (attendance_excuses), a department-wide shift request (shift_requests with scope department) and HR's corrections other than the ones an approved
+   * request of this person made (attendance_corrections). A missing or unreadable hrm_public/shifts means the shift cannot be resolved: every day then shows its hours only (WorkerMonth.judged false).
+   */
+  async function loadOwnMonth(): Promise<WorkerMonth | null> {
+    today.value = todayKarachi()
+    await loadBase()
+    const me = people.value[0]
+    if (!me || !String(me.k40UserId == null ? '' : me.k40UserId).trim()) return null
+    const s = store.value
+    const [shifts, hol, lm, dd, days] = await Promise.all([
+      s.get<Rec>('Public Shifts', SHIFT_MIRROR_DOC).catch(() => null),
+      s.get<Rec>('Public Holidays', 'holidays').catch(() => null),
+      s.get<Rec>('Policy Public', LEAVE_MIRROR_DOC).catch(() => null),
+      s.get<Rec>('Department List', DEPT_DOC_ID).catch(() => null),
+      loadOwn(31),
+    ])
+    const mirror = shiftMirrorRead(shifts)
+    let policy: Rec | null = null
+    if (mirror) {
+      policy = { ...mirror, holidays: hol && Array.isArray(hol.holidays) ? hol.holidays : [], ...(leaveMirrorRead(lm) || {}), ...(dd ? { deptShifts: storedRow<Rec>('Department List', dd) } : {}) }
+    }
+    const [srq, reqs] = await Promise.all([
+      s.list<Rec>('Shift Request', { status: 'approved' }, { fresh: true }).then((l) => l.map((r) => storedRow<S.ShiftRequest>('Shift Request', r))).catch(() => [] as S.ShiftRequest[]),
+      s.list<Rec>('Attendance Request').then((l) => l.map((r) => storedRow<AttRequest>('Attendance Request', r))).catch(() => [] as AttRequest[]),
+    ])
+    let leave: ReturnType<typeof A.leaveMap> = {}
+    if (policy && policy.leaveActive) {
+      try {
+        const rows = await s.list<Rec>('Leave Application')
+        leave = A.leaveMap(rows.map((r) => storedRow('Leave Application', r)), undefined, today.value)
+      } catch {
+        policy = null // approved leave could not be read: a day off could look like a missed day, so nothing is judged
+      }
+    }
+    const punches: Record<string, PunchRec[]> = {}
+    days.forEach((d) => (punches[d.date] = d.punches))
+    return workerMonth({ me, policy, punches, shiftRequests: srq, leave, corrMap: correctionsFromRequests(me, reqs), today: today.value })
   }
 
   /** A worker's OWN punches on one day (the only read a worker screen makes). */
@@ -433,5 +489,5 @@ export const useAttendanceStore = defineStore('attendance', () => {
     return slipGuard(empId, dates, await slips(empId))
   }
 
-  return { people, rawPolicy, policy, baseStatus, baseError, today, meta, metaStatus, live, isStaff, actingAs, canCorrect, canExcuse, correctionsWriteOn, loadBase, loadMeta, loadAbsences, loadOwnAbsences, loadLive, loadDay, loadMonth, loadSpanInput, loadOwn, ownDay, saveCorrection, correctionOf, excuse, slipCheck, cache }
+  return { people, rawPolicy, policy, baseStatus, baseError, today, meta, metaStatus, live, isStaff, actingAs, canCorrect, canExcuse, correctionsWriteOn, loadBase, loadMeta, loadAbsences, loadOwnAbsences, loadLive, loadDay, loadMonth, loadSpanInput, loadOwn, loadOwnMonth, ownDay, saveCorrection, correctionOf, excuse, slipCheck, cache }
 })
