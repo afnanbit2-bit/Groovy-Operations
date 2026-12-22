@@ -21,6 +21,7 @@ import * as LE from '@/logic/loanEdit'
 import { ppolPolicy } from '@/logic/ppol'
 import { isProvisionalJoinDate } from '@/logic/employees'
 import { loanOffer, loanMonthlyCut, loanRequestDoc, reasonOk, type LoanLimitDoc, type LoanOffer, type LoanOfferInput } from '@/logic/loanOffer'
+import { syncLoanLimits } from './loanLimits'
 import { fail, ok, refused, useActor, logActivity, notify, money, later, usePending, optimistic } from './p6'
 import { useEmployeesStore, type Emp } from './employees'
 import type { Done } from './leave'
@@ -32,6 +33,11 @@ export interface LoanRow { _id: string; employeeId: string; employeeName?: strin
 type ApproveInput = { loanId?: string; employeeId?: string; amount?: unknown; months?: unknown; reason?: string; expect?: Record<string, unknown> | null; override?: string }
 export interface LoanRequestRow extends LoanRow { requestedAt?: number; rejectedBy?: string; rejectedAt?: number; rejectReason?: string; principal?: number }
 export const isCalculated = (l: LoanRow) => !L.ppolIsLegacy(l)
+
+/** Worker-facing refusal: a worker is told to ask HR, never a person's name. */
+function workerRefused(e: unknown, what: string) {
+  return isDenied(e) ? fail(`${what}: you do not have permission for this change. Tell HR.`) : refused(e, what)
+}
 
 export const useLoansStore = defineStore('loans', () => {
   const store = useStore()
@@ -59,6 +65,7 @@ export const useLoansStore = defineStore('loans', () => {
       rows.value = (await store.value.listRaw<LoanRow>('Loan', {}, { fresh: true })).sort((a, b) => (b.approvedAt || b.requestedAt || 0) - (a.approvedAt || a.requestedAt || 0))
       policyDoc.value = emps.policy
       status.value = emps.status === 'ready' ? 'ready' : emps.status === 'denied' ? 'denied' : 'error'
+      if (status.value === 'ready' && canRequest.value && writeOn.value) void syncLoanLimits(store.value, emps.rows as never, emps.policyRead ? policyDoc.value : null, who.name.value) // what each worker may ask for (loan_limits): fills in what is missing or differs
     } catch (e) {
       status.value = isDenied(e) ? 'denied' : 'error'
     }
@@ -77,7 +84,7 @@ export const useLoansStore = defineStore('loans', () => {
   }
 
   // ---- Apply for loan (worker) ----
-  // The offer comes from the worker's OWN loan_limits/{employee id} (refreshed by the loans thread), their own employee record (loanBalance) and their own loans (logic/loanOffer.ts).
+  // The offer comes from the worker's OWN loan_limits/{employee id} (written by an owner or manager with the staff plan), their own employee record (loanBalance) and their own loans (logic/loanOffer.ts).
   // Anything missing, unreadable or ok:false = no offer. The request is ONE document, loan_requests/{employee id}: the worker creates it and may withdraw it; HR decides.
   const offerStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const offerInput = ref<LoanOfferInput | null>(null)
@@ -137,7 +144,7 @@ export const useLoansStore = defineStore('loans', () => {
       for (const to of [{ forRole: 'owner', forUser: '' }, { forRole: '', forUser: 'mustafa' }]) later(store.value.createDoc('Notification', { ...msg, ...to }))
       return { ok: true, message: 'HR will review it.' }
     } catch (e) {
-      return refused(e, 'Not sent')
+      return workerRefused(e, 'Not sent')
     } finally {
       busy.value = false
     }
@@ -151,7 +158,7 @@ export const useLoansStore = defineStore('loans', () => {
       myRequest.value = null
       return { ok: true, message: 'Request cancelled.' }
     } catch (e) {
-      return refused(e, 'Not cancelled')
+      return workerRefused(e, 'Not cancelled')
     } finally {
       busy.value = false
     }
