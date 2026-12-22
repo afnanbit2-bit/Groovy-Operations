@@ -107,6 +107,8 @@ export class FakeAdapter implements DataAdapter {
       const tx: Tx = {
         get: async (c, id) => {
           this.calls.push({ op: 'get', collection: c, id })
+          // the real SDK refuses a read once a write is staged (FirestoreError invalid-argument); the fake must too, or a body that only works here ships
+          if (staged.length) throw new Error('Firestore transactions require all reads to be executed before all writes.')
           if (this.denyRead.has(c)) throw new DeniedError()
           const d = this.col(c).get(id)
           reads.push([c, id, JSON.stringify(d ?? null)])
