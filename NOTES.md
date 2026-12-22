@@ -717,3 +717,7 @@
 - Reads are pinned to the worker's own employeeId (registry: Attendance Correction/Excuse now `own: employeeId`). Needs a rule: `|| psReadOwn()` on both read lines, PROPOSED NOT PUBLISHED: hrm-portal/rules/worker_excuses.rules.txt. Until published: read refused -> screen behaves as before (corrections from own approved requests only, no excuses).
 - No mirror: hrm_public is readable by everyone; employees/{id} mirror would need hooks in main-app js save paths and can go stale.
 - Dev fixture: ?devatt=hr. Tests: hrm-portal/tests/workerAttendanceExcuses.test.ts.
+
+## Cap deductions at 50% (branch claude/project-thread-bvazdb)
+- Merged origin/main (clean, sw.js CACHE_VERSION stays v500: main was v499, branch v500). All payroll suites + portal vitest + vue-tsc run after merge; only loans.apply "rules refusing the create" fails, same on origin/main.
+- Added `?devcap=1` dev fixture (hrm-portal/src/data/devFixtures.ts): two Nov slips made by the real engine. Browser test report: /mnt/project-files/hrm/cap-deductions-test/TEST-REPORT.md.
