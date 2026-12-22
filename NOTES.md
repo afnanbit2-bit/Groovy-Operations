@@ -718,6 +718,10 @@
 - No mirror: hrm_public is readable by everyone; employees/{id} mirror would need hooks in main-app js save paths and can go stale.
 - Dev fixture: ?devatt=hr. Tests: hrm-portal/tests/workerAttendanceExcuses.test.ts.
 
+## Cap deductions at 50% (branch claude/project-thread-bvazdb)
+- Merged origin/main (only NOTES.md conflicted; kept both sections). sw.js CACHE_VERSION v502 (main v499, branch v501). Payroll suites + portal vitest + vue-tsc re-run after merge.
+- Added `?devcap=1` dev fixture (hrm-portal/src/data/devFixtures.ts): two Nov slips made by the real engine. Browser test report: /mnt/project-files/hrm/cap-deductions-test/TEST-REPORT.md.
+
 ## Missed punch-out notice in the bell (22 Dec 2026, branch claude/project-thread-006siz; Ammar approved)
 - Was NOT built before (grep hrm_notifications/missed in hrm-portal/src: no writer for a missed punch-out).
 - One hrm_notifications doc per missed day, fixed id `{empId}_missedout_{YYYY-MM-DD}`; type `missed_punch_out`, forUser = worker login, forRole ''. Written in ONE transaction only if absent (a dismissed one is never rewritten).

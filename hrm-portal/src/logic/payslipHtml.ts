@@ -46,6 +46,7 @@ tr.ph td{color:#8a8a8a}
 .att>div{padding:8px 6px;text-align:center;border-right:1px solid #e2e2e2}.att>div:last-child{border:0}
 .att b{display:block;font-size:16px}.att .ur{display:block;font-size:11px}
 .msg{border:1px solid #cfcfcf;margin-top:6px;padding:10px 12px;display:flex;justify-content:space-between;gap:10px}
+.capn{margin-top:6px;font-size:11.5px;color:#4a4a4a;display:flex;justify-content:space-between;gap:10px}
 .paid{margin-top:12px;font-size:12px;color:#4a4a4a}
 .ft{position:absolute;left:30px;right:30px;bottom:24px;font-size:11px;color:#6a6a6a;border-top:1px solid #cfcfcf;padding-top:8px}
 .ft .fu{display:block;margin-top:2px;font-size:11px}
@@ -78,6 +79,7 @@ export function buildPayslipHtml(doc: PayslipDoc): string {
     `<tr><td><b>${esc(L.grossPay.en)}</b></td><td class="num"><b>${esc(doc.earnings.grossText)}</b></td><td class="u">${ur(L.grossPay.ur)}</td></tr></tbody></table>` +
     `<table><thead><tr><th>${esc(L.deductions.en)}</th><th class="num">${esc(L.amount.en)}</th><th class="u">${ur(L.deductions.ur)}</th></tr></thead><tbody>${rows(doc.deductions.rows)}` +
     `<tr><td><b>${esc(L.totalDed.en)}</b></td><td class="num"><b>${esc(doc.deductions.totalText)}</b></td><td class="u">${ur(L.totalDed.ur)}</td></tr></tbody></table>` +
+    (doc.capNote ? `<div class="capn" data-cap="1"><span>${esc(doc.capNote.en)}</span>${ur(doc.capNote.ur)}</div>` : '') +
     `<div class="netb"><div>${bi(doc.net.label)}</div><b>${esc(doc.net.text)}</b></div>` +
     `<div class="sec"><span>${esc(L.attendance.en)}</span>${ur(L.attendance.ur)}</div>${att}` +
     bal +

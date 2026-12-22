@@ -19,7 +19,7 @@
 //   footer         print-engine 2230-2240 (computer-generated disclaimer) + hrm.js 4114-4117 (signature line, fallback only, not carried over)
 //   filename       hrm.js 4023 `Payslip-<name with spaces -> '-'>-<_payFileKey>.pdf` (js/hrm.js 2247: month for monthly, else `<cycle>-<start>`)
 // The legacy engine draws NO draft marker; `draft` here is NEW, so the drawing layer can print a DRAFT / مسودہ watermark on an unapproved slip.
-import { slipPieceAdj, slipUnpaid, type SlipRecord } from '@/logic/payslip'
+import { slipCapNote, slipPieceAdj, slipUnpaid, type SlipRecord } from '@/logic/payslip'
 
 export interface Bi { en: string; ur: string }
 
@@ -86,6 +86,8 @@ export interface PayslipDoc {
   employee: Array<{ label: Bi; value: string }>
   earnings: { rows: DocRow[]; gross: number; grossText: string }
   deductions: { rows: DocRow[]; total: number; totalText: string }
+  /** the deduction cap line, only on a payslip where the cap cut something */
+  capNote: Bi | null
   net: { label: Bi; amount: number; text: string }
   attendance: { kind: 'tiles' | 'piece' | 'outside'; tiles: Array<{ label: Bi; value: number }>; message?: Bi; note?: string }
   balances: null | { title: Bi; rows: Array<{ label: Bi; amount: number; text: string }> }
@@ -174,6 +176,7 @@ export function buildPayslipDoc(inp: PayslipDocInput): PayslipDoc {
     ],
     earnings: { rows: earn, gross, grossText: fmtPKR(gross) },
     deductions: { rows: ded, total, totalText: fmtPKR(total) },
+    capNote: slipCapNote(s),
     net: { label: L.net, amount: n(s.net_pay), text: fmtPKR(n(s.net_pay)) },
     attendance: outside ? { kind: 'outside', tiles: [], message: L.outside, note: s.paid_on ? `${s.paid_on}${s.paid_by ? ` / ${s.paid_by}` : ''}` : undefined }
       : piece ? { kind: 'piece', tiles: [], message: L.pieceTime } : { kind: 'tiles', tiles },
