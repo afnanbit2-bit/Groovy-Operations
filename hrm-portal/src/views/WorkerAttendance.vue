@@ -4,9 +4,11 @@
 import { computed, onMounted, ref } from 'vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import { useAttendanceStore } from '@/stores/attendance'
+import { useMissedOutStore } from '@/stores/missedOut'
 import { dayShort, dowShort, type WorkerDay, type WorkerMonth } from '@/logic/workerAttendance'
 
 const att = useAttendanceStore()
+const missedOut = useMissedOutStore()
 const status = ref<'loading' | 'ready' | 'empty' | 'unset' | 'denied' | 'error'>('loading')
 const m = ref<WorkerMonth | null>(null)
 const showAll = ref(false)
@@ -22,6 +24,7 @@ async function load() {
     if (!r) return void (status.value = 'unset')
     m.value = r
     status.value = r.hasAnyPunch ? 'ready' : 'empty'
+    void missedOut.check(r) // one bell notice per missed punch-out day, best effort and silent
   } catch {
     status.value = 'error'
   }
