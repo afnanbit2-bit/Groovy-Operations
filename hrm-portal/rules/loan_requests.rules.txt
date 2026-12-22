@@ -1,0 +1,41 @@
+// Release 4 candidate (NOT live). Replaces lnSelfOk; loans create stays lnCreateOk() only.
+// Also in this release: attendance_excuses and attendance_corrections read = qom() || psReadOwn().
+function lnReqOk(id) {
+let n = rqd();
+let e = get(dp('employees', id)).data;
+let l = get(dp('loan_limits', id)).data;
+return signedIn() && n.employeeId == id
+&& kOnly(n, ['id','requestNote','employeeId','employeeName','startMonth','endMonth','reason','approvedBy','approvedAt','status','paidVia','paidOn','remainingBalance','paymentHistory','notes','eligibility','override','requestedBy','requestedByName','requestedAt','createdVia','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind'])
+&& lnCalcCore(n)
+&& (rtk().get('empId', '') == id || empIsMine(e))
+&& e.get('status', '') != 'inactive' && e.get('loanBalance', 0) == 0
+&& l.ok == true && n.gradeAtApproval == l.grade && n.basisAmount == l.basisAmount
+&& n.principal <= l.maxAmount && n.calcMonths <= l.maxMonths && n.calcInstallment <= l.cap
+&& math.abs(n.interestAmount * 100 - n.principal * l.interestPct) <= 50
+&& n.requestedBy == pbuyUser()
+&& n.status == 'pending' && n.approvedBy == '' && n.get('approvedAt', null) == null && n.get('override', null) == null
+&& n.createdVia == 'policy'
+&& strB(n.reason, 5, 300) && strB(n.employeeName, 0, 80) && strB(n.get('requestNote', ''), 0, 300)
+&& pbuyNear(n.requestedAt);
+}
+function lnLimitOk(id) {
+let n = rqd();
+return kOnly(n, ['employeeId','grade','ok','maxAmount','maxMonths','cap','interestPct','basisAmount','basisKind','updatedAt','updatedBy'])
+&& n.employeeId == id && n.grade in ['P1','P2','P3','P4','P5'] && n.ok is bool
+&& intB(n.maxAmount, 0, 100000000) && intB(n.maxMonths, 0, 60) && intB(n.cap, 0, 100000000)
+&& n.interestPct is number && n.interestPct >= 0 && n.interestPct <= 100
+&& intB(n.basisAmount, 0, 100000000) && n.basisKind is string && n.updatedAt is int && n.updatedBy == pbuyUser();
+}
+match /loan_requests/{id} {
+allow read: if qom() || psReadOwn();
+allow create: if lnReqOk(id);
+allow update: if (isOwner() || isMustafa()) && resource.data.status == 'pending' && rqd().status == 'rejected'
+&& dk(rqd(), rsd()).hasOnly(['status','rejectedBy','rejectedAt','rejectReason'])
+&& rqd().rejectedBy == pbuyUser() && rqd().rejectedAt is int;
+allow delete: if isOwner() || isMustafa() || rtk().get('empId', '') == id || empIsMine(get(dp('employees', id)).data);
+}
+match /loan_limits/{id} {
+allow read: if qom() || (signedIn() && (rtk().get('empId', '') == id || empIsMine(get(dp('employees', id)).data)));
+allow create, update: if (isOwner() || isMustafa()) && lnLimitOk(id);
+allow delete: if isOwner();
+}
