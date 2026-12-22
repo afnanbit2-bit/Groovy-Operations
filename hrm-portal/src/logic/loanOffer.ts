@@ -1,8 +1,7 @@
 // What a worker is offered on "Apply for loan": ONE figure and the months it can be paid back over, worked out from the person's own loan_limits/{employeeId} document
-// (written by an owner or manager with the staff ppolLoanLimits, see logic/loanLimit.ts). The worker never sees why: no offer is `null`, and the screen says "No loan available right now".
+// (refreshed by the loans thread, not by this portal). The worker never sees why: no offer is `null`, and the screen says "No loan available right now".
 // The figure is the limit's maxAmount, lowered when the monthly cap cannot carry it over the longest term. Months run from the fewest the cap allows to maxMonths (the staff track, 1 to 12).
 import { LM_TRACK_MAX } from '@/logic/loanMonths'
-import { loanInterest } from '@/logic/loanLimit'
 
 export interface LoanOffer {
   /** The one figure shown: the most this person can ask for, in whole rupees. */
@@ -33,6 +32,13 @@ export interface LoanOfferInput {
 
 const NICE = 100
 const whole = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) ? n : 0)
+/** Flat interest in whole rupees, the one rounding half up (as the staff plan does). The result is always within 0.5 rupee of principal x pct / 100, the bound the rules check. */
+export function loanInterest(principal: number, pct: number): number {
+  const exact = (principal * pct) / 100
+  const r = Math.round(Math.round(pct * 10) * principal / 1000)
+  if (Math.abs(r * 100 - principal * pct) <= 50) return r
+  return Math.round(exact)
+}
 const total = (amount: number, pct: number) => amount + loanInterest(amount, pct)
 /** What comes off the pay each month for `amount` over `months`: the total rounded up so the loan clears inside the months. */
 const cutOf = (amount: number, pct: number, months: number) => Math.ceil(total(amount, pct) / months)

@@ -43,9 +43,8 @@ export const GATED: Record<string, Gate> = {
   user_accounts: { feature: 'employeesWrite', scope: 'write' },
   employee_exits: { feature: 'exitsWrite', scope: 'write' },
   loans: { feature: 'loansWrite', also: ['payrollWrite'], scope: 'write' },
-  // a worker's own loan request is the self-service switch; the figure a worker may ask for (loan_limits) is written by owners and managers with the loans switch
+  // a worker's own loan request is the self-service switch (loan_limits is read-only here: the loans thread refreshes it)
   loan_requests: { feature: 'selfService', scope: 'worker-write' },
-  loan_limits: { feature: 'loansWrite', also: ['payrollWrite', 'policyWrite'], scope: 'write' },
   pay_rates: { feature: 'policyWrite', scope: 'write' },
   // Phase 7: payroll. Reads allowed, writes only with the flag on (one transaction touches all of these, so the gate refuses it before anything commits).
   payslips: { feature: 'payrollWrite', scope: 'write' },
