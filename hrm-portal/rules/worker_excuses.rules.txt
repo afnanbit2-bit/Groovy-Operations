@@ -1,0 +1,22 @@
+PROPOSED, NOT PUBLISHED. Written 22 Dec 2026 by the worker-attendance thread. firestore.rules was NOT edited.
+
+WHY: the worker Attendance screen must not count a day HR excused, and must judge a day on HR's own corrections, or its Late / Early leave / No punch-out numbers can be higher than payroll's.
+Today both collections are read by owners/managers only. Both document types already carry employeeId, so the helper that attendance_requests and payslips already use (psReadOwn) fits unchanged.
+A mirror under hrm_public was rejected: that collection is readable by every signed-in user (no per-person data), and a mirror on employees/{id} would need a second write hook in the main app
+(js/hrm-shifts.js hshiftExcuse*, js/hrm-corrections.js) and could go stale, which is exactly the disagreement this fixes.
+
+EXACT CHANGE (two one-line edits, each adds `|| psReadOwn()`; about 30 bytes of rule text, no new function):
+
+    match /attendance_excuses/{id} {
+-     allow read:   if isQaRead() || isOM();
++     allow read:   if isQaRead() || isOM() || psReadOwn();
+      ...
+    match /attendance_corrections/{id} {
+-     allow read:   if isQaRead() || isOM();
++     allow read:   if isQaRead() || isOM() || psReadOwn();
+
+psReadOwn() (firestore.rules, before `match /payslips`): signedIn() && !isFulfil() && resource.data.employeeId is a non-empty string && (token empId == employeeId || employees/{employeeId} is mine by username).
+Fields it relies on: employeeId (both collections have it: hrmExcuseOk id == employeeId + '_' + date + '_' + kind; hcorrCreateOk id == employeeId + '_' + date).
+Query the portal sends (stores/attendance.ts loadOwnMonth): where employeeId == the worker's own id, nothing else, so Firestore can prove every returned document passes.
+Additive: publish BEFORE the portal code or after, either order is safe. Until published the read is refused and the worker screen behaves exactly as before (see tests/workerAttendanceExcuses.test.ts "unreadable").
+Not emulator-tested. Follow docs/claude/rules-publish-protocol.md (live md5 check, soft lock, rollback copy, 256,000 B compiled cap: ~0 bytes headroom, so check the compiled size).

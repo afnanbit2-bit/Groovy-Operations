@@ -353,7 +353,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     doctype: 'Attendance Correction',
     collection: 'attendance_corrections',
     scope: 'own',
-    own: null,
+    own: { kind: 'field', field: 'employeeId' }, // a worker reads only their own (rules: PROPOSED, rules/worker_excuses.rules.txt); staff read the range as before
     fields: Object.fromEntries(['employeeId', 'employeeName', 'date', 'type', 'ops', 'dayStatus', 'reason', 'status', 'by', 'byName', 'at', 'edits'].map((k) => [k, k])),
     staffSet: true,
   },
@@ -362,7 +362,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     doctype: 'Attendance Excuse',
     collection: 'attendance_excuses',
     scope: 'own',
-    own: null,
+    own: { kind: 'field', field: 'employeeId' }, // a worker reads only their own (rules: PROPOSED, rules/worker_excuses.rules.txt); staff read the range as before
     fields: Object.fromEntries(['employeeId', 'employeeName', 'date', 'kind', 'reason', 'by', 'byName', 'at'].map((k) => [k, k])),
     staffSet: true,
   },
