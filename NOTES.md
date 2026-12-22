@@ -711,3 +711,9 @@
 - Removed: hrm_public/loanTerms mirror (stores/loanTerms.ts, hooks, backfill, registry entry), rules/loan_self_request.rules.txt, Loan `create` worker entry.
 - Gotcha: firestore.rules comment at the hrm_public block still names loanTerms (comment only, left alone: rules file goes through the publish protocol).
 - Dev switch `?devloan=none|notok|denied|pending|rejected|active` (devFixtures.ts devLoan).
+
+## Worker Attendance x HR excuses/corrections (22 Dec 2026, local commit on claude/project-thread-006siz, NOT pushed)
+- Worker screen now passes HR's excuses (shifts.excuseMap) and corrections (corrections.map) into the same computeRange/dailyRows; excused day = no count, muted "HR excused this day"; corrected = "HR corrected this day" (workerAttendance.ts, stores/attendance.ts loadOwnMonth).
+- Reads are pinned to the worker's own employeeId (registry: Attendance Correction/Excuse now `own: employeeId`). Needs a rule: `|| psReadOwn()` on both read lines, PROPOSED NOT PUBLISHED: hrm-portal/rules/worker_excuses.rules.txt. Until published: read refused -> screen behaves as before (corrections from own approved requests only, no excuses).
+- No mirror: hrm_public is readable by everyone; employees/{id} mirror would need hooks in main-app js save paths and can go stale.
+- Dev fixture: ?devatt=hr. Tests: hrm-portal/tests/workerAttendanceExcuses.test.ts.

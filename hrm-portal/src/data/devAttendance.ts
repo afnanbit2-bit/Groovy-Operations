@@ -15,11 +15,11 @@ const hhmm = (min: number) => String(Math.floor(min / 60)).padStart(2, '0') + ':
 /** The device ids of the dev people: the floor people (101..115), the seven Phase 1 people (30..36) and Sara (17). */
 const K40S = () => ['17', '30', '31', '32', '33', '34', '35', '36', ...FLOOR.map((f) => f.k40), ...(devTwins() ? FLOOR_TWINS.map((f) => f.k40) : [])]
 
-/** `?devatt=problems|clean|empty` (localhost simulation only): the worker Sara (device 17) gets a hand-made month instead of the random one: one late day, one early leave, one In with no Out, one day with no punch at all (problems), a month with none of those (clean), or no punches at all (empty). */
+/** `?devatt=problems|hr|clean|empty` (localhost simulation only; `hr` = the problems month plus HR's excuses and corrections for Sara, see devFixtures.ts devAttHr): the worker Sara (device 17) gets a hand-made month instead of the random one: one late day, one early leave, one In with no Out, one day with no punch at all (problems), a month with none of those (clean), or no punches at all (empty). */
 function devAttMode(): string {
   try {
     const v = new URLSearchParams(location.search).get('devatt') || ''
-    return ['problems', 'clean', 'empty'].includes(v) ? v : ''
+    return ['problems', 'hr', 'clean', 'empty'].includes(v) ? v : ''
   } catch {
     return ''
   }
