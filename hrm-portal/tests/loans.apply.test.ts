@@ -1,12 +1,14 @@
 // Apply for loan (worker), the loan_requests / loan_limits design: the one figure from the person's own loan_limits document, the months and their monthly cut, "No loan available right now" with no reason,
-// a pending request with Cancel, the exact document a request writes (checked against a copy of the rules in hrm-portal/rules/loan_requests.rules.txt). Fake people only.
+// a pending request with Cancel, the exact document a request writes (checked against a copy of the rules in hrm-portal/rules/loan_requests.rules.txt), and the writer of loan_limits. Fake people only.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { devFixtureAdapter } from '@/data/devFixtures'
 import { FakeAdapter } from '@/data/fakeAdapter'
 import { ScopedStore } from '@/data/scope'
 import type { Actor } from '@/data/types'
-import { loanOffer, loanMonthlyCut, loanRequestDoc, reasonOk, loanInterest, type LoanLimitDoc, type LoanOfferInput } from '@/logic/loanOffer'
+import { loanOffer, loanMonthlyCut, loanRequestDoc, reasonOk, type LoanLimitDoc, type LoanOfferInput } from '@/logic/loanOffer'
+import { loanLimitOf, loanLimitSame, loanInterest, LOAN_LIMIT_KEYS } from '@/logic/loanLimit'
 import { ppolLoanLimits, ppolLoanPlan, ppolPolicy } from '@/logic/ppol'
+import { syncLoanLimits } from '@/stores/loanLimits'
 import { useDefsStore } from '@/stores/policy'
 import { boot, flushPromises } from './helpers'
 
@@ -163,6 +165,100 @@ describe('what a request writes (loan_requests/{employee id})', () => {
     expect(rulesWhy({ ...good, calcMonths: 10, totalMonths: 10 }, 'E1', l as Record<string, unknown>, e, 'sara', 1000)).not.toBe('')
     expect(rulesWhy({ ...good, extra: 1 }, 'E1', l as Record<string, unknown>, e, 'sara', 1000)).not.toBe('')
     expect(rulesWhy(good, 'E1', l as Record<string, unknown>, { status: 'active', loanBalance: 1 }, 'sara', 1000)).not.toBe('')
+  })
+})
+
+describe('loan_limits document (the writer\'s output)', () => {
+  const pol = { loanTable: { P1: { maxMultiple: 1, maxMonths: 6, maxInstallmentPct: 40, minServiceMonths: 3 }, P2: { maxMultiple: 2, maxMonths: 9, maxInstallmentPct: 40, minServiceMonths: 3 }, P3: { maxMultiple: 3, maxMonths: 12, maxInstallmentPct: 40, minServiceMonths: 3 }, P4: { maxMultiple: 3, maxMonths: 12, maxInstallmentPct: 40, minServiceMonths: 3 }, P5: { maxMultiple: 3, maxMonths: 12, maxInstallmentPct: 40, minServiceMonths: 3 } }, loanRules: { oneActive: true, coolOffDays: 30, interestPct: 2 } }
+  const emp = { _id: 'E1', name: 'T', status: 'active', basicSalary: 40000, joinDate: '2024-01-01', paygrade: 'P2' }
+  it('is exactly the documented fields, taken from ppolLoanLimits and the policy interest', () => {
+    const d = loanLimitOf(emp, pol, 5, 'Afnan')!
+    expect(Object.keys(d).sort()).toEqual([...LOAN_LIMIT_KEYS].sort())
+    const l = ppolLoanLimits(emp, ppolPolicy(pol))
+    expect(d).toMatchObject({ employeeId: 'E1', grade: l.grade, ok: true, maxAmount: l.maxAmount, maxMonths: l.maxMonths, cap: l.cap, interestPct: 2, basisAmount: l.basisAmount, basisKind: l.basis, updatedAt: 5, updatedBy: 'Afnan' })
+    expect(d.maxAmount).toBeGreaterThan(0)
+  })
+  it('a person with no basis gets ok:false and zero limits, with a grade the rules accept', () => {
+    const d = loanLimitOf({ ...emp, basicSalary: 0, paygrade: '' }, pol, 5, 'Afnan')!
+    expect(d).toMatchObject({ ok: false, maxAmount: 0, maxMonths: 0, cap: 0, grade: 'P1' })
+  })
+  it('no employee id, no document; the stamp does not count as a difference', () => {
+    expect(loanLimitOf({ name: 'x' }, pol, 5, 'A')).toBeNull()
+    const a = loanLimitOf(emp, pol, 5, 'Afnan')!
+    expect(loanLimitSame(a, loanLimitOf(emp, pol, 99, 'Someone'))).toBe(true)
+    expect(loanLimitSame(a, loanLimitOf({ ...emp, basicSalary: 41000 }, pol, 5, 'Afnan'))).toBe(false)
+    expect(loanLimitSame(null, a)).toBe(false)
+  })
+})
+
+describe('the writer', () => {
+  const owner: Actor = { role: 'owner', uid: 'u1', username: 'afnan', empId: null }
+  const pol = {}
+  const rows = [
+    { _id: 'E1', name: 'A', status: 'active', basicSalary: 40000, joinDate: '2024-01-01', paygrade: 'P2' },
+    { _id: 'E2', name: 'B', status: 'active', basicSalary: 90000, joinDate: '2024-01-01', paygrade: 'P4' },
+    { _id: 'E3', name: 'C', status: 'inactive', basicSalary: 40000, paygrade: 'P2' },
+    { _id: 'E4', name: 'D', status: 'active', basicSalary: 0 },
+  ]
+  const wrote = (f: FakeAdapter) => f.calls.filter((c) => c.op === 'set' && c.collection === 'loan_limits')
+  it('writes each active person once, nothing for the inactive, and nothing again when nothing changed', async () => {
+    const f = new FakeAdapter({ loan_limits: {} })
+    const s = new ScopedStore(f, owner)
+    expect(await syncLoanLimits(s, rows, pol, 'Afnan')).toBe(3)
+    expect(wrote(f).map((c) => c.id).sort()).toEqual(['E1', 'E2', 'E4'])
+    for (const c of wrote(f)) expect(Object.keys(c.data!).sort()).toEqual([...LOAN_LIMIT_KEYS].sort())
+    expect(await syncLoanLimits(s, rows, pol, 'Afnan')).toBe(0)
+    expect(wrote(f).length).toBe(3)
+  })
+  it('rewrites only the people whose figures moved (a salary or a policy change), and leaves every other document alone', async () => {
+    const f = new FakeAdapter({ loan_limits: { E9: { employeeId: 'E9', note: 'leave me' } } })
+    const s = new ScopedStore(f, owner)
+    await syncLoanLimits(s, rows, pol, 'Afnan')
+    const before = wrote(f).length
+    expect(await syncLoanLimits(s, [{ ...rows[0], basicSalary: 50000 }, rows[1]], pol, 'Afnan')).toBe(1)
+    expect(wrote(f).length).toBe(before + 1)
+    expect(await syncLoanLimits(s, rows.slice(0, 2), { loanRules: { oneActive: true, coolOffDays: 30, interestPct: 5 } }, 'Afnan')).toBe(2)
+    expect(await f.get('loan_limits', 'E9')).toMatchObject({ note: 'leave me' })
+  })
+  it('a refusal (rules not published) stops it quietly: no throw, nothing counted', async () => {
+    const f = new FakeAdapter({ loan_limits: {} })
+    f.denyWrite.add('loan_limits')
+    expect(await syncLoanLimits(new ScopedStore(f, owner), rows, pol, 'Afnan')).toBe(0)
+    const g = new FakeAdapter({})
+    g.denyRead.add('loan_limits')
+    expect(await syncLoanLimits(new ScopedStore(g, owner), rows, pol, 'Afnan')).toBe(0)
+    expect(wrote(g).length).toBe(0)
+  })
+  it('the read-only account and a worker write nothing', async () => {
+    const f = new FakeAdapter({ loan_limits: {} })
+    expect(await syncLoanLimits(new ScopedStore(f, { ...owner, readOnly: true }), rows, pol, 'Afnan')).toBe(0)
+    expect(await syncLoanLimits(new ScopedStore(f, { role: 'worker', uid: 'w', username: 'sara', empId: 'E1' }), rows, pol, 'Sara')).toBe(0)
+    expect(wrote(f).length).toBe(0)
+  })
+  it('opening staff Loans as an owner fills in what is missing', async () => {
+    const f = devFixtureAdapter({ p6: true })
+    stores(f).get('loan_limits')!.delete('EMP-0042')
+    await boot({ role: 'owner', path: '/loans', adapter: f })
+    await settle()
+    expect(stores(f).get('loan_limits')!.get('EMP-0042')).toMatchObject({ employeeId: 'EMP-0042', ok: true })
+    expect(Object.keys(stores(f).get('loan_limits')!.get('EMP-0042')!).sort()).toEqual([...LOAN_LIMIT_KEYS].sort())
+  })
+  it('saving the loan rules (interest) or the loan table in Policy rewrites every active person\'s limit', async () => {
+    const f = devFixtureAdapter({ p6: true })
+    await boot({ role: 'owner', path: '/policy', adapter: f })
+    await settle()
+    expect((stores(f).get('loan_limits')!.get('EMP-0042') as Record<string, unknown>).interestPct).toBe(0)
+    const r = await useDefsStore().saveEngineKey('loanRules', { oneActive: true, coolOffDays: 30, interestPct: 5 }, 'Test')
+    expect(r.ok).toBe(true)
+    await settle()
+    for (const id of ['EMP-0042', 'EMP-0043']) expect((stores(f).get('loan_limits')!.get(id) as Record<string, unknown>).interestPct).toBe(5)
+  })
+  it('opening staff Loans as a manager does the same', async () => {
+    const f = devFixtureAdapter({ p6: true })
+    stores(f).get('loan_limits')!.delete('EMP-0042')
+    await boot({ role: 'manager', path: '/loans', adapter: f })
+    await settle()
+    expect(stores(f).get('loan_limits')!.has('EMP-0042')).toBe(true)
   })
 })
 
