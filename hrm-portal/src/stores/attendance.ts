@@ -19,6 +19,7 @@ import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
 import { countsOn } from '@/logic/policyStart'
 import { DEPT_DOC_ID } from '@/logic/departments'
+import { ensureServerClock, serverNow } from '@/lib/serverClock'
 type Rec = Record<string, any>
 
 const fail = (message: string, extra: Partial<Done> = {}): Done => ({ ok: false, message, ...extra })
@@ -362,9 +363,10 @@ export const useAttendanceStore = defineStore('attendance', () => {
     const emp = people.value.find((e) => e._id === empId)
     if (!emp) return fail('Pick a person.')
     const id = C.corrId(empId, date)
+    await ensureServerClock()
     const voiding = opts.mode === 'void'
     if (!voiding) {
-      const pre = C.build(emp, date, input, actingAs.value, session.name.value, Date.now(), null, { today: today.value })
+      const pre = C.build(emp, date, input, actingAs.value, session.name.value, serverNow(), null, { today: today.value })
       if ('error' in pre) return fail(pre.error)
     } else if ((opts.voidReason || '').replace(/\s+/g, ' ').trim().length < C.REASON_MIN) return fail('Write why it is voided (at least ' + C.REASON_MIN + ' characters).')
     if (busy.has(id)) return fail('This day is already being saved.')
@@ -386,7 +388,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
         const have = prev ? (Array.isArray(prev.edits) ? prev.edits.length : 0) : -1
         if (have !== opts.expectedEdits) return fail('This day was changed by someone else while you were editing it. Reopen it and try again.')
       }
-      const now = Date.now()
+      const now = serverNow()
       const b = voiding ? C.voidBuild(prev, opts.voidReason, actingAs.value, session.name.value, now) : C.build(emp, date, input, actingAs.value, session.name.value, now, prev, { today: today.value })
       if ('error' in b) return fail(b.error)
       await store.value.setStaff('Attendance Correction', id, b.data as Rec)
@@ -412,7 +414,8 @@ export const useAttendanceStore = defineStore('attendance', () => {
     if (!canExcuse.value) return fail('Only Afnan, Ammar and Mustafa can excuse a day.')
     if (!correctionsWriteOn.value) return fail('Excusing a day here needs the switch turned on first (VITE_CORRECTIONS_WRITE). Nothing was changed.')
     const emp = people.value.find((e) => e._id === empId)
-    const b = S.excuseBuild(emp, date, kind, reasonKey, actingAs.value, session.name.value, Date.now())
+    await ensureServerClock()
+    const b = S.excuseBuild(emp, date, kind, reasonKey, actingAs.value, session.name.value, serverNow())
     if ('error' in b) return fail(b.error)
     if (busy.has(b.id)) return fail('This day is already being excused.')
     busy.add(b.id)

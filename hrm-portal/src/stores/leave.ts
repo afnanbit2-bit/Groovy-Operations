@@ -21,6 +21,7 @@ import { useAttendanceStore } from './attendance'
 import { logActivity } from './p6'
 import { usePending, optimistic } from './p6'
 import type { Absence, AdjustmentLike, AutoEvent } from '@/logic/leave'
+import { ensureServerClock, serverNow } from '@/lib/serverClock'
 
 export type SwitchState = 'loading' | 'on' | 'off' | 'unknown' | 'upcoming'
 
@@ -233,7 +234,8 @@ export const useLeaveStore = defineStore('leave', () => {
     if (!id || !me.username) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
     const au = await autoCtx(id)
     if (au && 'refuse' in au) return fail(au.refuse)
-    const b = L.buildSelf(me, input, session.name.value, Date.now(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: rows.value.filter((r) => r.employeeId === id), join: joinOf(id), ...(au || {}) })
+    await ensureServerClock()
+    const b = L.buildSelf(me, input, session.name.value, serverNow(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: rows.value.filter((r) => r.employeeId === id), join: joinOf(id), ...(au || {}) })
     if ('error' in b) return fail(b.error)
     try {
       const newId = await store.value.createDoc('Leave Application', b.data as unknown as Record<string, unknown>)
@@ -258,7 +260,8 @@ export const useLeaveStore = defineStore('leave', () => {
     }
     const au = await autoCtx(empId)
     if (au && 'refuse' in au) return fail(au.refuse)
-    const b = L.buildLeave(e, input, actingAs.value, session.name.value, Date.now(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: theirs, join: joinOf(empId), ...(au || {}) })
+    await ensureServerClock()
+    const b = L.buildLeave(e, input, actingAs.value, session.name.value, serverNow(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: theirs, join: joinOf(empId), ...(au || {}) })
     if ('error' in b) return fail(b.error)
     try {
       const newId = await store.value.createDoc('Leave Application', b.data as unknown as Record<string, unknown>)
@@ -296,7 +299,8 @@ export const useLeaveStore = defineStore('leave', () => {
     const au = action === 'approve' ? await autoCtx(prev.employeeId) : undefined
     if (au && 'refuse' in au) return fail(au.refuse)
     const ctx = { emp: emp(prev.employeeId) ?? { username: prev.employeeUsername }, policy: policy.value, requests: theirs, join: joinOf(prev.employeeId), ...(au || {}) }
-    const pre = L.decideLeave(prev, action, note, actingAs.value, session.name.value, Date.now(), ctx)
+    await ensureServerClock()
+    const pre = L.decideLeave(prev, action, note, actingAs.value, session.name.value, serverNow(), ctx)
     if ('error' in pre) return fail(pre.error)
     if (action === 'approve' || (action === 'cancel' && prev.status === 'approved')) {
       let slips: Array<Record<string, unknown>>
@@ -371,7 +375,8 @@ export const useLeaveStore = defineStore('leave', () => {
     const g = L.slipGuard(empId, [date], slips.map((s) => ({ employeeId: s.employee as string, status: s.status as string, periodStart: s.start_date as string, periodEnd: s.end_date as string, month: s.month as string })))
     if (g.block) return fail('This day is inside a closed pay run (a paid payslip), so it is locked and cannot be reversed. Nothing was changed.')
     if (g.needsConfirm && !opts.confirmApproved) return fail('This day is inside an approved payslip that is not paid yet. The payslip keeps its old figures until it is recalculated and approved again. Reverse anyway?', { needsConfirm: true })
-    const doc: AdjustmentLike = { employeeId: empId, employeeName: e.name, employeeUsername: e.username, date, type, days: ev.taken.reduce((a, t) => a + t.days, 0), reason: why, by: actingAs.value, byName: session.name.value, createdAt: Date.now() }
+    await ensureServerClock()
+    const doc: AdjustmentLike = { employeeId: empId, employeeName: e.name, employeeUsername: e.username, date, type, days: ev.taken.reduce((a, t) => a + t.days, 0), reason: why, by: actingAs.value, byName: session.name.value, createdAt: serverNow() }
     try {
       await store.value.setStaff('Leave Adjustment', empId + '_' + date, doc as unknown as Record<string, unknown>)
     } catch (err) {
