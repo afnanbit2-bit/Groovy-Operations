@@ -54,6 +54,7 @@ export interface DoctypeDef {
 }
 
 import { POLICY_DEFS } from '@/logic/policy'
+import { SHIFT_MIRROR_KEYS } from '@/logic/shiftMirror'
 /** Every key the Policy Engine cards write (js/hrm.js POLICY_DEFS), by stored name: one key per save, as `_persistPolicyChange` does. */
 const POLICY_KEYS: string[] = POLICY_DEFS.map((d: { key: string }) => d.key)
 const identity = (keys: string[]) => Object.fromEntries(keys.map((k) => [k, k]))
@@ -87,7 +88,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'own',
     own: { kind: 'docId', fallbackField: 'username' },
     fields: Object.fromEntries(
-      [['employee_name', 'name'], ...['username', 'designation', 'department', 'paygrade', 'k40UserId', 'status', 'joinDate', 'shiftStart', 'shiftEnd', 'payType', 'basicSalary', 'advanceBalance', 'loanMonthlyDeduction', 'reportsTo'].map((k) => [k, k])],
+      [['employee_name', 'name'], ...['username', 'designation', 'department', 'paygrade', 'k40UserId', 'status', 'joinDate', 'shiftStart', 'shiftEnd', 'payType', 'basicSalary', 'advanceBalance', 'loanMonthlyDeduction', 'loanBalance', 'referenceIncome', 'reportsTo'].map((k) => [k, k])],
     ),
   },
   // user_profiles: firestore.rules:1742 (read: any signed-in user; create/update: own uid). Fields: js/profile.js:597-606.
@@ -321,6 +322,16 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: identity(['holidays', 'updatedAt', 'updatedBy']),
     staffSet: true,
   },
+  // hrm_public/shifts: the shift rules one person's own day is judged by (logic/shiftMirror.ts), readable by every signed-in login (hrm_policies is owner/manager read). Owners and managers write it with every
+  // policy save that touches a shift rule and backfill it when they open the staff Attendance or the Policy screen. Rules: read signedIn(), write isOM() (the existing hrm_public block).
+  'Public Shifts': {
+    doctype: 'Public Shifts',
+    collection: 'hrm_public',
+    scope: 'all',
+    own: null,
+    fields: identity([...SHIFT_MIRROR_KEYS, 'updatedAt', 'updatedBy']),
+    staffSet: true,
+  },
   // hrm_public/birthdays: the day and month (never the year) of each active person's birthday, for the worker Home card and the Announcements auto block. Owners write it when an
   // Employee save changes the name, date of birth, department or status, and backfill it when they open Home or Announcements. Rules: read signedIn(), write isOM() (published with the holidays copy).
   'Public Birthdays': {
@@ -460,9 +471,27 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
     fields: identity(['id', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedByU', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia', 'requestNote', 'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'policySnapshot', 'rejectedBy', 'rejectedByName', 'rejectedAt', 'rejectReason', 'removedAt', 'removedBy', 'removedByName', 'removeReason', 'removedFromStatus', 'removedEmployeeEffect', 'installmentSetBy', 'installmentSetByName', 'installmentSetAt', 'installmentSuggested', 'completedAt', 'loanType', 'amount', 'installment', 'editedAt', 'editedBy', 'editedByName']),
+    // A worker's own request (Apply for loan): a pending loan for their own employee id, in their own name. Today's rules let only owners and Mustafa create loans, so the send needs the rule in
+    // hrm-portal/rules/loan_self_request.rules.txt published first; until then it is refused and shown as "needs rules published".
+    create: {
+      keys: ['employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia',
+        'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind'],
+      ownerField: 'employeeId', requestedBy: 'requestedBy',
+      initial: { status: 'pending', approvedBy: '', approvedAt: null, override: null, paymentHistory: [] },
+    },
     staffAdd: true,
     staffUpdate: ['status'],
     staffTx: true,
+  },
+  // hrm_public/loanTerms: the grade bands and loan limits a worker's Apply for loan needs (hrm_policies is owner/manager read). Written by the Policy save and backfilled when staff open Loans.
+  // Rules: hrm_public is read signedIn, write isOM, any document id: no new rule bytes.
+  'Public Loan Terms': {
+    doctype: 'Public Loan Terms',
+    collection: 'hrm_public',
+    scope: 'all',
+    own: null,
+    fields: identity(['paygrades', 'loanTable', 'loanRules', 'updatedAt', 'updatedBy']),
+    staffSet: true,
   },
   // employee_exits/{employeeId}: js/hrm-exit.js. Rules: read isOM, create/update afnan/ammar/mustafa.
   'Employee Exit': {

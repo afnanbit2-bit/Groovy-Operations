@@ -15,6 +15,7 @@ import { featureOn } from '@/config/flags'
 import * as S from '@/logic/shifts'
 import { countFromNote } from '@/logic/overtime'
 import { useAttendanceStore } from './attendance'
+import { useShiftMirror } from './shiftMirror'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
 const fail = (message: string): Done => ({ ok: false, message })
@@ -23,6 +24,7 @@ export const useShiftsStore = defineStore('shifts', () => {
   const store = useStore()
   const session = useSession()
   const att = useAttendanceStore()
+  const shiftMirror = useShiftMirror()
   const status = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const policy = computed(() => S.shiftPolicy(att.rawPolicy))
   const countFrom = computed(() => countFromNote(policy.value, att.rawPolicy))
@@ -70,6 +72,7 @@ export const useShiftsStore = defineStore('shifts', () => {
     } catch (e) {
       return fail(isDenied(e) ? 'Not saved: the rules do not allow it (only Afnan and Ammar can change policy).' : 'Not saved: ' + ((e as Error).message || 'try again'))
     }
+    await shiftMirror.write({ ...att.rawPolicy, shiftTemplates: p.newStore }) // the worker copy of the shift rules (hrm_public/shifts); best effort, the save has stood
     const affected = att.people.filter(isActiveEmployee).length
     let logId = ''
     try {

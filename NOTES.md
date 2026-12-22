@@ -696,3 +696,10 @@
 - signup-admin list recomputes the flag live and returns per employee cnicMatches/department/hasLogin; portal preselects a sole candidate.
 - Password rule everywhere: 12+ chars and 3 of 4 types (class check last). Four copies: js/auth.js, netlify/lib/password-policy.js, hrm-portal/src/logic/password.ts + tests.
 - doLogin gate: weak typed password opens the forced change-password modal (no dismiss, Sign out only); QA and act-as exempt; passkeys out of scope. sw.js v497.
+
+## HRM portal: Attendance name link + Reports person type-ahead (PR 180, Ammar request)
+- Goal: Attendance names open Reports > Attendance, that person, This month; Search person becomes a type-ahead; filter by employee id.
+- Decisions: new Filters.pid (exact id filter, wins over q text); q kept for free text; link = /reports?r=att&range=this&pid=<id>; unknown pid dropped; suggestions come from store.people (no new reads).
+- Files: hrm-portal/src/components/PersonCombobox.vue (new), PersonLink.vue (id prop), logic/reports.ts (pid, suggestPeople, pidFromQuery, personReportLocation(id)), views/Reports.vue, views/Attendance.vue, components/Dialog.vue (Escape skips an open combobox), styles/phase2.css (.pc-*), data/devFixtures.ts + devAttendance.ts (?devfloor=twins), tests/reports.personFilter.test.ts, tests/attendance.nameLink.test.ts.
+- Gotcha: inside the Filters drawer the 2nd Escape (list already closed) closes the drawer; the field is cleared with the x.
+- Gotcha: daily links always open This month, even for a day viewed in last month.

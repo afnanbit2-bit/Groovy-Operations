@@ -4,6 +4,7 @@
 import { FakeAdapter } from './fakeAdapter'
 import { openingRuleCheck } from './openingRules'
 import * as R from '@/logic/recruitment'
+import { shiftMirrorOf } from '@/logic/shiftMirror'
 
 interface P {
   id: string
@@ -46,12 +47,26 @@ export const FLOOR: Array<{ id: string; name: string; dept: string; grade: strin
   { id: 'EMP-0114', name: 'Mehwish Tariq', dept: 'Office', grade: 'P2', k40: '114', basic: 45000 },
   { id: 'EMP-0115', name: 'Kashif Mir', dept: 'Office', grade: 'P4', k40: '115', basic: 98000 },
 ]
-export function devFloor(): boolean {
+/** `?devfloor=twins` (localhost simulation only): the floor people PLUS four more: two who share a first name with someone already there (Sajid Raza / Sajid Ali, Nadia Khan / Nadia Perveen), to test that a picked person is told apart by employee id, and two A names (Abbas Tanveer, Abdullah Farooq) for the type-ahead. */
+export const FLOOR_TWINS: typeof FLOOR = [
+  { id: 'EMP-0116', name: 'Sajid Raza', dept: 'Cutting', grade: 'P2', k40: '116', basic: 41000 },
+  { id: 'EMP-0117', name: 'Nadia Khan', dept: 'Stitching', grade: 'P1', k40: '117', basic: 31000 },
+  { id: 'EMP-0118', name: 'Abbas Tanveer', dept: 'Cutting', grade: 'P2', k40: '118', basic: 39000 },
+  { id: 'EMP-0119', name: 'Abdullah Farooq', dept: 'Stitching', grade: 'P3', k40: '119', basic: 47000 },
+]
+const devFloorVal = (): string => {
   try {
-    return new URLSearchParams(location.search).get('devfloor') === '1' || sessionStorage.getItem('hrm-portal-devfloor') === '1'
+    return new URLSearchParams(location.search).get('devfloor') || sessionStorage.getItem('hrm-portal-devfloor') || ''
   } catch {
-    return false
+    return ''
   }
+}
+export function devFloor(): boolean {
+  const v = devFloorVal()
+  return v === '1' || v === 'twins'
+}
+export function devTwins(): boolean {
+  return devFloorVal() === 'twins'
 }
 /** `?devholidays=1` (localhost simulation only) seeds a saved 2026 list in the shape the main app stores: [{date, name}], the mock's own list. */
 /** `?devleave=upcoming` (localhost simulation only): leave is switched on but opens 10 days from today, so the "Leave opens on" state can be seen. Otherwise leave opened on 1 Jan 2026. */
@@ -67,6 +82,14 @@ function devLeaveFrom(): string {
 export function devServiceNew(): boolean {
   try {
     return new URLSearchParams(location.search).get('devservice') === 'new'
+  } catch {
+    return false
+  }
+}
+/** `?devdeduct=later` (localhost simulation only): early leave and no punch-out start costing pay on 5 Jan 2027, as the real plan has it, so the "From 5 Jan 2027" wording can be seen. Otherwise they cost pay from the start. */
+function devDeductLater(): boolean {
+  try {
+    return new URLSearchParams(location.search).get('devdeduct') === 'later'
   } catch {
     return false
   }
@@ -100,7 +123,8 @@ export const DEV_HOLIDAYS = [
 ]
 export function rememberDevFloor() {
   try {
-    if (new URLSearchParams(location.search).get('devfloor') === '1') sessionStorage.setItem('hrm-portal-devfloor', '1')
+    const v = new URLSearchParams(location.search).get('devfloor')
+    if (v === '1' || v === 'twins') sessionStorage.setItem('hrm-portal-devfloor', v)
   } catch {
     /* ignore */
   }
@@ -165,7 +189,7 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
     profiles[uid] = { uid, username: p.user, displayName: p.name, jobTitle: p.title, department: p.dept, about: p.about || '', askMe: p.ask || [], ...(p.banner ? { banner: p.banner } : {}), ...(hier ? { empId: p.id, ...(p.boss ? { reportsTo: p.boss } : {}) } : {}) }
   })
   if (opts.floor)
-    for (const f of FLOOR)
+    for (const f of devTwins() ? [...FLOOR, ...FLOOR_TWINS] : FLOOR)
       employees[f.id] = { name: f.name, username: f.name.toLowerCase().replace(/\s+/g, '.'), designation: f.dept + ' operator', department: f.dept, joinDate: f.join || '2024-02-01', k40UserId: f.k40, paygrade: f.grade, status: 'active', basicSalary: f.basic, advanceBalance: f.id === 'EMP-0103' ? 5000 : 0, loanMonthlyDeduction: 0, ...(f.pay ? { payType: f.pay } : {}) }
   if (devServiceNew()) {
     const ago = (n: number) => new Date(Date.now() + 5 * 3600000 - n * 86400000).toISOString().slice(0, 10)
@@ -178,10 +202,13 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
   if (opts.holidays) (fx.hrm_policies.main as Record<string, unknown>).holidays = DEV_HOLIDAYS.map((h) => ({ ...h }))
   // the copy a worker reads (hrm_public/holidays), as an owner's save or opening the screen leaves it
   const pub: Record<string, Record<string, unknown>> = opts.holidays ? { holidays: { holidays: DEV_HOLIDAYS.map((h) => ({ ...h })), updatedAt: 1, updatedBy: 'Afnan' } } : {}
+  pub.loanTerms = { updatedAt: 1, updatedBy: 'Afnan' } // the worker copy of the loan terms: no keys = the policy defaults, as staff get them
   const p2 = phase2Fixtures()
   const p6 = phase6Fixtures(employees, !!opts.p6)
   const cd = opts.cards ? cardsFixtures() : null
   fx.hrm_policies.main = { ...(fx.hrm_policies.main as Record<string, unknown>), ...p6.policy }
+  // the copy a worker reads for their own Attendance (hrm_public/shifts), as a policy save leaves it. `?devmirror=off` leaves it out: a worker's days then show hours only.
+  if (!devMirrorOff()) pub.shifts = shiftMirrorOf(fx.hrm_policies.main as Record<string, unknown>, Date.now() - 86400000, 'Afnan')
   const fake = new FakeAdapter({ employees, user_profiles: profiles, hrm_public: { ...pub, ...(cd ? { birthdays: cd.birthdays } : {}) }, ...p2, ...(cd ? { leave_requests: { ...p2.leave_requests, ...cd.leave_requests } } : {}), ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests, ...(cd ? cd.advance_requests : {}) }, payslips: { ...p2.payslips, ...phase7Slips(employees), ...(opts.floor ? floorOtSlip() : {}) }, loans: { ...p6.loans, ...(cd ? cd.loans : {}) }, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
   // the same shape rules the live Firestore rules apply to job_openings: a screen cannot pass here and be refused there
   fake.writeRules.set('job_openings', openingRuleCheck)
@@ -290,7 +317,7 @@ function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<st
       main: {
         attendanceCountsFrom: month1, leaveActive: true, leaveFrom: devLeaveFrom(), leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveAnnualAfterMonths: 12, leaveApprovers: 'owners,mustafa', holidays: [],
         // earlyLeaveDeductFrom: the real policy leaves it blank until the planned start, 5 Jan 2027 (report only before that); the fixture sets it so deductions show up
-        shiftTemplatesActive: true, shiftTemplatesFrom: month1, lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: month1,
+        shiftTemplatesActive: true, shiftTemplatesFrom: month1, lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: devDeductLater() ? '2027-01-05' : month1,
         defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, overtimeActive: true, overtimeFrom: month1, otMinGrade: 'P4', workingDaysPerMonth: 26,
       },
     },

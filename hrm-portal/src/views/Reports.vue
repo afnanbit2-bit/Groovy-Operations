@@ -10,6 +10,7 @@ import Dialog from '@/components/Dialog.vue'
 import Icon from '@/components/Icon.vue'
 import GradeBadge from '@/components/GradeBadge.vue'
 import PAvatar from '@/components/PAvatar.vue'
+import PersonCombobox from '@/components/PersonCombobox.vue'
 import PageActions from '@/components/PageActions.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import LeaveDeptPanel from '@/components/LeaveDeptPanel.vue'
@@ -30,6 +31,8 @@ const toast = useToast()
 const openId = computed(() => (typeof route.query.r === 'string' ? route.query.r : ''))
 const def = computed(() => store.list.find((d) => d.id === openId.value) || null)
 // A report that is a screen of its own (the payroll register) is opened there, also from a typed /reports?r=reg.
+// A link followed while Reports is already open (another person from the same report) changes only the query, not the report.
+watch(() => [route.query.range, route.query.q, route.query.pid], () => { if (def.value) { Object.assign(filters, startFilters()); resolvePid() } })
 watch(def, (d) => { if (d?.link) void router.replace(d.link) }, { immediate: true })
 const loadErr = ref(false)
 
@@ -67,8 +70,15 @@ function fav(id: string) {
 }
 
 // ---------------- report view ----------------
-/** The filters a report opens with: the defaults, plus the link's `range` (/reports?r=att&range=today) when it is a valid range key. */
-const startFilters = (): R.Filters => ({ ...R.DEFAULT_FILTERS, range: R.rangeFromQuery(route.query.range) ?? R.DEFAULT_FILTERS.range })
+/** The filters a report opens with: the defaults, plus the link's `range` (/reports?r=att&range=today) when it is a valid range key, `q` (Search person text) and `pid` (one employee id; checked against the people list by resolvePid). */
+const startFilters = (): R.Filters => ({ ...R.DEFAULT_FILTERS, range: R.rangeFromQuery(route.query.range) ?? R.DEFAULT_FILTERS.range, q: R.searchFromQuery(route.query.q), pid: R.pidFromQuery(route.query.pid) })
+/** A `pid` from a link is only kept when it is someone in the loaded people list: their name fills the field; an unknown id is dropped and the full report shows. */
+function resolvePid() {
+  if (!filters.pid || store.status !== 'ready') return
+  const p = store.people.find((x) => x.id === filters.pid)
+  if (p) filters.q = p.name
+  else filters.pid = ''
+}
 const filters = reactive<R.Filters>(startFilters())
 const run = shallowRef<Run | null>(null)
 const busy = ref(false)
@@ -102,6 +112,7 @@ watch(filters, () => {
 watch(def, (d) => {
   run.value = null
   Object.assign(filters, startFilters())
+  resolvePid()
   showData.value = false
   if (d) void refresh()
   else void loadTiles()
@@ -116,6 +127,7 @@ function measure() {
 }
 onMounted(async () => {
   await store.init()
+  resolvePid()
   if (def.value) void refresh()
   else void loadTiles()
   window.addEventListener('resize', measure)
@@ -359,7 +371,7 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
             <template v-if="filters.range === 'custom' && def.kind !== 'snap'"><input v-model="filters.from" class="inp" type="date" aria-label="From" data-rf="from" :max="filters.to || undefined" /><span class="sc-sm">to</span><input v-model="filters.to" class="inp" type="date" aria-label="To" data-rf="to" :min="filters.from || undefined" /></template>
             <select v-model="filters.dept" class="inp" aria-label="Department" data-rf="dept"><option value="">All departments</option><option v-for="d in store.departments" :key="d" :value="d">{{ d }}</option></select>
             <select v-model="filters.grade" class="inp" aria-label="Grade" data-rf="grade"><option v-for="g in GRADES" :key="g[0]" :value="g[0]">{{ g[1] }}</option></select>
-            <input v-model="filters.q" class="inp" type="search" data-rf="q" placeholder="Search person" aria-label="Search person or ID" />
+            <PersonCombobox v-model:q="filters.q" v-model:pid="filters.pid" :people="store.people" uid="sc-pc" testid="q" />
             <select v-if="!def.nogroup" v-model="filters.group" class="inp" aria-label="Group by" data-rf="group"><option value="none">No grouping</option><option value="dept">Group by department</option><option value="grade">Group by grade</option></select>
           </template>
         </div>
@@ -441,7 +453,7 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
         <template v-if="filters.range === 'custom' && def.kind !== 'snap'"><div class="kf"><label>From</label><input v-model="filters.from" class="inp" type="date" aria-label="From" data-rf="from" /></div><div class="kf"><label>To</label><input v-model="filters.to" class="inp" type="date" aria-label="To" data-rf="to" /></div></template>
         <div class="kf"><label>Department</label><select v-model="filters.dept" class="inp" aria-label="Department"><option value="">All departments</option><option v-for="d in store.departments" :key="d" :value="d">{{ d }}</option></select></div>
         <div class="kf"><label>Grade</label><select v-model="filters.grade" class="inp" aria-label="Grade"><option v-for="g in GRADES" :key="g[0]" :value="g[0]">{{ g[1] }}</option></select></div>
-        <div class="kf"><label>Person</label><input v-model="filters.q" class="inp" type="search" placeholder="Search person" aria-label="Search person or ID" /></div>
+        <div class="kf"><label>Person</label><PersonCombobox v-model:q="filters.q" v-model:pid="filters.pid" :people="store.people" uid="sc-dpc" inline /></div>
         <div v-if="!def.nogroup" class="kf"><label>Group by</label><select v-model="filters.group" class="inp" aria-label="Group by"><option value="none">No grouping</option><option value="dept">Group by department</option><option value="grade">Group by grade</option></select></div>
         <div class="sc-drf"><button id="sc-dreset" class="btn out" type="button" @click="resetFilters">Reset</button><button id="sc-ddone" class="btn pri" type="button" @click="drawer = false">Show results</button></div>
       </div>
