@@ -717,3 +717,12 @@
 - Reads are pinned to the worker's own employeeId (registry: Attendance Correction/Excuse now `own: employeeId`). Needs a rule: `|| psReadOwn()` on both read lines, PROPOSED NOT PUBLISHED: hrm-portal/rules/worker_excuses.rules.txt. Until published: read refused -> screen behaves as before (corrections from own approved requests only, no excuses).
 - No mirror: hrm_public is readable by everyone; employees/{id} mirror would need hooks in main-app js save paths and can go stale.
 - Dev fixture: ?devatt=hr. Tests: hrm-portal/tests/workerAttendanceExcuses.test.ts.
+
+## Missed punch-out notice in the bell (22 Dec 2026, branch claude/project-thread-006siz; Ammar approved)
+- Was NOT built before (grep hrm_notifications/missed in hrm-portal/src: no writer for a missed punch-out).
+- One hrm_notifications doc per missed day, fixed id `{empId}_missedout_{YYYY-MM-DD}`; type `missed_punch_out`, forUser = worker login, forRole ''. Written in ONE transaction only if absent (a dismissed one is never rewritten).
+- Day list = workerMonth().missingOutDays (staff engine: today, excused, corrected, no-punch days never in it). Trigger: WorkerAttendance.vue after its month loads (no extra reads): stores/missedOut.ts check(m).
+- Files: logic/missedOut.ts, stores/missedOut.ts, data/scope.ts createOwnNoticeOnce, views/WorkerAttendance.vue, tests/missedOut.test.ts, tests/qa.readonly.test.ts (new method in the guarded list).
+- Gotcha: putting the trigger in Shell.vue (every worker screen) broke 12 existing tests (they assert no writes / exact reads / no bell dot for the dev worker). Kept it on the Attendance screen.
+- Gotcha: engine counts an In-only day off (Sunday) as worked, so that day IS told; a day off with no punches is not.
+- No rules change: hrm_notifications create/read is `signedIn()` (firestore.rules:1411).

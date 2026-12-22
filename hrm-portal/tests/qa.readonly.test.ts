@@ -84,15 +84,16 @@ describe('layer 2: ScopedStore refuses every write method for a read-only actor,
   const proto = Object.getOwnPropertyNames(ScopedStore.prototype).filter((n) => n !== 'constructor')
   const WRITES = proto.filter((n) => !READS.includes(n) && !['isStaff', 'refuseIfReadOnly', 'plan', 'planQuery'].includes(n))
   it('the write entry points are exactly the known set (a new method forces a decision here)', () => {
-    expect(WRITES.sort()).toEqual(['addStaff', 'createDoc', 'createOwnDoc', 'deleteOwnDoc', 'saveOwn', 'setOwnById', 'setStaff', 'transactStaff', 'updateSelf', 'updateStaff'])
+    expect(WRITES.sort()).toEqual(['addStaff', 'createDoc', 'createOwnDoc', 'createOwnNoticeOnce', 'deleteOwnDoc', 'saveOwn', 'setOwnById', 'setStaff', 'transactStaff', 'updateSelf', 'updateStaff'])
   })
-  it.each(['saveOwn', 'createDoc', 'createOwnDoc', 'deleteOwnDoc', 'setStaff', 'updateStaff', 'addStaff', 'updateSelf', 'setOwnById', 'transactStaff'])('%s refuses before the adapter is called, even with perfectly valid arguments', async (m) => {
+  it.each(['saveOwn', 'createDoc', 'createOwnDoc', 'createOwnNoticeOnce', 'deleteOwnDoc', 'setStaff', 'updateStaff', 'addStaff', 'updateSelf', 'setOwnById', 'transactStaff'])('%s refuses before the adapter is called, even with perfectly valid arguments', async (m) => {
     const f = new FakeAdapter(seed())
     const s = new ScopedStore(f, qa) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>
     const args: Record<string, unknown[]> = {
       saveOwn: ['User Profile', { about: 'x' }],
       createDoc: ['Announcement', { title: 'x' }],
       createOwnDoc: ['Loan Request', { id: 'req-EMP-1', employeeId: 'EMP-1' }],
+      createOwnNoticeOnce: ['EMP-1_missedout_2026-12-17', { type: 'missed_punch_out' }],
       deleteOwnDoc: ['Loan Request'],
       setStaff: ['Announcement', 'a1', { title: 'x' }],
       updateStaff: ['Policy', 'main', { shiftTemplates: {} }],
