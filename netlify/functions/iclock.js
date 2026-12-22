@@ -40,11 +40,31 @@ function pktToday() {
   return new Date(Date.now() + 5 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-// ZK check state → in/out. 0 CheckIn · 1 CheckOut · 2 BreakOut · 3 BreakIn ·
-// 4 OT-In · 5 OT-Out. Many K40s in simple mode always send 0 (treated as in).
-function typeFromStatus(s) {
-  const n = parseInt(s, 10);
-  return n === 1 || n === 2 || n === 5 ? "out" : "in";
+// ZK check state → { type, state }. Same mapping as attendance-sync/sync.js
+// punchFromCheckType: `state` is the raw device value (trimmed string, '' if
+// blank/absent); `type` is 'out' only for explicit out states O,1,2,5 (1 Out ·
+// 2 Break-out · 5 OT-out), everything else (0,3,4,I,blank,unknown) is 'in'.
+// Many K40s in simple mode always send 0, which stays 'in'.
+function punchFromStatus(raw) {
+  const state = raw === null || raw === undefined ? "" : String(raw).trim();
+  const type = ["O", "1", "2", "5"].includes(state.toUpperCase()) ? "out" : "in";
+  return { type, state };
+}
+
+// Build one RTDB record from a tab-separated ATTLOG line's fields, or null when
+// the line is unusable. The key (date/userId/safeTs) never depends on type/state.
+function buildAttRecord(f) {
+  if (!f || f.length < 2) return null;
+  const userId = String(f[0]).trim();
+  const ts = String(f[1]).trim(); // "YYYY-MM-DD HH:MM:SS"
+  if (!userId || !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(ts)) return null;
+  const norm = ts.replace("T", " ");
+  const date = norm.slice(0, 10);
+  const time = norm.slice(11, 16);
+  const { type, state } = punchFromStatus(f[2]);
+  const safeTs = norm.replace(/[:\s]/g, "-");
+  const record = { userId, name: `User${userId}`, date, time, type, state, timestamp: norm, synced: true, source: "push" };
+  return { userId, date, time, type, safeTs, record };
 }
 
 // Handshake config — the key line is Realtime=1, which tells the device to
@@ -85,17 +105,9 @@ exports.handler = async (event) => {
       const lines = body.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       let pushed = 0;
       for (const line of lines) {
-        const f = line.split("\t");
-        if (f.length < 2) continue;
-        const userId = String(f[0]).trim();
-        const ts = String(f[1]).trim(); // "YYYY-MM-DD HH:MM:SS"
-        if (!userId || !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(ts)) continue;
-        const norm = ts.replace("T", " ");
-        const date = norm.slice(0, 10);
-        const time = norm.slice(11, 16);
-        const type = typeFromStatus(f[2] != null ? f[2] : "0");
-        const safeTs = norm.replace(/[:\s]/g, "-");
-        const record = { userId, name: `User${userId}`, date, time, type, timestamp: norm, synced: true, source: "push" };
+        const built = buildAttRecord(line.split("\t"));
+        if (!built) continue;
+        const { userId, date, time, type, safeTs, record } = built;
         await db.ref(`attendance/${date}/${userId}/${safeTs}`).set(record);
         if (date === today) {
           await db.ref(`attendance/live/${userId}`).set({
@@ -128,3 +140,6 @@ exports.handler = async (event) => {
     return ok("OK");
   }
 };
+
+exports.punchFromStatus = punchFromStatus;
+exports.buildAttRecord = buildAttRecord;

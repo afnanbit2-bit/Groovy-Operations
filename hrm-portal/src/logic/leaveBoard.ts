@@ -1,13 +1,14 @@
 // The numbers behind the leave allowance screens (Policy, Balances, My leave): per person used / pending / left for each type, half-days taken, days taken automatically,
 // and the flags ("none left", "running low", "pending"). Everything comes from logic/leave.ts balance(); nothing is stored and nothing is guessed.
-import { allocate, balance, daysInYear, type Absence, type AdjustmentLike, leaveYearRange, type BalanceLine, type LeavePolicy, type LeaveRow, type LeaveType } from './leave'
+import { allocate, annualStart, balance, daysInYear, type Absence, type AdjustmentLike, leaveYearRange, type BalanceLine, type LeavePolicy, type LeaveRow, type LeaveType } from './leave'
 
 export const PAID_TYPES = ['annual', 'casual', 'sick'] as const
 export type PaidType = (typeof PAID_TYPES)[number]
 export const TYPE_NAME: Record<LeaveType, string> = { annual: 'Annual', casual: 'Casual', sick: 'Sick' }
 
 /** The ask: a person as the board needs them (the employee record, trimmed). */
-export interface BoardPerson { id: string; name: string; dept: string; role: string }
+/** `join` = the usable join date ('' or missing = unknown, which counts as eligible for Annual). */
+export interface BoardPerson { id: string; name: string; dept: string; role: string; join?: string }
 
 export interface BoardRow {
   person: BoardPerson
@@ -25,6 +26,8 @@ export interface BoardRow {
   zero: PaidType[]
   /** paid types with an allowance and one day or less left */
   low: PaidType[]
+  /** the day Annual leave starts when it has not started yet today (the Annual line is then not shown); '' otherwise */
+  annualFrom: string
 }
 
 type RowLike = Partial<LeaveRow> & { _id?: string }
@@ -39,29 +42,32 @@ export function halfDaysOf(rows: RowLike[], empId: string, type: LeaveType, year
   return n
 }
 
-export function boardRow(person: BoardPerson, rows: RowLike[], pol: LeavePolicy, year: string, auto?: { absences: Absence[]; adjustments: AdjustmentLike[] }): BoardRow {
-  const bal = balance(pol, rows, person.id, year, auto)
+export function boardRow(person: BoardPerson, rows: RowLike[], pol: LeavePolicy, year: string, auto?: { absences: Absence[]; adjustments: AdjustmentLike[] }, today = ''): BoardRow {
+  const bal = balance(pol, rows, person.id, year, auto, person.join || '')
+  const aStart = annualStart(pol, person.join)
+  const annualFrom = aStart && today && today < aStart ? aStart : ''
   const halvesBy = { annual: 0, casual: 0, sick: 0 } as Record<PaidType, number>
   for (const t of PAID_TYPES) halvesBy[t] = halfDaysOf(rows, person.id, t, year, pol.yearStart)
   const zero: PaidType[] = []
   const low: PaidType[] = []
   for (const t of PAID_TYPES) {
+    if (t === 'annual' && annualFrom) continue
     const b = bal[t]
     if (b.allowance == null || b.remaining == null) continue
     if (b.remaining <= 0) zero.push(t)
     else if (b.remaining <= 1) low.push(t)
   }
   return {
-    person, bal, halvesBy, zero, low,
+    person, bal, halvesBy, zero, low, annualFrom,
     halves: halvesBy.annual + halvesBy.casual + halvesBy.sick,
     auto: PAID_TYPES.reduce((a, t) => a + (bal[t].auto || 0), 0),
-    cut: auto ? allocate(pol, rows, person.id, year, auto.absences, auto.adjustments).events.reduce((a, e) => a + e.cut, 0) : 0,
+    cut: auto ? allocate(pol, rows, person.id, year, auto.absences, auto.adjustments, person.join || '').events.reduce((a, e) => a + e.cut, 0) : 0,
     pendingRequests: rows.filter((r) => r && r.employeeId === person.id && r.status === 'pending').length,
   }
 }
 
-export function boardRows(people: BoardPerson[], rows: RowLike[], pol: LeavePolicy, year: string, autoOf?: (id: string) => { absences: Absence[]; adjustments: AdjustmentLike[] } | undefined): BoardRow[] {
-  return people.map((p) => boardRow(p, rows, pol, year, autoOf ? autoOf(p.id) : undefined))
+export function boardRows(people: BoardPerson[], rows: RowLike[], pol: LeavePolicy, year: string, autoOf?: (id: string) => { absences: Absence[]; adjustments: AdjustmentLike[] } | undefined, today = ''): BoardRow[] {
+  return people.map((p) => boardRow(p, rows, pol, year, autoOf ? autoOf(p.id) : undefined, today))
 }
 
 export interface BoardStats { people: number; departments: number; noneLeft: number; pending: number; halves: number }

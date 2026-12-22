@@ -77,6 +77,11 @@ export function isProvisionalJoinDate(emp: Rec, seed: string | null): boolean {
   return seed != null && emp.joinDate === seed
 }
 
+/** The join date to trust: a real day that is not the batch-seed placeholder; '' otherwise (leave treats '' as "unknown", which is eligible for Annual). */
+export function usableJoinDate(emp: Rec, seed: string | null): string {
+  return typeof emp.joinDate === 'string' && isDay(emp.joinDate) && !isProvisionalJoinDate(emp, seed) ? emp.joinDate : ''
+}
+
 export interface RangeInput {
   employees: Rec[]
   policies: unknown
@@ -198,7 +203,7 @@ export function computeRange(inp: RangeInput): RangeResult {
   const seed = provisionalJoinDate(emps)
   const joinFrom: Record<string, string> = {}
   emps.forEach((e) => {
-    joinFrom[e._id] = typeof e.joinDate === 'string' && isDay(e.joinDate) && !isProvisionalJoinDate(e, seed) ? e.joinDate : ''
+    joinFrom[e._id] = usableJoinDate(e, seed)
   })
 
   // the days before the range (auto-deduction only) are walked with the same rules into a scratch tally, so their absences are known and nothing else counts them
@@ -267,7 +272,7 @@ export function computeRange(inp: RangeInput): RangeResult {
       const abs = absAll[e._id]
       if (!abs || !abs.length) return
       const b = byEmp[e._id]
-      for (const ev of deriveAuto(lpol, rowsBy[e._id] || [], e._id, abs, auto.adjustments as unknown as AdjustmentLike[])) {
+      for (const ev of deriveAuto(lpol, rowsBy[e._id] || [], e._id, abs, auto.adjustments as unknown as AdjustmentLike[], joinFrom[e._id])) {
         if (ev.d < inp.startDay || ev.d > lastDay) continue
         if (ev.reversed) {
           b.absent -= ev.n

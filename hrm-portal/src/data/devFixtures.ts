@@ -63,6 +63,14 @@ function devLeaveFrom(): string {
   }
   return '2026-01-01'
 }
+/** `?devservice=new` (localhost simulation only, read once when the data is built): the signed-in worker (Sara Ahmed) and two people on the floor have joined less than 12 months ago, so Annual leave has not started for them. Without it everyone has 12+ months. */
+export function devServiceNew(): boolean {
+  try {
+    return new URLSearchParams(location.search).get('devservice') === 'new'
+  } catch {
+    return false
+  }
+}
 /** `?devmirror=off` (localhost simulation only, read once when the in-memory data is built): the worker copy of the leave rules does not exist yet. */
 export function devMirrorOff(): boolean {
   try {
@@ -159,6 +167,13 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
   if (opts.floor)
     for (const f of FLOOR)
       employees[f.id] = { name: f.name, username: f.name.toLowerCase().replace(/\s+/g, '.'), designation: f.dept + ' operator', department: f.dept, joinDate: f.join || '2024-02-01', k40UserId: f.k40, paygrade: f.grade, status: 'active', basicSalary: f.basic, advanceBalance: f.id === 'EMP-0103' ? 5000 : 0, loanMonthlyDeduction: 0, ...(f.pay ? { payType: f.pay } : {}) }
+  if (devServiceNew()) {
+    const ago = (n: number) => new Date(Date.now() + 5 * 3600000 - n * 86400000).toISOString().slice(0, 10)
+    const set = (id: string, n: number) => employees[id] && (employees[id].joinDate = ago(n))
+    set('EMP-0042', 100)
+    set('EMP-0107', 200)
+    set('EMP-0108', 30)
+  }
   const fx = phase3Fixtures(!!opts.floor)
   if (opts.holidays) (fx.hrm_policies.main as Record<string, unknown>).holidays = DEV_HOLIDAYS.map((h) => ({ ...h }))
   // the copy a worker reads (hrm_public/holidays), as an owner's save or opening the screen leaves it
@@ -270,10 +285,10 @@ function phase3Fixtures(floor: boolean): Record<string, Record<string, Record<st
   return {
     ...out,
     // The worker copy of the leave rules, as the Policy save writes it. `?devmirror=off` (localhost simulation) leaves it out: a worker then sees the "ask Mustafa" fallback and an owner sees the one-click fix.
-    ...(devMirrorOff() ? {} : { hrm_policy_public: { leave: { leaveActive: true, leaveFrom: devLeaveFrom(), leaveYearStart: '01-01', leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveHolidays: [], updatedAt: Date.now() - 86400000 } } }),
+    ...(devMirrorOff() ? {} : { hrm_policy_public: { leave: { leaveActive: true, leaveFrom: devLeaveFrom(), leaveYearStart: '01-01', leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveAnnualAfterMonths: 12, leaveHolidays: [], updatedAt: Date.now() - 86400000 } } }),
     hrm_policies: {
       main: {
-        attendanceCountsFrom: month1, leaveActive: true, leaveFrom: devLeaveFrom(), leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveApprovers: 'owners,mustafa', holidays: [],
+        attendanceCountsFrom: month1, leaveActive: true, leaveFrom: devLeaveFrom(), leaveDaysAnnual: 7, leaveDaysCasual: 5, leaveDaysSick: 7, leaveHalfDayValue: 0.5, leaveHalfDayMonthlyCap: 1, leaveAutoDeduct: true, leaveAnnualAfterMonths: 12, leaveApprovers: 'owners,mustafa', holidays: [],
         // earlyLeaveDeductFrom: the real policy leaves it blank until the planned start, 5 Jan 2027 (report only before that); the fixture sets it so deductions show up
         shiftTemplatesActive: true, shiftTemplatesFrom: month1, lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: month1,
         defaultShiftStart: '09:00', defaultShiftEnd: '17:00', lateGraceMinutes: 30, overtimeActive: true, overtimeFrom: month1, otMinGrade: 'P4', workingDaysPerMonth: 26,

@@ -145,7 +145,7 @@ is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file,
 ## Phase 1 notes
 
 - Data access goes through `src/data/` (registry shim, `ScopedStore`, adapters). Screens never import Firebase directly.
-- Dev simulation (localhost only): `?devrole=owner|manager|worker`, `?devhier=none`, `?devsignup=fake`, `?devcards=1` (worker Home cards with a loan, an approved advance, an approved leave and birthdays). These use in-memory fixtures and never touch Firestore.
+- Dev simulation (localhost only): `?devrole=owner|manager|worker`, `?devhier=none`, `?devsignup=fake`, `?devcards=1` (worker Home cards with a loan, an approved advance, an approved leave and birthdays). `?devservice=new` (the worker Sara Ahmed and two floor people joined under 12 months ago, so Annual leave has not started for them). These use in-memory fixtures and never touch Firestore.
 - `?devmirror=off` (localhost simulation only) leaves out the worker copy of the leave rules (`hrm_policy_public/leave`): a worker then sees the "ask Mustafa" fallback on My leave, and an owner sees "Update worker copy" on the Policy Leave card. By default the fixtures include the copy.
 - Sign-up Requests is ON by default (`VITE_SIGNUP_BACKEND=off` turns it off); it calls `/.netlify/functions/signup-admin`.
 - Tests: `npx -y -p node@20 -- node ./node_modules/vitest/vitest.mjs run`.

@@ -641,12 +641,12 @@ module.exports=async function(){
 
   s.section('the worker-readable copy of the leave rules (hrm_policy_public/leave): the document, the save path, the rules text');
   {
-    const KEYS=['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveHolidays'];
-    const SAVED=KEYS.slice(0,9);   // the keys the owner saves (the holidays come from the holiday list; approvers are never copied)
+    const KEYS=['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveAnnualAfterMonths','leaveHolidays'];
+    const SAVED=KEYS.slice(0,10);   // the keys the owner saves (the holidays come from the holiday list; approvers are never copied)
     const m=HL.hleaveMirror({leaveActive:true,leaveFrom:'2026-12-18',leaveYearStart:'04-01',leaveDaysAnnual:7,leaveDaysCasual:7,leaveDaysSick:7,holidays:[{date:'2026-12-25'}],paygrades:{P1:{}}},5);
-    s.ok('the copy is exactly the ten leave keys plus updatedAt, nothing else from the policy (no approvers)',J(Object.keys(m).sort())===J(KEYS.concat(['updatedAt']).sort())&&J(HL.HLEAVE_POLICY_KEYS)===J(SAVED.concat(['leaveApprovers']))&&m.leaveDaysAnnual===7&&m.leaveYearStart==='04-01'&&m.updatedAt===5);
+    s.ok('the copy is exactly the eleven leave keys plus updatedAt, nothing else from the policy (no approvers)',J(Object.keys(m).sort())===J(KEYS.concat(['updatedAt']).sort())&&J(HL.HLEAVE_POLICY_KEYS)===J(SAVED.concat(['leaveApprovers']))&&m.leaveDaysAnnual===7&&m.leaveYearStart==='04-01'&&m.updatedAt===5);
     const d=HL.hleaveMirror({},9);
-    s.ok('a missing or bad value is what hleavePolicy already reads it as (off, no start day, 01-01, 0 days = not set)',J(d)===J({leaveActive:false,leaveFrom:'',leaveYearStart:'01-01',leaveDaysAnnual:0,leaveDaysCasual:0,leaveDaysSick:0,leaveHalfDayValue:0.5,leaveHalfDayMonthlyCap:1,leaveAutoDeduct:true,leaveHolidays:[],updatedAt:9})&&HL.hleaveMirror(null,1).leaveDaysSick===0);
+    s.ok('a missing or bad value is what hleavePolicy already reads it as (off, no start day, 01-01, 0 days = not set)',J(d)===J({leaveActive:false,leaveFrom:'',leaveYearStart:'01-01',leaveDaysAnnual:0,leaveDaysCasual:0,leaveDaysSick:0,leaveHalfDayValue:0.5,leaveHalfDayMonthlyCap:1,leaveAutoDeduct:true,leaveAnnualAfterMonths:12,leaveHolidays:[],updatedAt:9})&&HL.hleaveMirror(null,1).leaveDaysSick===0);
     const b=HL.hleaveMirror({leaveActive:'true',leaveFrom:'soon',leaveYearStart:'13-40',leaveDaysAnnual:7.5,leaveDaysCasual:999,leaveDaysSick:''},1);
     s.ok('a bad value never reaches the copy: non-boolean switch, bad date, bad MM-DD, fractional, over 366, blank',b.leaveActive===false&&b.leaveFrom===''&&b.leaveYearStart==='01-01'&&b.leaveDaysAnnual===0&&b.leaveDaysCasual===0&&b.leaveDaysSick===0);
     s.ok('hleavePolicy gives the same answer from the copy as from the policy document',J(HL.hleavePolicy(HL.hleaveMirror(POLICY,1)))===J(HL.hleavePolicy(POLICY)));
@@ -730,6 +730,32 @@ module.exports=async function(){
     s.ok('hppLeaveOk: half-day value 0.5 or 1, cap 0..31, switch is bool, holidays a list of at most 60',/leaveHalfDayValue in \[0\.5, 1\]/.test(bl)&&/leaveHalfDayMonthlyCap is int && d\.leaveHalfDayMonthlyCap >= 0 && d\.leaveHalfDayMonthlyCap <= 31/.test(bl)&&/leaveAutoDeduct is bool/.test(bl)&&/leaveHolidays is list && d\.leaveHolidays\.size\(\) <= 60/.test(bl));
     const la=/match \/leave_adjustments\/\{id\} \{[\s\S]*?\n    }\n/.exec(rl);
     s.ok('leave_adjustments: create only (no update, no delete), the three approvers write it, id = employeeId_date, the worker reads their own',!!la&&/allow create: if isHrmExcuser\(\) && hladjOk\(request\.resource\.data, id\);/.test(la[0])&&!/allow (update|delete|write)/.test(la[0])&&/id == d\.employeeId \+ '_' \+ d\.date/.test(la[0])&&/employeeUsername \+ '@groovy\.op'\) == userEmail\(\)/.test(la[0]));
+  }
+
+  s.section('ANNUAL LEAVE AFTER 12 MONTHS (leaveAnnualAfterMonths): the main app engine, the same answers as the portal');
+  {
+    const V2=Object.assign({},SC.ON,{leaveActive:true,leaveFrom:'2026-12-01',leaveDaysAnnual:7,leaveDaysCasual:5,leaveDaysSick:7});
+    const rng=async(o,emp)=>{const a=SC.mkApp(Object.assign({leave:true,policies:V2},o||{},emp?{employees:[SC.EMP('e1','Employee A',Object.assign({k40UserId:'101'},emp))]}:{}));const r=(await a.F._computeAttendanceRange('2026-12-01','2026-12-10',{today:'2026-12-10'})).byEmp.e1;const p=(await a.F._computePayrollForPeriod(SC.PERIOD)).rows.find(x=>x.employeeId==='e1');return{r,p};};
+    const old=await rng({},{joinDate:'2025-01-01'});
+    s.ok('12+ months of service: the absence comes off Annual, nothing deducted',old.r.absent===0&&old.p.absentDeduction===0&&old.r.leaveDays[0].t==='annual');
+    const nw=await rng({},{joinDate:'2026-06-15'});
+    s.ok('under 12 months: the same absence comes off Casual, nothing deducted',nw.r.absent===0&&nw.p.absentDeduction===0&&nw.r.leaveDays[0].t==='casual'&&nw.r.leaveDays[0].auto===true);
+    const nw0=await rng({policies:Object.assign({},V2,{leaveDaysCasual:0})},{joinDate:'2026-06-15'});
+    s.ok('under 12 months and Casual 0: it stays an absence and pay is docked (1000), Annual untouched',nw0.r.absent===1&&nw0.p.absentDeduction===1000&&!nw0.r.leaveDays);
+    const blank=await rng({},{joinDate:''});
+    s.ok('a blank join date counts as eligible: Annual first',blank.r.leaveDays[0].t==='annual');
+    const zero=await rng({policies:Object.assign({},V2,{leaveAnnualAfterMonths:0})},{joinDate:'2026-11-20'});
+    s.ok('0 months = from day one: Annual first even for a joiner of last month',zero.r.leaveDays[0].t==='annual');
+    const pol=HL.hleavePolicy;
+    s.ok('the key: missing/blank = 12, 0..36 whole months as written, a bad one is 12 and named in invalid',pol({}).annualAfter===12&&pol({leaveAnnualAfterMonths:''}).annualAfter===12&&pol({leaveAnnualAfterMonths:0}).annualAfter===0&&pol({leaveAnnualAfterMonths:'36'}).annualAfter===36&&pol({leaveAnnualAfterMonths:37}).annualAfter===12&&pol({leaveAnnualAfterMonths:37}).invalid.indexOf('leaveAnnualAfterMonths')>=0&&pol({leaveAnnualAfterMonths:1.5}).annualAfter===12);
+    s.ok('the key is a policy setting saved through the change-log path (0..36, default 12) and is in HLEAVE_POLICY_KEYS and the mirror triggers',(()=>{const d=SC.mkApp({leave:true}).app.run('POLICY_DEFS').find(x=>x.key==='leaveAnnualAfterMonths');return!!d&&d.def===12&&d.min===0&&d.max===36&&HL.HLEAVE_POLICY_KEYS.indexOf('leaveAnnualAfterMonths')>=0&&HL.HLEAVE_MIRROR_TRIGGERS.indexOf('leaveAnnualAfterMonths')>=0;})());
+    s.ok('add months: end of month clamps (31 Aug + 6 = 28 Feb), a leap day clamps (29 Feb 2024 + 12 = 28 Feb 2025)',HL.hleaveAddMonths('2026-08-31',6)==='2027-02-28'&&HL.hleaveAddMonths('2024-02-29',12)==='2025-02-28'&&HL.hleaveAddMonths('2026-03-03',12)==='2027-03-03'&&HL.hleaveAddMonths('2026-12-15',1)==='2027-01-15');
+    const P=HL.hleavePolicy(Object.assign({},V2));
+    const val=(join,o)=>HL.hleaveValidate(Object.assign({type:'annual',from:'2027-02-09',to:'2027-02-09',halfDay:false,reason:'Family visit'},o||{}),{emp:{_id:'p1',name:'Hina Raza'},policy:HL.hleavePolicy({leaveActive:true,leaveFrom:'2027-01-01',leaveDaysAnnual:7,leaveDaysCasual:5,leaveDaysSick:7}),today:'2027-02-01',requests:[],join:join});
+    const refused=val('2026-06-15');
+    s.ok('an Annual request before the start date is refused with the date, in plain words',!refused.ok&&refused.errors.length===1&&refused.errors[0]==='Annual leave starts on 15 Jun 2027, after 12 months of service. Pick Casual or Sick leave, or a day from that date.');
+    s.ok('Casual and Sick are fine from day one; an Annual day on or after the start is fine; 12+ months and a blank join are fine',val('2026-06-15',{type:'casual'}).ok&&val('2026-06-15',{type:'sick'}).ok&&val('2026-06-15',{from:'2027-06-15',to:'2027-06-15'}).ok&&val('2025-01-01').ok&&val('').ok);
+    s.ok('the join date comes from the person when no join is given (a real day, not the batch seed): the same refusal',!HL.hleaveValidate({type:'annual',from:'2027-02-09',to:'2027-02-09',halfDay:false,reason:'Family visit'},{emp:{_id:'p1',name:'Hina Raza',joinDate:'2026-06-15'},policy:HL.hleavePolicy({leaveActive:true,leaveFrom:'2027-01-01',leaveDaysAnnual:7,leaveDaysCasual:5,leaveDaysSick:7}),today:'2027-02-01',requests:[]}).ok);
   }
 
   s.section('PHASE 3 breaks (failing-first proofs)');

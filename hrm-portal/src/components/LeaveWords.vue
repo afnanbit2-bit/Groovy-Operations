@@ -7,9 +7,9 @@ import type { LeavePolicy } from '@/logic/leave'
 import { ruleWords, type Lang } from '@/logic/leaveWords'
 import { PAID_TYPES } from '@/logic/leaveBoard'
 
-const props = defineProps<{ pol: LeavePolicy; today: string }>()
+const props = defineProps<{ pol: LeavePolicy; today: string; join?: string }>()
 const lang = ref<Lang>('en')
-const L = computed(() => ruleWords(props.pol, lang.value, props.today))
+const L = computed(() => ruleWords(props.pol, lang.value, props.today, props.join || ''))
 const ur = computed(() => lang.value === 'ur')
 </script>
 
@@ -26,8 +26,9 @@ const ur = computed(() => lang.value === 'ur')
       <p class="la-sub" style="margin: 0">{{ L.intro }}</p>
       <p style="margin: 0; font-weight: 600; font-size: 13.5px" data-testid="words-year">{{ L.year }}</p>
       <div class="la-eyebrow">{{ L.days }}</div>
+      <div v-if="L.annualLine" class="la-note" role="status" data-testid="annual-starts"><Icon name="cal" :size="16" /><b>{{ L.annualLine }}</b></div>
       <div class="la-g3">
-        <div v-for="t in PAID_TYPES" :key="t" class="la-tile" :style="{ '--c': `var(--la-t-${t})`, '--hz': `var(--la-hz-${t})` }">
+        <div v-for="t in PAID_TYPES.filter((x) => x !== 'annual' || !L.annualLine)" :key="t" class="la-tile" :style="{ '--c': `var(--la-t-${t})`, '--hz': `var(--la-hz-${t})` }">
           <div class="tn"><span class="la-sw" /> {{ L.tn[t] }}</div>
           <div class="big la-num">{{ pol.allowance[t] ?? 0 }}<small>{{ L.perYear }}</small></div>
           <div class="la-sub" style="margin: 0">{{ L.tx[t] }}</div>

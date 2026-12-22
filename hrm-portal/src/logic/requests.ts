@@ -41,12 +41,13 @@ export interface AttInput {
   reason?: unknown
   fix?: unknown
   time?: unknown
+  outTime?: unknown
   note?: unknown
 }
 
 const timeOk = (t: unknown) => typeof t === 'string' && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(t)
 
-/** Mock atrSubmit: a day today or earlier, a note of 10 to 300 characters, a time unless the whole day. */
+/** Mock atrSubmit: a day today or earlier, a note of 10 to 300 characters, a time (a whole day needs an In and an Out time; the Out time rides in the note, because the collection's rules allow no extra field). */
 export function buildAttRequest(emp: { id: string; name: string; username: string }, input: AttInput, today: string, at: number): { data: Omit<AttRequest, '_id'> } | { error: string } {
   const o = input || {}
   if (!isDay(o.day) || o.day > today) return { error: 'Pick a day that is today or earlier.' }
@@ -56,10 +57,14 @@ export function buildAttRequest(emp: { id: string; name: string; username: strin
   if (note.length < ATT_NOTE_MIN || note.length > ATT_NOTE_MAX) return { error: `The note must be ${ATT_NOTE_MIN} to ${ATT_NOTE_MAX} characters (now ${note.length}).` }
   const whole = o.fix === 'Whole day'
   if (!whole && !timeOk(o.time)) return { error: 'Pick the time.' }
+  if (whole && (!timeOk(o.time) || !timeOk(o.outTime))) return { error: 'Pick the In time and the Out time.' }
+  if (whole && o.time === o.outTime) return { error: 'The In time and the Out time cannot be the same.' }
+  const full = whole ? `In ${o.time}, Out ${o.outTime}. ${note}` : note
+  if (full.length > ATT_NOTE_MAX) return { error: `The note is too long with the times added (${full.length} of ${ATT_NOTE_MAX}). Shorten it.` }
   return {
     data: {
       employeeId: emp.id, employeeName: emp.name.slice(0, 80), employeeUsername: emp.username.slice(0, 64), day: o.day, reason: o.reason as AttReason, fix: o.fix as AttFix,
-      time: whole ? '' : (o.time as string), note, status: 'waiting', createdAt: at, decidedBy: '', decidedByName: '', decidedAt: 0, decisionNote: '',
+      time: o.time as string, note: full, status: 'waiting', createdAt: at, decidedBy: '', decidedByName: '', decidedAt: 0, decisionNote: '',
     },
   }
 }
@@ -77,7 +82,7 @@ export function decideAttRequest(prev: AttRequest, action: 'approve' | 'reject',
 
 /** The card text of a request (mock atrCard). */
 export function attFixText(r: Pick<AttRequest, 'fix' | 'time'>): string {
-  return r.fix === 'Whole day' ? 'Whole day present' : `Missing ${r.fix} at ${time12(r.time)}`
+  return r.fix === 'Whole day' ? `Whole day present (In ${time12(r.time)})` : `Missing ${r.fix} at ${time12(r.time)}`
 }
 export function time12(t: string): string {
   const m = /^(\d{2}):(\d{2})$/.exec(t || '')

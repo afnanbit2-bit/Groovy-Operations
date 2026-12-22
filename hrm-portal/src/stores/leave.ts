@@ -16,6 +16,7 @@ import { useSession } from '@/auth/session'
 import type { EmployeeRecord } from '@/data/types'
 import * as L from '@/logic/leave'
 import { LEAVE_MIRROR_DOC, leaveMirrorHolidays, leaveMirrorRead } from '@/logic/leaveMirror'
+import { provisionalJoinDate, usableJoinDate } from '@/logic/attendance'
 import { useAttendanceStore } from './attendance'
 import { logActivity } from './p6'
 import { usePending, optimistic } from './p6'
@@ -49,6 +50,8 @@ export const useLeaveStore = defineStore('leave', () => {
   const autoStatus = ref<'idle' | 'loading' | 'ready' | 'unread'>('idle')
   /** a worker's copy of the public-holiday dates (hrm_policy_public/leave.leaveHolidays) */
   const copyHolidays = ref<string[]>([])
+  /** each person's usable join date (a real day that is not the batch-seed placeholder); a missing one means eligible for Annual. A worker: only themselves. */
+  const joins = ref<Record<string, string>>({})
 
   const isStaff = computed(() => session.role.value !== 'worker')
   /** The login name an approval is made under. A simulated session has no real one: it acts as the matching approver. */
@@ -91,6 +94,7 @@ export const useLeaveStore = defineStore('leave', () => {
           flat.leaveHalfDayValue = p.leave_half_day_value
           flat.leaveHalfDayMonthlyCap = p.leave_half_day_monthly_cap
           flat.leaveAutoDeduct = p.leave_auto_deduct
+          flat.leaveAnnualAfterMonths = p.leave_annual_after_months
           flat.leaveApprovers = p.leave_approvers
           flat.shiftTemplatesActive = p.shift_templates_active
           flat.shiftTemplatesFrom = p.shift_templates_from
@@ -134,6 +138,7 @@ export const useLeaveStore = defineStore('leave', () => {
           }
         }
       }
+      await loadJoins()
       status.value = 'ready'
       void loadAuto(true)
     } catch {
@@ -143,6 +148,26 @@ export const useLeaveStore = defineStore('leave', () => {
   }
 
   const myEmpId = async () => store.value.resolveEmpId()
+  /** Join dates for the Annual-after-N-months rule. A read that fails leaves nobody held back (unknown = eligible). */
+  async function loadJoins() {
+    joins.value = {}
+    if (policy.value.annualAfter <= 0) return
+    try {
+      const att = useAttendanceStore()
+      await att.loadBase()
+      const seed = isStaff.value ? provisionalJoinDate(att.people) : null
+      const m: Record<string, string> = {}
+      for (const e of att.people) m[e._id] = usableJoinDate(e, seed)
+      joins.value = m
+    } catch {
+      joins.value = {}
+    }
+  }
+  const joinOf = (empId: string) => joins.value[empId] || ''
+  /** The day this person's Annual leave starts ('' = no wait). */
+  const annualFrom = (empId: string) => L.annualStart(policy.value, joinOf(empId))
+  /** True when Annual leave has not started for this person today: no Annual balance, tile or request. */
+  const annualHeld = (empId: string) => !!annualFrom(empId) && today.value < annualFrom(empId)
   const autoWanted = computed(() => state.value === 'on' && L.autoOn(policy.value, today.value))
   /**
    * What each absence this leave year came off, worked out from the attendance feed (staff: everyone; a worker: their own punches). Runs in the background after the requests load; the
@@ -182,9 +207,9 @@ export const useLeaveStore = defineStore('leave', () => {
     }
   }
   const autoFor = (empId: string) => (autoStatus.value === 'ready' && autoWanted.value ? { absences: absences.value[empId] || [], adjustments: adjustments.value } : undefined)
-  const balanceFor = (empId: string, y: string = year.value) => L.balance(policy.value, rows.value, empId, y, autoFor(empId))
+  const balanceFor = (empId: string, y: string = year.value) => L.balance(policy.value, rows.value, empId, y, autoFor(empId), joinOf(empId))
   /** The days taken automatically this leave year for one person (newest first), with their reversals. */
-  const autoEvents = (empId: string, y: string = year.value): AutoEvent[] => (autoFor(empId) ? L.allocate(policy.value, rows.value, empId, y, absences.value[empId] || [], adjustments.value).events.slice().reverse() : [])
+  const autoEvents = (empId: string, y: string = year.value): AutoEvent[] => (autoFor(empId) ? L.allocate(policy.value, rows.value, empId, y, absences.value[empId] || [], adjustments.value, joinOf(empId)).events.slice().reverse() : [])
 
   /** The auto context a check needs, or a refusal text when auto-deduct is in force but the absences could not be read (the check would be a guess). */
   async function autoCtx(empId: string): Promise<{ absences: Absence[]; adjustments: AdjustmentLike[] } | { refuse: string } | undefined> {
@@ -202,13 +227,13 @@ export const useLeaveStore = defineStore('leave', () => {
   /** The worker's OWN request (mock leave-self). Writes nothing unless leave is on and the caller has the selfService flag. */
   async function submitSelf(input: L.LeaveInput, flagOn: boolean): Promise<Done> {
     if (state.value !== 'on') return fail(readFault.value ? 'Could not read the leave settings or the people list (connection problem). Nothing was saved. Try again when the connection is back.' : 'Leave is not switched on yet. Nothing was sent.')
-    if (!flagOn) return fail('Sending your own request needs new rules published first. Ask Mustafa, Afnan or Ammar to enter it for you.')
+    if (!flagOn) return fail('Sending your own request needs new rules published first. Ask HR to enter it for you.')
     const id = await myEmpId()
     const me = { _id: id || '', name: session.name.value, username: session.username.value || '' }
     if (!id || !me.username) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
     const au = await autoCtx(id)
     if (au && 'refuse' in au) return fail(au.refuse)
-    const b = L.buildSelf(me, input, session.name.value, Date.now(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: rows.value.filter((r) => r.employeeId === id), ...(au || {}) })
+    const b = L.buildSelf(me, input, session.name.value, Date.now(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: rows.value.filter((r) => r.employeeId === id), join: joinOf(id), ...(au || {}) })
     if ('error' in b) return fail(b.error)
     try {
       const newId = await store.value.createDoc('Leave Application', b.data as unknown as Record<string, unknown>)
@@ -233,7 +258,7 @@ export const useLeaveStore = defineStore('leave', () => {
     }
     const au = await autoCtx(empId)
     if (au && 'refuse' in au) return fail(au.refuse)
-    const b = L.buildLeave(e, input, actingAs.value, session.name.value, Date.now(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: theirs, ...(au || {}) })
+    const b = L.buildLeave(e, input, actingAs.value, session.name.value, Date.now(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: theirs, join: joinOf(empId), ...(au || {}) })
     if ('error' in b) return fail(b.error)
     try {
       const newId = await store.value.createDoc('Leave Application', b.data as unknown as Record<string, unknown>)
@@ -270,7 +295,7 @@ export const useLeaveStore = defineStore('leave', () => {
     }
     const au = action === 'approve' ? await autoCtx(prev.employeeId) : undefined
     if (au && 'refuse' in au) return fail(au.refuse)
-    const ctx = { emp: emp(prev.employeeId) ?? { username: prev.employeeUsername }, policy: policy.value, requests: theirs, ...(au || {}) }
+    const ctx = { emp: emp(prev.employeeId) ?? { username: prev.employeeUsername }, policy: policy.value, requests: theirs, join: joinOf(prev.employeeId), ...(au || {}) }
     const pre = L.decideLeave(prev, action, note, actingAs.value, session.name.value, Date.now(), ctx)
     if ('error' in pre) return fail(pre.error)
     if (action === 'approve' || (action === 'cancel' && prev.status === 'approved')) {
@@ -357,5 +382,5 @@ export const useLeaveStore = defineStore('leave', () => {
     return { ok: true, message: 'Reversed. The day is back on ' + L.LEAVE_TYPE_INFO[type as L.LeaveType].label + '.' }
   }
 
-  return { policy, state, rows, pendingIds, people, status, error, readFault, today, year, isStaff, actingAs, canDecide, notListed, askAnother, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide, adjustments, absences, autoStatus, autoWanted, autoEvents, loadAuto, copyHolidays, reverse, loadSlips, lockOf }
+  return { policy, joins, joinOf, annualFrom, annualHeld, state, rows, pendingIds, people, status, error, readFault, today, year, isStaff, actingAs, canDecide, notListed, askAnother, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide, adjustments, absences, autoStatus, autoWanted, autoEvents, loadAuto, copyHolidays, reverse, loadSlips, lockOf }
 })

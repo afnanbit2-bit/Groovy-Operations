@@ -282,7 +282,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'hrm_policy_public',
     scope: 'all',
     own: null,
-    fields: identity(['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveHolidays', 'updatedAt']),
+    fields: identity(['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveAnnualAfterMonths', 'leaveHolidays', 'updatedAt']),
     staffSet: true,
   },
   // hrm_policies/main: the policy document (firestore.rules:723, read isOM() only today).
@@ -295,11 +295,11 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     own: null,
     fields: {
       leave_active: 'leaveActive', leave_from: 'leaveFrom', leave_year_start: 'leaveYearStart', leave_days_annual: 'leaveDaysAnnual', leave_days_casual: 'leaveDaysCasual', leave_days_sick: 'leaveDaysSick',
-      leave_half_day_value: 'leaveHalfDayValue', leave_half_day_monthly_cap: 'leaveHalfDayMonthlyCap', leave_auto_deduct: 'leaveAutoDeduct', leave_approvers: 'leaveApprovers',
+      leave_half_day_value: 'leaveHalfDayValue', leave_half_day_monthly_cap: 'leaveHalfDayMonthlyCap', leave_auto_deduct: 'leaveAutoDeduct', leave_annual_after_months: 'leaveAnnualAfterMonths', leave_approvers: 'leaveApprovers',
       shift_templates_active: 'shiftTemplatesActive', shift_templates_from: 'shiftTemplatesFrom', holidays: 'holidays',
       ...Object.fromEntries(
         [
-          'leaveActive', 'leaveFrom', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveApprovers',
+          'leaveActive', 'leaveFrom', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveAnnualAfterMonths', 'leaveApprovers',
           'shiftTemplatesActive', 'shiftTemplatesFrom', 'shiftTemplates', 'lateCountBeforeAbsent', 'earlyLeaveCountBeforeAbsent', 'missingOutCountBeforeAbsent', 'earlyLeaveDeductFrom', 'earlyLeaveMaxMinutes',
           'defaultShiftStart', 'defaultShiftEnd', 'lateGraceMinutes', 'lateCutoffActive', 'overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otRoundMinutes', 'otDailyCapMinutes', 'otOffDayCapMinutes',
           'otMultiplier', 'otMinGrade', 'otCountFrom', 'lunchMinutes', 'managerialExemptFromDeductions', 'workingDaysPerMonth', 'lastUpdatedBy', 'lastUpdatedAt',

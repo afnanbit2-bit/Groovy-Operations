@@ -27,6 +27,7 @@ const check = computed(() =>
     holidayOf: lv.holidayOf,
     today: lv.today,
     requests: lv.rows.filter((r) => r.employeeId === props.empId),
+    join: lv.joinOf(props.empId),
   }),
 )
 const preview = computed(() => {
@@ -35,6 +36,8 @@ const preview = computed(() => {
   const skipped = v.skipped.length ? ` ${v.skipped.length} day${v.skipped.length === 1 ? '' : 's'} skipped (${[...new Set(v.skipped.map((s) => s.why))].join(', ')}).` : ''
   return `${v.days} day${v.days === 1 ? '' : 's'} of ${LEAVE_TYPE_INFO[type.value as keyof typeof LEAVE_TYPE_INFO]?.label.toLowerCase() || 'leave'}.${skipped}`
 })
+/** Annual is not offered to a person whose Annual leave has not started (validateLeave still refuses it for any day before their start). */
+const types = computed(() => LEAVE_TYPES.filter((t) => t !== 'annual' || !lv.annualHeld(props.empId)))
 const max = computed(() => addDays(lv.today, 366))
 
 async function send() {
@@ -61,7 +64,7 @@ async function send() {
     <div class="kf">
       <label id="lf-type">Type of leave</label>
       <div class="krow" role="group" aria-labelledby="lf-type">
-        <button v-for="t in LEAVE_TYPES" :key="t" class="chp" :class="{ on: type === t }" type="button" :aria-pressed="type === t" :data-type="t" @click="type = t">{{ LEAVE_TYPE_INFO[t].label }}</button>
+        <button v-for="t in types" :key="t" class="chp" :class="{ on: type === t }" type="button" :aria-pressed="type === t" :data-type="t" @click="type = t">{{ LEAVE_TYPE_INFO[t].label }}</button>
       </div>
     </div>
     <div class="sb-dates">

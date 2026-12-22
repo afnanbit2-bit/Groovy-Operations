@@ -21,7 +21,7 @@ const actor = useActor()
 const toast = useToast()
 const selfOn = useFeature('selfService')
 const worker = computed(() => session.role.value === 'worker')
-const f = ref({ day: '', reason: '', fix: '', time: '', note: '' })
+const f = ref({ day: '', reason: '', fix: '', time: '', outTime: '', note: '' })
 const msg = ref('')
 const busy = ref(false)
 const today = todayKarachi()
@@ -41,7 +41,7 @@ async function send() {
   busy.value = false
   if (r.ok) {
     toast(r.message)
-    f.value = { day: '', reason: '', fix: '', time: '', note: '' }
+    f.value = { day: '', reason: '', fix: '', time: '', outTime: '', note: '' }
   } else msg.value = r.message
 }
 async function decide() {
@@ -64,11 +64,11 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
 <template>
   <div class="pgw" data-testid="att-requests">
     <div v-if="rq.attStatus === 'loading' || rq.attStatus === 'idle'" class="muted">Loading requests.</div>
-    <NeedsRules v-else-if="rq.attStatus === 'denied'" title="Attendance requests are not switched on yet" text="There is no rule for this collection yet, so the server refuses the read. Until the new rules are published, ask Mustafa or Afnan to correct a day for you." flag="VITE_SELF_SERVICE" />
+    <NeedsRules v-else-if="rq.attStatus === 'denied'" title="Attendance requests are not switched on yet" text="There is no rule for this collection yet, so the server refuses the read. Until the new rules are published, ask HR to correct a day for you." flag="VITE_SELF_SERVICE" />
     <div v-else-if="rq.attStatus === 'error'" class="bn red" role="alert"><span>Could not load requests. Check your connection and try again.</span></div>
 
     <template v-else-if="worker">
-      <p class="sb-sub">Missed a punch or the machine failed? Ask for the day to be fixed. Mustafa or Afnan will answer. For a shift change, ask at the Kiosk.</p>
+      <p class="sb-sub">Missed a punch or the machine failed? Ask for the day to be fixed. HR will answer. For a shift change, ask at the Kiosk.</p>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 24px; align-items: start">
         <div class="kcard">
           <div class="kch"><b>New attendance request</b></div>
@@ -77,7 +77,11 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
               <div class="kf"><label for="ar-day">Day</label><input id="ar-day" v-model="f.day" class="inp" type="date" :max="today" /></div>
               <div class="kf"><label for="ar-why">What happened</label><select id="ar-why" v-model="f.reason" class="inp"><option value="">Pick one</option><option v-for="r in ATT_REASONS" :key="r" :value="r">{{ r }}</option></select></div>
               <div class="kf"><label for="ar-fix">What to fix</label><select id="ar-fix" v-model="f.fix" class="inp"><option value="">Pick one</option><option v-for="r in ATT_FIXES" :key="r" :value="r">{{ r }}</option></select></div>
-              <div v-if="f.fix && f.fix !== 'Whole day'" class="kf"><label for="ar-time">Time</label><input id="ar-time" v-model="f.time" class="inp" type="time" /></div>
+              <template v-if="f.fix === 'Whole day'">
+                <div class="kf"><label for="ar-in">In time</label><input id="ar-in" v-model="f.time" class="inp" type="time" /></div>
+                <div class="kf"><label for="ar-out">Out time</label><input id="ar-out" v-model="f.outTime" class="inp" type="time" /></div>
+              </template>
+              <div v-else-if="f.fix" class="kf"><label for="ar-time">Time</label><input id="ar-time" v-model="f.time" class="inp" type="time" /></div>
               <div class="kf"><label for="ar-note">Note</label><textarea id="ar-note" v-model="f.note" class="inp ta" rows="3" :maxlength="ATT_NOTE_MAX" placeholder="At least 10 characters" /></div>
               <div v-if="msg" class="sb-errs" role="alert" data-testid="att-msg">{{ msg }}</div>
               <div class="krow"><button class="btn pri" type="submit" :disabled="busy" :title="whyOff({ off: !selfOn })" data-testid="att-send">Send request</button></div>

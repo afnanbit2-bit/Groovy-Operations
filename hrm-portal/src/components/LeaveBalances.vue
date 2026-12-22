@@ -9,7 +9,7 @@ import LeaveAv from './LeaveAv.vue'
 import LeaveCells from './LeaveCells.vue'
 import { useLeaveStore } from '@/stores/leave'
 import { useToast } from '@/composables'
-import { ASK_REVERSE, LEAVE_TYPE_INFO, type LeaveRow } from '@/logic/leave'
+import { ASK_REVERSE, LEAVE_TYPE_INFO, dayText, type LeaveRow } from '@/logic/leave'
 import { PAID_TYPES, TYPE_NAME, boardFilter, boardRows, boardStats, nf, plural, type BoardRow } from '@/logic/leaveBoard'
 import { autoReason, dayShort } from '@/logic/leaveWords'
 import { whenText } from '@/logic/dates'
@@ -22,15 +22,16 @@ const toast = useToast()
 
 const all = computed(() =>
   boardRows(
-    props.people.map((e) => ({ id: e.name, name: e.employee_name, dept: e.department || 'No department', role: e.designation || '' })),
+    props.people.map((e) => ({ id: e.name, name: e.employee_name, dept: e.department || 'No department', role: e.designation || '', join: lv.joinOf(e.name) })),
     lv.rows,
     lv.policy,
     lv.year,
     (id) => (lv.autoWanted && lv.autoStatus === 'ready' ? { absences: lv.absences[id] || [], adjustments: lv.adjustments } : undefined),
+    lv.today,
   ).sort((a, b) => a.person.name.localeCompare(b.person.name)),
 )
 const stats = computed(() => boardStats(all.value))
-const out = computed(() => all.value.filter((r) => r.zero.includes('annual') && r.zero.includes('casual')).length)
+const out = computed(() => all.value.filter(outOf).length)
 const autoSum = computed(() => all.value.reduce((a, r) => a + r.auto, 0))
 const f = reactive({ q: '', dept: '', need: false })
 const depts = computed(() => [...new Set(all.value.map((r) => r.person.dept))].sort())
@@ -42,7 +43,7 @@ const sub = computed(() => {
   return `Year ${lv.year}. Each person gets ${a('annual')} Annual, ${a('casual')} Casual and ${a('sick')} Sick days. Each square is a half-day.`
 })
 const lc = (r: BoardRow, t: (typeof PAID_TYPES)[number]) => (r.zero.includes(t) ? 'z' : r.low.includes(t) ? 'lo' : '')
-const outOf = (r: BoardRow) => r.zero.includes('annual') && r.zero.includes('casual')
+const outOf = (r: BoardRow) => (r.zero.includes('annual') || !!r.annualFrom) && r.zero.includes('casual')
 const annualDone = (r: BoardRow) => r.zero.includes('annual') && !r.zero.includes('casual')
 const span = (r: LeaveRow) => (r.to !== r.from ? `${whenText(r.from)} to ${whenText(r.to)}` : whenText(r.from))
 const clear = () => Object.assign(f, { q: '', dept: '', need: false })
@@ -129,11 +130,14 @@ async function doReverse(empId: string) {
             </div>
             <div v-for="t in PAID_TYPES" :key="t" class="la-bc">
               <span class="lbl">{{ TYPE_NAME[t] }}</span>
+              <span v-if="t === 'annual' && r.annualFrom" class="cap"><span class="la-pill n" data-testid="annual-from">Annual from {{ dayText(r.annualFrom) }}</span></span>
+              <template v-else>
               <LeaveCells :line="r.bal[t]" :type="t" size="sm" />
               <span class="cap">
                 <b class="la-num" :class="lc(r, t)">{{ r.bal[t].allowance == null ? 'Not set' : nf(Math.max(0, r.bal[t].remaining ?? 0)) + ' left' }}</b>
                 <span class="la-num">{{ r.bal[t].used ? nf(r.bal[t].used) + ' requested' : '' }}{{ r.bal[t].used && r.bal[t].auto ? ', ' : '' }}{{ r.bal[t].auto ? nf(r.bal[t].auto) + ' auto' : '' }}{{ r.bal[t].pending ? (r.bal[t].used || r.bal[t].auto ? ', ' : '') + nf(r.bal[t].pending) + ' pending' : '' }}</span>
               </span>
+              </template>
             </div>
             <span class="la-rowact" aria-hidden="true"><Icon name="back" :size="15" :style="{ transform: open === r.person.id ? 'rotate(-90deg)' : 'rotate(180deg)' }" /></span>
           </button>
@@ -170,7 +174,7 @@ async function doReverse(empId: string) {
               <div class="sub">{{ asked(r.person.id) ? nf(asked(r.person.id)) + ' days across all types' : 'No approved requests this year' }}</div>
               <div v-for="q in lv.rows.filter((x) => x.employeeId === r.person.id).slice(0, 5)" :key="q._id" class="sub">{{ LEAVE_TYPE_INFO[q.type]?.label || q.type }} · {{ span(q) }} · {{ q.halfDay ? 'half day' : plural(q.days, 'day') }} · {{ q.status }}</div>
             </div>
-            <div v-if="outOf(r)" class="la-note warn" style="margin-top: 8px"><Icon name="alert" :size="16" /><span>{{ r.person.name }} has no Annual or Casual left. A day without leave is an absence and pay is docked.</span></div>
+            <div v-if="outOf(r)" class="la-note warn" style="margin-top: 8px"><Icon name="alert" :size="16" /><span>{{ r.person.name }} has no {{ r.annualFrom ? '' : 'Annual or ' }}Casual left. A day without leave is an absence and pay is docked.</span></div>
           </div>
         </div>
       </template>

@@ -63,7 +63,7 @@ export const useRequestsStore = defineStore('requests', () => {
   }
 
   async function sendAtt(input: A.AttInput, flagOn: boolean): Promise<Done> {
-    if (!flagOn) return fail('Sending a request needs new rules published first. Ask Mustafa or Afnan to correct the day for you.')
+    if (!flagOn) return fail('Sending a request needs new rules published first. Ask HR to correct the day for you.')
     const who = await me()
     if (!who) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
     const b = A.buildAttRequest(who, input, todayKarachi(), Date.now())
@@ -71,7 +71,7 @@ export const useRequestsStore = defineStore('requests', () => {
     try {
       const id = await store.value.createDoc('Attendance Request', b.data as unknown as Record<string, unknown>)
       att.value = [{ ...b.data, _id: id }, ...att.value]
-      return { ok: true, message: 'Request sent. Mustafa or Afnan will answer it.' }
+      return { ok: true, message: 'Request sent. HR will answer it.' }
     } catch (e) {
       return refused(e, 'it')
     }
@@ -132,7 +132,7 @@ export const useRequestsStore = defineStore('requests', () => {
   }
 
   async function sendAdvance(input: { amount: unknown; reason: unknown; plan?: unknown }, flagOn: boolean): Promise<Done> {
-    if (!flagOn) return fail('Asking for an advance here needs new rules published first. Ask Mustafa, Afnan or Ammar to enter it for you.')
+    if (!flagOn) return fail('Asking for an advance here needs new rules published first. Ask HR to enter it for you.')
     const who = await me()
     if (!who) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
     const b = A.buildAdvanceRequest(who, input, Date.now())

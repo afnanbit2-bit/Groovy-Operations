@@ -29,6 +29,9 @@ const empId = ref('')
 const worker = computed(() => session.role.value === 'worker')
 const mine = computed(() => lv.rows.filter((r) => r.employeeId === empId.value))
 const bal = computed(() => lv.balanceFor(empId.value))
+/** Annual leave has not started for this person: no Annual tile, balance or request. */
+const held = computed(() => lv.annualHeld(empId.value))
+const tiles = computed(() => PAID_TYPES.filter((t) => t !== 'annual' || !held.value))
 const known = computed(() => lv.state === 'on')
 const halvesBy = computed(() => ({ annual: halfDaysOf(mine.value, empId.value, 'annual', lv.year, lv.policy.yearStart), casual: halfDaysOf(mine.value, empId.value, 'casual', lv.year, lv.policy.yearStart), sick: halfDaysOf(mine.value, empId.value, 'sick', lv.year, lv.policy.yearStart) }))
 const waiting = computed(() => mine.value.filter((r) => r.status === 'pending'))
@@ -37,8 +40,8 @@ const cardClass = (t: (typeof PAID_TYPES)[number]) => (known.value && bal.value[
 const events = computed(() => lv.autoEvents(empId.value))
 const autoLive = computed(() => lv.autoWanted)
 const left = (t: 'annual' | 'casual' | 'sick') => (bal.value[t].allowance == null ? 0 : Math.max(0, bal.value[t].remaining ?? 0))
-const finished = computed(() => autoLive.value && lv.policy.allowance.annual != null && lv.policy.allowance.casual != null && left('annual') <= 0 && left('casual') <= 0)
-const annualDone = computed(() => autoLive.value && !finished.value && lv.policy.allowance.annual != null && left('annual') <= 0)
+const finished = computed(() => autoLive.value && lv.policy.allowance.casual != null && left('casual') <= 0 && (held.value || (lv.policy.allowance.annual != null && left('annual') <= 0)))
+const annualDone = computed(() => autoLive.value && !finished.value && !held.value && lv.policy.allowance.annual != null && left('annual') <= 0)
 const reversedN = computed(() => events.value.filter((e) => e.reversed).length)
 const upcoming = computed(() => lv.state === 'upcoming')
 const spanText = (r: { from: string; to: string }) => (r.to !== r.from ? `${whenText(r.from)} to ${whenText(r.to)}` : whenText(r.from))
@@ -67,11 +70,11 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
             <a v-if="lv.state === 'on'" class="btn pri" href="#ask-leave" style="height: 42px; padding: 0 20px; font-size: 14px" data-testid="request-leave" @click.prevent="toForm"><Icon name="plus" :size="14" />Request leave</a>
           </div>
         </div>
-        <NeedsRules v-if="lv.state === 'off'" title="Leave is not switched on yet" text="Leave requests open when an owner switches leave on in Policy Engine. Until then nothing can be sent here, and nothing is saved. Ask Mustafa, Afnan or Ammar if you need time off." />
+        <NeedsRules v-if="lv.state === 'off'" title="Leave is not switched on yet" text="Leave requests open when an owner switches leave on in Policy Engine. Until then nothing can be sent here, and nothing is saved. Ask HR if you need time off." />
         <NeedsRules v-else-if="lv.state === 'unknown'" title="Your leave days are not shown here yet" text="The yearly days have not been made visible to workers yet, so what is left cannot be worked out. What you have used and what is waiting is below. Nothing can be sent from here yet." />
         <div v-else-if="upcoming" class="la-opens" role="status" data-testid="leave-opens"><Icon name="cal" :size="18" /><div><b>Leave opens on {{ dayWords(lv.policy.from) }}</b><div class="la-sub" style="margin: 2px 0 0">You can read the rules below. Your days left will show here from that day.</div></div></div>
 
-        <LeaveWords v-if="lv.state === 'on' || upcoming" :pol="lv.policy" :today="lv.today" />
+        <LeaveWords v-if="lv.state === 'on' || upcoming" :pol="lv.policy" :today="lv.today" :join="lv.joinOf(empId)" />
 
         <div v-if="lv.state === 'on' || lv.state === 'unknown'" class="la-card" data-testid="leave-balances">
           <h3>Your days left</h3>
@@ -81,7 +84,7 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
           <div v-else-if="known && !lv.policy.autoDeduct" class="la-note" role="status" style="margin-bottom: 12px"><Icon name="info" :size="16" /><span>Leave is used only when you send a request. An absence without one is cut from pay.</span></div>
           <div v-if="known && lv.autoWanted && lv.autoStatus === 'unread'" class="la-note warn" role="status" data-testid="auto-unread" style="margin-bottom: 12px"><Icon name="alert" :size="16" /><span>Your attendance days could not be read just now, so days taken automatically are not counted below. Try again in a moment.</span></div>
           <div class="la-g3">
-            <div v-for="t in PAID_TYPES" :key="t" class="la-tile" :class="cardClass(t)" :data-card="t" :style="{ '--c': `var(--la-t-${t})`, '--hz': `var(--la-hz-${t})` }">
+            <div v-for="t in tiles" :key="t" class="la-tile" :class="cardClass(t)" :data-card="t" :style="{ '--c': `var(--la-t-${t})`, '--hz': `var(--la-hz-${t})` }">
               <div class="tn"><span class="la-sw" /> {{ TYPE_NAME[t] }}</div>
               <template v-if="known">
                 <div class="big la-num">{{ nf(left(t)) }}<small>{{ bal[t].allowance == null ? 'not available' : 'left of ' + nf(bal[t].allowance ?? 0) }}</small></div>
@@ -96,13 +99,13 @@ const send = (i: LeaveInput) => lv.submitSelf(i, selfOn.value)
 
         <div v-if="lv.state === 'on'" id="ask-leave" ref="formCard" class="la-card" tabindex="-1">
           <h3>Ask for leave</h3>
-          <p class="la-hint">Mustafa, Afnan or Ammar will approve it.</p>
+          <p class="la-hint">HR will approve it.</p>
           <LeaveForm :emp-id="empId" :emp-name="session.name.value" :submit="send" :tip="whyOff({ off: !selfOn })" />
         </div>
 
         <div v-if="known && lv.autoWanted" class="la-card" data-testid="auto-days">
           <div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start">
-            <div><h3>Days taken automatically</h3><p class="la-hint">You were absent and no request was sent. Newest first. Ammar, Afnan or Mustafa can reverse a day taken by mistake.</p></div>
+            <div><h3>Days taken automatically</h3><p class="la-hint">You were absent and no request was sent. Newest first. HR can reverse a day taken by mistake.</p></div>
             <span class="la-pill n">{{ events.length - reversedN }} {{ events.length - reversedN === 1 ? 'absence' : 'absences' }}{{ reversedN ? ', ' + reversedN + ' reversed' : '' }}</span>
           </div>
           <div class="la-takes">

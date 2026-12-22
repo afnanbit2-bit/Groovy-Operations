@@ -159,6 +159,7 @@ function sortBy(c: R.Col) {
 const alignOf = (c: R.Col) => (c.align === 'right' || (c.t !== 'person' && c.t !== 'text' && c.t !== 'pill' && c.t !== 'grade') ? 'r' : c.align === 'center' || c.t === 'grade' ? 'c' : '')
 function cellText(c: R.Col, v: any): string {
   if (c.t === 'text') return v == null ? '' : String(v)
+  if (v === null) return '–' // not applicable (Annual leave has not started for this person)
   return CH.FMT[c.t as CH.FmtKey]((+v || 0) as number)
 }
 const totalText = (c: R.Col, rows: R.Row[]) => {
@@ -257,7 +258,7 @@ function exportCsv() {
   if (!d || !run.value) return
   const cols = tableCols.value
   const rows = sorted.value
-  const cell = (c: R.Col, r: R.Row): Cell => (c.t === 'person' ? r.name : c.t === 'grade' ? (r.grade ? 'P' + r.grade : '') : c.t === 'pill' ? (r[c.k] ? r[c.k].t : '') : c.t === 'text' ? r[c.k] : (r[c.k] ?? 0))
+  const cell = (c: R.Col, r: R.Row): Cell => (c.t === 'person' ? r.name : c.t === 'grade' ? (r.grade ? 'P' + r.grade : '') : c.t === 'pill' ? (r[c.k] ? r[c.k].t : '') : c.t === 'text' ? r[c.k] : r[c.k] === null ? '' : (r[c.k] ?? 0))
   const total: Cell[] = cols.map((c, i) => (i === 0 ? 'Total (' + rows.length + ')' : R.totalOf(c, rows)))
   const text = toCsv(cols.map((c) => c.label), [...rows.map((r) => cols.map((c) => cell(c, r))), total])
   const name = csvFileName(d.title, run.value.env.today)
