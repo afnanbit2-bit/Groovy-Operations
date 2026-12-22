@@ -8,6 +8,10 @@ import { leavePolicy, todayKarachi } from '@/logic/leave'
 import type { LoanRow } from '@/stores/loans'
 import type { AdvanceRequest } from '@/logic/requests'
 import { boot, flushPromises } from './helpers'
+// the clock is pinned (Date only): the approved leave at today+9..+10 must not straddle the end of the 2026 leave year
+vi.useFakeTimers({ toFake: ['Date'] })
+vi.setSystemTime(new Date('2026-12-14T07:00:00Z'))
+
 
 const q = (s: string) => document.querySelector<HTMLElement>(s)
 const text = (s: string) => q(s)?.textContent?.replace(/\s+/g, ' ').trim() || ''
