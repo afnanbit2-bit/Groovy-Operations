@@ -27,6 +27,8 @@ export interface AttRequest {
   reason: AttReason
   fix: AttFix
   time: string
+  /** Whole day only: the Out time ('HH:MM'). Absent on IN/OUT requests and on older Whole day requests, which carry it as a prefix of the note. */
+  outTime?: string
   note: string
   status: AttStatus
   createdAt: number
@@ -47,7 +49,7 @@ export interface AttInput {
 
 const timeOk = (t: unknown) => typeof t === 'string' && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(t)
 
-/** Mock atrSubmit: a day today or earlier, a note of 10 to 300 characters, a time (a whole day needs an In and an Out time; the Out time rides in the note, because the collection's rules allow no extra field). */
+/** Mock atrSubmit: a day today or earlier, a note of 10 to 300 characters, a time (a whole day needs an In and an Out time: In is `time`, Out is the create-only `outTime`; the note holds only what the worker typed). */
 export function buildAttRequest(emp: { id: string; name: string; username: string }, input: AttInput, today: string, at: number): { data: Omit<AttRequest, '_id'> } | { error: string } {
   const o = input || {}
   if (!isDay(o.day) || o.day > today) return { error: 'Pick a day that is today or earlier.' }
@@ -59,12 +61,10 @@ export function buildAttRequest(emp: { id: string; name: string; username: strin
   if (!whole && !timeOk(o.time)) return { error: 'Pick the time.' }
   if (whole && (!timeOk(o.time) || !timeOk(o.outTime))) return { error: 'Pick the In time and the Out time.' }
   if (whole && o.time === o.outTime) return { error: 'The In time and the Out time cannot be the same.' }
-  const full = whole ? `In ${o.time}, Out ${o.outTime}. ${note}` : note
-  if (full.length > ATT_NOTE_MAX) return { error: `The note is too long with the times added (${full.length} of ${ATT_NOTE_MAX}). Shorten it.` }
   return {
     data: {
       employeeId: emp.id, employeeName: emp.name.slice(0, 80), employeeUsername: emp.username.slice(0, 64), day: o.day, reason: o.reason as AttReason, fix: o.fix as AttFix,
-      time: o.time as string, note: full, status: 'waiting', createdAt: at, decidedBy: '', decidedByName: '', decidedAt: 0, decisionNote: '',
+      time: o.time as string, ...(whole ? { outTime: o.outTime as string } : {}), note, status: 'waiting', createdAt: at, decidedBy: '', decidedByName: '', decidedAt: 0, decisionNote: '',
     },
   }
 }
@@ -80,9 +80,25 @@ export function decideAttRequest(prev: AttRequest, action: 'approve' | 'reject',
   return { data }
 }
 
-/** The card text of a request (mock atrCard). */
-export function attFixText(r: Pick<AttRequest, 'fix' | 'time'>): string {
-  return r.fix === 'Whole day' ? `Whole day present (In ${time12(r.time)})` : `Missing ${r.fix} at ${time12(r.time)}`
+const LEGACY_OUT = /^In (\d{2}:\d{2}), Out (\d{2}:\d{2})\. /
+
+/** The Out time of a Whole day request: `outTime`, or (older requests, written before the field existed) the "In HH:MM, Out HH:MM. " prefix of the note. Stored data is never rewritten. */
+export function attOutTime(r: Pick<AttRequest, 'fix' | 'note' | 'outTime'>): string {
+  if (r.fix !== 'Whole day') return ''
+  if (r.outTime) return r.outTime
+  return LEGACY_OUT.exec(r.note || '')?.[2] ?? ''
+}
+/** What the worker typed: the note without the legacy "In HH:MM, Out HH:MM. " prefix. */
+export function attNoteText(r: Pick<AttRequest, 'fix' | 'note' | 'outTime'>): string {
+  return r.fix === 'Whole day' && !r.outTime ? (r.note || '').replace(LEGACY_OUT, '') : r.note
+}
+/** The card text of a request (mock atrCard). A Whole day shows both times in plain words: "In 9:00 am, Out 6:00 pm". */
+export function attFixText(r: Pick<AttRequest, 'fix' | 'time' | 'note' | 'outTime'>): string {
+  if (r.fix !== 'Whole day') return `Missing ${r.fix} at ${time12(r.time)}`
+  const out = attOutTime(r)
+  const inT = r.time || LEGACY_OUT.exec(r.note || '')?.[1] || ''
+  if (!inT && !out) return 'Whole day present'
+  return `Whole day present (${[inT ? 'In ' + time12(inT) : '', out ? 'Out ' + time12(out) : ''].filter(Boolean).join(', ')})`
 }
 export function time12(t: string): string {
   const m = /^(\d{2}):(\d{2})$/.exec(t || '')
@@ -140,8 +156,8 @@ export function planText(n: number): string {
 
 /** What an approved request becomes in the main app's correction document: IN or OUT = one added punch; a whole day = the day counts as present.
  *  The reason is kept as the record of why the day changed (the correction needs at least 10 characters). */
-export function requestToCorrection(r: Pick<AttRequest, 'reason' | 'fix' | 'time' | 'note'>, decisionNote = ''): { type: 'add_punch' | 'day_present'; ops: Array<{ punchType: 'in' | 'out'; time: string }>; reason: string } {
-  const why = ('Attendance request (' + r.reason + '): ' + clean(r.note) + (clean(decisionNote) ? ' Approver: ' + clean(decisionNote) : '')).slice(0, 200)
+export function requestToCorrection(r: Pick<AttRequest, 'reason' | 'fix' | 'time' | 'note' | 'outTime'>, decisionNote = ''): { type: 'add_punch' | 'day_present'; ops: Array<{ punchType: 'in' | 'out'; time: string }>; reason: string } {
+  const why = ('Attendance request (' + r.reason + '): ' + clean(attNoteText(r)) + (clean(decisionNote) ? ' Approver: ' + clean(decisionNote) : '')).slice(0, 200)
   if (r.fix === 'Whole day') return { type: 'day_present', ops: [], reason: why }
   return { type: 'add_punch', ops: [{ punchType: r.fix === 'IN' ? 'in' : 'out', time: r.time }], reason: why }
 }
