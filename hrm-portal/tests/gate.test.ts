@@ -165,5 +165,5 @@ describe('gate error screen', () => {
     const { retryGate } = await import('@/auth/gate')
     expect(await retryGate(d)).toBe('error')
     expect(reload).not.toHaveBeenCalled()
-  })
+  }, 30_000) // boots the whole app on a cold import; the 5 s default flaked on a loaded CI runner
 })

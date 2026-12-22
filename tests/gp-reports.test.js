@@ -16,6 +16,9 @@ const HOSTILE = '<img src=x onerror=alert(1)>';
 const U = (u, role) => ({ u, name: u[0].toUpperCase() + u.slice(1), role: role || (u === 'afnan' || u === 'ammar' ? 'owner' : u === 'abbas' ? 'worker' : 'manager') });
 const TODAY = '2026-12-10';
 const ms = d => Date.parse(d + 'T12:00:00+05:00');
+// The app reads the real clock for 'overdue'; the fixtures are written for 2026-12-10, so pin Date there (not the real day).
+const FIXED_NOW = ms(TODAY);
+class FakeDate extends Date { constructor(...x) { super(...(x.length ? x : [FIXED_NOW])); } static now() { return FIXED_NOW; } }
 const P = (id, dest, date, o) => Object.assign({ id, dest, date, gpType: 'garments', gpReason: 'process', expectReturn: true, totalUnits: 100, ts: ms(date), article: 'Art ' + id }, o || {});
 const R = (id, gp, date, qty, unit, o) => Object.assign({ id, gpNum: gp, date, ts: ms(date), returnedQty: qty, unit, status: 'Partial' }, o || {});
 
@@ -65,7 +68,7 @@ function xlsxStub() {
 function app(user, o) {
   o = o || {};
   const f = o.fixture || fixture(o.hostile), fs0 = makeFs(), ls = new Map();
-  const a = loadApp({ files: ['js/ph-core.js', 'js/gp-core.js', 'js/gatepass.js', 'js/gp-reports.js'], session: user, globals: Object.assign({}, fs0.api, {
+  const a = loadApp({ files: ['js/ph-core.js', 'js/gp-core.js', 'js/gatepass.js', 'js/gp-reports.js'], session: user, globals: Object.assign({}, fs0.api, { Date: FakeDate,
     allPasses: [], allReturns: [], allFabricInventory: [], allFabricMovements: [], allGPEditRequests: [], allFabricIn: [], allHRMNotifs: [], gpActiveTab: 'reports', gpPage: 1, gpRowIdx: 0,
     loadData: async () => {}, _posLoadFailed: o.posFailed === undefined ? [] : o.posFailed, logActivity: () => {},
     localStorage: { getItem: k => ls.has(k) ? ls.get(k) : null, setItem: (k, v) => ls.set(k, String(v)) }, _renderHRMNotifBadge: () => {}
@@ -256,7 +259,7 @@ module.exports = async function () {
     s.eq('nothing overdue: no rows', a.run('gprDigestPlan(gprBuild({passes:[],returns:[],today:"' + TODAY + '"}),"' + TODAY + '")').length, 0);
 
     // the live run uses the real clock: build relative dates
-    const pk = n => new Date(Date.now() + 5 * 3600000 + n * 86400000).toISOString().slice(0, 10);
+    const pk = n => new Date(FIXED_NOW + 5 * 3600000 + n * 86400000).toISOString().slice(0, 10);
     const live = { passes: [P('L1', 'Mill A', pk(-40), { expectedBack: pk(-20) }), P('L2', 'Mill A', pk(-5), { expectedBack: pk(10) })], returns: [] };
     const d = app(U('mustafa'), { fixture: live });
     const r1 = await d.run('gprRunDigest()');

@@ -451,6 +451,11 @@ export function dailyTotals(rows: DailyRow[]): { in: number; late: number; absen
   return { in: tin, late, absent, tracked: rows.length }
 }
 
+/** People who have punched out today: rows whose status is 'out' (set only for today, from the live feed). */
+export function outCount(rows: Array<{ status: string }>): number {
+  return rows.filter((r) => r.status === 'out').length
+}
+
 // ---- the sync pill (js/hrm.js _renderAttSyncPill) ------------------------------------------------------------------------------
 export interface SyncPill {
   state: 'never' | 'error' | 'stale' | 'ok' | 'unreadable'

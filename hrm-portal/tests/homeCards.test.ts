@@ -8,6 +8,10 @@ import { leavePolicy, todayKarachi } from '@/logic/leave'
 import type { LoanRow } from '@/stores/loans'
 import type { AdvanceRequest } from '@/logic/requests'
 import { boot, flushPromises } from './helpers'
+// the clock is pinned (Date only): the approved leave at today+9..+10 must not straddle the end of the 2026 leave year
+vi.useFakeTimers({ toFake: ['Date'] })
+vi.setSystemTime(new Date('2026-12-14T07:00:00Z'))
+
 
 const q = (s: string) => document.querySelector<HTMLElement>(s)
 const text = (s: string) => q(s)?.textContent?.replace(/\s+/g, ' ').trim() || ''
@@ -242,5 +246,47 @@ describe('Employee form', () => {
     await settle()
     expect(router.currentRoute.value.path).toBe('/home')
     expect(q('[data-testid=ef-dob]')).toBeNull()
+  })
+})
+
+// ---- Home: Out today and the tile links -------------------------------------------------------------------------------------
+import { outCount } from '@/logic/attendance'
+import { rangeFromQuery, RANGE_KEYS } from '@/logic/reports'
+describe('Out today', () => {
+  it('outCount counts only rows whose status is out', () => {
+    expect(outCount([{ status: 'in' }, { status: 'out' }, { status: 'late' }, { status: 'out' }, { status: 'absent' }])).toBe(2)
+    expect(outCount([])).toBe(0)
+  })
+  it('rangeFromQuery accepts every range key and ignores anything else', () => {
+    for (const k of RANGE_KEYS) expect(rangeFromQuery(k)).toBe(k)
+    expect(rangeFromQuery('today')).toBe('today')
+    for (const bad of ['', 'TODAY', 'week', undefined, null, ['today'], 5]) expect(rangeFromQuery(bad)).toBeNull()
+  })
+  it('Home shows the Out today tile after Staff IN and both open the Attendance summary on Today; People opens Employees', async () => {
+    const { router } = await boot({ role: 'owner', path: '/home' })
+    await settle()
+    const tiles = [...document.querySelectorAll('[data-testid=kpis] .sa-kpi')].map((t) => t.textContent)
+    expect(tiles).toHaveLength(6)
+    expect(tiles[4]).toContain('Staff IN today')
+    expect(tiles[5]).toContain('Out today')
+    expect(text('[data-testid=kpi-out-today]')).toContain('punched out')
+    q('[data-testid=kpi-out-today]')!.click()
+    await settle()
+    expect(router.currentRoute.value.path).toBe('/reports')
+    expect(router.currentRoute.value.query).toEqual({ r: 'att', range: 'today' })
+    expect(q('[data-rpre=today]')!.className).toContain('on')
+    await router.push('/home')
+    await settle()
+    q('[data-testid=kpi-people]')!.click()
+    await settle()
+    expect(router.currentRoute.value.path).toBe('/employees')
+  })
+  it('a report link with an invalid range opens on the default range', async () => {
+    await boot({ role: 'owner', path: '/reports?r=att&range=bogus' })
+    await settle()
+    expect(q('[data-rpre=this]')!.className).toContain('on')
+    await boot({ role: 'owner', path: '/reports?r=att&range=days7' })
+    await settle()
+    expect(q('[data-rpre=days7]')!.className).toContain('on')
   })
 })
