@@ -623,7 +623,9 @@ module.exports=async function(){
     const withP=mkApp({days:wdays,employees:emp,policies:OT,ind:true,ppol:true,approvals:A360()});
     const noOt=mkApp({days:wdays,employees:emp,policies:ON,ind:true,ppol:true});
     const x=await save(withP),y=await save(noOt);
-    s.ok('Phase C loaded: overtime is paid and the deduction order and amounts are the same as without it',x.ok&&y.ok&&x.slip.overtimePay>0&&J(x.slip.deductionDetail)===J(y.slip.deductionDetail)&&x.slip.advanceDeduction===y.slip.advanceDeduction&&x.slip.loanDeduction===y.slip.loanDeduction,J(x.message));
+    // the deduction cap is half of THIS slip's gross, overtime included, so its limit differs by design; everything else must be the same
+    const noCap=d=>{const c=JSON.parse(JSON.stringify(d));delete c.cap;return c;};
+    s.ok('Phase C loaded: overtime is paid and the deduction order and amounts are the same as without it',x.ok&&y.ok&&x.slip.overtimePay>0&&J(noCap(x.slip.deductionDetail))===J(noCap(y.slip.deductionDetail))&&x.slip.advanceDeduction===y.slip.advanceDeduction&&x.slip.loanDeduction===y.slip.loanDeduction,J(x.message));
     s.eq('  net = net without + overtime',x.slip.netPayable,y.slip.netPayable+x.slip.overtimePay);
   }
 

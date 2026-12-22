@@ -74,7 +74,7 @@ function _pindDedCtx(slips,period,empId){
   if(typeof ppolPolicy!=='function'||typeof ppolCarryIn!=='function')return{};
   const src=(typeof hrmPolicies!=='undefined'&&hrmPolicies)?hrmPolicies:(typeof HRM_DEFAULT_POLICIES!=='undefined'?HRM_DEFAULT_POLICIES:{});
   const paid=(slips||[]).filter(x=>x&&x.status==='paid'&&x.employeeId===empId);
-  return{deductionPolicy:ppolPolicy(src),carryIn:ppolCarryIn(paid,Object.assign({},period,{employeeId:empId}))};
+  return{deductionPolicy:ppolPolicy(src),capDeductions:true,carryIn:ppolCarryIn(paid,Object.assign({},period,{employeeId:empId}))};
 }
 // The figures an approval is judged on: the nine money figures and, for a payslip made with the deduction policy, the two
 // shortfalls it carries on (js/payroll-core.js PCORE_SEEN_EXTRA).

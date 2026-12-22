@@ -166,6 +166,14 @@ export function rememberDevP6() {
   }
 }
 
+/** `?devcap=1` (localhost simulation only) adds two November payslips for the deduction cap: one cut to 50% of pay, one under it. */
+function devCap(): boolean {
+  try {
+    return new URLSearchParams(location.search).get('devcap') === '1'
+  } catch {
+    return false
+  }
+}
 /** `?devcards=1` (localhost simulation only) gives the dev worker a loan, an approved advance, an approved leave and a birthdays copy, so the Home cards show their "with data" state. */
 export function devCards(): boolean {
   try {
@@ -269,6 +277,13 @@ function phase7Slips(employees: Record<string, Record<string, unknown>>): Record
     mk('monthly_2026-11-01_EMP-0044', 'EMP-0044', 'approved', 1000, 0, by),
     mk('monthly_2026-11-01_EMP-0045', 'EMP-0045', 'paid', 0, 0, { ...by, paidOn: '2026-12-01', paidBy: 'Imran Sheikh', handedOverBy: 'Afnan', paidAt: Date.now() - 2 * 86400000 }),
     mk('monthly_2026-11-01_EMP-0046', 'EMP-0046', 'draft', 0, 0),
+    // `?devcap=1`: two slips made by the real engine (js/payroll-core.js, cap on) for a 60,000 gross: one over the 50% cap (advance 20,000 + loan due 12,000 + purchases due 8,000, cut to 30,000), one under it.
+    ...(devCap()
+      ? [
+          mk('monthly_2026-11-01_EMP-0038', 'EMP-0038', 'approved', 0, 0, { ...by, grossSalary: 60000, basicSalary: 60000, monthlyBasic: 60000, advanceDeduction: 20000, loanDeduction: 10000, purchasingDeduction: 0, totalDeductions: 30000, netPayable: 30000, deductionDetail: {'advance': {'balanceBefore': 20000, 'deducted': 20000, 'balanceAfter': 0, 'carried': 0, 'due': 20000, 'short': 0}, 'loan': {'installment': 12000, 'balanceBefore': 40000, 'balanceAfter': 30000, 'monthsLeft': 3, 'legacy': null, 'variable': false, 'scheduled': 12000, 'carriedIn': 0, 'due': 12000, 'short': 2000, 'calc': false, 'source': 'profile'}, 'purchases': {'flat': 0, 'flatRetired': true, 'items': [], 'carriedIn': 0, 'due': 8000, 'short': 8000}, 'other': {'amount': 0, 'note': ''}, 'order': ['advance', 'loan', 'purchases'], 'carryIn': {'loan': 0, 'purchases': 0, 'fromSlipId': ''}, 'cap': {'limit': 30000, 'pct': 50, 'applied': true, 'cutAmount': 10000}, 'flags': ['loan-short', 'purchases-short', 'cap-applied']} }),
+          mk('monthly_2026-11-01_EMP-0040', 'EMP-0040', 'approved', 0, 0, { ...by, grossSalary: 60000, basicSalary: 60000, monthlyBasic: 60000, advanceDeduction: 5000, loanDeduction: 3000, purchasingDeduction: 2000, totalDeductions: 10000, netPayable: 50000, deductionDetail: {'advance': {'balanceBefore': 5000, 'deducted': 5000, 'balanceAfter': 0, 'carried': 0, 'due': 5000, 'short': 0}, 'loan': {'installment': 3000, 'balanceBefore': 20000, 'balanceAfter': 17000, 'monthsLeft': 6, 'legacy': null, 'variable': false, 'scheduled': 3000, 'carriedIn': 0, 'due': 3000, 'short': 0, 'calc': false, 'source': 'profile'}, 'purchases': {'flat': 0, 'flatRetired': true, 'items': [], 'carriedIn': 0, 'due': 2000, 'short': 0}, 'other': {'amount': 0, 'note': ''}, 'order': ['advance', 'loan', 'purchases'], 'carryIn': {'loan': 0, 'purchases': 0, 'fromSlipId': ''}, 'cap': {'limit': 30000, 'pct': 50, 'applied': false, 'cutAmount': 0}, 'flags': []} }),
+        ]
+      : []),
   ])
 }
 

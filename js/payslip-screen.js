@@ -229,7 +229,7 @@ function _pslipDedCtx(st){
   if(typeof ppolPolicy!=='function'||typeof ppolCarryIn!=='function')return{};
   const src=(typeof hrmPolicies!=='undefined'&&hrmPolicies)?hrmPolicies:(typeof HRM_DEFAULT_POLICIES!=='undefined'?HRM_DEFAULT_POLICIES:{});
   const paid=(Array.isArray(allPayslips)?allPayslips:[]).filter(x=>x&&x.employeeId===st.empId&&x.status==='paid');
-  return{deductionPolicy:ppolPolicy(src),carryIn:ppolCarryIn(paid,Object.assign({},st.period,{employeeId:st.empId}))};
+  return{deductionPolicy:ppolPolicy(src),capDeductions:true,carryIn:ppolCarryIn(paid,Object.assign({},st.period,{employeeId:st.empId}))};
 }
 // Phase D: the itemised purchases and credits for the preview (from the server read in st.purRecs; nothing until it was read). A list that
 // cannot be itemised (a purchase with bad figures) leaves the preview without purchases and says why on the screen.
@@ -668,7 +668,8 @@ function _pslipPaintDeductions(st,v){
       if(flags.indexOf('advance-carried')>=0)parts.push('advance '+_hrmFmtPKR(v.adv.carried));
       if(flags.indexOf('loan-short')>=0)parts.push('loan '+_hrmFmtPKR(L.short));
       if(flags.indexOf('purchases-short')>=0)parts.push('purchases '+_hrmFmtPKR(v.pur.short));
-      const c=_pslipNote('The pay is not enough for every deduction. Carried to the next payslip: '+parts.join(', ')+'.','pslip-warn');c.id='ps-carry-note';r.orderNote.appendChild(c);
+      const cap=v.dd.cap&&v.dd.cap.applied===true?v.dd.cap:null;
+      const c=_pslipNote((cap?'Capped at '+cap.pct+'% of pay, rest carried to the next payslip: ':'The pay is not enough for every deduction. Carried to the next payslip: ')+parts.join(', ')+'.','pslip-warn');c.id='ps-carry-note';r.orderNote.appendChild(c);
     }
   }
 }

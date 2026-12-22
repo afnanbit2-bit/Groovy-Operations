@@ -328,7 +328,8 @@ module.exports=async function(){
   // ═════════════════════ 6. THE WRITER ═════════════════════
   s.section('the writer (pindSaveSlip): the carry-in comes from the SERVER\'s list, with the same money as Phase B for a legacy loan');
   try{
-    const POLW={workingDaysPerMonth:26,payrollStartDate:'2026-12-01'};     // fortnightly: 1-15 Dec is the one due period
+    // these sections test the carry mechanics of short pay with figures above half of the pay, so the deduction cap (tests/payroll-cap.test.js) is switched off in their stored policy
+    const POLW={workingDaysPerMonth:26,payrollStartDate:'2026-12-01',deductionCapOn:false};     // fortnightly: 1-15 Dec is the one due period
     const SLP=(cycle,start,end,e,x)=>{
       const runId=cycle+'_'+start,base=cycle==='fortnightly'?13000:26000;
       return Object.assign({id:runId+'_'+e,payrollRunId:runId,month:start.slice(0,7),cycle,periodStart:start,periodEnd:end,employeeId:e,employeeName:'Employee A',
@@ -383,7 +384,7 @@ module.exports=async function(){
 
   s.section('the writer: an approval is judged on the carried shortfall too; a stored draft is not approved over a newly paid earlier payslip');
   try{
-    const POLW={workingDaysPerMonth:26,payrollStartDate:'2026-12-01'};
+    const POLW={workingDaysPerMonth:26,payrollStartDate:'2026-12-01',deductionCapOn:false};
     const mk=(extraDb)=>{
       const strip=x=>{const c=clone(x);delete c._id;return c;};
       const e=EMP({payCycle:'fortnightly',basicSalary:4000,loanBalance:8000,loanMonthlyDeduction:4000});     // pay 2000 a fortnight, installment 2000
@@ -426,7 +427,7 @@ module.exports=async function(){
 
   s.section('mark paid takes exactly the taken figures, never more than the balance; a paid payslip is never rewritten');
   try{
-    const POLW={workingDaysPerMonth:26,payrollStartDate:'2026-12-01'};
+    const POLW={workingDaysPerMonth:26,payrollStartDate:'2026-12-01',deductionCapOn:false};
     const strip=x=>{const c=clone(x);delete c._id;return c;};
     const mk=(emp,loan,extra)=>{
       const e=EMP(Object.assign({payCycle:'fortnightly'},emp));
@@ -474,7 +475,7 @@ module.exports=async function(){
   // ═════════════════════ 6b. THE CARRY AT PAYMENT (review finding 1) ═════════════════════
   s.section('mark paid re-checks the carried shortfall: two open periods carry the SAME earlier shortfall, the second one is refused once the first is paid');
   try{
-    const POLC={workingDaysPerMonth:26,payrollStartDate:'2026-11-01'};
+    const POLC={workingDaysPerMonth:26,payrollStartDate:'2026-11-01',deductionCapOn:false};
     const strip=x=>{const c=clone(x);delete c._id;return c;};
     // Employee A, fortnightly, basic 26000 (13000 a fortnight), loan 20000 at 4000 a month = 2000 a fortnight
     const EMPC=(x)=>EMP(Object.assign({payCycle:'fortnightly',loanBalance:20000,loanMonthlyDeduction:4000},x||{}));
@@ -791,7 +792,7 @@ module.exports=async function(){
   // ═════════════════════ 6c. THE LOANS COME FROM THE SERVER (review finding 2) ═════════════════════
   s.section('a save reads the person\'s loans from the server: a loan paused on another device is not deducted');
   try{
-    const POLC={workingDaysPerMonth:26,payrollStartDate:'2026-11-01'};
+    const POLC={workingDaysPerMonth:26,payrollStartDate:'2026-11-01',deductionCapOn:false};
     const strip=x=>{const c=clone(x);delete c._id;return c;};
     const EMPM=(x)=>EMP(Object.assign({payCycle:'monthly',loanBalance:12000,loanMonthlyDeduction:4000},x||{}));
     const CALCM=(x)=>CALC(Object.assign({totalAmount:12000,remainingBalance:12000,monthlyDeduction:4000,calcInstallment:4000,calcMonths:3,gradeAtApproval:'P1'},x||{}));
@@ -852,7 +853,7 @@ module.exports=async function(){
   // ═════════════════════ 7. THE SCREEN ═════════════════════
   s.section('the screen: the order, the carried lines, the loan\'s source, retired purchases, the earlier-unpaid warning');
   try{
-    const POLS={workingDaysPerMonth:26,attendanceCountsFrom:''};     // an ignored attendance window: nothing is read
+    const POLS={workingDaysPerMonth:26,attendanceCountsFrom:'',deductionCapOn:false};     // an ignored attendance window: nothing is read
     const strip=x=>{const c=clone(x);delete c._id;return c;};
     function mkS(o){
       o=o||{};
