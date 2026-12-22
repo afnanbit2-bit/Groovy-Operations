@@ -81,6 +81,24 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
   await t('a worker queries only their own (where employeeUsername == self)',()=>assertSucceeds(getDocs(query(collection(as(WORKER),'leave_adjustments'),where('employeeUsername','==','emp-a')))));
   await t('a worker cannot list everyone\'s',()=>assertFails(getDocs(collection(as(WORKER),'leave_adjustments'))));
 
+  // Annual leave starts after N months of service (Dec 2026): the worker copy carries leaveAnnualAfterMonths. The exact key list means the OLD rules refuse the new copy
+  // (run this section against ROLLBACK-firestore.rules: every allow below must FAIL there), and the NEW rules refuse the old ten-key copy.
+  console.log('hrm_policy_public/leave: leaveAnnualAfterMonths');
+  const HP='hrm_policy_public/leave';
+  const COPY=()=>({leaveActive:true,leaveFrom:'2027-01-01',leaveYearStart:'01-01',leaveDaysAnnual:7,leaveDaysCasual:5,leaveDaysSick:7,leaveHalfDayValue:0.5,leaveHalfDayMonthlyCap:1,leaveAutoDeduct:true,leaveAnnualAfterMonths:12,leaveHolidays:[],updatedAt:Date.now()});
+  const badCopy=(name,mut)=>t(name,()=>{const d=COPY();mut(d);return assertFails(setDoc(ref(AFNAN,HP),d));});
+  await env.clearFirestore();
+  await t('an owner writes the copy with leaveAnnualAfterMonths 12',()=>assertSucceeds(setDoc(ref(AFNAN,HP),COPY())));
+  await t('0 (from day one) and 36 (the most) are accepted',async()=>{await assertSucceeds(setDoc(ref(AMMAR,HP),Object.assign(COPY(),{leaveAnnualAfterMonths:0})));await assertSucceeds(setDoc(ref(AMMAR,HP),Object.assign(COPY(),{leaveAnnualAfterMonths:36})));});
+  await badCopy('37 months is refused',d=>{d.leaveAnnualAfterMonths=37;});
+  await badCopy('a negative number is refused',d=>{d.leaveAnnualAfterMonths=-1;});
+  await badCopy('a fraction is refused',d=>{d.leaveAnnualAfterMonths=1.5;});
+  await badCopy('a string is refused',d=>{d.leaveAnnualAfterMonths='12';});
+  await badCopy('the old ten-key copy (no leaveAnnualAfterMonths) is refused: the owner presses Update worker copy again',d=>{delete d.leaveAnnualAfterMonths;});
+  await t('a manager and a worker still cannot write it',async()=>{await assertFails(setDoc(ref(MUSTAFA,HP),COPY()));await assertFails(setDoc(ref(WORKER,HP),COPY()));});
+  await t('a one-key update of the months is judged on the whole document',async()=>{await assertSucceeds(updateDoc(ref(AFNAN,HP),{leaveAnnualAfterMonths:6}));await assertFails(updateDoc(ref(AFNAN,HP),{leaveAnnualAfterMonths:99}));});
+  await t('a worker reads the copy (so the portal can read the months)',()=>assertSucceeds(getDoc(ref(WORKER,HP))));
+
   await env.cleanup();
   console.log('\n'+(fail?fail+' failed, ':'')+pass+' passed');
   process.exit(fail?1:0);

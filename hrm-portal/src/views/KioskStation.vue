@@ -8,6 +8,7 @@ import NeedsRules from '@/components/NeedsRules.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import { useKioskStore, type Worker } from '@/stores/kiosk'
 import { useLeaveStore } from '@/stores/leave'
+import { dayText } from '@/logic/leave'
 import { useMeStore } from '@/stores/me'
 import { useSession } from '@/auth/session'
 import { useFeature } from '@/composables'
@@ -132,7 +133,7 @@ async function finish() {
         <template v-if="s.act === 'bal'">
           <div><h2>Your leave balance</h2><p class="kr-sub">{{ s.who.name }}, ID {{ mid4(s.who.machineId) }}.</p></div>
           <div class="kr-card">
-            <div v-if="lv.state === 'on' && bal" class="kr-bal"><div><b>{{ bal.annual.remaining ?? '-' }}</b>Annual days</div><div><b>{{ bal.casual.remaining ?? '-' }}</b>Casual days</div><div><b>{{ bal.sick.remaining ?? '-' }}</b>Sick days</div></div>
+            <div v-if="lv.state === 'on' && bal" class="kr-bal"><div v-if="s.who && lv.annualHeld(s.who.id)"><b>-</b>Annual from {{ dayText(lv.annualFrom(s.who.id)) }}</div><div v-else><b>{{ bal.annual.remaining ?? '-' }}</b>Annual days</div><div><b>{{ bal.casual.remaining ?? '-' }}</b>Casual days</div><div><b>{{ bal.sick.remaining ?? '-' }}</b>Sick days</div></div>
             <p v-else class="kr-sub">Leave is not switched on yet, so there is no balance to show.</p>
             <div class="kr-row"><button class="kr-go" type="button" @click="reset">Done</button></div>
           </div>

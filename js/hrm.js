@@ -2052,7 +2052,7 @@ async function _computeAttendanceRange(startDay,endDay,opts){
       const abs=absAll[e._id];
       if(!abs||!abs.length)return;
       const b=byEmp[e._id];
-      hleaveDeriveAuto(lpol,rowsBy[e._id]||[],e._id,abs,autoCtx.adjustments).forEach(ev=>{
+      hleaveDeriveAuto(lpol,rowsBy[e._id]||[],e._id,abs,autoCtx.adjustments,joinFrom[e._id]).forEach(ev=>{
         if(ev.d<startDay||ev.d>lastDay)return;
         if(ev.reversed){b.absent-=ev.n;(b.autoReversed=b.autoReversed||[]).push({d:ev.d,n:ev.n});return;}
         const covered=ev.taken.reduce((n,x)=>n+x.days,0);
@@ -5209,6 +5209,7 @@ const POLICY_DEFS=[
   {key:'leaveDaysAnnual',label:'Annual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per leave year. 0 = not set (annual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
   {key:'leaveDaysCasual',label:'Casual Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per leave year. 0 = not set (casual leave then cannot be requested)',type:'number',min:0,max:366,def:0},
   {key:'leaveDaysSick',label:'Sick Leave Days Per Year',desc:'TO BE CONFIRMED WITH THE ACCOUNTANT. Paid days per leave year. 0 = not set (sick leave then cannot be requested)',type:'number',min:0,max:366,def:0},
+  {key:'leaveAnnualAfterMonths',label:'Annual Leave Starts After (months)',desc:'Months of continuous service, counted from the join date, before Annual leave can be used. 0 = from day one. Casual and Sick leave are always from day one. A person with no join date on file counts as eligible',type:'number',min:0,max:36,errorText:'Enter a whole number from 0 to 36',def:12},
   {key:'leaveHalfDayValue',label:'A Half-Day Counts As (days)',desc:'What a half-day takes from the yearly days of its type: 0.5 (half a day) or 1 (a full day)',type:'select',options:['0.5','1'],def:'0.5'},
   {key:'leaveHalfDayMonthlyCap',label:'Half-Days A Month (per person)',desc:'The most half-day requests one person can have in one calendar month. A second one in the same month is refused. 0 = no half-days',type:'number',min:0,max:31,errorText:'Enter a whole number from 0 to 31',def:1},
   {key:'leaveAutoDeduct',label:'Auto-Deduct Absences From Leave',desc:'When ON (and leave is in force), a working day with no punch and no request takes 1 day from Annual, then Casual, instead of being docked from pay. When both are used up the day stays an absence. Sick leave is never taken automatically. Late and short days are never taken',type:'toggle',def:true},

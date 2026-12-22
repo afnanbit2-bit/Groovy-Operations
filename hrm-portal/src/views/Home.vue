@@ -25,6 +25,7 @@ import { kioskAllowed } from '@/logic/kiosk'
 import { audienceKind } from '@/logic/announcements'
 import { LEAVE_TYPE_INFO, addDays } from '@/logic/leave'
 import { dayShort, dayWords, homeRule } from '@/logic/leaveWords'
+import { annualStartLine } from '@/logic/leave'
 import { PAID_TYPES, TYPE_NAME, nf } from '@/logic/leaveBoard'
 import { whenText, stamp, clock12 } from '@/logic/dates'
 import { DEFAULT_FILTERS } from '@/logic/reports'
@@ -125,7 +126,9 @@ const myEmp = ref('')
 onMounted(async () => (myEmp.value = (await lv.myEmpId()) || ''))
 const myBal = computed(() => (lv.status === 'ready' && lv.state === 'on' && myEmp.value ? lv.balanceFor(myEmp.value) : null))
 const leftOf = (t: 'annual' | 'casual' | 'sick') => (myBal.value && myBal.value[t].allowance != null ? Math.max(0, myBal.value[t].remaining ?? 0) : 0)
-const leaveDone = computed(() => lv.autoWanted && !!myBal.value && myBal.value.annual.allowance != null && myBal.value.casual.allowance != null && leftOf('annual') <= 0 && leftOf('casual') <= 0)
+const myHeld = computed(() => !!myEmp.value && lv.annualHeld(myEmp.value))
+const myTiles = computed(() => PAID_TYPES.filter((t) => t !== 'annual' || !myHeld.value))
+const leaveDone = computed(() => lv.autoWanted && !!myBal.value && myBal.value.casual.allowance != null && leftOf('casual') <= 0 && (myHeld.value || (myBal.value.annual.allowance != null && leftOf('annual') <= 0)))
 /** the newest day taken automatically (not reversed), shown for two weeks as the alert row */
 const lastAuto = computed(() => (lv.status === 'ready' && lv.state === 'on' && myEmp.value ? lv.autoEvents(myEmp.value).filter((e) => !e.reversed).find((e) => e.d >= addDays(lv.today, -14)) || null : null))
 const myPending = computed(() => (lv.status === 'ready' && lv.state === 'on' && myEmp.value ? lv.rows.filter((r) => r.employeeId === myEmp.value && r.status === 'pending').length : null))
@@ -185,14 +188,15 @@ async function gotIt(id?: string) {
           <div class="kch"><b>Leave</b><span v-if="lv.state === 'upcoming'" class="la-pill a">Not open yet</span><span v-else-if="lv.state === 'on'" class="la-pill n">{{ lv.year }}</span></div>
           <div class="kcb" style="display: flex; flex-direction: column; gap: 10px">
             <template v-if="lv.state === 'on' && myBal">
+              <div v-if="myHeld" class="la-note" role="status" data-testid="home-annual-starts"><Icon name="cal" :size="16" /><span>{{ annualStartLine(lv.policy, lv.annualFrom(myEmp)) }}</span></div>
               <div class="la-g3">
-                <div v-for="t in PAID_TYPES" :key="t" class="la-tile" :class="{ zero: myBal[t].allowance != null && leftOf(t) <= 0 }" :style="{ '--c': `var(--la-t-${t})`, '--hz': `var(--la-hz-${t})` }" :data-mini="t"><div class="tn"><span class="la-sw" /> {{ TYPE_NAME[t] }}</div><div class="big la-num">{{ nf(leftOf(t)) }}<small>left</small></div></div>
+                <div v-for="t in myTiles" :key="t" class="la-tile" :class="{ zero: myBal[t].allowance != null && leftOf(t) <= 0 }" :style="{ '--c': `var(--la-t-${t})`, '--hz': `var(--la-hz-${t})` }" :data-mini="t"><div class="tn"><span class="la-sw" /> {{ TYPE_NAME[t] }}</div><div class="big la-num">{{ nf(leftOf(t)) }}<small>left</small></div></div>
               </div>
               <div v-if="leaveDone" class="la-note warn" role="alert" data-testid="home-finished"><Icon name="alert" :size="16" /><span>Both leave types are finished. The next absence is cut from pay.</span></div>
             </template>
             <div v-else-if="lv.state === 'upcoming'" class="la-opens" role="status" data-testid="home-opens"><Icon name="cal" :size="18" /><div><b>Leave opens on {{ dayWords(lv.policy.from) }}</b><div class="la-sub" style="margin: 2px 0 0">Your days left show here from that day.</div></div></div>
             <div v-else class="sa-bd">{{ lv.status === 'ready' ? 'Shown once leave is switched on for you.' : dash }}</div>
-            <div v-if="lv.state === 'on' || lv.state === 'upcoming'" class="sa-bd" data-testid="home-rule">{{ homeRule(lv.policy) }}</div>
+            <div v-if="lv.state === 'on' || lv.state === 'upcoming'" class="sa-bd" data-testid="home-rule">{{ homeRule(lv.policy, myHeld) }}</div>
             <div v-if="lv.state === 'on' || lv.state === 'upcoming'"><button class="btn out sm" type="button" @click="router.push('/leave-self')">{{ lv.state === 'on' ? 'Open My leave' : 'Read how leave works' }}</button></div>
           </div>
         </section>

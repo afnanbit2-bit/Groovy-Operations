@@ -1,11 +1,11 @@
 // The worker-readable copy of the leave rules: hrm_policy_public/leave. hrm_policies is owners/managers only, so without this a worker cannot see their yearly days or what is left.
 // Pure: no store, no clock. The Policy save path writes it (stores/policy.ts) and the worker's My leave reads it (stores/leave.ts). Same shape and checks as the firestore.rules block hppOk.
-import { holidayDates, isDay, leaveYearStartOf } from './leave'
+import { ANNUAL_AFTER_DEFAULT, ANNUAL_AFTER_MAX, holidayDates, isDay, leaveYearStartOf } from './leave'
 
 export const LEAVE_MIRROR_COLLECTION = 'hrm_policy_public'
 export const LEAVE_MIRROR_DOC = 'leave'
 /** The policy keys the copy carries (stored names). Saving any other policy key never touches the copy (except the three that decide which days are holidays, see LEAVE_MIRROR_TRIGGERS). */
-export const LEAVE_MIRROR_KEYS = ['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveHolidays'] as const
+export const LEAVE_MIRROR_KEYS = ['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveAnnualAfterMonths', 'leaveHolidays'] as const
 /** Saving one of these rebuilds the copy: the leave keys, and the holiday list with the switch that decides when it counts (leaveHolidays is derived from them). */
 export const LEAVE_MIRROR_TRIGGERS: readonly string[] = [...LEAVE_MIRROR_KEYS.filter((k) => k !== 'leaveHolidays'), 'holidays', 'shiftTemplatesActive', 'shiftTemplatesFrom']
 export interface LeaveMirror {
@@ -21,6 +21,8 @@ export interface LeaveMirror {
   leaveHalfDayMonthlyCap: number
   /** absences with no request come off Annual, then Casual */
   leaveAutoDeduct: boolean
+  /** months of continuous service before Annual leave starts (0 = from day one; a copy without it means 12) */
+  leaveAnnualAfterMonths: number
   /** the public-holiday dates in force (sorted, at most 60): so a worker's own list of automatic days never counts a holiday */
   leaveHolidays: string[]
   updatedAt: number
@@ -32,6 +34,10 @@ const days = (v: unknown): number => {
   return v !== '' && v != null && isFinite(n) && Math.floor(n) === n && n >= 0 && n <= 366 ? n : 0
 }
 const day = (v: unknown): string => (isDay(v) ? v : '')
+const annualAfter = (v: unknown): number => {
+  const n = Number(v)
+  return v !== '' && v != null && isFinite(n) && Math.floor(n) === n && n >= 0 && n <= ANNUAL_AFTER_MAX ? n : ANNUAL_AFTER_DEFAULT
+}
 const cap = (v: unknown): number => {
   const n = Number(v)
   return v !== '' && v != null && isFinite(n) && Math.floor(n) === n && n >= 0 && n <= 31 ? n : 1
@@ -50,6 +56,7 @@ export function leaveMirrorOf(policy: Record<string, unknown> | null | undefined
     leaveHalfDayValue: Number(p.leaveHalfDayValue) === 1 ? 1 : 0.5,
     leaveHalfDayMonthlyCap: cap(p.leaveHalfDayMonthlyCap),
     leaveAutoDeduct: p.leaveAutoDeduct !== false,
+    leaveAnnualAfterMonths: annualAfter(p.leaveAnnualAfterMonths),
     leaveHolidays: holidayDates(p).slice(0, 60),
     updatedAt: now,
   }
@@ -64,6 +71,8 @@ export function leaveMirrorRead(raw: Record<string, unknown> | null | undefined)
   if (typeof raw.leaveHalfDayValue === 'number') out.leaveHalfDayValue = raw.leaveHalfDayValue
   if (typeof raw.leaveHalfDayMonthlyCap === 'number') out.leaveHalfDayMonthlyCap = raw.leaveHalfDayMonthlyCap
   if (typeof raw.leaveAutoDeduct === 'boolean') out.leaveAutoDeduct = raw.leaveAutoDeduct
+  // a copy written before the 12-month rule has no such key: the rule's default (12) applies
+  if (typeof raw.leaveAnnualAfterMonths === 'number') out.leaveAnnualAfterMonths = raw.leaveAnnualAfterMonths
   return out
 }
 /** The holiday dates a worker's copy carries ([] for a copy without them). */

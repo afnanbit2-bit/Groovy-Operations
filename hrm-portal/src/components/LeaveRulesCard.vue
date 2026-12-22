@@ -8,7 +8,7 @@ import Icon from './Icon.vue'
 import { useDefsStore } from '@/stores/policy'
 import { useEmployeesStore } from '@/stores/employees'
 import { useToast } from '@/composables'
-import { APPROVERS_MAX, approversOf, leaveCan, leavePolicy, leaveYearStartOf } from '@/logic/leave'
+import { ANNUAL_AFTER_MAX, APPROVERS_MAX, approversOf, leaveCan, leavePolicy, leaveYearStartOf } from '@/logic/leave'
 import { PAID_TYPES, MONTH_NAMES, TYPE_NAME, daysInMonthMax, halfDayRule, yearRule } from '@/logic/leaveBoard'
 import { fmtDate } from '@/logic/format'
 import { isActiveEmployee } from '@/logic/active'
@@ -17,8 +17,8 @@ const ps = useDefsStore()
 const emps = useEmployeesStore()
 const toast = useToast()
 const KEYS = { annual: 'leaveDaysAnnual', casual: 'leaveDaysCasual', sick: 'leaveDaysSick' } as const
-const LEAVE_LOG = new Set(['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveApprovers'])
-const LABEL: Record<string, string> = { leaveActive: 'Leave Active', leaveFrom: 'Leave opens on', leaveYearStart: 'Leave year starts on', leaveDaysAnnual: 'Annual days a year', leaveDaysCasual: 'Casual days a year', leaveDaysSick: 'Sick days a year', leaveHalfDayValue: 'A half-day counts as', leaveHalfDayMonthlyCap: 'Most half-days a month', leaveAutoDeduct: 'Auto-deduct absences', leaveApprovers: 'Who approves leave' }
+const LEAVE_LOG = new Set(['leaveActive', 'leaveFrom', 'leaveYearStart', 'leaveDaysAnnual', 'leaveDaysCasual', 'leaveDaysSick', 'leaveHalfDayValue', 'leaveHalfDayMonthlyCap', 'leaveAutoDeduct', 'leaveAnnualAfterMonths', 'leaveApprovers'])
+const LABEL: Record<string, string> = { leaveActive: 'Leave Active', leaveFrom: 'Leave opens on', leaveYearStart: 'Leave year starts on', leaveDaysAnnual: 'Annual days a year', leaveDaysCasual: 'Casual days a year', leaveDaysSick: 'Sick days a year', leaveHalfDayValue: 'A half-day counts as', leaveHalfDayMonthlyCap: 'Most half-days a month', leaveAutoDeduct: 'Auto-deduct absences', leaveAnnualAfterMonths: 'Annual leave starts after (months)', leaveApprovers: 'Who approves leave' }
 
 onMounted(() => { void emps.load() })
 
@@ -29,7 +29,7 @@ const err = ref('')
 const busy = ref(false)
 const pick = ref(false)
 const pq = ref('')
-const draft = ref({ on: false, from: '', annual: 0, casual: 0, sick: 0, month: 1, day: 1, hv: '0.5', cap: 1, auto: true, appr: [] as string[] })
+const draft = ref({ on: false, from: '', annual: 0, casual: 0, sick: 0, month: 1, day: 1, hv: '0.5', cap: 1, auto: true, after: 12, appr: [] as string[] })
 
 const stored = computed(() => ({
   on: ps.valueOf('leaveActive') === true,
@@ -41,9 +41,10 @@ const stored = computed(() => ({
   hv: pol.value.halfDayValue === 1 ? '1' : '0.5',
   cap: pol.value.halfDayMonthlyCap,
   auto: pol.value.autoDeduct,
+  after: pol.value.annualAfter,
   appr: pol.value.approvers.slice(),
 }))
-const shown = computed(() => (editing.value ? draft.value : { on: stored.value.on, from: stored.value.from, annual: stored.value.annual, casual: stored.value.casual, sick: stored.value.sick, hv: stored.value.hv, cap: stored.value.cap, auto: stored.value.auto, appr: stored.value.appr }))
+const shown = computed(() => (editing.value ? draft.value : { on: stored.value.on, from: stored.value.from, annual: stored.value.annual, casual: stored.value.casual, sick: stored.value.sick, hv: stored.value.hv, cap: stored.value.cap, auto: stored.value.auto, after: stored.value.after, appr: stored.value.appr }))
 const tileDays = (t: 'annual' | 'casual' | 'sick') => shown.value[t]
 const ysDraft = computed(() => String(draft.value.month).padStart(2, '0') + '-' + String(draft.value.day).padStart(2, '0'))
 // the rule lines follow what is being edited, so the owner sees the effect before saving
@@ -86,6 +87,7 @@ const changes = computed(() => {
   if (d.hv !== s.hv) out.push(['leaveHalfDayValue', d.hv])
   if (d.cap !== s.cap) out.push(['leaveHalfDayMonthlyCap', String(d.cap)])
   if (d.auto !== s.auto) out.push(['leaveAutoDeduct', String(d.auto)])
+  if (d.after !== s.after) out.push(['leaveAnnualAfterMonths', String(d.after)])
   if (d.appr.join(',') !== s.appr.join(',')) out.push(['leaveApprovers', d.appr.join(',')])
   return out
 })
@@ -95,7 +97,7 @@ const logWhen = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'n
 
 function start() {
   const [m, d] = stored.value.ys.split('-').map(Number)
-  draft.value = { on: stored.value.on, from: stored.value.from, annual: stored.value.annual, casual: stored.value.casual, sick: stored.value.sick, month: m, day: d, hv: stored.value.hv, cap: stored.value.cap, auto: stored.value.auto, appr: stored.value.appr.slice() }
+  draft.value = { on: stored.value.on, from: stored.value.from, annual: stored.value.annual, casual: stored.value.casual, sick: stored.value.sick, month: m, day: d, hv: stored.value.hv, cap: stored.value.cap, auto: stored.value.auto, after: stored.value.after, appr: stored.value.appr.slice() }
   reason.value = ''
   err.value = ''
   pick.value = false
@@ -111,6 +113,9 @@ function step(t: 'annual' | 'casual' | 'sick', by: number) {
 }
 function stepCap(by: number) {
   draft.value = { ...draft.value, cap: Math.max(0, Math.min(31, draft.value.cap + by)) }
+}
+function stepAfter(by: number) {
+  draft.value = { ...draft.value, after: Math.max(0, Math.min(ANNUAL_AFTER_MAX, draft.value.after + by)) }
 }
 function setMonth(m: number) {
   draft.value = { ...draft.value, month: m, day: Math.min(draft.value.day, daysInMonthMax(m)) }
@@ -185,6 +190,16 @@ async function save() {
           </div>
         </div>
       </div>
+      <div class="la-frow" data-testid="annual-after">
+        <div class="l"><b>Annual leave starts after</b><span>Months of continuous service. 0 means from day one. Casual and Sick start on day one.</span></div>
+        <div v-if="editing" class="la-step inline" role="group" aria-label="Annual leave starts after">
+          <button type="button" aria-label="One month less" :disabled="draft.after <= 0" @click="stepAfter(-1)"><Icon name="minus" :size="16" /></button>
+          <output class="la-num" data-testid="annual-after-val">{{ draft.after }}</output>
+          <button type="button" aria-label="One month more" :disabled="draft.after >= ANNUAL_AFTER_MAX" @click="stepAfter(1)"><Icon name="plus" :size="16" /></button>
+          <span class="la-hint" style="margin: 0">months</span>
+        </div>
+        <b v-else class="la-num" data-testid="annual-after-shown">{{ stored.after }} {{ stored.after === 1 ? 'month' : 'months' }}</b>
+      </div>
     </div>
 
     <div class="la-card" data-testid="rules-half">
@@ -218,7 +233,7 @@ async function save() {
       <div class="la-frow" :class="{ dim: !shown.auto }" data-testid="auto-order">
         <div class="l"><b>Order days are taken</b><span>Fixed. It follows the order below.</span></div>
         <ol class="la-chain">
-          <li><i>1</i><b>Annual</b><span>Taken first, 1 day</span></li>
+          <li><i>1</i><b>Annual</b><span>Taken first, 1 day, once Annual has started</span></li>
           <li><i>2</i><b>Casual</b><span>Taken when Annual is used up, 1 day</span></li>
           <li><i>3</i><b>Absence</b><span>Both used up: the day is an absence and pay is cut</span></li>
         </ol>

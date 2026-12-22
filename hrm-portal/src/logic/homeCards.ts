@@ -65,10 +65,11 @@ export function advanceCard(rows: AdvanceRequest[]): AdvanceCard {
 export interface LeaveLine { type: PaidType; name: string; remaining: number; allowance: number; pct: number }
 export interface LeaveCardData { lines: LeaveLine[]; next: { text: string } | null }
 /** `bal` = the person's balance with the automatic days already in it (the leave store's balanceFor); without it the days left come from requests alone, as before. */
-export function leaveCard(policy: LeavePolicy, rows: LeaveRow[], empId: string, year: string, today: string, bal?: ReturnType<typeof balance>): LeaveCardData {
+export function leaveCard(policy: LeavePolicy, rows: LeaveRow[], empId: string, year: string, today: string, bal?: ReturnType<typeof balance>, skipAnnual = false): LeaveCardData {
   const b = bal || balance(policy, rows, empId, year)
   const lines: LeaveLine[] = []
   for (const t of PAID_TYPES) {
+    if (skipAnnual && t === 'annual') continue
     const a = b[t].allowance
     if (a == null) continue
     const rem = Math.max(0, b[t].remaining ?? 0)
