@@ -1,39 +1,57 @@
 #!/usr/bin/env bash
 # Writes the result of one publisher run to the log branch (default rules-live-log), where every session can read it
 # with plain git: runs/<request id>/, live/<rollback file>, live/LATEST.rules + LATEST.json, LEDGER.md.
+# LEDGER.md here IS the live ledger: the workflow writes the row, nobody copies it by hand.
 # Runs in the `record` job, which holds NO Google secret. Env: OUT_DIR, REQUEST_ID, REMOTE_URL, LOG_BRANCH, RUN_URL,
-# RUN_RESULT (result of the publish job), MODE.
+# MODE, RUN_RESULT (result of the last job that should have written a result), and optionally
+# OUT_DIRS = "dir1:dir2:dir3": the result folders of the jobs read, preview, publish IN THAT ORDER; they are merged
+# into OUT_DIR, a later job's result.json / summary.md replacing an earlier one's.
 set -euo pipefail
 OUT_DIR="${OUT_DIR:?}"; REQUEST_ID="${REQUEST_ID:?}"; REMOTE_URL="${REMOTE_URL:?}"; LOG_BRANCH="${LOG_BRANCH:-rules-live-log}"
 case "$REQUEST_ID" in *[!A-Za-z0-9._-]*|.*) echo "bad request id"; exit 1;; esac
 W="$(mktemp -d)"
 mkdir -p "$OUT_DIR"
-if [ ! -f "$OUT_DIR/result.json" ]; then
-  # the publish job never ran the tool: approval rejected or timed out, runner failure, self-test failure
-  printf '{"tool":"rules-publish","mode":"%s","status":"not-run","stop":"JOB_%s","exit":null,"message":"The publish job ended as %s before the tool wrote a result (approval rejected or expired, or a setup step failed). Nothing was changed. See the run page."}\n' "${MODE:-}" "${RUN_RESULT:-unknown}" "${RUN_RESULT:-unknown}" > "$OUT_DIR/result.json"
+if [ -n "${OUT_DIRS:-}" ]; then
+  IFS=':' read -r -a parts <<< "$OUT_DIRS"
+  for d in "${parts[@]}"; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*; do [ -f "$f" ] && cp "$f" "$OUT_DIR/$(basename "$f")"; done
+  done
 fi
+if [ ! -f "$OUT_DIR/result.json" ]; then
+  # no job ran the tool: runner failure, self-test failure, bad request
+  printf '{"tool":"rules-publish","mode":"%s","status":"not-run","stop":"JOB_%s","exit":null,"message":"The run ended as %s before the tool wrote a result (a setup step failed or the request was refused). Nothing was changed. See the run page."}\n' "${MODE:-}" "${RUN_RESULT:-unknown}" "${RUN_RESULT:-unknown}" > "$OUT_DIR/result.json"
+fi
+# a publish that was previewed but whose release job did not run to a result: approval rejected, expired or cancelled
+node -e '
+  const fs=require("fs"),f=process.argv[1]+"/result.json",r=JSON.parse(fs.readFileSync(f,"utf8")),res=process.argv[2]||"unknown";
+  if(r.status==="previewed"&&res!=="success"){r.previewStatus="previewed";r.status="not-published";r.stop="JOB_"+res;r.exit=null;
+    r.message="Previewed ("+(r.candidate&&r.candidate.md5)+" on live "+(r.live&&r.live.md5)+"), but the release job ended as "+res+" (approval rejected, not given yet, or cancelled). Nothing was changed.";
+    fs.writeFileSync(f,JSON.stringify(r,null,2)+"\n");}
+' "$OUT_DIR" "${RUN_RESULT:-unknown}"
 for attempt in 1 2 3 4; do
   rm -rf "$W"; mkdir -p "$W"; cd "$W"
   git init -q .; git config user.name "rules-publish"; git config user.email "rules-publish@users.noreply.github.com"
   git remote add origin "$REMOTE_URL"
   if git fetch -q --depth=1 origin "refs/heads/$LOG_BRANCH" 2>/dev/null; then git checkout -q -B "$LOG_BRANCH" FETCH_HEAD; else git checkout -q --orphan "$LOG_BRANCH"; fi
-  [ -f README.md ] || printf '# Firestore rules live log (written by .github/workflows/publish-firestore-rules.yml)\n\n- `live/LATEST.rules` + `live/LATEST.json`: the live ruleset as last fetched.\n- `live/ROLLBACK-live-*.rules`: every live text seen before a run (rollback copies).\n- `runs/<request id>/result.json`: the outcome of each run.\n- `LEDGER.md`: one row per release made by the workflow.\n\nNever edit by hand.\n' > README.md
+  [ -f README.md ] || printf '# Firestore rules live log (written by .github/workflows/publish-firestore-rules.yml)\n\n- `live/LATEST.rules` + `live/LATEST.json`: the live ruleset as last fetched.\n- `live/ROLLBACK-live-*.rules`: every live text seen before a run (rollback copies).\n- `runs/<request id>/result.json`: the outcome of each run (`preview.json`, `preview.diff`: what the reviewer was shown).\n- `LEDGER.md`: THE live ledger: one row per release made by the workflow.\n\nNever edit by hand.\n' > README.md
   rm -rf "runs/$REQUEST_ID"; mkdir -p "runs/$REQUEST_ID" live
-  for f in result.json summary.md candidate.stripped.rules; do [ -f "$OUT_DIR/$f" ] && cp "$OUT_DIR/$f" "runs/$REQUEST_ID/$f"; done
+  for f in result.json summary.md candidate.stripped.rules preview.json preview.diff; do [ -f "$OUT_DIR/$f" ] && cp "$OUT_DIR/$f" "runs/$REQUEST_ID/$f"; done
   printf '%s\n' "${RUN_URL:-}" > "runs/$REQUEST_ID/run-url.txt"
   for f in "$OUT_DIR"/ROLLBACK-live-*.rules; do
     [ -f "$f" ] || continue
     cp "$f" "live/$(basename "$f")"
-    # LATEST = live after this run: the released text if this run published, else the text fetched
-    cp "$f" live/LATEST.rules
   done
   node -e '
-    const fs=require("fs"),c=require("crypto");const r=JSON.parse(fs.readFileSync(process.argv[1]+"/result.json","utf8"));
-    if(r.status==="published"){fs.copyFileSync(process.argv[1]+"/candidate.stripped.rules","live/LATEST.rules");
+    const fs=require("fs"),c=require("crypto"),out=process.argv[1];const r=JSON.parse(fs.readFileSync(out+"/result.json","utf8"));
+    // LATEST = live after this run: the released text if this run published, else the text it last fetched from Google
+    let latest=null;
+    if(r.status==="published"){latest=out+"/candidate.stripped.rules";
       const head="| UTC time | who | live md5 | bytes | what changed | rollback file |\n|---|---|---|---|---|---|\n";
-      if(!fs.existsSync("LEDGER.md"))fs.writeFileSync("LEDGER.md","# Releases made by the publish workflow (copy each row into docs/claude/rules-publish-protocol.md)\n\n"+head);
+      if(!fs.existsSync("LEDGER.md"))fs.writeFileSync("LEDGER.md","# LIVE LEDGER: every release made by the publish workflow (newest last). Written by the workflow.\n\n"+head);
       fs.appendFileSync("LEDGER.md",r.ledgerRow+"\n");}
-    if(fs.existsSync("live/LATEST.rules")&&(r.live||r.released)){const t=fs.readFileSync("live/LATEST.rules");const x=r.released||r.live;
+    else if(r.live&&r.live.file&&/^ROLLBACK-live-[0-9a-z-]+\.rules$/.test(r.live.file)&&fs.existsSync(out+"/"+r.live.file))latest=out+"/"+r.live.file;
+    if(latest){fs.copyFileSync(latest,"live/LATEST.rules");const t=fs.readFileSync("live/LATEST.rules");const x=r.released||r.live;
       fs.writeFileSync("live/LATEST.json",JSON.stringify({md5:c.createHash("md5").update(t).digest("hex"),bytes:t.length,rulesetName:x.rulesetName,releasedAt:x.updateTime,seenAt:r.endedAt,request:process.argv[2]},null,2)+"\n");}
   ' "$OUT_DIR" "$REQUEST_ID"
   git add -A

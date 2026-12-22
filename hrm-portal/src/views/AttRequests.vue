@@ -11,7 +11,7 @@ import { useSession } from '@/auth/session'
 import { useActor } from '@/stores/p6'
 import { useFeature, useToast } from '@/composables'
 import { whyOff } from '@/data/offReasons'
-import { ATT_FIXES, ATT_NOTE_MAX, ATT_REASONS, attFixText, type AttRequest } from '@/logic/requests'
+import { ATT_FIXES, ATT_NOTE_MAX, ATT_REASONS, attFixText, attNoteText, type AttRequest } from '@/logic/requests'
 import { whenText } from '@/logic/dates'
 import { todayKarachi } from '@/logic/leave'
 
@@ -93,7 +93,7 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
           <article v-for="r in mine" :key="r._id" class="sb-req">
             <div class="hd"><b>{{ whenText(r.day) }}</b><span class="pill" :class="THEME[r.status]">{{ LABEL[r.status] }}</span></div>
             <div class="sb-kv"><span>{{ r.reason }}</span><span>{{ attFixText(r) }}</span></div>
-            <p>{{ r.note }}</p>
+            <p>{{ attNoteText(r) }}</p>
             <div v-if="r.decisionNote" class="hist">{{ r.decidedByName }}: {{ r.decisionNote }}</div>
           </article>
           <div v-if="!mine.length" class="emp"><b>No requests yet</b><p>What you send shows here with its status.</p></div>
@@ -108,7 +108,7 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
           <tbody>
             <tr v-if="!rq.att.length"><td colspan="6" style="height: auto; position: static"><div class="emp"><b>No requests</b><p>When a worker sends one it appears here.</p></div></td></tr>
             <tr v-for="r in rq.att" :key="r._id">
-              <td><b>{{ r.employeeName }}</b><br /><small class="muted">{{ r.note }}</small></td>
+              <td><b>{{ r.employeeName }}</b><br /><small class="muted">{{ attNoteText(r) }}</small></td>
               <td>{{ whenText(r.day) }}</td><td>{{ r.reason }}</td><td>{{ attFixText(r) }}</td>
               <td><span class="pill" :class="THEME[r.status]">{{ LABEL[r.status] }}</span></td>
               <td>

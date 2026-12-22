@@ -182,7 +182,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: {
       employee: 'employeeId', employee_name: 'employeeName', amount: 'amount', reason: 'reason', requested_by: 'requestedBy', requested_at: 'requestedAt', status: 'status',
       approved_by: 'approvedBy', approved_at: 'approvedAt', rejection_reason: 'rejectionReason', notes: 'notes', repayment_months: 'monthDeductionPlan', remaining_balance: 'remainingBalance', repaid_at: 'repaidAt',
-      paid_via: 'paidVia', paid_on: 'paidOn', paid_by: 'paidBy',
+      paid_via: 'paidVia', paid_on: 'paidOn', paid_by: 'paidBy', edited_at: 'editedAt', edited_by: 'editedBy', edited_by_name: 'editedByName',
     },
     create: {
       keys: ['id', 'employeeId', 'employeeName', 'amount', 'reason', 'requestedBy', 'requestedAt', 'status', 'approvedBy', 'approvedAt', 'rejectionReason', 'paidVia', 'paidOn', 'paidBy', 'notes', 'monthDeductionPlan', 'remainingBalance'],
@@ -202,11 +202,11 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
     fields: {
-      employee: 'employeeId', employee_name: 'employeeName', employee_username: 'employeeUsername', day: 'day', reason: 'reason', fix: 'fix', time: 'time', note: 'note',
+      employee: 'employeeId', employee_name: 'employeeName', employee_username: 'employeeUsername', day: 'day', reason: 'reason', fix: 'fix', time: 'time', out_time: 'outTime', note: 'note',
       status: 'status', created_at: 'createdAt', decided_by: 'decidedBy', decided_by_name: 'decidedByName', decided_at: 'decidedAt', decision_note: 'decisionNote',
     },
     create: {
-      keys: ['employeeId', 'employeeName', 'employeeUsername', 'day', 'reason', 'fix', 'time', 'note', 'status', 'createdAt', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote'],
+      keys: ['employeeId', 'employeeName', 'employeeUsername', 'day', 'reason', 'fix', 'time', 'outTime', 'note', 'status', 'createdAt', 'decidedBy', 'decidedByName', 'decidedAt', 'decisionNote'],
       ownerField: 'employeeId', ownerUsername: 'employeeUsername',
       initial: { status: 'waiting', decidedBy: '', decidedByName: '', decidedAt: 0, decisionNote: '' },
     },
@@ -459,7 +459,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     collection: 'loans',
     scope: 'own',
     own: { kind: 'field', field: 'employeeId' },
-    fields: identity(['id', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedByU', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia', 'requestNote', 'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'policySnapshot', 'rejectedBy', 'rejectedByName', 'rejectedAt', 'rejectReason', 'removedAt', 'removedBy', 'removedByName', 'removeReason', 'removedFromStatus', 'removedEmployeeEffect', 'installmentSetBy', 'installmentSetByName', 'installmentSetAt', 'installmentSuggested', 'completedAt', 'loanType', 'amount', 'installment']),
+    fields: identity(['id', 'employeeId', 'employeeName', 'startMonth', 'endMonth', 'reason', 'approvedBy', 'approvedByU', 'approvedAt', 'status', 'paidVia', 'paidOn', 'remainingBalance', 'paymentHistory', 'notes', 'eligibility', 'override', 'requestedBy', 'requestedByName', 'requestedAt', 'createdVia', 'requestNote', 'calcInstallment', 'calcMonths', 'gradeAtApproval', 'principal', 'interestAmount', 'totalAmount', 'monthlyDeduction', 'totalMonths', 'basisAmount', 'basisKind', 'policySnapshot', 'rejectedBy', 'rejectedByName', 'rejectedAt', 'rejectReason', 'removedAt', 'removedBy', 'removedByName', 'removeReason', 'removedFromStatus', 'removedEmployeeEffect', 'installmentSetBy', 'installmentSetByName', 'installmentSetAt', 'installmentSuggested', 'completedAt', 'loanType', 'amount', 'installment', 'editedAt', 'editedBy', 'editedByName']),
     staffAdd: true,
     staffUpdate: ['status'],
     staffTx: true,

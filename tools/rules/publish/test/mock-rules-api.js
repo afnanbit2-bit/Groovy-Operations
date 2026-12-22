@@ -16,6 +16,7 @@ function start(opts) {
   const add = content => { const name = P + '/rulesets/' + String(++st.seq).padStart(4, '0') + '-' + crypto.randomBytes(4).toString('hex'); st.rulesets.set(name, { name, createTime: new Date().toISOString(), source: { files: [{ name: 'firestore.rules', content }] } }); return name; };
   st.release = { name: P + '/releases/cloud.firestore', rulesetName: add(opts.liveContent), createTime: '2026-12-20T14:43:51.000Z', updateTime: '2026-12-20T14:43:51.000Z' };
   st.publishElsewhere = content => { st.release.rulesetName = add(content); st.release.updateTime = new Date().toISOString(); };
+  st.addRuleset = add;
 
   const send = (res, code, obj) => { const b = JSON.stringify(obj); res.writeHead(code, { 'content-type': 'application/json' }); res.end(b); };
   const err = (res, code, status, message) => send(res, code, { error: { code, message, status } });
@@ -44,8 +45,14 @@ function start(opts) {
       if (req.method === 'GET' && url === '/v1/' + st.release.name) {
         const out = Object.assign({}, st.release);
         st.getReleaseCount = (st.getReleaseCount || 0) + 1;
-        if (B.concurrentPublishAt && st.getReleaseCount === B.concurrentPublishAt) { st.publishElsewhere(B.concurrentContent || '// someone else\n'); return send(res, 200, st.release); }
+        if (B.concurrentPublishAt && [].concat(B.concurrentPublishAt).indexOf(st.getReleaseCount) >= 0) { st.publishElsewhere(B.concurrentContent || '// someone else\n'); return send(res, 200, st.release); }
         return send(res, 200, out);
+      }
+      if (req.method === 'GET' && url === '/v1/' + P + '/rulesets') {
+        if (B.listDenied) return err(res, 403, 'PERMISSION_DENIED', 'The caller does not have permission');
+        const f = /create_time > date\("([^"]+)"\)/.exec(new URL(req.url, 'http://x').searchParams.get('filter') || '');
+        const since = f ? Date.parse(f[1]) : 0;
+        return send(res, 200, { rulesets: [...st.rulesets.values()].filter(r => Date.parse(r.createTime) > since).map(r => ({ name: r.name, createTime: r.createTime })).reverse() });
       }
       if (req.method === 'GET' && url.indexOf('/v1/' + P + '/rulesets/') === 0) {
         const rs = st.rulesets.get(url.slice(4));
@@ -72,6 +79,7 @@ function start(opts) {
         st.lastPatchBody = json;
         if (!json || !json.release || json.release.name !== st.release.name || !st.rulesets.has(json.release.rulesetName)) return err(res, 400, 'INVALID_ARGUMENT', 'bad release body');
         if (B.sizeCapAt === 'release') return err(res, 400, 'INVALID_ARGUMENT', B.sizeMessage || SIZE_MSG);
+        if (B.foreignRulesetBeforePatch) add(B.foreignRulesetBeforePatch);   // a publish from a computer lands inside the window: its ruleset exists, this PATCH replaces its release
         st.release.rulesetName = json.release.rulesetName; st.release.updateTime = B.releaseTime || new Date().toISOString(); st.released = true;
         return send(res, 200, st.release);
       }

@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { buildAttRequest, decideAttRequest, buildAdvanceRequest, attFixText, type AttRequest } from '@/logic/requests'
+import { buildAttRequest, decideAttRequest, buildAdvanceRequest, attFixText, attNoteText, attOutTime, type AttRequest } from '@/logic/requests'
 import { buildKioskRequest, moveKiosk, kioskAllowed, findByMachineId, stationDetails, KIOSK_NEXT, KIOSK_STATUSES, type KioskRequest } from '@/logic/kiosk'
 import * as N from '@/logic/announcements'
 import { upcoming as upcomingBirthdays } from '@/logic/birthdays'
@@ -27,7 +27,19 @@ describe('attendance request state machine', () => {
     expect('error' in att({ fix: 'Whole day', time: '09:00', outTime: '' })).toBe(true)
     expect('error' in att({ fix: 'Whole day', time: '09:00', outTime: '09:00' })).toBe(true)
     const r = att({ fix: 'Whole day', time: '09:00', outTime: '18:00' })
-    expect('data' in r && r.data.time === '09:00' && r.data.note.startsWith('In 09:00, Out 18:00. ')).toBe(true)
+    expect('data' in r && r.data.time === '09:00' && r.data.outTime === '18:00' && r.data.note === 'Left on time, forgot to punch out.').toBe(true)
+  })
+  it('the note rule is judged on the worker\'s own text, not on text the portal adds', () => {
+    expect('error' in att({ fix: 'Whole day', time: '09:00', outTime: '18:00', note: 'too short' })).toBe(true)
+    expect('data' in att({ fix: 'Whole day', time: '09:00', outTime: '18:00', note: 'x'.repeat(300) })).toBe(true)
+  })
+  it('outTime is in the create payload for Whole day only', () => {
+    const w = att({ fix: 'Whole day', time: '09:00', outTime: '18:00' })
+    const i = att({ fix: 'IN', time: '09:00', outTime: '18:00' })
+    const o = att({ fix: 'OUT', time: '18:05' })
+    expect('data' in w && 'outTime' in w.data).toBe(true)
+    expect('data' in i && 'outTime' in i.data).toBe(false)
+    expect('data' in o && 'outTime' in o.data).toBe(false)
   })
   it('waiting -> approved | rejected, then final; nobody decides their own', () => {
     const r = att()
@@ -39,7 +51,16 @@ describe('attendance request state machine', () => {
     expect('error' in decideAttRequest({ ...ok.data, _id: 'x' }, 'reject', 'afnan', 'Afnan', 3000)).toBe(true)
     expect('error' in decideAttRequest(req, 'approve', 'sara', 'Sara', 2000)).toBe(true)
   })
-  it('describes the fix in words', () => expect(attFixText({ fix: 'OUT', time: '18:05' })).toContain('6:05'))
+  it('describes the fix in words', () => expect(attFixText({ fix: 'OUT', time: '18:05', note: '' })).toContain('6:05'))
+  it('a Whole day shows In and Out, and an older request with the Out time in its note still reads well', () => {
+    expect(attFixText({ fix: 'Whole day', time: '09:00', outTime: '18:00', note: 'Gate machine down.' })).toBe('Whole day present (In 9:00 am, Out 6:00 pm)')
+    const old = { fix: 'Whole day' as const, time: '09:00', note: 'In 09:00, Out 17:30. Gate machine down.' }
+    expect(attFixText(old)).toBe('Whole day present (In 9:00 am, Out 5:30 pm)')
+    expect(attNoteText(old)).toBe('Gate machine down.')
+    expect(attOutTime(old)).toBe('17:30')
+    expect(attNoteText({ fix: 'Whole day', outTime: '18:00', note: 'In 09:00, Out 17:30. typed by the worker' })).toBe('In 09:00, Out 17:30. typed by the worker')
+    expect(attFixText({ fix: 'Whole day', time: '', note: 'Gate machine down.' })).toBe('Whole day present')
+  })
 })
 
 describe('advance request', () => {
