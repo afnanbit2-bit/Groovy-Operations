@@ -1,50 +1,60 @@
 # Firestore rules PUBLISHING PROTOCOL (both Claude sessions)
 
-Project `groovy-gatepass`. Afnan's session (HRM / operations / QC) and Ammar's session (printing / embellishments / HRM portal) may BOTH publish `firestore.rules`. Because two sessions publish, live and the repo have drifted before. Follow this every time. Owner: Afnan.
+Project `groovy-gatepass`. Afnan's session (HRM / operations / QC) and Ammar's session (printing / embellishments / HRM portal) may BOTH publish `firestore.rules`. Because two sessions publish, live and the repo have drifted before, and every publish was a race. Follow this every time. Owner: Afnan.
 
-## Who and how
-1. Either session may publish. The owner's PC (or any machine with a `firebase login` for the afnanbit2 account) runs the deploy; the session prepares and checks.
-2. Publish by CLI only. Never from the Console editor for this file: its error for the size cap is just "unknown error".
-3. Deploy file = crude strip of the candidate: `grep -v '^\s*//' firestore.rules | sed 's/^[ \t]*//' | grep -v '^$' > firestore.rules.publish.stripped`.
-4. Deploy: `npx -y firebase-tools@latest deploy --only firestore:rules --project groovy-gatepass --debug` (`--debug` prints the compiled-size error).
-5. The PC folder `grvy-rules-deploy` holds `fetch-live-rules.js` (fetches the live ruleset through the Firebase Rules API, releases/cloud.firestore -> rulesets) and all rollback files. Those scripts are not in the repo. On that PC Avast re-signs HTTPS: gcloud needs a CA bundle with the Avast root.
+## The one rule (22 Dec 2026)
+EVERY publish of `firestore.rules`, by either session, goes through the GitHub workflow `publish-firestore-rules` as a PATCH request. No `firebase deploy` from a Mac or PC, no Console editor. A publish from a computer is invisible to the other session and to the ledger, and it is what stopped our diet publish at the live md5 guard twice (live went 49f2f7da -> 9c24dd5c -> 6cd1f06b; about 1.5 hours of rebasing each time).
+Only exception: GitHub Actions itself is down. Then the owner runs the same tool from Google Cloud Shell (`tools/rules/publish/README.md`, "Fallback") and the session records the row by hand.
 
-## Publishing from GitHub (no PC)
-A GitHub Actions workflow (`.github/workflows/publish-firestore-rules.yml`, tool in `tools/rules/publish/`) can fetch live, check a candidate and publish it with no PC involved. It follows the rules below (live md5 must equal the last ledger row, rollback copy saved, block check, crude strip, re-fetch and verify). The Google key exists only as the Environment secret `FIREBASE_RULES_SA_KEY` of the GitHub Environment `rules-publish`.
-- Who: Afnan and Ammar Shah have identical access (owner decision). Both are required reviewers on `rules-publish` (either one can approve), both may request publishes, and "Prevent self-review" stays OFF so the requester may approve their own run.
-- Request: a session adds ONE new file `rules-publish-requests/<id>.json` on `main` and pushes, or an owner uses "Run workflow" in GitHub. Fields, examples and exit codes: `tools/rules/publish/README.md`.
-- Approval: a publish waits for a reviewer. They get a GitHub notification and tap Review deployments, then Approve, in the GitHub mobile app or browser. Reject publishes nothing. Read the run title (mode, who, what) before approving.
-- Results: git branch `rules-live-log` (`runs/<id>/result.json`, `live/LATEST.rules`, `live/ROLLBACK-live-*.rules`, `LEDGER.md`); read with plain git. Copy each published row of its `LEDGER.md` into the LIVE LEDGER below.
-- One-time owner setup (Google key, Environment, reviewers, secret): docs/claude/rules-publish-setup.md. Until that is done, runs cannot reach Google.
+## Patches, not snapshots
+A request does not carry a finished rules file. It carries an EDIT SET that the workflow applies to whatever is live at the moment of the release:
+- `edits`: a list of `{old_text, new_text}`. Each `old_text` must occur EXACTLY ONCE in the live text (crude-stripped: no indentation, no `//` lines). Missing or ambiguous anchor = the run stops with `CONFLICT`, names who published the live text, and changes nothing.
+- `transform`: a named, deterministic, behaviour-preserving rewrite. Today: `diet` (`tools/rules/tierA.js` + `tierB.js`: `sp()` string lists + the service-scope helpers). The workflow proves it on the spot: the inlining checker (`tools/rules/chk/check.js`) must find 0 mismatches between the text before and after, on every match path and every allow, and the scope lint 0 violations.
+So when the other session publishes while your request waits, your request is not dead: it is applied to their text.
 
-## Before ANY publish (all of a to h)
-a. Fetch the LIVE ruleset text (Rules API / `fetch-live-rules.js`). Compute its md5.
-b. Compare with the LAST row of the LIVE LEDGER below. If different: STOP. Someone else published. Find out who, take the live text as the new base, add the row they missed. Never publish over it.
-c. The base of every candidate is ALWAYS the live text. NEVER `main`'s or any branch's `firestore.rules`.
-d. Block check: the list of `match` blocks of the candidate must include every block of live. A missing block silently denies an in-use feature. Exception only if the removal is intended and written in the ledger row.
-e. Save a rollback copy of live, named with the UTC time and md5: `ROLLBACK-live-<hhmm>utc-<md5 first 8>.rules`.
-f. Size: COMPILED executables must stay under 256,000 B (enforced at release creation). It tracks the AST node count, not the source text and not where helpers sit. Live was about 18,536 nodes at 12:39 UTC on 19 Dec; 19,963 nodes was rejected at 272,411 B. Count the nodes of live and of the candidate and prove headroom, or write "headroom unknown". Every new rule must be paid for. The node counter is NOT in the repo: it lived in a session scratchpad (unverified that it still exists); if you need one, build it and commit it under `tests/`, then fix this line. `tests/rules-size.test.js` only guards comment growth.
-g. Equivalence / emulator checks recorded: run the rules emulator suites (`tests/rules-emulator-*.js`) on the exact stripped candidate; for a refactor prove it equals live. Write the results in the ledger row or in NOTES.md.
-h. Soft lock: add this line to the LIVE LEDGER / lock section of `NOTES.md`: `PUBLISHING: <who> since <UTC time>, base md5 <md5>`. Commit and push it before publishing if you can reach git. A lock older than 2 hours is stale. If you see a fresh lock by someone else, do not publish: ask the owner. Remove your line when done.
+## What the approval means (read this before approving)
+1. Job `preview` (no key at all) applies the patch to the live text and puts on the run page: live md5, the md5 that WILL be published, node count and delta, added / removed blocks, the equivalence proof, the changed lines.
+2. The reviewer (Afnan or Ammar) approves THE PATCH. Job `publish` then fetches live again, applies the same patch, runs every check again and releases.
+3. If live moved between the preview and the release and the patch still applies cleanly and every check passes, it IS published, on the newer text. The published md5 is then not the previewed one; the summary and the ledger row say "live moved after the preview". The approval is of the patch, not of one md5.
+4. A request that must not move sets `pin_result_md5`: the release stops (`PIN_MISMATCH`) unless the result is byte-identical to the pinned md5. Use it for tightening / removal steps.
+5. A request dies at `expires_at` (default: 120 minutes after its preview). An approval after that publishes nothing (`EXPIRED`).
+6. A snapshot (a finished file: `candidate_ref` + `candidate_path` + `expected_live_md5`) is only for a rollback. It cannot be moved onto a new live text and stops with `LIVE_MD5_MISMATCH` when live changed.
+
+## How a session asks (one command, then one push)
+    node tools/rules/publish/propose.js <yyyymmdd>-<hhmm>utc-<who>-<word> --who "<Afnan's|Ammar's> Claude" --session <afnan|ammar> \
+         --what "<one line>" [--edits edits.json] [--transform diet] [--pin]
+It previews on the latest known live text, prints what the reviewer will see and writes `rules-publish-requests/<id>.json`. Put ONLY that file on `main` and push: the run starts by itself. Tell the reviewer the id, the "will publish" md5 and the one-line change. Fields, results and stop codes: `tools/rules/publish/README.md`.
+
+## Checks the workflow runs (twice: at the preview and again at the release)
+a. Fetch the LIVE ruleset; its text is the base (never `main`'s or a branch's `firestore.rules`). A rollback copy `ROLLBACK-live-<date>-<hhmm>utc-<md5 first 8>.rules` is saved on branch `rules-live-log` on every run.
+b. Anchors exactly once (edits); equivalence proof and scope lint (transform).
+c. Deploy text = its own crude strip (`grep -v '^\s*//' f | sed 's/^[ \t]*//' | grep -v '^$'`); `rules_version`, balanced braces, no open catch-all.
+d. Block check: every `match` block of live must be in the result. A removal on purpose is named in `allow_removed_blocks` and lands in the ledger row.
+e. Size: AST nodes (`tools/rules/ast.js`) against a ceiling (default 19,500, repository variable `RULES_MAX_NODES`; a request can only lower it). Refused at the PREVIEW, before anyone is asked to approve. The compiled cap is 256,000 B and tracks the node count only roughly: 18,916 and 19,046 nodes were accepted, 19,963 was refused at 272,411 B, and a +719 B edit on 18,916 was refused at 256,960 B. Google's own refusal at release is atomic and leaves live untouched.
+f. Compile test by Google, then release, then re-fetch: live md5 must equal the released md5 (`VERIFY_FAILED` = say so at once).
+g. Soft lock: a fresh `PUBLISHING:` line of the OTHER session in `NOTES.md` on `main` stops the run (`LOCKED`) unless the request sets `override_lock` to the reason.
+Still the session's job before asking: the emulator suites (`tests/rules-emulator-*.js`) on the text the preview shows, for any edit that changes behaviour.
+
+## Soft lock (only for multi-step work)
+A single patch needs no lock: the workflow re-applies it. Take the lock when you need live to hold still across several requests (additive now, tightening later): add `PUBLISHING: <who> since <UTC time>, base md5 <md5>` to the lock section of `NOTES.md`, push, remove it when done. `<who>` must contain Afnan or Ammar. Stale after 2 hours.
 
 ## Order
 1. Additive rules BEFORE the code that needs them.
-2. Tightening or removal AFTER the code is live and caches have refreshed (sw.js `CACHE_VERSION` bumped).
+2. Tightening or removal AFTER the code is live and caches have refreshed (sw.js `CACHE_VERSION` bumped). Pin these.
 
-## After publish
-1. Re-fetch live. Its md5 must equal the md5 of what you deployed. If not, say so at once.
-2. Append a row to the LIVE LEDGER below (same commit).
-3. In the same session update the repo `firestore.rules` (short `//` header + the exact published text). The crude strip of the repo file must equal the published md5. Update the md5 allow-list in `tests/ph-mod-classic.test.js`. Push.
+## After publish (the workflow does 1 and 2)
+1. Re-fetch and verify: done by the run.
+2. Ledger row: written by the run to `LEDGER.md` on branch `rules-live-log`. That file IS the live ledger from 22 Dec 2026 on; nothing is copied by hand.
+3. Repo file: when your change must be in the repo's `firestore.rules` (tests read it), set it to a short `//` header + `live/LATEST.rules` of `rules-live-log`; the crude strip of the repo file must equal the published md5. Update the md5 allow-list in `tests/ph-mod-classic.test.js`. Push.
 4. Tell the owner the release time (UTC) and what changed. Tell the other session through `NOTES.md`.
-5. Remove your PUBLISHING lock line.
 
 ## Never
-1. Publish from the Console editor for this file.
-2. Publish a candidate not derived from the freshest live text.
-3. Publish while a fresh lock exists.
-4. Skip the rollback file.
+1. Publish from a computer's CLI or from the Console editor.
+2. Send a snapshot for a normal change.
+3. Approve a run without reading its preview.
+4. Take the other session's fresh lock away.
 
-## LIVE LEDGER (newest last)
+## LIVE LEDGER until 22 Dec 2026 (newest last)
 Older releases are not in this ledger. Rows below were verified from the 19 and 20 Dec 2026 session notes in `docs/claude/rules-and-credentials.md` and the owner's PC files (sources as relayed; not re-fetched from Firebase when this table was written).
 
 | UTC time | who | live md5 | bytes | what changed | rollback file |
@@ -56,4 +66,6 @@ Older releases are not in this ledger. Rows below were verified from the 19 and 
 | 2026-12-22 09:07:01 | Ammar's Claude (loans thread, from his Mac) | c6498e3458ec468289d26804045460f2 | 142,563 | Mustafa approves and edits loans (approve touches only approval keys, not a request he last edited); optional `outTime` on `attendance_requests` create; SIZE: every single-level document path rewritten as `dp('coll', id)` (expands back to the old text byte for byte), which freed about 600 estimated nodes; accepted first try | ROLLBACK-live-0906utc-9c24dd5c.rules (`~/rules-deploy-22dec/loans-att`) |
 | 2026-12-22 09:10 | Ammar's Claude (loans thread, from his Mac) | 6cd1f06b54fec280e486e66db336715d | 142,622 | Mustafa's loan approve/edit refused when the loan's employee is himself (`!empIsMine(get(dp('employees', d.employeeId)).data)`) | ROLLBACK-live-0908utc-c6498e34.rules (same folder) |
 
-All rollback files are in `grvy-rules-deploy` on the owner's PC. At the time of writing the repo branch `ccr-04503767-u2ty4l` carries a not-deployed diet candidate built on 49f2f7da, which is NOT live and is now stale against the last row: rebuild it on the live text before any use (rule c).
+Rows after this one are in `LEDGER.md` on branch `rules-live-log` (`git show origin/rules-live-log:LEDGER.md`), written by the workflow.
+
+Rollback files older than 22 Dec 2026 are in `grvy-rules-deploy` on the owner's PC; newer ones are on branch `rules-live-log` (`live/ROLLBACK-live-*.rules`). The rules diet is no longer a stored candidate file: it is the `diet` transform, applied to live by the workflow (`rules-candidates/diet-*.rules` on branch `ccr-04503767-u2ty4l` are stale, never publish them).
