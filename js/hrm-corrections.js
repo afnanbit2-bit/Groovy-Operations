@@ -412,7 +412,7 @@ async function hcorrSave(empId,date,input,opts){
   }catch(e){
     if(e&&e.hcorrCode)return no(e.hcorrCode,e.message);
     const m=String((e&&e.message)||e||'');
-    return no(/permission|insufficient/i.test(m)?'refused':'failed',/permission|insufficient/i.test(m)?'Not saved: the rules do not allow it yet (firestore.rules needs publishing in the Firebase Console).':'Not saved: '+(m||'try again'));
+    return no(/permission|insufficient/i.test(m)?'refused':'failed',/permission|insufficient/i.test(m)?"Could not save. You do not have permission for this change. Tell Ammar or Afnan. (If it keeps happening, check that this device's date and time are correct: the server refuses a save stamped more than 5 minutes off.)":'Not saved: '+(m||'try again'));
   }
 }
 
