@@ -41,7 +41,7 @@ export function _pindDedCtx(slips,period,empId){
   if(typeof ppolPolicy!=='function'||typeof ppolCarryIn!=='function')return{};
   const src=(typeof hrmPolicies!=='undefined'&&hrmPolicies)?hrmPolicies:(typeof HRM_DEFAULT_POLICIES!=='undefined'?HRM_DEFAULT_POLICIES:{});
   const paid=(slips||[]).filter(x=>x&&x.status==='paid'&&x.employeeId===empId);
-  return{deductionPolicy:ppolPolicy(src),carryIn:ppolCarryIn(paid,Object.assign({},period,{employeeId:empId}))};
+  return{deductionPolicy:ppolPolicy(src),capDeductions:true,carryIn:ppolCarryIn(paid,Object.assign({},period,{employeeId:empId}))};
 }
 export function _pindSeenKeys(){
   return PCORE_SEEN_KEYS.concat(typeof PCORE_SEEN_EXTRA!=='undefined'?PCORE_SEEN_EXTRA.map(x=>x[0]):[],typeof PCORE_SEEN_PUR!=='undefined'?PCORE_SEEN_PUR:[],

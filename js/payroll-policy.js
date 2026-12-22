@@ -19,7 +19,7 @@
      PPOL_DEFAULTS                                   the decided policy (deep frozen)
      ppolPolicy(policies)                            normalise hrm_policies/main (or an already normalised policy) ->
                                                      {normalised,bands,bandsInvalid,loanTable,loanRules,deductionOrder,
-                                                      discountLadder,invalidKeys,raw}
+                                                      discountLadder,deductionCapOn,deductionCapPct,invalidKeys,raw}
      ppolValidate(key,value)                         {ok,value,error} for the save path (refuses instead of falling back)
      ppolBandsHash(bands)                            stable text of the band maxes
      ppolBandsFromMaxes(maxes,oldPaygrades)          {ok,paygrades,error}: new `paygrades` from the four editable maxes
@@ -33,6 +33,7 @@
      ppolLoanSuggestLegacy(loan,emp,pol)             {installment,months,cap,overCap,why}
      ppolIsLegacy(loan)                              = pcoreLoanIsLegacy
      ppolAllocate(available,items,order)             {advance,loan,purchases,left} each {due,taken,short}
+     ppolCapLimit(gross,pol)                         {on,pct,limit}: the most advance+loan+purchases may take (floor(gross x pct / 100))
      ppolCarryIn(paidSlips,period)                   {loan,purchases,fromSlipId}
      ppolDiscountFor(grade,pol)                      whole percent or null
      ppolDiscountPrice(listPrice,pct)                {discount,final} or null
@@ -67,7 +68,9 @@ const PPOL_DEFAULTS=_ppolDeepFreeze({
   },
   loanRules:{oneActive:true,coolOffDays:30,interestPct:0},
   deductionOrder:['advance','loan','purchases'],
-  discountLadder:{P1:10,P2:15,P3:20,P4:25,P5:25}
+  discountLadder:{P1:10,P2:15,P3:20,P4:25,P5:25},
+  deductionCapOn:true,
+  deductionCapPct:50
 });
 function _ppolClone(o){return JSON.parse(JSON.stringify(o));}
 const _PPOL_BAND_MAX_SANE=1000000000;   // a band edge above this is a typo, not a salary
@@ -240,8 +243,12 @@ function _ppolVPaygrades(v,old){
   }
   return{ok:true,value:out};
 }
+// The deduction cap: on/off, and the percent of a payslip's gross that advance + loan + purchases together may take (a whole number 1-100).
+function _ppolVCapOn(v){return typeof v==='boolean'?{ok:true,value:v}:{ok:false,error:'The cap must be on or off.'};}
+function _ppolVCapPct(v){const n=_ppolInt(v,1,100);return n===null?{ok:false,error:'The cap must be a whole percent from 1 to 100.'}:{ok:true,value:n};}
 const _PPOL_VALIDATORS={
   loanTable:_ppolVLoanTable,loanRules:_ppolVLoanRules,deductionOrder:_ppolVOrder,discountLadder:_ppolVLadder,
+  deductionCapOn:_ppolVCapOn,deductionCapPct:_ppolVCapPct,
   paygrades:_ppolVPaygrades
 };
 
@@ -294,6 +301,8 @@ function ppolPolicy(policies){
     loanRules:take('loanRules',PPOL_DEFAULTS.loanRules),
     deductionOrder:take('deductionOrder',PPOL_DEFAULTS.deductionOrder),
     discountLadder:take('discountLadder',PPOL_DEFAULTS.discountLadder),
+    deductionCapOn:take('deductionCapOn',PPOL_DEFAULTS.deductionCapOn),
+    deductionCapPct:take('deductionCapPct',PPOL_DEFAULTS.deductionCapPct),
     invalidKeys:invalid,
     raw
   };
@@ -532,6 +541,15 @@ function ppolAllocate(available,items,order){
   out.left=left;
   return out;
 }
+/* The most advance + loan + purchases may take together from one payslip: floor(gross x pct / 100) (whole rupees, never rounded up:
+   nothing is taken that the cap does not allow). Reads the cap off the policy (absent = the default, on at 50). {on,pct,limit}.
+   `limit` is the cap amount even when the cap is off (then nothing uses it). */
+function ppolCapLimit(gross,policies){
+  const p=ppolPolicy(policies),g=_ppolDue(gross);
+  const on=typeof p.deductionCapOn==='boolean'?p.deductionCapOn:PPOL_DEFAULTS.deductionCapOn;
+  const pct=_ppolInt(p.deductionCapPct,1,100)||PPOL_DEFAULTS.deductionCapPct;
+  return{on,pct,limit:Math.floor(g*pct/100)};
+}
 /* The shortfalls an earlier payslip carries into `period`: the person's PAID payslip with the latest periodEnd that ends
    BEFORE period.periodStart (strict: a slip ending on the 15th is before a period starting on the 16th), read for
    deductionDetail.loan.short and deductionDetail.purchases.short (a slip from before Phase C has neither: 0). One step back is
@@ -641,6 +659,6 @@ function ppolRegradePlan(emps,pol,opts){
 
 if(typeof module!=='undefined'&&module.exports){
   module.exports={PPOL_DEFAULTS,ppolPolicy,ppolValidate,ppolBandsHash,ppolBandsFromMaxes,ppolGradeBasis,ppolGradeFor,ppolTargetGrade,
-    ppolGradeEffects,ppolRegradePlan,ppolLoanLimits,ppolLoanPlan,ppolLoanSuggestLegacy,ppolIsLegacy,ppolAllocate,ppolCarryIn,
+    ppolGradeEffects,ppolRegradePlan,ppolLoanLimits,ppolLoanPlan,ppolLoanSuggestLegacy,ppolIsLegacy,ppolAllocate,ppolCapLimit,ppolCarryIn,
     ppolDiscountFor,ppolDiscountPrice,ppolServiceMonths,ppolAddMonths};
 }

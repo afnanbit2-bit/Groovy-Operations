@@ -193,6 +193,12 @@ export function slipCase(r: R, flavour: 'all' | 'b' | 'c' | 'd' | 'preot') {
   if (flavour === 'all' && r.chance(0.35)) ctx.overtime = otOf(r)
   if (flavour === 'all' && emp.payType === 'piece' && r.chance(0.8)) ctx.piece = pieceOf(r, emp)
   if (flavour === 'preot' || flavour === 'd') { /* no overtime or piece */ }
+  if (flavour === 'all') {
+    // the deduction cap (opt-in per call; the fixture flavours never pass it, so their results stay what those versions made)
+    if (r.chance(0.7)) ctx.capDeductions = true
+    if (ctx.deductionPolicy && r.chance(0.5)) ctx.deductionPolicy = PO.ppolPolicy({ deductionOrder: ctx.deductionPolicy.deductionOrder, deductionCapOn: r.pick([true, true, false, 'x']), deductionCapPct: r.pick([50, 50, 30, 100, 1, 0, 'x', 12.5]) } as any)
+    if (r.chance(0.2)) input.capOverride = r.pick([{ on: true, reason: 'owner ok' }, { on: true, reason: '  ' }, { reason: 'x' }, null, 'x', { on: true, reason: 5 }])
+  }
   const att = attOf(r)
   const loaded = r.pick(LOADED)
   return { emp, att, pol: polOf(r), period, input, ctx, loaded }

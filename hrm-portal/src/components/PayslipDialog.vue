@@ -9,7 +9,7 @@ import Dialog from './Dialog.vue'
 import { usePayrollStore } from '@/stores/payroll'
 import { useToast } from '@/composables'
 import { fromStored } from '@/data/registry'
-import { slipView, pkr, type SlipRecord } from '@/logic/payslip'
+import { slipView, slipCapNote, pkr, type SlipRecord } from '@/logic/payslip'
 import { slipState, STATE_CHIP, fmtPKR, attendanceWarning, loanIsVariable, loanTypedText, loanTypedInput } from '@/logic/payroll'
 import { whenText, stamp } from '@/logic/dates'
 import { printPayslip } from '@/components/printPayslip'
@@ -117,6 +117,7 @@ const owing = computed(() => {
   const monthly = n(e ? e.loanMonthlyDeduction : 0)
   return loan > 0 || adv > 0 ? { loan, adv, monthly } : null
 })
+const capNote = computed(() => (rec.value ? slipCapNote(rec.value) : null))
 const purchases = computed(() => (s.value?.deductionDetail?.purchases?.items as Array<{ id: string; finalPrice: number }> | undefined) || [])
 const off = computed(() => !ps.writeOn)
 const offTip = computed(() => whyOff({ off: off.value }))
@@ -204,6 +205,7 @@ function startPay() {
         <div class="sc-st">PURCHASES ON THIS PAYSLIP</div>
         <div v-for="p in purchases" :key="p.id" class="sc-ln"><span>{{ p.id }}</span><span class="a neg">- {{ pkr(p.finalPrice) }}</span></div>
       </section>
+      <p v-if="capNote" class="muted" style="margin: 0; font-size: 12.5px" data-testid="slip-capped">{{ capNote.en }}</p>
       <p v-if="s.otherNote" class="muted" style="margin: 0; font-size: 12.5px">Other deduction: {{ s.otherNote }}</p>
       <p v-if="applied" class="muted" style="margin: 0; font-size: 12.5px" data-testid="applied">{{ applied }}</p>
       <section v-if="loanVar" class="sc-sec" data-testid="loan-variable">

@@ -142,7 +142,7 @@ function mkW(o){
     }
   });
   const globals=Object.assign({},api,{rtdb:rt.rtdb,rtdbRef:rt.rtdbRef,rtdbGet:rt.rtdbGet},{Date:fixedDate(NOW),console:silent,
-    hrmPolicies:Object.assign({},POLW,o.policy||{}),allEmployees:[],allPayrollRuns:[],allPayslips:[],allLoans:[],allAdvances:[],allIncrementLogs:[],USER_DEFS:USERS,
+    hrmPolicies:Object.assign({},POLW,{deductionCapOn:false},o.policy||{}),allEmployees:[],allPayrollRuns:[],allPayslips:[],allLoans:[],allAdvances:[],allIncrementLogs:[],USER_DEFS:USERS,
     monthlyAttendanceCache:{},payrollDataLoaded:true,hrmDataLoaded:true,_payrollComputed:null,_payslipViewingId:null,hrmS4DataLoaded:true,_loanFilter:'all',_advTab:'all',
     _icon:()=>'',auth:{currentUser:null},
     confirm:()=>{throw new Error('no native dialog');},prompt:()=>{throw new Error('no native dialog');}},o.globals||{});
@@ -172,7 +172,7 @@ function mkW(o){
       (spec.pos||[]).forEach(p=>db.put('pos/'+p.id,strip(p)));
       (spec.slips||[]).forEach(sl=>{db.put('payslips/'+(sl._id||sl.id),strip(sl));F.allPayslips.push(Object.assign({},clone(sl),{_id:sl._id||sl.id}));});
       if(spec.policy)Object.keys(F.hrmPolicies).forEach(k=>{delete F.hrmPolicies[k];});
-      Object.assign(F.hrmPolicies,POLW,spec.policy||{});
+      Object.assign(F.hrmPolicies,POLW,{deductionCapOn:false},spec.policy||{});
       x.run('_pindBusy.clear()');
     },
     // the page's own list learns about what is in the database (a reload)

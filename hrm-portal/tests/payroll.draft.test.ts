@@ -144,7 +144,9 @@ describe('recalculate', () => {
     const r = await recalculateDraft(env(), a.id)
     expect(r.ok).toBe(true)
     const s = fake.peek('payslips', a.id)!
-    expect(s.loanDeduction).toBe(3000)
+    // the installment is 3,000, but one payslip takes at most half of its gross for advance + loan + purchases: the rest is carried (tests/payroll.cap.test.ts has the cap itself)
+    expect(s.loanDeduction).toBe(Math.min(3000, Math.floor(Number(s.grossSalary) / 2)))
+    expect((s.deductionDetail as any).loan.installment).toBe(3000)
     expect(stampOf(s)!.inputsHash).not.toBe(h0.inputsHash)
   })
 })

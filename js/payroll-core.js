@@ -680,6 +680,9 @@ function _pcorePieceIn(emp,ctx){
            advance / loan / purchases, short pay carried to the next payslip, calculated-loan installments, the flat purchasing
            figure retired), carryIn (ppolCarryIn's {loan,purchases,fromSlipId}), purchasesDue (itemised purchases, whole rupees),
          flatPurchasing (true keeps the profile's flat purchasing figure as part of the purchases due),
+         capDeductions (true, WITH deductionPolicy: advance + loan + purchases together take at most the policy's deductionCapPct (default 50) of
+           grossSalary; the rest is `short`. deductionDetail.cap = {limit,applied,cutAmount}; input.capOverride {on:true,reason} skips it and is
+           recorded as deductionDetail.capOverride. Without it every figure is exactly what it was),
          Phase D (only read WITH deductionPolicy; without `purchases` every figure is exactly Phase C's):
          purchases {items,credits}: the person's itemised staff purchases to bill on this payslip (js/purchases-core.js pbuySlipItems) and the
            credits for purchases voided after they were billed (pbuySlipCredits). They replace purchasesDue: the purchases due is the items
@@ -855,13 +858,32 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
           waitingItems:purIn.waitingItems,waitingCredits:purIn.waitingCredits};
       }
     }
-    const alloc=ppolAllocate(available,{advance:{due:Math.max(0,advanceBefore-advDeferred)},loan:{due:loanDue},purchases:{due:purDue}},dpol);
+    // The deduction cap: advance + loan + purchases together never take more than the policy's percent of THIS payslip's gross (grossSalary:
+    // pay after unpaid days and lates plus overtime, or the piece gross). "Other" and the absence deductions are outside it. What the cap
+    // cuts is cut in the policy's order (the last line first) and lands in each line's `short`, so nothing is lost. An owner's override
+    // (input.capOverride = {on:true,reason}) skips it and is recorded. Opt-in: only a caller that passes ctx.capDeductions===true gets the cap
+    // (the frozen golden fixtures never do, so their slips stay byte for byte; the screens and the writer always do).
+    const dueItems={advance:{due:Math.max(0,advanceBefore-advDeferred)},loan:{due:loanDue},purchases:{due:purDue}};
+    let alloc=ppolAllocate(available,dueItems,dpol);
+    const capRaw=pick('capOverride');
+    const capReason=capRaw&&typeof capRaw==='object'&&capRaw.on===true&&typeof capRaw.reason==='string'?capRaw.reason.trim():'';
+    const capIn=ctx.capDeductions===true&&typeof ppolCapLimit==='function'?ppolCapLimit(grossSalary,dpol):{on:false,limit:0};
+    let capOut=null;
+    if(capIn.on){
+      const sum0=alloc.advance.taken+alloc.loan.taken+alloc.purchases.taken;
+      if(capReason)capOut={limit:capIn.limit,pct:capIn.pct,applied:false,cutAmount:0,override:{reason:capReason}};
+      else{
+        if(sum0>capIn.limit)alloc=ppolAllocate(Math.min(available,capIn.limit),dueItems,dpol);
+        const cut=sum0-(alloc.advance.taken+alloc.loan.taken+alloc.purchases.taken);
+        capOut={limit:capIn.limit,pct:capIn.pct,applied:cut>0,cutAmount:cut};
+      }
+    }
     advanceDeduction=alloc.advance.taken;
     loanDeduction=alloc.loan.taken;
     purchasingDeduction=alloc.purchases.taken;
     // a paused loan asks for nothing now, but what an earlier payslip left unpaid is not forgiven: it waits for the resume
     const loanShort=side.pausedOnly?Math.min(carryLoan,loanBefore):alloc.loan.short;
-    ded={order:alloc.order,advDeferred,side,flatKept,flatDue,carryLoan,carryPur,carryFrom:String(carry.fromSlipId||''),loanDue,purDue,
+    ded={order:alloc.order,cap:capOut,advDeferred,side,flatKept,flatDue,carryLoan,carryPur,carryFrom:String(carry.fromSlipId||''),loanDue,purDue,
       advance:alloc.advance,loan:Object.assign({},alloc.loan,{short:loanShort}),purchases:alloc.purchases,pur:purOut};
   }
   const totalDeductions=advanceDeduction+loanDeduction+purchasingDeduction+otherDeductions;
@@ -923,6 +945,11 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     if(ded.advance.short>0)flags.push('advance-carried');
     if(ded.loan.short>0)flags.push('loan-short');
     if(ded.purchases.short>0)flags.push('purchases-short');
+    if(ded.cap){
+      deductionDetail.cap={limit:ded.cap.limit,pct:ded.cap.pct,applied:ded.cap.applied,cutAmount:ded.cap.cutAmount};
+      if(ded.cap.override)deductionDetail.capOverride={reason:ded.cap.override.reason};
+      if(ded.cap.applied)flags.push('cap-applied');
+    }
     deductionDetail.flags=flags;
   }
   const runId=_payRunId(P);
