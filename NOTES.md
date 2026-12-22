@@ -651,7 +651,7 @@
 ## LIVE LEDGER / lock (Firestore rules publishing, both sessions)
 - Protocol and the ledger table: `docs/claude/rules-publish-protocol.md` (read before ANY rules publish).
 - Soft lock: add one line below before publishing, remove it after (stale after 2 hours): `PUBLISHING: <who> since <UTC time>, base md5 <md5>`
-- Current lock: none.
+- PUBLISHING: Afnan's Claude since 2026-12-22 09:07Z, base md5 9c24dd5c6b95a706da7cd5ac7b405ef3: rules diet AB (live -> 16,696 nodes, behaviour identical), request file rules-publish-requests/20261222-diet-ab-publish.json, GitHub run waiting for owner approval. Ammar's Claude: please do not publish rules until this line is removed (your loans rule needs the headroom and will be rebuilt on the new live text).
 - 21 Dec 2026 14:26Z, Ammar's Claude: publish of the loans rule for Mustafa (approve + edit, +719 B source on live 9c24dd5c) REFUSED at release: compiled 256,960 B, 960 over the cap. Nothing released; live is still 9c24dd5c (re-fetched). Unreleased ruleset d7f302db left behind. Files: Ammar's Mac ~/rules-deploy-21dec/loans-mustafa.
 
 ## Annual leave after 12 months (22 Dec 2026, Ammar) — branch claude/leave-annual-12m
