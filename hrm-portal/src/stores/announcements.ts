@@ -89,7 +89,7 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
   }
 
   async function post(input: N.PostInput, editId?: string): Promise<Done> {
-    if (!canPost.value) return fail('Only the owners and Mustafa can post announcements.')
+    if (!canPost.value) return fail('Only HR can post announcements.')
     const v = N.validatePost(input, today.value, departments.value)
     if (!v.ok) return fail(v.error)
     try {
@@ -112,7 +112,7 @@ export const useAnnouncementsStore = defineStore('announcements', () => {
     }
   }
   async function change(id: string, how: 'pin' | 'expire' | 'repost'): Promise<Done> {
-    if (!canPost.value) return fail('Only the owners and Mustafa can change announcements.')
+    if (!canPost.value) return fail('Only HR can change announcements.')
     const prev = list.value.find((n) => n._id === id)
     if (!prev) return fail('That notice could not be found. Refresh the page.')
     const d = how === 'pin' ? N.togglePin(prev) : how === 'expire' ? N.expireNow(prev) : N.repost(prev, today.value)

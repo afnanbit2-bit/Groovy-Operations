@@ -416,14 +416,14 @@ export const useAttendanceStore = defineStore('attendance', () => {
 
   // ---- writes: corrections and excuses (flag VITE_CORRECTIONS_WRITE, default ON, =off turns it off) ----
   const busy = new Set<string>()
-  const refused = (e: unknown) => (isDenied(e) ? fail('Could not save. You do not have permission for this change. Tell Ammar or Afnan.') : fail('Not saved: ' + ((e as Error).message || 'try again')))
+  const refused = (e: unknown) => (isDenied(e) ? fail('Could not save. You do not have permission for this change. Tell HR.') : fail('Not saved: ' + ((e as Error).message || 'try again')))
   async function slips(empId: string) {
     const rows = await store.value.list<Record<string, unknown>>('Salary Slip', { employee: empId }, { fresh: true })
     return rows.map((s) => ({ employeeId: s.employee as string, status: s.status as string, periodStart: s.start_date as string, periodEnd: s.end_date as string, month: s.month as string }))
   }
   /** hcorrSave. Fresh read of the correction, the same builders, one whole-document write. `mode: 'void'` voids the correction. */
   async function saveCorrection(empId: string, date: string, input: C.CorrInput | null, opts: { mode?: 'void'; voidReason?: string; confirmApproved?: boolean; expectedEdits?: number | null } = {}): Promise<Done & { code?: string }> {
-    if (!canCorrect.value) return fail('Only Afnan, Ammar and Mustafa can correct attendance.', { code: 'forbidden' } as any)
+    if (!canCorrect.value) return fail('Only HR can correct attendance.', { code: 'forbidden' } as any)
     if (!correctionsWriteOn.value) return fail('Saving a correction here needs the switch turned on first (VITE_CORRECTIONS_WRITE). Nothing was changed. Make the correction in GRVY Ops for now.', { code: 'flag-off' } as any)
     const emp = people.value.find((e) => e._id === empId)
     if (!emp) return fail('Pick a person.')
@@ -476,7 +476,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
   }
   /** hshiftExcuseBuild + a create-only write (rules: attendance_excuses create only; "Undo" is a second excuse document is not possible, so it is not offered here). */
   async function excuse(empId: string, date: string, kind: 'early' | 'missingOut', reasonKey: string): Promise<Done> {
-    if (!canExcuse.value) return fail('Only Afnan, Ammar and Mustafa can excuse a day.')
+    if (!canExcuse.value) return fail('Only HR can excuse a day.')
     if (!correctionsWriteOn.value) return fail('Excusing a day here needs the switch turned on first (VITE_CORRECTIONS_WRITE). Nothing was changed.')
     const emp = people.value.find((e) => e._id === empId)
     await ensureServerClock()

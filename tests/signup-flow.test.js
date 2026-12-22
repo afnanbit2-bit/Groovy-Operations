@@ -126,6 +126,40 @@ async function body(s, restores) {
     s.eq('roles offered', r.body.roles.join(), 'worker,viewer,store,packing,fulfillment');
   }
 
+  s.section('signup-admin: username-available (advisory pre-check)');
+  {
+    const pend = env.pend;
+    const U = (tok, username, id) => adm(tok, { action: 'username-available', username, id: id === undefined ? pend.id : id });
+    const w0 = env.writes.length;
+    r = await U('afnan', 'free.name');
+    s.eq('a free username is available', J([r.code, r.body]), J([200, { ok: true, available: true }]));
+    r = await U('afnan', 'AB');
+    s.eq('an invalid username is unavailable with reason invalid', J([r.code, r.body]), J([200, { ok: true, available: false, reason: 'invalid' }]));
+    r = await U('afnan', 'ali.raza');
+    s.eq('another employee\'s pre-filled username is taken', J([r.code, r.body]), J([200, { ok: true, available: false, reason: 'taken' }]));
+    env.users['someone.else@groovy.op'] = { uid: 'u-x' };
+    r = await U('afnan', 'someone.else');
+    s.eq('an existing Auth user is taken', J(r.body), J({ ok: true, available: false, reason: 'taken' }));
+    delete env.users['someone.else@groovy.op'];
+    env.cols.signup_usernames = env.cols.signup_usernames || {};
+    env.cols.signup_usernames['held.name'] = { requestId: 'OTHER-REQ', employeeId: 'E99', createdAt: 1 };
+    r = await U('afnan', 'held.name');
+    s.eq('a reservation by another request is taken', J(r.body), J({ ok: true, available: false, reason: 'taken' }));
+    r = await U('afnan', 'held.name', 'OTHER-REQ');
+    s.eq('a reservation by the SAME request is not taken', J(r.body), J({ ok: true, available: true }));
+    delete env.cols.signup_usernames['held.name'];
+    // Shahmeer case: the request's matched employee carries a pre-filled username but no login; that must not count.
+    env.cols.signup_requests['SR-SAME'] = { status: 'pending', flags: { matchedEmployeeIds: ['E3'] }, createdAt: 1 };
+    r = await U('afnan', 'ali.raza', 'SR-SAME');
+    s.eq('the matched employee\'s own pre-filled username is allowed', J(r.body), J({ ok: true, available: true }));
+    delete env.cols.signup_requests['SR-SAME'];
+    s.ok('the reply never names another person', !/E3|Ali|OTHER-REQ|E99|u-x/.test(J(r.body)));
+    s.eq('the check wrote nothing', env.writes.length, w0);
+    s.eq('a manager is refused', (await U('mustafa', 'free.name')).code, 403);
+    s.eq('a worker is refused', (await U('uzaib', 'free.name')).code, 403);
+    s.eq('no token is refused', (await U('', 'free.name')).code, 403);
+  }
+
   s.section('signup-admin: approve');
   let issued;
   {

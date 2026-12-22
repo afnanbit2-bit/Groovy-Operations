@@ -217,6 +217,31 @@ export class ScopedStore {
     return this.adapter.add(def.collection, data)
   }
 
+  /**
+   * A worker's own notice under a FIXED id, written once (the bell's "you did not punch out" warning). The id must be `{their employee id}_missedout_{YYYY-MM-DD}` and the
+   * notice must be addressed to their login name alone, so nobody can write for another person and a day can never be told twice. Read and write run in ONE transaction:
+   * a document that already exists (even one the worker has dismissed) is never touched. Returns true when it was created.
+   */
+  async createOwnNoticeOnce(id: string, data: Record<string, unknown>): Promise<boolean> {
+    this.refuseIfReadOnly()
+    const def = doctypeDef('Notification')
+    const c = def.create
+    if (!c) throw new ScopeError('Notification: is not creatable by the portal')
+    if (this.isStaff()) throw new ScopeError('Notification: only a worker writes their own warning')
+    if (!this.actor.username) throw new ScopeError('Notification: your login name is not known')
+    const empId = await this.resolveEmpId()
+    if (!empId) throw new ScopeError('Notification: your employee record is not known yet')
+    if (!new RegExp(`^${empId.replace(/[^A-Za-z0-9_-]/g, '\\$&')}_missedout_\\d{4}-\\d{2}-\\d{2}$`).test(id)) throw new ScopeError('Notification: this id is not one of your own')
+    for (const k of Object.keys(data)) if (!c.keys.includes(k)) throw new ScopeError(`Notification: field "${k}" is not allowed on a new document`)
+    if (data.forUser !== this.actor.username || data.forRole !== '' || data.type !== 'missed_punch_out') throw new ScopeError('Notification: a worker may only warn themselves')
+    for (const [k, v] of Object.entries(c.initial || {})) if (JSON.stringify(data[k]) !== JSON.stringify(v)) throw new ScopeError(`Notification: "${k}" must start as ${JSON.stringify(v)}`)
+    return this.adapter.transact(async (tx) => {
+      if (await tx.get(def.collection, id)) return false
+      tx.set(def.collection, id, data)
+      return true
+    })
+  }
+
   /** Owner/manager only: write a whole document built and validated by a logic module (a decision, a status move, a post). */
   async setStaff(doctype: string, id: string, data: Record<string, unknown>): Promise<void> {
     this.refuseIfReadOnly()
