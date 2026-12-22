@@ -480,7 +480,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     staffUpdate: ['status'],
     staffTx: true,
   },
-  // loan_limits/{employeeId}: what one person may borrow (the staff ppolLoanLimits output), refreshed by the loans thread (this portal only READS it), read by that
+  // loan_limits/{employeeId}: what one person may borrow (the staff ppolLoanLimits output), written by an owner or manager (on a loan or grade policy save, and filled in when staff open Loans), read by that
   // worker and staff. Shape and rules: hrm-portal/rules/loan-requests-shape.md. The doc id is the employee id, so a worker reads their own with get.
   'Loan Limit': {
     doctype: 'Loan Limit',
@@ -488,6 +488,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     scope: 'own',
     own: { kind: 'docId', fallbackField: 'employeeId' },
     fields: identity(['employeeId', 'grade', 'ok', 'maxAmount', 'maxMonths', 'cap', 'interestPct', 'basisAmount', 'basisKind', 'updatedAt', 'updatedBy']),
+    staffSet: true,
   },
   // loan_requests/{employeeId}: a worker's ONE loan request (the doc id is their employee id). The worker creates and may delete it, never update it; HR approves or rejects. Nothing a worker writes lands in `loans`.
   'Loan Request': {

@@ -1,11 +1,11 @@
 // FAKE data for the localhost-only dev simulation (?devrole=...) and for Playwright. Invented people, no real names, nothing here
 // is ever shipped as data: the module is only used when `session.dev` is true, which `devSimulationAllowed` limits to localhost.
 // `?devhier=none` removes every reportsTo so the "Hierarchy not set up yet" state can be shown.
-import { ppolPolicy, ppolLoanLimits } from '@/logic/ppol'
 import { FakeAdapter } from './fakeAdapter'
 import { openingRuleCheck } from './openingRules'
 import * as R from '@/logic/recruitment'
 import { shiftMirrorOf } from '@/logic/shiftMirror'
+import { loanLimitOf } from '@/logic/loanLimit'
 
 interface P {
   id: string
@@ -236,16 +236,13 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
   fx.hrm_policies.main = { ...(fx.hrm_policies.main as Record<string, unknown>), ...p6.policy }
   // the copy a worker reads for their own Attendance (hrm_public/shifts), as a policy save leaves it. `?devmirror=off` leaves it out: a worker's days then show hours only.
   if (!devMirrorOff()) pub.shifts = shiftMirrorOf(fx.hrm_policies.main as Record<string, unknown>, Date.now() - 86400000, 'Afnan')
-  // what each person may borrow (loan_limits/{employee id}), as the loans thread's refresh leaves it
+  // what each person may borrow (loan_limits/{employee id}), as an owner's policy save or opening Loans leaves it
   const limits: Record<string, Record<string, unknown>> = {}
   const lp = devLoan()
   if (lp !== 'none')
     for (const [id, e] of Object.entries(employees)) {
-      const pol = ppolPolicy(fx.hrm_policies.main as Record<string, unknown>)
-      const l = ppolLoanLimits({ ...e, _id: id }, pol)
-      const ok = l.ok === true
-      const d: Record<string, unknown> = { employeeId: id, grade: ['P1', 'P2', 'P3', 'P4', 'P5'].includes(l.grade) ? l.grade : 'P1', ok, maxAmount: ok ? l.maxAmount : 0, maxMonths: ok ? l.maxMonths : 0, cap: ok ? l.cap : 0, interestPct: pol.loanRules.interestPct, basisAmount: l.basisAmount || 0, basisKind: String(l.basis || ''), updatedAt: Date.now() - 86400000, updatedBy: 'Afnan' }
-      if (e.status !== 'inactive') limits[id] = lp === 'notok' && id === 'EMP-0042' ? { ...d, ok: false, maxAmount: 0, maxMonths: 0, cap: 0 } : d
+      const d = loanLimitOf({ ...e, _id: id }, fx.hrm_policies.main as Record<string, unknown>, Date.now() - 86400000, 'Afnan')
+      if (d && e.status !== 'inactive') limits[id] = lp === 'notok' && id === 'EMP-0042' ? { ...d, ok: false, maxAmount: 0, maxMonths: 0, cap: 0 } : d
     }
   const reqs: Record<string, Record<string, unknown>> = {}
   if ((lp === 'pending' || lp === 'rejected') && limits['EMP-0042']) {

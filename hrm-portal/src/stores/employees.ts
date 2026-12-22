@@ -17,6 +17,7 @@ import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
 import { dobError } from '@/logic/birthdays'
 import { useBirthdaysStore } from './birthdays'
+import { syncLoanLimitOf } from './loanLimits'
 
 export interface Emp { _id: string; name?: string; username?: string; designation?: string; department?: string; basicSalary?: number; joinDate?: string; k40UserId?: string | number; shiftStart?: string; shiftEnd?: string
   phone?: string; cnic?: string; bankAccount?: string; status?: string; address?: string; notes?: string; payCycle?: string; payType?: string; onPayroll?: boolean; paygrade?: string
@@ -36,6 +37,8 @@ export const useEmployeesStore = defineStore('employees', () => {
   const accounts = ref<Account[]>([])
   const accountsState = ref<'unknown' | 'ready' | 'denied'>('unknown')
   const policy = ref<Record<string, unknown>>({})
+  /** true once the policy document was actually read (an empty `policy` can also mean the read failed) */
+  const policyRead = ref(false)
   const increments = ref<Record<string, Increment[]>>({})
   const gradeAck = ref('')
   const writeOn = computed(() => who.on('employeesWrite'))
@@ -55,7 +58,7 @@ export const useEmployeesStore = defineStore('employees', () => {
       status.value = isDenied(e) ? 'denied' : 'error'
       return
     }
-    try { policy.value = (await store.value.getRaw<Record<string, unknown>>('Policy', 'main')) || {} } catch { policy.value = {} }
+    try { policy.value = (await store.value.getRaw<Record<string, unknown>>('Policy', 'main')) || {}; policyRead.value = true } catch { policy.value = {}; policyRead.value = false }
     if (!canSeeLogin.value) { accounts.value = []; accountsState.value = 'denied'; return }
     try {
       accounts.value = await store.value.listRaw<Account>('User Account', {}, { fresh: true })
@@ -172,6 +175,7 @@ export const useEmployeesStore = defineStore('employees', () => {
       if (id) {
         await withoutDob((d) => store.value.updateStaff('Employee Record', id, d))
         rows.value = rows.value.map((e) => (e._id === id ? { ...e, ...data } : e))
+        await syncOwnLoanLimit(id) // what this person may ask for (loan_limits) follows their salary, grade and status
         gradeAck.value = ''
         const role = who.session.title.value
         if (gradeChange) await logActivity('Grade changed', `${data.name}: ${gradeChange.from || '-'} to ${gradeChange.to} (${gradeWhy})`, who.actor.value, role)
@@ -188,10 +192,19 @@ export const useEmployeesStore = defineStore('employees', () => {
       let newId = ''
       await withoutDob(async (d) => (newId = await store.value.addStaff('Employee Record', (nid) => ({ ...d, id: nid }))))
       rows.value = [...rows.value, { ...(data as unknown as Emp), _id: newId }]
+      await syncOwnLoanLimit(newId)
       return ok('Employee created.' + (await finish(null, data, dobSkipped)))
     } catch (e) {
       return refused(e, 'Save failed')
     }
+  }
+  /** Owners and Mustafa only (the rules): refresh the one person's loan_limits document after their record was saved. Quiet when refused. */
+  async function syncOwnLoanLimit(id: string): Promise<void> {
+    if (!who.isOm.value) return
+    let pol: Record<string, unknown> | null = null
+    try { pol = await store.value.getRaw<Record<string, unknown>>('Policy', 'main') } catch { pol = null }
+    if (!pol) return // the policy could not be read: never write figures worked out from the defaults
+    await syncLoanLimitOf(store.value, rows.value.find((e) => e._id === id) as never, pol, who.name.value)
   }
   /** After a save: keep the worker-readable birthdays copy in step (owners only, only when the name, date of birth, department or status changed) and word the date-of-birth refusal. */
   async function finish(base: Emp | null, data: Record<string, unknown>, dobSkipped: boolean): Promise<string> {
@@ -219,5 +232,5 @@ export const useEmployeesStore = defineStore('employees', () => {
       return refused(err, 'Not changed')
     }
   }
-  return { status, rows, accounts, accountsState, policy, increments, gradeAck, writeOn, canEdit, isOwner, canSeeLogin, today, load, loadIncrements, byId, accountOf, loginOf, duplicates, isProvisional, archived, gradeTarget, save, setFingerprint }
+  return { status, rows, accounts, accountsState, policy, policyRead, increments, gradeAck, writeOn, canEdit, isOwner, canSeeLogin, today, load, loadIncrements, byId, accountOf, loginOf, duplicates, isProvisional, archived, gradeTarget, save, setFingerprint }
 })
