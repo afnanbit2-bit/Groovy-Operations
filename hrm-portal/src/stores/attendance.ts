@@ -350,7 +350,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
 
   // ---- writes: corrections and excuses (flag VITE_CORRECTIONS_WRITE, default ON, =off turns it off) ----
   const busy = new Set<string>()
-  const refused = (e: unknown) => (isDenied(e) ? fail('Not saved: the rules do not allow it yet (firestore.rules needs publishing in the Firebase Console).') : fail('Not saved: ' + ((e as Error).message || 'try again')))
+  const refused = (e: unknown) => (isDenied(e) ? fail('Could not save. You do not have permission for this change. Tell Ammar or Afnan.') : fail('Not saved: ' + ((e as Error).message || 'try again')))
   async function slips(empId: string) {
     const rows = await store.value.list<Record<string, unknown>>('Salary Slip', { employee: empId }, { fresh: true })
     return rows.map((s) => ({ employeeId: s.employee as string, status: s.status as string, periodStart: s.start_date as string, periodEnd: s.end_date as string, month: s.month as string }))

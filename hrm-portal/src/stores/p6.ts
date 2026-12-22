@@ -34,7 +34,7 @@ export function useActor() {
 export const fail = (message: string): Done => ({ ok: false, message })
 export const ok = (message: string): Done => ({ ok: true, message })
 export function refused(e: unknown, what = 'Not saved'): Done {
-  if (isDenied(e)) return fail(`${what}: the rules do not allow it yet (firestore.rules needs publishing in the Firebase Console), or this login is not allowed to.`)
+  if (isDenied(e)) return fail('Could not save. You do not have permission for this change. Tell Ammar or Afnan.')
   const m = (e as Error)?.message || 'try again'
   return fail(`${what}: ${m}`)
 }

@@ -299,7 +299,7 @@ const _hexitBusy={};
 function _hexitNo(code,message,extra){return Object.assign({ok:false,code,message},extra||{});}
 function _hexitRefused(e){
   const m=String((e&&e.message)||e||'');
-  return/permission|insufficient/i.test(m)?_hexitNo('refused','Not saved: the rules do not allow it yet (firestore.rules needs publishing in the Firebase Console).'):_hexitNo('failed','Not saved: '+(m||'try again'));
+  return/permission|insufficient/i.test(m)?_hexitNo('refused','Could not save. You do not have permission for this change. Tell Ammar or Afnan.'):_hexitNo('failed','Not saved: '+(m||'try again'));
 }
 function _hexitApprovers(except){return HEXIT_USERS.filter(u=>u!==except);}
 async function _hexitAfter(logTitle,words,notifyTitle,notifyMsg,relatedId,priority){
@@ -309,7 +309,7 @@ async function _hexitAfter(logTitle,words,notifyTitle,notifyMsg,relatedId,priori
 
 /* Start an exit for a person. Returns {ok, code, message, id, data}; never throws. Reads this person's exit from the server first, writes ONE document, tells the others. */
 async function hexitStart(empId,input){
-  try{
+  try{await hrmEnsureServerClock();
     if(!hexitCanManage())return _hexitNo('forbidden','Only Afnan, Ammar and Mustafa can start an exit.');
     const emp=_hexitEmpById(empId);
     if(!emp)return _hexitNo('missing','Pick a person.');
@@ -319,7 +319,7 @@ async function hexitStart(empId,input){
       const cur=await hexitLoadOne(empId);
       if(cur.unread)return _hexitNo('unread',"Could not read this person's exit from the server, so it cannot be checked that there is none yet. Nothing was saved. Try again when the connection is back.");
       if(cur.row&&cur.row.status==='void')return _hexitNo('void-exists','This person has a void exit. Open it and use "Reopen" instead of starting another.');
-      const b=hexitBuild(emp,input,session.u,session.name,Date.now(),{policy:_hexitPolicyNow(),today:_hexitToday(),existing:cur.row});
+      const b=hexitBuild(emp,input,session.u,session.name,hrmServerNow(),{policy:_hexitPolicyNow(),today:_hexitToday(),existing:cur.row});
       if(b.error)return _hexitNo('invalid',b.error,{errors:b.errors});
       await setDoc(doc(db,'employee_exits',empId),b.data);
       _hexitStore[empId]=Object.assign({_id:empId},b.data);
@@ -334,7 +334,7 @@ async function hexitStart(empId,input){
    meanwhile (rev). `what` = {title, words(prev,data)} for the activity row and the notification. Returns {ok, code, message}; never throws. */
 async function _hexitMutate(id,build,what,opts){
   opts=opts||{};
-  try{
+  try{await hrmEnsureServerClock();
     if(!hexitCanManage())return _hexitNo('forbidden','Only Afnan, Ammar and Mustafa can change an exit.');
     if(_hexitBusy[id])return _hexitNo('busy','This exit is already being saved.');
     _hexitBusy[id]=true;
@@ -374,15 +374,15 @@ async function _hexitMutate(id,build,what,opts){
   }
 }
 function hexitEdit(id,input,opts){
-  return _hexitMutate(id,(p,c)=>hexitEditBuild(p,input,session.u,session.name,Date.now(),c),
+  return _hexitMutate(id,(p,c)=>hexitEditBuild(p,input,session.u,session.name,hrmServerNow(),c),
     {title:'Exit edited',words:(p,d)=>p.employeeName+', last working day '+d.lastWorkingDay,done:'Details saved.'},opts);
 }
 function hexitMove(id,to,note,opts){
-  return _hexitMutate(id,(p,c)=>hexitStatusBuild(p,to,note,session.u,session.name,Date.now(),c),
+  return _hexitMutate(id,(p,c)=>hexitStatusBuild(p,to,note,session.u,session.name,hrmServerNow(),c),
     {title:'Exit '+to,words:(p)=>p.employeeName+' moved to '+hexitStatusLabel(to),notifyTitle:'Exit '+hexitStatusLabel(to).toLowerCase(),priority:to==='void'?'high':'normal',done:'Exit moved to '+hexitStatusLabel(to)+'.'},opts);
 }
 function hexitTick(id,key,done,note,opts){
-  return _hexitMutate(id,(p,c)=>hexitTickBuild(p,key,done,note,session.u,session.name,Date.now(),c),
+  return _hexitMutate(id,(p,c)=>hexitTickBuild(p,key,done,note,session.u,session.name,hrmServerNow(),c),
     {title:'Exit checklist',words:(p)=>p.employeeName+': '+key+(done?' cleared':' un-ticked'),done:done?'Ticked.':'Un-ticked.'},opts);
 }
 
@@ -852,25 +852,25 @@ async function hexitSuggestPayFrom(id){
 }
 // A preview with the same checks and the same reads as a save, and NO write. {ok, settlement, warnings} or {ok:false, message}
 async function hexitPreview(id,input){
-  try{
+  try{await hrmEnsureServerClock();
     if(!hexitCanManage())return _hexitNo('forbidden','Only Afnan, Ammar and Mustafa can prepare a settlement.');
     const cur=await hexitLoadOne(id);
     if(cur.unread||!cur.row)return _hexitNo('unread','Could not read the exit from the server.');
     const ctx={emp:_hexitEmpById(cur.row.employeeId),policy:_hexitPolicyNow(),today:_hexitToday()};
     const g=await _hexitSettleEnrich(cur.row,ctx);
     if(g)return g;
-    const b=hexitPrepareBuild(cur.row,input,session.u,session.name,Date.now(),ctx);
+    const b=hexitPrepareBuild(cur.row,input,session.u,session.name,hrmServerNow(),ctx);
     if(b.error)return _hexitNo('invalid',b.error,{errors:b.errors});
     return{ok:true,code:'ok',settlement:b.settlement,warnings:b.warnings};
   }catch(e){return _hexitRefused(e);}
 }
 function hexitPrepare(id,input,opts){
-  return _hexitMutate(id,(p,c)=>hexitPrepareBuild(p,input,session.u,session.name,Date.now(),c),
+  return _hexitMutate(id,(p,c)=>hexitPrepareBuild(p,input,session.u,session.name,hrmServerNow(),c),
     {title:'Exit settlement prepared',words:(p,d)=>p.employeeName+', net '+d.settlement.net,notifyTitle:'Settlement needs approval',priority:'high',done:'Settlement saved. A second person must approve it.'},
     Object.assign({enrich:_hexitSettleEnrich},opts||{}));
 }
 function hexitApprove(id,note,opts){
-  return _hexitMutate(id,(p,c)=>hexitApproveBuild(p,note,session.u,session.name,Date.now(),c),
+  return _hexitMutate(id,(p,c)=>hexitApproveBuild(p,note,session.u,session.name,hrmServerNow(),c),
     {title:'Exit settlement approved',words:(p,d)=>p.employeeName+', net '+d.settlement.net,priority:'normal',done:'Settlement approved.'},opts);
 }
 
@@ -1011,7 +1011,7 @@ function hexitCloseBuild(prev,note,by,byName,at,ctx){
 function hexitClose(id,note,opts){
   opts=Object.assign({},opts||{});
   opts.alsoInTx=async(tx,p,b)=>{tx.update(doc(db,'employees',p.employeeId),b.empPatch);};
-  return _hexitMutate(id,(p,c)=>hexitCloseBuild(p,note,session.u,session.name,Date.now(),c),
+  return _hexitMutate(id,(p,c)=>hexitCloseBuild(p,note,session.u,session.name,hrmServerNow(),c),
     {title:'Exit closed',words:(p)=>p.employeeName+' closed and made inactive (last working day '+p.lastWorkingDay+')',notifyTitle:'Exit closed',priority:'high',done:'Exit closed. The person is now inactive.'},opts);
 }
 

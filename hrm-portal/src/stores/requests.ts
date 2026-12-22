@@ -14,7 +14,7 @@ import { useAttendanceStore } from './attendance'
 import type { Done } from './leave'
 
 const fail = (message: string): Done => ({ ok: false, message })
-const refused = (e: unknown, what: string) => (isDenied(e) ? fail(`Not saved: the rules do not allow ${what} yet (they need publishing in the Firebase Console).`) : fail('Not saved: ' + ((e as Error).message || 'try again')))
+const refused = (e: unknown, _what: string) => (isDenied(e) ? fail('Could not save. You do not have permission for this change. Tell Ammar or Afnan.') : fail('Not saved: ' + ((e as Error).message || 'try again')))
 
 export const useRequestsStore = defineStore('requests', () => {
   const store = useStore()

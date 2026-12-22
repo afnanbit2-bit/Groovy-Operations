@@ -240,7 +240,7 @@ export const useLeaveStore = defineStore('leave', () => {
       rows.value = [{ ...b.data, _id: newId } as L.LeaveRow, ...rows.value]
       return { ok: true, message: 'Request sent. It now waits for approval.' }
     } catch (e) {
-      return fail(isDenied(e) ? 'Not saved: the rules do not allow it yet (they need publishing in the Firebase Console).' : 'Not saved: ' + ((e as Error).message || 'try again'))
+      return fail(isDenied(e) ? 'Could not save. You do not have permission for this change. Tell Ammar or Afnan.' : 'Not saved: ' + ((e as Error).message || 'try again'))
     }
   }
 
@@ -265,7 +265,7 @@ export const useLeaveStore = defineStore('leave', () => {
       rows.value = [{ ...b.data, _id: newId } as L.LeaveRow, ...rows.value]
       return { ok: true, message: 'Leave request saved. It is pending until an approver decides.' }
     } catch (err) {
-      return fail(isDenied(err) ? 'Not saved: the rules do not allow it yet (firestore.rules needs publishing in the Firebase Console).' : 'Not saved: ' + ((err as Error).message || 'try again'))
+      return fail(isDenied(err) ? 'Could not save. You do not have permission for this change. Tell Ammar or Afnan.' : 'Not saved: ' + ((err as Error).message || 'try again'))
     }
   }
 
@@ -375,7 +375,7 @@ export const useLeaveStore = defineStore('leave', () => {
     try {
       await store.value.setStaff('Leave Adjustment', empId + '_' + date, doc as unknown as Record<string, unknown>)
     } catch (err) {
-      return fail(isDenied(err) ? 'Not saved: the rules do not allow it yet (they need publishing in the Firebase Console).' : 'Not saved: ' + ((err as Error).message || 'try again'))
+      return fail(isDenied(err) ? 'Could not save. You do not have permission for this change. Tell Ammar or Afnan.' : 'Not saved: ' + ((err as Error).message || 'try again'))
     }
     adjustments.value = [...adjustments.value.filter((a) => !(a.employeeId === empId && a.date === date)), doc]
     void logActivity('Leave reversed', (e.name || empId) + ' · ' + date + ' · back on ' + type + ' · ' + why, { u: actingAs.value, name: session.name.value }, session.role.value)
