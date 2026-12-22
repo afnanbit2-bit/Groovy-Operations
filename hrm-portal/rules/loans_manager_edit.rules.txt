@@ -1,0 +1,54 @@
+    // =====================================================================================================================
+    // PUBLISHED 22 Dec 2026 (live md5 6cd1f06b54fec280e486e66db336715d). HRM portal: Mustafa approves and edits loans.
+    // Follow docs/claude/rules-publish-protocol.md: the base is the LIVE text (md5 9c24dd5c6b95a706da7cd5ac7b405ef3 when this was written), never the repo file.
+    //
+    // What needs it: stores/loans.ts edit() by Mustafa. NOTHING else does:
+    //   - an OWNER's loan edit already passes lnOwnerUpdateOk (pending stays pending, or an approved loan keeps its status);
+    //   - every ADVANCE edit already passes `match /advance_requests { allow write: if isOM(); }` and writes no employee record.
+    // Until it is live, Mustafa's loan Edit is refused by the rules and the portal says so ("the rules do not allow it yet"). Nothing is half-written.
+    //
+    // The change: ONE more alternative at the end of lnMustafaUpdateOk(), in the live (compacted) text. It lets Mustafa, stamped as the editor
+    // (editedBy == his login), keep the status and change
+    //   (a) on a pending, active or paused loan: reason, notes, requestNote only;
+    //   (b) on a PENDING loan: also the calculated figures, which must still pass lnCalcCore (total = principal + interest, monthlyDeduction = calcInstallment,
+    //       remainingBalance = totalAmount, paymentHistory == []). status, approvedAt, requestedBy and employeeId are outside the allowed keys, so he cannot approve,
+    //       re-own or move the loan. An owner still approves, and approval re-judges the figures.
+    // Never: an active loan's amount, installment, balance or paymentHistory; a completed, rejected or removed loan; Arfat.
+    //
+    // REPLACE this ending of lnMustafaUpdateOk() (22 Dec 2026 version, built by ~/rules-deploy-22dec/loans-att/build.js on the LIVE text):
+    //
+    //   || (d.status == 'active' && n.status == 'completed' && ...completedAt is int));
+    //   }
+    //
+    // WITH the same ending plus two alternatives:
+    //   (1) Mustafa APPROVES a pending loan: stamped with his login, override null, and the write may touch ONLY the approval keys
+    //       (status, approvedBy, approvedByU, approvedAt, startMonth, endMonth, policySnapshot, eligibility, override, gradeAtApproval, basisAmount, basisKind).
+    //       So no figure, reason or note can change in the same write. And `editedBy != his login`: he cannot sign off a request he last edited.
+    //   (2) Mustafa EDITS (stamped editedBy == his login, status unchanged): reason / notes / requestNote on a pending, active or paused loan;
+    //       on a PENDING loan also the calculated figures, which must pass lnCalcCore.
+    // His own loan: approving writes his own employee record (loanBalance), which empSelfOk refuses, so the whole transaction fails (tested).
+    // The portal also refuses him editing his own loan. At rules level a pending-figure edit of his own loan is possible, as is creating
+    // his own pending request (live today); an owner still approves it.
+    // Arfat: denied everywhere (isMustafa()).
+    // Compiled size: the same release also rewrites every single-level document path as dp('coll', id) (function dp added after ruid()), which expands back
+    // to the live text byte for byte (proof.js). That pays for this addition and the attendance rules.
+    //
+    // WITH: the text that went live 22 Dec 2026 09:10Z, as published
+
+function lnMustafaUpdateOk() {
+let d = rsd();
+let n = rqd();
+let k = dk(n, d);
+return isMustafa()
+&& ((d.status == 'active' && n.status == 'paused' && k.hasOnly(['status']))
+|| (d.status == 'paused' && n.status == 'active' && k.hasOnly(['status']))
+|| (d.status == 'active' && n.status == 'active' && k.hasOnly(['remainingBalance','paymentHistory']))
+|| (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
+&& n.remainingBalance == 0 && n.completedAt is int)
+|| (!empIsMine(get(dp('employees', d.employeeId)).data) && ((d.status == 'pending' && n.status == 'active' && n.approvedAt is int && n.approvedByU == pbuyUser() && n.get('editedBy', '') != pbuyUser()
+&& n.get('override', null) == null
+&& k.hasOnly(['status','approvedBy','approvedByU','approvedAt','startMonth','endMonth','policySnapshot','eligibility','override','gradeAtApproval','basisAmount','basisKind']))
+|| (n.get('editedBy', '') == pbuyUser() && d.status == n.status
+&& (k.hasOnly(['reason','notes','requestNote','editedAt','editedBy','editedByName']) && d.status in ['pending','active','paused']
+|| d.status == 'pending' && lnCalcCore(n) && k.hasOnly(['reason','requestNote','eligibility','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind','remainingBalance','editedAt','editedBy','editedByName']))))));
+}
