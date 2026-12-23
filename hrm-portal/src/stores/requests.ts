@@ -13,6 +13,7 @@ import { slipGuard, todayKarachi } from '@/logic/leave'
 import { useAttendanceStore } from './attendance'
 import type { Done } from './leave'
 import { ensureServerClock, serverNow } from '@/lib/serverClock'
+import { usePersonNamesStore } from './personNames'
 
 const fail = (message: string): Done => ({ ok: false, message })
 const refused = (e: unknown, _what: string) => (isDenied(e) ? fail('Could not save. You do not have permission for this change. Tell HR.') : fail('Not saved: ' + ((e as Error).message || 'try again')))
@@ -20,6 +21,7 @@ const refused = (e: unknown, _what: string) => (isDenied(e) ? fail('Could not sa
 export const useRequestsStore = defineStore('requests', () => {
   const store = useStore()
   const session = useSession()
+  const names = usePersonNamesStore()
   const att = ref<A.AttRequest[]>([])
   const adv = ref<A.AdvanceRequest[]>([])
   const attStatus = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
@@ -38,6 +40,7 @@ export const useRequestsStore = defineStore('requests', () => {
       const rows = await store.value.list<Record<string, unknown>>('Attendance Request')
       att.value = rows.map((r) => storedRow<A.AttRequest>('Attendance Request', r)).sort((a, b) => b.createdAt - a.createdAt)
       attStatus.value = 'ready'
+      if (isStaff.value) void names.resolve(att.value)
     } catch (e) {
       attStatus.value = isDenied(e) ? 'denied' : 'error'
     }
@@ -60,7 +63,7 @@ export const useRequestsStore = defineStore('requests', () => {
   async function me() {
     const id = await store.value.resolveEmpId()
     const username = session.username.value || ''
-    return id && username ? { id, name: session.name.value, username } : null
+    return id && username ? { id, name: await names.ownName(), username } : null
   }
 
   async function sendAtt(input: A.AttInput, flagOn: boolean): Promise<Done> {
@@ -152,5 +155,5 @@ export const useRequestsStore = defineStore('requests', () => {
     }
   }
 
-  return { att, adv, pendingIds, attStatus, advStatus, isStaff, loadAtt, loadAdv, sendAtt, decideAtt, sendAdvance }
+  return { att, adv, nameOf: names.nameOf, pendingIds, attStatus, advStatus, isStaff, loadAtt, loadAdv, sendAtt, decideAtt, sendAdvance }
 })

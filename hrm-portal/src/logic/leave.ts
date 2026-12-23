@@ -524,6 +524,28 @@ export function fits(pol: LeavePolicy | null, requests: RowLike[], row: RowLike,
   return ''
 }
 
+/**
+ * A worker's own request must fit what the screen shows as left: the balance AFTER the days taken automatically for absences (fits() lets a request
+ * go first and the absences give way, which is right for an approver entering leave, but the worker's tile says "0 left"). '' or the reason it does not fit.
+ */
+export function fitsAfterAuto(pol: LeavePolicy | null, requests: RowLike[], row: RowLike, auto: { absences: Absence[]; adjustments: AdjustmentLike[] }, join = ''): string {
+  if (!leaveTypeOk(row.type) || !pol) return ''
+  const type = row.type as LeaveType
+  const others = (Array.isArray(requests) ? requests : []).filter((r) => r && ['approved', 'pending'].indexOf(r.status as string) >= 0)
+  const hv = pol.halfDayValue ?? 0.5
+  const years: Record<string, boolean> = {}
+  ;(row.dates || []).forEach((d) => {
+    years[leaveYearOf(d, pol.yearStart)] = true
+  })
+  for (const y of Object.keys(years)) {
+    const before = allocate(pol, others, row.employeeId as string, y, auto.absences, auto.adjustments, join)
+    const left = SPILL[type].reduce((n, t) => n + Math.max(0, before.lines[t].remaining ?? 0), 0)
+    const need = daysInYear(row, y, pol.yearStart, hv)
+    if (need > left + 1e-9) return leaveTypeLabel(type) + ' for ' + y + ': ' + left + ' day(s) left after the days taken for absences, and this request needs ' + need + '.'
+  }
+  return ''
+}
+
 /** _hleaveOverlap: two requests of one person overlap when they share a counted day. Only pending and approved ones count. */
 export function overlap(requests: RowLike[], empId: string, dates: string[], except: string | null): RowLike | null {
   const mine: Record<string, boolean> = {}
@@ -561,6 +583,10 @@ export interface ValidateCtx {
   adjustments?: AdjustmentLike[]
   /** the person's usable join date ('' = unknown, which counts as eligible for Annual) */
   join?: string
+  /** A worker's own request: a start day before today is refused (owners and HR may enter an earlier day for a person). */
+  noPast?: boolean
+  /** A worker's own request: it must also fit what is left after the days taken automatically for absences (needs `absences` to be given). */
+  afterAbsences?: boolean
 }
 export interface Validated {
   ok: boolean
@@ -595,6 +621,7 @@ export function validateLeave(input: LeaveInput | null | undefined, ctx: Validat
   else {
     if (pol.from && (o.from as string) < pol.from) errors.push('Leave counts from ' + pol.from + '. An earlier day cannot be entered.')
     const today = ctx.today || todayKarachi()
+    if (ctx.noPast && (o.from as string) < today) errors.push('Pick today or a later day. For a day that has already passed, ask HR to enter it.')
     if ((o.to as string) > addDays(today, 366)) errors.push('That is more than a year ahead.')
   }
   const eid = (ctx.emp && (ctx.emp._id || ctx.emp.id)) as string
@@ -609,6 +636,10 @@ export function validateLeave(input: LeaveInput | null | undefined, ctx: Validat
         const auto = autoOn(pol, c.dates[0]) ? { absences: ctx.absences || [], adjustments: ctx.adjustments || [] } : undefined
         const fit = fits(pol, ctx.requests || [], { employeeId: eid, type: o.type as LeaveType, halfDay: half, dates: c.dates }, ['approved', 'pending'], null, auto, ctx.join || '')
         if (fit) errors.push(fit)
+        else if (ctx.afterAbsences && auto) {
+          const fa = fitsAfterAuto(pol, ctx.requests || [], { employeeId: eid, type: o.type as LeaveType, halfDay: half, dates: c.dates }, auto, ctx.join || '')
+          if (fa) errors.push(fa)
+        }
       }
     }
   }

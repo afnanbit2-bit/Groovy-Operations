@@ -18,6 +18,8 @@ import { isActiveEmployee } from '@/logic/active'
 
 const as = useAdvancesStore()
 const es = useEmployeesStore()
+/** The employee record's name for a request row (a worker's own request may carry the login name). */
+const who = (a: { employeeId?: string; employeeName?: string }) => es.rows.find((e) => e._id === a.employeeId)?.name || a.employeeName || ''
 const toast = useToast()
 const tab = ref<'pending' | 'approved' | 'rejected' | 'paid' | 'all'>('pending')
 const dlg = ref<'' | 'approve' | 'reject' | 'new' | 'edit' | 'clear'>('')
@@ -87,7 +89,7 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
       </div>
       <div class="sc-list" data-testid="adv-list">
         <article v-for="a in list" :key="a._id" class="sc-ac" :data-adv="a._id">
-          <div class="h"><PAvatar :name="a.employeeName || '?'" :size="28" /><b>{{ a.employeeName }}</b><span class="sp" /><span class="pill" :class="THEME[a.status]">{{ a.status[0].toUpperCase() + a.status.slice(1) }}</span></div>
+          <div class="h"><PAvatar :name="who(a) || '?'" :size="28" /><b>{{ who(a) }}</b><span class="sp" /><span class="pill" :class="THEME[a.status]">{{ a.status[0].toUpperCase() + a.status.slice(1) }}</span></div>
           <div><span class="muted" style="font-size: 12.5px">Requesting: </span><span class="amt">{{ pkr(a.amount) }}</span><span v-if="a.status === 'approved' || a.status === 'paid'" class="muted" style="font-size: 12.5px"> ({{ pkr(a.remainingBalance ?? a.amount) }} still to repay)</span></div>
           <p>{{ a.reason }}<b v-if="a.rejectionReason"> Rejected: {{ a.rejectionReason }}</b></p>
           <div class="f">
