@@ -233,7 +233,7 @@ module.exports=async function(){
       s.ok('break "'+label+'" fails its check',pred(x)===false);
     };
     const okOwner=x=>!has(x,'qc-disposition')&&!has(x,'bstock');
-    brk('owner sidebar keeps QC Disposition',"if(!_qcdHas&&(session.u==='haris'||om))mainItems.push({id:'qc-disposition'","if((session.u==='haris'||om))mainItems.push({id:'qc-disposition'",'afnan',okOwner);
+    brk('owner sidebar keeps QC Disposition',"if(!_qcdHas&&om)mainItems.push({id:'qc-disposition'","if(om)mainItems.push({id:'qc-disposition'",'afnan',okOwner);
     brk('owner sidebar keeps B-Stock',"if(om&&!_qcdHas)mainItems.push({id:'bstock'","if(om)mainItems.push({id:'bstock'",'afnan',okOwner);
     brk('Arfat loses his standalone entries (department test widened)',"const _qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;","const _qcdHas=true;",'arfat',x=>has(x,'qc-disposition')&&has(x,'bstock'));
     brk('Faizan keeps Packing and B-Stock',"(qcdHas?`<div class=\"nav-item on\" id=\"nav-qc-dept\"","(false?`<div class=\"nav-item on\" id=\"nav-qc-dept\"",'faizan',x=>!has(x,'packing')&&!has(x,'bstock'));

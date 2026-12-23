@@ -50,22 +50,29 @@ export const useOvertimeStore = defineStore('overtime', () => {
     monthKey.value = key
     try {
       await att.loadBase()
-      month.value = await att.loadMonth(key)
       const first = key + '-01'
       const last = key + '-' + String(new Date(Date.UTC(+key.slice(0, 4), +key.slice(5, 7), 0)).getUTCDate()).padStart(2, '0')
-      try {
-        const rows = await store.value.listRange<Rec>('Overtime Approval', 'date', first, last)
-        approvals.value = S.otApprovalMap(rows.map((r) => storedRow<any>('Overtime Approval', r)))
-        unread.value = false
-      } catch {
-        approvals.value = {}
-        unread.value = true
+      // the month's attendance, the approvals and the paid periods are three independent reads: started together, each keeps its own failure handling
+      const readApprovals = async () => {
+        try {
+          const rows = await store.value.listRange<Rec>('Overtime Approval', 'date', first, last)
+          return { map: S.otApprovalMap(rows.map((r) => storedRow<any>('Overtime Approval', r))), unread: false }
+        } catch {
+          return { map: {} as Record<string, Rec>, unread: true }
+        }
       }
-      try {
-        spans.value = O.paidSpans(await store.value.listRaw<Rec>('Payslip Record', { status: 'paid' }, { fresh: true }))
-      } catch {
-        spans.value = null
+      const readSpans = async () => {
+        try {
+          return O.paidSpans(await store.value.listRaw<Rec>('Payslip Record', { status: 'paid' }, { fresh: true }))
+        } catch {
+          return null
+        }
       }
+      const [m, ap, sp] = await Promise.all([att.loadMonth(key), readApprovals(), readSpans()])
+      month.value = m
+      approvals.value = ap.map
+      unread.value = ap.unread
+      spans.value = sp
       status.value = 'ready'
     } catch {
       status.value = 'error'

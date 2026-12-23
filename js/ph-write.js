@@ -114,7 +114,7 @@ function _phStr(x,max){return typeof x==='string'?x.trim().slice(0,max):'';}
 function _phFromError(e){
   const i=typeof phErrInfo==='function'?phErrInfo(e):{code:e&&e.code||'',message:String(e&&e.message||e),permission:false};
   if(e&&e.phRefusal)return _phFail(e.phRefusal.code,e.phRefusal.error,e.phRefusal.extra);
-  if(i.permission)return _phFail('permission','Refused by the database rules. Republish firestore.rules from the repo file (the Production Ops block) and retry. If it was published, check that this device\'s clock is right (a history row is refused when the clock is more than two days off).',{detail:i.message});
+  if(i.permission)return _phFail('permission','Refused by the database rules. The database rules for Production Ops need publishing by the rules publisher (Afnan\'s session); tell them, then retry. If they are published, check that this device\'s clock is right (a history row is refused when the clock is more than two days off).',{detail:i.message});
   if(i.code==='unavailable'||/offline/i.test(i.message))return _phFail('offline','No connection. This needs to be online (a transaction cannot be queued) - try again when the connection is back.',{detail:i.message});
   return _phFail('failed','Could not save ('+i.message+').',{detail:i.message});
 }

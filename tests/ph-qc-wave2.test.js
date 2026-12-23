@@ -117,9 +117,9 @@ module.exports=async function(){
 
   /* ── 3. the clock-off message ──────────────────────────────────── */
   s.section('3. receive sheet: a refused lot shows the writer\'s clock sentence verbatim');
-  const CLOCK="Refused by the database rules. Republish firestore.rules from the repo file (the Production Ops block) and retry. If it was published, check that this device's clock is right (a history row is refused when the clock is more than two days off).";
+  const CLOCK="Refused by the database rules. The database rules for Production Ops need publishing by the rules publisher (Afnan's session); tell them, then retry. If they are published, check that this device's clock is right (a history row is refused when the clock is more than two days off).";
   const W_SRC=read('js/ph-write.js');
-  s.ok('the writer\'s permission sentence is the one this test expects (names the clock)',W_SRC.indexOf(CLOCK.replace("device's","device\\'s"))>-1);
+  s.ok('the writer\'s permission sentence is the one this test expects (names the clock)',W_SRC.indexOf(CLOCK.replace(/'/g,"\\'"))>-1);
   const sheetRefused=async(src)=>{
     W.CLK.now=W.MON_4PM;
     const T=W.mk('faizan',{seed:{'pos/PO-201':W.cutPo('PO-201','stitching')},src:src,beforeTx:async()=>{throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});}});

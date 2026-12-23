@@ -208,7 +208,7 @@ module.exports=async function(){
     s.eq('a refused load does not reject',threw,false);
     a.run('gppRenderTab()');await settle();a.run('gppPaint()');
     const h=html(a);
-    s.ok('the list names gp_parties and says to republish the rules',/gp_parties/.test(h)&&/Republish firestore\.rules/i.test(h)&&/Retry/.test(h));
+    s.ok('the list names gp_parties and says the rules need publishing by the rules publisher',/gp_parties/.test(h)&&/need publishing by the rules publisher/i.test(h)&&!/Republish firestore/i.test(h)&&/Retry/.test(h));
     s.ok('the settings read is named too, and defaults are said to be in use',/gp_settings/.test(h)&&/defaults are in use/.test(h));
     s.ok('the derived directory still shows the party from the passes',/Mill A/.test(h)&&/Not set up yet/.test(h));
     s.ok('it is never the "no party" empty text when a read failed but passes exist',!/No party yet/.test(h));

@@ -37,7 +37,7 @@ SC.lostUpdate=async mut=>{   // S04: two devices, stale pages
   return{
     'both stale-page saves on different sizes survive':sumKind(S,'PO-404','S',-1)===0&&sumKind(S,'PO-404','S','passed')>=20&&sumKind(S,'PO-404','M','passed')===15&&r2.ok,
     'the same 20 pending S pieces are never sorted twice (12+12 of 20 pending: exactly one saves)':both.filter(r=>r.ok).length===1&&sumKind(S,'PO-404','S','passed')===32,
-    'the refusal names the live figure, who saved last':both.filter(r=>!r.ok).every(r=>/Only 8 pcs of size S are waiting for QC now \(you entered 12\)/.test(r.msg)&&/Last entry: /.test(r.msg)),
+    'the refusal names the live figure, who saved last, in Karachi time':both.filter(r=>!r.ok).every(r=>/Only 8 pcs of size S are waiting for QC now \(you entered 12\)/.test(r.msg)&&/Last entry: \w+ at 09:00 PKT\./.test(r.msg)),   // saved at 04:00 UTC = 09:00 Karachi (PKT, UTC+5)
     'no invariant is violated':violations(S,['PO-404'],[f,h,m]).length===0
   };
 };

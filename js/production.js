@@ -47,8 +47,10 @@ function _qcOfflineRefused(){
 function _qcLastBy(arr){
   const e=(Array.isArray(arr)?arr:[]).filter(x=>x&&x.by).slice(-1)[0];
   if(!e)return '';
-  const t=typeof e.ts==='string'&&e.ts.length>=16?e.ts.slice(11,16):'';
-  return ' Last entry: '+e.by+(t?' at '+t:'')+'.';
+  // ts is an ISO UTC string; show Karachi time (PKT = UTC+5, no DST).
+  const ms=typeof e.ts==='string'&&e.ts.length>=16?Date.parse(e.ts):NaN;
+  const t=isFinite(ms)?new Date(ms+5*3600000).toISOString().slice(11,16):'';
+  return ' Last entry: '+e.by+(t?' at '+t+' PKT':'')+'.';
 }
 // u + at on the rows of a new-style PO only (legacy rows keep today's exact keys).
 function _qcRowStamp(live,now){return live&&live.flow===2?{u:(typeof session!=='undefined'&&session&&session.u)||'',at:now}:{};}
@@ -528,7 +530,7 @@ function _qcListCard(p){
 // Everyone who can reach the page may record, except the view-only CSR role.
 function _qcCanRecord(){
   if(typeof isCsrLead==='function'&&isCsrLead())return false;
-  // QC Department: inside the department only the people who RECORD dispositions may (Haris and the owners/Mustafa); Faizan sees it. Fails closed.
+  // QC Department: inside the department only the people who RECORD dispositions may (qcdCan: afnan, ammar, mustafa, faizan and haris, all equal since M2). Fails closed.
   if(currentPage==='qc-dept')return typeof qcdCan==='function'&&qcdCan('disposition-record')===true;
   return true;
 }
