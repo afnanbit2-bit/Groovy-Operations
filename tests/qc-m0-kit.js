@@ -40,6 +40,9 @@ function makeDevice(S,user,label,opts){
     ((opts.mut||{})[f]||[]).forEach(([x,y])=>{if(src.indexOf(x)<0)throw new Error('mutation target missing in '+f+': '+x);src=src.split(x).join(y);});
     vm.runInContext(src,app.ctx,{filename:f});});
   installMint(app);
+  // production.js asks qcdCan('disposition-record') for who may write Packing / B-Stock (24 Dec 2026). The kit does not load js/qc-dept.js (suites that need the
+  // department load it themselves, which replaces this stand-in: a function declaration); this one answers like QCD_USERS for the five department people.
+  app.run("function qcdCan(a,u){const w=String(u||(typeof session!=='undefined'&&session&&session.u)||'').toLowerCase();return a==='disposition-record'&&['afnan','ammar','mustafa','faizan','haris'].indexOf(w)>-1;}");
   // the classic carton-out asks through poAsk (an inline dialog); the kit answers 'yes' unless a test passes opts.ask
   app.ctx.__ask=opts.ask||(async()=>({ok:true}));
   app.run('poAsk=function(){return __ask.apply(null,arguments);};');

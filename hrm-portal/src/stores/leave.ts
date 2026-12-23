@@ -183,6 +183,16 @@ export const useLeaveStore = defineStore('leave', () => {
       return
     }
     if (!force && (autoStatus.value === 'ready' || autoStatus.value === 'loading')) return
+    const run = loadAutoNow()
+    const tracked = run.finally(() => {
+      if (autoRead === tracked) autoRead = null
+    })
+    autoRead = tracked
+    return tracked
+  }
+  /** the read of the whole leave year that is running now, if any (the screen starts one when it opens) */
+  let autoRead: Promise<void> | null = null
+  async function loadAutoNow() {
     autoStatus.value = 'loading'
     try {
       adjustments.value = (await store.value.list<Record<string, unknown>>('Leave Adjustment')).map((r) => storedRow<AdjustmentLike>('Leave Adjustment', r))
@@ -216,6 +226,8 @@ export const useLeaveStore = defineStore('leave', () => {
   /** The auto context a check needs, or a refusal text when auto-deduct is in force but the absences could not be read (the check would be a guess). */
   async function autoCtx(empId: string): Promise<{ absences: Absence[]; adjustments: AdjustmentLike[] } | { refuse: string } | undefined> {
     if (!autoWanted.value) return undefined
+    // the screen already started the whole-year read when it opened: wait for that one instead of starting a second, from scratch
+    if (autoStatus.value === 'loading' && autoRead) await autoRead
     if (autoStatus.value !== 'ready') await loadAuto(true)
     const a = autoFor(empId)
     return a || { refuse: 'Could not read the attendance days, so the days that come off automatically cannot be checked. Nothing was saved. Try again when the connection is back.' }

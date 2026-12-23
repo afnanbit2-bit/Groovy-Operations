@@ -10,6 +10,8 @@ export const useSignupStore = defineStore('signup', () => {
   const status = ref<'idle' | 'loading' | 'ready' | 'error' | 'off'>('idle')
   const error = ref('')
   const notDeployed = ref(false)
+  const refreshing = ref(false)
+  const refreshError = ref('')
   const mode = ref<SignupMode>('off')
   const chip = ref<'All' | SignupStatus>('All')
   const filter = ref({ q: '', mid: '', flag: '' as '' | SignupFlag })
@@ -48,6 +50,20 @@ export const useSignupStore = defineStore('signup', () => {
       status.value = 'off'
       return
     }
+    if (status.value === 'ready') {
+      // a refresh of a list already on screen: keep it, swap the rows when the new ones arrive, and say so if they cannot be read
+      if (refreshing.value) return
+      refreshing.value = true
+      refreshError.value = ''
+      try {
+        requests.value = await a.list()
+      } catch {
+        refreshError.value = 'Could not refresh the list. Showing what was loaded before.'
+      } finally {
+        refreshing.value = false
+      }
+      return
+    }
     status.value = 'loading'
     error.value = ''
     notDeployed.value = false
@@ -73,10 +89,12 @@ export const useSignupStore = defineStore('signup', () => {
   async function approve(input: { id: string; employeeId: string; role: SignupRole; username: string }): Promise<ApprovalResult> {
     const res = await api()!.approve(input)
     replace(res.request)
+    void load(true) // other requests may have changed meanwhile
     return res
   }
   async function reject(input: { id: string; reason: string }) {
     replace(await api()!.reject(input))
+    void load(true)
   }
   async function regenerate(id: string): Promise<ApprovalResult> {
     const res = await api()!.regenerate({ id })
@@ -85,5 +103,5 @@ export const useSignupStore = defineStore('signup', () => {
   }
   const usernameAvailable = (u: string, id?: string) => api()!.usernameAvailable(u, id)
 
-  return { requests, status, error, notDeployed, mode, chip, filter, pending, filtered, byId, load, add, approve, reject, regenerate, usernameAvailable }
+  return { requests, status, error, notDeployed, refreshing, refreshError, mode, chip, filter, pending, filtered, byId, load, add, approve, reject, regenerate, usernameAvailable }
 })

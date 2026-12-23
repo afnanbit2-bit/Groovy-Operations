@@ -738,6 +738,14 @@
 - `list` now adds `login` + `usernamePrefilled` to each matchedEmployee (reason line on the Sign-up Request screen).
 - Portal: components/LoginsSection.vue (section at the end of views/Policy.vue, owners only), stores/logins.ts, styles/logins.css, tokens `--acc*`. Link: /policy?login=<u>&src=<signup|builtin>#logins.
 - Tests: tests/signup-logins.test.js, hrm-portal/tests/logins.test.ts.
+
+## Portal performance at 2000 people (branch claude/sim-perf-isday, 23 Dec 2026; touches HRM code = Afnan's payroll/attendance maths, results must stay identical)
+- Cause (profiled on a prod build with sourcemaps): per person x day calls rebuilt a Date + toISOString + regex (`isDay`/`dow`/`_payDayNum`), re-resolved the shift (`resolveShift`, `matchDept`), re-normalised the policy (`countsOn`, `lateCount`, `otEligible`, `leavePolicy` per person) and `forPlan` in stores/payroll.ts found the placeholder join date once per person (people x people). `toLocaleDateString` in `_payrollMonthLabel` built an Intl formatter per call.
+- Fix: `logic/dayMemo.ts` (bounded memo) on isDay/dow/minOf/_payDay*/_payrollMonthLabel; `resolveShift` memo per (policy, requests list, dept, own times, day) returning a copy; `countsOnFor` (policy cleaned once per range); `rangeOf` in logic/reports.ts (one computeRange per loaded feed + span, shared by rows / spanFacts / noPunchDaysOf); `polsOf(env)`; `toRaw` of people/policy before computeRange; corrections.applyDay skips days with no correction; Reports reads leave data only for the Leave report; Overtime loads only its month (`loadMonth(key, { leaveYear: false })`, otDays do not depend on the leave-year walk); Leave decisions wait for the whole-year read already started instead of starting a second one, and the dialog says "Working…"; Employee save shows "Saving…" at once.
+- Proof: hrm-portal/tests/perf.equivalence.test.ts runs OLD vs NEW (frozen copies in tests/legacy/*.legacy.ts) over thousands of random inputs. Do not edit the legacy copies. Delete them (and the test) only together.
+- Gotcha: remaining Reports/Overtime time is mostly the Firebase RTDB SDK decoding ~92 day nodes (~3 s CPU). Only a different read path (REST, or a server-side aggregate) would cut it. K40 sync and rules untouched.
+- Rig scripts used (NOT in the PR): tools/sim/sessions/perf-pages.cjs, perf-flows.cjs, halt-sweep.cjs (kept local, in claude/project-thread-gzun2z's rig).
+
 ## Deduction cap: owner override + Policy switch (branch claude/project-thread-bvazdb, after PR #189)
 - Goal: owner-only "Override N% cap" on the payslip (portal dialog + main-app payslip screen) with a required reason, and a Policy Engine on/off switch plus percent for the cap.
 - Decisions: override needs a DRAFT/preview slip and a cut slip (or an override already on it); non-owner never sees the box; writers refuse a non-owner setting a NEW override (js `_pindSave` forbidden; portal saveDraft is owner-only already); a ticked box with no reason blocks Save/Recalculate/Approve and the figures stay capped; reason stored in `deductionDetail.capOverride`, shown as "Cap overridden by owner: <reason>", logged in the activity row of the save.
@@ -760,3 +768,10 @@
 - Gotchas: tests/harness.js now stubs gvLoaderHtml/Section/Node (modules under test are loaded without shared.js). hrm-exit test forbids innerHTML in that module -> gvLoaderNode. hrm-portal/scripts/serve.mjs got a .webp MIME type (image/webp). CSS sets width + aspect-ratio 8/5 on .gv-loader-img / .llimg so layout never depends on the intrinsic size. CACHE_VERSION v509 (origin/main was v508 at last fetch); re-read origin/main before pushing.
 - Left alone: #gv-progress bar, all skeletons, .si-ld-* rail loader, .ptr, login sheen, .board-card-busy, status chips (hrm.js att-status / wrk-att-label), ReportTile 'Loading' header label, Departments 'Loading people' tooltip, purchases/warehouse-sales 'Loading the X…' notes that name what is read, ph-* 'Reading…' messages.
 - Next: owner review of screenshots in /mnt/project-files/loader/pr-shots/; real-phone/Safari check not done.
+
+# QC writer roles + close verdict (24 Dec 2026, branch claude/project-thread-krq7xu, draft PR)
+- Goal: client role checks on packRecord/bookTransfer/bstockAssign/bstockTransferCarton; client close-verdict check; rules tightening as DRAFT only.
+- Decisions: allowed = owner|manager|packing role or qcdCan('disposition-record') (six people, Arfat unchanged); verdict check re-adds lots, mirrors rules draft phqcTotOk.
+- Files: js/production.js (_qcStockWriter, _qcRoleRefused), js/ph-qc-write.js (phQcCloseVerdictProblem), tests/qc-writer-roles.test.js, tests/ph-qc-write.test.js, tests/qc-m0-kit.js, tests/qc-dept-lifecycle.test.js, sw.js v506, index.html ?v=.
+- Gotchas: no Google creds here -> rules draft built on rules-live-log LATEST md5 6cd1f06b, publisher must rebase; rules cannot verify recv (needs recvTotal counter).
+- Next: owner approves PR; then publisher sends /mnt/project-files/audit-qc/rules/qc-tightening.edits.json as a pinned patch AFTER v506 is live.

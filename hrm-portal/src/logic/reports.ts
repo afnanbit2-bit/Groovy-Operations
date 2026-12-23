@@ -184,6 +184,18 @@ export interface Env {
   approvalsUnread: boolean
   today: string
 }
+/**
+ * The cleaned shift and leave policy of an env, built once per raw policy object (a new policy object, like a reloaded one, is cleaned again). A report row asked for it per PERSON (lateCount, otSummary, leavePolicy each rebuild the whole table from the raw
+ * policy), which at 2000 people cost seconds. The env's policy is a loaded snapshot, never edited in place.
+ */
+const polMemo = new WeakMap<object, { shift: S.NormPolicy; leave: ReturnType<typeof leavePolicy> }>()
+function polsOf(env: Env) {
+  const raw = env.policies
+  if (!raw || typeof raw !== 'object') return { shift: S.shiftPolicy(raw), leave: leavePolicy(raw) }
+  let m = polMemo.get(raw)
+  if (!m) polMemo.set(raw, (m = { shift: S.shiftPolicy(raw), leave: leavePolicy(raw) }))
+  return m
+}
 export interface Pill { t: string; th: 'green' | 'amber' | 'red' | 'blue' | 'gray' | 'violet' }
 export type Row = { id: string; name: string; dept: string; grade: number | null; basic: number } & Record<string, any>
 const base = (p: Person): Row => ({ id: p.id, name: p.name, dept: p.dept, grade: p.grade, basic: p.basic })
@@ -279,7 +291,7 @@ export const REPORTS: ReportDef[] = [
       o.mo = mo
       o.mi = (t.earlyDays || []).filter((x) => !x.ex).reduce((a, x) => a + (x.m || 0), 0)
       o.n = late + early
-      const lpd = S.lateCount(env.policies, span.end)
+      const lpd = S.lateCount(polsOf(env).shift, span.end)
       o.st = late >= lpd ? P('High', 'red') : late >= Math.max(1, lpd - 1) ? P('Watch', 'amber') : P('Low', 'green')
       return o
     },
@@ -297,7 +309,7 @@ export const REPORTS: ReportDef[] = [
     },
     row: (p, t, env) => {
       if (!p.tracked || !t || !t.otDays || !t.otDays.length) return null
-      const sm = S.otSummary(p.emp, t.otDays, env.approvals as any, env.policies, { unread: env.approvalsUnread })
+      const sm = S.otSummary(p.emp, t.otDays, env.approvals as any, polsOf(env).shift, { unread: env.approvalsUnread })
       if (!sm.eligible) return null
       const o = base(p)
       o.od = t.otDays.length
@@ -323,7 +335,7 @@ export const REPORTS: ReportDef[] = [
       return unset.length ? 'Left shows 0 for ' + unset.join(', ') + ' leave: no yearly allowance is set for it in the policy.' : ''
     },
     row: (p, t, env) => {
-      const lp = leavePolicy(env.policies)
+      const lp = polsOf(env).leave
       const rowsOk = lp.active && !!env.leave && !env.leave.unread
       if (!rowsOk && (!p.tracked || !t)) return null
       const l = leaveBits(t)
@@ -397,7 +409,26 @@ export const reportsFor = (role: 'owner' | 'manager' | 'worker') => (role === 'w
 /** The rows of one report for one span (a sub-range of the loaded feed is re-tallied by the same maths as the Attendance screen). */
 export function tallySpan(env: Env, span: Span): Record<string, A.Tallied> {
   if (span.end < span.start) return {}
-  return A.computeRange({ ...env.input, startDay: span.start, endDay: span.end }).byEmp
+  return rangeOf(env, span.start, span.end).byEmp
+}
+/**
+ * computeRange for one span of the loaded feed, remembered per loaded feed. A report asked for its rows, its "nobody punched" days and its warnings,
+ * for this period and the one before, and each of those walked every person x every day again for the SAME span. The feed (env.input) is replaced, never
+ * edited, when it reloads, so a result stays right for as long as that object lives. Callers only read the result. Few entries, oldest dropped first.
+ */
+const RANGE_KEEP = 12
+const rangeMemo = new WeakMap<object, Map<string, A.RangeResult>>()
+function rangeOf(env: Env, start: string, end: string): A.RangeResult {
+  let m = rangeMemo.get(env.input)
+  if (!m) rangeMemo.set(env.input, (m = new Map()))
+  const k = start + '|' + end
+  let r = m.get(k)
+  if (!r) {
+    r = A.computeRange({ ...env.input, startDay: start, endDay: end })
+    if (m.size >= RANGE_KEEP) m.delete(m.keys().next().value as string)
+    m.set(k, r)
+  }
+  return r
 }
 export function rowsFor(def: ReportDef, env: Env, span: Span, f: PersonFilter): Row[] {
   if (def.kind === 'link' || !def.row) return []
@@ -508,7 +539,7 @@ export const fmtDay = fmtDate
 /** Days of the span nobody punched (a holiday, a closure, or a feed gap): left out of the over-time chart, never drawn as a zero. */
 export function noPunchDaysOf(env: Env, span: Span): Set<string> {
   if (span.end < span.start) return new Set()
-  const r = A.computeRange({ ...env.input, startDay: span.start, endDay: span.end })
+  const r = rangeOf(env, span.start, span.end)
   // days before the policy start are not counted at all (computeRange leaves them out of r.days), so the charts leave them out too, never as a zero
   const counted = new Set(r.days)
   const before = A.rangeDays(span.start, span.end).filter((d) => !counted.has(d))
@@ -518,7 +549,7 @@ export function noPunchDaysOf(env: Env, span: Span): Set<string> {
 export interface SpanFacts { noPunchDays: string[]; failedDays: string[]; correctionsUnread: boolean; leaveUnread: boolean; excusesUnread: boolean }
 /** What could make a period report misleading: days nobody punched (the main app counts them as absent for everyone), unreadable days or lists. */
 export function spanFacts(env: Env, span: Span): SpanFacts {
-  const r = A.computeRange({ ...env.input, startDay: span.start, endDay: span.end })
+  const r = rangeOf(env, span.start, span.end)
   return { noPunchDays: r.noPunchDays, failedDays: r.failedDays, correctionsUnread: !!r.correctionsUnread, leaveUnread: !!r.leaveUnread, excusesUnread: !!r.excusesUnread }
 }
 export function factsText(f: SpanFacts): string[] {

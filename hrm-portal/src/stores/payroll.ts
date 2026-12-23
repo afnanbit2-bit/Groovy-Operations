@@ -10,7 +10,7 @@ import { isDenied } from '@/data/types'
 import { todayKarachi } from '@/logic/leave'
 import * as P from '@/logic/payroll'
 import { pc, pi, pp } from '@/logic/payAny'
-import { isProvisionalJoinDate } from '@/logic/employees'
+import { isProvisionalJoinDate, provisionalJoinDateValue } from '@/logic/employees'
 import { useActor, logActivity } from './p6'
 import { useEmployeesStore } from './employees'
 import { useExitsStore } from './exits'
@@ -64,7 +64,11 @@ export const usePayrollStore = defineStore('payroll', () => {
     return pc.pcorePolicy(emps.policy)
   })
   /** js/payroll-individual.js _pindEmpFor: the employee plus whether the join date is a seeded placeholder. */
-  const forPlan = computed(() => empRows.value.map((e) => ({ ...e, provisional: isProvisionalJoinDate(e as never, undefined, empRows.value as never) })))
+  // the placeholder join date is one value for the whole list: found once, not once per person (that was people x people)
+  const forPlan = computed(() => {
+    const seed = provisionalJoinDateValue(empRows.value as never)
+    return empRows.value.map((e) => ({ ...e, provisional: isProvisionalJoinDate(e as never, seed, empRows.value as never) }))
+  })
   const due = computed(() => P.dueRows(forPlan.value, slips.value, today.value, pol.value))
   const staff = computed(() => P.staffRows(forPlan.value, slips.value, today.value, pol.value, (r) => (pi.PIND_NOT_PAYABLE as Record<string, string>)[r] || r))
   const strip = computed(() => P.strip(forPlan.value, slips.value, today.value, pol.value))

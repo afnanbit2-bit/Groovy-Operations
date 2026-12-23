@@ -1,0 +1,31 @@
+{
+  "mode": "publish",
+  "who": "Ammar's Claude",
+  "what_changed": "QC: B-Stock/transfer writes limited to QC ops and managers; close verdict recomputed on total basis",
+  "session": "ammar",
+  "patch": {
+    "edits": [
+      {
+        "old_text": "match /bstock_items/{doc}         { allow read: if qin(); allow write: if signedIn(); }",
+        "new_text": "match /bstock_items/{doc}         { allow read: if qin(); allow write: if isQcOps() || isManager(); }"
+      },
+      {
+        "old_text": "match /bstock_cartons/{doc}       { allow read: if qin(); allow write: if signedIn(); }",
+        "new_text": "match /bstock_cartons/{doc}       { allow read: if qin(); allow write: if isQcOps() || isManager(); }"
+      },
+      {
+        "old_text": "match /stock_transfers/{doc}      { allow read: if qin(); allow write: if signedIn(); }",
+        "new_text": "match /stock_transfers/{doc}      { allow read: if qin(); allow write: if isQcOps() || isManager(); }"
+      },
+      {
+        "old_text": "function phqcCloseStepOk(d, r, k) {",
+        "new_text": "function phqcTotOk(t, r, plain) {\nreturn t is map && t.cut == r.cutLock.total && t.diff == t.recv - t.cut\n&& t.allow == (t.cut < 40 ? 0 : math.floor((t.cut * r.tolPct + 50) / 100))\n&& (math.abs(t.diff) <= t.allow) == plain;\n}\nfunction phqcCloseStepOk(d, r, k) {"
+      },
+      {
+        "old_text": "&& (r.get('tolBasis', 'size') != 'total' || d.closeVerdict.get('tolBasis', '') == 'total')",
+        "new_text": "&& (r.get('tolBasis', 'size') != 'total' || (d.closeVerdict.get('tolBasis', '') == 'total' && phqcTotOk(d.closeVerdict.get('total', null), r, !k.hasAny(['overrides']))))"
+      }
+    ]
+  },
+  "expires_at": "2026-12-24T10:52:31Z"
+}

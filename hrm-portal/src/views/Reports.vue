@@ -126,8 +126,32 @@ function measure() {
     if (cvw[n.getAttribute('data-ch') || ''] !== w) cvw[n.getAttribute('data-ch') || ''] = w
   })
 }
+const refreshing = ref(false)
+/** Read everything again (people, policy, attendance, approvals) and redraw what is on screen. */
+async function reload() {
+  if (refreshing.value) return
+  refreshing.value = true
+  loadErr.value = false
+  try {
+    await store.refresh()
+  } catch {
+    loadErr.value = true
+    refreshing.value = false
+    return
+  }
+  refreshing.value = false
+  if (def.value) await refresh()
+  else await loadTiles()
+}
 onMounted(async () => {
-  await store.init()
+  // coming back to the screen: the figures cached since the last visit may be old, so read them again
+  if (store.status === 'ready') {
+    try {
+      await store.refresh()
+    } catch {
+      loadErr.value = true
+    }
+  } else await store.init()
   resolvePid()
   if (def.value) void refresh()
   else void loadTiles()
@@ -314,6 +338,7 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
 
     <!-- ============ the hub ============ -->
     <div v-else-if="!def" class="pgw" data-testid="reports-hub">
+      <PageActions><button class="btn out" type="button" data-testid="reports-refresh" :disabled="refreshing" @click="reload">{{ refreshing ? 'Refreshing' : 'Refresh' }}</button></PageActions>
       <div class="sc-rp">
         <div v-if="phone" id="sc-left" class="sc-chs" role="group" aria-label="Report categories">
           <button class="chp" :class="{ on: cat === 'all' }" type="button" data-cat="all" @click="cat = 'all'">All reports ({{ listAll.length }})</button>
@@ -349,7 +374,7 @@ const GRADES: Array<[string, string]> = [['', 'All grades'], ['1', 'P1'], ['2', 
 
     <!-- ============ one report ============ -->
     <div v-else class="pgw sc-rv" :data-testid="'report-' + def.id">
-      <PageActions><button class="btn out" type="button" data-testid="export-csv" :disabled="!run || !cur.length" @click="exportCsv">Export CSV</button></PageActions>
+      <PageActions><button class="btn out" type="button" data-testid="reports-refresh" :disabled="refreshing" @click="reload">{{ refreshing ? 'Refreshing' : 'Refresh' }}</button><button class="btn out" type="button" data-testid="export-csv" :disabled="!run || !cur.length" @click="exportCsv">Export CSV</button></PageActions>
       <nav class="sc-bc" aria-label="Breadcrumb"><button id="sc-rback" type="button" class="sc-bl" @click="router.push('/reports')">Reports</button><span aria-hidden="true">/</span><b aria-current="page">{{ def.title }}</b></nav>
       <div class="sc-tr">
         <div class="sc-tt"><h2>{{ def.title }}</h2>

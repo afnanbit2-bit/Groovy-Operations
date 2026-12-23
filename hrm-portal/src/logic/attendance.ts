@@ -12,7 +12,7 @@ import { applyDay as corrApplyDay } from './corrections'
 import { addDays, autoOn, deriveAuto, dow, isDay, leaveActiveOn, leavePolicy, leaveTypeOk, type Absence, type AdjustmentLike, type LeaveRow } from './leave'
 export type { Absence } from './leave'
 import * as sh from './shifts'
-import { countsOn } from './policyStart'
+import { countsOn, countsOnFor } from './policyStart'
 import { isActiveEmployee } from './active'
 type Rec = Record<string, any>
 
@@ -169,7 +169,8 @@ export function computeRange(inp: RangeInput): RangeResult {
   const auto = inp.auto && autoOn(lpol, lastDay) ? inp.auto : null
   const loopFrom = auto && auto.from < inp.startDay ? auto.from : inp.startDay
   // the days of the range count only from the policy start (as before); the days before the range (auto-deduction's leave year) are all walked: an absence there used leave whether or not pay was docked for it
-  const allDays = rangeDays(loopFrom, inp.endDay, inp.today).filter((d) => d < inp.startDay || countsOn(inp.policies, d, 'attendance'))
+  const cnt = countsOnFor(inp.policies)
+  const allDays = rangeDays(loopFrom, inp.endDay, inp.today).filter((d) => d < inp.startDay || cnt(d, 'attendance'))
   const days = allDays.filter((d) => d >= inp.startDay)
   const failed = (inp.failed || []).slice()
   // a day BEFORE the range that could not be read may have been an absence: the figures are then unknown, so every day of the range is recorded as unread (fails closed)
@@ -220,8 +221,8 @@ export function computeRange(inp: RangeInput): RangeResult {
     const T = inWin ? byEmp : scratch
     const isSunday = dow(date) === 0
     const isHoliday = !!(tallyOn && sh.holidayOf(spol, date))
-    const lateOn = countsOn(inp.policies, date, 'late')
-    const earlyOn = countsOn(inp.policies, date, 'early')
+    const lateOn = cnt(date, 'late')
+    const earlyOn = cnt(date, 'early')
     const rawDay = inp.data[date] || null
     const cd = hasCorr ? corrApplyDay(rawDay, date, corrMap, emps) : { data: rawDay, flags: {} as Record<string, any> }
     const data = cd.data
