@@ -1,0 +1,67 @@
+    // =====================================================================================================================
+    // PROPOSED 23 Dec 2026, DRAFT, NOT PUBLISHED. Ammar asked for "Firestore rules behind the 50% cap".
+    // Base: the LIVE text (md5 6cd1f06b54fec280e486e66db336715d, 142,622 B, 19,046 nodes; read from origin/rules-live-log live/LATEST.rules, unverified until the
+    // preview of the run fetches live itself). Follow docs/claude/rules-publish-protocol.md: the base is the live text, never the repo file.
+    // Machine form (what propose.js takes): hrm-portal/rules/cap-override.edits.json (ONE edit, label "payslips: capOverride owners only and reason required").
+    //
+    // WHAT THE CAP WRITES (verified in the code, not guessed):
+    //   - ONE collection: `payslips/{id}` (drafts are payslips with status 'draft'; there is no separate draft collection).
+    //   - deductionDetail.cap         = {limit, pct, applied, cutAmount}   (hrm-portal/src/logic/payrollCore.ts ~958, js/payroll-core.js ~950; written whenever the cap is on)
+    //   - deductionDetail.capOverride = {reason}                          (only when an owner's input.capOverride {on:true, reason} skipped the cap; reason is trimmed, never empty)
+    //   - the capped amounts themselves are the ordinary advanceDeduction / loanDeduction / purchasingDeduction / short fields: not new keys, not touched by this patch.
+    //   Today NO screen passes input.capOverride (no owner override screen yet), so nothing live writes the key; this closes the door before the screen exists.
+    //
+    // WHAT THE PATCH DOES (payslips only; no other block is touched):
+    //   1. capOverride may be SET, CHANGED or REMOVED by an owner only (isOwner(): afnan, ammar). Mustafa (isManager, also allowed to write slips) and Arfat cannot.
+    //      A write that leaves capOverride exactly as it was (create: absent) is judged by the old rules only, so Mustafa's ordinary slip writes are unchanged.
+    //   2. When present it must be a map with only `on` (bool, default true) and `reason` (string, at most 300 characters); with `on` true or absent the reason must contain
+    //      a visible character (not empty, not spaces/newlines). `on:false` needs no reason.
+    //   3. Every other permission is unchanged (Arfat, managers, workers, paid slips, paidExternally, reads, deletes). Tested: tests/rules-emulator-hrm-cap.js.
+    // Known effect: if Mustafa re-processes a slip that an owner overrode and the new document drops capOverride, the write is refused (he cannot remove an owner's override).
+    //   That is the point; an owner re-applies or removes it.
+    // Scope note: the HRM database rules (firestore.hrm.rules, database hrm-db) have the same payslips block, but that database has no live ruleset yet; it needs the same edit
+    //   when it is first published (not part of this patch).
+    //
+    // REPLACE (live text, crude-stripped):
+    //
+    //   match /payslips/{doc} {
+    //   allow read:   if qom() || psReadOwn();
+    //   allow create: if (isOwner() || isMustafa())
+    //   && (!psExt(rqd()) || (isOwner() && psExtOk(doc)))
+    //   && (isOwner() || rqg('pieceAdjustment', null) == null);
+    //   allow update: if (isOwner() || isMustafa())
+    //   && !psExt(rsd()) && !psExt(rqd())
+    //   && rsg('status','draft') != 'paid'
+    //   && pieceAdjOk(rqd(), rsd());
+    //
+    // (the `allow delete` that follows is untouched)
+    //
+    // WITH:
+
+function psCapOv(d) { let x = d.get('deductionDetail', {}); return x is map ? x.get('capOverride', null) : null; }
+function psCapOk(old) {
+let v = psCapOv(rqd());
+return v == old || (isOwner() && (v == null || (v is map && kOnly(v, ['on','reason'])
+&& v.get('on', true) is bool && v.get('reason', '') is string && v.get('reason', '').size() <= 300
+&& (v.get('on', true) == false || !v.get('reason', '').matches('\\s*')))));
+}
+match /payslips/{doc} {
+allow read:   if qom() || psReadOwn();
+allow create: if (isOwner() || isMustafa())
+&& (!psExt(rqd()) || (isOwner() && psExtOk(doc)))
+&& (isOwner() || rqg('pieceAdjustment', null) == null)
+&& psCapOk(null);
+allow update: if (isOwner() || isMustafa())
+&& !psExt(rsd()) && !psExt(rqd())
+&& rsg('status','draft') != 'paid'
+&& pieceAdjOk(rqd(), rsd())
+&& psCapOk(psCapOv(rsd()));
+
+    // Size (propose.js preview on the live copy, 23 Dec 2026): 142,622 B -> 143,092 B (+470 B raw), 19,046 -> 19,124 nodes (+78, +0.41%, ceiling 19,500), 170 match blocks unchanged.
+    // Compiled size is NOT known (only a release reports it). Evidence in the protocol doc: 19,046 nodes is accepted today; 19,963 nodes was refused at 272,411 B; a +719 B edit on
+    // 18,916 nodes was refused at 256,960 B. So live sits close to the 256,000 B cap and +78 nodes (about +1.0 to +1.5 KB compiled at the marginal ~13-18 B/node seen above,
+    // hypothesis, unverified) MAY be refused. A refusal (stop SIZE_CAP) is atomic and leaves live untouched. If it happens, send the SAME edits with `--transform diet`
+    // (preview: 143,092 B -> 138,484 B, 16,865 nodes, -2,181, equivalence proof 0 mismatches), which frees ~2,300 nodes.
+    //
+    // REVERT: publish the previous live text as a snapshot (README "Rollback": candidate_ref rules-live-log, candidate_path live/ROLLBACK-live-<date>-<hhmm>utc-<md5 8>.rules, saved by the run),
+    // or send the reverse edit (new_text and old_text swapped). Nothing in the app depends on the rule until an override screen exists, so the revert is safe at any time.

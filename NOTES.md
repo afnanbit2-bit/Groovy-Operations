@@ -730,3 +730,11 @@
 - Gotcha: putting the trigger in Shell.vue (every worker screen) broke 12 existing tests (they assert no writes / exact reads / no bell dot for the dev worker). Kept it on the Attendance screen.
 - Gotcha: engine counts an In-only day off (Sunday) as worked, so that day IS told; a day off with no punches is not.
 - No rules change: hrm_notifications create/read is `signedIn()` (firestore.rules:1411).
+
+## Cap override rules: DRAFT patch, NOT published (23 Dec 2026, branch claude/cap-rules-candidate-246404438)
+- Ammar asked for rules behind the 50% cap. Cap writes `payslips/{id}.deductionDetail.cap` and (owner override only) `.capOverride = {reason}`; no screen passes capOverride yet.
+- Patch (live md5 6cd1f06b, one edit on the payslips block): capOverride settable/changeable/removable by isOwner() only; when `on` true/absent a non-blank reason <= 300 chars; keys only on/reason. Arfat/Mustafa otherwise unchanged. +470 B raw, +78 nodes.
+- Files: hrm-portal/rules/cap-override.rules.txt, cap-override.edits.json, tests/rules-emulator-hrm-cap.js (27 cases, real emulator, with Java 21 from brew), docs/claude/rules-publish-protocol.md (last section: how to publish).
+- Gotcha: compiled size unknown; live is near the 256,000 B cap. If the release stops SIZE_CAP, resend with `--transform diet` (-2,181 nodes).
+- Gotcha: firestore.hrm.rules (hrm-db) has the same payslips block; needs the same edit when that DB first goes live.
+- Next: Afnan's Claude publishes via propose.js (patch request), then syncs repo firestore.rules.
