@@ -1,0 +1,38 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "fetch",
+  "phase": null,
+  "project": "groovy-gatepass",
+  "database": "hrm-db",
+  "status": "fetched",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2026-12-23T08:35:51.026Z",
+  "request": null,
+  "who": "",
+  "what": "",
+  "warnings": [],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "database hrm-db has no release yet: live is EMPTY (md5 of the empty text). The first publish creates the release.",
+    "live: md5 d41d8cd98f00b204e9800998ecf8427e, 0 B, null, released null, published by unknown (no ledger at hand)",
+    "rollback copy saved: ROLLBACK-live-20261223-0835utc-d41d8cd9.rules"
+  ],
+  "expectedLiveMd5": null,
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "firstRelease": true,
+  "live": {
+    "md5": "d41d8cd98f00b204e9800998ecf8427e",
+    "bytes": 0,
+    "rulesetName": null,
+    "updateTime": null,
+    "file": "ROLLBACK-live-20261223-0835utc-d41d8cd9.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "unknown (no ledger at hand)",
+    "nodes": null
+  },
+  "message": "live md5 d41d8cd98f00b204e9800998ecf8427e (0 B)",
+  "endedAt": "2026-12-23T08:35:51.472Z"
+}
