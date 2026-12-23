@@ -19,6 +19,7 @@ import { hrWords } from '@/logic/staffLabel'
 import { LEAVE_MIRROR_DOC, leaveMirrorHolidays, leaveMirrorRead } from '@/logic/leaveMirror'
 import { provisionalJoinDate, usableJoinDate } from '@/logic/attendance'
 import { useAttendanceStore } from './attendance'
+import { usePersonNamesStore } from './personNames'
 import { logActivity } from './p6'
 import { usePending, optimistic } from './p6'
 import type { Absence, AdjustmentLike, AutoEvent } from '@/logic/leave'
@@ -243,12 +244,12 @@ export const useLeaveStore = defineStore('leave', () => {
     if (state.value !== 'on') return fail(readFault.value ? 'Could not read the leave settings or the people list (connection problem). Nothing was saved. Try again when the connection is back.' : 'Leave is not switched on yet. Nothing was sent.')
     if (!flagOn) return fail('Sending your own request needs new rules published first. Ask HR to enter it for you.')
     const id = await myEmpId()
-    const me = { _id: id || '', name: session.name.value, username: session.username.value || '' }
+    const me = { _id: id || '', name: await usePersonNamesStore().ownName(), username: session.username.value || '' }
     if (!id || !me.username) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
     const au = await autoCtx(id)
     if (au && 'refuse' in au) return fail(au.refuse)
     await ensureServerClock()
-    const b = L.buildSelf(me, input, session.name.value, serverNow(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: rows.value.filter((r) => r.employeeId === id), join: joinOf(id), ...(au || {}) })
+    const b = L.buildSelf(me, input, me.name, serverNow(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: rows.value.filter((r) => r.employeeId === id), join: joinOf(id), noPast: !isStaff.value, afterAbsences: !isStaff.value, ...(au || {}) })
     if ('error' in b) return fail(hrWords(b.error))
     try {
       const newId = await store.value.createDoc('Leave Application', b.data as unknown as Record<string, unknown>)
@@ -400,5 +401,7 @@ export const useLeaveStore = defineStore('leave', () => {
     return { ok: true, message: 'Reversed. The day is back on ' + L.LEAVE_TYPE_INFO[type as L.LeaveType].label + '.' }
   }
 
-  return { policy, joins, joinOf, annualFrom, annualHeld, state, rows, pendingIds, people, status, error, readFault, today, year, isStaff, actingAs, canDecide, notListed, askAnother, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide, adjustments, absences, autoStatus, autoWanted, autoEvents, loadAuto, copyHolidays, reverse, loadSlips, lockOf }
+  /** Staff screens: the employee record's name for a request row (a worker's own request may carry the login name). Workers get the stored name. */
+  const nameOf = (r: { employeeId: string; employeeName: string }) => (isStaff.value ? emp(r.employeeId)?.name : '') || r.employeeName
+  return { autoFor, nameOf, policy, joins, joinOf, annualFrom, annualHeld, state, rows, pendingIds, people, status, error, readFault, today, year, isStaff, actingAs, canDecide, notListed, askAnother, holidayOf, active, load, myEmpId, balanceFor, emp, submitSelf, submitOnBehalf, decide, adjustments, absences, autoStatus, autoWanted, autoEvents, loadAuto, copyHolidays, reverse, loadSlips, lockOf }
 })

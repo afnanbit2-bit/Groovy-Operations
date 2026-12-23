@@ -142,8 +142,8 @@ const last = computed(() => (ps.status === 'ready' ? ps.rows[0] : undefined))
 const show = (v: number | null | undefined) => (v == null ? dash : String(v))
 const decisions = computed(() => {
   const out: Array<{ id: string; ico: string; title: string; sub: string; to: string }> = []
-  for (const r of lv.rows.filter((x) => x.status === 'pending' && lv.state === 'on')) out.push({ id: 'l' + r._id, ico: 'calx', title: r.employeeName, sub: `${LEAVE_TYPE_INFO[r.type].label}, ${whenText(r.from)}${r.to !== r.from ? ' to ' + whenText(r.to) : ''}`, to: '/leave' })
-  for (const r of rq.att.filter((x) => x.status === 'waiting')) out.push({ id: 'a' + r._id, ico: 'uchk', title: r.employeeName, sub: `Attendance, ${whenText(r.day)}: ${r.reason}`, to: '/att-requests' })
+  for (const r of lv.rows.filter((x) => x.status === 'pending' && lv.state === 'on')) out.push({ id: 'l' + r._id, ico: 'calx', title: lv.nameOf(r), sub: `${LEAVE_TYPE_INFO[r.type].label}, ${whenText(r.from)}${r.to !== r.from ? ' to ' + whenText(r.to) : ''}`, to: '/leave' })
+  for (const r of rq.att.filter((x) => x.status === 'waiting')) out.push({ id: 'a' + r._id, ico: 'uchk', title: rq.nameOf(r.employeeId, r.employeeName), sub: `Attendance, ${whenText(r.day)}: ${r.reason}`, to: '/att-requests' })
   return out.slice(0, 6)
 })
 /** Only today's occasions go on Home (the full list is on the Announcements screen). */
