@@ -141,6 +141,18 @@ export const useReportsStore = defineStore('reports', () => {
     initing = null
     status.value = 'idle'
   }
+  /** Throw away what was loaded and read the people, the policy and the figures again, keeping the screen as it is. A failed read throws (the screen keeps its old figures and says so). */
+  async function refresh() {
+    await init()
+    if (status.value !== 'ready') return
+    const was = loaded
+    loaded = null
+    await att.loadBase(true)
+    if (att.baseStatus !== 'ready') {
+      loaded = was
+      throw new Error('reports refresh failed')
+    }
+  }
   function snapEnv(): R.Env {
     return { people: people.value, policies: att.rawPolicy, input: { employees: att.people, policies: att.rawPolicy, data: {}, today: att.today }, approvals: {}, approvalsUnread: false, today: att.today }
   }
@@ -183,5 +195,5 @@ export const useReportsStore = defineStore('reports', () => {
     for (const def of list.value) out[def.id] = await run(def, { ...R.DEFAULT_FILTERS })
     return out
   }
-  return { status, prefs, role, list, people, departments, init, reset, toggleFav, opened, saveView, viewsOf, run, tiles, homePick, att }
+  return { status, prefs, role, list, people, departments, init, refresh, reset, toggleFav, opened, saveView, viewsOf, run, tiles, homePick, att }
 })
