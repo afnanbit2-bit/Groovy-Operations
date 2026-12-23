@@ -80,8 +80,10 @@ module.exports = async function () {
   s.eq('words are refused', olk.olkParseOrder('hello'), null);
   s.eq('empty is refused', olk.olkParseOrder(''), null);
   s.eq('a 15 digit number is refused', olk.olkParseOrder('123456789012345'), null);
-  s.eq('postex refs for a normal order', J(olk.olkPostexRefs(olk.olkParseOrder('48213'))), J(['#48213', '#48213_1', '#48213_2']));
-  s.eq('postex refs for an EX order stay under the 10-value limit', olk.olkPostexRefs(olk.olkParseOrder('EX224118')).length, 6);
+  const BOTH = J(['#48213', '#48213_1', '#48213_2', 'EX48213', 'EX48213_1', 'EX48213_2']);
+  s.eq('postex refs for a normal number: "#N" and "EXN" (a nameless order cannot say which)', J(olk.olkPostexRefs(olk.olkParseOrder('48213'))), BOTH);
+  s.eq('postex refs for an EX name: the same two forms (PostEx holds "EX224278" exactly, live)', J(olk.olkPostexRefs(olk.olkParseOrder('EX48213'))), BOTH);
+  s.eq('postex refs: 6 values, inside the 30-value `in` limit', olk.olkPostexRefs(olk.olkParseOrder('EX224118')).length, 6);
   s.eq('base ref strips the split suffix', olk.olkBaseRef('#48213_2'), '#48213');
   s.eq('hold key for #48213', olk.olkHoldKey('#48213'), '48213');
   s.eq('hold key for ex224118', olk.olkHoldKey('ex224118'), 'EX224118');
@@ -94,6 +96,11 @@ module.exports = async function () {
   s.eq('status Picked, no date = Picked up (status counts)', pxs({ statusCategory: 'in_transit', status: 'Picked By PostEx', transactionDate: 'x' }), 'Picked up');
   s.eq('En-Route = In transit', pxs({ statusCategory: 'in_transit', status: 'En-Route', orderPickupDate: 'x' }), 'In transit');
   s.eq('Out For Delivery', pxs({ statusCategory: 'in_transit', status: 'Out For Delivery', orderPickupDate: 'x' }), 'Out for delivery');
+  // live PostEx statuses (7,991 documents, 45 days): Transferred, In Stock, Attempted, Under Verification, Delivery En-Route are all in_transit WITH a pickup date
+  ['Transferred', 'In Stock', 'Attempted', 'Under Verification', 'Delivery En-Route'].forEach(st => s.eq('#223822 style: in_transit "' + st + '" with a pickup date = In transit', pxs({ statusCategory: 'in_transit', status: st, orderPickupDate: '2026-12-21T20:43:00.000+0500', dispatched: true }), 'In transit'));
+  s.eq('"Picked" with a pickup date stays Picked up', pxs({ statusCategory: 'in_transit', status: 'Picked', orderPickupDate: '2026-12-21T20:43:00.000+0500' }), 'Picked up');
+  s.eq('an unknown in_transit status after pickup = In transit, not Picked up', pxs({ statusCategory: 'in_transit', status: 'Some New Status', orderPickupDate: 'x' }), 'In transit');
+  s.eq('Unbooked / pending = Not booked', pxs({ statusCategory: 'pending', status: 'Unbooked', transactionDate: '2026-12-23T15:21:01.000+0500' }), 'Not booked');
   s.eq('delivered', pxs({ statusCategory: 'delivered', status: 'Delivered' }), 'Delivered');
   s.eq('returned', pxs({ statusCategory: 'returned', status: 'Returned' }), 'Returned');
   s.eq('cancelled', pxs({ statusCategory: 'cancelled', status: 'Cancelled' }), 'Cancelled');
@@ -129,7 +136,7 @@ module.exports = async function () {
   const cancelledBridge = bf({ status: 'cancelled', id: '77', tracking_number: 'BR-1' });
   let ps = olk.olkParcels(mdl({ fulfillments: [cancelledBridge] }), [pxLive]);
   s.eq('#223822: only the live PostEx parcel is shown', ps.live.length + ':' + ps.live[0].courier, '1:PostEx');
-  s.eq('#223822: "1 cancelled Bridge parcel hidden"', J(ps.hidden), J([{ courier: 'Bridge', n: 1 }]));
+  s.eq('#223822: "1 cancelled Bridge parcel hidden"', J(ps.hidden), J([{ courier: 'Bridge', n: 1, kind: 'cancelled' }]));
   ps = olk.olkParcels(mdl({ fulfillments: [bf({ tracking_company: 'PostEx', tracking_number: 'PX9' })] }), [pxLive]);
   s.eq('a Shopify fulfilment that is the same PostEx parcel is not repeated', ps.live.length, 1);
   ps = olk.olkParcels(mdl({ fulfillments: [{ id: '5', status: 'success', tracking_company: '', tracking_number: '', tracking_url: '' }] }), []);
@@ -144,6 +151,46 @@ module.exports = async function () {
   s.eq('EX order is detected from the Exchange_order tag', mdl({ tags: ['Return_Prime', 'Exchange_order'] }, '#9', 9).isEx, true);
   s.eq('a normal order is not EX', mdl({}).isEx, false);
   s.eq('exchange_of is kept', mdl({ exchange_of: '#48102' }, 'EX224118', 224118).exchangeOf, '#48102');
+
+  {   // 6b: live shapes found in postex_orders (Dec 2026)
+    const U = (ref, tn) => ({ id: tn, x: { orderRefNumber: ref, trackingNumber: tn, statusCategory: 'pending', status: 'Unbooked', finality: 'open', dispatched: false, transactionDate: '2026-11-24T16:49:18.000+0500' } });
+    const D = (ref, tn) => ({ id: tn, x: { orderRefNumber: ref, trackingNumber: tn, statusCategory: 'delivered', status: 'Delivered', finality: 'final', dispatched: true, transactionDate: '2026-11-24T16:49:34.000+0500', orderPickupDate: '2026-11-25T11:00:00.000+0500', orderDeliveryDate: '2026-11-27T16:00:00.000+0500' } });
+    const m215 = mdl({}, '#215862', 215862);
+    ps = olk.olkParcels(m215, [U('#215862', 'U1'), U('#215862', 'U2'), D('#215862_2', 'D1')]);
+    s.eq('#215862: two Unbooked leftovers next to a delivered split are hidden, one live parcel', ps.live.length + ' ' + J(ps.hidden), '1 ' + J([{ courier: 'PostEx', n: 2, kind: 'unbooked' }]));
+    const a215 = olk.olkAssemble(m215, [U('#215862', 'U1'), U('#215862', 'U2'), D('#215862_2', 'D1')], [], pkt(23, 12, 0));
+    s.eq('#215862: Delivered, not open, not late, off the late list', a215.stage + ' ' + a215.open + ' ' + a215.late + ' ' + olk.olkLateRows([a215]).length, 'Delivered false false 0');
+    const a216 = olk.olkAssemble(mdl({}, '#216020', 216020), [U('#216020', 'U3'), { id: 'C', x: { orderRefNumber: '#216020', trackingNumber: 'C', statusCategory: 'cancelled', status: 'Cancelled' } }, D('#216020', 'D2')], [], pkt(23, 12, 0));
+    s.eq('#216020: unbooked + cancelled + delivered = Delivered', a216.stage + ' ' + a216.late, 'Delivered false');
+    const a223 = olk.olkAssemble(mdl({}, '#223717', 223717), [U('#223717', 'U4')], [], pkt(23, 12, 0));
+    s.eq('#223717: a lone Unbooked label is not a parcel, the order is honestly Not booked (still late)', a223.stage + ' ' + a223.parcels.length + ' ' + olk.olkCourierStageText(a223) + ' ' + a223.late, 'Not booked 0 None yet, Not booked true');
+    const aSplit = olk.olkAssemble(mdl({}, '#1', 1), [U('#1', 'U5'), D('#1_1', 'D3'), { id: 'T', x: { orderRefNumber: '#1_2', trackingNumber: 'T', statusCategory: 'in_transit', status: 'Transferred', orderPickupDate: '2026-12-21T20:43:00.000+0500', transactionDate: '2026-12-21T15:13:08.000+0500' } }], [], pkt(23, 12, 0));
+    s.eq('a delivered split + an in-transit split stays open as In transit (the Unbooked one is ignored)', aSplit.stage + ' ' + aSplit.open, 'In transit true');
+    const a223822 = olk.olkAssemble(mdl({}, '#223822', 223822), [{ id: 'X', x: { orderRefNumber: '#223822', trackingNumber: 'X', statusCategory: 'in_transit', status: 'Transferred', dispatched: true, transactionDate: '2026-12-21T15:13:08.000+0500', orderPickupDate: '2026-12-21T20:43:00.000+0500' } }], [], pkt(23, 12, 0));
+    s.eq('#223822 (Transferred, in_transit): the order says In transit and the In transit step is done', a223822.stage + ' ' + a223822.parcels[0].steps.filter(t => t.label === 'In transit')[0].done, 'In transit true');
+    // EX naming: PostEx holds "EX224278"; a nameless (unsynced) order must still find it and show as EX
+    const nameless = olk.olkOrderModel('19156626145516', { order_number: 224278, created_at: '2026-12-22T10:36:09+05:00' });
+    const exPx = [{ id: '22550870059437', x: { orderRefNumber: 'EX224278', trackingNumber: '22550870059437', statusCategory: 'in_transit', status: 'Transferred', orderPickupDate: '2026-12-22T20:00:00.000+0500', transactionDate: '2026-12-22T15:00:00.000+0500' } }];
+    const byRef = new Map(); exPx.forEach(d => { const k = olk.olkBaseRef(d.x.orderRefNumber); if (!byRef.has(k)) byRef.set(k, []); byRef.get(k).push(d); });
+    s.eq('EX224278: a nameless order finds its "EX224278" parcel through the late-list map', olk.olkParcelsOf(byRef, nameless).length, 1);
+    olk.olkNameFromParcels(nameless, olk.olkParcelsOf(byRef, nameless));
+    s.eq('EX224278: it is then named EX224278 and flagged exchange', nameless.name + ' ' + nameless.isEx, 'EX224278 true');
+    s.eq('EX224278: In transit, not "Not booked"', olk.olkAssemble(nameless, olk.olkParcelsOf(byRef, nameless), [], pkt(23, 12, 0)).stage, 'In transit');
+    const plain = olk.olkOrderModel('9', { order_number: 222794, created_at: '2026-12-13T23:23:16+05:00' });
+    olk.olkNameFromParcels(plain, olk.olkParcelsOf(byRef, plain));
+    s.eq('#222794 style: an order whose parcels are "#222794" keeps its name and is not EX', plain.name + ' ' + plain.isEx, '#222794 false');
+    const byHash = new Map([['#222794', [D('#222794', 'H1')]]]);
+    s.eq('#222794 style: found under "#N"', olk.olkParcelsOf(byHash, plain).length, 1);
+    s.eq('a named order keeps its name (no override from a parcel)', (o => { olk.olkNameFromParcels(o, [{ x: { orderRefNumber: 'EX5' } }]); return o.name; })(olk.olkOrderModel('5', { order_number: 5, name: '#5', created_at: '2026-12-22T10:00:00+05:00' })), '#5');
+    // items chip: never on Delivered / Returned / Cancelled
+    const L = (sku) => ({ sku, quantity: 1, refunded_quantity: 0 });
+    const swapD = (cat, st) => olk.olkAssemble(mdl({}, '#219220', 219220), [{ id: 'S', x: { orderRefNumber: '#219220', trackingNumber: 'S', statusCategory: cat, status: st, orderDetail: 'GRV-CAP-BLK-OS x1' } }], [], pkt(23, 12, 0), [L('GRV-TEE-BLK-M')]);
+    s.eq('#219220: Delivered with another item = no "Different items sent" chip', swapD('delivered', 'Delivered').diff, false);
+    s.eq('Returned with another item = no chip', swapD('returned', 'Return').diff, false);
+    s.eq('an open parcel with another item still gets the chip', swapD('in_transit', 'Transferred').diff, true);
+    const cancelledOrder = olk.olkAssemble(mdl({ cancelled_at: '2026-12-22T10:00:00+05:00' }, '#7', 7), [{ id: 'S', x: { orderRefNumber: '#7', trackingNumber: 'S', statusCategory: 'in_transit', status: 'Transferred', orderDetail: 'GRV-CAP-BLK-OS x1' } }], [], pkt(23, 12, 0), [L('GRV-TEE-BLK-M')]);
+    s.eq('a Cancelled order = no chip', cancelledOrder.stage + ' ' + cancelledOrder.diff, 'Cancelled false');
+  }
 
   s.section('7 order stage with several parcels');
   const P = (stage, extra) => Object.assign({ stage }, extra);
@@ -328,7 +375,8 @@ module.exports = async function () {
     const mod = read('js/order-lookup.js');
     s.ok('the ceilings are at least 15,000 for orders and for PostEx documents', Number((/const OLK_LATE_LIMIT = (\d+)/.exec(mod) || [])[1]) >= 15000 && Number((/const OLK_PX_LIMIT = (\d+)/.exec(mod) || [])[1]) >= 15000);
     s.ok('no query filters on Shopify fulfilment status', !/where\(\s*'(fulfillment_status|fulfil_open)'/.test(mod));
-    s.ok('the late window pages by created_at and transactionDate with limit(size), not one big limit', /pageOf\('shopify_orders', 'created_at'\)/.test(mod) && /pageOf\('postex_orders', 'transactionDate'\)/.test(mod) && /limit\(size\)/.test(mod));
+    s.ok('the late window loads by created_at and transactionDate, paged with limit(size), not one big limit', /olkLoadWindow\('shopify_orders', 'created_at'/.test(mod) && /olkLoadWindow\('postex_orders', 'transactionDate'/.test(mod) && /limit\(size\)/.test(mod) && /olkPageAll\(/.test(mod));
+    s.ok('the REST fast path filters on the date field only (no composite index) and never on status', !/fieldPath: '(statusCategory|status|cancelled_at|fulfil_open)'\s*\}\s*,\s*op/.test(mod) && /GREATER_THAN_OR_EQUAL/.test(mod) && /LESS_THAN/.test(mod));
     s.ok('the late list is cached for the session: render does not clear it, a Refresh button reloads', !/_olk\.late = null/.test(mod) && /data-act="refresh"/.test(mod) && /olkLoadLate\(true\)/.test(mod));
   }
   {   // the cached list is not re-read when the tab is shown again; Refresh reads again
@@ -341,6 +389,91 @@ module.exports = async function () {
     s.eq('showing the tab again reads no orders', calls.filter(c => c === 'shopify_orders').length, 1);
     await a.run('olkLoadLate(true)');
     s.eq('Refresh reads the window again', calls.filter(c => c === 'shopify_orders').length, 2);
+  }
+
+  s.section('10c REST window loader (fast path) and its fallback');
+  {
+    s.eq('REST value decode: string, integer, bool, null, array, map, timestamp', J(olk.olkFsValue({ mapValue: { fields: { a: { stringValue: 'x' }, n: { integerValue: '7' }, b: { booleanValue: true }, z: { nullValue: null }, t: { arrayValue: { values: [{ stringValue: 'p' }] } }, ts: { timestampValue: '2026-12-23T00:00:00Z' } } } })),
+      J({ a: 'x', n: 7, b: true, z: null, t: ['p'], ts: '2026-12-23T00:00:00Z' }));
+    s.eq('an empty array value decodes to []', J(olk.olkFsValue({ arrayValue: {} })), '[]');
+    s.eq('runQuery answer: documents decoded, the trailing readTime-only row skipped, id = last path segment', J(olk.olkFsDocs([{ document: { name: 'projects/p/databases/(default)/documents/shopify_orders/123', fields: { name: { stringValue: 'EX1' } } } }, { readTime: 'x' }])), J([{ id: '123', d: { name: 'EX1' } }]));
+    s.ok('a REST error object throws (so the loader falls back)', (() => { try { olk.olkFsDocs([{ error: { status: 'PERMISSION_DENIED' } }]); return false; } catch (e) { return /PERMISSION_DENIED/.test(e.message); } })());
+    const sl = olk.olkSlices('2026-11-08', pkt(23, 12, 0), 3);
+    s.eq('slices: 3-day windows from the cutoff, contiguous, the last one open-ended', sl.length + ' ' + sl[0].from + '>' + sl[0].to + ' ' + sl[1].from + ' ' + J(sl[sl.length - 1].to), '16 2026-11-08>2026-11-11 2026-11-11 null');
+    s.ok('slices tile the window: each to = the next from', sl.every((x, i) => i === sl.length - 1 || x.to === sl[i + 1].from));
+    // a fake Firestore REST endpoint over seeded documents (one per day per collection, 3 at the end), counting requests
+    const mkDocs = (col, field, n) => Array.from({ length: n }, (_, i) => { const day = 8 + Math.floor(i / 8), dd = new Date(Date.UTC(2026, 10, day)); return { id: col[0] + i, fields: { [field]: { stringValue: dd.toISOString().slice(0, 10) + 'T10:' + String(i % 60).padStart(2, '0') + ':00+05:00' }, name: { stringValue: '#' + (1000 + i) }, order_number: { integerValue: String(1000 + i) } } }; });
+    const SEED = { shopify_orders: mkDocs('o', 'created_at', 200), postex_orders: mkDocs('p', 'transactionDate', 100) };
+    const reqs = [];
+    const fakeFetch = (url, init) => {
+      if (!/firestore\.googleapis\.com/.test(String(url))) return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve(''), json: () => Promise.resolve({}) });   // the app's own update poll
+      const b = JSON.parse(init.body).structuredQuery, col = b.from[0].collectionId, field = b.orderBy[0].field.fieldPath;
+      const fl = b.where.compositeFilter ? b.where.compositeFilter.filters : [b.where];
+      reqs.push({ col, auth: init.headers.Authorization, select: b.select.fields.map(f => f.fieldPath), url });
+      let docs = SEED[col].filter(d => fl.every(f => { const v = d.fields[field].stringValue, c = f.fieldFilter.value.stringValue; return f.fieldFilter.op === 'GREATER_THAN_OR_EQUAL' ? v >= c : v < c; }))
+        .sort((x, y) => (x.fields[field].stringValue < y.fields[field].stringValue ? -1 : 1)).slice(0, b.limit);
+      const keep = b.select.fields.map(f => f.fieldPath);
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(docs.map(d => ({ document: { name: 'projects/p/databases/(default)/documents/' + col + '/' + d.id, fields: Object.fromEntries(Object.entries(d.fields).filter(([k]) => keep.indexOf(k) >= 0)) } })).concat([{ readTime: 't' }])) });
+    };
+    const mk2 = (extra) => { const a = boot('claude', false, { globals: Object.assign({ getDoc: () => Promise.resolve({ exists: () => false, data: () => null }), getDocs: () => Promise.resolve({ forEach() {}, empty: true, size: 0 }), query: (c) => ({ path: c.path }), collection: (d, n) => ({ path: n }), where: () => ({}), orderBy: () => ({}), limit: () => ({}), doc: () => ({}) }, extra) });
+      // the REST base is the app's own switch (js/env.js): the live-style base for the project the stub db names, none when the stub has no db
+      const pid = extra && extra.db && extra.db.app && extra.db.app.options && extra.db.app.options.projectId;
+      if (pid) a.run('window.__GV_ENV = { mode: "live", restBase: "https://firestore.googleapis.com/v1/projects/' + pid + '/databases/(default)/documents" }');
+      return a; };
+    const NOWX = pkt(23, 12, 0);
+    const a = mk2({ auth: { currentUser: { getIdToken: () => Promise.resolve('TOK') } }, db: { app: { options: { projectId: 'groovy-test' } } }, fetch: fakeFetch });
+    // the harness hands the HOST Date to the sandbox, so this freeze would leak into every later suite in the same
+    // process (qc-dept-receiving's settle() loops on Date.now() and hung in CI): restore it in the finally below
+    const realNow = Date.now;
+    try {
+    a.run('Date.now = function(){ return ' + NOWX + '; }');
+    const out = await a.run('olkLoadWindow("shopify_orders", "created_at", "2026-11-08", ' + NOWX + ', OLK_ORDER_FIELDS, 20000, null).then(function(r){ return JSON.stringify({ n: r.items.length, uniq: new Set(r.items.map(function(x){return x.id;})).size, via: r.via, cut: r.truncated, sorted: r.items.every(function(x, i){ return i === 0 || r.items[i-1].key <= x.key; }), first: r.items[0].id, last: r.items[r.items.length-1].id }); })');
+    const o1 = JSON.parse(await out);
+    s.eq('REST window: all 200 orders once, ascending, via rest, not cut', J(o1), J({ n: 200, uniq: 200, via: 'rest', cut: false, sorted: true, first: 'o0', last: 'o199' }));
+    s.ok('REST window: one parallel request per 3-day slice, bearer token of the signed-in user, project from db.app', reqs.length === 16 && reqs.every(q => q.auth === 'Bearer TOK' && /projects\/groovy-test\/databases\/\(default\)\/documents:runQuery$/.test(q.url)));
+    s.ok('REST window: only the screen fields plus the date key are requested (no customer field, no whole document)', reqs.every(q => q.select.indexOf('created_at') >= 0 && q.select.indexOf('fulfillments') >= 0 && !q.select.some(f => /customer|phone|address|email/i.test(f))));
+    s.ok('REST window: the fields asked for are exactly the ones the module declares', J(reqs[0].select.slice().sort()) === J(OLK_ORDER_FIELDS_SORTED()));
+    function OLK_ORDER_FIELDS_SORTED() { return ['created_at', 'cancelled_at', 'order_number', 'name', 'exchange_of', 'tags', 'fulfillments', 'fulfillment_status'].sort(); }
+    // the full late list through REST: counts, parcels, cut flags, via
+    reqs.length = 0;
+    const late = JSON.parse(await a.run('olkRunLate().then(function(r){ return JSON.stringify({ scanned: r.scanned, parcels: r.parcels, via: r.via, cut: r.truncated }); })'));
+    s.eq('olkRunLate over REST: 200 orders + 100 parcels, via rest, not cut', J(late), J({ scanned: 200, parcels: 100, via: 'rest', cut: false }));
+    s.ok('olkRunLate over REST made no SDK window read', reqs.length === 32);
+    // order lines over REST: 30 ids a query, only order_id/sku/quantity, results reach the right rows; a failed chunk falls back to the SDK
+    {
+      const lineReqs = [];
+      const LF = (url, init) => {
+        if (!/firestore\.googleapis\.com/.test(String(url))) return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });
+        const q = JSON.parse(init.body).structuredQuery, ids = q.where.fieldFilter.value.arrayValue.values.map(v => Number(v.integerValue));
+        lineReqs.push({ col: q.from[0].collectionId, op: q.where.fieldFilter.op, n: ids.length, select: q.select.fields.map(f => f.fieldPath) });
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(ids.map(id => ({ document: { name: 'projects/p/databases/(default)/documents/shopify_line_items/' + id, fields: { order_id: { integerValue: String(id) }, sku: { stringValue: 'GRV-TEE-BLK-M' }, quantity: { integerValue: '1' } } } }))) });
+      };
+      const la = mk2({ auth: { currentUser: { getIdToken: () => Promise.resolve('TOK') } }, db: { app: { options: { projectId: 'p' } } }, fetch: LF });
+      const res = JSON.parse(await la.run('(function(){ var rows = []; for (var i = 0; i < 65; i++) rows.push({ order: { id: String(9000 + i) }, stage: "In transit", parcels: [{ source: "postex", skus: [{ sku: "GRV-CAP-BLK-OS", qty: 1 }] }] }); return olkReadLateLines(rows).then(function(){ return JSON.stringify({ items: rows.filter(function(r){ return r.items && r.items.state; }).length, diff: rows.filter(function(r){ return r.diff; }).length }); }); })()'));
+      s.eq('order lines over REST: 65 rows = 3 queries of 30/30/5 ids, every row gets its lines and the swapped SKU is flagged', J([lineReqs.length, lineReqs.map(r => r.n).join('/'), res.items, res.diff]), J([3, '30/30/5', 65, 65]));
+      s.ok('order lines over REST: IN filter on order_id, only order_id, sku, quantity requested', lineReqs.every(r => r.col === 'shopify_line_items' && r.op === 'IN' && r.select.join() === 'order_id,sku,quantity'));
+    }
+    // a REST failure falls back to the SDK paging (the list is never worse than before)
+    const sdkCalls = [];
+    const b = mk2({ auth: { currentUser: { getIdToken: () => Promise.resolve('TOK') } }, db: { app: { options: { projectId: 'groovy-test' } } }, fetch: () => Promise.resolve({ ok: false, status: 403, json: () => Promise.resolve([]) }),
+      getDocs: q => { sdkCalls.push(q.path); return Promise.resolve({ forEach() {}, empty: true, size: 0 }); } });
+    const fb = JSON.parse(await b.run('olkRunLate().then(function(r){ return JSON.stringify({ via: r.via, scanned: r.scanned }); })'));
+    s.eq('REST answers 403: falls back to the SDK, via sdk', J(fb), J({ via: 'sdk', scanned: 0 }));
+    s.ok('the fallback read the orders and parcels windows through getDocs', sdkCalls.filter(c => c === 'shopify_orders').length >= 1 && sdkCalls.filter(c => c === 'postex_orders').length >= 1);
+    const c = mk2({ fetch: fakeFetch });   // no auth.currentUser: stubs and signed-out pages never use REST
+    const via = await c.run('olkRunLate().then(function(r){ return r.via; })');
+    s.eq('no signed-in user: SDK path, REST untouched', via, 'sdk');
+    const em = mk2({ auth: { currentUser: { getIdToken: () => Promise.resolve('T') } }, db: { app: { options: { projectId: 'x' } } }, fetch: fakeFetch });
+    s.eq('with a user, a project and fetch, REST is available', await em.run('olkRestAvailable()'), true);
+    em.run('window.__GV_ENV = { mode: "emulator", restBase: "http://127.0.0.1:8080/v1/projects/demo-groovy-ops/databases/(default)/documents" }');
+    s.eq('emulator mode: REST base follows the switch (emulator host, demo project)', await em.run('olkRestBase()'), 'http://127.0.0.1:8080/v1/projects/demo-groovy-ops/databases/(default)/documents');
+    s.eq('emulator mode: REST is available against that base', await em.run('olkRestAvailable()'), true);
+    em.run('window.__GV_ENV = { mode: "live" }');
+    s.eq('no restBase in the switch: no REST (SDK paging), nothing is guessed', await em.run('olkRestAvailable() + "|" + olkRestBase()'), 'false|null');
+    em.run('delete window.__GV_ENV');
+    s.eq('no switch at all: no REST', await em.run('olkRestAvailable()'), false);
+    } finally { Date.now = realNow; }
+    s.ok('the host clock is restored after the frozen-time REST section (no leak into later suites)', Math.abs(Date.now() - new Date().getTime()) < 1000 && Date.now() > Date.UTC(2026, 0, 1) && Date.now() !== pkt(23, 12, 0));
   }
 
   s.section('11 source guards');

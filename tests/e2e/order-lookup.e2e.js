@@ -63,6 +63,24 @@ order(48303, '#48303', t(15, 14, 0)); line(48303, 'GRV-TEE-BLK-M', 1); pxdoc('PX
 order(220400, 'EX220400', t(19, 16, 0), { tags: ['Exchange_order'], exchange_of: '#48066' }); line(220400, 'GRV-TEE-WHT-L', 1); pxdoc('PXE220400', 'EX220400', { orderDetail: 'GRV-TEE-BLK-L x1' });
 order(220377, 'EX220377', t(19, 15, 0), { tags: ['Exchange_order'], exchange_of: '#48071' }); pxdoc('PXE220377', 'EX220377', { status: 'Picked', orderPickupDate: naive(20, 10, 0) });
 order(219845, 'EX219845', t(21, 10, 30), { tags: ['Exchange_order'], exchange_of: '#48055' }); pxdoc('PXE219845', 'EX219845', {});
+// live shapes found in postex_orders / shopify_orders (Dec 2026):
+// EX224278: an order not synced yet (NO name, no tags, no fulfillments) whose PostEx ref is exactly "EX224278", status Transferred (in_transit) with a pickup date
+orders[oid(224278)] = { order_number: 224278, created_at: t(14, 10, 0), cancelled_at: null, fulfillment_status: 'fulfilled' };
+pxdoc('PX22550870059437', 'EX224278', { status: 'Transferred', transactionDate: naive(14, 15, 0), orderPickupDate: naive(14, 20, 0) });
+// #215862: two leftover Unbooked labels (pending) beside a delivered split "_2": Delivered, never late
+order(215862, '#215862', t(10, 10, 0)); line(215862, 'GRV-TEE-BLK-M', 1);
+pxdoc('PXU215862a', '#215862', { statusCategory: 'pending', status: 'Unbooked', transactionDate: naive(10, 12, 0) });
+pxdoc('PXU215862b', '#215862', { statusCategory: 'pending', status: 'Unbooked', transactionDate: naive(11, 12, 0) });
+pxdoc('PXD215862', '#215862_2', { statusCategory: 'delivered', status: 'Delivered', transactionDate: naive(11, 12, 5), orderPickupDate: naive(11, 18, 0), orderDeliveryDate: naive(13, 15, 0), orderDetail: 'GRV-TEE-BLK-M x1' });
+// #223822: PostEx status "Transferred", category in_transit, pickup date set: In transit, not "Picked up"
+order(223822, '#223822', t(22, 9, 0)); line(223822, 'GRV-TEE-BLK-M', 1);
+pxdoc('PX28550870059417', '#223822', { status: 'Transferred', transactionDate: naive(22, 15, 13), orderPickupDate: naive(22, 20, 43), orderDetail: 'GRV-TEE-BLK-M x1' });
+// #219220: Delivered, and the parcel text names another item: no "Different items sent" chip
+order(219220, '#219220', t(9, 10, 0)); line(219220, 'GRV-TEE-BLK-M', 1);
+pxdoc('PX22550870055114', '#219220', { statusCategory: 'delivered', status: 'Delivered', transactionDate: naive(10, 12, 0), orderPickupDate: naive(10, 20, 0), orderDeliveryDate: naive(12, 16, 0), orderDetail: 'GRV-CAP-BLK-OS x1' });
+// #223717: only a lone Unbooked label: honestly Not booked (placed 18 Dec, so late)
+order(223717, '#223717', t(18, 22, 22)); line(223717, 'GRV-TEE-BLK-M', 1);
+pxdoc('PXU223717', '#223717', { statusCategory: 'pending', status: 'Unbooked', transactionDate: naive(23, 10, 0) });
 
 /* ---------- the big window: ~9,000 Shopify orders and ~9,000 PostEx documents over the last 45 days (cap-fix run) ----------
    Orders #10000.. are spread evenly from 8 Nov 00:00 PKT (the window start) to 21 Dec. Almost all are delivered (PostEx or Bridge) or cancelled.
@@ -138,7 +156,7 @@ function appPage(u, theme) {
     + 'window.getDoc=function(r){window.__READS.push(r.col);return d(r);};'
     + (WRITE_DENIED ? 'window.setDoc=function(){var e=new Error("Missing or insufficient permissions.");e.code="permission-denied";return Promise.reject(e);};' : 'window.__WRITES=[];window.setDoc=function(r,x,o){window.__WRITES.push([r.path,x]);return s(r,x,o);};')
     + '})();'
-    + 'window.fetch=function(u){var s=String(u),b=s.indexOf("firestore.googleapis")>-1?(s.indexOf(":runQuery")>-1?[]:{documents:[]}):{};return Promise.resolve({ok:true,status:200,headers:{get:function(){return null}},json:function(){return Promise.resolve(b)},text:function(){return Promise.resolve(JSON.stringify(b))}});};'
+    + 'window.fetch=function(u){var s=String(u);if(s.indexOf(":runQuery")>-1)return Promise.resolve({ok:false,status:501,headers:{get:function(){return null}},json:function(){return Promise.resolve([])},text:function(){return Promise.resolve("")}});var b=s.indexOf("firestore.googleapis")>-1?(s.indexOf(":runQuery")>-1?[]:{documents:[]}):{};return Promise.resolve({ok:true,status:200,headers:{get:function(){return null}},json:function(){return Promise.resolve(b)},text:function(){return Promise.resolve(JSON.stringify(b))}});};'
     + '</script>';
   return idx.replace('<head>', '<head>' + pre);
 }
@@ -158,7 +176,7 @@ const server = http.createServer((req, res) => {
 const results = [];
 const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); console.log((ok ? 'ok   ' : 'FAIL ') + name + (detail ? '   -> ' + detail : '')); };
 const slow = [];
-const EXPECT_LATE = '#48007,#48301,#48302,#48303,#48044,#48031,#48088,#48060,#48119,#48133,#48162,#48207,EX220377,EX220400,#48238,EX219845,#48226'.split(',');
+const EXPECT_LATE = 'EX224278,#48007,#48301,#48302,#48303,#48044,#48031,#48088,#48060,#48119,#48133,#223717,#48162,#48207,EX220377,EX220400,#48238,EX219845,#48226'.split(',');
 
 async function geometry(page, label) {
   const g = await page.evaluate(() => {
@@ -229,6 +247,7 @@ async function lookup(page, q, expectText, shotName, label) {
         if (role === 'ops' || (w === 360 && theme === 'light')) {
           const states = [['48213', 'Picked up', 'postex'], ['48190', 'In transit', 'bridgemove'], ['48222', 'No pickup update yet', 'bridgenone'], ['EX224118', 'Exchange against #48102', 'ex'],
             ['#48251', '1 cancelled Bridge parcel hidden', 'cancelledparcel'], ['48207', 'Waiting stock', 'hold'], ['48263', 'Not booked', 'notbooked'], ['48102', 'Delivered', 'done'], ['48076', 'Returned', 'returned'], ['48229', 'Cancelled', 'cancelled'], ['48301', 'Different items sent, check', 'mismatch'], ['48302', 'Booked', 'qtyonly']];
+          states.push(['EX224278', 'EX224278', 'exnameless'], ['215862', '#215862', 'unbookedleft'], ['223822', '#223822', 'transferred'], ['219220', '#219220', 'nochip'], ['223717', '#223717', 'loneunbooked']);
           for (const [q, text, nm] of states) {
             const body = await lookup(page, q, text, (role === 'ops' || nm === 'postex' ? 'lookup-' + nm + '-' + tag : null));
             if (role === 'ops' && w === 1280 && theme === 'light') {
@@ -243,6 +262,11 @@ async function lookup(page, q, expectText, shotName, label) {
               if (nm === 'qtyonly') check('items check, lookup: quantity-only difference shows the parcel items but no chip', /GRV-TEE-BLK-M\s*x1/.test(body) && /GRV-TEE-BLK-M\s*x3/.test(body) && !/Different items/.test(body));
               if (nm === 'done') check('Delivered: no lateness', /Stage\s+Delivered/.test(body) && !/days late/.test(body));
               if (nm === 'returned') check('Returned (Bridge returned event)', /Stage\s+Returned/.test(body) && !/days late/.test(body));
+              if (nm === 'exnameless') check('EX224278 (order not synced, no name): found by number, PostEx "EX224278" parcel linked, In transit, named as an exchange', /Stage\s+In transit/.test(body) && /PX22550870059437/.test(body) && !/Not booked/.test(body) && /EX224278/.test(body), body.replace(/\s+/g, ' ').slice(0, 220));
+              if (nm === 'unbookedleft') check('#215862: two Unbooked leftovers beside a delivered split = Delivered, "2 unbooked PostEx labels hidden", no lateness', /Stage\s+Delivered/.test(body) && /2 unbooked PostEx labels hidden/.test(body) && !/days late/.test(body) && !/Not booked/.test(body.replace(/2 unbooked/, '')), body.replace(/\s+/g, ' ').slice(0, 260));
+              if (nm === 'transferred') check('#223822: PostEx "Transferred" (in_transit) shows In transit and the step is done', /Stage\s+In transit/.test(body) && !/In transit\s+Not yet/.test(body) && !/Stage\s+Picked up/.test(body), body.replace(/\s+/g, ' ').slice(0, 260));
+              if (nm === 'nochip') check('#219220: Delivered with another item on the parcel: no "Different items sent" chip', /Stage\s+Delivered/.test(body) && !/Different items/.test(body), body.replace(/\s+/g, ' ').slice(0, 200));
+              if (nm === 'loneunbooked') check('#223717: a lone Unbooked label = Not booked, 1 unbooked label hidden, late', /Stage\s+Not booked/.test(body) && /1 unbooked PostEx label hidden/.test(body) && /days late/.test(body), body.replace(/\s+/g, ' ').slice(0, 260));
               if (nm === 'cancelled') check('Cancelled: not due, not on the late list', /not on the late list/.test(body) && !/days late/.test(body));
             }
           }
@@ -268,6 +292,7 @@ async function lookup(page, q, expectText, shotName, label) {
           check('items check, late list: summary mentions the count', /2 with different items sent/.test(late), late.slice(0, 200));
           check('late list: summary counts', /\d+ past due/.test(late) && /\d+ with no reason/.test(late));
           check('late list: no delivered, returned or cancelled order', !/#48102|#48076|#48229|#48263|#48213|#48190/.test(late));
+          check('late list: #215862 (delivered split + Unbooked leftovers), #219220 and #223822 (in transit, not yet due) are not listed; the nameless EX224278 is, as EX224278', !/#215862|#219220|#223822/.test(late) && rows.indexOf('EX224278') === 0 && rows.indexOf('#223717') > -1);
         }
         await geometry(page, tag + ' late');
         // hold tab
@@ -367,6 +392,42 @@ async function lookup(page, q, expectText, shotName, label) {
         check('no console errors: ' + tag, errs.length === 0, errs.slice(0, 3).join(' | '));
         await ctx.close();
       }
+    }
+    // ---- the same window through the REST fast path (field-masked runQuery in 3-day slices), answered by an in-page fake endpoint ----
+    {
+      const { ctx, page, errs } = await openApp(browser, 'afnan', 'light', 1280, false);
+      await page.evaluate(() => {
+        const seed = window.__SEED, val = v => v === null || v === undefined ? { nullValue: null } : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v }
+          : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : Array.isArray(v) ? { arrayValue: { values: v.map(val) } }
+          : { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, val(x)])) } };
+        window.__REST = { n: 0, docs: 0, select: null };
+        window.db.app = { options: { projectId: 'e2e-project' } };
+        window.__GV_ENV = Object.assign({}, window.__GV_ENV, { restBase: 'https://firestore.googleapis.com/v1/projects/e2e-project/databases/(default)/documents' });
+        window.fetch = function (u, init) {
+          if (!/:runQuery$/.test(String(u))) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}), text: () => Promise.resolve('{}') });
+          const b = JSON.parse(init.body).structuredQuery, col = b.from[0].collectionId, f = b.orderBy[0].field.fieldPath;
+          const fl = b.where.compositeFilter ? b.where.compositeFilter.filters : [b.where], keep = b.select.fields.map(x => x.fieldPath);
+          const rows = Object.keys(seed[col]).map(id => [id, seed[col][id]]).filter(([id, d]) => fl.every(x => { const c = x.fieldFilter.value.stringValue, v = d[f]; return v !== undefined && (x.fieldFilter.op === 'GREATER_THAN_OR_EQUAL' ? v >= c : v < c); }))
+            .sort((x, y) => (x[1][f] < y[1][f] ? -1 : x[1][f] > y[1][f] ? 1 : 0)).slice(0, b.limit);
+          window.__REST.n++; window.__REST.docs += rows.length; window.__REST.select = keep;
+          const out = rows.map(([id, d]) => ({ document: { name: 'projects/e2e-project/databases/(default)/documents/' + col + '/' + id, fields: Object.fromEntries(keep.filter(k => d[k] !== undefined).map(k => [k, val(d[k])])) } }));
+          return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(out.concat([{ readTime: 't' }])) });
+        };
+        window.__READS.length = 0;
+      });
+      await goPage(page);
+      const t0 = Date.now();
+      await page.click('.olk-tabs [data-tab=late]'); await page.waitForSelector('.olk-summary', { timeout: 60000 });
+      const ms = Date.now() - t0;
+      const rows = await page.$$eval('.olk table tbody tr', trs => trs.map(tr => tr.querySelector('td').innerText.split('\n')[0]));
+      const st = await page.evaluate(() => ({ rest: window.__REST, sdk: window.__READS.filter(c => c === 'shopify_orders' || c === 'postex_orders').length }));
+      check('REST fast path: the late list loads through runQuery, no SDK window read (' + ms + 'ms)', st.rest.n >= 30 && st.rest.docs >= 18000 && st.sdk === 0, JSON.stringify({ requests: st.rest.n, docs: st.rest.docs, sdkReads: st.sdk }));
+      check('REST fast path: same late list as the SDK path (oldest first, every seeded overdue order, none extra)', rows[0] === OLDEST && rows.length === EXPECT_LATE.length + OVERDUE_BULK.length && OVERDUE_BULK.every(i => rows.indexOf('#' + (10000 + i)) > -1) && EXPECT_LATE.every(r => rows.indexOf(r) > -1) && rows.indexOf('#9999') < 0, rows.length + ' rows');
+      check('REST fast path: the window card counts the same orders', new RegExp(nOrders - 1 + '|' + String(nOrders - 1).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' orders loaded').test(await page.innerText('.olk-window')), (await page.innerText('.olk-window')).replace(/\s+/g, ' '));
+      check('REST fast path: no customer field is requested', !st.rest.select.some(f => /customer|phone|address|email/i.test(f)), st.rest.select.join(','));
+      check('REST fast path: no console errors', errs.length === 0, errs.slice(0, 3).join(' | '));
+      bigMs.push(ms);
+      await ctx.close();
     }
     console.log('big window load+render, stub, ms: ' + bigMs.join(', '));
     BIG = false;

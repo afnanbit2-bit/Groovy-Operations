@@ -125,10 +125,12 @@ function olkParseOrder(input) {
   if (m) return { kind: 'ex', n: m[1], name: 'EX' + m[1] };
   return null;
 }
-/* The PostEx order refs an order can carry: the order itself and its split parcels _1 and _2. */
+/* The PostEx order refs an order can carry: the order itself and its split parcels _1 and _2. PostEx holds a normal order as
+   "#222794" and an exchange as "EX224278" (verified live, Dec 2026). Both forms are always asked for, for EVERY order number: an
+   order not yet synced has no `name`, so a number alone cannot say whether it is an exchange. One number is never both. */
 function olkPostexRefs(parsed) {
   if (!parsed) return [];
-  const base = parsed.kind === 'ex' ? ['EX' + parsed.n, '#' + parsed.n] : ['#' + parsed.n];
+  const base = ['#' + parsed.n, 'EX' + parsed.n];
   const out = [];
   base.forEach(b => { out.push(b, b + '_1', b + '_2'); });
   return out;
@@ -145,10 +147,15 @@ function olkPostexStage(x) {
   if (cat === 'cancelled') return 'Cancelled';
   if (cat === 'delivered') return 'Delivered';
   if (cat === 'returned') return 'Returned';
-  if (cat === 'pending') return 'Not booked';
+  if (cat === 'pending' || /unbooked/.test(st)) return 'Not booked';
   if (/out for delivery/.test(st)) return 'Out for delivery';
-  if (/en-?route|warehouse|attempt|under review|transit|arriv|dispatch/.test(st)) return 'In transit';
-  if (x.orderPickupDate || /pick/.test(st)) return 'Picked up';
+  if (/en-?route|warehouse|attempt|under review|transit|arriv|dispatch|transfer|in stock|verif/.test(st)) return 'In transit';
+  if (x.orderPickupDate || /pick/.test(st)) {
+    // PostEx statuses seen live after pickup: Transferred, In Stock, Attempted, Under Verification, Delivery En-Route (all in_transit).
+    // Only "Picked" itself means picked up and not yet moving; any other in_transit status after a pickup date is In transit.
+    if (cat === 'in_transit' && st && !/pick|book/.test(st)) return 'In transit';
+    return 'Picked up';
+  }
   return x.transactionDate || cat === 'in_transit' ? 'Booked' : 'Not booked';
 }
 
@@ -177,6 +184,11 @@ const olkTrackShown = f => {
 };
 
 const OLK_STEPS = ['Booked', 'Picked up', 'In transit', 'Out for delivery', 'Delivered'];
+
+/* A PostEx document that is only a label: statusCategory 'pending' / status 'Unbooked' (PostEx creates it when the order is sent
+   and leaves it behind when the order is booked again under a split ref such as #215862_2). Verified live: 533 of 7,991 documents
+   in 45 days; every order with a delivered parcel next to a pending one has the pending one as a leftover. It is never a live parcel. */
+const olkIsUnbooked = x => { x = x || {}; return String(x.statusCategory || '').toLowerCase() === 'pending' || /unbooked/i.test(String(x.status || '')); };
 
 /* A parcel from a postex_orders document. */
 function olkPostexParcel(id, x) {
@@ -232,18 +244,22 @@ function olkSteps(stage, times, noPickup) {
 /* All parcels of an order: {live:[parcel], hidden:[{courier, n}]}.
    order: the model from olkOrderModel. px: [{id, x}] the order's postex_orders documents.
    - cancelled PostEx documents and cancelled Shopify fulfilments are hidden (counted, never shown as parcels);
+   - unbooked PostEx documents (status Unbooked, category pending) are hidden too: a label is not a parcel, so a leftover one never
+     holds an order open next to a delivered parcel, and a lone one leaves the order "Not booked";
    - a Shopify fulfilment whose tracking number is a PostEx document is the same parcel and is not repeated;
    - a live Shopify fulfilment with no tracking number, no tracking URL and no courier is NOT a parcel (shops that
      auto-fulfil leave these within seconds of the order: "fulfilled" is not a booking). */
 function olkParcels(order, px) {
   const live = [], hidden = [];
-  const addHidden = c => { const h = hidden.filter(x => x.courier === c)[0]; if (h) h.n++; else hidden.push({ courier: c, n: 1 }); };
+  const addHidden = (c, why) => { const kind = why || 'cancelled'; const h = hidden.filter(x => x.courier === c && x.kind === kind)[0]; if (h) h.n++; else hidden.push({ courier: c, n: 1, kind }); };
   const pxCn = new Set();
   (px || []).forEach(d => {
     const x = d.x || {};
     pxCn.add(String(x.trackingNumber || d.id));
     const p = olkPostexParcel(d.id, x);
-    if (p.cancelled) addHidden('PostEx'); else live.push(p);
+    if (p.cancelled) addHidden('PostEx');
+    else if (olkIsUnbooked(x)) addHidden('PostEx', 'unbooked');
+    else live.push(p);
   });
   ((order && order.fulfillments) || []).forEach(f => {
     if (String(f.status || '').toLowerCase() === 'cancelled') { if (!pxCn.has(String(f.tracking_number || ''))) addHidden(olkCourierOf(f) || 'courier'); return; }
@@ -326,7 +342,8 @@ function olkItemCheck(lines, parcels) {
   if (!sent.length) return unknown;
   return { state: extra.length ? 'mismatch' : 'ok', order: o, sent, extra };
 }
-function olkApplyItems(a, lines) { a.items = olkItemCheck(lines, a.parcels); a.diff = a.items.state === 'mismatch'; return a; }
+// the chip says "check before chasing it as late": it means nothing on an order that is already Delivered, Returned or Cancelled
+function olkApplyItems(a, lines) { a.items = olkItemCheck(lines, a.parcels); a.diff = a.items.state === 'mismatch' && olkIsOpenStage(a.stage); return a; }
 
 /* The order's own stage from its live parcels. A multi-parcel order shows its LEAST advanced open parcel, and it is open
    until every live parcel is delivered or returned. */
@@ -350,13 +367,25 @@ function olkOrderModel(id, d) {
   const exOf = String(d.exchange_of || '');
   const isEx = /^ex/i.test(name) || (Array.isArray(d.tags) && d.tags.some(t => /^exchange_order$/i.test(String(t)))) || !!exOf;
   return {
-    id: String(id), number, name, isEx, exchangeOf: exOf,
+    id: String(id), number, name, isEx, hasName: !!d.name, exchangeOf: exOf,
     createdMs: olkMs(d.created_at), cancelledMs: d.cancelled_at ? olkMs(d.cancelled_at) : null,
     fulfillments: Array.isArray(d.fulfillments) ? d.fulfillments : [],
     // false for a document written before the courier fields existed: Bridge parcels are then unknown, never "none"
     courierKnown: Array.isArray(d.fulfillments),
     shopifyFulfilled: String(d.fulfillment_status || '').toLowerCase() === 'fulfilled'
   };
+}
+
+/* An order not yet synced has no `name`, so it reads "#224278" even when it is an exchange. PostEx's ref ("EX224278") tells. */
+function olkNameFromParcels(order, px) {
+  if (order && !order.hasName && order.number && (px || []).some(d => /^ex/i.test(olkBaseRef(d && d.x && d.x.orderRefNumber)))) { order.name = 'EX' + order.number; order.isEx = true; }
+  return order;
+}
+/* The parcels of one order out of a map of base ref -> [{id, x}]: its name, "#number" and "EXnumber" (a nameless order can be any). */
+function olkParcelsOf(byRef, o) {
+  const keys = []; [o.name, o.number ? '#' + o.number : '', o.number ? 'EX' + o.number : ''].forEach(k => { if (k && keys.indexOf(k) < 0) keys.push(k); });
+  let out = []; keys.forEach(k => { out = out.concat(byRef.get(k) || []); });
+  return out;
 }
 
 /* Everything the lookup card and a late row need about one order. */
@@ -532,20 +561,114 @@ async function olkRunLookup(input) {
   if (!rows.length) return { kind: 'none', shown: parsed.name };
   if (rows.length > 1) return { kind: 'many', shown: parsed.name };
   const model = olkOrderModel(rows[0].id, rows[0].d);
-  const refs = olkPostexRefs(olkParseOrder(model.name) || parsed);
-  const [holidays, ps, ls, hold] = await Promise.all([
+  const refs = olkPostexRefs(model.number ? { kind: 'num', n: model.number } : parsed);   // both "#N" and "EXN", see olkPostexRefs
+  const [holidays, ps, ls] = await Promise.all([
     olkHolidays(),
-    getDocs(query(collection(db, 'postex_orders'), where('orderRefNumber', 'in', refs.slice(0, 10)))),
+    getDocs(query(collection(db, 'postex_orders'), where('orderRefNumber', 'in', refs))),
     getDocs(query(collection(db, 'shopify_line_items'), where('order_id', '==', Number(model.id)))).catch(() => null),
-    olkReadHold(olkHoldKey(model.name)),
     _olk.syncTried ? null : olkSync()
   ]);
   const px = []; ps.forEach(d => px.push({ id: d.id, x: d.data() }));
+  olkNameFromParcels(model, px);
+  const hold = await olkReadHold(olkHoldKey(model.name));   // after the name is settled: a nameless EX order is held under "EX..."
   const lines = []; if (ls) ls.forEach(d => lines.push(d.data()));
   return { kind: 'ok', model, px, lines, hold, holidays };
 }
 
-/* The late list: the WHOLE window of orders (paged, oldest first), their PostEx documents (paged), the holds.
+/* ---- window loader (Dec 2026 speed-up) ----
+   Measured live as the QA account (8,819 orders + 7,991 PostEx documents in 45 days): the SDK path, 9 + 9 sequential pages of whole
+   documents, took 19.5 s (one 3-day slice of 631 orders: 2.2 s through getDocs, 0.6 s through REST). The fast path asks the Firestore
+   REST endpoint (runQuery, the signed-in user's own ID token, so the same rules apply) for ONLY the fields the screen uses, in 3-day
+   slices run in parallel: whole window in about 3 s, same documents, same number of reads, same single-field range query (no index).
+   Any failure (no token, HTTP error, emulator mode, a stub without auth) falls back to the SDK paging below, so the list is never
+   worse than before. Both paths return {items:[{id,key,d}], truncated, pages, via}. */
+const OLK_SLICE_DAYS = 3;
+const OLK_ORDER_FIELDS = ['created_at', 'cancelled_at', 'order_number', 'name', 'exchange_of', 'tags', 'fulfillments', 'fulfillment_status'];
+const OLK_PX_FIELDS = ['orderRefNumber', 'statusCategory', 'status', 'transactionDate', 'orderPickupDate', 'orderDeliveryDate', 'trackingNumber', 'orderDetail'];
+
+/* A Firestore REST value -> the plain JS value the SDK would give. */
+function olkFsValue(v) {
+  if (!v || typeof v !== 'object') return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('booleanValue' in v) return !!v.booleanValue;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('arrayValue' in v) return ((v.arrayValue && v.arrayValue.values) || []).map(olkFsValue);
+  if ('mapValue' in v) { const o = {}, f = (v.mapValue && v.mapValue.fields) || {}; Object.keys(f).forEach(k => { o[k] = olkFsValue(f[k]); }); return o; }
+  return null;
+}
+/* A runQuery answer -> [{id, d}]. Throws on an error object so the caller can fall back. */
+function olkFsDocs(json) {
+  if (!Array.isArray(json)) throw new Error('rest-shape');
+  const out = [];
+  json.forEach(r => {
+    if (r && r.error) throw new Error('rest-' + ((r.error.status || r.error.code || 'error')));
+    if (!r || !r.document) return;
+    const f = r.document.fields || {}, d = {};
+    Object.keys(f).forEach(k => { d[k] = olkFsValue(f[k]); });
+    out.push({ id: String(r.document.name || '').split('/').pop(), d });
+  });
+  return out;
+}
+/* The slices [from, to) in YYYY-MM-DD from the cutoff on; the last one has no upper bound (to = null). */
+function olkSlices(cutoffYmd, nowMs, days) {
+  const start = olkDayMsOf(cutoffYmd), out = [];
+  const end = olkPkt(nowMs).dayMs + OLK_DAY_MS;      // tomorrow 00:00 PKT: the last slice runs open-ended past it
+  for (let t = start; t < end; t += days * OLK_DAY_MS) out.push({ from: olkYmdOf(t), to: t + days * OLK_DAY_MS < end ? olkYmdOf(t + days * OLK_DAY_MS) : null });
+  return out;
+}
+/* The REST documents base (host, project, database) comes from the app's own switch, window.__GV_ENV.restBase (js/env.js: live host,
+   or the emulator when QA runs ?env=emulator), the same base js/store.js uses. No literal host here; no base = no REST = SDK paging. */
+function olkRestBase() {
+  try {
+    const b = typeof window !== 'undefined' && window.__GV_ENV && window.__GV_ENV.restBase;
+    return typeof b === 'string' && /^https?:\/\/.+\/documents$/.test(b) ? b : null;
+  } catch (e) { return null; }
+}
+function olkRestAvailable() {
+  try {
+    return !!olkRestBase() && typeof fetch === 'function' && typeof auth !== 'undefined' && !!(auth && auth.currentUser && typeof auth.currentUser.getIdToken === 'function');
+  } catch (e) { return false; }
+}
+/* One REST page: documents of `col` with field >= lower (and < upper when given), ordered by field ascending, at most `size`, only `fields`. */
+async function olkRestPage(col, field, lower, upper, size, fields, token) {
+  const flt = (op, v) => ({ fieldFilter: { field: { fieldPath: field }, op, value: { stringValue: v } } });
+  const filters = [flt('GREATER_THAN_OR_EQUAL', lower)]; if (upper) filters.push(flt('LESS_THAN', upper));
+  const body = { structuredQuery: { from: [{ collectionId: col }], select: { fields: fields.concat([field]).filter((f, i, a) => a.indexOf(f) === i).map(f => ({ fieldPath: f })) },
+    where: filters.length > 1 ? { compositeFilter: { op: 'AND', filters } } : filters[0], orderBy: [{ field: { fieldPath: field }, direction: 'ASCENDING' }], limit: size } };
+  const res = await fetch(olkRestBase() + ':runQuery',
+    { method: 'POST', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error('rest-http-' + res.status);
+  return olkFsDocs(await res.json()).map(x => ({ id: x.id, key: x.d[field], d: x.d }));
+}
+async function olkRestWindow(col, field, cutoff, nowMs, fields, ceiling, onCount) {
+  const token = await auth.currentUser.getIdToken();
+  const slices = olkSlices(cutoff, nowMs, OLK_SLICE_DAYS), counts = slices.map(() => 0);
+  const parts = await Promise.all(slices.map((sl, i) => olkPageAll(
+    (after, size) => olkRestPage(col, field, after == null ? sl.from : after, sl.to, size, fields, token),
+    { pageSize: OLK_READ_PAGE, ceiling, onPage: n => { counts[i] = n; if (onCount) onCount(counts.reduce((a, b) => a + b, 0)); } })));
+  const seen = new Set(), items = [];
+  parts.forEach(pt => pt.items.forEach(it => { if (!seen.has(it.id)) { seen.add(it.id); items.push(it); } }));
+  items.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return { items, truncated: parts.some(pt => pt.truncated) || items.length > ceiling, pages: parts.reduce((a, pt) => a + pt.pages, 0), via: 'rest' };
+}
+async function olkSdkWindow(col, field, cutoff, ceiling, onCount) {
+  const r = await olkPageAll((after, size) =>
+    getDocs(query(collection(db, col), where(field, '>=', after == null ? cutoff : after), orderBy(field, 'asc'), limit(size)))
+      .then(s => { const out = []; s.forEach(d => { const x = d.data() || {}; out.push({ id: d.id, key: x[field], d: x }); }); return out; }),
+    { pageSize: OLK_READ_PAGE, ceiling, onPage: n => { if (onCount) onCount(n); } });
+  r.via = 'sdk'; return r;
+}
+async function olkLoadWindow(col, field, cutoff, nowMs, fields, ceiling, onCount) {
+  if (olkRestAvailable()) {
+    try { return await olkRestWindow(col, field, cutoff, nowMs, fields, ceiling, onCount); }
+    catch (e) { if (onCount) onCount(0); }       // fall back to the SDK path
+  }
+  return olkSdkWindow(col, field, cutoff, ceiling, onCount);
+}
+
+/* The late list: the WHOLE window of orders (oldest first), their PostEx documents, the holds.
    Never filters on Shopify fulfilment status. Cancelled orders are dropped right after the load; delivered and returned ones are
    dropped by olkLateRows, so only the late rows are kept in the session cache. */
 async function olkRunLate(onProgress) {
@@ -553,13 +676,10 @@ async function olkRunLate(onProgress) {
   const cutoff = olkYmdOf(olkPkt(now).dayMs - OLK_LATE_DAYS * OLK_DAY_MS);
   const prog = { orders: 0, parcels: 0 };
   const tell = () => { if (onProgress) onProgress({ orders: prog.orders, parcels: prog.parcels }); };
-  const pageOf = (name, field) => (after, size) =>
-    getDocs(query(collection(db, name), where(field, '>=', after == null ? cutoff : after), orderBy(field, 'asc'), limit(size)))
-      .then(s => { const out = []; s.forEach(d => { const x = d.data() || {}; out.push({ id: d.id, key: x[field], d: x }); }); return out; });
   const [holidays, os, ps, hs] = await Promise.all([
     olkHolidays(),
-    olkPageAll(pageOf('shopify_orders', 'created_at'), { pageSize: OLK_READ_PAGE, ceiling: OLK_LATE_LIMIT, onPage: n => { prog.orders = n; tell(); } }),
-    olkPageAll(pageOf('postex_orders', 'transactionDate'), { pageSize: OLK_READ_PAGE, ceiling: OLK_PX_LIMIT, onPage: n => { prog.parcels = n; tell(); } }),
+    olkLoadWindow('shopify_orders', 'created_at', cutoff, now, OLK_ORDER_FIELDS, OLK_LATE_LIMIT, n => { prog.orders = n; tell(); }),
+    olkLoadWindow('postex_orders', 'transactionDate', cutoff, now, OLK_PX_FIELDS, OLK_PX_LIMIT, n => { prog.parcels = n; tell(); }),
     olkReadHolds(),
     _olk.syncTried ? null : olkSync()
   ]);
@@ -567,25 +687,48 @@ async function olkRunLate(onProgress) {
   const byRef = new Map();
   ps.items.forEach(it => { const k = olkBaseRef(it.d.orderRefNumber); if (!k) return; if (!byRef.has(k)) byRef.set(k, []); byRef.get(k).push({ id: it.id, x: it.d }); });
   const assembled = orders.filter(o => o.cancelledMs == null).map(o => {
-    const px = (byRef.get(o.name) || []).concat(o.number && o.name !== '#' + o.number ? (byRef.get('#' + o.number) || []) : []);
+    const px = olkParcelsOf(byRef, o);
+    olkNameFromParcels(o, px);
     return olkAssemble(o, px, holidays, now);
   });
   const lateRows = olkLateRows(assembled);
   await olkReadLateLines(lateRows);
   const lastKey = os.items.length ? os.items[os.items.length - 1].key : null;
-  return { rows: lateRows, scanned: orders.length, parcels: ps.items.length, cutoff, pages: os.pages + ps.pages,
+  return { rows: lateRows, scanned: orders.length, parcels: ps.items.length, cutoff, pages: os.pages + ps.pages, via: os.via === ps.via ? os.via : 'mixed', loadMs: Date.now() - now,
     ordersCut: os.truncated, parcelsCut: ps.truncated, truncated: os.truncated || ps.truncated, lastPlacedMs: lastKey == null ? null : olkMs(lastKey), holds: hs, at: now };
 }
 
-/* Order lines for the late rows that have a PostEx parcel naming SKUs (so only those rows can ever be flagged). Read-only, 10 ids a query.
-   Any failed chunk leaves its rows without lines = "unknown" = no flag. */
+/* Order lines for the late rows that have a PostEx parcel naming SKUs (so only those rows can ever be flagged). Read-only.
+   Fast path: REST runQuery, 30 order ids a query (the `in` limit), only order_id, sku and quantity, all chunks in parallel (about 630
+   rows live = 21 queries). Fallback per chunk: the SDK, 10 ids a query. Any failed chunk leaves its rows without lines = "unknown" = no flag. */
+const OLK_LINE_FIELDS = ['order_id', 'sku', 'quantity'];
+async function olkRestLines(ids, token) {
+  const body = { structuredQuery: { from: [{ collectionId: 'shopify_line_items' }], select: { fields: OLK_LINE_FIELDS.map(f => ({ fieldPath: f })) },
+    where: { fieldFilter: { field: { fieldPath: 'order_id' }, op: 'IN', value: { arrayValue: { values: ids.map(n => ({ integerValue: String(n) })) } } } } } };
+  const res = await fetch(olkRestBase() + ':runQuery',
+    { method: 'POST', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error('rest-http-' + res.status);
+  return olkFsDocs(await res.json()).map(x => x.d);
+}
 async function olkReadLateLines(rows) {
   const want = rows.filter(a => a.parcels.some(p => p.skus && p.skus.length)).slice(0, OLK_LINES_MAX);
   const by = {};
-  const chunks = [];
-  for (let i = 0; i < want.length; i += 10) chunks.push(want.slice(i, i + 10).map(a => Number(a.order.id)).filter(n => isFinite(n)));
-  await Promise.all(chunks.map(c => c.length ? getDocs(query(collection(db, 'shopify_line_items'), where('order_id', 'in', c)))
-    .then(s => { s.forEach(d => { const x = d.data() || {}; (by[x.order_id] = by[x.order_id] || []).push(x); }); }).catch(() => null) : null));
+  const ids = want.map(a => Number(a.order.id)).filter(n => isFinite(n));
+  const rest = olkRestAvailable();
+  let token = null;
+  if (rest) { try { token = await auth.currentUser.getIdToken(); } catch (e) { token = null; } }
+  const take = x => { (by[x.order_id] = by[x.order_id] || []).push(x); };
+  const sdkChunk = c => getDocs(query(collection(db, 'shopify_line_items'), where('order_id', 'in', c))).then(s => { s.forEach(d => take(d.data() || {})); }).catch(() => null);
+  const jobs = [];
+  if (token) {
+    for (let i = 0; i < ids.length; i += 30) {
+      const c = ids.slice(i, i + 30);
+      jobs.push(olkRestLines(c, token).then(list => { list.forEach(take); }).catch(() => Promise.all(Array.from({ length: Math.ceil(c.length / 10) }, (_, k) => sdkChunk(c.slice(k * 10, k * 10 + 10))))));
+    }
+  } else {
+    for (let i = 0; i < ids.length; i += 10) jobs.push(sdkChunk(ids.slice(i, i + 10)));
+  }
+  await Promise.all(jobs);
   want.forEach(a => { if (by[Number(a.order.id)]) olkApplyItems(a, by[Number(a.order.id)]); });
 }
 
@@ -638,7 +781,7 @@ function olkLookupHtml(r, now) {
   h += '</dl></div><div><h3>Courier</h3>';
   if (a.parcels.length) h += a.parcels.map(olkParcelHtml).join('');
   else h += '<div class="olk-parcel"><div class="olk-head" style="margin-bottom:8px"><b>' + olkEsc(o.name) + '</b><span class="olk-stage">' + olkEsc(a.stage) + '</span></div><dl><dt>Courier</dt><dd>' + (a.stage === 'Cancelled' ? 'None, order cancelled' : 'None yet') + '</dd><dt>Tracking</dt><dd class="olk-mono">None</dd></dl></div>';
-  a.hidden.forEach(x => { h += '<div class="olk-quiet">' + x.n + ' cancelled ' + olkEsc(x.courier) + (x.n === 1 ? ' parcel' : ' parcels') + ' hidden</div>'; });
+  a.hidden.forEach(x => { h += '<div class="olk-quiet">' + x.n + (x.kind === 'unbooked' ? ' unbooked ' : ' cancelled ') + olkEsc(x.courier) + (x.kind === 'unbooked' ? (x.n === 1 ? ' label' : ' labels') : (x.n === 1 ? ' parcel' : ' parcels')) + ' hidden</div>'; });
   const notes = [];
   if (a.diff) notes.push('The courier parcel lists ' + a.items.extra.join(', ') + ', which ' + (a.items.extra.length === 1 ? 'is' : 'are') + ' not on the order. It may be a swap that was not recorded. Check before chasing it as late. Nothing has been changed.');
   if (o.exchangeOf) notes.push('This is an exchange order against ' + o.exchangeOf + '.');
@@ -823,5 +966,5 @@ function olkRenderPage(m) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { olkPageAll, olkNum, olkParcelSkus, olkOrderSkus, olkItemCheck, olkApplyItems, olkSkuKey, olkMs, olkPkt, olkDueOf, olkDaysLate, olkParseOrder, olkPostexRefs, olkBaseRef, olkHoldKey, olkPostexStage, olkShipStage, olkPostexParcel, olkShopifyParcel, olkParcels, olkOrderStage, olkOrderModel, olkAssemble, olkCourierStageText, olkLateRows, olkHoldBuild, olkSyncMs, olkFmtTime, olkHolSet, OLK_FIXED_HOLIDAYS, OLK_REASONS };
+  module.exports = { olkPageAll, olkNum, olkParcelSkus, olkOrderSkus, olkItemCheck, olkApplyItems, olkSkuKey, olkMs, olkPkt, olkDueOf, olkDaysLate, olkParseOrder, olkPostexRefs, olkBaseRef, olkHoldKey, olkPostexStage, olkShipStage, olkPostexParcel, olkShopifyParcel, olkParcels, olkOrderStage, olkOrderModel, olkNameFromParcels, olkParcelsOf, olkFsValue, olkFsDocs, olkSlices, olkAssemble, olkCourierStageText, olkLateRows, olkHoldBuild, olkSyncMs, olkFmtTime, olkHolSet, OLK_FIXED_HOLIDAYS, OLK_REASONS };
 }
