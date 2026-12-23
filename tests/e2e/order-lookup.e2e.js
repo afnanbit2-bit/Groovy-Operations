@@ -54,6 +54,12 @@ LATE.forEach(([n, placed, k]) => {
   if (k === 'br-picked') orders[oid(n)].fulfillments = [bridge(n, { events: [{ status: 'carrier_picked_up', at: t(18, 9, 0) }] })];
   if (k === 'br-booked') orders[oid(n)].fulfillments = [bridge(n, {})];
 });
+// items check: a swapped parcel (flag), a quantity-only difference (no flag), unparsable PostEx text (no flag), an EX order with another item (flag)
+order(48301, '#48301', t(15, 12, 0)); line(48301, 'GRV-TEE-BLK-M', 1); line(48301, 'GRV-HOOD-ASH-L', 1);
+pxdoc('PXS48301', '#48301', { orderDetail: 'Cap | Black (GRV-CAP-BLK-OS), Qty=1, Hoodie | Ash / L (GRV-HOOD-ASH-L), Qty=1' });
+order(48302, '#48302', t(15, 13, 0)); line(48302, 'GRV-TEE-BLK-M', 3); pxdoc('PXS48302', '#48302', { orderDetail: 'GRV-TEE-BLK-M x1' });
+order(48303, '#48303', t(15, 14, 0)); line(48303, 'GRV-TEE-BLK-M', 1); pxdoc('PXS48303', '#48303', { orderDetail: 'Classic Tee Black' });
+order(220400, 'EX220400', t(19, 16, 0), { tags: ['Exchange_order'], exchange_of: '#48066' }); line(220400, 'GRV-TEE-WHT-L', 1); pxdoc('PXE220400', 'EX220400', { orderDetail: 'GRV-TEE-BLK-L x1' });
 order(220377, 'EX220377', t(19, 15, 0), { tags: ['Exchange_order'], exchange_of: '#48071' }); pxdoc('PXE220377', 'EX220377', { status: 'Picked', orderPickupDate: naive(20, 10, 0) });
 order(219845, 'EX219845', t(21, 10, 30), { tags: ['Exchange_order'], exchange_of: '#48055' }); pxdoc('PXE219845', 'EX219845', {});
 
@@ -116,7 +122,7 @@ const server = http.createServer((req, res) => {
 const results = [];
 const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); console.log((ok ? 'ok   ' : 'FAIL ') + name + (detail ? '   -> ' + detail : '')); };
 const slow = [];
-const EXPECT_LATE = '#48007,#48044,#48031,#48088,#48060,#48119,#48133,#48162,#48207,EX220377,#48238,EX219845,#48226'.split(',');
+const EXPECT_LATE = '#48007,#48301,#48302,#48303,#48044,#48031,#48088,#48060,#48119,#48133,#48162,#48207,EX220377,EX220400,#48238,EX219845,#48226'.split(',');
 
 async function geometry(page, label) {
   const g = await page.evaluate(() => {
@@ -186,7 +192,7 @@ async function lookup(page, q, expectText, shotName, label) {
         await goPage(page);
         if (role === 'ops' || (w === 360 && theme === 'light')) {
           const states = [['48213', 'Picked up', 'postex'], ['48190', 'In transit', 'bridgemove'], ['48222', 'No pickup update yet', 'bridgenone'], ['EX224118', 'Exchange against #48102', 'ex'],
-            ['#48251', '1 cancelled Bridge parcel hidden', 'cancelledparcel'], ['48207', 'Waiting stock', 'hold'], ['48263', 'Not booked', 'notbooked'], ['48102', 'Delivered', 'done'], ['48076', 'Returned', 'returned'], ['48229', 'Cancelled', 'cancelled']];
+            ['#48251', '1 cancelled Bridge parcel hidden', 'cancelledparcel'], ['48207', 'Waiting stock', 'hold'], ['48263', 'Not booked', 'notbooked'], ['48102', 'Delivered', 'done'], ['48076', 'Returned', 'returned'], ['48229', 'Cancelled', 'cancelled'], ['48301', 'Different items sent, check', 'mismatch'], ['48302', 'Booked', 'qtyonly']];
           for (const [q, text, nm] of states) {
             const body = await lookup(page, q, text, (role === 'ops' || nm === 'postex' ? 'lookup-' + nm + '-' + tag : null));
             if (role === 'ops' && w === 1280 && theme === 'light') {
@@ -197,6 +203,8 @@ async function lookup(page, q, expectText, shotName, label) {
               if (nm === 'cancelledparcel') check('cancelled Bridge parcel is hidden, only the live PostEx one shows', /PX7730419304/.test(body) && !/BR-77/.test(body));
               if (nm === 'hold') check('on hold: reason + expected date, Not booked, late', /Waiting stock/.test(body) && /Expected Sat 26 Dec/.test(body) && /Stage\s+Not booked/.test(body) && /days late/.test(body));
               if (nm === 'notbooked') check('Not booked: courier None yet', /None yet/.test(body) && /no live courier booking/.test(body));
+              if (nm === 'mismatch') check('items check, lookup: parcel contents next to the order items, chip and note', /GRV-TEE-BLK-M\s*x1/.test(body) && /GRV-CAP-BLK-OS\s*x1/.test(body) && /Different items sent, check/.test(body) && /not on the order/.test(body) && /Nothing has been changed/.test(body), body.replace(/\s+/g, ' ').slice(0, 400));
+              if (nm === 'qtyonly') check('items check, lookup: quantity-only difference shows the parcel items but no chip', /GRV-TEE-BLK-M\s*x1/.test(body) && /GRV-TEE-BLK-M\s*x3/.test(body) && !/Different items/.test(body));
               if (nm === 'done') check('Delivered: no lateness', /Stage\s+Delivered/.test(body) && !/days late/.test(body));
               if (nm === 'returned') check('Returned (Bridge returned event)', /Stage\s+Returned/.test(body) && !/days late/.test(body));
               if (nm === 'cancelled') check('Cancelled: not due, not on the late list', /not on the late list/.test(body) && !/days late/.test(body));
@@ -218,6 +226,10 @@ async function lookup(page, q, expectText, shotName, label) {
           const rows = await page.$$eval('.olk table tbody tr', trs => trs.map(tr => tr.querySelector('td').innerText.split('\n')[0]));
           check('late list: oldest first, EX included, delivered/returned/cancelled/not-yet-due excluded', rows.join(',') === EXPECT_LATE.join(','), rows.join(','));
           check('late list: reason or red flag', /No reason given/.test(late) && /Waiting stock/.test(late) && /Address or confirmation/.test(late));
+          const chips = await page.$$eval('.olk table tbody tr', trs => trs.filter(tr => tr.querySelector('.olk-diff')).map(tr => tr.querySelector('td').innerText.split('\n')[0]));
+          check('items check, late list: only the swapped parcels carry the chip (not qty-only, not unparsable, not matching)', chips.join(',') === '#48301,EX220400', chips.join(','));
+          check('items check, late list: the flagged row stays on the list, keeps its hold flag, and the chip is not the red flag', await page.$$eval('.olk table tbody tr', trs => { const tr = trs.filter(x => x.querySelector('td').innerText.indexOf('#48301') === 0)[0]; return !!tr && !!tr.querySelector('.olk-flag') && tr.querySelector('.olk-diff') !== tr.querySelector('.olk-flag') && !tr.querySelector('.olk-diff').classList.contains('olk-flag'); }));
+          check('items check, late list: summary mentions the count', /2 with different items sent/.test(late), late.slice(0, 200));
           check('late list: summary counts', /\d+ past due/.test(late) && /\d+ with no reason/.test(late));
           check('late list: no delivered, returned or cancelled order', !/#48102|#48076|#48229|#48263|#48213|#48190/.test(late));
         }

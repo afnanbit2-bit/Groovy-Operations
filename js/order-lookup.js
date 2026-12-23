@@ -186,7 +186,7 @@ function olkPostexParcel(id, x) {
   return {
     source: 'postex', id: String(id), no: String(x.orderRefNumber || ''), courier: 'PostEx',
     tracking: String(x.trackingNumber || id || ''), stage, cancelled: stage === 'Cancelled',
-    items: String(x.orderDetail || '').slice(0, 200), steps: olkSteps(stage, times, false), unknownDelivery: false,
+    items: String(x.orderDetail || '').slice(0, 200), skus: olkParcelSkus(x.orderDetail), steps: olkSteps(stage, times, false), unknownDelivery: false,
     noPickupNote: false
   };
 }
@@ -255,6 +255,79 @@ function olkParcels(order, px) {
   return { live, hidden };
 }
 
+/* ---- Items check: does a live PostEx parcel carry other items than the order? (Dec 2026, v1 rule, see docs/claude/support-lookup.md)
+   SKUs are compared as a case-insensitive SET (whitespace removed). Quantity is ignored on purpose. The check is conservative:
+   it only says "mismatch" when BOTH sides parsed to SKUs and a parcel names a SKU that is not on the order. A parcel that
+   carries only some of the order's SKUs is normal (split parcels) and is not flagged. An unparsable side = "unknown", no flag.
+   The parsing of PostEx's order text is copied from js/warehouse-returns.js (wrtItemsFromDetail) so this file stands alone. */
+const olkSkuKey = s => String(s == null ? '' : s).replace(/\s+/g, '').toUpperCase();
+const OLK_SKU_RE = /^[A-Z0-9]+(?:-[A-Z0-9]+)+$/;   // a PostEx-side SKU looks like GRV-TEE-BLK-M: letters/digits with at least one dash
+
+/* PostEx order text -> [{sku, qty}] (sku normalised), or [] when any part is not a clear SKU. Two shapes:
+   "Classic Hoodie | Mocha Brown / XL (GH052-XL), Qty=1" (several in a row) and a bare list "GST073-M" / "GRV-TEE x2, GRV-CAP-BLK-OS". */
+function olkParcelSkus(detail) {
+  const t = String(detail == null ? '' : detail).trim();
+  if (!t) return [];
+  const out = [];
+  const add = (k, q) => { const e = out.filter(x => x.sku === k)[0]; if (e) e.qty += q; else out.push({ sku: k, qty: q }); };
+  const re = /([^()]+?)\s*\(([^()]{1,40})\)\s*,?\s*Qty\s*=\s*(\d{1,4})/gi;
+  let m, hits = 0;
+  while ((m = re.exec(t))) {
+    hits++;
+    const k = olkSkuKey(m[2]);
+    if (!OLK_SKU_RE.test(k)) return [];
+    add(k, Math.max(1, Number(m[3]) || 1));
+  }
+  if (hits) return out;
+  const parts = t.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
+  for (let i = 0; i < parts.length; i++) {
+    let q = 1;
+    const piece = parts[i].replace(/\s*(?:[x\u00d7]\s*(\d{1,4})|\(?\s*qty\s*=\s*(\d{1,4})\s*\)?)\s*$/i, (all, a, b) => { q = Math.max(1, Number(a || b) || 1); return ''; });
+    const k = olkSkuKey(piece);
+    if (!OLK_SKU_RE.test(k)) return [];
+    add(k, q);
+  }
+  return out;
+}
+
+/* shopify_line_items documents -> [{sku, qty}], or [] when there are none or any line has no SKU (then the order side is unparsable). */
+function olkOrderSkus(lines) {
+  const out = [];
+  const list = Array.isArray(lines) ? lines : [];
+  for (let i = 0; i < list.length; i++) {
+    const l = list[i] || {};
+    const q = Number(l.quantity);
+    if (isFinite(q) && q <= 0) continue;
+    const k = olkSkuKey(l.sku);
+    if (!k) return [];
+    const e = out.filter(x => x.sku === k)[0];
+    if (e) e.qty += (isFinite(q) && q > 0 ? q : 1); else out.push({ sku: k, qty: isFinite(q) && q > 0 ? q : 1 });
+  }
+  return out;
+}
+
+/* {state: 'mismatch' | 'ok' | 'unknown', order:[{sku,qty}], sent:[{sku,qty}], extra:[sku]}.
+   extra = SKUs named by a live PostEx parcel that the order does not have. Shopify (Bridge) parcels carry no item text and are ignored. */
+function olkItemCheck(lines, parcels) {
+  const unknown = { state: 'unknown', order: [], sent: [], extra: [] };
+  const o = olkOrderSkus(lines);
+  if (!o.length) return unknown;
+  const have = {};
+  o.forEach(x => { have[x.sku] = true; });
+  const sent = [], extra = [];
+  (parcels || []).forEach(p => {
+    if (!p || p.source !== 'postex' || !p.skus || !p.skus.length) return;
+    p.skus.forEach(x => {
+      const e = sent.filter(y => y.sku === x.sku)[0];
+      if (e) e.qty += x.qty; else sent.push({ sku: x.sku, qty: x.qty });
+      if (!have[x.sku] && extra.indexOf(x.sku) < 0) extra.push(x.sku);
+    });
+  });
+  if (!sent.length) return unknown;
+  return { state: extra.length ? 'mismatch' : 'ok', order: o, sent, extra };
+}
+function olkApplyItems(a, lines) { a.items = olkItemCheck(lines, a.parcels); a.diff = a.items.state === 'mismatch'; return a; }
+
 /* The order's own stage from its live parcels. A multi-parcel order shows its LEAST advanced open parcel, and it is open
    until every live parcel is delivered or returned. */
 function olkOrderStage(order, parcels) {
@@ -287,14 +360,14 @@ function olkOrderModel(id, d) {
 }
 
 /* Everything the lookup card and a late row need about one order. */
-function olkAssemble(order, px, holidays, nowMs) {
+function olkAssemble(order, px, holidays, nowMs, lines) {
   const parcelSet = olkParcels(order, px);
   const stage = olkOrderStage(order, parcelSet.live);
   const due = order.createdMs != null ? olkDueOf(order.createdMs, holidays) : null;
   const open = olkIsOpenStage(stage);
   const daysLate = due && open ? olkDaysLate(due.ymd, nowMs) : 0;
   const unverified = !order.courierKnown && !parcelSet.live.length && stage === 'Not booked';
-  return { order, parcels: parcelSet.live, hidden: parcelSet.hidden, stage, due, open, daysLate, late: daysLate > 0, unverified };
+  return olkApplyItems({ order, parcels: parcelSet.live, hidden: parcelSet.hidden, stage, due, open, daysLate, late: daysLate > 0, unverified }, lines);
 }
 
 /* "PostEx, Booked (not picked up)" and friends: the courier / stage cell of the late list. */
@@ -375,6 +448,7 @@ function olkCanHold() {
    ====================================================================================================================== */
 const OLK_LATE_DAYS = 45;          // the late list looks at orders placed in the last 45 days
 const OLK_LATE_LIMIT = 4000;       // at most this many orders (oldest first), so a long window cannot run away
+const OLK_LINES_MAX = 600;         // order-line reads for the items check: at most this many late rows (10 per query)
 const OLK_PX_LIMIT = 6000;         // and at most this many PostEx documents booked in the same window
 const OLK_HOLDS_LIMIT = 100;
 
@@ -461,7 +535,21 @@ async function olkRunLate() {
     const px = (byRef.get(o.name) || []).concat(o.number && o.name !== '#' + o.number ? (byRef.get('#' + o.number) || []) : []);
     return olkAssemble(o, px, holidays, now);
   });
-  return { rows: olkLateRows(assembled), scanned: orders.length, truncated: orders.length >= OLK_LATE_LIMIT || pxCount >= OLK_PX_LIMIT, holds: hs, at: now };
+  const lateRows = olkLateRows(assembled);
+  await olkReadLateLines(lateRows);
+  return { rows: lateRows, scanned: orders.length, truncated: orders.length >= OLK_LATE_LIMIT || pxCount >= OLK_PX_LIMIT, holds: hs, at: now };
+}
+
+/* Order lines for the late rows that have a PostEx parcel naming SKUs (so only those rows can ever be flagged). Read-only, 10 ids a query.
+   Any failed chunk leaves its rows without lines = "unknown" = no flag. */
+async function olkReadLateLines(rows) {
+  const want = rows.filter(a => a.parcels.some(p => p.skus && p.skus.length)).slice(0, OLK_LINES_MAX);
+  const by = {};
+  const chunks = [];
+  for (let i = 0; i < want.length; i += 10) chunks.push(want.slice(i, i + 10).map(a => Number(a.order.id)).filter(n => isFinite(n)));
+  await Promise.all(chunks.map(c => c.length ? getDocs(query(collection(db, 'shopify_line_items'), where('order_id', 'in', c)))
+    .then(s => { s.forEach(d => { const x = d.data() || {}; (by[x.order_id] = by[x.order_id] || []).push(x); }); }).catch(() => null) : null));
+  want.forEach(a => { if (by[Number(a.order.id)]) olkApplyItems(a, by[Number(a.order.id)]); });
 }
 
 async function olkReadHolds() {
@@ -473,13 +561,15 @@ async function olkReadHolds() {
 }
 
 /* ---- drawing ---- */
+const OLK_DIFF_TEXT = 'Different items sent, check';
 const olkWarn = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 15 14H1L8 1.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 6v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.9" r=".9" fill="currentColor"/></svg>';
 const olkStageCls = s => (s === 'Not booked' ? 'soft' : (s === 'Picked up' || s === 'In transit' || s === 'Out for delivery' ? 'hot' : ''));
 const olkHoldWhen = h => (h && h.expectedDate ? olkFmtDayYmd(h.expectedDate) : '');
 
 function olkParcelHtml(p) {
   let h = '<div class="olk-parcel"><div class="olk-head" style="margin-bottom:8px"><b>' + olkEsc(p.no) + '</b><span class="olk-stage">' + olkEsc(p.stage) + '</span></div><dl>';
-  if (p.items) h += '<dt>Items</dt><dd>' + olkEsc(p.items) + '</dd>';
+  if (p.skus && p.skus.length) h += '<dt>Items</dt><dd>' + p.skus.map(x => '<span class="olk-mono">' + olkEsc(x.sku) + '</span> x' + x.qty).join('<br>') + '</dd>';
+  else if (p.items) h += '<dt>Items</dt><dd>' + olkEsc(p.items) + '</dd>';
   h += '<dt>Courier</dt><dd>' + olkEsc(p.courier) + '</dd><dt>Tracking</dt><dd class="olk-mono">' + olkEsc(p.tracking || 'None') + '</dd></dl>';
   h += '<ul class="olk-tl" style="margin-top:12px">' + p.steps.map(t => '<li class="' + (t.done ? 'done' : '') + '"><b>' + olkEsc(t.label) + '</b><div class="olk-when">' + olkEsc(t.text) + '</div></li>').join('') + '</ul></div>';
   return h;
@@ -491,7 +581,7 @@ function olkLookupHtml(r, now) {
   if (r.kind === 'none') return '<div class="olk-card"><div class="olk-empty">No order found for ' + olkEsc(r.shown) + '. Check the number and try again.</div></div>';
   if (r.kind === 'many') return '<div class="olk-card"><div class="olk-empty">More than one order has the number ' + olkEsc(r.shown) + ', so nothing is shown. Ask Ops to check it.</div></div>';
   if (r.kind === 'error') return '<div class="olk-card"><div class="olk-empty" role="alert">The order could not be read (' + olkEsc(r.err) + '). Try again in a moment.</div></div>';
-  const a = olkAssemble(r.model, r.px, r.holidays, now), o = a.order;
+  const a = olkAssemble(r.model, r.px, r.holidays, now, r.lines), o = a.order;
   let h = '<div class="olk-card"><div class="olk-head"><div><div class="olk-ono">' + olkEsc(o.name) + '</div>';
   if (o.exchangeOf) h += '<div class="olk-meta">Exchange against ' + olkEsc(o.exchangeOf) + '</div>';
   if (o.createdMs != null) h += '<div class="olk-meta">Placed ' + olkEsc(olkFmtTime(o.createdMs)) + '</div>';
@@ -504,7 +594,7 @@ function olkLookupHtml(r, now) {
     }).join('<br>') + '</dd>';
   }
   if (a.due) h += '<dt>Due</dt><dd><b>' + olkEsc(a.due.label) + '</b><div class="olk-meta">' + olkEsc(a.due.why + (a.stage === 'Cancelled' ? '. Cancelled, no longer due' : '')) + '</div></dd>';
-  h += '<dt>Stage</dt><dd>' + olkEsc(a.stage) + '</dd>';
+  h += '<dt>Stage</dt><dd>' + olkEsc(a.stage) + (a.diff ? ' <span class="olk-diff">' + OLK_DIFF_TEXT + '</span>' : '') + '</dd>';
   if (a.late) h += '<dt>Status</dt><dd><span class="olk-stage soft">' + a.daysLate + (a.daysLate === 1 ? ' day late' : ' days late') + '</span></dd>';
   const hd = r.hold && r.hold.hold;
   if (hd) h += '<dt>Hold</dt><dd><b>' + olkEsc(hd.reason) + '</b>' + (hd.expectedDate ? '<div class="olk-meta">Expected ' + olkEsc(olkHoldWhen(hd)) + '</div>' : '') + (hd.note ? '<div class="olk-meta">' + olkEsc(hd.note) + '</div>' : '') + '</dd>';
@@ -513,6 +603,7 @@ function olkLookupHtml(r, now) {
   else h += '<div class="olk-parcel"><div class="olk-head" style="margin-bottom:8px"><b>' + olkEsc(o.name) + '</b><span class="olk-stage">' + olkEsc(a.stage) + '</span></div><dl><dt>Courier</dt><dd>' + (a.stage === 'Cancelled' ? 'None, order cancelled' : 'None yet') + '</dd><dt>Tracking</dt><dd class="olk-mono">None</dd></dl></div>';
   a.hidden.forEach(x => { h += '<div class="olk-quiet">' + x.n + ' cancelled ' + olkEsc(x.courier) + (x.n === 1 ? ' parcel' : ' parcels') + ' hidden</div>'; });
   const notes = [];
+  if (a.diff) notes.push('The courier parcel lists ' + a.items.extra.join(', ') + ', which ' + (a.items.extra.length === 1 ? 'is' : 'are') + ' not on the order. It may be a swap that was not recorded. Check before chasing it as late. Nothing has been changed.');
   if (o.exchangeOf) notes.push('This is an exchange order against ' + o.exchangeOf + '.');
   if (a.stage === 'Cancelled') notes.push('Order cancelled' + (o.cancelledMs != null ? ' on ' + olkFmtTime(o.cancelledMs) : '') + '. It is not due and is not on the late list.');
   else if (a.stage === 'Not booked' && !a.unverified) notes.push('Not booked. There is no live courier booking for this order yet.');
@@ -537,9 +628,10 @@ function olkLateHtml(L, now) {
   if (L.error) return '<div class="olk-card"><div class="olk-empty" role="alert">The late list could not be read (' + olkEsc(L.error) + '). Try again in a moment.</div></div>';
   const holdMap = {}; (L.holds.list || []).forEach(x => { holdMap[x._id] = x; });
   const rows = L.rows;
+  const nDiff = rows.filter(a => a.diff).length;
   const noReason = L.holds.ok ? rows.filter(a => !holdMap[olkHoldKey(a.order.name)]).length : 0;
   let h = '<div class="olk-card"><h2>Late orders</h2><p class="olk-sub">Oldest first. Past due means the due date has passed and the order is not delivered, returned or cancelled. Booked orders the courier has not picked up stay on the list.</p>';
-  h += '<div class="olk-summary"><span><b>' + rows.length + ' past due</b>' + (L.holds.ok ? ', <b>' + noReason + ' with no reason</b>' : '') + '</span></div>';
+  h += '<div class="olk-summary"><span><b>' + rows.length + ' past due</b>' + (L.holds.ok ? ', <b>' + noReason + ' with no reason</b>' : '') + (nDiff ? ', ' + nDiff + ' with different items sent' : '') + '</span></div>';
   if (!L.holds.ok) h += '<div class="olk-note">Holds are not enabled yet, so hold reasons are not shown.</div>';
   if (L.truncated) h += '<div class="olk-note">The list is limited to ' + OLK_LATE_DAYS + ' days and a fixed number of orders, so a very old or very busy window may be cut short.</div>';
   if (!rows.length) h += '<div class="olk-empty">No late orders in the last ' + OLK_LATE_DAYS + ' days.</div>';
@@ -550,7 +642,7 @@ function olkLateHtml(L, now) {
       const reason = hd ? olkEsc(hd.reason) : (L.holds.ok ? '<span class="olk-flag">' + olkWarn + 'No reason given</span>' : 'Not available');
       h += '<tr><td data-label="Order"><b>' + olkEsc(a.order.name) + '</b>' + (a.order.exchangeOf ? '<div class="olk-meta">Exchange against ' + olkEsc(a.order.exchangeOf) + '</div>' : '') + '</td>'
         + '<td data-label="Placed">' + olkEsc(olkFmtTime(a.order.createdMs)) + '</td><td data-label="Due">' + olkEsc(a.due.label) + '</td>'
-        + '<td data-label="Days late" class="olk-latecell">' + a.daysLate + '</td><td data-label="Courier">' + olkEsc(olkCourierStageText(a)) + '</td>'
+        + '<td data-label="Days late" class="olk-latecell">' + a.daysLate + '</td><td data-label="Courier">' + olkEsc(olkCourierStageText(a)) + (a.diff ? '<div><span class="olk-diff">' + OLK_DIFF_TEXT + '</span></div><div class="olk-meta">Parcel has ' + olkEsc(a.items.extra.join(', ')) + ', not on the order</div>' : '') + '</td>'
         + '<td data-label="Hold reason">' + reason + '</td><td data-label="Expected">' + olkEsc(hd && hd.expectedDate ? olkHoldWhen(hd) : 'None') + '</td></tr>';
     });
     h += '</tbody></table>';
@@ -672,5 +764,5 @@ function olkRenderPage(m) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { olkMs, olkPkt, olkDueOf, olkDaysLate, olkParseOrder, olkPostexRefs, olkBaseRef, olkHoldKey, olkPostexStage, olkShipStage, olkPostexParcel, olkShopifyParcel, olkParcels, olkOrderStage, olkOrderModel, olkAssemble, olkCourierStageText, olkLateRows, olkHoldBuild, olkSyncMs, olkFmtTime, olkHolSet, OLK_FIXED_HOLIDAYS, OLK_REASONS };
+  module.exports = { olkParcelSkus, olkOrderSkus, olkItemCheck, olkApplyItems, olkSkuKey, olkMs, olkPkt, olkDueOf, olkDaysLate, olkParseOrder, olkPostexRefs, olkBaseRef, olkHoldKey, olkPostexStage, olkShipStage, olkPostexParcel, olkShopifyParcel, olkParcels, olkOrderStage, olkOrderModel, olkAssemble, olkCourierStageText, olkLateRows, olkHoldBuild, olkSyncMs, olkFmtTime, olkHolSet, OLK_FIXED_HOLIDAYS, OLK_REASONS };
 }

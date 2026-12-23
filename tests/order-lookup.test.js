@@ -10,6 +10,7 @@
      6 PARCELS       cancelled hidden, dedupe against PostEx, tracking-less fulfilments are not parcels, Not booked
      7 ORDER STAGE   several parcels, least advanced wins, open until all are delivered or returned
      8 LATE LIST     open and past due only, oldest first, EX included, delivered/returned/cancelled excluded
+     8b ITEMS CHECK  PostEx order text parsing, SKU set compare (case, spacing, quantity noise), partial overlap, unparsable = no flag, EX
      9 HOLD / SYNC   the hold document and the older sync time
     10 FLAG / NAV    default off for everyone but the pilot, no read when off, the three tabs, wiring in three places */
 'use strict';
@@ -180,6 +181,44 @@ module.exports = async function () {
   s.eq('Bridge Booked row text', olk.olkCourierStageText(mk(48226, '2026-12-17T12:00:00+05:00', { fulfillments: [bf({})] })), 'Bridge, Booked (no pickup update yet)');
   s.eq('PostEx Booked row text', olk.olkCourierStageText(mk(48238, '2026-12-17T09:50:00+05:00', { fulfillments: [] }, [{ id: 'B', x: { orderRefNumber: '#48238', trackingNumber: 'B', statusCategory: 'in_transit', status: 'Booked', transactionDate: '2026-12-18T09:00:00' } }])), 'PostEx, Booked (not picked up)');
   s.eq('an order with a parcel that is picked up but not delivered stays on the list', rows[0].open, true);
+
+  s.section('8b items check (different items sent, check)');
+  const psk = d => olk.olkParcelSkus(d).map(x => x.sku + 'x' + x.qty).join(',');
+  s.eq('parse: PostEx order text with title, SKU in brackets and Qty', psk('Classic Hoodie | Mocha Brown / XL (GH052-XL), Qty=1'), 'GH052-XLx1');
+  s.eq('parse: several items one after another', psk('Tee | Black / M (grv-tee-blk-m), Qty=2, Cap | Black (GRV-CAP-BLK-OS), Qty=1'), 'GRV-TEE-BLK-Mx2,GRV-CAP-BLK-OSx1');
+  s.eq('parse: bare SKU', psk('GST073-M'), 'GST073-Mx1');
+  s.eq('parse: bare list with x2 and Qty= noise, any case and spacing', psk(' grv-tee-blk-m X2 ; GRV-CAP-BLK-OS (Qty=3)'), 'GRV-TEE-BLK-Mx2,GRV-CAP-BLK-OSx3');
+  s.eq('parse: the same SKU twice is summed', psk('GRV-TEE-BLK-M x1, GRV-TEE-BLK-M x2'), 'GRV-TEE-BLK-Mx3');
+  s.eq('parse: plain words are unparsable', psk('Classic Hoodie Mocha Brown'), '');
+  s.eq('parse: empty, null', psk('') + '|' + psk(null), '|');
+  s.eq('parse: one non-SKU part makes the whole text unparsable', psk('GRV-TEE-BLK-M x1, Black'), '');
+  s.eq('parse: a bracket that is not a SKU (colour) is unparsable', psk('Tee (Black), Qty=1'), '');
+  const L = (sku, q) => ({ sku, quantity: q == null ? 1 : q, refunded_quantity: 0 });
+  const PXP = detail => olk.olkPostexParcel('P', { orderRefNumber: '#1', trackingNumber: 'P', statusCategory: 'in_transit', status: 'Booked', orderDetail: detail });
+  const chk = (lines, details) => olk.olkItemCheck(lines, [].concat(details).map(PXP));
+  s.eq('same SKUs = ok', chk([L('GRV-TEE-BLK-M', 2), L('GRV-CAP-BLK-OS')], 'GRV-TEE-BLK-M x2, GRV-CAP-BLK-OS x1').state, 'ok');
+  s.eq('case and spacing are ignored', chk([L('grv-tee-blk-m')], 'GRV-TEE-BLK-M x1').state, 'ok');
+  s.eq('different SKU = mismatch, names the extra SKU', (r => r.state + ' ' + r.extra.join(','))(chk([L('GRV-TEE-BLK-M')], 'GRV-CAP-BLK-OS x1')), 'mismatch GRV-CAP-BLK-OS');
+  s.eq('partial overlap (parcel has one order SKU and one that is not on the order) = mismatch', (r => r.state + ' ' + r.extra.join(','))(chk([L('GRV-TEE-BLK-M'), L('GRV-HOOD-ASH-L')], 'GRV-TEE-BLK-M x1, GRV-CAP-BLK-OS x1')), 'mismatch GRV-CAP-BLK-OS');
+  s.eq('different quantity only is NOT a mismatch', chk([L('GRV-TEE-BLK-M', 3)], 'GRV-TEE-BLK-M x1').state, 'ok');
+  s.eq('quantity formatting noise only is NOT a mismatch', chk([L('GRV-TEE-BLK-M', 2)], 'Tee (GRV-TEE-BLK-M), Qty=2').state, 'ok');
+  s.eq('a split parcel carrying part of the order is not flagged', chk([L('GRV-TEE-BLK-M'), L('GRV-HOOD-ASH-L')], 'GRV-HOOD-ASH-L x1').state, 'ok');
+  s.eq('two split parcels, one of them swapped, flags the order', chk([L('GRV-TEE-BLK-M'), L('GRV-HOOD-ASH-L')], ['GRV-TEE-BLK-M x1', 'GRV-CAP-BLK-OS x1']).state, 'mismatch');
+  s.eq('unparsable parcel text = unknown, no flag', chk([L('GRV-TEE-BLK-M')], 'Classic Tee').state, 'unknown');
+  s.eq('no parcel text = unknown', chk([L('GRV-TEE-BLK-M')], '').state, 'unknown');
+  s.eq('an order line with no SKU = unknown, no flag', chk([L('GRV-TEE-BLK-M'), L('')], 'GRV-CAP-BLK-OS x1').state, 'unknown');
+  s.eq('no order lines (not read / failed) = unknown, no flag', chk([], 'GRV-CAP-BLK-OS x1').state + '/' + chk(undefined, 'GRV-CAP-BLK-OS x1').state, 'unknown/unknown');
+  s.eq('a removed line (quantity 0) is not counted', chk([L('GRV-TEE-BLK-M'), L('GRV-OLD-X', 0)], 'GRV-TEE-BLK-M x1').state, 'ok');
+  s.eq('a Bridge parcel carries no item text: unknown', olk.olkItemCheck([L('GRV-TEE-BLK-M')], [olk.olkShopifyParcel(bf({}), '#1')]).state, 'unknown');
+  s.eq('a cancelled PostEx document is not a live parcel: its items are not compared', olk.olkAssemble(mdl({ order_number: 1, name: '#1' }), [{ id: 'C', x: { orderRefNumber: '#1', trackingNumber: 'C', statusCategory: 'cancelled', orderDetail: 'GRV-CAP-BLK-OS x1' } }], [], NOW, [L('GRV-TEE-BLK-M')]).diff, false);
+  const asm = (det, lines, extra) => olk.olkAssemble(olk.olkOrderModel('7', Object.assign({ order_number: 7, created_at: '2026-12-15T10:20:00+05:00', fulfillments: [] }, extra)), [{ id: 'Q', x: { orderRefNumber: '#7', trackingNumber: 'Q', statusCategory: 'in_transit', status: 'Booked', transactionDate: '2026-12-16T10:00:00', orderDetail: det } }], [], NOW, lines);
+  const mm = asm('GRV-CAP-BLK-OS x1', [L('GRV-TEE-BLK-M')]);
+  s.eq('assembled: flagged, still late, still open (never dropped from the list)', mm.diff + ' ' + mm.late + ' ' + mm.open + ' ' + olk.olkLateRows([mm]).length, 'true true true 1');
+  s.eq('assembled without lines: no flag', asm('GRV-CAP-BLK-OS x1').diff, false);
+  s.eq('EX order, parcel carries other items: flagged', asm('GRV-TEE-BLK-L x1', [L('GRV-TEE-WHT-L')], { name: 'EX224118', exchange_of: '#48071', tags: ['Exchange_order'] }).diff, true);
+  s.eq('EX order, parcel matches: not flagged', asm('GRV-TEE-WHT-L x1', [L('GRV-TEE-WHT-L')], { name: 'EX224118', exchange_of: '#48071', tags: ['Exchange_order'] }).diff, false);
+  s.eq('the courier text of the row is unchanged by the flag', olk.olkCourierStageText(mm), 'PostEx, Booked (not picked up)');
+  s.eq('the stored parcel keeps the parsed SKUs', J(PXP('GRV-TEE-BLK-M x2').skus), J([{ sku: 'GRV-TEE-BLK-M', qty: 2 }]));
 
   s.section('9 hold document and sync time');
   const hb = (o, r, e, n) => olk.olkHoldBuild(o, r, e, n, 'Umair', 1766000000000);

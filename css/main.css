@@ -5519,8 +5519,8 @@ a.ma-btn{text-decoration:none}
 
 /* order-lookup START — Support order lookup (js/order-lookup.js, Dec 2026); classes .olk-; the mockup palette is its own */
 /* ── Support order lookup (js/order-lookup.js, Dec 2026). Prefix .olk-. Palette from the approved mockup; light and dark follow html[data-theme]. ── */
-.olk{--olk-bg:#f6f6f5;--olk-card:#fff;--olk-text:#1f1f1e;--olk-muted:#6b6a67;--olk-line:#e3e2df;--olk-chip:#eeedeb;--olk-accent:#D97757;--olk-ink:#fff;--olk-soft:#fbeee8;--olk-atext:#a8431f;--olk-red:#C0392B;max-width:1100px;margin:0 auto;padding:12px;color:var(--olk-text);font:15px/1.45 Aptos,"Segoe UI",system-ui,-apple-system,sans-serif}
-html[data-theme="dark"] .olk{--olk-bg:#171716;--olk-card:#222221;--olk-text:#ecebe8;--olk-muted:#9d9b96;--olk-line:#34332f;--olk-chip:#2c2b29;--olk-ink:#1a1a19;--olk-soft:#3a2a23;--olk-atext:#f0a284}
+.olk{--olk-bg:#f6f6f5;--olk-card:#fff;--olk-text:#1f1f1e;--olk-muted:#6b6a67;--olk-line:#e3e2df;--olk-chip:#eeedeb;--olk-accent:#D97757;--olk-ink:#fff;--olk-soft:#fbeee8;--olk-atext:#a8431f;--olk-red:#C0392B;--olk-amb-bg:#fdf3d6;--olk-amb-line:#d9ae3c;--olk-amb-text:#6e4a00;max-width:1100px;margin:0 auto;padding:12px;color:var(--olk-text);font:15px/1.45 Aptos,"Segoe UI",system-ui,-apple-system,sans-serif}
+html[data-theme="dark"] .olk{--olk-bg:#171716;--olk-card:#222221;--olk-text:#ecebe8;--olk-muted:#9d9b96;--olk-line:#34332f;--olk-chip:#2c2b29;--olk-ink:#1a1a19;--olk-soft:#3a2a23;--olk-atext:#f0a284;--olk-amb-bg:#3a3014;--olk-amb-line:#8f7220;--olk-amb-text:#f0d27a}
 .olk *{box-sizing:border-box}
 .olk button,.olk input,.olk select,.olk textarea{font:inherit;color:inherit}
 .olk-top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:4px 0 12px}
@@ -5570,6 +5570,7 @@ html[data-theme="dark"] .olk{--olk-bg:#171716;--olk-card:#222221;--olk-text:#ece
 .olk tbody tr:last-child td{border-bottom:0}
 .olk-flag{display:inline-flex;align-items:center;gap:5px;background:var(--olk-red);color:#fff;font-weight:700;font-size:12px;border-radius:6px;padding:3px 8px 3px 6px;white-space:nowrap}
 .olk-flag svg{width:14px;height:14px;flex:none}
+.olk-diff{display:inline-block;background:var(--olk-amb-bg);border:1px solid var(--olk-amb-line);color:var(--olk-amb-text);font-weight:600;font-size:12px;border-radius:6px;padding:2px 8px;margin-top:4px}
 .olk-quiet{color:var(--olk-muted);font-size:13px;margin-top:10px}
 .olk-foot{color:var(--olk-muted);font-size:13px;border-top:1px solid var(--olk-line);padding:12px 2px 0;margin:4px 0 8px}
 .olk-latecell{font-weight:700}
