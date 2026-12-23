@@ -19,6 +19,16 @@ Needs: Node 22, Java 21 (`/usr/bin/java`), Playwright for `smoke.cjs` (global or
 
 Ports (fixed, same as `firebase.json`): Auth 9099, Firestore 8080, Database 9000, portal 5173 (`SIM_PORT` to change the portal port).
 
+## Worker sessions + performance (tools/sim/sessions/)
+
+```bash
+node tools/sim/sessions/workers.cjs --n 320 --conc 6                 # distinct worker sessions with writes, against the vite dev server
+node tools/sim/sessions/workers.cjs --n 320 --conc 6 --portal http://127.0.0.1:4173 --skip --out workers-results-prod.jsonl   # same on a production build (sign-in on the dev origin, auth state moved); --skip leaves out workers already in other workers-results*.jsonl
+node tools/sim/sessions/summarize.cjs                                # groups every issue by message with counts
+node tools/sim/sessions/perf.cjs --users 8                           # worker Home / My Team, dev vs prod build (needs the two servers, nothing else running)
+```
+Production build for the comparison: `cd hrm-portal && VITE_USE_EMULATOR=1 ./node_modules/.bin/vite build --outDir /tmp/hrm-prod --emptyOutDir`, then `SIM_PROD_DIR=/tmp/hrm-prod ./node_modules/.bin/vite preview --config ../tools/sim/vite.sim.preview.mjs` (port 4173). Results land in `tools/sim/out/` (gitignored). Dev-server numbers are inflated by ~250 unbundled module requests per cold load; use the prod build for timings.
+
 ## What the pieces are
 
 | File | Role |
