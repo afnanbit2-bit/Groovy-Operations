@@ -15,6 +15,7 @@ import * as S from '@/logic/shifts'
 import * as D from '@/logic/departments'
 import { fmtDate } from '@/logic/format'
 import { isActiveEmployee } from '@/logic/active'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const sh = useShiftsStore()
 const att = useAttendanceStore()
@@ -117,7 +118,7 @@ const rules = computed(() => {
 
 <template>
   <div class="pgw" data-testid="shift-timings">
-    <div v-if="sh.status === 'loading' || sh.status === 'idle'" class="muted">Loading shift timings.</div>
+    <LoaderLogo v-if="sh.status === 'loading' || sh.status === 'idle'" label="Loading shift timings" />
     <NeedsRules v-else-if="att.baseStatus === 'denied'" title="This login cannot read the shift settings" text="The rules let owners and managers read hrm_policies." />
     <div v-else-if="sh.status === 'error'" class="bn red" role="alert"><span>Could not load the shift timings. Check your connection and try again.</span></div>
     <template v-else>

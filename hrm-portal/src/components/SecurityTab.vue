@@ -12,6 +12,7 @@ import { useStore } from '@/data/provider'
 import type { AccountRecord } from '@/data/types'
 import { changePassword } from '@/auth/password'
 import { READ_ONLY_TEXT } from '@/data/readOnly'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const session = useSession()
 const store = useStore()
@@ -65,7 +66,7 @@ async function submit() {
         <span v-if="fp === 'off'" class="pill amber">Switched off by HR</span>
         <span v-else-if="fp === 'allowed'" class="pill green">Allowed by HR</span>
       </div>
-      <p v-if="fp === 'loading'" class="fpd-note">Checking your fingerprint sign-in setting.</p>
+      <LoaderLogo v-if="fp === 'loading'" label="Checking your fingerprint sign-in setting" :size="40" />
       <p v-else-if="fp === 'off'" class="fpd-note" data-testid="fp-off">Fingerprint sign-in is off for your account. Ask HR.</p>
       <p v-else-if="fp === 'unknown'" class="fpd-note" data-testid="fp-unknown">HR switches fingerprint sign-in on for each person. This page cannot show your setting yet.</p>
       <template v-else>

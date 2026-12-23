@@ -7,6 +7,7 @@ import ProfileHero from '@/components/ProfileHero.vue'
 import { useDirectoryStore } from '@/stores/directory'
 import { useMeStore } from '@/stores/me'
 import { useSession } from '@/auth/session'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const route = useRoute()
 const dir = useDirectoryStore()
@@ -34,7 +35,7 @@ const facts = computed<Array<[string, string]>>(() => {
 
 <template>
   <div class="pg" data-testid="public-profile">
-    <div v-if="dir.status === 'loading' || dir.status === 'idle'" class="muted">Loading.</div>
+    <LoaderLogo v-if="dir.status === 'loading' || dir.status === 'idle'" label="Loading" />
     <div v-else-if="dir.status === 'error'" class="bn red" role="alert" data-testid="profile-error"><span>{{ dir.error }}</span><button class="btn out sm" type="button" data-testid="profile-retry" style="margin-left: auto" @click="dir.load()">Try again</button></div>
     <div v-else-if="!person" class="kcard" data-testid="profile-missing">
       <div class="kcb">

@@ -16,6 +16,7 @@ import { staffLabel } from '@/logic/staffLabel'
 import { useSession } from '@/auth/session'
 import { printPayslip } from '@/components/printPayslip'
 import { whyOff } from '@/data/offReasons'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const props = defineProps<{ slipId: string; empId?: string; periodStart?: string }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
@@ -284,7 +285,7 @@ function startPay() {
     </template>
   </Dialog>
   <Dialog v-else title="Payslip" @close="emit('close')">
-    <p v-if="loading" class="muted" style="margin: 0" data-testid="slip-loading">Working out the payslip.</p>
+    <div v-if="loading" data-testid="slip-loading"><LoaderLogo label="Working out the payslip" /></div>
     <div v-else-if="previewMsg" class="bn amber" role="status" data-testid="slip-unavailable"><span>{{ previewMsg }}</span></div>
     <template #footer><button class="btn pri" type="button" data-close @click="emit('close')">Close</button></template>
   </Dialog>

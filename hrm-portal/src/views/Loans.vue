@@ -17,6 +17,7 @@ import { useActor } from '@/stores/p6'
 import { useToast } from '@/composables'
 import { pkr } from '@/logic/payslip'
 import { isActiveEmployee } from '@/logic/active'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const ls = useLoansStore()
 const es = useEmployeesStore()
@@ -98,7 +99,7 @@ async function approve(l: LoanRow) {
   <LoansSelf v-if="!who.isStaff.value" />
   <div v-else class="pgw" data-testid="loans">
     <PageActions><button v-if="ls.status === 'ready' && ls.canRequest" class="btn pri" type="button" data-testid="new-loan" :title="whyOff({ off: !ls.writeOn })" @click="show('new')">New Loan</button></PageActions>
-    <div v-if="ls.status === 'idle' || ls.status === 'loading'" class="muted">Loading loans.</div>
+    <LoaderLogo v-if="ls.status === 'idle' || ls.status === 'loading'" label="Loading loans" />
     <NeedsRules v-else-if="ls.status === 'denied'" title="This login cannot read loans" text="The rules let owners and managers read loans. Ask an owner to check your access." />
     <div v-else-if="ls.status === 'error'" class="bn red" role="alert"><span>Could not load the loans. Check your connection and try again.</span></div>
     <template v-else>

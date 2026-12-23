@@ -14,6 +14,7 @@ import { advanceCard, leaveCard, loanCard, rs } from '@/logic/homeCards'
 import { leaveYearWords } from '@/logic/leave'
 import { upcoming } from '@/logic/birthdays'
 import { todayKarachi } from '@/logic/leave'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const ls = useLoansStore()
 const rq = useRequestsStore()
@@ -46,7 +47,7 @@ const todayN = computed(() => bdays.value.filter((b) => b.today).length)
   <div data-testid="worker-new-cards">
     <div class="wh-grid3">
       <!-- My loan -->
-      <section v-if="waiting(ls.myStatus)" class="kcard wh-card wh-wait" data-testid="card-loan-loading"><div class="kch"><Icon name="loan" :size="16" /><b>My loan</b></div><div class="kcb"><span class="muted">Loading.</span></div></section>
+      <section v-if="waiting(ls.myStatus)" class="kcard wh-card wh-wait" data-testid="card-loan-loading"><div class="kch"><Icon name="loan" :size="16" /><b>My loan</b></div><div class="kcb"><LoaderLogo label="Loading" :size="48" /></div></section>
       <section v-else-if="ls.myStatus === 'denied'" class="kcard wh-card wh-deny" data-testid="card-loan-denied"><div class="kch"><Icon name="loan" :size="16" /><b>My loan</b></div><div class="kcb"><Icon name="lock" :size="16" /><span>Your login cannot read loans yet. Rules need publishing.</span></div></section>
       <section v-else-if="ls.myStatus === 'error' || !loan" class="kcard wh-card wh-deny" data-testid="card-loan-error"><div class="kch"><Icon name="loan" :size="16" /><b>My loan</b></div><div class="kcb"><span>Could not load your loan right now. Try again later.</span></div></section>
       <RouterLink v-else to="/loans" class="kcard wh-card wh-link" :data-testid="loan.kind === 'none' ? 'card-loan-empty' : 'card-loan'">
@@ -66,7 +67,7 @@ const todayN = computed(() => bdays.value.filter((b) => b.today).length)
       </RouterLink>
 
       <!-- My advances -->
-      <section v-if="waiting(rq.advStatus)" class="kcard wh-card wh-wait" data-testid="card-advances-loading"><div class="kch"><Icon name="coins" :size="16" /><b>My advances</b></div><div class="kcb"><span class="muted">Loading.</span></div></section>
+      <section v-if="waiting(rq.advStatus)" class="kcard wh-card wh-wait" data-testid="card-advances-loading"><div class="kch"><Icon name="coins" :size="16" /><b>My advances</b></div><div class="kcb"><LoaderLogo label="Loading" :size="48" /></div></section>
       <section v-else-if="rq.advStatus === 'denied'" class="kcard wh-card wh-deny" data-testid="card-advances-denied"><div class="kch"><Icon name="coins" :size="16" /><b>My advances</b></div><div class="kcb"><Icon name="lock" :size="16" /><span>Your login cannot read advances yet. Rules need publishing.</span></div></section>
       <section v-else-if="rq.advStatus === 'error' || !adv" class="kcard wh-card wh-deny" data-testid="card-advances-error"><div class="kch"><Icon name="coins" :size="16" /><b>My advances</b></div><div class="kcb"><span>Could not load your advances right now. Try again later.</span></div></section>
       <RouterLink v-else to="/advances" class="kcard wh-card wh-link" :data-testid="adv.none ? 'card-advances-empty' : 'card-advances'">
@@ -86,7 +87,7 @@ const todayN = computed(() => bdays.value.filter((b) => b.today).length)
       </RouterLink>
 
       <!-- My leave -->
-      <section v-if="leaveWaiting" class="kcard wh-card wh-wait" data-testid="card-leave-loading"><div class="kch"><Icon name="cal" :size="16" /><b>My leave</b></div><div class="kcb"><span class="muted">Loading.</span></div></section>
+      <section v-if="leaveWaiting" class="kcard wh-card wh-wait" data-testid="card-leave-loading"><div class="kch"><Icon name="cal" :size="16" /><b>My leave</b></div><div class="kcb"><LoaderLogo label="Loading" :size="48" /></div></section>
       <section v-else-if="lv.status === 'error'" class="kcard wh-card wh-deny" data-testid="card-leave-error"><div class="kch"><Icon name="cal" :size="16" /><b>My leave</b></div><div class="kcb"><span>Could not load your leave right now. Try again later.</span></div></section>
       <section v-else-if="lv.state === 'unknown'" class="kcard wh-card wh-deny" data-testid="card-leave-denied"><div class="kch"><Icon name="cal" :size="16" /><b>My leave</b></div><div class="kcb"><Icon name="lock" :size="16" /><span>Your login cannot read leave yet. Rules need publishing.</span></div></section>
       <RouterLink v-else to="/leave-self" class="kcard wh-card wh-link" :data-testid="leave && leave.lines.length ? 'card-leave' : 'card-leave-empty'">
@@ -104,7 +105,7 @@ const todayN = computed(() => bdays.value.filter((b) => b.today).length)
 
     <div class="wh-pair">
       <!-- Upcoming birthdays: the day and month only, from the shared copy -->
-      <section v-if="waiting(bs.status)" class="kcard wh-card wh-wait" data-testid="card-birthdays-loading"><div class="kch"><Icon name="cake" :size="16" /><b>Upcoming birthdays</b></div><div class="kcb"><span class="muted">Loading.</span></div></section>
+      <section v-if="waiting(bs.status)" class="kcard wh-card wh-wait" data-testid="card-birthdays-loading"><div class="kch"><Icon name="cake" :size="16" /><b>Upcoming birthdays</b></div><div class="kcb"><LoaderLogo label="Loading" :size="48" /></div></section>
       <section v-else-if="bs.status === 'denied'" class="kcard wh-card wh-deny" data-testid="card-birthdays-denied"><div class="kch"><Icon name="cake" :size="16" /><b>Upcoming birthdays</b></div><div class="kcb"><Icon name="lock" :size="16" /><span>Your login cannot read birthdays yet. Rules need publishing.</span></div></section>
       <section v-else-if="bs.status === 'error'" class="kcard wh-card wh-deny" data-testid="card-birthdays-error"><div class="kch"><Icon name="cake" :size="16" /><b>Upcoming birthdays</b></div><div class="kcb"><span>Could not load birthdays right now. Try again later.</span></div></section>
       <section v-else class="kcard wh-card" :data-testid="bdays.length ? 'card-birthdays' : 'card-birthdays-empty'">

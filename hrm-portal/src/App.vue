@@ -4,6 +4,7 @@ import { useSession, getIdToken } from '@/auth/session'
 import { redirectToSignIn, goToMainApp } from '@/auth/leave'
 import { useGate, runGate, refreshGate, retryGate, type GateDeps } from '@/auth/gate'
 import Shell from '@/components/Shell.vue'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const session = useSession()
 const gate = useGate()
@@ -46,9 +47,12 @@ onBeforeUnmount(() => timer && clearInterval(timer))
     <button type="button" class="gbtn" data-testid="gate-retry" @click="void retryGate(deps())">Try again</button>
     <button type="button" class="gbtn" data-testid="back-to-ops" @click="goToMainApp({ fade: false })">Back to GRVY Ops</button>
   </div>
-  <div v-else class="gate" role="status" data-testid="gate">
-    <div class="gmark">G</div>
-    <p v-if="session.status.value !== 'signedOut'">Loading your session</p>
-    <p v-else>No session. Taking you to sign in. <a href="/">Go now</a></p>
+  <div v-else class="gate" data-testid="gate">
+    <!-- Loading: the bare G wing logo, no tile and no visible text (hidden label for screen readers). -->
+    <LoaderLogo v-if="session.status.value !== 'signedOut'" :size="120" label="Loading your session" />
+    <template v-else>
+      <div class="gmark">G</div>
+      <p role="status">No session. Taking you to sign in. <a href="/">Go now</a></p>
+    </template>
   </div>
 </template>

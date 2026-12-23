@@ -6,6 +6,7 @@ import OrgChart from '@/components/OrgChart.vue'
 import { useDirectoryStore } from '@/stores/directory'
 import { useMeStore } from '@/stores/me'
 import { useSession } from '@/auth/session'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const dir = useDirectoryStore()
 const me = useMeStore()
@@ -19,7 +20,7 @@ const meIds = computed(() => [session.uid.value || '', me.employee?.name || '', 
 
 <template>
   <div class="fillpage" data-testid="my-team">
-    <div v-if="dir.status === 'loading' || dir.status === 'idle'" class="fillmsg"><p class="muted">Loading the team.</p></div>
+    <div v-if="dir.status === 'loading' || dir.status === 'idle'" class="fillmsg"><LoaderLogo label="Loading the team" /></div>
     <div v-else-if="dir.status === 'error'" class="fillmsg" data-testid="team-error">
       <div class="bn red" role="alert"><span>{{ dir.error }}</span></div>
       <button class="btn out" type="button" @click="dir.load(true)">Try again</button>

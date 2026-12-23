@@ -11,6 +11,7 @@ import { useSession } from '@/auth/session'
 import { useSignupStore } from '@/stores/signup'
 import { SIGNUP_FLAGS, SIGNUP_STATUSES, SignupApiError, type AddRequestInput, type SignupFlag } from '@/api/signup'
 import { useToast } from '@/composables'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const s = useSignupStore()
 const session = useSession()
@@ -64,7 +65,7 @@ async function add(v: AddRequestInput) {
       <div class="bn red" role="alert"><span>{{ s.notDeployed ? 'The sign-up service is not deployed yet.' : s.error }}</span></div>
       <button v-if="!s.notDeployed" class="btn out" type="button" style="margin-top: 10px" @click="s.load(true)">Try again</button>
     </div>
-    <div v-else-if="s.status !== 'ready'" class="muted">Loading sign-up requests.</div>
+    <LoaderLogo v-else-if="s.status !== 'ready'" label="Loading sign-up requests" />
     <template v-else>
       <div class="krow" role="group" aria-label="Filter by status">
         <button v-for="k in ['All', ...SIGNUP_STATUSES]" :key="k" class="chp" :class="{ on: s.chip === k }" type="button" :aria-pressed="s.chip === k" :data-chip="k" @click="s.chip = k as never">{{ k }} <i style="font-style: normal; opacity: 0.7">{{ count(k) }}</i></button>

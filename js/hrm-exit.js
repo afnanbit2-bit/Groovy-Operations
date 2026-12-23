@@ -476,7 +476,7 @@ function _hexitPaint(){
   if(u.msg){const m=_hexitN('div',null,u.msg);m.style.cssText='margin-bottom:10px;font-weight:600;color:'+(u.msgErr?'var(--accent-danger)':'var(--accent-success)');root.appendChild(m);}
   if(u.tab==='new'){_hexitPaintNew(root,pol);return;}
   if(u.tab==='policy'){_hexitPaintPolicyCard(root,pol);return;}
-  if(u.loading&&!u.rows){root.appendChild(_hexitN('div','empty','Loading…'));return;}
+  if(u.loading&&!u.rows){root.appendChild(gvLoaderNode('Loading'));return;}
   if(!u.rows)return;
   const want={open:['draft','notice','clearance','settled'],done:['closed'],void:['void']}[u.tab]||[];
   const list=u.rows.filter(r=>want.indexOf(r.status)>=0).sort((a,b)=>String(a.lastWorkingDay).localeCompare(String(b.lastWorkingDay)));

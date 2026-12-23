@@ -15,6 +15,7 @@ import { useFeature, useToast } from '@/composables'
 import { detailFields, KIOSK_DENY, KIOSK_NEXT, KIOSK_STATUSES, KIOSK_TYPES, defaultTo, kioskAllowed, kioskRef, mid4, type KioskRequest, type KioskType } from '@/logic/kiosk'
 import { time12 } from '@/logic/requests'
 import { stamp, whenText } from '@/logic/dates'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const k = useKioskStore()
 const me = useMeStore()
@@ -92,7 +93,7 @@ async function create() {
 </script>
 
 <template>
-  <div v-if="me.status === 'idle' || me.status === 'loading'" class="pgw muted">Loading.</div>
+  <div v-if="me.status === 'idle' || me.status === 'loading'" class="pgw"><LoaderLogo label="Loading" /></div>
   <div v-else-if="!allowed" class="pgw" data-testid="kiosk-denied"><NeedsRules title="Not for your role" :text="KIOSK_DENY" /></div>
   <div v-else class="pgw" data-testid="kiosk-requests">
     <PageActions>
@@ -101,7 +102,7 @@ async function create() {
     </PageActions>
     <NeedsRules v-if="!on" title="Kiosk requests are not switched on yet" text="This screen stores its requests in a new collection (kiosk_requests) whose rules still have to be published. Until then it reads and writes nothing." flag="VITE_KIOSK_REQUESTS" />
     <template v-else>
-      <div v-if="k.status === 'loading' || k.status === 'idle'" class="muted">Loading kiosk requests.</div>
+      <LoaderLogo v-if="k.status === 'loading' || k.status === 'idle'" label="Loading kiosk requests" />
       <NeedsRules v-else-if="k.status === 'denied'" title="Kiosk requests are not switched on on the server yet" text="The server refused the read: the kiosk_requests rules are not published (or this login is not allowed). Nothing was loaded or saved." flag="VITE_KIOSK_REQUESTS" />
       <div v-else-if="k.status === 'error'" class="bn red" role="alert"><span>Could not load kiosk requests. Check your connection and try again.</span></div>
       <template v-else>

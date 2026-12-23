@@ -14,6 +14,7 @@ import { useFeature, useToast } from '@/composables'
 import { pkr } from '@/logic/payslip'
 import { whenText } from '@/logic/dates'
 import { CYCLES, CYCLE_LABEL, RUN_CHIP, STATE_CHIP, registerCsv, registerRows, registerTotals, slipState } from '@/logic/payroll'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 type Tab = 'due' | 'staff' | 'runs' | 'history' | 'sheet'
 const TABS: Array<[Tab, string]> = [['due', 'Due'], ['staff', 'All staff'], ['runs', 'Runs'], ['history', 'History'], ['sheet', 'Period sheet']]
@@ -97,7 +98,7 @@ const stripPct = computed(() => (ps.strip.m ? Math.round((ps.strip.n / ps.strip.
 <template>
   <div v-if="!ps.canView" class="pgw" data-testid="payroll-denied"><NeedsRules title="Payroll is restricted." text="Payroll is for Afnan, Ammar and Mustafa. Ask an owner if you need access." /></div>
   <div v-else class="pgw" data-testid="payroll">
-    <div v-if="ps.status === 'loading' || ps.status === 'idle'" class="muted">Loading payroll.</div>
+    <LoaderLogo v-if="ps.status === 'loading' || ps.status === 'idle'" label="Loading payroll" />
     <NeedsRules v-else-if="ps.status === 'denied'" title="This login cannot read payroll" text="The rules let Afnan, Ammar and Mustafa read payslips. Ask an owner to check your access." />
     <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load payroll. Check your connection and try again.</span></div>
     <template v-else>

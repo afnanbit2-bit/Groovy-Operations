@@ -8,6 +8,7 @@ import NeedsRules from '@/components/NeedsRules.vue'
 import { useLoansStore, type LoanRow } from '@/stores/loans'
 import { reasonOk, REASON_MIN } from '@/logic/loanOffer'
 import { PLN_REASON_MAX } from '@/logic/loans'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const ls = useLoansStore()
 /** Rs 12,000: the form the approved mockup uses on this screen. */
@@ -65,7 +66,7 @@ async function cancel() {
     </div>
 
     <template v-if="tab === 'my'">
-      <div v-if="ls.myStatus === 'idle' || ls.myStatus === 'loading'" class="muted">Loading your loan.</div>
+      <LoaderLogo v-if="ls.myStatus === 'idle' || ls.myStatus === 'loading'" label="Loading your loan" />
       <NeedsRules v-else-if="ls.myStatus === 'denied'" title="Your loan cannot be shown here yet" text="Loans for your own login need a rules update first. Ask HR where your loan stands." />
       <div v-else-if="ls.myStatus === 'error'" class="bn red" role="alert"><span>Could not load your loan. Check your connection and try again.</span></div>
       <template v-else>
@@ -95,7 +96,7 @@ async function cancel() {
     </template>
 
     <template v-else>
-      <div v-if="loadingOffer" class="muted">Loading.</div>
+      <LoaderLogo v-if="loadingOffer" label="Loading" />
       <section v-else-if="waiting" class="kcard" role="status" data-testid="loan-pending">
         <div class="kcb ls-sent">
           <b style="font-size: 15px">{{ sent ? 'Request sent.' : 'Your request is waiting.' }}</b>

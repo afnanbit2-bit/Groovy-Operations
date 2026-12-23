@@ -93,7 +93,7 @@ let _hovtMonth=null;     // {summary,approvals,unread} of the month on screen
 async function hovtLoad(){
   const host=document.getElementById('hovt-list');
   if(!host)return;
-  host.innerHTML='<div style="font-size:13px;color:var(--muted)">Loading…</div>';
+  host.innerHTML=gvLoaderSection('Loading');
   try{
     const key=_payTodayPkt().slice(0,7);
     const [y,m]=key.split('-').map(Number);

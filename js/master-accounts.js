@@ -843,7 +843,7 @@ function renderMasterAccountsDashboardWidget(){
   if(!maCanSee())return '';
   return `<div class="card ma-dash" id="ma-dash-widget" onclick="window.showPage('ma-overview')">
     <div class="ma-dash-head"><span class="ma-dash-title">Master Accounts</span><span class="ma-dash-open">Today ›</span></div>
-    <div class="ma-dash-body" id="ma-dash-body">Loading…</div></div>`;
+    <div class="ma-dash-body" id="ma-dash-body">${gvLoaderSection('Loading')}</div></div>`;
 }
 async function _maPopulateDashboard(){
   const el=document.getElementById('ma-dash-body');

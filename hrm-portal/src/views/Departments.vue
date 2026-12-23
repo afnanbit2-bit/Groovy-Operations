@@ -20,6 +20,7 @@ import { useToast } from '@/composables'
 import * as D from '@/logic/departments'
 import { TEMPLATE_ORDER } from '@/logic/shifts'
 import * as SR from '@/logic/shiftRequests'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const ds = useDepartmentsStore()
 const emp = useEmployeesStore()
@@ -161,7 +162,7 @@ async function confirmRemove() {
     <div v-if="!isOwner" class="owner-note" role="status">Only owners can create, rename or remove departments. Managers can see this page.</div>
     <div v-else-if="ret" class="dp-back"><button class="btn out sm" type="button" data-testid="dept-back" @click="goBack"><Icon name="back" :size="13" />Back to the job form</button></div>
 
-    <div v-if="emp.status === 'loading' || emp.status === 'idle'" class="muted">Loading departments.</div>
+    <LoaderLogo v-if="emp.status === 'loading' || emp.status === 'idle'" label="Loading departments" />
     <NeedsRules v-else-if="emp.status === 'denied'" title="This login cannot read the employee list" text="People counts come from the employee list, which the rules let owners and managers read." />
     <div v-else-if="emp.status === 'error'" class="bn red" role="alert"><span>Could not load the people. Check your connection and try again.</span></div>
     <template v-else>

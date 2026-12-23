@@ -10,6 +10,7 @@ import PAvatar from '@/components/PAvatar.vue'
 import { useLoginsStore, type LoginTab } from '@/stores/logins'
 import { karachiWhen } from '@/logic/format'
 import type { LoginRow } from '@/api/signup'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const s = useLoginsStore()
 const route = useRoute()
@@ -39,7 +40,7 @@ watch(() => [route.query.login, route.query.src], deepLink)
 <template>
   <section class="lg-wrap" data-testid="logins">
     <p class="se-note" style="font-size: 13px; max-width: 70ch; margin: 0">Read only. Shows who already has a login and where it came from, so a duplicate is never created. Passwords are not shown. Owners only.</p>
-    <div v-if="s.status === 'idle' || s.status === 'loading'" class="muted">Loading logins.</div>
+    <LoaderLogo v-if="s.status === 'idle' || s.status === 'loading'" label="Loading logins" />
     <div v-else-if="s.status === 'off'" class="kcard" data-testid="logins-off"><div class="kcb"><div class="emp"><b>Sign-up backend not deployed</b><p>Logins switch on when the sign-up server functions are deployed.</p></div></div></div>
     <div v-else-if="s.status === 'error'" class="bn red" role="alert" data-testid="logins-error"><span>{{ s.error }}</span></div>
     <template v-else>

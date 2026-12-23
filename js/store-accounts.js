@@ -1143,7 +1143,7 @@ function _acctConsumablesPage(){
       ?`<b>${_acctEsc(v.name)}</b> is <b>weighed</b>: enter the ${_acctEsc(m.unit)} delivered each day and the ${_acctEsc(m.unit)} still in the cylinder you handed back. Net = delivered − returned, billed at <b>${_acctPKR(m.rate)} / ${_acctEsc(m.unit)}</b>.`
       :`<b>${_acctEsc(v.name)}</b> is <b>counted</b>: enter how many ${_acctEsc(m.unit)}s came in each day. Billed at <b>${_acctPKR(m.rate)} / ${_acctEsc(m.unit)}</b>.`}
       ${_acctMonthClosed(_acctConsMonth)?' <span class="acct-chip">month closed</span>':''}</div>
-    <div id="acct-cons-grid"><div class="empty">Loading daily log…</div></div>
+    <div id="acct-cons-grid">${gvLoaderSection('Loading daily log')}</div>
     <div id="acct-cons-foot" data-bill="${bill?bill._id:''}"></div>
   </div>`;
   return h;
@@ -1656,7 +1656,7 @@ function _acctWhRepaint(){const b=document.getElementById('acct-wh-body');if(b)b
 function _acctWhBodyHTML(){
   if(!_acctWhOn())return '<div class="empty">Warehouse sales are not available in this build.</div>';
   const wh=_acctWh();
-  if(!wh||!wh.ready)return '<div class="empty" style="padding:18px">Loading warehouse sales…</div>';
+  if(!wh||!wh.ready)return gvLoaderSection('Loading warehouse sales');
   if(wh.err)return `<div class="acct-alert urgent" style="cursor:default"><b>Could not read ${_acctEsc(wh.err.col)}</b> (${_acctEsc(wh.err.code||wh.err.message||'error')}). ${/permission/i.test(String(wh.err.code)+' '+String(wh.err.message))?'The Firestore rules that let Store Accounts read warehouse sales may not be published yet — republish firestore.rules.':'Check the connection.'} Nothing below means nothing is waiting — nothing could be read.<div style="margin-top:8px"><button class="btn-sm" onclick="window.acctWhRetry()">Retry</button></div></div>`;
   const can=_acctCanEntry();
   const via=a=>a==='mcb'?'MCB transfer':'Cash';
