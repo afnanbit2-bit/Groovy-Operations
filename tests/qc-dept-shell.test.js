@@ -3,7 +3,7 @@
 
    What this drives (the REAL files):
      · the access table, by USERNAME (qcdAccess / qcdCan): afnan, ammar, mustafa everything; faizan receives, sees Disposition view-only;
-       haris equals faizan (M2); Arfat, Raees, Umair, Uzaib, Sami, the QA harness and junk names: nothing (fails closed)
+       haris equals faizan (M2); the QA harness (claude) sees every tab READ-ONLY; Arfat, Raees, Umair, Uzaib, Sami and junk names: nothing (fails closed)
      · the REAL buildNav / phone bar / More sheet / showPage for EVERY USER_DEFS account: who gets a QC Department entry on desktop and phone
      · the page for every account: an allowed one gets its tabs in order, a refused one a note and no tab
      · the model (qcdBuild over the real phqcModel / phQcReconcile): the five groups, only flow:2 POs at qc, a live PO still stored at
@@ -92,7 +92,7 @@ module.exports=async function(){
     s.eq('afnan: all five tabs, receives, records disposition',b.run('JSON.stringify(qcdAccess("afnan"))'),J({tabs:['live','barcode','bstock','disposition','older'],receive:true,dispRecord:true}));
     s.ok('ammar and mustafa are the same as afnan',['ammar','mustafa'].every(u=>b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
     s.ok('M2: faizan and haris have EQUAL rights: five tabs, receive, record disposition',['faizan','haris'].every(u=>b.run('qcdCan("receive","'+u+'")')===true&&b.run('qcdCan("disposition-record","'+u+'")')===true&&b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
-    const none=['arfat','raees','umair','uzaib','sami','daniyal','abbas','claude','','constructor','__proto__','toString','AFNAN '];
+    const none=['arfat','raees','umair','uzaib','sami','daniyal','abbas','','constructor','__proto__','toString','AFNAN '];
     s.ok('nobody else: '+none.join(', '),none.every(u=>b.run('qcdAccess('+J(u)+')')===null&&b.run('qcdCan("receive",'+J(u)+')')===false&&b.run('qcdCanSee('+J(u)+')')===false));
     s.ok('a username is matched case-insensitively and trimmed only through the session (not a role): role owner without the name is refused',
       b.run('qcdCanSee("zzz")')===false);
@@ -114,7 +114,7 @@ module.exports=async function(){
       b.run('renderPage=function(){}');
       await b.run('window.showPage("qc-dept")');
       table[u.u]={side,bar,sheet,page:b.run('currentPage')};
-      const want=ALLOWED.indexOf(u.u)>-1;
+      const want=ALLOWED.indexOf(u.u)>-1||u.u==='claude';   // claude = the QA harness: sees the department READ-ONLY (tests/qc-qa-readonly.test.js)
       if(want){
         s.ok(u.u+' ('+u.role+'): desktop sidebar item "QC Department"',side);
         s.ok(u.u+': a phone route (bar button or More sheet): '+J({bar,sheet}),bar||sheet);

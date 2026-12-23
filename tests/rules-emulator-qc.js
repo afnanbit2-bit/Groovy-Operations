@@ -99,7 +99,7 @@ async function main(){
   };
   console.log('the real writers, each allowed person: every commit accepted by the rules as that person');
   const byActor={};
-  for(const w of ['faizan','afnan','ammar','mustafa']){
+  for(const w of ['faizan','haris','afnan','ammar','mustafa']){   // haris = faizan since M2
     const sc=await scenario(PEOPLE[w],flow);byActor[w]=sc;
     await t(w+': the scenario ran clean through the writers (start, 4 receipts with bundles, a void, close ready) with '+sc.commits.length+' commits',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));if(sc.commits.length<8)throw new Error('only '+sc.commits.length+' commits');});
     for(let i=0;i<sc.commits.length;i++){
@@ -109,7 +109,7 @@ async function main(){
   }
   console.log('the same commits as everyone else: refused (the identity in the commit is rewritten to the replaying person)');
   const base=byActor.faizan;
-  for(const w of ['haris','arfat','uzaib','raees','umair','qa','anon']){
+  for(const w of ['arfat','uzaib','raees','umair','qa','anon']){
     const who=w==='anon'?'anon':PEOPLE[w];
     for(let i=0;i<base.commits.length;i++)await t((who.u||'signed-out')+': commit '+(i+1)+' refused',async()=>{await assertFails(run(base.commits[i],who,PEOPLE.faizan));});
   }
@@ -132,7 +132,7 @@ async function main(){
     for(let i=0;i<n;i++)await t(w+': commit '+(i+1)+' accepted',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
   }
   const closeIdx=2,reopenIdx=3;
-  for(const w of ['faizan','haris','arfat','uzaib'])
+  for(const w of ['faizan','haris','arfat','uzaib'])   // haris stays refused: close SHORT is a manager step (isProdOpsManager), and haris is floor, like faizan
     await t(w+' cannot close SHORT (the same commit, identity rewritten)',async()=>{await assertFails(run(shorts.afnan.commits[closeIdx],PEOPLE[w],PEOPLE.afnan));});
   await t('Mustafa cannot REOPEN (an owner step)',async()=>{await assertFails(run(shorts.afnan.commits[reopenIdx],PEOPLE.mustafa,PEOPLE.afnan));});
   await t('Faizan cannot REOPEN',async()=>{await assertFails(run(shorts.afnan.commits[reopenIdx],PEOPLE.faizan,PEOPLE.afnan));});
@@ -151,12 +151,12 @@ async function main(){
     return out.filter(r=>!r||r.ok!==true);
   });
   const ov1={};
-  for(const w of ['faizan','mustafa','afnan']){
+  for(const w of ['faizan','haris','mustafa','afnan']){
     const sc=await mkOver(w,1,'');ov1[w]=sc;
     await t(w+': 71 of 70 ran clean through the writers',async()=>{if(sc.bad.length)throw new Error(JSON.stringify(sc.bad.map(b=>b&&(b.error||b.code))));});
     for(let i=0;i<sc.commits.length;i++)await t(w+': over-by-1 commit '+(i+1)+' accepted (the over lot is commit 5, the ready close commit 6)',async()=>{await assertSucceeds(run(sc.commits[i],PEOPLE[w],PEOPLE[w]));});
   }
-  for(const w of ['haris','arfat','uzaib','qa'])
+  for(const w of ['arfat','uzaib','qa'])
     await t(w+': the over-lot commit refused (identity rewritten)',async()=>{await assertFails(run(ov1.faizan.commits[4],PEOPLE[w],PEOPLE.faizan));});
   const ov5={};
   for(const w of ['mustafa','afnan','ammar']){
