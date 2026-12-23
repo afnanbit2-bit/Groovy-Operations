@@ -481,10 +481,12 @@ allow read: if qin();
 allow create, update: if isOwner() && doc == 'leave' && hppOk(rqd());
 }
 function hppOk(d) {
-return kEq(d, ['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveHolidays','updatedAt'])
+return kOnly(d, ['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveAnnualAfterMonths','leaveHolidays','updatedAt'])
+&& kAll(d, ['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveHolidays','updatedAt'])
 && d.leaveActive is bool && strM(d.leaveFrom, 10) && strB(d.leaveYearStart, 5, 5)
 && intB(d.leaveDaysAnnual, 0, 366) && intB(d.leaveDaysCasual, 0, 366) && intB(d.leaveDaysSick, 0, 366)
 && d.leaveHalfDayValue in [0.5, 1] && intB(d.leaveHalfDayMonthlyCap, 0, 31) && d.leaveAutoDeduct is bool
+&& intB(d.get('leaveAnnualAfterMonths', 0), 0, 36)
 && d.leaveHolidays is list && d.leaveHolidays.size() <= 60
 && d.updatedAt is int;
 }
@@ -550,15 +552,24 @@ return signedIn() && e is string && e.size() > 0
 && ( rtk().get('empId', '') == e
 || empIsMine(get(dp('employees', e)).data) );
 }
+function psCapOv(d) { let x = d.get('deductionDetail', {}); return x is map ? x.get('capOverride', null) : null; }
+function psCapOk(old) {
+let v = psCapOv(rqd());
+return v == old || (isOwner() && (v == null || (v is map && kOnly(v, ['on','reason'])
+&& v.get('on', true) is bool && v.get('reason', '') is string && v.get('reason', '').size() <= 300
+&& (v.get('on', true) == false || !v.get('reason', '').matches('\\s*')))));
+}
 match /payslips/{doc} {
 allow read:   if qom() || psReadOwn();
 allow create: if (isOwner() || isMustafa())
 && (!psExt(rqd()) || (isOwner() && psExtOk(doc)))
-&& (isOwner() || rqg('pieceAdjustment', null) == null);
+&& (isOwner() || rqg('pieceAdjustment', null) == null)
+&& psCapOk(null);
 allow update: if (isOwner() || isMustafa())
 && !psExt(rsd()) && !psExt(rqd())
 && rsg('status','draft') != 'paid'
-&& pieceAdjOk(rqd(), rsd());
+&& pieceAdjOk(rqd(), rsd())
+&& psCapOk(psCapOv(rsd()));
 allow delete: if (isOwner() || isMustafa())
 && (!psExt(rsd()) || isOwner())
 && rsg('status','draft') != 'paid';
@@ -734,7 +745,7 @@ allow write: if isOM();
 }
 match /advance_requests/{doc} {
 allow read:  if qom() || psReadOwn();
-allow write: if isOM();
+allow write: if isPatternAdmin();
 }
 function lnCalcCore(n) {
 return n.employeeId is string && n.employeeId.size() > 0

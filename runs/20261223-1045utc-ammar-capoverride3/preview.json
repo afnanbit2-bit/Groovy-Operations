@@ -1,0 +1,26 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "b868a7a298dead66e19e6981fd4da0f25adb962893a486374d47b5df9600efa5",
+  "requestId": "20261223-1045utc-ammar-capoverride3",
+  "kind": "patch",
+  "liveMd5": "6cd1f06b54fec280e486e66db336715d",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-22T09:55:12.616Z",
+  "resultMd5": "beee9cf14a209044e547356d30c10088",
+  "resultBytes": 143092,
+  "nodes": {
+    "live": 19046,
+    "result": 19124
+  },
+  "diff": {
+    "added": 11,
+    "removed": 2
+  },
+  "blocks": {
+    "added": [],
+    "waived": []
+  },
+  "pin": null,
+  "computedAt": "2026-12-23T10:54:03.020Z",
+  "expiresAt": "2026-12-24T10:52:31Z"
+}

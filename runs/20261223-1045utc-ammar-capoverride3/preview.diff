@@ -1,0 +1,13 @@
++  553 function psCapOv(d) { let x = d.get('deductionDetail', {}); return x is map ? x.get('capOverride', null) : null; }
++  553 function psCapOk(old) {
++  553 let v = psCapOv(rqd());
++  553 return v == old || (isOwner() && (v == null || (v is map && kOnly(v, ['on','reason'])
++  553 && v.get('on', true) is bool && v.get('reason', '') is string && v.get('reason', '').size() <= 300
++  553 && (v.get('on', true) == false || !v.get('reason', '').matches('\\s*')))));
++  553 }
+-  557 && (isOwner() || rqg('pieceAdjustment', null) == null);
++  558 && (isOwner() || rqg('pieceAdjustment', null) == null)
++  558 && psCapOk(null);
+-  561 && pieceAdjOk(rqd(), rsd());
++  562 && pieceAdjOk(rqd(), rsd())
++  562 && psCapOk(psCapOv(rsd()));
