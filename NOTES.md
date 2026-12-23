@@ -738,3 +738,10 @@
 - `list` now adds `login` + `usernamePrefilled` to each matchedEmployee (reason line on the Sign-up Request screen).
 - Portal: components/LoginsSection.vue (section at the end of views/Policy.vue, owners only), stores/logins.ts, styles/logins.css, tokens `--acc*`. Link: /policy?login=<u>&src=<signup|builtin>#logins.
 - Tests: tests/signup-logins.test.js, hrm-portal/tests/logins.test.ts.
+
+## QC small PR (23 Dec 2026, branch claude/project-thread-krq7xu, cache v505)
+- QA (claude, session.qa) READ-ONLY in QC dept + data check: js/qc-dept.js QCD_VIEW + QCD_USERS.claude; js/qc-datacheck.js QCDC_USERS; js/production.js _qcQaView/_qcQaRefused (6 classic writers + 4 buttons); tests/qc-qa-readonly.test.js (new); shell/retire/m2/datacheck tests adjusted.
+- Live POs banner when recon>=1500 / lots>=3000 (qc-dept.js _qcdPaintList, _qcdStage.truncated). B-Stock standalone cold load: "Reading B-stock…" line (shared.js).
+- tests/rules-emulator-qc.js: haris now accepted for receive/over-lot; still refused for close short (manager step). Not in run.js.
+- tests/qc-dept-receiving.test.js: 'void ownership' break target made unique (lot void only; the entry-void twin is not covered there).
+- docs/claude/qc-department.md: M2 + QA sections, phase-2 Haris text marked superseded.
