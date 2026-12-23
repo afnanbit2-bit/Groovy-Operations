@@ -1,0 +1,1034 @@
++    1 rules_version = '2';
++    1 service cloud.firestore {
++    1 match /databases/{database}/documents {
++    1 function isQa() {
++    1 return request.auth != null
++    1 && (rtk().get('email', '') == 'claude@groovy.op'
++    1 || ruid() == '8TKOO3GKhBb0NSEEK15LFTIAshI2');
++    1 }
++    1 function isDenimExternal() {
++    1 return request.auth != null
++    1 && request.auth.token.get('email', '') in ['baberb26@gmail.com','takhlique@baberenterprises.biz','accounts@baberenterprises.biz','ahmed@baberenterprises.biz'];
++    1 }
++    1 function signedIn() { return request.auth != null && !isQa() && !isDenimExternal(); }
++    1 function strM(v, hi) { return v is string && v.size() <= hi; }
++    1 function intB(v, lo, hi) { return v is int && v >= lo && v <= hi; }
++    1 function kEq(m, l) { return m.keys().hasOnly(l) && m.keys().hasAll(l); }
++    1 function dko(l) { return dk(rqd(), rsd()).hasOnly(l); }
++    1 function qin() { return isQaRead() || signedIn(); }
++    1 function qom() { return isQaRead() || isOM(); }
++    1 function ruid() { return request.auth.uid; }
++    1 function dp(c, id) { return /databases/$(database)/documents/$(c)/$(id); }
++    1 function isQaRead() { return isQa() && request.method in ['get', 'list']; }
++    1 function rqd() { return request.resource.data; }
++    1 function rsd() { return resource.data; }
++    1 function rtk() { return request.auth.token; }
++    1 function strB(v, lo, hi) { return v is string && v.size() >= lo && v.size() <= hi; }
++    1 function kOnly(m, l) { return m.keys().hasOnly(l); }
++    1 function kAll(m, l) { return m.keys().hasAll(l); }
++    1 function dk(a, b) { return a.diff(b).affectedKeys(); }
++    1 function rqg(k, dflt) { return rqd().get(k, dflt); }
++    1 function rsg(k, dflt) { return rsd().get(k, dflt); }
++    1 function nearMs(v, n) { return math.abs(v - request.time.toMillis()) <= n; }
++    1 function userEmail() { return rtk().email; }
++    1 function isOwner() {
++    1 return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'];
++    1 }
++    1 function isManager() {
++    1 return signedIn() && userEmail() in ['mustafa@groovy.op','arfat@groovy.op'];
++    1 }
++    1 function isOM() { return isOwner() || isManager(); }
++    1 function isMustafa() {
++    1 return signedIn() && userEmail() == 'mustafa@groovy.op';
++    1 }
++    1 function isPatternAdmin() { return isOwner() || isMustafa(); }
++    1 function isFulfil() { return signedIn() && rtk().get('email', '') == 'umair@groovy.op'; }
++    1 function phBy(u) { return u is string && (u + '@groovy.op') == userEmail(); }
++    1 function phIsDayStr(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
++    1 function dsLadderShape(l) {
++    1 return l is map && kEq(l, ['P1','P2','P3','P4','P5'])
++    1 && intB(l.P1, 0, 100)
++    1 && intB(l.P2, 0, 100)
++    1 && intB(l.P3, 0, 100)
++    1 && intB(l.P4, 0, 100)
++    1 && intB(l.P5, 0, 100);
++    1 }
++    1 function dsMirrorsPolicy(l) {
++    1 let pl = getAfter(/databases/$(database)/documents/hrm_policies/main).data.get('discountLadder', {});
++    1 return l.P1 == pl.get('P1', 10) && l.P2 == pl.get('P2', 15) && l.P3 == pl.get('P3', 20)
++    1 && l.P4 == pl.get('P4', 25) && l.P5 == pl.get('P5', 25);
++    1 }
++    1 function dsOk() {
++    1 let n = rqd();
++    1 return isOwner()
++    1 && kEq(n, ['ladder','updatedAt','updatedBy'])
++    1 && n.updatedAt is int
++    1 && n.updatedBy == userEmail().split('@')[0]
++    1 && dsLadderShape(n.ladder)
++    1 && dsMirrorsPolicy(n.ladder);
++    1 }
++    1 function hppOk(d) {
++    1 return kEq(d, ['leaveActive','leaveFrom','leaveYearStart','leaveDaysAnnual','leaveDaysCasual','leaveDaysSick','leaveHalfDayValue','leaveHalfDayMonthlyCap','leaveAutoDeduct','leaveAnnualAfterMonths','leaveHolidays','updatedAt'])
++    1 && d.leaveActive is bool && strM(d.leaveFrom, 10) && strB(d.leaveYearStart, 5, 5)
++    1 && intB(d.leaveDaysAnnual, 0, 366) && intB(d.leaveDaysCasual, 0, 366) && intB(d.leaveDaysSick, 0, 366)
++    1 && d.leaveHalfDayValue in [0.5, 1] && intB(d.leaveHalfDayMonthlyCap, 0, 31) && d.leaveAutoDeduct is bool && intB(d.leaveAnnualAfterMonths, 0, 36)
++    1 && d.leaveHolidays is list && d.leaveHolidays.size() <= 60
++    1 && d.updatedAt is int;
++    1 }
++    1 function pieceOwnerKeys() {
++    1 return ['cutMasterAlias','referenceIncome','referenceIncomeBasis','referenceIncomeWeeks',
++    1 'referenceIncomeFromSlips','referenceIncomeSetAt','referenceIncomeSetBy','referenceIncomeNote'];
++    1 }
++    1 function empMe() { return userEmail().split('@')[0].lower(); }
++    1 function empIsMine(d) { return d.get('username', '') is string && d.get('username', '').lower().trim() == empMe(); }
++    1 function empSelfKeys() {
++    1 return ['username','basicSalary','paygrade','paygradeBasis','paygradeFrom','paygradeSetAt','paygradeSetBy',
++    1 'payType','payCycle','onPayroll','bankAccount','cnic','status','deactivatedReason','deactivatedAt','exitDate',
++    1 'advanceBalance','advanceClears','loanBalance','loanMonthlyDeduction','purchasingDeduction'];
++    1 }
++    1 function empSelfOk() {
++    1 return isOwner()
++    1 || !(empIsMine(rsd()) || empIsMine(rqd()))
++    1 || !dk(rqd(), rsd()).hasAny(empSelfKeys());
++    1 }
++    1 function empReadOwn(id) {
++    1 return signedIn()
++    1 && ( empIsMine(rsd()) || rtk().get('empId', '') == id );
++    1 }
++    1 function psExt(d) { return d.get('paidExternally', false) == true; }
++    1 function psExtOk(id) {
++    1 let d = rqd();
++    1 return d.id == id && d.status == 'paid'
++    1 && d.recordedBy == userEmail().split('@')[0]
++    1 && d.advanceDeduction == 0 && d.loanDeduction == 0
++    1 && d.grossSalary is int && d.totalDeductions is int && d.netPayable is int
++    1 && d.netPayable >= 0
++    1 && d.netPayable == d.grossSalary - d.totalDeductions
++    1 && d.paidOn is string && d.paidOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
++    1 }
++    1 function pieceAdjOk(d, old) {
++    1 return isOwner() || d.get('pieceAdjustment', null) == old.get('pieceAdjustment', null);
++    1 }
++    1 function psReadOwn() {
++    1 let e = rsg('employeeId', '');
++    1 return signedIn() && e is string && e.size() > 0
++    1 && ( rtk().get('empId', '') == e
++    1 || empIsMine(get(dp('employees', e)).data) );
++    1 }
++    1 function sdMirrors(id) {
++    1 let d = rqd();
++    1 let e = get(dp('employees', id)).data;
++    1 return kEq(d, ['employeeId','name','department','designation','grade','active','updatedAt','updatedBy'])
++    1 && d.employeeId == id
++    1 && d.name == e.get('name', '')
++    1 && d.department == e.get('department', '')
++    1 && d.designation == e.get('designation', '')
++    1 && d.grade == e.get('paygrade', '')
++    1 && d.active == (e.get('status', 'active') != 'inactive')
++    1 && d.updatedAt is int
++    1 && d.updatedBy == userEmail().split('@')[0];
++    1 }
++    1 function pbuyUser() { return userEmail().split('@')[0]; }
++    1 function pbuyNear(ms) { return ms is int && nearMs(ms, 300000); }
++    1 function pbuyPktDay(ahead) {
++    1 let m = request.time.toMillis() + 18000000 + ahead;
++    1 return m - m % 86400000;
++    1 }
++    1 function pbuyDayMs(s) {
++    1 let p = s.split('-');
++    1 return timestamp.date(int(p[0]), int(p[1]), int(p[2])).toMillis();
++    1 }
++    1 function pbuyDateOk(s) {
++    1 return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
++    1 && pbuyDayMs(s) <= pbuyPktDay(300000)               // not in the future (5 minutes of clock slack)
++    1 && pbuyDayMs(s) >= pbuyPktDay(0) - 604800000;       // at most 7 days back
++    1 }
++    1 function pbuyCreateOk(id) {
++    1 let d  = rqd();
++    1 let sd = get(dp('staff_directory', d.employeeId)).data;
++    1 let pr = get(dp('purchase_prices', d.variantId)).data;
++    1 let ld = get(/databases/$(database)/documents/hrm_discounts/current).data.ladder;
++    1 return id.matches('^EP-[0-9]{8}-[A-Za-z0-9]{8}$')
++    1 && kEq(d, ['employeeId','employeeName','grade','discountPct','variantId','sku','productTitle','color','size','articleName',
++    1 'qty','unitPrice','listTotal','discount','finalPrice','date','createdAt','enteredBy','enteredByName','status','billedOnPayslip','billedAt',
++    1 'erpStockDone','stockAtEntry','snapshotDay','stockWarn','note'])
++    1 && d.status == 'recorded' && d.billedOnPayslip == '' && d.billedAt == null && d.erpStockDone == false
++    1 && d.employeeId is string && d.employeeId.matches('^[A-Za-z0-9_-]{1,64}$')
++    1 && sd.active == true && d.employeeName == sd.name && d.grade == sd.grade
++    1 && d.grade in ['P1','P2','P3','P4','P5'] && d.discountPct is int && d.discountPct == ld[d.grade]
++    1 && d.variantId is string && d.variantId.matches('^[0-9]{1,24}$')
++    1 && pr.get('status', '') == 'active'
++    1 && d.sku == pr.get('sku', '') && d.productTitle == pr.get('product_title', '')
++    1 && d.color == pr.get('color', '') && d.size == pr.get('size', '')
++    1 && pr.price is number && pr.price > 0 && math.floor(pr.price) == pr.price
++    1 && d.unitPrice is int && d.unitPrice == math.floor(pr.price)
++    1 && intB(d.qty, 1, 50)
++    1 && d.listTotal is int && d.listTotal == d.unitPrice * d.qty
++    1 && d.discount is int && d.discount == math.floor((d.listTotal * d.discountPct + 50) / 100)
++    1 && d.finalPrice is int && d.finalPrice == d.listTotal - d.discount
++    1 && pbuyDateOk(d.date)
++    1 && pbuyNear(d.createdAt)
++    1 && d.enteredBy == pbuyUser() && strB(d.enteredByName, 0, 60)
++    1 && strB(d.articleName, 1, 200)
++    1 && strB(d.note, 0, 200)
++    1 && (d.stockAtEntry == null || d.stockAtEntry is int)
++    1 && strB(d.snapshotDay, 0, 10)
++    1 && d.stockWarn in ['','zero','negative','stale','missing','unread'];
++    1 }
++    1 function pbuyVoidOk() {
++    1 let r = rsd(); let n = rqd();
++    1 return isOwner()
++    1 && r.status in ['recorded','billed'] && n.status == 'void'
++    1 && dko(['status','voidReason','voidedBy','voidedByName','voidedAt','voidedFrom','creditAmount','creditOpen','creditSlipId'])
++    1 && strB(n.voidReason, 1, 300)
++    1 && n.voidedBy == pbuyUser() && strB(n.voidedByName, 0, 60)
++    1 && pbuyNear(n.voidedAt) && n.voidedFrom == r.status
++    1 && n.creditAmount is int && n.creditAmount == (r.status == 'billed' ? r.finalPrice : 0)
++    1 && (n.creditOpen == (r.status == 'billed') || (r.finalPrice == 0 && n.creditOpen == false))
++    1 && n.creditSlipId == '';
++    1 }
++    1 function pbuyBillOk() {
++    1 let r = rsd(); let n = rqd();
++    1 let s = getAfter(dp('payslips', n.billedOnPayslip)).data;
++    1 return (isOwner() || isMustafa())
++    1 && r.status == 'recorded' && n.status == 'billed'
++    1 && dko(['status','billedOnPayslip','billedAt'])
++    1 && strB(n.billedOnPayslip, 1, 120)
++    1 && pbuyNear(n.billedAt)
++    1 && s.status == 'paid' && s.employeeId == r.employeeId
++    1 && resource.id in s.purchaseIds
++    1 && s.periodEnd >= r.date;
++    1 }
++    1 function pbuyCreditOk() {
++    1 let r = rsd(); let n = rqd();
++    1 let s = getAfter(dp('payslips', n.creditSlipId)).data;
++    1 return (isOwner() || isMustafa())
++    1 && r.status == 'void' && r.creditOpen == true && r.creditAmount is int && r.creditAmount > 0 && n.creditOpen == false
++    1 && dko(['creditOpen','creditSlipId','creditAppliedAt'])
++    1 && strB(n.creditSlipId, 1, 120)
++    1 && pbuyNear(n.creditAppliedAt)
++    1 && s.status == 'paid' && s.employeeId == r.employeeId
++    1 && resource.id in s.creditIds;
++    1 }
++    1 function pbuyReturnOk() {
++    1 let r = rsd(); let n = rqd();
++    1 return (isFulfil() || isOwner())
++    1 && r.status == 'void' && r.erpStockDone == true && r.get('erpReturnDone', false) == false
++    1 && n.erpReturnDone == true
++    1 && dko(['erpReturnDone','erpReturnAt','erpReturnBy'])
++    1 && n.erpReturnBy == pbuyUser() && pbuyNear(n.erpReturnAt);
++    1 }
++    1 function pbuyErpOk() {
++    1 let r = rsd(); let n = rqd();
++    1 return (isFulfil() || isOwner())
++    1 && r.status != 'void' && r.erpStockDone == false && n.erpStockDone == true
++    1 && dko(['erpStockDone','erpDoneAt','erpDoneBy'])
++    1 && n.erpDoneBy == pbuyUser() && pbuyNear(n.erpDoneAt);
++    1 }
++    1 function prateCreateOk() {
++    1 let d = rqd();
++    1 return kEq(d, ['operation','articleCode','unit','ratePaisa','effectiveFrom','createdAt','createdBy','createdByName','note','status'])
++    1 && d.operation == 'cutting' && d.status == 'active'
++    1 && d.articleCode is string && (d.articleCode == '' || d.articleCode.matches('^[A-Z0-9-]{2,20}$'))
++    1 && d.unit in ['piece','dozen']
++    1 && intB(d.ratePaisa, 1, 10000000)
++    1 && d.effectiveFrom is string && d.effectiveFrom.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
++    1 && pbuyDayMs(d.effectiveFrom) > 0
++    1 && pbuyNear(d.createdAt)
++    1 && d.createdBy == pbuyUser()
++    1 && strB(d.createdByName, 0, 60)
++    1 && strB(d.note, 0, 200);
++    1 }
++    1 function prateVoidOk() {
++    1 let n = rqd();
++    1 return isOwner()
++    1 && rsg('status', '') == 'active' && n.status == 'void'
++    1 && dk(n, rsd()).hasOnly(['status','voidReason','voidedBy','voidedAt'])
++    1 && dk(n, rsd()).hasAll(['status','voidReason','voidedBy','voidedAt'])
++    1 && strB(n.voidReason, 1, 300)
++    1 && n.voidedBy == pbuyUser() && pbuyNear(n.voidedAt);
++    1 }
++    1 function pieceLockOk(gpId) {
++    1 let d = rqd();
++    1 return kEq(d, ['gpId','slipId','employeeId','qty','paidAt','by'])
++    1 && d.gpId == gpId
++    1 && strB(d.slipId, 1, 200)
++    1 && strB(d.employeeId, 1, 200)
++    1 && intB(d.qty, 0, 1000000)
++    1 && pbuyNear(d.paidAt)
++    1 && d.by == pbuyUser();
++    1 }
++    1 function lnCalcCore(n) {
++    1 return n.employeeId is string && n.employeeId.size() > 0
++    1 && n.calcInstallment is int && n.calcInstallment > 0
++    1 && intB(n.calcMonths, 1, 60)
++    1 && n.gradeAtApproval in ['P1','P2','P3','P4','P5']
++    1 && n.principal is int && n.principal > 0
++    1 && n.interestAmount is int && n.interestAmount >= 0
++    1 && n.totalAmount is int && n.totalAmount > 0
++    1 && n.totalAmount == n.principal + n.interestAmount
++    1 && n.monthlyDeduction == n.calcInstallment
++    1 && n.remainingBalance == n.totalAmount
++    1 && n.paymentHistory == [];
++    1 }
++    1 function lnCreateOk() {
++    1 let n = rqd();
++    1 return (isOwner() || isMustafa())
++    1 && lnCalcCore(n)
++    1 && n.requestedBy == pbuyUser()
++    1 && ((n.status == 'pending' && n.get('approvedAt', null) == null)
++    1 || (isOwner() && n.status == 'active' && n.approvedAt is int && n.approvedByU == pbuyUser()));
++    1 }
++    1 function lnOwnerUpdateOk() {
++    1 let d = rsd();
++    1 let n = rqd();
++    1 return isOwner()
++    1 && (n.get('status', '') != 'pending' || d.get('status', '') == 'pending')
++    1 && (d.get('status', '') != 'pending' || n.get('status', '') == 'pending'
++    1 || (n.get('status', '') == 'active' && lnCalcCore(n) && n.approvedAt is int && n.approvedByU == pbuyUser()
++    1 && n.get('requestedBy', null) == d.get('requestedBy', null))
++    1 || (n.get('status', '') == 'rejected' && n.rejectedAt is int && n.rejectedBy == pbuyUser())
++    1 || n.get('status', '') == 'removed');
++    1 }
++    1 function lnMustafaUpdateOk() {
++    1 let d = rsd();
++    1 let n = rqd();
++    1 let k = dk(n, d);
++    1 return isMustafa()
++    1 && ((d.status == 'active' && n.status == 'paused' && k.hasOnly(['status']))
++    1 || (d.status == 'paused' && n.status == 'active' && k.hasOnly(['status']))
++    1 || (d.status == 'active' && n.status == 'active' && k.hasOnly(['remainingBalance','paymentHistory']))
++    1 || (d.status == 'active' && n.status == 'completed' && k.hasOnly(['remainingBalance','paymentHistory','status','completedAt'])
++    1 && n.remainingBalance == 0 && n.completedAt is int)
++    1 || (!empIsMine(get(dp('employees', d.employeeId)).data) && ((d.status == 'pending' && n.status == 'active' && n.approvedAt is int && n.approvedByU == pbuyUser() && n.get('editedBy', '') != pbuyUser()
++    1 && n.get('override', null) == null
++    1 && k.hasOnly(['status','approvedBy','approvedByU','approvedAt','startMonth','endMonth','policySnapshot','eligibility','override','gradeAtApproval','basisAmount','basisKind']))
++    1 || (n.get('editedBy', '') == pbuyUser() && d.status == n.status
++    1 && (k.hasOnly(['reason','notes','requestNote','editedAt','editedBy','editedByName']) && d.status in ['pending','active','paused']
++    1 || d.status == 'pending' && lnCalcCore(n) && k.hasOnly(['reason','requestNote','eligibility','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind','remainingBalance','editedAt','editedBy','editedByName']))))));
++    1 }
++    1 function isHrmExcuser() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
++    1 function hrmExcuseOk(d, id) {
++    1 return kEq(d, ['employeeId','employeeName','date','kind','reason','by','byName','at'])
++    1 && strB(d.employeeId, 1, 64)
++    1 && strB(d.employeeName, 0, 80)
++    1 && phIsDayStr(d.date)
++    1 && d.kind in ['early','missingOut']
++    1 && d.reason in ['machine_fault','genuine_mistake']
++    1 && id == d.employeeId + '_' + d.date + '_' + d.kind
++    1 && phBy(d.by)
++    1 && strB(d.byName, 0, 60)
++    1 && d.at is number && nearMs(d.at, 300000);
++    1 }
++    1 function hrmOtMinutesOk(d) {
++    1 return intB(d.computedMinutes, 1, 1440)
++    1 && d.approvedMinutes is int && d.approvedMinutes >= 0 && d.approvedMinutes <= d.computedMinutes
++    1 && (d.status == 'approved' || d.approvedMinutes == 0);
++    1 }
++    1 function hrmOtCommonOk(d, id) {
++    1 return strB(d.employeeId, 1, 64)
++    1 && strB(d.employeeName, 0, 80)
++    1 && phIsDayStr(d.date)
++    1 && id == d.employeeId + '_' + d.date
++    1 && d.kind in ['weekday','sunday','holiday']
++    1 && d.status in ['approved','rejected']
++    1 && hrmOtMinutesOk(d)
++    1 && phBy(d.by)
++    1 && strB(d.byName, 0, 60)
++    1 && d.at is number && nearMs(d.at, 300000);
++    1 }
++    1 function hrmOtCreateOk(d, id) {
++    1 return kEq(d, ['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
++    1 && hrmOtCommonOk(d, id)
++    1 && d.edits is list && d.edits.size() == 0;
++    1 }
++    1 function hrmOtUpdateOk(d, r, id) {
++    1 let n = r.edits.size();
++    1 return kEq(d, ['employeeId','employeeName','date','kind','status','computedMinutes','approvedMinutes','by','byName','at','edits'])
++    1 && dk(d, r).hasOnly(['status','approvedMinutes','by','byName','at','edits'])
++    1 && hrmOtCommonOk(d, id)
++    1 && n <= 19
++    1 && d.edits is list && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
++    1 && d.edits[n].keys().hasOnly(['status','approvedMinutes','by','byName','at'])
++    1 && d.edits[n].status == r.status && d.edits[n].approvedMinutes == r.approvedMinutes
++    1 && d.edits[n].by == r.by && d.edits[n].byName == r.byName && d.edits[n].at == r.at;
++    1 }
++    1 function hcorrTimeOk(t) { return t is string && t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
++    1 function hcorrOpOk(o, act) {
++    1 return o is map
++    1 && kEq(o, ['action','from','time','punchType'])
++    1 && o.action == act
++    1 && hcorrTimeOk(o.time)
++    1 && o.punchType in ['in','out']
++    1 && ((act == 'add' && o.from == '') || (act == 'replace' && hcorrTimeOk(o.from)));
++    1 }
++    1 function hcorrOpsOk(d) {
++    1 let act = d.type == 'fix_time' ? 'replace' : 'add';
++    1 return d.ops is list && d.ops.size() <= 2
++    1 && (d.ops.size() < 1 || hcorrOpOk(d.ops[0], act))
++    1 && (d.ops.size() < 2 || hcorrOpOk(d.ops[1], act))
++    1 && (d.ops.size() < 2 || d.ops[0].punchType != d.ops[1].punchType)
++    1 && ((d.type in ['add_punch','fix_time'] && d.ops.size() >= 1)
++    1 || d.type == 'day_present'
++    1 || (d.type == 'day_unpaid' && d.ops.size() == 0));
++    1 }
++    1 function hcorrCommonOk(d, id) {
++    1 return strB(d.employeeId, 1, 64)
++    1 && strB(d.employeeName, 0, 80)
++    1 && phIsDayStr(d.date)
++    1 && id == d.employeeId + '_' + d.date
++    1 && d.type in ['add_punch','fix_time','day_present','day_unpaid']
++    1 && d.dayStatus == (d.type == 'day_present' ? 'present' : (d.type == 'day_unpaid' ? 'unpaid' : 'none'))
++    1 && hcorrOpsOk(d)
++    1 && strB(d.reason, 10, 300) && !d.reason.matches(' +')
++    1 && d.status in ['active','void']
++    1 && phBy(d.by)
++    1 && strB(d.byName, 0, 60)
++    1 && d.at is number && nearMs(d.at, 300000);
++    1 }
++    1 function hcorrCreateOk(d, id) {
++    1 return kEq(d, ['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
++    1 && hcorrCommonOk(d, id)
++    1 && d.status == 'active'
++    1 && d.edits is list && d.edits.size() == 0;
++    1 }
++    1 function hcorrUpdateOk(d, r, id) {
++    1 let n = r.edits.size();
++    1 return kEq(d, ['employeeId','employeeName','date','type','ops','dayStatus','reason','status','by','byName','at','edits'])
++    1 && dk(d, r).hasOnly(['type','ops','dayStatus','reason','status','by','byName','at','edits'])
++    1 && hcorrCommonOk(d, id)
++    1 && n <= 18
++    1 && d.edits is list && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
++    1 && d.edits[n].keys().hasOnly(['type','ops','dayStatus','reason','status','by','byName','at'])
++    1 && d.edits[n].type == r.type && d.edits[n].ops == r.ops && d.edits[n].dayStatus == r.dayStatus
++    1 && d.edits[n].reason == r.reason && d.edits[n].status == r.status
++    1 && d.edits[n].by == r.by && d.edits[n].byName == r.byName && d.edits[n].at == r.at;
++    1 }
++    1 function hleaveCommonOk(d) {
++    1 return strB(d.employeeId, 1, 64)
++    1 && strB(d.employeeName, 0, 80)
++    1 && strB(d.employeeUsername, 0, 64)
++    1 && d.type in ['annual','casual','sick','unpaid']
++    1 && phIsDayStr(d.from) && phIsDayStr(d.to) && d.from <= d.to
++    1 && d.halfDay is bool && (!d.halfDay || d.from == d.to)
++    1 && d.dates is list && d.dates.size() >= 1 && d.dates.size() <= 60
++    1 && d.dates[0] >= d.from && d.dates[d.dates.size() - 1] <= d.to
++    1 && d.days is number && ((d.halfDay == true && d.days == 0.5) || (d.halfDay == false && d.days == d.dates.size()))
++    1 && strB(d.reason, 5, 300) && !d.reason.matches(' +')
++    1 && strB(d.requestedBy, 1, 64)
++    1 && strB(d.requestedByName, 0, 60)
++    1 && d.onBehalf is bool
++    1 && d.createdAt is number
++    1 && d.status in ['pending','approved','rejected','cancelled']
++    1 && d.decidedBy is string && strB(d.decidedByName, 0, 60)
++    1 && d.decidedAt is number
++    1 && strB(d.note, 0, 300)
++    1 && d.rev is number && d.edits is list;
++    1 }
++    1 function hleaveCreateOk(d) {
++    1 return kEq(d, ['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
++    1 && hleaveCommonOk(d)
++    1 && phBy(d.requestedBy)
++    1 && d.status == 'pending'
++    1 && d.createdAt > 0 && nearMs(d.createdAt, 300000)
++    1 && d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.note == ''
++    1 && d.rev == 1 && d.edits.size() == 0;
++    1 }
++    1 function hleaveUpdateOk(d, r) {
++    1 let n = r.edits.size();
++    1 return kEq(d, ['employeeId','employeeName','employeeUsername','type','from','to','halfDay','days','dates','reason','status','requestedBy','requestedByName','onBehalf','createdAt','decidedBy','decidedByName','decidedAt','note','rev','edits'])
++    1 && dk(d, r).hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev','edits'])
++    1 && hleaveCommonOk(d)
++    1 && ((r.status == 'pending' && d.status in ['approved','rejected','cancelled']) || (r.status == 'approved' && d.status == 'cancelled'))
++    1 && phBy(d.decidedBy)
++    1 && d.decidedAt > 0 && nearMs(d.decidedAt, 300000)
++    1 && (d.status == 'approved' || (d.note.size() >= 10 && !d.note.matches(' +')))
++    1 && (d.status != 'approved' || (d.decidedBy != d.employeeUsername
++    1 && d.decidedBy != get(dp('employees', d.employeeId)).data.get('username', '')))
++    1 && d.rev == r.rev + 1
++    1 && n <= 4
++    1 && d.edits.size() == n + 1 && (n == 0 || d.edits[0:n] == r.edits)
++    1 && d.edits[n].keys().hasOnly(['status','decidedBy','decidedByName','decidedAt','note','rev'])
++    1 && d.edits[n].status == r.status && d.edits[n].decidedBy == r.decidedBy && d.edits[n].decidedByName == r.decidedByName
++    1 && d.edits[n].decidedAt == r.decidedAt && d.edits[n].note == r.note && d.edits[n].rev == r.rev;
++    1 }
++    1 function hexitAuditOk(a) {
++    1 return a is map && kEq(a, ['at','by','byName','action','note'])
++    1 && phBy(a.by) && a.byName is string && a.byName.size() <= 60
++    1 && a.at is number && math.abs(a.at - request.time.toMillis()) <= 300000
++    1 && a.action is string && a.action.size() >= 1 && a.action.size() <= 40
++    1 && a.note is string && a.note.size() <= 300;
++    1 }
++    1 function hexitItemOk(it, k) {
++    1 return it is map && kEq(it, ['key','label','done','by','byName','at','note'])
++    1 && it.key == k && it.label is string && it.label.size() <= 60
++    1 && it.done is bool && it.by is string && it.byName is string && it.byName.size() <= 60 && it.at is number
++    1 && it.note is string && it.note.size() <= 200
++    1 && (it.done ? (it.by.size() >= 1 && it.at > 0) : (it.by == '' && it.at == 0 && it.note == ''));
++    1 }
++    1 function hexitFreshList() {
++    1 return [
++    1 {'key':'loans','label':'Loans cleared','done':false,'by':'','byName':'','at':0,'note':''},
++    1 {'key':'advances','label':'Advances cleared','done':false,'by':'','byName':'','at':0,'note':''},
++    1 {'key':'store','label':'Store items returned','done':false,'by':'','byName':'','at':0,'note':''},
++    1 {'key':'idcard','label':'ID card returned','done':false,'by':'','byName':'','at':0,'note':''},
++    1 {'key':'keys','label':'Keys / locker returned','done':false,'by':'','byName':'','at':0,'note':''},
++    1 {'key':'other','label':'Other (write what in the note)','done':false,'by':'','byName':'','at':0,'note':''}
++    1 ];
++    1 }
++    1 function hexitItemMoveOk(n, o, k) {
++    1 return n == o || (hexitItemOk(n, k) && (n.done ? (phBy(n.by) && math.abs(n.at - request.time.toMillis()) <= 300000) : true));
++    1 }
++    1 function hexitCommonOk(d, id) {
++    1 return d.employeeId is string && d.employeeId == id && d.employeeId.size() >= 1 && d.employeeId.size() <= 64
++    1 && d.employeeName is string && d.employeeName.size() <= 80
++    1 && d.employeeUsername is string && d.employeeUsername.size() <= 64
++    1 && d.type in ['resignation','termination','end_of_contract','other']
++    1 && phIsDayStr(d.noticeGivenDate) && phIsDayStr(d.lastWorkingDay) && d.noticeGivenDate <= d.lastWorkingDay
++    1 && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300 && !d.reason.matches(' +')
++    1 && d.noticeNote is string && d.noticeNote.size() <= 300
++    1 && d.status in ['draft','notice','clearance','settled','closed','void']
++    1 && d.voidReason is string && d.voidReason.size() <= 300
++    1 && (d.status != 'void' || (d.voidReason.size() >= 10 && !d.voidReason.matches(' +')))
++    1 && (d.status == 'void' || d.voidReason == '')
++    1 && d.settlement is map
++    1 && d.checklist is list && d.checklist.size() == 6
++    1 && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 64
++    1 && d.createdByName is string && d.createdByName.size() <= 60
++    1 && d.createdAt is number && d.updatedAt is number && d.rev is number
++    1 && d.audit is list && d.audit.size() >= 1 && d.audit.size() <= 80;
++    1 }
++    1 function hexitCreateOk(d, id) {
++    1 return kEq(d, ['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
++    1 && hexitCommonOk(d, id)
++    1 && d.checklist == hexitFreshList()
++    1 && d.status == 'draft' && d.settlement.size() == 0
++    1 && phBy(d.createdBy)
++    1 && d.createdAt > 0 && math.abs(d.createdAt - request.time.toMillis()) <= 300000
++    1 && d.updatedAt == d.createdAt
++    1 && d.rev == 1 && d.audit.size() == 1 && hexitAuditOk(d.audit[0]);
++    1 }
++    1 function hexitSettlePrepOk(n) {
++    1 return n is map && kEq(n, ['state','net','figures','warnings','input','policy','preparedBy','preparedByName','preparedAt','approvedBy','approvedByName','approvedAt'])
++    1 && n.state == 'prepared' && n.net is number && n.net >= 0 && n.net == math.floor(n.net)
++    1 && n.figures is map && n.warnings is list && n.input is map && n.policy is map
++    1 && phBy(n.preparedBy) && n.preparedByName is string && n.preparedByName.size() <= 60
++    1 && n.preparedAt is number && math.abs(n.preparedAt - request.time.toMillis()) <= 300000
++    1 && n.approvedBy == '' && n.approvedByName == '' && n.approvedAt == 0;
++    1 }
++    1 function hexitSettleApproveOk(n, o) {
++    1 return o.size() > 0 && o.state == 'prepared' && n.state == 'approved'
++    1 && dk(n, o).hasOnly(['state','approvedBy','approvedByName','approvedAt'])
++    1 && phBy(n.approvedBy) && n.approvedByName is string && n.approvedByName.size() <= 60
++    1 && n.approvedAt is number && math.abs(n.approvedAt - request.time.toMillis()) <= 300000
++    1 && (o.net == 0 || n.approvedBy != o.preparedBy);
++    1 }
++    1 function hexitSettleMoveOk(d, r) {
++    1 return (r.status == 'void' && d.status == 'draft' && d.settlement.size() == 0)
++    1 || (r.status == 'clearance' && d.status == 'clearance'
++    1 && ((r.settlement.size() == 0 || r.settlement.state == 'prepared') && hexitSettlePrepOk(d.settlement)
++    1 || hexitSettleApproveOk(d.settlement, r.settlement)));
++    1 }
++    1 function hexitSettledOk(d) {
++    1 return d.settlement.size() > 0 && d.settlement.state == 'approved'
++    1 && d.checklist[0].done && d.checklist[1].done && d.checklist[2].done && d.checklist[3].done && d.checklist[4].done && d.checklist[5].done;
++    1 }
++    1 function hexitMoveOk(a, b) {
++    1 return (a == b && a in ['draft','notice','clearance'])
++    1 || (a == 'draft' && b in ['notice','void'])
++    1 || (a == 'notice' && b in ['clearance','void'])
++    1 || (a == 'clearance' && b in ['settled','void'])
++    1 || (a == 'settled' && b in ['closed','void'])
++    1 || (a == 'closed' && b == 'void')
++    1 || (a == 'void' && b == 'draft');
++    1 }
++    1 function hexitUpdateOk(d, r, id) {
++    1 let n = r.audit.size();
++    1 return kEq(d, ['employeeId','employeeName','employeeUsername','type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','checklist','settlement','voidReason','createdBy','createdByName','createdAt','updatedAt','rev','audit'])
++    1 && dk(d, r).hasOnly(['type','noticeGivenDate','lastWorkingDay','reason','noticeNote','status','voidReason','checklist','settlement','updatedAt','rev','audit'])
++    1 && hexitCommonOk(d, id)
++    1 && hexitMoveOk(r.status, d.status)
++    1 && ((d.type == r.type && d.noticeGivenDate == r.noticeGivenDate && d.lastWorkingDay == r.lastWorkingDay && d.reason == r.reason && d.noticeNote == r.noticeNote)
++    1 || (r.status in ['draft','notice'] && d.status == r.status)
++    1 || (r.status == 'void' && d.status == 'draft'))
++    1 && (r.status == 'void'
++    1 ? d.checklist == hexitFreshList()
++    1 : (d.checklist == r.checklist
++    1 || (r.status in ['notice','clearance'] && d.status == r.status
++    1 && hexitItemMoveOk(d.checklist[0], r.checklist[0], 'loans') && hexitItemMoveOk(d.checklist[1], r.checklist[1], 'advances') && hexitItemMoveOk(d.checklist[2], r.checklist[2], 'store')
++    1 && hexitItemMoveOk(d.checklist[3], r.checklist[3], 'idcard') && hexitItemMoveOk(d.checklist[4], r.checklist[4], 'keys') && hexitItemMoveOk(d.checklist[5], r.checklist[5], 'other'))))
++    1 && (r.status == 'void' ? d.settlement.size() == 0 : (d.settlement == r.settlement || hexitSettleMoveOk(d, r)))
++    1 && (d.status != 'settled' || (r.status == 'clearance' && d.settlement == r.settlement && hexitSettledOk(d)))
++    1 && (d.status != 'closed' || (r.status == 'settled' && d.settlement == r.settlement && d.checklist == r.checklist && hexitSettledOk(d)))
++    1 && d.updatedAt > 0 && math.abs(d.updatedAt - request.time.toMillis()) <= 300000
++    1 && d.rev == r.rev + 1
++    1 && n <= 79
++    1 && d.audit.size() == n + 1 && d.audit[0:n] == r.audit && hexitAuditOk(d.audit[n]);
++    1 }
++    1 function anApproved() { return signedIn(); }
++    1 function anReader() { return isOM() || anApproved(); }
++    1 function anFieldsOk(d) {
++    1 return strB(d.title, 1, 120)
++    1 && strB(d.body, 1, 1000)
++    1 && strB(d.audience, 1, 60)
++    1 && d.pinned is bool && d.important is bool
++    1 && d.expiresOn is string && d.expiresOn.size() == 10
++    1 && d.expired is bool;
++    1 }
++    1 function anCreateOk(d) {
++    1 return kEq(d, ['title','body','audience','pinned','important','postedBy','postedByName','createdAt','expiresOn','expired','rev'])
++    1 && anFieldsOk(d)
++    1 && d.postedBy == userEmail().split('@')[0]
++    1 && strB(d.postedByName, 0, 60)
++    1 && d.createdAt is int
++    1 && d.expired == false
++    1 && d.rev == 1;
++    1 }
++    1 function anEditOk(o, n) {
++    1 return dk(n, o).hasOnly(['title','body','audience','pinned','important','expiresOn','expired','rev'])
++    1 && anFieldsOk(n)
++    1 && n.rev == o.rev + 1;
++    1 }
++    1 function krGrade() {
++    1 return get(dp('employees', rtk().get('empId', 'none'))).data.get('paygrade', '');
++    1 }
++    1 function krStaff() {
++    1 return isOwner()
++    1 || (isManager() && rtk().get('empId', '') != '' && krGrade() in ['P4', 'P5']);
++    1 }
++    1 function krCreateOk(d) {
++    1 return kEq(d, ['employeeId','employeeName','machineId','department','type','details','loggedBy','loggedByName','via','sentTo','status','createdAt','seenAt','doneAt','rev','history'])
++    1 && strB(d.employeeId, 1, 64)
++    1 && strB(d.employeeName, 1, 80)
++    1 && d.machineId is string && d.machineId.size() == 4
++    1 && strB(d.department, 0, 60)
++    1 && d.type in ['Leave','Advance','Attendance correction','Shift change','Document (salary slip copy)','Other']
++    1 && d.details is list && d.details.size() >= 1 && d.details.size() <= 6
++    1 && d.loggedBy == userEmail().split('@')[0]
++    1 && strB(d.loggedByName, 0, 60)
++    1 && d.via in ['supervisor','kiosk']
++    1 && d.sentTo in ['HR','Accounts']
++    1 && d.status == 'Open'
++    1 && d.createdAt is int && d.seenAt == 0 && d.doneAt == 0
++    1 && d.rev == 1
++    1 && d.history is list && d.history.size() == 1;
++    1 }
++    1 function krMoveOk(o, n) {
++    1 return dk(n, o).hasOnly(['status','seenAt','doneAt','rev','history'])
++    1 && n.rev == o.rev + 1
++    1 && n.history is list && n.history.size() == o.history.size() + 1
++    1 && n.seenAt is int && n.doneAt is int
++    1 && ((o.status == 'Open' && n.status in ['In progress','Done'])
++    1 || (o.status == 'In progress' && n.status in ['Done','Open'])
++    1 || (o.status == 'Done' && n.status == 'Open'));
++    1 }
++    1 function rcDate(s) { return s is string&&(s.size() == 0||s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
++    1 function rcStrs(l,n) { return l is list&&l.size() <= n; }
++    1 function joKeys() {
++    1 return ['ref','title','dept','desig','reportsTo','location','employmentType','workplaceType','vacancies','shift','issueDate','closeDate','urgent','description',
++    1 'responsibilities','education','expMin','expMax','mustSkills','niceSkills','languages','machines','physical','docsNeeded','questions','salaryMin','salaryMax',
++    1 'payType','overtime','benefits','probationMonths','sources','reviewer','rounds','autoReject','status','posted','createdBy','createdByName','createdAt','updatedAt','rev','channels','grade','notes','neededBy'];
++    1 }
++    1 function joChOk(c) {
++    1 return c.keys().hasOnly(['channel','name','postedOn','link','responses','postedBy','status','note'])
++    1 &&c.channel.matches('^(LinkedIn|Rozee|Facebook group|HR group|Other)$')&&c.postedOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&c.responses is int&&c.responses >= 0&&c.status.matches('^(Live|Not posted yet|Closed)$')
++    1 &&c.link.matches('(?s)^.{0,300}$')&&c.postedBy.matches('(?s)^.{0,60}$')&&c.get('name','').matches('(?s)^.{0,60}$')&&c.get('note','').matches('(?s)^.{0,200}$');
++    1 }
++    1 function joChsOk(l) {
++    1 return l is list&&l.size() <= 10&&(l.size() < 1||joChOk(l[0])&&(l.size() < 2||joChOk(l[1])&&(l.size() < 3||joChOk(l[2])&&(l.size() < 4||joChOk(l[3])&&(l.size() < 5||joChOk(l[4])
++    1 &&(l.size() < 6||joChOk(l[5])&&(l.size() < 7||joChOk(l[6])&&(l.size() < 8||joChOk(l[7])&&(l.size() < 9||joChOk(l[8])&&(l.size() < 10||joChOk(l[9])))))))))));
++    1 }
++    1 function joSal(a,b) { return (a == null||intB(a,0,10000000))&&(b == null||intB(b,0,10000000)&&(a == null||b == 0||b >= a)); }
++    1 function joShapeOk(d) {
++    1 return kOnly(d,joKeys())&&d.get('channels',[]) == []
++    1 &&strB(d.ref,4,12)
++    1 &&strB(d.title,1,120)
++    1 &&strB(d.dept,0,60)
++    1 &&strB(d.desig,0,120)
++    1 &&strB(d.reportsTo,0,80)
++    1 &&d.location in ['Karachi factory','Office','Remote']
++    1 &&d.employmentType in ['Full time','Part time','Contract','Piece rate']
++    1 &&d.workplaceType == 'On site'
++    1 &&intB(d.vacancies,1,999)
++    1 &&strB(d.shift,0,60)
++    1 &&rcDate(d.issueDate)&&rcDate(d.closeDate)
++    1 &&(d.issueDate.size() == 0||d.closeDate.size() == 0||d.closeDate >= d.issueDate)
++    1 &&intB(d.get('grade',1),1,5)&&strB(d.get('notes',''),0,1000)&&rcDate(d.get('neededBy',''))
++    1 &&(d.get('neededBy','').size() == 0||d.issueDate.size() == 0||d.get('neededBy','') >= d.issueDate)
++    1 &&d.urgent is bool
++    1 &&strB(d.description,0,4000)
++    1 &&rcStrs(d.responsibilities,8)&&rcStrs(d.mustSkills,20)&&rcStrs(d.niceSkills,20)&&rcStrs(d.languages,8)&&rcStrs(d.machines,8)
++    1 &&rcStrs(d.docsNeeded,8)&&rcStrs(d.benefits,10)&&rcStrs(d.get('sources',[]),8)&&rcStrs(d.get('rounds',[]),5)
++    1 &&d.get('questions',[]) is list&&d.get('questions',[]).size() <= 5
++    1 &&d.education in ['No formal education','Primary','Matric','Intermediate','Bachelor','Master']
++    1 &&d.expMin is int&&d.expMin >= 0&&d.expMax is int&&d.expMax >= d.expMin
++    1 &&strB(d.physical,0,200)
++    1 &&joSal(d.get('salaryMin',0),d.get('salaryMax',0))
++    1 &&d.payType in ['Fixed salary','Piece rate']
++    1 &&d.overtime is bool
++    1 &&d.probationMonths in [0,1,2,3,6]
++    1 &&strB(d.get('reviewer',''),0,80)
++    1 &&d.get('autoReject',false) is bool
++    1 &&d.status in ['Draft','Open','On hold','Closed','Filled']
++    1 &&rcDate(d.posted)
++    1 &&strB(d.createdBy,0,64)&&strB(d.createdByName,0,80)
++    1 &&d.createdAt is int&&d.updatedAt is int&&d.rev is int
++    1 &&(d.status == 'Draft'||(d.dept.size() >= 1&&d.posted != ''));
++    1 }
++    1 function joCreateOk(d) {
++    1 return joShapeOk(d)&&d.rev == 1&&d.status in ['Draft','Open']&&d.createdBy == pbuyUser();
++    1 }
++    1 function joMoveOk(o,n) {
++    1 return o.status == n.status||(o.status + '>' + n.status).matches('^(Draft>Open|Open>(On hold|Closed|Filled)|On hold>(Open|Closed|Filled)|Closed>(Open|Filled)|Filled>Open)$');
++    1 }
++    1 function joUpdateOk(o,n) {
++    1 return n.rev == o.rev + 1
++    1 &&!dk(n,o).hasAny(['ref','createdBy','createdByName','createdAt'])
++    1 &&joMoveOk(o,n)
++    1 &&(o.status == 'Draft' ? joShapeOk(n) : dk(n,o).hasOnly(['status','posted','updatedAt','rev','channels'])&&n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&n.updatedAt is int&&joChsOk(n.get('channels',[])));
++    1 }
++    1 function jaKeys() {
++    1 return ['ref','fullName','opening','stage','stageAt','source','phone','cnicLast6','expectedSalary','applied','docs','notes','createdBy','createdAt','updatedAt','rev'];
++    1 }
++    1 function jaShapeOk(d) {
++    1 return kOnly(d, jaKeys()) && kAll(d, jaKeys())
++    1 && strB(d.ref, 4, 12)
++    1 && strB(d.fullName, 1, 80)
++    1 && strB(d.opening, 1, 64)
++    1 && d.stage in ['Applied','Screening','Interview','Offer','Hired','Rejected']
++    1 && d.stageAt is int
++    1 && d.source in ['Walk-in','Referral','Rozee','LinkedIn','Instagram']
++    1 && strB(d.phone, 0, 20)
++    1 && d.cnicLast6 is string && (d.cnicLast6.size() == 0 || d.cnicLast6.matches('^[0-9]{6}$'))
++    1 && intB(d.expectedSalary, 0, 10000000)
++    1 && d.applied is string && d.applied.size() == 10
++    1 && rcStrs(d.docs, 8)
++    1 && d.notes is list && d.notes.size() >= 1 && d.notes.size() <= 200
++    1 && strB(d.createdBy, 0, 64)
++    1 && d.createdAt is int && d.updatedAt is int && d.rev is int;
++    1 }
++    1 function jaCreateOk(d) {
++    1 return jaShapeOk(d) && d.rev == 1 && d.stage == 'Applied' && d.notes.size() == 1 && d.createdBy == pbuyUser()
++    1 && get(dp('job_openings', d.opening)).data.status == 'Open';
++    1 }
++    1 function jaUpdateOk(o, n) {
++    1 return jaShapeOk(n) && n.rev == o.rev + 1
++    1 && dk(n, o).hasOnly(['stage','stageAt','notes','docs','updatedAt','rev'])
++    1 && n.notes.size() >= o.notes.size() && n.notes.size() <= o.notes.size() + 2
++    1 && n.notes[0:o.notes.size()] == o.notes;
++    1 }
++    1 function ivKeys() {
++    1 return ['ref','applicant','opening','round','interviewer','mode','date','time','status','rating','recommendation','feedback','createdBy','createdAt','doneAt','rev'];
++    1 }
++    1 function ivShapeOk(d) {
++    1 return kOnly(d, ivKeys()) && kAll(d, ivKeys())
++    1 && strB(d.ref, 4, 12)
++    1 && strB(d.applicant, 1, 64)
++    1 && strB(d.opening, 0, 64)
++    1 && d.round in ['Round 1','Round 2','Final']
++    1 && strB(d.interviewer, 1, 80)
++    1 && d.mode in ['In person','Phone']
++    1 && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
++    1 && d.status in ['Scheduled','Done']
++    1 && intB(d.rating, 0, 5)
++    1 && d.recommendation in ['','Hire','No hire']
++    1 && strB(d.feedback, 0, 1000)
++    1 && strB(d.createdBy, 0, 64)
++    1 && d.createdAt is int && d.doneAt is int && d.rev is int
++    1 && (d.status == 'Scheduled' ? (d.rating == 0 && d.recommendation == '' && d.feedback == '' && d.doneAt == 0)
++    1 : (d.rating >= 1 && d.recommendation in ['Hire','No hire'] && d.doneAt > 0));
++    1 }
++    1 function ivCreateOk(d) {
++    1 return ivShapeOk(d) && d.rev == 1 && d.status == 'Scheduled' && d.createdBy == pbuyUser();
++    1 }
++    1 function ivUpdateOk(o, n) {
++    1 return ivShapeOk(n) && n.rev == o.rev + 1 && n.status == 'Done'
++    1 && dk(n, o).hasOnly(['status','rating','recommendation','feedback','doneAt','rev'])
++    1 && (o.status == 'Scheduled' || n.doneAt == o.doneAt);
++    1 }
++    1 function obHireOk(id, d) {
++    1 return kEq(d, ['kind','employee','employeeName','designation','joined','items','startedBy','startedAt','updatedAt','rev'])
++    1 && d.kind == 'hire' && d.employee == id
++    1 && strB(d.employeeName, 1, 80)
++    1 && strB(d.designation, 0, 80)
++    1 && d.joined is string && (d.joined.size() == 0 || d.joined.size() == 10)
++    1 && d.items is list && d.items.size() >= 1 && d.items.size() <= 40
++    1 && strB(d.startedBy, 0, 64)
++    1 && d.startedAt is int && d.updatedAt is int && d.rev is int;
++    1 }
++    1 function obTemplateOk(d) {
++    1 return kEq(d, ['kind','items','updatedBy','updatedAt','rev'])
++    1 && d.kind == 'template'
++    1 && d.items is list && d.items.size() >= 1 && d.items.size() <= 40
++    1 && strB(d.updatedBy, 0, 64)
++    1 && d.updatedAt is int && d.rev is int;
++    1 }
++    1 function srqKeys() {
++    1 return ['employeeId','employeeName','department','shift','fromDate','toDate','reason','status','requestedBy','requestedByName','createdAt','decidedBy','decidedByName','decidedAt','decisionNote'];
++    1 }
++    1 function srqCreateOk(d) {
++    1 return kOnly(d, srqKeys().concat(['scope','customStart','customEnd','customLunch'])) && kAll(d, srqKeys())
++    1 && d.get('scope','person') in ['person','department']
++    1 && strB(d.employeeId, 1, 64)
++    1 && strB(d.employeeName, 1, 80)
++    1 && strB(d.department, 0, 60)
++    1 && d.shift in ['cutting','stitching','quality_check','fulfilment','store_room','cleaning','office','custom']
++    1 && (d.shift == 'custom' ? d.customStart.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') && d.customEnd.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') && d.customEnd > d.customStart && d.customLunch in [45,60]
++    1 : d.get('customStart','') == '' && d.get('customEnd','') == '' && d.get('customLunch',0) == 0)
++    1 && (d.fromDate == '' && d.toDate == '' ? d.get('scope','person') == 'department'
++    1 : phIsDayStr(d.fromDate) && phIsDayStr(d.toDate) && d.toDate >= d.fromDate)
++    1 && strB(d.reason, 5, 300)
++    1 && d.status == 'waiting'
++    1 && phBy(d.requestedBy)
++    1 && strB(d.requestedByName, 0, 60)
++    1 && d.createdAt is number && nearMs(d.createdAt, 300000)
++    1 && d.decidedBy == '' && d.decidedByName == '' && d.decidedAt == 0 && d.decisionNote == '';
++    1 }
++    1 function srqMoveOk(o, n) {
++    1 return dk(n, o).hasOnly(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
++    1 && ((o.status == 'waiting' && n.status in ['approved','rejected','cancelled'])
++    1 || (o.status == 'approved' && n.status == 'cancelled'))
++    1 && phBy(n.decidedBy)
++    1 && strB(n.decidedByName, 0, 60)
++    1 && n.decidedAt is number && nearMs(n.decidedAt, 300000)
++    1 && strB(n.decisionNote, 0, 200);
++    1 }
++    1 function atrKeys() { return ['employeeId','employeeName','employeeUsername','day','reason','fix','time','note','status','createdAt','decidedBy','decidedByName','decidedAt','decisionNote']; }
++    1 function lnReqOk(id) {
++    1 let n = rqd();
++    1 let e = get(dp('employees', id)).data;
++    1 let l = get(dp('loan_limits', id)).data;
++    1 return signedIn() && n.employeeId == id
++    1 && kOnly(n, ['id','requestNote','employeeId','employeeName','startMonth','endMonth','reason','approvedBy','approvedAt','status','paidVia','paidOn','remainingBalance','paymentHistory','notes','eligibility','override','requestedBy','requestedByName','requestedAt','createdVia','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind'])
++    1 && lnCalcCore(n)
++    1 && (rtk().get('empId', '') == id || empIsMine(e))
++    1 && e.get('status', '') != 'inactive' && e.get('loanBalance', 0) == 0
++    1 && l.ok == true && n.gradeAtApproval == l.grade && n.basisAmount == l.basisAmount
++    1 && n.principal <= l.maxAmount && n.calcMonths <= l.maxMonths && n.calcInstallment <= l.cap
++    1 && math.abs(n.interestAmount * 100 - n.principal * l.interestPct) <= 50
++    1 && n.requestedBy == pbuyUser()
++    1 && n.status == 'pending' && n.approvedBy == '' && n.get('approvedAt', null) == null && n.get('override', null) == null
++    1 && n.createdVia == 'policy'
++    1 && strB(n.reason, 5, 300) && strB(n.employeeName, 0, 80) && strB(n.get('requestNote', ''), 0, 300)
++    1 && pbuyNear(n.requestedAt);
++    1 }
++    1 function lnLimitOk(id) {
++    1 let n = rqd();
++    1 return kOnly(n, ['employeeId','grade','ok','maxAmount','maxMonths','cap','interestPct','basisAmount','basisKind','updatedAt','updatedBy'])
++    1 && n.employeeId == id && n.grade in ['P1','P2','P3','P4','P5'] && n.ok is bool
++    1 && intB(n.maxAmount, 0, 100000000) && intB(n.maxMonths, 0, 60) && intB(n.cap, 0, 100000000)
++    1 && n.interestPct is number && n.interestPct >= 0 && n.interestPct <= 100
++    1 && intB(n.basisAmount, 0, 100000000) && n.basisKind is string && n.updatedAt is int && n.updatedBy == pbuyUser();
++    1 }
++    1 match /hrm_policies/{doc} {
++    1 allow read:   if isQaRead() || (isOM());
++    1 allow create: if isOM();
++    1 allow update: if isOwner();
++    1 allow delete: if isOwner();
++    1 }
++    1 match /hrm_policy_public/{doc} {
++    1 allow read: if qin();
++    1 allow create, update: if isOwner() && doc == 'leave' && hppOk(rqd());
++    1 }
++    1 match /hrm_discounts/{doc} {
++    1 allow read:   if qin();
++    1 allow create: if doc == 'current' && dsOk();
++    1 allow update: if doc == 'current' && dsOk();
++    1 }
++    1 match /increment_logs/{doc} {
++    1 allow read:  if isQaRead() || (isOM());
++    1 allow write: if isOwner();   // only owners record increments
++    1 }
++    1 match /employees/{doc} {
++    1 allow read:   if qom() || empReadOwn(doc);
++    1 allow create: if isOM()
++    1 && (isOwner() || (!rqd().keys().hasAny(pieceOwnerKeys()) && !empIsMine(rqd())));
++    1 allow update: if isOM()
++    1 && (isOwner() || !dk(rqd(), rsd()).hasAny(pieceOwnerKeys()))
++    1 && empSelfOk();
++    1 allow delete: if isOwner();
++    1 }
++    1 match /payroll_runs/{doc} {
++    1 allow read:  if isQaRead() || (isOM());
++    1 allow write: if isOwner();
++    1 }
++    1 match /payslips/{doc} {
++    1 allow read:   if qom() || psReadOwn();
++    1 allow create: if (isOwner() || isMustafa())
++    1 && (!psExt(rqd()) || (isOwner() && psExtOk(doc)))
++    1 && (isOwner() || rqg('pieceAdjustment', null) == null);
++    1 allow update: if (isOwner() || isMustafa())
++    1 && !psExt(rsd()) && !psExt(rqd())
++    1 && rsg('status','draft') != 'paid'
++    1 && pieceAdjOk(rqd(), rsd());
++    1 allow delete: if (isOwner() || isMustafa())
++    1 && (!psExt(rsd()) || isOwner())
++    1 && rsg('status','draft') != 'paid';
++    1 }
++    1 match /staff_directory/{empId} {
++    1 allow read: if isQaRead() || isOwner() || isMustafa() || isFulfil();
++    1 allow create, update: if isOM()
++    1 && empId.matches('^[A-Za-z0-9_-]{1,64}$')
++    1 && sdMirrors(empId);
++    1 allow delete: if isOwner()
++    1 && !existsAfter(dp('employees', empId));
++    1 }
++    1 match /employee_purchases/{id} {
++    1 allow read:   if isQaRead() || isOwner() || isMustafa() || isFulfil();
++    1 allow create: if (isOwner() || isMustafa() || isFulfil()) && pbuyCreateOk(id);
++    1 allow update: if pbuyErpOk() || pbuyVoidOk() || pbuyBillOk() || pbuyCreditOk() || pbuyReturnOk();
++    1 }
++    1 match /pay_rates/{id} {
++    1 allow read:   if isQaRead() || isOwner() || isMustafa();
++    1 allow create: if isOwner() && prateCreateOk();
++    1 allow update: if prateVoidOk();
++    1 }
++    1 match /piece_paid/{gpId} {
++    1 allow read:   if isQaRead() || isOwner() || isMustafa();
++    1 allow create: if (isOwner() || isMustafa()) && pieceLockOk(gpId);
++    1 }
++    1 match /hrm_public/{doc} {
++    1 allow read: if qin();
++    1 allow write: if isOM();
++    1 }
++    1 match /advance_requests/{doc} {
++    1 allow read:  if qom() || psReadOwn();
++    1 allow write: if isOM();
++    1 }
++    1 match /loans/{doc} {
++    1 allow read:   if qom() || psReadOwn();
++    1 allow create: if lnCreateOk();
++    1 allow update: if lnOwnerUpdateOk() || lnMustafaUpdateOk();
++    1 allow delete: if isOwner();
++    1 }
++    1 match /policy_change_log/{doc} {
++    1 allow read:  if isQaRead() || (isOM());
++    1 allow write: if isOwner();   // only owners log changes
++    1 }
++    1 match /attendance_excuses/{id} {
++    1 allow read:   if qom() || psReadOwn();
++    1 allow create: if isHrmExcuser() && hrmExcuseOk(rqd(), id);
++    1 allow delete: if isOwner();
++    1 }
++    1 match /overtime_approvals/{id} {
++    1 allow read:   if qom();
++    1 allow create: if isHrmExcuser() && hrmOtCreateOk(rqd(), id);
++    1 allow update: if isHrmExcuser() && hrmOtUpdateOk(rqd(), rsd(), id);
++    1 allow delete: if isOwner();
++    1 }
++    1 match /attendance_corrections/{id} {
++    1 allow read:   if qom() || psReadOwn();
++    1 allow create: if isHrmExcuser() && hcorrCreateOk(rqd(), id);
++    1 allow update: if isHrmExcuser() && hcorrUpdateOk(rqd(), rsd(), id);
++    1 allow delete: if isOwner();
++    1 }
++    1 match /leave_adjustments/{id} {
++    1 allow read: if qom()
++    1 || (signedIn() && rsg('employeeUsername', '') != '' && (rsd().employeeUsername + '@groovy.op') == userEmail());
++    1 allow create: if isHrmExcuser() && hladjOk(rqd(), id);
++    1 function hladjOk(d, id) {
++    1 return kEq(d, ['employeeId','employeeName','employeeUsername','date','type','days','reason','by','byName','createdAt'])
++    1 && strB(d.employeeId, 1, 64) && phIsDayStr(d.date) && id == d.employeeId + '_' + d.date
++    1 && strM(d.employeeName, 80) && strM(d.employeeUsername, 64) && d.type in ['annual','casual']
++    1 && d.days is number && d.days > 0 && d.days <= 1
++    1 && strB(d.reason, 5, 300) && phBy(d.by) && strM(d.byName, 60)
++    1 && d.createdAt is number && math.abs(d.createdAt - request.time.toMillis()) <= 300000;
++    1 }
++    1 }
++    1 match /leave_requests/{id} {
++    1 allow read:   if qom()
++    1 || (signedIn() && rsg('employeeUsername', '') != '' && (rsd().employeeUsername + '@groovy.op') == userEmail());
++    1 allow create: if isHrmExcuser() && hleaveCreateOk(rqd());
++    1 allow update: if isHrmExcuser() && hleaveUpdateOk(rqd(), rsd());
++    1 allow delete: if isOwner();
++    1 }
++    1 match /employee_exits/{id} {
++    1 allow read:   if qom();
++    1 allow create: if isHrmExcuser() && hexitCreateOk(rqd(), id);
++    1 allow update: if isHrmExcuser() && hexitUpdateOk(rqd(), rsd(), id);
++    1 allow delete: if isOwner();
++    1 }
++    1 match /announcements/{id} {
++    1 allow read: if isQaRead() || anReader();
++    1 allow create: if isPatternAdmin() && anCreateOk(rqd());
++    1 allow update: if isPatternAdmin() && anEditOk(rsd(), rqd());
++    1 }
++    1 match /announcement_reads/{rid} {
++    1 allow read: if qom()
++    1 || (anApproved() && rsd().username == userEmail().split('@')[0]);
++    1 allow create: if anReader()
++    1 && kEq(rqd(), ['announcementId','username','readAt'])
++    1 && rqd().announcementId is string && rqd().announcementId.size() >= 1
++    1 && rqd().username == userEmail().split('@')[0]
++    1 && rqd().readAt is int
++    1 && rid == rqd().announcementId + '_' + rqd().username;
++    1 }
++    1 match /kiosk_requests/{id} {
++    1 allow read: if isQaRead() || krStaff();
++    1 allow create: if krStaff() && krCreateOk(rqd());
++    1 allow update: if krStaff() && krMoveOk(rsd(), rqd());
++    1 }
++    1 match /job_openings/{id} {
++    1 allow read: if isQaRead()||isOM();
++    1 allow create: if isOwner()&&joCreateOk(rqd());
++    1 allow update: if isOwner()&&joUpdateOk(rsd(),rqd());
++    1 }
++    1 match /job_applicants/{id} {
++    1 allow read: if qom();
++    1 allow create: if isOM() && jaCreateOk(rqd());
++    1 allow update: if isOM() && jaUpdateOk(rsd(), rqd());
++    1 }
++    1 match /interviews/{id} {
++    1 allow read: if qom();
++    1 allow create: if isOM() && ivCreateOk(rqd());
++    1 allow update: if isOM() && ivUpdateOk(rsd(), rqd());
++    1 }
++    1 match /onboarding_tasks/{id} {
++    1 allow read: if qom();
++    1 allow create: if (id == 'template' && isOwner() && obTemplateOk(rqd()) && rqd().rev == 1)
++    1 || (id != 'template' && isOM() && obHireOk(id, rqd()) && rqd().rev == 1 && rqd().startedBy == pbuyUser());
++    1 allow update: if (id == 'template' && isOwner() && obTemplateOk(rqd()) && rqd().rev == rsd().rev + 1)
++    1 || (id != 'template' && isOM() && obHireOk(id, rqd()) && rqd().rev == rsd().rev + 1
++    1 && dko(['items','updatedAt','rev'])
++    1 && rqd().items.size() == rsd().items.size());
++    1 }
++    1 match /shift_requests/{id} {
++    1 allow read: if qom()
++    1 || (signedIn() && rtk().get('empId', '') != '' && rtk().get('empId', '') == rsd().employeeId);
++    1 allow create: if isHrmExcuser() && srqCreateOk(rqd());
++    1 allow update: if isHrmExcuser() && srqMoveOk(rsd(), rqd());
++    1 }
++    1 match /attendance_requests/{id} {
++    1 allow read: if qom() || psReadOwn();
++    1 allow create: if signedIn() && kOnly(rqd(), atrKeys().concat(['outTime'])) && kAll(rqd(), atrKeys())
++    1 && phBy(rqd().employeeUsername) && (rtk().get('empId', '') == rqd().employeeId || empIsMine(get(dp('employees', rqd().employeeId)).data))
++    1 && phIsDayStr(rqd().day) && rqd().reason in ['Machine fault','Forgot to punch','On duty outside'] && rqd().fix in ['IN','OUT','Whole day']
++    1 && strB(rqd().time, 0, 5) && strB(rqd().note, 10, 300) && strB(rqd().employeeName, 0, 80)
++    1 && (!('outTime' in rqd()) || rqd().outTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))
++    1 && rqd().status == 'waiting' && nearMs(rqd().createdAt, 300000)
++    1 && rqd().decidedBy == '' && rqd().decidedByName == '' && rqd().decidedAt == 0 && rqd().decisionNote == '';
++    1 allow update: if isHrmExcuser() && rsd().status == 'waiting' && rqd().status in ['approved','rejected']
++    1 && dko(['status','decidedBy','decidedByName','decidedAt','decisionNote'])
++    1 && phBy(rqd().decidedBy) && rqd().decidedBy != rsd().employeeUsername
++    1 && strB(rqd().decidedByName, 0, 60) && nearMs(rqd().decidedAt, 300000) && strB(rqd().decisionNote, 0, 300);
++    1 }
++    1 match /purchase_prices/{variantId} {
++    1 allow read:   if qin();
++    1 allow create, update: if isOwner();
++    1 allow delete: if isOwner();
++    1 }
++    1 match /loan_requests/{id} {
++    1 allow read: if qom() || psReadOwn();
++    1 allow create: if lnReqOk(id);
++    1 allow update: if (isOwner() || isMustafa()) && resource.data.status == 'pending' && rqd().status == 'rejected'
++    1 && dk(rqd(), rsd()).hasOnly(['status','rejectedBy','rejectedAt','rejectReason'])
++    1 && rqd().rejectedBy == pbuyUser() && rqd().rejectedAt is int;
++    1 allow delete: if isOwner() || isMustafa() || rtk().get('empId', '') == id || empIsMine(get(dp('employees', id)).data);
++    1 }
++    1 match /loan_limits/{id} {
++    1 allow read: if qom() || (signedIn() && (rtk().get('empId', '') == id || empIsMine(get(dp('employees', id)).data)));
++    1 allow create, update: if (isOwner() || isMustafa()) && lnLimitOk(id);
++    1 allow delete: if isOwner();
++    1 }
++    1 }
++    1 }
