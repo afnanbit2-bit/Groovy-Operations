@@ -232,10 +232,11 @@ async function toggleFp(ev: Event) {
           <div class="muted" style="font-size: 11.5px; margin-top: 4px">Stored as user_accounts.fingerprintAllowed</div>
         </div>
         <div v-if="err" class="rc-full se-err" role="alert" data-testid="emp-error">{{ err }}</div>
+        <div v-if="busy" class="rc-full bn" role="status" data-testid="emp-saving"><span>Saving. Please wait, this can take a few seconds.</span></div>
       </div>
       <template #footer>
         <button class="btn out" type="button" data-close @click="form = null">Cancel</button>
-        <button class="btn pri" type="button" :disabled="busy" data-testid="emp-save" :title="whyOff({ off: !es.writeOn })" @click="save">{{ confirmGrade ? 'Confirm and save' : form.id ? 'Save changes' : 'Save employee' }}</button>
+        <button class="btn pri" type="button" :disabled="busy" data-testid="emp-save" :title="whyOff({ off: !es.writeOn })" @click="save">{{ busy ? 'Saving…' : confirmGrade ? 'Confirm and save' : form.id ? 'Save changes' : 'Save employee' }}</button>
       </template>
     </Dialog>
   </div>

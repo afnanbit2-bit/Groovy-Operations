@@ -5,6 +5,7 @@
 // lacks from the policies the page has loaded (hshiftPoliciesFor reads the global `hrmPolicies`; here that global is `setLoadedPolicies`).
 // Type checking is off so the file stays comparable with the original; tests/payroll.parity.test.ts loads the ORIGINAL functions in a vm and compares.
 import * as sh from './shifts'
+import { memoBy } from './dayMemo'
 
 let _loadedPolicies = null
 /** The page's loaded hrm_policies/main (hrm.js `hrmPolicies`). Call it once the policy document is read; null falls back to the shipped defaults. */
@@ -64,26 +65,37 @@ export const HRM_PAY_CYCLES={
 };
 export const _PAY_MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 export const _PAY_DAY_RE=/^\d{4}-\d{2}-\d{2}$/;
-export function _payrollMonthLabel(monthKey){
-  if(!monthKey)return'—';
+// toLocaleDateString builds a whole Intl formatter on every call (about a tenth of a millisecond or more), and a payroll plan asks for the same few month labels thousands of times
+const _payMonthLabelCalc=monthKey=>{
   const[y,m]=monthKey.split('-').map(Number);
   return new Date(y,m-1,1).toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+};
+const _payMonthLabelOf=memoBy(_payMonthLabelCalc);
+export function _payrollMonthLabel(monthKey){
+  if(!monthKey)return'—';
+  return typeof monthKey==='string'?_payMonthLabelOf(monthKey):_payMonthLabelCalc(monthKey);
 }
 export function _payCycleOf(x){
   const raw=(x&&typeof x==='object')?x.payCycle:x;
   const k=String(raw==null?'':raw).trim().toLowerCase();
   return Object.prototype.hasOwnProperty.call(HRM_PAY_CYCLES,k)?k:'monthly';
 }
-export function _payDayNum(k){ // days since 1970-01-01, NaN for anything that is not a real calendar day
-  if(typeof k!=='string'||!_PAY_DAY_RE.test(k))return NaN;
+const _payDayNumOf=memoBy(k=>{
+  if(!_PAY_DAY_RE.test(k))return NaN;
   const[y,m,d]=k.split('-').map(Number);
   const t=Date.UTC(y,m-1,d),c=new Date(t);
   if(c.getUTCFullYear()!==y||c.getUTCMonth()!==m-1||c.getUTCDate()!==d)return NaN;
   return Math.round(t/86400000);
+});
+export function _payDayNum(k){ // days since 1970-01-01, NaN for anything that is not a real calendar day
+  if(typeof k!=='string')return NaN;
+  return _payDayNumOf(k);
 }
-export function _payDayKey(n){return new Date(n*86400000).toISOString().slice(0,10);}
+const _payDayKeyOf=memoBy(n=>new Date(n*86400000).toISOString().slice(0,10));
+export function _payDayKey(n){return typeof n==='number'&&isFinite(n)?_payDayKeyOf(n):new Date(n*86400000).toISOString().slice(0,10);}
 export function _payAddDays(k,n){const v=_payDayNum(k);return isNaN(v)?'':_payDayKey(v+n);}
-export function _payDow(k){const v=_payDayNum(k);return isNaN(v)?-1:new Date(v*86400000).getUTCDay();} // 0=Sun
+const _payDowOf=memoBy(v=>new Date(v*86400000).getUTCDay());
+export function _payDow(k){const v=_payDayNum(k);return isNaN(v)?-1:_payDowOf(v);} // 0=Sun
 export function _payMonthLastDay(y,m){return new Date(Date.UTC(y,m,0)).getUTCDate();} // m is 1-12
 export function _payTodayPkt(at){const t=at==null?Date.now():+at;return _payDayKey(Math.floor((t+5*3600000)/86400000));}
 export function _payMakePeriod(cycle,start,end){

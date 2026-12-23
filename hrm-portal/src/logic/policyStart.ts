@@ -49,14 +49,25 @@ export function policyStarts(policies: unknown): PolicyStarts {
  *   leave       hleaveActiveOn (leave on, on or after leaveFrom)
  */
 export function countsOn(policies: unknown, day: string, kind: CountKind): boolean {
+  return countsOnFor(policies)(day, kind)
+}
+/**
+ * countsOn for ONE policy asked about many days: the policy is cleaned once (shiftPolicy, leavePolicy and pcorePolicy each rebuild their whole table, holiday map included),
+ * not once per question. A range walk asks four questions per day. Same answers as countsOn, which is this with one question.
+ */
+export function countsOnFor(policies: unknown): (day: string, kind: CountKind) => boolean {
   const sp = shiftPolicy(policies)
-  if (kind === 'overtime') return otActiveOn(sp, day)
-  if (kind === 'leave') return leaveActiveOn(leavePolicy(policies), day)
-  if (!isDay(day)) return false
-  const from = pcorePolicy(policies).attendanceCountsFrom
-  if (!from || day < from) return false
-  if (kind === 'attendance') return true
-  if (kind === 'late') return true
-  return activeOn(sp, day)
+  let lp: ReturnType<typeof leavePolicy> | null = null
+  let from: string | null = null
+  return (day, kind) => {
+    if (kind === 'overtime') return otActiveOn(sp, day)
+    if (kind === 'leave') return leaveActiveOn(lp || (lp = leavePolicy(policies)), day)
+    if (!isDay(day)) return false
+    if (from === null) from = pcorePolicy(policies).attendanceCountsFrom
+    if (!from || day < from) return false
+    if (kind === 'attendance') return true
+    if (kind === 'late') return true
+    return activeOn(sp, day)
+  }
 }
 

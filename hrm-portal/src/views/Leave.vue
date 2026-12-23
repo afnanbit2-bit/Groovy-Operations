@@ -120,10 +120,11 @@ const rowsFor = (id: string) => lv.rows.filter((r) => r.employeeId === id)
       </div>
       <div v-if="confirmText" class="bn amber" role="alert" data-testid="slip-confirm"><span>{{ confirmText }}</span></div>
       <div v-if="err" class="se-err" role="alert" data-testid="decision-error">{{ err }}</div>
+      <div v-if="busy" class="bn" role="status" data-testid="decision-working"><span>{{ lv.autoStatus === 'loading' ? 'Checking the attendance days first (leave that comes off automatically). This can take a few seconds. Nothing is saved until it finishes.' : 'Saving…' }}</span></div>
       <template #footer>
         <button class="btn out" type="button" data-close @click="dec = null">Back</button>
-        <button v-if="!confirmText" class="btn pri" type="button" :disabled="busy" data-testid="decision-ok" @click="go(false)">{{ VERB[dec.action] }}</button>
-        <button v-else class="btn pri" type="button" :disabled="busy" data-testid="decision-confirm" @click="go(true)">Yes, continue</button>
+        <button v-if="!confirmText" class="btn pri" type="button" :disabled="busy" data-testid="decision-ok" @click="go(false)">{{ busy ? 'Working…' : VERB[dec.action] }}</button>
+        <button v-else class="btn pri" type="button" :disabled="busy" data-testid="decision-confirm" @click="go(true)">{{ busy ? 'Working…' : 'Yes, continue' }}</button>
       </template>
     </Dialog>
   </div>

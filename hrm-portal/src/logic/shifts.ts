@@ -5,6 +5,7 @@
 // DECISIONS.md "Phase 3" lists the difference. It works on STORED field names (shiftStart, paygrade, ...), like the main app's functions.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { memoBy } from './dayMemo'
 type Rec = Record<string, any>
 
 export const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -68,20 +69,28 @@ export const DEFAULT_TEMPLATES: Record<TemplateKey, Template> = {
 }
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x))
-export function isDay(s: unknown): s is string {
-  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+const isDayStr = memoBy((s: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
   const d = new Date(s + 'T00:00:00Z')
   return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+})
+export function isDay(s: unknown): s is string {
+  return typeof s === 'string' && isDayStr(s)
 }
+const dowOfDay = memoBy((s: string): number => new Date(s + 'T00:00:00Z').getUTCDay())
 /** 0 = Sunday; -1 = not a day. */
 export function dow(s: unknown): number {
-  return isDay(s) ? new Date(s + 'T00:00:00Z').getUTCDay() : -1
+  return typeof s === 'string' && isDayStr(s) ? dowOfDay(s) : -1
 }
 export const timeOk = (t: unknown): t is string => typeof t === 'string' && TIME_RE.test(t)
 const intIn = (n: unknown, lo: number, hi: number) => typeof n === 'number' && isFinite(n) && Math.floor(n) === n && n >= lo && n <= hi
-export function minOf(t: string): number {
+const minOfRaw = (t: string): number => {
   const p = t.split(':')
   return Number(p[0]) * 60 + Number(p[1])
+}
+const minOfStr = memoBy(minOfRaw)
+export function minOf(t: string): number {
+  return typeof t === 'string' ? minOfStr(t) : minOfRaw(t)
 }
 
 /** hshiftTime12: "13:05" to "1:05 pm"; anything that is not an HH:MM time comes back unchanged. */
@@ -524,6 +533,31 @@ export function requestIssues(requests: ShiftRequest[] | null | undefined): Requ
 export function resolveShift(emp: unknown, dateStr: string, policies: unknown, requests?: ShiftRequest[] | null): Shift {
   const pol = norm(policies)
   const e: Rec = (emp as Rec) || {}
+  // A range walks person x day, and every one of those asks for the shift again although it only depends on the person's department, own times (and id, when
+  // requests exist) and the day. Answers are kept per normalised policy and per requests list (a list is replaced, never edited, like reqIdx above); a copy is returned.
+  const rl = Array.isArray(requests) && requests.length ? requests : null
+  const dept = e.department,
+    ss = e.shiftStart,
+    se = e.shiftEnd
+  const plain = (x: unknown) => x == null || typeof x === 'string'
+  if (typeof dateStr === 'string' && plain(dept) && plain(ss) && plain(se) && (!rl || plain(e._id) || plain(e.id)) && (!rl || typeof (e._id || e.id) !== 'object')) {
+    let byReq = shiftMemo.get(pol)
+    if (!byReq) shiftMemo.set(pol, (byReq = new WeakMap()))
+    let slot = byReq.get(rl || NO_REQUESTS)
+    if (!slot || slot.n !== (rl ? rl.length : 0)) byReq.set(rl || NO_REQUESTS, (slot = { n: rl ? rl.length : 0, m: new Map() }))
+    const key = (dept == null ? '' : dept) + '\u0001' + (ss == null ? '' : ss) + '\u0001' + (se == null ? '' : se) + '\u0001' + (rl ? String(e._id || e.id || '') + (e._id ? 'a' : e.id ? 'b' : 'c') : '') + '\u0001' + dateStr
+    const hit = slot.m.get(key)
+    if (hit) return { ...hit }
+    const made = resolveShiftRaw(e, dateStr, pol, requests)
+    if (slot.m.size >= 200000) slot.m.clear()
+    slot.m.set(key, made)
+    return { ...made }
+  }
+  return resolveShiftRaw(e, dateStr, pol, requests)
+}
+const NO_REQUESTS: object = {}
+const shiftMemo = new WeakMap<object, WeakMap<object, { n: number; m: Map<string, Shift> }>>()
+function resolveShiftRaw(e: Rec, dateStr: string, pol: NormPolicy, requests?: ShiftRequest[] | null): Shift {
   const d = dow(dateStr)
   if (!activeOn(pol, dateStr)) {
     const ownStart = String(e.shiftStart || '').trim(),
@@ -1087,7 +1121,9 @@ export function excuseMap(rows: Rec[]): Record<string, Rec> {
 }
 /** hshiftExcusedOf */
 export function excusedOf(map: Record<string, Rec> | null, empId: string, date: string): Required<Excused> {
-  return { early: !!(map && map[empId + '|' + date + '|early']), missingOut: !!(map && map[empId + '|' + date + '|missingOut']) }
+  if (!map) return { early: false, missingOut: false }
+  const k = empId + '|' + date + '|' // one key prefix for both lookups: this runs for every person and day of a range
+  return { early: !!map[k + 'early'], missingOut: !!map[k + 'missingOut'] }
 }
 
 export interface TemplateInput {
