@@ -20,6 +20,15 @@ describe('serverNow / syncServerClock / ensureServerClock', () => {
     const t = Date.now()
     expect(Math.abs(serverNow() - t)).toBeLessThan(50)
   })
+  it('is always a whole number, even when the measured offset carries half a millisecond (rules need an int stamp)', async () => {
+    const vi_now = vi.spyOn(Date, 'now')
+    vi_now.mockReturnValueOnce(1000).mockReturnValueOnce(1001) // odd round trip: offset gets a .5
+    vi.stubGlobal('fetch', vi.fn(async () => ({ headers: { get: () => new Date(5000000).toUTCString() } })))
+    await syncServerClock()
+    vi_now.mockReturnValue(2000)
+    expect(Number.isInteger(serverNow())).toBe(true)
+    vi_now.mockRestore()
+  })
   it('takes the offset from the Date header (1 s resolution) of a no-store GET of /version.json', async () => {
     const f = replyWith(2 * HOUR)
     vi.stubGlobal('fetch', f)

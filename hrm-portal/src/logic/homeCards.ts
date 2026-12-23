@@ -3,6 +3,7 @@
 import { plnLeft } from './loans'
 import type { LoanRow } from '@/stores/loans'
 import type { AdvanceRequest } from './requests'
+import { advAsked } from './workerRequests'
 import type { LeaveRow, LeavePolicy } from './leave'
 import { balance } from './leave'
 import { PAID_TYPES, TYPE_NAME, type PaidType } from './leaveBoard'
@@ -43,7 +44,7 @@ export function loanCard(rows: LoanRow[]): LoanCard {
 
 // ---- My advances ---------------------------------------------------------------------------------------------------------
 export interface AdvanceCard { none: boolean; toDeduct: number; nextDeduction: number; pendingCount: number; pendingAmount: number; latest: { amount: number; day: string; text: string } | null }
-const ADV_TEXT: Record<string, string> = { pending: 'waiting for your manager', approved: 'approved', paid: 'paid out, to be taken from your pay', cleared: 'taken from your pay', rejected: 'not approved' }
+const ADV_TEXT: Record<string, string> = { pending: 'with HR', approved: 'approved', paid: 'paid out, to be taken from your pay', cleared: 'taken from your pay', rejected: 'not approved' }
 /** An approved or paid advance is still to be deducted until payroll clears it. Workers repay by full deduction, so the next deduction is the whole of what is left, unless a manager split it. */
 export function advanceCard(rows: AdvanceRequest[]): AdvanceCard {
   const owing = rows.filter((a) => a.status === 'approved' || a.status === 'paid')
@@ -56,8 +57,8 @@ export function advanceCard(rows: AdvanceRequest[]): AdvanceCard {
   const pend = rows.filter((a) => a.status === 'pending')
   const l = rows[0]
   return {
-    none: rows.length === 0, toDeduct, nextDeduction, pendingCount: pend.length, pendingAmount: pend.reduce((s, a) => s + (Number(a.amount) || 0), 0),
-    latest: l ? { amount: Number(l.amount) || 0, day: dayMon(l.requestedAt), text: ADV_TEXT[l.status] || String(l.status) } : null,
+    none: rows.length === 0, toDeduct, nextDeduction, pendingCount: pend.length, pendingAmount: pend.reduce((s, a) => s + advAsked(a), 0),
+    latest: l ? { amount: l.status === 'pending' || l.status === 'rejected' ? advAsked(l) : Number(l.amount) || 0, day: dayMon(l.requestedAt), text: ADV_TEXT[l.status] || String(l.status) } : null,
   }
 }
 

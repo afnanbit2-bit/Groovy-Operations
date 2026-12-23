@@ -64,18 +64,16 @@ describe('attendance request state machine', () => {
 })
 
 describe('advance request', () => {
-  it('is always pending and carries the requester login, never approved', () => {
-    const r = buildAdvanceRequest(me, { amount: 5000, reason: 'Medical bill', plan: 2 }, 1)
+  it('is always pending, amount 0, carries the requester login, never approved, and has exactly the 9 keys the rules accept', () => {
+    const r = buildAdvanceRequest(me, { reason: 'Medical bill', wish: '5,000', amount: 9, plan: 2 } as never, 1)
     if ('error' in r) throw new Error(r.error)
-    expect(r.data.status).toBe('pending')
-    expect(r.data.requestedBy).toBe('sara')
-    expect(r.data.approvedBy).toBe('')
+    expect(r.data).toEqual({ employeeId: me.id, employeeName: me.name, reason: 'Medical bill', wishAmount: 5000, amount: 0, monthDeductionPlan: 1, requestedBy: 'sara', requestedAt: 1, status: 'pending' })
   })
-  it.each([['zero', 0], ['negative', -5], ['text', 'lots'], ['a fraction', 10.5]])('refuses an amount that is %s', (_n, amount) => expect('error' in buildAdvanceRequest(me, { amount, reason: 'x ok', plan: 1 }, 1)).toBe(true))
-  it('ignores any plan (a worker always asks for full deduction, plan 1) and refuses an empty reason', () => {
-    const r = buildAdvanceRequest(me, { amount: 100, reason: 'ok reason', plan: 5 }, 1)
-    expect('error' in r ? 0 : r.data.monthDeductionPlan).toBe(1)
-    expect('error' in buildAdvanceRequest(me, { amount: 100, reason: '  ', plan: 1 }, 1)).toBe(true)
+  it('the wish is optional: empty means 0, and a bad wish or a short reason is refused with the field named', () => {
+    const none = buildAdvanceRequest(me, { reason: 'Medical bill', wish: '' }, 1)
+    expect('error' in none ? -1 : none.data.wishAmount).toBe(0)
+    for (const wish of ['5k', '10.5', '-5', 'lots', '1000001']) expect(buildAdvanceRequest(me, { reason: 'Medical bill', wish }, 1)).toMatchObject({ field: 'wish' })
+    for (const reason of ['', '  ', 'abc', 'x'.repeat(301)]) expect(buildAdvanceRequest(me, { reason, wish: '' }, 1)).toMatchObject({ field: 'reason' })
   })
 })
 

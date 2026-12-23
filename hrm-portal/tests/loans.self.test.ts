@@ -41,7 +41,7 @@ describe('the worker screen', () => {
     expect([...cards].map((c) => c.getAttribute('data-loan'))).toEqual(['mine'])
     expect(q('[data-testid=my-loan-left]')!.textContent).toMatch(/9,000/)
     expect(q('[data-testid=my-loan-monthly]')!.textContent).toMatch(/3,000/)
-    expect(q('[data-testid=my-loan-months]')!.textContent).toBe('3')
+    expect(q('[data-testid=my-loan-monthly]')!.textContent).toMatch(/3 months left/)
     expect(q('[data-testid=my-loan-status]')!.textContent).toBe('Active')
     const qs = f.calls.filter((c) => c.collection === 'loans' && (c.op as string) === 'query')
     expect(qs.length).toBeGreaterThan(0)
@@ -58,7 +58,7 @@ describe('the worker screen', () => {
     f.denyRead.add('loans')
     await boot({ role: 'worker', path: '/loans', adapter: f })
     await settle()
-    expect(q('[data-testid=needs-rules]')!.textContent).toMatch(/cannot be shown here yet/)
+    expect(q('[data-testid=loans-denied]')!.textContent).toMatch(/cannot be shown right now/)
     expect(q('[data-testid=my-loans]')).toBeNull()
   })
   it('owners still get the full Loans screen', async () => {

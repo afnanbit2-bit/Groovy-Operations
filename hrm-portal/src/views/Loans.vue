@@ -18,19 +18,43 @@ import { useToast } from '@/composables'
 import { pkr } from '@/logic/payslip'
 import { isActiveEmployee } from '@/logic/active'
 import LoaderLogo from '@/components/LoaderLogo.vue'
+import { NOTE_MAX, rupees, type LoanWish } from '@/logic/workerRequests'
 
 const ls = useLoansStore()
 const es = useEmployeesStore()
 const who = useActor()
 const toast = useToast()
 const tab = ref<'active' | 'pending' | 'completed' | 'paused' | 'removed' | 'all'>('active')
-const dlg = ref<'' | 'new' | 'edit' | 'reject' | 'remove' | 'approve'>('')
+const dlg = ref<'' | 'new' | 'edit' | 'reject' | 'remove' | 'approve' | 'decide'>('')
 const target = ref('')
 const text = ref('')
 const err = ref('')
 const open = ref<Record<string, boolean>>({})
 const nf = ref({ employeeId: '', amount: '', months: '', reason: '', note: '', override: '' })
-onMounted(() => { if (who.isStaff.value) void ls.load() })
+onMounted(() => { if (who.isStaff.value) void ls.load().then(() => { if (ls.canDecide) void ls.loadWishes() }) })
+
+// ---- Requests from workers: the strip above the tabs, and the Decide dialog ----
+const WISH_MONTHS = [3, 4, 5, 6, 9]
+const dc = ref({ amount: '', months: 6, note: '', override: '', declining: false })
+const wishCur = computed<LoanWish | null>(() => ls.wishRows.find((r) => r._id === target.value) || null)
+const dPlan = computed(() => (dlg.value === 'decide' && wishCur.value ? ls.preview(wishCur.value.employeeId, dc.value.amount.replace(/[\s,]/g, ''), dc.value.months) : null))
+const dEach = computed(() => { const n = Number(dc.value.amount.replace(/[\s,]/g, '')); return Number.isInteger(n) && n > 0 ? Math.ceil(n / dc.value.months) : null })
+const dGo = computed(() => ls.busy || !!dPlan.value?.plan.problems.length || (ls.isOwner && !!dPlan.value?.plan.reasons.length && !dc.value.override.trim()))
+function decide(w: LoanWish) {
+  target.value = w._id
+  err.value = ''
+  dc.value = { amount: w.wishAmount > 0 ? String(w.wishAmount) : '', months: 6, note: '', override: '', declining: false }
+  dlg.value = 'decide'
+}
+async function decideGo() {
+  err.value = ''
+  await run(ls.decideWish(target.value, { amount: dc.value.amount, months: dc.value.months, note: dc.value.note, override: dc.value.override }))
+}
+async function declineGo() {
+  err.value = ''
+  if (!dc.value.declining) { dc.value.declining = true; return }
+  await run(ls.declineWish(target.value, dc.value.note))
+}
 
 const THEME: Record<string, [string, string]> = { active: ['Active', 'green'], pending: ['Pending', 'amber'], completed: ['Completed', 'gray'], paused: ['Paused', 'violet'], rejected: ['Rejected', 'red'], removed: ['Removed', 'gray'] }
 const count = (s: string) => ls.rows.filter((l) => l.status === s).length
@@ -109,6 +133,14 @@ async function approve(l: LoanRow) {
         <div class="kstat"><span class="l">Cleared YTD</span><span class="v">{{ pkr(ls.clearedYtd) }}</span><span class="s">Paid in full this year</span></div>
         <div class="kstat"><span class="l">Completing This Month</span><span class="v">{{ ls.completingThisMonth }}</span><span class="s">Last installment this month</span></div>
       </div>
+      <section v-if="ls.canDecide && ls.wishStatus === 'ready' && ls.wishes.length" class="wq-strip" data-testid="wish-strip">
+        <div class="hd"><b>Requests from workers</b><span class="sp" /><span class="pill gray" data-testid="wish-count">{{ ls.wishes.length }} waiting</span></div>
+        <div v-for="w in ls.wishes" :key="w._id" class="wq-qrow" :data-wish="w._id">
+          <span class="who">{{ w.employeeName }}</span><span class="why">{{ w.reason }}</span>
+          <span class="wish"><template v-if="w.wishAmount > 0">Wish <b>{{ rupees(w.wishAmount) }}</b></template><template v-else>No amount given</template></span>
+          <button class="btn pri sm" type="button" data-act="decide" :disabled="ls.busy" @click="decide(w)">Decide</button>
+        </div>
+      </section>
       <div class="tabs" role="tablist">
         <button v-for="t in ([['active', 'Active'], ['pending', 'Pending'], ['completed', 'Completed'], ['paused', 'Paused'], ['removed', 'Removed'], ['all', 'All']] as const)" :key="t[0]" class="tab" :class="{ on: tab === t[0] }" role="tab" type="button" :data-tab="t[0]" :aria-selected="tab === t[0]" @click="tab = t[0]">{{ t[1] }}<span class="tc">{{ t[0] === 'all' ? ls.rows.filter((l) => l.status !== 'removed').length : count(t[0]) }}</span></button>
       </div>
@@ -182,6 +214,27 @@ async function approve(l: LoanRow) {
       </div>
       <div v-if="err" class="se-err" role="alert" data-testid="dlg-error">{{ err }}</div>
       <template #footer><button class="btn out" type="button" data-close @click="dlg = ''">Cancel</button><button class="btn pri" type="button" data-testid="loan-go" :disabled="goDisabled" :title="whyOff({ off: !ls.writeOn })" @click="submitNew">{{ dlg === 'edit' ? 'Save changes' : ls.isOwner ? 'Approve loan' : 'Send to an owner for approval' }}</button></template>
+    </Dialog>
+    <Dialog v-if="dlg === 'decide' && wishCur" :title="'Loan request, ' + wishCur.employeeName" @close="dlg = ''">
+      <div class="wq-form" data-testid="decide-form">
+        <div class="kf"><span class="lbl">Their reason</span><div class="wq-read" data-testid="decide-reason">{{ wishCur.reason }}<br /><span class="muted">{{ wishCur.wishAmount > 0 ? 'They asked for ' + rupees(wishCur.wishAmount) + ' (a wish)' : 'No amount given' }}</span></div></div>
+        <div class="kf"><label for="dc-amt">Amount to lend</label><div class="wq-pre"><span>Rs</span><input id="dc-amt" v-model="dc.amount" class="inp" inputmode="numeric" data-testid="decide-amount" /></div></div>
+        <div class="kf"><span id="dc-mo" class="lbl">Months</span><div class="wq-chips" role="group" aria-labelledby="dc-mo"><button v-for="m in WISH_MONTHS" :key="m" type="button" class="wq-chip" :aria-pressed="dc.months === m" :data-m="m" @click="dc.months = m">{{ m }}</button></div></div>
+        <div v-if="dEach" class="sc-panel" data-testid="decide-preview">
+          <div class="r"><span>Each month</span><b>{{ rupees(dEach) }} for {{ dc.months }} months</b></div>
+          <div v-if="dPlan" class="r"><span>Total to repay</span><b>{{ dPlan.plan.total == null ? '-' : rupees(dPlan.plan.total) }}</b></div>
+          <p v-if="dPlan" class="muted" style="margin: 6px 0 0; font-size: 12.5px" data-testid="decide-staffinfo">Staff only: grade {{ dPlan.plan.grade || 'not set' }}<template v-if="dPlan.plan.limits?.ok">, most this grade can borrow {{ rupees(dPlan.plan.limits.maxAmount) }}</template>.
+            <template v-if="dPlan.plan.problems.length"><b style="color: var(--r-fg)"> {{ dPlan.plan.problems.map((p: any) => p.text).join(' ') }}</b></template>
+            <template v-else-if="dPlan.plan.reasons.length"><b> Not eligible: {{ dPlan.plan.reasons.map((r: any) => r.text).join(' ') }}</b></template>
+            <template v-else> Eligible.</template></p>
+        </div>
+        <div v-if="ls.isOwner && dPlan && !dPlan.plan.problems.length && dPlan.plan.reasons.length" class="kf"><label for="dc-ov">Override reason (owners only, needed when not eligible)</label><input id="dc-ov" v-model="dc.override" class="inp" maxlength="300" data-testid="decide-override" /></div>
+        <div class="kf"><label for="dc-note">{{ dc.declining ? 'Why is it not approved?' : 'Note for the worker' }} <span class="muted">{{ dc.declining ? 'needed' : 'optional when approving' }}</span></label>
+          <textarea v-if="dc.declining" id="dc-note" v-model="dc.note" class="inp ta" :class="{ bad: !!err }" rows="3" :maxlength="NOTE_MAX" placeholder="The worker will read this" data-testid="decide-note" />
+          <input v-else id="dc-note" v-model="dc.note" class="inp" :maxlength="NOTE_MAX" placeholder="Shown to the worker on their Loans screen" data-testid="decide-note" /></div>
+      </div>
+      <div v-if="err" class="se-err" role="alert" data-testid="dlg-error">{{ err }}</div>
+      <template #footer><button class="btn out" type="button" data-testid="decide-decline" :disabled="ls.busy" @click="declineGo">{{ dc.declining ? 'Confirm decline' : 'Decline' }}</button><button class="btn pri" type="button" data-testid="decide-go" :disabled="dGo" @click="decideGo">Approve loan</button></template>
     </Dialog>
     <Dialog v-if="dlg === 'approve'" title="Approve loan" @close="dlg = ''">
       <p class="muted" style="margin: 0 0 8px; font-size: 13px">{{ cur?.employeeName }}</p>

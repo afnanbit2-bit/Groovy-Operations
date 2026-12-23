@@ -96,8 +96,8 @@ function devDeductLater(): boolean {
   }
 }
 /**
- * `?devloan=` (localhost simulation only, read once when the in-memory data is built) shapes the worker's loan_limits: `none` = no document yet, `notok` = ok:false, `denied` = the rules refuse the read,
- * `pending` = a request is already waiting, `rejected` = HR did not approve the last request, `active` = the worker has a running loan. Otherwise the figures are the staff ppolLoanLimits of the fixture people.
+ * `?devloan=` (localhost simulation only, read once when the in-memory data is built) shapes the worker's loan requests: `denied` = the rules refuse the read, `pending` = a request is already
+ * with HR, `rejected` = HR did not approve the last request, `approved` = HR approved it, `active` = the worker has a running loan. Otherwise the worker has sent none.
  */
 export function devLoan(): string {
   try {
@@ -237,25 +237,25 @@ export function devFixtureAdapter(opts: { hierarchy?: boolean; floor?: boolean; 
   fx.hrm_policies.main = { ...(fx.hrm_policies.main as Record<string, unknown>), ...p6.policy }
   // the copy a worker reads for their own Attendance (hrm_public/shifts), as a policy save leaves it. `?devmirror=off` leaves it out: a worker's days then show hours only.
   if (!devMirrorOff()) pub.shifts = shiftMirrorOf(fx.hrm_policies.main as Record<string, unknown>, Date.now() - 86400000, 'Afnan')
-  // what each person may borrow (loan_limits/{employee id}), as an owner's policy save or opening Loans leaves it
+  // what each person may borrow (loan_limits/{employee id}), as an owner's policy save or opening Loans leaves it (staff side only: workers never read it)
   const limits: Record<string, Record<string, unknown>> = {}
   const lp = devLoan()
-  if (lp !== 'none')
-    for (const [id, e] of Object.entries(employees)) {
-      const d = loanLimitOf({ ...e, _id: id }, fx.hrm_policies.main as Record<string, unknown>, Date.now() - 86400000, 'Afnan')
-      if (d && e.status !== 'inactive') limits[id] = lp === 'notok' && id === 'EMP-0042' ? { ...d, ok: false, maxAmount: 0, maxMonths: 0, cap: 0 } : d
-    }
-  const reqs: Record<string, Record<string, unknown>> = {}
-  if ((lp === 'pending' || lp === 'rejected') && limits['EMP-0042']) {
-    const L0 = limits['EMP-0042']
-    const principal = Math.min(30000, Number(L0.maxAmount))
-    reqs['EMP-0042'] = { id: 'req-EMP-0042', employeeId: 'EMP-0042', employeeName: 'Sara Ahmed', reason: 'School fees for the new term.', startMonth: '', endMonth: '', paidVia: '', paidOn: '', notes: '', approvedBy: '', approvedAt: null, override: null, status: lp === 'rejected' ? 'rejected' : 'pending', remainingBalance: principal, paymentHistory: [], eligibility: { ok: true, reasons: [] },
-      requestedBy: 'dev-worker', requestedByName: 'Sara Ahmed', requestedAt: Date.now() - 3600000, createdVia: 'policy', calcInstallment: Math.ceil(principal / 6), calcMonths: 6, gradeAtApproval: L0.grade, principal, interestAmount: 0, totalAmount: principal, monthlyDeduction: Math.ceil(principal / 6), totalMonths: 6, basisAmount: L0.basisAmount, basisKind: L0.basisKind,
-      ...(lp === 'rejected' ? { rejectedBy: 'afnan', rejectedAt: Date.now() - 1800000, rejectReason: 'Please ask again next month.' } : {}) }
+  for (const [id, e] of Object.entries(employees)) {
+    const d = loanLimitOf({ ...e, _id: id }, fx.hrm_policies.main as Record<string, unknown>, Date.now() - 86400000, 'Afnan')
+    if (d && e.status !== 'inactive') limits[id] = d
   }
+  // worker loan requests (loan_requests/{employee id}_{requestedAt}): a reason and a wish; HR's decision adds the amount, the months and a note
+  const reqs: Record<string, Record<string, unknown>> = {}
+  const at0 = Date.now() - 3600000
+  const wish = (id: string, name: string, login: string, reason: string, wishAmount: number, at: number, over: Record<string, unknown> = {}) => (reqs[`${id}_${at}`] = { employeeId: id, employeeName: name, reason, wishAmount, requestedBy: login, requestedAt: at, status: 'pending', ...over })
+  if (lp === 'pending') wish('EMP-0042', 'Sara Ahmed', 'dev-worker', 'School fees for the new term.', 30000, at0)
+  if (lp === 'rejected') wish('EMP-0042', 'Sara Ahmed', 'dev-worker', 'School fees for the new term.', 30000, at0, { status: 'declined', decidedBy: 'mustafa', decidedAt: at0 + 1800000, decisionNote: 'Please ask again next month.' })
+  if (lp === 'approved') wish('EMP-0042', 'Sara Ahmed', 'dev-worker', 'School fees for the new term.', 30000, at0, { status: 'approved', decidedBy: 'mustafa', decidedAt: at0 + 1800000, decisionNote: 'Approved for 6 months.', approvedAmount: 24000, approvedMonths: 6 })
   if (lp === 'active') Object.assign(employees['EMP-0042'], { loanBalance: 12000, loanMonthlyDeduction: 3000 })
+  // another worker's waiting request: what HR sees in "Requests from workers"
+  wish('EMP-0043', employees['EMP-0043'] ? String((employees['EMP-0043'] as Record<string, unknown>).name || 'Another worker') : 'Another worker', 'dev-other', 'Roof repair at home.', 40000, at0 - 86400000)
   const fake = new FakeAdapter({ loan_limits: limits, loan_requests: reqs, employees, user_profiles: profiles, hrm_public: { ...pub, ...(cd ? { birthdays: cd.birthdays } : {}) }, ...p2, ...(cd ? { leave_requests: { ...p2.leave_requests, ...cd.leave_requests } } : {}), ...fx, ...phase5Fixtures(), advance_requests: { ...p2.advance_requests, ...p6.advance_requests, ...(cd ? cd.advance_requests : {}) }, payslips: { ...p2.payslips, ...phase7Slips(employees), ...(opts.floor ? floorOtSlip() : {}) }, loans: { ...p6.loans, ...(cd ? cd.loans : {}) }, employee_exits: p6.employee_exits, pay_rates: p6.pay_rates, ...(opts.p6 ? { user_accounts: p6.user_accounts } : {}), increment_logs: p6.increment_logs })
-  if (lp === 'denied') fake.denyRead.add('loan_limits')
+  if (lp === 'denied') fake.denyRead.add('loan_requests')
   // the same shape rules the live Firestore rules apply to job_openings: a screen cannot pass here and be refused there
   fake.writeRules.set('job_openings', openingRuleCheck)
   return fake

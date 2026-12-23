@@ -308,7 +308,7 @@ export class ScopedStore {
     await this.adapter.set(def.collection, id, data, { merge: false })
   }
 
-  /** A worker writes THEIR ONE document whose id is their employee id (loan_requests): every key on the whitelist, `employeeId` and `id` tied to the id, `requestedBy` their login name, the `initial` values held. */
+  /** A worker writes their own document under the id `{employee id}_{requestedAt}` (loan_requests): every key on the whitelist, `employeeId` tied to the worker, `requestedBy` their login name, the `initial` values held. */
   async createOwnDoc(doctype: string, data: Record<string, unknown>): Promise<string> {
     this.refuseIfReadOnly()
     const def = doctypeDef(doctype)
@@ -322,18 +322,10 @@ export class ScopedStore {
     if (data.employeeId !== empId) throw new ScopeError(`${doctype}: a worker may only create their own records`)
     if (data[c.requestedBy] !== this.actor.username.toLowerCase()) throw new ScopeError(`${doctype}: the request must be sent in your own name`)
     for (const [k, v] of Object.entries(c.initial)) if (JSON.stringify(data[k]) !== JSON.stringify(v)) throw new ScopeError(`${doctype}: "${k}" must start as ${JSON.stringify(v)}`)
-    await this.adapter.set(def.collection, empId, data, { merge: false })
-    return empId
-  }
-  /** A worker withdraws their own document (the id is their employee id). */
-  async deleteOwnDoc(doctype: string): Promise<void> {
-    this.refuseIfReadOnly()
-    const def = doctypeDef(doctype)
-    if (!def.ownIdDoc) throw new ScopeError(`${doctype}: is not deletable by its own id`)
-    if (this.isStaff()) throw new ScopeError(`${doctype}: only a worker withdraws their own`)
-    const empId = await this.resolveEmpId()
-    if (!empId) throw new ScopeError(`${doctype}: your employee record is not known yet`)
-    await this.adapter.remove(def.collection, empId)
+    if (typeof data.requestedAt !== 'number') throw new ScopeError(`${doctype}: requestedAt is missing`)
+    const id = `${empId}_${data.requestedAt}`
+    await this.adapter.set(def.collection, id, data, { merge: false })
+    return id
   }
 
   // ------------------------------------------------------------------------------------------------------------------
