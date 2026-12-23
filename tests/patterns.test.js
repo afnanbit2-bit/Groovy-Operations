@@ -1302,7 +1302,7 @@ module.exports=async function(){
       s.eq(u+(shown?' gets the card':' gets nothing'),/ptn-dash-widget/.test(html),shown);
     }
     const {a}=dashApp(dashStore(),SESS.afnan);
-    s.ok('the placeholder is SYNCHRONOUS — the dashboard never waits on a read',/id="ptn-dash-body"[^>]*>Loading…</.test(a.run('renderPatternDashboardWidget()')));
+    s.ok('the placeholder is SYNCHRONOUS — the dashboard never waits on a read',/id="ptn-dash-body"[^>]*><div class="gv-loader-sec">/.test(a.run('renderPatternDashboardWidget()')));
     s.eq('…and rendering it reads nothing at all',J(a.reads),J({}));
   }
 

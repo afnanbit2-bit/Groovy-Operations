@@ -856,7 +856,7 @@ function _hleavePaint(){
   });
   root.appendChild(tabs);
   if(u.msg){const m=_hleaveN('div',null,u.msg);m.style.cssText='margin-bottom:10px;font-weight:600;color:'+(u.msgErr?'var(--accent-danger)':'var(--accent-success)');root.appendChild(m);}
-  if(u.loading&&!u.rows){root.appendChild(_hleaveN('div','empty','Loading…'));return;}
+  if(u.loading&&!u.rows){root.appendChild(gvLoaderNode('Loading'));return;}
   if(u.tab==='new'){_hleavePaintForm(root,pol);return;}
   if(!u.rows){return;}
   if(u.tab==='balances'){_hleavePaintBalances(root,pol);return;}

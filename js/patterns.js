@@ -2930,7 +2930,7 @@ function renderPatternDashboardWidget(){
       <div style="font-weight:700;font-size:14px">Pattern Hub</div>
       <div style="font-size:12px;color:var(--muted)">Open ›</div>
     </div>
-    <div id="ptn-dash-body" style="font-size:13px;color:var(--muted);margin-top:6px">Loading…</div>
+    <div id="ptn-dash-body" style="font-size:13px;color:var(--muted);margin-top:6px">${gvLoaderSection('Loading')}</div>
   </div>`;
 }
 
@@ -2962,7 +2962,7 @@ window.ptnDashRetry=function(){
   if(_ptnNoticesFailed)_ptnNoticesLoaded=false;
   _ptnPoReady=false;_ptnPoLoading=null;
   const el=document.getElementById('ptn-dash-body');
-  if(el)el.textContent='Loading…';
+  if(el)el.innerHTML=gvLoaderSection('Loading');
   _ptnPopulateDashboard();
   return true;
 };

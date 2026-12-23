@@ -9,6 +9,7 @@ import { usePayslipsStore } from '@/stores/payslips'
 import { pkr, slipPeriod, slipStatus, slipView, type SlipRecord } from '@/logic/payslip'
 import { whenText } from '@/logic/dates'
 import { printPayslip } from '@/components/printPayslip'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const ps = usePayslipsStore()
 const open = ref<SlipRecord | null>(null)
@@ -24,7 +25,7 @@ onMounted(() => void ps.load())
 
 <template>
   <div class="pgw" data-testid="payslips">
-    <div v-if="ps.status === 'loading' || ps.status === 'idle'" class="muted">Loading your payslips.</div>
+    <LoaderLogo v-if="ps.status === 'loading' || ps.status === 'idle'" label="Loading your payslips" />
     <NeedsRules v-else-if="ps.status === 'unlinked'" title="No payslips linked to this login" text="Your login is not linked to an employee record yet, so there is nothing to look up. Ask HR." />
     <NeedsRules v-else-if="ps.status === 'denied'" title="Payslips could not be read" text="The server refused the request. Sign out and in again, then ask HR if it stays this way." />
     <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load your payslips. Check your connection and try again.</span></div>

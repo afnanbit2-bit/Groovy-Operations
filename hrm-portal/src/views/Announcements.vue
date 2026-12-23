@@ -11,6 +11,7 @@ import { useFeature, useToast } from '@/composables'
 import { BODY_MAX, TITLE_MAX, audienceKind, audienceOptions, audienceSize, isExpired, whenText as occ, type Announcement } from '@/logic/announcements'
 import { addDays } from '@/logic/leave'
 import { whenText, stamp } from '@/logic/dates'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const a = useAnnouncementsStore()
 const toast = useToast()
@@ -58,7 +59,7 @@ async function gotIt(id: string | undefined) {
 <template>
   <div class="pgw ag-pg" data-testid="announcements">
     <NeedsRules v-if="!on" title="Announcements are not switched on yet" text="Announcements are stored in new collections (announcements and announcement_reads) whose rules still have to be published. Until then nothing is read or posted." flag="VITE_ANNOUNCEMENTS" />
-    <div v-else-if="a.status === 'loading' || a.status === 'idle'" class="muted">Loading announcements.</div>
+    <LoaderLogo v-else-if="a.status === 'loading' || a.status === 'idle'" label="Loading announcements" />
     <NeedsRules v-else-if="a.status === 'denied'" title="Announcements are not switched on on the server yet" text="The server refused the read: the announcements rules are not published (or this login is not allowed). Nothing was loaded or saved." flag="VITE_ANNOUNCEMENTS" />
     <div v-else-if="a.status === 'error'" class="bn red" role="alert"><span>Could not load announcements. Check your connection and try again.</span></div>
     <template v-else>

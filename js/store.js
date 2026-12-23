@@ -763,7 +763,7 @@ async function onIssPoInput(raw){
   const bodyEl=document.getElementById('iss-po-body');
   _poIssueData=null;
   if(!raw.trim()){statusEl.innerHTML='';bodyEl.innerHTML='';return;}
-  statusEl.innerHTML='<span class="spinner"></span>';
+  statusEl.innerHTML=gvLoaderHtml(22,'Looking up the PO',true);
   try{
     const matches=await fsQueryWhere('pos','id',normalized,1);
     if(!matches.length){statusEl.innerHTML='<span style="color:var(--muted)">PO not found</span>';bodyEl.innerHTML='';return;}
@@ -1216,7 +1216,7 @@ function _ilErrorHTML(err){
 function _ilEsc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 window.ilRetryLoad=async function(){
   const body=document.getElementById('il-body');
-  if(body)body.innerHTML='<div class="empty" style="padding:22px;text-align:center">Loading…</div>';
+  if(body)body.innerHTML=gvLoaderSection('Loading');
   await loadStoreTransactions('full',true);
   const m=document.getElementById('main-content');
   if(m&&currentPage==='store-log'){m.innerHTML=renderStoreLog();refreshIssueLog();}

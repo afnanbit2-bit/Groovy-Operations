@@ -21,6 +21,7 @@ import { addDays } from '@/logic/leave'
 import { fmtDate, fmtTime12 } from '@/logic/format'
 import { isActiveEmployee } from '@/logic/active'
 import { whyOff } from '@/data/offReasons'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const att = useAttendanceStore()
 const session = useSession()
@@ -237,7 +238,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
   <div v-else class="pgw" data-testid="attendance">
     <PageActions><button class="btn pri" type="button" data-testid="open-corr" @click="openCorr()">Corrections</button></PageActions>
 
-    <div v-if="status === 'loading'" class="muted">Loading attendance.</div>
+    <LoaderLogo v-if="status === 'loading'" label="Loading attendance" />
     <NeedsRules v-else-if="att.baseStatus === 'denied'" title="This login cannot read attendance yet" text="The rules do not let this account read the people list the attendance screens need." />
     <div v-else-if="status === 'error'" class="bn red" role="alert"><span>Could not load attendance. Check your connection and try again.</span><button class="btn out sm" type="button" data-testid="att-retry" style="margin-left: auto" @click="load()">Try again</button></div>
 

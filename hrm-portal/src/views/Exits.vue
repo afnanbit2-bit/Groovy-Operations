@@ -18,6 +18,7 @@ import { whyOff } from '@/data/offReasons'
 
 const session = useSession()
 import * as X from '@/logic/exits'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const xs = useExitsStore()
 const ps = useDefsStore()
@@ -94,7 +95,7 @@ async function saveGrat() {
   <div v-if="!xs.canManage" class="pgw" data-testid="exits-denied"><NeedsRules title="Afnan, Ammar and Mustafa only." text="Exits are handled by Afnan, Ammar and Mustafa. Ask one of them if you need something here." /></div>
   <div v-else class="pgw" data-testid="exits">
     <PageActions><button v-if="xs.status === 'ready' && xs.pol.active && !session.isQa.value" class="btn pri" type="button" data-testid="start-exit" :title="whyOff({ off: !xs.writeOn })" @click="show('start')">Start an exit</button></PageActions>
-    <div v-if="xs.status === 'idle' || xs.status === 'loading'" class="muted">Loading exits.</div>
+    <LoaderLogo v-if="xs.status === 'idle' || xs.status === 'loading'" label="Loading exits" />
     <NeedsRules v-else-if="xs.status === 'denied'" title="This login cannot read exits" text="The rules let Afnan, Ammar and Mustafa read exits. Nothing was loaded." />
     <div v-else-if="xs.status === 'error'" class="bn red" role="alert"><span>Could not load the exits. Check your connection and try again.</span></div>
     <template v-else>

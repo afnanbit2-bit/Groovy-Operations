@@ -3010,7 +3010,7 @@ function renderMarketingDashboardWidget(){
       <div style="font-weight:700;font-size:12px;letter-spacing:.07em;text-transform:uppercase">Marketing</div>
       <div style="font-size:12px;color:var(--muted)">Dispatch Log ›</div>
     </div>
-    <div id="mkt-dash-body" style="font-size:14px;color:var(--muted);margin-top:6px">Loading…</div>
+    <div id="mkt-dash-body" style="font-size:14px;color:var(--muted);margin-top:6px">${gvLoaderSection('Loading')}</div>
   </div>`;
 }
 

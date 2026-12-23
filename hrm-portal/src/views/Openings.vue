@@ -13,6 +13,7 @@ import { useRecruitmentStore } from '@/stores/recruitment'
 import { useJobDraftStore } from '@/stores/jobDraft'
 import * as R from '@/logic/recruitment'
 import { fmtDate } from '@/logic/format'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const rs = useRecruitmentStore()
 const status = ref('')
@@ -75,7 +76,7 @@ function saved(id: string) {
 <template>
   <div v-if="!rs.isStaff" class="pgw" data-testid="recruit-denied"><NeedsRules title="Owners and managers only." text="This screen is for owners and managers. Ask one of them if you need something here." /></div>
   <HiringRequestForm v-else-if="posting && canPost" :key="editId || 'new'" :initial="initial" :edit-id="editId" @exit="posting = false" @saved="saved" />
-  <div v-else-if="rs.status === 'idle' || rs.status === 'loading'" class="pgw muted" data-testid="openings">Loading hiring requests.</div>
+  <div v-else-if="rs.status === 'idle' || rs.status === 'loading'" class="pgw" data-testid="openings"><LoaderLogo label="Loading hiring requests" /></div>
   <div v-else-if="rs.status === 'denied'" class="pgw" data-testid="openings"><NeedsRules title="Recruitment is not switched on on the server yet" text="The server refused the read: the recruitment collections (job_openings, job_applicants, interviews, onboarding_tasks) have no published rules yet, or this login is not allowed. Nothing was loaded or saved." flag="VITE_RECRUITMENT_WRITE" /></div>
   <div v-else-if="rs.status === 'error'" class="pgw" data-testid="openings"><div class="bn red" role="alert"><span>Could not load the hiring requests. Check your connection and try again.</span></div></div>
   <HiringDetail v-else-if="openId" :id="openId" @back="toList" @edit="edit" />

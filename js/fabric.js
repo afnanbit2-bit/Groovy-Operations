@@ -21,16 +21,10 @@ let _fabBusy=false;           // re-entrancy guard: blocks double-submit/dupes
 function _fabShowBusy(on,label){
   let el=document.getElementById('fab-busy');
   if(on){
-    if(!document.getElementById('fab-busy-style')){
-      const st=document.createElement('style');st.id='fab-busy-style';
-      st.textContent='@keyframes fabspin{to{transform:rotate(360deg)}}';document.head.appendChild(st);
-    }
     if(!el){
       el=document.createElement('div');el.id='fab-busy';
       el.style.cssText='position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(20,20,22,.34)';
-      el.innerHTML=`<div style="display:flex;flex-direction:column;align-items:center;gap:10px;background:var(--dark);color:var(--on-dark);padding:16px 24px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25)">
-        <svg width="26" height="26" viewBox="0 0 50 50" style="animation:fabspin .8s linear infinite"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray="80 50"/></svg>
-        <span id="fab-busy-label" style="font-size:13px;letter-spacing:.02em">Working…</span></div>`;
+      el.innerHTML=gvLoaderHtml(96,'Working…').replace('<span class="gv-sr">','<span class="gv-sr" id="fab-busy-label">');  // bare G wing logo, no box, hidden label
       document.body.appendChild(el);
     }
     const lbl=document.getElementById('fab-busy-label');if(lbl)lbl.textContent=label||'Working…';
@@ -2199,7 +2193,7 @@ function renderDrawstrings(){
   if(!_dsLoaded){
     if(_dsLoadErr)return '<div class="empty" style="padding:24px;text-align:center">Could not load drawstrings: '+_gpEsc(_dsLoadErr)+'<div style="margin-top:10px"><button class="btn-sm" onclick="window.dsRetryLoad()">Retry</button></div></div>';
     loadDrawstrings().then(_dsRerender);
-    return '<div style="padding:32px;text-align:center"><span class="spinner"></span><div style="margin-top:10px;color:var(--muted);font-size:14px">Loading drawstrings…</div></div>';
+    return gvLoaderSection('Loading drawstrings');
   }
   const total=allDrawstrings.reduce((s,d)=>s+(d.balance||0),0);
   const low=allDrawstrings.filter(d=>_dsAlertLevel(d).label==='Low').length;

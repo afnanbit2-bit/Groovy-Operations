@@ -16,6 +16,7 @@ import { POLICY_DEFS, policyParse } from '@/logic/policy'
 import { useToast } from '@/composables'
 import { whyOff } from '@/data/offReasons'
 import { fmtDate, fmtTime12, karachiWhen } from '@/logic/format'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const ps = useDefsStore()
 // Logins is read only but owner only: managers read the rest of the Policy Engine, not who has a login (the server refuses them too).
@@ -92,7 +93,7 @@ async function go() {
   <div v-if="!ps.isStaff" class="pgw" data-testid="policy-denied"><NeedsRules title="Owners and managers only." text="Policy is for owners and managers. Ask one of them if you need something here." /></div>
   <div v-else class="pgw" data-testid="policy">
     <span class="muted" style="font-size: 12.5px">Configurable HR rules. Changes are logged and everyone is told.<template v-if="showLogins"> <a href="#logins" data-testid="jump-logins" @click.prevent="jumpLogins">Jump to Logins</a></template></span>
-    <div v-if="ps.status === 'idle' || ps.status === 'loading'" class="muted">Loading policy.</div>
+    <LoaderLogo v-if="ps.status === 'idle' || ps.status === 'loading'" label="Loading policy" />
     <NeedsRules v-else-if="ps.status === 'denied'" title="This login cannot read the policy" text="The rules let owners and managers read it. Nothing was loaded." />
     <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load the policy. Check your connection and try again.</span></div>
     <template v-else>

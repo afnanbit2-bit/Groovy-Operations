@@ -4,6 +4,7 @@ import { onMounted } from 'vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import { useDefsStore } from '@/stores/policy'
 import { karachiWhen } from '@/logic/format'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const ps = useDefsStore()
 onMounted(() => void ps.load())
@@ -14,7 +15,7 @@ const show = (v: unknown) => (typeof v === 'string' ? v || '(blank)' : JSON.stri
   <div v-if="!ps.isStaff" class="pgw" data-testid="policylog-denied"><NeedsRules title="Owners and managers only." text="The change log is for owners and managers." /></div>
   <div v-else class="pgw" data-testid="policy-log">
     <div><h2 style="margin: 0; font-size: 18px">Recent Policy Changes</h2><span class="muted" style="font-size: 12.5px">Every change is logged with who made it and who it touched.</span></div>
-    <div v-if="ps.status === 'idle' || ps.status === 'loading'" class="muted">Loading the log.</div>
+    <LoaderLogo v-if="ps.status === 'idle' || ps.status === 'loading'" label="Loading the log" />
     <NeedsRules v-else-if="ps.status === 'denied'" title="This login cannot read the log" text="Nothing was loaded." />
     <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load the log. Check your connection and try again.</span></div>
     <section v-else class="kcard"><div class="kcb">

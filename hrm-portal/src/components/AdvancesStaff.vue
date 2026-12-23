@@ -15,6 +15,7 @@ import { pkr } from '@/logic/payslip'
 import { fmtDate } from '@/logic/format'
 import { ADV_REASON_MAX } from '@/logic/advances'
 import { isActiveEmployee } from '@/logic/active'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const as = useAdvancesStore()
 const es = useEmployeesStore()
@@ -74,7 +75,7 @@ const doClear = () => run(as.clearActive(text.value, word.value, shown.value))
       <button v-if="as.canClear && as.activeTotal > 0" class="btn out" type="button" data-testid="clear-open" :title="whyOff({ off: !as.writeOn })" style="color: var(--r-fg)" @click="open('clear')">Clear active advances</button>
       <button v-if="as.status === 'ready'" class="btn pri" type="button" data-testid="new-advance" :title="whyOff({ off: !as.writeOn })" @click="open('new')">+ New Advance Request</button>
     </PageActions>
-    <div v-if="as.status === 'idle' || as.status === 'loading'" class="muted">Loading advances.</div>
+    <LoaderLogo v-if="as.status === 'idle' || as.status === 'loading'" label="Loading advances" />
     <NeedsRules v-else-if="as.status === 'denied'" title="This login cannot read advances" text="The rules let owners and managers read advance requests. Ask an owner to check your access." />
     <div v-else-if="as.status === 'error'" class="bn red" role="alert"><span>Could not load the advances. Check your connection and try again.</span></div>
     <template v-else>

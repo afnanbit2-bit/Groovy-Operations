@@ -6,6 +6,7 @@ import NeedsRules from '@/components/NeedsRules.vue'
 import { useAttendanceStore } from '@/stores/attendance'
 import { useMissedOutStore } from '@/stores/missedOut'
 import { dayShort, dowShort, type WorkerDay, type WorkerMonth } from '@/logic/workerAttendance'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const att = useAttendanceStore()
 const missedOut = useMissedOutStore()
@@ -38,7 +39,7 @@ const pips = (n: number, limit: number) => Array.from({ length: limit }, (_, i) 
 
 <template>
   <div class="pgw wa" data-testid="attendance">
-    <div v-if="status === 'loading'" class="muted" role="status">Loading your attendance.</div>
+    <LoaderLogo v-if="status === 'loading'" label="Loading your attendance" />
     <NeedsRules v-else-if="status === 'denied'" title="This login cannot read attendance yet" text="The rules do not let this account read its own record." />
     <div v-else-if="status === 'error'" class="bn red" role="alert"><span>Could not load your attendance. Check your connection and try again.</span><button class="btn out sm" type="button" data-testid="att-retry" style="margin-left: auto" @click="load()">Try again</button></div>
     <section v-else-if="status === 'unset'" class="wa-card wa-empty" data-testid="wa-unset"><b>No days yet</b><span class="muted">Your attendance is not set up yet. Ask HR.</span></section>

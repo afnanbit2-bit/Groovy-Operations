@@ -577,25 +577,36 @@ _gvUpdStart();
 //   • Blocking buffer  (showLoader/hideLoader/withLoader) — for saves/submits
 //   • Top progress bar (auto) — background reads + page navigation
 //   • Skeleton         (gvSkeleton) — first paint of a section
-//   • Button spinner   (gvBtnBusy/gvBtnDone) — a single button's own action
+//   • Button busy      (gvBtnBusy/gvBtnDone) — a single button's own action
+//  Every blocking / section / button loader shows the animated G wing logo
+//  (assets/groovy-loader.webp, animated WebP with soft alpha), BARE: no box behind it, no visible text.
 //  Auto-wired to every Firestore op in __bootApp so any slow action shows
 //  feedback with NO per-callsite changes; also exposed for explicit use.
 // ════════════════════════════════════════════════════════════════════════
 let _gvBufCount=0,_gvBufTimer=null,_gvOpCount=0,_gvBarTimer=null;
+// The G wing loader as HTML: the bare animated WebP plus a visually hidden label (role=status) for screen readers.
+// px = rendered width (the WebP is 480x300, 8:5); inline=true sizes by HEIGHT instead, for beside-a-label use.
+function gvLoaderHtml(px,srLabel,inline){
+  const lbl=String(srLabel||'Loading').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const n=Math.max(8,Math.round(Number(px)||(inline?22:64)));
+  return '<span class="gv-loader'+(inline?' gv-loader-in':'')+'"'+(inline?'':' role="status"')+' style="--gv-ld:'+n+'px"><img class="gv-loader-img" src="/assets/groovy-loader.webp" alt="" decoding="async">'+(inline&&!srLabel?'':'<span class="gv-sr">'+lbl+'</span>')+'</span>';
+}
+// Section placeholder: the loader centred on its own, nothing else around it.
+function gvLoaderSection(srLabel,px){return '<div class="gv-loader-sec">'+gvLoaderHtml(px||64,srLabel)+'</div>';}
 function _gvEnsureNodes(){
   if(!document.getElementById('gv-progress')){
     const b=document.createElement('div');b.id='gv-progress';b.innerHTML='<div class="gv-bar"></div>';document.body.appendChild(b);
   }
   if(!document.getElementById('gv-overlay')){
     const o=document.createElement('div');o.id='gv-overlay';
-    o.innerHTML='<div class="gv-buffer"><svg width="26" height="26" viewBox="0 0 50 50"><circle cx="25" cy="25" r="20" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-dasharray="80 50"/></svg><span class="gv-buffer-lbl" id="gv-buffer-lbl">Working…</span></div>';
+    o.innerHTML='<div class="gv-buffer">'+gvLoaderHtml(96,'Working…').replace('<span class="gv-sr">','<span class="gv-sr" id="gv-buffer-lbl">')+'</div>';
     document.body.appendChild(o);
   }
 }
 // Blocking buffer overlay (ref-counted; 25s safety auto-clear).
 function showLoader(label){
   _gvEnsureNodes();_gvBufCount++;
-  const l=document.getElementById('gv-buffer-lbl');if(l)l.textContent=label||'Working…';
+  const l=document.getElementById('gv-buffer-lbl');if(l)l.textContent=label||'Working…';  // hidden label only: the logo is shown bare
   document.getElementById('gv-overlay')?.classList.add('on');
   clearTimeout(_gvBufTimer);_gvBufTimer=setTimeout(()=>{_gvBufCount=0;document.getElementById('gv-overlay')?.classList.remove('on');},25000);
 }
@@ -628,12 +639,21 @@ function gvSkeleton(rows){
 // Inline button spinner: lock a button + show a spinner while its action runs.
 function gvBtnBusy(btn,label){
   if(!btn)return;btn.disabled=true;btn.dataset.gvHtml=btn.innerHTML;
-  btn.innerHTML='<span class="spinner" style="border-top-color:currentColor;vertical-align:-2px"></span>'+(label?' '+label:'');
+  btn.innerHTML=gvLoaderHtml(22,label?'':'Working…',true)+(label?' '+label:'');  // the button keeps its own label, the logo sits beside it
 }
 function gvBtnDone(btn){
   if(!btn)return;btn.disabled=false;if(btn.dataset.gvHtml!=null){btn.innerHTML=btn.dataset.gvHtml;delete btn.dataset.gvHtml;}
 }
 window.showLoader=showLoader;window.hideLoader=hideLoader;window.withLoader=withLoader;
+// Same thing as DOM nodes, for modules that never assign innerHTML (they build with createElement / textContent).
+function gvLoaderNode(srLabel,px){
+  const w=document.createElement('div');w.className='gv-loader-sec';
+  const l=document.createElement('span');l.className='gv-loader';l.setAttribute('role','status');l.style.setProperty('--gv-ld',Math.round(Number(px)||64)+'px');
+  const i=document.createElement('img');i.className='gv-loader-img';i.src='/assets/groovy-loader.webp';i.alt='';
+  const t=document.createElement('span');t.className='gv-sr';t.textContent=String(srLabel||'Loading');
+  l.appendChild(i);l.appendChild(t);w.appendChild(l);return w;
+}
+window.gvLoaderHtml=gvLoaderHtml;window.gvLoaderNode=gvLoaderNode;window.gvLoaderSection=gvLoaderSection;
 window.gvSkeleton=gvSkeleton;window.gvBtnBusy=gvBtnBusy;window.gvBtnDone=gvBtnDone;
 // Auto-write buffer: a save that runs >260ms raises the blocking buffer; fast
 // writes show nothing (no flicker). Skipped while the Fabric section's own

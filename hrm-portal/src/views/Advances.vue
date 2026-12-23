@@ -8,6 +8,7 @@ import { useSession } from '@/auth/session'
 import { useFeature, useToast } from '@/composables'
 import { ADVANCE_REASON_MAX, planText } from '@/logic/requests'
 import { pkr } from '@/logic/payslip'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const rq = useRequestsStore()
 const session = useSession()
@@ -52,7 +53,7 @@ async function send() {
         </div>
         <div class="sb-list">
           <h3 style="margin: 4px 0 0; font-size: 14px">My requests</h3>
-          <div v-if="rq.advStatus === 'loading' || rq.advStatus === 'idle'" class="muted">Loading.</div>
+          <LoaderLogo v-if="rq.advStatus === 'loading' || rq.advStatus === 'idle'" label="Loading" />
           <div v-else-if="rq.advStatus === 'denied'" class="emp" data-testid="adv-denied"><b>Your advances cannot be shown here yet</b><p>This needs a rules update first. Ask HR where yours stands.</p></div>
           <template v-else>
             <article v-for="a in rq.adv" :key="a._id" class="sb-req">

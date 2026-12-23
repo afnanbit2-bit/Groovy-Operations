@@ -13,6 +13,7 @@ import { useSession } from '@/auth/session'
 import { useSignupStore } from '@/stores/signup'
 import { MAX_WRONG_TRIES, SignupApiError, type ApprovalResult, type SignupRole } from '@/api/signup'
 import { useToast } from '@/composables'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const route = useRoute()
 const s = useSignupStore()
@@ -137,7 +138,7 @@ function codeClosed() {
 
     <div v-if="s.status === 'off'" class="kcard" data-testid="backend-off"><div class="kcb"><div class="emp"><b>Sign-up backend not deployed</b><p>This screen switches on when the sign-up server functions are deployed.</p></div></div></div>
     <div v-else-if="s.status === 'error'" class="bn red" role="alert"><span>{{ s.notDeployed ? 'The sign-up service is not deployed yet.' : s.error }}</span></div>
-    <div v-else-if="s.status !== 'ready'" class="muted">Loading.</div>
+    <LoaderLogo v-else-if="s.status !== 'ready'" label="Loading" />
     <div v-else-if="!r" class="kcard"><div class="kcb"><div class="emp"><b>Request not found</b><p>It may have been removed. Go back to the list.</p></div></div></div>
     <template v-else>
       <div class="se-head">

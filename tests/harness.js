@@ -236,6 +236,9 @@ function loadApp(opts){
     logActivity(a,d){state.activity.push({action:a,detail:d});},
     uploadToCloudinary:async()=>'https://res.cloudinary.com/deww4lpym/image/upload/v1/up.jpg',
     gvSkeleton:()=>'<div class="skeleton"></div>',
+    gvLoaderHtml:(px,l,inl)=>'<span class="gv-loader"><span class="gv-sr">'+(l||'Loading')+'</span></span>',
+    gvLoaderNode:(l)=>{const w=document.createElement('div');w.className='gv-loader-sec';w.textContent=l||'Loading';return w;},
+    gvLoaderSection:(l)=>'<div class="gv-loader-sec"><span class="gv-sr">'+(l||'Loading')+'</span></div>',
     auth:{currentUser:null},
 
     // ── the window-bridged Firebase API ──

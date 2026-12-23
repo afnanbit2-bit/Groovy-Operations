@@ -12,6 +12,7 @@ import { useHolidaysStore } from '@/stores/holidays'
 import { useToast } from '@/composables'
 import * as H from '@/logic/holidays'
 import { fmtDate } from '@/logic/format'
+import LoaderLogo from '@/components/LoaderLogo.vue'
 
 const hs = useHolidaysStore()
 const toast = useToast()
@@ -136,7 +137,7 @@ const cells = computed(() => {
       <button class="btn pri" type="button" data-testid="suggest" :disabled="busy" @click="suggest">Suggest holidays for {{ year }}</button>
     </PageActions>
 
-    <div v-if="hs.status === 'loading' || hs.status === 'idle'" class="muted">Loading holidays.</div>
+    <LoaderLogo v-if="hs.status === 'loading' || hs.status === 'idle'" label="Loading holidays" />
     <NeedsRules v-else-if="hs.status === 'denied'" title="This login cannot read the holiday list" text="The list is shared from hrm_public/holidays, which needs the worker-read rules published first. Ask an owner to check your access." />
     <div v-else-if="hs.status === 'error'" class="bn red" role="alert"><span>Could not load the holidays. Check your connection and try again.</span></div>
     <template v-else>

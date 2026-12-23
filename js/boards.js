@@ -14501,7 +14501,7 @@ async function _boardsOpenPreview(c){
         '<button class="tool-btn" id="board-preview-x" title="Close (Esc)">✕</button>'+
       '</span>'+
     '</div>'+
-    '<div class="board-preview-body" id="board-preview-body"><div class="board-preview-msg">Loading…</div></div>';
+    '<div class="board-preview-body" id="board-preview-body">'+gvLoaderSection('Loading')+'</div>';
   // The filename is a user string like every other one in this file.
   document.body.appendChild(wrap);
   wrap.querySelector('#board-preview-name').textContent=name;

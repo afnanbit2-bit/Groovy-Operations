@@ -1,0 +1,16 @@
+{
+ "mode": "publish",
+ "who": "Ammar's Claude",
+ "what_changed": "Workers may create own pending advance_requests/loan_requests (wish only); only owners+Mustafa update/delete",
+ "session": "ammar",
+ "expires_at": "2026-12-24T12:48:02Z",
+ "patch": {
+  "edits": [
+   {
+    "label": "advance_requests worker create and loan_requests wish only",
+    "old_text": "match /advance_requests/{doc} {\nallow read:  if qom() || psReadOwn();\nallow write: if isPatternAdmin();\n}\n",
+    "new_text": "match /advance_requests/{doc} {\nallow read:  if qom() || psReadOwn();\nallow create: if isPatternAdmin() || wrqAdvOk();\nallow update, delete: if isPatternAdmin();\n}\nfunction wrqOwn(e) { return e is string && e.size() > 0 && signedIn() && (rtk().get('empId', '') == e || empIsMine(get(dp('employees', e)).data)); }\nfunction wrqAdvOk() {\nlet n = rqd();\nreturn kEq(n, ['employeeId','employeeName','reason','wishAmount','amount','monthDeductionPlan','requestedBy','requestedAt','status'])\n&& n.status == 'pending' && n.amount == 0 && n.monthDeductionPlan == 1\n&& intB(n.wishAmount, 0, 1000000) && strB(n.reason, 5, 300) && strB(n.employeeName, 0, 80)\n&& n.requestedBy == pbuyUser() && pbuyNear(n.requestedAt) && wrqOwn(n.employeeId);\n}\nfunction wrqLoanOk(id) {\nlet n = rqd();\nreturn kEq(n, ['employeeId','employeeName','reason','wishAmount','requestedBy','requestedAt','status'])\n&& n.status == 'pending' && intB(n.wishAmount, 0, 100000000) && strB(n.reason, 5, 300) && strB(n.employeeName, 0, 80)\n&& n.requestedBy == pbuyUser() && pbuyNear(n.requestedAt) && wrqOwn(n.employeeId)\n&& id == n.employeeId + '_' + string(n.requestedAt);\n}\nfunction wrqDecideOk() {\nlet n = rqd();\nreturn rsd().status == 'pending' && n.status in ['approved','declined']\n&& dko(['status','decidedBy','decidedAt','decisionNote','approvedAmount','approvedMonths'])\n&& n.decidedBy == pbuyUser() && pbuyNear(n.decidedAt) && strB(n.get('decisionNote', ''), 0, 300)\n&& (n.status == 'declined' ? !('approvedAmount' in n) : intB(n.approvedAmount, 1, 100000000) && intB(n.approvedMonths, 1, 60));\n}\nmatch /loan_requests/{id} {\nallow read: if qom() || psReadOwn();\nallow create: if wrqLoanOk(id);\nallow update: if (isOwner() || isMustafa()) && wrqDecideOk();\nallow delete: if isOwner() || isMustafa();\n}\n"
+   }
+  ]
+ }
+}
