@@ -576,7 +576,7 @@ async function tierEmulator(report) {
   const cfg = { apiKey: 'fake-key', projectId: project };
   const wipe = async () => {
     await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${project}/databases/(default)/documents`, { method: 'DELETE' });
-    if (process.env.HRM_DB === '1') await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${project}/databases/${HRM_DB_ID}/documents`, { method: 'DELETE' });
+    if (process.env.HRM_DB !== '0') await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${project}/databases/${HRM_DB_ID}/documents`, { method: 'DELETE' });
     await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/emulator/v1/projects/${project}/accounts`, { method: 'DELETE' });
   };
   try {

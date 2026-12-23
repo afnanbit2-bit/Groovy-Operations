@@ -32,16 +32,18 @@ function load(ls,withHrm){
   return{ctx,win,calls,dflt,hrm,run:c=>vm.runInContext(c,ctx)};
 }
 const LS_ON={getItem:k=>k==='gv_hrm_db'?'1':null};
-const LS_OFF={getItem:()=>null};
+const LS_OFF={getItem:k=>k==='gv_hrm_db'?'0':null};   // QA / kill switch: forces OFF
+const LS_DEFAULT={getItem:()=>null};
 
 module.exports=async function(){
   const s=suite('hrm-db');
 
   s.section('A. the flag');
-  s.eq('HRMDB_ENABLED constant is false in the source',/const HRMDB_ENABLED=false;/.test(read('js/hrm-db.js')),true);
-  s.eq('off with no override',load(LS_OFF,false).ctx.hrmDbEnabled(),false);
+  s.eq('HRMDB_ENABLED constant is true in the source (cutover)',/const HRMDB_ENABLED=true;/.test(read('js/hrm-db.js')),true);
+  s.eq('on by default with no override',load(LS_DEFAULT,false).ctx.hrmDbEnabled(),true);
+  s.eq('off with localStorage gv_hrm_db=0 (kill switch)',load(LS_OFF,false).ctx.hrmDbEnabled(),false);
   s.eq('on with localStorage gv_hrm_db=1',load(LS_ON,false).ctx.hrmDbEnabled(),true);
-  s.eq('a throwing localStorage means off',load({getItem(){throw new Error('denied');}},false).ctx.hrmDbEnabled(),false);
+  s.eq('a throwing localStorage means the constant (on)',load({getItem(){throw new Error('denied');}},false).ctx.hrmDbEnabled(),true);
 
   s.section('B. routing');
   {

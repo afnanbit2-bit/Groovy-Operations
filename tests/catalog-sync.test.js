@@ -79,7 +79,7 @@ function shopifyFetch(state){
   };
 }
 
-module.exports=async function(){
+const hrmDbLegacySuite = async function () {
   const s=suite('catalog-sync');
   const state={docs:{'shopify_articles/GP999':{code:'GP999',status:'active'}},log:[],batches:[],calls:[]};
   const fn=loadFn(state);
@@ -178,4 +178,13 @@ module.exports=async function(){
   s.eq('empty is not a code',fn._test.parseArticleSku(''),null);
   s.eq('mixed sizes → mixed',fn._test.sizeAxisOf(['S','30']),'mixed');
   return s;
+};
+
+// These suites stub ONE in-memory database (the pre-cutover shape). HRM_DB='0' is the kill switch that routes the HRM collections
+// back to the default database; the default (ON) and the 'hrm-db' routing are proved in tests/hrm-db-netlify.test.js.
+module.exports = async function () {
+  const prev = process.env.HRM_DB;
+  process.env.HRM_DB = '0';
+  try { return await hrmDbLegacySuite(); }
+  finally { if (prev === undefined) delete process.env.HRM_DB; else process.env.HRM_DB = prev; }
 };

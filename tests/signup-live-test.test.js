@@ -10,7 +10,7 @@
 'use strict';
 const { suite } = require('./harness');
 
-module.exports = async function () {
+const hrmDbLegacySuite = async function () {
   const s = suite('signup-live-test');
   const LT = require('../tools/signup-test/live-test.js');
   const r = await LT.selfTest();
@@ -22,4 +22,13 @@ module.exports = async function () {
   s.ok('tier 1 (stub) ran', r.tiers.stub === true);
   console.log('    emulator tier: ' + (r.tiers.emulator === true ? 'ran' : r.tiers.emulator));
   return s;
+};
+
+// These suites stub ONE in-memory database (the pre-cutover shape). HRM_DB='0' is the kill switch that routes the HRM collections
+// back to the default database; the default (ON) and the 'hrm-db' routing are proved in tests/hrm-db-netlify.test.js.
+module.exports = async function () {
+  const prev = process.env.HRM_DB;
+  process.env.HRM_DB = '0';
+  try { return await hrmDbLegacySuite(); }
+  finally { if (prev === undefined) delete process.env.HRM_DB; else process.env.HRM_DB = prev; }
 };

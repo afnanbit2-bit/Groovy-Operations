@@ -2,7 +2,7 @@
    js/hrm-db.js — the HRM second database (named Firestore database `hrm`, same project).
    Plan: groovy-project-files/hrm/second-db/PLAN.md.
 
-   FLAG, OFF BY DEFAULT. With the flag off nothing here touches window.doc / window.collection and
+   FLAG, ON BY DEFAULT since cutover (HRMDB_ENABLED=true). localStorage 'gv_hrm_db'='0' forces OFF for one browser (QA / kill switch). With the flag off nothing here touches window.doc / window.collection and
    `hdb` is just `db`: behaviour is byte-identical to before. To try it locally set
    localStorage 'gv_hrm_db' = '1' (needs database `hrm` + its rules to exist). Cutover = flip
    HRMDB_ENABLED below in a deploy.
@@ -20,7 +20,7 @@
    hrm_notifications is NOT moved (13 writers, mixed batches with pos/bundles/patterns).
    ───────────────────────────────────────────────────────────────────────── */
 
-const HRMDB_ENABLED=false;
+const HRMDB_ENABLED=true;
 const HRMDB_LS_KEY='gv_hrm_db';
 const HRMDB_DATABASE_ID='hrm-db';
 
@@ -40,9 +40,14 @@ const HRMDB_SET=new Set(HRMDB_COLLECTIONS);
 let hdb;
 
 function hrmDbEnabled(){
-  if(HRMDB_ENABLED)return true;
-  try{return typeof localStorage!=='undefined'&&localStorage.getItem(HRMDB_LS_KEY)==='1';}
-  catch(e){return false;}
+  try{
+    if(typeof localStorage!=='undefined'){
+      const v=localStorage.getItem(HRMDB_LS_KEY);
+      if(v==='0')return false;   // QA / kill switch for one browser: forces OFF
+      if(v==='1')return true;
+    }
+  }catch(e){}
+  return HRMDB_ENABLED;
 }
 
 // Is this collection / document path (first segment) one of the moved ones?

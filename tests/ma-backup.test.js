@@ -82,8 +82,8 @@ function mk(state,o){
 // runBackup is handed a db, as the handler hands it app.firestore(); take
 // the fake's own.
 function makeDb(st){return require('./ma-fake-admin').makeAdmin(st).firestore();}
-const ENV_OK={FIREBASE_SERVICE_ACCOUNT:FAKE_SA,MA_BACKUP_BUCKET:'groovy-books-backups'};
-const ENV_NOBUCKET={FIREBASE_SERVICE_ACCOUNT:FAKE_SA};
+const ENV_OK={FIREBASE_SERVICE_ACCOUNT:FAKE_SA,MA_BACKUP_BUCKET:'groovy-books-backups',HRM_DB:'0'};   // HRM_DB='0' = kill switch: the pre-cutover single-export path
+const ENV_NOBUCKET={FIREBASE_SERVICE_ACCOUNT:FAKE_SA,HRM_DB:'0'};
 const rows=st=>Object.keys(st.docs).filter(k=>k.indexOf('ma_backups/')===0).sort().map(k=>Object.assign({id:k.split('/')[1]},st.docs[k]));
 const first=st=>rows(st).slice(0,1)[0]||{};
 async function tryRun(runFn,now,env){const rep=await runFn(now,env)||{};return{rep,threw:rep.threw||null};}

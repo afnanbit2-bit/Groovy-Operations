@@ -21,7 +21,7 @@ function loadFresh(rel) {
   try { return require(abs); } finally { delete require.cache[abs]; }
 }
 
-module.exports = async function () {
+const hrmDbLegacySuite = async function () {
   const env = stub.make();
   const orig = Module._load;
   Module._load = function (req) { return req === 'firebase-admin' ? env.fake : orig.apply(this, arguments); };
@@ -292,3 +292,12 @@ async function body(env) {
   s.ok('js/auth.js renders the key sheet through aaOnlyOwners', /window\.aaOnlyOwners\(shown\)/.test(authSrc));
   return s;
 }
+
+// These suites stub ONE in-memory database (the pre-cutover shape). HRM_DB='0' is the kill switch that routes the HRM collections
+// back to the default database; the default (ON) and the 'hrm-db' routing are proved in tests/hrm-db-netlify.test.js.
+module.exports = async function () {
+  const prev = process.env.HRM_DB;
+  process.env.HRM_DB = '0';
+  try { return await hrmDbLegacySuite(); }
+  finally { if (prev === undefined) delete process.env.HRM_DB; else process.env.HRM_DB = prev; }
+};

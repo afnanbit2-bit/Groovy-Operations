@@ -66,7 +66,7 @@ function authData(rpId,flags,count){
 }
 function clientData(type,challenge,origin){return Buffer.from(JSON.stringify({type,challenge,origin,crossOrigin:false}));}
 
-module.exports=async function(){
+const hrmDbLegacySuite = async function () {
   const s=suite('passkey');
   const savedEnv=process.env.FIREBASE_SERVICE_ACCOUNT;process.env.FIREBASE_SERVICE_ACCOUNT='{}';
   try{
@@ -353,4 +353,13 @@ module.exports=async function(){
     if(savedEnv===undefined)delete process.env.FIREBASE_SERVICE_ACCOUNT;else process.env.FIREBASE_SERVICE_ACCOUNT=savedEnv;
   }
   return s;
+};
+
+// These suites stub ONE in-memory database (the pre-cutover shape). HRM_DB='0' is the kill switch that routes the HRM collections
+// back to the default database; the default (ON) and the 'hrm-db' routing are proved in tests/hrm-db-netlify.test.js.
+module.exports = async function () {
+  const prev = process.env.HRM_DB;
+  process.env.HRM_DB = '0';
+  try { return await hrmDbLegacySuite(); }
+  finally { if (prev === undefined) delete process.env.HRM_DB; else process.env.HRM_DB = prev; }
 };
