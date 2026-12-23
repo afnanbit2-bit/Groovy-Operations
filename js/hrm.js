@@ -5266,7 +5266,10 @@ const POLICY_DEFS=[
   {key:'payDayMonthly',label:'Pay Day — Monthly',desc:'Day of the NEXT month on which a monthly salary is paid (1–28)',type:'number',min:1,max:28,def:5},
   {key:'payDayFortnightlyFirst',label:'Pay Day — 15 days, first half',desc:'Day of the SAME month on which the 1st–15th is paid (15–28)',type:'number',min:15,max:28,def:15},
   {key:'payDayFortnightlySecond',label:'Pay Day — 15 days, second half',desc:'Day of the NEXT month on which the 16th–end is paid (1–28)',type:'number',min:1,max:28,def:5},
-  {key:'payDayWeeklyWeekday',label:'Pay Day — Weekly',desc:'Weekday on which a week is paid, after its Sunday (0 = Sunday … 6 = Saturday; 2 = Tuesday)',type:'number',min:0,max:6,def:2}
+  {key:'payDayWeeklyWeekday',label:'Pay Day — Weekly',desc:'Weekday on which a week is paid, after its Sunday (0 = Sunday … 6 = Saturday; 2 = Tuesday)',type:'number',min:0,max:6,def:2},
+  // Payslip deduction cap (Dec 2026, see the deduction cap in js/payroll-policy.js): advance + loan + purchases together never take more than this percent of one payslip's gross pay. OFF = payslips are not capped.
+  {key:'deductionCapOn',label:'Deduction Cap Active',desc:'When ON, advance, loan and purchase deductions together never take more than the percent below of one payslip\'s gross pay, and what is cut is carried to the next payslip. When OFF, payslips are not capped. An owner can lift the cap on a single payslip',type:'toggle',def:true},
+  {key:'deductionCapPct',label:'Deduction Cap (% of pay)',desc:'The most that advance, loan and purchases may take together, as a percent of one payslip\'s gross pay (pay after absence and late deductions, plus overtime). Whole number from 1 to 100. Used only while the cap is ON',type:'number',min:1,max:100,errorText:'Enter a whole number from 1 to 100',disabledWhen:'deductionCapOn',def:50}
 ];
 
 function _policyValue(key){
@@ -5303,13 +5306,13 @@ function renderPolicyEnginePage(){
   const policyCards=POLICY_DEFS.filter(d=>_polSectionsHtml===null||_HRM_PPE_POLICY_KEYS.indexOf(d.key)<0).map(d=>{
     const v=_policyValue(d.key);
     let input='';
-    if(d.type==='number')input=`<input type="number" id="pol-${d.key}" value="${v}"${d.min!=null?` min="${d.min}"`:''}${d.max!=null?` max="${d.max}"`:''}${d.step!=null?` step="${d.step}"`:''} ${canEdit?'':'disabled'} class="pol-ctl" style="width:80px;text-align:center">`;
+    if(d.type==='number')input=`<input type="number" id="pol-${d.key}" value="${v}"${d.min!=null?` min="${d.min}"`:''}${d.max!=null?` max="${d.max}"`:''}${d.step!=null?` step="${d.step}"`:''} ${canEdit&&!(d.disabledWhen&&!_policyValue(d.disabledWhen))?'':'disabled'} class="pol-ctl" style="width:80px;text-align:center">`;
     else if(d.type==='time')input=`<input type="time" id="pol-${d.key}" value="${v}" ${canEdit?'':'disabled'} class="pol-ctl">`;
     else if(d.type==='monthday')input=`<input type="text" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" maxlength="5" placeholder="MM-DD" ${canEdit?'':'disabled'} class="pol-ctl" style="width:80px;text-align:center">`;
     else if(d.type==='text')input=`<input type="text" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" maxlength="400" ${canEdit?'':'disabled'} class="pol-ctl" style="width:220px">`;
     else if(d.type==='date')input=`<input type="date" id="pol-${d.key}" value="${_hrmEsc(String(v==null?'':v))}" ${canEdit?'':'disabled'} class="pol-ctl">`;
     else if(d.type==='select')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} class="pol-ctl">${d.options.map(o=>`<option value="${o}" ${o===v?'selected':''}>${d.optionLabels&&d.optionLabels[o]?d.optionLabels[o]:o}</option>`).join('')}</select>`;
-    else if(d.type==='toggle')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'} class="pol-ctl" style="background:${v?'var(--accent-success-soft)':'var(--surface-2)'};color:${v?'var(--accent-success)':'var(--muted)'}"><option value="true" ${v?'selected':''}>ON</option><option value="false" ${!v?'selected':''}>OFF</option></select>`;
+    else if(d.type==='toggle')input=`<select id="pol-${d.key}" ${canEdit?'':'disabled'}${POLICY_DEFS.some(x=>x.disabledWhen===d.key)?` onchange="POLICY_DEFS.forEach(function(x){if(x.disabledWhen==='${d.key}'){var e=document.getElementById('pol-'+x.key);if(e)e.disabled=this.value!=='true';}},this)"`:''} class="pol-ctl" style="background:${v?'var(--accent-success-soft)':'var(--surface-2)'};color:${v?'var(--accent-success)':'var(--muted)'}"><option value="true" ${v?'selected':''}>ON</option><option value="false" ${!v?'selected':''}>OFF</option></select>`;
     const saveBtn=canEdit?`<button class="btn-outline pol-save" onclick="window.policySave('${d.key}')">Save</button>`:'';
     return`<div class="card" style="padding:14px;margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">

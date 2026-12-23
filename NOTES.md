@@ -738,6 +738,12 @@
 - `list` now adds `login` + `usernamePrefilled` to each matchedEmployee (reason line on the Sign-up Request screen).
 - Portal: components/LoginsSection.vue (section at the end of views/Policy.vue, owners only), stores/logins.ts, styles/logins.css, tokens `--acc*`. Link: /policy?login=<u>&src=<signup|builtin>#logins.
 - Tests: tests/signup-logins.test.js, hrm-portal/tests/logins.test.ts.
+## Deduction cap: owner override + Policy switch (branch claude/project-thread-bvazdb, after PR #189)
+- Goal: owner-only "Override N% cap" on the payslip (portal dialog + main-app payslip screen) with a required reason, and a Policy Engine on/off switch plus percent for the cap.
+- Decisions: override needs a DRAFT/preview slip and a cut slip (or an override already on it); non-owner never sees the box; writers refuse a non-owner setting a NEW override (js `_pindSave` forbidden; portal saveDraft is owner-only already); a ticked box with no reason blocks Save/Recalculate/Approve and the figures stay capped; reason stored in `deductionDetail.capOverride`, shown as "Cap overridden by owner: <reason>", logged in the activity row of the save.
+- Policy: `deductionCapOn` (toggle, default On) and `deductionCapPct` (whole 1-100, default 50, `disabledWhen:'deductionCapOn'`) added to POLICY_DEFS in js/hrm.js and hrm-portal/src/logic/policy.ts (parity test compares them); no firestore.rules change (hrm_policies update is owner-only for any key).
+- Files: js/payslip-screen.js, js/payroll-individual.js, js/hrm.js; hrm-portal PayslipDialog.vue, DraftBar.vue, Policy.vue, logic/{payslip,payrollDraft,policy}.ts, stores/payrollWriter.ts, data/devFixtures.ts (?devcap=1 capped slip is now a draft); tests/payslip-cap-override.test.js, hrm-portal/tests/payroll.capOverride.test.ts.
+- Gotcha: the dev fixture is in memory, so a full page reload resets a saved policy change (checked in the browser test).
 
 ## QC small PR (23 Dec 2026, branch claude/project-thread-krq7xu, cache v505)
 - QA (claude, session.qa) READ-ONLY in QC dept + data check: js/qc-dept.js QCD_VIEW + QCD_USERS.claude; js/qc-datacheck.js QCDC_USERS; js/production.js _qcQaView/_qcQaRefused (6 classic writers + 4 buttons); tests/qc-qa-readonly.test.js (new); shell/retire/m2/datacheck tests adjusted.

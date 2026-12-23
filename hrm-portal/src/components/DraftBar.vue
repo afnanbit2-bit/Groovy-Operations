@@ -10,8 +10,8 @@ import { stampOf, DRAFT_PART_WORDS, type DraftPart } from '@/logic/payrollDraft'
 import { clock12, stamp } from '@/logic/dates'
 import { useToast } from '@/composables'
 
-/** `input`: what the owner typed on the slip (the installment of a variable loan); Save draft and Recalculate carry it into the figures. */
-const props = defineProps<{ slipId: string; empId: string; periodStart: string; input?: Record<string, unknown> }>()
+/** `input`: what the owner typed on the slip (the installment of a variable loan, the cap override); Save draft and Recalculate carry it into the figures. `blockedWhy`: a plain reason that stops Save draft, Recalculate and Approve (a ticked override with no reason). */
+const props = defineProps<{ slipId: string; empId: string; periodStart: string; input?: Record<string, unknown>; blockedWhy?: string }>()
 const emit = defineEmits<{ (e: 'saved', id: string): void; (e: 'approve'): void; (e: 'refresh'): void }>()
 const ps = usePayrollStore()
 const toast = useToast()
@@ -21,7 +21,7 @@ const locked = computed(() => st.value === 'approved' || st.value === 'paid')
 const sp = computed(() => stampOf(slip.value))
 const off = computed(() => !ps.writeOn)
 /** the tooltip on a disabled draft button: owners only first, then the switch */
-const offTip = computed(() => (ps.canProcess ? whyOff({ off: off.value }) : OWNERS_ONLY_TEXT))
+const offTip = computed(() => props.blockedWhy || (ps.canProcess ? whyOff({ off: off.value }) : OWNERS_ONLY_TEXT))
 const err = ref('')
 const check = ref<{ stamped: boolean; stale: boolean; changed: DraftPart[] } | null>(null)
 const checking = ref(false)
@@ -34,7 +34,7 @@ const upper = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 const stale = computed(() => !!check.value?.stale)
 /** A draft the portal stamped must be known to be current before Approve is offered; a draft made in GRVY Ops carries no stamp and is not judged here. */
 const mustVerify = computed(() => st.value === 'draft' && !!sp.value)
-const approveOff = computed(() => ps.busy || off.value || (st.value === 'none' ? !ps.canProcess : st.value !== 'draft') || (mustVerify.value && (checking.value || !check.value || stale.value)))
+const approveOff = computed(() => ps.busy || !!props.blockedWhy || off.value || (st.value === 'none' ? !ps.canProcess : st.value !== 'draft') || (mustVerify.value && (checking.value || !check.value || stale.value)))
 
 async function refreshStatus() {
   check.value = null
@@ -77,9 +77,9 @@ async function recalc() {
       </template>
       <span v-else class="pill green" data-testid="draft-chip">{{ st === 'paid' ? 'Paid and locked' : 'Approved and locked' }}</span>
       <span class="sp" />
-      <button class="btn out sm" type="button" data-act="d-save" :disabled="ps.busy || off || !ps.canProcess || locked" :title="offTip" @click="save">Save draft</button>
-      <button class="btn out sm" type="button" data-act="d-recalc" :disabled="ps.busy || off || !ps.canProcess || (st !== 'draft' && st !== 'none')" :title="offTip" @click="recalc">Recalculate</button>
-      <button class="btn pri sm" type="button" data-act="approve" :disabled="approveOff" :title="st === 'none' ? offTip : whyOff({ off })" @click="emit('approve')">Approve</button>
+      <button class="btn out sm" type="button" data-act="d-save" :disabled="ps.busy || off || !ps.canProcess || locked || !!blockedWhy" :title="offTip" @click="save">Save draft</button>
+      <button class="btn out sm" type="button" data-act="d-recalc" :disabled="ps.busy || off || !ps.canProcess || (st !== 'draft' && st !== 'none') || !!blockedWhy" :title="offTip" @click="recalc">Recalculate</button>
+      <button class="btn pri sm" type="button" data-act="approve" :disabled="approveOff" :title="blockedWhy || (st === 'none' ? offTip : whyOff({ off }))" @click="emit('approve')">Approve</button>
     </div>
     <div v-if="stale" class="bn amber" role="status" data-testid="draft-stale"><span>{{ upper(changedLong) }} changed after the draft was calculated. {{ ps.canProcess ? 'Press Recalculate before you approve.' : 'An owner needs to recalculate it before it can be approved.' }}</span></div>
     <div v-if="checkErr" class="bn red" role="alert" data-testid="draft-check-error"><span>{{ checkErr }}</span></div>
