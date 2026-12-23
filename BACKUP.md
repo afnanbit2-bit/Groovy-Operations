@@ -120,16 +120,31 @@ rewind.
 
 ---
 
-## 5. Not covered: Attendance (Realtime Database)
+## 5. Attendance (Realtime Database) — backed up daily
 
-Attendance lives in the **Realtime Database** (`attendance/{date}` and
-`attendance/live`), which PITR and Firestore scheduled backups do **not**
-cover. It is low-risk because it is re-generated daily from the ZKTeco device
-(`attendance-sync/`). If you want it backed up too:
+Attendance lives in the **Realtime Database** (`attendance/{date}`,
+`attendance/live`, `attendance/_meta`), which PITR and the Firestore export do
+**not** cover. The scheduled function `netlify/functions/rtdb-attendance-backup.js`
+(hourly wake at :45; the day's run is claimed by the first wake at or after
+03:45 UTC) copies it to `gs://<MA_BACKUP_BUCKET>/rtdb-attendance/<UTC day>/`:
+one `<date>.json.gz` per child of `attendance` plus `manifest.json` (record
+counts, sizes, sha256 of each uncompressed file). It only READS the database.
+A long run continues on the next hourly wake. The result is the row
+`ma_runs/rtdb-attendance` (states not_configured / running / done / failed) and
+one `ma_audit` row when a run ends, so a failure stays visible.
 
-- Firebase Console → **Realtime Database → ⋮ → Export JSON** for a manual
-  snapshot, or
-- Ask Claude to add an automated RTDB export (a scheduled Netlify Function).
+**Restore one date** (e.g. `2026-12-22`):
+
+1. **Stop the K40 sync first** (the `attendance-sync/` service and the device
+   push to `iclock`), so nothing writes while you restore.
+2. Download `rtdb-attendance/<day>/2026-12-22.json.gz` from the bucket,
+   `gunzip` it, and check its sha256 against `manifest.json`.
+3. `curl -X PUT --data-binary @2026-12-22.json "https://groovy-gatepass-default-rtdb.firebaseio.com/attendance/2026-12-22.json?access_token=<token>"`
+   (REST PUT replaces that date only; the token is a service-account OAuth token).
+4. Check the Attendance page, then restart the K40 sync.
+
+Not yet exercised against the live database; do a restore drill into a scratch
+path (e.g. `attendance_restore_test/<date>`) before relying on it.
 
 ---
 

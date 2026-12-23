@@ -303,4 +303,4 @@ exports.handler = async function () {
     return { statusCode: 500, body: JSON.stringify({ error: String((e && e.message) || e) }) };
   }
 };
-exports._test = { runBackup, backupConfig, utcDay, utcMinutes, stamp, humanBytes, MA_BACKUP_COLLECTIONS, START_UTC_MINUTES, STARTING_STUCK_MS, RUNNING_STUCK_MS, OP_NAME };
+exports._test = { runBackup, backupConfig, clip, googleError, utcDay, utcMinutes, stamp, humanBytes, MA_BACKUP_COLLECTIONS, START_UTC_MINUTES, STARTING_STUCK_MS, RUNNING_STUCK_MS, OP_NAME };

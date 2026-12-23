@@ -93,6 +93,13 @@
 [functions."ma-backup"]
   schedule = "30 * * * *"
 
+# Every hour at :45 — daily backup of the Realtime Database path `attendance`
+# (see netlify/functions/rtdb-attendance-backup.js). Read-only on RTDB. The first
+# wake at or after 03:45 UTC claims the day; later wakes finish what did not fit
+# in one wake's seconds.
+[functions."rtdb-attendance-backup"]
+  schedule = "45 * * * *"
+
 # 3:45am UTC = 8:45am PKT — Master Accounts courier rollup: PostEx parcels into
 # the couriers' documents (see netlify/functions/ma-rollup-background.js), after
 # the 03:00 UTC PostEx payments run. A background function, like the PostEx syncs.
