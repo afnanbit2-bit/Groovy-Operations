@@ -22,6 +22,7 @@ function memDb(w: any, init: Record<string, Record<string, any>>) {
   const col = (c: string) => data[c] || (data[c] = new Map())
   const snap = (c: string, id: string) => ({ id, exists: () => col(c).has(id), data: () => (col(c).has(id) ? JSON.parse(JSON.stringify(col(c).get(id))) : undefined) })
   w.db = {}
+  w.hdb = w.db
   w.collection = (_db: unknown, c: string) => ({ c })
   w.where = (f: string, _op: string, v: unknown) => ({ f, v })
   w.query = (cc: { c: string }, ...ws: Array<{ f: string; v: unknown }>) => ({ c: cc.c, ws })

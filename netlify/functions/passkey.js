@@ -34,6 +34,7 @@
 const crypto = require("crypto");
 const admin = require("firebase-admin");
 const actas = require("../lib/actas-core.js");
+const { hrmFirestore } = require("../lib/hrm-firestore.js");
 
 const CHALLENGE_TTL_MS = 2 * 60 * 1000;
 // The deployed site. A preview deploy lives on its own host, and a passkey
@@ -177,7 +178,7 @@ async function empIdFor(db, uid, email) {
     }
     const local = String(email || "").toLowerCase().split("@")[0];
     if (local && /^[a-z0-9._]{1,40}$/.test(local)) {
-      const q = await db.collection("employees").where("username", "==", local).limit(2).get();
+      const q = await hrmFirestore(admin).collection("employees").where("username", "==", local).limit(2).get();
       if (q.docs.length === 1) return q.docs[0].id;
     }
   } catch { /* no claim */ }

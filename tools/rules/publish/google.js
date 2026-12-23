@@ -36,14 +36,22 @@ function rulesClient(token, project, opts) {
     try { return text ? JSON.parse(text) : {}; } catch (e) { throw new ApiError(step, r.status, 'not JSON: ' + text.slice(0, 200)); }
   }
   const P = 'projects/' + project;
-  const REL = P + '/releases/cloud.firestore';
+  /* The default database's release is cloud.firestore; a named database's is cloud.firestore/database/<id> (the name the
+     Firebase CLI uses for `firebase deploy --only firestore:<id>`; hypothesis, unverified against Google until the first
+     publish to a named database: the first run is a preview/fetch that would show a 404 or a 403 here). Rulesets themselves
+     are project-wide objects: only the release is per database. */
+  const database = (opts && opts.database) || '(default)';
+  const REL = P + '/releases/cloud.firestore' + (database === '(default)' ? '' : '/database/' + database);
   return {
+    database,
     releaseName: REL,
     getRelease: () => call('get release', 'GET', REL),
     getRuleset: name => call('get ruleset', 'GET', name),
     /* Compile only, nothing stored (what the CLI does before a deploy). Needs firebaserules.rulesets.test. */
     test: content => call('compile test', 'POST', P + ':test', { source: { files: [{ name: 'firestore.rules', content }] } }),
     createRuleset: content => call('create ruleset', 'POST', P + '/rulesets', { source: { files: [{ name: 'firestore.rules', content }] } }),
+    /* A named database that has never had rules has no release yet: the FIRST publish creates it (only used then). */
+    createRelease: rulesetName => call('create release', 'POST', P + '/releases', { name: REL, rulesetName }),
     /* Same body as firebase-tools' updateRelease. PATCH only: never creates a release. */
     patchRelease: rulesetName => call('update release', 'PATCH', REL, { release: { name: REL, rulesetName } }),
     deleteRuleset: name => call('delete ruleset', 'DELETE', name),
@@ -52,9 +60,13 @@ function rulesClient(token, project, opts) {
   };
 }
 
-/* The live Firestore ruleset: {rulesetName, updateTime, content}. A multi-file ruleset is refused (never seen here). */
-async function fetchLive(api) {
-  const rel = await api.getRelease();
+/* The live Firestore ruleset: {rulesetName, updateTime, content}. A multi-file ruleset is refused (never seen here).
+   allowMissing (named databases only): a database with no release yet is {rulesetName: null, content: '', missing: true},
+   so the first publish can be a snapshot built on the empty text. The default database always has a release. */
+async function fetchLive(api, allowMissing) {
+  let rel;
+  try { rel = await api.getRelease(); }
+  catch (e) { if (allowMissing && e instanceof ApiError && e.status === 404) return { rulesetName: null, updateTime: null, content: '', fileName: null, missing: true }; throw e; }
   if (!rel.rulesetName) throw new Error('the release names no ruleset');
   const rs = await api.getRuleset(rel.rulesetName);
   const files = (rs.source && rs.source.files) || [];

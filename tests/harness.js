@@ -282,6 +282,9 @@ function loadApp(opts){
     })
   };
   Object.assign(ctx,opts.globals||{});
+  // js/hrm-db.js defines `hdb` (the HRM-only transaction/batch database; the same object as `db` while the flag is off). Most suites do not
+  // load that file, so the sandbox gets the same alias, following whatever `db` the suite installed.
+  if(!Object.prototype.hasOwnProperty.call(ctx,'hdb'))Object.defineProperty(ctx,'hdb',{get(){return ctx.db;},set(v){Object.defineProperty(ctx,'hdb',{value:v,writable:true,configurable:true,enumerable:true});},configurable:true,enumerable:true});
   ctx.globalThis=ctx;
   vm.createContext(ctx);
 

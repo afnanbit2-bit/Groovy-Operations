@@ -42,7 +42,8 @@ export interface DataAdapter {
   /** Partial update of an EXISTING document (fails if it does not exist), like updateDoc. */
   update(collection: string, id: string, patch: Record<string, unknown>): Promise<void>
   /** Phase 6: ONE Firestore transaction (the main app's runTransaction): reads inside it are re-read on a conflict, the staged writes commit together or not at all. */
-  transact<T>(body: (tx: Tx) => Promise<T>): Promise<T>
+  /** `opts.collection` names the one collection the transaction touches when it is NOT an HRM one (picks the database when the second HRM database is on). */
+  transact<T>(body: (tx: Tx) => Promise<T>, opts?: { collection?: string }): Promise<T>
 }
 
 /** Thrown (by an adapter or the gate) when the rules refuse, or a feature that needs published rules is switched off. */

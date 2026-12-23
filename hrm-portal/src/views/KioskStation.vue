@@ -12,6 +12,7 @@ import { dayText, todayKarachi } from '@/logic/leave'
 import { useMeStore } from '@/stores/me'
 import { useSession } from '@/auth/session'
 import { useFeature } from '@/composables'
+import { findItem, itemAllowed } from '@/nav'
 import { KIOSK_DENY, KIOSK_IDLE_MS, KIOSK_LEAVE_TYPES, kioskAllowed, kioskRef, kioskSlipMonths, lookupByMachineId, mid4, stationDetails } from '@/logic/kiosk'
 
 const k = useKioskStore()
@@ -21,6 +22,8 @@ const session = useSession()
 const router = useRouter()
 const on = useFeature('kiosk')
 const allowed = computed(() => kioskAllowed(session.role.value, me.grade))
+// The station is a shared touch screen: the way back to the list of everyone's requests shows only to a role that may open Kiosk Requests (the same gate as the nav and router).
+const canOpenRequests = computed(() => { const it = findItem('kiosk-requests'); return !!it && itemAllowed(it, session.role.value, me.grade) })
 type Act = 'bal' | 'leave' | 'adv' | 'fix' | 'slip'
 const ACTS: Array<{ k: Act; label: string }> = [
   { k: 'bal', label: 'Check my leave balance' }, { k: 'leave', label: 'Ask for leave' }, { k: 'adv', label: 'Ask for an advance' },
@@ -89,7 +92,7 @@ async function finish() {
       <template v-if="s.step === 'home'">
         <div><h2>What do you need today?</h2><p class="kr-sub">Touch one button.</p></div>
         <div class="kr-big"><button v-for="a in ACTS" :key="a.k" class="kr-bb" type="button" :data-act="a.k" @click="((s.act = a.k), (s.step = 'id'))"><span>{{ a.label }}</span></button></div>
-        <div class="kr-row" style="justify-content: flex-start"><button class="kr-go alt" type="button" style="flex: 0 0 auto" @click="router.push('/kiosk-requests')">Back to Kiosk Requests</button></div>
+        <div v-if="canOpenRequests" class="kr-row" style="justify-content: flex-start"><button class="kr-go alt" type="button" data-testid="station-back" style="flex: 0 0 auto" @click="router.push('/kiosk-requests')">Back to Kiosk Requests</button></div>
       </template>
       <template v-else-if="s.step === 'id'">
         <div><h2>{{ label }}</h2><p class="kr-sub">Type your 4 digit machine ID.</p></div>

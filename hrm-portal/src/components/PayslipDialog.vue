@@ -12,6 +12,8 @@ import { fromStored } from '@/data/registry'
 import { slipView, slipCapNote, pkr, type SlipRecord } from '@/logic/payslip'
 import { slipState, STATE_CHIP, fmtPKR, attendanceWarning, loanIsVariable, loanTypedText, loanTypedInput } from '@/logic/payroll'
 import { whenText, stamp } from '@/logic/dates'
+import { staffLabel } from '@/logic/staffLabel'
+import { useSession } from '@/auth/session'
 import { printPayslip } from '@/components/printPayslip'
 import { whyOff } from '@/data/offReasons'
 
@@ -19,6 +21,8 @@ const props = defineProps<{ slipId: string; empId?: string; periodStart?: string
 const emit = defineEmits<{ (e: 'close'): void }>()
 const ps = usePayrollStore()
 const toast = useToast()
+const session = useSession()
+const isStaff = computed(() => session.role.value !== 'worker') // a worker sees HR, never the approver's name
 /** The stored slip being shown; once a preview is saved, its id. */
 const curId = ref(props.slipId)
 /** No stored slip yet: the slip computed in memory (writer previewDraft), or the plain reason it cannot be computed. */
@@ -178,9 +182,9 @@ function startPay() {
           <span><small>Pay type</small>{{ piece ? 'Piece rate' : 'Fixed salary' }}</span>
           <span><small>Grade</small>{{ s.paygrade || '-' }}</span>
           <span><small>Department</small>{{ s.department || '-' }}</span>
-          <span v-if="s.approvedByName"><small>Approved by</small>{{ s.approvedByName }}<template v-if="s.approvedAt">, {{ stamp(s.approvedAt) }}</template></span>
-          <span v-if="state === 'paid' || state === 'paidout'"><small>Paid</small>{{ s.paidOn ? whenText(s.paidOn) : '-' }}<template v-if="s.paidBy">, by {{ s.paidBy }}</template></span>
-          <span v-if="s.handedOverBy"><small>Handed over by</small>{{ s.handedOverBy }}</span>
+          <span v-if="s.approvedByName"><small>Approved by</small>{{ staffLabel(s.approvedByName, isStaff) }}<template v-if="s.approvedAt">, {{ stamp(s.approvedAt) }}</template></span>
+          <span v-if="state === 'paid' || state === 'paidout'"><small>Paid</small>{{ s.paidOn ? whenText(s.paidOn) : '-' }}<template v-if="s.paidBy">, by {{ staffLabel(s.paidBy, isStaff) }}</template></span>
+          <span v-if="s.handedOverBy"><small>Handed over by</small>{{ staffLabel(s.handedOverBy, isStaff) }}</span>
         </div>
       </div>
       <table class="sb-tt" style="width: 100%">

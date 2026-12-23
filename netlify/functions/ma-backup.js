@@ -53,6 +53,7 @@
 // and on Firestore, and PITR — none can be reached from here.
 'use strict';
 const lib = require('../lib/ma-server.js');
+const { HRM_COLLECTIONS, hrmDbOn, HRM_DB_ID } = require('../lib/hrm-firestore.js');
 
 // The books (every ma_* / ma_sv_* collection) and their feeders (§30).
 // tests/ma-backup.test.js fails if a collection the Master Accounts client
@@ -152,6 +153,26 @@ async function resolve(o, report) {
     let token;
     try { token = await o.getToken(); }
     catch (e) { report.errors.push('access token: ' + clip((e && e.message) || e, 200)); return; }
+    // HRM_DB=1 runs also started an export of the hrm database (payroll_runs, payslips live there): that one must have ended too.
+    // A run without `hrmOperation` (every run while the flag is off) skips this block entirely.
+    if (typeof row.hrmOperation === 'string' && OP_NAME.test(row.hrmOperation)) {
+      const hr = await fetchJson(o.fetch, FIRESTORE_API + row.hrmOperation, { method: 'GET', headers: { Authorization: 'Bearer ' + token } });
+      if (!hr.ok || !hr.body) {
+        await doc.ref.update({ checkedAt: nowMs, lastCheckError: 'Could not ask Firestore how the hrm database export went: ' + googleError(hr) });
+        report.pending.push(row.id);
+        continue;
+      }
+      const hmd = hr.body.metadata || {};
+      if (!hr.body.done) {
+        if (age > RUNNING_STUCK_MS) await done({ state: 'failed', ok: false, error: 'The hrm database export did not finish within 12 hours' });
+        else { await doc.ref.update({ checkedAt: nowMs, lastCheckError: null }); report.pending.push(row.id); }
+        continue;
+      }
+      if (hr.body.error || hmd.operationState === 'FAILED' || hmd.operationState === 'CANCELLED') {
+        await done({ state: 'failed', ok: false, error: 'The hrm database export failed: ' + clip((hr.body.error && hr.body.error.message) || hmd.operationState || 'no reason given', 240) });
+        continue;
+      }
+    }
     const r = await fetchJson(o.fetch, FIRESTORE_API + row.operation, { method: 'GET', headers: { Authorization: 'Bearer ' + token } });
     if (r.status === 404) { await done({ state: 'failed', ok: false, error: 'Firestore no longer knows this export (its operation was not found)' }); continue; }
     if (!r.ok || !r.body) {
@@ -185,8 +206,13 @@ async function start(o, report) {
   const id = 'nightly-' + utcDay(nowMs);
   const ref = db.collection('ma_backups').doc(id);
   const cfg = backupConfig(env);
+  // HRM_DB=1: payroll_runs and payslips live in the hrm database, so the default export leaves them out and a second export
+  // (databases/hrm-db) takes them. Flag off: the list is MA_BACKUP_COLLECTIONS itself, exactly as before.
+  const hrmOn = hrmDbOn(env);
+  const ids = hrmOn ? MA_BACKUP_COLLECTIONS.filter(c => HRM_COLLECTIONS.indexOf(c) < 0) : MA_BACKUP_COLLECTIONS;
+  const hrmIds = hrmOn ? MA_BACKUP_COLLECTIONS.filter(c => HRM_COLLECTIONS.indexOf(c) >= 0) : [];
   const base = { id, kind: 'nightly', day: utcDay(nowMs), at: nowMs, checkedAt: nowMs, by: 'ma-backup',
-    collectionIds: MA_BACKUP_COLLECTIONS.slice(), collections: MA_BACKUP_COLLECTIONS.length,
+    collectionIds: ids.slice(), collections: MA_BACKUP_COLLECTIONS.length,
     operation: null, operationState: null, consistent: null, snapshotTime: null,
     documents: null, bytes: null, size: null, endedAt: null, lastCheckError: null };
   if (!cfg.ok) {
@@ -222,12 +248,12 @@ async function start(o, report) {
   const snapshotTime = new Date(Math.floor(nowMs / 60000) * 60000 - 60000).toISOString();
   const url = FIRESTORE_API + 'projects/' + cfg.projectId + '/databases/(default):exportDocuments';
   const call = body => fetchJson(o.fetch, url, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  let r = await call({ collectionIds: MA_BACKUP_COLLECTIONS, outputUriPrefix, snapshotTime });
+  let r = await call({ collectionIds: ids, outputUriPrefix, snapshotTime });
   let consistent = true, note = null;
   if (!r.ok && r.status === 400) {
     note = 'A consistent snapshot was refused (' + googleError(r) + '); exported without one.';
     consistent = false;
-    r = await call({ collectionIds: MA_BACKUP_COLLECTIONS, outputUriPrefix });
+    r = await call({ collectionIds: ids, outputUriPrefix });
   }
   if (!r.ok || !r.body || typeof r.body.name !== 'string' || !OP_NAME.test(r.body.name)) {
     await finish(db, ref, row, { state: 'failed', ok: false, note,
@@ -235,8 +261,23 @@ async function start(o, report) {
     report.start = 'failed: HTTP ' + r.status;
     return;
   }
-  await ref.update({ state: 'running', operation: r.body.name, consistent, snapshotTime: consistent ? snapshotTime : null, note,
-    operationState: clip(r.body.metadata && r.body.metadata.operationState, 40) || null, checkedAt: nowMs });
+  let hrmOperation = null;
+  if (hrmOn) {
+    const hurl = FIRESTORE_API + 'projects/' + cfg.projectId + '/databases/' + HRM_DB_ID + ':exportDocuments';
+    const hbody = { collectionIds: hrmIds, outputUriPrefix: outputUriPrefix + '-hrm' };
+    if (consistent) hbody.snapshotTime = snapshotTime;
+    const hr = await fetchJson(o.fetch, hurl, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(hbody) });
+    if (!hr.ok || !hr.body || typeof hr.body.name !== 'string' || !OP_NAME.test(hr.body.name)) {
+      await finish(db, ref, row, { state: 'failed', ok: false, note,
+        error: 'Firestore refused the hrm database export' + (hr.status ? ' (HTTP ' + hr.status + ')' : '') + ': ' + googleError(hr) }, nowMs);
+      report.start = 'failed: hrm export HTTP ' + hr.status;
+      return;
+    }
+    hrmOperation = hr.body.name;
+  }
+  await ref.update(Object.assign({ state: 'running', operation: r.body.name, consistent, snapshotTime: consistent ? snapshotTime : null, note,
+    operationState: clip(r.body.metadata && r.body.metadata.operationState, 40) || null, checkedAt: nowMs },
+    hrmOperation ? { hrmOperation, hrmCollectionIds: hrmIds, hrmOutputUriPrefix: outputUriPrefix + '-hrm' } : {}));
   report.start = 'started ' + id;
 }
 

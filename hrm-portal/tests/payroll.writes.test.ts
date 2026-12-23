@@ -193,6 +193,17 @@ describe('mark paid: piece extension (gate pass locks)', () => {
     expect(fake.peek('piece_paid', 'g1')).toMatchObject({ gpId: 'g1', slipId: 's1', employeeId: 'e1', qty: 100, by: 'afnan' })
     expect(fake.peek('payslips', 's1')!.status).toBe('paid')
   })
+  it('gate passes and POs (not HRM collections) are read outside the transaction, the moved ones inside it', async () => {
+    fake = new FakeAdapter(base())
+    const inTx: string[] = []
+    const orig = fake.transact.bind(fake)
+    fake.transact = ((body: (tx: any) => Promise<unknown>) => orig((tx: any) => body({ ...tx, get: (c: string, id: string) => { inTx.push(c); return tx.get(c, id) } }))) as typeof fake.transact
+    expect(await markPaid(env(), 's1', PAY)).toMatchObject({ ok: true })
+    expect(inTx).not.toContain('gatepasses')
+    expect(inTx).not.toContain('pos')
+    expect(inTx).toEqual(expect.arrayContaining(['payslips', 'piece_paid', 'pay_rates', 'employees']))
+    expect(fake.calls.filter((c) => c.op === 'get' && c.collection === 'gatepasses').length).toBeGreaterThan(0)
+  })
   it('piece-already-paid: a pass already locked on another payslip refuses, nothing written', async () => {
     fake = new FakeAdapter({ ...base(), piece_paid: { g1: { gpId: 'g1', slipId: 'older', employeeId: 'e1', qty: 100 } } })
     expect(await markPaid(env(), 's1', PAY)).toMatchObject({ ok: false, code: 'piece-already-paid' })

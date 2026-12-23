@@ -44,15 +44,18 @@ for attempt in 1 2 3 4; do
   done
   node -e '
     const fs=require("fs"),c=require("crypto"),out=process.argv[1];const r=JSON.parse(fs.readFileSync(out+"/result.json","utf8"));
+    // a named database keeps its own LATEST and ledger (live/<db>/LATEST.*, LEDGER-<db>.md); the default is unchanged
+    const db=r.database&&r.database!=="(default)"&&/^[a-z][a-z0-9-]{2,61}[a-z0-9]$/.test(r.database)?r.database:null;
+    const LD=db?"live/"+db:"live",LEDGER=db?"LEDGER-"+db+".md":"LEDGER.md";if(db)fs.mkdirSync(LD,{recursive:true});
     // LATEST = live after this run: the released text if this run published, else the text it last fetched from Google
     let latest=null;
     if(r.status==="published"){latest=out+"/candidate.stripped.rules";
       const head="| UTC time | who | live md5 | bytes | what changed | rollback file |\n|---|---|---|---|---|---|\n";
-      if(!fs.existsSync("LEDGER.md"))fs.writeFileSync("LEDGER.md","# LIVE LEDGER: every release made by the publish workflow (newest last). Written by the workflow.\n\n"+head);
-      fs.appendFileSync("LEDGER.md",r.ledgerRow+"\n");}
+      if(!fs.existsSync(LEDGER))fs.writeFileSync(LEDGER,"# LIVE LEDGER"+(db?" of database "+db:"")+": every release made by the publish workflow (newest last). Written by the workflow.\n\n"+head);
+      fs.appendFileSync(LEDGER,r.ledgerRow+"\n");}
     else if(r.live&&r.live.file&&/^ROLLBACK-live-[0-9a-z-]+\.rules$/.test(r.live.file)&&fs.existsSync(out+"/"+r.live.file))latest=out+"/"+r.live.file;
-    if(latest){fs.copyFileSync(latest,"live/LATEST.rules");const t=fs.readFileSync("live/LATEST.rules");const x=r.released||r.live;
-      fs.writeFileSync("live/LATEST.json",JSON.stringify({md5:c.createHash("md5").update(t).digest("hex"),bytes:t.length,rulesetName:x.rulesetName,releasedAt:x.updateTime,seenAt:r.endedAt,request:process.argv[2]},null,2)+"\n");}
+    if(latest){fs.copyFileSync(latest,LD+"/LATEST.rules");const t=fs.readFileSync(LD+"/LATEST.rules");const x=r.released||r.live;
+      fs.writeFileSync(LD+"/LATEST.json",JSON.stringify({md5:c.createHash("md5").update(t).digest("hex"),bytes:t.length,rulesetName:x.rulesetName,releasedAt:x.updateTime,seenAt:r.endedAt,request:process.argv[2]},null,2)+"\n");}
   ' "$OUT_DIR" "$REQUEST_ID"
   git add -A
   git commit -q -m "rules ${MODE:-run} $REQUEST_ID: $(node -p 'const r=require(process.argv[1]);(r.stop||r.status)' "$OUT_DIR/result.json")" || { echo "nothing new to record"; exit 0; }

@@ -49,11 +49,13 @@ const pick = (name, key) => String(env[name] !== undefined && env[name] !== '' ?
 const MODE = pick('MODE', 'mode');
 const PHASE = (env.PHASE || 'release').trim();
 const PROJECT = (env.PROJECT_ID || 'groovy-gatepass').trim();
+const DATABASE = (pick('DATABASE', 'database') || '(default)');   // '(default)' = exactly the behaviour before named databases
+const NAMED = DATABASE !== '(default)';
 const OUT = path.resolve(env.OUT_DIR || 'rules-publish-out');
 const TOOLS = path.resolve(env.TOOLS_DIR || path.join(__dirname, '..'));
 const OFFLINE = !!(env.LIVE_FILE || '').trim();
 const md5re = /^[0-9a-f]{32}$/;
-const result = { tool: 'rules-publish', version: 2, mode: MODE, phase: MODE === 'publish' ? PHASE : null, project: PROJECT, status: 'started', stop: null, exit: null, startedAt: now().toISOString(),
+const result = { tool: 'rules-publish', version: 2, mode: MODE, phase: MODE === 'publish' ? PHASE : null, project: PROJECT, database: DATABASE, status: 'started', stop: null, exit: null, startedAt: now().toISOString(),
   request: req && !req._bad ? { id: req.id || null, source: req.source || null } : null, who: pick('WHO', 'who'), what: pick('WHAT', 'what_changed'), warnings: [], steps: [] };
 const log = m => { console.log(m); result.steps.push(m); };
 const warn = m => { console.log('WARNING: ' + m); result.warnings.push(m); };
@@ -196,7 +198,8 @@ async function main() {
   let api = null, live;
   const stamp = t => { const liveMd5 = L.md5(t.content); return Object.assign(t, { md5: liveMd5 }); };
   async function fetchAndSave() {
-    const l = stamp(await G.fetchLive(api));
+    const l = stamp(await G.fetchLive(api, NAMED));
+    if (l.missing) { log('database ' + DATABASE + ' has no release yet: live is EMPTY (md5 of the empty text). The first publish creates the release.'); result.firstRelease = true; }
     const file = L.rollbackName(now(), l.md5);
     fs.writeFileSync(path.join(OUT, file), l.content);
     l.file = file;
@@ -211,12 +214,12 @@ async function main() {
       if ((env.GOOGLE_ACCESS_TOKEN || '').trim()) {
         // a person's own short-lived token (Cloud Shell: gcloud auth print-access-token). User tokens need a quota project.
         result.serviceAccount = 'user access token';
-        api = G.rulesClient(env.GOOGLE_ACCESS_TOKEN.trim(), PROJECT, { apiBase: env.RULES_API_BASE, userProject: PROJECT });
+        api = G.rulesClient(env.GOOGLE_ACCESS_TOKEN.trim(), PROJECT, { apiBase: env.RULES_API_BASE, userProject: PROJECT, database: DATABASE });
         log('using the access token given in GOOGLE_ACCESS_TOKEN');
       } else {
         const t = await G.accessToken(env.FIREBASE_RULES_SA_KEY || '', { tokenUrl: env.GOOGLE_TOKEN_URL });
         result.serviceAccount = t.email;
-        api = G.rulesClient(t.token, PROJECT, { apiBase: env.RULES_API_BASE });
+        api = G.rulesClient(t.token, PROJECT, { apiBase: env.RULES_API_BASE, database: DATABASE });
         log('authenticated as ' + t.email);
       }
     } catch (e) { finish('error', 20, 'AUTH', e.message); }
@@ -365,7 +368,7 @@ async function main() {
     // read the release once more, one call before the update. The window left is that single round trip.
     let rel;
     try { rel = await api.getRelease(); }
-    catch (e) { await dropOrphan(api, created); finish('error', 20, 'API_ERROR', 'could not re-read the release before updating it: ' + e.message + '. Nothing was released.'); }
+    catch (e) { if (live.missing && e.status === 404) rel = { rulesetName: null }; else { await dropOrphan(api, created); finish('error', 20, 'API_ERROR', 'could not re-read the release before updating it: ' + e.message + '. Nothing was released.'); } }
     if (rel.rulesetName === live.rulesetName) break;
     await dropOrphan(api, created); created = null;
     if (!patch) finish('stopped', 10, 'LIVE_MD5_MISMATCH', 'Live changed during this run (now ' + rel.rulesetName + '). Someone else published. Nothing was released by this run.');
@@ -378,10 +381,10 @@ async function main() {
     comparePreview();
   }
 
-  try { await api.patchRelease(created); log('release updated -> ' + created); }
+  try { if (live.missing) { await api.createRelease(created); log('release CREATED (first release of database ' + DATABASE + ') -> ' + created); } else { await api.patchRelease(created); log('release updated -> ' + created); } }
   catch (e) {
     const k = L.classifyApiError(e.status, e.body);
-    let still = null; try { still = await G.fetchLive(api); } catch (e2) { /* reported below */ }
+    let still = null; try { still = await G.fetchLive(api, NAMED); } catch (e2) { /* reported below */ }
     const unchanged = still && L.md5(still.content) === live.md5;
     await dropOrphan(api, created);
     const tail = unchanged ? ' Live re-fetched: still ' + live.md5 + '. Nothing was released.' : ' LIVE COULD NOT BE CONFIRMED UNCHANGED: fetch it now.';

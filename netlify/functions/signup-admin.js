@@ -22,6 +22,7 @@
 'use strict';
 const core = require('../lib/signup-core.js');
 const srv = require('../lib/signup-server.js');
+const { hrmFirestore } = require('../lib/hrm-firestore.js');
 
 const COLL = 'signup_requests';
 const NAMES = 'signup_usernames';      // reservation: one doc per username, lowercase
@@ -80,15 +81,16 @@ exports.handler = async function (event) {
     const owner = await srv.verifyOwner(admin, bearerOrBody(event, body));
     if (!owner) return srv.json(403, NOPE);
     const db = admin.firestore();
+    const hdb = hrmFirestore(admin);   // employees live here when HRM_DB=1
     const now = Date.now();
     const pep = srv.pepper();
 
     switch (body.action) {
-      case 'list': return await doList(db);
+      case 'list': return await doList(db, hdb);
       case 'approve': return await doApprove(admin, db, body, owner, now, pep);
       case 'username-available': return await doUsernameAvailable(admin, db, body);
       case 'reject': return await doReject(db, body, owner, now);
-      case 'regenerate': return await doRegenerate(db, body, owner, now, pep);
+      case 'regenerate': return await doRegenerate(db, hdb, body, owner, now, pep);
       default: return fail(400, 'Unknown action.');
     }
   } catch (e) {
@@ -97,7 +99,7 @@ exports.handler = async function (event) {
   }
 };
 
-async function doList(db) {
+async function doList(db, hdb) {
   const snap = await db.collection(COLL).orderBy('createdAt', 'desc').limit(100).get();
   const emps = {};       // employee id -> { data, hasAcct } read once per list
   const out = [];
@@ -107,7 +109,7 @@ async function doList(db) {
     const tail = String(v.cnicLast6 || '');
     for (const eid of (v.flags.matchedEmployeeIds || []).slice(0, 5)) {
       if (!(eid in emps)) {
-        const e = await db.collection('employees').doc(eid).get();
+        const e = await hdb.collection('employees').doc(eid).get();
         const a = e.exists ? await db.collection('user_accounts').where('employeeId', '==', eid).get() : null;
         emps[eid] = e.exists ? { data: e.data(), hasAcct: a.size > 0 } : null;
       }
@@ -131,7 +133,7 @@ async function doList(db) {
     // the number on file for the APPROVED employee (masked), the only 'send to' hint; never the typed mobile
     v.sendTo = '';
     if (v.employeeId) {
-      const e = await db.collection('employees').doc(v.employeeId).get();
+      const e = await hdb.collection('employees').doc(v.employeeId).get();
       v.sendTo = e.exists ? core.sendToHint(e.data()) : '';
     }
     out.push(v);
@@ -162,7 +164,7 @@ async function doUsernameAvailable(admin, db, body) {
   } catch (e) {
     if (!e || e.code !== 'auth/user-not-found') throw e;
   }
-  const allEmps = await db.collection('employees').get();
+  const allEmps = await hrmFirestore(admin).collection('employees').get();
   if (allEmps.docs.some(d => !mine.has(d.id) && String(d.data().username || '').trim().toLowerCase() === username)) return taken();
   const n = await db.collection(NAMES).doc(username).get();
   if (n.exists) {
@@ -187,7 +189,7 @@ async function doApprove(admin, db, body, owner, now, pep) {
   if (!reqSnap.exists) return fail(404, 'Request not found.');
   if (reqSnap.data().status !== 'pending') return fail(409, 'That request was already decided.');
 
-  const empSnap = await db.collection('employees').doc(employeeId).get();
+  const empSnap = await hrmFirestore(admin).collection('employees').doc(employeeId).get();
   if (!empSnap.exists || !core.isActiveEmployee(empSnap.data())) return fail(409, 'That employee is not active.');
   const emp = empSnap.data();
   const k40 = emp.k40UserId == null ? '' : String(emp.k40UserId).trim();
@@ -220,7 +222,7 @@ async function doApprove(admin, db, body, owner, now, pep) {
   } catch (e) {
     if (!e || e.code !== 'auth/user-not-found') throw e;
   }
-  const allEmps = await db.collection('employees').get();
+  const allEmps = await hrmFirestore(admin).collection('employees').get();
   if (allEmps.docs.some(d => d.id !== employeeId && String(d.data().username || '').trim().toLowerCase() === username)) {
     return fail(409, 'That username is taken.');
   }
@@ -268,7 +270,7 @@ async function doReject(db, body, owner, now) {
   return srv.json(200, { ok: true });
 }
 
-async function doRegenerate(db, body, owner, now, pep) {
+async function doRegenerate(db, hdb, body, owner, now, pep) {
   const requestId = typeof body.requestId === 'string' ? body.requestId : '';
   if (!requestId) return fail(400, 'Choose a request.');
   const reqRef = db.collection(COLL).doc(requestId);
@@ -279,6 +281,6 @@ async function doRegenerate(db, body, owner, now, pep) {
   const issued = await issueCode(db, pep, now);
   await reqRef.update(Object.assign({ regeneratedBy: owner.email, regeneratedAt: now }, issued.fields));
   let sendTo = '';
-  if (d.employeeId) { const e = await db.collection('employees').doc(d.employeeId).get(); sendTo = e.exists ? core.sendToHint(e.data()) : ''; }
+  if (d.employeeId) { const e = await hdb.collection('employees').doc(d.employeeId).get(); sendTo = e.exists ? core.sendToHint(e.data()) : ''; }
   return srv.json(200, { ok: true, code: issued.code, username: d.username, expiresAt: issued.fields.expiresAt, requestId, sendTo });
 }

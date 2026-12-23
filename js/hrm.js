@@ -659,7 +659,7 @@ window.hrmDeactivateDuplicates=async function(){
   }
   if(!confirm(`Deactivate ${toDeactivate.length} duplicate employee record${toDeactivate.length===1?'':'s'}?\n\nThe best record per username is kept; the rest are flipped to status: inactive (reversible — you can edit them later to re-activate).`))return;
   try{
-    const batch=writeBatch(db);
+    const batch=writeBatch(hdb);
     for(const e of toDeactivate){
       batch.update(doc(db,'employees',e._id),{status:'inactive',deactivatedReason:'duplicate cleanup',deactivatedAt:Date.now(),updatedAt:Date.now()});
       e.status='inactive';
@@ -3104,7 +3104,7 @@ async function _payWriteRun(period,calc,existing,memSlips){
   const{runId,targets,strays}=_payRunPlan(period,calc,existing,memSlips);
   if(targets.length+strays.length>_PAY_TX_MAX)throw new Error(`Too many payslips for one run (${targets.length+strays.length}; the limit is ${_PAY_TX_MAX}).`);
   const processedAt=Date.now();
-  return runTransaction(db,async tx=>{
+  return runTransaction(hdb,async tx=>{
     const runRef=doc(db,'payroll_runs',runId);
     const runSnap=await tx.get(runRef);
     if(runSnap.exists()&&(runSnap.data()||{}).status==='paid')throw new Error('This period was marked paid while you were looking. Reload the page to see it.');
@@ -3426,7 +3426,7 @@ async function _payMarkPaidTx(slipId,opts){
   const advIds=recs.advances.filter(a=>(a.status==='approved'||a.status==='paid')&&_payLeft(a,'amount')>0).map(a=>a._id);
   const slipRef=doc(db,'payslips',slipId),empRef=doc(db,'employees',empId);
   let res;
-  try{res=await runTransaction(db,async tx=>{
+  try{res=await runTransaction(hdb,async tx=>{
     // ── every read first ──
     const sSnap=await tx.get(slipRef);
     if(!sSnap.exists())throw _payMarkErr('missing','This payslip no longer exists. Reload the page.');
@@ -3936,7 +3936,7 @@ window.savePayslipEdit=async function(slipId){
   const runPatch=run?_payRunTotals(_payslipsForRun(run).map(x=>x._id===s._id?{...x,...update}:x)):null;
   try{
     let adjustments=null;
-    await runTransaction(db,async tx=>{
+    await runTransaction(hdb,async tx=>{
       const slipRef=doc(db,'payslips',slipId);
       const snap=await tx.get(slipRef);
       if(!snap.exists())throw new Error('This payslip no longer exists. Reload the page.');
@@ -4732,7 +4732,7 @@ window.advApprove=async function(id){
     // adds the amount to the balance it just read, so two stale copies (two tabs, two approvers) cannot add it twice.
     const update={status:'approved',approvedBy:session.name,approvedAt:Date.now(),paidVia:via.trim().toLowerCase()};
     const reqRef=doc(db,'advance_requests',id),empRef=a.employeeId?doc(db,'employees',a.employeeId):null;
-    const res=await runTransaction(db,async tx=>{
+    const res=await runTransaction(hdb,async tx=>{
       const rSnap=await tx.get(reqRef);
       if(!rSnap.exists())throw _advTxErr('missing','This advance request no longer exists. Reload the page.');
       const live=rSnap.data();
@@ -4859,7 +4859,7 @@ window.advClearConfirm=async function(){
       const chunk=rows.slice(i,i+500);
       let staged;
       try{
-        const batch=writeBatch(db);
+        const batch=writeBatch(hdb);
         staged=chunk.map(e=>{
           const amount=Number(e.advanceBalance)||0;
           const clears=(Array.isArray(e.advanceClears)?e.advanceClears.slice():[]).concat([{at:now,by:session.u,byName:session.name,amount,reason}]);
@@ -5194,7 +5194,7 @@ window.loanRemoveConfirm=async function(){
     try{
       // One batch: the loan and (only if payroll was deducting it) the employee
       // field payroll reads. Both land or neither does.
-      const batch=writeBatch(db);
+      const batch=writeBatch(hdb);
       batch.update(doc(db,'loans',id),patch);
       if(effect)batch.update(doc(db,'employees',emp._id),{loanMonthlyDeduction:effect.monthlyAfter,updatedAt:now});
       await batch.commit();

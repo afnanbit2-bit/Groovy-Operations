@@ -277,7 +277,7 @@ async function ppieceRateVoid(id,reason){
     try{
       const ref=doc(db,'pay_rates',id),now=Date.now(),patch={status:'void',voidReason:why,voidedBy:_prateU(),voidedAt:now};
       let was=null;
-      await runTransaction(db,async tx=>{
+      await runTransaction(hdb,async tx=>{
         const s=await tx.get(ref);
         if(!s.exists())_prateThrow('missing','That rate was not found.');
         const d=s.data()||{};
@@ -697,7 +697,7 @@ async function _prateRefRun(a,why){
   const fp0=_prateEmpFp(L.emp),bands0=ppolBandsHash(ppolPolicy(L.polDoc).bands);
   const slipFps={};plan.slipIds.forEach(id=>{const s=L.slips.find(x=>x&&(x.id===id||x._id===id));slipFps[id]=_prateSlipFp(s);});
   let patch=null;
-  await runTransaction(db,async tx=>{
+  await runTransaction(hdb,async tx=>{
     patch=null;
     const es=await tx.get(empRef);
     const ps=await tx.get(polRef);

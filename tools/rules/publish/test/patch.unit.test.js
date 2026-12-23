@@ -53,7 +53,7 @@ bad(Object.assign({ expected_candidate_md5: 'e4c1873f7dfebe22d93f55370b3e2b65' }
 bad(Object.assign({}, pr, { patch: { transform: ['x'] } }), /patch: unknown transform/); bad(Object.assign({}, pr, { who: 'a\nb' }), /control characters/);
 const snap = { mode: 'publish', candidate_ref: '63830f8b6caf3901c0ded3ad791940da0d8c5a70', candidate_path: 'rules-candidates/diet-AB.rules', expected_live_md5: '9c24dd5c6b95a706da7cd5ac7b405ef3', expected_candidate_md5: '426a09c06190df2907756adc586f7481', who: 'Afnan via Claude session', what_changed: 'x', allow_removed_blocks: '' };
 eq(nz(snap).patch, null, 'a snapshot request (the v1 shape) is still accepted'); bad(Object.assign({}, snap, { expected_live_md5: '' }), /expected_live_md5/); bad(Object.assign({ pin_result_md5: snap.expected_live_md5 }, snap), /pin_result_md5 is for patches/);
-assert.deepStrictEqual(R.build('rules-publish-requests/20261222-x.json', JSON.stringify(pr), 'main', 'a'.repeat(40)), { ref: 'main', inputs: { mode: 'publish', request_id: '20261222-x', request_sha: 'a'.repeat(40) } }); n++;
+assert.deepStrictEqual(R.build('rules-publish-requests/20261222-x.json', JSON.stringify(pr), 'main', 'a'.repeat(40)), { ref: 'main', inputs: { mode: 'publish', request_id: '20261222-x', request_sha: 'a'.repeat(40), database: '(default)' } }); n++;
 assert.throws(() => R.build('rules-publish-requests/20261222-x.json', JSON.stringify(pr), 'main', 'main'), /commit sha/); n++;
 assert.throws(() => R.build('rules-publish-requests/$(x).json', JSON.stringify(pr), 'main', 'a'.repeat(40)), /bad request file name/); n++;
 const reqDir = path.join(__dirname, '..', '..', '..', '..', 'rules-publish-requests');
