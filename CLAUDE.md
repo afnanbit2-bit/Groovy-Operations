@@ -99,6 +99,7 @@ Vanilla-JS multi-file SPA, no build step. `index.html` is the shell plus one Fir
 | Inventory Intelligence + restock | docs/claude/inventory-intel.md | js/shopify.js |
 | Payroll (cycles, phases A-E), shift timings | docs/claude/payroll.md | js/hrm.js, payroll-*.js, piece pay, purchases |
 | Gate Pass (all phases) | docs/claude/gate-pass.md | js/gatepass.js, gp-*.js |
+| Support order lookup (late list, holds, PKT due dates) | docs/claude/support-lookup.md | js/order-lookup.js, shopify-fulfil.js, order_holds |
 | Warehouse returns, courier settings, WhatsApp share | docs/claude/warehouse-fulfilment.md | js/warehouse-returns.js, js/fulfillment.js |
 | Login, fingerprint lock, phone sweep | docs/claude/login-and-phone.md | js/auth.js login, passkeys, phone UI |
 | QA account / debug access | docs/claude/qa-access.md | claude@groovy.op, QA rules |

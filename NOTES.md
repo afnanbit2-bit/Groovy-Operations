@@ -751,3 +751,9 @@
 - tests/rules-emulator-qc.js: haris now accepted for receive/over-lot; still refused for close short (manager step). Not in run.js.
 - tests/qc-dept-receiving.test.js: 'void ownership' break target made unique (lot void only; the entry-void twin is not covered there).
 - docs/claude/qc-department.md: M2 + QA sections, phase-2 Haris text marked superseded.
+
+## Support order lookup (23 Dec 2026, branch claude/project-thread-yyfkm4)
+- Goal: read-only Support lookup + late list + holds, flag OFF (js/order-lookup.js, OLK_PILOT_USERS/OLK_ROLLOUT). Docs: docs/claude/support-lookup.md.
+- Files: js/order-lookup.js, netlify/lib/shopify-fulfil.js (+ sync, backfill, refresh wiring), js/shared.js nav/showPage, js/auth.js CSR_LEAD_PAGES, css/main.css (.olk-), sw.js v508, firestore.rules (order_holds block, NOT published), tests/order-lookup + shopify-fulfil + e2e.
+- Gotcha: QA session is normalised to role owner with qa:true; olkCanHold excludes it.
+- Next: publish order_holds patch (/mnt/project-files/hrm/order-holds-rules) BEFORE rollout; run owners' on-demand refresh once to backfill fulfillments.

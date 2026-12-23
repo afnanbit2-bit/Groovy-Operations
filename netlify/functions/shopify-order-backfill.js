@@ -1,5 +1,6 @@
 const admin = require("firebase-admin");
 const status = require("../lib/shopify-order-status.js");
+const fulfil = require("../lib/shopify-fulfil.js");
 
 const SHOPIFY_API_VERSION = "2026-04";
 const BACKFILL_DAYS = 90;
@@ -338,6 +339,7 @@ exports.handler = async function (rawEvent) {
               currency: order.currency,
               total_price: parseFloat(order.total_price) || 0,
               ...status.orderStatusFields(order),
+              ...fulfil.orderFulfilFields(order),   // Support order lookup (Dec 2026): additive name, tags, exchange_of, courier fulfilments
               fulfillment_status: order.fulfillment_status || null,
               // Codes used on the order, upper-cased — read by the Marketing
               // redemption rollup (marketing-code-rollup.js) with an

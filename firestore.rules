@@ -433,6 +433,9 @@ service cloud.firestore {
     // clients read-only.
     match /postex_orders/{doc}        { allow read: if isQaRead() || (signedIn()); allow write: if false; }
     match /postex_sync_meta/{doc}     { allow read: if isQaRead() || (signedIn()); allow write: if false; }
+    // Support order lookup (Dec 2026): why an order is on hold. Doc id = the order name without the hash ("48213", "EX224118").
+    // Read by everyone signed in (support sees it read-only); written by owners, Mustafa and Umair only. No delete.
+    match /order_holds/{doc}          { allow read: if isQaRead() || (signedIn()); allow create, update: if isOwner() || isMustafa() || isFulfil(); }
 
     // -- PO production flow (reserve -> cutting -> packing -> QC -> transfer) --
     match /bstock_items/{doc}         { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
