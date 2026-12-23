@@ -222,8 +222,8 @@ async function approve(l: LoanRow) {
         <div class="kf"><span id="dc-mo" class="lbl">Months</span><div class="wq-chips" role="group" aria-labelledby="dc-mo"><button v-for="m in WISH_MONTHS" :key="m" type="button" class="wq-chip" :aria-pressed="dc.months === m" :data-m="m" @click="dc.months = m">{{ m }}</button></div></div>
         <div v-if="dEach" class="sc-panel" data-testid="decide-preview">
           <div class="r"><span>Each month</span><b>{{ rupees(dEach) }} for {{ dc.months }} months</b></div>
-          <div v-if="dPlan" class="r"><span>Total to repay</span><b>{{ dPlan.plan.total == null ? '-' : pkr(dPlan.plan.total) }}</b></div>
-          <p v-if="dPlan" class="muted" style="margin: 6px 0 0; font-size: 12.5px" data-testid="decide-staffinfo">Staff only: grade {{ dPlan.plan.grade || 'not set' }}<template v-if="dPlan.plan.limits?.ok">, most this grade can borrow {{ pkr(dPlan.plan.limits.maxAmount) }}</template>.
+          <div v-if="dPlan" class="r"><span>Total to repay</span><b>{{ dPlan.plan.total == null ? '-' : rupees(dPlan.plan.total) }}</b></div>
+          <p v-if="dPlan" class="muted" style="margin: 6px 0 0; font-size: 12.5px" data-testid="decide-staffinfo">Staff only: grade {{ dPlan.plan.grade || 'not set' }}<template v-if="dPlan.plan.limits?.ok">, most this grade can borrow {{ rupees(dPlan.plan.limits.maxAmount) }}</template>.
             <template v-if="dPlan.plan.problems.length"><b style="color: var(--r-fg)"> {{ dPlan.plan.problems.map((p: any) => p.text).join(' ') }}</b></template>
             <template v-else-if="dPlan.plan.reasons.length"><b> Not eligible: {{ dPlan.plan.reasons.map((r: any) => r.text).join(' ') }}</b></template>
             <template v-else> Eligible.</template></p>
