@@ -61,6 +61,30 @@ function phQcVerdictSnap(rc){
   if(v&&v.tolBasis==='total'){snap.tolBasis='total';snap.tolPct=typeof v.tolPct==='number'?v.tolPct:PHQC_TOL_PCT;}   // QC Department Phase 1: the rules want it on a total-basis close
   return snap;
 }
+// The close verdict, checked ONCE MORE against the committed lots before it is written (24 Dec 2026; the client side of the server check drafted for
+// phqcCloseStepOk, which can only test that the numbers it is given agree with each other and with the cut lock). Independent of phQcReconcile's
+// phase: it re-adds the live lots, then refuses (returns the reason; '' = fine) when the snapshot's numbers do not match the lots, do not add up,
+// or say a PLAIN close ('ready') is not inside the tolerance. A new-style (total basis) verdict is judged exactly as the rules will: tolerance =
+// phQcTolerance(cut, tolPct) (2 % of the total, half up, none under 40), a plain close needs |recv - cut| <= tolerance; a close-short needs the
+// opposite. An older per-size verdict keeps its own states: a plain close still needs phase 'ready' and a state of exact / within / over.
+function phQcCloseVerdictProblem(rc,snap,action,lots){
+  if(!snap||!snap.total||typeof snap.total!=='object')return'The close verdict could not be built from the received lots. Nothing was saved.';
+  const t=snap.total,rows=Array.isArray(lots)?lots:null;
+  if(rows===null)return'The received lots could not be read for the close verdict. Nothing was saved.';
+  const rv=phQcReceived(rows);
+  if(!rv||!rv.ok)return'The received lots could not be added up for the close verdict. Nothing was saved.';
+  if(t.recv!==rv.total)return'The close verdict says '+t.recv+' received but the committed lots add up to '+rv.total+'. Nothing was saved; reload and try again.';
+  if(!(Number.isInteger(t.cut)&&Number.isInteger(t.recv)&&t.diff===t.recv-t.cut))return'The close verdict does not add up (received '+t.recv+', cut '+t.cut+', difference '+t.diff+'). Nothing was saved.';
+  if(action==='close'&&(snap.phase!=='ready'||['exact','within','over'].indexOf(snap.state)<0))return'The numbers do not allow a plain close (phase '+snap.phase+', state '+snap.state+'). Nothing was saved.';
+  if(snap.tolBasis==='total'){
+    const tol=phQcTolerance(t.cut,snap.tolPct).pieces;
+    if(t.allow!==tol)return'The close verdict tolerance ('+t.allow+') is not the tolerance of '+t.cut+' pieces ('+tol+'). Nothing was saved.';
+    const inside=Math.abs(t.diff)<=tol;
+    if(action==='close'&&!inside)return'Received '+t.recv+' of '+t.cut+' is outside the tolerance of '+tol+' piece'+(tol===1?'':'s')+', so this PO cannot be closed as Ready. Nothing was saved.';
+    if(action==='close_short'&&inside)return'Received '+t.recv+' of '+t.cut+' is inside the tolerance of '+tol+', so this is a plain close, not a short close. Nothing was saved.';
+  }
+  return'';
+}
 // R1 (16 Oct 2026, owner decision): the reconciliation ALWAYS closes when the close is allowed, but the classic Final QC fields are
 // written ONLY when the PO is AT stage qc and EVERY bundle has been dispositioned at Final QC (Haris) - exactly the classic rule:
 // js/pos.js renderQCWork `pending=bundles.filter(b=>!b.qcStatus).length; canComplete=pending===0&&bundles.length>0` (the enabled
@@ -421,6 +445,7 @@ async function phQcClose(poId,opts){
           cls=gone?{write:false,why:'bundles changed while saving',failed:0}:phQcClassicDecision(po,{ok:true,rows:fresh});
         }
         const snap=phQcVerdictSnap(rc);
+        {const vp=phQcCloseVerdictProblem(rc,snap,action,lr.rows);if(vp)throw _phRefuse('refused',vp);}
         const patch={status:'closed',closedAt:now,closedBy:a.u,closedByName:_phStr(a.name||a.u,60),closeVerdict:snap,rev:r.rev+1,updatedAt:now,updatedBy:a.u,updatedByName:_phStr(a.name||a.u,60)};
         if(action==='close_short')patch.overrides=(Array.isArray(r.overrides)?r.overrides:[]).concat([phQcBuildOverride('close_short',reason,ctx,{cause:o.cause})]);
         const pp=phQcClosePosPatch(po,rc,ctx,cls);

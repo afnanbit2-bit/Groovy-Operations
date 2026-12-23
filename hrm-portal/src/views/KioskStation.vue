@@ -8,11 +8,12 @@ import NeedsRules from '@/components/NeedsRules.vue'
 import PAvatar from '@/components/PAvatar.vue'
 import { useKioskStore, type Worker } from '@/stores/kiosk'
 import { useLeaveStore } from '@/stores/leave'
-import { dayText } from '@/logic/leave'
+import { dayText, todayKarachi } from '@/logic/leave'
 import { useMeStore } from '@/stores/me'
 import { useSession } from '@/auth/session'
 import { useFeature } from '@/composables'
-import { KIOSK_DENY, KIOSK_IDLE_MS, KIOSK_LEAVE_TYPES, kioskAllowed, kioskRef, lookupByMachineId, mid4, stationDetails } from '@/logic/kiosk'
+import { findItem, itemAllowed } from '@/nav'
+import { KIOSK_DENY, KIOSK_IDLE_MS, KIOSK_LEAVE_TYPES, kioskAllowed, kioskRef, kioskSlipMonths, lookupByMachineId, mid4, stationDetails } from '@/logic/kiosk'
 
 const k = useKioskStore()
 const lv = useLeaveStore()
@@ -21,6 +22,8 @@ const session = useSession()
 const router = useRouter()
 const on = useFeature('kiosk')
 const allowed = computed(() => kioskAllowed(session.role.value, me.grade))
+// The station is a shared touch screen: the way back to the list of everyone's requests shows only to a role that may open Kiosk Requests (the same gate as the nav and router).
+const canOpenRequests = computed(() => { const it = findItem('kiosk-requests'); return !!it && itemAllowed(it, session.role.value, me.grade) })
 type Act = 'bal' | 'leave' | 'adv' | 'fix' | 'slip'
 const ACTS: Array<{ k: Act; label: string }> = [
   { k: 'bal', label: 'Check my leave balance' }, { k: 'leave', label: 'Ask for leave' }, { k: 'adv', label: 'Ask for an advance' },
@@ -29,6 +32,7 @@ const ACTS: Array<{ k: Act; label: string }> = [
 const s = reactive({ step: 'home' as 'home' | 'id' | 'who' | 'detail' | 'done', act: '' as Act | '', id: '', who: null as Worker | null, v: {} as Record<string, string>, ref: '', bad: '', err: '' })
 const label = computed(() => ACTS.find((a) => a.k === s.act)?.label || '')
 const busy = ref(false)
+const slipMonths = computed(() => kioskSlipMonths(todayKarachi()))
 const bal = computed(() => (s.who ? lv.balanceFor(s.who.id) : null))
 
 onMounted(async () => {
@@ -88,7 +92,7 @@ async function finish() {
       <template v-if="s.step === 'home'">
         <div><h2>What do you need today?</h2><p class="kr-sub">Touch one button.</p></div>
         <div class="kr-big"><button v-for="a in ACTS" :key="a.k" class="kr-bb" type="button" :data-act="a.k" @click="((s.act = a.k), (s.step = 'id'))"><span>{{ a.label }}</span></button></div>
-        <div class="kr-row" style="justify-content: flex-start"><button class="kr-go alt" type="button" style="flex: 0 0 auto" @click="router.push('/kiosk-requests')">Back to Kiosk Requests</button></div>
+        <div v-if="canOpenRequests" class="kr-row" style="justify-content: flex-start"><button class="kr-go alt" type="button" data-testid="station-back" style="flex: 0 0 auto" @click="router.push('/kiosk-requests')">Back to Kiosk Requests</button></div>
       </template>
       <template v-else-if="s.step === 'id'">
         <div><h2>{{ label }}</h2><p class="kr-sub">Type your 4 digit machine ID.</p></div>
@@ -124,7 +128,7 @@ async function finish() {
             <label class="kr-lab" for="sk-day">Which day</label><input id="sk-day" v-model="s.v.day" class="kr-in" type="date" />
             <label class="kr-lab" for="sk-what">What went wrong</label><input id="sk-what" v-model="s.v.what" class="kr-in" type="text" maxlength="300" />
           </template>
-          <template v-else><label class="kr-lab" for="sk-mon">Which month</label><select id="sk-mon" v-model="s.v.mon" class="kr-in"><option value="">Pick one</option><option>Nov 2026</option><option>Oct 2026</option><option>Sep 2026</option></select></template>
+          <template v-else><label class="kr-lab" for="sk-mon">Which month</label><select id="sk-mon" v-model="s.v.mon" class="kr-in"><option value="">Pick one</option><option v-for="m in slipMonths" :key="m">{{ m }}</option></select></template>
           <div class="kr-err" role="alert" data-testid="station-err">{{ s.err }}</div>
           <div class="kr-row"><button class="kr-go" type="button" :disabled="busy" data-testid="station-send" @click="finish">Send</button></div>
         </div>

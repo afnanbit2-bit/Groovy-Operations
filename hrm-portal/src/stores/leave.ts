@@ -15,6 +15,7 @@ import { storedRow } from '@/data/registry'
 import { useSession } from '@/auth/session'
 import type { EmployeeRecord } from '@/data/types'
 import * as L from '@/logic/leave'
+import { hrWords } from '@/logic/staffLabel'
 import { LEAVE_MIRROR_DOC, leaveMirrorHolidays, leaveMirrorRead } from '@/logic/leaveMirror'
 import { provisionalJoinDate, usableJoinDate } from '@/logic/attendance'
 import { useAttendanceStore } from './attendance'
@@ -236,7 +237,7 @@ export const useLeaveStore = defineStore('leave', () => {
     if (au && 'refuse' in au) return fail(au.refuse)
     await ensureServerClock()
     const b = L.buildSelf(me, input, session.name.value, serverNow(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: rows.value.filter((r) => r.employeeId === id), join: joinOf(id), ...(au || {}) })
-    if ('error' in b) return fail(b.error)
+    if ('error' in b) return fail(hrWords(b.error))
     try {
       const newId = await store.value.createDoc('Leave Application', b.data as unknown as Record<string, unknown>)
       rows.value = [{ ...b.data, _id: newId } as L.LeaveRow, ...rows.value]
@@ -262,7 +263,7 @@ export const useLeaveStore = defineStore('leave', () => {
     if (au && 'refuse' in au) return fail(au.refuse)
     await ensureServerClock()
     const b = L.buildLeave(e, input, actingAs.value, session.name.value, serverNow(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: theirs, join: joinOf(empId), ...(au || {}) })
-    if ('error' in b) return fail(b.error)
+    if ('error' in b) return fail(hrWords(b.error))
     try {
       const newId = await store.value.createDoc('Leave Application', b.data as unknown as Record<string, unknown>)
       rows.value = [{ ...b.data, _id: newId } as L.LeaveRow, ...rows.value]
@@ -301,7 +302,7 @@ export const useLeaveStore = defineStore('leave', () => {
     const ctx = { emp: emp(prev.employeeId) ?? { username: prev.employeeUsername }, policy: policy.value, requests: theirs, join: joinOf(prev.employeeId), ...(au || {}) }
     await ensureServerClock()
     const pre = L.decideLeave(prev, action, note, actingAs.value, session.name.value, serverNow(), ctx)
-    if ('error' in pre) return fail(pre.error)
+    if ('error' in pre) return fail(hrWords(pre.error))
     if (action === 'approve' || (action === 'cancel' && prev.status === 'approved')) {
       let slips: Array<Record<string, unknown>>
       try {

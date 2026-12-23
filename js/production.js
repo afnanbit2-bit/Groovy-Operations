@@ -47,8 +47,10 @@ function _qcOfflineRefused(){
 function _qcLastBy(arr){
   const e=(Array.isArray(arr)?arr:[]).filter(x=>x&&x.by).slice(-1)[0];
   if(!e)return '';
-  const t=typeof e.ts==='string'&&e.ts.length>=16?e.ts.slice(11,16):'';
-  return ' Last entry: '+e.by+(t?' at '+t:'')+'.';
+  // ts is an ISO UTC string; show Karachi time (PKT = UTC+5, no DST).
+  const ms=typeof e.ts==='string'&&e.ts.length>=16?Date.parse(e.ts):NaN;
+  const t=isFinite(ms)?new Date(ms+5*3600000).toISOString().slice(11,16):'';
+  return ' Last entry: '+e.by+(t?' at '+t+' PKT':'')+'.';
 }
 // u + at on the rows of a new-style PO only (legacy rows keep today's exact keys).
 function _qcRowStamp(live,now){return live&&live.flow===2?{u:(typeof session!=='undefined'&&session&&session.u)||'',at:now}:{};}
@@ -213,7 +215,7 @@ function _renderPackDetail(po){
         <th style="padding:8px;text-align:center;font-size:12px;text-transform:uppercase;color:var(--muted)">Receive now</th>
       </tr></thead><tbody>${rows||'<tr><td colspan="5" style="padding:14px;text-align:center;color:var(--muted)">No cut data on this PO.</td></tr>'}</tbody>
     </table></div>
-    ${fully?'':`<button class="mark-done-btn" id="pack-record-btn" style="margin-top:12px" onclick="window.packRecord('${po.fbKey}')">Record receipt ✓</button>`}
+    ${(fully||_qcQaView())?'':`<button class="mark-done-btn" id="pack-record-btn" style="margin-top:12px" onclick="window.packRecord('${po.fbKey}')">Record receipt ✓</button>`}
   </div>
   <div class="card"><div class="card-title">Batch history <span style="font-weight:400;color:var(--muted);font-size:12px">${receipts.length} entr${receipts.length===1?'y':'ies'}</span></div>
     ${history||'<div class="empty" style="padding:14px;text-align:center">No receipts yet.</div>'}
@@ -238,6 +240,8 @@ window.packBack=function(){_packSel=null;const m=_qcdMain('packing');if(m)m.inne
 // receipts as they are NOW (never to this page's older copy, which used to
 // overwrite a colleague's receipt). A new-style (flow:2) PO is refused here.
 window.packRecord=async function(fbKey){
+  if(_qcQaRefused())return;
+  if(_qcRoleRefused())return;
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   if(po.flow===2){showToast(po.id+' is a new-style PO: QC receives it in the QC Department, not here. Nothing was saved.',true);return;}   // QC Department Phase 1
@@ -349,7 +353,7 @@ function _renderBarcodeDetail(po){
         <th style="padding:8px;text-align:center;font-size:12px;text-transform:uppercase;color:var(--muted)">Scan qty</th>
       </tr></thead><tbody>${rows||'<tr><td colspan="5" style="padding:14px;text-align:center;color:var(--muted)">Nothing to transfer.</td></tr>'}</tbody>
     </table></div>
-    ${totalAvail?`<button class="mark-done-btn" id="bc-book-btn" style="margin-top:12px" onclick="window.bookTransfer('${po.fbKey}')">Book stock transfer &amp; print ✓</button>`:''}
+    ${(totalAvail&&!_qcQaView())?`<button class="mark-done-btn" id="bc-book-btn" style="margin-top:12px" onclick="window.bookTransfer('${po.fbKey}')">Book stock transfer &amp; print ✓</button>`:''}
   </div>
   <div class="card"><div class="card-title">Transfer history <span style="font-weight:400;color:var(--muted);font-size:12px">${Object.keys(tGroups).length} transfer(s)</span></div>
     ${history||'<div class="empty" style="padding:14px;text-align:center">No transfers booked yet.</div>'}
@@ -378,6 +382,8 @@ async function _stnFloorNow(){
   return numberFloorNow({collection:'stock_transfers',loaded,numberOf:_stnNumberOf,what:'stock transfer'});
 }
 window.bookTransfer=async function(fbKey){
+  if(_qcQaRefused())return;
+  if(_qcRoleRefused())return;
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   const entries=[];
@@ -525,10 +531,29 @@ function _qcListCard(p){
     <div class="po-arrow">›</div>
   </div>`;
 }
-// Everyone who can reach the page may record, except the view-only CSR role.
+// The QA harness (claude@groovy.op) READS every QC screen and writes nothing (QC QA read-only, 23 Dec 2026): every classic writer below refuses it
+// and its write buttons are not drawn. isQaSession (js/auth.js) is the one test; the Firestore rules refuse its writes as well.
+function _qcQaView(){return typeof isQaSession==='function'&&isQaSession()===true;}
+function _qcQaRefused(){if(!_qcQaView())return false;showToast('View only — the QA account cannot write.',true);return true;}
+// Who may write Packing / B-Stock / stock transfers (24 Dec 2026, client side of the rules tightening drafted for bstock_items, bstock_cartons, stock_transfers):
+// owners and managers (afnan, ammar, mustafa, arfat: Arfat's access is exactly as before), the packing role (Faizan), and the QC Department people who
+// record (qcdCan 'disposition-record': afnan, ammar, mustafa, faizan, haris; Haris is the one of them who is neither manager nor packing).
+// The screens draw their buttons with (isPacking || owner/manager); this is that test plus Haris, so no screen a person can use today loses a writer.
+// Everyone else (Sami csr_lead, other workers, viewers, store, fulfilment, designers, partners, signed-out) is refused with nothing written.
+function _qcStockWriter(){
+  const r=typeof session!=='undefined'&&session?session.role:'';
+  if(r==='owner'||r==='manager'||r==='packing')return true;
+  return typeof qcdCan==='function'&&qcdCan('disposition-record')===true;
+}
+function _qcRoleRefused(){
+  if(_qcStockWriter())return false;
+  showToast('Your account cannot record this. Packing and B-Stock are for the QC team and managers. Nothing was saved.',true);return true;
+}
+// Everyone who can reach the page may record, except the view-only CSR role and the QA harness.
 function _qcCanRecord(){
+  if(_qcQaView())return false;
   if(typeof isCsrLead==='function'&&isCsrLead())return false;
-  // QC Department: inside the department only the people who RECORD dispositions may (Haris and the owners/Mustafa); Faizan sees it. Fails closed.
+  // QC Department: inside the department only the people who RECORD dispositions may (qcdCan: afnan, ammar, mustafa, faizan and haris, all equal since M2). Fails closed.
   if(currentPage==='qc-dept')return typeof qcdCan==='function'&&qcdCan('disposition-record')===true;
   return true;
 }
@@ -808,7 +833,7 @@ function _bstockCartonOptions(){
 function _bstockUnassignedHTML(){
   const pos=_bstockOpenPOs();
   if(!pos.length)return'<div class="empty" style="padding:28px;text-align:center">No unassigned B-stock. Pieces marked B-stock at QC appear here to box.</div>';
-  const canAssign=isPacking()||['owner','manager'].includes(session.role);
+  const canAssign=!_qcQaView()&&(isPacking()||['owner','manager'].includes(session.role));
   return pos.map(po=>{
     const un=bstockUnassignedBySize(po);
     const rows=PO_FLOW_SIZES.filter(sz=>(un[sz]||0)>0).map(sz=>`<tr style="border-bottom:1px solid var(--border)">
@@ -830,7 +855,7 @@ function _bstockUnassignedHTML(){
 }
 function _bstockCartonsHTML(){
   if(!allBstockCartons.length)return'<div class="empty" style="padding:28px;text-align:center">No cartons yet. Box some B-stock from the Unassigned tab.</div>';
-  const canTransfer=isPacking()||['owner','manager'].includes(session.role);
+  const canTransfer=!_qcQaView()&&(isPacking()||['owner','manager'].includes(session.role));
   const cartons=allBstockCartons.slice().sort((a,b)=>(b.no||0)-(a.no||0));
   return cartons.map(c=>{
     const items=allBstockItems.filter(it=>it.cartonId===c._id);
@@ -964,6 +989,8 @@ function _bstockBoxedMap(live,freshItems){
   return m;
 }
 window.bstockAssign=async function(fbKey,size){
+  if(_qcQaRefused())return;
+  if(_qcRoleRefused())return;
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return;}
   const qty=parseInt(document.getElementById(`bs-qty-${fbKey}-${size}`)?.value)||0;
   const cartonSel=document.getElementById(`bs-carton-${fbKey}-${size}`)?.value||'';
@@ -1033,6 +1060,8 @@ window.bstockAssign=async function(fbKey,size){
 // part-way left an open line inside a closed carton). The lines are listed from the server first (a transaction cannot query), each is
 // read again inside the transaction, and the carton's own itemCount must match: a line boxed in meanwhile makes it refuse.
 window.bstockTransferCarton=async function(cartonId){
+  if(_qcQaRefused())return;
+  if(_qcRoleRefused())return;
   const bkey='cartonout:'+cartonId;
   if(_qcBusy[bkey])return;
   if(_qcOfflineRefused())return;

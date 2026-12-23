@@ -62,6 +62,7 @@
 - M3 first cut (branch ccr-04503767-u2ty4l, v438): po_qc_entries (receive + disp), qcEntryCount binding, voids, entry log card, listener. New js/qc-write.js; rules block po_qc_entries (additive). Tests qc-m3 (112) + rules-emulator-qc-m3 (64, real rules engine locally). See docs/claude/qc-department.md "QC M3".
 - M3 MERGED TO MAIN 21 Dec 2026 (client + po_qc_entries rules block + index + qc-m3 tests, cache v495, on top of main 08d6339). po_qc_entries rules + firestore.indexes.json poId+at were already live/deployed 21 Dec (rules 09:38 UTC). Repo-only change, nothing to publish.
 
+- QC audit safe-fixes PR (branch claude/project-thread-krq7xu, sw v504): _qcLastBy shows PKT; rules-refusal texts say "rules publisher (Afnan's session)"; removed dead qcdDetailRetry/phmReset/_phqcWhen/_phGateOf/_qcdDlgRun kind/shared.js haris clause; M2 comments fixed; qc-dept-receiving "Faizan may close short" mutation retargeted.
 ## Next
 - M3 DECIDED (Afnan, go with recommendations): A server-bound stamp (not a second person), B own 24h + managers, D legacy gets no entries, E client at +-5 min, F receive + disp only.
 - M3 deferred: entry types transfer/box/rework/carton_out/close/start; separate LATER release tightening stock_transfers/bstock_items/bstock_cartons (+ change tests/qc-m2.test.js:59; confirm who else writes them; Arfat boxing); sat/server time; rules-emulator-qc.js has 8 stale Haris-refused failures since M2.
@@ -731,10 +732,37 @@
 - Gotcha: engine counts an In-only day off (Sunday) as worked, so that day IS told; a day off with no punches is not.
 - No rules change: hrm_notifications create/read is `signedIn()` (firestore.rules:1411).
 
-## Cap override rules: DRAFT patch, NOT published (23 Dec 2026, branch claude/cap-rules-candidate-246404438)
+## Cap override rules: PUBLISHED 23 Dec 2026 10:54 UTC, run 51314220168 (drafted 23 Dec 2026, branch claude/cap-rules-candidate-246404438)
 - Ammar asked for rules behind the 50% cap. Cap writes `payslips/{id}.deductionDetail.cap` and (owner override only) `.capOverride = {reason}`; no screen passes capOverride yet.
 - Patch (live md5 6cd1f06b, one edit on the payslips block): capOverride settable/changeable/removable by isOwner() only; when `on` true/absent a non-blank reason <= 300 chars; keys only on/reason. Arfat/Mustafa otherwise unchanged. +470 B raw, +78 nodes.
 - Files: hrm-portal/rules/cap-override.rules.txt, cap-override.edits.json, tests/rules-emulator-hrm-cap.js (27 cases, real emulator, with Java 21 from brew), docs/claude/rules-publish-protocol.md (last section: how to publish).
 - Gotcha: compiled size unknown; live is near the 256,000 B cap. If the release stops SIZE_CAP, resend with `--transform diet` (-2,181 nodes).
 - Gotcha: firestore.hrm.rules (hrm-db) has the same payslips block; needs the same edit when that DB first goes live.
-- Next: Afnan's Claude publishes via propose.js (patch request), then syncs repo firestore.rules.
+- Next: sync repo firestore.rules payslips block (not yet done).
+
+## Logins (read-only, inside the Policy Engine) — Dec 2026
+- Server: signup-admin `logins` action (owner only, Admin SDK) returns {logins, noLogin}; `core.buildLogins` / `core.loginReasonFor` in netlify/lib/signup-core.js. No rules change (clients only own-read user_accounts).
+- Only real fields: user_accounts.status ('active' is the only value written); built-in role is not known server side (USER_DEFS is client only), so it shows "Not recorded". No Locked status exists, none is shown.
+- `list` now adds `login` + `usernamePrefilled` to each matchedEmployee (reason line on the Sign-up Request screen).
+- Portal: components/LoginsSection.vue (section at the end of views/Policy.vue, owners only), stores/logins.ts, styles/logins.css, tokens `--acc*`. Link: /policy?login=<u>&src=<signup|builtin>#logins.
+- Tests: tests/signup-logins.test.js, hrm-portal/tests/logins.test.ts.
+## Deduction cap: owner override + Policy switch (branch claude/project-thread-bvazdb, after PR #189)
+- Goal: owner-only "Override N% cap" on the payslip (portal dialog + main-app payslip screen) with a required reason, and a Policy Engine on/off switch plus percent for the cap.
+- Decisions: override needs a DRAFT/preview slip and a cut slip (or an override already on it); non-owner never sees the box; writers refuse a non-owner setting a NEW override (js `_pindSave` forbidden; portal saveDraft is owner-only already); a ticked box with no reason blocks Save/Recalculate/Approve and the figures stay capped; reason stored in `deductionDetail.capOverride`, shown as "Cap overridden by owner: <reason>", logged in the activity row of the save.
+- Policy: `deductionCapOn` (toggle, default On) and `deductionCapPct` (whole 1-100, default 50, `disabledWhen:'deductionCapOn'`) added to POLICY_DEFS in js/hrm.js and hrm-portal/src/logic/policy.ts (parity test compares them); no firestore.rules change (hrm_policies update is owner-only for any key).
+- Files: js/payslip-screen.js, js/payroll-individual.js, js/hrm.js; hrm-portal PayslipDialog.vue, DraftBar.vue, Policy.vue, logic/{payslip,payrollDraft,policy}.ts, stores/payrollWriter.ts, data/devFixtures.ts (?devcap=1 capped slip is now a draft); tests/payslip-cap-override.test.js, hrm-portal/tests/payroll.capOverride.test.ts.
+- Gotcha: the dev fixture is in memory, so a full page reload resets a saved policy change (checked in the browser test).
+
+## QC small PR (23 Dec 2026, branch claude/project-thread-krq7xu, cache v505)
+- QA (claude, session.qa) READ-ONLY in QC dept + data check: js/qc-dept.js QCD_VIEW + QCD_USERS.claude; js/qc-datacheck.js QCDC_USERS; js/production.js _qcQaView/_qcQaRefused (6 classic writers + 4 buttons); tests/qc-qa-readonly.test.js (new); shell/retire/m2/datacheck tests adjusted.
+- Live POs banner when recon>=1500 / lots>=3000 (qc-dept.js _qcdPaintList, _qcdStage.truncated). B-Stock standalone cold load: "Reading B-stock…" line (shared.js).
+- tests/rules-emulator-qc.js: haris now accepted for receive/over-lot; still refused for close short (manager step). Not in run.js.
+- tests/qc-dept-receiving.test.js: 'void ownership' break target made unique (lot void only; the entry-void twin is not covered there).
+- docs/claude/qc-department.md: M2 + QA sections, phase-2 Haris text marked superseded.
+
+# QC writer roles + close verdict (24 Dec 2026, branch claude/project-thread-krq7xu, draft PR)
+- Goal: client role checks on packRecord/bookTransfer/bstockAssign/bstockTransferCarton; client close-verdict check; rules tightening as DRAFT only.
+- Decisions: allowed = owner|manager|packing role or qcdCan('disposition-record') (six people, Arfat unchanged); verdict check re-adds lots, mirrors rules draft phqcTotOk.
+- Files: js/production.js (_qcStockWriter, _qcRoleRefused), js/ph-qc-write.js (phQcCloseVerdictProblem), tests/qc-writer-roles.test.js, tests/ph-qc-write.test.js, tests/qc-m0-kit.js, tests/qc-dept-lifecycle.test.js, sw.js v506, index.html ?v=.
+- Gotchas: no Google creds here -> rules draft built on rules-live-log LATEST md5 6cd1f06b, publisher must rebase; rules cannot verify recv (needs recvTotal counter).
+- Next: owner approves PR; then publisher sends /mnt/project-files/audit-qc/rules/qc-tightening.edits.json as a pinned patch AFTER v506 is live.

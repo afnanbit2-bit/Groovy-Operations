@@ -479,7 +479,7 @@ module.exports=async function(){
     const m=mk({txThrows:perm});
     m.store['pos/PO-001']={id:'PO-001'};
     const r=await m.call('phSaveCutJob("PO-001",{note:"x"},'+A(UZ)+')');
-    s.ok('a rules refusal comes back as code permission, with the republish hint, never thrown',r.ok===false&&r.code==='permission'&&/republish/i.test(r.error));
+    s.ok('a rules refusal comes back as code permission, with the rules-publisher hint, never thrown',r.ok===false&&r.code==='permission'&&/rules publisher/i.test(r.error));
     const n=mk({txThrows:Object.assign(new Error('Failed to get document because the client is offline.'),{code:'unavailable'})});
     const r2=await n.call('phStandardSave("GST073",{unit:"kg",grossPerPiece:1},'+A(AF)+')');
     s.ok('a transport failure comes back as code offline',r2.ok===false&&r2.code==='offline');

@@ -123,7 +123,6 @@ function phqcStampBy(ms,who){
   if(!s)return w?phI18nD('afloat.stamp_by',{stamp:'—',who:w}):'—';
   return w?phI18nD('afloat.stamp_by',{stamp:s,who:w}):s;
 }
-function _phqcWhen(ms){return phqcStamp(ms);}
 // A username -> the person's name from USER_DEFS (js/auth.js); else the username as stored.
 function _phqcWho(u){
   const s=_phqcStr(u).trim();if(!s)return'';

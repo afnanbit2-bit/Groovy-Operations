@@ -175,11 +175,24 @@ export const useAttendanceStore = defineStore('attendance', () => {
       return { from: from < start ? from : start, unread: true }
     }
   }
+  // one read per day at a time: two loads that overlap (Reports' range and its leave-year absences) share the read instead of each making it
+  const dayInflight = new Map<string, Promise<DayData | null>>()
   async function readDay(date: string, fresh = false): Promise<DayData | null> {
     if (!fresh && date !== today.value && cache.has(date)) return cache.get(date) ?? null
-    const d = await useAttendanceSource().getDay(date)
-    if (date < today.value) cache.set(date, d)
-    return d
+    const shared = fresh ? undefined : dayInflight.get(date)
+    if (shared) return shared
+    const p = (async () => {
+      const d = await useAttendanceSource().getDay(date)
+      if (date < today.value) cache.set(date, d)
+      return d
+    })()
+    if (fresh) return p
+    dayInflight.set(date, p)
+    try {
+      return await p
+    } finally {
+      dayInflight.delete(date)
+    }
   }
 
   // ---- the daily view ----
@@ -215,17 +228,20 @@ export const useAttendanceStore = defineStore('attendance', () => {
     const days = A.rangeDays(au.from, end, today.value)
     const failed: string[] = []
     const data: Record<string, DayData | null> = {}
-    await Promise.all(
-      days.map(async (d) => {
-        try {
-          data[d] = await readDay(d)
-        } catch {
-          failed.push(d)
-          data[d] = null
-        }
-      }),
-    )
-    const [corr, exc, lv, srq] = await Promise.all([readCorrections(au.from, end), readExcuses(start, end), readLeave(au.from, end), readShiftRequests(start, end)])
+    // the day reads and the four range reads do not depend on each other: one round of waiting, not two
+    const [, [corr, exc, lv, srq]] = await Promise.all([
+      Promise.all(
+        days.map(async (d) => {
+          try {
+            data[d] = await readDay(d)
+          } catch {
+            failed.push(d)
+            data[d] = null
+          }
+        }),
+      ),
+      Promise.all([readCorrections(au.from, end), readExcuses(start, end), readLeave(au.from, end), readShiftRequests(start, end)]),
+    ])
     return { employees: people.value, policies: rawPolicy.value, data, failed, today: today.value, corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread || au.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread, ...(au.auto ? { auto: au.auto } : {}) }
   }
   async function loadMonth(monthKey: string): Promise<MonthBundle> {
@@ -236,17 +252,20 @@ export const useAttendanceStore = defineStore('attendance', () => {
     const days = A.rangeDays(au.from, r.end, today.value)
     const failed: string[] = []
     const data: Record<string, DayData | null> = {}
-    await Promise.all(
-      days.map(async (d) => {
-        try {
-          data[d] = await readDay(d)
-        } catch {
-          failed.push(d)
-          data[d] = null
-        }
-      }),
-    )
-    const [corr, exc, lv, srq] = await Promise.all([readCorrections(au.from, r.end), readExcuses(r.start, r.end), readLeave(au.from, r.end), readShiftRequests(r.start, r.end)])
+    // the day reads and the four range reads do not depend on each other: one round of waiting, not two
+    const [, [corr, exc, lv, srq]] = await Promise.all([
+      Promise.all(
+        days.map(async (d) => {
+          try {
+            data[d] = await readDay(d)
+          } catch {
+            failed.push(d)
+            data[d] = null
+          }
+        }),
+      ),
+      Promise.all([readCorrections(au.from, r.end), readExcuses(r.start, r.end), readLeave(au.from, r.end), readShiftRequests(r.start, r.end)]),
+    ])
     const range = A.computeRange({
       employees: people.value, policies: rawPolicy.value, data, failed, startDay: r.start, endDay: r.end, today: today.value,
       corrMap: corr.map, corrUnread: corr.unread, leave: lv.map, leaveUnread: lv.unread || au.unread, excuses: exc.map, excusesUnread: exc.unread, shiftRequests: srq.rows, shiftRequestsUnread: srq.unread, ...(au.auto ? { auto: au.auto } : {}),

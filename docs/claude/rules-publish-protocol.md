@@ -82,7 +82,8 @@ Rows after this one are in `LEDGER.md` on branch `rules-live-log` (`git show ori
 
 Rollback files older than 22 Dec 2026 are in `grvy-rules-deploy` on the owner's PC; newer ones are on branch `rules-live-log` (`live/ROLLBACK-live-*.rules`). The rules diet is no longer a stored candidate file: it is the `diet` transform, applied to live by the workflow (`rules-candidates/diet-*.rules` on branch `ccr-04503767-u2ty4l` are stale, never publish them).
 
-## Pending proposal: 50% cap override rules (drafted 23 Dec 2026, NOT published)
+## 50% cap override rules: PUBLISHED 23 Dec 2026 10:54 UTC (run 51314220168)
+Status: LIVE (live md5 now 841f8879ecb3185d80d688782b6cebe1, after the QC patch too). Still to do: sync the repo `firestore.rules` payslips block (same edit, repo formatting) per step 5 below; not done in this PR (left noted). The steps below are the record of how it was published.
 For Afnan's Claude. Source: PR "Draft: rules behind the 50% deduction cap" (branch `claude/cap-rules-candidate-*`). Files: `hrm-portal/rules/cap-override.rules.txt` (what and why), `hrm-portal/rules/cap-override.edits.json` (the patch, ONE edit), `tests/rules-emulator-hrm-cap.js` (emulator suite). Ammar asked for it; Afnan's session publishes (docs/claude/rules-publish-protocol.md, "The one rule").
 What it does: `payslips` create/update refuse any change to `deductionDetail.capOverride` unless the writer is an owner (afnan, ammar), and require `{on?:bool, reason:string 1..300 with a visible character}` when `on` is true or absent. Mustafa and Arfat: unchanged except they cannot set or change that one key. Nothing else changes.
 Order (additive rules go BEFORE the code): the rule is additive-for-owners and tightening-for-managers on a key NO screen writes yet, so publish it BEFORE the owner override screen ships; merging this PR changes no served file and needs no code.

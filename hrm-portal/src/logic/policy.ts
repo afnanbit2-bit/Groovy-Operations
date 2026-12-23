@@ -50,7 +50,10 @@ export const POLICY_DEFS=[
   {key:'payDayMonthly',label:'Pay Day — Monthly',desc:'Day of the NEXT month on which a monthly salary is paid (1–28)',type:'number',min:1,max:28,def:5},
   {key:'payDayFortnightlyFirst',label:'Pay Day — 15 days, first half',desc:'Day of the SAME month on which the 1st–15th is paid (15–28)',type:'number',min:15,max:28,def:15},
   {key:'payDayFortnightlySecond',label:'Pay Day — 15 days, second half',desc:'Day of the NEXT month on which the 16th–end is paid (1–28)',type:'number',min:1,max:28,def:5},
-  {key:'payDayWeeklyWeekday',label:'Pay Day — Weekly',desc:'Weekday on which a week is paid, after its Sunday (0 = Sunday … 6 = Saturday; 2 = Tuesday)',type:'number',min:0,max:6,def:2}
+  {key:'payDayWeeklyWeekday',label:'Pay Day — Weekly',desc:'Weekday on which a week is paid, after its Sunday (0 = Sunday … 6 = Saturday; 2 = Tuesday)',type:'number',min:0,max:6,def:2},
+  // Payslip deduction cap (Dec 2026, see the deduction cap in js/payroll-policy.js): advance + loan + purchases together never take more than this percent of one payslip's gross pay. OFF = payslips are not capped.
+  {key:'deductionCapOn',label:'Deduction Cap Active',desc:'When ON, advance, loan and purchase deductions together never take more than the percent below of one payslip\'s gross pay, and what is cut is carried to the next payslip. When OFF, payslips are not capped. An owner can lift the cap on a single payslip',type:'toggle',def:true},
+  {key:'deductionCapPct',label:'Deduction Cap (% of pay)',desc:'The most that advance, loan and purchases may take together, as a percent of one payslip\'s gross pay (pay after absence and late deductions, plus overtime). Whole number from 1 to 100. Used only while the cap is ON',type:'number',min:1,max:100,errorText:'Enter a whole number from 1 to 100',disabledWhen:'deductionCapOn',def:50}
 ];
 export function policyParse(def,raw){
   if(def.type==='date'){

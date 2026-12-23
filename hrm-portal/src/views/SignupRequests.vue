@@ -21,11 +21,11 @@ const busy = ref(false)
 const toast = useToast()
 const blocked = computed(() => session.role.value === 'worker')
 const THEME: Record<string, string> = { Pending: 'amber', Approved: 'green', Rejected: 'red', Activated: 'blue', Expired: 'gray' }
-const FTHEME: Record<string, string> = { 'Ambiguous match': 'amber', 'Already has a login': 'blue', 'Name differs': 'violet' }
+const FTHEME: Record<string, string> = { 'Ambiguous match': 'amber', 'Already has a login': 'lg-acc', 'Name differs': 'violet' }
 const count = (k: string) => (k === 'All' ? s.requests.length : s.requests.filter((r) => r.status === k).length)
 
 onMounted(() => {
-  if (!blocked.value) void s.load()
+  if (!blocked.value) void s.load(true) // every visit reads the list again (a new request may have come in)
 })
 async function add(v: AddRequestInput) {
   busy.value = true
@@ -48,7 +48,8 @@ async function add(v: AddRequestInput) {
   </div>
 
   <div v-else class="pgw" data-testid="signup-requests">
-    <PageActions><button v-if="s.status === 'ready'" class="btn pri" type="button" data-testid="add-request" @click="adding = true">Add Sign-up Request</button></PageActions>
+    <PageActions><button v-if="s.status === 'ready'" class="btn out" type="button" data-testid="signup-refresh" :disabled="s.refreshing" @click="s.load(true)">{{ s.refreshing ? 'Refreshing' : 'Refresh' }}</button><button v-if="s.status === 'ready'" class="btn pri" type="button" data-testid="add-request" @click="adding = true">Add Sign-up Request</button></PageActions>
+    <div v-if="s.refreshError && s.status === 'ready'" class="bn red" role="alert" data-testid="signup-refresh-error"><span>{{ s.refreshError }}</span></div>
 
     <div v-if="s.status === 'off'" class="kcard" data-testid="backend-off">
       <div class="kcb">

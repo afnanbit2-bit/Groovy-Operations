@@ -5513,6 +5513,10 @@ a.ma-btn{text-decoration:none}
 #mobnav-hrm{padding-left:0;padding-right:0}
 .mob-nav-btn .hrl-label{display:block;white-space:normal;text-align:center;line-height:1.15;font-size:9.5px;max-width:100%}
 .mob-nav-btn .hrl-ico{display:inline-block;vertical-align:middle;margin-left:.2em;top:0}
+/* payslip cap-override checkbox: a real 20px box (the 13px default fails the layout smoke), the label row is the tap target */
+.pslip-cap-label{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:44px}
+.pslip-cap-label input[type="checkbox"]{width:20px;height:20px;min-width:20px;min-height:20px;margin:0;flex-shrink:0}
+
 /* ── Inventory Intel ▸ Needs Attention (Oct 2026) ─────────────────────────────────────────
    A RED tab built from tokens. The one rule: literal ink only on literal fills. --count-accent (a literal red) deliberately does NOT
    invert and carries literal white (4.83:1 on both themes' light chips, the Trash/comment-badge precedent); red TEXT on a surface or on the

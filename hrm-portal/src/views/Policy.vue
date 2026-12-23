@@ -9,6 +9,8 @@ import LoanTableEditor from '@/components/LoanTableEditor.vue'
 import NeedsRules from '@/components/NeedsRules.vue'
 import LeaveRulesCard from '@/components/LeaveRulesCard.vue'
 import Icon from '@/components/Icon.vue'
+import LoginsSection from '@/components/LoginsSection.vue'
+import { useSession } from '@/auth/session'
 import { useDefsStore, type PolicyDef } from '@/stores/policy'
 import { POLICY_DEFS, policyParse } from '@/logic/policy'
 import { useToast } from '@/composables'
@@ -16,7 +18,12 @@ import { whyOff } from '@/data/offReasons'
 import { fmtDate, fmtTime12, karachiWhen } from '@/logic/format'
 
 const ps = useDefsStore()
+// Logins is read only but owner only: managers read the rest of the Policy Engine, not who has a login (the server refuses them too).
+const showLogins = computed(() => useSession().role.value === 'owner')
 const toast = useToast()
+function jumpLogins() {
+  document.getElementById('logins')?.scrollIntoView?.({ block: 'start' })
+}
 const drafts = ref<Record<string, string>>({})
 const asking = ref('')
 const reason = ref('')
@@ -30,6 +37,7 @@ const GROUPS: Array<[string, string[]]> = [
   ['Overtime', ['overtimeActive', 'overtimeFrom', 'otThresholdMinutes', 'otCountFrom', 'otRoundMinutes', 'otDailyCapMinutes', 'otOffDayCapMinutes', 'otMultiplier', 'otMinGrade', 'lunchMinutes']],
   ['Leave', LEAVE_KEYS],
   ['Exit', ['exitActive', 'exitNoticeDays']],
+  ['Payslip deductions', ['deductionCapOn', 'deductionCapPct']],
   ['Pay days', ['payrollStartDate', 'payDayMonthly', 'payDayFortnightlyFirst', 'payDayFortnightlySecond', 'payDayWeeklyWeekday', 'autoIncrementActive']],
 ]
 const byKey = (k: string) => POLICY_DEFS.find((d: PolicyDef) => d.key === k) as PolicyDef
@@ -59,6 +67,8 @@ const shown = (d: PolicyDef) => {
   if (d.type === 'date') return v ? fmtDate(v) : 'Not set'
   return v === '' ? 'Not set' : v
 }
+/** A number that only matters while another switch is ON (the deduction cap percent follows its on/off switch): disabled while that switch reads Off, saved or typed. */
+const gated = (d: PolicyDef) => !!(d as { disabledWhen?: string }).disabledWhen && val(byKey((d as { disabledWhen?: string }).disabledWhen as string)) !== 'true'
 const set = (d: PolicyDef, v: string) => (drafts.value = { ...drafts.value, [d.key]: v })
 
 function ask(d: PolicyDef) {
@@ -81,7 +91,7 @@ async function go() {
 <template>
   <div v-if="!ps.isStaff" class="pgw" data-testid="policy-denied"><NeedsRules title="Owners and managers only." text="Policy is for owners and managers. Ask one of them if you need something here." /></div>
   <div v-else class="pgw" data-testid="policy">
-    <span class="muted" style="font-size: 12.5px">Configurable HR rules. Changes are logged and everyone is told.</span>
+    <span class="muted" style="font-size: 12.5px">Configurable HR rules. Changes are logged and everyone is told.<template v-if="showLogins"> <a href="#logins" data-testid="jump-logins" @click.prevent="jumpLogins">Jump to Logins</a></template></span>
     <div v-if="ps.status === 'idle' || ps.status === 'loading'" class="muted">Loading policy.</div>
     <NeedsRules v-else-if="ps.status === 'denied'" title="This login cannot read the policy" text="The rules let owners and managers read it. Nothing was loaded." />
     <div v-else-if="ps.status === 'error'" class="bn red" role="alert"><span>Could not load the policy. Check your connection and try again.</span></div>
@@ -98,7 +108,7 @@ async function go() {
               <div v-if="ps.isOwner" class="kf">
                 <select v-if="d.type === 'toggle'" :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :value="val(d)" @change="set(d, ($event.target as HTMLSelectElement).value)"><option value="true">On</option><option value="false">Off</option></select>
                 <select v-else-if="d.type === 'select'" :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :value="val(d)" @change="set(d, ($event.target as HTMLSelectElement).value)"><option v-for="o in d.options" :key="o" :value="o">{{ o }}</option></select>
-                <input v-else :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :type="d.type === 'time' ? 'time' : d.type === 'date' ? 'date' : 'text'" :inputmode="d.type === 'number' ? 'decimal' : undefined" :value="val(d)" @input="set(d, ($event.target as HTMLInputElement).value)" :aria-invalid="fieldErr(d) ? 'true' : undefined" :aria-describedby="fieldErr(d) ? 'perr-' + d.key : undefined" />
+                <input v-else :id="'p-' + d.key" class="inp" :aria-label="clean(d.label)" :type="d.type === 'time' ? 'time' : d.type === 'date' ? 'date' : 'text'" :inputmode="d.type === 'number' ? 'decimal' : undefined" :disabled="gated(d)" :value="val(d)" @input="set(d, ($event.target as HTMLInputElement).value)" :aria-invalid="fieldErr(d) ? 'true' : undefined" :aria-describedby="fieldErr(d) ? 'perr-' + d.key : undefined" />
               </div>
               <div v-if="ps.isOwner && fieldErr(d)" :id="'perr-' + d.key" class="se-err" role="alert" :data-err="d.key">{{ fieldErr(d) }}</div>
               <div v-if="ps.isOwner && changed(d)" class="sc-save on"><button class="btn pri sm" type="button" :data-save="d.key" :title="whyOff({ off: !ps.writeOn })" :disabled="!!fieldErr(d)" @click="ask(d)">Save</button><button class="btn out sm" type="button" @click="set(d, saved(d))">Undo</button></div>
@@ -123,6 +133,11 @@ async function go() {
         </tbody></table></div>
         <p style="margin: 8px 0 0"><RouterLink to="/policy-log">See the full change log</RouterLink></p>
       </div></section>
+
+      <template v-if="showLogins">
+        <h3 id="logins" class="rc-sec" style="margin: 16px 0 0; scroll-margin-top: 12px">Logins</h3>
+        <LoginsSection />
+      </template>
     </template>
 
     <Dialog v-if="asking" :title="'Save ' + clean(byKey(asking).label)" @close="asking = ''">

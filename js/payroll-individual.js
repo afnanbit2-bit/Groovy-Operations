@@ -316,6 +316,10 @@ async function _pindSave(empId,periodStart,input,opts){
   const preRev=existing?(Number(existing.rev)||0):0;
   if(opts.expectedRev!==undefined&&opts.expectedRev!==null&&Number(opts.expectedRev)!==preRev)
     return _pindNo('stale','This payslip was changed since you opened it. Reload it and try again.');
+  // The owner's override of the deduction cap: only an owner may set or change it (Mustafa saving a payslip an owner already overrode keeps the stored reason as it is)
+  const capIn=input&&input.capOverride&&typeof input.capOverride==='object'&&input.capOverride.on===true?String(input.capOverride.reason||'').trim():'';
+  const capHad=existing&&existing.deductionDetail&&existing.deductionDetail.capOverride?String(existing.deductionDetail.capOverride.reason||'').trim():'';
+  if(capIn&&capIn!==capHad&&!(typeof _canProcessPayroll==='function'&&_canProcessPayroll()))return _pindNo('forbidden','Only an owner can override the deduction cap.');
 
   // attendance over the counted days only
   const win=pcoreAttendanceWindow(period,today,pol);
@@ -413,7 +417,7 @@ async function _pindSave(empId,periodStart,input,opts){
     return{doc:d,created:!live};
   });
   _pindMemPut(targetId,out.doc);
-  await _pindLog(approve?'Payslip approved':'Payslip updated',(emp0.name||empId)+' · '+period.label+' · '+_hrmFmtPKR(out.doc.netPayable));
+  await _pindLog(approve?'Payslip approved':'Payslip updated',(emp0.name||empId)+' · '+period.label+' · '+_hrmFmtPKR(out.doc.netPayable)+(out.doc.deductionDetail&&out.doc.deductionDetail.capOverride?' · deduction cap overridden by owner: '+out.doc.deductionDetail.capOverride.reason:''));
   return{ok:true,code:'ok',message:approve?'Saved and approved.':'Saved.',id:targetId,rev:out.doc.rev,status:out.doc.status,created:out.created,slip:out.doc};
 }
 

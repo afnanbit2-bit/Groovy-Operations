@@ -74,8 +74,10 @@ export function slipUnpaid(r: SlipRecord): { days: number; amount: number } {
 }
 /** A piece payslip's owner adjustment, signed (gross = piece earnings + this). 0 when none. */
 export const slipPieceAdj = (r: SlipRecord): number => n(r.piece_adjustment?.amount)
-/** The deduction cap (advance + loan + purchases at most deductionCapPct of the gross): the line to show when it cut something on this payslip, else null. */
+/** The deduction cap (advance + loan + purchases at most deductionCapPct of the gross): the line to show when it cut something on this payslip, or when an owner lifted it (with the reason), else null. */
 export function slipCapNote(r: SlipRecord): { en: string; ur: string } | null {
+  const o = String(r.deduction_detail?.capOverride?.reason || '').trim()
+  if (o) return { en: `Cap overridden by owner: ${o}`, ur: `مالک نے حد ختم کی: ${o}` }
   const c = r.deduction_detail?.cap
   if (!c || c.applied !== true) return null
   const pct = n(c.pct) || 50

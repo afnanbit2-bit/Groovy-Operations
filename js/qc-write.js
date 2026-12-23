@@ -175,7 +175,7 @@ async function qcwVoidEntry(entryId,reason,opts){
   }catch(e){
     if(e&&e.qcwRefusal)return fail(e.qcwRefusal.code,e.qcwRefusal.error);
     const code=e&&e.code,msg=String(e&&e.message||e);
-    if(code==='permission-denied')return fail('permission','Refused by the database rules. Republish firestore.rules from the repo file (the po_qc_entries block) and retry; if it is published, check this device\'s clock (an entry is refused when the clock is more than '+Math.round(QCW_AT_WINDOW_MS/60000)+' minutes off).');
+    if(code==='permission-denied')return fail('permission','Refused by the database rules. The po_qc_entries rules need publishing by the rules publisher (Afnan\'s session); tell them, then retry. If they are published, check this device\'s clock (an entry is refused when the clock is more than '+Math.round(QCW_AT_WINDOW_MS/60000)+' minutes off).');
     return fail('failed','Could not save ('+msg+').');
   }
 }

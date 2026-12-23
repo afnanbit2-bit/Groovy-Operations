@@ -16,7 +16,7 @@ export function kioskShiftOptions(templates: Record<string, { start: string; end
 }
 /** The leave types the kiosk offers: the leave module's own list, capitalised as the supervisor form shows them. */
 export const KIOSK_LEAVE_TYPES: string[] = LEAVE_TYPES.map((t) => t.charAt(0).toUpperCase() + t.slice(1))
-export const KIOSK_DENY = 'Kiosk requests are for Afnan, Ammar and managers at P4 and above.'
+export const KIOSK_DENY = 'Kiosk requests are for the owners and for managers at grade P4 and above.'
 export const DETAIL_MAX = 300
 /** How long the station waits without a touch before it goes back to the home step. */
 export const KIOSK_IDLE_MS = 25000
@@ -155,4 +155,18 @@ export function stationDetails(act: 'leave' | 'adv' | 'fix' | 'slip', v: Record<
   if (act === 'adv') return { type: 'Advance', values: { 'Amount (PKR)': String(v.amt || '').replace(/\D/g, ''), Reason: 'Asked at the kiosk' }, sentTo: 'Accounts' }
   if (act === 'fix') return { type: 'Attendance correction', values: { Date: v.day, 'Punch time': 'Not given', Reason: v.what }, sentTo: 'HR' }
   return { type: 'Document (salary slip copy)', values: { Month: v.mon, Copies: '1' }, sentTo: 'HR' }
+}
+
+const SLIP_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** The months a worker can ask a salary-slip copy for at the station: the three whole months before the one `today` (YYYY-MM-DD, Karachi) falls in, newest first, e.g. "Nov 2026". */
+export function kioskSlipMonths(today: string, n = 3): string[] {
+  let y = Number(today.slice(0, 4))
+  let m = Number(today.slice(5, 7)) - 1
+  const out: string[] = []
+  for (let i = 0; i < n; i++) {
+    m -= 1
+    if (m < 0) { m = 11; y -= 1 }
+    out.push(SLIP_MONTHS[m] + ' ' + y)
+  }
+  return out
 }
