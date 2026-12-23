@@ -1,0 +1,28 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "390aa0628caa050de3466bed814d3e6ea13b5b3b541eb12252964b90f496e849",
+  "requestId": "20261223-1200utc-ammar-orderholds",
+  "kind": "patch",
+  "liveMd5": "841f8879ecb3185d80d688782b6cebe1",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-23T10:54:59.449Z",
+  "resultMd5": "dc0c49a2d5e89701cbd95558e6e0085c",
+  "resultBytes": 143852,
+  "nodes": {
+    "live": 19216,
+    "result": 19224
+  },
+  "diff": {
+    "added": 1,
+    "removed": 0
+  },
+  "blocks": {
+    "added": [
+      "/databases/{*}/documents/order_holds/{*}"
+    ],
+    "waived": []
+  },
+  "pin": null,
+  "computedAt": "2026-12-23T12:25:28.301Z",
+  "expiresAt": "2026-12-24T11:54:19Z"
+}

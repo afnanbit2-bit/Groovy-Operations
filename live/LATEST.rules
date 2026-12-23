@@ -271,6 +271,7 @@ allow write: if doc == 'rows' && isProdOpsManager();
 }
 match /postex_orders/{doc}        { allow read: if qin(); }
 match /postex_sync_meta/{doc}     { allow read: if qin(); }
+match /order_holds/{doc}          { allow read: if qin(); allow create, update: if isOwner() || isMustafa() || isFulfil(); }
 match /bstock_items/{doc}         { allow read: if qin(); allow write: if isQcOps() || isManager(); }
 match /bstock_cartons/{doc}       { allow read: if qin(); allow write: if isQcOps() || isManager(); }
 match /stock_transfers/{doc}      { allow read: if qin(); allow write: if isQcOps() || isManager(); }

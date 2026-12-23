@@ -1,0 +1,1 @@
++  274 match /order_holds/{doc}          { allow read: if qin(); allow create, update: if isOwner() || isMustafa() || isFulfil(); }
