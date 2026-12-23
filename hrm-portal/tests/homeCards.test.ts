@@ -202,6 +202,15 @@ describe('worker Home, needs rules: one refused read never blanks the others', (
     expect(q('[data-testid=card-advances]')).not.toBeNull()
   })
 })
+describe('People tile', () => {
+  it('counts active employees from the employees store even when the leave switch is off', async () => {
+    const f = devFixtureAdapter({ p6: true })
+    await f.set('hrm_policies', 'main', { leaveActive: false }, { merge: true })
+    await boot({ role: 'owner', path: '/home', adapter: f })
+    await settle()
+    expect(text('[data-testid=kpi-people] .v')).toMatch(/^[1-9]\d*$/)
+  })
+})
 describe('role gating', () => {
   it('owners and managers keep their Home: no worker cards', async () => {
     for (const role of ['owner', 'manager'] as const) {
