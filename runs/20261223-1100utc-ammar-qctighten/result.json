@@ -1,0 +1,151 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "published",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2026-12-23T10:54:45.686Z",
+  "request": {
+    "id": "20261223-1100utc-ammar-qctighten",
+    "source": "rules-publish-requests/20261223-1100utc-ammar-qctighten.json @ b0c2b7613d350f7b19cb487397708b0089fdcf51"
+  },
+  "who": "Ammar's Claude",
+  "what": "QC: B-Stock/transfer writes limited to QC ops and managers; close verdict recomputed on total basis",
+  "warnings": [
+    "LIVE MOVED after the preview: it was 6cd1f06b54fec280e486e66db336715d, it is cb0fd9093cbf7c018d9f871821e5e337 (released 2026-12-23T10:54:42.242685Z, published by unknown (no ledger at hand)). The approved patch was applied to the newer text: every anchor matched exactly once and every check passed again. Result 841f8879ecb3185d80d688782b6cebe1 (the preview showed 587c661f123e8e38b953ac8622154c52).",
+    "[W] 2067:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 cb0fd9093cbf7c018d9f871821e5e337, 143,380 B, projects/groovy-gatepass/rulesets/653e6c2b-9e02-431f-8926-99b748c900b1, released 2026-12-23T10:54:42.242685Z, published by unknown (no ledger at hand)",
+    "rollback copy saved: ROLLBACK-live-20261223-1054utc-cb0fd909.rules",
+    "edits applied: #1 at line 274, #2 at line 275, #3 at line 276, #4 at line 2065, #5 at line 2069",
+    "result: md5 841f8879ecb3185d80d688782b6cebe1, 143,727 B",
+    "match blocks: live 170, result 170, added 0, missing 0, waived 0",
+    "AST nodes: live 19,146, result 19,216, ceiling 19,500 (19,046 was accepted, 19,963 was refused at 272,411 B)",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/703ac7d7-6974-40d2-a90a-6ccb74425257",
+    "release updated -> projects/groovy-gatepass/rulesets/703ac7d7-6974-40d2-a90a-6ccb74425257",
+    "verified: live md5 841f8879ecb3185d80d688782b6cebe1 equals the deployed md5",
+    "no foreign ruleset was created since the base text was released"
+  ],
+  "kind": "patch",
+  "pin": null,
+  "expectedLiveMd5": null,
+  "expiresAt": "2026-12-24T10:52:31Z",
+  "lock": {
+    "session": "ammar",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 1548,
+        "fresh": false,
+        "mine": false
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "cb0fd9093cbf7c018d9f871821e5e337",
+    "bytes": 143380,
+    "rulesetName": "projects/groovy-gatepass/rulesets/653e6c2b-9e02-431f-8926-99b748c900b1",
+    "updateTime": "2026-12-23T10:54:42.242685Z",
+    "file": "ROLLBACK-live-20261223-1054utc-cb0fd909.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "unknown (no ledger at hand)",
+    "nodes": 19146
+  },
+  "maxNodes": 19500,
+  "patch": {
+    "edits": [
+      {
+        "index": 1,
+        "label": null,
+        "line": 274,
+        "removedBytes": 87,
+        "addedBytes": 101
+      },
+      {
+        "index": 2,
+        "label": null,
+        "line": 275,
+        "removedBytes": 87,
+        "addedBytes": 101
+      },
+      {
+        "index": 3,
+        "label": null,
+        "line": 276,
+        "removedBytes": 87,
+        "addedBytes": 101
+      },
+      {
+        "index": 4,
+        "label": null,
+        "line": 2065,
+        "removedBytes": 35,
+        "addedBytes": 261
+      },
+      {
+        "index": 5,
+        "label": null,
+        "line": 2069,
+        "removedBytes": 90,
+        "addedBytes": 169
+      }
+    ],
+    "transforms": [],
+    "equivalence": null
+  },
+  "candidate": {
+    "md5": "841f8879ecb3185d80d688782b6cebe1",
+    "bytes": 143727,
+    "source": "patch applied to live cb0fd9093cbf7c018d9f871821e5e337",
+    "nodes": 19216
+  },
+  "blocks": {
+    "liveCount": 170,
+    "candCount": 170,
+    "missing": [],
+    "waived": [],
+    "added": [],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "diff": {
+    "added": 9,
+    "removed": 4
+  },
+  "preview": {
+    "resultMd5": "587c661f123e8e38b953ac8622154c52",
+    "liveMd5": "6cd1f06b54fec280e486e66db336715d",
+    "computedAt": "2026-12-23T10:53:54.597Z",
+    "liveMoved": true,
+    "sameResult": false
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/703ac7d7-6974-40d2-a90a-6ccb74425257",
+  "released": {
+    "md5": "841f8879ecb3185d80d688782b6cebe1",
+    "bytes": 143727,
+    "rulesetName": "projects/groovy-gatepass/rulesets/703ac7d7-6974-40d2-a90a-6ccb74425257",
+    "updateTime": "2026-12-23T10:54:58.830947Z"
+  },
+  "foreignRulesets": [],
+  "ledgerRow": "| 2026-12-23 10:54:58 | Ammar's Claude | 841f8879ecb3185d80d688782b6cebe1 | 143,727 | QC: B-Stock/transfer writes limited to QC ops and managers; close verdict recomputed on total basis (patch on live cb0fd909, live moved after the preview (was 6cd1f06b, previewed result 587c661f)) | ROLLBACK-live-20261223-1054utc-cb0fd909.rules |",
+  "message": "Published 841f8879ecb3185d80d688782b6cebe1 (143,727 B) at 2026-12-23T10:54:58.830947Z. Rollback file: ROLLBACK-live-20261223-1054utc-cb0fd909.rules.",
+  "endedAt": "2026-12-23T10:54:59.449Z"
+}

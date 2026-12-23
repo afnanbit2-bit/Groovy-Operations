@@ -1,0 +1,13 @@
+-  274 match /bstock_items/{doc}         { allow read: if qin(); allow write: if signedIn(); }
+-  275 match /bstock_cartons/{doc}       { allow read: if qin(); allow write: if signedIn(); }
+-  276 match /stock_transfers/{doc}      { allow read: if qin(); allow write: if signedIn(); }
++  277 match /bstock_items/{doc}         { allow read: if qin(); allow write: if isQcOps() || isManager(); }
++  277 match /bstock_cartons/{doc}       { allow read: if qin(); allow write: if isQcOps() || isManager(); }
++  277 match /stock_transfers/{doc}      { allow read: if qin(); allow write: if isQcOps() || isManager(); }
++ 2054 function phqcTotOk(t, r, plain) {
++ 2054 return t is map && t.cut == r.cutLock.total && t.diff == t.recv - t.cut
++ 2054 && t.allow == (t.cut < 40 ? 0 : math.floor((t.cut * r.tolPct + 50) / 100))
++ 2054 && (math.abs(t.diff) <= t.allow) == plain;
++ 2054 }
+- 2058 && (r.get('tolBasis', 'size') != 'total' || d.closeVerdict.get('tolBasis', '') == 'total')
++ 2059 && (r.get('tolBasis', 'size') != 'total' || (d.closeVerdict.get('tolBasis', '') == 'total' && phqcTotOk(d.closeVerdict.get('total', null), r, !k.hasAny(['overrides']))))

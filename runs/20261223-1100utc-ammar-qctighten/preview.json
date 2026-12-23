@@ -1,0 +1,26 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "7ad714514cb821930ad196f8489c5ecdd633c0f30d572423b3fe4513aaa440a5",
+  "requestId": "20261223-1100utc-ammar-qctighten",
+  "kind": "patch",
+  "liveMd5": "6cd1f06b54fec280e486e66db336715d",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-22T09:55:12.616Z",
+  "resultMd5": "587c661f123e8e38b953ac8622154c52",
+  "resultBytes": 142969,
+  "nodes": {
+    "live": 19046,
+    "result": 19116
+  },
+  "diff": {
+    "added": 9,
+    "removed": 4
+  },
+  "blocks": {
+    "added": [],
+    "waived": []
+  },
+  "pin": null,
+  "computedAt": "2026-12-23T10:53:54.597Z",
+  "expiresAt": "2026-12-24T10:52:31Z"
+}

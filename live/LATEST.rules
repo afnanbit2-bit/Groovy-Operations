@@ -271,9 +271,9 @@ allow write: if doc == 'rows' && isProdOpsManager();
 }
 match /postex_orders/{doc}        { allow read: if qin(); }
 match /postex_sync_meta/{doc}     { allow read: if qin(); }
-match /bstock_items/{doc}         { allow read: if qin(); allow write: if signedIn(); }
-match /bstock_cartons/{doc}       { allow read: if qin(); allow write: if signedIn(); }
-match /stock_transfers/{doc}      { allow read: if qin(); allow write: if signedIn(); }
+match /bstock_items/{doc}         { allow read: if qin(); allow write: if isQcOps() || isManager(); }
+match /bstock_cartons/{doc}       { allow read: if qin(); allow write: if isQcOps() || isManager(); }
+match /stock_transfers/{doc}      { allow read: if qin(); allow write: if isQcOps() || isManager(); }
 function isStoreOps() { return isOM() || (signedIn() && userEmail() == 'raees@groovy.op'); }
 match /store_items/{doc} {
 allow read:   if qin();
@@ -2062,11 +2062,16 @@ return isOwner() && k.hasOnly(['cutLock','overrides','rev','updatedAt','updatedB
 && phqcLockOk(d.cutLock, id) && d.cutLock.source == 'relock' && d.cutLock.sizes != r.cutLock.sizes
 && phqcOneMore(d, r, 'relock');
 }
+function phqcTotOk(t, r, plain) {
+return t is map && t.cut == r.cutLock.total && t.diff == t.recv - t.cut
+&& t.allow == (t.cut < 40 ? 0 : math.floor((t.cut * r.tolPct + 50) / 100))
+&& (math.abs(t.diff) <= t.allow) == plain;
+}
 function phqcCloseStepOk(d, r, k) {
 return k.hasOnly(['status','closedAt','closedBy','closedByName','closeVerdict','overrides','rev','updatedAt','updatedBy','updatedByName'])
 && phBy(d.closedBy) && pdrAtOk(d.closedAt) && strB(d.closedByName, 0, 60)
 && d.closeVerdict is map
-&& (r.get('tolBasis', 'size') != 'total' || d.closeVerdict.get('tolBasis', '') == 'total')
+&& (r.get('tolBasis', 'size') != 'total' || (d.closeVerdict.get('tolBasis', '') == 'total' && phqcTotOk(d.closeVerdict.get('total', null), r, !k.hasAny(['overrides']))))
 && (!k.hasAny(['overrides'])
 ? (d.closeVerdict.get('phase', '') == 'ready' && d.closeVerdict.get('state', '') in ['exact','within','over'])
 : (isProdOpsManager() && phqcOneMore(d, r, 'close_short')

@@ -3,3 +3,4 @@
 | UTC time | who | live md5 | bytes | what changed | rollback file |
 |---|---|---|---|---|---|
 | 2026-12-23 10:54:42 | Ammar's Claude | cb0fd9093cbf7c018d9f871821e5e337 | 143,380 | Payslips: capOverride owners only, reason required (requeue, 24h) (patch on live f56d9b68, live moved after the preview (was 6cd1f06b, previewed result beee9cf1)) | ROLLBACK-live-20261223-1054utc-f56d9b68.rules |
+| 2026-12-23 10:54:58 | Ammar's Claude | 841f8879ecb3185d80d688782b6cebe1 | 143,727 | QC: B-Stock/transfer writes limited to QC ops and managers; close verdict recomputed on total basis (patch on live cb0fd909, live moved after the preview (was 6cd1f06b, previewed result 587c661f)) | ROLLBACK-live-20261223-1054utc-cb0fd909.rules |
