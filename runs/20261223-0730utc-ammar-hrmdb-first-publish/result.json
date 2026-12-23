@@ -1,0 +1,1 @@
+{"tool":"rules-publish","mode":"publish","status":"not-run","stop":"JOB_skipped","exit":null,"message":"The run ended as skipped before the tool wrote a result (a setup step failed or the request was refused). Nothing was changed. See the run page."}
